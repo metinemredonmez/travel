@@ -2,7 +2,7 @@
 
 AI destekli hafta sonu, outdoor ve grup seyahati keşif platformu. Önce Türkiye, sonra global pazar.
 
-**Durum:** Araştırma ve dokümantasyon aşaması. Henüz kod yok.
+**Durum:** Araştırma ve dokümantasyon aşaması. Faz 0 (fizibilite) ilk turu tamamlandı, onay bekliyor. Henüz kod yok.
 
 ## Fikir tek cümlede
 
@@ -16,6 +16,9 @@ Kullanıcı ne zaman müsait olduğunu, nereden çıkacağını, bütçesini ve 
 | [docs/01-analysis.md](docs/01-analysis.md) | ChatGPT çıktısının eleştirel analizi, Faz 0 API ve hukuk doğrulaması, konumlandırma, Weekend Radar tanımı |
 | [docs/02-keywords-ai-search.md](docs/02-keywords-ai-search.md) | AI asistanlarında ve web aramasında seyahat dili, anahtar kelimeler, GEO/SEO |
 | [docs/03-naming.md](docs/03-naming.md) | İsim araştırması ve `.app` alan adı kontrolleri |
+| [docs/10-api-feasibility.md](docs/10-api-feasibility.md) | Faz 0: ticari sağlayıcıların API/affiliate erişimi; açık veri, harita, rotalama ve hava kaynaklarının lisansı |
+| [docs/11-turkey-supply.md](docs/11-turkey-supply.md) | Faz 0: Sapanca–Kartepe ve İğneada'da 55 işletmelik satış kanalı örneklemi |
+| [docs/12-legal.md](docs/12-legal.md) | Faz 0: affiliate, aracılık, acentalık, belgesiz tesis, paket tur, ödeme, KVKK, AI |
 | [docs/00-chatgpt-context.txt](docs/00-chatgpt-context.txt) | İlk ChatGPT sohbetinin ham metni (doğrulanmamış iddialar içerir) |
 | [docs/00-chatgpt-master-prompt.pdf](docs/00-chatgpt-master-prompt.pdf) | ChatGPT'nin kısaltılmış master prompt'u |
 
