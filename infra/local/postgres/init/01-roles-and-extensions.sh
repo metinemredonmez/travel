@@ -6,8 +6,9 @@
 set -euo pipefail
 
 # Depodan çalışınca (CI) yanındaki betik, imaj içinde kopyalanmış betik kullanılır.
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_ROLES="$DIR/../app-roles.sh"
+# Yol bilerek göreli bırakılır: CI'da betik `postgres` kullanıcısıyla depo içinden çalışır ve bu kullanıcı
+# runner'ın ev dizinine giremez; mutlak yola çevirmek dosyayı görünmez yapar.
+APP_ROLES="$(dirname "${BASH_SOURCE[0]}")/../app-roles.sh"
 [[ -f "$APP_ROLES" ]] || APP_ROLES=/usr/local/share/travel/app-roles.sh
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
