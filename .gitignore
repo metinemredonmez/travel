@@ -1,1 +1,14 @@
 .DS_Store
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+# OpenAPI'den üretilen tipler commit edilmez (43-api.md §2); CI yeniden üretir.
+packages/contract/src/generated/
+# Yerel e-posta dosyaları ve geçici çıktılar.
+.local/

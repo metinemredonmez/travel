@@ -2134,6 +2134,8 @@ paths:
                     group: accommodation
         "400":
           $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -9981,6 +9983,10 @@ components:
         requestId:
           type: string
           description: "Uzantı: `X-Request-Id` ile aynı değer."
+        limitClass:
+          type: string
+          pattern: "^[a-z0-9-]+$"
+          description: "Uzantı, yalnız 429'da: aşılan hız sınıfı (`x-rate-limit-class`; 43-api §7)."
     ValidationError:
       type: object
       required: [pointer, code, detail]
@@ -10338,10 +10344,10 @@ components:
           maxLength: 254
           description: "E-posta. Sunucuda küçük harf + Unicode NFKC ile normalize edilir (PRD-01, ACC-01 AC3)."
         displayName:
-          type: string
+          type: [string, "null"]
           minLength: 2
           maxLength: 40
-          description: "Görünen ad. Düz metin; HTML kabul edilmez, kaçışla render edilir (WEB-01)."
+          description: "Görünen ad. Düz metin; HTML kabul edilmez, kaçışla render edilir (WEB-01). Yeni hesapta ad henüz girilmediği için null olabilir; istemci `PATCH /v1/me` ile tamamlatır (41 `app_user.display_name` NULL olabilir; 11.12.2026 hizalaması)."
         status:
           type: string
           enum: [active, pending_deletion]

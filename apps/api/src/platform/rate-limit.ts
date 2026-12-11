@@ -1,0 +1,204 @@
+// Hız sınırı (RES-01; 40 §13.3, 43-api §7). Sayaçlar Valkey'de, sabit pencere, tek Lua çağrısıyla atomik.
+// Uç sınıfı spec'teki `x-rate-limit-class` değerinden okunur (@travel/contract/operations); kodda tekrar yazılmaz.
+// Anahtarda ham IP ya da kimlik yoktur: HMAC (fikir: translate-app/apps/api/app/ratelimit.py).
+import { createHmac } from 'node:crypto';
+import {
+  type CanActivate,
+  type ExecutionContext,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { clientOperations, type OperationMeta } from '@travel/contract/operations';
+import type { Request, Response } from 'express';
+import type { Redis } from 'ioredis';
+import type { ApiConfig } from './config.js';
+import { ProblemException, Problems } from './problem.js';
+import { normalizeIp, routeTemplate } from './request-context.js';
+import { SecurityEvents } from './security-events.js';
+import { API_CONFIG, VALKEY } from './tokens.js';
+
+export interface RateWindow {
+  limit: number;
+  windowSeconds: number;
+}
+
+export interface RatePolicy {
+  windows: RateWindow[];
+  /**
+   * Sayaç deposuna ulaşılamazsa: `deny` → 503 (güvenlik açısından hassas sınıflar; EXC-01 fail-closed),
+   * `allow` → istek geçer ve log yazılır (herkese açık, kişisel veri içermeyen okumalar).
+   */
+  onStoreError: 'allow' | 'deny';
+  /** Aşımda dönen problem kodu; kimlik doğrulama sınıflarında `captcha-required` (AUT-05, 43-api §7). */
+  exceeded?: 'rate-limited' | 'captcha-required';
+}
+
+// Başlangıç değerleri 43-api §7 sınıf tablosundan. Çok boyutlu sınıfların ikinci boyutu
+// (e-posta HMAC'i, davet token'ı, refresh ailesi) ilgili servis içinde `consume` ile sayılır.
+export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
+  // ACC-01 AC2: IP başına saatte 20 kod talebi (guard); e-posta başına saatte 5 (servis, `auth-otp-email`).
+  // CAPTCHA sağlayıcısı seçilene kadar aşım, pencere bitene dek ret demektir (fail-closed; 43-api §3 açık soru).
+  'auth-otp-request': { windows: [{ limit: 20, windowSeconds: 3_600 }], onStoreError: 'deny', exceeded: 'captcha-required' },
+  'auth-otp-email': { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny', exceeded: 'captcha-required' },
+  // Kod başına 5 yanlış deneme veritabanında; IP başına 10 dakikada 30 doğrulama (43-api §7, Varsayım).
+  'auth-otp-verify': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
+  read: { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'allow' },
+  write: { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
+  radar: { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 300, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'radar-anon': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
+  ai: { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
+  'ai-anon': { windows: [{ limit: 3, windowSeconds: 60 }], onStoreError: 'deny' },
+  vote: { windows: [{ limit: 30, windowSeconds: 60 }], onStoreError: 'deny' },
+  expense: { windows: [{ limit: 30, windowSeconds: 60 }], onStoreError: 'deny' },
+  'payout-view': { windows: [{ limit: 20, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  export: { windows: [{ limit: 2, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'guest-claim': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  'device-link-code': { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  waitlist: { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
+};
+
+export interface RateDecision {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  resetSeconds: number;
+  /** Bu istek, penceredeki ilk aşım mı (güvenlik olayı pencere başına bir kez yazılır). */
+  firstExceed: boolean;
+}
+
+const LUA = `
+local out = {}
+for i, key in ipairs(KEYS) do
+  local c = redis.call('INCR', key)
+  if c == 1 then redis.call('EXPIRE', key, tonumber(ARGV[i])) end
+  out[i] = c
+end
+return out`;
+
+type RedisWithConsume = Redis & { rlConsume(n: number, ...args: (string | number)[]): Promise<number[]> };
+
+@Injectable()
+export class RateLimiter {
+  private readonly redis: RedisWithConsume;
+  private readonly policies: Record<string, RatePolicy>;
+
+  private readonly logger = new Logger('RateLimit');
+
+  constructor(
+    @Inject(VALKEY) redis: Redis,
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
+    private readonly security: SecurityEvents,
+  ) {
+    redis.defineCommand('rlConsume', { lua: LUA });
+    this.redis = redis as RedisWithConsume;
+    this.policies = { ...DEFAULT_POLICIES };
+    for (const [name, windows] of Object.entries(config.rateLimitOverrides)) {
+      // Yalnız pencereler değişir; aşım davranışı ve depo hatası kararı korunur.
+      this.policies[name] = { ...this.policies[name], windows, onStoreError: this.policies[name]?.onStoreError ?? 'deny' };
+    }
+  }
+
+  policy(limitClass: string): RatePolicy | undefined {
+    return this.policies[limitClass];
+  }
+
+  private subjectKey(limitClass: string, subject: string): string {
+    return createHmac('sha256', this.config.rateLimitKey).update(`${limitClass}|${subject}`).digest('base64url').slice(0, 22);
+  }
+
+  /**
+   * Sayar ve karar verir: aşımda 429 (`rate-limited` ya da `captcha-required`), depo yoksa politikaya göre
+   * geçer ya da 503. `res` verilirse RateLimit başlıkları yazılır. Güvenlik olayı pencere başına bir kez.
+   */
+  async enforce(
+    limitClass: string,
+    subject: string,
+    actor: { kind: 'user' | 'anonymous'; id?: string },
+    res?: Response,
+  ): Promise<void> {
+    const policy = this.policies[limitClass];
+    if (!policy) throw new Error(`Hız sınıfı için politika yok: ${limitClass}`);
+    let decision: RateDecision;
+    try {
+      decision = await this.consume(limitClass, subject);
+    } catch (err) {
+      this.logger.error({ event: 'ratelimit.store_unavailable', limitClass, err: (err as Error).name });
+      if (policy.onStoreError === 'allow') return;
+      throw new ProblemException(Problems.serviceUnavailable(5));
+    }
+    if (res) for (const [k, v] of Object.entries(headers(decision))) res.setHeader(k, v);
+    if (decision.allowed) return;
+    if (decision.firstExceed) {
+      void this.security.emit({ type: 'ratelimit.exceeded', severity: 'info', decision: 'deny', reasonCode: limitClass, actor });
+    }
+    const h = { ...headers(decision), 'Retry-After': String(decision.resetSeconds) };
+    throw new ProblemException(
+      policy.exceeded === 'captcha-required' ? Problems.captchaRequired(limitClass, h) : Problems.rateLimited(limitClass, h),
+    );
+  }
+
+  /** Bir istek sayar. Depoya ulaşılamazsa hata fırlatır; karar çağırana aittir. */
+  async consume(limitClass: string, subject: string, nowMs = Date.now()): Promise<RateDecision> {
+    const policy = this.policies[limitClass];
+    if (!policy) throw new Error(`Hız sınıfı tanımsız: ${limitClass}`);
+    const id = this.subjectKey(limitClass, subject);
+    const now = Math.floor(nowMs / 1000);
+    const keys = policy.windows.map((w) => `rl:${limitClass}:${id}:${w.windowSeconds}:${Math.floor(now / w.windowSeconds)}`);
+    const ttls = policy.windows.map((w) => w.windowSeconds + 1);
+    const counts = await this.redis.rlConsume(keys.length, ...keys, ...ttls);
+    let decision: RateDecision | undefined;
+    policy.windows.forEach((w, i) => {
+      const count = Number(counts[i]);
+      const candidate: RateDecision = {
+        allowed: count <= w.limit,
+        limit: w.limit,
+        remaining: Math.max(0, w.limit - count),
+        resetSeconds: w.windowSeconds - (now % w.windowSeconds),
+        firstExceed: count === w.limit + 1,
+      };
+      // En kısıtlayıcı pencere başlıkları belirler: önce reddeden, sonra en az kalan.
+      if (
+        decision === undefined ||
+        (decision.allowed && !candidate.allowed) ||
+        (decision.allowed === candidate.allowed && candidate.remaining < decision.remaining)
+      ) {
+        decision = candidate;
+      }
+    });
+    return decision as RateDecision;
+  }
+}
+
+function headers(d: RateDecision): Record<string, string> {
+  return {
+    'RateLimit-Limit': String(d.limit),
+    'RateLimit-Remaining': String(d.remaining),
+    'RateLimit-Reset': String(d.resetSeconds),
+  };
+}
+
+export function operationFor(req: Request): OperationMeta | undefined {
+  const route = routeTemplate(req);
+  if (route === undefined) return undefined;
+  return (clientOperations as Record<string, OperationMeta>)[`${req.method} ${route}`];
+}
+
+@Injectable()
+export class RateLimitGuard implements CanActivate {
+  constructor(private readonly limiter: RateLimiter) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<Request>();
+    const res = context.switchToHttp().getResponse<Response>();
+    const op = operationFor(req);
+    const p = req.principal;
+    // Spec dışı rota olamaz (sözleşme testi); yine de olursa en sıkı genel sınıfla sayılır.
+    const limitClass = (p.kind === 'anonymous' ? op?.rateLimitClassAnonymous : undefined) ?? op?.rateLimitClass ?? 'write';
+    // Kimliği doğrulanmış istek kullanıcıya göre sayılır; anonim istek IP'ye göre.
+    // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
+    const subject = p.kind === 'user' ? `user:${p.userId}` : `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`;
+    await this.limiter.enforce(limitClass, subject, p.kind === 'user' ? { kind: 'user', id: p.userId } : { kind: 'anonymous' }, res);
+    return true;
+  }
+}

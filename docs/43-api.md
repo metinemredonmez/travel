@@ -521,8 +521,29 @@ sequenceDiagram
   - Web'de (bayrak açıksa) geçerli misafir çerezi.
 - **Cihaz bağlama oturumu plan kapsamındadır.** Kayıtlı bir üyeye bağlanan cihaz da yalnız o planda işlem yapabilir. Hesap düzeyi işlemler (IBAN, hesap, dışa aktarma, diğer planlar) bu oturumla yapılamaz.
 
+**Uygulama notu (11.12.2026, E1 ilk dilim):** Web'de e-posta koduyla giriş, kapalı beta davet kodu, `__Host-` oturum çerezi, imzalı CSRF ve çıkış uygulandı (`apps/api/src/modules/identity`, `apps/api/src/platform/access.ts`). Kararlar:
+
+- Her ucun kimlik gereksinimi spec'teki `x-identity` değerinden üretilir (`@travel/contract/operations`; 9 metin değeri sabit bir kümeye eşlenir). Bilinmeyen değer üretimi durdurur. İstemci spec'inde admin kimliği, admin spec'inde admin dışı kimlik varsa da üretim durur. Böylece `api` sürecinde admin uç tanımı çalışma anına ulaşamaz.
+- Gövde doğrulaması spec'teki istek şemasıyla yapılır (elle yazılmış DTO yok): bilinmeyen alan 422 `unknown_field`, JSON dışı içerik 415.
+- `Origin` kuralı:
+  - `Origin` başlığı varsa allowlist'te olmalı (`WEB_ORIGINS`). `Sec-Fetch-Site` varsa `same-origin` ya da `none` olmalı.
+  - Çerezle kimliği doğrulanan durum değiştiren isteklerde ayrıca imzalı CSRF token'ı zorunlu.
+  - `Origin` başlığı ve çerez taşımayan istek (mobil, sunucu) kabul edilir. Tarayıcı POST'ta her zaman `Origin` gönderdiği için bu yol CSRF taşıyamaz.
+- Bu dilimde desteklenmeyenler 422 `unsupported_combination` döner: `purpose` olarak `login` dışındaki değerler, `client=mobile`, `tripInviteToken`. Bunlar misafir ve mobil dilimlerle gelecek.
+- Davet kodu her zaman zorunlu. Açık kayıt için `signup_via` değeri tanımlı değil; bu yüzden ayarla kapatılamaz.
+  - Admin paneli gelene kadar kodu operatör komutu üretir (`pnpm --filter @travel/api beta-invite`). Komut tablo sahibi rolle bağlanır ve denetim kaydı yazar.
+  - Geçersiz, süresi dolmuş ya da kullanımı dolmuş kod aynı yanıtı alır: 403 `beta-invite-required`. Bu durumda challenge tüketilmez; kullanıcı aynı kodla davet kodunu ekleyip yeniden deneyebilir.
+- CAPTCHA sağlayıcısı seçilmedi. Eşik aşılınca istek pencere bitene kadar 429 `captcha-required` alır (fail-closed). Gönderilen `captchaToken` sınırı aşmaz.
+- Kapalı betada yalnız ASCII e-posta kabul edilir. Neden: ASCII dışı karakterlerde PostgreSQL `lower()` ile JavaScript'in küçük harf dönüşümü ayrışabiliyor.
+- Spec düzeltmesi: `User.displayName` artık `null` olabilir. Yeni hesapta ad henüz yok; veri modeli de NULL'a izin veriyor.
+- Yerelde e-posta dosyaya yazılır. Üretim taşıyıcısı tanımlı değil; staging/prod yapılandırması başlamaz.
+
 ### Açık soru
 
+- **E-posta sağlayıcısı** (giriş kodu, MAIL-01; SPF/DKIM/DMARC): seçilmedi. Seçilene kadar staging/prod başlamaz.
+- **CAPTCHA sağlayıcısı** (AUT-05): seçilmedi. Kişisel veri aktarımı ve çerez etkisi **[HUKUK-UZMAN]**.
+- **ASCII dışı (SMTPUTF8) e-posta adresleri** açık betada kabul edilecek mi? Kabul edilecekse veritabanı ve uygulama aynı Unicode küçük harf kuralını kullanmalı.
+- **Aydınlatma metni:** giriş ekranında yalnız taslak notu var. Yeni hesapta `privacy_notice / shown` kaydı yazılıyor. Bu kaydın yeterliliği ve metnin içeriği **[HUKUK-UZMAN]**.
 - **`link_identity` amacı:** Koordinatör kararıyla (11.12.2026) [41-data-model.md](41-data-model.md) `otp_challenge.purpose` listesine eklendi.
 - **Organizatör yetkili cihaz bağlama** (koordinatör ara kararı 11.12.2026: aşağıdaki öneri kabul edildi; ürün sahibi onayı bekliyor). Kayıtlı organizatör ya da ortak organizatör üyesine cihaz bağlama koduyla bağlanan bir cihaz, plan içinde organizatör yetkisi taşımalı mı? Öneri: bu oturumda organizatör işlemleri 403 `account-required` dönsün; kişi hesabıyla giriş yapsın. PRD'de açık değil.
 - **Birden çok plana misafir bağlantısı.** Bir tarayıcı aynı anda birden çok plana misafir olarak bağlanabilmeli mi? Şimdilik hayır: ikinci plana katılım 409 `guest-session-conflict` döner ya da `replaceGuestSession=true` ile değiştirilir.
@@ -698,6 +719,7 @@ sequenceDiagram
 | Boş değer | Yanıtta şemada `required` olan alan her zaman bulunur; değer yoksa `null`. Diziler boşsa `[]`, `null` değil. |
 | PATCH | Gövdede olmayan alan değişmez. `null` yalnız `nullable` alanlarda "temizle" demektir. `version` zorunludur. |
 | Bilinmeyen alan | İstek gövdesinde 422 (`unknown_field`). Yanıtta istemci bilinmeyen alanı yok sayar (§11). |
+| Sorgu parametresi | Kapalı liste: tanımsız parametre 422 (`#/query/<ad>`, `unknown_field`), yinelenen parametre 422 (`duplicate_parameter`). Rastgele parametreyle önbellek atlatmayı da engeller. **Uygulama notu (11.12.2026):** `422` yanıtı tanımlı olmayan operasyonlara, uygulandıkça spec'te eklenir; ilki `GET /v1/tags`. |
 | Enum | İstemci tanımadığı enum değerini güvenli varsayılana çevirir (ör. bilinmeyen `weatherStatus` → `unavailable` gibi). |
 
 **Problem `type` katalogu.** `code` uzantı alanı `type` URI'sinin son parçasıdır; istemciler dallanmayı `code` ile yapar.
@@ -827,7 +849,7 @@ Cihaz bağlama (`POST .../device-links`) bilerek listede değildir: kod zaten te
 | Durum | Yanıt |
 | --- | --- |
 | Zorunlu anahtar yok | 400 `idempotency-key-missing` |
-| İlk istek | İşlenir. 2xx ve 422 yanıtları anahtarla saklanır. |
+| İlk istek | İşlenir. Yalnız 2xx yanıt anahtarla saklanır; 422 dahil her hata işlemi geri alır ve anahtarı serbest bırakır (41 §9.3). **Uygulama kararı (11.12.2026):** önceki taslak 422'nin de saklanacağını söylüyordu; tek transaction modeliyle çeliştiği için 41 izlendi. İstemci 4xx sonrası yeni anahtar üretebilir ya da düzeltilmiş gövdeyle aynı anahtarı kullanabilir. |
 | Aynı anahtar, aynı parmak izi, saklı yanıt var | Saklı yanıt aynen döner + `Idempotent-Replayed: true`. Yan etki tekrarlanmaz. |
 | Aynı anahtar, farklı parmak izi | 422 `idempotency-key-reused` |
 | Aynı anahtar, ilk istek sürüyor | 409 `idempotency-in-progress` + `Retry-After: 1` |

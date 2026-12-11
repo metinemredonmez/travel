@@ -1,0 +1,153 @@
+// RFC 9457 problem ayrıntısı; kod kataloğu 43-api.md §5.
+export interface FieldError {
+  pointer: string;
+  code: string;
+  /** Kullanıcıya gösterilebilir Türkçe açıklama (spec: ValidationError.detail zorunlu). */
+  detail: string;
+  params?: Record<string, unknown>;
+}
+
+export interface ProblemInit {
+  status: number;
+  code: string;
+  title: string;
+  detail?: string;
+  errors?: FieldError[];
+  headers?: Record<string, string>;
+  /** Spec'te tanımlı uzantı alanları (ör. `limitClass`). */
+  extensions?: Record<string, unknown>;
+}
+
+export class ProblemException extends Error {
+  readonly init: ProblemInit;
+
+  constructor(init: ProblemInit) {
+    super(init.title);
+    this.name = 'ProblemException';
+    this.init = init;
+  }
+}
+
+export const Problems = {
+  notFound: (): ProblemInit => ({ status: 404, code: 'not-found', title: 'Kaynak bulunamadı' }),
+  validationFailed: (errors: FieldError[]): ProblemInit => ({
+    status: 422,
+    code: 'validation-failed',
+    title: 'İstek doğrulanamadı',
+    detail: 'İstekteki bazı alanlar geçersiz.',
+    errors,
+  }),
+  malformedJson: (): ProblemInit => ({ status: 400, code: 'malformed-json', title: 'Gövde ayrıştırılamadı' }),
+  payloadTooLarge: (): ProblemInit => ({ status: 413, code: 'payload-too-large', title: 'Gövde çok büyük' }),
+  rateLimited: (limitClass: string, headers: Record<string, string>): ProblemInit => ({
+    status: 429,
+    code: 'rate-limited',
+    title: 'Çok fazla istek',
+    detail: 'Kısa bir süre sonra tekrar deneyin.',
+    headers,
+    extensions: { limitClass },
+  }),
+  serviceUnavailable: (retryAfterSeconds: number): ProblemInit => ({
+    status: 503,
+    code: 'service-unavailable',
+    title: 'Hizmet geçici olarak kullanılamıyor',
+    detail: 'Kısa bir süre sonra tekrar deneyin.',
+    headers: { 'Retry-After': String(retryAfterSeconds) },
+  }),
+  idempotencyKeyMissing: (): ProblemInit => ({
+    status: 400,
+    code: 'idempotency-key-missing',
+    title: 'Idempotency-Key gerekli',
+    detail: 'Bu işlem için Idempotency-Key başlığı zorunludur.',
+  }),
+  idempotencyInProgress: (): ProblemInit => ({
+    status: 409,
+    code: 'idempotency-in-progress',
+    title: 'İstek hâlâ işleniyor',
+    detail: 'Aynı anahtarla gönderilen ilk istek henüz tamamlanmadı.',
+    headers: { 'Retry-After': '1' },
+  }),
+  idempotencyKeyReused: (): ProblemInit => ({
+    status: 422,
+    code: 'idempotency-key-reused',
+    title: 'Idempotency-Key başka bir istekte kullanıldı',
+    detail: 'Bu anahtar farklı içerikli bir istek için kullanılmış. Yeni bir anahtar üretin.',
+  }),
+  unsupportedMediaType: (): ProblemInit => ({
+    status: 415,
+    code: 'unsupported-media-type',
+    title: 'Desteklenmeyen içerik türü',
+    detail: 'İstek gövdesi application/json olmalıdır.',
+  }),
+  ambiguousCredentials: (): ProblemInit => ({
+    status: 400,
+    code: 'ambiguous-credentials',
+    title: 'Birden çok kimlik bilgisi',
+    detail: 'Çerez ve Authorization başlığı birlikte gönderilemez.',
+  }),
+  unauthenticated: (bearer = false): ProblemInit => ({
+    status: 401,
+    code: 'unauthenticated',
+    title: 'Oturum gerekli',
+    detail: 'Bu işlem için giriş yapın.',
+    ...(bearer ? { headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"' } } : {}),
+  }),
+  forbidden: (): ProblemInit => ({
+    status: 403,
+    code: 'forbidden',
+    title: 'Bu işlem için yetkiniz yok',
+  }),
+  csrfFailed: (): ProblemInit => ({
+    status: 403,
+    code: 'csrf-failed',
+    title: 'İstek doğrulanamadı',
+    detail: 'Sayfayı yenileyip tekrar deneyin.',
+  }),
+  accountRequired: (): ProblemInit => ({
+    status: 403,
+    code: 'account-required',
+    title: 'Hesap gerekli',
+    detail: 'Bu işlem için hesapla giriş yapın.',
+  }),
+  betaInviteRequired: (): ProblemInit => ({
+    status: 403,
+    code: 'beta-invite-required',
+    title: 'Davet kodu gerekli',
+    detail: 'Kapalı beta süresince yeni hesap için geçerli bir davet kodu gerekir.',
+  }),
+  otpInvalid: (): ProblemInit => ({
+    status: 400,
+    code: 'otp-invalid',
+    title: 'Kod geçersiz',
+    detail: 'Kod yanlış, süresi geçmiş ya da kullanılmış. Yeni kod isteyin.',
+  }),
+  captchaRequired: (limitClass: string, headers: Record<string, string>): ProblemInit => ({
+    status: 429,
+    code: 'captcha-required',
+    title: 'Doğrulama gerekli',
+    detail: 'Çok fazla deneme yapıldı. Bir süre sonra tekrar deneyin.',
+    headers,
+    extensions: { limitClass },
+  }),
+  internalError: (): ProblemInit => ({
+    status: 500,
+    code: 'internal-error',
+    title: 'Beklenmeyen hata',
+    detail: 'İsteğiniz işlenemedi. Destek için istek kimliğini paylaşın.',
+  }),
+} as const;
+
+export function problemBody(init: ProblemInit, requestId: string, typeBase: string): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    type: `${typeBase}${init.code}`,
+    title: init.title,
+    status: init.status,
+    code: init.code,
+    requestId,
+    instance: `urn:request:${requestId}`,
+  };
+  if (init.detail !== undefined) body.detail = init.detail;
+  if (init.errors !== undefined) body.errors = init.errors;
+  for (const [k, v] of Object.entries(init.extensions ?? {})) if (!(k in body)) body[k] = v;
+  return body;
+}

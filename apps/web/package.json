@@ -1,0 +1,26 @@
+{
+  "name": "@travel/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kullanıcı web'i: yalnız sunum katmanı; yetki kararı api'de (40 §3.1). Server Actions kullanılmaz.",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3000",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 3000",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@travel/contract": "workspace:*",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

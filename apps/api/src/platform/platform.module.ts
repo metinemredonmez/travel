@@ -1,0 +1,78 @@
+import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { sql } from 'kysely';
+import type pg from 'pg';
+import { type ApiConfig, loadConfig } from './config.js';
+import { createDatabase, type Db } from './database.js';
+import { ProblemFilter } from './problem.filter.js';
+import { QueryParamsGuard } from './query-params.js';
+import { API_CONFIG, DATABASE, VALKEY } from './tokens.js';
+import { RateLimitGuard, RateLimiter } from './rate-limit.js';
+import { Idempotency, IdempotencyKeyGuard } from './idempotency.js';
+import { connectValkey, createValkey } from './valkey.js';
+import type { Redis } from 'ioredis';
+import { AccessGuard, PrincipalGuard } from './access.js';
+import { AuditRecorder } from './audit.js';
+import { BodyGuard } from './body.js';
+import { SecurityEvents } from './security-events.js';
+
+const DB_POOL = Symbol('DB_POOL');
+
+@Global()
+@Module({
+  providers: [
+    { provide: API_CONFIG, useFactory: (): ApiConfig => loadConfig() },
+    {
+      provide: DB_POOL,
+      inject: [API_CONFIG],
+      useFactory: (config: ApiConfig) => createDatabase(config.databaseUrl),
+    },
+    { provide: DATABASE, inject: [DB_POOL], useFactory: (h: { db: Db }) => h.db },
+    {
+      provide: VALKEY,
+      inject: [API_CONFIG],
+      useFactory: async (config: ApiConfig): Promise<Redis> => {
+        const redis = createValkey(config.valkeyUrl);
+        await connectValkey(redis);
+        return redis;
+      },
+    },
+    { provide: APP_FILTER, useClass: ProblemFilter },
+    // Sıra önemli (access.ts başı): kimlik çözülür → hız sınırı sayar → erişim/CSRF kararı → girdi doğrulama.
+    { provide: APP_GUARD, useClass: PrincipalGuard },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+    { provide: APP_GUARD, useClass: AccessGuard },
+    { provide: APP_GUARD, useClass: QueryParamsGuard },
+    { provide: APP_GUARD, useClass: BodyGuard },
+    { provide: APP_GUARD, useClass: IdempotencyKeyGuard },
+    RateLimiter,
+    Idempotency,
+    SecurityEvents,
+    AuditRecorder,
+  ],
+  exports: [API_CONFIG, DATABASE, SecurityEvents, AuditRecorder, RateLimiter, Idempotency],
+})
+export class PlatformModule implements OnApplicationShutdown {
+  private readonly handle: { db: Db; pool: pg.Pool };
+
+  private readonly valkey: Redis;
+
+  constructor(@Inject(DB_POOL) handle: { db: Db; pool: pg.Pool }, @Inject(VALKEY) valkey: Redis) {
+    this.handle = handle;
+    this.valkey = valkey;
+  }
+
+  async isReady(): Promise<boolean> {
+    try {
+      await sql`SELECT 1`.execute(this.handle.db);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    this.valkey.disconnect();
+    await this.handle.db.destroy();
+  }
+}

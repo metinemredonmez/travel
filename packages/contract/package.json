@@ -1,0 +1,23 @@
+{
+  "name": "@travel/contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "docs/43-openapi*.yaml'dan \u00fcretilen s\u00f6zle\u015fme: tipler ve operasyon uzant\u0131lar\u0131 tablosu (design-first, NFR-06).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./operations": "./src/generated/operations.ts",
+    "./request-bodies": "./src/generated/request-bodies.ts"
+  },
+  "scripts": {
+    "gen": "openapi-typescript ../../docs/43-openapi.yaml -o src/generated/client-api.ts && openapi-typescript ../../docs/43-openapi-admin.yaml -o src/generated/admin-api.ts && node scripts/gen-operations.ts",
+    "postinstall": "pnpm run gen",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "~6.0.3",
+    "yaml": "^2.9.1"
+  }
+}

@@ -839,7 +839,7 @@ sequenceDiagram
 
 | Ortam | Amaç | Barındırma | Erişim | Veri | Swagger/OpenAPI |
 | --- | --- | --- | --- | --- | --- |
-| `local` | Geliştirme | Geliştirici makinesi; konteynerler (PostgreSQL+PostGIS, Valkey, SeaweedFS, Valhalla küçük extract, opsiyonel `ai` taklidi) | Yalnız localhost | Sentetik tohum (seed) verisi; gerçek kişisel veri yasak | Açık (rota kayıtlı, kimlik doğrulamasız) |
+| `local` | Geliştirme | Geliştirici makinesi; konteynerler (PostgreSQL+PostGIS, Valkey, SeaweedFS, Valhalla küçük extract, opsiyonel `ai` taklidi). **Karar (11.12.2026):** yerelde Docker kullanılmaz; konteynerler Apple `container` (OCI) ile çalışır, betik `infra/local/services.sh` | Yalnız localhost | Sentetik tohum (seed) verisi; gerçek kişisel veri yasak | Açık (rota kayıtlı, kimlik doğrulamasız) |
 | `ci` | Otomatik test | GitHub Actions geçici ortam | — | Sentetik | Spec ↔ rota testi için rota kayıtlı; dışarı açık değil |
 | `staging` | Uçtan uca doğrulama, tatbikat, sızma testi | Üretimle aynı sağlayıcı ve topoloji, küçük boyut, ayrı hesap/proje | **Tamamı** zero-trust ağ geçidi arkasında (kullanıcı web'i dahil); SSO + MFA | Sentetik ya da anonimleştirilmiş; üretim kopyası yasak | Kayıtlı, yalnız SSO + VPN/zero-trust arkasında (NFR-07) |
 | `prod` | Kapalı beta | Türkiye'de (§9) | Kullanıcı web'i ve `/v1` CDN üzerinden; admin yalnız zero-trust | Gerçek | **Rota hiç kayıtlı değil** (NFR-05) |
@@ -1056,6 +1056,13 @@ flowchart TB
 - **SSO + MFA (AUT-01):** IdP'de MFA zorunlu; `api-admin` ID token'ında `amr`/`acr` iddiasıyla MFA tamamlandığını doğrular. Tercih: oltalamaya dayanıklı faktör (passkey/güvenlik anahtarı).
 - **Oturum:** Boşta 30 dk, mutlak 8 saat; hassas işlemlerde (rol atama, toplu kaldırma, dışa aktarma, ayar değişikliği) IdP'ye `max_age=0` ile yeniden doğrulama (PRD ADM-07).
 - **Rol yaşam döngüsü (AZ-05, TOK-05):** Rol ataması uygulamada (`identity.AdminUser`); IdP grubu yalnız "admin paneline girebilir" kapısıdır. IdP'den kullanıcı kaldırılınca en geç bir sonraki istekte oturum düşer (her istekte admin kaydının `active` durumu ve oturum sürümü kontrol edilir).
+- **Uygulama notu (11.12.2026):** İstemci `api` sürecinin admin yetkisine ulaşmasını dört bağımsız katman engeller. Admin paneli ve `ai` servisi henüz yazılmadı; yazıldıklarında aynı testler genişletilecek.
+  1. **Bağımlılık:** `api-never-loads-backoffice` bağımlılık kuralı.
+  2. **Rota sözleşmesi:** `/admin/` rotası yüklenmez.
+  3. **Sözleşme üretimi:** istemci spec'inde admin kimliği bulunursa üretim durur.
+  4. **Veritabanı:** `app_api` yetki envanteri birebir test edilir. Rol admin tablolarına erişemez, başka role üye değildir, `SET ROLE` yapamaz.
+  - `identity.session.kind` yalnız `user` ya da `guest` olabilir; admin oturumu bu tabloya giremez.
+  - `ai` servisinin veritabanı rolü yoktur (41 §16.1).
 - **Acil erişim (break-glass):** İki kişilik kontrolle açılan, süreli, denetim kaydına yazılan ve alarm üreten tek hesap (AUT-04).
 
 #### 8.8 İç servis kimliği
@@ -1612,7 +1619,7 @@ PRD'den gelenler kaynakla; diğerleri öneri (ayarlanabilir, ADM-09).
 | `Cache-Control` | Sayfaya göre (§13.2) | `private, no-store` | `no-store` |
 | `X-Robots-Tag` | Kapalı betada `noindex, nofollow` (ACC-03 AC4) | `noindex` | `noindex` |
 
-- Nonce tabanlı CSP, Next.js'te sayfaların dinamik render edilmesini gerektirir; statik sayfalar için hash tabanlı CSP. MapLibre (worker, blob) ve CAPTCHA'nın gerektirdiği kaynaklar uygulamada doğrulanacak.
+- Nonce tabanlı CSP, Next.js'te sayfaların dinamik render edilmesini gerektirir; statik sayfalar için hash tabanlı CSP. **Uygulama notu (11.12.2026):** `apps/web/proxy.ts`. Yalnız `next dev`'de `style-src 'self' 'unsafe-inline'` kullanılır, çünkü Next'in geliştirme hata katmanı nonce'suz stil ekler; üretim derlemesinde yalnız nonce. Tarayıcıda doğrulandı: enjekte edilen olay işleyicisi, `javascript:` URL'si ve satır içi stil engelleniyor. `report-to` uç noktası, medya CDN'i, karo ve CAPTCHA host'ları ilgili özelliklerle eklenecek. MapLibre (worker, blob) ve CAPTCHA'nın gerektirdiği kaynaklar uygulamada doğrulanacak.
 - Başlıklar uygulamada ayarlanır, CDN'de yalnız eksikse eklenir; `redteam headers` ile temel çizgi (baseline) kaydı ve değişiklik tespiti yapılır (yalnız kendi alan adlarımızda).
 
 #### 14.3 Sır yönetimi ve anahtar envanteri

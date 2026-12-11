@@ -1,0 +1,10 @@
+# Yerel geliştirme için PostgreSQL 18 + PostGIS (Apple `container` ile derlenir).
+# Resmî postgis/postgis imajı yalnız amd64 yayımlıyor; bu yüzden çok mimarili resmî
+# postgres imajına PGDG deposundan PostGIS paketi eklenir. Temel imaj özetle sabit (OPS-04).
+FROM docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-18-postgis-3 \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY init/ /docker-entrypoint-initdb.d/

@@ -1,0 +1,83 @@
+# CI hattı (40-architecture §17.1). Bu ilk dilim aşama 1–7'yi kapsar; 8–17 sonraki dilimlerde.
+# Eylemler commit SHA'sıyla sabit (GHSA-69fq-xp46-6x23 dersi); GITHUB_TOKEN yalnız okuma.
+# Konteyner kullanılmaz: PostgreSQL 18 + PostGIS runner'a PGDG apt deposundan kurulur.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      APP_PROFILE: ci
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: pnpm
+        run: npm install -g pnpm@10.34.10
+
+      # Aşama 1: kilit dosyasından kurulum (OPS-04). Sözleşme tipleri postinstall'da spec'ten üretilir.
+      - name: Kurulum
+        run: pnpm install --frozen-lockfile
+
+      # Aşama 2–4: lint, tip, modül sınırları
+      - name: Lint
+        run: pnpm lint
+      - name: Tip kontrolü
+        run: pnpm typecheck
+      - name: Modül sınırları
+        run: pnpm boundaries
+
+      # Aşama 5 + 7: birim testleri ve rota ↔ spec sözleşme testi
+      - name: Birim ve sözleşme testleri
+        run: pnpm test
+
+      # Aşama 6: entegrasyon testleri için PostgreSQL 18 + PostGIS
+      - name: PostgreSQL 18 + PostGIS kur
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-18 postgresql-18-postgis-3
+          sudo pg_ctlcluster 18 main start
+          PGPORT=$(pg_lsclusters -h | awk '$1=="18" && $2=="main" {print $3}')
+          echo "PGPORT=$PGPORT" >> "$GITHUB_ENV"
+          sudo -u postgres env PGPORT="$PGPORT" POSTGRES_USER=postgres \
+            MIGRATOR_PASSWORD=ci-migrator APP_API_PASSWORD=ci-app-api \
+            bash infra/local/postgres/init/01-roles-and-extensions.sh
+
+      # Hız sınırı sayaçları için Redis protokolü uyumlu sunucu (konteynersiz, Ubuntu deposundan).
+      - name: Redis protokolü sunucusu kur
+        run: |
+          sudo apt-get install -y -qq redis-server
+          sudo systemctl start redis-server
+          redis-cli ping
+
+      - name: Entegrasyon testleri
+        env:
+          DATABASE_URL_MIGRATOR_TEST: postgres://migrator:ci-migrator@127.0.0.1:${{ env.PGPORT }}/travel_test
+          DATABASE_URL_API_TEST: postgres://app_api:ci-app-api@127.0.0.1:${{ env.PGPORT }}/travel_test
+          VALKEY_URL_TEST: redis://127.0.0.1:6379/1
+        run: pnpm test:int
+
+      - name: Web derlemesi
+        run: pnpm --filter @travel/web build

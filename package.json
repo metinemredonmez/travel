@@ -1,0 +1,35 @@
+{
+  "name": "travel",
+  "private": true,
+  "description": "Weekend Radar monorepo (marka adı seçilene kadar: travel)",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=26.15.0 <27"
+  },
+  "scripts": {
+    "gen": "pnpm --filter @travel/contract gen",
+    "build": "pnpm -r --filter './apps/*' --filter './packages/*' build",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r typecheck",
+    "boundaries": "pnpm --filter @travel/api boundaries",
+    "test": "pnpm -r test",
+    "test:int": "pnpm -r --workspace-concurrency=1 test:int",
+    "db:up": "infra/local/services.sh up",
+    "db:down": "infra/local/services.sh down",
+    "db:migrate": "pnpm --filter @travel/db migrate up",
+    "db:reset": "pnpm --filter @travel/db migrate reset",
+    "dev:api": "pnpm --filter @travel/api dev",
+    "dev:web": "pnpm --filter @travel/web dev",
+    "docs:api": "pnpm --filter @travel/api-docs start",
+    "db:status": "infra/local/services.sh status",
+    "db:wipe": "infra/local/services.sh reset"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

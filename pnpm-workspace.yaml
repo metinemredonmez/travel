@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+# OPS-04: tedarik zinciri. Kurulum betiği çalıştırabilecek paketler açıkça listelenir;
+# yeni yayımlanmış sürümler 3 gün bekletilir (dakika cinsinden).
+onlyBuiltDependencies:
+  - '@swc/core'
+  - esbuild
+  - sharp
+  - unrs-resolver
+minimumReleaseAge: 4320
+# swagger-ui-dist'in telemetri paketi: kurulum betiği bilerek çalıştırılmaz.
+ignoredBuiltDependencies:
+  - '@scarf/scarf'

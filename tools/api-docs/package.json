@@ -1,0 +1,18 @@
+{
+  "name": "@travel/api-docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Yalnız yerel Swagger UI (NFR-07). Uygulama süreçlerinin parçası değildir; üretim imajına girmez (NFR-05).",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/server.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "swagger-ui-dist": "^5.36.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "~6.0.3"
+  }
+}

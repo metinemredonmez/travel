@@ -1,0 +1,37 @@
+import type { NextConfig } from 'next';
+
+const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080';
+
+const config: NextConfig = {
+  poweredByHeader: false,
+  reactStrictMode: true,
+  // Web ve API aynı origin'de (ADR-008). Yerelde /v1, /r, /og istekleri api'ye aktarılır;
+  // staging ve üretimde bu yönlendirmeyi yük dengeleyici yapar. CORS hiç açılmaz.
+  rewrites() {
+    return Promise.resolve([
+      { source: '/v1/:path*', destination: `${apiInternalUrl}/v1/:path*` },
+      { source: '/r/:path*', destination: `${apiInternalUrl}/r/:path*` },
+      { source: '/og/:path*', destination: `${apiInternalUrl}/og/:path*` },
+    ]);
+  },
+  // Sayfa başlıkları (40 §14.2). CSP ve HSTS proxy.ts'te. API yolları kendi başlıklarıyla döner.
+  headers() {
+    return Promise.resolve([
+      {
+        source: '/((?!v1/|r/|og/).*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Permissions-Policy', value: 'geolocation=(self), camera=(), microphone=(), payment=(), usb=()' },
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+          { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+          // Kapalı beta: arama motorlarına kapalı (ACC-03 AC4).
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+    ]);
+  },
+};
+
+export default config;

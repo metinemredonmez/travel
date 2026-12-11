@@ -1109,6 +1109,12 @@ E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo
 
 - İndeks: `(email_normalized, purpose, created_at DESC)`; `(expires_at)`.
 - Hız sınırı (e-posta başına saatte 5, IP başına saatte 20) Redis'te tutulur; tablo kanıt ve tüketim içindir.
+- **Uygulama notu (11.12.2026, `0004_identity_core.sql`):**
+  - Üye kısıtı `CHECK ((purpose IN ('login','link_identity')) = (trip_member_id IS NULL))` olarak yazıldı. Önceki taslak yalnız `login`'i muaf tutuyordu; OIDC bağlama da bir plana bağlı değil.
+  - `beta_invite.created_by_admin_id` şimdilik NULL olabilir ve FK yok. FK `admin_user` tablosuyla eklenecek. Operatör komutuyla üretilen kodlarda bu alan NULL.
+  - `app_api` yetkileri matristen dar tutuldu: `app_user`, `session` ve `otp_challenge` için yalnız SIU. DELETE, silme işiyle `app_worker` tarafında gelecek.
+  - `session` için RLS ertelendi. Oturum token özetiyle aranıyor; RLS ilkesi `trips` modülüyle birlikte tasarlanacak.
+  - `app_api`'nin bütün yetkileri bir testte birebir listelendi (`packages/db/test/migrations.int.test.ts`). Admin nesnesine verilen ya da beklenmeyen her yetki testi düşürür. Rol üyeliği ve `SET ROLE` de test ediliyor.
 
 ##### `identity.beta_invite`, `identity.beta_invite_redemption` (PRD: BetaInvite)
 
@@ -1453,7 +1459,7 @@ CREATE INDEX license_expiry_ix ON catalog.license (expires_at)
 | Tablo.Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |
 | `tag.code` | `text` | ✗ | PK; `~ '^[a-z_]{2,40}$'` | PRD Ek A.5 kodları |
-| `.tag_group` | `text` | ✗ | `CHECK IN ('nature','atmosphere','stay','camp','activity','access')` | — |
+| `.tag_group` | `text` | ✗ | `CHECK IN ('nature','atmosphere','accommodation','camping','activity','access')` | API sözleşmesindeki `Tag.group` değerleriyle aynı (11.12.2026 düzeltmesi; önceki taslak `stay`, `camp` diyordu) |
 | `.label_tr`, `.label_en` | `text` | ✗/✓ | `≤ 40` | — |
 | `.applies_to` | `text[]` | ✗ | `CHECK (applies_to <@ ARRAY['place','unit','experience','vibe'] AND cardinality(applies_to) > 0)` | — |
 | `.introduced_in` | `smallint` | ✗ | FK `tag_vocabulary_version` | — |
@@ -2632,7 +2638,7 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | --- | --- | --- | --- | --- | --- |
 | `actor_kind` | `text` | ✗ | — | PK parçası; `CHECK IN ('user','guest','admin','invite')` | `invite`: henüz üye olmayan katılımcı (§9) |
 | `actor_id` | `uuid` | ✗ | — | PK parçası | Kullanıcı, misafir üye, admin ya da davet kimliği |
-| `key` | `text` | ✗ | — | PK parçası; `CHECK (key ~ '^[\x21-\x7E]{8,255}$')` | İstemcinin ürettiği anahtar |
+| `key` | `text` | ✗ | — | PK parçası; `CHECK (key ~ '^[A-Za-z0-9_-]{16,64}$')` | İstemcinin ürettiği anahtar. Biçim 43-api §6 ile aynı (11.12.2026 uygulama düzeltmesi; önceki taslak 8–255 görünür ASCII diyordu) |
 | `request_fingerprint` | `bytea` | ✗ | — | 32 bayt | SHA-256(yöntem ‖ rota şablonu ‖ yol parametreleri ‖ kanonik gövde) |
 | `method`, `route_template` | `text` | ✗ | — | — | Ör. `POST`, `/v1/trips/{tripId}/expenses` |
 | `response_status` | `smallint` | ✓ | — | — | — |
@@ -3478,10 +3484,12 @@ RETURNING 1;
 | Durum | HTTP | Problem türü (RFC 9457) |
 | --- | --- | --- |
 | Zorunlu uçta başlık yok | `400` | `idempotency-key-missing` |
-| Anahtar biçimi geçersiz (8–255 görünür ASCII dışında) | `400` | `idempotency-key-invalid` |
+| Anahtar biçimi geçersiz (`^[A-Za-z0-9_-]{16,64}$` dışında) ya da başlık yinelenmiş | `422` | `validation-failed`, `errors[].pointer = #/header/Idempotency-Key` |
 | Aynı anahtar, farklı gövde | `422` | `idempotency-key-reused` |
-| İlk istek işleniyor | `409` | `idempotency-request-in-progress` |
+| İlk istek işleniyor | `409` | `idempotency-in-progress` + `Retry-After: 1` |
 | Tekrar oynatma | İlk yanıtın kodu | — (`Idempotent-Replayed: true`) |
+
+- **Uygulama notu (11.12.2026):** Kod kataloğu 43-api §5 ile hizalandı (`idempotency-in-progress`; ayrı `idempotency-key-invalid` kodu yok, biçim hatası `validation-failed`). Uygulama: `apps/api/src/platform/idempotency.ts`; zorunluluk spec'teki `x-idempotency` uzantısından okunur.
 
 ### Açık soru
 
@@ -3976,6 +3984,7 @@ Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay
 
 - `app_api`, `app_admin`, `app_worker` rolleri `platform.audit_log` ve `platform.security_event` üzerinde yalnız `INSERT` alır; `SELECT` yalnız `app_admin`'e ve maskeli görünüm üzerinden verilir; `UPDATE`, `DELETE`, `TRUNCATE` hiçbir uygulama rolüne verilmez (§16).
 - Ek koruma: `BEFORE UPDATE OR DELETE` trigger'ı her zaman hata verir (`migrator` dahil; bölüm düşürme `DROP`/`DETACH` olduğu için etkilenmez).
+- **Uygulama notu (11.12.2026):** `TRUNCATE` tetikleyicisi bölümlere kopyalanmadığı için bölüm oluşturan fonksiyon (`platform.ensure_monthly_partitions`) her bölüme ayrıca `BEFORE TRUNCATE` tetikleyicisi ekler. Sahip rolle bölüme doğrudan `TRUNCATE` denemesi de reddedilir (`packages/db/test/migrations.int.test.ts`).
 - Bütünlük zinciri (Should): günlük iş, önceki günün satırlarının sıralı SHA-256 özetini (`digest_n = SHA-256(digest_{n-1} ‖ satırlar)`) hesaplar ve veritabanı dışındaki ayrı bir depoya (ör. nesne kilitli bucket) yazar. Böylece veritabanı yöneticisi düzeyindeki bir değişiklik de tespit edilebilir (LOG-03).
 
 #### 14.4 Bölümleme ve saklama

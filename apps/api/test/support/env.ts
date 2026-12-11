@@ -1,0 +1,21 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// Testler yerel/CI ortamında çalışır; üretim profili yalnız negatif testlerde kurulur.
+export function useTestEnv(overrides: Record<string, string> = {}): void {
+  process.env.APP_PROFILE = overrides.APP_PROFILE ?? 'ci';
+  process.env.DATABASE_URL_API =
+    overrides.DATABASE_URL_API ?? process.env.DATABASE_URL_API_TEST ?? 'postgres://app_api@127.0.0.1:1/unused';
+  process.env.VALKEY_URL = overrides.VALKEY_URL ?? process.env.VALKEY_URL_TEST ?? 'redis://127.0.0.1:1/15';
+  process.env.RATE_LIMIT_KEY = overrides.RATE_LIMIT_KEY ?? 'test-only-rate-limit-key-0123456789abcdef';
+  process.env.CSRF_KEY = 'test-only-csrf-key-0123456789abcdef01';
+  process.env.IDENTITY_PEPPER = 'test-only-identity-pepper-0123456789ab';
+  process.env.WEB_ORIGINS = 'http://127.0.0.1:3000';
+  process.env.APP_PUBLIC_ORIGIN = 'http://127.0.0.1:3000';
+  process.env.MAIL_TRANSPORT = 'file';
+  process.env.MAIL_FILE_DIR = process.env.MAIL_FILE_DIR_TEST ?? join(tmpdir(), 'travel-test-mail');
+  process.env.MAIL_FROM = 'travel test <no-reply@travel.invalid>';
+  process.env.PRIVACY_NOTICE_VERSION = 'test-1';
+  if (!('RATE_LIMIT_OVERRIDES' in overrides)) delete process.env.RATE_LIMIT_OVERRIDES;
+  for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
+}

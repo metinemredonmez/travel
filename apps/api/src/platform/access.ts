@@ -1,0 +1,125 @@
+// Kimlik çözümleme ve erişim kapısı (43-api §3, §4; 40 §8.4, §8.7).
+//
+// Her ucun kimlik gereksinimi spec'teki `x-identity` değerinden üretilir (@travel/contract/operations);
+// kodda dekoratörle tekrar yazılmaz. İstemci API'sinde admin kimliği tanımlı değildir: üretici bunu
+// derleme anında reddeder, bu kapı da çalışma anında yine reddeder (savunma derinliği).
+//
+// Sıra (platform.module): PrincipalGuard → RateLimitGuard → AccessGuard → QueryParamsGuard → BodyGuard →
+// IdempotencyKeyGuard. Kimlik önce çözülür ki hız sınırı kullanıcıya göre sayılabilsin; ret kararı hız
+// sınırından sonra verilir ki geçersiz çerezle yapılan denemeler de sayılsın.
+import {
+  type CanActivate,
+  type ExecutionContext,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import type { ApiConfig } from './config.js';
+import { hasCookie, singleCookie } from './cookies.js';
+import { CSRF_COOKIE, CSRF_HEADER, verifyCsrfToken } from './csrf.js';
+import { ProblemException, Problems } from './problem.js';
+import { operationFor } from './rate-limit.js';
+import { SecurityEvents } from './security-events.js';
+import { API_CONFIG } from './tokens.js';
+
+export const SESSION_COOKIE = '__Host-sid';
+export const GUEST_COOKIE = '__Host-gsid';
+
+export type Principal =
+  | { kind: 'anonymous' }
+  | { kind: 'user'; userId: string; sessionId: string };
+
+export const ANONYMOUS: Principal = Object.freeze({ kind: 'anonymous' });
+
+/** Çerezden oturumu çözen bileşen; kimlik modülü sağlar. Yoksa her istek anonimdir (varsayılan kapalı). */
+export interface PrincipalResolver {
+  resolve(req: Request): Promise<Principal>;
+}
+export const PRINCIPAL_RESOLVER = Symbol('PRINCIPAL_RESOLVER');
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      principal: Principal;
+      /** Authorization başlığı geldi; mobil Bearer doğrulaması gelene kadar kimlik sayılmaz. */
+      bearerPresent?: boolean;
+    }
+  }
+}
+
+const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+@Injectable()
+export class PrincipalGuard implements CanActivate {
+  constructor(@Optional() @Inject(PRINCIPAL_RESOLVER) private readonly resolver?: PrincipalResolver) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<Request>();
+    req.principal = ANONYMOUS;
+    const op = operationFor(req);
+    // "kimlik yok sayılır" uçları (herkese açık katalog) oturuma hiç bakmaz.
+    if (op?.identity === 'public') return true;
+    const cookieSession = hasCookie(req, SESSION_COOKIE) || hasCookie(req, GUEST_COOKIE);
+    if (req.headers.authorization !== undefined) {
+      // SES-01: iki kimlik taşıyıcısı birlikte gelirse hangisinin geçerli olduğu belirsizdir.
+      if (cookieSession) throw new ProblemException(Problems.ambiguousCredentials());
+      req.bearerPresent = true;
+      return true;
+    }
+    if (cookieSession && this.resolver) req.principal = await this.resolver.resolve(req);
+    return true;
+  }
+}
+
+@Injectable()
+export class AccessGuard implements CanActivate {
+  constructor(
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
+    private readonly security: SecurityEvents,
+  ) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<Request>();
+    const op = operationFor(req);
+    // Spec'te olmayan rota sözleşme testiyle engellenir; yine de olursa kapalı kalır.
+    if (!op) throw new ProblemException(Problems.notFound());
+    // Admin uçları bu süreçte hiçbir koşulda sunulmaz (40 §8.7).
+    if (op.identity === 'admin' || op.identity === 'admin-pre-sso') throw new ProblemException(Problems.notFound());
+    const p = req.principal;
+    if ((op.identity === 'user' || op.identity === 'session') && p.kind !== 'user') {
+      throw new ProblemException(Problems.unauthenticated(req.bearerPresent === true));
+    }
+    if (UNSAFE.has(req.method)) this.checkRequestOrigin(req, op.identity, p);
+    return true;
+  }
+
+  // WEB-03: durum değiştiren isteklerde Fetch Metadata + Origin allowlist; çerezle kimliği doğrulanan
+  // isteklerde ayrıca oturuma bağlı imzalı token. Origin'siz ve çerezsiz istek (mobil, sunucu) CSRF taşıyamaz.
+  private checkRequestOrigin(req: Request, identity: string, p: Principal): void {
+    const site = req.headers['sec-fetch-site'];
+    if (site !== undefined && site !== 'same-origin' && site !== 'none') this.reject('cross_site', p);
+    const origin = req.headers.origin;
+    if (origin !== undefined && !this.config.webOrigins.includes(origin)) this.reject('origin', p);
+    // Kimlik uçları (OTP isteği/doğrulama) oturum yetkisiyle iş yapmaz; yalnız Origin kontrolü (43-api §3).
+    if (p.kind === 'user' && identity !== 'auth') {
+      const header = req.headers[CSRF_HEADER];
+      const cookie = singleCookie(req, CSRF_COOKIE);
+      if (typeof header !== 'string' || header !== cookie || !verifyCsrfToken(this.config.csrfKey, p.sessionId, header)) {
+        this.reject('token', p);
+      }
+    }
+  }
+
+  private reject(reason: string, p: Principal): never {
+    void this.security.emit({
+      type: 'auth.csrf.rejected',
+      severity: 'low',
+      decision: 'deny',
+      reasonCode: reason,
+      actor: p.kind === 'user' ? { kind: 'user', id: p.userId } : { kind: 'anonymous' },
+    });
+    throw new ProblemException(Problems.csrfFailed());
+  }
+}
