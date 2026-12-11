@@ -19,7 +19,7 @@ export default async function HomePage() {
     <main>
       <h1>Weekend Radar</h1>
       <p>
-        <a href="/giris">Giriş yap</a>
+        <a href="/tesisler">Tesisler</a> · <a href="/giris">Giriş yap</a>
       </p>
       <p>Yürüyen iskelet: bu sayfa etiket sözlüğünü PostgreSQL → api → web yolundan okur.</p>
       <h2>His etiketleri (sözlük sürümü {dictionary.version})</h2>

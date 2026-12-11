@@ -1445,6 +1445,13 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 - **Yeni olaylar:** `license.expired`, `license.expiring`, `place.unpublished`. Yükleri yalnız kimlik, zaman ve neden kodu taşır; kayıt şemasıyla doğrulanır. Bu dilimde tüketicileri yok (yönlendirme listesi boş): admin bildirimi ve plan seçeneği uyarısı ilgili dilimlerle gelecek.
 - **Röle tipi:** Olay türü birden fazla olunca rölede yönlendirme listesi `Route<EventType>[]` olarak genişletildi; her yük, kuyruğa girmeden önce kayıt şemasıyla zaten doğrulanıyor.
 - **Okuma uçları:** `GET /v1/regions`, `GET /v1/places`, `GET /v1/places/{placeId}` api sürecinde, yalnız yayın görünümleri üzerinden. Önbellek `public, max-age=300, stale-while-revalidate=60` ve güçlü ETag. Sayfalama imleci HMAC-SHA256 ile imzalı ve uç + sorgu parametrelerine bağlı (`apps/api/src/platform/cursor.ts`, anahtar `CURSOR_KEY`, diğer HMAC anahtarlarıyla aynı olamaz).
+- **Web sayfaları (12.12.2026):** `/tesisler` (liste, filtre ve imleçle sayfalama) ve `/tesisler/[placeId]` (ayrıntı). Kod `apps/web/app/tesisler` ve `apps/web/lib/places.ts`.
+  - Sayfalar sunucuda render edilir; API'ye yalnız Next sunucusu iç adresten bağlanır, tarayıcı API'ye gitmez. Filtre formu düz HTML GET formudur, istemci betiği gerektirmez.
+  - Sayfa adresindeki parametreler beyaz listeden geçer (`regionId`, `category`, `tag`, `sort`, `cursor`); bilinmeyen parametre düşer, yinelenen tekil parametre API'ye hiç gitmez. Değerlerin geçerliliğine API karar verir; 422 sayfada "Filtreler ya da sayfa bağlantısı geçersiz" olarak görünür.
+  - Tesis kimliği API isteğinden önce UUIDv7 desenine karşı doğrulanır; yol parçasıyla (`..`) başka bir uca istek kurulamaz. Biçimsiz, bilinmeyen ve yayında olmayan kimlik aynı 404 sayfasını alır.
+  - Belgesi eksik konaklama kartı web'de de basılmaz (PLC-01 AC1, ikinci kontrol). Fiyat satırında gözlem tarihi ve kaynağı, 45+ gün rozeti, 90+ günde "Fiyatı tesisten sorun", türetilmiş kişi başı fiyat "kişi başı (tahmini)" etiketiyle (PLC-02).
+  - **Yerel gözlem (Next.js 16.5.1):** `next: { revalidate }` ile yapılan fetch'te yanıt gövdesi önbellek için çatallanır; `res.body.cancel()` hiç tamamlanmaz ve istek askıda kalır. Hata yanıtının gövdesi okunarak bırakılır (`apps/web/app/api-client.ts`).
+  - Testler: `apps/web/lib/places.test.ts` (sorgu beyaz listesi, sayfalama bağlantısı, kimlik deseni, para ve tarih biçimi, evcil hayvan özeti). Sayfalar tarayıcıda masaüstü ve mobil genişlikte, sentetik fikstürle elle denendi; uçtan uca tarayıcı testi henüz yok.
 - **Bağımlılık:** BullMQ 6.7.13 (MIT). `msgpackr-extract` derleme betiği onaylanmadı; msgpackr saf JavaScript yoluna düşer. Kapalı beta hacminde fark beklenmiyor.
 
 ### Açık soru

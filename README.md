@@ -77,6 +77,7 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 
 **Katalog okuma uçlarını yerelde denemek** (`pnpm db:seed` sonrası):
 
+- Web'de: `http://127.0.0.1:3000/tesisler` (liste ve filtre) ve tesis ayrıntısı. `pnpm dev:api` ve `pnpm dev:web` birlikte çalışmalı.
 - `curl http://127.0.0.1:8080/v1/regions`, `curl 'http://127.0.0.1:8080/v1/places?category=accommodation&limit=2'`; sonraki sayfa yanıttaki `page.nextCursor` ile.
 - Yeni ortam değişkeni: api `CURSOR_KEY` (sayfalama imlecinin imza anahtarı; mevcut `.env`'e `.env.example`'daki satır eklenir).
 - Fikstür gerçek tesis değildir: adlar `[TEST]` önekli, belge numaraları `SYN-` önekli, iletişim kanalı yok. Üretim profilinde sentetik satır varsa api ve worker başlamaz.

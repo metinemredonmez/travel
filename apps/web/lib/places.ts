@@ -1,0 +1,191 @@
+// Tesis sayfalarının saf yardımcıları: sorgu beyaz listesi, biçimlendirme ve etiketler (PLC-01, PLC-02).
+// Sunucu ve test ortak kullanır; ağ ya da Next API'si içermez.
+import type { Schemas } from '@travel/contract';
+
+export type PlaceCard = Schemas['PlaceCard'];
+export type PlaceDetail = Schemas['PlaceDetail'];
+export type PricePublic = Schemas['PricePublic'];
+export type PetPolicy = Schemas['PetPolicy'];
+export type Region = Schemas['Region'];
+export type Category = PlaceCard['category'];
+type SearchParams = Record<string, string | string[] | undefined>;
+
+/** 43-api `Uuid` deseni (UUIDv7). Yol parametresi API'ye gitmeden doğrulanır (INP-01). */
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+export function isPlaceId(value: string): boolean {
+  return UUID_V7.test(value);
+}
+
+export const CATEGORY_LABELS: Record<Category, string> = {
+  accommodation: 'Konaklama',
+  activity: 'Aktivite',
+  food: 'Yeme-içme',
+  poi: 'Doğa noktası',
+};
+
+const SUBTYPE_LABELS: Record<string, string> = {
+  bungalow: 'Bungalov',
+  campsite: 'Kamp alanı',
+  glamping: 'Glamping',
+  hotel: 'Otel',
+  guesthouse: 'Pansiyon',
+  tiny_house: 'Tiny house',
+  rental_residence: 'Kiralık konut',
+  atv: 'ATV',
+  horse_riding: 'Atlı tur',
+  paragliding: 'Yamaç paraşütü',
+  boat_tour: 'Tekne turu',
+  watersports: 'Su sporları',
+  guided_hike: 'Rehberli yürüyüş',
+  restaurant: 'Restoran',
+  cafe: 'Kafe',
+  breakfast_house: 'Kahvaltı evi',
+  viewpoint: 'Seyir noktası',
+  waterfall: 'Şelale',
+  beach: 'Plaj',
+  trailhead: 'Patika başlangıcı',
+  nature_park: 'Tabiat parkı',
+};
+
+const UNIT_TYPE_LABELS: Record<string, string> = {
+  bungalow: 'Bungalov',
+  tent_pitch: 'Çadır yeri',
+  caravan_pitch: 'Karavan yeri',
+  glamping_tent: 'Glamping çadırı',
+  room: 'Oda',
+  tiny_house: 'Tiny house',
+  villa: 'Villa',
+  other: 'Diğer',
+};
+
+export const DAY_TYPE_LABELS: Record<PricePublic['dayType'], string> = {
+  weekday: 'Hafta içi',
+  weekend: 'Hafta sonu',
+  holiday: 'Bayram ve tatil',
+  any: 'Her gün',
+};
+
+const BASIS_SUFFIX: Record<PricePublic['basis'], string> = {
+  per_unit_night: 'gece',
+  per_person: 'kişi',
+  per_person_night: 'kişi başı gece',
+  per_group: 'grup',
+};
+
+const SOURCE_LABELS: Record<PricePublic['source'], string> = {
+  phone: 'tesisle telefonda',
+  website: 'tesisin web sitesinde',
+  onsite: 'tesiste yerinde',
+  partner: 'partner sitesinde',
+};
+
+export const SORT_LABELS = { name: 'Ada göre', '-verifiedAt': 'En yeni doğrulanan' } as const;
+
+/** Kod listede yoksa kodun kendisi gösterilir: yeni alt tür web'i bozmaz. */
+export const subtypeLabel = (code: string | null | undefined): string | null => (code ? (SUBTYPE_LABELS[code] ?? code) : null);
+export const unitTypeLabel = (code: string): string => UNIT_TYPE_LABELS[code] ?? code;
+
+const MONEY = new Intl.NumberFormat('tr-TR', {
+  style: 'currency',
+  currency: 'TRY',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+const DATE = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long', timeZone: 'Europe/Istanbul' });
+const DATE_ONLY = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long', timeZone: 'UTC' });
+
+/** Kuruş → "₺3.333" ya da "₺3.333,50". Tutarlar API'de tam sayı kuruştur. */
+export function formatKurus(kurus: number): string {
+  return MONEY.format(kurus / 100);
+}
+
+/** Zaman damgası (ISO 8601) → İstanbul saatiyle "1 Aralık 2026". */
+export function formatDate(iso: string): string {
+  return DATE.format(new Date(iso));
+}
+
+/** Takvim günü ("2026-08-01") → saat dilimi kaydırmadan "1 Ağustos 2026". */
+export function formatDay(day: string): string {
+  return DATE_ONLY.format(new Date(`${day}T00:00:00Z`));
+}
+
+export function priceSuffix(basis: PricePublic['basis']): string {
+  return BASIS_SUFFIX[basis];
+}
+
+export function priceSource(source: PricePublic['source']): string {
+  return SOURCE_LABELS[source];
+}
+
+/** Kartta fiyat aralığının birimi: konaklamada gece, aktivitede kişi (API aralığı bu bazlardan üretir). */
+export function rangeSuffix(category: Category): string | null {
+  if (category === 'accommodation') return 'gece';
+  if (category === 'activity') return 'kişi';
+  return null;
+}
+
+export function formatRange(range: NonNullable<PlaceCard['priceRange']>): string {
+  return range.minKurus === range.maxKurus
+    ? formatKurus(range.minKurus)
+    : `${formatKurus(range.minKurus)} – ${formatKurus(range.maxKurus)}`;
+}
+
+/** Evcil hayvan politikası tek satır; bilinmiyorsa açıkça söylenir (PLC-01 AC2, Ek A.6). */
+export function petSummary(policy: PetPolicy | null | undefined): string {
+  if (!policy || policy.allowed === null) return 'Evcil hayvan politikası bilinmiyor; tesise sorun.';
+  if (!policy.allowed) return 'Evcil hayvan kabul edilmiyor.';
+  const parts = ['Evcil hayvan kabul ediliyor'];
+  if (policy.maxCount != null) parts.push(`en fazla ${policy.maxCount}`);
+  if (policy.maxWeightKg != null) parts.push(`en fazla ${policy.maxWeightKg} kg`);
+  if (policy.feeKurus != null) parts.push(policy.feeKurus === 0 ? 'ek ücret yok' : `ek ücret ${formatKurus(policy.feeKurus)}`);
+  return `${parts.join(', ')}.`;
+}
+
+const LIST_PARAMS = ['regionId', 'category', 'sort', 'cursor'] as const;
+
+export interface PlacesQuery {
+  /** API'ye gidecek sorgu (yalnız beyaz listedeki parametreler). */
+  api: URLSearchParams;
+  /** Seçili filtreler, forma geri doldurmak için. */
+  selected: { regionId: string; category: string; sort: string; tags: string[] };
+  /** Yinelenen parametre gibi API'ye hiç gönderilmeyecek bir hata. */
+  invalid: boolean;
+}
+
+/**
+ * Sayfa adresindeki parametreleri API sorgusuna çevirir. Bilinmeyen parametreler (ör. paylaşım izleri)
+ * düşürülür; boş değer "tümü" demektir. Etiket kutuları `tag=a&tag=b` gelir, API `tag=a,b` bekler.
+ * Değerlerin geçerliliğine API karar verir (422); burada yalnız biçim birleştirilir.
+ */
+export function buildPlacesQuery(params: SearchParams): PlacesQuery {
+  const api = new URLSearchParams();
+  const selected = { regionId: '', category: '', sort: '', tags: [] as string[] };
+  let invalid = false;
+  for (const key of LIST_PARAMS) {
+    const value = params[key];
+    if (Array.isArray(value)) {
+      invalid = true;
+      continue;
+    }
+    if (value === undefined || value === '') continue;
+    api.set(key, value);
+    if (key !== 'cursor') selected[key] = value;
+  }
+  const rawTags = params.tag;
+  const tags = (Array.isArray(rawTags) ? rawTags : rawTags ? [rawTags] : [])
+    .flatMap((t) => t.split(','))
+    .map((t) => t.trim())
+    .filter((t) => t !== '');
+  selected.tags = [...new Set(tags)].sort();
+  if (selected.tags.length > 0) api.set('tag', selected.tags.join(','));
+  return { api, selected, invalid };
+}
+
+/** Sonraki sayfanın adresi: aynı filtreler + API'nin verdiği imleç. */
+export function nextPageHref(query: PlacesQuery, cursor: string): string {
+  const next = new URLSearchParams(query.api);
+  next.delete('cursor');
+  next.set('cursor', cursor);
+  return `/tesisler?${next.toString()}`;
+}
