@@ -16,6 +16,14 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.MAIL_FILE_DIR = process.env.MAIL_FILE_DIR_TEST ?? join(tmpdir(), 'travel-test-mail');
   process.env.MAIL_FROM = 'travel test <no-reply@travel.invalid>';
   process.env.PRIVACY_NOTICE_VERSION = 'test-1';
+  process.env.EMAIL_SECRET_KEK = 'test-only-email-secret-kek-0123456789ab';
+  process.env.EMAIL_SECRET_KEK_VERSION = '1';
+  process.env.EMAIL_ADDRESS_HMAC_KEY = 'test-only-email-address-hmac-0123456789';
+  process.env.DATABASE_URL_WORKER =
+    overrides.DATABASE_URL_WORKER ?? process.env.DATABASE_URL_WORKER_TEST ?? 'postgres://app_worker@127.0.0.1:1/unused';
+  // worker testleri saniyeler içinde bitsin: röle sık döner, yeniden deneme beklemesi kısa.
+  process.env.OUTBOX_POLL_MS = '20';
+  process.env.WORKER_RETRY_BASE_MS = '50';
   if (!('RATE_LIMIT_OVERRIDES' in overrides)) delete process.env.RATE_LIMIT_OVERRIDES;
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

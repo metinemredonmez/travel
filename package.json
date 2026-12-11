@@ -20,7 +20,9 @@
     "db:reset": "pnpm --filter @travel/db migrate reset",
     "dev:api": "pnpm --filter @travel/api dev",
     "dev:web": "pnpm --filter @travel/web dev",
+    "dev:worker": "pnpm --filter @travel/api dev:worker",
     "docs:api": "pnpm --filter @travel/api-docs start",
+    "db:roles": "infra/local/services.sh roles",
     "db:status": "infra/local/services.sh status",
     "db:wipe": "infra/local/services.sh reset"
   },

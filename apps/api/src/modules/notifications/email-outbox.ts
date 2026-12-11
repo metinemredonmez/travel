@@ -1,0 +1,58 @@
+// E-posta kutusu üreticisi (40 §4.2: identity → notifications yalnız bu arayüzle; 41 §12.2, §13.1).
+// Satır ve `email.queued` olayı çağıranın transaction'ında yazılır: iş geri alınırsa e-posta da yoktur.
+// Giriş kodu satırda yalnız zarf şifreli durur; api bu tabloyu okuyamaz (yalnız INSERT yetkisi).
+import { Inject, Injectable } from '@nestjs/common';
+import { sql, type Transaction } from 'kysely';
+import type { EmailKeys } from '../../platform/config.js';
+import type { Database } from '../../platform/database.js';
+import { EnvelopeKey } from '../../platform/envelope.js';
+import { Outbox } from '../../platform/outbox.js';
+import { EMAIL_KEYS } from '../../platform/tokens.js';
+import { uuidv7 } from '../../platform/uuidv7.js';
+import { addressHmac, SECRET_PURPOSE, secretAad } from './address.js';
+
+export interface LoginCodeEmail {
+  /** Normalize edilmiş adres. */
+  to: string;
+  code: string;
+  validMinutes: number;
+  /** Tekilleştirme: aynı challenge için ikinci satır oluşmaz. */
+  challengeId: string;
+}
+
+@Injectable()
+export class EmailOutbox {
+  private readonly key: EnvelopeKey;
+
+  constructor(
+    @Inject(EMAIL_KEYS) private readonly keys: EmailKeys,
+    private readonly outbox: Outbox,
+  ) {
+    this.key = new EnvelopeKey(keys.secretKek, SECRET_PURPOSE, keys.secretKekVersion);
+  }
+
+  async enqueueLoginCode(trx: Transaction<Database>, mail: LoginCodeEmail): Promise<void> {
+    const id = uuidv7();
+    const template = 'login_code';
+    const sealed = this.key.seal(Buffer.from(JSON.stringify({ code: mail.code }), 'utf8'), secretAad(id, template));
+    await trx
+      .insertInto('notifications.email_outbox')
+      .values({
+        id,
+        category: 'security',
+        to_address: mail.to,
+        to_address_hmac: addressHmac(this.keys.addressHmacKey, mail.to),
+        template_code: template,
+        template_version: '1',
+        payload: JSON.stringify({ validMinutes: mail.validMinutes }),
+        secret_payload_ciphertext: sealed.ciphertext,
+        secret_wrapped_dek: sealed.wrappedDek,
+        secret_key_version: sealed.keyVersion,
+        // Aynı transaction'daki now(): giriş kodunun expires_at değeriyle birebir aynı an.
+        not_after: sql<Date>`now() + make_interval(mins => ${mail.validMinutes})`,
+        dedupe_key: `otp-${mail.challengeId}`,
+      })
+      .execute();
+    await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'security' });
+  }
+}

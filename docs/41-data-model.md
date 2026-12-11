@@ -3859,6 +3859,7 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `flag.changed` | platform | `key`, `version` | bütün süreçler (yerel önbellek yenileme) |
 | `setting.changed` | platform | `key`, `version` | bütün süreçler |
 | `ranking.activated` | radar | `version` | radar (önbellek temizleme) |
+| `email.queued` | notifications | `emailOutboxId`, `category` | notifications (`email-send` kuyruğu; 40 §12.2) |
 
 - Olay adı biçimi `<varlık>.<geçmiş zaman fiili>`; şema sürümü `event_version`. Geriye uyumsuz değişiklikte yeni sürüm, eski tüketiciler bir sürüm boyunca desteklenir.
 
@@ -3878,6 +3879,13 @@ Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay
 - `analytics.forwarder`, olay anındaki aktörün analitik rızasını `identity.v_consent_current`'tan okur. Rıza varsa olayı analitik aracına gönderir (araç [40-architecture.md](40-architecture.md)'de seçilecek); yoksa yalnız `platform.analytics_counter` artırılır. Kullanıcı kimliği gönderilmez; gerekiyorsa `ai_actor_ref` benzeri ayrı bir takma kimlik kullanılır (Açık soru).
 - `cost_estimate_viewed` bir okuma olduğundan outbox'a yazılmaz (okuma isteği yazma transaction'ı açmaz). Kaybolması kabul edilebilir; ölçüm metriğidir.
 - `processed_event` tüketici idempotency'si analitik yönlendirmede de geçerlidir; aynı alan olayı iki analitik olay üretmez.
+- **Uygulama notu (11.12.2026, `0005_outbox_and_email.sql`):**
+  - Tablolar: `platform.outbox`, `platform.processed_event`, `notifications.email_outbox`, `notifications.email_suppression`. Outbox'a `available_at` sütunu eklendi (gecikmeli olay ve bozuk olayı erteleme için); röle `ORDER BY available_at, id` okur.
+  - Olay şemaları şimdilik kod içinde: `apps/api/src/platform/events.ts` (JSON Schema 2020-12, Ajv strict). Kayıtta olmayan ya da yükü uymayan olay yazılamaz (transaction geri alınır). Birim test her olayda `additionalProperties: false`, yasak alan adı (e-posta, ad, kod, token, IP…) olmadığını ve her metin alanının desen ya da sabit kümeyle sınırlı olduğunu zorlar.
+  - Kataloğa eklenen ilk olay `email.queued`. Diğer olaylar ilgili modüller yazıldıkça eklenecek.
+  - `processed_event` tablosu hazır ama henüz kullanan tüketici yok. `email-send`, tekrar teslimi satırdaki koşullu durum geçişiyle (`pending/failed/sending → sent`) tekilleştirir.
+  - Giriş kodu e-postası: kod `email_outbox`'ta zarf şifreli durur (satır başına DEK, AES-256-GCM; KEK sırdan HKDF-SHA256 ile türetilir; ilişkili veri satır kimliği ve şablon). Gönderim, süre dolumu, bastırma ya da anahtar sürümü uyuşmazlığında gizli yük aynı güncellemede silinir. CHECK kısıtı son durumdaki satırda gizli yük bırakmaz.
+  - Testler: `apps/api/test/worker.int.test.ts`, `packages/db/test/migrations.int.test.ts`.
 
 ### Açık soru
 
@@ -4249,6 +4257,16 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
 | `pg_class.relowner` | Uygulama tablolarının sahibi yalnız `migrator` | AZ-02 |
 | `SECURITY DEFINER` fonksiyon envanteri | Hepsinde `search_path` sabit ve `pg_temp` sonda; `PUBLIC` `EXECUTE` yok | K-27 |
 | `app_worker` ile izinli liste dışındaki tabloda `platform.ensure_partitions('trips.trip')` | Reddedilir | DAT-04 |
+
+- **Uygulama notu (11.12.2026):**
+  - `app_worker` rolü yerelde ve CI'da kuruluyor (`infra/local/postgres/app-roles.sh`, `pnpm db:roles`). Bugünkü yetkisi yalnız şunlar: `platform.outbox` (SELECT, UPDATE), `platform.processed_event` (SELECT, INSERT), `platform.audit_log` ve `platform.security_event` (INSERT), `notifications.email_outbox` (SELECT, UPDATE), `notifications.email_suppression` (SELECT).
+  - `app_api` e-posta kutusuna ve outbox'a yalnız INSERT yapabilir; okuyamaz. Bu yüzden api süreci şifreli kodu ve adres listesini göremez.
+  - Testte doğrulananlar (`packages/db/test/migrations.int.test.ts`):
+    - iki rolün tam yetki envanteri;
+    - iki rolün ayrıcalıksız olduğu ve birbirine `SET ROLE` yapamadığı;
+    - `app_api` ile `notifications.email_outbox` ve `platform.outbox` okumanın reddedildiği;
+    - `app_worker` ile `identity` tablolarının okunamadığı ve `email_outbox`'tan silinemediği.
+  - `app_worker`'ın `catalog`, `identity` ve admin tablolarına erişimi yok; bölüm yönetimi fonksiyonları ilgili işler yazılınca eklenecek.
 
 ### Açık soru
 

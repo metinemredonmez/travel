@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import type { INestApplicationContext } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Redis } from 'ioredis';
 import { betaCodeHmac } from '../src/modules/identity/credentials.js';
@@ -21,6 +22,7 @@ const run = Date.now().toString(36);
 let base = '';
 let mailDir = '';
 let app: NestExpressApplication;
+let worker: INestApplicationContext;
 
 interface Call {
   status: number;
@@ -61,7 +63,8 @@ function cookieValue(setCookies: string[], name: string): string | undefined {
 }
 
 async function readCode(email: string, after: number): Promise<string> {
-  for (let i = 0; i < 50; i++) {
+  // Kod e-postasını worker gönderir (outbox → kuyruk → dosya); birkaç yüz ms sürebilir.
+  for (let i = 0; i < 300; i++) {
     const files = (await readdir(mailDir)).filter((f) => f.endsWith('.eml'));
     for (const f of files.sort().reverse()) {
       const text = await readFile(join(mailDir, f), 'utf8');
@@ -120,11 +123,14 @@ before(async () => {
   const { createApiApp } = await import('../src/bootstrap.js');
   app = await createApiApp();
   await app.listen(0, '127.0.0.1');
+  const { createWorkerApp } = await import('../src/worker-app.js');
+  worker = await createWorkerApp();
   base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
 });
 
 after(async () => {
   await app.close();
+  await worker.close();
 });
 
 test('yeni hesap: davet kodu zorunlu; kodla hesap açılır, __Host- çerezleri kurulur, /v1/me spec\'e uyar', async () => {

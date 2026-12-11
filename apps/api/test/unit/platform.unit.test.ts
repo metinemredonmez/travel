@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadConfig } from '../../src/platform/config.js';
+import { loadConfig, loadWorkerConfig } from '../../src/platform/config.js';
 import { problemBody, Problems } from '../../src/platform/problem.js';
 import { uuidv7 } from '../../src/platform/uuidv7.js';
 
@@ -27,22 +27,22 @@ test('yapılandırma eksikse başlangıç reddedilir (fail-closed)', () => {
     CSRF_KEY: 'c'.repeat(32),
     IDENTITY_PEPPER: 'p'.repeat(32),
     WEB_ORIGINS: 'http://127.0.0.1:3000',
-    APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000',
-    MAIL_TRANSPORT: 'file',
-    MAIL_FILE_DIR: '/tmp/x',
-    MAIL_FROM: 'a <a@b.invalid>',
     PRIVACY_NOTICE_VERSION: 'v1',
+    EMAIL_SECRET_KEK: 'k'.repeat(32),
+    EMAIL_SECRET_KEK_VERSION: '1',
+    EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
   };
   assert.throws(() => loadConfig({ ...full, CSRF_KEY: undefined }), /CSRF_KEY/);
   assert.throws(() => loadConfig({ ...full, WEB_ORIGINS: 'http://127.0.0.1:3000/yol' }), /yol ya da sorgu/);
-  assert.throws(() => loadConfig({ ...full, MAIL_TRANSPORT: 'smtp' }), /MAIL_TRANSPORT/);
+  assert.throws(() => loadConfig({ ...full, EMAIL_SECRET_KEK_VERSION: '0' }), /EMAIL_SECRET_KEK_VERSION/);
+  assert.throws(() => loadConfig({ ...full, EMAIL_ADDRESS_HMAC_KEY: 'k'.repeat(32) }), /aynı olamaz/);
   const c = loadConfig(full);
   assert.equal(c.host, '127.0.0.1');
   assert.deepEqual(c.rateLimitOverrides, {});
   assert.deepEqual(c.webOrigins, ['http://127.0.0.1:3000']);
 });
 
-test('üretim profili: http origin ve dosyaya e-posta reddedilir', () => {
+test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
   const prod = {
     APP_PROFILE: 'prod',
     DATABASE_URL_API: 'x',
@@ -50,15 +50,46 @@ test('üretim profili: http origin ve dosyaya e-posta reddedilir', () => {
     RATE_LIMIT_KEY: 'x'.repeat(32),
     CSRF_KEY: 'c'.repeat(32),
     IDENTITY_PEPPER: 'p'.repeat(32),
-    APP_PUBLIC_ORIGIN: 'https://ornek.app',
+    PRIVACY_NOTICE_VERSION: 'v1',
+    EMAIL_SECRET_KEK: 'k'.repeat(32),
+    EMAIL_SECRET_KEK_VERSION: '1',
+    EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+  };
+  assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'http://ornek.app' }), /https/);
+  assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', CSRF_KEY: 'local-only-' + 'c'.repeat(30) }), /Yerel örnek sır/);
+  assert.throws(
+    () => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', EMAIL_SECRET_KEK: 'local-only-' + 'k'.repeat(30) }),
+    /Yerel örnek sır/,
+  );
+  assert.equal(loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app' }).profile, 'prod');
+});
+
+test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci, test ayarları üretimde kapalı', () => {
+  const local = {
+    APP_PROFILE: 'local',
+    DATABASE_URL_WORKER: 'postgres://app_worker@x/db',
+    VALKEY_URL: 'redis://x',
+    APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000',
     MAIL_TRANSPORT: 'file',
     MAIL_FILE_DIR: '/tmp/x',
     MAIL_FROM: 'a <a@b.invalid>',
-    PRIVACY_NOTICE_VERSION: 'v1',
+    EMAIL_SECRET_KEK: 'k'.repeat(32),
+    EMAIL_SECRET_KEK_VERSION: '1',
+    EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
   };
-  assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'http://ornek.app' }), /https/);
-  assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app' }), /yalnız local\/ci/);
-  assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', CSRF_KEY: 'local-only-' + 'c'.repeat(30) }), /Yerel örnek sır/);
+  const w = loadWorkerConfig(local);
+  assert.equal(w.relayPollMs, 500);
+  assert.equal(w.retryBaseMs, undefined);
+  assert.equal(w.healthPort, 8091);
+  assert.throws(() => loadWorkerConfig({ ...local, DATABASE_URL_WORKER: undefined }), /DATABASE_URL_WORKER/);
+  assert.throws(() => loadWorkerConfig({ ...local, DATABASE_URL_API: local.DATABASE_URL_WORKER }), /aynı olamaz/);
+  assert.throws(() => loadWorkerConfig({ ...local, MAIL_TRANSPORT: 'smtp' }), /MAIL_TRANSPORT/);
+  assert.throws(() => loadWorkerConfig({ ...local, OUTBOX_POLL_MS: '0' }), /OUTBOX_POLL_MS/);
+  assert.equal(loadWorkerConfig({ ...local, OUTBOX_POLL_MS: '20', WORKER_RETRY_BASE_MS: '50' }).retryBaseMs, 50);
+  const prod = { ...local, APP_PROFILE: 'prod', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
+  assert.throws(() => loadWorkerConfig(prod), /yalnız local\/ci/);
+  assert.throws(() => loadWorkerConfig({ ...prod, APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
+  assert.throws(() => loadWorkerConfig({ ...prod, MAIL_TRANSPORT: 'smtp', OUTBOX_POLL_MS: '20' }), /MAIL_TRANSPORT/);
 });
 
 test('beklenmeyen hata gövdesi ayrıntı sızdırmaz', () => {

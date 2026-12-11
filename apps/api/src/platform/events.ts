@@ -1,0 +1,61 @@
+// Olay şeması kaydı (40 §4.3, §4.4; 41 §12.3; LOG-02). Olay şeması modüller arası ortak sözleşmedir;
+// platform hiçbir alan modülünü içe aktarmaz, yalnız sözleşmenin verisini taşır.
+//
+// Kurallar (unit testte zorlanır):
+// - Yük yalnız kimlik, sayı, mantıksal değer, sabit küme (enum) ya da zaman damgası taşır; serbest metin yok.
+// - Kişisel veri adı taşıyan alan yasak (e-posta, ad, token, kod, IBAN...).
+// - Geriye uyumsuz değişiklikte `version` artar; eski sürüm tüketiciler güncellenene kadar korunur.
+import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
+
+const UUID = { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' } as const;
+
+export interface EventDefinition {
+  version: number;
+  /** `platform.outbox.aggregate_type`. */
+  aggregate: string;
+  /** JSON Schema 2020-12; `additionalProperties: false` zorunlu. */
+  schema: Record<string, unknown>;
+}
+
+export const EVENTS = {
+  // notifications: e-posta kutusuna gönderilecek satır eklendi (41 §12.2 ikinci outbox).
+  'email.queued': {
+    version: 1,
+    aggregate: 'email',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['emailOutboxId', 'category'],
+      properties: {
+        emailOutboxId: UUID,
+        category: { enum: ['security', 'transactional', 'marketing'] },
+      },
+    },
+  },
+} as const satisfies Record<string, EventDefinition>;
+
+export type EventType = keyof typeof EVENTS;
+
+export interface EventPayloads {
+  'email.queued': { emailOutboxId: string; category: 'security' | 'transactional' | 'marketing' };
+}
+
+/** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */
+export const FORBIDDEN_FIELD =
+  /^(e_?mail|email_?address|address|to|name|first_?name|last_?name|display_?name|phone|token|secret|password|code|otp|iban|ip|lat|lon|latitude|longitude|text|message|note)$/i;
+
+const ajv = new Ajv2020({ strict: true, allErrors: true });
+const compiled = new Map<string, ValidateFunction>();
+
+/** Yük kayda uymuyorsa hata listesi döner; boş liste geçerli demektir. */
+export function validateEventPayload(type: string, payload: unknown): string[] {
+  const def = (EVENTS as Record<string, EventDefinition>)[type];
+  if (!def) return [`kayıtta olmayan olay: ${type}`];
+  let validate = compiled.get(type);
+  if (!validate) {
+    validate = ajv.compile(def.schema);
+    compiled.set(type, validate);
+  }
+  if (validate(payload)) return [];
+  return (validate.errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}`);
+}

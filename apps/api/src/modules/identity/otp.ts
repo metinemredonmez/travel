@@ -1,11 +1,12 @@
 // E-posta koduyla giriş (ACC-01, ACC-03; 43-api §3 Akış 1; 41 §10.2).
 //
-// İstek: yanıt hesabın varlığından bağımsızdır (ACC-01 AC4). Kod CSPRNG ile üretilir, yalnız HMAC'i saklanır,
-// e-posta transaction dışında ve beklenmeden gönderilir (yanıt süresi hesap varlığını sızdırmaz).
+// İstek: yanıt hesabın varlığından bağımsızdır (ACC-01 AC4). Kod CSPRNG ile üretilir; challenge tablosunda
+// yalnız HMAC'i saklanır. Kod, challenge ile AYNI transaction'da e-posta kutusuna zarf şifreli yazılır ve
+// worker tarafından gönderilir (40 §12.2): api e-posta göndermez, yanıt süresi gönderime bağlı değildir.
 // Doğrulama: challenge satırı kilitlenir; yanlış, süresi geçmiş ya da kullanılmış kod aynı yanıtı alır;
 // 5. yanlışta challenge yanar. Doğru kod atomik tüketilir, oturum yenilenir (SES-02).
 import { timingSafeEqual } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { sql } from 'kysely';
@@ -19,8 +20,8 @@ import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { betaCodeHmac, identityHmac, newOtpCode, otpCodeHmac, PEPPER_VERSION } from './credentials.js';
+import { EmailOutbox } from '../notifications/index.js';
 import { normalizeEmail } from './email.js';
-import { OtpMailer } from './mailer.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
@@ -40,13 +41,11 @@ type VerifyOutcome =
 
 @Injectable()
 export class OtpLogin {
-  private readonly logger = new Logger('OtpLogin');
-
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     private readonly limiter: RateLimiter,
-    private readonly mailer: OtpMailer,
+    private readonly emails: EmailOutbox,
     private readonly sessions: Sessions,
     private readonly users: UserViews,
     private readonly security: SecurityEvents,
@@ -66,24 +65,23 @@ export class OtpLogin {
     const id = uuidv7();
     const code = newOtpCode();
     const ip = normalizeIp(req.socket.remoteAddress);
-    await this.db
-      .insertInto('identity.otp_challenge')
-      .values({
-        id,
-        email_normalized: email,
-        purpose: 'login',
-        code_hmac: otpCodeHmac(this.config.identityPepper, id, code),
-        pepper_version: PEPPER_VERSION,
-        trip_member_id: null,
-        // Süre veritabanı saatinden: uygulama ve DB saat farkı kısıtı bozmasın.
-        expires_at: sql<Date>`now() + make_interval(mins => ${VALID_MINUTES})`,
-        consumed_at: null,
-        request_ip_hmac: ip === undefined ? null : identityHmac(this.config.identityPepper, 'ip:v1', ip),
-      })
-      .execute();
-    // Beklenmez: gönderim süresi yanıt süresine yansımaz. Hata yalnız log'a düşer (kod içermez).
-    void this.mailer.sendLoginCode(email, code, VALID_MINUTES).catch((err: unknown) => {
-      this.logger.error({ event: 'mail.login_code.failed', requestId: req.requestId, err: (err as Error).name });
+    await this.db.transaction().execute(async (trx) => {
+      await trx
+        .insertInto('identity.otp_challenge')
+        .values({
+          id,
+          email_normalized: email,
+          purpose: 'login',
+          code_hmac: otpCodeHmac(this.config.identityPepper, id, code),
+          pepper_version: PEPPER_VERSION,
+          trip_member_id: null,
+          // Süre veritabanı saatinden: uygulama ve DB saat farkı kısıtı bozmasın.
+          expires_at: sql<Date>`now() + make_interval(mins => ${VALID_MINUTES})`,
+          consumed_at: null,
+          request_ip_hmac: ip === undefined ? null : identityHmac(this.config.identityPepper, 'ip:v1', ip),
+        })
+        .execute();
+      await this.emails.enqueueLoginCode(trx, { to: email, code, validMinutes: VALID_MINUTES, challengeId: id });
     });
     return { challengeId: id, expiresInSec: VALID_MINUTES * 60, resendAfterSec: RESEND_AFTER_SEC, codeLength: 6 };
   }

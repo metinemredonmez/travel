@@ -2,11 +2,11 @@ import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/comm
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { sql } from 'kysely';
 import type pg from 'pg';
-import { type ApiConfig, loadConfig } from './config.js';
+import { type ApiConfig, type EmailKeys, loadConfig } from './config.js';
 import { createDatabase, type Db } from './database.js';
 import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
-import { API_CONFIG, DATABASE, VALKEY } from './tokens.js';
+import { API_CONFIG, DATABASE, EMAIL_KEYS, VALKEY } from './tokens.js';
 import { RateLimitGuard, RateLimiter } from './rate-limit.js';
 import { Idempotency, IdempotencyKeyGuard } from './idempotency.js';
 import { connectValkey, createValkey } from './valkey.js';
@@ -14,6 +14,7 @@ import type { Redis } from 'ioredis';
 import { AccessGuard, PrincipalGuard } from './access.js';
 import { AuditRecorder } from './audit.js';
 import { BodyGuard } from './body.js';
+import { Outbox } from './outbox.js';
 import { SecurityEvents } from './security-events.js';
 
 const DB_POOL = Symbol('DB_POOL');
@@ -22,6 +23,7 @@ const DB_POOL = Symbol('DB_POOL');
 @Module({
   providers: [
     { provide: API_CONFIG, useFactory: (): ApiConfig => loadConfig() },
+    { provide: EMAIL_KEYS, inject: [API_CONFIG], useFactory: (c: ApiConfig): EmailKeys => c.emailKeys },
     {
       provide: DB_POOL,
       inject: [API_CONFIG],
@@ -49,8 +51,9 @@ const DB_POOL = Symbol('DB_POOL');
     Idempotency,
     SecurityEvents,
     AuditRecorder,
+    Outbox,
   ],
-  exports: [API_CONFIG, DATABASE, SecurityEvents, AuditRecorder, RateLimiter, Idempotency],
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };

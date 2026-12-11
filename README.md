@@ -52,9 +52,10 @@ Kodlamaya ancak Faz 3 onaylandıktan sonra geçilecek.
 nvm use && npm i -g pnpm@10.34.10
 cp .env.example .env          # yalnız yerel, sentetik değerler
 pnpm install                  # sözleşme tipleri docs/43-openapi*.yaml'dan üretilir
-pnpm db:up                    # PostgreSQL 18 + PostGIS ve Valkey (Apple container)
+pnpm db:up                    # PostgreSQL 18 + PostGIS ve Valkey (Apple container); uygulama rollerini de kurar
 pnpm db:migrate               # el yazımı SQL migration'lar (packages/db/migrations)
 pnpm --filter @travel/api build && pnpm dev:api   # http://127.0.0.1:8080, sağlık: :8090/healthz
+pnpm dev:worker               # outbox rölesi + kuyruk işçileri (e-posta), sağlık: :8091/readyz
 pnpm dev:web                  # http://127.0.0.1:3000 (/v1 aynı origin'den api'ye gider)
 pnpm docs:api                 # Swagger UI, yalnız yerel: http://127.0.0.1:8088
 ```
@@ -65,12 +66,17 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 
 - Kapalı beta: yeni hesap için davet kodu gerekir. Admin paneli gelene kadar kod operatör komutuyla üretilir ve yalnız bir kez gösterilir:
   `pnpm --filter @travel/api build && pnpm --filter @travel/api beta-invite -- --label "yerel" --max-uses 1 --days 1`
-- Yerelde e-posta gönderilmez. Giriş kodu `.local/mail/*.eml` dosyasına yazılır (yalnız sahibi okuyabilir; git dışında).
-- Yeni ortam değişkenleri `.env.example` içinde: `CSRF_KEY`, `IDENTITY_PEPPER`, `WEB_ORIGINS`, `APP_PUBLIC_ORIGIN`, `MAIL_*`, `PRIVACY_NOTICE_VERSION`. Staging/prod'da e-posta sağlayıcısı seçilene kadar api başlamaz.
+- Yerelde e-posta gönderilmez. Giriş kodunu `worker` süreci `.local/mail/<id>.eml` dosyasına yazar (yalnız sahibi okuyabilir; git dışında). `pnpm dev:worker` çalışmıyorsa kod veritabanında şifreli bekler; worker açılınca gönderilir, 10 dakika geçtiyse gönderilmez.
+- Yeni ortam değişkenleri `.env.example` içinde:
+  - api: `CSRF_KEY`, `IDENTITY_PEPPER`, `WEB_ORIGINS`, `PRIVACY_NOTICE_VERSION`;
+  - worker: `DATABASE_URL_WORKER`, `APP_PUBLIC_ORIGIN`, `MAIL_*`;
+  - ikisi de: `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION`, `EMAIL_ADDRESS_HMAC_KEY`.
+- Staging/prod'da e-posta sağlayıcısı seçilene kadar worker başlamaz.
+- Mevcut bir yerel kurulumda yeni `app_worker` rolü için bir kez `pnpm db:roles` çalıştırılır.
 
 | Dizin | İçerik |
 | --- | --- |
-| `apps/api` | NestJS `api` süreci (`/v1`); modüller `src/modules/*`, ortak katman `src/platform` |
+| `apps/api` | NestJS `api` süreci (`/v1`) ve `worker` süreci (`src/worker.ts`: outbox rölesi, BullMQ işçileri); modüller `src/modules/*`, ortak katman `src/platform` |
 | `apps/web` | Next.js kullanıcı web'i (yalnız sunum; yetki kararı api'de) |
 | `packages/db` | SQL migration çalıştırıcısı, migration'lar, yetki betiği |
 | `packages/contract` | OpenAPI'den üretilen sözleşme: tipler, operasyon tablosu (hız sınıfı, idempotency, kimlik türü) ve istek gövdesi şemaları |

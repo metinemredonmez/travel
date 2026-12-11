@@ -1,0 +1,62 @@
+// E-posta taşıyıcısı (worker). Yerel/CI: gönderim yok, MAIL_FILE_DIR altına yalnız sahibinin okuyabildiği
+// `<emailOutboxId>.eml` dosyası yazılır. Dosya adı satır kimliğidir ve `wx` ile açılır: aynı satır ikinci kez
+// gönderilmeye çalışılırsa ikinci dosya oluşmaz. Bu, üretim sağlayıcısındaki idempotency anahtarının
+// karşılığıdır (40 §12.2: sağlayıcıya emailOutboxId). Üretim sağlayıcısı seçilmedi (43-api §3 açık soru).
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import type { WorkerConfig } from '../../platform/config.js';
+
+export interface OutgoingEmail {
+  /** emailOutboxId: sağlayıcı idempotency anahtarı ve Message-ID. */
+  id: string;
+  to: string;
+  subject: string;
+  text: string;
+}
+
+export interface MailTransport {
+  send(mail: OutgoingEmail): Promise<{ providerMessageId: string; duplicate: boolean }>;
+}
+
+export const MAIL_TRANSPORT = Symbol('MAIL_TRANSPORT');
+
+export class MailTransportError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = 'MailTransportError';
+  }
+}
+
+const HEADER_SAFE = /^[^\r\n]*$/;
+
+export class FileMailTransport implements MailTransport {
+  constructor(private readonly config: WorkerConfig['mail']) {}
+
+  async send(mail: OutgoingEmail): Promise<{ providerMessageId: string; duplicate: boolean }> {
+    // Başlık enjeksiyonu (INP): adres ve konu satır sonu içeremez.
+    if (!HEADER_SAFE.test(mail.to) || !HEADER_SAFE.test(mail.subject) || !HEADER_SAFE.test(this.config.from)) {
+      throw new MailTransportError('header_injection');
+    }
+    const message = [
+      `From: ${this.config.from}`,
+      `To: ${mail.to}`,
+      `Subject: =?UTF-8?B?${Buffer.from(mail.subject, 'utf8').toString('base64')}?=`,
+      `Date: ${new Date().toUTCString()}`,
+      `Message-ID: <${mail.id}@travel.invalid>`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      mail.text,
+    ].join('\r\n');
+    const dir = resolve(this.config.dir);
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await writeFile(join(dir, `${mail.id}.eml`), message, { mode: 0o600, flag: 'wx' });
+      return { providerMessageId: `file-${mail.id}`, duplicate: false };
+    } catch (err) {
+      if ((err as { code?: string }).code === 'EEXIST') return { providerMessageId: `file-${mail.id}`, duplicate: true };
+      throw new MailTransportError(`file_${((err as { code?: string }).code ?? 'error').toLowerCase()}`);
+    }
+  }
+}

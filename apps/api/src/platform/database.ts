@@ -144,6 +144,53 @@ export interface Database {
     document_version: string;
     created_at: Date;
   };
+  'platform.outbox': {
+    id: string;
+    aggregate_type: string;
+    aggregate_id: string;
+    event_type: string;
+    event_version: number;
+    payload: Jsonb;
+    metadata: Jsonb;
+    created_at: Generated<Date>;
+    available_at: ColumnType<Date, Date | string | undefined, Date | string>;
+    published_at: Date | null;
+    publish_attempts: Generated<number>;
+    last_error: string | null;
+  };
+  'platform.processed_event': {
+    consumer: string;
+    event_id: string;
+    processed_at: Generated<Date>;
+  };
+  'notifications.email_outbox': {
+    id: string;
+    category: string;
+    to_address: string | null;
+    to_address_hmac: Buffer;
+    template_code: string;
+    template_version: string;
+    locale: Generated<string>;
+    payload: ColumnType<unknown, string | undefined, string>;
+    secret_payload_ciphertext: Buffer | null;
+    secret_wrapped_dek: Buffer | null;
+    secret_key_version: number | null;
+    not_after: Date | null;
+    status: Generated<string>;
+    attempts: Generated<number>;
+    next_attempt_at: Generated<Date>;
+    dedupe_key: string | null;
+    provider_message_id: string | null;
+    last_error_code: string | null;
+    created_at: Generated<Date>;
+    sent_at: Date | null;
+  };
+  'notifications.email_suppression': {
+    address_hmac: Buffer;
+    scope: string;
+    reason: string;
+    created_at: Generated<Date>;
+  };
   'catalog.v_published_tag': {
     code: string;
     tag_group: string;
@@ -155,15 +202,22 @@ export interface Database {
 
 export type Db = Kysely<Database>;
 
-export function createDatabase(connectionString: string): { db: Db; pool: pg.Pool } {
+/** Süreç başına sınırlar (41 §16.1). Rol ayarları da aynı değerleri taşır; bağlantı seçeneği ikinci kilittir. */
+const PROFILES = {
+  api: { name: 'travel-api', statementMs: 5_000, idleTxMs: 10_000, max: 10 },
+  worker: { name: 'travel-worker', statementMs: 60_000, idleTxMs: 60_000, max: 10 },
+} as const;
+
+export function createDatabase(connectionString: string, process: keyof typeof PROFILES = 'api'): { db: Db; pool: pg.Pool } {
+  const p = PROFILES[process];
   const pool = new pg.Pool({
     connectionString,
-    max: 10,
+    max: p.max,
     connectionTimeoutMillis: 3_000,
     idleTimeoutMillis: 30_000,
     // Uzun süren sorgu bağlantı havuzunu tüketmesin (RES-01).
-    options: '-c statement_timeout=5000 -c idle_in_transaction_session_timeout=10000',
-    application_name: 'travel-api',
+    options: `-c statement_timeout=${p.statementMs} -c idle_in_transaction_session_timeout=${p.idleTxMs}`,
+    application_name: p.name,
   });
   return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }), pool };
 }

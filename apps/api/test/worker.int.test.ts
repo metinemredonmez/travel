@@ -1,0 +1,351 @@
+// worker süreci (40 §12; 41 §12; BUS-05, ARC-05, KEY-01, LOG-02). Gerçek PostgreSQL (app_api ve app_worker
+// rolleri) + Valkey. Önce meşru akışın çalıştığı gösterilir, sonra her testte tek değişken değiştirilir;
+// sonuç veritabanı satırı, kuyruk ve e-posta dosyası birlikte kontrol edilir.
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import type { INestApplicationContext } from '@nestjs/common';
+import { Redis } from 'ioredis';
+import { addressHmac } from '../src/modules/notifications/address.js';
+import { EmailOutbox } from '../src/modules/notifications/email-outbox.js';
+import { EmailSendHandler } from '../src/modules/notifications/email-send.handler.js';
+import { EmailSweepHandler } from '../src/modules/notifications/email-sweep.handler.js';
+import { FileMailTransport, type MailTransport, MailTransportError } from '../src/modules/notifications/mail-transport.js';
+import { loadWorkerConfig, type WorkerConfig } from '../src/platform/config.js';
+import { createDatabase } from '../src/platform/database.js';
+import { Outbox } from '../src/platform/outbox.js';
+import type { JobData, QueueName } from '../src/platform/queues.js';
+import { uuidv7 } from '../src/platform/uuidv7.js';
+import { JobQueues, type JobPublisher, type PublishOptions } from '../src/platform/worker/bull.js';
+import { type JobContext, JobRegistry } from '../src/platform/worker/jobs.js';
+import { OutboxRelay } from '../src/platform/worker/outbox-relay.js';
+import { ScheduleReconciler } from '../src/platform/worker/scheduler.js';
+import { asOwner, migrateTestDb } from './support/db.js';
+import { useTestEnv } from './support/env.js';
+
+type Handle = ReturnType<typeof createDatabase>;
+
+const run = Date.now().toString(36);
+let mailDir = '';
+let config: WorkerConfig;
+let api: Handle;
+let worker: Handle;
+let emails: EmailOutbox;
+
+const ctx: JobContext = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal };
+
+class Recorder implements JobPublisher {
+  readonly calls: { queue: QueueName; name: string; data: unknown; opts: PublishOptions }[] = [];
+
+  add<Q extends QueueName>(queue: Q, name: string, data: JobData[Q], opts: PublishOptions): Promise<void> {
+    this.calls.push({ queue, name, data, opts });
+    return Promise.resolve();
+  }
+}
+
+interface Row {
+  status: string;
+  attempts: number;
+  has_secret: boolean;
+  sent_at: Date | null;
+  last_error_code: string | null;
+  provider_message_id: string | null;
+  retry_in_future: boolean;
+}
+
+async function row(id: string): Promise<Row> {
+  const [r] = await asOwner<Row>(
+    `SELECT status, attempts, secret_payload_ciphertext IS NOT NULL AS has_secret, sent_at, last_error_code,
+            provider_message_id, next_attempt_at > now() AS retry_in_future
+       FROM notifications.email_outbox WHERE id = $1`,
+    [id],
+  );
+  if (!r) throw new Error('satır yok');
+  return r;
+}
+
+/** api rolüyle, OTP isteğindeki gibi tek transaction'da satır + olay yazar; satır kimliğini döner. */
+async function enqueue(to: string, code = '314159'): Promise<string> {
+  const challengeId = uuidv7();
+  await api.db.transaction().execute((trx) => emails.enqueueLoginCode(trx, { to, code, validMinutes: 10, challengeId }));
+  const [r] = await asOwner<{ id: string }>('SELECT id FROM notifications.email_outbox WHERE dedupe_key = $1', [`otp-${challengeId}`]);
+  if (!r) throw new Error('satır yazılmadı');
+  return r.id;
+}
+
+function handler(transport: MailTransport = new FileMailTransport(config.mail), cfg: WorkerConfig = config): EmailSendHandler {
+  return new EmailSendHandler(worker.db, cfg, cfg.emailKeys, transport, new JobRegistry());
+}
+
+async function mailFiles(): Promise<string[]> {
+  try {
+    return (await readdir(mailDir)).filter((f) => f.endsWith('.eml'));
+  } catch {
+    return [];
+  }
+}
+
+async function until<T>(fn: () => Promise<T | undefined>, what: string, ms = 8_000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await fn();
+    if (v !== undefined) return v;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`Zaman aşımı: ${what}`);
+}
+
+async function publishLeftovers(): Promise<void> {
+  // Önceki çalıştırmalardan kalan olaylar bu testlerin sonucunu etkilemesin.
+  await asOwner('UPDATE platform.outbox SET published_at = now() WHERE published_at IS NULL');
+}
+
+before(async () => {
+  await migrateTestDb();
+  const url = process.env.VALKEY_URL_TEST;
+  if (!url) throw new Error('VALKEY_URL_TEST gerekli');
+  const r = new Redis(url);
+  await r.flushdb();
+  r.disconnect();
+  mailDir = join(await mkdtemp(join(tmpdir(), 'travel-worker-')), 'mail');
+  useTestEnv({ MAIL_FILE_DIR: mailDir });
+  config = loadWorkerConfig();
+  const apiUrl = process.env.DATABASE_URL_API;
+  if (!apiUrl) throw new Error('DATABASE_URL_API gerekli');
+  api = createDatabase(apiUrl, 'api');
+  worker = createDatabase(config.databaseUrl, 'worker');
+  emails = new EmailOutbox(config.emailKeys, new Outbox());
+});
+
+after(async () => {
+  await api.db.destroy();
+  await worker.db.destroy();
+});
+
+test('uçtan uca: api satırı yazar, röle kuyruğa taşır, e-posta bir kez gider, kod veritabanında kalmaz', async () => {
+  await publishLeftovers();
+  const to = `uctan.${run}@example.test`;
+  const id = await enqueue(to, '271828');
+
+  // api yazdı; kod yalnız şifreli. Olay yükü yalnız kimlik ve kategori taşır.
+  const before = await row(id);
+  assert.equal(before.status, 'pending');
+  assert.equal(before.has_secret, true);
+  const [raw] = await asOwner<{ blob: string; payload: string; event: Record<string, unknown> }>(
+    `SELECT encode(secret_payload_ciphertext, 'escape') || encode(secret_wrapped_dek, 'escape') AS blob, payload::text AS payload,
+            (SELECT payload FROM platform.outbox WHERE aggregate_id = e.id) AS event
+       FROM notifications.email_outbox e WHERE id = $1`,
+    [id],
+  );
+  assert.ok(raw && !raw.blob.includes('271828') && !raw.payload.includes('271828'));
+  assert.deepEqual(raw.event, { emailOutboxId: id, category: 'security' });
+
+  let app: INestApplicationContext | undefined;
+  try {
+    const { createWorkerApp } = await import('../src/worker-app.js');
+    app = await createWorkerApp();
+
+    await until(async () => ((await mailFiles()).includes(`${id}.eml`) ? true : undefined), 'e-posta dosyası');
+    const text = await readFile(join(mailDir, `${id}.eml`), 'utf8');
+    assert.match(text, /Giriş kodunuz: 271828/);
+    assert.ok(text.includes(`To: ${to}\r\n`));
+    assert.match(text, /Giriş sayfası: http:\/\/127\.0\.0\.1:3000\/giris/);
+
+    const sent = await until(async () => {
+      const r = await row(id);
+      return r.status === 'sent' ? r : undefined;
+    }, 'sent durumu');
+    assert.equal(sent.has_secret, false, 'gönderimden sonra şifreli kod silinir');
+    assert.equal(sent.attempts, 1);
+    assert.equal(sent.provider_message_id, `file-${id}`);
+    const [event] = await asOwner<{ published: boolean }>('SELECT published_at IS NOT NULL AS published FROM platform.outbox WHERE aggregate_id = $1', [id]);
+    assert.equal(event?.published, true);
+
+    // Kuyruktaki iş yalnız satır kimliğini taşır (adres ve kod Redis'e yazılmaz).
+    const queues = app.get(JobQueues);
+    const job = await (await queues.queue('email-send')).getJob(id);
+    assert.deepEqual(job?.data, { emailOutboxId: id });
+    assert.equal(job?.opts.priority, 1);
+
+    // Tekrar teslim: aynı jobId yok sayılır; farklı kimlikle gelen iş satırı son durumda bulur, gönderim yok.
+    await queues.add('email-send', 'email.queued', { emailOutboxId: id }, { jobId: id });
+    await queues.add('email-send', 'email.requeue', { emailOutboxId: id }, { jobId: `${id}-tekrar` });
+    await until(async () => ((await (await queues.queue('email-send')).getJobState(`${id}-tekrar`)) === 'completed' ? true : undefined), 'tekrar işi');
+    assert.equal((await mailFiles()).filter((f) => f === `${id}.eml`).length, 1);
+    assert.equal((await row(id)).attempts, 1);
+
+    // Zamanlanmış iş başlangıçta kuruldu.
+    const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
+    assert.deepEqual(
+      schedulers.map((s) => [s.key, s.pattern, s.tz]),
+      [['email-sweep', '* * * * *', 'Europe/Istanbul']],
+    );
+  } finally {
+    await app?.close();
+  }
+});
+
+test('api süreci röle, kuyruk ya da işleyici içermez', async () => {
+  const { createApiApp } = await import('../src/bootstrap.js');
+  const app = await createApiApp();
+  try {
+    await app.init();
+    // app.get bulunamayan sağlayıcıda süreci durdurur (abortOnError); kapsayıcı doğrudan taranır.
+    const container = (app as unknown as { container: { getModules(): Map<string, { providers: Map<unknown, unknown> }> } }).container;
+    const tokens = new Set<unknown>();
+    for (const m of container.getModules().values()) for (const k of m.providers.keys()) tokens.add(k);
+    for (const token of [OutboxRelay, JobQueues, JobRegistry, EmailSendHandler, EmailSweepHandler, ScheduleReconciler]) {
+      assert.ok(!tokens.has(token), `${token.name} api sürecinde olmamalı`);
+    }
+    assert.ok(tokens.has(Outbox) && tokens.has(EmailOutbox), 'api olay ve e-posta satırı yazabilmeli');
+  } finally {
+    await app.close();
+  }
+});
+
+test('süresi geçmiş giriş kodu gönderilmez; satır kapanır, şifreli kod silinir', async () => {
+  const id = await enqueue(`gec.${run}@example.test`);
+  await asOwner("UPDATE notifications.email_outbox SET not_after = now() - interval '1 second' WHERE id = $1", [id]);
+  await handler().handle({ emailOutboxId: id }, ctx);
+  const r = await row(id);
+  assert.equal(r.status, 'expired');
+  assert.equal(r.has_secret, false);
+  assert.ok(!(await mailFiles()).includes(`${id}.eml`));
+});
+
+test('bastırma listesi: "all" güvenlik e-postasını durdurur, "marketing" durdurmaz', async () => {
+  const blocked = `bastir.${run}@example.test`;
+  const idBlocked = await enqueue(blocked);
+  await asOwner("INSERT INTO notifications.email_suppression (address_hmac, scope, reason) VALUES ($1, 'all', 'hard_bounce')", [
+    addressHmac(config.emailKeys.addressHmacKey, blocked),
+  ]);
+  await handler().handle({ emailOutboxId: idBlocked }, ctx);
+  const rb = await row(idBlocked);
+  assert.equal(rb.status, 'suppressed');
+  assert.equal(rb.has_secret, false);
+  assert.ok(!(await mailFiles()).includes(`${idBlocked}.eml`));
+
+  const marketingOnly = `pazarlama.${run}@example.test`;
+  const idOk = await enqueue(marketingOnly);
+  await asOwner("INSERT INTO notifications.email_suppression (address_hmac, scope, reason) VALUES ($1, 'marketing', 'unsubscribe')", [
+    addressHmac(config.emailKeys.addressHmacKey, marketingOnly),
+  ]);
+  await handler().handle({ emailOutboxId: idOk }, ctx);
+  assert.equal((await row(idOk)).status, 'sent');
+});
+
+test('gönderim hatası: satır failed + hata kodu, kod korunur; sonraki denemede gider', async () => {
+  const id = await enqueue(`hata.${run}@example.test`);
+  const broken: MailTransport = {
+    send: () => Promise.reject(new MailTransportError('file_eacces')),
+  };
+  await assert.rejects(handler(broken).handle({ emailOutboxId: id }, ctx), MailTransportError);
+  const failed = await row(id);
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.last_error_code, 'file_eacces');
+  assert.equal(failed.has_secret, true);
+  assert.equal(failed.attempts, 1);
+  assert.equal(failed.retry_in_future, true);
+
+  await handler().handle({ emailOutboxId: id }, { ...ctx, attemptsMade: 1 });
+  const sent = await row(id);
+  assert.equal(sent.status, 'sent');
+  assert.equal(sent.attempts, 2);
+  assert.equal(sent.last_error_code, null);
+});
+
+test('anahtar sürümü değişti: eski sürümle şifreli kod gönderilmez, satır kapanır', async () => {
+  const id = await enqueue(`anahtar.${run}@example.test`);
+  const rotated = { ...config, emailKeys: { ...config.emailKeys, secretKekVersion: config.emailKeys.secretKekVersion + 1 } };
+  await handler(new FileMailTransport(config.mail), rotated).handle({ emailOutboxId: id }, ctx);
+  const r = await row(id);
+  assert.equal(r.status, 'expired');
+  assert.equal(r.last_error_code, 'key_version_mismatch');
+  assert.equal(r.has_secret, false);
+  assert.ok(!(await mailFiles()).includes(`${id}.eml`));
+});
+
+test('röle: kuyruk yoksa olay kaybolmaz; bozuk olay diğerlerini durdurmaz; yönlendirme jobId ve öncelikle', async () => {
+  await publishLeftovers();
+  const id = await enqueue(`role.${run}@example.test`);
+  const down: JobPublisher = { add: () => Promise.reject(Object.assign(new Error('bağlantı yok'), { code: 'ECONNREFUSED' })) };
+  const failing = new OutboxRelay(worker.db, worker.pool, config, down);
+  assert.deepEqual(await failing.runOnce(), { published: 0, failed: true });
+  const [ev] = await asOwner<{ published_at: Date | null; publish_attempts: number; last_error: string | null }>(
+    'SELECT published_at, publish_attempts, last_error FROM platform.outbox WHERE aggregate_id = $1',
+    [id],
+  );
+  assert.equal(ev?.published_at, null);
+  assert.equal(ev?.publish_attempts, 1);
+  assert.equal(ev?.last_error, 'publish_failed:ECONNREFUSED');
+
+  // Sahip rolle doğrudan yazılmış, kayda uymayan olay (uygulama yazamaz; savunma derinliği).
+  const badId = uuidv7();
+  await asOwner(
+    `INSERT INTO platform.outbox (id, aggregate_type, aggregate_id, event_type, event_version, payload, metadata)
+     VALUES ($1, 'email', $1, 'email.queued', 1, '{"emailOutboxId":"x","category":"security"}', '{}')`,
+    [badId],
+  );
+  const recorder = new Recorder();
+  const relay = new OutboxRelay(worker.db, worker.pool, config, recorder);
+  assert.deepEqual(await relay.runOnce(), { published: 1, failed: false });
+  assert.deepEqual(recorder.calls, [
+    { queue: 'email-send', name: 'email.queued', data: { emailOutboxId: id }, opts: { jobId: id, priority: 1 } },
+  ]);
+  const [bad] = await asOwner<{ published_at: Date | null; last_error: string | null; later: boolean }>(
+    "SELECT published_at, last_error, available_at > now() + interval '50 minutes' AS later FROM platform.outbox WHERE id = $1",
+    [badId],
+  );
+  assert.deepEqual(bad, { published_at: null, last_error: 'invalid_event', later: true });
+  assert.deepEqual(await relay.runOnce(), { published: 0, failed: false });
+  await asOwner('DELETE FROM platform.outbox WHERE id = $1', [badId]);
+});
+
+test('röle lideri: aynı anda tek kopya çalışır; lider bırakınca yedek devralır', async () => {
+  const a = new OutboxRelay(worker.db, worker.pool, config, new Recorder());
+  const b = new OutboxRelay(worker.db, worker.pool, config, new Recorder());
+  assert.equal(await a.ensureLeader(), true);
+  assert.equal(await b.ensureLeader(), false);
+  assert.equal(b.isLeader, false);
+  await a.beforeApplicationShutdown();
+  assert.equal(a.isLeader, false);
+  await until(async () => ((await b.ensureLeader()) ? true : undefined), 'yedeğin liderliği', 3_000);
+  await b.beforeApplicationShutdown();
+});
+
+test('tarama: süresi geçeni kapatır, takılanı aynı jobId ile yeniden kuyruğa alır', async () => {
+  const stuck = await enqueue(`takili.${run}@example.test`);
+  const old = await enqueue(`eski.${run}@example.test`);
+  await asOwner("UPDATE notifications.email_outbox SET created_at = now() - interval '2 minutes' WHERE id = $1", [stuck]);
+  await asOwner("UPDATE notifications.email_outbox SET not_after = now() - interval '1 second' WHERE id = $1", [old]);
+  const recorder = new Recorder();
+  await new EmailSweepHandler(worker.db, recorder, new JobRegistry()).handle();
+  assert.ok(
+    recorder.calls.some(
+      (c) => c.queue === 'email-send' && c.opts.jobId === stuck && c.opts.priority === 1 && JSON.stringify(c.data) === JSON.stringify({ emailOutboxId: stuck }),
+    ),
+  );
+  assert.ok(!recorder.calls.some((c) => c.opts.jobId === old));
+  const r = await row(old);
+  assert.equal(r.status, 'expired');
+  assert.equal(r.has_secret, false);
+});
+
+test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zamanlayıcı silinir', async () => {
+  const queues = new JobQueues(config);
+  try {
+    await (await queues.queue('email-sweep')).upsertJobScheduler('eski-is', { every: 60_000 }, { name: 'eski-is', data: {} });
+    const result = await new ScheduleReconciler(queues).reconcile();
+    assert.deepEqual(result.upserted, ['email-sweep']);
+    assert.deepEqual(result.removed, ['email-sweep/eski-is']);
+    const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
+    assert.deepEqual(schedulers.map((s) => [s.key, s.tz]), [['email-sweep', 'Europe/Istanbul']]);
+    assert.deepEqual(await (await queues.queue('email-send')).getJobSchedulers(0, -1), []);
+    // İkinci mutabakat değişiklik üretmez.
+    assert.deepEqual((await new ScheduleReconciler(queues).reconcile()).removed, []);
+  } finally {
+    await queues.onApplicationShutdown();
+  }
+});

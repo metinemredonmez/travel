@@ -20,11 +20,38 @@ export interface ApiConfig {
   identityPepper: string;
   /** Durum değiştiren isteklerde kabul edilen `Origin` değerleri (WEB-03). */
   webOrigins: string[];
+  /** Giriş ekranında gösterilen aydınlatma metni sürümü (ACC-06; [HUKUK-UZMAN] metin). */
+  privacyNoticeVersion: string;
+  /** api e-posta kutusuna yazar (giriş kodu şifreli); gönderimi worker yapar. */
+  emailKeys: EmailKeys;
+}
+
+/** E-posta kutusunun anahtarları (41 §13.1; KEY-01). api ve worker aynı değerleri alır. */
+export interface EmailKeys {
+  /** Giriş kodunun zarf şifrelemesinde KEK'in türetildiği sır; KMS seçilene kadar sır yöneticisinden. */
+  secretKek: string;
+  /** Satırda saklanan anahtar sürümü; döndürmede eski sürümlü bekleyen kodlar süresi dolunca düşer. */
+  secretKekVersion: number;
+  /** Bastırma listesi ve tekilleştirme için adres HMAC anahtarı (ayrı pepper). */
+  addressHmacKey: string;
+}
+
+/** worker süreci (40 §12): HTTP dinlemez; yalnız iç sağlık portu açar. */
+export interface WorkerConfig {
+  profile: AppProfile;
+  healthHost: string;
+  healthPort: number;
+  /** app_worker rolü; api'nin rolüyle aynı olamaz (41 §16.1). */
+  databaseUrl: string;
+  valkeyUrl: string;
   /** E-postadaki bağlantıların sabit origin'i; istekteki Host kullanılmaz (MAIL-01). */
   appPublicOrigin: string;
   mail: { transport: 'file'; dir: string; from: string };
-  /** Giriş ekranında gösterilen aydınlatma metni sürümü (ACC-06; [HUKUK-UZMAN] metin). */
-  privacyNoticeVersion: string;
+  emailKeys: EmailKeys;
+  /** Outbox rölesinin bekleme aralığı (ms). Yalnız local/ci'de değiştirilebilir. */
+  relayPollMs: number;
+  /** Yalnız local/ci: yeniden deneme bekleme tabanını kısaltır (testler dakikalarca beklemesin). */
+  retryBaseMs?: number;
 }
 
 function origin(value: string, key: string, profile: string): string {
@@ -39,7 +66,7 @@ function origin(value: string, key: string, profile: string): string {
   return url.origin;
 }
 
-function mail(env: NodeJS.ProcessEnv, profile: string): ApiConfig['mail'] {
+function mail(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['mail'] {
   const transport = required(env, 'MAIL_TRANSPORT');
   // Üretim e-posta sağlayıcısı henüz seçilmedi (43-api §3 açık soru). Seçilene kadar staging/prod başlamaz.
   if (transport !== 'file') throw new Error(`Desteklenmeyen MAIL_TRANSPORT: ${transport}`);
@@ -95,11 +122,59 @@ function privacyNotice(env: NodeJS.ProcessEnv): string {
   return v;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
+function appProfile(env: NodeJS.ProcessEnv): AppProfile {
   const profile = required(env, 'APP_PROFILE');
   if (!['local', 'ci', 'staging', 'prod'].includes(profile)) throw new Error(`Geçersiz APP_PROFILE: ${profile}`);
+  return profile as AppProfile;
+}
+
+function emailKeys(env: NodeJS.ProcessEnv): EmailKeys {
+  const version = Number(required(env, 'EMAIL_SECRET_KEK_VERSION'));
+  if (!Number.isInteger(version) || version < 1 || version > 1_000_000) throw new Error('Geçersiz EMAIL_SECRET_KEK_VERSION');
+  const keys = {
+    secretKek: secret(env, 'EMAIL_SECRET_KEK'),
+    secretKekVersion: version,
+    addressHmacKey: secret(env, 'EMAIL_ADDRESS_HMAC_KEY'),
+  };
+  if (keys.secretKek === keys.addressHmacKey) throw new Error('EMAIL_SECRET_KEK ve EMAIL_ADDRESS_HMAC_KEY aynı olamaz');
+  return keys;
+}
+
+/** Yalnız local/ci'de değiştirilebilen pozitif tamsayı ayarı. */
+function localInt(env: NodeJS.ProcessEnv, key: string, profile: AppProfile, fallback: number | undefined, max: number): number | undefined {
+  const raw = env[key];
+  if (raw === undefined || raw === '') return fallback;
+  if (profile !== 'local' && profile !== 'ci') throw new Error(`${key} yalnız local/ci profilinde kullanılabilir`);
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`Geçersiz ${key}`);
+  return n;
+}
+
+export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+  const profile = appProfile(env);
+  const databaseUrl = required(env, 'DATABASE_URL_WORKER');
+  // Yanlışlıkla api rolüyle bağlanılmasın: iki süreç ayrı rollerle çalışır.
+  if (env.DATABASE_URL_API !== undefined && env.DATABASE_URL_API === databaseUrl) {
+    throw new Error('DATABASE_URL_WORKER, DATABASE_URL_API ile aynı olamaz');
+  }
   return {
-    profile: profile as AppProfile,
+    profile,
+    healthHost: env.WORKER_HEALTH_HOST ?? '127.0.0.1',
+    healthPort: port(env, 'WORKER_HEALTH_PORT', 8091),
+    databaseUrl,
+    valkeyUrl: required(env, 'VALKEY_URL'),
+    appPublicOrigin: origin(required(env, 'APP_PUBLIC_ORIGIN'), 'APP_PUBLIC_ORIGIN', profile),
+    mail: mail(env, profile),
+    emailKeys: emailKeys(env),
+    relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
+    retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),
+  };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
+  const profile = appProfile(env);
+  return {
+    profile,
     // Yerelde yalnız localhost'a bağlanılır; diğer ortamlarda dağıtım yapılandırması belirler.
     host: env.API_HOST ?? '127.0.0.1',
     port: port(env, 'API_PORT', 8080),
@@ -115,8 +190,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     webOrigins: required(env, 'WEB_ORIGINS')
       .split(',')
       .map((o) => origin(o.trim(), 'WEB_ORIGINS', profile)),
-    appPublicOrigin: origin(required(env, 'APP_PUBLIC_ORIGIN'), 'APP_PUBLIC_ORIGIN', profile),
-    mail: mail(env, profile),
     privacyNoticeVersion: privacyNotice(env),
+    emailKeys: emailKeys(env),
   };
 }

@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { PRINCIPAL_RESOLVER } from '../../platform/access.js';
+import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
-import { OtpMailer } from './mailer.js';
 import { MeController } from './me.controller.js';
 import { OtpLogin } from './otp.js';
 import { Sessions } from './sessions.js';
@@ -14,8 +14,9 @@ import { UserViews } from './users.js';
  */
 @Global()
 @Module({
+  imports: [NotificationsPublicModule],
   controllers: [AuthController, MeController],
-  providers: [OtpLogin, OtpMailer, Sessions, UserViews, { provide: PRINCIPAL_RESOLVER, useExisting: Sessions }],
+  providers: [OtpLogin, Sessions, UserViews, { provide: PRINCIPAL_RESOLVER, useExisting: Sessions }],
   exports: [PRINCIPAL_RESOLVER],
 })
 export class IdentityPublicModule {}

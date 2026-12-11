@@ -8,7 +8,10 @@ import { loadMigrations, Migrator } from '../src/migrator.ts';
 
 const migratorUrl = process.env.DATABASE_URL_MIGRATOR_TEST ?? '';
 const apiUrl = process.env.DATABASE_URL_API_TEST ?? '';
-if (!migratorUrl || !apiUrl) throw new Error('DATABASE_URL_MIGRATOR_TEST ve DATABASE_URL_API_TEST gerekli');
+const workerUrl = process.env.DATABASE_URL_WORKER_TEST ?? '';
+if (!migratorUrl || !apiUrl || !workerUrl) {
+  throw new Error('DATABASE_URL_MIGRATOR_TEST, DATABASE_URL_API_TEST ve DATABASE_URL_WORKER_TEST gerekli');
+}
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const migrator = new Migrator({
@@ -156,57 +159,110 @@ const APP_API_PRIVILEGES = [
   'identity.session:SELECT',
   'identity.session:UPDATE',
   'identity.v_consent_current:SELECT',
+  // E-posta kutusu ve olay outbox'ı yalnız eklenir; api giriş kodunu ve adresi geri okuyamaz.
+  'notifications.email_outbox:INSERT',
   'platform.audit_log:INSERT',
   'platform.idempotency_key:DELETE',
   'platform.idempotency_key:INSERT',
   'platform.idempotency_key:SELECT',
   'platform.idempotency_key:UPDATE',
+  'platform.outbox:INSERT',
   'platform.security_event:INSERT',
   'schema:catalog:USAGE',
   // Eklenti şeması (PostGIS fonksiyonları); init betiği verir, tablo içermez.
   'schema:ext:USAGE',
   'schema:identity:USAGE',
+  'schema:notifications:USAGE',
   'schema:platform:USAGE',
 ];
 
-test('app_api yetki envanteri beklenenle birebir aynı; admin nesnesine yetki yok', async () => {
+// worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
+const APP_WORKER_PRIVILEGES = [
+  'notifications.email_outbox:SELECT',
+  'notifications.email_outbox:UPDATE',
+  'notifications.email_suppression:SELECT',
+  'platform.audit_log:INSERT',
+  'platform.outbox:SELECT',
+  'platform.outbox:UPDATE',
+  'platform.processed_event:INSERT',
+  'platform.processed_event:SELECT',
+  'platform.security_event:INSERT',
+  'schema:ext:USAGE',
+  'schema:notifications:USAGE',
+  'schema:platform:USAGE',
+];
+
+async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
   const rows = await query<{ line: string }>(
     migratorUrl,
     `SELECT n.nspname || '.' || c.relname || ':' || a.privilege_type AS line
        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       CROSS JOIN LATERAL aclexplode(c.relacl) a
-      WHERE a.grantee = 'app_api'::regrole
+      WHERE a.grantee = '${role}'::regrole
      UNION ALL
      SELECT n.nspname || '.' || c.relname || '(' || att.attname || '):' || a.privilege_type
        FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
       CROSS JOIN LATERAL aclexplode(att.attacl) a
-      WHERE a.grantee = 'app_api'::regrole
+      WHERE a.grantee = '${role}'::regrole
      UNION ALL
      SELECT 'schema:' || n.nspname || ':' || a.privilege_type
        FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
-      WHERE a.grantee = 'app_api'::regrole
+      WHERE a.grantee = '${role}'::regrole
      UNION ALL
-     -- Uygulama şemalarındaki fonksiyonlar app_api'ye de PUBLIC'e de açık olmamalı.
+     -- Uygulama şemalarındaki fonksiyonlar role de PUBLIC'e de açık olmamalı.
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('app_api'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications')
       ORDER BY 1`,
   );
-  const actual = rows.map((r) => r.line);
-  assert.deepEqual(actual.filter((l) => /admin|backoffice/i.test(l)), [], 'app_api admin nesnesine yetki almış');
-  assert.deepEqual(actual, APP_API_PRIVILEGES);
+  return rows.map((r) => r.line);
+}
+
+test('uygulama rollerinin yetki envanteri beklenenle birebir aynı; admin nesnesine yetki yok', async () => {
+  const api = await privileges('app_api');
+  assert.deepEqual(api.filter((l) => /admin|backoffice/i.test(l)), [], 'app_api admin nesnesine yetki almış');
+  assert.deepEqual(api, APP_API_PRIVILEGES);
+  const worker = await privileges('app_worker');
+  assert.deepEqual(worker.filter((l) => /admin|backoffice/i.test(l)), [], 'app_worker admin nesnesine yetki almış');
+  assert.deepEqual(worker, APP_WORKER_PRIVILEGES);
 });
 
-test('app_api ayrıcalıksız bir giriş rolü; başka role geçemez', async () => {
-  const role = await query<{ super: boolean; bypass: boolean; createrole: boolean; createdb: boolean; memberships: string }>(
-    migratorUrl,
-    `SELECT rolsuper AS super, rolbypassrls AS bypass, rolcreaterole AS createrole, rolcreatedb AS createdb,
-            (SELECT count(*)::text FROM pg_auth_members m WHERE m.member = r.oid) AS memberships
-       FROM pg_roles r WHERE rolname = 'app_api'`,
+test('uygulama rolleri ayrıcalıksız giriş rolleri; başka role geçemez', async () => {
+  for (const [name, url] of [['app_api', apiUrl], ['app_worker', workerUrl]] as const) {
+    const role = await query<{ super: boolean; bypass: boolean; createrole: boolean; createdb: boolean; memberships: string }>(
+      migratorUrl,
+      `SELECT rolsuper AS super, rolbypassrls AS bypass, rolcreaterole AS createrole, rolcreatedb AS createdb,
+              (SELECT count(*)::text FROM pg_auth_members m WHERE m.member = r.oid) AS memberships
+         FROM pg_roles r WHERE rolname = '${name}'`,
+    );
+    assert.deepEqual(role[0], { super: false, bypass: false, createrole: false, createdb: false, memberships: '0' }, name);
+    await assert.rejects(query(url, 'SET ROLE migrator'), /permission denied/, name);
+  }
+  await assert.rejects(query(workerUrl, 'SET ROLE app_api'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SET ROLE app_worker'), /permission denied/);
+});
+
+test('e-posta kutusu: api adresi ve şifreli kodu okuyamaz; son durumda gizli yük kalamaz (41 §13.1)', async () => {
+  await assert.rejects(query(apiUrl, 'SELECT to_address FROM notifications.email_outbox'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT payload FROM platform.outbox'), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT id FROM identity.app_user'), /permission denied/);
+  await assert.rejects(query(workerUrl, 'DELETE FROM notifications.email_outbox'), /permission denied/);
+  const base = `INSERT INTO notifications.email_outbox
+      (id, category, to_address, to_address_hmac, template_code, template_version, status, sent_at,
+       secret_payload_ciphertext, secret_wrapped_dek, secret_key_version, not_after)
+    VALUES (uuidv7(), 'security', 'a@example.test', decode(repeat('ab', 32), 'hex'), 'login_code', '1'`;
+  await assert.rejects(
+    query(migratorUrl, `${base}, 'sent', now(), '\\x01', '\\x02', 1, now())`),
+    /email_outbox_terminal_secret_ck/,
   );
-  assert.deepEqual(role[0], { super: false, bypass: false, createrole: false, createdb: false, memberships: '0' });
-  await assert.rejects(query(apiUrl, 'SET ROLE migrator'), /permission denied/);
+  await assert.rejects(query(migratorUrl, `${base}, 'pending', NULL, '\\x01', NULL, 1, now())`), /email_outbox_secret_ck/);
+  await assert.rejects(query(migratorUrl, `${base}, 'pending', NULL, '\\x01', '\\x02', 1, NULL)`), /email_outbox_secret_not_after_ck/);
+  await assert.rejects(
+    query(migratorUrl, `INSERT INTO platform.outbox (id, aggregate_type, aggregate_id, event_type, payload)
+                        VALUES (uuidv7(), 'email', uuidv7(), 'Email Queued', '{}')`),
+    /outbox_event_type_ck/,
+  );
 });
 
 test('identity: oturum yalnız kullanıcı ya da misafir türünde; admin oturumu bu tabloya giremez', async () => {

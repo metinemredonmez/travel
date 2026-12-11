@@ -1412,6 +1412,34 @@ Sütunlar: **Tetik** (olay ya da zamanlama, Europe/Istanbul), **İdempotens anah
 - Zamanlanmış işler BullMQ 6'nın zamanlayıcı API'siyle tanımlanır; zaman dilimi Europe/Istanbul. Kodda değil, `platform` ayarlarında sürümlü tutulur.
 - Çakışma: Zamanlanmış işin anahtarı zaman dilimini içerir (`freshness:{tarih}`), birden çok `worker` kopyası aynı işi iki kez çalıştıramaz.
 
+#### 12.5 Uygulama notu (11.12.2026, P-06)
+
+Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-sweep` kuyrukları, zamanlanmış iş mutabakatı. İlk tüketici giriş kodu e-postası.
+
+- **Akış:** OTP isteği tek transaction'da üç satır yazar:
+  - `identity.otp_challenge`;
+  - zarf şifreli kodla `notifications.email_outbox`;
+  - `platform.outbox` içinde `email.queued`.
+
+  Röle olayı `email-send` kuyruğuna `jobId = emailOutboxId` ve öncelik 1 ile ekler. İşçi satırı kilitler, durumu yeniden okur (son geçerlilik, bastırma listesi), gönderir ve gizli yükü siler. api süreci e-posta göndermez ve Redis kuyruğuna bağlanmaz.
+- **Süreç ayrımı:** `apps/api/src/worker.ts` ayrı giriş noktasıdır (`pnpm dev:worker`, sağlık `:8091/readyz`). Ayrı DB rolü `app_worker` kullanır. `dependency-cruiser` iki yönü engeller:
+  - `api-never-loads-worker`: api; BullMQ, röle ve işleyicileri yükleyemez.
+  - `worker-never-loads-http`: worker; denetleyicileri, Express'i ve api kapılarını yükleyemez.
+
+  Ayrıca iki süreç de backoffice modülünü yükleyemez. Entegrasyon testi api sürecinde röle, kuyruk ve işleyici sağlayıcısı olmadığını da kontrol eder.
+- **Belgeden sapmalar:**
+  - `email-send` beklemesi 5 deneme: 30 sn, 1, 2, 4 dk (tabloda 30 dk'ya kadar). Giriş kodu zaten 10 dakikada geçersiz olur.
+  - Yeni kuyruk `email-sweep` her dakika çalışır. Süresi geçen satırı kapatır, kodu siler. Redis verisi kaybolduğu için takılan satırı aynı `jobId` ile yeniden kuyruğa alır.
+  - Zamanlanmış işler kodda tanımlı (`apps/api/src/platform/queues.ts`, `SCHEDULES`). §12.4'teki "platform ayarlarında" önerisi yerine bu seçildi: değişiklik PR'da incelenir. Başlangıçta Redis'teki zamanlayıcılar bu listeyle eşitlenir; listede olmayan silinir.
+  - Outbox'ta `traceparent` yerine şimdilik yalnız `requestId` var; OpenTelemetry kurulunca eklenecek. Yayımlanmış olayların 7 günlük temizliği `retention-purge` işiyle gelecek.
+- **İşçi kuralları (§12.3):**
+  - Kuyruk kataloğunda her kuyruğun sonlu denemesi, süre sınırı ve eşzamanlılığı var; birim testle zorlanır.
+  - Süre sınırı aşılınca iş başarısız sayılır ve işleyiciye iptal sinyali gider. Ancak JavaScript'te çalışan işlem zorla durdurulamaz, bu yüzden işleyiciler idempotent yazılır.
+  - Yeniden denenmeyecek hatalar `PermanentJobError` ile bildirilir.
+  - Ölü iş 7 gün tutulur ve `job.dead` log'u yazılır; alarm kuralı §16 ile gelecek.
+- **Yerel gözlem (BullMQ 6.7.13):** Kuyruk, Redis bağlantısı hazır olmadan açılırsa ilk sürüm sorgusunun hatası önbelleğe alınır. Kuyruk o andan sonra hiç çalışmaz. Bu yüzden kuyruk, bağlantı hazır olunca açılır; açılış başarısızsa sonraki çağrıda yeniden denenir (`platform/worker/bull.ts`).
+- **Bağımlılık:** BullMQ 6.7.13 (MIT). `msgpackr-extract` derleme betiği onaylanmadı; msgpackr saf JavaScript yoluna düşer. Kapalı beta hacminde fark beklenmiyor.
+
 ### Açık soru
 - BullMQ PostgreSQL backend'i, Redis'i yalnız hız sınırı ve önbelleğe indirerek kuyruk kalıcılığını Postgres yedeğine bağlayabilir. Kapalı betada denenmeli mi, yoksa "en çok sınanan" Redis backend'inde mi kalınmalı? (Bu doküman Redis'te kaldı.)
 - `retention-purge` silmeleri yedeklerde 35 gün daha yaşar (NFR-10). Bu, silme taleplerinde kabul edilebilir mi? **[HUKUK-UZMAN]**

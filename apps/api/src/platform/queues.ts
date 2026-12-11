@@ -1,0 +1,67 @@
+// Kuyruk kataloğu, olay → kuyruk yönlendirmesi ve zamanlanmış işler (40 §12.2–12.4; BUS-05, ARC-05).
+// Yalnız veri: BullMQ'yu içe aktarmaz. api süreci bu dosyayı yükleyebilir ama kuyruğa bağlanmaz;
+// kuyruk bağlantısı yalnız worker sürecindedir (platform/worker/).
+//
+// Kurallar (unit testte zorlanır): her kuyrukta sonlu deneme (≤ 10), süre sınırı ve eşzamanlılık var;
+// iş gövdesi yalnız kimlik taşır (kişisel veri Redis'e yazılmaz, LOG-02); jobId ':' içermez.
+import type { EventPayloads, EventType } from './events.js';
+
+export interface QueueDefinition {
+  /** Toplam deneme sayısı (ilk çalışma dahil). Sonsuz retry yok. */
+  attempts: number;
+  /** Üstel bekleme tabanı: 1., 2., 3. yeniden denemede taban × 1, 2, 4... */
+  backoffMs: number;
+  concurrency: number;
+  /** En uzun çalışma süresi; aşımda iş başarısız sayılır ve yeniden denenir. */
+  timeoutMs: number;
+}
+
+export const QUEUES = {
+  // 5 deneme: 30 sn, 1, 2, 4 dk bekleme. Giriş kodunda 10 dakikalık son geçerlilik (not_after) ayrıca keser.
+  'email-send': { attempts: 5, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
+  // Takılan e-postayı yeniden kuyruğa alır, süresi geçeni kapatır. Her dakika; kaçan çalışma bir sonrakinde telafi edilir.
+  'email-sweep': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 50_000 },
+} as const satisfies Record<string, QueueDefinition>;
+
+export type QueueName = keyof typeof QUEUES;
+
+export interface JobData {
+  'email-send': { emailOutboxId: string };
+  'email-sweep': Record<string, never>;
+}
+
+export interface Route<T extends EventType> {
+  queue: QueueName;
+  /** BullMQ tekilleştirme anahtarı: aynı kimlik kuyrukta varken ikinci ekleme yok sayılır. */
+  jobId: (payload: EventPayloads[T], eventId: string) => string;
+  data: (payload: EventPayloads[T]) => JobData[QueueName];
+  /** 1 en yüksek. */
+  priority?: (payload: EventPayloads[T]) => number;
+}
+
+/** Olayın tüketicisi yoksa liste boştur; röle olayı yine yayımlanmış sayar. */
+export const ROUTES: { [T in EventType]: Route<T>[] } = {
+  'email.queued': [
+    {
+      queue: 'email-send',
+      // E-posta satırı kimliği: takılan satırı tarayan iş de aynı anahtarla ekler; çift gönderim olmaz.
+      jobId: (p) => p.emailOutboxId,
+      data: (p) => ({ emailOutboxId: p.emailOutboxId }),
+      // Giriş kodu yüksek öncelikli (40 §12.2).
+      priority: (p) => (p.category === 'security' ? 1 : 10),
+    },
+  ],
+};
+
+export interface ScheduleDefinition {
+  /** Zamanlayıcı kimliği; mutabakat bu kimlikle yapılır. */
+  id: string;
+  queue: QueueName;
+  /** Cron deseni; zaman dilimi her zaman Europe/Istanbul (40 §12.4). */
+  pattern: string;
+}
+
+/** Kodda tanımlı zamanlanmış işler. Başlangıçta Redis'teki zamanlayıcılar bu listeyle eşitlenir. */
+export const SCHEDULES: readonly ScheduleDefinition[] = [{ id: 'email-sweep', queue: 'email-sweep', pattern: '* * * * *' }];
+
+export const SCHEDULE_TZ = 'Europe/Istanbul';

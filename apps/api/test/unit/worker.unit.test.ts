@@ -1,0 +1,143 @@
+// worker katmanının veri sözleşmeleri: zarf şifreleme (KEY-01), olay kaydı (LOG-02), kuyruk kataloğu
+// (BUS-05, ARC-05), e-posta şablonu ve dosya taşıyıcısı.
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { addressHmac, secretAad } from '../../src/modules/notifications/address.js';
+import { FileMailTransport, MailTransportError } from '../../src/modules/notifications/mail-transport.js';
+import { renderEmail } from '../../src/modules/notifications/templates.js';
+import { EnvelopeError, EnvelopeKey } from '../../src/platform/envelope.js';
+import { EVENTS, FORBIDDEN_FIELD, validateEventPayload } from '../../src/platform/events.js';
+import { QUEUES, ROUTES, SCHEDULES } from '../../src/platform/queues.js';
+
+const SECRET = 'test-only-email-secret-kek-0123456789ab';
+
+test('zarf şifreleme: açılır; bağlam, şifreli metin, sarılı anahtar, sürüm ya da amaç değişirse açılmaz', () => {
+  const key = new EnvelopeKey(SECRET, 'notifications.email_outbox.secret', 1);
+  const aad = secretAad('0190a000-0000-7000-8000-000000000001', 'login_code');
+  const plain = Buffer.from('{"code":"123456"}');
+  const sealed = key.seal(plain, aad);
+  assert.equal(sealed.keyVersion, 1);
+  assert.ok(!sealed.ciphertext.includes(Buffer.from('123456')), 'şifreli metinde düz kod olmamalı');
+  assert.deepEqual(key.open(sealed, aad), plain);
+
+  // Her mühür farklı: rastgele DEK ve IV.
+  const again = key.seal(plain, aad);
+  assert.notDeepEqual(again.ciphertext, sealed.ciphertext);
+  assert.notDeepEqual(again.wrappedDek, sealed.wrappedDek);
+
+  const fails = (fn: () => unknown, code: string) =>
+    assert.throws(fn, (e: unknown) => e instanceof EnvelopeError && e.code === code);
+  fails(() => key.open(sealed, secretAad('0190a000-0000-7000-8000-000000000002', 'login_code')), 'invalid_ciphertext');
+  const flipped = Buffer.from(sealed.ciphertext);
+  flipped.writeUInt8(flipped.readUInt8(flipped.length - 1) ^ 1, flipped.length - 1);
+  fails(() => key.open({ ...sealed, ciphertext: flipped }, aad), 'invalid_ciphertext');
+  const dek = Buffer.from(sealed.wrappedDek);
+  dek.writeUInt8(dek.readUInt8(20) ^ 1, 20);
+  fails(() => key.open({ ...sealed, wrappedDek: dek }, aad), 'invalid_ciphertext');
+  fails(() => key.open({ ...sealed, ciphertext: sealed.ciphertext.subarray(0, 10) }, aad), 'invalid_ciphertext');
+  fails(() => new EnvelopeKey(SECRET, 'notifications.email_outbox.secret', 2).open(sealed, aad), 'key_version_mismatch');
+  fails(() => new EnvelopeKey(SECRET, 'baska.amac', 1).open(sealed, aad), 'invalid_ciphertext');
+  fails(() => new EnvelopeKey(`${SECRET}x`, 'notifications.email_outbox.secret', 1).open(sealed, aad), 'invalid_ciphertext');
+});
+
+test('adres HMAC: 32 bayt, anahtara bağlı, deterministik', () => {
+  const a = addressHmac('k'.repeat(32), 'ali@example.test');
+  assert.equal(a.length, 32);
+  assert.deepEqual(a, addressHmac('k'.repeat(32), 'ali@example.test'));
+  assert.notDeepEqual(a, addressHmac('j'.repeat(32), 'ali@example.test'));
+});
+
+function stringLeaves(schema: Record<string, unknown>, path: string, out: { path: string; schema: Record<string, unknown> }[]): void {
+  const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
+  for (const [name, child] of Object.entries(props)) out.push({ path: `${path}.${name}`, schema: child });
+  for (const child of Object.values(props)) if (child.type === 'object') stringLeaves(child, path, out);
+}
+
+test('olay kaydı: kapalı şema, kişisel veri adı yok, serbest metin yok, her olayın yönlendirmesi var', () => {
+  for (const [type, def] of Object.entries(EVENTS)) {
+    assert.match(type, /^[a-z_]+\.[a-z_]+$/);
+    assert.ok(def.version >= 1);
+    assert.match(def.aggregate, /^[a-z_]{1,40}$/);
+    const schema = def.schema as Record<string, unknown>;
+    assert.equal(schema.additionalProperties, false, `${type}: additionalProperties false olmalı`);
+    const leaves: { path: string; schema: Record<string, unknown> }[] = [];
+    stringLeaves(schema, type, leaves);
+    for (const leaf of leaves) {
+      const name = leaf.path.split('.').pop() ?? '';
+      assert.doesNotMatch(name, FORBIDDEN_FIELD, `${leaf.path}: yasak alan adı`);
+      const s = leaf.schema;
+      const constrained = s.enum !== undefined || s.const !== undefined || s.type === 'integer' || s.type === 'number' ||
+        s.type === 'boolean' || s.type === 'object' || (s.type === 'string' && (s.pattern !== undefined || s.format !== undefined));
+      assert.ok(constrained, `${leaf.path}: serbest metin alanı`);
+    }
+    assert.ok(type in ROUTES, `${type}: yönlendirme kaydı yok`);
+  }
+  assert.deepEqual(Object.keys(ROUTES).sort(), Object.keys(EVENTS).sort());
+  for (const forbidden of ['email', 'to', 'code', 'otp', 'token', 'name', 'ip']) assert.match(forbidden, FORBIDDEN_FIELD);
+});
+
+test('olay yükü doğrulaması: fazla alan, eksik alan ve biçim dışı kimlik reddedilir', () => {
+  const ok = { emailOutboxId: '0190a000-0000-7000-8000-000000000001', category: 'security' };
+  assert.deepEqual(validateEventPayload('email.queued', ok), []);
+  assert.notDeepEqual(validateEventPayload('email.queued', { ...ok, to: 'a@b.test' }), []);
+  assert.notDeepEqual(validateEventPayload('email.queued', { category: 'security' }), []);
+  assert.notDeepEqual(validateEventPayload('email.queued', { ...ok, emailOutboxId: 'x' }), []);
+  assert.notDeepEqual(validateEventPayload('email.queued', { ...ok, category: 'diger' }), []);
+  assert.notDeepEqual(validateEventPayload('yok.olay', ok), []);
+});
+
+test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve iş kimliği ":" içermez', () => {
+  for (const [name, q] of Object.entries(QUEUES)) {
+    assert.match(name, /^[a-z][a-z-]{1,40}$/);
+    assert.ok(Number.isInteger(q.attempts) && q.attempts >= 1 && q.attempts <= 10, `${name}: deneme 1..10`);
+    assert.ok(q.timeoutMs > 0 && q.timeoutMs <= 120_000, `${name}: süre sınırı`);
+    assert.ok(q.concurrency >= 1 && q.concurrency <= 50, `${name}: eşzamanlılık`);
+    assert.ok(q.attempts === 1 || q.backoffMs > 0, `${name}: yeniden denemede bekleme`);
+  }
+  const payload = { emailOutboxId: '0190a000-0000-7000-8000-000000000001', category: 'security' } as const;
+  for (const [type, routes] of Object.entries(ROUTES)) {
+    for (const route of routes) {
+      assert.ok(route.queue in QUEUES, `${type}: bilinmeyen kuyruk`);
+      const jobId = route.jobId(payload, '0190a000-0000-7000-8000-0000000000ff');
+      assert.ok(!jobId.includes(':') && !/^[0-9]+$/.test(jobId), `${type}: jobId`);
+      // İş gövdesi yalnız kimlik taşır.
+      for (const key of Object.keys(route.data(payload))) assert.doesNotMatch(key, FORBIDDEN_FIELD);
+    }
+  }
+  assert.equal(ROUTES['email.queued'][0]?.priority?.(payload), 1);
+  assert.equal(ROUTES['email.queued'][0]?.priority?.({ ...payload, category: 'marketing' }), 10);
+  const ids = SCHEDULES.map((s) => s.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const s of SCHEDULES) {
+    assert.ok(s.queue in QUEUES);
+    assert.ok(!s.id.includes(':'));
+    assert.equal(s.pattern.split(' ').length, 5);
+  }
+});
+
+test('giriş kodu şablonu: kod ve sabit origin; geçersiz veri işlenmez', () => {
+  const r = renderEmail('login_code', '1', { validMinutes: 10 }, { code: '042913' }, { appPublicOrigin: 'https://ornek.app' });
+  assert.equal(r.subject, 'Giriş kodunuz');
+  assert.match(r.text, /Giriş kodunuz: 042913/);
+  assert.match(r.text, /Giriş sayfası: https:\/\/ornek\.app\/giris/);
+  assert.throws(() => renderEmail('login_code', '1', { validMinutes: 10 }, { code: '12' }, { appPublicOrigin: 'x' }), /template_data_invalid/);
+  assert.throws(() => renderEmail('login_code', '9', {}, {}, { appPublicOrigin: 'x' }), /template_unknown/);
+});
+
+test('dosya taşıyıcısı: 0600 dosya, aynı kimlikle ikinci gönderim yeni dosya üretmez, başlık enjeksiyonu reddedilir', async () => {
+  const dir = join(await mkdtemp(join(tmpdir(), 'travel-mt-')), 'mail');
+  const t = new FileMailTransport({ transport: 'file', dir, from: 'travel <no-reply@travel.invalid>' });
+  const mail = { id: '0190a000-0000-7000-8000-000000000001', to: 'ali@example.test', subject: 'Giriş kodunuz', text: 'a' };
+  assert.deepEqual(await t.send(mail), { providerMessageId: `file-${mail.id}`, duplicate: false });
+  assert.deepEqual(await t.send({ ...mail, text: 'b' }), { providerMessageId: `file-${mail.id}`, duplicate: true });
+  assert.deepEqual(await readdir(dir), [`${mail.id}.eml`]);
+  assert.equal((await stat(join(dir, `${mail.id}.eml`))).mode & 0o777, 0o600);
+  assert.equal((await stat(dir)).mode & 0o777, 0o700);
+  const body = await readFile(join(dir, `${mail.id}.eml`), 'utf8');
+  assert.match(body, /\r\n\r\na$/);
+  await assert.rejects(t.send({ ...mail, id: '0190a000-0000-7000-8000-000000000002', to: 'a@b.test\r\nBcc: x@y.test' }), MailTransportError);
+  await assert.rejects(t.send({ ...mail, id: '0190a000-0000-7000-8000-000000000003', subject: 'a\nb' }), MailTransportError);
+});

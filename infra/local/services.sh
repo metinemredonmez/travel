@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Yerel servisler: Apple `container` ile PostgreSQL+PostGIS ve Valkey. Docker kullanılmaz.
-# Kullanım: infra/local/services.sh up|down|status|reset
+# Kullanım: infra/local/services.sh up|down|status|reset|roles
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -38,6 +38,7 @@ up() {
       -e POSTGRES_PASSWORD="$POSTGRES_SUPERUSER_PASSWORD" \
       -e MIGRATOR_PASSWORD="$MIGRATOR_PASSWORD" \
       -e APP_API_PASSWORD="$APP_API_PASSWORD" \
+      -e APP_WORKER_PASSWORD="$APP_WORKER_PASSWORD" \
       -v "$PG_VOLUME:/var/lib/postgresql" \
       -p "127.0.0.1:${PG_PORT}:5432" \
       "$PG_IMAGE" >/dev/null
@@ -50,7 +51,15 @@ up() {
       sh -c 'printf "requirepass %s\nsave \"\"\nappendonly no\n" "$VALKEY_PASSWORD" | valkey-server -' >/dev/null
   fi
   wait_pg
+  roles
   echo "postgres: 127.0.0.1:${PG_PORT}  valkey: 127.0.0.1:${VALKEY_PORT}"
+}
+
+# Uygulama rollerini var olan kümede de güncel tutar (idempotent). Parolalar komut satırına yazılmaz:
+# `-e AD` değeri bu kabuğun ortamından devralır.
+roles() {
+  container exec -i -e POSTGRES_USER=postgres -e APP_API_PASSWORD -e APP_WORKER_PASSWORD "$PG_NAME" \
+    bash -s < "$ROOT/infra/local/postgres/app-roles.sh" >/dev/null
 }
 
 down() {
@@ -63,6 +72,7 @@ case "${1:-}" in
   up) up ;;
   down) down ;;
   status) container list --all | grep -E "NAME|travel-" || true ;;
+  roles) roles ;;
   reset) down; container volume rm "$PG_VOLUME" >/dev/null 2>&1 || true; up ;;
-  *) echo "kullanım: $0 up|down|status|reset" >&2; exit 2 ;;
+  *) echo "kullanım: $0 up|down|status|reset|roles" >&2; exit 2 ;;
 esac
