@@ -1,0 +1,4487 @@
+# 41 — Veri modeli
+
+Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onaylandı (11.12.2026)
+
+> Bu doküman [30-prd.md](30-prd.md) Ek A'daki bağlayıcı varlık ve alan sözleşmesini PostgreSQL şemasına çevirir. Mimari bağlam [40-architecture.md](40-architecture.md), AI katmanı [42-ai-architecture.md](42-ai-architecture.md), API sözleşmesi [43-api.md](43-api.md) ve [43-openapi.yaml](43-openapi.yaml) dosyalarındadır. Bu turda web'den okunan kaynaklara **erişim: 11.12.2026**; Faz 0/1 bulguları ilgili dokümana bölüm numarasıyla bağlandı. Güvenlik kontrolleri kullanıcının red-team kataloğundan (`/Users/emre/Code/red-team`, erişim: 11.12.2026) alındı; bu aşamada hiçbir kontrol "Geçti" değildir, durumları **Doğrulanacak**.
+
+**Okuma notu**
+
+- **Kod değil, şartname.** Dokümandaki SQL DDL, trigger ve görünüm parçaları açıklama amaçlı **örneklerdir**. Çalıştırılabilir migration dosyası, repo iskeleti ya da paket kurulumu değildir (CLAUDE.md kural 1). Gerçek migration'lar onaydan sonra yazılır.
+- **Adlandırma.** Veritabanında `snake_case`, API'de `camelCase` (PRD Ek A.8). Bu dokümanda tablo adları `şema.tablo` biçiminde yazılır (ör. `trips.trip_member`).
+- **Tablo tanımlarında "Null" sütunu:** ✗ = `NOT NULL`, ✓ = `NULL` olabilir. "Varsayılan" sütunundaki `v7` ifadesi UUIDv7 üretimini anlatır (§1.4).
+- **Parametreler.** Modele bağlı değerler sabit yazılmaz, `:PARAM` biçiminde parametre olarak yazılır. Örnek: gömme (embedding) boyutu `:EMBED_DIM` (§7).
+- **Ertelenen faz etiketi.** MVP'de uygulanmayacak tasarımlar **[Ertelenen faz, MVP'de uygulanmaz]** etiketiyle işaretlidir (§11).
+- **Kardeş dokümanlar.** [43-api.md](43-api.md) PRD'de anılıyor ama bu turda henüz yok; uç nokta adları PRD Ek A.8'den ve [43-openapi.yaml](43-openapi.yaml)'dan alındı. PRD Ek A.2'nin 11.12.2026 güncellemesi (maliyet görünümleri, transfer geçişleri, onaylı misafir birleştirme, yeni analitik olaylar, paylı bölüşüm tabanı) bu dokümana işlendi.
+- **Kontrol durumları.** Kontrol kimlikleri (AZ-02, BUS-02, DAT-04 …) katalogdan alındı. Durum dili: Doğrulanacak / Geçti / Kaldı / Uygulanmaz / Risk kabul edildi / Engellendi.
+
+**Bu turda okunan birincil kaynaklar (erişim: 11.12.2026)**
+
+| Kod | Kaynak | Kullanıldığı yer |
+| --- | --- | --- |
+| K-01 | [PostgreSQL sürüm politikası](https://www.postgresql.org/support/versioning/) | §1 hedef sürüm |
+| K-02 | [PostgreSQL 18 UUID fonksiyonları](https://www.postgresql.org/docs/18/functions-uuid.html), [PostgreSQL 16 UUID fonksiyonları](https://www.postgresql.org/docs/16/functions-uuid.html) | §1.4 UUIDv7 |
+| K-03 | [PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html) | §5 |
+| K-04 | [PostgreSQL: CREATE TRIGGER](https://www.postgresql.org/docs/current/sql-createtrigger.html) | §4 ertelenmiş kısıt trigger'ları |
+| K-05 | [PostgreSQL: CREATE TABLE](https://www.postgresql.org/docs/current/sql-createtable.html) | §1, §4 (DEFERRABLE, CHECK, EXCLUDE, generated column) |
+| K-06 | [PostgreSQL: Range Types](https://www.postgresql.org/docs/current/rangetypes.html) | §11 EXCLUDE ile çakışma önleme |
+| K-07 | [PostgreSQL: Enumerated Types](https://www.postgresql.org/docs/current/datatype-enum.html) | §1.4 enum kararı |
+| K-08 | [PostgreSQL: Table Partitioning](https://www.postgresql.org/docs/current/ddl-partitioning.html) | §14, §15 |
+| K-09 | [PostgreSQL: Continuous Archiving and PITR](https://www.postgresql.org/docs/current/continuous-archiving.html) | §17 |
+| K-10 | [PostgreSQL: System Administration Functions (`set_config`)](https://www.postgresql.org/docs/current/functions-admin.html) | §5 |
+| K-11 | [PostGIS: Data Management (geography)](https://postgis.net/docs/using_postgis_dbmanagement.html) | §6 |
+| K-12 | [h3-pg (postgis/h3-pg)](https://github.com/postgis/h3-pg), [h3-pg API](https://github.com/postgis/h3-pg/blob/main/docs/api.md), [eski depo (arşivlendi)](https://github.com/zachasme/h3-pg) | §6 H3 |
+| K-13 | [H3 çekirdek kütüphane](https://github.com/uber/h3), [H3 çözünürlük tablosu](https://h3geo.org/docs/core-library/restable/), [H3 hücre indeksi bit düzeni](https://h3geo.org/docs/library/index/cell) | §6 |
+| K-14 | [pgvector README](https://github.com/pgvector/pgvector/blob/master/README.md), [pgvector LICENSE](https://github.com/pgvector/pgvector/blob/master/LICENSE) | §7 |
+| K-15 | [PgBouncer özellik tablosu](https://www.pgbouncer.org/features.html) | §5, §10 |
+| K-16 | [OWASP Cryptographic Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html) | §13 |
+| K-17 | [IETF draft-ietf-httpapi-idempotency-key-header-09](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) | §9 |
+| K-18 | [BullMQ: Job IDs](https://docs.bullmq.io/guide/jobs/job-ids) | §12 |
+| K-19 | [Kişisel Verilerin Silinmesi, Yok Edilmesi veya Anonim Hale Getirilmesi Hakkında Yönetmelik (RG 28.10.2017)](https://www.resmigazete.gov.tr/eskiler/2017/10/20171028-10.htm) | §15 |
+| K-20 | [PostgreSQL: pg_trgm](https://www.postgresql.org/docs/current/pgtrgm.html) | §8 |
+| K-21 | [PostgreSQL: CREATE INDEX](https://www.postgresql.org/docs/current/sql-createindex.html) | §8, §18 |
+| K-22 | [PostgreSQL: btree_gist](https://www.postgresql.org/docs/current/btree-gist.html) | §3.9, §11 |
+| K-23 | [PostgreSQL: Index Uniqueness Checks](https://www.postgresql.org/docs/current/index-unique-checks.html), [PostgreSQL: INSERT](https://www.postgresql.org/docs/current/sql-insert.html) | §9 |
+| K-24 | [PostgreSQL: SELECT, The Locking Clause](https://www.postgresql.org/docs/current/sql-select.html) | §10, §12 |
+| K-25 | [PostgreSQL: Transaction Isolation](https://www.postgresql.org/docs/current/transaction-iso.html) | §10 |
+| K-26 | [PostgreSQL: Constraints (Foreign Keys)](https://www.postgresql.org/docs/current/ddl-constraints.html) | §3, §8 |
+| K-27 | [PostgreSQL: CREATE FUNCTION (Writing SECURITY DEFINER Functions Safely)](https://www.postgresql.org/docs/current/sql-createfunction.html) | §5, §16 |
+| K-28 | [PostgreSQL: Schemas (public şeması ve güvenli kullanım deseni)](https://www.postgresql.org/docs/current/ddl-schemas.html) | §16 |
+| K-29 | [PostgreSQL: ALTER TABLE](https://www.postgresql.org/docs/current/sql-altertable.html) | §18 |
+
+---
+
+## 1. Yönetici özeti ve modelleme ilkeleri
+
+### Doğrulanmış
+
+- **PostgreSQL sürümleri.** Desteklenen ana sürümler 15–19. PostgreSQL 19, 19.11.2026'da çıktı; 18'in güncel ara sürümü 18.7, desteği 14.11.2030'a kadar; 16'nın desteği 09.11.2028'e kadar (K-01).
+- **UUIDv7.** PostgreSQL 18'de yerleşik `uuidv7()` ve `uuidv4()` var. `uuidv7()` milisaniye hassasiyetli Unix zamanı, milisaniye altı zaman ve rastgele bitlerden oluşur (K-02). PostgreSQL 16'da yerleşik üretici yalnız `gen_random_uuid()` (sürüm 4); `uuidv7` yok (K-02).
+- **Enum sınırı.** Bir enum tipine değer eklenebilir ve değer yeniden adlandırılabilir. Ama mevcut değerler silinemez ve sıraları değiştirilemez; bunun için tip silinip yeniden yaratılmalı (K-07).
+- **CHECK sınırı.** CHECK ifadeleri alt sorgu içeremez ve yalnız mevcut satırın sütunlarına başvurabilir. `NOT NULL` ve `CHECK` ertelenemez; yalnız `UNIQUE`, `PRIMARY KEY`, `EXCLUDE` ve `REFERENCES` `DEFERRABLE` alır (K-05).
+- **Generated column.** Üretilen sütunlarda kullanılan bütün fonksiyon ve operatörler `IMMUTABLE` olmalı; başka tabloya başvuru yasak (K-05).
+- **PRD bağlayıcı kuralları.**
+  - Para tam sayı kuruş (64 bit), yalnız `TRY`; zaman UTC `timestamptz`, grup planı tarihleri `date`; kimlik UUIDv7; token en az 128 bit ve SHA-256 hash'i saklanır ([30-prd.md](30-prd.md) Ek A.7).
+  - Modüller ve sahip oldukları varlıklar PRD Ek A.1'de. Kural "yayımlanmış konaklama doğrulanmış belge taşır" veritabanında da zorlanır (İL-01, AZ-02).
+- **Hukuki çerçeve.** Platform para tutmaz ve aktarmaz ([12-legal.md](12-legal.md) §7). Belge numarası doğrulanmadan konaklama tanıtılamaz ([12-legal.md](12-legal.md) §4). Konum yaklaşık işlenir ve LLM'e kişisel veri gitmez ([12-legal.md](12-legal.md) §8).
+
+### Varsayım
+
+- Kapalı beta veri hacmi küçük: birkaç yüz yayımlanmış tesis, binlerle ölçülen kullanıcı, on binlerle ölçülen oy ve harcama satırı (PRD NFR-02 ve §4 Varsayım). İndeks ve bölümleme kararları bu ölçeğe göre; 10 kat büyümede yeniden tasarım gerekmemeli.
+- Tek bir PostgreSQL kümesi (birincil + en az bir eşzamansız replika) yeterli. Okuma replikası analitik ve yedek doğrulaması için kullanılır.
+- Barındırma sağlayıcısı henüz seçilmedi ([40-architecture.md](40-architecture.md)). Bu yüzden eklenti (PostGIS, pgvector, h3-pg, btree_gist, pg_trgm) ve KMS erişilebilirliği sağlayıcıya göre doğrulanmalı.
+
+### Öneri
+
+#### 1.1 Kararlar özeti
+
+| Kod | Karar | Gerekçe | Bölüm |
+| --- | --- | --- | --- |
+| VM-01 | Her modül ayrı bir PostgreSQL **şeması**: `identity`, `catalog`, `geo`, `weather`, `radar`, `trips`, `ledger`, `outbound`, `assistant`, `notifications`, `media`, `platform`. Ek olarak salt okunur `analytics` şeması (yalnız görünüm). `backoffice` modülünün tablosu yok (PRD Ek A.1). | Modül sınırı veritabanında görünür olur; yetki şema bazında verilir (DAT-04). | §1.2 |
+| VM-02 | Modüller arası yabancı anahtar **varsayılan olarak yok**; izinli liste (allowlist) dışında FK kurulmaz. İzinli FK'ler yalnız aşağı akıştan yukarı akışa ve yalnız `ON DELETE RESTRICT`. Modül sınırında `CASCADE` yok. | Bütünlük kritik yerlerde (ledger → trips) veri katmanında korunur; modül bağımlılık grafiği döngüsüz kalır. | §1.5 |
+| VM-03 | Durum ve tür alanları **`text` + adlandırılmış `CHECK`**; Postgres `enum` kullanılmaz. Yönetilen sözlükler (etiket, alt tür) referans tablosu + FK. | Enum değeri silinemez ve sıralanamaz (K-07); CHECK, genişlet-daralt deseniyle `NOT VALID` + `VALIDATE` ile değişir. | §1.4 |
+| VM-04 | Birincil anahtarlar **UUIDv7**. Hedef PostgreSQL 18; varsayılan `uuidv7()`. PostgreSQL 16/17 seçilirse UUIDv7 uygulamada üretilir. | PRD Ek A.7; zaman sıralı anahtar B-tree yerelliği sağlar. | §1.4 |
+| VM-05 | Para `bigint` kuruş + `CHECK`; para birimi `char(3)` + `CHECK (currency = 'TRY')`. Kayan nokta yok. | PRD Ek A.7. | §1.4 |
+| VM-06 | İyimser kilit için her değişebilir kök varlıkta `version integer`. Güncelleme `WHERE id = $1 AND version = $2`; 0 satır → `409`. | PRD Ek A.8, BUS-02. | §10 |
+| VM-07 | Trip ve ledger tablolarında **RLS açık** (yalnız `app_api` rolü için); bağlam işlem başına `set_config(..., true)` ile kurulur. | AZ-02 ikinci bariyer; misafir oturumu güvenilmeyen aktör. | §5 |
+| VM-08 | "Yayımlanmış konaklama = geçerli belge" kuralı **üç katmanda**: ertelenmiş kısıt trigger'ı, `app_api`'nin yalnız okuyabildiği yayın görünümü ve saatlik süre süpürme işi. | Zamanla geçerliliğini yitiren kural tek başına trigger'la zorlanamaz. | §4 |
+| VM-09 | H3 çözünürlük 8 hücresi `bigint` olarak saklanır ve uygulamada hesaplanır. h3-pg eklentisi opsiyonel. PRD Ek A.9'daki "H3 mi, 1 km kare ızgara mı?" sorusu H3 lehine kapatılır. | Eklenti sağlayıcıda olmayabilir; bit düzeni `bigint`e sığar (K-13). | §6 |
+| VM-10 | **MVP'de gömme yok, pgvector kurulmaz** ([42-ai-architecture.md](42-ai-architecture.md) §11). §7 ertelenen faz tasarımıdır: açılırsa önce tam mesafe (ANN indeksi yok), eşik aşılınca HNSW. | His eşleştirmesi MVP'de etiket + Jaccard; pgvector varsayılan olarak tam arama yapar (K-14). | §7 |
+| VM-11 | Büyüyen ekle-yalnız tablolar aylık **bölümlenir**: `platform.audit_log`, `platform.security_event`, `outbound.outbound_click`, `assistant.ai_call_ledger`. Saklama süresi bölüm düşürülerek uygulanır. | Bölüm düşürmek toplu `DELETE`'ten çok hızlı ve `VACUUM` yükü yaratmaz (K-08). | §14, §15 |
+| VM-12 | MVP'de **envanter tutma (inventory hold) yok**. Karşılığı karar anındaki plan ve maliyet anlık görüntüsü. | Rezervasyon ve ödeme MVP dışı ([12-legal.md](12-legal.md) Risk matrisi). | §11 |
+| VM-13 | Idempotency kaydı iş etkisiyle **aynı transaction**'da yazılır; eşzamanlı ilk isteği benzersiz indeks bekletir. | Etki ve kayıt birlikte commit olur ya da hiç olmaz (BUS-02). | §9 |
+| VM-14 | Olaylar transactional outbox ile; tüketici tarafında `platform.processed_event` ile tekil etki. | En az bir kez teslim + idempotent tüketici (BUS-05). | §12 |
+| VM-15 | IBAN zarf şifrelemeyle (kayıt başına veri anahtarı, KMS'teki anahtar şifreleme anahtarıyla sarılı). | KEY-02, KEY-03; PRD LED-04. | §13 |
+| VM-16 | Beş veritabanı rolü: `migrator`, `app_api`, `app_admin`, `app_worker`, `readonly_analytics` (+ yedek için `backup_agent`). `app_api` admin tablolarına yazamaz; katalogda yalnız yayın görünümlerini okur. | DAT-04, AZ-05. | §16 |
+| VM-17 | Gerçek tesis verisi seed ya da migration'la **girilmez**; yalnız admin panelindeki dört göz akışıyla girer. | Seed doğrulamayı atlar (İL-01). | §18 |
+| VM-18 | Maliyet tahmininde yalnız **karar anı** görünümü saklanır ve değişmez; güncel görünüm girdilerden (manuel kalem, aktivite katılımcı sayısı, elle tahsis) istek anında hesaplanır. | PRD Ek A.2 (11.12.2026), GRP-09 AC7. | §3.6 |
+| VM-19 | Misafir birleştirme iki aşamalı: öneri (`member_merge_request`) ve birleştirilen kişinin onayı; kaynak oturumlar aynı transaction'da iptal; diğer cihaz kısa ömürlü bağlama koduyla (`device_link_code`) bağlanır. | PRD §6.5 (11.12.2026); SES-04, AZ-04. | §3.6, §10.4 |
+
+#### 1.2 Şema = modül
+
+| Şema | PRD modülü | Sahip olduğu tablolar (özet; ayrıntı §3) |
+| --- | --- | --- |
+| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `data_export_request`, `deletion_request`, `device_link_code` |
+| `catalog` | catalog | `region`, `subtype`, `place`, `license`, `unit`, `experience`, `tag`, `tag_vocabulary_version`, `place_tag`, `unit_tag`, `experience_tag`, `price_observation`, `season`, `contact_channel`, `place_media`, `revision`, `report`, `freshness_task`; ertelenen: `place_embedding` (§7) |
+| `geo` | geo | `district`, `grid_cell`, `routing_dataset`, `travel_time_cache`, `isochrone_cache` |
+| `weather` | weather | `forecast_cache` |
+| `radar` | radar | `ranking_version`, `radar_search`, `plan_suggestion`, `plan_share` |
+| `trips` | trips | `trip`, `trip_status_transition`, `trip_member`, `member_constraint`, `trip_invite`, `poll`, `poll_option`, `vote`, `member_merge_request`, `trip_decision`, `cost_estimate`, `cost_manual_item`, `cost_activity_participant`, `cost_allocation_override`, `itinerary_item`, `checklist_item` |
+| `ledger` | ledger | `expense`, `expense_share`, `expense_revision`, `transfer`, `payout_info` |
+| `outbound` | outbound | `allowed_domain`, `affiliate_partner`, `outbound_link`, `outbound_click` |
+| `assistant` | assistant | `model_price`, `prompt_version`, `ai_call_ledger`, `ai_budget_counter`, `ai_eval_sample` (öneri) |
+| `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token` |
+| `media` | media | `media` |
+| `platform` | platform | `idempotency_key`, `audit_log`, `security_event`, `outbox`, `processed_event`, `state_transition_rule`, `feature_flag`, `feature_flag_version`, `setting`, `setting_version`, `retention_run`, `analytics_counter` |
+| `analytics` | platform (salt okunur) | Yalnız toplu ve takma adlı görünümler; tablo yok (§16) |
+| `booking` | — | **[Ertelenen faz, MVP'de uygulanmaz]** (§11) |
+
+- `public` şeması kullanılmaz. `PUBLIC` rolünün `public` şemasındaki `CREATE` yetkisi kaldırılır (§16).
+- Eklentiler ayrı bir `ext` şemasına kurulur: `postgis`, `pg_trgm`, `btree_gist`; opsiyonel `h3` ve `h3_postgis`. `vector` (pgvector) MVP'de kurulmaz; 2. fazda eklenir (§7). Eklentiyi `migrator` kurar; uygulama rolleri yalnız `USAGE` alır.
+
+#### 1.3 Ortak sütunlar ve adlandırma
+
+| Sütun | Tip | Kural |
+| --- | --- | --- |
+| `id` | `uuid` | Birincil anahtar, UUIDv7. Bileşik anahtarlı ilişki tablolarında yok. |
+| `created_at` | `timestamptz` | `NOT NULL DEFAULT now()`. |
+| `updated_at` | `timestamptz` | `NOT NULL DEFAULT now()`; uygulama günceller (trigger yok; tek kaynak uygulama). |
+| `version` | `integer` | `NOT NULL DEFAULT 1 CHECK (version >= 1)`; her güncellemede +1. |
+| `deleted_at` | `timestamptz` | Yalnız yumuşak silinen tablolarda: `ledger.expense`, `trips.itinerary_item`, `trips.checklist_item`, `trips.cost_manual_item`, `trips.trip`. Diğerlerinde durum alanı kullanılır. |
+| `*_kurus` | `bigint` | Para. Her zaman bir aralık `CHECK`'i var. |
+| `*_admin_id` | `uuid` | `identity.admin_user(id)`'ye FK (izinli liste, §1.5). |
+| `*_member_id` | `uuid` | `trips.trip_member(id)`'ye bileşik FK: `(trip_id, *_member_id)`. |
+
+- Kısıt adları sabit bir kalıpla verilir: `<tablo>_<sütun>_ck`, `<tablo>_<sütunlar>_uq`, `<tablo>_<hedef>_fk`, `<tablo>_<kural>_ex`. API katmanı hata kodunu kısıt adından eşler (ör. `expense_amount_ck` → `422`).
+- Serbest metin sütunlarının hepsinde uzunluk `CHECK`'i var (`char_length(x) BETWEEN a AND b`). HTML saklanmaz; metin düz metin olarak render edilir (WEB-01).
+
+#### 1.4 Tip kuralları
+
+- **Kimlik (UUIDv7).**
+  - Hedef sürüm PostgreSQL 18: `id uuid NOT NULL DEFAULT uuidv7()` (K-02).
+  - PostgreSQL 16/17 kalırsa (paylaşılan karar "16+"), UUIDv7 NestJS tarafında üretilir ve `DEFAULT` yazılmaz. İki yol aynı tabloda karıştırılmaz.
+  - UUIDv7 oluşturma zamanını içinde taşır; `uuid_extract_timestamp()` bunu okuyabilir (K-02). Davet, paylaşım ve dışa aktarma bağlantıları bu yüzden UUID değil, ayrı 256 bit rastgele token kullanır (PRD Ek A.7).
+- **Para.** `bigint` kuruş. Harcama: `CHECK (amount_kurus BETWEEN 1 AND 100000000)` (0,01–1.000.000 TL; PRD LED-01). AI maliyeti mikro birim (`cost_micros bigint`) ve ayrı para birimi sütunu (§3.9).
+- **Zaman.** `timestamptz` UTC. Veritabanı ve rol düzeyinde `TimeZone = 'UTC'`. Grup tarihleri `date`; tarih aralıkları `daterange` (`[)` kanonik biçimi; K-06). Gün sınırı gerektiren hesaplar (ör. AI günlük bütçe) uygulamada Europe/Istanbul ile yapılır.
+- **Enum yerine CHECK (VM-03).**
+
+  | Seçenek | Artı | Eksi | Karar |
+  | --- | --- | --- | --- |
+  | Postgres `enum` | Tip güvenliği; 4 bayt; sıralama | Değer silinemez, sıra değişmez (K-07); her değişiklik tip bağımlılığı yaratır; ORM ve migration araçlarında ek yük | Hayır |
+  | `text` + `CHECK` | Değişiklik `ALTER TABLE … ADD CONSTRAINT … NOT VALID` + `VALIDATE` ile kesintisiz; TypeScript string birleşimleriyle doğrudan eşleşir | Biraz daha fazla depolama; sözlük tek yerde değil | **Evet** (kapalı, kodla değişen listeler) |
+  | Referans tablo + FK | Admin panelinden yönetilebilir; sürümlenebilir | Join gerekir | **Evet** (etiket sözlüğü, tesis alt türleri) |
+
+- **Metin normalizasyonu.** E-posta uygulamada küçük harf + Unicode NFKC ile normalize edilir (PRD ACC-01 AC3, PRS-01). Veritabanı `CHECK (email_normalized IS NFKC NORMALIZED)` ile ikinci kez korur. Türkçe arama için `*_search` sütunları uygulamada katlanır (ı→i, İ→i, ş→s, ğ→g, ç→c, ö→o, ü→u) ve `pg_trgm` ile indekslenir.
+- **Konum.** `geography(Point, 4326)`; bölge ve ilçe sınırları `geography(MultiPolygon, 4326)` (§6). Kullanıcı konumu hiçbir tabloda ham koordinat olarak tutulmaz; yalnız H3 hücresi (`bigint`) tutulur (İL-10).
+
+#### 1.5 Modüller arası yabancı anahtar politikası (VM-02)
+
+**Karar:** Modül sınırında FK varsayılan olarak yasak. Aşağıdaki izinli listede olan FK'ler kurulur. Listede olmayan her çapraz referans yalnız UUID olarak tutulur; bütünlüğü uygulama, olaylar (§12) ve bütünlük tarama işi korur.
+
+**Gerekçe:**
+
+| Seçenek | Artı | Eksi |
+| --- | --- | --- |
+| Her yerde FK | En güçlü bütünlük | Modüller birbirine kilitlenir; çapraz `CASCADE` modül mantığını atlar; silme sırası belirsizleşir; modül ileride ayrılamaz |
+| Hiç FK yok | Tam bağımsızlık | AZ-02'nin istediği "çapraz-tenant ilişkiyi veri kısıtlarıyla önle" kuralı ledger → trips sınırında zayıflar |
+| **İzinli liste (seçilen)** | Kritik bütünlük veri katmanında; bağımlılık grafiği döngüsüz; silme sırası açık | Liste bakımı gerekir; listeye ekleme mimari karar sayılır |
+
+**Kurallar:**
+
+1. FK yalnız **aşağı akış → yukarı akış** yönünde kurulur. Yukarı akış sırası: `platform` → `identity` → `geo`, `media` → `catalog` → `radar`, `weather` → `trips` → `ledger`. `outbound`, `assistant` ve `notifications` uç tüketicidir.
+2. Çapraz FK yalnız `ON DELETE RESTRICT` (ya da varsayılan `NO ACTION`) olur. Silme, yukarı akış modülüne olay gönderilerek aşağı akıştan başlar (§15).
+3. Yukarı akış varlığı "sert silinmez, arşivlenir" türündeyse FK serbesttir (ör. `catalog.place` arşivlenir, `identity.admin_user` devre dışı bırakılır).
+4. Kısa ömürlü anlık görüntü ve önbellek tablolarından (radar, geo önbelleği, weather) dışarıya FK yok.
+5. Ekle-yalnız kayıt tablolarından (`audit_log`, `security_event`, `outbox`, `ai_call_ledger`, `outbound_click`) dışarıya FK yok.
+
+**İzinli liste:**
+
+| Kaynak (aşağı akış) | Hedef (yukarı akış) | Gerekçe |
+| --- | --- | --- |
+| `ledger.expense`, `ledger.expense_share`, `ledger.transfer`, `ledger.expense_revision`: `(trip_id, *_member_id)` | `trips.trip_member(trip_id, id)` | Bileşik FK, başka planın üyesine harcama yazılmasını veri katmanında engeller (AZ-02, AZ-04) |
+| `ledger.expense.trip_id`, `ledger.transfer.trip_id` | `trips.trip(id)` | Aynı |
+| `ledger.payout_info.user_id` | `identity.app_user(id)` | IBAN sahibi; silmede önce ledger temizlenir |
+| `trips.trip_member.user_id` | `identity.app_user(id)` | Üyelik bütünlüğü; hesap silmede önce anonimleştirme zorunlu olur |
+| `trips.poll_option.place_id`, `trips.trip_decision.place_id`, `trips.itinerary_item.place_id`, `trips.itinerary_item.experience_id` | `catalog.place(id)`, `catalog.experience(id)` | Katalog sert silmez |
+| `trips.trip.region_hint_id` | `catalog.region(id)` | Aynı |
+| `trips.member_constraint.district_id`, `identity.saved_origin.district_id`, `catalog.place.district_id` | `geo.district(id)` | Referans veri |
+| `catalog.license.evidence_media_id`, `catalog.place_media.media_id`, `catalog.report.official_evidence_media_id`, `media.media.rights_document_media_id` | `media.media(id)` | Kanıt ve görsel hakkı |
+| `outbound.outbound_link.place_id`, `.experience_id`, `.contact_channel_id` | `catalog.*` | Açık yönlendirme yok; hedef katalogda kayıtlı olmalı (EXT-01) |
+| Bütün `*_admin_id` sütunları | `identity.admin_user(id)` | Admin kullanıcı silinmez, devre dışı kalır; denetim izi kopmaz |
+| `catalog.*`, `trips.*`, `radar.radar_search` durum trigger'ları | `platform.state_transition_rule` (okuma) | Geçiş kuralı tablosu (§4) |
+
+**İzinli olmayan çapraz referanslar (yalnız UUID):** `radar.*.place_id`, `radar.radar_search.user_id/trip_id`, `geo.travel_time_cache.place_id`, `identity.session.guest_member_id/guest_trip_id`, `identity.otp_challenge.trip_member_id`, `notifications.*` (bütün çapraz referanslar), `assistant.ai_call_ledger.actor_ref`, `outbound.outbound_click.user_id/trip_id`, `catalog.report.reporter_user_id/reporter_member_id`, `media.media.place_id`, `platform.*` (bütün çapraz referanslar).
+
+### Açık soru
+
+- **Hedef sürüm:** Paylaşılan karar "PostgreSQL 16+". Bu doküman PostgreSQL 18'i öneriyor (yerleşik `uuidv7()`, destek 2030'a kadar). Seçilecek barındırma sağlayıcısının 18'i ve gerekli eklentileri (PostGIS, pgvector, btree_gist, pg_trgm, opsiyonel h3-pg) sunup sunmadığı doğrulanmadı. 19 yeni çıktığı için (19.11.2026) eklenti uyumluluğu ayrıca doğrulanmalı.
+- `backoffice` modülünün iş akışı tabloları (revizyon, bildirim, tazelik görevi) PRD Ek A.1'e uyularak `catalog`'a kondu. Admin iş akışları büyürse ayrı bir `backoffice` şeması açılmalı mı?
+
+---
+
+## 2. ERD
+
+### Doğrulanmış
+
+- Varlıklar ve ilişkiler PRD Ek A.1–A.3'ten türetildi ([30-prd.md](30-prd.md) Ek A). Plan üyeliği kapsamı ve rol matrisi PRD §6.2'de.
+
+### Varsayım
+
+- Mermaid `erDiagram` sözdiziminde varlık adı nokta içeremediği için diyagramlarda şema öneki yazılmadı; her diyagramın başlığı şemayı belirtir. Dizi tipleri `text_array` olarak yazıldı.
+
+### Öneri
+
+#### 2.1 Genel bakış: modüller ve izinli FK yönleri
+
+```mermaid
+flowchart LR
+  subgraph upstream[Yukarı akış]
+    platform[platform]
+    identity[identity]
+    geo[geo]
+    media[media]
+  end
+  catalog[catalog]
+  radar[radar]
+  weather[weather]
+  trips[trips]
+  ledger[ledger]
+  outbound[outbound]
+  assistant[assistant]
+  notifications[notifications]
+
+  catalog -- "district_id" --> geo
+  catalog -- "evidence/media" --> media
+  catalog -- "*_admin_id" --> identity
+  media -- "uploaded_by_admin_id" --> identity
+  trips -- "user_id" --> identity
+  trips -- "place_id / experience_id / region" --> catalog
+  trips -- "district_id" --> geo
+  ledger -- "(trip_id, member_id)" --> trips
+  ledger -- "payout user_id" --> identity
+  outbound -- "place / experience / channel" --> catalog
+  radar -. "yalnız UUID (anlık görüntü)" .-> catalog
+  weather -. "FK yok" .-> geo
+  notifications -. "yalnız UUID" .-> trips
+  assistant -. "takma kimlik" .-> identity
+  catalog -- "geçiş kuralı" --> platform
+  trips -- "geçiş kuralı" --> platform
+```
+
+#### 2.2 Genel bakış: çekirdek varlıklar
+
+```mermaid
+erDiagram
+  app_user ||--o{ trip_member : "üye olur"
+  trip ||--|{ trip_member : "içerir"
+  trip ||--o{ trip_invite : "davet linki"
+  trip ||--o{ poll : "oylama"
+  poll ||--|{ poll_option : "seçenek"
+  poll_option ||--o{ vote : "oy"
+  trip_member ||--o{ vote : "verir"
+  trip ||--o{ trip_decision : "karar sürümü"
+  trip_decision ||--o| cost_estimate : "karar maliyeti"
+  trip ||--o{ expense : "harcama"
+  expense ||--|{ expense_share : "pay"
+  trip ||--o{ transfer : "hesaplaşma"
+  app_user ||--o| payout_info : "IBAN"
+  region ||--o{ place : "bölge"
+  place ||--o| license : "geçerli belge"
+  place ||--o{ unit : "ünite"
+  place ||--o{ experience : "deneyim"
+  unit ||--o{ price_observation : "fiyat"
+  place ||--o{ outbound_link : "dış bağlantı"
+  place ||--o{ poll_option : "plan seçeneği"
+  media ||--o{ place_media : "görsel"
+  place ||--o{ place_media : "görsel"
+  radar_search ||--|{ plan_suggestion : "sonuç"
+  district ||--o{ place : "ilçe"
+```
+
+#### 2.3 identity
+
+```mermaid
+erDiagram
+  app_user {
+    uuid id PK
+    text email_normalized UK "silmede NULL"
+    text display_name
+    text status "active|pending_deletion|suspended"
+    uuid ai_actor_ref UK "AI defter takma kimligi"
+    text signup_via
+    int version
+  }
+  auth_identity {
+    uuid id PK
+    uuid user_id FK
+    text provider "apple|google"
+    text issuer
+    text subject "UK(issuer,subject)"
+  }
+  session {
+    uuid id PK
+    bytea token_hash UK
+    text kind "user|guest"
+    uuid user_id FK
+    uuid guest_trip_id "FK yok"
+    uuid guest_member_id "FK yok"
+    timestamptz idle_expires_at
+    timestamptz absolute_expires_at
+    timestamptz revoked_at
+  }
+  refresh_token_family {
+    uuid id PK
+    uuid user_id FK
+    timestamptz revoked_at
+    text revoke_reason
+  }
+  refresh_token {
+    uuid id PK
+    uuid family_id FK
+    bytea token_hash UK
+    uuid parent_id FK "UK: tekil ardil"
+    timestamptz used_at
+  }
+  otp_challenge {
+    uuid id PK
+    text email_normalized
+    text purpose
+    bytea code_hmac
+    smallint attempts
+    timestamptz expires_at
+    timestamptz consumed_at
+  }
+  beta_invite {
+    uuid id PK
+    bytea code_hmac UK
+    int max_uses
+    int use_count
+    uuid created_by_admin_id FK
+  }
+  beta_invite_redemption {
+    uuid id PK
+    uuid beta_invite_id FK
+    uuid user_id FK "UK"
+  }
+  waitlist_entry {
+    uuid id PK
+    text email_normalized UK
+    text city
+  }
+  consent_record {
+    uuid id PK
+    text subject_type
+    uuid subject_id
+    text purpose
+    text action
+    text document_version
+  }
+  saved_origin {
+    uuid id PK
+    uuid user_id FK
+    bigint origin_cell_id "H3 r8"
+    uuid district_id FK
+  }
+  admin_user {
+    uuid id PK
+    text idp_issuer
+    text idp_subject
+    text status
+  }
+  admin_role_assignment {
+    uuid id PK
+    uuid admin_user_id FK
+    text role
+    timestamptz revoked_at
+  }
+  admin_role_change_request {
+    uuid id PK
+    uuid target_admin_id FK
+    uuid requested_by_admin_id FK
+    uuid approved_by_admin_id FK
+    text status
+  }
+  admin_session {
+    uuid id PK
+    bytea token_hash UK
+    uuid admin_user_id FK
+    timestamptz last_reauth_at
+  }
+  data_export_request {
+    uuid id PK
+    uuid user_id FK
+    text status
+  }
+  deletion_request {
+    uuid id PK
+    text subject_type "user|trip"
+    uuid subject_id "FK yok: konu silinir"
+    text status
+    timestamptz effective_at
+  }
+  device_link_code {
+    uuid id PK
+    uuid trip_id "FK yok"
+    uuid member_id "FK yok"
+    bytea code_hmac "UK(trip_id,code_hmac) acik kodlarda"
+    uuid created_by_session_id FK
+    timestamptz expires_at "<= 10 dk"
+    timestamptz consumed_at
+  }
+  app_user ||--o{ auth_identity : ""
+  app_user ||--o{ session : ""
+  app_user ||--o{ refresh_token_family : ""
+  refresh_token_family ||--|{ refresh_token : ""
+  app_user ||--o{ saved_origin : ""
+  beta_invite ||--o{ beta_invite_redemption : ""
+  app_user ||--o| beta_invite_redemption : ""
+  app_user ||--o{ data_export_request : ""
+  admin_user ||--o{ admin_role_assignment : ""
+  admin_user ||--o{ admin_session : ""
+  admin_role_change_request ||--o| admin_role_assignment : "uygular"
+  session ||--o{ device_link_code : "uretir"
+```
+
+#### 2.4 catalog
+
+```mermaid
+erDiagram
+  region {
+    uuid id PK
+    text slug UK
+    geography boundary
+  }
+  place {
+    uuid id PK
+    uuid region_id FK
+    uuid district_id FK
+    text category
+    text subtype FK
+    text slug UK
+    geography location
+    text status
+    boolean pet_allowed
+    int version
+  }
+  license {
+    uuid id PK
+    uuid place_id FK "UK: superseded_at IS NULL"
+    text license_type
+    text license_number
+    text verification_status
+    uuid submitted_by_admin_id FK
+    uuid verified_by_admin_id FK
+    uuid evidence_media_id FK
+    timestamptz expires_at
+  }
+  unit {
+    uuid id PK
+    uuid place_id FK
+    text unit_type
+    smallint capacity_adults
+    smallint count
+  }
+  experience {
+    uuid id PK
+    uuid place_id FK
+    smallint duration_min
+  }
+  tag {
+    text code PK
+    text tag_group
+  }
+  place_tag {
+    uuid place_id PK
+    text tag_code PK
+    boolean value "yok=bilinmiyor"
+  }
+  price_observation {
+    uuid id PK
+    uuid unit_id FK
+    uuid experience_id FK
+    uuid place_id FK
+    bigint amount_kurus
+    text basis
+    timestamptz observed_at
+  }
+  season {
+    uuid id PK
+    uuid root_place_id FK
+    date starts_on
+    date ends_on
+    text state
+  }
+  contact_channel {
+    uuid id PK
+    uuid place_id FK
+    text type
+    text value
+  }
+  place_media {
+    uuid place_id PK
+    uuid media_id PK
+    boolean is_cover
+  }
+  revision {
+    uuid id PK
+    uuid place_id FK
+    text subject_type
+    uuid subject_id
+    text action
+    uuid submitted_by FK
+    uuid approved_by FK "CHECK <> submitted_by"
+    text status
+  }
+  report {
+    uuid id PK
+    uuid place_id FK
+    text source
+    text priority
+    text status
+    timestamptz sla_due_at
+  }
+  freshness_task {
+    uuid id PK
+    uuid place_id FK
+    text field
+    timestamptz due_at
+  }
+  place_embedding {
+    uuid place_id PK
+    text model_key PK
+    vector embedding "ERTELENEN FAZ"
+  }
+  region ||--o{ place : ""
+  place ||--o{ license : "gecmis dahil"
+  place ||--o{ unit : ""
+  place ||--o{ experience : ""
+  place ||--o{ place_tag : ""
+  tag ||--o{ place_tag : ""
+  unit ||--o{ price_observation : ""
+  experience ||--o{ price_observation : ""
+  place ||--o{ season : ""
+  place ||--o{ contact_channel : ""
+  place ||--o{ place_media : ""
+  place ||--o{ revision : ""
+  place ||--o{ report : ""
+  place ||--o{ freshness_task : ""
+  place ||--o{ place_embedding : "ertelenen"
+```
+
+#### 2.5 geo, weather, radar
+
+```mermaid
+erDiagram
+  district {
+    uuid id PK
+    text province_name
+    text district_name
+    text name_search "trgm"
+    geography centroid
+    geography boundary
+  }
+  grid_cell {
+    bigint cell_id PK "H3 r8"
+    geography center
+    uuid district_id FK
+  }
+  routing_dataset {
+    text version PK
+    date osm_extract_date
+  }
+  travel_time_cache {
+    bigint origin_cell_id PK
+    uuid place_id PK "FK yok"
+    text profile PK
+    text routing_dataset FK
+    int duration_s
+    timestamptz expires_at
+  }
+  isochrone_cache {
+    bigint origin_cell_id PK
+    smallint minutes PK
+    text profile PK
+    geography polygon
+  }
+  forecast_cache {
+    smallint lat_e1 PK
+    smallint lon_e1 PK
+    text provider PK
+    jsonb hourly
+    timestamptz expires_at
+  }
+  ranking_version {
+    int version PK
+    numeric w_vibe
+    numeric w_weather
+    text status
+  }
+  radar_search {
+    uuid id PK
+    text actor_kind
+    uuid user_id "FK yok"
+    bigint origin_cell_id
+    int ranking_version FK
+    timestamptz expires_at
+  }
+  plan_suggestion {
+    uuid id PK
+    uuid search_id FK
+    smallint rank
+    uuid place_id "FK yok"
+    numeric score
+    jsonb plan
+  }
+  plan_share {
+    uuid id PK
+    bytea token_hash UK
+    jsonb plan
+    timestamptz expires_at
+  }
+  district ||--o{ grid_cell : ""
+  grid_cell ||--o{ travel_time_cache : ""
+  grid_cell ||--o{ isochrone_cache : ""
+  routing_dataset ||--o{ travel_time_cache : ""
+  ranking_version ||--o{ radar_search : ""
+  radar_search ||--|{ plan_suggestion : ""
+```
+
+#### 2.6 trips
+
+```mermaid
+erDiagram
+  trip {
+    uuid id PK
+    text title
+    text status
+    uuid current_decision_id FK "DEFERRABLE"
+    uuid booking_owner_member_id FK
+    smallint active_member_count
+    smallint max_members
+    int version
+  }
+  trip_status_transition {
+    uuid id PK
+    uuid trip_id FK
+    text from_status
+    text to_status
+  }
+  trip_member {
+    uuid id PK
+    uuid trip_id FK "UK(trip_id,id)"
+    uuid user_id FK "misafirde NULL"
+    text role
+    text rsvp
+    uuid merged_into_member_id FK
+    timestamptz removed_at
+  }
+  member_constraint {
+    uuid member_id PK
+    uuid trip_id FK
+    bigint origin_cell_id
+    smallint max_drive_minutes
+    bigint budget_pp_max_kurus
+  }
+  trip_invite {
+    uuid id PK
+    uuid trip_id FK
+    bytea token_hash UK
+    int max_uses
+    int use_count
+    timestamptz expires_at
+  }
+  poll {
+    uuid id PK
+    uuid trip_id FK
+    text type
+    text status
+    boolean anonymous
+  }
+  poll_option {
+    uuid id PK
+    uuid poll_id FK
+    text poll_type
+    date start_date
+    date end_date
+    uuid place_id FK
+    jsonb plan_snapshot
+  }
+  vote {
+    uuid option_id PK
+    uuid member_id PK
+    uuid poll_id FK
+    text poll_type FK
+    text date_value
+    smallint plan_rank
+  }
+  trip_decision {
+    uuid id PK
+    uuid trip_id FK
+    smallint decision_no
+    uuid date_option_id FK
+    uuid plan_option_id FK
+    jsonb plan_snapshot
+    timestamptz superseded_at
+  }
+  cost_estimate {
+    uuid id PK
+    uuid trip_id FK
+    uuid decision_id FK "UK"
+    text basis "yalniz decision saklanir"
+    jsonb manual_items "anlik goruntu"
+    jsonb activity_participants
+    bigint shared_per_person_min_kurus
+    bigint per_person_max_kurus
+  }
+  cost_manual_item {
+    uuid id PK
+    uuid trip_id FK
+    bigint amount_kurus
+    text scope "shared|per_participant"
+    smallint participant_count
+  }
+  cost_activity_participant {
+    uuid trip_id PK
+    uuid experience_id PK
+    smallint participant_count
+  }
+  cost_allocation_override {
+    uuid trip_id PK
+    uuid plan_option_id PK
+    jsonb allocation
+    int version
+  }
+  member_merge_request {
+    uuid id PK
+    uuid trip_id FK
+    uuid source_member_id FK
+    uuid target_member_id FK
+    text method "organizer_proposal|self_email"
+    text status "pending|accepted|rejected|cancelled|expired"
+    uuid accepted_by_member_id FK
+  }
+  itinerary_item {
+    uuid id PK
+    uuid trip_id FK
+    date day
+    uuid place_id FK
+    int version
+  }
+  checklist_item {
+    uuid id PK
+    uuid trip_id FK
+    uuid claimed_by_member_id FK
+  }
+  trip ||--|{ trip_member : ""
+  trip ||--o{ trip_status_transition : ""
+  trip_member ||--o| member_constraint : ""
+  trip ||--o{ trip_invite : ""
+  trip ||--o{ poll : ""
+  poll ||--|{ poll_option : ""
+  poll_option ||--o{ vote : ""
+  trip_member ||--o{ vote : ""
+  trip ||--o{ trip_decision : ""
+  trip_decision ||--o| cost_estimate : "karar ani"
+  trip ||--o{ cost_manual_item : ""
+  trip ||--o{ cost_activity_participant : ""
+  poll_option ||--o| cost_allocation_override : ""
+  trip ||--o{ member_merge_request : ""
+  trip_member ||--o{ member_merge_request : "kaynak/hedef"
+  trip ||--o{ itinerary_item : ""
+  trip ||--o{ checklist_item : ""
+  trip_member ||--o| trip_member : "merged_into"
+```
+
+#### 2.7 ledger
+
+```mermaid
+erDiagram
+  expense {
+    uuid id PK
+    uuid trip_id FK "UK(trip_id,id)"
+    uuid payer_member_id FK
+    bigint amount_kurus
+    char currency
+    text split_type
+    timestamptz deleted_at
+    int version
+  }
+  expense_share {
+    uuid expense_id PK
+    uuid member_id PK
+    uuid trip_id FK
+    int weight
+    bigint amount_kurus
+  }
+  expense_revision {
+    uuid id PK
+    uuid expense_id FK
+    int revision_no
+    jsonb before
+    jsonb after
+  }
+  transfer {
+    uuid id PK
+    uuid trip_id FK
+    uuid from_member_id FK
+    uuid to_member_id FK
+    bigint amount_kurus
+    text status
+  }
+  payout_info {
+    uuid user_id PK
+    bytea iban_ciphertext
+    bytea wrapped_dek
+    int key_version
+    char iban_last4
+  }
+  expense ||--|{ expense_share : ""
+  expense ||--o{ expense_revision : ""
+```
+
+#### 2.8 outbound, assistant, notifications, media, platform
+
+```mermaid
+erDiagram
+  allowed_domain {
+    text domain PK
+    text purpose
+  }
+  affiliate_partner {
+    uuid id PK
+    text code UK
+    text disclosure_text
+  }
+  outbound_link {
+    uuid id PK
+    uuid place_id FK
+    uuid experience_id FK
+    text kind
+    uuid partner_id FK
+    text url
+    text allowed_domain FK
+  }
+  outbound_click {
+    timestamptz clicked_at PK
+    uuid id PK
+    uuid link_id FK
+    text surface
+  }
+  model_price {
+    uuid id PK
+    text provider
+    text model_id
+    bigint input_micros_per_mtok "mikro-USD / 1M token"
+    timestamptz valid_from
+    timestamptz valid_to
+  }
+  prompt_version {
+    uuid id PK
+    text purpose
+    bytea template_sha256
+    text status
+  }
+  ai_call_ledger {
+    timestamptz created_at PK
+    uuid id PK
+    uuid actor_ref
+    uuid model_price_id FK
+    uuid prompt_version_id FK
+    bigint cost_micros
+  }
+  ai_budget_counter {
+    date day PK
+    uuid actor_ref PK
+    bigint cost_micros
+    bigint reserved_micros
+  }
+  notification {
+    uuid id PK
+    uuid recipient_user_id
+    uuid recipient_member_id
+    text type
+  }
+  email_outbox {
+    uuid id PK
+    text template_code
+    text status
+  }
+  device_token {
+    uuid id PK
+    uuid user_id
+    bytea token_sha256 UK
+  }
+  media {
+    uuid id PK
+    text kind
+    text state "pending|clean|rejected"
+    text quarantine_key
+    text final_key
+  }
+  idempotency_key {
+    text actor_kind PK
+    uuid actor_id PK
+    text key PK
+    bytea request_fingerprint
+  }
+  outbox {
+    uuid id PK
+    text event_type
+    jsonb payload
+    timestamptz published_at
+  }
+  processed_event {
+    text consumer PK
+    uuid event_id PK
+  }
+  audit_log {
+    timestamptz occurred_at PK
+    uuid id PK
+    text action
+  }
+  security_event {
+    timestamptz occurred_at PK
+    uuid id PK
+    text event_type
+  }
+  feature_flag {
+    text key PK
+    boolean enabled
+  }
+  setting {
+    text key PK
+    jsonb value
+  }
+  analytics_counter {
+    date day PK
+    text event_name PK
+    text dimension PK
+    bigint count
+  }
+  allowed_domain ||--o{ outbound_link : ""
+  affiliate_partner ||--o{ outbound_link : ""
+  outbound_link ||--o{ outbound_click : ""
+  model_price ||--o{ ai_call_ledger : ""
+  prompt_version ||--o{ ai_call_ledger : ""
+```
+
+### Açık soru
+
+- Diyagramlar kod üretimine kaynak olacak mı, yoksa yalnız belge mi? Kaynak olacaksa, DDL'den otomatik diyagram üretimi (migration sonrası) tercih edilmeli; elle bakım sapma riski taşır.
+
+---
+## 3. Tablo tanımları
+
+### Doğrulanmış
+
+- Alan adları, durum değerleri ve sınırlar PRD'den alındı: varlık alanları Ek A.2, durum makineleri Ek A.3 ve §6.3, girdi sınırları §4.1, grup kuralları §6.4 (GRP-01…14), defter §7 (LED-01…05), hesap §8 (ACC-01…07), admin §10 (ADM-01…09), tazelik SLA'ları Ek A.6 ([30-prd.md](30-prd.md)).
+- `EXCLUDE` kısıtı `WHERE` yüklemi alabilir ve içeride kısmi indeks oluşturur; `EXCLUDE` ertelenebilir (K-05).
+- PostgreSQL yabancı anahtar tanımında referans veren sütunlara otomatik indeks oluşturmaz (K-26); bu doküman her FK için indeksi açıkça yazar (§8).
+
+### Varsayım
+
+- Tablolarda gösterilen uzunluk ve sayı sınırları PRD'de açıkça yazmıyorsa (ör. tesis açıklaması ≤ 4.000 karakter, ünite adedi ≤ 500) tasarım varsayımıdır ve admin formu doğrulamasıyla birlikte ayarlanabilir.
+- Pilot ölçeğinde `capacity_total` gibi türetilmiş alanlar trigger yerine uygulamada güncellenir; tutarlılığı gece bütünlük işi kontrol eder.
+
+### Öneri
+
+#### 3.0 Okuma biçimi
+
+- Her tablo için: sütun tablosu, ardından kısıtlar ve indeksler. Kritik tablolarda örnek DDL.
+- Ortak sütunlar (§1.3) tablolarda tekrar yazıldı; çünkü her tablo ayrı okunabilmeli.
+- "FK" sütunu modül içi ise doğrudan, modül dışı ise izinli liste (§1.5) referansıyla yazıldı.
+
+---
+
+#### 3.1 `identity`
+
+##### `identity.app_user` (PRD: User)
+
+PRD'deki `User` adı PostgreSQL'de ayrılmış kelime (`user`) olduğu için tablo adı `app_user`.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | Kullanıcı kimliği |
+| `email_normalized` | `text` | ✓ | — | `UNIQUE` (kısmi, NULL değilse); `char_length ≤ 254`; `IS NFKC NORMALIZED`; `= lower(email_normalized)` | Giriş e-postası (PRS-01). Kalıcı silmede satır silinir |
+| `email_verified_at` | `timestamptz` | ✓ | — | — | İlk OTP doğrulaması |
+| `display_name` | `text` | ✓ | — | `char_length BETWEEN 2 AND 40` | Görünen ad |
+| `status` | `text` | ✗ | `'active'` | `CHECK IN ('active','pending_deletion','suspended')` | Hesap durumu |
+| `ai_actor_ref` | `uuid` | ✗ | `uuidv4()` | `UNIQUE` | AI maliyet defterindeki takma kimlik (§3.9). Satır silinince eşleşme kaybolur, defter anonimleşir (ACC-05 AC4) |
+| `signup_via` | `text` | ✗ | — | `CHECK IN ('beta_invite','guest_upgrade','admin_seed')` | Kayıt yolu (ACC-03) |
+| `locale` | `text` | ✗ | `'tr-TR'` | `CHECK IN ('tr-TR','en')` | NFR-12 |
+| `deletion_requested_at` | `timestamptz` | ✓ | — | — | ACC-05 talep zamanı |
+| `deletion_effective_at` | `timestamptz` | ✓ | — | `CHECK ((status = 'pending_deletion') = (deletion_requested_at IS NOT NULL AND deletion_effective_at IS NOT NULL))` | Talep + 14 gün |
+| `last_login_at` | `timestamptz` | ✓ | — | — | — |
+| `created_at`, `updated_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `version` | `integer` | ✗ | `1` | `CHECK (version >= 1)` | İyimser kilit |
+
+- İndeks: `UNIQUE (email_normalized) WHERE email_normalized IS NOT NULL`; `(deletion_effective_at) WHERE status = 'pending_deletion'` (silme işi).
+- Kalıcı silmede satır **silinir** (tombstone tutulmaz). Silme kaydı `identity.deletion_request`'te kalır (§15).
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE TABLE identity.app_user (
+  id                    uuid        NOT NULL DEFAULT uuidv7(),
+  email_normalized      text,
+  email_verified_at     timestamptz,
+  display_name          text,
+  status                text        NOT NULL DEFAULT 'active',
+  ai_actor_ref          uuid        NOT NULL DEFAULT uuidv4(),
+  signup_via            text        NOT NULL,
+  locale                text        NOT NULL DEFAULT 'tr-TR',
+  deletion_requested_at timestamptz,
+  deletion_effective_at timestamptz,
+  last_login_at         timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  version               integer     NOT NULL DEFAULT 1,
+  CONSTRAINT app_user_pk PRIMARY KEY (id),
+  CONSTRAINT app_user_ai_actor_ref_uq UNIQUE (ai_actor_ref),
+  CONSTRAINT app_user_email_ck CHECK (
+    email_normalized IS NULL OR (
+      char_length(email_normalized) <= 254
+      AND email_normalized IS NFKC NORMALIZED
+      AND email_normalized = lower(email_normalized))),
+  CONSTRAINT app_user_display_name_ck CHECK (display_name IS NULL OR char_length(display_name) BETWEEN 2 AND 40),
+  CONSTRAINT app_user_status_ck CHECK (status IN ('active','pending_deletion','suspended')),
+  CONSTRAINT app_user_signup_via_ck CHECK (signup_via IN ('beta_invite','guest_upgrade','admin_seed')),
+  CONSTRAINT app_user_deletion_ck CHECK (
+    (status = 'pending_deletion') = (deletion_requested_at IS NOT NULL AND deletion_effective_at IS NOT NULL)),
+  CONSTRAINT app_user_version_ck CHECK (version >= 1)
+);
+CREATE UNIQUE INDEX app_user_email_uq ON identity.app_user (email_normalized) WHERE email_normalized IS NOT NULL;
+```
+
+##### `identity.auth_identity` (PRD: AuthIdentity)
+
+E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo yalnız OIDC sağlayıcıları içindir (ACC-02, TOK-03).
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `user_id` | `uuid` | ✗ | — | FK `app_user` `ON DELETE CASCADE` | — |
+| `provider` | `text` | ✗ | — | `CHECK IN ('apple','google')` | — |
+| `issuer` | `text` | ✗ | — | — | `iss` |
+| `subject` | `text` | ✗ | — | `UNIQUE (issuer, subject)` | `sub`; eşleştirme `iss + sub` ile (TOK-03) |
+| `email_at_link` | `text` | ✓ | — | — | Bağlama anındaki e-posta; yalnız bilgi. Doğrulanmamış e-postayla otomatik bağlama yok |
+| `created_at`, `last_used_at` | `timestamptz` | ✗/✓ | `now()`/— | — | — |
+
+- İndeks: `(user_id)`.
+
+##### `identity.session` (PRD: Session; web, kayıtlı ve misafir)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `token_hash` | `bytea` | ✗ | — | `UNIQUE`; `octet_length = 32` | SHA-256(256 bit rastgele token) |
+| `kind` | `text` | ✗ | — | `CHECK IN ('user','guest')` | — |
+| `user_id` | `uuid` | ✓ | — | FK `app_user` `ON DELETE CASCADE` | Kayıtlı oturum |
+| `guest_trip_id` | `uuid` | ✓ | — | FK yok (§1.5) | Misafir oturumunun bağlı olduğu tek plan |
+| `guest_member_id` | `uuid` | ✓ | — | FK yok | Misafir üyelik |
+| `created_at`, `last_seen_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `idle_expires_at` | `timestamptz` | ✗ | — | — | Kayıtlı: son kullanım + 7 gün; misafir: + 30 gün (kayan) |
+| `absolute_expires_at` | `timestamptz` | ✗ | — | `CHECK (absolute_expires_at >= idle_expires_at OR kind = 'guest')` | Kayıtlı: oluşturma + 30 gün |
+| `rotated_from_id` | `uuid` | ✓ | — | FK `session` | Girişte ya da yükseltmede yenileme (SES-02) |
+| `revoked_at` | `timestamptz` | ✓ | — | — | — |
+| `revoke_reason` | `text` | ✓ | — | `CHECK IN ('logout','rotated','account_deleted','member_removed','admin','security','expired')` | — |
+| `user_agent_family` | `text` | ✓ | — | `char_length ≤ 60` | Ör. "Safari/iOS". Tam User-Agent saklanmaz |
+
+- `CHECK ((kind = 'user' AND user_id IS NOT NULL AND guest_member_id IS NULL AND guest_trip_id IS NULL) OR (kind = 'guest' AND user_id IS NULL AND guest_member_id IS NOT NULL AND guest_trip_id IS NOT NULL))`.
+- İndeks: `(user_id) WHERE revoked_at IS NULL`; `(guest_member_id) WHERE revoked_at IS NULL`; `(absolute_expires_at)` (temizlik).
+- Üye çıkarılınca (GRP-14 AC3) `trips` modülü aynı transaction'da `identity` modül arayüzünü çağırarak oturumları iptal eder; ayrıca her istekte üyelik `removed_at IS NULL` kontrol edilir (SES-04).
+- Bir misafir üyenin aynı anda en fazla 3 etkin oturumu olur (yeni cihaz ve idempotent katılım tekrarı için; §9).
+
+##### `identity.refresh_token_family` ve `identity.refresh_token` (PRD: RefreshTokenFamily)
+
+| Tablo.Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `refresh_token_family.id` | `uuid` | ✗ | v7 | PK | Aile |
+| `.user_id` | `uuid` | ✗ | — | FK `app_user` `CASCADE` | — |
+| `.client` | `text` | ✗ | — | `CHECK IN ('ios','android')` | — |
+| `.device_label` | `text` | ✓ | — | `char_length ≤ 60` | — |
+| `.created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `.absolute_expires_at` | `timestamptz` | ✓ | — | — | Aile mutlak ömrü (Açık soru) |
+| `.revoked_at`, `.revoke_reason` | `timestamptz`, `text` | ✓ | — | `CHECK IN ('logout','reuse_detected','account_deleted','admin','security')` | SES-05 |
+| `refresh_token.id` | `uuid` | ✗ | v7 | PK | — |
+| `.family_id` | `uuid` | ✗ | — | FK aile `CASCADE` | — |
+| `.token_hash` | `bytea` | ✗ | — | `UNIQUE`; 32 bayt | — |
+| `.parent_id` | `uuid` | ✓ | — | FK `refresh_token`; `UNIQUE (parent_id)` | Her token'ın **en fazla bir** ardılı olur (tekil ardıllık, SES-05) |
+| `.issued_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `.expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= issued_at + interval '30 days')` | PRD: refresh 30 gün |
+| `.used_at` | `timestamptz` | ✓ | — | — | Döndürüldüğü an |
+
+- Döndürme ve yeniden kullanım tespiti §10'da. Eşzamanlı yenileme istemcide koordine edilir; sunucu "tolerans penceresi" tanımaz.
+
+##### `identity.otp_challenge` (PRD: OtpChallenge)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `email_normalized` | `text` | ✗ | — | — | — |
+| `purpose` | `text` | ✗ | — | `CHECK IN ('login','guest_upgrade','guest_rejoin','guest_merge','link_identity')` | Amaç ayrımı (AUT-03); `guest_merge`: misafirin e-posta doğrulamasıyla kendi kayıtlarını birleştirmesi (PRD §6.5); `link_identity`: OIDC kimliğinin aynı e-postalı mevcut hesaba bağlanması (ACC-02 AC1; [43-api.md](43-api.md) §3; 11.12.2026 hizalaması) |
+| `code_hmac` | `bytea` | ✗ | — | 32 bayt | HMAC-SHA256(pepper, `id` ‖ kod). 6 haneli kodun düz SHA-256'sı kaba kuvvetle çözülebileceği için gizli anahtarlı HMAC (§13) |
+| `pepper_version` | `smallint` | ✗ | — | — | Anahtar sürümü |
+| `trip_member_id` | `uuid` | ✓ | — | FK yok; `CHECK ((purpose = 'login') = (trip_member_id IS NULL))` | Misafir yükseltme ve yeniden katılım |
+| `attempts` | `smallint` | ✗ | `0` | `CHECK (attempts BETWEEN 0 AND 5)` | ACC-01 AC2: kod başına 5 deneme |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= created_at + interval '10 minutes')` | — |
+| `consumed_at` | `timestamptz` | ✓ | — | — | Atomik tüketim (§10) |
+| `request_ip_hmac` | `bytea` | ✓ | — | — | IP başına sınır analizi için anahtarlı özet; ham IP yok |
+
+- İndeks: `(email_normalized, purpose, created_at DESC)`; `(expires_at)`.
+- Hız sınırı (e-posta başına saatte 5, IP başına saatte 20) Redis'te tutulur; tablo kanıt ve tüketim içindir.
+
+##### `identity.beta_invite`, `identity.beta_invite_redemption` (PRD: BetaInvite)
+
+| Tablo.Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `beta_invite.id` | `uuid` | ✗ | v7 | PK | — |
+| `.code_hmac` | `bytea` | ✗ | — | `UNIQUE` | İnsanın yazdığı kod düşük entropili olabilir; HMAC + pepper |
+| `.label` | `text` | ✓ | — | `≤ 80` | Admin notu (ör. "alfa ekibi") |
+| `.max_uses` | `integer` | ✗ | `1` | `CHECK (max_uses BETWEEN 1 AND 10000)` | — |
+| `.use_count` | `integer` | ✗ | `0` | `CHECK (use_count BETWEEN 0 AND max_uses)` | Atomik artış (§10) |
+| `.expires_at` | `timestamptz` | ✓ | — | — | — |
+| `.revoked_at` | `timestamptz` | ✓ | — | — | — |
+| `.created_by_admin_id` | `uuid` | ✗ | — | FK `admin_user` | — |
+| `.created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `beta_invite_redemption.id` | `uuid` | ✗ | v7 | PK | — |
+| `.beta_invite_id` | `uuid` | ✗ | — | FK `beta_invite` | — |
+| `.user_id` | `uuid` | ✓ | — | FK `app_user` `ON DELETE SET NULL`; `UNIQUE` | Bir hesap tek davet kullanır |
+| `.redeemed_at` | `timestamptz` | ✗ | `now()` | — | — |
+
+##### `identity.waitlist_entry` (PRD: WaitlistEntry)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `email_normalized` | `text` | ✗ | — | `UNIQUE`; e-posta kuralları | ACC-03 AC3 |
+| `city` | `text` | ✓ | — | `≤ 60` | İsteğe bağlı |
+| `source` | `text` | ✗ | — | `CHECK IN ('web','mobile')` | — |
+| `status` | `text` | ✗ | `'waiting'` | `CHECK IN ('waiting','invited','removed')` | — |
+| `beta_invite_id` | `uuid` | ✓ | — | FK `beta_invite` | Gönderilen davet |
+| `created_at`, `invited_at` | `timestamptz` | ✗/✓ | `now()`/— | — | — |
+
+- Pazarlama onayı bu tabloda değil, `consent_record`'da (varsayılan işaretsiz kutucuk; İYS).
+
+##### `identity.consent_record` (PRD: ConsentRecord; ekle-yalnız)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `subject_type` | `text` | ✗ | — | `CHECK IN ('user','guest_member','waitlist')` | — |
+| `subject_id` | `uuid` | ✗ | — | FK yok (çok biçimli) | — |
+| `purpose` | `text` | ✗ | — | `CHECK IN ('privacy_notice','marketing_email','analytics_cookies','ai_processing','cross_border_transfer')` | Aydınlatma ile açık rıza ayrı kayıt (ACC-06) |
+| `action` | `text` | ✗ | — | `CHECK IN ('shown','acknowledged','granted','withdrawn')` | Aydınlatma "shown/acknowledged"; rıza "granted/withdrawn" |
+| `document_code` | `text` | ✗ | — | `CHECK IN ('aydinlatma','cerez','pazarlama','ai','aktarim')` | — |
+| `document_version` | `text` | ✗ | — | `≤ 20` | Metin sürümü |
+| `channel` | `text` | ✗ | — | `CHECK IN ('web','mobile')` | — |
+| `iys_status` | `text` | ✓ | — | `CHECK IN ('not_applicable','pending','synced','failed')`; `purpose = 'marketing_email'` ise NOT NULL | İYS'ye aktarım (6563 md. 11(5); [12-legal.md](12-legal.md) §8) |
+| `iys_synced_at` | `timestamptz` | ✓ | — | — | — |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+
+- İndeks: `(subject_type, subject_id, purpose, created_at DESC)`. Güncel durum görünümü: `identity.v_consent_current` (her konu ve amaç için son satır).
+- `app_api` ve `app_admin` yalnız `INSERT` ve `SELECT` alır; `UPDATE`/`DELETE` yok (§16).
+
+##### `identity.saved_origin` (PRD: SavedOrigin)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `user_id` | `uuid` | ✗ | — | FK `app_user` `CASCADE` | — |
+| `label` | `text` | ✗ | — | `char_length BETWEEN 1 AND 30` | "Ev", "İş" |
+| `origin_cell_id` | `bigint` | ✗ | — | `CHECK (((origin_cell_id >> 52) & 15) = 8 AND ((origin_cell_id >> 59) & 15) = 1)` | H3 çözünürlük 8 hücresi (§6); ham koordinat yok |
+| `district_id` | `uuid` | ✓ | — | FK `geo.district` (izinli) | İlçe adıyla seçildiyse |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+
+- Kullanıcı başına en fazla 3 kayıt (RAD-02 AC3): uygulama kontrolü + `BEFORE INSERT` trigger'ı `app_user` satırını `FOR UPDATE` kilitleyip sayar.
+- `UNIQUE (user_id, label)`.
+
+##### `identity.admin_user`, `identity.admin_role_assignment`, `identity.admin_role_change_request`, `identity.admin_session` (PRD: AdminUser)
+
+Admin kullanıcıları son kullanıcı tablosundan ayrıdır (PRD Ek A.9).
+
+| Tablo.Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `admin_user.id` | `uuid` | ✗ | v7 | PK | — |
+| `.idp_issuer`, `.idp_subject` | `text` | ✗ | — | `UNIQUE (idp_issuer, idp_subject)` | SSO kimliği; kişi başına tek hesap (ortak hesap yok) |
+| `.email` | `text` | ✗ | — | — | İş e-postası |
+| `.display_name` | `text` | ✗ | — | `≤ 80` | — |
+| `.status` | `text` | ✗ | `'active'` | `CHECK IN ('active','disabled')` | Admin satırı **silinmez** (denetim izi) |
+| `.disabled_at`, `.disabled_reason` | — | ✓ | — | — | — |
+| `.last_login_at`, `.created_at` | `timestamptz` | ✓/✗ | — | — | — |
+| `admin_role_assignment.id` | `uuid` | ✗ | v7 | PK | — |
+| `.admin_user_id` | `uuid` | ✗ | — | FK | — |
+| `.role` | `text` | ✗ | — | `CHECK IN ('ops_editor','ops_verifier','moderator','support','admin')` | PRD §10 |
+| `.granted_via_request_id` | `uuid` | ✓ | — | FK `admin_role_change_request` | İlk kurulum dışında NOT NULL (uygulama) |
+| `.granted_at`, `.revoked_at` | `timestamptz` | ✗/✓ | — | — | — |
+| `.revoked_via_request_id` | `uuid` | ✓ | — | FK | — |
+| `admin_role_change_request.id` | `uuid` | ✗ | v7 | PK | — |
+| `.target_admin_id` | `uuid` | ✗ | — | FK | — |
+| `.action` | `text` | ✗ | — | `CHECK IN ('grant','revoke')` | — |
+| `.role` | `text` | ✗ | — | Aynı rol listesi | — |
+| `.requested_by_admin_id` | `uuid` | ✗ | — | FK; `CHECK (action = 'revoke' OR requested_by_admin_id <> target_admin_id)` | Kendine rol veremez (AZ-05) |
+| `.approved_by_admin_id` | `uuid` | ✓ | — | FK; `CHECK (approved_by_admin_id IS NULL OR (approved_by_admin_id <> requested_by_admin_id AND approved_by_admin_id <> target_admin_id))` | İkinci admin onayı |
+| `.status` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','approved','rejected','cancelled','expired')`; `CHECK (status <> 'approved' OR action = 'revoke' OR approved_by_admin_id IS NOT NULL)` | Rol **alma** güvenli yöndür; tek admin yapabilir |
+| `.reason` | `text` | ✗ | — | `char_length BETWEEN 10 AND 500` | — |
+| `.created_at`, `.decided_at`, `.expires_at` | `timestamptz` | ✗/✓/✗ | — | `expires_at = created_at + 72 saat` | — |
+| `admin_session.id` | `uuid` | ✗ | v7 | PK | — |
+| `.token_hash` | `bytea` | ✗ | — | `UNIQUE` | — |
+| `.admin_user_id` | `uuid` | ✗ | — | FK `CASCADE` | — |
+| `.amr` | `text[]` | ✗ | — | `CHECK (cardinality(amr) > 0)` | SSO'dan gelen kimlik doğrulama yöntemleri; MFA kanıtı (AUT-01) |
+| `.created_at`, `.last_seen_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `.idle_expires_at` | `timestamptz` | ✗ | — | — | Son kullanım + 30 dk |
+| `.absolute_expires_at` | `timestamptz` | ✗ | — | `CHECK (absolute_expires_at <= created_at + interval '8 hours')` | PRD oturum modeli |
+| `.last_reauth_at` | `timestamptz` | ✓ | — | — | Hassas işlemde yeniden doğrulama (ADM-07 AC2) |
+| `.revoked_at`, `.revoke_reason` | — | ✓ | — | — | Rol düşürmede aynı transaction'da iptal (SES-04, ADM-07 AC4) |
+
+- `UNIQUE (admin_user_id, role) WHERE revoked_at IS NULL`.
+- İlk admin (bootstrap) yalnız belgelenmiş bir "break-glass" prosedürüyle ve denetim kaydıyla eklenir (§18).
+
+##### `identity.data_export_request` (ACC-07, S)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `user_id` | `uuid` | ✗ | — | FK `app_user` `CASCADE` | — |
+| `status` | `text` | ✗ | `'requested'` | `CHECK IN ('requested','building','ready','downloaded','expired','failed')` | — |
+| `object_key` | `text` | ✓ | — | — | Özel önekte rastgele anahtar |
+| `download_token_hash` | `bytea` | ✓ | — | `UNIQUE` | Tek kullanımlık bağlantı (DAT-02) |
+| `ready_at`, `expires_at`, `downloaded_at` | `timestamptz` | ✓ | — | `CHECK (expires_at IS NULL OR expires_at <= ready_at + interval '24 hours')` | PRD ACC-07 |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+
+- `UNIQUE (user_id) WHERE status IN ('requested','building','ready')`.
+
+##### `identity.deletion_request` (ACC-05; imha kaydı)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `subject_type` | `text` | ✗ | — | `CHECK IN ('user','trip')` | — |
+| `subject_id` | `uuid` | ✗ | — | FK yok (konu silinir) | — |
+| `status` | `text` | ✗ | `'scheduled'` | `CHECK IN ('scheduled','cancelled','purging','purged','failed')` | — |
+| `requested_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `effective_at` | `timestamptz` | ✗ | — | Kullanıcı: talep + 14 gün | — |
+| `steps` | `jsonb` | ✗ | `'{}'` | — | Modül adımlarının tamamlanma zamanları (`trips`, `ledger`, `notifications`, `radar`, `assistant`, `outbound`, `identity`) |
+| `purged_at`, `cancelled_at` | `timestamptz` | ✓ | — | — | — |
+
+- Kişisel veri içermez (yalnız UUID). En az 3 yıl saklanır: Yönetmelik md. 7(3) silme işlemlerinin kayıt altına alınmasını ve kayıtların en az üç yıl saklanmasını istiyor (K-19).
+- Yedekten geri dönüşte bu tablo "yeniden uygulanacak silmeler" listesidir (DAT-05, §17).
+
+##### `identity.device_link_code` (PRD §6.5: kısa ömürlü cihaz bağlama kodu)
+
+Misafir birleştirmesinden sonra kaynak üyenin oturumları iptal edilir. Kişinin diğer cihazı, hedef üyenin oturumunun açık olduğu cihazda üretilen kısa ömürlü bir kodla hedef üyeye bağlanır (PRD §6.5). Kod bir oturum kimlik bilgisidir; bu yüzden `identity` modülündedir.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `purpose` | `text` | ✗ | `'guest_device_link'` | `CHECK (purpose = 'guest_device_link')` | Amaç ayrımı: davet, OTP ve oturum token'larıyla karıştırılamaz (AUT-03) |
+| `trip_id` | `uuid` | ✗ | — | FK yok (§1.5; `identity` yukarı akış) | Kodun geçerli olduğu tek plan |
+| `member_id` | `uuid` | ✗ | — | FK yok | Bağlanılacak hedef üye |
+| `code_hmac` | `bytea` | ✗ | — | 32 bayt; `UNIQUE (trip_id, code_hmac) WHERE consumed_at IS NULL AND revoked_at IS NULL` | HMAC-SHA256(pepper, `trip_id` ‖ kod). Kod kısa ve elle yazılır (Varsayım: 8 karakter, 32 harfli alfabe, 40 bit); düşük entropi nedeniyle düz hash yerine pepper'lı HMAC (§13) |
+| `pepper_version` | `smallint` | ✗ | — | — | — |
+| `created_by_session_id` | `uuid` | ✗ | — | FK `session` `CASCADE` | Kodu üreten oturum: hedef üyenin geçerli misafir ya da kayıtlı oturumu |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= created_at + interval '10 minutes')` | Varsayım: 10 dakika |
+| `consumed_at` | `timestamptz` | ✓ | — | — | Tek kullanım: koşullu `UPDATE … WHERE consumed_at IS NULL AND revoked_at IS NULL AND expires_at > now()` |
+| `consumed_session_id` | `uuid` | ✓ | — | FK `session`; `CHECK ((consumed_at IS NULL) = (consumed_session_id IS NULL))` | Yeni cihaza verilen misafir oturumu |
+| `revoked_at` | `timestamptz` | ✓ | — | — | Deneme sınırı aşılınca ya da yeni kod üretilince |
+
+- Bir üyenin aynı anda tek açık kodu olur: yeni kod üretilince öncekiler `revoked_at` alır.
+- Kaba kuvvet sınırı: plan ve IP başına başarısız deneme sayacı Redis'te; 10 dakikada 5 başarısız denemede plandaki açık kodların hepsi iptal edilir ve `security_event` (`device_link.bruteforce`) yazılır (AUT-02, RES-01).
+- Kodla bağlanma, hedef üye `removed_at IS NULL` ise ve kodu üreten oturum hâlâ geçerliyse başarılı olur (SES-04).
+
+---
+
+#### 3.2 `catalog`
+
+##### `catalog.region` (PRD: Region)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `slug` | `text` | ✗ | — | `UNIQUE`; `CHECK (slug ~ '^[a-z0-9-]{2,60}$')` | `sapanca-kartepe`, `igneada` |
+| `name` | `text` | ✗ | — | `≤ 80` | — |
+| `status` | `text` | ✗ | `'hidden'` | `CHECK IN ('active','hidden')` | — |
+| `boundary` | `geography(MultiPolygon,4326)` | ✗ | — | — | Operasyon ekibinin kendi çizdiği pilot sınır (§6, §18) |
+| `centroid` | `geography(Point,4326)` | ✗ | — | — | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- İndeks: `GIST (boundary)`.
+
+##### `catalog.subtype` (referans sözlük)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `category` | `text` | ✗ | PK parçası; `CHECK IN ('accommodation','activity','food','poi')` | — |
+| `code` | `text` | ✗ | PK parçası; `CHECK (code ~ '^[a-z_]{2,40}$')` | Ör. `bungalow_site`, `campsite`, `glamping`, `hotel`, `guesthouse`, `tiny_house`, `rental_residence`; `atv`, `horse_riding`; `restaurant`, `cafe` |
+| `label_tr` | `text` | ✗ | — | — |
+| `status` | `text` | ✗ | `CHECK IN ('active','retired')` | — |
+
+##### `catalog.place` (PRD: Place)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (id, category)` | Bileşik FK hedefi |
+| `region_id` | `uuid` | ✗ | — | FK `region` | — |
+| `district_id` | `uuid` | ✗ | — | FK `geo.district` (izinli) | PRD'de `district` metin; burada FK (§19) |
+| `category` | `text` | ✗ | — | `CHECK IN ('accommodation','activity','food','poi')` | — |
+| `subtype` | `text` | ✗ | — | FK `(category, subtype)` → `subtype` | — |
+| `name` | `text` | ✗ | — | `char_length BETWEEN 2 AND 120` | — |
+| `name_search` | `text` | ✗ | — | — | Katlanmış ad; `pg_trgm` (admin arama) |
+| `slug` | `text` | ✗ | — | `UNIQUE`; `~ '^[a-z0-9-]{3,140}$'` | — |
+| `description` | `text` | ✓ | — | `≤ 4000`; düz metin | — |
+| `location` | `geography(Point,4326)` | ✗ | — | Konum `region.boundary` içinde (uygulama + gece bütünlük işi) | — |
+| `address_text` | `text` | ✓ | — | `≤ 200` | — |
+| `status` | `text` | ✗ | `'draft'` | `CHECK IN ('draft','in_review','published','suspended','archived')` | PRD Ek A.3 |
+| `published_at` | `timestamptz` | ✓ | — | `CHECK (status <> 'published' OR published_at IS NOT NULL)` | — |
+| `suspended_at` | `timestamptz` | ✓ | — | — | — |
+| `suspension_reason` | `text` | ✓ | — | `CHECK IN ('license_expired','license_invalid','official_notice','report','ops','closed')`; `CHECK (status <> 'suspended' OR suspension_reason IS NOT NULL)` | — |
+| `archived_at` | `timestamptz` | ✓ | — | — | — |
+| `pet_allowed` | `boolean` | ✓ | — | — | NULL = bilinmiyor (RAD-04 AC2) |
+| `pet_max_count` | `smallint` | ✓ | — | `CHECK BETWEEN 0 AND 10` | — |
+| `pet_max_weight_kg` | `smallint` | ✓ | — | `CHECK BETWEEN 1 AND 100` | — |
+| `pet_fee_kurus` | `bigint` | ✓ | — | `CHECK BETWEEN 0 AND 10000000` | — |
+| `pet_fee_basis` | `text` | ✓ | — | `CHECK IN ('per_pet_night','per_pet_stay','per_stay')`; ücret varsa NOT NULL | — |
+| `pet_notes` | `text` | ✓ | — | `≤ 300` | — |
+| `pet_policy_observed_at` | `timestamptz` | ✓ | — | `CHECK (pet_allowed IS NULL OR pet_policy_observed_at IS NOT NULL)` | Tazelik 180 gün (Ek A.6) |
+| `capacity_total` | `smallint` | ✓ | — | `CHECK (capacity_total >= 0)` | Konaklamada Σ(ünite kapasitesi × adet); uygulama günceller |
+| `water_body` | `text` | ✓ | — | `CHECK IN ('lake','sea','river')` | PLC-01 AC2 |
+| `distance_to_water_m` | `integer` | ✓ | — | `CHECK BETWEEN 0 AND 100000`; `water_body` ile birlikte | — |
+| `is_synthetic` | `boolean` | ✗ | `false` | — | Yalnız geliştirme/test fikstürü (§18). Üretimde 0 satır kuralı |
+| `created_by_admin_id`, `updated_by_admin_id` | `uuid` | ✗/✓ | — | FK `identity.admin_user` | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- İndeksler: `GIST (location) WHERE status = 'published'`; `(region_id, category) WHERE status = 'published'`; `(district_id)`; `GIN (name_search gin_trgm_ops)`; `(status, updated_at DESC)` (admin listeleri).
+- Durum geçişi trigger'ı (§4.6) ve yayın kuralı trigger'ı (§4.1).
+
+##### `catalog.license` (PRD: License)
+
+Geçmiş korunur: yeni doğrulama yeni satırdır; eski satır `superseded_at` alır.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `place_id` | `uuid` | ✗ | — | FK `place`; bileşik `(place_id, place_category)` → `place(id, category)` | — |
+| `place_category` | `text` | ✗ | `'accommodation'` | `CHECK (place_category = 'accommodation')` | Belge yalnız konaklamada (PRD Ek A.2) |
+| `license_type` | `text` | ✗ | — | `CHECK IN ('tourism_operation','simple_accommodation','rental_residence_permit','other')` | — |
+| `license_number` | `text` | ✗ | — | `char_length BETWEEN 1 AND 60` | Gösterilen biçim |
+| `license_number_normalized` | `text` | ✗ | — | `~ '^[A-Z0-9-]{1,60}$'` | Büyük harf, boşluksuz |
+| `holder_name` | `text` | ✗ | — | `≤ 200` | Belge sahibi unvanı. Gerçek kişi olabilir; kamuya gösterilmez, yalnız eşleşme için |
+| `verification_status` | `text` | ✗ | `'unverified'` | `CHECK IN ('unverified','verified','expired','invalid')` | PRD Ek A.3 |
+| `submitted_by_admin_id` | `uuid` | ✗ | — | FK `admin_user` | Bilgiyi giren (editör) |
+| `verified_by_admin_id` | `uuid` | ✓ | — | FK; `CHECK (verified_by_admin_id IS NULL OR verified_by_admin_id <> submitted_by_admin_id)` | Dört göz (BUS-01, ADM-02 AC3) |
+| `query_performed_at` | `timestamptz` | ✓ | — | — | KTB sorgusunun yapıldığı an (ADM-02 AC1) |
+| `title_match` | `text` | ✓ | — | `CHECK IN ('exact','partial','mismatch')` | Unvan eşleşmesi |
+| `evidence_media_id` | `uuid` | ✓ | — | FK `media.media` (izinli) | Ekran görüntüsü; özel önek |
+| `verified_at` | `timestamptz` | ✓ | — | — | — |
+| `next_due_at` | `timestamptz` | ✓ | — | — | `verified_at + 150 gün`: yeniden doğrulama görevi (Ek A.6) |
+| `expires_at` | `timestamptz` | ✓ | — | — | `verified_at + 180 gün`: sert sınır; PRD'ye ek alan (§19) |
+| `invalid_reason` | `text` | ✓ | — | `≤ 500` | — |
+| `superseded_at` | `timestamptz` | ✓ | — | — | — |
+| `superseded_by_id` | `uuid` | ✓ | — | FK `license` | — |
+| `notes` | `text` | ✓ | — | `≤ 1000` | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- `CHECK (verification_status <> 'verified' OR (verified_at IS NOT NULL AND verified_by_admin_id IS NOT NULL AND evidence_media_id IS NOT NULL AND query_performed_at IS NOT NULL AND next_due_at IS NOT NULL AND expires_at IS NOT NULL AND title_match IN ('exact','partial')))`.
+- `next_due_at` ve `expires_at` bir `BEFORE` trigger'ında `verified_at`'ten hesaplanır. Generated column kullanılamaz: `timestamptz + interval` `IMMUTABLE` değil (K-05).
+- `UNIQUE (place_id) WHERE superseded_at IS NULL` (tek güncel belge).
+- `UNIQUE (license_type, license_number_normalized) WHERE superseded_at IS NULL AND verification_status IN ('unverified','verified')`: aynı belge iki tesise bağlanamaz.
+- İndeks: `(expires_at) WHERE verification_status = 'verified' AND superseded_at IS NULL`; `(next_due_at)` aynı koşulla.
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE TABLE catalog.license (
+  id                         uuid        NOT NULL DEFAULT uuidv7(),
+  place_id                   uuid        NOT NULL,
+  place_category             text        NOT NULL DEFAULT 'accommodation',
+  license_type               text        NOT NULL,
+  license_number             text        NOT NULL,
+  license_number_normalized  text        NOT NULL,
+  holder_name                text        NOT NULL,
+  verification_status        text        NOT NULL DEFAULT 'unverified',
+  submitted_by_admin_id      uuid        NOT NULL REFERENCES identity.admin_user (id),
+  verified_by_admin_id       uuid                 REFERENCES identity.admin_user (id),
+  query_performed_at         timestamptz,
+  title_match                text,
+  evidence_media_id          uuid                 REFERENCES media.media (id),
+  verified_at                timestamptz,
+  next_due_at                timestamptz,
+  expires_at                 timestamptz,
+  invalid_reason             text,
+  superseded_at              timestamptz,
+  superseded_by_id           uuid,
+  notes                      text,
+  created_at                 timestamptz NOT NULL DEFAULT now(),
+  updated_at                 timestamptz NOT NULL DEFAULT now(),
+  version                    integer     NOT NULL DEFAULT 1,
+  CONSTRAINT license_pk PRIMARY KEY (id),
+  CONSTRAINT license_place_fk FOREIGN KEY (place_id, place_category)
+    REFERENCES catalog.place (id, category),
+  CONSTRAINT license_superseded_by_fk FOREIGN KEY (superseded_by_id) REFERENCES catalog.license (id),
+  CONSTRAINT license_place_category_ck CHECK (place_category = 'accommodation'),
+  CONSTRAINT license_type_ck CHECK (license_type IN
+    ('tourism_operation','simple_accommodation','rental_residence_permit','other')),
+  CONSTRAINT license_status_ck CHECK (verification_status IN ('unverified','verified','expired','invalid')),
+  CONSTRAINT license_four_eyes_ck CHECK (verified_by_admin_id IS NULL OR verified_by_admin_id <> submitted_by_admin_id),
+  CONSTRAINT license_verified_fields_ck CHECK (verification_status <> 'verified' OR (
+    verified_at IS NOT NULL AND verified_by_admin_id IS NOT NULL AND evidence_media_id IS NOT NULL
+    AND query_performed_at IS NOT NULL AND next_due_at IS NOT NULL AND expires_at IS NOT NULL
+    AND title_match IN ('exact','partial')))
+);
+CREATE UNIQUE INDEX license_current_uq ON catalog.license (place_id) WHERE superseded_at IS NULL;
+CREATE UNIQUE INDEX license_number_uq ON catalog.license (license_type, license_number_normalized)
+  WHERE superseded_at IS NULL AND verification_status IN ('unverified','verified');
+CREATE INDEX license_expiry_ix ON catalog.license (expires_at)
+  WHERE verification_status = 'verified' AND superseded_at IS NULL;
+```
+
+##### `catalog.unit` (PRD: Unit)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (place_id, id)` | — |
+| `place_id` | `uuid` | ✗ | — | Bileşik FK `(place_id, place_category)` → `place(id, category)` | — |
+| `place_category` | `text` | ✗ | `'accommodation'` | `CHECK (place_category = 'accommodation')` | Ünite yalnız konaklamada |
+| `name` | `text` | ✗ | — | `≤ 80` | — |
+| `unit_type` | `text` | ✗ | — | `CHECK IN ('bungalow','tent_pitch','caravan_pitch','glamping_tent','room','tiny_house','villa','other')` | — |
+| `capacity_adults` | `smallint` | ✗ | — | `CHECK BETWEEN 1 AND 20` | — |
+| `capacity_children` | `smallint` | ✗ | `0` | `CHECK BETWEEN 0 AND 10` | — |
+| `count` | `smallint` | ✗ | `1` | `CHECK BETWEEN 1 AND 500` | Aynı tipten ünite adedi |
+| `status` | `text` | ✗ | `'active'` | `CHECK IN ('active','archived')` | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- İndeks: `(place_id) WHERE status = 'active'`.
+
+##### `catalog.experience` (PRD: Experience)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `place_id` | `uuid` | ✗ | — | Bileşik FK `(place_id, place_category)`; `CHECK (place_category = 'activity')` | Aktivite işletmesinin deneyimi |
+| `name` | `text` | ✗ | — | `≤ 120` | — |
+| `description` | `text` | ✓ | — | `≤ 2000` | — |
+| `duration_min` | `smallint` | ✓ | — | `CHECK BETWEEN 15 AND 1440` | — |
+| `min_age` | `smallint` | ✓ | — | `CHECK BETWEEN 0 AND 99` | — |
+| `permit_info` | `text` | ✓ | — | `≤ 300` | Turizm amaçlı sportif faaliyet izni bilgisi ([12-legal.md](12-legal.md) §4 Öneri) |
+| `permit_verified_at` | `timestamptz` | ✓ | — | — | — |
+| `status` | `text` | ✗ | `'active'` | `CHECK IN ('active','archived')` | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- Affiliate partner ürünleri (Viator vb.) bu tabloya **girmez**; yalnız `outbound.outbound_link` olarak tutulur (İL-11).
+
+##### `catalog.tag`, `catalog.tag_vocabulary_version`, `catalog.place_tag`, `catalog.unit_tag`, `catalog.experience_tag`
+
+| Tablo.Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `tag.code` | `text` | ✗ | PK; `~ '^[a-z_]{2,40}$'` | PRD Ek A.5 kodları |
+| `.tag_group` | `text` | ✗ | `CHECK IN ('nature','atmosphere','stay','camp','activity','access')` | — |
+| `.label_tr`, `.label_en` | `text` | ✗/✓ | `≤ 40` | — |
+| `.applies_to` | `text[]` | ✗ | `CHECK (applies_to <@ ARRAY['place','unit','experience','vibe'] AND cardinality(applies_to) > 0)` | — |
+| `.introduced_in` | `smallint` | ✗ | FK `tag_vocabulary_version` | — |
+| `.retired_in` | `smallint` | ✓ | FK | Etiket çıkarılırsa geçmiş kayıtlar bozulmaz |
+| `tag_vocabulary_version.version` | `smallint` | ✗ | PK | Sözlük sürümü (Ek A.5: "sürümlenir") |
+| `.published_at`, `.published_by_admin_id`, `.change_note` | — | ✗ | — | — |
+| `place_tag.place_id` | `uuid` | ✗ | PK parçası; FK `place` `CASCADE` | — |
+| `.tag_code` | `text` | ✗ | PK parçası; FK `tag` | — |
+| `.value` | `boolean` | ✗ | — | `true` var, `false` yok. **Satır yoksa bilinmiyor** (RAD-04 AC2) |
+| `.source` | `text` | ✗ | `CHECK IN ('phone','website','onsite','owner_written')` | ADM-01 AC2 |
+| `.observed_at` | `timestamptz` | ✗ | — | — |
+| `.observed_by_admin_id` | `uuid` | ✗ | FK | — |
+
+- `unit_tag` ve `experience_tag` aynı yapıda (`unit_id`, `experience_id`).
+- İndeks: `place_tag (tag_code, value, place_id)`.
+
+##### `catalog.price_observation` (PRD: PriceObservation)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `subject_type` | `text` | ✗ | — | `CHECK IN ('unit','experience','place')` | — |
+| `unit_id` | `uuid` | ✓ | — | FK `unit` | — |
+| `experience_id` | `uuid` | ✓ | — | FK `experience` | — |
+| `place_id` | `uuid` | ✓ | — | FK `place` | Tesis düzeyi fiyat (ör. yeme-içme ortalaması) |
+| `root_place_id` | `uuid` | ✗ | — | FK `place` | Sorgu için kök tesis (uygulama doldurur) |
+| `amount_kurus` | `bigint` | ✗ | — | `CHECK BETWEEN 1 AND 10000000000` | — |
+| `basis` | `text` | ✗ | — | `CHECK IN ('per_unit_night','per_person','per_person_night','per_group')` | — |
+| `day_type` | `text` | ✗ | `'any'` | `CHECK IN ('weekday','weekend','holiday','any')` | — |
+| `valid_from`, `valid_to` | `date` | ✗ | — | `CHECK (valid_to >= valid_from)` | — |
+| `valid_during` | `daterange` | ✗ | GENERATED `daterange(valid_from, valid_to, '[]')` STORED | — | — |
+| `min_nights` | `smallint` | ✓ | — | `CHECK BETWEEN 1 AND 14` | — |
+| `observed_at` | `timestamptz` | ✗ | — | — | Gözlem tarihi; 45/90 gün kuralı (PLC-02 AC2) |
+| `source` | `text` | ✗ | — | `CHECK IN ('phone','website','onsite','partner')` | PRD Ek A.2 |
+| `source_ref` | `text` | ✓ | — | `≤ 500` | URL ya da not. OTA içeriği kopyalanmaz (İL-11) |
+| `observed_by_admin_id` | `uuid` | ✗ | — | FK | — |
+| `superseded_at` | `timestamptz` | ✓ | — | — | — |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+
+- `CHECK (num_nonnulls(unit_id, experience_id, place_id) = 1 AND ((subject_type = 'unit') = (unit_id IS NOT NULL)) AND ((subject_type = 'experience') = (experience_id IS NOT NULL)) AND ((subject_type = 'place') = (place_id IS NOT NULL)))`.
+- PRD'deki çok biçimli `subjectType + subjectId` çifti, FK kurulabilsin diye üç ayrı nullable sütuna açıldı (§19).
+- İndeks: `(unit_id, observed_at DESC) WHERE superseded_at IS NULL`; `(experience_id, observed_at DESC) WHERE superseded_at IS NULL`; `(root_place_id, observed_at)`.
+
+##### `catalog.season` (PRD: Season)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `subject_type`, `unit_id`, `experience_id`, `place_id`, `root_place_id` | — | — | — | `price_observation` ile aynı kural | — |
+| `starts_on`, `ends_on` | `date` | ✗ | — | `CHECK (recurring_yearly OR ends_on >= starts_on)` | Yıllık tekrarda yıl yok sayılır; Aralık–Şubat gibi yıl aşımı desteklenir |
+| `recurring_yearly` | `boolean` | ✗ | `false` | — | PRD `recurring` |
+| `state` | `text` | ✗ | — | `CHECK IN ('open','closed')` | — |
+| `observed_at` | `timestamptz` | ✗ | — | — | Tazelik 90 gün (Ek A.6) |
+| `source`, `observed_by_admin_id`, `note`, `superseded_at`, `created_at` | — | — | — | — | — |
+
+- İndeks: `(root_place_id) WHERE superseded_at IS NULL`.
+
+##### `catalog.contact_channel` (PRD: ContactChannel)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `place_id` | `uuid` | ✗ | — | FK `place` | — |
+| `type` | `text` | ✗ | — | `CHECK IN ('whatsapp','phone','website','instagram','email')` | — |
+| `value` | `text` | ✗ | — | Türe göre `CHECK`: telefon/WhatsApp E.164 `'^\+[1-9][0-9]{7,14}$'`; web `'^https://'`; Instagram `'^[A-Za-z0-9._]{1,30}$'` | Normalize değer |
+| `is_primary` | `boolean` | ✗ | `false` | `UNIQUE (place_id, type) WHERE is_primary` | — |
+| `display_order` | `smallint` | ✗ | `0` | — | — |
+| `verified_at` | `timestamptz` | ✓ | — | — | Tazelik 180 gün |
+| `status` | `text` | ✗ | `'active'` | `CHECK IN ('active','retired')` | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | `UNIQUE (place_id, type, value)` | — |
+
+- Web, Instagram ve WhatsApp kanallarına tıklama `outbound.outbound_link` üzerinden yönlenir (PLC-03 AC3, EXT-01).
+
+##### `catalog.place_media` (PRD: PlaceMedia)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `place_id` | `uuid` | ✗ | PK parçası; FK `place` | — |
+| `media_id` | `uuid` | ✗ | PK parçası; FK `media.media` (izinli) | Yalnız `state = 'clean'` ve hak kaydı olan görsel (uygulama + §4) |
+| `sort_order` | `smallint` | ✗ | — | — |
+| `is_cover` | `boolean` | ✗ | `UNIQUE (place_id) WHERE is_cover` | — |
+| `caption` | `text` | ✓ | `≤ 200` | — |
+| `added_by_admin_id`, `created_at` | — | ✗ | — | — |
+
+##### `catalog.revision` (PRD: Revision; değişiklik talebi ve dört göz)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `place_id` | `uuid` | ✗ | — | FK `place` | Kök varlık |
+| `subject_type` | `text` | ✗ | — | `CHECK IN ('place','unit','experience','license','price_observation','season','contact_channel','place_media','place_tag','outbound_link')` | — |
+| `subject_id` | `uuid` | ✗ | — | — | Yeni kayıtta önceden üretilmiş UUIDv7 |
+| `action` | `text` | ✗ | — | `CHECK IN ('create','update','delete','publish','unpublish','republish','archive')` | — |
+| `payload` | `jsonb` | ✗ | `'{}'` | — | Önerilen değerler |
+| `payload_sha256` | `bytea` | ✗ | — | — | Onaylanan içeriğin özeti |
+| `base_version` | `integer` | ✓ | — | — | Gönderim anındaki konu sürümü; onayda eşleşmezse `409` (ADM-02 AC4) |
+| `status` | `text` | ✗ | `'draft'` | `CHECK IN ('draft','submitted','approved','rejected','withdrawn','applied','stale')` | Admin API eşlemesi ([43-api.md](43-api.md) §10): `submitted` → `pending`; `approved`/`applied` → `approved`; `draft` ve `stale` API'de görünmez |
+| `submitted_by` | `uuid` | ✗ | — | FK `admin_user` | PRD adıyla |
+| `submitted_at` | `timestamptz` | ✓ | — | — | — |
+| `approved_by` | `uuid` | ✓ | — | FK; **`CHECK (approved_by IS NULL OR approved_by <> submitted_by)`** | PRD ADM-02 AC3 |
+| `rejected_by` | `uuid` | ✓ | — | FK; `CHECK (rejected_by IS NULL OR rejected_by <> submitted_by)` | — |
+| `decided_at` | `timestamptz` | ✓ | — | — | — |
+| `decision_note` | `text` | ✓ | — | `≤ 1000`; `CHECK (status <> 'rejected' OR decision_note IS NOT NULL)` | — |
+| `emergency` | `boolean` | ✗ | `false` | `CHECK (NOT emergency OR action = 'unpublish')` | Acil kaldırma tek kişiyle (ADM-06 AC2) |
+| `applied_at` | `timestamptz` | ✓ | — | `CHECK (status NOT IN ('approved','applied') OR emergency OR approved_by IS NOT NULL)` | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- `UNIQUE (subject_type, subject_id) WHERE status IN ('draft','submitted')`: bir konuda aynı anda tek açık talep.
+- İndeks: `(status, submitted_at) WHERE status = 'submitted'` (doğrulayıcı kuyruğu); `(place_id, created_at DESC)`.
+- Yeniden yayına alma (`republish`) dört göz ister; `emergency` yalnız `unpublish` için.
+
+##### `catalog.report` (PRD: Report; bildirim ve resmi uyarı kuyruğu)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `place_id` | `uuid` | ✓ | — | FK `place` | Resmi uyarı eşleştirilene kadar NULL olabilir |
+| `source` | `text` | ✗ | — | `CHECK IN ('user','guest','anonymous','official_notice','internal')` | — |
+| `reason` | `text` | ✗ | — | `CHECK IN ('price','closed','license','contact','photo','other','official')` | PLC-04 AC1 |
+| `description` | `text` | ✓ | — | `≤ 1000`; düz metin | — |
+| `reporter_user_id`, `reporter_member_id` | `uuid` | ✓ | — | FK yok (§1.5) | Hesap silmede NULL yapılır |
+| `reporter_rate_key` | `bytea` | ✓ | — | — | Aktörün anahtarlı özeti; günde 3 sınırı (PLC-04 AC2) |
+| `priority` | `text` | ✗ | — | `CHECK IN ('p0','p1','p2')`; `CHECK (reason <> 'license' OR priority IN ('p0','p1'))` | — |
+| `status` | `text` | ✗ | `'open'` | `CHECK IN ('open','in_progress','resolved','rejected')` | PRD Ek A.3 |
+| `received_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `sla_due_at` | `timestamptz` | ✓ | — | `CHECK (source <> 'official_notice' OR (priority = 'p0' AND sla_due_at IS NOT NULL AND official_ref IS NOT NULL))` | Resmi uyarı: alındı + 24 saat (ADM-06 AC3) |
+| `official_ref` | `text` | ✓ | — | `≤ 120` | Yazı sayısı / KEP referansı |
+| `official_evidence_media_id` | `uuid` | ✓ | — | FK `media.media` | — |
+| `assigned_admin_id`, `resolved_by_admin_id` | `uuid` | ✓ | — | FK | — |
+| `resolution` | `text` | ✓ | — | `CHECK IN ('content_removed','data_corrected','no_action','duplicate')` | — |
+| `resolution_note` | `text` | ✓ | — | `≤ 1000` | — |
+| `resolved_at` | `timestamptz` | ✓ | — | — | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- İndeks: `(priority, sla_due_at) WHERE status IN ('open','in_progress')`; `(place_id, received_at DESC)`; `(reporter_rate_key, place_id, received_at)`.
+
+##### `catalog.freshness_task` (ADM-04 yeniden doğrulama görevleri)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `place_id` | `uuid` | ✗ | — | FK `place` | — |
+| `field` | `text` | ✗ | — | `CHECK IN ('license','price','season','pet_policy','contact','photo')` | Ek A.6 |
+| `subject_id` | `uuid` | ✓ | — | — | Ör. lisans, ünite ya da medya kimliği |
+| `due_at` | `timestamptz` | ✗ | — | — | Uyarı eşiği |
+| `hard_deadline_at` | `timestamptz` | ✓ | — | — | Yalnız belgede (180. gün) |
+| `status` | `text` | ✗ | `'open'` | `CHECK IN ('open','done','cancelled')` | — |
+| `completed_at`, `completed_by_admin_id` | — | ✓ | — | — | — |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+
+- `UNIQUE NULLS NOT DISTINCT (place_id, field, subject_id) WHERE status = 'open'` (tekrar görev açılmaz).
+- İndeks: `(status, due_at) WHERE status = 'open'`.
+
+##### `catalog.place_embedding` (§7) **[Ertelenen faz, MVP'de uygulanmaz]**
+
+MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicileri gerçekleşirse kullanılacak referanstır ([42-ai-architecture.md](42-ai-architecture.md) §11).
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `place_id` | `uuid` | ✗ | PK parçası; FK `place` `CASCADE` | Yalnız yayımlanmış tesis |
+| `model_key` | `text` | ✗ | PK parçası | Gömme modeli + sürüm |
+| `dims` | `smallint` | ✗ | `CHECK (dims = vector_dims(embedding))` | `:EMBED_DIM` |
+| `embedding` | `vector` | ✗ | Boyut tipte sabit değil; indeks ifadeyle (§7) | — |
+| `content_sha256` | `bytea` | ✗ | — | Gömülen metnin özeti; değişmediyse yeniden gömülmez |
+| `source_place_version` | `integer` | ✗ | — | — |
+| `created_at` | `timestamptz` | ✗ | — | — |
+
+##### Katalog görünümleri
+
+| Görünüm | Amaç | Okuyan rol |
+| --- | --- | --- |
+| `catalog.v_published_place` | Yayımlanmış ve (konaklamada) geçerli belgeli tesisler; belge türü, no ve doğrulama tarihi dahil (§4.1) | `app_api`, `app_worker` |
+| `catalog.v_published_unit`, `catalog.v_published_experience`, `catalog.v_published_place_tag`, `catalog.v_published_contact`, `catalog.v_published_media` | Yalnız yayımlanmış tesislere ait alt kayıtlar | `app_api` |
+| `catalog.v_current_price` | Güncel (devralınmamış) gözlemler; `age_days`; 90 günü aşan gözlem satır olarak döner ama `display_allowed = false` (PLC-02 AC2) | `app_api` |
+| `catalog.v_freshness` | Ek A.6 SLA durumları (admin panosu) | `app_admin` |
+
+---
+#### 3.3 `geo`
+
+##### `geo.district` (PRD: District)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `level` | `text` | ✗ | `'district'` | `CHECK IN ('district','neighbourhood')` | MVP'de yalnız ilçe; mahalle ileride |
+| `parent_id` | `uuid` | ✓ | — | FK `district`; `CHECK ((level = 'neighbourhood') = (parent_id IS NOT NULL))` | — |
+| `province_name` | `text` | ✗ | — | `≤ 40` | İl |
+| `district_name` | `text` | ✗ | — | `≤ 60`; `UNIQUE (province_name, district_name, level)` | İlçe |
+| `slug` | `text` | ✗ | — | `UNIQUE` | — |
+| `name_search` | `text` | ✗ | — | — | Katlanmış "ilçe il"; `GIN gin_trgm_ops` (`GET /v1/districts?q=`) |
+| `centroid` | `geography(Point,4326)` | ✗ | — | — | İlçe seçildiğinde çıkış noktası temsilcisi |
+| `centroid_cell_id` | `bigint` | ✗ | — | H3 r8 `CHECK` | Radar'a giden değer |
+| `boundary` | `geography(MultiPolygon,4326)` | ✓ | — | — | Kaynağı Açık soru (§6) |
+| `source` | `text` | ✗ | — | `CHECK IN ('manual','ibb_open_data','other')` | Lisans izi |
+| `source_ref` | `text` | ✓ | — | — | Veri seti adı ve sürümü |
+| `created_at`, `updated_at` | — | ✗ | — | — | — |
+
+##### `geo.grid_cell` (PRD: GridCell)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `cell_id` | `bigint` | ✗ | PK; H3 r8 `CHECK` | — |
+| `center` | `geography(Point,4326)` | ✗ | — | Hücre merkezi; rotalama başlangıcı |
+| `district_id` | `uuid` | ✓ | FK `district` | Merkezin düştüğü ilçe |
+| `first_seen_at`, `last_used_at` | `timestamptz` | ✗ | — | Tembel ekleme (kullanıldıkça) |
+
+- Bu tablo kullanıcıya bağlanmaz; yalnız "hangi hücrelerden arama yapıldı" bilgisini taşır.
+
+##### `geo.routing_dataset`
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `version` | `text` | ✗ | PK | Ör. `osm-tr-<tarih>/valhalla-<sürüm>` |
+| `osm_extract_date` | `date` | ✗ | — | — |
+| `engine`, `engine_version` | `text` | ✗ | — | Valhalla ([40-architecture.md](40-architecture.md)) |
+| `attribution` | `text` | ✗ | — | "© OpenStreetMap" (ODbL atfı; [10-api-feasibility.md](10-api-feasibility.md) B6) |
+| `activated_at` | `timestamptz` | ✓ | `UNIQUE (activated_at IS NOT NULL) WHERE retired_at IS NULL` yerine uygulama tek etkin sürüm tutar | — |
+| `retired_at` | `timestamptz` | ✓ | — | — |
+
+##### `geo.travel_time_cache` (PRD: TravelTimeCache)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `origin_cell_id` | `bigint` | ✗ | — | PK parçası; FK `grid_cell` | — |
+| `place_id` | `uuid` | ✗ | — | PK parçası; FK yok (§1.5) | — |
+| `profile` | `text` | ✗ | `'auto'` | PK parçası; `CHECK IN ('auto')` | MVP'de yalnız özel araç (PRD §4.1) |
+| `routing_dataset` | `text` | ✗ | — | FK `routing_dataset` | Etkin sürümden farklıysa bayat sayılır |
+| `duration_s` | `integer` | ✓ | — | `CHECK (duration_s >= 0)` | Tek yön, trafiksiz (RAD-05 AC2) |
+| `distance_m` | `integer` | ✓ | — | `CHECK (distance_m >= 0)` | — |
+| `status` | `text` | ✗ | — | `CHECK IN ('ok','unreachable','approx')`; `CHECK (status <> 'ok' OR duration_s IS NOT NULL)` | `approx`: kuş uçuşundan türetilmiş (PRD §4.7) |
+| `computed_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | — | `computed_at + 7 gün` (PRD §4.2) |
+
+- İndeks: PK; `(place_id)` (tesis konumu değişince geçersiz kılma); `(expires_at)`.
+- `approx` satırları önbelleğe en fazla 1 saat yazılır; rotalama dönünce gerçek değerle değişir.
+
+##### `geo.isochrone_cache` (RAD-10, S)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `origin_cell_id` | `bigint` | ✗ | PK parçası; FK `grid_cell` | — |
+| `minutes` | `smallint` | ✗ | PK parçası; `CHECK (minutes BETWEEN 30 AND 240 AND minutes % 15 = 0)` | — |
+| `profile` | `text` | ✗ | PK parçası | — |
+| `routing_dataset` | `text` | ✗ | FK | — |
+| `polygon` | `geography(MultiPolygon,4326)` | ✗ | — | Haritada menzil alanı |
+| `computed_at`, `expires_at` | `timestamptz` | ✗ | — | 7 gün |
+
+---
+
+#### 3.4 `weather`
+
+##### `weather.forecast_cache` (PRD: ForecastCache)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `lat_e1` | `smallint` | ✗ | — | PK parçası; `CHECK BETWEEN -900 AND 900` | `round(enlem × 10)`: 0,1° ızgara |
+| `lon_e1` | `smallint` | ✗ | — | PK parçası; `CHECK BETWEEN -1800 AND 1800` | `round(boylam × 10)` |
+| `provider` | `text` | ✗ | — | PK parçası; `CHECK IN ('open_meteo','openweather')` | Birincil ve yedek (PRD §4.6) |
+| `model` | `text` | ✓ | — | — | Sağlayıcı modeli (ör. hangi NWP); lisans izi |
+| `fetched_at` | `timestamptz` | ✗ | — | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= fetched_at + interval '3 hours')` | Tazelik 3 saat |
+| `forecast_start`, `forecast_end` | `timestamptz` | ✗ | — | — | Kapsanan ufuk |
+| `hourly` | `jsonb` | ✗ | — | — | `[{t, tempC, precipMm, precipProb, windKmh, gustKmh, code}]` |
+| `daily` | `jsonb` | ✓ | — | — | Günlük özet |
+| `status` | `text` | ✗ | — | `CHECK IN ('ok','partial','error')` | — |
+| `attribution` | `text` | ✗ | — | — | "Weather data by Open-Meteo.com" ([10-api-feasibility.md](10-api-feasibility.md) B1.1) |
+
+- Tablo yalnız **son** anlık görüntüyü tutar (upsert); hava geçmişi biriktirilmez. OpenWeather satırları `expires_at`'ten sonra silinir; çünkü ücretsiz ve self-servis planlar ODbL altında ve kalıcı saklama önerilmiyor ([10-api-feasibility.md](10-api-feasibility.md) B1.3).
+- Tesisin hücresi sorgu anında hesaplanır: `round(ST_Y(location::geometry) * 10)`, `round(ST_X(location::geometry) * 10)`.
+
+---
+
+#### 3.5 `radar`
+
+##### `radar.ranking_version` (PRD: RankingVersion)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `version` | `integer` | ✗ | — | PK | Her arama bu değeri kaydeder (PRD §4.3) |
+| `w_vibe`, `w_weather`, `w_budget`, `w_drive`, `w_freshness`, `w_diversity` | `numeric(4,3)` | ✗ | — | Her biri `CHECK BETWEEN 0 AND 1`; `CHECK (w_vibe + w_weather + w_budget + w_drive + w_freshness + w_diversity = 1.000)` | Sürüm 1: 0,30 / 0,25 / 0,15 / 0,15 / 0,10 / 0,05 |
+| `params` | `jsonb` | ✗ | — | — | Hava ufku (0–7 tam, 8–16 yarım), fırtına cezası (≥ 40 puan), tazelik cezaları, çeşitlilik kuralları, AI anlamsal harman tavanı (%30) |
+| `status` | `text` | ✗ | `'draft'` | `CHECK IN ('draft','active','retired')`; `UNIQUE (status) WHERE status = 'active'` | Tek etkin sürüm |
+| `reason` | `text` | ✗ | — | `≤ 500` | ADM-09 AC3 |
+| `created_by_admin_id` | `uuid` | ✗ | — | FK | — |
+| `approved_by_admin_id` | `uuid` | ✓ | — | FK; `CHECK (approved_by_admin_id IS NULL OR approved_by_admin_id <> created_by_admin_id)` | Öneri: etkinleştirme dört göz |
+| `created_at`, `activated_at`, `retired_at` | `timestamptz` | — | — | — | Bir önceki sürüme dönüş = eskiyi yeniden `active` yapmak |
+
+- Ağırlıklar `platform.setting`'te değil burada tutulur; `GET /v1/radar/ranking` bu tablodan okur (RAD-08 AC2).
+
+##### `radar.radar_search` (PRD: RadarSearch)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | `searchId` |
+| `actor_kind` | `text` | ✗ | — | `CHECK IN ('anonymous','user','guest')` | — |
+| `user_id` | `uuid` | ✓ | — | FK yok | Hesap silmede satırlar silinir |
+| `trip_id` | `uuid` | ✓ | — | FK yok | Grup radarı (GRP-05) |
+| `source` | `text` | ✗ | — | `CHECK IN ('form','ai_parse','group')` | — |
+| `origin_cell_id` | `bigint` | ✓ | — | H3 r8 `CHECK`; `CHECK (source = 'group' OR origin_cell_id IS NOT NULL)` | Yalnız hücre; ham koordinat yok (RAD-02 AC2) |
+| `origin_district_id` | `uuid` | ✓ | — | — | — |
+| `time_window` | `tstzrange` | ✗ | — | `CHECK (NOT isempty(time_window))` | Süre 4 saat–3 gece (uygulama) |
+| `stay_nights` | `smallint` | ✗ | — | `CHECK BETWEEN 0 AND 3` | 0 = günübirlik |
+| `max_drive_minutes` | `smallint` | ✓ | — | `CHECK (max_drive_minutes BETWEEN 30 AND 240 AND max_drive_minutes % 15 = 0)` | — |
+| `adults`, `children` | `smallint` | ✗ | — | `adults BETWEEN 1 AND 20`; `children BETWEEN 0 AND 10`; `adults + children <= 20` | PRD §4.1 |
+| `pets_count`, `pets_size` | `smallint`, `text` | ✗/✓ | `0`/— | `pets_count BETWEEN 0 AND 5`; `CHECK ((pets_count > 0) = (pets_size IS NOT NULL))` | RAD-03 AC2 |
+| `budget_pp_max_kurus` | `bigint` | ✓ | — | `CHECK BETWEEN 0 AND 10000000` | 0–100.000 TL |
+| `budget_mode` | `text` | ✓ | — | `CHECK IN ('strict','flexible')`; `CHECK ((budget_mode IS NULL) = (budget_pp_max_kurus IS NULL))` | — |
+| `accommodation_types` | `text[]` | ✗ | `'{}'` | `CHECK (accommodation_types <@ ARRAY['bungalow','campsite','glamping','hotel','guesthouse','tiny_house'])` | PRD Ek A.4 |
+| `vibe_tags` | `jsonb` | ✗ | `'[]'` | — | `[{tag, required}]`; ≤ 8 |
+| `region_ids` | `uuid[]` | ✗ | `'{}'` | `CHECK (cardinality(region_ids) <= 10)` | PRD Ek A.4 `regionIds` (opsiyonel hedef filtresi; ör. "Sapanca'da"). Boş dizi = filtre yok. Diziye FK kurulamaz; değerler `catalog.region` (`status = 'active'`) karşısında uygulamada doğrulanır |
+| `result_limit` | `smallint` | ✗ | `8` | `CHECK BETWEEN 3 AND 20` | — |
+| `ranking_version` | `integer` | ✗ | — | FK `ranking_version` | — |
+| `weather_status` | `text` | ✗ | — | `CHECK IN ('available','stale','partial','out_of_range','unavailable')` | RAD-06 AC3; API `weatherStatus` ile aynı değerler (11.12.2026 hizalaması) |
+| `routing_status` | `text` | ✗ | — | `CHECK IN ('ok','approx','unavailable')` | — |
+| `candidate_count`, `result_count` | `integer` | ✗ | — | `>= 0` | Boş sonuç oranı metriği |
+| `relaxations` | `jsonb` | ✓ | — | — | Gevşetme önerileri ve gerçek sayılar (RAD-09) |
+| `data_as_of` | `timestamptz` | ✗ | — | — | Katalog okuma anı |
+| `request_id` | `text` | ✗ | — | — | — |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | `created_at + 30 gün` | NFR-10 |
+
+- **Serbest metin his girdisi (`freeText`) saklanmaz.** Yalnız ondan çıkarılan yapılandırılmış etiketler saklanır (PRD AI-01 AC3: sağlık gibi özel nitelikli veri kaydedilmez).
+- İndeks: `(expires_at)`; `(user_id, created_at DESC) WHERE user_id IS NOT NULL` (RAD-11 ve silme).
+- Bölümleme MVP'de yok; günlük toplu silme yeterli (§15). 10 milyon satırı aşarsa günlük bölümlemeye geçilir.
+
+##### `radar.plan_suggestion` (PRD: PlanSuggestion)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | `planId` |
+| `search_id` | `uuid` | ✗ | — | FK `radar_search` `ON DELETE CASCADE` | Modül içi |
+| `rank` | `smallint` | ✗ | — | `CHECK BETWEEN 1 AND 20`; `UNIQUE (search_id, rank)` | — |
+| `place_id` | `uuid` | ✗ | — | FK yok; `UNIQUE (search_id, place_id)` | Bir tesis listede bir kez (PRD §4.4) |
+| `region_id`, `district_id` | `uuid` | ✗ | — | — | Çeşitlilik kuralı için |
+| `score` | `numeric(5,2)` | ✗ | — | `CHECK BETWEEN 0 AND 100` | — |
+| `score_components` | `jsonb` | ✗ | — | — | `{vibe, weather, budget, drive, freshness, diversity}` ham (0–1) ve ağırlıklı katkı; toplam = skor (RAD-08 AC1) |
+| `reasons` | `jsonb` | ✗ | — | — | En çok 3 neden kodu + parametre (metin değil) |
+| `drive_minutes` | `smallint` | ✓ | — | — | — |
+| `drive_is_approx` | `boolean` | ✗ | `false` | — | — |
+| `cost_pp_min_kurus`, `cost_pp_max_kurus` | `bigint` | ✓ | — | `CHECK (cost_pp_min_kurus <= cost_pp_max_kurus)` | Aralık (İL-04) |
+| `cost_total_min_kurus`, `cost_total_max_kurus` | `bigint` | ✓ | — | Aynı | — |
+| `weather_confidence` | `text` | ✗ | — | `CHECK IN ('full','low','none')` | 0–7 / 8–16 / ufuk dışı |
+| `weather_summary` | `jsonb` | ✓ | — | — | — |
+| `plan` | `jsonb` | ✗ | — | — | Bileşen anlık görüntüsü: konaklama + ünite kombinasyonları, aktiviteler, yeme-içme, zaman çizelgesi, her fiyatın gözlem kimliği, tarihi ve kaynağı, belge türü/no/doğrulama tarihi |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+
+- `plan` JSON şeması [43-api.md](43-api.md)'deki `PlanSuggestion` şemasıyla aynı sürümü taşır (`plan.schemaVersion`).
+
+##### `radar.plan_share` (PLC-06, S)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `token_hash` | `bytea` | ✗ | — | `UNIQUE` | `shareId` 256 bit rastgele token; URL'deki değer |
+| `place_id`, `region_id` | `uuid` | ✗ | — | FK yok | — |
+| `plan` | `jsonb` | ✗ | — | — | `plan_suggestion.plan` kopyası; çıkış noktası ve kişisel veri yok (PLC-06 AC1) |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | — | Varsayım: 90 gün |
+| `revoked_at` | `timestamptz` | ✓ | — | — | — |
+
+- Paylaşım görüntülenirken tesis `v_published_place`'te değilse "Tesis artık listelenmiyor" gösterilir; anlık görüntüdeki belge bilgisi tek başına yayın sayılmaz (İL-01).
+
+---
+
+#### 3.6 `trips`
+
+##### `trips.trip` (PRD: Trip)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `title` | `text` | ✗ | — | `char_length BETWEEN 3 AND 80` | GRP-01 AC2 |
+| `description` | `text` | ✓ | — | `≤ 1000`; düz metin | — |
+| `status` | `text` | ✗ | `'draft'` | `CHECK IN ('draft','planning','decided','completed','archived','cancelled')` | §6.3 |
+| `members_can_add_options` | `boolean` | ✗ | `false` | — | PRD `settings.membersCanAddOptions` |
+| `region_hint_id` | `uuid` | ✓ | — | FK `catalog.region` (izinli) | Paylaşım kartında bölge adı |
+| `date_window` | `daterange` | ✓ | — | — | Organizatörün ön tarih aralığı |
+| `current_decision_id` | `uuid` | ✓ | — | Bileşik FK `(id, current_decision_id)` → `trip_decision(trip_id, id)` `DEFERRABLE INITIALLY DEFERRED` | Döngüsel ilişki; ertelenmiş |
+| `booking_owner_member_id` | `uuid` | ✓ | — | Bileşik FK `(id, booking_owner_member_id)` → `trip_member(trip_id, id)` `DEFERRABLE` | "Rezervasyonu kim yapıyor?" (GRP-08 AC2) |
+| `created_by_user_id` | `uuid` | ✓ | — | FK yok | Hesap silmede NULL |
+| `active_member_count` | `smallint` | ✗ | `0` | `CHECK (active_member_count BETWEEN 0 AND max_members)` | Atomik sayaç (§10) |
+| `max_members` | `smallint` | ✗ | `30` | `CHECK BETWEEN 2 AND 50` | GRP-02 AC4 (S-12 açık) |
+| `co_organizer_count` | `smallint` | ✗ | `0` | `CHECK BETWEEN 0 AND 3` | GRP-14 AC1 |
+| `decided_at`, `completed_at`, `archived_at`, `cancelled_at` | `timestamptz` | ✓ | — | — | — |
+| `cancel_reason` | `text` | ✓ | — | `≤ 280` | — |
+| `deleted_at` | `timestamptz` | ✓ | — | — | Organizatör planı sildi; hemen gizlenir, purge işi siler |
+| `purge_after` | `timestamptz` | ✓ | — | — | Tamamlanma + 24 ay, iptal + 24 ay, kayıtlı üye kalmadı + 30 gün (§15) |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- `CHECK (status NOT IN ('decided','completed','archived') OR current_decision_id IS NOT NULL)`.
+- İndeks: `(status, updated_at)`; `(purge_after) WHERE purge_after IS NOT NULL`; `(status) WHERE status = 'decided'` (tamamlanma işi; bitiş tarihi karar satırında).
+
+##### `trips.trip_status_transition`
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `trip_id` | `uuid` | ✗ | FK `trip` `CASCADE` | — |
+| `from_status`, `to_status` | `text` | ✗ | — | — |
+| `actor_kind` | `text` | ✗ | `CHECK IN ('member','system')` | — |
+| `actor_member_id` | `uuid` | ✓ | Bileşik FK; `CHECK ((actor_kind = 'member') = (actor_member_id IS NOT NULL))` | — |
+| `reason` | `text` | ✓ | `≤ 280`; `decided → planning` için zorunlu (uygulama) | §6.3 |
+| `created_at` | `timestamptz` | ✗ | — | — |
+
+##### `trips.trip_member` (PRD: TripMember)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (trip_id, id)` | Bileşik FK hedefi |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` | — |
+| `user_id` | `uuid` | ✓ | — | FK `identity.app_user` `RESTRICT` (izinli) | Misafirde NULL; bağlandıktan sonra değişmez (§4.7) |
+| `display_name` | `text` | ✗ | — | `char_length BETWEEN 2 AND 40` | Ayrılan/silinen üyede "Ayrılan üye"/"Silinmiş üye" |
+| `role` | `text` | ✗ | — | `CHECK IN ('organizer','co_organizer','member','guest')` | Plan bazlı rol (PRD Ek A.9) |
+| `rsvp` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','going','maybe','not_going')` | — |
+| `pets_count` | `smallint` | ✗ | `0` | `CHECK BETWEEN 0 AND 5` | — |
+| `pets_size` | `text` | ✓ | — | `CHECK IN ('small','medium','large')` | — |
+| `car_seats` | `smallint` | ✓ | — | `CHECK BETWEEN 0 AND 8` | GRP-04 AC1 |
+| `guest_email_normalized` | `text` | ✓ | — | `CHECK (role = 'guest' OR guest_email_normalized IS NULL)` | Misafirin isteğe bağlı e-postası (GRP-03 AC1) |
+| `guest_email_verified_at` | `timestamptz` | ✓ | — | — | "Ben zaten katıldım" akışı |
+| `joined_via_invite_id` | `uuid` | ✓ | — | Bileşik FK `(trip_id, joined_via_invite_id)` → `trip_invite(trip_id, id)` | — |
+| `joined_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `removed_at` | `timestamptz` | ✓ | — | — | — |
+| `removal_kind` | `text` | ✓ | — | `CHECK IN ('left','removed','merged','account_deleted')`; `CHECK ((removed_at IS NULL) = (removal_kind IS NULL))` | — |
+| `removed_by_member_id` | `uuid` | ✓ | — | Bileşik FK | — |
+| `merged_into_member_id` | `uuid` | ✓ | — | Bileşik FK `(trip_id, merged_into_member_id)` → `trip_member(trip_id, id)`; `CHECK (merged_into_member_id <> id)`; `CHECK ((merged_into_member_id IS NOT NULL) = (removal_kind = 'merged'))` | Aynı plan içinde birleştirme (PRD §6.5) |
+| `anonymized_at` | `timestamptz` | ✓ | — | — | Hesap silme ya da ayrılma anonimleştirmesi |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- `CHECK (role <> 'guest' OR user_id IS NULL)` ve `CHECK (role = 'guest' OR user_id IS NOT NULL OR anonymized_at IS NOT NULL)`.
+- `UNIQUE (trip_id, user_id) WHERE user_id IS NOT NULL AND removed_at IS NULL`: bir hesap bir planda tek etkin üyelik.
+- `EXCLUDE USING btree (trip_id WITH =) WHERE (role = 'organizer' AND removed_at IS NULL) DEFERRABLE INITIALLY DEFERRED`: en fazla bir organizatör; sahiplik devri tek transaction'da iki satırı günceller (§4.7).
+- İndeks: `(user_id) WHERE removed_at IS NULL` (RLS ve "planlarım"); `(trip_id) WHERE removed_at IS NULL`.
+
+##### `trips.member_constraint` (PRD: `TripMember.constraints`)
+
+Kısıtlar ayrı tabloda: bütçe tutarı yalnız üyenin kendisine görünür (GRP-05 AC2, API-02); ayrı tablo ve ayrı görünüm bu ayrımı kolaylaştırır.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `member_id` | `uuid` | ✗ | — | PK | — |
+| `trip_id` | `uuid` | ✗ | — | Bileşik FK `(trip_id, member_id)` → `trip_member` `CASCADE` | — |
+| `origin_cell_id` | `bigint` | ✓ | — | H3 r8 `CHECK` | `originCellId` |
+| `district_id` | `uuid` | ✓ | — | FK `geo.district` (izinli) | — |
+| `district_name` | `text` | ✓ | — | `≤ 60` | Diğer üyelere görünen tek konum bilgisi |
+| `max_drive_minutes` | `smallint` | ✓ | — | 30–240, 15'in katı | — |
+| `budget_pp_max_kurus` | `bigint` | ✓ | — | `CHECK BETWEEN 0 AND 10000000` | Başkalarına yalnız "bütçe kısıtı var" bilgisi gider |
+| `budget_mode` | `text` | ✓ | — | `CHECK IN ('strict','flexible')` | — |
+| `required_tags` | `text[]` | ✗ | `'{}'` | `CHECK (cardinality(required_tags) <= 8)` | Kodlar `catalog.tag`'e karşı uygulamada doğrulanır |
+| `preferred_tags` | `text[]` | ✗ | `'{}'` | Aynı | Grup radarında "etiket oyu" (GRP-05 AC3) |
+| `updated_at`, `version` | — | ✗ | — | — | — |
+
+- Görünümler: `trips.v_member_constraint_self` (tam), `trips.v_member_constraint_peer` (`district_name`, `max_drive_minutes`, `has_budget boolean`, `required_tags`; koordinat ve tutar yok).
+
+##### `trips.member_merge_request` (PRD §6.5: onaylı misafir birleştirme)
+
+Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **önerir**; birleştirilecek misafir cihazlarından birinde **onaylar**. Misafir, e-posta doğrulamasıyla birleştirmeyi kendisi de başlatabilir (PRD §6.5). Birleştirme ancak onaydan sonra, tek transaction'da uygulanır (§10.4).
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (trip_id, id)` | `requestId` |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
+| `source_member_id` | `uuid` | ✗ | — | Bileşik FK `(trip_id, source_member_id)` → `trip_member(trip_id, id)` | Birleşip kapanacak kayıt; `role = 'guest'` olmalı (trigger; CHECK başka satıra bakamaz) |
+| `target_member_id` | `uuid` | ✗ | — | Bileşik FK; `CHECK (target_member_id <> source_member_id)` | Kalacak kayıt (misafir ya da kayıtlı üye) |
+| `method` | `text` | ✗ | — | `CHECK IN ('organizer_proposal','self_email')` | — |
+| `proposed_by_member_id` | `uuid` | ✗ | — | Bileşik FK | Öneren; `self_email`'de kaynak ya da hedef üye |
+| `status` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','accepted','rejected','cancelled','expired')` | — |
+| `accepted_by_member_id` | `uuid` | ✓ | — | Bileşik FK; `CHECK (accepted_by_member_id IS NULL OR accepted_by_member_id IN (source_member_id, target_member_id))`; `CHECK ((status = 'accepted') = (accepted_by_member_id IS NOT NULL))` | Onay yalnız birleştirilen kişinin kendi oturumlarından birinden gelir |
+| `email_verified_at` | `timestamptz` | ✓ | — | `CHECK (method <> 'self_email' OR email_verified_at IS NOT NULL)` | `self_email` yolunda OTP (`purpose = 'guest_merge'`) doğrulama anı |
+| `decided_at` | `timestamptz` | ✓ | — | `CHECK ((status = 'pending') = (decided_at IS NULL))` | — |
+| `expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= created_at + interval '72 hours')` | Varsayım: 48 saat |
+| `applied_at` | `timestamptz` | ✓ | — | `CHECK (applied_at IS NULL OR status = 'accepted')` | Birleştirme transaction'ının commit anı |
+| `created_at`, `version` | — | ✗ | — | — | — |
+
+- `UNIQUE (trip_id, source_member_id) WHERE status = 'pending'`: bir kaynak için tek açık öneri.
+- Onay transaction'ı isteği `FOR UPDATE` kilitler ve `status = 'pending' AND expires_at > now()` koşuluyla `accepted` yapar; birleştirme aynı transaction'da uygulanır (§10.4). İki eşzamanlı onaydan yalnız biri etkili olur.
+- Organizatör onaylayamaz (kendi kaynağı ya da hedefi değilse `accepted_by_member_id` CHECK'i reddeder). Bu, organizatörün tek başına birleştirmesiyle doğan kimliğe bürünme riskini kapatır ([31-group-trip-journey.md](31-group-trip-journey.md) J-15).
+
+##### `trips.trip_invite` (PRD: TripInvite)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (trip_id, id)` | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
+| `purpose` | `text` | ✗ | `'trip_join'` | `CHECK (purpose = 'trip_join')` | Amaç ayrımı: başka amaçlı token'lar başka tablolarda; çapraz kullanım yapısal olarak imkânsız (AUT-03, GRP-02 AC3) |
+| `token_hash` | `bytea` | ✗ | — | `UNIQUE`; 32 bayt | 256 bit token'ın SHA-256'sı (GRP-02 AC1) |
+| `created_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at > created_at AND expires_at <= created_at + interval '60 days')` | Varsayılan 14 gün (GRP-02 AC2) |
+| `max_uses` | `integer` | ✓ | — | `CHECK BETWEEN 1 AND 50` | — |
+| `use_count` | `integer` | ✗ | `0` | `CHECK (use_count >= 0 AND (max_uses IS NULL OR use_count <= max_uses))` | Atomik artış (§10) |
+| `revoked_at` | `timestamptz` | ✓ | — | — | Anında geçersiz |
+| `revoked_by_member_id` | `uuid` | ✓ | — | Bileşik FK | — |
+
+- İndeks: `(trip_id) WHERE revoked_at IS NULL`.
+- Önizleme (`GET /v1/invites/{token}`) RLS dışında, yalnız başlık, tarih aralığı ve bölge adı döndüren `SECURITY DEFINER` fonksiyonla yapılır (§5).
+
+##### `trips.poll` (PRD: Poll)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (trip_id, id)`; `UNIQUE (id, type)` | Bileşik FK hedefleri |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
+| `type` | `text` | ✗ | — | `CHECK IN ('date','plan')` | — |
+| `status` | `text` | ✗ | `'open'` | `CHECK IN ('open','closed')`; `UNIQUE (trip_id, type) WHERE status = 'open'` | Türe göre tek açık oylama |
+| `anonymous` | `boolean` | ✗ | `false` | Trigger: `true` olduktan sonra `false` olamaz | GRP-06 AC5 |
+| `closes_at` | `timestamptz` | ✓ | — | — | Son tarih (GRP-06 AC4) |
+| `closed_at` | `timestamptz` | ✓ | — | `CHECK ((status = 'closed') = (closed_at IS NOT NULL))` | — |
+| `closed_by` | `text` | ✓ | — | `CHECK IN ('member','system','decision')` | — |
+| `closed_by_member_id` | `uuid` | ✓ | — | Bileşik FK | — |
+| `created_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- İndeks: `(closes_at) WHERE status = 'open' AND closes_at IS NOT NULL` (kapatma işi).
+
+##### `trips.poll_option` (PRD: PollOption)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (poll_id, id)`; `UNIQUE (trip_id, id)`; `UNIQUE (id, poll_type)` | — |
+| `poll_id` | `uuid` | ✗ | — | Bileşik FK `(poll_id, poll_type)` → `poll(id, type)`; `(trip_id, poll_id)` → `poll(trip_id, id)` | Tür ve plan tutarlılığı |
+| `trip_id` | `uuid` | ✗ | — | — | Bileşik FK'ler için |
+| `poll_type` | `text` | ✗ | — | `CHECK IN ('date','plan')` | — |
+| `start_date`, `end_date` | `date` | ✓ | — | — | Tarih seçeneği |
+| `date_range` | `daterange` | ✓ | GENERATED `daterange(start_date, end_date, '[]')` STORED | — | — |
+| `place_id` | `uuid` | ✓ | — | FK `catalog.place` (izinli) | Plan seçeneği |
+| `plan_snapshot` | `jsonb` | ✓ | — | — | Seçenek eklendiği andaki plan (PRD `planSnapshot`) |
+| `snapshot_taken_at` | `timestamptz` | ✓ | — | — | — |
+| `info_changed_at` | `timestamptz` | ✓ | — | — | "Bilgiler değişti" rozeti (GRP-07 AC4) |
+| `source_plan_suggestion_id` | `uuid` | ✓ | — | FK yok (radar 30 gün) | — |
+| `added_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `removed_at` | `timestamptz` | ✓ | — | — | — |
+
+- `CHECK ((poll_type = 'date' AND start_date IS NOT NULL AND end_date IS NOT NULL AND end_date >= start_date AND place_id IS NULL AND plan_snapshot IS NULL) OR (poll_type = 'plan' AND place_id IS NOT NULL AND plan_snapshot IS NOT NULL AND start_date IS NULL AND end_date IS NULL))`.
+- `UNIQUE (poll_id, place_id) WHERE removed_at IS NULL AND poll_type = 'plan'`; `UNIQUE (poll_id, start_date, end_date) WHERE removed_at IS NULL AND poll_type = 'date'`.
+- Seçenek sayısı (tarih 1–10, plan ≤ 8; GRP-06 AC1, GRP-07 AC1): `poll` satırını `FOR UPDATE` kilitleyen `BEFORE INSERT` trigger'ı sayar.
+
+##### `trips.vote` (PRD: Vote)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `option_id` | `uuid` | ✗ | — | PK parçası | — |
+| `member_id` | `uuid` | ✗ | — | PK parçası | Her üyenin her seçenekte tek oyu (GRP-06 AC2) |
+| `poll_id` | `uuid` | ✗ | — | Bileşik FK `(poll_id, option_id)` → `poll_option(poll_id, id)` `CASCADE` | Seçenek başka oylamadan olamaz |
+| `trip_id` | `uuid` | ✗ | — | Bileşik FK `(trip_id, member_id)` → `trip_member(trip_id, id)` `CASCADE`; `(trip_id, poll_id)` → `poll(trip_id, id)` | Üye başka plandan olamaz (AZ-04) |
+| `poll_type` | `text` | ✗ | — | Bileşik FK `(poll_id, poll_type)` → `poll(id, type)` | — |
+| `date_value` | `text` | ✓ | — | `CHECK IN ('yes','maybe','no')` | "Uygun / Olabilir / Uygun değil" |
+| `plan_rank` | `smallint` | ✓ | — | `CHECK BETWEEN 1 AND 3`; `UNIQUE (poll_id, member_id, plan_rank)` | 3/2/1 puan (GRP-07 AC3) |
+| `created_at`, `updated_at` | `timestamptz` | ✗ | `now()` | — | Birleştirmede "daha yeni olan kalır" kuralı (§10) |
+
+- `CHECK ((poll_type = 'date' AND date_value IS NOT NULL AND plan_rank IS NULL) OR (poll_type = 'plan' AND plan_rank IS NOT NULL AND date_value IS NULL))`.
+- `UNIQUE (poll_id, member_id, plan_rank)` ve `plan_rank BETWEEN 1 AND 3` birlikte "en fazla 3 sıralı seçenek" kuralını veritabanında zorlar.
+- İndeks: `(poll_id, member_id)`.
+- Anonim oylamada eşleşme veritabanında tutulur (tek oy kuralı için gerekli); API ve destek görünümü eşleşmeyi döndürmez (GRP-06 AC5, API-02).
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE TABLE trips.vote (
+  option_id   uuid        NOT NULL,
+  member_id   uuid        NOT NULL,
+  poll_id     uuid        NOT NULL,
+  trip_id     uuid        NOT NULL,
+  poll_type   text        NOT NULL,
+  date_value  text,
+  plan_rank   smallint,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT vote_pk PRIMARY KEY (option_id, member_id),
+  CONSTRAINT vote_option_fk FOREIGN KEY (poll_id, option_id)
+    REFERENCES trips.poll_option (poll_id, id) ON DELETE CASCADE,
+  CONSTRAINT vote_member_fk FOREIGN KEY (trip_id, member_id)
+    REFERENCES trips.trip_member (trip_id, id) ON DELETE CASCADE,
+  CONSTRAINT vote_poll_trip_fk FOREIGN KEY (trip_id, poll_id)
+    REFERENCES trips.poll (trip_id, id) ON DELETE CASCADE,
+  CONSTRAINT vote_poll_type_fk FOREIGN KEY (poll_id, poll_type)
+    REFERENCES trips.poll (id, type),
+  CONSTRAINT vote_value_ck CHECK (
+    (poll_type = 'date' AND date_value IN ('yes','maybe','no') AND plan_rank IS NULL) OR
+    (poll_type = 'plan' AND plan_rank BETWEEN 1 AND 3 AND date_value IS NULL)),
+  CONSTRAINT vote_rank_uq UNIQUE (poll_id, member_id, plan_rank)
+);
+```
+
+##### `trips.trip_decision` (PRD: TripDecision)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (trip_id, id)` | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` | — |
+| `decision_no` | `smallint` | ✗ | — | `UNIQUE (trip_id, decision_no)`; `CHECK (decision_no >= 1)` | PRD'de `version`; ad çakışmasın diye `decision_no` (§19) |
+| `date_option_id` | `uuid` | ✗ | — | Bileşik FK `(trip_id, date_option_id)` → `poll_option(trip_id, id)`; `(date_option_id, date_option_type)` → `poll_option(id, poll_type)` | — |
+| `date_option_type` | `text` | ✗ | `'date'` | `CHECK (date_option_type = 'date')` | Tür zorlaması |
+| `plan_option_id` | `uuid` | ✗ | — | Aynı desen, `'plan'` | — |
+| `plan_option_type` | `text` | ✗ | `'plan'` | `CHECK (plan_option_type = 'plan')` | — |
+| `start_date`, `end_date` | `date` | ✗ | — | `CHECK (end_date >= start_date)` | Kopya (tamamlanma işi için) |
+| `place_id` | `uuid` | ✗ | — | FK `catalog.place` (izinli) | — |
+| `plan_snapshot` | `jsonb` | ✗ | — | — | Karar anındaki plan (fiyat gözlemleri dahil); sonradan değişmez |
+| `decided_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
+| `differs_from_winner` | `boolean` | ✗ | — | — | — |
+| `reason` | `text` | ✓ | — | `≤ 280`; `CHECK (NOT differs_from_winner OR reason IS NOT NULL)` | GRP-08 AC1 |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `superseded_at` | `timestamptz` | ✓ | — | — | Yeniden açma |
+| `superseded_by_member_id` | `uuid` | ✓ | — | Bileşik FK | — |
+| `supersede_reason` | `text` | ✓ | — | `≤ 280`; `CHECK ((superseded_at IS NULL) = (supersede_reason IS NULL))` | §6.3: gerekçe zorunlu |
+
+- `UNIQUE (trip_id) WHERE superseded_at IS NULL`: tek güncel karar. Eski sürümler saklanır (§6.3).
+- İndeks: `(end_date) WHERE superseded_at IS NULL` (decided → completed işi: bitiş + 24 saat).
+
+##### `trips.cost_estimate` (PRD: CostEstimate; yalnız karar anı görünümü)
+
+PRD iki görünüm tanımlar: **güncel** (`basis = live`) her istekte hesaplanır, **karar anı** (`basis = decision`) karar kilitlendiğinde yazılır ve bir daha değişmez (GRP-09 AC7; Ek A.2). Bu yüzden veritabanında **yalnız karar anı görünümü** saklanır. Güncel görünüm saklanmaz; girdileri (RSVP, ünite tahsisi, manuel kalemler, aktivite katılımcı sayıları, fiyat gözlemleri) kalıcıdır ve `GET /v1/trips/{tripId}/cost-estimate?basis=live` bunlardan hesaplanır.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
+| `basis` | `text` | ✗ | `'decision'` | `CHECK (basis = 'decision')` | PRD alanı; saklanan tek değer |
+| `decision_id` | `uuid` | ✗ | — | Bileşik FK `(trip_id, decision_id)` → `trip_decision(trip_id, id)`; `UNIQUE (decision_id)` | Her karar sürümünün tek maliyet anlık görüntüsü |
+| `headcount_going`, `headcount_maybe` | `smallint` | ✗ | — | `>= 0` | GRP-09 AC1 |
+| `nights` | `smallint` | ✗ | — | `CHECK BETWEEN 0 AND 3` | — |
+| `allocation_mode` | `text` | ✗ | — | `CHECK IN ('cheapest','fewest_units','manual')` | GRP-09 AC2 |
+| `unit_allocation` | `jsonb` | ✗ | — | — | `[{unitId, count, nightlyMinKurus, nightlyMaxKurus, observationIds}]` |
+| `manual_items` | `jsonb` | ✗ | `'[]'` | — | Karar anındaki manuel kalemlerin kopyası: `[{id, label, amountKurus, scope, participantCount}]` |
+| `activity_participants` | `jsonb` | ✗ | `'[]'` | — | `[{experienceId, count}]` (GRP-09 AC3) |
+| `components` | `jsonb` | ✗ | — | — | Ortak pay ve kişiye özel kalem dökümü (konaklama, ortak manuel, aktivite, evcil hayvan, katılımcıya özel manuel) |
+| `shared_per_person_min_kurus`, `shared_per_person_max_kurus` | `bigint` | ✗ | — | `CHECK (0 <= shared_per_person_min_kurus AND shared_per_person_min_kurus <= shared_per_person_max_kurus)` | Ortak pay = (Σ ünite_gecelik × gece + Σ ortak_manuel) / N (GRP-09 AC3) |
+| `per_person_min_kurus`, `per_person_max_kurus` | `bigint` | ✗ | — | `CHECK (per_person_min_kurus <= per_person_max_kurus AND per_person_min_kurus >= shared_per_person_min_kurus)` | Ortak pay + kişiye özel kalemler dahil kişi başı aralık |
+| `per_person_with_maybe_min_kurus`, `per_person_with_maybe_max_kurus` | `bigint` | ✓ | — | Aynı sıra kuralı | "Belki'ler de gelirse" |
+| `total_min_kurus`, `total_max_kurus` | `bigint` | ✗ | — | `CHECK (total_min_kurus <= total_max_kurus)` | — |
+| `oldest_price_observed_at` | `timestamptz` | ✓ | — | — | Tazelik etiketi |
+| `computed_at` | `timestamptz` | ✗ | `now()` | — | PRD `computedAt` |
+
+- `version` sütunu yok: satır değişmez. `BEFORE UPDATE` trigger'ı her güncellemeyi reddeder; `app_api` rolüne `UPDATE` ve `DELETE` verilmez (silme yalnız plan silinirken `CASCADE` ile).
+- Aralık hesabında alt sınır aşağı, üst sınır yukarı yuvarlanır; bütün tutarlar kuruş tam sayıdır (GRP-09 AC3, AC5).
+
+##### `trips.cost_manual_item` (PRD: `CostEstimate.manualItems[]`)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | PRD `manualItems[].id` |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
+| `label` | `text` | ✗ | — | `char_length BETWEEN 1 AND 80` | Ör. "yakıt", "market", "yeme-içme (tahmini)" (GRP-09 AC3b, AC4) |
+| `amount_kurus` | `bigint` | ✗ | — | `CHECK BETWEEN 1 AND 100000000` | Kalemin toplam tutarı (Varsayım; Açık soru) |
+| `scope` | `text` | ✗ | — | `CHECK IN ('shared','per_participant')` | `shared`: N kişiye bölünür; `per_participant`: yalnız katılanlara yüklenir |
+| `participant_count` | `smallint` | ✓ | — | `CHECK ((scope = 'shared' AND participant_count IS NULL) OR (scope = 'per_participant' AND participant_count BETWEEN 1 AND 50))` | Katılımcı sayısı; organizatör girer |
+| `created_by_member_id` | `uuid` | ✗ | — | Bileşik FK | GRP-09 AC4: organizatör ya da ortak organizatör |
+| `created_at`, `updated_at`, `deleted_at`, `version` | — | — | — | — | Masraf defterine otomatik aktarılmaz (GRP-09 AC4) |
+
+- Ekleme `Idempotency-Key` ister (PRD Ek A.8; §9).
+- Karar kilitlendiğinde etkin kalemler `cost_estimate.manual_items` içine kopyalanır; sonraki düzenlemeler yalnız güncel görünümü etkiler.
+
+##### `trips.cost_activity_participant` (PRD: `CostEstimate.activityParticipants[]`)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `trip_id` | `uuid` | ✗ | — | PK parçası; FK `trip` `CASCADE` | — |
+| `experience_id` | `uuid` | ✗ | — | PK parçası; FK `catalog.experience` (izinli) | — |
+| `participant_count` | `smallint` | ✗ | — | `CHECK BETWEEN 0 AND 50` | Satır yoksa varsayılan N (GRP-09 AC3) |
+| `updated_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
+| `updated_at`, `version` | — | ✗ | — | — | — |
+
+##### `trips.cost_allocation_override` (GRP-09 AC2: elle ünite kombinasyonu)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `trip_id` | `uuid` | ✗ | — | PK parçası | — |
+| `plan_option_id` | `uuid` | ✗ | — | PK parçası; bileşik FK `(trip_id, plan_option_id)` → `poll_option(trip_id, id)` | Seçenek başına tek elle tahsis |
+| `allocation` | `jsonb` | ✗ | — | — | `[{unitId, count}]`; ünite kimlikleri seçeneğin tesisine ait olmalı (uygulama) |
+| `set_by_member_id` | `uuid` | ✗ | — | Bileşik FK | Organizatör |
+| `updated_at`, `version` | — | ✗ | — | — | `PUT /v1/trips/{tripId}/cost-estimate/allocation` iyimser kilitle |
+
+- N, elle seçilen kombinasyonun kapasitesini aşarsa güncel görünüm yeni öneri hesaplar ve uyarı döner; satır silinmez (GRP-09 AC2).
+
+##### `trips.itinerary_item` (PRD: ItineraryItem)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
+| `day` | `date` | ✗ | — | — | — |
+| `start_time` | `time` | ✓ | — | — | Yerel saat (Europe/Istanbul) |
+| `sort_key` | `integer` | ✗ | `0` | — | Gün içi sıra |
+| `title` | `text` | ✗ | — | `char_length BETWEEN 1 AND 80` | GRP-10 AC1 |
+| `note` | `text` | ✓ | — | `≤ 500`; düz metin | — |
+| `place_id` | `uuid` | ✓ | — | FK `catalog.place` (izinli) | — |
+| `experience_id` | `uuid` | ✓ | — | FK `catalog.experience` (izinli) | — |
+| `responsible_member_id` | `uuid` | ✓ | — | Bileşik FK | — |
+| `created_by_member_id` | `uuid` | ✗ | — | Bileşik FK | Başkasının öğesini silme yetkisi kontrolü (§6.2) |
+| `source` | `text` | ✗ | `'manual'` | `CHECK IN ('manual','decision_import')` | GRP-10 AC2 |
+| `created_at`, `updated_at`, `deleted_at`, `version` | — | — | — | — | `version` ile `409` (GRP-10 AC3) |
+
+- İndeks: `(trip_id, day, start_time, sort_key) WHERE deleted_at IS NULL`.
+
+##### `trips.checklist_item` (PRD: ChecklistItem, S)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
+| `name` | `text` | ✗ | — | `char_length BETWEEN 1 AND 80` | — |
+| `quantity` | `smallint` | ✓ | — | `CHECK BETWEEN 1 AND 99` | — |
+| `claimed_by_member_id` | `uuid` | ✓ | — | Bileşik FK | Üstlenen |
+| `done` | `boolean` | ✗ | `false` | — | — |
+| `template_code` | `text` | ✓ | — | `CHECK IN ('camp_basic')` | Kamp şablonu |
+| `created_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
+| `created_at`, `updated_at`, `deleted_at`, `version` | — | — | — | — | — |
+
+---
+
+#### 3.7 `ledger`
+
+##### `ledger.expense` (PRD: Expense)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK; `UNIQUE (trip_id, id)` | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trips.trip` `RESTRICT` (izinli) | — |
+| `payer_member_id` | `uuid` | ✗ | — | Bileşik FK `(trip_id, payer_member_id)` → `trips.trip_member(trip_id, id)` | Ödeyen başka plandan olamaz (AZ-02) |
+| `amount_kurus` | `bigint` | ✗ | — | `CHECK BETWEEN 1 AND 100000000` | 0,01–1.000.000 TL (LED-01 AC1) |
+| `currency` | `char(3)` | ✗ | `'TRY'` | `CHECK (currency = 'TRY')` | Çoklu para birimi W |
+| `description` | `text` | ✗ | — | `char_length BETWEEN 1 AND 120` | — |
+| `category` | `text` | ✗ | — | `CHECK IN ('accommodation','food','groceries','fuel','activity','transport','other')` | Konaklama, yemek, market, yakıt, aktivite, ulaşım, diğer |
+| `spent_on` | `date` | ✗ | — | — | — |
+| `split_type` | `text` | ✗ | — | `CHECK IN ('equal','shares','exact')` | LED-01 AC2 |
+| `created_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
+| `updated_by_member_id` | `uuid` | ✓ | — | Bileşik FK | — |
+| `deleted_at` | `timestamptz` | ✓ | — | — | Yumuşak silme; geçmişte "silindi" (LED-01 AC5) |
+| `deleted_by_member_id` | `uuid` | ✓ | — | Bileşik FK; `CHECK ((deleted_at IS NULL) = (deleted_by_member_id IS NULL))` | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | Pay değişikliği de bu satırın `version`'ını artırır (§4.4) |
+
+- İndeks: `(trip_id, spent_on DESC, id) WHERE deleted_at IS NULL`; `(trip_id, payer_member_id)`.
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE TABLE ledger.expense (
+  id                    uuid        NOT NULL DEFAULT uuidv7(),
+  trip_id               uuid        NOT NULL,
+  payer_member_id       uuid        NOT NULL,
+  amount_kurus          bigint      NOT NULL,
+  currency              char(3)     NOT NULL DEFAULT 'TRY',
+  description           text        NOT NULL,
+  category              text        NOT NULL,
+  spent_on              date        NOT NULL,
+  split_type            text        NOT NULL,
+  created_by_member_id  uuid        NOT NULL,
+  updated_by_member_id  uuid,
+  deleted_at            timestamptz,
+  deleted_by_member_id  uuid,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  version               integer     NOT NULL DEFAULT 1,
+  CONSTRAINT expense_pk PRIMARY KEY (id),
+  CONSTRAINT expense_trip_id_uq UNIQUE (trip_id, id),
+  CONSTRAINT expense_trip_fk FOREIGN KEY (trip_id) REFERENCES trips.trip (id) ON DELETE RESTRICT,
+  CONSTRAINT expense_payer_fk FOREIGN KEY (trip_id, payer_member_id)
+    REFERENCES trips.trip_member (trip_id, id) ON DELETE RESTRICT,
+  CONSTRAINT expense_creator_fk FOREIGN KEY (trip_id, created_by_member_id)
+    REFERENCES trips.trip_member (trip_id, id) ON DELETE RESTRICT,
+  CONSTRAINT expense_amount_ck CHECK (amount_kurus BETWEEN 1 AND 100000000),
+  CONSTRAINT expense_currency_ck CHECK (currency = 'TRY'),
+  CONSTRAINT expense_description_ck CHECK (char_length(description) BETWEEN 1 AND 120),
+  CONSTRAINT expense_category_ck CHECK (category IN
+    ('accommodation','food','groceries','fuel','activity','transport','other')),
+  CONSTRAINT expense_split_type_ck CHECK (split_type IN ('equal','shares','exact')),
+  CONSTRAINT expense_deleted_ck CHECK ((deleted_at IS NULL) = (deleted_by_member_id IS NULL))
+);
+```
+
+##### `ledger.expense_share` (PRD: `Expense.shares[]`)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `expense_id` | `uuid` | ✗ | — | PK parçası; bileşik FK `(trip_id, expense_id)` → `expense(trip_id, id)` `ON DELETE CASCADE` | — |
+| `member_id` | `uuid` | ✗ | — | PK parçası; bileşik FK `(trip_id, member_id)` → `trips.trip_member(trip_id, id)` | Bölüşüme dahil üye |
+| `trip_id` | `uuid` | ✗ | — | — | — |
+| `weight` | `integer` | ✓ | — | `CHECK BETWEEN 1 AND 1000` | Yalnız `shares` |
+| `amount_kurus` | `bigint` | ✗ | — | `CHECK (amount_kurus >= 0)` | Kesin pay; her bölüşüm türünde dolu |
+
+- Paylar toplamı = harcama tutarı: ertelenmiş kısıt trigger'ı (§4.4).
+- `split_type` ile `weight` tutarlılığı (ör. `shares` ise `weight` NOT NULL) aynı trigger'da kontrol edilir; çünkü CHECK başka tabloya bakamaz (K-05).
+- Yuvarlama: eşit bölüşümde taban pay `⌊tutar / n⌋`; paylı bölüşümde taban pay `⌊tutar × weight / Σweight⌋` kuruş (LED-01 AC6). Kalan kuruşlar (`tutar − Σ taban`) bölüşümdeki üyelere `member_id` artan sırasıyla birer kuruş dağıtılır (LED-01 AC3). Kalan her zaman `< n` olduğundan bir üyeye en fazla bir kuruş eklenir. Hesap uygulamada; veritabanı toplamı ve `weight` tutarlılığını doğrular (§4.4).
+- `tutar × weight` çarpımı `bigint` sınırına uzak: tutar ≤ 10⁸ kuruş, `weight` ≤ 1.000.
+
+##### `ledger.expense_revision` (LED-01 AC5; ekle-yalnız)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `expense_id` | `uuid` | ✗ | Bileşik FK `(trip_id, expense_id)` → `expense` | — |
+| `trip_id` | `uuid` | ✗ | — | — |
+| `revision_no` | `integer` | ✗ | `UNIQUE (expense_id, revision_no)` | — |
+| `change_type` | `text` | ✗ | `CHECK IN ('create','update','delete')` | — |
+| `changed_by_member_id` | `uuid` | ✗ | Bileşik FK | Kim |
+| `before`, `after` | `jsonb` | ✓ | — | Önceki ve sonraki değer (paylar dahil) |
+| `created_at` | `timestamptz` | ✗ | — | Ne zaman |
+
+- `app_api` bu tabloda yalnız `INSERT` ve `SELECT` alır.
+
+##### `ledger.transfer` (PRD: Transfer)
+
+Geçişler (PRD Ek A.2, LED-03): `marked_sent → confirmed | disputed | cancelled`; `disputed → marked_sent | cancelled`. `confirmed` ve `cancelled` son durumdur.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trips.trip` (izinli) | — |
+| `from_member_id` | `uuid` | ✗ | — | Bileşik FK | Borçlu |
+| `to_member_id` | `uuid` | ✗ | — | Bileşik FK; `CHECK (from_member_id <> to_member_id)` | Alacaklı |
+| `amount_kurus` | `bigint` | ✗ | — | `CHECK BETWEEN 1 AND 100000000` | — |
+| `currency` | `char(3)` | ✗ | `'TRY'` | `CHECK (currency = 'TRY')` | — |
+| `status` | `text` | ✗ | `'marked_sent'` | `CHECK IN ('marked_sent','confirmed','disputed','cancelled')` | Geçişler trigger'la (§4.6) |
+| `created_by_member_id` | `uuid` | ✗ | — | `CHECK (created_by_member_id = from_member_id)` | "Gönderdim"i borçlu işaretler (LED-03 AC1) |
+| `marked_sent_at` | `timestamptz` | ✗ | `now()` | — | Son "Gönderdim" anı; itirazdan sonra yeniden işaretlemede güncellenir (LED-03 AC3) |
+| `mark_count` | `smallint` | ✗ | `1` | `CHECK BETWEEN 1 AND 20` | Yeniden işaretleme sayısı; kötüye kullanım sınırı |
+| `confirmed_at` | `timestamptz` | ✓ | — | `CHECK ((status = 'confirmed') = (confirmed_at IS NOT NULL))` | — |
+| `confirmed_by_member_id` | `uuid` | ✓ | — | `CHECK (confirmed_by_member_id IS NULL OR confirmed_by_member_id = to_member_id)` | "Aldım"ı alacaklı onaylar |
+| `disputed_at` | `timestamptz` | ✓ | — | — | Son itiraz anı ("Almadım"; alacaklı) |
+| `dispute_note` | `text` | ✓ | — | `≤ 280` | — |
+| `cancelled_at` | `timestamptz` | ✓ | — | `CHECK ((status = 'cancelled') = (cancelled_at IS NOT NULL))` | — |
+| `cancelled_by_member_id` | `uuid` | ✓ | — | Bileşik FK; `CHECK (cancelled_by_member_id IS NULL OR cancelled_by_member_id = from_member_id)` | Borçlunun geri alması (LED-03 AC3). Birleştirmede sistem iptali için NULL (`cancel_reason`) |
+| `cancel_reason` | `text` | ✓ | — | `CHECK IN ('debtor_withdrew','member_merged')`; `CHECK ((status = 'cancelled') = (cancel_reason IS NOT NULL))` | — |
+| `voided_at` | `timestamptz` | ✓ | — | `CHECK (voided_at IS NULL OR status = 'confirmed')` | Yalnız birleştirme: iki ucu aynı kişiye düşen **onaylı** transfer bakiyeden çıkarılır (§10.4; §19 sapma) |
+| `void_reason` | `text` | ✓ | — | `CHECK IN ('member_merged')`; `CHECK ((voided_at IS NULL) = (void_reason IS NULL))` | — |
+| `created_at`, `updated_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `version` | `integer` | ✗ | `1` | `CHECK (version >= 1)` | PRD Ek A.2 `version`; onay, itiraz, yeniden işaretleme ve geri alma `If-Match`/`version` ister |
+
+- Durum değiştiren her istek koşullu güncellemedir: ör. onay `UPDATE … SET status = 'confirmed', … , version = version + 1 WHERE id = $1 AND version = $2 AND status = 'marked_sent' AND to_member_id = $actor`. Aynı anda gelen "Aldım" ve "geri al" isteklerinden yalnız biri etkili olur; diğeri `409` alır (BUS-02).
+- Beş işlem de (`POST …/transfers`, `…/confirm`, `…/dispute`, `…/mark-sent`, `…/cancel`) `Idempotency-Key` ister (PRD Ek A.8; §9).
+- Platform transferi doğrulamaz; bu tablo yalnız beyan kaydıdır (LED-03 AC2, İL-03). Para birimi alanı bir ödeme hesabı izlenimi yaratmaz; arayüz dili "borç durumu"dur.
+- İndeks: `(trip_id, status)`; `(trip_id, to_member_id) WHERE status = 'marked_sent'`; `(trip_id) WHERE status IN ('marked_sent','disputed')` (arşiv uyarısı, LED-03 AC4).
+
+##### `ledger.payout_info` (PRD: PayoutInfo; LED-04)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `user_id` | `uuid` | ✗ | — | PK; FK `identity.app_user` `RESTRICT` (izinli) | Yalnız kayıtlı kullanıcı (misafir IBAN paylaşamaz; §6.2) |
+| `iban_ciphertext` | `bytea` | ✗ | — | — | AES-256-GCM şifreli metin + etiket |
+| `iban_nonce` | `bytea` | ✗ | — | `CHECK (octet_length(iban_nonce) = 12)` | Her şifrelemede yeni |
+| `wrapped_dek` | `bytea` | ✗ | — | — | KMS anahtarıyla sarılmış veri anahtarı (§13) |
+| `kek_key_id` | `text` | ✗ | — | — | KMS anahtar kimliği |
+| `key_version` | `integer` | ✗ | — | `CHECK (key_version >= 1)` | PRD `keyVersion` |
+| `iban_last4` | `char(4)` | ✗ | — | `CHECK (iban_last4 ~ '^[0-9]{4}$')` | Maskeli gösterim |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- Düz IBAN hiçbir tabloda, logda, olayda ya da idempotency yanıtında yer almaz (LED-04 AC5, LOG-02).
+
+##### Defter görünümü
+
+```sql
+-- Örnek (açıklama amaçlı): üye başına net durum
+CREATE VIEW ledger.v_member_net AS
+SELECT m.trip_id,
+       m.id AS member_id,
+       coalesce(p.paid, 0)                         AS paid_kurus,
+       coalesce(s.owed, 0)                         AS owed_kurus,
+       coalesce(ts.sent, 0)                        AS sent_confirmed_kurus,
+       coalesce(tr.received, 0)                    AS received_confirmed_kurus,
+       coalesce(p.paid, 0) - coalesce(s.owed, 0)
+         + coalesce(ts.sent, 0) - coalesce(tr.received, 0) AS net_kurus
+FROM trips.trip_member m
+LEFT JOIN (SELECT trip_id, payer_member_id AS member_id, sum(amount_kurus) AS paid
+           FROM ledger.expense WHERE deleted_at IS NULL GROUP BY 1, 2) p
+       ON p.trip_id = m.trip_id AND p.member_id = m.id
+LEFT JOIN (SELECT sh.trip_id, sh.member_id, sum(sh.amount_kurus) AS owed
+           FROM ledger.expense_share sh JOIN ledger.expense e ON e.id = sh.expense_id
+           WHERE e.deleted_at IS NULL GROUP BY 1, 2) s
+       ON s.trip_id = m.trip_id AND s.member_id = m.id
+LEFT JOIN (SELECT trip_id, from_member_id AS member_id, sum(amount_kurus) AS sent
+           FROM ledger.transfer WHERE status = 'confirmed' AND voided_at IS NULL GROUP BY 1, 2) ts
+       ON ts.trip_id = m.trip_id AND ts.member_id = m.id
+LEFT JOIN (SELECT trip_id, to_member_id AS member_id, sum(amount_kurus) AS received
+           FROM ledger.transfer WHERE status = 'confirmed' AND voided_at IS NULL GROUP BY 1, 2) tr
+       ON tr.trip_id = m.trip_id AND tr.member_id = m.id;
+```
+
+- `net > 0`: alacaklı; `net < 0`: borçlu. Hesaplaşma önerisi (LED-02 AC2) bu görünümden uygulamada hesaplanır ve saklanmaz.
+
+---
+#### 3.8 `outbound`
+
+##### `outbound.allowed_domain` (EXT-01 izinli hedef listesi)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `domain` | `text` | ✗ | PK; `CHECK (domain ~ '^[a-z0-9.-]+\.[a-z]{2,}$')` | Küçük harf, şemasız |
+| `purpose` | `text` | ✗ | `CHECK IN ('direct','affiliate','both')` | — |
+| `added_by_admin_id` | `uuid` | ✗ | FK | — |
+| `approved_by_admin_id` | `uuid` | ✓ | FK; `CHECK (approved_by_admin_id IS NULL OR approved_by_admin_id <> added_by_admin_id)` | Öneri: dört göz |
+| `created_at`, `revoked_at` | `timestamptz` | ✗/✓ | — | — |
+
+##### `outbound.affiliate_partner` (PRD: AffiliatePartner)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `code` | `text` | ✗ | `UNIQUE`; `~ '^[a-z0-9_]{2,30}$'` | Ör. `viator` |
+| `name` | `text` | ✗ | `≤ 60` | — |
+| `disclosure_text` | `text` | ✗ | `≤ 200` | "Partner: Viator · Bu bağlantıdan komisyon alabiliriz" (OUT-01 AC1, İL-07) |
+| `status` | `text` | ✗ | `CHECK IN ('active','paused','retired')` | — |
+| `terms_reviewed_at` | `timestamptz` | ✓ | — | Partner şartlarının son okunduğu tarih |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — |
+
+- Partner API anahtarları ve kimlik bilgileri bu tabloda **yok**; sır yöneticisinde (KEY-02).
+
+##### `outbound.outbound_link` (PRD: OutboundLink)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | `/r/{token}` imzalı token'ı bu kimliğe bağlanır (OUT-02 AC1) |
+| `place_id` | `uuid` | ✓ | — | FK `catalog.place` (izinli) | — |
+| `experience_id` | `uuid` | ✓ | — | FK `catalog.experience` (izinli); `CHECK (num_nonnulls(place_id, experience_id) = 1)` | — |
+| `contact_channel_id` | `uuid` | ✓ | — | FK `catalog.contact_channel` (izinli) | `direct` bağlantının kaynağı |
+| `kind` | `text` | ✗ | — | `CHECK IN ('direct','affiliate')` | Affiliate ile platform içi rezervasyon ayrı modeller; burada rezervasyon yok |
+| `partner_id` | `uuid` | ✓ | — | FK `affiliate_partner`; `CHECK ((kind = 'affiliate') = (partner_id IS NOT NULL))` | — |
+| `url` | `text` | ✗ | — | `CHECK (url ~ '^https://' AND char_length(url) <= 2048)` | — |
+| `url_host` | `text` | ✗ | GENERATED `lower(substring(url from '^https://([^/:?#]+)'))` STORED | — | — |
+| `allowed_domain` | `text` | ✗ | — | FK `allowed_domain`; `CHECK (url_host = allowed_domain OR url_host LIKE '%.' \|\| allowed_domain)` | Liste dışı hedef kaydedilemez (ADM-05 AC2) |
+| `template_kind` | `text` | ✗ | `'static'` | `CHECK IN ('static','whatsapp_prefill')` | WhatsApp hazır mesajı: yalnız tarih, kişi, evcil hayvan parametresi (PLC-03 AC2) |
+| `disclosure` | `text` | ✓ | — | `CHECK (kind <> 'affiliate' OR disclosure IS NOT NULL)` | — |
+| `status` | `text` | ✗ | `'active'` | `CHECK IN ('active','disabled')` | — |
+| `created_by_admin_id` | `uuid` | ✗ | — | FK | — |
+| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- İndeks: `(place_id) WHERE status = 'active'`; `(experience_id) WHERE status = 'active'`.
+
+##### `outbound.outbound_click` (PRD: OutboundClick; aylık bölümlü)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `clicked_at` | `timestamptz` | ✗ | PK parçası; bölüm anahtarı | — |
+| `id` | `uuid` | ✗ | PK parçası | — |
+| `link_id` | `uuid` | ✗ | FK `outbound_link` | — |
+| `surface` | `text` | ✗ | `CHECK IN ('plan_card','plan_detail','place_page','trip_decision','share_page')` | OUT-02 AC2 |
+| `session_kind` | `text` | ✗ | `CHECK IN ('anonymous','user','guest')` | — |
+| `user_id` | `uuid` | ✓ | FK yok | Yalnız analitik rızası varsa; 90 gün sonra NULL |
+| `trip_id` | `uuid` | ✓ | FK yok | Yalnız rızayla; "karar başına dış tıklama" metriği; 90 gün sonra NULL |
+
+- IP, User-Agent ve yönlendiren URL saklanmaz. 13 ay sonra bölüm düşürülür (NFR-10).
+
+---
+
+#### 3.9 `assistant`
+
+`ai` servisinin veritabanı bağlantısı **yoktur** (§16.1). Bu şemadaki tablolara yalnız `api` sürecindeki `assistant` modülü (ve uzlaştırma için `worker`) yazar; `ai` servisi rezervasyon kimliğini ve azami maliyeti istekle alır, kullanımı yanıtla döner ([42-ai-architecture.md](42-ai-architecture.md) §2, §10).
+
+##### `assistant.model_price` (fiyat tablosu)
+
+Tutarlar **milyon token başına tam sayı mikro-USD** (1 USD = 1.000.000 mikro). Tabloya fiyat seed'lenmez; admin, sağlayıcının resmî fiyat sayfasından `source_url` ve `verified_at` ile girer ([42-ai-architecture.md](42-ai-architecture.md) §10).
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | Defterden başvurulan fiyat satırı |
+| `provider` | `text` | ✗ | `~ '^[a-z0-9_-]{2,40}$'` | Sağlayıcı |
+| `model_id` | `text` | ✗ | `≤ 100` | Sağlayıcının model kimliği (API'ye gönderilen ad) |
+| `model_version` | `text` | ✓ | `≤ 40` | Sağlayıcının sürüm/anlık görüntü etiketi, varsa |
+| `currency` | `text` | ✗ | `DEFAULT 'USD'`; `CHECK (currency = 'USD')` | Bütçe mikro-USD ile tutulur; kur dönüşümü yok |
+| `input_micros_per_mtok` | `bigint` | ✗ | `>= 0` | Giriş |
+| `output_micros_per_mtok` | `bigint` | ✗ | `>= 0` | Çıkış |
+| `cache_read_micros_per_mtok` | `bigint` | ✓ | `>= 0` | Önbellek okuma; sağlayıcı sunmuyorsa NULL |
+| `cache_write_micros_per_mtok` | `bigint` | ✓ | `>= 0` | Önbellek yazma |
+| `long_context_threshold_tokens` | `integer` | ✓ | `> 0` | Varsa uzun bağlam eşiği; NULL = eşik yok |
+| `long_input_micros_per_mtok`, `long_output_micros_per_mtok`, `long_cache_read_micros_per_mtok`, `long_cache_write_micros_per_mtok` | `bigint` | ✓ | `>= 0`; `CHECK (long_context_threshold_tokens IS NULL OR (long_input_micros_per_mtok IS NOT NULL AND long_output_micros_per_mtok IS NOT NULL))`; `CHECK (long_context_threshold_tokens IS NOT NULL OR num_nonnulls(long_input_micros_per_mtok, long_output_micros_per_mtok, long_cache_read_micros_per_mtok, long_cache_write_micros_per_mtok) = 0)` | Eşiğin üstündeki fiyatlar; eşik yoksa hepsi NULL |
+| `region_multiplier` | `numeric(5,3)` | ✗ | `DEFAULT 1.000`; `CHECK (region_multiplier > 0)` | Bölgesel uç nokta çarpanı; değer yalnız sağlayıcı sayfasından |
+| `source_url` | `text` | ✗ | `~ '^https://'` | Resmî fiyat sayfası |
+| `verified_at` | `timestamptz` | ✗ | — | Fiyatın okunduğu an |
+| `valid_from` | `timestamptz` | ✗ | — | Geçerlilik başlangıcı |
+| `valid_to` | `timestamptz` | ✓ | `CHECK (valid_to IS NULL OR valid_to > valid_from)`; `EXCLUDE USING gist (provider WITH =, model_id WITH =, tstzrange(valid_from, valid_to) WITH &&)` | Aynı model için çakışan fiyat dönemi yok (`btree_gist`, K-22). NULL = açık uçlu |
+| `created_by_admin_id`, `approved_by_admin_id` | `uuid` | ✗/✓ | FK; `CHECK (approved_by_admin_id IS NULL OR approved_by_admin_id <> created_by_admin_id)` | Fiyat girişi dört göz (Öneri) |
+| `created_at` | `timestamptz` | ✗ | — | — |
+
+- Fiyat değişikliği yeni satırla yapılır; eski satır `valid_to` ile kapanır. Satırlar silinmez (defter `model_price_id` ile bağlı).
+- Çağrı anında geçerli satır yoksa çağrı başlatılmaz (PRD AI-03 AC3; `ai.price.missing`).
+- Uzun bağlam fiyatı varsa, çağrının giriş token sayısı eşiği aşınca bütün kalemler uzun fiyatla hesaplanır (Varsayım; sağlayıcı kuralı satır girilirken `source_url`'den doğrulanmalı).
+
+##### `assistant.prompt_version` (PRD: PromptVersion; [42-ai-architecture.md](42-ai-architecture.md) §15)
+
+Prompt metni, şema, araç tanımları, yasak sözcük listesi ve maskeleme sözlükleri git'te sürümlenir; veritabanında yalnız özetler, sürüm etiketleri ve etkinlik durumu tutulur.
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `purpose` | `text` | ✗ | `CHECK IN ('parse','narrate','summary')` | — |
+| `label` | `text` | ✗ | `≤ 40`; `UNIQUE (purpose, label)` | Ör. `parse-2027-01-a` |
+| `template_sha256` | `bytea` | ✗ | 32 bayt | Prompt metni özeti; `ai` açılışta kendi paketindeki metinle karşılaştırır (OPS-04) |
+| `output_schema_sha256` | `bytea` | ✓ | 32 bayt | Çıktı şeması özeti (`RadarQuery` vb.) |
+| `toolset_version` | `text` | ✗ | `≤ 40` | Araç seti sürümü |
+| `validator_version` | `text` | ✗ | `≤ 40` | Çıktı doğrulayıcı sürümü |
+| `forbidden_terms_version` | `text` | ✗ | `≤ 40` | Yasak sözcük listesi sürümü |
+| `masking_version` | `text` | ✗ | `≤ 40` | Maskeleme sözlüğü sürümü |
+| `model_price_id` | `uuid` | ✗ | FK `model_price` | Model ve sağlayıcı bu satırdan; fiyatsız modelle sürüm etkinleşemez |
+| `max_output_tokens` | `integer` | ✗ | `CHECK BETWEEN 1 AND 4000` | AI-03 AC4 |
+| `temperature` | `numeric(3,2)` | ✓ | `CHECK BETWEEN 0 AND 2` | NULL = gönderilmez; model yetenek kaydı desteklemiyorsa yok sayılır |
+| `eval_report_ref` | `text` | ✓ | `≤ 300`; `CHECK (status = 'draft' OR eval_report_ref IS NOT NULL)` | Eval kapısı geçmeden etkinleşmez |
+| `audience` | `text` | ✗ | `DEFAULT 'staff'`; `CHECK IN ('staff','all')` | Personel kanaryası (48 saat iç hesaplar), sonra herkes |
+| `status` | `text` | ✗ | `CHECK IN ('draft','active','retired')`; `UNIQUE (purpose, audience) WHERE status = 'active'` | Geçişler: draft→active, active→retired, retired→active (tek adımda geri alma) |
+| `created_by_admin_id` | `uuid` | ✗ | FK | — |
+| `approved_by_admin_id` | `uuid` | ✓ | FK; `CHECK (approved_by_admin_id IS NULL OR approved_by_admin_id <> created_by_admin_id)`; `CHECK (status = 'draft' OR approved_by_admin_id IS NOT NULL)` | Oluşturan onaylayamaz (BUS-01) |
+| `created_at`, `activated_at`, `retired_at` | `timestamptz` | — | — | — |
+
+##### `assistant.ai_call_ledger` (PRD: AiCallLedger; aylık bölümlü)
+
+Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açılır; çağrı döner dönmez satır kapanır (AI-03). Durum adları [42-ai-architecture.md](42-ai-architecture.md) §10 ile aynıdır. "Kapanış" (settle) = `ok`, `error`, `rejected_output` ya da `timeout` ile gerçek maliyet yazmak; "serbest bırakma" (release) = istek sağlayıcıya hiç gitmediyse `error` + `cost_micros = 0` ve rezervasyonun sayaçtan düşülmesi.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `created_at` | `timestamptz` | ✗ | `now()` | PK parçası; bölüm anahtarı | Rezervasyon anı |
+| `id` | `uuid` | ✗ | v7 | PK parçası | `ai` servisine giden rezervasyon kimliği (`rsv`) |
+| `actor_ref` | `uuid` | ✗ | — | FK yok | `app_user.ai_actor_ref`; misafirde oturum başına rastgele; anonimde istek başına rastgele; sistem/eval için sabit |
+| `actor_kind` | `text` | ✗ | — | `CHECK IN ('user','guest','anonymous','system','eval')` | — |
+| `purpose` | `text` | ✗ | — | `CHECK IN ('parse','narrate','summary')` | MVP'de gömme çağrısı yok (§7) |
+| `model_price_id` | `uuid` | ✗ | — | FK `model_price` | Fiyatı bilinmeyen modelle kayıt açılamaz |
+| `prompt_version_id` | `uuid` | ✓ | — | FK `prompt_version` | — |
+| `status` | `text` | ✗ | `'reserved'` | `CHECK IN ('reserved','ok','error','timeout','rejected_output','budget_denied','unknown')` | 42 §10 |
+| `reserved_cost_micros` | `bigint` | ✗ | — | `>= 0`; `CHECK (status <> 'budget_denied' OR reserved_cost_micros = 0)` | Çağrı öncesi ayrılan azami maliyet |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | `integer` | ✓ | — | `>= 0` | Sağlayıcının `usage` değerleri |
+| `cost_micros` | `bigint` | ✓ | — | `>= 0`; `CHECK (status = 'reserved' OR cost_micros IS NOT NULL)` | Gerçek maliyet; `timeout` ve `unknown`'da `= reserved_cost_micros` (ihtiyatlı) |
+| `settled_at` | `timestamptz` | ✓ | — | `CHECK ((status = 'reserved') = (settled_at IS NULL))` | Kapanış anı |
+| `latency_ms` | `integer` | ✓ | — | — | — |
+| `request_id` | `text` | ✓ | — | — | — |
+| `error_code` | `text` | ✓ | — | `≤ 60` | Neden kodu; metin yok |
+
+- Para birimi her zaman mikro-USD (`model_price.currency`); ayrı sütun tutulmaz.
+- Geçişler: `reserved → ok | error | timeout | rejected_output | unknown`; `budget_denied` satırı doğrudan bu durumla açılır ve son durumdur. `unknown`: `worker` 5 dakikada bir, 2 dakikadan eski `reserved` satırları kapatır (42 §10).
+- Önbellek isabetinde sağlayıcı çağrılmadığı için satır yazılmaz (42 §10).
+- Girdi ve çıktı metni **saklanmaz** (LOG-02, KVKK). Anlatım reddi yalnız sayaç ve neden koduyla kaydedilir.
+- İndeks: `(actor_ref, created_at)`; `(status, created_at) WHERE status = 'reserved'` (yarım kalan çağrı uzlaştırma).
+
+##### `assistant.ai_budget_counter`
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `day` | `date` | ✗ | PK parçası | Europe/Istanbul günü |
+| `actor_ref` | `uuid` | ✗ | PK parçası | Sabit gözcü kimlikler: global `00000000-0000-0000-0000-000000000000`, anonim havuz `…0001`, eval `…0002` (Varsayım; [42-ai-architecture.md](42-ai-architecture.md) Ek B) |
+| `calls` | `integer` | ✗ | `>= 0` | — |
+| `cost_micros` | `bigint` | ✗ | `>= 0` | Gerçekleşen |
+| `reserved_micros` | `bigint` | ✗ | `>= 0` | Açık rezervasyon |
+| `updated_at` | `timestamptz` | ✗ | — | — |
+
+- Bütçe kontrolü koşullu `UPDATE` ile atomik (§10). Defter (ledger) kaynak doğrudur; sayaç her gece defterden yeniden hesaplanıp karşılaştırılır.
+- Aylık global kontrol için ayrı satır tutulmaz; `assistant.v_budget_month` görünümü günlük satırları toplar.
+
+##### `assistant.ai_eval_sample` (Öneri; [42-ai-architecture.md](42-ai-architecture.md) Ek B)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `purpose` | `text` | ✗ | `CHECK IN ('parse','narrate','summary')` | — |
+| `prompt_version_id` | `uuid` | ✗ | FK `prompt_version` | — |
+| `consent_record_id` | `uuid` | ✗ | FK `identity.consent_record` (izinli) | Yalnız açık katılım (`purpose = 'ai_processing'` ya da ayrı eval rızası) |
+| `masked_input` | `text` | ✗ | `≤ 2000` | Maskelenmiş girdi; ad, telefon, e-posta yok (İL-10) |
+| `masked_output` | `jsonb` | ✓ | — | Maskelenmiş çıktı ya da neden kodu |
+| `created_at`, `expires_at` | `timestamptz` | ✗ | `CHECK (expires_at <= created_at + interval '30 days')` | 30 gün |
+
+- Bayrak kapalıyken tablo boş kalır. Saklama ve rıza dayanağı **[HUKUK-UZMAN]** (AI-Q10).
+
+---
+
+#### 3.10 `notifications`
+
+##### `notifications.notification` (PRD: Notification)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `recipient_user_id` | `uuid` | ✓ | — | FK yok | Kayıtlı alıcı |
+| `recipient_member_id` | `uuid` | ✓ | — | FK yok; `CHECK (num_nonnulls(recipient_user_id, recipient_member_id) = 1)` | Misafir (uygulama içi) |
+| `type` | `text` | ✗ | — | `~ '^[a-z_.]{3,60}$'` | Ör. `trip.decided` |
+| `trip_id` | `uuid` | ✓ | — | — | — |
+| `payload` | `jsonb` | ✗ | — | — | Kimlikler ve kısa görünüm metni; e-posta, IBAN, koordinat yok |
+| `dedupe_key` | `text` | ✓ | — | `UNIQUE` | Aynı olaydan iki bildirim çıkmaz (§12) |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `read_at` | `timestamptz` | ✓ | — | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | — | Varsayım: oluşturma + 90 gün |
+
+- İndeks: `(recipient_user_id, created_at DESC) WHERE read_at IS NULL`; `(recipient_member_id, created_at DESC)`; `(expires_at)`.
+
+##### `notifications.notification_preference`
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `user_id` | `uuid` | ✗ | PK parçası | — |
+| `event_type` | `text` | ✗ | PK parçası | — |
+| `channel` | `text` | ✗ | PK parçası; `CHECK IN ('in_app','email','push')` | — |
+| `enabled` | `boolean` | ✗ | — | Güvenlik ve giriş kodu iletileri kapatılamaz (uygulama) |
+| `updated_at` | `timestamptz` | ✗ | — | — |
+
+##### `notifications.email_outbox` (PRD: EmailOutbox)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `category` | `text` | ✗ | — | `CHECK IN ('security','transactional','marketing')` | Pazarlama ayrı (İYS; ACC-06 AC3) |
+| `to_address` | `text` | ✓ | — | — | Gönderimden 7 gün sonra NULL |
+| `to_address_hmac` | `bytea` | ✗ | — | — | Bastırma listesi ve tekilleştirme |
+| `template_code`, `template_version` | `text` | ✗ | — | — | — |
+| `locale` | `text` | ✗ | `'tr-TR'` | — | — |
+| `payload` | `jsonb` | ✗ | — | — | Gizli olmayan şablon değişkenleri |
+| `secret_payload_ciphertext` | `bytea` | ✓ | — | — | Yalnız giriş kodu; zarf şifreli |
+| `secret_wrapped_dek`, `secret_key_version` | `bytea`, `int` | ✓ | — | Hepsi birlikte dolu ya da boş | — |
+| `not_after` | `timestamptz` | ✓ | — | — | Giriş kodunda `otp.expires_at`; geç kalan e-posta gönderilmez |
+| `status` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','sending','sent','failed','suppressed','expired')` | — |
+| `attempts` | `smallint` | ✗ | `0` | `CHECK BETWEEN 0 AND 10` | — |
+| `next_attempt_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `dedupe_key` | `text` | ✓ | — | `UNIQUE` | Olay kimliği + şablon |
+| `provider_message_id` | `text` | ✓ | — | — | — |
+| `last_error_code` | `text` | ✓ | — | — | Sağlayıcı yanıt gövdesi saklanmaz |
+| `created_at`, `sent_at` | `timestamptz` | ✗/✓ | — | — | — |
+
+- Gönderimden sonra ya da `not_after` geçince `secret_*` alanları aynı transaction'da NULL yapılır. Giriş kodu düz metin olarak hiçbir tabloda kalmaz.
+- İndeks: `(status, next_attempt_at) WHERE status IN ('pending','failed')`.
+
+##### `notifications.email_suppression`
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `address_hmac` | `bytea` | ✗ | PK parçası | — |
+| `scope` | `text` | ✗ | PK parçası; `CHECK IN ('all','marketing')` | — |
+| `reason` | `text` | ✗ | `CHECK IN ('hard_bounce','complaint','unsubscribe')` | Ret üç iş günü içinde uygulanır (ACC-06 AC3) |
+| `created_at` | `timestamptz` | ✗ | — | — |
+
+##### `notifications.device_token` (PRD: DeviceToken)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `user_id` | `uuid` | ✗ | FK yok | — |
+| `platform` | `text` | ✗ | `CHECK IN ('ios','android')` | — |
+| `provider` | `text` | ✗ | `CHECK IN ('expo','fcm','apns')` | — |
+| `token` | `text` | ✗ | `≤ 512` | Gönderim için gerekli; hash'lenemez. Yalnız `app_worker` ve `app_api` okur |
+| `token_sha256` | `bytea` | ✗ | `UNIQUE` | Tekilleştirme |
+| `app_version` | `text` | ✓ | — | — |
+| `created_at`, `last_seen_at`, `revoked_at` | `timestamptz` | — | — | — |
+
+---
+
+#### 3.11 `media`
+
+##### `media.media` (PRD: Media)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | Rastgele sunucu kimliği (ADM-03 AC1) |
+| `kind` | `text` | ✗ | — | `CHECK IN ('place_photo','license_evidence','official_notice_evidence','rights_document')` | — |
+| `state` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','clean','rejected')` | PRD Ek A.3 (`scan_state`) |
+| `quarantine_key` | `text` | ✗ | — | `UNIQUE` | `quarantine` bucket'ında rastgele anahtar; kullanıcı dosya adı kullanılmaz |
+| `final_key` | `text` | ✓ | — | `UNIQUE`; `CHECK ((state = 'clean') = (final_key IS NOT NULL))` | `media` bucket'ında |
+| `final_prefix` | `text` | ✓ | — | `CHECK IN ('public','private')`; `CHECK (kind = 'place_photo' OR final_prefix IS DISTINCT FROM 'public')` | Kanıt ve hak belgeleri hiçbir zaman `public` öneke gitmez |
+| `uploaded_by_admin_id` | `uuid` | ✗ | — | FK `identity.admin_user` | — |
+| `place_id` | `uuid` | ✓ | — | FK yok | Yükleme amacı bağlamı |
+| `declared_mime` | `text` | ✗ | — | `CHECK IN ('image/jpeg','image/png','image/webp')` | ADM-03 AC2 |
+| `sniffed_mime` | `text` | ✓ | — | Aynı liste; `CHECK (state <> 'clean' OR sniffed_mime = declared_mime)` | İçerik imzası |
+| `extension` | `text` | ✗ | — | `CHECK IN ('jpg','jpeg','png','webp')` | — |
+| `size_bytes` | `integer` | ✗ | — | `CHECK BETWEEN 1 AND 15728640` | ≤ 15 MB |
+| `sha256` | `bytea` | ✓ | — | — | Yinelenen yükleme tespiti |
+| `width`, `height` | `integer` | ✓ | — | `CHECK BETWEEN 1 AND 20000` | — |
+| `exif_stripped` | `boolean` | ✗ | `false` | `CHECK (state <> 'clean' OR exif_stripped)` | Konum dahil EXIF silinir (FIL-02) |
+| `reject_reason` | `text` | ✓ | — | `CHECK ((state = 'rejected') = (reject_reason IS NOT NULL))` | — |
+| `scanned_at`, `processed_at` | `timestamptz` | ✓ | — | — | — |
+| `rights_source` | `text` | ✓ | — | `CHECK IN ('own','owner_written_permission','licensed')` | ADM-03 AC3 |
+| `rights_document_media_id` | `uuid` | ✓ | — | FK `media` | İzin belgesi |
+| `rights_note` | `text` | ✓ | — | `≤ 500` | — |
+| `review_due_at` | `timestamptz` | ✓ | — | — | Fotoğraf: + 365 gün (Ek A.6) |
+| `created_at`, `updated_at`, `deleted_at`, `version` | — | — | — | — | — |
+
+- `CHECK (kind <> 'place_photo' OR state <> 'clean' OR (rights_source IS NOT NULL AND (rights_source = 'own' OR rights_document_media_id IS NOT NULL)))`: hak kaydı olmayan fotoğraf temiz sayılamaz.
+- İndeks: `(state, created_at) WHERE state = 'pending'`; `(review_due_at) WHERE kind = 'place_photo' AND deleted_at IS NULL`.
+- Paylaşılan karar iki bucket diyor (`quarantine`, `media`); [40-architecture.md](40-architecture.md) kanıt görüntüleri için ayrıca `evidence` bucket'ı (SSE-KMS, dar erişim) öneriyor. Koordinatör kararı (11.12.2026): ayrı `evidence` bucket'ı kullanılır ([40-architecture.md](40-architecture.md) §7). Kanıt ve hak belgeleri hiçbir zaman `public` öneke ya da `media` bucket'ına gitmez; `final_key` `evidence` bucket'ındadır.
+
+---
+
+#### 3.12 `platform`
+
+##### `platform.idempotency_key` (PRD: IdempotencyKey; §9)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `actor_kind` | `text` | ✗ | — | PK parçası; `CHECK IN ('user','guest','admin','invite')` | `invite`: henüz üye olmayan katılımcı (§9) |
+| `actor_id` | `uuid` | ✗ | — | PK parçası | Kullanıcı, misafir üye, admin ya da davet kimliği |
+| `key` | `text` | ✗ | — | PK parçası; `CHECK (key ~ '^[\x21-\x7E]{8,255}$')` | İstemcinin ürettiği anahtar |
+| `request_fingerprint` | `bytea` | ✗ | — | 32 bayt | SHA-256(yöntem ‖ rota şablonu ‖ yol parametreleri ‖ kanonik gövde) |
+| `method`, `route_template` | `text` | ✗ | — | — | Ör. `POST`, `/v1/trips/{tripId}/expenses` |
+| `response_status` | `smallint` | ✓ | — | — | — |
+| `response_body` | `jsonb` | ✓ | — | `CHECK (num_nulls(response_body, response_body_ciphertext) >= 1)` | Hassas olmayan yanıt |
+| `response_body_ciphertext` | `bytea` | ✓ | — | — | Hassas yanıt (ör. davet token'ı) zarf şifreli |
+| `response_location` | `text` | ✓ | — | — | `Location` başlığı |
+| `resource_type`, `resource_id` | `text`, `uuid` | ✓ | — | — | — |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= created_at + interval '25 hours')` | 24 saat (PRD Ek A.8) |
+
+- İndeks: `(expires_at)`.
+
+##### `platform.audit_log` (PRD: AuditLog; aylık bölümlü, ekle-yalnız; §14)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `occurred_at` | `timestamptz` | ✗ | PK parçası; bölüm anahtarı | — |
+| `id` | `uuid` | ✗ | PK parçası | — |
+| `actor_kind` | `text` | ✗ | `CHECK IN ('admin','user','guest','system','worker')` | — |
+| `actor_id` | `uuid` | ✓ | — | — |
+| `actor_roles` | `text[]` | ✓ | — | Admin rolleri, işlem anında |
+| `action` | `text` | ✗ | `~ '^[a-z_]+\.[a-z_]+\.[a-z_]+$'` | Ör. `catalog.place.publish` |
+| `object_type` | `text` | ✗ | — | — |
+| `object_id` | `uuid` | ✓ | — | — |
+| `trip_id` | `uuid` | ✓ | — | Kullanıcı işlemlerinde kapsam |
+| `outcome` | `text` | ✗ | `CHECK IN ('success','denied','failed')` | — |
+| `reason` | `text` | ✓ | `≤ 500` | Gerekçe (rol değişikliği, maskesiz görüntüleme, kilit açma) |
+| `before`, `after` | `jsonb` | ✓ | — | Maskeli fark (§14) |
+| `request_id`, `correlation_id` | `text` | ✓ | — | LOG-01 |
+| `peer_ip` | `inet` | ✓ | — | Yalnız admin işlemlerinde |
+| `declared_ip` | `inet` | ✓ | — | Güven zincirinden geçmiş `X-Forwarded-For` (NET-03); ayrı tutulur |
+| `user_agent_family` | `text` | ✓ | `≤ 60` | — |
+
+##### `platform.security_event` (PRD: SecurityEvent; aylık bölümlü)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `occurred_at`, `id` | — | ✗ | PK; bölüm anahtarı `occurred_at` | — |
+| `event_type` | `text` | ✗ | `~ '^[a-z_]+(\.[a-z_]+)+$'` | Ör. `auth.otp.failed`, `auth.refresh.reuse_detected`, `authz.denied`, `rate_limit.exceeded`, `admin.reauth.required`, `invite.join.rejected`, `idempotency.fingerprint_mismatch` |
+| `severity` | `text` | ✗ | `CHECK IN ('info','low','medium','high','critical')` | — |
+| `actor_kind`, `actor_id` | — | ✓ | — | — |
+| `subject_hmac` | `bytea` | ✓ | — | Ör. HMAC(e-posta); ham e-posta yok |
+| `peer_ip`, `declared_ip` | `inet` | ✓ | — | Kişisel veri; saklama 2 yıl (§15) |
+| `route`, `decision`, `reason_code` | `text` | ✓ | — | — |
+| `request_id`, `correlation_id` | `text` | ✓ | — | — |
+| `details` | `jsonb` | ✓ | — | Maskeli |
+
+##### `platform.outbox` (§12)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | Olay kimliği; zaman sıralı |
+| `aggregate_type` | `text` | ✗ | — | — | Ör. `trip` |
+| `aggregate_id` | `uuid` | ✗ | — | — | — |
+| `event_type` | `text` | ✗ | — | `~ '^[a-z_]+\.[a-z_]+$'` | Ör. `trip.decided` |
+| `event_version` | `smallint` | ✗ | `1` | — | Şema sürümü |
+| `payload` | `jsonb` | ✗ | — | — | Yalnız kimlikler ve durum alanları; kişisel veri yok |
+| `metadata` | `jsonb` | ✗ | — | — | `requestId`, `actorKind`, iz bağlamı |
+| `created_at`, `available_at` | `timestamptz` | ✗ | `now()` | — | Gecikmeli olay için `available_at` |
+| `published_at` | `timestamptz` | ✓ | — | — | — |
+| `publish_attempts` | `smallint` | ✗ | `0` | — | — |
+| `last_error` | `text` | ✓ | — | `≤ 500` | — |
+
+- İndeks: `(available_at, id) WHERE published_at IS NULL`.
+
+##### `platform.processed_event`
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `consumer` | `text` | ✗ | PK parçası | Ör. `notifications.trip_decided` |
+| `event_id` | `uuid` | ✗ | PK parçası | `outbox.id` |
+| `processed_at` | `timestamptz` | ✗ | — | 30 gün sonra silinir |
+
+##### `platform.state_transition_rule` (§4.6)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `entity` | `text` | ✗ | PK parçası | `trip`, `place`, `license`, `poll`, `transfer`, `member_merge_request`, `media`, `report`, `revision`, `prompt_version`, `ai_call_ledger` |
+| `from_state`, `to_state` | `text` | ✗ | PK parçası | PRD Ek A.3 ve §6.3 |
+| `note` | `text` | ✓ | — | — |
+
+##### `platform.feature_flag`, `platform.feature_flag_version`, `platform.setting`, `platform.setting_version` (PRD: FeatureFlag, Setting)
+
+| Tablo.Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `feature_flag.key` | `text` | ✗ | PK; `~ '^[a-z0-9_.]{3,60}$'` | ADM-09 AC1: `ai.enabled`, `ai.narration.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite` |
+| `.enabled` | `boolean` | ✗ | — | — |
+| `.description` | `text` | ✗ | — | — |
+| `.version` | `integer` | ✗ | — | — |
+| `.updated_by_admin_id`, `.updated_at`, `.reason` | — | ✗ | `reason` 10–500 | ADM-09 AC3 |
+| `feature_flag_version.(key, version)` | — | ✗ | PK; FK `feature_flag` | Her değişiklik bir satır; tek adımda önceki sürüme dönüş |
+| `.enabled`, `.changed_by_admin_id`, `.reason`, `.created_at` | — | ✗ | — | — |
+| `setting.key` | `text` | ✗ | PK | Ör. `ai.budget.user_daily`, `ai.budget.global_daily`, `rate_limit.*` |
+| `.value` | `jsonb` | ✗ | — | Şemaya göre doğrulanır (`value_schema`) |
+| `.value_schema` | `text` | ✗ | — | JSON şema kimliği |
+| `.version`, `.updated_by_admin_id`, `.updated_at`, `.reason` | — | ✗ | — | — |
+| `setting_version` | — | — | `feature_flag_version` ile aynı desen | — |
+
+##### `platform.retention_run` (imha kaydı)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `job` | `text` | ✗ | — | Ör. `retention.radar_search` |
+| `started_at`, `finished_at` | `timestamptz` | ✗/✓ | — | — |
+| `status` | `text` | ✗ | `CHECK IN ('running','ok','failed')` | — |
+| `rows_affected` | `bigint` | ✓ | — | — |
+| `details` | `jsonb` | ✓ | — | Kişisel veri yok |
+
+- En az 3 yıl saklanır (K-19, md. 7(3)).
+
+##### `platform.analytics_counter` (rızasız toplam sayaç)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `day` | `date` | ✗ | PK parçası | Europe/Istanbul günü |
+| `event_name` | `text` | ✗ | PK parçası; `~ '^[a-z_]{3,60}$'` | PRD olay sözlüğündeki ad (ör. `cost_estimate_viewed`) |
+| `dimension` | `text` | ✗ | PK parçası; varsayılan `''`; `≤ 40` | Tek düşük kardinaliteli boyut (ör. `basis=live`); kimlik yok |
+| `count` | `bigint` | ✗ | `>= 0` | `INSERT … ON CONFLICT DO UPDATE SET count = count + 1` |
+
+- Kullanıcıya, plana ya da cihaza bağlanmaz (PRD §13: "Rıza yoksa yalnız sunucu tarafında, kullanıcıya bağlanmayan toplam sayaçlar").
+
+### Açık soru
+
+- Misafirin isteğe bağlı e-postası (`trip_member.guest_email_normalized`) düz metin tutuluyor; şifreleme gerekli mi, yoksa erişim kısıtı ve plan silinince silme yeterli mi? **[HUKUK-UZMAN]** (S-05)
+- `catalog.license.holder_name` gerçek kişi adı olabilir; doğrulama kanıtı için tutulması ve süresi **[HUKUK-UZMAN]**.
+- Refresh token ailesinin mutlak ömrü (ör. 90 gün) PRD'de yok; [40-architecture.md](40-architecture.md) ile birlikte belirlenmeli.
+- `radar.plan_share` saklama süresi (90 gün varsayıldı) PRD'de yok.
+
+---
+## 4. İş kurallarının veritabanında zorlanması (AZ-02 ikinci bariyer)
+
+### Doğrulanmış
+
+- AZ-02 (P0) "Veri katmanında ikinci bariyer": tenant'ı sorgu ve ilişkilerde zorla; çapraz-tenant ilişkiyi veri kısıtlarıyla önle (red-team kataloğu, erişim: 11.12.2026).
+- BUS-01 (P0) durum makinesi ve görevler ayrılığı; BUS-02 (P0) kontrol ile güncellemeyi aynı transaction'da yürüt, iyimser sürüm, satır kilidi ve unique kısıt kullan (red-team kataloğu, erişim: 11.12.2026).
+- Kısıt trigger'ları yalnız `AFTER ROW` olabilir; `DEFERRABLE INITIALLY DEFERRED` tanımlanınca transaction sonunda çalışır; `SET CONSTRAINTS` ile zamanlaması değiştirilebilir. `WHEN` koşulu ertelenmez, satır işleminden hemen sonra değerlendirilir (K-04).
+- CHECK başka tabloya ya da satıra bakamaz (K-05). Bu yüzden tablolar arası kurallar trigger, bileşik FK ya da görünümle zorlanır.
+- PRD kuralları: İL-01 (belgesiz konaklama hiçbir yüzeyde yok, veritabanında da zorlanır), ADM-02 AC3 (`approved_by <> submitted_by`), GRP-06 AC2 (oy tekilliği), LED-01 AC2 (tutar bölüşümünde toplam = tutar), LED-02 AC1 (toplam net = 0), §6.3 (geçiş kuralları), ACC-04 AC1 (misafir kaydı tek hesaba) ([30-prd.md](30-prd.md)).
+
+### Varsayım
+
+- Uygulama katmanı birincil savunmadır (AZ-01: izin + kapsam + nesne + durum birlikte). Veritabanı kuralları ikinci bariyerdir: uygulamadaki bir hatanın, el ile yapılan bir SQL düzeltmesinin ya da yarış koşulunun tutarsız veri üretmesini engeller.
+- Trigger'lar küçük ve deterministik tutulursa pilot ölçeğinde performans etkisi ihmal edilebilir. Ölçülmedi.
+
+### Öneri
+
+#### 4.1 Yayımlanmış konaklamanın doğrulanmış ve süresi geçmemiş belgesi (İL-01)
+
+**Sorun:** Kural iki tabloya (`place`, `license`) ve **zamana** bağlı. Belge 180. günde kendiliğinden geçersizleşir; hiçbir trigger "zaman geçti" olayıyla tetiklenmez.
+
+| Seçenek | Ne yakalar | Ne kaçırır | Karar |
+| --- | --- | --- | --- |
+| CHECK | Hiçbir şey (başka tabloya bakamaz; K-05) | — | Hayır |
+| Ertelenmiş kısıt trigger'ı (`place` ve `license` üzerinde) | Yazma anında belgesiz yayın, belge düşürülürken yayında kalma | Zamanın geçmesi | **Evet (katman 1)** |
+| Yayın görünümü (`v_published_place`, `expires_at > now()`) + `app_api`'ye yalnız görünüm yetkisi | Okuma anında süresi geçmiş belge; iş gecikse bile | Yazma tutarsızlığı | **Evet (katman 2)** |
+| Saatlik süpürme işi | Süresi geçen belgeyi `expired`, tesisi `suspended` yapar; olay üretir | İş çalışmazsa gecikme (katman 2 kapatır) | **Evet (katman 3)** |
+
+**Katman 1: ertelenmiş kısıt trigger'ı**
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE FUNCTION catalog.assert_place_publishable(p_place_id uuid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE v_category text; v_status text;
+BEGIN
+  SELECT category, status INTO v_category, v_status FROM catalog.place WHERE id = p_place_id;
+  IF NOT FOUND OR v_status <> 'published' OR v_category <> 'accommodation' THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (
+      SELECT 1 FROM catalog.license l
+      WHERE l.place_id = p_place_id
+        AND l.superseded_at IS NULL
+        AND l.verification_status = 'verified'
+        AND l.expires_at > now()) THEN
+    RAISE EXCEPTION 'place % cannot be published without a valid verified license', p_place_id
+      USING ERRCODE = '23514', CONSTRAINT = 'place_publishable_license_ck';
+  END IF;
+END $$;
+
+CREATE FUNCTION catalog.trg_place_publishable() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'place' THEN
+    PERFORM catalog.assert_place_publishable(NEW.id);
+  ELSE  -- license
+    PERFORM catalog.assert_place_publishable(coalesce(NEW.place_id, OLD.place_id));
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER place_publishable
+  AFTER INSERT OR UPDATE OF status, category ON catalog.place
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION catalog.trg_place_publishable();
+
+CREATE CONSTRAINT TRIGGER license_keeps_place_publishable
+  AFTER INSERT OR UPDATE OR DELETE ON catalog.license
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION catalog.trg_place_publishable();
+```
+
+- Ertelenmiş olması, aynı transaction'da önce belgeyi doğrulayıp sonra tesisi yayınlamaya (ya da ters sırayla belgeyi yenilemeye) izin verir.
+- Süpürme işi belgeyi `expired` yaparken tesisi aynı transaction'da `suspended` yapmak **zorunda** kalır; aksi halde commit düşer. Bu, "belge düştü ama tesis yayında kaldı" durumunu yapısal olarak imkânsız kılar.
+- Hata kodu `23514` (check_violation) API'de `422`'ye eşlenir.
+
+**Katman 2: yayın görünümü**
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE VIEW catalog.v_published_place WITH (security_barrier = true) AS
+SELECT p.id, p.region_id, p.district_id, p.category, p.subtype, p.name, p.slug, p.description,
+       p.location, p.pet_allowed, p.pet_max_count, p.pet_max_weight_kg, p.pet_fee_kurus,
+       p.pet_fee_basis, p.pet_policy_observed_at, p.capacity_total, p.water_body,
+       p.distance_to_water_m, p.published_at, p.version,
+       l.license_type, l.license_number, l.verified_at AS license_verified_at
+FROM catalog.place p
+LEFT JOIN catalog.license l
+       ON l.place_id = p.id AND l.superseded_at IS NULL
+WHERE p.status = 'published'
+  AND (p.category <> 'accommodation'
+       OR (l.verification_status = 'verified' AND l.expires_at > now()));
+```
+
+- `app_api` rolü `catalog.place` ve `catalog.license` tablolarını **göremez**; yalnız bu görünümü ve kardeş görünümleri okur (§16). Radar aday sorgusu, tesis sayfası, harita, paylaşım kartı ve plan seçeneği ekleme bu görünümden geçer. Böylece PRD §4.2 adım 1'deki "iki kez uygulanır" şartı (sorgu katmanı + veritabanı görünümü) sağlanır.
+- `holder_name`, `evidence_media_id`, admin kimlikleri görünümde yok (API-02).
+
+**Katman 3: süpürme işi** (`worker`, saatlik; §15)
+
+1. `SELECT … FROM catalog.license WHERE verification_status = 'verified' AND superseded_at IS NULL AND expires_at <= now() FOR UPDATE SKIP LOCKED LIMIT 100`.
+2. Her satır için aynı transaction'da: tesis `published` ise `status = 'suspended'`, `suspension_reason = 'license_expired'`; belge `verification_status = 'expired'`; `platform.outbox`'a `license.expired` ve `place.unpublished`; `platform.audit_log`'a `actor_kind = 'worker'`.
+3. 150. gün için ayrı adım: `next_due_at <= now()` ve açık görev yoksa `catalog.freshness_task` (`field = 'license'`) açılır; `license.expiring` olayı.
+
+**Sürekli koruma metriği:** "Belge no'su doğrulanmamış yayınlanmış konaklama sayısı: 0" (PRD §13). Saatlik bütünlük sorgusu, görünüm dışında kalan ama `status = 'published'` olan konaklama sayısını ölçer; 0 değilse alarm (LOG-01).
+
+#### 4.2 `approved_by <> submitted_by` (dört göz)
+
+| Yer | Kısıt | Not |
+| --- | --- | --- |
+| `catalog.revision` | `CHECK (approved_by IS NULL OR approved_by <> submitted_by)`; `rejected_by` için aynı | ADM-02 AC3 |
+| `catalog.license` | `CHECK (verified_by_admin_id IS NULL OR verified_by_admin_id <> submitted_by_admin_id)` | Belgeyi giren doğrulayamaz |
+| `identity.admin_role_change_request` | Onaylayan ≠ isteyen ve ≠ hedef; kendine rol verme yok | AZ-05 |
+| `radar.ranking_version`, `outbound.allowed_domain` | Onaylayan ≠ oluşturan (öneri) | Sıralama ve yönlendirme hedefi kritik |
+
+- CHECK yalnız kimlik eşitsizliğini garanti eder. "Onaylayan `ops_verifier` rolüne sahip mi?" sorusu uygulamada kontrol edilir (AZ-01). Kişi başına tek admin hesabı (`UNIQUE (idp_issuer, idp_subject)`) ve paylaşılan hesap yasağı bu CHECK'in anlamlı olmasının ön koşuludur.
+- Onay, gönderilen sürümü onaylar: onay transaction'ı konu satırını `FOR UPDATE` kilitler, `version = revision.base_version` değilse revizyonu `stale` yapar ve `409` döner (ADM-02 AC4).
+
+#### 4.3 Oy tekilliği (GRP-06 AC2, GRP-07 AC3)
+
+- `PRIMARY KEY (option_id, member_id)`: bir üye bir seçeneğe tek oy.
+- `UNIQUE (poll_id, member_id, plan_rank)` + `CHECK (plan_rank BETWEEN 1 AND 3)`: plan oylamasında her sıra bir kez, en fazla 3 seçenek.
+- Bileşik FK'ler: seçenek aynı oylamadan, üye aynı plandan, oylama aynı plandan; oy türü oylama türüyle aynı (§3.6 `trips.vote` DDL'i).
+- Oy değişikliği `INSERT … ON CONFLICT (option_id, member_id) DO UPDATE` ile yapılır; çift tıklama ya da iki sekme tek satır üretir (BUS-02).
+- Kapalı oylamaya ya da `planning` dışındaki plana oy: `BEFORE INSERT OR UPDATE` trigger'ı `poll.status = 'open'` ve `trip.status = 'planning'` koşulunu `FOR SHARE` kilidiyle kontrol eder. Karar kilitleme `poll` satırlarını `FOR UPDATE` kilitlediği için yarış kapanır (§10).
+
+#### 4.4 Harcama payları toplamı = tutar (LED-01 AC2)
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE FUNCTION ledger.assert_expense_balanced(p_expense_id uuid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE v_amount bigint; v_deleted timestamptz; v_split text;
+        v_sum bigint; v_cnt int; v_bad_weight int;
+BEGIN
+  SELECT amount_kurus, deleted_at, split_type INTO v_amount, v_deleted, v_split
+  FROM ledger.expense WHERE id = p_expense_id;
+  IF NOT FOUND OR v_deleted IS NOT NULL THEN RETURN; END IF;
+
+  SELECT coalesce(sum(amount_kurus), 0), count(*),
+         count(*) FILTER (WHERE (v_split = 'shares') <> (weight IS NOT NULL))
+    INTO v_sum, v_cnt, v_bad_weight
+  FROM ledger.expense_share WHERE expense_id = p_expense_id;
+
+  IF v_cnt = 0 OR v_sum <> v_amount OR v_bad_weight > 0 THEN
+    RAISE EXCEPTION 'expense % unbalanced: shares=% amount=% count=%', p_expense_id, v_sum, v_amount, v_cnt
+      USING ERRCODE = '23514', CONSTRAINT = 'expense_shares_balanced_ck';
+  END IF;
+END $$;
+
+CREATE FUNCTION ledger.trg_expense_balanced() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'expense' THEN
+    PERFORM ledger.assert_expense_balanced(NEW.id);
+  ELSE
+    PERFORM ledger.assert_expense_balanced(coalesce(NEW.expense_id, OLD.expense_id));
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER expense_balanced
+  AFTER INSERT OR UPDATE OF amount_kurus, split_type, deleted_at ON ledger.expense
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION ledger.trg_expense_balanced();
+
+CREATE CONSTRAINT TRIGGER expense_share_balanced
+  AFTER INSERT OR UPDATE OR DELETE ON ledger.expense_share
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION ledger.trg_expense_balanced();
+```
+
+- Ertelenmiş olması, harcama satırı ve pay satırlarının aynı transaction'da sırayla yazılmasına izin verir; kontrol commit anında bir kez anlam kazanır.
+- **Eşzamanlılık kuralı:** Pay değiştiren her işlem harcama satırını da günceller (`version = version + 1`). Böylece iki eşzamanlı düzenleme aynı satır kilidinde sıraya girer; biri `409` alır.
+- `exact` türünde istemcinin verdiği tutarların toplamı farklıysa uygulama `422` döner (LED-01 AC2); trigger aynı durumu ikinci kez yakalar.
+
+#### 4.5 Toplam net = 0 (LED-02 AC1)
+
+- Bir planda Σ net = Σ ödenen − Σ pay + Σ gönderilen − Σ alınan. Her harcamada Σ pay = tutar (§4.4) olduğundan ilk iki terim birbirini götürür. Her onaylı transfer bir üyeye +a, diğerine −a yazdığından son iki terim de birbirini götürür. **Bu yüzden toplam net = 0, §4.4 kısıtının matematiksel sonucudur; ayrı trigger gerekmez.**
+- Yine de doğrulanır (NFR-16):
+  - Özellik tabanlı testler: rastgele harcama, pay ve transfer dizileri için `SELECT sum(net_kurus) FROM ledger.v_member_net WHERE trip_id = $1` = 0.
+  - Gece bütünlük işi: bütün planlarda aynı sorgu; sıfır olmayan plan varsa `security_event` (`ledger.invariant.violated`, `high`) ve alarm.
+- Birleştirme (§10) ve üye çıkarma `v_member_net`'i bozmaz: ayrılan üyenin satırları "Ayrılan üye" adıyla kalır (GRP-14 AC3).
+
+#### 4.6 Durum geçiş kuralları: trigger mı, uygulama mı?
+
+| Soru | Uygulama | Veritabanı | Karar |
+| --- | --- | --- | --- |
+| Geçiş çifti (`from → to`) geçerli mi? | Evet | Evet: `BEFORE UPDATE` trigger'ı + `platform.state_transition_rule` | **İkisi de** (ucuz ikinci bariyer) |
+| Kim yapabilir (rol)? | Evet | Hayır (aktör bağlamı veritabanında güvenilir değil) | Uygulama |
+| Koşul (ör. tarih ve plan seçilmiş, bitiş + 24 saat) | Evet | Kısmen: `CHECK (status NOT IN ('decided',…) OR current_decision_id IS NOT NULL)` | Uygulama + yapısal CHECK |
+| Yan etkiler (oylamaları kapat, maliyeti sabitle, bildirim) | Evet, aynı transaction'da | Outbox satırı aynı transaction'da | Uygulama |
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE FUNCTION platform.enforce_transition() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v_entity text := TG_ARGV[0]; v_col text := TG_ARGV[1];
+        v_old text := to_jsonb(OLD) ->> v_col; v_new text := to_jsonb(NEW) ->> v_col;
+BEGIN
+  IF v_old IS DISTINCT FROM v_new AND NOT EXISTS (
+       SELECT 1 FROM platform.state_transition_rule r
+       WHERE r.entity = v_entity AND r.from_state = v_old AND r.to_state = v_new) THEN
+    RAISE EXCEPTION 'illegal % transition % -> %', v_entity, v_old, v_new
+      USING ERRCODE = '23514', CONSTRAINT = v_entity || '_transition_ck';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER trip_status_guard BEFORE UPDATE OF status ON trips.trip
+  FOR EACH ROW EXECUTE FUNCTION platform.enforce_transition('trip', 'status');
+CREATE TRIGGER license_status_guard BEFORE UPDATE OF verification_status ON catalog.license
+  FOR EACH ROW EXECUTE FUNCTION platform.enforce_transition('license', 'verification_status');
+```
+
+**Seed edilen geçişler (PRD Ek A.3, §6.3):**
+
+| Varlık | Geçişler |
+| --- | --- |
+| `trip` | draft→planning, planning→decided, decided→planning, decided→completed, completed→archived, draft→cancelled, planning→cancelled, decided→cancelled |
+| `place` | draft→in_review, in_review→draft, in_review→published, published→suspended, suspended→published, published→archived, suspended→archived |
+| `license` | unverified→verified, unverified→invalid, verified→expired, verified→invalid, expired→verified, invalid→verified |
+| `poll` | open→closed |
+| `transfer` | marked_sent→confirmed, marked_sent→disputed, marked_sent→cancelled, disputed→marked_sent, disputed→cancelled (PRD Ek A.2; `confirmed` ve `cancelled` son durum) |
+| `member_merge_request` | pending→accepted, pending→rejected, pending→cancelled, pending→expired |
+| `prompt_version` | draft→active, active→retired, retired→active ([42-ai-architecture.md](42-ai-architecture.md) §15) |
+| `ai_call_ledger` | reserved→ok, reserved→error, reserved→timeout, reserved→rejected_output, reserved→unknown ([42-ai-architecture.md](42-ai-architecture.md) §10) |
+| `media` | pending→clean, pending→rejected |
+| `report` | open→in_progress, in_progress→resolved, in_progress→rejected, open→resolved, open→rejected |
+| `revision` | draft→submitted, draft→withdrawn, submitted→approved, submitted→rejected, submitted→withdrawn, submitted→stale, approved→applied |
+
+- `transfer` geçişleri PRD Ek A.2'deki güncel listeden alındı (11.12.2026). Ek A.3 tablosu `disputed → cancelled` geçişini henüz göstermiyor; çelişkide Ek A.2 esas alındı.
+- `report` için PRD `open → in_progress → resolved | rejected` diyor; kuyrukta doğrudan kapatma (ör. yinelenen bildirim) için `open → resolved | rejected` eklendi (§19 sapma).
+- `trip_status_transition` tablosu her geçişi kaydeder; `decided → planning` için gerekçe uygulamada zorunlu.
+
+#### 4.7 Misafir üyenin tek hesaba bağlanması (ACC-04 AC1) ve organizatör tekliği
+
+- **Koşullu bağlama:** `UPDATE trips.trip_member SET user_id = $u, role = 'member', guest_email_normalized = NULL, version = version + 1 WHERE id = $m AND user_id IS NULL AND removed_at IS NULL RETURNING id`. 0 satır → zaten bağlanmış ya da çıkarılmış → `409`.
+- **Değişmezlik trigger'ı:** `user_id` bir kez dolunca yalnız anonimleştirmede NULL'a dönebilir; başka bir değere geçemez.
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE FUNCTION trips.guard_member_binding() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.user_id IS NOT NULL AND NEW.user_id IS DISTINCT FROM OLD.user_id
+     AND NOT (NEW.user_id IS NULL AND NEW.anonymized_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'trip_member % is already bound to an account', OLD.id
+      USING ERRCODE = '23514', CONSTRAINT = 'trip_member_binding_ck';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trip_member_binding_guard BEFORE UPDATE OF user_id ON trips.trip_member
+  FOR EACH ROW EXECUTE FUNCTION trips.guard_member_binding();
+```
+
+- **Aynı hesap aynı planda iki kez:** `UNIQUE (trip_id, user_id) WHERE user_id IS NOT NULL AND removed_at IS NULL`. Hesap zaten üyeyse bağlama `23505` verir; uygulama birleştirme akışına (§10) yönlendirir.
+- **Tek organizatör:** `EXCLUDE USING btree (trip_id WITH =) WHERE (role = 'organizer' AND removed_at IS NULL) DEFERRABLE INITIALLY DEFERRED`. Sahiplik devri iki satırı tek transaction'da günceller; ara durum commit'te kontrol edilir. "En az bir organizatör" kuralı, `trip_member` üzerinde `role` ve `removed_at` değişiminde çalışan ertelenmiş kısıt trigger'ıyla (silinmemiş plan için) korunur.
+- **Misafire sahiplik devri yok** (GRP-14 AC2): `CHECK (role <> 'organizer' OR user_id IS NOT NULL OR anonymized_at IS NOT NULL)`.
+
+#### 4.8 Diğer veritabanı kuralları (özet)
+
+| Kural | Mekanizma |
+| --- | --- |
+| Davet kullanım sınırı (GRP-02 AC2) | `CHECK (use_count <= max_uses)` + koşullu `UPDATE` (§10) |
+| Plan üye sınırı 30 (GRP-02 AC4) | `CHECK (active_member_count <= max_members)` + koşullu `UPDATE` |
+| Ortak organizatör ≤ 3 (GRP-14 AC1) | `CHECK (co_organizer_count <= 3)` + koşullu `UPDATE` |
+| Karar anı maliyeti değişmez | `trips.cost_estimate` üzerinde her `UPDATE`'i reddeden trigger + `app_api`'de `UPDATE`/`DELETE` yetkisi yok |
+| Karar ve seçenek aynı plandan | Bileşik FK'ler (`trip_decision`) |
+| Belge yalnız konaklamada, ünite yalnız konaklamada, deneyim yalnız aktivitede | `(place_id, place_category)` bileşik FK + sabit CHECK |
+| Affiliate bağlantıda ifşa ve partner zorunlu, hedef izinli alan adında | `outbound_link` CHECK'leri + `allowed_domain` FK |
+| Hak kaydı olmayan fotoğraf temiz sayılmaz | `media.media` CHECK |
+| Konum hücresi gerçekten H3 r8 | Bit düzeni CHECK'i (§6) |
+| Ekle-yalnız tablolar | Rol yetkisi: `UPDATE`/`DELETE` yok (§16) |
+
+### Açık soru
+
+- Kısıt trigger'larının toplu veri girişinde (ör. pilot başlangıcında 100+ tesis) performansı ölçülmedi; gerekirse yükleme `SET CONSTRAINTS ALL DEFERRED` ile tek transaction'da yapılır.
+- "En az bir organizatör" kuralının, organizatörün hesabını sildiği ve kayıtlı üye kalmadığı durumda (PRD §6.5: plan 30 gün sonra silinir) istisnası nasıl modellenmeli? Öneri: plan `purge_after` dolu ve organizatörsüz kalabilir; trigger bu durumda kontrolü atlar.
+
+---
+
+## 5. Satır düzeyi güvenlik (RLS) değerlendirmesi
+
+### Doğrulanmış
+
+- RLS açılınca bütün normal okuma ve yazma bir politikayla izinli olmalı; politika yoksa varsayılan **reddet** uygulanır. Tablo sahibi normalde RLS'i atlar (`FORCE ROW LEVEL SECURITY` ile tabi olabilir); süper kullanıcı ve `BYPASSRLS` rolleri her zaman atlar (K-03).
+- `WITH CHECK` belirtilmezse `USING` ifadesi yazma için de kullanılır; politika filtresi satırları sessizce düşürür, `WITH CHECK` ihlali hata verir (K-03).
+- Benzersizlik, birincil anahtar ve yabancı anahtar kontrolleri RLS'i her zaman atlar; bu, bir "örtülü kanal" yaratabilir (K-03).
+- Politikada başka tabloya bakan alt sorgular yarış koşulu ve bilgi sızıntısı riski taşır (K-03).
+- `set_config(ad, değer, true)` değeri yalnız mevcut transaction boyunca uygular (K-10).
+- PgBouncer transaction havuzunda `SET/RESET`, `LISTEN`, SQL düzeyinde `PREPARE` ve oturum düzeyi advisory lock desteklenmez (K-15).
+- AZ-02 kartı: RLS seçilirse çalışma zamanı rolü sahip, süper kullanıcı ya da `BYPASSRLS` olmamalı; bağlam havuzda işlem bazında kurulmalı ve temizlenmeli; testte havuzda art arda A/B istekleri denenmeli (red-team kataloğu, erişim: 11.12.2026).
+
+### Varsayım
+
+- Kod hatası nedeniyle bir sorgudan `trip_id` filtresinin düşmesi, grup verisinde en olası sızıntı yolu. Misafir oturumu güvenilmeyen aktör olduğundan bu risk yüksek etkili.
+- PgBouncer belgesi `SET LOCAL`/`set_config(..., true)`'yu ayrıca anmıyor (K-15). İşlem içi ayar işlem sonunda sıfırlandığı için transaction havuzuyla uyumlu olduğu varsayıldı; havuz regresyon testiyle doğrulanmalı.
+
+### Öneri
+
+#### 5.1 Artı ve eksiler
+
+| Artı | Eksi |
+| --- | --- |
+| Unutulan `WHERE trip_id = …` başka planın verisini döndürmez (fail-closed) | Her istek bir transaction içinde çalışmalı (bağlam işlem ömürlü) |
+| AZ-02'nin "veri katmanında ikinci bariyer" şartını doğrudan karşılar | Politikalar test edilmezse sessiz filtreleme hata ayıklamayı zorlaştırır |
+| Worker ve admin için ayrı, açık politikalar zorunlu hale gelir (BUS-05) | Oluşturma ve katılım akışlarında "henüz üye değilim" durumu için dar istisna gerekir |
+| Misafir oturumu teknik olarak tek plana kilitlenir | Bileşik FK ve benzersizlik kontrolleri RLS'i atlar (K-03); FK hata mesajı varlık sızdırabilir |
+| — | Küçük bir performans maliyeti (politika başına bir `InitPlan`) |
+
+#### 5.2 Karar
+
+**RLS kullanılır**, ama dar kapsamda:
+
+- **Kapsam:** `trips` ve `ledger` şemalarının bütün tabloları; `notifications.notification` (alıcı kapsamı); `identity.session`, `identity.saved_origin`, `ledger.payout_info` (kullanıcı kapsamı).
+- **Uygulandığı rol:** Yalnız `app_api` için kısıtlayıcı politika. `app_worker` ve `app_admin` için açık, ayrı politikalar (`USING (true)`), ama bu roller zaten yalnız gerektiği tablolara erişir (§16). Hiçbir uygulama rolü sahip, süper kullanıcı ya da `BYPASSRLS` değildir. Tabloların sahibi `migrator`; uygulama `migrator` ile bağlanmaz.
+- **Katalog için RLS yok:** Katalogda tenant yok; `app_api`'nin yalnız yayın görünümlerini okuması (§4.1) daha basit ve yeterli.
+
+#### 5.3 Bağlam ve politika deseni
+
+İstek başında, aynı transaction içinde:
+
+```sql
+-- Örnek (açıklama amaçlı): her istek BEGIN ... COMMIT içinde
+BEGIN;
+SELECT set_config('app.actor_kind',      'guest',                                  true),
+       set_config('app.user_id',         '',                                       true),
+       set_config('app.guest_member_id', '0193b7e2-…',                             true),
+       set_config('app.request_id',      'req_…',                                  true);
+-- … istek sorguları …
+COMMIT;  -- bağlam burada kendiliğinden düşer
+```
+
+```sql
+-- Örnek (açıklama amaçlı): aktörün üye olduğu planlar
+CREATE FUNCTION trips.actor_trip_ids() RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, trips, pg_temp AS $$
+  SELECT coalesce(array_agg(m.trip_id), '{}')
+  FROM trips.trip_member m
+  WHERE m.removed_at IS NULL
+    AND (
+      (current_setting('app.actor_kind', true) = 'user'
+        AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid)
+      OR
+      (current_setting('app.actor_kind', true) = 'guest'
+        AND m.id = nullif(current_setting('app.guest_member_id', true), '')::uuid));
+$$;
+REVOKE ALL ON FUNCTION trips.actor_trip_ids() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION trips.actor_trip_ids() TO app_api;
+
+ALTER TABLE trips.poll ENABLE ROW LEVEL SECURITY;
+CREATE POLICY poll_member_scope ON trips.poll FOR ALL TO app_api
+  USING      (trip_id = ANY ((SELECT trips.actor_trip_ids())))
+  WITH CHECK (trip_id = ANY ((SELECT trips.actor_trip_ids())));
+```
+
+- Fonksiyon `(SELECT …)` içine sarılır; böylece satır başına değil sorgu başına bir kez değerlendirilir.
+- Fonksiyonun sahibi `migrator`'dır ve `trip_member` üzerinde RLS'i (sahip olarak) atlar; `FORCE ROW LEVEL SECURITY` kullanılmaz, çünkü özyinelemeli politika yaratır. Uygulama rolleri sahip olmadığı için politikaya tabidir.
+- Bağlam yoksa `current_setting(..., true)` NULL döner, fonksiyon boş dizi döner, hiçbir satır görünmez (fail-closed).
+
+#### 5.4 Dar istisnalar
+
+| Akış | Sorun | Çözüm |
+| --- | --- | --- |
+| Grup planı oluşturma (`POST /v1/trips`) | Aktör henüz üye değil | `app.creating_trip_id` bağlamı: `trip` ve ilk `trip_member` (organizatör) `INSERT` politikası yalnız bu kimliğe izin verir; değer uygulamanın ürettiği yeni UUID'dir |
+| Davete katılma (`POST /v1/invites/{token}/join`) | Aktör üye değil | Uygulama token'ı doğrular, sayaç artışını yapar, sonra `app.join_trip_id` kurar; `trip_member` `INSERT` politikası yalnız bu plana ve `role IN ('guest','member')` için izin verir |
+| Davet önizleme (`GET /v1/invites/{token}`) | Üye olmayan okur | `SECURITY DEFINER` fonksiyon `trips.invite_preview(token_hash)`: yalnız başlık, tarih aralığı, bölge adı ve "dolu mu" döner (GRP-02 AC5) |
+| Kullanıcının planları (`GET /v1/trips`) | Çoklu plan | Normal politika; `actor_trip_ids()` birden çok plan döner |
+
+- Bu istisna bağlamları "uygulamaya güven" demektir. RLS'in amacı ele geçirilmiş bir uygulamaya karşı değil, uygulamadaki **hataya** karşı ikinci bariyerdir.
+
+#### 5.5 Varlık sızdırmama ve örtülü kanal
+
+- Başka planın kaynağına erişim RLS ile boş sonuç verir; API bunu `404`'e eşler (PRD §6.2, AZ-04).
+- Bileşik FK ihlali (ör. başka planın üyesine pay yazma) `23503` döner; API bunu da `404` (ya da alan hatalı `422`) olarak döndürür, kısıt adını ve değerleri yanıtta göstermez (K-03 örtülü kanal notu).
+
+#### 5.6 Testler (Doğrulanacak)
+
+| Test | Kontrol |
+| --- | --- |
+| Filtresiz `SELECT * FROM trips.expense`… `app_api` ile, bağlamsız | Sıfır satır (AZ-02) |
+| Havuzda aynı bağlantıda art arda A kullanıcısı, sonra B kullanıcısı | B, A'nın planını göremez (AZ-02 test şartı) |
+| Misafir bağlamıyla başka planın `poll_id`'sine oy | `WITH CHECK` hatası → `404` |
+| Bağlam kurulmadan autocommit sorgu | Sıfır satır; uygulama transaction sarmalayıcısı zorunlu |
+| `app_api` rolünün özellikleri | `rolsuper = false`, `rolbypassrls = false`, hiçbir tablonun sahibi değil (DAT-04) |
+| Üye çıkarıldıktan sonra aynı oturumla istek | Sıfır satır (SES-04) |
+
+### Açık soru
+
+- ORM seçimi ([40-architecture.md](40-architecture.md)) her isteği transaction'a sarmayı ve `set_config` çağrısını kolay yapıyor mu? Yapmıyorsa RLS'in maliyeti artar; alternatif, yalnız `ledger` ve oy tabloları için RLS.
+- Admin destek görünümü (`app_admin`) için plan bazlı "gerekçeli maskesiz erişim" (ADM-08 AC1) RLS ile mi, yoksa yalnız uygulama + denetim kaydıyla mı yapılmalı? Öneri: uygulama + denetim kaydı; `app_admin` yalnız maskeli görünümleri okur.
+
+---
+
+## 6. Coğrafi veri
+
+### Doğrulanmış
+
+- **PostGIS geography:** SRID verilmezse 4326 (WGS84) kabul edilir; ölçüm fonksiyonları metre birimiyle çalışır; mesafe ve alan varsayılan olarak sferoid üzerinde hesaplanır. Geography'de fonksiyon sayısı geometry'den az ve CPU maliyeti daha yüksek; küçük alanlarda uygun projeksiyonlu geometry daha hızlı. Geography sütununda GiST indeksi küre tabanlı indeks oluşturur (K-11).
+- **H3 çözünürlük 8:** ortalama altıgen alanı 0,737327598 km², ortalama kenar uzunluğu 0,531414010 km; çözünürlük 7'de 5,16 km², 9'da 0,105 km² (K-13).
+- **H3 bit düzeni:** 64 bitlik indeksin en yüksek biti ayrılmış ve 0; ardından 4 bit mod (hücre için 1), 3 bit ayrılmış, 4 bit çözünürlük (bit 55–52), 7 bit taban hücre, 45 bit rakam (K-13). En yüksek bit 0 olduğu için değer işaretli `bigint`'e pozitif olarak sığar.
+- **Lisanslar:** H3 çekirdek kütüphanesi Apache 2.0 (K-13). h3-pg eklentisi Apache 2.0; depo `zachasme/h3-pg`'den `postgis/h3-pg`'ye taşındı ve eski depo arşivlendi; CI şu an Linux'ta PostgreSQL 14–19'u test ediyor; PGXN ve Debian/Ubuntu (`postgresql-16-h3`) ile RHEL türevleri (`h3-pg_16`) paketleri var (K-12).
+- **h3-pg API:** `h3index` tipi "herhangi bir H3 nesnesini temsil eden işaretsiz 64 bit tam sayı"; `h3_latlng_to_cell(geometry|geography, resolution)` ve `h3_cell_to_geography(h3index)` gibi PostGIS fonksiyonları `h3_postgis` uzantısında; B-tree eşitlik desteği var, SP-GiST ve GiST operatör sınıfları **deneysel** (K-12).
+- **PRD:** Çıkış noktası yaklaşık 1 km'ye yuvarlanır, ham koordinat saklanmaz (İL-10, RAD-02 AC2); sürüş süresi önbelleği (ızgara hücresi, tesis) çifti için 7 gün; hava önbelleği yaklaşık 0,1° ızgarada 3 saat ([30-prd.md](30-prd.md) §4.2, §4.6).
+- **Lisans ayrımı:** OSM verisi tesis veritabanıyla birleştirilmemeli (share-alike riski); Overture'ın Places dışındaki temaları (Divisions dahil) ODbL ([10-api-feasibility.md](10-api-feasibility.md) B2.5, B7; PRD İL-11).
+
+### Varsayım
+
+- Çözünürlük 8 hücresinin merkezine en uzak nokta yaklaşık bir kenar uzunluğu (≈ 0,53 km) kadardır; bu, "yaklaşık 1 km'ye yuvarlama" hedefiyle uyumlu. İstanbul yoğunluğunda bir hücre binlerce kişiyi kapsar.
+- Pilot ölçeğinde (birkaç yüz tesis) geography üzerinde `ST_DWithin` + GiST performans sorunu yaratmaz.
+
+### Öneri
+
+#### 6.1 Tipler ve indeksler
+
+| Veri | Tip | İndeks | Not |
+| --- | --- | --- | --- |
+| Tesis konumu (`catalog.place.location`) | `geography(Point,4326)` | `GIST (location) WHERE status = 'published'` | Paylaşılan karar |
+| Pilot bölge sınırı (`catalog.region.boundary`) | `geography(MultiPolygon,4326)` | `GIST (boundary)` | Operasyon ekibi çizer; kendi verimiz |
+| İlçe merkezi ve sınırı (`geo.district`) | `geography(Point/MultiPolygon,4326)` | `GIST (boundary)`; `GIN (name_search gin_trgm_ops)` | Sınır kaynağı Açık soru |
+| Hücre merkezi (`geo.grid_cell.center`) | `geography(Point,4326)` | — (PK `cell_id`) | Rotalama başlangıcı |
+| İsokron (`geo.isochrone_cache.polygon`) | `geography(MultiPolygon,4326)` | — | Yalnız gösterim |
+| Kullanıcı konumu | **Saklanmaz**; yalnız `bigint` H3 hücresi | B-tree | İL-10 |
+
+#### 6.2 H3'ün Postgres'te tutulması
+
+| Seçenek | Artı | Eksi | Karar |
+| --- | --- | --- | --- |
+| h3-pg eklentisi, `h3index` tipi | SQL içinde hücre hesabı, sınır ve poligon dönüşümü | Barındırma sağlayıcısında bulunmayabilir; GiST/SP-GiST desteği deneysel (K-12); eklenti sürüm yükseltmesi migration'a bağımlılık ekler | Opsiyonel (analiz ve admin araçları) |
+| **Uygulamada hesap, `bigint` saklama** | Her Postgres'te çalışır; H3 çekirdek kütüphanesi Apache 2.0 (K-13); sorgular yalnız eşitlik kullanır | Hücre sınırı gerekirse uygulama hesaplar | **Evet** |
+
+- **Hesap:** API, gelen koordinatı (pin ya da cihaz konumu) H3 çözünürlük 8 hücresine çevirir, ham koordinatı belleğe bile kaydetmeden atar; yanıtta hücre merkezini "yuvarlanmış nokta" olarak döner (RAD-02 AC2).
+- **Doğrulama CHECK'i:** `((cell >> 59) & 15) = 1` (mod = hücre) ve `((cell >> 52) & 15) = 8` (çözünürlük 8). Bu ifade `IMMUTABLE` ve indekslenebilir.
+- **h3-pg kurulursa:** `bigint` ↔ `h3index` dönüşümüyle aynı sütun kullanılabilir; şema değişmez. Bu dönüşümün eklentide nasıl yapıldığı (cast) bu turda doğrulanmadı.
+- **Çıkış noktası hücresinin rotalama başlangıcı:** hücre merkezi. Valhalla merkezi en yakın yola bağlar ([40-architecture.md](40-architecture.md)).
+- **PRD Ek A.9 açık sorusu kapatıldı:** H3 çözünürlük 8 seçildi; 1 km kare ızgara seçilmedi (altıgenlerde komşu mesafesi eşit, hazır kütüphane, lisans uygun).
+
+#### 6.3 Aday sorgusu (PRD §4.2 adım 1–2)
+
+```sql
+-- Örnek (açıklama amaçlı): kaba coğrafi filtre
+SELECT p.id
+FROM catalog.v_published_place p
+WHERE p.category = 'accommodation'
+  AND ST_DWithin(p.location, :origin_center::geography, :max_drive_minutes * 1600)  -- dk × 1,6 km
+  AND p.region_id = ANY(:active_region_ids)          -- yayımlanmış pilot bölgeler
+  AND (cardinality(:region_ids) = 0 OR p.region_id = ANY(:region_ids));  -- RadarQuery.regionIds
+```
+
+- `ST_DWithin` geography üzerinde GiST indeksini kullanır ve metre birimiyle çalışır (K-11).
+
+#### 6.4 `travel_time_cache` anahtarı
+
+- Anahtar: `(origin_cell_id, place_id, profile)`; değer satırı `routing_dataset` sürümünü taşır.
+- Geçerlilik: `expires_at > now() AND routing_dataset = <etkin sürüm>`. Yeni OSM extract'ı yüklenince eski satırlar bayatlar; temizlik işi siler.
+- Toplu okuma: `WHERE origin_cell_id = $1 AND profile = 'auto' AND place_id = ANY($2)`; eksik olanlar Valhalla matrisinden tek istekte hesaplanır ve `INSERT … ON CONFLICT DO UPDATE` ile yazılır.
+- Grup radarında her üyenin hücresi ayrı anahtar; aynı ilçeden üyeler aynı hücreyi paylaşabilir.
+- Tesis konumu değişince (`place.location` güncellemesi) `place.location_changed` olayıyla o tesisin satırları silinir.
+
+#### 6.5 Hava ızgarası (0,1°)
+
+- Anahtar: `lat_e1 = round(enlem × 10)`, `lon_e1 = round(boylam × 10)`. 0,1° enlemde yaklaşık 11 km'dir; boylamda enleme göre kısalır.
+- Tesis hücresi sorguda hesaplanır; aynı hücredeki tesisler tek tahmin isteğini paylaşır (NFR-15).
+- Bir plan süresince saatlik değerler `hourly` JSON'undan zaman penceresine göre kesilir; skor uygulamada hesaplanır.
+
+#### 6.6 İlçe verisi ve lisans
+
+- MVP için yalnız ilçe listesi ve **merkez noktası** gereklidir (ilçe adından çıkış noktası). Sınır poligonu opsiyoneldir.
+- Aday kaynaklar ve durum:
+
+  | Kaynak | Lisans | Durum |
+  | --- | --- | --- |
+  | Elle derlenmiş ilçe listesi + merkezler | Kendi verimiz (merkez koordinatının kaynağı kayıt altında) | Öneri: MVP |
+  | İBB Açık Veri (İstanbul ilçeleri) | İBB Açık Veri Lisansı, CC BY 4.0 uyumlu, atıf zorunlu ([10-api-feasibility.md](10-api-feasibility.md) B4.4) | Hangi veri setinde ilçe sınırı olduğu doğrulanmadı |
+  | OSM idari sınırları, Overture Divisions | ODbL ([10-api-feasibility.md](10-api-feasibility.md) B2.5) | Tesis veritabanıyla aynı veritabanında tutulması share-alike açısından değerlendirilmeli **[HUKUK-UZMAN]** |
+
+- `geo.district.source` ve `source_ref` sütunları her satırın lisans izini taşır. ODbL kaynaklı veri `catalog` tablolarıyla birleştirilmez (İL-11).
+
+### Açık soru
+
+- İlçe sınırları için CC BY 4.0 uyumlu, Türkiye geneli bir kaynak var mı? (Doğrulanamadı.) Yoksa MVP yalnız merkez noktasıyla çalışır.
+- ODbL kaynaklı ilçe poligonlarını aynı PostgreSQL veritabanında ayrı şemada tutmak "türetilmiş veritabanı" sayılır mı? **[HUKUK-UZMAN]**
+- Barındırma sağlayıcısı h3-pg sunuyorsa admin aracı için açılmalı mı? Şema buna bağımlı değil.
+
+---
+
+## 7. pgvector (ertelenen faz; MVP'de kullanılmaz)
+
+**[Ertelenen faz, MVP'de uygulanmaz]** [42-ai-architecture.md](42-ai-architecture.md) §11 kararı: MVP'de gömme yok; his eşleştirmesi etiket ve Jaccard ile yapılır, `vibe.freeText` doldurulmaz. Bu bölüm şemayı **opsiyonel** olarak tanımlar; MVP migration'larında `vector` eklentisi ve `catalog.place_embedding` tablosu yoktur. 2. fazda önce etiket çapaları (`tag_anchor_embedding`, ~36 satır), yetmezse tesis gömmesi gelir.
+
+### Doğrulanmış
+
+- pgvector varsayılan olarak **tam** en yakın komşu araması yapar ve tam isabet (perfect recall) verir (K-14).
+- **HNSW**, IVFFlat'e göre daha iyi hız-isabet dengesi sunar; ama derleme süresi daha uzun ve daha çok bellek kullanır. Eğitim adımı olmadığı için boş tabloda oluşturulabilir. Varsayılanlar: `m = 16`, `ef_construction = 64`, `hnsw.ef_search = 40` (K-14).
+- **IVFFlat** daha hızlı derlenir ve daha az bellek kullanır; iyi isabet için indeks tabloda veri varken oluşturulmalı (K-14).
+- `vector` tipi 16.000 boyuta kadar saklar, ama indeks en fazla 2.000 boyut (`halfvec` 4.000) destekler. Farklı boyutlar aynı sütunda `vector` (boyutsuz) olarak tutulabilir; indeks yalnız aynı boyuttaki satırlar için ifade + kısmi indeksle kurulur (K-14).
+- pgvector 1.0'da HNSW için yinelemeli indeks taraması varsayılan olarak açık; README kiracı izolasyonu için ortak yaklaşık indeks yerine liste bölümleme ya da ayrı tablo öneriyor. Kurulum belgesindeki güncel sürüm 1.0.0. Lisans PostgreSQL License (K-14).
+- PRD: serbest metin "his" girdisi AI açıkken anlamsal benzerlikle en fazla %30 ağırlıkla harmanlanır ([30-prd.md](30-prd.md) §4.3); LLM'e giden metinde ad, telefon, e-posta maskelenir (İL-10); partner içeriği LLM'e verilmez (OUT-01 AC2).
+
+### Varsayım
+
+- PRD §9'daki "anlamsal eşleştirme MVP'de gerekli mi?" sorusu [42-ai-architecture.md](42-ai-architecture.md) §11'de "hayır" olarak önerildi. Bu bölüm, 2. faz tetikleyicilerinden biri gerçekleşirse (his ifadelerinin ≥ %20'si anlaşılamıyor ya da etiket çipi düzeltme oranı ≥ %25) nasıl modelleneceğini tanımlar.
+
+### Öneri
+
+#### 7.1 Ne gömülür, ne gömülmez
+
+| Gömülür | Gömülmez (ASLA) |
+| --- | --- |
+| Yayımlanmış tesisin açıklaması (`place.description`) | Grup planı adı, açıklaması, program notları, liste öğeleri |
+| Tesis, ünite ve deneyim etiketlerinin Türkçe görünen adları | Üye adları, kısıtları, oylar, harcama açıklamaları |
+| Tesis alt türü ve bölge adı | Kullanıcının serbest metin his girdisi (sorgu anında geçici gömülür, saklanmaz) |
+| — | Affiliate partner içeriği (İL-11, OUT-01 AC2) |
+| — | Taslak, askıdaki ya da arşivlenmiş tesis içeriği |
+| — | Belge sahibi unvanı, iletişim kanalları, kanıt medyası |
+
+- Gömülecek metin deterministik bir şablonla kurulur; `content_sha256` değişmediyse yeniden gömülmez.
+- Tesis yayından düşünce (`place.unpublished`) gömme satırı silinir. Görünüm katmanı ayrıca yalnız yayımlanmış tesisleri birleştirir.
+
+#### 7.2 Boyut parametre olarak
+
+- Sütun tipi `vector` (boyutsuz); gerçek boyut `dims` sütununda ve `model_key`'e bağlı. Model [42-ai-architecture.md](42-ai-architecture.md)'de seçilir.
+- Boyut `:EMBED_DIM` parametresidir; 2.000'i aşarsa `halfvec` (≤ 4.000) kullanılır (K-14).
+
+#### 7.3 İndeks kararı
+
+| Seçenek | Bizim durum | Karar |
+| --- | --- | --- |
+| İndeks yok (tam arama) | Benzerlik yalnız sert filtreden geçmiş adaylarda (en çok birkaç yüz satır) hesaplanır; tam ve deterministik | **MVP: evet** |
+| HNSW | Boş tabloda kurulabilir, iyi isabet; bellek maliyeti | Yayımlanmış tesis sayısı ~10.000'i aşarsa ya da filtresiz anlamsal arama gerekirse |
+| Sıra notu | [42-ai-architecture.md](42-ai-architecture.md) MVP'de his eşleştirmesini etiket ve Jaccard ile yapıyor; `place_embedding` boş kalır, 2. fazda önce etiket çapası gömmeleri (`tag_anchor_embedding`) öneriliyor | Bu doküman tabloyu tanımlar, içerik sırası 42'de |
+| IVFFlat | Veri olmadan kötü isabet; liste sayısı ayarı | Hayır |
+
+```sql
+-- Örnek (açıklama amaçlı): MVP - aday kümesinde tam kosinüs mesafesi
+SELECT e.place_id, 1 - (e.embedding::vector(:EMBED_DIM) <=> :query_embedding) AS similarity
+FROM catalog.place_embedding e
+WHERE e.model_key = :model_key
+  AND e.place_id = ANY(:candidate_place_ids);
+
+-- Eşik aşılınca (açıklama amaçlı): model başına ifade + kısmi HNSW indeksi
+CREATE INDEX CONCURRENTLY place_embedding_hnsw_ix
+  ON catalog.place_embedding
+  USING hnsw ((embedding::vector(:EMBED_DIM)) vector_cosine_ops)
+  WITH (m = 16, ef_construction = 64)
+  WHERE (model_key = :model_key);
+```
+
+- Deterministik sıralama (PRD §4.3) için tam arama tercih edilir; yaklaşık indeks aynı girdide sırayı küçük farklarla değiştirebilir.
+
+### Açık soru
+
+- Gömme sağlayıcısı yurt dışındaysa, yalnız yayımlanmış katalog metni gönderildiği için kişisel veri aktarımı yok; ama sorgu anındaki kullanıcı metni kişisel veri içerebilir. Sorgu gömmesi için de maskeleme ve aktarım çözümü gerekir **[HUKUK-UZMAN]** ([42-ai-architecture.md](42-ai-architecture.md)).
+- Deneyimler (`catalog.experience`) de gömülmeli mi? MVP'de hayır varsayıldı.
+
+---
+## 8. İndeksler
+
+### Doğrulanmış
+
+- PostgreSQL yabancı anahtar için referans veren tarafta indeksi otomatik oluşturmaz; `PRIMARY KEY`, `UNIQUE` ve `EXCLUDE` kendi indekslerini oluşturur (K-05, K-26).
+- `pg_trgm` GIN/GiST operatör sınıfları `LIKE`/`ILIKE`, düzenli ifade ve benzerlik aramasını destekler; eşitsizlik operatörlerini desteklemez (K-20).
+- `CREATE INDEX CONCURRENTLY` yazmayı kilitlemeden indeks kurar; transaction içinde çalışamaz ve başarısız olursa "invalid" indeks bırakır; önerilen kurtarma indeksi silip yeniden denemektir (K-21).
+- PRD performans hedefleri: Radar p95 ≤ 2,5 sn (önbellek ısıl), plan sayfası p95 ≤ 800 ms, katalog okuma p95 ≤ 300 ms (NFR-01; [30-prd.md](30-prd.md) §12).
+
+### Varsayım
+
+- Pilot hacmi: birkaç yüz tesis, binlerce plan, on binlerce harcama ve oy. Bu hacimde indekslerin çoğu "doğru sorgu planı" için, kapasite için değil.
+- Sorgu desenleri [43-api.md](43-api.md) uç noktalarından türetildi; ORM'in ürettiği gerçek SQL `EXPLAIN (ANALYZE, BUFFERS)` ile CI'daki performans testinde doğrulanmalı.
+
+### Öneri
+
+#### 8.1 Sorgu deseni → indeks
+
+| # | Sorgu deseni (uç nokta / iş) | Tablo | İndeks | Tür |
+| --- | --- | --- | --- | --- |
+| Q1 | Radar aday: yayımlanmış tesisler, mesafe ve bölge | `catalog.place` | `(location) WHERE status = 'published'` | GiST kısmi |
+| Q2 | Radar aday: kategori ve bölge | `catalog.place` | `(region_id, category) WHERE status = 'published'` | B-tree kısmi |
+| Q3 | Radar: geçerli belge kontrolü (görünüm birleşimi) | `catalog.license` | `license_current_uq (place_id) WHERE superseded_at IS NULL` | B-tree kısmi unique |
+| Q4 | Radar: etiket filtresi (zorunlu/istenen) | `catalog.place_tag` | PK `(place_id, tag_code)` + `(tag_code, value, place_id)` | B-tree |
+| Q5 | Radar: ünite kapasitesi ve tipi | `catalog.unit` | `(place_id) WHERE status = 'active'` | B-tree kısmi |
+| Q6 | Radar: güncel fiyat | `catalog.price_observation` | `(unit_id, observed_at DESC) WHERE superseded_at IS NULL`; `(experience_id, observed_at DESC) WHERE …` | B-tree kısmi |
+| Q7 | Radar: sezon kapalı mı | `catalog.season` | `(root_place_id) WHERE superseded_at IS NULL` | B-tree kısmi |
+| Q8 | Radar: sürüş süresi önbelleği | `geo.travel_time_cache` | PK `(origin_cell_id, place_id, profile)` | B-tree |
+| Q9 | Radar: hava önbelleği | `weather.forecast_cache` | PK `(lat_e1, lon_e1, provider)` | B-tree |
+| Q10 | Radar sonucu okuma (`GET /v1/radar/searches/{id}`) | `radar.plan_suggestion` | `UNIQUE (search_id, rank)` | B-tree |
+| Q11 | Tesis sayfası (`GET /v1/places/{slug}`) | `catalog.place` | `UNIQUE (slug)` | B-tree |
+| Q12 | Tesis sayfası: medya, iletişim, bağlantılar | `place_media`, `contact_channel`, `outbound_link` | `(place_id)` her birinde (PK ya da kısmi) | B-tree |
+| Q13 | İlçe arama (`GET /v1/districts?q=`) | `geo.district` | `GIN (name_search gin_trgm_ops)` | GIN trigram |
+| Q14 | Planlarım (`GET /v1/trips`) ve RLS fonksiyonu | `trips.trip_member` | `(user_id) WHERE removed_at IS NULL` | B-tree kısmi |
+| Q15 | Plan sayfası: üyeler | `trips.trip_member` | `(trip_id) WHERE removed_at IS NULL`; `UNIQUE (trip_id, id)` | B-tree |
+| Q16 | Plan sayfası: açık oylamalar | `trips.poll` | `UNIQUE (trip_id, type) WHERE status = 'open'` | B-tree kısmi unique |
+| Q17 | Oylar ve sonuç | `trips.vote` | PK `(option_id, member_id)`; `(poll_id, member_id)` | B-tree |
+| Q18 | Program | `trips.itinerary_item` | `(trip_id, day, start_time, sort_key) WHERE deleted_at IS NULL` | B-tree kısmi |
+| Q19 | Defter listesi (cursor) | `ledger.expense` | `(trip_id, spent_on DESC, id) WHERE deleted_at IS NULL` | B-tree kısmi |
+| Q20 | Bakiye görünümü | `ledger.expense_share` | PK `(expense_id, member_id)` + `(trip_id, member_id)` | B-tree |
+| Q21 | Transferler | `ledger.transfer` | `(trip_id, status)` | B-tree |
+| Q22 | Admin: doğrulayıcı kuyruğu | `catalog.revision` | `(status, submitted_at) WHERE status = 'submitted'` | B-tree kısmi |
+| Q23 | Admin: bildirim/resmi uyarı kuyruğu (SLA) | `catalog.report` | `(priority, sla_due_at) WHERE status IN ('open','in_progress')` | B-tree kısmi |
+| Q24 | Admin: tazelik görevleri | `catalog.freshness_task` | `(status, due_at) WHERE status = 'open'` | B-tree kısmi |
+| Q25 | Admin: tesis arama | `catalog.place` | `GIN (name_search gin_trgm_ops)` | GIN trigram |
+| Q26 | Süpürme: belge süresi | `catalog.license` | `(expires_at) WHERE verification_status = 'verified' AND superseded_at IS NULL` | B-tree kısmi |
+| Q27 | Süpürme: 150. gün görevi | `catalog.license` | `(next_due_at) WHERE …` aynı koşul | B-tree kısmi |
+| Q28 | Süpürme: plan tamamlama (bitiş + 24 saat) | `trips.trip_decision` | `(end_date) WHERE superseded_at IS NULL` | B-tree kısmi |
+| Q29 | Süpürme: oylama son tarihi | `trips.poll` | `(closes_at) WHERE status = 'open' AND closes_at IS NOT NULL` | B-tree kısmi |
+| Q30 | Saklama: radar aramaları | `radar.radar_search` | `(expires_at)` | B-tree |
+| Q31 | Saklama: plan silme | `trips.trip` | `(purge_after) WHERE purge_after IS NOT NULL` | B-tree kısmi |
+| Q32 | Outbox aktarıcısı | `platform.outbox` | `(available_at, id) WHERE published_at IS NULL` | B-tree kısmi |
+| Q33 | İdempotency süre temizliği | `platform.idempotency_key` | `(expires_at)` | B-tree |
+| Q34 | E-posta kuyruğu | `notifications.email_outbox` | `(status, next_attempt_at) WHERE status IN ('pending','failed')` | B-tree kısmi |
+| Q35 | Medya tarama kuyruğu | `media.media` | `(state, created_at) WHERE state = 'pending'` | B-tree kısmi |
+| Q36 | Oturum doğrulama | `identity.session` | `UNIQUE (token_hash)` | B-tree |
+| Q37 | Denetim kaydı arama (admin) | `platform.audit_log` (bölüm başına) | `(object_type, object_id, occurred_at DESC)`; `(actor_id, occurred_at DESC)` | B-tree |
+| Q38 | Bekleyen birleştirme önerisi | `trips.member_merge_request` | `UNIQUE (trip_id, source_member_id) WHERE status = 'pending'`; `(expires_at) WHERE status = 'pending'` | B-tree kısmi |
+| Q39 | Cihaz bağlama kodu tüketimi | `identity.device_link_code` | `UNIQUE (trip_id, code_hmac) WHERE consumed_at IS NULL AND revoked_at IS NULL` | B-tree kısmi unique |
+| Q40 | Arşivde açık transfer uyarısı | `ledger.transfer` | `(trip_id) WHERE status IN ('marked_sent','disputed')` | B-tree kısmi |
+
+#### 8.2 Kurallar
+
+- Her yabancı anahtar sütunu (ya da bileşik FK'nin sütun sırası) referans veren tarafta indekslenir; aksi halde üst satır silinirken ya da kilitlenirken tam tarama olur. CI'da "indekssiz FK" sorgusu migration testinin parçasıdır.
+- Kısmi indeksin yüklemi sorgudakiyle **birebir** aynı yazılır (ör. `status = 'published'`); ORM'in parametreli yüklemi (`status = $1`) kısmi indeksi kullanamayabilir. Bu desen sorgu katmanında sabit metin olarak tutulur.
+- Üretimde yeni indeks `CREATE INDEX CONCURRENTLY` ile kurulur (§18).
+- Kullanılmayan indeksler `pg_stat_user_indexes.idx_scan` ile üç ayda bir gözden geçirilir.
+
+### Açık soru
+
+- Radar aday sorgusu tek SQL mi (görünüm + birleşimler) yoksa iki aşamalı mı (aday kimlikleri, sonra toplu okuma)? Performans testi sonrasında [40-architecture.md](40-architecture.md) ile birlikte karar.
+- `audit_log` için tam metin arama gerekecek mi? MVP'de hayır.
+
+---
+
+## 9. Idempotency
+
+### Doğrulanmış
+
+- IETF taslağı `draft-ietf-httpapi-idempotency-key-header-09` (21.11.2026 tarihli, 25.05.2027'de geçerliliği bitiyor; henüz RFC değil): anahtar eksikse `400`; aynı anahtar farklı yükle yeniden kullanılırsa `422`; ilk istek hâlâ işleniyorsa `409` önerilir (SHOULD). Sunucu anahtarın ne kadar süre tutulacağını (son kullanma politikası) belgelemelidir (K-17).
+- PRD Ek A.8: `Idempotency-Key` başlığı en az harcama ekleme, transfer işaretleme, plan oluşturma, davetle katılma ve davet oluşturma uçlarında zorunlu; aynı anahtar 24 saat içinde aynı sonucu döndürür ([30-prd.md](30-prd.md)).
+- Benzersiz indekste çakışan satır henüz commit edilmemiş bir transaction'a aitse, ekleme yapmak isteyen transaction onun commit ya da rollback olmasını bekler; rollback olursa çakışma yoktur (K-23). `ON CONFLICT DO NOTHING` çakışmada eklemeyi atlar (K-23).
+- BUS-02 (P0): yinelenen istekler için idempotency anahtarı, kontrol ve güncelleme aynı transaction'da (red-team kataloğu, erişim: 11.12.2026).
+
+### Varsayım
+
+- İstemciler (web, mobil) anahtarı UUIDv4 ya da UUIDv7 olarak üretir ve aynı kullanıcı eyleminin bütün yeniden denemelerinde aynı anahtarı gönderir.
+- Yanıtlar küçüktür (birkaç KB); 24 saatlik saklama pilot ölçeğinde önemsiz yer kaplar.
+
+### Öneri
+
+#### 9.1 Zorunlu uç noktalar
+
+PRD Ek A.8 (11.12.2026 güncellemesi): harcama, transfer (işaretleme, onay, itiraz, yeniden işaretleme, geri alma), plan oluşturma, davete katılma, davet linki üretme, misafir yükseltme, manuel maliyet kalemi.
+
+| Uç nokta | Aktör kapsamı | Saklanan yanıt | Not |
+| --- | --- | --- | --- |
+| `POST /v1/trips` | `user` | `201` + plan | — |
+| `POST /v1/trips/{tripId}/invites` | `user`/`guest` (yetkili) | `201` + davet URL'i | **Hassas** (token içerir): yanıt zarf şifreli |
+| `POST /v1/invites/{token}/join` | `invite` (`actor_id = invite.id`) | `201` + üye özeti | Oturum çerezi saklanmaz; tekrar oynatmada aynı üyeye **yeni** misafir oturumu verilir |
+| `POST /v1/me/guest-memberships/claim` | `user` | `200` + bağlanan üyelik | Misafir yükseltme (ACC-04) |
+| `POST /v1/trips/{tripId}/expenses` | `user`/`guest` | `201` + harcama | — |
+| `POST /v1/trips/{tripId}/transfers` | `user`/`guest` | `201` + transfer | "Gönderdim" |
+| `POST …/transfers/{transferId}/confirm` | `user`/`guest` | `200` + transfer | "Aldım" |
+| `POST …/transfers/{transferId}/dispute` | `user`/`guest` | `200` + transfer | "Almadım" |
+| `POST …/transfers/{transferId}/mark-sent` | `user`/`guest` | `200` + transfer | İtirazdan sonra yeniden işaretleme |
+| `POST …/transfers/{transferId}/cancel` | `user`/`guest` | `200` + transfer | Borçlunun geri alması |
+| `POST /v1/trips/{tripId}/cost-estimate/manual-items` | `user`/`guest` (organizatör) | `201` + kalem | — |
+| Öneri: `POST /v1/trips/{tripId}/decision` | `user`/`guest` | `201` + karar | Çift tıklama iki karar sürümü üretmesin |
+| Öneri: `POST /v1/trips/{tripId}/members/merge-requests/{requestId}/accept` | `user`/`guest` | `200` + birleştirme sonucu | Birleştirme bir kez uygulanır; istek kaydı da ikinci bir koruma (`status = 'pending'` koşulu) |
+| `POST /v1/auth/otp/request` | — | — | İdempotency yerine hız sınırı; eklenmez |
+
+- Durum geçişi yapan transfer uçlarında idempotency ile iyimser kilit birlikte çalışır: aynı anahtarla tekrar oynatma ilk `200` yanıtını döner; farklı anahtarla aynı geçiş ikinci kez denenirse `version` ya da durum koşulu tutmaz, `409` döner.
+
+#### 9.2 Anahtar kapsamı ve parmak izi
+
+- Birincil anahtar: `(actor_kind, actor_id, key)`. Farklı aktörlerin aynı anahtarı çakışmaz; bir aktör başka aktörün kaydını okuyamaz.
+- **Davetle katılma:** aktör henüz yok. Kapsam davetin kendisi: `actor_kind = 'invite'`, `actor_id = trip_invite.id`. Aynı davet bağlantısını kullanan iki farklı kişinin aynı rastgele anahtarı üretmesi pratikte imkânsız (UUID).
+- Parmak izi: `SHA-256(method ‖ route_template ‖ kanonik yol parametreleri ‖ kanonik gövde)`. Kanonik gövde: JSON anahtarları sıralı, boşluksuz, sayılar normalize. Başlıklar (ör. `User-Agent`) parmak izine girmez.
+
+#### 9.3 Akış (tek transaction)
+
+```sql
+-- Örnek (açıklama amaçlı)
+BEGIN;
+SET LOCAL lock_timeout = '2s';
+
+INSERT INTO platform.idempotency_key
+  (actor_kind, actor_id, key, request_fingerprint, method, route_template, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, now(), now() + interval '24 hours')
+ON CONFLICT (actor_kind, actor_id, key) DO NOTHING
+RETURNING 1;
+-- 1 satır döndüyse: ilk istek. İş mantığını AYNI transaction'da çalıştır,
+--   sonra yanıtı yaz:
+--   UPDATE platform.idempotency_key SET response_status = …, response_body = …, resource_id = …
+--   WHERE (actor_kind, actor_id, key) = ($1, $2, $3);
+--   COMMIT;
+-- 0 satır döndüyse: kayıt var (ilk istek commit olmuş).
+--   SELECT request_fingerprint, response_status, response_body, expires_at … ;
+--   parmak izi farklı → 422 (security_event: idempotency.fingerprint_mismatch)
+--   expires_at <= now() → süresi dolmuş kaydı sil, yeni istek gibi işle
+--   aynı → saklanan yanıtı aynen döndür (Idempotent-Replayed: true başlığıyla)
+-- lock_timeout aşıldıysa (55P03): ilk istek hâlâ işleniyor → 409 + Retry-After
+```
+
+- **Neden tek transaction:** İş mantığı başarısız olursa (ör. `422` doğrulama hatası) transaction geri alınır ve idempotency kaydı da kaybolur; istemci düzeltilmiş gövdeyle aynı anahtarı yeniden deneyebilir. Yalnız başarıyla commit edilen sonuçlar "kilitlenir".
+- **Eşzamanlı ilk istek:** İkinci istek benzersiz indeks üzerinde ilkinin bitmesini bekler (K-23). `lock_timeout` aşılırsa `409` (K-17 önerisi). İlk istek commit olursa ikinci istek kaydı görür ve saklanan yanıtı döner.
+- **Hata yanıtları saklanmaz.** Bizim karar: yalnız `2xx` sonuçlar saklanır; hata durumunda transaction geri alındığı için kayıt da oluşmaz.
+- **`409` sürüm çatışması** (iyimser kilit) saklanmaz; istemci güncel sürümle **yeni** anahtar kullanır.
+- **Saklama:** `expires_at` = oluşturma + 24 saat; temizlik işi saatlik `DELETE … WHERE expires_at < now() - interval '1 hour'` (yarım kalan istekler için 1 saat tampon).
+- **Hassas yanıtlar:** Davet URL'i token içerir. `response_body` yerine `response_body_ciphertext` (§13 zarf şifreleme) kullanılır; yalnız aynı aktör tekrar oynatabilir.
+
+#### 9.4 API hata eşlemesi
+
+| Durum | HTTP | Problem türü (RFC 9457) |
+| --- | --- | --- |
+| Zorunlu uçta başlık yok | `400` | `idempotency-key-missing` |
+| Anahtar biçimi geçersiz (8–255 görünür ASCII dışında) | `400` | `idempotency-key-invalid` |
+| Aynı anahtar, farklı gövde | `422` | `idempotency-key-reused` |
+| İlk istek işleniyor | `409` | `idempotency-request-in-progress` |
+| Tekrar oynatma | İlk yanıtın kodu | — (`Idempotent-Replayed: true`) |
+
+### Açık soru
+
+- `Idempotent-Replayed` başlığı standart değil; [43-api.md](43-api.md) ile ad uyumu.
+- Mobil çevrimdışı kuyruk (ileride) 24 saatten uzun gecikmeli yeniden deneme yaparsa süre yetmez; o durumda harcama için istemci tarafı UUIDv7 kaynak kimliği (doğal anahtar) eklenmeli.
+
+---
+
+## 10. Eşzamanlılık
+
+### Doğrulanmış
+
+- BUS-02 (P0): kontrol ile güncellemeyi aynı transaction'da yürüt; iyimser sürüm, satır kilidi ve benzersiz kısıt kullan; test için aynı anda 20–100 istekle yarış senaryoları (DVT-01, DVT-10, DVT-19) (red-team kataloğu, erişim: 11.12.2026).
+- `SELECT … FOR UPDATE` seçilen satırları güncelleme için kilitler; `SKIP LOCKED` kilitli satırları atlar (kuyruk tüketimi), `NOWAIT` beklemeden hata verir; `SKIP LOCKED` tutarsız görünüm verdiği için genel iş için değil, kuyruk benzeri tablolar içindir (K-24).
+- `READ COMMITTED` düzeyinde `UPDATE … WHERE koşul` satır kilitlendikten sonra koşulu güncel satır üzerinde yeniden değerlendirir; bu yüzden koşullu `UPDATE` atomik sayaç için güvenlidir (K-25).
+- PRD: `version` alanlı kaynaklarda `If-Match`/`version` uyuşmazlığı `409` (Ek A.8); karar kilitleme yarışı (GRP-08), davet kullanım sınırı (GRP-02 AC2), misafir birleştirme (PRD §6.5) ([30-prd.md](30-prd.md)).
+
+### Varsayım
+
+- Varsayılan yalıtım düzeyi `READ COMMITTED`. `SERIALIZABLE` yalnız gerektiği kanıtlanan bir akışta kullanılır; yeniden deneme mantığı gerektirdiği için varsayılan değil.
+
+### Öneri
+
+#### 10.1 İyimser kilit (`version`)
+
+- Düzenlenebilir her tabloda `version integer NOT NULL DEFAULT 1`.
+- Güncelleme: `UPDATE … SET …, version = version + 1, updated_at = now() WHERE id = $1 AND version = $2 RETURNING version`. 0 satır → kayıt var mı kontrolü → varsa `409` (güncel sürüm problem gövdesinde), yoksa `404`.
+- API: yanıtta `ETag: "v{version}"`; istekte `If-Match` ya da gövdede `version` ([43-api.md](43-api.md)).
+- Alt kayıtları olan kök varlıklarda (harcama + paylar, plan + karar, tesis + revizyon) alt kayıt değişikliği kökün `version`'ını da artırır; böylece çatışma kök düzeyinde yakalanır.
+
+#### 10.2 Atomik sayaçlar (koşullu `UPDATE`)
+
+```sql
+-- Örnek (açıklama amaçlı): davet kullanımı + plan üye sınırı, tek transaction
+BEGIN;
+UPDATE trips.trip_invite
+   SET use_count = use_count + 1
+ WHERE token_hash = $1
+   AND revoked_at IS NULL
+   AND expires_at > now()
+   AND (max_uses IS NULL OR use_count < max_uses)
+RETURNING id, trip_id;
+-- 0 satır → 410 (süresi dolmuş/iptal) ya da 409 (kullanım dolu); ayrımı ayrı SELECT yapar
+
+UPDATE trips.trip
+   SET active_member_count = active_member_count + 1, version = version + 1
+ WHERE id = $trip_id
+   AND active_member_count < max_members
+   AND status IN ('draft','planning','decided')
+RETURNING id;
+-- 0 satır → 409 "plan dolu" (GRP-02 AC4); transaction geri alınır, davet sayacı da geri döner
+
+INSERT INTO trips.trip_member (…) VALUES (…);
+COMMIT;
+```
+
+- Aynı desen: `beta_invite.use_count`, `trip.co_organizer_count`, `assistant.ai_budget_counter` (§10.6), `otp_challenge.attempts`.
+- CHECK kısıtları (`use_count <= max_uses`, `active_member_count <= max_members`) uygulama hatasında bile sınırı korur.
+
+#### 10.3 Karar kilitleme (GRP-08)
+
+```sql
+-- Örnek (açıklama amaçlı)
+BEGIN;
+SELECT status, version FROM trips.trip WHERE id = $1 FOR UPDATE;      -- 1) plan kilidi
+-- status = 'planning' ve version = istemcinin sürümü değilse → 409
+SELECT id FROM trips.poll WHERE trip_id = $1 AND status = 'open' FOR UPDATE;  -- 2) oylama kilitleri
+-- Kazananı oylardan yeniden hesapla (istemcinin hesabına güvenme)
+INSERT INTO trips.trip_decision (…, decision_no, …)
+  VALUES (…, (SELECT coalesce(max(decision_no), 0) + 1 FROM trips.trip_decision WHERE trip_id = $1), …);
+UPDATE trips.trip_decision SET superseded_at = now(), … WHERE trip_id = $1 AND id <> $new AND superseded_at IS NULL;
+UPDATE trips.poll SET status = 'closed', closed_at = now(), closed_by = 'decision' WHERE trip_id = $1 AND status = 'open';
+INSERT INTO trips.cost_estimate (basis = 'decision', decision_id = $new, manual_items = <etkin kalemlerin kopyası>, …);
+UPDATE trips.trip SET status = 'decided', current_decision_id = $new, decided_at = now(), version = version + 1 WHERE id = $1;
+INSERT INTO platform.outbox (event_type = 'trip.decided', …);
+COMMIT;
+```
+
+- Kilit sırası **her zaman** `trip → poll → poll_option/vote` (kilitlenme önleme). Oy verme yolu da önce `poll`'u `FOR SHARE` kilitler; karar `FOR UPDATE` beklettiği için kapanıştan sonra oy yazılamaz.
+- İki ortak organizatör aynı anda karar verirse: ikincisi `trip` kilidini bekler, sonra `status = 'decided'` görür → `409`.
+
+#### 10.4 Misafir birleştirme (PRD §6.5, ACC-04 AC2)
+
+Durum: aynı kişi plana iki kez katılmış (iki cihaz). Kaynak misafir üye M_s, hedef üye M_t ile birleşir. PRD §6.5 (11.12.2026): birleştirme **birleştirilecek misafirin onayıyla** yapılır; organizatör önerir ve misafir cihazlarından birinde onaylar, ya da misafir e-posta doğrulamasıyla kendisi yapar.
+
+**Aşama A — öneri (`POST /v1/trips/{tripId}/members/merge`, `202`)**
+
+1. Yetki: organizatör ya da ortak organizatör (AZ-01). İki üye aynı planda ve etkin; M_s `role = 'guest'`.
+2. `INSERT INTO trips.member_merge_request (method = 'organizer_proposal', status = 'pending', expires_at = now() + 48 saat, …)`. `UNIQUE (trip_id, source_member_id) WHERE status = 'pending'` ikinci öneriyi engeller.
+3. `platform.outbox`: `member.merge_requested` → M_s ve M_t'ye uygulama içi bildirim. Bu aşamada hiçbir veri taşınmaz.
+
+**Aşama A' — misafirin kendisi (`self_email`)**
+
+- Misafir, kaynak cihazda e-posta doğrulaması yapar (`otp_challenge.purpose = 'guest_merge'`); doğrulanan adres hedef üyenin `guest_email_normalized` (doğrulanmış) ya da hedef kayıtlı hesabın e-postasıyla eşleşirse istek doğrudan `accepted` olarak yazılır ve Aşama B aynı transaction'da çalışır.
+
+**Aşama B — onay ve uygulama (`POST …/merge-requests/{requestId}/accept`), tek transaction**
+
+1. `SELECT … FROM trips.member_merge_request WHERE id = $req AND trip_id = $trip FOR UPDATE`; `status = 'pending' AND expires_at > now()` değilse `409`/`410`. Onaylayan aktörün üyeliği M_s ya da M_t olmalı (CHECK de zorlar).
+2. `SELECT … FROM trips.trip WHERE id = $trip FOR UPDATE`; ardından `SELECT … FROM trips.trip_member WHERE id IN (M_s, M_t) ORDER BY id FOR UPDATE` (sabit sıra, kilitlenme önleme).
+3. **Oylar:**
+   - Tarih oylaması (seçenek düzeyi): aynı seçenekte iki oy varsa `updated_at` daha yeni olan kalır; yalnız M_s'nin oyu varsa M_t'ye taşınır.
+   - Plan oylaması (oy pusulası düzeyi): M_s ve M_t'nin sıralamaları bütün olarak karşılaştırılır; en son güncellenen pusula kalır, diğeri tamamen silinir. Seçenek bazında karıştırmak `UNIQUE (poll_id, member_id, plan_rank)` kısıtını bozabilir.
+4. **Harcamalar:** `payer_member_id`, `created_by_member_id` M_t'ye taşınır. Aynı harcamada iki pay varsa tutarlar toplanır, tek satır kalır (`weight` toplanır). Harcama satırının `version`'ı artar; ertelenmiş denge kısıtı commit'te çalışır.
+5. **Transferler:** M_s ↔ M_t arasındaki açık transferler (`marked_sent`, `disputed`) `cancelled` (`cancel_reason = 'member_merged'`); onaylı olanlar `voided_at` alır ve bakiyeden çıkar (kişinin kendine transferi anlamsızdır); diğer transferler M_t'ye taşınır.
+6. **Kısıtlar ve diğerleri:** M_t'de yoksa `member_constraint` taşınır; program ve liste sorumlulukları taşınır.
+7. M_s: `removed_at = now()`, `removal_kind = 'merged'`, `merged_into_member_id = M_t`; `trip.active_member_count - 1`.
+8. **M_s'nin bütün oturumları** aynı transaction'da iptal edilir (`revoke_reason = 'member_removed'`; SES-04). Onay M_s'nin cihazından verildiyse o cihaz da çıkış yapar; yanıt "Diğer cihazınızda bağlama kodu üretin" yönlendirmesini taşır.
+9. İstek: `status = 'accepted'`, `accepted_by_member_id`, `decided_at`, `applied_at`.
+10. `platform.outbox`: `member.merged`; `platform.audit_log` (`trips.member.merge`, öneren ve onaylayan ayrı alanlarda).
+
+**Aşama C — diğer cihazın bağlanması**
+
+- Hedef üyenin oturumu açık cihazda kısa ömürlü kod üretilir (`identity.device_link_code`); M_s'nin eski cihazında kod girilince koşullu `UPDATE … SET consumed_at = now()` ile tek kullanımlık tüketilir ve M_t için yeni misafir oturumu açılır.
+
+- Aşama B'nin bütün adımları tek transaction'dadır; ara durum dışarıdan görünmez.
+- Organizatörün tek başına birleştirme yapamaması, yanlış eşleştirmede bir cihazın başka üye adına oy vermesini önler ([31-group-trip-journey.md](31-group-trip-journey.md) J-15). Kataloğa "plan içi kimlik birleştirme" kontrolü önerisi o dokümanda; katalog değiştirilmedi.
+
+#### 10.5 Refresh token döndürme ve yeniden kullanım tespiti (SES-05)
+
+```sql
+-- Örnek (açıklama amaçlı)
+BEGIN;
+SELECT t.id, t.family_id, t.used_at, t.expires_at, f.revoked_at
+  FROM identity.refresh_token t JOIN identity.refresh_token_family f ON f.id = t.family_id
+ WHERE t.token_hash = $1
+   FOR UPDATE OF t, f;
+-- yok → 401
+-- f.revoked_at dolu ya da t.expires_at <= now() → 401
+-- t.used_at dolu → YENİDEN KULLANIM: aileyi iptal et (revoke_reason = 'reuse_detected'),
+--                  security_event (high), COMMIT, 401
+UPDATE identity.refresh_token SET used_at = now() WHERE id = $id AND used_at IS NULL;
+INSERT INTO identity.refresh_token (family_id, token_hash, parent_id, expires_at) VALUES (…, $id, …);
+-- UNIQUE (parent_id) ikinci ardılı yapısal olarak engeller
+COMMIT;
+```
+
+#### 10.6 AI bütçe rezervasyonu (AI-03)
+
+```sql
+-- Örnek (açıklama amaçlı): kullanıcı ve global satır aynı transaction'da
+INSERT INTO assistant.ai_budget_counter (day, actor_ref, calls, cost_micros, reserved_micros, updated_at)
+VALUES ($day, $actor, 0, 0, 0, now()), ($day, '00000000-0000-0000-0000-000000000000', 0, 0, 0, now())
+ON CONFLICT DO NOTHING;
+
+UPDATE assistant.ai_budget_counter
+   SET reserved_micros = reserved_micros + $reserve, calls = calls + 1, updated_at = now()
+ WHERE day = $day AND actor_ref = $actor
+   AND cost_micros + reserved_micros + $reserve <= $user_limit
+RETURNING 1;   -- 0 satır → 429 (kullanıcı bütçesi)
+-- aynısı global satır için ($global_limit); 0 satır → rollback, 503 + AI kapalı yolu
+INSERT INTO assistant.ai_call_ledger (status = 'reserved', reserved_cost_micros = $reserve, …);
+```
+
+- Çağrı dönünce: defter satırı `ok`/`error` ve gerçek maliyet; sayaçta `reserved -= reserve`, `cost += gerçek`. Yarım kalan rezervasyon: `worker` 5 dakikada bir, 2 dakikadan eski `reserved` satırları `unknown` yapar ve rezervasyon tutarını maliyet sayar ([42-ai-architecture.md](42-ai-architecture.md) ile aynı kural).
+
+#### 10.7 Yarış testleri (BUS-02; Doğrulanacak)
+
+| Test | Beklenen |
+| --- | --- |
+| Aynı davetle `max_uses = 5` iken 50 eşzamanlı katılım | Tam 5 yeni üye; diğerleri `409` |
+| 29 üyeli plana 10 eşzamanlı katılım | Tam 1 yeni üye |
+| İki ortak organizatör aynı anda karar | Tek `trip_decision`; diğeri `409` |
+| Karar anında 20 eşzamanlı oy | Karardan önce commit olan oylar sayılır; sonrakiler `409` |
+| Aynı harcamaya iki eşzamanlı düzenleme | Biri başarılı, diğeri `409`; paylar her zaman dengeli |
+| Aynı `Idempotency-Key` ile 20 eşzamanlı harcama | Tek harcama; diğerleri aynı yanıt ya da `409` |
+| Aynı refresh token ile 2 eşzamanlı yenileme | Biri başarılı; diğeri yeniden kullanım → aile iptal |
+| Aynı OTP koduna 10 eşzamanlı deneme | En fazla bir başarılı tüketim; deneme sayacı ≤ 5 |
+| Misafir birleştirme sırasında oy | Birleştirme sonrası tek oy; `UNIQUE` ihlali yok |
+| Aynı revizyona iki doğrulayıcı onayı | Tek `applied`; diğeri `409` |
+| Aynı birleştirme isteğine iki cihazdan eşzamanlı onay | Tek birleştirme; ikinci istek `409` |
+| Organizatörün kendi önerisini onaylaması (kaynak/hedef değilken) | CHECK ihlali → `403`/`422`; birleştirme yok |
+| Aynı transfere eşzamanlı "Aldım" (alacaklı) ve "geri al" (borçlu) | Biri etkili; diğeri `409`; son durum `confirmed` ya da `cancelled` |
+| Aynı cihaz bağlama koduyla iki eşzamanlı tüketim | Tek yeni oturum |
+
+### Açık soru
+
+- Karar anında kilit bekleyen oy isteği `409` mu almalı, yoksa "oylama kapandı" (`422`) mı? API dili [43-api.md](43-api.md) ile uyumlu seçilmeli.
+- Plan oylamasında pusula düzeyi "en yeni kazanır" kuralı PRD §6.5'teki "daha yeni olan kalır" ifadesinin yorumudur; ürün onayı gerekir.
+
+---
+
+## 11. Inventory hold (stok tutma)
+
+**MVP'de inventory hold YOKTUR.** **[Ertelenen faz, MVP'de uygulanmaz]** etiketi §11.3 için geçerlidir. Platform rezervasyon almaz, müsaitlik tutmaz, ödeme toplamaz (İL-02, İL-03; paylaşılan karar). Aşağıdaki §11.3 tasarımı **ertelenen fazın** referansıdır; **MVP'de uygulanmaz**, MVP şemasına tablo olarak eklenmez.
+
+### Doğrulanmış
+
+- PRD: platform içi rezervasyon ve ödeme MVP'de yok; bu özelliklerin ön koşulu A grubu seyahat acentası belgesi ya da belgeli bir acentayla sözleşme ve lisanslı ödeme kuruluşu entegrasyonudur (İL-02, İL-03; [30-prd.md](30-prd.md) §3).
+- 7464 sayılı Kanun kapsamındaki kiralık konutlar yalnız A grubu acentalar aracılığıyla pazarlanabilir; 6493 md. 12 ve 13'e göre ödeme hizmeti izin almadan sunulamaz ([12-legal.md](12-legal.md) §4, §7).
+- `EXCLUDE USING gist` ile aralık çakışması (`&&`) engellenebilir; skaler sütunları (`=`) GiST'te birleştirmek için `btree_gist` eklentisi gerekir; Range Types belgesi bu deseni `room WITH =, during WITH &&` örneğiyle gösterir (K-06, K-22).
+- Range tiplerinde `daterange(başlangıç, bitiş, '[)')` yarı açık aralık "giriş günü dahil, çıkış günü hariç" anlamına gelir; ardışık konaklamalar çakışmaz; yerleşik `daterange` kanonik olarak `[)` biçimini kullanır (K-06).
+
+### Varsayım
+
+- Ertelenen fazda envanter, tesisin kendi kanal yöneticisinden ya da acenta sisteminden gelir; bizim veritabanımız envanterin kaynağı değil, tutma kayıtlarının tutarlılığını sağlar.
+
+### Öneri
+
+#### 11.1 MVP karşılığı: "fiyat ve plan dondurma"
+
+| İhtiyaç | MVP'deki karşılık | Tablo |
+| --- | --- | --- |
+| Grup karar verirken "hangi plan, hangi fiyat" sorusunun cevabı değişmesin | Seçenek eklendiği andaki plan anlık görüntüsü | `trips.poll_option.plan_snapshot` |
+| Kararın arkasındaki maliyet hesabı sabit kalsın | Karar sürümüne bağlı, değişmez maliyet satırı | `trips.cost_estimate` (yalnız `basis = 'decision'` saklanır) |
+| Karar sonrası tesis bilgisi değişirse gruba söylensin | "Bilgiler değişti" rozeti | `poll_option.info_changed_at` |
+| Tesise ulaşma | Doğrudan iletişim (WhatsApp/telefon/web) ya da affiliate yönlendirme | `outbound.outbound_link` |
+| "Rezervasyonu kim yapıyor?" | Sorumlu üye | `trips.trip.booking_owner_member_id` |
+
+- Bunlar **müsaitlik garantisi değildir**. Arayüz dili: "Fiyatlar tesisten şu tarihte alındı; müsaitliği tesise sorun." (İL-04).
+
+#### 11.2 Ertelenen fazın ön koşulları **[HUKUK-UZMAN]**
+
+- A grubu acenta belgesi ya da belgeli acentayla sözleşme; paket tur mevzuatı değerlendirmesi ([12-legal.md](12-legal.md)).
+- Lisanslı ödeme kuruluşu ya da elektronik para kuruluşu entegrasyonu; platform müşteri fonunu **hiçbir zaman** tutmaz (6493; [12-legal.md](12-legal.md) §7).
+- 6563 aracı hizmet sağlayıcı yükümlülükleri ve tevkifat ([12-legal.md](12-legal.md)).
+
+#### 11.3 Ertelenen faz tasarımı (MVP'de uygulanmaz)
+
+Ayrı şema: `booking`. Affiliate yönlendirme (`outbound`) ile platform içi rezervasyon (`booking`) ayrı modellerdir; birbirine FK vermez.
+
+| Tablo | Amaç |
+| --- | --- |
+| `booking.inventory_unit` | Satılabilir fiziksel ünite (`catalog.unit` başına `count` kadar satır; `unit_seq`) |
+| `booking.hold` | Geçici tutma: `held → confirmed | released | expired` |
+| `booking.booking` | Onaylanmış rezervasyon (acenta/ödeme kuruluşu referansıyla) |
+| `booking.payment_ref` | Ödeme kuruluşundaki işlem referansı; kart verisi yok |
+
+```sql
+-- Örnek (açıklama amaçlı) — ERTELENEN FAZ, MVP'DE UYGULANMAZ
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+CREATE TABLE booking.hold (
+  id                uuid        NOT NULL DEFAULT uuidv7(),
+  inventory_unit_id uuid        NOT NULL,
+  stay              daterange   NOT NULL,           -- '[giriş, çıkış)'
+  trip_id           uuid,
+  status            text        NOT NULL DEFAULT 'held',
+  expires_at        timestamptz NOT NULL,           -- oluşturma + ~15 dk
+  idempotency_key   text        NOT NULL,
+  created_by_user_id uuid       NOT NULL,
+  confirmed_at      timestamptz,
+  released_at       timestamptz,
+  payment_ref_id    uuid,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  version           integer     NOT NULL DEFAULT 1,
+  CONSTRAINT hold_pk PRIMARY KEY (id),
+  CONSTRAINT hold_status_ck CHECK (status IN ('held','confirmed','released','expired')),
+  CONSTRAINT hold_stay_ck CHECK (lower(stay) < upper(stay) AND NOT lower_inf(stay) AND NOT upper_inf(stay)),
+  CONSTRAINT hold_idem_uq UNIQUE (created_by_user_id, idempotency_key),
+  CONSTRAINT hold_no_double_booking EXCLUDE USING gist (
+    inventory_unit_id WITH =,
+    stay              WITH &&
+  ) WHERE (status IN ('held','confirmed'))
+);
+CREATE INDEX hold_expiry_ix ON booking.hold (expires_at) WHERE status = 'held';
+```
+
+- **Çift rezervasyon:** `EXCLUDE` kısıtı aynı ünitede çakışan iki etkin tutmayı veritabanında engeller; ikinci ekleme `23P01` (exclusion_violation) alır → `409`.
+- **Süresi dolan tutma:** `expires_at` geçen tutma hâlâ `held` görünürse yeni tutmayı engeller. İki katmanlı çözüm: (1) süpürme işi dakikada bir `held → expired`; (2) yeni tutma transaction'ı önce aynı ünite ve aralıkta `status = 'held' AND expires_at < now()` olanları `expired` yapar, sonra ekler.
+- **Idempotent onay:** `UPDATE booking.hold SET status = 'confirmed', confirmed_at = now(), payment_ref_id = $p WHERE id = $1 AND status = 'held' AND expires_at > now() RETURNING id`. 0 satır → kayıt `confirmed` ve aynı `payment_ref_id` ise aynı yanıt; değilse `409`. Ödeme kuruluşunun webhook'u da aynı koşullu güncellemeyi kullanır (`processed_event` ile tüketici idempotency'si).
+- **Alternatif (gecelik sayaç):** Aynı tipte çok ünite varsa (ör. 20 çadır yeri) `booking.night_inventory (unit_id, night, capacity, held, confirmed)` ve `CHECK (held + confirmed <= capacity)` ile koşullu `UPDATE`. Hangi modelin seçileceği envanter kaynağına bağlı.
+- **Ödeme sınırı:** Para akışı yalnız lisanslı kuruluşta; bizim veritabanımızda yalnız referans ve durum. Kart verisi hiçbir tabloda yok **[HUKUK-UZMAN]**.
+
+### Açık soru
+
+- Ertelenen fazda envanterin kaynağı ne olacak: tesisin kanal yöneticisi mi, acenta sistemi mi, elle mi? Bu cevap §11.3'teki iki modelden birini seçer.
+- Tutma süresi (15 dakika varsayıldı) ödeme kuruluşunun 3-D Secure akış süresine göre ayarlanmalı (doğrulanamadı).
+
+---
+## 12. Outbox ve olaylar
+
+### Doğrulanmış
+
+- Paylaşılan karar: modüller arası eşzamansız iletişim PostgreSQL transactional outbox → BullMQ (Redis) ile yapılır; Elasticsearch ya da ayrı mesaj kuyruğu yok ([40-architecture.md](40-architecture.md)).
+- BullMQ'da var olan bir iş kimliğiyle (`jobId`) eklenen iş yok sayılır; aynı kimlik, eski iş kuyruktan silindikten sonra yeniden kullanılabilir (K-18).
+- `FOR UPDATE SKIP LOCKED` kilitli satırları atlar ve kuyruk benzeri tablolarda birden çok tüketicinin çakışmasını önler (K-24).
+- BUS-05 (P0): worker'da iş yürütülürken güncel yetki kontrol edilir, aynı işin tekrar teslimi çift yan etki üretmez (red-team kataloğu, erişim: 11.12.2026).
+
+### Varsayım
+
+- Teslim garantisi "en az bir kez"dir; "tam bir kez" teslim hedeflenmez, tüketici idempotency'siyle etkisi tek kez uygulanır.
+- Olay hacmi pilot ölçeğinde dakikada birkaç yüzü geçmez; tek aktarıcı (relay) süreci yeterli.
+
+### Öneri
+
+#### 12.1 Yayın garantisi
+
+1. İş transaction'ı, durum değişikliğiyle **aynı transaction'da** `platform.outbox`'a satır ekler. Commit olmazsa olay da yoktur; commit olursa olay kaybolmaz.
+2. Aktarıcı (`worker` içinde) döngüde:
+   ```sql
+   -- Örnek (açıklama amaçlı)
+   BEGIN;
+   SELECT id, event_type, payload, metadata FROM platform.outbox
+    WHERE published_at IS NULL AND available_at <= now()
+    ORDER BY available_at, id
+    LIMIT 100
+    FOR UPDATE SKIP LOCKED;
+   -- her satır için: BullMQ.add(queue, payload, { jobId: outbox.id })
+   UPDATE platform.outbox SET published_at = now(), publish_attempts = publish_attempts + 1 WHERE id = ANY($ids);
+   COMMIT;
+   ```
+3. Redis'e ekleme başarılı, commit başarısız olursa satır yeniden yayınlanır; `jobId = outbox.id` olduğu için BullMQ ikinci eklemeyi yok sayar (K-18). İş tamamlanıp silindikten sonra gelen tekrar ise tüketici idempotency'sine (`processed_event`) takılır.
+4. Yayınlanmış satırlar 7 gün sonra silinir. Yayınlanamayan satır 10 denemeden sonra alarm üretir (LOG-04).
+
+#### 12.2 Tüketici idempotency'si
+
+```sql
+-- Örnek (açıklama amaçlı): tüketici, yan etkisiyle aynı transaction'da
+BEGIN;
+INSERT INTO platform.processed_event (consumer, event_id, processed_at)
+VALUES ('notifications.trip_decided', $event_id, now())
+ON CONFLICT DO NOTHING
+RETURNING 1;
+-- 0 satır → zaten işlenmiş, COMMIT ve çık
+-- 1 satır → yan etkiyi uygula (ör. notification INSERT … dedupe_key = event_id || ':' || recipient)
+COMMIT;
+```
+
+- Veritabanı dışı yan etkiler (e-posta, push) doğrudan tüketicide değil, `notifications.email_outbox` gibi ikinci bir outbox'a yazılarak yapılır; gönderim işi `dedupe_key` ile tekilleşir.
+- Tüketici yetkiyi olay anındaki değil **güncel** duruma göre kontrol eder (BUS-05): ör. `trip.decided` bildirimi üretirken üyeliği `removed_at IS NULL` ile yeniden okur.
+
+#### 12.3 Olay kataloğu
+
+Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordinat, serbest metin taşımaz (LOG-02).
+
+| Olay | Üreten modül | Yük alanları | Tüketiciler |
+| --- | --- | --- | --- |
+| `user.registered` | identity | `userId`, `signupVia` | notifications (hoş geldin) |
+| `user.deletion_requested` | identity | `userId`, `effectiveAt` | notifications |
+| `user.deleted` | identity | `deletionRequestId` (kullanıcı kimliği yok) | trips, ledger, radar, assistant, outbound, notifications (anonimleştirme adımları) |
+| `guest.upgraded` | trips | `tripId`, `memberId`, `userId` | notifications, analitik |
+| `place.published` | catalog | `placeId`, `regionId`, `version` | geo (önbellek ısıtma); 2. fazda gömme |
+| `place.unpublished` | catalog | `placeId`, `reason` | radar, trips (seçenek rozeti); 2. fazda gömme silme |
+| `place.updated` | catalog | `placeId`, `version`, `changedFields[]` | trips ("Bilgiler değişti" rozeti) |
+| `place.location_changed` | catalog | `placeId` | geo (sürüş önbelleği geçersiz kılma) |
+| `license.verified` | catalog | `licenseId`, `placeId` | catalog (görev kapatma) |
+| `license.expiring` | catalog | `licenseId`, `placeId`, `expiresAt` | catalog (tazelik görevi), admin bildirimi |
+| `license.expired` | catalog | `licenseId`, `placeId` | admin bildirimi |
+| `price.observed` | catalog | `placeId`, `observationId` | — (güncel maliyet her istekte hesaplandığı için tüketici gerekmez; metrik) |
+| `report.created` | catalog | `reportId`, `priority` | admin bildirimi |
+| `report.official_received` | catalog | `reportId`, `slaDueAt` | admin alarmı (12. ve 20. saat; ADM-06 AC3) |
+| `trip.created` | trips | `tripId` | — (metrik) |
+| `trip.status_changed` | trips | `tripId`, `from`, `to` | notifications |
+| `trip.decided` | trips | `tripId`, `decisionId`, `decisionNo` | notifications, trips (program aktarımı önerisi) |
+| `trip.reopened` | trips | `tripId`, `decisionId` | notifications |
+| `trip.completed` | trips | `tripId` | notifications (hesaplaşma hatırlatması) |
+| `trip.cancelled` | trips | `tripId` | notifications |
+| `trip.archived` | trips | `tripId`, `openTransferCount` | notifications (açık transfer uyarısı, LED-03 AC4), analitik |
+| `member.joined` | trips | `tripId`, `memberId`, `role` | notifications |
+| `member.removed` | trips | `tripId`, `memberId`, `removalKind` | identity (oturum iptali yedeği), notifications |
+| `member.merge_requested` | trips | `tripId`, `requestId`, `sourceMemberId`, `targetMemberId` | notifications (iki üyeye onay isteği) |
+| `member.merge_rejected` | trips | `tripId`, `requestId` | notifications (önerene) |
+| `member.merged` | trips | `tripId`, `requestId`, `fromMemberId`, `toMemberId` | notifications, identity (kaynak oturum iptali yedeği) |
+| `poll.opened` | trips | `tripId`, `pollId`, `type` | notifications |
+| `poll.closing_soon` | trips (zamanlı) | `tripId`, `pollId`, `closesAt` | notifications |
+| `poll.closed` | trips | `tripId`, `pollId`, `closedBy` | notifications |
+| `invite.revoked` | trips | `tripId`, `inviteId` | — (metrik) |
+| `expense.added` | ledger | `tripId`, `expenseId` | notifications |
+| `expense.updated` | ledger | `tripId`, `expenseId`, `version` | notifications (bölüşüme dahil üyelere, LED-01 AC5), analitik |
+| `expense.deleted` | ledger | `tripId`, `expenseId` | notifications |
+| `transfer.marked_sent` | ledger | `tripId`, `transferId` | notifications (alacaklıya) |
+| `transfer.confirmed` | ledger | `tripId`, `transferId` | notifications |
+| `transfer.disputed` | ledger | `tripId`, `transferId` | notifications (borçluya), analitik |
+| `transfer.cancelled` | ledger | `tripId`, `transferId`, `cancelReason` | notifications (alacaklıya) |
+| `media.uploaded` | media | `mediaId` | media (tarama işi) |
+| `media.scanned` | media | `mediaId`, `state` | catalog (fotoğraf bağlama) |
+| `flag.changed` | platform | `key`, `version` | bütün süreçler (yerel önbellek yenileme) |
+| `setting.changed` | platform | `key`, `version` | bütün süreçler |
+| `ranking.activated` | radar | `version` | radar (önbellek temizleme) |
+
+- Olay adı biçimi `<varlık>.<geçmiş zaman fiili>`; şema sürümü `event_version`. Geriye uyumsuz değişiklikte yeni sürüm, eski tüketiciler bir sürüm boyunca desteklenir.
+
+#### 12.4 Analitik olaylar (ürün ölçümü)
+
+Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay sözlüğü, `snake_case`) ölçüm içindir ve **rızaya bağlıdır**. Analitik olay kişisel veri taşımaz: plan adı, üye adı, serbest metin yok ([30-prd.md](30-prd.md) §13). Rıza yoksa yalnız kullanıcıya bağlanmayan günlük sayaç tutulur (`platform.analytics_counter`).
+
+| Analitik olay (PRD) | Kaynak | Üretim yolu | Alanlar |
+| --- | --- | --- | --- |
+| `expense_edited` | `expense.updated` | Outbox tüketicisi `analytics.forwarder` | `tripId`, `category`, `splitType` |
+| `transfer_disputed` | `transfer.disputed` | `analytics.forwarder` | `tripId` |
+| `trip_archived` | `trip.archived` | `analytics.forwarder` | `tripId`, `openTransferCount` |
+| `guest_upgraded` | `guest.upgraded` | `analytics.forwarder` | `tripId` |
+| `cost_estimate_viewed` | Okuma; alan olayı yok | API, yanıt döndükten sonra eşzamansız | `tripId`, `basis` (`live` \| `decision`) |
+| Diğer sözlük olayları (`trip_decided`, `expense_added`, `transfer_marked_sent`, `transfer_confirmed` …) | İlgili alan olayı | `analytics.forwarder` | Kimlik ve sayısal alanlar |
+
+- `analytics.forwarder`, olay anındaki aktörün analitik rızasını `identity.v_consent_current`'tan okur. Rıza varsa olayı analitik aracına gönderir (araç [40-architecture.md](40-architecture.md)'de seçilecek); yoksa yalnız `platform.analytics_counter` artırılır. Kullanıcı kimliği gönderilmez; gerekiyorsa `ai_actor_ref` benzeri ayrı bir takma kimlik kullanılır (Açık soru).
+- `cost_estimate_viewed` bir okuma olduğundan outbox'a yazılmaz (okuma isteği yazma transaction'ı açmaz). Kaybolması kabul edilebilir; ölçüm metriğidir.
+- `processed_event` tüketici idempotency'si analitik yönlendirmede de geçerlidir; aynı alan olayı iki analitik olay üretmez.
+
+### Açık soru
+
+- Olay şemalarının (JSON Schema) nerede tutulacağı: [43-api.md](43-api.md) ile ortak sözleşme deposu mu, kod içi tipler mi?
+- `user.deleted` olayının tüketici adımları tamamlanmadan bir tüketici kalıcı olarak başarısız olursa saga nasıl tamamlanır? Öneri: `identity.deletion_request.steps` izler, 24 saatte tamamlanmayan adım alarm üretir.
+
+---
+
+## 13. Şifreleme ve sırlar
+
+### Doğrulanmış
+
+- OWASP Cryptographic Storage Cheat Sheet: veri şifreleme anahtarı (DEK) ile anahtar şifreleme anahtarı (KEK) ayrılır ve KEK, DEK'ten ayrı yerde saklanır; AES en az 128 bit, mümkünse 256 bit; kimlik doğrulamalı modlar (GCM, CCM) önce tercih edilir; anahtar ele geçirilmesi, kriptoperiyodun dolması ve mod sınırlarına yaklaşılması rotasyon tetikleyicisidir; anahtarlar şifreli veriyle aynı yerde tutulmaz (K-16).
+- KEY-02 (P0) sır dağıtımı ve erişim sınırı; KEY-03 (P0) planlı ve acil anahtar rotasyonu, anahtar sürümü ve iptal; KEY-01 (P0) güvensiz ayarla başlamayı engelleme (red-team kataloğu, erişim: 11.12.2026).
+- PRD: IBAN uygulama düzeyinde şifreli, maskeli gösterilir, yalnız borçlulara görünür (LED-04 AC2–AC5); token'lar en az 128 bit ve yalnız SHA-256 hash'i saklanır (Ek A.7); kanıt medyası özel önekte (ADM-02, ADM-03) ([30-prd.md](30-prd.md)).
+
+### Varsayım
+
+- Barındırma sağlayıcısı yönetilen bir KMS ya da HSM destekli anahtar hizmeti sunuyor. Türkiye'de veri yerleşimi şartıyla (NFR-09) uyumlu bir KMS seçeneği doğrulanmadı ([40-architecture.md](40-architecture.md)).
+- Disk ve yedek şifrelemesi (at-rest) sağlayıcı düzeyinde açık; bu bölüm onun **üstündeki** uygulama düzeyi şifrelemeyi anlatır.
+
+### Öneri
+
+#### 13.1 Veri sınıfına göre koruma
+
+| Veri | Yöntem | Anahtar | Tablo |
+| --- | --- | --- | --- |
+| IBAN | Zarf şifreleme, AES-256-GCM | Satır başına DEK; DEK KMS KEK ile sarılı | `ledger.payout_info` |
+| Giriş kodu e-postası (gönderilene kadar) | Zarf şifreleme | Aynı desen, ayrı KEK | `notifications.email_outbox.secret_*` |
+| Hassas idempotency yanıtı (davet URL'i) | Zarf şifreleme | Ayrı KEK | `platform.idempotency_key.response_body_ciphertext` |
+| Oturum, refresh, davet, paylaşım, dışa aktarma token'ları (≥ 256 bit) | SHA-256 hash | — | `identity.*`, `trips.trip_invite`, `radar.plan_share` |
+| OTP kodu, beta davet kodu (düşük entropi) | HMAC-SHA256 + pepper | Pepper sır yöneticisinde, `pepper_version` | `identity.otp_challenge`, `identity.beta_invite` |
+| Hız sınırı anahtarları (IP, e-posta) | HMAC-SHA256 | Ayrı pepper | `catalog.report.reporter_rate_key`, `notifications.email_suppression` |
+| Kanıt ve hak belgeleri | Özel önek, kısa ömürlü imzalı URL, yalnız `ops_verifier`/`admin` | Depolama sağlayıcısı şifrelemesi | `media.media` |
+| Push cihaz token'ı | Düz (gönderim için gerekli), erişim kısıtlı | — | `notifications.device_token` |
+
+#### 13.2 IBAN zarf şifreleme akışı
+
+1. Kaydetme: API, IBAN'ı mod-97 ile doğrular; yeni 256 bit DEK üretir; `AES-256-GCM(DEK, nonce = 12 bayt rastgele, AAD = "ledger.payout_info:" ‖ user_id ‖ ":" ‖ key_version)` ile şifreler; DEK'i KMS'te KEK ile sarar; `iban_ciphertext`, `iban_nonce`, `wrapped_dek`, `kek_key_id`, `key_version`, `iban_last4` yazılır. Düz IBAN ve düz DEK bellekte işlem sonunda silinir.
+2. Okuma: Yalnız `GET /v1/trips/{tripId}/members/{memberId}/payout-info` yolu, çağıran üye o alacaklıya **borçluysa** (LED-04 AC3) KMS'ten DEK açar; yanıt `Cache-Control: no-store` (DAT-03). Her açma `audit_log`'a (`ledger.payout_info.reveal`) yazılır; IBAN değeri yazılmaz.
+3. AAD, şifreli metnin başka kullanıcının satırına kopyalanmasını tespit eder (çözme başarısız olur).
+
+#### 13.3 Rotasyon (KEY-03)
+
+| Tür | Tetikleyici | Adım |
+| --- | --- | --- |
+| Planlı KEK rotasyonu | Yıllık (Varsayım) | KMS'te yeni KEK sürümü; arka plan işi `wrapped_dek`'leri yeni KEK ile yeniden sarar (`key_version + 1`); şifreli IBAN değişmez |
+| Acil KEK rotasyonu | Sızıntı şüphesi | Eski KEK'i devre dışı bırak; bütün satırları yeniden sar; ilgili oturumları iptal et; olay kaydı |
+| DEK yenileme | IBAN güncellendiğinde | Her kayıtta yeni DEK ve yeni nonce |
+| Pepper rotasyonu | Yıllık ya da sızıntı | `pepper_version + 1`; OTP ve beta kodu kısa ömürlü olduğu için eski sürüm süre dolunca kalkar; hız sınırı anahtarları yeniden hesaplanmaz, yeni pencereyle başlar |
+| Oturum token'ları | Sızıntı | Hash'ler geri döndürülemez; ilgili `session`/`refresh_token_family` satırları iptal edilir |
+
+#### 13.4 Sırlar veritabanında yok (KEY-02)
+
+- Veritabanı bağlantı parolaları, KMS kimlik bilgileri, partner API anahtarları, OIDC istemci sırları, pepper'lar ve imza anahtarları **hiçbir tabloda** tutulmaz; sır yöneticisinden çalışma zamanında okunur.
+- Uygulama başlangıçta zorunlu sırların varlığını ve varsayılan/test değeri olmadığını kontrol eder (KEY-01). Üretim veritabanında `is_synthetic = true` satır varsa başlangıç reddedilir (§18).
+
+### Açık soru
+
+- Türkiye'de veri yerleşimine uygun yönetilen KMS seçeneği var mı? Yoksa HSM'siz yazılım tabanlı anahtar yönetimi ve onun riski **[HUKUK-UZMAN]** (NFR-09).
+- Misafir üyenin isteğe bağlı e-postası da şifrelenmeli mi? (§3 Açık soru ile aynı.)
+
+---
+
+## 14. Denetim kaydı (audit log)
+
+### Doğrulanmış
+
+- PRD ADM-07: admin değişiklikleri kim, ne zaman, ne yaptı ve önceki/sonraki değerle kaydedilir; kayıt 2 yıl saklanır; değiştirilemez ve silinemez; kişisel veri maskelenir ([30-prd.md](30-prd.md)).
+- LOG-01 (P0): zaman, correlation_id, güvenilir aktör/tenant, eylem, nesne ve karar nedeni; peer ile beyan edilen IP ayrı tutulur. LOG-02 (P0): sır ve kişisel veri log'a girmez. LOG-03 (P1): log yazma, okuma ve silme yetkileri ayrılır; uygun değişmezlik ya da ayrı güvenlik deposu; şifreleme tek başına bütünlük sayılmaz (red-team kataloğu, erişim: 11.12.2026).
+- Bölümlü tabloda bölümü `DROP` ya da `DETACH` etmek toplu `DELETE`'ten çok daha hızlıdır ve `VACUUM` yükü yaratmaz; `DETACH PARTITION … CONCURRENTLY` daha hafif kilitle çalışır; benzersiz ve birincil anahtarlar bölüm anahtarını içermelidir; uygun bölüm yoksa ekleme hata verir (K-08).
+
+### Varsayım
+
+- Admin işlem hacmi günde birkaç yüz satır; kullanıcı tarafı denetim kayıtları (harcama silme, rol değişikliği, karar) günde birkaç bin satır. Aylık bölüm küçük kalır.
+
+### Öneri
+
+#### 14.1 Ne kaydedilir
+
+| Kaynak | Örnek eylemler |
+| --- | --- |
+| Admin | `catalog.place.publish`, `catalog.place.unpublish`, `catalog.license.verify`, `catalog.revision.approve`, `identity.admin_role.grant`, `platform.flag.update`, `radar.ranking.activate`, `trips.support.unmasked_view`, `outbound.allowed_domain.add` |
+| Kullanıcı (plan kapsamlı) | `trips.trip.decide`, `trips.trip.reopen`, `trips.member.remove`, `trips.ownership.transfer`, `trips.invite.revoke`, `ledger.expense.delete`, `ledger.payout_info.reveal` |
+| Sistem/worker | `catalog.license.expire`, `catalog.place.suspend`, `trips.trip.complete`, `retention.*`, `identity.user.purge` |
+
+- Okuma işlemleri genel olarak kaydedilmez; istisnalar: maskesiz destek görünümü, IBAN gösterimi, kanıt medyası görüntüleme, dışa aktarma indirme.
+
+#### 14.2 Maskeleme kuralları (LOG-02)
+
+| Alan | `before`/`after` içinde |
+| --- | --- |
+| E-posta | `a***@d***.com` |
+| IBAN | Hiç yazılmaz; yalnız `last4` |
+| Token, kod, hash | Hiç yazılmaz |
+| Belge sahibi unvanı | İlk harf + `***` |
+| Koordinat | Yalnız "değişti" bayrağı; değer yok |
+| Serbest metin (açıklama, not) | Uzunluk ve SHA-256 özeti; metin yok |
+| Durum, sürüm, kimlik, tutar | Açık |
+
+- Maskeleme uygulamada, yazmadan önce yapılır; veritabanına maskesiz veri hiç girmez.
+
+#### 14.3 Değişmezlik
+
+- `app_api`, `app_admin`, `app_worker` rolleri `platform.audit_log` ve `platform.security_event` üzerinde yalnız `INSERT` alır; `SELECT` yalnız `app_admin`'e ve maskeli görünüm üzerinden verilir; `UPDATE`, `DELETE`, `TRUNCATE` hiçbir uygulama rolüne verilmez (§16).
+- Ek koruma: `BEFORE UPDATE OR DELETE` trigger'ı her zaman hata verir (`migrator` dahil; bölüm düşürme `DROP`/`DETACH` olduğu için etkilenmez).
+- Bütünlük zinciri (Should): günlük iş, önceki günün satırlarının sıralı SHA-256 özetini (`digest_n = SHA-256(digest_{n-1} ‖ satırlar)`) hesaplar ve veritabanı dışındaki ayrı bir depoya (ör. nesne kilitli bucket) yazar. Böylece veritabanı yöneticisi düzeyindeki bir değişiklik de tespit edilebilir (LOG-03).
+
+#### 14.4 Bölümleme ve saklama
+
+```sql
+-- Örnek (açıklama amaçlı)
+CREATE TABLE platform.audit_log (
+  occurred_at timestamptz NOT NULL,
+  id          uuid        NOT NULL DEFAULT uuidv7(),
+  actor_kind  text        NOT NULL,
+  actor_id    uuid,
+  actor_roles text[],
+  action      text        NOT NULL,
+  object_type text        NOT NULL,
+  object_id   uuid,
+  trip_id     uuid,
+  outcome     text        NOT NULL,
+  reason      text,
+  before      jsonb,
+  after       jsonb,
+  request_id  text,
+  correlation_id text,
+  peer_ip     inet,
+  declared_ip inet,
+  user_agent_family text,
+  CONSTRAINT audit_log_pk PRIMARY KEY (occurred_at, id),
+  CONSTRAINT audit_log_outcome_ck CHECK (outcome IN ('success','denied','failed'))
+) PARTITION BY RANGE (occurred_at);
+
+CREATE TABLE platform.audit_log_2027_01 PARTITION OF platform.audit_log
+  FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2027-02-01 00:00:00+00');
+
+REVOKE ALL ON platform.audit_log FROM PUBLIC;
+GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
+```
+
+- Bölüm bakım işi (`worker`, günlük): önümüzdeki 3 ayın bölümlerini önceden oluşturur (eksik bölüm yazmayı durdurur; K-08). Varsayılan (`DEFAULT`) bölüm kullanılmaz; eksik bölüm alarm üretir.
+- Saklama: 24 aydan eski bölüm önce `DETACH PARTITION … CONCURRENTLY`, sonra `DROP`. Silme `platform.retention_run`'a yazılır.
+- `security_event` aynı desenle; saklama 2 yıl (§15).
+
+### Açık soru
+
+- Audit yazılamazsa (ör. bölüm eksik) kritik admin işlemi durdurulmalı mı? Öneri: evet, denetim kaydı aynı transaction'da olduğu için işlem başarısız olur (LOG-05 kararı).
+- Bütünlük özetinin yazılacağı ayrı depo ve erişim modeli [40-architecture.md](40-architecture.md) ile belirlenmeli.
+
+---
+
+## 15. Saklama ve silme
+
+### Doğrulanmış
+
+- PRD NFR-10 saklama süreleri: Radar araması 30 gün; dış tıklama 13 ay (anonim); grup planı tamamlanmadan sonra 24 ay (30 gün önce bildirim); misafir verisi planla birlikte; AI maliyet defteri 24 ay (anonim); denetim kaydı 2 yıl; yedek 35 gün **[HUKUK-UZMAN]** ([30-prd.md](30-prd.md)).
+- PRD ACC-05: hesap silme talebinden sonra 14 gün geri alma; sonra kişisel veri silinir; grup planlarındaki ad "Silinmiş üye" olur; harcama tutarları bakiye bütünlüğü için kalır; AI defteri kullanıcıdan ayrılır ([30-prd.md](30-prd.md)).
+- Kişisel Verilerin Silinmesi, Yok Edilmesi veya Anonim Hale Getirilmesi Hakkında Yönetmelik: bütün silme, yok etme ve anonimleştirme işlemleri kayıt altına alınır ve kayıtlar diğer yükümlülükler hariç en az üç yıl saklanır (md. 7(3)); periyodik imha aralığı altı ayı geçemez (md. 11(2)); ilgili kişinin silme talebi en geç otuz gün içinde sonuçlandırılır (md. 12(1)(a)) (K-19).
+- 5651 sayılı Kanun md. 5(3): yer sağlayıcı trafik bilgisini 1–2 yıl arasında saklar ([12-legal.md](12-legal.md) §10).
+- DAT-05 (P1): silme ve anonimleştirme arama indeksi, blob, önbellek ve kuyruklara yayılır; geri yüklemeden sonra silme ve iptal kayıtları yeniden uygulanır (red-team kataloğu, erişim: 11.12.2026).
+
+### Varsayım
+
+- Saklama işleri günlük çalışır; bu, Yönetmelik md. 11(2)'deki "en fazla altı ay" periyodik imha sınırının çok altındadır.
+- `security_event` için 2 yıl, 5651'deki üst sınırla hizalı varsayıldı **[HUKUK-UZMAN]**.
+- Bildirim (90 gün), e-posta adresi (gönderimden 7 gün), plan paylaşımı (90 gün), dış tıklamada kullanıcı/plan bağı (90 gün) süreleri PRD'de yok; tasarım varsayımıdır.
+
+### Öneri
+
+#### 15.1 Tablo başına saklama ve iş
+
+| Tablo | Süre | Yöntem | İş (sıklık) |
+| --- | --- | --- | --- |
+| `radar.radar_search`, `radar.plan_suggestion` | 30 gün | `DELETE … WHERE expires_at < now()` (kademeli `CASCADE`) | `retention.radar` (günlük, 1.000'lik gruplar) |
+| `radar.plan_share` | 90 gün (Varsayım) | `DELETE` | `retention.radar` (günlük) |
+| `outbound.outbound_click` | 13 ay; `user_id`/`trip_id` 90 gün | Bölüm düşürme; 90 günde `UPDATE … SET user_id = NULL, trip_id = NULL` | `retention.outbound` (günlük) |
+| `assistant.ai_call_ledger` | 24 ay | Bölüm düşürme; `actor_ref` zaten takma ad | `retention.assistant` (aylık) |
+| `assistant.ai_budget_counter` | 90 gün | `DELETE` | `retention.assistant` (günlük) |
+| `assistant.ai_eval_sample` | 30 gün | `DELETE … WHERE expires_at < now()` | `retention.assistant` (günlük) |
+| `trips.*`, `ledger.*` | Tamamlanma ya da iptal + 24 ay; kayıtlı üye kalmadıysa + 30 gün | `trip.purge_after` dolunca plan ve bütün alt kayıtlar tek transaction'da silinir | `retention.trips` (günlük); 30 gün önce `trip.purge_scheduled` bildirimi |
+| `trips.trip` (`archived` geçişi) | Tamamlanma + 90 gün | Durum geçişi (silme değil) | `trips.archive` (günlük) |
+| `trips.member_merge_request` | Planla birlikte; `pending` olup süresi geçen `expired` olur | Durum geçişi | `trips.merge_expiry` (saatlik) |
+| `geo.travel_time_cache`, `geo.isochrone_cache` | 7 gün | `DELETE … WHERE expires_at < now()` | `retention.geo` (günlük) |
+| `weather.forecast_cache` | 3 saat (OpenWeather satırı silinir; Open-Meteo üzerine yazılır) | `DELETE` | `retention.weather` (saatlik) |
+| `identity.session`, `identity.admin_session` | Mutlak süre + 30 gün | `DELETE` | `retention.identity` (günlük) |
+| `identity.refresh_token*` | Aile iptali ya da süresi + 30 gün | `DELETE` | `retention.identity` (günlük) |
+| `identity.otp_challenge` | 24 saat | `DELETE` | `retention.identity` (saatlik) |
+| `identity.device_link_code` | 24 saat | `DELETE` | `retention.identity` (saatlik) |
+| `identity.data_export_request` | Bağlantı 24 saat; satır 30 gün; dosya hazır + 24 saat | Nesne silme + `DELETE` | `retention.identity` (saatlik) |
+| `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `retention.identity` (aylık) |
+| `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | `retention.identity` (aylık) |
+| `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
+| `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `retention.notifications` (günlük) |
+| `notifications.email_outbox` | Adres 7 gün; satır 30 gün; gizli yük gönderimde | `UPDATE` + `DELETE` | `retention.notifications` (günlük) |
+| `platform.idempotency_key` | 24 saat | `DELETE` | `retention.platform` (saatlik) |
+| `platform.outbox` | Yayın + 7 gün | `DELETE` | `retention.platform` (günlük) |
+| `platform.processed_event` | 30 gün | `DELETE` | `retention.platform` (günlük) |
+| `platform.analytics_counter` | 25 ay (Varsayım; yıllık karşılaştırma için) | `DELETE` | `retention.platform` (aylık) |
+| `platform.audit_log` | 24 ay | Bölüm düşürme | `retention.platform` (aylık) |
+| `platform.security_event` | 24 ay (Varsayım) **[HUKUK-UZMAN]** | Bölüm düşürme | `retention.platform` (aylık) |
+| `media.media` (`rejected`) | 30 gün | Karantina nesnesi + satır silinir | `retention.media` (günlük) |
+| `catalog.*` | Süresiz (işletme verisi); arşivlenen tesisin iletişim kanalları arşiv + 12 ay | `UPDATE status = 'retired'`, değer silinir | `retention.catalog` (aylık) |
+| Yedekler | 35 gün | Sağlayıcı yaşam döngüsü kuralı | §17 |
+
+- Her iş `platform.retention_run`'a başlangıç, bitiş, etkilenen satır ve sonuç yazar (md. 7(3) kaydı).
+- Toplu `DELETE`'ler 1.000 satırlık gruplar halinde ve `lock_timeout` ile çalışır; uzun transaction açmaz.
+
+#### 15.2 Hesap silme akışı (ACC-05)
+
+```mermaid
+sequenceDiagram
+  participant U as Kullanıcı
+  participant API as api (identity)
+  participant DB as PostgreSQL
+  participant W as worker
+  U->>API: DELETE /v1/me (yeniden doğrulama ile)
+  API->>DB: app_user.status = pending_deletion, deletion_effective_at = +14 gün; deletion_request (scheduled); oturumlar iptal; outbox user.deletion_requested
+  Note over U,API: 14 gün içinde giriş = geri alma (status = active, request cancelled)
+  W->>DB: effective_at geldi: deletion_request = purging
+  W->>DB: trips: trip_member (user_id = u) → display_name = 'Silinmiş üye', anonymized_at, guest_email NULL; organizatörse sahiplik devri ya da purge_after
+  W->>DB: ledger: payout_info DELETE; harcama/pay/transfer satırları kalır (üye kimliği üzerinden)
+  W->>DB: radar: radar_search (user_id = u) DELETE; identity.saved_origin DELETE
+  W->>DB: outbound: outbound_click user_id NULL; notifications: notification, device_token, preference DELETE
+  W->>DB: catalog.report: reporter_user_id NULL
+  W->>DB: identity: auth_identity, session, refresh_* CASCADE; app_user DELETE (ai_actor_ref ile bağ kopar)
+  W->>DB: deletion_request = purged, steps; retention_run; audit (kimliksiz)
+```
+
+- Sıra önemlidir: `trips.trip_member.user_id` FK'si `RESTRICT` olduğu için `app_user` satırı ancak üyelikler anonimleştirildikten (`user_id = NULL`) sonra silinebilir. Bu, adım atlanırsa silmeyi **durdurur**, sessizce yarım bırakmaz.
+- Her adım idempotenttir; iş yarıda kalırsa baştan çalıştırılabilir.
+- 14 günlük geri alma + iş gecikmesi, Yönetmelik md. 12(1)(a)'daki 30 günlük sınırın içinde kalır (K-19). İş 30. güne yaklaşırsa alarm.
+- Nesne depolamasındaki kullanıcı dosyaları (dışa aktarma) silinir; denetim kaydındaki kullanıcı kimliği maskeli olduğundan değişmez **[HUKUK-UZMAN]**.
+
+#### 15.3 Misafir verisi
+
+- Misafir verisi planla birlikte yaşar ve planla birlikte silinir (NFR-10).
+- Misafir plandan ayrılır ya da çıkarılırsa: `display_name = 'Ayrılan üye'`, `guest_email_normalized = NULL`, oturumlar iptal; oyları silinir (GRP-14 AC3); harcama satırları kalır.
+- Misafir "beni sil" isterse (PRD §6.5): ayrılma akışıyla aynı; ek olarak `consent_record` satırları takma kimlikle kalır.
+
+#### 15.4 Yedeklerde silme
+
+- Yedekler değiştirilmez; 35 gün sonra kendiliğinden düşer.
+- Geri yüklemeden sonra `identity.deletion_request` (`purged`) ve plan silme kayıtları yeniden uygulanır (DAT-05; §17).
+
+### Açık soru
+
+- Hesap silindiğinde, plana ait harcamalarda ödeyen üye "Silinmiş üye" olarak kalıyor; bu kalıntının hukuki dayanağı (diğer üyelerin meşru menfaati) **[HUKUK-UZMAN]**.
+- `consent_record`'un hesap silindikten sonra ne kadar tutulacağı **[HUKUK-UZMAN]**.
+- 5651 kapsamında hangi alanların "trafik bilgisi" sayıldığı ve `security_event` süresinin 1 mi 2 yıl mı olacağı **[HUKUK-UZMAN]** ([12-legal.md](12-legal.md) §10).
+
+---
+## 16. Veritabanı rolleri ve yetkiler (DAT-04)
+
+### Doğrulanmış
+
+- DAT-04 (P0) "Veri deposu ayrıcalıkları": çalışma zamanı rolü migration ve yedek rolünden ayrılır; gereksiz DDL ve geniş tablo erişimi kaldırılır; test: çalışma zamanı kimliğiyle yönetim komutu, başka servisin anahtarı ve başka tenant satırı denenir (red-team kataloğu, erişim: 11.12.2026).
+- RLS'i süper kullanıcılar, `BYPASSRLS` rolleri ve (`FORCE` yoksa) tablo sahibi atlar (K-03).
+- Yeni fonksiyonlarda `EXECUTE` yetkisi varsayılan olarak `PUBLIC`'e verilir. `SECURITY DEFINER` fonksiyonlarda `search_path`, güvenilmeyen kullanıcıların yazabildiği şemaları dışlamalı ve `pg_temp` en sona yazılmalı; `PUBLIC` yetkisi kaldırılıp seçili rollere verilmeli; boşluk kalmaması için oluşturma ve yetki aynı transaction'da yapılmalı (K-27).
+- PostgreSQL 15 ve sonrasında yeni veritabanlarında `PUBLIC`, `public` şemasında nesne oluşturamaz; 14 ve öncesinden yükseltilen veritabanlarında bu yetki kalır ve `REVOKE CREATE ON SCHEMA public FROM PUBLIC` ile kaldırılmalıdır (K-28).
+- PRD: `api` admin tablolarına yazamaz; admin API ayrı dağıtım birimi ve ayrı ağdadır (ADM-07; paylaşılan karar) ([30-prd.md](30-prd.md) §10).
+
+### Varsayım
+
+- Yönetilen PostgreSQL sağlayıcısı özel rol oluşturmaya ve rol düzeyinde ayar (`ALTER ROLE … SET`) yapmaya izin veriyor. Sağlayıcı seçilmedi.
+- Bağlantı havuzu (PgBouncer ya da eşdeğeri) rol başına ayrı havuz tutar.
+- Zaman aşımı değerleri (aşağıda) başlangıç önerisidir; yük testiyle ayarlanır.
+
+### Öneri
+
+#### 16.1 Roller
+
+| Rol | Kim kullanır | Öznitelikler | Ayarlar (Varsayım) |
+| --- | --- | --- | --- |
+| `migrator` | Yalnız CI/CD migration adımı; insan erişimi break-glass ile | Bütün uygulama nesnelerinin **sahibi**; `CREATE` şemalarda; `NOSUPERUSER`, `NOBYPASSRLS` | `lock_timeout = 5s`, `statement_timeout = 0` (migration içinde ayrıca sınırlanır) |
+| `app_api` | `api` dağıtım birimi (`/v1`) | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`; hiçbir nesnenin sahibi değil | `statement_timeout = 5s`, `lock_timeout = 2s`, `idle_in_transaction_session_timeout = 10s` |
+| `app_admin` | `api-admin` (`/admin/v1`, özel ağ) | Aynı öznitelikler | `statement_timeout = 15s`, `lock_timeout = 3s`, `idle_in_transaction_session_timeout = 30s` |
+| `app_worker` | `worker` (BullMQ, zamanlı işler) | Aynı öznitelikler | `statement_timeout = 60s`, `lock_timeout = 5s`, `idle_in_transaction_session_timeout = 60s` |
+| `readonly_analytics` | Analiz, yalnız okuma replikasında | Aynı öznitelikler; yalnız `analytics` şeması | `statement_timeout = 120s`, `default_transaction_read_only = on` |
+| `backup_agent` | Yedekleme aracı | `REPLICATION`; tablo yetkisi yok | — |
+
+- `ai` servisinin veritabanı rolü **yoktur**: veriyi yalnız `api`'nin araç uçları üzerinden alır ([42-ai-architecture.md](42-ai-architecture.md)). `routing` ve `tiles` servislerinin de veritabanı erişimi yoktur.
+- Rol parolaları/sertifikaları sır yöneticisinde (KEY-02); her rol yalnız kendi dağıtım biriminin sırrına erişir.
+
+#### 16.2 Yetki matrisi
+
+`S` = `SELECT`, `I` = `INSERT`, `U` = `UPDATE`, `D` = `DELETE`, `—` = yetki yok, `F` = yalnız `SECURITY DEFINER` fonksiyon üzerinden.
+
+| Şema / nesne | `app_api` | `app_admin` | `app_worker` | `readonly_analytics` |
+| --- | --- | --- | --- | --- |
+| `identity.app_user`, `auth_identity`, `session`, `refresh_token*`, `otp_challenge`, `saved_origin`, `data_export_request`, `device_link_code` | SIUD (RLS: `session`, `saved_origin`) | S (maskeli görünüm `v_user_support`) | SIUD (silme, temizlik) | — |
+| `identity.consent_record`, `deletion_request` | SI | S | SIU (`deletion_request.steps`) | — |
+| `identity.beta_invite`, `beta_invite_redemption`, `waitlist_entry` | S, U(`use_count`), I (redemption, waitlist) | SIUD | SD | — |
+| `identity.admin_*` | — | SIU (rol talebi akışı; `admin_user` satırı silinmez) | S, U (`admin_session.revoked_at`) | — |
+| `catalog.*` tabloları | — | SIUD (revizyon akışıyla) | S, U (`place.status`, `license.verification_status`), I (`freshness_task`) | — |
+| `catalog.v_published_*`, `v_current_price` | S | S | S | — |
+| `catalog.report` | I | SIU | S | — |
+| `geo.district`, `routing_dataset` | S | SIUD | S | — |
+| `geo.grid_cell`, `travel_time_cache`, `isochrone_cache` | SIU | S | SIUD | — |
+| `weather.forecast_cache` | SIU | S | SIUD | — |
+| `radar.ranking_version` | S | SIU | S | — |
+| `radar.radar_search`, `plan_suggestion`, `plan_share` | SIU (`plan_share.revoked_at`) | — | SD | — |
+| `trips.*` | SIUD (RLS) | S (maskeli görünümler `v_trip_support`) | SIUD (tamamlama, arşiv, purge, birleştirme süresi) | — |
+| `trips.cost_estimate` | SI (RLS) | S | SD | — |
+| `ledger.expense`, `expense_share`, `transfer` | SIU (RLS; harcama silme yumuşak) | S (maskeli; tutar ve durum) | SD (purge) | — |
+| `ledger.expense_revision` | SI (RLS) | S | SD | — |
+| `ledger.payout_info` | SIUD (RLS: yalnız kendi; okuma §13.2 kuralı) | **—** | F (`ledger.purge_payout_info(user_id)`) | — |
+| `outbound.allowed_domain`, `affiliate_partner`, `outbound_link` | S | SIUD | S | — |
+| `outbound.outbound_click` | I | S | SU (anonimleştirme) | — |
+| `assistant.model_price`, `prompt_version` | S | SIU | S | — |
+| `assistant.ai_call_ledger`, `ai_budget_counter` | SIU | S | SIUD | — |
+| `assistant.ai_eval_sample` | I | S | SD | — |
+| `notifications.*` | SIU (RLS: `notification`) | S (maskeli) | SIUD | — |
+| `media.media` | — | SIU | SIU | — |
+| `platform.idempotency_key` | SIUD | SIUD | SD | — |
+| `platform.audit_log`, `security_event` | I | I, S (maskeli görünüm) | I | — |
+| `platform.outbox` | I | I | SUD | — |
+| `platform.processed_event`, `retention_run` | — | S (`retention_run`) | SIUD | — |
+| `platform.feature_flag*`, `setting*` | S | SIU | S | — |
+| `platform.state_transition_rule` | S | S | S | — |
+| `platform.analytics_counter` | SIU | S | SIUD | S |
+| `analytics.*` görünümleri | — | — | — | S |
+| Bölüm yönetimi | — | — | F (`platform.ensure_partitions()`, `platform.drop_expired_partitions()`) | — |
+
+- `app_api` **hiçbir admin tablosuna yazamaz** ve katalog tablolarını göremez; yalnız yayın görünümlerini okur (§4.1).
+- `app_admin` `ledger.payout_info`'yu göremez: destek ekranı IBAN'ı hiçbir koşulda göstermez (PRD §10 `support` rolü).
+- Bölüm oluşturma ve düşürme DDL gerektirir. `app_worker`'a DDL yetkisi vermek yerine `migrator` sahipli, `SECURITY DEFINER`, yalnız izinli tablolarda (`audit_log`, `security_event`, `outbound_click`, `ai_call_ledger`) çalışan iki fonksiyon kullanılır.
+
+```sql
+-- Örnek (açıklama amaçlı)
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;           -- 14'ten yükseltilmiş kümeler için (K-28)
+REVOKE ALL ON DATABASE travel FROM PUBLIC;
+GRANT CONNECT ON DATABASE travel TO app_api, app_admin, app_worker, readonly_analytics;
+
+GRANT USAGE ON SCHEMA catalog TO app_api;
+GRANT SELECT ON catalog.v_published_place, catalog.v_published_unit, catalog.v_current_price TO app_api;
+GRANT INSERT ON catalog.report TO app_api;            -- tablo erişimi yalnız bu
+
+ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+BEGIN;
+CREATE FUNCTION ledger.purge_payout_info(p_user_id uuid) RETURNS void
+LANGUAGE sql SECURITY DEFINER
+SET search_path = pg_catalog, ledger, pg_temp AS $$
+  DELETE FROM ledger.payout_info WHERE user_id = p_user_id;
+$$;
+REVOKE ALL ON FUNCTION ledger.purge_payout_info(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ledger.purge_payout_info(uuid) TO app_worker;
+COMMIT;
+
+ALTER ROLE app_api SET statement_timeout = '5s';
+ALTER ROLE app_api SET lock_timeout = '2s';
+ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
+```
+
+#### 16.3 Testler (Doğrulanacak)
+
+| Test | Beklenen | Kontrol |
+| --- | --- | --- |
+| `app_api` ile `INSERT INTO catalog.place …` | `permission denied` | DAT-04, AZ-05 |
+| `app_api` ile `SELECT … FROM catalog.license` | `permission denied` | İL-01 |
+| `app_api` ile `UPDATE identity.admin_role_assignment …` | `permission denied` | AZ-05 |
+| `app_admin` ile `SELECT … FROM ledger.payout_info` | `permission denied` | LED-04, DAT-04 |
+| Herhangi bir uygulama rolüyle `DELETE FROM platform.audit_log` | `permission denied` | LOG-03 |
+| `app_api` ile `CREATE TABLE …` ya da `ALTER TABLE …` | `permission denied` | DAT-04 |
+| `pg_roles`: `rolsuper`, `rolbypassrls`, `rolcreaterole` uygulama rollerinde | Hepsi `false` | DAT-04, AZ-02 |
+| `pg_class.relowner` | Uygulama tablolarının sahibi yalnız `migrator` | AZ-02 |
+| `SECURITY DEFINER` fonksiyon envanteri | Hepsinde `search_path` sabit ve `pg_temp` sonda; `PUBLIC` `EXECUTE` yok | K-27 |
+| `app_worker` ile izinli liste dışındaki tabloda `platform.ensure_partitions('trips.trip')` | Reddedilir | DAT-04 |
+
+### Açık soru
+
+- Admin destek görünümlerinin hangi alanları maskeli göstereceği [43-api.md](43-api.md) admin OpenAPI'siyle birlikte netleşmeli.
+- Yönetilen sağlayıcı `migrator`'a `CREATE EXTENSION` yetkisi veriyor mu, yoksa eklentiler sağlayıcı yöneticisiyle mi kurulur?
+- Break-glass insan erişimi (üretim veritabanına doğrudan bağlanma) kimde, hangi onayla ve nasıl kaydedilir?
+
+---
+
+## 17. Yedekleme ve geri dönüş
+
+### Doğrulanmış
+
+- PostgreSQL PITR, temel yedek (base backup) ile sürekli WAL arşivlemesinin birleşimidir. `archive_timeout` arşivlenmemiş verinin yaşını sınırlar; çok kısa değer arşiv depolamasını şişirir; bir dakika civarı genellikle makuldür. Kurtarma hedefi tarih/saat, adlandırılmış geri yükleme noktası ya da işlem kimliğiyle verilir; pratikte tarih/saat ve adlandırılmış nokta kullanışlıdır. Arşivleme ilk temel yedekten önce kurulmalı ve test edilmeli; arşivleme süreci izlenmeli; geri yüklemeden sonra veritabanı içeriği istenen durum için incelenmeli (K-09).
+- PRD NFR-03: RPO 15 dakika, RTO 4 saat; NFR-10: yedek 35 gün **[HUKUK-UZMAN]**; NFR-09: Türkiye'de veri yerleşimi **[HUKUK-UZMAN]** ([30-prd.md](30-prd.md) §12).
+- DAT-05 (P1): yedekte silme politikası tanımlanır; geri yüklemeden sonra silme ve iptal kayıtları yeniden uygulanır; test: sentetik silme sonrası izole geri yükleme, silinen ya da iptal edilen durum canlanmamalı (DVT-12) (red-team kataloğu, erişim: 11.12.2026).
+
+### Varsayım
+
+- Yönetilen sağlayıcı PITR sunuyor ve geri yükleme yeni bir küme olarak yapılabiliyor.
+- Pilot veritabanı 50 GB'ın altında kalır; tam geri yükleme ve doğrulama 4 saatlik RTO içinde tamamlanır. Ölçülmedi; tatbikatla doğrulanacak.
+
+### Öneri
+
+#### 17.1 Yedekleme düzeni
+
+| Bileşen | Yöntem | Hedef |
+| --- | --- | --- |
+| PostgreSQL | Sürekli WAL arşivleme, `archive_timeout = 60s`; günlük temel yedek; 35 gün saklama | RPO birkaç dakika (≤ 15 dk hedefi) |
+| Yedek depolaması | Şifreli; Türkiye bölgesi; uygulama hesabından ayrı hesap/proje; silmeye karşı nesne kilidi | Uygulama kimliği yedek silemez (DAT-04, LOG-03) |
+| Nesne depolaması (`media` bucket) | Sürümleme açık; silinen sürümler 35 gün | Yanlış silinen fotoğraf ve kanıt geri alınabilir |
+| `quarantine` bucket | Yedeklenmez | Geçici veri |
+| Redis | Yedeklenmez | Önbellek, hız sınırı ve kuyruk; kuyruk `outbox`'tan yeniden üretilir |
+| Denetim bütünlük özetleri | Ayrı depo (§14.3) | Geri yüklemede karşılaştırma kaynağı |
+
+#### 17.2 Geri yükleme sonrası adımlar (runbook özeti)
+
+1. Hedef zamanı seç (olay zaman çizelgesinden); yeni kümeye geri yükle; uygulamayı bakım moduna al.
+2. **Silmeleri yeniden uygula (DAT-05):** hedef zamandan sonra tamamlanmış hesap silmeleri ve plan silmeleri geri yüklenen veride yoktur. Kaynak: veritabanı dışındaki güvenlik olay akışı ve audit özetleri (`identity.user.purge`, `retention.trips` kayıtları). Bu kimlikler için silme işleri yeniden çalıştırılır.
+3. **İptalleri yeniden uygula:** hedef zamandan sonra iptal edilen oturumlar, refresh aileleri, davetler ve admin rol düşürmeleri geri yüklenen veride etkin görünür. Bütün kullanıcı ve admin oturumları ile refresh aileleri toplu iptal edilir (herkes yeniden giriş yapar); dış kaynaktan alınan rol düşürmeleri ve davet iptalleri yeniden uygulanır.
+4. **Bütünlük kontrolleri:** `ledger.v_member_net` her planda toplam 0 (§4.5); `catalog.v_published_place` dışında kalan yayımlanmış konaklama sayısı 0 (§4.1); gelecek 3 ayın bölümleri mevcut (§14.4); `platform.outbox`'ta yayınlanmamış satırlar yeniden yayınlanır.
+5. Tüketiciler eksik satırla karşılaşabilir (geri alınan olaylar); iş, satır yoksa sessizce biter ve sayaç artırır (BUS-05).
+6. Bakım modu kapanır; olay kaydı ve süreler (RTO ölçümü) yazılır.
+
+#### 17.3 Tatbikat
+
+- Kapalı beta öncesi bir kez (çıkış kriteri), sonra üç ayda bir; izole ortamda, sentetik silme ve iptal senaryosuyla (DAT-05 test şartı).
+- Ölçülenler: geri yükleme süresi, adım 2–4 süresi, veri kaybı penceresi (son arşivlenen WAL ile olay anı farkı).
+- Sonuç: Geçti/Kaldı raporu; Kaldı ise düzeltme görevi.
+
+### Açık soru
+
+- Türkiye bölgesinde PITR ve nesne kilidi sunan yönetilen sağlayıcı var mı? (Doğrulanamadı; [40-architecture.md](40-architecture.md).) **[HUKUK-UZMAN]** (NFR-09)
+- 35 günlük yedek saklama, silinen kişisel verinin yedekte 35 gün daha kalması anlamına gelir; aydınlatma metninde belirtilmeli mi? **[HUKUK-UZMAN]**
+- Güvenlik olay akışı (SIEM ya da log deposu) veritabanından ayrı mı tutulacak? Adım 2–3 buna bağlı ([40-architecture.md](40-architecture.md)).
+
+---
+
+## 18. Migration politikası ve pilot bölge seed'i
+
+### Doğrulanmış
+
+- `ADD CONSTRAINT … NOT VALID` var olan satırları taramadan kısıtı ekler; kısıt yeni yazmalara uygulanır, var olan satırlar `VALIDATE CONSTRAINT` ile sonradan doğrulanır; `VALIDATE` `SHARE UPDATE EXCLUSIVE` kilidi alır (yabancı anahtarda referans tabloda `ROW SHARE`). Uçucu olmayan varsayılanla sütun eklemek tabloyu yeniden yazmaz (K-29).
+- `CREATE INDEX CONCURRENTLY` yazmayı engellemeden indeks kurar, transaction bloğunda çalışamaz; başarısız olursa geçersiz (`INVALID`) indeks bırakır, önerilen kurtarma indeksi silip yeniden denemektir (K-21).
+- CLAUDE.md kural 3 ve brief: tesis verisi, fiyat, kullanıcı sayısı uydurulmaz. PRD: pilot arz elle toplanır ve doğrulanır; belge no doğrulanmadan konaklama yayımlanmaz (İL-01; [11-turkey-supply.md](11-turkey-supply.md)).
+
+### Varsayım
+
+- Migration aracı SQL dosyası tabanlıdır (ORM'in otomatik şema eşitlemesi kullanılmaz). [40-architecture.md](40-architecture.md) ORM/sorgu katmanı seçimini bu dokümana bıraktı (§18.2).
+- Üretimde kesinti penceresi yok; migration'lar çalışan uygulamayla uyumlu olmalı.
+
+### Öneri
+
+#### 18.1 Migration kuralları
+
+| Kural | Açıklama |
+| --- | --- |
+| SQL önce | Her migration el yazımı SQL; `up` ve `down` ikisi de yazılır. Veri kaybeden `down` (ör. sütun silme geri alınamaz) açıkça "geri alınamaz" işaretlenir ve ileri düzeltmeyle çözülür |
+| Genişlet–daralt | Yıkıcı değişiklik üç adımda: (1) genişlet: yeni sütun/tablo ekle, uygulama iki yere yazar; (2) taşı: arka plan işiyle veri doldur; (3) daralt: eski yapı bir sürüm sonra kaldırılır |
+| Kilit güvenliği | Her migration `SET lock_timeout = '5s'` ile başlar; tutulamazsa yeniden denenir. Büyük tabloda yeni indeks `CONCURRENTLY` (ayrı, transaction dışı adım); yeni CHECK/FK `NOT VALID` + ayrı adımda `VALIDATE` (K-29) |
+| CHECK değer listesi değişikliği | Değer ekleme: yeni CHECK `NOT VALID` → `VALIDATE` → eski CHECK kaldır. Değer çıkarma: önce uygulama yazmayı bırakır, veri taşınır, sonra daralt |
+| Enum yok | §1.4 kararı; bu yüzden durum listesi değişikliği yukarıdaki desenle |
+| Tek yön | Uygulama sürümü N, şema N ve N+1 ile çalışabilmeli |
+| CI | Boş veritabanında `up → down → up`; şema farkı sıfır. İndekssiz FK sorgusu, `SECURITY DEFINER` envanteri ve rol testi (§16.3) CI'da |
+| Sahiplik | Bütün nesneleri `migrator` oluşturur; migration sonunda yetki betiği yeniden uygulanır (idempotent) |
+| Bölümler | Bölüm oluşturma migration değil, `platform.ensure_partitions()` işi (§16.2) |
+| Üretim kapısı | Migration önce staging'de üretim boyutlu anonim veriyle (yoksa sentetik) çalıştırılır; süre ve kilit ölçülür |
+
+#### 18.2 Sorgu katmanı ve migration aracı (40'tan devredilen karar)
+
+[40-architecture.md](40-architecture.md) ölçütleri: ham SQL'e kolay iniş (PostGIS, `FOR UPDATE SKIP LOCKED`, RLS için işlem içi ayar), şema başına modül, migration'ın uygulama rolünden ayrı çalışması.
+
+| Seçenek | Bu modelle uyum | Karar |
+| --- | --- | --- |
+| Şemadan kod üreten tam ORM (otomatik migration farkı) | Ertelenmiş kısıt trigger'ları, kısmi indeksler, `EXCLUDE`, RLS politikaları ve `SECURITY DEFINER` fonksiyonlar el yazımı SQL gerektirir; otomatik fark bunları silmeye ya da yeniden yazmaya çalışabilir | Hayır |
+| **Tipli SQL sorgu oluşturucu + el yazımı SQL migration** | Her sorgu SQL'e yakın; kısmi indeks yüklemi sabit metin yazılabilir (§8.2); işlem sarmalayıcısında `set_config` kolay | **Evet** |
+| Saf SQL + ince eşleme katmanı | En fazla kontrol; daha çok el işi | Kabul edilebilir alternatif |
+
+- Somut kütüphane bu turda seçilmedi; adayların sürüm, lisans, NestJS uyumu ve işlem sarmalayıcısı desteği resmî kaynaktan doğrulanmalı (doğrulanamadı).
+- Karar ölçütü testi: §5.6 RLS havuz testi, §10.7 yarış testleri ve §16.3 rol testleri seçilen katmanla yazılabiliyor olmalı.
+
+#### 18.3 Seed: neler seed edilir, neler edilmez
+
+| Seed edilir (bütün ortamlar) | Kaynak |
+| --- | --- |
+| `catalog.tag` + `tag_vocabulary_version = 1` | PRD Ek A.5 kod listesi |
+| `catalog.subtype` | PRD Ek A.2 kategori ve alt türler |
+| `platform.state_transition_rule` | PRD Ek A.2/A.3, §6.3 (§4.6 tablosu) |
+| `radar.ranking_version = 1` (`status = 'active'`) | PRD §4.3 ağırlıkları (0,30 / 0,25 / 0,15 / 0,15 / 0,10 / 0,05) |
+| `platform.feature_flag` | PRD ADM-09 AC1 anahtarları; varsayılan değerler ürün sahibinin kararıyla |
+| `platform.setting` | Hız sınırları ve bütçe **anahtarları**; AI bütçe tutarları boş bırakılır, admin girer |
+| `catalog.region` (Sapanca–Kartepe, İğneada) | Operasyon ekibinin kendi çizdiği sınır poligonu; `status = 'hidden'` |
+| `geo.district` | Kaynak Açık soru (§6.6); her satırda `source` ve `source_ref` |
+
+| Seed **edilmez** | Neden |
+| --- | --- |
+| Tesis, ünite, deneyim, fiyat, sezon, iletişim, belge | Uydurma veri yasak; üretim verisi yalnız admin panelinden, kaynak ve doğrulamayla girer (ADM-01, ADM-02) |
+| `assistant.model_price` | Fiyat uydurulmaz; admin, sağlayıcının fiyat sayfası URL'iyle girer |
+| `outbound.affiliate_partner`, `allowed_domain` | Partner seçimi ve sözleşme durumu ürün kararı; admin ekler (dört göz) |
+| İlk admin kullanıcı | Break-glass prosedürü: SSO kimliğiyle ilk giriş + veritabanında tek seferlik, denetim kaydı yazan `migrator` betiği; ikinci admin eklendikten sonra betik devre dışı |
+
+#### 18.4 Sentetik fikstürler (yalnız geliştirme, test, staging)
+
+- Gerçek bir işletmeye benzemeyen, açıkça yapay veri: ad `[TEST]` önekiyle başlar, belge no `SYN-` önekli, iletişim kanalı eklenmez, `is_synthetic = true`. Fiyatlar gerçek piyasa fiyatı izlenimi vermeyen yuvarlak test değerleridir.
+- Üretim koruması: uygulama başlangıçta `SELECT count(*) FROM catalog.place WHERE is_synthetic` > 0 ise üretimde başlamaz (KEY-01 deseni). Ayrıca üretim kurulumunda `catalog.place` üzerinde `is_synthetic = true` satırı reddeden bir trigger etkinleştirilir.
+
+```yaml
+# Örnek (açıklama amaçlı) — sentetik fikstür yapısı; gerçek tesis değildir
+region: sapanca-kartepe
+places:
+  - name: "[TEST] Göl Kenarı Bungalov A"
+    category: accommodation
+    subtype: bungalow_site
+    is_synthetic: true
+    location: { lat: <bölge poligonu içinde rastgele>, lon: <...> }
+    license:
+      type: tourism_operation
+      number: "SYN-000001"
+      verification_status: verified
+      evidence_media: "fixtures/synthetic-evidence.png"
+    units:
+      - { name: "2 kişilik bungalov", unit_type: bungalow, capacity_adults: 2, count: 3 }
+    prices:
+      - { unit: "2 kişilik bungalov", amount_kurus: <test değeri>, basis: per_unit_night,
+          source: onsite, observed_at: "<fikstür yükleme anı - 10 gün>" }
+    tags: { lakeside: true, pet_friendly: false, fireplace: null }   # null = bilinmiyor (satır yok)
+```
+
+### Açık soru
+
+- Somut sorgu oluşturucu ve migration aracı hangisi olacak (§18.2)? Ürün ekibinin NestJS tercihleriyle birlikte seçilmeli.
+- Pilot bölge sınır poligonlarını kim, hangi altlıkla çizecek? Altlık OSM ise poligonun ODbL türev sayılıp sayılmadığı **[HUKUK-UZMAN]**.
+
+---
+
+## 19. Veri sözlüğü özeti ve PRD Ek A'dan sapmalar
+
+### Doğrulanmış
+
+- PRD Ek A.1–A.9 bağlayıcı varlık ve alan sözleşmesidir; bu dokümanın tabloları Ek A.2'deki her varlığı karşılar ([30-prd.md](30-prd.md)). Ek A.2, 11.12.2026'da `CostEstimate` (`basis`, `manualItems[]`, `activityParticipants[]`, `sharedPerPerson*`), `Transfer` (`version`, yeni geçişler) ve misafir birleştirme onayı (§6.5) için güncellendi; bu doküman güncel sürüme göre yazıldı.
+- PRD Ek A.9'daki "H3 çözünürlük 8 mi, 1 km kare ızgara mı?" açık sorusu bu dokümana bırakılmıştı.
+
+### Varsayım
+
+- Sapmalar API sözleşmesini değiştirmez: API alan adları ve şekilleri PRD Ek A.2'deki gibi kalır; farklılık yalnız depolama düzeyindedir. [43-api.md](43-api.md) bu eşlemeyi kullanır.
+
+### Öneri
+
+#### 19.1 Şema başına tablo sayısı
+
+| Şema | Tablo | Görünüm (başlıca) |
+| --- | --- | --- |
+| `identity` | 18 | `v_consent_current`, `v_user_support` |
+| `catalog` | 18 (+1 ertelenen: `place_embedding`) | `v_published_place` ve kardeşleri, `v_current_price`, `v_freshness` |
+| `geo` | 5 | — |
+| `weather` | 1 | — |
+| `radar` | 4 | — |
+| `trips` | 16 | `v_member_constraint_self`, `v_member_constraint_peer`, `v_trip_support` |
+| `ledger` | 5 | `v_member_net` |
+| `outbound` | 4 | — |
+| `assistant` | 5 (`ai_eval_sample` öneri) | — |
+| `notifications` | 5 | — |
+| `media` | 1 | — |
+| `platform` | 12 | maskeli denetim görünümü |
+| `analytics` | 0 | Toplu ve takma adlı görünümler |
+| `booking` | — | Ertelenen faz (§11) |
+
+#### 19.2 PRD Ek A'dan sapmalar ve gerekçeleri
+
+| # | PRD (Ek A.2) | Bu doküman | Gerekçe |
+| --- | --- | --- | --- |
+| S-01 | `User` | `identity.app_user` | `user` PostgreSQL'de ayrılmış kelime |
+| S-02 | `Place.district` (metin) | `district_id` → `geo.district` | İlçe arama ve çıkış noktası ile tutarlılık |
+| S-03 | `Place.pets` (nesne) | Düz sütunlar `pet_*` | CHECK ile alan bazında doğrulama; NULL = bilinmiyor |
+| S-04 | `tags[]` dizileri | `place_tag`, `unit_tag`, `experience_tag` (üç değerli: var / yok / satır yok = bilinmiyor) | RAD-04 AC2 "bilinmiyor" durumu; kaynak ve gözlem tarihi etiket başına |
+| S-05 | `License` alanları | Ek: `expires_at`, `submitted_by_admin_id`, `query_performed_at`, `title_match`, `superseded_at` | 180 gün sert sınırı, dört göz ve geçmiş (ADM-02) |
+| S-06 | `PriceObservation.subjectType + subjectId` | Üç nullable FK (`unit_id`, `experience_id`, `place_id`) + `root_place_id` | Çok biçimli ilişkiye FK kurulamaz |
+| S-07 | `TripMember.constraints` | Ayrı tablo `trips.member_constraint` + iki görünüm | Bütçe tutarı yalnız üyenin kendisine (API-02) |
+| S-08 | `Vote.value` | `date_value` ve `plan_rank` ayrı sütun + `poll_type` | Tür bazında CHECK ve `UNIQUE (poll_id, member_id, plan_rank)` |
+| S-09 | `TripDecision.version` | `decision_no` | İyimser kilit `version`'ıyla karışmasın |
+| S-10 | `CostEstimate` (`live` ve `decision`) | Yalnız `decision` saklanır; `live` istek anında hesaplanır | PRD: `live` her istekte hesaplanır, `decision` değişmez |
+| S-11 | `CostEstimate.manualItems[]`, `activityParticipants[]` | Girdi tabloları `cost_manual_item`, `cost_activity_participant`; karar anında `cost_estimate` içine JSON kopya | Güncel görünümün girdileri kalıcı olmalı; karar anı değişmemeli |
+| S-12 | (yok) Elle ünite kombinasyonu | `trips.cost_allocation_override` | GRP-09 AC2 elle değiştirme ve `PUT …/cost-estimate/allocation` girdisi |
+| S-13 | `Expense.shares[]` | `ledger.expense_share` tablosu | FK, bileşik FK ve ertelenmiş denge kısıtı |
+| S-14 | `Transfer` | Ek: `mark_count`, `cancelled_by_member_id`, `cancel_reason`, `voided_at`, `void_reason` | Yeniden işaretleme sınırı; birleştirmede kişinin kendine transferinin bakiyeden çıkarılması (son durum `confirmed` değişmez, yalnız hesaba katılmaz) |
+| S-15 | Misafir birleştirme onayı (§6.5) | `trips.member_merge_request`; `identity.device_link_code` | Öneri–onay iki aşamalı; kısa ömürlü cihaz bağlama |
+| S-16 | `AiCallLedger` | Ek: `actor_kind`, `model_price_id`, `prompt_version_id`, `reserved_cost_micros`, `cache_read_tokens`, `cache_write_tokens`, `settled_at`, `error_code`; `model` alanı yerine `model_price_id`; `actor_ref` = rastgele takma kimlik | Rezervasyonlu bütçe (42 §10), fiyat satırına bağlılık ve hesap silmede bağın kopması |
+| S-17 | `OutboundLink.partner`, `allowedDomain` | `partner_id` FK, `allowed_domain` FK + host CHECK | Liste dışı hedef kaydedilemez (ADM-05) |
+| S-18 | `Session` | `session`, `refresh_token_family`, `refresh_token`, `admin_session` | Web, mobil ve admin oturum modelleri farklı (PRD §8) |
+| S-19 | `Report` geçişleri | Ek: `open → resolved | rejected` | Kuyrukta doğrudan kapatma (yinelenen bildirim) |
+| S-20 | `Trip.settings.anonymousVotes` | `trips.poll.anonymous` (oylama başına) | GRP-06 AC5 anonimlik oylama düzeyinde açılıp bir daha kapanmaz |
+| S-21 | (yok) | `platform.analytics_counter` | PRD §13: rızasız yalnız toplam sayaç |
+| S-22 | Ek A.9 açık soru | H3 çözünürlük 8, `bigint` | §6.2 |
+
+#### 19.3 Güvenlik kontrolü eşlemesi (durum: Doğrulanacak)
+
+| Kontrol | Öncelik | Bu dokümandaki karşılık | Durum |
+| --- | --- | --- | --- |
+| AZ-02 | P0 | Bileşik FK'ler, RLS (§5), yayın görünümü (§4.1) | Doğrulanacak |
+| AZ-04 | P0 | Başka planın kimliğiyle yazma bileşik FK ile imkânsız; `404` eşlemesi | Doğrulanacak |
+| AZ-05 | P0 | Rol değişikliği dört göz; `app_api` admin tablolarına yazamaz | Doğrulanacak |
+| BUS-01 | P0 | Durum geçiş trigger'ı (§4.6); `approved_by <> submitted_by` | Doğrulanacak |
+| BUS-02 | P0 | İyimser kilit, koşullu güncelleme, idempotency, yarış testleri (§9, §10) | Doğrulanacak |
+| BUS-04 | P0 | Toplu işlemler tek transaction (birleştirme, karar, silme adımları) | Doğrulanacak |
+| BUS-05 | P0 | Outbox tüketicisi güncel yetki ve `processed_event` (§12) | Doğrulanacak |
+| DAT-02 | P0 | Dışa aktarma tek kullanımlık token, 24 saat, özel önek | Doğrulanacak |
+| DAT-04 | P0 | Rol ve yetki matrisi (§16) | Doğrulanacak |
+| DAT-05 | P1 | Geri yükleme sonrası silme/iptal yeniden uygulama (§17.2) | Doğrulanacak |
+| KEY-01 | P0 | Başlangıç kontrolleri; üretimde sentetik veri reddi | Doğrulanacak |
+| KEY-02 | P0 | Sırlar veritabanında yok (§13.4) | Doğrulanacak |
+| KEY-03 | P0 | KEK/pepper rotasyonu, `key_version` (§13.3) | Doğrulanacak |
+| LOG-01 | P0 | `audit_log`/`security_event` alanları, peer/beyan IP ayrımı (§14) | Doğrulanacak |
+| LOG-02 | P0 | Maskeleme; olay yükünde kişisel veri yok (§12, §14.2) | Doğrulanacak |
+| LOG-03 | P1 | Ekle-yalnız, silme yetkisi yok, dış bütünlük özeti (§14.3) | Doğrulanacak |
+| SES-04 | P0 | Üye çıkarma/birleştirmede aynı transaction'da oturum iptali | Doğrulanacak |
+| SES-05 | P0 | Refresh ailesi, tekil ardıl, yeniden kullanımda aile iptali (§10.5) | Doğrulanacak |
+| AUT-03 | P0 | Token amaç ayrımı (`purpose` CHECK'leri, ayrı tablolar) | Doğrulanacak |
+
+### Açık soru
+
+- S-10/S-11/S-12: Koordinatör notu "yalnız karar anı görüntüsü ve manuel kalemler saklanmalı" diyor; aktivite katılımcı sayıları ve elle tahsis de güncel görünümün girdisi olduğu için ayrı tablolarda saklandı. Ürün sahibi onayı gerekir.
+- `per_participant` manuel kalemde `amountKurus` kalemin toplamıdır (koordinatör kararı, 11.12.2026; PRD Ek A.2). Arayüzdeki "kişi başı gir" yardımcısı tutarı katılımcı sayısıyla çarparak kaydeder.
+- PRD Ek A.3 tablosu transfer için `disputed → cancelled` geçişini göstermiyor; Ek A.2 ile hizalanmalı.
+- Cihaz bağlama kodunun API ucu PRD Ek A.8 listesinde yok; [43-api.md](43-api.md)'de tanımlanmalı.
+- Hedef sürüm PostgreSQL 18 mi (yerleşik `uuidv7()`), paylaşılan karardaki "16+" mı? Koordinatör ara kararı (11.12.2026): en az 16, hedef 18. Kesin sürüm barındırma kararıyla birlikte verilir ([30-prd.md](30-prd.md) S-10; [40-architecture.md](40-architecture.md) §9). 16/17'de UUIDv7 uygulamada üretilir (VM-04). (§1 Açık soru.)

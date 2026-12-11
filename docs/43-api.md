@@ -1,0 +1,2634 @@
+# 43 — API sözleşmesi: istemci API'si, admin API'si ve "dışarıya kapalı" politika
+
+Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onaylandı (11.12.2026)
+
+> Bu doküman travel / Weekend Radar API sözleşmesinin gerekçelerini ve politikalarını anlatır. Makine okunur sözleşme iki dosyadadır:
+>
+> - İstemci API'si: [43-openapi.yaml](43-openapi.yaml)
+> - Admin API'si: [43-openapi-admin.yaml](43-openapi-admin.yaml)
+>
+> **Bağlayıcı girdi** [30-prd.md](30-prd.md); özellikle §6.2, §6.3, §6.5, §8, §10 ve Ek A.2, A.3, A.4, A.8. PRD'nin 11.12.2026 revizyonları da işlendi. Kardeş dokümanlar:
+>
+> - Mimari ve dağıtım: [40-architecture.md](40-architecture.md)
+> - Veri modeli: [41-data-model.md](41-data-model.md)
+> - AI katmanı: [42-ai-architecture.md](42-ai-architecture.md)
+>
+> Bu turda web'den okunan kaynaklara **erişim: 11.12.2026**.
+>
+> Güvenlik kontrolleri kullanıcının red-team kataloğundan alındı (`redteam controls …`, erişim: 11.12.2026). Bu aşamada hiçbir kontrol "Geçti" değildir; hepsinin durumu **Doğrulanacak**.
+
+**Okuma notu**
+
+- **Kod değil, şartname.** İki YAML dosyası OpenAPI 3.1 şartnamesidir: çalışan kod, sunucu iskeleti ya da paket kurulumu değildir. Bu görev için tanınan istisna yalnız bu YAML'ları kapsar (CLAUDE.md kural 1).
+- **Terimler:**
+  - **Uç** = endpoint (yöntem + yol).
+  - **Kimlik türleri:** anonim, misafir (plana bağlı misafir oturumu), kullanıcı (kayıtlı hesap), admin.
+- **Sayılar:**
+  - PRD'de yazan sınırlar "PRD" diye işaretlidir.
+  - Diğer bütün eşikler (hız sınırları, süreler) **Varsayım**dır. Admin ayarıyla değiştirilebilir ve beta verisiyle kalibre edilir.
+- **Uzantı alanları** (`x-…`) her operasyonda kimlik, rol, durum, idempotency, hız sınıfı, kontrol kimliği ve PRD hikâyesini taşır (§2).
+- **YAML esastır.** Bu doküman ile YAML çelişirse YAML esas alınır ve bu doküman düzeltilir.
+- **Kurgusal veri.** Örneklerdeki tesis, kişi ve belge numaraları kurgusaldır (ör. "İğneada Longoz Kamp (kurgusal)", belge no `KURGU-39-000456`).
+
+---
+
+## 1. Yönetici özeti ve "dışarıya kapalı" politikası
+
+### Doğrulanmış
+
+**"Dışarıya kapalı" yorumu ([30-prd.md](30-prd.md) Okuma notu, İL-12, NFR-05).** Kullanıcı talimatı PRD'de dört maddeyle yorumlandı:
+
+- Public API yok.
+- Swagger ve OpenAPI belgesi üretimde yayımlanmaz.
+- Admin, AI servisi, veritabanı ve kuyruk internetten erişilemez.
+- MVP davetle açılan kapalı betadır.
+
+PRD, tarayıcıdan kullanılan bir API'nin ağ düzeyinde tamamen gizlenemeyeceğini kabul ediyor. "Kapalı" şu anlama geliyor: belgelenmemiş, üçüncü tarafa açılmamış, anonim yazmaya izin vermeyen ve kötüye kullanıma karşı sınırlandırılmış.
+
+**PRD gereksinimleri ([30-prd.md](30-prd.md) §12):**
+
+- **NFR-05:**
+  - Üretimde `/docs`, `/swagger`, `/openapi.json` gibi rotalar hiç kayıtlı değil.
+  - Origin sunucular yalnız CDN/WAF üzerinden erişilebilir (NET-02).
+- **NFR-06:** OpenAPI 3.1 tek doğruluk kaynağıdır. CI'da gerçek rotalar spec ile karşılaştırılır (API-01).
+- **NFR-07:** Swagger yerelde açık, staging'de SSO + VPN arkasında, üretimde yok.
+
+**Mimari kararlar ([40-architecture.md](40-architecture.md) §8.4, §7.3 ve §19; ADR-006, ADR-007, ADR-008):**
+
+- Web ve API **aynı origin'den** sunulur (`https://<alan>`) ve **CORS başlığı hiç dönülmez**. Ön uçuş `OPTIONS` istekleri `405` alır.
+- CDN yol kuralları:
+
+  | Yol | Hedef süreç |
+  | --- | --- |
+  | `/v1/*`, `/r/*`, `/og/*` | `api` |
+  | `/j/*` | `web` |
+
+- Admin ayrı bir iç alan adındadır (`api-admin` yalnız `/admin/v1` kaydeder).
+- Sağlık uçları (`/healthz`, `/readyz`) ayrı iç portta dinler ve dış spec'te yer almaz.
+
+**Sözleşmenin kapsamı** (Python ile sayıldı, 11.12.2026):
+
+- **İstemci API'si: 77 yol, 96 operasyon.**
+  - PRD Ek A.8 kaynak listesindeki bütün uçlar spec'te var. Liste canlı olarak PRD'den ayrıştırıldı.
+  - `DELETE /v1/devices` ve `DELETE /v1/me/saved-origins` kimlik parametresiyle yorumlandı.
+  - Spec'te olup listede olmayan 4 uç §9'da gerekçeleriyle listeleniyor.
+- **Admin API'si: 68 yol, 92 operasyon**, hepsi `/admin/v1` altında.
+
+**OpenAPI sürümü:** 3.1.0 yayımlanmış bir sürümdür (15.02.2021). Şartname listesinde 3.2 sürümleri de var ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), [spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026).
+
+### Varsayım
+
+- Üç istemci var: web (Next.js), mobil (Expo) ve admin-web. Hepsi birinci taraf.
+- Mobil uygulama da aynı origin'e (`https://<alan>/v1/*`) Bearer token ile gelir. Tarayıcı olmadığı için CORS ve çerez kuralları ona uygulanmaz.
+- Kapasite hedefi NFR-02'dir: tepe 20 Radar araması/sn, 200 eşzamanlı grup oturumu.
+
+### Öneri
+
+**"Dışarıya kapalı" politikası.** Önlemler katmanlıdır; hiçbiri tek başına yeterli sayılmaz.
+
+| # | Önlem | Nasıl | Kontrol / kaynak |
+| --- | --- | --- | --- |
+| 1 | Public API yok | Üçüncü tarafa API anahtarı, OAuth istemcisi, SDK ya da geliştirici portalı verilmez. `info.description` "İç kullanım, yayımlanmaz" der. `servers` yalnız örnek iç adresler içerir. | İL-12 |
+| 2 | Belge yayımlanmaz | Üretim derlemesinde `/docs`, `/swagger`, `/swagger-ui`, `/api-docs`, `/openapi.json`, `/v1/openapi.json` rotaları yok. CI testi bu yolların üretim profilinde 404 döndüğünü doğrular. Spec iç geliştirici portalında SSO arkasındadır (§2). | NFR-05, NFR-07, OPS-01 |
+| 3 | CORS yok | Aynı origin. Hiçbir yanıtta `Access-Control-Allow-*` başlığı yoktur; `OPTIONS` → 405. Başka origin'deki bir sayfa API'yi kimlik bilgisiyle okuyamaz. | ADR-008, WEB-03 |
+| 4 | Origin kilidi | Origin yalnız CDN IP aralıklarından ve AOP istemci sertifikasıyla gelen bağlantıyı kabul eder. Host allowlist dışı istek → 421. İstemci IP'si yalnız doğrulanmış CDN bağlantısındaki başlıktan alınır. | NET-02 |
+| 5 | Anonim yazma yok | Anonim kişinin yapabildikleri sınırlı ve sınırlandırılmış: Radar araması (bayrakla kapatılabilir), AI ayrıştırma/anlatım (bütçeyle), e-posta kodu isteme, bekleme listesi, davet token'ıyla katılma, cihaz bağlama kodu girme. | AZ-01, RES-01 |
+| 6 | Durum değiştiren her çerezli istekte CSRF + `Origin` | Oturumsuz POST'larda `Origin` kontrolü (§3). | WEB-03 |
+| 7 | Mobil uygulama doğrulaması (Should) | `X-Client-Integrity` başlığı. Önce yalnız ölçülür, sonra kademeli zorlanır; hiçbir zaman tek kontrol değildir. | RES-01 |
+| 8 | Çok boyutlu hız sınırı | IP, kullanıcı, misafir üye, cihaz, plan, e-posta ve global boyutlarda (§7). | RES-01, AUT-02 |
+| 9 | Admin ayrı | `api-admin` yalnız özel ağda dinler. Erişim ZTNA/VPN + SSO + MFA ile (§10). | NET-04, AUT-01 |
+| 10 | Kenar rotaları dar | `/r/{token}` yalnız katalogdaki hedefe 302 verir. `/og/...` görselleri yalnız önizleme alanlarını içerir ve URL'de davet token'ı taşımaz. | EXT-01, AUT-03 |
+| 11 | Sağlık uçları içeride | `/healthz` ve `/readyz` LB dinleyicisine bağlı değil. Yanıt yalnız `ok` / `fail`. | OPS-01 |
+
+**Ana kararlar (özet):**
+
+- **Oturum taşıma:**
+  - Web: `__Host-` önekli HttpOnly oturum çerezi + imzalı çift gönderim CSRF.
+  - Mobil: 15 dakikalık JWT + dönen refresh token ailesi.
+  - Misafir: oturum tek plan üyeliğine bağlıdır.
+  - Çerez ve Bearer birlikte gelirse 400 (§3).
+- **Yetki kararı sırası sabittir:** kimlik → plan kapsamı (yoksa 404) → rol (yoksa 403) → durum (yoksa 409) → nesne koşulu → gövde referansları (§4).
+- **Hatalar** RFC 9457 problem+json biçimindedir; `type` katalogu §5'te. 412 kullanılmaz, sürüm çakışması 409'dur.
+- **Durum kodu kararları:**
+
+  | Durum | Yanıt |
+  | --- | --- |
+  | CAPTCHA gerekli | 429 `captcha-required` |
+  | AI kapalı ya da bütçe dolu | 503 `ai-unavailable` |
+  | Eski istemci sürümü | 400 `client-version-unsupported` |
+
+  Adlar [40-architecture.md](40-architecture.md) §20 ile aynıdır.
+- **Idempotency:** PRD Ek A.8'deki 11 durum yaratan işlemde `Idempotency-Key` zorunlu (§6).
+- **AI anlatımı** `POST` + `text/event-stream` ile akar ve yalnız doğrulanmış cümleleri taşır. Olaylar: `sentence`, `fallback`, `done`, `error` (§8).
+- **Önbellek:** Kişisel yanıtlar `Cache-Control: private, no-store`. Yalnız kimlikten bağımsız katalog yanıtları önbelleklenir (§12).
+
+### Açık soru
+
+- **S-01 (PRD):** Kapalı betada anonim Radar açık mı kalsın?
+  - Varsayılan: açık ama sınırlı (en fazla 5 sonuç, sıkı hız sınırı).
+  - `radar.anonymous.enabled` bayrağıyla tamamen kapatılabilir.
+- **Misafir çerezinin adı:** Koordinatör kararıyla (11.12.2026) ayrı `__Host-gsid` benimsendi; [40-architecture.md](40-architecture.md) §6.2 güncellendi. Neden: hesaba yükseltme (`claim`) kullanıcı oturumu ile misafir çerezini aynı istekte birlikte ister.
+- **Apple App Attest** belgesi bu turda okunamadı; iOS tarafındaki ayrıntılar **doğrulanamadı** (§3).
+
+---
+
+## 2. Swagger / OpenAPI politikası
+
+### Doğrulanmış
+
+**OpenAPI 3.1.0** ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), erişim: 11.12.2026):
+
+- Şema nesnesi JSON Schema 2020-12 ile uyumlu.
+- Uzantı alanları `x-` ile başlamak zorunda.
+- Güvenlik şeması türleri: `apiKey` (`in: cookie` dahil), `http` (`bearer`), `mutualTLS`, `oauth2`, `openIdConnect`.
+- Şartname listesinde 3.2.x sürümleri de yayımlanmış ([spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026). Ortak karar 3.1.0'ı sabitliyor.
+
+**openapi-typescript** ([openapi-ts.dev](https://openapi-ts.dev/), erişim: 11.12.2026):
+
+- OpenAPI 3.0 ve 3.1 belgesinden yalnız TypeScript tipleri üretir; çalışma zamanı kodu üretmez. Kardeş paketi openapi-fetch.
+- Sayfa projenin **bakım modunda** olduğunu belirtiyor.
+
+**Spectral** ([github.com/stoplightio/spectral](https://github.com/stoplightio/spectral), erişim: 11.12.2026):
+
+- Lisans Apache-2.0. Depo arşivlenmemiş.
+- OAS v2, v3.0 ve v3.1 için kural setleri var.
+- Kural adlarını listeleyen doküman sayfası bu turda açılamadı; belirli kural adları **doğrulanamadı**.
+
+**Bu turda yapılan doğrulama** (11.12.2026; paket kurulmadı):
+
+- Sistemde Python `yaml` modülü yok. İki YAML, sistemde zaten bulunan Ruby 3.2.2 / Psych 5.0.1 ile ayrıştırıldı ve JSON'a çevrildi.
+- `$ref` sayısı: istemci spec'inde 1.812, admin spec'inde 1.581; çözülemeyen yok. Kullanılmayan bileşen kalmadı.
+- `operationId`'ler tekil: 96 + 92.
+- Yol parametreleri her operasyonda tanımlı.
+- 2.269 + 1.730 örnek kendi şemalarına karşı doğrulandı.
+  - Doğrulayıcı JSON Schema'nın bir alt kümesidir: tür, enum, `const`, zorunlu alan, desen, sınırlar, `additionalProperties: false`, `anyOf`/`oneOf`.
+  - `if/then` ve `format` ayrıntıları kontrol edilmedi.
+- PRD Ek A.8 listesi, spec yolları ve `x-prd-a8` işaretleri iki yönde karşılaştırıldı; tutarsızlık yok.
+- Bu kontroller tam bir OpenAPI linter'ı değildir.
+
+### Varsayım
+
+- İstemci tiplerini spec'ten üretmek, web ve mobil istemcinin sözleşmeden kaymasını CI'da yakalanır hale getirir.
+- Sunucu tarafında istek doğrulaması spec şemalarından yapılır. `additionalProperties: false` olan gövdeler bilinmeyen alanı reddeder (INP-01, API-02).
+
+### Öneri
+
+**Tasarım önce (design-first) iş akışı:**
+
+1. Değişiklik önce spec'te yapılır (PR).
+2. Lint ve özel kurallar çalışır.
+3. İnceleme: `x-controls`, `security` ya da `x-trip-roles` değişen PR'larda güvenlik incelemesi zorunlu.
+4. İstemci tipleri üretilir.
+5. Uygulama yazılır.
+6. Sözleşme testi çalışır.
+
+**Dosyalar:**
+
+| Dosya | İçerik | Sunucu süreci |
+| --- | --- | --- |
+| `docs/43-openapi.yaml` | İstemci API'si (`/v1`) ve kenar rotaları (`/r`, `/og`) | `api` |
+| `docs/43-openapi-admin.yaml` | Admin API'si (`/admin/v1`) | `api-admin` |
+
+Kod aşamasında bu dosyalar bir `contracts/` dizinine taşınabilir. Bu bir öneridir; iskelet kurulmadı.
+
+**Ortama göre Swagger UI:**
+
+| Ortam | Swagger UI / spec | Erişim |
+| --- | --- | --- |
+| Yerel | Açık; yalnız `localhost`'a bağlı | Geliştirici makinesi |
+| Test / staging | Ayrı iç host'ta (ör. `docs.staging.example.internal`), uygulama origin'inde değil | SSO + VPN (NFR-07) |
+| Üretim | Rota olarak yok. Belge modülü üretim derlemesine girmez; başlangıç kontrolü rotanın olmadığını doğrular (ADR-007). | — |
+| İç geliştirici portalı | İki spec statik olarak işlenir; sürüm geçmişi tutulur | SSO |
+
+**İstemci kodu üretimi:**
+
+- Web ve mobil için yalnız tip üretimi önerilir (ör. openapi-typescript). İstek katmanı ince ve elle yazılır.
+- Üretilen tipler commit edilmez. CI'da yeniden üretilir; fark varsa build düşer.
+
+**Sözleşme testi (API-01):**
+
+- CI, `api` ve `api-admin` süreçlerinin gerçek rota tablosunu (yöntem + yol şablonu) çıkarır ve spec ile iki yönde karşılaştırır. Spec'te olmayan rota ya da rotası olmayan spec operasyonu build'i düşürür.
+- Entegrasyon testlerinde her yanıt spec'teki şemaya karşı doğrulanır.
+- Her operasyon için §4'teki yetki matrisinden en az bir olumlu ve bir olumsuz test üretilir (NFR-16).
+
+**Spec lint** (ör. Spectral; kural adları doğrulanmalı). Özel kurallar:
+
+- Her operasyonda `operationId`, `tags`, `security`, `x-rate-limit-class`, `x-controls` ve en az bir 4xx yanıtı olmalı.
+- Çerezle kimlik doğrulayabilen her yazma operasyonu `X-CSRF-Token` parametresini taşımalı.
+- `x-idempotency: required` listesi PRD Ek A.8 ile birebir aynı olmalı.
+- `servers` yalnız `.internal` ya da `localhost` adresleri içermeli.
+- `info.description` "yayımlanmaz" ifadesini içermeli.
+- 412 yanıtı tanımlanmamalı.
+- Hata yanıtları `application/problem+json` olmalı.
+- Kişisel yanıtlarda `Cache-Control: private, no-store` tanımlı olmalı.
+- Hiçbir yanıtta `Access-Control-*` başlığı tanımlanmamalı.
+
+**Kırıcı değişiklik tespiti:** CI'da spec'in önceki sürümüyle farkı alınır. Kaldırılan alan, daralan enum ya da yeni zorunlu alan kırıcıdır ve §11'deki politikaya girer.
+
+**Uzantı alanları:**
+
+| Alan | Anlamı |
+| --- | --- |
+| `x-identity` | İzin verilen kimlik türleri (ör. "misafir / kullanıcı") |
+| `x-trip-roles` | İzinli plan rolleri (`organizer`, `co_organizer`, `member`, `guest`) |
+| `x-trip-states` | İşlemin izinli olduğu plan durumları |
+| `x-trip-roles-condition` | Rolün üstüne nesne düzeyi koşul (ör. "yalnız transferin borçlu üyesi") |
+| `x-idempotency` | `required` ya da `optional` |
+| `x-rate-limit-class`, `x-rate-limit-class-anonymous` | Hız sınıfı (§7); anonim istek için ayrı sınıf |
+| `x-controls`, `x-controls-p1` | Red-team kontrol kimlikleri; P0 ve P1 ayrı |
+| `x-prd-stories` | PRD kullanıcı hikâyeleri |
+| `x-prd-a8` | `listed` (Ek A.8'de), `interpreted` (yol yorumlandı), `added` (eklendi) |
+| `x-deviation` | PRD'den sapmanın gerekçesi |
+| `x-sse`, `x-event-schema` | SSE akışı ve olayların mantıksal şeması (§8) |
+| `x-admin-roles` | Admin API: izinli admin rolleri |
+| `x-requires-reauth` | Admin API: son 5 dakika içinde yeniden kimlik doğrulama şartı (§10) |
+
+### Açık soru
+
+- OpenAPI 3.2'ye geçilmeli mi? Ortak karar 3.1.0. Araç desteği (lint, tip üretimi, UI) 3.2 için ayrıca doğrulanmalı.
+- openapi-typescript bakım modunda. Uzun vadede başka bir tip üreticisi mi seçilmeli? Alternatifler bu turda doğrulanmadı.
+- Spectral kural adları ve özel kural yazımı doğrulanmadı.
+- Fark aracı (kırıcı değişiklik tespiti) seçilmedi; CI işi [40-architecture.md](40-architecture.md) §17 ile birlikte netleşmeli.
+
+---
+
+## 3. Kimlik doğrulama ve oturum akışları
+
+### Doğrulanmış
+
+**PRD §8 oturum modeli ve ilgili hikâyeler** ([30-prd.md](30-prd.md) §8):
+
+- Oturum süreleri:
+
+  | Oturum | Süre |
+  | --- | --- |
+  | Web | Boşta 7 gün, mutlak 30 gün |
+  | Misafir | 30 gün, kullanıldıkça uzar |
+  | Mobil | Erişim JWT'si 15 dk, refresh 30 gün |
+  | Admin | Boşta 30 dk, mutlak 8 saat |
+
+- Çerez ve Bearer birlikte gelirse 400 (Ek A.8, SES-01).
+- E-posta kodu (ACC-01 AC2):
+  - Kod başına 5 yanlış deneme.
+  - E-posta başına saatte 5, IP başına saatte 20 kod talebi.
+  - Eşik aşılırsa CAPTCHA istenir; CAPTCHA token'ı atomik olarak tek kullanımlıktır (AUT-02, AUT-05).
+- Misafiri hesaba yükseltme (ACC-04):
+  - Bağlama tek transaction'da yapılır; aynı misafir kaydı iki hesaba bağlanamaz.
+  - Oturum kimliği yenilenir (SES-02).
+- PRD §6.5 (11.12.2026):
+  - Birleştirme misafirin onayıyla yapılır: organizatör önerir ve misafir onaylar, ya da misafir e-posta doğrulamasıyla kendisi birleştirir.
+  - Diğer cihaz kısa ömürlü bir bağlama koduyla hedef üyeye bağlanır.
+  - Ek A.8 bunlar için `.../members/merge`, `.../merge-requests/{requestId}/accept`, `.../members/me/device-link-codes` ve `.../device-links` uçlarını listeliyor.
+
+**[40-architecture.md](40-architecture.md) §8.4 ve ADR-005:**
+
+- Oturum çerezi: `__Host-sid` (HttpOnly, Secure, SameSite=Lax, Path=/).
+- CSRF çerezi: `__Host-csrf` (HttpOnly değil, Secure, SameSite=Strict).
+- CSRF modeli: oturuma bağlı imzalı çift gönderim, `X-CSRF-Token` başlığıyla.
+- `Origin` denetimi: durum değiştiren her çerezli istekte ve oturumsuz POST'larda.
+- Mobil: ES256 JWT.
+
+**[41-data-model.md](41-data-model.md):**
+
+- Misafir oturumu tek plana bağlıdır.
+- OTP amaçları: `login`, `guest_upgrade`, `guest_rejoin`, `guest_merge`.
+- Refresh token yeniden kullanımı aileyi iptal eder.
+- `identity.device_link_code`:
+  - 10 dakika geçerli, tek kullanımlık, pepper'lı HMAC ile saklanır.
+  - Üye başına tek açık kod.
+  - Plan ve IP başına 10 dakikada 5 başarısız denemede açık kodlar iptal edilir.
+
+**`__Host-` önekli çerez** ([MDN Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie), erişim: 11.12.2026):
+
+- `Secure` zorunlu, `Domain` olamaz, `Path=/` zorunlu.
+- `SameSite=Lax` çerez siteler arası isteklerde yalnız üst düzey, güvenli yöntemli gezinmelerde gönderilir.
+
+**Red-team kartları** (erişim: 11.12.2026):
+
+| Kart | Konu |
+| --- | --- |
+| SES-01 | Tek ve güvenli oturum taşıma biçimi |
+| SES-02 | Giriş ve yetki değişiminde kimlik yenileme |
+| SES-04 | Çıkış, kapatma ve rol düşürmede iptal |
+| SES-05 | Refresh ailesi ve eşzamanlı sekmeler |
+| AUT-03 | Reset, davet ve tek kullanımlık token'lar |
+| TOK-01 | JWT doğrulama sözleşmesi |
+| TOK-03 | OAuth/OIDC giriş bağlama (state, nonce, PKCE) |
+
+### Varsayım
+
+- Mobil refresh'te eşzamanlı iki istek için 10 saniyelik tolerans penceresi yeterli.
+- Cihaz bağlama kodu 8 karakter, 32 harfli alfabe, ~40 bit (41'deki Varsayım). Düşük entropiyi kısa ömür, tek kullanım ve başarısız deneme sınırı telafi eder.
+
+### Öneri
+
+**Kimlik bilgisi matrisi:**
+
+| İstemci | Kimlik bilgisi | Taşıma | Ömür | CSRF |
+| --- | --- | --- | --- | --- |
+| Web, kayıtlı | Opak oturum kimliği (≥ 128 bit; sunucuda hash) | `__Host-sid` (HttpOnly, Secure, SameSite=Lax, Path=/) | Boşta 7 gün, mutlak 30 gün | `X-CSRF-Token` = `__Host-csrf` + `Origin` |
+| Web, misafir | Opak misafir oturumu; tek plan üyeliğine bağlı | `__Host-gsid` (aynı nitelikler) | 30 gün, kayan | Aynı |
+| Mobil | Erişim JWT'si (`typ=at+jwt`, `iss`, `aud`, `exp`, `sub`, `sid`) | `Authorization: Bearer` | 15 dk | Gerekmez (çerez yok) |
+| Mobil | Opak refresh token, aile kimliğiyle | Yalnız `POST /v1/auth/refresh` gövdesinde; güvenli depoda | 30 gün; her kullanımda döner | — |
+| Admin | Opak admin oturumu | `__Host-asid`, ayrı iç alan, SameSite=Strict | Boşta 30 dk, mutlak 8 saat | `X-CSRF-Token` + `Origin` (§10) |
+
+**Kimlik kuralları:**
+
+- Çerez ve `Authorization` başlığı birlikte gelirse 400 `ambiguous-credentials`.
+- Kullanıcı çerezi ve misafir çerezi birlikte gelirse kullanıcı oturumu esastır ve misafir çerezi yok sayılır. İstisna: kimlik uçları (`/v1/auth/*`) ve `POST /v1/me/guest-memberships/claim` misafir çerezini de okur.
+- Kimlik uçlarında geçersiz ya da süresi dolmuş misafir çerezi 401 üretmez; yok sayılır.
+- Misafir akışı yalnız web'dedir (NFR-13). Mobilde davet linkiyle gelen kişi hesap açar; davet token'ı beta kodunun yerine geçer (ACC-03 AC2).
+- Giriş, yükseltme, rol değişimi, birleştirme ve cihaz bağlamada oturum kimliği yenilenir. Eski kimlik aynı transaction'da geçersiz olur (SES-02).
+
+**CSRF (WEB-03; 40 §8.4 ile aynı):**
+
+- `__Host-csrf` = HMAC(oturum kimliği, rastgele değer). Oturum açılırken kurulur. HttpOnly değildir, çünkü aynı origin'deki web istemcisi değeri okuyup `X-CSRF-Token` başlığına koyar.
+- Giriş yanıtları kolaylık için aynı değeri `csrfToken` alanında da döner.
+- Ayrı bir `GET /v1/auth/csrf` ucu **yoktur**; önceki taslaktaki uç aynı origin kararıyla gereksizleşti ve kaldırıldı.
+- Oturumsuz POST'larda token yoktur; yalnız `Origin` allowlist kontrolü uygulanır. Bunlar: OTP isteği, davetle katılma, cihaz bağlama, bekleme listesi, anonim Radar/AI.
+- Uyuşmazlık 403 `csrf-failed` döner. İstemci sayfayı yeniler ve isteği bir kez tekrarlar.
+
+**OTP amaçları** (AUT-03 amaç ayrımı):
+
+| `purpose` | Ne zaman | Bağlama |
+| --- | --- | --- |
+| `login` | Giriş ya da yeni hesap | — |
+| `guest_upgrade` | Misafir hesap açar (ACC-04) | Challenge, misafir çerezindeki üyeye bağlanır |
+| `guest_rejoin` | Misafir başka cihazdan e-postayla plana döner (GRP-03 AC4) | `inviteToken` ile plan |
+| `guest_merge` | Misafir iki kaydını kendisi birleştirir (PRD §6.5, `method = self_email`) | Misafir çerezindeki kaynak üye |
+| `link_identity` | OIDC kimliği mevcut e-posta hesabına bağlanır (ACC-02 AC1) | OIDC girişimi |
+
+**Akış 1 — Web'de e-posta koduyla giriş:**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Tarayıcı (web)
+    participant A as api (/v1)
+    participant R as Redis (sınır)
+    participant D as PostgreSQL
+    participant Q as Outbox + e-posta
+    B->>A: POST /v1/auth/otp/request {email, purpose=login}<br/>Origin: https://<alan>
+    A->>A: Origin allowlist (oturumsuz POST)
+    A->>R: e-posta 5/saat, IP 20/saat
+    alt eşik aşıldı
+        A-->>B: 429 captcha-required
+    else eşik içinde
+        A->>D: challenge yaz (kod HMAC, 10 dk, 0/5 deneme)
+        A->>Q: outbox: kod e-postası (sabit origin, MAIL-01)
+        A-->>B: 202 {challengeId} (hesap var/yok aynı yanıt)
+    end
+    B->>A: POST /v1/auth/otp/verify {challengeId, code, client=web}
+    A->>D: challenge kilitle, kodu karşılaştır, atomik tüket
+    alt kod yanlış, süresi geçmiş ya da kullanılmış
+        A-->>B: 400 otp-invalid (5. yanlışta challenge yanar)
+    else doğru
+        A->>D: oturum aç (yeni kimlik, SES-02)
+        A-->>B: 200 AuthResult + Set-Cookie __Host-sid, __Host-csrf
+    end
+```
+
+**Akış 2 — Apple/Google ile giriş (OIDC):**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Tarayıcı
+    participant A as api
+    participant P as Kimlik sağlayıcı
+    B->>A: POST /v1/auth/oidc/google/start {client=web}
+    A->>A: state, nonce, PKCE S256 doğrulayıcı; girişime bağla
+    A-->>B: 201 {attemptId, authorizationUrl} + Set-Cookie (girişim, 10 dk)
+    B->>P: yetkilendirme (code + PKCE + state + nonce)
+    P-->>B: yönlendirme (code, state)
+    B->>A: POST /v1/auth/oidc/google/callback {attemptId, code, state}
+    A->>A: state ve girişim çerezi eşleşmesi; girişim tek kullanımlık
+    A->>P: code + PKCE doğrulayıcı ile token değişimi
+    P-->>A: ID token
+    A->>A: imza, iss, aud, exp, nonce doğrula (TOK-01, TOK-03)
+    alt e-posta başka hesapta kayıtlı ve kimlik bağlı değil
+        A-->>B: 409 account-link-required (link_identity kodu gerekir)
+    else
+        A-->>B: 200 AuthResult + Set-Cookie __Host-sid, __Host-csrf
+    end
+```
+
+Mobilde yerel SDK, `start` yanıtındaki `nonce` ile ID token alır; `callback` ID token'ı aynı kurallarla doğrular.
+
+**Akış 3 — Mobil refresh döndürme ve yeniden kullanım tespiti (SES-05):**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as Mobil uygulama
+    participant A as api
+    participant D as PostgreSQL
+    M->>A: GET /v1/trips (Bearer, süresi dolmuş)
+    A-->>M: 401 unauthenticated + WWW-Authenticate: Bearer error="invalid_token"
+    M->>A: POST /v1/auth/refresh {refreshToken=R1}
+    A->>D: R1 ve aileyi kilitle (FOR UPDATE)
+    alt R1 kullanılmamış (ya da tolerans penceresinde)
+        A->>D: R1 used_at, R2 yaz (parent=R1)
+        A-->>M: 200 {accessToken, refreshToken=R2}
+        M->>A: GET /v1/trips (yeni Bearer) tek tekrar
+    else R1 daha önce kullanılmış, pencere dışı
+        A->>D: aileyi iptal et, güvenlik olayı (high)
+        A-->>M: 401 → giriş ekranı
+    end
+```
+
+**Akış 4 — Misafir katılımı ve hesaba yükseltme (claim):**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Tarayıcı (misafir)
+    participant A as api
+    participant D as PostgreSQL
+    B->>A: GET /v1/invites/{token}
+    A-->>B: 200 önizleme + ogImageUrl, ya da 404 invite-unavailable
+    B->>A: POST /v1/invites/{token}/join {displayName}<br/>Idempotency-Key, Origin
+    A->>D: token hash ile davet kilitle, kullanım +1, üye ve misafir oturumu (tek transaction)
+    A-->>B: 201 {memberId, role=guest} + Set-Cookie __Host-gsid, __Host-csrf
+    Note over B,A: Haftalar sonra misafir hesap açar
+    B->>A: POST /v1/auth/otp/request {email, purpose=guest_upgrade}
+    A-->>B: 202 {challengeId}
+    B->>A: POST /v1/auth/otp/verify {challengeId, code, client=web}
+    A-->>B: 200 AuthResult {claimableGuestMembership} + __Host-sid
+    B->>A: POST /v1/me/guest-memberships/claim {memberId}<br/>__Host-sid + __Host-gsid, Idempotency-Key, X-CSRF-Token
+    A->>D: misafir üyeyi kilitle, koşullu bağla (user_id IS NULL), misafir oturumlarını iptal et
+    A-->>B: 200 {outcome=linked} + yeni __Host-sid; __Host-gsid silinir
+```
+
+Hesap planda zaten üyeyse `claim` 409 `already-member` döner. Kullanıcı onay verirse `allowMerge=true` ile tekrarlanır ve iki kayıt birleştirilir ([41-data-model.md](41-data-model.md) §10.4).
+
+**Akış 5 — Birleştirmeden sonra diğer cihazı bağlama (PRD §6.5):**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant T as Hedef üyenin cihazı (oturum açık)
+    participant O as Diğer cihaz (oturumu iptal edilmiş)
+    participant A as api
+    participant R as Redis (sayaç)
+    participant D as PostgreSQL
+    T->>A: POST /v1/trips/{tripId}/members/me/device-link-codes<br/>X-CSRF-Token
+    A->>D: önceki açık kodu iptal et, yeni kod (HMAC, 10 dk)
+    A-->>T: 201 {code: "7KQ4M9TX", expiresAt} (yalnız bir kez)
+    Note over T,O: Kişi kodu diğer cihaza yazar
+    O->>A: POST /v1/trips/{tripId}/device-links {code}<br/>Origin (oturumsuz)
+    A->>R: plan + IP başarısız deneme sayacı
+    alt 10 dakikada 5 başarısız deneme
+        A->>D: plandaki açık kodların hepsini iptal et, device_link.bruteforce olayı
+        A-->>O: 429 rate-limited
+    else kod doğru, açık, üreten oturum geçerli
+        A->>D: UPDATE … SET consumed_at = now() WHERE consumed_at IS NULL … (tek kullanım)
+        A-->>O: 200 {memberId, role} + Set-Cookie __Host-gsid, __Host-csrf
+    else kod yanlış / süresi dolmuş / kullanılmış / plan yok
+        A-->>O: 400 device-link-code-invalid (ayırt edilmez)
+    end
+```
+
+**Akış 6 — Çıkış ve iptal (SES-04):**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as İstemci
+    participant A as api
+    participant D as PostgreSQL
+    participant S as Açık SSE akışları
+    C->>A: POST /v1/auth/logout (web: çerez + CSRF; mobil: Bearer + refresh)
+    A->>D: oturumu iptal et; mobilde refresh ailesini iptal et
+    A->>S: bu oturumun akışlarını kapat (error: session_revoked)
+    A-->>C: 204 + süresi geçmiş Set-Cookie
+    Note over A,D: Hesap silme, üyelikten çıkarma ve birleştirmede aynı iptal uygulanır
+```
+
+**Yeniden kimlik doğrulama (istemci):**
+
+- Şu işlemler son 10 dakikada giriş ister; aksi halde 401 `reauth-required`:
+  - Hesap silme (`DELETE /v1/me`)
+  - IBAN kaydetme (`PUT /v1/me/payout-info`)
+  - Veri dışa aktarma (`POST /v1/me/export`)
+- İstemci kullanıcıyı `login` amaçlı yeni kodla doğrular. Oturum kimliği yenilenir ve `authenticatedAt` güncellenir.
+
+**Diğer kurallar:**
+
+- **Silme bekleyen hesap (ACC-05):** 14 gün içinde girişte yazma işlemleri 403 `account-pending-deletion` döner. Kullanıcı önce `POST /v1/me/restore` çağırır.
+- **Kapalı beta (ACC-03):** yeni hesap için beta kodu gerekir; yoksa 403 `beta-invite-required`. Beta kodunun yerine geçenler:
+  - Mobilde plan davet token'ı.
+  - Web'de (bayrak açıksa) geçerli misafir çerezi.
+- **Cihaz bağlama oturumu plan kapsamındadır.** Kayıtlı bir üyeye bağlanan cihaz da yalnız o planda işlem yapabilir. Hesap düzeyi işlemler (IBAN, hesap, dışa aktarma, diğer planlar) bu oturumla yapılamaz.
+
+### Açık soru
+
+- **`link_identity` amacı:** Koordinatör kararıyla (11.12.2026) [41-data-model.md](41-data-model.md) `otp_challenge.purpose` listesine eklendi.
+- **Organizatör yetkili cihaz bağlama** (koordinatör ara kararı 11.12.2026: aşağıdaki öneri kabul edildi; ürün sahibi onayı bekliyor). Kayıtlı organizatör ya da ortak organizatör üyesine cihaz bağlama koduyla bağlanan bir cihaz, plan içinde organizatör yetkisi taşımalı mı? Öneri: bu oturumda organizatör işlemleri 403 `account-required` dönsün; kişi hesabıyla giriş yapsın. PRD'de açık değil.
+- **Birden çok plana misafir bağlantısı.** Bir tarayıcı aynı anda birden çok plana misafir olarak bağlanabilmeli mi? Şimdilik hayır: ikinci plana katılım 409 `guest-session-conflict` döner ya da `replaceGuestSession=true` ile değiştirilir.
+- **Mobil uygulama doğrulaması.**
+  - iOS App Attest ayrıntıları doğrulanamadı.
+  - Play Integrity için doğrulananlar ([developer.android.com/google/play/integrity/overview](https://developer.android.com/google/play/integrity/overview), erişim: 11.12.2026):
+    - Sonuçlar `appIntegrity`, `deviceIntegrity` ve `accountDetails` alanlarında gelir.
+    - Standart ve klasik istek türleri var; varsayılan kota günde 10.000 istek.
+    - Google, bu kontrolün tek kötüye kullanım önlemi olmamasını ve önce telemetri toplanıp kademeli zorlanmasını öneriyor.
+- **Mobil erişim token'ının iptali** 15 dakikalık ömre mi bırakılır, yoksa `sid` üzerinden her istekte oturum kontrolü mü yapılır? Öneri: her istekte `sid` iptal listesine bakılır (Redis; SES-04).
+
+---
+
+## 4. Yetkilendirme
+
+### Doğrulanmış
+
+**PRD §6.2 izin matrisi ve kuralları** ([30-prd.md](30-prd.md) §6.2):
+
+- Kurallar sunucuda nesne, rol ve durum birlikte kontrol edilerek uygulanır.
+- Misafir oturumu başka bir planın kimliğini denediğinde 403 değil 404 döner.
+
+**PRD §10 admin rolleri:**
+
+| Rol | Yetki | Sınır |
+| --- | --- | --- |
+| `ops_editor` | Taslak ve fotoğraf | Yayınlayamaz |
+| `ops_verifier` | Doğrulama ve yayın | Kendi değişikliğini onaylayamaz |
+| `moderator` | Kuyruk ve acil kaldırma | Veri düzenleyemez |
+| `support` | Maskeli görünüm, misafir birleştirme, silme talebi | Dışa aktarma yok |
+| `admin` | Roller, beta kodları, bayraklar, sıralama ve AI ayarları | Kendine rol veremez; rol değişikliği ikinci admin ister |
+
+**Red-team kartları** (erişim: 11.12.2026):
+
+| Kart | Konu |
+| --- | --- |
+| AZ-01 | İzin, kapsam, nesne ve durum birlikte |
+| AZ-02 | Veri katmanında ikinci bariyer |
+| AZ-03 | Önbellek, arama, dashboard ve export |
+| AZ-04 | İç içe kimlikler ve sahipsiz kayıt |
+| AZ-05 | Yönetici sınırı ve rol yaşam döngüsü |
+| API-02 | Alan düzeyinde veri ve yazma izinleri |
+
+**OWASP API3:2023** "Broken Object Property Level Authorization", aşırı veri ifşasını ve toplu atamayı (mass assignment) tek başlıkta topluyor ([OWASP API3:2023](https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/), erişim: 11.12.2026).
+
+**[41-data-model.md](41-data-model.md):**
+
+- Plan ve defter tablolarında satır düzeyi güvenlik (RLS) ikinci bariyer olarak açık.
+- Dört göz kuralı veritabanında da zorlanıyor (`approved_by <> submitted_by`).
+- Birleştirme isteğini yalnız kaynak ya da hedef üye onaylayabilir (§10.4).
+
+### Varsayım
+
+- Misafir ve kayıtlı üye aynı uçları kullanır. Fark rol (`guest`) ve hesap gerektiren işlemlerdedir; örneğin IBAN paylaşmak hesap ister (403 `account-required`).
+
+### Öneri
+
+**Karar sırası.** Her plan kapsamlı uçta aynıdır; testler bu sırayı doğrular.
+
+| Adım | Kontrol | Başarısızsa |
+| --- | --- | --- |
+| 1 | Kimlik doğrulama ve kimlik türü (`x-identity`) | 401; yanlış tür 403 `account-required` |
+| 2 | Plan kapsamı: `(tripId, aktör)` için etkin üyelik | **404** (varlık sızdırmama; AZ-04) |
+| 3 | Plan rolü (`x-trip-roles`) | 403 `forbidden` |
+| 4 | Plan durumu (`x-trip-states`, PRD §6.3) | 409 `invalid-state` |
+| 5 | Nesne koşulu (`x-trip-roles-condition`; ör. kendi harcaması, transferin borçlusu) | 403 `forbidden` |
+| 6 | Yol ve gövdedeki iç içe kimliklerin aynı plana ait olması (ör. `optionId`, `memberId`, `unitId`) | Yolda 404; gövdede 422 `reference_not_found` |
+| 7 | Yazılabilir alan listesi (kapalı şema) | 422 `unknown_field` |
+| 8 | Yanıt projeksiyonu: alanlar izleyiciye göre süzülür | — |
+
+**404 mü, 403 mü (AZ-04):**
+
+| Durum | Yanıt |
+| --- | --- |
+| Plan yok ya da istek sahibi üye değil | 404 |
+| Kaynak (oylama, harcama, öğe, birleştirme isteği) başka planda ya da yok | 404 |
+| Üye ama rolü yetmiyor (ör. üye davet üretmeye çalışıyor) | 403 |
+| Rol yetiyor ama nesne koşulu tutmuyor (ör. başkasının harcamasını siliyor) | 403 |
+| Davet token'ı yanlış, süresi dolmuş, iptal edilmiş, kullanım sınırı dolmuş ya da hiç yok; plan kapanmış | 404 `invite-unavailable`; hepsi aynı yanıt ve aynı metin (GRP-02 AC6) |
+| OG davet görseli: imza yanlış ya da davet geçersiz | Aynı 404 |
+| Cihaz bağlama kodu: plan yok, kod yanlış, süresi dolmuş, kullanılmış ya da iptal | Aynı 400 `device-link-code-invalid` (plan varlığı sızdırılmaz) |
+| Sahipsiz anonim Radar araması | Kimliğiyle okunabilir, `query.origin` null döner. Sahibi olan arama başkasına 404. |
+
+**Kaynak grubuna göre yetki.** Tam liste §9 kataloğundadır; eşleme PRD §6.2'ye göre.
+
+| Kaynak | Okuma | Yazma | Not |
+| --- | --- | --- | --- |
+| Plan (`/trips/{tripId}`) | Tüm roller | Organizatör ve ortak organizatör; silme yalnız organizatör | Durum geçişleri §6.3'e göre |
+| Davet | Organizatör, ortak organizatör | Aynı | Token yalnız üretim yanıtında bir kez döner |
+| Üyeler | Tüm roller (projeksiyonlu) | Rol: organizatör. Ad: kişinin kendisi. Çıkarma: org/co (organizatör hariç). | Kendi rolünü yükseltme yok |
+| Birleştirme | — | Öneri (`organizer_proposal`): org/co. `self_email`: kaynak misafirin kendi oturumu. Onay: kaynak ya da hedef üye. | PRD §6.5; 41 §10.4 |
+| Cihaz bağlama kodu | — | Üretme: üyenin kendi oturumu (her rol). Kullanma: kimliksiz, kodla. | Tek açık kod; 10 dk |
+| Oylama | Tüm roller | Açma/kapama: org/co. Seçenek: ayar açıksa herkes. Oy: herkes. | Anonim oylamada isimli oy hiç dönmez |
+| Karar | Tüm roller | Org/co | Eşzamanlı iki kilitten biri 409 |
+| Maliyet tahmini | Tüm roller | Kombinasyon ve manuel kalem: org/co | `basis=decision` görünümü değişmez |
+| Program / liste | Tüm roller | Ekleme herkes. Başkasınınkini silme: org/co. | — |
+| Harcama | Tüm roller | Ekleme herkes. Kendi kaydını düzenleme herkes. Başkasınınkini düzenleme: org/co. | `cancelled` planda 409 |
+| Transfer | Tüm roller | İşaretleme, yeniden işaretleme, geri alma: borçlu. Onay ve itiraz: alacaklı. | Durum makinesi §6 |
+| IBAN (`/members/{memberId}/payout-info`) | Yalnız o alacaklıya borcu olan üye | — | Her görüntüleme denetim kaydına yazılır |
+
+**Alan düzeyinde yazma (API-02, toplu atama).** İstemci şu alanları hiçbir gövdede gönderemez. Şemalar kapalıdır; bu alanlar gelirse 422 döner.
+
+| Alan | Kim atar |
+| --- | --- |
+| `id`, `createdAt`, `updatedAt`, `tripId` | Sunucu |
+| `status` (plan, transfer, oylama, birleştirme) | Yalnız geçiş uçları (`/status`, `/confirm`, `/cancel`, `/accept`…) |
+| `role` | Yalnız `PATCH /members/{memberId}` ve yalnız organizatör |
+| `userId`, `createdByMemberId`, `addedByMemberId`, `decidedByMemberId`, `requestedByMemberId`, `acceptedByMemberId` | Sunucu, oturumdan |
+| `fromMemberId` (transfer) | Sunucu: her zaman isteyen üye |
+| `observedBy`, `verifiedBy`, `submittedBy`, `uploadedBy` (admin) | Sunucu, admin oturumundan |
+| `useCount`, `tokenHash`, `currentDecisionId`, `storage` (admin medya) | Sunucu |
+
+**Alan düzeyinde okuma (aşırı veri ifşası):**
+
+- Başka üyelerin kısıtlarından yalnız ilçe adı ve menzil döner. Koordinat, bütçe tutarı ve e-posta dönmez (GRP-05 AC2).
+- `userId` ve e-posta hiçbir plan yanıtında yok.
+- IBAN yalnız ilgili uçta ve yalnız borçluya döner; başka her yerde maskelidir (LED-04 AC2). IBAN gösteriminin 6493 ve KVKK açısından değerlendirmesi avukat görüşüne bağlıdır **[HUKUK-UZMAN]** ([30-prd.md](30-prd.md) S-04).
+- Anonim oylamada oy veren ile seçenek eşleşmesi API'de hiç dönmez (GRP-06 AC5).
+- AI ayrıştırma yanıtı yalnız taslak ve çipleri döner. LLM ara şeması (`AiParseResult`) ve maske eşlemesi dönmez (§8).
+- Admin destek görünümü maskelidir (§10).
+
+**Admin yetkisi:**
+
+- Her admin operasyonunda `x-admin-roles` yazar.
+- Rol, her istekte veritabanındaki güncel değerden okunur; oturumda önbelleklenmez (AZ-05, SES-02).
+- Dört göz kuralları §10'da.
+
+### Açık soru
+
+- **Başkası adına harcama.** Bir üye, ödeyeni başka bir üye olan harcama girebilir mi? Spec şimdilik `payerMemberId` alanını plan üyesi olmak şartıyla serbest bırakıyor. Kötüye kullanımı sınırlamak için "ödeyen kendisi değilse ödeyene bildirim" gibi bir kural gerekebilir. PRD'de açık değil.
+- **Misafirin kendi program öğesini silmesi** PRD §6.2'de açık değil. Spec, üye ve misafire yalnız kendi öğesini silme izni veriyor.
+- **Birleştirme önerisini reddetme ucu yok.** [41-data-model.md](41-data-model.md) `rejected` durumunu tanımlıyor, PRD Ek A.8'de ret ucu yok. Bu turda öneri süresi dolunca `expired` olur. `.../merge-requests/{requestId}/reject` eklenmeli mi?
+
+---
+
+## 5. İstek ve yanıt kuralları
+
+### Doğrulanmış
+
+**PRD Ek A.8 kuralları:**
+
+- JSON gövde alanları camelCase, veritabanı snake_case.
+- Hata biçimi RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `requestId`, `errors[]`.
+- Sayfalama imleç tabanlı: `?cursor=&limit=` (en fazla 100).
+
+**RFC 9457** ([rfc-editor.org/rfc/rfc9457](https://www.rfc-editor.org/rfc/rfc9457), erişim: 11.12.2026):
+
+- RFC 7807'nin yerini alır.
+- Problem nesnesine uzantı üyeleri eklenebilir; tanımayan istemci bunları yok sayar.
+- `type` URI'sinin çözülebilir olması zorunlu değildir.
+
+**RFC 9110:** 426 (Upgrade Required) yanıtı `Upgrade` başlığı taşımak zorundadır. Bu yüzden eski istemci sürümü için 426 değil 400 `client-version-unsupported` kullanılır ([rfc-editor.org/rfc/rfc9110](https://www.rfc-editor.org/rfc/rfc9110), erişim: 11.12.2026).
+
+### Varsayım
+
+- JSON gövde sınırı 64 KiB. Fotoğraf yükleme yalnız admin'de ve önceden imzalı URL ile yapılır; API gövdesinden geçmez.
+- Problem `type` taban URI'si `https://example.internal/problems/<code>` (örnek; çözülmesi gerekmez).
+
+### Öneri
+
+**Biçim kuralları:**
+
+| Konu | Kural |
+| --- | --- |
+| İçerik türü | İstek `application/json; charset=utf-8`; başkası 415 `unsupported-media-type`. Yanıt `application/json`; hata `application/problem+json`; anlatım `text/event-stream`. |
+| Alan adları | camelCase. Para alanları `…Kurus` sonekiyle. Zaman alanları `…At`, tarih alanları `…Date`/`…On`. |
+| Kimlikler | UUIDv7, küçük harf, metin. İstemci kimlik üretmez (ADM-03 AC1 dahil). |
+| Zaman | `date-time` alanları UTC, ISO 8601, `Z` ile (ör. `2026-12-11T09:30:00Z`). |
+| Tarih | Takvim günü alanları (`date`) Europe/Istanbul yerel günüdür (ör. konaklama tarihi). |
+| Süre | Dakika, tam sayı (`maxDriveMinutes`, `longestDriveMinutes`). |
+| Para | Kuruş, tam sayı (int64), para birimi alanı `TRY`. Aralıklar `{minKurus, maxKurus, currency}`. Ondalık sayı ve biçimlendirilmiş metin yok; biçimlendirme istemcide yapılır (tr-TR). |
+| Metin | Sunucu NFC'ye normalize eder ve baş/son boşluğu kırpar (PRS-01). Bütün kullanıcı metinleri ve AI çıktısı düz metin olarak render edilir (WEB-01, AI-02 AC4). |
+| Boş değer | Yanıtta şemada `required` olan alan her zaman bulunur; değer yoksa `null`. Diziler boşsa `[]`, `null` değil. |
+| PATCH | Gövdede olmayan alan değişmez. `null` yalnız `nullable` alanlarda "temizle" demektir. `version` zorunludur. |
+| Bilinmeyen alan | İstek gövdesinde 422 (`unknown_field`). Yanıtta istemci bilinmeyen alanı yok sayar (§11). |
+| Enum | İstemci tanımadığı enum değerini güvenli varsayılana çevirir (ör. bilinmeyen `weatherStatus` → `unavailable` gibi). |
+
+**Problem `type` katalogu.** `code` uzantı alanı `type` URI'sinin son parçasıdır; istemciler dallanmayı `code` ile yapar.
+
+| `code` | HTTP | Ne zaman | İstemci davranışı |
+| --- | --- | --- | --- |
+| `malformed-json` | 400 | Gövde ayrıştırılamıyor | Hata kaydı; kullanıcıya genel mesaj |
+| `ambiguous-credentials` | 400 | Çerez ve Bearer birlikte (SES-01) | Hata; istemci hatası |
+| `idempotency-key-missing` | 400 | Zorunlu `Idempotency-Key` yok | Anahtar üretip tekrar |
+| `otp-invalid` | 400 | Kod yanlış, süresi geçmiş ya da kullanılmış (ayırt edilmez) | Kodu yeniden iste |
+| `device-link-code-invalid` | 400 | Cihaz bağlama kodu geçersiz (ayırt edilmez) | Diğer cihazda yeni kod |
+| `client-version-unsupported` | 400 | `X-Client-Version` asgari sürümün altında; gövdede `minimumVersion` | Güncelleme ekranı |
+| `unauthenticated` | 401 | Oturum yok ya da geçersiz | Mobil: bir kez refresh; web: giriş |
+| `reauth-required` | 401 | Hassas işlem için son 10 dk'da giriş gerekli | Yeniden doğrulama akışı |
+| `forbidden` | 403 | Rol ya da nesne koşulu tutmuyor | Mesaj; tekrar yok |
+| `csrf-failed` | 403 | CSRF token'ı ya da `Origin` uyuşmuyor | Sayfayı yenile, bir kez tekrar |
+| `account-required` | 403 | Misafir hesap gerektiren işlem deniyor | "Hesap aç" çağrısı |
+| `beta-invite-required` | 403 | Kapalı betada kodsuz hesap açma | Beta kodu ekranı |
+| `account-pending-deletion` | 403 | Silme bekleyen hesapla yazma | "Silmeyi geri al" |
+| `not-found` | 404 | Kaynak yok ya da erişim yok (AZ-04) | Liste ekranına dön |
+| `invite-unavailable` | 404 | Davet geçersiz (GRP-02 AC6) | "Organizatörden yeni link isteyin" |
+| `version-conflict` | 409 | `version` uyuşmuyor; gövdede `currentVersion` ve `current` | Güncel hali göster, kullanıcı karar verir |
+| `invalid-state` | 409 | Plan ya da nesne durumu işleme izin vermiyor | Ekranı yenile |
+| `resource-limit-reached` | 409 | Sınır doldu; gövdede `limit` (ör. `trip_members`, `cost_manual_items`) | Mesaj |
+| `idempotency-in-progress` | 409 | Aynı anahtarla ilk istek hâlâ işleniyor | `Retry-After` kadar bekle, aynı anahtarla tekrar |
+| `already-member` | 409 | `claim`: hesap planda zaten üye | Birleştirme onayı sor |
+| `guest-already-claimed` | 409 | Misafir kaydı başka hesaba bağlı | Giriş ekranı |
+| `guest-session-conflict` | 409 | Tarayıcı başka plana misafir olarak bağlı | Hesap aç ya da değiştir |
+| `account-link-required` | 409 | OIDC e-postası başka hesapta | `link_identity` kodu |
+| `payload-too-large` | 413 | Gövde sınırı aşıldı | Hata |
+| `unsupported-media-type` | 415 | JSON dışı gövde | Hata |
+| `validation-failed` | 422 | Şema ya da iş kuralı hatası; `errors[]` | Alan hatalarını göster |
+| `idempotency-key-reused` | 422 | Aynı anahtar farklı gövdeyle | Yeni anahtar üret |
+| `rate-limited` | 429 | Hız sınırı | `Retry-After` kadar bekle |
+| `captcha-required` | 429 | Risk eşiği aşıldı; CAPTCHA gerekli (AUT-05) | CAPTCHA göster, token ile tekrar |
+| `internal-error` | 500 | Beklenmeyen hata; ayrıntı sızdırılmaz (EXC-01) | Genel mesaj + `requestId` |
+| `ai-unavailable` | 503 | AI kapalı, bütçe dolu ya da zaman aşımı; isteğe bağlı `reason` | Sessizce forma / şablona dön |
+| `service-unavailable` | 503 | Bağımlı servis geçici olarak yok | `Retry-After` ile tekrar |
+
+Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403), `self-role-change-forbidden` (403), `last-admin` (409), `publish-preconditions-failed` (422).
+
+**Doğrulama hataları (422, INP-01):**
+
+- `errors[]` öğeleri `pointer` (RFC 6901 JSON Pointer; sorgu parametresinde `#/query/<ad>`, başlıkta `#/header/<ad>`), `code` ve isteğe bağlı `params` taşır.
+- `code` değerleri: `required`, `type`, `min`, `max`, `min_length`, `max_length`, `pattern`, `enum`, `unknown_field`, `duplicate_parameter`, `format`, `invariant`, `reference_not_found`, `origin_outside_tr`, `shares_sum_mismatch`, `unsupported_combination`.
+- Ham kullanıcı girdisi hata gövdesine yansıtılmaz ve loglanmaz (LOG-02).
+- Tekrarlanan sorgu parametresi (`?limit=5&limit=100`) 422 `duplicate_parameter` alır. Ayrıştırıcı farkı riskine karşı ilk ya da son değer seçilmez (PRS-01).
+
+**Sayfalama:**
+
+- İstek: `?cursor=<opak>&limit=<n>`.
+  - İstemci API'sinde varsayılan 20, en fazla 100.
+  - Admin API'sinde varsayılan 50, en fazla 100.
+- Yanıt: `{ "items": [...], "page": { "nextCursor": "...", "limit": 20 } }`. `nextCursor = null` son sayfadır.
+- İmleç sunucu tarafında imzalıdır ve sorgu parametrelerine bağlıdır. Başka sorguda kullanılan imleç 422 alır.
+- Toplam sayı dönülmez (maliyet ve sızıntı).
+
+**Filtreleme ve sıralama:**
+
+- Genel bir filtre dili yoktur. Her liste ucu adlandırılmış, tiplenmiş sorgu parametreleri tanımlar (ör. `/v1/places?regionId=&category=&tag=`, `/v1/notifications?unreadOnly=true`).
+- Sıralama yalnız `sort` parametresinin enum değerleriyle yapılır; `-` öneki azalan sıradır (ör. `/v1/places?sort=-verifiedAt`). Enum dışı değer 422 döner.
+- Varsayılan sıralama her uçta açıklamada yazar. Sıralama her zaman benzersiz bir ikincil anahtarla (`id`) tamamlanır; imleç kararlı kalır.
+
+### Açık soru
+
+- **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.
+- **64 KiB gövde sınırı** bütün uçlar için uygun mu? En büyük gövde adayı `PUT .../members/me/constraints` ve harcama payları; ölçülmeli.
+
+---
+
+## 6. Idempotency, sürüm çakışması ve yeniden deneme
+
+### Doğrulanmış
+
+**PRD Ek A.8:** Durum yaratan şu `POST` isteklerinde `Idempotency-Key` başlığı zorunludur:
+
+- harcama;
+- transfer: işaretleme, onay, itiraz, yeniden işaretleme, geri alma;
+- plan oluşturma;
+- davete katılma;
+- davet linki üretme;
+- misafir yükseltme;
+- manuel maliyet kalemi.
+
+Anahtar aktöre bağlıdır ve 24 saat saklanır. Aynı anahtarla farklı gövde gelirse `422`. Sürüm çakışmasında `409` (`version-conflict`).
+
+**IETF taslağı draft-ietf-httpapi-idempotency-key-header-09** (21.11.2026; RFC değil) ([datatracker.ietf.org](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/), erişim: 11.12.2026):
+
+| Durum | Yanıt |
+| --- | --- |
+| Anahtar eksik | 400 |
+| Aynı anahtar farklı yükle | 422 |
+| İlk istek hâlâ işleniyor | 409 |
+
+**[41-data-model.md](41-data-model.md) `platform.idempotency_key`:**
+
+- Birincil anahtar `(actor_kind, actor_id, key)`. `actor_kind` değerleri `user`, `guest`, `admin`, `invite`.
+- Parmak izi: SHA-256(yöntem ‖ rota şablonu ‖ yol parametreleri ‖ kanonik gövde).
+- Hassas yanıt (ör. davet token'ı) şifreli saklanır.
+- Saklama süresi 24 saat.
+
+**Spec'te `x-idempotency: required` olan 11 operasyon** Ek A.8 listesiyle birebir aynı (Python ile karşılaştırıldı):
+
+- `POST /v1/me/guest-memberships/claim`
+- `POST /v1/trips`
+- `POST /v1/trips/{tripId}/invites`
+- `POST /v1/invites/{token}/join`
+- `POST /v1/trips/{tripId}/cost-estimate/manual-items`
+- `POST /v1/trips/{tripId}/expenses`
+- `POST /v1/trips/{tripId}/transfers`
+- `POST /v1/trips/{tripId}/transfers/{transferId}/confirm`
+- `POST /v1/trips/{tripId}/transfers/{transferId}/dispute`
+- `POST /v1/trips/{tripId}/transfers/{transferId}/mark-sent`
+- `POST /v1/trips/{tripId}/transfers/{transferId}/cancel`
+
+Cihaz bağlama (`POST .../device-links`) bilerek listede değildir: kod zaten tek kullanımlıktır (koordinatör kararı, 11.12.2026).
+
+### Varsayım
+
+- Anahtar biçimi `^[A-Za-z0-9_-]{16,64}$`; istemci UUIDv4 ya da UUIDv7 üretir.
+- Davetle katılmada aktör henüz üye değildir. 41'deki gibi `actor_kind = invite` ve davet kimliği ile cihaz parmak izi birlikte kullanılır.
+
+### Öneri
+
+**Davranış:**
+
+| Durum | Yanıt |
+| --- | --- |
+| Zorunlu anahtar yok | 400 `idempotency-key-missing` |
+| İlk istek | İşlenir. 2xx ve 422 yanıtları anahtarla saklanır. |
+| Aynı anahtar, aynı parmak izi, saklı yanıt var | Saklı yanıt aynen döner + `Idempotent-Replayed: true`. Yan etki tekrarlanmaz. |
+| Aynı anahtar, farklı parmak izi | 422 `idempotency-key-reused` |
+| Aynı anahtar, ilk istek sürüyor | 409 `idempotency-in-progress` + `Retry-After: 1` |
+| İlk istek 401, 403, 404, 409, 429 ya da 5xx ile bitti | Anahtar serbest bırakılır; aynı anahtarla tekrar denenebilir |
+
+- **Kapsam:** anahtar yalnız aynı aktör ve aynı rota şablonu için geçerlidir. Başka kullanıcının anahtarıyla çakışma olmaz.
+- **Saklı yanıtlar:** hassas alan taşıyan saklı yanıt (davet token'ı) şifreli tutulur ve yalnız aynı aktöre döner.
+- **İsteğe bağlı anahtar:** `x-idempotency: optional` olan uçlarda (birleştirme, AI anlatımı, paylaşım linki) anahtar gönderilirse aynı kurallar uygulanır. AI anlatımında anahtar 10 dakikalık tekrar penceresi sağlar (§8).
+
+**Sürüm çakışması (iyimser kilit):**
+
+- Güncellenebilir her kaynak `version` (int32, 1'den başlar) taşır.
+  - `PATCH`, `PUT` ve durum geçişlerinde gövdede `version` zorunludur.
+  - `DELETE`'te `?version=` sorgu parametresi zorunludur.
+- Uyuşmazlıkta 409 `version-conflict` döner. Gövdede:
+  - `currentVersion`;
+  - isteyenin yetkisinin izin verdiği projeksiyonla `current` (kaynağın güncel hali).
+- `ETag` / `If-Match` / 412 kullanılmaz. Tek mekanizma gövdedeki `version`'dır; bu, mobilde başlık yönetimini sadeleştirir.
+
+**Transfer durum makinesi** (PRD Ek A.2, A.3; koordinatör kararı 11.12.2026):
+
+```mermaid
+stateDiagram-v2
+    [*] --> marked_sent: POST /transfers (borçlu)
+    marked_sent --> confirmed: /confirm (alacaklı)
+    marked_sent --> disputed: /dispute (alacaklı)
+    marked_sent --> cancelled: /cancel (borçlu)
+    disputed --> marked_sent: /mark-sent (borçlu)
+    disputed --> cancelled: /cancel (borçlu)
+    confirmed --> [*]
+    cancelled --> [*]
+```
+
+- Beş işlemin hepsi `Idempotency-Key` ve `version` ister.
+- Geçersiz geçiş 409 `invalid-state` döner.
+- Yanlış kişi (ör. alacaklının `/cancel` çağırması) 403 alır.
+
+**İstemci yeniden deneme rehberi:**
+
+| Yanıt | Tekrar? | Nasıl |
+| --- | --- | --- |
+| Ağ hatası, zaman aşımı (yanıt yok) | Evet | Aynı `Idempotency-Key` ve aynı gövdeyle; üstel geri çekilme 1–2–4 sn + rastgele sapma; en fazla 3 kez |
+| 409 `idempotency-in-progress` | Evet | `Retry-After` sonra, aynı anahtarla |
+| 429 | Evet | `Retry-After` kadar bekle; aynı anahtarla. `captcha-required` ise önce CAPTCHA. |
+| 503 `service-unavailable` | Evet | `Retry-After` varsa ona göre; yoksa geri çekilme |
+| 503 `ai-unavailable` | Hayır | Forma / şablon metne dön |
+| 500 | Bir kez | Aynı anahtarla; sonra genel hata + `requestId` |
+| 401 | Mobil: bir kez | Refresh, sonra aynı istek (yeni Bearer, aynı anahtar) |
+| 403 `csrf-failed` | Bir kez | Sayfayı/oturumu yenile, yeni CSRF değeriyle |
+| 409 `version-conflict` | Hayır (otomatik değil) | Güncel hali göster; kullanıcı onaylarsa yeni `version` ve **yeni anahtar** ile |
+| 400, 403, 404, 413, 415, 422 | Hayır | Kullanıcıya mesaj |
+
+- Kullanıcı işlemi değiştirirse (ör. tutarı düzeltirse) istemci **yeni** anahtar üretir.
+- Anahtar, istek kuyruğa alındığında üretilir ve çevrimdışı kuyrukta istekle birlikte saklanır (mobil).
+
+### Açık soru
+
+- **Anahtar biçimi uyuşmazlığı.** [41-data-model.md](41-data-model.md) daha geniş bir biçim kabul ediyor (`^[\x21-\x7E]{8,255}$`); bu sözleşme daha dar (`^[A-Za-z0-9_-]{16,64}$`). Dar biçim API sınırında doğrulanıp veritabanında geniş kısıt korunabilir; tek biçime inilmesi önerilir.
+- **PRD Ek A.3 transfer satırı.** Satırda `disputed → cancelled` geçişi görünmüyor; Ek A.2 ve koordinatör kararı bu geçişi içeriyor. Spec Ek A.2'yi izledi; Ek A.3 güncellenmeli.
+
+---
+
+## 7. Hız sınırları
+
+### Doğrulanmış
+
+**PRD sınırları:**
+
+- E-posta kodu: e-posta başına saatte 5, IP başına saatte 20 talep; kod başına 5 yanlış deneme (ACC-01 AC2).
+- Davetle katılma: IP ya da cihaz + plan başına saatte 10 (GRP-03).
+- Bildirim (report): aktör + tesis başına günde 3 (PLC-04).
+- Anonim Radar: en fazla 5 sonuç ve daha sıkı hız sınırı (RAD-01 AC3).
+- Kapasite: tepe 20 Radar araması/sn (NFR-02).
+- Hız sınırı başlıkları `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`; aşımda `429` + `Retry-After` (Ek A.8).
+
+**Cihaz bağlama** ([41-data-model.md](41-data-model.md); koordinatör kararı 11.12.2026): plan ve IP başına 10 dakikada 5 başarısız denemede plandaki açık kodlar iptal edilir.
+
+**IETF RateLimit başlıkları taslağı** (draft-ietf-httpapi-ratelimit-headers-12, 20.11.2026) ([datatracker.ietf.org](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/), erişim: 11.12.2026): taslak `RateLimit` ve `RateLimit-Policy` adlı iki yapılandırılmış alan tanımlıyor. PRD'deki üç ayrı başlık adı taslakta yok.
+
+**Red-team kartları:**
+
+- RES-01: kaynak tüketimi, kota, maliyet limiti.
+- AUT-02: kaba kuvvet.
+- AUT-05: CAPTCHA token'ının tek kullanımı.
+
+### Varsayım
+
+PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) beta öncesi yük testi ve ilk iki haftanın verisiyle kalibre edilir. Hepsi admin ayarıyla (`/admin/v1/settings`) değiştirilebilir.
+
+### Öneri
+
+**Sınıf tablosu** (`x-rate-limit-class`):
+
+| Sınıf | Uçlar (örnek) | Anahtar boyutları | Sınır | Kaynak |
+| --- | --- | --- | --- | --- |
+| `auth-otp-request` | `POST /v1/auth/otp/request` | e-posta (HMAC), IP | e-posta 5/saat, IP 20/saat; aşımda 429 `captcha-required` | PRD |
+| `auth-otp-verify` | `POST /v1/auth/otp/verify` | challenge, IP | Kod başına 5 yanlış (challenge yanar); IP 30/10 dk | PRD + Varsayım |
+| `auth-oidc` | `POST /v1/auth/oidc/{provider}/start`, `…/callback` | IP | 20/10 dk | Varsayım |
+| `auth-refresh` | `POST /v1/auth/refresh` | refresh ailesi, IP | Aile 10/dk; IP 60/dk | Varsayım |
+| `invite-preview` | `GET /v1/invites/{token}` | IP, token | IP 60/saat; token 300/saat | Varsayım |
+| `invite-join` | `POST /v1/invites/{token}/join` | IP/cihaz + plan, IP, token | IP/cihaz + plan 10/saat; aşımda `captcha-required` | PRD |
+| `device-link-code` | `POST …/members/me/device-link-codes` | üye | 5/saat | Varsayım |
+| `device-link` | `POST /v1/trips/{tripId}/device-links` | plan + IP (başarısız), IP | Plan + IP 5 başarısız/10 dk → açık kodlar iptal; IP 20/10 dk | Koordinatör + Varsayım |
+| `guest-claim` | `POST /v1/me/guest-memberships/claim` | kullanıcı | 10/saat | Varsayım |
+| `radar` | `POST /v1/radar/searches`, `POST …/radar` | kullanıcı/misafir | 20/dk, 300/gün | Varsayım |
+| `radar-anon` | Anonim `POST /v1/radar/searches` | IP | 10/dk; sonuç ≤ 5 | PRD (5 sonuç) + Varsayım |
+| `ai` | `POST /v1/assistant/parse`, `…/narrate` | kullanıcı/misafir; global bütçe | 10/dk; açık SSE akışı oturum başına 1. Günlük bütçe aşımı 503 `ai-unavailable` (429 değil). | Varsayım; bütçe AI-03 |
+| `ai-anon` | Anonim AI | IP | 3/dk; ayrı, daha düşük bütçe | AI-03 AC3 + Varsayım |
+| `report` | `POST /v1/places/{placeId}/reports` | aktör + tesis, IP | Aktör + tesis 3/gün | PRD |
+| `vote` | `PUT …/votes/me` | üye + oylama | 30/dk | Varsayım |
+| `expense` | Harcama ve transfer yazma | üye + plan | 30/dk | Varsayım |
+| `payout-view` | `GET …/members/{memberId}/payout-info` | üye | 20/saat (her görüntüleme denetim kaydına yazılır) | Varsayım |
+| `export` | `POST /v1/me/export` | kullanıcı | 2/gün | Varsayım |
+| `waitlist` | `POST /v1/waitlist` | IP, e-posta | IP 5/saat | Varsayım |
+| `write` | Diğer yazmalar | aktör | 60/dk | Varsayım |
+| `read` | Diğer okumalar | aktör ya da IP | 300/dk | Varsayım |
+| `edge` | `/r/{token}`, `/og/...` | IP | 120/dk (CDN'de) | Varsayım |
+| Global | Bütün `/v1` | — | Radar 20/sn tepe; aşımda 503 `service-unavailable` + `Retry-After` | NFR-02 |
+
+Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload`.
+
+**Anahtar boyutu kuralları:**
+
+- **IP** yalnız doğrulanmış CDN bağlantısındaki başlıktan alınır. İstemcinin gönderdiği `X-Forwarded-For` kullanılmaz (NET-02).
+- **E-posta boyutu** normalize edilmiş adresin HMAC'idir; ham adres Redis'e yazılmaz.
+- **Misafir** üye kimliğiyle, **kullanıcı** kullanıcı kimliğiyle sayılır. Anonim istek IP ile sayılır.
+- Bir istek birden çok sınıfa takılırsa en kısıtlayıcı olan uygulanır.
+
+**429 davranışı:**
+
+- Gövde `application/problem+json` (`rate-limited` ya da `captcha-required`); uzantı `limitClass`.
+- Başlıklar: `Retry-After` (saniye), `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`.
+- CAPTCHA token'ı `captchaToken` gövde alanıyla gelir. Token atomik olarak "kullanıldı" işaretlenir ve sunucudan doğrulanır (AUT-05).
+- Sınır aşımları `security_event` olarak loglanır. Eşik aşan IP'ler WAF kuralına aday olur (LOG-01).
+
+### Açık soru
+
+- **Başlık adları.** PRD `RateLimit-Limit/Remaining/Reset` diyor; IETF taslağı `RateLimit` + `RateLimit-Policy` öneriyor. Spec PRD'yi izledi. Taslak RFC olursa geçiş §11'deki politikayla yapılır.
+- **AI dakikalık sınır.** Aşımda 429 `rate-limited`, bütçe aşımında 503 `ai-unavailable` dönüyor. İstemci ikisinde de forma döner; ayrımın gerekli olup olmadığı beta verisiyle değerlendirilmeli.
+
+---
+
+## 8. SSE anlatım sözleşmesi
+
+### Doğrulanmış
+
+**PRD:**
+
+- **AI-02:** Anlatım yalnız `PlanSuggestion` alanlarından üretilir.
+  - LLM rakam yazmaz; sayılar yer tutucu (slot) olarak gelir ve sunucu doldurur.
+  - Doğrulayıcı her sayıyı kaynak alanlarla karşılaştırır.
+  - Eşleşmeyen tek sayı varsa anlatım atılır, şablon metin gösterilir ve `ai.narration.rejected` kaydı yazılır.
+- **NFR-01 (11.12.2026):** Anlatımda doğrulanmış ilk cümle ≤ 2 sn; doğrulanmamış token istemciye gönderilmez.
+- **AI-03:** AI kapalıyken ya da 4 sn'de yanıt yoksa istemci forma döner; kullanıcı hata ekranı görmez.
+
+**Koordinatör kararı (11.12.2026):**
+
+- SSE akışı yalnız doğrulanmış cümleleri gönderir.
+- Anlatım reddedilirse akış şablon metne geçer.
+- AI kapalıyken yanıt 503 `ai-unavailable` olur.
+
+**WHATWG HTML, Server-sent events** ([html.spec.whatwg.org/multipage/server-sent-events.html](https://html.spec.whatwg.org/multipage/server-sent-events.html), erişim: 11.12.2026):
+
+- `EventSource` yalnız GET isteği yapar ve özel istek başlığı gönderemez.
+- `:` ile başlayan satırlar yorumdur. Bağlantıyı canlı tutmak için yaklaşık 15 saniyede bir yorum satırı önerilir.
+- Sunucu 204 dönerse istemci yeniden bağlanmaz.
+
+**Expo:** `expo/fetch` akış (streaming) yanıt gövdesini destekliyor ([docs.expo.dev/versions/latest/sdk/expo/](https://docs.expo.dev/versions/latest/sdk/expo/), erişim: 11.12.2026).
+
+### Varsayım
+
+- Bir anlatım en fazla 50 cümle ve 20 saniye sürer.
+- Aynı oturumda aynı anda bir anlatım akışı açık olabilir.
+
+### Öneri
+
+**İstek:**
+
+- `POST /v1/assistant/narrate` + `Accept: text/event-stream`.
+- Gövde: `{searchId, planId}`.
+- Kimlik diğer uçlarla aynıdır:
+  - Web: çerez + `X-CSRF-Token`.
+  - Mobil: `Authorization: Bearer`.
+  - Anonim: yalnız kendi aramasında.
+- İsteğe bağlı `Idempotency-Key`.
+- `EventSource` kullanılmaz (GET-only, başlık yok). Web `fetch` + `ReadableStream`, mobil `expo/fetch` ile okur.
+
+**Yetki:** Arama sahibi değilse 404 (AZ-04). Arama ve plan yalnız aynı kimliğe aitse anlatılır.
+
+**Akış başlamadan hata:** JSON problem döner, SSE açılmaz.
+
+| Durum | Yanıt |
+| --- | --- |
+| AI kapalı, bütçe dolu ya da servis yok | 503 `ai-unavailable` |
+| Dakikalık sınır | 429 `rate-limited` |
+| Arama ya da plan yok veya sahibi değil | 404 |
+
+**Yanıt başlıkları:**
+
+- `Content-Type: text/event-stream; charset=utf-8`
+- `Cache-Control: private, no-store`
+- `X-Accel-Buffering: no` (vekillerde tamponlama kapalı)
+- `X-Request-Id`
+
+CDN bu yolda yanıtı tamponlamaz ve sıkıştırmaz.
+
+**Olaylar** (`NarrationEvent`; telde `event: <ad>` + tek satır `data: <JSON>`):
+
+| Olay | `data` | Anlamı | İstemci |
+| --- | --- | --- | --- |
+| `sentence` | `{index, text}` | Yer tutucuları doldurulmuş ve sayı doğrulamasından geçmiş tek cümle (≤ 600 karakter) | Metne ekler (düz metin) |
+| `fallback` | `{text, reason}`; `reason` ∈ `validation_failed`, `content_filter`, `ai_timeout`, `ai_error`, `budget_exhausted` | Anlatım reddedildi ya da yarıda kaldı; `text` `PlanSuggestion`'dan üretilmiş şablon metindir | Gösterilen bütün cümleleri atar, şablonu gösterir |
+| `done` | `{narrationId, status, sentenceCount}`; `status` ∈ `completed`, `fallback` | Son olay; sunucu bağlantıyı kapatır | Akışı kapatır |
+| `error` | `{code}`; `code` ∈ `session_revoked`, `internal_error` | Kurtarılamaz durum; bağlantı kapanır | Anlatım alanını gizler, yeniden bağlanmaz |
+
+- `id` alanı gönderilmez; `Last-Event-ID` yok sayılır (API-05). Yeniden bağlanma yeni istek demektir.
+- Her 15 saniyede bir `: keep-alive` yorum satırı gönderilir.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as İstemci (fetch akışı)
+    participant A as api (assistant)
+    participant X as ai
+    C->>A: POST /v1/assistant/narrate {searchId, planId}<br/>Accept: text/event-stream, Idempotency-Key
+    A->>A: sahiplik, bayrak, hız sınırı, bütçe rezervasyonu
+    alt AI kapalı ya da bütçe dolu
+        A-->>C: 503 ai-unavailable (JSON)
+    else
+        A-->>C: 200 text/event-stream
+        A->>X: anlatım (yer tutuculu olgular)
+        loop her tamamlanan cümle
+            X-->>A: yer tutuculu cümle
+            A->>A: yer tutucuyu doldur, sayıları doğrula
+            alt geçti
+                A-->>C: event: sentence
+            else reddedildi
+                A-->>C: event: fallback (şablon, validation_failed)
+            end
+        end
+        A-->>C: event: done
+    end
+```
+
+**Tekrar ve önbellek:**
+
+- Aynı `Idempotency-Key` ile 10 dakika içindeki tekrar LLM'i yeniden çağırmaz. Saklanan doğrulanmış cümleler (ya da şablon) aynı olaylarla yeniden gönderilir.
+- Aynı olgu özeti için sunucu tarafı önbellek [42-ai-architecture.md](42-ai-architecture.md)'deki kurala uyar.
+
+**İptal:**
+
+- Çıkış, üyelikten çıkarma ya da hesap silme açık akışı `error: session_revoked` ile kapatır (SES-04).
+- İstemci bağlantıyı kapatırsa sunucu LLM çağrısını iptal eder ve bütçe rezervasyonunu kapatır.
+
+**Render:** Bütün metinler düz metindir. HTML ve markdown bağlantısı çalıştırılmaz (AI-02 AC4, WEB-01).
+
+### Açık soru
+
+- **Olay adları [42-ai-architecture.md](42-ai-architecture.md) ile çelişiyor.** 42 (UC-2) olay adlarını `meta`, `delta`, `replace`, `done`, `error` olarak yazıyor ve "43 ile aynı" diyor. Bu sözleşme koordinatörün 11.12.2026 kararıyla `sentence`, `fallback`, `done`, `error` kullanıyor. 42 güncellenmeli.
+- **İlk cümle gelene kadar ekran.** 42, şablon metnin `meta` olayından hemen sonra gösterilmesini öneriyordu. Bu sözleşmede `meta` yok; istemci ilk `sentence` gelene kadar iskelet gösterir. İstenirse şablonu anlatım isteğinden bağımsız olarak plan verisinden kendisi üretebilir.
+- **Yarıda reddedilen anlatım.** Doğrulama cümle bazında yapıldığı için reddedilen bir cümleden önceki cümleler zaten gösterilmiş olur. `fallback` olayı hepsini geri alır. Kullanıcı deneyimi açısından bunun kabul edilebilirliği AI reddi oranıyla (PRD: ≤ %5) birlikte izlenmeli.
+
+---
+
+## 9. Uç katalogları
+
+### Doğrulanmış
+
+Aşağıdaki iki tablo YAML dosyalarından üretildi (11.12.2026); elle yazılmadı.
+
+**Python ile yapılan iki yönlü karşılaştırmalar:**
+
+- Tablodaki her yöntem + yol spec'te var ve spec'teki her operasyon tabloda var.
+- PRD Ek A.8 kaynak listesi canlı olarak PRD'den ayrıştırıldı ve spec ile karşılaştırıldı:
+  - Listede olup spec'te olmayan uç yok.
+  - İki yol kimlik parametresiyle yorumlandı (`x-prd-a8: interpreted`):
+    - `DELETE /v1/devices` → `DELETE /v1/devices/{deviceId}`
+    - `DELETE /v1/me/saved-origins` → `DELETE /v1/me/saved-origins/{savedOriginId}`
+
+**Kenar rotaları** `/v1` dışındadır ve aynı origin'de `api` sürecine yönlenir ([40-architecture.md](40-architecture.md) ADR-008):
+
+- `GET /r/{token}`
+- `GET /og/trips/{tripId}.png`
+- `GET /og/invites/{inviteId}.{sig}.png`
+
+### Varsayım
+
+Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir ve çoğu Varsayımdır.
+
+### Öneri
+
+**Spec'e eklenen, Ek A.8'de olmayan uçlar** (`x-prd-a8: added`):
+
+| Uç | Gerekçe |
+| --- | --- |
+| `POST /v1/auth/oidc/{provider}/start` | OIDC `state`, `nonce` ve PKCE doğrulayıcısı sunucuda üretilip girişime bağlanmalı (TOK-03). Ek A.8 yalnız `callback`'i listeliyor. |
+| `POST /v1/me/restore` | Silme bekleyen hesabın 14 gün içinde geri alınması (ACC-05). |
+| `GET /v1/me/exports/{exportId}` | Dışa aktarma asenkron; durum ve kısa ömürlü indirme bağlantısı (ACC-05). |
+| `POST /v1/radar/searches/{searchId}/plans/{planId}/shares` | Ek A.8'de yalnız paylaşımı okuma ucu (`GET /v1/share/plans/{shareId}`) var; paylaşım kimliğini üretecek uç gerekli (PLC-06). |
+
+Önceki taslaktaki `GET /v1/auth/csrf` aynı origin kararıyla kaldırıldı (§3).
+
+**İstemci API'si** ([43-openapi.yaml](43-openapi.yaml)). Sütunlar:
+
+- **Kimlik:** `x-identity`.
+- **Rol:** `x-trip-roles`.
+- **Durum:** `x-trip-states`.
+- **Idem.:** `x-idempotency`.
+- **Kontroller:** P0 kontroller; P1 olanlar "(P1)" ile işaretli.
+- **Ek A.8:** `listede`, `yorumlandı` ya da `eklendi`.
+
+| # | Yöntem | Yol | Amaç | Kimlik | Rol | Durum | Idem. | Hız sınıfı | Yeniden doğrulama | PRD | Kontroller | Ek A.8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | POST | `/v1/auth/otp/request` | E-posta kodu iste | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-otp-request` | — | ACC-01, GRP-03, ACC-04 | AUT-02, AUT-03, AUT-05, PRS-01, MAIL-01, RES-01, WEB-03 | listede |
+| 2 | POST | `/v1/auth/otp/verify` | E-posta kodunu doğrula ve oturum aç | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-otp-verify` | — | ACC-01, ACC-03, ACC-04, GRP-03 | AUT-02, AUT-03, SES-01, SES-02, BUS-02, PRS-01, WEB-03 | listede |
+| 3 | POST | `/v1/auth/oidc/{provider}/start` | Apple/Google girişini başlat | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02 | TOK-03, AUT-03, WEB-03 | **eklendi** |
+| 4 | POST | `/v1/auth/oidc/{provider}/callback` | Apple/Google girişini tamamla | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02, ACC-03, ACC-04 | TOK-01, TOK-03, SES-02, AUT-03, WEB-03 | listede |
+| 5 | POST | `/v1/auth/refresh` | Mobil token çiftini yenile | refresh token (mobil, gövdede) | — | — | — | `auth-refresh` | — | ACC-01 | SES-05, TOK-01, TOK-02, LOG-01 | listede |
+| 6 | POST | `/v1/auth/logout` | Çıkış yap | oturum (her tür) | — | — | — | `write` | — | ACC-01, GRP-03 | SES-04, WEB-03 | listede |
+| 7 | GET | `/v1/me` | Profilimi getir | kullanıcı | — | — | — | `read` | — | ACC-05, ACC-06 | API-02, AZ-01 | listede |
+| 8 | PATCH | `/v1/me` | Profilimi güncelle | kullanıcı | — | — | — | `write` | — | ACC-05 | API-02, INP-01, WEB-03 | listede |
+| 9 | DELETE | `/v1/me` | Hesabımı sil | kullanıcı | — | — | — | `write` | evet | ACC-05 | SES-04, BUS-01, WEB-03 | listede |
+| 10 | POST | `/v1/me/restore` | Hesap silmeyi geri al | kullanıcı | — | — | — | `write` | — | ACC-05 | BUS-01, WEB-03 | **eklendi** |
+| 11 | GET | `/v1/me/payout-info` | IBAN bilgimi getir (maskeli) | kullanıcı | — | — | — | `read` | — | LED-04 | API-02, KEY-02, LOG-02 | listede |
+| 12 | PUT | `/v1/me/payout-info` | IBAN'ımı kaydet | kullanıcı | — | — | — | `write` | evet | LED-04 | KEY-02, LOG-02, INP-01, WEB-03 | listede |
+| 13 | DELETE | `/v1/me/payout-info` | IBAN'ımı sil | kullanıcı | — | — | — | `write` | — | LED-04 | KEY-02, WEB-03 | listede |
+| 14 | GET | `/v1/me/saved-origins` | Kayıtlı çıkış noktalarım | kullanıcı | — | — | — | `read` | — | RAD-02 | API-02 | listede |
+| 15 | POST | `/v1/me/saved-origins` | Çıkış noktası kaydet | kullanıcı | — | — | — | `write` | — | RAD-02 | INP-01, WEB-03 | listede |
+| 16 | DELETE | `/v1/me/saved-origins/{savedOriginId}` | Kayıtlı çıkış noktasını sil | kullanıcı | — | — | — | `write` | — | RAD-02 | AZ-01, AZ-04, WEB-03 | yorum |
+| 17 | POST | `/v1/me/export` | Verilerimi dışa aktar (KVKK) | kullanıcı | — | — | isteğe bağlı | `export` | evet | ACC-07 | DAT-02, FIL-04, AZ-03, WEB-03 | listede |
+| 18 | GET | `/v1/me/exports/{exportId}` | Dışa aktarma durumu ve indirme bağlantısı | kullanıcı | — | — | — | `read` | — | ACC-07 | DAT-02, FIL-04, AZ-03, SES-04 | **eklendi** |
+| 19 | PUT | `/v1/me/consents` | Rıza tercihlerimi kaydet | kullanıcı | — | — | — | `write` | — | ACC-06 | INP-01, WEB-03, LOG-01 | listede |
+| 20 | POST | `/v1/waitlist` | Bekleme listesine katıl | anonim / misafir / kullanıcı | — | — | — | `waitlist` | — | ACC-03 | RES-01, INP-01, PRS-01, WEB-03 | listede |
+| 21 | POST | `/v1/me/guest-memberships/claim` | Misafir üyeliğini hesaba bağla | kullanıcı oturumu + misafir çerezi (yalnız web) | — | — | zorunlu | `guest-claim` | — | ACC-04, GRP-03 | AZ-04, BUS-02, SES-02, SES-04, AZ-01, LOG-01, WEB-03 | listede |
+| 22 | GET | `/v1/regions` | Pilot bölgeleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-01 | AZ-03 | listede |
+| 23 | GET | `/v1/districts` | İlçe ara | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-02 | INP-01, INP-02, RES-01 | listede |
+| 24 | GET | `/v1/places` | Yayımlanmış tesisleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01 | AZ-02, INP-01, API-05 (P1) | listede |
+| 25 | GET | `/v1/places/{placeId}` | Tesis ayrıntısı | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01, PLC-02, PLC-03 | AZ-02, EXT-01, INP-03, WEB-01 | listede |
+| 26 | GET | `/v1/places/{placeId}/weather` | Tesis için hava tahmini | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-06, PLC-05 | ARC-05, EXC-01 | listede |
+| 27 | POST | `/v1/places/{placeId}/reports` | "Bu bilgi yanlış" bildirimi | misafir / kullanıcı | — | — | isteğe bağlı | `report` | — | PLC-04 | RES-01, INP-01, WEB-01, WEB-03 | listede |
+| 28 | GET | `/v1/tags` | His etiketi sözlüğü | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-04 | INP-01 | listede |
+| 29 | POST | `/v1/radar/searches` | Weekend Radar araması yap | anonim / misafir / kullanıcı | — | — | — | `radar` | — | RAD-01, RAD-02, RAD-03, RAD-04, RAD-05, RAD-06, RAD-07, RAD-08, RAD-09 | INP-01, RES-01, AZ-02, ARC-05, EXC-01, WEB-03 | listede |
+| 30 | GET | `/v1/radar/searches/{searchId}` | Arama sonucunu getir | anonim / misafir / kullanıcı | — | — | — | `read` | — | RAD-07, RAD-08 | AZ-01, AZ-04, API-02 | listede |
+| 31 | GET | `/v1/radar/searches/{searchId}/plans/{planId}` | Hazır plan ayrıntısı | anonim / misafir / kullanıcı | — | — | — | `read` | — | PLC-05, RAD-08 | AZ-01, AZ-04, API-02 | listede |
+| 32 | GET | `/v1/radar/ranking` | "Nasıl sıralıyoruz?" | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-08 | INP-01 | listede |
+| 33 | POST | `/v1/radar/searches/{searchId}/plans/{planId}/shares` | Plan paylaşım linki üret | misafir / kullanıcı | — | — | isteğe bağlı | `write` | — | PLC-06 | API-02, AZ-01, WEB-03 | **eklendi** |
+| 34 | POST | `/v1/assistant/parse` | Doğal dili Radar sorgusuna çevir | anonim / misafir / kullanıcı | — | — | — | `ai` | — | AI-01, AI-03 | AI-01, AI-03, INP-01, LOG-02, RES-01, WEB-03 | listede |
+| 35 | POST | `/v1/assistant/narrate` | Plan anlatımı (SSE akışı) | anonim / misafir / kullanıcı | — | — | isteğe bağlı | `ai` | — | AI-02, AI-03 | AI-01, AI-02, AI-03, API-05 (P1), SES-04, WEB-01, WEB-03 | listede |
+| 36 | POST | `/v1/trips` | Grup planı oluştur | kullanıcı | — | — | zorunlu | `write` | — | GRP-01 | BUS-02, INP-01, RES-01, WEB-01, WEB-03, AZ-04 | listede |
+| 37 | GET | `/v1/trips` | Planlarımı listele | misafir / kullanıcı | — | — | — | `read` | — | GRP-01 | AZ-01, AZ-02, API-05 (P1) | listede |
+| 38 | GET | `/v1/trips/{tripId}` | Planı getir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-01, GRP-08 | AZ-01, AZ-02, AZ-04, API-02 | listede |
+| 39 | PATCH | `/v1/trips/{tripId}` | Planı düzenle | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided | — | `write` | — | GRP-01, GRP-08 | AZ-01, API-02, BUS-02, INP-01, WEB-01, WEB-03 | listede |
+| 40 | DELETE | `/v1/trips/{tripId}` | Planı sil | misafir / kullanıcı | `organizer` | draft, planning, decided, completed, archived, cancelled | — | `write` | — | GRP-14 | AZ-01, BUS-02, WEB-03 | listede |
+| 41 | POST | `/v1/trips/{tripId}/status` | Plan durum geçişi | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed | — | `write` | — | GRP-08 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 42 | POST | `/v1/trips/{tripId}/invites` | Davet linki üret | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided | zorunlu | `write` | — | GRP-02 | AUT-03, AZ-01, BUS-02, MAIL-01, WEB-03 | listede |
+| 43 | GET | `/v1/trips/{tripId}/invites` | Davet linklerini listele | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-02 | AZ-01, API-02 | listede |
+| 44 | DELETE | `/v1/trips/{tripId}/invites/{inviteId}` | Davet linkini iptal et | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed, archived, cancelled | — | `write` | — | GRP-02 | AUT-03, AZ-01, AZ-04, WEB-03 | listede |
+| 45 | GET | `/v1/invites/{token}` | Davet önizlemesi | anonim / misafir / kullanıcı | — | — | — | `invite-preview` | — | GRP-02, GRP-03 | AUT-03, AZ-04, RES-01, LOG-02 | listede |
+| 46 | POST | `/v1/invites/{token}/join` | Davete katıl | anonim / misafir / kullanıcı | — | draft, planning, decided | zorunlu | `invite-join` | — | GRP-03, GRP-02, ACC-06 | AUT-03, AUT-02, SES-01, SES-02, BUS-02, RES-01, WEB-01, WEB-03 | listede |
+| 47 | GET | `/v1/trips/{tripId}/members` | Üyeleri listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-04, GRP-05, GRP-14 | AZ-01, API-02 | listede |
+| 48 | PATCH | `/v1/trips/{tripId}/members/{memberId}` | Üye rolünü ya da adını değiştir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `write` | — | GRP-14 | AZ-01, API-02, BUS-01, BUS-02, SES-02, WEB-03 | listede |
+| 49 | DELETE | `/v1/trips/{tripId}/members/{memberId}` | Üyeyi çıkar ya da plandan ayrıl | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `write` | — | GRP-14 | AZ-01, SES-04, BUS-02, WEB-03 | listede |
+| 50 | PUT | `/v1/trips/{tripId}/members/me/rsvp` | RSVP ver | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-04, GRP-09 | AZ-01, INP-01, WEB-03 | listede |
+| 51 | PUT | `/v1/trips/{tripId}/members/me/constraints` | Kısıtlarımı kaydet | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-05 | AZ-01, API-02, INP-01, WEB-03 | listede |
+| 52 | POST | `/v1/trips/{tripId}/members/me/device-link-codes` | Cihaz bağlama kodu üret | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `device-link-code` | — | GRP-03, GRP-14 | AUT-03, AZ-01, SES-04, LOG-02, WEB-03 | listede |
+| 53 | POST | `/v1/trips/{tripId}/device-links` | Kodla diğer cihazı bağla | anonim (kimlik yok sayılır) | — | draft, planning, decided, completed | — | `device-link` | — | GRP-03, GRP-14 | AUT-02, AUT-03, RES-01, SES-01, SES-02, SES-04, BUS-02, LOG-01, WEB-03 | listede |
+| 54 | POST | `/v1/trips/{tripId}/members/merge` | Üye birleştirme: öneri ya da e-postayla kendi birleştirme | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | isteğe bağlı | `write` | — | GRP-03, GRP-14, ACC-04 | AZ-01, AZ-04, AUT-03, BUS-01, BUS-02, SES-02, SES-04, WEB-03 | listede |
+| 55 | POST | `/v1/trips/{tripId}/members/merge-requests/{requestId}/accept` | Birleştirme önerisini onayla | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | isteğe bağlı | `write` | — | GRP-03, GRP-14 | AZ-01, AZ-04, BUS-01, BUS-02, SES-02, SES-04, WEB-03 | listede |
+| 56 | POST | `/v1/trips/{tripId}/radar` | Grup radarı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning | — | `radar` | — | GRP-05 | AZ-01, API-02, INP-01, RES-01, WEB-03 | listede |
+| 57 | POST | `/v1/trips/{tripId}/polls` | Oylama aç | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning | isteğe bağlı | `write` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-01, INP-01, WEB-03 | listede |
+| 58 | GET | `/v1/trips/{tripId}/polls` | Oylamaları listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-06, GRP-07 | AZ-01, API-02 | listede |
+| 59 | PATCH | `/v1/trips/{tripId}/polls/{pollId}` | Oylamayı kapat ya da son tarihini değiştir | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning | — | `write` | — | GRP-06 | AZ-01, BUS-01, BUS-02, WEB-03 | listede |
+| 60 | POST | `/v1/trips/{tripId}/polls/{pollId}/options` | Oylama seçeneği ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning | isteğe bağlı | `write` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-01, WEB-03 | listede |
+| 61 | PUT | `/v1/trips/{tripId}/polls/{pollId}/votes/me` | Oyumu ver/değiştir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | planning | — | `vote` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
+| 62 | POST | `/v1/trips/{tripId}/decision` | Kararı kilitle | misafir / kullanıcı | `organizer`, `co_organizer` | planning | isteğe bağlı | `write` | — | GRP-08, GRP-09 | BUS-01, BUS-02, AZ-01, AZ-04, WEB-03 | listede |
+| 63 | GET | `/v1/trips/{tripId}/decisions` | Karar geçmişi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-08 | AZ-01 | listede |
+| 64 | GET | `/v1/trips/{tripId}/cost-estimate` | Kişi başı maliyet tahmini | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-09, GRP-08 | AZ-01, API-02 | listede |
+| 65 | PUT | `/v1/trips/{tripId}/cost-estimate/allocation` | Ünite kombinasyonunu seç | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
+| 66 | POST | `/v1/trips/{tripId}/cost-estimate/manual-items` | Manuel maliyet kalemi ekle | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | zorunlu | `write` | — | GRP-09 | AZ-01, BUS-02, INP-01, WEB-01, WEB-03 | listede |
+| 67 | PATCH | `/v1/trips/{tripId}/cost-estimate/manual-items/{itemId}` | Manuel maliyet kalemini düzenle | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, INP-01, WEB-01, WEB-03 | listede |
+| 68 | DELETE | `/v1/trips/{tripId}/cost-estimate/manual-items/{itemId}` | Manuel maliyet kalemini sil | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, WEB-03 | listede |
+| 69 | GET | `/v1/trips/{tripId}/itinerary-items` | Ortak programı listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-10 | AZ-01 | listede |
+| 70 | POST | `/v1/trips/{tripId}/itinerary-items` | Program öğesi ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | isteğe bağlı | `write` | — | GRP-10 | AZ-01, AZ-04, INP-01, WEB-01, WEB-03 | listede |
+| 71 | PATCH | `/v1/trips/{tripId}/itinerary-items/{itemId}` | Program öğesini düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-10 | AZ-01, AZ-04, BUS-02, WEB-01, WEB-03 | listede |
+| 72 | DELETE | `/v1/trips/{tripId}/itinerary-items/{itemId}` | Program öğesini sil | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-10 | AZ-01, BUS-02, WEB-03 | listede |
+| 73 | GET | `/v1/trips/{tripId}/checklist-items` | "Kim ne getiriyor" listesi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-11 | AZ-01 | listede |
+| 74 | POST | `/v1/trips/{tripId}/checklist-items` | Liste öğesi ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | isteğe bağlı | `write` | — | GRP-11 | AZ-01, AZ-04, INP-01, WEB-03 | listede |
+| 75 | PATCH | `/v1/trips/{tripId}/checklist-items/{itemId}` | Liste öğesini düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-11 | AZ-01, AZ-04, BUS-02, WEB-03 | listede |
+| 76 | DELETE | `/v1/trips/{tripId}/checklist-items/{itemId}` | Liste öğesini sil | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-11 | AZ-01, BUS-02, WEB-03 | listede |
+| 77 | GET | `/v1/trips/{tripId}/calendar.ics` | Takvime ekle (.ics) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | decided, completed | — | `read` | — | GRP-13 | AZ-01, API-02, INP-03 | listede |
+| 78 | GET | `/v1/trips/{tripId}/expenses` | Harcamaları listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | LED-01 | AZ-01, API-05 (P1) | listede |
+| 79 | POST | `/v1/trips/{tripId}/expenses` | Harcama ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-01 | BUS-02, AZ-01, AZ-04, INP-01, WEB-01, WEB-03 | listede |
+| 80 | PATCH | `/v1/trips/{tripId}/expenses/{expenseId}` | Harcamayı düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `expense` | — | LED-01 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
+| 81 | DELETE | `/v1/trips/{tripId}/expenses/{expenseId}` | Harcamayı sil (yumuşak) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `expense` | — | LED-01 | AZ-01, BUS-02, WEB-03 | listede |
+| 82 | GET | `/v1/trips/{tripId}/settlement` | Borç durumu ve hesaplaşma önerisi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | LED-02, LED-03 | AZ-01, API-02 | listede |
+| 83 | POST | `/v1/trips/{tripId}/transfers` | "Gönderdim" işaretle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-02, AZ-01, AZ-04, API-02, WEB-03 | listede |
+| 84 | POST | `/v1/trips/{tripId}/transfers/{transferId}/confirm` | "Aldım" onayı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 85 | POST | `/v1/trips/{tripId}/transfers/{transferId}/dispute` | "Almadım" itirazı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 86 | POST | `/v1/trips/{tripId}/transfers/{transferId}/cancel` | Transfer işaretini geri al | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 87 | POST | `/v1/trips/{tripId}/transfers/{transferId}/mark-sent` | İtiraz sonrası yeniden "Gönderdim" | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 88 | GET | `/v1/trips/{tripId}/members/{memberId}/payout-info` | Alacaklının IBAN'ı (kopyalamak için) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `payout-view` | — | LED-04 | AZ-01, AZ-04, API-02, KEY-02, LOG-01, LOG-02, AZ-03 | listede |
+| 89 | GET | `/v1/notifications` | Bildirimlerim | misafir / kullanıcı | — | — | — | `read` | — | NOT-01 | AZ-01, API-05 (P1) | listede |
+| 90 | POST | `/v1/notifications/read` | Bildirimleri okundu işaretle | misafir / kullanıcı | — | — | — | `write` | — | NOT-01 | AZ-01, AZ-04, BUS-04, WEB-03 | listede |
+| 91 | POST | `/v1/devices` | Push cihazı kaydet | kullanıcı | — | — | — | `write` | — | NOT-03 | LOG-02, INP-01 | listede |
+| 92 | DELETE | `/v1/devices/{deviceId}` | Push cihazını sil | kullanıcı | — | — | — | `write` | — | NOT-03 | AZ-01, AZ-04 | yorum |
+| 93 | GET | `/v1/share/plans/{shareId}` | Paylaşılan planı görüntüle | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-06 | API-02, AZ-03 | listede |
+| 94 | GET | `/r/{token}` | Dış bağlantıya yönlendir (302) | anonim (kenar rota) | — | — | — | `edge` | — | OUT-02, PLC-03, OUT-01 | EXT-01, EXT-02, RES-01, LOG-02 | listede |
+| 95 | GET | `/og/trips/{tripId}.png` | Karar sayfası OG görseli | anonim (kenar rota) | — | — | — | `edge` | — | GRP-12 | INP-03, API-02, AZ-04, RES-01 | listede |
+| 96 | GET | `/og/invites/{inviteId}.{sig}.png` | Davet linki OG görseli | anonim (kenar rota) | — | — | — | `edge` | — | GRP-12, GRP-02 | AUT-03, AZ-04, INP-03, RES-01 | listede |
+
+**Admin API'si** ([43-openapi-admin.yaml](43-openapi-admin.yaml)):
+
+| # | Yöntem | Yol | Amaç | Kimlik | Admin rolü | Idem. | Hız sınıfı | Yeniden doğrulama | PRD | Kontroller |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | GET | `/admin/v1/auth/csrf` | CSRF token'ı al | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | WEB-03 |
+| 2 | POST | `/admin/v1/auth/oidc/start` | SSO girişini başlat | SSO öncesi (girişim çerezi) | — | — | `admin-auth` | — | — | TOK-03, AUT-01, NET-02 |
+| 3 | POST | `/admin/v1/auth/oidc/callback` | SSO girişini tamamla | SSO öncesi (girişim çerezi) | — | — | `admin-auth` | — | — | AUT-01, TOK-01, TOK-03, TOK-05, SES-02, AZ-05, LOG-01 |
+| 4 | POST | `/admin/v1/auth/reauth` | Yeniden kimlik doğrulama başlat | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` | — | — | AUT-01, SES-03 (P1), TOK-03 |
+| 5 | POST | `/admin/v1/auth/logout` | Çıkış | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-write` | — | — | SES-04 |
+| 6 | GET | `/admin/v1/me` | Admin oturumum | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-05 |
+| 7 | GET | `/admin/v1/places` | Tesisleri listele | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01, API-05 (P1) |
+| 8 | POST | `/admin/v1/places` | Tesis taslağı oluştur | admin oturumu (SSO + MFA) | `ops_editor` | isteğe bağlı | `admin-write` | — | ADM-01 | INP-01, API-02, BUS-01, LOG-01 |
+| 9 | GET | `/admin/v1/places/{placeId}` | Tesis ayrıntısı (taslak + yayın durumu) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 10 | PATCH | `/admin/v1/places/{placeId}` | Tesis taslağını düzenle | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | API-02, BUS-01, BUS-02, INP-01, LOG-01 |
+| 11 | GET | `/admin/v1/places/{placeId}/units` | Ünite listesi | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 12 | POST | `/admin/v1/places/{placeId}/units` | Ünite ekle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, AZ-04, LOG-01 |
+| 13 | PATCH | `/admin/v1/units/{unitId}` | Ünite düzenle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, BUS-02, LOG-01 |
+| 14 | DELETE | `/admin/v1/units/{unitId}` | Ünite sil (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | BUS-02, LOG-01 |
+| 15 | GET | `/admin/v1/places/{placeId}/experiences` | Deneyim listesi | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 16 | POST | `/admin/v1/places/{placeId}/experiences` | Deneyim ekle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, AZ-04, LOG-01 |
+| 17 | PATCH | `/admin/v1/experiences/{experienceId}` | Deneyim düzenle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, BUS-02, LOG-01 |
+| 18 | DELETE | `/admin/v1/experiences/{experienceId}` | Deneyim sil (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | BUS-02, LOG-01 |
+| 19 | GET | `/admin/v1/places/{placeId}/seasons` | Sezon/açıklık listesi | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 20 | POST | `/admin/v1/places/{placeId}/seasons` | Sezon/açıklık ekle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, AZ-04, LOG-01 |
+| 21 | PATCH | `/admin/v1/seasons/{seasonId}` | Sezon/açıklık düzenle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, BUS-02, LOG-01 |
+| 22 | DELETE | `/admin/v1/seasons/{seasonId}` | Sezon/açıklık sil (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | BUS-02, LOG-01 |
+| 23 | GET | `/admin/v1/places/{placeId}/contact-channels` | İletişim kanalı listesi | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 24 | POST | `/admin/v1/places/{placeId}/contact-channels` | İletişim kanalı ekle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, AZ-04, LOG-01, EXT-01 |
+| 25 | PATCH | `/admin/v1/contact-channels/{contactChannelId}` | İletişim kanalı düzenle (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | INP-01, BUS-02, LOG-01, EXT-01 |
+| 26 | DELETE | `/admin/v1/contact-channels/{contactChannelId}` | İletişim kanalı sil (taslak) | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-01 | BUS-02, LOG-01 |
+| 27 | GET | `/admin/v1/places/{placeId}/price-observations` | Fiyat gözlemleri | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 28 | POST | `/admin/v1/places/{placeId}/price-observations` | Fiyat gözlemi ekle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-01, PLC-02 | INP-01, AZ-04, API-02, LOG-01 |
+| 29 | DELETE | `/admin/v1/price-observations/{priceObservationId}` | Fiyat gözlemini geri çek | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | — | LOG-01 |
+| 30 | GET | `/admin/v1/places/{placeId}/license` | Belge bilgisi | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-02 | AZ-01 |
+| 31 | PUT | `/admin/v1/places/{placeId}/license` | Belge bilgisi taslağını kaydet | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-02 | INP-01, BUS-01, LOG-01 |
+| 32 | POST | `/admin/v1/places/{placeId}/license/verifications` | KTB doğrulamasını kaydet | admin oturumu (SSO + MFA) | `ops_verifier` | — | `admin-write` | — | ADM-02 | BUS-01, BUS-02, FIL-01, AZ-04, LOG-01 |
+| 33 | GET | `/admin/v1/places/{placeId}/license/verifications` | Belge doğrulama geçmişi | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` | — | `admin-read` | — | ADM-02 | AZ-01 |
+| 34 | POST | `/admin/v1/places/{placeId}/revisions` | Revizyonu onaya gönder | admin oturumu (SSO + MFA) | `ops_editor` | isteğe bağlı | `admin-write` | — | ADM-01, ADM-02 | BUS-01, BUS-02, LOG-01 |
+| 35 | GET | `/admin/v1/revisions` | Onay kuyruğu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 36 | GET | `/admin/v1/revisions/{revisionId}` | Revizyon ve fark | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 37 | POST | `/admin/v1/revisions/{revisionId}/approve` | Revizyonu onayla ve yayınla | admin oturumu (SSO + MFA) | `ops_verifier` | — | `admin-write` | — | ADM-02, ADM-06 | BUS-01, BUS-02, AZ-02, LOG-01 |
+| 38 | POST | `/admin/v1/revisions/{revisionId}/reject` | Revizyonu reddet | admin oturumu (SSO + MFA) | `ops_verifier` | — | `admin-write` | — | ADM-02 | BUS-01, BUS-02, LOG-01 |
+| 39 | POST | `/admin/v1/revisions/{revisionId}/withdraw` | Revizyonu geri çek | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | — | BUS-01, BUS-02, LOG-01 |
+| 40 | POST | `/admin/v1/places/{placeId}/suspend` | Acil yayından kaldır | admin oturumu (SSO + MFA) | `ops_verifier`, `moderator` | isteğe bağlı | `admin-write` | — | ADM-06 | BUS-01, BUS-05, AZ-03, LOG-01 |
+| 41 | POST | `/admin/v1/places/{placeId}/archive` | Tesisi arşivle | admin oturumu (SSO + MFA) | `ops_verifier` | — | `admin-write` | — | — | BUS-01, BUS-02, LOG-01 |
+| 42 | POST | `/admin/v1/takedowns/bulk` | Toplu acil kaldırma | admin oturumu (SSO + MFA) | `moderator`, `admin` | zorunlu | `admin-sensitive` | evet | ADM-06, ADM-07 | BUS-04, BUS-05, LOG-01, SES-03 (P1) |
+| 43 | POST | `/admin/v1/media/uploads` | Yükleme bileti al (önceden imzalı URL) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03, ADM-02 | FIL-01, FIL-02, INP-01, LOG-01 |
+| 44 | POST | `/admin/v1/media/{mediaId}/complete` | Yüklemeyi tamamla ve taramaya gönder | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03 | FIL-01, FIL-02, BUS-05 |
+| 45 | GET | `/admin/v1/media/{mediaId}` | Medya durumu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 46 | PATCH | `/admin/v1/media/{mediaId}` | Medya metaverisi | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | — | INP-01, BUS-02 |
+| 47 | DELETE | `/admin/v1/media/{mediaId}` | Medyayı sil | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | — | BUS-01, LOG-01 |
+| 48 | GET | `/admin/v1/places/{placeId}/media` | Tesis medyası | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01, API-02 |
+| 49 | POST | `/admin/v1/media/{mediaId}/download-url` | Özel medya için kısa ömürlü indirme adresi | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` | — | `admin-read` | — | — | FIL-04, AZ-01, LOG-01 |
+| 50 | GET | `/admin/v1/reports` | Kuyruk | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-06 | AZ-01, API-05 (P1) |
+| 51 | POST | `/admin/v1/reports` | Resmi uyarı kaydet | admin oturumu (SSO + MFA) | `moderator`, `admin` | isteğe bağlı | `admin-write` | — | ADM-06 | INP-01, LOG-01, AZ-04 |
+| 52 | GET | `/admin/v1/reports/{reportId}` | Bildirim ayrıntısı | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01, API-02 |
+| 53 | PATCH | `/admin/v1/reports/{reportId}` | Bildirim durumunu güncelle | admin oturumu (SSO + MFA) | `moderator`, `admin` | — | `admin-write` | — | ADM-06 | BUS-01, BUS-02, LOG-01 |
+| 54 | GET | `/admin/v1/freshness-tasks` | Tazelik panosu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-04 | AZ-01 |
+| 55 | GET | `/admin/v1/affiliate-partners` | Affiliate partnerler | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 56 | POST | `/admin/v1/affiliate-partners` | Partner ekle | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-05, OUT-01 | EXT-01, INP-01, LOG-01 |
+| 57 | PATCH | `/admin/v1/affiliate-partners/{partnerId}` | Partneri düzenle | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-05 | EXT-01, BUS-02, LOG-01 |
+| 58 | GET | `/admin/v1/outbound-links` | Dış bağlantılar | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
+| 59 | POST | `/admin/v1/outbound-links` | Dış bağlantı ekle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-05, OUT-02 | EXT-01, INP-01, AZ-04, LOG-01 |
+| 60 | PATCH | `/admin/v1/outbound-links/{linkId}` | Dış bağlantıyı düzenle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-05 | EXT-01, BUS-02, LOG-01 |
+| 61 | DELETE | `/admin/v1/outbound-links/{linkId}` | Dış bağlantıyı sil | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | — | LOG-01 |
+| 62 | GET | `/admin/v1/beta-invites` | Beta davet kodları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | AZ-01 |
+| 63 | POST | `/admin/v1/beta-invites` | Beta davet kodu üret | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
+| 64 | DELETE | `/admin/v1/beta-invites/{betaInviteId}` | Beta kodunu iptal et | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
+| 65 | GET | `/admin/v1/waitlist` | Bekleme listesi (maskeli) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | API-02, LOG-02 |
+| 66 | GET | `/admin/v1/flags` | Özellik bayrakları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09 | AZ-01 |
+| 67 | PUT | `/admin/v1/flags/{flagKey}` | Bayrağı değiştir | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09 | BUS-02, LOG-01, SES-03 (P1), AZ-05 |
+| 68 | GET | `/admin/v1/settings` | Ayarlar | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09 | AZ-01 |
+| 69 | PUT | `/admin/v1/settings/{settingKey}` | Ayarı değiştir | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09 | INP-01, BUS-02, LOG-01, SES-03 (P1) |
+| 70 | GET | `/admin/v1/config-versions` | Bayrak/ayar sürüm geçmişi | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09 | AZ-01 |
+| 71 | POST | `/admin/v1/config-versions/{configVersionId}/rollback` | Önceki sürüme dön | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09 | BUS-02, LOG-01, SES-03 (P1) |
+| 72 | GET | `/admin/v1/ranking-versions` | Sıralama sürümleri | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | RAD-08, ADM-09 | AZ-01 |
+| 73 | POST | `/admin/v1/ranking-versions` | Sıralama sürümü taslağı | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-09, RAD-08 | INP-01, LOG-01 |
+| 74 | POST | `/admin/v1/ranking-versions/{rankingVersionId}/activate` | Sıralama sürümünü etkinleştir | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09, RAD-08 | BUS-01, LOG-01, SES-03 (P1) |
+| 75 | GET | `/admin/v1/ai/budget` | AI bütçesi | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09, AI-03 | AI-03 |
+| 76 | PUT | `/admin/v1/ai/budget` | AI bütçesini değiştir | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09, AI-03 | AI-03, BUS-02, LOG-01, SES-03 (P1) |
+| 77 | GET | `/admin/v1/ai/usage` | AI kullanım özeti | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | AI-03 | AI-03, API-02 |
+| 78 | GET | `/admin/v1/audit-logs` | Denetim kaydı sorgusu | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | LOG-01, LOG-02, AZ-01, API-05 (P1) |
+| 79 | GET | `/admin/v1/audit-logs/{auditLogId}` | Denetim kaydı | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | LOG-01, AZ-01 |
+| 80 | GET | `/admin/v1/admin-users` | Admin kullanıcıları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | AZ-05 |
+| 81 | GET | `/admin/v1/admin-users/{adminUserId}` | Admin kullanıcısı | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | AZ-05 |
+| 82 | POST | `/admin/v1/role-change-requests` | Rol değişikliği talep et | admin oturumu (SSO + MFA) | `admin` | isteğe bağlı | `admin-sensitive` | evet | ADM-07 | AZ-05, BUS-01, LOG-01, SES-03 (P1) |
+| 83 | GET | `/admin/v1/role-change-requests` | Rol talepleri | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | AZ-05 |
+| 84 | POST | `/admin/v1/role-change-requests/{requestId}/approve` | Rol talebini onayla | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-07 | AZ-05, BUS-01, BUS-02, SES-02, SES-04, LOG-01 |
+| 85 | POST | `/admin/v1/role-change-requests/{requestId}/reject` | Rol talebini reddet | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-07 | AZ-05, LOG-01 |
+| 86 | POST | `/admin/v1/admin-users/{adminUserId}/deactivate` | Admin kullanıcısını devre dışı bırak | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-07 | AZ-05, SES-04, TOK-05, LOG-01 |
+| 87 | GET | `/admin/v1/support/users` | Kullanıcı bul (tam e-posta eşleşmesi) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, PRS-01, LOG-01, LOG-02 |
+| 88 | GET | `/admin/v1/support/users/{userId}` | Kullanıcı (maskeli) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, LOG-01 |
+| 89 | POST | `/admin/v1/support/users/{userId}/unmask` | Maskeyi kaldır (gerekçeli) | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-08 | API-02, LOG-01, LOG-02, SES-03 (P1) |
+| 90 | GET | `/admin/v1/support/trips/{tripId}` | Grup planı (maskeli) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, LOG-01 |
+| 91 | POST | `/admin/v1/support/trips/{tripId}/member-merges` | Misafir üyeleri birleştir | admin oturumu (SSO + MFA) | `support` | zorunlu | `admin-write` | — | ADM-08, GRP-03 | AZ-04, BUS-02, BUS-04, LOG-01 |
+| 92 | POST | `/admin/v1/support/deletion-requests` | Hesap silme talebi işle | admin oturumu (SSO + MFA) | `support` | zorunlu | `admin-sensitive` | evet | ADM-08, ACC-05 | SES-04, LOG-01, SES-03 (P1) |
+
+### Açık soru
+
+- **Plan oylaması seçeneği, karar ve grup radarı yanıtları** yalnız ilgili planın üyelerine dönüyor. Grup radarı sonucunun (üye kısıtlarını içerdiği için) 30 gün saklanıp saklanmayacağı [41-data-model.md](41-data-model.md) ile birlikte netleşmeli.
+- **İki kenar rotası (`/og/...`)** `api` sürecinde. Görsel üretimi CPU yoğunsa ayrı bir işçiye taşınabilir; karar yük testine bağlı.
+
+---
+
+## 10. Admin API
+
+### Doğrulanmış
+
+**PRD §10 ve ADM hikâyeleri** ([30-prd.md](30-prd.md)):
+
+- Admin ayrı host'ta ve `/admin/v1` altında; ayrı OpenAPI belgesi (Ek A.8).
+- SSO + MFA (ADM-07 AC1).
+- Hassas işlemlerde yeniden kimlik doğrulama (ADM-07 AC2).
+- Değiştirilemez denetim kaydı (ADM-07 AC3).
+- Rol değişikliğinde ikinci admin onayı.
+- Taslağı gönderen onaylayamaz (ADM-02 AC3).
+- Acil kaldırma tek kişiyle yapılabilir (ADM-06).
+
+**[40-architecture.md](40-architecture.md) §8.4, §8.7 ve ADR-006:**
+
+- `api-admin` aynı kod tabanından ayrı süreçtir, yalnız `/admin/v1` kaydeder ve yalnız özel ağda, zero-trust arkasında dinler.
+- Admin ayrı iç alan adındadır (`https://admin.<iç-alan>`); CORS yok.
+- Çerezler:
+  - `__Host-asid`: HttpOnly, Secure, SameSite=Strict.
+  - OIDC dönüşü için 10 dakikalık `__Host-aoidc` (SameSite=Lax).
+
+**Koordinatör kararları (11.12.2026):**
+
+- Belge kanıtı ve hak belgeleri ayrı `evidence` bucket'ına yüklenir. Kanıt türleri `media` bucket'ına hiç gitmez ([41-data-model.md](41-data-model.md) §3.11).
+- Medya `kind` değerleri: `place_photo`, `license_evidence`, `official_notice_evidence`, `rights_document`.
+- Belge (`License`) iki tarih taşır:
+  - `nextDueAt`: doğrulama + 150 gün; yeniden doğrulama görevi açılır.
+  - `expiresAt`: doğrulama + 180 gün; tesis otomatik olarak yayından düşer.
+
+### Varsayım
+
+- Kurumsal IdP, ID token'da MFA tamamlandığını `amr`/`acr` ile bildirir. IdP seçimi [40-architecture.md](40-architecture.md)'de.
+- Yeniden kimlik doğrulama penceresi 5 dakikadır.
+
+### Öneri
+
+**Ağ ve oturum:**
+
+| Konu | Karar |
+| --- | --- |
+| Süreç | `api-admin`; rota tablosu derleme anında ayrılır. `api` süreci `/admin/*` kaydetmez; `api-admin` `/v1/*` kaydetmez. |
+| Ağ | Yalnız özel ağ; ZTNA/VPN. İnternet yönlü LB dinleyicisi yok (NET-04). |
+| Kimlik | OIDC SSO: `state`, `nonce`, PKCE. ID token'da `amr`/`acr` ile MFA şartı; yoksa 401 `mfa-required` (AUT-01, TOK-03). |
+| Oturum | `__Host-asid`; boşta 30 dk, mutlak 8 saat. Rol her istekte veritabanından okunur. |
+| CSRF | `GET /admin/v1/auth/csrf` + `X-CSRF-Token` zorunlu + `Origin` kontrolü (WEB-03). |
+| Yeniden doğrulama | `POST /admin/v1/auth/reauth`: IdP'ye `prompt=login` ve `max_age=0`. Dönüşte `reauthValidUntil` 5 dk ileri alınır. `x-requires-reauth: true` olan işlemler bu pencere dışında 401 `reauth-required` alır. |
+
+**Yeniden doğrulama isteyen 11 işlem:**
+
+- toplu kaldırma;
+- bayrak ve ayar değişikliği;
+- yapılandırma geri alma;
+- sıralama sürümü etkinleştirme;
+- AI bütçesi;
+- rol değişikliği talebi ve onayı;
+- admin devre dışı bırakma;
+- maskesiz e-posta görüntüleme;
+- destek silme talebi.
+
+**Dört göz:**
+
+| Alan | Kural | Hata |
+| --- | --- | --- |
+| Tesis yayını ve güncellemesi | Akış: `ops_editor` taslak → `POST /places/{placeId}/revisions` gönderir → farklı bir `ops_verifier` `POST /revisions/{revisionId}/approve` ile onaylar. Gönderen ya da taslakta değişiklik yapan onaylayamaz. Kural veritabanında da zorlanır. | 403 `four-eyes-violation` |
+| Yayın önkoşulu | Konaklamada belge `verified` ve `expiresAt` geçmemiş olmalı (İL-01) | 422 `publish-preconditions-failed` |
+| Gönderimden sonra değişiklik | Taslak değiştiyse onay reddedilir (ADM-02 AC4) | 409 `version-conflict` |
+| Belge doğrulaması | Belge bilgisini giren doğrulayamaz | 403 `four-eyes-violation` |
+| Rol değişikliği | Akış: `POST /role-change-requests` → ikinci admin `.../approve`. Kendine rol talebi yasak. Son `admin` rolü kaldırılamaz. Talep 72 saat geçerli. Onaylanınca düşürülen rolün oturumları iptal edilir. | 403 `self-role-change-forbidden`, 403 `four-eyes-violation`, 409 `last-admin` |
+
+**Acil kaldırma:**
+
+- **Tek tesis: `POST /admin/v1/places/{placeId}/suspend`.**
+  - `ops_verifier` ya da `moderator` tek başına yapar; güvenli yön olduğu için dört göz gerekmez.
+  - Tesis arama, harita, plan ve paylaşım kartından anında düşer.
+  - Karardaki planlara uyarı, organizatöre bildirim gider (ADM-06 AC2, GRP-08 AC3).
+- **Toplu: `POST /admin/v1/takedowns/bulk`.**
+  - `moderator` ya da `admin`; en fazla 100 tesis.
+  - Öğe başına atomik ve öğe başına sonuç döner.
+  - `Idempotency-Key` ve yeniden doğrulama zorunlu (BUS-04).
+- **Geri yayın** her zaman `republish` revizyonu ve dört göz ister.
+
+**Medya (FIL-01, FIL-02, FIL-04):**
+
+1. `POST /admin/v1/media/uploads`: sunucu rastgele kimlik üretir ve `quarantine` bucket'ına 5 dakikalık, tek anahtarlı, içerik türü ve boyutu imzaya bağlı bir PUT adresi verir. Yalnız JPEG/PNG/WebP, ≤ 15 MB.
+2. `POST /admin/v1/media/{mediaId}/complete`: boyut ve özet doğrulanır; izole işçi uzantı + MIME + içerik imzası kontrolü, yeniden kodlama ve EXIF silme yapar.
+3. Hedef bucket `kind` alanına göre belirlenir:
+   - `place_photo` → `media`.
+   - `license_evidence`, `official_notice_evidence`, `rights_document` → `evidence`.
+
+   `AdminMedia.storage` alanı bucket'ı salt okunur olarak gösterir.
+4. `evidence` bucket'ındaki dosyalar yalnız `POST /admin/v1/media/{mediaId}/download-url` ile 60 saniyelik imzalı adresle ve `Content-Disposition: attachment` ile açılır. Her erişim denetim kaydına yazılır.
+
+**Belge doğrulaması:**
+
+- `POST /admin/v1/places/{placeId}/license/verifications`: KTB sorgu ekranındaki elle sorgunun sonucunu ve `license_evidence` kanıtını kaydeder.
+- Sonuç `verified` ise `nextDueAt = verifiedAt + 150 gün` ve `expiresAt = verifiedAt + 180 gün` yazılır.
+- Yayın görünümü `expiresAt`'i istek anında kontrol eder ([40-architecture.md](40-architecture.md) ADR-021).
+
+**Denetim kaydı:**
+
+- `GET /admin/v1/audit-logs`: aktör, eylem, nesne türü, nesne kimliği, istek kimliği ve zaman aralığına göre süzülür; salt okunur; yalnız `admin`.
+- Sorgunun kendisi de denetim kaydına yazılır.
+- Kayıt ekleme dışında değiştirilemez (LOG-01).
+
+**Destek:**
+
+| İşlem | Kural |
+| --- | --- |
+| Kullanıcı arama ve görünüm | `GET /admin/v1/support/users…`: e-posta ve IBAN maskelidir. |
+| Maskesiz e-posta | `.../unmask`: yalnız e-posta, IBAN hiçbir koşulda. Gerekçe, destek kaydı ve yeniden doğrulama zorunlu. Destek amaçlı erişimin hukuki sebebi ve aydınlatma metnindeki karşılığı **[HUKUK-UZMAN]**. |
+| Misafir birleştirme | `POST /admin/v1/support/trips/{tripId}/member-merges`: istemci API'siyle aynı kurallar. Misafirin onayı destek kaydında (`ticketRef`) belgelenmiş olmalı. |
+| Silme talebi | `POST /admin/v1/support/deletion-requests`: kullanıcı akışıyla aynı 14 günlük plan. Oturumlar hemen iptal edilir. |
+
+**Diğer işlemler:**
+
+- **Kapalı beta:** `beta-invites` ve maskeli `waitlist`.
+- **Yapılandırma geçmişi:** Bayrak, ayar, sıralama sürümü ve AI bütçesi sürümlüdür. Yapan kişi ve gerekçe kaydedilir; önceki sürüme tek adımda dönülür (`config-versions/{configVersionId}/rollback`).
+
+### Açık soru
+
+- **PDF kabul edilmiyor.** Hak belgeleri ve resmî yazılar sıkça PDF gelir. [41-data-model.md](41-data-model.md) `declared_mime` yalnız görsel kabul ettiği için spec de PDF'i kaldırdı; belge ekran görüntüsü olarak yüklenir. PDF desteği istenirse ayrı tarama ve hiçbir zaman önizlenmeyen saklama gerekir (FIL-02).
+- **`support` rolünün maskesiz e-posta görmesi.** PRD §10, `support` rolünün e-postayı tam görüp göremeyeceğini açık bırakıyor. Spec bu işlemi yalnız `admin`'e verdi.
+- **Revizyon modeli uyuşmazlığı.**
+  - 41: konu bazlı (`subject_type`) revizyon; durumlar `draft`, `submitted`, `approved`, `rejected`, `withdrawn`, `applied`, `stale`.
+  - Admin spec: tesis düzeyinde revizyon; durumlar `pending`, `approved`, `rejected`, `withdrawn`.
+  - Koordinatör kararı (11.12.2026): API tesis düzeyinde revizyon paketi sunar, içte 41'in konu bazlı satırlarına açılır. Durum eşlemesi: API `pending` = 41 `submitted`; API `approved` = 41 `approved` ya da `applied`; `rejected` ve `withdrawn` aynı; 41'in `draft` ve `stale` durumları API'de görünmez (`stale` revizyonun onayı `409` döner).
+- **Admin CSRF ucu.** `GET /admin/v1/auth/csrf` admin'de korundu. Admin de aynı origin'de olduğu için istemci API'sindeki gibi okunabilir `__Host-acsrf` çerezine geçilebilir. Koordinatör kararı (11.12.2026): MVP'de `GET /admin/v1/auth/csrf` korunur; geçiş ikinci turda değerlendirilir.
+
+---
+
+## 11. Sürümleme, kullanımdan kaldırma ve mobil uyumluluk
+
+### Doğrulanmış
+
+- **RFC 9745** `Deprecation` yanıt başlığını tanımlıyor ([rfc-editor.org/rfc/rfc9745](https://www.rfc-editor.org/rfc/rfc9745.html), erişim: 11.12.2026). Kaldırma tarihi için ayrı `Sunset` başlığı RFC 8594'tedir; RFC 8594 bu turda ayrıca açılmadı.
+- **[40-architecture.md](40-architecture.md) §8.2:**
+  - İstemciler `X-Client-Version` gönderir (ör. `ios/1.4.2`). Bu bir güvenlik kontrolü değildir; sürüm envanteri ve hata ayıklama içindir.
+  - Desteklenmeyen sürüm `400 client-version-unsupported` alır ve istemci güncelleme ekranı gösterir.
+
+### Varsayım
+
+- Mobil kullanıcıların bir kısmı uygulamayı haftalarca güncellemez. Sunucu, en az son iki küçük mobil sürümü ve en az 90 günü desteklemelidir.
+
+### Öneri
+
+**Sürüm politikası:**
+
+- **Yol sürümü:** `/v1` tek aktif sürümdür. `/v2` yalnız geniş ve kırıcı bir yeniden tasarımda açılır.
+- **Eklemeli değişiklikler kırıcı sayılmaz** ve `/v1` içinde yapılır:
+  - yeni uç;
+  - yeni isteğe bağlı istek alanı;
+  - yeni yanıt alanı;
+  - yeni enum değeri (yalnız yanıtta);
+  - yeni problem `code`'u.
+- **Kırıcı değişiklikler:**
+  - alan kaldırma ya da yeniden adlandırma;
+  - tür değiştirme;
+  - yeni zorunlu istek alanı;
+  - istek enum'unu daraltma;
+  - durum kodunu değiştirme.
+
+  Bunlar yeni bir uç ya da alanla yapılır. Eskisi en az 90 gün `Deprecation` başlığıyla sürer, sonra `Sunset` tarihinde kaldırılır.
+- **Spec sürümü:** `info.version` anlamsal sürümdür (`0.1.0`). Eklemeli değişiklik küçük, kırıcı değişiklik büyük sürüm artırır.
+
+**İstemci uyumluluk kuralları** (mobilde zorunlu):
+
+- Bilinmeyen yanıt alanını yok sayar.
+- Bilinmeyen enum değerini güvenli varsayılana çevirir:
+  - `weatherStatus` → `unavailable` gibi gösterilir.
+  - Bilinmeyen bildirim türü gösterilmez.
+  - Bilinmeyen problem `code`'u HTTP durumuna göre işlenir.
+- Bilinmeyen SSE olayını yok sayar.
+- Tarih ve para alanlarını yalnız şemadaki biçimle okur.
+
+**Asgari sürüm:**
+
+- Sunucu platform başına asgari sürüm ayarı tutar (`/admin/v1/settings`).
+- Altındaki istemci 400 `client-version-unsupported` + `minimumVersion` alır.
+- Başlık hiç gelmezse istek reddedilmez; yalnız sayılır.
+
+**Kullanımdan kaldırma bildirimi:** Kaldırılacak uç yanıtına `Deprecation` ve `Sunset` başlıkları eklenir. Mobil istemci bunları telemetriye yazar. Şu an kullanımdan kalkan uç yok; başlıklar bu yüzden spec'te tanımlı değil.
+
+### Açık soru
+
+- **Desteklenen sürüm penceresi.** 90 gün ve son iki küçük sürüm penceresi mağaza yayın sıklığına göre gözden geçirilmeli (`50-roadmap.md` henüz yok).
+- **Web istemcisi.** Web her yüklemede güncel sürümü aldığı için `X-Client-Version` web'de yalnız envanter amaçlı. Açık sekmede eski web paketi kalırsa ne olacağı (ör. "yeni sürüm var" bildirimi) ürün kararıdır.
+
+---
+
+## 12. Gözlemlenebilirlik ve önbellek
+
+### Doğrulanmış
+
+- **W3C Trace Context** `traceparent` ve `tracestate` başlıklarını tanımlıyor ([w3.org/TR/trace-context](https://www.w3.org/TR/trace-context/), erişim: 11.12.2026).
+- **PRD Ek A.8:** problem gövdesinde `requestId` bulunur.
+- **[40-architecture.md](40-architecture.md):**
+  - Loglarda `/j/*`, `/r/*` ve `/v1/invites/{token}` yolları maskelenir (§14.8, LOG-02).
+  - `/j/*` sayfası `private, no-store` (§13).
+- **Koordinatör kararı (11.12.2026):** davet iptal edilince OG davet görselinin CDN önbelleği temizlenir.
+
+### Varsayım
+
+- CDN, `Cache-Control` başlığına uyar ve etiket ya da yol bazında anında temizlemeyi destekler. Sağlayıcı seçimi [40-architecture.md](40-architecture.md) ADR-019'dadır.
+
+### Öneri
+
+**İstek kimliği ve iz:**
+
+- **`X-Request-Id`:**
+  - Her yanıtta bulunur. Sunucu üretir (UUIDv7) ve problem gövdesindeki `requestId` ile aynıdır.
+  - İnternetten gelen `X-Request-Id` kenarda atılır, böylece log enjeksiyonu ve korelasyon sahteciliği olmaz.
+  - Kullanıcı destek talebinde bu kimliği verir.
+- **`traceparent`:**
+  - Dış istemciden gelen değer kenarda atılır ve yeni iz başlatılır.
+  - İçeride `api` → `ai`, `api` → kuyruk → `worker` arasında yayılır.
+  - Mobil ve web istemcisi iz başlatmaz (Varsayım; istemci izleri ayrı telemetridir).
+- **Log alanları:** `requestId`, `traceId`, rota şablonu (ham yol değil), durum, süre, aktör türü ve takma kimliği, hız sınıfı. Ham gövde, token, e-posta, IBAN ve koordinat loglanmaz (LOG-02).
+
+**Önbellek politikası:**
+
+| Yanıt türü | `Cache-Control` | Diğer |
+| --- | --- | --- |
+| Kişisel ya da kimliğe bağlı her yanıt (plan, üye, harcama, `me`, arama sonucu, anlatım) | `private, no-store` | Paylaşılan önbellekte asla tutulmaz (AZ-03) |
+| Problem yanıtları | `private, no-store` | — |
+| Kimlikten bağımsız katalog (`/v1/regions`, `/v1/districts`, `/v1/tags`, `/v1/places` listesi ve ayrıntısı, `/v1/places/{placeId}/weather`, `/v1/radar/ranking`) | `public, max-age=300, stale-while-revalidate=60` | Güçlü `ETag`; `If-None-Match` ile 304. Kimlik yok sayılır; yanıt isteyen kişiye göre değişmez. |
+| Paylaşılan plan (`/v1/share/plans/{shareId}`) | `public, max-age=60` | Kimlik ve çıkış noktası içermez (PLC-06 AC1) |
+| OG görselleri (`/og/...`) | `public, max-age=300` | Davet iptalinde CDN'den temizlenir. Geçersiz davet ve yanlış imza 404 (`no-store`). |
+| Yönlendirme (`/r/{token}`) | `no-store` | `Referrer-Policy: no-referrer` |
+| SSE anlatımı | `private, no-store` | Tamponlama kapalı |
+
+- `Vary: Cookie, Authorization` gerekmez: kimliğe bağlı yanıtlar zaten paylaşılan önbelleğe girmez. Katalog yanıtları kimlikten bağımsızdır.
+- CDN önbellek anahtarı yalnız yol + izinli sorgu parametreleridir. Bilinmeyen parametreler anahtardan atılır (önbellek zehirleme; DSY-01, P1).
+- Güvenlik başlıkları (CSP, HSTS, `X-Content-Type-Options` vb.) [40-architecture.md](40-architecture.md) §14.2'dedir.
+
+### Açık soru
+
+- **Paylaşılan plan önbelleği.** Paylaşılan plan bağlantısı herkese açık önbelleklenince, yayından kaldırılan tesis en fazla 60 saniye görünmeye devam eder. Kaldırmada CDN temizliği eklenmeli mi? Öneri: evet, OG davet görseliyle aynı mekanizma.
+- **Katalog önbelleği ve yayından kaldırma.** [40-architecture.md](40-architecture.md) §13 katalog sürümüyle (`catVer`) anında geçersizleştirmeyi öneriyor. Bu sözleşmedeki 300 saniyelik `max-age` ile birlikte nasıl çalışacağı (anahtarda sürüm mü, temizleme mi) netleşmeli.
+
+---
+
+## 13. Örnekler (kurgusal Türkçe veri)
+
+### Doğrulanmış
+
+- Bu bölümdeki JSON gövdeleri [43-openapi.yaml](43-openapi.yaml) içindeki örneklerden alındı. O örnekler kendi şemalarına karşı doğrulandı (§2, 11.12.2026).
+- Radar yanıtındaki plan kartı okunabilirlik için kısaltıldı (`…`); tam hali spec'te.
+- Kişi başı maliyet örneği PRD GRP-09 AC3 formülüyle elle hesaplandı.
+
+### Varsayım
+
+- Bütün kişi, tesis, belge numarası ve kimlikler kurgusaldır.
+- Host `<alan>` yer tutucusudur.
+- Başlıklarda gösterilen çerez ve token değerleri kısaltılmıştır.
+
+### Öneri
+
+#### 13.1 Weekend Radar araması
+
+Ece web'de Kadıköy'den, 6 kişi ve bir köpekle, gelecek hafta sonu için arama yapıyor.
+
+```http
+POST /v1/radar/searches HTTP/1.1
+Host: <alan>
+Content-Type: application/json
+Cookie: __Host-sid=…; __Host-csrf=c1.Ab3…
+X-CSRF-Token: c1.Ab3…
+X-Client-Version: web/2026.12.1
+```
+
+```json
+{
+  "timeWindow": {
+    "preset": "next_weekend"
+  },
+  "origin": {
+    "districtId": "01938a00-0000-7000-8000-0000000000a1"
+  },
+  "maxDriveMinutes": 120,
+  "party": {
+    "adults": 6,
+    "children": 0,
+    "pets": {
+      "count": 1,
+      "size": "medium"
+    }
+  },
+  "budget": {
+    "perPersonMaxKurus": 300000,
+    "mode": "flexible"
+  },
+  "stay": {
+    "type": "overnight",
+    "nights": 1,
+    "accommodationTypes": [
+      "bungalow",
+      "glamping"
+    ]
+  },
+  "vibe": {
+    "tags": [
+      {
+        "tag": "pet_friendly",
+        "required": true
+      },
+      {
+        "tag": "lakeside",
+        "required": false
+      }
+    ]
+  },
+  "limit": 8
+}
+```
+
+Yanıt: `201 Created`, `Location: /v1/radar/searches/01938a30-2222-7ccc-9ddd-000000000010`, `Cache-Control: private, no-store`.
+
+```json
+{
+  "id": "01938a30-2222-7ccc-9ddd-000000000010",
+  "createdAt": "2026-12-11T09:30:00Z",
+  "rankingVersion": 1,
+  "query": {
+    "timeWindow": {
+      "start": "2026-12-19T06:00:00Z",
+      "end": "2026-12-20T16:00:00Z"
+    },
+    "maxDriveMinutes": 120,
+    "party": {
+      "adults": 6,
+      "children": 0,
+      "pets": {
+        "count": 1,
+        "size": "medium"
+      }
+    },
+    "budget": {
+      "perPersonMaxKurus": 300000,
+      "mode": "flexible"
+    },
+    "stay": {
+      "type": "overnight",
+      "nights": 1,
+      "accommodationTypes": [
+        "bungalow",
+        "glamping"
+      ]
+    },
+    "vibe": {
+      "tags": [
+        {
+          "tag": "pet_friendly",
+          "required": true
+        },
+        {
+          "tag": "lakeside",
+          "required": false
+        }
+      ]
+    },
+    "limit": 8,
+    "regionIds": [],
+    "origin": {
+      "cellId": "881ec96f9bfffff",
+      "lat": 40.9912,
+      "lon": 29.0301,
+      "districtName": "Kadıköy"
+    }
+  },
+  "weatherStatus": "available",
+  "forecastIssuedAt": "2026-12-11T06:00:00Z",
+  "routingStatus": "available",
+  "coverage": {
+    "inCoverage": true,
+    "regions": [
+      {
+        "id": "01938a00-0000-7000-8000-000000000001",
+        "name": "Sapanca–Kartepe"
+      }
+    ],
+    "message": null
+  },
+  "resultLimitApplied": null,
+  "plans": [
+    {
+      "id": "01938a30-2222-7ccc-9ddd-000000000011",
+      "rank": 1,
+      "score": 82.4,
+      "reasons": [
+        {
+          "component": "vibe",
+          "text": "Göl kenarı ve köpek kabul ediyor (his)"
+        },
+        {
+          "component": "weather",
+          "text": "Cumartesi açık ve 14°C (hava)"
+        },
+        {
+          "component": "drive",
+          "text": "1 sa 35 dk (yol)"
+        }
+      ],
+      "region": {
+        "id": "01938a00-0000-7000-8000-000000000001",
+        "name": "Sapanca–Kartepe"
+      },
+      "travel": {
+        "driveMinutes": 95,
+        "approximate": false,
+        "note": "Trafiksiz tahmini süre"
+      },
+      "cost": {
+        "headcount": 6,
+        "perPerson": {
+          "minKurus": 158334,
+          "maxKurus": 208334,
+          "currency": "TRY"
+        },
+        "total": {
+          "minKurus": 950000,
+          "maxKurus": 1250000,
+          "currency": "TRY"
+        },
+        "components": [
+          {
+            "kind": "accommodation",
+            "label": "2 × 4 kişilik bungalov, 1 gece",
+            "subjectId": "01938a10-3333-7eee-8fff-000000000021",
+            "range": {
+              "minKurus": 900000,
+              "maxKurus": 1200000,
+              "currency": "TRY"
+            },
+            "basis": "per_unit_night",
+            "observedAt": "2026-11-28T12:00:00Z",
+            "source": "phone",
+            "freshness": "fresh"
+          },
+          {
+            "kind": "pet_fee",
+            "label": "Evcil hayvan ücreti",
+            "subjectId": "01938a10-3333-7eee-8fff-000000000020",
+            "range": {
+              "minKurus": 50000,
+              "maxKurus": 50000,
+              "currency": "TRY"
+            },
+            "basis": "per_group",
+            "observedAt": "2026-11-20T10:00:00Z",
+            "source": "phone",
+            "freshness": "fresh"
+          }
+        ],
+        "excludes": [
+          "road_costs"
+        ],
+        "notice": "Tahmini; rezervasyon her sağlayıcıyla ayrı yapılır."
+      },
+      "accommodation": {
+        "place": {
+          "id": "01938a10-3333-7eee-8fff-000000000020",
+          "name": "Sapanca Sakin Göl Bungalov (kurgusal)"
+        },
+        "…": "…"
+      },
+      "weather": {
+        "status": "available",
+        "lowConfidence": false,
+        "forecastIssuedAt": "2026-12-11T06:00:00Z",
+        "…": "…"
+      },
+      "…": "scoreBreakdown, timeline, warnings, outboundLinks, disclaimer (tam hali spec'te)"
+    }
+  ],
+  "relaxations": [],
+  "tripId": null,
+  "expiresAt": "2027-01-10T09:30:00Z"
+}
+```
+
+Hava servisi çökmüş olsaydı yanıt yine 201 olurdu. O durumda:
+
+- `weatherStatus` `unavailable` ve `forecastIssuedAt` `null` olurdu.
+- Hava bileşeni nötr (0,5) hesaplanırdı.
+
+Son 12 saat içindeki eski tahmin kullanılsaydı `weatherStatus` `stale` olurdu ve `forecastIssuedAt` tahmin zamanını taşırdı (RAD-06 AC3).
+
+#### 13.2 Davet önizleme ve misafir katılımı
+
+Mert, WhatsApp'tan gelen `/j/<token>` linkini açıyor. Web sayfası önce önizlemeyi çeker.
+
+```http
+GET /v1/invites/Q2xK9vTz4mW8pR1sN6yB3d HTTP/1.1
+Host: <alan>
+```
+
+```json
+{
+  "trip": {
+    "title": "İğneada kampı – Mayıs",
+    "regionName": "İğneada",
+    "dateRange": null,
+    "status": "planning"
+  },
+  "full": false,
+  "alreadyMember": false,
+  "privacyNotice": {
+    "version": "2026-12",
+    "url": "https://staging.example.internal/aydinlatma"
+  },
+  "ogImageUrl": "https://staging.example.internal/og/invites/01938a31-3333-7aaa-8bbb-000000000001.Hk3vQ9sLm2Xr7TbW5yNc.png"
+}
+```
+
+`ogImageUrl` davet token'ı içermez. Davet iptal edilince bu görsel CDN'den temizlenir.
+
+```http
+POST /v1/invites/Q2xK9vTz4mW8pR1sN6yB3d/join HTTP/1.1
+Host: <alan>
+Origin: https://<alan>
+Content-Type: application/json
+Idempotency-Key: 0f5d2a8e-6c1b-4e7a-9d3f-1a2b3c4d5e6f
+```
+
+```json
+{
+  "displayName": "Mert",
+  "privacyNoticeVersion": "2026-12"
+}
+```
+
+Yanıt: `201 Created` ve iki çerez:
+
+- `Set-Cookie: __Host-gsid=…; HttpOnly; Secure; SameSite=Lax; Path=/`
+- `Set-Cookie: __Host-csrf=…; Secure; SameSite=Strict; Path=/`
+
+```json
+{
+  "tripId": "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10",
+  "memberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+  "role": "guest",
+  "sessionType": "guest",
+  "alreadyMember": false,
+  "csrfToken": "c1.Gs7...misafir"
+}
+```
+
+İptal edilmiş, süresi dolmuş ya da hiç var olmamış bir token için yanıt her zaman aynıdır:
+
+```json
+{
+  "type": "https://example.internal/problems/invite-unavailable",
+  "title": "Davet geçerli değil",
+  "status": 404,
+  "detail": "Bu davet geçerli değil; organizatörden yeni link isteyin.",
+  "instance": "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e",
+  "code": "invite-unavailable",
+  "requestId": "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+}
+```
+
+#### 13.3 Tarih oylaması
+
+Mert "15–16 Mayıs" için Evet, "22–23 Mayıs" için Belki diyor.
+
+```http
+PUT /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/polls/01938a40-4444-7aaa-8bbb-000000000030/votes/me HTTP/1.1
+Host: <alan>
+Cookie: __Host-gsid=…; __Host-csrf=…
+X-CSRF-Token: c1.Gs7…
+Content-Type: application/json
+```
+
+```json
+{
+  "votes": [
+    {
+      "optionId": "01938a40-4444-7aaa-8bbb-000000000032",
+      "value": "yes"
+    },
+    {
+      "optionId": "01938a40-4444-7aaa-8bbb-000000000033",
+      "value": "maybe"
+    }
+  ]
+}
+```
+
+Yanıt `200 OK`. Güncel sonuçlar ve Mert'in kendi oyları döner.
+
+```json
+{
+  "id": "01938a40-4444-7aaa-8bbb-000000000030",
+  "type": "date",
+  "status": "open",
+  "closesAt": "2026-12-15T20:00:00Z",
+  "anonymous": false,
+  "options": [
+    {
+      "id": "01938a40-4444-7aaa-8bbb-000000000032",
+      "label": "15–16 Mayıs",
+      "startDate": "2027-05-15",
+      "endDate": "2027-05-16",
+      "planSnapshot": null,
+      "infoChanged": false,
+      "addedByMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "createdAt": "2026-12-11T09:30:00Z"
+    },
+    {
+      "id": "01938a40-4444-7aaa-8bbb-000000000033",
+      "label": "22–23 Mayıs",
+      "startDate": "2027-05-22",
+      "endDate": "2027-05-23",
+      "planSnapshot": null,
+      "infoChanged": false,
+      "addedByMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "createdAt": "2026-12-11T09:30:00Z"
+    }
+  ],
+  "results": [
+    {
+      "optionId": "01938a40-4444-7aaa-8bbb-000000000032",
+      "rank": 1,
+      "yes": 8,
+      "maybe": 2,
+      "no": 1
+    },
+    {
+      "optionId": "01938a40-4444-7aaa-8bbb-000000000033",
+      "rank": 2,
+      "yes": 6,
+      "maybe": 3,
+      "no": 2
+    }
+  ],
+  "ballots": [
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+      "optionId": "01938a40-4444-7aaa-8bbb-000000000032",
+      "value": "yes",
+      "rank": null
+    }
+  ],
+  "myBallots": [
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+      "optionId": "01938a40-4444-7aaa-8bbb-000000000032",
+      "value": "yes",
+      "rank": null
+    },
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+      "optionId": "01938a40-4444-7aaa-8bbb-000000000033",
+      "value": "maybe",
+      "rank": null
+    }
+  ],
+  "createdAt": "2026-12-11T09:30:00Z",
+  "version": 10
+}
+```
+
+#### 13.4 Kararı kilitleme
+
+Organizatör Ece kazanan tarih ve planla kararı kilitliyor. İki ortak organizatör aynı anda denerse biri 409 `invalid-state` alır.
+
+```http
+POST /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/decision HTTP/1.1
+Host: <alan>
+Cookie: __Host-sid=…; __Host-csrf=…
+X-CSRF-Token: c1.Ab3…
+Content-Type: application/json
+```
+
+```json
+{
+  "dateOptionId": "01938a40-4444-7aaa-8bbb-000000000032",
+  "planOptionId": "01938a40-4444-7aaa-8bbb-000000000034",
+  "bookingOwnerMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+  "tripVersion": 9
+}
+```
+
+Yanıt `201 Created`:
+
+```json
+{
+  "decision": {
+    "id": "01938a40-4444-7aaa-8bbb-000000000040",
+    "sequence": 1,
+    "dateRange": {
+      "start": "2027-05-15",
+      "end": "2027-05-16"
+    },
+    "plan": {
+      "placeId": "01938a10-3333-7eee-8fff-000000000040",
+      "placeName": "İğneada Longoz Kamp (kurgusal)",
+      "licenseNumber": "KURGU-39-000456",
+      "perPerson": {
+        "minKurus": 288333,
+        "maxKurus": 323334,
+        "currency": "TRY"
+      },
+      "longestDriveMinutes": 215,
+      "weather": null
+    },
+    "decidedByMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+    "reason": null,
+    "differsFromWinner": false,
+    "createdAt": "2026-12-11T09:30:00Z",
+    "supersededAt": null
+  },
+  "trip": {
+    "id": "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10",
+    "title": "İğneada kampı – Mayıs",
+    "description": "Longoz yürüyüşü ve kamp.",
+    "status": "decided",
+    "settings": {
+      "membersCanAddOptions": false,
+      "anonymousVotes": false
+    },
+    "regionName": "İğneada",
+    "dateRange": {
+      "start": "2027-05-15",
+      "end": "2027-05-16"
+    },
+    "currentDecisionId": "01938a40-4444-7aaa-8bbb-000000000040",
+    "bookingOwnerMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+    "me": {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "role": "organizer",
+      "rsvp": "going"
+    },
+    "rsvpCounts": {
+      "going": 7,
+      "maybe": 3,
+      "notGoing": 1,
+      "pending": 1
+    },
+    "placeNoLongerListed": false,
+    "createdAt": "2026-12-01T19:00:00Z",
+    "updatedAt": "2026-12-11T09:30:00Z",
+    "version": 10
+  }
+}
+```
+
+`tripVersion` uyuşmasaydı yanıt şöyle olurdu (kısaltılmış):
+
+```json
+{
+  "type": "https://example.internal/problems/version-conflict",
+  "title": "Kayıt başka biri tarafından değişti",
+  "status": 409,
+  "code": "version-conflict",
+  "currentVersion": 10,
+  "requestId": "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+}
+```
+
+#### 13.5 Kişi başı maliyet tahmini (`basis=live`)
+
+```http
+GET /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/cost-estimate?basis=live HTTP/1.1
+Host: <alan>
+```
+
+**Hesap** (GRP-09 AC3; manuel kalemde `amountKurus` her zaman toplamdır, PRD Ek A.2):
+
+| Bileşen | Toplam (kuruş) |
+| --- | --- |
+| 3 × 4 kişilik bungalov, 1 gece | 1.200.000–1.350.000 |
+| Evcil hayvan ücreti | 50.000 |
+| Yakıt (manuel, `shared`) | 240.000 |
+| **Ortak toplam** | **1.490.000–1.640.000** |
+
+- **Ortak kişi başı** = ortak toplam / 6 (gelen sayısı) = 248.333–273.334 kuruş (alt sınır aşağı, üst sınır yukarı yuvarlanır).
+- **Kano turu** 4 katılımcı için toplam 240.000–300.000 kuruş.
+- **Tüm bileşenlerin kişi başı ortalaması** = (1.490.000 + 240.000) / 6 ile (1.640.000 + 300.000) / 6 = 288.333–323.334 kuruş.
+- **"Belki" diyen 2 kişi de gelirse** (N = 8) yalnız ortak kişi başı payı 1.490.000 / 8 ile 1.640.000 / 8 = 186.250–205.000 kuruş olur.
+
+  Not: Spec örneğindeki `withMaybe` değeri (216.250–242.500) tüm bileşenleri içerir: (1.490.000 + 240.000) / 8 ile (1.640.000 + 300.000) / 8.
+
+```json
+{
+  "tripId": "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10",
+  "basis": "live",
+  "decisionId": null,
+  "headcountGoing": 6,
+  "headcountMaybe": 2,
+  "unitAllocation": [
+    {
+      "unitId": "01938a10-3333-7eee-8fff-000000000021",
+      "unitName": "4 kişilik bungalov",
+      "count": 3,
+      "nights": 1,
+      "range": {
+        "minKurus": 1200000,
+        "maxKurus": 1350000,
+        "currency": "TRY"
+      }
+    }
+  ],
+  "manualItems": [
+    {
+      "id": "01938a44-5555-7aaa-8bbb-000000000001",
+      "label": "Yakıt (tahmini)",
+      "amountKurus": 240000,
+      "scope": "shared",
+      "participantCount": null,
+      "estimated": true,
+      "createdByMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "createdAt": "2026-12-11T09:30:00Z",
+      "updatedAt": "2026-12-11T09:30:00Z",
+      "version": 1
+    }
+  ],
+  "activityParticipants": [
+    {
+      "experienceId": "01938a10-3333-7eee-8fff-000000000031",
+      "count": 4
+    }
+  ],
+  "sharedPerPersonMinKurus": 248333,
+  "sharedPerPersonMaxKurus": 273334,
+  "perPersonMinKurus": 288333,
+  "perPersonMaxKurus": 323334,
+  "computedAt": "2026-12-11T09:30:00Z",
+  "allocationMode": "cheapest",
+  "allocationOptions": {
+    "cheapest": [
+      {
+        "unitId": "01938a10-3333-7eee-8fff-000000000021",
+        "unitName": "4 kişilik bungalov",
+        "count": 3,
+        "nights": 1,
+        "range": {
+          "minKurus": 1200000,
+          "maxKurus": 1350000,
+          "currency": "TRY"
+        }
+      }
+    ],
+    "fewestUnits": [
+      {
+        "unitId": "01938a10-3333-7eee-8fff-000000000022",
+        "unitName": "8 kişilik dağ evi",
+        "count": 1,
+        "nights": 1,
+        "range": {
+          "minKurus": 1400000,
+          "maxKurus": 1600000,
+          "currency": "TRY"
+        }
+      }
+    ]
+  },
+  "withMaybe": {
+    "headcount": 8,
+    "perPersonMinKurus": 216250,
+    "perPersonMaxKurus": 242500
+  },
+  "components": [
+    {
+      "kind": "accommodation",
+      "label": "3 × 4 kişilik bungalov, 1 gece",
+      "subjectId": "01938a10-3333-7eee-8fff-000000000021",
+      "range": {
+        "minKurus": 1200000,
+        "maxKurus": 1350000,
+        "currency": "TRY"
+      },
+      "basis": "per_unit_night",
+      "observedAt": "2026-11-28T12:00:00Z",
+      "source": "phone",
+      "freshness": "fresh"
+    },
+    {
+      "kind": "pet_fee",
+      "label": "Evcil hayvan ücreti (1 köpek)",
+      "subjectId": null,
+      "range": {
+        "minKurus": 50000,
+        "maxKurus": 50000,
+        "currency": "TRY"
+      },
+      "basis": "per_group",
+      "observedAt": "2026-11-20T10:00:00Z",
+      "source": "phone",
+      "freshness": "fresh"
+    },
+    {
+      "kind": "activity",
+      "label": "Longoz kano turu × 4 kişi",
+      "subjectId": "01938a10-3333-7eee-8fff-000000000031",
+      "range": {
+        "minKurus": 240000,
+        "maxKurus": 300000,
+        "currency": "TRY"
+      },
+      "basis": "per_person",
+      "observedAt": "2026-11-15T10:00:00Z",
+      "source": "website",
+      "freshness": "fresh"
+    },
+    {
+      "kind": "manual",
+      "label": "Yakıt (tahmini)",
+      "subjectId": null,
+      "range": {
+        "minKurus": 240000,
+        "maxKurus": 240000,
+        "currency": "TRY"
+      },
+      "basis": "total",
+      "observedAt": null,
+      "source": "organizer_estimate",
+      "freshness": "estimate"
+    }
+  ],
+  "allocationVersion": 3,
+  "notice": "Tahmini tutardır; fiyatı tesisle teyit edin."
+}
+```
+
+Bir `per_participant` manuel kalem örneği: "Kano fotoğraf paketi (toplam)", `amountKurus: 100000`, `participantCount: 4`. Toplam 1.000 TL yalnız 4 katılımcıya bölünür; katılımcı başına 250 TL düşer.
+
+#### 13.6 Harcama ekleme
+
+Ece bungalov kaparosunu ödedi ve üç kişiye eşit bölüyor.
+
+```http
+POST /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/expenses HTTP/1.1
+Host: <alan>
+Authorization: Bearer eyJhbGciOi…
+Idempotency-Key: 5b9e1c2d-3f4a-4b6c-8d7e-9f0a1b2c3d4e
+Content-Type: application/json
+X-Client-Version: ios/1.4.2
+```
+
+```json
+{
+  "payerMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+  "amountKurus": 1200000,
+  "currency": "TRY",
+  "description": "Bungalov kaparo",
+  "category": "accommodation",
+  "spentOn": "2027-05-01",
+  "splitType": "equal",
+  "shares": [
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000001"
+    },
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000002"
+    },
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000003"
+    }
+  ]
+}
+```
+
+Yanıt `201 Created`:
+
+```json
+{
+  "id": "01938a50-5555-7aaa-8bbb-000000000050",
+  "payerMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+  "amountKurus": 1200000,
+  "currency": "TRY",
+  "description": "Bungalov kaparo",
+  "category": "accommodation",
+  "spentOn": "2027-05-01",
+  "splitType": "equal",
+  "shares": [
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "weight": null,
+      "amountKurus": 400000
+    },
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+      "weight": null,
+      "amountKurus": 400000
+    },
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000003",
+      "weight": null,
+      "amountKurus": 400000
+    }
+  ],
+  "createdByMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+  "createdAt": "2026-12-11T09:30:00Z",
+  "updatedAt": "2026-12-11T09:30:00Z",
+  "deletedAt": null,
+  "version": 1
+}
+```
+
+Ağ koparsa mobil istemci aynı `Idempotency-Key` ile tekrar dener. İkinci yanıt aynı gövdeyi `Idempotent-Replayed: true` ile döner; harcama iki kez yazılmaz.
+
+#### 13.7 Hesaplaşma ve transfer
+
+Defter durumu:
+
+```http
+GET /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/settlement HTTP/1.1
+Host: <alan>
+```
+
+```json
+{
+  "currency": "TRY",
+  "balances": [
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "displayName": "Ece",
+      "paidKurus": 1200000,
+      "owedKurus": 400000,
+      "netKurus": 800000
+    },
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+      "displayName": "Mert",
+      "paidKurus": 0,
+      "owedKurus": 400000,
+      "netKurus": -400000
+    },
+    {
+      "memberId": "01938a2f-1111-7aaa-8bbb-000000000003",
+      "displayName": "Zeynep",
+      "paidKurus": 0,
+      "owedKurus": 400000,
+      "netKurus": -400000
+    }
+  ],
+  "suggestedTransfers": [
+    {
+      "fromMemberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+      "toMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "amountKurus": 400000,
+      "payoutInfoAvailable": true
+    },
+    {
+      "fromMemberId": "01938a2f-1111-7aaa-8bbb-000000000003",
+      "toMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+      "amountKurus": 400000,
+      "payoutInfoAvailable": true
+    }
+  ],
+  "transfers": [],
+  "computedAt": "2026-12-11T09:30:00Z",
+  "notice": "Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz."
+}
+```
+
+Mert kendi bankasından Ece'ye 4.000 TL gönderip işaretliyor (platform para hareketi yapmaz; İL-03):
+
+```http
+POST /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/transfers HTTP/1.1
+Host: <alan>
+Cookie: __Host-gsid=…; __Host-csrf=…
+X-CSRF-Token: c1.Gs7…
+Idempotency-Key: 8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+Content-Type: application/json
+```
+
+```json
+{
+  "toMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+  "amountKurus": 400000
+}
+```
+
+```json
+{
+  "id": "01938a50-5555-7aaa-8bbb-000000000060",
+  "fromMemberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+  "toMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+  "amountKurus": 400000,
+  "status": "marked_sent",
+  "note": null,
+  "createdAt": "2026-12-11T09:30:00Z",
+  "updatedAt": "2026-12-11T09:30:00Z",
+  "version": 1
+}
+```
+
+Ece parayı aldığını onaylıyor:
+
+```http
+POST /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/transfers/01938a50-5555-7aaa-8bbb-000000000060/confirm HTTP/1.1
+Idempotency-Key: 2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f
+```
+
+```json
+{
+  "version": 1
+}
+```
+
+```json
+{
+  "id": "01938a50-5555-7aaa-8bbb-000000000060",
+  "fromMemberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+  "toMemberId": "01938a2f-1111-7aaa-8bbb-000000000001",
+  "amountKurus": 400000,
+  "status": "confirmed",
+  "note": null,
+  "createdAt": "2026-12-11T09:30:00Z",
+  "updatedAt": "2026-12-11T18:05:00Z",
+  "version": 2
+}
+```
+
+#### 13.8 Diğer cihazı bağlama
+
+Mert'in iki misafir kaydı birleştirildi ve eski telefonundaki oturum iptal edildi. Mert hedef kaydın açık olduğu cihazda kod üretiyor:
+
+```json
+{
+  "code": "7KQ4M9TX",
+  "expiresAt": "2026-12-11T09:40:00Z",
+  "createdAt": "2026-12-11T09:30:00Z"
+}
+```
+
+Eski telefonda kodu giriyor (kimliksiz istek, yalnız `Origin` kontrolü):
+
+```json
+{
+  "code": "7KQ4-M9TX"
+}
+```
+
+Yanıt `200 OK` ve yeni `__Host-gsid` çerezi:
+
+```json
+{
+  "tripId": "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10",
+  "memberId": "01938a2f-1111-7aaa-8bbb-000000000002",
+  "role": "guest",
+  "sessionType": "guest",
+  "csrfToken": "c1.Dl4KqT0vB7nW2mL5pR8sD3fG6hJ1kA4-kisaltildi"
+}
+```
+
+#### 13.9 AI ayrıştırma ve anlatım
+
+Ayrıştırma isteği ve çipli yanıt:
+
+```json
+{
+  "text": "Kadıköy'den 2 saat, 6 kişi, kişi başı 3.000 TL, göl kenarı, köpek de geliyor",
+  "locale": "tr-TR"
+}
+```
+
+```json
+{
+  "query": {
+    "timeWindow": {
+      "preset": "this_weekend"
+    },
+    "origin": {
+      "districtId": "01938a00-0000-7000-8000-0000000000a1"
+    },
+    "maxDriveMinutes": 120,
+    "party": {
+      "adults": 6,
+      "pets": {
+        "count": 1,
+        "size": "medium"
+      }
+    },
+    "budget": {
+      "perPersonMaxKurus": 300000,
+      "mode": "flexible"
+    },
+    "vibe": {
+      "tags": [
+        {
+          "tag": "lakeside",
+          "required": false
+        },
+        {
+          "tag": "pet_friendly",
+          "required": true
+        }
+      ]
+    }
+  },
+  "chips": [
+    {
+      "pointer": "/timeWindow",
+      "label": "Bu hafta sonu",
+      "source": "default",
+      "evidence": null,
+      "severity": "info"
+    },
+    {
+      "pointer": "/origin",
+      "label": "Kadıköy",
+      "source": "ai",
+      "evidence": "Kadıköy'den",
+      "severity": "info"
+    },
+    {
+      "pointer": "/maxDriveMinutes",
+      "label": "2 sa",
+      "source": "ai",
+      "evidence": "2 saat",
+      "severity": "info"
+    },
+    {
+      "pointer": "/party/adults",
+      "label": "6 yetişkin",
+      "source": "ai",
+      "evidence": "6 kişi",
+      "severity": "info"
+    },
+    {
+      "pointer": "/party/pets",
+      "label": "köpek (orta boy varsayıldı)",
+      "source": "ai",
+      "evidence": "köpek de geliyor",
+      "severity": "warning"
+    },
+    {
+      "pointer": "/budget",
+      "label": "kişi başı ≤ 3.000 TL (esnek, varsayılan)",
+      "source": "ai",
+      "evidence": "kişi başı 3.000 TL",
+      "severity": "info"
+    },
+    {
+      "pointer": "/vibe/tags/0",
+      "label": "göl kenarı",
+      "source": "ai",
+      "evidence": "göl kenarı",
+      "severity": "info"
+    },
+    {
+      "pointer": "/vibe/tags/1",
+      "label": "evcil hayvan kabul (şart)",
+      "source": "ai",
+      "evidence": "köpek de geliyor",
+      "severity": "info"
+    }
+  ],
+  "unparsed": [],
+  "promptVersion": "parse-2026-12-01"
+}
+```
+
+Anlatım akışı (SSE) telde şöyle görünür:
+
+```text
+event: sentence
+data: {"index":0,"text":"Sapanca Sakin Göl Bungalov (kurgusal), Kadıköy'den yaklaşık 1 sa 35 dk uzaklıkta."}
+
+: keep-alive
+
+event: sentence
+data: {"index":1,"text":"Cumartesi hava açık görünüyor; köpeğinizle göl kıyısında yürüyüş yapabilirsiniz."}
+
+event: done
+data: {"narrationId":"01938a70-0000-7aaa-8bbb-000000000001","status":"completed","sentenceCount":2}
+```
+
+AI kapalıysa aynı istek akış açılmadan `503` döner:
+
+```json
+{
+  "type": "https://example.internal/problems/ai-unavailable",
+  "title": "Asistan şu an kullanılamıyor",
+  "status": 503,
+  "detail": "Formu kullanarak aramaya devam edebilirsiniz.",
+  "code": "ai-unavailable",
+  "reason": "disabled",
+  "requestId": "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+}
+```
+
+### Açık soru
+
+- **"Belki" senaryosunun tanımı.** Ek A.2'deki `sharedPerPerson…` ve `perPerson…` alanlarının yorumu: ortak giderler / gelen sayısı ve tüm bileşenler / gelen sayısı. `withMaybe` ise tüm bileşenleri N + belki sayısına bölüyor. PRD GRP-09'daki "Belki senaryosu" ifadesinin hangi toplamı kastettiği netleşmeli; spec şimdilik tüm bileşenleri kullanıyor.
+- **Yuvarlama.** Spec örnekleri aralığı genişletecek şekilde yuvarlıyor: alt sınır aşağı, üst sınır yukarı. Bu kural onaylanmalı. Defterdeki pay dağıtımında kalan kuruşun kime yazılacağı [41-data-model.md](41-data-model.md) ile aynı kurala bağlanmalı.
