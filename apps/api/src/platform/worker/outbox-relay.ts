@@ -193,7 +193,8 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   private async publish(eventId: string, type: EventType, payload: unknown): Promise<void> {
-    const routes: Route<EventType>[] = ROUTES[type];
+    // Olay türleri birleşiminde her rota kendi yük tipini bekler; yük kayıt şemasıyla doğrulanmıştır.
+    const routes = ROUTES[type] as Route<EventType>[];
     const p = payload as EventPayloads[EventType];
     for (const route of routes) {
       const priority = route.priority?.(p);

@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { sql } from 'kysely';
 import type pg from 'pg';
 import { type ApiConfig, type EmailKeys, loadConfig } from './config.js';
+import { CursorCodec } from './cursor.js';
 import { createDatabase, type Db } from './database.js';
 import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
@@ -16,6 +17,7 @@ import { AuditRecorder } from './audit.js';
 import { BodyGuard } from './body.js';
 import { Outbox } from './outbox.js';
 import { SecurityEvents } from './security-events.js';
+import { assertNoSyntheticData } from './synthetic-guard.js';
 
 const DB_POOL = Symbol('DB_POOL');
 
@@ -29,7 +31,15 @@ const DB_POOL = Symbol('DB_POOL');
       inject: [API_CONFIG],
       useFactory: (config: ApiConfig) => createDatabase(config.databaseUrl),
     },
-    { provide: DATABASE, inject: [DB_POOL], useFactory: (h: { db: Db }) => h.db },
+    {
+      provide: DATABASE,
+      inject: [DB_POOL, API_CONFIG],
+      useFactory: async (h: { db: Db }, config: ApiConfig): Promise<Db> => {
+        await assertNoSyntheticData(h.db, config.profile);
+        return h.db;
+      },
+    },
+    { provide: CursorCodec, inject: [API_CONFIG], useFactory: (c: ApiConfig) => new CursorCodec(c.cursorKey) },
     {
       provide: VALKEY,
       inject: [API_CONFIG],
@@ -53,7 +63,7 @@ const DB_POOL = Symbol('DB_POOL');
     AuditRecorder,
     Outbox,
   ],
-  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox],
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };

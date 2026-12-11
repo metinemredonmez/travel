@@ -4,9 +4,21 @@
 ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA catalog FROM app_api;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA catalog, identity FROM PUBLIC;
 GRANT USAGE ON SCHEMA catalog TO app_api;
--- Katalog: app_api yalnız yayın görünümlerini okur.
-GRANT SELECT ON catalog.v_published_tag TO app_api;
+-- Katalog: app_api yalnız yayın görünümlerini okur (41 §4.1 katman 2). Temel tablolara, belge sahibine,
+-- kanıta ve admin kimliklerine erişemez. İletişim ve fotoğraf görünümleri ilgili dilimlerde açılır
+-- (PLC-03 yönlendirme belirteci, ADM-03 medya hattı); bu dilimde kullanılmayan görünüme yetki verilmez.
+GRANT SELECT ON catalog.v_published_tag, catalog.v_published_region, catalog.v_published_place, catalog.v_published_unit,
+  catalog.v_published_experience, catalog.v_published_place_tag, catalog.v_published_unit_tag,
+  catalog.v_published_experience_tag, catalog.v_published_season, catalog.v_current_price TO app_api;
+
+-- geo ve media: uygulama rolleri bu dilimde doğrudan erişmez (ilçe adı yayın görünümünden gelir).
+REVOKE ALL ON ALL TABLES IN SCHEMA geo, media FROM app_api, app_worker;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA geo, media FROM PUBLIC;
+
+-- Üretim koruması (41 §18.4): iki süreç de başlangıçta sentetik tesis sayısını okur; tabloya erişmeden.
+GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_api, app_worker;
 
 -- platform (41 §16): idempotency kaydı okunur/yazılır; denetim ve güvenlik olayı yalnız eklenir.
 -- Bölümlere doğrudan yetki verilmez; yazma ana tablodan yapılır.
@@ -37,11 +49,26 @@ GRANT INSERT ON notifications.email_outbox TO app_api;
 
 -- worker (41 §16.1): ayrı rol, ayrı bağlantı. Yalnız bu dilimde kullanılan yetkiler: röle (outbox okuma ve
 -- yayın işareti), tüketici idempotency'si, e-posta gönderimi. Silme yetkileri saklama işiyle gelir.
--- worker'ın kimlik, katalog ve admin tablolarına erişimi yoktur.
+-- worker'ın kimlik ve admin tablolarına erişimi yoktur; katalogda yalnız belge süresi süpürmesinin sütunları
+-- (aşağıda). Belge sahibi, kanıt, fiyat ve iletişim okunamaz.
 REVOKE ALL ON ALL TABLES IN SCHEMA catalog, identity, platform, notifications FROM app_worker;
 GRANT USAGE ON SCHEMA platform, notifications TO app_worker;
 GRANT SELECT, UPDATE ON platform.outbox TO app_worker;
+-- Katalog süpürmesi kendi olayını aynı transaction'da yazar (license.expired, place.unpublished; 41 §4.1).
+GRANT INSERT ON platform.outbox TO app_worker;
 GRANT SELECT, INSERT ON platform.processed_event TO app_worker;
 GRANT INSERT ON platform.audit_log, platform.security_event TO app_worker;
 GRANT SELECT, UPDATE ON notifications.email_outbox TO app_worker;
 GRANT SELECT ON notifications.email_suppression TO app_worker;
+
+-- Belge süresi süpürmesi (41 §4.1 katman 3, §16 matrisi): yalnız gereken sütunlar. Belge sahibi, kanıt ve
+-- admin kimlikleri okunamaz; durum dışında hiçbir alan değiştirilemez. Durum geçişi tetikleyicisi kural
+-- tablosunu çağıranın yetkisiyle okur.
+GRANT USAGE ON SCHEMA catalog TO app_worker;
+GRANT SELECT (id, place_id, verification_status, superseded_at, expires_at, next_due_at, version) ON catalog.license TO app_worker;
+GRANT UPDATE (verification_status, updated_at, version) ON catalog.license TO app_worker;
+GRANT SELECT (id, category, status, version) ON catalog.place TO app_worker;
+GRANT UPDATE (status, suspended_at, suspension_reason, updated_at, version) ON catalog.place TO app_worker;
+GRANT SELECT (place_id, field, subject_id) ON catalog.freshness_task TO app_worker;
+GRANT INSERT (place_id, field, subject_id, due_at, hard_deadline_at) ON catalog.freshness_task TO app_worker;
+GRANT SELECT ON platform.state_transition_rule TO app_worker;

@@ -21,6 +21,9 @@ export const QUEUES = {
   'email-send': { attempts: 5, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
   // Takılan e-postayı yeniden kuyruğa alır, süresi geçeni kapatır. Her dakika; kaçan çalışma bir sonrakinde telafi edilir.
   'email-sweep': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 50_000 },
+  // Saatlik belge süresi süpürmesi (41 §4.1 katman 3; 40 §12.2: 3 deneme). Görünüm süresi geçen belgeyi
+  // zaten gizler; bu iş durumu kalıcılaştırır, olay ve denetim kaydı üretir, 150. gün görevini açar.
+  'license-expiry': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -28,6 +31,7 @@ export type QueueName = keyof typeof QUEUES;
 export interface JobData {
   'email-send': { emailOutboxId: string };
   'email-sweep': Record<string, never>;
+  'license-expiry': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -51,6 +55,10 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       priority: (p) => (p.category === 'security' ? 1 : 10),
     },
   ],
+  // Tüketiciler sonraki dilimlerde: admin bildirimi (ADM-04), radar/trips rozetleri (41 §12.3).
+  'license.expired': [],
+  'license.expiring': [],
+  'place.unpublished': [],
 };
 
 export interface ScheduleDefinition {
@@ -62,6 +70,9 @@ export interface ScheduleDefinition {
 }
 
 /** Kodda tanımlı zamanlanmış işler. Başlangıçta Redis'teki zamanlayıcılar bu listeyle eşitlenir. */
-export const SCHEDULES: readonly ScheduleDefinition[] = [{ id: 'email-sweep', queue: 'email-sweep', pattern: '* * * * *' }];
+export const SCHEDULES: readonly ScheduleDefinition[] = [
+  { id: 'email-sweep', queue: 'email-sweep', pattern: '* * * * *' },
+  { id: 'license-expiry', queue: 'license-expiry', pattern: '5 * * * *' },
+];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

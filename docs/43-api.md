@@ -783,9 +783,23 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Sıralama yalnız `sort` parametresinin enum değerleriyle yapılır; `-` öneki azalan sıradır (ör. `/v1/places?sort=-verifiedAt`). Enum dışı değer 422 döner.
 - Varsayılan sıralama her uçta açıklamada yazar. Sıralama her zaman benzersiz bir ikincil anahtarla (`id`) tamamlanır; imleç kararlı kalır.
 
+**Uygulama notu (11.12.2026, CAT-01 + PLC-02):** `GET /v1/regions`, `GET /v1/places` ve `GET /v1/places/{placeId}` uygulandı (`apps/api/src/modules/catalog`).
+
+- İmleç biçimi `base64url(gövde).base64url(MAC)`, MAC HMAC-SHA256'nın ilk 16 baytı; en fazla 512 karakter. MAC girdisi uç adı, sorgu bağı ve gövdedir. Bağ `regionId`, `category`, sıralanmış `tag` listesi ve `sort`'tan oluşur; `limit` bağa girmez, aynı sorgu farklı sayfa boyutuyla sürebilir. Geçersiz imleç tek hata verir: `#/query/cursor`, `invariant`.
+- `sort=name` için anahtar `(name, id)`; `sort=-verifiedAt` için `(belge doğrulama anı, id)` azalan, belgesizler sonda.
+- Biçimsiz, bilinmeyen ve yayında olmayan `placeId` aynı `404 not-found` yanıtını alır; varlık bilgisi sızmaz (AZ-03).
+- `PlaceDetail` içinde `contactChannels`, `outboundLinks` ve `media` bu dilimde boş dizi; PLC-03 ve ADM-03 ile dolacak. `searchId` yalnız biçim olarak doğrulanır ve yok sayılır; RAD-07 ile bağlanacak.
+- Testler: `apps/api/test/catalog.int.test.ts` (spec doğrulaması, ETag/304, filtreler, iki sıralamada tam ve tekrarsız sayfalama, başka sorgu ve kurcalanmış imleç 422, 404 eşitliği, yanıtta belge sahibi ve admin bilgisi olmaması), `apps/api/test/unit/catalog.unit.test.ts`.
+
+**Varsayım (uygulama):**
+
+- `perPersonDerived`: `per_unit_night` tutarı ünitenin yetişkin kapasitesine bölünür ve yukarı yuvarlanır. Çocuk kapasitesi bölene girmez. Kart fiyat aralığı konaklamada yalnız `per_unit_night`, aktivitede yalnız `per_person` gözlemlerinden hesaplanır; bazlar karışmaz, 90+ günlük gözlem girmez.
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.
+- **Evcil hayvan ücretinin bazı** (gece başı mı, konaklama başı mı) `PetPolicy` şemasında yok; `feeKurus` tek sayı dönüyor. Veri toplama formuyla birlikte netleşmeli.
+- **Kiralık konut belgesinde "KTB kayıtlarından doğrulandı" ifadesi** doğru mu? Belge il müdürlüğünce veriliyor; ifadenin yanıltıcı olup olmadığı ve S-07 kapsamı **[HUKUK-UZMAN]**.
 - **64 KiB gövde sınırı** bütün uçlar için uygun mu? En büyük gövde adayı `PUT .../members/me/constraints` ve harcama payları; ölçülmeli.
 
 ---

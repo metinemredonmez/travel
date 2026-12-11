@@ -8,6 +8,11 @@
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 
 const UUID = { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' } as const;
+/** UTC zaman damgası (`Date.toISOString()` biçimi). */
+const TIMESTAMP = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$' } as const;
+
+/** Tesisin yayından düşme nedeni (41 §3.2 `suspension_reason` + arşiv). */
+export const UNPUBLISH_REASONS = ['license_expired', 'license_invalid', 'official_notice', 'report', 'ops', 'closed', 'archived'] as const;
 
 export interface EventDefinition {
   version: number;
@@ -32,12 +37,46 @@ export const EVENTS = {
       },
     },
   },
+  // catalog (41 §12.3): belge süresi süpürmesi (41 §4.1 katman 3).
+  'license.expired': {
+    version: 1,
+    aggregate: 'license',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['licenseId', 'placeId'],
+      properties: { licenseId: UUID, placeId: UUID },
+    },
+  },
+  'license.expiring': {
+    version: 1,
+    aggregate: 'license',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['licenseId', 'placeId', 'expiresAt'],
+      properties: { licenseId: UUID, placeId: UUID, expiresAt: TIMESTAMP },
+    },
+  },
+  'place.unpublished': {
+    version: 1,
+    aggregate: 'place',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['placeId', 'reason'],
+      properties: { placeId: UUID, reason: { enum: [...UNPUBLISH_REASONS] } },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
 
 export interface EventPayloads {
   'email.queued': { emailOutboxId: string; category: 'security' | 'transactional' | 'marketing' };
+  'license.expired': { licenseId: string; placeId: string };
+  'license.expiring': { licenseId: string; placeId: string; expiresAt: string };
+  'place.unpublished': { placeId: string; reason: (typeof UNPUBLISH_REASONS)[number] };
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

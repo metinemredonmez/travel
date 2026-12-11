@@ -54,6 +54,7 @@ cp .env.example .env          # yalnız yerel, sentetik değerler
 pnpm install                  # sözleşme tipleri docs/43-openapi*.yaml'dan üretilir
 pnpm db:up                    # PostgreSQL 18 + PostGIS ve Valkey (Apple container); uygulama rollerini de kurar
 pnpm db:migrate               # el yazımı SQL migration'lar (packages/db/migrations)
+pnpm db:seed                  # sentetik katalog fikstürü ([TEST] tesisler; yalnız local/ci/staging)
 pnpm --filter @travel/api build && pnpm dev:api   # http://127.0.0.1:8080, sağlık: :8090/healthz
 pnpm dev:worker               # outbox rölesi + kuyruk işçileri (e-posta), sağlık: :8091/readyz
 pnpm dev:web                  # http://127.0.0.1:3000 (/v1 aynı origin'den api'ye gider)
@@ -73,6 +74,13 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
   - ikisi de: `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION`, `EMAIL_ADDRESS_HMAC_KEY`.
 - Staging/prod'da e-posta sağlayıcısı seçilene kadar worker başlamaz.
 - Mevcut bir yerel kurulumda yeni `app_worker` rolü için bir kez `pnpm db:roles` çalıştırılır.
+
+**Katalog okuma uçlarını yerelde denemek** (`pnpm db:seed` sonrası):
+
+- `curl http://127.0.0.1:8080/v1/regions`, `curl 'http://127.0.0.1:8080/v1/places?category=accommodation&limit=2'`; sonraki sayfa yanıttaki `page.nextCursor` ile.
+- Yeni ortam değişkeni: api `CURSOR_KEY` (sayfalama imlecinin imza anahtarı; mevcut `.env`'e `.env.example`'daki satır eklenir).
+- Fikstür gerçek tesis değildir: adlar `[TEST]` önekli, belge numaraları `SYN-` önekli, iletişim kanalı yok. Üretim profilinde sentetik satır varsa api ve worker başlamaz.
+- `worker` saatlik `license-expiry` işiyle süresi geçen belgeli tesisi askıya alır ve 150. gün yeniden doğrulama görevini açar. Görünüm, iş çalışmasa da süresi geçen belgeyi gizler.
 
 | Dizin | İçerik |
 | --- | --- |

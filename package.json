@@ -18,6 +18,7 @@
     "db:down": "infra/local/services.sh down",
     "db:migrate": "pnpm --filter @travel/db migrate up",
     "db:reset": "pnpm --filter @travel/db migrate reset",
+    "db:seed": "pnpm --filter @travel/db migrate seed-synthetic",
     "dev:api": "pnpm --filter @travel/api dev",
     "dev:web": "pnpm --filter @travel/web dev",
     "dev:worker": "pnpm --filter @travel/api dev:worker",

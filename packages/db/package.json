@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./migrate": "./src/migrator.ts"
+    "./migrate": "./src/migrator.ts",
+    "./seed": "./src/seed-synthetic.ts"
   },
   "scripts": {
     "migrate": "node --env-file-if-exists=../../.env src/cli.ts",
@@ -18,6 +19,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "h3-js": "^4.5.0",
     "typescript": "~6.0.3"
   }
 }

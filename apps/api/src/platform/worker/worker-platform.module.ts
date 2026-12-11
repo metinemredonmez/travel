@@ -8,6 +8,7 @@ import { type EmailKeys, loadWorkerConfig, type WorkerConfig } from '../config.j
 import { createDatabase, type Db } from '../database.js';
 import { Outbox } from '../outbox.js';
 import { SecurityEvents } from '../security-events.js';
+import { assertNoSyntheticData } from '../synthetic-guard.js';
 import { DATABASE, DB_POOL, EMAIL_KEYS, WORKER_CONFIG } from '../tokens.js';
 import { JOB_PUBLISHER, JobQueues } from './bull.js';
 import { JobRegistry, JobRunner } from './jobs.js';
@@ -22,7 +23,14 @@ const DB_HANDLE = Symbol('DB_HANDLE');
     { provide: WORKER_CONFIG, useFactory: (): WorkerConfig => loadWorkerConfig() },
     { provide: EMAIL_KEYS, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig): EmailKeys => c.emailKeys },
     { provide: DB_HANDLE, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => createDatabase(c.databaseUrl, 'worker') },
-    { provide: DATABASE, inject: [DB_HANDLE], useFactory: (h: { db: Db }) => h.db },
+    {
+      provide: DATABASE,
+      inject: [DB_HANDLE, WORKER_CONFIG],
+      useFactory: async (h: { db: Db }, config: WorkerConfig): Promise<Db> => {
+        await assertNoSyntheticData(h.db, config.profile);
+        return h.db;
+      },
+    },
     { provide: DB_POOL, inject: [DB_HANDLE], useFactory: (h: { pool: pg.Pool }) => h.pool },
     JobQueues,
     { provide: JOB_PUBLISHER, useExisting: JobQueues },

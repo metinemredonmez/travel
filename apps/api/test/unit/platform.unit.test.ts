@@ -26,6 +26,7 @@ test('yapılandırma eksikse başlangıç reddedilir (fail-closed)', () => {
     RATE_LIMIT_KEY: 'x'.repeat(32),
     CSRF_KEY: 'c'.repeat(32),
     IDENTITY_PEPPER: 'p'.repeat(32),
+    CURSOR_KEY: 'u'.repeat(32),
     WEB_ORIGINS: 'http://127.0.0.1:3000',
     PRIVACY_NOTICE_VERSION: 'v1',
     EMAIL_SECRET_KEK: 'k'.repeat(32),
@@ -33,6 +34,8 @@ test('yapılandırma eksikse başlangıç reddedilir (fail-closed)', () => {
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
   };
   assert.throws(() => loadConfig({ ...full, CSRF_KEY: undefined }), /CSRF_KEY/);
+  assert.throws(() => loadConfig({ ...full, CURSOR_KEY: undefined }), /CURSOR_KEY/);
+  assert.throws(() => loadConfig({ ...full, CURSOR_KEY: 'p'.repeat(32) }), /CURSOR_KEY ve IDENTITY_PEPPER aynı olamaz/);
   assert.throws(() => loadConfig({ ...full, WEB_ORIGINS: 'http://127.0.0.1:3000/yol' }), /yol ya da sorgu/);
   assert.throws(() => loadConfig({ ...full, EMAIL_SECRET_KEK_VERSION: '0' }), /EMAIL_SECRET_KEK_VERSION/);
   assert.throws(() => loadConfig({ ...full, EMAIL_ADDRESS_HMAC_KEY: 'k'.repeat(32) }), /aynı olamaz/);
@@ -50,6 +53,7 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
     RATE_LIMIT_KEY: 'x'.repeat(32),
     CSRF_KEY: 'c'.repeat(32),
     IDENTITY_PEPPER: 'p'.repeat(32),
+    CURSOR_KEY: 'u'.repeat(32),
     PRIVACY_NOTICE_VERSION: 'v1',
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
@@ -59,6 +63,10 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', CSRF_KEY: 'local-only-' + 'c'.repeat(30) }), /Yerel örnek sır/);
   assert.throws(
     () => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', EMAIL_SECRET_KEK: 'local-only-' + 'k'.repeat(30) }),
+    /Yerel örnek sır/,
+  );
+  assert.throws(
+    () => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', CURSOR_KEY: 'local-only-cursor-key-change-me-0000000001' }),
     /Yerel örnek sır/,
   );
   assert.equal(loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app' }).profile, 'prod');

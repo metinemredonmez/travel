@@ -24,6 +24,8 @@ export interface ApiConfig {
   privacyNoticeVersion: string;
   /** api e-posta kutusuna yazar (giriş kodu şifreli); gönderimi worker yapar. */
   emailKeys: EmailKeys;
+  /** Sayfalama imlecinin HMAC anahtarı: imleç imzalı ve sorgu parametrelerine bağlıdır (43-api §Sayfalama). */
+  cursorKey: string;
 }
 
 /** E-posta kutusunun anahtarları (41 §13.1; KEY-01). api ve worker aynı değerleri alır. */
@@ -192,5 +194,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       .map((o) => origin(o.trim(), 'WEB_ORIGINS', profile)),
     privacyNoticeVersion: privacyNotice(env),
     emailKeys: emailKeys(env),
+    cursorKey: distinctFrom(secret(env, 'CURSOR_KEY'), 'CURSOR_KEY', env, ['RATE_LIMIT_KEY', 'CSRF_KEY', 'IDENTITY_PEPPER']),
   };
+}
+
+/** Anahtar ayrımı (KEY-01): bir amaç için üretilen sır başka bir HMAC'te yeniden kullanılmaz. */
+function distinctFrom(value: string, name: string, env: NodeJS.ProcessEnv, others: string[]): string {
+  for (const other of others) {
+    if (env[other] === value) throw new Error(`${name} ve ${other} aynı olamaz`);
+  }
+  return value;
 }

@@ -338,10 +338,13 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
   try {
     await (await queues.queue('email-sweep')).upsertJobScheduler('eski-is', { every: 60_000 }, { name: 'eski-is', data: {} });
     const result = await new ScheduleReconciler(queues).reconcile();
-    assert.deepEqual(result.upserted, ['email-sweep']);
+    assert.deepEqual(result.upserted, ['email-sweep', 'license-expiry']);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
     assert.deepEqual(schedulers.map((s) => [s.key, s.tz]), [['email-sweep', 'Europe/Istanbul']]);
+    // Belge süresi süpürmesi saatlik (41 §4.1 katman 3).
+    const license = await (await queues.queue('license-expiry')).getJobSchedulers(0, -1);
+    assert.deepEqual(license.map((s) => [s.key, s.pattern, s.tz]), [['license-expiry', '5 * * * *', 'Europe/Istanbul']]);
     assert.deepEqual(await (await queues.queue('email-send')).getJobSchedulers(0, -1), []);
     // İkinci mutabakat değişiklik üretmez.
     assert.deepEqual((await new ScheduleReconciler(queues).reconcile()).removed, []);

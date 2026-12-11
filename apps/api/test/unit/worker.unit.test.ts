@@ -9,8 +9,8 @@ import { addressHmac, secretAad } from '../../src/modules/notifications/address.
 import { FileMailTransport, MailTransportError } from '../../src/modules/notifications/mail-transport.js';
 import { renderEmail } from '../../src/modules/notifications/templates.js';
 import { EnvelopeError, EnvelopeKey } from '../../src/platform/envelope.js';
-import { EVENTS, FORBIDDEN_FIELD, validateEventPayload } from '../../src/platform/events.js';
-import { QUEUES, ROUTES, SCHEDULES } from '../../src/platform/queues.js';
+import { EVENTS, type EventPayloads, type EventType, FORBIDDEN_FIELD, validateEventPayload } from '../../src/platform/events.js';
+import { QUEUES, ROUTES, type Route, SCHEDULES } from '../../src/platform/queues.js';
 
 const SECRET = 'test-only-email-secret-kek-0123456789ab';
 
@@ -98,13 +98,23 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     assert.ok(q.attempts === 1 || q.backoffMs > 0, `${name}: yeniden denemede bekleme`);
   }
   const payload = { emailOutboxId: '0190a000-0000-7000-8000-000000000001', category: 'security' } as const;
-  for (const [type, routes] of Object.entries(ROUTES)) {
-    for (const route of routes) {
+  const placeId = '0190a000-0000-7000-8000-000000000002';
+  const licenseId = '0190a000-0000-7000-8000-000000000003';
+  // Her olay türü için kayda uyan örnek yük: rota ve şema aynı örnekle sınanır.
+  const samples: { [T in EventType]: EventPayloads[T] } = {
+    'email.queued': payload,
+    'license.expired': { licenseId, placeId },
+    'license.expiring': { licenseId, placeId, expiresAt: '2026-12-11T09:30:00.000Z' },
+    'place.unpublished': { placeId, reason: 'license_expired' },
+  };
+  for (const type of Object.keys(ROUTES) as EventType[]) {
+    assert.deepEqual(validateEventPayload(type, samples[type]), [], `${type}: örnek yük kayda uymuyor`);
+    for (const route of ROUTES[type] as Route<EventType>[]) {
       assert.ok(route.queue in QUEUES, `${type}: bilinmeyen kuyruk`);
-      const jobId = route.jobId(payload, '0190a000-0000-7000-8000-0000000000ff');
+      const jobId = route.jobId(samples[type], '0190a000-0000-7000-8000-0000000000ff');
       assert.ok(!jobId.includes(':') && !/^[0-9]+$/.test(jobId), `${type}: jobId`);
       // İş gövdesi yalnız kimlik taşır.
-      for (const key of Object.keys(route.data(payload))) assert.doesNotMatch(key, FORBIDDEN_FIELD);
+      for (const key of Object.keys(route.data(samples[type]))) assert.doesNotMatch(key, FORBIDDEN_FIELD);
     }
   }
   assert.equal(ROUTES['email.queued'][0]?.priority?.(payload), 1);

@@ -198,6 +198,114 @@ export interface Database {
     sort_order: number;
     vocabulary_version: number;
   };
+  // Katalog yayın görünümleri (41 §4.1 katman 2). app_api yalnız bunları okur. int8 metin olarak gelir.
+  'catalog.v_published_region': { id: string; slug: string; name: string; lat: number; lon: number };
+  'catalog.v_published_place': {
+    id: string;
+    region_id: string;
+    category: string;
+    subtype: string;
+    name: string;
+    slug: string;
+    description: string | null;
+    lat: number;
+    lon: number;
+    district_name: string;
+    province_name: string;
+    pet_allowed: boolean | null;
+    pet_max_count: number | null;
+    pet_max_weight_kg: number | null;
+    pet_fee_kurus: string | null;
+    pet_fee_basis: string | null;
+    pet_notes: string | null;
+    pet_policy_observed_at: Date | null;
+    capacity_total: number | null;
+    water_body: string | null;
+    distance_to_water_m: number | null;
+    published_at: Date;
+    version: number;
+    license_type: string | null;
+    license_number: string | null;
+    license_verified_at: Date | null;
+  };
+  'catalog.v_published_unit': {
+    id: string;
+    place_id: string;
+    name: string;
+    unit_type: string;
+    capacity_adults: number;
+    capacity_children: number;
+    count: number;
+  };
+  'catalog.v_published_experience': {
+    id: string;
+    place_id: string;
+    name: string;
+    duration_min: number | null;
+    min_age: number | null;
+  };
+  'catalog.v_published_place_tag': { place_id: string; tag_code: string; sort_order: number };
+  'catalog.v_published_unit_tag': { unit_id: string; tag_code: string; sort_order: number };
+  'catalog.v_published_experience_tag': { experience_id: string; tag_code: string; sort_order: number };
+  'catalog.v_published_season': {
+    id: string;
+    place_id: string;
+    subject_type: string;
+    unit_id: string | null;
+    experience_id: string | null;
+    /** `date`: YYYY-MM-DD metni (aşağıdaki tür ayrıştırıcısı). */
+    starts_on: string;
+    ends_on: string;
+    recurring_yearly: boolean;
+    state: string;
+    observed_at: Date;
+  };
+  'catalog.v_current_price': {
+    id: string;
+    place_id: string;
+    subject_type: string;
+    unit_id: string | null;
+    experience_id: string | null;
+    /** 90 günü geçen gözlemde görünüm NULL döner (PLC-02 AC2). */
+    amount_kurus: string | null;
+    basis: string;
+    day_type: string;
+    valid_from: string;
+    valid_to: string;
+    min_nights: number | null;
+    observed_at: Date;
+    source: string;
+    age_days: number;
+    display_allowed: boolean;
+  };
+  // Yalnız worker'ın belge süresi süpürmesi (41 §4.1 katman 3). app_worker'a yalnız bu sütunlar açıktır;
+  // app_api bu tablolara hiç erişemez (veritabanı yetkisi; tip burada yalnız sorgu derlemesi içindir).
+  'catalog.license': {
+    id: string;
+    place_id: string;
+    verification_status: string;
+    superseded_at: Date | null;
+    expires_at: Date | null;
+    next_due_at: Date | null;
+    updated_at: Date;
+    version: number;
+  };
+  'catalog.place': {
+    id: string;
+    category: string;
+    status: string;
+    suspended_at: Date | null;
+    suspension_reason: string | null;
+    updated_at: Date;
+    version: number;
+  };
+  'catalog.freshness_task': {
+    place_id: string;
+    field: string;
+    subject_id: string | null;
+    due_at: Date;
+    hard_deadline_at: Date | null;
+  };
 }
 
 export type Db = Kysely<Database>;
@@ -207,6 +315,9 @@ const PROFILES = {
   api: { name: 'travel-api', statementMs: 5_000, idleTxMs: 10_000, max: 10 },
   worker: { name: 'travel-worker', statementMs: 60_000, idleTxMs: 60_000, max: 10 },
 } as const;
+
+// `date` sütunları takvim günüdür; JS Date'e çevrilirse sürecin saat dilimine göre kayar. Metin olarak kalır.
+pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
 
 export function createDatabase(connectionString: string, process: keyof typeof PROFILES = 'api'): { db: Db; pool: pg.Pool } {
   const p = PROFILES[process];

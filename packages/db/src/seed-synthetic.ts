@@ -1,0 +1,384 @@
+// Sentetik katalog fikstürü (41-data-model §18.4). Yalnız local, ci ve staging; üretimde çalışmaz.
+// Gerçek bir işletmeye benzemeyen, açıkça yapay veri:
+// - Ad `[TEST]` önekiyle, belge no `SYN-` önekiyle başlar; `is_synthetic = true`.
+// - İletişim kanalı eklenmez; fiyatlar piyasa izlenimi vermeyen yapay değerlerdir (111,00 TL katları).
+// - İlçe merkezleri yaklaşık; bölge sınırları kaba dikdörtgendir (operasyon ekibinin poligonu değildir).
+// Zamanlar yükleme anına göredir: tazelik durumları (taze, eski, gizli; 150. gün görevi) her yüklemede aynı görünür.
+// Betik idempotenttir: önceki sentetik tesisleri silip yeniden yazar; tek transaction'da çalışır.
+import { latLngToCell } from 'h3-js';
+import pg from 'pg';
+
+const ALLOWED_PROFILES = new Set(['local', 'ci', 'staging']);
+
+/** Sabit kimlikler: geliştirme bağlantıları yeniden yüklemeden sonra da çalışır. */
+const id = (n: number): string => `01900000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+export const SYNTHETIC_IDS = {
+  adminSubmitter: id(0xa01),
+  adminVerifier: id(0xa02),
+  districtSapanca: id(0xd01),
+  districtKartepe: id(0xd02),
+  districtDemirkoy: id(0xd03),
+  regionSapancaKartepe: id(0xe01),
+  regionIgneada: id(0xe02),
+  /** Yayında; taze, eski (45+) ve gizli (90+) fiyat; doğrulanmış belge. */
+  placeBungalow: id(0xf01),
+  /** Yayında; belgesi 160 günlük (150. gün görevi açılmalı); evcil hayvan politikası bilinmiyor. */
+  placeCamp: id(0xf02),
+  /** Yayında aktivite; belge gerekmez. */
+  placeAtv: id(0xf03),
+  /** Yayında yeme-içme. */
+  placeCafe: id(0xf04),
+  /** Yayında, İğneada bölgesinde doğa noktası. */
+  placeTrail: id(0xf05),
+  /** Yayında; açıklık gözlemi 120 günlük. */
+  placeGlamping: id(0xf06),
+  /** Taslak: hiçbir görünümde yok. */
+  placeDraft: id(0xf07),
+  unitBungalowLarge: id(0x1101),
+  unitBungalowSmall: id(0x1102),
+  unitCampPitch: id(0x1103),
+  unitGlampingTent: id(0x1104),
+  experienceAtv: id(0x1201),
+} as const;
+
+const S = SYNTHETIC_IDS;
+const ISSUER = 'https://idp.synthetic.invalid';
+const SOURCE_REF = 'synthetic-fixture';
+
+function box(minLon: number, minLat: number, maxLon: number, maxLat: number): string {
+  return `MULTIPOLYGON(((${minLon} ${minLat}, ${maxLon} ${minLat}, ${maxLon} ${maxLat}, ${minLon} ${maxLat}, ${minLon} ${minLat})))`;
+}
+
+function point(lat: number, lon: number): string {
+  return `POINT(${lon} ${lat})`;
+}
+
+/** H3 çözünürlük 8 hücresi, `bigint` saklama biçiminde (41 §6.2). */
+function cell(lat: number, lon: number): string {
+  return BigInt(`0x${latLngToCell(lat, lon, 8)}`).toString();
+}
+
+interface PlaceSeed {
+  id: string;
+  regionId: string;
+  districtId: string;
+  category: 'accommodation' | 'activity' | 'food' | 'poi';
+  subtype: string;
+  name: string;
+  slug: string;
+  description: string;
+  lat: number;
+  lon: number;
+  publish: boolean;
+  capacityTotal?: number;
+  pet?: { allowed: boolean; maxCount?: number; maxWeightKg?: number; feeKurus?: number; observedDaysAgo: number };
+  water?: { body: 'lake' | 'sea' | 'river'; distanceM: number };
+  tags: string[];
+  license?: { type: string; number: string; verifiedDaysAgo: number | null };
+}
+
+const PLACES: PlaceSeed[] = [
+  {
+    id: S.placeBungalow,
+    regionId: S.regionSapancaKartepe,
+    districtId: S.districtSapanca,
+    category: 'accommodation',
+    subtype: 'bungalow',
+    name: '[TEST] Göl Kenarı Bungalov',
+    slug: 'test-gol-kenari-bungalov',
+    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    lat: 40.688,
+    lon: 30.305,
+    publish: true,
+    capacityTotal: 16,
+    pet: { allowed: true, maxCount: 1, maxWeightKg: 15, feeKurus: 11_100, observedDaysAgo: 20 },
+    water: { body: 'lake', distanceM: 150 },
+    tags: ['lakeside', 'quiet', 'parking', 'pet_friendly'],
+    license: { type: 'tourism_operation', number: 'SYN-000001', verifiedDaysAgo: 10 },
+  },
+  {
+    id: S.placeCamp,
+    regionId: S.regionSapancaKartepe,
+    districtId: S.districtKartepe,
+    category: 'accommodation',
+    subtype: 'campsite',
+    name: '[TEST] Orman Kampı',
+    slug: 'test-orman-kampi',
+    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    lat: 40.68,
+    lon: 30.12,
+    publish: true,
+    capacityTotal: 80,
+    tags: ['forest', 'campfire', 'shower_wc', 'electricity', 'tent_pitch'],
+    license: { type: 'simple_accommodation', number: 'SYN-000002', verifiedDaysAgo: 160 },
+  },
+  {
+    id: S.placeAtv,
+    regionId: S.regionSapancaKartepe,
+    districtId: S.districtKartepe,
+    category: 'activity',
+    subtype: 'atv',
+    name: '[TEST] ATV Parkuru',
+    slug: 'test-atv-parkuru',
+    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    lat: 40.72,
+    lon: 30.1,
+    publish: true,
+    tags: ['atv', 'forest'],
+  },
+  {
+    id: S.placeCafe,
+    regionId: S.regionSapancaKartepe,
+    districtId: S.districtSapanca,
+    category: 'food',
+    subtype: 'cafe',
+    name: '[TEST] Göl Manzaralı Kafe',
+    slug: 'test-gol-manzarali-kafe',
+    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    lat: 40.6905,
+    lon: 30.27,
+    publish: true,
+    tags: ['lakeside'],
+  },
+  {
+    id: S.placeTrail,
+    regionId: S.regionIgneada,
+    districtId: S.districtDemirkoy,
+    category: 'poi',
+    subtype: 'trailhead',
+    name: '[TEST] Longoz Patikası',
+    slug: 'test-longoz-patikasi',
+    description: 'Sentetik test kaydıdır; gerçek bir yer tarifi değildir.',
+    lat: 41.87,
+    lon: 27.96,
+    publish: true,
+    tags: ['longoz', 'hiking', 'forest'],
+  },
+  {
+    id: S.placeGlamping,
+    regionId: S.regionIgneada,
+    districtId: S.districtDemirkoy,
+    category: 'accommodation',
+    subtype: 'glamping',
+    name: '[TEST] Deniz Kenarı Glamping',
+    slug: 'test-deniz-kenari-glamping',
+    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    lat: 41.885,
+    lon: 27.98,
+    publish: true,
+    capacityTotal: 12,
+    pet: { allowed: false, observedDaysAgo: 10 },
+    water: { body: 'sea', distanceM: 300 },
+    tags: ['seaside', 'romantic'],
+    license: { type: 'simple_accommodation', number: 'SYN-000003', verifiedDaysAgo: 30 },
+  },
+  {
+    id: S.placeDraft,
+    regionId: S.regionSapancaKartepe,
+    districtId: S.districtSapanca,
+    category: 'accommodation',
+    subtype: 'bungalow',
+    name: '[TEST] Taslak Bungalov',
+    slug: 'test-taslak-bungalov',
+    description: 'Sentetik test kaydıdır; yayımlanmamıştır.',
+    lat: 40.692,
+    lon: 30.28,
+    publish: false,
+    tags: ['lakeside'],
+    license: { type: 'tourism_operation', number: 'SYN-000004', verifiedDaysAgo: null },
+  },
+];
+
+export interface SeedOptions {
+  connectionString: string;
+  /** APP_PROFILE; üretim profili ve tanımsız profil reddedilir. */
+  profile: string | undefined;
+  log?: (line: string) => void;
+}
+
+export async function seedSynthetic(opts: SeedOptions): Promise<void> {
+  if (opts.profile === undefined || !ALLOWED_PROFILES.has(opts.profile)) {
+    throw new Error(`Sentetik fikstür yalnız local, ci ve staging profilinde yüklenir (APP_PROFILE=${opts.profile ?? 'tanımsız'})`);
+  }
+  const log = opts.log ?? ((line: string) => console.log(line));
+  const client = new pg.Client({ connectionString: opts.connectionString });
+  await client.connect();
+  const q = (text: string, values: unknown[] = []) => client.query(text, values);
+  const returningId = async (text: string, values: unknown[]): Promise<string> => {
+    const id = (await client.query<{ id: string }>(text, values)).rows[0]?.id;
+    if (!id) throw new Error('RETURNING id boş');
+    return id;
+  };
+  try {
+    await q('BEGIN');
+    await q("SET LOCAL lock_timeout = '5s'");
+
+    // Önceki sentetik veriyi sil. Belge tesise CASCADE ile bağlı değildir (geçmiş korunur); önce o silinir.
+    await q('DELETE FROM catalog.license WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
+    await q('DELETE FROM catalog.place WHERE is_synthetic');
+    await q('DELETE FROM media.media WHERE uploaded_by_admin_id = ANY($1::uuid[])', [[S.adminSubmitter, S.adminVerifier]]);
+
+    // Dört göz için iki ayrı sentetik yönetici. Sahte IdP adresi (.invalid) gerçek bir girişle eşleşemez.
+    await q(
+      `INSERT INTO identity.admin_user (id, idp_issuer, idp_subject, email, display_name) VALUES
+         ($1, $3, 'synthetic-submitter', 'submitter@synthetic.invalid', '[TEST] Giren'),
+         ($2, $3, 'synthetic-verifier', 'verifier@synthetic.invalid', '[TEST] Doğrulayan')
+       ON CONFLICT (id) DO NOTHING`,
+      [S.adminSubmitter, S.adminVerifier, ISSUER],
+    );
+
+    const districts = [
+      { id: S.districtSapanca, province: 'Sakarya', name: 'Sapanca', slug: 'sakarya-sapanca', lat: 40.6917, lon: 30.265 },
+      { id: S.districtKartepe, province: 'Kocaeli', name: 'Kartepe', slug: 'kocaeli-kartepe', lat: 40.751, lon: 30.03 },
+      { id: S.districtDemirkoy, province: 'Kırklareli', name: 'Demirköy', slug: 'kirklareli-demirkoy', lat: 41.8236, lon: 27.7642 },
+    ];
+    for (const d of districts) {
+      await q(
+        `INSERT INTO geo.district (id, province_name, district_name, slug, centroid, centroid_cell_id, source, source_ref)
+         VALUES ($1, $2, $3, $4, ext.ST_GeogFromText($5), $6, 'manual', $7)
+         ON CONFLICT (id) DO UPDATE SET centroid = EXCLUDED.centroid, centroid_cell_id = EXCLUDED.centroid_cell_id,
+           updated_at = now()`,
+        [d.id, d.province, d.name, d.slug, `SRID=4326;${point(d.lat, d.lon)}`, cell(d.lat, d.lon), SOURCE_REF],
+      );
+    }
+
+    const regions = [
+      { id: S.regionSapancaKartepe, slug: 'sapanca-kartepe', name: 'Sapanca–Kartepe', boundary: box(29.95, 40.55, 30.45, 40.85), lat: 40.7, lon: 30.2 },
+      { id: S.regionIgneada, slug: 'igneada', name: 'İğneada', boundary: box(27.6, 41.7, 28.1, 42.0), lat: 41.87, lon: 27.95 },
+    ];
+    for (const r of regions) {
+      // Fikstürde bölge etkin başlar; gerçek bölge seed'i gizli başlar (§18.3).
+      await q(
+        `INSERT INTO catalog.region (id, slug, name, status, boundary, centroid)
+         VALUES ($1, $2, $3, 'active', ext.ST_GeogFromText($4), ext.ST_GeogFromText($5))
+         ON CONFLICT (id) DO UPDATE SET status = 'active', boundary = EXCLUDED.boundary, centroid = EXCLUDED.centroid,
+           updated_at = now()`,
+        [r.id, r.slug, r.name, `SRID=4326;${r.boundary}`, `SRID=4326;${point(r.lat, r.lon)}`],
+      );
+    }
+
+    let evidence = 0;
+    for (const p of PLACES) {
+      await q(
+        `INSERT INTO catalog.place (id, region_id, district_id, category, subtype, name, slug, description, location,
+           pet_allowed, pet_max_count, pet_max_weight_kg, pet_fee_kurus, pet_fee_basis, pet_policy_observed_at,
+           capacity_total, water_body, distance_to_water_m, is_synthetic, created_by_admin_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ext.ST_GeogFromText($9),
+           $10, $11, $12, $13, $14, now() - make_interval(days => $15), $16, $17, $18, true, $19)`,
+        [
+          p.id, p.regionId, p.districtId, p.category, p.subtype, p.name, p.slug, p.description,
+          `SRID=4326;${point(p.lat, p.lon)}`,
+          p.pet?.allowed ?? null, p.pet?.maxCount ?? null, p.pet?.maxWeightKg ?? null, p.pet?.feeKurus ?? null,
+          p.pet?.feeKurus === undefined ? null : 'per_pet_night', p.pet === undefined ? null : p.pet.observedDaysAgo,
+          p.capacityTotal ?? null, p.water?.body ?? null, p.water?.distanceM ?? null, S.adminSubmitter,
+        ],
+      );
+      for (const tag of p.tags) {
+        await q(
+          `INSERT INTO catalog.place_tag (place_id, tag_code, value, source, observed_at, observed_by_admin_id)
+           VALUES ($1, $2, true, 'onsite', now() - interval '10 days', $3)`,
+          [p.id, tag, S.adminSubmitter],
+        );
+      }
+      if (p.license) {
+        const licenseId = await returningId(
+          `INSERT INTO catalog.license (place_id, license_type, license_number, license_number_normalized, holder_name,
+             submitted_by_admin_id)
+           VALUES ($1, $2, $3, $3, '[TEST] Sentetik İşletme', $4) RETURNING id`,
+          [p.id, p.license.type, p.license.number, S.adminSubmitter],
+        );
+        if (p.license.verifiedDaysAgo !== null) {
+          // Kanıt dosyası nesne deposunda yoktur; kayıt yalnız kısıtları karşılamak içindir (özel önek).
+          evidence += 1;
+          const mediaId = await returningId(
+            `INSERT INTO media.media (kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes)
+             VALUES ('license_evidence', $1, $2, $3, 'image/png', 'png', 1024) RETURNING id`,
+            [`quarantine/synthetic/evidence-${evidence}`, S.adminSubmitter, p.id],
+          );
+          await q(
+            `UPDATE media.media SET state = 'clean', final_key = $2, final_prefix = 'private', sniffed_mime = 'image/png',
+               exif_stripped = true, scanned_at = now(), processed_at = now(), width = 1, height = 1
+             WHERE id = $1`,
+            [mediaId, `private/synthetic/evidence-${evidence}.png`],
+          );
+          await q(
+            `UPDATE catalog.license SET verification_status = 'verified', verified_by_admin_id = $2, evidence_media_id = $3,
+               title_match = 'exact', verified_at = now() - make_interval(days => $4),
+               query_performed_at = now() - make_interval(days => $4)
+             WHERE id = $1`,
+            [licenseId, S.adminVerifier, mediaId, p.license.verifiedDaysAgo],
+          );
+        }
+      }
+      if (p.publish) {
+        // Geçiş kuralı: draft → in_review → published (41 §4.6). Belge kuralı commit anında denetlenir.
+        await q("UPDATE catalog.place SET status = 'in_review' WHERE id = $1", [p.id]);
+        await q("UPDATE catalog.place SET status = 'published', published_at = now() - interval '5 days' WHERE id = $1", [p.id]);
+      }
+    }
+
+    const units = [
+      { id: S.unitBungalowLarge, place: S.placeBungalow, name: '[TEST] 4 kişilik bungalov', type: 'bungalow', adults: 4, children: 1, count: 3, tags: ['fireplace', 'hot_tub', 'kitchen'] },
+      { id: S.unitBungalowSmall, place: S.placeBungalow, name: '[TEST] 2 kişilik bungalov', type: 'bungalow', adults: 2, children: 0, count: 2, tags: ['fireplace'] },
+      { id: S.unitCampPitch, place: S.placeCamp, name: '[TEST] Çadır alanı', type: 'tent_pitch', adults: 4, children: 2, count: 20, tags: ['electricity'] },
+      { id: S.unitGlampingTent, place: S.placeGlamping, name: '[TEST] Glamping çadırı', type: 'glamping_tent', adults: 2, children: 1, count: 6, tags: [] },
+    ];
+    for (const u of units) {
+      await q(
+        `INSERT INTO catalog.unit (id, place_id, name, unit_type, capacity_adults, capacity_children, count)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [u.id, u.place, u.name, u.type, u.adults, u.children, u.count],
+      );
+      for (const tag of u.tags) {
+        await q(
+          `INSERT INTO catalog.unit_tag (unit_id, tag_code, value, source, observed_at, observed_by_admin_id)
+           VALUES ($1, $2, true, 'onsite', now() - interval '10 days', $3)`,
+          [u.id, tag, S.adminSubmitter],
+        );
+      }
+    }
+
+    await q(
+      `INSERT INTO catalog.experience (id, place_id, name, description, duration_min, min_age)
+       VALUES ($1, $2, '[TEST] 1 saatlik ATV turu', 'Sentetik test kaydıdır.', 60, 16)`,
+      [S.experienceAtv, S.placeAtv],
+    );
+
+    // Fiyat gözlemleri: 10 gün (taze), 50 gün (güncel olmayabilir), 100 gün (gizli) (PLC-02 AC2).
+    const prices: { subject: 'unit' | 'experience'; subjectId: string; place: string; amount: number; basis: string; dayType: string; days: number }[] = [
+      { subject: 'unit', subjectId: S.unitBungalowLarge, place: S.placeBungalow, amount: 333_300, basis: 'per_unit_night', dayType: 'weekday', days: 10 },
+      { subject: 'unit', subjectId: S.unitBungalowLarge, place: S.placeBungalow, amount: 444_400, basis: 'per_unit_night', dayType: 'weekend', days: 50 },
+      { subject: 'unit', subjectId: S.unitBungalowSmall, place: S.placeBungalow, amount: 222_200, basis: 'per_unit_night', dayType: 'any', days: 100 },
+      { subject: 'unit', subjectId: S.unitCampPitch, place: S.placeCamp, amount: 44_400, basis: 'per_unit_night', dayType: 'any', days: 5 },
+      { subject: 'unit', subjectId: S.unitGlampingTent, place: S.placeGlamping, amount: 666_600, basis: 'per_unit_night', dayType: 'weekend', days: 20 },
+      { subject: 'experience', subjectId: S.experienceAtv, place: S.placeAtv, amount: 55_500, basis: 'per_person', dayType: 'any', days: 7 },
+    ];
+    for (const p of prices) {
+      await q(
+        `INSERT INTO catalog.price_observation (subject_type, unit_id, experience_id, root_place_id, amount_kurus, basis, day_type,
+           valid_from, valid_to, observed_at, source, observed_by_admin_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, current_date - 120, current_date + 240, now() - make_interval(days => $8), 'onsite', $9)`,
+        [p.subject, p.subject === 'unit' ? p.subjectId : null, p.subject === 'experience' ? p.subjectId : null, p.place,
+          p.amount, p.basis, p.dayType, p.days, S.adminSubmitter],
+      );
+    }
+
+    // Açıklık: bungalov taze (30 gün), glamping eski (120 gün → "açıklık doğrulanmadı"); kampta gözlem yok.
+    await q(
+      `INSERT INTO catalog.season (subject_type, place_id, root_place_id, starts_on, ends_on, recurring_yearly, state,
+         observed_at, source, observed_by_admin_id) VALUES
+         ('place', $1, $1, DATE '2026-01-01', DATE '2026-12-31', true, 'open', now() - interval '30 days', 'phone', $3),
+         ('place', $2, $2, DATE '2026-05-01', DATE '2026-10-31', true, 'open', now() - interval '120 days', 'phone', $3)`,
+      [S.placeBungalow, S.placeGlamping, S.adminSubmitter],
+    );
+
+    await q('COMMIT');
+    log(`sentetik fikstür yüklendi: ${PLACES.length} tesis, ${units.length} ünite, ${prices.length} fiyat gözlemi`);
+  } catch (err) {
+    await q('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end();
+  }
+}

@@ -1279,6 +1279,12 @@ Misafir birleştirmesinden sonra kaynak üyenin oturumları iptal edilir. Kişin
 
 #### 3.2 `catalog`
 
+- **Uygulama notu (11.12.2026, `0006_catalog_core.sql`):** Bu bölümdeki tablolar `region`, `subtype`, `place`, `license`, `unit`, `experience`, etiket bağları, `price_observation`, `season`, `contact_channel`, `place_media` ve `freshness_task` olarak kuruldu. Bağımlı `identity.admin_user`, `media.media` ve `geo.district` de bu migration'da. Tanımdan sapmalar:
+  - `catalog.place.name_search` sütunu ve trigram indeksi yok. Türkçe katlama, ayrı fonksiyon yerine yerleşik `translate`/`lower` ile `geo.district.name_search` üretilmiş sütununda yapılır. Sebep: üretilmiş sütundaki özel fonksiyon her yazan rolün `EXECUTE` yetkisini ister. Tesis adıyla arama gelince yeniden değerlendirilecek.
+  - `catalog.place_media` tablosuna `alt_text` ve `credit` eklendi (43-api `Media` şeması bu alanları istiyor).
+  - `catalog.subtype` başlangıç listesi taslaktır (konaklama 7, aktivite 6, yeme-içme 3, doğa noktası 5); admin paneliyle birlikte gözden geçirilecek.
+  - `identity.admin_user` satırı silinemez ve tablo `TRUNCATE` edilemez (tetikleyici); kayıtlar denetim ve dört göz için kalıcıdır.
+
 ##### `catalog.region` (PRD: Region)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
@@ -2873,6 +2879,14 @@ WHERE p.status = 'published'
 2. Her satır için aynı transaction'da: tesis `published` ise `status = 'suspended'`, `suspension_reason = 'license_expired'`; belge `verification_status = 'expired'`; `platform.outbox`'a `license.expired` ve `place.unpublished`; `platform.audit_log`'a `actor_kind = 'worker'`.
 3. 150. gün için ayrı adım: `next_due_at <= now()` ve açık görev yoksa `catalog.freshness_task` (`field = 'license'`) açılır; `license.expiring` olayı.
 
+- **Uygulama notu (11.12.2026, `0006_catalog_core.sql`):**
+  - Katman 1: tetikleyici fonksiyonu kontrolü kendi içinde yapar (ayrı `assert_place_publishable` fonksiyonu yok). Sebep: tetikleyiciden çağrılan fonksiyon çağıran rolün `EXECUTE` yetkisini ister; worker'a ek fonksiyon yetkisi açmamak için mantık tek yerde tutuldu. Ret kodu `23514`, kısıt adı `place_publishable_license_ck`.
+  - Durum geçişleri `platform.state_transition_rule` tablosundan okunur (`platform.enforce_transition()` tetikleyicisi). Tetikleyici INSERT'te ilk durumu da zorlar: tesis `draft`, belge `unverified`, medya `pending` başlar.
+  - Katman 2: `v_current_price` 90 gün ve üstü gözlemde `amount_kurus` değerini `NULL` döndürür. Eski tutar api rolüne hiç ulaşmaz; eşleme katmanı da aynı kuralı ayrıca uygular.
+  - Katman 3: `license-expiry` işi saatin 5. dakikasında çalışır (`Europe/Istanbul`). Belge sürümü başına tek görev açılır: kapatılmış görev saatlik yeniden açılmaz. Askıdaki tesisin belgesi süresi geçerse yalnız belge `expired` olur; tesis olayı yazılmaz. Uygulama: `apps/api/src/modules/catalog/license-expiry.handler.ts`.
+  - Testler: belgesiz yayının commit anında reddi, aynı transaction'da doğrulanan belgeyle yayın, yayındaki belgenin geçersiz kılınamaması, dört göz, ilk durum, geçiş tablosu, 180 gün hesabı, süresi geçen belgenin iş çalışmadan görünümden düşmesi (`packages/db/test/migrations.int.test.ts`); süpürmenin durum, olay, denetim, görev ve tekrar çalıştırma sonuçları (`apps/api/test/license-expiry.int.test.ts`).
+  - Bütünlük sorgusu ve alarm (aşağıdaki metrik) henüz yok; gözlemlenebilirlik dilimiyle gelir.
+
 **Sürekli koruma metriği:** "Belge no'su doğrulanmamış yayınlanmış konaklama sayısı: 0" (PRD §13). Saatlik bütünlük sorgusu, görünüm dışında kalan ama `status = 'published'` olan konaklama sayısını ölçer; 0 değilse alarm (LOG-01).
 
 #### 4.2 `approved_by <> submitted_by` (dört göz)
@@ -4266,7 +4280,12 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
     - iki rolün ayrıcalıksız olduğu ve birbirine `SET ROLE` yapamadığı;
     - `app_api` ile `notifications.email_outbox` ve `platform.outbox` okumanın reddedildiği;
     - `app_worker` ile `identity` tablolarının okunamadığı ve `email_outbox`'tan silinemediği.
-  - `app_worker`'ın `catalog`, `identity` ve admin tablolarına erişimi yok; bölüm yönetimi fonksiyonları ilgili işler yazılınca eklenecek.
+  - `app_worker`'ın `identity` ve admin tablolarına erişimi yok; bölüm yönetimi fonksiyonları ilgili işler yazılınca eklenecek.
+- **Uygulama notu (11.12.2026, CAT-01 + PLC-02, migration `0006_catalog_core`):**
+  - `app_api` katalogda yalnız yayın görünümlerini okur: `v_published_region`, `v_published_place`, `v_published_unit`, `v_published_experience`, üç etiket görünümü, `v_published_season`, `v_current_price`. `v_published_contact` ve `v_published_media` görünümleri oluşturuldu ama bu dilimde açılmadı (PLC-03, ADM-03). `geo` ve `media` şemalarında api ve worker'ın yetkisi yok.
+  - `app_worker` belge süresi süpürmesi için yalnız şu sütunları kullanır: `catalog.license` (id, place_id, verification_status, superseded_at, expires_at, next_due_at, version okuma; verification_status, updated_at, version yazma), `catalog.place` (id, category, status, version okuma; status, suspended_at, suspension_reason, updated_at, version yazma), `catalog.freshness_task` (görev ekleme), `platform.state_transition_rule` (okuma), `platform.outbox` (INSERT; olayı aynı transaction'da yazar). Belge sahibi, kanıt, fiyat ve iletişim okunamaz.
+  - İki rol de `catalog.synthetic_place_count()` fonksiyonunu çalıştırabilir (§18.4 üretim koruması). Diğer `catalog`, `identity`, `geo`, `media` fonksiyonlarında `PUBLIC` `EXECUTE` kaldırıldı.
+  - Testte doğrulananlar: güncel yetki envanteri; api'nin `catalog.place`, `catalog.license`, `catalog.price_observation`, `catalog.unit`, `identity.admin_user`, `media.media`, `geo.district` tablolarını ve `v_published_contact` görünümünü okuyamadığı; görünümlerde `holder_name` ve `evidence_media_id` sütununun olmadığı; worker'ın `holder_name`, tesis adı ve fiyatı okuyamadığı, belge numarasını değiştiremediği, görevi `done` durumunda ekleyemediği.
 
 ### Açık soru
 
@@ -4414,6 +4433,11 @@ places:
           source: onsite, observed_at: "<fikstür yükleme anı - 10 gün>" }
     tags: { lakeside: true, pet_friendly: false, fireplace: null }   # null = bilinmiyor (satır yok)
 ```
+
+- **Uygulama notu (11.12.2026):**
+  - Fikstür kodda: `packages/db/src/seed-synthetic.ts`, komut `pnpm db:seed` (`migrate seed-synthetic`). Yalnız `APP_PROFILE` `local`, `ci` ya da `staging` iken çalışır; önce eski sentetik veriyi siler, tek transaction'da yeniden yükler (idempotent). İçerik: iki admin, üç ilçe (H3 hücreleri `h3-js` ile), iki bölge, yedi tesis (biri taslak), dört ünite, bir deneyim, altı fiyat gözlemi. Tazelik kurallarını sınamak için gözlem yaşları 5–100 gün, belge yaşları 10–160 gün arasına yayılır.
+  - Kanıt medyası kaydı yalnız kısıtları karşılar; nesne deposunda dosya yoktur (`private/synthetic/...`). Sahte admin kimliği `https://idp.synthetic.invalid` ile işaretlidir.
+  - Üretim koruması: sayım, migrator sahipli `catalog.synthetic_place_count()` (SECURITY DEFINER) ile yapılır; uygulama rolü temel tabloyu okumadan sayar. Api ve worker `prod` profilinde sayı sıfırdan büyükse başlamaz (`apps/api/src/platform/synthetic-guard.ts`). Üretimde `is_synthetic = true` satırı reddeden trigger henüz yok (üretim kurulumu dilimiyle gelir).
 
 ### Açık soru
 

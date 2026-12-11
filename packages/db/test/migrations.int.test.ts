@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { loadMigrations, Migrator } from '../src/migrator.ts';
+import { SYNTHETIC_IDS as S, seedSynthetic } from '../src/seed-synthetic.ts';
 
 const migratorUrl = process.env.DATABASE_URL_MIGRATOR_TEST ?? '';
 const apiUrl = process.env.DATABASE_URL_API_TEST ?? '';
@@ -143,7 +144,19 @@ test('platform: idempotency anahtarı biçimi ve 25 saat sınırı veritabanınd
 // Rol sınırı (40 §8.7, 41 §16): istemci API'sinin rolü admin nesnelerine hiçbir yoldan ulaşamaz.
 // Yetki envanteri tam eşitlikle kilitlidir: yeni bir yetki bu listeye bilerek eklenmeden test düşer.
 const APP_API_PRIVILEGES = [
+  // Katalog: yalnız yayın görünümleri (41 §4.1). İletişim ve fotoğraf görünümleri bu dilimde açılmadı.
+  'catalog.v_current_price:SELECT',
+  'catalog.v_published_experience:SELECT',
+  'catalog.v_published_experience_tag:SELECT',
+  'catalog.v_published_place:SELECT',
+  'catalog.v_published_place_tag:SELECT',
+  'catalog.v_published_region:SELECT',
+  'catalog.v_published_season:SELECT',
   'catalog.v_published_tag:SELECT',
+  'catalog.v_published_unit:SELECT',
+  'catalog.v_published_unit_tag:SELECT',
+  // Üretim koruması (41 §18.4): sayımı tabloya erişmeden okur.
+  'function:catalog.synthetic_place_count():EXECUTE',
   'identity.app_user:INSERT',
   'identity.app_user:SELECT',
   'identity.app_user:UPDATE',
@@ -178,15 +191,47 @@ const APP_API_PRIVILEGES = [
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
+  // Belge süresi süpürmesi (41 §4.1 katman 3): yalnız gereken sütunlar; belge sahibi ve kanıt okunamaz.
+  'catalog.freshness_task(due_at):INSERT',
+  'catalog.freshness_task(field):INSERT',
+  'catalog.freshness_task(field):SELECT',
+  'catalog.freshness_task(hard_deadline_at):INSERT',
+  'catalog.freshness_task(place_id):INSERT',
+  'catalog.freshness_task(place_id):SELECT',
+  'catalog.freshness_task(subject_id):INSERT',
+  'catalog.freshness_task(subject_id):SELECT',
+  'catalog.license(expires_at):SELECT',
+  'catalog.license(id):SELECT',
+  'catalog.license(next_due_at):SELECT',
+  'catalog.license(place_id):SELECT',
+  'catalog.license(superseded_at):SELECT',
+  'catalog.license(updated_at):UPDATE',
+  'catalog.license(verification_status):SELECT',
+  'catalog.license(verification_status):UPDATE',
+  'catalog.license(version):SELECT',
+  'catalog.license(version):UPDATE',
+  'catalog.place(category):SELECT',
+  'catalog.place(id):SELECT',
+  'catalog.place(status):SELECT',
+  'catalog.place(status):UPDATE',
+  'catalog.place(suspended_at):UPDATE',
+  'catalog.place(suspension_reason):UPDATE',
+  'catalog.place(updated_at):UPDATE',
+  'catalog.place(version):SELECT',
+  'catalog.place(version):UPDATE',
+  'function:catalog.synthetic_place_count():EXECUTE',
   'notifications.email_outbox:SELECT',
   'notifications.email_outbox:UPDATE',
   'notifications.email_suppression:SELECT',
   'platform.audit_log:INSERT',
+  'platform.outbox:INSERT',
   'platform.outbox:SELECT',
   'platform.outbox:UPDATE',
   'platform.processed_event:INSERT',
   'platform.processed_event:SELECT',
   'platform.security_event:INSERT',
+  'platform.state_transition_rule:SELECT',
+  'schema:catalog:USAGE',
   'schema:ext:USAGE',
   'schema:notifications:USAGE',
   'schema:platform:USAGE',
@@ -213,19 +258,20 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media')
       ORDER BY 1`,
   );
-  return rows.map((r) => r.line);
+  // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
+  return rows.map((r) => r.line).sort();
 }
 
 test('uygulama rollerinin yetki envanteri beklenenle birebir aynı; admin nesnesine yetki yok', async () => {
   const api = await privileges('app_api');
   assert.deepEqual(api.filter((l) => /admin|backoffice/i.test(l)), [], 'app_api admin nesnesine yetki almış');
-  assert.deepEqual(api, APP_API_PRIVILEGES);
+  assert.deepEqual(api, [...APP_API_PRIVILEGES].sort());
   const worker = await privileges('app_worker');
   assert.deepEqual(worker.filter((l) => /admin|backoffice/i.test(l)), [], 'app_worker admin nesnesine yetki almış');
-  assert.deepEqual(worker, APP_WORKER_PRIVILEGES);
+  assert.deepEqual(worker, [...APP_WORKER_PRIVILEGES].sort());
 });
 
 test('uygulama rolleri ayrıcalıksız giriş rolleri; başka role geçemez', async () => {
@@ -326,6 +372,264 @@ test('identity: oturum yalnız kullanıcı ya da misafir türünde; admin oturum
     // Rıza satırı silinemez; test kullanıcısı silinince kayıt çok biçimli olduğundan kalır (test veritabanı).
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${uid}'`);
   }
+});
+
+// --- Katalog (41 §3.2, §4.1, §4.6; İL-01, PLC-02) ---
+
+/** Kısıt adıyla eşleşir: tetikleyicinin RAISE'i adı iletide değil `constraint` alanında taşır (API 422 eşlemesi bunu kullanır). */
+const violates = (name: string) => (err: unknown) => {
+  const e = err as { constraint?: string; message?: string };
+  return e.constraint === name || (e.message ?? '').includes(`"${name}"`);
+};
+
+const seed = () => seedSynthetic({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+let slugSeq = 0;
+
+/** Sahip rolle tek bağlantı; BEGIN/COMMIT testte açıkça yazılır (ertelenmiş kısıt commit anında çalışır). */
+async function withOwner<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: migratorUrl });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+    await client.end();
+  }
+}
+
+/** Taslak test tesisi (sentetik: bir sonraki fikstür yüklemesi siler). */
+async function insertPlace(c: pg.Client, category = 'accommodation', subtype = 'bungalow', point = 'POINT(30.2 40.7)'): Promise<string> {
+  slugSeq += 1;
+  const r = await c.query<{ id: string }>(
+    `INSERT INTO catalog.place (region_id, district_id, category, subtype, name, slug, location, is_synthetic, created_by_admin_id)
+     VALUES ($1, $2, $3, $4, '[TEST] DB testi', $5, ext.ST_GeogFromText($6), true, $7) RETURNING id`,
+    [S.regionSapancaKartepe, S.districtSapanca, category, subtype, `test-db-${Date.now().toString(36)}-${slugSeq}`, `SRID=4326;${point}`, S.adminSubmitter],
+  );
+  return r.rows[0]?.id as string;
+}
+
+/** Doğrulanmış belge: dört göz, kanıt, sorgu anı. `verifiedAt` SQL ifadesi. */
+async function insertVerifiedLicense(c: pg.Client, placeId: string, verifiedAt = 'now()'): Promise<string> {
+  slugSeq += 1;
+  const media = await c.query<{ id: string }>(
+    `INSERT INTO media.media (kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes)
+     VALUES ('license_evidence', $1, $2, $3, 'image/png', 'png', 10) RETURNING id`,
+    [`quarantine/dbtest/ev-${slugSeq}-${Date.now().toString(36)}`, S.adminSubmitter, placeId],
+  );
+  const mediaId = media.rows[0]?.id as string;
+  await c.query(
+    `UPDATE media.media SET state = 'clean', final_key = $2, final_prefix = 'private', sniffed_mime = 'image/png', exif_stripped = true
+     WHERE id = $1`,
+    [mediaId, `private/dbtest/ev-${mediaId}.png`],
+  );
+  const lic = await c.query<{ id: string }>(
+    `INSERT INTO catalog.license (place_id, license_type, license_number, license_number_normalized, holder_name, submitted_by_admin_id)
+     VALUES ($1, 'tourism_operation', $2, $2, '[TEST] Sahip', $3) RETURNING id`,
+    [placeId, `SYN-DB-${slugSeq}-${Date.now().toString(36).toUpperCase()}`, S.adminSubmitter],
+  );
+  const licenseId = lic.rows[0]?.id as string;
+  await c.query(
+    `UPDATE catalog.license SET verification_status = 'verified', verified_by_admin_id = $2, evidence_media_id = $3,
+       title_match = 'exact', verified_at = ${verifiedAt}, query_performed_at = now()
+     WHERE id = $1`,
+    [licenseId, S.adminVerifier, mediaId],
+  );
+  return licenseId;
+}
+
+async function publish(c: pg.Client, placeId: string): Promise<void> {
+  await c.query("UPDATE catalog.place SET status = 'in_review' WHERE id = $1", [placeId]);
+  await c.query("UPDATE catalog.place SET status = 'published', published_at = now() WHERE id = $1", [placeId]);
+}
+
+const visibleToApi = async (placeId: string) =>
+  (await query(apiUrl, `SELECT 1 FROM catalog.v_published_place WHERE id = '${placeId}'`)).length === 1;
+
+test('sentetik fikstür: yalnız local/ci/staging; idempotent; taslak görünmez (41 §18.4)', async () => {
+  await assert.rejects(seedSynthetic({ connectionString: migratorUrl, profile: 'prod' }), /yalnız local, ci ve staging/);
+  await assert.rejects(seedSynthetic({ connectionString: migratorUrl, profile: undefined }), /tanımsız/);
+  await seed();
+  await seed();
+  const places = await query<{ n: string }>(apiUrl, 'SELECT count(*)::text AS n FROM catalog.v_published_place');
+  assert.equal(places[0]?.n, '6');
+  const synthetic = await query<{ n: string }>(apiUrl, 'SELECT catalog.synthetic_place_count()::text AS n');
+  assert.equal(synthetic[0]?.n, '7');
+  assert.equal(await visibleToApi(S.placeDraft), false);
+});
+
+test('İL-01 katman 1: belgesiz konaklama yayımlanamaz; belge aynı transaction\'da doğrulanırsa yayımlanır', async () => {
+  await withOwner(async (c) => {
+    await c.query('BEGIN');
+    const bare = await insertPlace(c);
+    await publish(c, bare);
+    // Ertelenmiş kısıt: hata satırda değil commit anında.
+    await assert.rejects(c.query('COMMIT'), violates('place_publishable_license_ck'));
+
+    await c.query('BEGIN');
+    const place = await insertPlace(c);
+    const license = await insertVerifiedLicense(c, place);
+    await publish(c, place);
+    await c.query('COMMIT');
+    assert.equal(await visibleToApi(place), true);
+    // Belge yayındayken geçersiz kılınamaz; önce tesis askıya alınır.
+    await c.query('BEGIN');
+    await c.query("UPDATE catalog.license SET verification_status = 'invalid', invalid_reason = 'test' WHERE id = $1", [license]);
+    await assert.rejects(c.query('COMMIT'), violates('place_publishable_license_ck'));
+    await c.query('BEGIN');
+    await c.query("UPDATE catalog.place SET status = 'suspended', suspended_at = now(), suspension_reason = 'ops' WHERE id = $1", [place]);
+    await c.query("UPDATE catalog.license SET verification_status = 'invalid', invalid_reason = 'test' WHERE id = $1", [license]);
+    await c.query('COMMIT');
+    assert.equal(await visibleToApi(place), false);
+
+    // Aktivite belge gerektirmez.
+    await c.query('BEGIN');
+    const activity = await insertPlace(c, 'activity', 'atv');
+    await publish(c, activity);
+    await c.query('COMMIT');
+    assert.equal(await visibleToApi(activity), true);
+  });
+});
+
+test('İL-01 kısıtları: dört göz, ilk durum, geçiş kuralı, 180 gün tetikleyiciyle hesaplanır', async () => {
+  await withOwner(async (c) => {
+    await c.query('BEGIN');
+    const place = await insertPlace(c);
+    const license = await insertVerifiedLicense(c, place);
+    await publish(c, place);
+    await c.query('COMMIT');
+    // Belgeyi giren doğrulayamaz (BUS-01).
+    await assert.rejects(
+      c.query('UPDATE catalog.license SET verified_by_admin_id = submitted_by_admin_id WHERE id = $1', [license]),
+      violates('license_four_eyes_ck'),
+    );
+    // Belge doğrulanmış başlayamaz; tesis taslak dışında başlayamaz.
+    await assert.rejects(
+      c.query(
+        `INSERT INTO catalog.license (place_id, license_type, license_number, license_number_normalized, holder_name,
+           submitted_by_admin_id, verification_status) VALUES ($1, 'other', 'X1', 'X1', 'x', $2, 'verified')`,
+        [place, S.adminSubmitter],
+      ),
+      violates('license_initial_state_ck'),
+    );
+    // Geçiş tablosunda olmayan geçiş (published → draft).
+    await assert.rejects(c.query("UPDATE catalog.place SET status = 'draft' WHERE id = $1", [place]), violates('place_transition_ck'));
+    // Son tarih elle uzatılamaz: tetikleyici doğrulama anından yeniden hesaplar.
+    await c.query("UPDATE catalog.license SET expires_at = now() + interval '10 years' WHERE id = $1", [license]);
+    const r = await c.query<{ ok: boolean }>(
+      `SELECT expires_at = verified_at + interval '180 days' AND next_due_at = verified_at + interval '150 days' AS ok
+         FROM catalog.license WHERE id = $1`,
+      [license],
+    );
+    assert.equal(r.rows[0]?.ok, true);
+    // Bir tesisin tek güncel belgesi olur.
+    await assert.rejects(
+      c.query(
+        `INSERT INTO catalog.license (place_id, license_type, license_number, license_number_normalized, holder_name, submitted_by_admin_id)
+         VALUES ($1, 'other', 'X2', 'X2', 'x', $2)`,
+        [place, S.adminSubmitter],
+      ),
+      violates('license_current_uq'),
+    );
+  });
+});
+
+test('İL-01 katman 2: süresi geçen belgeli tesis, süpürme işi çalışmadan görünümden düşer', async () => {
+  const place = await withOwner(async (c) => {
+    await c.query('BEGIN');
+    const id = await insertPlace(c);
+    // Belge 2 saniye sonra 180. gününü dolduracak biçimde doğrulanmış.
+    await insertVerifiedLicense(c, id, "now() - interval '180 days' + interval '2 seconds'");
+    await publish(c, id);
+    await c.query(
+      `INSERT INTO catalog.unit (place_id, name, unit_type, capacity_adults) VALUES ($1, '[TEST] ünite', 'bungalow', 2)`,
+      [id],
+    );
+    await c.query('COMMIT');
+    return id;
+  });
+  assert.equal(await visibleToApi(place), true);
+  await new Promise((r) => setTimeout(r, 2_500));
+  assert.equal(await visibleToApi(place), false);
+  const units = await query(apiUrl, `SELECT 1 FROM catalog.v_published_unit WHERE place_id = '${place}'`);
+  assert.equal(units.length, 0);
+  // Durum hâlâ "published": görünüm, worker kesintisinde de kuralı uygular.
+  const status = await query<{ status: string }>(migratorUrl, `SELECT status FROM catalog.place WHERE id = '${place}'`);
+  assert.equal(status[0]?.status, 'published');
+});
+
+test('katalog rol sınırı: api temel tabloyu, belge sahibini, admin ve medya tablosunu okuyamaz; worker yalnız izinli sütun', async () => {
+  for (const table of ['catalog.place', 'catalog.license', 'catalog.price_observation', 'catalog.unit', 'identity.admin_user', 'media.media', 'geo.district']) {
+    await assert.rejects(query(apiUrl, `SELECT * FROM ${table} LIMIT 1`), /permission denied/, table);
+  }
+  // Görünümde belge sahibi, kanıt ve admin kimliği sütunu yok (API-02).
+  await assert.rejects(query(apiUrl, 'SELECT holder_name FROM catalog.v_published_place'), /does not exist/);
+  await assert.rejects(query(apiUrl, 'SELECT evidence_media_id FROM catalog.v_published_place'), /does not exist/);
+  // İletişim görünümü PLC-03'e kadar kapalı.
+  await assert.rejects(query(apiUrl, 'SELECT * FROM catalog.v_published_contact'), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT holder_name FROM catalog.license'), /permission denied/);
+  await assert.rejects(query(workerUrl, "UPDATE catalog.license SET license_number = 'x'"), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT name FROM catalog.place'), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM catalog.price_observation'), /permission denied/);
+  await assert.rejects(
+    query(workerUrl, `INSERT INTO catalog.freshness_task (place_id, field, due_at, status) VALUES ('${S.placeCamp}', 'license', now(), 'done')`),
+    /permission denied/,
+  );
+  await assert.rejects(query(workerUrl, 'SELECT * FROM identity.admin_user'), /permission denied/);
+});
+
+test('katalog veri kısıtları: konum bölgede, ünite yalnız konaklamada, fiyat konusu tek, 90+ gün tutar görünmez', async () => {
+  await withOwner(async (c) => {
+    await assert.rejects(insertPlace(c, 'accommodation', 'bungalow', 'POINT(27.9 41.8)'), violates('place_location_in_region_ck'));
+    await assert.rejects(insertPlace(c, 'activity', 'bungalow'), violates('place_subtype_fk'));
+    await assert.rejects(
+      c.query(`INSERT INTO catalog.unit (place_id, name, unit_type, capacity_adults) VALUES ($1, 'x', 'bungalow', 2)`, [S.placeAtv]),
+      violates('unit_place_fk'),
+    );
+    await assert.rejects(
+      c.query(
+        `INSERT INTO catalog.price_observation (subject_type, unit_id, experience_id, root_place_id, amount_kurus, basis,
+           valid_from, valid_to, observed_at, source, observed_by_admin_id)
+         VALUES ('unit', $1, $2, $3, 100, 'per_unit_night', current_date, current_date, now(), 'phone', $4)`,
+        [S.unitBungalowLarge, S.experienceAtv, S.placeBungalow, S.adminSubmitter],
+      ),
+      violates('price_observation_subject_ck'),
+    );
+    await assert.rejects(
+      c.query(
+        `INSERT INTO catalog.price_observation (subject_type, experience_id, root_place_id, amount_kurus, basis,
+           valid_from, valid_to, observed_at, source, observed_by_admin_id)
+         VALUES ('experience', $1, $2, 100, 'per_unit_night', current_date, current_date, now(), 'phone', $3)`,
+        [S.experienceAtv, S.placeAtv, S.adminSubmitter],
+      ),
+      violates('price_observation_unit_basis_ck'),
+    );
+    // Ünite başka tesisin kökü altında fiyatlanamaz (bileşik FK).
+    await assert.rejects(
+      c.query(
+        `INSERT INTO catalog.price_observation (subject_type, unit_id, root_place_id, amount_kurus, basis,
+           valid_from, valid_to, observed_at, source, observed_by_admin_id)
+         VALUES ('unit', $1, $2, 100, 'per_unit_night', current_date, current_date, now(), 'phone', $3)`,
+        [S.unitBungalowLarge, S.placeCamp, S.adminSubmitter],
+      ),
+      violates('price_observation_unit_fk'),
+    );
+    await assert.rejects(
+      c.query(`INSERT INTO catalog.contact_channel (place_id, type, value) VALUES ($1, 'phone', '0555 000 00 00')`, [S.placeCafe]),
+      violates('contact_channel_value_ck'),
+    );
+    await assert.rejects(c.query('DELETE FROM identity.admin_user WHERE id = $1', [S.adminSubmitter]), /silinmez/);
+  });
+  const prices = await query<{ amount_kurus: string | null; display_allowed: boolean; age_days: number }>(
+    apiUrl,
+    'SELECT amount_kurus, display_allowed, age_days FROM catalog.v_current_price ORDER BY age_days',
+  );
+  assert.ok(prices.length > 0);
+  for (const p of prices) {
+    assert.equal(p.display_allowed, p.age_days < 90);
+    assert.equal(p.amount_kurus === null, p.age_days >= 90, 'eski tutar api rolüne ulaşmamalı');
+  }
+  // Test tesislerini temizle (sentetik; fikstür yeniden yüklenir).
+  await seed();
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

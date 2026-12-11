@@ -1,7 +1,8 @@
-// Kullanım: node src/cli.ts up|down|reset|status
-// Bağlantı: DATABASE_URL_MIGRATOR (yalnız migrator rolü).
+// Kullanım: node src/cli.ts up|down|reset|status|seed-synthetic
+// Bağlantı: DATABASE_URL_MIGRATOR (yalnız migrator rolü). seed-synthetic yalnız APP_PROFILE=local|ci|staging.
 import { fileURLToPath } from 'node:url';
 import { Migrator } from './migrator.ts';
+import { seedSynthetic } from './seed-synthetic.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const connectionString = process.env.DATABASE_URL_MIGRATOR;
@@ -28,6 +29,9 @@ switch (command) {
     break;
   case 'reset':
     await migrator.reset();
+    break;
+  case 'seed-synthetic':
+    await seedSynthetic({ connectionString, profile: process.env.APP_PROFILE });
     break;
   case 'status':
     for (const m of await migrator.status()) console.log(`${m.applied ? '✓' : ' '} ${m.version}_${m.name}`);

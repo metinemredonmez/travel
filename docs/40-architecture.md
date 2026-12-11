@@ -1438,6 +1438,13 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
   - Yeniden denenmeyecek hatalar `PermanentJobError` ile bildirilir.
   - Ölü iş 7 gün tutulur ve `job.dead` log'u yazılır; alarm kuralı §16 ile gelecek.
 - **Yerel gözlem (BullMQ 6.7.13):** Kuyruk, Redis bağlantısı hazır olmadan açılırsa ilk sürüm sorgusunun hatası önbelleğe alınır. Kuyruk o andan sonra hiç çalışmaz. Bu yüzden kuyruk, bağlantı hazır olunca açılır; açılış başarısızsa sonraki çağrıda yeniden denenir (`platform/worker/bull.ts`).
+
+#### 12.6 Uygulama notu (11.12.2026, CAT-01 + PLC-02)
+
+- **Yeni zamanlanmış iş:** `license-expiry` saatin 5. dakikasında çalışır (3 deneme, 1 dk bekleme, 2 dk süre sınırı, eşzamanlılık 1). İşleyici `apps/api/src/modules/catalog/license-expiry.handler.ts`; worker'a `CatalogWorkerModule` ile girer. Kural ve yetkiler [41-data-model.md](41-data-model.md) §4.1 ve §16'da.
+- **Yeni olaylar:** `license.expired`, `license.expiring`, `place.unpublished`. Yükleri yalnız kimlik, zaman ve neden kodu taşır; kayıt şemasıyla doğrulanır. Bu dilimde tüketicileri yok (yönlendirme listesi boş): admin bildirimi ve plan seçeneği uyarısı ilgili dilimlerle gelecek.
+- **Röle tipi:** Olay türü birden fazla olunca rölede yönlendirme listesi `Route<EventType>[]` olarak genişletildi; her yük, kuyruğa girmeden önce kayıt şemasıyla zaten doğrulanıyor.
+- **Okuma uçları:** `GET /v1/regions`, `GET /v1/places`, `GET /v1/places/{placeId}` api sürecinde, yalnız yayın görünümleri üzerinden. Önbellek `public, max-age=300, stale-while-revalidate=60` ve güçlü ETag. Sayfalama imleci HMAC-SHA256 ile imzalı ve uç + sorgu parametrelerine bağlı (`apps/api/src/platform/cursor.ts`, anahtar `CURSOR_KEY`, diğer HMAC anahtarlarıyla aynı olamaz).
 - **Bağımlılık:** BullMQ 6.7.13 (MIT). `msgpackr-extract` derleme betiği onaylanmadı; msgpackr saf JavaScript yoluna düşer. Kapalı beta hacminde fark beklenmiyor.
 
 ### Açık soru
