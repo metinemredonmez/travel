@@ -58,6 +58,8 @@ jobs:
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-18 postgresql-18-postgis-3
+          # Runner imajında postgresql-common ana kümeyi kendiliğinden oluşturmuyor; yoksa açıkça oluşturulur.
+          pg_lsclusters -h | awk '$1=="18" && $2=="main" {f=1} END {exit !f}' || sudo pg_createcluster 18 main
           sudo pg_ctlcluster 18 main start
           PGPORT=$(pg_lsclusters -h | awk '$1=="18" && $2=="main" {print $3}')
           echo "PGPORT=$PGPORT" >> "$GITHUB_ENV"
