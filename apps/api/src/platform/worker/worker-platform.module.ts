@@ -13,6 +13,7 @@ import { DATABASE, DB_POOL, EMAIL_KEYS, WORKER_CONFIG } from '../tokens.js';
 import { JOB_PUBLISHER, JobQueues } from './bull.js';
 import { JobRegistry, JobRunner } from './jobs.js';
 import { OutboxRelay } from './outbox-relay.js';
+import { PartitionMaintenanceHandler } from './partition-maintenance.js';
 import { ScheduleReconciler } from './scheduler.js';
 
 const DB_HANDLE = Symbol('DB_HANDLE');
@@ -37,6 +38,7 @@ const DB_HANDLE = Symbol('DB_HANDLE');
     JobRegistry,
     JobRunner,
     OutboxRelay,
+    PartitionMaintenanceHandler,
     ScheduleReconciler,
     Outbox,
     SecurityEvents,

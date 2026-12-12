@@ -10,6 +10,7 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.RATE_LIMIT_KEY = overrides.RATE_LIMIT_KEY ?? 'test-only-rate-limit-key-0123456789abcdef';
   process.env.CSRF_KEY = 'test-only-csrf-key-0123456789abcdef01';
   process.env.CURSOR_KEY = 'test-only-cursor-key-0123456789abcdef01';
+  process.env.REDIRECT_KEY = 'test-only-redirect-key-0123456789abcdef';
   process.env.IDENTITY_PEPPER = 'test-only-identity-pepper-0123456789ab';
   process.env.WEB_ORIGINS = 'http://127.0.0.1:3000';
   process.env.APP_PUBLIC_ORIGIN = 'http://127.0.0.1:3000';

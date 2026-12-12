@@ -1,12 +1,13 @@
 // GET /v1/places (listPlaces) ve GET /v1/places/{placeId} (getPlace). Kimlikten bağımsız, herkese aynı yanıt;
 // yalnız yayın görünümünden okunur (İL-01, AZ-02). Yayımlanmamış ve hiç olmayan tesis aynı 404'ü alır (AZ-04).
-import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Inject, Logger, Param, Query, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { CursorCodec } from '../../platform/cursor.js';
 import { sendCacheableJson } from '../../platform/http-cache.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
+import { PLACE_LINK_PROVIDER, type PlaceLinkProvider } from './place-links.js';
 import { cursorBinding, INVALID_CURSOR, parsePlaceListQuery, parseUuidParam, UUID_V7 } from './place-query.js';
 import { type Keyset, PlaceRepository } from './place.repository.js';
 import { toCard, toDetail } from './place-view.js';
@@ -30,6 +31,7 @@ export class PlacesController {
     private readonly places: PlaceRepository,
     private readonly tags: TagRepository,
     private readonly cursors: CursorCodec,
+    @Inject(PLACE_LINK_PROVIDER) private readonly links: PlaceLinkProvider,
   ) {}
 
   @Get()
@@ -74,22 +76,29 @@ export class PlacesController {
     @Res() res: Response,
   ): Promise<void> {
     const errors: FieldError[] = [];
-    // searchId: WhatsApp hazır mesajı için (PLC-03). Bu dilimde iletişim kanalı yok; yalnız biçim denetlenir ve
-    // yanıt aramadan bağımsız kalır. PLC-03 ile yanıt aramaya bağlanınca önbellek başlığı özel olmalı.
+    // searchId: WhatsApp hazır mesajına tarih/kişi/evcil hayvan bilgisi için (PLC-03 AC1). Radar araması (RAD-07)
+    // gelene kadar yalnız biçim denetlenir; hazır mesaj tesis adıyla kurulur ve yanıt aramadan bağımsız kalır.
+    // Aramaya bağlanınca yanıt kişiye özel olur: önbellek başlığı `private, no-store` olmalı.
     parseUuidParam('searchId', raw.searchId, errors);
     if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
     // Biçimi geçersiz kimlik de "yok" sayılır: var/yok ayrımı yapılmaz (AZ-04).
     if (!UUID_V7.test(placeId)) throw new ProblemException(Problems.notFound());
     const place = await this.places.findPlace(placeId);
     if (place === undefined) throw new ProblemException(Problems.notFound());
-    const [tags, units, experiences, prices, seasons] = await Promise.all([
+    const [tags, units, experiences, prices, seasons, contacts, links] = await Promise.all([
       this.places.placeTags([placeId]),
       this.places.units(placeId),
       this.places.experiences(placeId),
       this.places.prices([placeId]),
       this.places.seasons(placeId),
+      this.places.contacts(placeId),
+      this.links.forPlacePage(placeId),
     ]);
-    const detail = toDetail(place, { tags: tags.get(placeId) ?? [], units, experiences, prices, seasons }, new Date());
+    const detail = toDetail(
+      place,
+      { tags: tags.get(placeId) ?? [], units, experiences, prices, seasons, contacts, links },
+      new Date(),
+    );
     if (detail === null) {
       this.logger.error({ event: 'catalog.card_without_license', placeId });
       throw new ProblemException(Problems.notFound());

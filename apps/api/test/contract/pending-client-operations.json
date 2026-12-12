@@ -12,7 +12,6 @@
   "DELETE /v1/trips/{tripId}/members/{memberId}",
   "GET /og/invites/{inviteId}.{sig}.png",
   "GET /og/trips/{tripId}.png",
-  "GET /r/{token}",
   "GET /v1/districts",
   "GET /v1/invites/{token}",
   "GET /v1/me/exports/{exportId}",

@@ -278,6 +278,38 @@ export interface Database {
     age_days: number;
     display_allowed: boolean;
   };
+  'catalog.v_published_contact': {
+    id: string;
+    place_id: string;
+    type: string;
+    value: string;
+    is_primary: boolean;
+    display_order: number;
+    verified_at: Date | null;
+  };
+  // Dış bağlantılar (PLC-03, OUT-02). URL yalnız yönlendirmede kullanılır; istemciye verilmez (EXT-01).
+  'outbound.v_published_link': {
+    id: string;
+    place_id: string;
+    experience_id: string | null;
+    contact_channel_id: string | null;
+    kind: string;
+    label: string | null;
+    url: string;
+    allowed_domain: string;
+    template_kind: string;
+    disclosure: string | null;
+    partner_name: string | null;
+    place_name: string;
+  };
+  // app_api yalnız bu üç sütunu yazabilir; kullanıcı ve plan kimliği rıza akışıyla açılacak (OUT-02 AC2).
+  'outbound.outbound_click': {
+    clicked_at: Generated<Date>;
+    id: Generated<string>;
+    link_id: string;
+    surface: string;
+    session_kind: string;
+  };
   // Yalnız worker'ın belge süresi süpürmesi (41 §4.1 katman 3). app_worker'a yalnız bu sütunlar açıktır;
   // app_api bu tablolara hiç erişemez (veritabanı yetkisi; tip burada yalnız sorgu derlemesi içindir).
   'catalog.license': {

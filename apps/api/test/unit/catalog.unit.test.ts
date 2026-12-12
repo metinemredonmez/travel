@@ -5,19 +5,36 @@ import { test } from 'node:test';
 import { cursorBinding, INVALID_CURSOR, parsePlaceListQuery } from '../../src/modules/catalog/place-query.js';
 import {
   cardPrice,
+  type ContactRow,
   type DetailParts,
   DISCLAIMER,
+  formatPhone,
   freshness,
   type PlaceRow,
   placeWarnings,
   type PriceRow,
   toCard,
+  toContacts,
   toDetail,
   toPrice,
 } from '../../src/modules/catalog/place-view.js';
 import { CursorCodec } from '../../src/platform/cursor.js';
 
 const NOW = new Date('2026-12-11T12:00:00.000Z');
+const NO_LINKS = { channelRedirects: new Map<string, string>(), links: [] };
+const id = (n: number): string => `01900000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+function contact(over: Partial<ContactRow> = {}): ContactRow {
+  return {
+    id: id(0x1301),
+    type: 'whatsapp',
+    value: '+900000000001',
+    is_primary: false,
+    display_order: 0,
+    verified_at: new Date('2026-12-01T12:00:00.000Z'),
+    ...over,
+  };
+}
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000);
 
 function place(overrides: Partial<PlaceRow> = {}): PlaceRow {
@@ -118,6 +135,8 @@ test('uyarılar: eski/gizli fiyat, bilinmeyen evcil politikası, doğrulanmamı�
     experiences: [],
     prices: [price({ age_days: 50 }), price({ age_days: 100, display_allowed: false, amount_kurus: null })],
     seasons: [],
+    contacts: [],
+    links: NO_LINKS,
   };
   const codes = (p: PlaceRow, ps: DetailParts = parts) => placeWarnings(p, ps, NOW).map((w) => w.code);
   assert.deepEqual(codes(place({ pet_allowed: null })), ['price_stale', 'price_hidden', 'pet_policy_unverified', 'opening_unverified']);
@@ -130,7 +149,7 @@ test('uyarılar: eski/gizli fiyat, bilinmeyen evcil politikası, doğrulanmamı�
   assert.deepEqual(codes(place({ category: 'poi', pet_allowed: null }), { ...parts, prices: [] }), []);
 });
 
-test('ayrıntı: ünite fiyatları gün tipine göre sıralı; sabit beyan; iletişim ve medya bu dilimde boş', () => {
+test('ayrıntı: ünite fiyatları gün tipine göre sıralı; sabit beyan; bağlantı yoksa iletişim düz metin, medya boş', () => {
   const unit = { id: '01900000-0000-7000-8000-000000001101', name: 'ü', unit_type: 'bungalow', capacity_adults: 2, capacity_children: 0, count: 1 };
   const detail = toDetail(
     place(),
@@ -140,13 +159,49 @@ test('ayrıntı: ünite fiyatları gün tipine göre sıralı; sabit beyan; ilet
       experiences: [],
       prices: [price({ day_type: 'any' }), price({ day_type: 'weekend' }), price({ day_type: 'weekday' })],
       seasons: [],
+      contacts: [contact({ type: 'website', value: 'https://ornek.test/' })],
+      links: NO_LINKS,
     },
     NOW,
   );
   assert.deepEqual(detail?.units[0]?.prices.map((p) => p.dayType), ['weekday', 'weekend', 'any']);
   assert.equal(detail?.units[0]?.prices[0]?.perPersonDerived, 166_650);
   assert.equal(detail?.disclaimer, DISCLAIMER);
-  assert.deepEqual([detail?.contactChannels, detail?.outboundLinks, detail?.media], [[], [], []]);
+  // İzinli bağlantısı olmayan web sitesi bağlantıya dönüşmez (EXT-01).
+  assert.deepEqual(detail?.contactChannels.map((c) => [c.displayValue, c.redirectUrl]), [['ornek.test', null]]);
+  assert.deepEqual([detail?.outboundLinks, detail?.media], [[], []]);
+});
+
+test('iletişim kanalları: sıra, etiket, gösterim; telefon tel:, diğerleri yalnız /r; e-posta gösterilmez (PLC-03)', () => {
+  const rows: ContactRow[] = [
+    contact({ id: id(5), type: 'email', value: 'tesis@ornek.test', display_order: 0 }),
+    contact({ id: id(4), type: 'instagram', value: 'ornek.tesis', display_order: 3 }),
+    contact({ id: id(3), type: 'website', value: 'https://ornek.test/', display_order: 2 }),
+    contact({ id: id(2), type: 'phone', value: '+905321234567', display_order: 1, is_primary: true }),
+    contact({ id: id(1), type: 'whatsapp', value: '+905321234567', display_order: 0, is_primary: true }),
+    contact({ id: id(6), type: 'phone', value: '+4930123456', display_order: 1 }),
+  ];
+  const redirects = new Map([
+    [id(1), '/r/wa'],
+    [id(3), '/r/web'],
+    [id(4), '/r/ig'],
+    [id(2), '/r/kullanilmaz'],
+  ]);
+  const out = toContacts(rows, redirects);
+  assert.deepEqual(
+    out.map((c) => [c.type, c.label, c.displayValue, c.redirectUrl]),
+    [
+      ['whatsapp', 'WhatsApp', '+90 532 123 45 67', '/r/wa'],
+      ['phone', 'Telefon', '+90 532 123 45 67', 'tel:+905321234567'],
+      ['phone', 'Telefon', '+4930123456', 'tel:+4930123456'],
+      ['website', 'Web sitesi', 'ornek.test', '/r/web'],
+      ['instagram', 'Instagram', '@ornek.tesis', '/r/ig'],
+    ],
+  );
+  assert.equal(out[0]?.verifiedAt, '2026-12-01T12:00:00.000Z');
+  assert.equal(formatPhone('+905321234567'), '+90 532 123 45 67');
+  // Bağlantısı olmayan WhatsApp düz metin kalır.
+  assert.equal(toContacts([rows[4] as ContactRow], new Map())[0]?.redirectUrl, null);
 });
 
 test('liste sorgusu: kapalı liste, sınırlar, etiket tekilleştirme ve sıralama (INP-01)', () => {

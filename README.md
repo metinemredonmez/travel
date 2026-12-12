@@ -80,8 +80,10 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 - Web'de: `http://127.0.0.1:3000/tesisler` (liste ve filtre) ve tesis ayrıntısı. `pnpm dev:api` ve `pnpm dev:web` birlikte çalışmalı.
 - `curl http://127.0.0.1:8080/v1/regions`, `curl 'http://127.0.0.1:8080/v1/places?category=accommodation&limit=2'`; sonraki sayfa yanıttaki `page.nextCursor` ile.
 - Yeni ortam değişkeni: api `CURSOR_KEY` (sayfalama imlecinin imza anahtarı; mevcut `.env`'e `.env.example`'daki satır eklenir).
-- Fikstür gerçek tesis değildir: adlar `[TEST]` önekli, belge numaraları `SYN-` önekli, iletişim kanalı yok. Üretim profilinde sentetik satır varsa api ve worker başlamaz.
-- `worker` saatlik `license-expiry` işiyle süresi geçen belgeli tesisi askıya alır ve 150. gün yeniden doğrulama görevini açar. Görünüm, iş çalışmasa da süresi geçen belgeyi gizler.
+- Yeni ortam değişkeni (12.12.2026): api `REDIRECT_KEY` (dış bağlantı yönlendirme token'ının imza anahtarı; mevcut `.env`'e kendi rastgele değerinizle eklenir, diğer anahtarlardan farklı olmalı). Sonra `pnpm db:migrate` ve `pnpm db:seed`.
+- Dış bağlantılar: `curl -i http://127.0.0.1:8080/v1/places/<id>` yanıtındaki `contactChannels[].redirectUrl` (`/r/...`) ile `curl -i http://127.0.0.1:8080/r/<token>` → `302` ve `Location`.
+- Fikstür gerçek tesis değildir: adlar `[TEST]` önekli, belge numaraları `SYN-` önekli. İletişim kanalları kimseye ulaşmaz: numaralar atanamayan `+90 000` aralığında, web adresleri `.test` alan adında. Üretim profilinde sentetik satır varsa api ve worker başlamaz.
+- `worker` saatlik `license-expiry` işiyle süresi geçen belgeli tesisi askıya alır ve 150. gün yeniden doğrulama görevini açar. Görünüm, iş çalışmasa da süresi geçen belgeyi gizler. Günlük `partition-maintenance` işi aylık bölümleri 3 ay önceden açar.
 
 | Dizin | İçerik |
 | --- | --- |

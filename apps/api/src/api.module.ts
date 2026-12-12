@@ -2,9 +2,10 @@
 import { Module } from '@nestjs/common';
 import { CatalogPublicModule } from './modules/catalog/index.js';
 import { IdentityPublicModule } from './modules/identity/index.js';
+import { OutboundPublicModule } from './modules/outbound/index.js';
 import { PlatformModule } from './platform/platform.module.js';
 
 @Module({
-  imports: [PlatformModule, IdentityPublicModule, CatalogPublicModule],
+  imports: [PlatformModule, IdentityPublicModule, CatalogPublicModule, OutboundPublicModule],
 })
 export class ApiModule {}

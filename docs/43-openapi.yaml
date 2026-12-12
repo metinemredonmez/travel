@@ -8952,7 +8952,7 @@ paths:
       operationId: followOutboundLink
       tags: ["Kenar: yönlendirme"]
       summary: Dış bağlantıya yönlendir (302)
-      description: "Token, katalogda kayıtlı bir `OutboundLink` kimliğine ve kaynak yüzeye HMAC ile imzalı biçimde bağlıdır; hedef URL istekten alınmaz (açık yönlendirme yok; EXT-01). Hedef izinli alan adı listesinden yeniden doğrulanır. Tıklama, rıza durumuna göre anonim ya da kullanıcıya bağlı `outbound_click` olarak kaydedilir (OUT-02). Geçersiz token 404 sayfası."
+      description: "Token, katalogda kayıtlı bir `OutboundLink` kimliğine ve kaynak yüzeye HMAC ile imzalı biçimde bağlıdır; hedef URL istekten alınmaz (açık yönlendirme yok; EXT-01). Hedef izinli alan adı listesinden yeniden doğrulanır. Hazır mesajlı WhatsApp bağlantısında tarih, gece, kişi ve evcil hayvan bilgisi token'da imzalı taşınır; mesaj sabit şablondan kurulur (PLC-03 AC2). Tıklama, rıza durumuna göre anonim ya da kullanıcıya bağlı `outbound_click` olarak kaydedilir (OUT-02). Geçersiz token 404. Sorgu parametresi kabul edilmez (422)."
       parameters:
         - name: token
           in: path
@@ -8984,6 +8984,8 @@ paths:
               $ref: "#/components/headers/X-Request-Id"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -10893,6 +10895,7 @@ components:
       properties:
         type:
           type: string
+          description: "`email` herkese açık tesis sayfasında dönmez (PLC-03 AC1 listesi); değer ileride başka yüzeyler için ayrılmıştır."
           enum: [whatsapp, phone, website, instagram, email]
         label:
           type: string

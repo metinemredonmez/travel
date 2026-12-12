@@ -6,7 +6,7 @@ import { type Expression, type SqlBool, sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
 import type { PlaceListQuery } from './place-query.js';
-import type { ExperienceRow, PlaceRow, PriceRow, SeasonRow, UnitRow } from './place-view.js';
+import type { ContactRow, ExperienceRow, PlaceRow, PriceRow, SeasonRow, UnitRow } from './place-view.js';
 
 export interface RegionRow {
   id: string;
@@ -177,6 +177,15 @@ export class PlaceRepository {
       row,
       tags: tags.filter((t) => t.experience_id === row.id).map((t) => t.tag_code),
     }));
+  }
+
+  /** PLC-03: yalnız etkin kanallar ve yayındaki tesis (görünüm). Sıralama place-view'da. */
+  contacts(placeId: string): Promise<ContactRow[]> {
+    return this.db
+      .selectFrom('catalog.v_published_contact')
+      .select(['id', 'type', 'value', 'is_primary', 'display_order', 'verified_at'])
+      .where('place_id', '=', placeId)
+      .execute();
   }
 
   seasons(placeId: string): Promise<SeasonRow[]> {

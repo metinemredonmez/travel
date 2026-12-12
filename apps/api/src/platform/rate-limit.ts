@@ -44,6 +44,9 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // Kod başına 5 yanlış deneme veritabanında; IP başına 10 dakikada 30 doğrulama (43-api §7, Varsayım).
   'auth-otp-verify': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
   read: { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'allow' },
+  // Kenar rotaları (`/r`, `/og`): asıl sınır CDN'de IP başına 120/dk (43-api §7, Varsayım); api aynı sınırı
+  // ikinci katman olarak uygular. Kişisel veri içermeyen yönlendirme: sayaç deposu yoksa geçer.
+  edge: { windows: [{ limit: 120, windowSeconds: 60 }], onStoreError: 'allow' },
   write: { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
   radar: { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 300, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'radar-anon': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },

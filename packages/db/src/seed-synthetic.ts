@@ -1,7 +1,10 @@
 // Sentetik katalog fikstürü (41-data-model §18.4). Yalnız local, ci ve staging; üretimde çalışmaz.
 // Gerçek bir işletmeye benzemeyen, açıkça yapay veri:
 // - Ad `[TEST]` önekiyle, belge no `SYN-` önekiyle başlar; `is_synthetic = true`.
-// - İletişim kanalı eklenmez; fiyatlar piyasa izlenimi vermeyen yapay değerlerdir (111,00 TL katları).
+// - Fiyatlar piyasa izlenimi vermeyen yapay değerlerdir (111,00 TL katları).
+// - İletişim kanalları kimseye ulaşmaz: telefon/WhatsApp numaraları atanamayan +90 000 aralığında; web adresleri
+//   çözülmeyen `.test` alan adında (RFC 6761); Instagram hesap adları art arda nokta içerir (Instagram'da geçersiz).
+//   Affiliate partner `[TEST]` önekli ve `partner.test` alan adındadır; gerçek bir partnerlik izlenimi vermez.
 // - İlçe merkezleri yaklaşık; bölge sınırları kaba dikdörtgendir (operasyon ekibinin poligonu değildir).
 // Zamanlar yükleme anına göredir: tazelik durumları (taze, eski, gizli; 150. gün görevi) her yüklemede aynı görünür.
 // Betik idempotenttir: önceki sentetik tesisleri silip yeniden yazar; tek transaction'da çalışır.
@@ -40,6 +43,27 @@ export const SYNTHETIC_IDS = {
   unitCampPitch: id(0x1103),
   unitGlampingTent: id(0x1104),
   experienceAtv: id(0x1201),
+  channelBungalowWhatsapp: id(0x1301),
+  channelBungalowPhone: id(0x1302),
+  channelBungalowWebsite: id(0x1303),
+  channelBungalowInstagram: id(0x1304),
+  channelCampPhone: id(0x1305),
+  channelAtvWhatsapp: id(0x1306),
+  channelGlampingWebsite: id(0x1307),
+  channelDraftWhatsapp: id(0x1308),
+  /** WhatsApp hazır mesajlı (PLC-03 AC2). */
+  linkBungalowWhatsapp: id(0x1401),
+  linkBungalowWebsite: id(0x1402),
+  linkBungalowInstagram: id(0x1403),
+  linkAtvWhatsapp: id(0x1404),
+  /** Deneyime bağlı affiliate bağlantı (OUT-01). */
+  linkAtvAffiliate: id(0x1405),
+  linkGlampingWebsite: id(0x1406),
+  /** Kanala bağlı olmayan doğrudan bağlantı (tesisin rezervasyon sayfası). */
+  linkGlampingBooking: id(0x1407),
+  /** Taslak tesiste: hiçbir görünümde yok, yönlendirilmez. */
+  linkDraftWhatsapp: id(0x1408),
+  partnerTest: id(0x1501),
 } as const;
 
 const S = SYNTHETIC_IDS;
@@ -218,6 +242,14 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     await q('DELETE FROM catalog.license WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
     await q('DELETE FROM catalog.place WHERE is_synthetic');
     await q('DELETE FROM media.media WHERE uploaded_by_admin_id = ANY($1::uuid[])', [[S.adminSubmitter, S.adminVerifier]]);
+    // Tesis silinince kanal ve bağlantılar CASCADE ile gider; partner ve alan adı ayrıca (başka bağlantı yoksa).
+    await q('DELETE FROM outbound.outbound_link WHERE created_by_admin_id = ANY($1::uuid[])', [[S.adminSubmitter, S.adminVerifier]]);
+    await q('DELETE FROM outbound.affiliate_partner WHERE id = $1', [S.partnerTest]);
+    await q(
+      `DELETE FROM outbound.allowed_domain d WHERE d.added_by_admin_id = ANY($1::uuid[])
+         AND NOT EXISTS (SELECT 1 FROM outbound.outbound_link l WHERE l.allowed_domain = d.domain)`,
+      [[S.adminSubmitter, S.adminVerifier]],
+    );
 
     // Dört göz için iki ayrı sentetik yönetici. Sahte IdP adresi (.invalid) gerçek bir girişle eşleşemez.
     await q(
@@ -373,8 +405,72 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
       [S.placeBungalow, S.placeGlamping, S.adminSubmitter],
     );
 
+    // İletişim kanalları ve dış bağlantılar (PLC-03, OUT-01). Alan adları dört gözle onaylı (EXT-01).
+    const domains: { domain: string; purpose: 'direct' | 'affiliate' }[] = [
+      { domain: 'wa.me', purpose: 'direct' },
+      { domain: 'instagram.com', purpose: 'direct' },
+      { domain: 'gol-kenari-bungalov.test', purpose: 'direct' },
+      { domain: 'deniz-kenari-glamping.test', purpose: 'direct' },
+      { domain: 'partner.test', purpose: 'affiliate' },
+    ];
+    for (const d of domains) {
+      await q(
+        `INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id, approved_by_admin_id)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (domain) DO NOTHING`,
+        [d.domain, d.purpose, S.adminSubmitter, S.adminVerifier],
+      );
+    }
+    await q(
+      `INSERT INTO outbound.affiliate_partner (id, code, name, disclosure_text, status, terms_reviewed_at)
+       VALUES ($1, 'test_partner', '[TEST] Örnek Partner', 'Partner: [TEST] Örnek Partner · Bu bağlantıdan komisyon alabiliriz',
+         'active', now() - interval '30 days')`,
+      [S.partnerTest],
+    );
+    const channels: { id: string; place: string; type: string; value: string; primary?: boolean; order: number; days: number }[] = [
+      { id: S.channelBungalowWhatsapp, place: S.placeBungalow, type: 'whatsapp', value: '+900000000001', primary: true, order: 0, days: 20 },
+      { id: S.channelBungalowPhone, place: S.placeBungalow, type: 'phone', value: '+900000000001', primary: true, order: 1, days: 20 },
+      { id: S.channelBungalowWebsite, place: S.placeBungalow, type: 'website', value: 'https://gol-kenari-bungalov.test/', order: 2, days: 20 },
+      { id: S.channelBungalowInstagram, place: S.placeBungalow, type: 'instagram', value: 'test..gol.kenari', order: 3, days: 200 },
+      { id: S.channelCampPhone, place: S.placeCamp, type: 'phone', value: '+900000000002', primary: true, order: 0, days: 40 },
+      { id: S.channelAtvWhatsapp, place: S.placeAtv, type: 'whatsapp', value: '+900000000003', primary: true, order: 0, days: 15 },
+      { id: S.channelGlampingWebsite, place: S.placeGlamping, type: 'website', value: 'https://deniz-kenari-glamping.test/', order: 0, days: 60 },
+      { id: S.channelDraftWhatsapp, place: S.placeDraft, type: 'whatsapp', value: '+900000000004', primary: true, order: 0, days: 5 },
+    ];
+    for (const c of channels) {
+      await q(
+        `INSERT INTO catalog.contact_channel (id, place_id, type, value, is_primary, display_order, verified_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() - make_interval(days => $7))`,
+        [c.id, c.place, c.type, c.value, c.primary ?? false, c.order, c.days],
+      );
+    }
+    const links: {
+      id: string; place?: string; experience?: string; channel?: string; kind: 'direct' | 'affiliate'; label?: string;
+      url: string; domain: string; template?: 'whatsapp_prefill'; partner?: string; disclosure?: string;
+    }[] = [
+      { id: S.linkBungalowWhatsapp, place: S.placeBungalow, channel: S.channelBungalowWhatsapp, kind: 'direct', url: 'https://wa.me/900000000001', domain: 'wa.me', template: 'whatsapp_prefill' },
+      { id: S.linkBungalowWebsite, place: S.placeBungalow, channel: S.channelBungalowWebsite, kind: 'direct', url: 'https://gol-kenari-bungalov.test/', domain: 'gol-kenari-bungalov.test' },
+      { id: S.linkBungalowInstagram, place: S.placeBungalow, channel: S.channelBungalowInstagram, kind: 'direct', url: 'https://www.instagram.com/test..gol.kenari/', domain: 'instagram.com' },
+      { id: S.linkAtvWhatsapp, place: S.placeAtv, channel: S.channelAtvWhatsapp, kind: 'direct', url: 'https://wa.me/900000000003', domain: 'wa.me', template: 'whatsapp_prefill' },
+      { id: S.linkAtvAffiliate, experience: S.experienceAtv, kind: 'affiliate', label: '[TEST] ATV turu partner sayfası', url: 'https://www.partner.test/urun/atv-turu', domain: 'partner.test', partner: S.partnerTest, disclosure: 'Partner: [TEST] Örnek Partner · Bu bağlantıdan komisyon alabiliriz' },
+      { id: S.linkGlampingWebsite, place: S.placeGlamping, channel: S.channelGlampingWebsite, kind: 'direct', url: 'https://deniz-kenari-glamping.test/', domain: 'deniz-kenari-glamping.test' },
+      { id: S.linkGlampingBooking, place: S.placeGlamping, kind: 'direct', label: 'Tesisin rezervasyon sayfası', url: 'https://deniz-kenari-glamping.test/rezervasyon?kaynak=yonlendirme', domain: 'deniz-kenari-glamping.test' },
+      { id: S.linkDraftWhatsapp, place: S.placeDraft, channel: S.channelDraftWhatsapp, kind: 'direct', url: 'https://wa.me/900000000004', domain: 'wa.me', template: 'whatsapp_prefill' },
+    ];
+    for (const l of links) {
+      await q(
+        `INSERT INTO outbound.outbound_link (id, place_id, experience_id, contact_channel_id, kind, partner_id, label, url,
+           allowed_domain, template_kind, disclosure, created_by_admin_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [l.id, l.place ?? null, l.experience ?? null, l.channel ?? null, l.kind, l.partner ?? null, l.label ?? null, l.url,
+          l.domain, l.template ?? 'static', l.disclosure ?? null, S.adminSubmitter],
+      );
+    }
+
     await q('COMMIT');
-    log(`sentetik fikstür yüklendi: ${PLACES.length} tesis, ${units.length} ünite, ${prices.length} fiyat gözlemi`);
+    log(
+      `sentetik fikstür yüklendi: ${PLACES.length} tesis, ${units.length} ünite, ${prices.length} fiyat gözlemi, ` +
+        `${channels.length} iletişim kanalı, ${links.length} dış bağlantı`,
+    );
   } catch (err) {
     await q('ROLLBACK').catch(() => undefined);
     throw err;

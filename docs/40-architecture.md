@@ -1454,6 +1454,14 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
   - Testler: `apps/web/lib/places.test.ts` (sorgu beyaz listesi, sayfalama bağlantısı, kimlik deseni, para ve tarih biçimi, evcil hayvan özeti). Sayfalar tarayıcıda masaüstü ve mobil genişlikte, sentetik fikstürle elle denendi; uçtan uca tarayıcı testi henüz yok.
 - **Bağımlılık:** BullMQ 6.7.13 (MIT). `msgpackr-extract` derleme betiği onaylanmadı; msgpackr saf JavaScript yoluna düşer. Kapalı beta hacminde fark beklenmiyor.
 
+#### 12.7 Uygulama notu (12.12.2026, PLC-03 + OUT-02)
+
+- **`outbound` modülü:** `apps/api/src/modules/outbound`. `GET /r/{token}` kenar rotası api sürecinde; hedef URL'yi istekten almaz, sunucu hedefe istek atmaz (EXT-01, EXT-02). Ayrıntılar [43-api.md](43-api.md) §6 uygulama notunda.
+- **Modül yönü:** Tesis ayrıntısı (catalog) iletişim kanallarının `/r` adresine ihtiyaç duyar, ama yön `outbound → catalog`'dur (§4.4). catalog ihtiyacını `PLACE_LINK_PROVIDER` arayüzü olarak tanımlar (`catalog/place-links.ts`); `outbound` bunu global sağlayıcı olarak verir. Bağımlılık denetimi (dependency-cruiser) ihlal görmez.
+- **Yeni sır:** `REDIRECT_KEY` (yönlendirme token'ının HMAC anahtarı). En az 32 karakter; `RATE_LIMIT_KEY`, `CSRF_KEY`, `IDENTITY_PEPPER` ve `CURSOR_KEY` ile aynı olamaz; staging/prod'da `local-only-` önekli değer reddedilir.
+- **Yeni zamanlanmış iş:** `partition-maintenance` her gün 03:15'te (3 deneme, 1 dk bekleme, 1 dk süre sınırı, eşzamanlılık 1). Denetim kaydı, güvenlik olayı ve dış tıklama tablolarında bu ay ve sonraki 3 ayın bölümünü açar. Önceki dilimde bölümler yalnız migration anında açılıyordu; iş olmasa yaklaşık 3 ay sonra denetim kaydı yazımı dururdu. İşleyici `apps/api/src/platform/worker/partition-maintenance.ts`.
+- **Yapılmayanlar (bu dilim):** Web tesis sayfasındaki iletişim bölümü hâlâ yer tutucu (kullanıcı kararı: web, admin ve mobil sonraya). Bağlantı yönetimi (ADM-05) admin API'siyle gelecek. Radar araması (RAD-07) gelene kadar WhatsApp mesajı tarih/kişi bilgisi taşımaz. Bot ve önizleme tıklamaları ayrıştırılmaz; ölçüm ham tıklama sayısıdır.
+
 ### Açık soru
 - BullMQ PostgreSQL backend'i, Redis'i yalnız hız sınırı ve önbelleğe indirerek kuyruk kalıcılığını Postgres yedeğine bağlayabilir. Kapalı betada denenmeli mi, yoksa "en çok sınanan" Redis backend'inde mi kalınmalı? (Bu doküman Redis'te kaldı.)
 - `retention-purge` silmeleri yedeklerde 35 gün daha yaşar (NFR-10). Bu, silme taleplerinde kabul edilebilir mi? **[HUKUK-UZMAN]**

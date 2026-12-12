@@ -147,6 +147,8 @@ const APP_API_PRIVILEGES = [
   // Katalog: yalnız yayın görünümleri (41 §4.1). İletişim ve fotoğraf görünümleri bu dilimde açılmadı.
   'catalog.v_current_price:SELECT',
   'catalog.v_published_experience:SELECT',
+  // İletişim kanalları (PLC-03): yalnız yayındaki tesisin etkin kanalları.
+  'catalog.v_published_contact:SELECT',
   'catalog.v_published_experience_tag:SELECT',
   'catalog.v_published_place:SELECT',
   'catalog.v_published_place_tag:SELECT',
@@ -174,6 +176,12 @@ const APP_API_PRIVILEGES = [
   'identity.v_consent_current:SELECT',
   // E-posta kutusu ve olay outbox'ı yalnız eklenir; api giriş kodunu ve adresi geri okuyamaz.
   'notifications.email_outbox:INSERT',
+  // Dış tıklama (OUT-02): yalnız üç sütun eklenir; kullanıcı ve plan kimliği rıza akışına kadar yazılamaz.
+  'outbound.outbound_click(link_id):INSERT',
+  'outbound.outbound_click(session_kind):INSERT',
+  'outbound.outbound_click(surface):INSERT',
+  // Dış bağlantı (EXT-01): yalnız onaylı alan adı ve yayındaki tesis için, görünümden.
+  'outbound.v_published_link:SELECT',
   'platform.audit_log:INSERT',
   'platform.idempotency_key:DELETE',
   'platform.idempotency_key:INSERT',
@@ -186,6 +194,7 @@ const APP_API_PRIVILEGES = [
   'schema:ext:USAGE',
   'schema:identity:USAGE',
   'schema:notifications:USAGE',
+  'schema:outbound:USAGE',
   'schema:platform:USAGE',
 ];
 
@@ -220,6 +229,8 @@ const APP_WORKER_PRIVILEGES = [
   'catalog.place(version):SELECT',
   'catalog.place(version):UPDATE',
   'function:catalog.synthetic_place_count():EXECUTE',
+  // Bölüm bakımı (41 §16.2): DDL yetkisi yerine yalnız izinli tablolarda bölüm açan fonksiyon.
+  'function:platform.ensure_monthly_partitions(integer):EXECUTE',
   'notifications.email_outbox:SELECT',
   'notifications.email_outbox:UPDATE',
   'notifications.email_suppression:SELECT',
@@ -258,7 +269,7 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound')
       ORDER BY 1`,
   );
   // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
@@ -564,8 +575,9 @@ test('katalog rol sınırı: api temel tabloyu, belge sahibini, admin ve medya t
   // Görünümde belge sahibi, kanıt ve admin kimliği sütunu yok (API-02).
   await assert.rejects(query(apiUrl, 'SELECT holder_name FROM catalog.v_published_place'), /does not exist/);
   await assert.rejects(query(apiUrl, 'SELECT evidence_media_id FROM catalog.v_published_place'), /does not exist/);
-  // İletişim görünümü PLC-03'e kadar kapalı.
-  await assert.rejects(query(apiUrl, 'SELECT * FROM catalog.v_published_contact'), /permission denied/);
+  for (const table of ['catalog.contact_channel', 'outbound.outbound_link', 'outbound.allowed_domain', 'outbound.affiliate_partner']) {
+    await assert.rejects(query(apiUrl, `SELECT * FROM ${table} LIMIT 1`), /permission denied/, table);
+  }
   await assert.rejects(query(workerUrl, 'SELECT holder_name FROM catalog.license'), /permission denied/);
   await assert.rejects(query(workerUrl, "UPDATE catalog.license SET license_number = 'x'"), /permission denied/);
   await assert.rejects(query(workerUrl, 'SELECT name FROM catalog.place'), /permission denied/);
@@ -630,6 +642,99 @@ test('katalog veri kısıtları: konum bölgede, ünite yalnız konaklamada, fiy
   }
   // Test tesislerini temizle (sentetik; fikstür yeniden yüklenir).
   await seed();
+});
+
+test('dış bağlantı kısıtları: yalnız https ve izinli alan adı; kullanıcı bilgisi, port, ters bölü yok (EXT-01)', async () => {
+  const insertLink = (c: pg.Client, url: string, domain: string, extra: Record<string, unknown> = {}) => {
+    const row = { place_id: S.placeGlamping, kind: 'direct', label: 'x', template_kind: 'static', partner_id: null, disclosure: null, ...extra };
+    return c.query(
+      `INSERT INTO outbound.outbound_link (place_id, kind, label, url, allowed_domain, template_kind, partner_id, disclosure,
+         created_by_admin_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [row.place_id, row.kind, row.label, url, domain, row.template_kind, row.partner_id, row.disclosure, S.adminSubmitter],
+    );
+  };
+  await withOwner(async (c) => {
+    const domain = 'deniz-kenari-glamping.test';
+    await c.query('BEGIN');
+    for (const [url, ck] of [
+      ['http://deniz-kenari-glamping.test/', 'outbound_link_url_ck'],
+      ['https://evil.test@deniz-kenari-glamping.test/', 'outbound_link_url_ck'],
+      ['https://deniz-kenari-glamping.test:8443/', 'outbound_link_url_ck'],
+      ['https://deniz-kenari-glamping.test\\@evil.test/', 'outbound_link_url_ck'],
+      ['https://deniz-kenari-glamping.test/ x', 'outbound_link_url_ck'],
+      ['https://evil.test/', 'outbound_link_domain_ck'],
+      ['https://deniz-kenari-glamping.test.evil.test/', 'outbound_link_domain_ck'],
+      ['https://xdeniz-kenari-glamping.test/', 'outbound_link_domain_ck'],
+    ] as const) {
+      await c.query('SAVEPOINT s');
+      // CHECK kısıtları ad sırasıyla denetlenir: host'u bozan adres (userinfo) önce domain_ck'ye takılabilir.
+      const either = (err: unknown) => violates(ck)(err) || violates('outbound_link_domain_ck')(err);
+      await assert.rejects(insertLink(c, url, domain), ck === 'outbound_link_url_ck' ? either : violates(ck), url);
+      await c.query('ROLLBACK TO SAVEPOINT s');
+    }
+    await c.query('SAVEPOINT s');
+    // Alt alan adı izinli; liste dışı alan adı FK ile reddedilir.
+    await insertLink(c, 'https://www.deniz-kenari-glamping.test/a', domain);
+    await assert.rejects(insertLink(c, 'https://evil.test/', 'evil.test'), violates('outbound_link_allowed_domain_fkey'));
+    await c.query('ROLLBACK TO SAVEPOINT s');
+    // Hazır mesaj yalnız wa.me numara adresinde; affiliate partner ve ifşa metni ister; kanal bağlantısı direct.
+    await assert.rejects(insertLink(c, 'https://deniz-kenari-glamping.test/', domain, { template_kind: 'whatsapp_prefill' }), violates('outbound_link_whatsapp_ck'));
+    await c.query('ROLLBACK TO SAVEPOINT s');
+    await assert.rejects(insertLink(c, 'https://deniz-kenari-glamping.test/', domain, { kind: 'affiliate', disclosure: 'ifşa' }), violates('outbound_link_partner_ck'));
+    await c.query('ROLLBACK TO SAVEPOINT s');
+    await assert.rejects(
+      insertLink(c, 'https://www.partner.test/', 'partner.test', { kind: 'affiliate', partner_id: S.partnerTest }),
+      violates('outbound_link_disclosure_ck'),
+    );
+    await c.query('ROLLBACK TO SAVEPOINT s');
+    await assert.rejects(insertLink(c, 'https://deniz-kenari-glamping.test/', domain, { label: null }), violates('outbound_link_label_ck'));
+    await c.query('ROLLBACK TO SAVEPOINT s');
+    // İzinli alan adı biçimi ve dört göz.
+    for (const bad of ['Evil.test', 'https://evil.test', 'evil', '-evil.test', 'evil..test', 'evil.test.']) {
+      await assert.rejects(
+        c.query(`INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id) VALUES ($1, 'direct', $2)`, [bad, S.adminSubmitter]),
+        violates('allowed_domain_format_ck'),
+        bad,
+      );
+      await c.query('ROLLBACK TO SAVEPOINT s');
+    }
+    await assert.rejects(
+      c.query(
+        `INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id, approved_by_admin_id) VALUES ('ok.test', 'direct', $1, $1)`,
+        [S.adminSubmitter],
+      ),
+      violates('allowed_domain_four_eyes_ck'),
+    );
+  });
+});
+
+test('dış bağlantı rol sınırı: api yalnız görünümü okur, tıklamayı kimliksiz ekler; worker erişemez; bölümler hazır', async () => {
+  const links = await query<{ id: string }>(apiUrl, 'SELECT id FROM outbound.v_published_link ORDER BY id');
+  assert.ok(links.length > 0);
+  assert.ok(!links.some((l) => l.id === S.linkDraftWhatsapp), 'taslak tesisin bağlantısı görünmemeli');
+  await query(apiUrl, `INSERT INTO outbound.outbound_click (link_id, surface, session_kind) VALUES ('${S.linkBungalowWebsite}', 'place_page', 'anonymous')`);
+  await assert.rejects(query(apiUrl, 'SELECT * FROM outbound.outbound_click'), /permission denied/);
+  await assert.rejects(
+    query(apiUrl, `INSERT INTO outbound.outbound_click (link_id, surface, session_kind, user_id) VALUES ('${S.linkBungalowWebsite}', 'place_page', 'user', '${S.adminSubmitter}')`),
+    /permission denied/,
+  );
+  await assert.rejects(query(apiUrl, "UPDATE outbound.outbound_click SET surface = 'plan_card'"), /permission denied/);
+  for (const table of ['outbound.outbound_link', 'outbound.outbound_click', 'outbound.v_published_link', 'catalog.v_published_contact']) {
+    await assert.rejects(query(workerUrl, `SELECT * FROM ${table} LIMIT 1`), /permission denied/, table);
+  }
+  await assert.rejects(
+    query(migratorUrl, `INSERT INTO outbound.outbound_click (link_id, surface, session_kind) VALUES ('${S.linkBungalowWebsite}', 'ads', 'anonymous')`),
+    violates('outbound_click_surface_ck'),
+  );
+  const parts = await query<{ n: string }>(
+    migratorUrl,
+    `SELECT count(*)::text AS n FROM pg_inherits i JOIN pg_class p ON p.oid = i.inhparent
+      WHERE p.oid = 'outbound.outbound_click'::regclass`,
+  );
+  assert.equal(parts[0]?.n, '4', 'bu ay + 3 ay');
+  // worker bölüm bakımını çalıştırabilir (mevcut bölümler için yeni tablo açılmaz); api çalıştıramaz.
+  assert.deepEqual(await query(workerUrl, 'SELECT platform.ensure_monthly_partitions(3) AS n'), [{ n: 0 }]);
+  await assert.rejects(query(workerUrl, 'CREATE TABLE outbound.x (id int)'), /permission denied/);
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

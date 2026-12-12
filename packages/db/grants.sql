@@ -7,11 +7,20 @@ REVOKE ALL ON ALL TABLES IN SCHEMA catalog FROM app_api;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA catalog, identity FROM PUBLIC;
 GRANT USAGE ON SCHEMA catalog TO app_api;
 -- Katalog: app_api yalnız yayın görünümlerini okur (41 §4.1 katman 2). Temel tablolara, belge sahibine,
--- kanıta ve admin kimliklerine erişemez. İletişim ve fotoğraf görünümleri ilgili dilimlerde açılır
--- (PLC-03 yönlendirme belirteci, ADM-03 medya hattı); bu dilimde kullanılmayan görünüme yetki verilmez.
+-- kanıta ve admin kimliklerine erişemez. Fotoğraf görünümü medya hattıyla (ADM-03) açılır; kullanılmayan
+-- görünüme yetki verilmez.
 GRANT SELECT ON catalog.v_published_tag, catalog.v_published_region, catalog.v_published_place, catalog.v_published_unit,
   catalog.v_published_experience, catalog.v_published_place_tag, catalog.v_published_unit_tag,
-  catalog.v_published_experience_tag, catalog.v_published_season, catalog.v_current_price TO app_api;
+  catalog.v_published_experience_tag, catalog.v_published_season, catalog.v_current_price,
+  catalog.v_published_contact TO app_api;
+
+-- Dış bağlantılar (PLC-03, OUT-02; EXT-01). app_api bağlantıyı yalnız yayın görünümünden okur: onaysız ya da
+-- iptal edilmiş alan adı, yayında olmayan tesis ve kanalıyla uyuşmayan URL görünmez. Tıklama yalnız eklenir;
+-- `user_id` ve `trip_id` sütunları analitik rıza akışı gelene kadar yazılamaz (OUT-02 AC2).
+REVOKE ALL ON ALL TABLES IN SCHEMA outbound FROM app_api, app_worker;
+GRANT USAGE ON SCHEMA outbound TO app_api;
+GRANT SELECT ON outbound.v_published_link TO app_api;
+GRANT INSERT (link_id, surface, session_kind) ON outbound.outbound_click TO app_api;
 
 -- geo ve media: uygulama rolleri bu dilimde doğrudan erişmez (ilçe adı yayın görünümünden gelir).
 REVOKE ALL ON ALL TABLES IN SCHEMA geo, media FROM app_api, app_worker;
@@ -72,3 +81,6 @@ GRANT UPDATE (status, suspended_at, suspension_reason, updated_at, version) ON c
 GRANT SELECT (place_id, field, subject_id) ON catalog.freshness_task TO app_worker;
 GRANT INSERT (place_id, field, subject_id, due_at, hard_deadline_at) ON catalog.freshness_task TO app_worker;
 GRANT SELECT ON platform.state_transition_rule TO app_worker;
+
+-- Bölüm bakımı (41 §16.2): DDL yetkisi yerine yalnız izinli tablolarda bölüm açan SECURITY DEFINER fonksiyon.
+GRANT EXECUTE ON FUNCTION platform.ensure_monthly_partitions(integer) TO app_worker;

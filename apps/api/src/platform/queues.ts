@@ -24,6 +24,9 @@ export const QUEUES = {
   // Saatlik belge süresi süpürmesi (41 §4.1 katman 3; 40 §12.2: 3 deneme). Görünüm süresi geçen belgeyi
   // zaten gizler; bu iş durumu kalıcılaştırır, olay ve denetim kaydı üretir, 150. gün görevini açar.
   'license-expiry': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Günlük bölüm bakımı (41 §14.4, §16.2): denetim, güvenlik olayı ve dış tıklama tablolarında önümüzdeki
+  // 3 ayın bölümü hazır tutulur. DEFAULT bölüm yoktur; eksik bölüm yazmayı durdurur, bu yüzden üç ay pay bırakılır.
+  'partition-maintenance': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -32,6 +35,7 @@ export interface JobData {
   'email-send': { emailOutboxId: string };
   'email-sweep': Record<string, never>;
   'license-expiry': Record<string, never>;
+  'partition-maintenance': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -73,6 +77,7 @@ export interface ScheduleDefinition {
 export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'email-sweep', queue: 'email-sweep', pattern: '* * * * *' },
   { id: 'license-expiry', queue: 'license-expiry', pattern: '5 * * * *' },
+  { id: 'partition-maintenance', queue: 'partition-maintenance', pattern: '15 3 * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

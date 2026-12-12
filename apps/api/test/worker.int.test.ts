@@ -21,6 +21,7 @@ import { uuidv7 } from '../src/platform/uuidv7.js';
 import { JobQueues, type JobPublisher, type PublishOptions } from '../src/platform/worker/bull.js';
 import { type JobContext, JobRegistry } from '../src/platform/worker/jobs.js';
 import { OutboxRelay } from '../src/platform/worker/outbox-relay.js';
+import { PartitionMaintenanceHandler } from '../src/platform/worker/partition-maintenance.js';
 import { ScheduleReconciler } from '../src/platform/worker/scheduler.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
@@ -338,17 +339,44 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
   try {
     await (await queues.queue('email-sweep')).upsertJobScheduler('eski-is', { every: 60_000 }, { name: 'eski-is', data: {} });
     const result = await new ScheduleReconciler(queues).reconcile();
-    assert.deepEqual(result.upserted, ['email-sweep', 'license-expiry']);
+    assert.deepEqual(result.upserted, ['email-sweep', 'license-expiry', 'partition-maintenance']);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
     assert.deepEqual(schedulers.map((s) => [s.key, s.tz]), [['email-sweep', 'Europe/Istanbul']]);
     // Belge süresi süpürmesi saatlik (41 §4.1 katman 3).
     const license = await (await queues.queue('license-expiry')).getJobSchedulers(0, -1);
     assert.deepEqual(license.map((s) => [s.key, s.pattern, s.tz]), [['license-expiry', '5 * * * *', 'Europe/Istanbul']]);
+    // Bölüm bakımı günlük (41 §14.4).
+    const partitions = await (await queues.queue('partition-maintenance')).getJobSchedulers(0, -1);
+    assert.deepEqual(partitions.map((s) => [s.key, s.pattern, s.tz]), [['partition-maintenance', '15 3 * * *', 'Europe/Istanbul']]);
     assert.deepEqual(await (await queues.queue('email-send')).getJobSchedulers(0, -1), []);
     // İkinci mutabakat değişiklik üretmez.
     assert.deepEqual((await new ScheduleReconciler(queues).reconcile()).removed, []);
   } finally {
     await queues.onApplicationShutdown();
   }
+});
+
+test('bölüm bakımı: worker rolüyle eksik aylık bölümü açar, var olana dokunmaz; üç tablo da kapsanır (41 §14.4)', async () => {
+  const handler = new PartitionMaintenanceHandler(worker.db, new JobRegistry());
+  const count = async () =>
+    (
+      await asOwner<{ parent: string; n: string }>(
+        `SELECT p.oid::regclass::text AS parent, count(*)::text AS n FROM pg_inherits i JOIN pg_class p ON p.oid = i.inhparent
+          WHERE p.oid IN ('platform.audit_log'::regclass, 'platform.security_event'::regclass, 'outbound.outbound_click'::regclass)
+          GROUP BY 1 ORDER BY 1`,
+      )
+    ).map((r) => [r.parent, r.n]);
+  // Son ayın bölümü yoksa (ör. bakım günlerce çalışmadı) iş onu yeniden açar.
+  const [last] = await asOwner<{ name: string }>(
+    `SELECT 'outbound_click_' || to_char(date_trunc('month', now(), 'UTC') + interval '3 months', 'YYYY_MM') AS name`,
+  );
+  await asOwner(`DROP TABLE outbound.${last?.name}`);
+  assert.equal(await handler.run(), 1);
+  assert.equal(await handler.run(), 0);
+  assert.deepEqual(await count(), [
+    ['outbound.outbound_click', '4'],
+    ['platform.audit_log', '4'],
+    ['platform.security_event', '4'],
+  ]);
 });

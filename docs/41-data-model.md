@@ -2405,6 +2405,16 @@ LEFT JOIN (SELECT trip_id, to_member_id AS member_id, sum(amount_kurus) AS recei
 
 - IP, User-Agent ve yönlendiren URL saklanmaz. 13 ay sonra bölüm düşürülür (NFR-10).
 
+- **Uygulama notu (12.12.2026, PLC-03, `0007_outbound_core.sql`):** Dört tablo ve `outbound.v_published_link` yayın görünümü kuruldu. Tanımdan sapmalar ve eklemeler:
+  - `outbound_link.label` (≤ 60) eklendi: sözleşmedeki `OutboundLinkPublic.label` alanı için. Kanala bağlı bağlantıda etiket kanal türünden gelir; kanal dışı bağlantıda zorunludur.
+  - URL kısıtı sıkılaştırıldı: host yalnız ASCII harf, rakam, nokta ve tire; kullanıcı bilgisi (`@`), port, ters bölü ve boşluk yok. IDN alan adı punycode girilir. İzinli alan adı biçimi de etiket kurallarına göre sıkı (`..`, baştaki tire ve sondaki nokta reddedilir).
+  - `whatsapp_prefill` yalnız `direct` ve `https://wa.me/<numara>` biçimindeki adreste; kanal bağlantısı yalnız `direct` ve tesis düzeyinde.
+  - `affiliate_partner.status` varsayılanı `paused`: şartlar okunup etkinleştirilmeden partner bağlantısı görünmez.
+  - `outbound_click.link_id` için FK yok (§2 kural 5: ekle-yalnız kayıt tablolarından dışarıya FK yok). ERD'deki `outbound_link ||--o{ outbound_click` ilişkisi mantıksaldır; bağlantı silinse de tıklama sayısı korunur.
+  - Yayın görünümü bir bağlantıyı yalnız şunlar birlikte sağlanırsa gösterir: bağlantı `active`; alan adı **onaylı** (`approved_by_admin_id` dolu), iptal edilmemiş ve bağlantı türüne izinli (`purpose`); tesis yayında (deneyimde deneyim de); affiliate'te partner `active`; kanal bağlantısında kanal etkin, aynı tesisin ve URL kanal değerinden türeyen biçimle birebir aynı (`https://wa.me/<numara>`, `https://www.instagram.com/<hesap>/`, web adresinin kendisi). Böylece tek bir admin izinli listeye kendi başına alan adı ekleyip yönlendirme açamaz (dört göz görünümde zorunlu).
+  - `platform.ensure_monthly_partitions` izinli listesine `outbound.outbound_click` eklendi; `TRUNCATE` tetikleyicisi yalnız `platform` tablolarına konur (`outbound_click` 90. günde anonimleştirilir, ekle-yalnız değildir).
+  - Sentetik fikstür kanal ve bağlantı içerir; numaralar atanamayan `+90 000` aralığında, web adresleri `.test` alan adında, Instagram hesap adları art arda nokta içerir (Instagram'da geçersiz), partner `[TEST]` önekli ve `partner.test` alan adında.
+
 ---
 
 #### 3.9 `assistant`
@@ -4007,6 +4017,7 @@ Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay
 - `app_api`, `app_admin`, `app_worker` rolleri `platform.audit_log` ve `platform.security_event` üzerinde yalnız `INSERT` alır; `SELECT` yalnız `app_admin`'e ve maskeli görünüm üzerinden verilir; `UPDATE`, `DELETE`, `TRUNCATE` hiçbir uygulama rolüne verilmez (§16).
 - Ek koruma: `BEFORE UPDATE OR DELETE` trigger'ı her zaman hata verir (`migrator` dahil; bölüm düşürme `DROP`/`DETACH` olduğu için etkilenmez).
 - **Uygulama notu (11.12.2026):** `TRUNCATE` tetikleyicisi bölümlere kopyalanmadığı için bölüm oluşturan fonksiyon (`platform.ensure_monthly_partitions`) her bölüme ayrıca `BEFORE TRUNCATE` tetikleyicisi ekler. Sahip rolle bölüme doğrudan `TRUNCATE` denemesi de reddedilir (`packages/db/test/migrations.int.test.ts`).
+- **Uygulama notu (12.12.2026):** Bölüm bakımı worker'da günlük `partition-maintenance` işiyle çalışır (03:15, Europe/Istanbul): üç tabloda (`audit_log`, `security_event`, `outbound_click`) bu ay ve sonraki 3 ay hazır tutulur. Saklama süresi dolan bölümün düşürülmesi (`drop_expired_partitions`) saklama işiyle gelecek; o zamana kadar bölümler birikir. Test: `apps/api/test/worker.int.test.ts` (eksik bölüm yeniden açılır, ikinci çalıştırma değişiklik yapmaz).
 - Bütünlük zinciri (Should): günlük iş, önceki günün satırlarının sıralı SHA-256 özetini (`digest_n = SHA-256(digest_{n-1} ‖ satırlar)`) hesaplar ve veritabanı dışındaki ayrı bir depoya (ör. nesne kilitli bucket) yazar. Böylece veritabanı yöneticisi düzeyindeki bir değişiklik de tespit edilebilir (LOG-03).
 
 #### 14.4 Bölümleme ve saklama
@@ -4282,10 +4293,15 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
     - `app_worker` ile `identity` tablolarının okunamadığı ve `email_outbox`'tan silinemediği.
   - `app_worker`'ın `identity` ve admin tablolarına erişimi yok; bölüm yönetimi fonksiyonları ilgili işler yazılınca eklenecek.
 - **Uygulama notu (11.12.2026, CAT-01 + PLC-02, migration `0006_catalog_core`):**
-  - `app_api` katalogda yalnız yayın görünümlerini okur: `v_published_region`, `v_published_place`, `v_published_unit`, `v_published_experience`, üç etiket görünümü, `v_published_season`, `v_current_price`. `v_published_contact` ve `v_published_media` görünümleri oluşturuldu ama bu dilimde açılmadı (PLC-03, ADM-03). `geo` ve `media` şemalarında api ve worker'ın yetkisi yok.
+  - `app_api` katalogda yalnız yayın görünümlerini okur: `v_published_region`, `v_published_place`, `v_published_unit`, `v_published_experience`, üç etiket görünümü, `v_published_season`, `v_current_price`. `v_published_contact` ve `v_published_media` görünümleri oluşturuldu ama bu dilimde açılmadı (PLC-03, ADM-03). `geo` ve `media` şemalarında api ve worker'ın yetkisi yok. (12.12.2026: `v_published_contact` PLC-03 ile açıldı; aşağıdaki not.)
   - `app_worker` belge süresi süpürmesi için yalnız şu sütunları kullanır: `catalog.license` (id, place_id, verification_status, superseded_at, expires_at, next_due_at, version okuma; verification_status, updated_at, version yazma), `catalog.place` (id, category, status, version okuma; status, suspended_at, suspension_reason, updated_at, version yazma), `catalog.freshness_task` (görev ekleme), `platform.state_transition_rule` (okuma), `platform.outbox` (INSERT; olayı aynı transaction'da yazar). Belge sahibi, kanıt, fiyat ve iletişim okunamaz.
   - İki rol de `catalog.synthetic_place_count()` fonksiyonunu çalıştırabilir (§18.4 üretim koruması). Diğer `catalog`, `identity`, `geo`, `media` fonksiyonlarında `PUBLIC` `EXECUTE` kaldırıldı.
   - Testte doğrulananlar: güncel yetki envanteri; api'nin `catalog.place`, `catalog.license`, `catalog.price_observation`, `catalog.unit`, `identity.admin_user`, `media.media`, `geo.district` tablolarını ve `v_published_contact` görünümünü okuyamadığı; görünümlerde `holder_name` ve `evidence_media_id` sütununun olmadığı; worker'ın `holder_name`, tesis adı ve fiyatı okuyamadığı, belge numarasını değiştiremediği, görevi `done` durumunda ekleyemediği.
+
+- **Uygulama notu (12.12.2026, PLC-03, migration `0007_outbound_core`):**
+  - `app_api`: `catalog.v_published_contact` ve `outbound.v_published_link` okuma; `outbound.outbound_click` tablosuna yalnız `link_id`, `surface`, `session_kind` sütunlarıyla ekleme. Tıklamayı okuyamaz ve değiştiremez. `user_id` ve `trip_id` sütunları analitik rıza akışı gelene kadar sütun yetkisiyle kapalı (OUT-02 AC2). `outbound` temel tablolarını (bağlantı, izinli alan adı, partner) ve `catalog.contact_channel`'ı okuyamaz.
+  - `app_worker`: `outbound` şemasına erişimi yok. `platform.ensure_monthly_partitions(integer)` fonksiyonunu çalıştırabilir (günlük `partition-maintenance` işi; §16.2'deki `ensure_partitions` ile aynı rol). Fonksiyon yalnız izinli üç tabloda bölüm açar; worker'ın DDL yetkisi yok (`CREATE TABLE` reddedilir).
+  - Testte doğrulananlar: güncel yetki envanteri; api'nin temel tabloları okuyamadığı, `user_id` yazamadığı, tıklamayı okuyup güncelleyemediği; worker'ın `outbound` nesnelerini ve iletişim görünümünü okuyamadığı; URL, alan adı, şablon, partner, ifşa ve etiket kısıtları; bölüm sayısı ve worker'ın bakım fonksiyonunu çalıştırabildiği.
 
 ### Açık soru
 

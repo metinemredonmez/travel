@@ -1,6 +1,7 @@
 // İç dosya: yayın görünümü satırlarından istemci şemalarına saf eşleme (PLC-01, PLC-02; 43-openapi).
 // Veritabanı ve HTTP bilmez; birim testi bu kuralları doğrudan sınar.
 import type { Schemas } from '@travel/contract';
+import type { PlaceLinks } from './place-links.js';
 
 type Category = Schemas['PlaceCard']['category'];
 type TagCode = Schemas['PlaceCard']['tags'][number];
@@ -98,6 +99,66 @@ export interface SeasonRow {
   recurring_yearly: boolean;
   state: string;
   observed_at: Date;
+}
+
+export interface ContactRow {
+  id: string;
+  type: string;
+  value: string;
+  is_primary: boolean;
+  display_order: number;
+  verified_at: Date | null;
+}
+
+/** PLC-03 AC1 kanal etiketleri. E-posta kanalı herkese açık sayfada gösterilmez (AC1 listesi; veri en aza indirme). */
+export const CONTACT_LABELS: Record<'whatsapp' | 'phone' | 'website' | 'instagram', string> = {
+  whatsapp: 'WhatsApp',
+  phone: 'Telefon',
+  website: 'Web sitesi',
+  instagram: 'Instagram',
+};
+
+const CONTACT_ORDER: Record<string, number> = { whatsapp: 0, phone: 1, website: 2, instagram: 3 };
+
+/** E.164 → okunur biçim. Türkiye numarası `+90 5xx xxx xx xx`; diğerleri olduğu gibi. */
+export function formatPhone(e164: string): string {
+  const tr = /^\+90(\d{3})(\d{3})(\d{2})(\d{2})$/.exec(e164);
+  return tr ? `+90 ${tr[1]} ${tr[2]} ${tr[3]} ${tr[4]}` : e164;
+}
+
+/** Web adresinin gösterimi: şema ve sondaki eğik çizgi olmadan. */
+function websiteDisplay(url: string): string {
+  return url.replace(/^https:\/\//, '').replace(/\/$/, '');
+}
+
+/**
+ * PLC-03 AC1. Telefon `tel:` ile açılır (dış tıklama sayılmaz). WhatsApp, web sitesi ve Instagram yalnız
+ * kayıtlı bağlantının imzalı `/r/{token}` adresiyle açılır (AC3, EXT-01); bağlantısı yoksa (alan adı izinli
+ * değil, kanalla uyuşmuyor) kanal düz metin olarak kalır, ham adres bağlantıya dönüştürülmez.
+ */
+export function toContacts(rows: ContactRow[], redirects: ReadonlyMap<string, string>): Schemas['ContactPublic'][] {
+  return rows
+    .filter((r): r is ContactRow & { type: keyof typeof CONTACT_LABELS } => r.type in CONTACT_LABELS)
+    .sort(
+      (a, b) =>
+        a.display_order - b.display_order ||
+        Number(b.is_primary) - Number(a.is_primary) ||
+        (CONTACT_ORDER[a.type] ?? 9) - (CONTACT_ORDER[b.type] ?? 9) ||
+        a.id.localeCompare(b.id),
+    )
+    .map((r) => {
+      const base = { type: r.type, label: CONTACT_LABELS[r.type], verifiedAt: r.verified_at?.toISOString() ?? null };
+      switch (r.type) {
+        case 'phone':
+          return { ...base, displayValue: formatPhone(r.value), redirectUrl: `tel:${r.value}` };
+        case 'whatsapp':
+          return { ...base, displayValue: formatPhone(r.value), redirectUrl: redirects.get(r.id) ?? null };
+        case 'website':
+          return { ...base, displayValue: websiteDisplay(r.value), redirectUrl: redirects.get(r.id) ?? null };
+        case 'instagram':
+          return { ...base, displayValue: `@${r.value}`, redirectUrl: redirects.get(r.id) ?? null };
+      }
+    });
 }
 
 export function freshness(row: Pick<PriceRow, 'age_days' | 'display_allowed'>): Schemas['PricePublic']['freshness'] {
@@ -221,6 +282,8 @@ export interface DetailParts {
   experiences: { row: ExperienceRow; tags: string[] }[];
   prices: PriceRow[];
   seasons: SeasonRow[];
+  contacts: ContactRow[];
+  links: PlaceLinks;
 }
 
 function warning(code: keyof typeof WARNING_TEXT, severity: Schemas['Warning']['severity']): Schemas['Warning'] {
@@ -283,9 +346,9 @@ export function toDetail(place: PlaceRow, parts: DetailParts, now: Date): Schema
         state: s.state as Schemas['SeasonPublic']['state'],
         observedAt: s.observed_at.toISOString(),
       })),
-    // İletişim kanalları ve yönlendirme belirteci PLC-03 ile, dış bağlantılar OUT-01 ile, fotoğraflar ADM-03 ile gelir.
-    contactChannels: [],
-    outboundLinks: [],
+    // Fotoğraflar ADM-03 medya hattıyla gelir.
+    contactChannels: toContacts(parts.contacts, parts.links.channelRedirects),
+    outboundLinks: parts.links.links,
     media: [],
     warnings: placeWarnings(place, parts, now),
     disclaimer: DISCLAIMER,

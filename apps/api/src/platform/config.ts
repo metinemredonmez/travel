@@ -26,6 +26,8 @@ export interface ApiConfig {
   emailKeys: EmailKeys;
   /** Sayfalama imlecinin HMAC anahtarı: imleç imzalı ve sorgu parametrelerine bağlıdır (43-api §Sayfalama). */
   cursorKey: string;
+  /** Dış bağlantı yönlendirme token'ının HMAC anahtarı: `/r/{token}` kayıtlı bağlantıya ve yüzeye bağlıdır (EXT-01). */
+  redirectKey: string;
 }
 
 /** E-posta kutusunun anahtarları (41 §13.1; KEY-01). api ve worker aynı değerleri alır. */
@@ -195,6 +197,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     privacyNoticeVersion: privacyNotice(env),
     emailKeys: emailKeys(env),
     cursorKey: distinctFrom(secret(env, 'CURSOR_KEY'), 'CURSOR_KEY', env, ['RATE_LIMIT_KEY', 'CSRF_KEY', 'IDENTITY_PEPPER']),
+    redirectKey: distinctFrom(secret(env, 'REDIRECT_KEY'), 'REDIRECT_KEY', env, [
+      'RATE_LIMIT_KEY',
+      'CSRF_KEY',
+      'IDENTITY_PEPPER',
+      'CURSOR_KEY',
+    ]),
   };
 }
 
