@@ -13,6 +13,10 @@ GRANT SELECT ON catalog.v_published_tag, catalog.v_published_region, catalog.v_p
   catalog.v_published_experience, catalog.v_published_place_tag, catalog.v_published_unit_tag,
   catalog.v_published_experience_tag, catalog.v_published_season, catalog.v_current_price,
   catalog.v_published_contact TO app_api;
+-- "Bu bilgi yanlış" bildirimi (PLC-04): yalnız ekleme ve yalnız aktörün yazabileceği sütunlar. Durum, atama,
+-- çözüm ve resmi uyarı sütunları admin sürecinde; app_api bildirimi geri okuyamaz (kimlik uygulamada üretilir).
+GRANT INSERT (id, place_id, source, reason, description, reporter_user_id, reporter_member_id, reporter_rate_key, priority)
+  ON catalog.report TO app_api;
 
 -- Dış bağlantılar (PLC-03, OUT-02; EXT-01). app_api bağlantıyı yalnız yayın görünümünden okur: onaysız ya da
 -- iptal edilmiş alan adı, yayında olmayan tesis ve kanalıyla uyuşmayan URL görünmez. Tıklama yalnız eklenir;

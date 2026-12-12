@@ -56,7 +56,6 @@
   "POST /v1/me/restore",
   "POST /v1/me/saved-origins",
   "POST /v1/notifications/read",
-  "POST /v1/places/{placeId}/reports",
   "POST /v1/radar/searches",
   "POST /v1/radar/searches/{searchId}/plans/{planId}/shares",
   "POST /v1/trips",

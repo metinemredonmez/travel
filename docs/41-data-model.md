@@ -1601,6 +1601,16 @@ CREATE INDEX license_expiry_ix ON catalog.license (expires_at)
 | `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
 
 - İndeks: `(priority, sla_due_at) WHERE status IN ('open','in_progress')`; `(place_id, received_at DESC)`; `(reporter_rate_key, place_id, received_at)`.
+- **Uygulama notu (12.12.2026, PLC-04, `0008_catalog_report.sql`):** Tablo tanımdaki gibi kuruldu. Eklemeler:
+  - `report_official_reason_ck`: `official` nedeni yalnız `official_notice` kaynağında (kullanıcı resmi uyarı görünümlü kayıt açamaz).
+  - `report_place_ck`: tesissiz kayıt yalnız resmi uyarıda.
+  - `report_description_ck`: 1–1000 karakter; satır sonu ve sekme dışında denetim karakteri ve görünmeyen yön değiştirici (U+202A–202E, U+2066–2069) yok. Boş açıklama NULL saklanır.
+  - `report_reporter_ck`: aktör sütunları kaynağa uyar (kullanıcıda üye kimliği yok, misafirde kullanıcı kimliği yok, resmi/iç kayıtta aktör ve özet yok). Hesap silmede NULL'a çekilebilsinler diye zorunlu değil.
+  - `report_rate_key_ck`: özet 32 bayt (HMAC-SHA256, anahtar `RATE_LIMIT_KEY`, amaç etiketi `travel/report-actor/v1`).
+  - `report_closed_ck`: `resolved`/`rejected` durumunda çözüm, çözen admin ve zaman zorunlu; açık durumda yok.
+  - Durum geçişi `platform.enforce_transition` ile (§4.6 tablosundaki beş geçiş).
+  - **Günlük sınırın kalıcı katmanı:** `BEFORE INSERT` tetikleyicisi (`catalog.enforce_report_daily_limit`, SECURITY DEFINER) aynı özet + tesis için kayan 24 saatte 3 satırdan fazlasını `report_daily_limit_ck` (23514) ile reddeder. Danışma kilidi (`pg_advisory_xact_lock`) eşzamanlı eklemeleri sıraya koyar; testte 6 eşzamanlı eklemeden tam 3'ü yazıldı. api'deki sayaç (Valkey) bu tetikleyiciden önce çalışır; tetikleyici, sayaç deposu sıfırlandığında ya da sabit pencere sınırında sınırı korur.
+  - Sentetik fikstür yeniden yüklenirken sentetik tesislere yazılmış bildirimler de silinir (`report` tesise CASCADE ile bağlı değil).
 
 ##### `catalog.freshness_task` (ADM-04 yeniden doğrulama görevleri)
 
@@ -4298,6 +4308,7 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
   - İki rol de `catalog.synthetic_place_count()` fonksiyonunu çalıştırabilir (§18.4 üretim koruması). Diğer `catalog`, `identity`, `geo`, `media` fonksiyonlarında `PUBLIC` `EXECUTE` kaldırıldı.
   - Testte doğrulananlar: güncel yetki envanteri; api'nin `catalog.place`, `catalog.license`, `catalog.price_observation`, `catalog.unit`, `identity.admin_user`, `media.media`, `geo.district` tablolarını ve `v_published_contact` görünümünü okuyamadığı; görünümlerde `holder_name` ve `evidence_media_id` sütununun olmadığı; worker'ın `holder_name`, tesis adı ve fiyatı okuyamadığı, belge numarasını değiştiremediği, görevi `done` durumunda ekleyemediği.
 
+- **Uygulama notu (12.12.2026, PLC-04, migration `0008_catalog_report`):** `app_api` `catalog.report` tablosuna yalnız `id, place_id, source, reason, description, reporter_user_id, reporter_member_id, reporter_rate_key, priority` sütunlarıyla ekler. Durum, `received_at`, SLA, resmi uyarı, atama ve çözüm sütunlarına yazamaz; satırı okuyamaz, güncelleyemez, silemez (kimlik uygulamada üretilir, `RETURNING` gerekmez). `app_worker`'ın tabloya erişimi yok. Testte doğrulandı (`packages/db/test/migrations.int.test.ts`).
 - **Uygulama notu (12.12.2026, PLC-03, migration `0007_outbound_core`):**
   - `app_api`: `catalog.v_published_contact` ve `outbound.v_published_link` okuma; `outbound.outbound_click` tablosuna yalnız `link_id`, `surface`, `session_kind` sütunlarıyla ekleme. Tıklamayı okuyamaz ve değiştiremez. `user_id` ve `trip_id` sütunları analitik rıza akışı gelene kadar sütun yetkisiyle kapalı (OUT-02 AC2). `outbound` temel tablolarını (bağlantı, izinli alan adı, partner) ve `catalog.contact_channel`'ı okuyamaz.
   - `app_worker`: `outbound` şemasına erişimi yok. `platform.ensure_monthly_partitions(integer)` fonksiyonunu çalıştırabilir (günlük `partition-maintenance` işi; §16.2'deki `ensure_partitions` ile aynı rol). Fonksiyon yalnız izinli üç tabloda bölüm açar; worker'ın DDL yetkisi yok (`CREATE TABLE` reddedilir).

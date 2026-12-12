@@ -238,8 +238,10 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     await q('BEGIN');
     await q("SET LOCAL lock_timeout = '5s'");
 
-    // Önceki sentetik veriyi sil. Belge tesise CASCADE ile bağlı değildir (geçmiş korunur); önce o silinir.
+    // Önceki sentetik veriyi sil. Belge ve bildirim tesise CASCADE ile bağlı değildir (geçmiş korunur); önce
+    // onlar silinir. Sentetik tesise yazılmış bildirim de sentetiktir (test ve yerel deneme).
     await q('DELETE FROM catalog.license WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
+    await q('DELETE FROM catalog.report WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
     await q('DELETE FROM catalog.place WHERE is_synthetic');
     await q('DELETE FROM media.media WHERE uploaded_by_admin_id = ANY($1::uuid[])', [[S.adminSubmitter, S.adminVerifier]]);
     // Tesis silinince kanal ve bağlantılar CASCADE ile gider; partner ve alan adı ayrıca (başka bağlantı yoksa).

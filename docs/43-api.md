@@ -804,6 +804,17 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Anahtar döndürme:** `REDIRECT_KEY` değişince önbellekteki sayfalardaki eski token'lar (en çok 5 dk + 60 sn) 404 alır. Önceki anahtarı bir süre kabul etme bu dilimde yok.
 - Testler: `apps/api/test/outbound.int.test.ts` (spec doğrulaması, 302 ve başlıklar, hazır mesaj, kurcalama/başka anahtar/taslak 404 ve tıklama yazılmaması, iptal edilmiş ve onaysız alan adı, kanalla uyuşmayan adres, pasif bağlantı, durdurulmuş partner, yayından kalkan tesis), `apps/api/test/unit/outbound.unit.test.ts`, `packages/db/test/migrations.int.test.ts`.
 
+**Uygulama notu (12.12.2026, PLC-04):** `POST /v1/places/{placeId}/reports` uygulandı (`apps/api/src/modules/catalog/place-reports.ts`).
+
+- **Kimlik:** Bu dilimde yalnız kullanıcı oturumu. Misafir oturumu grup planıyla (GRP-03) gelince misafir de bildirim yazabilecek (`source = 'guest'`, `reporter_member_id`). Oturumsuz istek 401, CSRF ya da Origin hatası 403.
+- **Tesis:** Yalnız yayındaki tesis. Taslak, askıdaki, olmayan ve biçimsiz kimlik aynı 404'ü alır; satır yazılmaz.
+- **Açıklama:** CRLF → LF, NFC, kenar boşlukları kırpılır; boş metin "açıklama yok" sayılır. Denetim karakteri (C0/C1, satır sonu ve sekme hariç) ve görünmeyen yön değiştirici 422 (`/description`, `format`). Uzunluk kod noktasıyla sayılır (≤ 1.000). Metin olay yüküne ve log'a yazılmaz.
+- **Öncelik:** `license` → `p1`, diğerleri `p2` (PLC-04 AC2). `p0` yalnız resmi uyarıda (ADM-06, admin süreci).
+- **Günlük sınır (AC2):** Kapıda `report` sınıfı (aktör başına saatte 10, günde 30; tüm tesisler). İşte `report-place` (aktör + tesis başına UTC günü içinde 3; yanıt başlıkları bu sayaçtan). Veritabanında kayan 24 saatlik ikinci bariyer; o devreye girerse 429 `rate-limited` ve `ratelimit.exceeded` güvenlik olayı (`report-daily-db`). Sayaç deposuna ulaşılamazsa 503 (fail-closed).
+- **Idempotency-Key (isteğe bağlı):** Anahtar verilirse aynı anahtar + gövde aynı yanıtı `Idempotent-Replayed: true` ile döner, ikinci satır yazılmaz, tekrar oynatma günlük sınırı tüketmez. Başlık spec'teki 201 yanıtına eklendi. Aynı anahtar başka gövdeyle 422 `idempotency-key-reused`.
+- **Olay:** `report.created` (`reportId`, `placeId`, `reason`, `priority`); tüketicisi admin bildirim kuyruğu (ADM-06) gelince bağlanacak.
+- Testler: `apps/api/test/report.int.test.ts` (201 ve spec, öncelik, normalleştirme, olay; günlük sınır ve kalıcı katman; 404; 401/403/422; gövde 422'leri; idempotency), `apps/api/test/unit/report.unit.test.ts`, `packages/db/test/migrations.int.test.ts` (yetki, kısıtlar, durum geçişi, eşzamanlı ekleme).
+
 **Varsayım (uygulama):**
 
 - `perPersonDerived`: `per_unit_night` tutarı ünitenin yetişkin kapasitesine bölünür ve yukarı yuvarlanır. Çocuk kapasitesi bölene girmez. Kart fiyat aralığı konaklamada yalnız `per_unit_night`, aktivitede yalnız `per_person` gözlemlerinden hesaplanır; bazlar karışmaz, 90+ günlük gözlem girmez.

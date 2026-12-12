@@ -2055,6 +2055,8 @@ paths:
               schema:
                 type: string
                 enum: ["private, no-store"]
+            Idempotent-Replayed:
+              $ref: "#/components/headers/Idempotent-Replayed"
           content:
             application/json:
               schema:

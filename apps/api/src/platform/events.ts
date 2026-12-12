@@ -14,6 +14,9 @@ const TIMESTAMP = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2
 /** Tesisin yayından düşme nedeni (41 §3.2 `suspension_reason` + arşiv). */
 export const UNPUBLISH_REASONS = ['license_expired', 'license_invalid', 'official_notice', 'report', 'ops', 'closed', 'archived'] as const;
 
+/** Kullanıcı bildirim nedenleri (PLC-04 AC1; spec `ReportInput.reason`). */
+export const REPORT_REASONS = ['price', 'closed', 'license', 'contact', 'photo', 'other'] as const;
+
 export interface EventDefinition {
   version: number;
   /** `platform.outbox.aggregate_type`. */
@@ -58,6 +61,22 @@ export const EVENTS = {
       properties: { licenseId: UUID, placeId: UUID, expiresAt: TIMESTAMP },
     },
   },
+  // catalog: "Bu bilgi yanlış" bildirimi admin kuyruğuna düştü (PLC-04 AC2, ADM-06). Açıklama metni taşınmaz.
+  'report.created': {
+    version: 1,
+    aggregate: 'report',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['reportId', 'placeId', 'reason', 'priority'],
+      properties: {
+        reportId: UUID,
+        placeId: UUID,
+        reason: { enum: [...REPORT_REASONS] },
+        priority: { enum: ['p0', 'p1', 'p2'] },
+      },
+    },
+  },
   'place.unpublished': {
     version: 1,
     aggregate: 'place',
@@ -77,6 +96,7 @@ export interface EventPayloads {
   'license.expired': { licenseId: string; placeId: string };
   'license.expiring': { licenseId: string; placeId: string; expiresAt: string };
   'place.unpublished': { placeId: string; reason: (typeof UNPUBLISH_REASONS)[number] };
+  'report.created': { reportId: string; placeId: string; reason: (typeof REPORT_REASONS)[number]; priority: 'p0' | 'p1' | 'p2' };
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

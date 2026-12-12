@@ -147,6 +147,16 @@ const APP_API_PRIVILEGES = [
   // Katalog: yalnız yayın görünümleri (41 §4.1). İletişim ve fotoğraf görünümleri bu dilimde açılmadı.
   'catalog.v_current_price:SELECT',
   'catalog.v_published_experience:SELECT',
+  // "Bu bilgi yanlış" bildirimi (PLC-04): yalnız ekleme ve yalnız aktör sütunları; durum ve çözüm yazılamaz.
+  'catalog.report(description):INSERT',
+  'catalog.report(id):INSERT',
+  'catalog.report(place_id):INSERT',
+  'catalog.report(priority):INSERT',
+  'catalog.report(reason):INSERT',
+  'catalog.report(reporter_member_id):INSERT',
+  'catalog.report(reporter_rate_key):INSERT',
+  'catalog.report(reporter_user_id):INSERT',
+  'catalog.report(source):INSERT',
   // İletişim kanalları (PLC-03): yalnız yayındaki tesisin etkin kanalları.
   'catalog.v_published_contact:SELECT',
   'catalog.v_published_experience_tag:SELECT',
@@ -735,6 +745,57 @@ test('dış bağlantı rol sınırı: api yalnız görünümü okur, tıklamayı
   // worker bölüm bakımını çalıştırabilir (mevcut bölümler için yeni tablo açılmaz); api çalıştıramaz.
   assert.deepEqual(await query(workerUrl, 'SELECT platform.ensure_monthly_partitions(3) AS n'), [{ n: 0 }]);
   await assert.rejects(query(workerUrl, 'CREATE TABLE outbound.x (id int)'), /permission denied/);
+});
+
+test('bildirim (PLC-04): api yalnız ekler, durum ve çözüm yazamaz, geri okuyamaz; kısıtlar ve günlük sınır', async () => {
+  const key = (n: number) => `'\\x${n.toString(16).padStart(64, '0')}'::bytea`;
+  const insert = (cols: string, vals: string) => query(apiUrl, `INSERT INTO catalog.report (${cols}) VALUES (${vals})`);
+  const base = 'id, place_id, source, reason, priority, reporter_rate_key';
+  const ok = (rk: number, extra = '') =>
+    `uuidv7(), '${S.placeBungalow}', 'user', 'price', 'p2', ${key(rk)}${extra}`;
+  await insert(base, ok(1));
+  await assert.rejects(query(apiUrl, 'SELECT id FROM catalog.report'), /permission denied/);
+  await assert.rejects(query(apiUrl, "UPDATE catalog.report SET status = 'resolved'"), /permission denied/);
+  await assert.rejects(query(apiUrl, 'DELETE FROM catalog.report'), /permission denied/);
+  await assert.rejects(insert(`${base}, status`, `${ok(2)}, 'resolved'`), /permission denied/);
+  await assert.rejects(insert(`${base}, received_at`, `${ok(2)}, now() - interval '2 days'`), /permission denied/);
+  await assert.rejects(insert(`${base}, official_ref`, `${ok(2)}, 'KEP-1'`), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM catalog.report'), /permission denied/);
+  // Kısıtlar: resmi neden yalnız resmi uyarıda; belge nedeni yüksek öncelik; kullanıcı bildirimi tesise bağlı.
+  const bad: [string, string, string][] = [
+    [base, `uuidv7(), '${S.placeBungalow}', 'user', 'official', 'p0', ${key(3)}`, 'report_official_reason_ck'],
+    [base, `uuidv7(), '${S.placeBungalow}', 'user', 'license', 'p2', ${key(3)}`, 'report_license_priority_ck'],
+    [base, `uuidv7(), NULL, 'user', 'price', 'p2', ${key(3)}`, 'report_place_ck'],
+    [base, `uuidv7(), '${S.placeBungalow}', 'official_notice', 'official', 'p0', NULL`, 'report_official_ck'],
+    [`${base}, description`, `${ok(3)}, 'zil' || chr(7)`, 'report_description_ck'],
+    [`${base}, description`, `${ok(3)}, 'yön' || chr(8238)`, 'report_description_ck'],
+    [`${base}, description`, `${ok(3)}, ''`, 'report_description_ck'],
+    [base, `uuidv7(), '${S.placeBungalow}', 'user', 'price', 'p2', '\\x01'::bytea`, 'report_rate_key_ck'],
+    [`${base}, reporter_member_id`, `${ok(3)}, uuidv7()`, 'report_reporter_ck'],
+  ];
+  for (const [cols, vals, ck] of bad) {
+    await assert.rejects(insert(cols, vals), violates(ck), ck);
+  }
+  // Durum geçişi: açık → çözüldü kapanış alanlarıyla; çözülmüş → açık yasak.
+  await withOwner(async (c) => {
+    const [r] = (await c.query<{ id: string }>(`SELECT id FROM catalog.report WHERE reporter_rate_key = ${key(1)}`)).rows;
+    await assert.rejects(c.query(`UPDATE catalog.report SET status = 'resolved' WHERE id = $1`, [r?.id]), violates('report_closed_ck'));
+    await c.query(
+      `UPDATE catalog.report SET status = 'resolved', resolved_at = now(), resolved_by_admin_id = $2, resolution = 'no_action' WHERE id = $1`,
+      [r?.id, S.adminVerifier],
+    );
+    await assert.rejects(
+      c.query(`UPDATE catalog.report SET status = 'open', resolved_at = NULL, resolved_by_admin_id = NULL, resolution = NULL WHERE id = $1`, [r?.id]),
+      violates('report_transition_ck'),
+    );
+  });
+  // Günlük sınır: aynı aktör + tesis için eşzamanlı 6 ekleme → tam 3 satır (danışma kilidi).
+  const burst = await Promise.allSettled(Array.from({ length: 6 }, () => insert(base, ok(9))));
+  assert.equal(burst.filter((b) => b.status === 'fulfilled').length, 3);
+  for (const b of burst) if (b.status === 'rejected') assert.ok(violates('report_daily_limit_ck')(b.reason));
+  // Başka tesis ayrı sayılır.
+  await insert(base, `uuidv7(), '${S.placeCamp}', 'user', 'price', 'p2', ${key(9)}`);
+  await seed();
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

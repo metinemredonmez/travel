@@ -63,6 +63,8 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   'license.expired': [],
   'license.expiring': [],
   'place.unpublished': [],
+  // Tüketici admin bildirim kuyruğuyla (ADM-06): p1 bildirim için admin uyarısı.
+  'report.created': [],
 };
 
 export interface ScheduleDefinition {

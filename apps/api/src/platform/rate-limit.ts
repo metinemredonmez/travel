@@ -47,6 +47,10 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // Kenar rotaları (`/r`, `/og`): asıl sınır CDN'de IP başına 120/dk (43-api §7, Varsayım); api aynı sınırı
   // ikinci katman olarak uygular. Kişisel veri içermeyen yönlendirme: sayaç deposu yoksa geçer.
   edge: { windows: [{ limit: 120, windowSeconds: 60 }], onStoreError: 'allow' },
+  // PLC-04 AC2 (43-api §7 `report`): kapıda aktör ya da IP başına genel tavan; aktör + tesis başına günde 3
+  // servis içinde `report-place` ile sayılır (veritabanı tetikleyicisi kayan 24 saatle ikinci bariyer).
+  report: { windows: [{ limit: 10, windowSeconds: 3_600 }, { limit: 30, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'report-place': { windows: [{ limit: 3, windowSeconds: 86_400 }], onStoreError: 'deny' },
   write: { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
   radar: { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 300, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'radar-anon': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },

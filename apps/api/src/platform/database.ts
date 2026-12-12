@@ -303,6 +303,18 @@ export interface Database {
     place_name: string;
   };
   // app_api yalnız bu üç sütunu yazabilir; kullanıcı ve plan kimliği rıza akışıyla açılacak (OUT-02 AC2).
+  // "Bu bilgi yanlış" bildirimi (PLC-04). app_api yalnız bu sütunları ekler, satırı geri okuyamaz.
+  'catalog.report': {
+    id: string;
+    place_id: string;
+    source: 'user' | 'guest' | 'anonymous';
+    reason: string;
+    description: string | null;
+    reporter_user_id: string | null;
+    reporter_member_id: string | null;
+    reporter_rate_key: Buffer;
+    priority: 'p1' | 'p2';
+  };
   'outbound.outbound_click': {
     clicked_at: Generated<Date>;
     id: Generated<string>;
