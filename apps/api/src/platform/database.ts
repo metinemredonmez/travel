@@ -381,6 +381,44 @@ export interface Database {
     status: 'ok' | 'partial' | 'error';
     attribution: string;
   };
+  /** Rotalama veri sürümü (GEO-02). Yalnız operatör komutu yazar; api ve worker okur. */
+  'geo.routing_dataset': {
+    version: string;
+    osm_extract_date: string;
+    engine: 'valhalla';
+    engine_version: string;
+    attribution: string;
+    created_at: Generated<Date>;
+    activated_at: Date | null;
+    retired_at: Date | null;
+  };
+  /** Aranan çıkış hücresi (H3 r8; int8 metin). `center` geography: yazma ham SQL ile. */
+  'geo.grid_cell': {
+    cell_id: string;
+    district_id: string | null;
+    first_seen_at: Generated<Date>;
+    last_used_at: Generated<Date>;
+  };
+  /** (çıkış hücresi, tesis, profil) → tek yön trafiksiz süre (41 §3.3, §6.4). */
+  'geo.travel_time_cache': {
+    origin_cell_id: string;
+    place_id: string;
+    profile: Generated<'auto'>;
+    routing_dataset: string;
+    duration_s: number | null;
+    distance_m: number | null;
+    status: 'ok' | 'unreachable' | 'approx';
+    computed_at: Generated<Date>;
+    expires_at: Date;
+  };
+  /** Ön hesap girdisi: yayındaki tesisin yalnız kimliği, kategorisi ve noktası (yalnız worker). */
+  'catalog.v_published_place_point': {
+    place_id: string;
+    category: string;
+    region_id: string;
+    lat: number;
+    lon: number;
+  };
 }
 
 export type Db = Kysely<Database>;

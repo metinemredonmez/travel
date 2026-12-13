@@ -29,6 +29,7 @@ export interface ApiConfig {
   /** Dış bağlantı yönlendirme token'ının HMAC anahtarı: `/r/{token}` kayıtlı bağlantıya ve yüzeye bağlıdır (EXT-01). */
   redirectKey: string;
   weather: WeatherConfig;
+  routing: RoutingConfig;
 }
 
 /**
@@ -40,6 +41,16 @@ export interface WeatherConfig {
   baseUrl: string;
   /** Ticari plan anahtarı (`apikey` sorgu parametresi); yalnız `customer-` host'una gönderilir. */
   apiKey: string | null;
+}
+
+/**
+ * Rotalama motoru (40 §10, ADR-009). `disabled`: motora hiç istek gitmez; süreler kuş uçuşundan türetilir ve
+ * "yaklaşık" etiketlenir (PRD §4.7). Motor kendi altyapımızdadır (Valhalla, OSM karoları); adres yalnız origin,
+ * yol ve gövde kodda sabit (EXT-01). ci ve local'de yalnız loopback; staging/prod'da https (iç ağ, NET-04).
+ */
+export interface RoutingConfig {
+  provider: 'valhalla' | 'disabled';
+  baseUrl: string;
 }
 
 /** Ticari plan host'u (`customer-` öneki zorunlu) ve ücretsiz host (ticari kullanım yasak; yalnız yerel geliştirme). */
@@ -74,6 +85,7 @@ export interface WorkerConfig {
   /** Yalnız local/ci: yeniden deneme bekleme tabanını kısaltır (testler dakikalarca beklemesin). */
   retryBaseMs?: number;
   weather: WeatherConfig;
+  routing: RoutingConfig;
 }
 
 function origin(value: string, key: string, profile: string): string {
@@ -143,6 +155,21 @@ function weather(env: NodeJS.ProcessEnv, profile: AppProfile): WeatherConfig {
     if (baseUrl === OPEN_METEO_FREE) throw new Error('OPEN_METEO_API_KEY ücretsiz host\'a gönderilmez');
   }
   return { provider: 'open_meteo', baseUrl, apiKey: key };
+}
+
+function routing(env: NodeJS.ProcessEnv, profile: AppProfile): RoutingConfig {
+  const raw = env.ROUTING_PROVIDER;
+  if (raw === undefined || raw === '') {
+    if (profile === 'staging' || profile === 'prod') throw new Error('Yapılandırma eksik: ROUTING_PROVIDER');
+    return { provider: 'disabled', baseUrl: '' };
+  }
+  if (raw === 'disabled') return { provider: 'disabled', baseUrl: '' };
+  if (raw !== 'valhalla') throw new Error(`Desteklenmeyen ROUTING_PROVIDER: ${raw}`);
+  const baseUrl = origin(required(env, 'VALHALLA_BASE_URL'), 'VALHALLA_BASE_URL', profile);
+  if ((profile === 'ci' || profile === 'local') && !LOOPBACK.has(new URL(baseUrl).hostname)) {
+    throw new Error('VALHALLA_BASE_URL ci/local profilinde yalnız yerel adres olabilir');
+  }
+  return { provider: 'valhalla', baseUrl };
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -223,6 +250,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),
     weather: weather(env, profile),
+    routing: routing(env, profile),
   };
 }
 
@@ -255,6 +283,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       'CURSOR_KEY',
     ]),
     weather: weather(env, profile),
+    routing: routing(env, profile),
   };
 }
 

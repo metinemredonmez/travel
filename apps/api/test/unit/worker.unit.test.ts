@@ -106,6 +106,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'license.expired': { licenseId, placeId },
     'license.expiring': { licenseId, placeId, expiresAt: '2026-12-11T09:30:00.000Z' },
     'place.unpublished': { placeId, reason: 'license_expired' },
+    'place.location_changed': { placeId },
     'report.created': { reportId: '0190a000-0000-7000-8000-000000000004', placeId, reason: 'license', priority: 'p1' },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {

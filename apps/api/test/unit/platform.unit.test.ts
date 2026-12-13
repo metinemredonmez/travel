@@ -65,6 +65,7 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
     EMAIL_SECRET_KEK_VERSION: '1',
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
     WEATHER_PROVIDER: 'disabled',
+    ROUTING_PROVIDER: 'disabled',
   };
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'http://ornek.app' }), /https/);
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', CSRF_KEY: 'local-only-' + 'c'.repeat(30) }), /Yerel örnek sır/);

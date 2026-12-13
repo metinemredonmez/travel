@@ -6,7 +6,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ApiConfig, WeatherConfig } from '../../platform/config.js';
 import { KvCache } from '../../platform/kv-cache.js';
 import { API_CONFIG } from '../../platform/tokens.js';
-import { CircuitBreaker, DEFAULT_BREAKER } from './circuit-breaker.js';
+import { CircuitBreaker, DEFAULT_BREAKER } from '../../platform/circuit-breaker.js';
 import { type CellForecast, cacheKey, decodeCached, encodeCached, FRESH_MS, type Forecast, STALE_MS, type WeatherCell } from './forecast.js';
 import { ForecastRepository } from './forecast-repository.js';
 import { fetchOpenMeteo, WeatherProviderError } from './open-meteo.js';

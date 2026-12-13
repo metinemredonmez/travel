@@ -176,6 +176,15 @@ const APP_API_PRIVILEGES = [
   'catalog.v_published_unit_tag:SELECT',
   // Üretim koruması (41 §18.4): sayımı tabloya erişmeden okur.
   'function:catalog.synthetic_place_count():EXECUTE',
+  // Sürüş süresi (GEO-02): ıskada motor sonucu yazılır ve çıkış hücresi işaretlenir; silme yalnız worker'da.
+  // Veri sürümü yalnız okunur (operatör komutu sahip rolle yazar).
+  'geo.grid_cell:INSERT',
+  'geo.grid_cell:SELECT',
+  'geo.grid_cell:UPDATE',
+  'geo.routing_dataset:SELECT',
+  'geo.travel_time_cache:INSERT',
+  'geo.travel_time_cache:SELECT',
+  'geo.travel_time_cache:UPDATE',
   // İlçe sözlüğü (GEO-01): yalnız görünüm; kaynak izi ve mahalle satırları görünmez.
   'geo.v_district:SELECT',
   'identity.app_user:INSERT',
@@ -277,8 +286,22 @@ const APP_WORKER_PRIVILEGES = [
   'platform.state_transition_rule:SELECT',
   // Hava ön ısıtması (WX-01): yalnız hücre görünümü (tesis görünümü değil) ve önbellek tablosu.
   'catalog.v_published_place_cell:SELECT',
+  // Sürüş süresi ön hesabı (GEO-02): tesisin yalnız noktası, İstanbul ilçe merkezleri; saklama ve konum
+  // değişikliğinde silme. Veri sürümü yalnız okunur.
+  'catalog.v_published_place_point:SELECT',
+  'geo.grid_cell:DELETE',
+  'geo.grid_cell:INSERT',
+  'geo.grid_cell:SELECT',
+  'geo.grid_cell:UPDATE',
+  'geo.routing_dataset:SELECT',
+  'geo.travel_time_cache:DELETE',
+  'geo.travel_time_cache:INSERT',
+  'geo.travel_time_cache:SELECT',
+  'geo.travel_time_cache:UPDATE',
+  'geo.v_district:SELECT',
   'schema:catalog:USAGE',
   'schema:ext:USAGE',
+  'schema:geo:USAGE',
   'schema:notifications:USAGE',
   'schema:platform:USAGE',
   'schema:weather:USAGE',
@@ -876,7 +899,8 @@ test('ilçe sözlüğü (GEO-01): api yalnız ilçe görünümünü okur; temel 
   assert.equal(rows.find((r) => r.district_name === 'Kadıköy')?.centroid_cell_id, KADIKOY_CELL);
   await assert.rejects(query(apiUrl, 'SELECT * FROM geo.district'), /permission denied/);
   await assert.rejects(query(apiUrl, 'SELECT source_ref FROM geo.v_district'), /column "source_ref" does not exist/);
-  await assert.rejects(query(workerUrl, 'SELECT * FROM geo.v_district'), /permission denied/);
+  // worker ilçe görünümünü yalnız sürüş süresi ön hesabı için okur (GEO-02); temel tablo kapalı.
+  await assert.rejects(query(workerUrl, 'SELECT * FROM geo.district'), /permission denied/);
   // Mahalle satırı görünümde yok.
   await withOwner(async (c) => {
     await c.query(
@@ -1088,6 +1112,116 @@ test('hava önbelleği (WX-01): hücre görünümü yalnız yayındaki tesis; wo
   }
   const deleted = await query<{ n: string }>(workerUrl, 'WITH d AS (DELETE FROM weather.forecast_cache RETURNING 1) SELECT count(*)::text AS n FROM d');
   assert.deepEqual(deleted, [{ n: '1' }]);
+});
+
+test('sürüş süresi (GEO-02): sürümü yalnız sahip yazar, tek etkin sürüm; api silemez; worker tesisin yalnız noktasını görür; kısıtlar', async () => {
+  await seed();
+  await query(migratorUrl, 'DELETE FROM geo.travel_time_cache');
+  await query(migratorUrl, 'DELETE FROM geo.grid_cell');
+  await query(migratorUrl, 'DELETE FROM geo.routing_dataset');
+  const dataset = (version: string, date: string, engineVersion = '3.9.3') =>
+    `INSERT INTO geo.routing_dataset (version, osm_extract_date, engine, engine_version, attribution)
+     VALUES ('${version}', '${date}', 'valhalla', '${engineVersion}', '© OpenStreetMap katkıcıları (ODbL)')`;
+  await query(migratorUrl, dataset('osm-tr-2026-12-12/valhalla-3.9.3', '2026-12-12'));
+  await query(migratorUrl, dataset('osm-tr-2027-01-09/valhalla-3.9.3', '2027-01-09'));
+  await assert.rejects(query(migratorUrl, dataset('osm-tr-2026-12-13/valhalla-3.9.3', '2026-12-12')), violates('routing_dataset_version_match_ck'));
+  await assert.rejects(query(migratorUrl, dataset('osm-tr-x/valhalla-3.9.3', '2026-12-12')), violates('routing_dataset_version_ck'));
+  await assert.rejects(query(migratorUrl, dataset('osm-tr-2026-12-12/valhalla-3.9', '2026-12-12', '3.9')), (e: unknown) =>
+    violates('routing_dataset_version_ck')(e) || violates('routing_dataset_engine_version_ck')(e),
+  );
+  await query(migratorUrl, "UPDATE geo.routing_dataset SET activated_at = now() WHERE version = 'osm-tr-2026-12-12/valhalla-3.9.3'");
+  // Aynı anda ikinci etkin sürüm yok.
+  await assert.rejects(
+    query(migratorUrl, "UPDATE geo.routing_dataset SET activated_at = now() WHERE version = 'osm-tr-2027-01-09/valhalla-3.9.3'"),
+    violates('routing_dataset_single_active_uq'),
+  );
+  await assert.rejects(
+    query(migratorUrl, "UPDATE geo.routing_dataset SET retired_at = activated_at - interval '1 day' WHERE activated_at IS NOT NULL"),
+    violates('routing_dataset_retired_ck'),
+  );
+  for (const url of [apiUrl, workerUrl]) {
+    assert.equal((await query(url, 'SELECT version FROM geo.routing_dataset WHERE activated_at IS NOT NULL')).length, 1);
+    await assert.rejects(query(url, "UPDATE geo.routing_dataset SET retired_at = now()"), /permission denied/);
+    await assert.rejects(query(url, dataset('osm-tr-2027-02-01/valhalla-3.9.3', '2027-02-01')), /permission denied/);
+  }
+
+  const cell = h3cell(40.99, 29.03);
+  const insertCell = (url: string, id: string) =>
+    query(
+      url,
+      `INSERT INTO geo.grid_cell (cell_id, center, district_id)
+       VALUES (${id}, ext.ST_SetSRID(ext.ST_MakePoint(29.03, 40.99), 4326)::ext.geography, '${S.districtKadikoy}')`,
+    );
+  await insertCell(apiUrl, cell);
+  await assert.rejects(insertCell(apiUrl, h3cell(40.99, 29.03, 9)), violates('grid_cell_cell_ck'));
+  await query(apiUrl, `UPDATE geo.grid_cell SET last_used_at = now() WHERE cell_id = ${cell}`);
+  await assert.rejects(query(apiUrl, 'DELETE FROM geo.grid_cell'), /permission denied/);
+
+  const travel = (url: string, over: Record<string, string> = {}) => {
+    const v = {
+      place: `'${S.placeBungalow}'`,
+      dataset: "'osm-tr-2026-12-12/valhalla-3.9.3'",
+      duration: '5700',
+      distance: '140250',
+      status: "'ok'",
+      expires: "now() + interval '7 days'",
+      profile: "'auto'",
+      ...over,
+    };
+    return query(
+      url,
+      `INSERT INTO geo.travel_time_cache (origin_cell_id, place_id, profile, routing_dataset, duration_s, distance_m, status, expires_at)
+       VALUES (${cell}, ${v.place}, ${v.profile}, ${v.dataset}, ${v.duration}, ${v.distance}, ${v.status}, ${v.expires})`,
+    );
+  };
+  await travel(apiUrl);
+  await assert.rejects(travel(apiUrl), /travel_time_cache_pk/);
+  await query(apiUrl, `UPDATE geo.travel_time_cache SET duration_s = 5800 WHERE origin_cell_id = ${cell}`);
+  await assert.rejects(query(apiUrl, 'DELETE FROM geo.travel_time_cache'), /permission denied/);
+  const other = `'${S.placeCamp}'`;
+  for (const [over, constraint] of [
+    [{ status: "'unreachable'" }, 'travel_time_cache_duration_ck'],
+    [{ duration: 'NULL', distance: 'NULL' }, 'travel_time_cache_duration_ck'],
+    [{ distance: 'NULL' }, 'travel_time_cache_duration_ck'],
+    [{ status: "'maybe'" }, 'travel_time_cache_status_ck'],
+    [{ profile: "'bicycle'" }, 'travel_time_cache_profile_ck'],
+    [{ duration: '-1' }, 'travel_time_cache_duration_range_ck'],
+    [{ duration: '172801' }, 'travel_time_cache_duration_range_ck'],
+    [{ distance: '3000001' }, 'travel_time_cache_distance_range_ck'],
+    [{ expires: "now() + interval '7 days 1 minute'" }, 'travel_time_cache_expiry_ck'],
+    [{ status: "'approx'", expires: "now() + interval '2 hours'" }, 'travel_time_cache_expiry_ck'],
+    [{ dataset: "'osm-tr-2099-01-01/valhalla-3.9.3'" }, 'travel_time_cache_routing_dataset_fkey'],
+  ] as const) {
+    await assert.rejects(travel(workerUrl, { place: other, ...over }), violates(constraint), constraint);
+  }
+  await travel(workerUrl, { place: other, status: "'unreachable'", duration: 'NULL', distance: 'NULL' });
+  await travel(workerUrl, { place: `'${S.placeGlamping}'`, status: "'approx'", expires: "now() + interval '1 hour'" });
+  // Hücre satırı olmadan süre yazılamaz.
+  await assert.rejects(
+    query(
+      apiUrl,
+      `INSERT INTO geo.travel_time_cache (origin_cell_id, place_id, routing_dataset, duration_s, distance_m, status, expires_at)
+       VALUES (${h3cell(41.0, 29.0)}, '${S.placeBungalow}', 'osm-tr-2026-12-12/valhalla-3.9.3', 1, 1, 'ok', now() + interval '1 day')`,
+    ),
+    violates('travel_time_cache_origin_cell_id_fkey'),
+  );
+
+  // worker: yalnız nokta görünümü (ad ve açıklama yok), ilçe görünümü; tesis görünümü kapalı.
+  const points = await query<{ place_id: string; category: string; lat: number; lon: number }>(
+    workerUrl,
+    'SELECT place_id, category, lat, lon FROM catalog.v_published_place_point ORDER BY place_id',
+  );
+  assert.ok(points.some((p) => p.place_id === S.placeBungalow && p.category === 'accommodation'));
+  assert.ok(!points.some((p) => p.place_id === S.placeDraft), 'taslak tesis nokta görünümünde');
+  await assert.rejects(query(workerUrl, 'SELECT name FROM catalog.v_published_place_point'), /column "name" does not exist/);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM catalog.v_published_place'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT * FROM catalog.v_published_place_point'), /permission denied/);
+  assert.ok((await query(workerUrl, "SELECT 1 FROM geo.v_district WHERE province_name = 'İstanbul'")).length >= 3);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM geo.district'), /permission denied/);
+
+  const deleted = await query<{ n: string }>(workerUrl, 'WITH d AS (DELETE FROM geo.travel_time_cache RETURNING 1) SELECT count(*)::text AS n FROM d');
+  assert.deepEqual(deleted, [{ n: '3' }]);
+  await query(workerUrl, 'DELETE FROM geo.grid_cell');
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

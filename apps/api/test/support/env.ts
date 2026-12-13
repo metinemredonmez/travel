@@ -31,5 +31,8 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.WEATHER_PROVIDER = 'disabled';
   delete process.env.OPEN_METEO_BASE_URL;
   delete process.env.OPEN_METEO_API_KEY;
+  // Rotalama da testte varsayılan kapalı (süreler yaklaşık); açık olan testler yerel Valhalla taklidini verir.
+  process.env.ROUTING_PROVIDER = 'disabled';
+  delete process.env.VALHALLA_BASE_URL;
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

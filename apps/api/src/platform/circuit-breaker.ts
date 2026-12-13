@@ -1,6 +1,7 @@
-// Devre kesici (40 §11.2; ARC-05, EXC-01). Ardışık 5 hata ya da 30 saniyede en az 10 denemenin yarısı hata
-// → 60 saniye açık; açıkken sağlayıcıya istek gitmez. Süre dolunca tek deneme (yarı açık): başarılıysa kapanır,
-// değilse yeniden 60 saniye açık. Durum süreç içindedir; her api ve worker kopyası kendi kesicisini tutar.
+// Devre kesici (40 §11.2, §18; ARC-05, EXC-01). Dış bağımlılıklar (hava, rotalama) ortak kullanır.
+// Ardışık 5 hata ya da 30 saniyede en az 10 denemenin yarısı hata → 60 saniye açık; açıkken sağlayıcıya istek
+// gitmez. Süre dolunca tek deneme (yarı açık): başarılıysa kapanır, değilse yeniden 60 saniye açık. Durum süreç
+// içindedir; her api ve worker kopyası kendi kesicisini tutar.
 export type BreakerState = 'closed' | 'open' | 'half_open';
 
 export interface BreakerOptions {

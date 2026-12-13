@@ -32,6 +32,15 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA geo, media FROM PUBLIC;
 -- İlçe sözlüğü (GEO-01): api yalnız ilçe düzeyindeki satırları görünümden okur; kaynak izi görünmez.
 GRANT USAGE ON SCHEMA geo TO app_api;
 GRANT SELECT ON geo.v_district TO app_api;
+-- Sürüş süresi (GEO-02; 41 §16.2 matrisi). Veri sürümünü yalnız operatör komutu (sahip rol) yazar; iki süreç okur.
+-- api önbellek ıskasında matris sonucunu yazar ve çıkış hücresini işaretler; silme (saklama, tesis konumu
+-- değişikliği) yalnız worker'da. worker ön hesapta İstanbul ilçe merkezlerini görünümden ve yayındaki tesisin
+-- yalnız noktasını (ad, açıklama, belge yok) okur (katalog görünümü yetkisi worker REVOKE'undan sonra, aşağıda).
+GRANT USAGE ON SCHEMA geo TO app_worker;
+GRANT SELECT ON geo.routing_dataset TO app_api, app_worker;
+GRANT SELECT, INSERT, UPDATE ON geo.grid_cell, geo.travel_time_cache TO app_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON geo.grid_cell, geo.travel_time_cache TO app_worker;
+GRANT SELECT ON geo.v_district TO app_worker;
 
 -- Üretim koruması (41 §18.4): iki süreç de başlangıçta sentetik tesis sayısını okur; tabloya erişmeden.
 GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_api, app_worker;
@@ -104,3 +113,5 @@ GRANT USAGE ON SCHEMA weather TO app_api, app_worker;
 GRANT SELECT, INSERT, UPDATE ON weather.forecast_cache TO app_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON weather.forecast_cache TO app_worker;
 GRANT SELECT ON catalog.v_published_place_cell TO app_api, app_worker;
+-- Sürüş süresi ön hesabı (GEO-02): yayındaki tesisin yalnız kimliği, kategorisi ve noktası; api'ye açık değil.
+GRANT SELECT ON catalog.v_published_place_point TO app_worker;

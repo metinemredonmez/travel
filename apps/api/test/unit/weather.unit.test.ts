@@ -2,7 +2,7 @@
 // doğrulanması, devre kesici, takvim günü, günlük özet, uyarılar, skor ve pencere durumu.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CircuitBreaker, DEFAULT_BREAKER } from '../../src/modules/weather/circuit-breaker.js';
+import { CircuitBreaker, DEFAULT_BREAKER } from '../../src/platform/circuit-breaker.js';
 import { addDays as add, dateRange, isDate, localDate, summarizeDay } from '../../src/modules/weather/days.js';
 import { cacheKey, type CellForecast, decodeCached, encodeCached, type ForecastHour, fromRows, toRow } from '../../src/modules/weather/forecast.js';
 import { forecastUrl, parseOpenMeteo, WeatherProviderError } from '../../src/modules/weather/open-meteo.js';
@@ -62,7 +62,7 @@ test('yapılandırma: ücretsiz host yalnız yerelde ve anahtarsız; CI yalnız 
   assert.throws(() => ci({ WEATHER_PROVIDER: 'open_meteo', OPEN_METEO_BASE_URL: 'https://api.open-meteo.com' }), /yalnız yerel adres/);
   assert.equal(ci({ WEATHER_PROVIDER: 'open_meteo', OPEN_METEO_BASE_URL: 'http://127.0.0.1:4010' }).baseUrl, 'http://127.0.0.1:4010');
   // Üretim: açık seçim zorunlu; yalnız ticari host ve gerçek anahtar.
-  const prod = { ...API_ENV, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app' };
+  const prod = { ...API_ENV, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', ROUTING_PROVIDER: 'disabled' };
   assert.throws(() => loadConfig(prod), /WEATHER_PROVIDER/);
   assert.equal(loadConfig({ ...prod, WEATHER_PROVIDER: 'disabled' }).weather.provider, 'disabled');
   assert.throws(

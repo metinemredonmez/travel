@@ -14,7 +14,8 @@
     "boundaries": "depcruise src --config .dependency-cruiser.cjs",
     "test": "tsc -p tsconfig.json && node --test 'dist/test/**/*.unit.test.js'",
     "test:int": "tsc -p tsconfig.json && node --env-file-if-exists=../../.env --test --test-concurrency=1 'dist/test/**/*.int.test.js'",
-    "beta-invite": "node --env-file-if-exists=../../.env dist/src/cli/beta-invite.js"
+    "beta-invite": "node --env-file-if-exists=../../.env dist/src/cli/beta-invite.js",
+    "routing-dataset": "node --env-file-if-exists=../../.env dist/src/cli/routing-dataset.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

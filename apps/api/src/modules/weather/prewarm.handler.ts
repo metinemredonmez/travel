@@ -9,7 +9,7 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { WeatherConfig, WorkerConfig } from '../../platform/config.js';
 import { WORKER_CONFIG } from '../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
-import { CircuitBreaker, DEFAULT_BREAKER } from './circuit-breaker.js';
+import { CircuitBreaker, DEFAULT_BREAKER } from '../../platform/circuit-breaker.js';
 import type { WeatherCell } from './forecast.js';
 import { ForecastRepository } from './forecast-repository.js';
 import { fetchOpenMeteo, WeatherProviderError } from './open-meteo.js';

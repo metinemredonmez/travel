@@ -1716,8 +1716,11 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 
 - İndeks: PK; `(place_id)` (tesis konumu değişince geçersiz kılma); `(expires_at)`.
 - `approx` satırları önbelleğe en fazla 1 saat yazılır; rotalama dönünce gerçek değerle değişir.
+- **Uygulandı (GEO-02, migration 0011):** Kısıtlar sıkılaştırıldı: `status = 'unreachable'` ⇔ süre ve mesafe `NULL`; süre 0–172.800 sn, mesafe 0–3.000.000 m; `expires_at` `computed_at`'ten sonra ve en çok 7 gün (`approx` için en çok 1 saat). Uygulama `approx` satırı **yazmaz** (yaklaşık süre her aramada yeniden hesaplanır; kısıt ileride gerekirse diye duruyor). Önbellek yalnız bu tablodadır, Redis'te süre anahtarı yok ([40-architecture.md](40-architecture.md) §10.2). Ön hesap için `catalog.v_published_place_point` görünümü (tesisin yalnız kimliği, kategorisi, bölgesi ve noktası) yalnız `app_worker`'a açık.
 
 ##### `geo.isochrone_cache` (RAD-10, S)
+
+> GEO-02'de oluşturulmadı: isokron harita gösterimidir ve RAD-10 ile gelir.
 
 | Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |

@@ -31,6 +31,12 @@ export const QUEUES = {
   // son 2,5 saatte alınan hücre atlanır, bu yüzden yeniden deneme çift çağrı üretmez. 48 saatten eski satırı siler.
   // İş 100 sn bütçeyle durur (kalan hücreler sonraki çalışmaya kalır); süre sınırı bütçe + son çağrı payı.
   'weather-prewarm': { attempts: 2, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Gece sürüş süresi ön hesabı (40 §10.2, §12.2: 3 deneme / üstel). İstanbul ilçe merkezleri + son 30 günün
+  // hücreleri × yayındaki konaklamalar. 2 günden uzun geçerli çiftler atlanır: yeniden deneme ve gece içindeki
+  // tekrar çalışmalar çift çağrı üretmez. 100 sn bütçe; kalan hücreler aynı gecenin sonraki çalışmasına kalır.
+  'travel-matrix-prewarm': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Tesis konumu değişince o tesisin sürüş süreleri silinir (41 §6.4). Silme idempotenttir.
+  'travel-time-invalidate': { attempts: 5, backoffMs: 30_000, concurrency: 2, timeoutMs: 30_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -41,6 +47,8 @@ export interface JobData {
   'license-expiry': Record<string, never>;
   'partition-maintenance': Record<string, never>;
   'weather-prewarm': Record<string, never>;
+  'travel-matrix-prewarm': Record<string, never>;
+  'travel-time-invalidate': { placeId: string };
 }
 
 export interface Route<T extends EventType> {
@@ -68,6 +76,14 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   'license.expired': [],
   'license.expiring': [],
   'place.unpublished': [],
+  'place.location_changed': [
+    {
+      queue: 'travel-time-invalidate',
+      // Olay kimliği: aynı olay iki kez yayımlansa da tek iş; ardışık iki konum değişikliği iki iş (ikisi de siler).
+      jobId: (_p, eventId) => `place-moved-${eventId}`,
+      data: (p) => ({ placeId: p.placeId }),
+    },
+  ],
   // Tüketici admin bildirim kuyruğuyla (ADM-06): p1 bildirim için admin uyarısı.
   'report.created': [],
 };
@@ -86,6 +102,8 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'license-expiry', queue: 'license-expiry', pattern: '5 * * * *' },
   { id: 'partition-maintenance', queue: 'partition-maintenance', pattern: '15 3 * * *' },
   { id: 'weather-prewarm', queue: 'weather-prewarm', pattern: '20 */3 * * *' },
+  // Gece 01:10–06:10 arası saatte bir (40 §10.2 "gece"; her çalışma 100 sn bütçeli, idempotent).
+  { id: 'travel-matrix-prewarm', queue: 'travel-matrix-prewarm', pattern: '10 1-6 * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

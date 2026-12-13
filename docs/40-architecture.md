@@ -604,13 +604,12 @@ sequenceDiagram
   A->>PG: Adaylar: v_published_* ∩ ST_DWithin(menzil × 1,6 km) ∩ sezon ∩ kapasite ∩ şart etiketler
   PG-->>A: N aday (pilotta onlarca–birkaç yüz)
   A->>G: travel.matrix(originCell, adaylar)
-  G->>RL: tt anahtarları (hücre, tesis, routingDataVersion)
+  G->>PG: TravelTimeCache (hücre, tesis, routingDataVersion), tek sorgu
   alt Eksik süreler var
-    G->>V: /sources_to_targets 1×N (≤ 2500 çift/parti), zaman aşımı 1,5 sn
+    G->>V: /sources_to_targets 1×N, ≤ 30 hedeflik paralel parçalar, toplam 1,5 sn
     alt Valhalla yanıt verdi
       V-->>G: süreler
-      G->>RL: yaz (TTL 7 gün)
-      G->>PG: TravelTimeCache upsert (eşzamansız)
+      G->>PG: TravelTimeCache upsert (7 gün)
     else Valhalla yok / zaman aşımı
       G-->>A: kuş uçuşu × dolambaç katsayısı, routingStatus = approximate, menzil × 1,2
     end
@@ -1221,8 +1220,28 @@ Mimarinin Türkiye dışına veri çıkaran her noktası (her biri **[HUKUK-UZMA
 | tileserver-gl | BSD-2-Clause | — | [LICENSE](https://github.com/maptiler/tileserver-gl/blob/master/LICENSE.md) |
 | MapLibre GL JS / Native | BSD-3-Clause / BSD-2-Clause | GL JS v6.22.0 | [GL JS](https://github.com/maplibre/maplibre-gl-js), [Native](https://github.com/maplibre/maplibre-native) |
 
+#### Yerel ölçüm (GEO-02, 13.12.2026)
+
+Ortam: geliştirici makinesi (Apple silicon, 10 çekirdek, 32 GB), Apple `container` 1.3.0; imaj `ghcr.io/valhalla/valhalla:3.9.3-arm64` (manifest `sha256:d9b50084…a2bf`, 17.11.2026); veri Geofabrik `turkey-261212.osm.pbf` (656.638.629 bayt, MD5 Geofabrik'in `.md5` dosyasıyla aynı). Komutlar `infra/local/valhalla.sh`; ölçüm betikleri depoya girmedi. Üretim donanımında tekrar ölçülecek.
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Karo derleme (8 çekirdek, 12 GiB sınır) | 193 sn; tepe bellek ~7,1 GiB (10 sn'lik örnekleme); `valhalla_tiles.tar` 1,16 GB + `admins.sqlite` 13,6 MB. Zaman dilimi verisi yok (indirilmez); uyarı yalnız komşu ülke idari sınırları için. |
+| Servis belleği (4 çekirdek, 4 GiB sınır) | Boşta 145 MiB; 50'lik parçalarla yükte ~2,5 GiB; tek istekte 1×1000 gönderilince 3,9 GiB (sınıra dayandı). |
+| Yolsuz çift | `time` ve `distance` `null` döner. |
+| Tek konum ağa bağlanamıyor | Bütün istek 400, `error_code` 170 ("unconnected regions"); diğer çiftler de gelmez. |
+| Kuş uçuşu sınırı aşıldı | Bütün istek 400, `error_code` 154. |
+| `max_matrix_distance` | Yalnız kuş uçuşu doğrulaması değil, matris aramasının maliyet eşiği de bu değerden türer: 400 km'de İstanbul→İğneada (~2,8 sa) `null`, 600 km'de Kadıköy→Ankara (~3,6 sa) `null`; 800 km ve üstünde ikisi de bulundu. |
+| Algoritma | Araç profilinde `select_optimal` her zaman `costmatrix` seçti. `timedistancematrix` 1×N'de N'den bağımsız ~3,2 sn, 24×100'de > 20 sn: kullanılmaz. |
+| Matris gecikmesi (`costmatrix`, eşik 1.000 km, pilot kutularına hedef) | Tek istekte süre hedef sayısıyla doğrusal: 1×10 ~90 ms, 1×50 ~450 ms, 1×100 ~1,1 sn, 1×200 ~2,7 sn. Eşik 400 km'de yalnız ~%25–35 daha hızlı ve yanlış `null` üretiyor. |
+| Paralel parçalar | 1×200: tek istek 2,4 sn → 50'lik 4 parça 0,65 sn; 1×120, 30'luk parça: 0,33 sn; 24×100, 25'lik parça: 1,15 sn; 12×100, 50'lik parça: 1,14 sn. |
+| İstemci vazgeçince | Motor hesaplamayı sürdürür (1×1000 isteği zaman aşımından sonra dakikalarca %1800 CPU). İş birimi parça boyuyla sınırlanmalı. |
+| Kalibrasyon (8 İstanbul ilçesi × 15 hafta sonu hedefi = 120 çift, hepsi bağlantılı) | Yol/kuş uçuşu p10/p50/p90 1,17 / 1,35 / 1,78; yol hızı p50 101 km/sa (trafiksiz); örnek: Kadıköy→Sapanca 126 km / 66 dk, →Şile 74 km / 44 dk, →Abant 257 km / 135 dk, →İğneada 237 km / 156 dk. |
+| Uçtan uca (servis + yerel veritabanı, sentetik 3 konaklama) | Kadıköy hücresi soğuk 138 ms, önbellekten 1 ms: bungalov 71 dk, kamp 68 dk, İğneada glamping 168 dk. |
+
 ### Varsayım
-- Valhalla'nın Türkiye karolarıyla bellek kullanımı, derleme süresi ve 1×N matris gecikmesi ölçülmedi. §13'teki performans bütçesi bu değerler ölçülünce güncellenir.
+- Üretim donanımında gecikme ve bellek yerel ölçümden farklı olabilir; §13 bütçesi yük testinde (§17) yeniden ölçülür.
+- Yaklaşık süre katsayıları (1,35 ve 100 km/sa) motorun trafiksiz değerine yakın olmak için seçildi; gerçek Cuma akşamı trafiği daha yavaştır (Açık soru).
 - Pilot bölgelerde (Sapanca–Kartepe, İğneada) yayınlanmış tesis sayısı birkaç yüzü geçmez (PRD §4 varsayımı: 60–120 konaklama + aktivite + yeme-içme). Kaba filtre sonrası tek aramada aday sayısı çoğunlukla < 300.
 
 ### Öneri
@@ -1244,21 +1263,24 @@ Mimarinin Türkiye dışına veri çıkaran her noktası (her biri **[HUKUK-UZMA
 | Konu | Değer / kural | Gerekçe |
 | --- | --- | --- |
 | Profil | `auto`; trafik yok; kartta "trafiksiz tahmini süre" | RAD-05 AC2 |
-| Matris boyutu | Bir istekte ≤ 2.500 çift (varsayılan). Tek kişilik aramada 1×N (N ≤ 2.500); grup radarında M×N partilere bölünür (ör. 30 hücre × 80 tesis = 2.400). | Varsayılan sınır içinde kalmak; büyük isteklerin `routing`'i kilitlememesi |
-| `max_matrix_distance` | 400 km (varsayılan) yeterli. PRD kaba filtresi en fazla 240 dk × 1,6 km = 384 km kuş uçuşu üretir. | PRD §4.2 |
+| Matris boyutu | Bir istekte ≤ 2.500 çift ve arama yolunda ≤ 30 hedef (gece ön hesapta ≤ 50); parçalar paralel gider. Grup radarında her parçada bütün üye hücreleri. | Süre hedef sayısıyla doğrusal; motor vazgeçilen isteği de bitirir (§10 ölçüm). Küçük parça süreyi ve iş birimini sınırlar |
+| `max_matrix_distance` | 1.000 km (varsayılan 400 km değil). Uygulama kuş uçuşu 384 km'den (240 dk × 1,6 km, PRD kaba filtresi) uzak hedefi motora hiç göndermez. | Bu değer matris aramasının maliyet eşiğini de belirler; 400 km'de ~2,8 saatlik İğneada "yolsuz" çıktı (§10 ölçüm) |
 | İsokron `max_time_contour` | 240 dk'ya çıkarılır (varsayılan 120). İsokron yalnız harita gösterimi içindir; (hücre, dakika) için 7 gün önbellek. Gecikme ölçülene kadar 120 dk üstü isokron "yaklaşık" etiketlenebilir. | RAD-10; PRD menzil 30–240 dk |
-| Zaman aşımı | Matris 1,5 sn; isokron 3 sn | §13 bütçesi |
-| Eşzamanlılık | `routing` önünde ince vekil: eşzamanlı istek sınırı ve kuyruk; aşımda hızlı hata → yaklaşık süreye düşüş | ARC-05 |
-| Önbellek | (H3 r8 hücre, tesis, `routingDataVersion`) → süre; Redis 7 gün + `geo.travel_time_cache` | PRD §4.2 madde 6 |
-| Ön hesap | Gece: İstanbul ilçe merkez hücreleri + son 30 günde aranan en sık 500 hücre × tüm yayınlanmış konaklamalar; bölge içi tesis-tesis matrisi (aktivite ≤ 30 dk, yeme-içme ≤ 20 dk) | §6.1 notu; §12 |
-| Bozulma | Valhalla yoksa: kuş uçuşu mesafe × bölge bazlı dolambaç katsayısı (ilk değer 1,4; ölçülerek ayarlanır) / ortalama hız; "yaklaşık" etiketi; sert filtre × 1,2 | PRD §4.7 |
+| Zaman aşımı | Matris: arama başına toplam 1,5 sn (paralel parçalar ve bölme çağrıları dahil); gece ön hesapta istek başına 5 sn. İsokron 3 sn (RAD-10) | §13 bütçesi; §18 bu değere hizalandı |
+| Eşzamanlılık | `api` süreci içinde kapı: süreç başına 8 eşzamanlı çağrı, 16 bekleyen, en çok 250 ms bekleme; aşımda yaklaşık süre. Aynı anda aynı (sürüm, hücreler, hedefler) isteği tek çağrı | ARC-05, RES-01 |
+| Önbellek | (H3 r8 hücre, tesis, `routingDataVersion`) → süre; **yalnız `geo.travel_time_cache`** (Postgres, 7 gün). Redis'te süre anahtarı yok (aşağıdaki not) | PRD §4.2 madde 6 |
+| Kötü konum | Tek konum isteği 170/171 ile düşürürse parça ikiye bölünerek ayrılır (önce hedefler, sonra kaynaklar); ayrılan çift bu sürümde "yolsuz" saklanır. Parça başına en çok 24 çağrı (gece 48); başka redler bölünmez ve hata log'u üretir | Bir veri hatası bütün aramayı yaklaşığa düşürmesin |
+| Ön hesap | Gece 01:10–06:10 saatte bir: İstanbul ilçe merkez hücreleri + son 30 günde kullanılan en yeni 500 hücre × tüm yayınlanmış konaklamalar; 2 günden uzun geçerli çift atlanır. Bölge içi tesis-tesis matrisi (aktivite ≤ 30 dk, yeme-içme ≤ 20 dk) plan bileşimiyle (RAD-B) gelir | §6.1 notu; §12 |
+| Bozulma | Valhalla yoksa (kapalı, etkin sürüm yok, hata, devre açık, kapı dolu): kuş uçuşu × 1,35 / 100 km/sa (ölçülen medyanlar; süre hatası p10/p50/p90 −%34 / +%3 / +%27); "yaklaşık" etiketi; önbelleğe yazılmaz; sert filtre × 1,2 | PRD §4.7; §10 ölçüm |
+
+**Önbellek sapması (GEO-02 kararı):** İlk tasarımdaki "Redis 7 gün + Postgres" yerine yalnız Postgres kullanılır. Gerekçe: (1) bir arama N tesis için N anahtar okur; ortak `KvCache` arayüzünde çoklu okuma yok ve N gidiş-dönüş Postgres'teki tek `WHERE place_id = ANY(...)` sorgusundan pahalı; (2) tesis konumu değişince o tesisin satırları tek `DELETE` ile silinir; (3) Valkey kalıcı değil, gece ön hesabı yeniden başlatmada kaybolur. Postgres okuması yerel ölçümde 1–3 ms. Yük testinde (§17) darboğaz çıkarsa Redis katmanı arkadan eklenir.
 
 #### 10.3 OSM verisi güncelleme hattı
 
 1. **Haftalık** (pazartesi gece): Geofabrik `turkey-latest.osm.pbf` indirilir; MD5/SHA sağlama Geofabrik'in yayımladığı dosyayla karşılaştırılır (OPS-04: kaynak izlenebilir).
 2. Ayrı bir derleme işinde (CI ya da geçici VM; `api` ağında değil) Valhalla karoları ve PMTiles altlığı üretilir.
 3. Duman testi: sabit 20 rota çiftinin süresi önceki sürümle karşılaştırılır; %15'ten fazla sapma insan onayı ister.
-4. **Mavi/yeşil geçiş:** Yeni karolar ikinci `routing` örneğine yüklenir, trafik çevrilir. `routingDataVersion` (extract tarihi) artar; süre önbelleği sürüm anahtarıyla doğal olarak geçersizleşir; ön hesap işi tetiklenir (`geo.routing_data.updated`).
+4. **Mavi/yeşil geçiş:** Yeni karolar ikinci `routing` örneğine yüklenir, trafik çevrilir. `routingDataVersion` (extract tarihi) artar; süre önbelleği sürüm anahtarıyla doğal olarak geçersizleşir. Sürüm operatör komutuyla etkinleşir (`pnpm --filter @travel/api routing-dataset -- --extract-date … --engine-version … --activate`; motorun `/status` sürümü kontrol edilir; denetim kaydı yazılır; geri dönüş aynı komutla). GEO-02'de `geo.routing_data.updated` olayı yok: yeni sürümü sonraki gece ön hesabı (saatte bir, 01:10–06:10) alır.
 5. Eski sürüm 2 hafta saklanır (geri dönüş).
 
 Günlük güncelleme gereksiz: hafta sonu planlaması için yol ağındaki günlük değişiklikler önemsiz; derleme maliyeti yüksek.
@@ -1285,6 +1307,8 @@ Günlük güncelleme gereksiz: hafta sonu planlaması için yol ağındaki günl
 - `travel_time_cache` tablosu ODbL Derivative Database sayılır mı; PlanSuggestion'daki süre ve isokron poligonu Produced Work mü? Atıf yeterli mi? **[HUKUK-UZMAN]**
 - İlçe sınırı ve merkez noktası verisinin kaynağı (OSM idari sınırları mı, resmi kaynak mı) ve lisansı. OSM'den alınırsa farklı feature tipi olduğu için Collective Database örüntüsüne girer mi? **[HUKUK-UZMAN]**
 - Cuma akşamı İstanbul çıkışında trafiksiz süre ile gerçek süre arasındaki sapma ölçülmeli; büyükse "yoğun saat" katsayısı eklenmeli mi? ([10-api-feasibility.md](10-api-feasibility.md) B3.1 Açık soru)
+- Grup radarında soğuk 24×100 yerelde ~1,15 sn: §13'teki 900 ms bütçe tek kişilik aramaya göre. Grup için ayrı bütçe mi, yoksa üye hücrelerinin önceden hesaplanması mı (GRP-05)?
+- Üretim `routing` örneğinin çekirdek ve bellek boyutu: yerelde 4 iş parçacığı ve 4 GiB'ta 1×1000 tek istek sınıra dayandı; parça sınırı bunu önler, ama eşzamanlı arama sayısına göre ölçülmeli (§17 yük testi).
 
 ---
 
@@ -1520,7 +1544,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 
 | Anahtar | İçerik | TTL | Geçersiz kılma | Yetki bağlamı (AZ-03) |
 | --- | --- | --- | --- | --- |
-| `tt:v1:{h3r8}:{placeId}:{routingVer}` | Sürüş süresi (sn) | 7 gün | `routingVer` değişince doğal | Yok (kamuya açık katalog + hücre) |
+| ~~`tt:v1:{h3r8}:{placeId}:{routingVer}`~~ | Kullanılmıyor: sürüş süresi yalnız `geo.travel_time_cache`'te (§10.2 önbellek sapması) | — | — | — |
 | `iso:v1:{h3r8}:{minutes}:{routingVer}` | İsokron GeoJSON | 7 gün | `routingVer` | Yok |
 | `wx:v1:{lat01}:{lon01}:{modelSet}` | Saatlik tahmin (sıkıştırılmış) | 3 saat | Süre | Yok |
 | `cat:ver` | Katalog sürüm sayacı | — | Her `catalog.place.*`, fiyat, sezon olayında artar | — |
@@ -1578,7 +1602,7 @@ PRD'den gelenler kaynakla; diğerleri öneri (ayarlanabilir, ADM-09).
 | Kimlik, kota, şema doğrulama, hücre yuvarlama | 25 | 25 | Oturum önbelleği |
 | Sonuç önbelleği kontrolü | 5 | 5 | Isabette toplam ≈ 200 ms |
 | Aday sorgusu (PostGIS + görünüm) | 60 | 120 | `cat:cand` önbelleğiyle daha düşük |
-| Sürüş süreleri | 30 | 900 | Soğukta Valhalla 1×N + Postgres önbelleği |
+| Sürüş süreleri | 30 | 900 | Soğukta Valhalla 1×N (30'luk paralel parçalar; yerelde 1×120 ~0,33 sn) + Postgres önbelleği; üst sınır 1,5 sn sonra yaklaşık süre (§10.2) |
 | Hava | 20 | 1.300 | Soğukta hücre başına paralel, 1,5 sn tavan |
 | Skor + plan bileşimi + çeşitlilik | 80 | 150 | Ön hesaplanmış tesisler arası süreler |
 | Gevşetme (yalnız 0 sonuçta) | (300) | (300) | Ortalama bütçeye girmez |
@@ -2087,7 +2111,7 @@ flowchart LR
 
 | Bileşen | Algılama | Kullanıcıya etkisi | Sistem davranışı | Kapalı kalan (fail-closed) | Kurtarma |
 | --- | --- | --- | --- | --- | --- |
-| **Valhalla (`routing`)** | Sağlık ucu; çağrı zaman aşımı 800 ms; devre kesici (5 hata / 30 sn → 60 sn açık) | Sonuçlar gelir; süreler "yaklaşık" etiketli | Önbellekte olmayan çiftler için haversine × 1,4 (§10.2); `routingStatus=approximate`; menzil filtresi %10 toleranslı; ön hesaplama işleri bekler | — | Devre yarı açık deneme; önbellek ısıtma işi yeniden kuyruğa |
+| **Valhalla (`routing`)** | Sağlık ucu; arama başına toplam 1,5 sn (§10.2; ilk taslaktaki 800 ms ölçümle hizalandı); devre kesici (5 hata / 30 sn → 60 sn açık; 4xx sayılmaz) | Sonuçlar gelir; süreler "yaklaşık" etiketli | Önbellekte olmayan çiftler için kuş uçuşu × 1,35 / 100 km/sa (§10.2); `routingStatus=approximate`; sert filtre × 1,2 (PRD §4.7; ilk taslaktaki %10 yerine); ön hesaplama işleri bekler | — | Devre yarı açık deneme; ön hesap işi saatte bir yeniden dener |
 | **Open-Meteo** | Zaman aşımı 1,5 sn; devre kesici | Hava kartında "Hava verisi alınamadı"; skor nötr | `weatherStatus=unavailable` (≤ 12 saatlik önbellek varsa `available` + tahmin zamanı; kısmi ise `partial`, §11.2); yedek sağlayıcı bayrakla | — | Ön ısıtma işi kesinti bitince tüm hücreleri yeniler |
 | **LLM sağlayıcısı** | `ai` zaman aşımı 3,5 sn; hata oranı | Doğal dil kutusu yerine form; anlatım yerine şablon metin | `ai` → `503 ai-unavailable`; `api` formu döner; defter kaydı `unknown` → mutabakat | Bütçe defteri: sonuç bilinmiyorsa en kötü durum maliyeti düşülür | Devre kesici; `ai.enabled` bayrağı |
 | **`ai` servisi** | Sağlık ucu; servis JWT hatası | Yukarıdakiyle aynı | Aynı | Servis kimliği doğrulanamazsa çağrı yapılmaz | Yeniden başlatma |

@@ -87,6 +87,18 @@ export const EVENTS = {
       properties: { placeId: UUID, reason: { enum: [...UNPUBLISH_REASONS] } },
     },
   },
+  // catalog: tesis konumu değişti (41 §6.4, §12.3). Tüketici geo: o tesisin sürüş süresi önbelleği silinir.
+  // Üretici katalog düzenleme akışı (admin); konum yükte taşınmaz.
+  'place.location_changed': {
+    version: 1,
+    aggregate: 'place',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['placeId'],
+      properties: { placeId: UUID },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -96,6 +108,7 @@ export interface EventPayloads {
   'license.expired': { licenseId: string; placeId: string };
   'license.expiring': { licenseId: string; placeId: string; expiresAt: string };
   'place.unpublished': { placeId: string; reason: (typeof UNPUBLISH_REASONS)[number] };
+  'place.location_changed': { placeId: string };
   'report.created': { reportId: string; placeId: string; reason: (typeof REPORT_REASONS)[number]; priority: 'p0' | 'p1' | 'p2' };
 }
 
