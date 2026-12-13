@@ -166,6 +166,8 @@ const APP_API_PRIVILEGES = [
   'catalog.v_published_contact:SELECT',
   'catalog.v_published_experience_tag:SELECT',
   'catalog.v_published_place:SELECT',
+  // Hava hücresi (WX-01): tesisin yalnız 0,1° hücresi.
+  'catalog.v_published_place_cell:SELECT',
   'catalog.v_published_place_tag:SELECT',
   'catalog.v_published_region:SELECT',
   'catalog.v_published_season:SELECT',
@@ -222,6 +224,11 @@ const APP_API_PRIVILEGES = [
   'schema:notifications:USAGE',
   'schema:outbound:USAGE',
   'schema:platform:USAGE',
+  'schema:weather:USAGE',
+  // Hava önbelleği (WX-01): ıskada tek hücre yazılır; silme yalnız worker'da.
+  'weather.forecast_cache:INSERT',
+  'weather.forecast_cache:SELECT',
+  'weather.forecast_cache:UPDATE',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
@@ -268,10 +275,17 @@ const APP_WORKER_PRIVILEGES = [
   'platform.processed_event:SELECT',
   'platform.security_event:INSERT',
   'platform.state_transition_rule:SELECT',
+  // Hava ön ısıtması (WX-01): yalnız hücre görünümü (tesis görünümü değil) ve önbellek tablosu.
+  'catalog.v_published_place_cell:SELECT',
   'schema:catalog:USAGE',
   'schema:ext:USAGE',
   'schema:notifications:USAGE',
   'schema:platform:USAGE',
+  'schema:weather:USAGE',
+  'weather.forecast_cache:DELETE',
+  'weather.forecast_cache:INSERT',
+  'weather.forecast_cache:SELECT',
+  'weather.forecast_cache:UPDATE',
 ];
 
 async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
@@ -295,7 +309,7 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather')
       ORDER BY 1`,
   );
   // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
@@ -1015,6 +1029,65 @@ test('ilçe yükleyicisi: doğrular, kimliği korur; tekrar çalıştırmak değ
     await query(migratorUrl, "DELETE FROM geo.district WHERE province_name = 'Denemeil'");
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('hava önbelleği (WX-01): hücre görünümü yalnız yayındaki tesis; worker tesisi göremez; tazelik ve biçim kısıtları', async () => {
+  await seed();
+  const cells = await query<{ place_id: string; lat_e1: number; lon_e1: number }>(
+    apiUrl,
+    'SELECT place_id, lat_e1, lon_e1 FROM catalog.v_published_place_cell ORDER BY lat_e1, lon_e1, place_id',
+  );
+  assert.ok(cells.length > 0);
+  assert.ok(!cells.some((c) => c.place_id === S.placeDraft), 'taslak tesis hücre görünümünde');
+  assert.deepEqual(cells.find((c) => c.place_id === S.placeBungalow), { place_id: S.placeBungalow, lat_e1: 407, lon_e1: 303 });
+  const distinct = await query<{ lat_e1: number; lon_e1: number }>(
+    workerUrl,
+    'SELECT DISTINCT lat_e1, lon_e1 FROM catalog.v_published_place_cell ORDER BY 1, 2',
+  );
+  assert.deepEqual(distinct, [
+    { lat_e1: 407, lon_e1: 301 },
+    { lat_e1: 407, lon_e1: 303 },
+    { lat_e1: 419, lon_e1: 280 },
+  ]);
+  await assert.rejects(query(workerUrl, 'SELECT lat, lon, name FROM catalog.v_published_place'), /permission denied/);
+
+  await query(migratorUrl, 'DELETE FROM weather.forecast_cache');
+  const insert = (url: string, over: Record<string, string> = {}) => {
+    const v = {
+      lat: '407',
+      lon: '303',
+      provider: "'open_meteo'",
+      model: "'best_match'",
+      expires: "now() + interval '3 hours'",
+      hourly: `'[{"t":"2027-01-01T00:00:00.000Z","tempC":5}]'`,
+      status: "'ok'",
+      ...over,
+    };
+    return query(
+      url,
+      `INSERT INTO weather.forecast_cache (lat_e1, lon_e1, provider, model, fetched_at, expires_at, forecast_start, forecast_end,
+         hourly, daily, status, attribution)
+       VALUES (${v.lat}, ${v.lon}, ${v.provider}, ${v.model}, now(), ${v.expires}, now(), now() + interval '16 days',
+         ${v.hourly}::jsonb, NULL, ${v.status}, 'Weather data by Open-Meteo.com')`,
+    );
+  };
+  await insert(apiUrl);
+  await query(apiUrl, "UPDATE weather.forecast_cache SET status = 'partial' WHERE lat_e1 = 407 AND lon_e1 = 303");
+  await assert.rejects(insert(apiUrl), /forecast_cache_pk/);
+  await assert.rejects(query(apiUrl, 'DELETE FROM weather.forecast_cache'), /permission denied/);
+  for (const [over, constraint] of [
+    [{ expires: "now() + interval '3 hours 1 minute'" }, 'forecast_cache_expiry_ck'],
+    [{ provider: "'darksky'" }, 'forecast_cache_provider_ck'],
+    [{ model: "'Best Match'" }, 'forecast_cache_model_ck'],
+    [{ hourly: "'{}'" }, 'forecast_cache_hourly_ck'],
+    [{ hourly: "'[]'" }, 'forecast_cache_hourly_ck'],
+    [{ lat: '901' }, 'forecast_cache_lat_ck'],
+    [{ status: "'unknown'" }, 'forecast_cache_status_ck'],
+  ] as const) {
+    await assert.rejects(insert(workerUrl, { lat: '300', ...over }), new RegExp(constraint), constraint);
+  }
+  const deleted = await query<{ n: string }>(workerUrl, 'WITH d AS (DELETE FROM weather.forecast_cache RETURNING 1) SELECT count(*)::text AS n FROM d');
+  assert.deepEqual(deleted, [{ n: '1' }]);
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

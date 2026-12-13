@@ -95,3 +95,12 @@ GRANT SELECT ON platform.state_transition_rule TO app_worker;
 
 -- Bölüm bakımı (41 §16.2): DDL yetkisi yerine yalnız izinli tablolarda bölüm açan SECURITY DEFINER fonksiyon.
 GRANT EXECUTE ON FUNCTION platform.ensure_monthly_partitions(integer) TO app_worker;
+
+-- Hava önbelleği (WX-01; 41 §16 matrisi: api SIU, worker SIUD). api önbellek ıskasında tek hücreyi getirip yazar;
+-- worker 3 saatte bir ön ısıtır ve 48 saatten eski satırı siler. İki rol de tesisin yalnız hava hücresini okur
+-- (tesis adı ve kesin konum yok); worker'ın tesis görünümüne erişimi yok.
+REVOKE ALL ON ALL TABLES IN SCHEMA weather FROM app_api, app_worker;
+GRANT USAGE ON SCHEMA weather TO app_api, app_worker;
+GRANT SELECT, INSERT, UPDATE ON weather.forecast_cache TO app_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON weather.forecast_cache TO app_worker;
+GRANT SELECT ON catalog.v_published_place_cell TO app_api, app_worker;

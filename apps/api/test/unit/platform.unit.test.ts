@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { loadConfig, loadWorkerConfig } from '../../src/platform/config.js';
 import { problemBody, Problems } from '../../src/platform/problem.js';
 import { uuidv7 } from '../../src/platform/uuidv7.js';
+import type { Redis } from 'ioredis';
+import { KvCache } from '../../src/platform/kv-cache.js';
 
 test('uuidv7 sürüm ve varyant bitleri doğru, zaman öneki sıralı', () => {
   const a = uuidv7(1_700_000_000_000);
@@ -62,6 +64,7 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+    WEATHER_PROVIDER: 'disabled',
   };
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'http://ornek.app' }), /https/);
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', CSRF_KEY: 'local-only-' + 'c'.repeat(30) }), /Yerel örnek sır/);
@@ -112,4 +115,25 @@ test('beklenmeyen hata gövdesi ayrıntı sızdırmaz', () => {
   const body = problemBody(Problems.internalError(), 'rid', 'https://example.internal/problems/');
   assert.deepEqual(Object.keys(body).sort(), ['code', 'detail', 'instance', 'requestId', 'status', 'title', 'type']);
   assert.equal(body.code, 'internal-error');
+});
+
+test('modül önbelleği: yalnız modül önekli anahtar ve sınırlı süre; hız sınırı/oturum/kuyruk önekleri yazılamaz', async () => {
+  const calls: unknown[][] = [];
+  const fake = {
+    get: (k: string) => Promise.resolve(`v:${k}`),
+    set: (...a: unknown[]) => {
+      calls.push(a);
+      return Promise.resolve('OK');
+    },
+  };
+  const cache = new KvCache(fake as unknown as Redis);
+  assert.equal(await cache.get('wx:v1:407:303:bm'), 'v:wx:v1:407:303:bm');
+  await cache.set('wx:v1:407:303:bm', 'x', 60_000);
+  assert.deepEqual(calls, [['wx:v1:407:303:bm', 'x', 'PX', 60_000]]);
+  for (const key of ['rl:read:1:60:1', 'bull:email-send:1', 'sess:abc', 'wx', 'WX:a', 'wx:a b', `wx:${'a'.repeat(201)}`]) {
+    assert.throws(() => cache.get(key), /Geçersiz önbellek anahtarı/, key);
+  }
+  await assert.rejects(cache.set('wx:a', 'x', 0), /süresi/);
+  await assert.rejects(cache.set('wx:a', 'x', 25 * 3_600_000), /süresi/);
+  await assert.rejects(cache.set('wx:a', 'x', 1.5), /süresi/);
 });

@@ -27,6 +27,10 @@ export const QUEUES = {
   // Günlük bölüm bakımı (41 §14.4, §16.2): denetim, güvenlik olayı ve dış tıklama tablolarında önümüzdeki
   // 3 ayın bölümü hazır tutulur. DEFAULT bölüm yoktur; eksik bölüm yazmayı durdurur, bu yüzden üç ay pay bırakılır.
   'partition-maintenance': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
+  // 3 saatte bir hava ön ısıtması (40 §11.1, §12.2: 2 deneme, sabit 1 dk). Yayındaki tesislerin hücreleri;
+  // son 2,5 saatte alınan hücre atlanır, bu yüzden yeniden deneme çift çağrı üretmez. 48 saatten eski satırı siler.
+  // İş 100 sn bütçeyle durur (kalan hücreler sonraki çalışmaya kalır); süre sınırı bütçe + son çağrı payı.
+  'weather-prewarm': { attempts: 2, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -36,6 +40,7 @@ export interface JobData {
   'email-sweep': Record<string, never>;
   'license-expiry': Record<string, never>;
   'partition-maintenance': Record<string, never>;
+  'weather-prewarm': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -80,6 +85,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'email-sweep', queue: 'email-sweep', pattern: '* * * * *' },
   { id: 'license-expiry', queue: 'license-expiry', pattern: '5 * * * *' },
   { id: 'partition-maintenance', queue: 'partition-maintenance', pattern: '15 3 * * *' },
+  { id: 'weather-prewarm', queue: 'weather-prewarm', pattern: '20 */3 * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

@@ -339,7 +339,7 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
   try {
     await (await queues.queue('email-sweep')).upsertJobScheduler('eski-is', { every: 60_000 }, { name: 'eski-is', data: {} });
     const result = await new ScheduleReconciler(queues).reconcile();
-    assert.deepEqual(result.upserted, ['email-sweep', 'license-expiry', 'partition-maintenance']);
+    assert.deepEqual(result.upserted, ['email-sweep', 'license-expiry', 'partition-maintenance', 'weather-prewarm']);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
     assert.deepEqual(schedulers.map((s) => [s.key, s.tz]), [['email-sweep', 'Europe/Istanbul']]);
@@ -349,6 +349,9 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     // Bölüm bakımı günlük (41 §14.4).
     const partitions = await (await queues.queue('partition-maintenance')).getJobSchedulers(0, -1);
     assert.deepEqual(partitions.map((s) => [s.key, s.pattern, s.tz]), [['partition-maintenance', '15 3 * * *', 'Europe/Istanbul']]);
+    // Hava ön ısıtması 3 saatte bir (40 §11.1).
+    const prewarm = await (await queues.queue('weather-prewarm')).getJobSchedulers(0, -1);
+    assert.deepEqual(prewarm.map((s) => [s.key, s.pattern, s.tz]), [['weather-prewarm', '20 */3 * * *', 'Europe/Istanbul']]);
     assert.deepEqual(await (await queues.queue('email-send')).getJobSchedulers(0, -1), []);
     // İkinci mutabakat değişiklik üretmez.
     assert.deepEqual((await new ScheduleReconciler(queues).reconcile()).removed, []);

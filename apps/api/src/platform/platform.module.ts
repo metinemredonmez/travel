@@ -10,6 +10,7 @@ import { QueryParamsGuard } from './query-params.js';
 import { API_CONFIG, DATABASE, EMAIL_KEYS, VALKEY } from './tokens.js';
 import { RateLimitGuard, RateLimiter } from './rate-limit.js';
 import { Idempotency, IdempotencyKeyGuard } from './idempotency.js';
+import { KvCache } from './kv-cache.js';
 import { connectValkey, createValkey } from './valkey.js';
 import type { Redis } from 'ioredis';
 import { AccessGuard, PrincipalGuard } from './access.js';
@@ -62,8 +63,10 @@ const DB_POOL = Symbol('DB_POOL');
     SecurityEvents,
     AuditRecorder,
     Outbox,
+    KvCache,
   ],
-  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox],
+  // VALKEY (ham istemci) dışarı verilmez; modüller yalnız KvCache'in get/set yüzeyini kullanır.
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox, KvCache],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };

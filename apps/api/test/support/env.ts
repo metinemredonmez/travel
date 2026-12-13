@@ -27,5 +27,9 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.OUTBOX_POLL_MS = '20';
   process.env.WORKER_RETRY_BASE_MS = '50';
   if (!('RATE_LIMIT_OVERRIDES' in overrides)) delete process.env.RATE_LIMIT_OVERRIDES;
+  // Hava sağlayıcısı testte varsayılan kapalı; açık olan testler yerel taklit sunucuyu verir (dışarı istek yok).
+  process.env.WEATHER_PROVIDER = 'disabled';
+  delete process.env.OPEN_METEO_BASE_URL;
+  delete process.env.OPEN_METEO_API_KEY;
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

@@ -1298,7 +1298,7 @@ Günlük güncelleme gereksiz: hafta sonu planlaması için yol ağındaki günl
 
 ### Varsayım
 - 0,1° hücre İğneada enleminde yaklaşık 11 km × 8 km'lik bir alan. Pilot bölgelerdeki yayınlanmış tesisler 10–30 hücreye düşer (ölçülmedi). Bu durumda 3 saatlik ön ısıtma ayda yaklaşık 30 hücre × 8 × 30 ≈ 7.200 çağrı eder; Open-Meteo Standard planının 1M çağrı/ay sınırının çok altında. Çok konumlu tek istek desteği doğrulanmadı; varsa çağrı sayısı daha da düşer.
-- `precipitation_probability` ve `weather_code` değişkenlerinin adları ve kapsamı uygulama öncesi dokümandan teyit edilecek.
+- ~~`precipitation_probability` ve `weather_code` değişkenlerinin adları ve kapsamı uygulama öncesi dokümandan teyit edilecek.~~ Teyit edildi (13.12.2026); §11.4.
 
 ### Öneri
 
@@ -1343,6 +1343,40 @@ Değerler PRD RAD-06 AC3 ve [43-openapi.yaml](43-openapi.yaml) sözleşmesindeki
 - `partial` değeri hem "adayların bir kısmında hava yok" hem "tarihin bir kısmı ufuk dışında" durumlarını kapsıyor; ayrıştırılması gerekir mi? İstemci ayrımı aday bazındaki alanlardan çıkarabilir.
 - Open-Meteo'nun güncel fiyatı ve para birimi (doğrulanamadı); finansal model [51-financials.md](51-financials.md)'de varsayımla.
 - MGM ile uyarı verisi lisansı (faz 2) ([10-api-feasibility.md](10-api-feasibility.md) B1.2).
+
+#### 11.4 Uygulama notu (13.12.2026, WX-01)
+
+Kod: `apps/api/src/modules/weather/` (api: `WeatherPublicModule`, worker: `WeatherWorkerModule`), `packages/db/migrations/0010_weather_forecast.sql`. Uç: `GET /v1/places/{placeId}/weather` ([43-api.md](43-api.md) §5 uygulama notu).
+
+##### Doğrulanmış
+- Saatlik değişken adları: `temperature_2m`, `precipitation`, `precipitation_probability`, `weather_code`, `wind_speed_10m`, `wind_gusts_10m` (rüzgâr varsayılan km/sa). `forecast_days` 0–16, `timezone` tz adı ya da `auto`, `timeformat=unixtime`. Dönen enlem/boylam istenen nokta değil ızgara hücresinin merkezi, birkaç km sapabilir. Hata: HTTP 400 ve `{"error": true, "reason": …}` ([docs](https://open-meteo.com/en/docs), erişim: 13.12.2026).
+- WMO kodu 95 fırtına; 96 ve 99 (dolu) yalnız ICON ve UKMO modellerinde görülür ([docs](https://open-meteo.com/en/docs), erişim: 13.12.2026).
+- "Best match" yalnız "United Kingdom & Ireland" için UKMO kullanır; genel omurga ICON, GFS ve ECMWF IFS. Best match'te yağış olasılığı her zaman ensemble modellerden türetilir ([docs](https://open-meteo.com/en/docs), [ECMWF](https://open-meteo.com/en/docs/ecmwf-api), [DWD](https://open-meteo.com/en/docs/dwd-api), [GFS](https://open-meteo.com/en/docs/gfs-api), erişim: 13.12.2026).
+- Ücretsiz katman: dakikada 600, saatte 5.000, günde 10.000, ayda 300.000 çağrı, yalnız ticari olmayan kullanım. Standard plan ayda 1M, Professional 5M çağrı ([pricing](https://open-meteo.com/en/pricing), erişim: 13.12.2026).
+- Uygulandı ve testle doğrulandı (`apps/api/test/weather.int.test.ts`, `weather-breaker.int.test.ts`, `test/unit/weather.unit.test.ts`; sağlayıcı yerine 127.0.0.1'de taklit sunucu):
+  - Okuma sırası: Valkey (`wx:v1:{latE1}:{lonE1}:bm`, TTL = 3 saatin kalanı) → `weather.forecast_cache` taze satırı → sağlayıcı (1,5 sn, hücre başına tek uçuş, devre kapalıysa) → ≤ 12 saatlik eski satır (`stale`) → yok (`unavailable`, nötr). Valkey ve tablo yazım hatası isteği düşürmez.
+  - Devre kesici süreç başına (api ve worker ayrı): ardışık 5 hata ya da 30 sn'de en az 10 örnekte %50 hata → 60 sn açık → yarı açıkta tek deneme.
+  - Sağlayıcı yanıtı tümüyle doğrulanır: dizi uzunlukları eşit, saatler artan ve saat başı, değerler fiziksel aralıkta, ızgara merkezi hücreden en çok 0,5° uzakta, gövde ≤ 512 KB, `content-type` JSON, yönlendirme yok. Tek geçersiz değer bütün tahmini reddeder; reddedilen yanıt hiçbir önbelleğe yazılmaz.
+  - Ön ısıtma (`weather-prewarm`, `20 */3 * * *` Europe/Istanbul): yayındaki tesislerin farklı hücreleri, en çok 500 hücre, aynı anda 2 çağrı, çağrı başına 5 sn, iş başına 100 sn bütçe (kuyruk süre sınırı 120 sn). Son 2,5 saatte alınan hücre atlanır; yeniden deneme ve çift tetik çift çağrı üretmez. Hiç hücre alınamazsa iş bir kez yeniden denenir.
+
+##### Varsayım
+- Model: `models` parametresi gönderilmez (best match, kayıtta `best_match`). Pilot hücreler Türkiye'de olduğu için UKMO (CC BY-SA) kullanılmaz; §11.1'deki sabit liste kararının yerine bu geçti. Best match bileşimi değişirse lisans durumu yeniden kontrol edilir.
+- 16 gün ve 6 değişkenli bir isteğin Open-Meteo kotasında kaç çağrı sayıldığı doğrulanamadı; §11 Varsayım'daki aylık çağrı tahmini istek sayısıdır.
+- `forecastIssuedAt` alım zamanıdır; sağlayıcı yanıtında model çalıştırma zamanı yok.
+- Günlük özet sağlayıcıdan istenmez, saatlik veriden Türkiye saatine göre hesaplanır; `daily` sütunu şimdilik boş.
+- Uyarı eşikleri (PRD'de sayı yok): `heavy_rain` saatlik ≥ 7,6 mm, günlük toplam ≥ 25 mm ya da WMO 65/67/82; `strong_wind` rüzgâr ≥ 40 ya da hamle ≥ 60 km/sa; `thunderstorm` WMO 95–99.
+- Skor `wx-1` (saf fonksiyon, `score.ts`): gün içi 08–20 saatleri; profil başına rahat sıcaklık ve rüzgâr aralığı ile yağış/sıcaklık/rüzgâr ağırlıkları (kamp .45/.30/.25, su sporu .30/.35/.35, yürüyüş .50/.30/.20; kapalı mekân 0,8 + 0,2 × yağış rahatlığı). Fırtına saati 0 puan ve pencerede fırtına varsa radar toplamına 40 puan ceza (RAD-06 AC2). 12 saatten az verisi olan gün kapsanmamış sayılır ve 0,5 (nötr) alır.
+- Saklama `retention.weather` (saatlik) ayrı iş yerine ön ısıtmanın sonunda çalışır (3 saatte bir): 48 saatten eski satır silinir.
+
+##### Öneri
+- Staging ve üretim yalnız `customer-api.open-meteo.com` ve anahtarla açılır (yapılandırma başlangıçta reddeder); CI yalnız yerel adres kabul eder, dışarı istek atmaz. Ücretsiz host yalnız yerel geliştirmede ve anahtarsız.
+- Valkey'e modüller ham istemciyle değil `platform/kv-cache.ts` (`KvCache`: önekli anahtar, süreli `get`/`set`) ile erişir; hız sınırı, oturum ve kuyruk önekleri yazılamaz.
+- Açık grup planlarının karar tesisleri ön ısıtmaya trips modülüyle eklenecek.
+- OpenWeather yedeği (§11.3) uygulanmadı; kapalı betada nötr bozulma yeterli.
+
+##### Açık soru
+- Atıf: `PlaceWeather` şemasında atıf alanı yok. İstemci hava gösterdiği her yerde "Weather data by Open-Meteo.com" bağlantısını sabit olarak gösterecek; sözleşmeye alan eklenmeli mi?
+- Best match yerine model sabitlemek gerekirse kullanılacak `models` kimlikleri (örneklerde `ecmwf_ifs`, `dwd_icon_seamless`, `ncep_gfs_seamless` geçiyor; tam liste tablo olarak bulunamadı) doğrulanmalı.
 
 ---
 

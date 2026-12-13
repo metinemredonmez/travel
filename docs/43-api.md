@@ -825,6 +825,16 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Veri katmanı:** Sorgu `user_id` koşulu taşır ve ayrıca satır düzeyi güvenlik bağlamında çalışır (`withActor`; 41 §5.3). Güncelleme ucu yok.
 - Testler: `apps/api/test/geo.int.test.ts`, `apps/api/test/unit/geo.unit.test.ts`, `packages/db/test/migrations.int.test.ts`, `packages/db/test/districts.unit.test.ts`.
 
+**Uygulama notu (13.12.2026, WX-01):** `GET /v1/places/{placeId}/weather` uygulandı (`apps/api/src/modules/weather/`). Mimari ve sağlayıcı kararları [40-architecture.md](40-architecture.md) §11.4'te.
+
+- **Sorgu:** `from` ve `to` Türkiye takvim günü (`YYYY-MM-DD`). Varsayılan `from` = bugün, `to` = `from` + 6 (en çok bugün + 16). 422'ler: geçmiş `from` (`min`), bugün + 16'dan ileri `from` ya da `to` (`max`), `to` < `from` (`invariant`), geçersiz gün (`format`). Başlangıç geçersizse türetilmiş bitiş için ikinci hata üretilmez. Bilinmeyen ya da tekrarlanan parametre 422 (QueryParamsGuard). Sorgu hatası kimlik denetiminden önce gelir.
+- **Tesis:** Yalnız yayındaki tesis; olmayan, taslak ve biçimsiz kimlik aynı 404. Sağlayıcıya tesisin 0,1° hücresinin merkezi gider; kullanıcı konumu gitmez.
+- **Durum (`status`):** `available` (0–7 gün tam güven; 8–15. gün `lowConfidence: true`), `stale` (sağlayıcıya ulaşılamadı, ≤ 12 saatlik tahmin; `forecastIssuedAt` o tahminin alım zamanı), `partial` (pencerenin bir kısmı ufuk dışında: tahmin bugün + 15'e kadar), `out_of_range` (pencerenin tamamı ufuk dışında; sağlayıcıya gidilmez), `unavailable` (tahmin yok; `days` ve `hourly` boş, `forecastIssuedAt` null). Hava kritik olmayan bağımlılık: her durumda 200 (RAD-06 AC3).
+- **Gövde:** `days` yalnız kapsanan günler (en az 12 saatlik veri), saatlik veriden Türkiye saatiyle hesaplanır; `alerts` `thunderstorm`, `heavy_rain`, `strong_wind` (eşikler 40 §11.4 Varsayım). `hourly` aynı günlerin saatleri (ISO zaman, UTC). `note` sabit: "Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin."
+- **Önbellek:** Yanıt kimlikten bağımsız; `public, max-age=300, stale-while-revalidate=60`, güçlü ETag ve 304. Hız sınırı `read` sınıfı.
+- Testler: `apps/api/test/weather.int.test.ts`, `apps/api/test/weather-breaker.int.test.ts`, `apps/api/test/unit/weather.unit.test.ts`, `packages/db/test/migrations.int.test.ts`.
+- **Açık soru:** Şemada atıf alanı yok; istemci "Weather data by Open-Meteo.com" bağlantısını hava gösterdiği her yerde sabit gösterir (40 §11.4).
+
 **Varsayım (uygulama):**
 
 - Kapsama yarıçapı 40 km ve yazım hatası eşiği 0,45, tam ilçe listesiyle yeniden ayarlanmalı. Sentetik fikstürde yalnız 7 ilçe var; bu yüzden ör. Ankara'daki bir nokta yerelde `origin_outside_tr` alır.

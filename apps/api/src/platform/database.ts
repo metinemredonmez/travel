@@ -360,6 +360,27 @@ export interface Database {
     due_at: Date;
     hard_deadline_at: Date | null;
   };
+  /** Yayındaki tesisin 0,1° hava hücresi (WX-01). Hücre hesabı yalnız bu görünümde. */
+  'catalog.v_published_place_cell': {
+    place_id: string;
+    lat_e1: number;
+    lon_e1: number;
+  };
+  /** Hücre ve sağlayıcı başına son başarılı tahmin (41 §3.4). `hourly` jsonb: ForecastHourRow[]. */
+  'weather.forecast_cache': {
+    lat_e1: number;
+    lon_e1: number;
+    provider: 'open_meteo' | 'openweather';
+    model: string | null;
+    fetched_at: Date;
+    expires_at: Date;
+    forecast_start: Date;
+    forecast_end: Date;
+    hourly: unknown;
+    daily: unknown;
+    status: 'ok' | 'partial' | 'error';
+    attribution: string;
+  };
 }
 
 export type Db = Kysely<Database>;

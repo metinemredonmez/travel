@@ -4,6 +4,7 @@ import { CatalogPublicModule } from './modules/catalog/index.js';
 import { GeoOrigins, GeoPublicModule } from './modules/geo/index.js';
 import { IdentityPublicModule, SAVED_ORIGIN_GEO, type SavedOriginGeo } from './modules/identity/index.js';
 import { OutboundPublicModule } from './modules/outbound/index.js';
+import { WeatherPublicModule } from './modules/weather/index.js';
 import { PlatformModule } from './platform/platform.module.js';
 
 /**
@@ -20,6 +21,14 @@ import { PlatformModule } from './platform/platform.module.js';
 class PortBindingsModule {}
 
 @Module({
-  imports: [PlatformModule, PortBindingsModule, IdentityPublicModule, GeoPublicModule, CatalogPublicModule, OutboundPublicModule],
+  imports: [
+    PlatformModule,
+    PortBindingsModule,
+    IdentityPublicModule,
+    GeoPublicModule,
+    CatalogPublicModule,
+    OutboundPublicModule,
+    WeatherPublicModule,
+  ],
 })
 export class ApiModule {}

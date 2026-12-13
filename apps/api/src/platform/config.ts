@@ -28,7 +28,24 @@ export interface ApiConfig {
   cursorKey: string;
   /** Dış bağlantı yönlendirme token'ının HMAC anahtarı: `/r/{token}` kayıtlı bağlantıya ve yüzeye bağlıdır (EXT-01). */
   redirectKey: string;
+  weather: WeatherConfig;
 }
+
+/**
+ * Hava sağlayıcısı (40 §11, ADR-011). `disabled`: sağlayıcıya hiç istek gitmez, hava bileşeni nötr
+ * (`weatherStatus = unavailable`; RAD-06 AC3). Adres yalnız origin; yol ve parametreler kodda sabit (EXT-01).
+ */
+export interface WeatherConfig {
+  provider: 'open_meteo' | 'disabled';
+  baseUrl: string;
+  /** Ticari plan anahtarı (`apikey` sorgu parametresi); yalnız `customer-` host'una gönderilir. */
+  apiKey: string | null;
+}
+
+/** Ticari plan host'u (`customer-` öneki zorunlu) ve ücretsiz host (ticari kullanım yasak; yalnız yerel geliştirme). */
+export const OPEN_METEO_COMMERCIAL = 'https://customer-api.open-meteo.com';
+export const OPEN_METEO_FREE = 'https://api.open-meteo.com';
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** E-posta kutusunun anahtarları (41 §13.1; KEY-01). api ve worker aynı değerleri alır. */
 export interface EmailKeys {
@@ -56,6 +73,7 @@ export interface WorkerConfig {
   relayPollMs: number;
   /** Yalnız local/ci: yeniden deneme bekleme tabanını kısaltır (testler dakikalarca beklemesin). */
   retryBaseMs?: number;
+  weather: WeatherConfig;
 }
 
 function origin(value: string, key: string, profile: string): string {
@@ -93,6 +111,38 @@ function overrides(env: NodeJS.ProcessEnv, profile: string): ApiConfig['rateLimi
     }
   }
   return parsed as ApiConfig['rateLimitOverrides'];
+}
+
+// Ücretsiz Open-Meteo API ticari kullanıma kapalı (10-api-feasibility B1.1): staging/prod yalnız ticari host ve
+// anahtarla; CI dışarı hiç istek atmaz (yalnız yerel taklit sunucu); yerelde ücretsiz host geliştirme içindir.
+function weather(env: NodeJS.ProcessEnv, profile: AppProfile): WeatherConfig {
+  const raw = env.WEATHER_PROVIDER;
+  if (raw === undefined || raw === '') {
+    if (profile === 'staging' || profile === 'prod') throw new Error('Yapılandırma eksik: WEATHER_PROVIDER');
+    return { provider: 'disabled', baseUrl: '', apiKey: null };
+  }
+  if (raw === 'disabled') return { provider: 'disabled', baseUrl: '', apiKey: null };
+  if (raw !== 'open_meteo') throw new Error(`Desteklenmeyen WEATHER_PROVIDER: ${raw}`);
+  const baseUrl = origin(required(env, 'OPEN_METEO_BASE_URL'), 'OPEN_METEO_BASE_URL', profile);
+  const loopback = LOOPBACK.has(new URL(baseUrl).hostname);
+  if ((profile === 'staging' || profile === 'prod') && baseUrl !== OPEN_METEO_COMMERCIAL) {
+    throw new Error(`OPEN_METEO_BASE_URL staging/prod'da ${OPEN_METEO_COMMERCIAL} olmalı`);
+  }
+  if (profile === 'ci' && !loopback) throw new Error('OPEN_METEO_BASE_URL ci profilinde yalnız yerel adres olabilir');
+  if (profile === 'local' && !loopback && baseUrl !== OPEN_METEO_FREE && baseUrl !== OPEN_METEO_COMMERCIAL) {
+    throw new Error('Geçersiz OPEN_METEO_BASE_URL');
+  }
+  const key = env.OPEN_METEO_API_KEY === undefined || env.OPEN_METEO_API_KEY === '' ? null : env.OPEN_METEO_API_KEY;
+  if (baseUrl === OPEN_METEO_COMMERCIAL && key === null) throw new Error('Yapılandırma eksik: OPEN_METEO_API_KEY');
+  if (key !== null) {
+    // Biçim sağlayıcı belgesinde yazmıyor; URL'ye güvenle konabilecek karakterlerle sınırlanır.
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(key)) throw new Error('Geçersiz OPEN_METEO_API_KEY');
+    if ((profile === 'staging' || profile === 'prod') && key.startsWith('local-only-')) {
+      throw new Error('Yerel örnek sır üretimde kullanılamaz: OPEN_METEO_API_KEY');
+    }
+    if (baseUrl === OPEN_METEO_FREE) throw new Error('OPEN_METEO_API_KEY ücretsiz host\'a gönderilmez');
+  }
+  return { provider: 'open_meteo', baseUrl, apiKey: key };
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -172,6 +222,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     emailKeys: emailKeys(env),
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),
+    weather: weather(env, profile),
   };
 }
 
@@ -203,6 +254,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       'IDENTITY_PEPPER',
       'CURSOR_KEY',
     ]),
+    weather: weather(env, profile),
   };
 }
 
