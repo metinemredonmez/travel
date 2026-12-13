@@ -1,5 +1,5 @@
 // Weekend Radar araması uçtan uca: girdi, kayıt, okuma ve anonim sınır (RAD-A; RAD-01…04, İL-10; INP-01,
-// AZ-02, AZ-04, API-02, RES-01, WEB-03). Gerçek PostgreSQL + Valkey. Plan üretimi (RAD-B) yer tutucu: plan yok.
+// AZ-02, AZ-04, API-02, RES-01, WEB-03). Gerçek PostgreSQL + Valkey. Plan içeriği radar-plans.int.test.ts'te (RAD-B).
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
@@ -142,6 +142,7 @@ test('anonim arama: 201, Location, private no-store, anonim kota; en çok 5 sonu
   assert.equal(r.headers.get('cache-control'), 'private, no-store');
   assert.equal(r.headers.get('ratelimit-limit'), '200');
   assert.equal(r.body.resultLimitApplied, 5);
+  // Orta boy köpek (≤ 25 kg) bungalovun 15 kg sınırını aşar; glamping hayvan kabul etmez: plan yok (RAD-04).
   assert.deepEqual(r.body.plans, []);
   assert.equal(r.body.rankingVersion, 1);
   assert.equal(r.body.tripId, null);

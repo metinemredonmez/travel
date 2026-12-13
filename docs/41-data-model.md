@@ -1821,7 +1821,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
   - Satır düzeyi güvenlik: okuma politikası anonim kaydı herkese, kullanıcı kaydını yalnız sahibine açar; yazma politikası aktör bağlamıyla aynı tür ve kimliği ister (anonim bağlam kullanıcı adına yazamaz).
   - Saklama `radar.purge_expired_searches(batch)` SECURITY DEFINER fonksiyonuyla; `app_worker` tabloyu okuyamaz, yalnız bu fonksiyonu çağırır (`radar-retention`, her gece 03:45, 1.000'lik gruplar).
   - `ranking_version` ve `platform.feature_flag`'de ilk sürüm sistem tohumudur (yönetici kimliği null); sonraki her sürümü bir yönetici yazar (`*_creator_ck`, `feature_flag_actor_ck`). Bayrak tablosu bu dilimde yalnız `radar.anonymous.enabled` ile tohumlandı; sürüm tablosu ve yazma yolu ADM-09 ile gelir.
-  - `plan_suggestion` aday üretimiyle (RAD-B) gelir.
+  - `plan_suggestion` aday üretimiyle geldi (RAD-B, migration 0013; aşağıdaki not).
 
 ##### `radar.plan_suggestion` (PRD: PlanSuggestion)
 
@@ -1845,6 +1845,13 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `created_at` | `timestamptz` | ✗ | `now()` | — | — |
 
 - `plan` JSON şeması [43-api.md](43-api.md)'deki `PlanSuggestion` şemasıyla aynı sürümü taşır (`plan.schemaVersion`).
+- **Uygulandı (RAD-B, migration 0013, 13.12.2026):** Tablodaki taslaktan sapmalar ve eklenenler:
+  - Kısıtlar: `reasons` en çok 3 öğelik dizi, `score_components` nesne, `plan` nesne ve `schemaVersion` anahtarını taşır; `drive_minutes` 0–600; kişi başı ve toplam tutar ikisi birden boş ya da ikisi birden dolu (alt ≥ 0, alt ≤ üst); `weather_summary` boş ya da nesne.
+  - `plan` gövdesi: `PlanSuggestion`'ın bileşim alanları (bölge, konaklama ve ünite seçenekleri, aktiviteler, yeme-içme, yol, zaman çizelgesi, maliyet, uyarılar, yönlendirme bağlantıları, beyan) ile `schemaVersion: 1`, `scoringVersion: "rad-1"`, `weatherScoringVersion: "wx-1"`. Kimlik, sıra, skor, döküm (`score_components`), neden kodları (`reasons`) ve hava özeti (`weather_summary`) sütunlarda; okuma yanıtı bunlardan yeniden kurulur, neden metni koddan üretilir.
+  - Fiyatın gözlem kimliği gövdeye yazılmadı; her maliyet kaleminde gözlem tarihi ve kaynağı var (`CostComponent.observedAt`, `source`). Belge bilgisi tesis kartında.
+  - Satır düzeyi güvenlik: okuma politikası aramanın görünürlüğünü izler (`EXISTS` ile `radar_search`; anonim arama herkese, kullanıcı araması yalnız sahibine). Ekleme politikası yalnız aramayı oluşturan işleme izin verir (`radar_search.xmin = pg_current_xact_id()`): başka bir işlem, aynı kullanıcı da olsa, var olan aramaya plan ekleyemez (AZ-02).
+  - `app_api` yalnız ekler ve okur; `created_at` sütununa yazamaz, güncelleyemez, silemez. Plan kimliğini uygulama üretir (yanıttaki `planId` ile aynı). `app_worker` tabloyu göremez; arama silinince planlar `ON DELETE CASCADE` ile silinir.
+  - İki görünüm eklendi: `catalog.v_published_place_tag_false` (yalnız yayındaki tesislerin "yok" olarak doğrulanmış etiketleri; sert his filtresi, RAD-04 AC2; `security_barrier`) ve `catalog.v_published_place_district` (yayındaki tesisin ilçe kimliği; `v_published_place` yalnız ilçe adını verir, çeşitlilik kuralı kimlik ister). `app_api` temel tabloyu okuyamaz.
 
 ##### `radar.plan_share` (PLC-06, S)
 

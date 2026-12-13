@@ -835,7 +835,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Testler: `apps/api/test/weather.int.test.ts`, `apps/api/test/weather-breaker.int.test.ts`, `apps/api/test/unit/weather.unit.test.ts`, `packages/db/test/migrations.int.test.ts`.
 - **Açık soru:** Şemada atıf alanı yok; istemci "Weather data by Open-Meteo.com" bağlantısını hava gösterdiği her yerde sabit gösterir (40 §11.4).
 
-**Uygulama notu (13.12.2026, RAD-A):** `POST /v1/radar/searches` ve `GET /v1/radar/searches/{searchId}` uygulandı (`apps/api/src/modules/radar/`). Bu dilim girdiyi, kaydı ve okumayı kapsar; plan üretimi (aday, filtre, skor, kapsama mesajı) RAD-B ile gelir. O zamana kadar motor yer tutucudur: `plans` boş, `weather.status` `unavailable`, `routing.status` `approximate`, `coverage.inCoverage` false.
+**Uygulama notu (13.12.2026, RAD-A):** `POST /v1/radar/searches` ve `GET /v1/radar/searches/{searchId}` uygulandı (`apps/api/src/modules/radar/`). Bu dilim girdiyi, kaydı ve okumayı kapsar; plan üretimi (aday, filtre, skor, kapsama mesajı) RAD-B ile geldi (aşağıdaki not).
 
 - **Zaman aralığı:** Hazır seçimler Europe/Istanbul saatiyle hesaplanır. `this_weekend` içinde bulunulan haftanın Cumartesi 09:00 – Pazar 19:00 aralığıdır; Pazar günü bir önceki günün hafta sonu sayılır. `next_weekend` bundan 7 gün sonrasıdır. Hafta sonu başladıysa başlangıç sonraki tam saate çekilir; 4 saatten az kaldıysa 422 `window_passed` (`/timeWindow/preset`). Açık aralıkta saniye zorunlu (RFC 3339), saniye ve kesir atılır. 422'ler: başlangıç geçmişte (5 dk saat farkı payı) `min`; 60 günden ileri `max`; bitiş ≤ başlangıç `invariant`; 4 saatten kısa `min` (`/timeWindow/end`); 3 geceden uzun `max`. Gece sayısı yerel takvim günü farkıdır.
 - **İş kuralları (422, alan bazında, hepsi birlikte):** yetişkin + çocuk > 20 `invariant` (`/party`); evcil hayvan sayısı > 0 iken boyut yok `required`, sayı 0 iken boyut var `invariant`; `overnight` iken `nights` yok `required`, aralığa sığmayan gece `invariant`; `day_trip` iken gece ya da konaklama türü `invariant`; yinelenen etiket `invariant`. Bilinmeyen bölge ve etiket `reference_not_found`. Bilinmeyen ilçe, başkasının ya da olmayan kayıtlı çıkış noktası ve anonim istekte kayıtlı çıkış noktası aynı 422 `reference_not_found` (AZ-04).
@@ -849,6 +849,37 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Kapsama yarıçapı 40 km ve yazım hatası eşiği 0,45, tam ilçe listesiyle yeniden ayarlanmalı. Sentetik fikstürde yalnız 7 ilçe var; bu yüzden ör. Ankara'daki bir nokta yerelde `origin_outside_tr` alır.
 - `perPersonDerived`: `per_unit_night` tutarı ünitenin yetişkin kapasitesine bölünür ve yukarı yuvarlanır. Çocuk kapasitesi bölene girmez. Kart fiyat aralığı konaklamada yalnız `per_unit_night`, aktivitede yalnız `per_person` gözlemlerinden hesaplanır; bazlar karışmaz, 90+ günlük gözlem girmez.
+
+**Uygulama notu (13.12.2026, RAD-B):** Radar araması artık hazır plan üretir (PRD §4.2–4.7; RAD-03…RAD-07, RAD-08 AC1). Kod: `apps/api/src/modules/radar/` (`catalog-engine.ts`, `filters.ts`, `scoring.ts`, `compose.ts`, `ranking.ts`). Rakip kıyası bu özellik için `PAZAR_ARASTIRMASI.md`'de yapıldı (P1: RAD-05/06/07 maddeleri); yeni kıyas gerekmedi.
+
+- **Hat:** aday → sert filtreler → sürüş süresi → hava → yakındakiler → maliyet ve bütçe → skor → çeşitlilik sırası → plan bileşimi. Bir tesis listede bir kez çıkar; plan kimliği tesis değil, `planId`'dir.
+- **Aday:** Konaklamalı aramada (`stay.type = overnight`, ya da `stay` yok ve pencere en az bir gece) konaklama tesisleri; günübirlikte aktivite ve doğal noktalar. Kaba filtre: çıkış hücresi merkezine kuş uçuşu ≤ menzil × 1,6 km; `regionIds` verilirse yalnız o bölgeler; en çok 300 aday (yakından uzağa, eşitlikte kimlik).
+- **Sert filtreler:** konaklama türü; açıklık (kapalı kayıt ya da kayıtlı açık dönemlerin dışı eler, kayıt yoksa aday kalır ve `opening_unverified` uyarısı alır); evcil hayvan (yasak, sayı sınırı ve boyutun üst ağırlığı ile tesisin ağırlık sınırı; politika yoksa ceza ve `pet_policy_unverified`); "şart" etiketi ("yok" olarak doğrulanmışsa eler, bilinmiyorsa ceza alır, yalnız bazı ünitelerde varsa ünite seçimi o ünitelerle sınırlanır); kapasite (yetişkin yalnız yetişkin yatağına, çocuk her yatağa; yetmeyen tesis elenir); sürüş süresi (rotalama süresi menzili aşarsa elenir, yaklaşık sürede menzil × 1,2; RAD-05 AC1); katı bütçe (önce isteğe bağlı ücretli aktiviteler pahalıdan başlayarak çıkarılır; ana bileşen yine aşıyorsa elenir; tutarı bilinmeyen plan elenmez).
+- **Skor:** Ağırlıklar ve parametreler her aramada etkin `radar.ranking_version`'dan okunur ve biçimi doğrulanır. Sürüm yoksa ya da bozuksa (ağırlık toplamı 1 değil, eksik parametre, hava ufku hava modülüyle uyuşmuyor) 503; varsayılanla devam edilmez (EXC-01). Bileşenler: his (tercih edilen etiketlerden eşleşen oranı), hava (WX-01 profili; 8–15. gün ağırlığı yarıya iner), bütçe (kişi başı tahmin ortası / bütçe ≤ 0,8 → 1, 1,2'ye kadar doğrusal azalır), sürüş (1 − (süre/menzil)^1,5), tazelik (SLA'yı aşan her alan −0,2: belge, kullanılan fiyat, açıklık, evcil hayvan politikası, iletişim), çeşitlilik. Cezalar: bilinmeyen şart etiketi (his puanını aşamaz), fırtına (40 puan; toplamı 0'ın altına indiremez). Puanlar yüzdelik tam sayıyla toplanır; `scoreBreakdown.total = Σ puan − Σ ceza = score` (RAD-08 AC1).
+- **Çeşitlilik:** Açgözlü yeniden sıralama: bir önceki plandan farklı bölge ve farklı tesis tipi bonus alır. Aynı ilçeden art arda en çok iki plan; başka aday varken üçüncüsü seçilmez. Eşitlikte tesis kimliği (deterministik).
+- **Bileşim:** Konaklamadan ≤ 30 dk aktivite ve doğal nokta, ≤ 20 dk yeme-içme, en çok 3'er; tercih edilen etiket eşleşmesi ve yakınlık sırasıyla. Tesisler arası süre aramada motora sorulmaz, kuş uçuşundan yaklaşık hesaplanır (40 §6.1). Günübirlikte ana yer ilk aktivitedir (0 dk). Ünite seçenekleri: `cheapest` (fiyatı bilinen en düşük toplam) ve `fewestUnits`. Maliyet her kalemde aralık, gözlem tarihi ve kaynağıyla; konaklama gece fiyatı Cuma ve Cumartesi geceleri hafta sonu fiyatıyla, yoksa "her gün" fiyatıyla; evcil hayvan ücreti bazına göre; yeme-içme tutarı yok; `excludes: ["road_costs"]`. Bir kalemin tutarı bilinmiyorsa toplam ve kişi başı null (eksik toplam gösterilmez). Zaman çizelgesi: varış = başlangıç + yol (15 dk'ya yukarı), aktiviteler 10:00 ve 15:00 dilimlerinde (yağış riski düşük olan önce), yemekler 13:00 ve 19:30, dönüş = bitiş − yol.
+- **Metin:** Kart nedenleri en çok 3, en çok puan getiren bileşenlerden; veritabanına kod ve parametre olarak yazılır, metin okumada üretilir. Hiçbir metinde "paket", "her şey dahil", "en ucuz" geçmez (RAD-07 AC2; testle denetlenir). Bütçe aşımı "Bütçenin %N üstünde." olarak gösterilir.
+- **Bağlantılar:** `plan_card` yüzeyiyle imzalı `/r/{token}`. Konaklamanın WhatsApp hazır mesajı yalnız sorgudaki bilgiyi taşır: giriş günü, gece, kişi sayısı, evcil hayvan varsa "var" (PLC-03 AC2). Aktivite bağlantılarında kişi sayısı. Sıra: konaklamanın kanal bağlantıları (WhatsApp, Web sitesi, Instagram), diğer doğrudan bağlantılar, en sonda ifşa metniyle affiliate (İL-11, OUT-01 AC1).
+- **Kapsam:** Menzilde hiç aday yoksa `inCoverage: false`, bütün yayımlanmış bölgeler ve "Şu an yalnız X ve Y bölgelerinde doğrulanmış veri var." mesajı (PRD §4.7). Okumada mesaj yeniden kurulur.
+- **Durumlar:** `weatherStatus` dönen planların durumlarının birleşimidir (hepsi aynıysa o; taze ve eski karışıksa `stale`; kapsanan ve kapsanmayan karışıksa `partial`); `forecastIssuedAt` en eski tahmin. Hava okunamazsa plan nötr hava bileşeniyle kalır. `routingStatus`, planlardan biri yaklaşık süreyle geldiyse `approximate`.
+- **Kayıt ve okuma:** Planlar aramayla aynı veritabanı işleminde yazılır (41 §3.5 RAD-B notu). `GET /v1/radar/searches/{searchId}` aynı planları aynı sırayla döner; tesis artık yayında değilse plana `place_no_longer_listed` uyarısı eklenir. Log'a yalnız sayılar gider.
+- Testler: `apps/api/test/radar-plans.int.test.ts`, `apps/api/test/radar.int.test.ts`, `apps/api/test/unit/radar-engine.unit.test.ts`, `packages/db/test/migrations.int.test.ts`.
+
+**Varsayım (RAD-B):**
+
+- Kuş uçuşu ön filtresi dakikada 1,6 km (otoyolda 120 km/sa ve düşük dolambaç oranı); en çok 300 aday. Pilot veriyle ölçülmeli.
+- "Konaklama fark etmez" ve pencere en az bir gece kapsıyorsa arama konaklamalı sayılır; günübirlik plan pencerenin ilk gününde biter, dönüş en geç 19:00.
+- Hafta sonu gece fiyatı Cuma ve Cumartesi gecelerine uygulanır; resmî tatil takvimi yok, `holiday` fiyatı seçilmez.
+- Evcil hayvan boyutlarının üst ağırlığı: küçük 10 kg, orta 25 kg, büyük 45 kg.
+- Kötü hava eşiği: hava bileşeni 0,4'ün altında. Kapalı mekân alt türü sözlükte henüz yok; liste katalogla genişler.
+- Tazelik cezası alan başına 0,2; SLA'lar PRD Ek A.6 (belge 150 gün, fiyat 45, açıklık 90, evcil hayvan politikası 180, iletişim 180).
+- Aktivitenin yaş sınırı (`min_age`) ve süresi plan seçiminde kullanılmıyor.
+
+**Açık soru (RAD-B):**
+
+- "Konaklama fark etmez" aramasında konaklamalı ve günübirlik planlar aynı listede mi çıkmalı? Şimdi pencereye göre biri seçiliyor.
+- Çocuk yaşı sorulmadığı için aktivite yaş sınırı denetlenemiyor; sorguya çocuk yaşı eklenmeli mi?
+- 40 §6.1'deki 10 dakikalık sonuç önbelleği uygulanmadı. Gecikme ölçümüyle karar verilmeli (**Öneri:** önce ölç, gerekirse ekle).
 
 ### Açık soru
 

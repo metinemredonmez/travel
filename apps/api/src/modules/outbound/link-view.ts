@@ -49,6 +49,41 @@ export function toPlaceLinks(rows: LinkRow[], redirectPath: (linkId: string) => 
   return { channelRedirects, links };
 }
 
+const CHANNEL_ORDER: Record<string, number> = { WhatsApp: 0, 'Web sitesi': 1, Instagram: 2 };
+
+function channelLabel(row: LinkRow): string {
+  if (row.template_kind === 'whatsapp_prefill' || row.allowed_domain === 'wa.me') return 'WhatsApp';
+  if (row.allowed_domain === 'instagram.com') return 'Instagram';
+  return 'Web sitesi';
+}
+
+/**
+ * Plan kartı bağlantıları: kanal bağlantıları etiketleriyle (WhatsApp, Web sitesi, Instagram), sonra etiketli
+ * doğrudan bağlantılar, en sonda affiliate. Hazır mesaj yalnız WhatsApp şablonlu bağlantıya eklenir.
+ */
+export function toPlanLinks(rows: LinkRow[], redirectPath: (linkId: string, withPrefill: boolean) => string): Schemas['OutboundLinkPublic'][] {
+  const channels: Schemas['OutboundLinkPublic'][] = [];
+  const direct: Schemas['OutboundLinkPublic'][] = [];
+  const affiliate: Schemas['OutboundLinkPublic'][] = [];
+  const sorted = [...rows].sort((a, b) => (a.label ?? '').localeCompare(b.label ?? '', 'tr') || a.id.localeCompare(b.id));
+  for (const row of sorted) {
+    const redirectUrl = redirectPath(row.id, row.template_kind === 'whatsapp_prefill');
+    if (row.contact_channel_id !== null) {
+      channels.push({ id: row.id, kind: 'direct', partner: null, label: channelLabel(row), redirectUrl, disclosure: null });
+      continue;
+    }
+    if (row.label === null) continue;
+    if (row.kind === 'affiliate') {
+      if (row.disclosure === null) continue;
+      affiliate.push({ id: row.id, kind: 'affiliate', partner: row.partner_name, label: row.label, redirectUrl, disclosure: row.disclosure });
+    } else {
+      direct.push({ id: row.id, kind: 'direct', partner: null, label: row.label, redirectUrl, disclosure: null });
+    }
+  }
+  channels.sort((a, b) => (CHANNEL_ORDER[a.label] ?? 9) - (CHANNEL_ORDER[b.label] ?? 9) || a.id.localeCompare(b.id));
+  return [...channels, ...direct, ...affiliate];
+}
+
 export type ResolvedTarget = { ok: true; location: string } | { ok: false; reason: string };
 
 /**

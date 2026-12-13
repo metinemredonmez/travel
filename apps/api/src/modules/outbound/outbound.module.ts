@@ -10,7 +10,7 @@ import { RedirectTokenCodec } from './redirect-token.js';
  * Kullanıcı API'sinin dış bağlantı modülü: `/r/{token}` yönlendirmesi ve tesis sayfası bağlantıları.
  * Bağlantı yazma (izinli alan adı, partner, bağlantı) yalnız api-admin'de olacak (ADM-05).
  * Tesis sayfası kapısı catalog'a PLACE_LINK_PROVIDER olarak verilir (global, tek sağlayıcı; catalog → outbound
- * bağımlılığı olmadan).
+ * bağımlılığı olmadan). Radar plan kartı bağlantılarını OutboundLinks'ten okur (radar → outbound izinli).
  */
 @Global()
 @Module({
@@ -20,6 +20,6 @@ import { RedirectTokenCodec } from './redirect-token.js';
     OutboundLinks,
     { provide: PLACE_LINK_PROVIDER, useExisting: OutboundLinks },
   ],
-  exports: [PLACE_LINK_PROVIDER],
+  exports: [PLACE_LINK_PROVIDER, OutboundLinks],
 })
 export class OutboundPublicModule {}

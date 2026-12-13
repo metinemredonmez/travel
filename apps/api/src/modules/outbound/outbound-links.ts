@@ -4,7 +4,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PlaceLinkProvider, PlaceLinks } from '../catalog/index.js';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
-import { type LinkRow, toPlaceLinks } from './link-view.js';
+import type { Schemas } from '@travel/contract';
+import { type LinkRow, toPlaceLinks, toPlanLinks } from './link-view.js';
 import { type Prefill, RedirectTokenCodec, type Surface } from './redirect-token.js';
 
 const LINK_COLUMNS = [
@@ -38,6 +39,23 @@ export class OutboundLinks implements PlaceLinkProvider {
   async forPlacePage(placeId: string): Promise<PlaceLinks> {
     const rows = await this.db.selectFrom('outbound.v_published_link').select(LINK_COLUMNS).where('place_id', '=', placeId).execute();
     return toPlaceLinks(rows, (id) => this.redirectPath(id, 'place_page'));
+  }
+
+  /**
+   * Plan kartı yüzeyi (`plan_card`; RAD-07). Tesis başına: önce kanal bağlantıları (WhatsApp, web sitesi,
+   * Instagram), sonra diğer doğrudan bağlantılar; affiliate en sonda ve ifşa metniyle (İL-11, OUT-01 AC1).
+   * WhatsApp hazır mesajı yalnız verilen bilgiyi taşır (tarih, gece, kişi, evcil hayvan; PLC-03 AC2).
+   */
+  async forPlans(entries: { key: string; placeId: string; prefill: Prefill }[]): Promise<Map<string, Schemas['OutboundLinkPublic'][]>> {
+    const out = new Map<string, Schemas['OutboundLinkPublic'][]>();
+    if (entries.length === 0) return out;
+    const placeIds = [...new Set(entries.map((e) => e.placeId))];
+    const rows = await this.db.selectFrom('outbound.v_published_link').select([...LINK_COLUMNS, 'place_id']).where('place_id', 'in', placeIds).execute();
+    for (const e of entries) {
+      const own = rows.filter((r) => r.place_id === e.placeId);
+      out.set(e.key, toPlanLinks(own, (id, withPrefill) => this.redirectPath(id, 'plan_card', withPrefill ? e.prefill : {})));
+    }
+    return out;
   }
 
   find(linkId: string): Promise<LinkRow | undefined> {

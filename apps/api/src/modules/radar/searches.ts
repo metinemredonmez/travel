@@ -9,6 +9,8 @@
 // - Okuma: kullanıcı araması yalnız sahibine (başkasına 404); anonim arama kimliği bilen herkese çıkış noktası
 //   gizlenmiş projeksiyonla (API-02). Süresi geçen kayıt silinmeyi beklese de 404. İki bariyer: sorgu koşulu ve
 //   satır düzeyi güvenlik (AZ-02).
+// - Planlar (RAD-B) aramayla aynı işlemde yazılır; satır politikası başka işlemden plan eklemeyi reddeder. Okumada
+//   planın görünürlüğü aramanınkini izler; artık yayında olmayan tesise uyarı eklenir.
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
@@ -21,12 +23,125 @@ import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { GeoOrigins, type ResolvedOrigin } from '../geo/index.js';
-import { type EngineOutput, RADAR_ENGINE, type RadarEngine } from './engine.js';
+import { WEATHER_SCORING_VERSION } from '../weather/index.js';
+import { reasonText, type StoredReason } from './compose.js';
+import { type EngineOutput, type EnginePlan, RADAR_ENGINE, type RadarEngine } from './engine.js';
 import { RADAR_SAVED_ORIGINS, type RadarSavedOrigins } from './ports.js';
 import { type AccommodationType, ANONYMOUS_RESULT_CAP, type NormalizedQuery, normalizeQuery, resultCap } from './query.js';
+import { parseRanking, type Ranking } from './ranking.js';
+import { RADAR_SCORING_VERSION } from './scoring.js';
 import { nightsIn } from './time-window.js';
 
 type RadarSearch = Schemas['RadarSearch'];
+type Plan = Schemas['PlanSuggestion'];
+
+/** Kayıtlı plan gövdesinin biçimi (41 plan_suggestion.plan). */
+export const PLAN_SCHEMA_VERSION = 1;
+
+type StoredPlanBody = Omit<Plan, 'id' | 'rank' | 'score' | 'scoreBreakdown' | 'reasons' | 'weather' | 'memberFit'> & {
+  schemaVersion: number;
+  scoringVersion: string;
+  weatherScoringVersion: string;
+};
+
+/** PRD §4.7: kapsam dışında hangi bölgelerde doğrulanmış veri olduğu söylenir. */
+export function coverageMessage(inCoverage: boolean, regions: { name: string }[]): string | null {
+  if (inCoverage) return null;
+  const names = regions.map((r) => r.name);
+  if (names.length === 0) return 'Şu an doğrulanmış veri olan bölge yok.';
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} ve ${names[names.length - 1]}`;
+  return `Şu an yalnız ${list} ${names.length === 1 ? 'bölgesinde' : 'bölgelerinde'} doğrulanmış veri var.`;
+}
+
+function weatherConfidence(w: Schemas['WeatherSummary']): 'full' | 'low' | 'none' {
+  if (w.status === 'unavailable' || w.status === 'out_of_range') return 'none';
+  return w.lowConfidence ? 'low' : 'full';
+}
+
+function kurus(v: number | undefined): string | null {
+  return v === undefined ? null : String(v);
+}
+
+function planRow(searchId: string, p: EnginePlan) {
+  const { id, rank, score, scoreBreakdown, weather } = p.suggestion;
+  const rest = p.suggestion;
+  // Döküm, nedenler ve hava ayrı sütunlarda; gövdeye yalnız bileşim girer.
+  const body: StoredPlanBody = {
+    schemaVersion: PLAN_SCHEMA_VERSION,
+    scoringVersion: RADAR_SCORING_VERSION,
+    weatherScoringVersion: WEATHER_SCORING_VERSION,
+    region: rest.region,
+    accommodation: rest.accommodation,
+    activities: rest.activities,
+    food: rest.food,
+    travel: rest.travel,
+    timeline: rest.timeline,
+    cost: rest.cost,
+    warnings: rest.warnings,
+    outboundLinks: rest.outboundLinks,
+    disclaimer: rest.disclaimer,
+  };
+  return {
+    id,
+    search_id: searchId,
+    rank,
+    place_id: p.placeId,
+    region_id: rest.region.id,
+    district_id: p.districtId,
+    score: score.toFixed(2),
+    score_components: JSON.stringify(scoreBreakdown),
+    reasons: JSON.stringify(p.reasons),
+    drive_minutes: rest.travel.driveMinutes,
+    drive_is_approx: rest.travel.approximate,
+    cost_pp_min_kurus: kurus(rest.cost.perPerson?.minKurus),
+    cost_pp_max_kurus: kurus(rest.cost.perPerson?.maxKurus),
+    cost_total_min_kurus: kurus(rest.cost.total?.minKurus),
+    cost_total_max_kurus: kurus(rest.cost.total?.maxKurus),
+    weather_confidence: weatherConfidence(weather),
+    weather_summary: JSON.stringify(weather),
+    plan: JSON.stringify(body),
+  };
+}
+
+interface PlanRow {
+  id: string;
+  rank: number;
+  place_id: string;
+  score: string;
+  score_components: unknown;
+  reasons: unknown;
+  weather_summary: unknown;
+  plan: unknown;
+}
+
+const NO_LONGER_LISTED: Schemas['Warning'] = {
+  code: 'place_no_longer_listed',
+  severity: 'warning',
+  message: 'Bu tesis artık listelenmiyor.',
+};
+
+function fromRow(r: PlanRow, listed: boolean): Plan {
+  const body = r.plan as StoredPlanBody;
+  return {
+    id: r.id,
+    rank: r.rank,
+    score: Number(r.score),
+    scoreBreakdown: r.score_components as Schemas['ScoreBreakdown'],
+    reasons: (r.reasons as StoredReason[]).map((x) => ({ component: x.component, text: reasonText(x) })),
+    region: body.region,
+    accommodation: body.accommodation,
+    activities: body.activities,
+    food: body.food,
+    travel: body.travel,
+    timeline: body.timeline,
+    weather: r.weather_summary as Schemas['WeatherSummary'],
+    cost: body.cost,
+    warnings: listed ? body.warnings : [...body.warnings, NO_LONGER_LISTED],
+    outboundLinks: body.outboundLinks,
+    memberFit: null,
+    disclaimer: body.disclaimer,
+  };
+}
 
 /** Yanıtı kurmak için gereken kayıt alanları (yeni kayıt ya da okunan satır). */
 interface SearchRecord {
@@ -87,7 +202,7 @@ function view(
     weatherStatus: r.weatherStatus,
     forecastIssuedAt: r.forecastIssuedAt?.toISOString() ?? null,
     routingStatus: r.routingStatus,
-    coverage: { inCoverage: r.inCoverage, regions, message: null },
+    coverage: { inCoverage: r.inCoverage, regions, message: coverageMessage(r.inCoverage, regions) },
     resultLimitApplied: r.anonymous && r.query.limit > ANONYMOUS_RESULT_CAP ? ANONYMOUS_RESULT_CAP : null,
     plans,
     relaxations,
@@ -139,23 +254,36 @@ export class RadarSearches {
     if (!normalized.ok || !origin.ok || errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
     const query = normalized.query;
 
-    const rankingVersion = await this.activeRankingVersion();
+    const ranking = await this.activeRanking();
+    const rankingVersion = ranking.version;
     const cap = resultCap(query.limit, anonymous);
     const out = await this.engine.run({
       query,
-      origin: { cellStored: origin.origin.cellStored, lat: origin.origin.lat, lon: origin.origin.lon },
+      origin: {
+        cellStored: origin.origin.cellStored,
+        districtId: origin.origin.districtId,
+        lat: origin.origin.lat,
+        lon: origin.origin.lon,
+      },
       resultLimit: cap.effective,
-      rankingVersion,
+      ranking,
     });
     const plans = out.plans.slice(0, cap.effective);
 
-    const row = await withActor(this.db, principal, (trx) =>
-      trx
+    const row = await withActor(this.db, principal, async (trx) => {
+      const search = await trx
         .insertInto('radar.radar_search')
         .values(this.insertValues(principal, query, origin.origin, rankingVersion, out, plans.length, requestId))
         .returning(['id', 'created_at', 'expires_at'])
-        .executeTakeFirstOrThrow(),
-    );
+        .executeTakeFirstOrThrow();
+      if (plans.length > 0) {
+        await trx
+          .insertInto('radar.plan_suggestion')
+          .values(plans.map((p) => planRow(search.id, p)))
+          .execute();
+      }
+      return search;
+    });
     // Sayaç olayı (40 §4.1 radar.search.completed): kişisel veri, hücre ve kimlik yok.
     this.logger.log({
       event: 'radar.search.completed',
@@ -177,13 +305,19 @@ export class RadarSearches {
       routingStatus: out.routingStatus,
       inCoverage: out.coverage.inCoverage,
     };
-    return view(record, origin.origin, out.coverage.regions, plans, out.relaxations);
+    return view(
+      record,
+      origin.origin,
+      out.coverage.regions,
+      plans.map((p) => p.suggestion),
+      out.relaxations,
+    );
   }
 
   async get(principal: Principal, searchId: string): Promise<RadarSearch> {
     if (!UUID_V7_PATTERN.test(searchId)) throw new ProblemException(Problems.notFound());
-    const row = await withActor(this.db, principal, (trx) =>
-      trx
+    const found = await withActor(this.db, principal, async (trx) => {
+      const search = await trx
         .selectFrom('radar.radar_search')
         .selectAll()
         .select([
@@ -192,18 +326,28 @@ export class RadarSearches {
         ])
         .where('id', '=', searchId)
         .where('expires_at', '>', sql<Date>`now()`)
-        .executeTakeFirst(),
-    );
-    if (!row) throw new ProblemException(Problems.notFound());
+        .executeTakeFirst();
+      if (!search) return null;
+      const plans = await trx
+        .selectFrom('radar.plan_suggestion')
+        .select(['id', 'rank', 'place_id', 'score', 'score_components', 'reasons', 'weather_summary', 'plan'])
+        .where('search_id', '=', search.id)
+        .orderBy('rank')
+        .execute();
+      return { search, plans };
+    });
+    if (!found) throw new ProblemException(Problems.notFound());
+    const row = found.search;
     const owner = row.actor_kind === 'user' && principal.kind === 'user' && row.user_id === principal.userId;
     // İkinci bariyer: politika satırı döndürse bile sahibi olmayan kullanıcı kaydı görünmez (AZ-02).
     if (row.actor_kind !== 'anonymous' && !owner) throw new ProblemException(Problems.notFound());
 
-    const [origins, regions] = await Promise.all([
+    const [origins, regions, listed] = await Promise.all([
       owner && row.origin_cell_id !== null
         ? this.geo.describe([{ cellStored: row.origin_cell_id, districtId: row.origin_district_id }])
         : Promise.resolve([]),
       this.catalog.publishedRegions(row.coverage_region_ids),
+      this.catalog.publishedPlaceIds(found.plans.map((p) => p.place_id)),
     ]);
     const start = row.window_start.getTime();
     const end = row.window_end.getTime();
@@ -239,7 +383,13 @@ export class RadarSearches {
       routingStatus: row.routing_status,
       inCoverage: row.in_coverage,
     };
-    return view(record, origins[0] ?? null, regions, [], (row.relaxations ?? []) as Schemas['Relaxation'][]);
+    return view(
+      record,
+      origins[0] ?? null,
+      regions,
+      found.plans.map((p) => fromRow(p, listed.has(p.place_id))),
+      (row.relaxations ?? []) as Schemas['Relaxation'][],
+    );
   }
 
   private async resolveOrigin(
@@ -264,18 +414,26 @@ export class RadarSearches {
     return resolved.ok ? { ok: true, origin: resolved.origin } : { ok: false, error: originError(resolved.reason) };
   }
 
-  /** Etkin sıralama sürümü; yoksa arama yapılamaz (EXC-01: varsayılan ağırlıkla sessizce devam edilmez). */
-  private async activeRankingVersion(): Promise<number> {
+  /**
+   * Etkin sıralama sürümü; yoksa ya da biçimi bozuksa arama yapılamaz (EXC-01: varsayılan ağırlıkla sessizce devam
+   * edilmez). Ağırlıklar ve parametreler her aramada okunur; yönetici onayıyla değişir (41 §3.5).
+   */
+  private async activeRanking(): Promise<Ranking> {
     const row = await this.db
       .selectFrom('radar.ranking_version')
-      .select('version')
+      .select(['version', 'w_vibe', 'w_weather', 'w_budget', 'w_drive', 'w_freshness', 'w_diversity', 'params'])
       .where('status', '=', 'active')
       .executeTakeFirst();
     if (!row) {
       this.logger.error({ event: 'radar.ranking_missing' });
       throw new ProblemException(Problems.serviceUnavailable(60));
     }
-    return row.version;
+    const ranking = parseRanking(row);
+    if (!ranking) {
+      this.logger.error({ event: 'radar.ranking_invalid', version: row.version });
+      throw new ProblemException(Problems.serviceUnavailable(60));
+    }
+    return ranking;
   }
 
   private insertValues(

@@ -135,3 +135,14 @@ GRANT INSERT (actor_kind, user_id, trip_id, source, origin_cell_id, origin_distr
               relaxations, data_as_of, request_id)
   ON radar.radar_search TO app_api;
 GRANT EXECUTE ON FUNCTION radar.purge_expired_searches(integer) TO app_worker;
+
+-- Radar planları (RAD-B; 41 §16 matrisi: api SI). api planı aramayla aynı transaction'da ekler ve okur;
+-- güncelleyemez, silemez (satır kapsamı ve "aynı transaction" kuralı politikada, 0013). Oluşturma anını veritabanı
+-- kurar. worker'ın erişimi yok: planlar arama silinince CASCADE ile gider. Katalogdan yalnız "yok" etiketleri ve
+-- ilçe kimliği (sert his kısıtı ve çeşitlilik kuralı).
+GRANT SELECT ON radar.plan_suggestion TO app_api;
+GRANT INSERT (id, search_id, rank, place_id, region_id, district_id, score, score_components, reasons, drive_minutes,
+              drive_is_approx, cost_pp_min_kurus, cost_pp_max_kurus, cost_total_min_kurus, cost_total_max_kurus,
+              weather_confidence, weather_summary, plan)
+  ON radar.plan_suggestion TO app_api;
+GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_district TO app_api;

@@ -255,6 +255,9 @@ export interface Database {
     min_age: number | null;
   };
   'catalog.v_published_place_tag': { place_id: string; tag_code: string; sort_order: number };
+  /** RAD-B: "yok" olarak doğrulanmış etiketler (sert his kısıtı; RAD-04 AC2). */
+  'catalog.v_published_place_tag_false': { place_id: string; tag_code: string };
+  'catalog.v_published_place_district': { place_id: string; district_id: string };
   'catalog.v_published_unit_tag': { unit_id: string; tag_code: string; sort_order: number };
   'catalog.v_published_experience_tag': { experience_id: string; tag_code: string; sort_order: number };
   'catalog.v_published_season': {
@@ -486,6 +489,28 @@ export interface Database {
     request_id: string;
     created_at: Generated<Date>;
     expires_at: Generated<Date>;
+  };
+  /** Hazır plan (RAD-B). numeric ve int8 sütunlar metin döner. */
+  'radar.plan_suggestion': {
+    id: string;
+    search_id: string;
+    rank: number;
+    place_id: string;
+    region_id: string;
+    district_id: string;
+    score: string;
+    score_components: Jsonb;
+    reasons: Jsonb;
+    drive_minutes: number | null;
+    drive_is_approx: boolean;
+    cost_pp_min_kurus: string | null;
+    cost_pp_max_kurus: string | null;
+    cost_total_min_kurus: string | null;
+    cost_total_max_kurus: string | null;
+    weather_confidence: 'full' | 'low' | 'none';
+    weather_summary: Jsonb;
+    plan: Jsonb;
+    created_at: Generated<Date>;
   };
 }
 

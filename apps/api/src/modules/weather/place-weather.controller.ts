@@ -9,14 +9,13 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { daysBetween, HORIZON_LAST_LEAD, localDate, summarizeDay } from './days.js';
+import { WEATHER_NOTE } from './forecast.js';
 import { ForecastRepository } from './forecast-repository.js';
 import { WeatherForecasts } from './forecasts.js';
 import { assessWindow } from './score.js';
 import { parseWeatherWindow } from './weather-query.js';
 
 const CACHE = 'public, max-age=300, stale-while-revalidate=60';
-/** PRD §4.6: MGM'nin açık API'si yok; uyarılar resmî değildir. */
-export const WEATHER_NOTE = 'Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin.';
 
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 

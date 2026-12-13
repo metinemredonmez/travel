@@ -184,6 +184,26 @@ const APP_API_PRIVILEGES = [
   'radar.radar_search(relaxations):INSERT',
   'radar.radar_search(data_as_of):INSERT',
   'radar.radar_search(request_id):INSERT',
+  // Radar planları (RAD-B): aramayla aynı transaction'da ekler, okur; oluşturma anını veritabanı kurar.
+  'radar.plan_suggestion:SELECT',
+  'radar.plan_suggestion(id):INSERT',
+  'radar.plan_suggestion(search_id):INSERT',
+  'radar.plan_suggestion(rank):INSERT',
+  'radar.plan_suggestion(place_id):INSERT',
+  'radar.plan_suggestion(region_id):INSERT',
+  'radar.plan_suggestion(district_id):INSERT',
+  'radar.plan_suggestion(score):INSERT',
+  'radar.plan_suggestion(score_components):INSERT',
+  'radar.plan_suggestion(reasons):INSERT',
+  'radar.plan_suggestion(drive_minutes):INSERT',
+  'radar.plan_suggestion(drive_is_approx):INSERT',
+  'radar.plan_suggestion(cost_pp_min_kurus):INSERT',
+  'radar.plan_suggestion(cost_pp_max_kurus):INSERT',
+  'radar.plan_suggestion(cost_total_min_kurus):INSERT',
+  'radar.plan_suggestion(cost_total_max_kurus):INSERT',
+  'radar.plan_suggestion(weather_confidence):INSERT',
+  'radar.plan_suggestion(weather_summary):INSERT',
+  'radar.plan_suggestion(plan):INSERT',
   // Katalog: yalnız yayın görünümleri (41 §4.1). İletişim ve fotoğraf görünümleri bu dilimde açılmadı.
   'catalog.v_current_price:SELECT',
   'catalog.v_published_experience:SELECT',
@@ -203,7 +223,10 @@ const APP_API_PRIVILEGES = [
   'catalog.v_published_place:SELECT',
   // Hava hücresi (WX-01): tesisin yalnız 0,1° hücresi.
   'catalog.v_published_place_cell:SELECT',
+  // Radar (RAD-B): ilçe kimliği (çeşitlilik) ve "yok" olarak doğrulanmış etiketler (sert his kısıtı).
+  'catalog.v_published_place_district:SELECT',
   'catalog.v_published_place_tag:SELECT',
+  'catalog.v_published_place_tag_false:SELECT',
   'catalog.v_published_region:SELECT',
   'catalog.v_published_season:SELECT',
   'catalog.v_published_tag:SELECT',
@@ -1435,6 +1458,112 @@ test('radar araması (RAD-A): kısıtlar; satır kapsamı; api sütun yetkisi; w
   const left = await query<{ id: string }>(migratorUrl, `SELECT id FROM radar.radar_search WHERE id IN ('${anonId}', '${mineId}')`);
   assert.deepEqual(left, [{ id: mineId }]);
   await query(migratorUrl, `DELETE FROM radar.radar_search WHERE id = '${mineId}'`);
+});
+
+function planInsert(searchId: string, over: Record<string, string> = {}): string {
+  const v = {
+    rank: '1',
+    place: `'${S.placeBungalow}'`,
+    score: '72.5',
+    components: "'{}'",
+    reasons: "'[]'",
+    drive: '95',
+    ppMin: '100000',
+    ppMax: '120000',
+    totalMin: '200000',
+    totalMax: '240000',
+    weather: "'none'",
+    summary: 'NULL',
+    plan: `'{"schemaVersion": 1}'`,
+    ...over,
+  };
+  return `INSERT INTO radar.plan_suggestion (search_id, rank, place_id, region_id, district_id, score, score_components, reasons,
+      drive_minutes, drive_is_approx, cost_pp_min_kurus, cost_pp_max_kurus, cost_total_min_kurus, cost_total_max_kurus,
+      weather_confidence, weather_summary, plan)
+    VALUES ('${searchId}', ${v.rank}, ${v.place}, '${S.regionSapancaKartepe}', '${S.districtSapanca}', ${v.score}, ${v.components},
+      ${v.reasons}, ${v.drive}, true, ${v.ppMin}, ${v.ppMax}, ${v.totalMin}, ${v.totalMax}, ${v.weather}, ${v.summary}, ${v.plan})
+    RETURNING id`;
+}
+
+test('hazır plan (RAD-B): kısıtlar; yalnız aramayı yazan işlem ekler; okuma aramayı izler; güncelleme yok; aramayla silinir', async () => {
+  await seed();
+  const [owned] = await query<{ id: string }>(migratorUrl, radarInsert({ candidates: '3', results: '1' }));
+  const ownedId = owned?.id ?? '';
+  for (const [over, constraint] of [
+    [{ rank: '0' }, 'plan_suggestion_rank_ck'],
+    [{ rank: '21' }, 'plan_suggestion_rank_ck'],
+    [{ score: '100.5' }, 'plan_suggestion_score_ck'],
+    [{ components: "'[]'" }, 'plan_suggestion_components_ck'],
+    [{ reasons: "'[1, 2, 3, 4]'" }, 'plan_suggestion_reasons_ck'],
+    [{ reasons: "'{}'" }, 'plan_suggestion_reasons_ck'],
+    [{ drive: '601' }, 'plan_suggestion_drive_ck'],
+    [{ ppMax: 'NULL' }, 'plan_suggestion_cost_pp_ck'],
+    [{ ppMin: '130000' }, 'plan_suggestion_cost_pp_ck'],
+    [{ totalMin: '-1' }, 'plan_suggestion_cost_total_ck'],
+    [{ weather: "'high'" }, 'plan_suggestion_weather_ck'],
+    [{ summary: "'[]'" }, 'plan_suggestion_weather_summary_ck'],
+    [{ plan: "'{}'" }, 'plan_suggestion_plan_ck'],
+  ] as const) {
+    await assert.rejects(query(migratorUrl, planInsert(ownedId, over)), violates(constraint), constraint);
+  }
+  await query(migratorUrl, planInsert(ownedId));
+  await assert.rejects(query(migratorUrl, planInsert(ownedId, { place: `'${S.placeCamp}'` })), violates('plan_suggestion_rank_uq'));
+  await assert.rejects(query(migratorUrl, planInsert(ownedId, { rank: '2' })), violates('plan_suggestion_place_uq'));
+
+  // api: arama ve planı aynı işlemde yazar; sonraki işlem (başka aktör ya da aynı aktör) o aramaya plan ekleyemez.
+  const a = await newUser('plan-a');
+  const b = await newUser('plan-b');
+  const create = (kind: 'anonymous' | 'user', userId: string | null) =>
+    asApiActor(kind, userId, async (c) => {
+      const over = kind === 'user' ? { actor: "'user'", user: `'${userId}'`, candidates: '1', results: '1' } : { candidates: '1', results: '1' };
+      const search = (await c.query<{ id: string }>(radarInsert(over))).rows[0]?.id ?? '';
+      await c.query(planInsert(search));
+      return search;
+    });
+  const anonId = await create('anonymous', null);
+  const mineId = await create('user', a);
+  for (const [kind, userId, target] of [
+    ['anonymous', null, anonId],
+    ['user', a, mineId],
+    ['user', b, mineId],
+  ] as const) {
+    await assert.rejects(asApiActor(kind, userId, (c) => c.query(planInsert(target, { rank: '2', place: `'${S.placeCamp}'` }))), /row-level security/);
+  }
+  // Okuma: planın görünürlüğü aramanınkini izler (AZ-02).
+  const seen = async (kind: 'anonymous' | 'user', userId: string | null) =>
+    (
+      await asApiActor(kind, userId, (c) =>
+        c.query<{ search_id: string }>('SELECT search_id FROM radar.plan_suggestion WHERE search_id = ANY($1::uuid[])', [[anonId, mineId]]),
+      )
+    ).rows
+      .map((r) => r.search_id)
+      .sort();
+  assert.deepEqual(await seen('user', a), [anonId, mineId].sort());
+  assert.deepEqual(await seen('user', b), [anonId]);
+  assert.deepEqual(await seen('anonymous', null), [anonId]);
+  // api plan güncelleyemez, silemez, oluşturma anını veremez; worker tabloyu okuyamaz.
+  await assert.rejects(asApiActor('user', a, (c) => c.query('UPDATE radar.plan_suggestion SET rank = 3')), /permission denied/);
+  await assert.rejects(asApiActor('user', a, (c) => c.query('DELETE FROM radar.plan_suggestion')), /permission denied/);
+  await assert.rejects(
+    asApiActor('anonymous', null, async (c) => {
+      const search = (await c.query<{ id: string }>(radarInsert({ candidates: '1', results: '1' }))).rows[0]?.id ?? '';
+      await c.query(planInsert(search).replace('(search_id,', '(created_at, search_id,').replace(`VALUES ('${search}'`, `VALUES (now(), '${search}'`));
+    }),
+    /permission denied/,
+  );
+  await assert.rejects(query(workerUrl, 'SELECT * FROM radar.plan_suggestion'), /permission denied/);
+  // Görünümler: "yok" doğrulanmış etiketler ve tesis ilçesi yalnız yayındaki tesis için.
+  const districts = await query<{ place_id: string }>(apiUrl, 'SELECT place_id FROM catalog.v_published_place_district');
+  assert.ok(districts.some((d) => d.place_id === S.placeBungalow));
+  assert.ok(!districts.some((d) => d.place_id === S.placeDraft));
+  await assert.rejects(query(apiUrl, 'SELECT district_id FROM catalog.place'), /permission denied/);
+
+  // Saklama: arama silinince planları da silinir.
+  await query(migratorUrl, `DELETE FROM radar.radar_search WHERE id IN ('${ownedId}', '${anonId}', '${mineId}')`);
+  assert.deepEqual(
+    await query(migratorUrl, `SELECT count(*)::int AS n FROM radar.plan_suggestion WHERE search_id IN ('${ownedId}', '${anonId}', '${mineId}')`),
+    [{ n: 0 }],
+  );
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

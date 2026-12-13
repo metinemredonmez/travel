@@ -43,6 +43,8 @@ export const FRESH_MS = 3 * 60 * 60 * 1000;
 export const STALE_MS = 12 * 60 * 60 * 1000;
 /** Kalıcı önbellekte tutulma süresi; daha eski hücre satırı ön ısıtmada silinir (40 §11.1). */
 export const KEEP_MS = 48 * 60 * 60 * 1000;
+/** PRD §4.6: MGM'nin açık API'si yok; uyarılar resmî değildir. */
+export const WEATHER_NOTE = 'Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin.';
 /** CC BY 4.0 atfı (10-api-feasibility B1.1); verinin gösterildiği yerde bağlantıyla. */
 export const OPEN_METEO_ATTRIBUTION = 'Weather data by Open-Meteo.com';
 
