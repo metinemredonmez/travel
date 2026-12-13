@@ -1813,6 +1813,15 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 - **Serbest metin his girdisi (`freeText`) saklanmaz.** Yalnız ondan çıkarılan yapılandırılmış etiketler saklanır (PRD AI-01 AC3: sağlık gibi özel nitelikli veri kaydedilmez).
 - İndeks: `(expires_at)`; `(user_id, created_at DESC) WHERE user_id IS NOT NULL` (RAD-11 ve silme).
 - Bölümleme MVP'de yok; günlük toplu silme yeterli (§15). 10 milyon satırı aşarsa günlük bölümlemeye geçilir.
+- **Uygulandı (RAD-A, migration 0012, 13.12.2026):** Tablodaki taslaktan sapmalar:
+  - `stay_type` (`day_trip` | `overnight` | null) eklendi; null "konaklama fark etmez" demektir ve `stay_nights` de null olur. Günübirlikte `stay_nights = 0`.
+  - `routing_status` API değerleriyle aynı: `available` | `approximate`.
+  - Yanıtı yeniden kurmak için `forecast_issued_at` (yalnız `out_of_range` ve `unavailable` iken null), `in_coverage` ve `coverage_region_ids` eklendi.
+  - `created_at` ve `expires_at` yalnız veritabanında kurulur (`expires_at = created_at + 30 gün` kısıtı); `app_api`'nin bu sütunlara ve `id`'ye yazma yetkisi yok. `app_api` güncelleyemez, silemez.
+  - Satır düzeyi güvenlik: okuma politikası anonim kaydı herkese, kullanıcı kaydını yalnız sahibine açar; yazma politikası aktör bağlamıyla aynı tür ve kimliği ister (anonim bağlam kullanıcı adına yazamaz).
+  - Saklama `radar.purge_expired_searches(batch)` SECURITY DEFINER fonksiyonuyla; `app_worker` tabloyu okuyamaz, yalnız bu fonksiyonu çağırır (`radar-retention`, her gece 03:45, 1.000'lik gruplar).
+  - `ranking_version` ve `platform.feature_flag`'de ilk sürüm sistem tohumudur (yönetici kimliği null); sonraki her sürümü bir yönetici yazar (`*_creator_ck`, `feature_flag_actor_ck`). Bayrak tablosu bu dilimde yalnız `radar.anonymous.enabled` ile tohumlandı; sürüm tablosu ve yazma yolu ADM-09 ile gelir.
+  - `plan_suggestion` aday üretimiyle (RAD-B) gelir.
 
 ##### `radar.plan_suggestion` (PRD: PlanSuggestion)
 

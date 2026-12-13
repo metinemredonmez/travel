@@ -2,21 +2,30 @@
 import { Global, Module } from '@nestjs/common';
 import { CatalogPublicModule } from './modules/catalog/index.js';
 import { GeoOrigins, GeoPublicModule } from './modules/geo/index.js';
-import { IdentityPublicModule, SAVED_ORIGIN_GEO, type SavedOriginGeo } from './modules/identity/index.js';
+import { IdentityPublicModule, SAVED_ORIGIN_GEO, type SavedOriginGeo, SavedOrigins } from './modules/identity/index.js';
 import { OutboundPublicModule } from './modules/outbound/index.js';
+import { RADAR_SAVED_ORIGINS, RadarPublicModule, type RadarSavedOrigins } from './modules/radar/index.js';
 import { WeatherPublicModule } from './modules/weather/index.js';
 import { PlatformModule } from './platform/platform.module.js';
 
 /**
  * Port bağlamaları: bağımlılık yönü izin vermeyen iki modül arasındaki tek bağlantı burada kurulur.
- * identity'nin kayıtlı çıkış noktası portu geo'nun çözümleyicisine bağlanır; fabrika dönüş tipi uyumu derleme
- * anında denetler (iki modül birbirini içe aktarmaz).
+ * identity'nin kayıtlı çıkış noktası portu geo'nun çözümleyicisine, radar'ın kayıtlı çıkış noktası portu identity'nin
+ * sahiplik kapsamlı okumasına bağlanır; fabrika dönüş tipi uyumu derleme anında denetler (modüller birbirini
+ * içe aktarmaz).
  */
 @Global()
 @Module({
-  imports: [GeoPublicModule],
-  providers: [{ provide: SAVED_ORIGIN_GEO, useFactory: (geo: GeoOrigins): SavedOriginGeo => geo, inject: [GeoOrigins] }],
-  exports: [SAVED_ORIGIN_GEO],
+  imports: [GeoPublicModule, IdentityPublicModule],
+  providers: [
+    { provide: SAVED_ORIGIN_GEO, useFactory: (geo: GeoOrigins): SavedOriginGeo => geo, inject: [GeoOrigins] },
+    {
+      provide: RADAR_SAVED_ORIGINS,
+      useFactory: (origins: SavedOrigins): RadarSavedOrigins => ({ locate: (p, id) => origins.locate(p, id) }),
+      inject: [SavedOrigins],
+    },
+  ],
+  exports: [SAVED_ORIGIN_GEO, RADAR_SAVED_ORIGINS],
 })
 class PortBindingsModule {}
 
@@ -29,6 +38,7 @@ class PortBindingsModule {}
     CatalogPublicModule,
     OutboundPublicModule,
     WeatherPublicModule,
+    RadarPublicModule,
   ],
 })
 export class ApiModule {}

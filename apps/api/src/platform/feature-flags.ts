@@ -1,0 +1,58 @@
+// Ürün bayrakları (PRD ADM-09 AC1; 41 platform.feature_flag; 40 §17 "bayrakla kapatma ≤ 1 dk").
+// - api yalnız okur; değiştirme admin dilimindedir. Değer süreç içinde 30 sn tutulur: kapatma en geç 30 sn'de
+//   etkili olur, her istek veritabanına gitmez.
+// - Okunamayan bayrak güvenli varsayılanı alır (EXC-01): bayrağın açtığı yetenek kapalı sayılır. Hata
+//   önbelleğe yazılmaz; sonraki istek yeniden dener.
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Db } from './database.js';
+import { DATABASE } from './tokens.js';
+
+/** Kodda okunan bayraklar. Yeni anahtar burada ve migration tohumunda birlikte açılır. */
+export const SAFE_DEFAULTS = {
+  'radar.anonymous.enabled': false,
+} as const satisfies Record<string, boolean>;
+
+export type FlagKey = keyof typeof SAFE_DEFAULTS;
+
+export const FLAG_TTL_MS = 30_000;
+
+@Injectable()
+export class FeatureFlags {
+  private readonly logger = new Logger('FeatureFlags');
+
+  private cached: { at: number; values: ReadonlyMap<string, boolean> } | null = null;
+
+  private inflight: Promise<ReadonlyMap<string, boolean>> | null = null;
+
+  constructor(@Inject(DATABASE) private readonly db: Db) {}
+
+  async enabled(key: FlagKey): Promise<boolean> {
+    const values = await this.values();
+    return values.get(key) ?? SAFE_DEFAULTS[key];
+  }
+
+  /** Önbelleği boşaltır (testler; ileride bayrak değişikliği olayı). */
+  invalidate(): void {
+    this.cached = null;
+  }
+
+  private async values(): Promise<ReadonlyMap<string, boolean>> {
+    if (this.cached && Date.now() - this.cached.at < FLAG_TTL_MS) return this.cached.values;
+    this.inflight ??= this.load().finally(() => {
+      this.inflight = null;
+    });
+    try {
+      return await this.inflight;
+    } catch (err) {
+      this.logger.warn({ event: 'flags.read_failed', error: err instanceof Error ? err.name : 'unknown' });
+      return new Map();
+    }
+  }
+
+  private async load(): Promise<ReadonlyMap<string, boolean>> {
+    const rows = await this.db.selectFrom('platform.feature_flag').select(['key', 'enabled']).execute();
+    const values = new Map(rows.map((r) => [r.key, r.enabled]));
+    this.cached = { at: Date.now(), values };
+    return values;
+  }
+}

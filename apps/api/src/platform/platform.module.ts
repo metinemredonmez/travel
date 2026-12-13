@@ -5,6 +5,7 @@ import type pg from 'pg';
 import { type ApiConfig, type EmailKeys, loadConfig } from './config.js';
 import { CursorCodec } from './cursor.js';
 import { createDatabase, type Db } from './database.js';
+import { FeatureFlags } from './feature-flags.js';
 import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
 import { API_CONFIG, DATABASE, EMAIL_KEYS, VALKEY } from './tokens.js';
@@ -64,9 +65,10 @@ const DB_POOL = Symbol('DB_POOL');
     AuditRecorder,
     Outbox,
     KvCache,
+    FeatureFlags,
   ],
   // VALKEY (ham istemci) dışarı verilmez; modüller yalnız KvCache'in get/set yüzeyini kullanır.
-  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox, KvCache],
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox, KvCache, FeatureFlags],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };

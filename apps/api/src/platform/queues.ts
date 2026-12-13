@@ -37,6 +37,9 @@ export const QUEUES = {
   'travel-matrix-prewarm': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
   // Tesis konumu değişince o tesisin sürüş süreleri silinir (41 §6.4). Silme idempotenttir.
   'travel-time-invalidate': { attempts: 5, backoffMs: 30_000, concurrency: 2, timeoutMs: 30_000 },
+  // Günlük radar araması saklaması (41 §15, NFR-10: 30 gün). Süresi geçen kayıtlar 1.000'lik gruplarla silinir;
+  // bir çalışma en çok 50 grup siler, kalanı ertesi güne kalır. Silme idempotenttir.
+  'radar-retention': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -49,6 +52,7 @@ export interface JobData {
   'weather-prewarm': Record<string, never>;
   'travel-matrix-prewarm': Record<string, never>;
   'travel-time-invalidate': { placeId: string };
+  'radar-retention': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -104,6 +108,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'weather-prewarm', queue: 'weather-prewarm', pattern: '20 */3 * * *' },
   // Gece 01:10–06:10 arası saatte bir (40 §10.2 "gece"; her çalışma 100 sn bütçeli, idempotent).
   { id: 'travel-matrix-prewarm', queue: 'travel-matrix-prewarm', pattern: '10 1-6 * * *' },
+  { id: 'radar-retention', queue: 'radar-retention', pattern: '45 3 * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

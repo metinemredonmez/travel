@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CatalogWorkerModule } from './modules/catalog/worker.js';
 import { GeoWorkerModule } from './modules/geo/worker.js';
 import { NotificationsWorkerModule } from './modules/notifications/worker.js';
+import { RadarWorkerModule } from './modules/radar/worker.js';
 import { WeatherWorkerModule } from './modules/weather/worker.js';
 import { WorkerPlatformModule } from './platform/worker/worker-platform.module.js';
 
@@ -11,6 +12,6 @@ import { WorkerPlatformModule } from './platform/worker/worker-platform.module.j
  * worker-never-loads-http, api-never-loads-backoffice). Veritabanına app_worker rolüyle bağlanır.
  */
 @Module({
-  imports: [WorkerPlatformModule, NotificationsWorkerModule, CatalogWorkerModule, WeatherWorkerModule, GeoWorkerModule],
+  imports: [WorkerPlatformModule, NotificationsWorkerModule, CatalogWorkerModule, WeatherWorkerModule, GeoWorkerModule, RadarWorkerModule],
 })
 export class WorkerModule {}

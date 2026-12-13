@@ -151,6 +151,23 @@ export class SavedOrigins {
     }
   }
 
+  /**
+   * Radar araması için kayıtlı çıkış noktasının hücresi (RAD-02 AC3). Yalnız sahibine çözülür; başkasının ya da
+   * olmayan kayıt ile kullanıcı olmayan aktör aynı `null`u alır (AZ-04: gövde referansı da kapsamlanır).
+   */
+  async locate(principal: Principal, savedOriginId: string): Promise<{ cellStored: string; districtId: string | null } | null> {
+    if (principal.kind !== 'user' || !UUID_V7_PATTERN.test(savedOriginId)) return null;
+    const row = await withActor(this.db, principal, (trx) =>
+      trx
+        .selectFrom('identity.saved_origin')
+        .select(['origin_cell_id', 'district_id'])
+        .where('id', '=', savedOriginId)
+        .where('user_id', '=', principal.userId)
+        .executeTakeFirst(),
+    );
+    return row ? { cellStored: row.origin_cell_id, districtId: row.district_id } : null;
+  }
+
   async remove(principal: Principal, savedOriginId: string): Promise<void> {
     const user = requireUser(principal);
     if (!UUID_V7_PATTERN.test(savedOriginId)) throw new ProblemException(Problems.notFound());

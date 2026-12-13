@@ -149,6 +149,41 @@ test('platform: idempotency anahtarı biçimi ve 25 saat sınırı veritabanınd
 // Rol sınırı (40 §8.7, 41 §16): istemci API'sinin rolü admin nesnelerine hiçbir yoldan ulaşamaz.
 // Yetki envanteri tam eşitlikle kilitlidir: yeni bir yetki bu listeye bilerek eklenmeden test düşer.
 const APP_API_PRIVILEGES = [
+  'platform.feature_flag:SELECT',
+  'radar.radar_search:SELECT',
+  'radar.ranking_version:SELECT',
+  'schema:radar:USAGE',
+  'radar.radar_search(actor_kind):INSERT',
+  'radar.radar_search(user_id):INSERT',
+  'radar.radar_search(trip_id):INSERT',
+  'radar.radar_search(source):INSERT',
+  'radar.radar_search(origin_cell_id):INSERT',
+  'radar.radar_search(origin_district_id):INSERT',
+  'radar.radar_search(time_window):INSERT',
+  'radar.radar_search(stay_type):INSERT',
+  'radar.radar_search(stay_nights):INSERT',
+  'radar.radar_search(max_drive_minutes):INSERT',
+  'radar.radar_search(adults):INSERT',
+  'radar.radar_search(children):INSERT',
+  'radar.radar_search(pets_count):INSERT',
+  'radar.radar_search(pets_size):INSERT',
+  'radar.radar_search(budget_pp_max_kurus):INSERT',
+  'radar.radar_search(budget_mode):INSERT',
+  'radar.radar_search(accommodation_types):INSERT',
+  'radar.radar_search(vibe_tags):INSERT',
+  'radar.radar_search(region_ids):INSERT',
+  'radar.radar_search(result_limit):INSERT',
+  'radar.radar_search(ranking_version):INSERT',
+  'radar.radar_search(weather_status):INSERT',
+  'radar.radar_search(forecast_issued_at):INSERT',
+  'radar.radar_search(routing_status):INSERT',
+  'radar.radar_search(in_coverage):INSERT',
+  'radar.radar_search(coverage_region_ids):INSERT',
+  'radar.radar_search(candidate_count):INSERT',
+  'radar.radar_search(result_count):INSERT',
+  'radar.radar_search(relaxations):INSERT',
+  'radar.radar_search(data_as_of):INSERT',
+  'radar.radar_search(request_id):INSERT',
   // Katalog: yalnız yayın görünümleri (41 §4.1). İletişim ve fotoğraf görünümleri bu dilimde açılmadı.
   'catalog.v_current_price:SELECT',
   'catalog.v_published_experience:SELECT',
@@ -242,6 +277,8 @@ const APP_API_PRIVILEGES = [
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
+  'function:radar.purge_expired_searches(integer):EXECUTE',
+  'schema:radar:USAGE',
   // Belge süresi süpürmesi (41 §4.1 katman 3): yalnız gereken sütunlar; belge sahibi ve kanıt okunamaz.
   'catalog.freshness_task(due_at):INSERT',
   'catalog.freshness_task(field):INSERT',
@@ -332,7 +369,7 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar')
       ORDER BY 1`,
   );
   // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
@@ -1222,6 +1259,182 @@ test('sürüş süresi (GEO-02): sürümü yalnız sahip yazar, tek etkin sürü
   const deleted = await query<{ n: string }>(workerUrl, 'WITH d AS (DELETE FROM geo.travel_time_cache RETURNING 1) SELECT count(*)::text AS n FROM d');
   assert.deepEqual(deleted, [{ n: '3' }]);
   await query(workerUrl, 'DELETE FROM geo.grid_cell');
+});
+
+/** api rolüyle tek transaction; aktör bağlamı (anonim ya da kullanıcı) radar politikası için açıkça kurulur. */
+async function asApiActor<T>(kind: 'anonymous' | 'user', userId: string | null, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: apiUrl });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('app.actor_kind', $1, true), set_config('app.user_id', $2, true)", [kind, userId ?? '']);
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+const RADAR_COLUMNS =
+  'actor_kind, user_id, trip_id, source, origin_cell_id, time_window, stay_type, stay_nights, max_drive_minutes, adults, ' +
+  'children, pets_count, pets_size, budget_pp_max_kurus, budget_mode, result_limit, ranking_version, weather_status, ' +
+  'forecast_issued_at, routing_status, in_coverage, candidate_count, result_count, data_as_of, request_id';
+
+function radarInsert(over: Record<string, string> = {}, extra: { column: string; value: string } | null = null): string {
+  const v = {
+    actor: "'anonymous'",
+    user: 'NULL',
+    trip: 'NULL',
+    source: "'form'",
+    cell: KADIKOY_CELL,
+    window: "tstzrange(now() + interval '1 day', now() + interval '2 days', '[)')",
+    stayType: "'overnight'",
+    stayNights: '1',
+    drive: '120',
+    adults: '2',
+    children: '0',
+    petsCount: '0',
+    petsSize: 'NULL',
+    budget: 'NULL',
+    budgetMode: 'NULL',
+    limit: '8',
+    weather: "'unavailable'",
+    forecast: 'NULL',
+    routing: "'approximate'",
+    candidates: '0',
+    results: '0',
+    ...over,
+  };
+  const values = [
+    v.actor, v.user, v.trip, v.source, v.cell, v.window, v.stayType, v.stayNights, v.drive, v.adults, v.children,
+    v.petsCount, v.petsSize, v.budget, v.budgetMode, v.limit, '1', v.weather, v.forecast, v.routing, 'false',
+    v.candidates, v.results, 'now()', "'req-test'",
+  ];
+  const columns = extra ? `${RADAR_COLUMNS}, ${extra.column}` : RADAR_COLUMNS;
+  if (extra) values.push(extra.value);
+  return `INSERT INTO radar.radar_search (${columns}) VALUES (${values.join(', ')}) RETURNING id`;
+}
+
+test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız okuma; dört göz ve tek etkin sürüm', async () => {
+  await seed();
+  const versions = await query<{ version: number; status: string; weights: string }>(
+    apiUrl,
+    `SELECT version, status, concat_ws(',', w_vibe, w_weather, w_budget, w_drive, w_freshness, w_diversity) AS weights
+       FROM radar.ranking_version ORDER BY version`,
+  );
+  assert.deepEqual(versions, [{ version: 1, status: 'active', weights: '0.300,0.250,0.150,0.150,0.100,0.050' }]);
+  await assert.rejects(query(apiUrl, "UPDATE radar.ranking_version SET status = 'retired'"), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM radar.ranking_version'), /permission denied/);
+  const rv = (w: string, extra = '', extraValues = '') =>
+    `INSERT INTO radar.ranking_version (version, w_vibe, w_weather, w_budget, w_drive, w_freshness, w_diversity, params, reason${extra})
+     VALUES (2, ${w}, '{}', 'deneme sürümü'${extraValues})`;
+  const ok = '0.300, 0.250, 0.150, 0.150, 0.100, 0.050';
+  for (const [text, constraint] of [
+    [rv('0.300, 0.300, 0.150, 0.150, 0.100, 0.050', ', created_by_admin_id', `, '${S.adminSubmitter}'`), 'ranking_version_weight_sum_ck'],
+    [rv(ok), 'ranking_version_creator_ck'],
+    [rv(ok, ', created_by_admin_id, approved_by_admin_id', `, '${S.adminSubmitter}', '${S.adminSubmitter}'`), 'ranking_version_four_eyes_ck'],
+    [rv(ok, ', created_by_admin_id, status', `, '${S.adminSubmitter}', 'active'`), 'ranking_version_activated_ck'],
+    [rv(ok, ', created_by_admin_id, status, activated_at', `, '${S.adminSubmitter}', 'active', now()`), 'ranking_version_single_active_uq'],
+  ] as const) {
+    await assert.rejects(query(migratorUrl, text), violates(constraint), constraint);
+  }
+
+  assert.deepEqual(await query(apiUrl, 'SELECT key, enabled, version FROM platform.feature_flag ORDER BY key'), [
+    { key: 'radar.anonymous.enabled', enabled: true, version: 1 },
+  ]);
+  await assert.rejects(query(apiUrl, 'UPDATE platform.feature_flag SET enabled = false'), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM platform.feature_flag'), /permission denied/);
+  // Tohum dışındaki her sürümü bir yönetici yazar.
+  await assert.rejects(query(migratorUrl, 'UPDATE platform.feature_flag SET version = 2, enabled = false'), violates('feature_flag_actor_ck'));
+});
+
+test('radar araması (RAD-A): kısıtlar; satır kapsamı; api sütun yetkisi; worker yalnız saklama fonksiyonu', async () => {
+  await seed();
+  for (const [over, constraint] of [
+    [{ adults: '15', children: '6' }, 'radar_search_party_ck'],
+    [{ petsCount: '1' }, 'radar_search_pets_ck'],
+    [{ petsSize: "'small'" }, 'radar_search_pets_ck'],
+    [{ window: "tstzrange(now(), now() + interval '3 hours', '[)')" }, 'radar_search_window_ck'],
+    [{ window: "tstzrange(now(), now() + interval '5 days', '[)')" }, 'radar_search_window_ck'],
+    [{ window: "tstzrange(now(), now() + interval '1 day', '[]')" }, 'radar_search_window_ck'],
+    [{ stayType: "'day_trip'" }, 'radar_search_stay_ck'],
+    [{ stayType: 'NULL' }, 'radar_search_stay_ck'],
+    [{ stayNights: '4' }, 'radar_search_stay_ck'],
+    [{ drive: '100' }, 'radar_search_drive_ck'],
+    [{ drive: 'NULL' }, 'radar_search_drive_required_ck'],
+    [{ weather: "'stale'" }, 'radar_search_forecast_ck'],
+    [{ forecast: 'now()' }, 'radar_search_forecast_ck'],
+    [{ cell: h3cell(40.99, 29.03, 9) }, 'radar_search_cell_ck'],
+    [{ cell: 'NULL' }, 'radar_search_origin_ck'],
+    [{ source: "'group'" }, 'radar_search_trip_ck'],
+    [{ actor: "'user'" }, 'radar_search_user_ck'],
+    [{ budget: '500000' }, 'radar_search_budget_ck'],
+    [{ budget: '10000001', budgetMode: "'strict'" }, 'radar_search_budget_ck'],
+    [{ candidates: '0', results: '1' }, 'radar_search_counts_ck'],
+    [{ candidates: '30', results: '9' }, 'radar_search_counts_ck'],
+    [{ routing: "'ok'" }, 'radar_search_routing_ck'],
+    [{ limit: '21' }, 'radar_search_limit_ck'],
+  ] as const) {
+    await assert.rejects(query(migratorUrl, radarInsert(over)), violates(constraint), constraint);
+  }
+
+  const a = await newUser('radar-a');
+  const b = await newUser('radar-b');
+  const anon = await asApiActor('anonymous', null, (c) => c.query<{ id: string }>(radarInsert()));
+  const mine = await asApiActor('user', a, (c) => c.query<{ id: string }>(radarInsert({ actor: "'user'", user: `'${a}'` })));
+  const anonId = anon.rows[0]?.id ?? '';
+  const mineId = mine.rows[0]?.id ?? '';
+  // Yazma kapsamı: anonim bağlam kullanıcı adına, kullanıcı başkası adına ya da anonim olarak yazamaz.
+  for (const [kind, userId, over] of [
+    ['anonymous', null, { actor: "'user'", user: `'${a}'` }],
+    ['user', b, { actor: "'user'", user: `'${a}'` }],
+    ['user', a, {}],
+  ] as const) {
+    await assert.rejects(asApiActor(kind, userId, (c) => c.query(radarInsert(over))), /row-level security/);
+  }
+  // Okuma kapsamı: anonim kayıt herkese açık; kullanıcı kaydı yalnız sahibine.
+  const seen = async (kind: 'anonymous' | 'user', userId: string | null) =>
+    (
+      await asApiActor(kind, userId, (c) =>
+        c.query<{ id: string }>('SELECT id FROM radar.radar_search WHERE id = ANY($1::uuid[])', [[anonId, mineId]]),
+      )
+    ).rows
+      .map((r) => r.id)
+      .sort();
+  assert.deepEqual(await seen('user', a), [anonId, mineId].sort());
+  assert.deepEqual(await seen('user', b), [anonId]);
+  assert.deepEqual(await seen('anonymous', null), [anonId]);
+  // Oluşturma ve son kullanma anını api veremez; kayıt güncellenemez, silinemez.
+  for (const column of ['created_at', 'expires_at', 'id']) {
+    const value = column === 'id' ? 'uuidv7()' : "now() + interval '1 year'";
+    await assert.rejects(asApiActor('anonymous', null, (c) => c.query(radarInsert({}, { column, value }))), /permission denied/, column);
+  }
+  await assert.rejects(asApiActor('user', a, (c) => c.query('UPDATE radar.radar_search SET adults = 3')), /permission denied/);
+  await assert.rejects(asApiActor('user', a, (c) => c.query('DELETE FROM radar.radar_search')), /permission denied/);
+  // Son kullanma oluşturmadan 30 gün sonradır; sahip de bozamaz.
+  await assert.rejects(
+    query(migratorUrl, `UPDATE radar.radar_search SET expires_at = expires_at + interval '1 day' WHERE id = '${anonId}'`),
+    violates('radar_search_expiry_ck'),
+  );
+
+  // worker: tabloyu okuyamaz; yalnız süresi geçen satırları fonksiyonla siler. api fonksiyonu çağıramaz.
+  await assert.rejects(query(workerUrl, 'SELECT * FROM radar.radar_search'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT radar.purge_expired_searches(1)'), /permission denied/);
+  await query(
+    migratorUrl,
+    `UPDATE radar.radar_search SET created_at = created_at - interval '31 days', expires_at = expires_at - interval '31 days'
+      WHERE id = '${anonId}'`,
+  );
+  assert.deepEqual(await query(workerUrl, 'SELECT radar.purge_expired_searches(1000) AS n'), [{ n: 1 }]);
+  assert.deepEqual(await query(workerUrl, 'SELECT radar.purge_expired_searches(1000) AS n'), [{ n: 0 }]);
+  await assert.rejects(query(workerUrl, 'SELECT radar.purge_expired_searches(0)'), /batch_size/);
+  const left = await query<{ id: string }>(migratorUrl, `SELECT id FROM radar.radar_search WHERE id IN ('${anonId}', '${mineId}')`);
+  assert.deepEqual(left, [{ id: mineId }]);
+  await query(migratorUrl, `DELETE FROM radar.radar_search WHERE id = '${mineId}'`);
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

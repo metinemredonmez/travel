@@ -115,3 +115,23 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON weather.forecast_cache TO app_worker;
 GRANT SELECT ON catalog.v_published_place_cell TO app_api, app_worker;
 -- Sürüş süresi ön hesabı (GEO-02): yayındaki tesisin yalnız kimliği, kategorisi ve noktası; api'ye açık değil.
 GRANT SELECT ON catalog.v_published_place_point TO app_worker;
+
+-- Ürün bayrakları (ADM-09; 41 §16 matrisi): api yalnız okur, yazma admin dilimindedir.
+GRANT SELECT ON platform.feature_flag TO app_api;
+
+-- Radar araması (RAD-A; 41 §16 matrisi: api SI, worker yalnız saklama fonksiyonu). api kaydı ekler ve okur;
+-- güncelleyemez, silemez. Oluşturma ve son kullanma anı veritabanında kurulur: api'nin bu sütunlara yazma yetkisi
+-- yoktur. Satır kapsamı politikada (0012). worker tabloyu okuyamaz; süresi geçen kayıtları yalnız SECURITY DEFINER
+-- fonksiyonla siler. Sıralama sürümünü api okur, admin dilimi yazar.
+REVOKE ALL ON ALL TABLES IN SCHEMA radar FROM app_api, app_worker;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA radar FROM PUBLIC;
+GRANT USAGE ON SCHEMA radar TO app_api, app_worker;
+GRANT SELECT ON radar.ranking_version TO app_api;
+GRANT SELECT ON radar.radar_search TO app_api;
+GRANT INSERT (actor_kind, user_id, trip_id, source, origin_cell_id, origin_district_id, time_window, stay_type,
+              stay_nights, max_drive_minutes, adults, children, pets_count, pets_size, budget_pp_max_kurus,
+              budget_mode, accommodation_types, vibe_tags, region_ids, result_limit, ranking_version, weather_status,
+              forecast_issued_at, routing_status, in_coverage, coverage_region_ids, candidate_count, result_count,
+              relaxations, data_as_of, request_id)
+  ON radar.radar_search TO app_api;
+GRANT EXECUTE ON FUNCTION radar.purge_expired_searches(integer) TO app_worker;

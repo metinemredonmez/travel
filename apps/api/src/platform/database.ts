@@ -419,6 +419,74 @@ export interface Database {
     lat: number;
     lon: number;
   };
+  /** Ürün bayrakları (ADM-09): api yalnız okur. */
+  'platform.feature_flag': {
+    key: string;
+    enabled: boolean;
+    description: string;
+    version: number;
+    reason: string;
+    updated_by_admin_id: string | null;
+    updated_at: Date;
+  };
+  /** Skor ağırlıkları (PRD §4.3). numeric sütunlar pg'den metin döner. */
+  'radar.ranking_version': {
+    version: number;
+    w_vibe: string;
+    w_weather: string;
+    w_budget: string;
+    w_drive: string;
+    w_freshness: string;
+    w_diversity: string;
+    params: Jsonb;
+    status: 'draft' | 'active' | 'retired';
+    reason: string;
+    created_at: Date;
+    activated_at: Date | null;
+    retired_at: Date | null;
+  };
+  /**
+   * Radar araması (RAD-A). `time_window` tstzrange: yazma `tstzrange(...)` ifadesiyle, okuma lower/upper ile.
+   * `created_at` ve `expires_at` yalnız veritabanında kurulur (api'nin sütun yetkisi yok).
+   */
+  'radar.radar_search': {
+    id: Generated<string>;
+    actor_kind: 'anonymous' | 'user' | 'guest';
+    user_id: string | null;
+    trip_id: string | null;
+    source: 'form' | 'ai_parse' | 'group';
+    /** int8: ondalık metin. */
+    origin_cell_id: string | null;
+    origin_district_id: string | null;
+    time_window: string;
+    stay_type: 'day_trip' | 'overnight' | null;
+    stay_nights: number | null;
+    max_drive_minutes: number | null;
+    adults: number;
+    children: number;
+    pets_count: number;
+    pets_size: 'small' | 'medium' | 'large' | null;
+    /** int8: ondalık metin. */
+    budget_pp_max_kurus: string | null;
+    budget_mode: 'strict' | 'flexible' | null;
+    accommodation_types: string[];
+    vibe_tags: Jsonb;
+    region_ids: string[];
+    result_limit: number;
+    ranking_version: number;
+    weather_status: 'available' | 'stale' | 'partial' | 'out_of_range' | 'unavailable';
+    forecast_issued_at: Date | null;
+    routing_status: 'available' | 'approximate';
+    in_coverage: boolean;
+    coverage_region_ids: string[];
+    candidate_count: number;
+    result_count: number;
+    relaxations: Jsonb;
+    data_as_of: Date;
+    request_id: string;
+    created_at: Generated<Date>;
+    expires_at: Generated<Date>;
+  };
 }
 
 export type Db = Kysely<Database>;

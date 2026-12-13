@@ -14,13 +14,14 @@ import { UserViews } from './users.js';
  * Yalnız kullanıcı ve misafir oturumu üretir; admin kimliği bu modülde yoktur (40 §8.7).
  * Oturum çözücüsü platformun kimlik kapısına PRINCIPAL_RESOLVER olarak verilir (global, tek sağlayıcı).
  * Kayıtlı çıkış noktası için konum yuvarlamayı SAVED_ORIGIN_GEO portundan alır; portu süreç bileşimi bağlar
- * (identity → geo bağımlılığı yok, 40 §4.2).
+ * (identity → geo bağımlılığı yok, 40 §4.2). Radar'ın kayıtlı çıkış noktası portunu da süreç bileşimi
+ * SavedOrigins.locate'e bağlar (radar → identity bağımlılığı yok).
  */
 @Global()
 @Module({
   imports: [NotificationsPublicModule],
   controllers: [AuthController, MeController, SavedOriginsController],
   providers: [OtpLogin, Sessions, UserViews, SavedOrigins, { provide: PRINCIPAL_RESOLVER, useExisting: Sessions }],
-  exports: [PRINCIPAL_RESOLVER],
+  exports: [PRINCIPAL_RESOLVER, SavedOrigins],
 })
 export class IdentityPublicModule {}
