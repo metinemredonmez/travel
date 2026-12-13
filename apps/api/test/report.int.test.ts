@@ -182,13 +182,14 @@ test('gövde: bilinmeyen neden, fazla alan, 1.000 karakter üstü, denetim ve y�
     [{ reason: 'other', status: 'resolved' }, '/status'],
     [{ reason: 'other', description: 'x'.repeat(1001) }, '/description'],
     [{ reason: 'other', description: 'merhaba\u0007' }, '/description'],
-    [{ reason: 'other', description: 'fiyat ‮yanlış' }, '/description'],
+    [{ reason: 'other', description: 'fiyat \u202Eyanlış' }, '/description'],
     [{}, '/reason'],
   ];
   for (const [body, pointer] of cases) {
     const r = await report(a, S.placeBungalow, body);
     assert.equal(r.status, 422, JSON.stringify(body));
     assert.equal(r.body.code, 'validation-failed');
+    assert.deepEqual(validate('#/components/schemas/ValidationProblem', r.body), [], JSON.stringify(r.body));
     const errors = r.body.errors as { pointer: string }[];
     assert.ok(errors.some((e) => e.pointer === pointer), `${JSON.stringify(body)} → ${JSON.stringify(errors)}`);
   }

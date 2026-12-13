@@ -2,8 +2,13 @@
 // 41-data-model §18.1: boş veritabanında up → down → up, şema farkı sıfır; §16.3 rol testleri.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { latLngToCell } from 'h3-js';
 import pg from 'pg';
+import { loadDistricts } from '../src/load-districts.ts';
 import { loadMigrations, Migrator } from '../src/migrator.ts';
 import { SYNTHETIC_IDS as S, seedSynthetic } from '../src/seed-synthetic.ts';
 
@@ -169,6 +174,8 @@ const APP_API_PRIVILEGES = [
   'catalog.v_published_unit_tag:SELECT',
   // Üretim koruması (41 §18.4): sayımı tabloya erişmeden okur.
   'function:catalog.synthetic_place_count():EXECUTE',
+  // İlçe sözlüğü (GEO-01): yalnız görünüm; kaynak izi ve mahalle satırları görünmez.
+  'geo.v_district:SELECT',
   'identity.app_user:INSERT',
   'identity.app_user:SELECT',
   'identity.app_user:UPDATE',
@@ -180,6 +187,14 @@ const APP_API_PRIVILEGES = [
   'identity.otp_challenge:INSERT',
   'identity.otp_challenge:SELECT',
   'identity.otp_challenge:UPDATE',
+  // Kayıtlı çıkış noktası (GEO-01): satır düzeyi güvenlikle; güncelleme yok, oluşturma zamanı yazılamaz.
+  'identity.saved_origin(district_id):INSERT',
+  'identity.saved_origin(id):INSERT',
+  'identity.saved_origin(label):INSERT',
+  'identity.saved_origin(origin_cell_id):INSERT',
+  'identity.saved_origin(user_id):INSERT',
+  'identity.saved_origin:DELETE',
+  'identity.saved_origin:SELECT',
   'identity.session:INSERT',
   'identity.session:SELECT',
   'identity.session:UPDATE',
@@ -202,6 +217,7 @@ const APP_API_PRIVILEGES = [
   'schema:catalog:USAGE',
   // Eklenti şeması (PostGIS fonksiyonları); init betiği verir, tablo içermez.
   'schema:ext:USAGE',
+  'schema:geo:USAGE',
   'schema:identity:USAGE',
   'schema:notifications:USAGE',
   'schema:outbound:USAGE',
@@ -796,6 +812,209 @@ test('bildirim (PLC-04): api yalnız ekler, durum ve çözüm yazamaz, geri okuy
   // Başka tesis ayrı sayılır.
   await insert(base, `uuidv7(), '${S.placeCamp}', 'user', 'price', 'p2', ${key(9)}`);
   await seed();
+});
+
+// --- Çıkış noktası (GEO-01; 41 §3.3, §5, §6.6, identity.saved_origin; RAD-02, İL-10) ---
+
+/** app_api ile tek transaction. Kullanıcı verilirse bağlam (41 §5.3) transaction'a yerel kurulur. */
+async function asApiUser<T>(userId: string | null, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: apiUrl });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    if (userId !== null) {
+      await client.query("SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', $1, true)", [userId]);
+    }
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+const h3cell = (lat: number, lon: number, res = 8) => BigInt(`0x${latLngToCell(lat, lon, res)}`).toString();
+const KADIKOY_CELL = h3cell(40.99, 29.03);
+
+async function newUser(label: string): Promise<string> {
+  const [u] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ('cikis.${label}.${Date.now().toString(36)}@example.test', 'admin_seed') RETURNING id`,
+  );
+  if (!u) throw new Error('kullanıcı yok');
+  return u.id;
+}
+
+test('ilçe sözlüğü (GEO-01): api yalnız ilçe görünümünü okur; temel tablo, kaynak izi ve mahalle kapalı', async () => {
+  await seed();
+  const rows = await query<{ district_name: string; name_search: string; centroid_cell_id: string }>(
+    apiUrl,
+    "SELECT district_name, name_search, centroid_cell_id::text FROM geo.v_district WHERE province_name = 'İstanbul' ORDER BY district_name",
+  );
+  assert.deepEqual(rows.map((r) => [r.district_name, r.name_search]), [
+    ['Beşiktaş', 'besiktas istanbul'],
+    ['Kadıköy', 'kadikoy istanbul'],
+    ['Üsküdar', 'uskudar istanbul'],
+  ]);
+  assert.equal(rows.find((r) => r.district_name === 'Kadıköy')?.centroid_cell_id, KADIKOY_CELL);
+  await assert.rejects(query(apiUrl, 'SELECT * FROM geo.district'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT source_ref FROM geo.v_district'), /column "source_ref" does not exist/);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM geo.v_district'), /permission denied/);
+  // Mahalle satırı görünümde yok.
+  await withOwner(async (c) => {
+    await c.query(
+      `INSERT INTO geo.district (level, parent_id, province_name, district_name, slug, centroid, centroid_cell_id, source, source_ref)
+       VALUES ('neighbourhood', $1, 'İstanbul', 'Moda', 'test-istanbul-moda', ext.ST_GeogFromText('SRID=4326;POINT(29.025 40.981)'), $2, 'manual', 'test')`,
+      [S.districtKadikoy, h3cell(40.981, 29.025)],
+    );
+  });
+  const moda = await query(apiUrl, "SELECT 1 FROM geo.v_district WHERE district_name = 'Moda'");
+  assert.equal(moda.length, 0);
+  await query(migratorUrl, "DELETE FROM geo.district WHERE slug = 'test-istanbul-moda'");
+});
+
+test('kayıtlı çıkış noktası (GEO-01): satır düzeyi güvenlik; bağlamsız sorgu boş; bağlam transaction\'a yerel', async () => {
+  const a = await newUser('a');
+  const b = await newUser('b');
+  await query(
+    migratorUrl,
+    `INSERT INTO identity.saved_origin (user_id, label, origin_cell_id) VALUES ('${b}', 'Ev', ${KADIKOY_CELL})`,
+  );
+  // Bağlam yok: satır var ama görünmez (fail-closed).
+  const none = await asApiUser(null, (c) => c.query<{ n: string }>('SELECT count(*)::text AS n FROM identity.saved_origin'));
+  assert.equal(none.rows[0]?.n, '0');
+  // A kendi satırını ekler; B adına ekleyemez.
+  await asApiUser(a, (c) =>
+    c.query(`INSERT INTO identity.saved_origin (user_id, label, origin_cell_id, district_id) VALUES ($1, 'Ev', $2, $3)`, [a, KADIKOY_CELL, S.districtKadikoy]),
+  );
+  await assert.rejects(
+    asApiUser(a, (c) => c.query(`INSERT INTO identity.saved_origin (user_id, label, origin_cell_id) VALUES ($1, 'İş', $2)`, [b, KADIKOY_CELL])),
+    /row-level security/,
+  );
+  // A yalnız kendini görür; B'nin satırını silemez ve güncelleyemez.
+  const seen = await asApiUser(a, (c) => c.query<{ user_id: string }>('SELECT user_id FROM identity.saved_origin'));
+  assert.deepEqual(seen.rows.map((r) => r.user_id), [a]);
+  const del = await asApiUser(a, (c) => c.query('DELETE FROM identity.saved_origin WHERE user_id = $1', [b]));
+  assert.equal(del.rowCount, 0);
+  await assert.rejects(asApiUser(a, (c) => c.query("UPDATE identity.saved_origin SET label = 'x'")), /permission denied/);
+  await assert.rejects(
+    asApiUser(a, (c) => c.query(`INSERT INTO identity.saved_origin (user_id, label, origin_cell_id, created_at) VALUES ($1, 'Eski', $2, now() - interval '1 year')`, [a, KADIKOY_CELL])),
+    /permission denied/,
+  );
+  await assert.rejects(query(workerUrl, 'SELECT * FROM identity.saved_origin'), /permission denied/);
+  // Havuzdaki aynı bağlantıda art arda iki kullanıcı: bağlam COMMIT'te düşer, B A'yı görmez (AZ-02).
+  const client = new pg.Client({ connectionString: apiUrl });
+  await client.connect();
+  try {
+    const run = async (userId: string | null) => {
+      await client.query('BEGIN');
+      if (userId) await client.query("SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', $1, true)", [userId]);
+      const r = await client.query<{ user_id: string }>('SELECT user_id FROM identity.saved_origin');
+      await client.query('COMMIT');
+      return r.rows.map((x) => x.user_id);
+    };
+    assert.deepEqual(await run(a), [a]);
+    assert.deepEqual(await run(b), [b]);
+    assert.deepEqual(await run(null), []);
+  } finally {
+    await client.end();
+  }
+  // Kullanıcı silinince kayıtları da gider.
+  await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${b}'`);
+  const left = await query<{ n: string }>(migratorUrl, `SELECT count(*)::text AS n FROM identity.saved_origin WHERE user_id = '${b}'`);
+  assert.equal(left[0]?.n, '0');
+});
+
+test('kayıtlı çıkış noktası (GEO-01): en çok 3 (eşzamanlı eklemede de); yalnız r8 hücresi; etiket kısıtları', async () => {
+  const u = await newUser('sinir');
+  // Eşzamanlı 6 ekleme → tam 3 satır (kullanıcı satırı kilidi).
+  const burst = await Promise.allSettled(
+    Array.from({ length: 6 }, (_, i) =>
+      asApiUser(u, (c) =>
+        c.query(`INSERT INTO identity.saved_origin (user_id, label, origin_cell_id) VALUES ($1, $2, $3)`, [u, `Yer ${i}`, KADIKOY_CELL]),
+      ),
+    ),
+  );
+  assert.equal(burst.filter((x) => x.status === 'fulfilled').length, 3);
+  for (const x of burst) if (x.status === 'rejected') assert.ok(violates('saved_origin_limit_ck')(x.reason));
+  // Silince yeniden eklenebilir.
+  await asApiUser(u, (c) => c.query('DELETE FROM identity.saved_origin WHERE id = (SELECT min(id::text)::uuid FROM identity.saved_origin)'));
+  await asApiUser(u, (c) => c.query(`INSERT INTO identity.saved_origin (user_id, label, origin_cell_id) VALUES ($1, 'Yeni', $2)`, [u, KADIKOY_CELL]));
+
+  const v = await newUser('kisit');
+  const insert = (label: string, cell: string) =>
+    query(migratorUrl, `INSERT INTO identity.saved_origin (user_id, label, origin_cell_id) VALUES ('${v}', ${label}, ${cell})`);
+  const bad: [string, string, string][] = [
+    ["''", KADIKOY_CELL, 'saved_origin_label_ck'],
+    ["' Ev'", KADIKOY_CELL, 'saved_origin_label_ck'],
+    ["'zil' || chr(7)", KADIKOY_CELL, 'saved_origin_label_ck'],
+    ["'yön' || chr(8238)", KADIKOY_CELL, 'saved_origin_label_ck'],
+    [`'${'x'.repeat(31)}'`, KADIKOY_CELL, 'saved_origin_label_ck'],
+    ["'Ev'", h3cell(40.99, 29.03, 9), 'saved_origin_cell_ck'],
+    ["'Ev'", h3cell(40.99, 29.03, 7), 'saved_origin_cell_ck'],
+    ["'Ev'", '12345', 'saved_origin_cell_ck'],
+  ];
+  for (const [label, cell, ck] of bad) await assert.rejects(insert(label, cell), violates(ck), ck);
+  await insert(`'${'x'.repeat(30)}'`, KADIKOY_CELL);
+  await insert("'Ev'", KADIKOY_CELL);
+  await assert.rejects(insert("'Ev'", KADIKOY_CELL), violates('saved_origin_label_uq'));
+  // Tabloda ham koordinat sütunu yok (İL-10).
+  const cols = await query<{ column_name: string }>(
+    migratorUrl,
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'saved_origin' ORDER BY ordinal_position",
+  );
+  assert.deepEqual(cols.map((c) => c.column_name), ['id', 'user_id', 'label', 'origin_cell_id', 'district_id', 'created_at']);
+});
+
+test('ilçe yükleyicisi: doğrular, kimliği korur; tekrar çalıştırmak değiştirmez; deneme ve hatalı dosya yazmaz', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'travel-districts-'));
+  const file = join(dir, 'ilceler.json');
+  const write = (districts: unknown[]) => writeFile(file, JSON.stringify({ version: 1, districts }));
+  const row = (district: string, lat: number, lon: number) => ({ province: 'Denemeil', district, lat, lon, source: 'manual', sourceRef: 'test: elle' });
+  const silent = { connectionString: migratorUrl, file, log: () => undefined };
+  const ids = () =>
+    query<{ id: string; district_name: string; centroid_cell_id: string }>(
+      migratorUrl,
+      "SELECT id, district_name, centroid_cell_id::text FROM geo.district WHERE province_name = 'Denemeil' ORDER BY district_name",
+    );
+  try {
+    await write([row('Birinci', 40.5, 30.5), row('İkinci Köy', 40.6, 30.6)]);
+    const first = await loadDistricts(silent);
+    assert.deepEqual([first.inserted, first.updated, first.unchanged], [2, 0, 0]);
+    assert.ok(first.notInFile >= 7);
+    const before = await ids();
+    assert.deepEqual(before.map((r) => r.district_name), ['Birinci', 'İkinci Köy']);
+    assert.equal(before[0]?.centroid_cell_id, h3cell(40.5, 30.5));
+    const slugs = await query<{ slug: string }>(migratorUrl, "SELECT slug FROM geo.district WHERE province_name = 'Denemeil' ORDER BY slug");
+    assert.deepEqual(slugs.map((r) => r.slug), ['denemeil-birinci', 'denemeil-ikinci-koy']);
+
+    const again = await loadDistricts(silent);
+    assert.deepEqual([again.inserted, again.updated, again.unchanged], [0, 0, 2]);
+
+    await write([row('Birinci', 40.51, 30.5), row('İkinci Köy', 40.6, 30.6)]);
+    const moved = await loadDistricts(silent);
+    assert.deepEqual([moved.inserted, moved.updated, moved.unchanged], [0, 1, 1]);
+    const after = await ids();
+    assert.equal(after[0]?.id, before[0]?.id, 'kimlik korunur');
+    assert.equal(after[0]?.centroid_cell_id, h3cell(40.51, 30.5));
+
+    await write([row('Birinci', 40.51, 30.5), row('İkinci Köy', 40.6, 30.6), row('Üçüncü', 40.7, 30.7)]);
+    const dry = await loadDistricts({ ...silent, dryRun: true });
+    assert.equal(dry.inserted, 1);
+    assert.equal((await ids()).length, 2);
+
+    await write([row('Birinci', 40.51, 30.5), row('Dördüncü', 50, 30.7)]);
+    const errors: string[] = [];
+    await assert.rejects(loadDistricts({ ...silent, log: (l) => errors.push(l) }), /doğrulanamadı/);
+    assert.deepEqual(errors, ['Satır 2: merkez koordinatı Türkiye kutusunun dışında ya da sayı değil.']);
+    assert.equal((await ids()).length, 2);
+  } finally {
+    await query(migratorUrl, "DELETE FROM geo.district WHERE province_name = 'Denemeil'");
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

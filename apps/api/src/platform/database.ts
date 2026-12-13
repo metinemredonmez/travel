@@ -92,6 +92,16 @@ export interface Database {
     revoke_reason: string | null;
     user_agent_family: string | null;
   };
+  /** Satır düzeyi güvenlikli (41 §5.2): yalnız withActor içinde sorgulanır. */
+  'identity.saved_origin': {
+    id: Generated<string>;
+    user_id: string;
+    label: string;
+    /** int8: pg metin olarak döner; yazarken de ondalık metin. */
+    origin_cell_id: string;
+    district_id: string | null;
+    created_at: Generated<Date>;
+  };
   'identity.otp_challenge': {
     id: Generated<string>;
     email_normalized: string;

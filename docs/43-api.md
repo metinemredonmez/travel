@@ -764,6 +764,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 **Doğrulama hataları (422, INP-01):**
 
 - `errors[]` öğeleri `pointer` (RFC 6901 JSON Pointer; sorgu parametresinde `#/query/<ad>`, başlıkta `#/header/<ad>`), `code` ve isteğe bağlı `params` taşır.
+  - Uygulama notu (13.12.2026): spec'teki `ValidationError` şemasında `params` yok (yalnız `pointer`, `code`, `detail`). Yanıtlar spec'e uyar ve `params` taşımaz; sınır değeri `detail` metnindedir. PLC-04'teki `params` ve `maxLength` kodu bu dilimde düzeltildi (`max_length`). `params` gerekirse önce spec'e eklenmeli.
 - `code` değerleri: `required`, `type`, `min`, `max`, `min_length`, `max_length`, `pattern`, `enum`, `unknown_field`, `duplicate_parameter`, `format`, `invariant`, `reference_not_found`, `origin_outside_tr`, `shares_sum_mismatch`, `unsupported_combination`.
 - Ham kullanıcı girdisi hata gövdesine yansıtılmaz ve loglanmaz (LOG-02).
 - Tekrarlanan sorgu parametresi (`?limit=5&limit=100`) 422 `duplicate_parameter` alır. Ayrıştırıcı farkı riskine karşı ilk ya da son değer seçilmez (PRS-01).
@@ -815,8 +816,18 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Olay:** `report.created` (`reportId`, `placeId`, `reason`, `priority`); tüketicisi admin bildirim kuyruğu (ADM-06) gelince bağlanacak.
 - Testler: `apps/api/test/report.int.test.ts` (201 ve spec, öncelik, normalleştirme, olay; günlük sınır ve kalıcı katman; 404; 401/403/422; gövde 422'leri; idempotency), `apps/api/test/unit/report.unit.test.ts`, `packages/db/test/migrations.int.test.ts` (yetki, kısıtlar, durum geçişi, eşzamanlı ekleme).
 
+**Uygulama notu (13.12.2026, GEO-01):** `GET /v1/districts`, `GET|POST /v1/me/saved-origins`, `DELETE /v1/me/saved-origins/{savedOriginId}` uygulandı (`apps/api/src/modules/geo/`, `apps/api/src/modules/identity/saved-origins.ts`).
+
+- **İlçe araması:** Arama metni NFC'ye çevrilir, kenar ve fazla iç boşluklar atılır; 2–60 kod noktası; denetim ve yön karakteri 422 `format`. Katlama `name_search` sütunuyla aynı kural (İ/I/ı → i, Türkçe harfler ASCII). Eşleşme: alt dize (LIKE; `%` ve `_` kaçırılır, "her şey" eşleşmez) ya da kelime benzerliği ≥ 0,45 (yazım hatası). Sıra: ilçe ya da il adı aranan metinle başlayanlar, sonra benzerlik, sonra ad. Yanıt kimlikten bağımsız; güçlü ETag ve 304; `public, max-age=300, stale-while-revalidate=60`.
+- **Çıkış noktası yuvarlama:** Nokta, sunucuda H3 çözünürlük 8 hücresine çevrilir (h3-js). Ham koordinat veritabanına, sorgu parametresine, log'a ve yanıta gitmez; sonraki her adım (kapsama kontrolü dahil) hücre merkeziyle yapılır. Yanıttaki `lat`/`lon` hücre merkezidir (5 ondalık). İlçe seçilirse ilçe merkezinin hücresi kullanılır.
+- **Kapsama (`origin_outside_tr`):** Hücre merkezi bir ilçenin sınır poligonu içindeyse ya da (poligonu olmayan ilçede) ilçe merkezine 40 km'den yakınsa kapsamdadır; değilse 422 `origin_outside_tr` (`/origin`). Şemadaki kaba kutu ayrıca uygulanır. Kesin Türkiye sınırı verisi yok (41 §6.6); karar ilçe sözlüğüne dayanır.
+- **Kayıtlı çıkış noktası:** Ad NFC, kırpılmış, iç boşluklar teke inmiş; boş 422 `min_length`, 30 kod noktası üstü `max_length`, denetim/yön karakteri `format`; aynı ad ikinci kez 422 `invariant` (`/label`). Olmayan ilçe 422 `reference_not_found` (`/origin/districtId`). Dördüncü kayıt 409 `resource-limit-reached`, `limit: saved_origins` (veritabanı tetikleyicisi; eşzamanlı eklemede de 3). Liste kayıt sırasıyla döner; `districtName` noktada kapsama kontrolünün bulduğu ilçe, ilçe seçiminde o ilçedir. Başkasının kaydını silme ve biçimsiz kimlik aynı 404.
+- **Veri katmanı:** Sorgu `user_id` koşulu taşır ve ayrıca satır düzeyi güvenlik bağlamında çalışır (`withActor`; 41 §5.3). Güncelleme ucu yok.
+- Testler: `apps/api/test/geo.int.test.ts`, `apps/api/test/unit/geo.unit.test.ts`, `packages/db/test/migrations.int.test.ts`, `packages/db/test/districts.unit.test.ts`.
+
 **Varsayım (uygulama):**
 
+- Kapsama yarıçapı 40 km ve yazım hatası eşiği 0,45, tam ilçe listesiyle yeniden ayarlanmalı. Sentetik fikstürde yalnız 7 ilçe var; bu yüzden ör. Ankara'daki bir nokta yerelde `origin_outside_tr` alır.
 - `perPersonDerived`: `per_unit_night` tutarı ünitenin yetişkin kapasitesine bölünür ve yukarı yuvarlanır. Çocuk kapasitesi bölene girmez. Kart fiyat aralığı konaklamada yalnız `per_unit_night`, aktivitede yalnız `per_person` gözlemlerinden hesaplanır; bazlar karışmaz, 90+ günlük gözlem girmez.
 
 ### Açık soru

@@ -4,19 +4,23 @@ import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
 import { MeController } from './me.controller.js';
 import { OtpLogin } from './otp.js';
+import { SavedOriginsController } from './saved-origins.controller.js';
+import { SavedOrigins } from './saved-origins.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
 /**
- * Kullanıcı API'sinin (`/v1`) kimlik modülü: e-posta koduyla giriş, web oturumu, profil.
+ * Kullanıcı API'sinin (`/v1`) kimlik modülü: e-posta koduyla giriş, web oturumu, profil, kayıtlı çıkış noktaları.
  * Yalnız kullanıcı ve misafir oturumu üretir; admin kimliği bu modülde yoktur (40 §8.7).
  * Oturum çözücüsü platformun kimlik kapısına PRINCIPAL_RESOLVER olarak verilir (global, tek sağlayıcı).
+ * Kayıtlı çıkış noktası için konum yuvarlamayı SAVED_ORIGIN_GEO portundan alır; portu süreç bileşimi bağlar
+ * (identity → geo bağımlılığı yok, 40 §4.2).
  */
 @Global()
 @Module({
   imports: [NotificationsPublicModule],
-  controllers: [AuthController, MeController],
-  providers: [OtpLogin, Sessions, UserViews, { provide: PRINCIPAL_RESOLVER, useExisting: Sessions }],
+  controllers: [AuthController, MeController, SavedOriginsController],
+  providers: [OtpLogin, Sessions, UserViews, SavedOrigins, { provide: PRINCIPAL_RESOLVER, useExisting: Sessions }],
   exports: [PRINCIPAL_RESOLVER],
 })
 export class IdentityPublicModule {}

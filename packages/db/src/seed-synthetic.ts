@@ -22,6 +22,11 @@ export const SYNTHETIC_IDS = {
   districtSapanca: id(0xd01),
   districtKartepe: id(0xd02),
   districtDemirkoy: id(0xd03),
+  /** Çıkış noktası ilçeleri (GEO-01): tesis yok; ilçe araması ve çıkış noktası çözümlemesi için. */
+  districtKadikoy: id(0xd04),
+  districtUskudar: id(0xd05),
+  districtBesiktas: id(0xd06),
+  districtIzmit: id(0xd07),
   regionSapancaKartepe: id(0xe01),
   regionIgneada: id(0xe02),
   /** Yayında; taze, eski (45+) ve gizli (90+) fiyat; doğrulanmış belge. */
@@ -266,6 +271,10 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
       { id: S.districtSapanca, province: 'Sakarya', name: 'Sapanca', slug: 'sakarya-sapanca', lat: 40.6917, lon: 30.265 },
       { id: S.districtKartepe, province: 'Kocaeli', name: 'Kartepe', slug: 'kocaeli-kartepe', lat: 40.751, lon: 30.03 },
       { id: S.districtDemirkoy, province: 'Kırklareli', name: 'Demirköy', slug: 'kirklareli-demirkoy', lat: 41.8236, lon: 27.7642 },
+      { id: S.districtKadikoy, province: 'İstanbul', name: 'Kadıköy', slug: 'istanbul-kadikoy', lat: 40.99, lon: 29.03 },
+      { id: S.districtUskudar, province: 'İstanbul', name: 'Üsküdar', slug: 'istanbul-uskudar', lat: 41.023, lon: 29.015 },
+      { id: S.districtBesiktas, province: 'İstanbul', name: 'Beşiktaş', slug: 'istanbul-besiktas', lat: 41.043, lon: 29.007 },
+      { id: S.districtIzmit, province: 'Kocaeli', name: 'İzmit', slug: 'kocaeli-izmit', lat: 40.765, lon: 29.94 },
     ];
     for (const d of districts) {
       await q(

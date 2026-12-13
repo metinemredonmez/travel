@@ -47,6 +47,9 @@ importers:
       bullmq:
         specifier: ^6.7.13
         version: 6.7.13(ioredis@6.1.1)(pg@8.23.1)
+      h3-js:
+        specifier: ^4.5.0
+        version: 4.5.0
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1
@@ -133,6 +136,9 @@ importers:
 
   packages/db:
     dependencies:
+      h3-js:
+        specifier: ^4.5.0
+        version: 4.5.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -143,9 +149,6 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
-      h3-js:
-        specifier: ^4.5.0
-        version: 4.5.0
       typescript:
         specifier: ~6.0.3
         version: 6.0.3

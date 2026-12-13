@@ -2,9 +2,8 @@
 export interface FieldError {
   pointer: string;
   code: string;
-  /** Kullanıcıya gösterilebilir Türkçe açıklama (spec: ValidationError.detail zorunlu). */
+  /** Kullanıcıya gösterilebilir Türkçe açıklama (spec: ValidationError.detail zorunlu). Spec'te başka alan yok. */
   detail: string;
-  params?: Record<string, unknown>;
 }
 
 export interface ProblemInit {
@@ -36,6 +35,14 @@ export const Problems = {
     title: 'İstek doğrulanamadı',
     detail: 'İstekteki bazı alanlar geçersiz.',
     errors,
+  }),
+  /** 409: kaynak sınırı doldu; `limit` uzantısı sınırın adı (43-openapi ConflictProblem.limit). */
+  resourceLimitReached: (limit: string, detail: string): ProblemInit => ({
+    status: 409,
+    code: 'resource-limit-reached',
+    title: 'Sınır doldu',
+    detail,
+    extensions: { limit },
   }),
   malformedJson: (): ProblemInit => ({ status: 400, code: 'malformed-json', title: 'Gövde ayrıştırılamadı' }),
   payloadTooLarge: (): ProblemInit => ({ status: 413, code: 'payload-too-large', title: 'Gövde çok büyük' }),

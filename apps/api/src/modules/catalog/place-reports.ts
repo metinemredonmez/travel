@@ -26,7 +26,7 @@ export const DESCRIPTION_MAX = 1000;
 const DAILY_LIMIT = 3;
 /** Satır sonu (LF) ve sekme dışındaki C0/C1 denetim karakterleri ve görünmeyen yön değiştiriciler. */
 // eslint-disable-next-line no-control-regex -- amaç tam olarak denetim karakterlerini yakalamak
-const DISALLOWED = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F‪-‮⁦-⁩]/u;
+const DISALLOWED = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
 
 export type DescriptionResult = { ok: true; value: string | null } | { ok: false; error: FieldError };
 
@@ -41,7 +41,7 @@ export function normalizeDescription(raw: string | undefined): DescriptionResult
   if ([...text].length > DESCRIPTION_MAX) {
     return {
       ok: false,
-      error: { pointer: '/description', code: 'maxLength', detail: 'Açıklama en çok 1.000 karakter olabilir.', params: { limit: DESCRIPTION_MAX } },
+      error: { pointer: '/description', code: 'max_length', detail: 'Açıklama en çok 1.000 karakter olabilir.' },
     };
   }
   return { ok: true, value: text };

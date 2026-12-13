@@ -245,6 +245,7 @@ Her modül kendi Postgres şemasına sahiptir (şema adı = modül adı). "Aray�
 - Döngü yasak. CI döngüyü build hatası sayar.
 - Bir modül başka modülün yalnız `public` giriş noktasını (facade ve tipleri) içe aktarabilir; iç dosyalarına, repository'lerine ve ORM varlıklarına erişemez.
 - Bir modül yalnız kendi şemasındaki tablolara SQL yazabilir/okuyabilir. Tek istisna: veritabanı görünümleri (`catalog.v_published_*`), sahibi `catalog` olan ve başka modüllere okuma sözleşmesi olarak açılan nesnelerdir.
+- **Uygulama notu (13.12.2026, GEO-01):** İzinli yön dışında bir modülün başka modülün yeteneğine ihtiyacı varsa ihtiyacı olan modül bir port (arayüz + token) tanımlar, süreç bileşimi (`apps/api/src/api.module.ts`, `PortBindingsModule`) uygulamayı porta bağlar. İlk örnek: `identity` kayıtlı çıkış noktası için `SAVED_ORIGIN_GEO` portunu tanımlar, bileşim `geo`'nun `GeoOrigins` servisini bağlar; `identity → geo` bağımlılığı yok. Bağlama fabrikayla yapılır, tip uyumu derlemede denetlenir.
 - `api` süreci yalnız `/v1` denetleyicilerini yükler; `api-admin` yalnız `/admin/v1` denetleyicilerini ve `backoffice` modülünü yükler. Yazma arayüzlerinin bir kısmı (`catalog.drafts.*`, `review.*`) yalnız `api-admin` bağlamında kayıtlıdır; `api` sürecinde bu sağlayıcılar DI kabına hiç eklenmez.
 
 #### 4.3 Modüller arası iletişim

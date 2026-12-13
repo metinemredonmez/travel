@@ -83,6 +83,8 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 - Yeni ortam değişkeni (12.12.2026): api `REDIRECT_KEY` (dış bağlantı yönlendirme token'ının imza anahtarı; mevcut `.env`'e kendi rastgele değerinizle eklenir, diğer anahtarlardan farklı olmalı). Sonra `pnpm db:migrate` ve `pnpm db:seed`.
 - Dış bağlantılar: `curl -i http://127.0.0.1:8080/v1/places/<id>` yanıtındaki `contactChannels[].redirectUrl` (`/r/...`) ile `curl -i http://127.0.0.1:8080/r/<token>` → `302` ve `Location`.
 - Fikstür gerçek tesis değildir: adlar `[TEST]` önekli, belge numaraları `SYN-` önekli. İletişim kanalları kimseye ulaşmaz: numaralar atanamayan `+90 000` aralığında, web adresleri `.test` alan adında. Üretim profilinde sentetik satır varsa api ve worker başlamaz.
+- İlçe araması ve kayıtlı çıkış noktası (GEO-01): `curl 'http://127.0.0.1:8080/v1/districts?q=kadikoy'`. Kayıtlı çıkış noktaları (`/v1/me/saved-origins`) oturum ve CSRF ister; konum H3 r8 hücresine yuvarlanarak saklanır. Fikstürde 7 ilçe var; bunların dışındaki nokta `origin_outside_tr` alır.
+- Gerçek ilçe listesi (veri editörünün derlediği JSON; biçim `packages/db/src/load-districts.ts` başında): `pnpm db:load-districts /yol/ilceler.json --dry-run` önce doğrular, `--dry-run` olmadan yazar. Var olan ilçenin kimliği korunur, dosyada olmayan ilçe silinmez.
 - `worker` saatlik `license-expiry` işiyle süresi geçen belgeli tesisi askıya alır ve 150. gün yeniden doğrulama görevini açar. Görünüm, iş çalışmasa da süresi geçen belgeyi gizler. Günlük `partition-maintenance` işi aylık bölümleri 3 ay önceden açar.
 
 | Dizin | İçerik |

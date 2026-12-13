@@ -8,12 +8,12 @@ test('açıklama: CRLF → LF, NFC, kenar boşluğu kırpılır; boş metin aç�
   assert.deepEqual(normalizeDescription('   \r\n '), { ok: true, value: null });
   assert.deepEqual(normalizeDescription('  a\r\nb\rc\td  '), { ok: true, value: 'a\nb\nc\td' });
   // "ş" ayrışık (s + birleşen çengel) biçimde gelirse tek kod noktasına çevrilir.
-  const r = normalizeDescription('ş');
+  const r = normalizeDescription('s\u0327');
   assert.deepEqual(r, { ok: true, value: 'ş' });
 });
 
 test('açıklama: denetim, C1 ve yön değiştirme karakterleri reddedilir', () => {
-  for (const bad of ['a\u0000', 'a\u0007', 'a\u001b[31m', 'a\u0085', 'a‮b', 'a⁦b', 'a\u007f']) {
+  for (const bad of ['a\u0000', 'a\u0007', 'a\u001b[31m', 'a\u0085', 'a\u202Eb', 'a\u2066b', 'a\u007f']) {
     const r = normalizeDescription(bad);
     assert.equal(r.ok, false, JSON.stringify(bad));
     if (!r.ok) assert.deepEqual([r.error.pointer, r.error.code], ['/description', 'format']);
@@ -24,7 +24,7 @@ test('açıklama: sınır kod noktasıyla sayılır (1.000); NFC sonrası uzunlu
   assert.equal(normalizeDescription('🙂'.repeat(1000)).ok, true);
   const long = normalizeDescription('x'.repeat(1001));
   assert.equal(long.ok, false);
-  if (!long.ok) assert.equal(long.error.code, 'maxLength');
+  if (!long.ok) assert.equal(long.error.code, 'max_length');
 });
 
 test('öncelik: belge nedeni p1, diğerleri p2 (PLC-04 AC2)', () => {

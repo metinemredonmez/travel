@@ -1180,6 +1180,11 @@ E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo
 
 - Kullanıcı başına en fazla 3 kayıt (RAD-02 AC3): uygulama kontrolü + `BEFORE INSERT` trigger'ı `app_user` satırını `FOR UPDATE` kilitleyip sayar.
 - `UNIQUE (user_id, label)`.
+- **Uygulama notu (13.12.2026, GEO-01, `0009_geo_origins.sql`):**
+  - Sınır yalnız tetikleyicide (`identity.enforce_saved_origin_limit`, `SECURITY DEFINER`; ihlalde `23514`, kısıt adı `saved_origin_limit_ck`); ayrı uygulama sayımı yok, API hatayı 409'a eşler. Kilit `FOR NO KEY UPDATE` (başka tabloların yabancı anahtar kontrollerini bekletmez); eşzamanlı 6 eklemede tam 3 satır testte doğrulandı.
+  - Etiket kısıtı: 1–30 karakter, kenar boşluğu yok, denetim ve görünmeyen yön karakteri yok.
+  - `district_id` ilçe adıyla seçimde o ilçe; noktayla seçimde kapsama kontrolünün bulduğu ilçe (yanıttaki `districtName` için). Hücreden kaba olduğundan konum bilgisi eklemez.
+  - Satır düzeyi güvenlik açık; politika `saved_origin_owner` (`app_api`, `FOR ALL`, bağlamdaki kullanıcı). Ham koordinat sütunu yok (testte sütun listesi sabitlendi).
 
 ##### `identity.admin_user`, `identity.admin_role_assignment`, `identity.admin_role_change_request`, `identity.admin_session` (PRD: AdminUser)
 
@@ -3165,6 +3170,8 @@ CREATE POLICY poll_member_scope ON trips.poll FOR ALL TO app_api
 - Fonksiyonun sahibi `migrator`'dır ve `trip_member` üzerinde RLS'i (sahip olarak) atlar; `FORCE ROW LEVEL SECURITY` kullanılmaz, çünkü özyinelemeli politika yaratır. Uygulama rolleri sahip olmadığı için politikaya tabidir.
 - Bağlam yoksa `current_setting(..., true)` NULL döner, fonksiyon boş dizi döner, hiçbir satır görünmez (fail-closed).
 
+- **Uygulama notu (13.12.2026, GEO-01):** Bağlam `apps/api/src/platform/actor-context.ts` içindeki `withActor(db, principal, work)` ile kurulur: tek transaction, `set_config(..., true)` ile `app.actor_kind`, `app.user_id`, `app.guest_member_id`. İlk RLS'li tablo `identity.saved_origin`; politika `current_setting` ile doğrudan yazıldı (yardımcı fonksiyon gerekmedi). `identity.session` için RLS henüz yok: oturum çözümü istek bağlamı kurulmadan çalışır, ayrı bir dilimde ele alınmalı. Testte doğrulananlar: bağlamsız sorgu boş; başka kullanıcı adına ekleme `WITH CHECK` ile reddedilir; aynı bağlantıda art arda iki kullanıcı birbirini görmez.
+
 #### 5.4 Dar istisnalar
 
 | Akış | Sorun | Çözüm |
@@ -3282,10 +3289,16 @@ WHERE p.category = 'accommodation'
   | OSM idari sınırları, Overture Divisions | ODbL ([10-api-feasibility.md](10-api-feasibility.md) B2.5) | Tesis veritabanıyla aynı veritabanında tutulması share-alike açısından değerlendirilmeli **[HUKUK-UZMAN]** |
 
 - `geo.district.source` ve `source_ref` sütunları her satırın lisans izini taşır. ODbL kaynaklı veri `catalog` tablolarıyla birleştirilmez (İL-11).
+- **Uygulama notu (13.12.2026, GEO-01):**
+  - Yükleyici: `pnpm db:load-districts <dosya.json> [--dry-run]` (`packages/db/src/load-districts.ts`). Dosyayı veri editörü derler: il, ilçe, merkez, `source`, `sourceRef` (merkezin kaynağı zorunlu). Tek transaction; hatalı tek satır yüklemeyi durdurur. Eşleşme il + ilçe adıyla, var olan kimlik korunur; dosyada olmayan ilçe silinmez, sayılır.
+  - Sentetik fikstürde 7 ilçe var (üç tesis ilçesi ve dört çıkış noktası ilçesi; merkezler yaklaşık, `source_ref = 'synthetic-fixture'`). Gerçek liste repoda yok.
+  - api ilçe sözlüğünü `geo.v_district` görünümünden okur (yalnız `level = 'district'`; kaynak izi yok).
+  - Kapsama kontrolü (`origin_outside_tr`): poligonu olan ilçede `ST_Covers`, olmayanda merkeze 40 km (`ST_DWithin`). **Varsayım:** tam ilçe listesiyle yerleşik alanların neredeyse tamamı 40 km içinde kalır; komşu ülkeye 40 km taşma kabul edildi, rotalama (GEO-02) son kapıdır.
 
 ### Açık soru
 
 - İlçe sınırları için CC BY 4.0 uyumlu, Türkiye geneli bir kaynak var mı? (Doğrulanamadı.) Yoksa MVP yalnız merkez noktasıyla çalışır.
+- Veri editörünün ilçe listesi Türkiye'nin bütün ilçelerini mi, yoksa yalnız pilot bölgelere sürüş menzilindeki illeri mi kapsayacak? Kısmi listede menzil dışındaki iller `origin_outside_tr` alır.
 - ODbL kaynaklı ilçe poligonlarını aynı PostgreSQL veritabanında ayrı şemada tutmak "türetilmiş veritabanı" sayılır mı? **[HUKUK-UZMAN]**
 - Barındırma sağlayıcısı h3-pg sunuyorsa admin aracı için açılmalı mı? Şema buna bağımlı değil.
 
@@ -4308,6 +4321,7 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
   - İki rol de `catalog.synthetic_place_count()` fonksiyonunu çalıştırabilir (§18.4 üretim koruması). Diğer `catalog`, `identity`, `geo`, `media` fonksiyonlarında `PUBLIC` `EXECUTE` kaldırıldı.
   - Testte doğrulananlar: güncel yetki envanteri; api'nin `catalog.place`, `catalog.license`, `catalog.price_observation`, `catalog.unit`, `identity.admin_user`, `media.media`, `geo.district` tablolarını ve `v_published_contact` görünümünü okuyamadığı; görünümlerde `holder_name` ve `evidence_media_id` sütununun olmadığı; worker'ın `holder_name`, tesis adı ve fiyatı okuyamadığı, belge numarasını değiştiremediği, görevi `done` durumunda ekleyemediği.
 
+- **Uygulama notu (13.12.2026, GEO-01, migration `0009_geo_origins`):** `app_api`: `geo` şemasında `USAGE`, `geo.v_district` okuma (temel tablo ve kaynak izi kapalı); `identity.saved_origin` üzerinde `SELECT`, `DELETE` ve yalnız `id, user_id, label, origin_cell_id, district_id` sütunlarıyla `INSERT`. `UPDATE` yok; `created_at` yazılamaz. Satır düzeyi güvenlik politikası bağlamdaki kullanıcıyla sınırlar. `app_worker`'ın iki nesneye de erişimi yok. Testte doğrulandı.
 - **Uygulama notu (12.12.2026, PLC-04, migration `0008_catalog_report`):** `app_api` `catalog.report` tablosuna yalnız `id, place_id, source, reason, description, reporter_user_id, reporter_member_id, reporter_rate_key, priority` sütunlarıyla ekler. Durum, `received_at`, SLA, resmi uyarı, atama ve çözüm sütunlarına yazamaz; satırı okuyamaz, güncelleyemez, silemez (kimlik uygulamada üretilir, `RETURNING` gerekmez). `app_worker`'ın tabloya erişimi yok. Testte doğrulandı (`packages/db/test/migrations.int.test.ts`).
 - **Uygulama notu (12.12.2026, PLC-03, migration `0007_outbound_core`):**
   - `app_api`: `catalog.v_published_contact` ve `outbound.v_published_link` okuma; `outbound.outbound_click` tablosuna yalnız `link_id`, `surface`, `session_kind` sütunlarıyla ekleme. Tıklamayı okuyamaz ve değiştiremez. `user_id` ve `trip_id` sütunları analitik rıza akışı gelene kadar sütun yetkisiyle kapalı (OUT-02 AC2). `outbound` temel tablolarını (bağlantı, izinli alan adı, partner) ve `catalog.contact_channel`'ı okuyamaz.

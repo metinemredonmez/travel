@@ -26,9 +26,12 @@ GRANT USAGE ON SCHEMA outbound TO app_api;
 GRANT SELECT ON outbound.v_published_link TO app_api;
 GRANT INSERT (link_id, surface, session_kind) ON outbound.outbound_click TO app_api;
 
--- geo ve media: uygulama rolleri bu dilimde doğrudan erişmez (ilçe adı yayın görünümünden gelir).
+-- geo ve media: uygulama rolleri temel tablolara doğrudan erişmez.
 REVOKE ALL ON ALL TABLES IN SCHEMA geo, media FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA geo, media FROM PUBLIC;
+-- İlçe sözlüğü (GEO-01): api yalnız ilçe düzeyindeki satırları görünümden okur; kaynak izi görünmez.
+GRANT USAGE ON SCHEMA geo TO app_api;
+GRANT SELECT ON geo.v_district TO app_api;
 
 -- Üretim koruması (41 §18.4): iki süreç de başlangıçta sentetik tesis sayısını okur; tabloya erişmeden.
 GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_api, app_worker;
@@ -48,6 +51,10 @@ GRANT USAGE ON SCHEMA identity TO app_api;
 GRANT SELECT, INSERT, UPDATE ON identity.app_user, identity.session, identity.otp_challenge TO app_api;
 GRANT SELECT, INSERT ON identity.consent_record TO app_api;
 GRANT SELECT ON identity.v_consent_current TO app_api;
+-- Kayıtlı çıkış noktası (GEO-01, RAD-02): satır düzeyi güvenlikle yalnız bağlamdaki kullanıcının satırları.
+-- Güncelleme ucu yok (UPDATE verilmez); oluşturma zamanı veritabanında atanır.
+GRANT SELECT, DELETE ON identity.saved_origin TO app_api;
+GRANT INSERT (id, user_id, label, origin_cell_id, district_id) ON identity.saved_origin TO app_api;
 -- Beta davet kodunu yalnız admin üretir; api yalnız okur ve kullanım sayacını artırır (§10.2).
 GRANT SELECT ON identity.beta_invite TO app_api;
 GRANT UPDATE (use_count) ON identity.beta_invite TO app_api;

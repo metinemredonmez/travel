@@ -1,3 +1,4 @@
 // identity modülünün açık giriş noktası. Diğer modüller ve süreç bileşimi yalnız buradan içe aktarır (40 §4.2).
 export { IdentityPublicModule } from './identity.module.js';
 export { betaCodeHmac, newBetaCode } from './credentials.js';
+export { SAVED_ORIGIN_GEO, type SavedOriginGeo } from './saved-origins.js';
