@@ -1515,7 +1515,8 @@ test('hazır plan (RAD-B): kısıtlar; yalnız aramayı yazan işlem ekler; okum
   const b = await newUser('plan-b');
   const create = (kind: 'anonymous' | 'user', userId: string | null) =>
     asApiActor(kind, userId, async (c) => {
-      const over = kind === 'user' ? { actor: "'user'", user: `'${userId}'`, candidates: '1', results: '1' } : { candidates: '1', results: '1' };
+      const over: Record<string, string> =
+        kind === 'user' ? { actor: "'user'", user: `'${userId}'`, candidates: '1', results: '1' } : { candidates: '1', results: '1' };
       const search = (await c.query<{ id: string }>(radarInsert(over))).rows[0]?.id ?? '';
       await c.query(planInsert(search));
       return search;
