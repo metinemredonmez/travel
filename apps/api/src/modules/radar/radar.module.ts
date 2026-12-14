@@ -3,6 +3,7 @@ import { CatalogPublicModule } from '../catalog/index.js';
 import { GeoPublicModule } from '../geo/index.js';
 import { WeatherPublicModule } from '../weather/index.js';
 import { CatalogRadarEngine } from './catalog-engine.js';
+import { RadarCostQuotes } from './cost-quotes.js';
 import { RADAR_ENGINE } from './engine.js';
 import { GroupRadarSearches } from './group-searches.js';
 import { RadarPollCards } from './poll-cards.js';
@@ -18,7 +19,8 @@ import { RadarTripSources } from './trip-source.js';
  * noktası ve sürüş süresini, weather'dan tahmini, outbound'dan plan kartı bağlantılarını (global modül) kullanır.
  * Kayıtlı çıkış noktası portunu (RADAR_SAVED_ORIGINS) süreç bileşimi bağlar. Plan üretim hattı RADAR_ENGINE
  * arkasındadır (RAD-B: katalog motoru); gevşetme önerileri (RAD-09) aynı motorun sayım yolunu kullanır. trips
- * modülüne yalnız RadarTripSources (GRP-01 AC1), GroupRadarSearches (GRP-05) ve RadarPollCards (GRP-07) açılır.
+ * modülüne yalnız RadarTripSources (GRP-01 AC1), GroupRadarSearches (GRP-05), RadarPollCards (GRP-07) ve RadarCostQuotes
+ * (GRP-09) açılır.
  */
 @Module({
   imports: [GeoPublicModule, CatalogPublicModule, WeatherPublicModule],
@@ -32,8 +34,9 @@ import { RadarTripSources } from './trip-source.js';
     RadarTripSources,
     GroupRadarSearches,
     RadarPollCards,
+    RadarCostQuotes,
   ],
   // Grup planı oluşturma (GRP-01) Radar planını yalnız bu arayüzden okur.
-  exports: [RadarTripSources, GroupRadarSearches, RadarPollCards],
+  exports: [RadarTripSources, GroupRadarSearches, RadarPollCards, RadarCostQuotes],
 })
 export class RadarPublicModule {}

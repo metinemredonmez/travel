@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { CatalogPublicModule } from '../catalog/index.js';
 import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
+import { TripCostEstimatesController } from './cost-estimate.controller.js';
+import { TripCostEstimates } from './cost-estimate.js';
 import { TripDecisionsController } from './decisions.controller.js';
 import { TripDecisions } from './decisions.js';
 import { TripGroupRadarController } from './group-radar.controller.js';
@@ -28,7 +30,8 @@ import { Trips } from './trips.js';
  * Misafir üyeliğini hesaba bağlama (ACC-04) guest-claims.ts'te; misafir çerezini ve kullanıcı oturumunu identity'nin
  * Sessions'ı okur ve yeniler. Üye listesi ve RSVP (GRP-04) members.ts'te; üyenin kendi çıkış hücresini geo'nun
  * GeoOrigins'i yuvarlanmış noktaya çevirir. Tarih oylaması ve oylar (GRP-06) polls.ts'te; kurallar poll-rules.ts'te. Karar kilidi ve karar geçmişi (GRP-08) decisions.ts'te; kararın kartını
- * radar'ın RadarPollCards'ı hesaplar.
+ * radar'ın RadarPollCards'ı hesaplar. Kişi başı maliyet tahmini (GRP-09) cost-estimate.ts'te; tesis fiyat dökümünü
+ * radar'ın RadarCostQuotes'u verir.
  */
 @Module({
   imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
@@ -37,12 +40,13 @@ import { Trips } from './trips.js';
     TripGroupRadarController,
     TripPollsController,
     TripDecisionsController,
+    TripCostEstimatesController,
     TripInvitesController,
     InvitesController,
     GuestMembershipsController,
     TripMembersController,
     DeviceLinksController,
   ],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions],
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates],
 })
 export class TripsPublicModule {}

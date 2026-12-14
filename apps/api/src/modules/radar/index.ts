@@ -4,5 +4,14 @@ export { RADAR_SAVED_ORIGINS, type RadarSavedOrigins } from './ports.js';
 export { type RadarPlanForTrip, RadarTripSources } from './trip-source.js';
 export { GroupRadarSearches } from './group-searches.js';
 export { type PollCard, type PollCardInput, RadarPollCards } from './poll-cards.js';
+export {
+  type AllocationMode,
+  type CostQuote,
+  type CostQuoteInput,
+  type CostScenario,
+  type ManualUnit,
+  RadarCostQuotes,
+  type ScenarioQuote,
+} from './cost-quotes.js';
 export type { PlaceMember } from './engine.js';
 export type { GroupParticipant, GroupRadarRequest } from './group-query.js';

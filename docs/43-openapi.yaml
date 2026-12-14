@@ -6292,9 +6292,15 @@ paths:
       operationId: getCostEstimate
       tags: [Grup]
       summary: Kişi başı maliyet tahmini
-      description: "Gelen sayısı (N), Belki senaryosu, en ucuz ve en az ünite kombinasyonu, ortak ve toplam kişi başı aralık, bileşen dökümü ve sabit uyarı (GRP-09). İki görünüm: `basis=live` (varsayılan) her istekte RSVP, kombinasyon, aktivite katılımı, manuel kalem ve fiyat gözlemlerinden hesaplanır; `basis=decision` karar kilitlendiği anın değişmez anlık görüntüsüdür. Karar yoksa `basis=decision` 409 `invalid-state` döner. Karar yeniden açılırsa eski görüntü karar geçmişinde kalır."
+      description: "Gelen sayısı (N), Belki senaryosu, en ucuz ve en az ünite kombinasyonu, ortak ve toplam kişi başı aralık, bileşen dökümü ve sabit uyarı (GRP-09). İki görünüm: `basis=live` (varsayılan) her istekte RSVP, kombinasyon, aktivite katılımı, manuel kalem ve fiyat gözlemlerinden hesaplanır; `basis=decision` karar kilitlendiği anın değişmez anlık görüntüsüdür. Karar yoksa `basis=decision` 409 `invalid-state` döner. Karar yeniden açılırsa eski görüntü karar geçmişinde kalır. Hesabın tesisi: plan kilitliyse karardaki seçenek ve tarihler; değilse `planOptionId` ile seçilen aday seçenek ve öndeki tarih seçeneği (yoksa planın tarih aralığı). Hedef yoksa yalnız manuel kalemler hesaplanır ve `warnings` nedeni söyler."
       parameters:
         - $ref: "#/components/parameters/TripId"
+        - name: planOptionId
+          in: query
+          required: false
+          description: "Aday plan seçeneği (karar yokken). Planın etkin ve tesisli plan seçeneği olmalı; değilse 422 `reference_not_found`. Plan kilitliyse yalnız karardaki seçenek kabul edilir (422 `invariant`)."
+          schema:
+            $ref: "#/components/schemas/Uuid"
         - name: basis
           in: query
           required: false
@@ -6353,8 +6359,8 @@ paths:
                 activityParticipants:
                   - experienceId: "01938a10-3333-7eee-8fff-000000000031"
                     count: 4
-                sharedPerPersonMinKurus: 248333
-                sharedPerPersonMaxKurus: 273334
+                sharedPerPersonMinKurus: 240000
+                sharedPerPersonMaxKurus: 265000
                 perPersonMinKurus: 288333
                 perPersonMaxKurus: 323334
                 computedAt: "2026-12-11T09:30:00Z"
@@ -6395,13 +6401,13 @@ paths:
                     source: phone
                     freshness: fresh
                   - kind: pet_fee
-                    label: Evcil hayvan ücreti (1 köpek)
-                    subjectId: null
+                    label: Evcil hayvan ücreti (1 hayvan)
+                    subjectId: "01938a44-5555-7aaa-8bbb-000000000001"
                     range:
                       minKurus: 50000
                       maxKurus: 50000
                       currency: TRY
-                    basis: per_group
+                    basis: total
                     observedAt: "2026-11-20T10:00:00Z"
                     source: phone
                     freshness: fresh
@@ -6429,6 +6435,12 @@ paths:
                     freshness: estimate
                 allocationVersion: 3
                 notice: "Tahmini tutardır; fiyatı tesisle teyit edin."
+                planOptionId: "01938a40-4444-7aaa-8bbb-000000000034"
+                total:
+                  minKurus: 1730000
+                  maxKurus: 1940000
+                  currency: TRY
+                warnings: []
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6462,7 +6474,7 @@ paths:
       operationId: putCostAllocation
       tags: [Grup]
       summary: Ünite kombinasyonunu seç
-      description: "Organizatör en ucuz, en az ünite ya da elle kombinasyonu seçer (GRP-09 AC2) ve isteğe bağlı aktivite katılımcı sayılarını (`activityParticipants`) girer. Yalnız canlı (`live`) tahmini değiştirir; karar görüntüsü değişmez. Üniteler karardaki ya da aday tesise ait olmalı (AZ-04). Manuel kalemler ayrı uçlardadır."
+      description: "Organizatör en ucuz, en az ünite ya da elle kombinasyonu seçer (GRP-09 AC2) ve isteğe bağlı aktivite katılımcı sayılarını (`activityParticipants`) girer. Yalnız canlı (`live`) tahmini değiştirir; karar görüntüsü değişmez. Üniteler karardaki ya da aday tesise ait olmalı (AZ-04); karar yokken elle kombinasyon ve aktivite sayısı `planOptionId` ister. Elle kombinasyonun kapasitesi gelen sayısına yetmeli (422 `invariant`); sonradan gelen sayısı artarsa canlı tahmin yeni öneriyi gösterir ve `warnings` döner. Ayar planda tektir; `version` = `CostEstimate.allocationVersion` (hiç kaydedilmemişse 1). Manuel kalemler ayrı uçlardadır."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -13562,7 +13574,7 @@ components:
           maxLength: 256
     CostEstimate:
       type: object
-      description: "PRD Ek A.2 CostEstimate. `kişi başı = (Σ ünite_gecelik × gece + Σ evcil_hayvan_ücreti + Σ aktivite_kişi_başı × katılan + manuel_kalemler) / N` (GRP-09 AC3); kuruşla hesaplanır, gösterimde TL'ye yuvarlanır. `allocationVersion` yalnız `live` görünümde anlamlıdır ve `PUT .../allocation` iyimser kilidi içindir."
+      description: "PRD Ek A.2 CostEstimate. Ortak pay = (Σ ünite_gecelik × gece + Σ `shared` manuel kalem) / N; kişiye özel kalemler (aktivite × katılan, evcil hayvan ücreti, `per_participant` manuel kalem) yalnız ilgili kişilere yüklenir ve bileşen dökümünde ayrı görünür (GRP-09 AC3). `perPerson…` bütün bileşenlerin N'ye bölümüdür (grubun ortalaması). Kuruşla hesaplanır; alt sınır aşağı, üst sınır yukarı yuvarlanır, gösterimde TL'ye yuvarlanır (AC5). Bir bileşenin fiyatı bilinmiyorsa (gizli ya da kapasite yetmiyor) ilgili kişi başı alanlar null. `allocationVersion` yalnız `live` görünümde anlamlıdır ve `PUT .../allocation` iyimser kilidi içindir."
       required:
         - tripId
         - basis
@@ -13617,7 +13629,7 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Kurus"
             - type: "null"
-          description: "Ortak giderlerin (konaklama, evcil hayvan ücreti, `shared` manuel kalemler) N'ye bölünmüş kişi başı payı; alt sınır. Fiyat gizliyse null."
+          description: "Ortak giderlerin (konaklama ve `shared` manuel kalemler) N'ye bölünmüş kişi başı payı; alt sınır. Evcil hayvan ücreti kişiye özeldir, ortak paya girmez (GRP-09 AC3). Fiyat gizliyse ya da N = 0 ise null."
         sharedPerPersonMaxKurus:
           anyOf:
             - $ref: "#/components/schemas/Kurus"
@@ -13626,7 +13638,7 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Kurus"
             - type: "null"
-          description: "GRP-09 AC3 formülü: tüm bileşenler (aktivite × katılan ve `per_participant` kalemler dahil) toplamı / N; alt sınır."
+          description: "Tüm bileşenler (aktivite × katılan, evcil hayvan ücreti ve `per_participant` kalemler dahil) toplamı / N; alt sınır. Kişiye özel kalemler ortalamaya girer, kimin ödeyeceği bileşen dökümündedir."
         perPersonMaxKurus:
           anyOf:
             - $ref: "#/components/schemas/Kurus"
@@ -13676,6 +13688,22 @@ components:
           description: "API görünüm alanı: bileşen bazında aralık, kaynak ve tazelik."
         allocationVersion:
           $ref: "#/components/schemas/Version"
+        planOptionId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "API görünüm alanı: hesabın plan seçeneği (karar ya da istekteki aday); hedef yoksa null."
+        total:
+          anyOf:
+            - $ref: "#/components/schemas/MoneyRange"
+            - type: "null"
+          description: "API görünüm alanı: bütün bileşenlerin toplamı (N gelen için). Fiyat bilinmiyorsa ya da N = 0 ise null."
+        warnings:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/CostWarning"
+          description: "API görünüm alanı: hesabın sınırları ve elle kombinasyonun neden uygulanmadığı (GRP-09 AC2: organizatöre uyarı)."
         notice:
           type: string
           description: "\"Tahmini tutardır; fiyatı tesisle teyit edin.\" (GRP-09 AC6)"
@@ -13687,11 +13715,33 @@ components:
         properties:
           decisionId:
             type: string
+    CostWarning:
+      type: object
+      description: "Maliyet tahmininin uyarısı. `manual_allocation_too_small`: gelen sayısı elle seçilen kombinasyonun kapasitesini aştı, yeni öneri gösteriliyor (GRP-09 AC2). `manual_allocation_unavailable`: elle seçilen ünite tesiste artık yok ya da o tarihlerde kapalı. `capacity_insufficient`: tesisin açık ünitelerinin kapasitesi gelen sayısına yetmiyor. `no_going`: \"Geliyorum\" diyen yok. `no_plan`: hesaplanacak plan seçeneği yok. `dates_unknown`: tarih yok. `place_unlisted`: tesis artık listelenmiyor (GRP-08 AC3)."
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - manual_allocation_too_small
+            - manual_allocation_unavailable
+            - capacity_insufficient
+            - no_going
+            - no_plan
+            - dates_unknown
+            - place_unlisted
+        message:
+          type: string
+          maxLength: 200
+      additionalProperties: false
     AllocationInput:
       type: object
-      description: "`manual` modda `unitAllocation` zorunlu; üniteler ve deneyimler karardaki ya da aday tesise ait olmalı (AZ-04). `version` = `CostEstimate.allocationVersion`. Manuel kalemler ayrı uçlardadır (`/cost-estimate/manual-items`)."
+      description: "`manual` modda `unitAllocation` zorunlu, diğer kiplerde gönderilmez (422 `invariant`); üniteler ve deneyimler karardaki ya da aday tesise ait olmalı (AZ-04). Bir ünite bir kez; `count` tesisteki ünite sayısını, `nights` planın gece sayısını aşmaz. `version` = `CostEstimate.allocationVersion`. Manuel kalemler ayrı uçlardadır (`/cost-estimate/manual-items`)."
       required: [mode, version]
       properties:
+        planOptionId:
+          $ref: "#/components/schemas/Uuid"
+          description: "Aday plan seçeneği (karar yokken elle kombinasyon ve aktivite sayısı için zorunlu). Plan kilitliyse verilmez ya da karardaki seçenektir."
         mode:
           type: string
           enum: [cheapest, fewest_units, manual]

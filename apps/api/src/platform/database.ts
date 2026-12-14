@@ -706,6 +706,32 @@ export interface Database {
     superseded_by_member_id: ColumnType<string | null, never, string>;
     supersede_reason: ColumnType<string | null, never, string>;
   };
+  /** Manuel maliyet kalemi (GRP-09 AC4). Yumuşak silinir; sürüm birer artar (0025 tetikleyicisi, sunucu zamanı). */
+  'trips.cost_manual_item': {
+    id: string;
+    trip_id: string;
+    label: string;
+    /** int8: pg string döner. */
+    amount_kurus: ColumnType<string, number, number>;
+    scope: 'shared' | 'per_participant';
+    participant_count: number | null;
+    created_by_member_id: string;
+    created_at: Generated<Date>;
+    updated_at: Generated<Date>;
+    deleted_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    version: ColumnType<number, never, number>;
+  };
+  /** Planın maliyet ayarı (GRP-09 AC2, AC3): tek satır; ilk kayıt sürüm 2 (0025). */
+  'trips.cost_allocation': {
+    trip_id: string;
+    mode: 'cheapest' | 'fewest_units' | 'manual';
+    plan_option_id: string | null;
+    unit_allocation: Jsonb;
+    activity_participants: Jsonb;
+    set_by_member_id: string;
+    updated_at: Generated<Date>;
+    version: ColumnType<number, never, number>;
+  };
   'trips.vote': {
     option_id: string;
     member_id: string;

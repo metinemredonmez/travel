@@ -481,6 +481,34 @@ const APP_API_PRIVILEGES = [
   'trips.trip_decision(superseded_by_member_id):UPDATE',
   'trips.trip_decision(supersede_reason):UPDATE',
   'trips.trip_decision:SELECT',
+  // Maliyet girdileri (GRP-09): kalem yumuşak silinir; ayar satırı plan başına tek.
+  'trips.cost_manual_item(id):INSERT',
+  'trips.cost_manual_item(trip_id):INSERT',
+  'trips.cost_manual_item(label):INSERT',
+  'trips.cost_manual_item(amount_kurus):INSERT',
+  'trips.cost_manual_item(scope):INSERT',
+  'trips.cost_manual_item(participant_count):INSERT',
+  'trips.cost_manual_item(created_by_member_id):INSERT',
+  'trips.cost_manual_item(label):UPDATE',
+  'trips.cost_manual_item(amount_kurus):UPDATE',
+  'trips.cost_manual_item(scope):UPDATE',
+  'trips.cost_manual_item(participant_count):UPDATE',
+  'trips.cost_manual_item(deleted_at):UPDATE',
+  'trips.cost_manual_item(version):UPDATE',
+  'trips.cost_manual_item:SELECT',
+  'trips.cost_allocation(trip_id):INSERT',
+  'trips.cost_allocation(mode):INSERT',
+  'trips.cost_allocation(plan_option_id):INSERT',
+  'trips.cost_allocation(unit_allocation):INSERT',
+  'trips.cost_allocation(activity_participants):INSERT',
+  'trips.cost_allocation(set_by_member_id):INSERT',
+  'trips.cost_allocation(mode):UPDATE',
+  'trips.cost_allocation(plan_option_id):UPDATE',
+  'trips.cost_allocation(unit_allocation):UPDATE',
+  'trips.cost_allocation(activity_participants):UPDATE',
+  'trips.cost_allocation(set_by_member_id):UPDATE',
+  'trips.cost_allocation(version):UPDATE',
+  'trips.cost_allocation:SELECT',
   'trips.v_member_constraint_peer:SELECT',
   'trips.v_member_constraint_self:SELECT',
 ];
@@ -2153,6 +2181,128 @@ test('karar (GRP-08): seçenekler aynı plandan ve doğru türde; tek güncel ka
   } finally {
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${t.trip}', '${other.trip}')`);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`);
+  }
+});
+
+test('maliyet girdileri (GRP-09): yazma yalnız organizatörlerden; kalem sürümü birer, silme kesin, en çok 20 (eşzamanlıda da); ayar tek satır, sürüm 2 ile başlar; elle kombinasyon plan seçeneğiyle', async () => {
+  await seed();
+  const a = await newUser('cost-a');
+  const b = await newUser('cost-b');
+  const outsider = await newUser('cost-c');
+  const t = await ownerTrip(a, 'planning');
+  const o = await decisionOptions(t.trip, t.member);
+  const [mm] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const member = mm?.id ?? '';
+  const item = (by: string, scope = "'shared', NULL") =>
+    `INSERT INTO trips.cost_manual_item (trip_id, label, amount_kurus, scope, participant_count, created_by_member_id)
+     VALUES ('${t.trip}', 'Yakıt', 240000, ${scope}, '${by}') RETURNING id`;
+  const alloc = (by: string, cols = "'cheapest', NULL, NULL") =>
+    `INSERT INTO trips.cost_allocation (trip_id, mode, plan_option_id, unit_allocation, set_by_member_id)
+     VALUES ('${t.trip}', ${cols}, '${by}') RETURNING version`;
+  try {
+    // Kalem kısıtları: kapsam ve kişi sayısı birlikte; tutar ve ad sınırları.
+    for (const [sqlText, constraint] of [
+      [item(t.member, "'per_participant', NULL"), 'cost_manual_item_scope_ck'],
+      [item(t.member, "'shared', 2"), 'cost_manual_item_scope_ck'],
+      [item(t.member, "'per_participant', 31"), 'cost_manual_item_scope_ck'],
+      [item(t.member).replace('240000', '0'), 'cost_manual_item_amount_ck'],
+      [item(t.member).replace("'Yakıt'", "''"), 'cost_manual_item_label_ck'],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, sqlText), violates(constraint), constraint);
+    }
+
+    // Üye yazamaz, okur; organizatör yazar; plana üye olmayan görmez; api fiziksel silemez.
+    await assert.rejects(asTripUser(b, null, (c) => c.query(item(member))), /row-level security/);
+    const [created] = await asTripUser(a, null, async (c) => (await c.query<{ id: string }>(item(t.member))).rows);
+    const id = created?.id ?? '';
+    assert.equal((await asTripUser(b, null, (c) => c.query(`SELECT id FROM trips.cost_manual_item WHERE id = '${id}'`))).rowCount, 1);
+    assert.equal((await asTripUser(outsider, null, (c) => c.query(`SELECT id FROM trips.cost_manual_item WHERE id = '${id}'`))).rowCount, 0);
+    const byMember = await asTripUser(b, null, (c) => c.query(`UPDATE trips.cost_manual_item SET amount_kurus = 1, version = version + 1 WHERE id = '${id}'`));
+    assert.equal(byMember.rowCount, 0, 'üye kalemi düzenleyemez');
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM trips.cost_manual_item WHERE id = '${id}'`)), /permission denied/);
+
+    // Sürüm birer; kimlik değişmez; silme zamanı sunucudan ve kesin.
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.cost_manual_item SET amount_kurus = 1, version = version + 2 WHERE id = '${id}'`),
+      violates('cost_manual_item_version_step_ck'),
+    );
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.cost_manual_item SET created_by_member_id = '${member}', version = version + 1 WHERE id = '${id}'`),
+      violates('cost_manual_item_immutable_ck'),
+    );
+    await asTripUser(a, null, (c) => c.query(`UPDATE trips.cost_manual_item SET deleted_at = '2000-01-01', version = version + 1 WHERE id = '${id}'`));
+    const [gone] = await query<{ deleted_at: Date; version: number }>(migratorUrl, `SELECT deleted_at, version FROM trips.cost_manual_item WHERE id = '${id}'`);
+    assert.ok(gone && gone.deleted_at.getFullYear() > 2000 && gone.version === 2, 'silme zamanı sunucudan');
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.cost_manual_item SET deleted_at = NULL, version = version + 1 WHERE id = '${id}'`),
+      violates('cost_manual_item_deleted_ck'),
+    );
+
+    // En çok 20 etkin kalem (silinen sayılmaz); eşzamanlı iki eklemenin ikincisi sınırda kalır.
+    for (let i = 0; i < 19; i++) await query(migratorUrl, item(t.member));
+    const c1 = new pg.Client({ connectionString: migratorUrl });
+    const c2 = new pg.Client({ connectionString: migratorUrl });
+    await c1.connect();
+    await c2.connect();
+    try {
+      await c1.query('BEGIN');
+      await c2.query('BEGIN');
+      await c1.query(item(t.member));
+      const second = c2.query(item(t.member));
+      await new Promise((r) => setTimeout(r, 200));
+      await c1.query('COMMIT');
+      await assert.rejects(second, violates('cost_manual_item_limit_ck'));
+      await c2.query('ROLLBACK');
+    } finally {
+      await c1.end();
+      await c2.end();
+    }
+
+    // Ayar: elle kombinasyon plan seçeneği ve üniteleriyle birlikte; seçenek tarih seçeneği olamaz.
+    for (const [cols, constraint] of [
+      [`'manual', '${o.plan}', NULL`, 'cost_allocation_manual_ck'],
+      [`'cheapest', '${o.plan}', NULL`, 'cost_allocation_manual_ck'],
+      ["'manual', NULL, '[{\"unitId\":\"u\",\"count\":1,\"nights\":1}]'", 'cost_allocation_manual_ck'],
+      [`'manual', '${o.plan}', '[]'`, 'cost_allocation_units_ck'],
+      [`'manual', '${o.date}', '[{"unitId":"u","count":1,"nights":1}]'`, 'cost_allocation_option_type_fk'],
+      ["'en_ucuz', NULL, NULL", 'cost_allocation_mode_ck'],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, alloc(t.member, cols)), violates(constraint), constraint);
+    }
+    await assert.rejects(
+      query(migratorUrl, `INSERT INTO trips.cost_allocation (trip_id, mode, set_by_member_id, version) VALUES ('${t.trip}', 'cheapest', '${t.member}', 1)`),
+      violates('cost_allocation_version_step_ck'),
+    );
+    await assert.rejects(asTripUser(b, null, (c) => c.query(alloc(member))), /row-level security/);
+    const [first] = await asTripUser(a, null, async (c) => (await c.query<{ version: number }>(alloc(t.member))).rows);
+    assert.equal(first?.version, 2, 'ilk kayıt sürüm 2');
+    await assert.rejects(query(migratorUrl, alloc(t.member)), violates('cost_allocation_pk'));
+    assert.equal((await asTripUser(b, null, (c) => c.query(`SELECT 1 FROM trips.cost_allocation WHERE trip_id = '${t.trip}'`))).rowCount, 1);
+    assert.equal((await asTripUser(outsider, null, (c) => c.query(`SELECT 1 FROM trips.cost_allocation WHERE trip_id = '${t.trip}'`))).rowCount, 0);
+    const memberSet = await asTripUser(b, null, (c) =>
+      c.query(`UPDATE trips.cost_allocation SET mode = 'fewest_units', set_by_member_id = '${member}', version = version + 1 WHERE trip_id = '${t.trip}'`),
+    );
+    assert.equal(memberSet.rowCount, 0, 'üye ayarı değiştiremez');
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.cost_allocation SET mode = 'fewest_units', version = version + 2 WHERE trip_id = '${t.trip}'`),
+      violates('cost_allocation_version_step_ck'),
+    );
+    const [manual] = await asTripUser(a, null, async (c) =>
+      (
+        await c.query<{ version: number }>(
+          `UPDATE trips.cost_allocation SET mode = 'manual', plan_option_id = '${o.plan}',
+             unit_allocation = '[{"unitId":"u","count":1,"nights":1}]', set_by_member_id = '${t.member}', version = version + 1
+           WHERE trip_id = '${t.trip}' RETURNING version`,
+        )
+      ).rows,
+    );
+    assert.equal(manual?.version, 3);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM trips.cost_allocation WHERE trip_id = '${t.trip}'`)), /permission denied/);
+  } finally {
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
   }
 });
 

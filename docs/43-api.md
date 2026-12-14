@@ -1352,6 +1352,41 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **[HUKUK-UZMAN]** Kapalı bir gruba yayından kalkmış tesisin adını ve ilçesini göstermek "tanıtım" sayılır mı (PRD GRP-08 AC3)? Belgesi düşen konaklama tesisi için bu özetin de gizlenmesi gerekir mi?
 - Organizatör bildirimi yalnız organizatöre mi, ortak organizatörlere de mi gitmeli?
 
+**Uygulama notu (14.12.2026, GRP-09 birinci parça, AC1–AC6):** Kişi başı maliyetin güncel görünümü uygulandı: `getCostEstimate` (`GET /v1/trips/{tripId}/cost-estimate`), `putCostAllocation`, `createCostManualItem`, `updateCostManualItem`, `deleteCostManualItem`. Tutar her okumada hesaplanır; RSVP, kombinasyon ya da kalem değişince ayrı bir hesap işi yoktur (GRP-04 AC2). Kod: `apps/api/src/modules/trips/cost-estimate.ts` (hedef, kurallar, toplamlar), `cost-estimate.controller.ts`, `apps/api/src/modules/radar/cost-quotes.ts` (`RadarCostQuotes`: motorun `allocate`, `unitStayPrice`, `experiencePrice` ve açıklık kurallarıyla teklif). Veritabanı: migration `0025_cost_inputs.sql` (`trips.cost_manual_item`, `trips.cost_allocation`). Karar anı görüntüsü (`basis=decision`, AC7) ikinci parçada; şimdilik 409 `invalid-state` döner. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (grup planlama, masraf); yeni kıyas gerekmedi.
+
+**Doğrulanmış (testle):**
+
+- Hedef: karar varsa karardaki plan seçeneği; yoksa `?planOptionId=` ile seçilen açık plan seçeneği ve planlama tarihleri (öndeki tarih seçeneği ya da plan penceresi). Hedef yoksa yalnız manuel kalemler döner, uyarı `no_plan`; kilitli planda başka seçenek istemek 422 `#/query/planOptionId invariant`.
+- N "Geliyorum" diyenlerdir; "Belki"ler varsa `withMaybe` N + belki ile yeniden hesaplanır (kombinasyon ve varsayılan aktivite katılımı dahil) (AC1).
+- Kombinasyon motorun iki önerisidir: en ucuz ve en az ünite (AC2). Fiyatı gizli (100 günden eski) ünite toplamı bilinmeyen yapar; o zaman kişi başı alanlar null olur, 0 gösterilmez.
+- Organizatör kombinasyonu elle seçer: üniteler tesisin açık ünitelerinden, adet stoktan, gece plan gecesinden çok olamaz; kapasite gelenlere yetmeli. Sonradan N artıp elle seçim yetmezse öneri kullanılır ve `manual_allocation_too_small` uyarısı döner; ayar silinmez. Elle seçim yalnız seçildiği plan seçeneğinde geçerlidir.
+- Ortak pay = (konaklama + ortak manuel kalemler) / N. Evcil hayvan ücreti ve aktivite kişiye özeldir; `perPerson…` tüm bileşenlerin N'ye bölümüdür, `total` tüm bileşenlerin toplamıdır (AC3). Aktivite katılımcı sayısını organizatör girer, varsayılan N; 0 girilirse aktivite tutara girmez.
+- Alt sınır aşağı, üst sınır yukarı yuvarlanır; tutarlar kuruş tam sayıdır (AC5). Sabit uyarı her yanıtta `notice` alanında (AC6).
+- Manuel kalem yalnız organizatör ve ortak organizatörden; "tahmini" işaretlidir ve masraf defterine geçmez (AC4). Ekleme `Idempotency-Key` ister; düzenleme ve silme sürümlüdür (409 `version-conflict`). `per_participant` kalem kişi sayısı ister, `shared` kalem istemez. Silme yumuşaktır ve kesindir. Bir planda en çok 20 etkin kalem; eşzamanlı eklemede de sınır tutar (veritabanı tetikleyicisi).
+- Üye, misafir ve plan dışı kişi yazamaz; plan dışı kişi okuyamaz (RLS ve rol kapısı).
+- Testler: `apps/api/test/cost-estimate.int.test.ts`, `packages/db/test/migrations.int.test.ts` ("maliyet girdileri (GRP-09)" testi ve yetki envanteri).
+
+**Varsayım (GRP-09 birinci parça):**
+
+- 41'deki `cost_activity_participant` ve `cost_allocation_override` tabloları tek satırlık `trips.cost_allocation`'da birleşti; tek sürüm (`allocationVersion`) iki ayarı birlikte korur. Satır yoksa sürüm 1 sayılır, ilk yazma 2'dir.
+- Karardan önce hedef istemcinin seçtiği seçenektir; sunucu öndeki seçeneği kendiliğinden seçmez.
+- Evcil hayvan ücreti tesisin `pet_fee_basis` değerine göre hesaplanır (gece başı, konaklama başı ya da grup başı); hayvan sayısı gelenlerin bildirdiği toplamdır. Ücret kişiye özel olduğu için ortak paya girmez.
+- Aktivite: aktivite tesisinde ilk deneyim varsayılan olarak bütün gelenlerle hesaplanır; diğer tesislerde yalnız organizatörün sayı girdiği deneyimler hesaba girer.
+- `per_participant` kalemde kişi sayısı en çok 30 (spec sınırı; 41'de 50 yazıyordu).
+- Konaklama türü tercihi (AC2'deki "kısıtlardaki türler") henüz kombinasyonu süzmüyor; seçilen planın tesisindeki bütün açık üniteler kullanılır.
+
+**Öneri (GRP-09 birinci parça):**
+
+- İkinci parça: kilitte `trips.cost_estimate` anlık görüntüsü, `basis=decision` ve karar sonrası iki görünümün farkı (AC7).
+- Koltuk özeti (GRP-05 notu) `Trip`'e sunucu alanı olarak ayrı bir küçük dilimde eklensin; bu dilimde yapılmadı.
+- İstemci kişiye özel kalemleri "ortak pay"ın altında ayrı satırda göstersin; `components[].kind` bunu ayırır.
+
+**Açık soru (GRP-09 birinci parça):**
+
+- **[HUKUK-UZMAN]** Tek bir "kişi başı toplam" göstermek fiyat bilgisi verme ya da paket tur fiyatı ilanı sayılır mı? Rezervasyon tesiste yapılır ve tutar tahminidir (J-28, İL-04, risk HUK-05). Gerekirse `perPerson…` ve `total` istemcide gizlenir; bileşen dökümü kalır.
+- Konaklama türü tercihi kombinasyonu süzmeli mi (AC2)? Süzerse hangi kaynak geçerli: planın ünite tipleri mi, üyelerin kısıtları mı?
+- "Belki" senaryosunda kişiye özel kalemler de N + belki ile mi bölünmeli? Şimdilik `withMaybe` tüm bileşenleri böler.
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.
@@ -2699,25 +2734,25 @@ Yanıt `201 Created`:
 #### 13.5 Kişi başı maliyet tahmini (`basis=live`)
 
 ```http
-GET /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/cost-estimate?basis=live HTTP/1.1
+GET /v1/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/cost-estimate?basis=live&planOptionId=01938a40-4444-7aaa-8bbb-000000000034 HTTP/1.1
 Host: <alan>
 ```
 
 **Hesap** (GRP-09 AC3; manuel kalemde `amountKurus` her zaman toplamdır, PRD Ek A.2):
 
-| Bileşen | Toplam (kuruş) |
-| --- | --- |
-| 3 × 4 kişilik bungalov, 1 gece | 1.200.000–1.350.000 |
-| Evcil hayvan ücreti | 50.000 |
-| Yakıt (manuel, `shared`) | 240.000 |
-| **Ortak toplam** | **1.490.000–1.640.000** |
+| Bileşen | Toplam (kuruş) | Pay |
+| --- | --- | --- |
+| 3 × 4 kişilik bungalov, 1 gece | 1.200.000–1.350.000 | ortak |
+| Yakıt (manuel, `shared`) | 240.000 | ortak |
+| **Ortak toplam** | **1.440.000–1.590.000** | |
+| Evcil hayvan ücreti (1 hayvan, 1 gece) | 50.000 | kişiye özel (hayvan sahibi) |
+| Kano turu, 4 katılımcı | 240.000–300.000 | kişiye özel (katılanlar) |
+| **Tüm bileşenler (`total`)** | **1.730.000–1.940.000** | |
 
-- **Ortak kişi başı** = ortak toplam / 6 (gelen sayısı) = 248.333–273.334 kuruş (alt sınır aşağı, üst sınır yukarı yuvarlanır).
-- **Kano turu** 4 katılımcı için toplam 240.000–300.000 kuruş.
-- **Tüm bileşenlerin kişi başı ortalaması** = (1.490.000 + 240.000) / 6 ile (1.640.000 + 300.000) / 6 = 288.333–323.334 kuruş.
-- **"Belki" diyen 2 kişi de gelirse** (N = 8) yalnız ortak kişi başı payı 1.490.000 / 8 ile 1.640.000 / 8 = 186.250–205.000 kuruş olur.
-
-  Not: Spec örneğindeki `withMaybe` değeri (216.250–242.500) tüm bileşenleri içerir: (1.490.000 + 240.000) / 8 ile (1.640.000 + 300.000) / 8.
+- **Ortak kişi başı** = ortak toplam / 6 (gelen sayısı) = 240.000–265.000 kuruş. Alt sınır aşağı, üst sınır yukarı yuvarlanır.
+- **Evcil hayvan ücreti ortak paya girmez** (PRD GRP-09 AC3; J-05 kapandı). Yalnız hayvan sahibinin payıdır.
+- **Tüm bileşenlerin kişi başı ortalaması** (`perPerson…`) = 1.730.000 / 6 ile 1.940.000 / 6 = 288.333–323.334 kuruş.
+- **"Belki" diyen 2 kişi de gelirse** (N = 8), `withMaybe` tüm bileşenleri 8'e böler: 216.250–242.500 kuruş. Kombinasyon 8 kişi için yeniden seçilir; aktivite katılımcısı girilmediyse 8 kişi sayılır.
 
 ```json
 {
@@ -2759,8 +2794,8 @@ Host: <alan>
       "count": 4
     }
   ],
-  "sharedPerPersonMinKurus": 248333,
-  "sharedPerPersonMaxKurus": 273334,
+  "sharedPerPersonMinKurus": 240000,
+  "sharedPerPersonMaxKurus": 265000,
   "perPersonMinKurus": 288333,
   "perPersonMaxKurus": 323334,
   "computedAt": "2026-12-11T09:30:00Z",
@@ -2815,14 +2850,14 @@ Host: <alan>
     },
     {
       "kind": "pet_fee",
-      "label": "Evcil hayvan ücreti (1 köpek)",
+      "label": "Evcil hayvan ücreti (1 hayvan)",
       "subjectId": null,
       "range": {
         "minKurus": 50000,
         "maxKurus": 50000,
         "currency": "TRY"
       },
-      "basis": "per_group",
+      "basis": "total",
       "observedAt": "2026-11-20T10:00:00Z",
       "source": "phone",
       "freshness": "fresh"
@@ -2844,7 +2879,7 @@ Host: <alan>
     {
       "kind": "manual",
       "label": "Yakıt (tahmini)",
-      "subjectId": null,
+      "subjectId": "01938a44-5555-7aaa-8bbb-000000000001",
       "range": {
         "minKurus": 240000,
         "maxKurus": 240000,
@@ -2857,7 +2892,14 @@ Host: <alan>
     }
   ],
   "allocationVersion": 3,
-  "notice": "Tahmini tutardır; fiyatı tesisle teyit edin."
+  "notice": "Tahmini tutardır; fiyatı tesisle teyit edin.",
+  "planOptionId": "01938a40-4444-7aaa-8bbb-000000000034",
+  "total": {
+    "minKurus": 1730000,
+    "maxKurus": 1940000,
+    "currency": "TRY"
+  },
+  "warnings": []
 }
 ```
 

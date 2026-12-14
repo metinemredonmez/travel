@@ -237,6 +237,17 @@ GRANT INSERT (id, trip_id, decision_no, date_option_id, plan_option_id, start_da
               decided_by_member_id, differs_from_winner, reason)
   ON trips.trip_decision TO app_api;
 GRANT UPDATE (superseded_at, superseded_by_member_id, supersede_reason) ON trips.trip_decision TO app_api;
+-- Maliyet girdileri (GRP-09): satır kapsamı politikalarda (yazma yalnız organizatörler). Kalem silinmez, yumuşak
+-- silinir; ayar satırı plan başına tek.
+GRANT SELECT ON trips.cost_manual_item TO app_api;
+GRANT INSERT (id, trip_id, label, amount_kurus, scope, participant_count, created_by_member_id)
+  ON trips.cost_manual_item TO app_api;
+GRANT UPDATE (label, amount_kurus, scope, participant_count, deleted_at, version) ON trips.cost_manual_item TO app_api;
+GRANT SELECT ON trips.cost_allocation TO app_api;
+GRANT INSERT (trip_id, mode, plan_option_id, unit_allocation, activity_participants, set_by_member_id)
+  ON trips.cost_allocation TO app_api;
+GRANT UPDATE (mode, plan_option_id, unit_allocation, activity_participants, set_by_member_id, version)
+  ON trips.cost_allocation TO app_api;
 -- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.
 GRANT SELECT (id, trip_id, created_by_member_id, created_at, expires_at, max_uses, use_count, revoked_at,
               revoked_by_member_id)
