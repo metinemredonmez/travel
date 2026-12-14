@@ -1,4 +1,4 @@
-// Tarih oylaması ve oylar (GRP-06 AC1–AC5; GRP-07 AC3 oy biçimi; PRD §6.2; 43-openapi createPoll, listPolls,
+// Tarih ve plan oylaması, oylar (GRP-06 AC1–AC5; GRP-07 AC1–AC3, AC5; PRD §6.2; 43-openapi createPoll, listPolls,
 // updatePoll, addPollOption, putMyVotes; AZ-01, AZ-04, BUS-01, BUS-02, API-02, INP-01).
 // - Karar sırası (43-api §5): plan kapsamı (404) → rol ve durum kapısı (403, 409) → nesne (oylama yok 404, kapalı
 //   409) → gövde (422). Seçenek eklemede üye ve misafir yalnız plan ayarı açıksa (`membersCanAddOptions`).
@@ -7,6 +7,10 @@
 // - Son tarihi geçmiş açık oylama, worker kapatana kadar da kapalı gösterilir ve oy almaz (veritabanı da reddeder).
 // - Oy PUT'u tam yerine koymadır: oylama satırı kilitlenir, üyenin bu oylamadaki oyları silinip yeniden yazılır; aynı
 //   üyenin iki cihazdan eşzamanlı isteği sırayla işlenir (BUS-02).
+// - Plan seçeneği (GRP-07): Radar planından (isteyenin okuyabildiği arama; AZ-04) ya da yayındaki tesisten. Kart
+//   radar modülünde grubun katılımcılarıyla hesaplanır (RadarPollCards); çelişkiler kartla birlikte `plan_snapshot`
+//   içinde `warnings` anahtarıyla saklanır. Kart, oylama kilidi alınmadan hesaplanır; kilit yalnız yazmada tutulur ve
+//   oylamanın durumu kilitten sonra yeniden denetlenir. Sınır ve aynı tesis yarışını veritabanı da keser.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
@@ -18,6 +22,7 @@ import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
+import { type PlaceMember, type PollCardInput, RadarPollCards } from '../radar/index.js';
 import { checkGate } from './policy.js';
 import {
   closesAtError,
@@ -27,6 +32,7 @@ import {
   dateVoteErrors,
   istanbulDate,
   MAX_DATE_OPTIONS,
+  MAX_PLAN_OPTIONS,
   planVoteErrors,
   rankDateResults,
   rankPlanResults,
@@ -71,6 +77,35 @@ interface VoteRow {
   plan_rank: number | null;
 }
 
+/** Saklanan kart: 43-openapi PlanSnapshot ve kart hesaplanırkenki çelişkiler (GRP-07 AC5). */
+type StoredSnapshot = Schemas['PlanSnapshot'] & { warnings?: Schemas['PollOptionWarning'][] };
+
+/** Kartın grup bağlamı: katılımcılar, tarihler ve kişi sayısı (tesis kimliği hariç). */
+type CardContext = Omit<PollCardInput, 'placeId'>;
+
+interface ParticipantRow {
+  rsvp: string;
+  pets_count: number;
+  pets_size: 'small' | 'medium' | 'large' | null;
+  /** int8: ondalık metin. */
+  origin_cell_id: string | null;
+  district_id: string | null;
+  max_drive_minutes: number | null;
+  /** int8: ondalık metin. */
+  budget_pp_max_kurus: string | null;
+  budget_mode: 'strict' | 'flexible' | null;
+  required_tags: string[];
+}
+
+/** Seçenek girdisinin üç biçimi (43-openapi PollOptionInput; gövde şeması biçimi zaten denetler). */
+interface OptionInput {
+  startDate?: string;
+  endDate?: string;
+  searchId?: string;
+  planId?: string;
+  placeId?: string;
+}
+
 /** Grup radarının varsayılan penceresi (GRP-05 AC5): öndeki tarih seçeneği. */
 export interface LeadingDateOption {
   optionId: string;
@@ -92,7 +127,14 @@ function effectiveStatus(p: PollRow, now: number): 'open' | 'closed' {
 }
 
 function optionView(o: OptionRow): PollOption {
-  const snapshot = (o.plan_snapshot ?? null) as Schemas['PlanSnapshot'] | null;
+  const stored = (o.plan_snapshot ?? null) as StoredSnapshot | null;
+  let snapshot: Schemas['PlanSnapshot'] | null = null;
+  let warnings: Schemas['PollOptionWarning'][] = [];
+  if (stored !== null) {
+    const { warnings: saved, ...rest } = stored;
+    snapshot = rest;
+    warnings = saved ?? [];
+  }
   return {
     id: o.id,
     label: o.poll_type === 'date' ? dateLabel(o.start_date ?? '', o.end_date ?? '') : (snapshot?.placeName ?? 'Plan'),
@@ -100,6 +142,7 @@ function optionView(o: OptionRow): PollOption {
     endDate: o.end_date,
     planSnapshot: snapshot,
     infoChanged: o.info_changed_at !== null,
+    warnings,
     addedByMemberId: o.added_by_member_id,
     createdAt: o.created_at.toISOString(),
   };
@@ -211,12 +254,107 @@ export async function leadingDateOption(trx: Trx, tripId: string): Promise<Leadi
   return null;
 }
 
+/**
+ * Planın tarihleri (GRP-05 AC5, GRP-07 AC2): öndeki tarih seçeneği; yoksa planın tarih aralığı (`date_window` üst
+ * sınırı hariç); ikisi de yoksa null.
+ */
+export async function planningDates(trx: Trx, tripId: string): Promise<{ startDate: string; endDate: string } | null> {
+  const leading = await leadingDateOption(trx, tripId);
+  if (leading) return { startDate: leading.startDate, endDate: leading.endDate };
+  const row = await trx
+    .selectFrom('trips.trip')
+    .select([sql<string>`lower(date_window)::text`.as('startDate'), sql<string>`(upper(date_window) - 1)::text`.as('endDate')])
+    .where('id', '=', tripId)
+    .where('date_window', 'is not', null)
+    .executeTakeFirst();
+  return row ?? null;
+}
+
+/**
+ * Kartın grup bağlamı (GRP-07 AC2, AC5). Katılımcılar `trips.group_radar_members` ile (Geliyorum ya da Belki ve her
+ * zaman organizatör); kısıt değerleri yalnız motora gider. Kişi sayısı "Geliyorum" diyenlerdir (GRP-09 AC1); kimse
+ * yoksa katılımcı sayısı (Varsayım). Yalnız sıkı bütçe sert kısıttır (GRP-05 AC7).
+ */
+async function cardContext(trx: Trx, tripId: string): Promise<CardContext> {
+  const { rows } = await sql<ParticipantRow>`
+    SELECT rsvp, pets_count, pets_size, origin_cell_id::text AS origin_cell_id, district_id, max_drive_minutes,
+           budget_pp_max_kurus::text AS budget_pp_max_kurus, budget_mode, required_tags
+      FROM trips.group_radar_members(${tripId}::uuid)`.execute(trx);
+  const members: PlaceMember[] = rows.map((r) => ({
+    origin: r.origin_cell_id === null ? null : { cellStored: r.origin_cell_id, districtId: r.district_id },
+    maxDriveMinutes: r.max_drive_minutes,
+    pets: { count: r.pets_count, size: r.pets_count > 0 ? r.pets_size : null },
+    requiredTags: r.required_tags,
+    strictBudgetKurus: r.budget_mode === 'strict' && r.budget_pp_max_kurus !== null ? Number(r.budget_pp_max_kurus) : null,
+  }));
+  const going = rows.filter((r) => r.rsvp === 'going').length;
+  return { members, dates: await planningDates(trx, tripId), headcount: Math.max(1, going > 0 ? going : rows.length) };
+}
+
+interface NewOptionRow {
+  poll_id: string;
+  trip_id: string;
+  poll_type: 'date' | 'plan';
+  start_date: string | null;
+  end_date: string | null;
+  place_id: string | null;
+  plan_snapshot: string | null;
+  snapshot_taken_at: Date | null;
+  source_plan_suggestion_id: string | null;
+  added_by_member_id: string;
+}
+
+function dateRow(pollId: string, tripId: string, memberId: string, startDate: string, endDate: string): NewOptionRow {
+  return {
+    poll_id: pollId,
+    trip_id: tripId,
+    poll_type: 'date',
+    start_date: startDate,
+    end_date: endDate,
+    place_id: null,
+    plan_snapshot: null,
+    snapshot_taken_at: null,
+    source_plan_suggestion_id: null,
+    added_by_member_id: memberId,
+  };
+}
+
+function isPlaceInput(o: OptionInput): boolean {
+  return (o.searchId !== undefined && o.planId !== undefined) || o.placeId !== undefined;
+}
+
+function openPollProblem(type: 'date' | 'plan'): ProblemException {
+  return new ProblemException(
+    Problems.invalidState(
+      type === 'date'
+        ? 'Planda açık bir tarih oylaması var; yeni seçenekleri ona ekleyin ya da önce kapatın.'
+        : 'Planda açık bir plan oylaması var; yeni seçenekleri ona ekleyin ya da önce kapatın.',
+    ),
+  );
+}
+
+function optionLimitProblem(type: 'date' | 'plan'): ProblemException {
+  return new ProblemException(
+    type === 'date'
+      ? Problems.resourceLimitReached('poll_options', `Bir tarih oylamasında en çok ${MAX_DATE_OPTIONS} seçenek olabilir.`)
+      : Problems.resourceLimitReached('poll_options', `Bir plan oylamasında en çok ${MAX_PLAN_OPTIONS} seçenek olabilir.`),
+  );
+}
+
+interface ResolvedPlace {
+  placeId: string;
+  /** Radar planından geldiyse plan önerisinin kimliği (`source_plan_suggestion_id`). */
+  planId: string | null;
+  pointer: string;
+}
+
 @Injectable()
 export class TripPolls {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     private readonly idempotency: Idempotency,
     private readonly outbox: Outbox,
+    private readonly cards: RadarPollCards,
   ) {}
 
   /** listPolls: planın bütün oylamaları; anonim oylamada yalnız toplamlar ve kendi oyu (AC5). */
@@ -228,7 +366,7 @@ export class TripPolls {
     });
   }
 
-  /** createPoll (AC1, AC4, AC5): bu dilimde tarih oylaması; plan oylaması seçenekleriyle GRP-07'de. */
+  /** createPoll (GRP-06 AC1, AC4, AC5; GRP-07 AC1): tarih oylaması tarih aralıklarıyla, plan oylaması plan ve tesislerle. */
   async create(
     principal: Principal,
     tripId: string,
@@ -239,66 +377,77 @@ export class TripPolls {
       const gate = checkGate('createPoll', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
       const now = Date.now();
-      if (input.type !== 'date') {
-        throw fail([{ pointer: '/type', code: 'unsupported_combination', detail: 'Plan oylaması henüz açılamıyor; tarih oylaması açın.' }]);
-      }
-      const options = (input.options ?? []) as { startDate?: string; endDate?: string }[];
+      const options = (input.options ?? []) as OptionInput[];
       const errors: FieldError[] = [];
       const closesError = closesAtError(input.closesAt, now);
       if (closesError) errors.push(closesError);
-      if (options.length === 0) errors.push({ pointer: '/options', code: 'min', detail: 'En az bir tarih seçeneği ekleyin.' });
-      const today = istanbulDate(now);
-      const seen = new Set<string>();
-      options.forEach((o, i) => {
-        if (o.startDate === undefined || o.endDate === undefined) {
-          errors.push({ pointer: `/options/${i}`, code: 'unsupported_combination', detail: 'Tarih oylamasına yalnız tarih aralığı eklenir.' });
-          return;
-        }
-        const own = dateOptionErrors({ startDate: o.startDate, endDate: o.endDate }, today, `/options/${i}`);
-        errors.push(...own);
-        const key = `${o.startDate}/${o.endDate}`;
-        if (own.length === 0 && seen.has(key)) errors.push({ pointer: `/options/${i}`, code: 'invariant', detail: 'Aynı tarih aralığı iki kez eklenemez.' });
-        seen.add(key);
-      });
-      if (errors.length > 0) throw fail(errors);
-      const open = await trx
-        .selectFrom('trips.poll')
-        .select('id')
-        .where('trip_id', '=', tripId)
-        .where('type', '=', 'date')
-        .where('status', '=', 'open')
-        .executeTakeFirst();
-      if (open) throw new ProblemException(Problems.invalidState('Planda açık bir tarih oylaması var; yeni seçenekleri ona ekleyin ya da önce kapatın.'));
       const pollId = uuidv7(now);
+      let rows: NewOptionRow[];
+      if (input.type === 'date') {
+        if (options.length === 0) errors.push({ pointer: '/options', code: 'min', detail: 'En az bir tarih seçeneği ekleyin.' });
+        const today = istanbulDate(now);
+        const seen = new Set<string>();
+        options.forEach((o, i) => {
+          if (o.startDate === undefined || o.endDate === undefined) {
+            errors.push({ pointer: `/options/${i}`, code: 'unsupported_combination', detail: 'Tarih oylamasına yalnız tarih aralığı eklenir.' });
+            return;
+          }
+          const own = dateOptionErrors({ startDate: o.startDate, endDate: o.endDate }, today, `/options/${i}`);
+          errors.push(...own);
+          const key = `${o.startDate}/${o.endDate}`;
+          if (own.length === 0 && seen.has(key)) errors.push({ pointer: `/options/${i}`, code: 'invariant', detail: 'Aynı tarih aralığı iki kez eklenemez.' });
+          seen.add(key);
+        });
+        if (errors.length > 0) throw fail(errors);
+        await this.ensureNoOpenPoll(trx, tripId, 'date');
+        rows = options.map((o) => dateRow(pollId, tripId, me.memberId, o.startDate ?? '', o.endDate ?? ''));
+      } else {
+        if (options.length === 0) errors.push({ pointer: '/options', code: 'min', detail: 'En az bir plan ya da tesis seçeneği ekleyin.' });
+        if (options.length > MAX_PLAN_OPTIONS) {
+          errors.push({ pointer: '/options', code: 'max', detail: `Plan oylamasında en çok ${MAX_PLAN_OPTIONS} seçenek olabilir.` });
+        }
+        options.forEach((o, i) => {
+          if (!isPlaceInput(o)) {
+            errors.push({ pointer: `/options/${i}`, code: 'unsupported_combination', detail: 'Plan oylamasına bir Radar planı ya da tesis eklenir.' });
+          }
+        });
+        if (errors.length > 0) throw fail(errors);
+        // 409 kartlar hesaplanmadan önce (43-api §5 sırası: durum, sonra gövdenin başvuruları).
+        await this.ensureNoOpenPoll(trx, tripId, 'plan');
+        const resolved: ResolvedPlace[] = [];
+        const seen = new Set<string>();
+        for (const [i, o] of options.entries()) {
+          const r = await this.resolvePlace(trx, principal, tripId, o, `/options/${i}`);
+          if ('code' in r) errors.push(r);
+          else if (seen.has(r.placeId)) errors.push({ pointer: `/options/${i}`, code: 'invariant', detail: 'Aynı tesis iki kez eklenemez.' });
+          else {
+            seen.add(r.placeId);
+            resolved.push(r);
+          }
+        }
+        if (errors.length > 0) throw fail(errors);
+        const context = await cardContext(trx, tripId);
+        rows = [];
+        for (const r of resolved) {
+          const row = await this.planRow(pollId, tripId, me.memberId, r, context, now);
+          if ('code' in row) errors.push(row);
+          else rows.push(row);
+        }
+        if (errors.length > 0) throw fail(errors);
+      }
       await trx
         .insertInto('trips.poll')
         .values({
           id: pollId,
           trip_id: tripId,
-          type: 'date',
+          type: input.type,
           // AC5: plan ayarı açıksa her yeni oylama anonimdir; anonimlik sonradan kapanmaz.
           anonymous: input.anonymous === true || trip.anonymous_votes,
           closes_at: input.closesAt ? new Date(input.closesAt) : null,
           created_by_member_id: me.memberId,
         })
         .execute();
-      await trx
-        .insertInto('trips.poll_option')
-        .values(
-          options.map((o) => ({
-            poll_id: pollId,
-            trip_id: tripId,
-            poll_type: 'date' as const,
-            start_date: o.startDate ?? null,
-            end_date: o.endDate ?? null,
-            place_id: null,
-            plan_snapshot: null,
-            snapshot_taken_at: null,
-            source_plan_suggestion_id: null,
-            added_by_member_id: me.memberId,
-          })),
-        )
-        .execute();
+      await trx.insertInto('trips.poll_option').values(rows).execute();
       const [poll] = await pollViews(trx, tripId, me.memberId, now, pollId);
       if (!poll) throw new Error('Açılan oylama okunamadı');
       return poll;
@@ -326,9 +475,8 @@ export class TripPolls {
       );
       return { poll: out.body as Poll, replayed: out.replayed };
     } catch (err) {
-      if (violates(err, 'poll_open_type_uq')) {
-        throw new ProblemException(Problems.invalidState('Planda açık bir tarih oylaması var; yeni seçenekleri ona ekleyin ya da önce kapatın.'));
-      }
+      if (violates(err, 'poll_open_type_uq')) throw openPollProblem(input.type);
+      if (violates(err, 'poll_option_place_uq')) throw fail([{ pointer: '/options', code: 'invariant', detail: 'Aynı tesis iki kez eklenemez.' }]);
       throw err;
     }
   }
@@ -339,7 +487,7 @@ export class TripPolls {
       const gate = checkGate('updatePoll', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
       const now = Date.now();
-      const poll = await this.lockPoll(trx, tripId, pollId);
+      const poll = await this.readPoll(trx, tripId, pollId, true);
       const current = async () => (await pollViews(trx, tripId, me.memberId, now, pollId))[0] as Poll;
       if (effectiveStatus(poll, now) === 'closed') throw new ProblemException(Problems.invalidState('Oylama kapandı.'));
       if (input.version !== poll.version) throw new ProblemException(Problems.versionConflict(poll.version, await current()));
@@ -365,7 +513,10 @@ export class TripPolls {
     });
   }
 
-  /** addPollOption (AC1): tarih seçeneği; üye ve misafir yalnız plan ayarı açıksa. Plan ve tesis seçeneği GRP-07'de. */
+  /**
+   * addPollOption (GRP-06 AC1, GRP-07 AC1): tarih oylamasına tarih aralığı, plan oylamasına Radar planı ya da tesis;
+   * üye ve misafir yalnız plan ayarı açıksa. Çelişen seçenek eklenir, kartında uyarı taşır (GRP-07 AC5).
+   */
   async addOption(
     principal: Principal,
     tripId: string,
@@ -373,6 +524,7 @@ export class TripPolls {
     input: Schemas['PollOptionInput'],
     idempotencyKey: string | undefined,
   ): Promise<{ option: PollOption; replayed: boolean }> {
+    let pollType: 'date' | 'plan' = 'date';
     const work = async (trx: Trx, { trip, me }: Loaded): Promise<PollOption> => {
       const gate = checkGate('addPollOption', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
@@ -380,42 +532,46 @@ export class TripPolls {
         throw new ProblemException(Problems.forbidden());
       }
       const now = Date.now();
-      const poll = await this.lockPoll(trx, tripId, pollId);
-      if (effectiveStatus(poll, now) === 'closed') throw new ProblemException(Problems.invalidState('Oylama kapandı.'));
-      const date = input as { startDate?: string; endDate?: string };
-      if (poll.type !== 'date' || date.startDate === undefined || date.endDate === undefined) {
-        throw fail([{ pointer: '', code: 'unsupported_combination', detail: 'Bu oylamaya yalnız tarih aralığı eklenebilir.' }]);
+      const o = input as OptionInput;
+      const peek = await this.readPoll(trx, tripId, pollId, false);
+      pollType = peek.type;
+      if (effectiveStatus(peek, now) === 'closed') throw new ProblemException(Problems.invalidState('Oylama kapandı.'));
+      let row: NewOptionRow;
+      if (peek.type === 'date') {
+        await this.readPoll(trx, tripId, pollId, true);
+        if (o.startDate === undefined || o.endDate === undefined) {
+          throw fail([{ pointer: '', code: 'unsupported_combination', detail: 'Bu oylamaya yalnız tarih aralığı eklenebilir.' }]);
+        }
+        const range = { startDate: o.startDate, endDate: o.endDate };
+        const errors = dateOptionErrors(range, istanbulDate(now), '');
+        if (errors.length > 0) throw fail(errors);
+        const existing = await activeOptions(trx, tripId, pollId);
+        if (existing.some((x) => x.start_date === range.startDate && x.end_date === range.endDate)) {
+          throw fail([{ pointer: '', code: 'invariant', detail: 'Bu tarih aralığı zaten seçenek.' }]);
+        }
+        if (existing.length >= MAX_DATE_OPTIONS) throw optionLimitProblem('date');
+        row = dateRow(pollId, tripId, me.memberId, range.startDate, range.endDate);
+      } else {
+        if (!isPlaceInput(o)) {
+          throw fail([{ pointer: '', code: 'unsupported_combination', detail: 'Plan oylamasına bir Radar planı ya da tesis eklenir.' }]);
+        }
+        const resolved = await this.resolvePlace(trx, principal, tripId, o, '');
+        if ('code' in resolved) throw fail([resolved]);
+        const existing = await activeOptions(trx, tripId, pollId);
+        if (existing.some((x) => (x.plan_snapshot as StoredSnapshot | null)?.placeId === resolved.placeId)) {
+          throw fail([{ pointer: '', code: 'invariant', detail: 'Bu tesis zaten seçenek.' }]);
+        }
+        if (existing.length >= MAX_PLAN_OPTIONS) throw optionLimitProblem('plan');
+        // Kart kilitsiz hesaplanır; oylamanın durumu kilitten sonra yeniden denetlenir.
+        const built = await this.planRow(pollId, tripId, me.memberId, resolved, await cardContext(trx, tripId), now);
+        if ('code' in built) throw fail([built]);
+        row = built;
+        const locked = await this.readPoll(trx, tripId, pollId, true);
+        if (effectiveStatus(locked, Date.now()) === 'closed') throw new ProblemException(Problems.invalidState('Oylama kapandı.'));
       }
-      const range = { startDate: date.startDate, endDate: date.endDate };
-      const errors = dateOptionErrors(range, istanbulDate(now), '');
-      if (errors.length > 0) throw fail(errors);
-      const existing = await activeOptions(trx, tripId, pollId);
-      if (existing.some((o) => o.start_date === range.startDate && o.end_date === range.endDate)) {
-        throw fail([{ pointer: '', code: 'invariant', detail: 'Bu tarih aralığı zaten seçenek.' }]);
-      }
-      if (existing.length >= MAX_DATE_OPTIONS) {
-        throw new ProblemException(
-          Problems.resourceLimitReached('poll_options', `Bir tarih oylamasında en çok ${MAX_DATE_OPTIONS} seçenek olabilir.`),
-        );
-      }
-      const row = await trx
-        .insertInto('trips.poll_option')
-        .values({
-          poll_id: pollId,
-          trip_id: tripId,
-          poll_type: 'date',
-          start_date: range.startDate,
-          end_date: range.endDate,
-          place_id: null,
-          plan_snapshot: null,
-          snapshot_taken_at: null,
-          source_plan_suggestion_id: null,
-          added_by_member_id: me.memberId,
-        })
-        .returning('id')
-        .executeTakeFirstOrThrow();
+      const inserted = await trx.insertInto('trips.poll_option').values(row).returning('id').executeTakeFirstOrThrow();
       await trx.updateTable('trips.poll').set({ version: sql<number>`version + 1` }).where('id', '=', pollId).execute();
-      const option = (await activeOptions(trx, tripId, pollId)).find((o) => o.id === row.id);
+      const option = (await activeOptions(trx, tripId, pollId)).find((x) => x.id === inserted.id);
       if (!option) throw new Error('Eklenen seçenek okunamadı');
       return optionView(option);
     };
@@ -442,12 +598,9 @@ export class TripPolls {
       );
       return { option: out.body as PollOption, replayed: out.replayed };
     } catch (err) {
-      if (violates(err, 'poll_option_limit_ck')) {
-        throw new ProblemException(
-          Problems.resourceLimitReached('poll_options', `Bir tarih oylamasında en çok ${MAX_DATE_OPTIONS} seçenek olabilir.`),
-        );
-      }
+      if (violates(err, 'poll_option_limit_ck')) throw optionLimitProblem(pollType);
       if (violates(err, 'poll_option_dates_uq')) throw fail([{ pointer: '', code: 'invariant', detail: 'Bu tarih aralığı zaten seçenek.' }]);
+      if (violates(err, 'poll_option_place_uq')) throw fail([{ pointer: '', code: 'invariant', detail: 'Bu tesis zaten seçenek.' }]);
       throw err;
     }
   }
@@ -459,7 +612,7 @@ export class TripPolls {
         const gate = checkGate('putMyVotes', me.role, trip.status);
         if (!gate.ok) throw gateProblem(gate);
         const now = Date.now();
-        const poll = await this.lockPoll(trx, tripId, pollId);
+        const poll = await this.readPoll(trx, tripId, pollId, true);
         if (effectiveStatus(poll, now) === 'closed') throw new ProblemException(Problems.invalidState('Oylama kapandı; oy değiştirilemez.'));
         const optionIds = new Set((await activeOptions(trx, tripId, pollId)).map((o) => o.id));
         const dateVotes = 'votes' in input ? input.votes : undefined;
@@ -492,16 +645,69 @@ export class TripPolls {
     }
   }
 
-  /** Oylama bu planın değilse ya da kimlik bozuksa 404 (AZ-04). Satır işlem sonuna kadar kilitli. */
-  private async lockPoll(trx: Trx, tripId: string, pollId: string): Promise<PollRow> {
-    if (!UUID_V7_PATTERN.test(pollId)) throw new ProblemException(Problems.notFound());
-    const row = await trx
+  /** Aynı türden açık oylama varsa 409 (GRP-06 AC1; veritabanında `poll_open_type_uq`). */
+  private async ensureNoOpenPoll(trx: Trx, tripId: string, type: 'date' | 'plan'): Promise<void> {
+    const open = await trx
       .selectFrom('trips.poll')
-      .select(POLL_COLUMNS)
-      .where('id', '=', pollId)
+      .select('id')
       .where('trip_id', '=', tripId)
-      .forUpdate()
+      .where('type', '=', type)
+      .where('status', '=', 'open')
       .executeTakeFirst();
+    if (open) throw openPollProblem(type);
+  }
+
+  /**
+   * Plan ya da tesis seçeneğinin tesisi (AZ-04): okunamayan arama, olmayan plan ve biçimi bozuk kimlik aynı alan
+   * hatasını alır (var/yok ayrımı yok). Tesisin yayında olduğu kart hesaplanırken denetlenir.
+   */
+  private async resolvePlace(trx: Trx, principal: Principal, tripId: string, o: OptionInput, pointer: string): Promise<ResolvedPlace | FieldError> {
+    if (o.searchId !== undefined && o.planId !== undefined) {
+      const found = await this.cards.planPlace(trx, principal, tripId, o.searchId, o.planId);
+      if (!found) return { pointer: `${pointer}/searchId`, code: 'reference_not_found', detail: 'Radar planı bulunamadı.' };
+      return { placeId: found.placeId, planId: found.planId, pointer };
+    }
+    const placeId = o.placeId ?? '';
+    if (!UUID_V7_PATTERN.test(placeId)) return { pointer: `${pointer}/placeId`, code: 'reference_not_found', detail: 'Tesis bulunamadı.' };
+    return { placeId, planId: null, pointer };
+  }
+
+  /** Kartı grubun bağlamıyla hesaplar (GRP-07 AC2, AC5); tesis yayında değilse alan hatası. */
+  private async planRow(
+    pollId: string,
+    tripId: string,
+    memberId: string,
+    r: ResolvedPlace,
+    context: CardContext,
+    now: number,
+  ): Promise<NewOptionRow | FieldError> {
+    const card = await this.cards.card({ placeId: r.placeId, ...context });
+    if (!card) {
+      return r.planId === null
+        ? { pointer: `${r.pointer}/placeId`, code: 'reference_not_found', detail: 'Tesis bulunamadı.' }
+        : { pointer: `${r.pointer}/searchId`, code: 'reference_not_found', detail: 'Radar planının tesisi artık yayında değil.' };
+    }
+    const stored: StoredSnapshot = { ...card.snapshot, warnings: card.warnings };
+    return {
+      poll_id: pollId,
+      trip_id: tripId,
+      poll_type: 'plan',
+      start_date: null,
+      end_date: null,
+      place_id: r.placeId,
+      plan_snapshot: JSON.stringify(stored),
+      snapshot_taken_at: new Date(now),
+      source_plan_suggestion_id: r.planId,
+      added_by_member_id: memberId,
+    };
+  }
+
+  /** Oylama bu planın değilse ya da kimlik bozuksa 404 (AZ-04). `lock` ile satır işlem sonuna kadar kilitli. */
+  private async readPoll(trx: Trx, tripId: string, pollId: string, lock: boolean): Promise<PollRow> {
+    if (!UUID_V7_PATTERN.test(pollId)) throw new ProblemException(Problems.notFound());
+    let q = trx.selectFrom('trips.poll').select(POLL_COLUMNS).where('id', '=', pollId).where('trip_id', '=', tripId);
+    if (lock) q = q.forUpdate();
+    const row = await q.executeTakeFirst();
     if (!row) throw new ProblemException(Problems.notFound());
     return row;
   }

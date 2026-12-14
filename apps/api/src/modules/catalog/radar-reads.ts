@@ -201,6 +201,19 @@ export class CatalogRadarReads {
     return rows.map((r) => this.toPlace(r as PlaceSelect));
   }
 
+  /** Yayındaki tek tesis (oylama seçeneği; GRP-07 AC1). Yayında değilse ya da kategori uymuyorsa null. */
+  async placeById(id: string, categories: RadarCategory[]): Promise<RadarPlace | null> {
+    if (categories.length === 0) return null;
+    const row = await this.db
+      .selectFrom('catalog.v_published_place as p')
+      .innerJoin('catalog.v_published_place_district as d', 'd.place_id', 'p.id')
+      .select([...PLACE_COLUMNS, sql<number | null>`NULL::float8`.as('crow_m')])
+      .where('p.id', '=', id)
+      .where('p.category', 'in', categories)
+      .executeTakeFirst();
+    return row ? this.toPlace(row) : null;
+  }
+
   /** Bölgelerdeki yayındaki tesisler (yakındaki aktivite ve yeme-içme; PRD §4.4). */
   async placesInRegions(regionIds: readonly string[], categories: RadarCategory[]): Promise<RadarPlace[]> {
     if (regionIds.length === 0 || categories.length === 0) return [];

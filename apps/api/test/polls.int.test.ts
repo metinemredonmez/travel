@@ -353,7 +353,7 @@ test('kapatma ve son tarih (AC4): organizatör sürümle kapatır; son tarih ge�
   assert.equal((await create(org, trip.id, { type: 'date', options: [range(40, 41)] })).status, 201);
 });
 
-test('yetki ve durum (§6.2, BUS-01): plan dışı 404, misafir açamaz, CSRF 403, taslakta oy yok, plan oylaması sonraki dilimde', async () => {
+test('yetki ve durum (§6.2, BUS-01): plan dışı 404, misafir açamaz, CSRF 403, taslakta oy yok, seçenek türü oylamanınkine uyar', async () => {
   const { trip, org, guest } = await party('gate');
   const outsider = await newUser('gate-out', 'Ada');
   const poll = await datePoll(org, trip.id);
@@ -376,9 +376,10 @@ test('yetki ve durum (§6.2, BUS-01): plan dışı 404, misafir açamaz, CSRF 40
   assert.equal((await create(guest, trip.id, { type: 'date', options: [range(26, 27)] })).status, 403);
   const csrf = await vote(guest, trip.id, poll.id, { votes: [{ optionId: o1, value: 'yes' }] }, { csrf: false });
   assert.equal(csrf.status, 403);
-  // Gövde: plan oylaması GRP-07'de; seçeneksiz ve tekrarlı tarih oylaması açılmaz.
+  // Gövde: seçeneksiz ve tekrarlı tarih oylaması açılmaz; seçenek türü oylamanınkine uymalı (plan: GRP-07).
   const cases: [unknown, string[]][] = [
-    [{ type: 'plan', options: [{ placeId: uuidv7() }] }, ['/type unsupported_combination']],
+    [{ type: 'plan', options: [{ placeId: uuidv7() }] }, ['/options/0/placeId reference_not_found']],
+    [{ type: 'plan', options: [range(5, 6)] }, ['/options/0 unsupported_combination']],
     [{ type: 'date', options: [] }, ['/options min']],
     [{ type: 'date', options: [range(5, 6), range(5, 6)] }, ['/options/1 invariant']],
     [{ type: 'date', options: [{ placeId: uuidv7() }] }, ['/options/0 unsupported_combination']],

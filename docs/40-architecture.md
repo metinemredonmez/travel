@@ -647,6 +647,7 @@ sequenceDiagram
   - Bütçe: bir üye bile "sıkı" seçtiyse grup bütçesi sıkı kabul edilir; sınır en düşük bütçedir (GRP-05 AC3).
   - Sonuç önbelleği kullanılmaz (üye kısıtları kişisel veri sayılır; AZ-03); süre ve hava önbellekleri ortaktır.
   - Uygulandı (GRP-05 ikinci parça, 14.12.2026): `trips` modülü kapıyı, tarih seçeneğini ve katılımcıları okur (`trips.group_radar_members`), `radar` modülü aramayı çalıştırır ve kaydeder (`GroupRadarSearches`). Herkese uyan aday yoksa çoğunluğa uyan en iyi 3 aday döner (AC4); gevşetme önerisi üretilmez. Grup araması planın üyelerine okunur, yeni plana kaynak olamaz. Ayrıntı: 43-api, GRP-05 ikinci parça notu.
+- **Plan oylaması kartı** (GRP-07): `trips` modülü kaynağı, kapıyı ve grup bağlamını (katılımcılar, öndeki tarih, "Geliyorum" sayısı) okur; `radar` modülü (`RadarPollCards`) kaynak aramayı yeniden denetler ve kartı motorun tek tesis yoluyla (`evaluatePlace`) hesaplar. Bu yol sert filtrelerle elemez; çelişen üyeleri sayar (evcil hayvan, "şart" etiketi, menzil, sıkı bütçe; tarihte kapalılık ve kapasite). Kişi başı tahmin yalnız ana tesisindir. Ayrıntı: 43-api, GRP-07 notu.
 
 #### 6.2 Davet linkiyle misafir katılımı
 

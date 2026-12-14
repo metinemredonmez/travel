@@ -7,7 +7,7 @@
 // sorgudur.
 import type { Schemas } from '@travel/contract';
 import type { StoredReason } from './compose.js';
-import type { NormalizedQuery } from './query.js';
+import type { NormalizedQuery, PetSize } from './query.js';
 import type { Ranking } from './ranking.js';
 
 export interface EngineOrigin {
@@ -59,8 +59,58 @@ export interface EngineOutput {
   dataAsOf: Date;
 }
 
+/** Oylama seçeneği değerlendirmesinde katılımcı (GRP-07 AC5): kimlik ve ad yok, yalnız kısıtlar. */
+export interface PlaceMember {
+  origin: { cellStored: string; districtId: string | null } | null;
+  maxDriveMinutes: number | null;
+  pets: { count: number; size: PetSize | null };
+  requiredTags: string[];
+  /** Yalnız "sıkı" bütçe sert kısıttır; esnek bütçe çelişki sayılmaz. */
+  strictBudgetKurus: number | null;
+}
+
+export type PlaceConflictCode = 'pets' | 'tag' | 'range' | 'budget' | 'closed' | 'capacity';
+
+/** Seçenek kartındaki uyarı (GRP-07 AC5); ekleme engellenmez. */
+export interface PlaceConflict {
+  code: PlaceConflictCode;
+  /** Yalnız `tag`'de etiket kodu. */
+  tag: string | null;
+  /** Kısıtı çelişen katılımcı sayısı; `closed` ve `capacity`'de null (grubun tamamı). */
+  memberCount: number | null;
+}
+
+export interface PlaceEvaluationInput {
+  placeId: string;
+  members: PlaceMember[];
+  /**
+   * Seçili tarihler (İstanbul takvim günleri, ikisi de dahil). Yoksa maliyet, hava, açıklık ve kapasite
+   * değerlendirilmez.
+   */
+  dates: { startDate: string; endDate: string } | null;
+  /** Ortak maliyetin bölündüğü kişi sayısı (GRP-07 AC2; en az 1). */
+  headcount: number;
+}
+
+export interface PlaceEvaluation {
+  placeId: string;
+  regionId: string;
+  placeName: string;
+  licenseNumber: string | null;
+  perPerson: Schemas['MoneyRange'] | null;
+  /** Süresi bilinen katılımcıların en uzun yolu; kimsenin çıkış noktası yoksa null. */
+  longestDriveMinutes: number | null;
+  weather: Schemas['WeatherSummary'] | null;
+  conflicts: PlaceConflict[];
+}
+
 export interface RadarEngine {
   run(input: EngineInput): Promise<EngineOutput>;
+  /**
+   * Tek tesisi grup için değerlendirir (GRP-07 AC2, AC5): sert filtreler elemez, çelişen katılımcıları sayar.
+   * Tesis yayında değilse ya da kartı kurulamıyorsa null.
+   */
+  evaluatePlace(input: PlaceEvaluationInput): Promise<PlaceEvaluation | null>;
   /**
    * `run`'ın döneceği plan sayısı: aynı aday, filtre, sürüş, hava ve bütçe adımları; sıralama, bileşim ve bağlantı
    * yok. Sonuç sınırı (`resultLimit`) uygulanır.

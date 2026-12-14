@@ -1,0 +1,109 @@
+// Plan oylaması seçenek kartı (GRP-07 AC1, AC2, AC5; 43-openapi createPoll, addPollOption). trips modülü plan ve
+// tesis seçeneğinin anlık görüntüsünü yalnız bu arayüzden alır (40 §4.2: trips → radar).
+// - Plan seçeneğinin kaynağı isteyenin okuyabildiği bir arama olmalı (AZ-04): kendi kullanıcı araması, anonim arama
+//   ya da bu planın grup araması. Başka planın grup araması, süresi geçen arama, olmayan plan ve yayından kalkan
+//   tesis aynı null'u döner; çağıran bunu tek alan hatasına eşler.
+// - Kart, kaynağı ne olursa olsun grubun katılımcılarıyla yeniden hesaplanır: kaynak planın tutarı ve yolu aramayı
+//   yapanın kişi sayısına ve çıkışına göredir, kopyalanmaz. Seçenekler böylece aynı ölçüyle karşılaştırılır.
+// - Uyarı yalnız sayı taşır; üye kimliği, bütçe tutarı ve çıkış noktası yanıta girmez (API-02).
+import { Inject, Injectable } from '@nestjs/common';
+import type { Schemas } from '@travel/contract';
+import { sql, type Transaction } from 'kysely';
+import type { Principal } from '../../platform/access.js';
+import type { Database } from '../../platform/database.js';
+import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
+import { CatalogRadarReads } from '../catalog/index.js';
+import { type PlaceConflict, type PlaceEvaluationInput, RADAR_ENGINE, type RadarEngine } from './engine.js';
+
+export type PollCardInput = PlaceEvaluationInput;
+export type PollOptionWarning = Schemas['PollOptionWarning'];
+
+export interface PollCard {
+  snapshot: Schemas['PlanSnapshot'];
+  warnings: PollOptionWarning[];
+}
+
+/** Uyarının ekrandaki metni (GRP-07 AC5 örneği: "Köpek kabul etmiyor: 1 üye"). */
+export function warningMessage(c: PlaceConflict, tagLabel: string | null): string {
+  const n = c.memberCount ?? 0;
+  switch (c.code) {
+    case 'pets':
+      return `Evcil hayvanı kabul etmiyor: ${n} üye`;
+    case 'tag':
+      return `"${tagLabel ?? c.tag ?? 'etiket'}" şartı karşılanmıyor: ${n} üye`;
+    case 'range':
+      return `Menzil dışında: ${n} üye`;
+    case 'budget':
+      return `Sıkı bütçeyi aşıyor: ${n} üye`;
+    case 'closed':
+      return 'Seçili tarihlerde kapalı';
+    case 'capacity':
+      return 'Grup ünitelere sığmıyor';
+  }
+}
+
+@Injectable()
+export class RadarPollCards {
+  constructor(
+    @Inject(RADAR_ENGINE) private readonly engine: RadarEngine,
+    private readonly catalog: CatalogRadarReads,
+  ) {}
+
+  /**
+   * Plan seçeneğinin tesisi. `trx` aktör bağlamı kurulmuş transaction'dır; satır politikası aramayı aktöre göre
+   * süzer, burada ikinci bariyer olarak kaynak ve sahiplik yeniden denetlenir (AZ-02).
+   */
+  async planPlace(
+    trx: Transaction<Database>,
+    principal: Principal,
+    tripId: string,
+    searchId: string,
+    planId: string,
+  ): Promise<{ placeId: string; planId: string } | null> {
+    if (!UUID_V7_PATTERN.test(searchId) || !UUID_V7_PATTERN.test(planId)) return null;
+    const search = await trx
+      .selectFrom('radar.radar_search')
+      .select(['id', 'actor_kind', 'user_id', 'source', 'trip_id'])
+      .where('id', '=', searchId)
+      .where('expires_at', '>', sql<Date>`now()`)
+      .executeTakeFirst();
+    if (!search) return null;
+    if (search.source === 'group') {
+      if (search.trip_id !== tripId) return null;
+    } else if (search.actor_kind !== 'anonymous') {
+      const owner = search.actor_kind === 'user' && principal.kind === 'user' && search.user_id === principal.userId;
+      if (!owner) return null;
+    }
+    const plan = await trx
+      .selectFrom('radar.plan_suggestion')
+      .select(['id', 'place_id'])
+      .where('search_id', '=', search.id)
+      .where('id', '=', planId)
+      .executeTakeFirst();
+    if (!plan) return null;
+    return { placeId: plan.place_id, planId: plan.id };
+  }
+
+  /** Grubun katılımcılarıyla kart; tesis yayında değilse ya da kartı kurulamıyorsa null. */
+  async card(input: PollCardInput): Promise<PollCard | null> {
+    const e = await this.engine.evaluatePlace(input);
+    if (!e) return null;
+    const labels = e.conflicts.some((c) => c.code === 'tag') ? await this.catalog.tagLabels() : new Map<string, string>();
+    return {
+      snapshot: {
+        placeId: e.placeId,
+        placeName: e.placeName,
+        licenseNumber: e.licenseNumber,
+        perPerson: e.perPerson,
+        longestDriveMinutes: e.longestDriveMinutes,
+        weather: e.weather,
+      },
+      warnings: e.conflicts.map((c) => ({
+        code: c.code,
+        tag: c.tag,
+        memberCount: c.memberCount,
+        message: warningMessage(c, c.tag === null ? null : (labels.get(c.tag) ?? null)),
+      })),
+    };
+  }
+}

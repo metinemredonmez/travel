@@ -49,7 +49,17 @@ import {
   TRAVEL_NOTE,
   weatherSummary,
 } from './compose.js';
-import type { EngineInput, EngineOutput, EnginePlan, GroupEngineInput, RadarEngine } from './engine.js';
+import type {
+  EngineInput,
+  EngineOutput,
+  EnginePlan,
+  GroupEngineInput,
+  PlaceConflict,
+  PlaceEvaluation,
+  PlaceEvaluationInput,
+  PlaceMember,
+  RadarEngine,
+} from './engine.js';
 import {
   type Allocations,
   allocate,
@@ -63,7 +73,7 @@ import {
   unitStayPrice,
   withinDrive,
 } from './filters.js';
-import type { NormalizedQuery } from './query.js';
+import type { NormalizedQuery, PetSize } from './query.js';
 import type { Ranking } from './ranking.js';
 import { type BaseScore, baseScore, breakdown, driveValue, groupDriveValue, type Rankable, rerank } from './scoring.js';
 import { MAX_NIGHTS, PRESET_END_HOUR, zonedToUtc } from './time-window.js';
@@ -253,6 +263,100 @@ export class CatalogRadarEngine implements RadarEngine {
     // Yeniden sıralama aday düşürmez: dönen plan sayısı min(aday, sınır).
     if (stage === null) return 0;
     return Math.min(stage.evaluated.length, stage.majorityOnly ? Math.min(MAJORITY_RESULT_LIMIT, input.resultLimit) : input.resultLimit);
+  }
+
+  /**
+   * Oylama seçeneği kartı (GRP-07 AC2, AC5): tek tesis, grubun katılımcılarıyla. Radar'ın sert filtreleri burada
+   * elemez; çelişen katılımcılar sayılır ve seçenek yine eklenir. Kişi başı tahmin yalnız ana tesisindir (konaklama
+   * ve evcil hayvan ücreti ya da aktivitenin kendi deneyimi); yakındaki isteğe bağlı aktiviteler girmez (Varsayım).
+   */
+  async evaluatePlace(input: PlaceEvaluationInput): Promise<PlaceEvaluation | null> {
+    const place = await this.catalog.placeById(input.placeId, POLL_PLACE_CATEGORIES);
+    if (!place) return null;
+    const d = (await this.catalog.details([place])).get(place.id);
+    if (!d) return null;
+    const now = Date.now();
+    const members = input.members;
+    const conflicts: PlaceConflict[] = [];
+    const add = (code: PlaceConflict['code'], memberCount: number, tag: string | null = null) => {
+      if (memberCount > 0) conflicts.push({ code, tag, memberCount });
+    };
+
+    // Evcil hayvan: her sahibin kendi hayvanları (sayı ve boyut) tesisin politikasıyla.
+    add('pets', members.filter((m) => petFit(place, m.pets) === 'rejected').length);
+    // "Şart" etiketleri: yalnız doğrulanmış "yok" çelişkidir. Hayvanlı üyede evcil hayvan etiketini politika belirler.
+    for (const tag of [...new Set(members.flatMap((m) => m.requiredTags))].sort()) {
+      if (tagState(place, d, tag) !== 'false') continue;
+      add('tag', members.filter((m) => m.requiredTags.includes(tag) && !(tag === 'pet_friendly' && m.pets.count > 0)).length, tag);
+    }
+
+    // Yol: çıkış noktası olan herkesin süresi; menzili olanlarda menzil (yaklaşık sürede Radar'la aynı pay).
+    let longestDriveMinutes: number | null = null;
+    const located = members.flatMap((m) => (m.origin === null ? [] : [{ m, origin: m.origin }]));
+    if (located.length > 0) {
+      const times = await this.travel.fromOrigins(
+        located.map((x) => x.origin),
+        [{ placeId: place.id, lat: place.lat, lon: place.lon }],
+      );
+      const per = located.map((x) => ({ m: x.m, t: times.byOrigin.get(cellFromStored(x.origin.cellStored).stored)?.times.get(place.id) }));
+      const known = per.flatMap((x) => (x.t && x.t.durationS !== null ? [Math.ceil(x.t.durationS / 60)] : []));
+      if (known.length > 0) longestDriveMinutes = Math.min(MEMBER_FIT_MAX_MINUTES, Math.max(...known));
+      add('range', per.filter((x) => x.m.maxDriveMinutes !== null && !withinDrive(x.t, x.m.maxDriveMinutes, APPROX_FILTER_SLACK)).length);
+    }
+
+    let perPerson: PlaceEvaluation['perPerson'] = null;
+    let weather: PlaceEvaluation['weather'] = null;
+    if (input.dates) {
+      const { startDate, endDate } = input.dates;
+      const nights = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / DAY_MS);
+      const overnight = place.category === 'accommodation' && nights >= 1;
+      // Aktivite ilk gün yapılır (maliyetteki deneyim tarihiyle aynı); konaklamada geceler.
+      const days = overnight ? nightDates(startDate, nights) : [startDate];
+      if (place.category !== 'poi' && opening(d.seasons, days) === 'closed') conflicts.push({ code: 'closed', tag: null, memberCount: null });
+      const pets = petTotal(members);
+      const headcount = Math.max(1, input.headcount);
+      if (overnight) {
+        const hidden = new Set<string>();
+        const options: UnitOption[] = d.units
+          .filter((u) => opening(d.seasons, days, u.id) !== 'closed')
+          .map((unit) => {
+            const price = unitStayPrice(d.prices, unit.id, days);
+            if (!price.ok && price.hidden) hidden.add(unit.id);
+            return { unit, price: price.ok ? price.range : null };
+          });
+        const allocation = allocate(options, headcount, 0);
+        if (allocation === null) {
+          conflicts.push({ code: 'capacity', tag: null, memberCount: null });
+        } else {
+          const stay = { allocation, hidden: allocation.cheapest.some((p) => hidden.has(p.unit.id)), nights };
+          perPerson = buildCost({ anchor: place, overnight: stay, activities: [], activityDate: startDate, headcount, pets, now }).cost.perPerson;
+        }
+      } else if (place.category !== 'accommodation') {
+        const self: NearbyPick[] = [
+          { place, details: d, minutes: 0, experience: d.experiences[0] ?? null, indoor: INDOOR_SUBTYPES.has(place.subtype) },
+        ];
+        perPerson = buildCost({ anchor: place, overnight: null, activities: self, activityDate: startDate, headcount, pets, now }).cost.perPerson;
+      }
+      const forecast = await this.forecasts.forCell(place.weatherCell).catch((err: unknown) => {
+        this.logger.error({ event: 'radar.weather_failed', code: (err as { code?: string }).code ?? (err as Error).name });
+        return null;
+      });
+      weather = weatherSummary(assessWindow(forecast, startDate, endDate, localDate(now)));
+    }
+    // Sıkı bütçe: tahminin alt sınırı bile aşıyorsa (Radar'ın katı bütçe kuralı). Tutarı bilinmeyen tesis çelişmez.
+    const floor = perPerson?.minKurus ?? null;
+    if (floor !== null) add('budget', members.filter((m) => m.strictBudgetKurus !== null && floor > m.strictBudgetKurus).length);
+
+    return {
+      placeId: place.id,
+      regionId: place.regionId,
+      placeName: place.name,
+      licenseNumber: d.card.license?.licenseNumber ?? null,
+      perPerson,
+      longestDriveMinutes,
+      weather,
+      conflicts,
+    };
   }
 
   /** Adım 1–4. Menzilde hiç ana yer yoksa null (kapsam dışı). */
@@ -689,6 +793,19 @@ function groupReach(ctx: Context, group: GroupEngineInput, times: TravelTimesRes
       },
     },
   };
+}
+
+/** Oylama seçeneği olabilecek tesisler: Radar'ın ana yer kategorileri (yeme-içme plan ana yeri değildir). */
+const POLL_PLACE_CATEGORIES: RadarCategory[] = ['accommodation', 'activity', 'poi'];
+
+const PET_RANK: Record<PetSize, number> = { small: 1, medium: 2, large: 3 };
+
+/** Katılımcıların hayvanları: sayı toplanır, boyut en büyüğü (grup radarıyla aynı; ücret hesabı). */
+function petTotal(members: readonly PlaceMember[]): { count: number; size: PetSize | null } {
+  const count = members.reduce((n, m) => n + m.pets.count, 0);
+  const sizes = members.flatMap((m) => (m.pets.count > 0 && m.pets.size !== null ? [m.pets.size] : []));
+  const size = sizes.sort((a, b) => PET_RANK[b] - PET_RANK[a])[0] ?? null;
+  return { count, size: count > 0 ? size : null };
 }
 
 function dateList(from: string, to: string): string[] {

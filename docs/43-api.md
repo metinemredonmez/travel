@@ -1230,6 +1230,37 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Anonim oylamada eşleşme veritabanında durur (tek oy kuralı için). Destek ekibi bu eşleşmeyi hiçbir ekranda görmeyecek; yine de "anonim" sözü kullanıcıya bu ayrıntıyla mı anlatılmalı? Aydınlatma metnine bağlanmalı **[HUKUK-UZMAN]**.
 - Kapanan oylamanın oyları plan arşivlenene kadar saklanır. Plan tamamlanınca oy satırları silinsin mi, sayımlar mı kalsın? Sahibin kararı (plan saklama kuralıyla birlikte).
 
+**Uygulama notu (14.12.2026, GRP-07 birinci parça):** Plan oylaması ve seçenek kartı uygulandı: `createPoll` `type: plan`, `addPollOption` plan ve tesis seçeneği. Kod: `apps/api/src/modules/trips/polls.ts` (kapı, kaynak, yazma), `apps/api/src/modules/radar/poll-cards.ts` (kaynak arama denetimi, kart ve uyarı metni), `catalog-engine.ts` `evaluatePlace` (tek tesis, grup için), `catalog/radar-reads.ts` `placeById`. Migration yok. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (P4 "yer ve plan oylaması": Mindtrip, Roameo, Anywayr); yeni kıyas gerekmedi, sahibin diğer projelerinde oylama kodu yok. AC4 ("Bilgiler değişti") ikinci parçada.
+
+**Doğrulanmış (testle):**
+
+- **Açma (AC1):** Plan oylaması 1–8 seçenekle açılır; seçenek Radar planı (`searchId` + `planId`) ya da yayındaki tesis (`placeId`; konaklama, aktivite ya da doğa noktası). Plan başına tek açık plan oylaması (ikincisi 409 `invalid-state`). Seçeneksiz `/options min`, 9 seçenek `/options max`, aynı tesis iki kez `/options/{i} invariant`, tarih aralığı `/options/{i} unsupported_combination`. Reddedilen açılış kayıt bırakmaz.
+- **Kaynak (AZ-04):** Arama isteyenin okuyabildiği bir arama olmalı: kendi kullanıcı araması, anonim arama ya da bu planın grup araması. Başka planın grup araması, başka kullanıcının araması, aramada olmayan plan ve olmayan kimlik aynı 422 `/searchId reference_not_found`. Taslak tesis, yeme-içme yeri ve olmayan kimlik 422 `/placeId reference_not_found`. Kaynak plan önerisinin kimliği saklanır; api rolü onu okuyamaz.
+- **Kart (AC2):** Kart kaynağı ne olursa olsun grubun katılımcılarıyla hesaplanır (Radar planının tutarı aramayı yapanın kişi sayısına göredir, kopyalanmaz): kişi başı tahmin "Geliyorum" sayısıyla (sentetik kampta tek çadır alanı ÷ 3 = 148 TL), en uzun yol katılımcıların çıkış noktalarından (600 dakika sınırlı), hava ve fiyat öndeki tarih seçeneğinden, belge numarası tesis kartından. Tarih yoksa `perPerson` ve `weather` null, yol yine hesaplanır.
+- **Uyarı (AC5):** Çelişen seçenek eklenir, `warnings` taşır: `pets` (evcil hayvanı politikaya uymayan üye), `tag` ("şart" etiketi tesiste doğrulanmış olarak yok), `range` (menzil dışında), `budget` (tahminin alt sınırı sıkı bütçeyi aşıyor), `closed` (seçili tarihlerde kapalı), `capacity` ("Geliyorum" sayısı ünitelere sığmıyor). Metin örnekleri: "Evcil hayvanı kabul etmiyor: 1 üye", ""evcil hayvan kabul" şartı karşılanmıyor: 1 üye". Yanıtta üye adı, ilçesi, hesap kimliği ve bütçe tutarı yok (test arar).
+- **Oy (AC3):** En çok 3 sıralama, 3/2/1 puan; sonuç puan, sonra birinci tercih sayısı, sonra ekleme sırası. Sıralama uçtan uca testte: 5 puan önde, 3 puan ikinci, oysuz seçenek son.
+- **Seçenek ekleme:** Organizatörler her zaman; üye ve misafir yalnız `membersCanAddOptions` açıksa (değilse 403). Aynı tesis (başka kaynaktan da) 422 kök `invariant`; tarih oylamasına tesis ve plan oylamasına tarih 422 kök `unsupported_combination`; 9. seçenek 409 `resource-limit-reached` (veritabanı tetikleyicisi de keser). İsteğe bağlı Idempotency-Key ile tekrar aynı seçeneği döner (`Idempotent-Replayed: true`).
+- **Eşzamanlılık:** Kart oylama kilidi alınmadan hesaplanır; kilit yalnız yazmada tutulur ve oylamanın durumu kilitten sonra yeniden denetlenir. Sınır ve aynı tesis yarışını veritabanı keser (`poll_option_limit_ck`, `poll_option_place_uq`).
+- Testler: `apps/api/test/plan-polls.int.test.ts` (2), `apps/api/test/unit/poll-cards.unit.test.ts` (2), `apps/api/test/polls.int.test.ts` (tür uyumu güncellendi).
+
+**Varsayım (GRP-07 birinci parça):**
+
+- Kişi başı tahmin yalnız ana tesisindir: konaklama (ünite kombinasyonu) ve evcil hayvan ücreti ya da aktivitenin kendi deneyimi. Yakındaki isteğe bağlı aktiviteler karta girmez; seçenekler böylece aynı ölçüyle karşılaştırılır.
+- Kişi sayısı "Geliyorum" diyenlerdir (GRP-09 AC1); kimse yoksa katılımcı sayısı (Geliyorum ya da Belki ve organizatör), en az 1.
+- Konaklama seçeneği tek günlük tarih aralığında (gece yok) fiyatlanmaz; aktivite ilk gün yapılır sayılır (fiyat ve açıklık o güne göre).
+- Yalnız sıkı bütçe çelişkidir; esnek bütçe uyarı üretmez. Fiyatı bilinmeyen tesis bütçeyle çelişmez (Radar'ın katı bütçe kuralı).
+- Uyarılar kartla birlikte saklanır (`plan_snapshot` içinde `warnings`); kart yenilenince güncellenir.
+
+**Öneri (GRP-07 birinci parça):**
+
+- Seçeneği kaldırma ucu spec'te yok; organizatörün yanlış eklenen seçeneği kaldırması için `DELETE .../options/{optionId}` (oylar korunur, seçenek `removed_at` ile gizlenir) eklenmeli.
+- Kart hesabı dış rotalama servisine gidebildiği için `addPollOption` `write` hız sınıfında kalmalı; ölçüm sonrası ayrı bir sınıf gerekebilir (RES-01).
+
+**Açık soru (GRP-07 birinci parça):**
+
+- Kişi başı tahminde "Belki"ler ayrı senaryo olarak (GRP-09 AC1) kartta da gösterilsin mi? Şimdilik yalnız "Geliyorum" sayısı.
+- Uyarı sayısı küçük grupta kimin kısıtı olduğunu ele verebilir (ör. tek evcil hayvan sahibi). Bu kabul edilebilir mi, yoksa 2'nin altındaki sayılar "bazı üyeler" diye mi yazılmalı **[HUKUK-UZMAN]**?
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.

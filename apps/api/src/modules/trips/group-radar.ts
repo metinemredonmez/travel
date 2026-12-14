@@ -15,7 +15,7 @@ import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { type GroupParticipant, type GroupRadarRequest, GroupRadarSearches } from '../radar/index.js';
 import { checkGate } from './policy.js';
-import { leadingDateOption } from './polls.js';
+import { planningDates } from './polls.js';
 import { gateProblem, inTrip } from './scope.js';
 
 interface ParticipantRow {
@@ -85,15 +85,7 @@ export class TripGroupRadar {
         window = { dateOption: { startDate: option.start_date, endDate: option.end_date } };
       } else {
         // AC5: öndeki tarih seçeneği; yoksa planın tarih aralığı (`date_window` üst sınırı hariç).
-        const leading = await leadingDateOption(trx, tripId);
-        const range =
-          leading ??
-          (await trx
-            .selectFrom('trips.trip')
-            .select([sql<string>`lower(date_window)::text`.as('startDate'), sql<string>`(upper(date_window) - 1)::text`.as('endDate')])
-            .where('id', '=', tripId)
-            .where('date_window', 'is not', null)
-            .executeTakeFirst());
+        const range = await planningDates(trx, tripId);
         if (!range) {
           throw new ProblemException(
             Problems.validationFailed([{ pointer: '/dateOptionId', code: 'required', detail: 'Tarih seçeneği ya da zaman aralığı seçin.' }]),

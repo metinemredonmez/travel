@@ -5439,7 +5439,7 @@ paths:
       operationId: createPoll
       tags: [Grup]
       summary: Oylama aç
-      description: "Tarih (1–10 seçenek) ya da plan (en fazla 8 seçenek) oylaması. Plan başına her türden tek açık oylama (ikincisi 409). `decided` durumunda açılamaz (BUS-01). Planda anonim oy ayarı açıksa oylama anonim açılır. Bu sürümde yalnız `type: date` açılır; plan oylaması seçenekleriyle GRP-07'de gelir (şimdilik 422 `/type` `unsupported_combination`)."
+      description: "Tarih (1–10 seçenek) ya da plan (1–8 seçenek) oylaması. Plan başına her türden tek açık oylama (ikincisi 409). `decided` durumunda açılamaz (BUS-01). Planda anonim oy ayarı açıksa oylama anonim açılır. Seçenek türü oylamanın türüne uymalı (aksi 422 `/options/{i}` `unsupported_combination`). Plan seçeneği bir Radar planından (`searchId` + `planId`) ya da yayındaki tek tesisten (`placeId`) gelir; kartı (`planSnapshot`) grubun katılımcılarıyla hesaplanır: kişi başı tahmin \"Geliyorum\" sayısıyla (kimse yoksa katılımcı sayısı), en uzun yol katılımcıların çıkış noktalarından, hava ve fiyat öndeki tarih seçeneğinden (yoksa planın tarih aralığından). Okunamayan arama ya da plan 422 `/options/{i}/searchId` `reference_not_found`, yayında olmayan tesis 422 `/options/{i}/placeId` `reference_not_found` (AZ-04). Üyelerin sert kısıtlarıyla çelişen seçenek eklenir, kartında uyarı taşır (GRP-07 AC5)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -5462,6 +5462,14 @@ paths:
                       endDate: "2027-05-16"
                     - startDate: "2027-05-22"
                       endDate: "2027-05-23"
+              plans:
+                summary: Plan oylaması (Radar planı ve tek tesis)
+                value:
+                  type: plan
+                  options:
+                    - searchId: "01938a30-2222-7ccc-9ddd-000000000010"
+                      planId: "01938a30-2222-7ccc-9ddd-000000000011"
+                    - placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
       responses:
         "201":
           description: Oylama.
@@ -5496,6 +5504,7 @@ paths:
                     endDate: "2027-05-16"
                     planSnapshot: null
                     infoChanged: false
+                    warnings: []
                     addedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     createdAt: "2026-12-11T09:30:00Z"
                   - id: "01938a40-4444-7aaa-8bbb-000000000033"
@@ -5504,6 +5513,7 @@ paths:
                     endDate: "2027-05-23"
                     planSnapshot: null
                     infoChanged: false
+                    warnings: []
                     addedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     createdAt: "2026-12-11T09:30:00Z"
                 results:
@@ -5602,6 +5612,7 @@ paths:
                         endDate: "2027-05-16"
                         planSnapshot: null
                         infoChanged: false
+                        warnings: []
                         addedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                         createdAt: "2026-12-11T09:30:00Z"
                       - id: "01938a40-4444-7aaa-8bbb-000000000033"
@@ -5610,6 +5621,7 @@ paths:
                         endDate: "2027-05-23"
                         planSnapshot: null
                         infoChanged: false
+                        warnings: []
                         addedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                         createdAt: "2026-12-11T09:30:00Z"
                     results:
@@ -5737,6 +5749,7 @@ paths:
                         forecastIssuedAt: "2026-12-11T09:30:00Z"
                         note: Örnek not.
                     infoChanged: false
+                    warnings: []
                     addedByMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     createdAt: "2026-12-11T09:30:00Z"
                 results:
@@ -5796,7 +5809,7 @@ paths:
       operationId: addPollOption
       tags: [Grup]
       summary: Oylama seçeneği ekle
-      description: "Organizatör/ortak organizatör; `membersCanAddOptions` açıksa üye ve misafir de. Plan seçeneği bir Radar planından ya da yayımlanmış tesisten eklenir ve anlık görüntüsü saklanır. Referans verilen arama isteyenin okuyabileceği bir arama olmalı (AZ-04)."
+      description: "Organizatör/ortak organizatör; `membersCanAddOptions` açıksa üye ve misafir de. Plan seçeneği bir Radar planından ya da yayımlanmış tesisten eklenir ve anlık görüntüsü saklanır; kart createPoll'daki kuralla grubun katılımcılarına göre hesaplanır. Referans verilen arama isteyenin okuyabileceği bir arama olmalı: kendi araması, anonim arama ya da bu planın grup araması (AZ-04); değilse 422 `/searchId` `reference_not_found`. Aynı tesis aynı oylamada iki kez olamaz (422 `invariant`). Seçenek türü oylamanınkine uymalı (422 `unsupported_combination`). Sınır: tarihte 10, planda 8 açık seçenek (409 `resource-limit-reached`)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -5814,6 +5827,10 @@ paths:
                 value:
                   searchId: "01938a30-2222-7ccc-9ddd-000000000010"
                   planId: "01938a30-2222-7ccc-9ddd-000000000011"
+              place:
+                summary: Tek tesis
+                value:
+                  placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
       responses:
         "201":
           description: Seçenek.
@@ -5837,9 +5854,9 @@ paths:
                 $ref: "#/components/schemas/PollOption"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                label: Örnek etiket
-                startDate: "2027-05-15"
-                endDate: "2027-05-15"
+                label: Sapanca Sakin Göl Bungalov (kurgusal)
+                startDate: null
+                endDate: null
                 planSnapshot:
                   placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                   placeName: Sapanca Sakin Göl Bungalov (kurgusal)
@@ -5864,6 +5881,11 @@ paths:
                     forecastIssuedAt: "2026-12-11T09:30:00Z"
                     note: Örnek not.
                 infoChanged: false
+                warnings:
+                  - code: pets
+                    tag: null
+                    memberCount: 1
+                    message: "Evcil hayvanı kabul etmiyor: 1 üye"
                 addedByMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 createdAt: "2026-12-11T09:30:00Z"
         "400":
@@ -5966,6 +5988,7 @@ paths:
                     endDate: "2027-05-16"
                     planSnapshot: null
                     infoChanged: false
+                    warnings: []
                     addedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     createdAt: "2026-12-11T09:30:00Z"
                   - id: "01938a40-4444-7aaa-8bbb-000000000033"
@@ -5974,6 +5997,7 @@ paths:
                     endDate: "2027-05-23"
                     planSnapshot: null
                     infoChanged: false
+                    warnings: []
                     addedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     createdAt: "2026-12-11T09:30:00Z"
                 results:
@@ -13022,7 +13046,7 @@ components:
           items:
             $ref: "#/components/schemas/PollOptionInput"
           maxItems: 10
-          description: "Tarih: 1–10; plan: en fazla 8 (GRP-06 AC1, GRP-07 AC1)."
+          description: "Tarih: 1–10; plan: 1–8 (GRP-06 AC1, GRP-07 AC1). Seçenek türü oylamanın türüne uymalı."
       additionalProperties: false
     PollPatch:
       type: object
@@ -13040,6 +13064,7 @@ components:
       additionalProperties: false
     PlanSnapshot:
       type: object
+      description: "Plan oylaması kartı (GRP-07 AC2), grubun katılımcılarıyla hesaplanır. Kişi başı tahmin yalnız ana tesisindir (konaklama ve evcil hayvan ücreti ya da aktivitenin kendi ücreti; yakındaki isteğe bağlı aktiviteler girmez). Tarih yoksa `perPerson` ve `weather` null; çıkış noktası olan katılımcı yoksa `longestDriveMinutes` null."
       required: [placeId, placeName]
       properties:
         placeId:
@@ -13063,7 +13088,7 @@ components:
             - type: "null"
     PollOption:
       type: object
-      required: [id, label, infoChanged, createdAt]
+      required: [id, label, infoChanged, warnings, createdAt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -13082,11 +13107,39 @@ components:
         infoChanged:
           type: boolean
           description: "Tarih değişince \"Bilgiler değişti\" rozeti (GRP-07 AC4)."
+        warnings:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PollOptionWarning"
+          description: "Plan seçeneğinde kart hesaplanırken bulunan çelişkiler (GRP-07 AC5); tarih seçeneğinde boş. Kartla birlikte saklanır, kart yenilenince güncellenir."
         addedByMemberId:
           $ref: "#/components/schemas/Uuid"
         createdAt:
           type: string
           format: date-time
+    PollOptionWarning:
+      type: object
+      description: "Plan seçeneğinin üyelerin sert kısıtlarıyla ya da seçili tarihlerle çelişkisi (GRP-07 AC5). Ekleme engellenmez. Yalnız sayı taşır; üye kimliği, bütçe tutarı ve çıkış noktası yok (API-02). `pets`: evcil hayvanı (sayı, boyut) tesis politikasına uymayan üye; `tag`: \"şart\" etiketi tesiste doğrulanmış olarak yok; `range`: tesis menzili dışında; `budget`: tahminin alt sınırı sıkı bütçeyi aşıyor; `closed`: seçili tarihlerde kapalı; `capacity`: \"Geliyorum\" sayısı ünitelere sığmıyor."
+      required: [code, tag, memberCount, message]
+      properties:
+        code:
+          type: string
+          enum: [pets, tag, range, budget, closed, capacity]
+        tag:
+          type: [string, "null"]
+          maxLength: 64
+          description: "Yalnız `tag` kodunda etiket kodu."
+        memberCount:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 1000
+          description: "Çelişen katılımcı sayısı; `closed` ve `capacity` bütün grubu ilgilendirir, null."
+        message:
+          type: string
+          maxLength: 200
+      additionalProperties: false
     PollOptionResult:
       type: object
       required: [optionId, rank]

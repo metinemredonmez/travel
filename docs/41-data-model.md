@@ -2148,6 +2148,12 @@ Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **öneri
   - `poll` yetkileri: `app_api` `closes_at` yazar; kapatma sütunlarını (`status`, `closed_at`, `closed_by`, `closed_by_member_id`, `version`) günceller. `poll_option` okuma izni seçenek görünümü için genişledi (`place_id`, `plan_snapshot`, `snapshot_taken_at`, `info_changed_at`, `added_by_member_id`, `created_at`); `source_plan_suggestion_id` yine okunamaz.
   - Geri alma: tablo, tetikleyici ve fonksiyonlar kaldırılır.
   - Testler: `packages/db/test/migrations.int.test.ts` ("oylar (GRP-06)"), `apps/api/test/polls.int.test.ts`.
+- **Uygulandı (GRP-07 birinci parça, 14.12.2026): plan seçeneği. Migration yok.**
+  - Plan seçeneği satırı 0014'teki kurallarla yazılır: `place_id`, `plan_snapshot` (nesne), `snapshot_taken_at` dolu, tarih sütunları boş; açık seçenek sınırı 8 (`poll_option_limit_ck`), aynı tesis bir kez (`poll_option_place_uq`).
+  - `plan_snapshot` 43-openapi `PlanSnapshot` alanlarını ve kart hesaplanırkenki çelişkileri (`warnings`: kod, etiket, üye sayısı, metin) taşır. Üye kimliği, çıkış noktası ve bütçe tutarı yazılmaz.
+  - `source_plan_suggestion_id` Radar planından eklenen seçenekte doludur; `app_api` yazar ama okuyamaz (GRP-06 yetkisi değişmedi).
+  - Kart grubun katılımcılarıyla hesaplanır (`trips.group_radar_members`); kişi sayısı "Geliyorum" diyenler.
+  - Testler: `apps/api/test/plan-polls.int.test.ts`; sınır ve tekillik `packages/db/test/migrations.int.test.ts` (0014).
 
 ```sql
 -- Örnek (açıklama amaçlı)
