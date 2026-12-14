@@ -109,6 +109,22 @@ export class TripJoins {
         routeTemplate: JOIN_ROUTE,
         pathParams: { inviteId: invite.invite_id },
         body: { actor: actor.kind === 'anonymous' ? 'anonymous' : `${actor.kind}:${actor.id}`, input },
+        // Denetim D-01 (AZ-01): hesapla katılımın tekrarında üyelik artık etkin değilse saklı yanıt dönmez. Misafir
+        // tekrarı aşağıda yeni oturum açılırken aynı kuralla denetlenir.
+        onReplay: async (trx, stored) => {
+          const body = stored.body as JoinResult;
+          if (body.sessionType !== 'user' || asUser === null) return;
+          await setActorContext(trx, asUser);
+          const active = await trx
+            .selectFrom('trips.trip_member')
+            .select('id')
+            .where('id', '=', body.memberId)
+            .where('trip_id', '=', body.tripId)
+            .where('user_id', '=', asUser.userId)
+            .where('removed_at', 'is', null)
+            .executeTakeFirst();
+          if (!active) this.denied(actor, 'unavailable');
+        },
       },
       async (trx) => {
         // Misafir ve oturumsuz kişi misafir olur; değiştirilen misafir oturumu yeni üyelik değildir.

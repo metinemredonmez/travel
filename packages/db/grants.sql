@@ -5,6 +5,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBL
 
 REVOKE ALL ON ALL TABLES IN SCHEMA catalog FROM app_api;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA catalog, identity FROM PUBLIC;
+-- Envanterde adı geçmeyen şemalar da (denetim D-07): hiçbir uygulama fonksiyonu PUBLIC'e açık kalmaz.
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA notifications, outbound, weather FROM PUBLIC;
 GRANT USAGE ON SCHEMA catalog TO app_api;
 -- Katalog: app_api yalnız yayın görünümlerini okur (41 §4.1 katman 2). Temel tablolara, belge sahibine,
 -- kanıta ve admin kimliklerine erişemez. Fotoğraf görünümü medya hattıyla (ADM-03) açılır; kullanılmayan
@@ -195,8 +197,13 @@ GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trip
   trips.propose_member_merge(uuid, uuid), trips.accept_member_merge(uuid, integer), trips.merge_self_email(uuid, uuid),
   trips.merge_guest_into_account(uuid), trips.guest_merge_email_matches(uuid, text), trips.device_link_target_ok(uuid, uuid),
   trips.group_radar_members(uuid), trips.poll_tallies(uuid), trips.poll_accepts_votes(uuid),
-  -- Paylaşım kartı (GRP-12): kimliksiz önizleyici için dar alanlar; iç yardımcı `share_card_fields` verilmez.
-  trips.invite_share_card(uuid), trips.trip_share_card(uuid)
+  -- Paylaşım kartı (GRP-12; denetim D-02): alanlar yalnız geçerli imzayla; imzayı plan üyesi (plan kartı) ya da
+  -- davet token'ını bilen (davet kartı) üretir. İç yardımcılar (`share_card_fields`, `share_card_mac`) ve anahtar
+  -- tablosu verilmez.
+  trips.invite_share_card(uuid, text), trips.trip_share_card(uuid, text), trips.trip_card_sig(uuid),
+  trips.invite_card_sig(bytea),
+  -- Üyenin seçenek eklemesinde oylama sürümü (D-03): üye oylama satırını yazamaz, yalnız bu dar yol.
+  trips.touch_poll(uuid)
   TO app_api;
 GRANT USAGE ON SCHEMA trips TO app_worker;
 GRANT EXECUTE ON FUNCTION trips.close_due_polls(integer), trips.sync_decision_place(uuid) TO app_worker;
@@ -208,7 +215,12 @@ GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, 
 GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, booking_owner_member_id, status,
               cancel_reason, current_decision_id, version)
   ON trips.trip TO app_api;
-GRANT SELECT ON trips.trip_member TO app_api;
+-- Üyelik okuması sütun düzeyinde (denetim D-04; API-02): misafirin e-posta adresi ve doğrulama zamanı okunmaz;
+-- e-posta yalnız sahip yetkili doğrulama ve birleştirme fonksiyonlarında karşılaştırılır.
+GRANT SELECT (id, trip_id, user_id, display_name, role, rsvp, pets_count, pets_size, car_seats, joined_via_invite_id,
+              joined_at, removed_at, removal_kind, removed_by_member_id, merged_into_member_id, anonymized_at,
+              created_at, updated_at, version, rsvp_updated_at)
+  ON trips.trip_member TO app_api;
 GRANT INSERT (id, trip_id, user_id, display_name, role, rsvp, pets_count, pets_size) ON trips.trip_member TO app_api;
 GRANT UPDATE (rsvp, pets_count, pets_size, car_seats, display_name, rsvp_updated_at, updated_at, version)
   ON trips.trip_member TO app_api;

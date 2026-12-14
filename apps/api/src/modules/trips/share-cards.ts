@@ -1,21 +1,19 @@
 // Paylaşım kartı verisi ve görseli (GRP-12 AC1, AC2; getInviteOgImage, getTripOgImage).
-// - Alanlar yalnız iki dar veritabanı fonksiyonundan (0028): plan adı, bölge, tarih aralığı, karar varsa ve tesis
-//   yayındaysa tesis adı. Üye adı, sayısı ve iletişim bilgisi kartta yok (GRP-02 AC5).
-// - Biçimsiz kimlik, yanlış imza, iptal edilmiş, süresi ya da kullanım sınırı dolmuş davet, silinmiş ya da kapanmış
-//   plan: hepsi null (çağıran aynı 404'ü verir; AZ-04). İmza veritabanındaki sürümle denetlenir.
+// - Alanlar yalnız iki dar veritabanı fonksiyonundan (0028, 0031): plan adı, bölge, tarih aralığı, karar varsa ve
+//   tesis yayındaysa tesis adı, karar verilip verilmediği. Üye adı, sayısı ve iletişim bilgisi kartta yok (GRP-02 AC5).
+// - İmza veritabanında denetlenir (denetim D-02): fonksiyon yalnız geçerli imzayla satır döner. Biçimsiz kimlik,
+//   yanlış imza, iptal edilmiş, süresi ya da kullanım sınırı dolmuş davet, silinmiş ya da kapanmış plan: hepsi null
+//   (çağıran aynı 404'ü verir; AZ-04).
 // - Görsel önbelleği: içerik özetiyle (`og:card:{sha256}`) Valkey'de 24 saat; aynı içerik bir kez çizilir. Önbellek
 //   hatası isteği düşürmez. Çizim başarısızsa varsayılan kart döner ve önbelleğe yazılmaz.
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'kysely';
-import type { ApiConfig } from '../../platform/config.js';
 import type { Db } from '../../platform/database.js';
 import { KvCache } from '../../platform/kv-cache.js';
 import type { ShareCard } from '../../platform/og/card.js';
 import { OgRenderer } from '../../platform/og/og-renderer.js';
-import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
-import { InviteOgSigner } from './invite-token.js';
-import { TripShareLinks } from './share-links.js';
+import { DATABASE } from '../../platform/tokens.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SIG = /^[A-Za-z0-9_-]{16,128}$/;
@@ -23,14 +21,12 @@ const CACHE_TTL_MS = 24 * 3_600_000;
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
 interface CardRow {
-  trip_id: string;
   title: string;
   region_name: string | null;
   start_date: string | null;
   end_date: string | null;
   place_name: string | null;
-  decision_id: string | null;
-  trip_version: number;
+  decided: boolean;
 }
 
 export interface ShareImage {
@@ -62,34 +58,29 @@ function cardOf(row: CardRow, kicker: string): ShareCard {
 @Injectable()
 export class ShareCards {
   private readonly logger = new Logger('ShareCards');
-  private readonly inviteSigner: InviteOgSigner;
 
   constructor(
     @Inject(DATABASE) private readonly db: Db,
-    @Inject(API_CONFIG) config: ApiConfig,
-    private readonly links: TripShareLinks,
     private readonly renderer: OgRenderer,
     private readonly cache: KvCache,
-  ) {
-    this.inviteSigner = new InviteOgSigner(config.redirectKey);
-  }
+  ) {}
 
   async inviteImage(inviteId: string, sig: string): Promise<ShareImage | null> {
     if (!UUID.test(inviteId) || !SIG.test(sig)) return null;
-    const { rows } = await sql<CardRow>`SELECT trip_id, title, region_name, start_date::text, end_date::text, place_name,
-        decision_id, trip_version FROM trips.invite_share_card(${inviteId}::uuid)`.execute(this.db);
+    const { rows } = await sql<CardRow>`SELECT title, region_name, start_date::text, end_date::text, place_name, decided
+        FROM trips.invite_share_card(${inviteId}::uuid, ${sig})`.execute(this.db);
     const row = rows[0];
-    if (!row || !this.inviteSigner.verify(inviteId, row.trip_version, sig)) return null;
+    if (!row) return null;
     return this.image(cardOf(row, 'Grup planına davet'));
   }
 
   async tripImage(tripId: string, sig: string): Promise<ShareImage | null> {
     if (!UUID.test(tripId) || !SIG.test(sig)) return null;
-    const { rows } = await sql<CardRow>`SELECT trip_id, title, region_name, start_date::text, end_date::text, place_name,
-        decision_id, trip_version FROM trips.trip_share_card(${tripId}::uuid)`.execute(this.db);
+    const { rows } = await sql<CardRow>`SELECT title, region_name, start_date::text, end_date::text, place_name, decided
+        FROM trips.trip_share_card(${tripId}::uuid, ${sig})`.execute(this.db);
     const row = rows[0];
-    if (!row || !this.links.signer.verify(tripId, row.decision_id, sig)) return null;
-    return this.image(cardOf(row, row.decision_id === null ? 'Grup planı' : 'Karar verildi'));
+    if (!row) return null;
+    return this.image(cardOf(row, row.decided ? 'Karar verildi' : 'Grup planı'));
   }
 
   private async image(card: ShareCard): Promise<ShareImage> {

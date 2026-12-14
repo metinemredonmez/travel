@@ -30,7 +30,7 @@ import { unlistedSummary } from './listing.js';
 import { checkGate } from './policy.js';
 import { istanbulDate } from './poll-rules.js';
 import { cardContext, type OptionStanding, optionStanding } from './polls.js';
-import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, type Me, type Trx } from './scope.js';
+import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, type Me, replayAccess, type Trx } from './scope.js';
 import { normalizeText, REASON } from './text.js';
 import { TripShareLinks } from './share-links.js';
 import { tripView } from './trips.js';
@@ -248,6 +248,7 @@ export class TripDecisions {
           routeTemplate: LOCK_ROUTE,
           pathParams: { tripId },
           body: input,
+          onReplay: replayAccess(principal, 'lockDecision', tripId),
         },
         async (trx) => {
           await setActorContext(trx, principal);

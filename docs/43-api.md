@@ -1516,6 +1516,48 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (15.12.2026, denetim düzeltmeleri D-01–D-07):** Bağımsız kod denetimi (brif: [54](54-denetim-brifi.md)) yedi bulgu verdi: beşi orta, ikisi düşük. Yedisi bu dilimde düzeltildi. Uçların yolu ve gövde biçimi değişmedi; sözleşmede yalnız açıklamalar değişti (`getSharedPlan` Cache-Control, OG imzası). Kod: `apps/api/src/platform/idempotency.ts` (`onReplay`), `apps/api/src/modules/trips/scope.ts` (`replayAccess`), `join.ts`, `guest-claims.ts`, `apps/api/src/platform/problem.filter.ts` (`errorLogFields`), `share-cards.ts`, `share-links.ts`, `invite-token.ts`, `invites.ts`, `trips.ts`, `polls.ts`, `apps/api/src/modules/radar/plan-shares.ts`. Veritabanı: migration `0031_audit_barriers.sql`, `packages/db/grants.sql`, `packages/db/src/migrator.ts`.
+
+| Bulgu | Kontrol | Düzeltme |
+| --- | --- | --- |
+| D-01 (orta) | AZ-01, AZ-03, AZ-04, BUS-03 | Idempotent tekrarda saklı yanıt dönmeden önce, aynı transaction'da aktörün plandaki güncel üyeliği ve uçun rol kapısı denetlenir. Üyelik yoksa tek tip 404, rol düşmüşse 403. Kapsam: davet, karar kilidi, oylama, seçenek, manuel maliyet kalemi, program, liste ve plan oluşturma. Hesapla katılım ve misafir sahiplenmede üyelik bittiyse saklı yanıt dönmez. |
+| D-02 (orta) | AZ-02, AZ-04, KEY-01 | Paylaşım kartı imzası veritabanında üretilir ve denetlenir. Plan kartı imzasını yalnız plan üyesi (`trips.trip_card_sig`), davet kartı imzasını yalnız davet token'ını bilen (`trips.invite_card_sig`) üretir. Kart fonksiyonları imzayı kendileri denetler (`trip_share_card(uuid, text)`, `invite_share_card(uuid, text)`). Yalnız kimlik alan eski fonksiyonlar kaldırıldı. Anahtar `trips.share_card_key` tablosunda ve uygulama rollerine kapalı. Uygulamadaki OG imzacıları kaldırıldı. |
+| D-03 (orta) | AZ-01, AZ-02, BUS-01 | `trips.trip` ve `trips.poll` yazması yalnız organizatör ve ortak organizatörde. Okuma ve satır kilidi üyede kalır. Durum geçişi kaydını da yalnız organizatör yazar. Üyenin seçenek eklemesinde oylama sürümü dar bir fonksiyonla artar (`trips.touch_poll`). |
+| D-04 (orta) | API-02, AZ-02 | `trips.trip_member` okuması sütun düzeyinde. `guest_email_normalized` ve `guest_email_verified_at` `app_api`'ye kapalı. |
+| D-05 (orta) | LOG-02, EXC-01 | Beklenmeyen hatanın logunda serbest metin (`message`) yok. Yalnız hata sınıfı, biçimle sınırlı makine kodu (SQLSTATE, `ECONNREFUSED`), kısıt adı ve yığındaki ilk dosya:satır yazılır. |
+| D-06 (düşük) | AZ-03, AUT-03 | Plan paylaşımı okumasında önbellek süresi en çok 60 saniye ve paylaşımın kalan ömrünü (veritabanı saatiyle) aşmaz. Son dakikada `must-revalidate` eklenir. |
+| D-07 (düşük) | AZ-02 | Migrator, ilk DDL'den önce sahip rolün varsayılan fonksiyon yetkisini daraltır. 0031, uygulama şemalarındaki her fonksiyondan PUBLIC yürütmeyi açıkça kaldırır. grants.sql artık `notifications`, `outbound` ve `weather` şemalarını da kapsar. |
+
+**Doğrulanmış (testle):**
+
+- D-01: Rolü düşen ortak organizatör aynı anahtarla davet tekrarında 403 alır; yanıtta token yoktur. Plandan çıkarılınca davet ve liste tekrarları 404 alır. Hesapla katılımın tekrarı üyelik bitince 404 `invite-unavailable` döner; plan oluşturmanın tekrarı plan silinince 404 döner. Yetki sürerken ve karar kilidinden sonra meşru tekrar aynı yanıtı alır. Testler: `apps/api/test/replay-access.int.test.ts` (2) ve mevcut karar, katılım ve sahiplenme testleri.
+- D-05: Mesajdaki e-posta, token ve kullanıcı girdisi log alanlarına geçmez. Mesaja gömülü sahte yığın satırı konum sayılmaz. Test: `apps/api/test/unit/error-log.unit.test.ts` (2).
+- D-02: Plan dışı kullanıcı imza üretemez. İmzasız, yanlış, kurcalanmış, uzatılmış ve plan kartına ait imza satır döndürmez. Karar değişince eski plan imzası, plan sürümü değişince eski davet imzası geçmez. Geçersiz davette doğru imza da satır döndürmez. `app_api` anahtarı okuyamaz ve iç yardımcıları çağıramaz; eski fonksiyonlar yok. HTTP uçları aynı davranır (`share-cards.int.test.ts`, `trip-invites.int.test.ts`).
+- D-03: Üye plan ve oylama satırını kilitler (`FOR UPDATE`, `FOR SHARE`) ama yazamaz; yazma denemesi hata verir, sessizce düşmez. Plan dışı kullanıcı satırı görmez. Organizatör yazar. Üye oylama açamaz ve durum geçişi kaydı yazamaz. `touch_poll` yalnız plan üyesine ve açık oylamaya çalışır.
+- D-04: Üye listesi okunur; e-posta sütunları ve `SELECT *` "permission denied" verir.
+- D-06: Son 30 saniyede başlık `public, max-age=≤30, must-revalidate` olur; birim testi sınırları kapsar.
+- D-07: Uygulama şemalarında PUBLIC'in yürütebildiği fonksiyon yok. Sahip yetkili her fonksiyonun `search_path`'i sabit. Varsayılan yetki PUBLIC'e yürütme vermez.
+- Veritabanı testleri: "paylaşım kartı (GRP-12)" (yeniden yazıldı), "denetim bariyerleri" ve "fonksiyon yetkileri (D-07)" (yeni), yetki envanteri.
+
+**Varsayım (denetim düzeltmeleri):**
+
+- Tekrar kapısı plan durumuna bakmaz, yalnız üyelik ve role bakar. Durumu değiştiren ilk çalıştırmanın (karar kilidi, davetle planlamaya geçiş) meşru tekrarı bozulmamalıdır.
+- Misafir katılımının tekrarı yeni misafir oturumu açarken zaten denetlenir: üyelik etkin değilse aynı 404 döner.
+- OG imzası HMAC değil, iki bağımsız anahtarla iç içe SHA-256'dır (NMAC). Veritabanında pgcrypto kurulu değil; çekirdek `sha256` yeterli. İmza 16 bayt, önceki imzayla aynı uzunlukta.
+- Anahtar migration'da `gen_random_uuid` ile üretilir (güçlü rastgele kaynak, 244 bit). Yedekle birlikte taşınır.
+- Uygulamanın imzaladığı eski OG adresleri artık 404 verir; henüz yayında kullanıcı yok.
+
+**Öneri (denetim düzeltmeleri):**
+
+- Paylaşım kartı anahtarı için döndürme işi ayrı bir dilimde yazılsın: yeni anahtar satırı ve kısa bir iki anahtarlı geçiş penceresi.
+- Aynı ikinci bariyer taraması `poll_option` ve diğer plan tablolarında da yapılsın; bu dilim D-03'ün kapsamıyla sınırlı.
+- Düzeltmeleri aynı brifle ikinci bir denetim turu doğrulasın; kapsam yalnız D-01–D-07.
+
+**Açık soru (denetim düzeltmeleri):**
+
+- Paylaşım kartı anahtarı ne sıklıkla döndürülecek?
+- Tamamlanma ve arşiv geçişlerini worker yazınca durum geçişi kaydı için worker'a ayrı bir dar yol gerekecek; hangi dilimde?
+
 **Uygulama notu (14.12.2026, GRP-12, AC1–AC2):** WhatsApp paylaşım kartı uygulandı: `getInviteOgImage` (`/og/invites/{inviteId}.{sig}.png`) ve `getTripOgImage` (`/og/trips/{tripId}.png?sig=`). Kod: `apps/api/src/modules/trips/share-cards.ts`, `share-cards.controller.ts`, `share-links.ts` (karar sayfası imzası); çizim `apps/api/src/platform/og/` (`card.ts` şablon, `og-renderer.ts` alt süreç, `render-child.ts`, `png.ts` varsayılan kart). Veritabanı: migration `0028_share_cards.sql` (iki dar SECURITY DEFINER fonksiyon). Spec'te `Trip.ogImageUrl` eklendi (karar sayfası HTML'i `og:image` olarak gömer). Çizim kütüphanesi: depoda zaten kurulu `sharp` 0.35.6 (libvips) API paketine bağımlılık olarak eklendi; yeni indirme olmadı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-04 (imza, aynı 404), INP-03 (metin yalnız XML kaçışlı `<text>` içeriği), FIL-02 (ayrı süreç, izin modeli), RES-01 (`edge` hız sınıfı, süre ve kuyruk sınırı), API-02 (yalnız kart alanları), AUT-03 (URL'de davet token'ı yok).
 
 **Doğrulanmış (testle):**

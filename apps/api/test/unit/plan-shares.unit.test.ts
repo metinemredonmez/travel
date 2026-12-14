@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Schemas } from '@travel/contract';
 import { agePlanPrices } from '../../src/modules/radar/compose.js';
-import { SHARE_SCHEMA_VERSION, shareBody } from '../../src/modules/radar/plan-shares.js';
+import { SHARE_SCHEMA_VERSION, shareBody, sharedPlanCacheControl } from '../../src/modules/radar/plan-shares.js';
 import { hashShareToken, issueShareToken, SHARE_TOKEN_PATTERN, shareUrl } from '../../src/modules/radar/share-token.js';
 
 type Plan = Schemas['PlanSuggestion'];
@@ -95,4 +95,13 @@ test("paylaşım token'ı: 256 bit, base64url 43 karakter, her seferinde farklı
   assert.equal(SHARE_TOKEN_PATTERN.test(`${a.token}A`), false);
   assert.equal(SHARE_TOKEN_PATTERN.test(a.token.replace(/./, '+')), false);
   assert.equal(shareUrl('https://staging.example.internal', a.token), `https://staging.example.internal/p/${a.token}`);
+});
+
+test('önbellek başlığı (denetim D-06): en çok 60 sn, kalan ömrü aşmaz, son dakikada yeniden doğrulama', () => {
+  assert.equal(sharedPlanCacheControl(30 * 86_400), 'public, max-age=60');
+  assert.equal(sharedPlanCacheControl(60), 'public, max-age=60');
+  assert.equal(sharedPlanCacheControl(59.9), 'public, max-age=59, must-revalidate');
+  assert.equal(sharedPlanCacheControl(1), 'public, max-age=1, must-revalidate');
+  assert.equal(sharedPlanCacheControl(0), 'public, max-age=0, must-revalidate');
+  assert.equal(sharedPlanCacheControl(-5), 'public, max-age=0, must-revalidate');
 });

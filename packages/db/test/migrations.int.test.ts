@@ -344,8 +344,11 @@ const APP_API_PRIVILEGES = [
   'trips.member_merge_request:SELECT',
   // Davet (GRP-02): hash ve amaç okunamaz; önizleme yalnız dar fonksiyonla; yalnız iptal sütunları güncellenir.
   'function:trips.invite_preview(bytea):EXECUTE',
-  'function:trips.invite_share_card(uuid):EXECUTE',
-  'function:trips.trip_share_card(uuid):EXECUTE',
+  'function:trips.invite_share_card(uuid,text):EXECUTE',
+  'function:trips.trip_share_card(uuid,text):EXECUTE',
+  'function:trips.trip_card_sig(uuid):EXECUTE',
+  'function:trips.invite_card_sig(bytea):EXECUTE',
+  'function:trips.touch_poll(uuid):EXECUTE',
   'trips.trip_invite(created_at):SELECT',
   'trips.trip_invite(created_by_member_id):INSERT',
   'trips.trip_invite(created_by_member_id):SELECT',
@@ -472,7 +475,27 @@ const APP_API_PRIVILEGES = [
   'trips.trip_member(updated_at):UPDATE',
   'trips.trip_member(user_id):INSERT',
   'trips.trip_member(version):UPDATE',
-  'trips.trip_member:SELECT',
+  // Sütun düzeyinde okuma (denetim D-04): misafir e-postası ve doğrulama zamanı yok.
+  'trips.trip_member(id):SELECT',
+  'trips.trip_member(trip_id):SELECT',
+  'trips.trip_member(user_id):SELECT',
+  'trips.trip_member(display_name):SELECT',
+  'trips.trip_member(role):SELECT',
+  'trips.trip_member(rsvp):SELECT',
+  'trips.trip_member(pets_count):SELECT',
+  'trips.trip_member(pets_size):SELECT',
+  'trips.trip_member(car_seats):SELECT',
+  'trips.trip_member(joined_via_invite_id):SELECT',
+  'trips.trip_member(joined_at):SELECT',
+  'trips.trip_member(removed_at):SELECT',
+  'trips.trip_member(removal_kind):SELECT',
+  'trips.trip_member(removed_by_member_id):SELECT',
+  'trips.trip_member(merged_into_member_id):SELECT',
+  'trips.trip_member(anonymized_at):SELECT',
+  'trips.trip_member(created_at):SELECT',
+  'trips.trip_member(updated_at):SELECT',
+  'trips.trip_member(version):SELECT',
+  'trips.trip_member(rsvp_updated_at):SELECT',
   'trips.trip_status_transition(actor_kind):INSERT',
   'trips.trip_status_transition(actor_member_id):INSERT',
   'trips.trip_status_transition(from_status):INSERT',
@@ -2451,10 +2474,11 @@ test('maliyet girdileri (GRP-09): yazma yalnız organizatörlerden; kalem sürü
       await c1.query('BEGIN');
       await c2.query('BEGIN');
       await c1.query(item(t.member));
-      const second = c2.query(item(t.member));
+      // Red hemen bağlanır: c2'nin hatası COMMIT yanıtından önce gelebilir (karşılanmamış red testi düşürür).
+      const second = assert.rejects(c2.query(item(t.member)), violates('cost_manual_item_limit_ck'));
       await new Promise((r) => setTimeout(r, 200));
       await c1.query('COMMIT');
-      await assert.rejects(second, violates('cost_manual_item_limit_ck'));
+      await second;
       await c2.query('ROLLBACK');
     } finally {
       await c1.end();
@@ -2688,10 +2712,11 @@ test('ortak program (GRP-10): her üye ekler ve düzenler, başkasınınkini yal
       await c1.query('BEGIN');
       await c2.query('BEGIN');
       await c1.query(item(t.member));
-      const second = c2.query(item(t.member));
+      // Red hemen bağlanır: c2'nin hatası COMMIT yanıtından önce gelebilir (karşılanmamış red testi düşürür).
+      const second = assert.rejects(c2.query(item(t.member)), violates('itinerary_item_limit_ck'));
       await new Promise((r) => setTimeout(r, 200));
       await c1.query('COMMIT');
-      await assert.rejects(second, violates('itinerary_item_limit_ck'));
+      await second;
       await c2.query('ROLLBACK');
     } finally {
       await c1.end();
@@ -2792,10 +2817,11 @@ test('"kim ne getiriyor" listesi (GRP-11): her üye ekler ve üstlenir, başkas�
       await c1.query('BEGIN');
       await c2.query('BEGIN');
       await c1.query(item(t.member));
-      const second = c2.query(item(t.member));
+      // Red hemen bağlanır: c2'nin hatası COMMIT yanıtından önce gelebilir (karşılanmamış red testi düşürür).
+      const second = assert.rejects(c2.query(item(t.member)), violates('checklist_item_limit_ck'));
       await new Promise((r) => setTimeout(r, 200));
       await c1.query('COMMIT');
-      await assert.rejects(second, violates('checklist_item_limit_ck'));
+      await second;
       await c2.query('ROLLBACK');
     } finally {
       await c1.end();
@@ -2876,16 +2902,28 @@ test('paylaşım kartı (GRP-12): yalnız kart alanları; davet geçerliliği ö
       `UPDATE trips.trip SET title = '<b>Göl</b> & "kamp"', region_hint_id = '${S.regionIgneada}', date_window = daterange('2027-05-10', '2027-05-20') WHERE id = '${t.trip}'`,
     );
     const [region] = await query<{ name: string }>(migratorUrl, `SELECT name FROM catalog.region WHERE id = '${S.regionIgneada}'`);
-    const cols = 'title, region_name, start_date::text AS start_date, end_date::text AS end_date, place_name, decision_id';
-    const tripCard = () => query<Record<string, unknown>>(apiUrl, `SELECT ${cols} FROM trips.trip_share_card('${t.trip}')`);
+    const cols = 'title, region_name, start_date::text AS start_date, end_date::text AS end_date, place_name, decided';
+    // İmza veritabanında (denetim D-02): yalnız plan üyesinin bağlamında üretilir; plan dışı kullanıcıya null.
+    const tripSig = async (user: string) =>
+      (await asTripUser(user, null, (cl) => cl.query<{ sig: string | null }>('SELECT trips.trip_card_sig($1) AS sig', [t.trip]))).rows[0]?.sig ?? null;
+    const cardWith = (sig: string | null) =>
+      query<Record<string, unknown>>(apiUrl, `SELECT ${cols} FROM trips.trip_share_card('${t.trip}', ${sig === null ? 'NULL' : `'${sig}'`})`);
+    const tripCard = async () => cardWith(await tripSig(a));
+    const outsider = await newUser('share-out');
+    assert.equal(await tripSig(outsider), null, 'plana üye olmayan imza üretemez');
+    const undecidedSig = await tripSig(a);
+    assert.match(undecidedSig ?? '', /^[A-Za-z0-9_-]{22}$/);
 
-    // Yalnız kart alanları döner (üye adı, sayısı, iletişim yok).
-    const [raw] = await query<Record<string, unknown>>(apiUrl, `SELECT * FROM trips.trip_share_card('${t.trip}')`);
-    assert.deepEqual(Object.keys(raw ?? {}), ['trip_id', 'title', 'region_name', 'start_date', 'end_date', 'place_name', 'decision_id', 'trip_version']);
+    // Yalnız kart alanları döner (üye adı, sayısı, iletişim, plan ve karar kimliği, sürüm yok).
+    const [raw] = await query<Record<string, unknown>>(apiUrl, `SELECT * FROM trips.trip_share_card('${t.trip}', '${undecidedSig}')`);
+    assert.deepEqual(Object.keys(raw ?? {}), ['title', 'region_name', 'start_date', 'end_date', 'place_name', 'decided']);
     // Kararsız: planın tarih aralığı (bitiş dahil), tesis yok.
     assert.deepEqual(await tripCard(), [
-      { title: '<b>Göl</b> & "kamp"', region_name: region?.name, start_date: '2027-05-10', end_date: '2027-05-19', place_name: null, decision_id: null },
+      { title: '<b>Göl</b> & "kamp"', region_name: region?.name, start_date: '2027-05-10', end_date: '2027-05-19', place_name: null, decided: false },
     ]);
+    // İmzasız, yanlış, kurcalanmış imza: satır yok.
+    const flipped = `${(undecidedSig ?? '').slice(0, -1)}${undecidedSig?.endsWith('A') ? 'B' : 'A'}`;
+    for (const bad of [null, '', 'AAAAAAAAAAAAAAAAAAAAAA', flipped, `${undecidedSig}A`]) assert.deepEqual(await cardWith(bad), [], String(bad));
 
     // Karar: karar tarihleri ve tesis adı; tesis yayından kalkınca ad dönmez, geri gelince döner.
     await c.query('BEGIN');
@@ -2901,48 +2939,166 @@ test('paylaşım kartı (GRP-12): yalnız kart alanları; davet geçerliliği ö
     );
     const decision = d?.id ?? '';
     await query(migratorUrl, `UPDATE trips.trip SET status = 'decided', current_decision_id = '${decision}' WHERE id = '${t.trip}'`);
-    const decided = { title: '<b>Göl</b> & "kamp"', region_name: region?.name, start_date: '2027-05-15', end_date: '2027-05-16', place_name: 'Bungalov', decision_id: decision };
+    const decided = { title: '<b>Göl</b> & "kamp"', region_name: region?.name, start_date: '2027-05-15', end_date: '2027-05-16', place_name: 'Bungalov', decided: true };
     assert.deepEqual(await tripCard(), [decided]);
+    assert.deepEqual(await cardWith(undecidedSig), [], 'karar değişince eski imza geçmez');
     await query(migratorUrl, `UPDATE catalog.place SET status = 'suspended', suspended_at = now(), suspension_reason = 'ops' WHERE id = '${place}'`);
     assert.deepEqual(await tripCard(), [{ ...decided, place_name: null }]);
     await query(migratorUrl, `UPDATE catalog.place SET status = 'published', published_at = now() WHERE id = '${place}'`);
     assert.deepEqual(await tripCard(), [decided]);
 
     // Davet kartı: geçerli davette aynı alanlar; iptal edilmiş ve kullanım sınırı dolmuş davette satır yok.
-    const invite = (max: string, used: number) =>
-      query<{ id: string }>(
+    // İmzayı yalnız token özetini bilen üretir (önizlemeyle aynı kapı); geçersiz davette imza da yok.
+    const invite = async (max: string, used: number) => {
+      const hash = hexBytes(inviteHash(`share-${randomUUID()}`));
+      const [row] = await query<{ id: string }>(
         migratorUrl,
         `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses, use_count)
-         VALUES (uuidv7(), '${t.trip}', ${hexBytes(inviteHash(`share-${randomUUID()}`))}, '${t.member}', now() + interval '1 day', ${max}, ${used})
+         VALUES (uuidv7(), '${t.trip}', ${hash}, '${t.member}', now() + interval '1 day', ${max}, ${used})
          RETURNING id`,
-      ).then((r) => r[0]?.id ?? '');
-    const inviteCard = (id: string) => query<Record<string, unknown>>(apiUrl, `SELECT ${cols} FROM trips.invite_share_card('${id}')`);
+      );
+      return { id: row?.id ?? '', hash };
+    };
+    const inviteSig = async (hash: string) => (await query<{ sig: string | null }>(apiUrl, `SELECT trips.invite_card_sig(${hash}) AS sig`))[0]?.sig ?? null;
+    // Geçersiz davette de "doğru" imzayla denenir (sahip rolün hesapladığı): satır yine yok.
+    const ownerSig = async (id: string) =>
+      (await query<{ sig: string }>(migratorUrl, `SELECT trips.share_card_mac('invite|' || i.id || '|' || t.version) AS sig
+         FROM trips.trip_invite i JOIN trips.trip t ON t.id = i.trip_id WHERE i.id = '${id}'`))[0]?.sig ?? '';
+    const inviteCard = (id: string, sig: string) => query<Record<string, unknown>>(apiUrl, `SELECT ${cols} FROM trips.invite_share_card('${id}', '${sig}')`);
     const ok = await invite('NULL', 0);
     const used = await invite('1', 1);
     const revoked = await invite('NULL', 0);
-    await query(migratorUrl, `UPDATE trips.trip_invite SET revoked_at = now(), revoked_by_member_id = '${t.member}' WHERE id = '${revoked}'`);
-    assert.deepEqual(await inviteCard(ok), [decided]);
-    assert.deepEqual(await inviteCard(used), []);
-    assert.deepEqual(await inviteCard(revoked), []);
-    assert.deepEqual(await inviteCard(randomUUID()), []);
+    await query(migratorUrl, `UPDATE trips.trip_invite SET revoked_at = now(), revoked_by_member_id = '${t.member}' WHERE id = '${revoked.id}'`);
+    const okSig = (await inviteSig(ok.hash)) ?? '';
+    assert.equal(okSig, await ownerSig(ok.id));
+    assert.deepEqual(await inviteCard(ok.id, okSig), [decided]);
+    assert.deepEqual(await inviteCard(ok.id, undecidedSig ?? ''), [], 'plan kartı imzası davette geçmez');
+    assert.equal(await inviteSig(used.hash), null);
+    assert.equal(await inviteSig(revoked.hash), null);
+    assert.deepEqual(await inviteCard(used.id, await ownerSig(used.id)), []);
+    assert.deepEqual(await inviteCard(revoked.id, await ownerSig(revoked.id)), []);
+    assert.deepEqual(await inviteCard(randomUUID(), okSig), []);
+    // Plan sürümü değişince davet kartı imzası değişir.
+    await query(migratorUrl, `UPDATE trips.trip SET version = version + 1 WHERE id = '${t.trip}'`);
+    assert.deepEqual(await inviteCard(ok.id, okSig), []);
+    const okSig2 = (await inviteSig(ok.hash)) ?? '';
+    assert.deepEqual(await inviteCard(ok.id, okSig2), [decided]);
 
     // Tamamlanan plan kartı görünür, davet kartı görünmez; arşivlenmiş planın kartı yok.
     await query(migratorUrl, `UPDATE trips.trip SET status = 'completed' WHERE id = '${t.trip}'`);
     assert.equal((await tripCard()).length, 1);
-    assert.deepEqual(await inviteCard(ok), []);
+    assert.deepEqual(await inviteCard(ok.id, okSig2), []);
     await query(migratorUrl, `UPDATE trips.trip SET status = 'archived' WHERE id = '${t.trip}'`);
     assert.deepEqual(await tripCard(), []);
 
-    // Yetki: api yalnız iki dar fonksiyonu çağırır; iç yardımcıyı ve tabloları değil; worker hiçbirini.
+    // Yetki: api yalnız dar fonksiyonları çağırır; iç yardımcıları, anahtarı ve tabloları değil; worker hiçbirini.
     await assert.rejects(query(apiUrl, `SELECT * FROM trips.share_card_fields('${t.trip}')`), /permission denied/);
-    await assert.rejects(query(workerUrl, `SELECT * FROM trips.trip_share_card('${t.trip}')`), /permission denied/);
-    await assert.rejects(query(workerUrl, `SELECT * FROM trips.invite_share_card('${ok}')`), /permission denied/);
+    await assert.rejects(query(apiUrl, "SELECT trips.share_card_mac('trip|x|-')"), /permission denied/);
+    await assert.rejects(query(apiUrl, "SELECT trips.share_card_sig_ok('a', 'b')"), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT * FROM trips.share_card_key'), /permission denied/);
+    await assert.rejects(query(workerUrl, 'SELECT * FROM trips.share_card_key'), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT * FROM trips.trip_share_card('${t.trip}', 'x')`), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT * FROM trips.invite_share_card('${ok.id}', 'x')`), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT trips.trip_card_sig('${t.trip}')`), /permission denied/);
+    // Eski, yalnız kimlik alan fonksiyonlar kaldırıldı.
+    await assert.rejects(query(apiUrl, `SELECT * FROM trips.trip_share_card('${t.trip}'::uuid)`), /does not exist/);
+    await assert.rejects(query(apiUrl, `SELECT * FROM trips.invite_share_card('${ok.id}'::uuid)`), /does not exist/);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${outsider}'`);
   } finally {
     await c.end();
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
     if (place !== '') await query(migratorUrl, `UPDATE catalog.place SET status = 'archived', archived_at = now() WHERE id = '${place}'`);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${a}'`);
   }
+});
+
+test('denetim bariyerleri: plan ve oylama yazması yalnız organizatörde, üye kilitleyebilir (D-03); misafir e-postası okunmaz (D-04)', async () => {
+  const a = await newUser('barrier-org');
+  const b = await newUser('barrier-mate');
+  const x = await newUser('barrier-out');
+  const t = await ownerTrip(a, 'planning');
+  try {
+    const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+    const mate = await one(
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${t.trip}', '${b}', 'Deniz', 'member', 'going') RETURNING id`,
+    );
+    await one(
+      `INSERT INTO trips.trip_member (id, trip_id, display_name, role, guest_email_normalized) VALUES (uuidv7(), '${t.trip}', 'Mert', 'guest', 'mert@example.test') RETURNING id`,
+    );
+    const poll = await one(
+      `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${t.trip}', 'date', '${t.member}') RETURNING id`,
+    );
+    const as = <T extends pg.QueryResultRow>(user: string, sqlText: string) => asTripUser(user, null, (c) => c.query<T>(sqlText));
+
+    // D-04: üye listesi okunur; misafir e-postası ve doğrulama zamanı, geniş seçim dahil, okunmaz.
+    assert.equal((await as(b, `SELECT id, display_name, role FROM trips.trip_member WHERE trip_id = '${t.trip}'`)).rowCount, 3);
+    await assert.rejects(as(b, `SELECT guest_email_normalized FROM trips.trip_member WHERE trip_id = '${t.trip}'`), /permission denied/);
+    await assert.rejects(as(b, `SELECT guest_email_verified_at FROM trips.trip_member WHERE trip_id = '${t.trip}'`), /permission denied/);
+    await assert.rejects(as(b, `SELECT * FROM trips.trip_member WHERE trip_id = '${t.trip}'`), /permission denied/);
+
+    // D-03, plan: üye satırı kilitler (sıralama), yazamaz; organizatör yazar; plan dışı kullanıcı görmez.
+    assert.equal((await as(b, `SELECT 1 FROM trips.trip WHERE id = '${t.trip}' FOR UPDATE`)).rowCount, 1);
+    await assert.rejects(as(b, `UPDATE trips.trip SET title = 'Ele geçirildi' WHERE id = '${t.trip}'`), /row-level security/);
+    await assert.rejects(
+      as(b, `UPDATE trips.trip SET status = 'cancelled', cancel_reason = 'x', version = version + 1 WHERE id = '${t.trip}'`),
+      /row-level security/,
+    );
+    assert.equal((await as(x, `UPDATE trips.trip SET title = 'Dışarıdan' WHERE id = '${t.trip}'`)).rowCount, 0);
+    assert.equal((await as(a, `UPDATE trips.trip SET title = 'Yeni ad', version = version + 1 WHERE id = '${t.trip}'`)).rowCount, 1);
+    await assert.rejects(
+      as(b, `INSERT INTO trips.trip_status_transition (trip_id, from_status, to_status, actor_kind, actor_member_id)
+             VALUES ('${t.trip}', 'planning', 'cancelled', 'member', '${mate}')`),
+      /row-level security/,
+    );
+
+    // D-03, oylama: üye oylamayı kilitler (oy tetikleyicisi FOR SHARE), açamaz, kapatamaz, oluşturamaz; seçenek
+    // eklemesindeki sürüm artışı yalnız dar fonksiyonla ve yalnız açık oylamada.
+    assert.equal((await as(b, `SELECT 1 FROM trips.poll WHERE id = '${poll}' FOR SHARE`)).rowCount, 1);
+    await assert.rejects(as(b, `UPDATE trips.poll SET closes_at = now() + interval '1 day' WHERE id = '${poll}'`), /row-level security/);
+    await assert.rejects(as(b, `UPDATE trips.poll SET version = version + 1 WHERE id = '${poll}'`), /row-level security/);
+    await assert.rejects(
+      as(b, `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${t.trip}', 'plan', '${mate}')`),
+      /row-level security/,
+    );
+    const touch = async (user: string) => (await as<{ v: number | null }>(user, `SELECT trips.touch_poll('${poll}') AS v`)).rows[0]?.v ?? null;
+    assert.equal(await touch(b), 2);
+    assert.equal(await touch(x), null, 'plan dışı kullanıcı');
+    assert.equal((await as(a, `UPDATE trips.poll SET closes_at = now() + interval '2 days', version = version + 1 WHERE id = '${poll}'`)).rowCount, 1);
+    await query(migratorUrl, `UPDATE trips.poll SET status = 'closed', closed_at = now(), closed_by = 'member', closed_by_member_id = '${t.member}' WHERE id = '${poll}'`);
+    assert.equal(await touch(b), null, 'kapalı oylama');
+    await assert.rejects(query(workerUrl, `SELECT trips.touch_poll('${poll}')`), /permission denied/);
+  } finally {
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}', '${x}')`);
+  }
+});
+
+test('fonksiyon yetkileri (D-07): uygulama şemalarında PUBLIC yürütme yok, sahip yetkili her fonksiyonda sabit search_path', async () => {
+  const schemas = "('catalog', 'geo', 'identity', 'media', 'notifications', 'outbound', 'platform', 'radar', 'trips', 'weather')";
+  const open = await query<{ f: string }>(
+    migratorUrl,
+    `SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname IN ${schemas}
+        AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))
+      ORDER BY 1`,
+  );
+  assert.deepEqual(open, [], 'PUBLIC yürütebilir');
+  const unpinned = await query<{ f: string }>(
+    migratorUrl,
+    `SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname IN ${schemas} AND p.prosecdef
+        AND NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%')
+      ORDER BY 1`,
+  );
+  assert.deepEqual(unpinned, [], 'search_path sabit değil');
+  // Sahip rolün varsayılan fonksiyon yetkisi PUBLIC'e yürütme vermez (yeni fonksiyonlar kapalı doğar).
+  const defaults = await query<{ public_exec: boolean }>(
+    migratorUrl,
+    `SELECT EXISTS (SELECT 1 FROM aclexplode(d.defaclacl) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public_exec
+       FROM pg_default_acl d JOIN pg_roles r ON r.oid = d.defaclrole
+      WHERE r.rolname = current_user AND d.defaclobjtype = 'f' AND d.defaclnamespace = 0`,
+  );
+  assert.deepEqual(defaults, [{ public_exec: false }]);
 });
 
 test('grup planı (GRP-01 AC3, GRP-06/07): aktif plan sınırı 20, eşzamanlı eklemede de; seçenek sınırları 10 ve 8', async () => {

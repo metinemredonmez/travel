@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { TripRole, TripStatus } from '../../src/platform/database.js';
 import { EnvelopeKey } from '../../src/platform/envelope.js';
 import { openResponse, sealResponse } from '../../src/platform/idempotency.js';
-import { hashInviteToken, INVITE_TOKEN_PATTERN, InviteOgSigner, inviteUrl, issueInviteToken } from '../../src/modules/trips/invite-token.js';
+import { hashInviteToken, INVITE_TOKEN_PATTERN, inviteOgUrl, inviteUrl, issueInviteToken } from '../../src/modules/trips/invite-token.js';
 import { checkGate, TRIP_ROLES, TRIP_STATUSES } from '../../src/modules/trips/policy.js';
 
 const OG_SIG = /^[A-Za-z0-9_-]{16,64}$/;
@@ -35,18 +35,10 @@ test('davet token\'ı: 256 bit base64url, yol biçimine uyar; hash token metnini
   }
 });
 
-test('OG imzası: davet kimliği ve plan sürümüne bağlı, token içermez, anahtar amaca özel (AC5, KEY-01)', () => {
-  const signer = new InviteOgSigner('r'.repeat(32));
-  const sig = signer.sign(ID, 3);
+test('OG adresi: davet kimliği ve imza, token içermez (AC5); imza veritabanında (D-02, DB testi)', () => {
+  const sig = 'AbCdEfGhIjKlMnOpQrStUv';
   assert.match(sig, OG_SIG);
-  assert.equal(sig, signer.sign(ID, 3), 'belirlenimci');
-  assert.equal(signer.verify(ID, 3, sig), true);
-  assert.equal(signer.verify(ID, 4, sig), false, 'plan sürümü değişince imza değişir');
-  assert.equal(signer.verify('01938a2e-8888-7aaa-8bbb-000000000071', 3, sig), false);
-  assert.equal(signer.verify(ID, 3, `${sig}A`), false);
-  assert.equal(signer.verify(ID, 3, sig.slice(0, -1) + (sig.at(-1) === 'A' ? 'B' : 'A')), false);
-  assert.notEqual(new InviteOgSigner('s'.repeat(32)).sign(ID, 3), sig, 'başka anahtar başka imza');
-  const url = signer.url('https://ornek.app', ID, 3);
+  const url = inviteOgUrl('https://ornek.app', ID, sig);
   assert.equal(url, `https://ornek.app/og/invites/${ID}.${sig}.png`);
   assert.equal(url.includes('/j/'), false);
 });

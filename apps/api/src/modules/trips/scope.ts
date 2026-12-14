@@ -4,11 +4,11 @@
 // transaction sonuna kadar kilitli; eşzamanlı iki yazmadan ikincisi güncel hâli görür.
 import { sql, type Transaction } from 'kysely';
 import type { Principal } from '../../platform/access.js';
-import { withActor } from '../../platform/actor-context.js';
+import { setActorContext, withActor } from '../../platform/actor-context.js';
 import type { Database, Db, TripRole, TripStatus } from '../../platform/database.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
-import type { GateResult } from './policy.js';
+import { type GateResult, tripGate } from './policy.js';
 
 export type Trx = Transaction<Database>;
 
@@ -99,4 +99,23 @@ export async function inTrip<T>(
 ): Promise<T> {
   const actor = tripActor(principal, tripId);
   return withActor(db, actor, async (trx) => work(trx, await loadTrip(trx, actor, tripId, lock)));
+}
+
+/**
+ * Idempotent tekrarın erişim kapısı (denetim D-01; AZ-01, AZ-04): saklı yanıt dönmeden önce aktörün plandaki güncel
+ * üyeliği ve uçun rol kapısı. Üyelik yoksa tek tip 404, rol düşmüşse 403. Durum denetlenmez: ilk çalıştırma durumu
+ * değiştirmiş olabilir (ör. karar kilidi planı `decided` yapar) ve meşru tekrar aynı yanıtı almalıdır.
+ * `tripId` verilmezse saklı kaynağın kimliği plan kimliğidir (plan oluşturma).
+ */
+export function replayAccess(
+  principal: Principal,
+  operationId: string,
+  tripId?: string,
+): (trx: Trx, stored: { resourceId?: string }) => Promise<void> {
+  return async (trx, stored) => {
+    const id = tripId ?? stored.resourceId ?? '';
+    await setActorContext(trx, principal);
+    const { me } = await loadTrip(trx, principal, id, false);
+    if (!(tripGate(operationId).roles as readonly string[]).includes(me.role)) throw new ProblemException(Problems.forbidden());
+  };
 }

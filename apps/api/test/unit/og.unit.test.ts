@@ -5,7 +5,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { formatDateRange } from '../../src/modules/trips/share-cards.js';
-import { TripOgSigner } from '../../src/modules/trips/share-links.js';
 import { cardSvg, clip, emWidth, escapeXml, plain, wrapTitle } from '../../src/platform/og/card.js';
 import { OgRenderer, sandboxArgs } from '../../src/platform/og/og-renderer.js';
 import { pngSize, solidPng } from '../../src/platform/og/png.js';
@@ -46,24 +45,6 @@ test('tarih aralığı Türkçe biçimde', () => {
   assert.equal(formatDateRange('2027-12-30', '2028-01-02'), '30 Aralık 2027 – 2 Ocak 2028');
   assert.equal(formatDateRange('2027-05-15', '2027-05-15'), '15 Mayıs 2027');
   assert.equal(formatDateRange(null, '2027-05-15'), null);
-});
-
-test('karar sayfası imzası (AZ-04): plan ve karara bağlı; kurcalanmış, kısa ya da kanonik olmayan imza reddedilir', () => {
-  const signer = new TripOgSigner('k'.repeat(48));
-  const trip = '01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10';
-  const decision = '01938a40-4444-7aaa-8bbb-000000000040';
-  const none = signer.sign(trip, null);
-  const decided = signer.sign(trip, decision);
-  assert.match(none, /^[A-Za-z0-9_-]{22}$/);
-  assert.ok(signer.verify(trip, null, none));
-  assert.ok(signer.verify(trip, decision, decided));
-  assert.ok(!signer.verify(trip, decision, none), 'karar değişince eski imza geçmez');
-  assert.ok(!signer.verify('01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a11', null, none), 'başka plan');
-  assert.ok(!signer.verify(trip, null, `${none}A`));
-  assert.ok(!signer.verify(trip, null, none.slice(0, 16)));
-  assert.ok(!new TripOgSigner('z'.repeat(48)).verify(trip, null, none), 'başka anahtar');
-  const flipped = `${none.slice(0, -1)}${none.endsWith('A') ? 'B' : 'A'}`;
-  assert.ok(!signer.verify(trip, null, flipped));
 });
 
 test('varsayılan kart geçerli 1200×630 PNG', () => {

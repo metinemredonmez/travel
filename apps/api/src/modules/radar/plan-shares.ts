@@ -28,6 +28,17 @@ type Trx = Transaction<Database>;
 
 export const SHARE_SCHEMA_VERSION = 1;
 export const MAX_SHARES_PER_PLAN = 10;
+export const SHARE_CACHE_MAX_SECONDS = 60;
+
+/**
+ * Kimliksiz okumanın önbellek başlığı (denetim D-06; AZ-03, AUT-03): en çok 60 sn ve paylaşımın kalan ömrünü
+ * (veritabanı saatiyle) aşmaz; son dakikada önbellek süre dolunca yeniden sormak zorundadır. Süre dolduktan sonra
+ * kaynak 404 verir, önbellek eski kopyayı taze saymaz.
+ */
+export function sharedPlanCacheControl(remainingSeconds: number): string {
+  const s = Math.max(0, Math.min(SHARE_CACHE_MAX_SECONDS, Math.floor(remainingSeconds)));
+  return s === SHARE_CACHE_MAX_SECONDS ? `public, max-age=${s}` : `public, max-age=${s}, must-revalidate`;
+}
 const ROUTE = '/v1/radar/searches/{searchId}/plans/{planId}/shares';
 
 /** Kayıtlı kopyanın biçimi (radar.plan_share.plan). Bağlantılar ve beyan okumada kurulur. */
@@ -70,6 +81,7 @@ interface SharedRow {
   pets: boolean;
   created_at: Date;
   expires_at: Date;
+  remaining_seconds: number;
 }
 
 function violates(err: unknown, constraint: string): boolean {
@@ -148,10 +160,11 @@ export class PlanShares {
   }
 
   /** getSharedPlan. Kimliksiz; bilinmeyen, biçimsiz ve süresi geçmiş token aynı 404. */
-  async get(token: string): Promise<Schemas['SharedPlan']> {
+  async get(token: string): Promise<{ shared: Schemas['SharedPlan']; cacheControl: string }> {
     if (!SHARE_TOKEN_PATTERN.test(token)) throw new ProblemException(Problems.notFound());
     const { rows } = await sql<SharedRow>`
-      SELECT plan, place_id, check_in, nights, guests, pets, created_at, expires_at
+      SELECT plan, place_id, check_in, nights, guests, pets, created_at, expires_at,
+             floor(extract(epoch FROM expires_at - now()))::integer AS remaining_seconds
         FROM radar.shared_plan(${hashShareToken(token)})`.execute(this.db);
     const row = rows[0];
     if (!row) throw new ProblemException(Problems.notFound());
@@ -178,6 +191,9 @@ export class PlanShares {
       outboundLinks: mergePlanLinks(entries.map((e) => links.get(e.key) ?? [])),
       disclaimer: DISCLAIMER,
     };
-    return { shareId: token, plan, createdAt: row.created_at.toISOString(), expiresAt: row.expires_at.toISOString() };
+    return {
+      shared: { shareId: token, plan, createdAt: row.created_at.toISOString(), expiresAt: row.expires_at.toISOString() },
+      cacheControl: sharedPlanCacheControl(row.remaining_seconds),
+    };
   }
 }

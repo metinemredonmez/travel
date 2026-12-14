@@ -16,6 +16,35 @@ function fromHttpException(err: HttpException): ProblemInit {
   return { status, code: 'http-error', title: 'İstek işlenemedi' };
 }
 
+const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const ERROR_CODE = /^[A-Za-z0-9_.-]{1,40}$/;
+
+/**
+ * Beklenmeyen hatanın log alanları (denetim D-05; LOG-02, EXC-01). Serbest metin (`message`) yazılmaz: veritabanı
+ * ya da bağımlılık hatası kullanıcı girdisini, e-postayı ya da token'ı taşıyabilir. Yalnız hata sınıfı, makine kodu
+ * (ör. SQLSTATE `57014`, `ECONNREFUSED`), kısıt adı ve yığının ilk satırının konumu yazılır; hepsi biçimle sınırlı.
+ */
+export function errorLogFields(exception: unknown): { errClass: string; code?: string; constraint?: string; at?: string } {
+  if (typeof exception !== 'object' || exception === null) return { errClass: typeof exception };
+  const name = exception instanceof Error ? exception.name : (exception.constructor as { name?: unknown } | undefined)?.name;
+  const out: { errClass: string; code?: string; constraint?: string; at?: string } = {
+    errClass: typeof name === 'string' && IDENTIFIER.test(name) ? name : 'Error',
+  };
+  const { code, constraint } = exception as { code?: unknown; constraint?: unknown };
+  if (typeof code === 'string' && ERROR_CODE.test(code)) out.code = code;
+  if (typeof constraint === 'string' && IDENTIFIER.test(constraint)) out.constraint = constraint;
+  let stack = exception instanceof Error && typeof exception.stack === 'string' ? exception.stack : '';
+  // Yığının ilk çağrı satırı: yalnız dosya:satır:sütun. Mesaj (çok satırlı olabilir) önce kesilir; içine yazılmış
+  // sahte bir "at" satırı konum diye alınmaz.
+  if (exception instanceof Error) {
+    const head = `${exception.name}: ${exception.message}`;
+    stack = stack.startsWith(head) ? stack.slice(head.length) : '';
+  }
+  const frame = /\n\s+at (?:.*?\()?((?:file:\/\/)?[^\s()]+:\d+:\d+)\)?/.exec(stack)?.[1];
+  if (frame !== undefined) out.at = frame.replace(/^.*\/(apps|packages|node_modules)\//, '$1/').slice(0, 160);
+  return out;
+}
+
 @Catch()
 export class ProblemFilter implements ExceptionFilter {
   private readonly logger = new Logger('ProblemFilter');
@@ -37,8 +66,8 @@ export class ProblemFilter implements ExceptionFilter {
     } else if (exception instanceof HttpException) {
       init = fromHttpException(exception);
     } else {
-      // Ayrıntı yalnız sunucu logunda; yanıtta yığın izi, SQL ya da sürüm yok.
-      this.logger.error({ requestId, err: exception instanceof Error ? exception.message : 'unknown' });
+      // Yanıtta yığın izi, SQL ya da sürüm yok; logda da serbest metin yok (D-05), yalnız sınıf, kod ve konum.
+      this.logger.error({ requestId, ...errorLogFields(exception) });
       init = Problems.internalError();
     }
 

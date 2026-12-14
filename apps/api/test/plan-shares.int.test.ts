@@ -283,8 +283,19 @@ test('Idempotency-Key: aynı yanıt, tek kayıt, şifreli saklama; plan başına
   assert.equal((over.body as unknown as { limit: string }).limit, 'plan_shares');
   assert.equal(await sharesOf(card.id), 10);
 
-  // Süresi geçen paylaşım, bilinmeyen ve biçimsiz token aynı 404 (ayırt edilmez).
+  // Son dakika (denetim D-06): önbellek süresi kalan ömrü aşmaz ve süre dolunca yeniden sormak zorundadır.
   const token = first.body.shareId;
+  await asOwner(
+    `UPDATE radar.plan_share SET created_at = created_at - (interval '30 days' - interval '30 seconds'),
+            expires_at = expires_at - (interval '30 days' - interval '30 seconds')
+      WHERE token_hash = $1`,
+    [hashShareToken(token)],
+  );
+  const closing = await shared(token);
+  assert.equal(closing.status, 200, JSON.stringify(closing.body));
+  assert.match(closing.headers.get('cache-control') ?? '', /^public, max-age=(2[0-9]|30), must-revalidate$/);
+
+  // Süresi geçen paylaşım, bilinmeyen ve biçimsiz token aynı 404 (ayırt edilmez).
   await asOwner(
     `UPDATE radar.plan_share SET created_at = created_at - interval '31 days', expires_at = expires_at - interval '31 days'
       WHERE token_hash = $1`,

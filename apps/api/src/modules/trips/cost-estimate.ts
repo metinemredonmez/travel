@@ -25,7 +25,7 @@ import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { type AllocationMode, type CostQuote, type CostScenario, RadarCostQuotes, type ScenarioQuote } from '../radar/index.js';
 import { checkGate } from './policy.js';
 import { planningDates } from './polls.js';
-import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, type Trx } from './scope.js';
+import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, replayAccess, type Trx } from './scope.js';
 import { normalizeText, type TextRule } from './text.js';
 
 type CostEstimate = Schemas['CostEstimate'];
@@ -385,6 +385,7 @@ export class TripCostEstimates {
           routeTemplate: ITEM_ROUTE,
           pathParams: { tripId },
           body: input,
+          onReplay: replayAccess(principal, 'createCostManualItem', tripId),
         },
         async (trx) => {
           await setActorContext(trx, principal);

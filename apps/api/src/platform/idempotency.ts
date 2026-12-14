@@ -39,6 +39,11 @@ export interface IdempotencyScope {
    * ve yalnız aynı aktörün aynı anahtarıyla açılır (41 §9.2 "Hassas yanıtlar", §13.1).
    */
   sensitive?: boolean;
+  /**
+   * Tekrarda saklı yanıt dönmeden önce aktörün güncel erişimi (AZ-01, AZ-04). Fırlatırsa yanıt verilmez: plandan
+   * çıkarılan ya da rolü düşen aktör, ilk çalıştırmanın saklı yanıtını (ör. davet token'ı) yeniden alamaz.
+   */
+  onReplay?: (trx: Transaction<Database>, stored: StoredResult) => Promise<void>;
 }
 
 export interface StoredResult {
@@ -223,14 +228,15 @@ export class Idempotency {
               if (sealKey === undefined) throw new Error('Şifreli idempotency yanıtı için zarf anahtarı yok');
               body = openResponse(sealKey, existing.response_body_ciphertext, aad);
             }
-            return {
-              replayed: true,
+            const stored: StoredResult = {
               status: existing.response_status,
               body,
               ...(existing.response_location !== null ? { location: existing.response_location } : {}),
               ...(existing.resource_type !== null ? { resourceType: existing.resource_type } : {}),
               ...(existing.resource_id !== null ? { resourceId: existing.resource_id } : {}),
             };
+            if (scope.onReplay) await scope.onReplay(trx, stored);
+            return { replayed: true, ...stored };
           }
         }
         if (!claimed) throw new ProblemException(Problems.idempotencyInProgress());

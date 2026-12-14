@@ -10,7 +10,7 @@ import type { Schemas } from '@travel/contract';
 import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { Redis } from 'ioredis';
 import { Sessions } from '../src/modules/identity/sessions.js';
-import { InviteOgSigner, issueInviteToken } from '../src/modules/trips/invite-token.js';
+import { hashInviteToken, issueInviteToken } from '../src/modules/trips/invite-token.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import type { Db } from '../src/platform/database.js';
@@ -402,9 +402,10 @@ test('önizleme: plan adı, bölge, tarih; üye adı ve sayısı yok; anonim; za
   assert.equal(r.body.alreadyMember, false);
   assert.deepEqual(r.body.privacyNotice, { version: 'test-1', url: `${ORIGIN}/aydinlatma` });
   assert.equal(JSON.stringify(r.body).includes('Ece'), false, 'üye adı yok');
-  const current = await call<Trip>('GET', `/v1/trips/${trip.id}`, ece);
-  const signer = new InviteOgSigner(process.env.REDIRECT_KEY as string);
-  assert.equal(r.body.ogImageUrl, signer.url(ORIGIN, inv.id, current.body.version));
+  // İmza veritabanında (denetim D-02): davet kimliği ve plan sürümüne bağlı, 16 bayt base64url.
+  const [og] = await asOwner<{ sig: string }>('SELECT trips.invite_card_sig($1) AS sig', [hashInviteToken(inv.token)]);
+  assert.match(og?.sig ?? '', /^[A-Za-z0-9_-]{22}$/);
+  assert.equal(r.body.ogImageUrl, `${ORIGIN}/og/invites/${inv.id}.${og?.sig}.png`);
   assert.equal(r.body.ogImageUrl.includes(inv.token), false, 'OG adresinde token yok');
 
   assert.equal((await preview(ece, inv.token)).body.alreadyMember, true);

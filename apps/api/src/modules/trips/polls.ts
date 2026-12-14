@@ -46,7 +46,7 @@ import {
   rankPlanResults,
   type Tally,
 } from './poll-rules.js';
-import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, type Trx } from './scope.js';
+import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, replayAccess, type Trx } from './scope.js';
 
 type Poll = Schemas['Poll'];
 type PollOption = Schemas['PollOption'];
@@ -613,6 +613,7 @@ export class TripPolls {
           routeTemplate: CREATE_ROUTE,
           pathParams: { tripId },
           body: input,
+          onReplay: replayAccess(principal, 'createPoll', tripId),
         },
         async (trx) => {
           await setActorContext(trx, principal);
@@ -717,7 +718,9 @@ export class TripPolls {
         if (effectiveStatus(locked, Date.now()) === 'closed') throw new ProblemException(Problems.invalidState('Oylama kapandı.'));
       }
       const inserted = await trx.insertInto('trips.poll_option').values(row).returning('id').executeTakeFirstOrThrow();
-      await trx.updateTable('trips.poll').set({ version: sql<number>`version + 1` }).where('id', '=', pollId).execute();
+      // Üye oylama satırını yazamaz (denetim D-03); sürüm yalnız dar fonksiyonla artar. Oylama kilitli ve açık.
+      const { rows: touched } = await sql<{ v: number | null }>`SELECT trips.touch_poll(${pollId}::uuid) AS v`.execute(trx);
+      if (typeof touched[0]?.v !== 'number') throw new ProblemException(Problems.invalidState('Oylama kapandı.'));
       const option = (await activeOptions(trx, tripId, pollId)).find((x) => x.id === inserted.id);
       if (!option) throw new Error('Eklenen seçenek okunamadı');
       return optionView(option);
@@ -736,6 +739,7 @@ export class TripPolls {
           routeTemplate: OPTION_ROUTE,
           pathParams: { tripId, pollId },
           body: input,
+          onReplay: replayAccess(principal, 'addPollOption', tripId),
         },
         async (trx) => {
           await setActorContext(trx, principal);

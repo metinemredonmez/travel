@@ -82,6 +82,19 @@ export class GuestClaims {
         routeTemplate: CLAIM_ROUTE,
         pathParams: {},
         body: input,
+        // Denetim D-01 (AZ-01): tekrarda hesap plana artık üye değilse saklı yanıt dönmez.
+        onReplay: async (trx, stored) => {
+          const body = stored.body as StoredClaim;
+          await setActorContext(trx, user);
+          const active = await trx
+            .selectFrom('trips.trip_member')
+            .select('id')
+            .where('trip_id', '=', body.tripId)
+            .where('user_id', '=', user.userId)
+            .where('removed_at', 'is', null)
+            .executeTakeFirst();
+          if (!active) throw invalid('/memberId', 'invariant', 'Bu misafir üyeliği artık etkin değil.');
+        },
       },
       async (trx) => {
         if (guest.kind !== 'guest' || guest.memberId !== input.memberId) {

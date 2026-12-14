@@ -23,7 +23,7 @@ import { CatalogRadarReads } from '../catalog/index.js';
 import { AccountNames } from '../identity/index.js';
 import { type RadarPlanForTrip, RadarTripSources } from '../radar/index.js';
 import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, TRIP_STATUSES } from './policy.js';
-import { gateProblem, inTrip, type Me, type Trx } from './scope.js';
+import { gateProblem, inTrip, type Me, replayAccess, type Trx } from './scope.js';
 import { TripShareLinks } from './share-links.js';
 import { DESCRIPTION, normalizeText, REASON, TITLE } from './text.js';
 
@@ -138,6 +138,8 @@ export class Trips {
           routeTemplate: '/v1/trips',
           pathParams: {},
           body: input,
+          // Saklı kaynak yeni planın kimliği: kişi plandan ayrıldıysa ya da plan silindiyse tekrar 404.
+          onReplay: replayAccess(principal, 'getTrip'),
         },
         async (trx) => {
           await setActorContext(trx, principal);
@@ -509,9 +511,12 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
       'version',
       sql<string | null>`lower(date_window)::text`.as('window_start'),
       sql<string | null>`(upper(date_window) - 1)::text`.as('window_end'),
+      // Paylaşım görseli imzası (denetim D-02): yalnız plan üyesinin bağlamında üretilir.
+      sql<string | null>`trips.trip_card_sig(id)`.as('og_sig'),
     ])
     .where('id', '=', tripId)
     .executeTakeFirstOrThrow();
+  if (trip.og_sig === null) throw new Error('Paylaşım görseli imzası üretilemedi');
   const counts = await trx
     .selectFrom('trips.trip_member')
     .select(['rsvp', sql<string>`count(*)::text`.as('n')])
@@ -548,7 +553,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
     },
     rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
     placeNoLongerListed: unlisted,
-    ogImageUrl: links.tripImageUrl(trip.id, trip.current_decision_id),
+    ogImageUrl: links.tripImageUrl(trip.id, trip.og_sig),
     createdAt: trip.created_at.toISOString(),
     updatedAt: trip.updated_at.toISOString(),
     version: trip.version,

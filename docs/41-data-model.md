@@ -2366,6 +2366,14 @@ PRD iki görünüm tanımlar: **güncel** (`basis = live`) her istekte hesaplan�
   - RLS ve yetki ortak programla aynı: okuma ve düzenleme planın etkin katılımcılarına (misafir dahil); ekleyen aktörün kendi üyeliği olmalı; silme kendi öğesinde herkese, başkasınınkinde yalnız organizatörlere. `app_api`'ye `DELETE` verilmez; `created_by_member_id` ve `template_code` güncellenemez.
   - İndeks: `(trip_id, created_at, id) WHERE deleted_at IS NULL` (liste ekleme sırasıyla).
 
+- **Uygulandı (denetim düzeltmeleri D-02, D-03, D-04, D-07; 15.12.2026): migration `0031_audit_barriers.sql`, `grants.sql`.**
+  - `trips.share_card_key`: tek satır (`id = 1`), iki bağımsız 32 baytlık anahtar. Uygulama rollerine hiçbir yetki yok. Paylaşım kartı imzası (16 bayt, base64url) yalnız sahip yetkili fonksiyonlarda hesaplanır: `share_card_mac`, `share_card_sig_ok` (iç), `trip_card_sig(uuid)` (yalnız plan üyesi), `invite_card_sig(bytea)` (yalnız davet token özetiyle). Kart fonksiyonları imza alır: `trip_share_card(uuid, text)`, `invite_share_card(uuid, text)`. Dönen alanlar: ad, bölge, tarih aralığı, tesis adı ve `decided`. 0028'in yalnız kimlik alan iki fonksiyonu kaldırıldı.
+  - `trips.trip`: `trip_member_scope` (FOR ALL) yerine `trip_read` (SELECT, üye) ve `trip_manage` (UPDATE; USING üye, WITH CHECK organizatör ve ortak organizatör). USING üyede kalır, çünkü satır kilidi (`SELECT … FOR UPDATE/SHARE`) bu koşula bakar.
+  - `trips.poll`: `poll_member_scope` yerine `poll_read` (üye), `poll_create` (yalnız organizatör) ve `poll_manage` (aynı kalıp). Üyenin seçenek eklemesinde sürüm artışı `trips.touch_poll(uuid)` ile yapılır (yalnız plan üyesi ve açık oylama).
+  - `trips.trip_status_transition`: okuma üyede, ekleme yalnız organizatörde.
+  - `trips.trip_member`: `app_api` okuması sütun düzeyinde. `guest_email_normalized` ve `guest_email_verified_at` okunmaz.
+  - Fonksiyon yetkileri: migrator ilk DDL'den önce `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` çalıştırır. 0031 uygulama şemalarındaki her fonksiyondan PUBLIC yürütmeyi kaldırır. Katalog testi PUBLIC yürütmeyi ve sabit olmayan `search_path`'i yakalar.
+
 ---
 
 #### 3.7 `ledger`

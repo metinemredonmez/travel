@@ -1,8 +1,8 @@
 // Plan paylaşımı — operationId createPlanShare, getSharedPlan (PLC-06).
 // Oluşturma: kimlik (misafir / kullanıcı), hız sınırı (`write`), CSRF ve isteğe bağlı Idempotency-Key platform
 // kapılarında; yanıt token taşır: `private, no-store`. Okuma kimliksizdir (`read`); yanıt kişisel veri taşımaz ve
-// kısa süre önbelleğe alınabilir: `public, max-age=60`. Token yolun parçasıdır; istek logu yalnız rota şablonunu
-// yazar (LOG-02).
+// kısa süre önbelleğe alınabilir: `public, max-age=60`, paylaşımın kalan ömrü daha kısaysa o kadar ve
+// `must-revalidate` (denetim D-06). Token yolun parçasıdır; istek logu yalnız rota şablonunu yazar (LOG-02).
 import { Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
@@ -36,8 +36,8 @@ export class SharedPlansController {
   @Get(':shareId')
   @AllowedQuery()
   async get(@Param('shareId') shareId: string, @Res({ passthrough: true }) res: Response): Promise<Schemas['SharedPlan']> {
-    const shared = await this.shares.get(shareId);
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    const { shared, cacheControl } = await this.shares.get(shareId);
+    res.setHeader('Cache-Control', cacheControl);
     return shared;
   }
 }

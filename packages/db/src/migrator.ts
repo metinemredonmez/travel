@@ -138,6 +138,9 @@ export class Migrator {
       this.verifyChecksums(all, applied);
       const done = new Set(applied.map((r) => r.version));
       const ran: string[] = [];
+      // Denetim D-07 (AZ-02): sahip rolün yeni fonksiyonları ilk DDL'den itibaren PUBLIC'e açık doğmaz. grants.sql
+      // aynı ayarı sonda yeniden kurar; ilk kurulumda migration'lar ile grants arasındaki pencere böylece kapanır.
+      await this.runInTransaction(client, 'ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC');
       for (const m of all) {
         if (done.has(m.version)) continue;
         await this.runInTransaction(client, m.up, {

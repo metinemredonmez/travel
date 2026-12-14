@@ -44,9 +44,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | Ortak program: misafir dahil her üye ekler ve düzenler, başkasınınkini organizatör siler; sürüm çakışması; karardan taslak aktarım (GRP-10, AC1–AC3) | `cddc026` |
 | Grup | WhatsApp paylaşım kartı: davet ve karar sayfası OG görseli, imzalı adres, ağsız alt süreçte çizim, varsayılan kart (GRP-12, AC1–AC2) | `2f3f0bc` |
 | Radar | Plan paylaşım linki: grup açmadan salt okunur kopya, 256 bit token, arayana bağlı alanlar yok, 30 gün, plan başına 10, kimliksiz okuma (PLC-06, AC1) | `4ec38a8` |
-| Grup | "Kim ne getiriyor" listesi: misafir dahil her üye ekler ve üstlenir, başkasınınkini organizatör siler; sürüm çakışması; kamp şablonu (GRP-11, AC1) | bu commit |
+| Grup | "Kim ne getiriyor" listesi: misafir dahil her üye ekler ve üstlenir, başkasınınkini organizatör siler; sürüm çakışması; kamp şablonu (GRP-11, AC1) | `19026d9` |
+| Güvenlik | Denetim düzeltmeleri D-01–D-07: idempotent tekrarda güncel üyelik ve rol, OG imzası veritabanında, plan ve oylama yazması organizatörde (RLS), misafir e-postası kapalı, hata logunda serbest metin yok, paylaşım önbelleği linkin ömrünü aşmaz, fonksiyonlar PUBLIC'e kapalı doğar ([54](54-denetim-brifi.md)) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 154, API entegrasyon 195, veritabanı entegrasyon 51, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (15.12.2026, yerel): API birim 156, API entegrasyon 197, veritabanı entegrasyon 53, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 

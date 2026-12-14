@@ -21,7 +21,7 @@ import { type FieldError, ProblemException, Problems } from '../../platform/prob
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { actionRoles, checkGate } from './policy.js';
-import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, type Trx } from './scope.js';
+import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, replayAccess, type Trx } from './scope.js';
 import { normalizeText, type TextRule } from './text.js';
 
 type Item = Schemas['ChecklistItem'];
@@ -124,7 +124,15 @@ export class TripChecklist {
       if (principal.kind === 'anonymous') throw new ProblemException(Problems.unauthenticated());
       if (!UUID_V7_PATTERN.test(tripId)) throw new ProblemException(Problems.notFound());
       const out = await this.idempotency.run(
-        { ...idempotencyActor(principal), key: idempotencyKey, method: 'POST', routeTemplate: ROUTE, pathParams: { tripId }, body: input },
+        {
+          ...idempotencyActor(principal),
+          key: idempotencyKey,
+          method: 'POST',
+          routeTemplate: ROUTE,
+          pathParams: { tripId },
+          body: input,
+          onReplay: replayAccess(principal, 'createChecklistItem', tripId),
+        },
         async (trx) => {
           await setActorContext(trx, principal);
           const result = await work(trx, await loadTrip(trx, principal, tripId, fromTemplate));

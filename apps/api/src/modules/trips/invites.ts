@@ -24,9 +24,9 @@ import { RateLimiter } from '../../platform/rate-limit.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
-import { hashInviteToken, INVITE_TOKEN_PATTERN, InviteOgSigner, inviteUrl, issueInviteToken } from './invite-token.js';
+import { hashInviteToken, INVITE_TOKEN_PATTERN, inviteOgUrl, inviteUrl, issueInviteToken } from './invite-token.js';
 import { checkGate } from './policy.js';
-import { auditActor, gateProblem, idempotencyActor, inTrip, loadTrip, type Trx } from './scope.js';
+import { auditActor, gateProblem, idempotencyActor, inTrip, loadTrip, replayAccess, type Trx } from './scope.js';
 
 type TripInvite = Schemas['TripInvite'];
 type TripInviteCreated = Schemas['TripInviteCreated'];
@@ -46,8 +46,6 @@ function violates(err: unknown, constraint: string): boolean {
 
 @Injectable()
 export class TripInvites {
-  private readonly og: InviteOgSigner;
-
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
@@ -55,9 +53,7 @@ export class TripInvites {
     private readonly limiter: RateLimiter,
     private readonly security: SecurityEvents,
     private readonly audit: AuditRecorder,
-  ) {
-    this.og = new InviteOgSigner(config.redirectKey);
-  }
+  ) {}
 
   /** GRP-02 AC1–AC2. Süre 1–60 gün (varsayılan 14), kullanım sınırı 1–30 ya da sınırsız (şema kapıda). */
   async create(
@@ -81,6 +77,7 @@ export class TripInvites {
           pathParams: { tripId },
           body: input,
           sensitive: true,
+          onReplay: replayAccess(principal, 'createInvite', tripId),
         },
         async (trx) => {
           await setActorContext(trx, principal);
@@ -227,8 +224,9 @@ export class TripInvites {
       window_end: string | null;
       status: 'draft' | 'planning' | 'decided';
       is_full: boolean;
-      trip_version: number;
-    }>`SELECT invite_id, trip_id, title, region_name, window_start::text, window_end::text, status, is_full, trip_version
+      og_sig: string;
+    }>`SELECT invite_id, trip_id, title, region_name, window_start::text, window_end::text, status, is_full,
+              trips.invite_card_sig(${hash}) AS og_sig
          FROM trips.invite_preview(${hash})`.execute(this.db);
     const row = rows[0];
     if (!row) return this.unavailable(actor, 'unavailable');
@@ -258,7 +256,7 @@ export class TripInvites {
       full: row.is_full,
       alreadyMember,
       privacyNotice: { version: this.config.privacyNoticeVersion, url: `${origin}/aydinlatma` },
-      ogImageUrl: this.og.url(origin, row.invite_id, row.trip_version),
+      ogImageUrl: inviteOgUrl(origin, row.invite_id, row.og_sig),
     };
   }
 
