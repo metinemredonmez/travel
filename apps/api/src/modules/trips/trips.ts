@@ -522,9 +522,11 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, tripId: str
       ? undefined
       : await trx
           .selectFrom('trips.trip_decision')
-          .select([sql<string>`start_date::text`.as('start'), sql<string>`end_date::text`.as('end')])
+          .select(['place_id', sql<string>`start_date::text`.as('start'), sql<string>`end_date::text`.as('end')])
           .where('id', '=', trip.current_decision_id)
           .executeTakeFirst();
+  // Karardaki tesis yayından kalktıysa (GRP-08 AC3): istemci "Tesis artık listelenmiyor" uyarısını gösterir.
+  const unlisted = decision !== undefined && !(await catalog.publishedPlaceIds([decision.place_id])).has(decision.place_id);
   const windowRange = trip.window_start !== null && trip.window_end !== null ? { start: trip.window_start, end: trip.window_end } : null;
   return {
     id: trip.id,
@@ -533,7 +535,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, tripId: str
     status: trip.status,
     settings: { membersCanAddOptions: trip.members_can_add_options, anonymousVotes: trip.anonymous_votes },
     regionName: region?.name ?? null,
-    dateRange: decision ?? windowRange,
+    dateRange: decision ? { start: decision.start, end: decision.end } : windowRange,
     currentDecisionId: trip.current_decision_id,
     bookingOwnerMemberId: trip.booking_owner_member_id,
     me: {
@@ -541,8 +543,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, tripId: str
       rsvpConfirmationRequested: trip.status === 'decided' && (await rsvpConfirmationRequested(trx, me.memberId, trip.current_decision_id)),
     },
     rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
-    // Karardaki tesisin yayından kalkması (GRP-08 AC3) ikinci parçada.
-    placeNoLongerListed: false,
+    placeNoLongerListed: unlisted,
     createdAt: trip.created_at.toISOString(),
     updatedAt: trip.updated_at.toISOString(),
     version: trip.version,

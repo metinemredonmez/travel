@@ -351,6 +351,7 @@ export class CatalogRadarEngine implements RadarEngine {
       placeId: place.id,
       regionId: place.regionId,
       placeName: place.name,
+      districtName: d.card.district,
       licenseNumber: d.card.license?.licenseNumber ?? null,
       perPerson,
       longestDriveMinutes,

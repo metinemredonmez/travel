@@ -106,11 +106,14 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'license.expired': { licenseId, placeId },
     'license.expiring': { licenseId, placeId, expiresAt: '2026-12-11T09:30:00.000Z' },
     'place.unpublished': { placeId, reason: 'license_expired' },
+    'place.published': { placeId, regionId: '0190a000-0000-7000-8000-000000000008', version: 3 },
     'place.location_changed': { placeId },
     'report.created': { reportId: '0190a000-0000-7000-8000-000000000004', placeId, reason: 'license', priority: 'p1' },
     'poll.closed': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', closedBy: 'system' },
     'trip.decided': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', differsFromWinner: false },
     'trip.reopened': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007' },
+    'trip.place_unlisted': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', placeId },
+    'trip.place_relisted': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', placeId },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {
     assert.deepEqual(validateEventPayload(type, samples[type]), [], `${type}: örnek yük kayda uymuyor`);

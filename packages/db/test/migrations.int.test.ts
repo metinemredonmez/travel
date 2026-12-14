@@ -490,6 +490,8 @@ const APP_WORKER_PRIVILEGES = [
   'function:radar.purge_expired_searches(integer):EXECUTE',
   // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
   'function:trips.close_due_polls(integer):EXECUTE',
+  // Kararın tesisi yayından kalkınca (GRP-08 AC3): yalnız işaretleme fonksiyonu.
+  'function:trips.sync_decision_place(uuid):EXECUTE',
   'schema:trips:USAGE',
   'schema:radar:USAGE',
   // Belge süresi süpürmesi (41 §4.1 katman 3): yalnız gereken sütunlar; belge sahibi ve kanıt okunamaz.
@@ -2151,6 +2153,63 @@ test('karar (GRP-08): seçenekler aynı plandan ve doğru türde; tek güncel ka
   } finally {
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${t.trip}', '${other.trip}')`);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`);
+  }
+});
+
+test('karar tesisi yayından kalkınca (GRP-08 AC3): worker yalnız fonksiyonla işaretler; tekrar etmez; geri gelince bir kez; eski karar sessiz', async () => {
+  await seed();
+  const a = await newUser('listing-a');
+  const t = await ownerTrip(a, 'planning');
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  let place = '';
+  try {
+    await c.query('BEGIN');
+    place = await insertPlace(c, 'activity', 'atv');
+    await publish(c, place);
+    await c.query('COMMIT');
+    const o = await decisionOptions(t.trip, t.member);
+    await query(migratorUrl, `UPDATE trips.poll_option SET place_id = '${place}' WHERE id = '${o.plan}'`);
+    const [d] = await query<{ id: string }>(
+      migratorUrl,
+      `INSERT INTO trips.trip_decision ${DECISION_COLUMNS}
+       VALUES ${decisionValues(t.trip, t.member, o).replace(`'${S.placeBungalow}'`, `'${place}'`)} RETURNING id`,
+    );
+    const decision = d?.id ?? '';
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'decided', current_decision_id = '${decision}' WHERE id = '${t.trip}'`);
+    const sync = () => query<{ trip_id: string; decision_id: string; listed: boolean }>(workerUrl, `SELECT * FROM trips.sync_decision_place('${place}')`);
+    const setStatus = (status: string, extra = '') => query(migratorUrl, `UPDATE catalog.place SET status = '${status}'${extra} WHERE id = '${place}'`);
+
+    // Yayındayken işaret yok; yayından kalkınca bir kez döner, tekrar çağrı boş (olay tekrar gelse de tek bildirim).
+    assert.deepEqual(await sync(), []);
+    await setStatus('suspended', ", suspended_at = now(), suspension_reason = 'ops'");
+    assert.deepEqual(await sync(), [{ trip_id: t.trip, decision_id: decision, listed: false }]);
+    assert.deepEqual(await sync(), []);
+    // Geri gelince bir kez döner.
+    await setStatus('published', ', published_at = now()');
+    assert.deepEqual(await sync(), [{ trip_id: t.trip, decision_id: decision, listed: true }]);
+    assert.deepEqual(await sync(), []);
+    // Karar yeniden açıldıysa geri gelme bildirimi yok (işaret yine silinir).
+    await setStatus('suspended', ", suspended_at = now(), suspension_reason = 'ops'");
+    assert.equal((await sync()).length, 1);
+    await supersede(t.trip, t.member);
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'planning' WHERE id = '${t.trip}'`);
+    await setStatus('published', ', published_at = now()');
+    assert.deepEqual(await sync(), []);
+    assert.deepEqual(await query(migratorUrl, `SELECT 1 FROM trips.decision_place_notice WHERE place_id = '${place}'`), []);
+    // Tablo api'ye ve worker'a kapalı; fonksiyon api'ye kapalı.
+    await assert.rejects(query(apiUrl, `SELECT * FROM trips.sync_decision_place('${place}')`), /permission denied/);
+    await assert.rejects(query(workerUrl, 'SELECT * FROM trips.decision_place_notice'), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT * FROM trips.decision_place_notice'), /permission denied/);
+  } finally {
+    await c.end();
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+    // Fikstür dışı tesis yayında kalmasın (diğer testlerin radar sonuçları değişmez).
+    if (place !== '') {
+      await query(migratorUrl, `UPDATE catalog.place SET status = 'suspended', suspended_at = now(), suspension_reason = 'ops' WHERE id = '${place}' AND status = 'published'`);
+      await query(migratorUrl, `UPDATE catalog.place SET status = 'archived', archived_at = now() WHERE id = '${place}'`);
+    }
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${a}'`);
   }
 });
 

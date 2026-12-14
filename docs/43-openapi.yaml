@@ -12351,7 +12351,7 @@ components:
               maximum: 30
         placeNoLongerListed:
           type: boolean
-          description: Karardaki tesis yayından kalktıysa true (GRP-08 AC3).
+          description: "Güncel karardaki tesis yayından kalktıysa true (GRP-08 AC3): istemci \"Tesis artık listelenmiyor\" uyarısını gösterir; karar kartı salt okunur özete iner (`PlanSnapshot.noLongerListed`). Yayın durumu her okumada katalogdan alınır."
         createdAt:
           type: string
           format: date-time
@@ -13074,13 +13074,19 @@ components:
       additionalProperties: false
     PlanSnapshot:
       type: object
-      description: "Plan oylaması kartı (GRP-07 AC2), grubun katılımcılarıyla hesaplanır. Kişi başı tahmin yalnız ana tesisindir (konaklama ve evcil hayvan ücreti ya da aktivitenin kendi ücreti; yakındaki isteğe bağlı aktiviteler girmez). Tarih yoksa `perPerson` ve `weather` null; çıkış noktası olan katılımcı yoksa `longestDriveMinutes` null."
+      description: "Plan oylaması kartı (GRP-07 AC2), grubun katılımcılarıyla hesaplanır. Kişi başı tahmin yalnız ana tesisindir (konaklama ve evcil hayvan ücreti ya da aktivitenin kendi ücreti; yakındaki isteğe bağlı aktiviteler girmez). Tarih yoksa `perPerson` ve `weather` null; çıkış noktası olan katılımcı yoksa `longestDriveMinutes` null. Tesis artık yayında değilse (GRP-08 AC3) kart salt okunur özete iner: yalnız `placeName` ve `districtName` dolu, `noLongerListed: true`; belge numarası, tutar, yol süresi ve hava null. İstemci bu durumda tesis sayfasına, haritaya ya da paylaşım kartına bağlantı vermez. Tesis geri gelirse tam kart yeniden döner."
       required: [placeId, placeName]
       properties:
         placeId:
           $ref: "#/components/schemas/Uuid"
         placeName:
           type: string
+        districtName:
+          type: [string, "null"]
+          description: "Tesisin ilçesi. Bu alandan önce hesaplanmış kartlarda yok."
+        noLongerListed:
+          type: boolean
+          description: "Yalnız salt okunur özette true (GRP-08 AC3)."
         licenseNumber:
           type: [string, "null"]
         perPerson:

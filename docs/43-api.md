@@ -938,7 +938,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Oluşturma (GRP-01):** `Idempotency-Key` zorunlu. Aynı anahtar ve aynı gövde aynı yanıtı döner (`Idempotent-Replayed: true`); farklı gövde 422 `idempotency-key-reused`. İsteyen organizatör olur, RSVP'si `going`. Görünen ad hesaptaki addır; yoksa "Organizatör". Sınır aşılırsa 409 `resource-limit-reached`, `limit: active_trips`; eşzamanlı isteklerde de aşılmaz.
 - **Radar planından (`fromPlan`, GRP-01 AC1):** Arama Radar okumasıyla aynı kuralla görünür: anonim arama herkese, kullanıcı araması yalnız sahibine. Başkasının araması, olmayan arama ya da plan ve yayından kalkmış tesis aynı 422'yi alır (`/fromPlan reference_not_found`); yarım plan kalmaz. Plan, aramanın tarih penceresi ve bölgesiyle açılır. Tarih ve plan oylaması açılır; ilk seçenekler aramanın penceresi ve plan anlık görüntüsüdür (`PlanSnapshot`, fiyatlar okuma anına göre yaşlandırılmış). Organizatörün kısıtları aramadan kopyalanır (41 §3.6 notu). Anonim aramanın çıkış noktası kopyalanmaz.
 - **Liste:** Yalnız etkin üyelikler; son güncellenen önce, eşitlikte kimlik. `status` virgüllü liste alır. İmleç kullanıcıya ve filtreye bağlıdır (HMAC); başka kullanıcı ya da başka filtreyle 422 `#/query/cursor invariant`. Sayfa varsayılanı 20, en çok 100.
-- **Yanıt:** Bütün uçlarda `Cache-Control: private, no-store`. `me` isteyenin üyeliğidir; `rsvpCounts` etkin üyelerden sayılır. `dateRange` karar gelene kadar plan penceresidir. `placeNoLongerListed` bu dilimde hep `false` (karar GRP-08 ile gelecek). Anonim oylama açılınca açık oylamalar da anonim olur; kapatma denemesi 422 `/settings/anonymousVotes invariant`. `bookingOwnerMemberId` planın etkin üyesi olmalı (422 `reference_not_found`).
+- **Yanıt:** Bütün uçlarda `Cache-Control: private, no-store`. `me` isteyenin üyeliğidir; `rsvpCounts` etkin üyelerden sayılır. `dateRange` karar gelene kadar plan penceresidir. `placeNoLongerListed` güncel karardaki tesis yayından kalkınca `true` (GRP-08 AC3). Anonim oylama açılınca açık oylamalar da anonim olur; kapatma denemesi 422 `/settings/anonymousVotes invariant`. `bookingOwnerMemberId` planın etkin üyesi olmalı (422 `reference_not_found`).
 - **İkinci bariyer (AZ-02):** Satır düzeyi güvenlik üyelikten; oluşturma yalnız `app.creating_trip_id` bağlamında, isteyen adına ve organizatör rolüyle (41 §5.3 notu).
 - Testler: `apps/api/test/trips.int.test.ts` (10), `apps/api/test/unit/trip-policy.unit.test.ts` (7), `packages/db/test/migrations.int.test.ts` (3 grup planı testi ve yetki envanteri).
 
@@ -1321,6 +1321,36 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Rezervasyon sorumlusu atanmış üye plandan ayrılırsa ne olur: atama boşalsın mı, organizatöre mi geçsin? Şimdilik atama kalır.
 - **[HUKUK-UZMAN]** Karar ekranı konaklama ve aktiviteyi birlikte "grup planı" olarak gösteriyor; platform rezervasyon ve ödeme almıyor, kişi başı tutar bilgi amaçlı. Bu gösterimin Paket Tur Sözleşmeleri Yönetmeliği'ndeki "bağlı seyahat düzenlemesi" tanımına girip girmediği doğrulanmalı.
+
+**Uygulama notu (14.12.2026, GRP-08 ikinci parça, AC3):** Yayından kalkan tesis uygulandı. Görünüm tarafı API'de: yayın durumu her okumada katalogdan alınır (`CatalogRadarReads.publishedPlaceIds`). Kod: `apps/api/src/modules/trips/listing.ts` (`unlistedSummary`), `decisions.ts` (karar geçmişi), `polls.ts` (oylama kartları), `trips.ts` `tripView` (`placeNoLongerListed`). Kartlara ilçe adı eklendi (`radar/poll-cards.ts`, `catalog-engine.ts` `evaluatePlace`). Bildirim tarafı worker'da: `place.unpublished` ve `place.published` olayları `trip-place-listing` kuyruğuna gider; `apps/api/src/modules/trips/place-listing.handler.ts` migrator sahipli `trips.sync_decision_place` fonksiyonunu çağırır ve `trip.place_unlisted` / `trip.place_relisted` olaylarını yazar (tüketici NOT-01). Veritabanı: migration `0024_decision_place_listing.sql` (`trips.decision_place_notice`, fonksiyon; api ve worker tabloya erişemez).
+
+**Doğrulanmış (testle):**
+
+- Karardaki tesis yayından kalkınca planda `placeNoLongerListed: true` döner; karar geçmişinde kart salt okunur özete iner: yalnız tesis adı ve ilçe, `noLongerListed: true`; belge numarası, kişi başı tutar, yol süresi ve hava null. Misafir de aynı özeti görür.
+- Kapanan oylamadaki aynı tesisin kartı da özete iner ve uyarıları düşer; yayındaki tesisin kartı tam kalır.
+- Tesis geri gelince plan uyarısı söner ve saklanan tam kart yeniden döner (kart silinmez, yalnız gösterim değişir).
+- Organizatör bildirimi olayı karar başına bir kez yazılır: olay iki kez işlense de `trip.place_unlisted` tek; geri gelince `trip.place_relisted` tek. İş olayın yönüne değil tesisin güncel durumuna baktığı için iki olayın sırası karışsa da sonuç aynı.
+- Karar yeniden açıldıysa geri gelme olayı yazılmaz (işaret yine temizlenir).
+- `trips.sync_decision_place` yalnız worker'a açık; işaret tablosu api'ye ve worker'a kapalı.
+- Testler: `apps/api/test/decisions.int.test.ts` (dördüncü test), `packages/db/test/migrations.int.test.ts` ("karar tesisi yayından kalkınca" ve yetki envanteri), `apps/api/test/unit/worker.unit.test.ts` (olay ve rota örnekleri).
+
+**Varsayım (GRP-08 ikinci parça):**
+
+- Özet karar anındaki ad ve ilçedir; tesis sonradan adını değiştirse de özet değişmez. İlçe alanından önce hesaplanmış kartlarda (`districtName` yok) özet yalnız adı taşır.
+- `placeId` özette kalır (şema gereği), ama istemci tesis sayfasına, haritaya ya da paylaşım kartına bağlantı vermez.
+- Bildirim yalnız güncel kararı bu tesiste olan kilitli (`decided`) planlar için; tamamlanmış ve iptal edilmiş planlara bildirim gitmez.
+- Kilitleme ile yayından kalkma aynı anda olursa (kart yayındayken hesaplandı, kilit commit edilmeden olay işlendi) bildirim olayı kaçabilir; plan uyarısı ve özet yine görünür, çünkü okuma katalogdan yapılır.
+- `place.published` olayının üreticisi admin yayın akışı (ADM); o gelene kadar geri gelme bildirimi üretilmez, görünüm yine düzelir.
+
+**Öneri (GRP-08 ikinci parça):**
+
+- Bildirim dilimi (NOT-01): `trip.place_unlisted` ile organizatöre "Tesis artık listelenmiyor; kararı yeniden açabilirsiniz", `trip.place_relisted` ile "Tesis yeniden yayında".
+- Açık oylamadaki yayından kalkan tesis seçeneği için organizatöre "seçeneği kaldır" önerisi (seçenek kaldırma ucu yok; GRP-07 notu).
+
+**Açık soru (GRP-08 ikinci parça):**
+
+- **[HUKUK-UZMAN]** Kapalı bir gruba yayından kalkmış tesisin adını ve ilçesini göstermek "tanıtım" sayılır mı (PRD GRP-08 AC3)? Belgesi düşen konaklama tesisi için bu özetin de gizlenmesi gerekir mi?
+- Organizatör bildirimi yalnız organizatöre mi, ortak organizatörlere de mi gitmeli?
 
 ### Açık soru
 

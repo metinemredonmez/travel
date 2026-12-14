@@ -25,6 +25,7 @@ import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { RadarPollCards } from '../radar/index.js';
+import { unlistedSummary } from './listing.js';
 import { checkGate } from './policy.js';
 import { istanbulDate } from './poll-rules.js';
 import { cardContext, type OptionStanding, optionStanding } from './polls.js';
@@ -40,6 +41,7 @@ const LOCK_ROUTE = '/v1/trips/{tripId}/decision';
 interface DecisionRow {
   id: string;
   decision_no: number;
+  place_id: string;
   start_date: string;
   end_date: string;
   plan_snapshot: unknown;
@@ -59,12 +61,14 @@ function violates(err: unknown, constraint: string): boolean {
   return typeof err === 'object' && err !== null && (err as { constraint?: unknown }).constraint === constraint;
 }
 
-function decisionView(r: DecisionRow): TripDecision {
+/** `listed`: kararın tesisi hâlâ yayında; değilse kart salt okunur özete iner (GRP-08 AC3). */
+function decisionView(r: DecisionRow, listed: boolean): TripDecision {
+  const plan = r.plan_snapshot as Schemas['PlanSnapshot'];
   return {
     id: r.id,
     sequence: r.decision_no,
     dateRange: { start: r.start_date, end: r.end_date },
-    plan: r.plan_snapshot as Schemas['PlanSnapshot'],
+    plan: listed ? plan : unlistedSummary(plan),
     decidedByMemberId: r.decided_by_member_id,
     reason: r.reason,
     differsFromWinner: r.differs_from_winner,
@@ -77,7 +81,7 @@ function decisionView(r: DecisionRow): TripDecision {
 async function decisionRows(trx: Trx, tripId: string, id?: string): Promise<DecisionRow[]> {
   let q = trx
     .selectFrom('trips.trip_decision')
-    .select(['id', 'decision_no', 'plan_snapshot', 'decided_by_member_id', 'differs_from_winner', 'reason', 'created_at'])
+    .select(['id', 'decision_no', 'place_id', 'plan_snapshot', 'decided_by_member_id', 'differs_from_winner', 'reason', 'created_at'])
     .select(['superseded_at', 'supersede_reason'])
     .select([sql<string>`start_date::text`.as('start_date'), sql<string>`end_date::text`.as('end_date')])
     .where('trip_id', '=', tripId);
@@ -114,7 +118,9 @@ export class TripDecisions {
     return inTrip(this.db, principal, tripId, false, async (trx, { trip, me }) => {
       const gate = checkGate('listDecisions', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
-      return { items: (await decisionRows(trx, tripId)).map(decisionView) };
+      const rows = await decisionRows(trx, tripId);
+      const published = await this.catalog.publishedPlaceIds([...new Set(rows.map((r) => r.place_id))]);
+      return { items: rows.map((r) => decisionView(r, published.has(r.place_id))) };
     });
   }
 
@@ -218,7 +224,8 @@ export class TripDecisions {
       await this.outbox.add(trx, 'trip.decided', tripId, { tripId, decisionId, differsFromWinner: differs });
       const [row] = await decisionRows(trx, tripId, decisionId);
       if (!row) throw new Error('Karar yazıldıktan sonra okunamadı');
-      return { decision: decisionView(row), trip: await tripView(trx, this.catalog, tripId, me) };
+      // Kart az önce yayındaki tesisle hesaplandı; yanıt tam kartı döner.
+      return { decision: decisionView(row, true), trip: await tripView(trx, this.catalog, tripId, me) };
     };
 
     try {

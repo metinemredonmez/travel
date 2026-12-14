@@ -2218,6 +2218,10 @@ CREATE TABLE trips.vote (
   - `trips.trip_member.rsvp_updated_at`: karardan sonra RSVP teyidi (GRP-04 AC3) için.
   - `app_api`: `SELECT`, kopya sütunlarına `INSERT`, yalnız yeniden açma sütunlarına `UPDATE`; `DELETE` yok. RLS: okuma plan üyelerine; yazma yalnız kendi üye kimliğiyle.
   - Testler: `packages/db/test/migrations.int.test.ts` ("karar (GRP-08)").
+- **Uygulandı (GRP-08 ikinci parça, 14.12.2026): migration `0024_decision_place_listing.sql`.**
+  - `trips.decision_place_notice (decision_id PK, trip_id, place_id, unlisted_at)`: organizatöre "tesis artık listelenmiyor" olayı yazılmış kararlar. FK `(trip_id, decision_id)` → `trip_decision` `ON DELETE CASCADE`; indeks `(place_id)`. RLS açık, politika ve yetki yok.
+  - `trips.sync_decision_place(place_id)` (SECURITY DEFINER, yalnız `app_worker`): tesis `catalog.v_published_place`'te yoksa güncel kararı o tesiste olan `decided` planları işaretler ve yalnız yeni işaretlenenleri döner; yayındaysa işaretleri kaldırır ve plan hâlâ o kararla kilitliyse döner. Güncel duruma baktığı için olay sırası ve tekrarı sonucu değiştirmez.
+  - Görünüm (salt okunur özet, `placeNoLongerListed`) bu tabloyu kullanmaz; API katalogdan okur.
 
 ##### `trips.cost_estimate` (PRD: CostEstimate; yalnız karar anı görünümü)
 
@@ -3999,8 +4003,8 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `user.deletion_requested` | identity | `userId`, `effectiveAt` | notifications |
 | `user.deleted` | identity | `deletionRequestId` (kullanıcı kimliği yok) | trips, ledger, radar, assistant, outbound, notifications (anonimleştirme adımları) |
 | `guest.upgraded` | trips | `tripId`, `memberId`, `userId` | notifications, analitik |
-| `place.published` | catalog | `placeId`, `regionId`, `version` | geo (önbellek ısıtma); 2. fazda gömme |
-| `place.unpublished` | catalog | `placeId`, `reason` | radar, trips (seçenek rozeti); 2. fazda gömme silme |
+| `place.published` | catalog | `placeId`, `regionId`, `version` | geo (önbellek ısıtma), trips (karardaki tesis geri geldi; GRP-08 AC3); 2. fazda gömme |
+| `place.unpublished` | catalog | `placeId`, `reason` | radar, trips (karardaki tesis; GRP-08 AC3); 2. fazda gömme silme |
 | `place.updated` | catalog | `placeId`, `version`, `changedFields[]` | trips ("Bilgiler değişti" rozeti) |
 | `place.location_changed` | catalog | `placeId` | geo (sürüş önbelleği geçersiz kılma) |
 | `license.verified` | catalog | `licenseId`, `placeId` | catalog (görev kapatma) |
@@ -4011,7 +4015,9 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `report.official_received` | catalog | `reportId`, `slaDueAt` | admin alarmı (12. ve 20. saat; ADM-06 AC3) |
 | `trip.created` | trips | `tripId` | — (metrik) |
 | `trip.status_changed` | trips | `tripId`, `from`, `to` | notifications |
-| `trip.decided` | trips | `tripId`, `decisionId`, `decisionNo` | notifications, trips (program aktarımı önerisi) |
+| `trip.decided` | trips | `tripId`, `decisionId`, `differsFromWinner` | notifications, trips (program aktarımı önerisi) |
+| `trip.place_unlisted` | trips (worker) | `tripId`, `decisionId`, `placeId` | notifications (organizatöre "Tesis artık listelenmiyor"; GRP-08 AC3) |
+| `trip.place_relisted` | trips (worker) | `tripId`, `decisionId`, `placeId` | notifications (organizatöre "Tesis yeniden yayında") |
 | `trip.reopened` | trips | `tripId`, `decisionId` | notifications |
 | `trip.completed` | trips | `tripId` | notifications (hesaplaşma hatırlatması) |
 | `trip.cancelled` | trips | `tripId` | notifications |

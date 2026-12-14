@@ -8,11 +8,14 @@ import type { Schemas } from '@travel/contract';
 import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { Redis } from 'ioredis';
 import { Sessions } from '../src/modules/identity/sessions.js';
+import { PlaceListingHandler } from '../src/modules/trips/place-listing.handler.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
-import type { Db } from '../src/platform/database.js';
+import { createDatabase, type Db } from '../src/platform/database.js';
+import { Outbox } from '../src/platform/outbox.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
+import type { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
@@ -326,6 +329,72 @@ test('yeniden açma (PRD §6.3): gerekçeyle; eski karar saklanır; yeni karar i
       [1, false],
     ],
   );
+});
+
+test('yayından kalkan tesis (GRP-08 AC3): üyeye yalnız ad ve ilçe; "artık listelenmiyor"; organizatör olayı bir kez; geri gelince tam kart ve olay', async () => {
+  const p = await party('unlisted');
+  const o = await voted(p);
+  const v = (await getTrip(p.org, p.trip.id)).version;
+  const ok = await lock(p.org, p.trip.id, { dateOptionId: o.late, planOptionId: o.glamping, tripVersion: v, reason: 'Glamping daha uygun.' });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  const full = ok.body.decision.plan;
+  assert.deepEqual([full.licenseNumber !== null, typeof full.districtName, full.noLongerListed], [true, 'string', undefined]);
+  assert.equal(ok.body.trip.placeNoLongerListed, false);
+
+  const place = S.placeGlamping;
+  const { db, pool } = createDatabase(process.env.DATABASE_URL_WORKER_TEST as string, 'worker');
+  const handler = new PlaceListingHandler(db, new Outbox(), { register: () => undefined } as unknown as JobRegistry);
+  const events = (type: string) =>
+    asOwner<{ payload: Record<string, unknown> }>('SELECT payload FROM platform.outbox WHERE event_type = $1 AND aggregate_id = $2', [type, p.trip.id]);
+  try {
+    await asOwner("UPDATE catalog.place SET status = 'suspended', suspended_at = now(), suspension_reason = 'ops' WHERE id = $1", [place]);
+    // Üye (misafir dahil) yalnız salt okunur özeti görür; uyarı planda.
+    const trip = await getTrip(p.guest, p.trip.id);
+    assert.equal(trip.placeNoLongerListed, true);
+    const seen = await history(p.guest, p.trip.id);
+    assert.equal(seen.status, 200, JSON.stringify(seen.body));
+    assert.deepEqual(validate('#/components/schemas/TripDecision', seen.body.items[0]), []);
+    assert.deepEqual(seen.body.items[0]?.plan, {
+      placeId: place,
+      placeName: full.placeName,
+      districtName: full.districtName,
+      licenseNumber: null,
+      perPerson: null,
+      longestDriveMinutes: null,
+      weather: null,
+      noLongerListed: true,
+    });
+    // Kapanan oylamadaki kart da özete iner, uyarılar düşer.
+    const polls = await call<{ items: Poll[] }>('GET', `/v1/trips/${p.trip.id}/polls`, p.deniz);
+    const card = polls.body.items.find((x) => x.id === o.planPoll.id)?.options.find((x) => x.id === o.glamping);
+    assert.deepEqual([card?.planSnapshot?.noLongerListed, card?.planSnapshot?.licenseNumber, card?.warnings], [true, null, []]);
+    const other = polls.body.items.find((x) => x.id === o.planPoll.id)?.options.find((x) => x.id === o.bungalow);
+    assert.equal(other?.planSnapshot?.noLongerListed, undefined, 'yayındaki tesis tam kart');
+
+    // Organizatör bildirimi olayı bir kez (olay tekrar gelse de).
+    await handler.handle({ placeId: place });
+    await handler.handle({ placeId: place });
+    assert.deepEqual((await events('trip.place_unlisted')).map((e) => e.payload), [
+      { tripId: p.trip.id, decisionId: ok.body.decision.id, placeId: place },
+    ]);
+    assert.deepEqual(await events('trip.place_relisted'), []);
+
+    // Tesis geri gelince tam kart ve bir kez "yeniden yayında" olayı.
+    await asOwner("UPDATE catalog.place SET status = 'published', suspended_at = NULL, suspension_reason = NULL WHERE id = $1", [place]);
+    assert.equal((await getTrip(p.org, p.trip.id)).placeNoLongerListed, false);
+    assert.deepEqual((await history(p.deniz, p.trip.id)).body.items[0]?.plan, full);
+    await handler.handle({ placeId: place });
+    await handler.handle({ placeId: place });
+    assert.deepEqual((await events('trip.place_relisted')).map((e) => e.payload), [
+      { tripId: p.trip.id, decisionId: ok.body.decision.id, placeId: place },
+    ]);
+  } finally {
+    await asOwner(
+      "UPDATE catalog.place SET status = 'published', suspended_at = NULL, suspension_reason = NULL WHERE id = $1 AND status <> 'published'",
+      [place],
+    );
+    await pool.end();
+  }
 });
 
 before(async () => {

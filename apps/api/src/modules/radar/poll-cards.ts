@@ -93,6 +93,7 @@ export class RadarPollCards {
       snapshot: {
         placeId: e.placeId,
         placeName: e.placeName,
+        districtName: e.districtName,
         licenseNumber: e.licenseNumber,
         perPerson: e.perPerson,
         longestDriveMinutes: e.longestDriveMinutes,

@@ -96,6 +96,8 @@ export interface PlaceEvaluation {
   placeId: string;
   regionId: string;
   placeName: string;
+  /** Tesisin ilçesi (karar özeti; GRP-08 AC3). */
+  districtName: string;
   licenseNumber: string | null;
   perPerson: Schemas['MoneyRange'] | null;
   /** Süresi bilinen katılımcıların en uzun yolu; kimsenin çıkış noktası yoksa null. */

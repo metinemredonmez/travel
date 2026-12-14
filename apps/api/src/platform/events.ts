@@ -87,6 +87,18 @@ export const EVENTS = {
       properties: { placeId: UUID, reason: { enum: [...UNPUBLISH_REASONS] } },
     },
   },
+  // catalog: tesis yayına girdi ya da yeniden yayına girdi (41 §12.3). Üretici admin yayın akışı (ADM); tüketici trips:
+  // karardaki tesis geri gelince organizatöre bildirim olayı (GRP-08 AC3).
+  'place.published': {
+    version: 1,
+    aggregate: 'place',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['placeId', 'regionId', 'version'],
+      properties: { placeId: UUID, regionId: UUID, version: { type: 'integer', minimum: 1 } },
+    },
+  },
   // catalog: tesis konumu değişti (41 §6.4, §12.3). Tüketici geo: o tesisin sürüş süresi önbelleği silinir.
   // Üretici katalog düzenleme akışı (admin); konum yükte taşınmaz.
   'place.location_changed': {
@@ -123,6 +135,28 @@ export const EVENTS = {
       properties: { tripId: UUID, decisionId: UUID, differsFromWinner: { type: 'boolean' } },
     },
   },
+  // trips: kilitli kararın tesisi yayından kalktı ya da geri geldi (GRP-08 AC3). Üretici worker (`trip-place-listing`);
+  // aynı karar için tekrar etmez. Tüketici NOT-01: organizatöre "Tesis artık listelenmiyor" / "Tesis yeniden yayında".
+  'trip.place_unlisted': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId', 'placeId'],
+      properties: { tripId: UUID, decisionId: UUID, placeId: UUID },
+    },
+  },
+  'trip.place_relisted': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId', 'placeId'],
+      properties: { tripId: UUID, decisionId: UUID, placeId: UUID },
+    },
+  },
   // trips: karar yeniden açıldı (`decided → planning`; PRD §6.3). Tüketici NOT-01 (`decision_reopened`).
   'trip.reopened': {
     version: 1,
@@ -143,11 +177,14 @@ export interface EventPayloads {
   'license.expired': { licenseId: string; placeId: string };
   'license.expiring': { licenseId: string; placeId: string; expiresAt: string };
   'place.unpublished': { placeId: string; reason: (typeof UNPUBLISH_REASONS)[number] };
+  'place.published': { placeId: string; regionId: string; version: number };
   'place.location_changed': { placeId: string };
   'report.created': { reportId: string; placeId: string; reason: (typeof REPORT_REASONS)[number]; priority: 'p0' | 'p1' | 'p2' };
   'poll.closed': { tripId: string; pollId: string; closedBy: 'member' | 'system' | 'decision' };
   'trip.decided': { tripId: string; decisionId: string; differsFromWinner: boolean };
   'trip.reopened': { tripId: string; decisionId: string };
+  'trip.place_unlisted': { tripId: string; decisionId: string; placeId: string };
+  'trip.place_relisted': { tripId: string; decisionId: string; placeId: string };
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

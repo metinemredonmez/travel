@@ -175,8 +175,9 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 -- - misafir birleştirme (GRP-14, ACC-04 AC2): öneri, onay, e-postayla birleştirme ve hesaba birleştirme yalnız dar
 --   fonksiyonlarla; istekler organizatörlere ve önerinin üyelerine okunur. Kimliksiz cihaz bağlama ucu planı
 --   `trips.device_link_target_ok` ile denetler.
--- worker yalnız süresi gelen oylamaları `trips.close_due_polls` ile kapatır (GRP-06 AC4); tamamlanma ve arşivleme
--- işleri kendi dilimlerinde.
+-- worker yalnız süresi gelen oylamaları `trips.close_due_polls` ile kapatır (GRP-06 AC4) ve kararın tesisi yayından
+-- kalkınca ya da geri gelince `trips.sync_decision_place` ile kilitli planları işaretler (GRP-08 AC3); tamamlanma ve
+-- arşivleme işleri kendi dilimlerinde.
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
 GRANT USAGE ON SCHEMA trips TO app_api;
@@ -189,7 +190,7 @@ GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trip
   trips.group_radar_members(uuid), trips.poll_tallies(uuid), trips.poll_accepts_votes(uuid)
   TO app_api;
 GRANT USAGE ON SCHEMA trips TO app_worker;
-GRANT EXECUTE ON FUNCTION trips.close_due_polls(integer) TO app_worker;
+GRANT EXECUTE ON FUNCTION trips.close_due_polls(integer), trips.sync_decision_place(uuid) TO app_worker;
 GRANT SELECT ON trips.member_merge_request TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
 GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,

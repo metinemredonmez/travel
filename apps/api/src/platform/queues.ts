@@ -43,6 +43,9 @@ export const QUEUES = {
   // Son tarihi gelen oylamaları kapatır (GRP-06 AC4). Her dakika; kaçan çalışma bir sonrakinde telafi edilir.
   // Kapanma ile `poll.closed` olayı aynı transaction'da; kapalı oylama yeniden seçilmez (idempotent).
   'poll-close': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 50_000 },
+  // Karardaki tesis yayından kalkınca ya da geri gelince kilitli planları işaretler (GRP-08 AC3). Olayın yönüne değil
+  // tesisin güncel yayın durumuna bakar: sıra karışsa ya da olay tekrar gelse de sonuç aynı, bildirim tekrar etmez.
+  'trip-place-listing': { attempts: 5, backoffMs: 30_000, concurrency: 2, timeoutMs: 30_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -57,6 +60,7 @@ export interface JobData {
   'travel-time-invalidate': { placeId: string };
   'radar-retention': Record<string, never>;
   'poll-close': Record<string, never>;
+  'trip-place-listing': { placeId: string };
 }
 
 export interface Route<T extends EventType> {
@@ -83,7 +87,21 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   // Tüketiciler sonraki dilimlerde: admin bildirimi (ADM-04), radar/trips rozetleri (41 §12.3).
   'license.expired': [],
   'license.expiring': [],
-  'place.unpublished': [],
+  // Karardaki tesis (GRP-08 AC3); radar rozetleri sonraki dilimlerde.
+  'place.unpublished': [
+    {
+      queue: 'trip-place-listing',
+      jobId: (_p, eventId) => `place-unlisted-${eventId}`,
+      data: (p) => ({ placeId: p.placeId }),
+    },
+  ],
+  'place.published': [
+    {
+      queue: 'trip-place-listing',
+      jobId: (_p, eventId) => `place-listed-${eventId}`,
+      data: (p) => ({ placeId: p.placeId }),
+    },
+  ],
   'place.location_changed': [
     {
       queue: 'travel-time-invalidate',
@@ -99,6 +117,9 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   // Tüketici bildirim dilimiyle (NOT-01): üyelere "karar kilitlendi" ve "karar yeniden açıldı".
   'trip.decided': [],
   'trip.reopened': [],
+  // Tüketici bildirim dilimiyle (NOT-01): organizatöre "Tesis artık listelenmiyor" ve "Tesis yeniden yayında".
+  'trip.place_unlisted': [],
+  'trip.place_relisted': [],
 };
 
 export interface ScheduleDefinition {

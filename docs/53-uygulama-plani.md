@@ -37,9 +37,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | Tarih oylaması: açma, seçenek, üç seviyeli oy, sıralama, anonim oy, son tarih süpürmesi; grup radarında öndeki seçenek (GRP-06) | `360570f` |
 | Grup | Plan oylaması: Radar planı ve tesis seçeneği, grubun katılımcılarıyla kart, çelişki uyarısı (GRP-07 birinci parça) | `4042651` |
 | Grup | "Bilgiler değişti": bağlam değişince kartın okuma anında yenilenmesi, oylar korunur (GRP-07 ikinci parça) | `ba12032` |
-| Grup | Karar kilidi: kazanan sunucuda, gerekçe, karar kartı, rezervasyon sorumlusu, yeniden açma ve karar geçmişi; karardan sonra RSVP teyidi (GRP-08 birinci parça, GRP-04 AC3) | bu commit |
+| Grup | Karar kilidi: kazanan sunucuda, gerekçe, karar kartı, rezervasyon sorumlusu, yeniden açma ve karar geçmişi; karardan sonra RSVP teyidi (GRP-08 birinci parça, GRP-04 AC3) | `49d137b` |
+| Grup | Yayından kalkan tesis: salt okunur özet (ad, ilçe), "Tesis artık listelenmiyor", organizatör bildirimi olayları (GRP-08 ikinci parça, AC3) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 141, API entegrasyon 176, veritabanı entegrasyon 44, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (14.12.2026, yerel): API birim 141, API entegrasyon 177, veritabanı entegrasyon 45, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -80,7 +81,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi) — **bitti (14.12.2026)**: kısıt yazma ucu ve grup radarı. Öndeki tarih seçeneğini sunucu GRP-06'dan beri çözüyor | XL | AZ-02, DAT, RES-01 |
 | 7 | GRP-06 | Tarih oylaması — **bitti (14.12.2026)**: açma, seçenek ekleme, oy, sıralama, anonim oy, son tarih süpürmesi (`poll-close`). Organizatör bildirimi NOT-01'de | M | BUS-02, AZ-01 |
 | 8 | GRP-07 | Plan ve yer oylaması — **bitti (14.12.2026)**: plan oylaması, Radar planı ve tesis seçeneği, grup kartı, çelişki uyarısı; "Bilgiler değişti" (kart okuma anında yenilenir, oylar korunur) | M | BUS-02, AZ-01, AZ-04 |
-| 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) — **birinci parça bitti (14.12.2026)**: kilit, yeniden açma, geçmiş, RSVP teyidi. İkinci parça: yayından kalkan tesis özeti (AC3) | L | BUS-01, BUS-02 |
+| 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) — **bitti (14.12.2026)**: kilit, yeniden açma, geçmiş, RSVP teyidi; yayından kalkan tesis özeti ve organizatör bildirimi olayları (AC3) | L | BUS-01, BUS-02 |
 | 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi | L | BUS-01 |
 | 11 | GRP-10 | Ortak program | M | AZ-01, BUS-02 |
 | 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) | M | FIL-02, EXT |

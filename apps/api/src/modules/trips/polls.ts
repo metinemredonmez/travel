@@ -28,7 +28,9 @@ import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
+import { CatalogRadarReads } from '../catalog/index.js';
 import { type PlaceMember, type PollCardInput, RadarPollCards } from '../radar/index.js';
+import { unlistedSummary } from './listing.js';
 import { checkGate } from './policy.js';
 import {
   closesAtError,
@@ -67,6 +69,7 @@ interface OptionRow {
   id: string;
   poll_id: string;
   poll_type: 'date' | 'plan';
+  place_id: string | null;
   start_date: string | null;
   end_date: string | null;
   plan_snapshot: unknown;
@@ -135,15 +138,16 @@ function effectiveStatus(p: PollRow, now: number): 'open' | 'closed' {
   return p.status === 'open' && (p.closes_at === null || p.closes_at.getTime() > now) ? 'open' : 'closed';
 }
 
-function optionView(o: OptionRow): PollOption {
+/** `unlisted`: tesis artık yayında değil (GRP-08 AC3) — kart salt okunur özete iner, uyarılar düşer. */
+function optionView(o: OptionRow, unlisted = false): PollOption {
   const stored = (o.plan_snapshot ?? null) as StoredSnapshot | null;
   let snapshot: Schemas['PlanSnapshot'] | null = null;
   let warnings: Schemas['PollOptionWarning'][] = [];
   if (stored !== null) {
     const { warnings: saved, ...rest } = stored;
     delete rest.basis; // iz yanıta girmez
-    snapshot = rest;
-    warnings = saved ?? [];
+    snapshot = unlisted ? unlistedSummary(rest) : rest;
+    warnings = unlisted ? [] : (saved ?? []);
   }
   return {
     id: o.id,
@@ -191,7 +195,7 @@ async function tallyMap(trx: Trx, tripId: string): Promise<Map<string, Tally>> {
 async function activeOptions(trx: Trx, tripId: string, pollId?: string): Promise<OptionRow[]> {
   let q = trx
     .selectFrom('trips.poll_option')
-    .select(['id', 'poll_id', 'poll_type', 'plan_snapshot', 'info_changed_at', 'added_by_member_id', 'created_at'])
+    .select(['id', 'poll_id', 'poll_type', 'place_id', 'plan_snapshot', 'info_changed_at', 'added_by_member_id', 'created_at'])
     .select([sql<string | null>`start_date::text`.as('start_date'), sql<string | null>`end_date::text`.as('end_date')])
     .where('trip_id', '=', tripId)
     .where('removed_at', 'is', null);
@@ -209,7 +213,17 @@ async function activeOptions(trx: Trx, tripId: string, pollId?: string): Promise
 const POLL_COLUMNS = ['id', 'type', 'status', 'anonymous', 'closes_at', 'created_at', 'version'] as const;
 
 /** Planın oylamaları; `pollId` verilirse yalnız o. Oylar satır politikasından geçenlerdir. */
-async function pollViews(trx: Trx, tripId: string, memberId: string, now: number, pollId?: string): Promise<Poll[]> {
+/** Verilen tesislerden yayında olanlar (katalog; GRP-08 AC3). */
+type ListedPlaces = (ids: readonly string[]) => Promise<Set<string>>;
+
+async function pollViews(
+  trx: Trx,
+  listed: ListedPlaces,
+  tripId: string,
+  memberId: string,
+  now: number,
+  pollId?: string,
+): Promise<Poll[]> {
   let q = trx.selectFrom('trips.poll').select(POLL_COLUMNS).where('trip_id', '=', tripId);
   if (pollId !== undefined) q = q.where('id', '=', pollId);
   const polls = (await q.orderBy('created_at').orderBy('id').execute()) as PollRow[];
@@ -219,6 +233,9 @@ async function pollViews(trx: Trx, tripId: string, memberId: string, now: number
   let vq = trx.selectFrom('trips.vote').select(['poll_id', 'option_id', 'member_id', 'date_value', 'plan_rank']).where('trip_id', '=', tripId);
   if (pollId !== undefined) vq = vq.where('poll_id', '=', pollId);
   const votes = (await vq.orderBy('member_id').orderBy('option_id').execute()) as VoteRow[];
+  const places = [...new Set(options.flatMap((o) => (o.place_id === null ? [] : [o.place_id])))];
+  const published = await listed(places);
+  const view = (o: OptionRow) => optionView(o, o.place_id !== null && !published.has(o.place_id));
   return polls.map((p) => {
     const own = options.filter((o) => o.poll_id === p.id);
     const ids = new Set(own.map((o) => o.id));
@@ -229,7 +246,7 @@ async function pollViews(trx: Trx, tripId: string, memberId: string, now: number
       status: effectiveStatus(p, now),
       closesAt: p.closes_at?.toISOString() ?? null,
       anonymous: p.anonymous,
-      options: own.map(optionView),
+      options: own.map(view),
       results: results(p.type, own, tallies),
       // İkinci bariyer (API-02): politika zaten okutmaz; anonim oylamada eşleşme hiç dönmez.
       ballots: p.anonymous ? null : mine.map(ballot),
@@ -433,7 +450,10 @@ export class TripPolls {
     private readonly idempotency: Idempotency,
     private readonly outbox: Outbox,
     private readonly cards: RadarPollCards,
+    private readonly catalog: CatalogRadarReads,
   ) {}
+
+  private readonly listed: ListedPlaces = (ids) => this.catalog.publishedPlaceIds(ids);
 
   /**
    * listPolls: planın bütün oylamaları; anonim oylamada yalnız toplamlar ve kendi oyu (GRP-06 AC5). Açık plan
@@ -445,7 +465,7 @@ export class TripPolls {
       if (!gate.ok) throw gateProblem(gate);
       const now = Date.now();
       await this.refreshCards(trx, tripId, now);
-      return { items: await pollViews(trx, tripId, me.memberId, now) };
+      return { items: await pollViews(trx, this.listed, tripId, me.memberId, now) };
     });
   }
 
@@ -571,7 +591,7 @@ export class TripPolls {
         })
         .execute();
       await trx.insertInto('trips.poll_option').values(rows).execute();
-      const [poll] = await pollViews(trx, tripId, me.memberId, now, pollId);
+      const [poll] = await pollViews(trx, this.listed, tripId, me.memberId, now, pollId);
       if (!poll) throw new Error('Açılan oylama okunamadı');
       return poll;
     };
@@ -611,7 +631,7 @@ export class TripPolls {
       if (!gate.ok) throw gateProblem(gate);
       const now = Date.now();
       const poll = await this.readPoll(trx, tripId, pollId, true);
-      const current = async () => (await pollViews(trx, tripId, me.memberId, now, pollId))[0] as Poll;
+      const current = async () => (await pollViews(trx, this.listed, tripId, me.memberId, now, pollId))[0] as Poll;
       if (effectiveStatus(poll, now) === 'closed') throw new ProblemException(Problems.invalidState('Oylama kapandı.'));
       if (input.version !== poll.version) throw new ProblemException(Problems.versionConflict(poll.version, await current()));
       if (input.status === 'closed' && input.closesAt !== undefined) {
@@ -759,7 +779,7 @@ export class TripPolls {
             .values(rows.map((r) => ({ ...r, member_id: me.memberId, poll_id: pollId, trip_id: tripId, poll_type: poll.type })))
             .execute();
         }
-        return (await pollViews(trx, tripId, me.memberId, now, pollId))[0] as Poll;
+        return (await pollViews(trx, this.listed, tripId, me.memberId, now, pollId))[0] as Poll;
       });
     } catch (err) {
       if (violates(err, 'vote_poll_open_ck')) throw new ProblemException(Problems.invalidState('Oylama kapandı; oy değiştirilemez.'));
