@@ -187,7 +187,9 @@ GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trip
   trips.set_member_role(uuid, text), trips.end_membership(uuid),
   trips.propose_member_merge(uuid, uuid), trips.accept_member_merge(uuid, integer), trips.merge_self_email(uuid, uuid),
   trips.merge_guest_into_account(uuid), trips.guest_merge_email_matches(uuid, text), trips.device_link_target_ok(uuid, uuid),
-  trips.group_radar_members(uuid), trips.poll_tallies(uuid), trips.poll_accepts_votes(uuid)
+  trips.group_radar_members(uuid), trips.poll_tallies(uuid), trips.poll_accepts_votes(uuid),
+  -- Paylaşım kartı (GRP-12): kimliksiz önizleyici için dar alanlar; iç yardımcı `share_card_fields` verilmez.
+  trips.invite_share_card(uuid), trips.trip_share_card(uuid)
   TO app_api;
 GRANT USAGE ON SCHEMA trips TO app_worker;
 GRANT EXECUTE ON FUNCTION trips.close_due_polls(integer), trips.sync_decision_place(uuid) TO app_worker;

@@ -5,8 +5,6 @@
   "DELETE /v1/trips/{tripId}",
   "DELETE /v1/trips/{tripId}/checklist-items/{itemId}",
   "DELETE /v1/trips/{tripId}/expenses/{expenseId}",
-  "GET /og/invites/{inviteId}.{sig}.png",
-  "GET /og/trips/{tripId}.png",
   "GET /v1/me/exports/{exportId}",
   "GET /v1/me/payout-info",
   "GET /v1/notifications",

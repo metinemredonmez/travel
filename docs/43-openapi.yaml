@@ -3460,6 +3460,7 @@ paths:
                   notGoing: 0
                   pending: 0
                 placeNoLongerListed: false
+                ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Tq2mVb8xLc4Nw7Rz1Ks9Pd"
                 createdAt: "2026-12-01T19:00:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
                 version: 1
@@ -3623,6 +3624,7 @@ paths:
                   notGoing: 1
                   pending: 1
                 placeNoLongerListed: false
+                ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Tq2mVb8xLc4Nw7Rz1Ks9Pd"
                 createdAt: "2026-12-01T19:00:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
                 version: 5
@@ -3716,6 +3718,7 @@ paths:
                   notGoing: 0
                   pending: 0
                 placeNoLongerListed: false
+                ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Xa5pHn3sQe8Wm2Jd6Yv0Lc"
                 createdAt: "2026-12-11T09:30:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
                 version: 3
@@ -3868,6 +3871,7 @@ paths:
                   notGoing: 0
                   pending: 0
                 placeNoLongerListed: false
+                ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Xa5pHn3sQe8Wm2Jd6Yv0Lc"
                 createdAt: "2026-12-11T09:30:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
                 version: 3
@@ -6156,6 +6160,7 @@ paths:
                     notGoing: 1
                     pending: 1
                   placeNoLongerListed: false
+                  ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Ub7kRf1tZm4Pq9Ws3Ne6Hy"
                   createdAt: "2026-12-01T19:00:00Z"
                   updatedAt: "2026-12-11T09:30:00Z"
                   version: 10
@@ -9058,7 +9063,7 @@ paths:
       operationId: getTripOgImage
       tags: ["Kenar: paylaşım görselleri"]
       summary: Karar sayfası OG görseli
-      description: "Plan adı, bölge, tarih ve (karar varsa) tesis adı; kişisel veri yok (GRP-12 AC1). Kimlik doğrulamasız tarayıcılar (WhatsApp önizleyicisi) çektiği için `sig` imzası zorunludur; imzasız ya da yanlış imzalı istek 404 (AZ-04)."
+      description: "Plan adı, bölge, tarih ve (karar varsa) tesis adı; kişisel veri yok (GRP-12 AC1). Kimlik doğrulamasız tarayıcılar (WhatsApp önizleyicisi) çektiği için `sig` imzası zorunludur; imzasız ya da yanlış imzalı istek 404 (AZ-04). `sig` dışında ya da yinelenen sorgu parametresi platform kuralıyla 422 (INP-01)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - name: sig
@@ -9087,6 +9092,8 @@ paths:
                 contentMediaType: image/png
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -12311,7 +12318,7 @@ components:
     Trip:
       type: object
       description: "Grup planı. `status`, `currentDecisionId` ve sahiplik yalnız ayrılmış iş akışlarıyla değişir (BUS-01, API-02)."
-      required: [id, title, status, settings, me, rsvpCounts, createdAt, updatedAt, version]
+      required: [id, title, status, settings, me, rsvpCounts, createdAt, updatedAt, version, ogImageUrl]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -12371,6 +12378,10 @@ components:
         placeNoLongerListed:
           type: boolean
           description: "Güncel karardaki tesis yayından kalktıysa true (GRP-08 AC3): istemci \"Tesis artık listelenmiyor\" uyarısını gösterir; karar kartı salt okunur özete iner (`PlanSnapshot.noLongerListed`). Yayın durumu her okumada katalogdan alınır."
+        ogImageUrl:
+          type: string
+          format: uri
+          description: "Karar sayfası paylaşım görseli (GRP-12 AC1): `/og/trips/{tripId}.png?sig=`. İmza plan kimliğine ve geçerli karara bağlıdır; karar değişince eski adres 404 olur. Karar sayfası HTML'i bu adresi `og:image` olarak gömer. Görselde kişisel veri yok."
         createdAt:
           type: string
           format: date-time

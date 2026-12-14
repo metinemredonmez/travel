@@ -41,9 +41,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | Yayından kalkan tesis: salt okunur özet (ad, ilçe), "Tesis artık listelenmiyor", organizatör bildirimi olayları (GRP-08 ikinci parça, AC3) | `28bba8a` |
 | Grup | Kişi başı maliyet, güncel görünüm: iki kombinasyon önerisi ve elle seçim, ortak pay ve kişiye özel kalemler, "Belki" senaryosu, manuel kalemler (GRP-09 birinci parça, AC1–AC6) | `b7fb5f0` |
 | Grup | Karar anı maliyet görüntüsü: kilitte bir kez, değişmez; güncel görünümde fark işareti (GRP-09 ikinci parça, AC7) | `2a68c09` |
-| Grup | Ortak program: misafir dahil her üye ekler ve düzenler, başkasınınkini organizatör siler; sürüm çakışması; karardan taslak aktarım (GRP-10, AC1–AC3) | bu commit |
+| Grup | Ortak program: misafir dahil her üye ekler ve düzenler, başkasınınkini organizatör siler; sürüm çakışması; karardan taslak aktarım (GRP-10, AC1–AC3) | `cddc026` |
+| Grup | WhatsApp paylaşım kartı: davet ve karar sayfası OG görseli, imzalı adres, ağsız alt süreçte çizim, varsayılan kart (GRP-12, AC1–AC2) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 141, API entegrasyon 184, veritabanı entegrasyon 48, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (14.12.2026, yerel): API birim 148, API entegrasyon 187, veritabanı entegrasyon 49, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -51,7 +52,7 @@ Kısmen yapılan ya da hiç başlanmamış altyapı:
 - **Gözlemlenebilirlik (P-08):** OpenTelemetry yok.
 - **Ortamlar (P-03):** staging ve prod yok. Barındırma sözleşmesi bekleniyor (yol haritası N3.3).
 - **Yedek ve geri yükleme (P-10):** yok.
-- **Nesne deposu:** yok. Admin fotoğraf yüklemesi (ADM-03) ve paylaşım kartı (GRP-12) bunu ister.
+- **Nesne deposu:** yok. Admin fotoğraf yüklemesi (ADM-03) bunu ister. Paylaşım kartı (GRP-12) şimdilik Valkey önbelleğiyle çalışır; nesne deposu gelince oraya taşınabilir.
 
 ### Varsayım
 
@@ -87,7 +88,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) — **bitti (14.12.2026)**: kilit, yeniden açma, geçmiş, RSVP teyidi; yayından kalkan tesis özeti ve organizatör bildirimi olayları (AC3) | L | BUS-01, BUS-02 |
 | 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi — **bitti (14.12.2026)**: güncel görünüm, kombinasyon, manuel kalemler; karar anı görüntüsü ve fark işareti (AC7). Koltuk özeti ayrı küçük dilime kaldı | L | BUS-01 |
 | 11 | GRP-10 | Ortak program — **bitti (14.12.2026)**: öğe ekleme, düzenleme, silme kuralı, sürüm çakışması; karardaki planın zaman çizelgesinden taslak aktarım | M | AZ-01, BUS-02 |
-| 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) | M | FIL-02, EXT |
+| 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) — **bitti (14.12.2026)**: davet ve karar sayfası görseli, imza, ağsız alt süreç, Valkey önbelleği, varsayılan kart. Kapsayıcı düzeyinde yalıtım ve CDN temizleme üretim hazırlığında | M | FIL-02, EXT |
 | 13 | PLC-06 | Plan paylaşım linki | S | TOK, DAT |
 | 14 | GRP-11 | "Kim ne getiriyor" listesi (AS) | S | AZ-01 |
 | 15 | GRP-13 | Takvime ekle, .ics (AS) | S | INP |

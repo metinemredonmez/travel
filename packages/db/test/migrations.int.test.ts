@@ -333,6 +333,8 @@ const APP_API_PRIVILEGES = [
   'trips.member_merge_request:SELECT',
   // Davet (GRP-02): hash ve amaç okunamaz; önizleme yalnız dar fonksiyonla; yalnız iptal sütunları güncellenir.
   'function:trips.invite_preview(bytea):EXECUTE',
+  'function:trips.invite_share_card(uuid):EXECUTE',
+  'function:trips.trip_share_card(uuid):EXECUTE',
   'trips.trip_invite(created_at):SELECT',
   'trips.trip_invite(created_by_member_id):INSERT',
   'trips.trip_invite(created_by_member_id):SELECT',
@@ -2602,6 +2604,88 @@ test('karar tesisi yayından kalkınca (GRP-08 AC3): worker yalnız fonksiyonla 
       await query(migratorUrl, `UPDATE catalog.place SET status = 'suspended', suspended_at = now(), suspension_reason = 'ops' WHERE id = '${place}' AND status = 'published'`);
       await query(migratorUrl, `UPDATE catalog.place SET status = 'archived', archived_at = now() WHERE id = '${place}'`);
     }
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${a}'`);
+  }
+});
+
+test('paylaşım kartı (GRP-12): yalnız kart alanları; davet geçerliliği önizlemeyle aynı; yayında olmayan tesis adı yok; yetki', async () => {
+  await seed();
+  const a = await newUser('share-a');
+  const t = await ownerTrip(a, 'planning');
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  let place = '';
+  try {
+    await query(
+      migratorUrl,
+      `UPDATE trips.trip SET title = '<b>Göl</b> & "kamp"', region_hint_id = '${S.regionIgneada}', date_window = daterange('2027-05-10', '2027-05-20') WHERE id = '${t.trip}'`,
+    );
+    const [region] = await query<{ name: string }>(migratorUrl, `SELECT name FROM catalog.region WHERE id = '${S.regionIgneada}'`);
+    const cols = 'title, region_name, start_date::text AS start_date, end_date::text AS end_date, place_name, decision_id';
+    const tripCard = () => query<Record<string, unknown>>(apiUrl, `SELECT ${cols} FROM trips.trip_share_card('${t.trip}')`);
+
+    // Yalnız kart alanları döner (üye adı, sayısı, iletişim yok).
+    const [raw] = await query<Record<string, unknown>>(apiUrl, `SELECT * FROM trips.trip_share_card('${t.trip}')`);
+    assert.deepEqual(Object.keys(raw ?? {}), ['trip_id', 'title', 'region_name', 'start_date', 'end_date', 'place_name', 'decision_id', 'trip_version']);
+    // Kararsız: planın tarih aralığı (bitiş dahil), tesis yok.
+    assert.deepEqual(await tripCard(), [
+      { title: '<b>Göl</b> & "kamp"', region_name: region?.name, start_date: '2027-05-10', end_date: '2027-05-19', place_name: null, decision_id: null },
+    ]);
+
+    // Karar: karar tarihleri ve tesis adı; tesis yayından kalkınca ad dönmez, geri gelince döner.
+    await c.query('BEGIN');
+    place = await insertPlace(c, 'activity', 'atv');
+    await publish(c, place);
+    await c.query('COMMIT');
+    const o = await decisionOptions(t.trip, t.member);
+    await query(migratorUrl, `UPDATE trips.poll_option SET place_id = '${place}' WHERE id = '${o.plan}'`);
+    const [d] = await query<{ id: string }>(
+      migratorUrl,
+      `INSERT INTO trips.trip_decision ${DECISION_COLUMNS}
+       VALUES ${decisionValues(t.trip, t.member, o).replace(`'${S.placeBungalow}'`, `'${place}'`)} RETURNING id`,
+    );
+    const decision = d?.id ?? '';
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'decided', current_decision_id = '${decision}' WHERE id = '${t.trip}'`);
+    const decided = { title: '<b>Göl</b> & "kamp"', region_name: region?.name, start_date: '2027-05-15', end_date: '2027-05-16', place_name: 'Bungalov', decision_id: decision };
+    assert.deepEqual(await tripCard(), [decided]);
+    await query(migratorUrl, `UPDATE catalog.place SET status = 'suspended', suspended_at = now(), suspension_reason = 'ops' WHERE id = '${place}'`);
+    assert.deepEqual(await tripCard(), [{ ...decided, place_name: null }]);
+    await query(migratorUrl, `UPDATE catalog.place SET status = 'published', published_at = now() WHERE id = '${place}'`);
+    assert.deepEqual(await tripCard(), [decided]);
+
+    // Davet kartı: geçerli davette aynı alanlar; iptal edilmiş ve kullanım sınırı dolmuş davette satır yok.
+    const invite = (max: string, used: number) =>
+      query<{ id: string }>(
+        migratorUrl,
+        `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses, use_count)
+         VALUES (uuidv7(), '${t.trip}', ${hexBytes(inviteHash(`share-${randomUUID()}`))}, '${t.member}', now() + interval '1 day', ${max}, ${used})
+         RETURNING id`,
+      ).then((r) => r[0]?.id ?? '');
+    const inviteCard = (id: string) => query<Record<string, unknown>>(apiUrl, `SELECT ${cols} FROM trips.invite_share_card('${id}')`);
+    const ok = await invite('NULL', 0);
+    const used = await invite('1', 1);
+    const revoked = await invite('NULL', 0);
+    await query(migratorUrl, `UPDATE trips.trip_invite SET revoked_at = now(), revoked_by_member_id = '${t.member}' WHERE id = '${revoked}'`);
+    assert.deepEqual(await inviteCard(ok), [decided]);
+    assert.deepEqual(await inviteCard(used), []);
+    assert.deepEqual(await inviteCard(revoked), []);
+    assert.deepEqual(await inviteCard(randomUUID()), []);
+
+    // Tamamlanan plan kartı görünür, davet kartı görünmez; arşivlenmiş planın kartı yok.
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'completed' WHERE id = '${t.trip}'`);
+    assert.equal((await tripCard()).length, 1);
+    assert.deepEqual(await inviteCard(ok), []);
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'archived' WHERE id = '${t.trip}'`);
+    assert.deepEqual(await tripCard(), []);
+
+    // Yetki: api yalnız iki dar fonksiyonu çağırır; iç yardımcıyı ve tabloları değil; worker hiçbirini.
+    await assert.rejects(query(apiUrl, `SELECT * FROM trips.share_card_fields('${t.trip}')`), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT * FROM trips.trip_share_card('${t.trip}')`), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT * FROM trips.invite_share_card('${ok}')`), /permission denied/);
+  } finally {
+    await c.end();
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+    if (place !== '') await query(migratorUrl, `UPDATE catalog.place SET status = 'archived', archived_at = now() WHERE id = '${place}'`);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${a}'`);
   }
 });

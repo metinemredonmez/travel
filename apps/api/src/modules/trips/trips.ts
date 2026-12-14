@@ -24,6 +24,7 @@ import { AccountNames } from '../identity/index.js';
 import { type RadarPlanForTrip, RadarTripSources } from '../radar/index.js';
 import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, TRIP_STATUSES } from './policy.js';
 import { gateProblem, inTrip, type Me, type Trx } from './scope.js';
+import { TripShareLinks } from './share-links.js';
 import { DESCRIPTION, normalizeText, REASON, TITLE } from './text.js';
 
 type Trip = Schemas['Trip'];
@@ -99,6 +100,7 @@ export class Trips {
     private readonly radar: RadarTripSources,
     private readonly catalog: CatalogRadarReads,
     private readonly outbox: Outbox,
+    private readonly links: TripShareLinks,
   ) {}
 
   /**
@@ -481,7 +483,7 @@ export class Trips {
   }
 
   private view(trx: Trx, tripId: string, me: Me): Promise<Trip> {
-    return tripView(trx, this.catalog, tripId, me);
+    return tripView(trx, this.catalog, this.links, tripId, me);
   }
 }
 
@@ -489,7 +491,7 @@ export class Trips {
  * Yanıt modeli (43-openapi Trip). Üye, kendi üyeliğini ve RSVP sayılarını görür; bütçe ve konum yok (API-02). Karar
  * kilitliyken tarih aralığı kararın tarihleridir (GRP-08 AC2); değilse organizatörün ön aralığı.
  */
-export async function tripView(trx: Trx, catalog: CatalogRadarReads, tripId: string, me: Me): Promise<Trip> {
+export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: TripShareLinks, tripId: string, me: Me): Promise<Trip> {
   const trip = await trx
     .selectFrom('trips.trip')
     .select([
@@ -546,6 +548,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, tripId: str
     },
     rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
     placeNoLongerListed: unlisted,
+    ogImageUrl: links.tripImageUrl(trip.id, trip.current_decision_id),
     createdAt: trip.created_at.toISOString(),
     updatedAt: trip.updated_at.toISOString(),
     version: trip.version,

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { OgRenderer } from '../../platform/og/og-renderer.js';
 import { CatalogPublicModule } from '../catalog/index.js';
 import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
@@ -21,6 +22,9 @@ import { TripMembers } from './members.js';
 import { MemberMerges } from './merges.js';
 import { TripPollsController } from './polls.controller.js';
 import { TripPolls } from './polls.js';
+import { ShareCardsController } from './share-cards.controller.js';
+import { ShareCards } from './share-cards.js';
+import { TripShareLinks } from './share-links.js';
 import { TripsController } from './trips.controller.js';
 import { Trips } from './trips.js';
 
@@ -34,7 +38,8 @@ import { Trips } from './trips.js';
  * GeoOrigins'i yuvarlanmış noktaya çevirir. Tarih oylaması ve oylar (GRP-06) polls.ts'te; kurallar poll-rules.ts'te. Karar kilidi ve karar geçmişi (GRP-08) decisions.ts'te; kararın kartını
  * radar'ın RadarPollCards'ı hesaplar. Kişi başı maliyet tahmini (GRP-09) cost-estimate.ts'te; tesis fiyat dökümünü
  * radar'ın RadarCostQuotes'u verir. Ortak program (GRP-10) itinerary.ts'te; karardan aktarım plan seçeneğinde
- * saklanan Radar zaman çizelgesini kullanır.
+ * saklanan Radar zaman çizelgesini kullanır. Paylaşım kartı (GRP-12, `/og/*` kenar rotaları) share-cards.ts'te; çizimi
+ * platformun OgRenderer'ı ağsız alt süreçte yapar (yalnız api sürecinde, worker yüklemez).
  */
 @Module({
   imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
@@ -50,7 +55,9 @@ import { Trips } from './trips.js';
     GuestMembershipsController,
     TripMembersController,
     DeviceLinksController,
+    ShareCardsController,
   ],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates, TripItinerary],
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates, TripItinerary,
+    TripShareLinks, ShareCards, OgRenderer],
 })
 export class TripsPublicModule {}

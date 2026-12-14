@@ -32,6 +32,7 @@ import { istanbulDate } from './poll-rules.js';
 import { cardContext, type OptionStanding, optionStanding } from './polls.js';
 import { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, type Me, type Trx } from './scope.js';
 import { normalizeText, REASON } from './text.js';
+import { TripShareLinks } from './share-links.js';
 import { tripView } from './trips.js';
 
 type TripDecision = Schemas['TripDecision'];
@@ -113,6 +114,7 @@ export class TripDecisions {
     private readonly cards: RadarPollCards,
     private readonly catalog: CatalogRadarReads,
     private readonly costs: TripCostEstimates,
+    private readonly links: TripShareLinks,
   ) {}
 
   /** listDecisions: kararlar, yeniden eskiye; yeniden açılanlar gerekçesiyle (PRD §6.3). */
@@ -229,7 +231,7 @@ export class TripDecisions {
       const [row] = await decisionRows(trx, tripId, decisionId);
       if (!row) throw new Error('Karar yazıldıktan sonra okunamadı');
       // Kart az önce yayındaki tesisle hesaplandı; yanıt tam kartı döner.
-      return { decision: decisionView(row, true), trip: await tripView(trx, this.catalog, tripId, me) };
+      return { decision: decisionView(row, true), trip: await tripView(trx, this.catalog, this.links, tripId, me) };
     };
 
     try {
@@ -268,7 +270,7 @@ export class TripDecisions {
   }
 
   private async versionConflict(trx: Trx, tripId: string, me: Me, version: number): Promise<ProblemException> {
-    return new ProblemException(Problems.versionConflict(version, await tripView(trx, this.catalog, tripId, me)));
+    return new ProblemException(Problems.versionConflict(version, await tripView(trx, this.catalog, this.links, tripId, me)));
   }
 
   private async isActiveMember(trx: Trx, tripId: string, memberId: string): Promise<boolean> {

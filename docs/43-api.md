@@ -624,6 +624,7 @@ sequenceDiagram
 | Rol yetiyor ama nesne koşulu tutmuyor (ör. başkasının harcamasını siliyor) | 403 |
 | Davet token'ı yanlış, süresi dolmuş, iptal edilmiş, kullanım sınırı dolmuş ya da hiç yok; plan kapanmış | 404 `invite-unavailable`; hepsi aynı yanıt ve aynı metin (GRP-02 AC6) |
 | OG davet görseli: imza yanlış ya da davet geçersiz | Aynı 404 |
+| OG karar sayfası görseli: imza yok, yanlış ya da eski kararın; plan kapanmış ya da yok | Aynı 404 |
 | Cihaz bağlama kodu: plan yok, kod yanlış, süresi dolmuş, kullanılmış ya da iptal | Aynı 400 `device-link-code-invalid` (plan varlığı sızdırılmaz) |
 | Sahipsiz anonim Radar araması | Kimliğiyle okunabilir, `query.origin` null döner. Sahibi olan arama başkasına 404. |
 
@@ -963,7 +964,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Yetki:** Üretme, listeleme ve iptal yalnız organizatör ve ortak organizatör. Karar sırası plan uçlarıyla aynı: gövde şeması (422) → üyelik (404) → rol (403) → durum (409). Kapanmış planda (`completed`, `archived`, `cancelled`) yeni davet 409 `invalid-state`; liste ve iptal açık kalır. Bu dilimde yalnız kullanıcı oturumu; misafir organizatör GRP-03 ile.
 - **İptal (AC2):** 204 döner ve anında geçerlidir: aynı token'ın önizlemesi hemen 404 olur. Zaten iptal edilmiş davet de 204 alır (tekrar güvenli). Başka planın daveti, olmayan ya da biçimsiz kimlik 404. Denetim kaydı `trips.invite.revoke`, güvenlik olayı `invite.revoked`.
 - **Liste:** En yeni önce, en çok 50 kayıt; iptal edilenler de görünür (`revokedAt`). `Cache-Control: private, no-store`.
-- **Önizleme (AC4, AC5):** Oturum gerekmez. Yanıt plan başlığı, bölge adı, tarih aralığı ve durumdur; üye adı ve sayısı yok. `full` plan doluysa `true` olur (önizleme yine açılır; katılım 409 alacak). `alreadyMember` yalnız kullanıcı oturumunda ve etkin üyelikte `true`. `privacyNotice` sürüm ve `${APP_PUBLIC_ORIGIN}/aydinlatma` adresidir. `ogImageUrl` token içermez: `/og/invites/{inviteId}.{sig}.png`; `sig` davet kimliği ve plan sürümü üzerinden HMAC'tir (16 bayt; anahtar `REDIRECT_KEY`'den HKDF ile `og-invite` amacına türetilir). Görsel ucu GRP-12'de. Önizleme durum değiştirmez; botlar linki tüketemez.
+- **Önizleme (AC4, AC5):** Oturum gerekmez. Yanıt plan başlığı, bölge adı, tarih aralığı ve durumdur; üye adı ve sayısı yok. `full` plan doluysa `true` olur (önizleme yine açılır; katılım 409 alacak). `alreadyMember` yalnız kullanıcı oturumunda ve etkin üyelikte `true`. `privacyNotice` sürüm ve `${APP_PUBLIC_ORIGIN}/aydinlatma` adresidir. `ogImageUrl` token içermez: `/og/invites/{inviteId}.{sig}.png`; `sig` davet kimliği ve plan sürümü üzerinden HMAC'tir (16 bayt; anahtar `REDIRECT_KEY`'den HKDF ile `og-invite` amacına türetilir). Görsel ucu GRP-12'de uygulandı (aşağıdaki GRP-12 notu). Önizleme durum değiştirmez; botlar linki tüketemez.
 - **Tek tip 404 (AZ-04, AC6):** Yanlış, biçimsiz, iptal edilmiş, süresi ya da kullanımı dolmuş token ile kapanmış ya da silinmiş plan aynı yanıtı alır: 404 `invite-unavailable`, "Bu davet geçerli değil; organizatörden yeni link isteyin." Gövde (istek kimliği ve yol dışında) ve başlık kümesi aynıdır; test bunu karşılaştırır. Arama tek `SECURITY DEFINER` fonksiyonla yapılır (`trips.invite_preview`). 41 §10.2'deki 410/409 örneği bu notla düzeltildi; 409 yalnız katılımda "plan dolu" için kalır.
 - **Hız sınırı (RES-01):** IP ya da kullanıcı başına 60/saat (`invite-preview`, başlıklarda görünür) ve token hash'i başına 300/saat (`invite-preview-token`). Token sayacının başlıkları yanıta yazılmaz; böylece yanıt token'ın varlığını sızdırmaz. Aşımda 429.
 - **Log (LOG-01, LOG-02):** İstek logunda ve güvenlik olayında yalnız rota şablonu (`/v1/invites/{token}`) yazılır. Olaylar: `invite.created`, `invite.revoked` (bilgi), `invite.preview.denied` (düşük; gerekçe `format` ya da `unavailable`). Token ve hash hiçbir kayda yazılmaz; test bütün olay satırlarını tarar.
@@ -1442,6 +1443,37 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Karar yeniden açılınca aktarılmış taslak öğeler silinsin mi, kaydırılsın mı, yerinde mi kalsın? Şimdilik yerinde kalıyor.
 - Program takvim dışa aktarımına (`getTripCalendar`) ne zaman bağlanacak? Ayrı dilimde.
+
+**Uygulama notu (14.12.2026, GRP-12, AC1–AC2):** WhatsApp paylaşım kartı uygulandı: `getInviteOgImage` (`/og/invites/{inviteId}.{sig}.png`) ve `getTripOgImage` (`/og/trips/{tripId}.png?sig=`). Kod: `apps/api/src/modules/trips/share-cards.ts`, `share-cards.controller.ts`, `share-links.ts` (karar sayfası imzası); çizim `apps/api/src/platform/og/` (`card.ts` şablon, `og-renderer.ts` alt süreç, `render-child.ts`, `png.ts` varsayılan kart). Veritabanı: migration `0028_share_cards.sql` (iki dar SECURITY DEFINER fonksiyon). Spec'te `Trip.ogImageUrl` eklendi (karar sayfası HTML'i `og:image` olarak gömer). Çizim kütüphanesi: depoda zaten kurulu `sharp` 0.35.6 (libvips) API paketine bağımlılık olarak eklendi; yeni indirme olmadı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-04 (imza, aynı 404), INP-03 (metin yalnız XML kaçışlı `<text>` içeriği), FIL-02 (ayrı süreç, izin modeli), RES-01 (`edge` hız sınıfı, süre ve kuyruk sınırı), API-02 (yalnız kart alanları), AUT-03 (URL'de davet token'ı yok).
+
+**Doğrulanmış (testle):**
+
+- Davet görseli: önizlemedeki imzalı adres 1200×630 PNG, `Cache-Control: public, max-age=300`; ikinci istek aynı baytlar. Yanlış, kısa ya da başka davetin imzası, biçimsiz ya da olmayan davet kimliği, iptal edilmiş davet ve plan sürümü değişmiş (ör. plan adı değişmiş) adres: hepsi aynı 404 `not-found`, `no-store`.
+- Karar sayfası görseli: adres yalnız plan üyelerine dönen `Trip.ogImageUrl`'de; organizatör ve üye aynı adresi görür. İmzasız, boş, yanlış ya da başka planın imzası, biçimsiz kimlik 404. Yinelenen `sig` ya da bilinmeyen sorgu parametresi platform kuralıyla 422 (INP-01; spec'e eklendi), görsel dönmez. Karar kilitlenince adres değişir, eski adres 404; yeni görsel farklıdır (tesis adı, karar tarihleri). İptal edilen planın görseli 404.
+- Çizim başarısızsa varsayılan kart (yalnız marka rengi) `200`, `public, max-age=60`; varsayılan kart önbelleğe yazılmaz, çizim düzelince gerçek kart döner.
+- Metin (AC2): plan adı ve diğer satırlar yalnız `<text>` içeriğinde ve XML kaçışlı; denetim ve yön karakterleri atılır. Başlık en çok iki satır, taşan "…" ile biter; satır genişliği tutucu bir em tahminiyle 1040 px içinde kalır.
+- Alt süreç (FIL-02): Node izin modeliyle başlar; ağ, dosya yazma, uygulama dışı dosya okuma, alt süreç, worker ve dizgeden kod üretimi `ERR_ACCESS_DENIED` ya da hata; çevre değişkeni aktarılmaz. Süreç durunca bekleyen iş varsayılan karta düşer.
+- Veritabanı: `trip_share_card` ve `invite_share_card` yalnız kart alanlarını döner (üye adı, sayısı yok). Davet kartı önizlemeyle aynı geçerlilik kuralına uyar (iptal, kullanım sınırı, kapanmış plan). Karar varsa karar tarihleri, yoksa planın tarih aralığı; tesis yayında değilse tesis adı dönmez. `api` yalnız bu iki fonksiyonu çağırır; iç yardımcıyı ve tabloları çağıramaz; `worker` hiçbirini.
+- Testler: `apps/api/test/share-cards.int.test.ts`, `apps/api/test/unit/og.unit.test.ts`, `packages/db/test/migrations.int.test.ts` ("paylaşım kartı (GRP-12)" ve yetki envanteri).
+
+**Varsayım (GRP-12):**
+
+- Görsel `api` sürecinde üretilir (§9 açık sorusu); çizim aynı makinede ayrı bir alt süreçte. Önbellek nesne deposu yerine Valkey'de, içerik özetiyle (`og:card:{sha256}`), 24 saat. Nesne deposu gelince 40 §13.1'deki `og:{kind}:{id}:{version}` anahtarına taşınabilir.
+- Karar sayfası imzası plan kimliği ve geçerli karar kimliğine bağlıdır (spec'teki "kararSürümü"). Plan adı değişikliği adresi değiştirmez; CDN ömrü 300 sn olduğundan yeni ad en geç 5 dakikada görünür.
+- Davet görseli imzası plan sürümüne bağlı olduğundan plandaki her değişiklik (ad, ayar, karar) eski davet görseli adresini geçersiz kılar; `/j/<token>` sayfası adresi her açılışta yeniden alır.
+- Tamamlanan planın karar sayfası görseli açık kalır; arşivlenen, iptal edilen ya da silinen planınki 404. Davet görseli yalnız davetin geçerli olduğu durumlarda (taslak, planlama, karar).
+- Yazı tipi sistemden gelir (DejaVu Sans, Noto Sans, Helvetica, Arial); Türkçe harfler bu ailelerde var. Üretim imajında bu yazı tiplerinden biri kurulu olmalı.
+
+**Öneri (GRP-12):**
+
+- `sharp` yerel eklentidir (libvips, librsvg) ve Node izin modeli yerel kodu sınırlamaz (Node `PERM0001` uyarısı). Girdi yalnız şablondan kurulan, dış referanssız SVG olduğu için risk düşük; FIL-02'nin tam karşılığı için üretimde çizim alt süreci kapsayıcı düzeyinde ağsız ve düşük yetkili çalıştırılmalı (ya da `worker` içinde ayrı kapsayıcı). 40 FIL-02 satırı "Doğrulanacak" olarak kalır.
+- Davet iptalinde CDN temizleme isteği, CDN seçilince eklenmeli (spec'teki not).
+- Görselde marka adı ve logo, marka adı seçilince eklenmeli; şimdilik yalnız renk.
+
+**Açık soru (GRP-12):**
+
+- Görsel üretimi yük testinden sonra `worker`'a mı taşınsın (40 §11 `og-image-render` işi), `api`'de mi kalsın?
+- Önizleyici (WhatsApp) davet görselini önbelleğe alır; iptal edilen davetin görseli önizleyicinin kendi önbelleğinde bir süre görünebilir. Kabul edilebilir mi?
 
 ### Açık soru
 
