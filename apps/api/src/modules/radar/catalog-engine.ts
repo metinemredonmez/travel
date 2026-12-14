@@ -151,46 +151,18 @@ export class CatalogRadarEngine implements RadarEngine {
   ) {}
 
   async run(input: EngineInput): Promise<EngineOutput> {
-    const now = Date.now();
-    const q = input.query;
-    const mode = planMode(q);
-    const end = tripEnd(q, mode);
-    const ctx: Context = {
-      q,
-      ranking: input.ranking,
-      mode,
-      now,
-      end,
-      startDay: localDate(q.window.start),
-      endDay: localDate(end - 1),
-      today: localDate(now),
-      headcount: q.party.adults + q.party.children,
-      required: q.vibe.filter((v) => v.required).map((v) => v.tag),
-      preferred: q.vibe.filter((v) => !v.required).map((v) => v.tag),
-    };
-    const categories: RadarCategory[] = ctx.mode.overnight ? ['accommodation'] : ['activity', 'poi'];
-    const [anchors, regions, labels] = await Promise.all([
-      this.catalog.placesWithin({
-        lat: input.origin.lat,
-        lon: input.origin.lon,
-        radiusM: q.maxDriveMinutes * CROW_KM_PER_DRIVE_MINUTE * 1000,
-        categories,
-        regionIds: q.regionIds,
-        limit: MAX_ANCHORS,
-      }),
+    const ctx = context(input);
+    const [stage, regions, labels] = await Promise.all([
+      this.evaluateAll(input, ctx),
       this.catalog.allRegions(),
       this.catalog.tagLabels(),
     ]);
     const dataAsOf = new Date();
     const regionName = new Map(regions.map((r) => [r.id, r.name]));
-    const base = {
-      relaxations: [] as Schemas['Relaxation'][],
-      dataAsOf,
-    };
-    if (anchors.length === 0) {
+    if (stage === null) {
       // PRD §4.7: kapsam dışında hangi bölgelerde doğrulanmış veri olduğu söylenir.
       return {
-        ...base,
+        dataAsOf,
         plans: [],
         candidateCount: 0,
         weatherStatus: 'unavailable',
@@ -199,11 +171,81 @@ export class CatalogRadarEngine implements RadarEngine {
         coverage: { inCoverage: false, regions: regions.map((r) => ({ id: r.id, name: r.name })) },
       };
     }
-    const anchorRegions = [...new Set(anchors.map((a) => a.regionId))];
+    const { evaluated, anchorRegions, timesStatus } = stage;
     const coverage = {
       inCoverage: true,
       regions: regions.filter((r) => anchorRegions.includes(r.id)).map((r) => ({ id: r.id, name: r.name })),
     };
+
+    // 5. Sıralama ve bileşim.
+    const ranked = rerank(ctx.ranking, evaluated, input.resultLimit);
+    const linkEntries = ranked.flatMap((r, i) => this.linkEntries(ctx, i, r.item));
+    const links = await this.links.forPlans(linkEntries);
+    const plans: EnginePlan[] = ranked.map((r, i) => {
+      const e = r.item;
+      const reasons = buildReasons({
+        points: {
+          vibe: e.base.pointsH.vibe,
+          weather: e.base.pointsH.weather,
+          budget: e.base.pointsH.budget,
+          drive: e.base.pointsH.drive,
+          freshness: e.base.pointsH.freshness,
+        },
+        values: e.base.values,
+        matchedLabels: ctx.preferred.filter((t) => e.planTags.has(t)).map((t) => labels.get(t) ?? t),
+        weather: weatherSummary(e.weather),
+        driveMinutes: e.drive.minutes,
+        driveApproximate: e.drive.approximate,
+        withinBudget: withinBudget(ctx, e.cost),
+      });
+      const suggestion = this.compose(ctx, e, {
+        id: uuidv7(ctx.now),
+        rank: i + 1,
+        score: r.totalH / 100,
+        scoreBreakdown: breakdown(ctx.ranking, r),
+        reasons: reasons.map((x) => ({ component: x.component, text: reasonText(x) })),
+        region: { id: e.s.place.regionId, name: regionName.get(e.s.place.regionId) ?? '' },
+        outboundLinks: mergeLinks(i, e, links),
+      });
+      return { suggestion, placeId: e.s.place.id, districtId: e.s.place.districtId, reasons };
+    });
+
+    const used = ranked.map((r) => r.item.weather);
+    const issued = used.map((w) => w.issuedAt).filter((d): d is Date => d !== null);
+    return {
+      dataAsOf,
+      plans,
+      candidateCount: evaluated.length,
+      weatherStatus: aggregateWeather(used.map((w) => w.status)),
+      forecastIssuedAt: issued.length > 0 ? new Date(Math.min(...issued.map((d) => d.getTime()))) : null,
+      routingStatus: plans.some((p) => p.suggestion.travel.approximate) ? 'approximate' : timesStatus,
+      coverage,
+    };
+  }
+
+  async count(input: EngineInput): Promise<number> {
+    const stage = await this.evaluateAll(input, context(input));
+    // Yeniden sıralama aday düşürmez: dönen plan sayısı min(aday, sınır).
+    return stage === null ? 0 : Math.min(stage.evaluated.length, input.resultLimit);
+  }
+
+  /** Adım 1–4. Menzilde hiç ana yer yoksa null (kapsam dışı). */
+  private async evaluateAll(
+    input: EngineInput,
+    ctx: Context,
+  ): Promise<{ evaluated: Evaluated[]; anchorRegions: string[]; timesStatus: 'available' | 'approximate' } | null> {
+    const q = ctx.q;
+    const categories: RadarCategory[] = ctx.mode.overnight ? ['accommodation'] : ['activity', 'poi'];
+    const anchors = await this.catalog.placesWithin({
+      lat: input.origin.lat,
+      lon: input.origin.lon,
+      radiusM: q.maxDriveMinutes * CROW_KM_PER_DRIVE_MINUTE * 1000,
+      categories,
+      regionIds: q.regionIds,
+      limit: MAX_ANCHORS,
+    });
+    if (anchors.length === 0) return null;
+    const anchorRegions = [...new Set(anchors.map((a) => a.regionId))];
 
     const anchorIds = new Set(anchors.map((a) => a.id));
     const nearbyRaw = await this.catalog.placesInRegions(anchorRegions, ['activity', 'poi', 'food']);
@@ -253,51 +295,7 @@ export class CatalogRadarEngine implements RadarEngine {
         }),
       )
     ).filter((e): e is Evaluated => e !== null);
-
-    // 5. Sıralama ve bileşim.
-    const ranked = rerank(ctx.ranking, evaluated, input.resultLimit);
-    const linkEntries = ranked.flatMap((r, i) => this.linkEntries(ctx, i, r.item));
-    const links = await this.links.forPlans(linkEntries);
-    const plans: EnginePlan[] = ranked.map((r, i) => {
-      const e = r.item;
-      const reasons = buildReasons({
-        points: {
-          vibe: e.base.pointsH.vibe,
-          weather: e.base.pointsH.weather,
-          budget: e.base.pointsH.budget,
-          drive: e.base.pointsH.drive,
-          freshness: e.base.pointsH.freshness,
-        },
-        values: e.base.values,
-        matchedLabels: ctx.preferred.filter((t) => e.planTags.has(t)).map((t) => labels.get(t) ?? t),
-        weather: weatherSummary(e.weather),
-        driveMinutes: e.drive.minutes,
-        driveApproximate: e.drive.approximate,
-        withinBudget: withinBudget(ctx, e.cost),
-      });
-      const suggestion = this.compose(ctx, e, {
-        id: uuidv7(now),
-        rank: i + 1,
-        score: r.totalH / 100,
-        scoreBreakdown: breakdown(ctx.ranking, r),
-        reasons: reasons.map((x) => ({ component: x.component, text: reasonText(x) })),
-        region: { id: e.s.place.regionId, name: regionName.get(e.s.place.regionId) ?? '' },
-        outboundLinks: mergeLinks(i, e, links),
-      });
-      return { suggestion, placeId: e.s.place.id, districtId: e.s.place.districtId, reasons };
-    });
-
-    const used = ranked.map((r) => r.item.weather);
-    const issued = used.map((w) => w.issuedAt).filter((d): d is Date => d !== null);
-    return {
-      ...base,
-      plans,
-      candidateCount: evaluated.length,
-      weatherStatus: aggregateWeather(used.map((w) => w.status)),
-      forecastIssuedAt: issued.length > 0 ? new Date(Math.min(...issued.map((d) => d.getTime()))) : null,
-      routingStatus: plans.some((p) => p.suggestion.travel.approximate) ? 'approximate' : times.status,
-      coverage,
-    };
+    return { evaluated, anchorRegions, timesStatus: times.status };
   }
 
   /** PRD §4.2 madde 3–5: geçmeyen aday null. */
@@ -545,6 +543,26 @@ export class CatalogRadarEngine implements RadarEngine {
       disclaimer: DISCLAIMER,
     };
   }
+}
+
+function context(input: EngineInput): Context {
+  const now = Date.now();
+  const q = input.query;
+  const mode = planMode(q);
+  const end = tripEnd(q, mode);
+  return {
+    q,
+    ranking: input.ranking,
+    mode,
+    now,
+    end,
+    startDay: localDate(q.window.start),
+    endDay: localDate(end - 1),
+    today: localDate(now),
+    headcount: q.party.adults + q.party.children,
+    required: q.vibe.filter((v) => v.required).map((v) => v.tag),
+    preferred: q.vibe.filter((v) => !v.required).map((v) => v.tag),
+  };
 }
 
 function dateList(from: string, to: string): string[] {

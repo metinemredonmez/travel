@@ -88,3 +88,32 @@ export function parseRanking(row: RankingRow): Ranking | null {
   if (params.budgetFullRatio >= params.budgetZeroRatio) return null;
   return { version: row.version, weights: w as Weights, params };
 }
+
+/** Türkçe ondalık: 0,5; 12,5; 30. */
+function num(v: number): string {
+  return String(Math.round(v * 100) / 100).replace('.', ',');
+}
+
+function pct(v: number): string {
+  return `%${num(v * 100)}`;
+}
+
+/**
+ * "Nasıl sıralıyoruz?" metni (RAD-08 AC2). Sürümün ağırlık ve parametrelerinden kurulur; böylece sayfa, aramada
+ * kullanılan sürümle her zaman aynı kuralı anlatır. Ücretli etki yoktur (İL-06).
+ */
+export function explainRanking(r: Ranking): string {
+  const w = r.weights;
+  const p = r.params;
+  const unknownTagPoints = p.unknownRequiredTagPenalty * w.vibe * 100;
+  return [
+    `Planları altı ölçüte göre puanlıyoruz: his uyumu ${pct(w.vibe)}, hava ${pct(w.weather)}, bütçe ${pct(w.budget)}, yol süresi ${pct(w.drive)}, verinin tazeliği ${pct(w.freshness)} ve çeşitlilik ${pct(w.diversity)}.`,
+    `His uyumu, seçtiğin "tercih" etiketlerinden planda bulunanların oranıdır; "şart" etiketini karşılamayan tesis listelenmez.`,
+    `Hava puanı ilk ${FULL_CONFIDENCE_LAST_LEAD} gün için tam ağırlıkla sayılır; ${FULL_CONFIDENCE_LAST_LEAD + 1}–${HORIZON_LAST_LEAD}. günlerde ağırlık ${num(p.weatherLowConfidenceFactor)} ile çarpılır, daha ileri tarihlerde hava nötr kabul edilir.`,
+    `Bütçe puanı, kişi başı tahminin bütçeye oranı en çok ${num(p.budgetFullRatio)} iken tamdır ve oran ${num(p.budgetZeroRatio)} olduğunda sıfıra iner.`,
+    `Yol süresi kısaldıkça puan artar. Belge, fiyat, açıklık, evcil hayvan politikası ve iletişim bilgisi eskidikçe tazelik puanı düşer.`,
+    `Art arda aynı bölgeden ve aynı türden plan gelmemesi için çeşitlilik puanı verilir.`,
+    `Fırtına beklenen planın puanından ${num(p.stormPenaltyPoints)} puan düşülür. Tesis verisinde doğrulanmamış her "şart" etiketi için ${num(unknownTagPoints)} puan düşülür; bu ceza his puanını aşmaz.`,
+    'Ücretli sıralama yoktur: hiçbir tesis para karşılığı öne çıkarılmaz.',
+  ].join(' ');
+}

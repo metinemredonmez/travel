@@ -15,7 +15,6 @@
   "GET /v1/me/exports/{exportId}",
   "GET /v1/me/payout-info",
   "GET /v1/notifications",
-  "GET /v1/radar/ranking",
   "GET /v1/radar/searches/{searchId}/plans/{planId}",
   "GET /v1/share/plans/{shareId}",
   "GET /v1/trips",

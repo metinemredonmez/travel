@@ -3030,7 +3030,7 @@ paths:
       operationId: getRankingVersion
       tags: [Radar]
       summary: "\"Nasıl sıralıyoruz?\""
-      description: "Etkin (ya da `version` ile belirtilen) sıralama sürümünün ağırlıkları ve açıklaması (RAD-08 AC2, İL-06)."
+      description: "Etkin (ya da `version` ile belirtilen) sıralama sürümünün ağırlıkları ve açıklaması (RAD-08 AC2, İL-06). Yalnız etkin ve emekli sürümler görünür; olmayan ve taslak sürüm aynı 404 döner (onaylanmamış ağırlık yayımlanmaz). Etkin sürüm yoksa ya da kayıtlı sürümün biçimi bozuksa 503 (EXC-01). Açıklama metni sürümün ağırlık ve parametrelerinden kurulur."
       parameters:
         - name: version
           in: query
@@ -3078,12 +3078,16 @@ paths:
                 explanation: "Planları his uyumu, hava, bütçe, yol süresi, verinin tazeliği ve çeşitliliğe göre sıralıyoruz. Ücretli sıralama yoktur."
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       security: []
       x-identity: anonim (kimlik yok sayılır)
       x-idempotency: none
@@ -11862,7 +11866,8 @@ components:
           type: string
         patch:
           type: object
-          description: "Sorguya uygulanacak kısmi RadarQuery (JSON Merge Patch, RFC 7386)."
+          additionalProperties: true
+          description: "Sorguya uygulanacak kısmi RadarQuery (JSON Merge Patch, RFC 7386). İstemci, gönderdiği sorguya uygular; `null` alanı kaldırır (ör. `timeWindow.preset: null` hazır seçimi açık aralığa çevirir)."
         resultCount:
           type: integer
           format: int32

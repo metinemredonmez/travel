@@ -11,6 +11,7 @@
 //   satır düzeyi güvenlik (AZ-02).
 // - Planlar (RAD-B) aramayla aynı işlemde yazılır; satır politikası başka işlemden plan eklemeyi reddeder. Okumada
 //   planın görünürlüğü aramanınkini izler; artık yayında olmayan tesise uyarı eklenir.
+// - Sonuç 0 ise gevşetme önerileri (RAD-09) gerçek sorguyla sayılır ve aramayla saklanır; okuma aynılarını döner.
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
@@ -25,10 +26,11 @@ import { CatalogRadarReads } from '../catalog/index.js';
 import { GeoOrigins, type ResolvedOrigin } from '../geo/index.js';
 import { WEATHER_SCORING_VERSION } from '../weather/index.js';
 import { reasonText, type StoredReason } from './compose.js';
-import { type EngineOutput, type EnginePlan, RADAR_ENGINE, type RadarEngine } from './engine.js';
+import { type EngineInput, type EngineOutput, type EnginePlan, RADAR_ENGINE, type RadarEngine } from './engine.js';
 import { RADAR_SAVED_ORIGINS, type RadarSavedOrigins } from './ports.js';
 import { type AccommodationType, ANONYMOUS_RESULT_CAP, type NormalizedQuery, normalizeQuery, resultCap } from './query.js';
-import { parseRanking, type Ranking } from './ranking.js';
+import { RankingVersions } from './ranking-versions.js';
+import { RelaxationAdvisor } from './relaxations.js';
 import { RADAR_SCORING_VERSION } from './scoring.js';
 import { nightsIn } from './time-window.js';
 
@@ -222,6 +224,8 @@ export class RadarSearches {
     private readonly catalog: CatalogRadarReads,
     @Inject(RADAR_SAVED_ORIGINS) private readonly savedOrigins: RadarSavedOrigins,
     @Inject(RADAR_ENGINE) private readonly engine: RadarEngine,
+    private readonly rankings: RankingVersions,
+    private readonly relaxation: RelaxationAdvisor,
   ) {}
 
   async create(principal: Principal, input: Schemas['RadarQuery'], requestId: string): Promise<RadarSearch> {
@@ -254,10 +258,10 @@ export class RadarSearches {
     if (!normalized.ok || !origin.ok || errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
     const query = normalized.query;
 
-    const ranking = await this.activeRanking();
+    const ranking = await this.rankings.active();
     const rankingVersion = ranking.version;
     const cap = resultCap(query.limit, anonymous);
-    const out = await this.engine.run({
+    const engineInput: EngineInput = {
       query,
       origin: {
         cellStored: origin.origin.cellStored,
@@ -267,13 +271,16 @@ export class RadarSearches {
       },
       resultLimit: cap.effective,
       ranking,
-    });
+    };
+    const out = await this.engine.run(engineInput);
     const plans = out.plans.slice(0, cap.effective);
+    // RAD-09 AC1: yalnız sonuç 0 iken; her sayı değiştirilmiş sorgunun gerçek sonucudur.
+    const relaxations = plans.length === 0 ? await this.relaxation.suggest(engineInput, Date.now()) : [];
 
     const row = await withActor(this.db, principal, async (trx) => {
       const search = await trx
         .insertInto('radar.radar_search')
-        .values(this.insertValues(principal, query, origin.origin, rankingVersion, out, plans.length, requestId))
+        .values(this.insertValues(principal, query, origin.origin, rankingVersion, out, plans.length, relaxations, requestId))
         .returning(['id', 'created_at', 'expires_at'])
         .executeTakeFirstOrThrow();
       if (plans.length > 0) {
@@ -290,6 +297,7 @@ export class RadarSearches {
       audience: anonymous ? 'anonymous' : 'user',
       candidates: out.candidateCount,
       results: plans.length,
+      relaxations: relaxations.length,
       weatherStatus: out.weatherStatus,
       routingStatus: out.routingStatus,
     });
@@ -310,7 +318,7 @@ export class RadarSearches {
       origin.origin,
       out.coverage.regions,
       plans.map((p) => p.suggestion),
-      out.relaxations,
+      relaxations,
     );
   }
 
@@ -414,28 +422,6 @@ export class RadarSearches {
     return resolved.ok ? { ok: true, origin: resolved.origin } : { ok: false, error: originError(resolved.reason) };
   }
 
-  /**
-   * Etkin sıralama sürümü; yoksa ya da biçimi bozuksa arama yapılamaz (EXC-01: varsayılan ağırlıkla sessizce devam
-   * edilmez). Ağırlıklar ve parametreler her aramada okunur; yönetici onayıyla değişir (41 §3.5).
-   */
-  private async activeRanking(): Promise<Ranking> {
-    const row = await this.db
-      .selectFrom('radar.ranking_version')
-      .select(['version', 'w_vibe', 'w_weather', 'w_budget', 'w_drive', 'w_freshness', 'w_diversity', 'params'])
-      .where('status', '=', 'active')
-      .executeTakeFirst();
-    if (!row) {
-      this.logger.error({ event: 'radar.ranking_missing' });
-      throw new ProblemException(Problems.serviceUnavailable(60));
-    }
-    const ranking = parseRanking(row);
-    if (!ranking) {
-      this.logger.error({ event: 'radar.ranking_invalid', version: row.version });
-      throw new ProblemException(Problems.serviceUnavailable(60));
-    }
-    return ranking;
-  }
-
   private insertValues(
     principal: Principal,
     q: NormalizedQuery,
@@ -443,6 +429,7 @@ export class RadarSearches {
     rankingVersion: number,
     out: EngineOutput,
     resultCount: number,
+    relaxations: Schemas['Relaxation'][],
     requestId: string,
   ) {
     return {
@@ -474,7 +461,7 @@ export class RadarSearches {
       coverage_region_ids: out.coverage.regions.map((r) => r.id),
       candidate_count: out.candidateCount,
       result_count: resultCount,
-      relaxations: out.relaxations.length > 0 ? JSON.stringify(out.relaxations) : null,
+      relaxations: relaxations.length > 0 ? JSON.stringify(relaxations) : null,
       data_as_of: out.dataAsOf,
       request_id: requestId,
     };

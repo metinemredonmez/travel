@@ -1777,6 +1777,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `created_at`, `activated_at`, `retired_at` | `timestamptz` | — | — | — | Bir önceki sürüme dönüş = eskiyi yeniden `active` yapmak |
 
 - Ağırlıklar `platform.setting`'te değil burada tutulur; `GET /v1/radar/ranking` bu tablodan okur (RAD-08 AC2).
+- **Uygulandı (RAD-08, 14.12.2026):** `GET /v1/radar/ranking` yalnız `active` ve `retired` sürümleri gösterir; `draft` ve olmayan sürüm aynı 404 (onaylanmamış ağırlık yayımlanmaz). Yanıta yalnız sürüm, `activated_at`, ağırlıklar ve parametrelerden kurulan açıklama metni girer; `reason` ve yönetici kimlikleri girmez (API-02). Arama ve bu uç aynı okuyucuyu kullanır: kayıtlı sürümün biçimi bozuksa ikisi de 503 (EXC-01). Şema değişikliği yok.
 
 ##### `radar.radar_search` (PRD: RadarSearch)
 
@@ -1804,7 +1805,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `weather_status` | `text` | ✗ | — | `CHECK IN ('available','stale','partial','out_of_range','unavailable')` | RAD-06 AC3; API `weatherStatus` ile aynı değerler (11.12.2026 hizalaması) |
 | `routing_status` | `text` | ✗ | — | `CHECK IN ('ok','approx','unavailable')` | — |
 | `candidate_count`, `result_count` | `integer` | ✗ | — | `>= 0` | Boş sonuç oranı metriği |
-| `relaxations` | `jsonb` | ✓ | — | — | Gevşetme önerileri ve gerçek sayılar (RAD-09) |
+| `relaxations` | `jsonb` | ✓ | — | — | Gevşetme önerileri ve gerçek sayılar (RAD-09). Uygulandı (14.12.2026): yalnız sonuç 0 iken dolu (`[{kind, description, patch, resultCount}]`, en çok 3); sonuç varken null. Okuma aynı diziyi döner |
 | `data_as_of` | `timestamptz` | ✗ | — | — | Katalog okuma anı |
 | `request_id` | `text` | ✗ | — | — | — |
 | `created_at` | `timestamptz` | ✗ | `now()` | — | — |

@@ -881,6 +881,33 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Çocuk yaşı sorulmadığı için aktivite yaş sınırı denetlenemiyor; sorguya çocuk yaşı eklenmeli mi?
 - 40 §6.1'deki 10 dakikalık sonuç önbelleği uygulanmadı. Gecikme ölçümüyle karar verilmeli (**Öneri:** önce ölç, gerekirse ekle).
 
+**Uygulama notu (14.12.2026, RAD-08 ve RAD-09):** "Nasıl sıralıyoruz?" ucu ve boş sonuçta gevşetme önerileri. Kod: `apps/api/src/modules/radar/` (`ranking.controller.ts`, `ranking-versions.ts`, `ranking.ts` içinde `explainRanking`, `relaxations.ts`). Rakip kıyası bu özellikler için `PAZAR_ARASTIRMASI.md`'de yapıldı; yeni kıyas gerekmedi.
+
+- **`GET /v1/radar/ranking` (RAD-08 AC2, İL-06):** Kimlik yok sayılır; yanıt herkese aynıdır (`public, max-age=300, stale-while-revalidate=60`, güçlü ETag, `If-None-Match` ile 304). `version` verilmezse etkin sürüm; verilirse yalnız etkin ya da emekli sürüm. Taslak ve olmayan sürüm aynı 404. `version` yalnız pozitif tam sayı; başka değer, tekrar ve bilinmeyen parametre 422 (INP-01). Yanıtta sürüm, etkinleşme anı, ağırlıklar, `paidInfluence: false` ve açıklama metni var; gerekçe metni ve yönetici kimlikleri yok (API-02). Açıklama sürümün ağırlık ve parametrelerinden kurulur: sayfa, aramada kullanılan sürümün kuralını anlatır. Etkin sürüm yoksa ya da kayıtlı sürüm bozuksa arama gibi 503 (EXC-01). Spec'e 404 ve 503 eklendi.
+- **RAD-08 AC1:** Plan kartındaki döküm (his, hava, bütçe, yol, tazelik, çeşitlilik, cezalar) RAD-B ile geldi. Testte aramanın döküm ağırlıkları, aynı `rankingVersion` ile çağrılan bu ucun ağırlıklarına eşittir (hava ağırlığı güven katsayısıyla çarpılır).
+- **Gevşetme (RAD-09 AC1):** Yalnız sonuç 0 iken çalışır. Öneri türleri:
+  - `increase_range`: menzil +30, +60, +90 dk (240 tavanı); sonuç veren en küçük artış önerilir.
+  - `required_to_preferred`: "şart" etiketleri tek tek tercihe çevrilir (en çok 3); en çok plan getiren önerilir. Tek tek hiçbiri yetmezse ve iki ya da daha fazla şart varsa hepsi birlikte denenir. Evcil hayvanla aramada köpek kabulü etiketi gevşetilmez (politika alanı süzer).
+  - `shift_dates`: pencere aynı saatlerle bir gün sonraya, bir gün önceye ve bir hafta sonraya kaydırılır. Geçmişe ya da 60 günlük sınırın ötesine düşen kaydırma önerilmez. En çok plan getiren seçilir; eşitlikte bu sıra. Yama `timeWindow.preset: null` ile hazır seçimi açık aralığa çevirir.
+  - `budget_flexible`: yalnız katı bütçede.
+- **Gerçek sayı:** Her aday, değiştirilmiş sorguyla aynı motorun `count` yolundan geçer: aday, sert filtreler, sürüş süresi, hava ve bütçe aynıdır; sıralama, bileşim ve bağlantı üretilmez. Sayıya sonuç sınırı uygulanır (anonimde en çok 5). Sonuç vermeyen öneri gösterilmez (`resultCount ≥ 1`). Testte her önerinin yaması gönderilen sorguya uygulanıp arama yeniden yapılır; dönen plan sayısı önerideki sayıya eşittir.
+- **Seçim ve kayıt:** En çok 3 öneri; çok plan getiren önce, eşitlikte tür sırası (menzil, şart, tarih, bütçe). Öneriler aramayla `radar_search.relaxations` sütununa yazılır; okuma aynılarını döner. Log'a yalnız öneri sayısı gider.
+- **Maliyet (RES-01):** Bir boş aramada en çok 11 sayım (menzil 3, şart 3 + 1, tarih 3, bütçe 1). Türler paralel, tür içi sıralı çalışır; istek, aramanın hız sınırı içindedir. Bir tür sayılamazsa o tür atlanır ve `radar.relaxation_failed` loglanır; arama yine döner. Öneri kritik bir bağımlılık değildir (ARC-05).
+- **Metin:** Yalnız sunucu verisinden kurulur; etiket adı yayındaki sözlükten gelir, sözlükte yoksa kod yazılır. Serbest metin girmez. "Paket", "her şey dahil", "en ucuz" geçmez (testle denetlenir).
+- Testler: `apps/api/test/radar-relaxations.int.test.ts`, `apps/api/test/unit/radar-relax.unit.test.ts`.
+
+**Varsayım (RAD-08, RAD-09):**
+
+- Menzil adımları 30 dakikalık; tarih kaydırması ±1 gün ve +7 gün. Pilot kullanımıyla ayarlanmalı.
+- Öneri sırası: sonuç sayısı, sonra tür sırası (menzil, şart, tarih, bütçe). Kullanıcı testinde doğrulanmalı.
+- Boş aramada sayımlar 40 §13.4'teki 300 ms'lik gevşetme payına sığar varsayımı; sentetik veride ölçüldü (8 aramalık test dosyası 1,4 sn), üretim verisiyle ölçülmedi.
+
+**Açık soru (RAD-08, RAD-09):**
+
+- Bölge filtresini (`regionIds`) ve konaklama türünü gevşetmek için öneri türü yok (spec'te `kind` listesi dört değer). Eklenmeli mi?
+- Hiçbir tek değişiklik sonuç vermezse liste boş kalır; kapsam mesajı gösterilir. PRD "en az 1 öneri" diyor, ama sonucu olmayan öneri yanıltıcı olur (`resultCount ≥ 1`). Birleşik öneri (ör. menzil + tarih) gerekli mi?
+- Sayım sonuçları aynı arama içinde önbelleğe alınmıyor; aynı tesis ayrıntısı her sayımda yeniden okunuyor. Gecikme ölçülünce karar verilmeli (**Öneri:** önce ölç).
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.
