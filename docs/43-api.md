@@ -1308,7 +1308,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Eşit birinciler kazananı paylaşır; oysuz oylamada bütün seçenekler birinci sayılır, gerekçe istenmez.
 - Organizatör kapanmış oylamanın seçeneğini de seçebilir (oylama son tarihle kapanmış olabilir); kaldırılmış seçenek seçilemez.
 - Tarihi geçmiş seçenek (başlangıç bugünden önce, Europe/Istanbul) kilitlenemez (422).
-- Ayrıntılı maliyet anlık görüntüsü (`cost_estimate`, kombinasyon ve manuel kalemler) GRP-09'da; şimdilik kararın kartı kişi başı tahmini taşır.
+- Ayrıntılı maliyet anlık görüntüsü (`cost_estimate`, kombinasyon ve manuel kalemler) GRP-09 ikinci parçada geldi; kararın kartı ayrıca oylama anındaki kişi başı tahmini taşır.
 - RSVP teyidi saklanmaz, türetilir ve yalnız üyenin kendisine döner; organizatör kimin teyit edeceğini görmez (anonim oylamada oy sızmaz).
 - Kilitte üyelere bildirim gitmez; olay yazılır, tüketici bildirim dilimiyle (NOT-01) gelir.
 
@@ -1352,7 +1352,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **[HUKUK-UZMAN]** Kapalı bir gruba yayından kalkmış tesisin adını ve ilçesini göstermek "tanıtım" sayılır mı (PRD GRP-08 AC3)? Belgesi düşen konaklama tesisi için bu özetin de gizlenmesi gerekir mi?
 - Organizatör bildirimi yalnız organizatöre mi, ortak organizatörlere de mi gitmeli?
 
-**Uygulama notu (14.12.2026, GRP-09 birinci parça, AC1–AC6):** Kişi başı maliyetin güncel görünümü uygulandı: `getCostEstimate` (`GET /v1/trips/{tripId}/cost-estimate`), `putCostAllocation`, `createCostManualItem`, `updateCostManualItem`, `deleteCostManualItem`. Tutar her okumada hesaplanır; RSVP, kombinasyon ya da kalem değişince ayrı bir hesap işi yoktur (GRP-04 AC2). Kod: `apps/api/src/modules/trips/cost-estimate.ts` (hedef, kurallar, toplamlar), `cost-estimate.controller.ts`, `apps/api/src/modules/radar/cost-quotes.ts` (`RadarCostQuotes`: motorun `allocate`, `unitStayPrice`, `experiencePrice` ve açıklık kurallarıyla teklif). Veritabanı: migration `0025_cost_inputs.sql` (`trips.cost_manual_item`, `trips.cost_allocation`). Karar anı görüntüsü (`basis=decision`, AC7) ikinci parçada; şimdilik 409 `invalid-state` döner. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (grup planlama, masraf); yeni kıyas gerekmedi.
+**Uygulama notu (14.12.2026, GRP-09 birinci parça, AC1–AC6):** Kişi başı maliyetin güncel görünümü uygulandı: `getCostEstimate` (`GET /v1/trips/{tripId}/cost-estimate`), `putCostAllocation`, `createCostManualItem`, `updateCostManualItem`, `deleteCostManualItem`. Tutar her okumada hesaplanır; RSVP, kombinasyon ya da kalem değişince ayrı bir hesap işi yoktur (GRP-04 AC2). Kod: `apps/api/src/modules/trips/cost-estimate.ts` (hedef, kurallar, toplamlar), `cost-estimate.controller.ts`, `apps/api/src/modules/radar/cost-quotes.ts` (`RadarCostQuotes`: motorun `allocate`, `unitStayPrice`, `experiencePrice` ve açıklık kurallarıyla teklif). Veritabanı: migration `0025_cost_inputs.sql` (`trips.cost_manual_item`, `trips.cost_allocation`). Karar anı görüntüsü (`basis=decision`, AC7) ikinci parçada (aşağıdaki not). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (grup planlama, masraf); yeni kıyas gerekmedi.
 
 **Doğrulanmış (testle):**
 
@@ -1377,7 +1377,6 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 **Öneri (GRP-09 birinci parça):**
 
-- İkinci parça: kilitte `trips.cost_estimate` anlık görüntüsü, `basis=decision` ve karar sonrası iki görünümün farkı (AC7).
 - Koltuk özeti (GRP-05 notu) `Trip`'e sunucu alanı olarak ayrı bir küçük dilimde eklensin; bu dilimde yapılmadı.
 - İstemci kişiye özel kalemleri "ortak pay"ın altında ayrı satırda göstersin; `components[].kind` bunu ayırır.
 
@@ -1386,6 +1385,32 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **[HUKUK-UZMAN]** Tek bir "kişi başı toplam" göstermek fiyat bilgisi verme ya da paket tur fiyatı ilanı sayılır mı? Rezervasyon tesiste yapılır ve tutar tahminidir (J-28, İL-04, risk HUK-05). Gerekirse `perPerson…` ve `total` istemcide gizlenir; bileşen dökümü kalır.
 - Konaklama türü tercihi kombinasyonu süzmeli mi (AC2)? Süzerse hangi kaynak geçerli: planın ünite tipleri mi, üyelerin kısıtları mı?
 - "Belki" senaryosunda kişiye özel kalemler de N + belki ile mi bölünmeli? Şimdilik `withMaybe` tüm bileşenleri böler.
+
+**Uygulama notu (14.12.2026, GRP-09 ikinci parça, AC7):** Karar anı görüntüsü uygulandı. `lockDecision` kararı ve plan satırını yazdıktan sonra aynı işlemde güncel görünümü hesaplar ve `trips.cost_estimate`'e bir kez yazar (`TripCostEstimates.snapshot`). `getCostEstimate?basis=decision` bu satırı döner. Güncel görünüm karar varken `differsFromDecision` alanını taşır (spec'e eklendi). Kod: `apps/api/src/modules/trips/cost-estimate.ts` (`snapshot`, `snapshotView`, `outcome`), `decisions.ts` (kilit). Veritabanı: migration `0026_cost_estimate.sql`.
+
+**Doğrulanmış (testle):**
+
+- Görüntü kilitteki güncel görünümün aynısıdır (hesap zamanı dışında): gelen ve Belki sayısı, kombinasyon ve öneriler, manuel kalemlerin kopyası, aktivite katılımı, bileşenler, uyarılar, tutarlar.
+- Sonra RSVP, manuel kalem ya da kombinasyon değişse de görüntü değişmez; güncel görünümde `differsFromDecision: true` olur. Fark yoksa `false`, karar yoksa `null`.
+- Karar yokken ve karar yeniden açılınca `basis=decision` 409 `invalid-state`. Eski görüntü saklanır; yeni kilit yeni görüntü yazar (karar başına tek).
+- Veritabanı: görüntü yalnız yeniden açılmamış karara yazılır; güncellenemez (tetikleyici) ve api silemez; yazma yalnız organizatörlerden; plan dışı kişi okuyamaz; tutar aralıkları ve Belki senaryosu kısıtla korunur.
+- Testler: `apps/api/test/cost-estimate.int.test.ts` (dördüncü test), `decisions.int.test.ts` (kilit görüntüyle), `packages/db/test/migrations.int.test.ts` ("karar anı maliyeti (GRP-09 AC7)" ve yetki envanteri).
+
+**Varsayım (GRP-09 ikinci parça):**
+
+- Fark karşılaştırması kullanıcının gördüğü sonuca bakar: gelen ve Belki sayısı, kip, ünite kombinasyonu ve tutarları, ortak ve kişi başı aralık, toplam, Belki senaryosu. Bileşen etiketi ya da fiyat gözleminin tarihi tek başına fark sayılmaz.
+- Kilit anında fiyatı gizli olan konaklamada görüntünün tutarları null kalır; sonradan fiyat girilse de görüntü güncellenmez.
+- Görüntü kararın kartından ayrıdır: kart oylama anındaki kişi başı tahmini taşır, görüntü kilitteki ayrıntılı hesabı.
+
+**Öneri (GRP-09 ikinci parça):**
+
+- İstemci `differsFromDecision: true` iken "Karar anında" ve "Şu an" sütunlarını yan yana göstersin; fark eden satırı vurgulasın.
+- Bildirim dilimi (NOT-01) farkın büyüklüğüne göre organizatöre "Kişi başı maliyet değişti" iletisi düşünebilir; eşik açık soru.
+
+**Açık soru (GRP-09 ikinci parça):**
+
+- Karar geçmişinde (eski kararlar) görüntü de gösterilsin mi? Şimdilik yalnız güncel kararın görüntüsü okunur.
+- Fiyat gözlemi kilitten sonra güncellenirse (ör. tesis zam yaptı) üyelere ayrıca haber verilmeli mi?
 
 ### Açık soru
 

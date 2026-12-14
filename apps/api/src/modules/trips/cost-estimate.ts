@@ -10,7 +10,8 @@
 // - Yazma yalnız organizatörlere (kapı + satır politikası). Kombinasyon ayarı planda tek satır ve tek sürüm (BUS-02);
 //   satır yokken sürüm 1. Kalemler kendi sürümüyle; plan başına 20 etkin kalem (RES-01, veritabanında da).
 // - Manuel kalemler "tahmini"dir ve masraf defterine aktarılmaz (AC4). Ekranda sabit uyarı (AC6).
-// - Karar anı görüntüsü (`basis=decision`, AC7) GRP-09 ikinci parçasında.
+// - Karar anı görüntüsü (`basis=decision`, AC7): kilit işleminde `snapshot` ile bir kez yazılır (0026), değişmez.
+//   Güncel görünüm karar varken `differsFromDecision` ile farkı bildirir; istemci ikisini yan yana gösterir.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
@@ -89,6 +90,84 @@ function fail(errors: FieldError[]): ProblemException {
 
 function violates(err: unknown, constraint: string): boolean {
   return typeof err === 'object' && err !== null && (err as { constraint?: unknown }).constraint === constraint;
+}
+
+interface SnapshotRow {
+  decision_id: string;
+  plan_option_id: string;
+  headcount_going: number;
+  headcount_maybe: number;
+  allocation_mode: AllocationMode;
+  unit_allocation: unknown;
+  allocation_options: unknown;
+  manual_items: unknown;
+  activity_participants: unknown;
+  components: unknown;
+  warnings: unknown;
+  shared_per_person_min_kurus: string | null;
+  shared_per_person_max_kurus: string | null;
+  per_person_min_kurus: string | null;
+  per_person_max_kurus: string | null;
+  with_maybe_headcount: number | null;
+  with_maybe_min_kurus: string | null;
+  with_maybe_max_kurus: string | null;
+  total_min_kurus: string | null;
+  total_max_kurus: string | null;
+  computed_at: Date;
+}
+
+const kurus = (v: string | null): number | null => (v === null ? null : Number(v));
+
+/** Karar anı görüntüsünün yanıtı; diziler kilitteki hâliyle saklanır. */
+function snapshotView(tripId: string, r: SnapshotRow): CostEstimate {
+  const totalMin = kurus(r.total_min_kurus);
+  const totalMax = kurus(r.total_max_kurus);
+  const view: CostEstimate = {
+    tripId,
+    basis: 'decision',
+    decisionId: r.decision_id,
+    planOptionId: r.plan_option_id,
+    headcountGoing: r.headcount_going,
+    headcountMaybe: r.headcount_maybe,
+    unitAllocation: r.unit_allocation as CostEstimate['unitAllocation'],
+    manualItems: r.manual_items as ManualItem[],
+    activityParticipants: r.activity_participants as CostEstimate['activityParticipants'],
+    sharedPerPersonMinKurus: kurus(r.shared_per_person_min_kurus),
+    sharedPerPersonMaxKurus: kurus(r.shared_per_person_max_kurus),
+    perPersonMinKurus: kurus(r.per_person_min_kurus),
+    perPersonMaxKurus: kurus(r.per_person_max_kurus),
+    total: totalMin === null || totalMax === null ? null : money(totalMin, totalMax),
+    computedAt: r.computed_at.toISOString(),
+    allocationMode: r.allocation_mode,
+    withMaybe:
+      r.with_maybe_headcount === null
+        ? null
+        : { headcount: r.with_maybe_headcount, perPersonMinKurus: kurus(r.with_maybe_min_kurus), perPersonMaxKurus: kurus(r.with_maybe_max_kurus) },
+    components: r.components as Component[],
+    warnings: r.warnings as Warning[],
+    differsFromDecision: null,
+    notice: COST_ESTIMATE_NOTICE,
+  };
+  if (r.allocation_options !== null) view.allocationOptions = r.allocation_options as CostEstimate['allocationOptions'];
+  return view;
+}
+
+/** AC7: kullanıcının gördüğü sonuç değiştiyse fark var (hesap zamanı ve bileşen etiketleri sayılmaz). */
+function outcome(e: CostEstimate): string {
+  return JSON.stringify([
+    e.headcountGoing,
+    e.headcountMaybe,
+    e.allocationMode,
+    e.unitAllocation.map((u) => [u.unitId, u.count, u.nights, u.range?.minKurus ?? null, u.range?.maxKurus ?? null]),
+    e.sharedPerPersonMinKurus,
+    e.sharedPerPersonMaxKurus,
+    e.perPersonMinKurus,
+    e.perPersonMaxKurus,
+    e.total?.minKurus ?? null,
+    e.total?.maxKurus ?? null,
+    e.withMaybe?.perPersonMinKurus ?? null,
+    e.withMaybe?.perPersonMaxKurus ?? null,
+  ]);
 }
 
 function money(min: number, max: number): Schemas['MoneyRange'] {
@@ -197,11 +276,21 @@ export class TripCostEstimates {
     return inTrip(this.db, principal, tripId, false, async (trx, { trip, me }) => {
       const gate = checkGate('getCostEstimate', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
-      if (basis === 'decision') {
-        throw new ProblemException(Problems.invalidState('Karar anı maliyet görüntüsü henüz yok; güncel görünümü kullanın.'));
-      }
       const target = await this.target(trx, tripId, optionId as string | undefined, '#/query/planOptionId');
-      return this.estimate(trx, tripId, target);
+      const snap = target?.decisionId ? await this.snapshotRow(trx, tripId, target.decisionId) : undefined;
+      if (basis === 'decision') {
+        if (!snap) {
+          throw new ProblemException(
+            Problems.invalidState(
+              target?.decisionId ? 'Bu kararın maliyet görüntüsü yok; güncel görünümü kullanın.' : 'Karar kilitli değil; karar anı görüntüsü kilitle oluşur.',
+            ),
+          );
+        }
+        return snapshotView(tripId, snap);
+      }
+      const live = await this.estimate(trx, tripId, target);
+      live.differsFromDecision = snap ? outcome(live) !== outcome(snapshotView(tripId, snap)) : null;
+      return live;
     });
   }
 
@@ -421,6 +510,75 @@ export class TripCostEstimates {
    * Hesabın hedefi: güncel karar varsa onun seçeneği ve tarihleri (istekteki seçenek ancak aynıysa); yoksa istekteki
    * aday seçenek ve öndeki tarih. Seçenek bu planın etkin, tesisli plan seçeneği değilse 422.
    */
+  /**
+   * Karar anı görüntüsü (AC7): kilit işleminde, karar ve plan satırı yazıldıktan sonra çağrılır. Hesap güncel
+   * görünümle aynıdır (aynı işlemde, aynı girdilerle); satır değişmez (0026).
+   */
+  async snapshot(
+    trx: Trx,
+    tripId: string,
+    decision: { id: string; planOptionId: string; placeId: string; dates: { startDate: string; endDate: string } },
+  ): Promise<void> {
+    const e = await this.estimate(trx, tripId, { optionId: decision.planOptionId, placeId: decision.placeId, dates: decision.dates, decisionId: decision.id });
+    await trx
+      .insertInto('trips.cost_estimate')
+      .values({
+        trip_id: tripId,
+        decision_id: decision.id,
+        headcount_going: e.headcountGoing,
+        headcount_maybe: e.headcountMaybe,
+        allocation_mode: e.allocationMode ?? 'cheapest',
+        unit_allocation: JSON.stringify(e.unitAllocation),
+        allocation_options: e.allocationOptions ? JSON.stringify(e.allocationOptions) : null,
+        manual_items: JSON.stringify(e.manualItems),
+        activity_participants: JSON.stringify(e.activityParticipants),
+        components: JSON.stringify(e.components ?? []),
+        warnings: JSON.stringify(e.warnings ?? []),
+        shared_per_person_min_kurus: e.sharedPerPersonMinKurus,
+        shared_per_person_max_kurus: e.sharedPerPersonMaxKurus,
+        per_person_min_kurus: e.perPersonMinKurus,
+        per_person_max_kurus: e.perPersonMaxKurus,
+        with_maybe_headcount: e.withMaybe?.headcount ?? null,
+        with_maybe_min_kurus: e.withMaybe?.perPersonMinKurus ?? null,
+        with_maybe_max_kurus: e.withMaybe?.perPersonMaxKurus ?? null,
+        total_min_kurus: e.total?.minKurus ?? null,
+        total_max_kurus: e.total?.maxKurus ?? null,
+      })
+      .execute();
+  }
+
+  private async snapshotRow(trx: Trx, tripId: string, decisionId: string): Promise<SnapshotRow | undefined> {
+    return trx
+      .selectFrom('trips.cost_estimate as c')
+      .innerJoin('trips.trip_decision as d', 'd.id', 'c.decision_id')
+      .select([
+        'c.decision_id',
+        'd.plan_option_id',
+        'c.headcount_going',
+        'c.headcount_maybe',
+        'c.allocation_mode',
+        'c.unit_allocation',
+        'c.allocation_options',
+        'c.manual_items',
+        'c.activity_participants',
+        'c.components',
+        'c.warnings',
+        'c.shared_per_person_min_kurus',
+        'c.shared_per_person_max_kurus',
+        'c.per_person_min_kurus',
+        'c.per_person_max_kurus',
+        'c.with_maybe_headcount',
+        'c.with_maybe_min_kurus',
+        'c.with_maybe_max_kurus',
+        'c.total_min_kurus',
+        'c.total_max_kurus',
+        'c.computed_at',
+      ])
+      .where('c.trip_id', '=', tripId)
+      .where('c.decision_id', '=', decisionId)
+      .executeTakeFirst();
+  }
+
   private async target(trx: Trx, tripId: string, optionId: string | undefined, pointer: string): Promise<Target | null> {
     const decision = await trx
       .selectFrom('trips.trip as t')

@@ -39,9 +39,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | "Bilgiler değişti": bağlam değişince kartın okuma anında yenilenmesi, oylar korunur (GRP-07 ikinci parça) | `ba12032` |
 | Grup | Karar kilidi: kazanan sunucuda, gerekçe, karar kartı, rezervasyon sorumlusu, yeniden açma ve karar geçmişi; karardan sonra RSVP teyidi (GRP-08 birinci parça, GRP-04 AC3) | `49d137b` |
 | Grup | Yayından kalkan tesis: salt okunur özet (ad, ilçe), "Tesis artık listelenmiyor", organizatör bildirimi olayları (GRP-08 ikinci parça, AC3) | `28bba8a` |
-| Grup | Kişi başı maliyet, güncel görünüm: iki kombinasyon önerisi ve elle seçim, ortak pay ve kişiye özel kalemler, "Belki" senaryosu, manuel kalemler (GRP-09 birinci parça, AC1–AC6) | bu commit |
+| Grup | Kişi başı maliyet, güncel görünüm: iki kombinasyon önerisi ve elle seçim, ortak pay ve kişiye özel kalemler, "Belki" senaryosu, manuel kalemler (GRP-09 birinci parça, AC1–AC6) | `b7fb5f0` |
+| Grup | Karar anı maliyet görüntüsü: kilitte bir kez, değişmez; güncel görünümde fark işareti (GRP-09 ikinci parça, AC7) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 141, API entegrasyon 180, veritabanı entegrasyon 46, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (14.12.2026, yerel): API birim 141, API entegrasyon 181, veritabanı entegrasyon 47, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -83,7 +84,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 7 | GRP-06 | Tarih oylaması — **bitti (14.12.2026)**: açma, seçenek ekleme, oy, sıralama, anonim oy, son tarih süpürmesi (`poll-close`). Organizatör bildirimi NOT-01'de | M | BUS-02, AZ-01 |
 | 8 | GRP-07 | Plan ve yer oylaması — **bitti (14.12.2026)**: plan oylaması, Radar planı ve tesis seçeneği, grup kartı, çelişki uyarısı; "Bilgiler değişti" (kart okuma anında yenilenir, oylar korunur) | M | BUS-02, AZ-01, AZ-04 |
 | 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) — **bitti (14.12.2026)**: kilit, yeniden açma, geçmiş, RSVP teyidi; yayından kalkan tesis özeti ve organizatör bildirimi olayları (AC3) | L | BUS-01, BUS-02 |
-| 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi — **birinci parça bitti (14.12.2026)**: güncel görünüm, kombinasyon, manuel kalemler; kalan: karar anı görüntüsü ve yan yana fark (AC7) | L | BUS-01 |
+| 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi — **bitti (14.12.2026)**: güncel görünüm, kombinasyon, manuel kalemler; karar anı görüntüsü ve fark işareti (AC7). Koltuk özeti ayrı küçük dilime kaldı | L | BUS-01 |
 | 11 | GRP-10 | Ortak program | M | AZ-01, BUS-02 |
 | 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) | M | FIL-02, EXT |
 | 13 | PLC-06 | Plan paylaşım linki | S | TOK, DAT |

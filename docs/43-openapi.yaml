@@ -6068,7 +6068,7 @@ paths:
       operationId: lockDecision
       tags: [Grup]
       summary: Kararı kilitle
-      description: "`planning → decided`. Organizatör ya da ortak organizatör planın etkin bir tarih seçeneğini ve plan seçeneğini seçer (açık ya da kapalı oylamadan). Kazanan oylardan sunucuda hesaplanır: seçenek kendi oylamasında birinci sırada değilse (eşit birinciler kazananı paylaşır; oysuz oylamada hepsi birinci) `reason` zorunlu ve üyelere gösterilir (GRP-08 AC1). `tripVersion` planın güncel sürümü olmalı (değilse 409 `version-conflict`). Tarihi geçmiş seçenek ve yayında olmayan tesis 422. Kararın kartı karar tarihleri ve o anki \"Geliyorum\" sayısıyla yeniden hesaplanır ve sabitlenir; `bookingOwnerMemberId` verilirse \"Rezervasyonu kim yapıyor?\" atanır (etkin üye; GRP-08 AC2). Platform rezervasyon yapmaz. Aynı transaction'da açık oylamalar `decision` olarak kapanır, `trip.decided` ve `poll.closed` olayları yazılır (bildirim NOT-01). Seçilen tarihe \"Olabilir\" ya da \"Uygun değil\" demiş üyelerden RSVP teyidi istenir (GRP-04 AC3; `MyMembership.rsvpConfirmationRequested`). Eşzamanlı iki kilitleme isteğinden biri 409 alır (PRD §6.3, BUS-01, BUS-02). Ayrıntılı maliyet anlık görüntüsü GRP-09'da."
+      description: "`planning → decided`. Organizatör ya da ortak organizatör planın etkin bir tarih seçeneğini ve plan seçeneğini seçer (açık ya da kapalı oylamadan). Kazanan oylardan sunucuda hesaplanır: seçenek kendi oylamasında birinci sırada değilse (eşit birinciler kazananı paylaşır; oysuz oylamada hepsi birinci) `reason` zorunlu ve üyelere gösterilir (GRP-08 AC1). `tripVersion` planın güncel sürümü olmalı (değilse 409 `version-conflict`). Tarihi geçmiş seçenek ve yayında olmayan tesis 422. Kararın kartı karar tarihleri ve o anki \"Geliyorum\" sayısıyla yeniden hesaplanır ve sabitlenir; `bookingOwnerMemberId` verilirse \"Rezervasyonu kim yapıyor?\" atanır (etkin üye; GRP-08 AC2). Platform rezervasyon yapmaz. Aynı transaction'da açık oylamalar `decision` olarak kapanır, `trip.decided` ve `poll.closed` olayları yazılır (bildirim NOT-01). Seçilen tarihe \"Olabilir\" ya da \"Uygun değil\" demiş üyelerden RSVP teyidi istenir (GRP-04 AC3; `MyMembership.rsvpConfirmationRequested`). Eşzamanlı iki kilitleme isteğinden biri 409 alır (PRD §6.3, BUS-01, BUS-02). Aynı transaction'da karar anı maliyet görüntüsü yazılır (GRP-09 AC7; `getCostEstimate?basis=decision`)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -6292,7 +6292,7 @@ paths:
       operationId: getCostEstimate
       tags: [Grup]
       summary: Kişi başı maliyet tahmini
-      description: "Gelen sayısı (N), Belki senaryosu, en ucuz ve en az ünite kombinasyonu, ortak ve toplam kişi başı aralık, bileşen dökümü ve sabit uyarı (GRP-09). İki görünüm: `basis=live` (varsayılan) her istekte RSVP, kombinasyon, aktivite katılımı, manuel kalem ve fiyat gözlemlerinden hesaplanır; `basis=decision` karar kilitlendiği anın değişmez anlık görüntüsüdür. Karar yoksa `basis=decision` 409 `invalid-state` döner. Karar yeniden açılırsa eski görüntü karar geçmişinde kalır. Hesabın tesisi: plan kilitliyse karardaki seçenek ve tarihler; değilse `planOptionId` ile seçilen aday seçenek ve öndeki tarih seçeneği (yoksa planın tarih aralığı). Hedef yoksa yalnız manuel kalemler hesaplanır ve `warnings` nedeni söyler."
+      description: "Gelen sayısı (N), Belki senaryosu, en ucuz ve en az ünite kombinasyonu, ortak ve toplam kişi başı aralık, bileşen dökümü ve sabit uyarı (GRP-09). İki görünüm: `basis=live` (varsayılan) her istekte RSVP, kombinasyon, aktivite katılımı, manuel kalem ve fiyat gözlemlerinden hesaplanır; `basis=decision` karar kilitlendiği anın değişmez anlık görüntüsüdür; kilitle aynı işlemde yazılır ve RSVP, kombinasyon, kalem ya da fiyat değişse de değişmez. Güncel karar yoksa (hiç kilitlenmedi ya da yeniden açıldı) ya da kararın görüntüsü yoksa `basis=decision` 409 `invalid-state` döner. Karar yeniden açılırsa eski görüntü saklanır ama gösterilmez; yeni kilit yeni görüntü yazar. Karar sonrası güncel görünüm `differsFromDecision` ile farkı bildirir (AC7). Hesabın tesisi: plan kilitliyse karardaki seçenek ve tarihler; değilse `planOptionId` ile seçilen aday seçenek ve öndeki tarih seçeneği (yoksa planın tarih aralığı). Hedef yoksa yalnız manuel kalemler hesaplanır ve `warnings` nedeni söyler."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - name: planOptionId
@@ -13704,6 +13704,9 @@ components:
           items:
             $ref: "#/components/schemas/CostWarning"
           description: "API görünüm alanı: hesabın sınırları ve elle kombinasyonun neden uygulanmadığı (GRP-09 AC2: organizatöre uyarı)."
+        differsFromDecision:
+          type: [boolean, "null"]
+          description: "API görünüm alanı, yalnız `live`: güncel karar ve görüntüsü varken gelen sayısı, Belki sayısı, kombinasyon ya da tutarlardan biri karar anından farklıysa true; istemci iki görünümü yan yana gösterir (GRP-09 AC7). Karar ya da görüntü yoksa null; `decision` görünümünde null."
         notice:
           type: string
           description: "\"Tahmini tutardır; fiyatı tesisle teyit edin.\" (GRP-09 AC6)"

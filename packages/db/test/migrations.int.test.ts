@@ -509,6 +509,28 @@ const APP_API_PRIVILEGES = [
   'trips.cost_allocation(set_by_member_id):UPDATE',
   'trips.cost_allocation(version):UPDATE',
   'trips.cost_allocation:SELECT',
+  // Karar anı maliyet görüntüsü (GRP-09 AC7): yalnız ekleme ve okuma.
+  'trips.cost_estimate(trip_id):INSERT',
+  'trips.cost_estimate(decision_id):INSERT',
+  'trips.cost_estimate(headcount_going):INSERT',
+  'trips.cost_estimate(headcount_maybe):INSERT',
+  'trips.cost_estimate(allocation_mode):INSERT',
+  'trips.cost_estimate(unit_allocation):INSERT',
+  'trips.cost_estimate(allocation_options):INSERT',
+  'trips.cost_estimate(manual_items):INSERT',
+  'trips.cost_estimate(activity_participants):INSERT',
+  'trips.cost_estimate(components):INSERT',
+  'trips.cost_estimate(warnings):INSERT',
+  'trips.cost_estimate(shared_per_person_min_kurus):INSERT',
+  'trips.cost_estimate(shared_per_person_max_kurus):INSERT',
+  'trips.cost_estimate(per_person_min_kurus):INSERT',
+  'trips.cost_estimate(per_person_max_kurus):INSERT',
+  'trips.cost_estimate(with_maybe_headcount):INSERT',
+  'trips.cost_estimate(with_maybe_min_kurus):INSERT',
+  'trips.cost_estimate(with_maybe_max_kurus):INSERT',
+  'trips.cost_estimate(total_min_kurus):INSERT',
+  'trips.cost_estimate(total_max_kurus):INSERT',
+  'trips.cost_estimate:SELECT',
   'trips.v_member_constraint_peer:SELECT',
   'trips.v_member_constraint_self:SELECT',
 ];
@@ -2301,6 +2323,70 @@ test('maliyet girdileri (GRP-09): yazma yalnız organizatörlerden; kalem sürü
     );
     assert.equal(manual?.version, 3);
     await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM trips.cost_allocation WHERE trip_id = '${t.trip}'`)), /permission denied/);
+  } finally {
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+  }
+});
+
+test('karar anı maliyeti (GRP-09 AC7): yalnız güncel karara bir kez; değişmez; yazma organizatörlerden; tutar ve senaryo kuralları', async () => {
+  await seed();
+  const a = await newUser('snap-a');
+  const b = await newUser('snap-b');
+  const outsider = await newUser('snap-c');
+  const t = await ownerTrip(a, 'planning');
+  const [mm] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  assert.ok(mm?.id);
+  const snap = (decision: string, extra: Record<string, string> = {}) => {
+    const cols: Record<string, string> = {
+      trip_id: `'${t.trip}'`,
+      decision_id: `'${decision}'`,
+      headcount_going: '2',
+      headcount_maybe: '0',
+      allocation_mode: "'cheapest'",
+      ...extra,
+    };
+    return `INSERT INTO trips.cost_estimate (${Object.keys(cols).join(', ')}) VALUES (${Object.values(cols).join(', ')}) RETURNING id`;
+  };
+  try {
+    // Yeniden açılmış karara görüntü yazılmaz.
+    const old = await insertDecision(t.trip, t.member);
+    await supersede(t.trip, t.member);
+    await assert.rejects(query(migratorUrl, snap(old)), violates('cost_estimate_decision_ck'));
+    const d = await insertDecision(t.trip, t.member, 2);
+
+    for (const [extra, constraint] of [
+      [{ allocation_mode: "'en_ucuz'" }, 'cost_estimate_mode_ck'],
+      [{ headcount_going: '31' }, 'cost_estimate_headcount_ck'],
+      [{ unit_allocation: "'{}'" }, 'cost_estimate_arrays_ck'],
+      [{ shared_per_person_min_kurus: '10', shared_per_person_max_kurus: '9' }, 'cost_estimate_range_ck'],
+      [{ per_person_min_kurus: '10' }, 'cost_estimate_range_ck'],
+      [{ total_min_kurus: '-1', total_max_kurus: '5' }, 'cost_estimate_range_ck'],
+      [{ headcount_maybe: '1' }, 'cost_estimate_maybe_ck'],
+      [{ headcount_maybe: '1', with_maybe_headcount: '2' }, 'cost_estimate_maybe_ck'],
+      [{ with_maybe_headcount: '2' }, 'cost_estimate_maybe_ck'],
+      [{ basis: "'live'" }, 'cost_estimate_basis_ck'],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, snap(d, extra)), violates(constraint), constraint);
+    }
+
+    // Üye yazamaz; organizatör yazar; plan dışı kişi görmez; üye okur.
+    await assert.rejects(asTripUser(b, null, (c) => c.query(snap(d))), /row-level security/);
+    await asTripUser(a, null, (c) =>
+      c.query(snap(d, { headcount_maybe: '1', with_maybe_headcount: '3', per_person_min_kurus: '100', per_person_max_kurus: '101' })),
+    );
+    const read = (user: string) => asTripUser(user, null, (c) => c.query(`SELECT id FROM trips.cost_estimate WHERE decision_id = '${d}'`));
+    assert.deepEqual([(await read(b)).rowCount, (await read(outsider)).rowCount], [1, 0]);
+    // Karar başına tek görüntü; değişmez; api silemez ve güncelleyemez.
+    await assert.rejects(query(migratorUrl, snap(d)), violates('cost_estimate_decision_uq'));
+    await assert.rejects(query(migratorUrl, `UPDATE trips.cost_estimate SET headcount_going = 3 WHERE decision_id = '${d}'`), violates('cost_estimate_immutable_ck'));
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`UPDATE trips.cost_estimate SET headcount_going = 3 WHERE decision_id = '${d}'`)), /permission denied/);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM trips.cost_estimate WHERE decision_id = '${d}'`)), /permission denied/);
+    // Plan silinince görüntü de gider.
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+    assert.equal((await query(migratorUrl, `SELECT 1 FROM trips.cost_estimate WHERE decision_id = '${d}'`)).length, 0);
   } finally {
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
   }

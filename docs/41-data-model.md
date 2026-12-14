@@ -2288,7 +2288,14 @@ PRD iki görünüm tanımlar: **güncel** (`basis = live`) her istekte hesaplan�
 
 - N, elle seçilen kombinasyonun kapasitesini aşarsa güncel görünüm yeni öneri hesaplar ve uyarı döner; satır silinmez (GRP-09 AC2).
 
-- **Uygulandı (GRP-09 birinci parça, 14.12.2026): migration `0025_cost_inputs.sql`.** Güncel görünümün girdileri kuruldu; `trips.cost_estimate` (karar anı) ikinci parçada. Tanımdan sapmalar:
+- **Uygulandı (GRP-09 ikinci parça, 14.12.2026): migration `0026_cost_estimate.sql` (`trips.cost_estimate`).** Tanımdan sapmalar:
+  - Tutar sütunları null olabilir: fiyatı gizli ya da kapasitesi yetmeyen konaklamada tutar bilinmez (güncel görünümle aynı kural). Aralıklar çift olarak dolu ya da boştur ve `0 ≤ min ≤ max` (`cost_estimate_range_ck`).
+  - "Belki" senaryosu üç sütunda: `with_maybe_headcount` (= gelen + Belki), `with_maybe_min_kurus`, `with_maybe_max_kurus`; Belki yoksa boş (`cost_estimate_maybe_ck`).
+  - Eklenen jsonb sütunlar: `allocation_options` (iki öneri), `warnings`. `unit_allocation` görünümdeki hâliyle (`[{unitId, unitName, count, nights, range}]`), `manual_items` kalemin tam görünümüyle saklanır. `nights` ve `oldest_price_observed_at` sütunları yok (gece ve tazelik bileşenlerde).
+  - `BEFORE INSERT` tetikleyicisi yalnız yeniden açılmamış karara yazdırır (`cost_estimate_decision_ck`) ve `computed_at`'i sunucu saatine çeker; `BEFORE UPDATE` her güncellemeyi reddeder (`cost_estimate_immutable_ck`).
+  - RLS: okuma planın etkin katılımcılarına, ekleme organizatör ve ortak organizatöre. `app_api`'de yalnız `SELECT` ve sütun bazlı `INSERT`.
+
+- **Uygulandı (GRP-09 birinci parça, 14.12.2026): migration `0025_cost_inputs.sql`.** Güncel görünümün girdileri kuruldu. Tanımdan sapmalar:
   - `trips.cost_manual_item` tanımdaki gibi; farklar: ad NFC biçiminde olmalı (`cost_manual_item_label_ck`), `participant_count` en çok 30 (spec sınırı; tanımda 50). `BEFORE UPDATE` tetikleyicisi `cost_manual_item_guard`: kimlik, plan, ekleyen ve `created_at` değişmez; silinen satır bir daha değişmez; `version` birer artar; `updated_at` ve `deleted_at` zamanı sunucudan. Etkin kalem sınırı 20 (`enforce_cost_manual_item_limit`, plan satırını kilitler; eşzamanlı eklemede de tutar). İndeks `(trip_id, created_at) WHERE deleted_at IS NULL`.
   - `trips.cost_activity_participant` ve `trips.cost_allocation_override` yerine tek tablo `trips.cost_allocation` (PK `trip_id`): `mode` (`cheapest`, `fewest_units`, `manual`), `plan_option_id`, `unit_allocation` (`[{unitId, count, nights}]`, 1–20), `activity_participants` (`[{experienceId, count}]`, en çok 20), `set_by_member_id`, `updated_at`, `version`. Gerekçe: spec'te iki ayar tek `PUT …/allocation` gövdesinde ve tek `allocationVersion` ile korunuyor. Seçenek başına ayrı elle tahsis tutulmaz; elle seçim yalnız kaydedildiği plan seçeneğinde uygulanır.
   - `cost_allocation_manual_ck`: `manual` ⇔ seçenek ve üniteler dolu; diğer kiplerde ikisi de boş. Seçenek bileşik FK ile aynı planın `plan` türü seçeneği olmalı; seçenek silinirse ayar da silinir (`ON DELETE CASCADE`).

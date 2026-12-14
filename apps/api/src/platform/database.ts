@@ -732,6 +732,32 @@ export interface Database {
     updated_at: Generated<Date>;
     version: ColumnType<number, never, number>;
   };
+  /** Karar anı maliyet görüntüsü (GRP-09 AC7; migration 0026). Değişmez; int8 sütunlar metin döner. */
+  'trips.cost_estimate': {
+    id: Generated<string>;
+    trip_id: string;
+    basis: Generated<'decision'>;
+    decision_id: string;
+    headcount_going: number;
+    headcount_maybe: number;
+    allocation_mode: 'cheapest' | 'fewest_units' | 'manual';
+    unit_allocation: Jsonb;
+    allocation_options: Jsonb;
+    manual_items: Jsonb;
+    activity_participants: Jsonb;
+    components: Jsonb;
+    warnings: Jsonb;
+    shared_per_person_min_kurus: ColumnType<string | null, number | null, never>;
+    shared_per_person_max_kurus: ColumnType<string | null, number | null, never>;
+    per_person_min_kurus: ColumnType<string | null, number | null, never>;
+    per_person_max_kurus: ColumnType<string | null, number | null, never>;
+    with_maybe_headcount: number | null;
+    with_maybe_min_kurus: ColumnType<string | null, number | null, never>;
+    with_maybe_max_kurus: ColumnType<string | null, number | null, never>;
+    total_min_kurus: ColumnType<string | null, number | null, never>;
+    total_max_kurus: ColumnType<string | null, number | null, never>;
+    computed_at: ColumnType<Date, never, never>;
+  };
   'trips.vote': {
     option_id: string;
     member_id: string;

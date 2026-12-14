@@ -248,6 +248,14 @@ GRANT INSERT (trip_id, mode, plan_option_id, unit_allocation, activity_participa
   ON trips.cost_allocation TO app_api;
 GRANT UPDATE (mode, plan_option_id, unit_allocation, activity_participants, set_by_member_id, version)
   ON trips.cost_allocation TO app_api;
+-- Karar anı maliyet görüntüsü (GRP-09 AC7): kilitte bir kez yazılır; UPDATE ve DELETE yok.
+GRANT SELECT ON trips.cost_estimate TO app_api;
+GRANT INSERT (trip_id, decision_id, headcount_going, headcount_maybe, allocation_mode, unit_allocation,
+  allocation_options, manual_items, activity_participants, components, warnings,
+  shared_per_person_min_kurus, shared_per_person_max_kurus, per_person_min_kurus,
+  per_person_max_kurus, with_maybe_headcount, with_maybe_min_kurus, with_maybe_max_kurus,
+  total_min_kurus, total_max_kurus)
+  ON trips.cost_estimate TO app_api;
 -- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.
 GRANT SELECT (id, trip_id, created_by_member_id, created_at, expires_at, max_uses, use_count, revoked_at,
               revoked_by_member_id)

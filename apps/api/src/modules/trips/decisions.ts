@@ -25,6 +25,7 @@ import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { RadarPollCards } from '../radar/index.js';
+import { TripCostEstimates } from './cost-estimate.js';
 import { unlistedSummary } from './listing.js';
 import { checkGate } from './policy.js';
 import { istanbulDate } from './poll-rules.js';
@@ -111,6 +112,7 @@ export class TripDecisions {
     private readonly outbox: Outbox,
     private readonly cards: RadarPollCards,
     private readonly catalog: CatalogRadarReads,
+    private readonly costs: TripCostEstimates,
   ) {}
 
   /** listDecisions: kararlar, yeniden eskiye; yeniden açılanlar gerekçesiyle (PRD §6.3). */
@@ -221,6 +223,8 @@ export class TripDecisions {
         .insertInto('trips.trip_status_transition')
         .values({ trip_id: tripId, from_status: 'planning', to_status: 'decided', actor_kind: 'member', actor_member_id: me.memberId, reason: null })
         .execute();
+      // Karar anı maliyet görüntüsü (GRP-09 AC7): aynı işlemde, kilitteki RSVP, kombinasyon ve kalemlerle.
+      await this.costs.snapshot(trx, tripId, { id: decisionId, planOptionId: plan.id, placeId: plan.placeId, dates });
       await this.outbox.add(trx, 'trip.decided', tripId, { tripId, decisionId, differsFromWinner: differs });
       const [row] = await decisionRows(trx, tripId, decisionId);
       if (!row) throw new Error('Karar yazıldıktan sonra okunamadı');

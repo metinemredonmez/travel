@@ -385,6 +385,60 @@ test('manuel kalemler (AC4): yalnız organizatörler; düzenleme sürümlü; kap
   assert.deepEqual([full.status, codeOf(full.body), (full.body as unknown as { limit: string }).limit], [409, 'resource-limit-reached', 'cost_manual_items']);
 });
 
+test('karar anı (AC7): kilitte bir kez yazılır; RSVP, kalem ve kombinasyon değişse de değişmez; güncel görünüm farkı bildirir; yeniden açınca yok, yeni kilitte yenisi', async () => {
+  const { p, bungalow } = await setup('snapshot');
+  const fuel = await addItem(p.org, p.trip.id, { label: 'Yakıt', amountKurus: 100_001, scope: 'shared' });
+  assert.equal(fuel.status, 201);
+
+  // Karar yokken karar anı görünümü yok.
+  const before = await estimate(p.org, p.trip.id, `?basis=decision&planOptionId=${bungalow}`);
+  assert.deepEqual([before.status, codeOf(before.body)], [409, 'invalid-state']);
+  assert.equal(ok(await estimate(p.org, p.trip.id, `?planOptionId=${bungalow}`)).differsFromDecision, null);
+
+  const lockOn = async (planOptionId: string, reason: string) => {
+    const version = (await getTrip(p.org, p.trip.id)).version;
+    const date = (await call<{ items: Poll[] }>('GET', `/v1/trips/${p.trip.id}/polls`, p.org)).body.items.find((x) => x.type === 'date')?.options[0]?.id;
+    const r = await call<Schemas['DecisionResult']>('POST', `/v1/trips/${p.trip.id}/decision`, p.org, { dateOptionId: date, planOptionId, tripVersion: version, reason });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body;
+  };
+  const locked = await lockOn(bungalow, 'Bungalov.');
+  const snap = ok(await estimate(p.guest, p.trip.id, '?basis=decision'));
+  const live = ok(await estimate(p.guest, p.trip.id));
+  assert.deepEqual([snap.basis, snap.decisionId, snap.planOptionId, snap.differsFromDecision], ['decision', locked.decision.id, bungalow, null]);
+  assert.equal(snap.allocationVersion, undefined);
+  assert.equal(live.differsFromDecision, false);
+  // Görüntü kilitteki güncel görünümün aynısıdır (hesap zamanı dışında).
+  const same = (e: Estimate) => ({ ...e, basis: undefined, computedAt: undefined, allocationVersion: undefined, differsFromDecision: undefined });
+  assert.deepEqual(same(snap), same(live));
+  assert.deepEqual([snap.headcountGoing, snap.headcountMaybe, snap.perPersonMinKurus], [2, 1, Math.floor((LARGE + PET + 100_001) / 2)]);
+
+  // Girdiler değişir: misafir gelir, yakıt artar, kombinasyon elle seçilir.
+  assert.equal((await rsvp(p.guest, p.trip.id, { rsvp: 'going' })).status, 200);
+  assert.equal((await editItem(p.org, p.trip.id, fuel.body.id, { amountKurus: 200_000, version: 1 })).status, 200);
+  const large = [{ unitId: S.unitBungalowLarge, count: 1, nights: 1 }];
+  assert.equal((await allocate(p.org, p.trip.id, { mode: 'manual', unitAllocation: large, version: 1 })).status, 200);
+  const after = ok(await estimate(p.deniz, p.trip.id));
+  assert.deepEqual([after.headcountGoing, after.allocationMode, after.differsFromDecision], [3, 'manual', true]);
+  const still = ok(await estimate(p.deniz, p.trip.id, '?basis=decision'));
+  assert.deepEqual(still, snap, 'karar anı görüntüsü değişmez');
+  assert.equal(still.manualItems[0]?.amountKurus, 100_001);
+  const [row] = await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM trips.cost_estimate WHERE trip_id = $1', [p.trip.id]);
+  assert.equal(row?.n, '1');
+
+  // Yeniden açılınca karar anı görünümü yok; görüntü saklanır. Yeni kilit yeni görüntü yazar.
+  const reopened = await call<Trip>('POST', `/v1/trips/${p.trip.id}/status`, p.org, { to: 'planning', reason: 'Tarih değişti.', version: (await getTrip(p.org, p.trip.id)).version });
+  assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+  const gone = await estimate(p.org, p.trip.id, '?basis=decision');
+  assert.deepEqual([gone.status, codeOf(gone.body)], [409, 'invalid-state']);
+  const relocked = await lockOn(bungalow, 'Yine bungalov.');
+  const next = ok(await estimate(p.org, p.trip.id, '?basis=decision'));
+  assert.deepEqual([next.decisionId, next.headcountGoing, next.allocationMode], [relocked.decision.id, 3, 'manual']);
+  assert.equal(ok(await estimate(p.org, p.trip.id)).differsFromDecision, false);
+  const [rows] = await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM trips.cost_estimate WHERE trip_id = $1', [p.trip.id]);
+  assert.equal(rows?.n, '2');
+});
+
 before(async () => {
   await migrateTestDb();
   await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
