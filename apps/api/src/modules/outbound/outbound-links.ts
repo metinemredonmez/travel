@@ -46,14 +46,18 @@ export class OutboundLinks implements PlaceLinkProvider {
    * Instagram), sonra diğer doğrudan bağlantılar; affiliate en sonda ve ifşa metniyle (İL-11, OUT-01 AC1).
    * WhatsApp hazır mesajı yalnız verilen bilgiyi taşır (tarih, gece, kişi, evcil hayvan; PLC-03 AC2).
    */
-  async forPlans(entries: { key: string; placeId: string; prefill: Prefill }[]): Promise<Map<string, Schemas['OutboundLinkPublic'][]>> {
+  /** Plan kartı (`plan_card`) ya da plan ayrıntısı (`plan_detail`) bağlantıları; tıklama yüzeyi token'a yazılır (OUT-02). */
+  async forPlans(
+    entries: { key: string; placeId: string; prefill: Prefill }[],
+    surface: Extract<Surface, 'plan_card' | 'plan_detail'> = 'plan_card',
+  ): Promise<Map<string, Schemas['OutboundLinkPublic'][]>> {
     const out = new Map<string, Schemas['OutboundLinkPublic'][]>();
     if (entries.length === 0) return out;
     const placeIds = [...new Set(entries.map((e) => e.placeId))];
     const rows = await this.db.selectFrom('outbound.v_published_link').select([...LINK_COLUMNS, 'place_id']).where('place_id', 'in', placeIds).execute();
     for (const e of entries) {
       const own = rows.filter((r) => r.place_id === e.placeId);
-      out.set(e.key, toPlanLinks(own, (id, withPrefill) => this.redirectPath(id, 'plan_card', withPrefill ? e.prefill : {})));
+      out.set(e.key, toPlanLinks(own, e.placeId, (id, withPrefill) => this.redirectPath(id, surface, withPrefill ? e.prefill : {})));
     }
     return out;
   }

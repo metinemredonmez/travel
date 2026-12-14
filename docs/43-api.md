@@ -908,6 +908,26 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Hiçbir tek değişiklik sonuç vermezse liste boş kalır; kapsam mesajı gösterilir. PRD "en az 1 öneri" diyor, ama sonucu olmayan öneri yanıltıcı olur (`resultCount ≥ 1`). Birleşik öneri (ör. menzil + tarih) gerekli mi?
 - Sayım sonuçları aynı arama içinde önbelleğe alınmıyor; aynı tesis ayrıntısı her sayımda yeniden okunuyor. Gecikme ölçülünce karar verilmeli (**Öneri:** önce ölç).
 
+**Uygulama notu (14.12.2026, PLC-05):** Plan ayrıntısı ucu `GET /v1/radar/searches/{searchId}/plans/{planId}` (`getRadarPlan`). Kod: `apps/api/src/modules/radar/searches.ts` (`getPlan`), `compose.ts` (`agePlanPrices`, `mergePlanLinks`). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı (P1, Ask Maps ve Wanderlog); yeni kıyas gerekmedi.
+
+- **Yetki (AZ-01, AZ-02, AZ-04):** Arama okumasıyla aynı yükleyici kullanılır. Plan, `search_id` ve plan kimliği birlikte koşul olarak okunur. Şunların hepsi aynı 404'ü döner: olmayan ya da biçimsiz kimlik, başka aramanın planı, başka kullanıcının araması (anonim istek dahil), 30 günü geçmiş arama. Yanıt kişiye özeldir: `private, no-store`. Bilinmeyen sorgu parametresi 422 alır (INP-01).
+- **İçerik (AC1):** Zaman çizelgesi, yol süresi, günlük hava özeti, bileşen maliyetleri ve uyarılar saklanan planla aynıdır; testte aramadaki planla eşitliği denetlenir. Saatlik hava bu uçta yok; istemci `GET /v1/places/{placeId}/weather` ucunu (WX-01) planın tarihleriyle çağırır, böylece aynı tahmin iki yerde tutulmaz.
+- **Nasıl rezerve edilir (AC1):** Bağlantılar her okumada yayındaki kayıtlardan yeniden kurulur. Yayından kalkan bağlantı ya da tesis görünmez; yayından kalkan tesise `place_no_longer_listed` uyarısı eklenir. Token `plan_detail` yüzeyiyle imzalanır, tıklama bu yüzeyle kaydedilir (OUT-02). Her plan bağlantısı artık `placeId` taşır: istemci bağlantıyı konaklama ya da aktivite bileşeninin yanında gösterir. Bu alan spec'e isteğe bağlı olarak eklendi; tesis sayfası bağlantılarında yok. WhatsApp hazır mesajı yalnız sorgudaki giriş günü, gece, kişi ve evcil hayvan bilgisini taşır (PLC-03 AC2).
+- **Beyan (AC2):** `disclaimer` kayıttaki metin değil, güncel sabittir: avukat onayıyla metin değişirse eski aramalarda da yeni metin görünür **[HUKUK-UZMAN]** (PRD §14 yayın kapısı 2).
+- **Fiyatın yaşı (PLC-02 AC2):** Saklanan plan okuma anına göre yaşlandırılır. Kalemin gözlem tarihi 45 günü geçtiyse kalem "güncel olmayabilir" olur. 90 günü geçtiyse kalemin tutarı, konaklamada ünite tutarları ve kart aralığı kalkar; toplam ve kişi başı tutar, plan kurulurken kullanılan kuralla kalan kalemlerden yeniden hesaplanır (konaklama tutarı yoksa toplam yok). Fiyat uyarısı her okumada güncel gün sayısıyla yazılır. Arama okuması da aynı kuralı uygular; liste ile ayrıntı çelişmez.
+- **"Grupla planla" (AC3):** `POST /v1/trips` ile gelir (GRP-01, sıradaki dilimler); bu uç planı ve kimliğini verir.
+- Testler: `apps/api/test/radar-plan-detail.int.test.ts` (4), `apps/api/test/unit/radar-plan-age.unit.test.ts` (6).
+
+**Varsayım (PLC-05):**
+
+- Kart fiyat aralığının en eski gözlemi 90 günü geçince bütün aralık gizlenir; aralıktaki yeni gözlemler de gösterilmez. Güncel aralık tesis sayfasındadır. Bu davranış ihtiyatlı bir seçimdir.
+- Plan ayrıntısı arama sonucunun bir parçası sayıldı ve arama gibi 30 gün okunabilir. Paylaşım linki ayrı bir modeldir (PLC-06).
+
+**Açık soru (PLC-05):**
+
+- Saatlik havanın istemci tarafından ayrı uçtan alınması iki istek demek. Ölçülürse ayrıntı yanıtına saatlik özet eklenmeli mi?
+- Yayından kalkan yakındaki aktivite tesisi için ayrı uyarı yok; yalnız bağlantısı kaybolur. Ana tesis dışında da uyarı gerekli mi?
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.

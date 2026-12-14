@@ -22,10 +22,11 @@ import { FeatureFlags } from '../../platform/feature-flags.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
-import { CatalogRadarReads } from '../catalog/index.js';
+import { CatalogRadarReads, DISCLAIMER } from '../catalog/index.js';
 import { GeoOrigins, type ResolvedOrigin } from '../geo/index.js';
-import { WEATHER_SCORING_VERSION } from '../weather/index.js';
-import { reasonText, type StoredReason } from './compose.js';
+import { OutboundLinks, type Prefill } from '../outbound/index.js';
+import { localDate, WEATHER_SCORING_VERSION } from '../weather/index.js';
+import { agePlanPrices, mergePlanLinks, reasonText, type StoredReason } from './compose.js';
 import { type EngineInput, type EngineOutput, type EnginePlan, RADAR_ENGINE, type RadarEngine } from './engine.js';
 import { RADAR_SAVED_ORIGINS, type RadarSavedOrigins } from './ports.js';
 import { type AccommodationType, ANONYMOUS_RESULT_CAP, type NormalizedQuery, normalizeQuery, resultCap } from './query.js';
@@ -226,6 +227,7 @@ export class RadarSearches {
     @Inject(RADAR_ENGINE) private readonly engine: RadarEngine,
     private readonly rankings: RankingVersions,
     private readonly relaxation: RelaxationAdvisor,
+    private readonly links: OutboundLinks,
   ) {}
 
   async create(principal: Principal, input: Schemas['RadarQuery'], requestId: string): Promise<RadarSearch> {
@@ -322,8 +324,13 @@ export class RadarSearches {
     );
   }
 
-  async get(principal: Principal, searchId: string): Promise<RadarSearch> {
+  /**
+   * Aramayı ve planlarını yetki kuralıyla yükler. Olmayan, süresi geçmiş ve başkasının kaydı aynı 404'tür (AZ-02).
+   * `planId` verilirse yalnız bu aramanın o planı okunur: başka aramanın planı bu aramanın altından açılmaz (AZ-04).
+   */
+  private async load(principal: Principal, searchId: string, planId: string | null) {
     if (!UUID_V7_PATTERN.test(searchId)) throw new ProblemException(Problems.notFound());
+    if (planId !== null && !UUID_V7_PATTERN.test(planId)) throw new ProblemException(Problems.notFound());
     const found = await withActor(this.db, principal, async (trx) => {
       const search = await trx
         .selectFrom('radar.radar_search')
@@ -340,6 +347,7 @@ export class RadarSearches {
         .selectFrom('radar.plan_suggestion')
         .select(['id', 'rank', 'place_id', 'score', 'score_components', 'reasons', 'weather_summary', 'plan'])
         .where('search_id', '=', search.id)
+        .$if(planId !== null, (qb) => qb.where('id', '=', planId as string))
         .orderBy('rank')
         .execute();
       return { search, plans };
@@ -349,6 +357,37 @@ export class RadarSearches {
     const owner = row.actor_kind === 'user' && principal.kind === 'user' && row.user_id === principal.userId;
     // İkinci bariyer: politika satırı döndürse bile sahibi olmayan kullanıcı kaydı görünmez (AZ-02).
     if (row.actor_kind !== 'anonymous' && !owner) throw new ProblemException(Problems.notFound());
+    return { row, plans: found.plans, owner };
+  }
+
+  /**
+   * Plan ayrıntısı (PLC-05). Yetki kuralı aramayla aynı. Saklanan plan okuma anına göre yaşlandırılır (PLC-02 AC2).
+   * Bağlantılar her okumada yayındaki kayıtlardan `plan_detail` yüzeyiyle yeniden kurulur: yayından kalkan bağlantı
+   * görünmez, tıklama yüzeyi doğru yazılır (OUT-02). Hazır mesaj yalnız sorgudaki tarih, kişi ve evcil hayvan
+   * bilgisini taşır (PLC-03 AC2). Beyan metni güncel sabittir (PLC-05 AC2). Saatlik hava tesis hava ucundadır.
+   */
+  async getPlan(principal: Principal, searchId: string, planId: string): Promise<Plan> {
+    const { row, plans } = await this.load(principal, searchId, planId);
+    const stored = plans[0];
+    if (!stored) throw new ProblemException(Problems.notFound());
+    const listed = await this.catalog.publishedPlaceIds([stored.place_id]);
+    const plan = agePlanPrices(fromRow(stored, listed.has(stored.place_id)), Date.now());
+    const party: Prefill = { guests: row.adults + row.children };
+    if (row.pets_count > 0) party.pets = true;
+    const entries: { key: string; placeId: string; prefill: Prefill }[] = [];
+    if (plan.accommodation) {
+      const stay = { checkIn: localDate(row.window_start.getTime()), nights: plan.accommodation.nights };
+      entries.push({ key: 'stay', placeId: plan.accommodation.place.id, prefill: { ...party, stay } });
+    }
+    for (const a of plan.activities) entries.push({ key: `activity:${a.place.id}`, placeId: a.place.id, prefill: party });
+    const links = await this.links.forPlans(entries, 'plan_detail');
+    return { ...plan, outboundLinks: mergePlanLinks(entries.map((e) => links.get(e.key) ?? [])), disclaimer: DISCLAIMER };
+  }
+
+  async get(principal: Principal, searchId: string): Promise<RadarSearch> {
+    const found = await this.load(principal, searchId, null);
+    const row = found.row;
+    const owner = found.owner;
 
     const [origins, regions, listed] = await Promise.all([
       owner && row.origin_cell_id !== null
@@ -357,6 +396,7 @@ export class RadarSearches {
       this.catalog.publishedRegions(row.coverage_region_ids),
       this.catalog.publishedPlaceIds(found.plans.map((p) => p.place_id)),
     ]);
+    const now = Date.now();
     const start = row.window_start.getTime();
     const end = row.window_end.getTime();
     const query: NormalizedQuery = {
@@ -395,7 +435,7 @@ export class RadarSearches {
       record,
       origins[0] ?? null,
       regions,
-      found.plans.map((p) => fromRow(p, listed.has(p.place_id))),
+      found.plans.map((p) => agePlanPrices(fromRow(p, listed.has(p.place_id)), now)),
       (row.relaxations ?? []) as Schemas['Relaxation'][],
     );
   }

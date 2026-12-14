@@ -58,10 +58,15 @@ function channelLabel(row: LinkRow): string {
 }
 
 /**
- * Plan kartı bağlantıları: kanal bağlantıları etiketleriyle (WhatsApp, Web sitesi, Instagram), sonra etiketli
- * doğrudan bağlantılar, en sonda affiliate. Hazır mesaj yalnız WhatsApp şablonlu bağlantıya eklenir.
+ * Plan bağlantıları: kanal bağlantıları etiketleriyle (WhatsApp, Web sitesi, Instagram), sonra etiketli
+ * doğrudan bağlantılar, en sonda affiliate. Hazır mesaj yalnız WhatsApp şablonlu bağlantıya eklenir. Her bağlantı
+ * ait olduğu tesisi taşır: istemci bağlantıyı plandaki bileşenle eşler (PLC-05 AC1).
  */
-export function toPlanLinks(rows: LinkRow[], redirectPath: (linkId: string, withPrefill: boolean) => string): Schemas['OutboundLinkPublic'][] {
+export function toPlanLinks(
+  rows: LinkRow[],
+  placeId: string,
+  redirectPath: (linkId: string, withPrefill: boolean) => string,
+): Schemas['OutboundLinkPublic'][] {
   const channels: Schemas['OutboundLinkPublic'][] = [];
   const direct: Schemas['OutboundLinkPublic'][] = [];
   const affiliate: Schemas['OutboundLinkPublic'][] = [];
@@ -69,15 +74,15 @@ export function toPlanLinks(rows: LinkRow[], redirectPath: (linkId: string, with
   for (const row of sorted) {
     const redirectUrl = redirectPath(row.id, row.template_kind === 'whatsapp_prefill');
     if (row.contact_channel_id !== null) {
-      channels.push({ id: row.id, kind: 'direct', partner: null, label: channelLabel(row), redirectUrl, disclosure: null });
+      channels.push({ id: row.id, kind: 'direct', partner: null, label: channelLabel(row), redirectUrl, disclosure: null, placeId });
       continue;
     }
     if (row.label === null) continue;
     if (row.kind === 'affiliate') {
       if (row.disclosure === null) continue;
-      affiliate.push({ id: row.id, kind: 'affiliate', partner: row.partner_name, label: row.label, redirectUrl, disclosure: row.disclosure });
+      affiliate.push({ id: row.id, kind: 'affiliate', partner: row.partner_name, label: row.label, redirectUrl, disclosure: row.disclosure, placeId });
     } else {
-      direct.push({ id: row.id, kind: 'direct', partner: null, label: row.label, redirectUrl, disclosure: null });
+      direct.push({ id: row.id, kind: 'direct', partner: null, label: row.label, redirectUrl, disclosure: null, placeId });
     }
   }
   channels.sort((a, b) => (CHANNEL_ORDER[a.label] ?? 9) - (CHANNEL_ORDER[b.label] ?? 9) || a.id.localeCompare(b.id));

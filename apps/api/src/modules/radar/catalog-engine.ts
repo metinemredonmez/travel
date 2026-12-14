@@ -33,6 +33,7 @@ import {
   type CostResult,
   INDOOR_SUBTYPES,
   MAX_ACTIVITIES,
+  mergePlanLinks,
   MAX_FOOD,
   NEARBY_ACTIVITY_MAX_MIN,
   NEARBY_FOOD_MAX_MIN,
@@ -591,10 +592,7 @@ function withinBudget(ctx: Context, cost: CostResult): boolean {
 /** Konaklama bağlantıları, aktivite bağlantıları, en sonda affiliate (İL-11); aynı bağlantı bir kez. */
 function mergeLinks(index: number, e: Evaluated, links: Map<string, Schemas['OutboundLinkPublic'][]>): Schemas['OutboundLinkPublic'][] {
   const keys = [...(e.s.stay ? [`${index}:stay`] : []), ...e.activities.map((a) => `${index}:${a.place.id}`)];
-  const all = keys.flatMap((k) => links.get(k) ?? []);
-  const seen = new Set<string>();
-  const unique = all.filter((l) => !seen.has(l.id) && seen.add(l.id));
-  return [...unique.filter((l) => l.kind !== 'affiliate'), ...unique.filter((l) => l.kind === 'affiliate')];
+  return mergePlanLinks(keys.map((k) => links.get(k) ?? []));
 }
 
 /** Planlardaki hava durumlarının özeti (43-openapi WeatherStatus). */

@@ -2467,7 +2467,7 @@ paths:
       operationId: getRadarSearch
       tags: [Radar]
       summary: Arama sonucunu getir
-      description: "Sahibi (kullanıcı ya da misafir) tam sonucu görür. Sahipli aramalar başkasına 404. Anonim aramalar için açık politika: kimliği bilen herkes `origin` alanı null olan projeksiyonu görür (AZ-04 \"sahipsiz kayıt\" kuralı açıkça tanımlandı)."
+      description: "Sahibi (kullanıcı ya da misafir) tam sonucu görür. Sahipli aramalar başkasına 404. Anonim aramalar için açık politika: kimliği bilen herkes `origin` alanı null olan projeksiyonu görür (AZ-04 \"sahipsiz kayıt\" kuralı açıkça tanımlandı). Planların fiyatları okuma anına göre yaşlandırılır; kural plan ayrıntısındakiyle aynıdır (PLC-02 AC2)."
       parameters:
         - $ref: "#/components/parameters/SearchId"
       responses:
@@ -2812,7 +2812,7 @@ paths:
       operationId: getRadarPlan
       tags: [Radar]
       summary: Hazır plan ayrıntısı
-      description: "Zaman çizelgesi, saatlik hava, bileşen maliyetleri ve her bileşenin nasıl rezerve edileceği (PLC-05). Yetki kuralı arama ile aynı."
+      description: "Zaman çizelgesi, yol süresi, günlük hava, bileşen maliyetleri ve her bileşenin nasıl rezerve edileceği (PLC-05). Yetki kuralı arama ile aynı: olmayan, süresi geçmiş, başkasının ya da başka aramanın planı aynı 404. Saklanan plan okuma anına göre yaşlandırılır: fiyat gözlemi 45 günü geçen kalem \"güncel olmayabilir\", 90 günü geçen kalemin tutarı gizlenir ve toplam yeniden hesaplanır (PLC-02 AC2). Bağlantılar her okumada yayındaki kayıtlardan `plan_detail` yüzeyiyle yeniden kurulur; her bağlantı `placeId` taşır. Saatlik hava `GET /v1/places/{placeId}/weather` ucundadır. `disclaimer` güncel sabit beyandır (PLC-05 AC2). \"Grupla planla\" `POST /v1/trips` ile yapılır (GRP-01)."
       parameters:
         - $ref: "#/components/parameters/SearchId"
         - $ref: "#/components/parameters/PlanId"
@@ -10933,6 +10933,10 @@ components:
         disclosure:
           type: [string, "null"]
           description: "Affiliate'te zorunlu: \"Partner: Viator · Bu bağlantıdan komisyon alabiliriz\" (İL-07, OUT-01)."
+        placeId:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          description: "Plan bağlantılarında bağlantının ait olduğu tesis: istemci bağlantıyı plandaki bileşenle (konaklama ya da aktivite) eşler, \"nasıl rezerve edilir\" bilgisi bileşenin yanında gösterilir (PLC-05 AC1). Tesis sayfasında yok."
     MediaPublic:
       type: object
       description: "Yalnız `clean` ve kullanım hakkı kaydı olan medya (PLC-01 AC3, FIL-01)."

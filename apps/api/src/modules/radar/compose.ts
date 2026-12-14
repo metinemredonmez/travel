@@ -27,6 +27,8 @@ export const BAD_WEATHER_BELOW = 0.4;
 /** Ek A.6 eşikleri (gün). */
 export const LICENSE_RECHECK_DAYS = 150;
 export const PRICE_STALE_DAYS = 45;
+/** PLC-02 AC2: 90 günü geçen fiyat gözlemi gösterilmez ("Fiyatı tesisten sorun"). */
+export const PRICE_HIDDEN_DAYS = 90;
 export const OPENING_STALE_DAYS = 90;
 export const PET_POLICY_STALE_DAYS = 180;
 export const CONTACT_STALE_DAYS = 180;
@@ -338,14 +340,127 @@ export function buildWarnings(o: {
     add('weather_low_confidence', 'info', 'Hava tahmini 8 günden ileri için; düşük güven.');
   }
   if (o.overBudgetPct !== null) add('over_budget', 'warning', `Bütçenin %${o.overBudgetPct} üstünde.`);
-  if (o.cost.anchorPrice === 'hidden') add('price_hidden', 'warning', 'Fiyatı tesisten sorun.');
-  else if (o.cost.oldestPriceDays !== null && o.cost.oldestPriceDays >= PRICE_STALE_DAYS) {
-    add('price_stale', 'warning', `Fiyat ${o.cost.oldestPriceDays} gün önce doğrulandı; güncel olmayabilir.`);
-  }
+  const price = priceWarning(o.cost.anchorPrice === 'hidden', o.cost.oldestPriceDays);
+  if (price) out.push(price);
   if (o.petUnverified) add('pet_policy_unverified', 'info', 'Evcil hayvan politikası doğrulanmadı.');
   if (o.openingUnverified) add('opening_unverified', 'warning', 'Açıklık doğrulanmadı; gitmeden önce tesise sorun.');
   if (o.driveApproximate) add('drive_time_approximate', 'info', 'Sürüş süresi yaklaşık: kuş uçuşu mesafeden hesaplandı.');
   return out;
+}
+
+/** Fiyat uyarısı: ana bileşenin fiyatı gizliyse "sorun", değilse en eski gözlem 45 günü geçtiyse gün sayısıyla. */
+function priceWarning(anchorHidden: boolean, oldestDays: number | null): Warning | null {
+  if (anchorHidden) return { code: 'price_hidden', severity: 'warning', message: 'Fiyatı tesisten sorun.' };
+  if (oldestDays !== null && oldestDays >= PRICE_STALE_DAYS) {
+    return { code: 'price_stale', severity: 'warning', message: `Fiyat ${oldestDays} gün önce doğrulandı; güncel olmayabilir.` };
+  }
+  return null;
+}
+
+/** Fiyat uyarısının listedeki yeri: hava ve bütçe uyarılarından sonra (buildWarnings sırası). */
+const BEFORE_PRICE: ReadonlySet<Warning['code']> = new Set([
+  'storm',
+  'heavy_rain',
+  'strong_wind',
+  'weather_unknown',
+  'weather_unavailable',
+  'weather_low_confidence',
+  'over_budget',
+]);
+
+type Plan = Schemas['PlanSuggestion'];
+type Card = Schemas['PlaceCard'];
+
+/**
+ * Saklanan planın fiyatlarını okuma anına göre yaşlandırır (PLC-02 AC2; arama 30 gün saklanır, bu sürede gözlem
+ * 90 günü aşabilir). Kalemin en eski gözlemi 45 günü geçtiyse "güncel olmayabilir"; 90 günü geçtiyse kalemin tutarı,
+ * konaklamada ünite tutarları ve kart aralığı kalkar. Toplam, kalan kalemlerden plan kurulurken kullanılan kuralla
+ * yeniden hesaplanır (konaklama tutarı yoksa toplam yok). Fiyat uyarısı güncel gün sayısıyla yeniden yazılır.
+ * Hiçbir eşik aşılmadıysa plan aynen döner.
+ */
+export function agePlanPrices(plan: Plan, now: number): Plan {
+  const age = (iso: string) => Math.floor((now - Date.parse(iso)) / DAY_MS);
+  let changed = false;
+  const components = plan.cost.components.map((c): Schemas['CostComponent'] => {
+    // Evcil hayvan ücreti politikadan gelir; fiyat gözlemi değildir.
+    if (c.kind === 'pet_fee' || c.range === null || !c.observedAt || !c.source) return c;
+    const days = age(c.observedAt);
+    if (days >= PRICE_HIDDEN_DAYS) {
+      changed = true;
+      return { ...c, range: null, basis: null, freshness: 'hidden' };
+    }
+    if (days >= PRICE_STALE_DAYS && c.freshness === 'fresh') {
+      changed = true;
+      return { ...c, freshness: 'stale' };
+    }
+    return c;
+  });
+  const agedCard = (card: Card): Card => {
+    if (!card.priceObservedAt || age(card.priceObservedAt) < PRICE_HIDDEN_DAYS) return card;
+    changed = true;
+    return { ...card, priceRange: null, priceObservedAt: null };
+  };
+  const accommodationCost = components.find((c) => c.kind === 'accommodation');
+  let accommodation = plan.accommodation;
+  if (accommodation) {
+    const options = accommodation.unitOptions;
+    const strip = accommodationCost?.freshness === 'hidden' && [...options.cheapest, ...options.fewestUnits].some((u) => u.range !== undefined);
+    if (strip) changed = true;
+    const bare = (items: Schemas['UnitAllocationItem'][]) =>
+      items.map((u) => {
+        const copy = { ...u };
+        delete copy.range;
+        return copy;
+      });
+    accommodation = {
+      ...accommodation,
+      place: agedCard(accommodation.place),
+      unitOptions: strip ? { cheapest: bare(options.cheapest), fewestUnits: bare(options.fewestUnits) } : options,
+    };
+  }
+  const activities = plan.activities.map((a) => ({ ...a, place: agedCard(a.place) }));
+  const food = plan.food.map((f) => ({ ...f, place: agedCard(f.place) }));
+
+  // Fiyat uyarısı her okumada güncel gün sayısıyla kurulur. Ana bileşen: konaklama; günübirlikte varış kaydındaki
+  // tesisin deneyimi (buildCost ile aynı kural).
+  const priced = components.filter((c) => c.range !== null);
+  const arrival = plan.timeline.find((t) => t.kind === 'arrival')?.placeId ?? null;
+  const anchorExperience = plan.accommodation === null ? (plan.activities.find((a) => a.place.id === arrival)?.experienceId ?? null) : null;
+  const anchor = accommodationCost ?? components.find((c) => c.kind === 'activity' && anchorExperience !== null && c.subjectId === anchorExperience);
+  const ages = priced.filter((c) => c.kind !== 'pet_fee' && !!c.observedAt).map((c) => age(c.observedAt as string));
+  const price = priceWarning(anchor?.freshness === 'hidden', ages.length > 0 ? Math.max(...ages) : null);
+  const isPrice = (w: Warning) => w.code === 'price_hidden' || w.code === 'price_stale';
+  const current = plan.warnings.find(isPrice) ?? null;
+  if (price?.code !== current?.code || price?.message !== current?.message) changed = true;
+  if (!changed) return plan;
+
+  const coreKnown = accommodationCost === undefined || accommodationCost.range !== null;
+  const sum = (pick: (r: Schemas['MoneyRange']) => number) => priced.reduce((s, c) => s + pick(c.range as Schemas['MoneyRange']), 0);
+  const total: Schemas['MoneyRange'] | null =
+    coreKnown && priced.length > 0 ? { minKurus: sum((r) => r.minKurus), maxKurus: sum((r) => r.maxKurus), currency: 'TRY' } : null;
+  const headcount = plan.cost.headcount;
+  const perPerson: Schemas['MoneyRange'] | null = total
+    ? { minKurus: Math.floor(total.minKurus / headcount), maxKurus: Math.ceil(total.maxKurus / headcount), currency: 'TRY' }
+    : null;
+  const warnings = plan.warnings.filter((w) => !isPrice(w));
+  if (price) {
+    let at = 0;
+    warnings.forEach((w, i) => {
+      if (BEFORE_PRICE.has(w.code)) at = i + 1;
+    });
+    warnings.splice(at, 0, price);
+  }
+  return { ...plan, accommodation, activities, food, cost: { ...plan.cost, components, total, perPerson }, warnings };
+}
+
+/**
+ * Plan bağlantılarını birleştirir: bileşen sırasıyla (konaklama, sonra aktiviteler), aynı bağlantı bir kez; doğrudan
+ * bağlantılar önce, affiliate en sonda (İL-11).
+ */
+export function mergePlanLinks(lists: Schemas['OutboundLinkPublic'][][]): Schemas['OutboundLinkPublic'][] {
+  const seen = new Set<string>();
+  const unique = lists.flat().filter((l) => !seen.has(l.id) && seen.add(l.id));
+  return [...unique.filter((l) => l.kind !== 'affiliate'), ...unique.filter((l) => l.kind === 'affiliate')];
 }
 
 // --- Nedenler (PRD §4.5, RAD-07 AC1) -------------------------------------------------------------------------------
