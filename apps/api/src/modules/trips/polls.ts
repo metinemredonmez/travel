@@ -29,7 +29,7 @@ import { type FieldError, ProblemException, Problems } from '../../platform/prob
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
-import { type PlaceMember, type PollCardInput, RadarPollCards } from '../radar/index.js';
+import { type PlaceMember, type PlanTimeline, type PollCardInput, RadarPollCards } from '../radar/index.js';
 import { unlistedSummary } from './listing.js';
 import { checkGate } from './policy.js';
 import {
@@ -368,6 +368,7 @@ interface NewOptionRow {
   plan_snapshot: string | null;
   snapshot_taken_at: Date | null;
   source_plan_suggestion_id: string | null;
+  plan_timeline: string | null;
   added_by_member_id: string;
 }
 
@@ -382,6 +383,7 @@ function dateRow(pollId: string, tripId: string, memberId: string, startDate: st
     plan_snapshot: null,
     snapshot_taken_at: null,
     source_plan_suggestion_id: null,
+    plan_timeline: null,
     added_by_member_id: memberId,
   };
 }
@@ -440,6 +442,8 @@ interface ResolvedPlace {
   placeId: string;
   /** Radar planından geldiyse plan önerisinin kimliği (`source_plan_suggestion_id`). */
   planId: string | null;
+  /** Radar planının zaman çizelgesi (GRP-10 AC2); tesis seçeneğinde null. */
+  timeline: PlanTimeline | null;
   pointer: string;
 }
 
@@ -808,11 +812,11 @@ export class TripPolls {
     if (o.searchId !== undefined && o.planId !== undefined) {
       const found = await this.cards.planPlace(trx, principal, tripId, o.searchId, o.planId);
       if (!found) return { pointer: `${pointer}/searchId`, code: 'reference_not_found', detail: 'Radar planı bulunamadı.' };
-      return { placeId: found.placeId, planId: found.planId, pointer };
+      return { placeId: found.placeId, planId: found.planId, timeline: found.timeline, pointer };
     }
     const placeId = o.placeId ?? '';
     if (!UUID_V7_PATTERN.test(placeId)) return { pointer: `${pointer}/placeId`, code: 'reference_not_found', detail: 'Tesis bulunamadı.' };
-    return { placeId, planId: null, pointer };
+    return { placeId, planId: null, timeline: null, pointer };
   }
 
   /** Kartı grubun bağlamıyla hesaplar (GRP-07 AC2, AC5); tesis yayında değilse alan hatası. */
@@ -841,6 +845,7 @@ export class TripPolls {
       plan_snapshot: JSON.stringify(stored),
       snapshot_taken_at: new Date(now),
       source_plan_suggestion_id: r.planId,
+      plan_timeline: r.timeline === null ? null : JSON.stringify(r.timeline),
       added_by_member_id: memberId,
     };
   }

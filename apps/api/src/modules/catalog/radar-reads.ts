@@ -163,6 +163,13 @@ export class CatalogRadarReads {
     return new Set(rows.map((r) => r.id));
   }
 
+  /** Verilen deneyimlerden hâlâ yayında olanlar → tesisleri (GRP-10 program öğesi bağlantısı). */
+  async publishedExperiencePlaces(ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.db.selectFrom('catalog.v_published_experience').select(['id', 'place_id']).where('id', 'in', [...ids]).execute();
+    return new Map(rows.map((r) => [r.id, r.place_id]));
+  }
+
   /** Yayındaki his etiketi sözlüğünün kodları (PRD Ek A.5). */
   async publishedTagCodes(): Promise<Set<string>> {
     const rows = await this.db.selectFrom('catalog.v_published_tag').select('code').execute();

@@ -681,6 +681,8 @@ export interface Database {
     plan_snapshot: Jsonb;
     snapshot_taken_at: Date | null;
     source_plan_suggestion_id: string | null;
+    /** Radar planının zaman çizelgesi, eklendiği anda (`{baseDate, entries}`; GRP-10 AC2, migration 0027). */
+    plan_timeline: ColumnType<unknown, string | null | undefined, never>;
     info_changed_at: Generated<Date | null>;
     added_by_member_id: string;
     created_at: Generated<Date>;
@@ -730,6 +732,25 @@ export interface Database {
     activity_participants: Jsonb;
     set_by_member_id: string;
     updated_at: Generated<Date>;
+    version: ColumnType<number, never, number>;
+  };
+  /** Ortak program öğesi (GRP-10; migration 0027). Yumuşak silinir; `time` `HH:MM:SS` metni döner. */
+  'trips.itinerary_item': {
+    id: string;
+    trip_id: string;
+    day: string;
+    start_time: string | null;
+    title: string;
+    note: string | null;
+    place_id: string | null;
+    experience_id: string | null;
+    responsible_member_id: string | null;
+    created_by_member_id: string;
+    source: ColumnType<'manual' | 'decision_import', 'manual' | 'decision_import' | undefined, never>;
+    source_decision_id: ColumnType<string | null, string | null | undefined, never>;
+    created_at: ColumnType<Date, never, never>;
+    updated_at: ColumnType<Date, never, never>;
+    deleted_at: ColumnType<Date | null, never, RawBuilder<Date>>;
     version: ColumnType<number, never, number>;
   };
   /** Karar anı maliyet görüntüsü (GRP-09 AC7; migration 0026). Değişmez; int8 sütunlar metin döner. */

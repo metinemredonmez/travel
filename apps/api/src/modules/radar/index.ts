@@ -3,7 +3,7 @@ export { RadarPublicModule } from './radar.module.js';
 export { RADAR_SAVED_ORIGINS, type RadarSavedOrigins } from './ports.js';
 export { type RadarPlanForTrip, RadarTripSources } from './trip-source.js';
 export { GroupRadarSearches } from './group-searches.js';
-export { type PollCard, type PollCardInput, RadarPollCards } from './poll-cards.js';
+export { type PlanTimeline, type PollCard, type PollCardInput, RadarPollCards } from './poll-cards.js';
 export {
   type AllocationMode,
   type CostQuote,

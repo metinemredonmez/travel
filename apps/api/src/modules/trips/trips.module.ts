@@ -12,6 +12,8 @@ import { GuestClaims } from './guest-claims.js';
 import { GuestMembershipsController } from './guest-memberships.controller.js';
 import { InvitesController, TripInvitesController } from './invites.controller.js';
 import { TripInvites } from './invites.js';
+import { TripItineraryController } from './itinerary.controller.js';
+import { TripItinerary } from './itinerary.js';
 import { TripJoins } from './join.js';
 import { DeviceLinking } from './device-linking.js';
 import { DeviceLinksController, TripMembersController } from './members.controller.js';
@@ -31,7 +33,8 @@ import { Trips } from './trips.js';
  * Sessions'ı okur ve yeniler. Üye listesi ve RSVP (GRP-04) members.ts'te; üyenin kendi çıkış hücresini geo'nun
  * GeoOrigins'i yuvarlanmış noktaya çevirir. Tarih oylaması ve oylar (GRP-06) polls.ts'te; kurallar poll-rules.ts'te. Karar kilidi ve karar geçmişi (GRP-08) decisions.ts'te; kararın kartını
  * radar'ın RadarPollCards'ı hesaplar. Kişi başı maliyet tahmini (GRP-09) cost-estimate.ts'te; tesis fiyat dökümünü
- * radar'ın RadarCostQuotes'u verir.
+ * radar'ın RadarCostQuotes'u verir. Ortak program (GRP-10) itinerary.ts'te; karardan aktarım plan seçeneğinde
+ * saklanan Radar zaman çizelgesini kullanır.
  */
 @Module({
   imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
@@ -41,12 +44,13 @@ import { Trips } from './trips.js';
     TripPollsController,
     TripDecisionsController,
     TripCostEstimatesController,
+    TripItineraryController,
     TripInvitesController,
     InvitesController,
     GuestMembershipsController,
     TripMembersController,
     DeviceLinksController,
   ],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates],
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates, TripItinerary],
 })
 export class TripsPublicModule {}

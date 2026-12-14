@@ -218,12 +218,12 @@ GRANT SELECT ON trips.poll TO app_api;
 GRANT INSERT (id, trip_id, type, anonymous, closes_at, created_by_member_id) ON trips.poll TO app_api;
 GRANT UPDATE (anonymous, status, closes_at, closed_at, closed_by, closed_by_member_id, version) ON trips.poll TO app_api;
 GRANT INSERT (poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_snapshot, snapshot_taken_at,
-              source_plan_suggestion_id, added_by_member_id)
+              source_plan_suggestion_id, plan_timeline, added_by_member_id)
   ON trips.poll_option TO app_api;
 -- Seçenek okuma (GRP-05 AC5 grup radarı, GRP-06 oylama listesi): kaynak plan önerisinin kimliği okunmaz. Satır
 -- kapsamı `poll_option_member_scope`.
 GRANT SELECT (id, poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_snapshot, snapshot_taken_at,
-              info_changed_at, added_by_member_id, created_at, removed_at)
+              plan_timeline, info_changed_at, added_by_member_id, created_at, removed_at)
   ON trips.poll_option TO app_api;
 -- Plan kartının yenilenmesi (GRP-07 AC4): bağlam (öndeki tarih, kişi sayısı, kısıtlar) değişince kart ve rozet.
 GRANT UPDATE (plan_snapshot, snapshot_taken_at, info_changed_at) ON trips.poll_option TO app_api;
@@ -256,6 +256,14 @@ GRANT INSERT (trip_id, decision_id, headcount_going, headcount_maybe, allocation
   per_person_max_kurus, with_maybe_headcount, with_maybe_min_kurus, with_maybe_max_kurus,
   total_min_kurus, total_max_kurus)
   ON trips.cost_estimate TO app_api;
+-- Ortak program (GRP-10): her etkin üye ekler ve düzenler; silme yumuşak (deleted_at), başkasınınkini yalnız
+-- organizatörler siler (politika). Kaynak ve ekleyen değişmez.
+GRANT SELECT ON trips.itinerary_item TO app_api;
+GRANT INSERT (id, trip_id, day, start_time, title, note, place_id, experience_id, responsible_member_id,
+  created_by_member_id, source, source_decision_id)
+  ON trips.itinerary_item TO app_api;
+GRANT UPDATE (day, start_time, title, note, place_id, experience_id, responsible_member_id, deleted_at, version)
+  ON trips.itinerary_item TO app_api;
 -- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.
 GRANT SELECT (id, trip_id, created_by_member_id, created_at, expires_at, max_uses, use_count, revoked_at,
               revoked_by_member_id)

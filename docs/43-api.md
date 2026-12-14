@@ -1412,6 +1412,37 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Karar geçmişinde (eski kararlar) görüntü de gösterilsin mi? Şimdilik yalnız güncel kararın görüntüsü okunur.
 - Fiyat gözlemi kilitten sonra güncellenirse (ör. tesis zam yaptı) üyelere ayrıca haber verilmeli mi?
 
+**Uygulama notu (14.12.2026, GRP-10, AC1–AC3):** Ortak program uygulandı: `listItineraryItems`, `createItineraryItem` (tek öğe ya da `importFromDecision: true`), `updateItineraryItem`, `deleteItineraryItem`. Kod: `apps/api/src/modules/trips/itinerary.ts`, `itinerary.controller.ts`; zaman çizelgesinin saklanması `apps/api/src/modules/radar/poll-cards.ts` (`timelineOf`, `planPlace`) ve `trip-source.ts`. Veritabanı: migration `0027_itinerary.sql`. Spec'e `ItineraryItem.source` (`manual`, `decision_import`) eklendi; istemci aktarılan öğeyi "Plandan aktarıldı" diye gösterir. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (ortak program, Wanderlog benzeri); yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (rol kapısı, nesne koşulu, başka planın öğesi 404, satır politikası), BUS-02 (sürüm, 409 ve güncel öğe), INP-01 (kapalı şema, NFC, tek satır başlık, gerçek takvim günü), WEB-01 (not düz metin), RES-01 (100 öğe, eşzamanlıda da).
+
+**Doğrulanmış (testle):**
+
+- Misafir dahil her üye öğe ekler ve düzenler; plana üye olmayan 404, kimliksiz 401. Başlık kırpılır, notun satır sonu `\n` olur. Sıra: gün, saatsiz öğe günün başında, saat.
+- Doğrulama: gerçek olmayan gün, boş ya da çok satırlı başlık, 500'ü aşan not, yayında olmayan tesis, tesisle uyumsuz ya da bulunmayan deneyim, plan üyesi olmayan sorumlu 422. Karar kilitliyken gün karar tarihleri dışında olamaz (ekleme ve düzenleme).
+- Eski sürümle düzenleme ve silme 409 `version-conflict`, `current` güncel öğe. Üye başkasının öğesini silemez (403); kendi öğesini siler. Organizatör herkesinkini siler. Silinen öğe 404 ve listede yok.
+- Karardan aktarım: karar yokken 409 `invalid-state`. Radar planından açılan planda zaman çizelgesi seçenekle saklanır; arama silindikten sonra da aktarım çalışır. Varış ilk güne, dönüş son güne, diğerleri gün farkıyla yerleşir; öğeler `decision_import`, sorumlu boş. Aynı anahtar aynı yanıtı döner; ikinci aktarım 409 (bir öğe silinse de). Tesisten eklenen seçenekte "Varış: <tesis>" ve "Dönüş".
+- Sınır: 100 etkin öğe; 101. öğe 409 `resource-limit-reached` (`limit=itinerary_items`); silinen sayılmaz.
+- Veritabanı: kısıtlar (başlık, not, saat, kaynak ve karar, sorumlu aynı plandan, karar aynı plandan, zaman çizelgesi biçimi); satır politikası (başkası adına ekleme yok, üye başkasının öğesini silemez, plan dışı kişi görmez); sürüm birer, kimlik değişmez, silme kesin ve sunucu saatinde; eşzamanlı eklemede 100 sınırı.
+- Testler: `apps/api/test/itinerary.int.test.ts`, `packages/db/test/migrations.int.test.ts` ("ortak program (GRP-10)" ve yetki envanteri).
+
+**Varsayım (GRP-10):**
+
+- Karar yokken gün için yalnız biçim denetlenir: tarihler oylamayla değişebilir. Karar yeniden açılıp başka tarihlerle kilitlenirse eski öğeler yerinde kalır; otomatik kaydırılmaz.
+- Aktarım taslaktır: öğeler sıradan öğe gibi düzenlenir ve silinir; kaynak etiketi kalır. Yayından kalkan tesis ya da deneyimin bağlantısı aktarımda düşer, başlık kalır.
+- Karar yeniden açılıp yeni karar kilitlenirse yeni karar için aktarım yeniden yapılabilir (önceki aktarımın öğeleri ayrı kalır).
+- Düzenlemede yalnız değişen referanslar yeniden denetlenir: sonradan yayından kalkan tesis ya da plandan çıkan sorumlu, başka alan düzenlenirken engel olmaz.
+- Silme kuralı oluşturan üyeliğe bağlıdır; aktarımı yapan organizatörün öğelerini üye silemez, düzenleyebilir.
+
+**Öneri (GRP-10):**
+
+- İstemci aktarımdan sonra "Bu bir taslaktır; saatleri grupla birlikte düzenleyin" uyarısı göstersin.
+- Karar yeniden açılınca organizatöre "Program eski tarihlerde kaldı" uyarısı gösterilsin; gerekirse toplu kaydırma ayrı dilim olabilir.
+- Program değişiklikleri bildirim dilimine (NOT-01) olay olarak verilebilir.
+
+**Açık soru (GRP-10):**
+
+- Karar yeniden açılınca aktarılmış taslak öğeler silinsin mi, kaydırılsın mı, yerinde mi kalsın? Şimdilik yerinde kalıyor.
+- Program takvim dışa aktarımına (`getTripCalendar`) ne zaman bağlanacak? Ayrı dilimde.
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.

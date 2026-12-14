@@ -2323,6 +2323,14 @@ PRD iki görünüm tanımlar: **güncel** (`basis = live`) her istekte hesaplan�
 
 - İndeks: `(trip_id, day, start_time, sort_key) WHERE deleted_at IS NULL`.
 
+- **Uygulandı (GRP-10, 14.12.2026): migration `0027_itinerary.sql`.** Tanımdan sapmalar:
+  - `sort_key` yok: spec'te gün içi sıra alanı yok. Sıra gün, saat (saatsiz öğe günün başında) ve ekleme zamanıyla. İndeks `(trip_id, day, start_time) WHERE deleted_at IS NULL`.
+  - `source_decision_id` eklendi: `decision_import` öğesi kararın kimliğini taşır (bileşik FK aynı planın kararına; `itinerary_item_source_ck`: `manual` ⇔ boş). Aynı karar için ikinci aktarımı uygulama bu sütunla reddeder.
+  - Kısıtlar: başlık 1–80, NFC ve tek satır (`itinerary_item_title_ck`); not 1–500 ve NFC (boş not `NULL`); saat dakika çözünürlüğünde (`itinerary_item_time_ck`).
+  - `BEFORE UPDATE` tetikleyicisi `itinerary_item_guard`: kimlik, plan, ekleyen, kaynak ve `created_at` değişmez; silinen satır bir daha değişmez; `version` birer artar; `updated_at` ve `deleted_at` sunucu saatinden. Etkin öğe sınırı 100 (`enforce_itinerary_item_limit`, plan satırını kilitler).
+  - RLS: okuma ve düzenleme planın etkin katılımcılarına (misafir dahil); ekleyen aktörün kendi üyeliği olmalı; silme (`deleted_at` dolu satır) kendi öğesinde herkese, başkasınınkinde yalnız organizatörlere (`actor_manager_trip_ids()`). `app_api`'ye `DELETE` verilmez; `created_by_member_id`, `source`, `source_decision_id` güncellenemez.
+  - `trips.poll_option.plan_timeline` (jsonb, boş olabilir) eklendi: Radar planından eklenen seçeneğin zaman çizelgesi `{baseDate, entries}` (en çok 40 öğe; `poll_option_timeline_ck`). Arama 30 günde silindiği için karardan aktarım bu kopyayı kullanır. Sütundan önce eklenmiş seçeneklerde boştur.
+
 ##### `trips.checklist_item` (PRD: ChecklistItem, S)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |

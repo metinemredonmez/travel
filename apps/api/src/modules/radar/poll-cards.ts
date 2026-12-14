@@ -13,9 +13,28 @@ import type { Principal } from '../../platform/access.js';
 import type { Database } from '../../platform/database.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
+import { localDate } from '../weather/index.js';
 import { type PlaceConflict, type PlaceEvaluationInput, RADAR_ENGINE, type RadarEngine } from './engine.js';
 
 export type PollCardInput = PlaceEvaluationInput;
+
+/**
+ * Radar planının zaman çizelgesi ve aramanın ilk günü (GRP-10 AC2). Seçenek eklenirken saklanır; arama 30 günde
+ * silindiği için karar anında yeniden okunmaz. Karardan aktarım günleri `baseDate`'e göre kaydırır.
+ */
+export interface PlanTimeline {
+  baseDate: string;
+  entries: Schemas['TimelineEntry'][];
+}
+
+const MAX_TIMELINE_ENTRIES = 40;
+
+/** Kayıtlı plan gövdesinden zaman çizelgesi; biçimi tutmuyorsa boş. */
+export function timelineOf(plan: unknown, windowStart: Date): PlanTimeline {
+  const raw = (plan as { timeline?: unknown } | null)?.timeline;
+  const entries = Array.isArray(raw) ? (raw as Schemas['TimelineEntry'][]).slice(0, MAX_TIMELINE_ENTRIES) : [];
+  return { baseDate: localDate(windowStart.getTime()), entries };
+}
 export type PollOptionWarning = Schemas['PollOptionWarning'];
 
 export interface PollCard {
@@ -59,11 +78,11 @@ export class RadarPollCards {
     tripId: string,
     searchId: string,
     planId: string,
-  ): Promise<{ placeId: string; planId: string } | null> {
+  ): Promise<{ placeId: string; planId: string; timeline: PlanTimeline } | null> {
     if (!UUID_V7_PATTERN.test(searchId) || !UUID_V7_PATTERN.test(planId)) return null;
     const search = await trx
       .selectFrom('radar.radar_search')
-      .select(['id', 'actor_kind', 'user_id', 'source', 'trip_id'])
+      .select(['id', 'actor_kind', 'user_id', 'source', 'trip_id', sql<Date>`lower(time_window)`.as('window_start')])
       .where('id', '=', searchId)
       .where('expires_at', '>', sql<Date>`now()`)
       .executeTakeFirst();
@@ -76,12 +95,12 @@ export class RadarPollCards {
     }
     const plan = await trx
       .selectFrom('radar.plan_suggestion')
-      .select(['id', 'place_id'])
+      .select(['id', 'place_id', 'plan'])
       .where('search_id', '=', search.id)
       .where('id', '=', planId)
       .executeTakeFirst();
     if (!plan) return null;
-    return { placeId: plan.place_id, planId: plan.id };
+    return { placeId: plan.place_id, planId: plan.id, timeline: timelineOf(plan.plan, search.window_start) };
   }
 
   /** Grubun katılımcılarıyla kart; tesis yayında değilse ya da kartı kurulamıyorsa null. */

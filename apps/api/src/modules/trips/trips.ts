@@ -248,6 +248,7 @@ export class Trips {
           plan_snapshot: null,
           snapshot_taken_at: null,
           source_plan_suggestion_id: null,
+          plan_timeline: null,
           added_by_member_id: memberId,
         },
         {
@@ -260,6 +261,7 @@ export class Trips {
           plan_snapshot: JSON.stringify(source.snapshot),
           snapshot_taken_at: new Date(now),
           source_plan_suggestion_id: source.planId,
+          plan_timeline: JSON.stringify(source.timeline),
           added_by_member_id: memberId,
         },
       ])

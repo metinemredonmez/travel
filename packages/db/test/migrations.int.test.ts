@@ -393,6 +393,7 @@ const APP_API_PRIVILEGES = [
   'trips.poll_option(info_changed_at):UPDATE',
   'trips.poll_option(place_id):SELECT',
   'trips.poll_option(plan_snapshot):SELECT',
+  'trips.poll_option(plan_timeline):SELECT',
   'trips.poll_option(plan_snapshot):UPDATE',
   'trips.poll_option(poll_id):SELECT',
   'trips.poll_option(trip_id):SELECT',
@@ -416,6 +417,7 @@ const APP_API_PRIVILEGES = [
   'trips.poll_option(end_date):INSERT',
   'trips.poll_option(place_id):INSERT',
   'trips.poll_option(plan_snapshot):INSERT',
+  'trips.poll_option(plan_timeline):INSERT',
   'trips.poll_option(poll_id):INSERT',
   'trips.poll_option(poll_type):INSERT',
   'trips.poll_option(snapshot_taken_at):INSERT',
@@ -531,6 +533,29 @@ const APP_API_PRIVILEGES = [
   'trips.cost_estimate(total_min_kurus):INSERT',
   'trips.cost_estimate(total_max_kurus):INSERT',
   'trips.cost_estimate:SELECT',
+  // Ortak program (GRP-10): yumuşak silme; kaynak ve ekleyen değişmez.
+  'trips.itinerary_item(id):INSERT',
+  'trips.itinerary_item(trip_id):INSERT',
+  'trips.itinerary_item(day):INSERT',
+  'trips.itinerary_item(start_time):INSERT',
+  'trips.itinerary_item(title):INSERT',
+  'trips.itinerary_item(note):INSERT',
+  'trips.itinerary_item(place_id):INSERT',
+  'trips.itinerary_item(experience_id):INSERT',
+  'trips.itinerary_item(responsible_member_id):INSERT',
+  'trips.itinerary_item(created_by_member_id):INSERT',
+  'trips.itinerary_item(source):INSERT',
+  'trips.itinerary_item(source_decision_id):INSERT',
+  'trips.itinerary_item(day):UPDATE',
+  'trips.itinerary_item(start_time):UPDATE',
+  'trips.itinerary_item(title):UPDATE',
+  'trips.itinerary_item(note):UPDATE',
+  'trips.itinerary_item(place_id):UPDATE',
+  'trips.itinerary_item(experience_id):UPDATE',
+  'trips.itinerary_item(responsible_member_id):UPDATE',
+  'trips.itinerary_item(deleted_at):UPDATE',
+  'trips.itinerary_item(version):UPDATE',
+  'trips.itinerary_item:SELECT',
   'trips.v_member_constraint_peer:SELECT',
   'trips.v_member_constraint_self:SELECT',
 ];
@@ -2389,6 +2414,138 @@ test('karar anı maliyeti (GRP-09 AC7): yalnız güncel karara bir kez; değişm
     assert.equal((await query(migratorUrl, `SELECT 1 FROM trips.cost_estimate WHERE decision_id = '${d}'`)).length, 0);
   } finally {
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+  }
+});
+
+test('ortak program (GRP-10): her üye ekler ve düzenler, başkasınınkini yalnız organizatör siler; sürüm birer, silme kesin; en çok 100 (eşzamanlıda da); aktarım kararla', async () => {
+  await seed();
+  const a = await newUser('itin-a');
+  const b = await newUser('itin-b');
+  const outsider = await newUser('itin-c');
+  const t = await ownerTrip(a, 'planning');
+  const other = await ownerTrip(outsider, 'planning');
+  const [mm] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const member = mm?.id ?? '';
+  const item = (by: string, cols = "'2027-05-15', NULL, 'Yürüyüş', NULL") =>
+    `INSERT INTO trips.itinerary_item (trip_id, day, start_time, title, note, created_by_member_id)
+     VALUES ('${t.trip}', ${cols}, '${by}') RETURNING id`;
+  try {
+    // Kısıtlar: başlık 1–80 ve tek satır, not 1–500, dakika çözünürlüğünde saat, kaynak ve karar birlikte, sorumlu aynı plandan.
+    for (const [sqlText, constraint] of [
+      [item(t.member, "'2027-05-15', NULL, '', NULL"), 'itinerary_item_title_ck'],
+      [item(t.member, `'2027-05-15', NULL, '${'x'.repeat(81)}', NULL`), 'itinerary_item_title_ck'],
+      [item(t.member, "'2027-05-15', NULL, E'bir\\niki', NULL"), 'itinerary_item_title_ck'],
+      [item(t.member, "'2027-05-15', NULL, 'Yürüyüş', ''"), 'itinerary_item_note_ck'],
+      [item(t.member, "'2027-05-15', '09:00:30', 'Yürüyüş', NULL"), 'itinerary_item_time_ck'],
+      [
+        `INSERT INTO trips.itinerary_item (trip_id, day, title, source, created_by_member_id)
+         VALUES ('${t.trip}', '2027-05-15', 'Varış', 'decision_import', '${t.member}')`,
+        'itinerary_item_source_ck',
+      ],
+      [
+        `INSERT INTO trips.itinerary_item (trip_id, day, title, responsible_member_id, created_by_member_id)
+         VALUES ('${t.trip}', '2027-05-15', 'Varış', '${other.member}', '${t.member}')`,
+        'itinerary_item_responsible_fk',
+      ],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, sqlText), violates(constraint), constraint);
+    }
+    // Aktarım yalnız bu planın kararından; zaman çizelgesi yalnız plan seçeneğinde ve biçimli.
+    const otherDecision = await insertDecision(other.trip, other.member);
+    await assert.rejects(
+      query(
+        migratorUrl,
+        `INSERT INTO trips.itinerary_item (trip_id, day, title, source, source_decision_id, created_by_member_id)
+         VALUES ('${t.trip}', '2027-05-15', 'Varış', 'decision_import', '${otherDecision}', '${t.member}')`,
+      ),
+      violates('itinerary_item_decision_fk'),
+    );
+    const o = await decisionOptions(t.trip, t.member);
+    for (const [option, value] of [
+      [o.date, '{"baseDate":"2027-05-15","entries":[]}'],
+      [o.plan, '{"baseDate":"2027-05-15"}'],
+      [o.plan, `{"baseDate":"2027-05-15","entries":[${Array(41).fill('{}').join(',')}]}`],
+    ] as const) {
+      await assert.rejects(
+        query(migratorUrl, `UPDATE trips.poll_option SET plan_timeline = '${value}' WHERE id = '${option}'`),
+        violates('poll_option_timeline_ck'),
+      );
+    }
+    await assert.rejects(
+      asTripUser(a, null, (c) => c.query(`UPDATE trips.poll_option SET plan_timeline = NULL WHERE id = '${o.plan}'`)),
+      /permission denied/,
+    );
+
+    // Üye kendi adına ekler, başkası adına ekleyemez; plana üye olmayan görmez; api fiziksel silemez.
+    await assert.rejects(asTripUser(b, null, (c) => c.query(item(t.member))), /row-level security/);
+    const [own] = await asTripUser(b, null, async (c) => (await c.query<{ id: string }>(item(member))).rows);
+    const [orgs] = await asTripUser(a, null, async (c) => (await c.query<{ id: string }>(item(t.member))).rows);
+    const ownId = own?.id ?? '';
+    const orgId = orgs?.id ?? '';
+    assert.equal((await asTripUser(outsider, null, (c) => c.query(`SELECT id FROM trips.itinerary_item WHERE trip_id = '${t.trip}'`))).rowCount, 0);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM trips.itinerary_item WHERE id = '${ownId}'`)), /permission denied/);
+    await assert.rejects(
+      asTripUser(a, null, (c) => c.query(`UPDATE trips.itinerary_item SET created_by_member_id = '${member}', version = version + 1 WHERE id = '${orgId}'`)),
+      /permission denied/,
+    );
+
+    // Üye organizatörün öğesini düzenler ama silemez; kendi öğesini siler. Organizatör üyenin öğesini siler.
+    const edited = await asTripUser(b, null, (c) => c.query(`UPDATE trips.itinerary_item SET title = 'Göl turu', version = version + 1 WHERE id = '${orgId}'`));
+    assert.equal(edited.rowCount, 1);
+    await assert.rejects(
+      asTripUser(b, null, (c) => c.query(`UPDATE trips.itinerary_item SET deleted_at = now(), version = version + 1 WHERE id = '${orgId}'`)),
+      /row-level security/,
+    );
+    const outsiderEdit = await asTripUser(outsider, null, (c) => c.query(`UPDATE trips.itinerary_item SET title = 'x', version = version + 1 WHERE id = '${orgId}'`));
+    assert.equal(outsiderEdit.rowCount, 0);
+    await asTripUser(b, null, (c) => c.query(`UPDATE trips.itinerary_item SET deleted_at = '2000-01-01', version = version + 1 WHERE id = '${ownId}'`));
+    const [gone] = await query<{ deleted_at: Date; version: number }>(migratorUrl, `SELECT deleted_at, version FROM trips.itinerary_item WHERE id = '${ownId}'`);
+    assert.ok(gone && gone.deleted_at.getFullYear() > 2000 && gone.version === 2, 'silme zamanı sunucudan');
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.itinerary_item SET deleted_at = NULL, version = version + 1 WHERE id = '${ownId}'`),
+      violates('itinerary_item_deleted_ck'),
+    );
+
+    // Sürüm birer; kimlik ve kaynak değişmez.
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.itinerary_item SET title = 'x', version = version + 2 WHERE id = '${orgId}'`),
+      violates('itinerary_item_version_step_ck'),
+    );
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.itinerary_item SET created_by_member_id = '${member}', version = version + 1 WHERE id = '${orgId}'`),
+      violates('itinerary_item_immutable_ck'),
+    );
+    const orgDelete = await asTripUser(a, null, (c) => c.query(`UPDATE trips.itinerary_item SET deleted_at = now(), version = version + 1 WHERE id = '${orgId}'`));
+    assert.equal(orgDelete.rowCount, 1);
+
+    // En çok 100 etkin öğe (silinen sayılmaz); eşzamanlı iki eklemenin ikincisi sınırda kalır.
+    await query(
+      migratorUrl,
+      `INSERT INTO trips.itinerary_item (trip_id, day, title, created_by_member_id)
+       SELECT '${t.trip}', '2027-05-15', 'Öğe ' || g, '${t.member}' FROM generate_series(1, 99) g`,
+    );
+    const c1 = new pg.Client({ connectionString: migratorUrl });
+    const c2 = new pg.Client({ connectionString: migratorUrl });
+    await c1.connect();
+    await c2.connect();
+    try {
+      await c1.query('BEGIN');
+      await c2.query('BEGIN');
+      await c1.query(item(t.member));
+      const second = c2.query(item(t.member));
+      await new Promise((r) => setTimeout(r, 200));
+      await c1.query('COMMIT');
+      await assert.rejects(second, violates('itinerary_item_limit_ck'));
+      await c2.query('ROLLBACK');
+    } finally {
+      await c1.end();
+      await c2.end();
+    }
+  } finally {
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${t.trip}', '${other.trip}')`);
   }
 });
 

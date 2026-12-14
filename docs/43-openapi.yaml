@@ -6901,6 +6901,7 @@ paths:
                     experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     responsibleMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     createdByMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    source: manual
                     updatedAt: "2026-12-11T09:30:00Z"
                     version: 3
         "400":
@@ -6931,7 +6932,7 @@ paths:
       operationId: createItineraryItem
       tags: [Grup]
       summary: Program öğesi ekle
-      description: "Tek öğe ya da `importFromDecision` ile karardaki zaman çizelgesinin taslak aktarımı (GRP-10 AC2). Not düz metin (WEB-01)."
+      description: "Tek öğe ya da `importFromDecision: true` ile karardaki planın zaman çizelgesinin taslak aktarımı (GRP-10 AC2). Aktarım: zaman çizelgesi plan seçeneği eklenirken saklanır; varış kararın ilk gününe, dönüş son gününe, diğer öğeler gün farkıyla yerleşir, pencere dışındakiler düşer. Çizelgesi olmayan seçenekte (tesisten eklenen) varış ve dönüş öğeleri eklenir. Karar yoksa ya da aynı karar için etkin aktarım varsa 409 `invalid-state`. Karar kilitliyken tek öğenin günü karar tarihleri içinde olmalı (422 `invariant`). Bağlı tesis ve deneyim yayında olmalı; deneyim seçilen tesisin olmalı. Sorumlu planın etkin üyesi. Plan başına en çok 100 etkin öğe; aşılırsa 409 `resource-limit-reached` (`limit=itinerary_items`). Not düz metin (WEB-01)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -6951,6 +6952,10 @@ paths:
                   title: Longoz yürüyüşü
                   note: Su ve sinek kovucu
                   responsibleMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+              import:
+                summary: Plandan aktar
+                value:
+                  importFromDecision: true
       responses:
         "201":
           description: Eklenen öğe(ler).
@@ -6990,6 +6995,7 @@ paths:
                     experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     responsibleMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     createdByMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    source: manual
                     updatedAt: "2026-12-11T09:30:00Z"
                     version: 3
         "400":
@@ -7077,6 +7083,7 @@ paths:
                 experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 responsibleMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 createdByMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                source: manual
                 updatedAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
@@ -10093,7 +10100,7 @@ components:
               description: "Yalnız version-conflict'te: kaynağın güncel hali (isteyenin yetkisinin izin verdiği projeksiyonla). İstemci kullanıcıya gösterir (GRP-10 AC3)."
             limit:
               type: string
-              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`."
+              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`."
       description: "409 ayrıntısı. `version-conflict` durumunda `currentVersion` her zaman bulunur."
     OtpRequestInput:
       type: object
@@ -13779,7 +13786,7 @@ components:
       additionalProperties: false
     ItineraryItem:
       type: object
-      required: [id, day, title, createdByMemberId, updatedAt, version]
+      required: [id, day, title, createdByMemberId, source, updatedAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -13812,6 +13819,10 @@ components:
             - type: "null"
         createdByMemberId:
           $ref: "#/components/schemas/Uuid"
+        source:
+          type: string
+          enum: [manual, decision_import]
+          description: "`decision_import`: karardaki planın zaman çizelgesinden aktarılmış taslak öğe (GRP-10 AC2); istemci \"Plandan aktarıldı\" etiketiyle gösterir. Düzenlenince de kaynağı değişmez."
         updatedAt:
           type: string
           format: date-time

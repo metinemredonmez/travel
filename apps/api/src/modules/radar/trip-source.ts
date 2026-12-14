@@ -17,6 +17,7 @@ import { CatalogRadarReads } from '../catalog/index.js';
 import { GeoOrigins } from '../geo/index.js';
 import { localDate } from '../weather/index.js';
 import { agePlanPrices } from './compose.js';
+import { type PlanTimeline, timelineOf } from './poll-cards.js';
 import { fromRow } from './searches.js';
 
 export interface RadarPlanForTrip {
@@ -26,6 +27,8 @@ export interface RadarPlanForTrip {
   /** Aramanın zaman penceresinin İstanbul takvim günleri; ilk tarih seçeneği (31 Y-06). */
   window: { startDate: string; endDate: string };
   snapshot: Schemas['PlanSnapshot'];
+  /** Planın zaman çizelgesi (GRP-10 AC2); seçenekle birlikte saklanır. */
+  timeline: PlanTimeline;
   /** Yalnız aramanın sahibine; aksi `null`. */
   origin: { cellStored: string; districtId: string | null; districtName: string | null } | null;
   maxDriveMinutes: number | null;
@@ -113,6 +116,7 @@ export class RadarTripSources {
         endDate: localDate(search.window_end.getTime() - 1),
       },
       snapshot: snapshotOf(plan, stored.place_id),
+      timeline: timelineOf(stored.plan, search.window_start),
       origin,
       maxDriveMinutes: search.max_drive_minutes,
       budget:
