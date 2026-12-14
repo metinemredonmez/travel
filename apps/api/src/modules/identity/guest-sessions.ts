@@ -19,7 +19,8 @@ import type { IssuedSession } from './sessions.js';
 /** Yeni oturumla birlikte en çok bu kadar eski oturum açık kalır (toplam 3). */
 const KEEP_PREVIOUS = 2;
 
-export type GuestRevokeReason = 'logout' | 'rotated' | 'member_removed';
+/** `security`: e-posta doğrulamasından önce açılmış oturumlar (ACC-04 dönüş); `rotated`: yerini başka oturum aldı. */
+export type GuestRevokeReason = 'logout' | 'rotated' | 'member_removed' | 'security';
 
 @Injectable()
 export class GuestSessions {
@@ -77,9 +78,9 @@ export class GuestSessions {
       .execute();
   }
 
-  /** Misafir üyenin bütün oturumları (çıkış `scope=all`). */
-  async revokeAllForMember(memberId: string, reason: GuestRevokeReason): Promise<void> {
-    await this.db
+  /** Misafir üyenin bütün oturumları (çıkış `scope=all`, hesaba yükseltme, ilk e-posta doğrulaması). */
+  async revokeAllForMember(memberId: string, reason: GuestRevokeReason, trx?: Transaction<Database>): Promise<void> {
+    await (trx ?? this.db)
       .updateTable('identity.session')
       .set({ revoked_at: sql<Date>`now()`, revoke_reason: reason })
       .where('kind', '=', 'guest')
@@ -103,7 +104,12 @@ export class GuestSessions {
   }
 
   clearCookies(res: Response): void {
-    clearCookie(res, GUEST_COOKIE, { httpOnly: true, sameSite: 'Lax' });
+    this.clearSessionCookie(res);
     clearCookie(res, CSRF_COOKIE, { httpOnly: false, sameSite: 'Strict' });
+  }
+
+  /** Yalnız misafir oturum çerezi; CSRF çerezi aynı yanıtta kullanıcı oturumuna bağlanıyorsa (ACC-04) dokunulmaz. */
+  clearSessionCookie(res: Response): void {
+    clearCookie(res, GUEST_COOKIE, { httpOnly: true, sameSite: 'Lax' });
   }
 }

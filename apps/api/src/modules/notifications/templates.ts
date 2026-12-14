@@ -11,24 +11,48 @@ export interface RenderContext {
 
 type Renderer = (payload: Record<string, unknown>, secret: Record<string, unknown>, ctx: RenderContext) => RenderedEmail;
 
-const TEMPLATES: Record<string, Renderer> = {
-  'login_code@1': (payload, secret, ctx) => {
+/** Tek kullanımlık kod e-postası. Plan adı ve üye bilgisi yazılmaz: adres yanlış kişiye aitse plan sızmasın. */
+function codeEmail(subject: string, label: string, ignoreNote: string, page: string): Renderer {
+  return (payload, secret, ctx) => {
     const code = secret.code;
     const minutes = payload.validMinutes;
     if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code) || typeof minutes !== 'number') throw new Error('template_data_invalid');
     return {
-      subject: 'Giriş kodunuz',
+      subject,
       text: [
-        `Giriş kodunuz: ${code}`,
+        `${label}: ${code}`,
         '',
         `Kod ${minutes} dakika geçerlidir ve yalnız bir kez kullanılabilir.`,
-        'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesabınızda değişiklik yapılmadı.',
+        ignoreNote,
         '',
-        `Giriş sayfası: ${ctx.appPublicOrigin}/giris`,
+        `Giriş sayfası: ${ctx.appPublicOrigin}${page}`,
         '',
       ].join('\r\n'),
     };
-  },
+  };
+}
+
+const TEMPLATES: Record<string, Renderer> = {
+  'login_code@1': codeEmail(
+    'Giriş kodunuz',
+    'Giriş kodunuz',
+    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesabınızda değişiklik yapılmadı.',
+    '/giris',
+  ),
+  // ACC-04: plana misafir olarak katılan kişi hesap açıyor ya da hesabına giriyor.
+  'guest_upgrade_code@1': codeEmail(
+    'Hesap kodunuz',
+    'Hesap açma ve giriş kodunuz',
+    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesap açılmadı ve plan üyeliğiniz değişmedi.',
+    '/giris',
+  ),
+  // GRP-03 AC4: misafir başka cihazdan plana dönüyor.
+  'guest_rejoin_code@1': codeEmail(
+    'Plana dönüş kodunuz',
+    'Plana dönüş kodunuz',
+    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe kimse plana sizin adınızla giremez.',
+    '/giris',
+  ),
 };
 
 export function hasTemplate(code: string, version: string): boolean {

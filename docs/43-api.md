@@ -460,7 +460,7 @@ sequenceDiagram
     A-->>B: 200 {outcome=linked} + yeni __Host-sid; __Host-gsid silinir
 ```
 
-Hesap planda zaten üyeyse `claim` 409 `already-member` döner. Kullanıcı onay verirse `allowMerge=true` ile tekrarlanır ve iki kayıt birleştirilir ([41-data-model.md](41-data-model.md) §10.4).
+Hesap planda zaten üyeyse `claim` 409 `already-member` döner. Kullanıcı onay verirse `allowMerge=true` ile tekrarlanır ve iki kayıt birleştirilir ([41-data-model.md](41-data-model.md) §10.4). Birleştirme GRP-14 ile gelecek; o zamana kadar `allowMerge=true` 422 döner (ACC-04 uygulama notu).
 
 **Akış 5 — Birleştirmeden sonra diğer cihazı bağlama (PRD §6.5):**
 
@@ -1010,10 +1010,36 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 **Açık soru (GRP-03):**
 
 - Aynı ağdan (ev, ofis, kafe) bir saatte 10'dan fazla kişi aynı plana katılırsa 11. kişi engellenir; 12 kişilik İğneada senaryosu buna takılabilir. Seçenekler: cihaz kimliği gelince IP yerine cihaz + plan saymak, ya da yalnız başarısız denemeleri saymak. Öneri: cihaz kimliği gelene kadar PRD değeri kalsın ve ölçülsün.
-- Başka cihazdan e-postayla misafir üyeliğe dönüş (AC4'ün ikinci yarısı) bu dilimde yok. OTP'nin `guest_rejoin` amacı ACC-04 dilimine taşındı (hesaba yükseltme ve üyeliği hesaba bağlama ile birlikte).
+- Başka cihazdan e-postayla misafir üyeliğe dönüş (AC4'ün ikinci yarısı) bu dilimde yok. OTP'nin `guest_rejoin` amacı ACC-04 dilimine taşındı ve orada uygulandı (aşağıdaki ACC-04 notu).
 - CAPTCHA sağlayıcısı seçilmedi. Seçilene kadar `captcha-required` yalnız "bekleyin" demektir.
 - Misafir e-postasının saklama süresi ve aydınlatma metninde misafire ayrı bölüm gerekip gerekmediği **[HUKUK-UZMAN]**. Plan bitince misafir verisinin anonimleştirilmesi DAT diliminde.
 - Davet iptali, o davetle katılmış üyeleri etkilemiyor (GRP-02 açık sorusu). GRP-14'te netleşmeli.
+
+**Uygulama notu (14.12.2026, ACC-04):** Misafiri hesaba yükseltme (`claimGuestMembership`) ve başka cihazdan e-postayla plana dönüş (OTP `guest_upgrade` ve `guest_rejoin` amaçları; GRP-03 AC4'ün ikinci yarısı) uygulandı. Kod: `apps/api/src/modules/identity/otp.ts`, `apps/api/src/modules/trips/guest-claims.ts`, `apps/api/src/modules/trips/guest-memberships.controller.ts`; kod e-postası şablonları `apps/api/src/modules/notifications/templates.ts`. Migration: `packages/db/migrations/0017_guest_upgrade.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı ("Misafir katılımı ve hesaba yükseltme": Splitwise, Partiful); yeni kıyas gerekmedi.
+
+- **Akış (Akış 4):** Misafir, misafir çerezi olan tarayıcıda `guest_upgrade` kodu ister; challenge çerezdeki üyeye bağlanır. Kod doğrulanınca kullanıcı oturumu açılır, misafir oturumu sürer ve yanıt `claimableGuestMembership` döner. Üyelik bu uçta bağlanmaz. İstemci kullanıcıya sorar ve `POST /v1/me/guest-memberships/claim` çağırır. Misafir çerezi olmadan `guest_upgrade` kodu istenirse 422 `unsupported_combination` döner (`/purpose`).
+- **Beta kodu (ACC-03 AC2):** Yeni hesapta beta kodu yerine misafir üyelik geçer. Koşullar: challenge `guest_upgrade` olmalı, doğrulama challenge'ın bağlı olduğu misafir oturumundan yapılmalı ve `trips.guest_upgrade_bypasses_invite` bayrağı açık olmalı. Bayrak tohumda açıktır; okunamazsa kapalı sayılır ve beta kodu istenir. Beta kodu gönderilmiş olsa da bu yolda tüketilmez. Hesap `signup_via = guest_upgrade` ile açılır, denetim kaydında misafir üye kimliği durur.
+- **Bağlama (AC1, BUS-02, AZ-04):** Kullanıcı oturumu ve aynı tarayıcıdaki misafir oturumu birlikte gerekir. Bağlanacak üye misafir çerezinden okunur. Gövdedeki `memberId` yalnız onaydır: misafir çerezi yoksa ya da başka üyeye aitse 422 `invariant` (`/memberId`) döner. `trips.claim_guest_member` (`SECURITY DEFINER`) önce plan, sonra üye satırını kilitler. Satır yalnız rolü hâlâ `guest` ise bağlanır: `user_id` hesap olur, rol `member` olur, misafir e-postası silinir, plan ve üye sürümü artar. Aynı kaydı eşzamanlı isteyen ikinci hesap 409 `guest-already-claimed` alır (veritabanı testi). Hesap planda zaten etkin üyeyse 409 `already-member` döner. Hesap etkin değilse 403 `account-pending-deletion` döner. Oylar, harcamalar ve öğeler üye kimliğine bağlı olduğu için korunur; kimlik değişmez.
+- **Oturumlar (AC2, SES-02, SES-04):** Bağlamayla aynı transaction'da misafir üyenin bütün misafir oturumları kapanır (`rotated`) ve kullanıcı oturumu yenilenir. Eski oturum `rotated` olarak kapanır, yanıt yeni CSRF değerini taşır. Misafir çerezi silinir; CSRF çerezi yeni kullanıcı oturumuna bağlıdır. Denetim eylemi `trips.member.claim`, güvenlik olayı `guest.upgraded` (bilgi).
+- **Idempotency:** Kapsam kullanıcıdır. Saklanan gövdede CSRF değeri yoktur, bu yüzden düz saklanır. Aynı anahtarla tekrar, misafir çerezi artık olmasa da saklanan yanıtı döner ve o anki oturuma yeni CSRF değeri bağlar.
+- **Dönüş (GRP-03 AC4):** `guest_rejoin` kodu davet linki (`inviteToken`) ve katılırken verilen adresle istenir. Davet iptal edilmemiş ve süresi geçmemiş olmalı; kullanım hakkının dolu olması önemli değil. Adres bu planda etkin bir misafire ait değilse ya da davet geçersizse yanıt yine 202 ve aynı biçimdedir, ama challenge yazılmaz ve e-posta gitmez. Kod doğrulanınca adres doğrulanmış sayılır (`guest_email_verified_at`) ve bu tarayıcıya yeni misafir oturumu açılır. Tarayıcının önceki misafir oturumu `rotated` olarak kapanır. Kayıtlı kullanıcının tarayıcısında dönüş istenemez (422; CSRF çerezi kullanıcı oturumuna bağlı kalsın). Üye bu arada çıkarıldıysa kod tüketilir ve tek tip 400 `otp-invalid` döner. Denetim eylemi `identity.guest.rejoin`, güvenlik olayı `auth.guest.rejoined` (bilgi).
+- **İlk doğrulama:** Adres ilk kez doğrulandığında üyenin önceki bütün misafir oturumları kapanır (`security`). Böylece başkasının adresiyle katılıp oturumu elinde tutan biri, adresin gerçek sahibiyle aynı üyeliği paylaşamaz. Bedeli: telefonda katılıp laptopta dönen kişinin telefon oturumu bir kez kapanır, telefon da adresle döner. Sonraki doğrulamalar oturum kapatmaz (test).
+- **E-posta (AUT-03, MAIL-01):** Her amaç kendi şablonuyla gider (`login_code`, `guest_upgrade_code`, `guest_rejoin_code`). Şablonlarda plan adı ve üye bilgisi yok; bağlantı sabit origin'den.
+- **Ertelenen:** `allowMerge: true` (kayıt birleştirme) GRP-14 ile gelecek; o zamana kadar zaten üye durumunda 422 `unsupported_combination` (`/allowMerge`) döner ve kayıt değişmez. `guest_merge` ve `link_identity` amaçları da kendi dilimlerinde (GRP-14, ACC-02). Analitik `guest_upgraded` olayı rıza katmanıyla gelecek.
+- Testler: `apps/api/test/guest-upgrade.int.test.ts` (3), `packages/db/test/migrations.int.test.ts` (1 yeni test, yetki envanteri ve bayrak tohumu), birim: şablonlar.
+
+**Varsayım (ACC-04):**
+
+- Beta kodunun yerine geçmesi için doğrulama, kodun istendiği misafir oturumundan yapılmalı. Spec "misafir çerezi ya da plan daveti" diyor; plan daveti (`tripInviteToken`, mobil) bu dilimde yok.
+- İlk e-posta doğrulamasında önceki misafir oturumlarının kapanması (yukarıda). Kullanıcı deneyimi bedeli bir kez yeniden giriş.
+- Aynı adresle birden çok etkin misafir varsa önce adresi doğrulanmış olan, sonra en son katılan seçilir.
+- Bağlamada misafir oturumları için ayrı bir iptal gerekçesi açılmadı; `rotated` kullanıldı (yerini kullanıcı oturumu aldı). Ayrım denetim kaydında (`trips.member.claim`).
+
+**Açık soru (ACC-04):**
+
+- Dönüş isteği, adres bu planda yoksa sessizce atlanıyor. Yanıt aynı olsa da kod üretilmediği için yanıt süresi biraz kısa olabilir. Ölçülmeli; fark anlamlıysa sahte iş eklenebilir.
+- Misafir adresi bağlamada silinir; hesap kendi doğrulanmış adresini kullanır. Misafirin verdiği adres hesabın adresinden farklıysa bu kayıt kaybolur. Saklama ve silme kuralı **[HUKUK-UZMAN]** ile DAT diliminde netleşmeli.
+- Yenilenen oturum çerezi yanıtla birlikte kaybolursa eski oturum iptal edildiği için tekrar 401 alır. Üyelik bağlı kalır, kişi yeniden giriş yapar. Kabul edilebilir mi, yoksa kısa bir geçiş penceresi mi gerekli? Öneri: pencere açmamak (SES-02).
 
 ### Açık soru
 

@@ -10,6 +10,8 @@ import { DATABASE } from './tokens.js';
 /** Kodda okunan bayraklar. Yeni anahtar burada ve migration tohumunda birlikte açılır. */
 export const SAFE_DEFAULTS = {
   'radar.anonymous.enabled': false,
+  // ACC-03 AC2, ACC-04: misafir hesap açarken beta kodu gerekmez. Okunamazsa beta kodu istenir.
+  'trips.guest_upgrade_bypasses_invite': false,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

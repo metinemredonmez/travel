@@ -1804,6 +1804,8 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 | `captcha.failed` / `captcha.replay` | Doğrulama hatası / ikinci kullanım | Uyarı / Yüksek | Replay her olay |
 | `invite.join.denied` | Geçersiz, iptal edilmiş, süresi ya da kullanımı dolmuş token ile katılım denemesi (gerekçe: `format` / `unavailable`; token ve hash yazılmaz). Dolu plan 409 alır, bu olayı yazmaz | Uyarı | Token denemesi artışı (tarama) |
 | `invite.joined` | Davetle katılım (misafir ya da kullanıcı; plan ve üye kimliği) | Bilgi | — |
+| `guest.upgraded` | Misafir üyelik hesaba bağlandı (ACC-04; plan ve üye kimliği) | Bilgi | — |
+| `auth.guest.rejoined` | Misafir başka cihazdan e-posta koduyla plana döndü (GRP-03 AC4; gerekçe `first_verification` / `verified`) | Bilgi | Aynı üyede kısa sürede çok sayıda dönüş |
 | `invite.created` / `invite.revoked` | Davet yaşam döngüsü | Bilgi | — |
 | `invite.preview.denied` | Geçersiz, iptal, süresi ya da kullanımı dolmuş token ile önizleme (gerekçe: `format` / `unavailable`; token ve hash yazılmaz) | Düşük | Token denemesi artışı (tarama) |
 | `guest.upgraded` | Misafir → hesap | Bilgi | — |

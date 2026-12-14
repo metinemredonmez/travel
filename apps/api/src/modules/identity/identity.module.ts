@@ -19,7 +19,8 @@ import { UserViews } from './users.js';
  * (identity → geo bağımlılığı yok, 40 §4.2). Radar'ın kayıtlı çıkış noktası portunu da süreç bileşimi
  * SavedOrigins.locate'e bağlar (radar → identity bağımlılığı yok). Grup planı üyeliği hesabın yalnız görünen adını
  * AccountNames'ten alır.
- * Davetle katılımda misafir oturumunu GuestSessions açar (GRP-03); trips modülü yalnız bu dar yüzü kullanır.
+ * Davetle katılımda misafir oturumunu GuestSessions açar (GRP-03). Misafiri hesaba bağlarken (ACC-04) trips modülü
+ * misafir çerezini Sessions.resolveGuest ile okur ve kullanıcı oturumunu Sessions.issue ile yeniler (SES-02).
  */
 @Global()
 @Module({
@@ -34,6 +35,6 @@ import { UserViews } from './users.js';
     AccountNames,
     { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
   ],
-  exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions],
+  exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions, Sessions],
 })
 export class IdentityPublicModule {}

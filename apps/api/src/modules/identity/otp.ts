@@ -5,14 +5,28 @@
 // worker tarafından gönderilir (40 §12.2): api e-posta göndermez, yanıt süresi gönderime bağlı değildir.
 // Doğrulama: challenge satırı kilitlenir; yanlış, süresi geçmiş ya da kullanılmış kod aynı yanıtı alır;
 // 5. yanlışta challenge yanar. Doğru kod atomik tüketilir, oturum yenilenir (SES-02).
-import { timingSafeEqual } from 'node:crypto';
+//
+// Amaçlar (AUT-03; 43-api §3 OTP amaçları). Kod yalnız istendiği amaçla kullanılır:
+// - `login`: giriş ya da yeni hesap (beta kodu).
+// - `guest_upgrade` (ACC-04): bu tarayıcıda misafir olan kişi hesap açar ya da hesabına girer. Challenge misafir
+//   çerezindeki üyeye bağlanır. Yeni hesapta beta kodu yerine misafir üyelik geçer (ACC-03 AC2; bayrak
+//   `trips.guest_upgrade_bypasses_invite`), yalnız doğrulama aynı misafir oturumundan yapılırsa. Üyelik bu uçta
+//   bağlanmaz: yanıt `claimableGuestMembership` döner, bağlama kullanıcı onayıyla ayrı uçtadır.
+// - `guest_rejoin` (GRP-03 AC4): misafir başka cihazdan davet linki ve katılırken verdiği adresle plana döner.
+//   Adres bu planda misafir değilse yanıt aynıdır ama kod üretilmez ve e-posta gitmez (varlık sızmaz). Kod doğrulanınca
+//   adres doğrulanmış sayılır; İLK doğrulamada üyenin önceki bütün misafir oturumları kapanır: adres doğrulanmadan
+//   açılmış bir oturum (başkasının adresiyle katılan biri) doğrulanmış kişinin üyeliğini paylaşamaz (Varsayım,
+//   43-api ACC-04 notu).
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
-import { sql } from 'kysely';
+import { sql, type Transaction } from 'kysely';
+import { ANONYMOUS, type Principal } from '../../platform/access.js';
 import { AuditRecorder } from '../../platform/audit.js';
 import type { ApiConfig } from '../../platform/config.js';
-import type { Db } from '../../platform/database.js';
+import type { Database, Db } from '../../platform/database.js';
+import { FeatureFlags } from '../../platform/feature-flags.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
 import { normalizeIp } from '../../platform/request-context.js';
@@ -22,12 +36,20 @@ import { uuidv7 } from '../../platform/uuidv7.js';
 import { betaCodeHmac, identityHmac, newOtpCode, otpCodeHmac, PEPPER_VERSION } from './credentials.js';
 import { EmailOutbox } from '../notifications/index.js';
 import { normalizeEmail } from './email.js';
-import { Sessions } from './sessions.js';
+import { GuestSessions } from './guest-sessions.js';
+import { type IssuedSession, Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
 const VALID_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const RESEND_AFTER_SEC = 60;
+type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin';
+const SUPPORTED: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin']);
+
+/** Davet token'ının hash'i; tanım trips/invite-token.ts ile aynıdır (token metninin SHA-256'sı). */
+function inviteTokenHash(token: string): Buffer {
+  return createHash('sha256').update(token, 'utf8').digest();
+}
 
 function unsupported(pointer: string, detail: string): ProblemException {
   const error: FieldError = { pointer, code: 'unsupported_combination', detail };
@@ -37,7 +59,8 @@ function unsupported(pointer: string, detail: string): ProblemException {
 type VerifyOutcome =
   | { kind: 'invalid' }
   | { kind: 'wrong'; locked: boolean; emailHmac: Buffer }
-  | { kind: 'ok'; userId: string; isNew: boolean; session: Awaited<ReturnType<Sessions['issue']>> };
+  | { kind: 'ok'; userId: string; isNew: boolean; session: IssuedSession }
+  | { kind: 'guest'; tripId: string; memberId: string; firstVerification: boolean; session: IssuedSession };
 
 @Injectable()
 export class OtpLogin {
@@ -47,22 +70,50 @@ export class OtpLogin {
     private readonly limiter: RateLimiter,
     private readonly emails: EmailOutbox,
     private readonly sessions: Sessions,
+    private readonly guests: GuestSessions,
     private readonly users: UserViews,
     private readonly security: SecurityEvents,
     private readonly audit: AuditRecorder,
+    private readonly flags: FeatureFlags,
   ) {}
 
   async request(input: Schemas['OtpRequestInput'], req: Request): Promise<Schemas['OtpChallenge']> {
-    // Misafir amaçları misafir akışıyla gelir; o zamana kadar açıkça reddedilir.
-    if (input.purpose !== 'login') throw unsupported('/purpose', 'Bu sürümde yalnız giriş (login) desteklenir.');
+    // Birleştirme ve OIDC bağlama kendi dilimlerinde (GRP-14, ACC-02); o zamana kadar açıkça reddedilir.
+    if (!SUPPORTED.has(input.purpose)) throw unsupported('/purpose', 'Bu kod amacı bu sürümde desteklenmiyor.');
+    const purpose = input.purpose as CodePurpose;
+    const p = req.principal;
+    if (purpose !== 'guest_rejoin' && input.inviteToken !== undefined) {
+      throw unsupported('/inviteToken', 'Davet linki yalnız plana dönüş kodunda (guest_rejoin) gönderilir.');
+    }
+    if (purpose === 'guest_upgrade' && p.kind !== 'guest') {
+      throw unsupported('/purpose', 'Hesaba yükseltme için bu tarayıcıda plana misafir olarak katılmış olmalısınız.');
+    }
+    if (purpose === 'guest_rejoin') {
+      if (p.kind === 'user') throw unsupported('/purpose', 'Hesabınızla giriş yaptınız; plana hesabınızla katılın.');
+      if (input.inviteToken === undefined) {
+        throw new ProblemException(
+          Problems.validationFailed([{ pointer: '/inviteToken', code: 'required', detail: 'Plana dönüş için davet linki gerekli.' }]),
+        );
+      }
+    }
     const email = normalizeEmail(input.email);
     if (email === undefined) {
       throw new ProblemException(Problems.validationFailed([{ pointer: '/email', code: 'format', detail: 'Geçerli bir e-posta adresi girin.' }]));
     }
     // ACC-01 AC2: e-posta başına saatte 5 (IP boyutu guard'da). `captchaToken` sağlayıcı seçilene kadar sınırı aşmaz.
     await this.limiter.enforce('auth-otp-email', `email:${email}`, { kind: 'anonymous' });
+    const challenge: Schemas['OtpChallenge'] = { challengeId: uuidv7(), expiresInSec: VALID_MINUTES * 60, resendAfterSec: RESEND_AFTER_SEC, codeLength: 6 };
 
-    const id = uuidv7();
+    let memberId: string | null = p.kind === 'guest' && purpose === 'guest_upgrade' ? p.memberId : null;
+    if (purpose === 'guest_rejoin') {
+      const { rows } = await sql<{ id: string | null }>`
+        SELECT trips.find_rejoin_guest(${inviteTokenHash(input.inviteToken as string)}, ${email}) AS id`.execute(this.db);
+      memberId = rows[0]?.id ?? null;
+      // ACC-01 AC4 ile aynı ilke: davet geçersizse ya da adres bu planda misafir değilse yanıt değişmez.
+      if (memberId === null) return challenge;
+    }
+
+    const id = challenge.challengeId;
     const code = newOtpCode();
     const ip = normalizeIp(req.socket.remoteAddress);
     await this.db.transaction().execute(async (trx) => {
@@ -71,35 +122,39 @@ export class OtpLogin {
         .values({
           id,
           email_normalized: email,
-          purpose: 'login',
+          purpose,
           code_hmac: otpCodeHmac(this.config.identityPepper, id, code),
           pepper_version: PEPPER_VERSION,
-          trip_member_id: null,
+          trip_member_id: memberId,
           // Süre veritabanı saatinden: uygulama ve DB saat farkı kısıtı bozmasın.
           expires_at: sql<Date>`now() + make_interval(mins => ${VALID_MINUTES})`,
           consumed_at: null,
           request_ip_hmac: ip === undefined ? null : identityHmac(this.config.identityPepper, 'ip:v1', ip),
         })
         .execute();
-      await this.emails.enqueueLoginCode(trx, { to: email, code, validMinutes: VALID_MINUTES, challengeId: id });
+      await this.emails.enqueueLoginCode(trx, { to: email, purpose, code, validMinutes: VALID_MINUTES, challengeId: id });
     });
-    return { challengeId: id, expiresInSec: VALID_MINUTES * 60, resendAfterSec: RESEND_AFTER_SEC, codeLength: 6 };
+    return challenge;
   }
 
   async verify(input: Schemas['OtpVerifyInput'], req: Request, res: Response): Promise<Schemas['AuthResult']> {
     if (input.client !== 'web') throw unsupported('/client', 'Mobil giriş bu sürümde desteklenmiyor.');
     if (input.tripInviteToken !== undefined) throw unsupported('/tripInviteToken', 'Davetle hesap açma bu sürümde desteklenmiyor.');
-    const previous = req.principal.kind === 'user' ? req.principal.sessionId : undefined;
+    const p = req.principal;
+    const previous = p.kind === 'user' ? p.sessionId : undefined;
+    // Tarayıcıdaki misafir oturumu. İki çerez birlikte gelirse kullanıcı kazanır; misafir çerezi yine okunur (ACC-04).
+    const guest: Principal = p.kind === 'guest' ? p : p.kind === 'user' ? await this.sessions.resolveGuest(req) : ANONYMOUS;
+    const guestBypass = guest.kind === 'guest' && (await this.flags.enabled('trips.guest_upgrade_bypasses_invite'));
 
     const outcome = await this.db.transaction().execute(async (trx): Promise<VerifyOutcome> => {
       const ch = await trx
         .selectFrom('identity.otp_challenge')
-        .select(['id', 'email_normalized', 'purpose', 'code_hmac', 'pepper_version', 'attempts', 'consumed_at'])
+        .select(['id', 'email_normalized', 'purpose', 'code_hmac', 'pepper_version', 'attempts', 'consumed_at', 'trip_member_id'])
         .select(sql<boolean>`expires_at > now()`.as('live'))
         .where('id', '=', input.challengeId)
         .forUpdate()
         .executeTakeFirst();
-      if (!ch || ch.consumed_at !== null || !ch.live || ch.attempts >= MAX_ATTEMPTS || ch.purpose !== 'login') {
+      if (!ch || ch.consumed_at !== null || !ch.live || ch.attempts >= MAX_ATTEMPTS || !SUPPORTED.has(ch.purpose)) {
         return { kind: 'invalid' };
       }
       if (ch.pepper_version !== PEPPER_VERSION) return { kind: 'invalid' };
@@ -109,6 +164,11 @@ export class OtpLogin {
         await trx.updateTable('identity.otp_challenge').set({ attempts }).where('id', '=', ch.id).execute();
         return { kind: 'wrong', locked: attempts >= MAX_ATTEMPTS, emailHmac: identityHmac(this.config.identityPepper, 'email:v1', ch.email_normalized) };
       }
+      // Kayıtlı kullanıcının tarayıcısına misafir çerezi yazılmaz (CSRF kullanıcı oturumuna bağlı kalır). Hata
+      // transaction'ı geri alır: kod tüketilmez, çıkış yapıp aynı kodla tekrar denenebilir.
+      if (ch.purpose === 'guest_rejoin' && p.kind === 'user') {
+        throw unsupported('/challengeId', 'Hesabınızla giriş yaptınız; plana hesabınızla katılın.');
+      }
       // AUT-03: tüketim koşullu; aynı kodla eşzamanlı ikinci istek 0 satır görür.
       const consumed = await trx
         .updateTable('identity.otp_challenge')
@@ -117,6 +177,8 @@ export class OtpLogin {
         .where('consumed_at', 'is', null)
         .executeTakeFirst();
       if (consumed.numUpdatedRows !== 1n) return { kind: 'invalid' };
+
+      if (ch.purpose === 'guest_rejoin') return this.rejoin(trx, ch.trip_member_id, ch.email_normalized, guest);
 
       let user = await trx
         .selectFrom('identity.app_user')
@@ -128,17 +190,24 @@ export class OtpLogin {
         // ACC-03: kapalı betada yeni hesap yalnız geçerli davet koduyla. Kod yok, bilinmiyor, süresi geçmiş ya da
         // dolmuşsa aynı yanıt (kod durumu sızdırılmaz). Hata transaction'ı geri alır: challenge tüketilmemiş kalır,
         // kullanıcı aynı kodla davet kodunu ekleyerek tekrar deneyebilir.
-        if (input.betaInviteCode === undefined) throw new ProblemException(Problems.betaInviteRequired());
-        const invite = await trx
-          .updateTable('identity.beta_invite')
-          .set({ use_count: sql<number>`use_count + 1` })
-          .where('code_hmac', '=', betaCodeHmac(this.config.identityPepper, input.betaInviteCode))
-          .where('revoked_at', 'is', null)
-          .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', sql<Date>`now()`)]))
-          .where('use_count', '<', sql<number>`max_uses`)
-          .returning('id')
-          .executeTakeFirst();
-        if (!invite) throw new ProblemException(Problems.betaInviteRequired());
+        // ACC-03 AC2 / ACC-04: misafir yükseltmesinde beta kodu yerine misafir üyelik geçer; challenge'ın bağlandığı
+        // üye bu tarayıcının etkin misafir oturumu olmalı. Beta kodu verilmiş olsa da tüketilmez.
+        const viaGuest = ch.purpose === 'guest_upgrade' && guestBypass && guest.kind === 'guest' && guest.memberId === ch.trip_member_id;
+        let inviteId: string | null = null;
+        if (!viaGuest) {
+          if (input.betaInviteCode === undefined) throw new ProblemException(Problems.betaInviteRequired());
+          const invite = await trx
+            .updateTable('identity.beta_invite')
+            .set({ use_count: sql<number>`use_count + 1` })
+            .where('code_hmac', '=', betaCodeHmac(this.config.identityPepper, input.betaInviteCode))
+            .where('revoked_at', 'is', null)
+            .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', sql<Date>`now()`)]))
+            .where('use_count', '<', sql<number>`max_uses`)
+            .returning('id')
+            .executeTakeFirst();
+          if (!invite) throw new ProblemException(Problems.betaInviteRequired());
+          inviteId = invite.id;
+        }
         user = await trx
           .insertInto('identity.app_user')
           .values({
@@ -146,14 +215,16 @@ export class OtpLogin {
             email_verified_at: sql<Date>`now()`,
             display_name: null,
             status: 'active',
-            signup_via: 'beta_invite',
+            signup_via: viaGuest ? 'guest_upgrade' : 'beta_invite',
             deletion_requested_at: null,
             deletion_effective_at: null,
             last_login_at: sql<Date>`now()`,
           })
           .returning(['id', 'status'])
           .executeTakeFirstOrThrow();
-        await trx.insertInto('identity.beta_invite_redemption').values({ beta_invite_id: invite.id, user_id: user.id }).execute();
+        if (inviteId !== null) {
+          await trx.insertInto('identity.beta_invite_redemption').values({ beta_invite_id: inviteId, user_id: user.id }).execute();
+        }
         // ACC-06: giriş ekranında gösterilen aydınlatma metni sürümü kaydedilir ([HUKUK-UZMAN]: "gösterildi" kaydının
         // yeterliliği ve metin içeriği).
         await trx
@@ -175,7 +246,7 @@ export class OtpLogin {
           action: 'identity.user.create',
           object: { type: 'user', id: user.id },
           outcome: 'success',
-          after: { signupVia: 'beta_invite', betaInviteId: invite.id },
+          after: viaGuest ? { signupVia: 'guest_upgrade', guestMemberId: ch.trip_member_id } : { signupVia: 'beta_invite', betaInviteId: inviteId },
         });
         isNew = true;
       } else {
@@ -191,7 +262,7 @@ export class OtpLogin {
       return { kind: 'ok', userId: user.id, isNew, session };
     });
 
-    if (outcome.kind !== 'ok') {
+    if (outcome.kind === 'invalid' || outcome.kind === 'wrong') {
       void this.security.emit({
         type: outcome.kind === 'wrong' && outcome.locked ? 'auth.otp.locked' : 'auth.otp.failed',
         severity: outcome.kind === 'wrong' && outcome.locked ? 'medium' : 'low',
@@ -201,6 +272,32 @@ export class OtpLogin {
         ...(outcome.kind === 'wrong' ? { subjectHmac: outcome.emailHmac } : {}),
       });
       throw new ProblemException(Problems.otpInvalid());
+    }
+
+    if (outcome.kind === 'guest') {
+      const csrfToken = this.guests.writeCookies(res, outcome.session);
+      void this.security.emit({
+        type: 'auth.guest.rejoined',
+        severity: 'info',
+        decision: 'allow',
+        reasonCode: outcome.firstVerification ? 'first_verification' : 'verified',
+        actor: { kind: 'guest', id: outcome.memberId },
+        details: { tripId: outcome.tripId },
+      });
+      return {
+        session: {
+          type: 'guest',
+          idleExpiresAt: outcome.session.idleExpiresAt.toISOString(),
+          absoluteExpiresAt: outcome.session.absoluteExpiresAt.toISOString(),
+          authenticatedAt: outcome.session.createdAt.toISOString(),
+        },
+        user: null,
+        guestMembership: { tripId: outcome.tripId, memberId: outcome.memberId },
+        isNewUser: false,
+        claimableGuestMembership: null,
+        tokens: null,
+        csrfToken,
+      };
     }
 
     const csrfToken = this.sessions.writeCookies(res, outcome.session);
@@ -222,9 +319,35 @@ export class OtpLogin {
       user: user ?? null,
       guestMembership: null,
       isNewUser: outcome.isNew,
-      claimableGuestMembership: null,
+      // Misafir oturumu sürer; bağlama kullanıcı onayıyla `POST /v1/me/guest-memberships/claim` ile (ACC-04).
+      claimableGuestMembership: guest.kind === 'guest' ? { tripId: guest.tripId, memberId: guest.memberId } : null,
       tokens: null,
       csrfToken,
     };
+  }
+
+  /**
+   * GRP-03 AC4: adres misafir üyede hâlâ kayıtlı ve üyelik etkinse doğrulanmış sayılır ve bu tarayıcıya yeni misafir
+   * oturumu açılır. İlk doğrulamada üyenin önceki oturumları kapanır; tarayıcının eski misafir oturumu yerini yenisine
+   * bırakır. Üyelik artık etkin değilse kod tüketilmiş olarak aynı geçersiz yanıt döner.
+   */
+  private async rejoin(trx: Transaction<Database>, memberId: string | null, email: string, browserGuest: Principal): Promise<VerifyOutcome> {
+    if (memberId === null) return { kind: 'invalid' };
+    const { rows } = await sql<{ trip_id: string; first_verification: boolean }>`
+      SELECT trip_id, first_verification FROM trips.confirm_guest_email(${memberId}::uuid, ${email})`.execute(trx);
+    const confirmed = rows[0];
+    if (!confirmed) return { kind: 'invalid' };
+    if (confirmed.first_verification) await this.guests.revokeAllForMember(memberId, 'security', trx);
+    if (browserGuest.kind === 'guest') await this.guests.revoke(browserGuest.sessionId, 'rotated', trx);
+    const session = await this.guests.issue(trx, confirmed.trip_id, memberId);
+    await this.audit.record(trx, {
+      actor: { kind: 'guest', id: memberId, roles: ['guest'] },
+      action: 'identity.guest.rejoin',
+      object: { type: 'trip_member', id: memberId },
+      tripId: confirmed.trip_id,
+      outcome: 'success',
+      after: { firstVerification: confirmed.first_verification },
+    });
+    return { kind: 'guest', tripId: confirmed.trip_id, memberId, firstVerification: confirmed.first_verification, session };
   }
 }

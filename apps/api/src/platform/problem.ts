@@ -40,6 +40,24 @@ export const Problems = {
     detail: 'Bu davet geçerli değil; organizatörden yeni link isteyin.',
   }),
   /** 409: tarayıcıda başka plana bağlı misafir oturumu var (GRP-03); `replaceGuestSession=true` ile değiştirilir. */
+  alreadyMember: (): ProblemInit => ({
+    status: 409,
+    code: 'already-member',
+    title: 'Hesabınız bu planda zaten üye',
+    detail: 'Misafir kaydı hesabınıza bağlanmadı; plana hesabınızla devam edin.',
+  }),
+  guestAlreadyClaimed: (): ProblemInit => ({
+    status: 409,
+    code: 'guest-already-claimed',
+    title: 'Misafir kaydı zaten bir hesaba bağlı',
+    detail: 'Bu kaydı bağlayan hesapla giriş yapın.',
+  }),
+  accountPendingDeletion: (): ProblemInit => ({
+    status: 403,
+    code: 'account-pending-deletion',
+    title: 'Hesap silinmek üzere',
+    detail: 'Bu işlem için önce hesap silmeyi geri alın.',
+  }),
   guestSessionConflict: (): ProblemInit => ({
     status: 409,
     code: 'guest-session-conflict',

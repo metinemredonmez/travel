@@ -2040,6 +2040,13 @@ Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **öneri
   - Katılımda üye satırı (`joined_via_invite_id`, misafirde `guest_email_normalized`) eklenir; `use_count`, `active_member_count` ve plan `version` birer artar.
   - `trips.guest_member_is_active(trip_id, member_id)` misafir oturumunun her istekteki üyelik denetimidir.
   - Testler: `packages/db/test/migrations.int.test.ts` ("katılım (GRP-03)": eşzamanlı son hak, dolu plan, geçersiz davetler, bağlam kuralları), `apps/api/test/trip-join.int.test.ts` (10).
+- **Uygulandı (ACC-04, migration 0017, 14.12.2026): hesaba yükseltme ve e-postayla dönüş.** Üç dar `SECURITY DEFINER` fonksiyon; `app_api` üye satırını doğrudan güncelleyemez.
+  - `trips.claim_guest_member(member_id)`: aktör `app.actor_kind = 'user'` ve `app.user_id`'den okunur, başka bağlamda reddedilir. Hesap `active` değilse `account_inactive` döner. Plan, sonra üye satırı `FOR UPDATE` ile kilitlenir (katılımla aynı sıra). Rol `guest` değilse `already_claimed`, hesap planda zaten etkin üyeyse `already_member` (mevcut üyelik), üye çıkarılmış ya da plan silinmişse `unavailable` döner. Aksi hâlde satır hesaba bağlanır: `user_id`, `role = 'member'`, misafir e-postası ve doğrulama zamanı `NULL` (`trip_member_guest_email_ck`), üye ve plan `version` birer artar. Üye kimliği değişmez; ona bağlı oy, harcama ve öğeler korunur. Kayıt birleştirme (§10.4) GRP-14'te.
+  - `trips.find_rejoin_guest(token_hash, email)`: iptal edilmemiş ve süresi geçmemiş davetin planında, adresi eşleşen etkin misafir üyeyi döner (kullanım hakkı önemli değil). Birden çoksa önce adresi doğrulanmış, sonra en son katılan.
+  - `trips.confirm_guest_email(member_id, email)`: üye satırını kilitler; etkin misafir ve adres eşleşiyorsa `guest_email_verified_at`'i ilk seferde yazar ve `first_verification` döner. Uygulama ilk doğrulamada üyenin önceki misafir oturumlarını kapatır (`revoke_reason = 'security'`; 43-api ACC-04 notu).
+  - `otp_challenge.trip_member_id`: `guest_upgrade`'de misafir çerezindeki üye, `guest_rejoin`'de bulunan üye. Dönüşte üye bulunamazsa challenge yazılmaz.
+  - Bayrak tohumu: `platform.feature_flag` `trips.guest_upgrade_bypasses_invite = true` (ADM-09 AC1, ACC-03 AC2).
+  - Testler: `packages/db/test/migrations.int.test.ts` ("hesaba yükseltme (ACC-04)": eşzamanlı iki hesap, zaten üye, hesap durumu, dönüş ve doğrulama), `apps/api/test/guest-upgrade.int.test.ts` (3).
 
 ##### `trips.poll` (PRD: Poll)
 

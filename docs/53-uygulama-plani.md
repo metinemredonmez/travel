@@ -27,9 +27,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Radar | Arama girdisi ve kayıt (RAD-A), plan üretimi (RAD-B), "Nasıl sıralıyoruz?" ve gevşetme (RAD-08, RAD-09), plan ayrıntısı (PLC-05) | `46cc9dd` … `5bbcd83` |
 | Grup | Durum makinesi, yetki politikası, plan oluşturma, liste, düzenleme, durum geçişi (GRP-C, GRP-01) | `9a3523b` |
 | Grup | Davet linki: üretme, listeleme, iptal, önizleme, tek tip 404 (GRP-02) | `0e1d54c` |
-| Grup | Davete katılım, plana bağlı misafir oturumu, misafir yalıtımı (GRP-03) | bu commit |
+| Grup | Davete katılım, plana bağlı misafir oturumu, misafir yalıtımı (GRP-03) | `adb7956` |
+| Kimlik | Misafiri hesaba yükseltme, başka cihazdan e-postayla plana dönüş (ACC-04, GRP-03 AC4) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 126, API entegrasyon 145, veritabanı entegrasyon 36, veritabanı birim 7, web 6. Hepsi geçti.
+Test sayıları (14.12.2026, yerel): API birim 127, API entegrasyon 148, veritabanı entegrasyon 37, veritabanı birim 7, web 6. Hepsi geçti.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -64,9 +65,9 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | --- | --- | --- | --- | --- |
 | 1 | GRP-02 | Davet linki: token, süre, kullanım sınırı, iptal, tek tip 404 — **bitti (14.12.2026)** | M | AUT-03, TOK, AZ-04, RES-01 |
 | 2 | GRP-03 | Misafir katılımı ve plana bağlı oturum — **bitti (14.12.2026)**; başka cihazdan e-postayla dönüş ACC-04'e taşındı | L | SES-01, AUT-03, AZ-02 |
-| 3 | ACC-04 | Misafiri hesaba yükseltme ve başka cihazdan e-postayla misafir dönüşü (OTP `guest_rejoin`, GRP-03 AC4) | M | SES-04, AZ-01, AUT-03 |
+| 3 | ACC-04 | Misafiri hesaba yükseltme ve başka cihazdan e-postayla misafir dönüşü (OTP `guest_rejoin`, GRP-03 AC4) — **bitti (14.12.2026)**; kayıt birleştirme (`allowMerge`) GRP-14'te | M | SES-04, AZ-01, AUT-03 |
 | 4 | GRP-04 | RSVP | S | AZ-01, BUS-02 |
-| 5 | GRP-14 | Rol ve üyelik yönetimi, sahiplik devri, misafir birleştirme | L | AZ-01, AZ-05, BUS-01 |
+| 5 | GRP-14 | Rol ve üyelik yönetimi, sahiplik devri, misafir birleştirme (claim `allowMerge`, OTP `guest_merge` dahil) | L | AZ-01, AZ-05, BUS-01 |
 | 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi) | XL | AZ-02, DAT, RES-01 |
 | 7 | GRP-06 | Tarih oylaması | M | BUS-02, AZ-01 |
 | 8 | GRP-07 | Plan ve yer oylaması | M | BUS-02, AZ-01 |

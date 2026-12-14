@@ -306,6 +306,10 @@ const APP_API_PRIVILEGES = [
   // Katılım (GRP-03): davet, sayaçlar ve üye satırı yalnız dar fonksiyonla; misafir oturumu üyeliği fonksiyonla denetler.
   'function:trips.guest_member_is_active(uuid,uuid):EXECUTE',
   'function:trips.join_trip(bytea,uuid,text,text):EXECUTE',
+  // Hesaba yükseltme ve e-postayla dönüş (ACC-04): misafir satırı yalnız dar fonksiyonlarla bağlanır ve doğrulanır.
+  'function:trips.claim_guest_member(uuid):EXECUTE',
+  'function:trips.confirm_guest_email(uuid,text):EXECUTE',
+  'function:trips.find_rejoin_guest(bytea,text):EXECUTE',
   // Davet (GRP-02): hash ve amaç okunamaz; önizleme yalnız dar fonksiyonla; yalnız iptal sütunları güncellenir.
   'function:trips.invite_preview(bytea):EXECUTE',
   'trips.trip_invite(created_at):SELECT',
@@ -1459,6 +1463,7 @@ test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız oku
 
   assert.deepEqual(await query(apiUrl, 'SELECT key, enabled, version FROM platform.feature_flag ORDER BY key'), [
     { key: 'radar.anonymous.enabled', enabled: true, version: 1 },
+    { key: 'trips.guest_upgrade_bypasses_invite', enabled: true, version: 1 },
   ]);
   await assert.rejects(query(apiUrl, 'UPDATE platform.feature_flag SET enabled = false'), /permission denied/);
   await assert.rejects(query(workerUrl, 'SELECT * FROM platform.feature_flag'), /permission denied/);
@@ -2430,4 +2435,121 @@ test('uygulanmış migration değişirse çalıştırıcı durur', async () => {
   } finally {
     await client.end();
   }
+});
+
+interface ClaimRow {
+  outcome: string;
+  trip_id: string | null;
+  member_id: string | null;
+  member_role: string | null;
+}
+const claimSql = 'SELECT outcome, trip_id, member_id, member_role FROM trips.claim_guest_member($1)';
+
+test('hesaba yükseltme (ACC-04): misafir kaydı tek hesaba bağlanır; zaten üye; hesap durumu; e-postayla dönüş ve doğrulama', async () => {
+  const org = await newUser('claim-org');
+  const mert = await newUser('claim-mert');
+  const other = await newUser('claim-other');
+  const { trip, member } = await ownerTrip(org, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${member}', now() + interval '1 day', 1)`,
+  );
+  const guest = randomUUID();
+  await asJoiner('anonymous', null, (c) => c.query(joinSql, [inviteHash(token), guest, 'Mert', 'mert@example.test']));
+  const [flag] = await query<{ enabled: boolean }>(
+    apiUrl,
+    `SELECT enabled FROM platform.feature_flag WHERE key = 'trips.guest_upgrade_bypasses_invite'`,
+  );
+  assert.equal(flag?.enabled, true, 'bayrak tohumu (ACC-03 AC2)');
+
+  // Dönüş (GRP-03 AC4): davet ve adresle bulunur; kullanım hakkı dolu davet dönüşü engellemez.
+  const find = (t: string, email: string) =>
+    query<{ id: string | null }>(apiUrl, `SELECT trips.find_rejoin_guest(${hexBytes(inviteHash(t))}, '${email}') AS id`).then(
+      (r) => r[0]?.id ?? null,
+    );
+  assert.equal(await find(token, 'mert@example.test'), guest);
+  assert.equal(await find(token, 'baska@example.test'), null);
+  assert.equal(await find(randomUUID(), 'mert@example.test'), null);
+
+  // Adres doğrulaması: ilk seferde `first_verification`; adres ya da üye uymazsa satır yok.
+  const confirm = (m: string, email: string) =>
+    query<{ trip_id: string; first_verification: boolean }>(
+      apiUrl,
+      `SELECT trip_id, first_verification FROM trips.confirm_guest_email('${m}', '${email}')`,
+    );
+  assert.deepEqual(await confirm(guest, 'baska@example.test'), []);
+  assert.deepEqual(await confirm(guest, 'mert@example.test'), [{ trip_id: trip, first_verification: true }]);
+  assert.deepEqual(await confirm(guest, 'mert@example.test'), [{ trip_id: trip, first_verification: false }]);
+  assert.deepEqual(await confirm(member, 'mert@example.test'), [], 'hesaplı üye misafir değil');
+  // Aynı adresle sonradan katılan ikinci misafir: doğrulanmış kayıt öne geçer.
+  const twin = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, display_name, role, guest_email_normalized)
+     VALUES ('${twin}', '${trip}', 'Mert İki', 'guest', 'mert@example.test')`,
+  );
+  assert.equal(await find(token, 'mert@example.test'), guest);
+
+  // Bağlam kuralları: yalnız kullanıcı; worker çağıramaz.
+  await assert.rejects(asJoiner('anonymous', null, (c) => c.query(claimSql, [guest])), /bağlama yalnız kullanıcı bağlamında/);
+  await assert.rejects(asJoiner('guest', null, (c) => c.query(claimSql, [guest])), /bağlama yalnız kullanıcı bağlamında/);
+  await assert.rejects(asJoiner('user', null, (c) => c.query(claimSql, [guest])), /bağlama bağlamı geçersiz/);
+  await assert.rejects(query(workerUrl, 'SELECT * FROM trips.claim_guest_member(uuidv7())'), /permission denied/);
+
+  // Eşzamanlı iki hesap aynı misafir kaydını ister: biri bağlar, diğeri `already_claimed` görür (BUS-02).
+  const [before] = await query<{ version: number }>(migratorUrl, `SELECT version FROM trips.trip WHERE id = '${trip}'`);
+  const first = new pg.Client({ connectionString: apiUrl });
+  const second = new pg.Client({ connectionString: apiUrl });
+  await first.connect();
+  await second.connect();
+  try {
+    for (const [c, u] of [[first, mert], [second, other]] as const) {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', $1, true)", [u]);
+    }
+    const a = await first.query<ClaimRow>(claimSql, [guest]);
+    const pending = second.query<ClaimRow>(claimSql, [guest]);
+    await first.query('COMMIT');
+    const b = await pending;
+    await second.query('COMMIT');
+    assert.deepEqual(a.rows[0], { outcome: 'linked', trip_id: trip, member_id: guest, member_role: 'member' });
+    assert.deepEqual(b.rows[0], { outcome: 'already_claimed', trip_id: trip, member_id: null, member_role: null });
+  } finally {
+    await first.end();
+    await second.end();
+  }
+  const [linked] = await query<{ role: string; user_id: string; email: string | null; verified: Date | null; version: number }>(
+    migratorUrl,
+    `SELECT m.role, m.user_id, m.guest_email_normalized AS email, m.guest_email_verified_at AS verified, t.version
+       FROM trips.trip_member m JOIN trips.trip t ON t.id = m.trip_id WHERE m.id = '${guest}'`,
+  );
+  assert.deepEqual(linked, { role: 'member', user_id: mert, email: null, verified: null, version: (before?.version ?? 0) + 1 });
+  assert.equal(await find(token, 'mert@example.test'), twin, 'bağlanan kayıt artık misafir değil');
+
+  // Hesap planda zaten üyeyse ikinci kayıt bağlanmaz; mevcut üyelik döner (birleştirme GRP-14).
+  const again = await asJoiner('user', mert, (c) => c.query<ClaimRow>(claimSql, [twin]));
+  assert.deepEqual(again.rows[0], { outcome: 'already_member', trip_id: trip, member_id: guest, member_role: 'member' });
+  const o = await asJoiner('user', org, (c) => c.query<ClaimRow>(claimSql, [twin]));
+  assert.deepEqual(o.rows[0], { outcome: 'already_member', trip_id: trip, member_id: member, member_role: 'organizer' });
+  // Etkin olmayan hesap bağlayamaz.
+  await query(migratorUrl, `UPDATE identity.app_user SET status = 'suspended' WHERE id = '${other}'`);
+  const inactive = await asJoiner('user', other, (c) => c.query<ClaimRow>(claimSql, [twin]));
+  assert.deepEqual(inactive.rows[0], { outcome: 'account_inactive', trip_id: null, member_id: null, member_role: null });
+  await query(migratorUrl, `UPDATE identity.app_user SET status = 'active' WHERE id = '${other}'`);
+
+  // İptal edilen davetle dönüş yok; çıkarılan ya da olmayan üye bağlanmaz.
+  await query(
+    migratorUrl,
+    `UPDATE trips.trip_invite SET revoked_at = now(), revoked_by_member_id = '${member}' WHERE trip_id = '${trip}'`,
+  );
+  assert.equal(await find(token, 'mert@example.test'), null);
+  await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${twin}'`);
+  for (const m of [twin, randomUUID()]) {
+    const r = await asJoiner('user', other, (c) => c.query<ClaimRow>(claimSql, [m]));
+    assert.deepEqual(r.rows[0], { outcome: 'unavailable', trip_id: null, member_id: null, member_role: null }, m);
+  }
+  assert.deepEqual(await confirm(twin, 'mert@example.test'), [], 'çıkarılan misafir doğrulanmaz');
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
 });

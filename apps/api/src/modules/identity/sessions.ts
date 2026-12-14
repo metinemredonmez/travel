@@ -162,6 +162,13 @@ export class Sessions implements PrincipalResolver {
     return csrf;
   }
 
+  /** CSRF çerezini mevcut kullanıcı oturumuna yeniden bağlar (ör. idempotent tekrar; çerez kaybolmuş olabilir). */
+  writeCsrf(res: Response, sessionId: string, maxAgeSeconds = 7 * 24 * 3600): string {
+    const csrf = issueCsrfToken(this.config.csrfKey, sessionId);
+    appendCookie(res, CSRF_COOKIE, csrf, { httpOnly: false, sameSite: 'Strict', maxAgeSeconds });
+    return csrf;
+  }
+
   /** `keepCsrf`: tarayıcıda geçerli misafir oturumu kalıyorsa CSRF çerezi silinmez, ona bağlanarak yeniden yazılır. */
   clearCookies(res: Response, keepCsrf = false): void {
     clearCookie(res, SESSION_COOKIE, { httpOnly: true, sameSite: 'Lax' });

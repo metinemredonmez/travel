@@ -139,6 +139,23 @@ test('giriş kodu şablonu: kod ve sabit origin; geçersiz veri işlenmez', () =
   assert.throws(() => renderEmail('login_code', '9', {}, {}, { appPublicOrigin: 'x' }), /template_unknown/);
 });
 
+test('misafir kod şablonları (ACC-04, GRP-03 AC4): amaca göre başlık; plan ve üye bilgisi yok; geçersiz veri işlenmez', () => {
+  const ctx = { appPublicOrigin: 'https://ornek.app' };
+  const upgrade = renderEmail('guest_upgrade_code', '1', { validMinutes: 10 }, { code: '042913' }, ctx);
+  assert.equal(upgrade.subject, 'Hesap kodunuz');
+  assert.match(upgrade.text, /Hesap açma ve giriş kodunuz: 042913/);
+  const rejoin = renderEmail('guest_rejoin_code', '1', { validMinutes: 10 }, { code: '042913' }, ctx);
+  assert.equal(rejoin.subject, 'Plana dönüş kodunuz');
+  assert.match(rejoin.text, /Plana dönüş kodunuz: 042913/);
+  for (const r of [upgrade, rejoin]) {
+    assert.match(r.text, /Giriş sayfası: https:\/\/ornek\.app\/giris/);
+    assert.doesNotMatch(r.text, /Giriş kodunuz:/, 'giriş koduyla karışmaz');
+  }
+  for (const code of ['guest_upgrade_code', 'guest_rejoin_code']) {
+    assert.throws(() => renderEmail(code, '1', { validMinutes: 10 }, { code: 'abc' }, ctx), /template_data_invalid/);
+  }
+});
+
 test('dosya taşıyıcısı: 0600 dosya, aynı kimlikle ikinci gönderim yeni dosya üretmez, başlık enjeksiyonu reddedilir', async () => {
   const dir = join(await mkdtemp(join(tmpdir(), 'travel-mt-')), 'mail');
   const t = new FileMailTransport({ transport: 'file', dir, from: 'travel <no-reply@travel.invalid>' });

@@ -11,9 +11,20 @@ import { EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { addressHmac, SECRET_PURPOSE, secretAad } from './address.js';
 
+/** Kodun amacı şablonu seçer (AUT-03): giriş, misafirin hesap açması, misafirin başka cihazdan plana dönmesi. */
+export type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin';
+
+const CODE_TEMPLATES: Record<CodePurpose, string> = {
+  login: 'login_code',
+  guest_upgrade: 'guest_upgrade_code',
+  guest_rejoin: 'guest_rejoin_code',
+};
+
 export interface LoginCodeEmail {
   /** Normalize edilmiş adres. */
   to: string;
+  /** Yoksa giriş kodu. */
+  purpose?: CodePurpose;
   code: string;
   validMinutes: number;
   /** Tekilleştirme: aynı challenge için ikinci satır oluşmaz. */
@@ -33,7 +44,7 @@ export class EmailOutbox {
 
   async enqueueLoginCode(trx: Transaction<Database>, mail: LoginCodeEmail): Promise<void> {
     const id = uuidv7();
-    const template = 'login_code';
+    const template = CODE_TEMPLATES[mail.purpose ?? 'login'];
     const sealed = this.key.seal(Buffer.from(JSON.stringify({ code: mail.code }), 'utf8'), secretAad(id, template));
     await trx
       .insertInto('notifications.email_outbox')

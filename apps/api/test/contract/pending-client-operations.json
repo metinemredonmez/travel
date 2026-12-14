@@ -38,7 +38,6 @@
   "POST /v1/auth/refresh",
   "POST /v1/devices",
   "POST /v1/me/export",
-  "POST /v1/me/guest-memberships/claim",
   "POST /v1/me/restore",
   "POST /v1/notifications/read",
   "POST /v1/radar/searches/{searchId}/plans/{planId}/shares",
