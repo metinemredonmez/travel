@@ -4251,7 +4251,7 @@ paths:
       operationId: listMembers
       tags: [Grup]
       summary: Üyeleri listele
-      description: "Görünen ad, rol, RSVP ve kısıt özeti (yalnız ilçe ve menzil). E-posta, kullanıcı kimliği, koordinat ve bütçe tutarı diğer üyelere dönmez (GRP-05 AC2, API-02)."
+      description: "Görünen ad, rol, RSVP ve kısıt özeti (yalnız ilçe ve menzil). E-posta, kullanıcı kimliği, koordinat ve bütçe tutarı diğer üyelere dönmez (GRP-05 AC2, API-02). Yalnız etkin üyeler; sıra rol (organizatör, ortak organizatör, üye, misafir), sonra katılım zamanı. Araç ve boş koltuk özeti (GRP-04 AC4) bu listeden hesaplanır."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:
@@ -4484,7 +4484,7 @@ paths:
       operationId: putMyRsvp
       tags: [Grup]
       summary: RSVP ver
-      description: "Geliyorum / Belki / Gelemiyorum; isteğe bağlı evcil hayvan ve araç koltuğu. Kişi başı maliyet tahmini yeniden hesaplanır (GRP-04)."
+      description: "Geliyorum / Belki / Gelemiyorum; isteğe bağlı evcil hayvan ve araç koltuğu (GRP-04). Yalnız kendi kaydına yazılır. Gövdede olmayan alan değişmez, `null` temizler; evcil hayvan sayısı 0 ise boyut saklanmaz. Değer değişmezse sürüm artmaz, tekrar yan etkisizdir. Plan sürümü değişmez. `carSeats`: sürücü dışında boş koltuk; `null` araçla gelmiyor. Güncel kişi başı maliyet okuma anında RSVP'den hesaplanır (GRP-09)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/CsrfHeader"

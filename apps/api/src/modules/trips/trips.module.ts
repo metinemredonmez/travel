@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
 import { CatalogPublicModule } from '../catalog/index.js';
+import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
 import { GuestClaims } from './guest-claims.js';
 import { GuestMembershipsController } from './guest-memberships.controller.js';
 import { InvitesController, TripInvitesController } from './invites.controller.js';
 import { TripInvites } from './invites.js';
 import { TripJoins } from './join.js';
+import { TripMembersController } from './members.controller.js';
+import { TripMembers } from './members.js';
 import { TripsController } from './trips.controller.js';
 import { Trips } from './trips.js';
 
@@ -15,11 +18,12 @@ import { Trips } from './trips.js';
  * politikası ve durum makinesi policy.ts'te; spec'in rol ve durum kapılarından beslenir. Davet linki (GRP-02)
  * invites.ts'te; davetle katılım ve misafir oturumu (GRP-03) join.ts'te, oturumu identity'nin GuestSessions'ı açar.
  * Misafir üyeliğini hesaba bağlama (ACC-04) guest-claims.ts'te; misafir çerezini ve kullanıcı oturumunu identity'nin
- * Sessions'ı okur ve yeniler.
+ * Sessions'ı okur ve yeniler. Üye listesi ve RSVP (GRP-04) members.ts'te; üyenin kendi çıkış hücresini geo'nun
+ * GeoOrigins'i yuvarlanmış noktaya çevirir.
  */
 @Module({
-  imports: [CatalogPublicModule, RadarPublicModule],
-  controllers: [TripsController, TripInvitesController, InvitesController, GuestMembershipsController],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims],
+  imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
+  controllers: [TripsController, TripInvitesController, InvitesController, GuestMembershipsController, TripMembersController],
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers],
 })
 export class TripsPublicModule {}

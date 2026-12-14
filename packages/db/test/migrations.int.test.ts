@@ -383,7 +383,13 @@ const APP_API_PRIVILEGES = [
   'trips.trip_member(role):INSERT',
   'trips.trip_member(rsvp):INSERT',
   'trips.trip_member(trip_id):INSERT',
+  'trips.trip_member(car_seats):UPDATE',
+  'trips.trip_member(pets_count):UPDATE',
+  'trips.trip_member(pets_size):UPDATE',
+  'trips.trip_member(rsvp):UPDATE',
+  'trips.trip_member(updated_at):UPDATE',
   'trips.trip_member(user_id):INSERT',
+  'trips.trip_member(version):UPDATE',
   'trips.trip_member:SELECT',
   'trips.trip_status_transition(actor_kind):INSERT',
   'trips.trip_status_transition(actor_member_id):INSERT',
@@ -391,6 +397,8 @@ const APP_API_PRIVILEGES = [
   'trips.trip_status_transition(reason):INSERT',
   'trips.trip_status_transition(to_status):INSERT',
   'trips.trip_status_transition(trip_id):INSERT',
+  'trips.v_member_constraint_peer:SELECT',
+  'trips.v_member_constraint_self:SELECT',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
@@ -2551,5 +2559,130 @@ test('hesaba yükseltme (ACC-04): misafir kaydı tek hesaba bağlanır; zaten ü
     assert.deepEqual(r.rows[0], { outcome: 'unavailable', trip_id: null, member_id: null, member_role: null }, m);
   }
   assert.deepEqual(await confirm(twin, 'mert@example.test'), [], 'çıkarılan misafir doğrulanmaz');
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
+});
+
+/** Plan aktörü bağlamında (kullanıcı ya da plana bağlı misafir) api rolüyle transaction. */
+async function asTripActor<T>(kind: 'user' | 'guest' | null, id: string | null, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: apiUrl });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    if (kind === 'user') await client.query("SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', $1, true)", [id]);
+    if (kind === 'guest') {
+      await client.query("SELECT set_config('app.actor_kind', 'guest', true), set_config('app.guest_member_id', $1, true)", [id]);
+    }
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+test('RSVP (GRP-04): üye yalnız kendi RSVP sütunlarını günceller; kısıtlar iki görünümden, başkasınınki özet', async () => {
+  const org = await newUser('rsvp-org');
+  const mate = await newUser('rsvp-mate');
+  const outsider = await newUser('rsvp-out');
+  const { trip, member } = await ownerTrip(org, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${member}', now() + interval '1 day', 5)`,
+  );
+  const guest = randomUUID();
+  const mateMember = randomUUID();
+  await asJoiner('anonymous', null, (c) => c.query(joinSql, [inviteHash(token), guest, 'Mert', 'mert@example.test']));
+  await asJoiner('user', mate, (c) => c.query(joinSql, [inviteHash(token), mateMember, 'Deniz', null]));
+  const rsvpOf = async (id: string) =>
+    (await query<{ rsvp: string; car_seats: number | null; version: number }>(
+      migratorUrl,
+      `SELECT rsvp, car_seats, version FROM trips.trip_member WHERE id = '${id}'`,
+    ))[0];
+  const setRsvp = (rsvp: string) => `UPDATE trips.trip_member SET rsvp = '${rsvp}', car_seats = 2, version = version + 1, updated_at = now() WHERE id = $1`;
+
+  // Kendi satırı güncellenir; başkasınınki politikadan geçmez (0 satır, hata yok); bağlamsız hiçbir satır.
+  const own = await asTripActor('guest', guest, (c) => c.query(setRsvp('going'), [guest]));
+  assert.equal(own.rowCount, 1);
+  assert.deepEqual(await rsvpOf(guest), { rsvp: 'going', car_seats: 2, version: 2 });
+  for (const target of [member, mateMember]) {
+    const r = await asTripActor('guest', guest, (c) => c.query(setRsvp('not_going'), [target]));
+    assert.equal(r.rowCount, 0, 'misafir başka üyenin RSVP satırını göremez');
+  }
+  const orgOther = await asTripActor('user', org, (c) => c.query(setRsvp('not_going'), [mateMember]));
+  assert.equal(orgOther.rowCount, 0, 'organizatör de başkasının RSVP\'sini değiştiremez');
+  const outside = await asTripActor('user', outsider, (c) => c.query(setRsvp('not_going'), [member]));
+  assert.equal(outside.rowCount, 0);
+  const none = await asTripActor(null, null, (c) => c.query(setRsvp('not_going'), [guest]));
+  assert.equal(none.rowCount, 0);
+  assert.equal((await rsvpOf(member))?.rsvp, 'going');
+  assert.equal((await rsvpOf(mateMember))?.rsvp, 'pending');
+  // Sütun izni: rol, hesap, misafir e-postası, ayrılma ve ad bu yoldan değişmez; geçersiz değeri CHECK durdurur.
+  for (const set of ["role = 'organizer'", `user_id = '${mate}'`, 'guest_email_normalized = NULL', 'removed_at = now()', "display_name = 'Başka'", 'joined_at = now()']) {
+    await assert.rejects(asTripActor('guest', guest, (c) => c.query(`UPDATE trips.trip_member SET ${set} WHERE id = $1`, [guest])), /permission denied/, set);
+  }
+  await assert.rejects(
+    asTripActor('guest', guest, (c) => c.query("UPDATE trips.trip_member SET rsvp = 'yes' WHERE id = $1", [guest])),
+    /trip_member_rsvp_ck/,
+  );
+  await assert.rejects(
+    asTripActor('guest', guest, (c) => c.query('UPDATE trips.trip_member SET car_seats = 9 WHERE id = $1', [guest])),
+    /trip_member_seats_ck/,
+  );
+
+  // Kısıtlar: api tabloyu okuyamaz; kendi kaydı tam, başkasınınki özet (hücre, ilçe kimliği, tutar yok).
+  const [district] = await query<{ id: string }>(migratorUrl, "SELECT id FROM geo.district WHERE district_name = 'Kadıköy' LIMIT 1");
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.member_constraint (member_id, trip_id, origin_cell_id, district_id, district_name, max_drive_minutes,
+                                          budget_pp_max_kurus, budget_mode, required_tags, preferred_tags)
+     VALUES ('${member}', '${trip}', ${KADIKOY_CELL}, '${district?.id}', 'Kadıköy', 120, 345000, 'strict', '{lakeside}', '{quiet}'),
+            ('${guest}', '${trip}', NULL, NULL, 'Beşiktaş', 180, NULL, NULL, '{}', '{}'),
+            ('${mateMember}', '${trip}', NULL, NULL, 'Üsküdar', 90, 100000, 'flexible', '{}', '{}')`,
+  );
+  await assert.rejects(asTripActor('user', org, (c) => c.query('SELECT * FROM trips.member_constraint')), /permission denied/);
+  const self = await asTripActor('user', org, (c) => c.query('SELECT member_id, origin_cell_id, budget_pp_max_kurus, preferred_tags FROM trips.v_member_constraint_self'));
+  assert.deepEqual(self.rows, [{ member_id: member, origin_cell_id: KADIKOY_CELL, budget_pp_max_kurus: '345000', preferred_tags: ['quiet'] }]);
+  const guestSelf = await asTripActor('guest', guest, (c) => c.query('SELECT member_id FROM trips.v_member_constraint_self'));
+  assert.deepEqual(guestSelf.rows, [{ member_id: guest }], 'misafir yalnız kendi kaydını görür');
+  const peer = await asTripActor('guest', guest, (c) =>
+    c.query<{ member_id: string; district_name: string; max_drive_minutes: number; has_budget: boolean; required_tags: string[] }>(
+      'SELECT * FROM trips.v_member_constraint_peer ORDER BY district_name',
+    ),
+  );
+  assert.deepEqual(
+    peer.fields.map((f) => f.name),
+    ['member_id', 'trip_id', 'district_name', 'max_drive_minutes', 'has_budget', 'required_tags'],
+    'özet görünümde koordinat hücresi, ilçe kimliği, tutar ve tercih etiketi yok',
+  );
+  assert.deepEqual(
+    peer.rows.map((r) => [r.member_id, r.district_name, r.max_drive_minutes, r.has_budget, r.required_tags]),
+    [
+      [guest, 'Beşiktaş', 180, false, []],
+      [member, 'Kadıköy', 120, true, ['lakeside']],
+      [mateMember, 'Üsküdar', 90, true, []],
+    ],
+  );
+  for (const [kind, id] of [['user', outsider], [null, null]] as const) {
+    const s1 = await asTripActor(kind, id, (c) => c.query('SELECT 1 FROM trips.v_member_constraint_self'));
+    const s2 = await asTripActor(kind, id, (c) => c.query('SELECT 1 FROM trips.v_member_constraint_peer'));
+    assert.equal(s1.rowCount, 0, `${kind}: kendi`);
+    assert.equal(s2.rowCount, 0, `${kind}: özet`);
+  }
+  await assert.rejects(asTripActor('user', org, (c) => c.query("UPDATE trips.v_member_constraint_self SET district_name = 'x'")), /permission denied/);
+  await assert.rejects(asTripActor('user', org, (c) => c.query('DELETE FROM trips.v_member_constraint_self')), /permission denied/);
+
+  // Ayrılan üye: kendi satırını güncelleyemez, kısıt kaydı görünmez; özetten de düşer.
+  await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${mateMember}'`);
+  const gone = await asTripActor('user', mate, (c) => c.query(setRsvp('going'), [mateMember]));
+  assert.equal(gone.rowCount, 0, 'ayrılan üye RSVP veremez');
+  const goneSelf = await asTripActor('user', mate, (c) => c.query('SELECT 1 FROM trips.v_member_constraint_self'));
+  assert.equal(goneSelf.rowCount, 0);
+  const afterLeave = await asTripActor('user', org, (c) => c.query<{ member_id: string }>('SELECT member_id FROM trips.v_member_constraint_peer'));
+  assert.deepEqual(afterLeave.rows.map((r) => r.member_id).sort(), [guest, member].sort(), 'ayrılan üyenin özeti görünmez');
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
 });

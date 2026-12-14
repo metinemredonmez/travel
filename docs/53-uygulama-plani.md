@@ -28,9 +28,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | Durum makinesi, yetki politikası, plan oluşturma, liste, düzenleme, durum geçişi (GRP-C, GRP-01) | `9a3523b` |
 | Grup | Davet linki: üretme, listeleme, iptal, önizleme, tek tip 404 (GRP-02) | `0e1d54c` |
 | Grup | Davete katılım, plana bağlı misafir oturumu, misafir yalıtımı (GRP-03) | `adb7956` |
-| Kimlik | Misafiri hesaba yükseltme, başka cihazdan e-postayla plana dönüş (ACC-04, GRP-03 AC4) | bu commit |
+| Kimlik | Misafiri hesaba yükseltme, başka cihazdan e-postayla plana dönüş (ACC-04, GRP-03 AC4) | `73169e6` |
+| Grup | RSVP, üye listesi, kısıt görünümleri (GRP-04; GRP-05 AC2 okuma yarısı) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 127, API entegrasyon 148, veritabanı entegrasyon 37, veritabanı birim 7, web 6. Hepsi geçti.
+Test sayıları (14.12.2026, yerel): API birim 127, API entegrasyon 151, veritabanı entegrasyon 38, veritabanı birim 7, web 6. Hepsi geçti.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -66,13 +67,13 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 1 | GRP-02 | Davet linki: token, süre, kullanım sınırı, iptal, tek tip 404 — **bitti (14.12.2026)** | M | AUT-03, TOK, AZ-04, RES-01 |
 | 2 | GRP-03 | Misafir katılımı ve plana bağlı oturum — **bitti (14.12.2026)**; başka cihazdan e-postayla dönüş ACC-04'e taşındı | L | SES-01, AUT-03, AZ-02 |
 | 3 | ACC-04 | Misafiri hesaba yükseltme ve başka cihazdan e-postayla misafir dönüşü (OTP `guest_rejoin`, GRP-03 AC4) — **bitti (14.12.2026)**; kayıt birleştirme (`allowMerge`) GRP-14'te | M | SES-04, AZ-01, AUT-03 |
-| 4 | GRP-04 | RSVP | S | AZ-01, BUS-02 |
+| 4 | GRP-04 | RSVP — **bitti (14.12.2026)**; üye listesi de geldi. AC2 GRP-09'da, AC3 GRP-08'de | S | AZ-01, BUS-02 |
 | 5 | GRP-14 | Rol ve üyelik yönetimi, sahiplik devri, misafir birleştirme (claim `allowMerge`, OTP `guest_merge` dahil) | L | AZ-01, AZ-05, BUS-01 |
-| 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi) | XL | AZ-02, DAT, RES-01 |
+| 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi); kısıt okuma görünümleri GRP-04'te geldi, yazma ucu burada | XL | AZ-02, DAT, RES-01 |
 | 7 | GRP-06 | Tarih oylaması | M | BUS-02, AZ-01 |
 | 8 | GRP-07 | Plan ve yer oylaması | M | BUS-02, AZ-01 |
-| 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti | L | BUS-01, BUS-02 |
-| 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı) | L | BUS-01 |
+| 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) | L | BUS-01, BUS-02 |
+| 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi | L | BUS-01 |
 | 11 | GRP-10 | Ortak program | M | AZ-01, BUS-02 |
 | 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) | M | FIL-02, EXT |
 | 13 | PLC-06 | Plan paylaşım linki | S | TOK, DAT |

@@ -571,6 +571,32 @@ export interface Database {
     required_tags: string[];
     preferred_tags: string[];
   };
+  /** Aktörün kendi kısıtları, tam (GRP-04, GRP-05). */
+  'trips.v_member_constraint_self': {
+    member_id: string;
+    trip_id: string;
+    /** int8: ondalık metin. */
+    origin_cell_id: string | null;
+    district_id: string | null;
+    district_name: string | null;
+    max_drive_minutes: number | null;
+    /** int8: ondalık metin. */
+    budget_pp_max_kurus: string | null;
+    budget_mode: 'strict' | 'flexible' | null;
+    required_tags: string[];
+    preferred_tags: string[];
+    updated_at: Date;
+    version: number;
+  };
+  /** Aktörün planlarındaki etkin üyelerin kısıt özeti: hücre, ilçe kimliği ve tutar yok (GRP-05 AC2, API-02). */
+  'trips.v_member_constraint_peer': {
+    member_id: string;
+    trip_id: string;
+    district_name: string | null;
+    max_drive_minutes: number | null;
+    has_budget: boolean;
+    required_tags: string[];
+  };
   'trips.trip_status_transition': {
     trip_id: string;
     from_status: TripStatus;

@@ -1888,7 +1888,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
   - **Kimlikler uygulamada üretilir:** `trip`, `trip_member` ve `poll` kimliklerinin varsayılanı yok. Oluşturma işleminde satırlar `RETURNING` olmadan yazılır; çünkü dönen satır okuma politikasından geçmelidir ve üyelik henüz yoktur.
   - **Ertelenen anahtarlar:** Üyeye bağlı bileşik yabancı anahtarlar (`removed_by`, `merged_into`, geçiş aktörü, oylamayı açan ve kapatan, seçeneği ekleyen) `DEFERRABLE INITIALLY DEFERRED`. Plan silinince üyeler ve iki kat aşağıdaki seçenekler aynı ifadede CASCADE ile gider; anlık denetim zincirin ortasında çalışıp silmeyi reddederdi (test ve saklama işi). Tek başına üye silmek yine COMMIT'te reddedilir. `trip_booking_owner_fk` `DEFERRABLE INITIALLY IMMEDIATE`.
   - **Henüz anahtarı olmayan sütunlar:** `trip.current_decision_id` (GRP-08, `trip_decision` gelince). `trip_member.joined_via_invite_id` anahtarını GRP-02'de aldı (`trip_member_joined_via_invite_fk`, ertelenmiş). İkisine de api yazamaz.
-  - **Görünümler ertelendi:** `v_member_constraint_*` (GRP-05). Bu dilimde kısıt satırını api yalnız ekler, okuyamaz.
+  - **Görünümler ertelendi:** `v_member_constraint_*` (GRP-05). Bu dilimde kısıt satırını api yalnız ekler, okuyamaz. Görünümler GRP-04'te (migration 0018) geldi; aşağıdaki `member_constraint` notu.
   - **Radar planından oluşturma (GRP-01 AC1):** Plan, aramanın penceresiyle (`date_window`) ve bölgesiyle (`region_hint_id`) açılır. Bir tarih ve bir plan oylaması açılır; ikisine de ilk seçenek eklenir. Plan seçeneği `plan_snapshot` (PlanSnapshot) ve `source_plan_suggestion_id` taşır; Radar planına yabancı anahtar yok (arama 30 gün sonra silinir). Organizatörün kısıtı aramadan kopyalanır: çıkış hücresi ve ilçe, menzil, bütçe, zorunlu ve tercih edilen etiketler; evcil hayvan bilgisi üyelik satırına. Anonim aramanın çıkış noktası kopyalanmaz (aramanın sahibi yok; konum kişisel veri). Kopyalanan çıkış hücresi r8 (H3) olarak kalır.
   - **Sentetik tohum:** Yeniden tohumlamada sentetik tesise bağlı plan seçenekleri silinir (yalnız yerel ve test verisi; gerçek tesis silinmez, yayından kalkar).
   - **Yetki:** `app_api` şema `USAGE`, iki kapsam fonksiyonu `EXECUTE`; `trip` ve `trip_member` `SELECT`; ekleme ve güncelleme yalnız sütun düzeyinde (envanter `packages/db/test/migrations.int.test.ts`). Durum zaman damgaları, sayaçların güncellenmesi, karar ve oluşturan sütunları yazılamaz; silme yok. `app_worker`'ın şemaya erişimi yok (tamamlanma ve saklama işleri kendi dilimlerinde).
@@ -1980,6 +1980,11 @@ Kısıtlar ayrı tabloda: bütçe tutarı yalnız üyenin kendisine görünür (
 | `updated_at`, `version` | — | ✗ | — | — | — |
 
 - Görünümler: `trips.v_member_constraint_self` (tam), `trips.v_member_constraint_peer` (`district_name`, `max_drive_minutes`, `has_budget boolean`, `required_tags`; koordinat ve tutar yok).
+- **Uygulandı (GRP-04, migration 0018, 14.12.2026): RSVP ve kısıt görünümleri.**
+  - `v_member_constraint_self`: aktörün etkin üyeliklerine ait kayıt, tam. `v_member_constraint_peer`: aktörün planlarındaki etkin üyelerin özeti; yukarıdaki dört sütun ile `member_id` ve `trip_id`. Hücre, ilçe kimliği, tutar, bütçe türü ve tercih etiketleri yok.
+  - İki görünüm sahip yetkisiyle çalışır; kapsam koşulu görünümün içindedir (`actor_member_ids()`, `actor_trip_ids()`) ve `security_barrier` açıktır. `app_api` tabloyu doğrudan okuyamaz; görünümlere yalnız `SELECT` izni var.
+  - RSVP yazması: `trip_member_self_update` politikası (`UPDATE`, yalnız aktörün etkin üyelikleri) ve sütun izni (`rsvp`, `pets_count`, `pets_size`, `car_seats`, `updated_at`, `version`). Rol, hesap, ad, misafir e-postası ve ayrılma sütunları bu yoldan değişmez. `trip_member`'da `updated_at` tetikleyicisi yok; uygulama yazar.
+  - Testler: `packages/db/test/migrations.int.test.ts` ("RSVP (GRP-04)": başkasının satırı, sütun izni, CHECK'ler, görünüm sütunları, ayrılan üye), `apps/api/test/trip-members.int.test.ts` (3).
 
 ##### `trips.member_merge_request` (PRD §6.5: onaylı misafir birleştirme)
 

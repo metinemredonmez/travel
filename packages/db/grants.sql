@@ -152,9 +152,9 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 -- - plan: okur, oluşturur; yalnız ad, açıklama, ayarlar, rezervasyon sorumlusu, durum, iptal gerekçesi ve sürüm
 --   güncellenir. Zaman damgaları, güncel karar ve sayaçların güncellenmesi tetikleyicide ya da sonraki dilimlerde.
 --   Silme yok (GRP-14 yumuşak silme, purge worker'da).
--- - üyelik: okur ve yalnız organizatör satırını ekler (Radar aramasının evcil hayvan bilgisiyle); RSVP, rol ve
---   ayrılma sonraki dilimlerde.
--- - kısıt: yalnız ekler (okuma görünümleri GRP-05).
+-- - üyelik: okur ve yalnız organizatör satırını ekler (Radar aramasının evcil hayvan bilgisiyle); RSVP aşağıda; rol
+--   ve ayrılma sonraki dilimlerde.
+-- - kısıt: yalnız ekler; okuma görünümlerden (aşağıda, GRP-04). Kısıt yazma ucu GRP-05.
 -- - oylama: okur, ekler; yalnız anonimlik ve sürüm güncellenir. Seçenek yalnız eklenir.
 -- - geçiş kaydı: yalnız eklenir.
 -- - davet: organizatörler okur (hash hariç), ekler ve iptal eder; önizleme RLS dışı dar fonksiyonla.
@@ -162,6 +162,8 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 --   `trips.guest_member_is_active` ile denetler.
 -- - hesaba yükseltme ve e-postayla dönüş (ACC-04): misafir satırı yalnız `trips.claim_guest_member` ile hesaba
 --   bağlanır; dönüşte üye `trips.find_rejoin_guest` ile bulunur, adres `trips.confirm_guest_email` ile doğrulanır.
+-- - RSVP (GRP-04): üye yalnız kendi satırının RSVP sütunlarını günceller (`trip_member_self_update`). Kısıtlar
+--   yalnız iki görünümden okunur: kendi kaydı tam, diğer üyelerinki özet (GRP-05 AC2).
 -- worker'ın bu dilimde trips erişimi yok (tamamlanma ve arşivleme işleri kendi dilimlerinde).
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
@@ -179,6 +181,8 @@ GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, book
   ON trips.trip TO app_api;
 GRANT SELECT ON trips.trip_member TO app_api;
 GRANT INSERT (id, trip_id, user_id, display_name, role, rsvp, pets_count, pets_size) ON trips.trip_member TO app_api;
+GRANT UPDATE (rsvp, pets_count, pets_size, car_seats, updated_at, version) ON trips.trip_member TO app_api;
+GRANT SELECT ON trips.v_member_constraint_self, trips.v_member_constraint_peer TO app_api;
 GRANT INSERT (member_id, trip_id, origin_cell_id, district_id, district_name, max_drive_minutes, budget_pp_max_kurus,
               budget_mode, required_tags, preferred_tags)
   ON trips.member_constraint TO app_api;

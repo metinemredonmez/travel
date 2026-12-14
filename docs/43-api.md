@@ -1041,6 +1041,40 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Misafir adresi bağlamada silinir; hesap kendi doğrulanmış adresini kullanır. Misafirin verdiği adres hesabın adresinden farklıysa bu kayıt kaybolur. Saklama ve silme kuralı **[HUKUK-UZMAN]** ile DAT diliminde netleşmeli.
 - Yenilenen oturum çerezi yanıtla birlikte kaybolursa eski oturum iptal edildiği için tekrar 401 alır. Üyelik bağlı kalır, kişi yeniden giriş yapar. Kabul edilebilir mi, yoksa kısa bir geçiş penceresi mi gerekli? Öneri: pencere açmamak (SES-02).
 
+
+**Uygulama notu (14.12.2026, GRP-04):** RSVP (`putMyRsvp`) ve üye listesi (`listMembers`) uygulandı. Kod: `apps/api/src/modules/trips/members.ts`, `apps/api/src/modules/trips/members.controller.ts`. Migration: `packages/db/migrations/0018_trip_rsvp.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı (P3 RSVP: Partiful, Snapchat Plans); yeni kıyas gerekmedi, sahibin diğer projelerinde hazır kod yok.
+
+- **RSVP (AC1):** Geliyorum, Belki, Gelemiyorum; isteğe bağlı evcil hayvan ve araç koltuğu. Yalnız kendi kaydına yazılır. Yolda üye kimliği yoktur (`me`); satır politikası da yazmayı aktörün üyelikleriyle sınırlar (AZ-02). Organizatör başkasının RSVP'sini değiştiremez.
+- **Alanlar:** Gövdede olmayan alan değişmez, `null` temizler. Evcil hayvan sayısı 0 ise boyut saklanmaz ve `pets` null döner. Değer değişmezse satır yazılmaz ve sürüm artmaz. Aynı PUT'un tekrarı yan etkisizdir; Idempotency-Key gerekmez.
+- **Durum (PRD §6.3):** `draft`, `planning` ve `decided` durumlarında yazılır; diğerlerinde 409 `invalid-state`. Plan satırı kilitlenir: durum geçişi ve aynı kişinin iki cihazdan yazması sıraya girer (BUS-02).
+- **Plan sürümü:** RSVP plan sürümünü artırmaz, yalnız üyenin sürümü artar. Böylece organizatörün plan düzenlemesi RSVP yüzünden 409 almaz. `Trip.rsvpCounts` her okumada sayılır.
+- **Liste (AC4, GRP-05 AC2):** Etkin üyeler döner. Sıra: rol (organizatör, ortak organizatör, üye, misafir), sonra katılım zamanı. E-posta ve hesap kimliği hiç dönmez.
+  - Kısıtların tamamı (`constraints`) yalnız üyenin kendisine döner. Diğer üyelere ilçe adı, menzil, "bütçe kısıtı var" ve şart etiketleri gider (`constraintsSummary`).
+  - Koordinat hücresi ve bütçe tutarı başkası için veritabanından da okunamaz (`v_member_constraint_peer`; API-02).
+  - Araç ve boş koltuk özeti (AC4) bu listeden hesaplanır.
+- **Ertelenen:**
+  - AC2 (güncel kişi başı maliyet) GRP-09'da. Güncel görünüm okuma anında RSVP'den hesaplanacak; RSVP yazması ayrıca bir hesap tetiklemez.
+  - AC3 (karardan sonra RSVP teyidi) GRP-08'de. Tarih oyları (GRP-06) ve karar kilidi gerekir.
+  - Kısıt yazma (`putMyConstraints`) GRP-05'te. Bu dilim kısıtları yalnız okur.
+- Testler: `apps/api/test/trip-members.int.test.ts` (3), `packages/db/test/migrations.int.test.ts` (1 yeni test ve yetki envanteri).
+
+**Varsayım (GRP-04):**
+
+- `carSeats`: `null` "araçla gelmiyorum ya da belirtmedim", sayı "sürücü dışında boş koltuk" demektir. Spec yalnız 0–8 aralığını tanımlıyor.
+- Koltuk özetine yalnız `going` diyen üyelerin koltukları girer.
+- PUT'ta gövdede olmayan alan değişmez. Bu, PUT'un "tam değiştirme" anlamından bilinçli bir sapmadır. Evcil hayvan aynı zamanda kısıttır (GRP-05 AC1); yalnız `rsvp` gönderen bir istemci onu sessizce silmemeli.
+- Liste sırası yukarıdaki gibidir; spec sıra tanımlamıyor.
+
+**Öneri (GRP-04):**
+
+- Koltuk özeti (AC4) şimdilik sunucuda ayrı alan değil; web ve mobil listeden hesaplar. Aynı kural iki istemcide tekrar edeceği için GRP-09 diliminde `Trip`'e sunucu özeti eklensin: araç sayısı, boş koltuk, araçsız gelen kişi sayısı.
+
+**Açık soru (GRP-04):**
+
+- `maybe` diyenlerin koltukları özete katılsın mı? Şimdilik hayır.
+- Organizatör "Gelemiyorum" diyebiliyor; PRD bunu kısıtlamıyor. Organizatörü gelmeyen plan için uyarı gerekir mi?
+- RSVP değişikliği organizatöre bildirim olarak gitsin mi? PRD bildirim tablosunda yalnız karardan sonraki teyit isteği var.
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.
