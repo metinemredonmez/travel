@@ -6,11 +6,15 @@
 // 5. Skor, çeşitlilik yeniden sıralaması, plan bileşimi ve yönlendirme bağlantıları.
 // Hatada sessiz varsayılan yok: hava okunamazsa "unavailable" (nötr), rotalama yoksa yaklaşık süre (PRD §4.7).
 // Kişisel veri girmez: girdi normalize sorgu ve yuvarlanmış çıkış hücresidir (İL-10).
+// Grup radarı (GRP-05 AC3–AC4; PRD §4.3): adaylar katılımcı hücrelerinin kaba çemberlerinden (çoğunluğa yetişen),
+// süreler M×N matristen; her katılımcının menzili sert filtre. Herkese uyan varsa yalnız onlar; yoksa çoğunluğa
+// (yarıdan fazlasına) uyan en iyi 3 aday "X kişi için menzil dışında" uyarısıyla. Yol değeri katılımcı bazında
+// hesaplanıp `groupDriveValue` ile birleşir; plan kartındaki süre en uzun (menzil içindeki) yoldur.
 import { Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads, DISCLAIMER, type RadarCategory, type RadarPlace, type RadarPlaceDetails } from '../catalog/index.js';
-import { APPROX_FILTER_SLACK, TravelTimes } from '../geo/index.js';
+import { APPROX_FILTER_SLACK, cellFromStored, haversineM, TravelTimes, type TravelTimesResult } from '../geo/index.js';
 import { OutboundLinks, type Prefill } from '../outbound/index.js';
 import {
   type ActivityProfile,
@@ -45,7 +49,7 @@ import {
   TRAVEL_NOTE,
   weatherSummary,
 } from './compose.js';
-import type { EngineInput, EngineOutput, EnginePlan, RadarEngine } from './engine.js';
+import type { EngineInput, EngineOutput, EnginePlan, GroupEngineInput, RadarEngine } from './engine.js';
 import {
   type Allocations,
   allocate,
@@ -61,7 +65,7 @@ import {
 } from './filters.js';
 import type { NormalizedQuery } from './query.js';
 import type { Ranking } from './ranking.js';
-import { type BaseScore, baseScore, breakdown, type Rankable, rerank } from './scoring.js';
+import { type BaseScore, baseScore, breakdown, driveValue, groupDriveValue, type Rankable, rerank } from './scoring.js';
 import { MAX_NIGHTS, PRESET_END_HOUR, zonedToUtc } from './time-window.js';
 
 /**
@@ -71,6 +75,10 @@ import { MAX_NIGHTS, PRESET_END_HOUR, zonedToUtc } from './time-window.js';
 export const CROW_KM_PER_DRIVE_MINUTE = 1.6;
 /** Bir aramada değerlendirilen en çok ana yer (RES-01: rotalama hedef sınırı 1000'in altında). */
 export const MAX_ANCHORS = 300;
+/** Kimseye tam uymayan grup aramasında dönen en çok aday (GRP-05 AC4). */
+export const MAJORITY_RESULT_LIMIT = 3;
+/** `memberFit` süre alanlarının üst sınırı (43-openapi MemberFit). */
+const MEMBER_FIT_MAX_MINUTES = 600;
 
 const DAY_MS = 86_400_000;
 
@@ -116,6 +124,21 @@ interface Context {
   headcount: number;
   required: string[];
   preferred: string[];
+  /** Grup radarı: etiket oyları; yoksa tercihler eşit ağırlıkta. */
+  votes: ReadonlyMap<string, number> | undefined;
+  group: GroupEngineInput | null;
+}
+
+type MemberFit = Schemas['MemberFit'];
+
+/** Yarıdan fazlası ya da herkes (tek katılımcıda ikisi aynı). */
+const majority = (fit: number, total: number): boolean => fit === total || fit * 2 > total;
+
+interface Reachable {
+  s: Survivor;
+  drive: { minutes: number; approximate: boolean };
+  /** Grup radarı: birleşik yol değeri ve katılımcı uyumu. */
+  group: { value: number; fit: MemberFit } | null;
 }
 
 /** Bellek filtrelerinden geçen aday. */
@@ -132,6 +155,7 @@ interface Survivor {
 interface Evaluated extends Rankable {
   s: Survivor;
   drive: { minutes: number; approximate: boolean };
+  fit: MemberFit | null;
   weather: WeatherWindow;
   activities: NearbyPick[];
   food: NearbyPick[];
@@ -172,14 +196,14 @@ export class CatalogRadarEngine implements RadarEngine {
         coverage: { inCoverage: false, regions: regions.map((r) => ({ id: r.id, name: r.name })) },
       };
     }
-    const { evaluated, anchorRegions, timesStatus } = stage;
+    const { evaluated, anchorRegions, timesStatus, majorityOnly } = stage;
     const coverage = {
       inCoverage: true,
       regions: regions.filter((r) => anchorRegions.includes(r.id)).map((r) => ({ id: r.id, name: r.name })),
     };
 
     // 5. Sıralama ve bileşim.
-    const ranked = rerank(ctx.ranking, evaluated, input.resultLimit);
+    const ranked = rerank(ctx.ranking, evaluated, majorityOnly ? Math.min(MAJORITY_RESULT_LIMIT, input.resultLimit) : input.resultLimit);
     const linkEntries = ranked.flatMap((r, i) => this.linkEntries(ctx, i, r.item));
     const links = await this.links.forPlans(linkEntries);
     const plans: EnginePlan[] = ranked.map((r, i) => {
@@ -227,24 +251,35 @@ export class CatalogRadarEngine implements RadarEngine {
   async count(input: EngineInput): Promise<number> {
     const stage = await this.evaluateAll(input, context(input));
     // Yeniden sıralama aday düşürmez: dönen plan sayısı min(aday, sınır).
-    return stage === null ? 0 : Math.min(stage.evaluated.length, input.resultLimit);
+    if (stage === null) return 0;
+    return Math.min(stage.evaluated.length, stage.majorityOnly ? Math.min(MAJORITY_RESULT_LIMIT, input.resultLimit) : input.resultLimit);
   }
 
   /** Adım 1–4. Menzilde hiç ana yer yoksa null (kapsam dışı). */
   private async evaluateAll(
     input: EngineInput,
     ctx: Context,
-  ): Promise<{ evaluated: Evaluated[]; anchorRegions: string[]; timesStatus: 'available' | 'approximate' } | null> {
+  ): Promise<{
+    evaluated: Evaluated[];
+    anchorRegions: string[];
+    timesStatus: 'available' | 'approximate';
+    majorityOnly: boolean;
+  } | null> {
     const q = ctx.q;
     const categories: RadarCategory[] = ctx.mode.overnight ? ['accommodation'] : ['activity', 'poi'];
-    const anchors = await this.catalog.placesWithin({
-      lat: input.origin.lat,
-      lon: input.origin.lon,
-      radiusM: q.maxDriveMinutes * CROW_KM_PER_DRIVE_MINUTE * 1000,
-      categories,
-      regionIds: q.regionIds,
-      limit: MAX_ANCHORS,
-    });
+    const origin = input.origin;
+    const group = input.group;
+    if (!origin && !group) throw new Error('motor girdisinde çıkış noktası yok');
+    const anchors = group
+      ? await this.groupAnchors(group, categories, q.regionIds)
+      : await this.catalog.placesWithin({
+          lat: (origin as NonNullable<typeof origin>).lat,
+          lon: (origin as NonNullable<typeof origin>).lon,
+          radiusM: q.maxDriveMinutes * CROW_KM_PER_DRIVE_MINUTE * 1000,
+          categories,
+          regionIds: q.regionIds,
+          limit: MAX_ANCHORS,
+        });
     if (anchors.length === 0) return null;
     const anchorRegions = [...new Set(anchors.map((a) => a.regionId))];
 
@@ -264,15 +299,29 @@ export class CatalogRadarEngine implements RadarEngine {
     });
 
     // 3. Sürüş süresi.
-    const times = await this.travel.fromOrigin(
-      { cellStored: input.origin.cellStored, districtId: input.origin.districtId },
-      survivors.map((s) => ({ placeId: s.place.id, lat: s.place.lat, lon: s.place.lon })),
-    );
-    const reachable = survivors.flatMap((s) => {
-      const t = times.times.get(s.place.id);
-      if (!t || t.durationS === null || !withinDrive(t, q.maxDriveMinutes, APPROX_FILTER_SLACK)) return [];
-      return [{ s, drive: { minutes: Math.ceil(t.durationS / 60), approximate: t.approximate } }];
-    });
+    const targets = survivors.map((s) => ({ placeId: s.place.id, lat: s.place.lat, lon: s.place.lon }));
+    let reachable: Reachable[];
+    let timesStatus: 'available' | 'approximate';
+    if (group) {
+      const times = await this.travel.fromOrigins(
+        group.members.map((m) => ({ cellStored: m.cellStored, districtId: m.districtId })),
+        targets,
+      );
+      timesStatus = times.status;
+      reachable = survivors.flatMap((s) => {
+        const r = groupReach(ctx, group, times, s);
+        return r ? [r] : [];
+      });
+    } else {
+      const o = origin as NonNullable<typeof origin>;
+      const times = await this.travel.fromOrigin({ cellStored: o.cellStored, districtId: o.districtId }, targets);
+      timesStatus = times.status;
+      reachable = survivors.flatMap((s) => {
+        const t = times.times.get(s.place.id);
+        if (!t || t.durationS === null || !withinDrive(t, q.maxDriveMinutes, APPROX_FILTER_SLACK)) return [];
+        return [{ s, drive: { minutes: Math.ceil(t.durationS / 60), approximate: t.approximate }, group: null }];
+      });
+    }
 
     // 4. Hava (hücre başına tek okuma), yakındakiler, maliyet ve bütçe.
     const cells = new Map<string, Promise<CellForecast | null>>();
@@ -288,15 +337,49 @@ export class CatalogRadarEngine implements RadarEngine {
       }
       return f;
     };
-    const evaluated = (
+    let evaluated = (
       await Promise.all(
-        reachable.map(async ({ s, drive }) => {
-          const weather = assessWindow(await forecastFor(s.place), ctx.startDay, ctx.endDay, ctx.today);
-          return this.evaluate(ctx, s, drive, weather, scoreWindow(weather, profileFor(s.place)), pool);
+        reachable.map(async (r) => {
+          const weather = assessWindow(await forecastFor(r.s.place), ctx.startDay, ctx.endDay, ctx.today);
+          return this.evaluate(ctx, r, weather, scoreWindow(weather, profileFor(r.s.place)), pool);
         }),
       )
     ).filter((e): e is Evaluated => e !== null);
-    return { evaluated, anchorRegions, timesStatus: times.status };
+    // GRP-05 AC4: herkese uyan aday varsa yalnız onlar; yoksa çoğunluğa uyanlar (en çok 3).
+    let majorityOnly = false;
+    if (group) {
+      const all = evaluated.filter((e) => e.fit?.fitsAll === true);
+      if (all.length > 0) evaluated = all;
+      else majorityOnly = evaluated.length > 0;
+    }
+    return { evaluated, anchorRegions, timesStatus, majorityOnly };
+  }
+
+  /**
+   * Grup adayları: her katılımcı hücresinin en geniş menziliyle kaba çember; birleşimden, kuş uçuşu erişimi
+   * çoğunluğa yeten yerler (erişen sayısı çoktan aza). Kaba sınır sürüş süresinin üst sınırıdır (tek kişilik yol gibi).
+   */
+  private async groupAnchors(group: GroupEngineInput, categories: RadarCategory[], regionIds: readonly string[]): Promise<RadarPlace[]> {
+    const radiusM = (minutes: number) => minutes * CROW_KM_PER_DRIVE_MINUTE * 1000;
+    const cells = new Map<string, { lat: number; lon: number; maxDrive: number }>();
+    for (const m of group.members) {
+      const c = cells.get(m.cellStored);
+      if (!c || c.maxDrive < m.maxDriveMinutes) cells.set(m.cellStored, { lat: m.lat, lon: m.lon, maxDrive: m.maxDriveMinutes });
+    }
+    const lists = await Promise.all(
+      [...cells.values()].map((c) =>
+        this.catalog.placesWithin({ lat: c.lat, lon: c.lon, radiusM: radiusM(c.maxDrive), categories, regionIds, limit: MAX_ANCHORS }),
+      ),
+    );
+    const union = new Map<string, RadarPlace>();
+    for (const list of lists) for (const p of list) union.set(p.id, p);
+    const total = group.members.length;
+    return [...union.values()]
+      .map((p) => ({ p, reach: group.members.filter((m) => haversineM(m, p) <= radiusM(m.maxDriveMinutes)).length }))
+      .filter((x) => majority(x.reach, total))
+      .sort((a, b) => b.reach - a.reach || a.p.id.localeCompare(b.p.id))
+      .slice(0, MAX_ANCHORS)
+      .map((x) => x.p);
   }
 
   /** PRD §4.2 madde 3–5: geçmeyen aday null. */
@@ -356,8 +439,7 @@ export class CatalogRadarEngine implements RadarEngine {
 
   private evaluate(
     ctx: Context,
-    s: Survivor,
-    drive: Evaluated['drive'],
+    { s, drive, group }: Reachable,
     weather: WeatherWindow,
     wx: WeatherScore,
     pool: NearbyPlace[],
@@ -435,7 +517,7 @@ export class CatalogRadarEngine implements RadarEngine {
 
     const perPerson = cost.cost.perPerson;
     const score = baseScore(ranking, {
-      vibe: { preferred: ctx.preferred, planTags, unknownRequired: s.unknownRequired },
+      vibe: { preferred: ctx.preferred, planTags, unknownRequired: s.unknownRequired, votes: ctx.votes },
       weather: {
         component,
         weightFactor: weather.lowConfidence ? ranking.params.weatherLowConfidenceFactor : 1,
@@ -445,7 +527,7 @@ export class CatalogRadarEngine implements RadarEngine {
         perPersonMaxKurus: q.budget?.perPersonMaxKurus ?? null,
         estimatePerPersonKurus: perPerson ? Math.round((perPerson.minKurus + perPerson.maxKurus) / 2) : null,
       },
-      drive: { minutes: drive.minutes, maxMinutes: q.maxDriveMinutes },
+      drive: { minutes: drive.minutes, maxMinutes: q.maxDriveMinutes, value: group?.value },
       freshness: {
         staleFields: staleFields({
           place: s.place,
@@ -465,6 +547,7 @@ export class CatalogRadarEngine implements RadarEngine {
       base: score,
       s,
       drive,
+      fit: group?.fit ?? null,
       weather,
       activities,
       food,
@@ -539,8 +622,10 @@ export class CatalogRadarEngine implements RadarEngine {
         overBudgetPct,
         firstLead,
         horizonLastLead: HORIZON_LAST_LEAD,
+        outOfRangeMembers: e.fit?.outOfRangeCount ?? 0,
+        groupBudget: ctx.group !== null,
       }),
-      memberFit: null,
+      memberFit: e.fit,
       disclaimer: DISCLAIMER,
     };
   }
@@ -551,6 +636,14 @@ function context(input: EngineInput): Context {
   const q = input.query;
   const mode = planMode(q);
   const end = tripEnd(q, mode);
+  const group = input.group;
+  const required: string[] = q.vibe.filter((v) => v.required).map((v) => v.tag);
+  for (const t of group?.requiredTags ?? []) if (!required.includes(t)) required.push(t);
+  // Grup: tercihler oy sırasıyla (çoktan aza, eşitlikte kod); tek kişide sorgudaki sıra.
+  const votes = group ? new Map(group.tagVotes.filter((v) => v.votes > 0).map((v) => [v.tag, v.votes])) : undefined;
+  const preferred = votes
+    ? [...votes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t).filter((t) => !required.includes(t))
+    : q.vibe.filter((v) => !v.required).map((v) => v.tag);
   return {
     q,
     ranking: input.ranking,
@@ -561,8 +654,40 @@ function context(input: EngineInput): Context {
     endDay: localDate(end - 1),
     today: localDate(now),
     headcount: q.party.adults + q.party.children,
-    required: q.vibe.filter((v) => v.required).map((v) => v.tag),
-    preferred: q.vibe.filter((v) => !v.required).map((v) => v.tag),
+    required,
+    preferred,
+    votes,
+    group,
+  };
+}
+
+/**
+ * Katılımcı bazında süre ve menzil (GRP-05 AC3): menzili aşan katılımcının yol değeri 0. Çoğunluğa yetmeyen aday
+ * elenir. Kart süresi menzil içindeki en uzun yol; `memberFit` süreleri süresi bilinen herkes üzerinden.
+ */
+function groupReach(ctx: Context, group: GroupEngineInput, times: TravelTimesResult, s: Survivor): Reachable | null {
+  const per = group.members.map((m) => {
+    const t = times.byOrigin.get(cellFromStored(m.cellStored).stored)?.times.get(s.place.id);
+    const minutes = t && t.durationS !== null ? Math.ceil(t.durationS / 60) : null;
+    const fits = minutes !== null && withinDrive(t, m.maxDriveMinutes, APPROX_FILTER_SLACK);
+    return { minutes, fits, approximate: t?.approximate ?? false, value: fits && minutes !== null ? driveValue(ctx.ranking, minutes, m.maxDriveMinutes) : 0 };
+  });
+  const fitting = per.filter((p) => p.fits);
+  if (fitting.length === 0 || !majority(fitting.length, per.length)) return null;
+  const known = per.flatMap((p) => (p.minutes === null ? [] : [p.minutes]));
+  const cap = (v: number) => Math.min(MEMBER_FIT_MAX_MINUTES, v);
+  return {
+    s,
+    drive: { minutes: Math.max(...fitting.map((p) => p.minutes as number)), approximate: fitting.some((p) => p.approximate) },
+    group: {
+      value: groupDriveValue(ctx.ranking, per.map((p) => p.value)),
+      fit: {
+        fitsAll: fitting.length === per.length,
+        outOfRangeCount: per.length - fitting.length,
+        longestDriveMinutes: cap(Math.max(...known)),
+        averageDriveMinutes: cap(Math.round(known.reduce((a, b) => a + b, 0) / known.length)),
+      },
+    },
   };
 }
 

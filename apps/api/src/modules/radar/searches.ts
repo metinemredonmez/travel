@@ -7,8 +7,9 @@
 //   etiket yalnız yayındaki sözlükteyse. Hatalar alan bazında birlikte 422 döner.
 // - Ham koordinat yalnız çözümleme çağrısına gider; kayda, loga ve olaya yalnız H3 r8 hücresi girer (İL-10).
 // - Okuma: kullanıcı araması yalnız sahibine (başkasına 404); anonim arama kimliği bilen herkese çıkış noktası
-//   gizlenmiş projeksiyonla (API-02). Süresi geçen kayıt silinmeyi beklese de 404. İki bariyer: sorgu koşulu ve
-//   satır düzeyi güvenlik (AZ-02).
+//   gizlenmiş projeksiyonla (API-02); grup araması (GRP-05) yalnız planın etkin üyelerine, çıkış noktası ve bütçe
+//   tutarı olmadan. Süresi geçen kayıt silinmeyi beklese de 404. İki bariyer: sorgu koşulu ve satır düzeyi
+//   güvenlik (AZ-02).
 // - Planlar (RAD-B) aramayla aynı işlemde yazılır; satır politikası başka işlemden plan eklemeyi reddeder. Okumada
 //   planın görünürlüğü aramanınkini izler; artık yayında olmayan tesise uyarı eklenir.
 // - Sonuç 0 ise gevşetme önerileri (RAD-09) gerçek sorguyla sayılır ve aramayla saklanır; okuma aynılarını döner.
@@ -45,6 +46,8 @@ type StoredPlanBody = Omit<Plan, 'id' | 'rank' | 'score' | 'scoreBreakdown' | 'r
   schemaVersion: number;
   scoringVersion: string;
   weatherScoringVersion: string;
+  /** Yalnız grup aramasında (GRP-05 AC4). */
+  memberFit?: Schemas['MemberFit'];
 };
 
 /** PRD §4.7: kapsam dışında hangi bölgelerde doğrulanmış veri olduğu söylenir. */
@@ -65,7 +68,7 @@ function kurus(v: number | undefined): string | null {
   return v === undefined ? null : String(v);
 }
 
-function planRow(searchId: string, p: EnginePlan) {
+export function planRow(searchId: string, p: EnginePlan) {
   const { id, rank, score, scoreBreakdown, weather } = p.suggestion;
   const rest = p.suggestion;
   // Döküm, nedenler ve hava ayrı sütunlarda; gövdeye yalnız bileşim girer.
@@ -83,6 +86,7 @@ function planRow(searchId: string, p: EnginePlan) {
     warnings: rest.warnings,
     outboundLinks: rest.outboundLinks,
     disclaimer: rest.disclaimer,
+    ...(rest.memberFit ? { memberFit: rest.memberFit } : {}),
   };
   return {
     id,
@@ -141,13 +145,13 @@ export function fromRow(r: PlanRow, listed: boolean): Plan {
     cost: body.cost,
     warnings: listed ? body.warnings : [...body.warnings, NO_LONGER_LISTED],
     outboundLinks: body.outboundLinks,
-    memberFit: null,
+    memberFit: body.memberFit ?? null,
     disclaimer: body.disclaimer,
   };
 }
 
 /** Yanıtı kurmak için gereken kayıt alanları (yeni kayıt ya da okunan satır). */
-interface SearchRecord {
+export interface SearchRecord {
   id: string;
   createdAt: Date;
   expiresAt: Date;
@@ -158,6 +162,9 @@ interface SearchRecord {
   forecastIssuedAt: Date | null;
   routingStatus: 'available' | 'approximate';
   inCoverage: boolean;
+  /** Grup araması (GRP-05): plan ve grup özeti; tek kişilik aramada null. */
+  tripId: string | null;
+  groupSummary: Schemas['GroupRadarSummary'] | null;
 }
 
 function originError(reason: 'outside_coverage' | 'district_not_found'): FieldError {
@@ -166,7 +173,7 @@ function originError(reason: 'outside_coverage' | 'district_not_found'): FieldEr
     : { pointer: '/origin', code: 'origin_outside_tr', detail: 'Bu konum hizmet verilen bölgenin dışında.' };
 }
 
-function echo(q: NormalizedQuery, origin: ResolvedOrigin | null): RadarSearch['query'] {
+function echo(q: NormalizedQuery, origin: ResolvedOrigin | null, group: boolean): RadarSearch['query'] {
   const party: Schemas['Party'] = { adults: q.party.adults, children: q.party.children };
   if (q.party.pets.count > 0 && q.party.pets.size !== null) party.pets = { count: q.party.pets.count, size: q.party.pets.size };
   let stay: Schemas['Stay'] | null = null;
@@ -179,7 +186,8 @@ function echo(q: NormalizedQuery, origin: ResolvedOrigin | null): RadarSearch['q
     timeWindow: { start: new Date(q.window.start).toISOString(), end: new Date(q.window.end).toISOString() },
     maxDriveMinutes: q.maxDriveMinutes,
     party,
-    budget: q.budget,
+    // Grup bütçesi en düşük üye sınırıdır; tutar üyelere gösterilmez (GRP-05 AC2), yalnız `groupSummary`.
+    budget: group ? null : q.budget,
     stay,
     vibe: q.vibe.length > 0 ? { tags: q.vibe } : null,
     limit: q.limit,
@@ -190,7 +198,7 @@ function echo(q: NormalizedQuery, origin: ResolvedOrigin | null): RadarSearch['q
   };
 }
 
-function view(
+export function view(
   r: SearchRecord,
   origin: ResolvedOrigin | null,
   regions: { id: string; name: string }[],
@@ -201,7 +209,7 @@ function view(
     id: r.id,
     createdAt: r.createdAt.toISOString(),
     rankingVersion: r.rankingVersion,
-    query: echo(r.query, origin),
+    query: echo(r.query, origin, r.tripId !== null),
     weatherStatus: r.weatherStatus,
     forecastIssuedAt: r.forecastIssuedAt?.toISOString() ?? null,
     routingStatus: r.routingStatus,
@@ -209,14 +217,16 @@ function view(
     resultLimitApplied: r.anonymous && r.query.limit > ANONYMOUS_RESULT_CAP ? ANONYMOUS_RESULT_CAP : null,
     plans,
     relaxations,
-    tripId: null,
+    tripId: r.tripId,
+    ...(r.groupSummary ? { groupSummary: r.groupSummary } : {}),
     expiresAt: r.expiresAt.toISOString(),
   };
 }
 
 /**
- * Radar, plana bağlı misafiri hesapsız kişi gibi işler (GRP-03): arama kaydı anonimdir, plan üyeliği aramaya
- * taşınmaz; satır politikası da yalnız `anonymous` ya da `user` bağlamını kabul eder (0012).
+ * Form araması plana bağlı misafiri hesapsız kişi gibi işler (GRP-03): kayıt anonimdir, plan üyeliği aramaya
+ * taşınmaz; form aramasında satır politikası yalnız `anonymous` ya da `user` bağlamını kabul eder (0012). Grup
+ * araması ve okuma gerçek bağlamla çalışır (0021: grup araması planın üyelerine).
  */
 function radarActor(principal: Principal): Principal {
   return principal.kind === 'guest' ? ANONYMOUS : principal;
@@ -279,6 +289,7 @@ export class RadarSearches {
         lat: origin.origin.lat,
         lon: origin.origin.lon,
       },
+      group: null,
       resultLimit: cap.effective,
       ranking,
     };
@@ -322,6 +333,8 @@ export class RadarSearches {
       forecastIssuedAt: out.forecastIssuedAt,
       routingStatus: out.routingStatus,
       inCoverage: out.coverage.inCoverage,
+      tripId: null,
+      groupSummary: null,
     };
     return view(
       record,
@@ -339,7 +352,7 @@ export class RadarSearches {
   private async load(principal: Principal, searchId: string, planId: string | null) {
     if (!UUID_V7_PATTERN.test(searchId)) throw new ProblemException(Problems.notFound());
     if (planId !== null && !UUID_V7_PATTERN.test(planId)) throw new ProblemException(Problems.notFound());
-    const found = await withActor(this.db, radarActor(principal), async (trx) => {
+    const found = await withActor(this.db, principal, async (trx) => {
       const search = await trx
         .selectFrom('radar.radar_search')
         .selectAll()
@@ -349,6 +362,8 @@ export class RadarSearches {
         ])
         .where('id', '=', searchId)
         .where('expires_at', '>', sql<Date>`now()`)
+        // Grup araması: sorgu koşulu da aktörün etkin üyelikleriyle sınırlar (satır politikasından ayrı bariyer).
+        .where((eb) => eb.or([eb('source', '<>', 'group'), eb('trip_id', '=', sql<string>`ANY (trips.actor_trip_ids())`)]))
         .executeTakeFirst();
       if (!search) return null;
       const plans = await trx
@@ -362,9 +377,10 @@ export class RadarSearches {
     });
     if (!found) throw new ProblemException(Problems.notFound());
     const row = found.search;
-    const owner = row.actor_kind === 'user' && principal.kind === 'user' && row.user_id === principal.userId;
+    const group = row.source === 'group';
+    const owner = !group && row.actor_kind === 'user' && principal.kind === 'user' && row.user_id === principal.userId;
     // İkinci bariyer: politika satırı döndürse bile sahibi olmayan kullanıcı kaydı görünmez (AZ-02).
-    if (row.actor_kind !== 'anonymous' && !owner) throw new ProblemException(Problems.notFound());
+    if (!group && row.actor_kind !== 'anonymous' && !owner) throw new ProblemException(Problems.notFound());
     return { row, plans: found.plans, owner };
   }
 
@@ -438,6 +454,8 @@ export class RadarSearches {
       forecastIssuedAt: row.forecast_issued_at,
       routingStatus: row.routing_status,
       inCoverage: row.in_coverage,
+      tripId: row.trip_id,
+      groupSummary: (row.group_summary ?? null) as Schemas['GroupRadarSummary'] | null,
     };
     return view(
       record,

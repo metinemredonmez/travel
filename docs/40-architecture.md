@@ -646,6 +646,7 @@ sequenceDiagram
   - Yol skoru önce üye bazında: yol_i = 1 − (t_i / menzil_i)^1,5; grup değeri = 0,5 · min + 0,5 · ortalama.
   - Bütçe: bir üye bile "sıkı" seçtiyse grup bütçesi sıkı kabul edilir; sınır en düşük bütçedir (GRP-05 AC3).
   - Sonuç önbelleği kullanılmaz (üye kısıtları kişisel veri sayılır; AZ-03); süre ve hava önbellekleri ortaktır.
+  - Uygulandı (GRP-05 ikinci parça, 14.12.2026): `trips` modülü kapıyı, tarih seçeneğini ve katılımcıları okur (`trips.group_radar_members`), `radar` modülü aramayı çalıştırır ve kaydeder (`GroupRadarSearches`). Herkese uyan aday yoksa çoğunluğa uyan en iyi 3 aday döner (AC4); gevşetme önerisi üretilmez. Grup araması planın üyelerine okunur, yeni plana kaynak olamaz. Ayrıntı: 43-api, GRP-05 ikinci parça notu.
 
 #### 6.2 Davet linkiyle misafir katılımı
 

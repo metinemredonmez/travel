@@ -136,7 +136,7 @@ GRANT INSERT (actor_kind, user_id, trip_id, source, origin_cell_id, origin_distr
               stay_nights, max_drive_minutes, adults, children, pets_count, pets_size, budget_pp_max_kurus,
               budget_mode, accommodation_types, vibe_tags, region_ids, result_limit, ranking_version, weather_status,
               forecast_issued_at, routing_status, in_coverage, coverage_region_ids, candidate_count, result_count,
-              relaxations, data_as_of, request_id)
+              relaxations, data_as_of, request_id, group_summary)
   ON radar.radar_search TO app_api;
 GRANT EXECUTE ON FUNCTION radar.purge_expired_searches(integer) TO app_worker;
 
@@ -182,7 +182,8 @@ GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trip
   trips.find_rejoin_guest(bytea, text), trips.confirm_guest_email(uuid, text), trips.claim_guest_member(uuid),
   trips.set_member_role(uuid, text), trips.end_membership(uuid),
   trips.propose_member_merge(uuid, uuid), trips.accept_member_merge(uuid, integer), trips.merge_self_email(uuid, uuid),
-  trips.merge_guest_into_account(uuid), trips.guest_merge_email_matches(uuid, text), trips.device_link_target_ok(uuid, uuid)
+  trips.merge_guest_into_account(uuid), trips.guest_merge_email_matches(uuid, text), trips.device_link_target_ok(uuid, uuid),
+  trips.group_radar_members(uuid)
   TO app_api;
 GRANT SELECT ON trips.member_merge_request TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
@@ -212,6 +213,9 @@ GRANT UPDATE (anonymous, version) ON trips.poll TO app_api;
 GRANT INSERT (poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_snapshot, snapshot_taken_at,
               source_plan_suggestion_id, added_by_member_id)
   ON trips.poll_option TO app_api;
+-- Grup radarı (GRP-05 AC5): tarih seçeneğinin aralığı okunur; plan satırı, anlık görüntü ve ekleyen üye bu yoldan
+-- okunmaz (oylama dilimi GRP-06/07 kendi okumasını ekler). Satır kapsamı `poll_option_member_scope`.
+GRANT SELECT (id, poll_id, trip_id, poll_type, start_date, end_date, removed_at) ON trips.poll_option TO app_api;
 GRANT INSERT (trip_id, from_status, to_status, actor_kind, actor_member_id, reason)
   ON trips.trip_status_transition TO app_api;
 -- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.

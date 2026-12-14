@@ -31,7 +31,8 @@ export interface NormalizedQuery {
 
 export type NormalizeResult = { ok: true; query: NormalizedQuery } | { ok: false; errors: FieldError[] };
 
-export function normalizeQuery(input: Schemas['RadarQuery'], now: number): NormalizeResult {
+/** Çıkış noktası ayrı çözülür (arama servisi); grup radarı aynı kuralları çıkışsız sorguyla kullanır. */
+export function normalizeQuery(input: Omit<Schemas['RadarQuery'], 'origin'>, now: number): NormalizeResult {
   const errors: FieldError[] = [];
 
   const window = resolveTimeWindow(input.timeWindow, now);

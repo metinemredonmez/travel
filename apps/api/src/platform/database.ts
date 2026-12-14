@@ -502,6 +502,8 @@ export interface Database {
     relaxations: Jsonb;
     data_as_of: Date;
     request_id: string;
+    /** Yalnız grup aramasında (GRP-05; 0021): katılımcı ve kısıt girmeyen sayısı, bütçe uygulandı mı ve kipi. */
+    group_summary: Jsonb;
     created_at: Generated<Date>;
     expires_at: Generated<Date>;
   };
@@ -662,6 +664,7 @@ export interface Database {
     version: Generated<number>;
   };
   'trips.poll_option': {
+    id: Generated<string>;
     poll_id: string;
     trip_id: string;
     poll_type: 'date' | 'plan';
@@ -672,6 +675,7 @@ export interface Database {
     snapshot_taken_at: Date | null;
     source_plan_suggestion_id: string | null;
     added_by_member_id: string;
+    removed_at: Date | null;
   };
 }
 

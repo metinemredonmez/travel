@@ -59,6 +59,7 @@ export class RadarTripSources {
         'id',
         'actor_kind',
         'user_id',
+        'source',
         'origin_cell_id',
         'origin_district_id',
         'max_drive_minutes',
@@ -74,6 +75,8 @@ export class RadarTripSources {
       .where('expires_at', '>', sql<Date>`now()`)
       .executeTakeFirst();
     if (!search) return null;
+    // Grup araması yeni plana kaynak olamaz: bütçe grubun en düşük sınırıdır, açana kopyalanmaz (GRP-05 AC2).
+    if (search.source === 'group') return null;
     const owner = search.actor_kind === 'user' && principal.kind === 'user' && search.user_id === principal.userId;
     // İkinci bariyer: politika satırı döndürse bile sahibi olmayan kullanıcı kaydı kullanılamaz (AZ-02).
     if (search.actor_kind !== 'anonymous' && !owner) return null;

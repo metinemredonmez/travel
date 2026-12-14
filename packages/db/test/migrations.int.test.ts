@@ -185,6 +185,7 @@ const APP_API_PRIVILEGES = [
   'radar.radar_search(relaxations):INSERT',
   'radar.radar_search(data_as_of):INSERT',
   'radar.radar_search(request_id):INSERT',
+  'radar.radar_search(group_summary):INSERT',
   // Radar planları (RAD-B): aramayla aynı transaction'da ekler, okur; oluşturma anını veritabanı kurar.
   'radar.plan_suggestion:SELECT',
   'radar.plan_suggestion(id):INSERT',
@@ -318,6 +319,7 @@ const APP_API_PRIVILEGES = [
   'function:trips.end_membership(uuid):EXECUTE',
   'function:trips.find_rejoin_guest(bytea,text):EXECUTE',
   'function:trips.set_member_role(uuid,text):EXECUTE',
+  'function:trips.group_radar_members(uuid):EXECUTE',
   // Misafir birleştirme ve cihaz bağlama (GRP-14): yazma yalnız dar fonksiyonlarla; istekler yalnız okunur.
   'function:trips.accept_member_merge(uuid,integer):EXECUTE',
   'function:trips.device_link_target_ok(uuid,uuid):EXECUTE',
@@ -375,6 +377,13 @@ const APP_API_PRIVILEGES = [
   'trips.poll(type):INSERT',
   'trips.poll(version):UPDATE',
   'trips.poll:SELECT',
+  'trips.poll_option(id):SELECT',
+  'trips.poll_option(poll_id):SELECT',
+  'trips.poll_option(trip_id):SELECT',
+  'trips.poll_option(poll_type):SELECT',
+  'trips.poll_option(start_date):SELECT',
+  'trips.poll_option(end_date):SELECT',
+  'trips.poll_option(removed_at):SELECT',
   'trips.poll_option(added_by_member_id):INSERT',
   'trips.poll_option(end_date):INSERT',
   'trips.poll_option(place_id):INSERT',
@@ -3137,5 +3146,109 @@ test('cihaz bağlama kodu (GRP-14): yalnız etkin misafirin geçerli oturumundan
   await query(apiUrl, `UPDATE identity.session SET revoked_at = now(), revoke_reason = 'logout' WHERE id = '${sh}'`);
   await assert.rejects(code(h, sh), violates('device_link_code_owner_ck'));
   await query(migratorUrl, `DELETE FROM identity.session WHERE guest_trip_id = '${trip}'`);
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
+});
+
+test('grup radarı (GRP-05): üye kısıtları yalnız fonksiyonla ve yalnız kendi planında; grup araması üyelere; tarih seçeneği okunur', async () => {
+  const org = await newUser('grad-org');
+  const ua = await newUser('grad-a');
+  const ub = await newUser('grad-b');
+  const uc = await newUser('grad-c');
+  const outsider = await newUser('grad-out');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${orgMember}', now() + interval '1 day', 10)`,
+  );
+  const [a, b, c, guest] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  for (const [u, id] of [[ua, a], [ub, b], [uc, c]] as const) await asJoiner('user', u, (cl) => cl.query(joinSql, [inviteHash(token), id, 'Üye', null]));
+  await asJoiner('anonymous', null, (cl) => cl.query(joinSql, [inviteHash(token), guest, 'Mert', null]));
+  // Organizatör gelmiyor ama dahil (AC6); a geliyor, b belki, c gelmiyor, misafir geliyor.
+  await query(
+    migratorUrl,
+    `UPDATE trips.trip_member SET rsvp = CASE id WHEN '${orgMember}' THEN 'not_going' WHEN '${a}' THEN 'going' WHEN '${b}' THEN 'maybe' WHEN '${c}' THEN 'not_going'
+                                              WHEN '${guest}' THEN 'going' ELSE rsvp END,
+                                  pets_count = CASE id WHEN '${a}' THEN 1 ELSE 0 END,
+                                  pets_size = CASE id WHEN '${a}' THEN 'small' ELSE NULL END
+      WHERE trip_id = '${trip}'`,
+  );
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.member_constraint (member_id, trip_id, origin_cell_id, district_name, max_drive_minutes,
+                                          budget_pp_max_kurus, budget_mode, required_tags, preferred_tags)
+     VALUES ('${orgMember}', '${trip}', ${KADIKOY_CELL}, 'Kadıköy', 120, 300000, 'flexible', '{}', '{lakeside}'),
+            ('${a}', '${trip}', ${KADIKOY_CELL}, 'Kadıköy', 90, 200000, 'strict', '{parking}', '{quiet}'),
+            ('${c}', '${trip}', ${KADIKOY_CELL}, 'Kadıköy', 60, 100000, 'strict', '{}', '{}')`,
+  );
+
+  type GroupRow = { member_id: string; role: string; rsvp: string; has_constraints: boolean; max_drive_minutes: number | null; budget_pp_max_kurus: string | null; budget_mode: string | null; required_tags: string[]; pets_count: number };
+  const groupSql = 'SELECT member_id, role, rsvp, has_constraints, max_drive_minutes, budget_pp_max_kurus, budget_mode, required_tags, pets_count FROM trips.group_radar_members($1)';
+  const asGuest = await asTripActor('guest', guest, (cl) => cl.query<GroupRow>(groupSql, [trip]));
+  const byId = new Map(asGuest.rows.map((r) => [r.member_id, r]));
+  assert.deepEqual([...byId.keys()].sort(), [orgMember, a, b, guest].sort(), 'gelmeyen üye yok; organizatör her zaman dahil');
+  assert.deepEqual(
+    [byId.get(orgMember)?.rsvp, byId.get(a)?.budget_pp_max_kurus, byId.get(a)?.budget_mode, byId.get(a)?.required_tags, byId.get(a)?.pets_count],
+    ['not_going', '200000', 'strict', ['parking'], 1],
+  );
+  assert.deepEqual([byId.get(b)?.has_constraints, byId.get(b)?.max_drive_minutes, byId.get(b)?.required_tags], [false, null, []]);
+  for (const [kind, id] of [['user', outsider], [null, null]] as const) {
+    const none = await asTripActor(kind, id, (cl) => cl.query(groupSql, [trip]));
+    assert.equal(none.rowCount, 0, `${kind}: başka plan`);
+  }
+  // Ayrılan üye artık okuyamaz ve listede görünmez.
+  await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${b}'`);
+  assert.equal((await asTripActor('user', ub, (cl) => cl.query(groupSql, [trip]))).rowCount, 0);
+  assert.equal((await asTripActor('user', org, (cl) => cl.query(groupSql, [trip]))).rowCount, 3);
+
+  // Grup araması: üye kendi türüyle ve kendi planına ekler; okuma planın üyelerine.
+  const summary = `'{"memberCount": 3, "unconstrainedCount": 1, "budgetApplied": true, "budgetMode": "strict"}'::jsonb`;
+  const groupInsert = (over: Record<string, string>) =>
+    radarInsert({ source: "'group'", trip: `'${trip}'`, cell: 'NULL', drive: '120', ...over }, { column: 'group_summary', value: summary });
+  const [byUser] = (await asTripActor('user', ua, (cl) => cl.query<{ id: string }>(groupInsert({ actor: "'user'", user: `'${ua}'` })))).rows;
+  const [byGuest] = (await asTripActor('guest', guest, (cl) => cl.query<{ id: string }>(groupInsert({ actor: "'guest'" })))).rows;
+  assert.ok(byUser && byGuest);
+  for (const [label, kind, id, over] of [
+    ['üye olmayan', 'user', outsider, { actor: "'user'", user: `'${outsider}'` }],
+    ['başkası adına', 'user', ua, { actor: "'user'", user: `'${org}'` }],
+    ['misafir kullanıcı gibi', 'guest', guest, { actor: "'user'", user: `'${ua}'` }],
+    ['anonim', null, null, { actor: "'anonymous'" }],
+    ['ayrılan üye', 'user', ub, { actor: "'user'", user: `'${ub}'` }],
+  ] as const) {
+    await assert.rejects(asTripActor(kind, id, (cl) => cl.query(groupInsert(over))), /row-level security/, label);
+  }
+  await assert.rejects(query(migratorUrl, radarInsert({ source: "'group'", trip: `'${trip}'`, cell: 'NULL' })), /radar_search_trip_summary_ck/);
+  await assert.rejects(query(migratorUrl, radarInsert({}, { column: 'group_summary', value: summary })), /radar_search_trip_summary_ck/);
+  const seen = async (kind: 'user' | 'guest' | null, id: string | null) =>
+    (await asTripActor(kind, id, (cl) => cl.query<{ id: string }>('SELECT id FROM radar.radar_search WHERE trip_id = $1 ORDER BY id', [trip]))).rows.map((r) => r.id);
+  assert.deepEqual(await seen('user', org), [byUser.id, byGuest.id].sort());
+  assert.deepEqual(await seen('guest', guest), [byUser.id, byGuest.id].sort());
+  assert.deepEqual(await seen('user', outsider), []);
+  assert.deepEqual(await seen('user', ub), [], 'ayrılan üye grup aramasını görmez');
+  assert.deepEqual(await seen(null, null), []);
+  // Form araması kuralı değişmedi: kullanıcı araması yalnız sahibine, anonim herkese.
+  const [own] = (await asTripActor('user', ua, (cl) => cl.query<{ id: string }>(radarInsert({ actor: "'user'", user: `'${ua}'` })))).rows;
+  const formSeen = await asTripActor('user', org, (cl) => cl.query('SELECT 1 FROM radar.radar_search WHERE id = $1', [own?.id]));
+  assert.equal(formSeen.rowCount, 0);
+
+  // Tarih seçeneği: aralık okunur, plan anlık görüntüsü okunamaz; başka planınki görünmez.
+  const [poll] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${trip}', 'date', '${orgMember}') RETURNING id`,
+  );
+  const [option] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+     VALUES ('${poll?.id}', '${trip}', 'date', current_date + 3, current_date + 4, '${orgMember}') RETURNING id`,
+  );
+  const opt = await asTripActor('guest', guest, (cl) =>
+    cl.query<{ days: number }>('SELECT end_date - start_date AS days FROM trips.poll_option WHERE id = $1 AND removed_at IS NULL', [option?.id]),
+  );
+  assert.deepEqual(opt.rows, [{ days: 1 }]);
+  await assert.rejects(asTripActor('guest', guest, (cl) => cl.query('SELECT plan_snapshot FROM trips.poll_option')), /permission denied/);
+  assert.equal((await asTripActor('user', outsider, (cl) => cl.query('SELECT id FROM trips.poll_option WHERE id = $1', [option?.id]))).rowCount, 0);
+
+  await query(migratorUrl, `DELETE FROM radar.radar_search WHERE trip_id = '${trip}' OR id = '${own?.id}'`);
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
 });

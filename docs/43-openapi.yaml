@@ -5067,7 +5067,7 @@ paths:
       operationId: runGroupRadar
       tags: [Grup]
       summary: Grup radarı
-      description: "RSVP'si `going`/`maybe` olan üyelerin kısıtlarıyla arama: her üyenin menzili sert filtre; yol bileşeni en uzun ve ortalama sürenin ortalaması; en düşük bütçe esas. Herkese uyan yoksa çoğunluğa uyan en iyi 3 aday `memberFit` ile döner (GRP-05 AC3–AC4). Üye kısıtları yanıtta dönmez."
+      description: "RSVP'si `going`/`maybe` olan üyeler ve organizatörün (AC6) kısıtlarıyla arama (GRP-05 AC3–AC7). Çıkış noktası ve menzili olan her katılımcının menzili sert filtre; yol bileşeni katılımcı bazında `1 − (t_i/menzil_i)^1,5`, grup değeri `0,5·min + 0,5·ortalama` (PRD §4.3; menzil dışındaki katılımcının değeri 0). Bütçe bütçesi olanların en düşüğü, biri bile sıkıysa sıkı. \"Şart\" etiketleri birleşir, tercih etiketleri oy sayılır (istekteki tercih bir oy). Herkese uyan aday varsa yalnız onlar; yoksa çoğunluğa (yarıdan fazlasına) uyan en iyi 3 aday `memberFit` ve `out_of_range_for_members` uyarısıyla döner (AC4). Kartın süresi menzil içindeki en uzun yoldur. Üye kısıtları, çıkış hücreleri ve bütçe tutarı yanıtta dönmez; `groupSummary` yalnız sayıları ve kipi taşır. Arama 30 gün saklanır ve planın etkin üyelerine `getRadarSearch` ile görünür; yeni plan açmaya (`createTrip`) kaynak olamaz. Gevşetme önerisi üretilmez. 422: hiçbir katılımcının çıkış noktası yoksa, katılımcı 20'yi ya da evcil hayvan 5'i aşarsa (`invariant`, kök); tarih seçeneği bu planın tarih oylamasında değilse `/dateOptionId reference_not_found`, radar ufkuna sığmıyorsa `/dateOptionId` (pencere kuralları); `dateOptionId` ve `timeWindow` birlikte ya da hiçbiri verilmezse `invariant`/`required`."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -11465,7 +11465,7 @@ components:
       additionalProperties: false
     RadarQueryEcho:
       type: object
-      description: "Normalize edilmiş sorgu. `origin` yalnız sahibine dolu; diğer bakanlara null (API-02)."
+      description: "Normalize edilmiş sorgu. `origin` yalnız sahibine dolu; diğer bakanlara null (API-02). Grup aramasında `origin` ve `budget` null (grup bütçesi en düşük üye sınırıdır; tutar gösterilmez, GRP-05 AC2), `maxDriveMinutes` katılımcıların en geniş menzili, `party` katılımcı sayısı ve evcil hayvan toplamı."
       required: [timeWindow, maxDriveMinutes, party, limit, regionIds, origin]
       properties:
         timeWindow:
@@ -11953,9 +11953,32 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        groupSummary:
+          $ref: "#/components/schemas/GroupRadarSummary"
         expiresAt:
           type: string
           format: date-time
+    GroupRadarSummary:
+      type: object
+      description: "Yalnız grup aramasında (GRP-05 AC6): katılımcı sayısı (RSVP'si `going`/`maybe` olanlar ve organizatör), çıkış noktası ya da menzili olmadığı için sert filtreye girmeyenler (\"X kişi kısıt girmedi\"), bütçe uygulandı mı ve kipi. Tutar ve üye kimliği yok (AC2)."
+      required: [memberCount, unconstrainedCount, budgetApplied, budgetMode]
+      properties:
+        memberCount:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+        unconstrainedCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 19
+        budgetApplied:
+          type: boolean
+        budgetMode:
+          type: [string, "null"]
+          enum: [strict, flexible, null]
+      additionalProperties: false
     RankingVersionPublic:
       type: object
       required: [version, activeFrom, weights, paidInfluence, explanation]
@@ -12933,7 +12956,7 @@ components:
           maxLength: 256
     GroupRadarInput:
       type: object
-      description: "`dateOptionId` ya da `timeWindow`'dan biri zorunlu. Üye kısıtları sunucuda RSVP'si `going`/`maybe` olanlardan okunur (GRP-05 AC3)."
+      description: "`dateOptionId` ya da `timeWindow`'dan yalnız biri zorunlu (AC5: istemci tarih oylamasında öndeki ya da organizatörün işaretlediği seçeneği gönderir). Tarih seçeneği ilk gün 09:00 – son gün 19:00 (Europe/Istanbul) penceresine çevrilir; başlangıç geçmişse bir sonraki tam saatten başlar. Üye kısıtları sunucuda katılımcılardan okunur (GRP-05 AC3, AC6)."
       properties:
         dateOptionId:
           $ref: "#/components/schemas/Uuid"

@@ -335,6 +335,16 @@ test('uyarılar ve nedenler: hava ufku, bütçe aşımı, yaklaşık süre; meti
   assert.deepEqual(w.map((x) => x.code), ['weather_unknown', 'over_budget', 'pet_policy_unverified', 'opening_unverified', 'drive_time_approximate']);
   assert.match(w[0]?.message ?? '', /5 gün sonra/);
   assert.equal(w[1]?.message, 'Bütçenin %12 üstünde.');
+  // Grup radarı (GRP-05 AC4, AC2): menzil dışı uyarısı başta; bütçe aşımı oransız (grup sınırı sızmasın).
+  const g = buildWarnings({
+    petUnverified: false, openingUnverified: false, cost, weather, driveApproximate: false, overBudgetPct: 12, firstLead: 20, horizonLastLead: 15,
+    outOfRangeMembers: 2, groupBudget: true,
+  });
+  assert.deepEqual(g.map((x) => [x.code, x.message]), [
+    ['out_of_range_for_members', '2 kişi için menzil dışında.'],
+    ['weather_unknown', g[1]?.message],
+    ['over_budget', 'Grubun bütçe sınırının üstünde.'],
+  ]);
   const reasons = buildReasons({
     points: { vibe: 3000, weather: 1250, budget: 1500, drive: 900, freshness: 1000 },
     values: { vibe: 1, weather: 0.5, budget: 1, drive: 0.6, freshness: 1 },

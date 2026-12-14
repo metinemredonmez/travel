@@ -45,7 +45,6 @@
   "POST /v1/trips/{tripId}/itinerary-items",
   "POST /v1/trips/{tripId}/polls",
   "POST /v1/trips/{tripId}/polls/{pollId}/options",
-  "POST /v1/trips/{tripId}/radar",
   "POST /v1/trips/{tripId}/transfers",
   "POST /v1/trips/{tripId}/transfers/{transferId}/cancel",
   "POST /v1/trips/{tripId}/transfers/{transferId}/confirm",

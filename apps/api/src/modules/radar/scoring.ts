@@ -18,6 +18,8 @@ export interface ScoreInput {
     planTags: ReadonlySet<string>;
     /** Tesis verisinde bilinmeyen "şart" etiketi sayısı (evcil hayvan politikası dahil). */
     unknownRequired: number;
+    /** Grup radarı: etiket başına oy (tercih eden üye sayısı; GRP-05 AC3). Yoksa her tercih eşit ağırlıkta. */
+    votes?: ReadonlyMap<string, number>;
   };
   weather: {
     /** 0–1; hava yoksa ya da ufuk dışındaysa nötr. */
@@ -28,7 +30,8 @@ export interface ScoreInput {
   };
   /** Kişi başı tahmini tutar (aralığın ortası) ve bütçe; biri yoksa nötr. */
   budget: { perPersonMaxKurus: number | null; estimatePerPersonKurus: number | null };
-  drive: { minutes: number; maxMinutes: number };
+  /** `value` grup radarında üye bazlı değerden hesaplanır (`groupDriveValue`); yoksa süre ve menzilden. */
+  drive: { minutes: number; maxMinutes: number; value?: number };
   freshness: { staleFields: number };
 }
 
@@ -53,9 +56,14 @@ const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 /** Değer × ağırlık × 100, yüzdelik birimde. */
 const hundredths = (value: number, weight: number): number => Math.round(value * weight * 10_000);
 
-export function vibeValue(preferred: string[], planTags: ReadonlySet<string>): number {
+export function vibeValue(preferred: string[], planTags: ReadonlySet<string>, votes?: ReadonlyMap<string, number>): number {
   if (preferred.length === 0) return 1;
-  return preferred.filter((t) => planTags.has(t)).length / preferred.length;
+  if (!votes) return preferred.filter((t) => planTags.has(t)).length / preferred.length;
+  // Etiket oylarının ağırlıklı toplamı (GRP-05 AC3): karşılanan oy / toplam oy.
+  const weight = (t: string) => votes.get(t) ?? 0;
+  const total = preferred.reduce((sum, t) => sum + weight(t), 0);
+  if (total === 0) return 1;
+  return preferred.filter((t) => planTags.has(t)).reduce((sum, t) => sum + weight(t), 0) / total;
 }
 
 /** Esnek bütçe oranı: ≤ tam oran → 1, sıfır oranına kadar doğrusal azalır, ötesi 0; bütçe ya da tahmin yoksa nötr. */
@@ -69,6 +77,17 @@ export function budgetValue(ranking: Ranking, budget: ScoreInput['budget']): num
   return 1 - (ratio - p.budgetFullRatio) / (p.budgetZeroRatio - p.budgetFullRatio);
 }
 
+/**
+ * Grup değeri (PRD §4.3, GRP-05 AC3): `w · min(yol_i) + (1 − w) · ortalama(yol_i)`, w = `groupDriveMinWeight`.
+ * Menzil dışındaki üyenin değeri 0'dır (çoğunluğa uyan aday; AC4).
+ */
+export function groupDriveValue(ranking: Ranking, values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const w = ranking.params.groupDriveMinWeight;
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  return clamp01(w * Math.min(...values) + (1 - w) * mean);
+}
+
 /** Kısa yol tercih edilir: 1 − (süre / menzil)^üs. Yaklaşık sürede gevşek filtre menzili aşabilir; alt sınır 0. */
 export function driveValue(ranking: Ranking, minutes: number, maxMinutes: number): number {
   return clamp01(1 - (minutes / maxMinutes) ** ranking.params.driveExponent);
@@ -78,10 +97,10 @@ export function baseScore(ranking: Ranking, input: ScoreInput): BaseScore {
   const w = ranking.weights;
   const p = ranking.params;
   const values = {
-    vibe: round3(vibeValue(input.vibe.preferred, input.vibe.planTags)),
+    vibe: round3(vibeValue(input.vibe.preferred, input.vibe.planTags, input.vibe.votes)),
     weather: round3(clamp01(input.weather.component)),
     budget: round3(budgetValue(ranking, input.budget)),
-    drive: round3(driveValue(ranking, input.drive.minutes, input.drive.maxMinutes)),
+    drive: round3(input.drive.value ?? driveValue(ranking, input.drive.minutes, input.drive.maxMinutes)),
     freshness: round3(clamp01(1 - FRESHNESS_FIELD_PENALTY * input.freshness.staleFields)),
   };
   const weatherWeight = round3(w.weather * input.weather.weightFactor);

@@ -32,9 +32,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | RSVP, üye listesi, kısıt görünümleri (GRP-04; GRP-05 AC2 okuma yarısı) | `5068eb2` |
 | Grup | Rol, sahiplik devri, çıkarma ve ayrılma (GRP-14 birinci parça) | `465e8d8` |
 | Grup | Misafir birleştirme, hesaba bağlarken birleştirme, cihaz bağlama kodu (GRP-14 ikinci parça) | `600b812` |
-| Grup | Üye kısıtlarını yazma (GRP-05 birinci parça) | bu commit |
+| Grup | Üye kısıtlarını yazma (GRP-05 birinci parça) | `b5faee1` |
+| Grup | Grup radarı: çok çıkışlı menzil, çoğunluk, grup bütçesi, tarih seçeneği (GRP-05 ikinci parça) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 127, API entegrasyon 158, veritabanı entegrasyon 41, veritabanı birim 7, web 6. Hepsi geçti.
+Test sayıları (14.12.2026, yerel): API birim 132, API entegrasyon 164, veritabanı entegrasyon 42, veritabanı birim 7, web 6. Hepsi geçti.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -72,7 +73,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 3 | ACC-04 | Misafiri hesaba yükseltme ve başka cihazdan e-postayla misafir dönüşü (OTP `guest_rejoin`, GRP-03 AC4) — **bitti (14.12.2026)**; kayıt birleştirme (`allowMerge`) GRP-14 ikinci parçasıyla geldi | M | SES-04, AZ-01, AUT-03 |
 | 4 | GRP-04 | RSVP — **bitti (14.12.2026)**; üye listesi de geldi. AC2 GRP-09'da, AC3 GRP-08'de | S | AZ-01, BUS-02 |
 | 5 | GRP-14 | Rol ve üyelik yönetimi, sahiplik devri, misafir birleştirme (claim `allowMerge`, OTP `guest_merge`) ve cihaz bağlama kodu — **bitti (14.12.2026)** | L | AZ-01, AZ-05, BUS-01 |
-| 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi) — **birinci parça bitti (14.12.2026)**: kısıt yazma ucu; grup radarı ikinci parçada | XL | AZ-02, DAT, RES-01 |
+| 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi) — **bitti (14.12.2026)**: kısıt yazma ucu ve grup radarı. Öndeki tarih seçeneğini sunucuda çözmek GRP-06'da | XL | AZ-02, DAT, RES-01 |
 | 7 | GRP-06 | Tarih oylaması | M | BUS-02, AZ-01 |
 | 8 | GRP-07 | Plan ve yer oylaması | M | BUS-02, AZ-01 |
 | 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) | L | BUS-01, BUS-02 |

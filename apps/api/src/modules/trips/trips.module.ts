@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { CatalogPublicModule } from '../catalog/index.js';
 import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
+import { TripGroupRadarController } from './group-radar.controller.js';
+import { TripGroupRadar } from './group-radar.js';
 import { GuestClaims } from './guest-claims.js';
 import { GuestMembershipsController } from './guest-memberships.controller.js';
 import { InvitesController, TripInvitesController } from './invites.controller.js';
@@ -27,12 +29,13 @@ import { Trips } from './trips.js';
   imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
   controllers: [
     TripsController,
+    TripGroupRadarController,
     TripInvitesController,
     InvitesController,
     GuestMembershipsController,
     TripMembersController,
     DeviceLinksController,
   ],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking],
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar],
 })
 export class TripsPublicModule {}

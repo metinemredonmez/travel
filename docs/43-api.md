@@ -1161,6 +1161,40 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Kısıt kaydı, üye ayrılınca silinir (GRP-14). Plan tamamlanınca kısıtlar (yuvarlanmış konum, bütçe) ne kadar saklanmalı? Plan saklama kuralına bağlanmalı **[HUKUK-UZMAN]**.
 
+**Uygulama notu (14.12.2026, GRP-05 ikinci parça):** Grup radarı uygulandı: `runGroupRadar` (`POST /v1/trips/{tripId}/radar`). Kod: `apps/api/src/modules/trips/group-radar.ts` ve `group-radar.controller.ts` (kapı, tarih seçeneği, katılımcılar), `apps/api/src/modules/radar/group-query.ts` (saf kurallar), `group-searches.ts` (çalıştırma ve kayıt), `catalog-engine.ts` (çok çıkışlı menzil ve çoğunluk). Migration 0021. Rakip kıyası birinci parçadaki gibi (`PAZAR_ARASTIRMASI.md`, P4); sahibin diğer projelerinde hazır kod yok.
+
+**Doğrulanmış (testle):**
+
+- **Katılımcılar (AC6):** RSVP'si "Geliyorum" ya da "Belki" olan etkin üyeler ve her durumda organizatör. Liste veritabanında `trips.group_radar_members` ile okunur; `app_api` kısıt tablosunu yine okuyamaz. Çıkış noktası ya da menzili olmayan katılımcı sert filtreye girmez; sayısı `groupSummary.unconstrainedCount` ("X kişi kısıt girmedi"). Kimsenin çıkış noktası yoksa 422, kök işaretçi, `invariant`.
+- **Menzil (AC3):** Her katılımcının menzili sert filtredir; yaklaşık sürede ×1,2 payı (tek kişilik aramayla aynı). Aday tesisler her çıkış hücresinden kendi menziliyle aranır; birleşimden kuş uçuşu çoğunluk ön elemesiyle en çok 60 aday kalır. Süre matrisi M çıkış × N aday (`TravelTimes.fromOrigins`; ön hesap, yerel Valhalla ya da yaklaşık).
+- **Yol değeri:** Katılımcı bazında `1 − (t_i / menzil_i)^1,5`, menzil dışında 0; grup değeri `0,5 · en düşük + 0,5 · ortalama` (ağırlık sıralama sürümünün `groupDriveMinWeight` parametresi). Kartın süresi menzil içindeki en uzun yoldur; `memberFit` en uzun ve ortalama süreyi verir.
+- **Çoğunluk (AC4):** Herkese uyan aday varsa yalnız onlar döner. Yoksa yarıdan fazlasına uyan en iyi 3 aday, `memberFit.fitsAll = false` ve `out_of_range_for_members` uyarısıyla ("1 kişi için menzil dışında."). Kimseye uymuyorsa sonuç boş; grup aramasında gevşetme önerisi üretilmez.
+- **Bütçe (AC3, AC7, AC2):** Bütçesi olanların en düşüğü; biri bile sıkıysa sıkı. Yanıtta tutar yok: `query.budget` null, aşım uyarısı oransız ("Grubun bütçe sınırının üstünde."). `groupSummary` yalnız "uygulandı mı" ve kipi taşır. Tutar kayıtta saklanır (okuma aynı sıralamayı kurar).
+- **His (AC3):** Şart etiketleri birleşir (katılımcıların ve isteğin). Tercih etiketleri oydur: aynı üyenin tekrarı bir oy, istekteki tercih bir oy. His değeri karşılanan oy / toplam oy.
+- **Zaman (AC5):** `dateOptionId` ya da `timeWindow`'dan yalnız biri; ikisi birden `/timeWindow invariant`, hiçbiri `/dateOptionId required`. Tarih seçeneği yalnız bu planın tarih oylamasından ve kaldırılmamışsa; başka planınki, kaldırılmış ve olmayan aynı 422 `reference_not_found`. Seçenek ilk gün 09:00 – son gün 19:00 (Europe/Istanbul) penceresine çevrilir; başlangıç geçmişse sonraki tam saatten. Radar ufku dışındaki seçenek `/dateOptionId max`.
+- **Kayıt ve okuma:** Arama `source = 'group'`, `trip_id` ve `group_summary` ile saklanır; aktör kullanıcı ya da misafir (anonim değil). Planın etkin üyeleri, misafir dahil, `getRadarSearch` ve `getRadarPlan` ile aynı kaydı okur; plan dışı, kimliksiz ve ayrılan üye 404. Grup araması yeni plana kaynak olamaz (`createTrip` `fromPlan` → 422 `reference_not_found`).
+- **Karar sırası:** plan kapsamı (404) → rol ve durum kapısı (taslak ve planlama; kapanan planda 409 `invalid-state`) → gövde (422) → arama. CSRF 403, kimliksiz 401. Hız sınırı `radar` sınıfı. Reddedilen istek kayıt yazmaz.
+- **Gizlilik (AC2):** Yanıtta üye kimliği, adı, ilçesi, çıkış hücresi ve bütçe tutarı yok; test yanıt metninde bunları arar. Kayıtta çıkış hücresi de yok (`origin_cell_id` null).
+- Testler: `apps/api/test/group-radar.int.test.ts` (5), `apps/api/test/unit/group-radar.unit.test.ts` (5), `apps/api/test/unit/radar-engine.unit.test.ts` (grup uyarıları), `packages/db/test/migrations.int.test.ts` ("grup radarı (GRP-05)").
+
+**Varsayım (GRP-05 ikinci parça):**
+
+- AC5'teki "öndeki seçenek" ve "organizatörün işaretlediği seçenek" istemcide seçilir ve `dateOptionId` olarak gönderilir; oylama sayımı GRP-06'da gelir. Tarih seçeneği yoksa istemci planın tarih aralığını `timeWindow` olarak gönderir.
+- Tarih seçeneği yalnız gün taşır; 09:00–19:00 penceresi tek kişilik aramanın hafta sonu varsayımıyla aynı.
+- "Çoğunluk" yarıdan fazlası demektir (3 kişide 2, 4 kişide 3). Çoğunluk yolunda en çok 3 aday döner (AC4); istenen `limit` daha düşükse o.
+- Katılımcı sayısı en çok 20 (radar `party` sınırı), evcil hayvan toplamı en çok 5; aşan grupta 422. Plan 30 üyeye kadar çıkabilir; bu sınır tek kişilik aramanın sınırıdır.
+- Grup aramasında çıkış noktası yanıtta ve kayıtta yok; `query.maxDriveMinutes` katılımcıların en geniş menzilidir.
+
+**Öneri (GRP-05 ikinci parça):**
+
+- GRP-06 ile sunucu "öndeki seçenek" kısayolunu kendisi çözebilir (gövdesiz istek); istemci kuralı tekrar yazmaz.
+- Grup radarı soğuk matriste yavaş olabilir (40-architecture §10 ölçümü). Üye hücreleri kısıt kaydedilince arka planda ön hesaba alınabilir (GEO-02 ön hesap işi).
+
+**Açık soru (GRP-05 ikinci parça):**
+
+- `scoreBreakdown.budget` bileşen değeri ve maliyet tahmini birlikte grubun en düşük bütçesini yaklaşık ele verebilir (kimin olduğu bilinmeden). Grup aramasında bu değer gizlensin mi, kaba aralığa mı yuvarlansın? Sahibin kararı.
+- Grup aramasında en düşük bütçe ve katılımcı sayısı 30 gün saklanır ve planın bütün üyelerine okunur kayıtla birliktedir (tutar yanıtta yok). Bu saklama ve amaç sınırı uygun mu **[HUKUK-UZMAN]**?
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.

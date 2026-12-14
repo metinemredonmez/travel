@@ -2,3 +2,5 @@
 export { RadarPublicModule } from './radar.module.js';
 export { RADAR_SAVED_ORIGINS, type RadarSavedOrigins } from './ports.js';
 export { type RadarPlanForTrip, RadarTripSources } from './trip-source.js';
+export { GroupRadarSearches } from './group-searches.js';
+export type { GroupParticipant, GroupRadarRequest } from './group-query.js';

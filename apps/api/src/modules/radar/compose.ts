@@ -325,9 +325,14 @@ export function buildWarnings(o: {
   overBudgetPct: number | null;
   firstLead: number;
   horizonLastLead: number;
+  /** Grup radarı: menzili dışında kalan katılımcı sayısı (GRP-05 AC4). */
+  outOfRangeMembers?: number;
+  /** Grup radarı: bütçe grubun en düşük sınırıdır; aşım oranı yazılmaz (tutar sızmasın; GRP-05 AC2). */
+  groupBudget?: boolean;
 }): Warning[] {
   const out: Warning[] = [];
   const add = (code: Warning['code'], severity: Warning['severity'], message: string) => out.push({ code, severity, message });
+  if (o.outOfRangeMembers) add('out_of_range_for_members', 'warning', `${o.outOfRangeMembers} kişi için menzil dışında.`);
   const alerts = new Set(o.weather.days.flatMap((d) => (d.hours ? summarizeDay(d.date, d.hours).alerts : [])));
   if (alerts.has('thunderstorm')) add('storm', 'critical', 'Gök gürültülü fırtına bekleniyor.');
   if (alerts.has('heavy_rain')) add('heavy_rain', 'warning', 'Kuvvetli yağış bekleniyor.');
@@ -339,7 +344,9 @@ export function buildWarnings(o: {
   } else if (o.weather.lowConfidence) {
     add('weather_low_confidence', 'info', 'Hava tahmini 8 günden ileri için; düşük güven.');
   }
-  if (o.overBudgetPct !== null) add('over_budget', 'warning', `Bütçenin %${o.overBudgetPct} üstünde.`);
+  if (o.overBudgetPct !== null) {
+    add('over_budget', 'warning', o.groupBudget ? 'Grubun bütçe sınırının üstünde.' : `Bütçenin %${o.overBudgetPct} üstünde.`);
+  }
   const price = priceWarning(o.cost.anchorPrice === 'hidden', o.cost.oldestPriceDays);
   if (price) out.push(price);
   if (o.petUnverified) add('pet_policy_unverified', 'info', 'Evcil hayvan politikası doğrulanmadı.');
@@ -359,6 +366,7 @@ function priceWarning(anchorHidden: boolean, oldestDays: number | null): Warning
 
 /** Fiyat uyarısının listedeki yeri: hava ve bütçe uyarılarından sonra (buildWarnings sırası). */
 const BEFORE_PRICE: ReadonlySet<Warning['code']> = new Set([
+  'out_of_range_for_members',
   'storm',
   'heavy_rain',
   'strong_wind',
