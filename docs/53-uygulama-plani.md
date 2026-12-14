@@ -1,0 +1,239 @@
+# 53 — Uygulama planı ve durum
+
+> Son güncelleme: 14.12.2026, commit `9a3523b`. Kaynaklar: [50-roadmap.md](50-roadmap.md) §3 (iş kırılımı), [40-architecture.md](40-architecture.md) §5, §7, §8, [43-api.md](43-api.md) §3, §10, `PAZAR_ARASTIRMASI.md` §7.2.
+>
+> Sıra kararı (sahip, 14.12.2026): önce backend ve AI servisi biter. Sonra **admin → web sitesi → mobil**. Admin'e başlamadan önce bu belge güncellenir, durum sunulur ve onay beklenir. Her aşamanın sonunda durulur ve özet verilir (CLAUDE.md kural 8).
+>
+> Bu sıra, pazar araştırmasındaki öneri sırasının (web P8, mobil P9, admin P10) yerini alır. Gerekçe: gerçek tesis verisi (yol haritası N1.5) admin olmadan girilemez.
+
+## 1. Durum
+
+### Doğrulanmış
+
+Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/web`, `packages/db`, `packages/contract` var; admin, mobil ve AI servisi klasörü yok.
+
+| Alan | Bitmiş iş | Commit |
+| --- | --- | --- |
+| Platform | Monorepo, modül sınır kuralı, problem+json, Idempotency-Key, hız sınırı, CSRF, CSP nonce, OpenAPI sözleşme testi | `5a8f17e` |
+| Platform | Outbox rölesi, worker süreci, kuyruklu e-posta | `976ed9d` |
+| Kimlik | E-posta koduyla giriş, beta davet kodu, `__Host-` oturum çerezi, çıkış (ACC-01, SES-W, ACC-03) | `5a8f17e` |
+| Katalog | Katalog çekirdeği, yayın görünümleri, tesis okuma uçları (CAT-01, PLC-02) | `62f97ac` |
+| Web | Giriş sayfası, tesis listesi ve tesis ayrıntısı (PLC-01, PLC-02) | `82269d6` |
+| Katalog | İletişim kanalları ve imzalı yönlendirme `/r` (PLC-03, OUT-02) | `7c75dfd` |
+| Katalog | "Bu bilgi yanlış" bildirimi (PLC-04) | `71fc6d2` |
+| Coğrafya | İlçe araması, H3 r8, kayıtlı çıkış noktaları (GEO-01) | `f23d3aa` |
+| Hava | Tesis havası, Open-Meteo önbelleği, devre kesici (WX-01) | `2434177` |
+| Coğrafya | Sürüş süresi, yerel Valhalla, ön hesap (GEO-02) | `6f41284` |
+| Radar | Arama girdisi ve kayıt (RAD-A), plan üretimi (RAD-B), "Nasıl sıralıyoruz?" ve gevşetme (RAD-08, RAD-09), plan ayrıntısı (PLC-05) | `46cc9dd` … `5bbcd83` |
+| Grup | Durum makinesi, yetki politikası, plan oluşturma, liste, düzenleme, durum geçişi (GRP-C, GRP-01) | `9a3523b` |
+
+Test sayıları (14.12.2026, yerel): API birim 122, API entegrasyon 127, veritabanı entegrasyon 32, veritabanı birim 7, web 6. Hepsi geçti.
+
+Kısmen yapılan ya da hiç başlanmamış altyapı:
+
+- **CI (P-02):** lint, tip, sınır, birim, entegrasyon ve web derlemesi var. SAST, sır taraması, bağımlılık ve lisans taraması, imaj, SBOM ve imza aşamaları yok.
+- **Gözlemlenebilirlik (P-08):** OpenTelemetry yok.
+- **Ortamlar (P-03):** staging ve prod yok. Barındırma sözleşmesi bekleniyor (yol haritası N3.3).
+- **Yedek ve geri yükleme (P-10):** yok.
+- **Nesne deposu:** yok. Admin fotoğraf yüklemesi (ADM-03) ve paylaşım kartı (GRP-12) bunu ister.
+
+### Varsayım
+
+- Kalan işlerin boyları 50-roadmap §3'teki ölçektir (S, M, L, XL); süreye çevrilmedi.
+- "Dilim" bir commit'te biten, testli ve belgeli iştir. Büyük işler (XL) iki dilime bölünebilir.
+
+### Öneri
+
+- Backend ve AI aşamaları sırayla gider; her dilim aynı düzende biter: rakip kıyası kontrolü, güvenlik kartları (P0 önce), kod, test, belge, commit ve push.
+
+### Açık soru
+
+- Barındırma sağlayıcısı ne zaman seçilecek? Staging olmadan admin ve web uçtan uca denenemez; yerelde denenir.
+
+## 2. Kalan backend ve AI işleri (admin'den önce)
+
+### Doğrulanmış
+
+Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapalı beta sonrasına ayrılanlar (50-roadmap A senaryosunda "AS") ayrıca işaretlendi.
+
+**Aşama 1 — Grup planının kalanı (15 iş)**
+
+| Sıra | Kod | İş | Boy | Güvenlik kartları |
+| --- | --- | --- | --- | --- |
+| 1 | GRP-02 | Davet linki: token, süre, kullanım sınırı, iptal, tek tip 404 | M | AUT-03, TOK, AZ-04, RES-01 |
+| 2 | GRP-03 | Misafir katılımı ve plana bağlı oturum | L | SES-01, AUT-03, AZ-02 |
+| 3 | ACC-04 | Misafiri hesaba yükseltme | M | SES-04, AZ-01 |
+| 4 | GRP-04 | RSVP | S | AZ-01, BUS-02 |
+| 5 | GRP-14 | Rol ve üyelik yönetimi, sahiplik devri, misafir birleştirme | L | AZ-01, AZ-05, BUS-01 |
+| 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi) | XL | AZ-02, DAT, RES-01 |
+| 7 | GRP-06 | Tarih oylaması | M | BUS-02, AZ-01 |
+| 8 | GRP-07 | Plan ve yer oylaması | M | BUS-02, AZ-01 |
+| 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti | L | BUS-01, BUS-02 |
+| 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı) | L | BUS-01 |
+| 11 | GRP-10 | Ortak program | M | AZ-01, BUS-02 |
+| 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) | M | FIL-02, EXT |
+| 13 | PLC-06 | Plan paylaşım linki | S | TOK, DAT |
+| 14 | GRP-11 | "Kim ne getiriyor" listesi (AS) | S | AZ-01 |
+| 15 | GRP-13 | Takvime ekle, .ics (AS) | S | INP |
+
+**Aşama 2 — Masraf defteri (5 iş):** LED-01 harcama ekleme (L), LED-02 borç durumu ve hesaplaşma önerisi (M), LED-03 "gönderdim / aldım / almadım" (M), LED-04 IBAN paylaşımı, zarf şifreleme (M, AS), LED-05 CSV dışa aktarma (PRD). Kartlar: BUS-01, BUS-02, KEY, DAT.
+
+**Aşama 3 — Bildirim (4 iş):** NOT-01 uygulama içi bildirim (M), NOT-02 e-posta iletileri ve günlük özet (M), NOT-J zamanlanmış işler: oylama kapanışı, hava uyarısı, tamamlanma (M), NOT-03 push sunucu tarafı (M, AS). Kartlar: BUS-05, LOG, MAIL.
+
+**Aşama 4 — Hesap, gizlilik ve mobil oturumu (5 iş):** ACC-05 hesap silme (L), ACC-06 aydınlatma ve İYS onayı, sunucu tarafı (M), ACC-07 veri dışa aktarma (M, AS), ACC-02 Apple ve Google ile giriş (M, AS), SES-M mobil JWT ve dönen refresh ailesi (M, AS). Kartlar: SES-05, TOK-01, DAT, AUT.
+
+**Aşama 5 — Analitik ve performans (2 iş):** PLT-01 rızaya bağlı analitik ve sunucu sayaçları (L), PERF performans bütçesi ve yük testi (M).
+
+**Aşama 6 — AI servisi, FastAPI (7 iş):** AI-0 AI kapalı yolu (S), AI-S servis iskeleti, servis kimliği, maskeleme (L), AI-01 doğal dili aramaya çevirme (L), AI-02 plan anlatımı, sayı doğrulayıcı ve SSE (L), AI-03 bütçe defteri (M), AI-E eval altyapısı ve CI kapısı (L), AI-04 grup kararı özeti (PRD). Kartlar: AI (dolaylı prompt injection, araç yetkisi, maliyet bütçesi), EXT, LOG. Mimari: [42-ai-architecture.md](42-ai-architecture.md).
+
+**Aşama 7 — Sertleştirme (6 iş):** P-08 gözlemlenebilirlik (L), P-02'nin eksik CI aşamaları (L), P-10 yedek ve geri yükleme (M), GEO-03 OSM güncelleme hattı (L), SEC-1 P0 çapraz test seti (XL), SEC-2 P0 kanıt paketi (M).
+
+Toplam: 44 iş. Bunlar bitince "backend ve AI bitti" haberi verilir ve bu belge güncellenir.
+
+### Varsayım
+
+- SES-M, NOT-03 ve ACC-02 mobilin sunucu tarafıdır. Backend aşamasında yapılır, mobil aşaması yalnız istemciyi yazar.
+- OUT-01 (Viator affiliate) hesap ve onay ister; hesabı sahip açar. Hesap gelene kadar bekler.
+
+### Öneri
+
+- Sıra bağımlılığa göre: davet olmadan misafir olmaz, misafir olmadan oylama ve masraf grupta denenemez, karar olmadan maliyet ve program olmaz.
+- AI servisi backend'in sonunda gelir: araçları backend'in uçlarıdır (Radar araması, plan okuma).
+
+### Açık soru
+
+- AI için LLM sağlayıcı erişimi (API anahtarı) sahipten gelmeli; hesap ben açamam. Hangi sağlayıcı ve hangi bütçe? 42-ai-architecture önerisi geçerli mi?
+- SEC-3 (dış sızma testi) firma seçimine bağlı (N3.8). Ne zaman?
+
+## 3. Admin (backend ve AI bitince, ilk ön yüz)
+
+### Doğrulanmış
+
+Mimari 40 §5.2, §5.6, §8.7 ve 43 §10'da. Özet:
+
+- **İki ayrı birim:** `api-admin` (aynı NestJS kod tabanı, ayrı giriş noktası, yalnız `/admin/v1`) ve `admin-web` (Next.js statik SPA, `api-admin` ile aynı origin). Admin kodu kullanıcı `api` sürecine hiç yüklenmez; bunu dört test denetler (bağımlılık kuralı, rota sözleşmesi, sözleşme üretimi, veritabanı yetki envanteri).
+- **Ağ:** özel ağ (Z4), yalnız zero-trust ağ geçidinden erişim; public DNS kaydı yok; `admin.<iç-alan>`.
+- **Giriş:** IdP üzerinden SSO ve MFA (OIDC). `api-admin` MFA'yı ID token'daki `amr`/`acr` ile doğrular. Oturum çerezi `__Host-asid`, boşta 30 dk, en çok 8 saat. Hassas işlemde yeniden doğrulama (`max_age=0`).
+- **Roller uygulamada:** `identity.admin_user`; IdP grubu yalnız "panele girebilir" kapısı. Rol atamasında ikinci admin onayı.
+- **Veritabanı:** ayrı rol `app_admin`. Dört göz kuralı (`gönderen ≠ onaylayan`) veritabanında da zorlanır (41 §4.2).
+- **Medya:** imzalı yükleme URL'i → karantina deposu → worker'da tarama ve ağsız, sınırlı süreçte yeniden kodlama → medya ya da kanıt deposu (FIL-01, FIL-02).
+- **Denetim kaydı:** her yazma önce/sonra değeriyle, değiştirilemez tabloya (LOG-01).
+
+Dilimler (50-roadmap E7):
+
+| Sıra | Kod | İş | Boy |
+| --- | --- | --- | --- |
+| 1 | ADM-S | `admin-web` + `api-admin` + SSO/MFA + yeniden doğrulama | L |
+| 2 | ADM-07 | Rol yönetimi, ikinci admin onayı, denetim kaydı | L |
+| 3 | ADM-01 | Veri girişi: tesis, ünite, aktivite, yeme-içme, fiyat, sezon, kaynak | XL |
+| 4 | ADM-02 | Belge doğrulama, dört göz, kanıt | L |
+| 5 | ADM-03 | Fotoğraf yükleme, karantina, yeniden kodlama | L |
+| 6 | ADM-04 | Tazelik panosu ve haftalık özet | M |
+| 7 | ADM-05 | Dış bağlantı ve affiliate yönetimi | M |
+| 8 | ADM-06 | Bildirim kuyruğu, 24 saat SLA, acil kaldırma | M |
+| 9 | ADM-09 | Bayraklar, ayarlar, sürüm ve geri dönüş, beta kodu üretimi | M |
+| 10 | ADM-08 | Destek görünümü, maskeli (AS) | M |
+
+### Varsayım
+
+- Yerel geliştirmede gerçek IdP yerine yerelde çalışan bir OIDC sunucusu kullanılır (Apple `container` ile). Üretimde sahibin seçtiği IdP.
+- Nesne deposu yerelde S3 uyumlu bir sunucuyla (Apple `container`) çalışır.
+
+### Öneri
+
+- ADM-S ve ADM-07 önce: giriş, rol ve denetim kaydı olmadan veri girişi açılmaz.
+
+### Açık soru
+
+- Hangi IdP (ör. Google Workspace, Microsoft Entra, Okta)? Zero-trust ağ geçidi hangisi? İkisi de sahibin hesabıyla açılır.
+- Admin arayüzünde hazır bir bileşen çatısı mı (50-roadmap A senaryosu), elle tasarım mı?
+
+## 4. Web sitesi (admin'den sonra)
+
+### Doğrulanmış
+
+- **Mimari:** Next.js, sunucu tarafı çizim. Web ve API aynı origin'de (`https://<alan>`; `/v1`, `/r`, `/og` → `api`, sayfalar ve `/j` davet sayfası → `web`). CORS yok. Çerezler `__Host-`, CSRF imzalı çift gönderim, CSP nonce, durum değiştiren istekte `Origin` denetimi (40 §8.4, WEB-03).
+- **Var olan:** giriş sayfası, tesis listesi, tesis ayrıntısı, hata ve bulunamadı sayfaları.
+
+Dilimler (kodlar bu belgede verildi; red-team `WEB-xx` kontrol kimlikleriyle karışmasın diye `W-n`):
+
+| Sıra | Kod | İş | Kaynak |
+| --- | --- | --- | --- |
+| 1 | W-1 | Web kabuğu: tasarım sistemi, tr-TR, boş ve hata durumları, `noindex`, erişilebilirlik temeli | P-11 |
+| 2 | W-2 | Radar arama formu ve sonuç kartları, "Neden bu sırada?", gevşetme önerileri | RAD-01…09 |
+| 3 | W-3 | Plan ayrıntısı, "Grupla planla", plan paylaşım sayfası | PLC-05, PLC-06 |
+| 4 | W-4 | Grup planı: davet sayfası `/j`, misafir katılımı, RSVP, kısıtlar, oylamalar, karar, maliyet, program | GRP-* |
+| 5 | W-5 | Masraf defteri sayfaları | LED-* |
+| 6 | W-6 | Hesap, bildirimler, çerez bandı, hesap silme, veri dışa aktarma | ACC-*, NOT-01 |
+| 7 | W-7 | Harita görünümü (MapLibre, kendi karolarımız) | RAD-10 |
+| 8 | W-8 | Uçtan uca testler ve WCAG 2.2 AA denetimi | QA-1, QA-2 |
+| 9 | W-9 | Açık beta: bölge ve tesis sayfaları, sitemap, yapılandırılmış veri, `noindex` kaldırma (AB) | OB-1 |
+
+### Varsayım
+
+- Tasarımcı yok; W-1'de erişilebilir hazır bir bileşen seti seçilir (karar sahibin).
+
+### Öneri
+
+- W-4 web'in en büyük işi; misafir katılımı uygulamasız, yalnız web'den olacağı için önce yapılır.
+
+### Açık soru
+
+- Marka adı ve alan adı (03-naming) seçilmeden `og` görselleri ve e-posta şablonları geçici adla mı yapılsın?
+
+## 5. Mobil (web'den sonra)
+
+### Doğrulanmış
+
+- **Mimari:** Expo React Native, EAS ile derleme. Aynı `/v1` uçlarına `Authorization: Bearer` ile gelir; çerez ve CORS yok. Erişim JWT'si 15 dk; dönen refresh ailesi (SES-05, TOK-01). Token cihazın güvenli deposunda. Uygulama doğrulaması (App Attest, Play Integrity) önce gözlem modunda (40 §8.5).
+
+| Sıra | Kod | İş | Boy |
+| --- | --- | --- | --- |
+| 1 | MOB-1 | Expo iskeleti, EAS, kimlik, güvenli depo, API istemcisi, sürüm kontrolü | L |
+| 2 | MOB-2 | Radar ve plan ayrıntısı ekranları | L |
+| 3 | MOB-3 | Grup planı ekranları | XL |
+| 4 | MOB-4 | Masraf defteri ekranları | L |
+| 5 | MOB-5 | Push ve Apple ile giriş | M |
+| 6 | MOB-6 | Mobil harita (MapLibre Native) | L |
+| 7 | MOB-7 | Mağaza hazırlığı ve inceleme düzeltmeleri | M |
+
+### Varsayım
+
+- Mobil simülatörde denenir; mağaza yayını sahibin geliştirici hesaplarıyla yapılır.
+
+### Öneri
+
+- Mağaza hesapları (D-U-N-S, Apple ve Google kurumsal hesap; 50-roadmap N3.7) inceleme süresi uzun olduğu için web aşamasında başlatılmalı.
+
+### Açık soru
+
+- Hesap silme ve konum izni metinleri mağaza kurallarına göre avukatla mı gözden geçirilecek **[HUKUK-UZMAN]**?
+
+## 6. Sahipten beklenenler (kod dışı)
+
+### Doğrulanmış
+
+Bu işleri ben yapamam; hesap açmak, sözleşme ve ödeme sahibin elinde.
+
+| Ne | Hangi aşamayı açar | Yol haritası |
+| --- | --- | --- |
+| Barındırma sağlayıcısı ve sözleşme | Staging, prod, yedek (P-03, P-10) | N3.3 |
+| E-posta sağlayıcı, alan adı doğrulaması | Gerçek e-posta (NOT-02) | N3.4 |
+| LLM sağlayıcı erişimi | AI servisi (Aşama 6) | — |
+| IdP ve zero-trust ağ geçidi | Admin (ADM-S) | 40 §8.7 |
+| Marka ve alan adı | Web yayını, paylaşım kartı | N3.1 |
+| Apple ve Google geliştirici hesapları | Mobil yayını | N3.7 |
+| Open-Meteo ticari plan | Yayın kapısı 5 | N3.5 |
+| Avukat görüşü | Yayın kapısı 2 **[HUKUK-UZMAN]** | N2 |
+
+### Varsayım
+
+- Bu işler gelene kadar yerel ortamla ve test hesaplarıyla ilerlenir.
+
+### Öneri
+
+- Barındırma ve e-posta kararı Aşama 3'ten (bildirim) önce gelirse gerçek ortamda denenebilir.
+
+### Açık soru
+
+- Yukarıdakilerden hangileri için şimdiden karar var?

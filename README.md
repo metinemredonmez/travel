@@ -31,6 +31,7 @@ Kullanıcı ne zaman müsait olduğunu, nereden çıkacağını, bütçesini ve 
 | [docs/50-roadmap.md](docs/50-roadmap.md) | Faz 4: iş kırılımı, kritik yol, 1 / 2 / 5 kişilik ekip senaryoları, yayın kapıları, kapalı beta planı |
 | [docs/51-financials.md](docs/51-financials.md) | Faz 4: maliyet ve gelir modelleri, düşük / orta / yüksek senaryolar, duyarlılık, finansman |
 | [docs/52-risks.md](docs/52-risks.md) | Faz 4: 106 risklik kayıt, ısı haritası, hukuk ve güvenlik riskleri, varsayım kaydı, ön ölüm |
+| [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) | Uygulama planı ve durum: bitenler, kalan backend ve AI işleri, sonra admin → web → mobil; sahipten beklenenler |
 | [docs/00-chatgpt-context.txt](docs/00-chatgpt-context.txt) | İlk ChatGPT sohbetinin ham metni (doğrulanmamış iddialar içerir) |
 | [docs/00-chatgpt-master-prompt.pdf](docs/00-chatgpt-master-prompt.pdf) | ChatGPT'nin kısaltılmış master prompt'u |
 
