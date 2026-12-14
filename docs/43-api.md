@@ -460,7 +460,7 @@ sequenceDiagram
     A-->>B: 200 {outcome=linked} + yeni __Host-sid; __Host-gsid silinir
 ```
 
-Hesap planda zaten üyeyse `claim` 409 `already-member` döner. Kullanıcı onay verirse `allowMerge=true` ile tekrarlanır ve iki kayıt birleştirilir ([41-data-model.md](41-data-model.md) §10.4). Birleştirme GRP-14 ile gelecek; o zamana kadar `allowMerge=true` 422 döner (ACC-04 uygulama notu).
+Hesap planda zaten üyeyse `claim` 409 `already-member` döner. Kullanıcı onay verirse `allowMerge=true` ile tekrarlanır ve iki kayıt birleştirilir ([41-data-model.md](41-data-model.md) §10.4). Birleştirme GRP-14 ikinci parçasıyla uygulandı: yanıt `outcome = merged`, hesabın mevcut üyeliğinin kimliği ve rolüyle döner (GRP-14 uygulama notu).
 
 **Akış 5 — Birleştirmeden sonra diğer cihazı bağlama (PRD §6.5):**
 
@@ -1025,7 +1025,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Dönüş (GRP-03 AC4):** `guest_rejoin` kodu davet linki (`inviteToken`) ve katılırken verilen adresle istenir. Davet iptal edilmemiş ve süresi geçmemiş olmalı; kullanım hakkının dolu olması önemli değil. Adres bu planda etkin bir misafire ait değilse ya da davet geçersizse yanıt yine 202 ve aynı biçimdedir, ama challenge yazılmaz ve e-posta gitmez. Kod doğrulanınca adres doğrulanmış sayılır (`guest_email_verified_at`) ve bu tarayıcıya yeni misafir oturumu açılır. Tarayıcının önceki misafir oturumu `rotated` olarak kapanır. Kayıtlı kullanıcının tarayıcısında dönüş istenemez (422; CSRF çerezi kullanıcı oturumuna bağlı kalsın). Üye bu arada çıkarıldıysa kod tüketilir ve tek tip 400 `otp-invalid` döner. Denetim eylemi `identity.guest.rejoin`, güvenlik olayı `auth.guest.rejoined` (bilgi).
 - **İlk doğrulama:** Adres ilk kez doğrulandığında üyenin önceki bütün misafir oturumları kapanır (`security`). Böylece başkasının adresiyle katılıp oturumu elinde tutan biri, adresin gerçek sahibiyle aynı üyeliği paylaşamaz. Bedeli: telefonda katılıp laptopta dönen kişinin telefon oturumu bir kez kapanır, telefon da adresle döner. Sonraki doğrulamalar oturum kapatmaz (test).
 - **E-posta (AUT-03, MAIL-01):** Her amaç kendi şablonuyla gider (`login_code`, `guest_upgrade_code`, `guest_rejoin_code`). Şablonlarda plan adı ve üye bilgisi yok; bağlantı sabit origin'den.
-- **Ertelenen:** `allowMerge: true` (kayıt birleştirme) GRP-14 ile gelecek; o zamana kadar zaten üye durumunda 422 `unsupported_combination` (`/allowMerge`) döner ve kayıt değişmez. `guest_merge` ve `link_identity` amaçları da kendi dilimlerinde (GRP-14, ACC-02). Analitik `guest_upgraded` olayı rıza katmanıyla gelecek.
+- **Ertelenen:** `allowMerge: true` (kayıt birleştirme) ve `guest_merge` amacı GRP-14 ikinci parçasıyla geldi (aşağıdaki not). `link_identity` amacı kendi diliminde (ACC-02). Analitik `guest_upgraded` olayı rıza katmanıyla gelecek.
 - Testler: `apps/api/test/guest-upgrade.int.test.ts` (3), `packages/db/test/migrations.int.test.ts` (1 yeni test, yetki envanteri ve bayrak tohumu), birim: şablonlar.
 
 **Varsayım (ACC-04):**
@@ -1103,6 +1103,40 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Çıkarılan kayıtlı üye aynı davetle yeniden katılabiliyor. Organizatörün bir kişiyi kalıcı engellemesi gerekir mi? Şimdilik davet iptali ve yeni davet bu ihtiyacı karşılıyor.
 - Ayrılan misafirin e-posta adresi üye satırında kalıyor. Saklama süresi plan saklama kuralına bağlanmalı **[HUKUK-UZMAN]**.
+
+**Uygulama notu (14.12.2026, GRP-14 ikinci parça):** Misafir birleştirme ve cihaz bağlama uygulandı: `proposeMemberMerge`, `acceptMemberMerge`, `createDeviceLinkCode`, `linkDeviceWithCode`; OTP `guest_merge` amacı; `claimGuestMembership` için `allowMerge: true`. Kod: `apps/api/src/modules/trips/merges.ts`, `apps/api/src/modules/trips/device-linking.ts`, `apps/api/src/modules/identity/device-links.ts`, `apps/api/src/modules/identity/otp.ts` (`GuestMergeCodes`), `apps/api/src/modules/trips/guest-claims.ts`. Migration: `packages/db/migrations/0020_member_merge.sql`.
+
+**Doğrulanmış (testle):**
+
+- **Öneri (`organizer_proposal`):** Yalnız organizatör ve ortak organizatör önerir; üye ve misafir 403. Kaynak misafir olmalı, kaynak ve hedef farklı olmalı (422 `invariant`). Bilinmeyen ya da başka planın üyesi 404 (AZ-04). Yanıt 202 + `MergeRequest` (`pending`, 48 saat). Aynı kaynak için ikinci açık öneri 409 `invalid-state`.
+- **Onay:** Yalnız önerinin kaynak ya da hedef üyesi, kendi oturumuyla onaylar. Öneren onaylayamaz (403): organizatör bir misafiri kendine tek başına birleştiremez (31 J-15). Öneriyi göremeyen üye 404 alır (RLS: öneriyi yalnız organizatörler ve iki üye görür). Sürüm uyuşmazlığı 409 `version-conflict`. Süresi dolan ya da üyelerinden biri ayrılan öneri onay denemesinde kalıcı olarak kapanır (`expired`, `cancelled`) ve 409 döner.
+- **Birleştirmenin etkisi (tek transaction, `trips.apply_member_merge`):** kaynak üye `removal_kind = merged` ve `merged_into_member_id` ile kapanır; etkin üye sayısı düşer. Kısıt kaydı hedefe taşınır (hedefte varsa kaynağınki silinir). Hedefin RSVP'si `pending` ise kaynağın RSVP, evcil hayvan ve koltuk bilgisi alınır. Rezervasyon sorumluluğu hedefe geçer. Kaynağı içeren diğer açık öneriler kapanır.
+- **Oturumlar (SES-02, SES-04):** Kaynağın bütün misafir oturumları aynı transaction'da kapanır. Onaylayan cihaz misafirse ve hedef misafirse bu cihaza hedefe bağlı yeni misafir oturumu verilir; hedef bu cihazsa eski oturum `rotated` olur. Hedef kayıtlı üyeyse misafir çerezi silinir, `session` ve `csrfToken` null döner; kişi hesabıyla girer.
+- **E-postayla kendi birleştirme (`self_email`):** Yalnız kaynak misafirin kendi oturumu (kullanıcı oturumu 403). Kod `POST /v1/auth/otp/request` ile `purpose = guest_merge` için istenir. Kod yalnız adres plandaki başka bir kayda aitse üretilir ve gönderilir: hedefin doğrulanmış misafir adresi ya da hedef hesabın adresi. Eşleşme yoksa yanıt aynı 202 olur, kod üretilmez ve e-posta gitmez. Birleştirme ucu kodu aynı transaction'da tüketir. Yanlış kod, başka kayda ait adres ve süresi dolmuş kod aynı 400 `otp-invalid` döner. Yanlış deneme sayılır ve kalıcıdır. Bu kod giriş ucunda (`/v1/auth/otp/verify`) geçmez (AUT-03).
+- **Hesaba bağlarken birleştirme (`allowMerge: true`):** Hesap planda zaten üyeyse misafir kaydı o üyeliğe birleşir. Rol korunur. Kayıt `method = guest_claim` ile yazılır. Yanıt `outcome = merged`, `memberId` hesabın üyeliği, `mergedFromMemberId` misafir kaydıdır. Misafir oturumları kapanır, kullanıcı oturumu yenilenir.
+- **Cihaz bağlama kodu:** Yalnız misafir üye, kendi oturumundan üretir (kayıtlı üye 403). Kod 8 karakterdir (40 bit), karışan harf içermez ve 10 dakika geçerlidir. Sunucuda HMAC(pepper, plan ‖ kod) saklanır; ham kod yanıtta bir kez görünür. Yeni kod öncekini iptal eder. Bağlama ucu kimliksizdir ve küçük harf, boşluk ve tireyi kabul eder.
+- **Bağlama hataları:** Plan yoksa, kimlik bozuksa, kod yanlış, süresi dolmuş, kullanılmış ya da iptal edilmişse aynı 400 `device-link-code-invalid` döner. Kodu üreten oturum kapandıysa ya da üye plandan çıktıysa da aynı yanıt. Kod koşullu güncellemeyle bir kez tüketilir (BUS-02).
+- **Kaba kuvvet (AUT-02, RES-01):** Plan + IP başına 10 dakikada 5 başarısız denemede plandaki bütün açık kodlar iptal edilir. `device_link.bruteforce` güvenlik olayı yazılır (LOG-01). Kapıda ayrıca IP başına 10 dakikada 20 istek (`device-link`), kod üretiminde saatte 5 (`device-link-code`). Sayaç yoksa istek 503 ile reddedilir. Yabancı `Origin` 403 (WEB-03).
+- **Denetim:** `trips.member.merge_propose`, `trips.member.merge` (üç yol için; `method` alanıyla), `trips.device_link.create`, `trips.device_link.consume`. Güvenlik olayları: `device_link.linked`, `device_link.bruteforce`, `guest.merged`.
+- Testler: `apps/api/test/member-merge.int.test.ts` (4 yeni), `apps/api/test/guest-upgrade.int.test.ts` (`allowMerge` ve `guest_merge` beklentileri güncellendi), `packages/db/test/migrations.int.test.ts` (2 yeni test ve yetki envanteri).
+
+**Varsayım (GRP-14 ikinci parça):**
+
+- Cihaz bağlama kodu yalnız misafir üyeye verilir. Plana bağlı misafir oturumu yalnız misafir üyelikte açılabilir (veritabanı kuralı). Kayıtlı üye diğer cihazında hesabıyla giriş yapar.
+- Birleştirmede hedefin RSVP'si `pending` ise kaynağınki alınır; hedef yanıt verdiyse hedefinki korunur.
+- Bu sürümde yalnız kısıt, RSVP ve rezervasyon sorumluluğu taşınır. Oylar (GRP-06/07), harcama ve transferler (ledger) ve program öğeleri kendi dilimleriyle `trips.apply_member_merge`'e eklenecek.
+- Süresi dolan öneri zamanlanmış bir işle değil, ilk erişimde kapanır (öneri ya da onay denemesi).
+- `Idempotency-Key` iki birleştirme ucunda isteğe bağlıdır ve yok sayılır: tekrar eden istek durum kuralıyla 409 alır.
+- `member_merge_requested` bildirimi uygulama içi bildirim dilimiyle (NOT-01) gelecek. O zamana kadar onaylayacak kişi öneri kimliğini organizatörden alır.
+
+**Öneri (GRP-14 ikinci parça):**
+
+- Web istemcisi bildirim gelmeden önce de öneriyi gösterebilsin diye üye görünümüne (`TripMember`, yalnız kendi satırı) bekleyen öneri kimliği eklenebilir. Sözleşme değişikliği gerektirir; NOT-01 ile birlikte karar verilmeli.
+
+**Açık soru (GRP-14 ikinci parça):**
+
+- Birleştirilen misafir kaydının satırı (ad, e-posta) `merged` olarak kalıyor. Saklama süresi ve anonimleştirme zamanı plan saklama kuralına bağlanmalı **[HUKUK-UZMAN]**.
+- Cihaz bağlama kodu IP başına sayılıyor. Aynı ağdaki (ör. kamp alanı Wi-Fi'si) bir saldırgan meşru kullanıcının denemelerini de tüketebilir. Kabul edilebilir mi, yoksa sayaç kod üreten üyeye de bağlanmalı mı?
 
 ### Açık soru
 

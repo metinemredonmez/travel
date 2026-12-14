@@ -115,6 +115,21 @@ export interface Database {
     consumed_at: Date | null;
     request_ip_hmac: Buffer | null;
   };
+  /** Cihaz bağlama kodu (GRP-14): ham kod saklanmaz; yalnız tüketim ve iptal sütunları güncellenir. */
+  'identity.device_link_code': {
+    id: Generated<string>;
+    purpose: Generated<string>;
+    trip_id: string;
+    member_id: string;
+    code_hmac: Buffer;
+    pepper_version: number;
+    created_by_session_id: string;
+    created_at: Generated<Date>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    consumed_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    consumed_session_id: ColumnType<string | null, never, string>;
+    revoked_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
   'identity.beta_invite': {
     id: Generated<string>;
     code_hmac: Buffer;
@@ -617,6 +632,23 @@ export interface Database {
     use_count: Generated<number>;
     revoked_at: ColumnType<Date | null, never, RawBuilder<Date> | null>;
     revoked_by_member_id: ColumnType<string | null, never, string | null>;
+  };
+  /** Birleştirme isteği (GRP-14): api yalnız okur; yazma dar fonksiyonlarla. */
+  'trips.member_merge_request': {
+    id: string;
+    trip_id: string;
+    source_member_id: string;
+    target_member_id: string;
+    method: 'organizer_proposal' | 'self_email' | 'guest_claim';
+    proposed_by_member_id: string;
+    status: 'pending' | 'accepted' | 'rejected' | 'cancelled' | 'expired';
+    accepted_by_member_id: string | null;
+    email_verified_at: Date | null;
+    decided_at: Date | null;
+    expires_at: Date;
+    applied_at: Date | null;
+    created_at: Date;
+    version: number;
   };
   'trips.poll': {
     id: string;

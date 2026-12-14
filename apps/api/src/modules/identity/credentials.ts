@@ -6,7 +6,11 @@ import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 export const PEPPER_VERSION = 1;
 
 /** Tek anahtar, amaç etiketiyle ayrılmış alanlar: bir alandaki özet başka alanda kullanılamaz. */
-export function identityHmac(pepper: string, purpose: 'otp:v1' | 'beta:v1' | 'ip:v1' | 'email:v1', value: string): Buffer {
+export function identityHmac(
+  pepper: string,
+  purpose: 'otp:v1' | 'beta:v1' | 'ip:v1' | 'email:v1' | 'device-link:v1',
+  value: string,
+): Buffer {
   return createHmac('sha256', pepper).update(`${purpose}|${value}`).digest();
 }
 
@@ -31,6 +35,22 @@ export function newBetaCode(): string {
   const bytes = randomBytes(16);
   const chars = [...bytes].map((b) => ALPHABET[b & 31]).join('');
   return `BETA-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}-${chars.slice(12, 16)}`;
+}
+
+/** Cihaz bağlama kodu: 8 karakter, aynı alfabe (40 bit, eşit dağılımlı; 256 = 8 × 32). Spec: `^[0-9A-HJKMNP-TV-Z]{8}$`. */
+export function newDeviceLinkCode(): string {
+  return [...randomBytes(8)].map((b) => ALPHABET[b & 31]).join('');
+}
+
+/** Kullanıcının yazdığı kod: büyük harf, boşluk ve tire atılır; alfabe dışı karakter ya da yanlış uzunluk geçersiz. */
+export function normalizeDeviceLinkCode(raw: string): string | null {
+  const code = raw.toUpperCase().replace(/[\s-]/g, '');
+  return /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code) ? code : null;
+}
+
+/** HMAC(pepper, plan ‖ kod): aynı kod başka planda geçmez (41 §3.2). */
+export function deviceLinkCodeHmac(pepper: string, tripId: string, code: string): Buffer {
+  return identityHmac(pepper, 'device-link:v1', `${tripId}:${code}`);
 }
 
 /** 256 bit oturum token'ı; tarayıcıya ham değer, veritabanına SHA-256'sı gider. */

@@ -7,8 +7,10 @@ import { GuestMembershipsController } from './guest-memberships.controller.js';
 import { InvitesController, TripInvitesController } from './invites.controller.js';
 import { TripInvites } from './invites.js';
 import { TripJoins } from './join.js';
-import { TripMembersController } from './members.controller.js';
+import { DeviceLinking } from './device-linking.js';
+import { DeviceLinksController, TripMembersController } from './members.controller.js';
 import { TripMembers } from './members.js';
+import { MemberMerges } from './merges.js';
 import { TripsController } from './trips.controller.js';
 import { Trips } from './trips.js';
 
@@ -23,7 +25,14 @@ import { Trips } from './trips.js';
  */
 @Module({
   imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
-  controllers: [TripsController, TripInvitesController, InvitesController, GuestMembershipsController, TripMembersController],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers],
+  controllers: [
+    TripsController,
+    TripInvitesController,
+    InvitesController,
+    GuestMembershipsController,
+    TripMembersController,
+    DeviceLinksController,
+  ],
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking],
 })
 export class TripsPublicModule {}

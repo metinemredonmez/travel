@@ -53,6 +53,13 @@ const TEMPLATES: Record<string, Renderer> = {
     'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe kimse plana sizin adınızla giremez.',
     '/giris',
   ),
+  // GRP-14 (PRD §6.5): misafir iki kaydını e-posta doğrulamasıyla birleştiriyor.
+  'guest_merge_code@1': codeEmail(
+    'Kayıt birleştirme kodunuz',
+    'Kayıt birleştirme kodunuz',
+    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe kayıtlarınız birleştirilmez.',
+    '/giris',
+  ),
 };
 
 export function hasTemplate(code: string, version: string): boolean {

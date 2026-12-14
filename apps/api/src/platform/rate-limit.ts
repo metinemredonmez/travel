@@ -73,6 +73,10 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   export: { windows: [{ limit: 2, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'guest-claim': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny' },
   'device-link-code': { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  // GRP-14 (43-api §7 `device-link`): kimliksiz bağlama ucu kapıda IP başına 10 dakikada 20 (Varsayım); servis içinde
+  // plan + IP başına başarısız deneme `device-link-fail` ile sayılır, 5. başarısızlıkta plandaki açık kodlar iptal olur.
+  'device-link': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny' },
+  'device-link-fail': { windows: [{ limit: 5, windowSeconds: 600 }], onStoreError: 'deny' },
   waitlist: { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
 };
 

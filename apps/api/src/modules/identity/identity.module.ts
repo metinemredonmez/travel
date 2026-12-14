@@ -3,9 +3,10 @@ import { PRINCIPAL_RESOLVER } from '../../platform/access.js';
 import { AccountNames } from './account-names.js';
 import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
+import { DeviceLinks } from './device-links.js';
 import { GuestSessions } from './guest-sessions.js';
 import { MeController } from './me.controller.js';
-import { OtpLogin } from './otp.js';
+import { GuestMergeCodes, OtpLogin } from './otp.js';
 import { SavedOriginsController } from './saved-origins.controller.js';
 import { SavedOrigins } from './saved-origins.js';
 import { Sessions } from './sessions.js';
@@ -21,6 +22,8 @@ import { UserViews } from './users.js';
  * AccountNames'ten alır.
  * Davetle katılımda misafir oturumunu GuestSessions açar (GRP-03). Misafiri hesaba bağlarken (ACC-04) trips modülü
  * misafir çerezini Sessions.resolveGuest ile okur ve kullanıcı oturumunu Sessions.issue ile yeniler (SES-02).
+ * Misafir birleştirmede (GRP-14) trips modülü `guest_merge` kodunu GuestMergeCodes ile tüketir; cihaz bağlama kodunu
+ * DeviceLinks üretir ve tüketir.
  */
 @Global()
 @Module({
@@ -28,6 +31,8 @@ import { UserViews } from './users.js';
   controllers: [AuthController, MeController, SavedOriginsController],
   providers: [
     OtpLogin,
+    GuestMergeCodes,
+    DeviceLinks,
     Sessions,
     GuestSessions,
     UserViews,
@@ -35,6 +40,6 @@ import { UserViews } from './users.js';
     AccountNames,
     { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
   ],
-  exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions, Sessions],
+  exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions, Sessions, GuestMergeCodes, DeviceLinks],
 })
 export class IdentityPublicModule {}

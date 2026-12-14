@@ -17,6 +17,10 @@
 //   adres doğrulanmış sayılır; İLK doğrulamada üyenin önceki bütün misafir oturumları kapanır: adres doğrulanmadan
 //   açılmış bir oturum (başkasının adresiyle katılan biri) doğrulanmış kişinin üyeliğini paylaşamaz (Varsayım,
 //   43-api ACC-04 notu).
+// - `guest_merge` (GRP-14, PRD §6.5): misafir iki kaydını kendisi birleştirir. Challenge misafir çerezindeki üyeye
+//   bağlanır; kod yalnız adres planda başka bir etkin üyenin doğrulanmış misafir adresi ya da hesap adresiyse gönderilir
+//   (yanıt aynı). Bu kod giriş ucunda doğrulanmaz: birleştirme ucu `GuestMergeCodes.consume` ile kendi transaction'ında
+//   tüketir.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -43,8 +47,10 @@ import { UserViews } from './users.js';
 const VALID_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const RESEND_AFTER_SEC = 60;
-type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin';
-const SUPPORTED: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin']);
+type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin' | 'guest_merge';
+const SUPPORTED: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin', 'guest_merge']);
+/** Giriş ucunda doğrulanabilen amaçlar; `guest_merge` yalnız birleştirme ucunda tüketilir (AUT-03). */
+const VERIFIABLE: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin']);
 
 /** Davet token'ının hash'i; tanım trips/invite-token.ts ile aynıdır (token metninin SHA-256'sı). */
 function inviteTokenHash(token: string): Buffer {
@@ -78,7 +84,7 @@ export class OtpLogin {
   ) {}
 
   async request(input: Schemas['OtpRequestInput'], req: Request): Promise<Schemas['OtpChallenge']> {
-    // Birleştirme ve OIDC bağlama kendi dilimlerinde (GRP-14, ACC-02); o zamana kadar açıkça reddedilir.
+    // OIDC bağlama kendi diliminde (ACC-02); o zamana kadar açıkça reddedilir.
     if (!SUPPORTED.has(input.purpose)) throw unsupported('/purpose', 'Bu kod amacı bu sürümde desteklenmiyor.');
     const purpose = input.purpose as CodePurpose;
     const p = req.principal;
@@ -87,6 +93,9 @@ export class OtpLogin {
     }
     if (purpose === 'guest_upgrade' && p.kind !== 'guest') {
       throw unsupported('/purpose', 'Hesaba yükseltme için bu tarayıcıda plana misafir olarak katılmış olmalısınız.');
+    }
+    if (purpose === 'guest_merge' && p.kind !== 'guest') {
+      throw unsupported('/purpose', 'Kayıt birleştirme için bu tarayıcıda plana misafir olarak katılmış olmalısınız.');
     }
     if (purpose === 'guest_rejoin') {
       if (p.kind === 'user') throw unsupported('/purpose', 'Hesabınızla giriş yaptınız; plana hesabınızla katılın.');
@@ -104,7 +113,13 @@ export class OtpLogin {
     await this.limiter.enforce('auth-otp-email', `email:${email}`, { kind: 'anonymous' });
     const challenge: Schemas['OtpChallenge'] = { challengeId: uuidv7(), expiresInSec: VALID_MINUTES * 60, resendAfterSec: RESEND_AFTER_SEC, codeLength: 6 };
 
-    let memberId: string | null = p.kind === 'guest' && purpose === 'guest_upgrade' ? p.memberId : null;
+    let memberId: string | null = p.kind === 'guest' && (purpose === 'guest_upgrade' || purpose === 'guest_merge') ? p.memberId : null;
+    if (purpose === 'guest_merge') {
+      const { rows } = await sql<{ ok: boolean }>`
+        SELECT trips.guest_merge_email_matches(${memberId}::uuid, ${email}) AS ok`.execute(this.db);
+      // Adres planda birleştirilecek bir kayda ait değilse kod üretilmez; yanıt aynı (varlık sızmaz).
+      if (rows[0]?.ok !== true) return challenge;
+    }
     if (purpose === 'guest_rejoin') {
       const { rows } = await sql<{ id: string | null }>`
         SELECT trips.find_rejoin_guest(${inviteTokenHash(input.inviteToken as string)}, ${email}) AS id`.execute(this.db);
@@ -154,7 +169,7 @@ export class OtpLogin {
         .where('id', '=', input.challengeId)
         .forUpdate()
         .executeTakeFirst();
-      if (!ch || ch.consumed_at !== null || !ch.live || ch.attempts >= MAX_ATTEMPTS || !SUPPORTED.has(ch.purpose)) {
+      if (!ch || ch.consumed_at !== null || !ch.live || ch.attempts >= MAX_ATTEMPTS || !VERIFIABLE.has(ch.purpose)) {
         return { kind: 'invalid' };
       }
       if (ch.pepper_version !== PEPPER_VERSION) return { kind: 'invalid' };
@@ -349,5 +364,60 @@ export class OtpLogin {
       after: { firstVerification: confirmed.first_verification },
     });
     return { kind: 'guest', tripId: confirmed.trip_id, memberId, firstVerification: confirmed.first_verification, session };
+  }
+}
+
+export type MergeCodeOutcome = { kind: 'ok' } | { kind: 'invalid' } | { kind: 'wrong'; locked: boolean; emailHmac: Buffer };
+
+/**
+ * Kayıt birleştirme kodu (GRP-14; 43-openapi proposeMemberMerge `self_email`; AUT-03). Çağıranın transaction'ında
+ * tüketilir; challenge çağıran misafir üyeye bağlı ve `guest_merge` amaçlı olmalı. Yanlış kod deneme sayısını artırır
+ * (5. yanlışta yanar); çağıran bu sonucu transaction'ı geri almadan döndürmeli ki sayaç kalıcı olsun.
+ */
+@Injectable()
+export class GuestMergeCodes {
+  constructor(
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
+    private readonly security: SecurityEvents,
+  ) {}
+
+  async consume(trx: Transaction<Database>, challengeId: string, code: string, memberId: string): Promise<MergeCodeOutcome> {
+    const ch = await trx
+      .selectFrom('identity.otp_challenge')
+      .select(['id', 'email_normalized', 'purpose', 'code_hmac', 'pepper_version', 'attempts', 'consumed_at', 'trip_member_id'])
+      .select(sql<boolean>`expires_at > now()`.as('live'))
+      .where('id', '=', challengeId)
+      .forUpdate()
+      .executeTakeFirst();
+    // Başka üyenin ya da başka amacın challenge'ı denemeyi de saymaz: yalnız sahibi tüketebilir.
+    if (!ch || ch.purpose !== 'guest_merge' || ch.trip_member_id !== memberId) return { kind: 'invalid' };
+    if (ch.consumed_at !== null || !ch.live || ch.attempts >= MAX_ATTEMPTS || ch.pepper_version !== PEPPER_VERSION) {
+      return { kind: 'invalid' };
+    }
+    if (!timingSafeEqual(otpCodeHmac(this.config.identityPepper, ch.id, code), ch.code_hmac)) {
+      const attempts = ch.attempts + 1;
+      await trx.updateTable('identity.otp_challenge').set({ attempts }).where('id', '=', ch.id).execute();
+      return { kind: 'wrong', locked: attempts >= MAX_ATTEMPTS, emailHmac: identityHmac(this.config.identityPepper, 'email:v1', ch.email_normalized) };
+    }
+    const consumed = await trx
+      .updateTable('identity.otp_challenge')
+      .set({ consumed_at: sql<Date>`now()` })
+      .where('id', '=', ch.id)
+      .where('consumed_at', 'is', null)
+      .executeTakeFirst();
+    return consumed.numUpdatedRows === 1n ? { kind: 'ok' } : { kind: 'invalid' };
+  }
+
+  /** Başarısız denemenin güvenlik olayı (giriş koduyla aynı türler). */
+  reportFailure(outcome: Exclude<MergeCodeOutcome, { kind: 'ok' }>, memberId: string): void {
+    const locked = outcome.kind === 'wrong' && outcome.locked;
+    void this.security.emit({
+      type: locked ? 'auth.otp.locked' : 'auth.otp.failed',
+      severity: locked ? 'medium' : 'low',
+      decision: 'deny',
+      reasonCode: `guest_merge_${outcome.kind}`,
+      actor: { kind: 'guest', id: memberId },
+      ...(outcome.kind === 'wrong' ? { subjectHmac: outcome.emailHmac } : {}),
+    });
   }
 }

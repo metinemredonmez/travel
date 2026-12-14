@@ -68,6 +68,10 @@ GRANT INSERT (id, user_id, label, origin_cell_id, district_id) ON identity.saved
 GRANT SELECT ON identity.beta_invite TO app_api;
 GRANT UPDATE (use_count) ON identity.beta_invite TO app_api;
 GRANT INSERT ON identity.beta_invite_redemption TO app_api;
+-- Cihaz bağlama kodu (GRP-14, PRD §6.5): api üretir, okur, yalnız tüketim ve iptal sütunlarını günceller. Kodun ham
+-- değeri saklanmaz (HMAC); ekleme ve güncelleme kuralları tetikleyicide (0020).
+GRANT SELECT, INSERT ON identity.device_link_code TO app_api;
+GRANT UPDATE (consumed_at, consumed_session_id, revoked_at) ON identity.device_link_code TO app_api;
 
 -- Olay outbox'ı ve e-posta kutusu (41 §12, §16.2; 40 §12). api olayı ve e-postayı yalnız ekler, geri okuyamaz:
 -- e-posta kutusundaki adres ve şifreli giriş kodu api rolüne SELECT ile hiç açılmaz.
@@ -166,6 +170,9 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 --   yalnız iki görünümden okunur: kendi kaydı tam, diğer üyelerinki özet (GRP-05 AC2).
 -- - rol ve üyelik yönetimi (GRP-14): rol, sahiplik devri ve üyeliği sonlandırma yalnız `trips.set_member_role` ve
 --   `trips.end_membership` ile; üye kendi görünen adını kendi satırında değiştirir.
+-- - misafir birleştirme (GRP-14, ACC-04 AC2): öneri, onay, e-postayla birleştirme ve hesaba birleştirme yalnız dar
+--   fonksiyonlarla; istekler organizatörlere ve önerinin üyelerine okunur. Kimliksiz cihaz bağlama ucu planı
+--   `trips.device_link_target_ok` ile denetler.
 -- worker'ın bu dilimde trips erişimi yok (tamamlanma ve arşivleme işleri kendi dilimlerinde).
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
@@ -173,8 +180,11 @@ GRANT USAGE ON SCHEMA trips TO app_api;
 GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trips.actor_manager_trip_ids(),
   trips.invite_preview(bytea), trips.join_trip(bytea, uuid, text, text), trips.guest_member_is_active(uuid, uuid),
   trips.find_rejoin_guest(bytea, text), trips.confirm_guest_email(uuid, text), trips.claim_guest_member(uuid),
-  trips.set_member_role(uuid, text), trips.end_membership(uuid)
+  trips.set_member_role(uuid, text), trips.end_membership(uuid),
+  trips.propose_member_merge(uuid, uuid), trips.accept_member_merge(uuid, integer), trips.merge_self_email(uuid, uuid),
+  trips.merge_guest_into_account(uuid), trips.guest_merge_email_matches(uuid, text), trips.device_link_target_ok(uuid, uuid)
   TO app_api;
+GRANT SELECT ON trips.member_merge_request TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
 GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,
               created_by_user_id, active_member_count)

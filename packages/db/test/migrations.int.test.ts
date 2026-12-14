@@ -252,6 +252,12 @@ const APP_API_PRIVILEGES = [
   'identity.beta_invite(use_count):UPDATE',
   'identity.beta_invite:SELECT',
   'identity.beta_invite_redemption:INSERT',
+  // Cihaz bağlama kodu (GRP-14): üretilir, okunur; yalnız tüketim ve iptal sütunları güncellenir.
+  'identity.device_link_code(consumed_at):UPDATE',
+  'identity.device_link_code(consumed_session_id):UPDATE',
+  'identity.device_link_code(revoked_at):UPDATE',
+  'identity.device_link_code:INSERT',
+  'identity.device_link_code:SELECT',
   'identity.consent_record:INSERT',
   'identity.consent_record:SELECT',
   'identity.otp_challenge:INSERT',
@@ -312,6 +318,14 @@ const APP_API_PRIVILEGES = [
   'function:trips.end_membership(uuid):EXECUTE',
   'function:trips.find_rejoin_guest(bytea,text):EXECUTE',
   'function:trips.set_member_role(uuid,text):EXECUTE',
+  // Misafir birleştirme ve cihaz bağlama (GRP-14): yazma yalnız dar fonksiyonlarla; istekler yalnız okunur.
+  'function:trips.accept_member_merge(uuid,integer):EXECUTE',
+  'function:trips.device_link_target_ok(uuid,uuid):EXECUTE',
+  'function:trips.guest_merge_email_matches(uuid,text):EXECUTE',
+  'function:trips.merge_guest_into_account(uuid):EXECUTE',
+  'function:trips.merge_self_email(uuid,uuid):EXECUTE',
+  'function:trips.propose_member_merge(uuid,uuid):EXECUTE',
+  'trips.member_merge_request:SELECT',
   // Davet (GRP-02): hash ve amaç okunamaz; önizleme yalnız dar fonksiyonla; yalnız iptal sütunları güncellenir.
   'function:trips.invite_preview(bytea):EXECUTE',
   'trips.trip_invite(created_at):SELECT',
@@ -2824,5 +2838,265 @@ test('rol ve üyelik yönetimi (GRP-14): yalnız organizatör rol verir; devir; 
   const race = await Promise.all([end('user', ownerUser, d), end('user', org, d)]);
   assert.deepEqual(race.map((r) => r?.outcome).sort(), ['not_found', 'removed']);
   await assert.rejects(asTripActor(null, null, (cl) => cl.query('SELECT * FROM trips.end_membership($1)', [c])), /yalnız üye bağlamında/);
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
+});
+
+test('misafir birleştirme (GRP-14): öneri yalnız organizatörlerden; onay yalnız birleşen kişiden; e-postayla ve hesaba birleştirme; tembel süre dolumu', async () => {
+  const org = await newUser('merge-org');
+  const ua = await newUser('merge-a');
+  const outsider = await newUser('merge-out');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const other = await ownerTrip(outsider, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${orgMember}', now() + interval '1 day', 20)`,
+  );
+  const a = randomUUID();
+  await asJoiner('user', ua, (c) => c.query(joinSql, [inviteHash(token), a, 'Ayşe', null]));
+  const guests: string[] = [];
+  for (const [i, name] of ['Mert', 'Mert İki', 'Selin', 'Can', 'Deniz', 'Ece', 'Ferit'].entries()) {
+    const id = randomUUID();
+    await asJoiner('anonymous', null, (c) => c.query(joinSql, [inviteHash(token), id, name, `misafir${i}@example.test`]));
+    guests.push(id);
+  }
+  const [g1, g2, g3, g4, g5, g6, g7] = guests as [string, string, string, string, string, string, string];
+  await query(migratorUrl, `UPDATE trips.trip_member SET guest_email_verified_at = now() WHERE id = '${g1}'`);
+  const [ouid] = await query<{ id: string }>(migratorUrl, `SELECT id FROM trips.trip_member WHERE trip_id = '${other.trip}' LIMIT 1`);
+  const otherMember = ouid?.id ?? '';
+
+  type Proposal = { outcome: string; request_id: string | null };
+  type Accept = { outcome: string; trip_id: string | null; source_member_id: string | null; target_member_id: string | null };
+  const propose = (kind: 'user' | 'guest', actor: string, source: string, target: string) =>
+    asTripActor(kind, actor, (c) => c.query<Proposal>('SELECT outcome, request_id FROM trips.propose_member_merge($1, $2)', [source, target])).then(
+      (r) => r.rows[0],
+    );
+  const accept = (kind: 'user' | 'guest', actor: string, request: string, version: number) =>
+    asTripActor(kind, actor, (c) =>
+      c.query<Accept>('SELECT outcome, trip_id, source_member_id, target_member_id FROM trips.accept_member_merge($1, $2)', [request, version]),
+    ).then((r) => r.rows[0]);
+  const member = async (id: string) =>
+    (await query<{ removed: boolean; kind: string | null; into: string | null; rsvp: string; seats: number | null; version: number }>(
+      migratorUrl,
+      `SELECT removed_at IS NOT NULL AS removed, removal_kind AS kind, merged_into_member_id AS into, rsvp, car_seats AS seats, version
+         FROM trips.trip_member WHERE id = '${id}'`,
+    ))[0];
+  const request = async (id: string) =>
+    (await query<{ status: string; accepted_by: string | null; applied: boolean; version: number; method: string }>(
+      migratorUrl,
+      `SELECT status, accepted_by_member_id AS accepted_by, applied_at IS NOT NULL AS applied, version, method FROM trips.member_merge_request WHERE id = '${id}'`,
+    ))[0];
+  const active = async () =>
+    (await query<{ n: number; booking: string | null }>(migratorUrl, `SELECT active_member_count AS n, booking_owner_member_id AS booking FROM trips.trip WHERE id = '${trip}'`))[0];
+
+  // Öneri: yalnız organizatör ve ortak organizatör; kaynak misafir; iki üye aynı planda ve farklı.
+  assert.equal((await propose('guest', g2, g2, g1))?.outcome, 'forbidden', 'misafir öneremez');
+  assert.equal((await propose('user', ua, g2, g1))?.outcome, 'forbidden', 'üye öneremez');
+  assert.equal((await propose('user', org, a, g1))?.outcome, 'source_not_guest');
+  assert.equal((await propose('user', org, g2, g2))?.outcome, 'same');
+  assert.equal((await propose('user', org, g2, otherMember))?.outcome, 'not_found', 'başka planın üyesi (AZ-04)');
+  assert.equal((await propose('user', outsider, g2, g1))?.outcome, 'not_found', 'plan dışı aktör');
+  await assert.rejects(asTripActor(null, null, (c) => c.query('SELECT * FROM trips.propose_member_merge($1, $2)', [g2, g1])), /yalnız üye bağlamında/);
+  const p1 = await propose('user', org, g2, g1);
+  assert.equal(p1?.outcome, 'created');
+  const r1 = p1?.request_id ?? '';
+  assert.equal((await propose('user', org, g2, a))?.outcome, 'pending_exists', 'kaynak başına tek açık öneri');
+  // Doğrudan yazma yok; okuma yalnız organizatörlere ve önerinin üyelerine.
+  for (const stmt of [
+    `UPDATE trips.member_merge_request SET status = 'accepted' WHERE id = '${r1}'`,
+    `INSERT INTO trips.member_merge_request (trip_id, source_member_id, target_member_id, method, proposed_by_member_id, expires_at)
+     VALUES ('${trip}', '${g3}', '${g1}', 'organizer_proposal', '${orgMember}', now() + interval '1 hour')`,
+    `DELETE FROM trips.member_merge_request WHERE id = '${r1}'`,
+  ]) {
+    await assert.rejects(asTripActor('user', org, (c) => c.query(stmt)), /permission denied/, stmt);
+  }
+  const seen = (kind: 'user' | 'guest', id: string) =>
+    asTripActor(kind, id, (c) => c.query<{ n: number }>('SELECT count(*)::int AS n FROM trips.member_merge_request')).then((r) => r.rows[0]?.n);
+  assert.deepEqual([await seen('user', org), await seen('guest', g2), await seen('guest', g1), await seen('guest', g3), await seen('user', ua)], [1, 1, 1, 0, 0]);
+
+  // Onay: öneren ve başka üye onaylayamaz; sürüm; kaynak onaylar, birleştirme aynı transaction'da.
+  await query(migratorUrl, `UPDATE trips.trip_member SET rsvp = 'going', car_seats = 3 WHERE id = '${g2}'`);
+  await query(migratorUrl, `UPDATE trips.trip SET booking_owner_member_id = '${g2}' WHERE id = '${trip}'`);
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.member_constraint (member_id, trip_id, max_drive_minutes) VALUES ('${g2}', '${trip}', 120)`,
+  );
+  assert.equal((await accept('user', org, r1, 1))?.outcome, 'forbidden', 'organizatör onaylayamaz');
+  assert.equal((await accept('guest', g3, r1, 1))?.outcome, 'forbidden');
+  assert.equal((await accept('user', outsider, r1, 1))?.outcome, 'not_found');
+  assert.equal((await accept('guest', g2, r1, 7))?.outcome, 'version_conflict');
+  const before = (await active())?.n ?? 0;
+  assert.deepEqual(await accept('guest', g2, r1, 1), { outcome: 'accepted', trip_id: trip, source_member_id: g2, target_member_id: g1 });
+  assert.deepEqual(await request(r1), { status: 'accepted', accepted_by: g2, applied: true, version: 2, method: 'organizer_proposal' });
+  const src = await member(g2);
+  assert.deepEqual([src?.removed, src?.kind, src?.into], [true, 'merged', g1]);
+  const tgt = await member(g1);
+  assert.deepEqual([tgt?.rsvp, tgt?.seats], ['going', 3], 'hedef yanıt vermemişti: kaynağın RSVP ve lojistiği geçti');
+  assert.deepEqual(await active(), { n: before - 1, booking: g1 }, 'sayaç düştü; rezervasyon sorumlusu hedefe geçti');
+  const moved = await query<{ member_id: string; max: number }>(migratorUrl, `SELECT member_id, max_drive_minutes AS max FROM trips.member_constraint WHERE trip_id = '${trip}'`);
+  assert.deepEqual(moved, [{ member_id: g1, max: 120 }], 'kısıt hedefe taşındı');
+  assert.equal((await accept('guest', g2, r1, 2))?.outcome, 'not_found', 'kaynak artık üye değil');
+  assert.equal((await accept('guest', g1, r1, 2))?.outcome, 'not_pending');
+
+  // Organizatör hedefse onay yalnız kaynaktan; hedef üyenin ayrılması bekleyen öneriyi iptal eder.
+  const p2 = await propose('user', org, g3, orgMember);
+  assert.equal((await accept('user', org, p2?.request_id ?? '', 1))?.outcome, 'forbidden', 'öneren hedef olsa da onaylayamaz (J-15)');
+  const p3 = await propose('user', org, g4, g5);
+  await asTripActor('guest', g5, (c) => c.query('SELECT * FROM trips.end_membership($1)', [g5]));
+  assert.equal((await accept('guest', g4, p3?.request_id ?? '', 1))?.outcome, 'cancelled');
+  assert.equal((await request(p3?.request_id ?? ''))?.status, 'cancelled');
+  // Süre: dolan öneri onayda `expired` olur ve yeni öneriyi engellemez.
+  const p4 = await propose('user', org, g4, a);
+  await query(
+    migratorUrl,
+    `UPDATE trips.member_merge_request SET created_at = now() - interval '50 hours', expires_at = now() - interval '2 hours' WHERE id = '${p4?.request_id}'`,
+  );
+  assert.equal((await accept('guest', g4, p4?.request_id ?? '', 1))?.outcome, 'expired');
+  assert.equal((await request(p4?.request_id ?? ''))?.status, 'expired');
+  const p5 = await propose('user', org, g4, a);
+  assert.equal(p5?.outcome, 'created');
+  await query(
+    migratorUrl,
+    `UPDATE trips.member_merge_request SET created_at = now() - interval '50 hours', expires_at = now() - interval '2 hours' WHERE id = '${p5?.request_id}'`,
+  );
+  assert.equal((await propose('user', org, g4, g1))?.outcome, 'created', 'süresi dolan açık öneri tembel kapanır');
+  assert.equal((await request(p5?.request_id ?? ''))?.status, 'expired');
+  // Kısıtlar: sahte yöntem, kendini onaylama, 72 saat.
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.member_merge_request SET status = 'accepted', accepted_by_member_id = proposed_by_member_id, decided_at = now(), applied_at = now() WHERE id = '${p2?.request_id}'`),
+    violates('member_merge_request_self_accept_ck'),
+  );
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.member_merge_request SET expires_at = created_at + interval '73 hours' WHERE id = '${p2?.request_id}'`),
+    violates('member_merge_request_expiry_ck'),
+  );
+
+  // E-postayla kendi birleştirme: kod bu transaction'da tüketilmiş olmalı; adres hedefin doğrulanmış adresi ya da hesabı.
+  const challenge = async (source: string, email: string) =>
+    (
+      await query<{ id: string }>(
+        migratorUrl,
+        `INSERT INTO identity.otp_challenge (email_normalized, purpose, code_hmac, pepper_version, trip_member_id, expires_at)
+         VALUES ('${email}', 'guest_merge', ${hexBytes(inviteHash(randomUUID()))}, 1, '${source}', now() + interval '10 minutes') RETURNING id`,
+      )
+    )[0]?.id ?? '';
+  type SelfRow = { outcome: string; request_id: string | null; trip_id: string | null };
+  const selfMerge = (source: string, target: string, ch: string, consume: boolean) =>
+    asTripActor('guest', source, async (c) => {
+      if (consume) await c.query('UPDATE identity.otp_challenge SET consumed_at = now() WHERE id = $1', [ch]);
+      return (await c.query<SelfRow>('SELECT outcome, request_id, trip_id FROM trips.merge_self_email($1, $2)', [target, ch])).rows[0];
+    });
+  const g1Email = 'misafir0@example.test';
+  const ch1 = await challenge(g6, g1Email);
+  assert.equal((await selfMerge(g6, g1, ch1, false))?.outcome, 'code_invalid', 'tüketilmemiş kod geçmez');
+  await query(migratorUrl, `UPDATE identity.otp_challenge SET consumed_at = now() - interval '1 minute' WHERE id = '${ch1}'`);
+  assert.equal((await selfMerge(g6, g1, ch1, false))?.outcome, 'code_invalid', 'başka transaction\'da tüketilmiş kod geçmez');
+  const ch2 = await challenge(g6, 'misafir5@example.test');
+  assert.equal((await selfMerge(g6, g7, ch2, true))?.outcome, 'email_mismatch', 'hedefin adresi doğrulanmamış');
+  const ch3 = await challenge(g7, g1Email);
+  assert.equal((await selfMerge(g6, g1, ch3, true))?.outcome, 'code_invalid', 'kod başka kaynağa bağlı');
+  const ch4 = await challenge(g6, g1Email);
+  const merged = await selfMerge(g6, g1, ch4, true);
+  assert.equal(merged?.outcome, 'merged');
+  assert.deepEqual(await request(merged?.request_id ?? ''), { status: 'accepted', accepted_by: g6, applied: true, version: 1, method: 'self_email' });
+  assert.equal((await member(g6))?.into, g1);
+  const [accountEmail] = await query<{ e: string }>(migratorUrl, `SELECT email_normalized AS e FROM identity.app_user WHERE id = '${ua}'`);
+  const ch5 = await challenge(g7, accountEmail?.e ?? '');
+  assert.equal((await selfMerge(g7, a, ch5, true))?.outcome, 'merged', 'hedef hesabın adresi');
+  await assert.rejects(
+    asTripActor('user', org, (c) => c.query('SELECT * FROM trips.merge_self_email($1, $2)', [g1, ch5])),
+    /yalnız misafir bağlamında/,
+  );
+
+  // Kod gönderim denetimi: adres planda başka etkin üyenin doğrulanmış misafir adresi ya da hesabı mı.
+  const matches = (source: string, email: string) =>
+    asTripActor('guest', source, (c) => c.query<{ ok: boolean }>('SELECT trips.guest_merge_email_matches($1, $2) AS ok', [source, email])).then(
+      (r) => r.rows[0]?.ok,
+    );
+  assert.deepEqual(
+    [await matches(g4, g1Email), await matches(g4, accountEmail?.e ?? ''), await matches(g4, 'misafir3@example.test'), await matches(g4, 'yok@example.test')],
+    [true, true, false, false],
+  );
+
+  // Hesaba birleştirme (claim allowMerge): hesap planda üyeyse misafir kaydı o üyeliğe birleşir.
+  type AccountRow = { outcome: string; request_id: string | null; trip_id: string | null; target_member_id: string | null; target_role: string | null };
+  const intoAccount = (user: string, guestId: string) =>
+    asTripActor('user', user, (c) =>
+      c.query<AccountRow>('SELECT outcome, request_id, trip_id, target_member_id, target_role FROM trips.merge_guest_into_account($1)', [guestId]),
+    ).then((r) => r.rows[0]);
+  assert.equal((await intoAccount(outsider, g4))?.outcome, 'not_member');
+  const acc = await intoAccount(org, g4);
+  assert.deepEqual([acc?.outcome, acc?.target_member_id, acc?.target_role], ['merged', orgMember, 'organizer']);
+  assert.equal((await request(acc?.request_id ?? ''))?.method, 'guest_claim');
+  assert.equal((await intoAccount(org, g4))?.outcome, 'unavailable', 'birleşen kayıt tekrar birleşmez');
+  assert.equal((await intoAccount(org, a))?.outcome, 'already_claimed', 'kaynak misafir olmalı');
+  assert.equal((await request(p2?.request_id ?? ''))?.status, 'pending', 'ilgisiz öneri sürer');
+
+  // Cihaz bağlama hedefi: etkin misafir ve bağlanabilir plan.
+  const linkOk = (tripId: string, memberId: string) =>
+    asTripActor(null, null, (c) => c.query<{ ok: boolean }>('SELECT trips.device_link_target_ok($1, $2) AS ok', [tripId, memberId])).then(
+      (r) => r.rows[0]?.ok,
+    );
+  assert.deepEqual([await linkOk(trip, g1), await linkOk(trip, g2), await linkOk(trip, a), await linkOk(other.trip, g1)], [true, false, false, false]);
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${other.trip}')`);
+});
+
+test('cihaz bağlama kodu (GRP-14): yalnız etkin misafirin geçerli oturumundan; tek tüketim; değişmez alanlar; açık kod tekil', async () => {
+  const org = await newUser('link-org');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${orgMember}', now() + interval '1 day', 5)`,
+  );
+  const g = randomUUID();
+  const h = randomUUID();
+  await asJoiner('anonymous', null, (c) => c.query(joinSql, [inviteHash(token), g, 'Mert', null]));
+  await asJoiner('anonymous', null, (c) => c.query(joinSql, [inviteHash(token), h, 'Selin', null]));
+  const session = async (memberId: string) =>
+    (
+      await query<{ id: string }>(
+        apiUrl,
+        `INSERT INTO identity.session (token_hash, kind, guest_trip_id, guest_member_id, idle_expires_at, absolute_expires_at)
+         VALUES (${hexBytes(inviteHash(randomUUID()))}, 'guest', '${trip}', '${memberId}', now() + interval '30 days', now() + interval '180 days')
+         RETURNING id`,
+      )
+    )[0]?.id ?? '';
+  const sg = await session(g);
+  const sh = await session(h);
+  const code = (memberId: string, sessionId: string, hmac = hexBytes(inviteHash(randomUUID())), expiry = "now() + interval '10 minutes'") =>
+    query<{ id: string }>(
+      apiUrl,
+      `INSERT INTO identity.device_link_code (trip_id, member_id, code_hmac, pepper_version, created_by_session_id, expires_at)
+       VALUES ('${trip}', '${memberId}', ${hmac}, 1, '${sessionId}', ${expiry}) RETURNING id`,
+    ).then((r) => r[0]?.id ?? '');
+  const c1 = await code(g, sg);
+  await assert.rejects(code(g, sh), violates('device_link_code_owner_ck'), 'başka üyenin oturumu');
+  await assert.rejects(code(orgMember, sg), violates('device_link_code_owner_ck'), 'kayıtlı üyeye kod yok');
+  await assert.rejects(code(g, sg, undefined, "now() + interval '11 minutes'"), violates('device_link_code_expiry_ck'));
+  const sameHmac = hexBytes(inviteHash('ayni-kod'));
+  await code(g, sg, sameHmac);
+  await assert.rejects(code(h, sh, sameHmac), violates('device_link_code_open_uq'), 'planda açık kod tekil');
+  // Tüketim bir kez; değişmez alanlar; iptal geri alınamaz.
+  const sNew = await session(g);
+  await query(apiUrl, `UPDATE identity.device_link_code SET consumed_at = now(), consumed_session_id = '${sNew}' WHERE id = '${c1}'`);
+  await assert.rejects(
+    query(apiUrl, `UPDATE identity.device_link_code SET consumed_at = now() + interval '1 second' WHERE id = '${c1}'`),
+    violates('device_link_code_immutable_ck'),
+  );
+  await assert.rejects(query(apiUrl, `UPDATE identity.device_link_code SET revoked_at = now() WHERE id = '${c1}'`), violates('device_link_code_final_ck'));
+  await assert.rejects(
+    query(apiUrl, `UPDATE identity.device_link_code SET code_hmac = ${sameHmac} WHERE id = '${c1}'`),
+    /permission denied/,
+    'sütun izni yok',
+  );
+  await assert.rejects(query(apiUrl, `UPDATE identity.device_link_code SET consumed_at = now() WHERE id = '${c1}'`), violates('device_link_code_immutable_ck'));
+  await assert.rejects(query(apiUrl, `DELETE FROM identity.device_link_code WHERE id = '${c1}'`), /permission denied/);
+  // Oturum iptal edildiyse yeni kod üretilemez.
+  await query(apiUrl, `UPDATE identity.session SET revoked_at = now(), revoke_reason = 'logout' WHERE id = '${sh}'`);
+  await assert.rejects(code(h, sh), violates('device_link_code_owner_ck'));
+  await query(migratorUrl, `DELETE FROM identity.session WHERE guest_trip_id = '${trip}'`);
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
 });

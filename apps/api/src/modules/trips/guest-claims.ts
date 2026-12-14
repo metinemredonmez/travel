@@ -4,8 +4,9 @@
 // gövdedeki `memberId` yalnız onaydır: misafir çerezi yoksa ya da başka üyeye aitse 422 (AZ-04). Tek transaction'da
 // (BUS-02): üye satırı `trips.claim_guest_member` ile koşullu bağlanır (rol `member`), misafir üyenin bütün oturumları
 // kapanır, kullanıcı oturumu yenilenir (SES-02, SES-04) ve denetim kaydı yazılır. Oylar, harcamalar ve öğeler üye
-// kimliğine bağlı olduğundan korunur. Hesap planda zaten üyeyse 409 `already-member`; kayıt birleştirme
-// (`allowMerge: true`) GRP-14 dilimindedir ve o zamana kadar 422 döner.
+// kimliğine bağlı olduğundan korunur. Hesap planda zaten üyeyse 409 `already-member`; kullanıcı `allowMerge: true` ile
+// onaylarsa misafir kaydı hesabın mevcut üyeliğine birleşir (GRP-14; `trips.merge_guest_into_account`): rol korunur,
+// misafirin oturumları kapanır, kullanıcı oturumu yenilenir.
 //
 // Idempotency kapsamı kullanıcıdır. Saklanan gövdede CSRF değeri yoktur; tekrar, o anki kullanıcı oturumuna yeni
 // CSRF token'ı bağlar ve misafir çerezini yine siler. Yenilenen oturum çerezi yanıtla birlikte kaybolduysa eski oturum
@@ -96,10 +97,10 @@ export class GuestClaims {
         if (row.outcome === 'account_inactive') throw new ProblemException(Problems.accountPendingDeletion());
         if (row.outcome === 'already_claimed') throw new ProblemException(Problems.guestAlreadyClaimed());
         if (row.outcome === 'already_member') {
-          if (input.allowMerge === true) {
-            throw invalid('/allowMerge', 'unsupported_combination', 'Kayıt birleştirme bu sürümde desteklenmiyor.');
-          }
-          throw new ProblemException(Problems.alreadyMember());
+          if (input.allowMerge !== true) throw new ProblemException(Problems.alreadyMember());
+          return this.merge(trx, user, guest.memberId, (fresh) => {
+            issued = fresh;
+          });
         }
         const tripId = row.trip_id as string;
         const memberId = row.member_id as string;
@@ -139,7 +140,7 @@ export class GuestClaims {
     this.guests.clearSessionCookie(res);
     if (!out.replayed) {
       void this.security.emit({
-        type: 'guest.upgraded',
+        type: stored.outcome === 'merged' ? 'guest.merged' : 'guest.upgraded',
         severity: 'info',
         decision: 'allow',
         actor: { kind: 'user', id: user.userId },
@@ -147,5 +148,51 @@ export class GuestClaims {
       });
     }
     return { result: { ...stored, csrfToken }, replayed: out.replayed };
+  }
+
+  /** ACC-04 AC2 + GRP-14: hesap planda zaten üye; misafir kaydı o üyeliğe birleşir (aynı transaction). */
+  private async merge(
+    trx: Parameters<Parameters<Idempotency['run']>[1]>[0],
+    user: Extract<Principal, { kind: 'user' }>,
+    guestMemberId: string,
+    onIssued: (s: IssuedSession) => void,
+  ): Promise<{ status: number; body: StoredClaim; resourceType: string; resourceId: string }> {
+    const { rows } = await sql<{ outcome: string; request_id: string | null; trip_id: string | null; target_member_id: string | null; target_role: string | null }>`
+      SELECT outcome, request_id, trip_id, target_member_id, target_role FROM trips.merge_guest_into_account(${guestMemberId}::uuid)`.execute(trx);
+    const out = rows[0];
+    if (out?.outcome === 'account_inactive') throw new ProblemException(Problems.accountPendingDeletion());
+    if (out?.outcome === 'unavailable') throw invalid('/memberId', 'invariant', 'Bu misafir üyeliği artık etkin değil.');
+    if (out?.outcome === 'already_claimed') throw new ProblemException(Problems.guestAlreadyClaimed());
+    if (out?.outcome !== 'merged' || !out.trip_id || !out.target_member_id || !out.target_role) {
+      throw new Error(`hesaba birleştirme yapılamadı: ${out?.outcome}`);
+    }
+    // SES-04: misafir kaydı kapandı; bütün cihazlarındaki misafir oturumları kapanır.
+    await this.guests.revokeAllForMember(guestMemberId, 'member_removed', trx);
+    const fresh = await this.sessions.issue(trx, user.userId, user.sessionId);
+    onIssued(fresh);
+    const role = out.target_role as 'organizer' | 'co_organizer' | 'member';
+    await this.audit.record(trx, {
+      actor: { kind: 'user', id: user.userId, roles: [role] },
+      action: 'trips.member.merge',
+      object: { type: 'trip_member', id: guestMemberId },
+      tripId: out.trip_id,
+      outcome: 'success',
+      before: { sourceMemberId: guestMemberId },
+      after: { targetMemberId: out.target_member_id, method: 'guest_claim', requestId: out.request_id },
+    });
+    const body: StoredClaim = {
+      outcome: 'merged',
+      tripId: out.trip_id,
+      memberId: out.target_member_id,
+      role,
+      mergedFromMemberId: guestMemberId,
+      session: {
+        type: 'user',
+        idleExpiresAt: fresh.idleExpiresAt.toISOString(),
+        absoluteExpiresAt: fresh.absoluteExpiresAt.toISOString(),
+        authenticatedAt: fresh.createdAt.toISOString(),
+      },
+    };
+    return { status: 200, body, resourceType: 'trip_member', resourceId: out.target_member_id };
   }
 }

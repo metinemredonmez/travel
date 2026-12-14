@@ -326,8 +326,12 @@ test('yükseltme kuralları: misafir çerezi gerekli; başka tarayıcıdan ya da
   assert.equal(anon.status, 422);
   const stray = await requestCode(guest, { email: mail('stray'), purpose: 'guest_upgrade', inviteToken: inv.token });
   assert.deepEqual(stray.body.errors?.map((e) => [e.pointer, e.code]), [['/inviteToken', 'unsupported_combination']]);
+  // Birleştirme kodu (GRP-14): adres planda başka bir kayda ait değilse yanıt aynı, kod üretilmez ve e-posta gitmez.
   const merge = await requestCode(guest, { email: mail('merge'), purpose: 'guest_merge' });
-  assert.deepEqual(merge.body.errors?.map((e) => [e.pointer, e.code]), [['/purpose', 'unsupported_combination']]);
+  assert.equal(merge.status, 202, JSON.stringify(merge.body));
+  assert.deepEqual(await asOwner('SELECT 1 FROM identity.otp_challenge WHERE id = $1', [merge.body.challengeId]), []);
+  const anonMerge = await requestCode(browser(), { email: mail('merge'), purpose: 'guest_merge' });
+  assert.deepEqual(anonMerge.body.errors?.map((e) => [e.pointer, e.code]), [['/purpose', 'unsupported_combination']]);
 
   // Kod misafir tarayıcısında istendi ama başka tarayıcıda doğrulanıyor: beta kodu yerine geçmez.
   const email = mail('elsewhere');
@@ -362,7 +366,7 @@ test('yükseltme kuralları: misafir çerezi gerekli; başka tarayıcıdan ya da
   assert.equal(v.body.user?.id, acc?.id);
   assert.deepEqual(v.body.claimableGuestMembership, { tripId: trip.id, memberId: joined.memberId });
 
-  // Hesap bu planda zaten üyeyse misafir kaydı bağlanmaz (birleştirme GRP-14).
+  // Hesap bu planda zaten üyeyse misafir kaydı bağlanmaz; onayla (`allowMerge`) mevcut üyeliğe birleşir (GRP-14).
   const asUser: Client = { jar: new Map([...guest.jar].filter(([k]) => k !== GUEST_COOKIE)) };
   const userJoin = await call<Join>(
     'POST',
@@ -376,11 +380,35 @@ test('yükseltme kuralları: misafir çerezi gerekli; başka tarayıcıdan ya da
   assert.equal(dup.status, 409);
   assert.equal(dup.body.code, 'already-member');
   assert.deepEqual(validate('#/components/schemas/Problem', dup.body), []);
-  const merged = await claim(guest, { memberId: joined.memberId, allowMerge: true });
-  assert.equal(merged.status, 422);
-  assert.deepEqual(merged.body.errors?.map((e) => [e.pointer, e.code]), [['/allowMerge', 'unsupported_combination']]);
   const [still] = await asOwner<{ role: string }>('SELECT role FROM trips.trip_member WHERE id = $1', [joined.memberId]);
   assert.equal(still?.role, 'guest');
+  const guestSession = await sessionIdOf(guest.jar.get(GUEST_COOKIE) as string);
+  await asOwner("UPDATE trips.trip_member SET rsvp = 'going', car_seats = 2 WHERE id = $1", [joined.memberId]);
+  const merged = await claim(guest, { memberId: joined.memberId, allowMerge: true });
+  assert.equal(merged.status, 200, JSON.stringify(merged.body));
+  assert.deepEqual(validate('#/components/schemas/GuestClaimResult', merged.body), []);
+  assert.deepEqual(
+    [merged.body.outcome, merged.body.tripId, merged.body.memberId, merged.body.role, merged.body.mergedFromMemberId],
+    ['merged', trip.id, userJoin.body.memberId, 'member', joined.memberId],
+  );
+  assert.equal(guest.jar.has(GUEST_COOKIE), false, 'misafir çerezi silindi');
+  assert.deepEqual(await sessionRow(guestSession), { revoked: true, reason: 'member_removed' });
+  const [gone] = await asOwner<{ kind: string; into: string }>(
+    'SELECT removal_kind AS kind, merged_into_member_id AS into FROM trips.trip_member WHERE id = $1',
+    [joined.memberId],
+  );
+  assert.deepEqual(gone, { kind: 'merged', into: userJoin.body.memberId });
+  const [kept] = await asOwner<{ rsvp: string; seats: number }>('SELECT rsvp, car_seats AS seats FROM trips.trip_member WHERE id = $1', [
+    userJoin.body.memberId,
+  ]);
+  assert.deepEqual(kept, { rsvp: 'going', seats: 2 }, 'hesap üyeliği yanıt vermemişti: misafirin RSVP\'si geçti');
+  const me = await call<Trip>('GET', `/v1/trips/${trip.id}`, guest);
+  assert.equal(me.status, 200, 'yenilenen kullanıcı oturumu geçerli');
+  const [audit] = await asOwner<{ n: number }>(
+    "SELECT count(*)::int AS n FROM platform.audit_log WHERE trip_id = $1 AND action = 'trips.member.merge'",
+    [trip.id],
+  );
+  assert.equal(audit?.n, 1);
 
   // Yalnız misafir oturumuyla bağlama yok (kimlik: kullanıcı).
   const guestOnly: Client = { jar: new Map([...guest.jar].filter(([k]) => k !== SESSION_COOKIE)) };

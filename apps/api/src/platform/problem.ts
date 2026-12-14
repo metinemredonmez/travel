@@ -181,6 +181,12 @@ export const Problems = {
     title: 'Kod geçersiz',
     detail: 'Kod yanlış, süresi geçmiş ya da kullanılmış. Yeni kod isteyin.',
   }),
+  deviceLinkCodeInvalid: (): ProblemInit => ({
+    status: 400,
+    code: 'device-link-code-invalid',
+    title: 'Kod geçersiz',
+    detail: 'Kod yanlış, süresi geçmiş ya da kullanılmış. Diğer cihazınızda yeni kod üretin.',
+  }),
   captchaRequired: (limitClass: string, headers: Record<string, string>): ProblemInit => ({
     status: 429,
     code: 'captcha-required',

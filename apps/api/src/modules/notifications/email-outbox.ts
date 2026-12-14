@@ -11,13 +11,14 @@ import { EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { addressHmac, SECRET_PURPOSE, secretAad } from './address.js';
 
-/** Kodun amacı şablonu seçer (AUT-03): giriş, misafirin hesap açması, misafirin başka cihazdan plana dönmesi. */
-export type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin';
+/** Kodun amacı şablonu seçer (AUT-03): giriş, misafirin hesap açması, başka cihazdan plana dönmesi, kayıt birleştirmesi. */
+export type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin' | 'guest_merge';
 
 const CODE_TEMPLATES: Record<CodePurpose, string> = {
   login: 'login_code',
   guest_upgrade: 'guest_upgrade_code',
   guest_rejoin: 'guest_rejoin_code',
+  guest_merge: 'guest_merge_code',
 };
 
 export interface LoginCodeEmail {

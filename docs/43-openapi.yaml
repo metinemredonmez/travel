@@ -1426,7 +1426,7 @@ paths:
       operationId: claimGuestMembership
       tags: [Kimlik]
       summary: Misafir üyeliğini hesaba bağla
-      description: "Misafiri hesaba yükseltmenin tek yolu (ACC-04). Kullanıcı oturum çerezi ve misafir oturum çerezi birlikte gerekir (yalnız web; misafir akışı mobilde yok). Bağlanacak üyelik misafir çerezinden okunur; gövdedeki `memberId` yalnız onaydır, eşleşmezse 422 (AZ-04). Tek transaction: misafir üye satırı kilitlenir ve koşullu güncellenir (`user_id IS NULL`); üye zaten bir hesaba bağlıysa 409 `guest-already-claimed`, aynı misafir kaydı iki hesaba bağlanamaz (ACC-04 AC1, BUS-02). Hesap aynı planda zaten üyeyse `allowMerge=false` iken 409 `already-member`; `allowMerge=true` ise oy, harcama, transfer ve öğeler mevcut üyeliğe birleştirilir (PRD §6.5, 41-data-model §10.4). Birleştirme GRP-14 ile gelir; o zamana kadar `allowMerge=true` 422 `unsupported_combination` döner ve kayıt değişmez. Misafir çerezi yoksa ya da başka üyeye aitse 422 `invariant` (`/memberId`). Oylar, harcamalar ve program öğeleri korunur. Başarıda kullanıcı oturum kimliği yenilenir, yeni CSRF token'ı döner, misafir üyenin bütün misafir oturumları iptal edilir ve misafir çerezi silinir (SES-02, SES-04). Aynı Idempotency-Key ile tekrar, misafir çerezi artık olmasa da aynı kullanıcı için saklanan yanıtı döner; saklanan gövdede CSRF değeri yoktur, tekrar o anki oturuma yeni CSRF değeri bağlar. Hesap silme bekliyorsa 403 `account-pending-deletion`."
+      description: "Misafiri hesaba yükseltmenin tek yolu (ACC-04). Kullanıcı oturum çerezi ve misafir oturum çerezi birlikte gerekir (yalnız web; misafir akışı mobilde yok). Bağlanacak üyelik misafir çerezinden okunur; gövdedeki `memberId` yalnız onaydır, eşleşmezse 422 (AZ-04). Tek transaction: misafir üye satırı kilitlenir ve koşullu güncellenir (`user_id IS NULL`); üye zaten bir hesaba bağlıysa 409 `guest-already-claimed`, aynı misafir kaydı iki hesaba bağlanamaz (ACC-04 AC1, BUS-02). Hesap aynı planda zaten üyeyse `allowMerge=false` iken 409 `already-member`; `allowMerge=true` ise oy, harcama, transfer ve öğeler mevcut üyeliğe birleştirilir (PRD §6.5, 41-data-model §10.4). Birleştirmede (GRP-14) yanıt `outcome = merged`, `memberId` hesabın mevcut üyeliği, `role` o üyeliğin rolü ve `mergedFromMemberId` kapanan misafir kaydıdır; kısıt ve RSVP taşınır (oy, harcama ve transfer o dilimlerle). Misafir çerezi yoksa ya da başka üyeye aitse 422 `invariant` (`/memberId`). Oylar, harcamalar ve program öğeleri korunur. Başarıda kullanıcı oturum kimliği yenilenir, yeni CSRF token'ı döner, misafir üyenin bütün misafir oturumları iptal edilir ve misafir çerezi silinir (SES-02, SES-04). Aynı Idempotency-Key ile tekrar, misafir çerezi artık olmasa da aynı kullanıcı için saklanan yanıtı döner; saklanan gövdede CSRF değeri yoktur, tekrar o anki oturuma yeni CSRF değeri bağlar. Hesap silme bekliyorsa 403 `account-pending-deletion`."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -4694,7 +4694,7 @@ paths:
       operationId: createDeviceLinkCode
       tags: [Grup]
       summary: Cihaz bağlama kodu üret
-      description: "Hedef üyenin oturumu (misafir ya da kayıtlı) aynı kişinin diğer cihazını bu üyeliğe bağlamak için kısa ömürlü kod üretir (PRD §6.5; birleştirmeden sonra kaynak oturumları iptal edilen cihaz için). Kod 10 dakika geçerlidir ve yanıtta yalnız bir kez gösterilir. Yeni kod üretilince üyenin önceki açık kodu iptal edilir. Kod; davet, OTP ve oturum token'larından amaç alanıyla ayrılır (AUT-03)."
+      description: "Hedef misafir üyenin oturumu aynı kişinin diğer cihazını bu üyeliğe bağlamak için kısa ömürlü kod üretir (PRD §6.5; birleştirmeden sonra kaynak oturumları iptal edilen cihaz için). Yalnız misafir oturumu: kayıtlı üye diğer cihazında hesabıyla giriş yapar; kullanıcı oturumuyla çağrı 403 (GRP-14 uygulama notu). Kod 10 dakika geçerlidir ve yanıtta yalnız bir kez gösterilir. Yeni kod üretilince üyenin önceki açık kodu iptal edilir. Kod; davet, OTP ve oturum token'larından amaç alanıyla ayrılır (AUT-03)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -4824,7 +4824,7 @@ paths:
       operationId: proposeMemberMerge
       tags: [Grup]
       summary: "Üye birleştirme: öneri ya da e-postayla kendi birleştirme"
-      description: "Aynı kişi iki cihazdan iki kez katıldığında iki yol vardır (PRD §6.5, 11.12.2026; 41-data-model.md §10.4). (1) `method = organizer_proposal`: organizatör ya da ortak organizatör önerir; birleştirme hemen yapılmaz, 202 + `MergeRequest` (`pending`, 48 saat) döner, kaynak ve hedef üyeye `member_merge_requested` bildirimi gider. Birleştirme ancak kaynak ya da hedef üye `.../merge-requests/{requestId}/accept` ile onaylayınca yapılır. (2) `method = self_email`: kaynak misafir, kendi misafir oturumuyla ve önce `POST /v1/auth/otp/request` (`purpose = guest_merge`) ile aldığı kodla çağırır; adres hedefle eşleşirse istek `accepted` yazılır ve birleştirme aynı transaction'da uygulanır (200 + `MergeAcceptResult`). Her iki üye de bu plana ait olmalı (AZ-04); aynı kaynak için bekleyen öneri varsa 409 `invalid-state`."
+      description: "Aynı kişi iki cihazdan iki kez katıldığında iki yol vardır (PRD §6.5, 11.12.2026; 41-data-model.md §10.4). (1) `method = organizer_proposal`: organizatör ya da ortak organizatör önerir; birleştirme hemen yapılmaz, 202 + `MergeRequest` (`pending`, 48 saat) döner; kaynak ve hedef üyeye `member_merge_requested` bildirimi uygulama içi bildirim dilimiyle (NOT-01) gelecek. Birleştirme ancak kaynak ya da hedef üye `.../merge-requests/{requestId}/accept` ile onaylayınca yapılır. (2) `method = self_email`: kaynak misafir, kendi misafir oturumuyla ve önce `POST /v1/auth/otp/request` (`purpose = guest_merge`) ile aldığı kodla çağırır; kod yalnız adres plandaki başka bir kayda aitse gönderilir. Kod bu çağrıda tüketilir; adres hedefle eşleşirse istek `accepted` yazılır ve birleştirme aynı transaction'da uygulanır (200 + `MergeAcceptResult`). Yanlış kod ve hedefle eşleşmeyen adres aynı 400 `otp-invalid` döner; kullanıcı oturumuyla çağrı 403. Her iki üye de bu plana ait olmalı (AZ-04); aynı kaynak için bekleyen öneri varsa 409 `invalid-state`."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -4966,7 +4966,7 @@ paths:
       operationId: acceptMemberMerge
       tags: [Grup]
       summary: Birleştirme önerisini onayla
-      description: "Yalnız birleştirilen kişi onaylar: önerinin kaynak ya da hedef üyesi, kendi oturumuyla (41-data-model.md §10.4). Plandaki başka üye 403, başka plandaki öneri 404 (AZ-04). Öneri `pending` ve süresi dolmamış olmalı; değilse 409 `invalid-state`. Tek transaction: oylar, harcamalar, transferler, kısıtlar ve öğe sorumlulukları hedefe taşınır (çakışan oyda en son güncellenen kalır), kaynak üye `mergedIntoMemberId` ile kapanır ve kaynağın bütün misafir oturumları iptal edilir (PRD §6.5, BUS-02, SES-04; 41-data-model §10.4). Hedef misafirse hedefe bağlı yeni misafir oturumu kurulur (kimlik yenilenir, SES-02); hedef kayıtlı üyeyse misafir çerezi silinir ve kişi hesabıyla giriş yapar."
+      description: "Yalnız birleştirilen kişi onaylar: önerinin kaynak ya da hedef üyesi, kendi oturumuyla (41-data-model.md §10.4). Öneriyi göremeyen üye ve başka plandaki öneri 404 (AZ-04; öneriyi yalnız organizatörler ve iki üye görür); gören ama birleşen kişi olmayan organizatör ya da ortak organizatör 403. Öneren onaylayamaz (403; 31 J-15). Öneri `pending` ve süresi dolmamış olmalı; değilse 409 `invalid-state` (süresi dolan ya da üyesi ayrılan öneri bu denemede kalıcı olarak kapanır). Tek transaction: oylar, harcamalar, transferler, kısıtlar ve öğe sorumlulukları hedefe taşınır (çakışan oyda en son güncellenen kalır; GRP-14 sürümünde kısıt, RSVP ve rezervasyon sorumluluğu taşınır, diğerleri kendi dilimleriyle eklenir), kaynak üye `mergedIntoMemberId` ile kapanır ve kaynağın bütün misafir oturumları iptal edilir (PRD §6.5, BUS-02, SES-04; 41-data-model §10.4). Hedef misafirse hedefe bağlı yeni misafir oturumu kurulur (kimlik yenilenir, SES-02); hedef kayıtlı üyeyse misafir çerezi silinir ve kişi hesabıyla giriş yapar."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -13443,8 +13443,8 @@ components:
           $ref: "#/components/schemas/Uuid"
         role:
           type: string
-          enum: [member, co_organizer]
-          description: "Misafir rolü `member` olur; birleştirmede mevcut üyeliğin rolü korunur."
+          enum: [organizer, co_organizer, member]
+          description: "Misafir rolü `member` olur; birleştirmede (`outcome = merged`) hesabın mevcut üyeliğinin rolü korunur."
         mergedFromMemberId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
