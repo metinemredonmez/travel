@@ -4,6 +4,7 @@ import { Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
+import { GuestSessions } from './guest-sessions.js';
 import { OtpLogin } from './otp.js';
 import { Sessions } from './sessions.js';
 
@@ -12,6 +13,7 @@ export class AuthController {
   constructor(
     private readonly otp: OtpLogin,
     private readonly sessions: Sessions,
+    private readonly guests: GuestSessions,
   ) {}
 
   @Post('otp/request')
@@ -33,11 +35,21 @@ export class AuthController {
   @AllowedQuery()
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
     const p = req.principal;
+    const body = req.body as Schemas['LogoutInput'] | undefined;
+    // Misafir çıkışı (43 logout): misafir oturumu iptal edilir, üyelik kalır.
+    if (p.kind === 'guest') {
+      if (body?.scope === 'all') await this.guests.revokeAllForMember(p.memberId, 'logout');
+      else await this.guests.revoke(p.sessionId, 'logout');
+      this.guests.clearCookies(res);
+      return;
+    }
     // AccessGuard oturumu zorunlu kılar; burada tür daraltması için tekrar bakılır.
     if (p.kind !== 'user') return;
-    const body = req.body as Schemas['LogoutInput'] | undefined;
     if (body?.scope === 'all') await this.sessions.revokeAllForUser(p.userId);
     else await this.sessions.revoke(p.sessionId);
-    this.sessions.clearCookies(res);
+    // Aynı tarayıcıda geçerli misafir oturumu varsa (hesaba yükseltme öncesi) CSRF ona bağlanır; misafir sürer.
+    const guest = await this.sessions.resolveGuest(req);
+    this.sessions.clearCookies(res, guest.kind === 'guest');
+    if (guest.kind === 'guest') this.guests.writeCsrf(res, guest.sessionId);
   }
 }

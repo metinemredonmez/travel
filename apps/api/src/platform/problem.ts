@@ -39,6 +39,13 @@ export const Problems = {
     title: 'Davet geçerli değil',
     detail: 'Bu davet geçerli değil; organizatörden yeni link isteyin.',
   }),
+  /** 409: tarayıcıda başka plana bağlı misafir oturumu var (GRP-03); `replaceGuestSession=true` ile değiştirilir. */
+  guestSessionConflict: (): ProblemInit => ({
+    status: 409,
+    code: 'guest-session-conflict',
+    title: 'Başka bir plana misafir olarak bağlısınız',
+    detail: 'Hesap açın ya da bu plana geçin.',
+  }),
   validationFailed: (errors: FieldError[]): ProblemInit => ({
     status: 422,
     code: 'validation-failed',

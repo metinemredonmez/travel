@@ -12522,7 +12522,8 @@ components:
           $ref: "#/components/schemas/Uuid"
         role:
           type: string
-          enum: [member, guest]
+          description: "Yeni katılımda `member` (kullanıcı) ya da `guest`; `alreadyMember=true` iken mevcut üyeliğin rolü (organizatör de olabilir)."
+          enum: [organizer, co_organizer, member, guest]
         sessionType:
           type: string
           enum: [user, guest]
@@ -12530,6 +12531,7 @@ components:
           type: boolean
         csrfToken:
           type: [string, "null"]
+          description: "Yalnız yeni misafir oturumu açıldığında; kullanıcı katılımında ve mevcut oturumla dönüşte `null`."
     ConstraintsSummary:
       type: object
       description: "Diğer üyelere (organizatör dahil) görünen tek düzey: ilçe adı ve menzil; koordinat ve bütçe tutarı yok (GRP-05 AC2)."

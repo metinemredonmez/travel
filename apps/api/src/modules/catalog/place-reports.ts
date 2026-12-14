@@ -80,8 +80,9 @@ export class PlaceReports {
     idempotencyKey: string | undefined,
     res: Response,
   ): Promise<Schemas['ReportReceipt']> {
-    // Erişim kapısı oturumsuz isteği zaten 401'le durdurur; misafir oturumu (GRP-03) gelene kadar yalnız kullanıcı.
-    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    // Erişim kapısı oturumsuz isteği zaten 401'le durdurur. Plana bağlı misafir de bildirebilir (GRP-03): kaynak
+    // `guest`, bildiren üye kimliği; sayaç ve idempotency misafir üyeye bağlıdır.
+    if (principal.kind === 'anonymous') throw new ProblemException(Problems.unauthenticated());
     if (!UUID_V7.test(placeId)) throw new ProblemException(Problems.notFound());
     const description = normalizeDescription(input.description);
     if (!description.ok) throw new ProblemException(Problems.validationFailed([description.error]));
@@ -89,8 +90,10 @@ export class PlaceReports {
     const place = await this.db.selectFrom('catalog.v_published_place').select('id').where('id', '=', placeId).executeTakeFirst();
     if (place === undefined) throw new ProblemException(Problems.notFound());
 
-    const actor = { kind: 'user' as const, id: principal.userId };
-    const actorRef = `user:${principal.userId}`;
+    const guest = principal.kind === 'guest';
+    const actorId = principal.kind === 'user' ? principal.userId : principal.memberId;
+    const actor = { kind: principal.kind, id: actorId };
+    const actorRef = `${principal.kind}:${actorId}`;
     // Sayaç işin içinde: aynı anahtarla tekrar oynatılan istek sınırı tüketmez.
     const work = async (trx: Transaction<Database>): Promise<Schemas['ReportReceipt']> => {
       await this.limiter.enforce('report-place', `${actorRef}|${placeId}`, actor, res);
@@ -103,11 +106,11 @@ export class PlaceReports {
         .values({
           id,
           place_id: placeId,
-          source: 'user',
+          source: guest ? 'guest' : 'user',
           reason: input.reason,
           description: description.value,
-          reporter_user_id: principal.userId,
-          reporter_member_id: null,
+          reporter_user_id: guest ? null : actorId,
+          reporter_member_id: guest ? actorId : null,
           reporter_rate_key: this.rateKey(actorRef),
           priority,
         })
@@ -123,8 +126,8 @@ export class PlaceReports {
       } else {
         const out = await this.idempotency.run(
           {
-            actorKind: 'user',
-            actorId: principal.userId,
+            actorKind: principal.kind,
+            actorId,
             key: idempotencyKey,
             method: 'POST',
             routeTemplate: '/v1/places/{placeId}/reports',

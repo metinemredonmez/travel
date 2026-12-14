@@ -13,7 +13,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
-import type { Principal } from '../../platform/access.js';
+import { type ActorRef, actorOf, type Principal } from '../../platform/access.js';
 import { setActorContext, withActor } from '../../platform/actor-context.js';
 import { AuditRecorder } from '../../platform/audit.js';
 import type { ApiConfig } from '../../platform/config.js';
@@ -26,7 +26,7 @@ import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { hashInviteToken, INVITE_TOKEN_PATTERN, InviteOgSigner, inviteUrl, issueInviteToken } from './invite-token.js';
 import { checkGate } from './policy.js';
-import { gateProblem, inTrip, loadTrip, type Trx } from './scope.js';
+import { auditActor, gateProblem, idempotencyActor, inTrip, loadTrip, type Trx } from './scope.js';
 
 type TripInvite = Schemas['TripInvite'];
 type TripInviteCreated = Schemas['TripInviteCreated'];
@@ -66,15 +66,15 @@ export class TripInvites {
     input: Schemas['InviteCreateInput'],
     idempotencyKey: string,
   ): Promise<{ invite: TripInviteCreated; replayed: boolean }> {
-    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    if (principal.kind === 'anonymous') throw new ProblemException(Problems.unauthenticated());
     if (!UUID_V7_PATTERN.test(tripId)) throw new ProblemException(Problems.notFound());
     const days = input.expiresInDays ?? DEFAULT_INVITE_DAYS;
     const maxUses = input.maxUses ?? null;
     try {
       const out = await this.idempotency.run(
         {
-          actorKind: 'user',
-          actorId: principal.userId,
+          // Misafir rol kapısında 403 alır (GRP-02 AC1); kapsam yine aktörüne bağlı kalır.
+          ...idempotencyActor(principal),
           key: idempotencyKey,
           method: 'POST',
           routeTemplate: CREATE_ROUTE,
@@ -132,7 +132,7 @@ export class TripInvites {
           type: 'invite.created',
           severity: 'info',
           decision: 'allow',
-          actor: { kind: 'user', id: principal.userId },
+          actor: actorOf(principal),
           details: { tripId, inviteId: invite.id },
         });
       }
@@ -165,9 +165,9 @@ export class TripInvites {
    * Başka planın daveti ve biçimsiz kimlik aynı 404 (AZ-04).
    */
   async revoke(principal: Principal, tripId: string, inviteId: string): Promise<void> {
-    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
-    const userId = principal.userId;
-    const revoked = await inTrip(this.db, principal, tripId, true, async (trx, { trip, me }) => {
+    if (principal.kind === 'anonymous') throw new ProblemException(Problems.unauthenticated());
+    const actor = principal;
+    const revoked = await inTrip(this.db, actor, tripId, true, async (trx, { trip, me }) => {
       const gate = checkGate('revokeInvite', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
       if (!UUID_V7_PATTERN.test(inviteId)) throw new ProblemException(Problems.notFound());
@@ -190,7 +190,7 @@ export class TripInvites {
         return false;
       }
       await this.audit.record(trx, {
-        actor: { kind: 'user', id: userId, roles: [me.role] },
+        actor: auditActor(actor, me.role),
         action: 'trips.invite.revoke',
         object: { type: 'trip_invite', id: inviteId },
         tripId,
@@ -203,7 +203,7 @@ export class TripInvites {
         type: 'invite.revoked',
         severity: 'info',
         decision: 'allow',
-        actor: { kind: 'user', id: userId },
+        actor: actorOf(actor),
         details: { tripId, inviteId },
       });
     }
@@ -214,7 +214,7 @@ export class TripInvites {
    * token boyutunun başlıkları yanıta yazılmaz (bir linkin kaç kez açıldığı sızmasın).
    */
   async preview(principal: Principal, token: string): Promise<InvitePreview> {
-    const actor = principal.kind === 'user' ? ({ kind: 'user', id: principal.userId } as const) : ({ kind: 'anonymous' } as const);
+    const actor = actorOf(principal);
     if (!INVITE_TOKEN_PATTERN.test(token)) return this.unavailable(actor, 'format');
     const hash = hashInviteToken(token);
     await this.limiter.enforce('invite-preview-token', hash.toString('base64url'), actor);
@@ -232,7 +232,8 @@ export class TripInvites {
          FROM trips.invite_preview(${hash})`.execute(this.db);
     const row = rows[0];
     if (!row) return this.unavailable(actor, 'unavailable');
-    let alreadyMember = false;
+    // Misafir oturumu yalnız etkin üyelikle çözülür (Sessions); aynı plandaysa zaten üyedir.
+    let alreadyMember = principal.kind === 'guest' && principal.tripId === row.trip_id;
     if (principal.kind === 'user') {
       const userId = principal.userId;
       const member = await withActor(this.db, principal, (trx) =>
@@ -262,7 +263,7 @@ export class TripInvites {
   }
 
   /** Tek yanıt (AC6). Olay neden ayrımını yalnız sabit kodla tutar; token ve hash yazılmaz (LOG-02). */
-  private unavailable(actor: { kind: 'user'; id: string } | { kind: 'anonymous' }, reason: 'format' | 'unavailable'): never {
+  private unavailable(actor: ActorRef, reason: 'format' | 'unavailable'): never {
     void this.security.emit({ type: 'invite.preview.denied', severity: 'low', decision: 'deny', reasonCode: reason, actor });
     throw new ProblemException(Problems.inviteUnavailable());
   }

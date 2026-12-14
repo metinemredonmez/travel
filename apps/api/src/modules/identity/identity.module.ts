@@ -3,6 +3,7 @@ import { PRINCIPAL_RESOLVER } from '../../platform/access.js';
 import { AccountNames } from './account-names.js';
 import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
+import { GuestSessions } from './guest-sessions.js';
 import { MeController } from './me.controller.js';
 import { OtpLogin } from './otp.js';
 import { SavedOriginsController } from './saved-origins.controller.js';
@@ -18,6 +19,7 @@ import { UserViews } from './users.js';
  * (identity → geo bağımlılığı yok, 40 §4.2). Radar'ın kayıtlı çıkış noktası portunu da süreç bileşimi
  * SavedOrigins.locate'e bağlar (radar → identity bağımlılığı yok). Grup planı üyeliği hesabın yalnız görünen adını
  * AccountNames'ten alır.
+ * Davetle katılımda misafir oturumunu GuestSessions açar (GRP-03); trips modülü yalnız bu dar yüzü kullanır.
  */
 @Global()
 @Module({
@@ -26,11 +28,12 @@ import { UserViews } from './users.js';
   providers: [
     OtpLogin,
     Sessions,
+    GuestSessions,
     UserViews,
     SavedOrigins,
     AccountNames,
     { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
   ],
-  exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames],
+  exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions],
 })
 export class IdentityPublicModule {}

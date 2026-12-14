@@ -1802,7 +1802,8 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 | `auth.refresh.reuse_detected` | Refresh aile tekrar kullanımı | Yüksek | Her olay |
 | `session.revoked` | Çıkış, silme, rol düşürme, üye çıkarma | Bilgi | — |
 | `captcha.failed` / `captcha.replay` | Doğrulama hatası / ikinci kullanım | Uyarı / Yüksek | Replay her olay |
-| `invite.join.denied` | Geçersiz/iptal/dolu token | Uyarı | Token denemesi artışı (tarama) |
+| `invite.join.denied` | Geçersiz, iptal edilmiş, süresi ya da kullanımı dolmuş token ile katılım denemesi (gerekçe: `format` / `unavailable`; token ve hash yazılmaz). Dolu plan 409 alır, bu olayı yazmaz | Uyarı | Token denemesi artışı (tarama) |
+| `invite.joined` | Davetle katılım (misafir ya da kullanıcı; plan ve üye kimliği) | Bilgi | — |
 | `invite.created` / `invite.revoked` | Davet yaşam döngüsü | Bilgi | — |
 | `invite.preview.denied` | Geçersiz, iptal, süresi ya da kullanımı dolmuş token ile önizleme (gerekçe: `format` / `unavailable`; token ve hash yazılmaz) | Düşük | Token denemesi artışı (tarama) |
 | `guest.upgraded` | Misafir → hesap | Bilgi | — |

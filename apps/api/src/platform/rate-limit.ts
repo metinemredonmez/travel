@@ -13,6 +13,7 @@ import { clientOperations, type OperationMeta } from '@travel/contract/operation
 import type { Request, Response } from 'express';
 import type { Redis } from 'ioredis';
 import type { ApiConfig } from './config.js';
+import { actorOf, type ActorRef } from './principal.js';
 import { ProblemException, Problems } from './problem.js';
 import { normalizeIp, routeTemplate } from './request-context.js';
 import { SecurityEvents } from './security-events.js';
@@ -56,6 +57,12 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // servis içinde `invite-preview-token` ile, token hash'iyle sayılır. Token tahmini yüzeyi: depo yoksa ret.
   'invite-preview': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
   'invite-preview-token': { windows: [{ limit: 300, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  // GRP-03 AC5 (43-api §7 `invite-join`): kapıda IP (oturumluysa aktör) başına saatte 30 (Varsayım); servis içinde
+  // IP + plan başına saatte 10 (PRD) ve token başına saatte 60 (Varsayım). CAPTCHA sağlayıcısı seçilene kadar IP + plan
+  // aşımı pencere bitene dek ret demektir (fail-closed; OTP sınıflarıyla aynı).
+  'invite-join': { windows: [{ limit: 30, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  'invite-join-trip': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny', exceeded: 'captcha-required' },
+  'invite-join-token': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
   radar: { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 300, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'radar-anon': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
   ai: { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
@@ -125,7 +132,7 @@ export class RateLimiter {
   async enforce(
     limitClass: string,
     subject: string,
-    actor: { kind: 'user' | 'anonymous'; id?: string },
+    actor: ActorRef,
     res?: Response,
   ): Promise<void> {
     const policy = this.policies[limitClass];
@@ -205,11 +212,13 @@ export class RateLimitGuard implements CanActivate {
     const op = operationFor(req);
     const p = req.principal;
     // Spec dışı rota olamaz (sözleşme testi); yine de olursa en sıkı genel sınıfla sayılır.
-    const limitClass = (p.kind === 'anonymous' ? op?.rateLimitClassAnonymous : undefined) ?? op?.rateLimitClass ?? 'write';
-    // Kimliği doğrulanmış istek kullanıcıya göre sayılır; anonim istek IP'ye göre.
+    // Misafir doğrulanmamış kimliktir: anonim sınıfı varsa o uygulanır (ör. `radar-anon`), sayaç misafir üyeye göre.
+    const limitClass = (p.kind !== 'user' ? op?.rateLimitClassAnonymous : undefined) ?? op?.rateLimitClass ?? 'write';
+    // Kimliği doğrulanmış istek aktöre göre sayılır; anonim istek IP'ye göre.
     // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
-    const subject = p.kind === 'user' ? `user:${p.userId}` : `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`;
-    await this.limiter.enforce(limitClass, subject, p.kind === 'user' ? { kind: 'user', id: p.userId } : { kind: 'anonymous' }, res);
+    const subject =
+      p.kind === 'user' ? `user:${p.userId}` : p.kind === 'guest' ? `guest:${p.memberId}` : `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`;
+    await this.limiter.enforce(limitClass, subject, actorOf(p), res);
     return true;
   }
 }

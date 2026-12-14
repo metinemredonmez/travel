@@ -1,4 +1,4 @@
-// Davet linki uçları (GRP-02): operationId createInvite, listInvites, revokeInvite, previewInvite.
+// Davet linki uçları (GRP-02, GRP-03): operationId createInvite, listInvites, revokeInvite, previewInvite, joinInvite.
 // Kimlik, hız sınırı (`write`/`read`/`invite-preview`), CSRF, kapalı gövde şeması ve Idempotency-Key varlığı
 // platform kapılarında; üyelik, rol, durum, sınır ve token kuralları TripInvites'ta. Yanıtlar kişiye özeldir.
 import { Controller, Delete, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
@@ -6,7 +6,9 @@ import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
+import { normalizeIp } from '../../platform/request-context.js';
 import { TripInvites } from './invites.js';
+import { TripJoins } from './join.js';
 
 const PRIVATE = 'private, no-store';
 
@@ -56,7 +58,10 @@ export class TripInvitesController {
 
 @Controller('v1/invites')
 export class InvitesController {
-  constructor(private readonly invites: TripInvites) {}
+  constructor(
+    private readonly invites: TripInvites,
+    private readonly joins: TripJoins,
+  ) {}
 
   /** Token yolun parçasıdır; istek logu yalnız rota şablonunu yazar (LOG-02). */
   @Get(':token')
@@ -69,5 +74,30 @@ export class InvitesController {
     const preview = await this.invites.preview(req.principal, token);
     res.setHeader('Cache-Control', PRIVATE);
     return preview;
+  }
+
+  /** Token yolun parçasıdır; istek logu yalnız rota şablonunu yazar (LOG-02). Misafirde çerez yanıtta kurulur. */
+  @Post(':token/join')
+  @HttpCode(201)
+  @AllowedQuery()
+  async join(
+    @Param('token') token: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Schemas['JoinResult']> {
+    if (req.idempotencyKey === undefined) throw new ProblemException(Problems.idempotencyKeyMissing());
+    // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
+    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
+    const { result, replayed } = await this.joins.join(
+      req.principal,
+      token,
+      req.body as Schemas['JoinInput'],
+      req.idempotencyKey,
+      ip,
+      res,
+    );
+    if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    res.setHeader('Cache-Control', PRIVATE);
+    return result;
   }
 }

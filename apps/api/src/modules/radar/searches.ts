@@ -15,7 +15,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
-import type { Principal } from '../../platform/access.js';
+import { ANONYMOUS, type Principal } from '../../platform/access.js';
 import { withActor } from '../../platform/actor-context.js';
 import type { Db } from '../../platform/database.js';
 import { FeatureFlags } from '../../platform/feature-flags.js';
@@ -214,6 +214,14 @@ function view(
   };
 }
 
+/**
+ * Radar, plana bağlı misafiri hesapsız kişi gibi işler (GRP-03): arama kaydı anonimdir, plan üyeliği aramaya
+ * taşınmaz; satır politikası da yalnız `anonymous` ya da `user` bağlamını kabul eder (0012).
+ */
+function radarActor(principal: Principal): Principal {
+  return principal.kind === 'guest' ? ANONYMOUS : principal;
+}
+
 @Injectable()
 export class RadarSearches {
   private readonly logger = new Logger('RadarSearches');
@@ -279,7 +287,7 @@ export class RadarSearches {
     // RAD-09 AC1: yalnız sonuç 0 iken; her sayı değiştirilmiş sorgunun gerçek sonucudur.
     const relaxations = plans.length === 0 ? await this.relaxation.suggest(engineInput, Date.now()) : [];
 
-    const row = await withActor(this.db, principal, async (trx) => {
+    const row = await withActor(this.db, radarActor(principal), async (trx) => {
       const search = await trx
         .insertInto('radar.radar_search')
         .values(this.insertValues(principal, query, origin.origin, rankingVersion, out, plans.length, relaxations, requestId))
@@ -331,7 +339,7 @@ export class RadarSearches {
   private async load(principal: Principal, searchId: string, planId: string | null) {
     if (!UUID_V7_PATTERN.test(searchId)) throw new ProblemException(Problems.notFound());
     if (planId !== null && !UUID_V7_PATTERN.test(planId)) throw new ProblemException(Problems.notFound());
-    const found = await withActor(this.db, principal, async (trx) => {
+    const found = await withActor(this.db, radarActor(principal), async (trx) => {
       const search = await trx
         .selectFrom('radar.radar_search')
         .selectAll()

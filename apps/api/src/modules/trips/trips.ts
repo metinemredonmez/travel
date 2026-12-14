@@ -266,11 +266,12 @@ export class Trips {
 
   /** Planlarım: aktörün etkin üyesi olduğu, silinmemiş planlar; son güncellenen önce (imleçli). */
   async list(principal: Principal, raw: Record<string, unknown>): Promise<{ items: TripSummary[]; page: Schemas['PageInfo'] }> {
-    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    if (principal.kind === 'anonymous') throw new ProblemException(Problems.unauthenticated());
+    const actor = principal;
     const { query, errors } = parseTripListQuery(raw);
     if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
-    // İmleç kullanıcıya ve filtreye bağlı: başka kullanıcının ya da başka filtrenin imleci geçmez.
-    const binding = JSON.stringify([principal.userId, query.statuses]);
+    // İmleç aktöre ve filtreye bağlı: başka kullanıcının, misafirin ya da başka filtrenin imleci geçmez.
+    const binding = JSON.stringify([actor.kind === 'user' ? actor.userId : `guest:${actor.memberId}`, query.statuses]);
     let after: [string, string] | null = null;
     if (query.cursor !== null) {
       const keys = this.cursors.decode(LIST_SCOPE, binding, query.cursor);
@@ -284,8 +285,8 @@ export class Trips {
       }
       after = [time, id];
     }
-    const userId = principal.userId;
-    const rows = await withActor(this.db, principal, (trx) =>
+    // Misafir yalnız oturumunun bağlı olduğu planı görür (GRP-03 AC3); satır politikası da aynı kapsamı uygular.
+    const rows = await withActor(this.db, actor, (trx) =>
       trx
         .selectFrom('trips.trip as t')
         .innerJoin('trips.trip_member as m', 'm.trip_id', 't.id')
@@ -299,7 +300,13 @@ export class Trips {
           sql<string | null>`(upper(t.date_window) - 1)::text`.as('window_end'),
           sql<string>`to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as('cursor_time'),
         ])
-        .where('m.user_id', '=', userId)
+        .$if(actor.kind === 'user', (qb) => qb.where('m.user_id', '=', (actor as { userId: string }).userId))
+        .$if(actor.kind === 'guest', (qb) =>
+          qb
+            .where('m.id', '=', (actor as { memberId: string }).memberId)
+            .where('t.id', '=', (actor as { tripId: string }).tripId)
+            .where('m.role', '=', 'guest'),
+        )
         .where('m.removed_at', 'is', null)
         .where('t.deleted_at', 'is', null)
         .$if(query.statuses.length > 0, (qb) => qb.where('t.status', 'in', query.statuses))

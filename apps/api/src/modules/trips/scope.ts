@@ -43,21 +43,47 @@ export function gateProblem(result: Exclude<GateResult, { ok: true }>): ProblemE
   );
 }
 
+/** Plan kapsamlı işe girebilen aktör: hesap ya da plana bağlı misafir. */
+export type TripActor = Exclude<Principal, { kind: 'anonymous' }>;
+
+/**
+ * Misafir yalnız oturumunun bağlı olduğu plana girer (GRP-03 AC3): başka plan kimliği, var olmayan planla aynı 404.
+ * Üyelik koşulu misafirde üye kimliği ve plan kimliğiyle birlikte aranır; hesap kimliği misafirde boştur.
+ */
+function tripActor(principal: Principal, tripId: string): TripActor {
+  if (principal.kind === 'anonymous') throw new ProblemException(Problems.unauthenticated());
+  if (!UUID_V7_PATTERN.test(tripId)) throw new ProblemException(Problems.notFound());
+  if (principal.kind === 'guest' && principal.tripId !== tripId) throw new ProblemException(Problems.notFound());
+  return principal;
+}
+
+/** Idempotency kapsamı (41 §9.1): hesapta kullanıcı, misafirde üye. */
+export function idempotencyActor(actor: TripActor): { actorKind: 'user' | 'guest'; actorId: string } {
+  return actor.kind === 'user' ? { actorKind: 'user', actorId: actor.userId } : { actorKind: 'guest', actorId: actor.memberId };
+}
+
+/** Denetim kaydının aktörü: rol, kararın verildiği üyelikten. */
+export function auditActor(actor: TripActor, role: TripRole): { kind: 'user' | 'guest'; id: string; roles: string[] } {
+  return actor.kind === 'user' ? { kind: 'user', id: actor.userId, roles: [role] } : { kind: 'guest', id: actor.memberId, roles: [role] };
+}
+
 /** Aktör bağlamı kurulmuş transaction içinde planı ve aktörün üyeliğini okur. */
 export async function loadTrip(trx: Trx, principal: Principal, tripId: string, lock: boolean): Promise<Loaded> {
-  if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
-  if (!UUID_V7_PATTERN.test(tripId)) throw new ProblemException(Problems.notFound());
+  const actor = tripActor(principal, tripId);
   if (lock) await sql`SELECT 1 FROM trips.trip WHERE id = ${tripId} FOR UPDATE`.execute(trx);
-  const row = await trx
+  let query = trx
     .selectFrom('trips.trip as t')
     .innerJoin('trips.trip_member as m', 'm.trip_id', 't.id')
     .select(['t.id', 't.status', 't.title', 't.description', 't.members_can_add_options', 't.anonymous_votes'])
     .select(['t.booking_owner_member_id', 't.version', 'm.id as member_id', 'm.role', 'm.rsvp'])
     .where('t.id', '=', tripId)
     .where('t.deleted_at', 'is', null)
-    .where('m.user_id', '=', principal.userId)
-    .where('m.removed_at', 'is', null)
-    .executeTakeFirst();
+    .where('m.removed_at', 'is', null);
+  query =
+    actor.kind === 'user'
+      ? query.where('m.user_id', '=', actor.userId)
+      : query.where('m.id', '=', actor.memberId).where('m.role', '=', 'guest').where('m.user_id', 'is', null);
+  const row = await query.executeTakeFirst();
   if (!row) throw new ProblemException(Problems.notFound());
   const { member_id: memberId, role, rsvp, ...trip } = row;
   return { trip, me: { memberId, role, rsvp } };
@@ -71,7 +97,6 @@ export async function inTrip<T>(
   lock: boolean,
   work: (trx: Trx, loaded: Loaded) => Promise<T>,
 ): Promise<T> {
-  if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
-  if (!UUID_V7_PATTERN.test(tripId)) throw new ProblemException(Problems.notFound());
-  return withActor(db, principal, async (trx) => work(trx, await loadTrip(trx, principal, tripId, lock)));
+  const actor = tripActor(principal, tripId);
+  return withActor(db, actor, async (trx) => work(trx, await loadTrip(trx, actor, tripId, lock)));
 }

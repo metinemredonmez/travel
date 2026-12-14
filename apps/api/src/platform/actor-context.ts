@@ -7,11 +7,13 @@ import type { Principal } from './access.js';
 import type { Database, Db } from './database.js';
 
 export async function setActorContext(trx: Transaction<Database>, principal: Principal): Promise<void> {
-  const kind = principal.kind === 'user' ? 'user' : 'anonymous';
+  const kind = principal.kind;
   const userId = principal.kind === 'user' ? principal.userId : '';
+  // Misafir yalnız kendi üyeliğiyle görünür (41 §5.3): kapsam fonksiyonları `app.guest_member_id`'yi okur.
+  const guestMemberId = principal.kind === 'guest' ? principal.memberId : '';
   await sql`SELECT set_config('app.actor_kind', ${kind}, true),
                    set_config('app.user_id', ${userId}, true),
-                   set_config('app.guest_member_id', '', true)`.execute(trx);
+                   set_config('app.guest_member_id', ${guestMemberId}, true)`.execute(trx);
 }
 
 /** Aktör bağlamıyla tek transaction. */

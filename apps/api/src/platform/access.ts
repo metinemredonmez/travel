@@ -19,18 +19,14 @@ import type { ApiConfig } from './config.js';
 import { hasCookie, singleCookie } from './cookies.js';
 import { CSRF_COOKIE, CSRF_HEADER, verifyCsrfToken } from './csrf.js';
 import { ProblemException, Problems } from './problem.js';
+import { ANONYMOUS, actorOf, type Principal } from './principal.js';
 import { operationFor } from './rate-limit.js';
 import { SecurityEvents } from './security-events.js';
 import { API_CONFIG } from './tokens.js';
 
 export const SESSION_COOKIE = '__Host-sid';
 export const GUEST_COOKIE = '__Host-gsid';
-
-export type Principal =
-  | { kind: 'anonymous' }
-  | { kind: 'user'; userId: string; sessionId: string };
-
-export const ANONYMOUS: Principal = Object.freeze({ kind: 'anonymous' });
+export { ANONYMOUS, actorOf, type ActorRef, type Principal } from './principal.js';
 
 /** Çerezden oturumu çözen bileşen; kimlik modülü sağlar. Yoksa her istek anonimdir (varsayılan kapalı). */
 export interface PrincipalResolver {
@@ -88,7 +84,8 @@ export class AccessGuard implements CanActivate {
     // Admin uçları bu süreçte hiçbir koşulda sunulmaz (40 §8.7).
     if (op.identity === 'admin' || op.identity === 'admin-pre-sso') throw new ProblemException(Problems.notFound());
     const p = req.principal;
-    if ((op.identity === 'user' || op.identity === 'session') && p.kind !== 'user') {
+    // `user`: yalnız hesap; `session`: hesap ya da plana bağlı misafir (43-api §3).
+    if ((op.identity === 'user' && p.kind !== 'user') || (op.identity === 'session' && p.kind === 'anonymous')) {
       throw new ProblemException(Problems.unauthenticated(req.bearerPresent === true));
     }
     if (UNSAFE.has(req.method)) this.checkRequestOrigin(req, op.identity, p);
@@ -103,7 +100,7 @@ export class AccessGuard implements CanActivate {
     const origin = req.headers.origin;
     if (origin !== undefined && !this.config.webOrigins.includes(origin)) this.reject('origin', p);
     // Kimlik uçları (OTP isteği/doğrulama) oturum yetkisiyle iş yapmaz; yalnız Origin kontrolü (43-api §3).
-    if (p.kind === 'user' && identity !== 'auth') {
+    if (p.kind !== 'anonymous' && identity !== 'auth') {
       const header = req.headers[CSRF_HEADER];
       const cookie = singleCookie(req, CSRF_COOKIE);
       if (typeof header !== 'string' || header !== cookie || !verifyCsrfToken(this.config.csrfKey, p.sessionId, header)) {
@@ -118,7 +115,7 @@ export class AccessGuard implements CanActivate {
       severity: 'low',
       decision: 'deny',
       reasonCode: reason,
-      actor: p.kind === 'user' ? { kind: 'user', id: p.userId } : { kind: 'anonymous' },
+      actor: actorOf(p),
     });
     throw new ProblemException(Problems.csrfFailed());
   }

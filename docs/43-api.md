@@ -807,7 +807,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 **Uygulama notu (12.12.2026, PLC-04):** `POST /v1/places/{placeId}/reports` uygulandı (`apps/api/src/modules/catalog/place-reports.ts`).
 
-- **Kimlik:** Bu dilimde yalnız kullanıcı oturumu. Misafir oturumu grup planıyla (GRP-03) gelince misafir de bildirim yazabilecek (`source = 'guest'`, `reporter_member_id`). Oturumsuz istek 401, CSRF ya da Origin hatası 403.
+- **Kimlik:** Kullanıcı ve plana bağlı misafir oturumu (GRP-03, 14.12.2026). Misafirin bildirimi `source = 'guest'` ve `reporter_member_id` ile yazılır; sayaç ve idempotency misafir üyeye bağlıdır. Oturumsuz istek 401, CSRF ya da Origin hatası 403.
 - **Tesis:** Yalnız yayındaki tesis. Taslak, askıdaki, olmayan ve biçimsiz kimlik aynı 404'ü alır; satır yazılmaz.
 - **Açıklama:** CRLF → LF, NFC, kenar boşlukları kırpılır; boş metin "açıklama yok" sayılır. Denetim karakteri (C0/C1, satır sonu ve sekme hariç) ve görünmeyen yön değiştirici 422 (`/description`, `format`). Uzunluk kod noktasıyla sayılır (≤ 1.000). Metin olay yüküne ve log'a yazılmaz.
 - **Öncelik:** `license` → `p1`, diğerleri `p2` (PLC-04 AC2). `p0` yalnız resmi uyarıda (ADM-06, admin süreci).
@@ -983,6 +983,37 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Anahtar döndürme: KEK sürümü değişirse son 24 saatin şifreli tekrar oynatmaları açılamaz ve 500 döner. Döndürmede eski sürüm idempotency penceresi (24 saat) boyunca açma için tutulmalı (KEY-02); çoklu sürüm desteği henüz yok.
 - Süresi dolmuş davetler ne zaman silinmeli? Şimdi plan silinene kadar kalıyor (liste en çok 50 kaydı gösteriyor). Saklama işi DAT diliminde karara bağlanmalı.
 - Organizatör bir daveti iptal edince o davetle katılmış üyeler etkilenmeli mi? Şimdiki tasarımda etkilenmez (iptal yalnız yeni katılımı durdurur); GRP-03 ve GRP-14'te netleşmeli.
+
+**Uygulama notu (14.12.2026, GRP-03):** Davete katılım (`joinInvite`) ve plana bağlı misafir oturumu uygulandı. Kod: `apps/api/src/modules/trips/join.ts`, `apps/api/src/modules/identity/guest-sessions.ts`, oturum çözümü `apps/api/src/modules/identity/sessions.ts`, kimlik türü `apps/api/src/platform/principal.ts`; erişim kapısı, hız sınırı ve satır bağlamı `apps/api/src/platform/` altında. Migration: `packages/db/migrations/0016_guest_join.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı ("Misafir katılımı ve hesaba yükseltme": Splitwise, Partiful); yeni kıyas gerekmedi. GRP-02 notundaki kıyas yapıldı: sahibin başka bir projesindeki davet kabulü tek kullanımlık daveti koşullu güncellemeyle tüketiyor. Burada davet çok kullanımlı olduğu için davet satırı kilitlenir ve sayaç aynı transaction'da artar. İlke aynı; kod alınmadı.
+
+- **Sıra:** token biçimi → token sayacı → davet araması (geçersizse tek tip 404) → IP + plan sayacı → misafir oturumu çakışması → alan kuralları → idempotency → katılım.
+- **Tek transaction (BUS-02):** `trips.join_trip` (`SECURITY DEFINER`) davet ve plan satırını kilitler. Davet ya da plan geçersizse `unavailable`, plan doluysa `full`, kullanıcı zaten üyeyse `already_member` döner. Aksi hâlde üye satırını ekler; `use_count`, `active_member_count` ve plan sürümü birer artar. `app_api` sayaçlara doğrudan yazamaz. Aydınlatma kaydı, denetim kaydı ve misafir oturumu aynı transaction'dadır. Eşzamanlı iki katılımda son kullanım hakkını yalnız biri alır (veritabanı testi).
+- **Kullanıcı:** `member` olarak katılır. Ad profilden gelir; profilde ad yoksa gövdedeki ad, o da yoksa "Katılımcı" kullanılır. Gövdedeki e-posta yok sayılır. Çerez değişmez, `csrfToken` `null` döner. Zaten üyeyse (organizatör de olabilir) mevcut üyelik ve rolü döner, sayaç tüketilmez. Bu yüzden `JoinResult.role` dört rolü kabul ediyor (spec güncellendi).
+- **Misafir (AC1, AC2):** Görünen ad zorunlu: 2–40 karakter, düz metin, denetim ve yön karakteri yok. E-posta isteğe bağlı; küçük harf ve NFKC ile saklanır. `privacyNoticeVersion` güncel sürüm olmalı; değilse 422 `invariant` döner ve istemci metni yeniden gösterir. Aydınlatma gösterimi `identity.consent_record`'a `guest_member` olarak yazılır. Oturum çerezi `__Host-gsid` (HttpOnly, Secure, SameSite=Lax), eşi `__Host-csrf`; CSRF değeri misafir oturum kimliğine bağlıdır. Boşta 30 gün (kullanıldıkça uzar), mutlak 180 gün. Üye başına en çok 3 etkin oturum açık kalır; yenisi açılırken en eskisi `rotated` olarak kapanır. Sınır ve değişmez sütunlar veritabanı tetikleyicisinde de zorlanır.
+- **Yalıtım (AC3, AZ-02):** Misafir yalnız oturumunun bağlı olduğu planı görür. Başka planın kimliği, var olmayan planla aynı 404'ü alır. Sorgu üyeliği üye kimliği ve plan kimliğiyle arar; satır politikası `app.guest_member_id` ile ikinci bariyerdir. Üyelik her istekte denetlenir (`trips.guest_member_is_active`): çıkarılan misafirin çerezi bir sonraki istekte anonim sayılır. Misafir `session` kimlikli uçlara girer; `user` kimlikli uçlar (profil, plan oluşturma, kayıtlı çıkış noktası) 401 döner. Davet yönetimi rol kapısında 403 alır. Radar misafiri anonim gibi işler. Yer bildirimi misafire açıktır (kaynak `guest`; PLC-04 notu güncellendi).
+- **Aynı tarayıcı (AC4):** Aynı plana dönüşte yeni üye ve yeni oturum açılmaz; `alreadyMember: true` döner. Başka plana bağlı misafir oturumu varsa 409 `guest-session-conflict` döner. `replaceGuestSession=true` ile eski oturum kapanır ve yeni plana yeni misafir üye açılır; eski plandaki üyelik kalır.
+- **İki çerez:** Kullanıcı ve misafir çerezi birlikte gelirse geçerli kullanıcı oturumu kazanır. Kullanıcı çıkış yapınca misafir oturumu sürer; CSRF çerezi misafir oturumuna bağlanarak yeniden yazılır.
+- **Çıkış:** Misafir çıkışı oturumu iptal eder ve çerezleri siler; üyelik kalır. `scope=all` üyenin bütün misafir oturumlarını kapatır.
+- **Idempotency (41 §9.1):** Kapsam davettir (`actor_kind = invite`, kimlik davet kimliği). Parmak izi aktörü de içerir: aynı anahtarla başka aktör 422 `idempotency-key-reused` alır. Saklanan gövdede CSRF değeri yoktur. Misafir yanıtı tekrar oynatılınca aynı üyeye yeni oturum açılır. Üyelik artık etkin değilse tekrar 404 alır.
+- **Hız sınırı (AC5, AUT-02, RES-01):** Kapıda IP ya da oturum başına 30/saat (`invite-join`). IP + plan başına 10/saat (`invite-join-trip`); aşımda 429 `captcha-required`. Token başına 60/saat (`invite-join-token`); bu sayacın başlıkları yanıta yazılmaz. CAPTCHA sağlayıcısı henüz yok, bu yüzden aşım pencere bitene kadar ret demektir (fail-closed). Sayaç deposuna ulaşılamazsa istek reddedilir.
+- **Log (LOG-01, LOG-02):** Güvenlik olayları `invite.joined` (bilgi) ve `invite.join.denied` (orta; gerekçe `format` ya da `unavailable`). Denetim eylemi `trips.member.join`. Token ve hash hiçbir kayda yazılmaz; test olay, denetim ve idempotency satırlarını tarar.
+- **Outbox:** `member_joined` olayı bildirim diliminde yazılacak; şimdi tüketicisi yok.
+- Testler: `apps/api/test/trip-join.int.test.ts` (10), `packages/db/test/migrations.int.test.ts` (2 yeni test ve yetki envanteri).
+
+**Varsayım (GRP-03):**
+
+- Misafir oturumunun mutlak süresi 180 gün. PRD yalnız "30 gün, kullanıldıkça uzar" diyor; tavan, oturumun sonsuza kadar uzamasını önler.
+- Üye başına 3 etkin misafir oturumu (41 §3.2) iki cihaz ve bir tekrar için yeter.
+- Kapı sınıfı 30/saat, token sınıfı 60/saat. PRD yalnız IP + plan için 10/saat veriyor.
+- Kullanıcı katılımında da güncel aydınlatma sürümü istenir; sürüm değiştiyse istemci metni yeniden gösterir.
+
+**Açık soru (GRP-03):**
+
+- Aynı ağdan (ev, ofis, kafe) bir saatte 10'dan fazla kişi aynı plana katılırsa 11. kişi engellenir; 12 kişilik İğneada senaryosu buna takılabilir. Seçenekler: cihaz kimliği gelince IP yerine cihaz + plan saymak, ya da yalnız başarısız denemeleri saymak. Öneri: cihaz kimliği gelene kadar PRD değeri kalsın ve ölçülsün.
+- Başka cihazdan e-postayla misafir üyeliğe dönüş (AC4'ün ikinci yarısı) bu dilimde yok. OTP'nin `guest_rejoin` amacı ACC-04 dilimine taşındı (hesaba yükseltme ve üyeliği hesaba bağlama ile birlikte).
+- CAPTCHA sağlayıcısı seçilmedi. Seçilene kadar `captcha-required` yalnız "bekleyin" demektir.
+- Misafir e-postasının saklama süresi ve aydınlatma metninde misafire ayrı bölüm gerekip gerekmediği **[HUKUK-UZMAN]**. Plan bitince misafir verisinin anonimleştirilmesi DAT diliminde.
+- Davet iptali, o davetle katılmış üyeleri etkilemiyor (GRP-02 açık sorusu). GRP-14'te netleşmeli.
 
 ### Açık soru
 

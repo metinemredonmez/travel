@@ -1,0 +1,20 @@
+// İstek kimliği (43-api §3). Erişim kapısı, hız sınırı, olay ve denetim aynı tanımı kullanır.
+
+/**
+ * Misafir yalnız tek plana bağlıdır (GRP-03 AC2–AC3): `tripId` ve `memberId` oturum satırından gelir, istekten değil.
+ */
+export type Principal =
+  | { kind: 'anonymous' }
+  | { kind: 'user'; userId: string; sessionId: string }
+  | { kind: 'guest'; memberId: string; tripId: string; sessionId: string };
+
+export const ANONYMOUS: Principal = Object.freeze({ kind: 'anonymous' });
+
+export type ActorRef = { kind: 'user'; id: string } | { kind: 'guest'; id: string } | { kind: 'anonymous' };
+
+/** Olay, denetim ve sayaç için doğrulanmış aktör; misafirde üye kimliği. */
+export function actorOf(p: Principal): ActorRef {
+  if (p.kind === 'user') return { kind: 'user', id: p.userId };
+  if (p.kind === 'guest') return { kind: 'guest', id: p.memberId };
+  return { kind: 'anonymous' };
+}

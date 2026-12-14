@@ -1069,6 +1069,12 @@ E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo
 - İndeks: `(user_id) WHERE revoked_at IS NULL`; `(guest_member_id) WHERE revoked_at IS NULL`; `(absolute_expires_at)` (temizlik).
 - Üye çıkarılınca (GRP-14 AC3) `trips` modülü aynı transaction'da `identity` modül arayüzünü çağırarak oturumları iptal eder; ayrıca her istekte üyelik `removed_at IS NULL` kontrol edilir (SES-04).
 - Bir misafir üyenin aynı anda en fazla 3 etkin oturumu olur (yeni cihaz ve idempotent katılım tekrarı için; §9).
+- **Uygulandı (GRP-03, migration 0016, 14.12.2026):** `identity.session_guard()` tetikleyicisi (BEFORE INSERT OR UPDATE, `SECURITY DEFINER`):
+  - Misafir oturumu yalnız etkin misafir üyeye açılır (`session_guest_member_ck`): üye o planda, rolü `guest`, çıkarılmamış ve plan silinmemiş olmalı. Üye satırı kilitlenir.
+  - 3 etkin oturum sınırı burada zorlanır (`session_guest_limit_ck`). Uygulama yenisini açmadan önce en eskileri `rotated` olarak kapatır.
+  - `kind`, `token_hash`, `user_id`, `guest_trip_id`, `guest_member_id`, `created_at` ve `absolute_expires_at` değişmez (`session_immutable_ck`). İptal kesindir (`session_revoked_final_ck`).
+  - Misafir oturumunun mutlak tavanı oluşturma + 180 gün (`session_guest_absolute_ck`; Varsayım, 43-api GRP-03 notu). Boşta süre 30 gün, kullanıldıkça uzar.
+  - Testler: `packages/db/test/migrations.int.test.ts` ("misafir oturumu (GRP-03)").
 
 ##### `identity.refresh_token_family` ve `identity.refresh_token` (PRD: RefreshTokenFamily)
 
@@ -2027,6 +2033,13 @@ Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **öneri
   - **Sütun yetkileri:** `app_api` `token_hash` ve `purpose` okuyamaz; ekleyebileceği sütunlar `id`, `trip_id`, `token_hash`, `created_by_member_id`, `expires_at`, `max_uses`; güncelleyebileceği sütunlar yalnız `revoked_at` ve `revoked_by_member_id`. Silme yok. `app_worker`'ın erişimi yok. Kullanım sayacını katılım dilimi (GRP-03) artıracak; yetkisi o dilimde verilecek.
   - **Bitiş zamanı** veritabanında hesaplanır (`now() + make_interval(days => n)`); uygulama saati kullanılmaz.
   - Testler: `packages/db/test/migrations.int.test.ts` (2 davet testi ve yetki envanteri), `apps/api/test/trip-invites.int.test.ts` (8), `apps/api/test/unit/trip-invites.unit.test.ts` (4).
+- **Uygulandı (GRP-03, migration 0016, 14.12.2026): katılım.** `trips.join_trip(token_hash, member_id, display_name, guest_email)` tek yazma yoludur (`SECURITY DEFINER`); `app_api` `use_count` ve `active_member_count`'a doğrudan yazamaz.
+  - Aktör `app.actor_kind`'den okunur: `user` üye olur (e-posta verilemez), `anonymous` ya da `guest` misafir olur. Bağlamsız çağrı reddedilir.
+  - Davet satırı `FOR UPDATE` ile kilitlenir; iptal edilmiş, süresi ya da kullanım hakkı dolmuş davet ve kapanmış ya da silinmiş plan aynı `unavailable` sonucunu alır. Plan satırı da kilitlenir; `active_member_count >= max_members` ise `full`.
+  - Kullanıcı zaten etkin üyeyse `already_member` döner; sayaç tüketilmez.
+  - Katılımda üye satırı (`joined_via_invite_id`, misafirde `guest_email_normalized`) eklenir; `use_count`, `active_member_count` ve plan `version` birer artar.
+  - `trips.guest_member_is_active(trip_id, member_id)` misafir oturumunun her istekteki üyelik denetimidir.
+  - Testler: `packages/db/test/migrations.int.test.ts` ("katılım (GRP-03)": eşzamanlı son hak, dolu plan, geçersiz davetler, bağlam kuralları), `apps/api/test/trip-join.int.test.ts` (10).
 
 ##### `trips.poll` (PRD: Poll)
 

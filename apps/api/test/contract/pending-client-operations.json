@@ -37,7 +37,6 @@
   "POST /v1/auth/oidc/{provider}/start",
   "POST /v1/auth/refresh",
   "POST /v1/devices",
-  "POST /v1/invites/{token}/join",
   "POST /v1/me/export",
   "POST /v1/me/guest-memberships/claim",
   "POST /v1/me/restore",

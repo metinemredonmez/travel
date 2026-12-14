@@ -303,6 +303,9 @@ const APP_API_PRIVILEGES = [
   'function:trips.actor_manager_trip_ids():EXECUTE',
   'function:trips.actor_member_ids():EXECUTE',
   'function:trips.actor_trip_ids():EXECUTE',
+  // Katılım (GRP-03): davet, sayaçlar ve üye satırı yalnız dar fonksiyonla; misafir oturumu üyeliği fonksiyonla denetler.
+  'function:trips.guest_member_is_active(uuid,uuid):EXECUTE',
+  'function:trips.join_trip(bytea,uuid,text,text):EXECUTE',
   // Davet (GRP-02): hash ve amaç okunamaz; önizleme yalnız dar fonksiyonla; yalnız iptal sütunları güncellenir.
   'function:trips.invite_preview(bytea):EXECUTE',
   'trips.trip_invite(created_at):SELECT',
@@ -2229,6 +2232,190 @@ test('davet (GRP-02 AC4–AC6): önizleme yalnız geçerli davette dar satır d�
     `SELECT count(*)::int AS n FROM trips.trip_invite WHERE trip_id IN ('${trip}', '${limited.trip}')`,
   );
   assert.equal(left?.n, 0);
+});
+
+/** Katılım testleri: api rolüyle, istenen aktör bağlamında tek transaction. */
+async function asJoiner<T>(kind: 'anonymous' | 'user' | 'guest' | null, userId: string | null, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: apiUrl });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    if (kind !== null) {
+      await client.query("SELECT set_config('app.actor_kind', $1, true), set_config('app.user_id', $2, true)", [kind, userId ?? '']);
+    }
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+interface JoinRow {
+  outcome: string;
+  trip_id: string | null;
+  member_id: string | null;
+  member_role: string | null;
+}
+const joinSql = 'SELECT outcome, trip_id, member_id, member_role FROM trips.join_trip($1, $2, $3, $4)';
+
+test('katılım (GRP-03): tek fonksiyon; misafir ve kullanıcı; sayaçlar birer artar; zaten üye sayılmaz; geçersizler ayırt edilmez', async () => {
+  const org = await newUser('join-org');
+  const joiner = await newUser('join-user');
+  const { trip, member } = await ownerTrip(org, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${member}', now() + interval '1 day', 3)`,
+  );
+  const [before] = await query<{ version: number }>(migratorUrl, `SELECT version FROM trips.trip WHERE id = '${trip}'`);
+  const guestId = randomUUID();
+  const g = await asJoiner('anonymous', null, (c) => c.query<JoinRow>(joinSql, [inviteHash(token), guestId, 'Mert', 'mert@example.test']));
+  assert.deepEqual(g.rows, [{ outcome: 'joined', trip_id: trip, member_id: guestId, member_role: 'guest' }]);
+  const [row] = await query<{ role: string; user_id: string | null; joined: boolean; email: string; rsvp: string }>(
+    migratorUrl,
+    `SELECT m.role, m.user_id, m.joined_via_invite_id = i.id AS joined, m.guest_email_normalized AS email, m.rsvp
+       FROM trips.trip_member m JOIN trips.trip_invite i ON i.trip_id = m.trip_id WHERE m.id = '${guestId}'`,
+  );
+  assert.deepEqual(row, { role: 'guest', user_id: null, joined: true, email: 'mert@example.test', rsvp: 'pending' });
+
+  // Kullanıcı üye olur; ikinci kez katılım yeni üye açmaz ve sayacı tüketmez (AC4).
+  const userMember = randomUUID();
+  const u1 = await asJoiner('user', joiner, (c) => c.query<JoinRow>(joinSql, [inviteHash(token), userMember, 'Banu', null]));
+  assert.deepEqual(u1.rows[0], { outcome: 'joined', trip_id: trip, member_id: userMember, member_role: 'member' });
+  const u2 = await asJoiner('user', joiner, (c) => c.query<JoinRow>(joinSql, [inviteHash(token), randomUUID(), 'Banu', null]));
+  assert.deepEqual(u2.rows[0], { outcome: 'already_member', trip_id: trip, member_id: userMember, member_role: 'member' });
+  // Organizatör de "zaten üye" alır; rolü döner.
+  const o = await asJoiner('user', org, (c) => c.query<JoinRow>(joinSql, [inviteHash(token), randomUUID(), 'Org', null]));
+  assert.deepEqual(o.rows[0], { outcome: 'already_member', trip_id: trip, member_id: member, member_role: 'organizer' });
+  const [after] = await query<{ use_count: number; active: number; version: number }>(
+    migratorUrl,
+    `SELECT i.use_count, t.active_member_count AS active, t.version
+       FROM trips.trip t JOIN trips.trip_invite i ON i.trip_id = t.id WHERE t.id = '${trip}'`,
+  );
+  assert.deepEqual(after, { use_count: 2, active: 3, version: (before?.version ?? 0) + 2 });
+
+  // Bağlam kuralları: kullanıcı e-posta veremez; bağlamsız çağrı reddedilir; worker çağıramaz.
+  await assert.rejects(
+    asJoiner('user', joiner, (c) => c.query(joinSql, [inviteHash(token), randomUUID(), 'Banu', 'x@example.test'])),
+    /katılım bağlamı geçersiz/,
+  );
+  await assert.rejects(asJoiner(null, null, (c) => c.query(joinSql, [inviteHash(token), randomUUID(), 'Ali', null])), /katılım bağlamı yok/);
+  await assert.rejects(query(workerUrl, `SELECT * FROM trips.join_trip(decode('00', 'hex'), uuidv7(), 'Ali', NULL)`), /permission denied/);
+  // Ad kuralı üye satırının kısıtıyla (ikinci bariyer).
+  await assert.rejects(
+    asJoiner('anonymous', null, (c) => c.query(joinSql, [inviteHash(token), randomUUID(), ' A', null])),
+    violates('trip_member_name_ck'),
+  );
+
+  // Son kullanım hakkı: eşzamanlı iki katılımdan biri katılır, diğeri geçersiz görür (davet satırı kilidi).
+  const first = new pg.Client({ connectionString: apiUrl });
+  const second = new pg.Client({ connectionString: apiUrl });
+  await first.connect();
+  await second.connect();
+  try {
+    for (const c of [first, second]) {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.actor_kind', 'anonymous', true)");
+    }
+    const a = await first.query<JoinRow>(joinSql, [inviteHash(token), randomUUID(), 'Yarış A', null]);
+    const pending = second.query<JoinRow>(joinSql, [inviteHash(token), randomUUID(), 'Yarış B', null]);
+    await first.query('COMMIT');
+    const b = await pending;
+    await second.query('COMMIT');
+    assert.deepEqual([a.rows[0]?.outcome, b.rows[0]?.outcome], ['joined', 'unavailable']);
+  } finally {
+    await first.end();
+    await second.end();
+  }
+  const [used] = await query<{ use_count: number }>(migratorUrl, `SELECT use_count FROM trips.trip_invite WHERE trip_id = '${trip}'`);
+  assert.equal(used?.use_count, 3);
+  const gone = await asJoiner('anonymous', null, (c) => c.query<JoinRow>(joinSql, [inviteHash(token), randomUUID(), 'Geç', null]));
+  assert.deepEqual(gone.rows[0], { outcome: 'unavailable', trip_id: null, member_id: null, member_role: null });
+
+  // Geçersiz durumlar aynı sonucu verir; plan doluysa `full` (GRP-02 AC4).
+  const other = await ownerTrip(org, 'planning');
+  const mk = async (extra: string, values: string) => {
+    const t = randomUUID();
+    await query(
+      migratorUrl,
+      `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, created_at, expires_at${extra})
+       VALUES (uuidv7(), '${other.trip}', ${hexBytes(inviteHash(t))}, '${other.member}', ${values})`,
+    );
+    return t;
+  };
+  const expired = await mk('', "now() - interval '3 days', now() - interval '1 day'");
+  const revoked = await mk(', revoked_at, revoked_by_member_id', `now(), now() + interval '1 day', now(), '${other.member}'`);
+  const live = await mk('', "now(), now() + interval '1 day'");
+  for (const t of [expired, revoked, 'never']) {
+    const r = await asJoiner('anonymous', null, (c) => c.query<JoinRow>(joinSql, [inviteHash(t), randomUUID(), 'Ali', null]));
+    assert.equal(r.rows[0]?.outcome, 'unavailable', t);
+  }
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = max_members WHERE id = '${other.trip}'`);
+  const full = await asJoiner('anonymous', null, (c) => c.query<JoinRow>(joinSql, [inviteHash(live), randomUUID(), 'Ali', null]));
+  assert.deepEqual(full.rows[0], { outcome: 'full', trip_id: other.trip, member_id: null, member_role: null });
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 1 WHERE id = '${other.trip}'`);
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'cancelled', cancel_reason = 'x' WHERE id = '${other.trip}'`);
+  const closed = await asJoiner('anonymous', null, (c) => c.query<JoinRow>(joinSql, [inviteHash(live), randomUUID(), 'Ali', null]));
+  assert.equal(closed.rows[0]?.outcome, 'unavailable');
+  const [untouched] = await query<{ use_count: number }>(
+    migratorUrl,
+    `SELECT use_count FROM trips.trip_invite WHERE token_hash = ${hexBytes(inviteHash(live))}`,
+  );
+  assert.equal(untouched?.use_count, 0, 'reddedilen katılım sayacı tüketmez');
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${other.trip}')`);
+});
+
+test('misafir oturumu (GRP-03): yalnız etkin misafir üyeye; üye başına 3; değişmez sütunlar; iptal kesin; mutlak 180 gün', async () => {
+  const org = await newUser('gsess-org');
+  const { trip, member } = await ownerTrip(org, 'planning');
+  const guest = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, display_name, role) VALUES ('${guest}', '${trip}', 'Mert', 'guest')`,
+  );
+  const insert = (memberId: string, tripId = trip, absolute = "now() + interval '180 days'") =>
+    query<{ id: string }>(
+      apiUrl,
+      `INSERT INTO identity.session (token_hash, kind, guest_trip_id, guest_member_id, idle_expires_at, absolute_expires_at)
+       VALUES (${hexBytes(inviteHash(randomUUID()))}, 'guest', '${tripId}', '${memberId}', now() + interval '30 days', ${absolute})
+       RETURNING id`,
+    );
+  const s1 = (await insert(guest))[0]?.id ?? '';
+  await insert(guest);
+  await insert(guest);
+  await assert.rejects(insert(guest), violates('session_guest_limit_ck'));
+  await query(apiUrl, `UPDATE identity.session SET revoked_at = now(), revoke_reason = 'logout' WHERE id = '${s1}'`);
+  await insert(guest);
+  // Etkin misafir üye değilse: organizatör (hesaplı), başka plan, olmayan üye, çıkarılmış üye.
+  const otherTrip = await ownerTrip(org, 'planning');
+  for (const [m, t] of [[member, trip], [guest, otherTrip.trip], [randomUUID(), trip]] as const) {
+    await assert.rejects(insert(m, t), violates('session_guest_member_ck'), `${m} ${t}`);
+  }
+  // Mutlak tavan (CHECK) tetikleyiciden sonra denetlenir; sınıra takılmasın diye açık oturumlar kapatılır.
+  await query(apiUrl, `UPDATE identity.session SET revoked_at = now(), revoke_reason = 'logout' WHERE guest_member_id = '${guest}' AND revoked_at IS NULL AND id <> '${s1}'`);
+  await assert.rejects(insert(guest, trip, "now() + interval '181 days'"), violates('session_guest_absolute_ck'));
+  // Değişmezler ve kesin iptal (api rolünde de, sahip rolde de).
+  for (const set of [`guest_member_id = '${randomUUID()}'`, `guest_trip_id = '${otherTrip.trip}'`, `kind = 'user'`, `absolute_expires_at = now() + interval '1 day'`]) {
+    await assert.rejects(query(apiUrl, `UPDATE identity.session SET ${set} WHERE id = '${s1}'`), violates('session_immutable_ck'), set);
+  }
+  await assert.rejects(
+    query(migratorUrl, `UPDATE identity.session SET revoked_at = NULL, revoke_reason = NULL WHERE id = '${s1}'`),
+    violates('session_revoked_final_ck'),
+  );
+  // Üyelik etkinliği her istekte: çıkarılan misafirin oturumu geçersizleşir.
+  const active = (m: string) =>
+    query<{ ok: boolean }>(apiUrl, `SELECT trips.guest_member_is_active('${trip}', '${m}') AS ok`).then((r) => r[0]?.ok);
+  assert.equal(await active(guest), true);
+  assert.equal(await active(member), false, 'organizatör misafir değil');
+  await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${guest}'`);
+  assert.equal(await active(guest), false);
+  await query(migratorUrl, `DELETE FROM identity.session WHERE guest_trip_id = '${trip}'`);
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${otherTrip.trip}')`);
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

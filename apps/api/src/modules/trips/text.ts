@@ -11,7 +11,7 @@ const LINE_BREAKS = /[\u0009\u000A\u000D\u2028\u2029]/u;
 
 export type TextResult = { ok: true; value: string | null } | { ok: false; error: FieldError };
 
-interface TextRule {
+export interface TextRule {
   pointer: string;
   label: string;
   min: number;

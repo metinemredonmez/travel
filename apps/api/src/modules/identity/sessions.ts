@@ -1,10 +1,12 @@
 // Web oturumu (43-api §3 kimlik bilgisi matrisi; SES-01, SES-02, SES-04).
 // Token 256 bit; çerezde ham değer, veritabanında SHA-256. Boşta 7 gün (kayan), mutlak 30 gün.
 // Her istekte sunucu tarafında kontrol edilir: iptal, süre ve hesap durumu.
+// İki çerez birlikte gelirse geçerli kullanıcı oturumu kazanır; yoksa plana bağlı misafir oturumu denenir
+// (GRP-03; misafir oturumu üretimi guest-sessions.ts).
 import { Inject, Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { sql, type Transaction } from 'kysely';
-import { ANONYMOUS, type Principal, type PrincipalResolver, SESSION_COOKIE } from '../../platform/access.js';
+import { ANONYMOUS, GUEST_COOKIE, type Principal, type PrincipalResolver, SESSION_COOKIE } from '../../platform/access.js';
 import type { ApiConfig } from '../../platform/config.js';
 import { appendCookie, clearCookie, singleCookie } from '../../platform/cookies.js';
 import { CSRF_COOKIE, issueCsrfToken } from '../../platform/csrf.js';
@@ -31,6 +33,43 @@ export class Sessions implements PrincipalResolver {
   ) {}
 
   async resolve(req: Request): Promise<Principal> {
+    const user = await this.resolveUser(req);
+    return user.kind === 'user' ? user : this.resolveGuest(req);
+  }
+
+  /**
+   * Misafir oturumu (GRP-03 AC2): iptal edilmemiş, süresi geçmemiş ve üyelik hâlâ etkin (çıkarılmamış, plan
+   * silinmemiş). Üyelik her istekte denetlenir; çıkarılan misafirin çerezi bir sonraki istekte anonim sayılır.
+   * Boşta 30 gün (kayan), mutlak tavan oturum satırında (en çok 180 gün; veritabanı kısıtı).
+   */
+  async resolveGuest(req: Request): Promise<Principal> {
+    const token = singleCookie(req, GUEST_COOKIE);
+    if (token === undefined || !SESSION_TOKEN.test(token)) return ANONYMOUS;
+    const row = await this.db
+      .selectFrom('identity.session as s')
+      .select(['s.id', 's.guest_trip_id', 's.guest_member_id', 's.last_seen_at'])
+      .select(sql<boolean>`trips.guest_member_is_active(s.guest_trip_id, s.guest_member_id)`.as('active'))
+      .where('s.token_hash', '=', sessionTokenHash(token))
+      .where('s.kind', '=', 'guest')
+      .where('s.revoked_at', 'is', null)
+      .where('s.idle_expires_at', '>', sql<Date>`now()`)
+      .where('s.absolute_expires_at', '>', sql<Date>`now()`)
+      .executeTakeFirst();
+    if (!row?.active || row.guest_trip_id === null || row.guest_member_id === null) return ANONYMOUS;
+    if (Date.now() - row.last_seen_at.getTime() > TOUCH_INTERVAL_MS) {
+      await this.db
+        .updateTable('identity.session')
+        .set({
+          last_seen_at: sql<Date>`now()`,
+          idle_expires_at: sql<Date>`least(now() + interval '30 days', absolute_expires_at)`,
+        })
+        .where('id', '=', row.id)
+        .execute();
+    }
+    return { kind: 'guest', memberId: row.guest_member_id, tripId: row.guest_trip_id, sessionId: row.id };
+  }
+
+  private async resolveUser(req: Request): Promise<Principal> {
     const token = singleCookie(req, SESSION_COOKIE);
     if (token === undefined || !SESSION_TOKEN.test(token)) return ANONYMOUS;
     const row = await this.db
@@ -123,8 +162,9 @@ export class Sessions implements PrincipalResolver {
     return csrf;
   }
 
-  clearCookies(res: Response): void {
+  /** `keepCsrf`: tarayıcıda geçerli misafir oturumu kalıyorsa CSRF çerezi silinmez, ona bağlanarak yeniden yazılır. */
+  clearCookies(res: Response, keepCsrf = false): void {
     clearCookie(res, SESSION_COOKIE, { httpOnly: true, sameSite: 'Lax' });
-    clearCookie(res, CSRF_COOKIE, { httpOnly: false, sameSite: 'Strict' });
+    if (!keepCsrf) clearCookie(res, CSRF_COOKIE, { httpOnly: false, sameSite: 'Strict' });
   }
 }

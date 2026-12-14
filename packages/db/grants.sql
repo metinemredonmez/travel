@@ -158,12 +158,15 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 -- - oylama: okur, ekler; yalnız anonimlik ve sürüm güncellenir. Seçenek yalnız eklenir.
 -- - geçiş kaydı: yalnız eklenir.
 -- - davet: organizatörler okur (hash hariç), ekler ve iptal eder; önizleme RLS dışı dar fonksiyonla.
+-- - katılım: davet, sayaçlar ve üye satırı yalnız `trips.join_trip` ile (GRP-03); misafir oturumu üyeliğin etkinliğini
+--   `trips.guest_member_is_active` ile denetler.
 -- worker'ın bu dilimde trips erişimi yok (tamamlanma ve arşivleme işleri kendi dilimlerinde).
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
 GRANT USAGE ON SCHEMA trips TO app_api;
 GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trips.actor_manager_trip_ids(),
-  trips.invite_preview(bytea) TO app_api;
+  trips.invite_preview(bytea), trips.join_trip(bytea, uuid, text, text), trips.guest_member_is_active(uuid, uuid)
+  TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
 GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,
               created_by_user_id, active_member_count)
