@@ -1,0 +1,566 @@
+// Grup planı: oluşturma, listeleme, okuma, düzenleme, durum geçişi (GRP-01, GRP-C; PRD §6.1–6.3;
+// 43-openapi createTrip, listTrips, getTrip, updateTrip, transitionTrip).
+// - Kimlik, hız sınırı, CSRF, gövde şeması ve Idempotency-Key varlığı platform kapılarında.
+// - Karar sırası (43-api §5): üyelik (404) → rol (403) → durum (409 invalid-state) → sürüm (409 version-conflict)
+//   → alan ve iç içe kimlik hataları (422, birlikte) → yazma. Üye olmayan ve olmayan plan aynı 404 (AZ-04).
+// - İki bariyer (AZ-02): her sorgu aktör bağlamlı transaction'da; satır politikası yalnız aktörün planlarını
+//   gösterir, sorgu koşulu ayrıca aktörün etkin üyeliğini ister.
+// - Kontrol ve yazma aynı transaction'da, plan satırı kilitli (BUS-02). Durum yalnız durum ucunda değişir; PATCH
+//   gövdesinde durum alanı yoktur (BUS-01, API-02). Geçiş kuralı veritabanında da denetlenir.
+import { Inject, Injectable } from '@nestjs/common';
+import type { Schemas } from '@travel/contract';
+import { sql, type Transaction } from 'kysely';
+import type { Principal } from '../../platform/access.js';
+import { setActorContext, withActor } from '../../platform/actor-context.js';
+import { CursorCodec } from '../../platform/cursor.js';
+import type { Database, Db, TripRole, TripStatus } from '../../platform/database.js';
+import { Idempotency } from '../../platform/idempotency.js';
+import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
+import { DATABASE } from '../../platform/tokens.js';
+import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
+import { CatalogRadarReads } from '../catalog/index.js';
+import { AccountNames } from '../identity/index.js';
+import { type RadarPlanForTrip, RadarTripSources } from '../radar/index.js';
+import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, type GateResult, TRIP_STATUSES } from './policy.js';
+import { DESCRIPTION, normalizeText, REASON, TITLE } from './text.js';
+
+type Trip = Schemas['Trip'];
+type TripSummary = Schemas['TripSummary'];
+type Trx = Transaction<Database>;
+
+/** Hesapta görünen ad yoksa organizatör satırının adı (Varsayım; 43-api GRP-01 notu). */
+export const DEFAULT_ORGANIZER_NAME = 'Organizatör';
+const LIST_SCOPE = 'listTrips';
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+const STATUS_LIST = /^(draft|planning|decided|completed|archived|cancelled)(,(draft|planning|decided|completed|archived|cancelled)){0,5}$/;
+const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
+/** Kilitli okunan güncel hâl: yetki, durum, sürüm ve düzenlenebilir alanlar. */
+interface Current {
+  id: string;
+  status: TripStatus;
+  title: string;
+  description: string | null;
+  members_can_add_options: boolean;
+  anonymous_votes: boolean;
+  booking_owner_member_id: string | null;
+  version: number;
+}
+
+interface Me {
+  memberId: string;
+  role: TripRole;
+  rsvp: 'pending' | 'going' | 'maybe' | 'not_going';
+}
+
+interface Loaded {
+  trip: Current;
+  me: Me;
+}
+
+function fieldError(pointer: string, code: string, detail: string): FieldError {
+  return { pointer, code, detail };
+}
+
+function queryError(name: string, code: string, detail: string): FieldError {
+  return { pointer: `#/query/${name}`, code, detail };
+}
+
+function violates(err: unknown, constraint: string): boolean {
+  return typeof err === 'object' && err !== null && (err as { constraint?: unknown }).constraint === constraint;
+}
+
+function gateProblem(result: Exclude<GateResult, { ok: true }>): ProblemException {
+  return new ProblemException(
+    result.reason === 'forbidden'
+      ? Problems.forbidden()
+      : Problems.invalidState('Planın şu anki durumunda bu işlem yapılamaz.'),
+  );
+}
+
+export interface TripListQuery {
+  statuses: TripStatus[];
+  cursor: string | null;
+  limit: number;
+}
+
+/** listTrips sorgusu; hatalar alan bazında birlikte (43-api §6). */
+export function parseTripListQuery(raw: Record<string, unknown>): { query: TripListQuery; errors: FieldError[] } {
+  const errors: FieldError[] = [];
+  const single = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+  let statuses: TripStatus[] = [];
+  const rawStatus = single(raw.status);
+  if (rawStatus !== undefined) {
+    if (rawStatus.length < 1 || rawStatus.length > 80 || !STATUS_LIST.test(rawStatus)) {
+      errors.push(queryError('status', 'pattern', 'Durum filtresi virgülle ayrılmış plan durumlarından oluşur.'));
+    } else {
+      const set = new Set(rawStatus.split(','));
+      statuses = TRIP_STATUSES.filter((s) => set.has(s));
+    }
+  }
+  let cursor: string | null = null;
+  const rawCursor = single(raw.cursor);
+  if (rawCursor !== undefined) {
+    if (rawCursor.length < 1) errors.push(queryError('cursor', 'min_length', 'İmleç boş olamaz.'));
+    else if (rawCursor.length > 512) errors.push(queryError('cursor', 'max_length', 'İmleç en fazla 512 karakter olabilir.'));
+    else cursor = rawCursor;
+  }
+  let limit = DEFAULT_LIMIT;
+  const rawLimit = single(raw.limit);
+  if (rawLimit !== undefined) {
+    if (!/^[0-9]{1,4}$/.test(rawLimit)) errors.push(queryError('limit', 'type', 'Sayfa boyutu tam sayı olmalıdır.'));
+    else {
+      limit = Number(rawLimit);
+      if (limit < 1) errors.push(queryError('limit', 'min', 'Sayfa boyutu en az 1 olabilir.'));
+      else if (limit > MAX_LIMIT) errors.push(queryError('limit', 'max', 'Sayfa boyutu en fazla 100 olabilir.'));
+    }
+  }
+  return { query: { statuses, cursor, limit }, errors };
+}
+
+@Injectable()
+export class Trips {
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    private readonly idempotency: Idempotency,
+    private readonly cursors: CursorCodec,
+    private readonly names: AccountNames,
+    private readonly radar: RadarTripSources,
+    private readonly catalog: CatalogRadarReads,
+  ) {}
+
+  /**
+   * GRP-01. İsteyen organizatör olur ("geliyorum"). Radar planından açılışta plan ilk plan seçeneği, aramanın
+   * tarihleri ilk tarih seçeneği olur; Radar girdileri organizatörün kısıtına kopyalanır (AC1). Kullanıcının en
+   * çok 20 aktif planı olabilir (AC3; sayım veritabanı tetikleyicisinde, eşzamanlı istekte de).
+   */
+  async create(
+    principal: Principal,
+    input: Schemas['TripCreateInput'],
+    idempotencyKey: string,
+  ): Promise<{ trip: Trip; replayed: boolean }> {
+    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    const errors: FieldError[] = [];
+    const title = normalizeText(input.title, TITLE);
+    if (!title.ok) errors.push(title.error);
+    else if (title.value === null) errors.push(fieldError('/title', 'min_length', 'Plan adı en az 3 karakter olmalıdır.'));
+    const description = normalizeText(input.description, DESCRIPTION);
+    if (!description.ok) errors.push(description.error);
+    if (errors.length > 0 || !title.ok || title.value === null || !description.ok) {
+      throw new ProblemException(Problems.validationFailed(errors));
+    }
+    const titleValue = title.value;
+    const descriptionValue = description.value;
+    const displayName = (await this.names.displayName(principal.userId)) ?? DEFAULT_ORGANIZER_NAME;
+    const now = Date.now();
+
+    try {
+      const out = await this.idempotency.run(
+        {
+          actorKind: 'user',
+          actorId: principal.userId,
+          key: idempotencyKey,
+          method: 'POST',
+          routeTemplate: '/v1/trips',
+          pathParams: {},
+          body: input,
+        },
+        async (trx) => {
+          await setActorContext(trx, principal);
+          const tripId = uuidv7(now);
+          const memberId = uuidv7(now);
+          // Aktör henüz üye değil: politika yalnız bu yeni kimliğe ve organizatör satırına izin verir (41 §5.4).
+          await sql`SELECT set_config('app.creating_trip_id', ${tripId}, true)`.execute(trx);
+          let source: RadarPlanForTrip | null = null;
+          if (input.fromPlan) {
+            source = await this.radar.planForTrip(trx, principal, input.fromPlan.searchId, input.fromPlan.planId, now);
+            if (source === null) {
+              throw new ProblemException(
+                Problems.validationFailed([
+                  fieldError('/fromPlan', 'reference_not_found', 'Radar planı bulunamadı ya da artık kullanılamıyor.'),
+                ]),
+              );
+            }
+          }
+          const anonymous = input.settings?.anonymousVotes ?? false;
+          // Satırlar geri okunmadan yazılır: plan, üyelik eklenene kadar okuma politikasına girmez.
+          await trx
+            .insertInto('trips.trip')
+            .values({
+              id: tripId,
+              title: titleValue,
+              description: descriptionValue,
+              members_can_add_options: input.settings?.membersCanAddOptions ?? false,
+              anonymous_votes: anonymous,
+              region_hint_id: source?.regionId ?? null,
+              date_window: source ? `[${source.window.startDate},${source.window.endDate}]` : null,
+              created_by_user_id: principal.userId,
+              active_member_count: 1,
+            })
+            .execute();
+          await trx
+            .insertInto('trips.trip_member')
+            .values({
+              id: memberId,
+              trip_id: tripId,
+              user_id: principal.userId,
+              display_name: displayName,
+              role: 'organizer',
+              rsvp: 'going',
+              pets_count: source?.pets.count ?? 0,
+              pets_size: source && source.pets.count > 0 ? source.pets.size : null,
+            })
+            .execute();
+          if (source) await this.seedFromPlan(trx, tripId, memberId, anonymous, source, now);
+          const trip = await this.view(trx, tripId, { memberId, role: 'organizer', rsvp: 'going' });
+          return { status: 201, body: trip, location: `/v1/trips/${tripId}`, resourceType: 'trip', resourceId: tripId };
+        },
+      );
+      return { trip: out.body as Trip, replayed: out.replayed };
+    } catch (err) {
+      if (violates(err, 'trip_active_limit_ck')) {
+        throw new ProblemException(
+          Problems.resourceLimitReached(
+            'active_trips',
+            `En çok ${ACTIVE_TRIP_LIMIT} aktif planınız olabilir. Yeni plan için eski bir planı tamamlayın ya da iptal edin.`,
+          ),
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Radar planından açılışın ilk seçenekleri ve organizatör kısıtı (GRP-01 AC1; 31 Y-06). */
+  private async seedFromPlan(
+    trx: Trx,
+    tripId: string,
+    memberId: string,
+    anonymous: boolean,
+    source: RadarPlanForTrip,
+    now: number,
+  ): Promise<void> {
+    await trx
+      .insertInto('trips.member_constraint')
+      .values({
+        member_id: memberId,
+        trip_id: tripId,
+        origin_cell_id: source.origin?.cellStored ?? null,
+        district_id: source.origin?.districtId ?? null,
+        district_name: source.origin?.districtName ?? null,
+        max_drive_minutes: source.maxDriveMinutes,
+        budget_pp_max_kurus: source.budget?.perPersonMaxKurus ?? null,
+        budget_mode: source.budget?.mode ?? null,
+        required_tags: source.requiredTags,
+        preferred_tags: source.preferredTags,
+      })
+      .execute();
+    const datePollId = uuidv7(now);
+    const planPollId = uuidv7(now);
+    await trx
+      .insertInto('trips.poll')
+      .values([
+        { id: datePollId, trip_id: tripId, type: 'date', anonymous, created_by_member_id: memberId },
+        { id: planPollId, trip_id: tripId, type: 'plan', anonymous, created_by_member_id: memberId },
+      ])
+      .execute();
+    await trx
+      .insertInto('trips.poll_option')
+      .values([
+        {
+          poll_id: datePollId,
+          trip_id: tripId,
+          poll_type: 'date',
+          start_date: source.window.startDate,
+          end_date: source.window.endDate,
+          place_id: null,
+          plan_snapshot: null,
+          snapshot_taken_at: null,
+          source_plan_suggestion_id: null,
+          added_by_member_id: memberId,
+        },
+        {
+          poll_id: planPollId,
+          trip_id: tripId,
+          poll_type: 'plan',
+          start_date: null,
+          end_date: null,
+          place_id: source.placeId,
+          plan_snapshot: JSON.stringify(source.snapshot),
+          snapshot_taken_at: new Date(now),
+          source_plan_suggestion_id: source.planId,
+          added_by_member_id: memberId,
+        },
+      ])
+      .execute();
+  }
+
+  /** Planlarım: aktörün etkin üyesi olduğu, silinmemiş planlar; son güncellenen önce (imleçli). */
+  async list(principal: Principal, raw: Record<string, unknown>): Promise<{ items: TripSummary[]; page: Schemas['PageInfo'] }> {
+    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    const { query, errors } = parseTripListQuery(raw);
+    if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
+    // İmleç kullanıcıya ve filtreye bağlı: başka kullanıcının ya da başka filtrenin imleci geçmez.
+    const binding = JSON.stringify([principal.userId, query.statuses]);
+    let after: [string, string] | null = null;
+    if (query.cursor !== null) {
+      const keys = this.cursors.decode(LIST_SCOPE, binding, query.cursor);
+      const [time, id] = keys ?? [];
+      if (keys?.length !== 2 || typeof time !== 'string' || !CURSOR_TIME.test(time) || typeof id !== 'string' || !UUID_V7_PATTERN.test(id)) {
+        throw new ProblemException(
+          Problems.validationFailed([
+            queryError('cursor', 'invariant', 'İmleç geçersiz ya da başka bir sorguya ait; ilk sayfadan başlayın.'),
+          ]),
+        );
+      }
+      after = [time, id];
+    }
+    const userId = principal.userId;
+    const rows = await withActor(this.db, principal, (trx) =>
+      trx
+        .selectFrom('trips.trip as t')
+        .innerJoin('trips.trip_member as m', 'm.trip_id', 't.id')
+        .select([
+          't.id',
+          't.title',
+          't.status',
+          't.updated_at',
+          'm.role',
+          sql<string | null>`lower(t.date_window)::text`.as('window_start'),
+          sql<string | null>`(upper(t.date_window) - 1)::text`.as('window_end'),
+          sql<string>`to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as('cursor_time'),
+        ])
+        .where('m.user_id', '=', userId)
+        .where('m.removed_at', 'is', null)
+        .where('t.deleted_at', 'is', null)
+        .$if(query.statuses.length > 0, (qb) => qb.where('t.status', 'in', query.statuses))
+        .$if(after !== null, (qb) =>
+          qb.where(
+            sql<boolean>`(t.updated_at, t.id) < (${(after as [string, string])[0]}::timestamptz, ${(after as [string, string])[1]}::uuid)`,
+          ),
+        )
+        .orderBy('t.updated_at', 'desc')
+        .orderBy('t.id', 'desc')
+        .limit(query.limit + 1)
+        .execute(),
+    );
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    const nextCursor =
+      rows.length > query.limit && last !== undefined ? this.cursors.encode(LIST_SCOPE, binding, [last.cursor_time, last.id]) : null;
+    return {
+      items: page.map((r) => ({
+        id: r.id,
+        title: r.title,
+        status: r.status,
+        role: r.role,
+        dateRange: r.window_start !== null && r.window_end !== null ? { start: r.window_start, end: r.window_end } : null,
+        updatedAt: r.updated_at.toISOString(),
+      })),
+      page: { nextCursor, limit: query.limit },
+    };
+  }
+
+  async get(principal: Principal, tripId: string): Promise<Trip> {
+    return this.inTrip(principal, tripId, false, async (trx, loaded) => {
+      const gate = checkGate('getTrip', loaded.me.role, loaded.trip.status);
+      if (!gate.ok) throw gateProblem(gate);
+      return this.view(trx, tripId, loaded.me);
+    });
+  }
+
+  /** Ad, açıklama, ayarlar, rezervasyon sorumlusu (GRP-01, GRP-08 AC2). Değişiklik yoksa sürüm artmaz. */
+  async update(principal: Principal, tripId: string, patch: Schemas['TripPatch']): Promise<Trip> {
+    return this.inTrip(principal, tripId, true, async (trx, { trip, me }) => {
+      const gate = checkGate('updateTrip', me.role, trip.status);
+      if (!gate.ok) throw gateProblem(gate);
+      if (patch.version !== trip.version) {
+        throw new ProblemException(Problems.versionConflict(trip.version, await this.view(trx, tripId, me)));
+      }
+      const errors: FieldError[] = [];
+      const changes: {
+        title?: string;
+        description?: string | null;
+        members_can_add_options?: boolean;
+        anonymous_votes?: boolean;
+        booking_owner_member_id?: string | null;
+      } = {};
+      if (patch.title !== undefined) {
+        const t = normalizeText(patch.title, TITLE);
+        if (!t.ok) errors.push(t.error);
+        else if (t.value === null) errors.push(fieldError('/title', 'min_length', 'Plan adı en az 3 karakter olmalıdır.'));
+        else if (t.value !== trip.title) changes.title = t.value;
+      }
+      if (patch.description !== undefined) {
+        const d = normalizeText(patch.description, DESCRIPTION);
+        if (!d.ok) errors.push(d.error);
+        else if (d.value !== trip.description) changes.description = d.value;
+      }
+      const settings = patch.settings;
+      if (settings?.membersCanAddOptions !== undefined && settings.membersCanAddOptions !== trip.members_can_add_options) {
+        changes.members_can_add_options = settings.membersCanAddOptions;
+      }
+      if (settings?.anonymousVotes !== undefined && settings.anonymousVotes !== trip.anonymous_votes) {
+        // Anonimlik açıldıktan sonra kapanmaz (GRP-06 AC5): verilmiş oyların kimliği sonradan açılamaz.
+        if (!settings.anonymousVotes) {
+          errors.push(fieldError('/settings/anonymousVotes', 'invariant', 'Anonim oylama açıldıktan sonra kapatılamaz.'));
+        } else changes.anonymous_votes = true;
+      }
+      if (patch.bookingOwnerMemberId !== undefined && patch.bookingOwnerMemberId !== trip.booking_owner_member_id) {
+        const ownerId = patch.bookingOwnerMemberId;
+        if (ownerId !== null && !(await this.isActiveMember(trx, tripId, ownerId))) {
+          errors.push(fieldError('/bookingOwnerMemberId', 'reference_not_found', 'Üye bu planda bulunamadı.'));
+        } else changes.booking_owner_member_id = ownerId;
+      }
+      if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
+      if (Object.keys(changes).length === 0) return this.view(trx, tripId, me);
+      await trx
+        .updateTable('trips.trip')
+        .set({ ...changes, version: sql<number>`version + 1` })
+        .where('id', '=', tripId)
+        .execute();
+      if (changes.anonymous_votes === true) {
+        await trx
+          .updateTable('trips.poll')
+          .set({ anonymous: true, version: sql<number>`version + 1` })
+          .where('trip_id', '=', tripId)
+          .where('status', '=', 'open')
+          .where('anonymous', '=', false)
+          .execute();
+      }
+      return this.view(trx, tripId, me);
+    });
+  }
+
+  /** Durum geçişi (PRD §6.3, BUS-01). Geçiş kaydı aynı transaction'da yazılır. */
+  async transition(principal: Principal, tripId: string, input: Schemas['TripTransitionInput']): Promise<Trip> {
+    return this.inTrip(principal, tripId, true, async (trx, { trip, me }) => {
+      const gate = checkGate('transitionTrip', me.role, trip.status);
+      if (!gate.ok) throw gateProblem(gate);
+      const found = findTransition(me.role, trip.status, input.to);
+      if (!found.ok && found.reason === 'forbidden') throw new ProblemException(Problems.forbidden());
+      if (!found.ok) throw new ProblemException(Problems.invalidState('Plan bu duruma geçemez.'));
+      if (input.version !== trip.version) {
+        throw new ProblemException(Problems.versionConflict(trip.version, await this.view(trx, tripId, me)));
+      }
+      const reason = normalizeText(input.reason, REASON);
+      if (!reason.ok) throw new ProblemException(Problems.validationFailed([reason.error]));
+      if (found.rule.reasonRequired && reason.value === null) {
+        throw new ProblemException(
+          Problems.validationFailed([fieldError('/reason', 'required', 'Kararı yeniden açmak için gerekçe yazın.')]),
+        );
+      }
+      await trx
+        .updateTable('trips.trip')
+        .set({
+          status: input.to,
+          version: sql<number>`version + 1`,
+          ...(input.to === 'cancelled' ? { cancel_reason: reason.value } : {}),
+        })
+        .where('id', '=', tripId)
+        .execute();
+      await trx
+        .insertInto('trips.trip_status_transition')
+        .values({
+          trip_id: tripId,
+          from_status: trip.status,
+          to_status: input.to,
+          actor_kind: 'member',
+          actor_member_id: me.memberId,
+          reason: reason.value,
+        })
+        .execute();
+      return this.view(trx, tripId, me);
+    });
+  }
+
+  /**
+   * Plan kapsamlı iş: kimlik biçimi ve etkin üyelik yoksa 404 (AZ-04). `lock`: plan satırı işin sonuna kadar
+   * kilitli; eşzamanlı iki yazmadan ikincisi güncel sürümü görür.
+   */
+  private async inTrip<T>(principal: Principal, tripId: string, lock: boolean, work: (trx: Trx, loaded: Loaded) => Promise<T>): Promise<T> {
+    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    if (!UUID_V7_PATTERN.test(tripId)) throw new ProblemException(Problems.notFound());
+    const userId = principal.userId;
+    return withActor(this.db, principal, async (trx) => {
+      if (lock) await sql`SELECT 1 FROM trips.trip WHERE id = ${tripId} FOR UPDATE`.execute(trx);
+      const row = await trx
+        .selectFrom('trips.trip as t')
+        .innerJoin('trips.trip_member as m', 'm.trip_id', 't.id')
+        .select(['t.id', 't.status', 't.title', 't.description', 't.members_can_add_options', 't.anonymous_votes'])
+        .select(['t.booking_owner_member_id', 't.version', 'm.id as member_id', 'm.role', 'm.rsvp'])
+        .where('t.id', '=', tripId)
+        .where('t.deleted_at', 'is', null)
+        .where('m.user_id', '=', userId)
+        .where('m.removed_at', 'is', null)
+        .executeTakeFirst();
+      if (!row) throw new ProblemException(Problems.notFound());
+      const { member_id: memberId, role, rsvp, ...trip } = row;
+      return work(trx, { trip, me: { memberId, role, rsvp } });
+    });
+  }
+
+  private async isActiveMember(trx: Trx, tripId: string, memberId: string): Promise<boolean> {
+    if (!UUID_V7_PATTERN.test(memberId)) return false;
+    const row = await trx
+      .selectFrom('trips.trip_member')
+      .select('id')
+      .where('trip_id', '=', tripId)
+      .where('id', '=', memberId)
+      .where('removed_at', 'is', null)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
+  /** Yanıt modeli (43-openapi Trip). Üye, kendi üyeliğini ve RSVP sayılarını görür; bütçe ve konum yok (API-02). */
+  private async view(trx: Trx, tripId: string, me: Me): Promise<Trip> {
+    const trip = await trx
+      .selectFrom('trips.trip')
+      .select([
+        'id',
+        'title',
+        'description',
+        'status',
+        'members_can_add_options',
+        'anonymous_votes',
+        'region_hint_id',
+        'current_decision_id',
+        'booking_owner_member_id',
+        'created_at',
+        'updated_at',
+        'version',
+        sql<string | null>`lower(date_window)::text`.as('window_start'),
+        sql<string | null>`(upper(date_window) - 1)::text`.as('window_end'),
+      ])
+      .where('id', '=', tripId)
+      .executeTakeFirstOrThrow();
+    const counts = await trx
+      .selectFrom('trips.trip_member')
+      .select(['rsvp', sql<string>`count(*)::text`.as('n')])
+      .where('trip_id', '=', tripId)
+      .where('removed_at', 'is', null)
+      .groupBy('rsvp')
+      .execute();
+    const count = (rsvp: string): number => Number(counts.find((c) => c.rsvp === rsvp)?.n ?? 0);
+    const region = trip.region_hint_id === null ? undefined : (await this.catalog.publishedRegions([trip.region_hint_id]))[0];
+    return {
+      id: trip.id,
+      title: trip.title,
+      description: trip.description,
+      status: trip.status,
+      settings: { membersCanAddOptions: trip.members_can_add_options, anonymousVotes: trip.anonymous_votes },
+      regionName: region?.name ?? null,
+      // Karar (GRP-08) gelene kadar tarih aralığı organizatörün ön aralığıdır (Radar aramasının günleri).
+      dateRange: trip.window_start !== null && trip.window_end !== null ? { start: trip.window_start, end: trip.window_end } : null,
+      currentDecisionId: trip.current_decision_id,
+      bookingOwnerMemberId: trip.booking_owner_member_id,
+      me,
+      rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
+      // Karardaki tesisin yayından kalkması karar tablosuyla (GRP-08 AC3) gelir.
+      placeNoLongerListed: false,
+      createdAt: trip.created_at.toISOString(),
+      updatedAt: trip.updated_at.toISOString(),
+      version: trip.version,
+    };
+  }
+}

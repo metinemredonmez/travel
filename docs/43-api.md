@@ -915,7 +915,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Nasıl rezerve edilir (AC1):** Bağlantılar her okumada yayındaki kayıtlardan yeniden kurulur. Yayından kalkan bağlantı ya da tesis görünmez; yayından kalkan tesise `place_no_longer_listed` uyarısı eklenir. Token `plan_detail` yüzeyiyle imzalanır, tıklama bu yüzeyle kaydedilir (OUT-02). Her plan bağlantısı artık `placeId` taşır: istemci bağlantıyı konaklama ya da aktivite bileşeninin yanında gösterir. Bu alan spec'e isteğe bağlı olarak eklendi; tesis sayfası bağlantılarında yok. WhatsApp hazır mesajı yalnız sorgudaki giriş günü, gece, kişi ve evcil hayvan bilgisini taşır (PLC-03 AC2).
 - **Beyan (AC2):** `disclaimer` kayıttaki metin değil, güncel sabittir: avukat onayıyla metin değişirse eski aramalarda da yeni metin görünür **[HUKUK-UZMAN]** (PRD §14 yayın kapısı 2).
 - **Fiyatın yaşı (PLC-02 AC2):** Saklanan plan okuma anına göre yaşlandırılır. Kalemin gözlem tarihi 45 günü geçtiyse kalem "güncel olmayabilir" olur. 90 günü geçtiyse kalemin tutarı, konaklamada ünite tutarları ve kart aralığı kalkar; toplam ve kişi başı tutar, plan kurulurken kullanılan kuralla kalan kalemlerden yeniden hesaplanır (konaklama tutarı yoksa toplam yok). Fiyat uyarısı her okumada güncel gün sayısıyla yazılır. Arama okuması da aynı kuralı uygular; liste ile ayrıntı çelişmez.
-- **"Grupla planla" (AC3):** `POST /v1/trips` ile gelir (GRP-01, sıradaki dilimler); bu uç planı ve kimliğini verir.
+- **"Grupla planla" (AC3):** `POST /v1/trips` ile gelir (`fromPlan`; GRP-01, aşağıdaki not); bu uç planı ve kimliğini verir.
 - Testler: `apps/api/test/radar-plan-detail.int.test.ts` (4), `apps/api/test/unit/radar-plan-age.unit.test.ts` (6).
 
 **Varsayım (PLC-05):**
@@ -927,6 +927,32 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Saatlik havanın istemci tarafından ayrı uçtan alınması iki istek demek. Ölçülürse ayrıntı yanıtına saatlik özet eklenmeli mi?
 - Yayından kalkan yakındaki aktivite tesisi için ayrı uyarı yok; yalnız bağlantısı kaybolur. Ana tesis dışında da uyarı gerekli mi?
+
+**Uygulama notu (14.12.2026, GRP-C + GRP-01):** Grup planının ilk beş ucu uygulandı: `createTrip`, `listTrips`, `getTrip`, `updateTrip`, `transitionTrip`. Kod: `apps/api/src/modules/trips/` (`policy.ts`, `text.ts`, `trips.ts`, `trips.controller.ts`), Radar kaynağı `apps/api/src/modules/radar/trip-source.ts`, görünen ad `apps/api/src/modules/identity/account-names.ts`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı (P3: grup planı ve davet linki; Mindtrip, Partiful); yeni kıyas gerekmedi. Sahibin başka bir projesindeki izin matrisi deseni (varsayılan ret, rol veritabanından) örnek alındı; kod alınmadı.
+
+- **Merkezi politika (AZ-01):** `policy.ts` PRD §6.2 tablosunun kod karşılığıdır: 17 eylem, her biri izinli ve koşullu rollerle. Spec'teki 50 plan ucunun her biri bir ya da birkaç eyleme bağlanır. Uçta rol ve durum kapısı spec'in `x-trip-roles` ve `x-trip-states` uzantılarından okunur; üretici (`packages/contract/scripts/gen-operations.ts`) bu değerleri kapalı listelerle doğrulayıp `clientOperations` meta verisine yazar. Tanımsız rol ya da durum geçmez; kapısı olmayan bir operasyon için kapı istemek hata verir (varsayılan ret). Birim testi PRD'deki tabloyu Markdown'dan okuyup koddaki matrisle, spec'teki her ucun rollerini PRD eylemlerinin birleşimiyle karşılaştırır. Üçünden biri değişip diğerleri değişmezse test düşer.
+- **Karar sırası:** üyelik (404) → rol (403 `forbidden`) → durum (409 `invalid-state`) → sürüm (409 `version-conflict`) → alan kuralları (422, hatalar birlikte) → yazma. Olmayan plan, biçimsiz kimlik, üye olmayan ve ayrılan üye aynı 404'ü alır (AZ-04). §4'teki sıradan tek fark: gövdenin kapalı şeması ve tipleri üyelikten önce, bütün isteklerde doğrulanır. Bu yanıt planın varlığına bağlı olmadığı için bilgi sızdırmaz.
+- **Sürüm (BUS-02):** `PATCH` ve durum ucu `version` ister. Plan satırı `FOR UPDATE` ile kilitlenir, sürüm karşılaştırılır. Uyuşmazsa 409 `version-conflict` döner; uzantılarda `currentVersion` ve isteyenin gözünden güncel `Trip` (`current`) vardır. Eşzamanlı iki istekten biri 200, diğeri 409 alır; kaybeden geçiş kayıt bırakmaz. Değişiklik yoksa sürüm artmaz, 200 döner.
+- **Durum (BUS-01):** Durum `PATCH` ile değişmez (`/status unknown_field`). `POST …/status` hedefi `planning`, `archived` ya da `cancelled` alır. Önce rol bakılır: geçiş çifti tabloda varsa ve rol yetmiyorsa 403, çift tabloda yoksa 409. Kural tablosu: `draft → planning` organizatör; `decided → planning` organizatör ya da ortak organizatör ve gerekçe zorunlu (422 `/reason required`); `completed → archived` ve iptal yalnız organizatör. `planning → decided` karar ucunda (GRP-08), `decided → completed` sistemde. Geçiş kaydı aynı işlemde yazılır. Veritabanındaki tetikleyici aynı çiftleri kabul eder.
+- **Metin (WEB-01, PRS-01):** Başlık ve açıklama NFC'ye getirilir ve kırpılır; satır sonu LF olur. Kontrol karakterleri ve yön değiştiren karakterler `format` hatası alır. Başlıkta satır sonu olmaz. Uzunluk kod noktasıyla sayılır. HTML kaçışlanmaz, olduğu gibi saklanır; istemci düz metin çizer. Veritabanı kısıtları aynı kuralların ikinci bariyeridir.
+- **Oluşturma (GRP-01):** `Idempotency-Key` zorunlu. Aynı anahtar ve aynı gövde aynı yanıtı döner (`Idempotent-Replayed: true`); farklı gövde 422 `idempotency-key-reused`. İsteyen organizatör olur, RSVP'si `going`. Görünen ad hesaptaki addır; yoksa "Organizatör". Sınır aşılırsa 409 `resource-limit-reached`, `limit: active_trips`; eşzamanlı isteklerde de aşılmaz.
+- **Radar planından (`fromPlan`, GRP-01 AC1):** Arama Radar okumasıyla aynı kuralla görünür: anonim arama herkese, kullanıcı araması yalnız sahibine. Başkasının araması, olmayan arama ya da plan ve yayından kalkmış tesis aynı 422'yi alır (`/fromPlan reference_not_found`); yarım plan kalmaz. Plan, aramanın tarih penceresi ve bölgesiyle açılır. Tarih ve plan oylaması açılır; ilk seçenekler aramanın penceresi ve plan anlık görüntüsüdür (`PlanSnapshot`, fiyatlar okuma anına göre yaşlandırılmış). Organizatörün kısıtları aramadan kopyalanır (41 §3.6 notu). Anonim aramanın çıkış noktası kopyalanmaz.
+- **Liste:** Yalnız etkin üyelikler; son güncellenen önce, eşitlikte kimlik. `status` virgüllü liste alır. İmleç kullanıcıya ve filtreye bağlıdır (HMAC); başka kullanıcı ya da başka filtreyle 422 `#/query/cursor invariant`. Sayfa varsayılanı 20, en çok 100.
+- **Yanıt:** Bütün uçlarda `Cache-Control: private, no-store`. `me` isteyenin üyeliğidir; `rsvpCounts` etkin üyelerden sayılır. `dateRange` karar gelene kadar plan penceresidir. `placeNoLongerListed` bu dilimde hep `false` (karar GRP-08 ile gelecek). Anonim oylama açılınca açık oylamalar da anonim olur; kapatma denemesi 422 `/settings/anonymousVotes invariant`. `bookingOwnerMemberId` planın etkin üyesi olmalı (422 `reference_not_found`).
+- **İkinci bariyer (AZ-02):** Satır düzeyi güvenlik üyelikten; oluşturma yalnız `app.creating_trip_id` bağlamında, isteyen adına ve organizatör rolüyle (41 §5.3 notu).
+- Testler: `apps/api/test/trips.int.test.ts` (10), `apps/api/test/unit/trip-policy.unit.test.ts` (7), `packages/db/test/migrations.int.test.ts` (3 grup planı testi ve yetki envanteri).
+
+**Varsayım (GRP-01):**
+
+- 20 aktif plan sınırı yalnız kullanıcının organizatörü olduğu planları sayar (`draft`, `planning`, `decided`). Üyelik sayılmaz.
+- Liste varsayılanı bütün durumları döner (arşiv ve iptal dahil); istemci `status` ile süzer.
+- Bildirim olayları (outbox) bu dilimde yazılmıyor; bildirim dilimiyle gelecek.
+
+**Açık soru (GRP-01):**
+
+- Yayından kalkmış tesisin planından "Grupla planla" denince hata mı (şimdiki davranış: 422), yoksa seçeneksiz boş plan mı açılmalı?
+- Hesapta görünen ad yokken plan oluşturma isteği ad da istemeli mi? Spec'te alan yok; şimdi "Organizatör" yazılıyor; üye adını üye düzenleme ucuyla (`updateMember`, sonraki dilim) değiştirebilecek.
+- Liste varsayılanında arşiv ve iptal edilmiş planlar gizlenmeli mi?
 
 ### Açık soru
 

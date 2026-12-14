@@ -106,7 +106,7 @@ function planRow(searchId: string, p: EnginePlan) {
   };
 }
 
-interface PlanRow {
+export interface PlanRow {
   id: string;
   rank: number;
   place_id: string;
@@ -123,7 +123,7 @@ const NO_LONGER_LISTED: Schemas['Warning'] = {
   message: 'Bu tesis artık listelenmiyor.',
 };
 
-function fromRow(r: PlanRow, listed: boolean): Plan {
+export function fromRow(r: PlanRow, listed: boolean): Plan {
   const body = r.plan as StoredPlanBody;
   return {
     id: r.id,

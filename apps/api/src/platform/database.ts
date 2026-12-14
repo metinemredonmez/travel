@@ -512,7 +512,98 @@ export interface Database {
     plan: Jsonb;
     created_at: Generated<Date>;
   };
+  /** Grup planı (GRP-C, GRP-01). Satır kapsamı RLS'te (0014); zaman damgaları tetikleyicide. */
+  'trips.trip': {
+    id: string;
+    title: string;
+    description: string | null;
+    status: Generated<TripStatus>;
+    members_can_add_options: boolean;
+    anonymous_votes: boolean;
+    region_hint_id: string | null;
+    /** daterange metni, ör. `[2027-05-15,2027-05-17)`. */
+    date_window: string | null;
+    current_decision_id: string | null;
+    booking_owner_member_id: string | null;
+    created_by_user_id: string | null;
+    active_member_count: number;
+    max_members: Generated<number>;
+    co_organizer_count: Generated<number>;
+    decided_at: Generated<Date | null>;
+    completed_at: Generated<Date | null>;
+    archived_at: Generated<Date | null>;
+    cancelled_at: Generated<Date | null>;
+    cancel_reason: string | null;
+    deleted_at: Generated<Date | null>;
+    purge_after: Generated<Date | null>;
+    created_at: Generated<Date>;
+    updated_at: Generated<Date>;
+    version: Generated<number>;
+  };
+  'trips.trip_member': {
+    id: string;
+    trip_id: string;
+    user_id: string | null;
+    display_name: string;
+    role: TripRole;
+    rsvp: 'pending' | 'going' | 'maybe' | 'not_going';
+    pets_count: Generated<number>;
+    pets_size: Generated<'small' | 'medium' | 'large' | null>;
+    car_seats: Generated<number | null>;
+    joined_at: Generated<Date>;
+    removed_at: Generated<Date | null>;
+    removal_kind: Generated<string | null>;
+    created_at: Generated<Date>;
+    updated_at: Generated<Date>;
+    version: Generated<number>;
+  };
+  'trips.member_constraint': {
+    member_id: string;
+    trip_id: string;
+    /** int8: ondalık metin. */
+    origin_cell_id: string | null;
+    district_id: string | null;
+    district_name: string | null;
+    max_drive_minutes: number | null;
+    /** int8: ondalık metin. */
+    budget_pp_max_kurus: string | null;
+    budget_mode: 'strict' | 'flexible' | null;
+    required_tags: string[];
+    preferred_tags: string[];
+  };
+  'trips.trip_status_transition': {
+    trip_id: string;
+    from_status: TripStatus;
+    to_status: TripStatus;
+    actor_kind: 'member' | 'system';
+    actor_member_id: string | null;
+    reason: string | null;
+  };
+  'trips.poll': {
+    id: string;
+    trip_id: string;
+    type: 'date' | 'plan';
+    status: Generated<'open' | 'closed'>;
+    anonymous: boolean;
+    created_by_member_id: string;
+    version: Generated<number>;
+  };
+  'trips.poll_option': {
+    poll_id: string;
+    trip_id: string;
+    poll_type: 'date' | 'plan';
+    start_date: string | null;
+    end_date: string | null;
+    place_id: string | null;
+    plan_snapshot: Jsonb;
+    snapshot_taken_at: Date | null;
+    source_plan_suggestion_id: string | null;
+    added_by_member_id: string;
+  };
 }
+
+export type TripStatus = 'draft' | 'planning' | 'decided' | 'completed' | 'archived' | 'cancelled';
+export type TripRole = 'organizer' | 'co_organizer' | 'member' | 'guest';
 
 export type Db = Kysely<Database>;
 

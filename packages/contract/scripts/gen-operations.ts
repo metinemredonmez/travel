@@ -1,5 +1,5 @@
-// Spec'teki operasyon uzantılarını (x-rate-limit-class, x-idempotency, x-identity) ve istek gövdesi
-// şemalarını çalışma zamanı tablolarına çevirir. Kaynak tek: docs/43-openapi*.yaml. Uygulama hız sınıfını,
+// Spec'teki operasyon uzantılarını (x-rate-limit-class, x-idempotency, x-identity, x-trip-roles, x-trip-states) ve
+// istek gövdesi şemalarını çalışma zamanı tablolarına çevirir. Kaynak tek: docs/43-openapi*.yaml. Uygulama hız sınıfını,
 // idempotency zorunluluğunu, kimlik gereksinimini ve gövde doğrulamasını buradan okur; kodda elle tekrar
 // yazılmaz (43-api §2, §3, §6, §7).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -25,10 +25,23 @@ const IDENTITY: Record<string, string> = {
   'SSO öncesi (girişim çerezi)': 'admin-pre-sso',
 };
 const ADMIN_IDENTITIES = new Set(['admin', 'admin-pre-sso']);
+// Grup planı yetki uzantıları (43-api §5, PRD §6.2–6.3). Bilinmeyen rol ya da durum üretimi durdurur.
+const TRIP_ROLES = ['organizer', 'co_organizer', 'member', 'guest'];
+const TRIP_STATES = ['draft', 'planning', 'decided', 'completed', 'archived', 'cancelled'];
 
-function collect(file: string, audience: 'client' | 'admin'): Record<string, Record<string, string | undefined>> {
+function closedList(id: string, key: string, value: unknown, allowed: string[]): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) throw new Error(`${id}: ${key} boş olmayan liste olmalı`);
+  for (const v of value) {
+    if (typeof v !== 'string' || !allowed.includes(v)) throw new Error(`${id}: ${key} tanımsız değer: ${String(v)}`);
+  }
+  if (new Set(value).size !== value.length) throw new Error(`${id}: ${key} yinelenen değer içeriyor`);
+  return value as string[];
+}
+
+function collect(file: string, audience: 'client' | 'admin'): Record<string, Record<string, unknown>> {
   const spec = parse(readFileSync(file, 'utf8')) as Spec;
-  const out: Record<string, Record<string, string | undefined>> = {};
+  const out: Record<string, Record<string, unknown>> = {};
   for (const [path, item] of Object.entries(spec.paths)) {
     for (const m of METHODS) {
       const op = item[m];
@@ -51,6 +64,8 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
         rateLimitClassAnonymous: str('x-rate-limit-class-anonymous'),
         idempotency,
         identity,
+        tripRoles: closedList(id, 'x-trip-roles', op['x-trip-roles'], TRIP_ROLES),
+        tripStates: closedList(id, 'x-trip-states', op['x-trip-states'], TRIP_STATES),
       };
     }
   }
@@ -115,12 +130,19 @@ const types = `export type OperationIdentity =
   | 'admin'
   | 'admin-pre-sso';
 
+export type TripRoleName = 'organizer' | 'co_organizer' | 'member' | 'guest';
+export type TripStateName = 'draft' | 'planning' | 'decided' | 'completed' | 'archived' | 'cancelled';
+
 export interface OperationMeta {
   readonly operationId: string | undefined;
   readonly rateLimitClass: string;
   readonly rateLimitClassAnonymous?: string | undefined;
   readonly idempotency: 'required' | 'optional' | 'none';
   readonly identity: OperationIdentity;
+  /** Plan rolü kapısı (x-trip-roles); yalnız plan kapsamlı uçlarda. */
+  readonly tripRoles?: readonly TripRoleName[];
+  /** Plan durumu kapısı (x-trip-states). */
+  readonly tripStates?: readonly TripStateName[];
 }\n`;
 
 writeFileSync(

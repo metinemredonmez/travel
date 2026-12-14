@@ -1873,6 +1873,21 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 
 #### 3.6 `trips`
 
+- **Uygulandı (GRP-C + GRP-01, migration 0014, 14.12.2026):** Bu dilimde altı tablo kuruldu: `trip`, `trip_member`, `member_constraint`, `trip_status_transition`, `poll`, `poll_option`. Diğerleri (`trip_invite`, `member_merge_request`, `vote`, `trip_decision`, maliyet, program, liste) kendi dilimlerinde gelecek. Tanımdan sapmalar ve eklemeler:
+  - **Anonim oylama plan sütunu:** `trip.anonymous_votes` eklendi (`Trip.settings.anonymousVotes`). Plan ayarı açılınca açık oylamalar da anonim olur; yeni oylama ayarı plandan alır. Plan ve oylama düzeyinde anonimlik yalnız açılır, kapanmaz: `trip_status_guard` ve `poll_guard` tetikleyicileri (`trip_anonymous_votes_ck`, `poll_anonymous_ck`). Kapalı oylama yeniden açılmaz (`poll_reopen_ck`). S-20 güncellendi.
+  - **Durum makinesi:** `trip_status_guard` (BEFORE UPDATE) yalnız PRD §6.3 çiftlerini kabul eder (`trip_status_transition_ck`). Geçişin zaman damgasını kurar. `decided → planning` güncel kararı (`current_decision_id`) ve `decided_at`'i boşaltır; karar satırı kalır. Uygulamadaki tabloyla eşliği birim testi denetler. Genel `platform.state_transition_rule` tablosu (§4.6) yerine plana özel tetikleyici seçildi: tek varlık, sabit ve küçük tablo.
+  - **Geçiş kaydı:** `trip_status_transition` her geçişte yazılır. `decided → planning` gerekçesiz olamaz (`trip_status_transition_reason_ck`); aktör üye ise üye kimliği zorunlu.
+  - **Plan sınırı:** Kullanıcı başına en çok 20 aktif (`draft`, `planning`, `decided`) organizatörlük (GRP-01 AC3). `trip_member` eklenirken `enforce_active_trip_limit` kullanıcı satırını `FOR NO KEY UPDATE` ile kilitleyip sayar; eşzamanlı iki oluşturmadan biri bekler ve sınırı görür (`trip_active_limit_ck`, BUS-02). Üye ya da ortak organizatör olarak katılım sayılmaz.
+  - **Seçenek sınırı:** tarih oylamasında 10, plan oylamasında 8 etkin seçenek (`enforce_poll_option_limit`, oylama satırı kilitlenir). Plan türü başına tek açık oylama (`poll_open_type_uq`). Tarih aralığı en çok 31 gün (seçenek ve plan penceresi).
+  - **Kimlikler uygulamada üretilir:** `trip`, `trip_member` ve `poll` kimliklerinin varsayılanı yok. Oluşturma işleminde satırlar `RETURNING` olmadan yazılır; çünkü dönen satır okuma politikasından geçmelidir ve üyelik henüz yoktur.
+  - **Ertelenen anahtarlar:** Üyeye bağlı bileşik yabancı anahtarlar (`removed_by`, `merged_into`, geçiş aktörü, oylamayı açan ve kapatan, seçeneği ekleyen) `DEFERRABLE INITIALLY DEFERRED`. Plan silinince üyeler ve iki kat aşağıdaki seçenekler aynı ifadede CASCADE ile gider; anlık denetim zincirin ortasında çalışıp silmeyi reddederdi (test ve saklama işi). Tek başına üye silmek yine COMMIT'te reddedilir. `trip_booking_owner_fk` `DEFERRABLE INITIALLY IMMEDIATE`.
+  - **Henüz anahtarı olmayan sütunlar:** `trip.current_decision_id` (GRP-08, `trip_decision` gelince) ve `trip_member.joined_via_invite_id` (GRP-02). İkisine de api yazamaz.
+  - **Görünümler ertelendi:** `v_member_constraint_*` (GRP-05). Bu dilimde kısıt satırını api yalnız ekler, okuyamaz.
+  - **Radar planından oluşturma (GRP-01 AC1):** Plan, aramanın penceresiyle (`date_window`) ve bölgesiyle (`region_hint_id`) açılır. Bir tarih ve bir plan oylaması açılır; ikisine de ilk seçenek eklenir. Plan seçeneği `plan_snapshot` (PlanSnapshot) ve `source_plan_suggestion_id` taşır; Radar planına yabancı anahtar yok (arama 30 gün sonra silinir). Organizatörün kısıtı aramadan kopyalanır: çıkış hücresi ve ilçe, menzil, bütçe, zorunlu ve tercih edilen etiketler; evcil hayvan bilgisi üyelik satırına. Anonim aramanın çıkış noktası kopyalanmaz (aramanın sahibi yok; konum kişisel veri). Kopyalanan çıkış hücresi r8 (H3) olarak kalır.
+  - **Sentetik tohum:** Yeniden tohumlamada sentetik tesise bağlı plan seçenekleri silinir (yalnız yerel ve test verisi; gerçek tesis silinmez, yayından kalkar).
+  - **Yetki:** `app_api` şema `USAGE`, iki kapsam fonksiyonu `EXECUTE`; `trip` ve `trip_member` `SELECT`; ekleme ve güncelleme yalnız sütun düzeyinde (envanter `packages/db/test/migrations.int.test.ts`). Durum zaman damgaları, sayaçların güncellenmesi, karar ve oluşturan sütunları yazılamaz; silme yok. `app_worker`'ın şemaya erişimi yok (tamamlanma ve saklama işleri kendi dilimlerinde).
+  - Testler: `packages/db/test/migrations.int.test.ts` (3 grup planı testi: satır kapsamı, durum tetikleyicisi, sınırlar), `apps/api/test/trips.int.test.ts` (10), `apps/api/test/unit/trip-policy.unit.test.ts` (7).
+
 ##### `trips.trip` (PRD: Trip)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
@@ -3197,6 +3212,7 @@ CREATE POLICY poll_member_scope ON trips.poll FOR ALL TO app_api
 - Bağlam yoksa `current_setting(..., true)` NULL döner, fonksiyon boş dizi döner, hiçbir satır görünmez (fail-closed).
 
 - **Uygulama notu (13.12.2026, GEO-01):** Bağlam `apps/api/src/platform/actor-context.ts` içindeki `withActor(db, principal, work)` ile kurulur: tek transaction, `set_config(..., true)` ile `app.actor_kind`, `app.user_id`, `app.guest_member_id`. İlk RLS'li tablo `identity.saved_origin`; politika `current_setting` ile doğrudan yazıldı (yardımcı fonksiyon gerekmedi). `identity.session` için RLS henüz yok: oturum çözümü istek bağlamı kurulmadan çalışır, ayrı bir dilimde ele alınmalı. Testte doğrulananlar: bağlamsız sorgu boş; başka kullanıcı adına ekleme `WITH CHECK` ile reddedilir; aynı bağlantıda art arda iki kullanıcı birbirini görmez.
+- **Uygulama notu (14.12.2026, GRP-C):** `trips.actor_trip_ids()` ve `trips.actor_member_ids()` yukarıdaki örnekle kuruldu; `search_path` yalnız `pg_catalog` (tüm adlar şema önekli). Politikada dönüşüm zorunlu: `id = ANY ((SELECT trips.actor_trip_ids())::uuid[])`. Dönüşüm olmadan PostgreSQL alt sorguyu dizi değil satır kümesi sayar ve `operator does not exist: uuid = uuid[]` verir. Oluşturma için ayrı bağlam anahtarı eklendi: `app.creating_trip_id`. Plan ve organizatör satırı yalnız bu kimlikle, isteyen kullanıcı adına ve organizatör rolüyle eklenir (`trip_create`, `trip_member_create`); başka rol ya da kullanıcı reddedilir (testte doğrulandı). Plan bağlamı (`withActor`) her istekte tek işlemdir; COMMIT'te düşer.
 
 #### 5.4 Dar istisnalar
 
@@ -4569,7 +4585,7 @@ places:
 | S-17 | `OutboundLink.partner`, `allowedDomain` | `partner_id` FK, `allowed_domain` FK + host CHECK | Liste dışı hedef kaydedilemez (ADM-05) |
 | S-18 | `Session` | `session`, `refresh_token_family`, `refresh_token`, `admin_session` | Web, mobil ve admin oturum modelleri farklı (PRD §8) |
 | S-19 | `Report` geçişleri | Ek: `open → resolved | rejected` | Kuyrukta doğrudan kapatma (yinelenen bildirim) |
-| S-20 | `Trip.settings.anonymousVotes` | `trips.poll.anonymous` (oylama başına) | GRP-06 AC5 anonimlik oylama düzeyinde açılıp bir daha kapanmaz |
+| S-20 | `Trip.settings.anonymousVotes` | `trips.trip.anonymous_votes` (plan ayarı) ve `trips.poll.anonymous` (oylama başına); plan ayarı açılınca açık oylamalar da anonim olur | GRP-06 AC5 anonimlik açılıp bir daha kapanmaz. 14.12.2026 güncellemesi: ayar okunurken oylamalardan türetilemiyordu (oylama yokken de ayar var), plan sütunu eklendi |
 | S-21 | (yok) | `platform.analytics_counter` | PRD §13: rızasız yalnız toplam sayaç |
 | S-22 | Ek A.9 açık soru | H3 çözünürlük 8, `bigint` | §6.2 |
 

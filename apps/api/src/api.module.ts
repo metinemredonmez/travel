@@ -5,6 +5,7 @@ import { GeoOrigins, GeoPublicModule } from './modules/geo/index.js';
 import { IdentityPublicModule, SAVED_ORIGIN_GEO, type SavedOriginGeo, SavedOrigins } from './modules/identity/index.js';
 import { OutboundPublicModule } from './modules/outbound/index.js';
 import { RADAR_SAVED_ORIGINS, RadarPublicModule, type RadarSavedOrigins } from './modules/radar/index.js';
+import { TripsPublicModule } from './modules/trips/index.js';
 import { WeatherPublicModule } from './modules/weather/index.js';
 import { PlatformModule } from './platform/platform.module.js';
 
@@ -39,6 +40,7 @@ class PortBindingsModule {}
     OutboundPublicModule,
     WeatherPublicModule,
     RadarPublicModule,
+    TripsPublicModule,
   ],
 })
 export class ApiModule {}

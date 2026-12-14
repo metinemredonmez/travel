@@ -9,12 +9,14 @@ import { RankingVersions } from './ranking-versions.js';
 import { RelaxationAdvisor } from './relaxations.js';
 import { RadarSearchesController } from './searches.controller.js';
 import { RadarSearches } from './searches.js';
+import { RadarTripSources } from './trip-source.js';
 
 /**
  * Kullanıcı API'sinin (`/v1`) radar modülü (40 §4.1). Katalogdan yalnız yayın okuma arayüzünü, geo'dan çıkış
  * noktası ve sürüş süresini, weather'dan tahmini, outbound'dan plan kartı bağlantılarını (global modül) kullanır.
  * Kayıtlı çıkış noktası portunu (RADAR_SAVED_ORIGINS) süreç bileşimi bağlar. Plan üretim hattı RADAR_ENGINE
- * arkasındadır (RAD-B: katalog motoru); gevşetme önerileri (RAD-09) aynı motorun sayım yolunu kullanır.
+ * arkasındadır (RAD-B: katalog motoru); gevşetme önerileri (RAD-09) aynı motorun sayım yolunu kullanır. trips
+ * modülüne yalnız RadarTripSources açılır (GRP-01 AC1).
  */
 @Module({
   imports: [GeoPublicModule, CatalogPublicModule, WeatherPublicModule],
@@ -25,6 +27,9 @@ import { RadarSearches } from './searches.js';
     RelaxationAdvisor,
     CatalogRadarEngine,
     { provide: RADAR_ENGINE, useExisting: CatalogRadarEngine },
+    RadarTripSources,
   ],
+  // Grup planı oluşturma (GRP-01) Radar planını yalnız bu arayüzden okur.
+  exports: [RadarTripSources],
 })
 export class RadarPublicModule {}

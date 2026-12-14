@@ -247,6 +247,8 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     // onlar silinir. Sentetik tesise yazılmış bildirim de sentetiktir (test ve yerel deneme).
     await q('DELETE FROM catalog.license WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
     await q('DELETE FROM catalog.report WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
+    // Sentetik tesise bağlı plan seçeneği de yerel deneme ya da testtir (gerçek tesis silinmez, yayından kalkar).
+    await q('DELETE FROM trips.poll_option WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
     await q('DELETE FROM catalog.place WHERE is_synthetic');
     await q('DELETE FROM media.media WHERE uploaded_by_admin_id = ANY($1::uuid[])', [[S.adminSubmitter, S.adminVerifier]]);
     // Tesis silinince kanal ve bağlantılar CASCADE ile gider; partner ve alan adı ayrıca (başka bağlantı yoksa).

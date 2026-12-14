@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { PRINCIPAL_RESOLVER } from '../../platform/access.js';
+import { AccountNames } from './account-names.js';
 import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
 import { MeController } from './me.controller.js';
@@ -15,13 +16,21 @@ import { UserViews } from './users.js';
  * Oturum çözücüsü platformun kimlik kapısına PRINCIPAL_RESOLVER olarak verilir (global, tek sağlayıcı).
  * Kayıtlı çıkış noktası için konum yuvarlamayı SAVED_ORIGIN_GEO portundan alır; portu süreç bileşimi bağlar
  * (identity → geo bağımlılığı yok, 40 §4.2). Radar'ın kayıtlı çıkış noktası portunu da süreç bileşimi
- * SavedOrigins.locate'e bağlar (radar → identity bağımlılığı yok).
+ * SavedOrigins.locate'e bağlar (radar → identity bağımlılığı yok). Grup planı üyeliği hesabın yalnız görünen adını
+ * AccountNames'ten alır.
  */
 @Global()
 @Module({
   imports: [NotificationsPublicModule],
   controllers: [AuthController, MeController, SavedOriginsController],
-  providers: [OtpLogin, Sessions, UserViews, SavedOrigins, { provide: PRINCIPAL_RESOLVER, useExisting: Sessions }],
-  exports: [PRINCIPAL_RESOLVER, SavedOrigins],
+  providers: [
+    OtpLogin,
+    Sessions,
+    UserViews,
+    SavedOrigins,
+    AccountNames,
+    { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
+  ],
+  exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames],
 })
 export class IdentityPublicModule {}

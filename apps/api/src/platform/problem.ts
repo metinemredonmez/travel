@@ -44,6 +44,24 @@ export const Problems = {
     detail,
     extensions: { limit },
   }),
+  /**
+   * 409: iyimser kilit tutmadı (43-api §8). `current` isteyenin yetkisinin izin verdiği projeksiyondur; istemci
+   * güncel hali gösterir, kullanıcı karar verir (GRP-10 AC3).
+   */
+  versionConflict: (currentVersion: number, current: object): ProblemInit => ({
+    status: 409,
+    code: 'version-conflict',
+    title: 'Kayıt siz düzenlerken değişti',
+    detail: 'Güncel hâli inceleyip tekrar deneyin.',
+    extensions: { currentVersion, current },
+  }),
+  /** 409: kaynağın durumu işleme izin vermiyor (PRD §6.3; 43-api §5 adım 4). */
+  invalidState: (detail: string): ProblemInit => ({
+    status: 409,
+    code: 'invalid-state',
+    title: 'Bu işlem şu anki durumda yapılamaz',
+    detail,
+  }),
   malformedJson: (): ProblemInit => ({ status: 400, code: 'malformed-json', title: 'Gövde ayrıştırılamadı' }),
   payloadTooLarge: (): ProblemInit => ({ status: 413, code: 'payload-too-large', title: 'Gövde çok büyük' }),
   rateLimited: (limitClass: string, headers: Record<string, string>): ProblemInit => ({

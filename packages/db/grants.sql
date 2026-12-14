@@ -146,3 +146,39 @@ GRANT INSERT (id, search_id, rank, place_id, region_id, district_id, score, scor
               weather_confidence, weather_summary, plan)
   ON radar.plan_suggestion TO app_api;
 GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_district TO app_api;
+
+-- Grup planı çekirdeği (GRP-C, GRP-01; 41 §16 matrisi). Satır kapsamı politikada (0014): yalnız aktörün etkin üyesi
+-- olduğu planlar; oluşturma `app.creating_trip_id` bağlamıyla. Yalnız bu dilimde kullanılan yetkiler verilir:
+-- - plan: okur, oluşturur; yalnız ad, açıklama, ayarlar, rezervasyon sorumlusu, durum, iptal gerekçesi ve sürüm
+--   güncellenir. Zaman damgaları, güncel karar ve sayaçların güncellenmesi tetikleyicide ya da sonraki dilimlerde.
+--   Silme yok (GRP-14 yumuşak silme, purge worker'da).
+-- - üyelik: okur ve yalnız organizatör satırını ekler (Radar aramasının evcil hayvan bilgisiyle); RSVP, rol ve
+--   ayrılma sonraki dilimlerde.
+-- - kısıt: yalnız ekler (okuma görünümleri GRP-05).
+-- - oylama: okur, ekler; yalnız anonimlik ve sürüm güncellenir. Seçenek yalnız eklenir.
+-- - geçiş kaydı: yalnız eklenir.
+-- worker'ın bu dilimde trips erişimi yok (tamamlanma ve arşivleme işleri kendi dilimlerinde).
+REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
+GRANT USAGE ON SCHEMA trips TO app_api;
+GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids() TO app_api;
+GRANT SELECT ON trips.trip TO app_api;
+GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,
+              created_by_user_id, active_member_count)
+  ON trips.trip TO app_api;
+GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, booking_owner_member_id, status,
+              cancel_reason, version)
+  ON trips.trip TO app_api;
+GRANT SELECT ON trips.trip_member TO app_api;
+GRANT INSERT (id, trip_id, user_id, display_name, role, rsvp, pets_count, pets_size) ON trips.trip_member TO app_api;
+GRANT INSERT (member_id, trip_id, origin_cell_id, district_id, district_name, max_drive_minutes, budget_pp_max_kurus,
+              budget_mode, required_tags, preferred_tags)
+  ON trips.member_constraint TO app_api;
+GRANT SELECT ON trips.poll TO app_api;
+GRANT INSERT (id, trip_id, type, anonymous, created_by_member_id) ON trips.poll TO app_api;
+GRANT UPDATE (anonymous, version) ON trips.poll TO app_api;
+GRANT INSERT (poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_snapshot, snapshot_taken_at,
+              source_plan_suggestion_id, added_by_member_id)
+  ON trips.poll_option TO app_api;
+GRANT INSERT (trip_id, from_status, to_status, actor_kind, actor_member_id, reason)
+  ON trips.trip_status_transition TO app_api;

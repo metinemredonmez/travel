@@ -1,6 +1,7 @@
 // Entegrasyon: ayrı test veritabanında (travel_test) çalışır ve onu sıfırlar.
 // 41-data-model §18.1: boş veritabanında up → down → up, şema farkı sıfır; §16.3 rol testleri.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -295,7 +296,74 @@ const APP_API_PRIVILEGES = [
   // Hava önbelleği (WX-01): ıskada tek hücre yazılır; silme yalnız worker'da.
   'weather.forecast_cache:INSERT',
   'weather.forecast_cache:SELECT',
-  'weather.forecast_cache:UPDATE',
+  'weather.forecast_cache:UPDATE',  // Grup planı (GRP-C, GRP-01): satır düzeyi güvenlik üyelikten; oluşturma, düzenleme ve durum geçişi sütun
+  // düzeyinde. Durum zaman damgaları, sürüm dışı sayaçlar ve karar alanları tetikleyicide ya da sonraki dilimlerde;
+  // seçenek ve kısıt satırları api'den okunmaz (oylama ve uygunluk uçları GRP-05/06'da). Silme yok.
+  // Üyelik kapsamı SECURITY DEFINER iki fonksiyondan gelir (politikalar özyinelemeye girmesin).
+  'function:trips.actor_member_ids():EXECUTE',
+  'function:trips.actor_trip_ids():EXECUTE',
+  'schema:trips:USAGE',
+  'trips.member_constraint(budget_mode):INSERT',
+  'trips.member_constraint(budget_pp_max_kurus):INSERT',
+  'trips.member_constraint(district_id):INSERT',
+  'trips.member_constraint(district_name):INSERT',
+  'trips.member_constraint(max_drive_minutes):INSERT',
+  'trips.member_constraint(member_id):INSERT',
+  'trips.member_constraint(origin_cell_id):INSERT',
+  'trips.member_constraint(preferred_tags):INSERT',
+  'trips.member_constraint(required_tags):INSERT',
+  'trips.member_constraint(trip_id):INSERT',
+  'trips.poll(anonymous):INSERT',
+  'trips.poll(anonymous):UPDATE',
+  'trips.poll(created_by_member_id):INSERT',
+  'trips.poll(id):INSERT',
+  'trips.poll(trip_id):INSERT',
+  'trips.poll(type):INSERT',
+  'trips.poll(version):UPDATE',
+  'trips.poll:SELECT',
+  'trips.poll_option(added_by_member_id):INSERT',
+  'trips.poll_option(end_date):INSERT',
+  'trips.poll_option(place_id):INSERT',
+  'trips.poll_option(plan_snapshot):INSERT',
+  'trips.poll_option(poll_id):INSERT',
+  'trips.poll_option(poll_type):INSERT',
+  'trips.poll_option(snapshot_taken_at):INSERT',
+  'trips.poll_option(source_plan_suggestion_id):INSERT',
+  'trips.poll_option(start_date):INSERT',
+  'trips.poll_option(trip_id):INSERT',
+  'trips.trip(active_member_count):INSERT',
+  'trips.trip(anonymous_votes):INSERT',
+  'trips.trip(anonymous_votes):UPDATE',
+  'trips.trip(booking_owner_member_id):UPDATE',
+  'trips.trip(cancel_reason):UPDATE',
+  'trips.trip(created_by_user_id):INSERT',
+  'trips.trip(date_window):INSERT',
+  'trips.trip(description):INSERT',
+  'trips.trip(description):UPDATE',
+  'trips.trip(id):INSERT',
+  'trips.trip(members_can_add_options):INSERT',
+  'trips.trip(members_can_add_options):UPDATE',
+  'trips.trip(region_hint_id):INSERT',
+  'trips.trip(status):UPDATE',
+  'trips.trip(title):INSERT',
+  'trips.trip(title):UPDATE',
+  'trips.trip(version):UPDATE',
+  'trips.trip:SELECT',
+  'trips.trip_member(display_name):INSERT',
+  'trips.trip_member(id):INSERT',
+  'trips.trip_member(pets_count):INSERT',
+  'trips.trip_member(pets_size):INSERT',
+  'trips.trip_member(role):INSERT',
+  'trips.trip_member(rsvp):INSERT',
+  'trips.trip_member(trip_id):INSERT',
+  'trips.trip_member(user_id):INSERT',
+  'trips.trip_member:SELECT',
+  'trips.trip_status_transition(actor_kind):INSERT',
+  'trips.trip_status_transition(actor_member_id):INSERT',
+  'trips.trip_status_transition(from_status):INSERT',
+  'trips.trip_status_transition(reason):INSERT',
+  'trips.trip_status_transition(to_status):INSERT',
+  'trips.trip_status_transition(trip_id):INSERT',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
@@ -392,7 +460,7 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar', 'trips')
       ORDER BY 1`,
   );
   // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
@@ -1565,6 +1633,356 @@ test('hazır plan (RAD-B): kısıtlar; yalnız aramayı yazan işlem ekler; okum
     await query(migratorUrl, `SELECT count(*)::int AS n FROM radar.plan_suggestion WHERE search_id IN ('${ownedId}', '${anonId}', '${mineId}')`),
     [{ n: 0 }],
   );
+});
+
+/** Grup planı testleri: api rolüyle, kullanıcı bağlamı ve isteğe bağlı oluşturma bağlamıyla tek işlem. */
+async function asTripUser<T>(userId: string | null, creatingTripId: string | null, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: apiUrl });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    if (userId !== null) {
+      await client.query("SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', $1, true)", [userId]);
+    }
+    if (creatingTripId !== null) await client.query("SELECT set_config('app.creating_trip_id', $1, true)", [creatingTripId]);
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+/** Sahip rolle plan ve organizatör satırı; kimlikleri döner. */
+async function ownerTrip(userId: string, status = 'draft'): Promise<{ trip: string; member: string }> {
+  const [t] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip (id, title, created_by_user_id, active_member_count) VALUES (uuidv7(), 'Test planı', '${userId}', 1) RETURNING id`,
+  );
+  const trip = t?.id ?? '';
+  const [m] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${trip}', '${userId}', 'Org', 'organizer', 'going') RETURNING id`,
+  );
+  if (status !== 'draft') await query(migratorUrl, `UPDATE trips.trip SET status = '${status}' WHERE id = '${trip}'`);
+  return { trip, member: m?.id ?? '' };
+}
+
+test('grup planı (GRP-C): satır kapsamı üyelikten; bağlamsız boş; oluşturma yalnız kendi organizatör satırıyla; api silemez', async () => {
+  const a = await newUser('trip-a');
+  const b = await newUser('trip-b');
+  const tripId = randomUUID();
+  // Meşru oluşturma: kendi kimliğiyle, oluşturma bağlamında; RETURNING yok (satır henüz üyelikle görünmez).
+  await asTripUser(a, tripId, async (c) => {
+    await c.query(`INSERT INTO trips.trip (id, title, created_by_user_id, active_member_count) VALUES ($1, 'Göl kenarı', $2, 1)`, [tripId, a]);
+    await c.query(
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES ($1, $2, $3, 'Ali', 'organizer', 'going')`,
+      [randomUUID(), tripId, a],
+    );
+  });
+  // Bağlam yoksa satır var ama görünmez (fail-closed).
+  const none = await asTripUser(null, null, (c) => c.query<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip'));
+  assert.equal(none.rows[0]?.n, '0');
+  const mine = await asTripUser(a, null, (c) => c.query<{ id: string }>('SELECT id FROM trips.trip'));
+  assert.deepEqual(mine.rows.map((r) => r.id), [tripId]);
+  const other = await asTripUser(b, null, (c) => c.query<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip_member'));
+  assert.equal(other.rows[0]?.n, '0');
+  const blind = await asTripUser(b, null, (c) => c.query(`UPDATE trips.trip SET title = 'Ele geçti' WHERE id = $1`, [tripId]));
+  assert.equal(blind.rowCount, 0, 'üye olmayan güncelleyemez');
+
+  // Oluşturma bağlamı olmadan, başkası adına, başka plan kimliğiyle ya da üye rolüyle ekleme yok.
+  const fresh = randomUUID();
+  for (const [ctx, sql, params] of [
+    [null, `INSERT INTO trips.trip (id, title, created_by_user_id) VALUES ($1, 'Bağlamsız', $2)`, [fresh, a]],
+    [fresh, `INSERT INTO trips.trip (id, title, created_by_user_id) VALUES ($1, 'Başkası adına', $2)`, [fresh, b]],
+    [fresh, `INSERT INTO trips.trip (id, title, created_by_user_id) VALUES ($1, 'Başka kimlik', $2)`, [randomUUID(), a]],
+    [tripId, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'Banu', 'member')`, [tripId, b]],
+    [tripId, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'Banu', 'organizer')`, [tripId, b]],
+  ] as const) {
+    await assert.rejects(asTripUser(a, ctx, (c) => c.query(sql, [...params])), /row-level security/, sql);
+  }
+  // Aynı hesap bir planda iki kez etkin üye olamaz; planda tek etkin organizatör (ertelenmiş, COMMIT'te).
+  await assert.rejects(
+    asTripUser(a, tripId, (c) =>
+      c.query(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'A2', 'organizer')`, [tripId, a]),
+    ),
+    violates('trip_member_user_uq'),
+  );
+  await assert.rejects(
+    query(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${tripId}', '${b}', 'Banu', 'organizer')`),
+    violates('trip_member_one_organizer_ex'),
+  );
+
+  // B üye olunca planı ve üyeleri görür; A'nın kısıt satırını yazamaz, kısıt tablosunu okuyamaz.
+  const [bm] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${tripId}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const [am] = await query<{ id: string }>(migratorUrl, `SELECT id FROM trips.trip_member WHERE trip_id = '${tripId}' AND user_id = '${a}'`);
+  const seen = await asTripUser(b, null, (c) => c.query<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip_member'));
+  assert.equal(seen.rows[0]?.n, '2');
+  await asTripUser(b, null, (c) =>
+    c.query(`INSERT INTO trips.member_constraint (member_id, trip_id, max_drive_minutes) VALUES ($1, $2, 90)`, [bm?.id, tripId]),
+  );
+  await assert.rejects(
+    asTripUser(b, null, (c) =>
+      c.query(`INSERT INTO trips.member_constraint (member_id, trip_id, max_drive_minutes) VALUES ($1, $2, 90)`, [am?.id, tripId]),
+    ),
+    /row-level security/,
+  );
+  await assert.rejects(asTripUser(a, null, (c) => c.query('SELECT * FROM trips.member_constraint')), /permission denied/);
+  // Geçiş kaydı yalnız aktörün kendi üyeliğiyle; sistem adına yazılamaz.
+  await assert.rejects(
+    asTripUser(b, null, (c) =>
+      c.query(
+        `INSERT INTO trips.trip_status_transition (trip_id, from_status, to_status, actor_kind, actor_member_id) VALUES ($1, 'draft', 'planning', 'member', $2)`,
+        [tripId, am?.id],
+      ),
+    ),
+    /row-level security/,
+  );
+  await assert.rejects(
+    asTripUser(b, null, (c) =>
+      c.query(`INSERT INTO trips.trip_status_transition (trip_id, from_status, to_status, actor_kind) VALUES ($1, 'draft', 'planning', 'system')`, [
+        tripId,
+      ]),
+    ),
+    /row-level security|violates check/,
+  );
+  // Ayrılan üye artık görmez.
+  await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${bm?.id}'`);
+  const gone = await asTripUser(b, null, (c) => c.query<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip'));
+  assert.equal(gone.rows[0]?.n, '0');
+
+  // api plan silemez, oluşturanı ve sayaçları değiştiremez, üyelik satırını güncelleyemez; worker şemayı göremez.
+  for (const sql of [
+    'DELETE FROM trips.trip',
+    `UPDATE trips.trip SET created_by_user_id = '${b}'`,
+    'UPDATE trips.trip SET active_member_count = 2',
+    `UPDATE trips.trip SET current_decision_id = '${randomUUID()}'`,
+    "UPDATE trips.trip_member SET role = 'co_organizer'",
+    'DELETE FROM trips.trip_member',
+    'SELECT * FROM trips.poll_option',
+  ]) {
+    await assert.rejects(asTripUser(a, null, (c) => c.query(sql)), /permission denied/, sql);
+  }
+  await assert.rejects(query(workerUrl, 'SELECT * FROM trips.trip'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT trips.trip_status_guard()'), /permission denied|trigger functions/);
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${tripId}'`);
+});
+
+test('grup planı (GRP-C): durum tetikleyicisi yalnız tablodaki geçişleri kabul eder; zaman damgaları; tek yönlü anonimlik', async () => {
+  const u = await newUser('trip-state');
+  const statuses = ['draft', 'planning', 'decided', 'completed', 'archived', 'cancelled'];
+  const allowed = new Set([
+    'draft>planning',
+    'planning>decided',
+    'decided>planning',
+    'decided>completed',
+    'completed>archived',
+    'draft>cancelled',
+    'planning>cancelled',
+    'decided>cancelled',
+  ]);
+  const reach: Record<string, string[]> = {
+    draft: [],
+    planning: ['planning'],
+    decided: ['planning', 'decided'],
+    completed: ['planning', 'decided', 'completed'],
+    archived: ['planning', 'decided', 'completed', 'archived'],
+    cancelled: ['cancelled'],
+  };
+  const created: string[] = [];
+  for (const from of statuses) {
+    for (const to of statuses) {
+      if (from === to) continue;
+      const { trip } = await ownerTrip(u);
+      created.push(trip);
+      // Kaynak duruma meşru yoldan gelinir (karar kimliği karar gerektiren durumlar için).
+      for (const step of reach[from] ?? []) {
+        const extra = step === 'decided' ? `, current_decision_id = '${randomUUID()}'` : step === 'cancelled' ? ", cancel_reason = 'x'" : '';
+        await query(migratorUrl, `UPDATE trips.trip SET status = '${step}'${extra} WHERE id = '${trip}'`);
+      }
+      const extra = to === 'decided' ? `, current_decision_id = '${randomUUID()}'` : '';
+      const attempt = query(migratorUrl, `UPDATE trips.trip SET status = '${to}'${extra} WHERE id = '${trip}'`);
+      if (allowed.has(`${from}>${to}`)) await attempt;
+      else await assert.rejects(attempt, violates('trip_status_transition_ck'), `${from}>${to}`);
+    }
+  }
+  // Zaman damgaları ve kararı yeniden açma: güncel karar boşalır.
+  const { trip } = await ownerTrip(u, 'planning');
+  created.push(trip);
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'decided', current_decision_id = '${randomUUID()}' WHERE id = '${trip}'`);
+  const [d] = await query<{ decided_at: Date | null }>(migratorUrl, `SELECT decided_at FROM trips.trip WHERE id = '${trip}'`);
+  assert.ok(d?.decided_at);
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'planning' WHERE id = '${trip}'`);
+  const [r] = await query<{ decided_at: Date | null; current_decision_id: string | null }>(
+    migratorUrl,
+    `SELECT decided_at, current_decision_id FROM trips.trip WHERE id = '${trip}'`,
+  );
+  assert.deepEqual(r, { decided_at: null, current_decision_id: null });
+  await assert.rejects(query(migratorUrl, `UPDATE trips.trip SET status = 'decided' WHERE id = '${trip}'`), violates('trip_decision_ck'));
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.trip SET cancel_reason = 'Erken gerekçe' WHERE id = '${trip}'`),
+    violates('trip_cancel_ck'),
+  );
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'cancelled', cancel_reason = 'Hava' WHERE id = '${trip}'`);
+  const [c] = await query<{ cancelled_at: Date | null }>(migratorUrl, `SELECT cancelled_at FROM trips.trip WHERE id = '${trip}'`);
+  assert.ok(c?.cancelled_at);
+
+  // Anonim oylama: plan ve oylama düzeyinde yalnız açılır.
+  const t2 = await ownerTrip(u);
+  created.push(t2.trip);
+  await query(migratorUrl, `UPDATE trips.trip SET anonymous_votes = true WHERE id = '${t2.trip}'`);
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.trip SET anonymous_votes = false WHERE id = '${t2.trip}'`),
+    violates('trip_anonymous_votes_ck'),
+  );
+  const [p] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.poll (id, trip_id, type, anonymous, created_by_member_id) VALUES (uuidv7(), '${t2.trip}', 'date', true, '${t2.member}') RETURNING id`,
+  );
+  await assert.rejects(query(migratorUrl, `UPDATE trips.poll SET anonymous = false WHERE id = '${p?.id}'`), violates('poll_anonymous_ck'));
+  await assert.rejects(
+    query(migratorUrl, `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${t2.trip}', 'date', '${t2.member}')`),
+    violates('poll_open_type_uq'),
+  );
+  await query(migratorUrl, `UPDATE trips.poll SET status = 'closed', closed_at = now(), closed_by = 'member', closed_by_member_id = '${t2.member}' WHERE id = '${p?.id}'`);
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.poll SET status = 'open', closed_at = NULL, closed_by = NULL, closed_by_member_id = NULL WHERE id = '${p?.id}'`),
+    violates('poll_reopen_ck'),
+  );
+
+  // Geçiş kaydı: kararı yeniden açmak gerekçesiz olamaz; aynı duruma geçiş kaydı yok.
+  for (const [values, constraint] of [
+    [`'decided', 'planning', 'system', NULL, NULL`, 'trip_status_transition_reason_ck'],
+    [`'draft', 'draft', 'system', NULL, NULL`, 'trip_status_transition_status_ck'],
+    [`'draft', 'planning', 'member', NULL, NULL`, 'trip_status_transition_actor_ck'],
+  ] as const) {
+    await assert.rejects(
+      query(
+        migratorUrl,
+        `INSERT INTO trips.trip_status_transition (trip_id, from_status, to_status, actor_kind, actor_member_id, reason) VALUES ('${t2.trip}', ${values})`,
+      ),
+      violates(constraint),
+      constraint,
+    );
+  }
+  // Başlık, açıklama ve tarih aralığı kısıtları (uygulama kuralının ikinci bariyeri).
+  for (const [set, constraint] of [
+    [`title = ' Boşluklu '`, 'trip_title_ck'],
+    [`title = 'ab'`, 'trip_title_ck'],
+    [`title = 'Kamp' || chr(101) || chr(769)`, 'trip_title_ck'],
+    [`description = ''`, 'trip_description_ck'],
+    [`date_window = daterange('2027-05-01', '2027-06-15')`, 'trip_window_ck'],
+    [`date_window = daterange('2027-05-01', NULL)`, 'trip_window_ck'],
+  ] as const) {
+    await assert.rejects(query(migratorUrl, `UPDATE trips.trip SET ${set} WHERE id = '${t2.trip}'`), violates(constraint), constraint);
+  }
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = ANY('{${created.join(',')}}'::uuid[])`);
+});
+
+test('grup planı (GRP-01 AC3, GRP-06/07): aktif plan sınırı 20, eşzamanlı eklemede de; seçenek sınırları 10 ve 8', async () => {
+  const u = await newUser('trip-limit');
+  const trips: string[] = [];
+  for (let i = 0; i < 19; i += 1) trips.push((await ownerTrip(u)).trip);
+  // Biten ve iptal edilen plan sayılmaz.
+  const done = await ownerTrip(u, 'planning');
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'cancelled', cancel_reason = 'x' WHERE id = '${done.trip}'`);
+  trips.push(done.trip);
+
+  // İki eşzamanlı oluşturma: ikincisi kullanıcı satırında bekler, birinci COMMIT edince sınırı görür.
+  const first = new pg.Client({ connectionString: migratorUrl });
+  const second = new pg.Client({ connectionString: migratorUrl });
+  await first.connect();
+  await second.connect();
+  try {
+    const open = async (c: pg.Client) => {
+      await c.query('BEGIN');
+      const [t] = (await c.query<{ id: string }>(`INSERT INTO trips.trip (id, title, created_by_user_id) VALUES (uuidv7(), 'Yarış', $1) RETURNING id`, [u])).rows;
+      trips.push(t?.id ?? '');
+      return t?.id ?? '';
+    };
+    const t1 = await open(first);
+    const t2 = await open(second);
+    await first.query(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'Org', 'organizer')`, [t1, u]);
+    const blocked = second.query(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'Org', 'organizer')`, [t2, u]);
+    await first.query('COMMIT');
+    await assert.rejects(blocked, violates('trip_active_limit_ck'));
+    await second.query('ROLLBACK');
+  } finally {
+    await first.end();
+    await second.end();
+  }
+  // Üye ya da ortak organizatör olarak katılım sınıra girmez.
+  const other = await newUser('trip-limit-other');
+  const foreign = await ownerTrip(other);
+  trips.push(foreign.trip);
+  await query(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${foreign.trip}', '${u}', 'Üye', 'member')`);
+
+  // Seçenek sınırları: tarih 10, plan 8 (kaldırılan seçenek sayılmaz).
+  const { trip, member } = await ownerTrip(other);
+  trips.push(trip);
+  const [datePoll] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${trip}', 'date', '${member}') RETURNING id`,
+  );
+  const dateOption = (day: number) =>
+    `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+     VALUES ('${datePoll?.id}', '${trip}', 'date', date '2027-05-01' + ${day}, date '2027-05-02' + ${day}, '${member}')`;
+  // Aynı tarih aralığı iki kez olmaz; aralık en çok 31 gün (sınır dolmadan sınanır, tetikleyici önce çalışır).
+  await query(migratorUrl, dateOption(0));
+  await assert.rejects(query(migratorUrl, dateOption(0)), violates('poll_option_dates_uq'));
+  await assert.rejects(
+    query(
+      migratorUrl,
+      `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+       VALUES ('${datePoll?.id}', '${trip}', 'date', '2027-05-01', '2027-06-15', '${member}')`,
+    ),
+    violates('poll_option_kind_ck'),
+  );
+  for (let i = 1; i < 10; i += 1) await query(migratorUrl, dateOption(i));
+  await assert.rejects(query(migratorUrl, dateOption(10)), violates('poll_option_limit_ck'));
+  await query(migratorUrl, `UPDATE trips.poll_option SET removed_at = now() WHERE poll_id = '${datePoll?.id}' AND start_date = '2027-05-01'`);
+  await query(migratorUrl, dateOption(10));
+  await seed();
+  // Plan sınırı için dokuz ayrı tesis gerekir; sentetik tohumda yedi var. İki taslak kopya eklenir (tohum siler).
+  await query(
+    migratorUrl,
+    `INSERT INTO catalog.place (region_id, district_id, category, subtype, name, slug, location, is_synthetic, created_by_admin_id)
+     SELECT region_id, district_id, category, subtype, 'Kopya ' || n, slug || '-kopya-' || n, location, true, created_by_admin_id
+       FROM catalog.place, generate_series(1, 2) n WHERE id = '${S.placeCamp}'`,
+  );
+  const places = await query<{ id: string }>(migratorUrl, 'SELECT id FROM catalog.place WHERE is_synthetic ORDER BY id LIMIT 9');
+  assert.ok(places.length >= 9, 'sentetik tesis sayısı yetmiyor');
+  const [planPoll] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${trip}', 'plan', '${member}') RETURNING id`,
+  );
+  const planOption = (place: string) =>
+    `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, place_id, plan_snapshot, snapshot_taken_at, added_by_member_id)
+     VALUES ('${planPoll?.id}', '${trip}', 'plan', '${place}', '{"placeName":"x"}', now(), '${member}')`;
+  for (const p of places.slice(0, 8)) await query(migratorUrl, planOption(p.id));
+  await assert.rejects(query(migratorUrl, planOption(places[8]?.id ?? '')), violates('poll_option_limit_ck'));
+  // Seçenek kendi oylamasının türünde: plan oylamasına tarih seçeneği giremez.
+  await assert.rejects(
+    query(
+      migratorUrl,
+      `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+       VALUES ('${planPoll?.id}', '${trip}', 'date', '2027-05-01', '2027-05-02', '${member}')`,
+    ),
+    violates('poll_option_poll_type_fk'),
+  );
+  // Üyeye bağlı anahtarlar COMMIT'e ertelendi; tek başına üye silmek yine reddedilir.
+  await assert.rejects(query(migratorUrl, `DELETE FROM trips.trip_member WHERE id = '${member}'`), /foreign key constraint/);
+  // Sentetik tohum yeniden çalışınca sentetik tesise bağlı seçenekler gider, plan kalır.
+  await seed();
+  const [left] = await query<{ n: string }>(migratorUrl, `SELECT count(*)::text AS n FROM trips.poll_option WHERE poll_id = '${planPoll?.id}'`);
+  assert.equal(left?.n, '0');
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = ANY('{${trips.join(',')}}'::uuid[])`);
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {
