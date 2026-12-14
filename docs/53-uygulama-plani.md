@@ -42,9 +42,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | Kişi başı maliyet, güncel görünüm: iki kombinasyon önerisi ve elle seçim, ortak pay ve kişiye özel kalemler, "Belki" senaryosu, manuel kalemler (GRP-09 birinci parça, AC1–AC6) | `b7fb5f0` |
 | Grup | Karar anı maliyet görüntüsü: kilitte bir kez, değişmez; güncel görünümde fark işareti (GRP-09 ikinci parça, AC7) | `2a68c09` |
 | Grup | Ortak program: misafir dahil her üye ekler ve düzenler, başkasınınkini organizatör siler; sürüm çakışması; karardan taslak aktarım (GRP-10, AC1–AC3) | `cddc026` |
-| Grup | WhatsApp paylaşım kartı: davet ve karar sayfası OG görseli, imzalı adres, ağsız alt süreçte çizim, varsayılan kart (GRP-12, AC1–AC2) | bu commit |
+| Grup | WhatsApp paylaşım kartı: davet ve karar sayfası OG görseli, imzalı adres, ağsız alt süreçte çizim, varsayılan kart (GRP-12, AC1–AC2) | `2f3f0bc` |
+| Radar | Plan paylaşım linki: grup açmadan salt okunur kopya, 256 bit token, arayana bağlı alanlar yok, 30 gün, plan başına 10, kimliksiz okuma (PLC-06, AC1) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 148, API entegrasyon 187, veritabanı entegrasyon 49, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (14.12.2026, yerel): API birim 152, API entegrasyon 192, veritabanı entegrasyon 50, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -89,7 +90,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi — **bitti (14.12.2026)**: güncel görünüm, kombinasyon, manuel kalemler; karar anı görüntüsü ve fark işareti (AC7). Koltuk özeti ayrı küçük dilime kaldı | L | BUS-01 |
 | 11 | GRP-10 | Ortak program — **bitti (14.12.2026)**: öğe ekleme, düzenleme, silme kuralı, sürüm çakışması; karardaki planın zaman çizelgesinden taslak aktarım | M | AZ-01, BUS-02 |
 | 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) — **bitti (14.12.2026)**: davet ve karar sayfası görseli, imza, ağsız alt süreç, Valkey önbelleği, varsayılan kart. Kapsayıcı düzeyinde yalıtım ve CDN temizleme üretim hazırlığında | M | FIL-02, EXT |
-| 13 | PLC-06 | Plan paylaşım linki | S | TOK, DAT |
+| 13 | PLC-06 | Plan paylaşım linki — **bitti (14.12.2026)**: salt okunur kopya, token hash'i, CHECK ile kopya kuralı, plan başına sınır, saklama. Paylaşım sayfası (web W-3) web aşamasında | S | TOK, DAT |
 | 14 | GRP-11 | "Kim ne getiriyor" listesi (AS) | S | AZ-01 |
 | 15 | GRP-13 | Takvime ekle, .ics (AS) | S | INP |
 

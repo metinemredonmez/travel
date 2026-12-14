@@ -929,6 +929,44 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Saatlik havanın istemci tarafından ayrı uçtan alınması iki istek demek. Ölçülürse ayrıntı yanıtına saatlik özet eklenmeli mi?
 - Yayından kalkan yakındaki aktivite tesisi için ayrı uyarı yok; yalnız bağlantısı kaybolur. Ana tesis dışında da uyarı gerekli mi?
 
+**Uygulama notu (14.12.2026, PLC-06, AC1):** Plan paylaşım linki uygulandı: `createPlanShare` (`POST /v1/radar/searches/{searchId}/plans/{planId}/shares`) ve `getSharedPlan` (`GET /v1/share/plans/{shareId}`). Kod: `apps/api/src/modules/radar/plan-shares.ts`, `plan-shares.controller.ts`, `share-token.ts`; kaynak plan `RadarSearches.shareSource` ile plan ayrıntısının yetki kuralından okunur. Veritabanı: migration `0029_plan_share.sql` (tablo, CHECK, tetikleyici, okuma ve saklama fonksiyonları). Saklama: `radar-retention` işi süresi geçen paylaşımları da siler. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01, AZ-02, AZ-04 (kaynak plan yetkisi, aynı 404), TOK ve KEY-01 (256 bit token, yalnız SHA-256), API-02 (yalnız kopya alanları, `additionalProperties: false`), RES-01 (plan başına 10), WEB-03 (CSRF), LOG-02 (istek logunda yalnız rota şablonu).
+
+- **Spec değişikliği:** `ShareId` UUID'den `ShareToken`'a döndü (base64url, 43 karakter). 41'deki tanım 256 bit rastgele token istiyordu; UUIDv7'nin rastgele kısmı 74 bit ve zaman damgası taşır, link için yetmez. `SharedPlan.plan` artık `PlanSuggestion` değil, yeni `SharedPlanBody`: arayana göre hesaplanan alanlar şemada yok.
+- **Kopyanın kuralı (AC1):** Kayıt paylaşanın kimliğini ve çıkış noktasını tutmaz. Arayana göre hesaplanan alanlar da girmez: sıra, puan ve dökümü, nedenler, yol süresi (`travel`) ve grup uyumu (`memberFit`). Varış ve dönüş öğeleri saatsizdir, çünkü saat yol süresinden türer. Yol süresi, bütçe ve grup menzili uyarıları düşer. Linki açan kişi başka yerden yola çıkar; paylaşanın yol süresi ona yanlış bilgi olurdu. Veritabanı aynı kuralı CHECK ile ikinci kez denetler.
+
+**Doğrulanmış (testle):**
+
+- Oluşturma: 201, `private, no-store`; token 43 karakter; link `${APP_PUBLIC_ORIGIN}/p/{token}`; süre 30 gün (veritabanı saatiyle). Kayıtta token yok, yalnız hash; arama ve kullanıcı kimliği kopyada yok.
+- Okuma: kimliksiz 200, `public, max-age=60`; oturumlu okuma aynı yanıtı alır. Yanıt `SharedPlan` şemasına (`additionalProperties: false`) uyar; arama kimliği, plan kimliği, çıkış hücresi ve ilçesi yanıtta geçmez. Varış ve dönüş saatsiz; diğer öğeler, kartlar, hava ve maliyet aramadaki planla aynı. Uyarılardan yalnız yol, bütçe ve grup menzili düşer.
+- Bağlantılar her okumada yayındaki kayıtlardan kurulur; tıklama `share_page` yüzeyiyle kaydedilir; WhatsApp hazır mesajı tarih, gece ve kişi sayısını taşır (PLC-03 AC2).
+- Yetki: anonim istek 401. Anonim arama planını her oturum paylaşır; kullanıcı aramasını yalnız sahibi. Başka kullanıcı, başka aramanın planı (AZ-04), biçimsiz kimlik ve süresi geçen arama aynı 404'ü alır; kayıt oluşmaz.
+- Idempotency-Key: aynı anahtar aynı yanıtı döner (`Idempotent-Replayed: true`), tek kayıt oluşur; yanıt yalnız zarf şifreli saklanır, düz token kayıtta yok.
+- Sınır (RES-01): plan başına 10 geçerli paylaşım; 11. istek 409 `resource-limit-reached` (`limit: plan_shares`); eşzamanlı eklemede de aşılmaz (veritabanı testi). Süresi geçen paylaşım sayılmaz.
+- Süresi geçen, bilinmeyen ve biçimsiz token aynı 404'ü alır. Arama silinse de paylaşım süresince okunur.
+- Okuma anı: fiyat yaşı uygulanır (PLC-02 AC2). Tesis yayından kalkınca uyarı eklenir ve tesisin bağlantısı gösterilmez; o plandan yeni paylaşım 409 `invalid-state` alır.
+- Saklama: `radar-retention` işi süresi geçen paylaşımları gruplar hâlinde siler; geçerli olanlar kalır.
+- Veritabanı: `api` tabloya yalnız ekler (zaman ve kimlik sütunları hariç), okuyamaz, güncelleyemez, silemez; okuma yalnız `radar.shared_plan(token_hash)` ile. Satır politikası kaynak planın görünürlüğünü izler; tetikleyici aramanın canlılığını, tesis ve bölgenin kaynakla aynı olduğunu ve sınırı denetler. `worker` yalnız saklama fonksiyonunu çağırır.
+- Testler: `apps/api/test/plan-shares.int.test.ts` (5), `apps/api/test/unit/plan-shares.unit.test.ts` (4), `packages/db/test/migrations.int.test.ts` ("plan paylaşımı (PLC-06)" ve yetki envanteri).
+
+**Varsayım (PLC-06):**
+
+- Süre 30 gün (spec). 41'de 90 gün varsayılmıştı; PRD süre vermiyor. Arama da 30 gün saklandığı için aynı süre seçildi.
+- Paylaşım ucu oturum ister (spec `misafir / kullanıcı`). Hesapsız kişi aramayı görebilir ama linki üretemez; paylaşmak için giriş yapar.
+- `plan_id` yalnız plan başına sınır için tutulur ve yanıtta yer almaz. Arama 30 günde silinince arayana dolaylı bağ da kalmaz.
+- Paylaşımı iptal etme ucu yok; 41'deki `revoked_at` sütunu eklenmedi. Link süresi dolunca kendiliğinden kapanır.
+- Kaynak plan yazma transaction'ından önce okunur (istek başına tek veritabanı bağlantısı). Bu yüzden aynı Idempotency-Key ile tekrar da kaynağı yeniden denetler: arama süresi dolmuşsa ya da tesis yayından kalkmışsa saklanan yanıt yerine 404 ya da 409 döner.
+- Etkinlik ve yemek saatleri sabit dilimlerdendir ve kopyada kalır. İlk dilimin varıştan sonra seçilmesi yol süresini kaba bir aralıkla ele verebilir; kalan risk düşük sayıldı.
+
+**Öneri (PLC-06):**
+
+- Paylaşım sayfası (`/p/{token}`, web W-3) `Referrer-Policy: no-referrer` ile sunulmalı ve arama motorlarına kapatılmalı (`noindex`); token sayfadan dışarı sızmasın.
+- Paylaşım sayfası için OG görseli istenirse GRP-12 kartı aynı alt süreçle kullanılabilir; şimdilik yok.
+
+**Açık soru (PLC-06):**
+
+- Paylaşanın linki iptal edebilmesi istenir mi (ör. "linki kapat")? İstenirse token hash'iyle iptal ucu ve `revoked_at` eklenir.
+- Paylaşım sayfasından "Grupla planla" ile grup açılabilsin mi? Şimdilik grup yalnız arama planından açılır.
+
 **Uygulama notu (14.12.2026, GRP-C + GRP-01):** Grup planının ilk beş ucu uygulandı: `createTrip`, `listTrips`, `getTrip`, `updateTrip`, `transitionTrip`. Kod: `apps/api/src/modules/trips/` (`policy.ts`, `text.ts`, `trips.ts`, `trips.controller.ts`), Radar kaynağı `apps/api/src/modules/radar/trip-source.ts`, görünen ad `apps/api/src/modules/identity/account-names.ts`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı (P3: grup planı ve davet linki; Mindtrip, Partiful); yeni kıyas gerekmedi. Sahibin başka bir projesindeki izin matrisi deseni (varsayılan ret, rol veritabanından) örnek alındı; kod alınmadı.
 
 - **Merkezi politika (AZ-01):** `policy.ts` PRD §6.2 tablosunun kod karşılığıdır: 17 eylem, her biri izinli ve koşullu rollerle. Spec'teki 50 plan ucunun her biri bir ya da birkaç eyleme bağlanır. Uçta rol ve durum kapısı spec'in `x-trip-roles` ve `x-trip-states` uzantılarından okunur; üretici (`packages/contract/scripts/gen-operations.ts`) bu değerleri kapalı listelerle doğrulayıp `clientOperations` meta verisine yazar. Tanımsız rol ya da durum geçmez; kapısı olmayan bir operasyon için kapı istemek hata verir (varsayılan ret). Birim testi PRD'deki tabloyu Markdown'dan okuyup koddaki matrisle, spec'teki her ucun rollerini PRD eylemlerinin birleşimiyle karşılaştırır. Üçünden biri değişip diğerleri değişmezse test düşer.

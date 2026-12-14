@@ -46,10 +46,13 @@ export class OutboundLinks implements PlaceLinkProvider {
    * Instagram), sonra diğer doğrudan bağlantılar; affiliate en sonda ve ifşa metniyle (İL-11, OUT-01 AC1).
    * WhatsApp hazır mesajı yalnız verilen bilgiyi taşır (tarih, gece, kişi, evcil hayvan; PLC-03 AC2).
    */
-  /** Plan kartı (`plan_card`) ya da plan ayrıntısı (`plan_detail`) bağlantıları; tıklama yüzeyi token'a yazılır (OUT-02). */
+  /**
+   * Plan kartı (`plan_card`), plan ayrıntısı (`plan_detail`) ya da paylaşılan plan sayfası (`share_page`; PLC-06)
+   * bağlantıları; tıklama yüzeyi token'a yazılır (OUT-02).
+   */
   async forPlans(
     entries: { key: string; placeId: string; prefill: Prefill }[],
-    surface: Extract<Surface, 'plan_card' | 'plan_detail'> = 'plan_card',
+    surface: Extract<Surface, 'plan_card' | 'plan_detail' | 'share_page'> = 'plan_card',
   ): Promise<Map<string, Schemas['OutboundLinkPublic'][]>> {
     const out = new Map<string, Schemas['OutboundLinkPublic'][]>();
     if (entries.length === 0) return out;

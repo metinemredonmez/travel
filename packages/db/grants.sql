@@ -151,6 +151,13 @@ GRANT INSERT (id, search_id, rank, place_id, region_id, district_id, score, scor
   ON radar.plan_suggestion TO app_api;
 GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_district TO app_api;
 
+-- Plan paylaşımı (PLC-06; 41 §16 matrisi). api yalnız ekler: okuma token hash'iyle SECURITY DEFINER fonksiyondan,
+-- tabloyu göremez. Oluşturma ve son kullanma anını veritabanı kurar. Güncelleme ve silme yok; worker süresi geçen
+-- kayıtları yalnız saklama fonksiyonuyla siler (0029).
+GRANT INSERT (token_hash, plan_id, place_id, region_id, plan, check_in, nights, guests, pets) ON radar.plan_share TO app_api;
+GRANT EXECUTE ON FUNCTION radar.shared_plan(bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION radar.purge_expired_shares(integer) TO app_worker;
+
 -- Grup planı çekirdeği (GRP-C, GRP-01; 41 §16 matrisi). Satır kapsamı politikada (0014): yalnız aktörün etkin üyesi
 -- olduğu planlar; oluşturma `app.creating_trip_id` bağlamıyla. Yalnız bu dilimde kullanılan yetkiler verilir:
 -- - plan: okur, oluşturur; yalnız ad, açıklama, ayarlar, rezervasyon sorumlusu, durum, iptal gerekçesi ve sürüm

@@ -206,6 +206,17 @@ const APP_API_PRIVILEGES = [
   'radar.plan_suggestion(weather_confidence):INSERT',
   'radar.plan_suggestion(weather_summary):INSERT',
   'radar.plan_suggestion(plan):INSERT',
+  // Plan paylaşımı (PLC-06): yalnız ekleme; okuma token hash'iyle dar fonksiyondan, tablo okunamaz.
+  'function:radar.shared_plan(bytea):EXECUTE',
+  'radar.plan_share(check_in):INSERT',
+  'radar.plan_share(guests):INSERT',
+  'radar.plan_share(nights):INSERT',
+  'radar.plan_share(pets):INSERT',
+  'radar.plan_share(place_id):INSERT',
+  'radar.plan_share(plan):INSERT',
+  'radar.plan_share(plan_id):INSERT',
+  'radar.plan_share(region_id):INSERT',
+  'radar.plan_share(token_hash):INSERT',
   // Katalog: yalnız yayın görünümleri (41 §4.1). İletişim ve fotoğraf görünümleri bu dilimde açılmadı.
   'catalog.v_current_price:SELECT',
   'catalog.v_published_experience:SELECT',
@@ -565,6 +576,7 @@ const APP_API_PRIVILEGES = [
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
   'function:radar.purge_expired_searches(integer):EXECUTE',
+  'function:radar.purge_expired_shares(integer):EXECUTE',
   // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
   'function:trips.close_due_polls(integer):EXECUTE',
   // Kararın tesisi yayından kalkınca (GRP-08 AC3): yalnız işaretleme fonksiyonu.
@@ -1835,6 +1847,130 @@ test('hazır plan (RAD-B): kısıtlar; yalnız aramayı yazan işlem ekler; okum
     await query(migratorUrl, `SELECT count(*)::int AS n FROM radar.plan_suggestion WHERE search_id IN ('${ownedId}', '${anonId}', '${mineId}')`),
     [{ n: 0 }],
   );
+});
+
+const SHARE_BODY = '{"region": {}, "timeline": [], "weather": {}, "cost": {}, "warnings": []}';
+
+function shareInsert(planId: string, token: string, over: Record<string, string> = {}): string {
+  const v = {
+    hash: hexBytes(inviteHash(token)),
+    place: `'${S.placeBungalow}'`,
+    plan: `'${SHARE_BODY}'`,
+    checkIn: "'2027-05-15'",
+    nights: '1',
+    guests: '2',
+    ...over,
+  };
+  return `INSERT INTO radar.plan_share (token_hash, plan_id, place_id, region_id, plan, check_in, nights, guests, pets)
+    VALUES (${v.hash}, '${planId}', ${v.place}, '${S.regionSapancaKartepe}', ${v.plan}::jsonb, ${v.checkIn}, ${v.nights},
+      ${v.guests}, false)`;
+}
+
+test('plan paylaşımı (PLC-06): kopyada arayana bağlı alan yok; kaynak görünür ve canlı plan; plan başına 10; okuma yalnız hash ile; saklama', async () => {
+  await seed();
+  const a = await newUser('share-a');
+  const b = await newUser('share-b');
+  const newPlan = async (over: Record<string, string> = {}) => {
+    const [search] = await query<{ id: string }>(migratorUrl, radarInsert({ candidates: '1', results: '1', ...over }));
+    const [plan] = await query<{ id: string }>(migratorUrl, planInsert(search?.id ?? ''));
+    return { search: search?.id ?? '', plan: plan?.id ?? '' };
+  };
+  const anon = await newPlan();
+  const mine = await newPlan({ actor: "'user'", user: `'${a}'` });
+  const body = (extra: string) => `'${SHARE_BODY.replace('"timeline": []', extra)}'`;
+
+  // Kısıtlar: token hash 32 bayt; kopyada sıra, puan, nedenler, yol, grup uyumu yok; varış ve dönüş saatsiz.
+  for (const [over, constraint] of [
+    [{ hash: "decode('00', 'hex')" }, 'plan_share_token_hash_ck'],
+    [{ plan: "'{}'" }, 'plan_share_plan_ck'],
+    [{ plan: "'[]'" }, 'plan_share_plan_ck'],
+    [{ plan: body('"timeline": [], "travel": {"driveMinutes": 95}') }, 'plan_share_plan_ck'],
+    [{ plan: body('"timeline": [], "memberFit": null') }, 'plan_share_plan_ck'],
+    [{ plan: body('"timeline": [], "scoreBreakdown": {}') }, 'plan_share_plan_ck'],
+    [{ plan: body('"timeline": [{"kind": "arrival", "day": "2027-05-15", "time": "10:15", "title": "Varış"}]') }, 'plan_share_plan_ck'],
+    [{ plan: body('"timeline": [{"kind": "departure", "day": "2027-05-16", "time": "17:00", "title": "Dönüş"}]') }, 'plan_share_plan_ck'],
+    [{ nights: 'NULL' }, 'plan_share_prefill_ck'],
+    [{ nights: '61' }, 'plan_share_prefill_ck'],
+    [{ guests: '0' }, 'plan_share_prefill_ck'],
+    [{ place: `'${S.placeCamp}'` }, 'plan_share_source_ck'],
+  ] as const) {
+    await assert.rejects(query(migratorUrl, shareInsert(anon.plan, `bad-${constraint}-${JSON.stringify(over)}`, over)), violates(constraint), constraint);
+  }
+  await assert.rejects(query(migratorUrl, shareInsert(randomUUID(), 'no-plan')), violates('plan_share_source_ck'));
+  const timed = body('"timeline": [{"kind": "arrival", "day": "2027-05-15", "title": "Varış"}, {"kind": "activity", "day": "2027-05-15", "time": "11:00", "title": "Yürüyüş"}]');
+  await query(migratorUrl, shareInsert(anon.plan, 'share-ok', { plan: timed }));
+  await query(migratorUrl, shareInsert(anon.plan, 'share-day', { checkIn: 'NULL', nights: 'NULL' }));
+  await assert.rejects(query(migratorUrl, shareInsert(anon.plan, 'share-ok')), violates('plan_share_token_hash_uq'));
+  // Süre oluşturmadan 30 gün sonradır; sahip de bozamaz.
+  await assert.rejects(
+    query(migratorUrl, `UPDATE radar.plan_share SET expires_at = expires_at + interval '1 day' WHERE token_hash = ${hexBytes(inviteHash('share-ok'))}`),
+    violates('plan_share_expiry_ck'),
+  );
+
+  // Satır kapsamı: kaynak plan aktörün görebildiği aramada olmalı (anonim arama herkese, kullanıcı araması sahibine).
+  await asApiActor('user', a, (c) => c.query(shareInsert(mine.plan, 'share-owner')));
+  await asApiActor('user', b, (c) => c.query(shareInsert(anon.plan, 'share-other-anon')));
+  await asApiActor('anonymous', null, (c) => c.query(shareInsert(anon.plan, 'share-anon')));
+  await assert.rejects(asApiActor('user', b, (c) => c.query(shareInsert(mine.plan, 'share-stranger'))), /row-level security/);
+  await assert.rejects(asApiActor('anonymous', null, (c) => c.query(shareInsert(mine.plan, 'share-anon-mine'))), /row-level security/);
+  // Süresi geçen arama paylaşılamaz.
+  const old = await newPlan();
+  await query(
+    migratorUrl,
+    `UPDATE radar.radar_search SET created_at = created_at - interval '31 days', expires_at = expires_at - interval '31 days' WHERE id = '${old.search}'`,
+  );
+  await assert.rejects(asApiActor('anonymous', null, (c) => c.query(shareInsert(old.plan, 'share-old'))), violates('plan_share_source_ck'));
+
+  // api tabloyu okuyamaz, güncelleyemez, silemez; zamanı ve kimliği veremez. worker okuyamaz.
+  await assert.rejects(query(apiUrl, 'SELECT id FROM radar.plan_share'), /permission denied/);
+  await assert.rejects(asApiActor('user', a, (c) => c.query('UPDATE radar.plan_share SET guests = 3')), /permission denied/);
+  await assert.rejects(asApiActor('user', a, (c) => c.query('DELETE FROM radar.plan_share')), /permission denied/);
+  for (const column of ['id', 'created_at', 'expires_at']) {
+    const sql = shareInsert(anon.plan, `share-col-${column}`)
+      .replace('(token_hash,', `(${column}, token_hash,`)
+      .replace('VALUES (', `VALUES (${column === 'id' ? 'uuidv7()' : 'now()'}, `);
+    await assert.rejects(asApiActor('anonymous', null, (c) => c.query(sql)), /permission denied/, column);
+  }
+  await assert.rejects(query(workerUrl, 'SELECT id FROM radar.plan_share'), /permission denied/);
+
+  // Okuma: yalnız token hash'iyle ve yalnız kopya alanları; bilinmeyen hash boş.
+  const read = (token: string, url = apiUrl) =>
+    query<Record<string, unknown>>(url, `SELECT * FROM radar.shared_plan(${hexBytes(inviteHash(token))})`);
+  const [row] = await read('share-ok');
+  assert.deepEqual(Object.keys(row ?? {}).sort(), ['check_in', 'created_at', 'expires_at', 'guests', 'nights', 'pets', 'place_id', 'plan'].sort());
+  assert.equal(row?.place_id, S.placeBungalow);
+  assert.deepEqual(await read('share-unknown'), []);
+  await assert.rejects(read('share-ok', workerUrl), /permission denied/);
+
+  // Plan başına en çok 10 geçerli paylaşım; eşzamanlı eklemede de. Süresi geçen sayılmaz.
+  const counted = async () =>
+    (await query<{ n: number }>(migratorUrl, `SELECT count(*)::int AS n FROM radar.plan_share WHERE plan_id = '${anon.plan}' AND expires_at > now()`))[0]?.n ?? 0;
+  for (let i = await counted(); i < 9; i++) await query(migratorUrl, shareInsert(anon.plan, `share-fill-${i}`));
+  const race = await Promise.allSettled([1, 2, 3].map((i) => query(apiUrl, shareInsert(anon.plan, `share-race-${i}`))));
+  assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+  for (const r of race) if (r.status === 'rejected') assert.ok(violates('plan_share_limit_ck')(r.reason));
+  await assert.rejects(query(migratorUrl, shareInsert(anon.plan, 'share-eleventh')), violates('plan_share_limit_ck'));
+  const age = (token: string) =>
+    query(
+      migratorUrl,
+      `UPDATE radar.plan_share SET created_at = created_at - interval '31 days', expires_at = expires_at - interval '31 days'
+        WHERE token_hash = ${hexBytes(inviteHash(token))}`,
+    );
+  await age('share-day');
+  await query(migratorUrl, shareInsert(anon.plan, 'share-after-expiry'));
+  assert.deepEqual(await read('share-day'), []);
+
+  // Arama silinince paylaşım kendi süresince kalır (FK yok); süresi geçeni yalnız worker fonksiyonla siler.
+  await query(migratorUrl, `DELETE FROM radar.radar_search WHERE id = '${anon.search}'`);
+  assert.equal((await read('share-ok')).length, 1);
+  await assert.rejects(query(apiUrl, 'SELECT radar.purge_expired_shares(1)'), /permission denied/);
+  const purge = async () => (await query<{ n: number }>(workerUrl, 'SELECT radar.purge_expired_shares(1000) AS n'))[0]?.n;
+  assert.ok(((await purge()) ?? 0) >= 1);
+  assert.equal(await purge(), 0);
+  await assert.rejects(query(workerUrl, 'SELECT radar.purge_expired_shares(0)'), /batch_size/);
+  assert.deepEqual(await query(migratorUrl, `SELECT 1 FROM radar.plan_share WHERE token_hash = ${hexBytes(inviteHash('share-day'))}`), []);
+  assert.equal((await read('share-ok')).length, 1);
+  await query(migratorUrl, `DELETE FROM radar.radar_search WHERE id IN ('${mine.search}', '${old.search}')`);
 });
 
 /** Grup planı testleri: api rolüyle, kullanıcı bağlamı ve isteğe bağlı oluşturma bağlamıyla tek işlem. */

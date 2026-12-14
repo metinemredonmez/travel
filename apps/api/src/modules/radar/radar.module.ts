@@ -4,6 +4,8 @@ import { GeoPublicModule } from '../geo/index.js';
 import { WeatherPublicModule } from '../weather/index.js';
 import { CatalogRadarEngine } from './catalog-engine.js';
 import { RadarCostQuotes } from './cost-quotes.js';
+import { PlanSharesController, SharedPlansController } from './plan-shares.controller.js';
+import { PlanShares } from './plan-shares.js';
 import { RADAR_ENGINE } from './engine.js';
 import { GroupRadarSearches } from './group-searches.js';
 import { RadarPollCards } from './poll-cards.js';
@@ -20,11 +22,11 @@ import { RadarTripSources } from './trip-source.js';
  * Kayıtlı çıkış noktası portunu (RADAR_SAVED_ORIGINS) süreç bileşimi bağlar. Plan üretim hattı RADAR_ENGINE
  * arkasındadır (RAD-B: katalog motoru); gevşetme önerileri (RAD-09) aynı motorun sayım yolunu kullanır. trips
  * modülüne yalnız RadarTripSources (GRP-01 AC1), GroupRadarSearches (GRP-05), RadarPollCards (GRP-07) ve RadarCostQuotes
- * (GRP-09) açılır.
+ * (GRP-09) açılır. Plan paylaşımı (PLC-06) kaynağı RadarSearches'ten, plan ayrıntısının yetki kuralıyla okur.
  */
 @Module({
   imports: [GeoPublicModule, CatalogPublicModule, WeatherPublicModule],
-  controllers: [RadarSearchesController, RadarRankingController],
+  controllers: [RadarSearchesController, RadarRankingController, PlanSharesController, SharedPlansController],
   providers: [
     RadarSearches,
     RankingVersions,
@@ -35,6 +37,7 @@ import { RadarTripSources } from './trip-source.js';
     GroupRadarSearches,
     RadarPollCards,
     RadarCostQuotes,
+    PlanShares,
   ],
   // Grup planı oluşturma (GRP-01) Radar planını yalnız bu arayüzden okur.
   exports: [RadarTripSources, GroupRadarSearches, RadarPollCards, RadarCostQuotes],

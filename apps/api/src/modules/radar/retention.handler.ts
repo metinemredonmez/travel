@@ -1,6 +1,7 @@
-// `radar-retention` (günlük 03:45; 41 §15, NFR-10). 30 günü geçen radar aramalarını siler. worker'ın tabloya
-// yetkisi yoktur: migrator sahipli SECURITY DEFINER fonksiyon yalnız süresi geçen satırları, gruplar hâlinde
-// siler ve sayıyı döner. Bir çalışma en çok MAX_BATCHES grup siler; kalanı sonraki çalışmaya kalır.
+// `radar-retention` (günlük 03:45; 41 §15, NFR-10). 30 günü geçen radar aramalarını ve süresi geçen plan
+// paylaşımlarını (PLC-06) siler. worker'ın tablolara yetkisi yoktur: migrator sahipli SECURITY DEFINER fonksiyonlar
+// yalnız süresi geçen satırları, gruplar hâlinde siler ve sayıyı döner. Bir çalışma her tablo için en çok
+// MAX_BATCHES grup siler; kalanı sonraki çalışmaya kalır.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
@@ -28,12 +29,25 @@ export class RadarRetentionHandler implements JobHandler<'radar-retention'>, OnM
   async handle(): Promise<void> {
     const removed = await this.run();
     if (removed > 0) this.logger.log({ event: 'retention.radar_search', removed });
+    const shares = await this.runShares();
+    if (shares > 0) this.logger.log({ event: 'retention.plan_share', removed: shares });
   }
 
-  async run(batch = RETENTION_BATCH, maxBatches = MAX_BATCHES): Promise<number> {
+  run(batch = RETENTION_BATCH, maxBatches = MAX_BATCHES): Promise<number> {
+    return this.purge('searches', batch, maxBatches);
+  }
+
+  runShares(batch = RETENTION_BATCH, maxBatches = MAX_BATCHES): Promise<number> {
+    return this.purge('shares', batch, maxBatches);
+  }
+
+  private async purge(what: 'searches' | 'shares', batch: number, maxBatches: number): Promise<number> {
     let total = 0;
     for (let i = 0; i < maxBatches; i++) {
-      const { rows } = await sql<{ n: number }>`SELECT radar.purge_expired_searches(${batch}::integer) AS n`.execute(this.db);
+      const { rows } =
+        what === 'searches'
+          ? await sql<{ n: number }>`SELECT radar.purge_expired_searches(${batch}::integer) AS n`.execute(this.db)
+          : await sql<{ n: number }>`SELECT radar.purge_expired_shares(${batch}::integer) AS n`.execute(this.db);
       const n = rows[0]?.n ?? 0;
       total += n;
       if (n < batch) break;

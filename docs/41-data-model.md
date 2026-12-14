@@ -614,6 +614,7 @@ erDiagram
   plan_share {
     uuid id PK
     bytea token_hash UK
+    uuid plan_id "FK yok"
     jsonb plan
     timestamptz expires_at
   }
@@ -1875,6 +1876,16 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `revoked_at` | `timestamptz` | ✓ | — | — | — |
 
 - Paylaşım görüntülenirken tesis `v_published_place`'te değilse "Tesis artık listelenmiyor" gösterilir; anlık görüntüdeki belge bilgisi tek başına yayın sayılmaz (İL-01).
+- **Uygulandı (PLC-06, migration 0029, 14.12.2026):** Tanımdan sapmalar ve eklemeler:
+  - **Süre:** 30 gün (43-openapi). 90 gün varsayımı bırakıldı. `expires_at = created_at + 30 gün` CHECK'iyle (`plan_share_expiry_ck`); iki sütunu da veritabanı kurar, `app_api` yazamaz.
+  - **Token:** `shareId` 256 bit rastgele token (base64url, 43 karakter); spec'teki `ShareId` UUID'den `ShareToken`'a çevrildi. `token_hash` 32 bayt (`plan_share_token_hash_ck`).
+  - **`revoked_at` yok:** iptal ucu tanımlı değil; link süresi dolunca kapanır.
+  - **`plan_id` eklendi (FK yok):** yalnız plan başına sınır için; yanıtta yer almaz. Arama silinince (30 gün) arayana bağ kalmaz, paylaşım kendi süresince okunur.
+  - **Hazır mesaj sütunları:** `check_in`, `nights` (yalnız konaklamalı planda, ikisi birlikte; gece 1–60), `guests` (1–50), `pets`. WhatsApp hazır mesajı yalnız bunları taşır (PLC-03 AC2).
+  - **Kopya kuralı (`plan_share_plan_ck`):** `plan` nesnedir ve `region`, `timeline`, `weather`, `cost`, `warnings` taşır. Arayana göre hesaplanan anahtarlar (`id`, `rank`, `score`, `scoreBreakdown`, `reasons`, `travel`, `memberFit`) ile `outboundLinks`, `origin`, `query` bulunamaz. Varış ve dönüş öğesinde `time` olamaz (yol süresinden türer; `jsonb_path_exists`). Bağlantılar ve beyan okumada kurulur.
+  - **Tetikleyici (`plan_share_enforce`, BEFORE INSERT):** kaynak plan süresi geçmemiş bir aramada olmalı; tesis ve bölge kaynakla aynı olmalı (`plan_share_source_ck`). Kaynak plan satırı kilitlenir ve geçerli paylaşım sayısı 10'u aşamaz (`plan_share_limit_ck`, RES-01); eşzamanlı eklemede de.
+  - **Satır düzeyi güvenlik:** ekleme politikası kaynak planın aktöre görünmesini ister (plan okuma politikası aramanın görünürlüğünü izler). Okuma politikası yok: `app_api` tabloyu okuyamaz; okuma yalnız `radar.shared_plan(token_hash)` SECURITY DEFINER fonksiyonuyla ve yalnız geçerli paylaşımın kopya alanlarıyla.
+  - **Saklama:** `radar.purge_expired_shares(batch)` süresi geçenleri gruplar hâlinde siler; `radar-retention` işi aramalardan sonra çağırır. `app_worker` yalnız bu fonksiyonu çağırır.
 
 ---
 
@@ -2955,7 +2966,7 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 - Misafirin isteğe bağlı e-postası (`trip_member.guest_email_normalized`) düz metin tutuluyor; şifreleme gerekli mi, yoksa erişim kısıtı ve plan silinince silme yeterli mi? **[HUKUK-UZMAN]** (S-05)
 - `catalog.license.holder_name` gerçek kişi adı olabilir; doğrulama kanıtı için tutulması ve süresi **[HUKUK-UZMAN]**.
 - Refresh token ailesinin mutlak ömrü (ör. 90 gün) PRD'de yok; [40-architecture.md](40-architecture.md) ile birlikte belirlenmeli.
-- `radar.plan_share` saklama süresi (90 gün varsayıldı) PRD'de yok.
+- `radar.plan_share` saklama süresi PRD'de yok; PLC-06 ile spec'teki 30 gün uygulandı (90 gün varsayımı bırakıldı).
 
 ---
 ## 4. İş kurallarının veritabanında zorlanması (AZ-02 ikinci bariyer)
@@ -4273,7 +4284,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | Tablo | Süre | Yöntem | İş (sıklık) |
 | --- | --- | --- | --- |
 | `radar.radar_search`, `radar.plan_suggestion` | 30 gün | `DELETE … WHERE expires_at < now()` (kademeli `CASCADE`) | `retention.radar` (günlük, 1.000'lik gruplar) |
-| `radar.plan_share` | 90 gün (Varsayım) | `DELETE` | `retention.radar` (günlük) |
+| `radar.plan_share` | 30 gün (spec; PLC-06) | `radar.purge_expired_shares` (`DELETE … WHERE expires_at < now()`, 1.000'lik gruplar) | `radar-retention` (günlük) |
 | `outbound.outbound_click` | 13 ay; `user_id`/`trip_id` 90 gün | Bölüm düşürme; 90 günde `UPDATE … SET user_id = NULL, trip_id = NULL` | `retention.outbound` (günlük) |
 | `assistant.ai_call_ledger` | 24 ay | Bölüm düşürme; `actor_ref` zaten takma ad | `retention.assistant` (aylık) |
 | `assistant.ai_budget_counter` | 90 gün | `DELETE` | `retention.assistant` (günlük) |
@@ -4399,7 +4410,7 @@ sequenceDiagram
 | `geo.grid_cell`, `travel_time_cache`, `isochrone_cache` | SIU | S | SIUD | — |
 | `weather.forecast_cache` | SIU | S | SIUD | — |
 | `radar.ranking_version` | S | SIU | S | — |
-| `radar.radar_search`, `plan_suggestion`, `plan_share` | SIU (`plan_share.revoked_at`) | — | SD | — |
+| `radar.radar_search`, `plan_suggestion`, `plan_share` | SI (`plan_share`: yalnız I; okuma `radar.shared_plan`) | — | SD (`plan_share`: yalnız `radar.purge_expired_shares`) | — |
 | `trips.*` | SIUD (RLS) | S (maskeli görünümler `v_trip_support`) | SIUD (tamamlama, arşiv, purge, birleştirme süresi) | — |
 | `trips.cost_estimate` | SI (RLS) | S | SD | — |
 | `ledger.expense`, `expense_share`, `transfer` | SIU (RLS; harcama silme yumuşak) | S (maskeli; tutar ve durum) | SD (purge) | — |

@@ -529,6 +529,24 @@ export interface Database {
     plan: Jsonb;
     created_at: Generated<Date>;
   };
+  /**
+   * Plan paylaşımı (PLC-06; 0029). api yalnız ekler; okuma `radar.shared_plan(token_hash)` fonksiyonundan. Kimlik,
+   * oluşturma ve son kullanma anı veritabanında kurulur.
+   */
+  'radar.plan_share': {
+    id: Generated<string>;
+    token_hash: Buffer;
+    plan_id: string;
+    place_id: string;
+    region_id: string;
+    plan: Jsonb;
+    check_in: string | null;
+    nights: number | null;
+    guests: number;
+    pets: boolean;
+    created_at: Generated<Date>;
+    expires_at: Generated<Date>;
+  };
   /** Grup planı (GRP-C, GRP-01). Satır kapsamı RLS'te (0014); zaman damgaları tetikleyicide. */
   'trips.trip': {
     id: string;

@@ -121,7 +121,7 @@ export interface PlanRow {
   plan: unknown;
 }
 
-const NO_LONGER_LISTED: Schemas['Warning'] = {
+export const NO_LONGER_LISTED: Schemas['Warning'] = {
   code: 'place_no_longer_listed',
   severity: 'warning',
   message: 'Bu tesis artık listelenmiyor.',
@@ -148,6 +148,20 @@ export function fromRow(r: PlanRow, listed: boolean): Plan {
     memberFit: body.memberFit ?? null,
     disclaimer: body.disclaimer,
   };
+}
+
+/** Paylaşımın kaynağı (PLC-06): saklandığı gibi plan ve hazır mesajın sorgudan gelen bilgisi. */
+export interface ShareSource {
+  planId: string;
+  placeId: string;
+  regionId: string;
+  listed: boolean;
+  /** Yaşlandırılmamış; yaşlandırma paylaşım okunurken yapılır. */
+  plan: Plan;
+  /** Yalnız konaklamalı planda: giriş günü (yerel) ve gece. */
+  stay: { checkIn: string; nights: number } | null;
+  guests: number;
+  pets: boolean;
 }
 
 /** Yanıtı kurmak için gereken kayıt alanları (yeni kayıt ya da okunan satır). */
@@ -406,6 +420,28 @@ export class RadarSearches {
     for (const a of plan.activities) entries.push({ key: `activity:${a.place.id}`, placeId: a.place.id, prefill: party });
     const links = await this.links.forPlans(entries, 'plan_detail');
     return { ...plan, outboundLinks: mergePlanLinks(entries.map((e) => links.get(e.key) ?? [])), disclaimer: DISCLAIMER };
+  }
+
+  /**
+   * Paylaşımın kaynağı (PLC-06). Yetki kuralı plan ayrıntısıyla aynı (AZ-01, AZ-02, AZ-04): görünmeyen ya da süresi
+   * geçen arama 404. Plan saklandığı gibi döner; kopyadan arayana bağlı alanları paylaşım modülü çıkarır.
+   */
+  async shareSource(principal: Principal, searchId: string, planId: string): Promise<ShareSource> {
+    const { row, plans } = await this.load(principal, searchId, planId);
+    const stored = plans[0];
+    if (!stored) throw new ProblemException(Problems.notFound());
+    const listed = await this.catalog.publishedPlaceIds([stored.place_id]);
+    const plan = fromRow(stored, true);
+    return {
+      planId: stored.id,
+      placeId: stored.place_id,
+      regionId: plan.region.id,
+      listed: listed.has(stored.place_id),
+      plan,
+      stay: plan.accommodation ? { checkIn: localDate(row.window_start.getTime()), nights: plan.accommodation.nights } : null,
+      guests: row.adults + row.children,
+      pets: row.pets_count > 0,
+    };
   }
 
   async get(principal: Principal, searchId: string): Promise<RadarSearch> {

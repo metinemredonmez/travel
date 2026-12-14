@@ -3100,7 +3100,7 @@ paths:
       operationId: createPlanShare
       tags: [Radar]
       summary: Plan paylaşım linki üret
-      description: "Grup açmadan salt okunur paylaşım linki (PLC-06, Should). Paylaşım kaydı çıkış noktası ve arayan kimliği içermez; 30 gün geçerli."
+      description: "Grup açmadan salt okunur paylaşım linki (PLC-06, Should). Yetki kuralı plan ayrıntısıyla aynı: anonim arama planını her oturum, kullanıcı aramasını yalnız sahibi, grup aramasını planın üyeleri paylaşır; görünmeyen ya da süresi geçen arama 404. Kayıt planın paylaşım anındaki kopyasıdır (`SharedPlan.plan`); çıkış noktası, arayan kimliği ve arayana göre hesaplanan alanlar (sıra, puan, nedenler, yol süresi, grup uyumu) girmez. Link 256 bit rastgele token taşır, kayıtta yalnız SHA-256'sı tutulur; link sabit origin ile kurulur (istekteki Host kullanılmaz). 30 gün geçerli; arama silinse de süresince okunur. Tesis yayında değilse 409 `invalid-state`. Aynı plandan en çok 10 geçerli paylaşım; aşılırsa 409 `resource-limit-reached` (`limit=plan_shares`). Yanıt token taşır: aynı Idempotency-Key ile tekrar yalnız aynı aktöre, şifreli saklanan yanıttan döner."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/SearchId"
@@ -3128,8 +3128,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PlanShare"
               example:
-                shareId: "01938a30-2222-7ccc-9ddd-000000000090"
-                url: "https://staging.example.internal/p/01938a30-2222-7ccc-9ddd-000000000090"
+                shareId: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                url: "https://staging.example.internal/p/BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
                 expiresAt: "2027-01-10T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -8722,7 +8722,7 @@ paths:
       operationId: getSharedPlan
       tags: [Paylaşım]
       summary: Paylaşılan planı görüntüle
-      description: "Salt okunur; kişisel veri yok (PLC-06). Süresi geçmiş paylaşım 404."
+      description: "Salt okunur; kişisel veri yok (PLC-06 AC1). Kimlik yok sayılır. Bilinmeyen, biçimsiz ve süresi geçmiş paylaşım aynı 404'ü alır. Fiyat yaşı okuma anında uygulanır; tesis yayında değilse `place_no_longer_listed` uyarısı eklenir."
       parameters:
         - $ref: "#/components/parameters/ShareId"
       responses:
@@ -8746,44 +8746,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SharedPlan"
               example:
-                shareId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                shareId: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
                 plan:
-                  id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                  rank: 1
-                  score: 50.0
-                  scoreBreakdown:
-                    vibe:
-                      value: 0.5
-                      weight: 0.5
-                      points: 50.0
-                    weather:
-                      value: 0.5
-                      weight: 0.5
-                      points: 50.0
-                    budget:
-                      value: 0.5
-                      weight: 0.5
-                      points: 50.0
-                    drive:
-                      value: 0.5
-                      weight: 0.5
-                      points: 50.0
-                    freshness:
-                      value: 0.5
-                      weight: 0.5
-                      points: 50.0
-                    diversity:
-                      value: 0.5
-                      weight: 0.5
-                      points: 50.0
-                    penalties:
-                      - code: storm
-                        points: 50.0
-                    weatherWeightFactor: 0.5
-                    total: 50.0
-                  reasons:
-                    - component: vibe
-                      text: Göl kenarı ve köpek kabul ediyor (his)
                   region:
                     id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     name: Sapanca Sakin Göl Bungalov (kurgusal)
@@ -8924,13 +8888,8 @@ paths:
                       experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                       driveMinutesFromStay: 0
                       indoor: false
-                  travel:
-                    driveMinutes: 95
-                    approximate: false
-                    note: Örnek not.
                   timeline:
                     - day: "2027-05-15"
-                      time: "09:00"
                       kind: arrival
                       title: "İğneada kampı – Mayıs"
                       placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -8985,11 +8944,6 @@ paths:
                       label: Örnek etiket
                       redirectUrl: örnek
                       disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
-                  memberFit:
-                    fitsAll: false
-                    outOfRangeCount: 0
-                    longestDriveMinutes: 0
-                    averageDriveMinutes: 0
                   disclaimer: "Bu plan bir öneridir. Konaklama ve aktiviteler ayrı sağlayıcılarla ayrı sözleşmelerle rezerve edilir; platform rezervasyon ya da ödeme almaz."
                 createdAt: "2026-12-11T09:30:00Z"
                 expiresAt: "2026-12-11T09:30:00Z"
@@ -9340,9 +9294,9 @@ components:
       name: shareId
       in: path
       required: true
-      description: Plan paylaşım kimliği.
+      description: "Plan paylaşım token'ı (256 bit, base64url). Kayıtta yalnız SHA-256'sı tutulur; istek logu yalnız rota şablonunu yazar (LOG-02)."
       schema:
-        $ref: "#/components/schemas/Uuid"
+        $ref: "#/components/schemas/ShareToken"
     Provider:
       name: provider
       in: path
@@ -10107,7 +10061,7 @@ components:
               description: "Yalnız version-conflict'te: kaynağın güncel hali (isteyenin yetkisinin izin verdiği projeksiyonla). İstemci kullanıcıya gösterir (GRP-10 AC3)."
             limit:
               type: string
-              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`."
+              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `plan_shares`."
       description: "409 ayrıntısı. `version-conflict` durumunda `currentVersion` her zaman bulunur."
     OtpRequestInput:
       type: object
@@ -12086,28 +12040,83 @@ components:
       required: [shareId, url, expiresAt]
       properties:
         shareId:
-          $ref: "#/components/schemas/Uuid"
+          $ref: "#/components/schemas/ShareToken"
         url:
           type: string
           format: uri
+          description: "Paylaşım sayfası: sabit origin + `/p/{shareId}`."
         expiresAt:
           type: string
           format: date-time
+    ShareToken:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]{43}$"
+      description: "Plan paylaşım token'ı: 256 bit rastgele değer, base64url (43 karakter). Linki bilen okur; kayıtta yalnız SHA-256'sı var (41 §13.1)."
+      examples: ["BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"]
     SharedPlan:
       type: object
       description: Salt okunur. Çıkış noktası ve arayan kimliği yok (PLC-06 AC1).
       required: [shareId, plan, createdAt, expiresAt]
       properties:
         shareId:
-          $ref: "#/components/schemas/Uuid"
+          $ref: "#/components/schemas/ShareToken"
         plan:
-          $ref: "#/components/schemas/PlanSuggestion"
+          $ref: "#/components/schemas/SharedPlanBody"
         createdAt:
           type: string
           format: date-time
         expiresAt:
           type: string
           format: date-time
+    SharedPlanBody:
+      type: object
+      description: "Paylaşılan planın gövdesi (PLC-06 AC1). Arayana göre hesaplanan alanlar yok: sıra, puan ve dökümü, nedenler, yol süresi ve grup uyumu çıkış noktasından ya da arayanın bütçesinden türer; linki açan kişi başka yerden yola çıkar. Zaman çizelgesinde varış ve dönüş öğeleri saatsizdir (saat yol süresinden türer); yol süresi, bütçe ve grup menzili uyarıları düşer. Kartlar paylaşım anının kopyasıdır; fiyat yaşı okuma anında uygulanır (PLC-02 AC2). Bağlantılar her okumada yayındaki kayıtlardan `share_page` yüzeyiyle kurulur; hazır mesaj yalnız tarih, gece, kişi ve evcil hayvan bilgisini taşır (PLC-03 AC2)."
+      required: [region, accommodation, activities, food, timeline, weather, cost, warnings, outboundLinks, disclaimer]
+      additionalProperties: false
+      properties:
+        region:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            name:
+              type: string
+        accommodation:
+          anyOf:
+            - $ref: "#/components/schemas/AccommodationComponent"
+            - type: "null"
+        activities:
+          type: array
+          items:
+            $ref: "#/components/schemas/NearbyComponent"
+          maxItems: 3
+        food:
+          type: array
+          items:
+            $ref: "#/components/schemas/NearbyComponent"
+          maxItems: 3
+        timeline:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimelineEntry"
+        weather:
+          $ref: "#/components/schemas/WeatherSummary"
+        cost:
+          $ref: "#/components/schemas/PlanCost"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Warning"
+        outboundLinks:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutboundLinkPublic"
+        disclaimer:
+          type: string
+          description: PLC-05 AC2 sabit beyanı.
     ParseInput:
       type: object
       required: [text]

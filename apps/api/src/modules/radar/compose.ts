@@ -386,7 +386,10 @@ type Card = Schemas['PlaceCard'];
  * yeniden hesaplanır (konaklama tutarı yoksa toplam yok). Fiyat uyarısı güncel gün sayısıyla yeniden yazılır.
  * Hiçbir eşik aşılmadıysa plan aynen döner.
  */
-export function agePlanPrices(plan: Plan, now: number): Plan {
+/** Yaşlandırmanın okuduğu alanlar; paylaşılan plan gövdesi de (PLC-06) bu alanları taşır. */
+export type AgeablePlan = Pick<Plan, 'accommodation' | 'activities' | 'food' | 'timeline' | 'cost' | 'warnings'>;
+
+export function agePlanPrices<P extends AgeablePlan>(plan: P, now: number): P {
   const age = (iso: string) => Math.floor((now - Date.parse(iso)) / DAY_MS);
   let changed = false;
   const components = plan.cost.components.map((c): Schemas['CostComponent'] => {
