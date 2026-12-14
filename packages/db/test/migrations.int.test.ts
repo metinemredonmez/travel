@@ -309,7 +309,9 @@ const APP_API_PRIVILEGES = [
   // Hesaba yükseltme ve e-postayla dönüş (ACC-04): misafir satırı yalnız dar fonksiyonlarla bağlanır ve doğrulanır.
   'function:trips.claim_guest_member(uuid):EXECUTE',
   'function:trips.confirm_guest_email(uuid,text):EXECUTE',
+  'function:trips.end_membership(uuid):EXECUTE',
   'function:trips.find_rejoin_guest(bytea,text):EXECUTE',
+  'function:trips.set_member_role(uuid,text):EXECUTE',
   // Davet (GRP-02): hash ve amaç okunamaz; önizleme yalnız dar fonksiyonla; yalnız iptal sütunları güncellenir.
   'function:trips.invite_preview(bytea):EXECUTE',
   'trips.trip_invite(created_at):SELECT',
@@ -384,6 +386,7 @@ const APP_API_PRIVILEGES = [
   'trips.trip_member(rsvp):INSERT',
   'trips.trip_member(trip_id):INSERT',
   'trips.trip_member(car_seats):UPDATE',
+  'trips.trip_member(display_name):UPDATE',
   'trips.trip_member(pets_count):UPDATE',
   'trips.trip_member(pets_size):UPDATE',
   'trips.trip_member(rsvp):UPDATE',
@@ -2622,7 +2625,7 @@ test('RSVP (GRP-04): üye yalnız kendi RSVP sütunlarını günceller; kısıtl
   assert.equal((await rsvpOf(member))?.rsvp, 'going');
   assert.equal((await rsvpOf(mateMember))?.rsvp, 'pending');
   // Sütun izni: rol, hesap, misafir e-postası, ayrılma ve ad bu yoldan değişmez; geçersiz değeri CHECK durdurur.
-  for (const set of ["role = 'organizer'", `user_id = '${mate}'`, 'guest_email_normalized = NULL', 'removed_at = now()', "display_name = 'Başka'", 'joined_at = now()']) {
+  for (const set of ["role = 'organizer'", `user_id = '${mate}'`, 'guest_email_normalized = NULL', 'removed_at = now()', 'anonymized_at = now()', 'joined_at = now()']) {
     await assert.rejects(asTripActor('guest', guest, (c) => c.query(`UPDATE trips.trip_member SET ${set} WHERE id = $1`, [guest])), /permission denied/, set);
   }
   await assert.rejects(
@@ -2684,5 +2687,142 @@ test('RSVP (GRP-04): üye yalnız kendi RSVP sütunlarını günceller; kısıtl
   assert.equal(goneSelf.rowCount, 0);
   const afterLeave = await asTripActor('user', org, (c) => c.query<{ member_id: string }>('SELECT member_id FROM trips.v_member_constraint_peer'));
   assert.deepEqual(afterLeave.rows.map((r) => r.member_id).sort(), [guest, member].sort(), 'ayrılan üyenin özeti görünmez');
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
+});
+
+test('rol ve üyelik yönetimi (GRP-14): yalnız organizatör rol verir; devir; ortak organizatör sınırı; çıkarma ve ayrılma; en az bir organizatör', async () => {
+  const org = await newUser('role-org');
+  const users = await Promise.all(['role-a', 'role-b', 'role-c', 'role-d', 'role-e'].map((l) => newUser(l)));
+  const outsider = await newUser('role-out');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${orgMember}', now() + interval '1 day', 10)`,
+  );
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 1 WHERE id = '${trip}'`);
+  const ids: string[] = [];
+  for (const u of users) {
+    const id = randomUUID();
+    await asJoiner('user', u, (c) => c.query(joinSql, [inviteHash(token), id, 'Üye', null]));
+    ids.push(id);
+  }
+  const [a, b, c, d, e] = ids as [string, string, string, string, string];
+  const [ua, ub, , , ue] = users as [string, string, string, string, string];
+  const guest = randomUUID();
+  await asJoiner('anonymous', null, (cl) => cl.query(joinSql, [inviteHash(token), guest, 'Mert', null]));
+
+  type RoleRow = { outcome: string; trip_id: string | null; previous_role: string | null; demoted_member_id: string | null };
+  const setRole = (actor: string, target: string, role: string) =>
+    asTripActor('user', actor, (cl) =>
+      cl.query<RoleRow>('SELECT outcome, trip_id, previous_role, demoted_member_id FROM trips.set_member_role($1, $2)', [target, role]),
+    ).then((r) => r.rows[0]);
+  const tripRow = async () =>
+    (await query<{ co: number; active: number; version: number; booking: string | null }>(
+      migratorUrl,
+      `SELECT co_organizer_count AS co, active_member_count AS active, version, booking_owner_member_id AS booking FROM trips.trip WHERE id = '${trip}'`,
+    ))[0];
+  const roleOf = async (id: string) =>
+    (await query<{ role: string; removed: boolean; kind: string | null; by: string | null }>(
+      migratorUrl,
+      `SELECT role, removed_at IS NOT NULL AS removed, removal_kind AS kind, removed_by_member_id AS by FROM trips.trip_member WHERE id = '${id}'`,
+    ))[0];
+
+  // Rol: yalnız organizatör; kendi rolü, misafir ve aynı rol ayrı sonuç; sayaç ve plan sürümü.
+  const v0 = (await tripRow())?.version ?? 0;
+  assert.deepEqual(await setRole(org, a, 'co_organizer'), { outcome: 'changed', trip_id: trip, previous_role: 'member', demoted_member_id: null });
+  assert.deepEqual([(await tripRow())?.co, (await tripRow())?.version], [1, v0 + 1]);
+  assert.equal((await setRole(ua, b, 'co_organizer'))?.outcome, 'forbidden', 'ortak organizatör rol veremez');
+  assert.equal((await setRole(ub, c, 'co_organizer'))?.outcome, 'forbidden');
+  assert.equal((await setRole(org, orgMember, 'member'))?.outcome, 'self');
+  assert.equal((await setRole(org, guest, 'co_organizer'))?.outcome, 'guest', 'misafire rol verilmez');
+  assert.equal((await setRole(org, guest, 'organizer'))?.outcome, 'guest', 'misafire devir yok (AC2)');
+  assert.equal((await setRole(org, a, 'co_organizer'))?.outcome, 'unchanged');
+  assert.equal((await setRole(outsider, a, 'member'))?.outcome, 'not_found');
+  assert.equal((await setRole(org, randomUUID(), 'member'))?.outcome, 'not_found');
+  await assert.rejects(setRole(org, a, 'guest'), /geçersiz rol/);
+  await assert.rejects(
+    asTripActor('guest', guest, (cl) => cl.query('SELECT * FROM trips.set_member_role($1, $2)', [a, 'member'])),
+    /yalnız kullanıcı bağlamında/,
+  );
+  await assert.rejects(asTripActor(null, null, (cl) => cl.query('SELECT * FROM trips.set_member_role($1, $2)', [a, 'member'])), /yalnız kullanıcı/);
+  // Sınır: en çok 3 ortak organizatör (AC1).
+  assert.equal((await setRole(org, b, 'co_organizer'))?.outcome, 'changed');
+  assert.equal((await setRole(org, c, 'co_organizer'))?.outcome, 'changed');
+  assert.equal((await setRole(org, d, 'co_organizer'))?.outcome, 'limit');
+  assert.equal((await tripRow())?.co, 3);
+  // Devir: üyeye devirde eski organizatör ortak organizatör olur; sınır doluysa devir yapılmaz.
+  assert.equal((await setRole(org, d, 'organizer'))?.outcome, 'limit');
+  assert.equal((await roleOf(orgMember))?.role, 'organizer');
+  assert.deepEqual(await setRole(org, c, 'member'), { outcome: 'changed', trip_id: trip, previous_role: 'co_organizer', demoted_member_id: null });
+  assert.equal((await tripRow())?.co, 2);
+  const transferred = await setRole(org, a, 'organizer');
+  assert.deepEqual(transferred, { outcome: 'transferred', trip_id: trip, previous_role: 'co_organizer', demoted_member_id: orgMember });
+  assert.deepEqual([(await roleOf(a))?.role, (await roleOf(orgMember))?.role, (await tripRow())?.co], ['organizer', 'co_organizer', 2]);
+  assert.equal((await setRole(org, b, 'member'))?.outcome, 'forbidden', 'eski organizatör artık rol veremez');
+  // Doğrudan yazma yok: rol, sayaç ve ayrılma sütunları kapalı.
+  for (const sql of [
+    `UPDATE trips.trip_member SET role = 'organizer' WHERE id = '${e}'`,
+    `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${e}'`,
+    `UPDATE trips.trip SET co_organizer_count = 0 WHERE id = '${trip}'`,
+    `UPDATE trips.trip SET active_member_count = 1 WHERE id = '${trip}'`,
+  ]) {
+    await assert.rejects(asTripActor('user', ue, (cl) => cl.query(sql)), /permission denied/, sql);
+  }
+  // Görünen ad: yalnız kendi satırı.
+  const renamed = await asTripActor('user', ue, (cl) => cl.query(`UPDATE trips.trip_member SET display_name = 'Ece' WHERE id = $1`, [e]));
+  assert.equal(renamed.rowCount, 1);
+  const other = await asTripActor('user', ue, (cl) => cl.query(`UPDATE trips.trip_member SET display_name = 'Başka' WHERE id = $1`, [d]));
+  assert.equal(other.rowCount, 0);
+  await assert.rejects(
+    asTripActor('user', ue, (cl) => cl.query(`UPDATE trips.trip_member SET display_name = ' x' WHERE id = $1`, [e])),
+    /trip_member_name_ck/,
+  );
+
+  // En az bir organizatör: tek satırda rolü düşürmek ya da ayrılmak commit'te reddedilir.
+  const noOrganizer = (err: unknown) => (err as { constraint?: string }).constraint === 'trip_member_organizer_required';
+  await assert.rejects(query(migratorUrl, `UPDATE trips.trip_member SET role = 'member' WHERE id = '${a}'`), noOrganizer);
+  await assert.rejects(query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${a}'`), noOrganizer);
+
+  // Sonlandırma: ayrılma, çıkarma, kurallar.
+  type EndRow = { outcome: string; trip_id: string | null; removal_kind: string | null; target_role: string | null };
+  const end = (kind: 'user' | 'guest', actor: string, target: string) =>
+    asTripActor(kind, actor, (cl) => cl.query<EndRow>('SELECT outcome, trip_id, removal_kind, target_role FROM trips.end_membership($1)', [target])).then(
+      (r) => r.rows[0],
+    );
+  const [ownerUser] = [ua];
+  assert.equal((await end('user', ownerUser, a))?.outcome, 'organizer_must_transfer', 'organizatör önce devreder (AC2)');
+  assert.equal((await end('user', org, a))?.outcome, 'forbidden', 'ortak organizatör organizatörü çıkaramaz');
+  assert.equal((await end('user', ue, d))?.outcome, 'forbidden', 'üye başkasını çıkaramaz');
+  assert.equal((await end('guest', guest, e))?.outcome, 'forbidden');
+  assert.equal((await end('user', outsider, e))?.outcome, 'not_found');
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.member_constraint (member_id, trip_id, district_name, max_drive_minutes, budget_pp_max_kurus, budget_mode)
+     VALUES ('${guest}', '${trip}', 'Beşiktaş', 120, 50000, 'strict')`,
+  );
+  await query(migratorUrl, `UPDATE trips.trip SET booking_owner_member_id = '${guest}' WHERE id = '${trip}'`);
+  const before = await tripRow();
+  assert.deepEqual(await end('guest', guest, guest), { outcome: 'left', trip_id: trip, removal_kind: 'left', target_role: 'guest' });
+  const afterLeave = await tripRow();
+  assert.deepEqual(
+    [afterLeave?.active, afterLeave?.version, afterLeave?.booking, afterLeave?.co],
+    [(before?.active ?? 0) - 1, (before?.version ?? 0) + 1, null, before?.co],
+  );
+  assert.deepEqual(await roleOf(guest), { role: 'guest', removed: true, kind: 'left', by: null });
+  const [left] = await query<{ n: string }>(migratorUrl, `SELECT count(*)::text AS n FROM trips.member_constraint WHERE member_id = '${guest}'`);
+  assert.equal(left?.n, '0', 'ayrılanın kısıtları silinir');
+  assert.equal((await end('guest', guest, guest))?.outcome, 'not_found', 'ayrılan misafir tekrar işlem yapamaz');
+  // Ortak organizatör üye çıkarır; ortak organizatör çıkarılınca sayaç düşer.
+  assert.deepEqual(await end('user', org, e), { outcome: 'removed', trip_id: trip, removal_kind: 'removed', target_role: 'member' });
+  assert.deepEqual(await roleOf(e), { role: 'member', removed: true, kind: 'removed', by: orgMember });
+  const coBefore = (await tripRow())?.co ?? 0;
+  assert.equal((await end('user', ownerUser, b))?.outcome, 'removed');
+  assert.equal((await tripRow())?.co, coBefore - 1);
+  // Eşzamanlı iki çıkarma: biri çıkarır, diğeri bulamaz (BUS-02).
+  const race = await Promise.all([end('user', ownerUser, d), end('user', org, d)]);
+  assert.deepEqual(race.map((r) => r?.outcome).sort(), ['not_found', 'removed']);
+  await assert.rejects(asTripActor(null, null, (cl) => cl.query('SELECT * FROM trips.end_membership($1)', [c])), /yalnız üye bağlamında/);
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
 });

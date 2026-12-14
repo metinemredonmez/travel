@@ -4329,7 +4329,7 @@ paths:
       operationId: updateMember
       tags: [Grup]
       summary: Üye rolünü ya da adını değiştir
-      description: "Rol: yalnız organizatör; `organizer` atamak sahiplik devridir ve hedef kayıtlı üye olmalı (misafire devir yok; GRP-14 AC2). Ortak organizatör en fazla 3. Ad: yalnız üyenin kendisi. Kendi rolünü yükseltme yok (AZ-05 benzeri kural, plan düzeyinde)."
+      description: "Rol: yalnız organizatör; `organizer` atamak sahiplik devridir ve hedef kayıtlı üye olmalı (misafire devir yok; GRP-14 AC2). Ortak organizatör en fazla 3; dördüncüsü ve sayı doluyken üyeye devir 409 `resource-limit-reached` (`limit: co_organizers`). Misafire rol ve devir, organizatörün kendi rolü 422 `invariant` (`/role`). Ad: yalnız üyenin kendisi (başkasınınki 403). Kendi rolünü yükseltme yok (AZ-05 benzeri kural, plan düzeyinde). Değişiklik yoksa sürüm artmaz."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/MemberId"
@@ -4433,7 +4433,7 @@ paths:
       operationId: removeMember
       tags: [Grup]
       summary: Üyeyi çıkar ya da plandan ayrıl
-      description: "Organizatör ve ortak organizatör üye çıkarır (ortak organizatör organizatörü çıkaramaz). Üye kendi kaydını silerse plandan ayrılır; organizatör önce sahipliği devretmelidir. Çıkarılan üyenin o plandaki oturumu anında geçersiz olur; oyları silinir, harcamaları \"Ayrılan üye\" adıyla kalır (GRP-14 AC3, SES-04)."
+      description: "Organizatör ve ortak organizatör üye çıkarır (ortak organizatör organizatörü çıkaramaz). Üye kendi kaydını silerse plandan ayrılır; organizatör önce sahipliği devretmelidir. Çıkarılan üyenin o plandaki oturumu anında geçersiz olur; oyları silinir, harcamaları \"Ayrılan üye\" adıyla kalır (GRP-14 AC3, SES-04). Organizatör kendi kaydını silerse 409 `invalid-state`. Misafir kendisi ayrılırsa misafir çerezi silinir (`Set-Cookie`, `Max-Age=0`). Kısıt kaydı silinir; ayrılan kayıtlı üye davetle yeniden katılabilir (yeni üyelik)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/MemberId"

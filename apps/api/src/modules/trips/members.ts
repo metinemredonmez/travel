@@ -1,5 +1,5 @@
-// Üye listesi ve RSVP (GRP-04 AC1, AC4; GRP-05 AC2'nin okuma yarısı; PRD §6.2; 43-openapi listMembers, putMyRsvp;
-// AZ-01, AZ-02, API-02, BUS-02).
+// Üye listesi, RSVP, rol ve üyelik yönetimi (GRP-04 AC1, AC4; GRP-05 AC2'nin okuma yarısı; GRP-14 AC1–AC3; PRD §6.2;
+// 43-openapi listMembers, putMyRsvp, updateMember, removeMember; AZ-01, AZ-02, AZ-04, AZ-05, API-02, BUS-02, SES-04).
 // - Karar sırası (43-api §5): üyelik (404) → rol (403) → durum (409 invalid-state) → yazma. Gövde şeması, CSRF ve hız
 //   sınırı platform kapılarında.
 // - Projeksiyon bakan üyeye göre (API-02): e-posta ve hesap kimliği hiç dönmez. Kısıtların tamamı yalnız üyenin
@@ -9,19 +9,48 @@
 //   bariyer, AZ-02). Plan satırı kilitli; durum geçişiyle yarışmaz (BUS-02).
 // - Gövdede olmayan alan değişmez, `null` temizler. Değer değişmezse satır yazılmaz ve sürüm artmaz: aynı PUT'un
 //   tekrarı yan etkisizdir (43-api GRP-04 notu).
+// - Rol ve sahiplik devri yalnız `trips.set_member_role`, üyeliği sonlandırma yalnız `trips.end_membership` ile
+//   (veritabanı kuralı yeniden denetler; iki bariyer). Rol yalnız organizatörün, ad yalnız üyenin kendisinin.
+//   Sıra: hedef üye (404) → yetki (403) → sürüm (409) → alan kuralları (422) → sınır (409) → yazma.
+// - Çıkarılan ya da ayrılan misafirin bütün oturumları aynı transaction'da kapanır (SES-04); kayıtlı üyenin plan
+//   erişimi her istekteki üyelik denetimiyle anında biter.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
 import type { Principal } from '../../platform/access.js';
+import { AuditRecorder } from '../../platform/audit.js';
 import type { Db, TripRole } from '../../platform/database.js';
+import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { GeoOrigins } from '../geo/index.js';
+import { GuestSessions } from '../identity/index.js';
+import { DISPLAY_NAME } from './join.js';
 import { checkGate } from './policy.js';
-import { gateProblem, inTrip, type Trx } from './scope.js';
+import { auditActor, gateProblem, inTrip, type Me, type TripActor, type Trx } from './scope.js';
+import { normalizeText } from './text.js';
 
 type TripMember = Schemas['TripMember'];
 type RsvpInput = Schemas['RsvpInput'];
+type MemberPatch = Schemas['MemberPatch'];
 type PetSize = 'small' | 'medium' | 'large';
+const MAX_VERSION = 2_147_483_647;
+
+/** Kaldırma isteği: `version` zorunlu tam sayı (43-openapi VersionQuery). */
+export function parseVersionQuery(raw: Record<string, unknown>): number {
+  const v = raw.version;
+  const error = (code: string, detail: string): ProblemException =>
+    new ProblemException(Problems.validationFailed([{ pointer: '#/query/version', code, detail }]));
+  if (v === undefined) throw error('required', 'Beklenen sürüm (version) zorunludur.');
+  if (typeof v !== 'string' || !/^[0-9]{1,10}$/.test(v)) throw error('format', 'Sürüm pozitif tam sayı olmalıdır.');
+  const n = Number(v);
+  if (n < 1 || n > MAX_VERSION) throw error('min', 'Sürüm 1 ile 2147483647 arasında olmalıdır.');
+  return n;
+}
+
+function invariant(pointer: string, detail: string): FieldError {
+  return { pointer, code: 'invariant', detail };
+}
 
 /** Liste sırası: rol, sonra katılım zamanı (Varsayım; 43-api GRP-04 notu). */
 const ROLE_ORDER: Record<TripRole, number> = { organizer: 0, co_organizer: 1, member: 2, guest: 3 };
@@ -83,6 +112,8 @@ export class TripMembers {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     private readonly origins: GeoOrigins,
+    private readonly guests: GuestSessions,
+    private readonly audit: AuditRecorder,
   ) {}
 
   async list(principal: Principal, tripId: string): Promise<{ items: TripMember[] }> {
@@ -139,6 +170,133 @@ export class TripMembers {
     const row = snap.rows[0];
     if (!row) throw new Error('RSVP sonrası üyelik okunamadı');
     return this.view(row, snap, await this.constraints(snap));
+  }
+
+  /**
+   * Rol (yalnız organizatör; `organizer` sahiplik devridir) ya da görünen ad (yalnız üyenin kendisi). Gövdede
+   * `version` zorunlu; hedef üyenin sürümüyle eşleşmeli.
+   */
+  async update(principal: Principal, tripId: string, memberId: string, patch: MemberPatch): Promise<TripMember> {
+    const snap = await inTrip(this.db, principal, tripId, true, async (trx, { trip, me }) => {
+      const gate = checkGate('updateMember', me.role, trip.status);
+      if (!gate.ok) throw gateProblem(gate);
+      const target = await this.target(trx, tripId, memberId);
+      const isSelf = target.id === me.memberId;
+      if (patch.role !== undefined && me.role !== 'organizer') throw new ProblemException(Problems.forbidden());
+      if (patch.displayName !== undefined && !isSelf) throw new ProblemException(Problems.forbidden());
+      if (patch.version !== target.version) await this.conflict(trx, tripId, me.memberId, target);
+
+      const errors: FieldError[] = [];
+      let displayName: string | null = null;
+      if (patch.displayName !== undefined) {
+        const name = normalizeText(patch.displayName, DISPLAY_NAME);
+        if (!name.ok) errors.push(name.error);
+        else if (name.value === null) errors.push({ pointer: '/displayName', code: 'required', detail: 'Görünen ad gerekli.' });
+        else displayName = name.value;
+      }
+      if (patch.role !== undefined) {
+        if (isSelf) errors.push(invariant('/role', 'Kendi rolünüzü değiştiremezsiniz; sahipliği başka bir kayıtlı üyeye devredin.'));
+        else if (target.role === 'guest') {
+          errors.push(invariant('/role', 'Misafire rol verilemez ve sahiplik devredilemez; önce hesap açması gerekir.'));
+        }
+      }
+      if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
+
+      if (displayName !== null && displayName !== target.display_name) {
+        await trx
+          .updateTable('trips.trip_member')
+          .set({ display_name: displayName, updated_at: sql<Date>`now()`, version: sql<number>`version + 1` })
+          .where('id', '=', target.id)
+          .where('trip_id', '=', tripId)
+          .where('removed_at', 'is', null)
+          .executeTakeFirstOrThrow();
+      }
+      if (patch.role !== undefined) await this.setRole(trx, principal as TripActor, tripId, me, target, patch.role);
+      return this.snapshot(trx, tripId, me.memberId, target.id);
+    });
+    const row = snap.rows[0];
+    if (!row) throw new Error('güncellenen üye okunamadı');
+    return this.view(row, snap, row.id === snap.meId ? await this.constraints(snap) : null);
+  }
+
+  /**
+   * Üye kendi kaydını silerse ayrılır; organizatör önce sahipliği devreder (409). Organizatör ve ortak organizatör
+   * başka üyeyi çıkarır; ortak organizatör organizatörü çıkaramaz (403). Döner: aktör kendisi ayrıldıysa ve misafirse
+   * true (istemcinin misafir çerezi silinir).
+   */
+  async remove(principal: Principal, tripId: string, memberId: string, version: number): Promise<{ selfGuestLeft: boolean }> {
+    return inTrip(this.db, principal, tripId, true, async (trx, { trip, me }) => {
+      const gate = checkGate('removeMember', me.role, trip.status);
+      if (!gate.ok) throw gateProblem(gate);
+      const target = await this.target(trx, tripId, memberId);
+      const isSelf = target.id === me.memberId;
+      if (!isSelf && (!['organizer', 'co_organizer'].includes(me.role) || target.role === 'organizer')) {
+        throw new ProblemException(Problems.forbidden());
+      }
+      if (version !== target.version) await this.conflict(trx, tripId, me.memberId, target);
+      if (isSelf && me.role === 'organizer') {
+        throw new ProblemException(Problems.invalidState('Plandan ayrılmadan önce sahipliği bir kayıtlı üyeye devredin.'));
+      }
+      const { rows } = await sql<{ outcome: string; removal_kind: string | null; target_role: string | null }>`
+        SELECT outcome, removal_kind, target_role FROM trips.end_membership(${target.id})`.execute(trx);
+      const out = rows[0];
+      // Uygulama kuralları veritabanıyla aynı; farklı sonuç programlama hatasıdır.
+      if (!out || (out.outcome !== 'left' && out.outcome !== 'removed')) throw new Error(`üyelik sonlandırılamadı: ${out?.outcome}`);
+      if (target.role === 'guest') await this.guests.revokeAllForMember(target.id, 'member_removed', trx);
+      await this.audit.record(trx, {
+        actor: auditActor(principal as TripActor, me.role),
+        action: out.outcome === 'left' ? 'trips.member.leave' : 'trips.member.remove',
+        object: { type: 'trip_member', id: target.id },
+        tripId,
+        outcome: 'success',
+        before: { role: target.role, active: true },
+        after: { active: false, removalKind: out.removal_kind },
+      });
+      return { selfGuestLeft: isSelf && target.role === 'guest' };
+    });
+  }
+
+  private async target(trx: Trx, tripId: string, memberId: string): Promise<MemberRow> {
+    if (!UUID_V7_PATTERN.test(memberId)) throw new ProblemException(Problems.notFound());
+    const row = await trx
+      .selectFrom('trips.trip_member')
+      .select(MEMBER_COLUMNS)
+      .where('id', '=', memberId)
+      .where('trip_id', '=', tripId)
+      .where('removed_at', 'is', null)
+      .executeTakeFirst();
+    if (!row) throw new ProblemException(Problems.notFound());
+    return row;
+  }
+
+  /** 409 version-conflict: gövdede bakan üyenin göreceği güncel hâl (43-api §8). */
+  private async conflict(trx: Trx, tripId: string, meId: string, target: MemberRow): Promise<never> {
+    const snap = await this.snapshot(trx, tripId, meId, target.id);
+    const current = this.view(target, snap, target.id === meId ? await this.constraints(snap) : null);
+    throw new ProblemException(Problems.versionConflict(target.version, current));
+  }
+
+  private async setRole(trx: Trx, actor: TripActor, tripId: string, me: Me, target: MemberRow, role: NonNullable<MemberPatch['role']>): Promise<void> {
+    const { rows } = await sql<{ outcome: string; demoted_member_id: string | null }>`
+      SELECT outcome, demoted_member_id FROM trips.set_member_role(${target.id}, ${role})`.execute(trx);
+    const out = rows[0];
+    if (out?.outcome === 'unchanged') return;
+    if (out?.outcome === 'limit') {
+      throw new ProblemException(
+        Problems.resourceLimitReached('co_organizers', 'Bir planda en çok 3 ortak organizatör olabilir. Önce birinin rolünü üyeye çevirin.'),
+      );
+    }
+    if (out?.outcome !== 'changed' && out?.outcome !== 'transferred') throw new Error(`rol değiştirilemedi: ${out?.outcome}`);
+    const transferred = out.outcome === 'transferred';
+    await this.audit.record(trx, {
+      actor: auditActor(actor, me.role),
+      action: transferred ? 'trips.ownership.transfer' : 'trips.member.role',
+      object: { type: 'trip_member', id: target.id },
+      tripId,
+      outcome: 'success',
+      before: { role: target.role },
+      after: transferred ? { role: 'organizer', previousOrganizerMemberId: out.demoted_member_id, previousOrganizerRole: 'co_organizer' } : { role },
+    });
   }
 
   /** Projeksiyon için gereken satırlar; `only` verilirse yalnız o üye. */

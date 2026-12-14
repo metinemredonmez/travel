@@ -164,13 +164,16 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 --   bağlanır; dönüşte üye `trips.find_rejoin_guest` ile bulunur, adres `trips.confirm_guest_email` ile doğrulanır.
 -- - RSVP (GRP-04): üye yalnız kendi satırının RSVP sütunlarını günceller (`trip_member_self_update`). Kısıtlar
 --   yalnız iki görünümden okunur: kendi kaydı tam, diğer üyelerinki özet (GRP-05 AC2).
+-- - rol ve üyelik yönetimi (GRP-14): rol, sahiplik devri ve üyeliği sonlandırma yalnız `trips.set_member_role` ve
+--   `trips.end_membership` ile; üye kendi görünen adını kendi satırında değiştirir.
 -- worker'ın bu dilimde trips erişimi yok (tamamlanma ve arşivleme işleri kendi dilimlerinde).
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
 GRANT USAGE ON SCHEMA trips TO app_api;
 GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trips.actor_manager_trip_ids(),
   trips.invite_preview(bytea), trips.join_trip(bytea, uuid, text, text), trips.guest_member_is_active(uuid, uuid),
-  trips.find_rejoin_guest(bytea, text), trips.confirm_guest_email(uuid, text), trips.claim_guest_member(uuid)
+  trips.find_rejoin_guest(bytea, text), trips.confirm_guest_email(uuid, text), trips.claim_guest_member(uuid),
+  trips.set_member_role(uuid, text), trips.end_membership(uuid)
   TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
 GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,
@@ -181,7 +184,7 @@ GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, book
   ON trips.trip TO app_api;
 GRANT SELECT ON trips.trip_member TO app_api;
 GRANT INSERT (id, trip_id, user_id, display_name, role, rsvp, pets_count, pets_size) ON trips.trip_member TO app_api;
-GRANT UPDATE (rsvp, pets_count, pets_size, car_seats, updated_at, version) ON trips.trip_member TO app_api;
+GRANT UPDATE (rsvp, pets_count, pets_size, car_seats, display_name, updated_at, version) ON trips.trip_member TO app_api;
 GRANT SELECT ON trips.v_member_constraint_self, trips.v_member_constraint_peer TO app_api;
 GRANT INSERT (member_id, trip_id, origin_cell_id, district_id, district_name, max_drive_minutes, budget_pp_max_kurus,
               budget_mode, required_tags, preferred_tags)

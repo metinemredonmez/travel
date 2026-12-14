@@ -1,5 +1,6 @@
 // Üye listesi ve RSVP uçtan uca (GRP-04 AC1, AC4; GRP-05 AC2'nin okuma yarısı; PRD §6.2; 43-openapi listMembers,
-// putMyRsvp; AZ-01, AZ-02, AZ-04, API-02, BUS-02, INP-01, WEB-03).
+// putMyRsvp; GRP-14 AC1–AC3: updateMember, removeMember; AZ-01, AZ-02, AZ-04, AZ-05, API-02, BUS-02, INP-01, SES-04,
+// WEB-03).
 // Gerçek PostgreSQL + Valkey, sentetik katalog; dışarıya istek yok. Her istemci kendi çerez kavanozunu taşır.
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
@@ -127,7 +128,9 @@ const rsvp = (client: Client | null, tripId: string, body: unknown, opts: { csrf
 const members = (client: Client | null, tripId: string) => call<{ items: Member[] }>('GET', `/v1/trips/${tripId}/members`, client);
 
 /** Plan, organizatör, bir kayıtlı üye ve bir misafir. */
-async function party(tag: string): Promise<{ trip: Trip; org: Client; deniz: Client; denizId: string; guest: Client; guestId: string }> {
+async function party(
+  tag: string,
+): Promise<{ trip: Trip; org: Client; deniz: Client; denizId: string; guest: Client; guestId: string; token: string }> {
   const org = await newUser(`${tag}-org`, 'Ece');
   const deniz = await newUser(`${tag}-deniz`, 'Deniz');
   const trip = await newTrip(org);
@@ -135,7 +138,7 @@ async function party(tag: string): Promise<{ trip: Trip; org: Client; deniz: Cli
   const g = await joinedAsGuest(inv.token, 'Mert');
   const d = await join(deniz, inv.token, { privacyNoticeVersion: notice });
   assert.equal(d.status, 201, JSON.stringify(d.body));
-  return { trip, org, deniz, denizId: d.body.memberId, guest: g.client, guestId: g.result.memberId };
+  return { trip, org, deniz, denizId: d.body.memberId, guest: g.client, guestId: g.result.memberId, token: inv.token };
 }
 
 function memberValid(m: Member): void {
@@ -355,4 +358,201 @@ test('yetki, durum ve girdi: üye olmayan ve başka planın misafiri 404; ayrıl
   assert.equal(closed.status, 409);
   assert.equal((closed.body as unknown as ProblemBody).code, 'invalid-state');
   assert.equal((await members(guest, trip.id)).status, 200);
+});
+
+const patchMember = (client: Client | null, tripId: string, memberId: string, body: unknown) =>
+  call<Member>('PATCH', `/v1/trips/${tripId}/members/${memberId}`, client, body);
+const removeMember = (client: Client | null, tripId: string, memberId: string, version: number | string | null) =>
+  call<Record<string, never>>('DELETE', `/v1/trips/${tripId}/members/${memberId}${version === null ? '' : `?version=${version}`}`, client);
+
+async function joinUser(token: string, tag: string, name: string): Promise<{ client: Client; memberId: string }> {
+  const client = await newUser(tag, name);
+  const r = await join(client, token, { privacyNoticeVersion: notice });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return { client, memberId: r.body.memberId };
+}
+
+async function versionOf(memberId: string): Promise<number> {
+  const [row] = await asOwner<{ version: number }>('SELECT version FROM trips.trip_member WHERE id = $1', [memberId]);
+  return row?.version ?? 0;
+}
+
+async function auditCount(tripId: string, action: string): Promise<number> {
+  const [row] = await asOwner<{ n: number }>('SELECT count(*)::int AS n FROM platform.audit_log WHERE trip_id = $1 AND action = $2', [tripId, action]);
+  return row?.n ?? 0;
+}
+
+test('rol (AC1): yalnız organizatör; en çok 3 ortak organizatör; misafire ve kendine rol yok; sürüm; ad yalnız kendisi', async () => {
+  const { trip, org, deniz, denizId, guest, guestId, token } = await party('role');
+  const extra = await Promise.all([joinUser(token, 'role-x', 'Ali'), joinUser(token, 'role-y', 'Banu'), joinUser(token, 'role-z', 'Can')]);
+  const orgId = (await members(org, trip.id)).body.items.find((m) => m.isMe)?.id ?? '';
+
+  const v = await versionOf(denizId);
+  const co = await patchMember(org, trip.id, denizId, { role: 'co_organizer', version: v });
+  assert.equal(co.status, 200, JSON.stringify(co.body));
+  assert.equal(co.headers.get('cache-control'), 'private, no-store');
+  memberValid(co.body);
+  assert.deepEqual([co.body.id, co.body.role, co.body.isMe, co.body.constraints, co.body.version], [denizId, 'co_organizer', false, null, v + 1]);
+  const seen = await call<Trip>('GET', `/v1/trips/${trip.id}`, deniz);
+  assert.equal(seen.body.me.role, 'co_organizer');
+  const inv = await call('POST', `/v1/trips/${trip.id}/invites`, deniz, {}, { 'idempotency-key': key() });
+  assert.equal(inv.status, 201, 'ortak organizatör davet üretir');
+  assert.equal(await auditCount(trip.id, 'trips.member.role'), 1);
+
+  // Yetki: ortak organizatör ve misafir rol veremez; ad yalnız kendisinin.
+  const [ali, banu, can] = extra as [{ client: Client; memberId: string }, { client: Client; memberId: string }, { client: Client; memberId: string }];
+  for (const [who, client] of [['ortak organizatör', deniz], ['misafir', guest], ['üye', ali.client]] as const) {
+    const r = await patchMember(client, trip.id, banu.memberId, { role: 'co_organizer', version: await versionOf(banu.memberId) });
+    assert.equal(r.status, 403, who);
+  }
+  assert.equal((await patchMember(org, trip.id, guestId, { displayName: 'Başka', version: await versionOf(guestId) })).status, 403);
+  // Alan kuralları: kendi rolü ve misafir 422; şema dışı değer 422.
+  const self = await patchMember(org, trip.id, orgId, { role: 'member', version: await versionOf(orgId) });
+  assert.equal(self.status, 422);
+  assert.deepEqual(errorsOf(self.body), ['/role invariant']);
+  for (const role of ['co_organizer', 'organizer', 'member']) {
+    const g = await patchMember(org, trip.id, guestId, { role, version: await versionOf(guestId) });
+    assert.equal(g.status, 422, role);
+    assert.deepEqual(errorsOf(g.body), ['/role invariant'], 'misafire rol ve devir yok (AC2)');
+  }
+  for (const [body, expected] of [
+    [{ role: 'guest', version: 1 }, '/role enum'],
+    [{ role: 'member' }, '/version required'],
+    [{ role: 'member', version: 1, rsvp: 'going' }, '/rsvp unknown_field'],
+  ] as const) {
+    const r = await patchMember(org, trip.id, ali.memberId, body);
+    assert.equal(r.status, 422, JSON.stringify(body));
+    assert.ok(errorsOf(r.body).includes(expected), `${JSON.stringify(body)} → ${JSON.stringify(errorsOf(r.body))}`);
+  }
+  // Sürüm: eski sürüm 409; gövdede güncel hâl.
+  const stale = await patchMember(org, trip.id, denizId, { role: 'member', version: v });
+  assert.equal(stale.status, 409);
+  const conflict = stale.body as unknown as { code: string; currentVersion: number; current: Member };
+  assert.deepEqual([conflict.code, conflict.currentVersion, conflict.current.id, conflict.current.role], ['version-conflict', v + 1, denizId, 'co_organizer']);
+  // Hedef: bilinmeyen, bozuk ve başka planın üyesi aynı 404.
+  const otherTrip = await party('role-b');
+  for (const id of [uuidv7(), 'bozuk', otherTrip.guestId, otherTrip.denizId]) {
+    assert.equal((await patchMember(org, trip.id, id, { role: 'member', version: 1 })).status, 404, id);
+  }
+  // Sınır: dördüncü ortak organizatör 409 resource-limit-reached; satır değişmez.
+  assert.equal((await patchMember(org, trip.id, ali.memberId, { role: 'co_organizer', version: await versionOf(ali.memberId) })).status, 200);
+  assert.equal((await patchMember(org, trip.id, banu.memberId, { role: 'co_organizer', version: await versionOf(banu.memberId) })).status, 200);
+  const canV = await versionOf(can.memberId);
+  const full = await patchMember(org, trip.id, can.memberId, { role: 'co_organizer', version: canV });
+  assert.equal(full.status, 409);
+  assert.deepEqual([(full.body as unknown as { code: string; limit: string }).code, (full.body as unknown as { limit: string }).limit], [
+    'resource-limit-reached',
+    'co_organizers',
+  ]);
+  assert.equal(await versionOf(can.memberId), canV);
+  // Aynı rol: değişiklik yok, sürüm artmaz.
+  const aliV = await versionOf(ali.memberId);
+  const same = await patchMember(org, trip.id, ali.memberId, { role: 'co_organizer', version: aliV });
+  assert.deepEqual([same.status, same.body.version], [200, aliV]);
+  // Üyeye çevirme sınırı açar.
+  assert.equal((await patchMember(org, trip.id, ali.memberId, { role: 'member', version: aliV })).body.role, 'member');
+  assert.equal((await patchMember(org, trip.id, can.memberId, { role: 'co_organizer', version: canV })).status, 200);
+
+  // Görünen ad: yalnız kendisi; NFC, kırpılır; kurallar.
+  const gv = await versionOf(guestId);
+  const renamed = await patchMember(guest, trip.id, guestId, { displayName: '  Mert Can  ', version: gv });
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+  assert.deepEqual([renamed.body.displayName, renamed.body.isMe, renamed.body.version], ['Mert Can', true, gv + 1]);
+  for (const [displayName, expected] of [[' a ', '/displayName min_length'], ['Mert‮', '/displayName format']] as const) {
+    const r = await patchMember(guest, trip.id, guestId, { displayName, version: gv + 1 });
+    assert.equal(r.status, 422, displayName);
+    assert.ok(errorsOf(r.body).includes(expected), JSON.stringify(errorsOf(r.body)));
+  }
+  assert.equal((await patchMember(guest, trip.id, guestId, { displayName: 'Mert Can', version: gv + 1 })).body.version, gv + 1, 'aynı ad sürümü artırmaz');
+  assert.equal((await patchMember(null, trip.id, guestId, { displayName: 'X Y', version: 1 })).status, 401);
+});
+
+test('sahiplik devri (AC2): yalnız kayıtlı üyeye; eski organizatör ortak organizatör; organizatör önce devreder, sonra ayrılır', async () => {
+  const { trip, org, deniz, denizId } = await party('owner');
+  const orgId = (await members(org, trip.id)).body.items.find((m) => m.isMe)?.id ?? '';
+  const leave = await removeMember(org, trip.id, orgId, await versionOf(orgId));
+  assert.equal(leave.status, 409);
+  assert.equal((leave.body as unknown as ProblemBody).code, 'invalid-state', 'organizatör önce devreder');
+
+  const t = await call<Trip>('GET', `/v1/trips/${trip.id}`, org);
+  const moved = await patchMember(org, trip.id, denizId, { role: 'organizer', version: await versionOf(denizId) });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal(moved.body.role, 'organizer');
+  const after = await call<Trip>('GET', `/v1/trips/${trip.id}`, org);
+  assert.equal(after.body.me.role, 'co_organizer');
+  assert.ok(after.body.version > t.body.version, 'plan sürümü artar');
+  assert.equal((await call<Trip>('GET', `/v1/trips/${trip.id}`, deniz)).body.me.role, 'organizer');
+  assert.equal(await auditCount(trip.id, 'trips.ownership.transfer'), 1);
+  const [audit] = await asOwner<{ before: unknown; after: { previousOrganizerMemberId: string } }>(
+    "SELECT before, after FROM platform.audit_log WHERE trip_id = $1 AND action = 'trips.ownership.transfer'",
+    [trip.id],
+  );
+  assert.equal(audit?.after.previousOrganizerMemberId, orgId);
+  // Eski organizatör artık rol veremez; ama ortak organizatör olarak ayrılabilir.
+  assert.equal((await patchMember(org, trip.id, denizId, { role: 'member', version: await versionOf(denizId) })).status, 403);
+  assert.equal((await removeMember(org, trip.id, orgId, await versionOf(orgId))).status, 204);
+  assert.equal((await call('GET', `/v1/trips/${trip.id}`, org)).status, 404, 'ayrılan için plan yok');
+  const [counts] = await asOwner<{ co: number; active: number }>(
+    'SELECT co_organizer_count AS co, active_member_count AS active FROM trips.trip WHERE id = $1',
+    [trip.id],
+  );
+  assert.deepEqual(counts, { co: 0, active: 2 });
+});
+
+test('çıkarma ve ayrılma (AC3): misafir oturumu anında kapanır; ortak organizatör organizatörü çıkaramaz; sürüm; durum', async () => {
+  const { trip, org, deniz, denizId, guest, guestId, token } = await party('remove');
+  const orgId = (await members(org, trip.id)).body.items.find((m) => m.isMe)?.id ?? '';
+  const second = await joinedAsGuest(token, 'Selin');
+  const ali = await joinUser(token, 'remove-ali', 'Ali');
+  await patchMember(org, trip.id, denizId, { role: 'co_organizer', version: await versionOf(denizId) });
+
+  // Yetki: üye ve misafir başkasını çıkaramaz; ortak organizatör organizatörü çıkaramaz.
+  assert.equal((await removeMember(ali.client, trip.id, guestId, await versionOf(guestId))).status, 403);
+  assert.equal((await removeMember(guest, trip.id, ali.memberId, await versionOf(ali.memberId))).status, 403);
+  assert.equal((await removeMember(deniz, trip.id, orgId, await versionOf(orgId))).status, 403);
+  // Sorgu ve sürüm.
+  const missing = await removeMember(deniz, trip.id, guestId, null);
+  assert.equal(missing.status, 422);
+  assert.deepEqual(errorsOf(missing.body), ['#/query/version required']);
+  assert.deepEqual(errorsOf((await removeMember(deniz, trip.id, guestId, 'abc')).body), ['#/query/version format']);
+  assert.equal((await call('DELETE', `/v1/trips/${trip.id}/members/${guestId}?version=1&x=1`, deniz)).status, 422);
+  const stale = await removeMember(deniz, trip.id, guestId, (await versionOf(guestId)) + 5);
+  assert.equal(stale.status, 409);
+  assert.equal((stale.body as unknown as ProblemBody).code, 'version-conflict');
+
+  // Ortak organizatör misafiri çıkarır: misafir oturumu aynı anda kapanır, plan ona yok.
+  await rsvp(guest, trip.id, { rsvp: 'going', carSeats: 2 });
+  const out = await removeMember(deniz, trip.id, guestId, await versionOf(guestId));
+  assert.equal(out.status, 204, JSON.stringify(out.body));
+  assert.equal((await call('GET', `/v1/trips/${trip.id}`, guest)).status, 401, 'çıkarılan misafirin oturumu geçersiz (SES-04)');
+  const [sess] = await asOwner<{ open: number; reason: string | null }>(
+    "SELECT count(*) FILTER (WHERE revoked_at IS NULL)::int AS open, max(revoke_reason) AS reason FROM identity.session WHERE kind = 'guest' AND guest_member_id = $1",
+    [guestId],
+  );
+  assert.deepEqual(sess, { open: 0, reason: 'member_removed' });
+  const list = await members(org, trip.id);
+  assert.ok(!list.body.items.some((m) => m.id === guestId), 'çıkarılan listede yok');
+  assert.equal(await auditCount(trip.id, 'trips.member.remove'), 1);
+  assert.equal((await removeMember(deniz, trip.id, guestId, 1)).status, 404, 'ikinci çıkarma 404');
+
+  // Misafir kendisi ayrılır: oturum kapanır ve çerezi silinir.
+  const self = await removeMember(second.client, trip.id, second.result.memberId, await versionOf(second.result.memberId));
+  assert.equal(self.status, 204);
+  assert.ok(self.setCookies.some((c) => c.startsWith('__Host-gsid=') && /Max-Age=0/.test(c)), 'misafir çerezi silinir');
+  assert.equal((await call('GET', `/v1/trips/${trip.id}`, second.client)).status, 401);
+  // Kayıtlı üye ayrılır; aynı davetle yeniden katılabilir (yeni üyelik).
+  assert.equal((await removeMember(ali.client, trip.id, ali.memberId, await versionOf(ali.memberId))).status, 204);
+  assert.equal((await call('GET', `/v1/trips/${trip.id}`, ali.client)).status, 404);
+  const back = await join(ali.client, token, { privacyNoticeVersion: notice });
+  assert.equal(back.status, 201);
+  assert.notEqual(back.body.memberId, ali.memberId);
+  assert.equal(await auditCount(trip.id, 'trips.member.leave'), 2);
+  const t = await call<Trip>('GET', `/v1/trips/${trip.id}`, org);
+  assert.deepEqual(t.body.rsvpCounts, { going: 1, maybe: 0, notGoing: 0, pending: 2 });
+
+  // Kapanan plan: çıkarma 409 (PRD §6.3).
+  await asOwner("UPDATE trips.trip SET status = 'cancelled' WHERE id = $1", [trip.id]);
+  const closed = await removeMember(deniz, trip.id, back.body.memberId, await versionOf(back.body.memberId));
+  assert.equal(closed.status, 409);
+  assert.equal((closed.body as unknown as ProblemBody).code, 'invalid-state');
 });

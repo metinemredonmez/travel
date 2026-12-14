@@ -1985,6 +1985,13 @@ Kısıtlar ayrı tabloda: bütçe tutarı yalnız üyenin kendisine görünür (
   - İki görünüm sahip yetkisiyle çalışır; kapsam koşulu görünümün içindedir (`actor_member_ids()`, `actor_trip_ids()`) ve `security_barrier` açıktır. `app_api` tabloyu doğrudan okuyamaz; görünümlere yalnız `SELECT` izni var.
   - RSVP yazması: `trip_member_self_update` politikası (`UPDATE`, yalnız aktörün etkin üyelikleri) ve sütun izni (`rsvp`, `pets_count`, `pets_size`, `car_seats`, `updated_at`, `version`). Rol, hesap, ad, misafir e-postası ve ayrılma sütunları bu yoldan değişmez. `trip_member`'da `updated_at` tetikleyicisi yok; uygulama yazar.
   - Testler: `packages/db/test/migrations.int.test.ts` ("RSVP (GRP-04)": başkasının satırı, sütun izni, CHECK'ler, görünüm sütunları, ayrılan üye), `apps/api/test/trip-members.int.test.ts` (3).
+- **Uygulandı (GRP-14 birinci parça, migration 0019, 14.12.2026): rol ve üyelik yönetimi** (`trip_member` için; §4.7).
+  - `trips.set_member_role(target, role)`: aktör RLS bağlamındaki kullanıcıdır ve planın organizatörü olmalıdır. Plan, sonra üyeler kimlik sırasıyla kilitlenir. Sonuçlar: `changed`, `transferred` (eski organizatör `co_organizer`), `unchanged`, `limit` (ortak organizatör 3), `self`, `guest`, `forbidden`, `not_found`. Değişen üyelerin ve planın `version`'ı artar; `co_organizer_count` aynı transaction'da güncellenir.
+  - `trips.end_membership(target)`: aktör kullanıcı ya da plana bağlı misafir. Kendisi → `left` (organizatörse `organizer_must_transfer`); başkası → organizatör ya da ortak organizatör, hedef organizatör değilse `removed` (`removed_by_member_id` dolu). Sayaçlar ve plan sürümü güncellenir, `booking_owner_member_id` boşalır, `member_constraint` satırı silinir. Misafir oturumlarını uygulama aynı transaction'da kapatır.
+  - `trip_member_organizer_guard_trg`: organizatör satırının rolü değişir ya da ayrılırsa commit'te etkin organizatör aranır (`trip_member_organizer_required`). Silinmiş ya da `purge_after` dolu planda atlanır (hesap silme dilimi bu istisnayı kullanacak).
+  - `display_name` sütun izni: üye kendi adını `trip_member_self_update` politikasıyla değiştirir. Rol, sayaç ve ayrılma sütunlarına `app_api` doğrudan yazamaz.
+  - Sonraki dilimler `end_membership`'e ekleme yapacak: oyların silinmesi (GRP-06/07), harcamaların "Ayrılan üye" adıyla kalması (ledger).
+  - Testler: `packages/db/test/migrations.int.test.ts` ("rol ve üyelik yönetimi (GRP-14)"), `apps/api/test/trip-members.int.test.ts` (3 yeni).
 
 ##### `trips.member_merge_request` (PRD §6.5: onaylı misafir birleştirme)
 

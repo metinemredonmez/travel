@@ -982,7 +982,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Önizlemede organizatörün görünen adı gösterilmeli mi? PRD AC5 "üye adı yok" diyor; organizatör de üyedir. Şimdilik gösterilmiyor.
 - Anahtar döndürme: KEK sürümü değişirse son 24 saatin şifreli tekrar oynatmaları açılamaz ve 500 döner. Döndürmede eski sürüm idempotency penceresi (24 saat) boyunca açma için tutulmalı (KEY-02); çoklu sürüm desteği henüz yok.
 - Süresi dolmuş davetler ne zaman silinmeli? Şimdi plan silinene kadar kalıyor (liste en çok 50 kaydı gösteriyor). Saklama işi DAT diliminde karara bağlanmalı.
-- Organizatör bir daveti iptal edince o davetle katılmış üyeler etkilenmeli mi? Şimdiki tasarımda etkilenmez (iptal yalnız yeni katılımı durdurur); GRP-03 ve GRP-14'te netleşmeli.
+- Organizatör bir daveti iptal edince o davetle katılmış üyeler etkilenmeli mi? Şimdiki tasarımda etkilenmez (iptal yalnız yeni katılımı durdurur). GRP-14'te kapandı: PRD §6.5 "mevcut üyeler etkilenmez" diyor.
 
 **Uygulama notu (14.12.2026, GRP-03):** Davete katılım (`joinInvite`) ve plana bağlı misafir oturumu uygulandı. Kod: `apps/api/src/modules/trips/join.ts`, `apps/api/src/modules/identity/guest-sessions.ts`, oturum çözümü `apps/api/src/modules/identity/sessions.ts`, kimlik türü `apps/api/src/platform/principal.ts`; erişim kapısı, hız sınırı ve satır bağlamı `apps/api/src/platform/` altında. Migration: `packages/db/migrations/0016_guest_join.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı ("Misafir katılımı ve hesaba yükseltme": Splitwise, Partiful); yeni kıyas gerekmedi. GRP-02 notundaki kıyas yapıldı: sahibin başka bir projesindeki davet kabulü tek kullanımlık daveti koşullu güncellemeyle tüketiyor. Burada davet çok kullanımlı olduğu için davet satırı kilitlenir ve sayaç aynı transaction'da artar. İlke aynı; kod alınmadı.
 
@@ -1013,7 +1013,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Başka cihazdan e-postayla misafir üyeliğe dönüş (AC4'ün ikinci yarısı) bu dilimde yok. OTP'nin `guest_rejoin` amacı ACC-04 dilimine taşındı ve orada uygulandı (aşağıdaki ACC-04 notu).
 - CAPTCHA sağlayıcısı seçilmedi. Seçilene kadar `captcha-required` yalnız "bekleyin" demektir.
 - Misafir e-postasının saklama süresi ve aydınlatma metninde misafire ayrı bölüm gerekip gerekmediği **[HUKUK-UZMAN]**. Plan bitince misafir verisinin anonimleştirilmesi DAT diliminde.
-- Davet iptali, o davetle katılmış üyeleri etkilemiyor (GRP-02 açık sorusu). GRP-14'te netleşmeli.
+- Davet iptali, o davetle katılmış üyeleri etkilemiyor (GRP-02 açık sorusu). GRP-14'te kapandı: PRD §6.5'e göre mevcut üyeler etkilenmez.
 
 **Uygulama notu (14.12.2026, ACC-04):** Misafiri hesaba yükseltme (`claimGuestMembership`) ve başka cihazdan e-postayla plana dönüş (OTP `guest_upgrade` ve `guest_rejoin` amaçları; GRP-03 AC4'ün ikinci yarısı) uygulandı. Kod: `apps/api/src/modules/identity/otp.ts`, `apps/api/src/modules/trips/guest-claims.ts`, `apps/api/src/modules/trips/guest-memberships.controller.ts`; kod e-postası şablonları `apps/api/src/modules/notifications/templates.ts`. Migration: `packages/db/migrations/0017_guest_upgrade.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı ("Misafir katılımı ve hesaba yükseltme": Splitwise, Partiful); yeni kıyas gerekmedi.
 
@@ -1074,6 +1074,35 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - `maybe` diyenlerin koltukları özete katılsın mı? Şimdilik hayır.
 - Organizatör "Gelemiyorum" diyebiliyor; PRD bunu kısıtlamıyor. Organizatörü gelmeyen plan için uyarı gerekir mi?
 - RSVP değişikliği organizatöre bildirim olarak gitsin mi? PRD bildirim tablosunda yalnız karardan sonraki teyit isteği var.
+
+
+**Uygulama notu (14.12.2026, GRP-14 birinci parça):** Rol ve üyelik yönetimi uygulandı: `updateMember` (rol, sahiplik devri, görünen ad) ve `removeMember` (çıkarma, ayrılma). Kod: `apps/api/src/modules/trips/members.ts`, `apps/api/src/modules/trips/members.controller.ts`. Migration: `packages/db/migrations/0019_member_management.sql`. Misafir birleştirme ve cihaz bağlama kodu ikinci parçada. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı (P3 rol yönetimi: Mindtrip); yeni kıyas gerekmedi, hazır kod yok.
+
+- **Rol (AC1):** Yalnız organizatör rol verir: `co_organizer` ya da `member`. Ortak organizatör en çok 3; dördüncüsü 409 `resource-limit-reached` (`limit: co_organizers`). Aynı rol yeniden verilirse değişiklik olmaz, sürüm artmaz.
+- **Sahiplik devri (AC2):** `role: organizer` sahipliği devreder. Hedef kayıtlı üye olmalı; misafire devir ve misafire rol 422 `invariant` (`/role`). Eski organizatör ortak organizatör olur. Hedef üye iken ortak organizatör sayısı doluysa devir 409 döner; önce biri üyeye çevrilir. Organizatör kendi rolünü değiştiremez (422).
+- **Görünen ad:** Yalnız üyenin kendisi değiştirir; başkasının adı 403. Kurallar katılımdakiyle aynı (2–40, NFC, denetim ve yön karakteri yok).
+- **Karar sırası:** hedef üye (bilinmeyen, bozuk ya da başka planın üyesi aynı 404; AZ-04) → yetki (403) → sürüm (409 `version-conflict`, gövdede bakanın göreceği güncel hâl) → alan kuralları (422) → sınır (409) → yazma.
+- **Çıkarma ve ayrılma (AC3):** Organizatör ve ortak organizatör başka üyeyi çıkarır; ortak organizatör organizatörü çıkaramaz (403). Üye kendi kaydını silerse ayrılır. Organizatör önce sahipliği devretmelidir (409 `invalid-state`). `version` sorgu parametresi zorunlu.
+  - Etkiler tek transaction'da: üye satırı `removed_at` ve `removal_kind` (`left`, `removed`) alır. Etkin üye ve ortak organizatör sayacı düşer, plan sürümü artar. Rezervasyon sorumlusuysa alan boşalır. Kısıt kaydı silinir.
+  - Misafirin bütün oturumları kapanır (`member_removed`; SES-04). Misafir kendisi ayrıldıysa tarayıcısındaki misafir çerezi de silinir. Kayıtlı üyenin plan erişimi her istekteki üyelik denetimiyle anında biter.
+  - Ayrılan kayıtlı üye aynı davetle yeniden katılabilir; yeni üyelik açılır.
+  - Oylar ve harcamalar henüz yok. Oyların silinmesi GRP-06/07 ile, harcamaların "Ayrılan üye" adıyla kalması ledger dilimiyle `trips.end_membership`'e eklenecek.
+- **Denetim:** `trips.member.role`, `trips.ownership.transfer` (önceki organizatörün üye kimliğiyle), `trips.member.remove`, `trips.member.leave`.
+- **Veritabanı:** Rol ve sonlandırma yalnız `trips.set_member_role` ve `trips.end_membership` ile yazılır; ikisi de aktörü RLS bağlamından okur ve kuralları yeniden denetler. "En az bir organizatör" commit'te denetlenir (`trip_member_organizer_required`).
+- **GRP-02 açık sorusu kapandı:** Davet iptali, o davetle katılmış üyeleri etkilemez. PRD §6.5 bunu söylüyor: "Organizatör linki iptal eder; mevcut üyeler etkilenmez." Tek tek çıkarma bu uçla yapılır.
+- Testler: `apps/api/test/trip-members.int.test.ts` (3 yeni: rol, devir, çıkarma ve ayrılma), `packages/db/test/migrations.int.test.ts` (1 yeni test ve yetki envanteri).
+
+**Varsayım (GRP-14 birinci parça):**
+
+- Misafir ortak organizatör ya da üye rolü alamaz; veritabanı kuralı da misafir satırında hesap ister. Misafir önce hesap açar (ACC-04), sonra rol alır.
+- Devirde ortak organizatör sayısı doluysa eski organizatör üyeye düşürülmez; devir reddedilir. Böylece kimse habersiz rol kaybetmez.
+- Çıkarma da ayrılma da `removeMember` ile; ayrımı hedefin aktörün kendisi olup olmadığı belirler.
+- Çıkarılan üyeye bildirim gitmez; PRD bildirim tablosunda yok.
+
+**Açık soru (GRP-14 birinci parça):**
+
+- Çıkarılan kayıtlı üye aynı davetle yeniden katılabiliyor. Organizatörün bir kişiyi kalıcı engellemesi gerekir mi? Şimdilik davet iptali ve yeni davet bu ihtiyacı karşılıyor.
+- Ayrılan misafirin e-posta adresi üye satırında kalıyor. Saklama süresi plan saklama kuralına bağlanmalı **[HUKUK-UZMAN]**.
 
 ### Açık soru
 
