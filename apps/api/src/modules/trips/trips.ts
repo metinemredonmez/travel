@@ -9,11 +9,11 @@
 //   gövdesinde durum alanı yoktur (BUS-01, API-02). Geçiş kuralı veritabanında da denetlenir.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
-import { sql, type Transaction } from 'kysely';
+import { sql } from 'kysely';
 import type { Principal } from '../../platform/access.js';
 import { setActorContext, withActor } from '../../platform/actor-context.js';
 import { CursorCodec } from '../../platform/cursor.js';
-import type { Database, Db, TripRole, TripStatus } from '../../platform/database.js';
+import type { Db, TripStatus } from '../../platform/database.js';
 import { Idempotency } from '../../platform/idempotency.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
@@ -21,12 +21,12 @@ import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { AccountNames } from '../identity/index.js';
 import { type RadarPlanForTrip, RadarTripSources } from '../radar/index.js';
-import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, type GateResult, TRIP_STATUSES } from './policy.js';
+import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, TRIP_STATUSES } from './policy.js';
+import { gateProblem, inTrip, type Me, type Trx } from './scope.js';
 import { DESCRIPTION, normalizeText, REASON, TITLE } from './text.js';
 
 type Trip = Schemas['Trip'];
 type TripSummary = Schemas['TripSummary'];
-type Trx = Transaction<Database>;
 
 /** Hesapta görünen ad yoksa organizatör satırının adı (Varsayım; 43-api GRP-01 notu). */
 export const DEFAULT_ORGANIZER_NAME = 'Organizatör';
@@ -35,29 +35,6 @@ const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const STATUS_LIST = /^(draft|planning|decided|completed|archived|cancelled)(,(draft|planning|decided|completed|archived|cancelled)){0,5}$/;
 const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
-
-/** Kilitli okunan güncel hâl: yetki, durum, sürüm ve düzenlenebilir alanlar. */
-interface Current {
-  id: string;
-  status: TripStatus;
-  title: string;
-  description: string | null;
-  members_can_add_options: boolean;
-  anonymous_votes: boolean;
-  booking_owner_member_id: string | null;
-  version: number;
-}
-
-interface Me {
-  memberId: string;
-  role: TripRole;
-  rsvp: 'pending' | 'going' | 'maybe' | 'not_going';
-}
-
-interface Loaded {
-  trip: Current;
-  me: Me;
-}
 
 function fieldError(pointer: string, code: string, detail: string): FieldError {
   return { pointer, code, detail };
@@ -69,14 +46,6 @@ function queryError(name: string, code: string, detail: string): FieldError {
 
 function violates(err: unknown, constraint: string): boolean {
   return typeof err === 'object' && err !== null && (err as { constraint?: unknown }).constraint === constraint;
-}
-
-function gateProblem(result: Exclude<GateResult, { ok: true }>): ProblemException {
-  return new ProblemException(
-    result.reason === 'forbidden'
-      ? Problems.forbidden()
-      : Problems.invalidState('Planın şu anki durumunda bu işlem yapılamaz.'),
-  );
 }
 
 export interface TripListQuery {
@@ -362,7 +331,7 @@ export class Trips {
   }
 
   async get(principal: Principal, tripId: string): Promise<Trip> {
-    return this.inTrip(principal, tripId, false, async (trx, loaded) => {
+    return inTrip(this.db, principal, tripId, false, async (trx, loaded) => {
       const gate = checkGate('getTrip', loaded.me.role, loaded.trip.status);
       if (!gate.ok) throw gateProblem(gate);
       return this.view(trx, tripId, loaded.me);
@@ -371,7 +340,7 @@ export class Trips {
 
   /** Ad, açıklama, ayarlar, rezervasyon sorumlusu (GRP-01, GRP-08 AC2). Değişiklik yoksa sürüm artmaz. */
   async update(principal: Principal, tripId: string, patch: Schemas['TripPatch']): Promise<Trip> {
-    return this.inTrip(principal, tripId, true, async (trx, { trip, me }) => {
+    return inTrip(this.db, principal, tripId, true, async (trx, { trip, me }) => {
       const gate = checkGate('updateTrip', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
       if (patch.version !== trip.version) {
@@ -434,7 +403,7 @@ export class Trips {
 
   /** Durum geçişi (PRD §6.3, BUS-01). Geçiş kaydı aynı transaction'da yazılır. */
   async transition(principal: Principal, tripId: string, input: Schemas['TripTransitionInput']): Promise<Trip> {
-    return this.inTrip(principal, tripId, true, async (trx, { trip, me }) => {
+    return inTrip(this.db, principal, tripId, true, async (trx, { trip, me }) => {
       const gate = checkGate('transitionTrip', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
       const found = findTransition(me.role, trip.status, input.to);
@@ -471,32 +440,6 @@ export class Trips {
         })
         .execute();
       return this.view(trx, tripId, me);
-    });
-  }
-
-  /**
-   * Plan kapsamlı iş: kimlik biçimi ve etkin üyelik yoksa 404 (AZ-04). `lock`: plan satırı işin sonuna kadar
-   * kilitli; eşzamanlı iki yazmadan ikincisi güncel sürümü görür.
-   */
-  private async inTrip<T>(principal: Principal, tripId: string, lock: boolean, work: (trx: Trx, loaded: Loaded) => Promise<T>): Promise<T> {
-    if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
-    if (!UUID_V7_PATTERN.test(tripId)) throw new ProblemException(Problems.notFound());
-    const userId = principal.userId;
-    return withActor(this.db, principal, async (trx) => {
-      if (lock) await sql`SELECT 1 FROM trips.trip WHERE id = ${tripId} FOR UPDATE`.execute(trx);
-      const row = await trx
-        .selectFrom('trips.trip as t')
-        .innerJoin('trips.trip_member as m', 'm.trip_id', 't.id')
-        .select(['t.id', 't.status', 't.title', 't.description', 't.members_can_add_options', 't.anonymous_votes'])
-        .select(['t.booking_owner_member_id', 't.version', 'm.id as member_id', 'm.role', 'm.rsvp'])
-        .where('t.id', '=', tripId)
-        .where('t.deleted_at', 'is', null)
-        .where('m.user_id', '=', userId)
-        .where('m.removed_at', 'is', null)
-        .executeTakeFirst();
-      if (!row) throw new ProblemException(Problems.notFound());
-      const { member_id: memberId, role, rsvp, ...trip } = row;
-      return work(trx, { trip, me: { memberId, role, rsvp } });
     });
   }
 

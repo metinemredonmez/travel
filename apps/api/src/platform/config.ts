@@ -20,6 +20,11 @@ export interface ApiConfig {
   identityPepper: string;
   /** Durum değiştiren isteklerde kabul edilen `Origin` değerleri (WEB-03). */
   webOrigins: string[];
+  /**
+   * Kullanıcıya verilen bağlantıların (davet linki `/j/<token>`, aydınlatma metni, OG görseli) sabit origin'i
+   * (MAIL-01). İstekteki Host ya da Origin'den üretilmez; worker'ın e-posta bağlantılarıyla aynı değer.
+   */
+  appPublicOrigin: string;
   /** Giriş ekranında gösterilen aydınlatma metni sürümü (ACC-06; [HUKUK-UZMAN] metin). */
   privacyNoticeVersion: string;
   /** api e-posta kutusuna yazar (giriş kodu şifreli); gönderimi worker yapar. */
@@ -273,6 +278,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     webOrigins: required(env, 'WEB_ORIGINS')
       .split(',')
       .map((o) => origin(o.trim(), 'WEB_ORIGINS', profile)),
+    appPublicOrigin: origin(required(env, 'APP_PUBLIC_ORIGIN'), 'APP_PUBLIC_ORIGIN', profile),
     privacyNoticeVersion: privacyNotice(env),
     emailKeys: emailKeys(env),
     cursorKey: distinctFrom(secret(env, 'CURSOR_KEY'), 'CURSOR_KEY', env, ['RATE_LIMIT_KEY', 'CSRF_KEY', 'IDENTITY_PEPPER']),

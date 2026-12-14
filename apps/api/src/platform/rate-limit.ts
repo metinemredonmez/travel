@@ -52,6 +52,10 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   report: { windows: [{ limit: 10, windowSeconds: 3_600 }, { limit: 30, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'report-place': { windows: [{ limit: 3, windowSeconds: 86_400 }], onStoreError: 'deny' },
   write: { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
+  // GRP-02 (43-api §7 `invite-preview`): kapıda IP (oturumluysa kullanıcı) başına saatte 60; token başına saatte 300
+  // servis içinde `invite-preview-token` ile, token hash'iyle sayılır. Token tahmini yüzeyi: depo yoksa ret.
+  'invite-preview': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  'invite-preview-token': { windows: [{ limit: 300, windowSeconds: 3_600 }], onStoreError: 'deny' },
   radar: { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 300, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'radar-anon': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
   ai: { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },

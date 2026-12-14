@@ -29,6 +29,16 @@ export class ProblemException extends Error {
 
 export const Problems = {
   notFound: (): ProblemInit => ({ status: 404, code: 'not-found', title: 'Kaynak bulunamadı' }),
+  /**
+   * 404: davet kullanılamıyor (GRP-02 AC6). Yanlış, iptal edilmiş, süresi ya da kullanım sınırı dolmuş, hiç
+   * olmamış token ve kapanmış plan aynı gövdeyi alır; neden ayırt edilmez (AZ-04).
+   */
+  inviteUnavailable: (): ProblemInit => ({
+    status: 404,
+    code: 'invite-unavailable',
+    title: 'Davet geçerli değil',
+    detail: 'Bu davet geçerli değil; organizatörden yeni link isteyin.',
+  }),
   validationFailed: (errors: FieldError[]): ProblemInit => ({
     status: 422,
     code: 'validation-failed',

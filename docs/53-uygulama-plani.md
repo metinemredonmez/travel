@@ -26,8 +26,9 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Coğrafya | Sürüş süresi, yerel Valhalla, ön hesap (GEO-02) | `6f41284` |
 | Radar | Arama girdisi ve kayıt (RAD-A), plan üretimi (RAD-B), "Nasıl sıralıyoruz?" ve gevşetme (RAD-08, RAD-09), plan ayrıntısı (PLC-05) | `46cc9dd` … `5bbcd83` |
 | Grup | Durum makinesi, yetki politikası, plan oluşturma, liste, düzenleme, durum geçişi (GRP-C, GRP-01) | `9a3523b` |
+| Grup | Davet linki: üretme, listeleme, iptal, önizleme, tek tip 404 (GRP-02) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 122, API entegrasyon 127, veritabanı entegrasyon 32, veritabanı birim 7, web 6. Hepsi geçti.
+Test sayıları (14.12.2026, yerel): API birim 126, API entegrasyon 135, veritabanı entegrasyon 34, veritabanı birim 7, web 6. Hepsi geçti.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -60,7 +61,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 
 | Sıra | Kod | İş | Boy | Güvenlik kartları |
 | --- | --- | --- | --- | --- |
-| 1 | GRP-02 | Davet linki: token, süre, kullanım sınırı, iptal, tek tip 404 | M | AUT-03, TOK, AZ-04, RES-01 |
+| 1 | GRP-02 | Davet linki: token, süre, kullanım sınırı, iptal, tek tip 404 — **bitti (14.12.2026)** | M | AUT-03, TOK, AZ-04, RES-01 |
 | 2 | GRP-03 | Misafir katılımı ve plana bağlı oturum | L | SES-01, AUT-03, AZ-02 |
 | 3 | ACC-04 | Misafiri hesaba yükseltme | M | SES-04, AZ-01 |
 | 4 | GRP-04 | RSVP | S | AZ-01, BUS-02 |

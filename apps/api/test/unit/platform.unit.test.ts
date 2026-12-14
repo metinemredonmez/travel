@@ -31,12 +31,15 @@ test('yapılandırma eksikse başlangıç reddedilir (fail-closed)', () => {
     CURSOR_KEY: 'u'.repeat(32),
     REDIRECT_KEY: 'r'.repeat(32),
     WEB_ORIGINS: 'http://127.0.0.1:3000',
+    APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000',
     PRIVACY_NOTICE_VERSION: 'v1',
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
   };
   assert.throws(() => loadConfig({ ...full, CSRF_KEY: undefined }), /CSRF_KEY/);
+  assert.throws(() => loadConfig({ ...full, APP_PUBLIC_ORIGIN: undefined }), /APP_PUBLIC_ORIGIN/);
+  assert.throws(() => loadConfig({ ...full, APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000/j' }), /yol ya da sorgu/);
   assert.throws(() => loadConfig({ ...full, CURSOR_KEY: undefined }), /CURSOR_KEY/);
   assert.throws(() => loadConfig({ ...full, CURSOR_KEY: 'p'.repeat(32) }), /CURSOR_KEY ve IDENTITY_PEPPER aynı olamaz/);
   assert.throws(() => loadConfig({ ...full, REDIRECT_KEY: undefined }), /REDIRECT_KEY/);
@@ -60,6 +63,7 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
     IDENTITY_PEPPER: 'p'.repeat(32),
     CURSOR_KEY: 'u'.repeat(32),
     REDIRECT_KEY: 'r'.repeat(32),
+    APP_PUBLIC_ORIGIN: 'https://ornek.app',
     PRIVACY_NOTICE_VERSION: 'v1',
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
@@ -68,6 +72,7 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
     ROUTING_PROVIDER: 'disabled',
   };
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'http://ornek.app' }), /https/);
+  assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', CSRF_KEY: 'local-only-' + 'c'.repeat(30) }), /Yerel örnek sır/);
   assert.throws(
     () => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', EMAIL_SECRET_KEK: 'local-only-' + 'k'.repeat(30) }),

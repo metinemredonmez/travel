@@ -954,6 +954,36 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Hesapta görünen ad yokken plan oluşturma isteği ad da istemeli mi? Spec'te alan yok; şimdi "Organizatör" yazılıyor; üye adını üye düzenleme ucuyla (`updateMember`, sonraki dilim) değiştirebilecek.
 - Liste varsayılanında arşiv ve iptal edilmiş planlar gizlenmeli mi?
 
+**Uygulama notu (14.12.2026, GRP-02):** Davet linkinin dört ucu uygulandı: `createInvite`, `listInvites`, `revokeInvite`, `previewInvite`. Kod: `apps/api/src/modules/trips/` (`invites.ts`, `invites.controller.ts`, `invite-token.ts`, `scope.ts`), şifreli idempotency yanıtı `apps/api/src/platform/idempotency.ts`. Katılım (`joinInvite`) ve kullanım sayacı GRP-03'te gelecek. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı (P3: grup planı ve davet linki; Mindtrip, Partiful, Anywayr); yeni kıyas gerekmedi. Sahibin başka bir projesindeki davet kodu (PAZAR_ARASTIRMASI §1b) da yalnız token hash'ini saklıyor; aynı desen kullanıldı, kod alınmadı. O koddaki atomik kabul GRP-03'te kıyaslanacak.
+
+- **Token (AUT-03, GRP-02 AC1):** 256 bit rastgele, base64url, 43 karakter. Veritabanında yalnız token metninin SHA-256'sı saklanır (`trip_invite.token_hash`, 32 bayt, `UNIQUE`). Token yalnız üretim yanıtında bir kez döner: `token` ve `url` (`APP_PUBLIC_ORIGIN` + `/j/{token}`). Liste ve iptal yanıtında token yok. Amaç sütunu (`purpose = 'trip_join'`) ve ayrı tablo, başka amaçlı token'larla karışmayı yapısal olarak önler (AC3).
+- **Süre ve sınır (AC2):** `expiresInDays` 1–60, varsayılan 14; `maxUses` 1–30 ya da `null` (sınırsız). Bitiş zamanı veritabanı saatiyle hesaplanır. Plan başına en çok 10 etkin davet; aşılırsa 409 `resource-limit-reached`, `limit: trip_invites`. İptal edilen ve süresi dolan sayılmaz. Eşzamanlı isteklerde de aşılmaz (plan satırı kilidi).
+- **Hassas tekrar oynatma (41 §9.2):** Üretim `Idempotency-Key` ister. Aynı anahtar aynı token'ı döner (`Idempotent-Replayed: true`). Saklanan yanıt düz yazılmaz: `idempotency_key.response_body` boş kalır, gövde `response_body_ciphertext` sütununda zarf şifrelidir (AES-256-GCM, anahtar HKDF ile `idempotency.response` amacına türetilir, bağlam kaydın türü, aktörü, anahtarı ve rotasıdır). Başka bağlamla ya da başka anahtar sürümüyle açılmaz.
+- **İlk davet (PRD §6.3):** Taslak plan ilk davetle `planning` olur; geçiş kaydı aynı işlemde, aktör organizatör. Sürüm bir artar. Sonraki davetler durumu ve sürümü değiştirmez.
+- **Yetki:** Üretme, listeleme ve iptal yalnız organizatör ve ortak organizatör. Karar sırası plan uçlarıyla aynı: gövde şeması (422) → üyelik (404) → rol (403) → durum (409). Kapanmış planda (`completed`, `archived`, `cancelled`) yeni davet 409 `invalid-state`; liste ve iptal açık kalır. Bu dilimde yalnız kullanıcı oturumu; misafir organizatör GRP-03 ile.
+- **İptal (AC2):** 204 döner ve anında geçerlidir: aynı token'ın önizlemesi hemen 404 olur. Zaten iptal edilmiş davet de 204 alır (tekrar güvenli). Başka planın daveti, olmayan ya da biçimsiz kimlik 404. Denetim kaydı `trips.invite.revoke`, güvenlik olayı `invite.revoked`.
+- **Liste:** En yeni önce, en çok 50 kayıt; iptal edilenler de görünür (`revokedAt`). `Cache-Control: private, no-store`.
+- **Önizleme (AC4, AC5):** Oturum gerekmez. Yanıt plan başlığı, bölge adı, tarih aralığı ve durumdur; üye adı ve sayısı yok. `full` plan doluysa `true` olur (önizleme yine açılır; katılım 409 alacak). `alreadyMember` yalnız kullanıcı oturumunda ve etkin üyelikte `true`. `privacyNotice` sürüm ve `${APP_PUBLIC_ORIGIN}/aydinlatma` adresidir. `ogImageUrl` token içermez: `/og/invites/{inviteId}.{sig}.png`; `sig` davet kimliği ve plan sürümü üzerinden HMAC'tir (16 bayt; anahtar `REDIRECT_KEY`'den HKDF ile `og-invite` amacına türetilir). Görsel ucu GRP-12'de. Önizleme durum değiştirmez; botlar linki tüketemez.
+- **Tek tip 404 (AZ-04, AC6):** Yanlış, biçimsiz, iptal edilmiş, süresi ya da kullanımı dolmuş token ile kapanmış ya da silinmiş plan aynı yanıtı alır: 404 `invite-unavailable`, "Bu davet geçerli değil; organizatörden yeni link isteyin." Gövde (istek kimliği ve yol dışında) ve başlık kümesi aynıdır; test bunu karşılaştırır. Arama tek `SECURITY DEFINER` fonksiyonla yapılır (`trips.invite_preview`). 41 §10.2'deki 410/409 örneği bu notla düzeltildi; 409 yalnız katılımda "plan dolu" için kalır.
+- **Hız sınırı (RES-01):** IP ya da kullanıcı başına 60/saat (`invite-preview`, başlıklarda görünür) ve token hash'i başına 300/saat (`invite-preview-token`). Token sayacının başlıkları yanıta yazılmaz; böylece yanıt token'ın varlığını sızdırmaz. Aşımda 429.
+- **Log (LOG-01, LOG-02):** İstek logunda ve güvenlik olayında yalnız rota şablonu (`/v1/invites/{token}`) yazılır. Olaylar: `invite.created`, `invite.revoked` (bilgi), `invite.preview.denied` (düşük; gerekçe `format` ya da `unavailable`). Token ve hash hiçbir kayda yazılmaz; test bütün olay satırlarını tarar.
+- **İkinci bariyer (AZ-02):** RLS organizatörlere açık; `app_api` hash'i okuyamaz, yalnız iptal sütunlarını güncelleyebilir (41 §3.6 `trip_invite` notu).
+- **Outbox:** Davet olayı yazılmıyor; 41'de tüketicisi yok.
+- Testler: `apps/api/test/trip-invites.int.test.ts` (8), `apps/api/test/unit/trip-invites.unit.test.ts` (4), `packages/db/test/migrations.int.test.ts` (2 davet testi ve yetki envanteri).
+
+**Varsayım (GRP-02):**
+
+- Plan başına 10 etkin davet yeter (her kanal için ayrı link: WhatsApp grubu, e-posta, tek kişi).
+- Token başına 300/saat önizleme sınırı, büyük bir WhatsApp grubunun aynı anda açmasına yeter; tarayıcı ve bot önizlemeleri de buna dahil.
+- Hassas yanıt şifrelemesi e-posta sır anahtarının (KEK) kökünden türetilir; ayrı bir anahtar ortam değişkeni açılmadı. Anahtar e-posta anahtarıyla birlikte döner.
+
+**Açık soru (GRP-02):**
+
+- Önizlemede organizatörün görünen adı gösterilmeli mi? PRD AC5 "üye adı yok" diyor; organizatör de üyedir. Şimdilik gösterilmiyor.
+- Anahtar döndürme: KEK sürümü değişirse son 24 saatin şifreli tekrar oynatmaları açılamaz ve 500 döner. Döndürmede eski sürüm idempotency penceresi (24 saat) boyunca açma için tutulmalı (KEY-02); çoklu sürüm desteği henüz yok.
+- Süresi dolmuş davetler ne zaman silinmeli? Şimdi plan silinene kadar kalıyor (liste en çok 50 kaydı gösteriyor). Saklama işi DAT diliminde karara bağlanmalı.
+- Organizatör bir daveti iptal edince o davetle katılmış üyeler etkilenmeli mi? Şimdiki tasarımda etkilenmez (iptal yalnız yeni katılımı durdurur); GRP-03 ve GRP-14'te netleşmeli.
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.

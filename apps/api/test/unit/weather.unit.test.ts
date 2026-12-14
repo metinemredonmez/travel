@@ -24,6 +24,7 @@ const API_ENV = {
   CURSOR_KEY: 'u'.repeat(32),
   REDIRECT_KEY: 'r'.repeat(32),
   WEB_ORIGINS: 'http://127.0.0.1:3000',
+  APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000',
   PRIVACY_NOTICE_VERSION: 'v1',
   EMAIL_SECRET_KEK: 'k'.repeat(32),
   EMAIL_SECRET_KEK_VERSION: '1',
@@ -62,7 +63,7 @@ test('yapılandırma: ücretsiz host yalnız yerelde ve anahtarsız; CI yalnız 
   assert.throws(() => ci({ WEATHER_PROVIDER: 'open_meteo', OPEN_METEO_BASE_URL: 'https://api.open-meteo.com' }), /yalnız yerel adres/);
   assert.equal(ci({ WEATHER_PROVIDER: 'open_meteo', OPEN_METEO_BASE_URL: 'http://127.0.0.1:4010' }).baseUrl, 'http://127.0.0.1:4010');
   // Üretim: açık seçim zorunlu; yalnız ticari host ve gerçek anahtar.
-  const prod = { ...API_ENV, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', ROUTING_PROVIDER: 'disabled' };
+  const prod = { ...API_ENV, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app', ROUTING_PROVIDER: 'disabled' };
   assert.throws(() => loadConfig(prod), /WEATHER_PROVIDER/);
   assert.equal(loadConfig({ ...prod, WEATHER_PROVIDER: 'disabled' }).weather.provider, 'disabled');
   assert.throws(

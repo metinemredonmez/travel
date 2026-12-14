@@ -3,14 +3,15 @@
 // Eşzamanlı ikinci istek benzersiz indekste ilkini bekler; 2 sn'yi aşarsa 409 (lock_timeout).
 // Desen: maeyja/backend (sipariş idempotency anahtarı + benzersiz indeks), travel'ın veri modeline uyarlandı.
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import type { Request } from 'express';
 import { sql, type Transaction } from 'kysely';
 import type { Database, Db } from './database.js';
+import { EnvelopeKey } from './envelope.js';
 import { ProblemException, Problems } from './problem.js';
 import { operationFor } from './rate-limit.js';
 import { SecurityEvents } from './security-events.js';
-import { DATABASE } from './tokens.js';
+import { DATABASE, SEALED_RESPONSE_KEY } from './tokens.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -33,6 +34,11 @@ export interface IdempotencyScope {
   routeTemplate: string;
   pathParams: Record<string, string>;
   body: unknown;
+  /**
+   * Yanıt bir sır taşıyorsa (davet token'ı) düz metin saklanmaz: zarf şifreli `response_body_ciphertext`'e yazılır
+   * ve yalnız aynı aktörün aynı anahtarıyla açılır (41 §9.2 "Hassas yanıtlar", §13.1).
+   */
+  sensitive?: boolean;
 }
 
 export interface StoredResult {
@@ -101,6 +107,39 @@ export class IdempotencyKeyGuard implements CanActivate {
   }
 }
 
+const SEAL_FORMAT = 1;
+
+/** Şifreli yanıtın bağlamı: başka aktöre, anahtara ya da rotaya kopyalanan şifreli metin açılmaz. */
+function sealAad(id: { actor_kind: string; actor_id: string; key: string }, routeTemplate: string): string {
+  return `platform.idempotency_key|${id.actor_kind}|${id.actor_id}|${id.key}|${routeTemplate}`;
+}
+
+/** Biçim: sürüm (1 bayt) | anahtar sürümü (4 bayt) | sarılı DEK uzunluğu (2 bayt) | sarılı DEK | şifreli gövde. */
+export function sealResponse(key: EnvelopeKey, body: unknown, aad: string): Buffer {
+  const sealed = key.seal(Buffer.from(JSON.stringify(body ?? null), 'utf8'), aad);
+  const head = Buffer.alloc(7);
+  head.writeUInt8(SEAL_FORMAT, 0);
+  head.writeUInt32BE(sealed.keyVersion, 1);
+  head.writeUInt16BE(sealed.wrappedDek.length, 5);
+  return Buffer.concat([head, sealed.wrappedDek, sealed.ciphertext]);
+}
+
+/** Biçim, anahtar sürümü ya da bağlam tutmazsa hata fırlatır (fail-closed; sır sızmaz, istek 500 olur). */
+export function openResponse(key: EnvelopeKey, blob: Buffer, aad: string): unknown {
+  if (blob.length < 7 || blob.readUInt8(0) !== SEAL_FORMAT) throw new Error('Şifreli idempotency yanıtı biçimi tanınmadı');
+  const dekLength = blob.readUInt16BE(5);
+  if (blob.length < 7 + dekLength) throw new Error('Şifreli idempotency yanıtı kısa');
+  const plain = key.open(
+    {
+      keyVersion: blob.readUInt32BE(1),
+      wrappedDek: blob.subarray(7, 7 + dekLength),
+      ciphertext: blob.subarray(7 + dekLength),
+    },
+    aad,
+  );
+  return JSON.parse(plain.toString('utf8')) as unknown;
+}
+
 function isLockTimeout(err: unknown): boolean {
   return (err as { code?: unknown }).code === '55P03';
 }
@@ -110,11 +149,16 @@ export class Idempotency {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     private readonly security: SecurityEvents,
+    /** Yoksa hassas yanıt istenen iş başlamadan durur (varsayılan kapalı). */
+    @Optional() @Inject(SEALED_RESPONSE_KEY) private readonly sealKey?: EnvelopeKey,
   ) {}
 
   async run(scope: IdempotencyScope, work: (trx: Transaction<Database>) => Promise<StoredResult>): Promise<IdempotentOutcome> {
     const fingerprint = requestFingerprint(scope);
     const id = { actor_kind: scope.actorKind, actor_id: scope.actorId, key: scope.key };
+    const sealKey = this.sealKey;
+    if (scope.sensitive === true && sealKey === undefined) throw new Error('Hassas idempotency yanıtı için zarf anahtarı yok');
+    const aad = sealAad(id, scope.routeTemplate);
     try {
       return await this.db.transaction().execute(async (trx) => {
         await sql`SET LOCAL lock_timeout = '2s'`.execute(trx);
@@ -174,14 +218,15 @@ export class Idempotency {
               throw new ProblemException(Problems.idempotencyKeyReused());
             }
             if (existing.response_status === null) throw new ProblemException(Problems.idempotencyInProgress());
+            let body: unknown = existing.response_body;
             if (existing.response_body_ciphertext !== null) {
-              // Hassas yanıtın zarf şifrelemesi (41 §13) davet akışıyla birlikte eklenecek.
-              throw new Error('Şifreli idempotency yanıtı henüz desteklenmiyor');
+              if (sealKey === undefined) throw new Error('Şifreli idempotency yanıtı için zarf anahtarı yok');
+              body = openResponse(sealKey, existing.response_body_ciphertext, aad);
             }
             return {
               replayed: true,
               status: existing.response_status,
-              body: existing.response_body,
+              body,
               ...(existing.response_location !== null ? { location: existing.response_location } : {}),
               ...(existing.resource_type !== null ? { resourceType: existing.resource_type } : {}),
               ...(existing.resource_id !== null ? { resourceId: existing.resource_id } : {}),
@@ -198,7 +243,9 @@ export class Idempotency {
           .updateTable('platform.idempotency_key')
           .set({
             response_status: result.status,
-            response_body: JSON.stringify(result.body ?? null),
+            ...(scope.sensitive === true && sealKey !== undefined
+              ? { response_body: null, response_body_ciphertext: sealResponse(sealKey, result.body, aad) }
+              : { response_body: JSON.stringify(result.body ?? null) }),
             response_location: result.location ?? null,
             resource_type: result.resourceType ?? null,
             resource_id: result.resourceId ?? null,

@@ -1,6 +1,6 @@
 // Sorgu katmanı: tipli SQL sorgu oluşturucu (Kysely) + el yazımı SQL migration (41-data-model §18.2).
 // api süreci yalnız app_api rolüyle bağlanır; bu rol katalogda yalnız yayın görünümlerini okur.
-import { type ColumnType, type Generated, Kysely, PostgresDialect } from 'kysely';
+import { type ColumnType, type Generated, Kysely, PostgresDialect, type RawBuilder } from 'kysely';
 import pg from 'pg';
 
 /** jsonb: okurken ayrıştırılmış değer, yazarken JSON metni. */
@@ -578,6 +578,19 @@ export interface Database {
     actor_kind: 'member' | 'system';
     actor_member_id: string | null;
     reason: string | null;
+  };
+  /** `token_hash` ve `purpose` api'ye okunamaz (sütun yetkisi); yalnız ekleme için tipte. */
+  'trips.trip_invite': {
+    id: string;
+    trip_id: string;
+    token_hash: Buffer;
+    created_by_member_id: string;
+    created_at: Generated<Date>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    max_uses: number | null;
+    use_count: Generated<number>;
+    revoked_at: ColumnType<Date | null, never, RawBuilder<Date> | null>;
+    revoked_by_member_id: ColumnType<string | null, never, string | null>;
   };
   'trips.poll': {
     id: string;

@@ -8,7 +8,8 @@ import { createDatabase, type Db } from './database.js';
 import { FeatureFlags } from './feature-flags.js';
 import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
-import { API_CONFIG, DATABASE, EMAIL_KEYS, VALKEY } from './tokens.js';
+import { EnvelopeKey } from './envelope.js';
+import { API_CONFIG, DATABASE, EMAIL_KEYS, SEALED_RESPONSE_KEY, VALKEY } from './tokens.js';
 import { RateLimitGuard, RateLimiter } from './rate-limit.js';
 import { Idempotency, IdempotencyKeyGuard } from './idempotency.js';
 import { KvCache } from './kv-cache.js';
@@ -28,6 +29,13 @@ const DB_POOL = Symbol('DB_POOL');
   providers: [
     { provide: API_CONFIG, useFactory: (): ApiConfig => loadConfig() },
     { provide: EMAIL_KEYS, inject: [API_CONFIG], useFactory: (c: ApiConfig): EmailKeys => c.emailKeys },
+    // KMS seçilene kadar KEK tek kök sırdan amaç etiketiyle ayrı türetilir (envelope.ts; 41 §13.1, KEY-01).
+    {
+      provide: SEALED_RESPONSE_KEY,
+      inject: [API_CONFIG],
+      useFactory: (c: ApiConfig): EnvelopeKey =>
+        new EnvelopeKey(c.emailKeys.secretKek, 'idempotency.response', c.emailKeys.secretKekVersion),
+    },
     {
       provide: DB_POOL,
       inject: [API_CONFIG],

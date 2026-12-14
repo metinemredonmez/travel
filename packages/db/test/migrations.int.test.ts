@@ -1,7 +1,7 @@
 // Entegrasyon: ayrı test veritabanında (travel_test) çalışır ve onu sıfırlar.
 // 41-data-model §18.1: boş veritabanında up → down → up, şema farkı sıfır; §16.3 rol testleri.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -300,8 +300,28 @@ const APP_API_PRIVILEGES = [
   // düzeyinde. Durum zaman damgaları, sürüm dışı sayaçlar ve karar alanları tetikleyicide ya da sonraki dilimlerde;
   // seçenek ve kısıt satırları api'den okunmaz (oylama ve uygunluk uçları GRP-05/06'da). Silme yok.
   // Üyelik kapsamı SECURITY DEFINER iki fonksiyondan gelir (politikalar özyinelemeye girmesin).
+  'function:trips.actor_manager_trip_ids():EXECUTE',
   'function:trips.actor_member_ids():EXECUTE',
   'function:trips.actor_trip_ids():EXECUTE',
+  // Davet (GRP-02): hash ve amaç okunamaz; önizleme yalnız dar fonksiyonla; yalnız iptal sütunları güncellenir.
+  'function:trips.invite_preview(bytea):EXECUTE',
+  'trips.trip_invite(created_at):SELECT',
+  'trips.trip_invite(created_by_member_id):INSERT',
+  'trips.trip_invite(created_by_member_id):SELECT',
+  'trips.trip_invite(expires_at):INSERT',
+  'trips.trip_invite(expires_at):SELECT',
+  'trips.trip_invite(id):INSERT',
+  'trips.trip_invite(id):SELECT',
+  'trips.trip_invite(max_uses):INSERT',
+  'trips.trip_invite(max_uses):SELECT',
+  'trips.trip_invite(revoked_at):SELECT',
+  'trips.trip_invite(revoked_at):UPDATE',
+  'trips.trip_invite(revoked_by_member_id):SELECT',
+  'trips.trip_invite(revoked_by_member_id):UPDATE',
+  'trips.trip_invite(token_hash):INSERT',
+  'trips.trip_invite(trip_id):INSERT',
+  'trips.trip_invite(trip_id):SELECT',
+  'trips.trip_invite(use_count):SELECT',
   'schema:trips:USAGE',
   'trips.member_constraint(budget_mode):INSERT',
   'trips.member_constraint(budget_pp_max_kurus):INSERT',
@@ -1983,6 +2003,232 @@ test('grup planı (GRP-01 AC3, GRP-06/07): aktif plan sınırı 20, eşzamanlı 
   const [left] = await query<{ n: string }>(migratorUrl, `SELECT count(*)::text AS n FROM trips.poll_option WHERE poll_id = '${planPoll?.id}'`);
   assert.equal(left?.n, '0');
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = ANY('{${trips.join(',')}}'::uuid[])`);
+});
+
+/** Davet token'ının hash'i (bytea literali; migrator sorgusu parametresiz). */
+const inviteHash = (token: string): Buffer => createHash('sha256').update(token, 'utf8').digest();
+const hexBytes = (b: Buffer): string => `decode('${b.toString('hex')}', 'hex')`;
+
+test('davet (GRP-02): yalnız organizatörler okur, üretir, iptal eder; hash okunamaz; değişmezler; tek yönlü iptal', async () => {
+  const a = await newUser('inv-a');
+  const b = await newUser('inv-b');
+  const stranger = await newUser('inv-c');
+  const { trip, member } = await ownerTrip(a, 'planning');
+  const [mb] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const memberB = mb?.id ?? '';
+  const insert = `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at)
+                  VALUES ($1, $2, $3, $4, now() + interval '14 days')`;
+  const id1 = randomUUID();
+  // Meşru üretim: organizatör, kendi üyeliğiyle; RETURNING'siz.
+  await asTripUser(a, null, (c) => c.query(insert, [id1, trip, inviteHash('t1'), member]));
+  const seen = await asTripUser(a, null, (c) => c.query('SELECT id, use_count, revoked_at FROM trips.trip_invite'));
+  assert.deepEqual(seen.rows, [{ id: id1, use_count: 0, revoked_at: null }]);
+  for (const col of ['token_hash', 'purpose']) {
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`SELECT ${col} FROM trips.trip_invite`)), /permission denied/, col);
+  }
+  // Üye ve yabancı görmez; bağlamsız istek boş.
+  for (const u of [b, stranger, null]) {
+    const n = await asTripUser(u, null, (c) => c.query<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip_invite'));
+    assert.equal(n.rows[0]?.n, '0', String(u));
+  }
+  // Üye, yabancı ve başkası adına üretim reddedilir (ikinci bariyer).
+  const denied: [string | null, unknown[]][] = [
+    [b, [randomUUID(), trip, inviteHash('t2'), memberB]],
+    [stranger, [randomUUID(), trip, inviteHash('t3'), member]],
+    [a, [randomUUID(), trip, inviteHash('t4'), memberB]],
+    [null, [randomUUID(), trip, inviteHash('t5'), member]],
+  ];
+  for (const [u, params] of denied) {
+    await assert.rejects(asTripUser(u, null, (c) => c.query(insert, params)), /row-level security/, String(u));
+  }
+  // api sayaç, iptal ve amaç sütunlarını ekleyemez; silemez.
+  await assert.rejects(
+    asTripUser(a, null, (c) =>
+      c.query(
+        `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, use_count)
+         VALUES ($1, $2, $3, $4, now() + interval '1 day', 1)`,
+        [randomUUID(), trip, inviteHash('t6'), member],
+      ),
+    ),
+    /permission denied/,
+  );
+  await assert.rejects(asTripUser(a, null, (c) => c.query('DELETE FROM trips.trip_invite WHERE id = $1', [id1])), /permission denied/);
+  await assert.rejects(
+    asTripUser(a, null, (c) => c.query('UPDATE trips.trip_invite SET max_uses = 1 WHERE id = $1', [id1])),
+    /permission denied/,
+  );
+  // Üye iptal edemez (satır görünmez); organizatör başkası adına iptal edemez.
+  const byMember = await asTripUser(b, null, (c) =>
+    c.query('UPDATE trips.trip_invite SET revoked_at = now(), revoked_by_member_id = $2 WHERE id = $1', [id1, memberB]),
+  );
+  assert.equal(byMember.rowCount, 0);
+  await assert.rejects(
+    asTripUser(a, null, (c) =>
+      c.query('UPDATE trips.trip_invite SET revoked_at = now(), revoked_by_member_id = $2 WHERE id = $1', [id1, memberB]),
+    ),
+    /row-level security/,
+  );
+  // Organizatör iptal eder; zaman veritabanı saatidir (istemcinin verdiği tarih yok sayılır).
+  await asTripUser(a, null, (c) =>
+    c.query(`UPDATE trips.trip_invite SET revoked_at = '2000-01-01', revoked_by_member_id = $2 WHERE id = $1`, [id1, member]),
+  );
+  const [revoked] = await query<{ fresh: boolean; by: string }>(
+    migratorUrl,
+    `SELECT revoked_at > now() - interval '1 minute' AS fresh, revoked_by_member_id AS by FROM trips.trip_invite WHERE id = '${id1}'`,
+  );
+  assert.deepEqual(revoked, { fresh: true, by: member });
+  // İptal tek yönlü ve kesin: sahip rol bile geri alamaz ya da değiştiremez.
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.trip_invite SET revoked_at = NULL, revoked_by_member_id = NULL WHERE id = '${id1}'`),
+    violates('trip_invite_revoked_final_ck'),
+  );
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.trip_invite SET revoked_at = now() - interval '1 day' WHERE id = '${id1}'`),
+    violates('trip_invite_revoked_final_ck'),
+  );
+  // Değişmezler ve sayaç adımı (sahip rolde de).
+  const id2 = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES ('${id2}', '${trip}', ${hexBytes(inviteHash('t7'))}, '${member}', now() + interval '1 day', 2)`,
+  );
+  for (const set of [
+    `token_hash = ${hexBytes(inviteHash('t8'))}`,
+    `expires_at = expires_at + interval '1 day'`,
+    'max_uses = 3',
+    `created_by_member_id = '${memberB}'`,
+    'created_at = created_at - interval \'1 day\'',
+  ]) {
+    await assert.rejects(query(migratorUrl, `UPDATE trips.trip_invite SET ${set} WHERE id = '${id2}'`), violates('trip_invite_immutable_ck'), set);
+  }
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.trip_invite SET use_count = 2 WHERE id = '${id2}'`),
+    violates('trip_invite_use_count_step_ck'),
+  );
+  await query(migratorUrl, `UPDATE trips.trip_invite SET use_count = 1 WHERE id = '${id2}'`);
+  await query(migratorUrl, `UPDATE trips.trip_invite SET use_count = 2 WHERE id = '${id2}'`);
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.trip_invite SET use_count = 3 WHERE id = '${id2}'`),
+    violates('trip_invite_use_count_ck'),
+  );
+  // Satır kısıtları.
+  const bad = (cols: string, vals: string) =>
+    query(migratorUrl, `INSERT INTO trips.trip_invite (id, trip_id, created_by_member_id, ${cols}) VALUES (uuidv7(), '${trip}', '${member}', ${vals})`);
+  const h = () => hexBytes(inviteHash(randomUUID()));
+  await assert.rejects(bad('token_hash, expires_at', `${h()}, now() + interval '61 days'`), violates('trip_invite_expiry_ck'));
+  await assert.rejects(bad('token_hash, expires_at', `${h()}, now()`), violates('trip_invite_expiry_ck'));
+  await assert.rejects(bad('token_hash, expires_at, max_uses', `${h()}, now() + interval '1 day', 31`), violates('trip_invite_max_uses_ck'));
+  await assert.rejects(bad('token_hash, expires_at, max_uses', `${h()}, now() + interval '1 day', 0`), violates('trip_invite_max_uses_ck'));
+  await assert.rejects(bad('token_hash, expires_at', `decode('00', 'hex'), now() + interval '1 day'`), violates('trip_invite_token_hash_ck'));
+  await assert.rejects(bad('token_hash, expires_at, purpose', `${h()}, now() + interval '1 day', 'login'`), violates('trip_invite_purpose_ck'));
+  await assert.rejects(bad('token_hash, expires_at', `${hexBytes(inviteHash('t7'))}, now() + interval '1 day'`), violates('trip_invite_token_hash_uq'));
+  await assert.rejects(
+    bad('token_hash, expires_at, revoked_at', `${h()}, now() + interval '1 day', now()`),
+    violates('trip_invite_revoked_ck'),
+  );
+  // worker davetlere erişemez.
+  await assert.rejects(query(workerUrl, 'SELECT id FROM trips.trip_invite'), /permission denied/);
+  await assert.rejects(query(workerUrl, `SELECT * FROM trips.invite_preview(decode('00', 'hex'))`), /permission denied/);
+});
+
+test('davet (GRP-02 AC4–AC6): önizleme yalnız geçerli davette dar satır döner; etkin sınır 10, eşzamanlıda da; katılım FK', async () => {
+  const a = await newUser('inv-prev');
+  const { trip, member } = await ownerTrip(a, 'planning');
+  await query(migratorUrl, `UPDATE trips.trip SET region_hint_id = '${S.regionSapancaKartepe}', date_window = '[2027-05-15,2027-05-17)' WHERE id = '${trip}'`);
+  const make = async (token: string, extra = '', values = '') => {
+    await query(
+      migratorUrl,
+      `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, created_at, expires_at${extra})
+       VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${member}', ${values || "now(), now() + interval '1 day'"})`,
+    );
+  };
+  const previewAs = (token: string) =>
+    asTripUser(null, null, (c) => c.query<{ is_full: boolean }>(`SELECT * FROM trips.invite_preview($1)`, [inviteHash(token)]));
+  await make('ok');
+  const ok = await previewAs('ok');
+  assert.equal(ok.rows.length, 1);
+  assert.deepEqual(
+    ok.fields.map((f) => f.name),
+    ['invite_id', 'trip_id', 'title', 'region_name', 'window_start', 'window_end', 'status', 'is_full', 'trip_version'],
+    'üye adı ve sayısı yok',
+  );
+  const row = ok.rows[0] as { title: string; region_name: string; status: string; is_full: boolean };
+  assert.deepEqual([row.title, row.region_name, row.status, row.is_full], ['Test planı', 'Sapanca–Kartepe', 'planning', false]);
+  await make('expired', '', "now() - interval '20 days', now() - interval '1 day'");
+  await make('used', ', max_uses, use_count', "now(), now() + interval '1 day', 1, 1");
+  await make('revoked', ', revoked_at, revoked_by_member_id', `now(), now() + interval '1 day', now(), '${member}'`);
+  for (const t of ['expired', 'used', 'revoked', 'never']) assert.equal((await previewAs(t)).rows.length, 0, t);
+  // Dolu plan önizlenir (AC4); kapanmış ya da silinmiş plan önizlenmez.
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = max_members WHERE id = '${trip}'`);
+  assert.equal((await previewAs('ok')).rows[0]?.is_full, true);
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 1 WHERE id = '${trip}'`);
+  await query(migratorUrl, `UPDATE trips.trip SET deleted_at = now() WHERE id = '${trip}'`);
+  assert.equal((await previewAs('ok')).rows.length, 0);
+  await query(migratorUrl, `UPDATE trips.trip SET deleted_at = NULL WHERE id = '${trip}'`);
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'cancelled', cancel_reason = 'x' WHERE id = '${trip}'`);
+  assert.equal((await previewAs('ok')).rows.length, 0);
+
+  // Etkin sınır 10: iptal edilen ve süresi dolan sayılmaz; iki eşzamanlı ekleme plan satırında sıralanır.
+  const limited = await ownerTrip(a, 'planning');
+  const insertLimited = (c: pg.Client | null, token: string) => {
+    const text = `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at)
+                  VALUES (uuidv7(), '${limited.trip}', ${hexBytes(inviteHash(token))}, '${limited.member}', now() + interval '1 day')`;
+    return c ? c.query(text) : query(migratorUrl, text);
+  };
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, created_at, expires_at, revoked_at, revoked_by_member_id)
+     VALUES (uuidv7(), '${limited.trip}', ${hexBytes(inviteHash(randomUUID()))}, '${limited.member}', now(), now() + interval '1 day', now(), '${limited.member}'),
+            (uuidv7(), '${limited.trip}', ${hexBytes(inviteHash(randomUUID()))}, '${limited.member}', now() - interval '3 days', now() - interval '1 day', NULL, NULL)`,
+  );
+  for (let i = 0; i < 9; i += 1) await insertLimited(null, randomUUID());
+  const first = new pg.Client({ connectionString: migratorUrl });
+  const second = new pg.Client({ connectionString: migratorUrl });
+  await first.connect();
+  await second.connect();
+  try {
+    await first.query('BEGIN');
+    await second.query('BEGIN');
+    await insertLimited(first, randomUUID());
+    const blocked = insertLimited(second, randomUUID());
+    await first.query('COMMIT');
+    await assert.rejects(blocked, violates('trip_invite_active_limit_ck'));
+    await second.query('ROLLBACK');
+  } finally {
+    await first.end();
+    await second.end();
+  }
+  const [n] = await query<{ n: number }>(
+    migratorUrl,
+    `SELECT count(*)::int AS n FROM trips.trip_invite WHERE trip_id = '${limited.trip}' AND revoked_at IS NULL AND expires_at > now()`,
+  );
+  assert.equal(n?.n, 10);
+
+  // Katılım FK'si (0014 notu): üye satırı yalnız aynı planın davetine bağlanır.
+  const [foreignInvite] = await query<{ id: string }>(
+    migratorUrl,
+    `SELECT id FROM trips.trip_invite WHERE trip_id = '${limited.trip}' LIMIT 1`,
+  );
+  const joiner = await newUser('inv-join');
+  await assert.rejects(
+    query(
+      migratorUrl,
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, joined_via_invite_id)
+       VALUES (uuidv7(), '${trip}', '${joiner}', 'Katılan', 'member', '${foreignInvite?.id}')`,
+    ),
+    violates('trip_member_joined_via_invite_fk'),
+  );
+  // Plan silinince davetler de silinir (CASCADE; üyeye bağlı FK'ler ertelenmiş).
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${limited.trip}')`);
+  const [left] = await query<{ n: number }>(
+    migratorUrl,
+    `SELECT count(*)::int AS n FROM trips.trip_invite WHERE trip_id IN ('${trip}', '${limited.trip}')`,
+  );
+  assert.equal(left?.n, 0);
 });
 
 test('uygulanmış migration değişirse çalıştırıcı durur', async () => {

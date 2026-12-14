@@ -1873,7 +1873,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 
 #### 3.6 `trips`
 
-- **Uygulandı (GRP-C + GRP-01, migration 0014, 14.12.2026):** Bu dilimde altı tablo kuruldu: `trip`, `trip_member`, `member_constraint`, `trip_status_transition`, `poll`, `poll_option`. Diğerleri (`trip_invite`, `member_merge_request`, `vote`, `trip_decision`, maliyet, program, liste) kendi dilimlerinde gelecek. Tanımdan sapmalar ve eklemeler:
+- **Uygulandı (GRP-C + GRP-01, migration 0014, 14.12.2026):** Bu dilimde altı tablo kuruldu: `trip`, `trip_member`, `member_constraint`, `trip_status_transition`, `poll`, `poll_option`. `trip_invite` GRP-02 ile geldi (aşağıdaki not). Diğerleri (`member_merge_request`, `vote`, `trip_decision`, maliyet, program, liste) kendi dilimlerinde gelecek. Tanımdan sapmalar ve eklemeler:
   - **Anonim oylama plan sütunu:** `trip.anonymous_votes` eklendi (`Trip.settings.anonymousVotes`). Plan ayarı açılınca açık oylamalar da anonim olur; yeni oylama ayarı plandan alır. Plan ve oylama düzeyinde anonimlik yalnız açılır, kapanmaz: `trip_status_guard` ve `poll_guard` tetikleyicileri (`trip_anonymous_votes_ck`, `poll_anonymous_ck`). Kapalı oylama yeniden açılmaz (`poll_reopen_ck`). S-20 güncellendi.
   - **Durum makinesi:** `trip_status_guard` (BEFORE UPDATE) yalnız PRD §6.3 çiftlerini kabul eder (`trip_status_transition_ck`). Geçişin zaman damgasını kurar. `decided → planning` güncel kararı (`current_decision_id`) ve `decided_at`'i boşaltır; karar satırı kalır. Uygulamadaki tabloyla eşliği birim testi denetler. Genel `platform.state_transition_rule` tablosu (§4.6) yerine plana özel tetikleyici seçildi: tek varlık, sabit ve küçük tablo.
   - **Geçiş kaydı:** `trip_status_transition` her geçişte yazılır. `decided → planning` gerekçesiz olamaz (`trip_status_transition_reason_ck`); aktör üye ise üye kimliği zorunlu.
@@ -1881,7 +1881,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
   - **Seçenek sınırı:** tarih oylamasında 10, plan oylamasında 8 etkin seçenek (`enforce_poll_option_limit`, oylama satırı kilitlenir). Plan türü başına tek açık oylama (`poll_open_type_uq`). Tarih aralığı en çok 31 gün (seçenek ve plan penceresi).
   - **Kimlikler uygulamada üretilir:** `trip`, `trip_member` ve `poll` kimliklerinin varsayılanı yok. Oluşturma işleminde satırlar `RETURNING` olmadan yazılır; çünkü dönen satır okuma politikasından geçmelidir ve üyelik henüz yoktur.
   - **Ertelenen anahtarlar:** Üyeye bağlı bileşik yabancı anahtarlar (`removed_by`, `merged_into`, geçiş aktörü, oylamayı açan ve kapatan, seçeneği ekleyen) `DEFERRABLE INITIALLY DEFERRED`. Plan silinince üyeler ve iki kat aşağıdaki seçenekler aynı ifadede CASCADE ile gider; anlık denetim zincirin ortasında çalışıp silmeyi reddederdi (test ve saklama işi). Tek başına üye silmek yine COMMIT'te reddedilir. `trip_booking_owner_fk` `DEFERRABLE INITIALLY IMMEDIATE`.
-  - **Henüz anahtarı olmayan sütunlar:** `trip.current_decision_id` (GRP-08, `trip_decision` gelince) ve `trip_member.joined_via_invite_id` (GRP-02). İkisine de api yazamaz.
+  - **Henüz anahtarı olmayan sütunlar:** `trip.current_decision_id` (GRP-08, `trip_decision` gelince). `trip_member.joined_via_invite_id` anahtarını GRP-02'de aldı (`trip_member_joined_via_invite_fk`, ertelenmiş). İkisine de api yazamaz.
   - **Görünümler ertelendi:** `v_member_constraint_*` (GRP-05). Bu dilimde kısıt satırını api yalnız ekler, okuyamaz.
   - **Radar planından oluşturma (GRP-01 AC1):** Plan, aramanın penceresiyle (`date_window`) ve bölgesiyle (`region_hint_id`) açılır. Bir tarih ve bir plan oylaması açılır; ikisine de ilk seçenek eklenir. Plan seçeneği `plan_snapshot` (PlanSnapshot) ve `source_plan_suggestion_id` taşır; Radar planına yabancı anahtar yok (arama 30 gün sonra silinir). Organizatörün kısıtı aramadan kopyalanır: çıkış hücresi ve ilçe, menzil, bütçe, zorunlu ve tercih edilen etiketler; evcil hayvan bilgisi üyelik satırına. Anonim aramanın çıkış noktası kopyalanmaz (aramanın sahibi yok; konum kişisel veri). Kopyalanan çıkış hücresi r8 (H3) olarak kalır.
   - **Sentetik tohum:** Yeniden tohumlamada sentetik tesise bağlı plan seçenekleri silinir (yalnız yerel ve test verisi; gerçek tesis silinmez, yayından kalkar).
@@ -2017,6 +2017,16 @@ Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **öneri
 
 - İndeks: `(trip_id) WHERE revoked_at IS NULL`.
 - Önizleme (`GET /v1/invites/{token}`) RLS dışında, yalnız başlık, tarih aralığı ve bölge adı döndüren `SECURITY DEFINER` fonksiyonla yapılır (§5).
+- **Uygulandı (GRP-02, migration 0015, 14.12.2026).** Tanımdan sapmalar ve eklemeler:
+  - **Kullanım sınırı 1–30** (`trip_invite_max_uses_ck`). Tanımdaki 1–50 yerine spec'teki sınır alındı (`InviteCreateInput.maxUses`); plan en çok 50 kişidir ama tek linkle 30'dan fazla katılım beklenmiyor. `NULL` sınırsız demektir.
+  - **Etkin davet sınırı 10.** Plan başına en çok 10 iptal edilmemiş ve süresi dolmamış davet (`enforce_trip_invite_limit`, BEFORE INSERT, `SECURITY DEFINER`). Plan satırı `FOR NO KEY UPDATE` ile kilitlenir; eşzamanlı iki eklemeden biri bekler ve sınırı görür (`trip_invite_active_limit_ck`, RES-01, BUS-02).
+  - **Değişmezler** (`trip_invite_guard`, BEFORE UPDATE): token hash'i, plan, amaç, oluşturan, oluşturma ve bitiş zamanı, kullanım sınırı değişmez (`trip_invite_immutable_ck`). İptal tek yönlü ve kesindir (`trip_invite_revoked_final_ck`); iptal zamanı veritabanı saatidir, istemcinin verdiği tarih yok sayılır. `use_count` yalnız birer artar (`trip_invite_use_count_step_ck`). Bu kurallar sahip rol için de geçerlidir.
+  - **Kısıtlar:** hash 32 bayt (`trip_invite_token_hash_ck`); iptal zamanı ile iptal eden birlikte dolu ya da boş (`trip_invite_revoked_ck`); `use_count` 0 ile `max_uses` arasında.
+  - **Önizleme fonksiyonu:** `trips.invite_preview(token_hash)` tek satır döner: davet ve plan kimliği, başlık, etkin bölgenin adı, pencere başı ve sonu, durum, `is_full`, plan sürümü. Üye adı ve sayısı dönmez. Yalnız geçerli davette satır döner: amaç doğru, iptal yok, süre dolmamış, kullanım kalmış, plan silinmemiş ve durumu `draft`, `planning` ya da `decided`. Geçersiz her durumda satır yoktur; uygulama tek tip 404 döner (AZ-04). Sütun adı `is_full` (`full` SQL'de ayrılmış sözcük).
+  - **RLS:** okuma, ekleme ve iptal yalnız planın organizatörü ve ortak organizatörüne (`trips.actor_manager_trip_ids()`, `SECURITY DEFINER`). Ekleme isteyenin kendi üyeliğiyle, `use_count = 0` ve iptalsiz olmalı. Üye, yabancı ve bağlamsız istek satır görmez.
+  - **Sütun yetkileri:** `app_api` `token_hash` ve `purpose` okuyamaz; ekleyebileceği sütunlar `id`, `trip_id`, `token_hash`, `created_by_member_id`, `expires_at`, `max_uses`; güncelleyebileceği sütunlar yalnız `revoked_at` ve `revoked_by_member_id`. Silme yok. `app_worker`'ın erişimi yok. Kullanım sayacını katılım dilimi (GRP-03) artıracak; yetkisi o dilimde verilecek.
+  - **Bitiş zamanı** veritabanında hesaplanır (`now() + make_interval(days => n)`); uygulama saati kullanılmaz.
+  - Testler: `packages/db/test/migrations.int.test.ts` (2 davet testi ve yetki envanteri), `apps/api/test/trip-invites.int.test.ts` (8), `apps/api/test/unit/trip-invites.unit.test.ts` (4).
 
 ##### `trips.poll` (PRD: Poll)
 
@@ -3621,7 +3631,7 @@ UPDATE trips.trip_invite
    AND expires_at > now()
    AND (max_uses IS NULL OR use_count < max_uses)
 RETURNING id, trip_id;
--- 0 satır → 410 (süresi dolmuş/iptal) ya da 409 (kullanım dolu); ayrımı ayrı SELECT yapar
+-- 0 satır → tek tip 404 `invite-unavailable` (iptal, süre ya da kullanım dolu ayırt edilmez; 43-api GRP-02 notu, AZ-04)
 
 UPDATE trips.trip
    SET active_member_count = active_member_count + 1, version = version + 1

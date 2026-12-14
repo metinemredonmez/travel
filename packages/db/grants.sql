@@ -157,11 +157,13 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 -- - kısıt: yalnız ekler (okuma görünümleri GRP-05).
 -- - oylama: okur, ekler; yalnız anonimlik ve sürüm güncellenir. Seçenek yalnız eklenir.
 -- - geçiş kaydı: yalnız eklenir.
+-- - davet: organizatörler okur (hash hariç), ekler ve iptal eder; önizleme RLS dışı dar fonksiyonla.
 -- worker'ın bu dilimde trips erişimi yok (tamamlanma ve arşivleme işleri kendi dilimlerinde).
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
 GRANT USAGE ON SCHEMA trips TO app_api;
-GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids() TO app_api;
+GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trips.actor_manager_trip_ids(),
+  trips.invite_preview(bytea) TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
 GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,
               created_by_user_id, active_member_count)
@@ -182,3 +184,9 @@ GRANT INSERT (poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_
   ON trips.poll_option TO app_api;
 GRANT INSERT (trip_id, from_status, to_status, actor_kind, actor_member_id, reason)
   ON trips.trip_status_transition TO app_api;
+-- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.
+GRANT SELECT (id, trip_id, created_by_member_id, created_at, expires_at, max_uses, use_count, revoked_at,
+              revoked_by_member_id)
+  ON trips.trip_invite TO app_api;
+GRANT INSERT (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses) ON trips.trip_invite TO app_api;
+GRANT UPDATE (revoked_at, revoked_by_member_id) ON trips.trip_invite TO app_api;

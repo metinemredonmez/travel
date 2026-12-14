@@ -1804,6 +1804,7 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 | `captcha.failed` / `captcha.replay` | Doğrulama hatası / ikinci kullanım | Uyarı / Yüksek | Replay her olay |
 | `invite.join.denied` | Geçersiz/iptal/dolu token | Uyarı | Token denemesi artışı (tarama) |
 | `invite.created` / `invite.revoked` | Davet yaşam döngüsü | Bilgi | — |
+| `invite.preview.denied` | Geçersiz, iptal, süresi ya da kullanımı dolmuş token ile önizleme (gerekçe: `format` / `unavailable`; token ve hash yazılmaz) | Düşük | Token denemesi artışı (tarama) |
 | `guest.upgraded` | Misafir → hesap | Bilgi | — |
 | `authz.denied` | Politika reddi | Uyarı | Aktör başına artış (BOLA taraması) |
 | `admin.login.succeeded` / `admin.login.failed` | Admin girişi | Bilgi / Uyarı | Başarısız artış |

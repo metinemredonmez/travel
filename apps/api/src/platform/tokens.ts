@@ -6,3 +6,5 @@ export const WORKER_CONFIG = Symbol('WORKER_CONFIG');
 export const EMAIL_KEYS = Symbol('EMAIL_KEYS');
 /** worker: ham pg havuzu (outbox rölesinin lider kilidi tek bağlantıda tutulur). */
 export const DB_POOL = Symbol('DB_POOL');
+/** Hassas idempotency yanıtlarının zarf anahtarı (41 §9.2, §13.1; KEY-01). */
+export const SEALED_RESPONSE_KEY = Symbol('SEALED_RESPONSE_KEY');

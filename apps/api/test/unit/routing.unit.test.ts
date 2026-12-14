@@ -27,6 +27,7 @@ const API_ENV = {
   CURSOR_KEY: 'u'.repeat(32),
   REDIRECT_KEY: 'r'.repeat(32),
   WEB_ORIGINS: 'http://127.0.0.1:3000',
+  APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000',
   PRIVACY_NOTICE_VERSION: 'v1',
   EMAIL_SECRET_KEK: 'k'.repeat(32),
   EMAIL_SECRET_KEK_VERSION: '1',
@@ -54,7 +55,7 @@ test('yapılandırma: varsayılan kapalı; local/ci yalnız loopback; staging/pr
   assert.throws(() => routing({ ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'http://u:p@127.0.0.1:8002' }), /Origin yol/);
   const ci = (env: Record<string, string>) => loadConfig({ ...API_ENV, APP_PROFILE: 'ci', ...env }).routing;
   assert.throws(() => ci({ ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'http://10.0.0.5:8002' }), /yalnız yerel adres/);
-  const prod = { ...API_ENV, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', WEATHER_PROVIDER: 'disabled' };
+  const prod = { ...API_ENV, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app', WEATHER_PROVIDER: 'disabled' };
   assert.throws(() => loadConfig(prod), /ROUTING_PROVIDER/);
   assert.equal(loadConfig({ ...prod, ROUTING_PROVIDER: 'disabled' }).routing.provider, 'disabled');
   assert.throws(() => loadConfig({ ...prod, ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'http://routing.internal:8002' }), /https/);
