@@ -771,6 +771,21 @@ export interface Database {
     deleted_at: ColumnType<Date | null, never, RawBuilder<Date>>;
     version: ColumnType<number, never, number>;
   };
+  /** "Kim ne getiriyor" listesi öğesi (GRP-11; migration 0030). Yumuşak silinir; şablon ve ekleyen değişmez. */
+  'trips.checklist_item': {
+    id: string;
+    trip_id: string;
+    name: string;
+    quantity: ColumnType<number, number | undefined, number>;
+    assignee_member_id: string | null;
+    done: ColumnType<boolean, boolean | undefined, boolean>;
+    template_code: ColumnType<'camping' | null, 'camping' | null | undefined, never>;
+    created_by_member_id: string;
+    created_at: ColumnType<Date, never, never>;
+    updated_at: ColumnType<Date, never, never>;
+    deleted_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    version: ColumnType<number, never, number>;
+  };
   /** Karar anı maliyet görüntüsü (GRP-09 AC7; migration 0026). Değişmez; int8 sütunlar metin döner. */
   'trips.cost_estimate': {
     id: Generated<string>;

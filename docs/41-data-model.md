@@ -750,7 +750,7 @@ erDiagram
   checklist_item {
     uuid id PK
     uuid trip_id FK
-    uuid claimed_by_member_id FK
+    uuid assignee_member_id FK
   }
   trip ||--|{ trip_member : ""
   trip ||--o{ trip_status_transition : ""
@@ -2350,12 +2350,21 @@ PRD iki görünüm tanımlar: **güncel** (`basis = live`) her istekte hesaplan�
 | `id` | `uuid` | ✗ | v7 | PK | — |
 | `trip_id` | `uuid` | ✗ | — | FK `trip` `CASCADE` | — |
 | `name` | `text` | ✗ | — | `char_length BETWEEN 1 AND 80` | — |
-| `quantity` | `smallint` | ✓ | — | `CHECK BETWEEN 1 AND 99` | — |
-| `claimed_by_member_id` | `uuid` | ✓ | — | Bileşik FK | Üstlenen |
+| `quantity` | `smallint` | ✗ | `1` | `CHECK BETWEEN 1 AND 99` | — |
+| `assignee_member_id` | `uuid` | ✓ | — | Bileşik FK | Üstlenen |
 | `done` | `boolean` | ✗ | `false` | — | — |
-| `template_code` | `text` | ✓ | — | `CHECK IN ('camp_basic')` | Kamp şablonu |
+| `template_code` | `text` | ✓ | — | `CHECK IN ('camping')` | Kamp şablonu |
 | `created_by_member_id` | `uuid` | ✗ | — | Bileşik FK | — |
 | `created_at`, `updated_at`, `deleted_at`, `version` | — | — | — | — | — |
+
+- **Uygulandı (GRP-11, 14.12.2026): migration `0030_checklist.sql`.** Tanımdan sapmalar:
+  - `claimed_by_member_id` yerine `assignee_member_id`: spec alanı `assigneeMemberId`. Bileşik FK aynı planın üyesine.
+  - `quantity` boş olamaz, varsayılan 1: spec'te `ChecklistItem.quantity` zorunlu.
+  - `template_code` değeri `camping` (spec enum'u); `camp_basic` kullanılmadı. Şablondan eklenen öğe bu kodu taşır; aynı plan için ikinci şablonu uygulama bu sütunla reddeder.
+  - Kısıtlar: ad 1–80, NFC ve tek satır (`checklist_item_name_ck`); adet 1–99; şablon kodu bilinen değer.
+  - `BEFORE UPDATE` tetikleyicisi `checklist_item_guard`: kimlik, plan, ekleyen, şablon ve `created_at` değişmez; silinen satır bir daha değişmez; `version` birer artar; `updated_at` ve `deleted_at` sunucu saatinden. Etkin öğe sınırı 100 (`enforce_checklist_item_limit`, plan satırını kilitler).
+  - RLS ve yetki ortak programla aynı: okuma ve düzenleme planın etkin katılımcılarına (misafir dahil); ekleyen aktörün kendi üyeliği olmalı; silme kendi öğesinde herkese, başkasınınkinde yalnız organizatörlere. `app_api`'ye `DELETE` verilmez; `created_by_member_id` ve `template_code` güncellenemez.
+  - İndeks: `(trip_id, created_at, id) WHERE deleted_at IS NULL` (liste ekleme sırasıyla).
 
 ---
 

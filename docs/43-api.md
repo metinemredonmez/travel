@@ -1482,6 +1482,40 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Karar yeniden açılınca aktarılmış taslak öğeler silinsin mi, kaydırılsın mı, yerinde mi kalsın? Şimdilik yerinde kalıyor.
 - Program takvim dışa aktarımına (`getTripCalendar`) ne zaman bağlanacak? Ayrı dilimde.
 
+**Uygulama notu (14.12.2026, GRP-11, AC1):** "Kim ne getiriyor" listesi uygulandı: `listChecklistItems`, `createChecklistItem` (tek öğe ya da `template: camping`), `updateChecklistItem`, `deleteChecklistItem`. Kod: `apps/api/src/modules/trips/checklist.ts`, `checklist.controller.ts`. Veritabanı: migration `0030_checklist.sql`. Spec'e `ChecklistItem.createdByMemberId` eklendi (istemci silme düğmesini buna göre gösterir); limit listesine `checklist_items` eklendi; şablon öğeleri `ChecklistTemplateInput` açıklamasında. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (rol kapısı, nesne koşulu, başka planın öğesi 404, satır politikası), BUS-02 (sürüm, 409 ve güncel öğe), INP-01 (kapalı şema, NFC, tek satır ad, yön karakteri yok), WEB-01 (ad düz metin), WEB-03 (CSRF), RES-01 (100 öğe, eşzamanlıda da).
+
+**Doğrulanmış (testle):**
+
+- Misafir dahil her üye öğe ekler, üstlenir, işaretler ve düzenler; plana üye olmayan 404, kimliksiz 401. Ad kırpılır; adet verilmezse 1. Sıra ekleme sırasıdır.
+- Doğrulama: boş, çok satırlı, yön karakterli ya da 80 karakteri aşan ad, 1–99 dışında adet, plan üyesi olmayan üstlenen ve fazladan alan 422.
+- Aynı öğeyi iki kişi aynı sürümle üstlenirse ikincisi 409 `version-conflict` alır; `current` ilk üstleneni gösterir. Üstlenen kaldırılabilir (`null`).
+- Plandan ayrılan üyenin üstlendiği öğe başka alan düzenlenirken engel olmaz; ayrılan üyeye yeniden atama 422.
+- Silme: üye başkasının öğesini silemez (403); kendi öğesini siler; eski sürüm 409; organizatör herkesinkini siler; silinen öğe 404 ve listede yok.
+- Kamp şablonu: 12 öğe sabit sırayla, adet 1, üstlenensiz. Listede aynı adla etkin öğe varsa o öğe atlanır; karşılaştırma Türkçe büyük-küçük harfle ("KAFA LAMBASI" = "Kafa lambası"). Aynı anahtar aynı yanıtı döner; ikinci şablon 409 `invalid-state` (bir öğesi silinse de); bütün adlar listedeyse 409. Bilinmeyen şablon ve karışık gövde 422.
+- Plan iptal edilince liste okunur; ekleme, düzenleme ve silme 409 `invalid-state`.
+- Sınır: 100 etkin öğe; 101. öğe ve sığmayan şablon 409 `resource-limit-reached` (`limit=checklist_items`); silinen öğe sayılmaz.
+- Veritabanı: kısıtlar (ad, adet, şablon kodu, üstlenen aynı plandan); satır politikası (başkası adına ekleme yok, üye başkasının öğesini silemez, plan dışı kişi görmez); sürüm birer artar, kimlik ve şablon değişmez, silme kesin ve sunucu saatinde; eşzamanlı eklemede de 100 sınırı.
+- Testler: `apps/api/test/checklist.int.test.ts` (3), `apps/api/test/unit/checklist.unit.test.ts` (2), `packages/db/test/migrations.int.test.ts` ("kim ne getiriyor" listesi (GRP-11) ve yetki envanteri).
+
+**Varsayım (GRP-11):**
+
+- Kural ortak programla aynıdır (PRD §6.2): her üye ekler ve düzenler, başkasının öğesini yalnız organizatörler siler. Başkası adına üstlenmek de serbesttir; iki kişinin aynı anda üstlenmesini sürüm çakışması yakalar.
+- Şablon öğeleri adet 1 ve üstlenensiz eklenir. Kişi başı öğelerde (uyku tulumu, mat) adet üye sayısından türetilmez; grup düzenler.
+- Şablon listesi sabittir ve Türkçedir; sezona, bölgeye ya da evcil hayvana göre değişmez (ör. "köpek maması" eklenmez).
+- Şablon bir kez eklenir: şablondan etkin öğe kaldıkça ikinci ekleme reddedilir. Hepsi silinirse yeniden eklenebilir.
+- Plandan ayrılan üyenin üstlendiği öğe kendiliğinden boşaltılmaz; istemci üye listesindeki "Ayrılan üye" adını gösterir.
+
+**Öneri (GRP-11):**
+
+- İstemci üstlenilmemiş öğeleri ayrı grupta göstersin; "Ben getiririm" tek dokunuşla `assigneeMemberId` olarak kendi üye kimliğini yazsın.
+- Gelmeyeceğini bildiren ya da plandan ayrılan üyenin üstlendiği öğeler için organizatöre uyarı (31 §Açık soru, J-21) bildirim dilimine (NOT-01) bağlanabilir.
+- Başka şablonlar (bungalov, plaj, kış) talep görülürse eklenir; kod `checklist_item_template_ck` kısıtına ve spec enum'una birlikte eklenir.
+
+**Açık soru (GRP-11):**
+
+- Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
+- Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
+
 **Uygulama notu (14.12.2026, GRP-12, AC1–AC2):** WhatsApp paylaşım kartı uygulandı: `getInviteOgImage` (`/og/invites/{inviteId}.{sig}.png`) ve `getTripOgImage` (`/og/trips/{tripId}.png?sig=`). Kod: `apps/api/src/modules/trips/share-cards.ts`, `share-cards.controller.ts`, `share-links.ts` (karar sayfası imzası); çizim `apps/api/src/platform/og/` (`card.ts` şablon, `og-renderer.ts` alt süreç, `render-child.ts`, `png.ts` varsayılan kart). Veritabanı: migration `0028_share_cards.sql` (iki dar SECURITY DEFINER fonksiyon). Spec'te `Trip.ogImageUrl` eklendi (karar sayfası HTML'i `og:image` olarak gömer). Çizim kütüphanesi: depoda zaten kurulu `sharp` 0.35.6 (libvips) API paketine bağımlılık olarak eklendi; yeni indirme olmadı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-04 (imza, aynı 404), INP-03 (metin yalnız XML kaçışlı `<text>` içeriği), FIL-02 (ayrı süreç, izin modeli), RES-01 (`edge` hız sınıfı, süre ve kuyruk sınırı), API-02 (yalnız kart alanları), AUT-03 (URL'de davet token'ı yok).
 
 **Doğrulanmış (testle):**

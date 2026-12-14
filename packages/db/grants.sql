@@ -273,6 +273,11 @@ GRANT INSERT (id, trip_id, day, start_time, title, note, place_id, experience_id
   ON trips.itinerary_item TO app_api;
 GRANT UPDATE (day, start_time, title, note, place_id, experience_id, responsible_member_id, deleted_at, version)
   ON trips.itinerary_item TO app_api;
+-- "Kim ne getiriyor" listesi (GRP-11): kural ortak programla aynı; şablon ve ekleyen değişmez.
+GRANT SELECT ON trips.checklist_item TO app_api;
+GRANT INSERT (id, trip_id, name, quantity, assignee_member_id, template_code, created_by_member_id)
+  ON trips.checklist_item TO app_api;
+GRANT UPDATE (name, quantity, assignee_member_id, done, deleted_at, version) ON trips.checklist_item TO app_api;
 -- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.
 GRANT SELECT (id, trip_id, created_by_member_id, created_at, expires_at, max_uses, use_count, revoked_at,
               revoked_by_member_id)

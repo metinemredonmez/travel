@@ -7179,7 +7179,7 @@ paths:
       operationId: listChecklistItems
       tags: [Grup]
       summary: "\"Kim ne getiriyor\" listesi"
-      description: GRP-11 (Should).
+      description: "GRP-11 (Should). Planın etkin öğeleri ekleme sırasıyla. Plana üye olmayan 404."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:
@@ -7213,10 +7213,11 @@ paths:
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    name: Sapanca Sakin Göl Bungalov (kurgusal)
-                    quantity: 1
-                    assigneeMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    name: Çadır (4 kişilik)
+                    quantity: 2
+                    assigneeMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
                     done: false
+                    createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     updatedAt: "2026-12-11T09:30:00Z"
                     version: 3
         "400":
@@ -7247,7 +7248,7 @@ paths:
       operationId: createChecklistItem
       tags: [Grup]
       summary: Liste öğesi ekle
-      description: Tek öğe ya da kamp şablonu.
+      description: "Tek öğe ya da kamp şablonu (GRP-11 AC1). Her etkin üye (misafir dahil) ekler. Adet verilmezse 1. Üstlenen planın etkin üyesi olmalı (422 `reference_not_found`). Şablon (`template: camping`) çadır, mat, ocak, tüp, su gibi 12 öğeyi adet 1 ve üstlenensiz ekler; listede aynı adla (büyük-küçük harf farkı gözetmeden) etkin öğe varsa o öğe atlanır. Şablondan etkin öğe varken ikinci şablon ya da eklenecek öğe kalmazsa 409 `invalid-state`. Plan başına en çok 100 etkin öğe; aşılırsa 409 `resource-limit-reached` (`limit=checklist_items`). Ad düz metin, tek satır (WEB-01)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -7265,6 +7266,10 @@ paths:
                   name: Çadır (4 kişilik)
                   quantity: 2
                   assigneeMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+              camping:
+                summary: Kamp şablonu
+                value:
+                  template: camping
       responses:
         "201":
           description: Eklenen öğe(ler).
@@ -7296,10 +7301,11 @@ paths:
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    name: Sapanca Sakin Göl Bungalov (kurgusal)
-                    quantity: 1
-                    assigneeMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    name: Çadır (4 kişilik)
+                    quantity: 2
+                    assigneeMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
                     done: false
+                    createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     updatedAt: "2026-12-11T09:30:00Z"
                     version: 3
         "400":
@@ -7339,7 +7345,7 @@ paths:
       operationId: updateChecklistItem
       tags: [Grup]
       summary: Liste öğesini düzenle
-      description: Üstlenme ve tamamlandı işareti dahil.
+      description: "Üstlenme ve tamamlandı işareti dahil; her etkin üye düzenler. Eski `version` ile yazma 409 `version-conflict` ve güncel öğe (BUS-02): aynı öğeyi iki kişi aynı anda üstlenirse ikincisi güncel hali görür. Üstlenen yalnız değiştiğinde denetlenir; plandan ayrılan üyenin üstlendiği öğe başka alan düzenlenirken engel olmaz. Silinmiş ya da başka plana ait öğe 404."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/ItemId"
@@ -7379,12 +7385,13 @@ paths:
                 $ref: "#/components/schemas/ChecklistItem"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                name: Sapanca Sakin Göl Bungalov (kurgusal)
-                quantity: 1
-                assigneeMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                done: false
+                name: Çadır (4 kişilik)
+                quantity: 2
+                assigneeMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                done: true
+                createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                 updatedAt: "2026-12-11T09:30:00Z"
-                version: 3
+                version: 4
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -7421,7 +7428,7 @@ paths:
       operationId: deleteChecklistItem
       tags: [Grup]
       summary: Liste öğesini sil
-      description: Kural program öğesiyle aynı.
+      description: "Kural program öğesiyle aynı: kendi öğesini her üye, başkasınınkini yalnız organizatör ve ortak organizatör siler (403). Silme yumuşaktır ve kesindir; eski `version` 409."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/ItemId"
@@ -10061,7 +10068,7 @@ components:
               description: "Yalnız version-conflict'te: kaynağın güncel hali (isteyenin yetkisinin izin verdiği projeksiyonla). İstemci kullanıcıya gösterir (GRP-10 AC3)."
             limit:
               type: string
-              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `plan_shares`."
+              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`."
       description: "409 ayrıntısı. `version-conflict` durumunda `currentVersion` her zaman bulunur."
     OtpRequestInput:
       type: object
@@ -13931,7 +13938,7 @@ components:
       additionalProperties: false
     ChecklistItem:
       type: object
-      required: [id, name, quantity, done, updatedAt, version]
+      required: [id, name, quantity, done, createdByMemberId, updatedAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -13950,6 +13957,9 @@ components:
             - type: "null"
         done:
           type: boolean
+        createdByMemberId:
+          $ref: "#/components/schemas/Uuid"
+          description: "Ekleyen üye. Silme kuralı buna bakar: kendi öğesini her üye, başkasınınkini yalnız organizatörler siler."
         updatedAt:
           type: string
           format: date-time
@@ -13977,7 +13987,7 @@ components:
     ChecklistTemplateInput:
       type: object
       title: ChecklistTemplate
-      description: "Kamp şablonu: çadır, mat, tüp, ocak, su… (GRP-11 AC1)."
+      description: "Kamp şablonu: çadır, uyku tulumu, mat, kamp ocağı, gaz tüpü, su bidonu, mangal kömürü, kafa lambası, ilk yardım çantası, sinek kovucu, çöp poşeti, powerbank (GRP-11 AC1)."
       required: [template]
       properties:
         template:

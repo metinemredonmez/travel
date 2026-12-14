@@ -569,6 +569,21 @@ const APP_API_PRIVILEGES = [
   'trips.itinerary_item(deleted_at):UPDATE',
   'trips.itinerary_item(version):UPDATE',
   'trips.itinerary_item:SELECT',
+  // "Kim ne getiriyor" listesi (GRP-11): kural ortak programla aynı.
+  'trips.checklist_item(id):INSERT',
+  'trips.checklist_item(trip_id):INSERT',
+  'trips.checklist_item(name):INSERT',
+  'trips.checklist_item(quantity):INSERT',
+  'trips.checklist_item(assignee_member_id):INSERT',
+  'trips.checklist_item(template_code):INSERT',
+  'trips.checklist_item(created_by_member_id):INSERT',
+  'trips.checklist_item(name):UPDATE',
+  'trips.checklist_item(quantity):UPDATE',
+  'trips.checklist_item(assignee_member_id):UPDATE',
+  'trips.checklist_item(done):UPDATE',
+  'trips.checklist_item(deleted_at):UPDATE',
+  'trips.checklist_item(version):UPDATE',
+  'trips.checklist_item:SELECT',
   'trips.v_member_constraint_peer:SELECT',
   'trips.v_member_constraint_self:SELECT',
 ];
@@ -2677,6 +2692,110 @@ test('ortak program (GRP-10): her üye ekler ve düzenler, başkasınınkini yal
       await new Promise((r) => setTimeout(r, 200));
       await c1.query('COMMIT');
       await assert.rejects(second, violates('itinerary_item_limit_ck'));
+      await c2.query('ROLLBACK');
+    } finally {
+      await c1.end();
+      await c2.end();
+    }
+  } finally {
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${t.trip}', '${other.trip}')`);
+  }
+});
+
+test('"kim ne getiriyor" listesi (GRP-11): her üye ekler ve üstlenir, başkasınınkini yalnız organizatör siler; sürüm birer, silme kesin; şablon değişmez; en çok 100', async () => {
+  await seed();
+  const a = await newUser('check-a');
+  const b = await newUser('check-b');
+  const outsider = await newUser('check-c');
+  const t = await ownerTrip(a, 'planning');
+  const other = await ownerTrip(outsider, 'planning');
+  const [mm] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const member = mm?.id ?? '';
+  const item = (by: string, cols = "'Çadır', 1, NULL, NULL") =>
+    `INSERT INTO trips.checklist_item (trip_id, name, quantity, assignee_member_id, template_code, created_by_member_id)
+     VALUES ('${t.trip}', ${cols}, '${by}') RETURNING id`;
+  try {
+    // Kısıtlar: ad 1–80, tek satır ve NFC; adet 1–99; bilinen şablon; üstlenen aynı plandan.
+    for (const [sqlText, constraint] of [
+      [item(t.member, "'', 1, NULL, NULL"), 'checklist_item_name_ck'],
+      [item(t.member, `'${'x'.repeat(81)}', 1, NULL, NULL`), 'checklist_item_name_ck'],
+      [item(t.member, "E'bir\\niki', 1, NULL, NULL"), 'checklist_item_name_ck'],
+      [item(t.member, "'Mat', 0, NULL, NULL"), 'checklist_item_quantity_ck'],
+      [item(t.member, "'Mat', 100, NULL, NULL"), 'checklist_item_quantity_ck'],
+      [item(t.member, "'Mat', 1, NULL, 'beach'"), 'checklist_item_template_ck'],
+      [item(t.member, `'Mat', 1, '${other.member}', NULL`), 'checklist_item_assignee_fk'],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, sqlText), violates(constraint), constraint);
+    }
+
+    // Üye kendi adına ekler, başkası adına ekleyemez; plana üye olmayan görmez; api fiziksel silemez.
+    await assert.rejects(asTripUser(b, null, (c) => c.query(item(t.member))), /row-level security/);
+    const [own] = await asTripUser(b, null, async (c) => (await c.query<{ id: string }>(item(member))).rows);
+    const [orgs] = await asTripUser(a, null, async (c) => (await c.query<{ id: string }>(item(t.member, "'Tüp', 2, NULL, 'camping'"))).rows);
+    const ownId = own?.id ?? '';
+    const orgId = orgs?.id ?? '';
+    assert.equal((await asTripUser(outsider, null, (c) => c.query(`SELECT id FROM trips.checklist_item WHERE trip_id = '${t.trip}'`))).rowCount, 0);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM trips.checklist_item WHERE id = '${ownId}'`)), /permission denied/);
+    await assert.rejects(
+      asTripUser(a, null, (c) => c.query(`UPDATE trips.checklist_item SET template_code = NULL, version = version + 1 WHERE id = '${orgId}'`)),
+      /permission denied/,
+    );
+
+    // Üye organizatörün öğesini üstlenir ve işaretler ama silemez; kendi öğesini siler. Organizatör siler.
+    const claimed = await asTripUser(b, null, (c) =>
+      c.query(`UPDATE trips.checklist_item SET assignee_member_id = '${member}', done = true, version = version + 1 WHERE id = '${orgId}'`),
+    );
+    assert.equal(claimed.rowCount, 1);
+    await assert.rejects(
+      asTripUser(b, null, (c) => c.query(`UPDATE trips.checklist_item SET deleted_at = now(), version = version + 1 WHERE id = '${orgId}'`)),
+      /row-level security/,
+    );
+    const outsiderEdit = await asTripUser(outsider, null, (c) => c.query(`UPDATE trips.checklist_item SET done = false, version = version + 1 WHERE id = '${orgId}'`));
+    assert.equal(outsiderEdit.rowCount, 0);
+    await asTripUser(b, null, (c) => c.query(`UPDATE trips.checklist_item SET deleted_at = '2000-01-01', version = version + 1 WHERE id = '${ownId}'`));
+    const [gone] = await query<{ deleted_at: Date; version: number }>(migratorUrl, `SELECT deleted_at, version FROM trips.checklist_item WHERE id = '${ownId}'`);
+    assert.ok(gone && gone.deleted_at.getFullYear() > 2000 && gone.version === 2, 'silme zamanı sunucudan');
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.checklist_item SET deleted_at = NULL, version = version + 1 WHERE id = '${ownId}'`),
+      violates('checklist_item_deleted_ck'),
+    );
+
+    // Sürüm birer; kimlik ve şablon değişmez.
+    await assert.rejects(
+      query(migratorUrl, `UPDATE trips.checklist_item SET name = 'x', version = version + 2 WHERE id = '${orgId}'`),
+      violates('checklist_item_version_step_ck'),
+    );
+    for (const change of [`created_by_member_id = '${member}'`, 'template_code = NULL']) {
+      await assert.rejects(
+        query(migratorUrl, `UPDATE trips.checklist_item SET ${change}, version = version + 1 WHERE id = '${orgId}'`),
+        violates('checklist_item_immutable_ck'),
+        change,
+      );
+    }
+    const orgDelete = await asTripUser(a, null, (c) => c.query(`UPDATE trips.checklist_item SET deleted_at = now(), version = version + 1 WHERE id = '${orgId}'`));
+    assert.equal(orgDelete.rowCount, 1);
+
+    // En çok 100 etkin öğe (silinen sayılmaz); eşzamanlı iki eklemenin ikincisi sınırda kalır.
+    await query(
+      migratorUrl,
+      `INSERT INTO trips.checklist_item (trip_id, name, created_by_member_id)
+       SELECT '${t.trip}', 'Öğe ' || g, '${t.member}' FROM generate_series(1, 99) g`,
+    );
+    const c1 = new pg.Client({ connectionString: migratorUrl });
+    const c2 = new pg.Client({ connectionString: migratorUrl });
+    await c1.connect();
+    await c2.connect();
+    try {
+      await c1.query('BEGIN');
+      await c2.query('BEGIN');
+      await c1.query(item(t.member));
+      const second = c2.query(item(t.member));
+      await new Promise((r) => setTimeout(r, 200));
+      await c1.query('COMMIT');
+      await assert.rejects(second, violates('checklist_item_limit_ck'));
       await c2.query('ROLLBACK');
     } finally {
       await c1.end();

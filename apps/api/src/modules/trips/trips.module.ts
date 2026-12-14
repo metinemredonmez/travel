@@ -3,6 +3,8 @@ import { OgRenderer } from '../../platform/og/og-renderer.js';
 import { CatalogPublicModule } from '../catalog/index.js';
 import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
+import { TripChecklistController } from './checklist.controller.js';
+import { TripChecklist } from './checklist.js';
 import { TripCostEstimatesController } from './cost-estimate.controller.js';
 import { TripCostEstimates } from './cost-estimate.js';
 import { TripDecisionsController } from './decisions.controller.js';
@@ -38,7 +40,7 @@ import { Trips } from './trips.js';
  * GeoOrigins'i yuvarlanmış noktaya çevirir. Tarih oylaması ve oylar (GRP-06) polls.ts'te; kurallar poll-rules.ts'te. Karar kilidi ve karar geçmişi (GRP-08) decisions.ts'te; kararın kartını
  * radar'ın RadarPollCards'ı hesaplar. Kişi başı maliyet tahmini (GRP-09) cost-estimate.ts'te; tesis fiyat dökümünü
  * radar'ın RadarCostQuotes'u verir. Ortak program (GRP-10) itinerary.ts'te; karardan aktarım plan seçeneğinde
- * saklanan Radar zaman çizelgesini kullanır. Paylaşım kartı (GRP-12, `/og/*` kenar rotaları) share-cards.ts'te; çizimi
+ * saklanan Radar zaman çizelgesini kullanır. "Kim ne getiriyor" listesi (GRP-11) checklist.ts'te. Paylaşım kartı (GRP-12, `/og/*` kenar rotaları) share-cards.ts'te; çizimi
  * platformun OgRenderer'ı ağsız alt süreçte yapar (yalnız api sürecinde, worker yüklemez).
  */
 @Module({
@@ -50,6 +52,7 @@ import { Trips } from './trips.js';
     TripDecisionsController,
     TripCostEstimatesController,
     TripItineraryController,
+    TripChecklistController,
     TripInvitesController,
     InvitesController,
     GuestMembershipsController,
@@ -58,6 +61,6 @@ import { Trips } from './trips.js';
     ShareCardsController,
   ],
   providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates, TripItinerary,
-    TripShareLinks, ShareCards, OgRenderer],
+    TripChecklist, TripShareLinks, ShareCards, OgRenderer],
 })
 export class TripsPublicModule {}
