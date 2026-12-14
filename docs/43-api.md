@@ -1230,7 +1230,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Anonim oylamada eşleşme veritabanında durur (tek oy kuralı için). Destek ekibi bu eşleşmeyi hiçbir ekranda görmeyecek; yine de "anonim" sözü kullanıcıya bu ayrıntıyla mı anlatılmalı? Aydınlatma metnine bağlanmalı **[HUKUK-UZMAN]**.
 - Kapanan oylamanın oyları plan arşivlenene kadar saklanır. Plan tamamlanınca oy satırları silinsin mi, sayımlar mı kalsın? Sahibin kararı (plan saklama kuralıyla birlikte).
 
-**Uygulama notu (14.12.2026, GRP-07 birinci parça):** Plan oylaması ve seçenek kartı uygulandı: `createPoll` `type: plan`, `addPollOption` plan ve tesis seçeneği. Kod: `apps/api/src/modules/trips/polls.ts` (kapı, kaynak, yazma), `apps/api/src/modules/radar/poll-cards.ts` (kaynak arama denetimi, kart ve uyarı metni), `catalog-engine.ts` `evaluatePlace` (tek tesis, grup için), `catalog/radar-reads.ts` `placeById`. Migration yok. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (P4 "yer ve plan oylaması": Mindtrip, Roameo, Anywayr); yeni kıyas gerekmedi, sahibin diğer projelerinde oylama kodu yok. AC4 ("Bilgiler değişti") ikinci parçada.
+**Uygulama notu (14.12.2026, GRP-07 birinci parça):** Plan oylaması ve seçenek kartı uygulandı: `createPoll` `type: plan`, `addPollOption` plan ve tesis seçeneği. Kod: `apps/api/src/modules/trips/polls.ts` (kapı, kaynak, yazma), `apps/api/src/modules/radar/poll-cards.ts` (kaynak arama denetimi, kart ve uyarı metni), `catalog-engine.ts` `evaluatePlace` (tek tesis, grup için), `catalog/radar-reads.ts` `placeById`. Migration yok. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (P4 "yer ve plan oylaması": Mindtrip, Roameo, Anywayr); yeni kıyas gerekmedi, sahibin diğer projelerinde oylama kodu yok. AC4 ("Bilgiler değişti") ikinci parçada (aşağıda).
 
 **Doğrulanmış (testle):**
 
@@ -1260,6 +1260,34 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Kişi başı tahminde "Belki"ler ayrı senaryo olarak (GRP-09 AC1) kartta da gösterilsin mi? Şimdilik yalnız "Geliyorum" sayısı.
 - Uyarı sayısı küçük grupta kimin kısıtı olduğunu ele verebilir (ör. tek evcil hayvan sahibi). Bu kabul edilebilir mi, yoksa 2'nin altındaki sayılar "bazı üyeler" diye mi yazılmalı **[HUKUK-UZMAN]**?
+
+**Uygulama notu (14.12.2026, GRP-07 ikinci parça, AC4):** "Bilgiler değişti" rozeti uygulandı. Mimarideki "okuma anında karşılaştırma" yolu seçildi (40-architecture, "Kuyruğa girmeyen hesap"): ayrı iş ya da olay tüketicisi yok. Kod: `TripPolls.list` → `refreshCards` (`apps/api/src/modules/trips/polls.ts`). Veritabanı: `app_api`'ye `poll_option (plan_snapshot, snapshot_taken_at, info_changed_at)` güncelleme yetkisi (`grants.sql`; migration yok, satır kapsamı mevcut `poll_option_member_scope` politikası).
+
+**Doğrulanmış (testle):**
+
+- Kart, hesaplandığı bağlamın izini saklar: öndeki tarih (ya da planın tarih penceresi), "Geliyorum" sayısı ve katılımcıların kısıtları. İz SHA-256 özetidir; değerleri taşımaz ve yanıta girmez.
+- `listPolls` okurken açık plan oylamalarındaki izi tutmayan kartlar yeniden hesaplanır. Öndeki tarih değişince (kısa tarihe "Uygun değil" verilip uzun tarih öne geçince) sentetik kamp tek geceden iki geceye çıkar (148 TL → 296 TL kişi başı), rozet yanar ve sıralama oyu (3 puan) korunur. "Geliyorum" sayısı düşünce tutar yeniden bölünür (2 kişi: 444 TL).
+- Bağlam değişmeden yapılan okumalar kartı yeniden yazmaz (`snapshot_taken_at` değişmez); yenilenen kart ikinci okumada yeniden hesaplanmaz.
+- İzi olmayan kart (Radar'dan plan açılışındaki ilk kart ve birinci parçadan kalan kartlar) bir kez rozetsiz yenilenir.
+- Kapanan oylamanın kartı yenilenmez.
+- Testler: `apps/api/test/plan-polls.int.test.ts` (üçüncü test), `packages/db/test/migrations.int.test.ts` (yetki envanteri).
+
+**Varsayım (GRP-07 ikinci parça):**
+
+- Rozet yalnız tarih değişince değil, kişi sayısı ya da kısıt değişip kart değerleri değiştiğinde de yanar (değişen kart aynı rozetle gösterilir). Değerler değişmediyse (ör. kısıt kartı etkilemedi) rozet yanmaz.
+- Rozet oylama kapanana kadar kalır; görüldü bilgisi tutulmaz.
+- Tesis yayından kalkarsa kart eski hâliyle kalır (yalnız iz güncellenir, her okumada yeniden denenmez); kaldırılan tesisin oylamadan çıkarılması karar kilidinde (GRP-08) ele alınır.
+- Hava tahmini bağlam değişmeden yenilenmez: aynı tarihte tahmin güncellense bile kart, bağlam değişene kadar ilk değerini korur.
+- Eşzamanlı iki okuma aynı kartı yenilerse koşullu güncelleme yalnız birini yazar; diğeri bir şey yapmaz.
+
+**Öneri (GRP-07 ikinci parça):**
+
+- Tesis tarafındaki değişiklik (`place.updated`, 41-data-model §olaylar) için olay tüketicisi: kartın izine tesis sürümü eklenip aynı yenileme yoluyla rozet yakılabilir. İstemciler (web, mobil) rozeti gösterirken "neyin değiştiği" için eski ve yeni kartı karşılaştırmak isterse eski kart ayrıca saklanmalı.
+- Kart yenileme dış rotalama servisine gidebilir; çok seçenekli ve sık okunan planda gecikme ölçülmeli (RES-01). Gerekirse yenileme bir işe taşınır ve okuma yalnız rozeti gösterir.
+
+**Açık soru (GRP-07 ikinci parça):**
+
+- Rozet ne zaman söner: oylama kapanınca mı (şimdiki), üye kartı açınca mı (üye başına görüldü bilgisi gerekir)?
 
 ### Açık soru
 

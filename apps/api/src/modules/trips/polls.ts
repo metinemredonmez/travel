@@ -11,6 +11,12 @@
 //   radar modülünde grubun katılımcılarıyla hesaplanır (RadarPollCards); çelişkiler kartla birlikte `plan_snapshot`
 //   içinde `warnings` anahtarıyla saklanır. Kart, oylama kilidi alınmadan hesaplanır; kilit yalnız yazmada tutulur ve
 //   oylamanın durumu kilitten sonra yeniden denetlenir. Sınır ve aynı tesis yarışını veritabanı da keser.
+// - Kart yenileme (GRP-07 AC4): kart, hesaplandığı bağlamın parmak iziyle (öndeki tarih, kişi sayısı, katılımcı
+//   kısıtları) saklanır. Oylama listesi okunurken açık oylamalardaki kartların izi güncel bağlamla karşılaştırılır;
+//   farklıysa kart yeniden hesaplanır, oylar korunur ve değerler değiştiyse "Bilgiler değişti" rozeti
+//   (`info_changed_at`) yanar. İzi olmayan ilk kart (Radar'dan plan açılışı) rozetsiz yenilenir. Eşzamanlı iki okuma
+//   aynı kartı iki kez yazmaz (koşullu güncelleme).
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
@@ -77,8 +83,11 @@ interface VoteRow {
   plan_rank: number | null;
 }
 
-/** Saklanan kart: 43-openapi PlanSnapshot ve kart hesaplanırkenki çelişkiler (GRP-07 AC5). */
-type StoredSnapshot = Schemas['PlanSnapshot'] & { warnings?: Schemas['PollOptionWarning'][] };
+/**
+ * Saklanan kart: 43-openapi PlanSnapshot, kart hesaplanırkenki çelişkiler (GRP-07 AC5) ve hesaplandığı bağlamın izi
+ * (AC4; yanıta girmez).
+ */
+type StoredSnapshot = Schemas['PlanSnapshot'] & { warnings?: Schemas['PollOptionWarning'][]; basis?: string };
 
 /** Kartın grup bağlamı: katılımcılar, tarihler ve kişi sayısı (tesis kimliği hariç). */
 type CardContext = Omit<PollCardInput, 'placeId'>;
@@ -132,6 +141,7 @@ function optionView(o: OptionRow): PollOption {
   let warnings: Schemas['PollOptionWarning'][] = [];
   if (stored !== null) {
     const { warnings: saved, ...rest } = stored;
+    delete rest.basis; // iz yanıta girmez
     snapshot = rest;
     warnings = saved ?? [];
   }
@@ -319,6 +329,34 @@ function dateRow(pollId: string, tripId: string, memberId: string, startDate: st
   };
 }
 
+/**
+ * Kartın hesaplandığı bağlamın izi (AC4): tarih, kişi sayısı ve katılımcıların kısıtları. Değerler değil yalnız SHA-256
+ * özeti saklanır; yanıta girmez. Katılımcı sırası izi etkilemez.
+ */
+function contextBasis(c: CardContext): string {
+  const members = c.members
+    .map((m) =>
+      JSON.stringify([
+        m.origin?.cellStored ?? null,
+        m.origin?.districtId ?? null,
+        m.maxDriveMinutes,
+        m.pets.count,
+        m.pets.size,
+        [...m.requiredTags].sort(),
+        m.strictBudgetKurus,
+      ]),
+    )
+    .sort();
+  return createHash('sha256')
+    .update(JSON.stringify([c.dates?.startDate ?? null, c.dates?.endDate ?? null, c.headcount, members]))
+    .digest('base64url');
+}
+
+/** Rozet için karşılaştırılan kart içeriği (iz hariç). */
+function cardContent(s: StoredSnapshot): string {
+  return JSON.stringify([s.placeName, s.licenseNumber ?? null, s.perPerson ?? null, s.longestDriveMinutes ?? null, s.weather ?? null, s.warnings ?? []]);
+}
+
 function isPlaceInput(o: OptionInput): boolean {
   return (o.searchId !== undefined && o.planId !== undefined) || o.placeId !== undefined;
 }
@@ -357,13 +395,58 @@ export class TripPolls {
     private readonly cards: RadarPollCards,
   ) {}
 
-  /** listPolls: planın bütün oylamaları; anonim oylamada yalnız toplamlar ve kendi oyu (AC5). */
+  /**
+   * listPolls: planın bütün oylamaları; anonim oylamada yalnız toplamlar ve kendi oyu (GRP-06 AC5). Açık plan
+   * oylamalarının kartları bağlam değiştiyse önce yenilenir (GRP-07 AC4).
+   */
   async list(principal: Principal, tripId: string): Promise<{ items: Poll[] }> {
     return inTrip(this.db, principal, tripId, false, async (trx, { trip, me }) => {
       const gate = checkGate('listPolls', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
-      return { items: await pollViews(trx, tripId, me.memberId, Date.now()) };
+      const now = Date.now();
+      await this.refreshCards(trx, tripId, now);
+      return { items: await pollViews(trx, tripId, me.memberId, now) };
     });
+  }
+
+  /**
+   * GRP-07 AC4: açık plan oylamalarında izi güncel bağlamla tutmayan kartları yeniden hesaplar. Oylar korunur.
+   * Değerler değiştiyse rozet yanar; izi olmayan ilk kart rozetsiz yenilenir. Tesis yayından kalktıysa kart
+   * olduğu gibi kalır, yalnız iz güncellenir (her okumada yeniden denenmez). Koşullu güncelleme: eşzamanlı başka
+   * okuma kartı yenilediyse bu yazma bir şey yapmaz.
+   */
+  private async refreshCards(trx: Trx, tripId: string, now: number): Promise<void> {
+    const rows = await trx
+      .selectFrom('trips.poll_option as o')
+      .innerJoin('trips.poll as p', 'p.id', 'o.poll_id')
+      .select(['o.id', 'o.place_id', 'o.plan_snapshot'])
+      .where('o.trip_id', '=', tripId)
+      .where('o.poll_type', '=', 'plan')
+      .where('o.removed_at', 'is', null)
+      .where('p.status', '=', 'open')
+      .where((eb) => eb.or([eb('p.closes_at', 'is', null), eb('p.closes_at', '>', new Date(now))]))
+      .orderBy('o.id')
+      .execute();
+    if (rows.length === 0) return;
+    const context = await cardContext(trx, tripId);
+    const basis = contextBasis(context);
+    for (const row of rows) {
+      const old = (row.plan_snapshot ?? null) as StoredSnapshot | null;
+      if (old === null || row.place_id === null || old.basis === basis) continue;
+      const card = await this.cards.card({ placeId: row.place_id, ...context });
+      const next: StoredSnapshot = card ? { ...card.snapshot, warnings: card.warnings, basis } : { ...old, basis };
+      const changed = card !== null && old.basis !== undefined && cardContent(old) !== cardContent(next);
+      await trx
+        .updateTable('trips.poll_option')
+        .set({
+          plan_snapshot: JSON.stringify(next),
+          ...(card ? { snapshot_taken_at: new Date(now) } : {}),
+          ...(changed ? { info_changed_at: new Date(now) } : {}),
+        })
+        .where('id', '=', row.id)
+        .where(sql<boolean>`plan_snapshot->>'basis' IS NOT DISTINCT FROM ${old.basis ?? null}::text`)
+        .execute();
+    }
   }
 
   /** createPoll (GRP-06 AC1, AC4, AC5; GRP-07 AC1): tarih oylaması tarih aralıklarıyla, plan oylaması plan ve tesislerle. */
@@ -687,7 +770,7 @@ export class TripPolls {
         ? { pointer: `${r.pointer}/placeId`, code: 'reference_not_found', detail: 'Tesis bulunamadı.' }
         : { pointer: `${r.pointer}/searchId`, code: 'reference_not_found', detail: 'Radar planının tesisi artık yayında değil.' };
     }
-    const stored: StoredSnapshot = { ...card.snapshot, warnings: card.warnings };
+    const stored: StoredSnapshot = { ...card.snapshot, warnings: card.warnings, basis: contextBasis(context) };
     return {
       poll_id: pollId,
       trip_id: tripId,

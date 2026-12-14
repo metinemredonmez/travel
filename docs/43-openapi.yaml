@@ -5567,7 +5567,7 @@ paths:
       operationId: listPolls
       tags: [Grup]
       summary: Oylamaları listele
-      description: "Sonuçlar ve (anonim değilse) isimli oylar. Anonim oylamada `ballots` null ve sunucu oy veren–seçenek eşleşmesini hiç döndürmez (GRP-06 AC5, API-02)."
+      description: "Sonuçlar ve (anonim değilse) isimli oylar. Anonim oylamada `ballots` null ve sunucu oy veren–seçenek eşleşmesini hiç döndürmez (GRP-06 AC5, API-02). Açık plan oylamalarının kartları bağlam değiştiyse yanıttan önce yenilenir (GRP-07 AC4; `PollOption.infoChanged`); bu yüzden yanıt, kart yenilenen ilk okumada daha yavaş olabilir."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:
@@ -13106,7 +13106,7 @@ components:
             - type: "null"
         infoChanged:
           type: boolean
-          description: "Tarih değişince \"Bilgiler değişti\" rozeti (GRP-07 AC4)."
+          description: "\"Bilgiler değişti\" rozeti (GRP-07 AC4). Açık plan oylamasında kartın hesaplandığı bağlam (öndeki tarih seçeneği ya da planın tarih penceresi, \"Geliyorum\" sayısı, katılımcıların kısıtları) değişince kart `listPolls` okunurken yeniden hesaplanır; değerler değiştiyse true olur ve oylama kapanana kadar kalır. Oylar korunur. Tarih seçeneğinde ve kapalı oylamada değişmez."
         warnings:
           type: array
           maxItems: 20

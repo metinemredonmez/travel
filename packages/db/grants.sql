@@ -223,6 +223,8 @@ GRANT INSERT (poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_
 GRANT SELECT (id, poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_snapshot, snapshot_taken_at,
               info_changed_at, added_by_member_id, created_at, removed_at)
   ON trips.poll_option TO app_api;
+-- Plan kartının yenilenmesi (GRP-07 AC4): bağlam (öndeki tarih, kişi sayısı, kısıtlar) değişince kart ve rozet.
+GRANT UPDATE (plan_snapshot, snapshot_taken_at, info_changed_at) ON trips.poll_option TO app_api;
 GRANT SELECT, DELETE ON trips.vote TO app_api;
 GRANT INSERT (option_id, member_id, poll_id, trip_id, poll_type, date_value, plan_rank) ON trips.vote TO app_api;
 GRANT INSERT (trip_id, from_status, to_status, actor_kind, actor_member_id, reason)

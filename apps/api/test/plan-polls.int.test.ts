@@ -147,6 +147,7 @@ const create = (client: Client, tripId: string, body: unknown, extra: Record<str
   call<Poll & ProblemBody>('POST', `/v1/trips/${tripId}/polls`, client, body, extra);
 const addOption = (client: Client, tripId: string, pollId: string, body: unknown, extra: Record<string, string> = {}) =>
   call<Option & ProblemBody>('POST', `/v1/trips/${tripId}/polls/${pollId}/options`, client, body, extra);
+const list = (client: Client, tripId: string) => call<{ items: Poll[] } & ProblemBody>('GET', `/v1/trips/${tripId}/polls`, client);
 const vote = (client: Client, tripId: string, pollId: string, body: unknown) =>
   call<Poll & ProblemBody>('PUT', `/v1/trips/${tripId}/polls/${pollId}/votes/me`, client, body);
 const groupRadar = (client: Client, tripId: string) =>
@@ -361,6 +362,88 @@ test('seçenek ekleme (AC1, AZ-04): kendi araması ve planın grup araması kayn
   }
   const [count] = await asOwner<{ n: string }>("SELECT count(*)::text AS n FROM trips.poll WHERE trip_id = $1 AND type = 'plan'", [fresh.trip.id]);
   assert.equal(count?.n, '0', 'reddedilen açılış kayıt bırakmaz');
+});
+
+test('bilgiler değişti (AC4): öndeki tarih ya da kişi sayısı değişince kart okunurken yenilenir; oylar korunur, rozet yanar; ilk kart rozetsiz', async () => {
+  const { trip, org, deniz, guest } = await party('info');
+  await rsvp(deniz, trip.id, { rsvp: 'going' });
+  await rsvp(guest, trip.id, { rsvp: 'going' });
+  await setConstraints(org, trip.id, { origin: { districtId: S.districtKadikoy }, maxDriveMinutes: 180 });
+  const dates = await create(org, trip.id, {
+    type: 'date',
+    options: [
+      { startDate: localDay(5), endDate: localDay(6) },
+      { startDate: localDay(12), endDate: localDay(14) },
+    ],
+  });
+  assert.equal(dates.status, 201, JSON.stringify(dates.body));
+  const short = dates.body.options.find((o) => o.startDate === localDay(5));
+  const long = dates.body.options.find((o) => o.startDate === localDay(12));
+  assert.ok(short && long);
+  const r = await create(org, trip.id, { type: 'plan', options: [{ placeId: S.placeCamp }, { placeId: S.placeAtv }] });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const pollId = r.body.id;
+  const camp = byPlace(r.body, S.placeCamp);
+  assert.ok(camp);
+  // Bir gece, "Geliyorum" 3 kişi: tek çadır alanı 44.400 ÷ 3.
+  assert.deepEqual([camp.planSnapshot?.perPerson?.minKurus, camp.infoChanged], [14_800, false]);
+  assert.equal((await vote(deniz, trip.id, pollId, { rankings: [{ optionId: camp.id, rank: 1 }] })).status, 200);
+  const takenAt = async () => {
+    const [row] = await asOwner<{ taken: Date; changed: Date | null }>(
+      'SELECT snapshot_taken_at AS taken, info_changed_at AS changed FROM trips.poll_option WHERE id = $1',
+      [camp.id],
+    );
+    return row;
+  };
+  const before0 = await takenAt();
+  const planOf = (b: { items: Poll[] }) => b.items.find((p) => p.id === pollId) as Poll;
+
+  // Bağlam değişmeden okuma kartı yeniden yazmaz.
+  const l0 = await list(guest, trip.id);
+  assert.equal(l0.status, 200, JSON.stringify(l0.body));
+  assert.equal(byPlace(planOf(l0.body), S.placeCamp)?.infoChanged, false);
+  assert.deepEqual(await takenAt(), before0);
+
+  // Öndeki tarih değişir (kısa aralığa "Uygun değil"): kart iki geceyle yeniden hesaplanır, oy kalır, rozet yanar.
+  const dv = await vote(org, trip.id, dates.body.id, { votes: [{ optionId: short.id, value: 'no' }, { optionId: long.id, value: 'yes' }] });
+  assert.equal(dv.status, 200, JSON.stringify(dv.body));
+  assert.equal(dv.body.results[0]?.optionId, long.id);
+  const l1 = await list(guest, trip.id);
+  assert.equal(l1.status, 200);
+  for (const p of l1.body.items) pollValid(p);
+  const plan1 = planOf(l1.body);
+  const camp1 = byPlace(plan1, S.placeCamp);
+  assert.deepEqual([camp1?.infoChanged, camp1?.planSnapshot?.perPerson?.minKurus], [true, 29_600]);
+  assert.deepEqual(plan1.results.map((x) => [x.optionId, x.points]).filter(([id]) => id === camp.id), [[camp.id, 3]]);
+  assert.ok(!JSON.stringify(plan1).includes('basis'), 'bağlam izi yanıta girmez');
+  const after1 = await takenAt();
+  assert.ok(after1 && before0 && after1.taken > before0.taken && after1.changed !== null);
+  // İkinci okuma yeniden hesaplamaz.
+  await list(org, trip.id);
+  assert.deepEqual(await takenAt(), after1);
+
+  // Kişi sayısı değişir: misafir gelemiyor → 2 kişi.
+  await rsvp(guest, trip.id, { rsvp: 'not_going' });
+  const l2 = await list(org, trip.id);
+  assert.equal(byPlace(planOf(l2.body), S.placeCamp)?.planSnapshot?.perPerson?.minKurus, 44_400);
+
+  // İzi olmayan kart (Radar'dan plan açılışındaki ilk kart gibi) rozetsiz yenilenir.
+  await asOwner(
+    "UPDATE trips.poll_option SET plan_snapshot = plan_snapshot - 'basis', info_changed_at = NULL WHERE poll_id = $1",
+    [pollId],
+  );
+  const l3 = await list(org, trip.id);
+  for (const o of planOf(l3.body).options) assert.equal(o.infoChanged, false, o.label);
+  const [stored] = await asOwner<{ has: boolean }>("SELECT bool_and(plan_snapshot ? 'basis') AS has FROM trips.poll_option WHERE poll_id = $1", [pollId]);
+  assert.equal(stored?.has, true);
+
+  // Kapanan oylamanın kartı yenilenmez.
+  const cur = planOf(l3.body);
+  assert.equal((await call('PATCH', `/v1/trips/${trip.id}/polls/${pollId}`, org, { status: 'closed', version: cur.version })).status, 200);
+  await rsvp(guest, trip.id, { rsvp: 'going' });
+  const frozen = await takenAt();
+  await list(org, trip.id);
+  assert.deepEqual(await takenAt(), frozen);
 });
 
 before(async () => {

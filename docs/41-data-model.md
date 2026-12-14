@@ -2154,6 +2154,10 @@ Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **öneri
   - `source_plan_suggestion_id` Radar planından eklenen seçenekte doludur; `app_api` yazar ama okuyamaz (GRP-06 yetkisi değişmedi).
   - Kart grubun katılımcılarıyla hesaplanır (`trips.group_radar_members`); kişi sayısı "Geliyorum" diyenler.
   - Testler: `apps/api/test/plan-polls.int.test.ts`; sınır ve tekillik `packages/db/test/migrations.int.test.ts` (0014).
+- **Uygulandı (GRP-07 ikinci parça, 14.12.2026): "Bilgiler değişti" (AC4). Migration yok.**
+  - `plan_snapshot` kartın hesaplandığı bağlamın izini (`basis`: öndeki tarih, "Geliyorum" sayısı, katılımcı kısıtlarının SHA-256 özeti) taşır; değerleri taşımaz, API yanıtına girmez.
+  - `app_api` yalnız `plan_snapshot`, `snapshot_taken_at` ve `info_changed_at` sütunlarını güncelleyebilir (`grants.sql`); satır kapsamı `poll_option_member_scope`. Oylar ve seçenek kimliği değişmez.
+  - Güncelleme koşulludur (`plan_snapshot->>'basis'` eski değere eşitse); eşzamanlı okumalar kartı iki kez yazmaz.
 
 ```sql
 -- Örnek (açıklama amaçlı)
