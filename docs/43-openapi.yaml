@@ -4589,7 +4589,7 @@ paths:
       operationId: putMyConstraints
       tags: [Grup]
       summary: Kısıtlarımı kaydet
-      description: "Çıkış noktası (yuvarlanır), menzil, bütçe ve şart etiketleri. Diğer üyelere yalnız ilçe ve menzil görünür (GRP-05)."
+      description: "Çıkış noktası (yuvarlanır), menzil, bütçe ve şart etiketleri (GRP-05 AC1). Diğer üyelere yalnız ilçe adı, menzil, \"bütçe kısıtı var\" bilgisi ve şart etiketleri görünür; koordinat hücresi ve bütçe tutarı organizatöre de dönmez (AC2). Yalnız üyenin kendi kaydı yazılır. Gövdede olmayan alan değişmez, `null` temizler (`putMyRsvp` ile aynı kural; 43-api GRP-04 notu): `origin: null` çıkış noktasını, `budgetPerPersonKurus: null` bütçeyi ve kipini siler. Kayıtlı çıkış noktası (`savedOriginId`) yalnız kayıtlı kullanıcıya çözülür; misafir için 422 `reference_not_found`. Şart etiketleri yayımdaki sözlükten olmalı. Evcil hayvan `putMyRsvp` ile, tercih etiketleri Radar planından gelir; bu uçla değişmez. Değer değişmezse satır yazılmaz."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -12610,6 +12610,10 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Kurus"
             - type: "null"
+        budgetMode:
+          type: [string, "null"]
+          enum: [strict, flexible, null]
+          description: "Bütçe kipi; bütçe yoksa null."
         pets:
           type: [object, "null"]
           properties:
@@ -12772,6 +12776,10 @@ components:
           format: int64
           minimum: 0
           maximum: 10000000
+        budgetMode:
+          type: [string, "null"]
+          enum: [strict, flexible, null]
+          description: "Bütçe kipi (PRD §4.1; GRP-05 AC7: bir üye bile `strict` seçerse grup bütçesi sıkı uygulanır). Yalnız bütçe varken verilir; bütçe verilip kip verilmezse mevcut kip, yoksa `flexible`."
         requiredTags:
           type: array
           items:

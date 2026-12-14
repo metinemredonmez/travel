@@ -585,6 +585,8 @@ export interface Database {
     budget_mode: 'strict' | 'flexible' | null;
     required_tags: string[];
     preferred_tags: string[];
+    updated_at: Generated<Date>;
+    version: Generated<number>;
   };
   /** Aktörün kendi kısıtları, tam (GRP-04, GRP-05). */
   'trips.v_member_constraint_self': {

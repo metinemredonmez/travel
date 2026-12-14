@@ -199,6 +199,13 @@ GRANT SELECT ON trips.v_member_constraint_self, trips.v_member_constraint_peer T
 GRANT INSERT (member_id, trip_id, origin_cell_id, district_id, district_name, max_drive_minutes, budget_pp_max_kurus,
               budget_mode, required_tags, preferred_tags)
   ON trips.member_constraint TO app_api;
+-- Kısıt güncelleme (GRP-05 AC1): yalnız aktörün kendi satırı (politika `member_constraint_self`). Okuma görünümlerden;
+-- tabloda yalnız güncellemenin WHERE ve sürüm artışı için gereken iki sütun okunabilir. Tercih etiketleri, üye ve
+-- plan kimliği bu yoldan değişmez.
+GRANT SELECT (member_id, version) ON trips.member_constraint TO app_api;
+GRANT UPDATE (origin_cell_id, district_id, district_name, max_drive_minutes, budget_pp_max_kurus, budget_mode,
+              required_tags, updated_at, version)
+  ON trips.member_constraint TO app_api;
 GRANT SELECT ON trips.poll TO app_api;
 GRANT INSERT (id, trip_id, type, anonymous, created_by_member_id) ON trips.poll TO app_api;
 GRANT UPDATE (anonymous, version) ON trips.poll TO app_api;

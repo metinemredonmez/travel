@@ -356,6 +356,17 @@ const APP_API_PRIVILEGES = [
   'trips.member_constraint(preferred_tags):INSERT',
   'trips.member_constraint(required_tags):INSERT',
   'trips.member_constraint(trip_id):INSERT',
+  'trips.member_constraint(member_id):SELECT',
+  'trips.member_constraint(version):SELECT',
+  'trips.member_constraint(origin_cell_id):UPDATE',
+  'trips.member_constraint(district_id):UPDATE',
+  'trips.member_constraint(district_name):UPDATE',
+  'trips.member_constraint(max_drive_minutes):UPDATE',
+  'trips.member_constraint(budget_pp_max_kurus):UPDATE',
+  'trips.member_constraint(budget_mode):UPDATE',
+  'trips.member_constraint(required_tags):UPDATE',
+  'trips.member_constraint(updated_at):UPDATE',
+  'trips.member_constraint(version):UPDATE',
   'trips.poll(anonymous):INSERT',
   'trips.poll(anonymous):UPDATE',
   'trips.poll(created_by_member_id):INSERT',
@@ -2692,6 +2703,34 @@ test('RSVP (GRP-04): üye yalnız kendi RSVP sütunlarını günceller; kısıtl
   }
   await assert.rejects(asTripActor('user', org, (c) => c.query("UPDATE trips.v_member_constraint_self SET district_name = 'x'")), /permission denied/);
   await assert.rejects(asTripActor('user', org, (c) => c.query('DELETE FROM trips.v_member_constraint_self')), /permission denied/);
+
+  // Kısıt güncelleme (GRP-05): yalnız kendi satırı ve izinli sütunlar; tablo yine okunamaz, silinemez.
+  const ownUpdate = await asTripActor('user', org, (c) =>
+    c.query("UPDATE trips.member_constraint SET max_drive_minutes = 150, budget_mode = 'flexible', version = version + 1 WHERE member_id = $1", [member]),
+  );
+  assert.equal(ownUpdate.rowCount, 1, 'kendi kısıtı');
+  const otherUpdate = await asTripActor('user', org, (c) =>
+    c.query('UPDATE trips.member_constraint SET max_drive_minutes = 30 WHERE member_id = $1', [guest]),
+  );
+  assert.equal(otherUpdate.rowCount, 0, 'başkasının kısıtı görünmez, değişmez');
+  for (const set of ["preferred_tags = '{}'", `trip_id = '${trip}'`, `member_id = '${guest}'`]) {
+    await assert.rejects(
+      asTripActor('user', org, (c) => c.query(`UPDATE trips.member_constraint SET ${set} WHERE member_id = $1`, [member])),
+      /permission denied/,
+      set,
+    );
+  }
+  await assert.rejects(asTripActor('user', org, (c) => c.query('SELECT origin_cell_id FROM trips.member_constraint')), /permission denied/);
+  await assert.rejects(asTripActor('user', org, (c) => c.query('DELETE FROM trips.member_constraint WHERE member_id = $1', [member])), /permission denied/);
+  await assert.rejects(
+    asTripActor('user', org, (c) => c.query('UPDATE trips.member_constraint SET max_drive_minutes = 100 WHERE member_id = $1', [member])),
+    /member_constraint_drive_ck/,
+  );
+  const [afterUpdate] = await query<{ max_drive_minutes: number; version: number }>(
+    migratorUrl,
+    `SELECT max_drive_minutes, version FROM trips.member_constraint WHERE member_id = '${member}'`,
+  );
+  assert.deepEqual(afterUpdate, { max_drive_minutes: 150, version: 2 });
 
   // Ayrılan üye: kendi satırını güncelleyemez, kısıt kaydı görünmez; özetten de düşer.
   await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${mateMember}'`);

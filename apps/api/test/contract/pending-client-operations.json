@@ -55,6 +55,5 @@
   "PUT /v1/me/consents",
   "PUT /v1/me/payout-info",
   "PUT /v1/trips/{tripId}/cost-estimate/allocation",
-  "PUT /v1/trips/{tripId}/members/me/constraints",
   "PUT /v1/trips/{tripId}/polls/{pollId}/votes/me"
 ]

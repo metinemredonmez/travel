@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Schemas } from '@travel/contract';
-import { seedSynthetic } from '@travel/db/seed';
+import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { Redis } from 'ioredis';
 import { cellFromPoint } from '../src/modules/geo/cells.js';
 import { Sessions } from '../src/modules/identity/sessions.js';
@@ -269,6 +269,7 @@ test('liste: rol sırası; başkasının kısıtından yalnız özet; e-posta, h
     origin: { cellId: cell.id, lat: cell.lat, lon: cell.lon, districtName: 'Kadıköy' },
     maxDriveMinutes: 120,
     budgetPerPersonKurus: 345000,
+    budgetMode: 'strict',
     pets: null,
     requiredTags: ['lakeside'],
   });
@@ -280,7 +281,7 @@ test('liste: rol sırası; başkasının kısıtından yalnız özet; e-posta, h
   const seen = await members(guest, trip.id);
   assert.equal(seen.status, 200);
   const raw = JSON.stringify(seen.body);
-  for (const secret of [cell.id, cell.stored, '345000', 'example.test', 'userId', 'email', 'preferred', 'quiet', 'budgetMode']) {
+  for (const secret of [cell.id, cell.stored, '345000', 'example.test', 'userId', 'email', 'preferred', 'quiet', '"strict"']) {
     assert.ok(!raw.includes(secret), `misafir listesinde "${secret}" görünmemeli`);
   }
   const orgSeen = seen.body.items.find((m) => m.id === orgId);
@@ -292,6 +293,7 @@ test('liste: rol sırası; başkasının kısıtından yalnız özet; e-posta, h
     origin: null,
     maxDriveMinutes: 180,
     budgetPerPersonKurus: null,
+    budgetMode: null,
     pets: { count: 1, size: 'small' },
     requiredTags: [],
   });
@@ -301,6 +303,130 @@ test('liste: rol sırası; başkasının kısıtından yalnız özet; e-posta, h
   memberValid(own.body);
   assert.equal(own.body.constraints?.budgetPerPersonKurus, 345000);
   assert.equal(own.body.constraintsSummary.districtName, 'Kadıköy');
+});
+
+const putConstraints = (client: Client | null, tripId: string, body: unknown, opts: { csrf?: boolean } = {}) =>
+  call<Member & ProblemBody>('PUT', `/v1/trips/${tripId}/members/me/constraints`, client, body, {}, opts);
+
+async function constraintRow(memberId: string): Promise<Record<string, unknown> | undefined> {
+  const [row] = await asOwner<Record<string, unknown>>(
+    `SELECT origin_cell_id::text AS cell, district_id, district_name, max_drive_minutes, budget_pp_max_kurus::int AS budget,
+            budget_mode, required_tags, preferred_tags, version
+       FROM trips.member_constraint WHERE member_id = $1`,
+    [memberId],
+  );
+  return row;
+}
+
+test('kısıtlar (GRP-05 AC1–AC2): yalnız kendi kaydı; yuvarlanmış çıkış; alan yoksa değişmez, null temizler; özet', async () => {
+  const { trip, org, deniz, guest, guestId } = await party('cons');
+  await rsvp(guest, trip.id, { rsvp: 'going', pets: { count: 1, size: 'medium' } });
+
+  // İlk kayıt: ilçe merkezi hücresi; bütçe kipi verilmezse esnek.
+  const first = await putConstraints(guest, trip.id, {
+    origin: { districtId: S.districtBesiktas },
+    maxDriveMinutes: 180,
+    budgetPerPersonKurus: 250000,
+    requiredTags: ['lakeside'],
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.headers.get('cache-control'), 'private, no-store');
+  memberValid(first.body);
+  const center = cellFromPoint(41.043, 29.007);
+  assert.ok(center);
+  assert.deepEqual(first.body.constraints, {
+    origin: { cellId: center.id, lat: center.lat, lon: center.lon, districtName: 'Beşiktaş' },
+    maxDriveMinutes: 180,
+    budgetPerPersonKurus: 250000,
+    budgetMode: 'flexible',
+    pets: { count: 1, size: 'medium' },
+    requiredTags: ['lakeside'],
+  });
+  assert.deepEqual(first.body.constraintsSummary, { districtName: 'Beşiktaş', maxDriveMinutes: 180, hasBudgetConstraint: true, requiredTags: ['lakeside'] });
+  assert.deepEqual(await constraintRow(guestId), {
+    cell: center.stored,
+    district_id: S.districtBesiktas,
+    district_name: 'Beşiktaş',
+    max_drive_minutes: 180,
+    budget: 250000,
+    budget_mode: 'flexible',
+    required_tags: ['lakeside'],
+    preferred_tags: [],
+    version: 1,
+  });
+
+  // Aynı değer yazılmaz; yalnız menzil değişir, diğerleri kalır; kip verilir.
+  await putConstraints(guest, trip.id, { maxDriveMinutes: 180 });
+  assert.equal((await constraintRow(guestId))?.version, 1, 'değişmeyen kayıt sürüm artırmaz');
+  const strict = await putConstraints(guest, trip.id, { maxDriveMinutes: 120, budgetMode: 'strict' });
+  assert.equal(strict.status, 200, JSON.stringify(strict.body));
+  assert.deepEqual(
+    [strict.body.constraints?.maxDriveMinutes, strict.body.constraints?.budgetPerPersonKurus, strict.body.constraints?.budgetMode, strict.body.constraints?.origin?.districtName],
+    [120, 250000, 'strict', 'Beşiktaş'],
+  );
+  assert.equal((await constraintRow(guestId))?.version, 2);
+
+  // Ham nokta hücreye yuvarlanır; ham değer saklanmaz ve dönmez (İL-10).
+  const point = await putConstraints(guest, trip.id, { origin: { lat: 40.9912345, lon: 29.0298765 }, maxDriveMinutes: 120 });
+  assert.equal(point.status, 200, JSON.stringify(point.body));
+  const rounded = cellFromPoint(40.9912345, 29.0298765);
+  assert.ok(rounded);
+  assert.deepEqual(point.body.constraints?.origin, { cellId: rounded.id, lat: rounded.lat, lon: rounded.lon, districtName: 'Kadıköy' });
+  assert.ok(!JSON.stringify(point.body).includes('40.9912345'));
+  assert.equal((await constraintRow(guestId))?.cell, rounded.stored);
+
+  // null temizler: bütçe kipiyle birlikte silinir; kipi bütçesiz vermek 422.
+  const cleared = await putConstraints(guest, trip.id, { origin: null, maxDriveMinutes: 90, budgetPerPersonKurus: null, requiredTags: [] });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.deepEqual(
+    [cleared.body.constraints?.origin, cleared.body.constraints?.budgetPerPersonKurus, cleared.body.constraints?.budgetMode, cleared.body.constraints?.requiredTags],
+    [null, null, null, []],
+  );
+  assert.deepEqual(cleared.body.constraintsSummary, { districtName: null, maxDriveMinutes: 90, hasBudgetConstraint: false, requiredTags: [] });
+  const modeOnly = await putConstraints(guest, trip.id, { maxDriveMinutes: 90, budgetMode: 'strict' });
+  assert.deepEqual([modeOnly.status, errorsOf(modeOnly.body)], [422, ['/budgetMode invariant']]);
+
+  // Çıkış noktası referansları: bilinmeyen ilçe, kapsam dışı nokta, misafirin kayıtlı noktası yok.
+  const refs = await putConstraints(guest, trip.id, { origin: { districtId: uuidv7() }, maxDriveMinutes: 90 });
+  assert.deepEqual(errorsOf(refs.body), ['/origin/districtId reference_not_found']);
+  const outside = await putConstraints(guest, trip.id, { origin: { lat: 36.2, lon: 44.8 }, maxDriveMinutes: 90 });
+  assert.deepEqual(errorsOf(outside.body), ['/origin origin_outside_tr']);
+  const guestSaved = await putConstraints(guest, trip.id, { origin: { savedOriginId: uuidv7() }, maxDriveMinutes: 90 });
+  assert.deepEqual(errorsOf(guestSaved.body), ['/origin/savedOriginId reference_not_found']);
+  for (const body of [{}, { maxDriveMinutes: 100 }, { maxDriveMinutes: 15 }, { maxDriveMinutes: 90, requiredTags: ['nope'] }, { maxDriveMinutes: 90, pets: 1 }]) {
+    assert.equal((await putConstraints(guest, trip.id, body)).status, 422, JSON.stringify(body));
+  }
+  assert.equal((await constraintRow(guestId))?.max_drive_minutes, 90, 'reddedilen istekler yazmaz');
+
+  // Kayıtlı kullanıcı kendi kayıtlı çıkış noktasını kullanır; başkasınınki aynı 422.
+  const saved = await call<{ id: string }>('POST', '/v1/me/saved-origins', deniz, { label: 'Ev', origin: { districtId: S.districtKadikoy } });
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  const own = await putConstraints(deniz, trip.id, { origin: { savedOriginId: saved.body.id }, maxDriveMinutes: 150 });
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  assert.equal(own.body.constraints?.origin?.districtName, 'Kadıköy');
+  const foreign = await putConstraints(org, trip.id, { origin: { savedOriginId: saved.body.id }, maxDriveMinutes: 150 });
+  assert.deepEqual(errorsOf(foreign.body), ['/origin/savedOriginId reference_not_found']);
+
+  // AC2: organizatör bile yalnız özeti görür; hücre ve tutar sızmaz.
+  await putConstraints(guest, trip.id, { origin: { districtId: S.districtBesiktas }, maxDriveMinutes: 90, budgetPerPersonKurus: 123400 });
+  const seen = await members(org, trip.id);
+  const g = seen.body.items.find((m) => m.id === guestId);
+  assert.deepEqual([g?.constraints, g?.constraintsSummary], [
+    null,
+    { districtName: 'Beşiktaş', maxDriveMinutes: 90, hasBudgetConstraint: true, requiredTags: [] },
+  ]);
+  const raw = JSON.stringify(seen.body);
+  for (const secret of [center.id, center.stored, '123400']) assert.ok(!raw.includes(secret), secret);
+
+  // Yetki ve durum: üye olmayan 404, kimliksiz 401, CSRF yok 403, kapanan plan 409.
+  const stranger = await newUser('cons-stranger');
+  assert.equal((await putConstraints(stranger, trip.id, { maxDriveMinutes: 90 })).status, 404);
+  assert.equal((await putConstraints(null, trip.id, { maxDriveMinutes: 90 })).status, 401);
+  assert.equal((await putConstraints(guest, trip.id, { maxDriveMinutes: 60 }, { csrf: false })).status, 403);
+  await asOwner("UPDATE trips.trip SET status = 'cancelled' WHERE id = $1", [trip.id]);
+  const closed = await putConstraints(guest, trip.id, { maxDriveMinutes: 60 });
+  assert.deepEqual([closed.status, closed.body.code], [409, 'invalid-state']);
+  assert.equal((await constraintRow(guestId))?.max_drive_minutes, 90);
 });
 
 test('yetki, durum ve girdi: üye olmayan ve başka planın misafiri 404; ayrılan üye 404; kapanan planda RSVP 409; şema 422; CSRF 403', async () => {

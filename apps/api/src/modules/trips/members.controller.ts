@@ -1,4 +1,4 @@
-// /v1/trips/{tripId}/members — operationId listMembers, putMyRsvp, updateMember, removeMember, proposeMemberMerge,
+// /v1/trips/{tripId}/members — operationId listMembers, putMyRsvp, putMyConstraints, updateMember, removeMember, proposeMemberMerge,
 // acceptMemberMerge, createDeviceLinkCode (GRP-04, GRP-05 AC2, GRP-14). Kimliksiz cihaz bağlama ucu
 // (`/v1/trips/{tripId}/device-links`) DeviceLinksController'da.
 // Kimlik, hız sınırı (`read`/`write`), CSRF ve kapalı gövde şeması platform kapılarında; üyelik, rol, durum ve
@@ -48,6 +48,19 @@ export class TripMembersController {
     res.setHeader('Cache-Control', PRIVATE);
     return member;
   }
+  @Put('me/constraints')
+  @HttpCode(200)
+  @AllowedQuery()
+  async constraints(
+    @Param('tripId') tripId: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Schemas['TripMember']> {
+    const member = await this.members.putMyConstraints(req.principal, tripId, req.body as Schemas['ConstraintsInput']);
+    res.setHeader('Cache-Control', PRIVATE);
+    return member;
+  }
+
 
   @Patch(':memberId')
   @AllowedQuery()

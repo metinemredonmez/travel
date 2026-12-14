@@ -1055,7 +1055,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Ertelenen:**
   - AC2 (güncel kişi başı maliyet) GRP-09'da. Güncel görünüm okuma anında RSVP'den hesaplanacak; RSVP yazması ayrıca bir hesap tetiklemez.
   - AC3 (karardan sonra RSVP teyidi) GRP-08'de. Tarih oyları (GRP-06) ve karar kilidi gerekir.
-  - Kısıt yazma (`putMyConstraints`) GRP-05'te. Bu dilim kısıtları yalnız okur.
+  - Kısıt yazma (`putMyConstraints`) GRP-05 birinci parçasıyla geldi (aşağıdaki not).
 - Testler: `apps/api/test/trip-members.int.test.ts` (3), `packages/db/test/migrations.int.test.ts` (1 yeni test ve yetki envanteri).
 
 **Varsayım (GRP-04):**
@@ -1137,6 +1137,29 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Birleştirilen misafir kaydının satırı (ad, e-posta) `merged` olarak kalıyor. Saklama süresi ve anonimleştirme zamanı plan saklama kuralına bağlanmalı **[HUKUK-UZMAN]**.
 - Cihaz bağlama kodu IP başına sayılıyor. Aynı ağdaki (ör. kamp alanı Wi-Fi'si) bir saldırgan meşru kullanıcının denemelerini de tüketebilir. Kabul edilebilir mi, yoksa sayaç kod üreten üyeye de bağlanmalı mı?
+
+**Uygulama notu (14.12.2026, GRP-05 birinci parça):** Üye kısıtlarının yazma ucu uygulandı: `putMyConstraints`. Kod: `apps/api/src/modules/trips/members.ts`, `apps/api/src/modules/trips/members.controller.ts`. Migration yok; yetki `packages/db/grants.sql`'de. Grup radarı ikinci parçada. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de yapıldı (P4 "üye kısıtlarıyla grup radarı": kıyasta yalnız Mindtrip'te herkesin tercihi var); yeni kıyas gerekmedi, sahibin diğer projelerinde hazır kod yok.
+
+**Doğrulanmış (testle):**
+
+- **Yalnız kendi kaydı (AC1):** Üye, misafir dahil, yalnız kendi kısıtını yazar. Sorgu üye kimliğiyle sınırlı, satır politikası da aktörün üyeliklerine (iki bariyer, AZ-02). Durum: taslak, planlama, karar; kapanan planda 409 `invalid-state`.
+- **Gövde kuralı:** `putMyRsvp` ile aynı. Gövdede olmayan alan değişmez, `null` temizler. `maxDriveMinutes` zorunlu (30–240, 15'in katı). Değer değişmezse satır yazılmaz ve sürüm artmaz.
+- **Çıkış noktası:** Nokta H3 r8 hücresine yuvarlanır; ham koordinat saklanmaz, dönmez (İL-10). İlçe, merkez hücresine çevrilir. Kayıtlı çıkış noktası yalnız sahibine çözülür; misafirde ve başkasının kaydında aynı 422 `reference_not_found` (`/origin/savedOriginId`). Bilinmeyen ilçe `/origin/districtId`, kapsam dışı nokta `/origin` `origin_outside_tr`.
+- **Bütçe:** `budgetPerPersonKurus: null` bütçeyi ve kipini siler. Kip (`budgetMode`) yalnız bütçeyle verilir; bütçe yokken kip 422 `invariant`. Bütçe verilip kip verilmezse mevcut kip, yoksa `flexible`.
+- **Şart etiketleri:** Kapalı sözlükten (şema) ve yayımdaki etiketlerden; en çok 8, tekrar yok.
+- **Görünürlük (AC2):** Yanıt kendi projeksiyonudur (`TripMember`, `constraints` dolu). Diğer üyeler, organizatör dahil, yalnız ilçe adı, menzil, "bütçe kısıtı var" ve şart etiketlerini görür. Hücre, ilçe kimliği, tutar ve kip dönmez.
+- Testler: `apps/api/test/trip-members.int.test.ts` (1 yeni; liste testleri `budgetMode` ile güncellendi), `packages/db/test/migrations.int.test.ts` (RSVP testine güncelleme yetkisi denetimi ve yetki envanteri).
+
+**Varsayım (GRP-05 birinci parça):**
+
+- Sözleşmeye `budgetMode` eklendi (`ConstraintsInput`, `MemberConstraints`). AC7 ("bir üye bile sıkı işaretlediyse grup bütçesi sıkı") bu alan olmadan uygulanamazdı; veri modelinde sütun zaten vardı.
+- PUT tam değiştirme değil; gövdede olmayan alan korunur (GRP-04 ile aynı karar). Böylece yalnız menzili değiştiren istemci bütçeyi sessizce silmez.
+- Tercih etiketleri (`preferred_tags`) bu uçla yazılmaz; Radar planından açılan planda organizatörün tercihleri kopyalanır. Grup radarında his girdisi istekten gelir (ikinci parça).
+- Kısıt değişikliği denetim kaydına yazılmaz: kişisel tercih, yetki değişikliği değil.
+
+**Açık soru (GRP-05 birinci parça):**
+
+- Kısıt kaydı, üye ayrılınca silinir (GRP-14). Plan tamamlanınca kısıtlar (yuvarlanmış konum, bütçe) ne kadar saklanmalı? Plan saklama kuralına bağlanmalı **[HUKUK-UZMAN]**.
 
 ### Açık soru
 
