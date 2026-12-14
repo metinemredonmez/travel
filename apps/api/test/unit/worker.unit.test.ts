@@ -108,6 +108,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'place.unpublished': { placeId, reason: 'license_expired' },
     'place.location_changed': { placeId },
     'report.created': { reportId: '0190a000-0000-7000-8000-000000000004', placeId, reason: 'license', priority: 'p1' },
+    'poll.closed': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', closedBy: 'system' },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {
     assert.deepEqual(validateEventPayload(type, samples[type]), [], `${type}: örnek yük kayda uymuyor`);

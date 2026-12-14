@@ -40,6 +40,9 @@ export const QUEUES = {
   // Günlük radar araması saklaması (41 §15, NFR-10: 30 gün). Süresi geçen kayıtlar 1.000'lik gruplarla silinir;
   // bir çalışma en çok 50 grup siler, kalanı ertesi güne kalır. Silme idempotenttir.
   'radar-retention': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Son tarihi gelen oylamaları kapatır (GRP-06 AC4). Her dakika; kaçan çalışma bir sonrakinde telafi edilir.
+  // Kapanma ile `poll.closed` olayı aynı transaction'da; kapalı oylama yeniden seçilmez (idempotent).
+  'poll-close': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 50_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -53,6 +56,7 @@ export interface JobData {
   'travel-matrix-prewarm': Record<string, never>;
   'travel-time-invalidate': { placeId: string };
   'radar-retention': Record<string, never>;
+  'poll-close': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -90,6 +94,8 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   ],
   // Tüketici admin bildirim kuyruğuyla (ADM-06): p1 bildirim için admin uyarısı.
   'report.created': [],
+  // Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı" bildirimi.
+  'poll.closed': [],
 };
 
 export interface ScheduleDefinition {
@@ -109,6 +115,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   // Gece 01:10–06:10 arası saatte bir (40 §10.2 "gece"; her çalışma 100 sn bütçeli, idempotent).
   { id: 'travel-matrix-prewarm', queue: 'travel-matrix-prewarm', pattern: '10 1-6 * * *' },
   { id: 'radar-retention', queue: 'radar-retention', pattern: '45 3 * * *' },
+  { id: 'poll-close', queue: 'poll-close', pattern: '* * * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

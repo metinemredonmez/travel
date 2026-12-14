@@ -1171,7 +1171,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Çoğunluk (AC4):** Herkese uyan aday varsa yalnız onlar döner. Yoksa yarıdan fazlasına uyan en iyi 3 aday, `memberFit.fitsAll = false` ve `out_of_range_for_members` uyarısıyla ("1 kişi için menzil dışında."). Kimseye uymuyorsa sonuç boş; grup aramasında gevşetme önerisi üretilmez.
 - **Bütçe (AC3, AC7, AC2):** Bütçesi olanların en düşüğü; biri bile sıkıysa sıkı. Yanıtta tutar yok: `query.budget` null, aşım uyarısı oransız ("Grubun bütçe sınırının üstünde."). `groupSummary` yalnız "uygulandı mı" ve kipi taşır. Tutar kayıtta saklanır (okuma aynı sıralamayı kurar).
 - **His (AC3):** Şart etiketleri birleşir (katılımcıların ve isteğin). Tercih etiketleri oydur: aynı üyenin tekrarı bir oy, istekteki tercih bir oy. His değeri karşılanan oy / toplam oy.
-- **Zaman (AC5):** `dateOptionId` ya da `timeWindow`'dan yalnız biri; ikisi birden `/timeWindow invariant`, hiçbiri `/dateOptionId required`. Tarih seçeneği yalnız bu planın tarih oylamasından ve kaldırılmamışsa; başka planınki, kaldırılmış ve olmayan aynı 422 `reference_not_found`. Seçenek ilk gün 09:00 – son gün 19:00 (Europe/Istanbul) penceresine çevrilir; başlangıç geçmişse sonraki tam saatten. Radar ufku dışındaki seçenek `/dateOptionId max`.
+- **Zaman (AC5):** `dateOptionId` ya da `timeWindow`'dan yalnız biri; ikisi birden `/timeWindow invariant`, hiçbiri `/dateOptionId required` (GRP-06'dan beri hiçbiri verilmezse öndeki seçenek ya da planın tarihleri; GRP-06 notu). Tarih seçeneği yalnız bu planın tarih oylamasından ve kaldırılmamışsa; başka planınki, kaldırılmış ve olmayan aynı 422 `reference_not_found`. Seçenek ilk gün 09:00 – son gün 19:00 (Europe/Istanbul) penceresine çevrilir; başlangıç geçmişse sonraki tam saatten. Radar ufku dışındaki seçenek `/dateOptionId max`.
 - **Kayıt ve okuma:** Arama `source = 'group'`, `trip_id` ve `group_summary` ile saklanır; aktör kullanıcı ya da misafir (anonim değil). Planın etkin üyeleri, misafir dahil, `getRadarSearch` ve `getRadarPlan` ile aynı kaydı okur; plan dışı, kimliksiz ve ayrılan üye 404. Grup araması yeni plana kaynak olamaz (`createTrip` `fromPlan` → 422 `reference_not_found`).
 - **Karar sırası:** plan kapsamı (404) → rol ve durum kapısı (taslak ve planlama; kapanan planda 409 `invalid-state`) → gövde (422) → arama. CSRF 403, kimliksiz 401. Hız sınırı `radar` sınıfı. Reddedilen istek kayıt yazmaz.
 - **Gizlilik (AC2):** Yanıtta üye kimliği, adı, ilçesi, çıkış hücresi ve bütçe tutarı yok; test yanıt metninde bunları arar. Kayıtta çıkış hücresi de yok (`origin_cell_id` null).
@@ -1194,6 +1194,41 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - `scoreBreakdown.budget` bileşen değeri ve maliyet tahmini birlikte grubun en düşük bütçesini yaklaşık ele verebilir (kimin olduğu bilinmeden). Grup aramasında bu değer gizlensin mi, kaba aralığa mı yuvarlansın? Sahibin kararı.
 - Grup aramasında en düşük bütçe ve katılımcı sayısı 30 gün saklanır ve planın bütün üyelerine okunur kayıtla birliktedir (tutar yanıtta yok). Bu saklama ve amaç sınırı uygun mu **[HUKUK-UZMAN]**?
+
+**Uygulama notu (14.12.2026, GRP-06):** Tarih oylaması uygulandı: `createPoll`, `listPolls`, `updatePoll`, `addPollOption`, `putMyVotes`. Kod: `apps/api/src/modules/trips/polls.ts` ve `polls.controller.ts` (kapı, nesne, yazma), `poll-rules.ts` (saf kurallar: etiket, tarih, sıralama), `poll-close.handler.ts` (son tarih süpürmesi, worker). Migration 0022. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (P4 "tarih oylaması": kıyasta Partiful "Find a Time"); yeni kıyas gerekmedi, sahibin diğer projelerinde oylama kodu yok.
+
+**Doğrulanmış (testle):**
+
+- **Açma (AC1):** Organizatör ve ortak organizatör, plan taslak ya da planlamadayken 1–10 tarih seçeneğiyle açar (201, isteğe bağlı Idempotency-Key). Plan başına tek açık tarih oylaması; ikincisi 409 `invalid-state`. Seçeneksiz `/options min`; aynı aralık iki kez `/options/{i} invariant`.
+- **Seçenek kuralları:** Başlangıç bugün ya da sonrası (Europe/Istanbul) ve en çok bir yıl ileride; bitiş başlangıçtan önce değil; en çok 31 gün. Hatalar `/startDate min|max|format`, `/endDate invariant|max`. Etiket Türkçe: "15–16 Mayıs", "30 Mayıs – 1 Haziran", tek gün "15 Mayıs"; yıl yalnız aralık yıl değiştirirse yazılır.
+- **Seçenek ekleme (AC1, §6.2):** Organizatörler her zaman; üye ve misafir yalnız plan ayarı `membersCanAddOptions` açıksa (değilse 403). Var olan aralık 422 kök `invariant`; 11. seçenek 409 `resource-limit-reached`. Plan ve tesis seçeneği bu dilimde 422 `unsupported_combination`. Ekleme oylama sürümünü artırır.
+- **Oy (AC2):** Bütün roller, yalnız plan `planning` iken (taslakta 409). Üç değer `yes` / `maybe` / `no`. PUT tam yerine koymadır; boş dizi oyları geri çeker. Aynı seçeneğe iki oy `/votes/{i}/optionId invariant`, bilinmeyen ya da kaldırılmış seçenek `reference_not_found`. Veritabanında üye–seçenek tekil (PK) ve yalnız kendi oyu yazılır (BUS-02). Oylama satırı kilitlenir; aynı üyenin eşzamanlı iki PUT'u sırayla işlenir. Oy sürümü artırmaz. Hız sınırı `vote` sınıfı.
+- **Sonuç (AC3):** Önce az "Uygun değil", sonra çok "Uygun". İkisi de eşit seçenekler aynı sırayı paylaşır (1, 2, 2); dizi içinde erken tarih önde. `results[0]` öndeki seçenektir.
+- **Görünürlük (AC5):** Anonim olmayan oylamada `ballots` planın üyelerine isimli oyları verir. Anonim oylamada `ballots` null, yalnız toplamlar ve `myBallots`. Başkasının oyu veritabanı politikasıyla da okunamaz; test organizatör dahil her yanıtta diğer üyelerin kimliğini arar. Plan ayarı `anonymousVotes` açıksa yeni oylama anonim açılır; anonimlik kapatılamaz.
+- **Kapatma ve son tarih (AC4):** `updatePoll` organizatörlere; `version` zorunlu, eski sürüm 409 `version-conflict`. Kapatma `poll.closed` olayını (`closedBy: member`) aynı transaction'da yazar. Son tarih gelecekte ve en çok 90 gün; `null` kaldırır. Kapalı oylamada oy, seçenek ve ikinci kapatma 409 `invalid-state`; yeniden açma yok. Son tarihi geçen oylama süpürmeden önce de `closed` görünür ve oy almaz (veritabanı da reddeder). `poll-close` işi her dakika süresi gelenleri `system` olarak kapatır ve `poll.closed` (`closedBy: system`) yazar; ikinci çalışma bir şey yapmaz.
+- **Üyelik bitince:** Ayrılan ya da çıkarılan üyenin oyu silinir, sayıma girmez. Misafir birleştirmede oy hedefe geçer (veritabanı testi).
+- **Grup radarı (GRP-05 AC5 tamamlandı):** `dateOptionId` ve `timeWindow` verilmezse sunucu öndeki tarih seçeneğini kullanır (açık oylama, yoksa en son oylama); oylama ya da seçenek yoksa planın tarih aralığını; o da yoksa 422 `/dateOptionId required`.
+- **Karar sırası:** plan kapsamı (404; başka planın oylaması ve bozuk kimlik de 404) → rol ve durum kapısı (403, 409) → oylama durumu (409) → gövde (422). CSRF 403, kimliksiz 401. Yanıtlar `private, no-store`.
+- Testler: `apps/api/test/polls.int.test.ts` (6), `apps/api/test/unit/polls.unit.test.ts` (7), `apps/api/test/group-radar.int.test.ts` (pencere testi genişledi), `apps/api/test/unit/worker.unit.test.ts` (olay örneği), `apps/api/test/worker.int.test.ts` (zamanlayıcı), `packages/db/test/migrations.int.test.ts` ("oylar (GRP-06)").
+
+**Varsayım (GRP-06):**
+
+- Seçenek en çok bir yıl ileride başlar, son tarih en çok 90 gün ileride. PRD sınır koymuyor; uç değerler için konuldu.
+- Oy oylama sürümünü artırmaz; sürüm yalnız kapatma, son tarih ve seçenek değişikliğinde artar. Oy PUT'u sürüm istemez (spec `VotesInput`'ta `version` yok).
+- Plan oylaması (GRP-07) açılmıyor; ama radardan plan açınca oluşan plan oylamasına sıralı oy (`rankings`, 1–3) bu dilimde verilebilir. Puan 3/2/1, eşitlikte birinci tercih sayısı.
+- Plan ayarı `anonymousVotes` sonradan kapatılsa da anonim açılmış oylama anonim kalır (veritabanı kuralı).
+- Son tarih süpürmesi dakikalıktır: bildirim en çok yaklaşık bir dakika gecikir; oy kapısı ise saniyesinde kapanır.
+
+**Öneri (GRP-06):**
+
+- Planlanan `poll-close` gecikmeli işi yerine dakikalık süpürme seçildi. Son tarih değişince iptal edilecek iş yok; Redis kaybında yeniden kurulacak iş yok. 40-architecture §12 tablosu güncellendi.
+- `poll.opened` ve `poll.closing_soon` olayları bildirim dilimiyle (NOT-01) eklenmeli; tüketicisi olmayan olay şimdilik yazılmadı. `poll.closed` için de tüketici o dilimde.
+- Organizatörün "öndeki dışında bir seçeneği işaretlemesi" (AC5 GRP-05) karar dilimiyle (GRP-08) gelmeli.
+
+**Açık soru (GRP-06):**
+
+- Anonim oylamada eşleşme veritabanında durur (tek oy kuralı için). Destek ekibi bu eşleşmeyi hiçbir ekranda görmeyecek; yine de "anonim" sözü kullanıcıya bu ayrıntıyla mı anlatılmalı? Aydınlatma metnine bağlanmalı **[HUKUK-UZMAN]**.
+- Kapanan oylamanın oyları plan arşivlenene kadar saklanır. Plan tamamlanınca oy satırları silinsin mi, sayımlar mı kalsın? Sahibin kararı (plan saklama kuralıyla birlikte).
 
 ### Açık soru
 

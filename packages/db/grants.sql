@@ -159,7 +159,9 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 -- - üyelik: okur ve yalnız organizatör satırını ekler (Radar aramasının evcil hayvan bilgisiyle); RSVP aşağıda; rol
 --   ve ayrılma sonraki dilimlerde.
 -- - kısıt: yalnız ekler; okuma görünümlerden (aşağıda, GRP-04). Kısıt yazma ucu GRP-05.
--- - oylama: okur, ekler; yalnız anonimlik ve sürüm güncellenir. Seçenek yalnız eklenir.
+-- - oylama: okur, ekler; anonimlik, kapatma ve son tarih güncellenir (GRP-06). Seçenek yalnız eklenir, okunur.
+-- - oy (GRP-06): kendi oyunu ekler ve geri çeker (sil + ekle); başkasının oyunu yalnız anonim olmayan oylamada okur.
+--   Sayımlar `trips.poll_tallies` ile.
 -- - geçiş kaydı: yalnız eklenir.
 -- - davet: organizatörler okur (hash hariç), ekler ve iptal eder; önizleme RLS dışı dar fonksiyonla.
 -- - katılım: davet, sayaçlar ve üye satırı yalnız `trips.join_trip` ile (GRP-03); misafir oturumu üyeliğin etkinliğini
@@ -173,7 +175,8 @@ GRANT SELECT ON catalog.v_published_place_tag_false, catalog.v_published_place_d
 -- - misafir birleştirme (GRP-14, ACC-04 AC2): öneri, onay, e-postayla birleştirme ve hesaba birleştirme yalnız dar
 --   fonksiyonlarla; istekler organizatörlere ve önerinin üyelerine okunur. Kimliksiz cihaz bağlama ucu planı
 --   `trips.device_link_target_ok` ile denetler.
--- worker'ın bu dilimde trips erişimi yok (tamamlanma ve arşivleme işleri kendi dilimlerinde).
+-- worker yalnız süresi gelen oylamaları `trips.close_due_polls` ile kapatır (GRP-06 AC4); tamamlanma ve arşivleme
+-- işleri kendi dilimlerinde.
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
 GRANT USAGE ON SCHEMA trips TO app_api;
@@ -183,8 +186,10 @@ GRANT EXECUTE ON FUNCTION trips.actor_trip_ids(), trips.actor_member_ids(), trip
   trips.set_member_role(uuid, text), trips.end_membership(uuid),
   trips.propose_member_merge(uuid, uuid), trips.accept_member_merge(uuid, integer), trips.merge_self_email(uuid, uuid),
   trips.merge_guest_into_account(uuid), trips.guest_merge_email_matches(uuid, text), trips.device_link_target_ok(uuid, uuid),
-  trips.group_radar_members(uuid)
+  trips.group_radar_members(uuid), trips.poll_tallies(uuid), trips.poll_accepts_votes(uuid)
   TO app_api;
+GRANT USAGE ON SCHEMA trips TO app_worker;
+GRANT EXECUTE ON FUNCTION trips.close_due_polls(integer) TO app_worker;
 GRANT SELECT ON trips.member_merge_request TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
 GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,
@@ -208,14 +213,18 @@ GRANT UPDATE (origin_cell_id, district_id, district_name, max_drive_minutes, bud
               required_tags, updated_at, version)
   ON trips.member_constraint TO app_api;
 GRANT SELECT ON trips.poll TO app_api;
-GRANT INSERT (id, trip_id, type, anonymous, created_by_member_id) ON trips.poll TO app_api;
-GRANT UPDATE (anonymous, version) ON trips.poll TO app_api;
+GRANT INSERT (id, trip_id, type, anonymous, closes_at, created_by_member_id) ON trips.poll TO app_api;
+GRANT UPDATE (anonymous, status, closes_at, closed_at, closed_by, closed_by_member_id, version) ON trips.poll TO app_api;
 GRANT INSERT (poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_snapshot, snapshot_taken_at,
               source_plan_suggestion_id, added_by_member_id)
   ON trips.poll_option TO app_api;
--- Grup radarı (GRP-05 AC5): tarih seçeneğinin aralığı okunur; plan satırı, anlık görüntü ve ekleyen üye bu yoldan
--- okunmaz (oylama dilimi GRP-06/07 kendi okumasını ekler). Satır kapsamı `poll_option_member_scope`.
-GRANT SELECT (id, poll_id, trip_id, poll_type, start_date, end_date, removed_at) ON trips.poll_option TO app_api;
+-- Seçenek okuma (GRP-05 AC5 grup radarı, GRP-06 oylama listesi): kaynak plan önerisinin kimliği okunmaz. Satır
+-- kapsamı `poll_option_member_scope`.
+GRANT SELECT (id, poll_id, trip_id, poll_type, start_date, end_date, place_id, plan_snapshot, snapshot_taken_at,
+              info_changed_at, added_by_member_id, created_at, removed_at)
+  ON trips.poll_option TO app_api;
+GRANT SELECT, DELETE ON trips.vote TO app_api;
+GRANT INSERT (option_id, member_id, poll_id, trip_id, poll_type, date_value, plan_rank) ON trips.vote TO app_api;
 GRANT INSERT (trip_id, from_status, to_status, actor_kind, actor_member_id, reason)
   ON trips.trip_status_transition TO app_api;
 -- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.

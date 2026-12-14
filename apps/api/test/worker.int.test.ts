@@ -339,7 +339,15 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
   try {
     await (await queues.queue('email-sweep')).upsertJobScheduler('eski-is', { every: 60_000 }, { name: 'eski-is', data: {} });
     const result = await new ScheduleReconciler(queues).reconcile();
-    assert.deepEqual(result.upserted, ['email-sweep', 'license-expiry', 'partition-maintenance', 'weather-prewarm', 'travel-matrix-prewarm', 'radar-retention']);
+    assert.deepEqual(result.upserted, [
+      'email-sweep',
+      'license-expiry',
+      'partition-maintenance',
+      'weather-prewarm',
+      'travel-matrix-prewarm',
+      'radar-retention',
+      'poll-close',
+    ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
     assert.deepEqual(schedulers.map((s) => [s.key, s.tz]), [['email-sweep', 'Europe/Istanbul']]);
@@ -357,6 +365,8 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     // Radar araması saklaması günlük (41 §15).
     const retention = await (await queues.queue('radar-retention')).getJobSchedulers(0, -1);
     assert.deepEqual(retention.map((s) => [s.key, s.pattern, s.tz]), [['radar-retention', '45 3 * * *', 'Europe/Istanbul']]);
+    const pollClose = await (await queues.queue('poll-close')).getJobSchedulers(0, -1);
+    assert.deepEqual(pollClose.map((s) => [s.key, s.pattern, s.tz]), [['poll-close', '* * * * *', 'Europe/Istanbul']]);
     assert.deepEqual(await (await queues.queue('email-send')).getJobSchedulers(0, -1), []);
     // İkinci mutabakat değişiklik üretmez.
     assert.deepEqual((await new ScheduleReconciler(queues).reconcile()).removed, []);

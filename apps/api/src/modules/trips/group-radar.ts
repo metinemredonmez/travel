@@ -2,7 +2,8 @@
 // - Karar sırası: plan kapsamı (404) → rol ve durum kapısı (403, 409) → gövde (422) → arama (43-api §5).
 // - Katılımcılar `trips.group_radar_members` ile okunur: RSVP'si "Geliyorum" ya da "Belki" olan etkin üyeler ve her
 //   zaman organizatör. api kısıt tablosunu okuyamaz; değerler yalnız motor girdisine gider, yanıta girmez (AC2).
-// - Tarih seçeneği yalnız bu planın tarih oylamasından ve kaldırılmamışsa (AC5); başka planınki "bulunamadı".
+// - Tarih seçeneği yalnız bu planın tarih oylamasından ve kaldırılmamışsa (AC5); başka planınki "bulunamadı". İkisi de
+//   verilmezse tarih oylamasında öndeki seçenek (GRP-06 AC3 sırası), oylama yoksa planın tarih aralığı kullanılır.
 // - Arama radar modülünde koşar ve kaydedilir (GroupRadarSearches); okuma transaction'ı motor çağrısından önce kapanır.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -14,6 +15,7 @@ import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { type GroupParticipant, type GroupRadarRequest, GroupRadarSearches } from '../radar/index.js';
 import { checkGate } from './policy.js';
+import { leadingDateOption } from './polls.js';
 import { gateProblem, inTrip } from './scope.js';
 
 interface ParticipantRow {
@@ -82,9 +84,22 @@ export class TripGroupRadar {
         }
         window = { dateOption: { startDate: option.start_date, endDate: option.end_date } };
       } else {
-        throw new ProblemException(
-          Problems.validationFailed([{ pointer: '/dateOptionId', code: 'required', detail: 'Tarih seçeneği ya da zaman aralığı seçin.' }]),
-        );
+        // AC5: öndeki tarih seçeneği; yoksa planın tarih aralığı (`date_window` üst sınırı hariç).
+        const leading = await leadingDateOption(trx, tripId);
+        const range =
+          leading ??
+          (await trx
+            .selectFrom('trips.trip')
+            .select([sql<string>`lower(date_window)::text`.as('startDate'), sql<string>`(upper(date_window) - 1)::text`.as('endDate')])
+            .where('id', '=', tripId)
+            .where('date_window', 'is not', null)
+            .executeTakeFirst());
+        if (!range) {
+          throw new ProblemException(
+            Problems.validationFailed([{ pointer: '/dateOptionId', code: 'required', detail: 'Tarih seçeneği ya da zaman aralığı seçin.' }]),
+          );
+        }
+        window = { dateOption: { startDate: range.startDate, endDate: range.endDate } };
       }
 
       const rows = await sql<ParticipantRow>`

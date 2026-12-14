@@ -320,6 +320,9 @@ const APP_API_PRIVILEGES = [
   'function:trips.find_rejoin_guest(bytea,text):EXECUTE',
   'function:trips.set_member_role(uuid,text):EXECUTE',
   'function:trips.group_radar_members(uuid):EXECUTE',
+  // Oylama (GRP-06): sayımlar ve "oy kabul ediliyor mu" yalnız dar fonksiyonlarla (anonim oylamada eşleşme dönmez).
+  'function:trips.poll_accepts_votes(uuid):EXECUTE',
+  'function:trips.poll_tallies(uuid):EXECUTE',
   // Misafir birleştirme ve cihaz bağlama (GRP-14): yazma yalnız dar fonksiyonlarla; istekler yalnız okunur.
   'function:trips.accept_member_merge(uuid,integer):EXECUTE',
   'function:trips.device_link_target_ok(uuid,uuid):EXECUTE',
@@ -371,19 +374,41 @@ const APP_API_PRIVILEGES = [
   'trips.member_constraint(version):UPDATE',
   'trips.poll(anonymous):INSERT',
   'trips.poll(anonymous):UPDATE',
+  'trips.poll(closed_at):UPDATE',
+  'trips.poll(closed_by):UPDATE',
+  'trips.poll(closed_by_member_id):UPDATE',
+  'trips.poll(closes_at):INSERT',
+  'trips.poll(closes_at):UPDATE',
   'trips.poll(created_by_member_id):INSERT',
   'trips.poll(id):INSERT',
+  'trips.poll(status):UPDATE',
   'trips.poll(trip_id):INSERT',
   'trips.poll(type):INSERT',
   'trips.poll(version):UPDATE',
   'trips.poll:SELECT',
+  'trips.poll_option(added_by_member_id):SELECT',
+  'trips.poll_option(created_at):SELECT',
   'trips.poll_option(id):SELECT',
+  'trips.poll_option(info_changed_at):SELECT',
+  'trips.poll_option(place_id):SELECT',
+  'trips.poll_option(plan_snapshot):SELECT',
   'trips.poll_option(poll_id):SELECT',
   'trips.poll_option(trip_id):SELECT',
   'trips.poll_option(poll_type):SELECT',
+  'trips.poll_option(snapshot_taken_at):SELECT',
   'trips.poll_option(start_date):SELECT',
   'trips.poll_option(end_date):SELECT',
   'trips.poll_option(removed_at):SELECT',
+  // Oy (GRP-06): kendi oyu sil + ekle; güncelleme yok. Satır kapsamı politikalarda.
+  'trips.vote(date_value):INSERT',
+  'trips.vote(member_id):INSERT',
+  'trips.vote(option_id):INSERT',
+  'trips.vote(plan_rank):INSERT',
+  'trips.vote(poll_id):INSERT',
+  'trips.vote(poll_type):INSERT',
+  'trips.vote(trip_id):INSERT',
+  'trips.vote:DELETE',
+  'trips.vote:SELECT',
   'trips.poll_option(added_by_member_id):INSERT',
   'trips.poll_option(end_date):INSERT',
   'trips.poll_option(place_id):INSERT',
@@ -441,6 +466,9 @@ const APP_API_PRIVILEGES = [
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
   'function:radar.purge_expired_searches(integer):EXECUTE',
+  // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
+  'function:trips.close_due_polls(integer):EXECUTE',
+  'schema:trips:USAGE',
   'schema:radar:USAGE',
   // Belge süresi süpürmesi (41 §4.1 katman 3): yalnız gereken sütunlar; belge sahibi ve kanıt okunamaz.
   'catalog.freshness_task(due_at):INSERT',
@@ -3246,9 +3274,163 @@ test('grup radarı (GRP-05): üye kısıtları yalnız fonksiyonla ve yalnız ke
     cl.query<{ days: number }>('SELECT end_date - start_date AS days FROM trips.poll_option WHERE id = $1 AND removed_at IS NULL', [option?.id]),
   );
   assert.deepEqual(opt.rows, [{ days: 1 }]);
-  await assert.rejects(asTripActor('guest', guest, (cl) => cl.query('SELECT plan_snapshot FROM trips.poll_option')), /permission denied/);
+  await assert.rejects(asTripActor('guest', guest, (cl) => cl.query('SELECT source_plan_suggestion_id FROM trips.poll_option')), /permission denied/);
   assert.equal((await asTripActor('user', outsider, (cl) => cl.query('SELECT id FROM trips.poll_option WHERE id = $1', [option?.id]))).rowCount, 0);
 
   await query(migratorUrl, `DELETE FROM radar.radar_search WHERE trip_id = '${trip}' OR id = '${own?.id}'`);
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
+});
+
+test('oylar (GRP-06): tek oy, yalnız kendi oyu, anonimlikte eşleşme gizli, son tarihte kapanma, üyelik bitince oy', async () => {
+  const org = await newUser('vote-org');
+  const ua = await newUser('vote-a');
+  const ub = await newUser('vote-b');
+  const outsider = await newUser('vote-out');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const token = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses)
+     VALUES (uuidv7(), '${trip}', ${hexBytes(inviteHash(token))}, '${orgMember}', now() + interval '1 day', 10)`,
+  );
+  const [a, b, g1, g2, g3] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await asJoiner('user', ua, (cl) => cl.query(joinSql, [inviteHash(token), a, 'Ada', null]));
+  await asJoiner('user', ub, (cl) => cl.query(joinSql, [inviteHash(token), b, 'Bora', null]));
+  for (const g of [g1, g2, g3]) await asJoiner('anonymous', null, (cl) => cl.query(joinSql, [inviteHash(token), g, 'Misafir', null]));
+
+  // Oylama ve seçenekler api bağlamında (organizatör).
+  const [poll] = (
+    await asTripActor('user', org, (cl) =>
+      cl.query<{ id: string }>(
+        `INSERT INTO trips.poll (id, trip_id, type, closes_at, created_by_member_id) VALUES (uuidv7(), $1, 'date', now() + interval '1 day', $2) RETURNING id`,
+        [trip, orgMember],
+      ),
+    )
+  ).rows;
+  assert.ok(poll);
+  const options = (
+    await asTripActor('user', org, (cl) =>
+      cl.query<{ id: string }>(
+        `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+         VALUES ($1, $2, 'date', current_date + 5, current_date + 6, $3), ($1, $2, 'date', current_date + 12, current_date + 13, $3),
+                ($1, $2, 'date', current_date + 19, current_date + 20, $3)
+         RETURNING id`,
+        [poll.id, trip, orgMember],
+      ),
+    )
+  ).rows.map((r) => r.id);
+  const [o1, o2, o3] = options as [string, string, string];
+  const voteSql = `INSERT INTO trips.vote (option_id, member_id, poll_id, trip_id, poll_type, date_value) VALUES ($1, $2, $3, $4, 'date', $5)`;
+  const vote = (kind: 'user' | 'guest', actor: string, member: string, option: string, value: string) =>
+    asTripActor(kind, actor, (cl) => cl.query(voteSql, [option, member, poll.id, trip, value]));
+
+  await vote('user', ua, a, o1, 'yes');
+  await vote('user', ub, b, o1, 'no');
+  await vote('user', ub, b, o2, 'yes');
+  // Tek oy (AC2, BUS-02), yalnız kendi oyu, plan dışı, güncelleme yok, tür ve seçenek tutarlılığı.
+  await assert.rejects(vote('user', ua, a, o1, 'maybe'), /vote_pk/);
+  await assert.rejects(vote('user', ua, b, o3, 'yes'), /row-level security/, 'başkası adına');
+  await assert.rejects(vote('user', outsider, a, o3, 'yes'), /row-level security/, 'plan dışı');
+  await assert.rejects(asTripActor('user', ua, (cl) => cl.query("UPDATE trips.vote SET date_value = 'no'")), /permission denied/);
+  await assert.rejects(
+    asTripActor('user', ua, (cl) => cl.query(`INSERT INTO trips.vote (option_id, member_id, poll_id, trip_id, poll_type, plan_rank) VALUES ($1, $2, $3, $4, 'date', 1)`, [o3, a, poll.id, trip])),
+    /vote_date_value_ck|vote_kind_ck/,
+  );
+  const other = await ownerTrip(ua, 'planning');
+  const [foreignPoll] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${other.trip}', 'date', '${other.member}') RETURNING id`,
+  );
+  const [foreignOption] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+     VALUES ('${foreignPoll?.id}', '${other.trip}', 'date', current_date + 5, current_date + 6, '${other.member}') RETURNING id`,
+  );
+  await assert.rejects(vote('user', ua, a, foreignOption?.id ?? '', 'yes'), /vote_option_fk/, 'başka oylamanın seçeneği');
+
+  // Okuma (AC5): anonim değilken üyeler isimli oyları görür; anonim olunca yalnız kendi oyu. Sayım fonksiyonu kimlik döndürmez.
+  const seen = (kind: 'user' | 'guest', actor: string) =>
+    asTripActor(kind, actor, (cl) => cl.query<{ member_id: string }>('SELECT member_id FROM trips.vote WHERE poll_id = $1', [poll.id])).then((r) =>
+      r.rows.map((x) => x.member_id).sort(),
+    );
+  assert.deepEqual(await seen('user', org), [a, b, b].sort());
+  assert.deepEqual(await seen('user', outsider), []);
+  const tallies = (kind: 'user' | 'guest', actor: string) =>
+    asTripActor(kind, actor, (cl) =>
+      cl.query<{ option_id: string; yes_count: number; maybe_count: number; no_count: number }>(
+        'SELECT option_id, yes_count, maybe_count, no_count FROM trips.poll_tallies($1) ORDER BY option_id',
+        [trip],
+      ),
+    ).then((r) => r.rows);
+  const expected = [
+    { option_id: o1, yes_count: 1, maybe_count: 0, no_count: 1 },
+    { option_id: o2, yes_count: 1, maybe_count: 0, no_count: 0 },
+  ].sort((x, y) => (x.option_id < y.option_id ? -1 : 1));
+  assert.deepEqual(await tallies('user', org), expected);
+  assert.deepEqual(await tallies('user', outsider), []);
+  await query(migratorUrl, `UPDATE trips.poll SET anonymous = true WHERE id = '${poll.id}'`);
+  assert.deepEqual(await seen('user', org), []);
+  assert.deepEqual(await seen('user', ub), [b, b]);
+  assert.deepEqual(await tallies('user', ua), expected, 'anonimlikte sayım aynı');
+  const columns = await query<{ attname: string }>(
+    migratorUrl,
+    "SELECT unnest(proargnames) AS attname FROM pg_proc WHERE proname = 'poll_tallies' AND pronamespace = 'trips'::regnamespace",
+  );
+  assert.ok(!columns.some((c) => c.attname === 'member_id'), 'sayım üye kimliği döndürmez');
+
+  // Kaldırılan seçeneğe oy yok; geri çekme yalnız kendi oyu.
+  await query(migratorUrl, `UPDATE trips.poll_option SET removed_at = now() WHERE id = '${o3}'`);
+  await assert.rejects(vote('user', ua, a, o3, 'yes'), violates('vote_option_active_ck'));
+  assert.equal((await asTripActor('user', ua, (cl) => cl.query('DELETE FROM trips.vote WHERE member_id = $1', [b]))).rowCount, 0);
+
+  // Birleştirmede oy (41 §10): hedefte oy yoksa taşınır; ikisinde de varsa daha yeni oy kümesi kalır.
+  await vote('guest', g3, g3, o2, 'no');
+  await vote('guest', g1, g1, o2, 'maybe');
+  const ballots = async (member: string) =>
+    (await query<{ option_id: string; date_value: string }>(migratorUrl, `SELECT option_id, date_value FROM trips.vote WHERE member_id = '${member}' ORDER BY option_id`)).map(
+      (r) => [r.option_id, r.date_value],
+    );
+  const sorted = (xs: string[][]) => xs.sort((x, y) => ((x[0] ?? '') < (y[0] ?? '') ? -1 : 1));
+  await query(migratorUrl, `SELECT trips.apply_member_merge('${trip}', '${g1}', '${orgMember}', NULL)`);
+  assert.deepEqual(await ballots(orgMember), [[o2, 'maybe']], 'organizatörde oy yoktu: taşındı');
+  assert.deepEqual(await ballots(g1), []);
+  await vote('guest', g2, g2, o1, 'no');
+  await query(migratorUrl, `SELECT trips.apply_member_merge('${trip}', '${g2}', '${a}', NULL)`);
+  assert.deepEqual(await ballots(a), [[o1, 'no']], 'misafirin oyu daha yeni: hedefinki yerine');
+  await query(migratorUrl, `SELECT trips.apply_member_merge('${trip}', '${g3}', '${a}', NULL)`);
+  assert.deepEqual(await ballots(a), [[o1, 'no']], 'hedefin oyu daha yeni: misafirinki silindi');
+  assert.deepEqual(await ballots(g3), []);
+
+  // Ayrılan üyenin oyu silinir; sayıma girmez.
+  const left = await asTripActor('user', ub, (cl) => cl.query<{ outcome: string }>('SELECT outcome FROM trips.end_membership($1)', [b]));
+  assert.equal(left.rows[0]?.outcome, 'left');
+  assert.deepEqual(await ballots(b), []);
+  assert.deepEqual(
+    sorted((await tallies('user', org)).map((t) => [t.option_id, `${t.yes_count}/${t.maybe_count}/${t.no_count}`])),
+    sorted([[o1, '0/0/1'], [o2, '0/1/0']]),
+  );
+
+  // Son tarih (AC4): süresi geçince oy yazılmaz, geri çekilmez; worker sistem olarak kapatır.
+  await query(migratorUrl, `UPDATE trips.poll SET closes_at = now() - interval '1 second' WHERE id = '${poll.id}'`);
+  await assert.rejects(vote('user', ua, a, o2, 'yes'), violates('vote_poll_open_ck'));
+  assert.equal((await asTripActor('user', ua, (cl) => cl.query('DELETE FROM trips.vote WHERE member_id = $1', [a]))).rowCount, 0);
+  const closed = await query<{ poll_id: string; trip_id: string; poll_type: string }>(workerUrl, 'SELECT * FROM trips.close_due_polls(100)');
+  assert.ok(closed.some((r) => r.poll_id === poll.id && r.trip_id === trip && r.poll_type === 'date'));
+  assert.deepEqual(await query(workerUrl, `SELECT * FROM trips.close_due_polls(100) WHERE poll_id = '${poll.id}'`), []);
+  const [state] = await query<{ status: string; closed_by: string; closed_by_member_id: string | null }>(
+    migratorUrl,
+    `SELECT status, closed_by, closed_by_member_id FROM trips.poll WHERE id = '${poll.id}'`,
+  );
+  assert.deepEqual(state, { status: 'closed', closed_by: 'system', closed_by_member_id: null });
+  await assert.rejects(query(workerUrl, 'SELECT * FROM trips.vote'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT * FROM trips.close_due_polls(1)'), /permission denied/);
+
+  // Plan `planning` dışındaysa açık oylamada da oy yok (BUS-01).
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'cancelled' WHERE id = '${other.trip}'`);
+  await assert.rejects(
+    asTripActor('user', ua, (cl) => cl.query(voteSql, [foreignOption?.id, other.member, foreignPoll?.id, other.trip, 'yes'])),
+    violates('vote_poll_open_ck'),
+  );
+
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${other.trip}')`);
 });

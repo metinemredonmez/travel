@@ -1441,7 +1441,7 @@ Sütunlar: **Tetik** (olay ya da zamanlama, Europe/Istanbul), **İdempotens anah
 | `report-sla-watch` | 15 dakikada bir | — | `report-sla:{dilim}` | 1 | — | Resmî uyarıda 12. saat uyarı, 20. saat admin alarmı (LOG-01) |
 | `weather-prewarm` | 3 saatte bir | Hücre listesi (parti) | `wx:{hücre}:{dilim}` | 2 / sabit 1 dk | — | §11 |
 | `travel-matrix-prewarm` | Gece 02:00; `catalog.place.published`; `geo.routing_data.updated` | Hücre × tesis partileri | `tt:{hücre}:{tesisPartisi}:{routingDataVersion}` | 3 / üstel | Tesis hâlâ yayında mı | §10.2 |
-| `poll-close` | Oylama açılınca gecikmeli iş (`closesAt`) | `pollId` | `pollId` (yalnız `open` → `closed` geçişi) | 3 | Oylama hâlâ açık mı; `closesAt` değişmiş mi (değiştiyse yeniden planla) | Organizatöre bildirim |
+| `poll-close` | Dakikalık süpürme (GRP-06'da uygulandı; plandaki gecikmeli iş yerine) | — | `trips.close_due_polls` yalnız `open` ve son tarihi geçmiş oylamayı seçer; kapanan yeniden seçilmez | 1 (kaçan çalışma bir sonraki dakikada) | Kilitli oylama atlanır (`SKIP LOCKED`); `closesAt` değişikliği için iş yeniden planlanmaz | `poll.closed` olayı (`closedBy: system`) aynı transaction'da; organizatör bildirimi NOT-01 tüketicisiyle |
 | `poll-reminder` | `closesAt − 24 saat` | `pollId` | `pollId:reminder` | 3 | Oy vermemiş üyeler o anda hesaplanır | — |
 | `trip-lifecycle` | Saatlik | — | `trip-lifecycle:{saat}` | 3 | Her plan için geçiş koşulu yeniden okunur; `version` ile iyimser kilit | `decided → completed` (bitiş + 24 saat), `completed → archived` (+90 gün), "tarih geçti, karar yok" hatırlatması (+7 gün) |
 | `place-unpublished-fanout` | `catalog.place.suspended` | `placeId` | `placeId:suspendedAt` | 5 | Karar kilitli planlar o anda sorgulanır | GRP-08 AC3; dış bağlantıları pasifleştirme |
@@ -1847,7 +1847,7 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 | --- | --- |
 | PostgreSQL | Yönetilen PITR (WAL arşivleme aralığı ≤ 15 dk olmalı; sağlayıcıda doğrulanacak) → RPO 15 dk (NFR-03). Günlük anlık görüntü, 35 gün (NFR-10). Türkiye'de. |
 | Nesne deposu | `media`, `evidence`: sürümleme (versioning) + silme koruması (sağlayıcıda nesne kilidi varsa); `exports`, `quarantine`: yedeklenmez (geçici). |
-| Redis | Yedeklenmez (önbellek + kuyruk). Olaylar outbox sayesinde Postgres'te. Gecikmeli işler (ör. `poll-close`) kaybolursa başlangıçta "zamanlayıcı mutabakatı" işi açık oylama ve plan durumlarından yeniden kurar. |
+| Redis | Yedeklenmez (önbellek + kuyruk). Olaylar outbox sayesinde Postgres'te. Gecikmeli işler kaybolursa başlangıçta "zamanlayıcı mutabakatı" işi açık oylama ve plan durumlarından yeniden kurar. `poll-close` GRP-06'da dakikalık süpürme olarak uygulandı; Redis kaybında durum veritabanındadır, yeniden kurulacak iş yoktur. |
 | Valhalla karoları, PMTiles | Yeniden üretilebilir artefakt; son 2 sürüm saklanır. |
 | Sırlar | Sır yöneticisinin kendi yedek/sürüm mekanizması; KMS anahtarları silinmeye karşı korumalı (silme bekleme süresi). |
 | Erişim | Yedekler ayrı kimlik bilgileriyle; uygulama rolleri yedeklere erişemez. |

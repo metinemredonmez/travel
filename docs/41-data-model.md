@@ -1993,7 +1993,7 @@ Kısıtlar ayrı tabloda: bütçe tutarı yalnız üyenin kendisine görünür (
   - `trips.group_radar_members(trip)`: SECURITY DEFINER, `search_path = pg_catalog`. Yalnız aktörün etkin üyesi olduğu planda (`actor_trip_ids()`) satır döner; RSVP'si `going`/`maybe` olan etkin üyeler ve her durumda organizatör. Sütunlar: üye kimliği, rol, RSVP, evcil hayvan, "kısıt var mı", çıkış hücresi, ilçe kimliği, menzil, bütçe, kip, şart ve tercih etiketleri. Ad ve ilçe adı dönmez; api üye kimliğini de yanıta koymaz. `app_api` tabloyu yine okuyamaz; değerler yalnız motor girdisine gider.
   - `radar.radar_search.group_summary` (yukarıdaki tablo) ve `radar_search_trip_summary_ck`. Kısıt adı alfabetik sırada `radar_search_trip_ck`'ten sonra gelir; PostgreSQL CHECK'leri ada göre sınadığı için eski kısıtın hata metni değişmez.
   - Satır politikaları yeniden kuruldu: form aramasında eski kural (anonim herkese, kullanıcı yalnız sahibine). Grup araması `trip_id = ANY(actor_trip_ids())` ile planın etkin üyelerine okunur; yazmada da plan aktörün planı olmalı ve aktör türü ile kimliği eşleşmeli (kullanıcı kendi adına, misafir misafir bağlamında). Anonim, plan dışı ve ayrılan üye yazamaz.
-  - `trips.poll_option`: `SELECT (id, poll_id, trip_id, poll_type, start_date, end_date, removed_at)` (tarih seçeneğini pencereye çevirmek için). Anlık görüntü (`plan_snapshot`) okunamaz. Tablonun RLS'si planın üyeleriyle sınırlar.
+  - `trips.poll_option`: `SELECT (id, poll_id, trip_id, poll_type, start_date, end_date, removed_at)` (tarih seçeneğini pencereye çevirmek için). Anlık görüntü (`plan_snapshot`) okunamaz. Tablonun RLS'si planın üyeleriyle sınırlar. (GRP-06'da okuma izni genişledi; yukarıdaki `trips.vote` notu.)
   - Geri alma: eski politikalar döner, grup satırları silinir, sütun, kısıt ve fonksiyon kaldırılır.
   - Testler: `packages/db/test/migrations.int.test.ts` ("grup radarı (GRP-05)"), `apps/api/test/group-radar.int.test.ts`.
 - **Uygulandı (GRP-14 birinci parça, migration 0019, 14.12.2026): rol ve üyelik yönetimi** (`trip_member` için; §4.7).
@@ -2001,7 +2001,7 @@ Kısıtlar ayrı tabloda: bütçe tutarı yalnız üyenin kendisine görünür (
   - `trips.end_membership(target)`: aktör kullanıcı ya da plana bağlı misafir. Kendisi → `left` (organizatörse `organizer_must_transfer`); başkası → organizatör ya da ortak organizatör, hedef organizatör değilse `removed` (`removed_by_member_id` dolu). Sayaçlar ve plan sürümü güncellenir, `booking_owner_member_id` boşalır, `member_constraint` satırı silinir. Misafir oturumlarını uygulama aynı transaction'da kapatır.
   - `trip_member_organizer_guard_trg`: organizatör satırının rolü değişir ya da ayrılırsa commit'te etkin organizatör aranır (`trip_member_organizer_required`). Silinmiş ya da `purge_after` dolu planda atlanır (hesap silme dilimi bu istisnayı kullanacak).
   - `display_name` sütun izni: üye kendi adını `trip_member_self_update` politikasıyla değiştirir. Rol, sayaç ve ayrılma sütunlarına `app_api` doğrudan yazamaz.
-  - Sonraki dilimler `end_membership`'e ekleme yapacak: oyların silinmesi (GRP-06/07), harcamaların "Ayrılan üye" adıyla kalması (ledger).
+  - Sonraki dilimler `end_membership`'e ekleme yapacak: harcamaların "Ayrılan üye" adıyla kalması (ledger). Oyların silinmesi GRP-06'da fonksiyon yerine `trip_member` tetikleyicisiyle geldi (`trips.vote` notu).
   - Testler: `packages/db/test/migrations.int.test.ts` ("rol ve üyelik yönetimi (GRP-14)"), `apps/api/test/trip-members.int.test.ts` (3 yeni).
 - **Uygulandı (GRP-14 ikinci parça, migration 0020, 14.12.2026): misafir birleştirme ve cihaz bağlama kodu** (§10.4, VM-19).
   - `trips.member_merge_request` aşağıdaki tanımla kuruldu; `method` değerlerine `guest_claim` eklendi (hesaba bağlarken birleştirme kaydı). `app_api` tabloyu yalnız okur (RLS: organizatörler ya da kaynak veya hedef üye). Yazma yalnız fonksiyonlarla.
@@ -2138,6 +2138,16 @@ Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **öneri
 - `UNIQUE (poll_id, member_id, plan_rank)` ve `plan_rank BETWEEN 1 AND 3` birlikte "en fazla 3 sıralı seçenek" kuralını veritabanında zorlar.
 - İndeks: `(poll_id, member_id)`.
 - Anonim oylamada eşleşme veritabanında tutulur (tek oy kuralı için gerekli); API ve destek görünümü eşleşmeyi döndürmez (GRP-06 AC5, API-02).
+- **Uygulandı (GRP-06, migration 0022, 14.12.2026): oylar.**
+  - Tablo yukarıdaki gibi; CHECK'ler üçe bölündü (`vote_date_value_ck`, `vote_plan_rank_ck`, `vote_kind_ck`), tekillik adı `vote_plan_rank_uq`. Ek indeks `(trip_id, member_id)` (üyelik bitince oy silme).
+  - Yazma: `vote_insert` yalnız aktörün kendi üyeliği adına. `app_api` oyu güncelleyemez; değiştirme sil + ekle (PUT tam yerine koyma). `vote_delete` yalnız kendi oyu ve oylama oy alırken (`trips.poll_accepts_votes`).
+  - İkinci bariyer `vote_guard` (BEFORE INSERT/UPDATE): oylama açık ve son tarihi geçmemiş, plan `planning` ve silinmemiş (`vote_poll_open_ck`), seçenek kaldırılmamış (`vote_option_active_ck`), üye etkin (`vote_member_active_ck`). Oylama satırını `FOR SHARE` kilitler; kapatmayla yarışmaz.
+  - Okuma: kendi oyu her zaman; başkasının oyu yalnız anonim olmayan oylamada ve aynı plandaysa (`vote_read`). Sayımlar `trips.poll_tallies(trip)` ile (SECURITY DEFINER; seçenek başına Uygun/Olabilir/Uygun değil, puan ve birinci tercih; üye kimliği yok; yalnız aktörün planında; ayrılan üye sayılmaz).
+  - Üyelik bitince (§10): `trip_member_votes_on_end` tetikleyicisi. Ayrılan ve çıkarılan üyenin oyu silinir. Birleştirmede kaynağın oyu hedefe geçer; hedef aynı oylamada oy verdiyse oy kümelerinden daha yeni olan kalır (oylama başına, `updated_at`).
+  - Son tarih (GRP-06 AC4): `trips.close_due_polls(batch)` (SECURITY DEFINER, `FOR UPDATE SKIP LOCKED`, 1–1000): süresi gelen açık oylamaları `closed_by = 'system'` ile kapatır, sürümü artırır, kimlikleri döner. Yalnız `app_worker` çalıştırır; worker oylama tablolarını okuyamaz.
+  - `poll` yetkileri: `app_api` `closes_at` yazar; kapatma sütunlarını (`status`, `closed_at`, `closed_by`, `closed_by_member_id`, `version`) günceller. `poll_option` okuma izni seçenek görünümü için genişledi (`place_id`, `plan_snapshot`, `snapshot_taken_at`, `info_changed_at`, `added_by_member_id`, `created_at`); `source_plan_suggestion_id` yine okunamaz.
+  - Geri alma: tablo, tetikleyici ve fonksiyonlar kaldırılır.
+  - Testler: `packages/db/test/migrations.int.test.ts` ("oylar (GRP-06)"), `apps/api/test/polls.int.test.ts`.
 
 ```sql
 -- Örnek (açıklama amaçlı)

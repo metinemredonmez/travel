@@ -5439,7 +5439,7 @@ paths:
       operationId: createPoll
       tags: [Grup]
       summary: Oylama aç
-      description: "Tarih (1–10 seçenek) ya da plan (en fazla 8 seçenek) oylaması. Plan başına her türden tek açık oylama. `decided` durumunda açılamaz (BUS-01)."
+      description: "Tarih (1–10 seçenek) ya da plan (en fazla 8 seçenek) oylaması. Plan başına her türden tek açık oylama (ikincisi 409). `decided` durumunda açılamaz (BUS-01). Planda anonim oy ayarı açıksa oylama anonim açılır. Bu sürümde yalnız `type: date` açılır; plan oylaması seçenekleriyle GRP-07'de gelir (şimdilik 422 `/type` `unsupported_combination`)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -12956,7 +12956,7 @@ components:
           maxLength: 256
     GroupRadarInput:
       type: object
-      description: "`dateOptionId` ya da `timeWindow`'dan yalnız biri zorunlu (AC5: istemci tarih oylamasında öndeki ya da organizatörün işaretlediği seçeneği gönderir). Tarih seçeneği ilk gün 09:00 – son gün 19:00 (Europe/Istanbul) penceresine çevrilir; başlangıç geçmişse bir sonraki tam saatten başlar. Üye kısıtları sunucuda katılımcılardan okunur (GRP-05 AC3, AC6)."
+      description: "`dateOptionId` ya da `timeWindow`'dan en çok biri verilir. İkisi de yoksa (AC5) sunucu tarih oylamasında öndeki seçeneği (açık oylama, yoksa en son oylama; GRP-06 AC3 sırası), oylama ya da seçenek yoksa planın tarih aralığını kullanır; o da yoksa 422 `/dateOptionId` `required`. Tarih seçeneği ilk gün 09:00 – son gün 19:00 (Europe/Istanbul) penceresine çevrilir; başlangıç geçmişse bir sonraki tam saatten başlar. Üye kısıtları sunucuda katılımcılardan okunur (GRP-05 AC3, AC6)."
       properties:
         dateOptionId:
           $ref: "#/components/schemas/Uuid"

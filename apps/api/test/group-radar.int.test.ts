@@ -325,7 +325,7 @@ test('bütçe (AC3, AC7, AC2): en düşük sınır, biri sıkıysa sıkı; tutar
   assert.ok(over.every((w) => w.message === 'Grubun bütçe sınırının üstünde.'));
 });
 
-test('zaman penceresi (AC5): tarih seçeneği 09:00–19:00; yalnız bu planın seçeneği; biri zorunlu, ikisi birden olmaz', async () => {
+test('zaman penceresi (AC5): tarih seçeneği 09:00–19:00; yalnız bu planın seçeneği; verilmezse öndeki seçenek, o da yoksa planın tarihleri; ikisi birden olmaz', async () => {
   const { trip, org, guest } = await party('dates');
   await rsvp(guest, trip.id, { rsvp: 'going' });
   await setConstraints(org, trip.id, { origin: { districtId: S.districtKadikoy }, maxDriveMinutes: 120 });
@@ -343,15 +343,38 @@ test('zaman penceresi (AC5): tarih seçeneği 09:00–19:00; yalnız bu planın 
     [{ dateOptionId: foreign }, ['/dateOptionId reference_not_found']],
     [{ dateOptionId: far }, ['/dateOptionId max']],
     [{ dateOptionId: option, timeWindow: { preset: 'next_weekend' } }, ['/timeWindow invariant']],
-    [{ stay: { type: 'day_trip' } }, ['/dateOptionId required']],
     [{ timeWindow: { preset: 'next_weekend' }, vibe: { tags: [{ tag: 'lakeside', required: true }, { tag: 'lakeside', required: false }] } }, ['/vibe/tags/1/tag invariant']],
   ];
   for (const [body, want] of cases) {
     const bad = await radar(guest, trip.id, body);
     assert.deepEqual([bad.status, errorsOf(bad.body)], [422, want], JSON.stringify(body));
   }
-  await asOwner("UPDATE trips.poll_option SET removed_at = now() WHERE id = $1", [option]);
+  // Tarih verilmezse oylamada öndeki seçenek (GRP-06 AC3): oy yokken erken tarih; "Uygun değil" alan geriye düşer.
+  const lead = await radar(guest, trip.id, { stay: { type: 'overnight', nights: 1 } });
+  assert.equal(lead.status, 201, JSON.stringify(lead.body));
+  assert.deepEqual(lead.body.query.timeWindow, { start: `${localDay(5)}T06:00:00.000Z`, end: `${localDay(6)}T16:00:00.000Z` });
+  const [poll] = await asOwner<{ id: string }>("SELECT poll_id AS id FROM trips.poll_option WHERE id = $1", [option]);
+  const [orgMember] = await asOwner<{ id: string }>("SELECT id FROM trips.trip_member WHERE trip_id = $1 AND role = 'organizer'", [trip.id]);
+  const near = await dateOption(trip.id, 8, 9);
+  await asOwner(
+    `INSERT INTO trips.vote (option_id, member_id, poll_id, trip_id, poll_type, date_value) VALUES ($1, $2, $3, $4, 'date', 'no')`,
+    [option, orgMember?.id, poll?.id, trip.id],
+  );
+  const moved = await radar(guest, trip.id, { stay: { type: 'overnight', nights: 1 } });
+  assert.deepEqual(moved.body.query.timeWindow, { start: `${localDay(8)}T06:00:00.000Z`, end: `${localDay(9)}T16:00:00.000Z` });
+  await asOwner("UPDATE trips.poll_option SET removed_at = now() WHERE id = ANY($1::uuid[])", [[option, near]]);
   assert.deepEqual(errorsOf((await radar(guest, trip.id, { dateOptionId: option })).body), ['/dateOptionId reference_not_found']);
+  // Öndeki seçenek artık 70. gün: motorun ufku dışında.
+  assert.deepEqual(errorsOf((await radar(guest, trip.id, { stay: { type: 'overnight', nights: 1 } })).body), ['/dateOptionId max']);
+
+  // Oylama yoksa planın tarih aralığı (üst sınır hariç); o da yoksa tarih zorunlu.
+  const bare = await party('dates-bare');
+  await setConstraints(bare.org, bare.trip.id, { origin: { districtId: S.districtKadikoy }, maxDriveMinutes: 120 });
+  assert.deepEqual(errorsOf((await radar(bare.org, bare.trip.id, { stay: { type: 'day_trip' } })).body), ['/dateOptionId required']);
+  await asOwner("UPDATE trips.trip SET date_window = daterange($2::date, $3::date, '[)') WHERE id = $1", [bare.trip.id, localDay(10), localDay(12)]);
+  const fromTrip = await radar(bare.org, bare.trip.id, { stay: { type: 'overnight', nights: 1 } });
+  assert.equal(fromTrip.status, 201, JSON.stringify(fromTrip.body));
+  assert.deepEqual(fromTrip.body.query.timeWindow, { start: `${localDay(10)}T06:00:00.000Z`, end: `${localDay(11)}T16:00:00.000Z` });
 });
 
 test('yetki, durum ve girdi: üye olmayan 404, kimliksiz 401, CSRF 403, kapanan planda 409; çıkış noktası yoksa 422; arama kaydı yazılmaz', async () => {

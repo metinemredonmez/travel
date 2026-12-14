@@ -660,7 +660,12 @@ export interface Database {
     type: 'date' | 'plan';
     status: Generated<'open' | 'closed'>;
     anonymous: boolean;
+    closes_at: Date | null;
+    closed_at: Generated<Date | null>;
+    closed_by: Generated<'member' | 'system' | 'decision' | null>;
+    closed_by_member_id: Generated<string | null>;
     created_by_member_id: string;
+    created_at: Generated<Date>;
     version: Generated<number>;
   };
   'trips.poll_option': {
@@ -674,8 +679,21 @@ export interface Database {
     plan_snapshot: Jsonb;
     snapshot_taken_at: Date | null;
     source_plan_suggestion_id: string | null;
+    info_changed_at: Generated<Date | null>;
     added_by_member_id: string;
+    created_at: Generated<Date>;
     removed_at: Date | null;
+  };
+  'trips.vote': {
+    option_id: string;
+    member_id: string;
+    poll_id: string;
+    trip_id: string;
+    poll_type: 'date' | 'plan';
+    date_value: 'yes' | 'maybe' | 'no' | null;
+    plan_rank: number | null;
+    created_at: Generated<Date>;
+    updated_at: Generated<Date>;
   };
 }
 

@@ -99,6 +99,18 @@ export const EVENTS = {
       properties: { placeId: UUID },
     },
   },
+  // trips: oylama kapandı (GRP-06 AC4; 41 §12.3). Üretici organizatör kapatması ve son tarih süpürmesi (`poll-close`);
+  // karar kapatması GRP-08'de. Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı".
+  'poll.closed': {
+    version: 1,
+    aggregate: 'poll',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'pollId', 'closedBy'],
+      properties: { tripId: UUID, pollId: UUID, closedBy: { enum: ['member', 'system', 'decision'] } },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -110,6 +122,7 @@ export interface EventPayloads {
   'place.unpublished': { placeId: string; reason: (typeof UNPUBLISH_REASONS)[number] };
   'place.location_changed': { placeId: string };
   'report.created': { reportId: string; placeId: string; reason: (typeof REPORT_REASONS)[number]; priority: 'p0' | 'p1' | 'p2' };
+  'poll.closed': { tripId: string; pollId: string; closedBy: 'member' | 'system' | 'decision' };
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

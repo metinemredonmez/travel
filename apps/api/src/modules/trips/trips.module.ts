@@ -13,6 +13,8 @@ import { DeviceLinking } from './device-linking.js';
 import { DeviceLinksController, TripMembersController } from './members.controller.js';
 import { TripMembers } from './members.js';
 import { MemberMerges } from './merges.js';
+import { TripPollsController } from './polls.controller.js';
+import { TripPolls } from './polls.js';
 import { TripsController } from './trips.controller.js';
 import { Trips } from './trips.js';
 
@@ -23,19 +25,20 @@ import { Trips } from './trips.js';
  * invites.ts'te; davetle katılım ve misafir oturumu (GRP-03) join.ts'te, oturumu identity'nin GuestSessions'ı açar.
  * Misafir üyeliğini hesaba bağlama (ACC-04) guest-claims.ts'te; misafir çerezini ve kullanıcı oturumunu identity'nin
  * Sessions'ı okur ve yeniler. Üye listesi ve RSVP (GRP-04) members.ts'te; üyenin kendi çıkış hücresini geo'nun
- * GeoOrigins'i yuvarlanmış noktaya çevirir.
+ * GeoOrigins'i yuvarlanmış noktaya çevirir. Tarih oylaması ve oylar (GRP-06) polls.ts'te; kurallar poll-rules.ts'te.
  */
 @Module({
   imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
   controllers: [
     TripsController,
     TripGroupRadarController,
+    TripPollsController,
     TripInvitesController,
     InvitesController,
     GuestMembershipsController,
     TripMembersController,
     DeviceLinksController,
   ],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar],
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls],
 })
 export class TripsPublicModule {}
