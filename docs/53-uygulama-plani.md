@@ -36,9 +36,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | Grup radarı: çok çıkışlı menzil, çoğunluk, grup bütçesi, tarih seçeneği (GRP-05 ikinci parça) | `b7e7586` |
 | Grup | Tarih oylaması: açma, seçenek, üç seviyeli oy, sıralama, anonim oy, son tarih süpürmesi; grup radarında öndeki seçenek (GRP-06) | `360570f` |
 | Grup | Plan oylaması: Radar planı ve tesis seçeneği, grubun katılımcılarıyla kart, çelişki uyarısı (GRP-07 birinci parça) | `4042651` |
-| Grup | "Bilgiler değişti": bağlam değişince kartın okuma anında yenilenmesi, oylar korunur (GRP-07 ikinci parça) | bu commit |
+| Grup | "Bilgiler değişti": bağlam değişince kartın okuma anında yenilenmesi, oylar korunur (GRP-07 ikinci parça) | `ba12032` |
+| Grup | Karar kilidi: kazanan sunucuda, gerekçe, karar kartı, rezervasyon sorumlusu, yeniden açma ve karar geçmişi; karardan sonra RSVP teyidi (GRP-08 birinci parça, GRP-04 AC3) | bu commit |
 
-Test sayıları (14.12.2026, yerel): API birim 141, API entegrasyon 173, veritabanı entegrasyon 43, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (14.12.2026, yerel): API birim 141, API entegrasyon 176, veritabanı entegrasyon 44, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -74,12 +75,12 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 1 | GRP-02 | Davet linki: token, süre, kullanım sınırı, iptal, tek tip 404 — **bitti (14.12.2026)** | M | AUT-03, TOK, AZ-04, RES-01 |
 | 2 | GRP-03 | Misafir katılımı ve plana bağlı oturum — **bitti (14.12.2026)**; başka cihazdan e-postayla dönüş ACC-04'e taşındı | L | SES-01, AUT-03, AZ-02 |
 | 3 | ACC-04 | Misafiri hesaba yükseltme ve başka cihazdan e-postayla misafir dönüşü (OTP `guest_rejoin`, GRP-03 AC4) — **bitti (14.12.2026)**; kayıt birleştirme (`allowMerge`) GRP-14 ikinci parçasıyla geldi | M | SES-04, AZ-01, AUT-03 |
-| 4 | GRP-04 | RSVP — **bitti (14.12.2026)**; üye listesi de geldi. AC2 GRP-09'da, AC3 GRP-08'de | S | AZ-01, BUS-02 |
+| 4 | GRP-04 | RSVP — **bitti (14.12.2026)**; üye listesi de geldi. AC2 GRP-09'da; AC3 (karardan sonra teyit) GRP-08 birinci parçada geldi | S | AZ-01, BUS-02 |
 | 5 | GRP-14 | Rol ve üyelik yönetimi, sahiplik devri, misafir birleştirme (claim `allowMerge`, OTP `guest_merge`) ve cihaz bağlama kodu — **bitti (14.12.2026)** | L | AZ-01, AZ-05, BUS-01 |
 | 6 | GRP-05 | Üye kısıtları ve grup radarı (M×N süre matrisi) — **bitti (14.12.2026)**: kısıt yazma ucu ve grup radarı. Öndeki tarih seçeneğini sunucu GRP-06'dan beri çözüyor | XL | AZ-02, DAT, RES-01 |
 | 7 | GRP-06 | Tarih oylaması — **bitti (14.12.2026)**: açma, seçenek ekleme, oy, sıralama, anonim oy, son tarih süpürmesi (`poll-close`). Organizatör bildirimi NOT-01'de | M | BUS-02, AZ-01 |
 | 8 | GRP-07 | Plan ve yer oylaması — **bitti (14.12.2026)**: plan oylaması, Radar planı ve tesis seçeneği, grup kartı, çelişki uyarısı; "Bilgiler değişti" (kart okuma anında yenilenir, oylar korunur) | M | BUS-02, AZ-01, AZ-04 |
-| 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) | L | BUS-01, BUS-02 |
+| 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) — **birinci parça bitti (14.12.2026)**: kilit, yeniden açma, geçmiş, RSVP teyidi. İkinci parça: yayından kalkan tesis özeti (AC3) | L | BUS-01, BUS-02 |
 | 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi | L | BUS-01 |
 | 11 | GRP-10 | Ortak program | M | AZ-01, BUS-02 |
 | 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) | M | FIL-02, EXT |

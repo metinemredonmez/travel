@@ -3453,6 +3453,7 @@ paths:
                   memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                   role: organizer
                   rsvp: going
+                  rsvpConfirmationRequested: false
                 rsvpCounts:
                   going: 1
                   maybe: 0
@@ -3615,6 +3616,7 @@ paths:
                   memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                   role: organizer
                   rsvp: going
+                  rsvpConfirmationRequested: false
                 rsvpCounts:
                   going: 7
                   maybe: 3
@@ -3707,6 +3709,7 @@ paths:
                   memberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                   role: organizer
                   rsvp: pending
+                  rsvpConfirmationRequested: false
                 rsvpCounts:
                   going: 0
                   maybe: 0
@@ -3858,6 +3861,7 @@ paths:
                   memberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                   role: organizer
                   rsvp: pending
+                  rsvpConfirmationRequested: false
                 rsvpCounts:
                   going: 0
                   maybe: 0
@@ -4484,7 +4488,7 @@ paths:
       operationId: putMyRsvp
       tags: [Grup]
       summary: RSVP ver
-      description: "Geliyorum / Belki / Gelemiyorum; isteğe bağlı evcil hayvan ve araç koltuğu (GRP-04). Yalnız kendi kaydına yazılır. Gövdede olmayan alan değişmez, `null` temizler; evcil hayvan sayısı 0 ise boyut saklanmaz. Değer değişmezse sürüm artmaz, tekrar yan etkisizdir. Plan sürümü değişmez. `carSeats`: sürücü dışında boş koltuk; `null` araçla gelmiyor. Güncel kişi başı maliyet okuma anında RSVP'den hesaplanır (GRP-09)."
+      description: "Geliyorum / Belki / Gelemiyorum; isteğe bağlı evcil hayvan ve araç koltuğu (GRP-04). Yalnız kendi kaydına yazılır. Gövdede olmayan alan değişmez, `null` temizler; evcil hayvan sayısı 0 ise boyut saklanmaz. Değer değişmezse sürüm artmaz, tekrar yan etkisizdir; karar kilitliyken her gönderim (aynı değerle de) RSVP teyidi sayılır (GRP-04 AC3; `MyMembership.rsvpConfirmationRequested`). Plan sürümü değişmez. `carSeats`: sürücü dışında boş koltuk; `null` araçla gelmiyor. Güncel kişi başı maliyet okuma anında RSVP'den hesaplanır (GRP-09)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -6064,7 +6068,7 @@ paths:
       operationId: lockDecision
       tags: [Grup]
       summary: Kararı kilitle
-      description: "`planning → decided`. Tarih ve plan seçeneği seçilir; kazanandan farklıysa gerekçe zorunlu. Açık oylamalar kapanır, maliyet tahmini \"karar\" sürümüyle sabitlenir, üyelere bildirim gider. Eşzamanlı iki kilitleme isteğinden biri 409 alır (PRD §6.3, BUS-01, BUS-02)."
+      description: "`planning → decided`. Organizatör ya da ortak organizatör planın etkin bir tarih seçeneğini ve plan seçeneğini seçer (açık ya da kapalı oylamadan). Kazanan oylardan sunucuda hesaplanır: seçenek kendi oylamasında birinci sırada değilse (eşit birinciler kazananı paylaşır; oysuz oylamada hepsi birinci) `reason` zorunlu ve üyelere gösterilir (GRP-08 AC1). `tripVersion` planın güncel sürümü olmalı (değilse 409 `version-conflict`). Tarihi geçmiş seçenek ve yayında olmayan tesis 422. Kararın kartı karar tarihleri ve o anki \"Geliyorum\" sayısıyla yeniden hesaplanır ve sabitlenir; `bookingOwnerMemberId` verilirse \"Rezervasyonu kim yapıyor?\" atanır (etkin üye; GRP-08 AC2). Platform rezervasyon yapmaz. Aynı transaction'da açık oylamalar `decision` olarak kapanır, `trip.decided` ve `poll.closed` olayları yazılır (bildirim NOT-01). Seçilen tarihe \"Olabilir\" ya da \"Uygun değil\" demiş üyelerden RSVP teyidi istenir (GRP-04 AC3; `MyMembership.rsvpConfirmationRequested`). Eşzamanlı iki kilitleme isteğinden biri 409 alır (PRD §6.3, BUS-01, BUS-02). Ayrıntılı maliyet anlık görüntüsü GRP-09'da."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/TripId"
@@ -6126,6 +6130,7 @@ paths:
                   differsFromWinner: false
                   createdAt: "2026-12-11T09:30:00Z"
                   supersededAt: null
+                  supersedeReason: null
                 trip:
                   id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                   title: "İğneada kampı – Mayıs"
@@ -6144,6 +6149,7 @@ paths:
                     memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     role: organizer
                     rsvp: going
+                    rsvpConfirmationRequested: false
                   rsvpCounts:
                     going: 7
                     maybe: 3
@@ -6190,7 +6196,7 @@ paths:
       operationId: listDecisions
       tags: [Grup]
       summary: Karar geçmişi
-      description: "Yeniden açılan kararların eski sürümleri dahil (PRD §6.3)."
+      description: "Yeniden açılan kararların eski sürümleri dahil, yeniden eskiye (PRD §6.3). Planın bütün üyeleri ve misafirleri okur."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:
@@ -6256,6 +6262,7 @@ paths:
                     differsFromWinner: false
                     createdAt: "2026-12-11T09:30:00Z"
                     supersededAt: "2026-12-11T09:30:00Z"
+                    supersedeReason: Tesis o hafta sonu dolu çıktı.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -12269,7 +12276,7 @@ components:
           format: date
     MyMembership:
       type: object
-      required: [memberId, role, rsvp]
+      required: [memberId, role, rsvp, rsvpConfirmationRequested]
       properties:
         memberId:
           $ref: "#/components/schemas/Uuid"
@@ -12279,6 +12286,9 @@ components:
         rsvp:
           type: string
           enum: [pending, going, maybe, not_going]
+        rsvpConfirmationRequested:
+          type: boolean
+          description: "RSVP teyidi (GRP-04 AC3): karar kilitliyken üye seçilen tarihe \"Olabilir\" ya da \"Uygun değil\" demiş ve karardan sonra RSVP göndermemişse true. `putMyRsvp` (aynı değerle de) teyit sayılır. Yalnız üyenin kendisine döner; organizatör kimin teyit edeceğini görmez (anonim oylamada oy sızmaz)."
     Trip:
       type: object
       description: "Grup planı. `status`, `currentDecisionId` ve sahiplik yalnız ayrılmış iş akışlarıyla değişir (BUS-01, API-02)."
@@ -13294,6 +13304,7 @@ components:
       additionalProperties: false
     TripDecision:
       type: object
+      description: "Karar sürümü (GRP-08). Değişmez; yeniden açılınca `supersededAt` ve gerekçesiyle saklanır. `plan` karar anındaki kart: tutar karar tarihleri ve o anki \"Geliyorum\" sayısıyla hesaplanır (GRP-08 AC2), sonra değişmez."
       required: [id, sequence, dateRange, plan, decidedByMemberId, differsFromWinner, createdAt]
       properties:
         id:
@@ -13318,6 +13329,10 @@ components:
         supersededAt:
           type: [string, "null"]
           format: date-time
+        supersedeReason:
+          type: [string, "null"]
+          maxLength: 280
+          description: "Kararı yeniden açma gerekçesi (PRD §6.3); `supersededAt` doluysa dolu. Üyelere gösterilir."
     DecisionResult:
       type: object
       required: [decision, trip]

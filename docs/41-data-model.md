@@ -2211,6 +2211,13 @@ CREATE TABLE trips.vote (
 
 - `UNIQUE (trip_id) WHERE superseded_at IS NULL`: tek güncel karar. Eski sürümler saklanır (§6.3).
 - İndeks: `(end_date) WHERE superseded_at IS NULL` (decided → completed işi: bitiş + 24 saat).
+- **Uygulandı (GRP-08 birinci parça, 14.12.2026): migration `0023_trip_decision.sql`.**
+  - Tablo yukarıdaki gibi; ek sütunlar `superseded_by_member_id` (yeniden açan üye) ve `supersede_reason`. Ek indeks `(place_id) WHERE superseded_at IS NULL` (AC3, yayından kalkan tesis).
+  - `trip_decision_guard` (BEFORE INSERT OR UPDATE): karar yalnız `planning` planda yazılır (`trip_decision_state_ck`); tarih ve tesis etkin seçeneklerden kopyalanır (`trip_decision_option_ck`); satır değişmez, yalnız bir kez yeniden açıldı işaretlenir ve zaman sunucudan alınır (`trip_decision_immutable_ck`).
+  - `trips.trip`: `(id, current_decision_id)` → `trip_decision (trip_id, id)` ertelenmiş yabancı anahtar. Durum tetikleyicisi: güncel karar yalnız `planning → decided` geçişinde değişir (`trip_current_decision_ck`); `decided → planning` için önce güncel karar işaretlenmelidir (`trip_reopen_ck`).
+  - `trips.trip_member.rsvp_updated_at`: karardan sonra RSVP teyidi (GRP-04 AC3) için.
+  - `app_api`: `SELECT`, kopya sütunlarına `INSERT`, yalnız yeniden açma sütunlarına `UPDATE`; `DELETE` yok. RLS: okuma plan üyelerine; yazma yalnız kendi üye kimliğiyle.
+  - Testler: `packages/db/test/migrations.int.test.ts` ("karar (GRP-08)").
 
 ##### `trips.cost_estimate` (PRD: CostEstimate; yalnız karar anı görünümü)
 

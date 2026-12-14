@@ -183,17 +183,20 @@ export class TripMembers {
         next.pets_count !== cur.pets_count ||
         next.pets_size !== cur.pets_size ||
         next.car_seats !== cur.car_seats;
-      if (changed) {
-        const updated = await trx
-          .updateTable('trips.trip_member')
-          .set({ ...next, updated_at: sql<Date>`now()`, version: sql<number>`version + 1` })
-          .where('id', '=', me.memberId)
-          .where('trip_id', '=', tripId)
-          .where('removed_at', 'is', null)
-          .executeTakeFirst();
-        // Politika satırı göstermezse (olmamalı) yazılmış saymayız.
-        if (Number(updated.numUpdatedRows) !== 1) throw new Error('RSVP satırı güncellenemedi');
-      }
+      // Her gönderim (aynı değerle de) RSVP teyidi sayılır (GRP-04 AC3); sürüm yalnız değer değişince artar.
+      const updated = await trx
+        .updateTable('trips.trip_member')
+        .set(
+          changed
+            ? { ...next, rsvp_updated_at: sql<Date>`now()`, updated_at: sql<Date>`now()`, version: sql<number>`version + 1` }
+            : { rsvp_updated_at: sql<Date>`now()` },
+        )
+        .where('id', '=', me.memberId)
+        .where('trip_id', '=', tripId)
+        .where('removed_at', 'is', null)
+        .executeTakeFirst();
+      // Politika satırı göstermezse (olmamalı) yazılmış saymayız.
+      if (Number(updated.numUpdatedRows) !== 1) throw new Error('RSVP satırı güncellenemedi');
       return this.snapshot(trx, tripId, me.memberId, me.memberId);
     });
     const row = snap.rows[0];

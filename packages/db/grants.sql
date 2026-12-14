@@ -196,11 +196,12 @@ GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, 
               created_by_user_id, active_member_count)
   ON trips.trip TO app_api;
 GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, booking_owner_member_id, status,
-              cancel_reason, version)
+              cancel_reason, current_decision_id, version)
   ON trips.trip TO app_api;
 GRANT SELECT ON trips.trip_member TO app_api;
 GRANT INSERT (id, trip_id, user_id, display_name, role, rsvp, pets_count, pets_size) ON trips.trip_member TO app_api;
-GRANT UPDATE (rsvp, pets_count, pets_size, car_seats, display_name, updated_at, version) ON trips.trip_member TO app_api;
+GRANT UPDATE (rsvp, pets_count, pets_size, car_seats, display_name, rsvp_updated_at, updated_at, version)
+  ON trips.trip_member TO app_api;
 GRANT SELECT ON trips.v_member_constraint_self, trips.v_member_constraint_peer TO app_api;
 GRANT INSERT (member_id, trip_id, origin_cell_id, district_id, district_name, max_drive_minutes, budget_pp_max_kurus,
               budget_mode, required_tags, preferred_tags)
@@ -229,6 +230,12 @@ GRANT SELECT, DELETE ON trips.vote TO app_api;
 GRANT INSERT (option_id, member_id, poll_id, trip_id, poll_type, date_value, plan_rank) ON trips.vote TO app_api;
 GRANT INSERT (trip_id, from_status, to_status, actor_kind, actor_member_id, reason)
   ON trips.trip_status_transition TO app_api;
+-- Karar (GRP-08): satır kapsamı politikalarda; karar değişmez, yalnız yeniden açıldı işaretlenir (tetikleyici).
+GRANT SELECT ON trips.trip_decision TO app_api;
+GRANT INSERT (id, trip_id, decision_no, date_option_id, plan_option_id, start_date, end_date, place_id, plan_snapshot,
+              decided_by_member_id, differs_from_winner, reason)
+  ON trips.trip_decision TO app_api;
+GRANT UPDATE (superseded_at, superseded_by_member_id, supersede_reason) ON trips.trip_decision TO app_api;
 -- Davet (GRP-02): token hash'i ve amaç okunamaz (önizleme yalnız fonksiyonla); yalnız iptal sütunları güncellenir.
 GRANT SELECT (id, trip_id, created_by_member_id, created_at, expires_at, max_uses, use_count, revoked_at,
               revoked_by_member_id)

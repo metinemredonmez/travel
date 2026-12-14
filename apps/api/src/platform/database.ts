@@ -567,6 +567,8 @@ export interface Database {
     pets_count: Generated<number>;
     pets_size: Generated<'small' | 'medium' | 'large' | null>;
     car_seats: Generated<number | null>;
+    /** Son RSVP gönderimi (GRP-04 AC3 teyidi). */
+    rsvp_updated_at: Generated<Date | null>;
     joined_at: Generated<Date>;
     removed_at: Generated<Date | null>;
     removal_kind: Generated<string | null>;
@@ -683,6 +685,26 @@ export interface Database {
     added_by_member_id: string;
     created_at: Generated<Date>;
     removed_at: Date | null;
+  };
+  /** Karar sürümü (GRP-08). Değişmez; yalnız yeniden açıldı işaretlenir (0023 tetikleyicisi, sunucu zamanı). */
+  'trips.trip_decision': {
+    id: string;
+    trip_id: string;
+    decision_no: number;
+    date_option_id: string;
+    plan_option_id: string;
+    /** date: `YYYY-MM-DD`. */
+    start_date: string;
+    end_date: string;
+    place_id: string;
+    plan_snapshot: Jsonb;
+    decided_by_member_id: string;
+    differs_from_winner: boolean;
+    reason: string | null;
+    created_at: Generated<Date>;
+    superseded_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    superseded_by_member_id: ColumnType<string | null, never, string>;
+    supersede_reason: ColumnType<string | null, never, string>;
   };
   'trips.vote': {
     option_id: string;

@@ -15,6 +15,7 @@ import { setActorContext, withActor } from '../../platform/actor-context.js';
 import { CursorCodec } from '../../platform/cursor.js';
 import type { Db, TripStatus } from '../../platform/database.js';
 import { Idempotency } from '../../platform/idempotency.js';
+import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
@@ -97,6 +98,7 @@ export class Trips {
     private readonly names: AccountNames,
     private readonly radar: RadarTripSources,
     private readonly catalog: CatalogRadarReads,
+    private readonly outbox: Outbox,
   ) {}
 
   /**
@@ -426,6 +428,19 @@ export class Trips {
           Problems.validationFailed([fieldError('/reason', 'required', 'Kararı yeniden açmak için gerekçe yazın.')]),
         );
       }
+      // Kararı yeniden açmak (PRD §6.3): güncel karar gerekçesiyle "yeniden açıldı" işaretlenir ve saklanır; plan
+      // satırındaki güncel karar tetikleyiciyle boşalır (0023 `trip_reopen_ck` iki adımı birlikte zorlar).
+      let reopened: string | null = null;
+      if (trip.status === 'decided' && input.to === 'planning') {
+        const row = await trx
+          .updateTable('trips.trip_decision')
+          .set({ superseded_at: sql<Date>`now()`, superseded_by_member_id: me.memberId, supersede_reason: reason.value ?? '' })
+          .where('trip_id', '=', tripId)
+          .where('superseded_at', 'is', null)
+          .returning('id')
+          .executeTakeFirst();
+        reopened = row?.id ?? null;
+      }
       await trx
         .updateTable('trips.trip')
         .set({
@@ -435,6 +450,7 @@ export class Trips {
         })
         .where('id', '=', tripId)
         .execute();
+      if (reopened !== null) await this.outbox.add(trx, 'trip.reopened', tripId, { tripId, decisionId: reopened });
       await trx
         .insertInto('trips.trip_status_transition')
         .values({
@@ -462,55 +478,91 @@ export class Trips {
     return row !== undefined;
   }
 
-  /** Yanıt modeli (43-openapi Trip). Üye, kendi üyeliğini ve RSVP sayılarını görür; bütçe ve konum yok (API-02). */
-  private async view(trx: Trx, tripId: string, me: Me): Promise<Trip> {
-    const trip = await trx
-      .selectFrom('trips.trip')
-      .select([
-        'id',
-        'title',
-        'description',
-        'status',
-        'members_can_add_options',
-        'anonymous_votes',
-        'region_hint_id',
-        'current_decision_id',
-        'booking_owner_member_id',
-        'created_at',
-        'updated_at',
-        'version',
-        sql<string | null>`lower(date_window)::text`.as('window_start'),
-        sql<string | null>`(upper(date_window) - 1)::text`.as('window_end'),
-      ])
-      .where('id', '=', tripId)
-      .executeTakeFirstOrThrow();
-    const counts = await trx
-      .selectFrom('trips.trip_member')
-      .select(['rsvp', sql<string>`count(*)::text`.as('n')])
-      .where('trip_id', '=', tripId)
-      .where('removed_at', 'is', null)
-      .groupBy('rsvp')
-      .execute();
-    const count = (rsvp: string): number => Number(counts.find((c) => c.rsvp === rsvp)?.n ?? 0);
-    const region = trip.region_hint_id === null ? undefined : (await this.catalog.publishedRegions([trip.region_hint_id]))[0];
-    return {
-      id: trip.id,
-      title: trip.title,
-      description: trip.description,
-      status: trip.status,
-      settings: { membersCanAddOptions: trip.members_can_add_options, anonymousVotes: trip.anonymous_votes },
-      regionName: region?.name ?? null,
-      // Karar (GRP-08) gelene kadar tarih aralığı organizatörün ön aralığıdır (Radar aramasının günleri).
-      dateRange: trip.window_start !== null && trip.window_end !== null ? { start: trip.window_start, end: trip.window_end } : null,
-      currentDecisionId: trip.current_decision_id,
-      bookingOwnerMemberId: trip.booking_owner_member_id,
-      me,
-      rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
-      // Karardaki tesisin yayından kalkması karar tablosuyla (GRP-08 AC3) gelir.
-      placeNoLongerListed: false,
-      createdAt: trip.created_at.toISOString(),
-      updatedAt: trip.updated_at.toISOString(),
-      version: trip.version,
-    };
+  private view(trx: Trx, tripId: string, me: Me): Promise<Trip> {
+    return tripView(trx, this.catalog, tripId, me);
   }
+}
+
+/**
+ * Yanıt modeli (43-openapi Trip). Üye, kendi üyeliğini ve RSVP sayılarını görür; bütçe ve konum yok (API-02). Karar
+ * kilitliyken tarih aralığı kararın tarihleridir (GRP-08 AC2); değilse organizatörün ön aralığı.
+ */
+export async function tripView(trx: Trx, catalog: CatalogRadarReads, tripId: string, me: Me): Promise<Trip> {
+  const trip = await trx
+    .selectFrom('trips.trip')
+    .select([
+      'id',
+      'title',
+      'description',
+      'status',
+      'members_can_add_options',
+      'anonymous_votes',
+      'region_hint_id',
+      'current_decision_id',
+      'booking_owner_member_id',
+      'created_at',
+      'updated_at',
+      'version',
+      sql<string | null>`lower(date_window)::text`.as('window_start'),
+      sql<string | null>`(upper(date_window) - 1)::text`.as('window_end'),
+    ])
+    .where('id', '=', tripId)
+    .executeTakeFirstOrThrow();
+  const counts = await trx
+    .selectFrom('trips.trip_member')
+    .select(['rsvp', sql<string>`count(*)::text`.as('n')])
+    .where('trip_id', '=', tripId)
+    .where('removed_at', 'is', null)
+    .groupBy('rsvp')
+    .execute();
+  const count = (rsvp: string): number => Number(counts.find((c) => c.rsvp === rsvp)?.n ?? 0);
+  const region = trip.region_hint_id === null ? undefined : (await catalog.publishedRegions([trip.region_hint_id]))[0];
+  const decision =
+    trip.current_decision_id === null
+      ? undefined
+      : await trx
+          .selectFrom('trips.trip_decision')
+          .select([sql<string>`start_date::text`.as('start'), sql<string>`end_date::text`.as('end')])
+          .where('id', '=', trip.current_decision_id)
+          .executeTakeFirst();
+  const windowRange = trip.window_start !== null && trip.window_end !== null ? { start: trip.window_start, end: trip.window_end } : null;
+  return {
+    id: trip.id,
+    title: trip.title,
+    description: trip.description,
+    status: trip.status,
+    settings: { membersCanAddOptions: trip.members_can_add_options, anonymousVotes: trip.anonymous_votes },
+    regionName: region?.name ?? null,
+    dateRange: decision ?? windowRange,
+    currentDecisionId: trip.current_decision_id,
+    bookingOwnerMemberId: trip.booking_owner_member_id,
+    me: {
+      ...me,
+      rsvpConfirmationRequested: trip.status === 'decided' && (await rsvpConfirmationRequested(trx, me.memberId, trip.current_decision_id)),
+    },
+    rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
+    // Karardaki tesisin yayından kalkması (GRP-08 AC3) ikinci parçada.
+    placeNoLongerListed: false,
+    createdAt: trip.created_at.toISOString(),
+    updatedAt: trip.updated_at.toISOString(),
+    version: trip.version,
+  };
+}
+
+/**
+ * RSVP teyidi (GRP-04 AC3): karar kilitliyken üye seçilen tarihe "Olabilir" ya da "Uygun değil" demişse ve karardan
+ * sonra RSVP göndermemişse istenir. Saklanmaz, türetilir: yalnız üyenin kendisine döner (anonim oylamada oy sızmaz).
+ */
+async function rsvpConfirmationRequested(trx: Trx, memberId: string, decisionId: string | null): Promise<boolean> {
+  if (decisionId === null) return false;
+  const row = await trx
+    .selectFrom('trips.trip_decision as d')
+    .innerJoin('trips.vote as v', (j) => j.onRef('v.option_id', '=', 'd.date_option_id').on('v.member_id', '=', memberId))
+    .innerJoin('trips.trip_member as m', (j) => j.onRef('m.id', '=', 'v.member_id'))
+    .select('d.id')
+    .where('d.id', '=', decisionId)
+    .where('v.date_value', 'in', ['maybe', 'no'])
+    .where((eb) => eb.or([eb('m.rsvp_updated_at', 'is', null), eb('m.rsvp_updated_at', '<', eb.ref('d.created_at'))]))
+    .executeTakeFirst();
+  return row !== undefined;
 }

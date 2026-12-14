@@ -1289,6 +1289,39 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Rozet ne zaman söner: oylama kapanınca mı (şimdiki), üye kartı açınca mı (üye başına görüldü bilgisi gerekir)?
 
+**Uygulama notu (14.12.2026, GRP-08 birinci parça):** Karar kilidi, karar geçmişi ve yeniden açma uygulandı: `lockDecision` (`POST /v1/trips/{tripId}/decision`), `listDecisions` (`GET /v1/trips/{tripId}/decisions`); `transitionTrip` `decided → planning` artık güncel kararı gerekçesiyle "yeniden açıldı" işaretler. Kod: `apps/api/src/modules/trips/decisions.ts` (kilit), `polls.ts` `optionStanding` (seçeneğin kendi oylamasındaki sırası), `trips.ts` `tripView` (karar tarihleri, RSVP teyidi) ve `transition` (yeniden açma), `members.ts` `putMyRsvp` (teyit zamanı). Veritabanı: migration `0023_trip_decision.sql` (karar tablosu, değişmezlik ve kopya tetikleyicisi, güncel karar yabancı anahtarı, durum tetikleyicisine iki kural, `trip_member.rsvp_updated_at`). Olaylar: `trip.decided`, `trip.reopened` (tüketici NOT-01), `poll.closed` (`closedBy: decision`). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de (grup planlama); yeni kıyas gerekmedi, sahibin diğer projelerinde karar kilidi kodu yok. Yayından kalkan tesis özeti (AC3) ikinci parçada.
+
+**Doğrulanmış (testle):**
+
+- Kilit yalnız organizatör ve ortak organizatörün, yalnız `planning` durumunda (üye ve misafir 403, plana üye olmayan 404, kilitli planda 409 `invalid-state`). `tripVersion` güncel değilse 409 `version-conflict` güncel planla döner.
+- Kazanan oylardan sunucuda hesaplanır: tarih seçeneği "daha az Uygun değil, sonra daha çok Evet", plan seçeneği puanla. Seçilen tarih ya da plan kendi oylamasında birinci değilse gerekçe zorunlu (422 `/reason required`); gerekçe karar satırında saklanır ve geçmişte üyelere döner.
+- Seçenekler bu planın etkin seçenekleri ve doğru türde olmalı (başka türde ya da bulunmayan kimlik 422 `reference_not_found`); rezervasyon sorumlusu etkin üye olmalı. Reddedilen istek yazmaz.
+- Kararın kartı karar tarihleri ve o anki "Geliyorum" sayısıyla yeniden hesaplanır ve değişmez olarak saklanır (kişi başı tahmin dahil). Plan `decided` olur; güncel karar, tarih aralığı (karar tarihleri) ve "Rezervasyonu kim yapıyor?" planda görünür.
+- Aynı transaction'da açık oylamalar `decision` olarak kapanır, geçiş kaydı ve olaylar yazılır. Eşzamanlı iki kilitlemeden biri 201, diğeri 409 alır; tek karar satırı yazılır.
+- RSVP teyidi (GRP-04 AC3): seçilen tarihe "Olabilir" ya da "Uygun değil" diyen üyenin `me.rsvpConfirmationRequested` değeri true olur. Karardan önce gönderilen RSVP teyit sayılmaz; karardan sonra RSVP göndermek (aynı değerle de) teyittir ve değer değişmediyse üye sürümü artmaz.
+- Yeniden açma gerekçe ister (PRD §6.3). Eski karar silinmez: `supersededAt` ve `supersedeReason` ile geçmişte kalır, plan `planning`e döner, tarih aralığı organizatörün ön aralığına iner. Yeni kilit ikinci sürümdür; kapanmış oylamaların seçenekleri yeniden seçilebilir. Aynı `Idempotency-Key` ile tekrar aynı kararı döner.
+- Veritabanı ikinci bariyer: karar yalnız `planning` planda ve etkin seçeneklerin tarih ve tesis kopyasıyla yazılır; satır değişmez, yalnız bir kez "yeniden açıldı" işaretlenir (zaman sunucudan); güncel karar yalnız kilitte değişir; yeniden açma için önce karar işaretlenmelidir; `app_api` karar silemez. Satır kapsamı üyelikten (RLS).
+- Testler: `apps/api/test/decisions.int.test.ts`, `apps/api/test/trips.int.test.ts` (durum geçişleri gerçek kararla), `packages/db/test/migrations.int.test.ts` ("karar (GRP-08)" testi ve yetki envanteri).
+
+**Varsayım (GRP-08 birinci parça):**
+
+- Eşit birinciler kazananı paylaşır; oysuz oylamada bütün seçenekler birinci sayılır, gerekçe istenmez.
+- Organizatör kapanmış oylamanın seçeneğini de seçebilir (oylama son tarihle kapanmış olabilir); kaldırılmış seçenek seçilemez.
+- Tarihi geçmiş seçenek (başlangıç bugünden önce, Europe/Istanbul) kilitlenemez (422).
+- Ayrıntılı maliyet anlık görüntüsü (`cost_estimate`, kombinasyon ve manuel kalemler) GRP-09'da; şimdilik kararın kartı kişi başı tahmini taşır.
+- RSVP teyidi saklanmaz, türetilir ve yalnız üyenin kendisine döner; organizatör kimin teyit edeceğini görmez (anonim oylamada oy sızmaz).
+- Kilitte üyelere bildirim gitmez; olay yazılır, tüketici bildirim dilimiyle (NOT-01) gelir.
+
+**Öneri (GRP-08 birinci parça):**
+
+- Bildirim dilimi (NOT-01): `trip.decided` ile üyelere "karar kilitlendi", teyit istenen üyeye ayrıca "katılımını teyit et"; `trip.reopened` ile "karar yeniden açıldı".
+- Organizatör ekranında teyit bekleyen kişi sayısı (kim olduğu değil) gösterilebilir; bunun için ayrı bir sayım alanı gerekir.
+
+**Açık soru (GRP-08 birinci parça):**
+
+- Rezervasyon sorumlusu atanmış üye plandan ayrılırsa ne olur: atama boşalsın mı, organizatöre mi geçsin? Şimdilik atama kalır.
+- **[HUKUK-UZMAN]** Karar ekranı konaklama ve aktiviteyi birlikte "grup planı" olarak gösteriyor; platform rezervasyon ve ödeme almıyor, kişi başı tutar bilgi amaçlı. Bu gösterimin Paket Tur Sözleşmeleri Yönetmeliği'ndeki "bağlı seyahat düzenlemesi" tanımına girip girmediği doğrulanmalı.
+
 ### Açık soru
 
 - **Problem `type` taban URI'si.** Örnek `https://example.internal/problems/` kullanıldı. Gerçek alan adı seçilince sabitlenmeli. Ayrıca URI'nin çözülebilir bir iç sayfaya mı işaret edeceği kararlaştırılmalı; RFC 9457 bunu zorunlu tutmuyor.

@@ -99,8 +99,8 @@ export const EVENTS = {
       properties: { placeId: UUID },
     },
   },
-  // trips: oylama kapandı (GRP-06 AC4; 41 §12.3). Üretici organizatör kapatması ve son tarih süpürmesi (`poll-close`);
-  // karar kapatması GRP-08'de. Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı".
+  // trips: oylama kapandı (GRP-06 AC4; 41 §12.3). Üretici organizatör kapatması, son tarih süpürmesi (`poll-close`) ve
+  // karar kilidi (GRP-08, `decision`). Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı".
   'poll.closed': {
     version: 1,
     aggregate: 'poll',
@@ -109,6 +109,29 @@ export const EVENTS = {
       additionalProperties: false,
       required: ['tripId', 'pollId', 'closedBy'],
       properties: { tripId: UUID, pollId: UUID, closedBy: { enum: ['member', 'system', 'decision'] } },
+    },
+  },
+  // trips: karar kilitlendi (GRP-08 AC1; PRD §6.3 "üyelere bildirim"). Gerekçe metni taşınmaz; bildirim içeriği
+  // tüketicide plandan okunur. Tüketici NOT-01 (`decision_locked`) ve RSVP teyidi bildirimi (GRP-04 AC3).
+  'trip.decided': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId', 'differsFromWinner'],
+      properties: { tripId: UUID, decisionId: UUID, differsFromWinner: { type: 'boolean' } },
+    },
+  },
+  // trips: karar yeniden açıldı (`decided → planning`; PRD §6.3). Tüketici NOT-01 (`decision_reopened`).
+  'trip.reopened': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId'],
+      properties: { tripId: UUID, decisionId: UUID },
     },
   },
 } as const satisfies Record<string, EventDefinition>;
@@ -123,6 +146,8 @@ export interface EventPayloads {
   'place.location_changed': { placeId: string };
   'report.created': { reportId: string; placeId: string; reason: (typeof REPORT_REASONS)[number]; priority: 'p0' | 'p1' | 'p2' };
   'poll.closed': { tripId: string; pollId: string; closedBy: 'member' | 'system' | 'decision' };
+  'trip.decided': { tripId: string; decisionId: string; differsFromWinner: boolean };
+  'trip.reopened': { tripId: string; decisionId: string };
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

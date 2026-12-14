@@ -90,7 +90,7 @@ interface VoteRow {
 type StoredSnapshot = Schemas['PlanSnapshot'] & { warnings?: Schemas['PollOptionWarning'][]; basis?: string };
 
 /** Kartın grup bağlamı: katılımcılar, tarihler ve kişi sayısı (tesis kimliği hariç). */
-type CardContext = Omit<PollCardInput, 'placeId'>;
+export type CardContext = Omit<PollCardInput, 'placeId'>;
 
 interface ParticipantRow {
   rsvp: string;
@@ -280,12 +280,52 @@ export async function planningDates(trx: Trx, tripId: string): Promise<{ startDa
   return row ?? null;
 }
 
+/** Karar için seçenek (GRP-08 AC1): kendi oylamasındaki sırası. Sıra 1 kazanandır; eşit sonuçlar kazananı paylaşır. */
+export interface OptionStanding {
+  id: string;
+  pollId: string;
+  type: 'date' | 'plan';
+  startDate: string | null;
+  endDate: string | null;
+  placeId: string | null;
+  rank: number;
+}
+
+/**
+ * Planın etkin seçeneği ve oylamasındaki sırası; yoksa (başka plan, kaldırılmış ya da biçimsiz kimlik) null. Sıra oy
+ * sayımından sunucuda hesaplanır; istemcinin kazanan bilgisine güvenilmez (41 §10.3).
+ */
+export async function optionStanding(trx: Trx, tripId: string, optionId: string): Promise<OptionStanding | null> {
+  if (!UUID_V7_PATTERN.test(optionId)) return null;
+  const own = await trx
+    .selectFrom('trips.poll_option')
+    .select(['poll_id', 'place_id'])
+    .where('trip_id', '=', tripId)
+    .where('id', '=', optionId)
+    .where('removed_at', 'is', null)
+    .executeTakeFirst();
+  if (!own) return null;
+  const options = await activeOptions(trx, tripId, own.poll_id);
+  const option = options.find((o) => o.id === optionId);
+  if (!option) return null;
+  const ranked = results(option.poll_type, options, await tallyMap(trx, tripId));
+  return {
+    id: option.id,
+    pollId: option.poll_id,
+    type: option.poll_type,
+    startDate: option.start_date,
+    endDate: option.end_date,
+    placeId: own.place_id,
+    rank: ranked.find((r) => r.optionId === optionId)?.rank ?? 1,
+  };
+}
+
 /**
  * Kartın grup bağlamı (GRP-07 AC2, AC5). Katılımcılar `trips.group_radar_members` ile (Geliyorum ya da Belki ve her
  * zaman organizatör); kısıt değerleri yalnız motora gider. Kişi sayısı "Geliyorum" diyenlerdir (GRP-09 AC1); kimse
  * yoksa katılımcı sayısı (Varsayım). Yalnız sıkı bütçe sert kısıttır (GRP-05 AC7).
  */
-async function cardContext(trx: Trx, tripId: string): Promise<CardContext> {
+export async function cardContext(trx: Trx, tripId: string): Promise<CardContext> {
   const { rows } = await sql<ParticipantRow>`
     SELECT rsvp, pets_count, pets_size, origin_cell_id::text AS origin_cell_id, district_id, max_drive_minutes,
            budget_pp_max_kurus::text AS budget_pp_max_kurus, budget_mode, required_tags

@@ -88,6 +88,41 @@ const get = (actor: Actor | null, id: string) => call<Trip>('GET', `/v1/trips/${
 const patch = (actor: Actor, id: string, body: unknown) => call<Trip>('PATCH', `/v1/trips/${id}`, actor, body);
 const transition = (actor: Actor, id: string, body: unknown) => call<Trip>('POST', `/v1/trips/${id}/status`, actor, body);
 
+/**
+ * Sahip bağlantısıyla gerçek karar satırı (kapalı tarih ve plan oylaması, birer seçenek); plan `planning` olmalı.
+ * Kilitleme ucu decisions.int.test.ts'te; burada durum geçişleri sınanır.
+ */
+async function ownerDecision(tripId: string): Promise<string> {
+  const [m] = await asOwner<{ id: string }>("SELECT id FROM trips.trip_member WHERE trip_id = $1 AND role = 'organizer'", [tripId]);
+  const member = m?.id ?? '';
+  const poll = async (type: string) =>
+    (
+      await asOwner<{ id: string }>(
+        `INSERT INTO trips.poll (id, trip_id, type, status, closed_at, closed_by, created_by_member_id)
+         VALUES ($1, $2, $3, 'closed', now(), 'decision', $4) RETURNING id`,
+        [uuidv7(), tripId, type, member],
+      )
+    )[0]?.id ?? '';
+  const [d] = await asOwner<{ id: string }>(
+    `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+     VALUES ($1, $2, 'date', '2027-05-15', '2027-05-16', $3) RETURNING id`,
+    [await poll('date'), tripId, member],
+  );
+  const [p] = await asOwner<{ id: string }>(
+    `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, place_id, plan_snapshot, snapshot_taken_at, added_by_member_id)
+     VALUES ($1, $2, 'plan', $3, $4, now(), $5) RETURNING id`,
+    [await poll('plan'), tripId, S.placeBungalow, JSON.stringify({ placeId: S.placeBungalow, placeName: 'Bungalov' }), member],
+  );
+  const [dec] = await asOwner<{ id: string }>(
+    `INSERT INTO trips.trip_decision (trip_id, decision_no, date_option_id, plan_option_id, start_date, end_date, place_id,
+                                      plan_snapshot, decided_by_member_id, differs_from_winner)
+     SELECT $1, coalesce(max(decision_no), 0) + 1, $2, $3, '2027-05-15', '2027-05-16', $4, $5, $6, false
+       FROM trips.trip_decision WHERE trip_id = $1 RETURNING id`,
+    [tripId, d?.id, p?.id, S.placeBungalow, JSON.stringify({ placeId: S.placeBungalow, placeName: 'Bungalov' }), member],
+  );
+  return dec?.id ?? '';
+}
+
 async function created(actor: Actor, body: unknown): Promise<Trip> {
   const r = await create(actor, body);
   assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -375,7 +410,7 @@ test('okuma: yalnız üyeler; üye olmayan, olmayan ve biçimsiz kimlik aynı 40
   const memberId = await addMember(trip.id, b, 'member');
   const asMember = await get(b, trip.id);
   assert.equal(asMember.status, 200);
-  assert.deepEqual(asMember.body.me, { memberId, role: 'member', rsvp: 'pending' });
+  assert.deepEqual(asMember.body.me, { memberId, role: 'member', rsvp: 'pending', rsvpConfirmationRequested: false });
   assert.deepEqual(asMember.body.rsvpCounts, { going: 1, maybe: 0, notGoing: 0, pending: 1 });
   await asOwner("UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = $1", [memberId]);
   assert.equal((await get(b, trip.id)).status, 404);
@@ -526,10 +561,10 @@ test('durum geçişi: kural tablosu, gerekçe, kayıt, eşzamanlı istekte tek k
   const stale = await transition(org, trip.id, { to: 'cancelled', version: 1 });
   assert.equal((stale.body as unknown as ProblemBody).code, 'version-conflict');
 
-  // Karar kilitleme (GRP-08) gelene kadar `decided` sahip bağlantısıyla kurulur; veritabanı kuralı yine işler.
+  // `decided` sahip bağlantısıyla gerçek karar satırından kurulur (kilitleme ucu decisions.int.test.ts'te).
   await asOwner("UPDATE trips.trip SET status = 'decided', current_decision_id = $2, version = version + 1 WHERE id = $1", [
     trip.id,
-    uuidv7(),
+    await ownerDecision(trip.id),
   ]);
   const noReason = await transition(co, trip.id, { to: 'planning', version: 3 });
   assert.equal(noReason.status, 422);
@@ -538,6 +573,11 @@ test('durum geçişi: kural tablosu, gerekçe, kayıt, eşzamanlı istekte tek k
   assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
   assert.equal(reopened.body.status, 'planning');
   assert.equal(reopened.body.currentDecisionId, null, 'güncel karar boşalır, karar satırı kalır');
+  const [kept] = await asOwner<{ superseded: boolean; supersede_reason: string }>(
+    'SELECT superseded_at IS NOT NULL AS superseded, supersede_reason FROM trips.trip_decision WHERE trip_id = $1',
+    [trip.id],
+  );
+  assert.deepEqual(kept, { superseded: true, supersede_reason: 'Tesis o hafta sonu dolu çıktı.' });
   const log = await asOwner<{ from_status: string; to_status: string; actor_kind: string; reason: string | null }>(
     'SELECT from_status, to_status, actor_kind, reason FROM trips.trip_status_transition WHERE trip_id = $1 ORDER BY created_at',
     [trip.id],
@@ -573,7 +613,7 @@ test('durum geçişi: kural tablosu, gerekçe, kayıt, eşzamanlı istekte tek k
   const done = await created(org, { title: 'Tamamlanan' });
   await addMember(done.id, co, 'co_organizer');
   await asOwner("UPDATE trips.trip SET status = 'planning' WHERE id = $1", [done.id]);
-  await asOwner("UPDATE trips.trip SET status = 'decided', current_decision_id = $2 WHERE id = $1", [done.id, uuidv7()]);
+  await asOwner("UPDATE trips.trip SET status = 'decided', current_decision_id = $2 WHERE id = $1", [done.id, await ownerDecision(done.id)]);
   await asOwner("UPDATE trips.trip SET status = 'completed' WHERE id = $1", [done.id]);
   const [{ version } = { version: 0 }] = await asOwner<{ version: number }>('SELECT version FROM trips.trip WHERE id = $1', [done.id]);
   assert.equal((await transition(co, done.id, { to: 'archived', version })).status, 403);

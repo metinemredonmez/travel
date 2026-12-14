@@ -96,6 +96,9 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   'report.created': [],
   // Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı" bildirimi.
   'poll.closed': [],
+  // Tüketici bildirim dilimiyle (NOT-01): üyelere "karar kilitlendi" ve "karar yeniden açıldı".
+  'trip.decided': [],
+  'trip.reopened': [],
 };
 
 export interface ScheduleDefinition {
