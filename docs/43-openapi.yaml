@@ -3459,6 +3459,11 @@ paths:
                   maybe: 0
                   notGoing: 0
                   pending: 0
+                seatSummary:
+                  cars: 0
+                  freeSeats: 0
+                  withoutCar: 1
+                  seatGap: 1
                 placeNoLongerListed: false
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Tq2mVb8xLc4Nw7Rz1Ks9Pd"
                 createdAt: "2026-12-01T19:00:00Z"
@@ -3623,6 +3628,11 @@ paths:
                   maybe: 3
                   notGoing: 1
                   pending: 1
+                seatSummary:
+                  cars: 2
+                  freeSeats: 6
+                  withoutCar: 5
+                  seatGap: 0
                 placeNoLongerListed: false
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Tq2mVb8xLc4Nw7Rz1Ks9Pd"
                 createdAt: "2026-12-01T19:00:00Z"
@@ -3717,6 +3727,11 @@ paths:
                   maybe: 0
                   notGoing: 0
                   pending: 0
+                seatSummary:
+                  cars: 0
+                  freeSeats: 0
+                  withoutCar: 0
+                  seatGap: 0
                 placeNoLongerListed: false
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Xa5pHn3sQe8Wm2Jd6Yv0Lc"
                 createdAt: "2026-12-11T09:30:00Z"
@@ -3870,6 +3885,11 @@ paths:
                   maybe: 0
                   notGoing: 0
                   pending: 0
+                seatSummary:
+                  cars: 0
+                  freeSeats: 0
+                  withoutCar: 0
+                  seatGap: 0
                 placeNoLongerListed: false
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Xa5pHn3sQe8Wm2Jd6Yv0Lc"
                 createdAt: "2026-12-11T09:30:00Z"
@@ -6159,6 +6179,11 @@ paths:
                     maybe: 3
                     notGoing: 1
                     pending: 1
+                  seatSummary:
+                    cars: 2
+                    freeSeats: 6
+                    withoutCar: 5
+                    seatGap: 0
                   placeNoLongerListed: false
                   ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Ub7kRf1tZm4Pq9Ws3Ne6Hy"
                   createdAt: "2026-12-01T19:00:00Z"
@@ -12342,7 +12367,7 @@ components:
     Trip:
       type: object
       description: "Grup planı. `status`, `currentDecisionId` ve sahiplik yalnız ayrılmış iş akışlarıyla değişir (BUS-01, API-02)."
-      required: [id, title, status, settings, me, rsvpCounts, createdAt, updatedAt, version, ogImageUrl]
+      required: [id, title, status, settings, me, rsvpCounts, seatSummary, createdAt, updatedAt, version, ogImageUrl]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -12395,6 +12420,31 @@ components:
               minimum: 0
               maximum: 30
             pending:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 30
+        seatSummary:
+          type: object
+          description: "Araç ve boş koltuk özeti (GRP-04 AC4). Yalnız \"Geliyorum\" diyen etkin üyeler (misafir dahil) sayılır; \"Belki\" girmez. `cars`: araç bildiren (`carSeats` dolu) üye sayısı; `freeSeats`: bu araçlardaki boş koltuk toplamı (sürücü hariç); `withoutCar`: araç bildirmeyen üye sayısı; `seatGap`: boş koltuklar araçsız gelenlere yetmiyorsa eksik kalan kişi sayısı (`max(0, withoutCar − freeSeats)`). Araç eşleştirme yok; kim kimin aracında bilgisi taşımaz. Her okumada sayılır."
+          required: [cars, freeSeats, withoutCar, seatGap]
+          properties:
+            cars:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 30
+            freeSeats:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 240
+            withoutCar:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 30
+            seatGap:
               type: integer
               format: int32
               minimum: 0

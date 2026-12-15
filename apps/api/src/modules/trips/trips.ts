@@ -525,6 +525,17 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
     .groupBy('rsvp')
     .execute();
   const count = (rsvp: string): number => Number(counts.find((c) => c.rsvp === rsvp)?.n ?? 0);
+  const seats = await trx
+    .selectFrom('trips.trip_member')
+    .select([
+      sql<string>`count(*) FILTER (WHERE car_seats IS NOT NULL)::text`.as('cars'),
+      sql<string>`coalesce(sum(car_seats), 0)::text`.as('free_seats'),
+      sql<string>`count(*) FILTER (WHERE car_seats IS NULL)::text`.as('without_car'),
+    ])
+    .where('trip_id', '=', tripId)
+    .where('removed_at', 'is', null)
+    .where('rsvp', '=', 'going')
+    .executeTakeFirstOrThrow();
   const region = trip.region_hint_id === null ? undefined : (await catalog.publishedRegions([trip.region_hint_id]))[0];
   const decision =
     trip.current_decision_id === null
@@ -552,6 +563,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
       rsvpConfirmationRequested: trip.status === 'decided' && (await rsvpConfirmationRequested(trx, me.memberId, trip.current_decision_id)),
     },
     rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
+    seatSummary: seatSummary(Number(seats.cars), Number(seats.free_seats), Number(seats.without_car)),
     placeNoLongerListed: unlisted,
     ogImageUrl: links.tripImageUrl(trip.id, trip.og_sig),
     createdAt: trip.created_at.toISOString(),
@@ -564,6 +576,16 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
  * RSVP teyidi (GRP-04 AC3): karar kilitliyken üye seçilen tarihe "Olabilir" ya da "Uygun değil" demişse ve karardan
  * sonra RSVP göndermemişse istenir. Saklanmaz, türetilir: yalnız üyenin kendisine döner (anonim oylamada oy sızmaz).
  */
+/**
+ * Araç ve boş koltuk özeti (GRP-04 AC4). Yalnız "Geliyorum" diyen etkin üyeler (misafir dahil) sayılır. `carSeats`
+ * sürücü dışındaki boş koltuktur; `null` araçla gelmiyor demektir. Koltuk açığı: boş koltuklar araçsız gelenlerin
+ * hepsine yetmiyorsa eksik kalan kişi sayısı. Araç eşleştirme yok (PRD AC4); özet yalnız sayılardır, kim kimin
+ * aracında gibi bir bilgi taşımaz (API-02).
+ */
+export function seatSummary(cars: number, freeSeats: number, withoutCar: number): Schemas['Trip']['seatSummary'] {
+  return { cars, freeSeats, withoutCar, seatGap: Math.max(0, withoutCar - freeSeats) };
+}
+
 async function rsvpConfirmationRequested(trx: Trx, memberId: string, decisionId: string | null): Promise<boolean> {
   if (decisionId === null) return false;
   const row = await trx

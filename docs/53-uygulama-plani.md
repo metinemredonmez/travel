@@ -46,9 +46,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Radar | Plan paylaşım linki: grup açmadan salt okunur kopya, 256 bit token, arayana bağlı alanlar yok, 30 gün, plan başına 10, kimliksiz okuma (PLC-06, AC1) | `4ec38a8` |
 | Grup | "Kim ne getiriyor" listesi: misafir dahil her üye ekler ve üstlenir, başkasınınkini organizatör siler; sürüm çakışması; kamp şablonu (GRP-11, AC1) | `19026d9` |
 | Güvenlik | Denetim düzeltmeleri D-01–D-07: idempotent tekrarda güncel üyelik ve rol, OG imzası veritabanında, plan ve oylama yazması organizatörde (RLS), misafir e-postası kapalı, hata logunda serbest metin yok, paylaşım önbelleği linkin ömrünü aşmaz, fonksiyonlar PUBLIC'e kapalı doğar ([54](54-denetim-brifi.md)) | `abd971d` |
-| Grup | Takvime ekle: karar sonrası `.ics`, tüm gün etkinlik, konumda tesis ve ilçe, üye adı yok, yeniden kilitte aynı etkinlik güncellenir (GRP-13, AC1) | bu commit |
+| Grup | Takvime ekle: karar sonrası `.ics`, tüm gün etkinlik, konumda tesis ve ilçe, üye adı yok, yeniden kilitte aynı etkinlik güncellenir (GRP-13, AC1) | `27303d7` |
+| Grup | Koltuk özeti: araç, boş koltuk, araçsız gelen ve koltuk açığı; yalnız "Geliyorum" diyenler, plan yanıtında sunucu alanı (GRP-04 AC4) | bu commit |
 
-Test sayıları (15.12.2026, yerel): API birim 160, API entegrasyon 199, veritabanı entegrasyon 53, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (15.12.2026, yerel): API birim 161, API entegrasyon 200, veritabanı entegrasyon 53, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -90,7 +91,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 7 | GRP-06 | Tarih oylaması — **bitti (14.12.2026)**: açma, seçenek ekleme, oy, sıralama, anonim oy, son tarih süpürmesi (`poll-close`). Organizatör bildirimi NOT-01'de | M | BUS-02, AZ-01 |
 | 8 | GRP-07 | Plan ve yer oylaması — **bitti (14.12.2026)**: plan oylaması, Radar planı ve tesis seçeneği, grup kartı, çelişki uyarısı; "Bilgiler değişti" (kart okuma anında yenilenir, oylar korunur) | M | BUS-02, AZ-01, AZ-04 |
 | 9 | GRP-08 | Karar kilidi, yeniden açma, yayından kalkan tesis özeti; karardan sonra RSVP teyidi (GRP-04 AC3) — **bitti (14.12.2026)**: kilit, yeniden açma, geçmiş, RSVP teyidi; yayından kalkan tesis özeti ve organizatör bildirimi olayları (AC3) | L | BUS-01, BUS-02 |
-| 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi — **bitti (14.12.2026)**: güncel görünüm, kombinasyon, manuel kalemler; karar anı görüntüsü ve fark işareti (AC7). Koltuk özeti ayrı küçük dilime kaldı | L | BUS-01 |
+| 10 | GRP-09 | Kişi başı maliyet (kombinasyon; güncel ve karar anı); RSVP'ye göre güncel görünüm (GRP-04 AC2), koltuk özeti önerisi — **bitti (14.12.2026)**: güncel görünüm, kombinasyon, manuel kalemler; karar anı görüntüsü ve fark işareti (AC7). Koltuk özeti ayrı küçük dilimde bitti (15.12.2026, `Trip.seatSummary`) | L | BUS-01 |
 | 11 | GRP-10 | Ortak program — **bitti (14.12.2026)**: öğe ekleme, düzenleme, silme kuralı, sürüm çakışması; karardaki planın zaman çizelgesinden taslak aktarım | M | AZ-01, BUS-02 |
 | 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) — **bitti (14.12.2026)**: davet ve karar sayfası görseli, imza, ağsız alt süreç, Valkey önbelleği, varsayılan kart. Kapsayıcı düzeyinde yalıtım ve CDN temizleme üretim hazırlığında | M | FIL-02, EXT |
 | 13 | PLC-06 | Plan paylaşım linki — **bitti (14.12.2026)**: salt okunur kopya, token hash'i, CHECK ile kopya kuralı, plan başına sınır, saklama. Paylaşım sayfası (web W-3) web aşamasında | S | TOK, DAT |

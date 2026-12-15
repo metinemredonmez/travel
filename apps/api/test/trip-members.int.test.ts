@@ -235,6 +235,41 @@ test('RSVP: kendi kaydı; alan yoksa değişmez, null temizler; aynı değer sü
   assert.equal(row?.version, before + 2);
 });
 
+test('koltuk özeti (GRP-04 AC4): yalnız "Geliyorum" diyenler; araç, boş koltuk, araçsız ve açık; ayrılan üye düşer', async () => {
+  const { trip, org, deniz, denizId, guest } = await party('seats');
+  const summary = async (client: Client): Promise<Trip['seatSummary']> => {
+    const t = await call<Trip>('GET', `/v1/trips/${trip.id}`, client);
+    assert.equal(t.status, 200, JSON.stringify(t.body));
+    assert.deepEqual(validate('#/components/schemas/Trip', t.body), []);
+    return t.body.seatSummary;
+  };
+  const ok = async (client: Client, body: unknown): Promise<void> => {
+    const r = await rsvp(client, trip.id, body);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  };
+
+  // Başlangıç: yalnız organizatör geliyor, araçsız.
+  assert.deepEqual(await summary(org), { cars: 0, freeSeats: 0, withoutCar: 1, seatGap: 1 });
+  // Deniz 3 boş koltukla geliyor; misafir araçsız geliyor: koltuk yetiyor.
+  await ok(deniz, { rsvp: 'going', carSeats: 3 });
+  await ok(guest, { rsvp: 'going' });
+  assert.deepEqual(await summary(org), { cars: 1, freeSeats: 3, withoutCar: 2, seatGap: 0 });
+  // "Belki" diyenin aracı sayılmaz.
+  await ok(guest, { rsvp: 'maybe', carSeats: 4 });
+  assert.deepEqual(await summary(guest), { cars: 1, freeSeats: 3, withoutCar: 1, seatGap: 0 });
+  // Dolu araç (0 boş koltuk) araç sayılır ama koltuk vermez: açık oluşur. Herkes aynı özeti görür.
+  await ok(deniz, { rsvp: 'going', carSeats: 0 });
+  await ok(guest, { rsvp: 'going', carSeats: null });
+  const full = { cars: 1, freeSeats: 0, withoutCar: 2, seatGap: 2 };
+  assert.deepEqual(await summary(org), full);
+  assert.deepEqual(await summary(deniz), full);
+  assert.deepEqual(await summary(guest), full);
+  // Plandan çıkarılan üyenin aracı özetten düşer.
+  const removed = await removeMember(org, trip.id, denizId, await versionOf(denizId));
+  assert.equal(removed.status, 204, JSON.stringify(removed.body));
+  assert.deepEqual(await summary(org), { cars: 0, freeSeats: 0, withoutCar: 2, seatGap: 2 });
+});
+
 test('liste: rol sırası; başkasının kısıtından yalnız özet; e-posta, hesap kimliği, hücre ve tutar sızmaz (AC4, GRP-05 AC2)', async () => {
   const { trip, org, deniz, denizId, guest, guestId } = await party('list');
   const cell = cellFromPoint(40.99, 29.03);

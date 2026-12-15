@@ -1106,7 +1106,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 **Öneri (GRP-04):**
 
-- Koltuk özeti (AC4) şimdilik sunucuda ayrı alan değil; web ve mobil listeden hesaplar. Aynı kural iki istemcide tekrar edeceği için GRP-09 diliminde `Trip`'e sunucu özeti eklensin: araç sayısı, boş koltuk, araçsız gelen kişi sayısı.
+- ~~Koltuk özeti (AC4) şimdilik sunucuda ayrı alan değil.~~ Uygulandı (15.12.2026): `Trip.seatSummary` (aşağıdaki koltuk özeti notu).
 
 **Açık soru (GRP-04):**
 
@@ -1416,7 +1416,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 **Öneri (GRP-09 birinci parça):**
 
-- Koltuk özeti (GRP-05 notu) `Trip`'e sunucu alanı olarak ayrı bir küçük dilimde eklensin; bu dilimde yapılmadı.
+- Koltuk özeti (GRP-05 notu) `Trip`'e sunucu alanı olarak ayrı bir küçük dilimde eklensin; bu dilimde yapılmadı. (15.12.2026'da eklendi: `Trip.seatSummary`.)
 - İstemci kişiye özel kalemleri "ortak pay"ın altında ayrı satırda göstersin; `components[].kind` bunu ayırır.
 
 **Açık soru (GRP-09 birinci parça):**
@@ -1515,6 +1515,29 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
+
+**Uygulama notu (15.12.2026, koltuk özeti, GRP-04 AC4):** Plan sayfasındaki "araç ve boş koltuk özeti" sunucu alanı oldu: `Trip.seatSummary` (`cars`, `freeSeats`, `withoutCar`, `seatGap`). Her `Trip` yanıtında (okuma, oluşturma, düzenleme, durum, karar) okuma anında sayılır. Kod: `apps/api/src/modules/trips/trips.ts` (`seatSummary`, `tripView`). Veritabanı değişikliği yok: `car_seats` sütunu `app_api`'ye zaten açık (D-04 sütun listesi). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: API-02 (yalnız sayılar; kim kimin aracında yok), AZ-01 (plan okuma kapısı aynı).
+
+**Doğrulanmış (testle):**
+
+- Yalnız "Geliyorum" diyen etkin üyeler (misafir dahil) sayılır; "Belki" diyenin aracı girmez.
+- `cars`: araç bildiren üye sayısı (0 boş koltuklu dolu araç da sayılır); `freeSeats`: boş koltuk toplamı; `withoutCar`: araç bildirmeyen; `seatGap`: `max(0, withoutCar − freeSeats)`.
+- Organizatör, üye ve misafir aynı özeti görür; plandan çıkarılan üyenin aracı düşer. Yanıt şemaya uyar.
+- Testler: `apps/api/test/trip-members.int.test.ts` ("koltuk özeti", 1), `apps/api/test/unit/seat-summary.unit.test.ts` (1).
+
+**Varsayım (koltuk özeti):**
+
+- `carSeats` sürücü dışındaki boş koltuktur (GRP-04 notu); sürücü kendi aracında sayılır, açığa girmez.
+- Araçsız gelen herkes koltuk arıyor sayılır; toplu taşımayla gelecek olanı ayırmıyoruz. İstemci açığı "koltuk bulamayabilir" diye gösterir, kesin eksik diye değil.
+- Evcil hayvanın koltuk kapladığı hesaba katılmaz.
+
+**Öneri (koltuk özeti):**
+
+- İstemci açık sıfırdan büyükse "X kişi için koltuk yok: ek araç ya da toplu taşıma" uyarısını göstersin; araç eşleştirme (31 J-29) Could olarak kalır.
+
+**Açık soru (koltuk özeti):**
+
+- "Belki" diyenlerin araçları ayrı bir "olası" sayıyla gösterilsin mi? Şimdilik yalnız "Geliyorum".
 
 **Uygulama notu (15.12.2026, GRP-13, AC1):** Takvime ekle uygulandı: `getTripCalendar` (`GET /v1/trips/{tripId}/calendar.ics`). Kod: `apps/api/src/modules/trips/calendar.ts` (belge üreticisi ve servis), `calendar.controller.ts`. Veritabanı değişikliği yok; dosya güncel kararın tarihlerinden ve kart görüntüsünden (`plan_snapshot`) üretilir. Spec'te uçun açıklaması ve örneği gerçek çıktıyla eşitlendi (UID, SEQUENCE, DTSTAMP, DESCRIPTION). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (rol ve durum kapısı, plana üye olmayana 404), API-02 (üye adı, sayısı ve kimliği yok), INP-03 (RFC 5545 metin kaçışı, denetim karakterleri atılır, satır katlama), INP-01 (kapalı sorgu listesi).
 
