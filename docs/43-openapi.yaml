@@ -7480,7 +7480,7 @@ paths:
       operationId: getTripCalendar
       tags: [Grup]
       summary: Takvime ekle (.ics)
-      description: "Karar sonrası iCalendar dosyası; konumda tesis adı ve ilçe, üye adları yok (GRP-13)."
+      description: "Karar sonrası iCalendar dosyası (RFC 5545), tek tüm gün etkinlik (GRP-13). `DTSTART` kararın ilk günü, `DTEND` son günden sonraki gün (dahil değil). `SUMMARY` plan adı; `LOCATION` tesis adı ve ilçe (tesis yayından kalksa da, GRP-08 AC3 özetiyle aynı); `DESCRIPTION` sabit bir not (takvim kaydı rezervasyon değildir). Üye adı, sayısı ve kimliği dosyada yok (API-02). `UID` plan başına sabit, `SEQUENCE` karar sırasıyla artar: yeniden kilitlenen kararın dosyası aynı etkinliği günceller. Metin alanları kaçışlanır, satırlar 75 baytta katlanır, satır sonu CRLF (INP-03). Gövde her üyede aynıdır."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:
@@ -7512,11 +7512,19 @@ paths:
                 BEGIN:VCALENDAR
                 VERSION:2.0
                 PRODID:-//travel//tr
+                CALSCALE:GREGORIAN
+                METHOD:PUBLISH
                 BEGIN:VEVENT
-                SUMMARY:İğneada kampı – Mayıs
+                UID:trip-01938a30-0000-7000-8000-000000000001@travel
+                SEQUENCE:0
+                DTSTAMP:20270501T180512Z
                 DTSTART;VALUE=DATE:20270515
                 DTEND;VALUE=DATE:20270517
+                SUMMARY:İğneada kampı – Mayıs
                 LOCATION:İğneada Kumul Kamp (kurgusal)\, Demirköy
+                DESCRIPTION:Grup planının kararı. Bu takvim kaydı rezervasyon değildir
+                 \; yeri ve fiyatı tesisle teyit edin.
+                TRANSP:TRANSPARENT
                 END:VEVENT
                 END:VCALENDAR
         "400":

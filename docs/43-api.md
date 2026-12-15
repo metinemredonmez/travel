@@ -1480,7 +1480,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 **Açık soru (GRP-10):**
 
 - Karar yeniden açılınca aktarılmış taslak öğeler silinsin mi, kaydırılsın mı, yerinde mi kalsın? Şimdilik yerinde kalıyor.
-- Program takvim dışa aktarımına (`getTripCalendar`) ne zaman bağlanacak? Ayrı dilimde.
+- Program takvim dışa aktarımına (`getTripCalendar`) ne zaman bağlanacak? GRP-13 yalnız kararı aktarır; program öğeleri ayrı dilimde.
 
 **Uygulama notu (14.12.2026, GRP-11, AC1):** "Kim ne getiriyor" listesi uygulandı: `listChecklistItems`, `createChecklistItem` (tek öğe ya da `template: camping`), `updateChecklistItem`, `deleteChecklistItem`. Kod: `apps/api/src/modules/trips/checklist.ts`, `checklist.controller.ts`. Veritabanı: migration `0030_checklist.sql`. Spec'e `ChecklistItem.createdByMemberId` eklendi (istemci silme düğmesini buna göre gösterir); limit listesine `checklist_items` eklendi; şablon öğeleri `ChecklistTemplateInput` açıklamasında. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (rol kapısı, nesne koşulu, başka planın öğesi 404, satır politikası), BUS-02 (sürüm, 409 ve güncel öğe), INP-01 (kapalı şema, NFC, tek satır ad, yön karakteri yok), WEB-01 (ad düz metin), WEB-03 (CSRF), RES-01 (100 öğe, eşzamanlıda da).
 
@@ -1515,6 +1515,36 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
+
+**Uygulama notu (15.12.2026, GRP-13, AC1):** Takvime ekle uygulandı: `getTripCalendar` (`GET /v1/trips/{tripId}/calendar.ics`). Kod: `apps/api/src/modules/trips/calendar.ts` (belge üreticisi ve servis), `calendar.controller.ts`. Veritabanı değişikliği yok; dosya güncel kararın tarihlerinden ve kart görüntüsünden (`plan_snapshot`) üretilir. Spec'te uçun açıklaması ve örneği gerçek çıktıyla eşitlendi (UID, SEQUENCE, DTSTAMP, DESCRIPTION). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (rol ve durum kapısı, plana üye olmayana 404), API-02 (üye adı, sayısı ve kimliği yok), INP-03 (RFC 5545 metin kaçışı, denetim karakterleri atılır, satır katlama), INP-01 (kapalı sorgu listesi).
+
+**Doğrulanmış (testle):**
+
+- Karar kilitlenince organizatör, kayıtlı üye ve misafir aynı baytları alır: `text/calendar; charset=utf-8`, `attachment; filename="plan.ics"`, `private, no-store`, `nosniff`.
+- Etkinlik tüm gündür: `DTSTART` kararın ilk günü, `DTEND` son günden sonraki gün. `SUMMARY` plan adı; `LOCATION` tesis adı ve ilçe.
+- Dosyada üye adı, e-posta ve üye kimliği yok.
+- Karar yokken, karar yeniden açılınca ve plan iptal edilince 409 `invalid-state`. Plana üye olmayan, olmayan plan, biçimsiz kimlik ve misafirin başka planı aynı 404; kimliksiz 401; bilinmeyen sorgu parametresi 422; plandan çıkarılan üye 404.
+- Yeniden kilitlenen kararda UID aynı kalır, SEQUENCE bir artar, tarihler yenilenir.
+- Metin kaçışı (ters bölü, noktalı virgül, virgül, satır sonu) ve denetim karakterleri (C0, DEL, C1, U+2028/2029): başlık ve konum yeni satır ya da özellik (ör. `ATTENDEE`) açamaz. Satırlar en çok 75 bayt; çok baytlı karakter bölünmez. Ay, yıl ve artık gün sınırı.
+- Testler: `apps/api/test/calendar.int.test.ts` (2), `apps/api/test/unit/calendar.unit.test.ts` (4), `test/contract/routes.unit.test.ts` (uç uygulandı, bekleyenler listesinden çıktı).
+
+**Varsayım (GRP-13):**
+
+- Kararın son günü dahil sayılır (dönüş günü de takvimde görünür); iCalendar'da `DTEND` dahil olmadığı için bir gün eklenir.
+- Tesis yayından kalksa da ad ve ilçe dosyada kalır; üyeler karar kartında da yalnız bunları görür (GRP-08 AC3).
+- `DESCRIPTION` sabit bir nottur: takvim kaydı rezervasyon değildir (PLC-05 diliyle aynı). Saat, program öğeleri ve tesis iletişimi dosyaya girmez.
+- `DTSTAMP` kararın kilitlendiği andır; aynı karar için dosya her istekte aynı baytları verir. Takvim uygulamaları güncellemeyi `SEQUENCE` ile ayırır.
+- Ayrı takvim aboneliği (webcal) yok; dosya her seferinde elle indirilir. Abonelik URL'si yetkisiz okunabilen bir token gerektirirdi.
+
+**Öneri (GRP-13):**
+
+- İstemci "Takvime ekle" düğmesini yalnız `decided` ve `completed` durumunda göstersin; karar yeniden kilitlenince "Takvimdeki kaydı güncelleyin" uyarısı versin.
+- Program öğeleri (GRP-10) ayrı etkinlikler olarak aynı dosyaya eklenebilir; ayrı dilim.
+
+**Açık soru (GRP-13):**
+
+- Takvim aboneliği (webcal, otomatik güncelleme) istenecek mi? İstenirse ayrı, iptal edilebilir bir okuma token'ı gerekir (TOK, AZ-03).
+- Etkinliğe hatırlatma (`VALARM`) eklensin mi? Şimdilik yok; takvim uygulamasının varsayılanı geçerli.
 
 **Uygulama notu (15.12.2026, denetim düzeltmeleri D-01–D-07):** Bağımsız kod denetimi (brif: [54](54-denetim-brifi.md)) yedi bulgu verdi: beşi orta, ikisi düşük. Yedisi bu dilimde düzeltildi. Uçların yolu ve gövde biçimi değişmedi; sözleşmede yalnız açıklamalar değişti (`getSharedPlan` Cache-Control, OG imzası). Kod: `apps/api/src/platform/idempotency.ts` (`onReplay`), `apps/api/src/modules/trips/scope.ts` (`replayAccess`), `join.ts`, `guest-claims.ts`, `apps/api/src/platform/problem.filter.ts` (`errorLogFields`), `share-cards.ts`, `share-links.ts`, `invite-token.ts`, `invites.ts`, `trips.ts`, `polls.ts`, `apps/api/src/modules/radar/plan-shares.ts`. Veritabanı: migration `0031_audit_barriers.sql`, `packages/db/grants.sql`, `packages/db/src/migrator.ts`.
 

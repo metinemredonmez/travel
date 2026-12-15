@@ -45,9 +45,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | WhatsApp paylaşım kartı: davet ve karar sayfası OG görseli, imzalı adres, ağsız alt süreçte çizim, varsayılan kart (GRP-12, AC1–AC2) | `2f3f0bc` |
 | Radar | Plan paylaşım linki: grup açmadan salt okunur kopya, 256 bit token, arayana bağlı alanlar yok, 30 gün, plan başına 10, kimliksiz okuma (PLC-06, AC1) | `4ec38a8` |
 | Grup | "Kim ne getiriyor" listesi: misafir dahil her üye ekler ve üstlenir, başkasınınkini organizatör siler; sürüm çakışması; kamp şablonu (GRP-11, AC1) | `19026d9` |
-| Güvenlik | Denetim düzeltmeleri D-01–D-07: idempotent tekrarda güncel üyelik ve rol, OG imzası veritabanında, plan ve oylama yazması organizatörde (RLS), misafir e-postası kapalı, hata logunda serbest metin yok, paylaşım önbelleği linkin ömrünü aşmaz, fonksiyonlar PUBLIC'e kapalı doğar ([54](54-denetim-brifi.md)) | bu commit |
+| Güvenlik | Denetim düzeltmeleri D-01–D-07: idempotent tekrarda güncel üyelik ve rol, OG imzası veritabanında, plan ve oylama yazması organizatörde (RLS), misafir e-postası kapalı, hata logunda serbest metin yok, paylaşım önbelleği linkin ömrünü aşmaz, fonksiyonlar PUBLIC'e kapalı doğar ([54](54-denetim-brifi.md)) | `abd971d` |
+| Grup | Takvime ekle: karar sonrası `.ics`, tüm gün etkinlik, konumda tesis ve ilçe, üye adı yok, yeniden kilitte aynı etkinlik güncellenir (GRP-13, AC1) | bu commit |
 
-Test sayıları (15.12.2026, yerel): API birim 156, API entegrasyon 197, veritabanı entegrasyon 53, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (15.12.2026, yerel): API birim 160, API entegrasyon 199, veritabanı entegrasyon 53, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -94,7 +95,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 12 | GRP-12 | WhatsApp paylaşım kartı (OG görseli, izole işçi) — **bitti (14.12.2026)**: davet ve karar sayfası görseli, imza, ağsız alt süreç, Valkey önbelleği, varsayılan kart. Kapsayıcı düzeyinde yalıtım ve CDN temizleme üretim hazırlığında | M | FIL-02, EXT |
 | 13 | PLC-06 | Plan paylaşım linki — **bitti (14.12.2026)**: salt okunur kopya, token hash'i, CHECK ile kopya kuralı, plan başına sınır, saklama. Paylaşım sayfası (web W-3) web aşamasında | S | TOK, DAT |
 | 14 | GRP-11 | "Kim ne getiriyor" listesi — **bitti (14.12.2026)**: öğe ekleme, üstlenme, tamamlandı işareti, silme kuralı, sürüm çakışması; kamp şablonu | S | AZ-01 |
-| 15 | GRP-13 | Takvime ekle, .ics (AS) | S | INP |
+| 15 | GRP-13 | Takvime ekle, .ics — **bitti (15.12.2026)**: tüm gün etkinlik, konumda tesis ve ilçe, üye adı yok, metin kaçışı ve satır katlama, yeniden kilitte aynı UID | S | INP |
 
 **Aşama 2 — Masraf defteri (5 iş):** LED-01 harcama ekleme (L), LED-02 borç durumu ve hesaplaşma önerisi (M), LED-03 "gönderdim / aldım / almadım" (M), LED-04 IBAN paylaşımı, zarf şifreleme (M, AS), LED-05 CSV dışa aktarma (PRD). Kartlar: BUS-01, BUS-02, KEY, DAT.
 
