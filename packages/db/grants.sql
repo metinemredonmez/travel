@@ -363,3 +363,8 @@ GRANT EXECUTE ON FUNCTION identity.request_account_deletion(), identity.restore_
 GRANT USAGE ON SCHEMA identity TO app_worker;
 GRANT EXECUTE ON FUNCTION identity.due_account_deletions(integer), identity.purge_account(uuid),
   trips.purge_due_trips(integer) TO app_worker;
+
+-- Rıza ve İYS (ACC-06): worker rıza tablosunu okuyamaz. Pazarlama iletisinden önce güncel rızayı, İYS aktarımı için
+-- bekleyen pazarlama satırlarını yalnız bu fonksiyonlarla görür; yalnız aktarım durumunu yazar.
+GRANT EXECUTE ON FUNCTION identity.due_iys_consents(integer), identity.mark_iys_consents(uuid[], text),
+  identity.marketing_email_allowed(text) TO app_worker;

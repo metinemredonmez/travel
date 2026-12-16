@@ -1,11 +1,12 @@
-// /v1/me — operationId getMe, deleteMe, restoreMe. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
-import { Controller, Delete, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+// /v1/me — operationId getMe, deleteMe, restoreMe, putConsents. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
+import { Controller, Delete, Get, HttpCode, Post, Put, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { requireRecentAuth } from '../../platform/access.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { AccountDeletion } from './account-deletion.js';
+import { ConsentPreferences } from './consents.js';
 import { GuestSessions } from './guest-sessions.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
@@ -17,7 +18,17 @@ export class MeController {
     private readonly deletion: AccountDeletion,
     private readonly sessions: Sessions,
     private readonly guests: GuestSessions,
+    private readonly consents: ConsentPreferences,
   ) {}
+
+  /** ACC-06: analitik ve pazarlama rızası ayrı ayrı; aydınlatma sürümü okundu kaydı. Kapalı gövde şeması platformda. */
+  @Put('consents')
+  @AllowedQuery()
+  async putConsents(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['Consents']> {
+    const out = await this.consents.put(req.principal, req.body as Schemas['ConsentsInput']);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return out;
+  }
 
   @Get()
   @AllowedQuery()

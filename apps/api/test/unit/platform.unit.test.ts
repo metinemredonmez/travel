@@ -123,11 +123,17 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.deepEqual(loadWorkerConfig({ ...local, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }).push, { transport: 'file', dir: '/tmp/x' });
   assert.throws(() => loadWorkerConfig({ ...local, PUSH_TRANSPORT: 'file' }), /PUSH_FILE_DIR/);
   assert.throws(() => loadWorkerConfig({ ...local, PUSH_TRANSPORT: 'expo' }), /PUSH_TRANSPORT/);
+  // İYS (ACC-06): bağlantı seçilene kadar kapalı; dosya taşıyıcısı yalnız local/ci ve dizinle.
+  assert.deepEqual(w.iys, { transport: 'none' });
+  assert.deepEqual(loadWorkerConfig({ ...local, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }).iys, { transport: 'file', dir: '/tmp/x' });
+  assert.throws(() => loadWorkerConfig({ ...local, IYS_TRANSPORT: 'file' }), /IYS_FILE_DIR/);
+  assert.throws(() => loadWorkerConfig({ ...local, IYS_TRANSPORT: 'api' }), /IYS_TRANSPORT/);
   const prod = { ...local, APP_PROFILE: 'prod', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
   assert.throws(() => loadWorkerConfig(prod), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
   assert.throws(() => loadWorkerConfig({ ...prod, MAIL_TRANSPORT: 'smtp', OUTBOX_POLL_MS: '20' }), /MAIL_TRANSPORT/);
   assert.throws(() => loadWorkerConfig({ ...prod, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
+  assert.throws(() => loadWorkerConfig({ ...prod, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
 });
 
 test('beklenmeyen hata gövdesi ayrıntı sızdırmaz', () => {

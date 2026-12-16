@@ -8,6 +8,5 @@
   "POST /v1/auth/oidc/{provider}/start",
   "POST /v1/auth/refresh",
   "POST /v1/me/export",
-  "POST /v1/waitlist",
-  "PUT /v1/me/consents"
+  "POST /v1/waitlist"
 ]

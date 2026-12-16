@@ -71,6 +71,9 @@ export const QUEUES = {
   // Silme zamanı gelen planlar (ACC-05, PRD §6.5 organizatörsüz plan; 41 §15): günlük. Plan, defteri ve misafir verisiyle
   // birlikte tek transaction'da silinir; kalan sonraki güne kalır.
   'trip-purge': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // İYS aktarımı (ACC-06 AC3): 15 dakikada bir, en çok 500 pazarlama rızası satırı eskiden yeniye. Başarısız satır
+  // `failed` kalır, sonraki çalışma yeniden dener. Yönetmelik süresi üç iş günü; aralık bunun çok altında.
+  'iys-sync': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -95,6 +98,7 @@ export interface JobData {
   'push-send': { notificationId: string; deviceId: string };
   'account-purge': Record<string, never>;
   'trip-purge': Record<string, never>;
+  'iys-sync': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -318,6 +322,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'trip-weather-alert', queue: 'trip-weather-alert', pattern: '0 8 * * *' },
   { id: 'account-purge', queue: 'account-purge', pattern: '40 * * * *' },
   { id: 'trip-purge', queue: 'trip-purge', pattern: '50 3 * * *' },
+  { id: 'iys-sync', queue: 'iys-sync', pattern: '*/15 * * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { consentsView, currentConsents } from './consents.js';
 
 @Injectable()
 export class UserViews {
@@ -15,14 +16,7 @@ export class UserViews {
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user?.email_normalized || user.status === 'suspended') return undefined;
-    const consents = await this.db
-      .selectFrom('identity.v_consent_current')
-      .select(['purpose', 'action', 'document_version', 'created_at'])
-      .where('subject_type', '=', 'user')
-      .where('subject_id', '=', userId)
-      .execute();
-    const latest = (purpose: string) => consents.find((c) => c.purpose === purpose);
-    const updated = consents.reduce((max, c) => (c.created_at > max ? c.created_at : max), user.created_at);
+    const consents = consentsView(await currentConsents(this.db, userId), user.created_at);
     return {
       id: user.id,
       email: user.email_normalized,
@@ -33,12 +27,7 @@ export class UserViews {
       authMethods: ['email_otp'],
       // IBAN kaydı ledger modülüyle gelir; o zamana kadar hiçbir kullanıcıda yoktur.
       hasPayoutInfo: false,
-      consents: {
-        privacyNoticeVersion: latest('privacy_notice')?.document_version ?? 'none',
-        analytics: latest('analytics_cookies')?.action === 'granted',
-        marketingEmail: latest('marketing_email')?.action === 'granted',
-        updatedAt: updated.toISOString(),
-      },
+      consents,
       createdAt: user.created_at.toISOString(),
     };
   }

@@ -237,6 +237,44 @@ test('bastırma listesi: "all" güvenlik e-postasını durdurur, "marketing" dur
   assert.equal((await row(idOk)).status, 'sent');
 });
 
+test('pazarlama iletisi (ACC-06 AC3): yalnız güncel pazarlama rızası olan etkin hesaba gider; onay yoksa ya da geri alındıysa bastırılır', async () => {
+  const to = `pazarlama-riza.${run}@example.test`;
+  const [u] = await asOwner<{ id: string }>("INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ($1, 'admin_seed') RETURNING id", [to]);
+  const userId = u?.id ?? '';
+  // Pazarlama şablonu henüz yok; kategori kapısını denemek için var olan bir şablonla pazarlama satırı.
+  const marketing = async (): Promise<string> => {
+    const id = uuidv7();
+    await asOwner(
+      `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key)
+       VALUES ($1, 'marketing', $2, $3, 'account_deletion_scheduled', '1', $4, $5)`,
+      [id, to, addressHmac(config.emailKeys.addressHmacKey, to), JSON.stringify({ effectiveAt: '2027-01-15T21:30:00.000Z' }), `pazarlama-${id}`],
+    );
+    return id;
+  };
+  const consent = (action: 'granted' | 'withdrawn') =>
+    asOwner(
+      `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+       VALUES ('user', $1, 'marketing_email', $2, 'pazarlama', 'test', 'web', 'pending')`,
+      [userId, action],
+    );
+  try {
+    const none = await marketing();
+    await handler().handle({ emailOutboxId: none }, ctx);
+    assert.equal((await row(none)).status, 'suppressed');
+    await consent('granted');
+    const ok = await marketing();
+    await handler().handle({ emailOutboxId: ok }, ctx);
+    assert.equal((await row(ok)).status, 'sent');
+    await consent('withdrawn');
+    const after = await marketing();
+    await handler().handle({ emailOutboxId: after }, ctx);
+    assert.equal((await row(after)).status, 'suppressed');
+    assert.ok(!(await mailFiles()).includes(`${after}.eml`));
+  } finally {
+    await asOwner('DELETE FROM identity.app_user WHERE id = $1', [userId]);
+  }
+});
+
 test('gönderim hatası: satır failed + hata kodu, kod korunur; sonraki denemede gider', async () => {
   const id = await enqueue(`hata.${run}@example.test`);
   const broken: MailTransport = {
@@ -353,6 +391,7 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'trip-weather-alert',
       'account-purge',
       'trip-purge',
+      'iys-sync',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     // Hesap kalıcı silme saatlik, plan silme günlük (ACC-05).
@@ -360,6 +399,9 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     assert.deepEqual(purge.map((s) => [s.key, s.pattern, s.tz]), [['account-purge', '40 * * * *', 'Europe/Istanbul']]);
     const tripPurge = await (await queues.queue('trip-purge')).getJobSchedulers(0, -1);
     assert.deepEqual(tripPurge.map((s) => [s.key, s.pattern, s.tz]), [['trip-purge', '50 3 * * *', 'Europe/Istanbul']]);
+    // İYS aktarımı 15 dakikada bir (ACC-06).
+    const iys = await (await queues.queue('iys-sync')).getJobSchedulers(0, -1);
+    assert.deepEqual(iys.map((s) => [s.key, s.pattern, s.tz]), [['iys-sync', '*/15 * * * *', 'Europe/Istanbul']]);
     const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
     assert.deepEqual(schedulers.map((s) => [s.key, s.tz]), [['email-sweep', 'Europe/Istanbul']]);
     // Belge süresi süpürmesi saatlik (41 §4.1 katman 3).

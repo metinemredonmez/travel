@@ -1173,6 +1173,7 @@ E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo
 
 - İndeks: `(subject_type, subject_id, purpose, created_at DESC)`. Güncel durum görünümü: `identity.v_consent_current` (her konu ve amaç için son satır).
 - `app_api` ve `app_admin` yalnız `INSERT` ve `SELECT` alır; `UPDATE`/`DELETE` yok (§16).
+- **Uygulama (ACC-06, 16.12.2026): migration `0041_consents.sql`.** Ekle-yalnız tetikleyicisi `identity.consent_record_guard()` ile değişti: silme ve satır değişikliği hâlâ reddedilir (sahip için de); tek istisna pazarlama satırının İYS durumudur ve yalnız ileri gider (`pending`/`failed` → `synced`/`failed`/`not_applicable`; `synced` ise `iys_synced_at` dolu). worker'ın tabloya yetkisi yoktur; `identity.due_iys_consents(integer)` (bekleyen pazarlama satırları ve adres, eskiden yeniye; hesabı silinmiş konunun satırını `not_applicable` yapar), `identity.mark_iys_consents(uuid[], text)` ve `identity.marketing_email_allowed(text)` (gönderim anı: etkin hesap ve güncel pazarlama rızası `granted`) fonksiyonlarını çalıştırır. Kısmi indeks: `consent_record_iys_due_idx (created_at, id)` bekleyen pazarlama satırlarında.
 
 ##### `identity.saved_origin` (PRD: SavedOrigin)
 

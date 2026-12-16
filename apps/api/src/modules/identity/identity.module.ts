@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { PRINCIPAL_RESOLVER } from '../../platform/access.js';
 import { AccountDeletion } from './account-deletion.js';
+import { ConsentPreferences } from './consents.js';
 import { AccountNames } from './account-names.js';
 import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
@@ -26,6 +27,7 @@ import { UserViews } from './users.js';
  * Misafir birleştirmede (GRP-14) trips modülü `guest_merge` kodunu GuestMergeCodes ile tüketir; cihaz bağlama kodunu
  * DeviceLinks üretir ve tüketir.
  * Hesap silme talebi ve geri almayı AccountDeletion yapar (ACC-05); kalıcı silme worker'dadır (identity/worker.ts).
+ * Rıza tercihlerini ConsentPreferences yazar (ACC-06); İYS aktarımı worker'dadır.
  */
 @Global()
 @Module({
@@ -41,6 +43,7 @@ import { UserViews } from './users.js';
     SavedOrigins,
     AccountNames,
     AccountDeletion,
+    ConsentPreferences,
     { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
   ],
   exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions, Sessions, GuestMergeCodes, DeviceLinks],

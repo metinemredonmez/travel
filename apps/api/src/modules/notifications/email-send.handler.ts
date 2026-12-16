@@ -139,6 +139,15 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
       await this.closeIn(trx, row.id, 'expired', null);
       return { kind: 'skip', reason: 'expired' };
     }
+    // ACC-06 AC3: pazarlama iletisi yalnız güncel pazarlama rızası olan etkin hesaba gider. Onay hiç verilmediyse ya da
+    // geri alındıysa gönderilmez (ret anında uygulanır). worker rıza tablosunu okuyamaz; kontrol fonksiyonla.
+    if (row.category === 'marketing') {
+      const { rows: consent } = await sql<{ ok: boolean }>`SELECT identity.marketing_email_allowed(${row.to_address}) AS ok`.execute(trx);
+      if (consent[0]?.ok !== true) {
+        await this.closeIn(trx, row.id, 'suppressed', null);
+        return { kind: 'skip', reason: 'suppressed' };
+      }
+    }
     const scopes = row.category === 'marketing' ? ['all', 'marketing'] : ['all'];
     const suppressed = await trx
       .selectFrom('notifications.email_suppression')

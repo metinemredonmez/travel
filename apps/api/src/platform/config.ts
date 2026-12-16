@@ -93,6 +93,8 @@ export interface WorkerConfig {
   mail: { transport: 'file'; dir: string; from: string };
   /** Mobil push (NOT-03). Sağlayıcı seçilene kadar `none`; `file` yalnız local/ci. */
   push: { transport: 'none' } | { transport: 'file'; dir: string };
+  /** İYS aktarımı (ACC-06). Bağlantı (doğrudan ya da entegratör) seçilene kadar `none`; `file` yalnız local/ci. */
+  iys: { transport: 'none' } | { transport: 'file'; dir: string };
   emailKeys: EmailKeys;
   /** Outbox rölesinin bekleme aralığı (ms). Yalnız local/ci'de değiştirilebilir. */
   relayPollMs: number;
@@ -120,6 +122,15 @@ function mail(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['mail'] {
   if (transport !== 'file') throw new Error(`Desteklenmeyen MAIL_TRANSPORT: ${transport}`);
   if (profile !== 'local' && profile !== 'ci') throw new Error('MAIL_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
   return { transport, dir: required(env, 'MAIL_FILE_DIR'), from: required(env, 'MAIL_FROM') };
+}
+
+function iys(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['iys'] {
+  const transport = env.IYS_TRANSPORT ?? 'none';
+  // İYS bağlantısı ve marka kaydı henüz yok (43-api ACC-06 açık soru): o zamana kadar rıza satırları `pending` bekler.
+  if (transport === 'none' || transport === '') return { transport: 'none' };
+  if (transport !== 'file') throw new Error(`Desteklenmeyen IYS_TRANSPORT: ${transport}`);
+  if (profile !== 'local' && profile !== 'ci') throw new Error('IYS_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
+  return { transport, dir: required(env, 'IYS_FILE_DIR') };
 }
 
 function push(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['push'] {
@@ -286,6 +297,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     appPublicOrigin: origin(required(env, 'APP_PUBLIC_ORIGIN'), 'APP_PUBLIC_ORIGIN', profile),
     mail: mail(env, profile),
     push: push(env, profile),
+    iys: iys(env, profile),
     emailKeys: emailKeys(env),
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),

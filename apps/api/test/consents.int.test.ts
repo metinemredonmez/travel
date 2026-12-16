@@ -1,0 +1,247 @@
+// Rıza tercihleri ve İYS aktarımı uçtan uca (ACC-06 AC1–AC3; 43-openapi putConsents, getMe; 41 §3.1 `consent_record`;
+// INP-01, AZ-01, LOG-01, LOG-02). Gerçek PostgreSQL + Valkey; dışarıya istek yok. İYS taşıyıcısı testte sahte.
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Schemas } from '@travel/contract';
+import { seedSynthetic } from '@travel/db/seed';
+import { Redis } from 'ioredis';
+import { IysSyncHandler } from '../src/modules/identity/iys-sync.handler.js';
+import { DisabledIysTransport, type IysConsent, type IysTransport } from '../src/modules/identity/iys-transport.js';
+import { Sessions } from '../src/modules/identity/sessions.js';
+import { SESSION_COOKIE } from '../src/platform/access.js';
+import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
+import { createDatabase, type Db } from '../src/platform/database.js';
+import { DATABASE } from '../src/platform/tokens.js';
+import type { JobRegistry } from '../src/platform/worker/jobs.js';
+import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { useTestEnv } from './support/env.js';
+import { loadSpec, responseValidator } from './support/openapi.js';
+
+type Consents = Schemas['Consents'];
+interface ProblemBody {
+  code: string;
+  errors?: { pointer: string; code: string }[];
+}
+
+const validate = responseValidator(loadSpec('43-openapi.yaml'));
+const ORIGIN = 'http://127.0.0.1:3000';
+const run = Date.now().toString(36);
+let app: NestExpressApplication;
+let base = '';
+let notice = '';
+let worker: ReturnType<typeof createDatabase>;
+const registry = { register: () => undefined } as unknown as JobRegistry;
+
+interface Client {
+  jar: Map<string, string>;
+}
+
+interface Res<T> {
+  status: number;
+  body: T;
+  headers: Headers;
+}
+
+const email = (label: string) => `riza.${label}.${run}@example.test`;
+
+async function newUser(label: string): Promise<{ client: Client; id: string }> {
+  const [u] = await asOwner<{ id: string }>(
+    "INSERT INTO identity.app_user (email_normalized, display_name, signup_via) VALUES ($1, 'Deniz', 'admin_seed') RETURNING id",
+    [email(label)],
+  );
+  if (!u) throw new Error('kullanıcı yok');
+  const db = app.get<Db>(DATABASE);
+  const s = await db.transaction().execute((trx) => app.get(Sessions).issue(trx, u.id, undefined));
+  const csrf = issueCsrfToken(process.env.CSRF_KEY as string, s.id);
+  return { client: { jar: new Map([[SESSION_COOKIE, s.token], [CSRF_COOKIE, csrf]]) }, id: u.id };
+}
+
+function absorb(client: Client, setCookies: string[]): void {
+  for (const line of setCookies) {
+    const [pair] = line.split(';');
+    const eq = (pair ?? '').indexOf('=');
+    const name = (pair ?? '').slice(0, eq);
+    const value = (pair ?? '').slice(eq + 1);
+    if (/Max-Age=0(;|$)/.test(line) || value === '') client.jar.delete(name);
+    else client.jar.set(name, value);
+  }
+}
+
+async function call<T>(method: string, path: string, client: Client | null, body?: unknown, extra: Record<string, string> = {}): Promise<Res<T>> {
+  const headers: Record<string, string> = { origin: ORIGIN, ...extra };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (client && client.jar.size > 0) {
+    headers.cookie = [...client.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    const csrf = client.jar.get(CSRF_COOKIE);
+    if (method !== 'GET' && csrf !== undefined) headers[CSRF_HEADER] = csrf;
+  }
+  const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  if (client) absorb(client, res.headers.getSetCookie());
+  return { status: res.status, body: (text ? JSON.parse(text) : {}) as T, headers: res.headers };
+}
+
+const put = (c: Client | null, body: unknown) => call<Consents & ProblemBody>('PUT', '/v1/me/consents', c, body);
+const rows = (userId: string) =>
+  asOwner<{ purpose: string; action: string; document_code: string; document_version: string; iys_status: string | null }>(
+    `SELECT purpose, action, document_code, document_version, iys_status FROM identity.consent_record
+      WHERE subject_type = 'user' AND subject_id = $1 ORDER BY created_at, id`,
+    [userId],
+  );
+
+/** İYS taşıyıcısı yerine: gelen partileri kaydeder; istenirse kimliği reddeder ya da bütün partide hata atar. */
+class FakeIys implements IysTransport {
+  readonly enabled = true;
+  readonly batches: IysConsent[][] = [];
+  reject = new Set<string>();
+  fail = false;
+
+  send(batch: readonly IysConsent[]): Promise<{ accepted: string[]; rejected: string[] }> {
+    if (this.fail) return Promise.reject(new Error('network'));
+    this.batches.push([...batch]);
+    return Promise.resolve({
+      accepted: batch.filter((c) => !this.reject.has(c.id)).map((c) => c.id),
+      rejected: batch.filter((c) => this.reject.has(c.id)).map((c) => c.id),
+    });
+  }
+}
+
+test('rıza tercihleri (AC2, AC3): yalnız kullanıcı; aydınlatma sürümü güncel olmalı; yalnız değişiklik yazılır; pazarlama İYS için bekler; profil aynı durumu gösterir', async () => {
+  const deniz = await newUser('pref');
+  // Kimliksiz 401; eksik ya da fazla alan ve tür hatası 422; eski aydınlatma sürümü 422.
+  assert.equal((await put(null, { analytics: true, marketingEmail: false })).status, 401);
+  assert.equal((await put(deniz.client, { analytics: true })).status, 422);
+  assert.equal((await put(deniz.client, { analytics: 'yes', marketingEmail: false })).status, 422);
+  assert.equal((await put(deniz.client, { analytics: true, marketingEmail: false, extra: 1 })).status, 422);
+  const stale = await put(deniz.client, { analytics: true, marketingEmail: false, privacyNoticeVersion: 'eski-surum' });
+  assert.deepEqual([stale.status, (stale.body.errors ?? []).map((e) => `${e.pointer} ${e.code}`)], [422, ['/privacyNoticeVersion invariant']]);
+  assert.deepEqual(await rows(deniz.id), []);
+
+  // Hiç kayıt yokken ret: satır yazılmaz (varsayılan kapalı).
+  const declined = await put(deniz.client, { analytics: false, marketingEmail: false });
+  assert.equal(declined.status, 200);
+  assert.deepEqual([declined.body.analytics, declined.body.marketingEmail, declined.body.privacyNoticeVersion], [false, false, 'none']);
+  assert.deepEqual(await rows(deniz.id), []);
+
+  // Aydınlatma okundu + iki rıza: üç ayrı satır; pazarlama İYS için `pending`.
+  const r = await put(deniz.client, { analytics: true, marketingEmail: true, privacyNoticeVersion: notice });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(validate('#/components/schemas/Consents', r.body), []);
+  assert.equal(r.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual([r.body.analytics, r.body.marketingEmail, r.body.privacyNoticeVersion], [true, true, notice]);
+  assert.deepEqual(
+    (await rows(deniz.id)).map((x) => [x.purpose, x.action, x.document_code, x.document_version, x.iys_status]),
+    [
+      ['privacy_notice', 'acknowledged', 'aydinlatma', notice, null],
+      ['analytics_cookies', 'granted', 'cerez', notice, null],
+      ['marketing_email', 'granted', 'pazarlama', notice, 'pending'],
+    ],
+  );
+  // Aynı istek tekrar: yeni satır yok, denetim kaydı yok.
+  assert.equal((await put(deniz.client, { analytics: true, marketingEmail: true, privacyNoticeVersion: notice })).status, 200);
+  assert.equal((await rows(deniz.id)).length, 3);
+  const audits = async () =>
+    asOwner<{ after: { changed: string[] } }>("SELECT after FROM platform.audit_log WHERE action = 'identity.consent.update' AND actor_id = $1 ORDER BY occurred_at, id", [deniz.id]);
+  assert.deepEqual((await audits()).map((a) => a.after.changed), [['privacy_notice:acknowledged', 'analytics_cookies:granted', 'marketing_email:granted']]);
+
+  // Pazarlama geri alınır, analitik kalır: tek satır.
+  const off = await put(deniz.client, { analytics: true, marketingEmail: false });
+  assert.deepEqual([off.status, off.body.analytics, off.body.marketingEmail], [200, true, false]);
+  assert.deepEqual((await rows(deniz.id)).slice(3).map((x) => [x.purpose, x.action, x.iys_status]), [['marketing_email', 'withdrawn', 'pending']]);
+  assert.equal((await audits()).length, 2);
+
+  // Profil aynı durumu gösterir.
+  const me = await call<Schemas['User']>('GET', '/v1/me', deniz.client);
+  assert.equal(me.status, 200);
+  assert.deepEqual(validate('#/components/schemas/User', me.body), []);
+  assert.deepEqual({ ...me.body.consents, updatedAt: '' }, { ...off.body, updatedAt: '' });
+
+  // Geçersiz oturum çereziyle 401.
+  const forged: Client = { jar: new Map([[SESSION_COOKIE, 'x']]) };
+  assert.equal((await put(forged, { analytics: true, marketingEmail: false })).status, 401);
+});
+
+test('İYS aktarımı (AC3): bekleyen pazarlama satırları eskiden yeniye onay ve ret olarak gider; reddedilen ve parti hatası yeniden denenir; kapalı taşıyıcı bir şey yapmaz; hesabı silinen konu aktarılmaz', async () => {
+  // Önceki koşulardan kalan satırları temizlemek için bir kez boşalt.
+  const drain = new FakeIys();
+  await new IysSyncHandler(worker.db, drain, registry).run();
+
+  const ayla = await newUser('iys-ayla');
+  const can = await newUser('iys-can');
+  assert.equal((await put(ayla.client, { analytics: false, marketingEmail: true })).status, 200);
+  assert.equal((await put(ayla.client, { analytics: false, marketingEmail: false })).status, 200);
+  assert.equal((await put(can.client, { analytics: true, marketingEmail: true })).status, 200);
+
+  // Kapalı taşıyıcı: satırlar bekler.
+  assert.deepEqual(await new IysSyncHandler(worker.db, new DisabledIysTransport(), registry).run(), { synced: 0, failed: 0 });
+
+  const iys = new FakeIys();
+  const job = new IysSyncHandler(worker.db, iys, registry);
+  const ids = (await rows(can.id)).length;
+  assert.equal(ids, 2);
+  const canMarketing = (
+    await asOwner<{ id: string }>("SELECT id FROM identity.consent_record WHERE subject_id = $1 AND purpose = 'marketing_email'", [can.id])
+  )[0]?.id ?? '';
+  iys.reject.add(canMarketing);
+  assert.deepEqual(await job.run(), { synced: 2, failed: 1 });
+  const sent = (iys.batches[0] ?? []).filter((c) => [email('iys-ayla'), email('iys-can')].includes(c.email));
+  assert.deepEqual(
+    sent.map((c) => [c.email, c.granted, c.channel]),
+    [[email('iys-ayla'), true, 'web'], [email('iys-ayla'), false, 'web'], [email('iys-can'), true, 'web']],
+  );
+  assert.ok(sent.every((c) => c.consentedAt instanceof Date));
+  // Analitik satırı İYS'ye gitmez.
+  assert.equal((iys.batches[0] ?? []).filter((c) => c.email === email('iys-can')).length, 1);
+
+  // Reddedilen satır sonraki çalışmada yeniden; parti hatasında `failed` kalır; sonra gider.
+  iys.reject.clear();
+  iys.fail = true;
+  assert.deepEqual(await job.run(), { synced: 0, failed: 1 });
+  iys.fail = false;
+  assert.deepEqual(await job.run(), { synced: 1, failed: 0 });
+  assert.deepEqual(await job.run(), { synced: 0, failed: 0 });
+  assert.deepEqual(
+    (await rows(ayla.id)).map((x) => x.iys_status).concat((await rows(can.id)).map((x) => x.iys_status)),
+    ['synced', 'synced', null, 'synced'],
+  );
+
+  // Hesabı silinen konunun bekleyen pazarlama satırı aktarılmaz (adres yok).
+  const gone = await newUser('iys-gone');
+  assert.equal((await put(gone.client, { analytics: false, marketingEmail: true })).status, 200);
+  await asOwner('DELETE FROM identity.app_user WHERE id = $1', [gone.id]);
+  assert.deepEqual(await job.run(), { synced: 0, failed: 0 });
+  assert.deepEqual((await rows(gone.id)).map((x) => x.iys_status), ['not_applicable']);
+});
+
+before(async () => {
+  await migrateTestDb();
+  await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
+  const url = process.env.VALKEY_URL_TEST;
+  if (!url) throw new Error('VALKEY_URL_TEST gerekli');
+  const r = new Redis(url);
+  await r.flushdb();
+  r.disconnect();
+  useTestEnv({
+    RATE_LIMIT_OVERRIDES: JSON.stringify({
+      read: [{ limit: 1000, windowSeconds: 60 }],
+      write: [{ limit: 1000, windowSeconds: 60 }],
+    }),
+  });
+  const { createApiApp } = await import('../src/bootstrap.js');
+  app = await createApiApp();
+  await app.listen(0, '127.0.0.1');
+  base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+  notice = process.env.PRIVACY_NOTICE_VERSION ?? '';
+  const workerUrl = process.env.DATABASE_URL_WORKER_TEST;
+  if (!workerUrl) throw new Error('DATABASE_URL_WORKER_TEST gerekli');
+  worker = createDatabase(workerUrl, 'worker');
+});
+
+after(async () => {
+  await app.close();
+  await worker.db.destroy();
+  // Rıza satırları ekle-yalnızdır; kullanıcılar silinir, satırlar test veritabanında kalır.
+  await asOwner('DELETE FROM identity.app_user WHERE email_normalized LIKE $1', [`riza.%.${run}@example.test`]);
+});

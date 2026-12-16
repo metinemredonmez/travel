@@ -1516,6 +1516,50 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, ACC-06, AC1–AC3 sunucu tarafı):** Rıza tercihleri ve İYS aktarımı uygulandı: `putConsents` (`PUT /v1/me/consents`), pazarlama iletisinde gönderim anı rıza kontrolü ve `iys-sync` işi. Kod: `apps/api/src/modules/identity/consents.ts` (tercih kaydı ve `Consents` görünümü; `getMe` de bunu kullanır), `me.controller.ts` (uç), `iys-sync.handler.ts` ve `iys-transport.ts` (aktarım), `notifications/email-send.handler.ts` (pazarlama kapısı), `platform/config.ts` (`IYS_TRANSPORT`, `IYS_FILE_DIR`). Veritabanı: migration `0041_consents.sql` (ekle-yalnız korumasında yalnız İYS durumunun ileri gitmesine izin, üç SECURITY DEFINER fonksiyon). Sözleşme değişmedi; uç bekleyenler listesinden çıktı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (yalnız kendi hesabı; kimliksiz 401), INP-01 (kapalı şema; aydınlatma sürümü sunucudaki güncel sürüm olmalı), AZ-02 (worker rıza tablosunu okuyamaz; yalnız fonksiyonlarla bekleyen pazarlama satırlarını görür ve yalnız aktarım durumunu yazar), BUS (eşzamanlı istek aynı değişikliği iki kez yazmaz; hesap başına kilit), LOG-01 (değişiklik denetim kaydında, yalnız amaç ve yön), LOG-02 (adres log'da yok; İYS işi yalnız sayı loglar).
+
+| İş | Zamanlama (Europe/Istanbul) | Ne yapar |
+| --- | --- | --- |
+| `iys-sync` | 15 dakikada bir | `pending` ya da `failed` pazarlama rızası satırlarını (en çok 500) eskiden yeniye onay ya da ret olarak taşıyıcıya verir; sonucu `synced` ya da `failed` yazar. Taşıyıcı kapalıysa (`IYS_TRANSPORT=none`, varsayılan) bir şey yapmaz; satırlar bekler |
+
+**Doğrulanmış (belge):**
+
+- 6563 md. 6, 8 ve 11(5): ticari elektronik ileti önceden onayla gönderilir; alıcı her zaman reddedebilir; İYS'ye aktarılmayan onaylar geçersizdir. Kaynak: [12-legal.md](12-legal.md) §8 (https://www.mevzuat.gov.tr/MevzuatMetin/1.5.6563.pdf, erişim 10.12.2026).
+- Aydınlatma ile açık rıza ayrı ayrı yapılır (Aydınlatma Tebliği md. 5(f)). Kaynak: 12-legal §8 (https://www.resmigazete.gov.tr/eskiler/2018/03/20180310-5.htm, erişim 10.12.2026).
+- Ticari İletişim ve Ticari Elektronik İletiler Hakkında Yönetmelik md. 7(6) (04.01.2020 değişikliği): hizmet sağlayıcı kendisine iletilen ret bildirimlerini üç iş günü içinde İYS'ye bildirir; alıcı reddi İYS üzerinden de yapabilir. Kaynak: ikincil kopyalar, https://alomaliye.com/2020/01/04/ticari-iletisim-ve-ticari-elektronik-iletiler/ ve https://www.lexpera.com.tr/mevzuat/yonetmelikler/ticari-iletisim-ve-ticari-elektronik-iletiler-hakkinda-yonetmelik, erişim 16.12.2026 (arama sonucu; Resmî Gazete metni açılmadı).
+- İYS dışında alınan onaylar hizmet sağlayıcı tarafından üç iş günü içinde İYS'ye kaydedilir. Kaynak: aynı değişikliği yayımlayan Resmî Gazete kopyası (https://www.turmob.org.tr/arsiv/mbs/resmigazete/30998-30998-1.pdf), erişim 16.12.2026, arama sonucu üzerinden; madde numarası **doğrulanamadı**.
+- İYS geliştirici belgesi (https://dev.iys.org.tr/) 16.12.2026'da yanıt vermedi: İYS API'sinin uç adları, kimlik doğrulaması, alanları ve parti sınırı **doğrulanamadı**. Bu yüzden taşıyıcı arayüzü İYS alan adlarını varsaymaz.
+
+**Doğrulanmış (testle):**
+
+- Kimliksiz 401; eksik ya da fazla alan, yanlış tür 422; eski aydınlatma sürümü 422 (`/privacyNoticeVersion`).
+- Hiç kayıt yokken ret satır yazmaz (varsayılan kapalı). Aydınlatma okundu, analitik ve pazarlama ayrı satırlardır; pazarlama satırı `pending` doğar. Aynı istek tekrar edilince satır ve denetim kaydı oluşmaz. Pazarlama geri alınınca tek yeni satır yazılır. `getMe` aynı durumu gösterir. Yanıt `Cache-Control: private, no-store`.
+- Pazarlama kategorisindeki e-posta: rıza hiç yoksa ya da geri alındıysa `suppressed` kapanır, gönderilmez; rıza varken gider. Askıdaki hesap ve bilinmeyen adres için izin yok.
+- İYS işi satırları eskiden yeniye onay ve ret olarak verir; analitik satırı gitmez. Reddedilen satır ve parti hatası `failed` kalır, sonraki çalışmada yeniden gider; `synced` satır bir daha değişmez. Kapalı taşıyıcı hiçbir şey yapmaz. Hesabı silinen konunun bekleyen satırı `not_applicable` olur.
+- Rıza kaydı ekle-yalnızdır: sahip rolü de satırı değiştiremez ve silemez; aydınlatma ve analitik satırında İYS durumu yazılamaz. worker tabloyu okuyamaz; api İYS fonksiyonlarını çağıramaz.
+- Testler: `apps/api/test/consents.int.test.ts` (2), `apps/api/test/worker.int.test.ts` ("pazarlama iletisi (ACC-06 AC3)", zamanlayıcı listesi), `apps/api/test/unit/platform.unit.test.ts` (yapılandırma), `packages/db/test/migrations.int.test.ts` ("rıza ve İYS (ACC-06)", yetki envanteri).
+
+**Varsayım (ACC-06):**
+
+- Aydınlatma, çerez ve pazarlama metinleri tek sürüm numarasını paylaşır (`PRIVACY_NOTICE_VERSION`). Avukat metinleri ayrı sürümlerse çerez ve pazarlama için ayrı sürüm eklenir.
+- Hiç kayıt yoksa analitik ve pazarlama kapalıdır; "Reddet" seçimi yeni satır yazmaz. Kayıtsız ziyaretçinin çerez tercihi istemcide tutulur (çerez bandı, AC2); sunucu tarafı analitik PLT-01 diliminde bu rızaya bağlanacak.
+- Kanal şimdilik `web` yazılır; mobil bearer oturumu SES-M diliminde gelince `mobile` olur.
+- Ret sistemde anında uygulanır (gönderim anı kontrolü); İYS'ye bildirim taşıyıcı açıldığında 15 dakika içinde gider. Taşıyıcı kapalıyken platform pazarlama iletisi göndermiyor; bu yüzden aktarılmamış onay bir gönderime dayanak olmuyor.
+- AC1'in "ilk AI kullanımında aydınlatma" parçası AI diliminde (`ai_processing`, `cross_border_transfer` amaçları tabloda hazır).
+- Bekleme listesindeki pazarlama onayı (`POST /v1/waitlist`, ACC-03 AC3) bu dilimde yok; uç hâlâ bekleyenler listesinde.
+
+**Öneri (ACC-06):**
+
+- İYS bağlantısı için doğrudan İYS API'si ya da yetkili bir entegratör seçilsin; marka kaydı ve İYS hesabı açılsın. Üretim taşıyıcısı bu arayüze yazılır, gizli bilgi sır yöneticisinde tutulur (KEY).
+- `pending` satırı 2 iş gününden eski kalırsa alarm (P-08 dilimi).
+- İlk pazarlama e-postası şablonu eklendiğinde her iletiye ret bağlantısı ve tek tıkla ret (RFC 8058 `List-Unsubscribe-Post`) konsun; ret bağlantısı aynı rıza kaydını yazsın.
+
+**Açık soru (ACC-06):**
+
+- İYS: doğrudan entegrasyon mu, entegratör mü? Ücret ve sözleşme şartları doğrulanamadı. Marka kaydını kim yapacak? **[HUKUK-UZMAN]**
+- Hesabı silinen kullanıcının son pazarlama durumu "onay" ise İYS'ye ret gönderilmeli mi? Adres silindiği için şimdilik gönderilmiyor (`not_applicable`). Silmeden önce ret gönderimi eklenebilir. **[HUKUK-UZMAN]**
+- Aydınlatmanın yalnız "gösterildi" ve "okundu" olarak kaydı yeterli mi? **[HUKUK-UZMAN]**
+
 **Uygulama notu (16.12.2026, ACC-05, AC1–AC3):** Hesap silme uygulandı: `deleteMe` (`DELETE /v1/me`), `restoreMe` (`POST /v1/me/restore`), silme bekleyen hesap kapısı, `account-purge` ve `trip-purge` işleri. Kod: `apps/api/src/modules/identity/account-deletion.ts` (talep ve geri alma), `me.controller.ts` (uçlar), `account-purge.handler.ts` (kalıcı silme), `platform/access.ts` (bekleme kapısı), `trips/trip-purge.handler.ts` (organizatörsüz plan), `notifications/templates.ts` (`account_deletion_scheduled@1`), `ledger/settlement.ts` ("Silinmiş üye" adı). Veritabanı: migration `0040_account_deletion.sql` (`identity.deletion_request` ve beş SECURITY DEFINER fonksiyon). Sözleşme değişmedi; iki uç bekleyenler listesinden çıktı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AUT-05 (talep son 10 dakikada giriş ister), SES-04 (talepte bütün oturumlar hemen iptal, yanıt çerezleri siler), AZ-01 (yalnız kendi hesabı; misafir 401), AZ-02 (api ve worker kimlik ve plan tablolarına doğrudan yazmaz; her adım kendi fonksiyonuyla), BUS-01 (geri alma yalnız süre dolmadan; tekrar talep aynı tarihi döner), DAT (tek transaction'da silme; yarım silme yok; silme kaydı kimliksiz), LOG-01 ve LOG-02 (güvenlik olayı ve denetim kaydı; log'da kimlik ve adres yok).
 
 | İş | Zamanlama (Europe/Istanbul) | Ne yapar |

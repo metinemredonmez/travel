@@ -721,6 +721,9 @@ const APP_WORKER_PRIVILEGES = [
   'function:identity.due_account_deletions(integer):EXECUTE',
   'function:identity.purge_account(uuid):EXECUTE',
   'function:trips.purge_due_trips(integer):EXECUTE',
+  'function:identity.due_iys_consents(integer):EXECUTE',
+  'function:identity.mark_iys_consents(uuid[],text):EXECUTE',
+  'function:identity.marketing_email_allowed(text):EXECUTE',
   'notifications.email_outbox(id):INSERT',
   'notifications.email_outbox(category):INSERT',
   'notifications.email_outbox(to_address):INSERT',
@@ -4123,6 +4126,81 @@ test('hesap silme (ACC-05): talep yalnız kullanıcı bağlamıyla, oturumlar bi
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${t1.trip}', '${t2.trip}', '${t3.trip}')`);
     await query(migratorUrl, `DELETE FROM identity.deletion_request WHERE subject_id IN ('${a}', '${d}', '${t1.trip}', '${t2.trip}', '${t3.trip}')`);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}', '${c}', '${d}')`);
+  }
+});
+
+test('rıza ve İYS (ACC-06): kayıt ekle-yalnız, yalnız pazarlama satırının İYS durumu ileri gider; aktarım sırası; hesabı silinen konu aktarılmaz; pazarlama izni güncel rızadan', async () => {
+  const a = await newUser('iys-a');
+  const b = await newUser('iys-b');
+  const add = async (user: string, purpose: string, action: string, iys: string | null): Promise<string> =>
+    (
+      await query<{ id: string }>(
+        apiUrl,
+        `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+         VALUES ('user', '${user}', '${purpose}', '${action}', '${purpose === 'marketing_email' ? 'pazarlama' : 'cerez'}', 'test', 'web', ${iys === null ? 'NULL' : `'${iys}'`})
+         RETURNING id`,
+      )
+    )[0]?.id ?? '';
+  const email = async (user: string) => (await query<{ e: string }>(migratorUrl, `SELECT email_normalized AS e FROM identity.app_user WHERE id = '${user}'`))[0]?.e ?? '';
+  const allowed = async (user: string) =>
+    (await query<{ ok: boolean }>(workerUrl, `SELECT identity.marketing_email_allowed('${await email(user)}') AS ok`))[0]?.ok;
+  const due = async () =>
+    (await query<{ consent_id: string; email: string; granted: boolean }>(workerUrl, 'SELECT * FROM identity.due_iys_consents(500)')).filter((r) =>
+      [aIds, bIds].flat().includes(r.consent_id),
+    );
+  const aIds: string[] = [];
+  const bIds: string[] = [];
+  try {
+    // Pazarlama satırı İYS durumu olmadan yazılamaz; worker tabloyu okuyamaz, api fonksiyonları çağıramaz.
+    await assert.rejects(add(a, 'marketing_email', 'granted', null), /consent_record_iys_ck/);
+    await assert.rejects(query(workerUrl, 'SELECT * FROM identity.consent_record'), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT * FROM identity.due_iys_consents(1)'), /permission denied/);
+    await assert.rejects(query(apiUrl, "SELECT identity.marketing_email_allowed('x')"), /permission denied/);
+    await assert.rejects(query(apiUrl, "SELECT identity.mark_iys_consents('{}', 'synced')"), /permission denied/);
+
+    // Rıza yoksa pazarlama yok; onay → var; geri alma → anında yok; askıdaki hesap → yok.
+    assert.equal(await allowed(a), false);
+    aIds.push(await add(a, 'marketing_email', 'granted', 'pending'));
+    assert.equal(await allowed(a), true);
+    aIds.push(await add(a, 'marketing_email', 'withdrawn', 'pending'));
+    assert.equal(await allowed(a), false);
+    bIds.push(await add(b, 'marketing_email', 'granted', 'pending'));
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'suspended' WHERE id = '${b}'`);
+    assert.equal(await allowed(b), false);
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'active' WHERE id = '${b}'`);
+    assert.equal(await allowed(b), true);
+    assert.equal((await query<{ ok: boolean }>(workerUrl, "SELECT identity.marketing_email_allowed('yok@example.test') AS ok"))[0]?.ok, false);
+
+    // Aktarım sırası: eskiden yeniye, adres ve yön (onay/ret) ile.
+    assert.deepEqual(
+      (await due()).map((r) => [r.consent_id, r.email === '' ? null : r.granted]),
+      [[aIds[0], true], [aIds[1], false], [bIds[0], true]],
+    );
+    // Sonuç: synced zamanla, failed yeniden denenir; synced satır bir daha değişmez.
+    assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${aIds[0]}', '${aIds[1]}']::uuid[], 'synced') AS n`), [{ n: 2 }]);
+    assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${bIds[0]}']::uuid[], 'failed') AS n`), [{ n: 1 }]);
+    assert.deepEqual((await due()).map((r) => r.consent_id), [bIds[0]]);
+    assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${aIds[0]}']::uuid[], 'failed') AS n`), [{ n: 0 }]);
+    await assert.rejects(query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${bIds[0]}']::uuid[], 'pending')`), /unknown iys status/);
+    assert.deepEqual(
+      await query(migratorUrl, `SELECT iys_status, iys_synced_at IS NOT NULL AS at FROM identity.consent_record WHERE id IN ('${aIds[0]}', '${bIds[0]}') ORDER BY created_at, id`),
+      [{ iys_status: 'synced', at: true }, { iys_status: 'failed', at: false }],
+    );
+
+    // Ekle-yalnız: sahip de satırı değiştiremez; synced geri alınamaz; aydınlatma ve analitik satırında İYS yok.
+    await assert.rejects(query(migratorUrl, `UPDATE identity.consent_record SET action = 'granted' WHERE id = '${aIds[1]}'`), /ekle-yalnız/);
+    await assert.rejects(query(migratorUrl, `UPDATE identity.consent_record SET iys_status = 'pending', iys_synced_at = NULL WHERE id = '${aIds[0]}'`), /yalnız ileri/);
+    await assert.rejects(query(migratorUrl, `DELETE FROM identity.consent_record WHERE id = '${aIds[0]}'`), /ekle-yalnız/);
+    const cookie = await add(a, 'analytics_cookies', 'granted', null);
+    await assert.rejects(query(migratorUrl, `UPDATE identity.consent_record SET iys_status = 'synced', iys_synced_at = now() WHERE id = '${cookie}'`), /yalnız ileri/);
+
+    // Hesabı silinen konunun bekleyen satırı aktarılmaz: not_applicable.
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${b}'`);
+    assert.deepEqual(await due(), []);
+    assert.deepEqual(await query(migratorUrl, `SELECT iys_status FROM identity.consent_record WHERE id = '${bIds[0]}'`), [{ iys_status: 'not_applicable' }]);
+  } finally {
+    // Rıza satırları silinemez (ekle-yalnız); test kullanıcıları silinir, satırlar not_applicable kalır.
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`);
   }
 });
 
