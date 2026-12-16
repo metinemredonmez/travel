@@ -640,6 +640,20 @@ const APP_API_PRIVILEGES = [
   'ledger.expense_revision(before):INSERT',
   'ledger.expense_revision(after):INSERT',
   'ledger.transfer:SELECT',
+  'ledger.payout_info:SELECT',
+  'ledger.payout_info:DELETE',
+  'ledger.payout_info(user_id):INSERT',
+  'ledger.payout_info(iban_ciphertext):INSERT',
+  'ledger.payout_info(wrapped_dek):INSERT',
+  'ledger.payout_info(kek_key_id):INSERT',
+  'ledger.payout_info(key_version):INSERT',
+  'ledger.payout_info(iban_last4):INSERT',
+  'ledger.payout_info(iban_ciphertext):UPDATE',
+  'ledger.payout_info(wrapped_dek):UPDATE',
+  'ledger.payout_info(kek_key_id):UPDATE',
+  'ledger.payout_info(key_version):UPDATE',
+  'ledger.payout_info(iban_last4):UPDATE',
+  'ledger.payout_info(version):UPDATE',
   'ledger.transfer(id):INSERT',
   'ledger.transfer(trip_id):INSERT',
   'ledger.transfer(from_member_id):INSERT',
@@ -1732,6 +1746,8 @@ test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız oku
   }
 
   assert.deepEqual(await query(apiUrl, 'SELECT key, enabled, version FROM platform.feature_flag ORDER BY key'), [
+    // LED-04: IBAN paylaşımı S-04 hukuk görüşüne kadar kapalı.
+    { key: 'ledger.payout_info.enabled', enabled: false, version: 1 },
     { key: 'radar.anonymous.enabled', enabled: true, version: 1 },
     { key: 'trips.guest_upgrade_bypasses_invite', enabled: true, version: 1 },
   ]);
@@ -3335,6 +3351,68 @@ test('transfer (LED-03): borçlu açar; onay ve itiraz alacaklıda, geri alma ve
     assert.equal(creator?.created_by_member_id, t.member);
   } finally {
     await query(migratorUrl, `DELETE FROM ledger.transfer WHERE trip_id = '${t.trip}'`);
+  }
+});
+
+test('IBAN (LED-04): yalnız sahibi yazar ve siler; okuma kendisi ve aynı plandaki üyeler; şifreli metin boyu; bayrak kapalı başlar; oturumun doğrulama anı', async () => {
+  const a = await newUser('iban-a');
+  const b = await newUser('iban-b');
+  const outsider = await newUser('iban-c');
+  const t = await ownerTrip(a, 'planning');
+  const [mm] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const [g] = await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, display_name, role) VALUES (uuidv7(), '${t.trip}', 'Mert', 'guest') RETURNING id`);
+  const row = (user: string, extra = '') =>
+    `INSERT INTO ledger.payout_info (user_id, iban_ciphertext, wrapped_dek, kek_key_id, key_version, iban_last4${extra ? ', version' : ''})
+     VALUES ('${user}', decode(repeat('ab', 54), 'hex'), decode(repeat('cd', 60), 'hex'), 'app-hkdf', 1, '1326'${extra})`;
+  const as = <T extends pg.QueryResultRow>(user: string, sqlText: string) => asTripUser(user, null, (c) => c.query<T>(sqlText));
+  try {
+    // Bayrak kapalı başlar (S-04).
+    assert.deepEqual(await query(migratorUrl, "SELECT enabled FROM platform.feature_flag WHERE key = 'ledger.payout_info.enabled'"), [{ enabled: false }]);
+    // Kısıtlar: şifreli metin ve sarılmış anahtar boyu, son 4 hane biçimi, ilk sürüm.
+    for (const [sqlText, constraint] of [
+      [row(a).replace("repeat('ab', 54)", "repeat('ab', 26)"), 'payout_info_ciphertext_ck'],
+      [row(a).replace("repeat('cd', 60)", "repeat('cd', 32)"), 'payout_info_dek_ck'],
+      [row(a).replace("'1326'", "'13 6'"), 'payout_info_last4_ck'],
+      [row(a, ', 2'), 'payout_info_insert_ck'],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, sqlText), violates(constraint), constraint);
+    }
+    // Yalnız sahibi ekler; başkası adına ekleme yok.
+    await assert.rejects(as(b, row(a)), /row-level security/);
+    await as(a, row(a));
+    await as(b, row(b));
+    await as(outsider, row(outsider));
+    // Okuma: kendisi ve aynı plandaki etkin üyeler (misafir dahil); plan dışı görmez.
+    const seen = async (kind: 'user' | 'guest', id: string) =>
+      (await asTripActor(kind, id, (c) => c.query<{ user_id: string }>('SELECT user_id FROM ledger.payout_info ORDER BY user_id'))).rows.map((r) => r.user_id);
+    assert.deepEqual(await seen('user', b), [a, b].sort());
+    assert.deepEqual(await seen('guest', g?.id ?? ''), [a, b].sort());
+    assert.deepEqual(await seen('user', outsider), [outsider]);
+    // Yazma ve silme yalnız sahibine; sürüm birer; sahip değişmez.
+    assert.equal((await as(b, `UPDATE ledger.payout_info SET iban_last4 = '0000', version = version + 1 WHERE user_id = '${a}'`)).rowCount, 0);
+    assert.equal((await as(b, `DELETE FROM ledger.payout_info WHERE user_id = '${a}'`)).rowCount, 0);
+    await assert.rejects(as(a, `UPDATE ledger.payout_info SET iban_last4 = '0000', version = version + 2 WHERE user_id = '${a}'`), violates('payout_info_version_step_ck'));
+    await as(a, `UPDATE ledger.payout_info SET iban_last4 = '0000', version = version + 1 WHERE user_id = '${a}'`);
+    await assert.rejects(as(a, `UPDATE ledger.payout_info SET user_id = '${b}', version = version + 1 WHERE user_id = '${a}'`), /permission denied/);
+    assert.equal((await as(a, `DELETE FROM ledger.payout_info WHERE user_id = '${a}'`)).rowCount, 1);
+    // Üye plandan çıkınca IBAN'ı diğer üyelere görünmez.
+    await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'removed', version = version + 1 WHERE id = '${mm?.id}'`);
+    assert.deepEqual(await seen('guest', g?.id ?? ''), []);
+
+    // Oturumun doğrulama anı açılış anından sonra olamaz (yalnız geriye, döndürmede taşınır).
+    await assert.rejects(
+      query(
+        migratorUrl,
+        `INSERT INTO identity.session (token_hash, kind, user_id, idle_expires_at, absolute_expires_at, authenticated_at)
+         VALUES (sha256(gen_random_uuid()::text::bytea), 'user', '${a}', now() + interval '7 days', now() + interval '30 days', now() + interval '2 hours')`,
+      ),
+      violates('session_authenticated_ck'),
+    );
+  } finally {
+    await query(migratorUrl, `DELETE FROM ledger.payout_info WHERE user_id IN ('${a}', '${b}', '${outsider}')`);
   }
 });
 

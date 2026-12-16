@@ -32,6 +32,8 @@ const API_ENV = {
   EMAIL_SECRET_KEK: 'k'.repeat(32),
   EMAIL_SECRET_KEK_VERSION: '1',
   EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+  PAYOUT_KEK: 'i'.repeat(32),
+  PAYOUT_KEK_VERSION: '1',
 };
 
 const KADIKOY = { lat: 40.99, lon: 29.03 };
@@ -75,6 +77,8 @@ test('yapılandırma: varsayılan kapalı; local/ci yalnız loopback; staging/pr
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+    PAYOUT_KEK: 'i'.repeat(32),
+    PAYOUT_KEK_VERSION: '1',
   };
   assert.equal(loadWorkerConfig({ ...worker, ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'http://127.0.0.1:8002' }).routing.provider, 'valhalla');
   assert.throws(() => loadWorkerConfig({ ...worker, ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'https://x.example' }), /yalnız yerel/);

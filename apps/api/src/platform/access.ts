@@ -120,3 +120,12 @@ export class AccessGuard implements CanActivate {
     throw new ProblemException(Problems.csrfFailed());
   }
 }
+
+/** Hassas işlem için en çok bu kadar önce kimlik doğrulanmış olmalı (43-api §3). */
+export const REAUTH_WINDOW_MS = 10 * 60_000;
+
+/** Kullanıcı oturumu son 10 dakikada kodla doğrulanmadıysa 401 `reauth-required` (AUT-05). */
+export function requireRecentAuth(principal: Principal, now = Date.now()): void {
+  if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+  if (now - principal.authenticatedAt.getTime() > REAUTH_WINDOW_MS) throw new ProblemException(Problems.reauthRequired());
+}

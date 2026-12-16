@@ -2532,6 +2532,13 @@ Geçişler (PRD Ek A.2, LED-03): `marked_sent → confirmed | disputed | cancell
 | `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
 
 - Düz IBAN hiçbir tabloda, logda, olayda ya da idempotency yanıtında yer almaz (LED-04 AC5, LOG-02).
+- **Uygulandı (LED-04, 16.12.2026): migration `0034_payout_info.sql`.** Tanımdan sapmalar:
+  - `iban_nonce` yok: zarf biçimi iv'yi şifreli metnin başında taşır (iv 12 | etiket 16 | metin; `platform/envelope.ts`). Boylar kısıtla sabit: şifreli metin 54, sarılmış anahtar 60 bayt.
+  - `kek_key_id = 'app-hkdf'`: KMS seçilene kadar KEK uygulamada `PAYOUT_KEK`ten türetilir. İlişkili veri `ledger.payout_info|<user_id>`.
+  - `iban_last4` `^[0-9A-Z]{4}$`.
+  - RLS: okuma kendi satırı ve aktörün planlarında etkin üye olan kullanıcıların satırı; ekleme, güncelleme ve silme yalnız sahibine. `app_api` silebilir (AC3 kesin silme).
+  - `identity.session.authenticated_at` eklendi (43-api §3 yeniden doğrulama): kod ile girişte yenilenir, döndürmede taşınır; `authenticated_at <= created_at + 1 dakika`.
+  - Bayrak `ledger.payout_info.enabled` (kapalı) tohumlandı.
 
 ##### Defter görünümü
 

@@ -91,6 +91,8 @@ export interface Database {
     revoked_at: Date | null;
     revoke_reason: string | null;
     user_agent_family: string | null;
+    /** Son kimlik doğrulama anı (43-api §3 yeniden doğrulama; migration 0034). */
+    authenticated_at: ColumnType<Date, Date | RawBuilder<Date> | undefined, never>;
   };
   /** Satır düzeyi güvenlikli (41 §5.2): yalnız withActor içinde sorgulanır. */
   'identity.saved_origin': {
@@ -849,6 +851,18 @@ export interface Database {
     before: string | null;
     after: string | null;
     created_at: ColumnType<Date, never, never>;
+  };
+  /** IBAN (LED-04; migration 0034). Düz IBAN yok; zarf şifreli metin ve son 4 hane. */
+  'ledger.payout_info': {
+    user_id: ColumnType<string, string, never>;
+    iban_ciphertext: Buffer;
+    wrapped_dek: Buffer;
+    kek_key_id: string;
+    key_version: number;
+    iban_last4: string;
+    created_at: ColumnType<Date, never, never>;
+    updated_at: ColumnType<Date, never, never>;
+    version: ColumnType<number, never, number | RawBuilder<number>>;
   };
   /** "Gönderdim / Aldım / Almadım" (LED-03; migration 0033). Zamanlar ve sayaç veritabanında kurulur. */
   'ledger.transfer': {

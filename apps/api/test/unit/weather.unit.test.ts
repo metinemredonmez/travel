@@ -29,6 +29,8 @@ const API_ENV = {
   EMAIL_SECRET_KEK: 'k'.repeat(32),
   EMAIL_SECRET_KEK_VERSION: '1',
   EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+  PAYOUT_KEK: 'i'.repeat(32),
+  PAYOUT_KEK_VERSION: '1',
 };
 
 test('yapılandırma: ücretsiz host yalnız yerelde ve anahtarsız; CI yalnız yerel adres; üretim ticari host ve anahtar', () => {
@@ -97,6 +99,8 @@ test('yapılandırma: ücretsiz host yalnız yerelde ve anahtarsız; CI yalnız 
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+    PAYOUT_KEK: 'i'.repeat(32),
+    PAYOUT_KEK_VERSION: '1',
   };
   assert.equal(loadWorkerConfig(workerEnv).weather.provider, 'disabled');
   assert.throws(() => loadWorkerConfig({ ...workerEnv, WEATHER_PROVIDER: 'open_meteo', OPEN_METEO_BASE_URL: 'http://10.0.0.5' }), /Geçersiz/);

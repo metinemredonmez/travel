@@ -21,6 +21,8 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.EMAIL_SECRET_KEK = 'test-only-email-secret-kek-0123456789ab';
   process.env.EMAIL_SECRET_KEK_VERSION = '1';
   process.env.EMAIL_ADDRESS_HMAC_KEY = 'test-only-email-address-hmac-0123456789';
+  process.env.PAYOUT_KEK = 'test-only-payout-kek-0123456789abcdef01';
+  process.env.PAYOUT_KEK_VERSION = '1';
   process.env.DATABASE_URL_WORKER =
     overrides.DATABASE_URL_WORKER ?? process.env.DATABASE_URL_WORKER_TEST ?? 'postgres://app_worker@127.0.0.1:1/unused';
   // worker testleri saniyeler içinde bitsin: röle sık döner, yeniden deneme beklemesi kısa.

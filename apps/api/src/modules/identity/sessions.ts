@@ -75,7 +75,7 @@ export class Sessions implements PrincipalResolver {
     const row = await this.db
       .selectFrom('identity.session as s')
       .innerJoin('identity.app_user as u', 'u.id', 's.user_id')
-      .select(['s.id', 's.user_id', 's.last_seen_at'])
+      .select(['s.id', 's.user_id', 's.last_seen_at', 's.authenticated_at'])
       .where('s.token_hash', '=', sessionTokenHash(token))
       .where('s.kind', '=', 'user')
       .where('s.revoked_at', 'is', null)
@@ -95,11 +95,25 @@ export class Sessions implements PrincipalResolver {
         .where('id', '=', row.id)
         .execute();
     }
-    return { kind: 'user', userId: row.user_id, sessionId: row.id };
+    return { kind: 'user', userId: row.user_id, sessionId: row.id, authenticatedAt: row.authenticated_at };
   }
 
-  /** Yeni oturum açar; varsa önceki oturum aynı transaction'da `rotated` olarak iptal edilir (SES-02). */
-  async issue(trx: Transaction<Database>, userId: string, previousSessionId: string | undefined): Promise<IssuedSession> {
+  /**
+   * Yeni oturum açar; varsa önceki oturum aynı transaction'da `rotated` olarak iptal edilir (SES-02).
+   * `authenticated`: bu istekte kimlik doğrulandı (kod ile giriş); doğrulama anı şimdi. Değilse (ör. misafir
+   * üyeliğini bağlarken döndürme) önceki oturumun doğrulama anı taşınır: döndürme yeniden doğrulama sayılmaz.
+   */
+  async issue(
+    trx: Transaction<Database>,
+    userId: string,
+    previousSessionId: string | undefined,
+    opts: { authenticated?: boolean } = {},
+  ): Promise<IssuedSession> {
+    let authenticatedAt: Date | undefined;
+    if (!opts.authenticated && previousSessionId !== undefined) {
+      const prev = await trx.selectFrom('identity.session').select('authenticated_at').where('id', '=', previousSessionId).executeTakeFirst();
+      authenticatedAt = prev?.authenticated_at;
+    }
     if (previousSessionId !== undefined) {
       await trx
         .updateTable('identity.session')
@@ -123,6 +137,7 @@ export class Sessions implements PrincipalResolver {
         revoked_at: null,
         revoke_reason: null,
         user_agent_family: null,
+        ...(authenticatedAt === undefined ? {} : { authenticated_at: authenticatedAt }),
       })
       .returning(['id', 'created_at', 'idle_expires_at', 'absolute_expires_at'])
       .executeTakeFirstOrThrow();

@@ -7,17 +7,19 @@
 //   "Ayrılan üye" adıyla görünür (PRD GRP-14 AC3); borç hesabı bozulmaz.
 // - Öneri settle.ts'te (açgözlü eşleştirme, en çok N−1 transfer, kuruş hassasiyeti); yalnız kalan borç için. Açık
 //   (`marked_sent`, `disputed`) transfer öneriyi değiştirmez. Saklanmaz; her okumada hesaplanır.
-// - `transfers`: iptal edilmemiş ve geçersizleştirilmemiş transferler, yeni önce. IBAN paylaşımı (LED-04) sonraki
-//   dilimde: `payoutInfoAvailable` false.
+// - `transfers`: iptal edilmemiş ve geçersizleştirilmemiş transferler, yeni önce.
+// - `payoutInfoAvailable` (LED-04): yalnız isteyenin borçlu olduğu öneride ve alacaklı IBAN paylaştıysa; IBAN
+//   bayrağı kapalıyken false. `owes` aynı kuralla IBAN ucunun erişim koşulunu verir.
 // - Dil (AC3, İL-03): "Borç durumu", "Hesaplaşma"; "bakiye", "cüzdan", "öde" yok. Platform para tutmaz ve aktarmaz.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
 import type { Principal } from '../../platform/access.js';
 import type { Db } from '../../platform/database.js';
+import { FeatureFlags } from '../../platform/feature-flags.js';
 import { DATABASE } from '../../platform/tokens.js';
-import { checkGate, gateProblem, inTrip } from '../trips/index.js';
-import { suggestTransfers } from './settle.js';
+import { checkGate, gateProblem, inTrip, type Trx } from '../trips/index.js';
+import { type Suggestion, suggestTransfers } from './settle.js';
 import { transferView } from './transfers.js';
 
 type Settlement = Schemas['Settlement'];
@@ -37,13 +39,76 @@ interface BalanceRow {
 
 @Injectable()
 export class Settlements {
-  constructor(@Inject(DATABASE) private readonly db: Db) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    private readonly flags: FeatureFlags,
+  ) {}
 
   /** getSettlement: her durumda okunur; misafir dahil her etkin üye. */
   async get(principal: Principal, tripId: string): Promise<Settlement> {
+    const payoutEnabled = await this.flags.enabled('ledger.payout_info.enabled');
     return inTrip(this.db, principal, tripId, false, async (trx, { trip, me }) => {
       const gate = checkGate('getSettlement', me.role, trip.status);
       if (!gate.ok) throw gateProblem(gate);
+      const { balances, suggestions } = await this.compute(trx, tripId);
+      const transfers = await trx
+        .selectFrom('ledger.transfer')
+        .select(['id', 'from_member_id', 'to_member_id', 'amount_kurus', 'status', 'note', 'created_at', 'updated_at', 'version'])
+        .where('trip_id', '=', tripId)
+        .where('status', '<>', 'cancelled')
+        .where('voided_at', 'is', null)
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .execute();
+      // IBAN (LED-04): yalnız isteyen borçluysa ve alacaklı IBAN paylaştıysa; bayrak kapalıyken hep false.
+      const mine = suggestions.filter((x) => x.fromMemberId === me.memberId).map((x) => x.toMemberId);
+      const withPayout = payoutEnabled ? await this.membersWithPayout(trx, tripId, mine) : new Set<string>();
+      return {
+        currency: 'TRY',
+        balances,
+        suggestedTransfers: suggestions.map((x) => ({
+          ...x,
+          payoutInfoAvailable: x.fromMemberId === me.memberId && withPayout.has(x.toMemberId),
+        })),
+        transfers: transfers.map(transferView),
+        computedAt: new Date().toISOString(),
+        notice: SETTLEMENT_NOTICE,
+      };
+    });
+  }
+
+  /**
+   * `from`, `to`ya borçlu mu (LED-04 AC2): hesaplaşma önerisinde `from → to` transferi ya da `from`dan `to`ya açık
+   * ("Gönderdim", "Almadım") transfer varsa. Aynı transaction'da, aktör bağlamıyla okunur.
+   */
+  async owes(trx: Trx, tripId: string, from: string, to: string): Promise<boolean> {
+    const open = await trx
+      .selectFrom('ledger.transfer')
+      .select('id')
+      .where('trip_id', '=', tripId)
+      .where('from_member_id', '=', from)
+      .where('to_member_id', '=', to)
+      .where('status', 'in', ['marked_sent', 'disputed'])
+      .executeTakeFirst();
+    if (open) return true;
+    const { suggestions } = await this.compute(trx, tripId);
+    return suggestions.some((x) => x.fromMemberId === from && x.toMemberId === to);
+  }
+
+  private async membersWithPayout(trx: Trx, tripId: string, memberIds: string[]): Promise<Set<string>> {
+    if (memberIds.length === 0) return new Set();
+    const rows = await trx
+      .selectFrom('trips.trip_member as m')
+      .innerJoin('ledger.payout_info as p', 'p.user_id', 'm.user_id')
+      .select('m.id')
+      .where('m.trip_id', '=', tripId)
+      .where('m.removed_at', 'is', null)
+      .where('m.id', 'in', memberIds)
+      .execute();
+    return new Set(rows.map((r) => r.id));
+  }
+
+  private async compute(trx: Trx, tripId: string): Promise<{ balances: Settlement['balances']; suggestions: Suggestion[] }> {
       const { rows } = await sql<BalanceRow>`
         WITH paid AS (
           SELECT e.payer_member_id AS member_id, sum(e.amount_kurus) AS kurus
@@ -97,24 +162,6 @@ export class Settlements {
         })
         // Alacaklılar önce, sonra borçlular; eşitlikte üye kimliği (deterministik).
         .sort((a, b) => b.netKurus - a.netKurus || (a.memberId < b.memberId ? -1 : a.memberId > b.memberId ? 1 : 0));
-      const suggestions = suggestTransfers(balances);
-      const transfers = await trx
-        .selectFrom('ledger.transfer')
-        .select(['id', 'from_member_id', 'to_member_id', 'amount_kurus', 'status', 'note', 'created_at', 'updated_at', 'version'])
-        .where('trip_id', '=', tripId)
-        .where('status', '<>', 'cancelled')
-        .where('voided_at', 'is', null)
-        .orderBy('created_at', 'desc')
-        .orderBy('id', 'desc')
-        .execute();
-      return {
-        currency: 'TRY',
-        balances,
-        suggestedTransfers: suggestions.map((s) => ({ ...s, payoutInfoAvailable: false })),
-        transfers: transfers.map(transferView),
-        computedAt: new Date().toISOString(),
-        notice: SETTLEMENT_NOTICE,
-      };
-    });
+      return { balances, suggestions: suggestTransfers(balances) };
   }
 }

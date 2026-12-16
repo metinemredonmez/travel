@@ -145,6 +145,13 @@ export const Problems = {
     title: 'Birden çok kimlik bilgisi',
     detail: 'Çerez ve Authorization başlığı birlikte gönderilemez.',
   }),
+  /** 401: hassas işlem son 10 dakikada kimlik doğrulaması ister (43-api §3; AUT-05). */
+  reauthRequired: (): ProblemInit => ({
+    status: 401,
+    code: 'reauth-required',
+    title: 'Yeniden giriş gerekli',
+    detail: 'Bu işlem için son 10 dakika içinde e-posta koduyla giriş yapın.',
+  }),
   unauthenticated: (bearer = false): ProblemInit => ({
     status: 401,
     code: 'unauthenticated',

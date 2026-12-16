@@ -841,7 +841,7 @@ paths:
       operationId: getPayoutInfo
       tags: [Kimlik]
       summary: IBAN bilgimi getir (maskeli)
-      description: "Kendi IBAN'ı yalnız maskeli döner; tam değer kimseye geri okunmaz, sahibine de."
+      description: "Kendi IBAN'ı yalnız maskeli döner; tam değer kimseye geri okunmaz, sahibine de. IBAN kaydedilmemişse ya da özellik kapalıysa (`ledger.payout_info.enabled`, S-04 hukuk görüşüne kadar kapalı) 404."
       responses:
         "200":
           description: Maskeli IBAN.
@@ -871,6 +871,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -888,7 +890,7 @@ paths:
       operationId: putPayoutInfo
       tags: [Kimlik]
       summary: IBAN'ımı kaydet
-      description: "TR IBAN biçimi ve mod-97 ile doğrulanır; uygulama düzeyinde şifrelenir (KEY-02). Değer loglara, analitiğe ve LLM'e gitmez (LED-04 AC5, LOG-02). Son 10 dakikada kimlik doğrulanmamışsa 401 `reauth-required`."
+      description: "TR IBAN biçimi (şema) ve mod-97 kontrol basamağıyla doğrulanır (geçersizse 422 `/iban` `invariant`); uygulama düzeyinde zarf şifrelemeyle saklanır (KEY-02). Varsa öncekinin yerine geçer. Değer loglara, olaylara, analitiğe ve LLM'e gitmez (LED-04 AC5, LOG-02). Son 10 dakikada e-posta koduyla giriş yapılmamışsa 401 `reauth-required` (oturum döndürme yeniden doğrulama sayılmaz). Özellik kapalıysa 404."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -931,6 +933,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "403":
           $ref: "#/components/responses/Forbidden"
         "413":
@@ -957,7 +961,7 @@ paths:
       operationId: deletePayoutInfo
       tags: [Kimlik]
       summary: IBAN'ımı sil
-      description: Silme anında tüm planlarda görünmez olur (LED-04 AC3).
+      description: "Kesin silme; anında tüm planlarda görünmez olur (LED-04 AC3). Kayıt yoksa da 204. Özellik kapalıysa 404."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       responses:
@@ -976,6 +980,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "403":
           $ref: "#/components/responses/Forbidden"
         "429":
@@ -8469,7 +8475,7 @@ paths:
       operationId: getMemberPayoutInfo
       tags: [Defter]
       summary: Alacaklının IBAN'ı (kopyalamak için)
-      description: "Yalnız isteyen, hedef üyeye borçluysa (önerilen ya da işaretli/itirazlı transfer) ve hedef IBAN paylaştıysa döner; aksi 404 (AZ-04). Her erişim güvenlik olayı olarak kaydedilir; yanıt önbelleğe alınmaz. Ödeme başlatan derin bağlantı yok (LED-04 AC2, AC4)."
+      description: "Yalnız isteyen, hedef üyeye borçluysa (hesaplaşma önerisinde ondan hedefe transfer ya da `marked_sent`/`disputed` transfer) ve hedef kayıtlı kullanıcı olarak IBAN paylaştıysa döner; aksi, kendisi, plandan ayrılmış üye ya da özellik kapalıysa aynı 404 (AZ-04). Her deneme (izin ve ret) güvenlik olayı olarak kaydedilir; olayda IBAN yok. Yanıt önbelleğe alınmaz. Ödeme başlatan derin bağlantı yok, yalnız kopyalama (LED-04 AC2, AC4)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/MemberId"
@@ -14290,7 +14296,7 @@ components:
           $ref: "#/components/schemas/Kurus"
         payoutInfoAvailable:
           type: boolean
-          description: Alacaklı IBAN paylaştıysa ve isteyen borçluysa true.
+          description: "Alacaklı IBAN paylaştıysa ve isteyen bu önerinin borçlusuysa true; IBAN özelliği kapalıyken (`ledger.payout_info.enabled`) her zaman false (LED-04)."
     Transfer:
       type: object
       required: [id, fromMemberId, toMemberId, amountKurus, status, createdAt, updatedAt, version]

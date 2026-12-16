@@ -5,7 +5,7 @@
  */
 export type Principal =
   | { kind: 'anonymous' }
-  | { kind: 'user'; userId: string; sessionId: string }
+  | { kind: 'user'; userId: string; sessionId: string; authenticatedAt: Date }
   | { kind: 'guest'; memberId: string; tripId: string; sessionId: string };
 
 export const ANONYMOUS: Principal = Object.freeze({ kind: 'anonymous' });

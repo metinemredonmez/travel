@@ -36,8 +36,13 @@ test('yapılandırma eksikse başlangıç reddedilir (fail-closed)', () => {
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+    PAYOUT_KEK: 'i'.repeat(32),
+    PAYOUT_KEK_VERSION: '1',
   };
   assert.throws(() => loadConfig({ ...full, CSRF_KEY: undefined }), /CSRF_KEY/);
+  assert.throws(() => loadConfig({ ...full, PAYOUT_KEK: undefined }), /PAYOUT_KEK/);
+  assert.throws(() => loadConfig({ ...full, PAYOUT_KEK: 'k'.repeat(32) }), /PAYOUT_KEK ve EMAIL_SECRET_KEK aynı olamaz/);
+  assert.throws(() => loadConfig({ ...full, PAYOUT_KEK_VERSION: '0' }), /PAYOUT_KEK_VERSION/);
   assert.throws(() => loadConfig({ ...full, APP_PUBLIC_ORIGIN: undefined }), /APP_PUBLIC_ORIGIN/);
   assert.throws(() => loadConfig({ ...full, APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000/j' }), /yol ya da sorgu/);
   assert.throws(() => loadConfig({ ...full, CURSOR_KEY: undefined }), /CURSOR_KEY/);
@@ -68,6 +73,8 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
     EMAIL_SECRET_KEK: 'k'.repeat(32),
     EMAIL_SECRET_KEK_VERSION: '1',
     EMAIL_ADDRESS_HMAC_KEY: 'h'.repeat(32),
+    PAYOUT_KEK: 'i'.repeat(32),
+    PAYOUT_KEK_VERSION: '1',
     WEATHER_PROVIDER: 'disabled',
     ROUTING_PROVIDER: 'disabled',
   };

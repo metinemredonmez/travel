@@ -1516,6 +1516,38 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, LED-04, AC1–AC5):** IBAN paylaşımı uygulandı: `getPayoutInfo`, `putPayoutInfo`, `deletePayoutInfo`, `getMemberPayoutInfo`; hesaplaşmada `payoutInfoAvailable`. Kod: `apps/api/src/modules/ledger/payouts.ts`, `payouts.controller.ts`; `settlement.ts` (`owes`, IBAN varlığı). Hassas işlem için yeniden doğrulama: `identity.session.authenticated_at` (kod ile girişte yenilenir, oturum döndürmede taşınır), `Principal.authenticatedAt`, `platform/access.ts` `requireRecentAuth` (10 dakika; 401 `reauth-required`). Veritabanı: migration `0034_payout_info.sql`. Yeni sır: `PAYOUT_KEK` ve `PAYOUT_KEK_VERSION` (başka sırla aynı olamaz). Bayrak `ledger.payout_info.enabled` kapalı başlar (S-04). Spec'te dört uca 404 ve kurallar eklendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: KEY-01 ve KEY-02 (zarf şifreleme, amaçla ayrılmış KEK, satıra bağlı ilişkili veri), AZ-04 (yalnız borçlu, aynı 404), AZ-02 (satır politikası: kendisi ve aynı plandaki üyeler), LOG-01 (her deneme güvenlik olayı), LOG-02 (IBAN olayda, logda ve yanıtta maskeli), AUT-05 (yeniden doğrulama), INP-01 (biçim ve mod-97).
+
+**Doğrulanmış (testle):**
+
+- Bayrak kapalıyken dört uç 404 ve hesaplaşmada `payoutInfoAvailable` hep false.
+- Kaydetme: mod-97 hatası 422 `/iban` `invariant`; küçük harf, boşluklu, uzun ve TR dışı IBAN ile fazladan alan 422. Misafir ve kimliksiz 401; son 10 dakikada girişi olmayan oturum 401 `reauth-required`. Yanıt ve okuma yalnız maskeli (`TR** **** **** **** **** **13 26`, son 4 hane). Veritabanında düz IBAN yok. Yeniden kaydetme yerine geçer (sürüm artar). Silme 204, sonra 404; kayıt yokken de 204.
+- Gösterme: yalnız alacaklıya borcu olan üye (kayıtlı üye ve misafir) tam IBAN'ı ve 4'lü gruplu hâlini alır. Alacaklının kendisi, borcu olmayanın IBAN'ı, plan dışı kişi ve olmayan üye aynı 404; kimliksiz 401. "Gönderdim" açıkken görülür; alacaklı onaylayıp borç kapanınca 404. Alacaklı IBAN'ı silince anında 404.
+- Her gösterme denemesi güvenlik olayı (izin ya da ret; ret nedeni sabit kod: `not_creditor`, `no_payout_info`, `not_debtor`); olaylarda IBAN yok. Plan dışı istek üyelik kapısında düşer.
+- Hesaplaşmada `payoutInfoAvailable` yalnız isteyenin borçlu olduğu öneride ve alacaklı IBAN paylaştıysa true; alacaklının kendi görünümünde false.
+- mod-97, maske ve biçim; yeniden doğrulama penceresi (10 dakika sınırı); yapılandırma (`PAYOUT_KEK` yok, başka sırla aynı ya da sürüm 0 ise başlamaz).
+- Veritabanı: yalnız sahibi ekler, değiştirir ve siler; okuma kendisi ve aynı plandaki etkin üyeler (misafir dahil), plan dışı göremez; üye plandan çıkınca görünmez. Şifreli metin ve sarılmış anahtar boyu, son 4 hane biçimi, sürüm adımı, sahip değişmez. Bayrak kapalı başlar. Oturumun doğrulama anı açılıştan sonra olamaz.
+- Testler: `apps/api/test/payouts.int.test.ts` (3), `apps/api/test/unit/payout.unit.test.ts` (3), `apps/api/test/unit/platform.unit.test.ts` (yapılandırma), `packages/db/test/migrations.int.test.ts` ("IBAN (LED-04)", yetki envanteri).
+
+**Varsayım (LED-04):**
+
+- KMS seçilene kadar KEK, sır yöneticisindeki `PAYOUT_KEK`ten HKDF ile türetilir (e-posta kutusuyla aynı desen; 41 §13.1). `kek_key_id = app-hkdf`; KMS'e geçişte yeniden sarmalama işi gerekecek.
+- Tek KEK sürümü: sürüm değişince eski satırlar açılmaz (fail-closed); döndürme işi ayrı dilimde.
+- "Borçlu" tanımı: hesaplaşma önerisinde istekten alacaklıya transfer ya da istekten alacaklıya açık transfer. Öneri değişince (yeni harcama) erişim de değişir.
+- Satır politikası okumayı aynı plandaki üyelere açar; "yalnız borçlu" kuralı ve şifre çözme uygulamadadır. Şifreli metin anahtar olmadan işe yaramaz.
+- Yeniden doğrulama penceresi yalnız kod ile giriş anını sayar; misafir üyeliğini bağlarken yapılan oturum döndürme pencereyi yenilemez.
+- Silme kesin silmedir (veri en aza indirme); güvenlik olayında yalnız "silindi" kaydı kalır.
+
+**Öneri (LED-04):**
+
+- Bayrak S-04 hukuk görüşü gelince admin dilimiyle (ADM-09) açılsın; açılmadan önce arayüz metinleri ("öde" yok, yalnız "kopyala") gözden geçirilsin.
+- KEK döndürme ve KMS'e geçiş işi sertleştirme dilimine eklensin (KEY-03).
+
+**Açık soru (LED-04):**
+
+- IBAN gösterimi 6493 sayılı Kanun md. 12(1)(g) "hesap bilgisi hizmeti" ya da md. 28(2) kapsamında değerlendirilir mi? Bayrak bu görüşe kadar kapalı. [HUKUK-UZMAN]
+- Alacaklıya "IBAN'ınız şu üyeye gösterildi" bildirimi gitsin mi? Güvenlik olayı tutuluyor; kullanıcıya bildirim NOT-01'de karar verilecek.
+
 **Uygulama notu (16.12.2026, LED-03, AC1–AC3):** "Gönderdim / Aldım / Almadım" işareti uygulandı: `createTransfer`, `confirmTransfer`, `disputeTransfer`, `cancelTransfer`, `remarkTransferSent`. Borç durumu (`getSettlement`) artık onaylı transferleri net duruma katar ve transfer listesini döner. Kod: `apps/api/src/modules/ledger/transfers.ts`, `transfers.controller.ts`; `settlement.ts` güncellendi. Veritabanı: migration `0033_ledger_transfer.sql` (`ledger.transfer`). Spec'te `MemberBalance.sentKurus` ve `receivedKurus` eklendi, net tanımı ve uç açıklamaları kurallarla eşitlendi, sınır listesine `transfers` ve `transfer_marks` eklendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (taraf koşulu, başka planın transferi 404, satır politikası ve tetikleyicide taraf denetimi), BUS-01 (geçiş tablosu iki yerde), BUS-02 (sürüm, zorunlu Idempotency-Key), API-02 (gönderen gövdeden alınmaz), WEB-01 (not düz metin), RES-01 (20 yeniden işaretleme, 500 transfer), İL-03 (platform para tutmaz ve aktarmaz).
 
 **Doğrulanmış (testle):**

@@ -273,7 +273,7 @@ export class OtpLogin {
           .where('id', '=', user.id)
           .execute();
       }
-      const session = await this.sessions.issue(trx, user.id, previous);
+      const session = await this.sessions.issue(trx, user.id, previous, { authenticated: true });
       return { kind: 'ok', userId: user.id, isNew, session };
     });
 

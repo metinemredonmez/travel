@@ -12,6 +12,8 @@ export const SAFE_DEFAULTS = {
   'radar.anonymous.enabled': false,
   // ACC-03 AC2, ACC-04: misafir hesap açarken beta kodu gerekmez. Okunamazsa beta kodu istenir.
   'trips.guest_upgrade_bypasses_invite': false,
+  // LED-04: IBAN paylaşımı S-04 hukuk görüşü kapanana kadar kapalı. Okunamazsa kapalı.
+  'ledger.payout_info.enabled': false,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

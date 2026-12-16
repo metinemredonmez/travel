@@ -33,6 +33,8 @@ export interface ApiConfig {
   cursorKey: string;
   /** Dış bağlantı yönlendirme token'ının HMAC anahtarı: `/r/{token}` kayıtlı bağlantıya ve yüzeye bağlıdır (EXT-01). */
   redirectKey: string;
+  /** IBAN zarf şifrelemesinin KEK kaynağı (LED-04; KEY-02). KMS seçilene kadar sır yöneticisindeki değerden türetilir. */
+  payoutKeys: PayoutKeys;
   weather: WeatherConfig;
   routing: RoutingConfig;
 }
@@ -64,6 +66,11 @@ export const OPEN_METEO_FREE = 'https://api.open-meteo.com';
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** E-posta kutusunun anahtarları (41 §13.1; KEY-01). api ve worker aynı değerleri alır. */
+export interface PayoutKeys {
+  kek: string;
+  kekVersion: number;
+}
+
 export interface EmailKeys {
   /** Giriş kodunun zarf şifrelemesinde KEK'in türetildiği sır; KMS seçilene kadar sır yöneticisinden. */
   secretKek: string;
@@ -226,6 +233,22 @@ function emailKeys(env: NodeJS.ProcessEnv): EmailKeys {
   return keys;
 }
 
+/** IBAN KEK'i (LED-04): başka hiçbir sırla aynı olamaz (KEY-01). */
+function payoutKeys(env: NodeJS.ProcessEnv): PayoutKeys {
+  const version = Number(required(env, 'PAYOUT_KEK_VERSION'));
+  if (!Number.isInteger(version) || version < 1 || version > 1_000_000) throw new Error('Geçersiz PAYOUT_KEK_VERSION');
+  const kek = distinctFrom(secret(env, 'PAYOUT_KEK'), 'PAYOUT_KEK', env, [
+    'RATE_LIMIT_KEY',
+    'CSRF_KEY',
+    'IDENTITY_PEPPER',
+    'CURSOR_KEY',
+    'REDIRECT_KEY',
+    'EMAIL_SECRET_KEK',
+    'EMAIL_ADDRESS_HMAC_KEY',
+  ]);
+  return { kek, kekVersion: version };
+}
+
 /** Yalnız local/ci'de değiştirilebilen pozitif tamsayı ayarı. */
 function localInt(env: NodeJS.ProcessEnv, key: string, profile: AppProfile, fallback: number | undefined, max: number): number | undefined {
   const raw = env[key];
@@ -288,6 +311,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       'IDENTITY_PEPPER',
       'CURSOR_KEY',
     ]),
+    payoutKeys: payoutKeys(env),
     weather: weather(env, profile),
     routing: routing(env, profile),
   };
