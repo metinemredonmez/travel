@@ -607,6 +607,38 @@ const APP_API_PRIVILEGES = [
   'trips.checklist_item(deleted_at):UPDATE',
   'trips.checklist_item(version):UPDATE',
   'trips.checklist_item:SELECT',
+  // Masraf defteri (LED-01): pay tablosu silinip yeniden yazılır; değişiklik kaydı yalnız eklenir, okunmaz.
+  'schema:ledger:USAGE',
+  'ledger.expense:SELECT',
+  'ledger.expense(id):INSERT',
+  'ledger.expense(trip_id):INSERT',
+  'ledger.expense(payer_member_id):INSERT',
+  'ledger.expense(amount_kurus):INSERT',
+  'ledger.expense(description):INSERT',
+  'ledger.expense(category):INSERT',
+  'ledger.expense(spent_on):INSERT',
+  'ledger.expense(split_type):INSERT',
+  'ledger.expense(created_by_member_id):INSERT',
+  'ledger.expense(payer_member_id):UPDATE',
+  'ledger.expense(amount_kurus):UPDATE',
+  'ledger.expense(description):UPDATE',
+  'ledger.expense(category):UPDATE',
+  'ledger.expense(spent_on):UPDATE',
+  'ledger.expense(split_type):UPDATE',
+  'ledger.expense(updated_by_member_id):UPDATE',
+  'ledger.expense(deleted_at):UPDATE',
+  'ledger.expense(deleted_by_member_id):UPDATE',
+  'ledger.expense(version):UPDATE',
+  'ledger.expense_share:SELECT',
+  'ledger.expense_share:INSERT',
+  'ledger.expense_share:DELETE',
+  'ledger.expense_revision(expense_id):INSERT',
+  'ledger.expense_revision(trip_id):INSERT',
+  'ledger.expense_revision(revision_no):INSERT',
+  'ledger.expense_revision(change_type):INSERT',
+  'ledger.expense_revision(changed_by_member_id):INSERT',
+  'ledger.expense_revision(before):INSERT',
+  'ledger.expense_revision(after):INSERT',
   'trips.v_member_constraint_peer:SELECT',
   'trips.v_member_constraint_self:SELECT',
 ];
@@ -3012,6 +3044,198 @@ test('paylaşım kartı (GRP-12): yalnız kart alanları; davet geçerliliği ö
   }
 });
 
+/** Sahip rolle tek transaction: ertelenmiş kısıtlar commit anında denetlenir. */
+async function ownerTx<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: migratorUrl });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+test('masraf defteri (LED-01): paylar toplamı tutar, her sürümün kaydı; düzenleme ekleyene ve organizatöre; silme kesin; birleştirmede taşıma; en çok 500', async () => {
+  await seed();
+  const a = await newUser('led-a');
+  const b = await newUser('led-b');
+  const outsider = await newUser('led-c');
+  const t = await ownerTrip(a, 'planning');
+  const other = await ownerTrip(outsider, 'planning');
+  const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+  const member = await one(
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const guest = await one(
+    `INSERT INTO trips.trip_member (id, trip_id, display_name, role) VALUES (uuidv7(), '${t.trip}', 'Mert', 'guest') RETURNING id`,
+  );
+  const expense = (payer: string, by: string, amount = 300, split = 'equal') =>
+    `INSERT INTO ledger.expense (trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
+     VALUES ('${t.trip}', '${payer}', ${amount}, 'Market', 'groceries', '2027-05-15', '${split}', '${by}') RETURNING id, version`;
+  const share = (id: string, m: string, amount: number, weight: number | null = null) =>
+    `INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, weight, amount_kurus) VALUES ('${id}', '${t.trip}', '${m}', ${weight ?? 'NULL'}, ${amount})`;
+  const revision = (id: string, no: number, type: string, by: string) =>
+    `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
+     VALUES ('${id}', '${t.trip}', ${no}, '${type}', '${by}',
+             ${type === 'create' ? 'NULL' : "'{}'"}, ${type === 'delete' ? 'NULL' : "'{}'"})`;
+  /** Tam ekleme: harcama, paylar ve kayıt aynı transaction'da. */
+  const add = async (c: pg.Client, payer: string, by: string, shares: [string, number, number | null][], split = 'equal') => {
+    const total = shares.reduce((n, [, v]) => n + v, 0);
+    const id = (await c.query<{ id: string }>(expense(payer, by, total, split))).rows[0]?.id ?? '';
+    for (const [m, v, w] of shares) await c.query(share(id, m, v, w));
+    await c.query(revision(id, 1, 'create', by));
+    return id;
+  };
+  try {
+    // §4.4: paylar toplamı tutara eşit değilse, pay yoksa ya da `weight` bölüşüm tipine uymazsa commit olmaz.
+    await assert.rejects(
+      ownerTx(async (c) => {
+        const id = (await c.query<{ id: string }>(expense(t.member, t.member, 300))).rows[0]?.id ?? '';
+        await c.query(share(id, t.member, 100));
+        await c.query(share(id, member, 100));
+        await c.query(revision(id, 1, 'create', t.member));
+      }),
+      violates('expense_shares_balanced_ck'),
+    );
+    await assert.rejects(
+      ownerTx(async (c) => {
+        const id = (await c.query<{ id: string }>(expense(t.member, t.member, 300))).rows[0]?.id ?? '';
+        await c.query(revision(id, 1, 'create', t.member));
+      }),
+      violates('expense_shares_balanced_ck'),
+    );
+    await assert.rejects(ownerTx((c) => add(c, t.member, t.member, [[t.member, 300, null]], 'shares')), violates('expense_shares_balanced_ck'));
+    await assert.rejects(ownerTx((c) => add(c, t.member, t.member, [[t.member, 300, 2]], 'exact')), violates('expense_shares_balanced_ck'));
+    // AC5: kaydı olmayan ekleme commit olmaz; kayıt sürümle aynı numarayı taşır; ilk kayıt yalnız `create`.
+    await assert.rejects(
+      ownerTx(async (c) => {
+        const id = (await c.query<{ id: string }>(expense(t.member, t.member, 300))).rows[0]?.id ?? '';
+        await c.query(share(id, t.member, 300));
+      }),
+      violates('expense_revision_required_ck'),
+    );
+    await assert.rejects(
+      ownerTx(async (c) => {
+        const id = (await c.query<{ id: string }>(expense(t.member, t.member, 300))).rows[0]?.id ?? '';
+        await c.query(share(id, t.member, 300));
+        await c.query(revision(id, 2, 'update', t.member));
+      }),
+      violates('expense_revision_version_ck'),
+    );
+    // Kısıtlar: tutar, açıklama, kategori, tarih, bölüşüm tipi; başka planın üyesi pay ya da ödeyen olamaz.
+    for (const [sqlText, constraint] of [
+      [expense(t.member, t.member, 0), 'expense_amount_ck'],
+      [expense(t.member, t.member, 100000001), 'expense_amount_ck'],
+      [expense(t.member, t.member).replace("'Market'", "''"), 'expense_description_ck'],
+      [expense(t.member, t.member).replace("'Market'", "E'Mar\\nket'"), 'expense_description_ck'],
+      [expense(t.member, t.member).replace("'groceries'", "'gift'"), 'expense_category_ck'],
+      [expense(t.member, t.member).replace("'2027-05-15'", "'1999-12-31'"), 'expense_spent_on_ck'],
+      [expense(t.member, t.member, 300, 'percent'), 'expense_split_type_ck'],
+      [expense(other.member, t.member), 'expense_payer_fk'],
+    ] as const) {
+      await assert.rejects(ownerTx((c) => c.query(sqlText)), violates(constraint), constraint);
+    }
+    await assert.rejects(ownerTx((c) => add(c, t.member, t.member, [[other.member, 300, null]])), violates('expense_share_member_fk'));
+
+    // Üye ekler ve okur; plana üye olmayan görmez; başkası adına ekleyemez; api değişiklik kaydını okuyamaz.
+    const mine = await asTripUser(b, null, (c) => add(c, t.member, member, [[t.member, 150, null], [member, 150, null]]));
+    await assert.rejects(asTripUser(b, null, (c) => add(c, member, t.member, [[member, 100, null]])), /row-level security/);
+    assert.equal((await asTripUser(outsider, null, (c) => c.query(`SELECT id FROM ledger.expense WHERE id = '${mine}'`))).rowCount, 0);
+    assert.equal((await asTripUser(outsider, null, (c) => c.query(`SELECT 1 FROM ledger.expense_share WHERE expense_id = '${mine}'`))).rowCount, 0);
+    await assert.rejects(asTripUser(b, null, (c) => c.query('SELECT 1 FROM ledger.expense_revision')), /permission denied/);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM ledger.expense WHERE id = '${mine}'`)), /permission denied/);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`UPDATE ledger.expense_share SET amount_kurus = 1 WHERE expense_id = '${mine}'`)), /permission denied/);
+    await assert.rejects(
+      asTripUser(a, null, (c) => c.query(`UPDATE ledger.expense SET created_by_member_id = '${t.member}', version = version + 1 WHERE id = '${mine}'`)),
+      /permission denied/,
+    );
+
+    // Düzenleme: ekleyen ve organizatör; başka üye satırı kilitleyebilir ama yazamaz (hata, sessiz düşme yok).
+    const byOrg = await asTripUser(a, null, (c) => add(c, t.member, t.member, [[t.member, 200, null]]));
+    const edit = (id: string, by: string, version: number) => async (c: pg.Client) => {
+      await c.query(`SELECT id FROM ledger.expense WHERE id = '${id}' FOR UPDATE`);
+      await c.query(`UPDATE ledger.expense SET description = 'Yakıt', updated_by_member_id = '${by}', version = ${version} WHERE id = '${id}'`);
+      await c.query(revision(id, version, 'update', by));
+    };
+    await assert.rejects(asTripUser(b, null, edit(byOrg, member, 2)), /row-level security/);
+    await asTripUser(b, null, edit(mine, member, 2));
+    await asTripUser(a, null, edit(mine, t.member, 3));
+    // Pay değişimi: üye başkasının harcamasının payını silemez ya da ekleyemez.
+    assert.equal((await asTripUser(b, null, (c) => c.query(`DELETE FROM ledger.expense_share WHERE expense_id = '${byOrg}'`))).rowCount, 0);
+    await assert.rejects(asTripUser(b, null, (c) => c.query(share(byOrg, member, 0))), /row-level security/);
+
+    // Sürüm birer; kimlik, para birimi ve ekleyen (birleştirme dışında) değişmez; silme kesin ve sunucu saatinde.
+    await assert.rejects(ownerTx((c) => c.query(`UPDATE ledger.expense SET version = version + 2 WHERE id = '${mine}'`)), violates('expense_version_step_ck'));
+    await assert.rejects(
+      ownerTx((c) => c.query(`UPDATE ledger.expense SET created_by_member_id = '${t.member}', version = version + 1 WHERE id = '${mine}'`)),
+      violates('expense_immutable_ck'),
+    );
+    await asTripUser(b, null, async (c) => {
+      await c.query(`UPDATE ledger.expense SET deleted_at = '2000-01-01', deleted_by_member_id = '${member}', version = 4 WHERE id = '${mine}'`);
+      await c.query(revision(mine, 4, 'delete', member));
+    });
+    const [gone] = await query<{ deleted_at: Date; version: number }>(migratorUrl, `SELECT deleted_at, version FROM ledger.expense WHERE id = '${mine}'`);
+    assert.ok(gone && gone.deleted_at.getFullYear() > 2000 && gone.version === 4, 'silme zamanı sunucudan');
+    await assert.rejects(
+      ownerTx((c) => c.query(`UPDATE ledger.expense SET deleted_at = NULL, deleted_by_member_id = NULL, version = 5 WHERE id = '${mine}'`)),
+      violates('expense_deleted_final_ck'),
+    );
+    const revisions = await query<{ revision_no: number; change_type: string }>(
+      migratorUrl,
+      `SELECT revision_no, change_type FROM ledger.expense_revision WHERE expense_id = '${mine}' ORDER BY revision_no`,
+    );
+    assert.deepEqual(revisions.map((r) => [r.revision_no, r.change_type]), [[1, 'create'], [2, 'update'], [3, 'update'], [4, 'delete']]);
+
+    // Birleştirme (PRD §6.5): misafirin ödediği ve payı olan harcama hedefe geçer; ikisi aynı bölüşümdeyse paylar toplanır.
+    const both = await ownerTx((c) => add(c, guest, guest, [[guest, 101, 1], [t.member, 200, 2]], 'shares'));
+    const solo = await ownerTx((c) => add(c, t.member, t.member, [[guest, 50, null], [member, 50, null]]));
+    await query(migratorUrl, `SELECT trips.apply_member_merge('${t.trip}', '${guest}', '${t.member}', NULL)`);
+    const shares = async (id: string) =>
+      (await query<{ member_id: string; weight: number | null; amount_kurus: string }>(
+        migratorUrl,
+        `SELECT member_id, weight, amount_kurus::text FROM ledger.expense_share WHERE expense_id = '${id}' ORDER BY member_id`,
+      )).map((r) => [r.member_id, r.weight, Number(r.amount_kurus)]);
+    assert.deepEqual(await shares(both), [[t.member, 3, 301]]);
+    assert.deepEqual(await shares(solo), [[t.member, null, 50], [member, null, 50]].sort((x, y) => String(x[0]) < String(y[0]) ? -1 : 1));
+    const [moved] = await query<{ payer_member_id: string; created_by_member_id: string; version: number }>(
+      migratorUrl,
+      `SELECT payer_member_id, created_by_member_id, version FROM ledger.expense WHERE id = '${both}'`,
+    );
+    assert.deepEqual(moved, { payer_member_id: t.member, created_by_member_id: t.member, version: 2 });
+    assert.deepEqual(
+      (await query<{ change_type: string; changed_by_member_id: string }>(
+        migratorUrl,
+        `SELECT change_type, changed_by_member_id FROM ledger.expense_revision WHERE expense_id = '${both}' AND revision_no = 2`,
+      ))[0],
+      { change_type: 'merge', changed_by_member_id: t.member },
+    );
+
+    // Plan başına en çok 500 etkin harcama (RES-01); silinen sayılmaz.
+    const active = Number((await query<{ n: string }>(migratorUrl, `SELECT count(*)::text AS n FROM ledger.expense WHERE trip_id = '${t.trip}' AND deleted_at IS NULL`))[0]?.n);
+    await ownerTx(async (c) => {
+      const ids = await c.query<{ id: string }>(
+        `INSERT INTO ledger.expense (trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
+         SELECT '${t.trip}', '${t.member}', 100, 'Toplu', 'other', '2027-05-15', 'equal', '${t.member}' FROM generate_series(1, ${500 - active}) RETURNING id`,
+      );
+      const list = ids.rows.map((r) => `'${r.id}'`).join(',');
+      await c.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) SELECT id, trip_id, '${t.member}', 100 FROM ledger.expense WHERE id IN (${list})`);
+      await c.query(
+        `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after)
+         SELECT id, trip_id, 1, 'create', '${t.member}', '{}' FROM ledger.expense WHERE id IN (${list})`,
+      );
+    });
+    await assert.rejects(ownerTx((c) => add(c, t.member, t.member, [[t.member, 100, null]])), violates('expense_limit_ck'));
+  } finally {
+    await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id IN ('${t.trip}', '${other.trip}')`);
+  }
+});
+
 test('denetim bariyerleri: plan ve oylama yazması yalnız organizatörde, üye kilitleyebilir (D-03); misafir e-postası okunmaz (D-04)', async () => {
   const a = await newUser('barrier-org');
   const b = await newUser('barrier-mate');
@@ -3074,7 +3298,7 @@ test('denetim bariyerleri: plan ve oylama yazması yalnız organizatörde, üye 
 });
 
 test('fonksiyon yetkileri (D-07): uygulama şemalarında PUBLIC yürütme yok, sahip yetkili her fonksiyonda sabit search_path', async () => {
-  const schemas = "('catalog', 'geo', 'identity', 'media', 'notifications', 'outbound', 'platform', 'radar', 'trips', 'weather')";
+  const schemas = "('catalog', 'geo', 'identity', 'ledger', 'media', 'notifications', 'outbound', 'platform', 'radar', 'trips', 'weather')";
   const open = await query<{ f: string }>(
     migratorUrl,
     `SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

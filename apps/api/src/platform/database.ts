@@ -812,6 +812,44 @@ export interface Database {
     total_max_kurus: ColumnType<string | null, number | null, never>;
     computed_at: ColumnType<Date, never, never>;
   };
+  /** Masraf defteri (LED-01; migration 0032). int8 sütunlar metin döner; `date` metin kalır. */
+  'ledger.expense': {
+    id: string;
+    trip_id: string;
+    payer_member_id: string;
+    amount_kurus: ColumnType<string, number, number>;
+    currency: ColumnType<'TRY', never, never>;
+    description: string;
+    category: ExpenseCategory;
+    spent_on: string;
+    split_type: SplitType;
+    created_by_member_id: ColumnType<string, string, never>;
+    updated_by_member_id: ColumnType<string | null, never, string>;
+    deleted_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    deleted_by_member_id: ColumnType<string | null, never, string>;
+    created_at: ColumnType<Date, never, never>;
+    updated_at: ColumnType<Date, never, never>;
+    version: ColumnType<number, never, number>;
+  };
+  'ledger.expense_share': {
+    expense_id: string;
+    trip_id: string;
+    member_id: string;
+    weight: number | null;
+    amount_kurus: ColumnType<string, number, never>;
+  };
+  /** Ekle-yalnız; api okuyamaz (yalnız INSERT yetkisi). */
+  'ledger.expense_revision': {
+    id: Generated<string>;
+    expense_id: string;
+    trip_id: string;
+    revision_no: number;
+    change_type: 'create' | 'update' | 'delete';
+    changed_by_member_id: string;
+    before: string | null;
+    after: string | null;
+    created_at: ColumnType<Date, never, never>;
+  };
   'trips.vote': {
     option_id: string;
     member_id: string;
@@ -827,6 +865,8 @@ export interface Database {
 
 export type TripStatus = 'draft' | 'planning' | 'decided' | 'completed' | 'archived' | 'cancelled';
 export type TripRole = 'organizer' | 'co_organizer' | 'member' | 'guest';
+export type ExpenseCategory = 'accommodation' | 'food' | 'groceries' | 'fuel' | 'activity' | 'transport' | 'other';
+export type SplitType = 'equal' | 'shares' | 'exact';
 
 export type Db = Kysely<Database>;
 

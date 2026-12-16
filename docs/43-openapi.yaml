@@ -7583,7 +7583,7 @@ paths:
       operationId: listExpenses
       tags: [Defter]
       summary: Harcamaları listele
-      description: "`includeDeleted=true` ile silinenler \"silindi\" olarak görünür (LED-01 AC5)."
+      description: "Yeni harcama tarihi önce, sonra kimlik (imleçli). `includeDeleted=true` ile silinenler \"silindi\" olarak görünür (LED-01 AC5). İmleç plana, filtreye ve isteyen üyeye bağlıdır."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - name: includeDeleted
@@ -7650,6 +7650,7 @@ paths:
                     updatedAt: "2026-12-11T09:30:00Z"
                     deletedAt: null
                     version: 1
+                    possibleDuplicate: false
                 page:
                   nextCursor: null
                   limit: 20
@@ -7684,7 +7685,7 @@ paths:
       operationId: createExpense
       tags: [Defter]
       summary: Harcama ekle
-      description: "Eşit, paylı ya da tutar bazlı bölüşüm; alt küme seçilebilir. `exact` tipinde paylar toplamı tutara eşit olmalı (422). Kuruş kalanı üye kimliği sırasıyla dağıtılır. Ödeyen ve paydaşlar bu planın aktif üyeleri olmalı (AZ-04). `cancelled`/`archived` planda 409 (PRD §6.2)."
+      description: "Eşit, paylı ya da tutar bazlı bölüşüm; alt küme seçilebilir. `exact` tipinde paylar toplamı tutara eşit olmalı (422 `/shares` `shares_sum_mismatch`). Taban pay eşitte ⌊tutar/n⌋, paylıda ⌊tutar×pay/Σpay⌋; kuruş kalanı üye kimliği artan sırasıyla birer kuruş dağıtılır (AC3, AC6). Bölüşüm tipine ait olmayan alan (eşitte pay ya da tutar, paylıda tutar, tutarda pay) ve aynı üyenin iki kez yer alması 422 (`invariant`). Ödeyen ve paydaşlar bu planın etkin üyeleri olmalı (422 `reference_not_found`; AZ-04). Açıklama düz metin, tek satır (WEB-01). Tarih 2000'den önce ya da bir yıldan ileride olamaz. Plan başına en çok 500 etkin harcama (409 `resource-limit-reached`, `limit=expenses`). Aynı gün, tutar ve kategoride başka harcama varsa `possibleDuplicate: true`; kayıt engellenmez (AC7). `cancelled`/`archived` planda 409 (PRD §6.2)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TripId"
@@ -7757,6 +7758,7 @@ paths:
                 updatedAt: "2026-12-11T09:30:00Z"
                 deletedAt: null
                 version: 1
+                possibleDuplicate: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -7794,7 +7796,7 @@ paths:
       operationId: updateExpense
       tags: [Defter]
       summary: Harcamayı düzenle
-      description: Oluşturan üye ya da organizatör/ortak organizatör. Önceki değer kayıt altına alınır (LED-01 AC5).
+      description: "Oluşturan üye ya da organizatör/ortak organizatör (başkası 403). Verilmeyen alan değişmez. Tutar ya da bölüşüm tipi değişip `shares` verilmezse paylar mevcut üyelerle yeniden hesaplanır (`exact` tipinde tutar değişince `shares` gerekir, yoksa 422). Yalnız yeni eklenen ödeyen ya da paydaş etkinlik için denetlenir: plandan ayrılan üyenin harcaması başka alan düzenlenirken engel olmaz. Eski sürüm 409 `version-conflict` ve güncel harcama. Silinmiş harcama 404. Değer değişmezse sürüm artmaz. Önceki ve sonraki değer kayıt altına alınır (LED-01 AC5)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/ExpenseId"
@@ -7833,23 +7835,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/Expense"
               example:
-                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                payerMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                amountKurus: 345000
+                id: "01938a50-5555-7aaa-8bbb-000000000050"
+                payerMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                amountKurus: 1250000
                 currency: TRY
-                description: Örnek açıklama.
+                description: Bungalov kaparo
                 category: accommodation
-                spentOn: "2027-05-15"
+                spentOn: "2027-05-01"
                 splitType: equal
                 shares:
-                  - memberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    weight: 1
-                    amountKurus: 345000
-                createdByMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  - memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                    weight: null
+                    amountKurus: 416667
+                  - memberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                    weight: null
+                    amountKurus: 416667
+                  - memberId: "01938a2f-1111-7aaa-8bbb-000000000003"
+                    weight: null
+                    amountKurus: 416666
+                createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                 createdAt: "2026-12-11T09:30:00Z"
-                updatedAt: "2026-12-11T09:30:00Z"
-                deletedAt: "2026-12-11T09:30:00Z"
-                version: 3
+                updatedAt: "2026-12-11T10:05:00Z"
+                deletedAt: null
+                version: 2
+                possibleDuplicate: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -7887,7 +7896,7 @@ paths:
       operationId: deleteExpense
       tags: [Defter]
       summary: Harcamayı sil (yumuşak)
-      description: "Yumuşak silme; defter geçmişinde \"silindi\" görünür (LED-01 AC5)."
+      description: "Yumuşak silme; defter geçmişinde \"silindi\" görünür (LED-01 AC5). Oluşturan üye ya da organizatör/ortak organizatör. Eski sürüm 409; silinmiş harcama 404. Silme kesindir, geri alınmaz."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/ExpenseId"
@@ -10101,7 +10110,7 @@ components:
               description: "Yalnız version-conflict'te: kaynağın güncel hali (isteyenin yetkisinin izin verdiği projeksiyonla). İstemci kullanıcıya gösterir (GRP-10 AC3)."
             limit:
               type: string
-              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`."
+              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`, `expenses`."
       description: "409 ayrıntısı. `version-conflict` durumunda `currentVersion` her zaman bulunur."
     OtpRequestInput:
       type: object
@@ -14106,7 +14115,8 @@ components:
           type: [integer, "null"]
           format: int32
           minimum: 1
-          maximum: 100
+          maximum: 1000
+          description: "Yalnız paylı bölüşümde dolu. Girişte 1–100; misafir birleştirmesinde aynı kişinin iki payı toplanabildiği için yanıtta 1000'e kadar (PRD §6.5)."
         amountKurus:
           $ref: "#/components/schemas/Kurus"
     ExpenseInput:
@@ -14198,6 +14208,7 @@ components:
         - updatedAt
         - deletedAt
         - version
+        - possibleDuplicate
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -14236,6 +14247,9 @@ components:
           format: date-time
         version:
           $ref: "#/components/schemas/Version"
+        possibleDuplicate:
+          type: boolean
+          description: "Olası mükerrer kayıt (LED-01 AC7): aynı planda aynı gün, aynı tutar ve aynı kategoride başka etkin harcama var. Kayıt engellenmez; istemci \"Olası mükerrer kayıt\" uyarısı gösterir. Silinmiş harcamada false."
     MemberBalance:
       type: object
       required: [memberId, displayName, paidKurus, owedKurus, netKurus]

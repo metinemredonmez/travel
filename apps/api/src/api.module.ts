@@ -3,6 +3,7 @@ import { Global, Module } from '@nestjs/common';
 import { CatalogPublicModule } from './modules/catalog/index.js';
 import { GeoOrigins, GeoPublicModule } from './modules/geo/index.js';
 import { IdentityPublicModule, SAVED_ORIGIN_GEO, type SavedOriginGeo, SavedOrigins } from './modules/identity/index.js';
+import { LedgerPublicModule } from './modules/ledger/index.js';
 import { OutboundPublicModule } from './modules/outbound/index.js';
 import { RADAR_SAVED_ORIGINS, RadarPublicModule, type RadarSavedOrigins } from './modules/radar/index.js';
 import { TripsPublicModule } from './modules/trips/index.js';
@@ -41,6 +42,7 @@ class PortBindingsModule {}
     WeatherPublicModule,
     RadarPublicModule,
     TripsPublicModule,
+    LedgerPublicModule,
   ],
 })
 export class ApiModule {}

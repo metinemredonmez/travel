@@ -168,6 +168,38 @@ export const EVENTS = {
       properties: { tripId: UUID, decisionId: UUID },
     },
   },
+  // ledger (41 §12.3): harcama eklendi, düzenlendi, silindi (LED-01 AC5). Tüketici NOT-01: bölüşüme dahil üyelere
+  // uygulama içi bildirim; alıcılar harcamanın paylarından okunur. Tutar, açıklama ve üye kimliği taşınmaz.
+  'expense.added': {
+    version: 1,
+    aggregate: 'expense',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'expenseId'],
+      properties: { tripId: UUID, expenseId: UUID },
+    },
+  },
+  'expense.updated': {
+    version: 1,
+    aggregate: 'expense',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'expenseId', 'version'],
+      properties: { tripId: UUID, expenseId: UUID, version: { type: 'integer', minimum: 2 } },
+    },
+  },
+  'expense.deleted': {
+    version: 1,
+    aggregate: 'expense',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'expenseId'],
+      properties: { tripId: UUID, expenseId: UUID },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -185,6 +217,9 @@ export interface EventPayloads {
   'trip.reopened': { tripId: string; decisionId: string };
   'trip.place_unlisted': { tripId: string; decisionId: string; placeId: string };
   'trip.place_relisted': { tripId: string; decisionId: string; placeId: string };
+  'expense.added': { tripId: string; expenseId: string };
+  'expense.updated': { tripId: string; expenseId: string; version: number };
+  'expense.deleted': { tripId: string; expenseId: string };
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

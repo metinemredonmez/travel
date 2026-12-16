@@ -47,9 +47,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Grup | "Kim ne getiriyor" listesi: misafir dahil her üye ekler ve üstlenir, başkasınınkini organizatör siler; sürüm çakışması; kamp şablonu (GRP-11, AC1) | `19026d9` |
 | Güvenlik | Denetim düzeltmeleri D-01–D-07: idempotent tekrarda güncel üyelik ve rol, OG imzası veritabanında, plan ve oylama yazması organizatörde (RLS), misafir e-postası kapalı, hata logunda serbest metin yok, paylaşım önbelleği linkin ömrünü aşmaz, fonksiyonlar PUBLIC'e kapalı doğar ([54](54-denetim-brifi.md)) | `abd971d` |
 | Grup | Takvime ekle: karar sonrası `.ics`, tüm gün etkinlik, konumda tesis ve ilçe, üye adı yok, yeniden kilitte aynı etkinlik güncellenir (GRP-13, AC1) | `27303d7` |
-| Grup | Koltuk özeti: araç, boş koltuk, araçsız gelen ve koltuk açığı; yalnız "Geliyorum" diyenler, plan yanıtında sunucu alanı (GRP-04 AC4) | bu commit |
+| Grup | Koltuk özeti: araç, boş koltuk, araçsız gelen ve koltuk açığı; yalnız "Geliyorum" diyenler, plan yanıtında sunucu alanı (GRP-04 AC4) | `c940c1f` |
+| Defter | Harcama ekleme, düzenleme, silme: eşit, paylı ve tutar bazlı bölüşüm; kuruş kalanı üye sırasıyla; zorunlu Idempotency-Key; değişiklik kaydı; olası mükerrer uyarısı; birleştirmede taşıma (LED-01, AC1–AC7) | bu commit |
 
-Test sayıları (15.12.2026, yerel): API birim 161, API entegrasyon 200, veritabanı entegrasyon 53, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (16.12.2026, yerel): API birim 165, API entegrasyon 203, veritabanı entegrasyon 54, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -98,7 +99,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 | 14 | GRP-11 | "Kim ne getiriyor" listesi — **bitti (14.12.2026)**: öğe ekleme, üstlenme, tamamlandı işareti, silme kuralı, sürüm çakışması; kamp şablonu | S | AZ-01 |
 | 15 | GRP-13 | Takvime ekle, .ics — **bitti (15.12.2026)**: tüm gün etkinlik, konumda tesis ve ilçe, üye adı yok, metin kaçışı ve satır katlama, yeniden kilitte aynı UID | S | INP |
 
-**Aşama 2 — Masraf defteri (5 iş):** LED-01 harcama ekleme (L), LED-02 borç durumu ve hesaplaşma önerisi (M), LED-03 "gönderdim / aldım / almadım" (M), LED-04 IBAN paylaşımı, zarf şifreleme (M, AS), LED-05 CSV dışa aktarma (PRD). Kartlar: BUS-01, BUS-02, KEY, DAT.
+**Aşama 2 — Masraf defteri (5 iş):** LED-01 harcama ekleme (L) — **bitti (16.12.2026)**, LED-02 borç durumu ve hesaplaşma önerisi (M), LED-03 "gönderdim / aldım / almadım" (M), LED-04 IBAN paylaşımı, zarf şifreleme (M, AS), LED-05 CSV dışa aktarma (PRD). Kartlar: BUS-01, BUS-02, KEY, DAT.
 
 **Aşama 3 — Bildirim (4 iş):** NOT-01 uygulama içi bildirim (M), NOT-02 e-posta iletileri ve günlük özet (M), NOT-J zamanlanmış işler: oylama kapanışı, hava uyarısı, tamamlanma (M), NOT-03 push sunucu tarafı (M, AS). Kartlar: BUS-05, LOG, MAIL.
 

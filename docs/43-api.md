@@ -1516,6 +1516,43 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, LED-01, AC1–AC7):** Masraf defterinin ilk dilimi uygulandı: `listExpenses`, `createExpense`, `updateExpense`, `deleteExpense`. Yeni `ledger` modülü (`apps/api/src/modules/ledger/`: `expenses.ts`, `expenses.controller.ts`, `split.ts`) plan kapsamını, rol ve durum kapısını `trips` modülünün açık giriş noktasından kullanır (ledger → trips; 40 §4.2). Veritabanı: migration `0032_ledger_expense.sql` (yeni `ledger` şeması: `expense`, `expense_share`, `expense_revision`). Spec'e `Expense.possibleDuplicate` eklendi (AC7); `ExpenseShare.weight` yanıtta 1000'e kadar (birleştirme); sınır listesine `expenses` eklendi; uç açıklamaları kurallarla eşitlendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (rol kapısı, nesne koşulu, başka planın üyesi 422, satır politikası), BUS-01 ve BUS-02 (sürüm, 409 ve güncel harcama; zorunlu Idempotency-Key), INP-01 (kapalı şema, NFC, tek satır açıklama, yön karakteri yok, tarih aralığı), WEB-01 (açıklama düz metin), WEB-03 (CSRF), RES-01 (500 harcama, `expense` hız sınıfı), LOG-02 (olay yükünde tutar, açıklama ve üye kimliği yok).
+
+**Doğrulanmış (testle):**
+
+- Eşit bölüşüm: taban ⌊tutar/n⌋; kalan kuruş üye kimliği artan sırasıyla birer (1000 kuruş üç kişiye 334/333/333). Paylı: taban ⌊tutar×pay/Σpay⌋, aynı kalan kuralı (1001 kuruş 2:1:1 → 501/250/250). Tutar bazlı: toplam tutara eşit değilse 422 `/shares` `shares_sum_mismatch`; 0 kuruşluk pay geçerli. Girdi sırası sonucu değiştirmez.
+- Bölüşüm tipine ait olmayan alan, eksik pay ya da tutar, aynı üyenin iki kez yer alması, başka planın üyesi (paydaş ya da ödeyen), çok satırlı ya da yön karakterli açıklama, geçersiz ya da 2000'den eski tarih, fazladan alan, sıfır ya da 1.000.000 TL'yi aşan tutar, bilinmeyen kategori ve TRY dışı para birimi 422.
+- Aynı `Idempotency-Key` ile tekrar yeni kayıt açmaz, aynı yanıtı `Idempotent-Replayed: true` ile döner; anahtarsız ekleme 400 `idempotency-key-missing`.
+- Misafir dahil her üye ekler. Düzenleme ve silme ekleyene ve organizatöre; başkası 403. Eski sürüm 409 `version-conflict` ve güncel harcama; değer aynıysa sürüm artmaz. Tutar değişince paylar mevcut üyelerle yeniden hesaplanır; paylıya geçişte pay, tutar bazlıda tutar değişirse paylar istenir (422).
+- AC5: her ekleme, düzenleme ve silmenin kaydı (sıra numarası = sürüm, kim, önceki ve sonraki değer) yazılır; api kaydı okuyamaz. Silme yumuşak ve kesin: liste dışında kalır, `includeDeleted=true` ile "silindi" görünür; silinmiş harcamayı düzenleme ya da yeniden silme 404. Olaylar `expense.added`, `expense.updated` (sürümle), `expense.deleted`; yük yalnız kimlik.
+- Plandan çıkarılan üyenin payı olan harcama başka alan düzenlenirken engel olmaz (pay yeniden hesapta kalır); çıkarılan üye yeni paydaş olarak eklenemez (422).
+- AC7: aynı gün, tutar ve kategoride ikinci harcama engellenmez; ikisi de `possibleDuplicate: true`.
+- Liste: yeni harcama tarihi önce, imleçli; imleç plana, filtreye ve isteyen üyeye bağlı (başkası ya da başka filtre 422). Plana üye olmayan 404, kimliksiz 401. İptal edilen planda yazma 409 `invalid-state`, okuma 200. 500 etkin harcamadan sonra 409 `resource-limit-reached` (`limit=expenses`).
+- Veritabanı: paylar toplamı tutara eşit değilse, pay yoksa ya da `weight` bölüşüm tipine uymazsa commit olmaz (ertelenmiş kısıt); kaydı olmayan sürüm commit olmaz; kayıt numarası harcamanın sürümüyle aynı olmalı. Satır politikası: başkası adına ekleme yok, üye başkasının harcamasını ve payını değiştiremez, plan dışı kişi görmez. Kimlik, para birimi ve ekleyen değişmez; silme kesin ve sunucu saatinde; sürüm birer. Misafir birleştirmesinde ödeyen, ekleyen ve pay hedefe geçer, iki pay aynı bölüşümdeyse toplanır ve `merge` kaydı yazılır. Eşzamanlı eklemede de 500 sınırı.
+- Testler: `apps/api/test/expenses.int.test.ts` (3), `apps/api/test/unit/expense-split.unit.test.ts` (4), `packages/db/test/migrations.int.test.ts` ("masraf defteri (LED-01)", yetki envanteri, fonksiyon yetkileri).
+
+**Varsayım (LED-01):**
+
+- Ödeyen planın herhangi bir etkin üyesi olabilir: başkasının ödediği harcamayı bir üye girebilir (ör. organizatör kaparoyu girer).
+- Harcama tarihi 2000'den önce ve bugünden bir yıldan ileride olamaz (ön ödeme planı için ileri tarih serbest).
+- Plan başına 500 etkin harcama: 12 kişilik hafta sonu planı için bol (RES-01); silinen sayılmaz.
+- Bölüşüm tipine ait olmayan alan sessizce atılmaz, reddedilir: istemcinin gönderdiği değerin yok sayılması yanıltıcı olur.
+- Olası mükerrer işareti okuma anında hesaplanır ve ilk girilen harcamayı da işaretler; istemci "Olası mükerrer kayıt" uyarısını yalnız ekleme sonrası göstermek isterse yeni yanıttaki alanı kullanır.
+- Birleştirmede aynı kişinin iki payı toplanır; eşit bölüşümde bu kişi iki pay ödemiş olur. Sonraki tutar düzenlemesinde paylar kalan üye sayısına göre yeniden eşit bölünür.
+- Değişiklik kaydı yalnız admin ve destek süreci içindir; kullanıcıya geçmiş ekranı bu dilimde yok.
+
+**Öneri (LED-01):**
+
+- Bildirim dilimi (NOT-01) `expense.updated` ve `expense.deleted` olaylarını bölüşüme dahil üyelere uygulama içi bildirim olarak dağıtsın (AC5'in bildirim parçası).
+- Borç durumu (LED-02) aynı tablolardan hesaplanır; Σ net = 0 §4.4 kısıtının sonucudur (41 §4.5).
+- İstemci "Olası mükerrer kayıt" uyarısını kaydı engellemeden, düzenleme ve silme kısayoluyla göstersin.
+
+**Açık soru (LED-01):**
+
+- Değişiklik kaydı ve silinmiş harcamalar ne kadar saklanacak? Plan arşivlendikten sonra harcama verisinin saklama süresi KVKK saklama politikasına bağlanmalı. [HUKUK-UZMAN]
+- Plan üyeleri harcama geçmişini ("kim neyi değiştirdi") görebilsin mi? Şimdilik yalnız destek süreci.
+- Organizatörün başka üyelerin harcamasını düzenleyebilmesi PRD §6.2'den geliyor; ekleyene bildirim zorunlu olsun mu?
+
 **Uygulama notu (15.12.2026, koltuk özeti, GRP-04 AC4):** Plan sayfasındaki "araç ve boş koltuk özeti" sunucu alanı oldu: `Trip.seatSummary` (`cars`, `freeSeats`, `withoutCar`, `seatGap`). Her `Trip` yanıtında (okuma, oluşturma, düzenleme, durum, karar) okuma anında sayılır. Kod: `apps/api/src/modules/trips/trips.ts` (`seatSummary`, `tripView`). Veritabanı değişikliği yok: `car_seats` sütunu `app_api`'ye zaten açık (D-04 sütun listesi). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: API-02 (yalnız sayılar; kim kimin aracında yok), AZ-01 (plan okuma kapısı aynı).
 
 **Doğrulanmış (testle):**

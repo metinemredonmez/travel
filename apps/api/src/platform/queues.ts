@@ -120,6 +120,10 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   // Tüketici bildirim dilimiyle (NOT-01): organizatöre "Tesis artık listelenmiyor" ve "Tesis yeniden yayında".
   'trip.place_unlisted': [],
   'trip.place_relisted': [],
+  // Masraf defteri (LED-01 AC5): bölüşüme dahil üyelere uygulama içi bildirim NOT-01 diliminde.
+  'expense.added': [],
+  'expense.updated': [],
+  'expense.deleted': [],
 };
 
 export interface ScheduleDefinition {

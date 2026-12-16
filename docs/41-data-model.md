@@ -2465,6 +2465,18 @@ CREATE TABLE ledger.expense (
 
 - `app_api` bu tabloda yalnız `INSERT` ve `SELECT` alır.
 
+- **Uygulandı (LED-01, 16.12.2026): migration `0032_ledger_expense.sql`.** Tanımdan sapmalar:
+  - Üye FK'leri ertelenmiş (`DEFERRABLE INITIALLY DEFERRED`), diğer plan tablolarıyla aynı; `updated_by_member_id` ve `deleted_by_member_id` de bileşik FK.
+  - `description`: NFC ve tek satır (`expense_description_ck`); `spent_on` 2000-01-01 ile 2100-12-31 arası (`expense_spent_on_ck`).
+  - `expense_share.weight` 1–1000: girişte 1–100 (spec), misafir birleştirmesinde aynı kişinin iki payı toplanabildiği için üst sınır geniş.
+  - Paylar toplamı ve `weight` tutarlılığı §4.4'teki ertelenmiş kısıtla (`expense_shares_balanced_ck`, SECURITY DEFINER; RLS'ten bağımsız sayar). Etkin harcamada en az bir pay.
+  - `expense_revision`: `change_type` `merge` da alır (birleştirme taşıması; değer kaydı tutmaz). Kayıt numarası harcamanın sürümüyle aynı olmalı (`expense_revision_version_ck`) ve harcamanın her sürümünün kaydı olmadan commit olmaz (`expense_revision_required_ck`, ertelenmiş). `app_api` yalnız `INSERT` alır; `SELECT` verilmedi (kullanıcıya geçmiş ekranı yok).
+  - `BEFORE` tetikleyicisi `expense_guard`: yeni harcama sürüm 1 ve silinmemiş başlar; kimlik, plan, para birimi ve `created_at` değişmez; ekleyen yalnız birleştirmede (kaynak → hedef) değişir; silinen harcama değişmez; sürüm birer; zamanlar sunucudan.
+  - Plan başına en çok 500 etkin harcama (`expense_limit_ck`, plan satırı kilitlenir).
+  - Misafir birleştirmesi (§10, PRD §6.5): `trip_member` birleşince `ledger.trip_member_expenses_on_merge` kaynak üyenin etkin harcamalarında ödeyeni, ekleyeni ve payı hedefe taşır; iki pay aynı bölüşümdeyse tutar ve pay toplanır; harcamanın sürümü artar ve `merge` kaydı yazılır. Silinmiş harcama ve eski kayıtlar kaynağın kimliğiyle kalır.
+  - RLS: okuma planın etkin üyelerine; ekleme yalnız aktörün kendi üyeliğiyle; düzenleme ve silme ekleyene ve organizatörlere (USING üyede, satır kilidi için; WITH CHECK yazmayı daraltır). Pay ekleme ve silme yalnız aktörün düzenleyebildiği etkin harcamada; pay güncellemesi yok (silinip yeniden yazılır).
+  - Olası mükerrer (LED-01 AC7) sütun değil, okuma anında hesaplanır.
+
 ##### `ledger.transfer` (PRD: Transfer)
 
 Geçişler (PRD Ek A.2, LED-03): `marked_sent → confirmed | disputed | cancelled`; `disputed → marked_sent | cancelled`. `confirmed` ve `cancelled` son durumdur.

@@ -296,3 +296,21 @@ GRANT SELECT (id, trip_id, created_by_member_id, created_at, expires_at, max_use
   ON trips.trip_invite TO app_api;
 GRANT INSERT (id, trip_id, token_hash, created_by_member_id, expires_at, max_uses) ON trips.trip_invite TO app_api;
 GRANT UPDATE (revoked_at, revoked_by_member_id) ON trips.trip_invite TO app_api;
+
+-- Masraf defteri (LED-01; 41 §3.7, §16.2). Her etkin üye harcama ekler; düzenleme ve silme ekleyene ve organizatörlere
+-- (politika). Kimlik, plan, para birimi ve ekleyen güncellenemez. Paylar silinip yeniden yazılır (UPDATE yok).
+-- Değişiklik kaydı ekle-yalnız ve api'ye okunmaz (admin ve destek sürecinde). Bütünlük denetimleri, sınır ve
+-- birleştirme taşıması yalnız tetikleyicilerde; fonksiyonlara yetki verilmez.
+REVOKE ALL ON ALL TABLES IN SCHEMA ledger FROM app_api, app_worker;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA ledger FROM PUBLIC;
+GRANT USAGE ON SCHEMA ledger TO app_api;
+GRANT SELECT ON ledger.expense TO app_api;
+GRANT INSERT (id, trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type,
+  created_by_member_id)
+  ON ledger.expense TO app_api;
+GRANT UPDATE (payer_member_id, amount_kurus, description, category, spent_on, split_type, updated_by_member_id,
+  deleted_at, deleted_by_member_id, version)
+  ON ledger.expense TO app_api;
+GRANT SELECT, INSERT, DELETE ON ledger.expense_share TO app_api;
+GRANT INSERT (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
+  ON ledger.expense_revision TO app_api;

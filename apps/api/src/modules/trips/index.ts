@@ -1,2 +1,8 @@
 // trips modülünün açık giriş noktası. Diğer modüller ve süreç bileşimi yalnız buradan içe aktarır (40 §4.2).
 export { TripsPublicModule } from './trips.module.js';
+// Masraf defteri (ledger) plan kapsamını, rol ve durum kapısını, metin kuralını buradan kullanır (40 §4.2: ledger → trips).
+export { checkGate } from './policy.js';
+export { parseVersionQuery } from './members.js';
+export { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, replayAccess, type Trx } from './scope.js';
+export { normalizeText, type TextRule } from './text.js';
+export { istanbulDate } from './poll-rules.js';
