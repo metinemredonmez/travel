@@ -9,11 +9,15 @@ import type { Schemas } from '@travel/contract';
 import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { Redis } from 'ioredis';
 import { Sessions } from '../src/modules/identity/sessions.js';
+import { NotificationDigestHandler } from '../src/modules/notifications/digest.handler.js';
+import { NoticeMailer } from '../src/modules/notifications/notice-mailer.js';
 import { NotifyFanoutHandler } from '../src/modules/notifications/notify-fanout.handler.js';
+import { renderEmail } from '../src/modules/notifications/templates.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import { createDatabase, type Db } from '../src/platform/database.js';
 import type { EventType } from '../src/platform/events.js';
+import { Outbox } from '../src/platform/outbox.js';
 import { ROUTES } from '../src/platform/queues.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
@@ -33,6 +37,8 @@ interface ProblemBody {
 
 let worker: ReturnType<typeof createDatabase>;
 let fanout: NotifyFanoutHandler;
+let mailer: NoticeMailer;
+let digest: NotificationDigestHandler;
 const processed = new Set<string>();
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
@@ -225,6 +231,71 @@ test('olaydan bildirime (PRD §11): katılım organizatöre, oylama ve karar üy
   assert.equal(guestUpdates?.n, '0');
 });
 
+type Mail = { to_address: string; template_code: string; category: string; payload: Record<string, unknown>; dedupe_key: string };
+const mails = (tripId: string) =>
+  asOwner<Mail>(
+    "SELECT to_address, template_code, category, payload, dedupe_key FROM notifications.email_outbox WHERE payload->>'tripId' = $1 OR payload::text LIKE '%' || $1 || '%' ORDER BY created_at, id",
+    [tripId],
+  );
+
+test('e-posta (NOT-02): anlık bildirimler doğrulanmış adrese; özet türleri ve transfer anlık gitmez; günlük özet alıcı başına bir; okunmuş özet dışı; tekrar yok', async () => {
+  const p = await party('mail');
+  const tripId = p.trip.id;
+  // Organizatör ve Deniz'in adresi doğrulanmış; misafir doğrulanmış adres verdi. Plan dışı kullanıcı alıcı değil.
+  await asOwner(
+    "UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized IN ($1, $2)",
+    [`note.mail-org.${run}@example.test`, `note.mail-deniz.${run}@example.test`],
+  );
+  await asOwner("UPDATE trips.trip_member SET guest_email_normalized = $2, guest_email_verified_at = now() WHERE id = $1", [p.guestId, `mert.${run}@example.test`]);
+  await deliver(tripId);
+  assert.deepEqual(await mails(tripId), [], 'katılım özet türü: anlık e-posta yok');
+
+  // Oylama açıldı: açan dışındaki üyelerin doğrulanmış adresine, işlem iletisi olarak.
+  const date = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'date', options: [{ startDate: localDay(12), endDate: localDay(13) }] });
+  assert.equal(date.status, 201);
+  await deliver(tripId);
+  const opened = (await mails(tripId)).filter((m) => m.template_code === 'trip_notice');
+  assert.deepEqual(opened.map((m) => m.to_address).sort(), [`mert.${run}@example.test`, `note.mail-deniz.${run}@example.test`].sort());
+  assert.ok(opened.every((m) => m.category === 'transactional' && m.payload.kind === 'poll_opened' && m.payload.tripId === tripId));
+  const rendered = renderEmail('trip_notice', '1', opened[0]?.payload ?? {}, {}, { appPublicOrigin: 'https://ornek.app' });
+  assert.equal(rendered.subject, 'Oylama açıldı: İğneada kampı');
+  assert.ok(rendered.text.includes('Tarih oylaması açıldı. Oyunu ver.') && rendered.text.includes(`https://ornek.app/planlar/${tripId}`));
+  assert.ok(rendered.text.includes('pazarlama iletisi değildir'));
+  const queued = await asOwner<{ n: string }>(
+    "SELECT count(*)::text AS n FROM platform.outbox WHERE event_type = 'email.queued' AND payload->>'category' = 'transactional' AND aggregate_id IN (SELECT id FROM notifications.email_outbox WHERE payload->>'tripId' = $1)",
+    [tripId],
+  );
+  assert.equal(queued[0]?.n, '2');
+  // Tekrar teslim ikinci e-posta yazmaz.
+  processed.clear();
+  await deliver(tripId);
+  assert.equal((await mails(tripId)).length, 2);
+
+  // Harcama ve transfer anlık e-posta üretmez; günlük özet: alıcı başına bir; okunmuş bildirim özete girmez.
+  const e = await call<Schemas['Expense']>('POST', `/v1/trips/${tripId}/expenses`, p.deniz, {
+    payerMemberId: p.denizId, amountKurus: 90000, description: 'Market', category: 'groceries', spentOn: '2027-05-15', splitType: 'equal',
+    shares: [{ memberId: p.orgId }, { memberId: p.denizId }, { memberId: p.guestId }],
+  }, { 'idempotency-key': key() });
+  assert.equal(e.status, 201);
+  assert.equal((await call('POST', `/v1/trips/${tripId}/transfers`, p.guest, { toMemberId: p.denizId, amountKurus: 30000 }, { 'idempotency-key': key() })).status, 201);
+  await deliver(tripId);
+  assert.equal((await mails(tripId)).length, 2, 'harcama ve transfer anlık e-posta yok');
+  const guestNotes = await listed(p.guest);
+  const expenseNote = guestNotes.find((x) => x.type === 'expense_added');
+  assert.ok(expenseNote);
+  assert.equal((await call('POST', '/v1/notifications/read', p.guest, { ids: [expenseNote.id] })).status, 204);
+  await digest.handle();
+  await digest.handle();
+  const digests = (await mails(tripId)).filter((m) => m.template_code === 'daily_digest');
+  // Organizatör: iki katılım + harcama; misafir harcamayı okudu (özet yok); Deniz ekleyen (bildirim yok).
+  assert.deepEqual(digests.map((m) => m.to_address), [`note.mail-org.${run}@example.test`]);
+  const groups = digests[0]?.payload.groups as { tripTitle: string; lines: string[] }[];
+  assert.deepEqual(groups.map((g) => g.tripTitle), ['İğneada kampı']);
+  assert.deepEqual(groups[0]?.lines, ['Mert plana katıldı.', 'Deniz plana katıldı.', 'Deniz harcama ekledi: Market (900,00 TL).']);
+  const summary = renderEmail('daily_digest', '1', digests[0]?.payload ?? {}, {}, { appPublicOrigin: 'https://ornek.app' });
+  assert.ok(summary.subject.startsWith('Günlük özet') && summary.text.includes('- Deniz harcama ekledi: Market (900,00 TL).'));
+});
+
 test('kutu (AC; AZ-01, AZ-04): yalnız kendi bildirimleri; okunmamış filtresi; imleçli sayfa; kimlikle ve ana kadar okundu; başkasınınki yok sayılır', async () => {
   const p = await party('box');
   const tripId = p.trip.id;
@@ -289,7 +360,17 @@ before(async () => {
   const workerUrl = process.env.DATABASE_URL_WORKER_TEST;
   if (!workerUrl) throw new Error('DATABASE_URL_WORKER_TEST gerekli');
   worker = createDatabase(workerUrl, 'worker');
-  fanout = new NotifyFanoutHandler(worker.db, { register: () => undefined } as unknown as JobRegistry);
+  const registry = { register: () => undefined } as unknown as JobRegistry;
+  mailer = new NoticeMailer(
+    {
+      secretKek: process.env.EMAIL_SECRET_KEK as string,
+      secretKekVersion: 1,
+      addressHmacKey: process.env.EMAIL_ADDRESS_HMAC_KEY as string,
+    },
+    new Outbox(),
+  );
+  fanout = new NotifyFanoutHandler(worker.db, registry, mailer);
+  digest = new NotificationDigestHandler(worker.db, registry, mailer);
 });
 
 after(async () => {
@@ -297,6 +378,7 @@ after(async () => {
   await worker.db.destroy();
   const trips = `SELECT id FROM trips.trip WHERE created_by_user_id IN (SELECT id FROM identity.app_user WHERE email_normalized LIKE $1)`;
   await asOwner(`DELETE FROM notifications.notification WHERE trip_id IN (${trips})`, [`note.%.${run}@example.test`]);
+  await asOwner('DELETE FROM notifications.email_outbox WHERE to_address LIKE $1', [`%${run}%`]);
   await asOwner(`DELETE FROM ledger.transfer WHERE trip_id IN (${trips})`, [`note.%.${run}@example.test`]);
   await asOwner(`DELETE FROM ledger.expense WHERE trip_id IN (${trips})`, [`note.%.${run}@example.test`]);
   await asOwner(`DELETE FROM trips.trip WHERE id IN (${trips})`, [`note.%.${run}@example.test`]);

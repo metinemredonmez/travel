@@ -692,6 +692,26 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.notice_decision(uuid):EXECUTE',
   'function:ledger.notice_expense(uuid,text):EXECUTE',
   'function:ledger.notice_transfer(uuid,text):EXECUTE',
+  // E-posta bildirimi ve günlük özet (NOT-02): doğrulanmış adres yalnız fonksiyondan; kutuya işlem iletisi; özet okuması.
+  'function:notifications.notice_recipient_email(uuid,uuid):EXECUTE',
+  'notifications.email_outbox(id):INSERT',
+  'notifications.email_outbox(category):INSERT',
+  'notifications.email_outbox(to_address):INSERT',
+  'notifications.email_outbox(to_address_hmac):INSERT',
+  'notifications.email_outbox(template_code):INSERT',
+  'notifications.email_outbox(template_version):INSERT',
+  'notifications.email_outbox(payload):INSERT',
+  'notifications.email_outbox(dedupe_key):INSERT',
+  'notifications.notification(id):SELECT',
+  'notifications.notification(recipient_user_id):SELECT',
+  'notifications.notification(recipient_member_id):SELECT',
+  'notifications.notification(type):SELECT',
+  'notifications.notification(trip_id):SELECT',
+  'notifications.notification(title):SELECT',
+  'notifications.notification(body):SELECT',
+  'notifications.notification(created_at):SELECT',
+  'notifications.notification(read_at):SELECT',
+  'notifications.notification(expires_at):SELECT',
   'schema:ledger:USAGE',
   'notifications.notification(recipient_user_id):INSERT',
   'notifications.notification(recipient_member_id):INSERT',
@@ -3521,7 +3541,8 @@ test('bildirim (NOT-01): alıcı yalnız kendininkini görür ve bir kez okundu 
     await query(workerUrl, note(guest, 'g1', 'recipient_member_id'));
     await assert.rejects(query(workerUrl, note(a, 'a1')), /notification_dedupe_uq|duplicate key/);
     assert.equal((await query(workerUrl, `${note(a, 'a1')} ON CONFLICT DO NOTHING`)).length, 0);
-    await assert.rejects(query(workerUrl, 'SELECT id FROM notifications.notification'), /permission denied/);
+    // worker yalnız özet için gereken sütunları okur (NOT-02); tekil anahtar ve konu okunmaz.
+    await assert.rejects(query(workerUrl, 'SELECT dedupe_key FROM notifications.notification'), /permission denied/);
     await assert.rejects(asTripUser(a, null, (c) => c.query(note(a, 'api'))), /permission denied/);
     // Okuma: kullanıcı ve misafir yalnız kendininkini; plan dışı hiçbirini.
     const seen = async (kind: 'user' | 'guest', id: string) =>
@@ -3575,6 +3596,40 @@ test('bildirim (NOT-01): alıcı yalnız kendininkini görür ve bir kez okundu 
     await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id = '${t.trip}'`);
     await query(migratorUrl, `DELETE FROM notifications.notification WHERE dedupe_key LIKE 'n.${run}.%'`);
   }
+});
+
+test('bildirim e-postası (NOT-02): alıcının yalnız doğrulanmış adresi; askıdaki hesap ve ayrılan misafir yok; worker gizli yük yazamaz', async () => {
+  const a = await newUser('mail-a');
+  const b = await newUser('mail-b');
+  const t = await ownerTrip(a, 'planning');
+  const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+  const verified = await one(
+    `INSERT INTO trips.trip_member (id, trip_id, display_name, role, guest_email_normalized, guest_email_verified_at) VALUES (uuidv7(), '${t.trip}', 'Mert', 'guest', 'mert.${Date.now()}@example.test', now()) RETURNING id`,
+  );
+  const unverified = await one(
+    `INSERT INTO trips.trip_member (id, trip_id, display_name, role, guest_email_normalized) VALUES (uuidv7(), '${t.trip}', 'Can', 'guest', 'can.${Date.now()}@example.test') RETURNING id`,
+  );
+  const email = async (user: string | null, member: string | null) =>
+    (await query<{ e: string | null }>(workerUrl, `SELECT notifications.notice_recipient_email(${user ? `'${user}'` : 'NULL'}, ${member ? `'${member}'` : 'NULL'}) AS e`))[0]?.e ?? null;
+  // Kayıtlı kullanıcı: yalnız doğrulanmış ve etkin hesap.
+  assert.equal(await email(a, null), null, 'doğrulanmamış');
+  await query(migratorUrl, `UPDATE identity.app_user SET email_verified_at = now() WHERE id IN ('${a}', '${b}')`);
+  assert.match((await email(a, null)) ?? '', /^cikis\.mail-a\./);
+  await query(migratorUrl, `UPDATE identity.app_user SET status = 'suspended' WHERE id = '${b}'`);
+  assert.equal(await email(b, null), null, 'askıda');
+  // Misafir: yalnız doğrulanmış adres ve plandan ayrılmamışsa.
+  assert.match((await email(null, verified)) ?? '', /^mert\./);
+  assert.equal(await email(null, unverified), null);
+  await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'removed', version = version + 1 WHERE id = '${verified}'`);
+  assert.equal(await email(null, verified), null, 'ayrılan misafir');
+  // api fonksiyonu çağıramaz; worker işlem iletisi ekler ama gizli yük (giriş kodu) yazamaz.
+  await assert.rejects(query(apiUrl, `SELECT notifications.notice_recipient_email('${a}', NULL)`), /permission denied/);
+  const row = (extra = '') =>
+    `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key${extra ? ', secret_payload_ciphertext' : ''})
+     VALUES (uuidv7(), 'transactional', 'x@example.test', decode(repeat('ab', 32), 'hex'), 'trip_notice', '1', '{}', 'mail.${Date.now()}.${extra ? 's' : 'p'}'${extra})`;
+  await query(workerUrl, row());
+  await assert.rejects(query(workerUrl, row(", '\\x01'")), /permission denied/);
+  await query(migratorUrl, `DELETE FROM notifications.email_outbox WHERE dedupe_key LIKE 'mail.%'`);
 });
 
 test('denetim bariyerleri: plan ve oylama yazması yalnız organizatörde, üye kilitleyebilir (D-03); misafir e-postası okunmaz (D-04)', async () => {

@@ -7,6 +7,9 @@
 // - Bildirim olay + alıcı + tür anahtarıyla tekildir: yeniden deneme ya da olayın ikinci kez gelmesi ikinci bildirim
 //   üretmez. Bir olayın bütün bildirimleri tek transaction'da yazılır.
 // - Kuyruğa yalnız kimlik ve sabit kümeler girer; metin bu işte, okuma anında değil yazma anında üretilir.
+// - E-posta (NOT-02; PRD §11): oylama açıldı, karar kilitlendi ya da açıldı, karardaki tesis değişti ve RSVP teyit
+//   isteği alıcının doğrulanmış adresine hemen; yeni üye ve harcama değişiklikleri günlük özette (digest işi).
+//   Transfer ve oylama kapanışı e-posta üretmez.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import type { Database, Db } from '../../platform/database.js';
@@ -14,9 +17,20 @@ import type { EventType } from '../../platform/events.js';
 import { validateEventPayload } from '../../platform/events.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
+import { NoticeMailer } from './notice-mailer.js';
 import { type NoticeType, TEXTS, title } from './notice-text.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Hemen e-postayla da giden bildirim türleri (PRD §11 "E-posta ✓"). */
+export const IMMEDIATE_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>([
+  'poll_opened',
+  'decision_locked',
+  'decision_reopened',
+  'rsvp_confirmation_requested',
+  'place_unpublished',
+  'place_relisted',
+]);
 
 type Trx = Transaction<Database>;
 
@@ -45,6 +59,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     private readonly registry: JobRegistry,
+    private readonly mailer: NoticeMailer,
   ) {}
 
   onModuleInit(): void {
@@ -73,6 +88,16 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         )
         .onConflict((oc) => oc.doNothing())
         .execute();
+      for (const n of notices) {
+        if (!IMMEDIATE_EMAIL.has(n.type)) continue;
+        await this.mailer.enqueue(trx, {
+          userId: n.userId,
+          memberId: n.memberId,
+          template: 'trip_notice',
+          payload: { kind: n.type, tripId: n.tripId, tripTitle: n.title, body: n.body },
+          dedupeKey: `${data.eventId}:${n.memberId}:${n.type}:email`,
+        });
+      }
       return notices.length;
     });
     if (written > 0) this.logger.log({ event: 'notifications.fanout', eventType: data.eventType, recipients: written });

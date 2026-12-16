@@ -1516,6 +1516,41 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, NOT-02):** E-posta bildirimleri ve günlük özet uygulandı. Kod: `apps/api/src/modules/notifications/notice-mailer.ts` (kutuya yazma), `notify-fanout.handler.ts` (anlık e-posta), `digest.handler.ts` (günlük özet), `templates.ts` (`trip_notice@1`, `daily_digest@1`). Yeni kuyruk ve zamanlama: `notification-digest`, her gün 19:00 (Europe/Istanbul). Veritabanı: migration `0037_notification_email.sql` (`notifications.notice_recipient_email`; worker'a özet okuması ve işlem iletisi ekleme). Yeni uç yok. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: MAIL-01 (bağlantı sabit `APP_PUBLIC_ORIGIN`'den; Host kullanılmaz), LOG-02 (adres yalnız fonksiyondan, kuyrukta kimlik; metin temizlenir), BUS-05 (tekil anahtar), AZ-02 (worker kimlik ve plan tablolarına doğrudan erişmez; gizli yük yazamaz).
+
+| Bildirim türü | E-posta |
+| --- | --- |
+| `poll_opened`, `decision_locked`, `decision_reopened`, `rsvp_confirmation_requested`, `place_unpublished`, `place_relisted` | Hemen (`trip_notice`) |
+| `member_joined`, `expense_added`, `expense_updated`, `expense_deleted` | Günlük özet (`daily_digest`; son 24 saat, okunmamışlar) |
+| `poll_closed`, `transfer_*` | Yok (yalnız uygulama içi; PRD §11) |
+
+**Doğrulanmış (testle):**
+
+- Anlık e-posta yalnız doğrulanmış adrese gider: etkin hesabın doğrulanmış adresi ya da plandan ayrılmamış misafirin doğrulanmış adresi; askıdaki hesap, doğrulanmamış adres ve ayrılan misafir için yazılmaz. Kategori `transactional`; her e-posta için `email.queued` olayı. Konu "Oylama açıldı: İğneada kampı"; metin bildirim metni, plan bağlantısı (`/planlar/{tripId}`) ve "pazarlama iletisi değildir" notu.
+- Harcama, katılım ve transfer anlık e-posta üretmez. Aynı olayın yeniden teslimi ikinci e-posta yazmaz.
+- Günlük özet alıcı başına tek e-posta; plan başına satırlar; okunmuş bildirim girmez; aynı gün ikinci çalışma ikinci özet üretmez. Yük 4 KB sınırında kalır, sığmayan satırlar "N bildirim daha" diye sayılır.
+- Şablon geçersiz yükü reddeder (bilinmeyen tür, biçimsiz kimlik, çok satırlı başlık). Satır sonu CRLF.
+- Veritabanı: adres fonksiyonu yalnız worker'a açık; worker işlem iletisi ekler ama gizli yük (giriş kodu) yazamaz; özet için yalnız gereken bildirim sütunlarını okur.
+- Testler: `apps/api/test/notifications.int.test.ts` ("e-posta (NOT-02)"), `apps/api/test/unit/notice-email.unit.test.ts` (2), `packages/db/test/migrations.int.test.ts` ("bildirim e-postası (NOT-02)", yetki envanteri).
+
+**Varsayım (NOT-02):**
+
+- Bildirim e-postaları işlem iletisidir (üyesi olunan plandaki gelişme); pazarlama değildir, İYS onayı gerektirmez. Bastırma listesi gönderimde uygulanır. [HUKUK-UZMAN]
+- Plan bağlantısı `/planlar/{tripId}`; web plan sayfasının yolu web aşamasında bu adresle eşleşmeli.
+- Kanal tercihi (`notifications.notification_preference`, e-postayı kapatma) bu dilimde yok; bütün bildirim e-postaları gönderilir.
+- Özet saati 19:00; son 24 saatin okunmamış bildirimleri. Çalışma kaçarsa o günün özeti gönderilmez (bildirimler uygulamada kalır).
+- Gerçek gönderim için e-posta sağlayıcısı ve alan adı doğrulaması ayrı bir altyapı adımıdır (53 §3; şimdilik dosya taşıyıcısı).
+
+**Öneri (NOT-02):**
+
+- Kanal tercihleri (e-postayı tür bazında kapatma) hesap ayarları diliminde eklensin; güvenlik ve giriş kodu e-postaları kapatılamaz.
+- Her bildirim e-postasına tek tıkla "bu tür e-postaları kapat" bağlantısı (imzalı) tercihlerle birlikte gelsin.
+
+**Açık soru (NOT-02):**
+
+- Günlük özet hangi saatte gitsin; kullanıcı seçebilsin mi?
+- Misafirin e-posta adresi yalnız doğrulama koduyla doğrulandığında mı kullanılmalı (şimdiki kural), yoksa katılımda verdiği adres de yeterli mi?
+
 **Uygulama notu (16.12.2026, NOT-01):** Uygulama içi bildirim uygulandı: `listNotifications`, `markNotificationsRead` ve worker'da `notify-fanout` dağıtım işi. Kod: `apps/api/src/modules/notifications/inbox.ts`, `inbox.controller.ts` (api); `notify-fanout.handler.ts`, `notice-text.ts` (worker). Yeni olaylar: `member.joined` (davetle katılım), `poll.opened` (oylama açıldı). Olay → kuyruk tablosu (`platform/queues.ts`) plan, oylama, karar, tesis, harcama ve transfer olaylarını dağıtım işine yönlendirir; rölenin `data` çağrısı artık olay kimliğini de alır. Veritabanı: migration `0036_notifications.sql` (`notifications.notification`, alıcı fonksiyonları `trips.notice_*`, `ledger.notice_*`). Spec'te `Notification.type` kümesi genişledi (`rsvp_confirmation_requested`, `place_relisted`, `expense_updated`, `expense_deleted`, `transfer_cancelled`) ve uç açıklamaları kurallarla eşitlendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (kendi bildirimi; başkasınınki sessizce yok sayılır; satır politikası), BUS-04 (okundu bir kez), BUS-05 (alıcılar işin çalıştığı anda; olay + alıcı + tür tekil anahtarı), LOG-02 (kuyrukta yalnız kimlik; metinde IBAN ve e-posta temizlenir), İL-03 (dil kuralı).
 
 | Olay | Bildirim türü | Alıcı |

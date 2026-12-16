@@ -339,3 +339,10 @@ GRANT INSERT (recipient_user_id, recipient_member_id, type, trip_id, subject_id,
 GRANT USAGE ON SCHEMA ledger TO app_worker;
 GRANT EXECUTE ON FUNCTION trips.notice_audience(uuid, text), trips.notice_member(uuid), trips.notice_poll(uuid),
   trips.notice_decision(uuid), ledger.notice_expense(uuid, text), ledger.notice_transfer(uuid, text) TO app_worker;
+-- E-posta bildirimleri ve günlük özet (NOT-02): worker işlem iletisi ekler (gizli yük yok), alıcının doğrulanmış
+-- adresini yalnız fonksiyondan alır ve özet için bildirimleri okur.
+GRANT INSERT (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key)
+  ON notifications.email_outbox TO app_worker;
+GRANT SELECT (id, recipient_user_id, recipient_member_id, type, trip_id, title, body, created_at, read_at, expires_at)
+  ON notifications.notification TO app_worker;
+GRANT EXECUTE ON FUNCTION notifications.notice_recipient_email(uuid, uuid) TO app_worker;

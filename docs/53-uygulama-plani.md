@@ -53,9 +53,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Defter | "Gönderdim / Aldım / Almadım": borçlu açar, alacaklı onaylar ya da itiraz eder, borçlu geri alır ya da yeniden işaretler; onaylı transfer borç durumundan düşer; birleştirmede iptal ve taşıma (LED-03, AC1–AC3) | `a9cd80e` |
 | Defter | IBAN paylaşımı: mod-97, zarf şifreleme, maskeli okuma, yalnız borçluya tam IBAN ve her deneme güvenlik olayı; kaydetmede yeniden doğrulama (10 dk); bayrak S-04'e kadar kapalı (LED-04, AC1–AC5) | `7da1f0e` |
 | Defter | CSV dışa aktarma: yalnız organizatörler; 15 dakikalık, tek kullanımlık bağlantı; kimliksiz indirme; harcamalar, onaylı transferler, üye etkisi ve toplam net; IBAN yok, formül enjeksiyonu engelli (LED-05, AC1) | `b5eec99` |
-| Bildirim | Uygulama içi bildirim: katılım, oylama, karar ve teyit isteği, tesis, harcama ve transfer olaylarından dağıtım; alıcılar işin çalıştığı anda; işlemi yapana yok; tekrar yok; kutu ve okundu işareti (NOT-01) | bu commit |
+| Bildirim | Uygulama içi bildirim: katılım, oylama, karar ve teyit isteği, tesis, harcama ve transfer olaylarından dağıtım; alıcılar işin çalıştığı anda; işlemi yapana yok; tekrar yok; kutu ve okundu işareti (NOT-01) | `9767c19` |
+| Bildirim | E-posta bildirimleri: oylama, karar, tesis ve teyit isteği doğrulanmış adrese hemen; katılım ve harcamalar günlük özette (19:00); işlem iletisi, tekrar yok (NOT-02) | bu commit |
 
-Test sayıları (16.12.2026, yerel): API birim 179, API entegrasyon 215, veritabanı entegrasyon 58, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (16.12.2026, yerel): API birim 181, API entegrasyon 216, veritabanı entegrasyon 59, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -106,7 +107,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 
 **Aşama 2 — Masraf defteri (5 iş):** LED-01 harcama ekleme (L) — **bitti (16.12.2026)**, LED-02 borç durumu ve hesaplaşma önerisi (M) — **bitti (16.12.2026)**, LED-03 "gönderdim / aldım / almadım" (M) — **bitti (16.12.2026)**, LED-04 IBAN paylaşımı, zarf şifreleme (M, AS) — **bitti (16.12.2026; bayrak kapalı)**, LED-05 CSV dışa aktarma (PRD) — **bitti (16.12.2026)**. Kartlar: BUS-01, BUS-02, KEY, DAT.
 
-**Aşama 3 — Bildirim (4 iş):** NOT-01 uygulama içi bildirim (M) — **bitti (16.12.2026)**, NOT-02 e-posta iletileri ve günlük özet (M), NOT-J zamanlanmış işler: oylama kapanışı, hava uyarısı, tamamlanma (M), NOT-03 push sunucu tarafı (M, AS). Kartlar: BUS-05, LOG, MAIL.
+**Aşama 3 — Bildirim (4 iş):** NOT-01 uygulama içi bildirim (M) — **bitti (16.12.2026)**, NOT-02 e-posta iletileri ve günlük özet (M) — **bitti (16.12.2026)**, NOT-J zamanlanmış işler: oylama kapanışı, hava uyarısı, tamamlanma (M), NOT-03 push sunucu tarafı (M, AS). Kartlar: BUS-05, LOG, MAIL.
 
 **Aşama 4 — Hesap, gizlilik ve mobil oturumu (5 iş):** ACC-05 hesap silme (L), ACC-06 aydınlatma ve İYS onayı, sunucu tarafı (M), ACC-07 veri dışa aktarma (M, AS), ACC-02 Apple ve Google ile giriş (M, AS), SES-M mobil JWT ve dönen refresh ailesi (M, AS). Kartlar: SES-05, TOK-01, DAT, AUT.
 

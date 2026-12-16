@@ -32,7 +32,62 @@ function codeEmail(subject: string, label: string, ignoreNote: string, page: str
   };
 }
 
+const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max && !/[\r\n]/.test(v) ? v : null);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Bildirim türü → konu (NOT-02). Konu sabit metin + plan adı; kullanıcı metni konuya yalnız plan adı olarak girer. */
+const NOTICE_SUBJECTS: Record<string, string> = {
+  poll_opened: 'Oylama açıldı',
+  poll_closing_soon: 'Oylamanın son 24 saati',
+  decision_locked: 'Karar kilitlendi',
+  decision_reopened: 'Karar yeniden açıldı',
+  rsvp_confirmation_requested: 'Katılımını teyit et',
+  place_unpublished: 'Karardaki tesis listelenmiyor',
+  place_relisted: 'Karardaki tesis yeniden yayında',
+  weather_alert: 'Hava uyarısı',
+};
+
+const NOTICE_FOOTER = [
+  'Bu e-posta üyesi olduğunuz grup planındaki bir gelişme için gönderildi; pazarlama iletisi değildir.',
+  'Platform para tutmaz ve aktarmaz; ödeme yapmanızı isteyen bir e-postaya itibar etmeyin.',
+];
+
+/** Tek bildirim e-postası (NOT-02): başlık (plan adı), uygulama içi bildirimin metni ve plan bağlantısı. */
+const tripNotice: Renderer = (payload, _secret, ctx) => {
+  const kind = typeof payload.kind === 'string' ? payload.kind : '';
+  const subject = NOTICE_SUBJECTS[kind];
+  const title = str(payload.tripTitle, 120);
+  const body = str(payload.body, 300);
+  const tripId = typeof payload.tripId === 'string' && UUID.test(payload.tripId) ? payload.tripId : null;
+  if (!subject || !title || !body || !tripId) throw new Error('template_data_invalid');
+  return {
+    subject: `${subject}: ${title}`,
+    text: [title, '', body, '', `Planı açın: ${ctx.appPublicOrigin}/planlar/${tripId}`, '', ...NOTICE_FOOTER, ''].join('\r\n'),
+  };
+};
+
+/** Günlük özet (NOT-02; PRD §11: yeni üye ve harcama değişiklikleri). Plan başına satırlar; fazlası sayıyla. */
+const dailyDigest: Renderer = (payload, _secret, ctx) => {
+  const date = typeof payload.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.date) ? payload.date : null;
+  const groups = Array.isArray(payload.groups) ? payload.groups : null;
+  const more = typeof payload.more === 'number' && Number.isInteger(payload.more) && payload.more >= 0 ? payload.more : null;
+  if (!date || !groups || groups.length === 0 || more === null) throw new Error('template_data_invalid');
+  const lines: string[] = ['Planlarınızdaki son 24 saatin özeti:', ''];
+  for (const g of groups as Record<string, unknown>[]) {
+    const title = str(g.tripTitle, 120);
+    const tripId = typeof g.tripId === 'string' && UUID.test(g.tripId) ? g.tripId : null;
+    const items = Array.isArray(g.lines) ? g.lines.map((l) => str(l, 300)) : [];
+    if (!title || !tripId || items.length === 0 || items.some((l) => l === null)) throw new Error('template_data_invalid');
+    lines.push(title, ...items.map((l) => `- ${l}`), `Planı açın: ${ctx.appPublicOrigin}/planlar/${tripId}`, '');
+  }
+  if (more > 0) lines.push(`Uygulamada ${more} bildirim daha var.`, '');
+  return { subject: 'Günlük özet: planlarınızda neler oldu', text: [...lines, ...NOTICE_FOOTER, ''].join('\r\n') };
+};
+
 const TEMPLATES: Record<string, Renderer> = {
+  // NOT-02: bildirim e-postaları (işlem iletisi; pazarlama değil).
+  'trip_notice@1': tripNotice,
+  'daily_digest@1': dailyDigest,
   'login_code@1': codeEmail(
     'Giriş kodunuz',
     'Giriş kodunuz',

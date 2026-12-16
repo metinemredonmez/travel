@@ -2802,6 +2802,7 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
   - RLS: `app_api` kendi bildirimini okur ve okundu işaretler (kullanıcıda `recipient_user_id`, misafirde `recipient_member_id`); `app_worker` yalnız ekler (okuyamaz).
   - Alıcı fonksiyonları (SECURITY DEFINER, yalnız `app_worker`): `trips.notice_audience(trip, 'all' | 'managers')`, `trips.notice_member`, `trips.notice_poll`, `trips.notice_decision` (teyit isteği bayrağıyla), `ledger.notice_expense(expense, kind)` (işlemi yapan hariç), `ledger.notice_transfer(transfer, kind)`. Yalnız etkin üyeler.
   - İndeksler kısmi: kullanıcı ve üye için `(…, created_at DESC, id DESC)`.
+- **E-posta (NOT-02, 16.12.2026): migration `0037_notification_email.sql`.** `notifications.notice_recipient_email(user, member)` (SECURITY DEFINER, yalnız `app_worker`): kayıtlı kullanıcıda etkin hesabın doğrulanmış adresi, misafirde ayrılmamış üyenin doğrulanmış misafir adresi, yoksa NULL. `app_worker` bildirimleri günlük özet için okur (yalnız gereken sütunlar) ve `email_outbox`'a işlem iletisi ekler (gizli yük sütunları hariç). E-posta tekil anahtarı: anlıkta `<olay>:<üye>:<tür>:email`, özette `digest:<gün>:<alıcı>`.
 
 ##### `notifications.notification_preference`
 

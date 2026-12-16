@@ -49,6 +49,9 @@ export const QUEUES = {
   // Uygulama içi bildirim dağıtımı (NOT-01; 40 §12.2: 5 deneme / üstel). Alıcılar işin çalıştığı anda hesaplanır;
   // bildirim satırı olay + alıcı anahtarıyla tekildir, yeniden deneme ikinci bildirim üretmez.
   'notify-fanout': { attempts: 5, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
+  // Günlük bildirim özeti e-postası (NOT-02): akşam 19:00; alıcı başına gün tekil anahtarı, tekrar çalışma ikinci özet
+  // üretmez.
+  'notification-digest': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -66,6 +69,7 @@ export interface JobData {
   'trip-place-listing': { placeId: string };
   /** Olay kimliği, türü ve kayıt şemasıyla doğrulanmış yükü (yalnız kimlikler ve sabit kümeler). */
   'notify-fanout': { eventId: string; eventType: EventType; payload: Record<string, unknown> };
+  'notification-digest': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -239,6 +243,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'travel-matrix-prewarm', queue: 'travel-matrix-prewarm', pattern: '10 1-6 * * *' },
   { id: 'radar-retention', queue: 'radar-retention', pattern: '45 3 * * *' },
   { id: 'poll-close', queue: 'poll-close', pattern: '* * * * *' },
+  { id: 'notification-digest', queue: 'notification-digest', pattern: '0 19 * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';
