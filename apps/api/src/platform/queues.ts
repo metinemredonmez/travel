@@ -46,6 +46,9 @@ export const QUEUES = {
   // Karardaki tesis yayından kalkınca ya da geri gelince kilitli planları işaretler (GRP-08 AC3). Olayın yönüne değil
   // tesisin güncel yayın durumuna bakar: sıra karışsa ya da olay tekrar gelse de sonuç aynı, bildirim tekrar etmez.
   'trip-place-listing': { attempts: 5, backoffMs: 30_000, concurrency: 2, timeoutMs: 30_000 },
+  // Uygulama içi bildirim dağıtımı (NOT-01; 40 §12.2: 5 deneme / üstel). Alıcılar işin çalıştığı anda hesaplanır;
+  // bildirim satırı olay + alıcı anahtarıyla tekildir, yeniden deneme ikinci bildirim üretmez.
+  'notify-fanout': { attempts: 5, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -61,13 +64,15 @@ export interface JobData {
   'radar-retention': Record<string, never>;
   'poll-close': Record<string, never>;
   'trip-place-listing': { placeId: string };
+  /** Olay kimliği, türü ve kayıt şemasıyla doğrulanmış yükü (yalnız kimlikler ve sabit kümeler). */
+  'notify-fanout': { eventId: string; eventType: EventType; payload: Record<string, unknown> };
 }
 
 export interface Route<T extends EventType> {
   queue: QueueName;
   /** BullMQ tekilleştirme anahtarı: aynı kimlik kuyrukta varken ikinci ekleme yok sayılır. */
   jobId: (payload: EventPayloads[T], eventId: string) => string;
-  data: (payload: EventPayloads[T]) => JobData[QueueName];
+  data: (payload: EventPayloads[T], eventId: string) => JobData[QueueName];
   /** 1 en yüksek. */
   priority?: (payload: EventPayloads[T]) => number;
 }
@@ -113,22 +118,107 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   // Tüketici admin bildirim kuyruğuyla (ADM-06): p1 bildirim için admin uyarısı.
   'report.created': [],
   // Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı" bildirimi.
-  'poll.closed': [],
+  'poll.closed': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'poll.closed', payload: { ...p } }),
+    },
+  ],
   // Tüketici bildirim dilimiyle (NOT-01): üyelere "karar kilitlendi" ve "karar yeniden açıldı".
-  'trip.decided': [],
-  'trip.reopened': [],
+  'trip.decided': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.decided', payload: { ...p } }),
+    },
+  ],
+  'trip.reopened': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.reopened', payload: { ...p } }),
+    },
+  ],
   // Tüketici bildirim dilimiyle (NOT-01): organizatöre "Tesis artık listelenmiyor" ve "Tesis yeniden yayında".
-  'trip.place_unlisted': [],
-  'trip.place_relisted': [],
-  // Masraf defteri (LED-01 AC5): bölüşüme dahil üyelere uygulama içi bildirim NOT-01 diliminde.
-  'expense.added': [],
-  'expense.updated': [],
-  'expense.deleted': [],
-  // "Gönderdim / Aldım / Almadım" (LED-03): taraflara uygulama içi bildirim NOT-01 diliminde.
-  'transfer.marked_sent': [],
-  'transfer.confirmed': [],
-  'transfer.disputed': [],
-  'transfer.cancelled': [],
+  'trip.place_unlisted': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.place_unlisted', payload: { ...p } }),
+    },
+  ],
+  'trip.place_relisted': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.place_relisted', payload: { ...p } }),
+    },
+  ],
+  // Uygulama içi bildirim (NOT-01): plan, oylama, karar, defter ve transfer olayları dağıtım işine gider.
+  'member.joined': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'member.joined', payload: { ...p } }),
+    },
+  ],
+  'poll.opened': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'poll.opened', payload: { ...p } }),
+    },
+  ],
+  'expense.added': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'expense.added', payload: { ...p } }),
+    },
+  ],
+  'expense.updated': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'expense.updated', payload: { ...p } }),
+    },
+  ],
+  'expense.deleted': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'expense.deleted', payload: { ...p } }),
+    },
+  ],
+  'transfer.marked_sent': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'transfer.marked_sent', payload: { ...p } }),
+    },
+  ],
+  'transfer.confirmed': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'transfer.confirmed', payload: { ...p } }),
+    },
+  ],
+  'transfer.disputed': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'transfer.disputed', payload: { ...p } }),
+    },
+  ],
+  'transfer.cancelled': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'transfer.cancelled', payload: { ...p } }),
+    },
+  ],
 };
 
 export interface ScheduleDefinition {

@@ -114,6 +114,8 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'trip.reopened': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007' },
     'trip.place_unlisted': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', placeId },
     'trip.place_relisted': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', placeId },
+    'member.joined': { tripId: '0190a000-0000-7000-8000-000000000005', memberId: '0190a000-0000-7000-8000-00000000000b' },
+    'poll.opened': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', pollType: 'date' },
     'expense.added': { tripId: '0190a000-0000-7000-8000-000000000005', expenseId: '0190a000-0000-7000-8000-000000000009' },
     'expense.updated': { tripId: '0190a000-0000-7000-8000-000000000005', expenseId: '0190a000-0000-7000-8000-000000000009', version: 2 },
     'expense.deleted': { tripId: '0190a000-0000-7000-8000-000000000005', expenseId: '0190a000-0000-7000-8000-000000000009' },
@@ -129,7 +131,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
       const jobId = route.jobId(samples[type], '0190a000-0000-7000-8000-0000000000ff');
       assert.ok(!jobId.includes(':') && !/^[0-9]+$/.test(jobId), `${type}: jobId`);
       // İş gövdesi yalnız kimlik taşır.
-      for (const key of Object.keys(route.data(samples[type]))) assert.doesNotMatch(key, FORBIDDEN_FIELD);
+      for (const key of Object.keys(route.data(samples[type], '0190a000-0000-7000-8000-0000000000ff'))) assert.doesNotMatch(key, FORBIDDEN_FIELD);
     }
   }
   assert.equal(ROUTES['email.queued'][0]?.priority?.(payload), 1);

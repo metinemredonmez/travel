@@ -852,6 +852,21 @@ export interface Database {
     after: string | null;
     created_at: ColumnType<Date, never, never>;
   };
+  /** Uygulama içi bildirim (NOT-01; migration 0036). api yalnız okur ve `read_at` yazar; worker ekler. */
+  'notifications.notification': {
+    id: Generated<string>;
+    recipient_user_id: string | null;
+    recipient_member_id: string | null;
+    type: string;
+    trip_id: string | null;
+    subject_id: string | null;
+    title: string;
+    body: string;
+    dedupe_key: string;
+    created_at: ColumnType<Date, never, never>;
+    read_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    expires_at: ColumnType<Date, never, never>;
+  };
   /** Defter CSV bağlantısı (LED-05; migration 0035). api yalnız ekler; tüketme fonksiyonla. */
   'ledger.ledger_export': {
     id: Generated<string>;

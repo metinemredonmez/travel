@@ -8641,7 +8641,7 @@ paths:
       operationId: listNotifications
       tags: [Bildirim]
       summary: Bildirimlerim
-      description: Kullanıcıya ya da misafirin bağlı olduğu plana ait uygulama içi bildirimler.
+      description: "Kayıtlı kullanıcının bütün planlarındaki, misafirin yalnız kendi üyeliğindeki uygulama içi bildirimler (NOT-01). Yeni önce; imleç isteyene ve filtreye bağlıdır. 90 günden eski bildirim görünmez. Bildirimleri olaylardan worker üretir (alıcılar o anda hesaplanır: plandan çıkarılan üye atlanır, işlemi yapan kendine bildirim almaz); metin yazma anında sabitlenir. Başlık plan adıdır; metinde IBAN ve e-posta yok."
       parameters:
         - name: unreadOnly
           in: query
@@ -8685,10 +8685,10 @@ paths:
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    type: member_joined
+                    type: decision_locked
                     tripId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     title: "İğneada kampı – Mayıs"
-                    body: "Ece kararı kilitledi: 15–16 Mayıs."
+                    body: "Karar kilitlendi: 15–16 Mayıs, Göl Kenarı Bungalov."
                     subjectId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     createdAt: "2026-12-11T09:30:00Z"
                     readAt: "2026-12-11T09:30:00Z"
@@ -8721,7 +8721,7 @@ paths:
       operationId: markNotificationsRead
       tags: [Bildirim]
       summary: Bildirimleri okundu işaretle
-      description: Kimlik listesi ya da bir zamana kadar hepsi. Başkasının bildirimi sessizce yok sayılır.
+      description: "Kimlik listesi (en çok 100) ya da `before` anına kadar hepsi (`all: true`). Başkasının, olmayan ya da zaten okunmuş bildirim sessizce yok sayılır. Okunma zamanı sunucu saatidir; okundu işareti geri alınmaz."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -14541,11 +14541,16 @@ components:
             - poll_closed
             - decision_locked
             - decision_reopened
+            - rsvp_confirmation_requested
             - place_unpublished
+            - place_relisted
             - expense_added
+            - expense_updated
+            - expense_deleted
             - transfer_marked_sent
             - transfer_confirmed
             - transfer_disputed
+            - transfer_cancelled
             - weather_alert
             - trip_reminder
             - member_removed

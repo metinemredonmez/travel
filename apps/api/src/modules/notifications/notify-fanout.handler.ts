@@ -1,0 +1,194 @@
+// `notify-fanout` (NOT-01; PRD §11 bildirim olayları; 40 §12.2–12.3; BUS-05, LOG-02): bir olaydan uygulama içi
+// bildirimleri üretir.
+// - Alıcılar işin çalıştığı anda dar veritabanı fonksiyonlarıyla hesaplanır (`trips.notice_*`, `ledger.notice_*`):
+//   plandan çıkarılan üye atlanır, işlemi yapan kendine bildirim almaz. worker plan ve defter tablolarına doğrudan
+//   erişmez.
+// - Kayıtlı üyeye kullanıcı kimliğiyle (tüm planlarının bildirimleri bir arada), misafire üye kimliğiyle yazılır.
+// - Bildirim olay + alıcı + tür anahtarıyla tekildir: yeniden deneme ya da olayın ikinci kez gelmesi ikinci bildirim
+//   üretmez. Bir olayın bütün bildirimleri tek transaction'da yazılır.
+// - Kuyruğa yalnız kimlik ve sabit kümeler girer; metin bu işte, okuma anında değil yazma anında üretilir.
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { sql, type Transaction } from 'kysely';
+import type { Database, Db } from '../../platform/database.js';
+import type { EventType } from '../../platform/events.js';
+import { validateEventPayload } from '../../platform/events.js';
+import { DATABASE } from '../../platform/tokens.js';
+import { type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
+import { type NoticeType, TEXTS, title } from './notice-text.js';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+type Trx = Transaction<Database>;
+
+export interface Notice {
+  memberId: string;
+  userId: string | null;
+  type: NoticeType;
+  tripId: string;
+  subjectId: string | null;
+  title: string;
+  body: string;
+}
+
+interface Recipient {
+  member_id: string;
+  user_id: string | null;
+  trip_title: string;
+}
+
+@Injectable()
+export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModuleInit {
+  readonly queue = 'notify-fanout' as const;
+
+  private readonly logger = new Logger('NotifyFanout');
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    private readonly registry: JobRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.registry.register(this);
+  }
+
+  async handle(data: { eventId: string; eventType: EventType; payload: Record<string, unknown> }): Promise<void> {
+    if (typeof data.eventId !== 'string' || !UUID_PATTERN.test(data.eventId)) throw new PermanentJobError('invalid_job_data');
+    if (validateEventPayload(data.eventType, data.payload).length > 0) throw new PermanentJobError('invalid_job_data');
+    const written = await this.db.transaction().execute(async (trx) => {
+      const notices = await this.notices(trx, data.eventType, data.payload as Record<string, string>);
+      if (notices.length === 0) return 0;
+      await trx
+        .insertInto('notifications.notification')
+        .values(
+          notices.map((n) => ({
+            recipient_user_id: n.userId,
+            recipient_member_id: n.userId === null ? n.memberId : null,
+            type: n.type,
+            trip_id: n.tripId,
+            subject_id: n.subjectId,
+            title: n.title,
+            body: n.body,
+            dedupe_key: `${data.eventId}:${n.memberId}:${n.type}`,
+          })),
+        )
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+      return notices.length;
+    });
+    if (written > 0) this.logger.log({ event: 'notifications.fanout', eventType: data.eventType, recipients: written });
+  }
+
+  /** Olay → bildirimler. Bilinmeyen olay türü kalıcı hatadır (rota tablosu ile bu anahtar birlikte değişir). */
+  private async notices(trx: Trx, type: EventType, p: Record<string, string>): Promise<Notice[]> {
+    switch (type) {
+      case 'member.joined': {
+        const [joined] = (await sql<{ trip_id: string; display_name: string }>`SELECT * FROM trips.notice_member(${p.memberId}::uuid)`.execute(trx)).rows;
+        if (!joined) return [];
+        const managers = await this.audience(trx, p.tripId ?? '', 'managers');
+        return managers
+          .filter((r) => r.member_id !== p.memberId)
+          .map((r) => this.notice(r, 'member_joined', p.tripId ?? '', p.memberId ?? null, TEXTS.memberJoined(joined.display_name)));
+      }
+      case 'poll.opened':
+      case 'poll.closed': {
+        const [poll] = (
+          await sql<{ trip_id: string; poll_type: string; created_by_member_id: string }>`SELECT * FROM trips.notice_poll(${p.pollId}::uuid)`.execute(trx)
+        ).rows;
+        // Karar kilidinin kapattığı oylama ayrı bildirim üretmez (karar bildirimi yeter).
+        if (!poll || (type === 'poll.closed' && p.closedBy === 'decision')) return [];
+        const all = await this.audience(trx, poll.trip_id, 'all');
+        const skip = type === 'poll.opened' || p.closedBy === 'member' ? poll.created_by_member_id : null;
+        return all
+          .filter((r) => r.member_id !== skip)
+          .map((r) =>
+            this.notice(
+              r,
+              type === 'poll.opened' ? 'poll_opened' : 'poll_closed',
+              poll.trip_id,
+              p.pollId ?? null,
+              type === 'poll.opened' ? TEXTS.pollOpened(poll.poll_type) : TEXTS.pollClosed(poll.poll_type),
+            ),
+          );
+      }
+      case 'trip.decided':
+      case 'trip.reopened':
+      case 'trip.place_unlisted':
+      case 'trip.place_relisted':
+        return this.decisionNotices(trx, type, p);
+      case 'expense.added':
+      case 'expense.updated':
+      case 'expense.deleted': {
+        const kind = type.slice('expense.'.length) as 'added' | 'updated' | 'deleted';
+        const { rows } = await sql<Recipient & { trip_id: string; description: string; amount_kurus: string; actor_name: string | null }>`
+          SELECT * FROM ledger.notice_expense(${p.expenseId}::uuid, ${kind})`.execute(trx);
+        return rows.map((r) =>
+          this.notice(r, `expense_${kind}`, r.trip_id, p.expenseId ?? null, TEXTS.expense(kind, r.actor_name ?? 'Bir üye', r.description, Number(r.amount_kurus))),
+        );
+      }
+      case 'transfer.marked_sent':
+      case 'transfer.confirmed':
+      case 'transfer.disputed':
+      case 'transfer.cancelled': {
+        const kind = type.slice('transfer.'.length) as 'marked_sent' | 'confirmed' | 'disputed' | 'cancelled';
+        const { rows } = await sql<Recipient & { trip_id: string; amount_kurus: string; actor_name: string | null }>`
+          SELECT * FROM ledger.notice_transfer(${p.transferId}::uuid, ${kind})`.execute(trx);
+        return rows.map((r) =>
+          this.notice(r, `transfer_${kind}`, r.trip_id, p.transferId ?? null, TEXTS.transfer(kind, r.actor_name ?? 'Bir üye', Number(r.amount_kurus))),
+        );
+      }
+      default:
+        throw new PermanentJobError('unsupported_event');
+    }
+  }
+
+  private async decisionNotices(trx: Trx, type: EventType, p: Record<string, string>): Promise<Notice[]> {
+    const { rows } = await sql<
+      Recipient & {
+        trip_id: string;
+        confirm: boolean;
+        start_date: string;
+        end_date: string;
+        place_name: string | null;
+        decided_by_member_id: string;
+        superseded_by_member_id: string | null;
+      }
+    >`SELECT * FROM trips.notice_decision(${p.decisionId}::uuid)`.execute(trx);
+    const out: Notice[] = [];
+    for (const r of rows) {
+      const subject = p.decisionId ?? null;
+      if (type === 'trip.decided') {
+        if (r.member_id !== r.decided_by_member_id) {
+          out.push(this.notice(r, 'decision_locked', r.trip_id, subject, TEXTS.decisionLocked(r.start_date, r.end_date, r.place_name)));
+        }
+        // GRP-04 AC3: seçilen tarihe "Olabilir" ya da "Uygun değil" demiş üyeye teyit isteği (kilitleyene de).
+        if (r.confirm) out.push(this.notice(r, 'rsvp_confirmation_requested', r.trip_id, subject, TEXTS.rsvpConfirmation(r.start_date, r.end_date)));
+      } else if (type === 'trip.reopened') {
+        if (r.member_id !== r.superseded_by_member_id) out.push(this.notice(r, 'decision_reopened', r.trip_id, subject, TEXTS.decisionReopened()));
+      }
+    }
+    if (type === 'trip.place_unlisted' || type === 'trip.place_relisted') {
+      // Organizatörlere (GRP-08 AC3); tesis adı kararın kart görüntüsünden.
+      const place = rows[0]?.place_name ?? null;
+      const managers = await this.audience(trx, p.tripId ?? '', 'managers');
+      return managers.map((r) =>
+        this.notice(
+          r,
+          type === 'trip.place_unlisted' ? 'place_unpublished' : 'place_relisted',
+          p.tripId ?? '',
+          p.decisionId ?? null,
+          type === 'trip.place_unlisted' ? TEXTS.placeUnpublished(place) : TEXTS.placeRelisted(place),
+        ),
+      );
+    }
+    return out;
+  }
+
+  private async audience(trx: Trx, tripId: string, scope: 'all' | 'managers'): Promise<Recipient[]> {
+    if (!UUID_PATTERN.test(tripId)) return [];
+    return (await sql<Recipient>`SELECT * FROM trips.notice_audience(${tripId}::uuid, ${scope})`.execute(trx)).rows;
+  }
+
+  private notice(r: Recipient, type: NoticeType, tripId: string, subjectId: string | null, text: string): Notice {
+    return { memberId: r.member_id, userId: r.user_id, type, tripId, subjectId, title: title(r.trip_title), body: text };
+  }
+}

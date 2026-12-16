@@ -19,6 +19,7 @@ import { AuditRecorder } from '../../platform/audit.js';
 import type { ApiConfig } from '../../platform/config.js';
 import type { Db } from '../../platform/database.js';
 import { Idempotency } from '../../platform/idempotency.js';
+import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
 import { SecurityEvents } from '../../platform/security-events.js';
@@ -59,6 +60,7 @@ export class TripJoins {
     private readonly audit: AuditRecorder,
     private readonly names: AccountNames,
     private readonly guests: GuestSessions,
+    private readonly outbox: Outbox,
   ) {}
 
   async join(
@@ -162,6 +164,8 @@ export class TripJoins {
               })
               .execute();
           }
+          // NOT-01: organizatörlere "plana katıldı" bildirimi (dağıtımda alıcılar hesaplanır; katılan hariç).
+          await this.outbox.add(trx, 'member.joined', memberId, { tripId: row.trip_id, memberId });
           await this.audit.record(trx, {
             actor: asUser ? { kind: 'user', id: asUser.userId, roles: [role] } : { kind: 'guest', id: memberId, roles: [role] },
             action: 'trips.member.join',

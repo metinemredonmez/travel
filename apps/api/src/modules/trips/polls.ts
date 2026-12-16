@@ -595,6 +595,8 @@ export class TripPolls {
         })
         .execute();
       await trx.insertInto('trips.poll_option').values(rows).execute();
+      // NOT-01: oylama açıldı bildirimi (alıcılar dağıtımda hesaplanır; açan hariç).
+      await this.outbox.add(trx, 'poll.opened', pollId, { tripId, pollId, pollType: input.type });
       const [poll] = await pollViews(trx, this.listed, tripId, me.memberId, now, pollId);
       if (!poll) throw new Error('Açılan oylama okunamadı');
       return poll;

@@ -168,6 +168,28 @@ export const EVENTS = {
       properties: { tripId: UUID, decisionId: UUID },
     },
   },
+  // trips: plana yeni üye katıldı (davetle; GRP-03). Tüketici NOT-01: organizatörlere "plana katıldı".
+  'member.joined': {
+    version: 1,
+    aggregate: 'trip_member',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'memberId'],
+      properties: { tripId: UUID, memberId: UUID },
+    },
+  },
+  // trips: oylama açıldı (GRP-06, GRP-07). Tüketici NOT-01: açan dışındaki üyelere.
+  'poll.opened': {
+    version: 1,
+    aggregate: 'poll',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'pollId', 'pollType'],
+      properties: { tripId: UUID, pollId: UUID, pollType: { enum: ['date', 'plan'] } },
+    },
+  },
   // ledger (41 §12.3): harcama eklendi, düzenlendi, silindi (LED-01 AC5). Tüketici NOT-01: bölüşüme dahil üyelere
   // uygulama içi bildirim; alıcılar harcamanın paylarından okunur. Tutar, açıklama ve üye kimliği taşınmaz.
   'expense.added': {
@@ -259,6 +281,8 @@ export interface EventPayloads {
   'trip.reopened': { tripId: string; decisionId: string };
   'trip.place_unlisted': { tripId: string; decisionId: string; placeId: string };
   'trip.place_relisted': { tripId: string; decisionId: string; placeId: string };
+  'member.joined': { tripId: string; memberId: string };
+  'poll.opened': { tripId: string; pollId: string; pollType: 'date' | 'plan' };
   'expense.added': { tripId: string; expenseId: string };
   'expense.updated': { tripId: string; expenseId: string; version: number };
   'expense.deleted': { tripId: string; expenseId: string };

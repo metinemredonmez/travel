@@ -2795,6 +2795,13 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | `expires_at` | `timestamptz` | ✗ | — | — | Varsayım: oluşturma + 90 gün |
 
 - İndeks: `(recipient_user_id, created_at DESC) WHERE read_at IS NULL`; `(recipient_member_id, created_at DESC)`; `(expires_at)`.
+- **Uygulandı (NOT-01, 16.12.2026): migration `0036_notifications.sql`.** Tanımdan sapmalar:
+  - `payload` yerine sütunlar: `title` (≤ 120, plan adı), `body` (≤ 300, tek satır), `subject_id` (ilgili kayıt). Spec `Notification` alanlarıyla birebir.
+  - `type` kapalı küme (spec `Notification.type`; `notification_type_ck`); `dedupe_key` boş olamaz (`<olay kimliği>:<üye>:<tür>`).
+  - `created_at` ve `expires_at` (+90 gün) sunucuda; yalnız `read_at` değişir, bir kez, sunucu saatiyle (`notification_guard`).
+  - RLS: `app_api` kendi bildirimini okur ve okundu işaretler (kullanıcıda `recipient_user_id`, misafirde `recipient_member_id`); `app_worker` yalnız ekler (okuyamaz).
+  - Alıcı fonksiyonları (SECURITY DEFINER, yalnız `app_worker`): `trips.notice_audience(trip, 'all' | 'managers')`, `trips.notice_member`, `trips.notice_poll`, `trips.notice_decision` (teyit isteği bayrağıyla), `ledger.notice_expense(expense, kind)` (işlemi yapan hariç), `ledger.notice_transfer(transfer, kind)`. Yalnız etkin üyeler.
+  - İndeksler kısmi: kullanıcı ve üye için `(…, created_at DESC, id DESC)`.
 
 ##### `notifications.notification_preference`
 

@@ -1516,6 +1516,47 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, NOT-01):** Uygulama içi bildirim uygulandı: `listNotifications`, `markNotificationsRead` ve worker'da `notify-fanout` dağıtım işi. Kod: `apps/api/src/modules/notifications/inbox.ts`, `inbox.controller.ts` (api); `notify-fanout.handler.ts`, `notice-text.ts` (worker). Yeni olaylar: `member.joined` (davetle katılım), `poll.opened` (oylama açıldı). Olay → kuyruk tablosu (`platform/queues.ts`) plan, oylama, karar, tesis, harcama ve transfer olaylarını dağıtım işine yönlendirir; rölenin `data` çağrısı artık olay kimliğini de alır. Veritabanı: migration `0036_notifications.sql` (`notifications.notification`, alıcı fonksiyonları `trips.notice_*`, `ledger.notice_*`). Spec'te `Notification.type` kümesi genişledi (`rsvp_confirmation_requested`, `place_relisted`, `expense_updated`, `expense_deleted`, `transfer_cancelled`) ve uç açıklamaları kurallarla eşitlendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (kendi bildirimi; başkasınınki sessizce yok sayılır; satır politikası), BUS-04 (okundu bir kez), BUS-05 (alıcılar işin çalıştığı anda; olay + alıcı + tür tekil anahtarı), LOG-02 (kuyrukta yalnız kimlik; metinde IBAN ve e-posta temizlenir), İL-03 (dil kuralı).
+
+| Olay | Bildirim türü | Alıcı |
+| --- | --- | --- |
+| `member.joined` | `member_joined` | Organizatör ve ortak organizatör (katılan hariç) |
+| `poll.opened` | `poll_opened` | Planın etkin üyeleri (açan hariç) |
+| `poll.closed` (üye ya da sistem) | `poll_closed` | Etkin üyeler (üye kapattıysa kapatan hariç); kararın kapattığı oylama bildirim üretmez |
+| `trip.decided` | `decision_locked`; `rsvp_confirmation_requested` | Kilitleyen hariç herkes; seçilen tarihe "Olabilir" ya da "Uygun değil" demiş ve sonra RSVP göndermemiş üye (GRP-04 AC3) |
+| `trip.reopened` | `decision_reopened` | Yeniden açan hariç herkes |
+| `trip.place_unlisted` / `relisted` | `place_unpublished` / `place_relisted` | Organizatör ve ortak organizatör |
+| `expense.added` / `updated` / `deleted` | `expense_*` | Bölüşüme dahil etkin üyeler (işlemi yapan hariç) |
+| `transfer.marked_sent` / `cancelled` | `transfer_marked_sent` / `transfer_cancelled` | Alacaklı (birleştirme iptali sessiz) |
+| `transfer.confirmed` / `disputed` | `transfer_confirmed` / `transfer_disputed` | Borçlu |
+
+**Doğrulanmış (testle):**
+
+- Katılım yalnız organizatöre; oylama açıldığında açan dışındaki üyelere; karar kilitlenince kilitleyen dışındaki herkese ve "Olabilir" diyen üyeye ayrıca teyit isteği; kararın kapattığı oylama ayrı bildirim üretmez. Harcama bölüşümdekilere (ekleyen hariç); "Gönderdim" alacaklıya, "Aldım" borçluya. Metinler: "Deniz harcama ekledi: Market (900,00 TL).", "Mert sana 300,00 TL gönderdiğini işaretledi. Aldıysan onayla.", "Karar kilitlendi: …, [TEST] Göl Kenarı Bungalov."
+- Aynı olayın yeniden teslimi ikinci bildirim üretmez. Plandan çıkarılan üye sonraki olaylarda alıcı olmaz.
+- Kutu: kullanıcı yalnız kendi bildirimlerini, misafir yalnız kendi üyeliğininkini görür; plan dışı kişi boş liste, kimliksiz 401. Yeni önce, imleçli; imleç başka filtreye ya da kişiye taşınmaz (422); biçimsiz filtre 422.
+- Okundu: başkasının bildirimi sessizce yok sayılır; kimlik listesiyle ve bir ana kadar hepsi; gövde kuralları (boş liste, eksik `before`, biçimsiz zaman, karışık gövde) 422.
+- Veritabanı: tek alıcı, bilinen tür, tek satır metin, okunmamış başlar; tekil anahtar; worker ekler ama okuyamaz, api ekleyemez; okundu bir kez ve sunucu saatiyle, başka alan değişmez; alıcı fonksiyonları api'ye kapalı, worker'a açık; kapsamlar (tüm üyeler, organizatörler), işlemi yapanın dışlanması, çıkarılan üye.
+- Metinler: tarih ve tutar biçimi, kısaltma, IBAN ve e-posta temizliği, "öde", "bakiye", "cüzdan" yok.
+- Testler: `apps/api/test/notifications.int.test.ts` (2), `apps/api/test/unit/notice-text.unit.test.ts` (3), `apps/api/test/unit/worker.unit.test.ts` (yeni rotalar), `packages/db/test/migrations.int.test.ts` ("bildirim (NOT-01)", yetki envanteri).
+
+**Varsayım (NOT-01):**
+
+- Kayıtlı üyenin bildirimi kullanıcı kimliğine yazılır (bütün planları bir kutuda); misafirinki üye kimliğine. Misafir sonradan hesaba bağlanırsa eski misafir bildirimleri kutusuna taşınmaz.
+- Metin yazma anında sabitlenir (üye adı ya da tesis adı sonra değişse de eski bildirim aynı kalır).
+- Bildirimler 90 gün sonra görünmez; satırları silen saklama işi NOT-J/saklama diliminde.
+- `poll_closing_soon`, `weather_alert`, `trip_reminder` (NOT-J), `member_removed` ve `member_merge_requested` türleri kümede var ama bu dilimde üretilmiyor.
+- Okunmamış sayısı için ayrı uç yok; istemci `unreadOnly=true&limit=1` ile varlığı denetleyebilir.
+
+**Öneri (NOT-01):**
+
+- NOT-02 (e-posta) aynı dağıtım işinden beslensin: alıcı hesaplaması ve tekil anahtar ortak, kanal tercihi (`notification_preference`) eklensin.
+- Mobil push (NOT-03) bildirim satırı yazıldıktan sonra `push-send` işine bağlansın.
+
+**Açık soru (NOT-01):**
+
+- Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
+
 **Uygulama notu (16.12.2026, LED-05, AC1):** Defterin CSV dışa aktarımı uygulandı: `createLedgerExport` (`POST /v1/trips/{tripId}/ledger-exports`) ve `downloadLedgerExport` (`GET /v1/ledger-exports/{exportToken}`). Spec'e iki uç, `LedgerExportLink` şeması ve `ExportToken` parametresi eklendi; sınır listesine `ledger_exports` eklendi. Kod: `apps/api/src/modules/ledger/exports.ts`, `exports.controller.ts`, `csv.ts`. Veritabanı: migration `0035_ledger_export.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (yalnız organizatör ve ortak organizatör), AZ-03 (tek kullanımlık, süreli bağlantı; aynı 404), DAT-02 ve FIL-04 (imzalı bağlantı, `attachment`, `no-store`, `no-referrer`), INP-03 (CSV formül enjeksiyonu), LOG-01 (istek ve indirme güvenlik olayı), LOG-02 (token yalnız özetiyle saklanır).
 
 **Doğrulanmış (testle):**

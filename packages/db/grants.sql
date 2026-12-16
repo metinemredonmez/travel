@@ -329,3 +329,13 @@ GRANT UPDATE (iban_ciphertext, wrapped_dek, kek_key_id, key_version, iban_last4,
 -- Defter CSV bağlantısı (LED-05): organizatör ekler (politika); tablo okunmaz, bağlantı yalnız dar fonksiyonla tüketilir.
 GRANT INSERT (trip_id, requested_by_member_id, token_hash) ON ledger.ledger_export TO app_api;
 GRANT EXECUTE ON FUNCTION ledger.consume_ledger_export(bytea) TO app_api;
+
+-- Uygulama içi bildirim (NOT-01): api yalnız kendi bildirimini okur ve okundu işaretler (politika); worker yalnız
+-- ekler ve alıcıları dar fonksiyonlarla hesaplar (plan ve defter tablolarına doğrudan yetki yok).
+GRANT SELECT ON notifications.notification TO app_api;
+GRANT UPDATE (read_at) ON notifications.notification TO app_api;
+GRANT INSERT (recipient_user_id, recipient_member_id, type, trip_id, subject_id, title, body, dedupe_key)
+  ON notifications.notification TO app_worker;
+GRANT USAGE ON SCHEMA ledger TO app_worker;
+GRANT EXECUTE ON FUNCTION trips.notice_audience(uuid, text), trips.notice_member(uuid), trips.notice_poll(uuid),
+  trips.notice_decision(uuid), ledger.notice_expense(uuid, text), ledger.notice_transfer(uuid, text) TO app_worker;

@@ -641,6 +641,8 @@ const APP_API_PRIVILEGES = [
   'ledger.expense_revision(after):INSERT',
   'ledger.transfer:SELECT',
   'ledger.payout_info:SELECT',
+  'notifications.notification:SELECT',
+  'notifications.notification(read_at):UPDATE',
   'ledger.ledger_export(trip_id):INSERT',
   'ledger.ledger_export(requested_by_member_id):INSERT',
   'ledger.ledger_export(token_hash):INSERT',
@@ -683,6 +685,22 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.close_due_polls(integer):EXECUTE',
   // Kararın tesisi yayından kalkınca (GRP-08 AC3): yalnız işaretleme fonksiyonu.
   'function:trips.sync_decision_place(uuid):EXECUTE',
+  // Bildirim dağıtımı (NOT-01): yalnız alıcı fonksiyonları ve bildirim ekleme.
+  'function:trips.notice_audience(uuid,text):EXECUTE',
+  'function:trips.notice_member(uuid):EXECUTE',
+  'function:trips.notice_poll(uuid):EXECUTE',
+  'function:trips.notice_decision(uuid):EXECUTE',
+  'function:ledger.notice_expense(uuid,text):EXECUTE',
+  'function:ledger.notice_transfer(uuid,text):EXECUTE',
+  'schema:ledger:USAGE',
+  'notifications.notification(recipient_user_id):INSERT',
+  'notifications.notification(recipient_member_id):INSERT',
+  'notifications.notification(type):INSERT',
+  'notifications.notification(trip_id):INSERT',
+  'notifications.notification(subject_id):INSERT',
+  'notifications.notification(title):INSERT',
+  'notifications.notification(body):INSERT',
+  'notifications.notification(dedupe_key):INSERT',
   'schema:trips:USAGE',
   'schema:radar:USAGE',
   // Belge süresi süpürmesi (41 §4.1 katman 3): yalnız gereken sütunlar; belge sahibi ve kanıt okunamaz.
@@ -3472,6 +3490,90 @@ test('defter CSV bağlantısı (LED-05): yalnız organizatör ekler; tablo okunm
     await assert.rejects(as(a, add(t.member, 'lim-x')), violates('ledger_export_limit_ck'));
   } finally {
     await query(migratorUrl, `DELETE FROM ledger.ledger_export WHERE trip_id = '${t.trip}'`);
+  }
+});
+
+test('bildirim (NOT-01): alıcı yalnız kendininkini görür ve bir kez okundu işaretler; worker yalnız ekler; alıcı fonksiyonları etkin üyeleri ve işlemi yapanı ayırır', async () => {
+  const a = await newUser('note-a');
+  const b = await newUser('note-b');
+  const outsider = await newUser('note-c');
+  const t = await ownerTrip(a, 'planning');
+  const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+  const member = await one(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`);
+  const guest = await one(`INSERT INTO trips.trip_member (id, trip_id, display_name, role) VALUES (uuidv7(), '${t.trip}', 'Mert', 'guest') RETURNING id`);
+  const run = Date.now();
+  const note = (to: string, key: string, col = 'recipient_user_id') =>
+    `INSERT INTO notifications.notification (${col}, type, trip_id, title, body, dedupe_key)
+     VALUES ('${to}', 'expense_added', '${t.trip}', 'Plan', 'Banu harcama ekledi.', 'n.${run}.${key}')`;
+  try {
+    // Kısıtlar: tek alıcı, bilinen tür, tek satır metin, okunmamış başlar; aynı anahtar ikinci kez eklenmez.
+    for (const [sqlText, constraint] of [
+      [note(a, 'x').replace("'expense_added'", "'gift'"), 'notification_type_ck'],
+      [note(a, 'x').replace("'Banu harcama ekledi.'", "E'iki\\nsatır'"), 'notification_body_ck'],
+      [`INSERT INTO notifications.notification (recipient_user_id, recipient_member_id, type, title, body, dedupe_key) VALUES ('${a}', '${member}', 'poll_opened', 'P', 'B', 'n.${run}.both')`, 'notification_recipient_ck'],
+      [`INSERT INTO notifications.notification (recipient_user_id, type, title, body, dedupe_key, read_at) VALUES ('${a}', 'poll_opened', 'P', 'B', 'n.${run}.read', now())`, 'notification_insert_ck'],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, sqlText), violates(constraint), constraint);
+    }
+    // worker ekler, okuyamaz; api ekleyemez.
+    await query(workerUrl, note(a, 'a1'));
+    await query(workerUrl, note(b, 'b1'));
+    await query(workerUrl, note(guest, 'g1', 'recipient_member_id'));
+    await assert.rejects(query(workerUrl, note(a, 'a1')), /notification_dedupe_uq|duplicate key/);
+    assert.equal((await query(workerUrl, `${note(a, 'a1')} ON CONFLICT DO NOTHING`)).length, 0);
+    await assert.rejects(query(workerUrl, 'SELECT id FROM notifications.notification'), /permission denied/);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(note(a, 'api'))), /permission denied/);
+    // Okuma: kullanıcı ve misafir yalnız kendininkini; plan dışı hiçbirini.
+    const seen = async (kind: 'user' | 'guest', id: string) =>
+      (await asTripActor(kind, id, (c) => c.query<{ dedupe_key: string }>('SELECT dedupe_key FROM notifications.notification ORDER BY dedupe_key'))).rows.map((r) => r.dedupe_key);
+    assert.deepEqual(await seen('user', a), [`n.${run}.a1`]);
+    assert.deepEqual(await seen('guest', guest), [`n.${run}.g1`]);
+    assert.deepEqual(await seen('user', outsider), []);
+    // Okundu: yalnız kendisi, bir kez, sunucu saatiyle; başka alan değişmez; başkasınınki sessizce etkilenmez.
+    assert.equal((await asTripActor('user', b, (c) => c.query(`UPDATE notifications.notification SET read_at = now() WHERE dedupe_key = 'n.${run}.a1'`))).rowCount, 0);
+    await asTripActor('user', a, (c) => c.query(`UPDATE notifications.notification SET read_at = '2000-01-01' WHERE dedupe_key = 'n.${run}.a1'`));
+    const [mark] = await query<{ read_at: Date }>(migratorUrl, `SELECT read_at FROM notifications.notification WHERE dedupe_key = 'n.${run}.a1'`);
+    assert.ok(mark && mark.read_at.getFullYear() > 2000);
+    await assert.rejects(asTripActor('user', a, (c) => c.query(`UPDATE notifications.notification SET read_at = now() WHERE dedupe_key = 'n.${run}.a1'`)), violates('notification_immutable_ck'));
+    await assert.rejects(asTripActor('user', a, (c) => c.query(`UPDATE notifications.notification SET body = 'x' WHERE dedupe_key = 'n.${run}.a1'`)), /permission denied/);
+
+    // Alıcı fonksiyonları: api çağıramaz; worker çağırır. Kapsam: tüm etkin üyeler ya da organizatörler.
+    await assert.rejects(query(apiUrl, `SELECT * FROM trips.notice_audience('${t.trip}', 'all')`), /permission denied/);
+    const audience = async (scope: string) =>
+      (await query<{ member_id: string }>(workerUrl, `SELECT member_id FROM trips.notice_audience('${t.trip}', '${scope}')`)).map((r) => r.member_id).sort();
+    assert.deepEqual(await audience('all'), [t.member, member, guest].sort());
+    assert.deepEqual(await audience('managers'), [t.member]);
+    await assert.rejects(query(workerUrl, `SELECT * FROM trips.notice_audience('${t.trip}', 'everyone')`), /unknown audience scope/);
+    assert.deepEqual(await query(workerUrl, `SELECT display_name FROM trips.notice_member('${member}')`), [{ display_name: 'Banu' }]);
+
+    // Harcama: bölüşüme dahil etkin üyeler, işlemi yapan hariç; transfer: alacaklı ya da borçlu; birleştirme iptali sessiz.
+    const exp = await ownerTx(async (c) => {
+      const id = (await c.query<{ id: string }>(
+        `INSERT INTO ledger.expense (trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
+         VALUES ('${t.trip}', '${member}', 300, 'Odun', 'other', '2027-05-15', 'equal', '${member}') RETURNING id`,
+      )).rows[0]?.id ?? '';
+      for (const m of [t.member, member, guest]) await c.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${t.trip}', '${m}', 100)`);
+      await c.query(`INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after) VALUES ('${id}', '${t.trip}', 1, 'create', '${member}', '{}')`);
+      return id;
+    });
+    const expense = await query<{ member_id: string; actor_name: string; amount_kurus: string }>(workerUrl, `SELECT member_id, actor_name, amount_kurus::text FROM ledger.notice_expense('${exp}', 'added')`);
+    assert.deepEqual(expense.map((r) => r.member_id).sort(), [t.member, guest].sort());
+    assert.ok(expense.every((r) => r.actor_name === 'Banu' && r.amount_kurus === '300'));
+    const xfer = await one(
+      `INSERT INTO ledger.transfer (trip_id, from_member_id, to_member_id, amount_kurus, created_by_member_id) VALUES ('${t.trip}', '${member}', '${t.member}', 100, '${member}') RETURNING id`,
+    );
+    const to = async (kind: string) => (await query<{ member_id: string; actor_name: string }>(workerUrl, `SELECT member_id, actor_name FROM ledger.notice_transfer('${xfer}', '${kind}')`));
+    assert.deepEqual((await to('marked_sent')).map((r) => [r.member_id, r.actor_name]), [[t.member, 'Banu']]);
+    assert.deepEqual((await to('confirmed')).map((r) => [r.member_id, r.actor_name]), [[member, 'Org']]);
+    assert.deepEqual(await to('cancelled'), [], 'iptal edilmemiş transferde geri alma bildirimi yok');
+    // Plandan çıkan üye alıcı olmaz.
+    await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'removed', version = version + 1 WHERE id = '${guest}'`);
+    assert.deepEqual(await audience('all'), [t.member, member].sort());
+    assert.deepEqual((await query<{ member_id: string }>(workerUrl, `SELECT member_id FROM ledger.notice_expense('${exp}', 'added')`)).map((r) => r.member_id), [t.member]);
+  } finally {
+    await query(migratorUrl, `DELETE FROM ledger.transfer WHERE trip_id = '${t.trip}'`);
+    await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id = '${t.trip}'`);
+    await query(migratorUrl, `DELETE FROM notifications.notification WHERE dedupe_key LIKE 'n.${run}.%'`);
   }
 });
 

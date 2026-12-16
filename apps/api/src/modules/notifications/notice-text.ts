@@ -1,0 +1,83 @@
+// Uygulama içi bildirim metinleri (NOT-01; PRD §11 bildirim olayları). Saf fonksiyonlar.
+// - Başlık planın adıdır; metin tek satır ve en çok 300 karakterdir (veritabanı kısıtı).
+// - Dil kuralı (İL-03): "öde", "bakiye", "cüzdan" yok; transferler "gönderdi / aldı" diye anlatılır.
+// - Kullanıcı metni (harcama açıklaması) kısaltılır; IBAN ve e-posta biçimleri temizlenir (LOG-02).
+import { scrubText } from '../../platform/redaction.js';
+
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const TITLE_MAX = 120;
+const BODY_MAX = 300;
+const SNIPPET_MAX = 60;
+
+/** "15–16 Mayıs", "30 Mayıs – 1 Haziran", "15 Mayıs"; yıl yalnız aralık yıl değiştiriyorsa yazılır. */
+export function dateLabel(start: string, end: string): string {
+  const [sy, sm, sd] = start.split('-').map(Number) as [number, number, number];
+  const [ey, em, ed] = end.split('-').map(Number) as [number, number, number];
+  const month = (m: number): string => MONTHS[m - 1] ?? '';
+  if (start === end) return `${sd} ${month(sm)}`;
+  if (sy !== ey) return `${sd} ${month(sm)} ${sy} – ${ed} ${month(em)} ${ey}`;
+  if (sm === em) return `${sd}–${ed} ${month(sm)}`;
+  return `${sd} ${month(sm)} – ${ed} ${month(em)}`;
+}
+
+/** Kuruş → "1.234,56 TL" (Türkçe gruplama). */
+export function money(kurus: number): string {
+  const abs = Math.abs(kurus);
+  const lira = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${kurus < 0 ? '-' : ''}${lira},${String(abs % 100).padStart(2, '0')} TL`;
+}
+
+/** Tek satır, kırpılmış ve temizlenmiş kısa metin. */
+export function snippet(text: string, max = SNIPPET_MAX): string {
+  const flat = scrubText(text).replace(/\s+/g, ' ').trim();
+  return [...flat].length > max ? `${[...flat].slice(0, max - 1).join('')}…` : flat;
+}
+
+export function title(tripTitle: string): string {
+  return snippet(tripTitle, TITLE_MAX) || 'Grup planı';
+}
+
+function body(text: string): string {
+  return snippet(text, BODY_MAX);
+}
+
+export type NoticeType =
+  | 'member_joined'
+  | 'poll_opened'
+  | 'poll_closed'
+  | 'decision_locked'
+  | 'decision_reopened'
+  | 'rsvp_confirmation_requested'
+  | 'place_unpublished'
+  | 'place_relisted'
+  | 'expense_added'
+  | 'expense_updated'
+  | 'expense_deleted'
+  | 'transfer_marked_sent'
+  | 'transfer_confirmed'
+  | 'transfer_disputed'
+  | 'transfer_cancelled';
+
+export const TEXTS = {
+  memberJoined: (name: string) => body(`${snippet(name, 40)} plana katıldı.`),
+  pollOpened: (pollType: string) => body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması açıldı. Oyunu ver.`),
+  pollClosed: (pollType: string) => body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması kapandı.`),
+  decisionLocked: (start: string, end: string, place: string | null) =>
+    body(`Karar kilitlendi: ${dateLabel(start, end)}${place ? `, ${snippet(place, 60)}` : ''}.`),
+  rsvpConfirmation: (start: string, end: string) => body(`Karar tarihleri ${dateLabel(start, end)}. Katılımını teyit et.`),
+  decisionReopened: () => body('Karar yeniden açıldı; plan yeniden oylamada.'),
+  placeUnpublished: (place: string | null) => body(`Karardaki tesis artık listelenmiyor${place ? `: ${snippet(place, 60)}` : ''}.`),
+  placeRelisted: (place: string | null) => body(`Karardaki tesis yeniden yayında${place ? `: ${snippet(place, 60)}` : ''}.`),
+  expense: (kind: 'added' | 'updated' | 'deleted', actor: string, description: string, amountKurus: number) => {
+    const verb = kind === 'added' ? 'harcama ekledi' : kind === 'updated' ? 'harcamayı düzenledi' : 'harcamayı sildi';
+    return body(`${snippet(actor, 40)} ${verb}: ${snippet(description)} (${money(amountKurus)}).`);
+  },
+  transfer: (kind: 'marked_sent' | 'confirmed' | 'disputed' | 'cancelled', actor: string, amountKurus: number) => {
+    const who = snippet(actor, 40);
+    const amount = money(amountKurus);
+    if (kind === 'marked_sent') return body(`${who} sana ${amount} gönderdiğini işaretledi. Aldıysan onayla.`);
+    if (kind === 'confirmed') return body(`${who} ${amount} aldığını onayladı.`);
+    if (kind === 'disputed') return body(`${who} ${amount} almadığını bildirdi.`);
+    return body(`${who} ${amount} için "Gönderdim" işaretini geri aldı.`);
+  },
+} as const;
