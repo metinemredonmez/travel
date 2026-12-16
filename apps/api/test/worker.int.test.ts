@@ -348,6 +348,9 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'radar-retention',
       'poll-close',
       'notification-digest',
+      'poll-reminder',
+      'trip-lifecycle',
+      'trip-weather-alert',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
@@ -369,6 +372,11 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     // Günlük bildirim özeti akşam 19:00 (NOT-02).
     const digest = await (await queues.queue('notification-digest')).getJobSchedulers(0, -1);
     assert.deepEqual(digest.map((s) => [s.key, s.pattern, s.tz]), [['notification-digest', '0 19 * * *', 'Europe/Istanbul']]);
+    // Zamanlanmış bildirimler (NOT-J): oylamanın son 24 saati 5 dakikada bir, yaşam döngüsü saatlik, hava uyarısı 08:00.
+    for (const [queue, pattern] of [['poll-reminder', '*/5 * * * *'], ['trip-lifecycle', '25 * * * *'], ['trip-weather-alert', '0 8 * * *']] as const) {
+      const found = await (await queues.queue(queue)).getJobSchedulers(0, -1);
+      assert.deepEqual(found.map((s) => [s.key, s.pattern, s.tz]), [[queue, pattern, 'Europe/Istanbul']]);
+    }
     const pollClose = await (await queues.queue('poll-close')).getJobSchedulers(0, -1);
     assert.deepEqual(pollClose.map((s) => [s.key, s.pattern, s.tz]), [['poll-close', '* * * * *', 'Europe/Istanbul']]);
     assert.deepEqual(await (await queues.queue('email-send')).getJobSchedulers(0, -1), []);

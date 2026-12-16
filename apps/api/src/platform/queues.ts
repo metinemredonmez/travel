@@ -52,6 +52,15 @@ export const QUEUES = {
   // Günlük bildirim özeti e-postası (NOT-02): akşam 19:00; alıcı başına gün tekil anahtarı, tekrar çalışma ikinci özet
   // üretmez.
   'notification-digest': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Oylamanın son 24 saati (NOT-J; 40 §12.2 `poll-reminder`): 5 dakikada bir süpürme. Planlanan gecikmeli iş yerine
+  // süpürme: son tarih değişince iptal edilecek iş yok. Hatırlatma kaydı ve olay aynı transaction'da; bir kez.
+  'poll-reminder': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 120_000 },
+  // Saatlik plan yaşam döngüsü (NOT-J; 40 §12.2 `trip-lifecycle`, 3 deneme): tamamlanma, arşivleme ve "tarih adayları
+  // geçti" hatırlatması. Her geçiş ve kayıt bir kez seçilir; yeniden deneme çift olay üretmez.
+  'trip-lifecycle': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Günlük hava uyarısı kontrolü (NOT-J; PRD §11): başlangıcına 0–3 gün kalan kilitli planlar, önbellekteki taze
+  // tahminden. Dış çağrı yok (ön ısıtma ayrı iş). Karar ve uyarı kümesi başına bir kez.
+  'trip-weather-alert': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -70,6 +79,9 @@ export interface JobData {
   /** Olay kimliği, türü ve kayıt şemasıyla doğrulanmış yükü (yalnız kimlikler ve sabit kümeler). */
   'notify-fanout': { eventId: string; eventType: EventType; payload: Record<string, unknown> };
   'notification-digest': Record<string, never>;
+  'poll-reminder': Record<string, never>;
+  'trip-lifecycle': Record<string, never>;
+  'trip-weather-alert': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -223,6 +235,35 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'transfer.cancelled', payload: { ...p } }),
     },
   ],
+  // Zamanlanmış bildirimler (NOT-J): oylamanın son 24 saati, plan tamamlandı, tarih adayları geçti, hava uyarısı.
+  'poll.closing_soon': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'poll.closing_soon', payload: { ...p } }),
+    },
+  ],
+  'trip.completed': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.completed', payload: { ...p } }),
+    },
+  ],
+  'trip.dates_passed': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.dates_passed', payload: { ...p } }),
+    },
+  ],
+  'trip.weather_alert': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.weather_alert', payload: { ...p } }),
+    },
+  ],
 };
 
 export interface ScheduleDefinition {
@@ -244,6 +285,9 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'radar-retention', queue: 'radar-retention', pattern: '45 3 * * *' },
   { id: 'poll-close', queue: 'poll-close', pattern: '* * * * *' },
   { id: 'notification-digest', queue: 'notification-digest', pattern: '0 19 * * *' },
+  { id: 'poll-reminder', queue: 'poll-reminder', pattern: '*/5 * * * *' },
+  { id: 'trip-lifecycle', queue: 'trip-lifecycle', pattern: '25 * * * *' },
+  { id: 'trip-weather-alert', queue: 'trip-weather-alert', pattern: '0 8 * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

@@ -12,7 +12,11 @@ import { Sessions } from '../src/modules/identity/sessions.js';
 import { NotificationDigestHandler } from '../src/modules/notifications/digest.handler.js';
 import { NoticeMailer } from '../src/modules/notifications/notice-mailer.js';
 import { NotifyFanoutHandler } from '../src/modules/notifications/notify-fanout.handler.js';
+import { dateLabel } from '../src/modules/notifications/notice-text.js';
 import { renderEmail } from '../src/modules/notifications/templates.js';
+import { PollReminderHandler } from '../src/modules/trips/poll-reminder.handler.js';
+import { TripLifecycleHandler } from '../src/modules/trips/trip-lifecycle.handler.js';
+import { TripWeatherAlertHandler } from '../src/modules/trips/weather-alert.handler.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import { createDatabase, type Db } from '../src/platform/database.js';
@@ -39,6 +43,9 @@ let worker: ReturnType<typeof createDatabase>;
 let fanout: NotifyFanoutHandler;
 let mailer: NoticeMailer;
 let digest: NotificationDigestHandler;
+let reminder: PollReminderHandler;
+let lifecycle: TripLifecycleHandler;
+let weatherAlert: TripWeatherAlertHandler;
 const processed = new Set<string>();
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
@@ -296,6 +303,164 @@ test('e-posta (NOT-02): anlık bildirimler doğrulanmış adrese; özet türleri
   assert.ok(summary.subject.startsWith('Günlük özet') && summary.text.includes('- Deniz harcama ekledi: Market (900,00 TL).'));
 });
 
+const events = async (tripId: string, type: string): Promise<number> =>
+  Number((await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM platform.outbox WHERE event_type = $1 AND payload->>\'tripId\' = $2', [type, tripId]))[0]?.n);
+
+/** Bungalov hücresine (407, 303) taze tahmin: `[gün, saat, rüzgâr km/sa, yağış olasılığı %]`. */
+async function forecast(points: [number, number, number, number][]): Promise<void> {
+  const hours = points.map(([day, hour, wind, prob]) => ({
+    t: new Date(`${localDay(day)}T${String(hour).padStart(2, '0')}:00:00+03:00`).toISOString(),
+    tempC: 20, precipMm: 0, precipProb: prob, windKmh: wind, gustKmh: wind, code: 3,
+  }));
+  await asOwner(
+    `INSERT INTO weather.forecast_cache (lat_e1, lon_e1, provider, model, fetched_at, expires_at, forecast_start, forecast_end, hourly, status, attribution)
+     VALUES (407, 303, 'open_meteo', 'best_match', now(), now() + interval '3 hours', now() - interval '1 day', now() + interval '10 days', $1, 'ok', 'Open-Meteo')
+     ON CONFLICT (lat_e1, lon_e1, provider) DO UPDATE SET fetched_at = now(), expires_at = now() + interval '3 hours', hourly = EXCLUDED.hourly, status = 'ok'`,
+    [JSON.stringify(hours)],
+  );
+}
+
+test('zamanlanmış bildirimler (NOT-J): son 24 saat yalnız oy vermemişlere ve bir kez; hava uyarısı bütün üyelere e-postayla, aynı küme bir kez, değişen küme yeniden', async () => {
+  const p = await party('soon');
+  const tripId = p.trip.id;
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized IN ($1, $2)', [
+    `note.soon-org.${run}@example.test`,
+    `note.soon-deniz.${run}@example.test`,
+  ]);
+  try {
+    const date = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, {
+      type: 'date', closesAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), options: [{ startDate: localDay(1), endDate: localDay(2) }],
+    });
+    assert.equal(date.status, 201, JSON.stringify(date.body));
+    const optionId = date.body.options[0]?.id ?? '';
+    assert.equal((await call('PUT', `/v1/trips/${tripId}/polls/${date.body.id}/votes/me`, p.deniz, { votes: [{ optionId, value: 'yes' }] })).status, 200);
+    await deliver(tripId);
+    // Açılıştan 3 gün sonra, kapanışa 20 saat kala.
+    await asOwner("UPDATE trips.poll SET created_at = now() - interval '3 days', closes_at = now() + interval '20 hours' WHERE id = $1", [date.body.id]);
+    assert.ok((await reminder.run()) >= 1);
+    assert.equal(await reminder.run(), 0, 'bir kez');
+    assert.equal(await events(tripId, 'poll.closing_soon'), 1);
+    await deliver(tripId);
+    const closing = (c: Client) => listed(c).then((n) => n.filter((x) => x.type === 'poll_closing_soon'));
+    const [orgNote] = await closing(p.org);
+    assert.match(orgNote?.body ?? '', /^Tarih oylaması kapanmak üzere \(son: \d{1,2} \S+ \d{2}:\d{2}\)\. Oyunu ver\.$/);
+    assert.equal((await closing(p.guest)).length, 1);
+    assert.deepEqual(await closing(p.deniz), [], 'oy veren hatırlatma almaz');
+    const soonMails = (await mails(tripId)).filter((m) => m.payload.kind === 'poll_closing_soon');
+    assert.deepEqual(soonMails.map((m) => m.to_address), [`note.soon-org.${run}@example.test`], 'yalnız doğrulanmış adres');
+    assert.equal(renderEmail('trip_notice', '1', soonMails[0]?.payload ?? {}, {}, { appPublicOrigin: 'https://ornek.app' }).subject, 'Oylamanın son 24 saati: İğneada kampı');
+
+    // Karar 1–2 gün sonrası için; tahminde 1. gün rüzgâr 55, 2. gün yağış olasılığı %80; bugünkü fırtına plan dışında.
+    const plan = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'plan', options: [{ placeId: S.placeBungalow }] });
+    assert.equal(plan.status, 201, JSON.stringify(plan.body));
+    const v = (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.version;
+    const lock = await call('POST', `/v1/trips/${tripId}/decision`, p.org, { dateOptionId: optionId, planOptionId: plan.body.options[0]?.id, tripVersion: v });
+    assert.equal(lock.status, 201, JSON.stringify(lock.body));
+    await deliver(tripId);
+    await forecast([[0, 12, 95, 99], [1, 12, 55, 20], [1, 13, 20, 30], [2, 15, 10, 80]]);
+    assert.ok((await weatherAlert.run()) >= 1);
+    assert.equal(await events(tripId, 'trip.weather_alert'), 1);
+    await weatherAlert.run();
+    assert.equal(await events(tripId, 'trip.weather_alert'), 1, 'aynı küme bir kez');
+    await deliver(tripId);
+    const d1 = dateLabel(localDay(1), localDay(1));
+    const d2 = dateLabel(localDay(2), localDay(2));
+    const expected = `Hava uyarısı — ${d1}: rüzgâr 55 km/sa; ${d2}: yağış olasılığı %80. Hazırlığını buna göre yap.`;
+    for (const c of [p.org, p.deniz, p.guest]) {
+      assert.deepEqual((await listed(c)).filter((x) => x.type === 'weather_alert').map((x) => x.body), [expected]);
+    }
+    const wxMails = (await mails(tripId)).filter((m) => m.payload.kind === 'weather_alert');
+    assert.deepEqual(wxMails.map((m) => m.to_address).sort(), [`note.soon-deniz.${run}@example.test`, `note.soon-org.${run}@example.test`]);
+    const wx = renderEmail('trip_notice', '1', wxMails[0]?.payload ?? {}, {}, { appPublicOrigin: 'https://ornek.app' });
+    assert.ok(wx.subject === 'Hava uyarısı: İğneada kampı' && wx.text.includes(expected));
+    // Küme değişti (2. gün rüzgâr da): yeni uyarı.
+    await forecast([[1, 12, 55, 20], [2, 15, 60, 80]]);
+    await weatherAlert.run();
+    assert.equal(await events(tripId, 'trip.weather_alert'), 2);
+    await deliver(tripId);
+    assert.ok((await listed(p.guest)).some((x) => x.type === 'weather_alert' && x.body.includes(`${d2}: rüzgâr 60 km/sa, yağış olasılığı %80`)));
+  } finally {
+    await asOwner('DELETE FROM weather.forecast_cache WHERE lat_e1 = 407 AND lon_e1 = 303');
+  }
+});
+
+/** Sahip rolle geçmiş tarihli kilitli karar (API geçmiş tarihi kilitlemez): kapalı oylamalar, seçenekler, karar. */
+async function decideInPast(tripId: string, memberId: string, start: string, end: string): Promise<void> {
+  const one = async (text: string, params: unknown[]): Promise<string> => (await asOwner<{ id: string }>(text, params))[0]?.id ?? '';
+  const poll = (type: string) =>
+    one("INSERT INTO trips.poll (id, trip_id, type, status, closed_at, closed_by, created_by_member_id) VALUES (uuidv7(), $1, $2, 'closed', now(), 'decision', $3) RETURNING id", [tripId, type, memberId]);
+  const datePoll = await poll('date');
+  const planPoll = await poll('plan');
+  const dateOpt = await one(
+    "INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id) VALUES ($1, $2, 'date', $3, $4, $5) RETURNING id",
+    [datePoll, tripId, start, end, memberId],
+  );
+  const planOpt = await one(
+    `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, place_id, plan_snapshot, snapshot_taken_at, added_by_member_id)
+     VALUES ($1, $2, 'plan', $3, '{"placeName":"Bungalov"}', now(), $4) RETURNING id`,
+    [planPoll, tripId, S.placeBungalow, memberId],
+  );
+  const decision = await one(
+    `INSERT INTO trips.trip_decision (trip_id, decision_no, date_option_id, plan_option_id, start_date, end_date, place_id, plan_snapshot, decided_by_member_id, differs_from_winner)
+     VALUES ($1, 1, $2, $3, $4, $5, $6, '{"placeName":"Bungalov"}', $7, false) RETURNING id`,
+    [tripId, dateOpt, planOpt, start, end, S.placeBungalow, memberId],
+  );
+  await asOwner("UPDATE trips.trip SET status = 'decided', current_decision_id = $2, version = version + 1 WHERE id = $1", [tripId, decision]);
+}
+
+test('plan yaşam döngüsü (NOT-J): bitişten sonra tamamlanır ve üyelere defter hatırlatması (e-postasız); 90 gün sonra arşiv, defter salt okunur; tarih adayları geçti organizatöre bir kez', async () => {
+  const p = await party('done');
+  const tripId = p.trip.id;
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized = $1', [`note.done-org.${run}@example.test`]);
+  await deliver(tripId);
+  await decideInPast(tripId, p.orgId, localDay(-3), localDay(-2));
+  assert.ok((await lifecycle.run()).completed >= 1);
+  assert.equal((await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.status, 'completed');
+  assert.equal((await lifecycle.run()).completed, 0, 'bir kez');
+  await deliver(tripId);
+  for (const c of [p.org, p.deniz, p.guest]) {
+    assert.deepEqual((await listed(c)).filter((x) => x.type === 'trip_reminder').map((x) => x.body), ['Plan tamamlandı. Harcamaları ekle ve hesaplaşmayı kontrol et.']);
+  }
+  assert.deepEqual(await mails(tripId), [], 'hatırlatma e-postası yok');
+  // Tamamlanan planda harcama girilir; arşivde girilmez.
+  const expense = () =>
+    call('POST', `/v1/trips/${tripId}/expenses`, p.deniz, {
+      payerMemberId: p.denizId, amountKurus: 12000, description: 'Odun', category: 'groceries', spentOn: localDay(-2), splitType: 'equal',
+      shares: [{ memberId: p.orgId }, { memberId: p.denizId }],
+    }, { 'idempotency-key': key() });
+  assert.equal((await expense()).status, 201);
+  await asOwner("UPDATE trips.trip SET completed_at = now() - interval '91 days' WHERE id = $1", [tripId]);
+  assert.ok((await lifecycle.run()).archived >= 1);
+  assert.equal((await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.status, 'archived');
+  assert.equal((await expense()).status, 409);
+  const moves = await asOwner<{ m: string }>(
+    "SELECT from_status || '>' || to_status || ':' || actor_kind AS m FROM trips.trip_status_transition WHERE trip_id = $1 AND actor_kind = 'system' ORDER BY created_at, id",
+    [tripId],
+  );
+  assert.deepEqual(moves.map((r) => r.m), ['decided>completed:system', 'completed>archived:system']);
+
+  // Karar verilmemiş plan: son tarih adayı 7 günden eski → organizatörlere bir kez.
+  const s = await party('stale');
+  await deliver(s.trip.id);
+  const [poll] = await asOwner<{ id: string }>(
+    "INSERT INTO trips.poll (id, trip_id, type, status, closed_at, closed_by, created_by_member_id) VALUES (uuidv7(), $1, 'date', 'closed', now(), 'system', $2) RETURNING id",
+    [s.trip.id, s.orgId],
+  );
+  await asOwner(
+    "INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id) VALUES ($1, $2, 'date', $3, $4, $5)",
+    [poll?.id, s.trip.id, localDay(-12), localDay(-10), s.orgId],
+  );
+  assert.ok((await lifecycle.run()).datesPassed >= 1);
+  await lifecycle.run();
+  assert.equal(await events(s.trip.id, 'trip.dates_passed'), 1, 'aday başına bir kez');
+  await deliver(s.trip.id);
+  const last = dateLabel(localDay(-10), localDay(-10));
+  assert.deepEqual((await listed(s.org)).filter((x) => x.type === 'trip_reminder').map((x) => x.body), [
+    `Son tarih adayı (${last}) geçti ve karar verilmedi. Yeni tarih oylaması açabilir ya da planı iptal edebilirsin.`,
+  ]);
+  assert.deepEqual((await listed(s.deniz)).filter((x) => x.type === 'trip_reminder'), []);
+});
+
 test('kutu (AC; AZ-01, AZ-04): yalnız kendi bildirimleri; okunmamış filtresi; imleçli sayfa; kimlikle ve ana kadar okundu; başkasınınki yok sayılır', async () => {
   const p = await party('box');
   const tripId = p.trip.id;
@@ -371,6 +536,9 @@ before(async () => {
   );
   fanout = new NotifyFanoutHandler(worker.db, registry, mailer);
   digest = new NotificationDigestHandler(worker.db, registry, mailer);
+  reminder = new PollReminderHandler(worker.db, new Outbox(), registry);
+  lifecycle = new TripLifecycleHandler(worker.db, new Outbox(), registry);
+  weatherAlert = new TripWeatherAlertHandler(worker.db, new Outbox(), registry);
 });
 
 after(async () => {

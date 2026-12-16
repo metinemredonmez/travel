@@ -8,6 +8,7 @@
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 
 const UUID = { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' } as const;
+const DATE = { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' } as const;
 /** UTC zaman damgası (`Date.toISOString()` biçimi). */
 const TIMESTAMP = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$' } as const;
 
@@ -264,6 +265,74 @@ export const EVENTS = {
       properties: { tripId: UUID, transferId: UUID, cancelReason: { enum: ['debtor_withdrew', 'member_merged'] } },
     },
   },
+  // trips: oylamanın son 24 saati (NOT-J; PRD §11 "Oylama açıldı / son 24 saat"). Üretici `poll-reminder` süpürmesi,
+  // oylama başına bir kez. Tüketici NOT-J: o anda oy vermemiş üyelere uygulama içi bildirim ve e-posta.
+  'poll.closing_soon': {
+    version: 1,
+    aggregate: 'poll',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'pollId', 'pollType'],
+      properties: { tripId: UUID, pollId: UUID, pollType: { enum: ['date', 'plan'] } },
+    },
+  },
+  // trips: plan tamamlandı (PRD §6.3 `decided → completed`, sistem; bitiş gününün 23:59'u + 24 saat). Üretici
+  // `trip-lifecycle`. Tüketici NOT-J: üyelere masraf defteri hatırlatması.
+  'trip.completed': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId'],
+      properties: { tripId: UUID, decisionId: UUID },
+    },
+  },
+  // trips: karar verilmemiş planın son tarih adayı 7 günden eski (40 §12.2 `trip-lifecycle`). Aday başına bir kez.
+  // Tüketici NOT-J: organizatörlere hatırlatma.
+  'trip.dates_passed': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'lastDate'],
+      properties: { tripId: UUID, lastDate: DATE },
+    },
+  },
+  // trips: hava uyarısı (PRD §11 "Tarih geldi, hava uyarısı"; günlük kontrol başlangıçtan 3 gün önce başlar). Üretici
+  // `trip-weather-alert`; karar ve uyarı kümesi başına bir kez. Gün başına yalnız eşiği aşan ölçüler (tam sayı).
+  // Tüketici NOT-J: bütün üyelere uygulama içi bildirim ve e-posta.
+  'trip.weather_alert': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId', 'days'],
+      properties: {
+        tripId: UUID,
+        decisionId: UUID,
+        days: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 16,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['date'],
+            minProperties: 2,
+            properties: {
+              date: DATE,
+              windKmh: { type: 'integer', minimum: 0, maximum: 400 },
+              precipPct: { type: 'integer', minimum: 0, maximum: 100 },
+            },
+          },
+        },
+      },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -290,6 +359,17 @@ export interface EventPayloads {
   'transfer.confirmed': { tripId: string; transferId: string };
   'transfer.disputed': { tripId: string; transferId: string };
   'transfer.cancelled': { tripId: string; transferId: string; cancelReason: 'debtor_withdrew' | 'member_merged' };
+  'poll.closing_soon': { tripId: string; pollId: string; pollType: 'date' | 'plan' };
+  'trip.completed': { tripId: string; decisionId: string };
+  'trip.dates_passed': { tripId: string; lastDate: string };
+  'trip.weather_alert': { tripId: string; decisionId: string; days: WeatherAlertDay[] };
+}
+
+/** Hava uyarısında bir gün: yalnız eşiği aşan ölçüler (en yüksek saatlik rüzgâr km/sa, yağış olasılığı %). */
+export interface WeatherAlertDay {
+  date: string;
+  windKmh?: number;
+  precipPct?: number;
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

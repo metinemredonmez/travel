@@ -10,10 +10,13 @@
 // - E-posta (NOT-02; PRD §11): oylama açıldı, karar kilitlendi ya da açıldı, karardaki tesis değişti ve RSVP teyit
 //   isteği alıcının doğrulanmış adresine hemen; yeni üye ve harcama değişiklikleri günlük özette (digest işi).
 //   Transfer ve oylama kapanışı e-posta üretmez.
+// - Zamanlanmış olaylar (NOT-J): oylamanın son 24 saati o anda oy vermemiş üyelere, hava uyarısı bütün üyelere (ikisi de
+//   e-postayla); plan tamamlandı (masraf defteri hatırlatması) üyelere, "tarih adayları geçti" organizatörlere, yalnız
+//   uygulama içi.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import type { Database, Db } from '../../platform/database.js';
-import type { EventType } from '../../platform/events.js';
+import type { EventType, WeatherAlertDay } from '../../platform/events.js';
 import { validateEventPayload } from '../../platform/events.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
@@ -25,11 +28,13 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /** Hemen e-postayla da giden bildirim türleri (PRD §11 "E-posta ✓"). */
 export const IMMEDIATE_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>([
   'poll_opened',
+  'poll_closing_soon',
   'decision_locked',
   'decision_reopened',
   'rsvp_confirmation_requested',
   'place_unpublished',
   'place_relisted',
+  'weather_alert',
 ]);
 
 type Trx = Transaction<Database>;
@@ -70,7 +75,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
     if (typeof data.eventId !== 'string' || !UUID_PATTERN.test(data.eventId)) throw new PermanentJobError('invalid_job_data');
     if (validateEventPayload(data.eventType, data.payload).length > 0) throw new PermanentJobError('invalid_job_data');
     const written = await this.db.transaction().execute(async (trx) => {
-      const notices = await this.notices(trx, data.eventType, data.payload as Record<string, string>);
+      const notices = await this.notices(trx, data.eventType, data.payload);
       if (notices.length === 0) return 0;
       await trx
         .insertInto('notifications.notification')
@@ -104,7 +109,8 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
   }
 
   /** Olay → bildirimler. Bilinmeyen olay türü kalıcı hatadır (rota tablosu ile bu anahtar birlikte değişir). */
-  private async notices(trx: Trx, type: EventType, p: Record<string, string>): Promise<Notice[]> {
+  private async notices(trx: Trx, type: EventType, payload: Record<string, unknown>): Promise<Notice[]> {
+    const p = payload as Record<string, string>;
     switch (type) {
       case 'member.joined': {
         const [joined] = (await sql<{ trip_id: string; display_name: string }>`SELECT * FROM trips.notice_member(${p.memberId}::uuid)`.execute(trx)).rows;
@@ -134,6 +140,24 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
               type === 'poll.opened' ? TEXTS.pollOpened(poll.poll_type) : TEXTS.pollClosed(poll.poll_type),
             ),
           );
+      }
+      case 'poll.closing_soon': {
+        const { rows } = await sql<Recipient & { trip_id: string; poll_type: string; closes_at: Date }>`
+          SELECT * FROM trips.notice_poll_nonvoters(${p.pollId}::uuid)`.execute(trx);
+        return rows.map((r) => this.notice(r, 'poll_closing_soon', r.trip_id, p.pollId ?? null, TEXTS.pollClosingSoon(r.poll_type, r.closes_at)));
+      }
+      case 'trip.completed': {
+        const all = await this.audience(trx, p.tripId ?? '', 'all');
+        return all.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', p.decisionId ?? null, TEXTS.tripCompleted()));
+      }
+      case 'trip.dates_passed': {
+        const managers = await this.audience(trx, p.tripId ?? '', 'managers');
+        return managers.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.datesPassed(p.lastDate ?? '')));
+      }
+      case 'trip.weather_alert': {
+        const days = payload.days as WeatherAlertDay[];
+        const all = await this.audience(trx, p.tripId ?? '', 'all');
+        return all.map((r) => this.notice(r, 'weather_alert', p.tripId ?? '', p.decisionId ?? null, TEXTS.weatherAlert(days)));
       }
       case 'trip.decided':
       case 'trip.reopened':

@@ -1516,6 +1516,44 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, NOT-J):** Zamanlanmış bildirimler ve plan yaşam döngüsü uygulandı. Kod: `apps/api/src/modules/trips/poll-reminder.handler.ts`, `trip-lifecycle.handler.ts`, `weather-alert.handler.ts` ve `weather-alert.ts` (eşikler ve uyarı kümesi), `notifications/notify-fanout.handler.ts` (yeni olay türleri), `notice-text.ts` (metinler). Veritabanı: migration `0038_scheduled_notices.sql`. Yeni uç yok; durum alanı (`completed`, `archived`) ve bildirim türleri (`poll_closing_soon`, `weather_alert`, `trip_reminder`) sözleşmede zaten vardı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-02 (worker plan tablolarına doğrudan erişmez, her iş kendi fonksiyonunu çağırır), BUS-01 (geçişler durum tetikleyicisinden geçer), BUS-05 (her zamanlanmış bildirim bir kez kaydedilir; olay aynı transaction'da), LOG-02 (olaylarda kişisel veri yok).
+
+| İş | Zamanlama (Europe/Istanbul) | Ne yapar | Bildirim |
+| --- | --- | --- | --- |
+| `poll-reminder` | 5 dakikada bir | Son tarihine 24 saatten az kalmış açık oylama, oylama başına bir kez (`poll.closing_soon`) | O anda oy vermemiş üyelere `poll_closing_soon`; e-posta doğrulanmış adrese |
+| `trip-lifecycle` | Saatlik (:25) | `decided → completed` (bitiş gününün 23:59'u + 24 saat; `trip.completed`); `completed → archived` (+90 gün); son tarih adayı 7 günden eski, karar yok (`trip.dates_passed`) | Tamamlanınca bütün üyelere, "tarih adayları geçti" organizatörlere `trip_reminder`; yalnız uygulama içi |
+| `trip-weather-alert` | Her gün 08:00 | Başlangıcına 0–3 gün kalan kilitli planlar; kararın tesis hücresindeki taze tahminden plan günlerinde rüzgâr ≥ 50 km/sa ya da yağış olasılığı ≥ %70 (`trip.weather_alert`) | Bütün üyelere `weather_alert`; e-posta doğrulanmış adrese |
+
+**Doğrulanmış (testle):**
+
+- Oylamanın son 24 saati: hatırlatma bir kez üretilir; oy veren üye almaz; oy vermeyen kayıtlı üye ve misafir alır; e-posta yalnız doğrulanmış adrese ("Oylamanın son 24 saati: <plan>"). Açılışı yeni oylama (36 saatten kısa) hatırlatılmaz; kapanan oylamada alıcı yok.
+- Hava uyarısı: plan günleri dışındaki fırtına sayılmaz; metin gün başına yalnız eşiği aşan ölçüyü yazar ("Hava uyarısı — 15 Mayıs: rüzgâr 55 km/sa; 16 Mayıs: yağış olasılığı %80."). Aynı gün ve tür kümesi ikinci kez gönderilmez; küme değişince (yeni gün ya da tür) yeniden gönderilir. 12 saatten eski tahmin kullanılmaz. Uyarı kaydı yalnız güncel karar için yazılır.
+- Tamamlanma: bitiş gününün 23:59'u + 24 saat geçmeden olmaz; geçiş `system` olarak kaydedilir; bütün üyelere "Plan tamamlandı. Harcamaları ekle ve hesaplaşmayı kontrol et."; e-posta yok. Tamamlanan planda harcama girilir.
+- Arşiv: tamamlanmadan 90 gün sonra; arşivde harcama girilemez (409); geçiş `system` olarak kaydedilir.
+- "Tarih adayları geçti": tarih aralığının ya da etkin tarih seçeneğinin sonuncusu 7 günden eskiyse organizatörlere bir kez; üyeye gitmez; yakın tarihli plana gitmez.
+- api bu fonksiyonların hiçbirini çağıramaz; kayıt tablosunu (`trips.scheduled_notice`) worker da okuyamaz.
+- Testler: `apps/api/test/notifications.int.test.ts` ("zamanlanmış bildirimler (NOT-J)", "plan yaşam döngüsü (NOT-J)"), `apps/api/test/unit/scheduled-notices.unit.test.ts` (2), `apps/api/test/worker.int.test.ts` (zamanlayıcılar), `packages/db/test/migrations.int.test.ts` ("zamanlanmış bildirimler (NOT-J)", yetki envanteri).
+
+**Varsayım (NOT-J):**
+
+- PRD §11'deki "Tarih geldi, hava uyarısı" satırı tek olay olarak okundu: başlangıçtan önceki günlerde eşik aşılırsa hava uyarısı. Hava uyarısı yokken ayrıca "plan yaklaşıyor" hatırlatması gönderilmiyor.
+- Eşikler PRD'deki başlangıç değerleri (rüzgâr ≥ 50 km/sa, yağış olasılığı ≥ %70). Rüzgâr için ortalama saatlik rüzgâr kullanılıyor, hamle değil. Resmî meteorolojik uyarı kaynağı doğrulanmadı; kullanılmıyor (10-api B1.2).
+- Uyarı yalnız karardaki tesis yayındayken ve tahmin önbellekteyse üretilir; iş dış servis çağırmaz (tahmini ön ısıtma işi tazeler). Tahmin yoksa o gün uyarı yok.
+- Oylamanın son 24 saati yalnız en az 36 saat açık kalan oylamalar için; daha kısa oylamada açılış bildirimi yeter. Son tarih değişince hatırlatma yeniden gönderilmez.
+- Tamamlanma ve "tarih adayları geçti" hatırlatmaları e-postayla gitmez (PRD §11 tablosunda satırları yok).
+- Arşivden önce bildirim gönderilmiyor.
+
+**Öneri (NOT-J):**
+
+- Eşikler ve kontrol saati admin ayarı olsun (admin aşaması); şimdilik kodda sabit.
+- Plan tamamlanınca, borç durumu açık kalan üyelere günlük özette hatırlatma eklensin.
+
+**Açık soru (NOT-J):**
+
+- Hava uyarısı olmasa da başlangıçtan bir gün önce "plan yarın başlıyor" hatırlatması gitsin mi?
+- Tamamlanma hatırlatması e-postayla da gitsin mi?
+- Resmî meteorolojik uyarı (MGM) için kullanım koşulları uygun bir kaynak var mı? Doğrulanamadı.
+
 **Uygulama notu (16.12.2026, NOT-02):** E-posta bildirimleri ve günlük özet uygulandı. Kod: `apps/api/src/modules/notifications/notice-mailer.ts` (kutuya yazma), `notify-fanout.handler.ts` (anlık e-posta), `digest.handler.ts` (günlük özet), `templates.ts` (`trip_notice@1`, `daily_digest@1`). Yeni kuyruk ve zamanlama: `notification-digest`, her gün 19:00 (Europe/Istanbul). Veritabanı: migration `0037_notification_email.sql` (`notifications.notice_recipient_email`; worker'a özet okuması ve işlem iletisi ekleme). Yeni uç yok. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: MAIL-01 (bağlantı sabit `APP_PUBLIC_ORIGIN`'den; Host kullanılmaz), LOG-02 (adres yalnız fonksiyondan, kuyrukta kimlik; metin temizlenir), BUS-05 (tekil anahtar), AZ-02 (worker kimlik ve plan tablolarına doğrudan erişmez; gizli yük yazamaz).
 
 | Bildirim türü | E-posta |

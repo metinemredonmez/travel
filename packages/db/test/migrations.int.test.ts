@@ -694,6 +694,14 @@ const APP_WORKER_PRIVILEGES = [
   'function:ledger.notice_transfer(uuid,text):EXECUTE',
   // E-posta bildirimi ve günlük özet (NOT-02): doğrulanmış adres yalnız fonksiyondan; kutuya işlem iletisi; özet okuması.
   'function:notifications.notice_recipient_email(uuid,uuid):EXECUTE',
+  // Zamanlanmış bildirimler ve plan yaşam döngüsü (NOT-J): yalnız fonksiyonlar; kayıt tablosuna yetki yok.
+  'function:trips.due_poll_reminders(integer):EXECUTE',
+  'function:trips.notice_poll_nonvoters(uuid):EXECUTE',
+  'function:trips.complete_due_trips(integer):EXECUTE',
+  'function:trips.archive_due_trips(integer):EXECUTE',
+  'function:trips.due_dates_passed(integer):EXECUTE',
+  'function:trips.weather_watch(numeric,numeric):EXECUTE',
+  'function:trips.record_weather_alert(uuid,uuid,text):EXECUTE',
   'notifications.email_outbox(id):INSERT',
   'notifications.email_outbox(category):INSERT',
   'notifications.email_outbox(to_address):INSERT',
@@ -3630,6 +3638,141 @@ test('bildirim e-postası (NOT-02): alıcının yalnız doğrulanmış adresi; a
   await query(workerUrl, row());
   await assert.rejects(query(workerUrl, row(", '\\x01'")), /permission denied/);
   await query(migratorUrl, `DELETE FROM notifications.email_outbox WHERE dedupe_key LIKE 'mail.%'`);
+});
+
+test('zamanlanmış bildirimler (NOT-J): son 24 saat bir kez ve oy vermemişlere; tamamlanma ve arşiv sistem geçişiyle; tarih adayları geçti; hava eşiği ve tek kayıt', async () => {
+  const a = await newUser('sched-a');
+  const b = await newUser('sched-b');
+  const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+  const day = (n: number): string =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() + n * 86_400_000));
+  await seed();
+  const trips: string[] = [];
+  const trip = async (status = 'planning') => {
+    const t = await ownerTrip(a, status);
+    trips.push(t.trip);
+    return t;
+  };
+  try {
+    // api hiçbirini çağıramaz; kayıt tablosunu kimse okuyamaz.
+    for (const fn of ['trips.due_poll_reminders(1)', 'trips.complete_due_trips(1)', 'trips.archive_due_trips(1)', 'trips.due_dates_passed(1)', 'trips.weather_watch(50, 70)']) {
+      await assert.rejects(query(apiUrl, `SELECT * FROM ${fn}`), /permission denied/, fn);
+    }
+    await assert.rejects(query(workerUrl, 'SELECT * FROM trips.scheduled_notice'), /permission denied/);
+
+    // Oylamanın son 24 saati: bir kez; en az 36 saat açık kalan oylama; alıcılar o anda oy vermemiş etkin üyeler.
+    const t = await trip();
+    const mate = await one(
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${t.trip}', '${b}', 'Deniz', 'member', 'going') RETURNING id`,
+    );
+    const poll = await one(
+      `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id, created_at, closes_at)
+       VALUES (uuidv7(), '${t.trip}', 'date', '${t.member}', now() - interval '3 days', now() + interval '20 hours') RETURNING id`,
+    );
+    const opt = await one(
+      `INSERT INTO trips.poll_option (poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id) VALUES ('${poll}', '${t.trip}', 'date', '2027-05-15', '2027-05-16', '${t.member}') RETURNING id`,
+    );
+    await query(migratorUrl, `INSERT INTO trips.vote (option_id, member_id, poll_id, trip_id, poll_type, date_value) VALUES ('${opt}', '${mate}', '${poll}', '${t.trip}', 'date', 'yes')`);
+    const short = await trip();
+    const shortPoll = await one(
+      `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id, closes_at) VALUES (uuidv7(), '${short.trip}', 'date', '${short.member}', now() + interval '20 hours') RETURNING id`,
+    );
+    const due = async () => (await query<{ poll_id: string; trip_id: string; poll_type: string }>(workerUrl, 'SELECT * FROM trips.due_poll_reminders(1000)'));
+    const first = await due();
+    assert.deepEqual(first.find((r) => r.poll_id === poll), { poll_id: poll, trip_id: t.trip, poll_type: 'date' });
+    assert.ok(!first.some((r) => r.poll_id === shortPoll), 'açılışı yeni oylama hatırlatılmaz');
+    assert.ok(!(await due()).some((r) => r.poll_id === poll), 'bir kez');
+    const nonvoters = async (p: string) => (await query<{ member_id: string }>(workerUrl, `SELECT member_id FROM trips.notice_poll_nonvoters('${p}')`)).map((r) => r.member_id);
+    assert.deepEqual(await nonvoters(poll), [t.member]);
+    await query(migratorUrl, `UPDATE trips.poll SET status = 'closed', closed_at = now(), closed_by = 'system' WHERE id = '${poll}'`);
+    assert.deepEqual(await nonvoters(poll), [], 'kapanan oylamada alıcı yok');
+
+    // decided → completed: bitiş gününün 23:59'u + 24 saat; bugün biten plan henüz değil. Sistem geçişi kaydı.
+    const lock = async (start: string, end: string) => {
+      const c = await trip();
+      const o = await decisionOptions(c.trip, c.member, start, end);
+      const d = await one(`INSERT INTO trips.trip_decision ${DECISION_COLUMNS} VALUES ${decisionValues(c.trip, c.member, o, 1, start, end)} RETURNING id`);
+      await query(migratorUrl, `UPDATE trips.trip SET status = 'decided', current_decision_id = '${d}' WHERE id = '${c.trip}'`);
+      return { ...c, decision: d };
+    };
+    const old = await lock(day(-3), day(-2));
+    const fresh = await lock(day(-1), day(0));
+    const completed = await query<{ trip_id: string; decision_id: string }>(workerUrl, 'SELECT * FROM trips.complete_due_trips(1000)');
+    assert.deepEqual(completed.find((r) => r.trip_id === old.trip), { trip_id: old.trip, decision_id: old.decision });
+    assert.ok(!completed.some((r) => r.trip_id === fresh.trip));
+    assert.ok(!(await query<{ trip_id: string }>(workerUrl, 'SELECT * FROM trips.complete_due_trips(1000)')).some((r) => r.trip_id === old.trip));
+    const states = async (id: string) =>
+      query<{ status: string; stamped: boolean }>(migratorUrl, `SELECT status, completed_at IS NOT NULL AS stamped FROM trips.trip WHERE id = '${id}'`);
+    assert.deepEqual(await states(old.trip), [{ status: 'completed', stamped: true }]);
+    assert.deepEqual(await states(fresh.trip), [{ status: 'decided', stamped: false }]);
+    const transitions = (id: string) =>
+      query<{ from_status: string; to_status: string; actor_kind: string; actor_member_id: string | null }>(
+        migratorUrl,
+        `SELECT from_status, to_status, actor_kind, actor_member_id FROM trips.trip_status_transition WHERE trip_id = '${id}' ORDER BY created_at, id`,
+      );
+    assert.deepEqual(await transitions(old.trip), [{ from_status: 'decided', to_status: 'completed', actor_kind: 'system', actor_member_id: null }]);
+    // completed → archived: tamamlanmadan 90 gün sonra.
+    assert.ok(!(await query<{ trip_id: string }>(workerUrl, 'SELECT * FROM trips.archive_due_trips(1000)')).some((r) => r.trip_id === old.trip));
+    await query(migratorUrl, `UPDATE trips.trip SET completed_at = now() - interval '91 days' WHERE id = '${old.trip}'`);
+    assert.ok((await query<{ trip_id: string }>(workerUrl, 'SELECT * FROM trips.archive_due_trips(1000)')).some((r) => r.trip_id === old.trip));
+    assert.deepEqual((await transitions(old.trip)).map((r) => `${r.to_status}:${r.actor_kind}`), ['completed:system', 'archived:system']);
+
+    // Tarih adayları geçti: son aday 7 günden eski (tarih aralığı ya da etkin tarih seçeneği); aday başına bir kez.
+    const stale = await trip();
+    await decisionOptions(stale.trip, stale.member, day(-12), day(-10));
+    const window = await trip();
+    await query(migratorUrl, `UPDATE trips.trip SET date_window = daterange('${day(-14)}', '${day(-9)}') WHERE id = '${window.trip}'`);
+    const recent = await trip();
+    await decisionOptions(recent.trip, recent.member, day(-6), day(-5));
+    const passed = async () => query<{ trip_id: string; last_date: string }>(workerUrl, 'SELECT trip_id, last_date::text FROM trips.due_dates_passed(1000)');
+    const p1 = await passed();
+    const mine = (rows: { trip_id: string; last_date: string }[]) =>
+      rows.filter((r) => [stale.trip, window.trip, recent.trip].includes(r.trip_id)).map((r) => `${r.trip_id}:${r.last_date}`).sort();
+    assert.deepEqual(mine(p1), [`${stale.trip}:${day(-10)}`, `${window.trip}:${day(-10)}`].sort());
+    assert.ok(!(await passed()).some((r) => r.trip_id === stale.trip), 'aday başına bir kez');
+
+    // Hava: başlangıcına 0–3 gün kalan kilitli plan; plan günlerinde eşiği aşan günler; taze tahmin; tek kayıt.
+    const wx = await lock(day(1), day(2));
+    const at = (n: number, hour: number) => new Date(Date.parse(`${day(n)}T${String(hour).padStart(2, '0')}:00:00+03:00`)).toISOString();
+    const hours = [
+      { t: at(0, 12), tempC: 20, precipMm: 0, precipProb: 10, windKmh: 90, gustKmh: 100, code: 3 },
+      { t: at(1, 12), tempC: 20, precipMm: 0, precipProb: 20, windKmh: 55, gustKmh: 70, code: 3 },
+      { t: at(1, 13), tempC: 20, precipMm: 0, precipProb: 30, windKmh: 30, gustKmh: 40, code: 3 },
+      { t: at(2, 15), tempC: 18, precipMm: 2, precipProb: 80, windKmh: 10, gustKmh: 20, code: 61 },
+      { t: at(3, 15), tempC: 18, precipMm: 9, precipProb: 95, windKmh: 70, gustKmh: 90, code: 95 },
+    ];
+    const forecast = (fetched: string) =>
+      query(
+        migratorUrl,
+        `INSERT INTO weather.forecast_cache (lat_e1, lon_e1, provider, model, fetched_at, expires_at, forecast_start, forecast_end, hourly, status, attribution)
+         VALUES (407, 303, 'open_meteo', 'best_match', ${fetched}, ${fetched} + interval '3 hours', now() - interval '1 day', now() + interval '10 days', '${JSON.stringify(hours)}', 'ok', 'Open-Meteo')
+         ON CONFLICT (lat_e1, lon_e1, provider) DO UPDATE SET fetched_at = EXCLUDED.fetched_at, expires_at = EXCLUDED.expires_at, hourly = EXCLUDED.hourly, status = 'ok'`,
+      );
+    const watch = async () =>
+      (await query<{ trip_id: string; decision_id: string; day: string; wind: number; prob: number }>(
+        workerUrl,
+        'SELECT trip_id, decision_id, day::text, wind_kmh::float8 AS wind, precip_pct::float8 AS prob FROM trips.weather_watch(50, 70)',
+      )).filter((r) => r.trip_id === wx.trip);
+    await forecast('now()');
+    assert.deepEqual(await watch(), [
+      { trip_id: wx.trip, decision_id: wx.decision, day: day(1), wind: 55, prob: 30 },
+      { trip_id: wx.trip, decision_id: wx.decision, day: day(2), wind: 10, prob: 80 },
+    ]);
+    assert.equal((await query<{ n: string }>(workerUrl, 'SELECT count(*)::text AS n FROM trips.weather_watch(1000, 1000)'))[0]?.n, '0', 'eşik altı');
+    await forecast("now() - interval '13 hours'");
+    assert.deepEqual(await watch(), [], 'eski tahmin kullanılmaz');
+    const record = async (decision: string, signature: string) =>
+      (await query<{ ok: boolean }>(workerUrl, `SELECT trips.record_weather_alert('${wx.trip}', '${decision}', '${signature}') AS ok`))[0]?.ok;
+    const sig = 'a'.repeat(32);
+    assert.equal(await record(wx.decision, sig), true);
+    assert.equal(await record(wx.decision, sig), false, 'aynı küme bir kez');
+    assert.equal(await record(wx.decision, 'b'.repeat(32)), true, 'değişen küme');
+    assert.equal(await record(wx.decision, 'x'.repeat(32)), false, 'biçimsiz imza');
+    assert.equal(await record(old.decision, 'c'.repeat(32)), false, 'başka planın kararı');
+  } finally {
+    await query(migratorUrl, 'DELETE FROM weather.forecast_cache WHERE lat_e1 = 407 AND lon_e1 = 303');
+    if (trips.length > 0) await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN (${trips.map((x) => `'${x}'`).join(', ')})`);
+  }
 });
 
 test('denetim bariyerleri: plan ve oylama yazması yalnız organizatörde, üye kilitleyebilir (D-03); misafir e-postası okunmaz (D-04)', async () => {

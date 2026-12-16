@@ -53,7 +53,15 @@ test('adres HMAC: 32 bayt, anahtara bağlı, deterministik', () => {
 function stringLeaves(schema: Record<string, unknown>, path: string, out: { path: string; schema: Record<string, unknown> }[]): void {
   const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
   for (const [name, child] of Object.entries(props)) out.push({ path: `${path}.${name}`, schema: child });
-  for (const child of Object.values(props)) if (child.type === 'object') stringLeaves(child, path, out);
+  for (const [name, child] of Object.entries(props)) {
+    if (child.type === 'object') stringLeaves(child, path, out);
+    // Dizi (ör. hava uyarısı günleri): öğesi kapalı nesne olmalı ve aynı kurallarla gezilir.
+    if (child.type === 'array') {
+      const items = (child.items ?? {}) as Record<string, unknown>;
+      assert.ok(items.type === 'object' && items.additionalProperties === false, `${path}.${name}: dizi öğesi kapalı nesne olmalı`);
+      stringLeaves(items, `${path}.${name}[]`, out);
+    }
+  }
 }
 
 test('olay kaydı: kapalı şema, kişisel veri adı yok, serbest metin yok, her olayın yönlendirmesi var', () => {
@@ -70,7 +78,7 @@ test('olay kaydı: kapalı şema, kişisel veri adı yok, serbest metin yok, her
       assert.doesNotMatch(name, FORBIDDEN_FIELD, `${leaf.path}: yasak alan adı`);
       const s = leaf.schema;
       const constrained = s.enum !== undefined || s.const !== undefined || s.type === 'integer' || s.type === 'number' ||
-        s.type === 'boolean' || s.type === 'object' || (s.type === 'string' && (s.pattern !== undefined || s.format !== undefined));
+        s.type === 'boolean' || s.type === 'object' || s.type === 'array' || (s.type === 'string' && (s.pattern !== undefined || s.format !== undefined));
       assert.ok(constrained, `${leaf.path}: serbest metin alanı`);
     }
     assert.ok(type in ROUTES, `${type}: yönlendirme kaydı yok`);
@@ -123,6 +131,14 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'transfer.confirmed': { tripId: '0190a000-0000-7000-8000-000000000005', transferId: '0190a000-0000-7000-8000-00000000000a' },
     'transfer.disputed': { tripId: '0190a000-0000-7000-8000-000000000005', transferId: '0190a000-0000-7000-8000-00000000000a' },
     'transfer.cancelled': { tripId: '0190a000-0000-7000-8000-000000000005', transferId: '0190a000-0000-7000-8000-00000000000a', cancelReason: 'debtor_withdrew' },
+    'poll.closing_soon': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', pollType: 'plan' },
+    'trip.completed': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007' },
+    'trip.dates_passed': { tripId: '0190a000-0000-7000-8000-000000000005', lastDate: '2027-05-16' },
+    'trip.weather_alert': {
+      tripId: '0190a000-0000-7000-8000-000000000005',
+      decisionId: '0190a000-0000-7000-8000-000000000007',
+      days: [{ date: '2027-05-15', windKmh: 55 }, { date: '2027-05-16', precipPct: 80 }],
+    },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {
     assert.deepEqual(validateEventPayload(type, samples[type]), [], `${type}: örnek yük kayda uymuyor`);

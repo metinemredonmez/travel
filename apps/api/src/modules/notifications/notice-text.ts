@@ -2,12 +2,17 @@
 // - Başlık planın adıdır; metin tek satır ve en çok 300 karakterdir (veritabanı kısıtı).
 // - Dil kuralı (İL-03): "öde", "bakiye", "cüzdan" yok; transferler "gönderdi / aldı" diye anlatılır.
 // - Kullanıcı metni (harcama açıklaması) kısaltılır; IBAN ve e-posta biçimleri temizlenir (LOG-02).
+import type { WeatherAlertDay } from '../../platform/events.js';
 import { scrubText } from '../../platform/redaction.js';
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const TITLE_MAX = 120;
 const BODY_MAX = 300;
 const SNIPPET_MAX = 60;
+/** Hava uyarısı metninde gösterilen en çok gün; kalanlar "ve N gün daha". */
+const WEATHER_DAYS_SHOWN = 4;
+const LOCAL_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
+const LOCAL_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 /** "15–16 Mayıs", "30 Mayıs – 1 Haziran", "15 Mayıs"; yıl yalnız aralık yıl değiştiriyorsa yazılır. */
 export function dateLabel(start: string, end: string): string {
@@ -33,6 +38,12 @@ export function snippet(text: string, max = SNIPPET_MAX): string {
   return [...flat].length > max ? `${[...flat].slice(0, max - 1).join('')}…` : flat;
 }
 
+/** Anın Türkiye saatiyle "15 Mayıs 18:00" gösterimi. */
+export function moment(at: Date): string {
+  const day = LOCAL_DATE.format(at);
+  return `${dateLabel(day, day)} ${LOCAL_TIME.format(at)}`;
+}
+
 export function title(tripTitle: string): string {
   return snippet(tripTitle, TITLE_MAX) || 'Grup planı';
 }
@@ -44,6 +55,7 @@ function body(text: string): string {
 export type NoticeType =
   | 'member_joined'
   | 'poll_opened'
+  | 'poll_closing_soon'
   | 'poll_closed'
   | 'decision_locked'
   | 'decision_reopened'
@@ -56,12 +68,30 @@ export type NoticeType =
   | 'transfer_marked_sent'
   | 'transfer_confirmed'
   | 'transfer_disputed'
-  | 'transfer_cancelled';
+  | 'transfer_cancelled'
+  | 'weather_alert'
+  | 'trip_reminder';
 
 export const TEXTS = {
   memberJoined: (name: string) => body(`${snippet(name, 40)} plana katıldı.`),
   pollOpened: (pollType: string) => body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması açıldı. Oyunu ver.`),
   pollClosed: (pollType: string) => body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması kapandı.`),
+  pollClosingSoon: (pollType: string, closesAt: Date) =>
+    body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması kapanmak üzere (son: ${moment(closesAt)}). Oyunu ver.`),
+  tripCompleted: () => body('Plan tamamlandı. Harcamaları ekle ve hesaplaşmayı kontrol et.'),
+  datesPassed: (lastDate: string) =>
+    body(`Son tarih adayı (${dateLabel(lastDate, lastDate)}) geçti ve karar verilmedi. Yeni tarih oylaması açabilir ya da planı iptal edebilirsin.`),
+  weatherAlert: (days: readonly WeatherAlertDay[]) => {
+    const parts = days.slice(0, WEATHER_DAYS_SHOWN).map((d) => {
+      const measures = [
+        d.windKmh !== undefined ? `rüzgâr ${d.windKmh} km/sa` : null,
+        d.precipPct !== undefined ? `yağış olasılığı %${d.precipPct}` : null,
+      ].filter((m): m is string => m !== null);
+      return `${dateLabel(d.date, d.date)}: ${measures.join(', ')}`;
+    });
+    const more = days.length > WEATHER_DAYS_SHOWN ? ` ve ${days.length - WEATHER_DAYS_SHOWN} gün daha` : '';
+    return body(`Hava uyarısı — ${parts.join('; ')}${more}. Hazırlığını buna göre yap.`);
+  },
   decisionLocked: (start: string, end: string, place: string | null) =>
     body(`Karar kilitlendi: ${dateLabel(start, end)}${place ? `, ${snippet(place, 60)}` : ''}.`),
   rsvpConfirmation: (start: string, end: string) => body(`Karar tarihleri ${dateLabel(start, end)}. Katılımını teyit et.`),

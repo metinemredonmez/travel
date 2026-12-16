@@ -185,8 +185,8 @@ GRANT EXECUTE ON FUNCTION radar.purge_expired_shares(integer) TO app_worker;
 --   fonksiyonlarla; istekler organizatörlere ve önerinin üyelerine okunur. Kimliksiz cihaz bağlama ucu planı
 --   `trips.device_link_target_ok` ile denetler.
 -- worker yalnız süresi gelen oylamaları `trips.close_due_polls` ile kapatır (GRP-06 AC4) ve kararın tesisi yayından
--- kalkınca ya da geri gelince `trips.sync_decision_place` ile kilitli planları işaretler (GRP-08 AC3); tamamlanma ve
--- arşivleme işleri kendi dilimlerinde.
+-- kalkınca ya da geri gelince `trips.sync_decision_place` ile kilitli planları işaretler (GRP-08 AC3); tamamlanma,
+-- arşivleme ve zamanlanmış bildirimler NOT-J fonksiyonlarıyla (aşağıda, bildirim yetkileriyle birlikte).
 REVOKE ALL ON ALL TABLES IN SCHEMA trips FROM app_api, app_worker;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trips FROM PUBLIC;
 GRANT USAGE ON SCHEMA trips TO app_api;
@@ -346,3 +346,8 @@ GRANT INSERT (id, category, to_address, to_address_hmac, template_code, template
 GRANT SELECT (id, recipient_user_id, recipient_member_id, type, trip_id, title, body, created_at, read_at, expires_at)
   ON notifications.notification TO app_worker;
 GRANT EXECUTE ON FUNCTION notifications.notice_recipient_email(uuid, uuid) TO app_worker;
+-- Zamanlanmış bildirimler ve plan yaşam döngüsü (NOT-J): oylamanın son 24 saati, tamamlanma ve arşivleme, "tarih
+-- adayları geçti" ve hava uyarısı yalnız fonksiyonlarla; `trips.scheduled_notice` tablosuna yetki yok.
+GRANT EXECUTE ON FUNCTION trips.due_poll_reminders(integer), trips.notice_poll_nonvoters(uuid),
+  trips.complete_due_trips(integer), trips.archive_due_trips(integer), trips.due_dates_passed(integer),
+  trips.weather_watch(numeric, numeric), trips.record_weather_alert(uuid, uuid, text) TO app_worker;
