@@ -7948,7 +7948,7 @@ paths:
       operationId: getSettlement
       tags: [Defter]
       summary: Borç durumu ve hesaplaşma önerisi
-      description: "Üye bazında ödediği, payı ve net (ödediği − payına düşen; yalnız silinmemiş harcamalar); Σ net = 0 (LED-02 AC1). Satırlar planın etkin üyeleri ve ödediği ya da payı olan, plandan ayrılmış üyelerdir (ad \"Ayrılan üye\"; GRP-14 AC3); sıra net büyükten küçüğe, eşitlikte üye kimliği. Öneri açgözlü eşleştirmeyle: her adımda en büyük borçlu en büyük alacaklıya, ikisinin küçüğü kadar; eşitlikte küçük üye kimliği; en çok N−1 transfer, kuruş hassasiyeti (AC2). Saklanmaz, her okumada hesaplanır. Misafir dahil her üye görür. İşaretlenmiş transferler (LED-03) gelene kadar `transfers` boştur ve öneri yalnız harcamalardan hesaplanır; IBAN paylaşımı (LED-04) gelene kadar `payoutInfoAvailable` false."
+      description: "Üye bazında ödediği, payı ve net (ödediği − payına düşen; yalnız silinmemiş harcamalar); Σ net = 0 (LED-02 AC1). Satırlar planın etkin üyeleri ve ödediği ya da payı olan, plandan ayrılmış üyelerdir (ad \"Ayrılan üye\"; GRP-14 AC3); sıra net büyükten küçüğe, eşitlikte üye kimliği. Öneri açgözlü eşleştirmeyle: her adımda en büyük borçlu en büyük alacaklıya, ikisinin küçüğü kadar; eşitlikte küçük üye kimliği; en çok N−1 transfer, kuruş hassasiyeti (AC2). Saklanmaz, her okumada hesaplanır. Misafir dahil her üye görür. Net durum onaylı transferleri de içerir; öneri yalnız kalan borç içindir, açık (`marked_sent`, `disputed`) transfer öneriyi değiştirmez (LED-03 AC1). IBAN paylaşımı (LED-04) gelene kadar `payoutInfoAvailable` false."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:
@@ -7979,16 +7979,22 @@ paths:
                     displayName: Ece
                     paidKurus: 1200000
                     owedKurus: 400000
+                    sentKurus: 0
+                    receivedKurus: 0
                     netKurus: 800000
                   - memberId: "01938a2f-1111-7aaa-8bbb-000000000002"
                     displayName: Mert
                     paidKurus: 0
                     owedKurus: 400000
+                    sentKurus: 0
+                    receivedKurus: 0
                     netKurus: -400000
                   - memberId: "01938a2f-1111-7aaa-8bbb-000000000003"
                     displayName: Zeynep
                     paidKurus: 0
                     owedKurus: 400000
+                    sentKurus: 0
+                    receivedKurus: 0
                     netKurus: -400000
                 suggestedTransfers:
                   - fromMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
@@ -8031,7 +8037,7 @@ paths:
       operationId: createTransfer
       tags: [Defter]
       summary: "\"Gönderdim\" işaretle"
-      description: "Borçlu üye kendi adına transfer kaydı açar (`marked_sent`). Platform transferi doğrulamaz ve para hareketi başlatmaz (LED-03, İL-03)."
+      description: "Borçlu üye kendi adına transfer kaydı açar (`marked_sent`). Platform transferi doğrulamaz ve para hareketi başlatmaz (LED-03, İL-03). Alıcı planın başka bir etkin üyesi olmalı: kendisi 422 `/toMemberId` `invariant`, plan dışı 422 `reference_not_found`. Tutar öneriyle sınırlı değildir (kısmi ödeme olabilir). Not düz metin, tek satır (WEB-01). Plan başına en çok 500 iptal edilmemiş transfer (409 `resource-limit-reached`, `limit=transfers`). Yalnız alacaklının onayıyla (`confirmTransfer`) borç durumundan düşer."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TripId"
@@ -8376,7 +8382,7 @@ paths:
       operationId: remarkTransferSent
       tags: [Defter]
       summary: "İtiraz sonrası yeniden \"Gönderdim\""
-      description: "Alacaklının \"Almadım\" itirazından sonra borçlu transferi yeniden gönderdiğini işaretler: `disputed → marked_sent` (PRD Ek A.3, LED-03). Yalnız transferin borçlu üyesi (`fromMemberId`) yapabilir; başka üye 403. Durum `disputed` değilse 409 `invalid-state`; gövdede `version` zorunlu."
+      description: "Alacaklının \"Almadım\" itirazından sonra borçlu transferi yeniden gönderdiğini işaretler: `disputed → marked_sent` (PRD Ek A.3, LED-03). Yalnız transferin borçlu üyesi (`fromMemberId`) yapabilir; başka üye 403. Durum `disputed` değilse 409 `invalid-state`; gövdede `version` zorunlu. Bir transfer en çok 20 kez \"Gönderdim\" olarak işaretlenir (409 `resource-limit-reached`, `limit=transfer_marks`)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TripId"
@@ -10110,7 +10116,7 @@ components:
               description: "Yalnız version-conflict'te: kaynağın güncel hali (isteyenin yetkisinin izin verdiği projeksiyonla). İstemci kullanıcıya gösterir (GRP-10 AC3)."
             limit:
               type: string
-              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`, `expenses`."
+              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`, `expenses`, `transfers`, `transfer_marks`."
       description: "409 ayrıntısı. `version-conflict` durumunda `currentVersion` her zaman bulunur."
     OtpRequestInput:
       type: object
@@ -14252,7 +14258,7 @@ components:
           description: "Olası mükerrer kayıt (LED-01 AC7): aynı planda aynı gün, aynı tutar ve aynı kategoride başka etkin harcama var. Kayıt engellenmez; istemci \"Olası mükerrer kayıt\" uyarısı gösterir. Silinmiş harcamada false."
     MemberBalance:
       type: object
-      required: [memberId, displayName, paidKurus, owedKurus, netKurus]
+      required: [memberId, displayName, paidKurus, owedKurus, sentKurus, receivedKurus, netKurus]
       properties:
         memberId:
           $ref: "#/components/schemas/Uuid"
@@ -14262,12 +14268,16 @@ components:
           $ref: "#/components/schemas/Kurus"
         owedKurus:
           $ref: "#/components/schemas/Kurus"
+        sentKurus:
+          $ref: "#/components/schemas/Kurus"
+        receivedKurus:
+          $ref: "#/components/schemas/Kurus"
         netKurus:
           type: integer
           format: int64
           minimum: -9007199254740991
           maximum: 9007199254740991
-          description: "ödediği − payına düşen."
+          description: "ödediği − payına düşen + onaylı gönderdiği − onaylı aldığı (LED-02 AC1, LED-03 AC1). `sentKurus` ve `receivedKurus` yalnız alacaklının onayladığı (`confirmed`) transferlerdir."
     SuggestedTransfer:
       type: object
       required: [fromMemberId, toMemberId, amountKurus, payoutInfoAvailable]
@@ -14299,6 +14309,7 @@ components:
         note:
           type: [string, "null"]
           maxLength: 200
+          description: "Son işlemin notu (ör. \"Gönderdim\" ya da \"Almadım\" açıklaması); notsuz işlem öncekini korur. Düz metin, tek satır."
         createdAt:
           type: string
           format: date-time
@@ -14328,6 +14339,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Transfer"
+          description: "İptal edilmemiş transfer işaretleri (`marked_sent`, `disputed`, `confirmed`), yeni önce (LED-03). Yalnız onaylı olanlar net durumu değiştirir; açık olanlar öneriyi değiştirmez."
         computedAt:
           type: string
           format: date-time

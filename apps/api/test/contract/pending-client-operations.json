@@ -17,11 +17,6 @@
   "POST /v1/me/export",
   "POST /v1/me/restore",
   "POST /v1/notifications/read",
-  "POST /v1/trips/{tripId}/transfers",
-  "POST /v1/trips/{tripId}/transfers/{transferId}/cancel",
-  "POST /v1/trips/{tripId}/transfers/{transferId}/confirm",
-  "POST /v1/trips/{tripId}/transfers/{transferId}/dispute",
-  "POST /v1/trips/{tripId}/transfers/{transferId}/mark-sent",
   "POST /v1/waitlist",
   "PUT /v1/me/consents",
   "PUT /v1/me/payout-info"

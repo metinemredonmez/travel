@@ -1,11 +1,14 @@
 // Borç durumu ve hesaplaşma önerisi (LED-02 AC1–AC3; 43-openapi getSettlement; 41 §3.7 `v_member_net`, §4.5).
-// - Net durum = ödediği − payına düşen; yalnız silinmemiş harcamalar. Σ net = 0 değişmezi §4.4 kısıtının sonucudur ve
-//   burada yeniden denetlenir: sağlanmazsa yanıt üretilmez (hata).
-// - Satırlar: planın etkin üyeleri (net 0 da olsa) ve ödediği ya da payı olan, plandan ayrılmış üyeler. Ayrılan üye
+// - Net durum = ödediği − payına düşen + onaylı gönderdiği − onaylı aldığı (41 §3.7 `v_member_net`); yalnız silinmemiş
+//   harcamalar ve geçersizleştirilmemiş onaylı transferler (LED-03 AC1: onaylanan transfer borç durumundan düşer).
+//   Σ net = 0 değişmezi §4.4 kısıtının ve transferin iki uçlu olmasının sonucudur ve burada yeniden denetlenir:
+//   sağlanmazsa yanıt üretilmez (hata).
+// - Satırlar: planın etkin üyeleri (net 0 da olsa) ve defterde izi olan, plandan ayrılmış üyeler. Ayrılan üye
 //   "Ayrılan üye" adıyla görünür (PRD GRP-14 AC3); borç hesabı bozulmaz.
-// - Öneri settle.ts'te (açgözlü eşleştirme, en çok N−1 transfer, kuruş hassasiyeti). Saklanmaz; her okumada hesaplanır.
-// - İşaretlenmiş transferler (LED-03) ve IBAN paylaşımı (LED-04) sonraki dilimlerde: `transfers` boş,
-//   `payoutInfoAvailable` false.
+// - Öneri settle.ts'te (açgözlü eşleştirme, en çok N−1 transfer, kuruş hassasiyeti); yalnız kalan borç için. Açık
+//   (`marked_sent`, `disputed`) transfer öneriyi değiştirmez. Saklanmaz; her okumada hesaplanır.
+// - `transfers`: iptal edilmemiş ve geçersizleştirilmemiş transferler, yeni önce. IBAN paylaşımı (LED-04) sonraki
+//   dilimde: `payoutInfoAvailable` false.
 // - Dil (AC3, İL-03): "Borç durumu", "Hesaplaşma"; "bakiye", "cüzdan", "öde" yok. Platform para tutmaz ve aktarmaz.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -15,6 +18,7 @@ import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { checkGate, gateProblem, inTrip } from '../trips/index.js';
 import { suggestTransfers } from './settle.js';
+import { transferView } from './transfers.js';
 
 type Settlement = Schemas['Settlement'];
 
@@ -27,6 +31,8 @@ interface BalanceRow {
   removed: boolean;
   paid: string;
   owed: string;
+  sent: string;
+  received: string;
 }
 
 @Injectable()
@@ -48,34 +54,64 @@ export class Settlements {
           SELECT s.member_id, sum(s.amount_kurus) AS kurus
             FROM ledger.expense_share s JOIN ledger.expense e ON e.id = s.expense_id
            WHERE e.trip_id = ${tripId} AND e.deleted_at IS NULL
+           GROUP BY 1),
+        sent AS (
+          SELECT x.from_member_id AS member_id, sum(x.amount_kurus) AS kurus
+            FROM ledger.transfer x
+           WHERE x.trip_id = ${tripId} AND x.status = 'confirmed' AND x.voided_at IS NULL
+           GROUP BY 1),
+        received AS (
+          SELECT x.to_member_id AS member_id, sum(x.amount_kurus) AS kurus
+            FROM ledger.transfer x
+           WHERE x.trip_id = ${tripId} AND x.status = 'confirmed' AND x.voided_at IS NULL
            GROUP BY 1)
         SELECT m.id AS member_id, m.display_name, m.removed_at IS NOT NULL AS removed,
-               coalesce(paid.kurus, 0)::text AS paid, coalesce(owed.kurus, 0)::text AS owed
+               coalesce(paid.kurus, 0)::text AS paid, coalesce(owed.kurus, 0)::text AS owed,
+               coalesce(sent.kurus, 0)::text AS sent, coalesce(received.kurus, 0)::text AS received
           FROM trips.trip_member m
           LEFT JOIN paid ON paid.member_id = m.id
           LEFT JOIN owed ON owed.member_id = m.id
+          LEFT JOIN sent ON sent.member_id = m.id
+          LEFT JOIN received ON received.member_id = m.id
          WHERE m.trip_id = ${tripId}
-           AND (m.removed_at IS NULL OR coalesce(paid.kurus, 0) <> 0 OR coalesce(owed.kurus, 0) <> 0)`.execute(trx);
+           AND (m.removed_at IS NULL OR coalesce(paid.kurus, 0) <> 0 OR coalesce(owed.kurus, 0) <> 0
+                OR coalesce(sent.kurus, 0) <> 0 OR coalesce(received.kurus, 0) <> 0
+                OR EXISTS (SELECT 1 FROM ledger.transfer o
+                            WHERE o.trip_id = ${tripId} AND o.status IN ('marked_sent', 'disputed')
+                              AND (o.from_member_id = m.id OR o.to_member_id = m.id)))`.execute(trx);
       const balances = rows
         .map((r) => {
           const paidKurus = Number(r.paid);
           const owedKurus = Number(r.owed);
+          const sentKurus = Number(r.sent);
+          const receivedKurus = Number(r.received);
           return {
             memberId: r.member_id,
             displayName: r.removed ? LEFT_MEMBER_NAME : r.display_name,
             paidKurus,
             owedKurus,
-            netKurus: paidKurus - owedKurus,
+            sentKurus,
+            receivedKurus,
+            netKurus: paidKurus - owedKurus + sentKurus - receivedKurus,
           };
         })
         // Alacaklılar önce, sonra borçlular; eşitlikte üye kimliği (deterministik).
         .sort((a, b) => b.netKurus - a.netKurus || (a.memberId < b.memberId ? -1 : a.memberId > b.memberId ? 1 : 0));
       const suggestions = suggestTransfers(balances);
+      const transfers = await trx
+        .selectFrom('ledger.transfer')
+        .select(['id', 'from_member_id', 'to_member_id', 'amount_kurus', 'status', 'note', 'created_at', 'updated_at', 'version'])
+        .where('trip_id', '=', tripId)
+        .where('status', '<>', 'cancelled')
+        .where('voided_at', 'is', null)
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .execute();
       return {
         currency: 'TRY',
         balances,
         suggestedTransfers: suggestions.map((s) => ({ ...s, payoutInfoAvailable: false })),
-        transfers: [],
+        transfers: transfers.map(transferView),
         computedAt: new Date().toISOString(),
         notice: SETTLEMENT_NOTICE,
       };

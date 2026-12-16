@@ -117,6 +117,10 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'expense.added': { tripId: '0190a000-0000-7000-8000-000000000005', expenseId: '0190a000-0000-7000-8000-000000000009' },
     'expense.updated': { tripId: '0190a000-0000-7000-8000-000000000005', expenseId: '0190a000-0000-7000-8000-000000000009', version: 2 },
     'expense.deleted': { tripId: '0190a000-0000-7000-8000-000000000005', expenseId: '0190a000-0000-7000-8000-000000000009' },
+    'transfer.marked_sent': { tripId: '0190a000-0000-7000-8000-000000000005', transferId: '0190a000-0000-7000-8000-00000000000a' },
+    'transfer.confirmed': { tripId: '0190a000-0000-7000-8000-000000000005', transferId: '0190a000-0000-7000-8000-00000000000a' },
+    'transfer.disputed': { tripId: '0190a000-0000-7000-8000-000000000005', transferId: '0190a000-0000-7000-8000-00000000000a' },
+    'transfer.cancelled': { tripId: '0190a000-0000-7000-8000-000000000005', transferId: '0190a000-0000-7000-8000-00000000000a', cancelReason: 'debtor_withdrew' },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {
     assert.deepEqual(validateEventPayload(type, samples[type]), [], `${type}: örnek yük kayda uymuyor`);

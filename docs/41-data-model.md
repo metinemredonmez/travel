@@ -2509,6 +2509,14 @@ Geçişler (PRD Ek A.2, LED-03): `marked_sent → confirmed | disputed | cancell
 - Beş işlem de (`POST …/transfers`, `…/confirm`, `…/dispute`, `…/mark-sent`, `…/cancel`) `Idempotency-Key` ister (PRD Ek A.8; §9).
 - Platform transferi doğrulamaz; bu tablo yalnız beyan kaydıdır (LED-03 AC2, İL-03). Para birimi alanı bir ödeme hesabı izlenimi yaratmaz; arayüz dili "borç durumu"dur.
 - İndeks: `(trip_id, status)`; `(trip_id, to_member_id) WHERE status = 'marked_sent'`; `(trip_id) WHERE status IN ('marked_sent','disputed')` (arşiv uyarısı, LED-03 AC4).
+- **Uygulandı (LED-03, 16.12.2026): migration `0033_ledger_transfer.sql`.** Tanımdan sapmalar:
+  - `dispute_note` yerine tek `note` (≤ 200, spec `TransferActionInput.note`): son işlemin notu; NFC ve tek satır (`transfer_note_ck`).
+  - Geçiş kuralı `platform.state_transition_rule` tablosu yerine `ledger.transfer_guard` tetikleyicisinde (§4.6): geçiş çifti, yapan taraf (onay ve itiraz alacaklı, yeniden işaretleme ve borçlunun geri alması borçlu; aktör bağlamından), zamanlar (`marked_sent_at`, `confirmed_at`, `disputed_at`, `cancelled_at`), `mark_count` ve sürüm adımı. Tutar, para birimi ve taraflar değişmez; taraf sütunları yalnız birleştirmede (kaynak → hedef; `ledger.merged_into`).
+  - `cancelled_by_member_id` yalnız `debtor_withdrew`'de dolu; birleştirme iptalinde boş (`transfer_canceller_ck`).
+  - Plan başına en çok 500 iptal edilmemiş transfer (`transfer_limit_ck`).
+  - Misafir birleştirmesi (§10.4 adım 5): `ledger.trip_member_transfers_on_merge`.
+  - RLS: okuma plan üyelerine; ekleme yalnız borçlunun kendi adına; güncelleme yalnız iki taraftan biri. `app_api` yalnız durum, not, onaylayan, geri alan, iptal nedeni ve sürümü güncelleyebilir; `voided_at`, zamanlar ve sayaç yazılamaz; silme yok.
+- Net durum (`v_member_net` tanımı) `getSettlement`'ta görünüm olmadan hesaplanır; onaylı ve geçersizleştirilmemiş transferler dahildir.
 
 ##### `ledger.payout_info` (PRD: PayoutInfo; LED-04)
 

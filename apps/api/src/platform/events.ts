@@ -200,6 +200,48 @@ export const EVENTS = {
       properties: { tripId: UUID, expenseId: UUID },
     },
   },
+  // ledger: "Gönderdim / Aldım / Almadım" (LED-03; 41 §12.3). Tüketici NOT-01: "Gönderdim" alacaklıya, onay ve
+  // geri alma borçluya ya da alacaklıya, itiraz borçluya. Tutar ve not taşınmaz.
+  'transfer.marked_sent': {
+    version: 1,
+    aggregate: 'transfer',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'transferId'],
+      properties: { tripId: UUID, transferId: UUID },
+    },
+  },
+  'transfer.confirmed': {
+    version: 1,
+    aggregate: 'transfer',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'transferId'],
+      properties: { tripId: UUID, transferId: UUID },
+    },
+  },
+  'transfer.disputed': {
+    version: 1,
+    aggregate: 'transfer',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'transferId'],
+      properties: { tripId: UUID, transferId: UUID },
+    },
+  },
+  'transfer.cancelled': {
+    version: 1,
+    aggregate: 'transfer',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'transferId', 'cancelReason'],
+      properties: { tripId: UUID, transferId: UUID, cancelReason: { enum: ['debtor_withdrew', 'member_merged'] } },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -220,6 +262,10 @@ export interface EventPayloads {
   'expense.added': { tripId: string; expenseId: string };
   'expense.updated': { tripId: string; expenseId: string; version: number };
   'expense.deleted': { tripId: string; expenseId: string };
+  'transfer.marked_sent': { tripId: string; transferId: string };
+  'transfer.confirmed': { tripId: string; transferId: string };
+  'transfer.disputed': { tripId: string; transferId: string };
+  'transfer.cancelled': { tripId: string; transferId: string; cancelReason: 'debtor_withdrew' | 'member_merged' };
 }
 
 /** Bir olay alanının adı kişisel veri ya da sır çağrıştırıyorsa kayda girmez. */

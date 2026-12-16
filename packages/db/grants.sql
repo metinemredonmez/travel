@@ -314,3 +314,10 @@ GRANT UPDATE (payer_member_id, amount_kurus, description, category, spent_on, sp
 GRANT SELECT, INSERT, DELETE ON ledger.expense_share TO app_api;
 GRANT INSERT (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
   ON ledger.expense_revision TO app_api;
+-- "Gönderdim / Aldım / Almadım" (LED-03): borçlu kendi adına açar; geçişleri iki taraf yapar (hangisinin hangisini
+-- yaptığı tetikleyicide). Zamanlar, yeniden işaretleme sayısı ve geçersizleştirme yalnız veritabanında.
+GRANT SELECT ON ledger.transfer TO app_api;
+GRANT INSERT (id, trip_id, from_member_id, to_member_id, amount_kurus, note, created_by_member_id)
+  ON ledger.transfer TO app_api;
+GRANT UPDATE (status, note, confirmed_by_member_id, cancelled_by_member_id, cancel_reason, version)
+  ON ledger.transfer TO app_api;

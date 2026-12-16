@@ -124,6 +124,11 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
   'expense.added': [],
   'expense.updated': [],
   'expense.deleted': [],
+  // "Gönderdim / Aldım / Almadım" (LED-03): taraflara uygulama içi bildirim NOT-01 diliminde.
+  'transfer.marked_sent': [],
+  'transfer.confirmed': [],
+  'transfer.disputed': [],
+  'transfer.cancelled': [],
 };
 
 export interface ScheduleDefinition {

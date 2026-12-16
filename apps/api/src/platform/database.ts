@@ -850,6 +850,31 @@ export interface Database {
     after: string | null;
     created_at: ColumnType<Date, never, never>;
   };
+  /** "Gönderdim / Aldım / Almadım" (LED-03; migration 0033). Zamanlar ve sayaç veritabanında kurulur. */
+  'ledger.transfer': {
+    id: string;
+    trip_id: string;
+    from_member_id: ColumnType<string, string, never>;
+    to_member_id: ColumnType<string, string, never>;
+    amount_kurus: ColumnType<string, number, never>;
+    currency: ColumnType<'TRY', never, never>;
+    status: ColumnType<TransferStatus, never, TransferStatus>;
+    note: string | null;
+    created_by_member_id: ColumnType<string, string, never>;
+    marked_sent_at: ColumnType<Date, never, never>;
+    mark_count: ColumnType<number, never, never>;
+    confirmed_at: ColumnType<Date | null, never, never>;
+    confirmed_by_member_id: ColumnType<string | null, never, string>;
+    disputed_at: ColumnType<Date | null, never, never>;
+    cancelled_at: ColumnType<Date | null, never, never>;
+    cancelled_by_member_id: ColumnType<string | null, never, string>;
+    cancel_reason: ColumnType<'debtor_withdrew' | 'member_merged' | null, never, 'debtor_withdrew'>;
+    voided_at: ColumnType<Date | null, never, never>;
+    void_reason: ColumnType<'member_merged' | null, never, never>;
+    created_at: ColumnType<Date, never, never>;
+    updated_at: ColumnType<Date, never, never>;
+    version: ColumnType<number, never, number>;
+  };
   'trips.vote': {
     option_id: string;
     member_id: string;
@@ -867,6 +892,7 @@ export type TripStatus = 'draft' | 'planning' | 'decided' | 'completed' | 'archi
 export type TripRole = 'organizer' | 'co_organizer' | 'member' | 'guest';
 export type ExpenseCategory = 'accommodation' | 'food' | 'groceries' | 'fuel' | 'activity' | 'transport' | 'other';
 export type SplitType = 'equal' | 'shares' | 'exact';
+export type TransferStatus = 'marked_sent' | 'confirmed' | 'disputed' | 'cancelled';
 
 export type Db = Kysely<Database>;
 

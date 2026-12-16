@@ -1516,6 +1516,37 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, LED-03, AC1–AC3):** "Gönderdim / Aldım / Almadım" işareti uygulandı: `createTransfer`, `confirmTransfer`, `disputeTransfer`, `cancelTransfer`, `remarkTransferSent`. Borç durumu (`getSettlement`) artık onaylı transferleri net duruma katar ve transfer listesini döner. Kod: `apps/api/src/modules/ledger/transfers.ts`, `transfers.controller.ts`; `settlement.ts` güncellendi. Veritabanı: migration `0033_ledger_transfer.sql` (`ledger.transfer`). Spec'te `MemberBalance.sentKurus` ve `receivedKurus` eklendi, net tanımı ve uç açıklamaları kurallarla eşitlendi, sınır listesine `transfers` ve `transfer_marks` eklendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (taraf koşulu, başka planın transferi 404, satır politikası ve tetikleyicide taraf denetimi), BUS-01 (geçiş tablosu iki yerde), BUS-02 (sürüm, zorunlu Idempotency-Key), API-02 (gönderen gövdeden alınmaz), WEB-01 (not düz metin), RES-01 (20 yeniden işaretleme, 500 transfer), İL-03 (platform para tutmaz ve aktarmaz).
+
+**Doğrulanmış (testle):**
+
+- Borçlu "Gönderdim" ile açar; gönderen isteyendir (gövdede gönderen alanı 422). Aynı anahtarla tekrar aynı yanıt. Açık transfer net durumu ve öneriyi değiştirmez; listede görünür.
+- "Aldım" yalnız alacaklıda (borçlu ve üçüncü kişi 403); eski sürüm 409 `version-conflict` ve güncel transfer. Onaydan sonra borçlunun neti sıfıra çıkar (`sentKurus`), alacaklının alacağı düşer (`receivedKurus`); öneri yalnız kalan borcu gösterir.
+- "Almadım" alacaklıda; itirazdan onaya geçiş yok (409); yeniden işaretleme yalnız borçluda ve yalnız itirazdan sonra; geri alma yalnız borçluda (`marked_sent` ya da `disputed`). Onaylı ve iptal edilmiş transfer son durumdur (409 `invalid-state`). İptal edilen transfer listeden çıkar.
+- Notu olan işlem son notu yazar, notsuz işlem korur; not düz metin ve tek satır (çok satırlı ya da 200 karakteri aşan 422).
+- Kendine transfer 422 `invariant`, plan dışı alıcı 422 `reference_not_found`; tutar 1–1.000.000 TL; anahtarsız 400. Başka planın ya da olmayan transfer aynı 404; plana üye olmayan 404, kimliksiz 401. İptal edilen planda işaret ve geçiş 409, okuma serbest.
+- Yeniden işaretleme en çok 20 kez (409 `transfer_marks`); plan başına 500 iptal edilmemiş transfer (409 `transfers`).
+- Olaylar `transfer.marked_sent` (açma ve yeniden işaretleme), `transfer.confirmed`, `transfer.disputed`, `transfer.cancelled` (`cancelReason`); yükte tutar ve not yok.
+- Veritabanı: geçiş çifti tetikleyicide; onay ve itiraz yalnız alacaklının, yeniden işaretleme ve geri alma yalnız borçlunun aktör bağlamıyla; zamanlar ve sayaç sunucuda; tutar, para birimi ve taraflar değişmez; api silemez ve geçersizleştiremez; plan dışı kişi görmez ve yazamaz. Misafir birleştirmesinde iki ucu kaynak ve hedef olan açık transfer `member_merged` ile iptal, onaylı olan geçersiz (borç durumundan çıkar); diğer transferler hedefe geçer.
+- Testler: `apps/api/test/transfers.int.test.ts` (3), `apps/api/test/unit/transfer-rules.unit.test.ts` (2), `apps/api/test/settlement.int.test.ts` (net tanımı), `packages/db/test/migrations.int.test.ts` ("transfer (LED-03)", yetki envanteri).
+
+**Varsayım (LED-03):**
+
+- Transfer tutarı öneriyle sınırlı değildir: kısmi ödeme ya da fazla ödeme olabilir; net durum buna göre değişir.
+- Tek bir `note` alanı son işlemin notunu taşır (borçlunun "gönderdim" açıklaması ya da alacaklının "almadım" gerekçesi). Önceki notlar saklanmaz.
+- AC4 (arşivlemede açık transfer uyarısı): arşivleme `trips` modülünde ve `trips` defteri bilmez (40 §4.2). İstemci arşiv onayından önce `getSettlement.transfers` içindeki `marked_sent` ve `disputed` kayıtlarını sayarak uyarıyı gösterir; arşiv engellenmez.
+- Transfer listesi ayrı bir uç değil, borç durumunun parçasıdır.
+
+**Öneri (LED-03):**
+
+- Bildirim dilimi (NOT-01) olayları taraflara dağıtsın: "Gönderdim" alacaklıya, "Aldım" ve geri alma borçluya ve alacaklıya, "Almadım" borçluya.
+- Arayüz AC2 metnini ("Transfer kendi bankanız üzerinden yapılır; [marka] para tutmaz ve aktarmaz.") işaret ekranında da göstersin; `getSettlement.notice` aynı metni taşır.
+
+**Açık soru (LED-03):**
+
+- Alacaklı uzun süre yanıt vermezse (ör. 7 gün) hatırlatma gitsin mi? Bildirim diliminde.
+- Transfer notlarının saklama süresi harcama kayıtlarıyla birlikte belirlenecek (LED-01 açık sorusu). [HUKUK-UZMAN]
+
 **Uygulama notu (16.12.2026, LED-02, AC1–AC3):** Borç durumu ve hesaplaşma önerisi uygulandı: `getSettlement`. Kod: `apps/api/src/modules/ledger/settlement.ts`, `settlement.controller.ts`, `settle.ts` (açgözlü eşleştirme). Veritabanı değişikliği yok: net durum okuma anında, silinmemiş harcamalardan ve paylardan hesaplanır (41 §3.7 `v_member_net` tanımıyla aynı sorgu, görünüm oluşturulmadı). Spec'te uç açıklaması kurallarla eşitlendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (rol kapısı, plana üye olmayana 404), API-02 (yalnız ad, tutarlar ve üye kimliği; e-posta, hesap kimliği ve IBAN yok), INP-01 (kapalı sorgu listesi).
 
 **Doğrulanmış (testle):**

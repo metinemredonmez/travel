@@ -639,6 +639,20 @@ const APP_API_PRIVILEGES = [
   'ledger.expense_revision(changed_by_member_id):INSERT',
   'ledger.expense_revision(before):INSERT',
   'ledger.expense_revision(after):INSERT',
+  'ledger.transfer:SELECT',
+  'ledger.transfer(id):INSERT',
+  'ledger.transfer(trip_id):INSERT',
+  'ledger.transfer(from_member_id):INSERT',
+  'ledger.transfer(to_member_id):INSERT',
+  'ledger.transfer(amount_kurus):INSERT',
+  'ledger.transfer(note):INSERT',
+  'ledger.transfer(created_by_member_id):INSERT',
+  'ledger.transfer(status):UPDATE',
+  'ledger.transfer(note):UPDATE',
+  'ledger.transfer(confirmed_by_member_id):UPDATE',
+  'ledger.transfer(cancelled_by_member_id):UPDATE',
+  'ledger.transfer(cancel_reason):UPDATE',
+  'ledger.transfer(version):UPDATE',
   'trips.v_member_constraint_peer:SELECT',
   'trips.v_member_constraint_self:SELECT',
 ];
@@ -3233,6 +3247,94 @@ test('masraf defteri (LED-01): paylar toplamı tutar, her sürümün kaydı; dü
     await assert.rejects(ownerTx((c) => add(c, t.member, t.member, [[t.member, 100, null]])), violates('expense_limit_ck'));
   } finally {
     await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id IN ('${t.trip}', '${other.trip}')`);
+  }
+});
+
+test('transfer (LED-03): borçlu açar; onay ve itiraz alacaklıda, geri alma ve yeniden işaretleme borçluda; son durumlar; birleştirmede iptal, geçersizleştirme ve taşıma', async () => {
+  await seed();
+  const a = await newUser('xfer-a');
+  const b = await newUser('xfer-b');
+  const outsider = await newUser('xfer-c');
+  const t = await ownerTrip(a, 'planning');
+  const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+  const member = await one(
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`,
+  );
+  const guest = await one(`INSERT INTO trips.trip_member (id, trip_id, display_name, role) VALUES (uuidv7(), '${t.trip}', 'Mert', 'guest') RETURNING id`);
+  const open = (from: string, to: string, amount = 500, by = from) =>
+    `INSERT INTO ledger.transfer (trip_id, from_member_id, to_member_id, amount_kurus, created_by_member_id)
+     VALUES ('${t.trip}', '${from}', '${to}', ${amount}, '${by}') RETURNING id`;
+  const as = <T extends pg.QueryResultRow>(user: string, sqlText: string) => asTripUser(user, null, (c) => c.query<T>(sqlText));
+  const asGuest = <T extends pg.QueryResultRow>(sqlText: string) => asTripActor('guest', guest, (c) => c.query<T>(sqlText));
+  const move = (id: string, set: string) => `UPDATE ledger.transfer SET ${set}, version = version + 1 WHERE id = '${id}'`;
+  const row = async (id: string) =>
+    (await query<{ status: string; mark_count: number; version: number; confirmed_at: Date | null; disputed_at: Date | null; from_member_id: string; to_member_id: string; cancel_reason: string | null; voided_at: Date | null }>(
+      migratorUrl,
+      `SELECT status, mark_count, version, confirmed_at, disputed_at, from_member_id, to_member_id, cancel_reason, voided_at FROM ledger.transfer WHERE id = '${id}'`,
+    ))[0];
+  try {
+    // Kısıtlar: tutar, taraflar ayrı, açan borçlu; yalnız `marked_sent` ile başlar.
+    for (const [sqlText, constraint] of [
+      [open(member, t.member, 0), 'transfer_amount_ck'],
+      [open(member, member), 'transfer_parties_ck'],
+      [open(member, t.member, 500, t.member), 'transfer_creator_ck'],
+      [open(member, t.member).replace('created_by_member_id)', 'created_by_member_id, status)').replace(`'${member}') RETURNING`, `'${member}', 'confirmed') RETURNING`), 'transfer_insert_ck'],
+    ] as const) {
+      await assert.rejects(query(migratorUrl, sqlText), violates(constraint), constraint);
+    }
+    // RLS: borçlu yalnız kendi adına açar; plan dışı kişi görmez ve yazamaz.
+    await assert.rejects(as(b, open(t.member, member)), /row-level security/);
+    const x = (await as<{ id: string }>(b, open(member, t.member))).rows[0]?.id ?? '';
+    assert.equal((await as(outsider, `SELECT id FROM ledger.transfer WHERE id = '${x}'`)).rowCount, 0);
+    assert.equal((await as(outsider, move(x, "status = 'disputed'"))).rowCount, 0);
+
+    // Geçişler: borçlu onaylayamaz; alacaklı itiraz eder; itirazdan onaya geçiş yok; borçlu yeniden işaretler; alacaklı onaylar.
+    await assert.rejects(as(b, move(x, `status = 'confirmed', confirmed_by_member_id = '${t.member}'`)), violates('transfer_party_ck'));
+    await as(a, move(x, "status = 'disputed'"));
+    assert.ok((await row(x))?.disputed_at);
+    await assert.rejects(as(a, move(x, `status = 'confirmed', confirmed_by_member_id = '${t.member}'`)), violates('transfer_transition_ck'));
+    await assert.rejects(as(a, move(x, "status = 'marked_sent'")), violates('transfer_party_ck'));
+    await as(b, move(x, "status = 'marked_sent'"));
+    assert.equal((await row(x))?.mark_count, 2);
+    await assert.rejects(as(a, `UPDATE ledger.transfer SET status = 'disputed', version = version + 2 WHERE id = '${x}'`), violates('transfer_version_step_ck'));
+    await assert.rejects(as(a, move(x, `status = 'confirmed', confirmed_by_member_id = '${member}'`)), violates('transfer_confirmer_ck'));
+    await as(a, move(x, `status = 'confirmed', confirmed_by_member_id = '${t.member}'`));
+    const confirmed = await row(x);
+    assert.ok(confirmed?.confirmed_at && confirmed.status === 'confirmed');
+    // Onaylı ve iptal edilmiş transfer son durumdur; tutar değişmez.
+    await assert.rejects(as(b, move(x, `status = 'cancelled', cancel_reason = 'debtor_withdrew', cancelled_by_member_id = '${member}'`)), violates('transfer_transition_ck'));
+    await assert.rejects(query(migratorUrl, move(x, 'amount_kurus = 1')), violates('transfer_immutable_ck'));
+    const y = (await as<{ id: string }>(b, open(member, t.member, 700))).rows[0]?.id ?? '';
+    await assert.rejects(as(a, move(y, `status = 'cancelled', cancel_reason = 'debtor_withdrew', cancelled_by_member_id = '${member}'`)), violates('transfer_party_ck'));
+    await as(b, move(y, `status = 'cancelled', cancel_reason = 'debtor_withdrew', cancelled_by_member_id = '${member}'`));
+    await assert.rejects(as(b, move(y, "note = 'Geri'")), violates('transfer_final_ck'));
+    await assert.rejects(as(b, 'DELETE FROM ledger.transfer'), /permission denied/);
+    await assert.rejects(as(b, move(y, "voided_at = now(), void_reason = 'member_merged'")), /permission denied/);
+
+    // Yeniden işaretleme en çok 20 kez (kötüye kullanım sınırı).
+    const z = (await as<{ id: string }>(b, open(member, t.member, 100))).rows[0]?.id ?? '';
+    for (let i = 1; i < 20; i++) {
+      await as(a, move(z, "status = 'disputed'"));
+      await as(b, move(z, "status = 'marked_sent'"));
+    }
+    assert.equal((await row(z))?.mark_count, 20);
+    await as(a, move(z, "status = 'disputed'"));
+    await assert.rejects(as(b, move(z, "status = 'marked_sent'")), violates('transfer_mark_count_ck'));
+
+    // Birleştirme (§10.4 adım 5): misafir ile hedef arasındaki açık transfer iptal, onaylı olan geçersiz; diğeri hedefe geçer.
+    const openPair = (await asGuest<{ id: string }>(open(guest, t.member, 300))).rows[0]?.id ?? '';
+    const donePair = (await as<{ id: string }>(a, open(t.member, guest, 400))).rows[0]?.id ?? '';
+    await asGuest(move(donePair, `status = 'confirmed', confirmed_by_member_id = '${guest}'`));
+    const third = (await asGuest<{ id: string }>(open(guest, member, 250))).rows[0]?.id ?? '';
+    await query(migratorUrl, `SELECT trips.apply_member_merge('${t.trip}', '${guest}', '${t.member}', NULL)`);
+    const [p, d, m] = [await row(openPair), await row(donePair), await row(third)];
+    assert.deepEqual([p?.status, p?.cancel_reason, p?.from_member_id], ['cancelled', 'member_merged', guest]);
+    assert.deepEqual([d?.status, d?.voided_at !== null, d?.to_member_id], ['confirmed', true, guest]);
+    assert.deepEqual([m?.status, m?.from_member_id, m?.to_member_id, m?.version], ['marked_sent', t.member, member, 2]);
+    const [creator] = await query<{ created_by_member_id: string }>(migratorUrl, `SELECT created_by_member_id FROM ledger.transfer WHERE id = '${third}'`);
+    assert.equal(creator?.created_by_member_id, t.member);
+  } finally {
+    await query(migratorUrl, `DELETE FROM ledger.transfer WHERE trip_id = '${t.trip}'`);
   }
 });
 
