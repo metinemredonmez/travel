@@ -7,7 +7,6 @@
   "GET /v1/me/payout-info",
   "GET /v1/notifications",
   "GET /v1/trips/{tripId}/members/{memberId}/payout-info",
-  "GET /v1/trips/{tripId}/settlement",
   "PATCH /v1/me",
   "POST /v1/assistant/narrate",
   "POST /v1/assistant/parse",

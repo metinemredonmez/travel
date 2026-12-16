@@ -7948,7 +7948,7 @@ paths:
       operationId: getSettlement
       tags: [Defter]
       summary: Borç durumu ve hesaplaşma önerisi
-      description: "Üye bazında ödediği, payı ve net; en az transferli öneri; işaretlenmiş transferler. Σ net = 0 (LED-02)."
+      description: "Üye bazında ödediği, payı ve net (ödediği − payına düşen; yalnız silinmemiş harcamalar); Σ net = 0 (LED-02 AC1). Satırlar planın etkin üyeleri ve ödediği ya da payı olan, plandan ayrılmış üyelerdir (ad \"Ayrılan üye\"; GRP-14 AC3); sıra net büyükten küçüğe, eşitlikte üye kimliği. Öneri açgözlü eşleştirmeyle: her adımda en büyük borçlu en büyük alacaklıya, ikisinin küçüğü kadar; eşitlikte küçük üye kimliği; en çok N−1 transfer, kuruş hassasiyeti (AC2). Saklanmaz, her okumada hesaplanır. Misafir dahil her üye görür. İşaretlenmiş transferler (LED-03) gelene kadar `transfers` boştur ve öneri yalnız harcamalardan hesaplanır; IBAN paylaşımı (LED-04) gelene kadar `payoutInfoAvailable` false."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:

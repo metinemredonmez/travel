@@ -2555,6 +2555,7 @@ LEFT JOIN (SELECT trip_id, to_member_id AS member_id, sum(amount_kurus) AS recei
 ```
 
 - `net > 0`: alacaklı; `net < 0`: borçlu. Hesaplaşma önerisi (LED-02 AC2) bu görünümden uygulamada hesaplanır ve saklanmaz.
+- **Uygulandı (LED-02, 16.12.2026), görünüm olmadan:** `getSettlement` aynı hesabı tek sorguda yapar (silinmemiş harcamalar ve payları; etkin üyeler ve ödediği ya da payı olan ayrılmış üyeler). Transfer tablosu LED-03'te gelecek; o zamana kadar gönderilen ve alınan terimleri sıfır. Ayrı görünüm, transferle birlikte ve `app_api`'nin RLS'i altında tanımlanacak.
 
 ---
 #### 3.8 `outbound`

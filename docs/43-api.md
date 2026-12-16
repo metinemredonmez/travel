@@ -1516,6 +1516,34 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, LED-02, AC1–AC3):** Borç durumu ve hesaplaşma önerisi uygulandı: `getSettlement`. Kod: `apps/api/src/modules/ledger/settlement.ts`, `settlement.controller.ts`, `settle.ts` (açgözlü eşleştirme). Veritabanı değişikliği yok: net durum okuma anında, silinmemiş harcamalardan ve paylardan hesaplanır (41 §3.7 `v_member_net` tanımıyla aynı sorgu, görünüm oluşturulmadı). Spec'te uç açıklaması kurallarla eşitlendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (rol kapısı, plana üye olmayana 404), API-02 (yalnız ad, tutarlar ve üye kimliği; e-posta, hesap kimliği ve IBAN yok), INP-01 (kapalı sorgu listesi).
+
+**Doğrulanmış (testle):**
+
+- 31 §12.7–12.8 örneği API üzerinden uçtan uca: 11 üye, 7 harcama (eşit, paylı 3:1, alt küme, tutar bazlı; tutar bazlıda ilk deneme 422), silinen mükerrer kahvaltı hesaba girmez. Net durumlar tablodakiyle kuruşu kuruşuna aynı; Σ ödenen = Σ pay = 5.087.060 kuruş; öneri T01–T10 sırasıyla aynı 10 transfer.
+- AC1: her yanıtta Σ net = 0 ve net = ödediği − payı. AC2: en çok N−1 transfer, tutarlar kuruş, borçludan alacaklıya, transferlerden sonra herkes sıfır (300 rastgele durumda özellik testi); eşitlikte küçük üye kimliği önce. Σ net ≠ 0 girdisinde öneri üretilmez (hata).
+- AC3 / İL-03: yanıtta "bakiye", "cüzdan", "öde" yok; `notice` "Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz."
+- Boş defterde etkin üyeler sıfır netle, öneri yok. Plandan çıkarılan üyenin alacağı "Ayrılan üye" adıyla kalır ve öneriye girer. Misafir dahil her üye görür; plana üye olmayan 404, kimliksiz 401, bilinmeyen sorgu parametresi 422; iptal edilen planda da okunur.
+- Testler: `apps/api/test/settlement.int.test.ts` (2), `apps/api/test/unit/settle.unit.test.ts` (3).
+
+**Varsayım (LED-02):**
+
+- Satırlar planın etkin üyeleri ve ödediği ya da payı olan ayrılmış üyelerdir; sıra net büyükten küçüğe (alacaklılar önce), eşitlikte üye kimliği.
+- İşaretlenmiş transferler (LED-03) gelene kadar `transfers` boştur ve öneri yalnız harcamalardan hesaplanır. LED-03'te onaylanan transfer net durumdan düşecek, öneri kalan borç için yeniden hesaplanacak (31 J-19).
+- IBAN paylaşımı (LED-04) gelene kadar `payoutInfoAvailable` false.
+- Öneri saklanmaz; her okumada yeniden hesaplanır. Yeni harcama öneriyi değiştirir.
+- "Platform" sözcüğü marka adı seçilene kadar yer tutucudur (PRD LED-03 AC2'de "[marka]").
+
+**Öneri (LED-02):**
+
+- İkincil ölçüt (AC2, C): kişi başı en çok transfer sayısını azaltan bir son adım (31 J-19: örnekte Burcu 4 transfer, biri 59,18 TL). Transfer sayısını artırmadan yapılabildiğinde uygulanmalı; ayrı küçük dilim.
+- İstemci "X, Y'ye 450 TL gönderecek" cümlesini kuruştan TL'ye yalnız gösterimde çevirsin; hesap kuruşta kalır.
+
+**Açık soru (LED-02):**
+
+- Ayrılan üyenin alacağı ya da borcu kime gösterilsin: hesaplaşma ekranında herkese mi, yalnız organizatöre mi? Şimdilik herkese, "Ayrılan üye" adıyla.
+- Kalan borç çok küçükse (ör. 1 TL altı) öneriden çıkarılsın mı? Şimdilik hayır: kuruş hassasiyeti ve Σ net = 0 korunur.
+
 **Uygulama notu (16.12.2026, LED-01, AC1–AC7):** Masraf defterinin ilk dilimi uygulandı: `listExpenses`, `createExpense`, `updateExpense`, `deleteExpense`. Yeni `ledger` modülü (`apps/api/src/modules/ledger/`: `expenses.ts`, `expenses.controller.ts`, `split.ts`) plan kapsamını, rol ve durum kapısını `trips` modülünün açık giriş noktasından kullanır (ledger → trips; 40 §4.2). Veritabanı: migration `0032_ledger_expense.sql` (yeni `ledger` şeması: `expense`, `expense_share`, `expense_revision`). Spec'e `Expense.possibleDuplicate` eklendi (AC7); `ExpenseShare.weight` yanıtta 1000'e kadar (birleştirme); sınır listesine `expenses` eklendi; uç açıklamaları kurallarla eşitlendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (rol kapısı, nesne koşulu, başka planın üyesi 422, satır politikası), BUS-01 ve BUS-02 (sürüm, 409 ve güncel harcama; zorunlu Idempotency-Key), INP-01 (kapalı şema, NFC, tek satır açıklama, yön karakteri yok, tarih aralığı), WEB-01 (açıklama düz metin), WEB-03 (CSRF), RES-01 (500 harcama, `expense` hız sınıfı), LOG-02 (olay yükünde tutar, açıklama ve üye kimliği yok).
 
 **Doğrulanmış (testle):**
@@ -1544,7 +1572,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 **Öneri (LED-01):**
 
 - Bildirim dilimi (NOT-01) `expense.updated` ve `expense.deleted` olaylarını bölüşüme dahil üyelere uygulama içi bildirim olarak dağıtsın (AC5'in bildirim parçası).
-- Borç durumu (LED-02) aynı tablolardan hesaplanır; Σ net = 0 §4.4 kısıtının sonucudur (41 §4.5).
+- Borç durumu (LED-02) aynı tablolardan hesaplanır; Σ net = 0 §4.4 kısıtının sonucudur (41 §4.5). (16.12.2026'da uygulandı: `getSettlement`.)
 - İstemci "Olası mükerrer kayıt" uyarısını kaydı engellemeden, düzenleme ve silme kısayoluyla göstersin.
 
 **Açık soru (LED-01):**
