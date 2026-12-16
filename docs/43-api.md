@@ -1516,6 +1516,48 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, NOT-03):** Mobil push'un sunucu tarafı uygulandı: cihaz kaydı (`registerDevice`, `POST /v1/devices`), cihaz silme (`deleteDevice`, `DELETE /v1/devices/{deviceId}`) ve `push-send` işi. Kod: `apps/api/src/modules/notifications/devices.ts` ve `devices.controller.ts` (uçlar), `push-dispatcher.ts` (`notify-fanout` içinde iş üretimi), `push-send.handler.ts` (gönderim), `push-transport.ts` (taşıyıcı), `notice-text.ts` `PUSH_TEXTS` (sabit metinler). Veritabanı: migration `0039_device_tokens.sql`. Sözleşme: `DeviceInput.pushToken` Expo biçimine ve 256 karaktere, `appVersion` sürüm biçimine daraltıldı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (silme yalnız kendi cihazı; başkasınınki aynı 404), AZ-02 (api tabloya erişemez, yalnız aktör bağlamıyla çalışan iki fonksiyon), INP-01 (kapalı şema ve veritabanı kısıtları), LOG-02 (token yanıtta, olayda, iş gövdesinde ve logda yok), RES (hesap başına en çok 10 cihaz), BUS-05 (bildirim × cihaz başına bir iş).
+
+**Doğrulanmış (belge):**
+
+- Expo push token'ı `ExponentPushToken[…]` biçimindedir; Expo'nun sunucu SDK'sı `ExpoPushToken[…]` biçimini de kabul eder. Kaynak: https://docs.expo.dev/push-notifications/sending-notifications/ ve https://github.com/expo/expo-server-sdk-node (`isExpoPushToken`), erişim 16.12.2026.
+- Cihaz artık kayıtlı değilse Expo `DeviceNotRegistered` hatası döner; belge bu token'a gönderimin durdurulmasını söyler. İstek başına en çok 100 ileti; proje başına saniyede 600 bildirim sınırı. Push isteklerinde erişim token'ı isteğe bağlıdır ve varsayılan olarak kapalıdır. Expo "en az bir deneme" sözü verir; aynı bildirim birden çok kez ulaşabilir. Kaynak: aynı Expo belgesi, erişim 16.12.2026.
+- Expo push servisinin ücreti belgede yazmıyor: doğrulanamadı.
+
+**Doğrulanmış (testle):**
+
+- Kayıt yalnız hesapla (misafir ve anonim 401). Biçim dışı token, platform ve sürüm ile fazla alan 422. Yanıtta token yok; `Cache-Control: private, no-store`.
+- Aynı token aynı hesaptan yeniden kaydedilince kimlik korunur ve sürüm yenilenir. Başka hesap aynı token'ı kaydederse eski kayıt silinir ve yeni kimlik verilir.
+- Silme yalnız kendi cihazında 204 döner. Başkasının cihazı, olmayan kimlik ve biçimsiz kimlik aynı 404'ü alır.
+- Push alan türde, kayıtlı alıcının her etkin cihazına bir iş yazılır. Misafire ve harcama bildirimine push gitmez. Aynı olayın yeniden dağıtımı ikinci iş üretmez.
+- Metin türden sabittir: plan adı, kişi, tutar ve tarih yok. Ek veride yalnız bildirim kimliği, plan kimliği ve tür var.
+- Gönderimden önce okunan bildirim gitmez. İş kuyruktayken cihaz başka hesaba geçerse gönderilmez.
+- Sağlayıcı cihazın kayıtlı olmadığını söylerse cihaz iptal edilir ve sonraki bildirimlerde ona iş yazılmaz. Yeniden kayıt iptali kaldırır.
+- Push kapalıyken (taşıyıcı `none`) dağıtım iş yazmaz, gönderim yapılmaz.
+- api tabloyu okuyamaz ve yazamaz. worker token'ı okur, yalnız iptal edebilir; ekleyemez, silemez, token'ı ya da sahibini değiştiremez. Hesap başına en çok 10 cihaz tutulur.
+- Testler: `apps/api/test/notifications.int.test.ts` ("push cihazı (NOT-03)", "mobil push (NOT-03)"), `apps/api/test/unit/push.unit.test.ts` (3), `apps/api/test/unit/platform.unit.test.ts` (yapılandırma), `packages/db/test/migrations.int.test.ts` ("push cihazı (NOT-03)", yetki envanteri).
+
+**Varsayım (NOT-03):**
+
+- Mobil Expo ile yazılacağı için ilk sürümde yalnız Expo push token'ı kabul ediliyor (`provider = 'expo'`). Doğrudan FCM ya da APNs token'ı, sağlayıcı seçilirse sözleşme değişikliğiyle eklenir; veritabanı kısıtı üçüne de açık.
+- PRD §11 tablosunda "Push (S)" sütunu boş olan türler push almaz: oylama kapandı, harcamalar, geri alınan transfer, plan hatırlatmaları.
+- Push metni kilit ekranında ve yurt dışındaki push servisinde görünür. Bu yüzden 40 §9'daki "bildirim metninde kişisel veri yok" kuralına uyuldu; plan adı da yazılmıyor.
+- Okunmuş bildirim push'la gönderilmiyor. Uygulama içinde zaten görüldüğü varsayılıyor.
+- Cihazda hesap değişince bildirimler yalnız son kaydeden hesaba gider.
+- Çıkışta istemci kendi cihazını siler (mobil aşaması). Sunucu cihazı oturuma bağlamıyor.
+
+**Öneri (NOT-03):**
+
+- Üretim sağlayıcısı olarak Expo push servisi kullanılsın. Mobil zaten Expo ile yazılıyor ve servis FCM ile APNs'i tek API'de topluyor. Erişim token'ı zorunlu kılınsın (Expo panelinden); token sır yöneticisinde tutulsun (40 §9, KEY). Sağlayıcı seçilene kadar push kapalı kalır (`PUSH_TRANSPORT=none`).
+- Expo gönderim sonucu (ticket) için makbuz (receipt) kontrolü üretim taşıyıcısıyla eklensin. `DeviceNotRegistered` makbuzda da gelebilir.
+- 90 gün görülmeyen cihazlar saklama işinde silinsin (sertleştirme ve saklama dilimi).
+- Hesap silmede (ACC-05) cihazlar silinsin. 41 §17 akışında zaten var; uygulama ACC-05 diliminde.
+
+**Açık soru (NOT-03):**
+
+- Üretim push sağlayıcısı: Expo push servisi mi, doğrudan FCM ve APNs mi? Ücret ve veri işleme şartları doğrulanamadı. Yurt dışı aktarım **[HUKUK-UZMAN]** (12-legal §8).
+- Kullanıcı push'u tür bazında kapatabilsin mi (bildirim tercihleri)? `notification_preference` tablosu tasarımda var, uygulanmadı.
+
 **Uygulama notu (16.12.2026, NOT-J):** Zamanlanmış bildirimler ve plan yaşam döngüsü uygulandı. Kod: `apps/api/src/modules/trips/poll-reminder.handler.ts`, `trip-lifecycle.handler.ts`, `weather-alert.handler.ts` ve `weather-alert.ts` (eşikler ve uyarı kümesi), `notifications/notify-fanout.handler.ts` (yeni olay türleri), `notice-text.ts` (metinler). Veritabanı: migration `0038_scheduled_notices.sql`. Yeni uç yok; durum alanı (`completed`, `archived`) ve bildirim türleri (`poll_closing_soon`, `weather_alert`, `trip_reminder`) sözleşmede zaten vardı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-02 (worker plan tablolarına doğrudan erişmez, her iş kendi fonksiyonunu çağırır), BUS-01 (geçişler durum tetikleyicisinden geçer), BUS-05 (her zamanlanmış bildirim bir kez kaydedilir; olay aynı transaction'da), LOG-02 (olaylarda kişisel veri yok).
 
 | İş | Zamanlama (Europe/Istanbul) | Ne yapar | Bildirim |
@@ -1624,7 +1666,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 **Öneri (NOT-01):**
 
 - NOT-02 (e-posta) aynı dağıtım işinden beslensin: alıcı hesaplaması ve tekil anahtar ortak, kanal tercihi (`notification_preference`) eklensin.
-- Mobil push (NOT-03) bildirim satırı yazıldıktan sonra `push-send` işine bağlansın.
+- Mobil push (NOT-03) bildirim satırı yazıldıktan sonra `push-send` işine bağlansın. **Uygulandı (NOT-03, 16.12.2026).**
 
 **Açık soru (NOT-01):**
 

@@ -111,3 +111,23 @@ export const TEXTS = {
     return body(`${who} ${amount} için "Gönderdim" işaretini geri aldı.`);
   },
 } as const;
+
+/**
+ * Mobil push metinleri (NOT-03; PRD §11 "Push (S)" sütunu; 40 §9: bildirim metninde kişisel veri yok). Kilit
+ * ekranında ve yurt dışındaki push servisinde görünür: kişi, tesis ve plan adı, tutar ve tarih yazılmaz; ayrıntı
+ * uygulamada. Tabloda olmayan tür (oylama kapandı, harcamalar, geri alınan transfer, hatırlatmalar) push üretmez.
+ */
+export const PUSH_TEXTS: Readonly<Partial<Record<NoticeType, { title: string; body: string }>>> = {
+  member_joined: { title: 'Yeni üye', body: 'Planına yeni bir üye katıldı.' },
+  poll_opened: { title: 'Oylama açıldı', body: 'Planında yeni bir oylama açıldı. Oyunu ver.' },
+  poll_closing_soon: { title: 'Oylamanın son 24 saati', body: 'Bir oylama kapanmak üzere. Oyunu ver.' },
+  decision_locked: { title: 'Karar kilitlendi', body: 'Planının tarihi ve yeri kesinleşti.' },
+  decision_reopened: { title: 'Karar yeniden açıldı', body: 'Planın yeniden oylamada.' },
+  rsvp_confirmation_requested: { title: 'Katılımını teyit et', body: 'Karar tarihleri için katılımını teyit et.' },
+  place_unpublished: { title: 'Tesis listelenmiyor', body: 'Karardaki tesis artık listelenmiyor.' },
+  place_relisted: { title: 'Tesis yeniden yayında', body: 'Karardaki tesis yeniden yayında.' },
+  transfer_marked_sent: { title: 'Ödeme işaretlendi', body: 'Sana bir ödeme gönderildi olarak işaretlendi. Aldıysan onayla.' },
+  transfer_confirmed: { title: 'Ödeme onaylandı', body: 'Gönderdiğin ödeme alındı olarak onaylandı.' },
+  transfer_disputed: { title: 'Ödeme alınmadı', body: 'Gönderdiğin bir ödeme için "almadım" bildirildi.' },
+  weather_alert: { title: 'Hava uyarısı', body: 'Planının günleri için hava uyarısı var. Ayrıntı uygulamada.' },
+};

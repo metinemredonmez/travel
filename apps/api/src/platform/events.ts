@@ -333,6 +333,18 @@ export const EVENTS = {
       },
     },
   },
+  // notifications: mobil push (NOT-03; 40 §12.2 `push-send`). Üretici `notify-fanout`: push alan türde, kayıtlı
+  // alıcının etkin her cihazı için bildirimle aynı transaction'da bir kez. Yük yalnız kimlik; metin ve token işte okunur.
+  'push.queued': {
+    version: 1,
+    aggregate: 'notification',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['notificationId', 'deviceId'],
+      properties: { notificationId: UUID, deviceId: UUID },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -363,6 +375,7 @@ export interface EventPayloads {
   'trip.completed': { tripId: string; decisionId: string };
   'trip.dates_passed': { tripId: string; lastDate: string };
   'trip.weather_alert': { tripId: string; decisionId: string; days: WeatherAlertDay[] };
+  'push.queued': { notificationId: string; deviceId: string };
 }
 
 /** Hava uyarısında bir gün: yalnız eşiği aşan ölçüler (en yüksek saatlik rüzgâr km/sa, yağış olasılığı %). */

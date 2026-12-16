@@ -7,8 +7,14 @@ import { FileMailTransport, MAIL_TRANSPORT } from './mail-transport.js';
 import { NotificationDigestHandler } from './digest.handler.js';
 import { NoticeMailer } from './notice-mailer.js';
 import { NotifyFanoutHandler } from './notify-fanout.handler.js';
+import { PushDispatcher } from './push-dispatcher.js';
+import { PushSendHandler } from './push-send.handler.js';
+import { PUSH_TRANSPORT, pushTransport } from './push-transport.js';
 
-/** worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı ve günlük özet (40 §12.2). */
+/**
+ * worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı, günlük özet ve mobil
+ * push (40 §12.2).
+ */
 @Module({
   providers: [
     { provide: MAIL_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => new FileMailTransport(c.mail) },
@@ -17,6 +23,9 @@ import { NotifyFanoutHandler } from './notify-fanout.handler.js';
     NoticeMailer,
     NotifyFanoutHandler,
     NotificationDigestHandler,
+    { provide: PUSH_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => pushTransport(c.push) },
+    PushDispatcher,
+    PushSendHandler,
   ],
 })
 export class NotificationsWorkerModule {}

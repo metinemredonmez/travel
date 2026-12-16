@@ -2857,10 +2857,12 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | `user_id` | `uuid` | ✗ | FK yok | — |
 | `platform` | `text` | ✗ | `CHECK IN ('ios','android')` | — |
 | `provider` | `text` | ✗ | `CHECK IN ('expo','fcm','apns')` | — |
-| `token` | `text` | ✗ | `≤ 512` | Gönderim için gerekli; hash'lenemez. Yalnız `app_worker` ve `app_api` okur |
-| `token_sha256` | `bytea` | ✗ | `UNIQUE` | Tekilleştirme |
-| `app_version` | `text` | ✓ | — | — |
-| `created_at`, `last_seen_at`, `revoked_at` | `timestamptz` | — | — | — |
+| `token` | `text` | ✗ | `≤ 512`, boşluksuz yazdırılabilir ASCII | Gönderim için gerekli; hash'lenemez. Yalnız `app_worker` okur; `app_api` yalnız fonksiyonla yazar (NOT-03) |
+| `token_sha256` | `bytea` | ✗ | `UNIQUE`; `= sha256(token)` | Tekilleştirme |
+| `app_version` | `text` | ✗ | Sürüm biçimi, ≤ 32 | — |
+| `created_at`, `last_seen_at`, `revoked_at` | `timestamptz` | — | — | `revoked_at`: sağlayıcı "cihaz kayıtlı değil" dedi |
+
+**Uygulama (NOT-03, 16.12.2026): migration `0039_device_tokens.sql`.** RLS açık. `app_api`'nin tabloya yetkisi yok; kayıt ve silme aktör bağlamıyla (`app.actor_kind = 'user'`) çalışan `notifications.register_device` ve `notifications.delete_device` fonksiyonlarıyla. Aynı token başka kullanıcıdaysa eski satır silinir; kullanıcı başına en çok 10 satır (en uzun süredir görülmeyen düşer). `app_worker` gönderim için okur (`id, user_id, platform, provider, token, revoked_at`) ve yalnız `revoked_at` yazar.
 
 ---
 

@@ -61,6 +61,9 @@ export const QUEUES = {
   // Günlük hava uyarısı kontrolü (NOT-J; PRD §11): başlangıcına 0–3 gün kalan kilitli planlar, önbellekteki taze
   // tahminden. Dış çağrı yok (ön ısıtma ayrı iş). Karar ve uyarı kümesi başına bir kez.
   'trip-weather-alert': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Mobil push (NOT-03; 40 §12.2 `push-send`: 3 deneme, üstel). Bildirim × cihaz başına bir iş; sağlayıcı hatasında
+  // sınırlı yeniden deneme, sonra bırakılır (40 §15: bildirim uygulama içinde ve e-postada kalır).
+  'push-send': { attempts: 3, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -82,6 +85,7 @@ export interface JobData {
   'poll-reminder': Record<string, never>;
   'trip-lifecycle': Record<string, never>;
   'trip-weather-alert': Record<string, never>;
+  'push-send': { notificationId: string; deviceId: string };
 }
 
 export interface Route<T extends EventType> {
@@ -262,6 +266,14 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       queue: 'notify-fanout',
       jobId: (_p, eventId) => `notify-${eventId}`,
       data: (p, eventId) => ({ eventId, eventType: 'trip.weather_alert', payload: { ...p } }),
+    },
+  ],
+  'push.queued': [
+    {
+      queue: 'push-send',
+      // Olay bildirim × cihaz başına bir kez yazılır; olay kimliği iş kimliğidir.
+      jobId: (_p, eventId) => `push-${eventId}`,
+      data: (p) => ({ notificationId: p.notificationId, deviceId: p.deviceId }),
     },
   ],
 };

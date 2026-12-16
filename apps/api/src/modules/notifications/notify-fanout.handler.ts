@@ -13,6 +13,8 @@
 // - Zamanlanmış olaylar (NOT-J): oylamanın son 24 saati o anda oy vermemiş üyelere, hava uyarısı bütün üyelere (ikisi de
 //   e-postayla); plan tamamlandı (masraf defteri hatırlatması) üyelere, "tarih adayları geçti" organizatörlere, yalnız
 //   uygulama içi.
+// - Push (NOT-03; PRD §11 "Push (S)"): yeni yazılan bildirimlerden push alan türdekiler, kayıtlı alıcının etkin her
+//   cihazı için `push.queued` olayıyla aynı transaction'da kuyruğa (PushDispatcher). Push kapalıysa olay yok.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import type { Database, Db } from '../../platform/database.js';
@@ -22,6 +24,7 @@ import { DATABASE } from '../../platform/tokens.js';
 import { type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
 import { NoticeMailer } from './notice-mailer.js';
 import { type NoticeType, TEXTS, title } from './notice-text.js';
+import { PushDispatcher } from './push-dispatcher.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -65,6 +68,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
     @Inject(DATABASE) private readonly db: Db,
     private readonly registry: JobRegistry,
     private readonly mailer: NoticeMailer,
+    private readonly push: PushDispatcher,
   ) {}
 
   onModuleInit(): void {
@@ -77,7 +81,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
     const written = await this.db.transaction().execute(async (trx) => {
       const notices = await this.notices(trx, data.eventType, data.payload);
       if (notices.length === 0) return 0;
-      await trx
+      const written = await trx
         .insertInto('notifications.notification')
         .values(
           notices.map((n) => ({
@@ -92,7 +96,9 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
           })),
         )
         .onConflict((oc) => oc.doNothing())
+        .returning(['id', 'recipient_user_id', 'type'])
         .execute();
+      await this.push.enqueue(trx, written);
       for (const n of notices) {
         if (!IMMEDIATE_EMAIL.has(n.type)) continue;
         await this.mailer.enqueue(trx, {

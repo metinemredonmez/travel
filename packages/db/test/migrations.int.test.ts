@@ -675,6 +675,9 @@ const APP_API_PRIVILEGES = [
   'ledger.transfer(version):UPDATE',
   'trips.v_member_constraint_peer:SELECT',
   'trips.v_member_constraint_self:SELECT',
+  // Mobil push cihazları (NOT-03): yalnız aktör bağlamıyla kayıt ve silme; tabloya yetki yok.
+  'function:notifications.register_device(text,text,text,text):EXECUTE',
+  'function:notifications.delete_device(uuid):EXECUTE',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
@@ -694,6 +697,14 @@ const APP_WORKER_PRIVILEGES = [
   'function:ledger.notice_transfer(uuid,text):EXECUTE',
   // E-posta bildirimi ve günlük özet (NOT-02): doğrulanmış adres yalnız fonksiyondan; kutuya işlem iletisi; özet okuması.
   'function:notifications.notice_recipient_email(uuid,uuid):EXECUTE',
+  // Mobil push (NOT-03): gönderim için cihaz okuması, geçersiz token'ın iptali.
+  'notifications.device_token(id):SELECT',
+  'notifications.device_token(user_id):SELECT',
+  'notifications.device_token(platform):SELECT',
+  'notifications.device_token(provider):SELECT',
+  'notifications.device_token(token):SELECT',
+  'notifications.device_token(revoked_at):SELECT',
+  'notifications.device_token(revoked_at):UPDATE',
   // Zamanlanmış bildirimler ve plan yaşam döngüsü (NOT-J): yalnız fonksiyonlar; kayıt tablosuna yetki yok.
   'function:trips.due_poll_reminders(integer):EXECUTE',
   'function:trips.notice_poll_nonvoters(uuid):EXECUTE',
@@ -3772,6 +3783,86 @@ test('zamanlanmış bildirimler (NOT-J): son 24 saat bir kez ve oy vermemişlere
   } finally {
     await query(migratorUrl, 'DELETE FROM weather.forecast_cache WHERE lat_e1 = 407 AND lon_e1 = 303');
     if (trips.length > 0) await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN (${trips.map((x) => `'${x}'`).join(', ')})`);
+  }
+});
+
+test('push cihazı (NOT-03): api tabloya erişemez; kayıt yalnız kullanıcı bağlamıyla; aynı kullanıcıda kimlik korunur, başka kullanıcıda eski kayıt silinir; en çok 10; silme yalnız kendi; worker okur ve yalnız iptal eder', async () => {
+  const a = await newUser('push-a');
+  const b = await newUser('push-b');
+  const stamp = Date.now().toString(36);
+  const tok = (n: string) => `ExponentPushToken[${n}${stamp}]`;
+  type Device = { id: string; platform: string; app_version: string; created_at: Date };
+  const reg = async (c: pg.Client, token: string, platform = 'ios', version = '1.0.0'): Promise<Device> =>
+    (await c.query<Device>('SELECT * FROM notifications.register_device($1, $2, $3, $4)', [platform, 'expo', token, version])).rows[0] as Device;
+  const del = async (c: pg.Client, id: string): Promise<boolean> =>
+    (await c.query<{ ok: boolean }>('SELECT notifications.delete_device($1) AS ok', [id])).rows[0]?.ok === true;
+  const mine = async (user: string) =>
+    (await query<{ token: string }>(migratorUrl, `SELECT token FROM notifications.device_token WHERE user_id = '${user}' ORDER BY token`)).map((r) => r.token);
+  try {
+    // api tabloyu okuyamaz ve yazamaz; bağlamsız ya da anonim kayıt yok.
+    await assert.rejects(asApiUser(a, (c) => c.query('SELECT token FROM notifications.device_token')), /permission denied/);
+    await assert.rejects(
+      asApiUser(a, (c) =>
+        c.query("INSERT INTO notifications.device_token (user_id, platform, provider, token, token_sha256, app_version) VALUES ($1, 'ios', 'expo', 'x', sha256('x'::bytea), '1')", [a]),
+      ),
+      /permission denied/,
+    );
+    await assert.rejects(asApiUser(null, (c) => reg(c, tok('z'))), /user actor required/);
+    await assert.rejects(asApiActor('anonymous', null, (c) => reg(c, tok('z'))), /user actor required/);
+    await assert.rejects(asApiUser(null, (c) => del(c, '0190a000-0000-7000-8000-000000000001')), /user actor required/);
+
+    // Aynı kullanıcı yeniden kaydeder: kimlik korunur, sürüm yenilenir; dönen satırda token yok.
+    const t1 = tok('a');
+    const first = await asApiUser(a, (c) => reg(c, t1));
+    assert.deepEqual(Object.keys(first).sort(), ['app_version', 'created_at', 'id', 'platform']);
+    const again = await asApiUser(a, (c) => reg(c, t1, 'ios', '1.1.0+7'));
+    assert.equal(again.id, first.id);
+    assert.equal(again.app_version, '1.1.0+7');
+    // Başka kullanıcı aynı token'ı kaydeder (cihazda hesap değişti): eskisi silinir, yeni kimlik.
+    const moved = await asApiUser(b, (c) => reg(c, t1, 'android'));
+    assert.notEqual(moved.id, first.id);
+    assert.deepEqual(await mine(a), []);
+    assert.deepEqual(await mine(b), [t1]);
+    const [hash] = await query<{ ok: boolean }>(migratorUrl, `SELECT token_sha256 = sha256(convert_to(token, 'UTF8')) AS ok FROM notifications.device_token WHERE id = '${moved.id}'`);
+    assert.equal(hash?.ok, true);
+
+    // Silme yalnız kendi cihazı; başkasınınki ve olmayan false.
+    assert.equal(await asApiUser(a, (c) => del(c, moved.id)), false);
+    assert.deepEqual(await mine(b), [t1]);
+    assert.equal(await asApiUser(b, (c) => del(c, moved.id)), true);
+    assert.equal(await asApiUser(b, (c) => del(c, moved.id)), false);
+
+    // Kısıtlar: biçim dışı token, sürüm ve platform.
+    await assert.rejects(asApiUser(a, (c) => reg(c, 'Expo Push')), violates('device_token_token_ck'));
+    await assert.rejects(asApiUser(a, (c) => reg(c, 'x'.repeat(513))), violates('device_token_token_ck'));
+    await assert.rejects(asApiUser(a, (c) => reg(c, tok('v'), 'ios', '1.0 beta')), violates('device_token_version_ck'));
+    await assert.rejects(asApiUser(a, (c) => reg(c, tok('p'), 'web')), violates('device_token_platform_ck'));
+
+    // Kullanıcı başına en çok 10: en uzun süredir görülmeyen düşer.
+    for (let i = 0; i < 11; i += 1) await asApiUser(a, (c) => reg(c, tok(`c${String(i).padStart(2, '0')}`)));
+    const kept = await mine(a);
+    assert.equal(kept.length, 10);
+    assert.ok(!kept.includes(tok('c00')) && kept.includes(tok('c10')));
+
+    // worker: token'ı okur, yalnız iptal eder; ekleyemez, silemez, token ya da sahibi değiştiremez.
+    const target = tok('c10');
+    const [seen] = await query<{ id: string; token: string; provider: string }>(workerUrl, `SELECT id, token, provider FROM notifications.device_token WHERE token = '${target}'`);
+    assert.equal(seen?.provider, 'expo');
+    await query(workerUrl, `UPDATE notifications.device_token SET revoked_at = now() WHERE id = '${seen?.id}'`);
+    await assert.rejects(query(workerUrl, `UPDATE notifications.device_token SET token = 'y' WHERE id = '${seen?.id}'`), /permission denied/);
+    await assert.rejects(query(workerUrl, `UPDATE notifications.device_token SET user_id = '${b}' WHERE id = '${seen?.id}'`), /permission denied/);
+    await assert.rejects(query(workerUrl, `DELETE FROM notifications.device_token WHERE id = '${seen?.id}'`), /permission denied/);
+    await assert.rejects(
+      query(workerUrl, `INSERT INTO notifications.device_token (user_id, platform, provider, token, token_sha256, app_version) VALUES ('${b}', 'ios', 'expo', 'x', sha256('x'::bytea), '1')`),
+      /permission denied/,
+    );
+    // Yeniden kayıt iptali kaldırır.
+    await asApiUser(a, (c) => reg(c, target));
+    const [back] = await query<{ revoked: boolean }>(migratorUrl, `SELECT revoked_at IS NOT NULL AS revoked FROM notifications.device_token WHERE id = '${seen?.id}'`);
+    assert.equal(back?.revoked, false);
+  } finally {
+    await query(migratorUrl, `DELETE FROM notifications.device_token WHERE user_id IN ('${a}', '${b}')`);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`);
   }
 });
 

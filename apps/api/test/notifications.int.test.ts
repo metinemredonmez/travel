@@ -12,6 +12,9 @@ import { Sessions } from '../src/modules/identity/sessions.js';
 import { NotificationDigestHandler } from '../src/modules/notifications/digest.handler.js';
 import { NoticeMailer } from '../src/modules/notifications/notice-mailer.js';
 import { NotifyFanoutHandler } from '../src/modules/notifications/notify-fanout.handler.js';
+import { PushDispatcher } from '../src/modules/notifications/push-dispatcher.js';
+import { type PushResult, PushSendHandler } from '../src/modules/notifications/push-send.handler.js';
+import type { PushMessage, PushTransport } from '../src/modules/notifications/push-transport.js';
 import { dateLabel } from '../src/modules/notifications/notice-text.js';
 import { renderEmail } from '../src/modules/notifications/templates.js';
 import { PollReminderHandler } from '../src/modules/trips/poll-reminder.handler.js';
@@ -46,6 +49,18 @@ let digest: NotificationDigestHandler;
 let reminder: PollReminderHandler;
 let lifecycle: TripLifecycleHandler;
 let weatherAlert: TripWeatherAlertHandler;
+let pushSend: PushSendHandler;
+/** Sahte push sağlayıcısı: gönderilenleri toplar; listedeki token için "cihaz kayıtlı değil" döner. Dışarıya istek yok. */
+const pushes: PushMessage[] = [];
+const unregistered = new Set<string>();
+const fakePush: PushTransport = {
+  enabled: true,
+  send: (m) => {
+    if (unregistered.has(m.token)) return Promise.resolve({ outcome: 'invalid_token', duplicate: false });
+    pushes.push(m);
+    return Promise.resolve({ outcome: 'sent', duplicate: false });
+  },
+};
 const processed = new Set<string>();
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
@@ -461,6 +476,163 @@ test('plan yaşam döngüsü (NOT-J): bitişten sonra tamamlanır ve üyelere de
   assert.deepEqual((await listed(s.deniz)).filter((x) => x.type === 'trip_reminder'), []);
 });
 
+type Device = Schemas['Device'] & ProblemBody;
+const pushToken = (tag: string): string => `ExponentPushToken[${tag}${run}]`;
+const device = (c: Client | null, body: unknown) => call<Device>('POST', '/v1/devices', c, body);
+
+/** Plana ait bildirimlerden yazılmış, henüz gönderilmemiş push olaylarını gönderir; sonuçları sırayla döner. */
+const pushed = new Set<string>();
+async function sendPushes(tripId: string): Promise<PushResult[]> {
+  const rows = await asOwner<{ id: string; notification_id: string; device_id: string }>(
+    `SELECT o.id, o.payload->>'notificationId' AS notification_id, o.payload->>'deviceId' AS device_id
+       FROM platform.outbox o
+      WHERE o.event_type = 'push.queued'
+        AND (o.payload->>'notificationId')::uuid IN (SELECT id FROM notifications.notification WHERE trip_id = $1)
+      ORDER BY o.id`,
+    [tripId],
+  );
+  const out: PushResult[] = [];
+  for (const r of rows) {
+    if (pushed.has(r.id)) continue;
+    pushed.add(r.id);
+    for (const route of ROUTES['push.queued']) {
+      assert.equal(route.queue, 'push-send');
+      const job = route.data({ notificationId: r.notification_id, deviceId: r.device_id }, r.id) as { notificationId: string; deviceId: string };
+      out.push(await pushSend.send(job));
+    }
+  }
+  return out;
+}
+
+test('push cihazı (NOT-03; AZ-01, AZ-04, INP-01): yalnız hesap; Expo token biçimi; yanıtta token yok; yeniden kayıtta aynı kimlik; başka hesapta yeni kimlik; silme yalnız kendi', async () => {
+  const p = await party('dev');
+  const t = pushToken('dev-a');
+  const ok = { platform: 'ios', pushToken: t, appVersion: '1.4.0' };
+  assert.equal((await device(null, ok)).status, 401);
+  assert.equal((await device(p.guest, ok)).status, 401, 'misafirin cihazı yok');
+  for (const bad of [
+    { ...ok, pushToken: 'abc' },
+    { ...ok, pushToken: `ExponentPushToken[a b]` },
+    { ...ok, pushToken: `ExponentPushToken[${'x'.repeat(201)}]` },
+    { ...ok, platform: 'web' },
+    { ...ok, appVersion: '1.0 beta' },
+    { ...ok, provider: 'fcm' },
+    { platform: 'ios', pushToken: t },
+  ]) {
+    assert.equal((await device(p.deniz, bad)).status, 422, JSON.stringify(bad));
+  }
+  const first = await device(p.deniz, ok);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.deepEqual(validate('#/components/schemas/Device', first.body), []);
+  assert.deepEqual(Object.keys(first.body).sort(), ['appVersion', 'createdAt', 'id', 'platform']);
+  assert.equal(first.headers.get('cache-control'), 'private, no-store');
+  assert.ok(!JSON.stringify(first.body).includes(t), 'token yanıtta yok');
+  const again = await device(p.deniz, { ...ok, appVersion: '1.5.0', platform: 'ios' });
+  assert.equal(again.status, 201);
+  assert.equal(again.body.id, first.body.id, 'aynı cihaz aynı kimlik');
+  assert.equal(again.body.appVersion, '1.5.0');
+  // Cihazda hesap değişti: kayıt yeni hesaba geçer, eski kimlik artık kimsenin değil.
+  const moved = await device(p.org, ok);
+  assert.equal(moved.status, 201);
+  assert.notEqual(moved.body.id, first.body.id);
+  assert.equal((await call('DELETE', `/v1/devices/${first.body.id}`, p.deniz)).status, 404);
+  // Başkasının cihazı, olmayan ve biçimsiz kimlik aynı 404; kendi cihazı 204, ikinci kez 404.
+  assert.equal((await call('DELETE', `/v1/devices/${moved.body.id}`, p.deniz)).status, 404);
+  assert.equal((await call('DELETE', `/v1/devices/${uuidv7()}`, p.org)).status, 404);
+  assert.equal((await call('DELETE', '/v1/devices/abc', p.org)).status, 404);
+  assert.equal((await call('DELETE', `/v1/devices/${moved.body.id}`, p.guest)).status, 401);
+  assert.equal((await call('DELETE', `/v1/devices/${moved.body.id}`, p.org)).status, 204);
+  assert.equal((await call('DELETE', `/v1/devices/${moved.body.id}`, p.org)).status, 404);
+  const [left] = await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM notifications.device_token WHERE token = $1', [t]);
+  assert.equal(left?.n, '0');
+});
+
+test('mobil push (NOT-03; PRD §11): push alan türde kayıtlı üyenin her cihazına bir kez; misafire ve harcamaya yok; metinde kişisel veri yok; okunmuş bildirim ve el değiştiren cihaz gitmez; kayıtsız cihaz iptal edilir', async () => {
+  const p = await party('push');
+  const tripId = p.trip.id;
+  await deliver(tripId);
+  await sendPushes(tripId);
+  const phone = pushToken('push-phone');
+  const tablet = pushToken('push-tablet');
+  const orgPhone = pushToken('push-org');
+  for (const [c, token, platform] of [[p.deniz, phone, 'ios'], [p.deniz, tablet, 'android'], [p.org, orgPhone, 'ios']] as const) {
+    assert.equal((await device(c, { platform, pushToken: token, appVersion: '1.0.0' })).status, 201);
+  }
+  pushes.length = 0;
+
+  // Oylama açıldı: açan organizatör hariç; kayıtlı üyenin iki cihazına; misafire push yok. Metin sabit, plan adı yok.
+  const poll = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, {
+    type: 'date', closesAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), options: [{ startDate: localDay(20), endDate: localDay(21) }],
+  });
+  assert.equal(poll.status, 201, JSON.stringify(poll.body));
+  await deliver(tripId);
+  assert.deepEqual(await sendPushes(tripId), ['sent', 'sent']);
+  assert.deepEqual(pushes.map((m) => m.token).sort(), [phone, tablet].sort());
+  const [denizNote] = (await listed(p.deniz)).filter((x) => x.type === 'poll_opened');
+  for (const m of pushes) {
+    assert.deepEqual(
+      { title: m.title, body: m.body, data: m.data, provider: m.provider },
+      { title: 'Oylama açıldı', body: 'Planında yeni bir oylama açıldı. Oyunu ver.', data: { notificationId: denizNote?.id, tripId, type: 'poll_opened' }, provider: 'expo' },
+    );
+    assert.ok(!`${m.title} ${m.body}`.includes('İğneada'), 'plan adı push metninde yok');
+  }
+  // Aynı olayın yeniden dağıtımı ikinci push üretmez.
+  const [opened] = await asOwner<{ id: string; payload: Record<string, unknown> }>(
+    "SELECT id, payload FROM platform.outbox WHERE event_type = 'poll.opened' AND payload->>'pollId' = $1",
+    [poll.body.id],
+  );
+  for (const route of ROUTES['poll.opened']) await fanout.handle(route.data(opened?.payload as never, opened?.id ?? '') as never);
+  assert.deepEqual(await sendPushes(tripId), []);
+
+  // Harcama push üretmez (PRD §11 "—"); uygulama içinde görünür.
+  const exp = await call('POST', `/v1/trips/${tripId}/expenses`, p.org, {
+    payerMemberId: p.orgId, amountKurus: 30000, description: 'Market', category: 'groceries', spentOn: localDay(0), splitType: 'equal',
+    shares: [{ memberId: p.orgId }, { memberId: p.denizId }],
+  }, { 'idempotency-key': key() });
+  assert.equal(exp.status, 201, JSON.stringify(exp.body));
+  await deliver(tripId);
+  assert.ok((await listed(p.deniz)).some((x) => x.type === 'expense_added'));
+  assert.deepEqual(await sendPushes(tripId), []);
+
+  // Gönderimden önce okunan bildirim gitmez.
+  pushes.length = 0;
+  const plan = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'plan', options: [{ placeId: S.placeBungalow }] });
+  assert.equal(plan.status, 201, JSON.stringify(plan.body));
+  await deliver(tripId);
+  const [planNote] = (await listed(p.deniz)).filter((x) => x.type === 'poll_opened' && x.subjectId === plan.body.id);
+  assert.equal((await call('POST', '/v1/notifications/read', p.deniz, { ids: [planNote?.id] })).status, 204);
+  assert.deepEqual(await sendPushes(tripId), ['skipped', 'skipped']);
+  assert.deepEqual(pushes, []);
+
+  // Sağlayıcı "cihaz kayıtlı değil" derse cihaz iptal edilir; sonraki bildirimde ona iş yazılmaz.
+  const inv = await call<Schemas['TripInviteCreated']>('POST', `/v1/trips/${tripId}/invites`, p.org, { maxUses: 10 }, { 'idempotency-key': key() });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  const join = async (name: string) => {
+    const g = await call<Join>('POST', `/v1/invites/${inv.body.token}/join`, { jar: new Map() }, { displayName: name, privacyNoticeVersion: notice }, { 'idempotency-key': key() });
+    assert.equal(g.status, 201, JSON.stringify(g.body));
+    await deliver(tripId);
+  };
+  unregistered.add(orgPhone);
+  await join('Ece');
+  assert.deepEqual(await sendPushes(tripId), ['revoked']);
+  const revoked = async () =>
+    (await asOwner<{ revoked: boolean }>('SELECT revoked_at IS NOT NULL AS revoked FROM notifications.device_token WHERE token = $1', [orgPhone]))[0]?.revoked;
+  assert.equal(await revoked(), true);
+  await join('Selin');
+  assert.ok((await listed(p.org)).some((x) => x.type === 'member_joined' && x.body.startsWith('Selin')));
+  assert.deepEqual(await sendPushes(tripId), [], 'iptal edilen cihaza iş yok');
+
+  // Yeniden kayıt iptali kaldırır; iş kuyruktayken cihaz başka hesaba geçerse gönderilmez.
+  unregistered.delete(orgPhone);
+  assert.equal((await device(p.org, { platform: 'ios', pushToken: orgPhone, appVersion: '1.0.1' })).status, 201);
+  assert.equal(await revoked(), false);
+  await join('Ada');
+  assert.equal((await device(p.outsider, { platform: 'ios', pushToken: orgPhone, appVersion: '1.0.1' })).status, 201);
+  pushes.length = 0;
+  assert.deepEqual(await sendPushes(tripId), ['skipped']);
+  assert.deepEqual(pushes, []);
+});
+
 test('kutu (AC; AZ-01, AZ-04): yalnız kendi bildirimleri; okunmamış filtresi; imleçli sayfa; kimlikle ve ana kadar okundu; başkasınınki yok sayılır', async () => {
   const p = await party('box');
   const tripId = p.trip.id;
@@ -534,7 +706,8 @@ before(async () => {
     },
     new Outbox(),
   );
-  fanout = new NotifyFanoutHandler(worker.db, registry, mailer);
+  fanout = new NotifyFanoutHandler(worker.db, registry, mailer, new PushDispatcher(fakePush, new Outbox()));
+  pushSend = new PushSendHandler(worker.db, registry, fakePush);
   digest = new NotificationDigestHandler(worker.db, registry, mailer);
   reminder = new PollReminderHandler(worker.db, new Outbox(), registry);
   lifecycle = new TripLifecycleHandler(worker.db, new Outbox(), registry);
@@ -546,6 +719,7 @@ after(async () => {
   await worker.db.destroy();
   const trips = `SELECT id FROM trips.trip WHERE created_by_user_id IN (SELECT id FROM identity.app_user WHERE email_normalized LIKE $1)`;
   await asOwner(`DELETE FROM notifications.notification WHERE trip_id IN (${trips})`, [`note.%.${run}@example.test`]);
+  await asOwner('DELETE FROM notifications.device_token WHERE user_id IN (SELECT id FROM identity.app_user WHERE email_normalized LIKE $1)', [`note.%.${run}@example.test`]);
   await asOwner('DELETE FROM notifications.email_outbox WHERE to_address LIKE $1', [`%${run}%`]);
   await asOwner(`DELETE FROM ledger.transfer WHERE trip_id IN (${trips})`, [`note.%.${run}@example.test`]);
   await asOwner(`DELETE FROM ledger.expense WHERE trip_id IN (${trips})`, [`note.%.${run}@example.test`]);

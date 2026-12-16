@@ -118,10 +118,16 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.throws(() => loadWorkerConfig({ ...local, MAIL_TRANSPORT: 'smtp' }), /MAIL_TRANSPORT/);
   assert.throws(() => loadWorkerConfig({ ...local, OUTBOX_POLL_MS: '0' }), /OUTBOX_POLL_MS/);
   assert.equal(loadWorkerConfig({ ...local, OUTBOX_POLL_MS: '20', WORKER_RETRY_BASE_MS: '50' }).retryBaseMs, 50);
+  // Mobil push (NOT-03): sağlayıcı seçilene kadar kapalı; dosya taşıyıcısı yalnız local/ci ve dizinle.
+  assert.deepEqual(w.push, { transport: 'none' });
+  assert.deepEqual(loadWorkerConfig({ ...local, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }).push, { transport: 'file', dir: '/tmp/x' });
+  assert.throws(() => loadWorkerConfig({ ...local, PUSH_TRANSPORT: 'file' }), /PUSH_FILE_DIR/);
+  assert.throws(() => loadWorkerConfig({ ...local, PUSH_TRANSPORT: 'expo' }), /PUSH_TRANSPORT/);
   const prod = { ...local, APP_PROFILE: 'prod', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
   assert.throws(() => loadWorkerConfig(prod), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
   assert.throws(() => loadWorkerConfig({ ...prod, MAIL_TRANSPORT: 'smtp', OUTBOX_POLL_MS: '20' }), /MAIL_TRANSPORT/);
+  assert.throws(() => loadWorkerConfig({ ...prod, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
 });
 
 test('beklenmeyen hata gövdesi ayrıntı sızdırmaz', () => {

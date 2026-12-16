@@ -91,6 +91,8 @@ export interface WorkerConfig {
   /** E-postadaki bağlantıların sabit origin'i; istekteki Host kullanılmaz (MAIL-01). */
   appPublicOrigin: string;
   mail: { transport: 'file'; dir: string; from: string };
+  /** Mobil push (NOT-03). Sağlayıcı seçilene kadar `none`; `file` yalnız local/ci. */
+  push: { transport: 'none' } | { transport: 'file'; dir: string };
   emailKeys: EmailKeys;
   /** Outbox rölesinin bekleme aralığı (ms). Yalnız local/ci'de değiştirilebilir. */
   relayPollMs: number;
@@ -118,6 +120,15 @@ function mail(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['mail'] {
   if (transport !== 'file') throw new Error(`Desteklenmeyen MAIL_TRANSPORT: ${transport}`);
   if (profile !== 'local' && profile !== 'ci') throw new Error('MAIL_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
   return { transport, dir: required(env, 'MAIL_FILE_DIR'), from: required(env, 'MAIL_FROM') };
+}
+
+function push(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['push'] {
+  const transport = env.PUSH_TRANSPORT ?? 'none';
+  // Üretim push sağlayıcısı henüz seçilmedi (43-api NOT-03 açık soru): o zamana kadar push kapalı.
+  if (transport === 'none' || transport === '') return { transport: 'none' };
+  if (transport !== 'file') throw new Error(`Desteklenmeyen PUSH_TRANSPORT: ${transport}`);
+  if (profile !== 'local' && profile !== 'ci') throw new Error('PUSH_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
+  return { transport, dir: required(env, 'PUSH_FILE_DIR') };
 }
 
 function overrides(env: NodeJS.ProcessEnv, profile: string): ApiConfig['rateLimitOverrides'] {
@@ -274,6 +285,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     valkeyUrl: required(env, 'VALKEY_URL'),
     appPublicOrigin: origin(required(env, 'APP_PUBLIC_ORIGIN'), 'APP_PUBLIC_ORIGIN', profile),
     mail: mail(env, profile),
+    push: push(env, profile),
     emailKeys: emailKeys(env),
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),

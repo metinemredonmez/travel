@@ -8779,7 +8779,7 @@ paths:
       operationId: registerDevice
       tags: [Bildirim]
       summary: Push cihazı kaydet
-      description: "Mobil push token'ı (NOT-03, Should). Token loglanmaz; hesap silmede silinir."
+      description: "Mobil push token'ı (NOT-03, Should). Aynı token yeniden kaydedilince kimlik korunur; başka hesaba kayıtlıysa o kayıt silinir ve cihaz bu hesaba geçer. Hesap başına en çok 10 cihaz; fazlası en uzun süredir görülmeyenden silinir. Token yanıtta dönmez ve loglanmaz; hesap silmede silinir. Çıkışta istemci kendi cihazını siler."
       requestBody:
         required: true
         content:
@@ -14607,12 +14607,15 @@ components:
           enum: [ios, android]
         pushToken:
           type: string
+          description: "Expo push token'ı (`ExponentPushToken[…]` ya da `ExpoPushToken[…]`); köşeli parantez içi boşluksuz yazdırılabilir ASCII (NOT-03)."
           minLength: 1
-          maxLength: 4096
+          maxLength: 256
+          pattern: '^(ExponentPushToken|ExpoPushToken)\[[\x21-\x5a\x5c\x5e-\x7e]{1,200}\]$'
         appVersion:
           type: string
           minLength: 1
           maxLength: 32
+          pattern: "^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$"
       additionalProperties: false
     Device:
       type: object

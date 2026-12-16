@@ -351,3 +351,8 @@ GRANT EXECUTE ON FUNCTION notifications.notice_recipient_email(uuid, uuid) TO ap
 GRANT EXECUTE ON FUNCTION trips.due_poll_reminders(integer), trips.notice_poll_nonvoters(uuid),
   trips.complete_due_trips(integer), trips.archive_due_trips(integer), trips.due_dates_passed(integer),
   trips.weather_watch(numeric, numeric), trips.record_weather_alert(uuid, uuid, text) TO app_worker;
+-- Mobil push cihazları (NOT-03): api tabloya erişmez, kaydı ve silmeyi yalnız aktör bağlamıyla çalışan iki
+-- fonksiyonla yapar (token geri okunamaz). worker gönderim için okur ve geçersiz token'ı iptal eder.
+GRANT EXECUTE ON FUNCTION notifications.register_device(text, text, text, text), notifications.delete_device(uuid) TO app_api;
+GRANT SELECT (id, user_id, platform, provider, token, revoked_at) ON notifications.device_token TO app_worker;
+GRANT UPDATE (revoked_at) ON notifications.device_token TO app_worker;
