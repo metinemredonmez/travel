@@ -7949,6 +7949,114 @@ paths:
       x-prd-stories: [LED-01]
       x-prd-a8: listed
       x-trip-roles-condition: member/guest yalnız kendi oluşturduğu harcama
+  "/v1/trips/{tripId}/ledger-exports":
+    post:
+      operationId: createLedgerExport
+      tags: [Defter]
+      summary: Defteri CSV olarak dışa aktar (indirme bağlantısı)
+      description: "Yalnız organizatör ve ortak organizatör (LED-05 AC1). 15 dakika geçerli, tek kullanımlık, imzalı bir indirme bağlantısı döner (`downloadLedgerExport`); bağlantıdaki token 256 bit rastgele değerdir ve kayıtta yalnız SHA-256'sı tutulur (DAT-02, FIL-04). Dosya indirme anında üretilir. Plan başına en çok 10 geçerli bağlantı (409 `resource-limit-reached`, `limit=ledger_exports`). Her durumda istenebilir (iptal ve arşiv dahil). İstek güvenlik olayı olarak kaydedilir."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "201":
+          description: İndirme bağlantısı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LedgerExportLink"
+              example:
+                downloadUrl: "https://staging.example.internal/v1/ledger-exports/BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                expiresAt: "2027-05-18T10:15:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer]
+      x-trip-states: [draft, planning, decided, completed, archived, cancelled]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, DAT-02, FIL-04, LOG-01, WEB-03]
+      x-prd-stories: [LED-05]
+      x-prd-a8: listed
+  "/v1/ledger-exports/{exportToken}":
+    get:
+      operationId: downloadLedgerExport
+      tags: [Defter]
+      summary: Defter CSV dosyasını indir
+      description: "Kimliksiz: bağlantı yetkidir (LED-05 AC1). İlk indirmede tüketilir; isteyen o anda hâlâ organizatör ya da ortak organizatör değilse dosya verilmez. Bilinmeyen, biçimsiz, süresi geçmiş ve tüketilmiş bağlantı aynı 404'ü alır. Dosya: `;` ayırıcılı, `,` ondalıklı, UTF-8 BOM'lu CSV; her satır bir harcama ya da onaylı transfer, üye sütunları o satırın üyenin net durumuna etkisi, son satır üye başına toplam net (borç durumuyla aynı). Silinmiş harcama, açık transfer, IBAN ve transfer notu yok; açıklamadaki IBAN ve e-posta biçimleri temizlenir; formülle başlayan metin hücresi etkisizleştirilir. İndirme güvenlik olayı olarak kaydedilir."
+      parameters:
+        - $ref: "#/components/parameters/ExportToken"
+      responses:
+        "200":
+          description: CSV dosyası.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+            Content-Disposition:
+              description: "`attachment; filename=\"defter-YYYY-AA-GG.csv\"`"
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: "Tarih;Tür;Açıklama;Kategori;Tutar (TL);Ödeyen / Gönderen;Alan;Ece;Mert\r\n2027-05-15;Harcama;Market;Market;100,00;Ece;;50,00;-50,00\r\nToplam (net);;;;;;;50,00;-50,00\r\n"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-03, DAT-02, FIL-04, LOG-01, INP-03]
+      x-prd-stories: [LED-05]
+      x-prd-a8: listed
   "/v1/trips/{tripId}/settlement":
     get:
       operationId: getSettlement
@@ -9351,6 +9459,16 @@ components:
       description: Aramadaki hazır plan kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
+    ExportToken:
+      name: exportToken
+      in: path
+      required: true
+      description: "Defter CSV bağlantısının token'ı (256 bit, base64url). Kayıtta yalnız SHA-256'sı tutulur; istek logu yalnız rota şablonunu yazar (LOG-02)."
+      schema:
+        type: string
+        minLength: 43
+        maxLength: 43
+        pattern: "^[A-Za-z0-9_-]{43}$"
     ShareId:
       name: shareId
       in: path
@@ -10122,7 +10240,7 @@ components:
               description: "Yalnız version-conflict'te: kaynağın güncel hali (isteyenin yetkisinin izin verdiği projeksiyonla). İstemci kullanıcıya gösterir (GRP-10 AC3)."
             limit:
               type: string
-              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`, `expenses`, `transfers`, `transfer_marks`."
+              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`, `expenses`, `transfers`, `transfer_marks`, `ledger_exports`."
       description: "409 ayrıntısı. `version-conflict` durumunda `currentVersion` her zaman bulunur."
     OtpRequestInput:
       type: object
@@ -14262,6 +14380,18 @@ components:
         possibleDuplicate:
           type: boolean
           description: "Olası mükerrer kayıt (LED-01 AC7): aynı planda aynı gün, aynı tutar ve aynı kategoride başka etkin harcama var. Kayıt engellenmez; istemci \"Olası mükerrer kayıt\" uyarısı gösterir. Silinmiş harcamada false."
+    LedgerExportLink:
+      type: object
+      required: [downloadUrl, expiresAt]
+      properties:
+        downloadUrl:
+          type: string
+          format: uri
+          description: "`/v1/ledger-exports/{exportToken}`: tek kullanımlık indirme bağlantısı (LED-05)."
+        expiresAt:
+          type: string
+          format: date-time
+          description: "Oluşturulduktan 15 dakika sonra."
     MemberBalance:
       type: object
       required: [memberId, displayName, paidKurus, owedKurus, sentKurus, receivedKurus, netKurus]

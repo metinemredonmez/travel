@@ -124,6 +124,9 @@ export const OPERATION_ACTIONS: Record<string, readonly (TripAction | 'self')[]>
   remarkTransferSent: ['self'],
   // Alacaklının ödeme bilgisini borçlu görür (misafir de borçlu olabilir); paylaşma ayrı uç (`/v1/me`).
   getMemberPayoutInfo: ['self'],
+  // Defter dışa aktarımı (LED-05 "yalnız organizatör"): herkesin harcamasını kapsar; harcamaları yönetebilen
+  // organizatör ve ortak organizatör.
+  createLedgerExport: ['expense.edit_others'],
 };
 
 /** Eylemin (izinli + koşullu) rolleri. */

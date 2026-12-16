@@ -852,6 +852,16 @@ export interface Database {
     after: string | null;
     created_at: ColumnType<Date, never, never>;
   };
+  /** Defter CSV bağlantısı (LED-05; migration 0035). api yalnız ekler; tüketme fonksiyonla. */
+  'ledger.ledger_export': {
+    id: Generated<string>;
+    trip_id: string;
+    requested_by_member_id: string;
+    token_hash: Buffer;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, never, never>;
+    consumed_at: ColumnType<Date | null, never, never>;
+  };
   /** IBAN (LED-04; migration 0034). Düz IBAN yok; zarf şifreli metin ve son 4 hane. */
   'ledger.payout_info': {
     user_id: ColumnType<string, string, never>;

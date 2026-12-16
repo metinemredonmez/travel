@@ -1516,6 +1516,34 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, LED-05, AC1):** Defterin CSV dışa aktarımı uygulandı: `createLedgerExport` (`POST /v1/trips/{tripId}/ledger-exports`) ve `downloadLedgerExport` (`GET /v1/ledger-exports/{exportToken}`). Spec'e iki uç, `LedgerExportLink` şeması ve `ExportToken` parametresi eklendi; sınır listesine `ledger_exports` eklendi. Kod: `apps/api/src/modules/ledger/exports.ts`, `exports.controller.ts`, `csv.ts`. Veritabanı: migration `0035_ledger_export.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (yalnız organizatör ve ortak organizatör), AZ-03 (tek kullanımlık, süreli bağlantı; aynı 404), DAT-02 ve FIL-04 (imzalı bağlantı, `attachment`, `no-store`, `no-referrer`), INP-03 (CSV formül enjeksiyonu), LOG-01 (istek ve indirme güvenlik olayı), LOG-02 (token yalnız özetiyle saklanır).
+
+**Doğrulanmış (testle):**
+
+- Bağlantıyı yalnız organizatör ve ortak organizatör ister; üye ve misafir 403, plan dışı 404, kimliksiz 401. Bağlantı 15 dakika geçerli; iptal edilen planda da istenir.
+- İndirme kimliksizdir: `text/csv; charset=utf-8`, `attachment; filename="defter-YYYY-AA-GG.csv"`, `no-store`, `no-referrer`. İkinci indirme, bilinmeyen, biçimsiz ve süresi geçmiş bağlantı aynı 404. İsteyen indirme anında organizatörlükten düşmüşse 404.
+- Dosya: `;` ayırıcı, `,` ondalık, UTF-8 BOM, CRLF. Satırlar tarih sırasıyla harcamalar ve onaylı transferler; üye sütunları satırın üyenin net durumuna etkisi; son satır üye başına toplam net ve borç durumuyla aynı.
+- IBAN ve transfer notu yok; açıklamadaki IBAN temizlenir, e-posta maskelenir; `=`, `+`, `-`, `@` ile başlayan metin hücresinin önüne `'` eklenir. Aynı adlı üyeler `(2)` ile ayrılır; ayrılan üye "Ayrılan üye".
+- Plan başına en çok 10 geçerli bağlantı (409 `ledger_exports`). İstek ve indirme güvenlik olayı olarak kaydedilir; olayda token yok.
+- Veritabanı: yalnız organizatörler kendi adına ekler; `app_api` tabloyu okuyamaz; token tek seferde tüketilir (ikinci çağrı boş); süre ve tüketim zamanı sunucuda, uzatılamaz; organizatörlüğü düşen isteyenin bağlantısı tüketilir ama boş döner; 10 sınırı.
+- Testler: `apps/api/test/exports.int.test.ts` (2), `apps/api/test/unit/ledger-csv.unit.test.ts` (3), `packages/db/test/migrations.int.test.ts` ("defter CSV bağlantısı (LED-05)", yetki envanteri).
+
+**Varsayım (LED-05):**
+
+- "Yalnız organizatör" PRD §6.2'deki "başkasının harcamasını yönetebilen" rollerle eşlendi: organizatör ve ortak organizatör.
+- Dosya kuyrukta üretilip saklanmaz (40 §12.2 `csv-export` planından sapma): nesne deposu yok ve bir planın defteri küçüktür (en çok 500 harcama ve 500 transfer). Dosya indirme anında, isteyenin aktör bağlamıyla ve satır politikası altında üretilir; bağlantı dosyanın kendisi değil, o anki defterin yetkisidir.
+- Biçim Türkçe Excel'e göre seçildi (`;`, `,`, BOM). Tutarlar TL, binlik ayırıcı yok.
+- Satır kapsamı: silinmiş harcamalar ve açık ya da itiraz edilmiş transferler dosyaya girmez.
+
+**Öneri (LED-05):**
+
+- Nesne deposu geldiğinde (ADM-03) büyük planlar için kuyrukta üretim ve saklama düşünülebilir; şimdiki boyutta gerekmiyor.
+- Süresi geçmiş ve tüketilmiş bağlantı satırları saklama işiyle (`retention-purge`) silinsin.
+
+**Açık soru (LED-05):**
+
+- Dosyada üyelerin görünen adları yer alıyor; dosya grup dışına iletilirse bu kişisel veri paylaşımı sayılır mı, indirme ekranında uyarı gerekir mi? [HUKUK-UZMAN]
+
 **Uygulama notu (16.12.2026, LED-04, AC1–AC5):** IBAN paylaşımı uygulandı: `getPayoutInfo`, `putPayoutInfo`, `deletePayoutInfo`, `getMemberPayoutInfo`; hesaplaşmada `payoutInfoAvailable`. Kod: `apps/api/src/modules/ledger/payouts.ts`, `payouts.controller.ts`; `settlement.ts` (`owes`, IBAN varlığı). Hassas işlem için yeniden doğrulama: `identity.session.authenticated_at` (kod ile girişte yenilenir, oturum döndürmede taşınır), `Principal.authenticatedAt`, `platform/access.ts` `requireRecentAuth` (10 dakika; 401 `reauth-required`). Veritabanı: migration `0034_payout_info.sql`. Yeni sır: `PAYOUT_KEK` ve `PAYOUT_KEK_VERSION` (başka sırla aynı olamaz). Bayrak `ledger.payout_info.enabled` kapalı başlar (S-04). Spec'te dört uca 404 ve kurallar eklendi. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: KEY-01 ve KEY-02 (zarf şifreleme, amaçla ayrılmış KEK, satıra bağlı ilişkili veri), AZ-04 (yalnız borçlu, aynı 404), AZ-02 (satır politikası: kendisi ve aynı plandaki üyeler), LOG-01 (her deneme güvenlik olayı), LOG-02 (IBAN olayda, logda ve yanıtta maskeli), AUT-05 (yeniden doğrulama), INP-01 (biçim ve mod-97).
 
 **Doğrulanmış (testle):**

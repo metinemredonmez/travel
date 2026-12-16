@@ -2540,6 +2540,21 @@ Geçişler (PRD Ek A.2, LED-03): `marked_sent → confirmed | disputed | cancell
   - `identity.session.authenticated_at` eklendi (43-api §3 yeniden doğrulama): kod ile girişte yenilenir, döndürmede taşınır; `authenticated_at <= created_at + 1 dakika`.
   - Bayrak `ledger.payout_info.enabled` (kapalı) tohumlandı.
 
+##### `ledger.ledger_export` (LED-05; uygulandı 16.12.2026, migration `0035_ledger_export.sql`)
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | — |
+| `trip_id` | `uuid` | ✗ | — | FK `trips.trip` `CASCADE` | — |
+| `requested_by_member_id` | `uuid` | ✗ | — | Bileşik FK | İsteyen organizatör |
+| `token_hash` | `bytea` | ✗ | — | `UNIQUE`; 32 bayt | SHA-256(256 bit token); ham token saklanmaz |
+| `created_at`, `expires_at` | `timestamptz` | ✗ | `now()`, `now() + 15 dk` | `expires_at = created_at + 15 dk` | Sunucu saatinden |
+| `consumed_at` | `timestamptz` | ✓ | — | Oluşturma ile bitiş arasında | İlk indirmede bir kez |
+
+- RLS: `app_api` yalnız ekler (organizatör ve ortak organizatör, kendi üyeliği adına); okuyamaz. Tüketme yalnız `ledger.consume_ledger_export(bytea)` ile: süresi geçmemiş ve tüketilmemiş bağlantıyı işaretler, isteyen hâlâ organizatörse planı, üyeyi ve hesabı döner.
+- Plan başına en çok 10 geçerli bağlantı (`ledger_export_limit_ck`). Satır yalnız tüketilir; başka değişiklik yok (`ledger_export_immutable_ck`).
+- Dosya saklanmaz (nesne deposu yok); indirme anında üretilir. 40 §12.2 `csv-export` kuyruğundan sapma.
+
 ##### Defter görünümü
 
 ```sql

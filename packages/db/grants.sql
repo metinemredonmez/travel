@@ -326,3 +326,6 @@ GRANT UPDATE (status, note, confirmed_by_member_id, cancelled_by_member_id, canc
 GRANT SELECT, DELETE ON ledger.payout_info TO app_api;
 GRANT INSERT (user_id, iban_ciphertext, wrapped_dek, kek_key_id, key_version, iban_last4) ON ledger.payout_info TO app_api;
 GRANT UPDATE (iban_ciphertext, wrapped_dek, kek_key_id, key_version, iban_last4, version) ON ledger.payout_info TO app_api;
+-- Defter CSV bağlantısı (LED-05): organizatör ekler (politika); tablo okunmaz, bağlantı yalnız dar fonksiyonla tüketilir.
+GRANT INSERT (trip_id, requested_by_member_id, token_hash) ON ledger.ledger_export TO app_api;
+GRANT EXECUTE ON FUNCTION ledger.consume_ledger_export(bytea) TO app_api;

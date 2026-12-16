@@ -641,6 +641,10 @@ const APP_API_PRIVILEGES = [
   'ledger.expense_revision(after):INSERT',
   'ledger.transfer:SELECT',
   'ledger.payout_info:SELECT',
+  'ledger.ledger_export(trip_id):INSERT',
+  'ledger.ledger_export(requested_by_member_id):INSERT',
+  'ledger.ledger_export(token_hash):INSERT',
+  'function:ledger.consume_ledger_export(bytea):EXECUTE',
   'ledger.payout_info:DELETE',
   'ledger.payout_info(user_id):INSERT',
   'ledger.payout_info(iban_ciphertext):INSERT',
@@ -771,7 +775,7 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar', 'trips')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar', 'trips', 'ledger')
       ORDER BY 1`,
   );
   // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
@@ -3413,6 +3417,61 @@ test('IBAN (LED-04): yalnız sahibi yazar ve siler; okuma kendisi ve aynı pland
     );
   } finally {
     await query(migratorUrl, `DELETE FROM ledger.payout_info WHERE user_id IN ('${a}', '${b}', '${outsider}')`);
+  }
+});
+
+test('defter CSV bağlantısı (LED-05): yalnız organizatör ekler; tablo okunmaz; tek tüketim, 15 dakika; organizatörlüğü düşen boş döner; plan başına 10', async () => {
+  const a = await newUser('lexp-a');
+  const b = await newUser('lexp-b');
+  const c = await newUser('lexp-c');
+  const t = await ownerTrip(a, 'planning');
+  const insertMember = async (user: string, role: string) =>
+    (await query<{ id: string }>(
+      migratorUrl,
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${user}', 'Üye', '${role}') RETURNING id`,
+    ))[0]?.id ?? '';
+  const co = await insertMember(b, 'co_organizer');
+  const plain = await insertMember(c, 'member');
+  const run = Date.now();
+  const h = (label: string) => `sha256('lexp.${label}.${run}'::bytea)`;
+  const add = (by: string, label: string, trip = t.trip) =>
+    `INSERT INTO ledger.ledger_export (trip_id, requested_by_member_id, token_hash) VALUES ('${trip}', '${by}', ${h(label)})`;
+  const consume = async (label: string) =>
+    (await asTripActor(null, null, (cl) => cl.query<{ trip_id: string; member_id: string; user_id: string }>(`SELECT * FROM ledger.consume_ledger_export(${h(label)})`))).rows;
+  const as = <T extends pg.QueryResultRow>(user: string, sqlText: string) => asTripUser(user, null, (cl) => cl.query<T>(sqlText));
+  try {
+    // Yalnız organizatörler kendi adına ekler; üye ekleyemez, başkası adına eklenemez; api tabloyu okuyamaz.
+    await assert.rejects(as(c, add(plain, 'member')), /row-level security/);
+    await assert.rejects(as(a, add(co, 'other')), /row-level security/);
+    await as(a, add(t.member, 'one'));
+    await assert.rejects(as(a, 'SELECT token_hash FROM ledger.ledger_export'), /permission denied/);
+    // Tek tüketim: ilk çağrı planı ve isteyeni döner, ikincisi boş; olmayan token boş.
+    assert.deepEqual(await consume('one'), [{ trip_id: t.trip, member_id: t.member, user_id: a }]);
+    assert.deepEqual(await consume('one'), []);
+    assert.deepEqual(await consume('none'), []);
+    // Süre 15 dakika, veritabanı saatiyle; uzatılamaz; süresi geçen boş döner.
+    await as(a, add(t.member, 'two'));
+    const [row] = await query<{ mins: number }>(migratorUrl, `SELECT (extract(epoch FROM expires_at - created_at) / 60)::int AS mins FROM ledger.ledger_export WHERE token_hash = ${h('two')}`);
+    assert.equal(row?.mins, 15);
+    await assert.rejects(query(migratorUrl, `UPDATE ledger.ledger_export SET expires_at = expires_at + interval '1 hour' WHERE token_hash = ${h('two')}`), violates('ledger_export_immutable_ck'));
+    await query(migratorUrl, 'ALTER TABLE ledger.ledger_export DISABLE TRIGGER ledger_export_guard');
+    try {
+      await query(migratorUrl, `UPDATE ledger.ledger_export SET created_at = now() - interval '20 minutes', expires_at = now() - interval '5 minutes' WHERE token_hash = ${h('two')}`);
+    } finally {
+      await query(migratorUrl, 'ALTER TABLE ledger.ledger_export ENABLE TRIGGER ledger_export_guard');
+    }
+    assert.deepEqual(await consume('two'), []);
+    // Ortak organizatör ister, sonra rolü düşer: bağlantı tüketilir ama boş döner.
+    await as(b, add(co, 'three'));
+    await query(migratorUrl, `UPDATE trips.trip_member SET role = 'member', version = version + 1 WHERE id = '${co}'`);
+    assert.deepEqual(await consume('three'), []);
+    const [used] = await query<{ consumed: boolean }>(migratorUrl, `SELECT consumed_at IS NOT NULL AS consumed FROM ledger.ledger_export WHERE token_hash = ${h('three')}`);
+    assert.equal(used?.consumed, true);
+    // Plan başına en çok 10 geçerli bağlantı.
+    for (let i = 0; i < 10; i++) await as(a, add(t.member, `lim${i}`));
+    await assert.rejects(as(a, add(t.member, 'lim-x')), violates('ledger_export_limit_ck'));
+  } finally {
+    await query(migratorUrl, `DELETE FROM ledger.ledger_export WHERE trip_id = '${t.trip}'`);
   }
 });
 
