@@ -56,9 +56,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Bildirim | Uygulama içi bildirim: katılım, oylama, karar ve teyit isteği, tesis, harcama ve transfer olaylarından dağıtım; alıcılar işin çalıştığı anda; işlemi yapana yok; tekrar yok; kutu ve okundu işareti (NOT-01) | `9767c19` |
 | Bildirim | E-posta bildirimleri: oylama, karar, tesis ve teyit isteği doğrulanmış adrese hemen; katılım ve harcamalar günlük özette (19:00); işlem iletisi, tekrar yok (NOT-02) | `96a74c2` |
 | Bildirim | Zamanlanmış işler: oylamanın son 24 saati oy vermemişlere, hava uyarısı (0–3 gün kala, eşikli), plan tamamlanma ve 90 gün sonra arşiv, "tarih adayları geçti" hatırlatması; hepsi bir kez (NOT-J) | `a7a1b46` |
-| Bildirim | Mobil push sunucu tarafı: cihaz kaydı ve silme, push alan türde kayıtlı üyenin her cihazına bir kez, sabit metin (kişisel veri yok), geçersiz cihaz iptali; sağlayıcı seçilene kadar kapalı (NOT-03) | bu commit |
+| Bildirim | Mobil push sunucu tarafı: cihaz kaydı ve silme, push alan türde kayıtlı üyenin her cihazına bir kez, sabit metin (kişisel veri yok), geçersiz cihaz iptali; sağlayıcı seçilene kadar kapalı (NOT-03) | `4763542` |
+| Hesap | Hesap silme: yeniden doğrulamayla talep, 14 gün geri alma, oturumlar hemen biter, bekleme süresinde uçlar kapalı; kalıcı silmede "Silinmiş üye", organizatörlük devri, IBAN, cihaz, bildirim ve arama silinir; organizatörsüz plan 30 gün sonra silinir (ACC-05, AC1–AC3) | bu commit |
 
-Test sayıları (16.12.2026, yerel): API birim 186, API entegrasyon 220, veritabanı entegrasyon 61, veritabanı birim 7, web 6. Yerelde 1 entegrasyon testi (`license-expiry`) yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden düşüyor; dilimle ilgisiz, temiz veritabanında (CI) geçer.
+Test sayıları (16.12.2026, yerel): API birim 187, API entegrasyon 222, veritabanı entegrasyon 62, veritabanı birim 7, web 6. Bu koşuda hepsi geçti. `license-expiry` entegrasyon testi yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden ara sıra düşebilir; temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -111,7 +112,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 
 **Aşama 3 — Bildirim (4 iş):** NOT-01 uygulama içi bildirim (M) — **bitti (16.12.2026)**, NOT-02 e-posta iletileri ve günlük özet (M) — **bitti (16.12.2026)**, NOT-J zamanlanmış işler: oylama kapanışı, hava uyarısı, tamamlanma (M) — **bitti (16.12.2026)**, NOT-03 push sunucu tarafı (M, AS) — **bitti (16.12.2026)**. Kartlar: BUS-05, LOG, MAIL.
 
-**Aşama 4 — Hesap, gizlilik ve mobil oturumu (5 iş):** ACC-05 hesap silme (L), ACC-06 aydınlatma ve İYS onayı, sunucu tarafı (M), ACC-07 veri dışa aktarma (M, AS), ACC-02 Apple ve Google ile giriş (M, AS), SES-M mobil JWT ve dönen refresh ailesi (M, AS). Kartlar: SES-05, TOK-01, DAT, AUT.
+**Aşama 4 — Hesap, gizlilik ve mobil oturumu (5 iş):** ACC-05 hesap silme (L) — **bitti (16.12.2026; AC4 AI dilimine bağlı)**, ACC-06 aydınlatma ve İYS onayı, sunucu tarafı (M), ACC-07 veri dışa aktarma (M, AS), ACC-02 Apple ve Google ile giriş (M, AS), SES-M mobil JWT ve dönen refresh ailesi (M, AS). Kartlar: SES-05, TOK-01, DAT, AUT.
 
 **Aşama 5 — Analitik ve performans (2 iş):** PLT-01 rızaya bağlı analitik ve sunucu sayaçları (L), PERF performans bütçesi ve yük testi (M).
 

@@ -5,7 +5,14 @@
  */
 export type Principal =
   | { kind: 'anonymous' }
-  | { kind: 'user'; userId: string; sessionId: string; authenticatedAt: Date }
+  | {
+      kind: 'user';
+      userId: string;
+      sessionId: string;
+      authenticatedAt: Date;
+      /** Hesap silinmek üzere (ACC-05): yalnız profil, geri alma ve çıkış uçları açık (AccessGuard). */
+      pendingDeletion?: boolean;
+    }
   | { kind: 'guest'; memberId: string; tripId: string; sessionId: string };
 
 export const ANONYMOUS: Principal = Object.freeze({ kind: 'anonymous' });

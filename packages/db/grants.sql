@@ -356,3 +356,10 @@ GRANT EXECUTE ON FUNCTION trips.due_poll_reminders(integer), trips.notice_poll_n
 GRANT EXECUTE ON FUNCTION notifications.register_device(text, text, text, text), notifications.delete_device(uuid) TO app_api;
 GRANT SELECT (id, user_id, platform, provider, token, revoked_at) ON notifications.device_token TO app_worker;
 GRANT UPDATE (revoked_at) ON notifications.device_token TO app_worker;
+-- Hesap silme (ACC-05): talep ve geri alma yalnız aktör bağlamıyla çalışan iki fonksiyonla; silme kaydı tablosuna
+-- uygulama rollerinin yetkisi yok. Kalıcı hesap silme ve süresi dolan planın silinmesi yalnız worker'da, fonksiyonla.
+GRANT EXECUTE ON FUNCTION identity.request_account_deletion(), identity.restore_account() TO app_api;
+-- worker'ın identity şemasında yalnız bu iki fonksiyona yetkisi var; tablolara yok.
+GRANT USAGE ON SCHEMA identity TO app_worker;
+GRANT EXECUTE ON FUNCTION identity.due_account_deletions(integer), identity.purge_account(uuid),
+  trips.purge_due_trips(integer) TO app_worker;

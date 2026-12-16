@@ -47,6 +47,12 @@ declare global {
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/**
+ * Silinmek üzere olan hesapla açık uçlar (ACC-05 AC1; 43-openapi restoreMe): profil, silmeyi geri alma, silme talebinin
+ * tekrarı ve çıkış. Diğer bütün uçlar (okuma dahil) 403 `account-pending-deletion`.
+ */
+const PENDING_DELETION_OPERATIONS = new Set(['getMe', 'restoreMe', 'deleteMe', 'logout']);
+
 @Injectable()
 export class PrincipalGuard implements CanActivate {
   constructor(@Optional() @Inject(PRINCIPAL_RESOLVER) private readonly resolver?: PrincipalResolver) {}
@@ -89,6 +95,9 @@ export class AccessGuard implements CanActivate {
       throw new ProblemException(Problems.unauthenticated(req.bearerPresent === true));
     }
     if (UNSAFE.has(req.method)) this.checkRequestOrigin(req, op.identity, p);
+    if (p.kind === 'user' && p.pendingDeletion === true && op.identity !== 'auth' && !PENDING_DELETION_OPERATIONS.has(op.operationId ?? '')) {
+      throw new ProblemException(Problems.accountPendingDeletion());
+    }
     return true;
   }
 

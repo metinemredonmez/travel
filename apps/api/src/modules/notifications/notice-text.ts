@@ -79,6 +79,8 @@ export const TEXTS = {
   pollClosingSoon: (pollType: string, closesAt: Date) =>
     body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması kapanmak üzere (son: ${moment(closesAt)}). Oyunu ver.`),
   tripCompleted: () => body('Plan tamamlandı. Harcamaları ekle ve hesaplaşmayı kontrol et.'),
+  tripOrphaned: (purgeOn: string) =>
+    body(`Organizatör hesabını sildi ve planda başka kayıtlı üye yok. Plan ${dateLabel(purgeOn, purgeOn)} tarihinde silinecek.`),
   datesPassed: (lastDate: string) =>
     body(`Son tarih adayı (${dateLabel(lastDate, lastDate)}) geçti ve karar verilmedi. Yeni tarih oylaması açabilir ya da planı iptal edebilirsin.`),
   weatherAlert: (days: readonly WeatherAlertDay[]) => {

@@ -4414,6 +4414,17 @@ sequenceDiagram
 - 14 günlük geri alma + iş gecikmesi, Yönetmelik md. 12(1)(a)'daki 30 günlük sınırın içinde kalır (K-19). İş 30. güne yaklaşırsa alarm.
 - Nesne depolamasındaki kullanıcı dosyaları (dışa aktarma) silinir; denetim kaydındaki kullanıcı kimliği maskeli olduğundan değişmez **[HUKUK-UZMAN]**.
 
+**Uygulama (ACC-05, 16.12.2026): migration `0040_account_deletion.sql`.** Akış yukarıdakinden şu noktalarda ayrılır:
+
+- `identity.request_account_deletion()` (api, kullanıcı aktörü): durum, tarih, `deletion_request` (`scheduled`) ve oturum iptali tek çağrıda. `user.deletion_requested` olayı yok; bilgi e-postası `notifications.email_outbox`'a doğrudan yazılır (`account_deletion_scheduled@1`, güvenlik kategorisi).
+- `identity.restore_account()` (api): süre dolmadıysa talep `cancelled`, hesap `active`.
+- `identity.purge_account(uuid)` (worker): bütün adımlar **tek transaction'da**; `purging` durumu kullanılmaz. Hata olursa hiçbir şey silinmez, iş bir sonraki saatte yeniden dener. Organizatör halefi: etkin hesaplı üye önce, sonra ortak organizatör, sonra katılım sırası. Halef yoksa `trip.purge_after = now() + 30 gün` ve plan için `deletion_request` (`scheduled`).
+- `trips.purge_due_trips(integer)` (worker, günlük): zamanı gelen planı defter (FK `RESTRICT` olduğu için önce), misafir oturumları, giriş kodları, idempotency yanıtları, bildirimler ve grup aramalarıyla siler; plan için silme kaydını `purged` yapar.
+- Silinen hesabın e-postası gönderilmemiş iletilerden de silinir (`email_outbox.to_address`). `notification_preference` ve `refresh_*` tabloları henüz yok.
+- Hesaplaşma ve CSV'de hesabını silen üye "Silinmiş üye", plandan ayrılan üye "Ayrılan üye" adıyla görünür (`removal_kind`).
+- `outbound.outbound_click (user_id)` için kısmi indeks eklendi (silmede tam tarama olmasın).
+- Yetki: `app_api` yalnız iki fonksiyonu, `app_worker` yalnız üç fonksiyonu çalıştırır; `identity.deletion_request` tablosuna ikisinin de yetkisi yok.
+
 #### 15.3 Misafir verisi
 
 - Misafir verisi planla birlikte yaşar ve planla birlikte silinir (NFR-10).

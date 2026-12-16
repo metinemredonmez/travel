@@ -333,6 +333,18 @@ export const EVENTS = {
       },
     },
   },
+  // trips: organizatör hesabını sildi ve planda kayıtlı üye kalmadı (ACC-05, PRD §6.5): plan `purgeOn` günü silinecek.
+  // Üretici `account-purge` (kalıcı silmeyle aynı transaction). Tüketici: kalan üyelere (misafirler) uygulama içi bildirim.
+  'trip.orphaned': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'purgeOn'],
+      properties: { tripId: UUID, purgeOn: DATE },
+    },
+  },
   // notifications: mobil push (NOT-03; 40 §12.2 `push-send`). Üretici `notify-fanout`: push alan türde, kayıtlı
   // alıcının etkin her cihazı için bildirimle aynı transaction'da bir kez. Yük yalnız kimlik; metin ve token işte okunur.
   'push.queued': {
@@ -375,6 +387,7 @@ export interface EventPayloads {
   'trip.completed': { tripId: string; decisionId: string };
   'trip.dates_passed': { tripId: string; lastDate: string };
   'trip.weather_alert': { tripId: string; decisionId: string; days: WeatherAlertDay[] };
+  'trip.orphaned': { tripId: string; purgeOn: string };
   'push.queued': { notificationId: string; deviceId: string };
 }
 

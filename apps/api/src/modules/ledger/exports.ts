@@ -20,7 +20,7 @@ import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { checkGate, gateProblem, inTrip, istanbulDate, loadTrip, type Trx } from '../trips/index.js';
 import { type CsvExpense, type CsvMember, type CsvTransfer, ledgerCsv } from './csv.js';
-import { LEFT_MEMBER_NAME } from './settlement.js';
+import { departedName } from './settlement.js';
 
 export const EXPORT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const EXPORT_TTL_MINUTES = 15;
@@ -135,13 +135,13 @@ export class LedgerExports {
     const members = (
       await trx
         .selectFrom('trips.trip_member')
-        .select(['id', 'display_name', 'removed_at'])
+        .select(['id', 'display_name', 'removed_at', 'removal_kind'])
         .where('trip_id', '=', tripId)
         .orderBy('id')
         .execute()
     )
       .filter((m) => m.removed_at === null || involved.has(m.id))
-      .map((m) => ({ memberId: m.id, name: m.removed_at === null ? m.display_name : LEFT_MEMBER_NAME }));
+      .map((m) => ({ memberId: m.id, name: m.removed_at === null ? m.display_name : departedName(m.removal_kind) }));
     const byExpense = new Map<string, { memberId: string; amountKurus: number }[]>();
     for (const s of shares) {
       const list = byExpense.get(s.expense_id) ?? [];

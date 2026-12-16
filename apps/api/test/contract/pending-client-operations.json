@@ -1,5 +1,4 @@
 [
-  "DELETE /v1/me",
   "DELETE /v1/trips/{tripId}",
   "GET /v1/me/exports/{exportId}",
   "PATCH /v1/me",
@@ -9,7 +8,6 @@
   "POST /v1/auth/oidc/{provider}/start",
   "POST /v1/auth/refresh",
   "POST /v1/me/export",
-  "POST /v1/me/restore",
   "POST /v1/waitlist",
   "PUT /v1/me/consents"
 ]

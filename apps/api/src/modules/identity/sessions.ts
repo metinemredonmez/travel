@@ -75,7 +75,7 @@ export class Sessions implements PrincipalResolver {
     const row = await this.db
       .selectFrom('identity.session as s')
       .innerJoin('identity.app_user as u', 'u.id', 's.user_id')
-      .select(['s.id', 's.user_id', 's.last_seen_at', 's.authenticated_at'])
+      .select(['s.id', 's.user_id', 's.last_seen_at', 's.authenticated_at', 'u.status'])
       .where('s.token_hash', '=', sessionTokenHash(token))
       .where('s.kind', '=', 'user')
       .where('s.revoked_at', 'is', null)
@@ -95,7 +95,13 @@ export class Sessions implements PrincipalResolver {
         .where('id', '=', row.id)
         .execute();
     }
-    return { kind: 'user', userId: row.user_id, sessionId: row.id, authenticatedAt: row.authenticated_at };
+    return {
+      kind: 'user',
+      userId: row.user_id,
+      sessionId: row.id,
+      authenticatedAt: row.authenticated_at,
+      ...(row.status === 'pending_deletion' ? { pendingDeletion: true } : {}),
+    };
   }
 
   /**

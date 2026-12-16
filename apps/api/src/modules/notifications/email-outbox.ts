@@ -21,6 +21,14 @@ const CODE_TEMPLATES: Record<CodePurpose, string> = {
   guest_merge: 'guest_merge_code',
 };
 
+/** Hesap silme planlandı bilgisi (ACC-05). Gizli yük yok; adres ve tarih. */
+export interface AccountDeletionEmail {
+  to: string;
+  effectiveAt: Date;
+  /** Silme kaydı kimliği: aynı talep için ikinci e-posta oluşmaz. */
+  requestId: string;
+}
+
 export interface LoginCodeEmail {
   /** Normalize edilmiş adres. */
   to: string;
@@ -63,6 +71,24 @@ export class EmailOutbox {
         // Aynı transaction'daki now(): giriş kodunun expires_at değeriyle birebir aynı an.
         not_after: sql<Date>`now() + make_interval(mins => ${mail.validMinutes})`,
         dedupe_key: `otp-${mail.challengeId}`,
+      })
+      .execute();
+    await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'security' });
+  }
+
+  async enqueueAccountDeletionScheduled(trx: Transaction<Database>, mail: AccountDeletionEmail): Promise<void> {
+    const id = uuidv7();
+    await trx
+      .insertInto('notifications.email_outbox')
+      .values({
+        id,
+        category: 'security',
+        to_address: mail.to,
+        to_address_hmac: addressHmac(this.keys.addressHmacKey, mail.to),
+        template_code: 'account_deletion_scheduled',
+        template_version: '1',
+        payload: JSON.stringify({ effectiveAt: mail.effectiveAt.toISOString() }),
+        dedupe_key: `account-deletion-${mail.requestId}`,
       })
       .execute();
     await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'security' });

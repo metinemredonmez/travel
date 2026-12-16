@@ -1,20 +1,63 @@
-// GET /v1/me — operationId getMe. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
-import { Controller, Get, Req, Res } from '@nestjs/common';
+// /v1/me — operationId getMe, deleteMe, restoreMe. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
+import { Controller, Delete, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
+import { requireRecentAuth } from '../../platform/access.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
+import { AccountDeletion } from './account-deletion.js';
+import { GuestSessions } from './guest-sessions.js';
+import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
 @Controller('v1/me')
 export class MeController {
-  constructor(private readonly users: UserViews) {}
+  constructor(
+    private readonly users: UserViews,
+    private readonly deletion: AccountDeletion,
+    private readonly sessions: Sessions,
+    private readonly guests: GuestSessions,
+  ) {}
 
   @Get()
   @AllowedQuery()
   async getMe(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['User']> {
     const p = req.principal;
     if (p.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    const user = await this.users.load(p.userId);
+    if (!user) throw new ProblemException(Problems.unauthenticated());
+    res.setHeader('Cache-Control', 'private, no-store');
+    return user;
+  }
+
+  /**
+   * ACC-05: silme 14 gün sonraya planlanır, bütün oturumlar (bu dahil) hemen biter (SES-04). Son 10 dakikada kodla
+   * giriş gerekir (AUT-05). Kullanıcı 14 gün içinde yeniden giriş yapıp `restoreMe` ile geri alabilir.
+   */
+  @Delete()
+  @HttpCode(202)
+  @AllowedQuery()
+  async deleteMe(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['DeletionScheduled']> {
+    const p = req.principal;
+    if (p.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    requireRecentAuth(p);
+    const at = await this.deletion.request(p);
+    // Oturum iptal edildi; çerezler de silinir. Aynı tarayıcıda geçerli misafir oturumu varsa CSRF ona bağlanır.
+    const guest = await this.sessions.resolveGuest(req);
+    this.sessions.clearCookies(res, guest.kind === 'guest');
+    if (guest.kind === 'guest') this.guests.writeCsrf(res, guest.sessionId);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return { status: 'pending_deletion', deletionScheduledAt: at.toISOString() };
+  }
+
+  /** ACC-05 AC1: 14 gün dolmadan silmeyi geri alır; hesap etkin olur. */
+  @Post('restore')
+  @HttpCode(200)
+  @AllowedQuery()
+  async restoreMe(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['User']> {
+    const p = req.principal;
+    if (p.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
+    await this.deletion.restore(p);
     const user = await this.users.load(p.userId);
     if (!user) throw new ProblemException(Problems.unauthenticated());
     res.setHeader('Cache-Control', 'private, no-store');

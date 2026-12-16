@@ -678,6 +678,9 @@ const APP_API_PRIVILEGES = [
   // Mobil push cihazları (NOT-03): yalnız aktör bağlamıyla kayıt ve silme; tabloya yetki yok.
   'function:notifications.register_device(text,text,text,text):EXECUTE',
   'function:notifications.delete_device(uuid):EXECUTE',
+  // Hesap silme (ACC-05): talep ve geri alma yalnız aktör bağlamıyla çalışan fonksiyonlarla.
+  'function:identity.request_account_deletion():EXECUTE',
+  'function:identity.restore_account():EXECUTE',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
@@ -713,6 +716,11 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.due_dates_passed(integer):EXECUTE',
   'function:trips.weather_watch(numeric,numeric):EXECUTE',
   'function:trips.record_weather_alert(uuid,uuid,text):EXECUTE',
+  // Hesap silme (ACC-05): zamanı gelen hesaplar, kalıcı silme ve süresi dolan planın silinmesi; tablolara yetki yok.
+  'schema:identity:USAGE',
+  'function:identity.due_account_deletions(integer):EXECUTE',
+  'function:identity.purge_account(uuid):EXECUTE',
+  'function:trips.purge_due_trips(integer):EXECUTE',
   'notifications.email_outbox(id):INSERT',
   'notifications.email_outbox(category):INSERT',
   'notifications.email_outbox(to_address):INSERT',
@@ -3863,6 +3871,258 @@ test('push cihazı (NOT-03): api tabloya erişemez; kayıt yalnız kullanıcı b
   } finally {
     await query(migratorUrl, `DELETE FROM notifications.device_token WHERE user_id IN ('${a}', '${b}')`);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`);
+  }
+});
+
+test('hesap silme (ACC-05): talep yalnız kullanıcı bağlamıyla, oturumlar biter; 14 gün içinde geri alınır; kalıcı silme tek transaction; organizatörlük devri ya da plan silme; plan silme işi', async () => {
+  await seed();
+  const a = await newUser('del-a');
+  const b = await newUser('del-b');
+  const c = await newUser('del-c');
+  const d = await newUser('del-d');
+  const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+  const addMember = (trip: string, user: string | null, name: string, role: string) =>
+    one(
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp)
+       VALUES (uuidv7(), '${trip}', ${user === null ? 'NULL' : `'${user}'`}, '${name}', '${role}', 'going') RETURNING id`,
+    );
+  // T1: a organizatör, b ortak organizatör, c üye, misafir. T2: d organizatör, a üye. T3: a tek kayıtlı üye + misafir.
+  const t1 = await ownerTrip(a, 'planning');
+  const b1 = await addMember(t1.trip, b, 'Banu', 'co_organizer');
+  const c1 = await addMember(t1.trip, c, 'Cem', 'member');
+  await addMember(t1.trip, null, 'Mert', 'guest');
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 4, co_organizer_count = 1, booking_owner_member_id = '${t1.member}' WHERE id = '${t1.trip}'`);
+  const t2 = await ownerTrip(d, 'planning');
+  const a2 = await addMember(t2.trip, a, 'Ayla', 'member');
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 2 WHERE id = '${t2.trip}'`);
+  const t3 = await ownerTrip(a, 'planning');
+  const g3 = await addMember(t3.trip, null, 'Misafir', 'guest');
+  const g3b = await addMember(t3.trip, null, 'Misafir İki', 'guest');
+  await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 3 WHERE id = '${t3.trip}'`);
+  // a'nın kişisel verisi: oturum, push cihazı, bildirim, IBAN, kısıt kaydı; T1'de a'nın ödediği harcama.
+  const session = (user: string) =>
+    one(
+      `INSERT INTO identity.session (token_hash, kind, user_id, idle_expires_at, absolute_expires_at)
+       VALUES (sha256(gen_random_uuid()::text::bytea), 'user', '${user}', now() + interval '7 days', now() + interval '30 days') RETURNING id`,
+    );
+  const s1 = await session(a);
+  const s2 = await session(a);
+  const sb = await session(b);
+  await query(
+    migratorUrl,
+    `INSERT INTO notifications.device_token (user_id, platform, provider, token, token_sha256, app_version)
+     VALUES ('${a}', 'ios', 'expo', 'ExponentPushToken[del${s1.slice(-8)}]', sha256(convert_to('ExponentPushToken[del${s1.slice(-8)}]', 'UTF8')), '1.0.0')`,
+  );
+  await query(
+    migratorUrl,
+    `INSERT INTO notifications.notification (recipient_user_id, type, trip_id, title, body, dedupe_key)
+     VALUES ('${a}', 'poll_opened', '${t1.trip}', 'P', 'B', 'del.${s1}')`,
+  );
+  await query(
+    migratorUrl,
+    `INSERT INTO ledger.payout_info (user_id, iban_ciphertext, wrapped_dek, kek_key_id, key_version, iban_last4)
+     VALUES ('${a}', decode(repeat('ab', 54), 'hex'), decode(repeat('cd', 60), 'hex'), 'app-hkdf', 1, '1326')`,
+  );
+  await query(migratorUrl, `INSERT INTO trips.member_constraint (member_id, trip_id, max_drive_minutes) VALUES ('${t1.member}', '${t1.trip}', 90)`);
+  const addExpense = async (trip: string, payer: string, other: string) =>
+    ownerTx(async (cl) => {
+      const id =
+        (
+          await cl.query<{ id: string }>(
+            `INSERT INTO ledger.expense (trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
+             VALUES ('${trip}', '${payer}', 300, 'Market', 'groceries', '2027-05-15', 'equal', '${payer}') RETURNING id`,
+          )
+        ).rows[0]?.id ?? '';
+      await cl.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${trip}', '${payer}', 150)`);
+      await cl.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${trip}', '${other}', 150)`);
+      await cl.query(
+        `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
+         VALUES ('${id}', '${trip}', 1, 'create', '${payer}', NULL, '{}')`,
+      );
+      return id;
+    });
+  const e1 = await addExpense(t1.trip, t1.member, b1);
+  type Req = { outcome: string; scheduled_at: Date | null; request_id: string | null };
+  const request = (user: string) => asApiUser(user, async (cl) => (await cl.query<Req>('SELECT * FROM identity.request_account_deletion()')).rows[0] as Req);
+  const restore = (user: string) => asApiUser(user, async (cl) => (await cl.query<{ r: string }>('SELECT identity.restore_account() AS r')).rows[0]?.r);
+  const userRow = async (user: string) =>
+    (await query<{ status: string; due: boolean | null }>(migratorUrl, `SELECT status, deletion_effective_at > now() + interval '13 days 23 hours' AS due FROM identity.app_user WHERE id = '${user}'`))[0];
+  const requests = (subject: string) =>
+    query<{ id: string; status: string; subject_type: string }>(
+      migratorUrl,
+      `SELECT id, status, subject_type FROM identity.deletion_request WHERE subject_id = '${subject}' ORDER BY requested_at, id`,
+    );
+  const purge = async (user: string) =>
+    (await query<{ request_id: string; trip_id: string | null; trip_outcome: string | null }>(workerUrl, `SELECT * FROM identity.purge_account('${user}')`)).map(
+      (r) => [r.trip_id, r.trip_outcome],
+    );
+  const due = async () => (await query<{ id: string }>(workerUrl, 'SELECT identity.due_account_deletions(100) AS id')).map((r) => r.id);
+  try {
+    // Kimlik yalnız aktör bağlamından: bağlamsız ve anonim çağrı reddedilir; api tabloyu ve worker fonksiyonlarını kullanamaz.
+    await assert.rejects(query(apiUrl, 'SELECT * FROM identity.request_account_deletion()'), /user actor required/);
+    await assert.rejects(
+      asApiActor('anonymous', null, (cl) => cl.query('SELECT * FROM identity.request_account_deletion()')),
+      /user actor required/,
+    );
+    await assert.rejects(query(apiUrl, 'SELECT * FROM identity.deletion_request'), /permission denied/);
+    await assert.rejects(query(apiUrl, `SELECT * FROM identity.purge_account('${a}')`), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT identity.due_account_deletions(1)'), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT trips.purge_due_trips(1)'), /permission denied/);
+    await assert.rejects(query(workerUrl, 'SELECT * FROM identity.request_account_deletion()'), /permission denied/);
+    await assert.rejects(query(workerUrl, 'SELECT identity.restore_account()'), /permission denied/);
+    await assert.rejects(query(workerUrl, 'SELECT * FROM identity.deletion_request'), /permission denied/);
+
+    // AC1, AC3: talep 14 gün sonraya planlar, a'nın bütün oturumları biter; başkasınınki sürer.
+    const r1 = await request(a);
+    assert.equal(r1.outcome, 'scheduled');
+    assert.ok(r1.request_id);
+    assert.deepEqual(await userRow(a), { status: 'pending_deletion', due: true });
+    assert.deepEqual(
+      await query(migratorUrl, `SELECT id, revoke_reason FROM identity.session WHERE id IN ('${s1}', '${s2}', '${sb}') ORDER BY id`),
+      [
+        { id: s1, revoke_reason: 'account_deleted' },
+        { id: s2, revoke_reason: 'account_deleted' },
+        { id: sb, revoke_reason: null },
+      ].sort((x, y) => (x.id < y.id ? -1 : 1)),
+    );
+    // Tekrar talep aynı tarih ve kaydı döner.
+    const r2 = await request(a);
+    assert.equal(r2.outcome, 'already');
+    assert.equal(r2.request_id, r1.request_id);
+    assert.equal(r2.scheduled_at?.getTime(), r1.scheduled_at?.getTime());
+    // Zamanı gelmeden silme yok.
+    assert.ok(!(await due()).includes(a));
+    assert.deepEqual(await purge(a), []);
+    // Geri alma: hesap etkin, talep iptal; ikinci kez `not_pending`. Silinmemiş hesabın talebi yeniden açılabilir.
+    assert.equal(await restore(a), 'restored');
+    assert.deepEqual(await userRow(a), { status: 'active', due: null });
+    assert.equal(await restore(a), 'not_pending');
+    assert.equal((await request(a)).outcome, 'scheduled');
+    assert.deepEqual(
+      (await requests(a)).map((r) => r.status),
+      ['cancelled', 'scheduled'],
+    );
+    // Askıdaki hesap talep açamaz.
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'suspended' WHERE id = '${d}'`);
+    assert.equal((await request(d)).outcome, 'unavailable');
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'active' WHERE id = '${d}'`);
+    // Tabloya elle yazılan bekleme kısıtı: tarihler durumla birlikte.
+    await assert.rejects(query(migratorUrl, `UPDATE identity.app_user SET deletion_effective_at = NULL WHERE id = '${a}'`), violates('app_user_deletion_ck'));
+    await assert.rejects(
+      query(migratorUrl, `INSERT INTO identity.deletion_request (subject_type, subject_id, effective_at) VALUES ('user', '${a}', now() + interval '1 day')`),
+      /deletion_request_open_uq/,
+    );
+    await assert.rejects(
+      query(migratorUrl, `INSERT INTO identity.deletion_request (subject_type, subject_id, effective_at) VALUES ('place', '${a}', now())`),
+      violates('deletion_request_subject_ck'),
+    );
+
+    // Süre dolunca geri alma yok; worker hesabı listeler.
+    await query(migratorUrl, `UPDATE identity.app_user SET deletion_effective_at = now() - interval '1 second', deletion_requested_at = now() - interval '14 days' WHERE id = '${a}'`);
+    assert.equal(await restore(a), 'expired');
+    assert.ok((await due()).includes(a));
+
+    // Kalıcı silme: T1 ortak organizatöre geçer, T3 30 gün sonra silinmek üzere işaretlenir.
+    const trips = await purge(a);
+    assert.deepEqual(
+      trips.sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
+      [
+        [t1.trip, 'transferred'],
+        [t3.trip, 'purge_scheduled'],
+      ].sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
+    );
+    // Hesap, oturumlar, cihaz, bildirim ve IBAN gitti; başkasının oturumu duruyor.
+    for (const [sqlText, n] of [
+      [`SELECT 1 FROM identity.app_user WHERE id = '${a}'`, 0],
+      [`SELECT 1 FROM identity.session WHERE user_id = '${a}' OR id IN ('${s1}', '${s2}')`, 0],
+      [`SELECT 1 FROM notifications.device_token WHERE user_id = '${a}'`, 0],
+      [`SELECT 1 FROM notifications.notification WHERE recipient_user_id = '${a}'`, 0],
+      [`SELECT 1 FROM ledger.payout_info WHERE user_id = '${a}'`, 0],
+      [`SELECT 1 FROM trips.member_constraint WHERE member_id = '${t1.member}'`, 0],
+      [`SELECT 1 FROM trips.trip_member WHERE user_id = '${a}'`, 0],
+      [`SELECT 1 FROM trips.trip WHERE created_by_user_id = '${a}'`, 0],
+      [`SELECT 1 FROM identity.session WHERE id = '${sb}'`, 1],
+    ] as const) {
+      assert.equal((await query(migratorUrl, sqlText)).length, n, sqlText);
+    }
+    // Üyelikler "Silinmiş üye"; harcama ve payları kalır.
+    assert.deepEqual(
+      await query(
+        migratorUrl,
+        `SELECT trip_id, display_name, role, removal_kind, user_id, anonymized_at IS NOT NULL AS anon
+           FROM trips.trip_member WHERE id IN ('${t1.member}', '${a2}', '${t3.member}') ORDER BY trip_id`,
+      ),
+      [
+        { trip_id: t1.trip, display_name: 'Silinmiş üye', role: 'organizer', removal_kind: 'account_deleted', user_id: null, anon: true },
+        { trip_id: t2.trip, display_name: 'Silinmiş üye', role: 'member', removal_kind: 'account_deleted', user_id: null, anon: true },
+        { trip_id: t3.trip, display_name: 'Silinmiş üye', role: 'organizer', removal_kind: 'account_deleted', user_id: null, anon: true },
+      ].sort((x, y) => x.trip_id.localeCompare(y.trip_id)),
+    );
+    assert.deepEqual(await query(migratorUrl, `SELECT count(*)::int AS n FROM ledger.expense_share WHERE expense_id = '${e1}'`), [{ n: 2 }]);
+    // T1: ortak organizatör organizatör oldu; sayaçlar ve rezervasyon sorumlusu güncel. T2 organizatörü değişmedi.
+    assert.deepEqual(
+      await query(migratorUrl, `SELECT id, role FROM trips.trip_member WHERE id IN ('${b1}', '${c1}') ORDER BY role DESC`),
+      [
+        { id: b1, role: 'organizer' },
+        { id: c1, role: 'member' },
+      ],
+    );
+    assert.deepEqual(
+      await query(
+        migratorUrl,
+        `SELECT active_member_count, co_organizer_count, booking_owner_member_id, purge_after IS NULL AS kept FROM trips.trip WHERE id = '${t1.trip}'`,
+      ),
+      [{ active_member_count: 3, co_organizer_count: 0, booking_owner_member_id: null, kept: true }],
+    );
+    assert.deepEqual(await query(migratorUrl, `SELECT role FROM trips.trip_member WHERE trip_id = '${t2.trip}' AND removed_at IS NULL`), [{ role: 'organizer' }]);
+    // T3: kayıtlı üye yok → 30 gün sonra silinecek; plan silme kaydı açık.
+    assert.deepEqual(
+      await query(migratorUrl, `SELECT purge_after BETWEEN now() + interval '29 days' AND now() + interval '31 days' AS later FROM trips.trip WHERE id = '${t3.trip}'`),
+      [{ later: true }],
+    );
+    assert.deepEqual((await requests(t3.trip)).map((r) => [r.subject_type, r.status]), [['trip', 'scheduled']]);
+    // Silme kaydı: yalnız kimlik, adımlar dolu; ikinci çalışma bir şey yapmaz.
+    const done = await query<{ status: string; purged: boolean; steps: string[] }>(
+      migratorUrl,
+      `SELECT status, purged_at IS NOT NULL AS purged, ARRAY(SELECT jsonb_object_keys(steps) ORDER BY 1) AS steps
+         FROM identity.deletion_request WHERE subject_id = '${a}' ORDER BY requested_at`,
+    );
+    assert.deepEqual(done.map((r) => r.status), ['cancelled', 'purged']);
+    assert.deepEqual(done[1]?.steps, ['catalog', 'identity', 'ledger', 'notifications', 'outbound', 'radar', 'trips']);
+    assert.deepEqual(await purge(a), []);
+
+    // Hesap bağı kopan plan: misafirin oturumu, plan verisi ve defteri; silme zamanı gelince plan tümüyle gider.
+    await decisionOptions(t3.trip, g3);
+    const e3 = await addExpense(t3.trip, g3, g3b);
+    const gs = await one(
+      `INSERT INTO identity.session (token_hash, kind, guest_trip_id, guest_member_id, idle_expires_at, absolute_expires_at)
+       VALUES (sha256(gen_random_uuid()::text::bytea), 'guest', '${t3.trip}', '${g3}', now() + interval '7 days', now() + interval '30 days') RETURNING id`,
+    );
+    await query(migratorUrl, `INSERT INTO ledger.transfer (trip_id, from_member_id, to_member_id, amount_kurus, created_by_member_id) VALUES ('${t3.trip}', '${g3b}', '${g3}', 150, '${g3b}')`);
+    assert.deepEqual(await query(workerUrl, 'SELECT trips.purge_due_trips(100) AS n'), [{ n: 0 }]);
+    await query(migratorUrl, `UPDATE trips.trip SET purge_after = now() - interval '1 second' WHERE id = '${t3.trip}'`);
+    assert.deepEqual(await query(workerUrl, 'SELECT trips.purge_due_trips(100) AS n'), [{ n: 1 }]);
+    for (const sqlText of [
+      `SELECT 1 FROM trips.trip WHERE id = '${t3.trip}'`,
+      `SELECT 1 FROM trips.trip_member WHERE trip_id = '${t3.trip}'`,
+      `SELECT 1 FROM trips.poll WHERE trip_id = '${t3.trip}'`,
+      `SELECT 1 FROM ledger.expense WHERE id = '${e3}'`,
+      `SELECT 1 FROM ledger.transfer WHERE trip_id = '${t3.trip}'`,
+      `SELECT 1 FROM identity.session WHERE id = '${gs}'`,
+    ]) {
+      assert.equal((await query(migratorUrl, sqlText)).length, 0, sqlText);
+    }
+    assert.deepEqual((await requests(t3.trip)).map((r) => [r.subject_type, r.status]), [['trip', 'purged']]);
+    assert.deepEqual(await query(workerUrl, 'SELECT trips.purge_due_trips(100) AS n'), [{ n: 0 }]);
+  } finally {
+    await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id IN ('${t1.trip}', '${t2.trip}', '${t3.trip}')`);
+    await query(migratorUrl, `DELETE FROM ledger.transfer WHERE trip_id IN ('${t1.trip}', '${t2.trip}', '${t3.trip}')`);
+    await query(migratorUrl, `DELETE FROM notifications.notification WHERE trip_id IN ('${t1.trip}', '${t2.trip}', '${t3.trip}')`);
+    await query(migratorUrl, `DELETE FROM ledger.payout_info WHERE user_id = '${a}'`);
+    await query(migratorUrl, `DELETE FROM notifications.device_token WHERE user_id = '${a}'`);
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${t1.trip}', '${t2.trip}', '${t3.trip}')`);
+    await query(migratorUrl, `DELETE FROM identity.deletion_request WHERE subject_id IN ('${a}', '${d}', '${t1.trip}', '${t2.trip}', '${t3.trip}')`);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}', '${c}', '${d}')`);
   }
 });
 

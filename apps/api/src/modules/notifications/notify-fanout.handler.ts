@@ -156,6 +156,11 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         const all = await this.audience(trx, p.tripId ?? '', 'all');
         return all.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', p.decisionId ?? null, TEXTS.tripCompleted()));
       }
+      case 'trip.orphaned': {
+        // ACC-05, PRD §6.5: kalan üyeler (yalnız misafirler) planın silineceğini öğrenir.
+        const all = await this.audience(trx, p.tripId ?? '', 'all');
+        return all.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.tripOrphaned(p.purgeOn ?? '')));
+      }
       case 'trip.dates_passed': {
         const managers = await this.audience(trx, p.tripId ?? '', 'managers');
         return managers.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.datesPassed(p.lastDate ?? '')));

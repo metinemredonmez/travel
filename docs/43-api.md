@@ -515,7 +515,7 @@ sequenceDiagram
 
 **Diğer kurallar:**
 
-- **Silme bekleyen hesap (ACC-05):** 14 gün içinde girişte yazma işlemleri 403 `account-pending-deletion` döner. Kullanıcı önce `POST /v1/me/restore` çağırır.
+- **Silme bekleyen hesap (ACC-05):** 14 gün içinde girişte okuma dahil bütün uçlar 403 `account-pending-deletion` döner. Açık kalanlar: `GET /v1/me` (durum ve silme tarihi), `POST /v1/me/restore`, `DELETE /v1/me`, çıkış ve giriş uçları. Kullanıcı önce `POST /v1/me/restore` çağırır.
 - **Kapalı beta (ACC-03):** yeni hesap için beta kodu gerekir; yoksa 403 `beta-invite-required`. Beta kodunun yerine geçenler:
   - Mobilde plan davet token'ı.
   - Web'de (bayrak açıksa) geçerli misafir çerezi.
@@ -1515,6 +1515,52 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
+
+**Uygulama notu (16.12.2026, ACC-05, AC1–AC3):** Hesap silme uygulandı: `deleteMe` (`DELETE /v1/me`), `restoreMe` (`POST /v1/me/restore`), silme bekleyen hesap kapısı, `account-purge` ve `trip-purge` işleri. Kod: `apps/api/src/modules/identity/account-deletion.ts` (talep ve geri alma), `me.controller.ts` (uçlar), `account-purge.handler.ts` (kalıcı silme), `platform/access.ts` (bekleme kapısı), `trips/trip-purge.handler.ts` (organizatörsüz plan), `notifications/templates.ts` (`account_deletion_scheduled@1`), `ledger/settlement.ts` ("Silinmiş üye" adı). Veritabanı: migration `0040_account_deletion.sql` (`identity.deletion_request` ve beş SECURITY DEFINER fonksiyon). Sözleşme değişmedi; iki uç bekleyenler listesinden çıktı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AUT-05 (talep son 10 dakikada giriş ister), SES-04 (talepte bütün oturumlar hemen iptal, yanıt çerezleri siler), AZ-01 (yalnız kendi hesabı; misafir 401), AZ-02 (api ve worker kimlik ve plan tablolarına doğrudan yazmaz; her adım kendi fonksiyonuyla), BUS-01 (geri alma yalnız süre dolmadan; tekrar talep aynı tarihi döner), DAT (tek transaction'da silme; yarım silme yok; silme kaydı kimliksiz), LOG-01 ve LOG-02 (güvenlik olayı ve denetim kaydı; log'da kimlik ve adres yok).
+
+| İş | Zamanlama (Europe/Istanbul) | Ne yapar |
+| --- | --- | --- |
+| `account-purge` | Saatlik, :40 | Silme zamanı gelen her hesap kendi transaction'ında: üyelikler "Silinmiş üye", organizatörlük devri ya da plan silme işareti, IBAN, cihazlar, bildirimler, gönderilmemiş e-postalar, aramalar, giriş kodları ve hesap silinir. Organizatörsüz kalan plan için `trip.orphaned` olayı; kimliksiz denetim kaydı |
+| `trip-purge` | Günlük 03:50 | `purge_after` zamanı gelen planı defteri, misafir oturumları, giriş kodları, bildirimleri ve grup aramalarıyla birlikte siler; silme kaydı yazar |
+
+**Doğrulanmış (belge):**
+
+- Kişisel verilerin silinmesi, yok edilmesi veya anonim hâle getirilmesi Yönetmeliği md. 12(1)(a): ilgili kişi silme talep ettiğinde veri sorumlusu en geç 30 gün içinde siler. md. 7(3): silme işlemleri kayıt altına alınır ve kayıtlar en az üç yıl saklanır. Kaynak: https://www.resmigazete.gov.tr/eskiler/2017/10/20171028-10.htm, erişim 11.12.2026 (41 K-19, §15); bu dilimde yeniden okunmadı. 14 gün bekleme + en çok bir saatlik iş gecikmesi 30 günün içinde kalır.
+
+**Doğrulanmış (testle):**
+
+- Misafir ve kimliksiz 401. Son 10 dakikada kodla giriş yoksa 401 `reauth-required`.
+- Talep 202 ve 14 gün sonraki tarihi döner (`Cache-Control: private, no-store`). Yanıt çerezleri siler; bu oturum ve hesabın öbür oturumları hemen geçersizdir. Başka kullanıcının oturumu etkilenmez.
+- Hesap sahibine güvenlik iletisi gider (tarih İstanbul saatiyle, geri alma yolu, "siz yapmadıysanız" uyarısı). Tekrar talep aynı tarihi döner, ikinci ileti oluşmaz, oturum yine biter.
+- Bekleme süresinde yeniden girişte `GET /v1/me` durumu ve tarihi gösterir; plan listesi, plan, bildirimler ve plan açma 403 `account-pending-deletion`.
+- Geri alma 200 ve etkin hesabı döner; uçlar yeniden açılır. İkinci geri alma 409. Süre dolduysa geri alma 409; çıkış yine çalışır.
+- Kalıcı silmede organizatörlük ortak organizatöre geçer; üye listesinde silinen hesap görünmez; hesaplaşmada ödediği harcama "Silinmiş üye" adıyla ve tutarıyla kalır. Yeni organizatör planı yönetebilir.
+- Planda başka kayıtlı üye yoksa plan 30 gün sonra silinmek üzere işaretlenir; kalan misafirlere silinme gününü yazan bildirim düşer. Zamanı gelince plan, defteri ve misafir oturumuyla gider; silme kaydı yazılır.
+- Zamanı gelmemiş hesaba iş dokunmaz; ikinci çalıştırma bir şey yapmaz. Denetim kaydında hesap kimliği yok; nesne silme kaydıdır.
+- Testler: `apps/api/test/account-deletion.int.test.ts` (2), `apps/api/test/unit/notice-email.unit.test.ts` ve `notice-text.unit.test.ts` (şablon ve metin), `packages/db/test/migrations.int.test.ts` ("hesap silme (ACC-05)", yetki envanteri).
+
+**Varsayım (ACC-05):**
+
+- Bekleme süresinde bütün uçlar kapalı (yalnız profil, geri alma, silme ve çıkış açık). Bu yüzden bekleyen hesap verisini dışa aktaramaz; dışa aktarma ACC-07 diliminde.
+- Bekleme süresinde planlardaki üyelik sürer; diğer üyeler kişiyi görmeye devam eder ve ona bildirim düşer. Silme gününe kadar hiçbir veri silinmez.
+- Kalıcı silme tek transaction'da yapılır; `purging` durumu ve adım adım saga kullanılmadı. `steps` alanı tamamlanma zamanlarını yine yazar.
+- Organizatörün halefi: etkin üyeler önce, sonra ortak organizatör, sonra en eski katılan kayıtlı üye (PRD §6.5). Halefin 20 etkin plan sınırı devirde denetlenmez.
+- Silinen hesabın oyları, plandan ayrılmada olduğu gibi silinir (GRP-14 AC3); sonuçlar etkin üyelerden sayılır.
+- Rıza kayıtları, denetim ve güvenlik olayları ekle-yalnızdır ve yalnız kimlik taşır; silinmez **[HUKUK-UZMAN]**.
+- AC4 (AI maliyet defteri) bu dilimde uygulanmaz: AI tabloları henüz yok. `ai_actor_ref` tasarımı 41 §3.9'da.
+- "Açık alacak ya da borç var" uyarısı istemcidedir; mevcut hesaplaşma uçlarıyla gösterilir.
+
+**Öneri (ACC-05):**
+
+- Silme zamanı 30. güne yaklaşan ya da `account-purge` işinde art arda başarısız olan hesap için alarm kurulsun (P-08 gözlemlenebilirlik dilimi).
+- Yedekten geri dönüşte `identity.deletion_request` (`purged`) satırları yeniden uygulansın (41 §15.4; P-10 dilimi).
+- Admin destek ekranından gelen silme talebi (`/admin/v1/support/deletion-requests`) aynı fonksiyonları kullansın (admin aşaması).
+
+**Açık soru (ACC-05):**
+
+- PRD AC2 "oylar 'Silinmiş üye' adıyla anonimleştirilir" diyor; uygulama oyları siliyor (ayrılma kuralıyla aynı). Kapanmış oylamanın sonucu korunmalı mı?
+- Silinen hesabın harcama kayıtlarının diğer üyelerin meşru menfaatiyle saklanması **[HUKUK-UZMAN]** (41 §15 Açık soru).
+- Organizatör hesabını silince plandaki misafirler planı kurtarabilsin mi (ör. misafirin hesap açıp organizatör olması)? Şimdilik plan 30 gün sonra silinir; misafir hesap açarsa işaret kalkmaz.
 
 **Uygulama notu (16.12.2026, NOT-03):** Mobil push'un sunucu tarafı uygulandı: cihaz kaydı (`registerDevice`, `POST /v1/devices`), cihaz silme (`deleteDevice`, `DELETE /v1/devices/{deviceId}`) ve `push-send` işi. Kod: `apps/api/src/modules/notifications/devices.ts` ve `devices.controller.ts` (uçlar), `push-dispatcher.ts` (`notify-fanout` içinde iş üretimi), `push-send.handler.ts` (gönderim), `push-transport.ts` (taşıyıcı), `notice-text.ts` `PUSH_TEXTS` (sabit metinler). Veritabanı: migration `0039_device_tokens.sql`. Sözleşme: `DeviceInput.pushToken` Expo biçimine ve 256 karaktere, `appVersion` sürüm biçimine daraltıldı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 ve AZ-04 (silme yalnız kendi cihazı; başkasınınki aynı 404), AZ-02 (api tabloya erişemez, yalnız aktör bağlamıyla çalışan iki fonksiyon), INP-01 (kapalı şema ve veritabanı kısıtları), LOG-02 (token yanıtta, olayda, iş gövdesinde ve logda yok), RES (hesap başına en çok 10 cihaz), BUS-05 (bildirim × cihaz başına bir iş).
 

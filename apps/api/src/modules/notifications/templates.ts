@@ -84,7 +84,33 @@ const dailyDigest: Renderer = (payload, _secret, ctx) => {
   return { subject: 'Günlük özet: planlarınızda neler oldu', text: [...lines, ...NOTICE_FOOTER, ''].join('\r\n') };
 };
 
+/**
+ * Hesap silme planlandı (ACC-05; güvenlik iletisi). Kalıcı silme anı İstanbul saatiyle; geri alma yolu. Talebi sahibi
+ * yapmadıysa (oturumu ele geçirilmiş) bu ileti tek uyarıdır, bu yüzden pazarlama iletisi değil, güvenlik kategorisidir.
+ */
+const ACCOUNT_DELETION_DATE = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'long', timeStyle: 'short' });
+const accountDeletionScheduled: Renderer = (payload, _secret, ctx) => {
+  const raw = typeof payload.effectiveAt === 'string' ? payload.effectiveAt : '';
+  const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(raw) ? new Date(raw) : null;
+  if (!at || Number.isNaN(at.getTime())) throw new Error('template_data_invalid');
+  return {
+    subject: 'Hesabınız silinecek',
+    text: [
+      'Hesabınızı silme isteğinizi aldık.',
+      '',
+      `Hesabınız ${ACCOUNT_DELETION_DATE.format(at)} tarihinde kalıcı olarak silinecek. Bu tarihe kadar giriş yapıp silmeyi geri alabilirsiniz.`,
+      'Silindiğinde profiliniz, e-posta adresiniz, IBAN bilginiz ve kayıtlı çıkış noktalarınız silinir. Grup planlarındaki harcamalar "Silinmiş üye" adıyla kalır.',
+      '',
+      'Bu isteği siz yapmadıysanız hemen giriş yapın ve silmeyi geri alın.',
+      `Giriş sayfası: ${ctx.appPublicOrigin}/giris`,
+      '',
+    ].join('\r\n'),
+  };
+};
+
 const TEMPLATES: Record<string, Renderer> = {
+  // ACC-05: hesap silme planlandı (güvenlik iletisi).
+  'account_deletion_scheduled@1': accountDeletionScheduled,
   // NOT-02: bildirim e-postaları (işlem iletisi; pazarlama değil).
   'trip_notice@1': tripNotice,
   'daily_digest@1': dailyDigest,

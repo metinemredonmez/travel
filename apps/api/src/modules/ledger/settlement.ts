@@ -4,7 +4,7 @@
 //   Σ net = 0 değişmezi §4.4 kısıtının ve transferin iki uçlu olmasının sonucudur ve burada yeniden denetlenir:
 //   sağlanmazsa yanıt üretilmez (hata).
 // - Satırlar: planın etkin üyeleri (net 0 da olsa) ve defterde izi olan, plandan ayrılmış üyeler. Ayrılan üye
-//   "Ayrılan üye" adıyla görünür (PRD GRP-14 AC3); borç hesabı bozulmaz.
+//   "Ayrılan üye", hesabını silen üye "Silinmiş üye" adıyla görünür (PRD GRP-14 AC3, ACC-05 AC2); borç hesabı bozulmaz.
 // - Öneri settle.ts'te (açgözlü eşleştirme, en çok N−1 transfer, kuruş hassasiyeti); yalnız kalan borç için. Açık
 //   (`marked_sent`, `disputed`) transfer öneriyi değiştirmez. Saklanmaz; her okumada hesaplanır.
 // - `transfers`: iptal edilmemiş ve geçersizleştirilmemiş transferler, yeni önce.
@@ -26,11 +26,19 @@ type Settlement = Schemas['Settlement'];
 
 export const SETTLEMENT_NOTICE = 'Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz.';
 export const LEFT_MEMBER_NAME = 'Ayrılan üye';
+/** Hesabını silen üye (ACC-05 AC2, PRD §6.5): harcama ve transferler bu adla kalır. */
+export const DELETED_MEMBER_NAME = 'Silinmiş üye';
+
+/** Plandan çıkmış üyenin defterdeki adı: ayrılan ya da hesabını silen. */
+export function departedName(removalKind: string | null): string {
+  return removalKind === 'account_deleted' ? DELETED_MEMBER_NAME : LEFT_MEMBER_NAME;
+}
 
 interface BalanceRow {
   member_id: string;
   display_name: string;
   removed: boolean;
+  removal_kind: string | null;
   paid: string;
   owed: string;
   sent: string;
@@ -130,7 +138,7 @@ export class Settlements {
             FROM ledger.transfer x
            WHERE x.trip_id = ${tripId} AND x.status = 'confirmed' AND x.voided_at IS NULL
            GROUP BY 1)
-        SELECT m.id AS member_id, m.display_name, m.removed_at IS NOT NULL AS removed,
+        SELECT m.id AS member_id, m.display_name, m.removed_at IS NOT NULL AS removed, m.removal_kind,
                coalesce(paid.kurus, 0)::text AS paid, coalesce(owed.kurus, 0)::text AS owed,
                coalesce(sent.kurus, 0)::text AS sent, coalesce(received.kurus, 0)::text AS received
           FROM trips.trip_member m
@@ -152,7 +160,7 @@ export class Settlements {
           const receivedKurus = Number(r.received);
           return {
             memberId: r.member_id,
-            displayName: r.removed ? LEFT_MEMBER_NAME : r.display_name,
+            displayName: r.removed ? departedName(r.removal_kind) : r.display_name,
             paidKurus,
             owedKurus,
             sentKurus,

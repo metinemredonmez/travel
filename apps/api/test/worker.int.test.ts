@@ -351,8 +351,15 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'poll-reminder',
       'trip-lifecycle',
       'trip-weather-alert',
+      'account-purge',
+      'trip-purge',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
+    // Hesap kalıcı silme saatlik, plan silme günlük (ACC-05).
+    const purge = await (await queues.queue('account-purge')).getJobSchedulers(0, -1);
+    assert.deepEqual(purge.map((s) => [s.key, s.pattern, s.tz]), [['account-purge', '40 * * * *', 'Europe/Istanbul']]);
+    const tripPurge = await (await queues.queue('trip-purge')).getJobSchedulers(0, -1);
+    assert.deepEqual(tripPurge.map((s) => [s.key, s.pattern, s.tz]), [['trip-purge', '50 3 * * *', 'Europe/Istanbul']]);
     const schedulers = await (await queues.queue('email-sweep')).getJobSchedulers(0, -1);
     assert.deepEqual(schedulers.map((s) => [s.key, s.tz]), [['email-sweep', 'Europe/Istanbul']]);
     // Belge süresi süpürmesi saatlik (41 §4.1 katman 3).

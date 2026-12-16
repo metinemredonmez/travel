@@ -39,6 +39,7 @@ test('olay metinleri: anlamlı, tek satır, en çok 300 karakter; "öde", "bakiy
     TEXTS.transfer('confirmed', 'Barış', 30000),
     TEXTS.transfer('disputed', 'Barış', 30000),
     TEXTS.transfer('cancelled', 'Mert', 30000),
+    TEXTS.tripOrphaned('2027-01-15'),
   ];
   for (const t of all) {
     assert.ok(t.length > 0 && t.length <= 300 && !/[\r\n]/.test(t), t);
@@ -47,4 +48,5 @@ test('olay metinleri: anlamlı, tek satır, en çok 300 karakter; "öde", "bakiy
   assert.equal(TEXTS.decisionLocked('2027-05-15', '2027-05-16', 'Göl Kenarı Bungalov'), 'Karar kilitlendi: 15–16 Mayıs, Göl Kenarı Bungalov.');
   assert.equal(TEXTS.expense('added', 'Deniz', 'Market', 90000), 'Deniz harcama ekledi: Market (900,00 TL).');
   assert.equal(TEXTS.transfer('marked_sent', 'Mert', 30000), 'Mert sana 300,00 TL gönderdiğini işaretledi. Aldıysan onayla.');
+  assert.equal(TEXTS.tripOrphaned('2027-01-15'), 'Organizatör hesabını sildi ve planda başka kayıtlı üye yok. Plan 15 Ocak tarihinde silinecek.');
 });
