@@ -4,6 +4,9 @@
 // servis örneği kullanır (devre kesici, kapı ve sürüm önbelleği süreç içi durumdur).
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -418,18 +421,20 @@ test('tesis konumu değişti: o tesisin bütün satırları silinir; geçersiz i
 });
 
 const CLI = fileURLToPath(new URL('../src/cli/routing-dataset.js', import.meta.url));
-async function cli(args: string[], env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
+const SMOKE_CLI = fileURLToPath(new URL('../src/cli/routing-smoke.js', import.meta.url));
+async function cli(args: string[], env: Record<string, string> = {}, script = CLI): Promise<{ code: number; out: string }> {
   try {
-    const { stdout } = await promisify(execFile)(process.execPath, [CLI, ...args], {
+    const { stdout } = await promisify(execFile)(process.execPath, [script, ...args], {
       env: { PATH: process.env.PATH ?? '', DATABASE_URL_MIGRATOR: testUrls().migrator, ...env },
       timeout: 30_000,
     });
     return { code: 0, out: stdout };
   } catch (err) {
-    const e = err as { code?: number; stderr?: string };
-    return { code: e.code ?? 1, out: e.stderr ?? '' };
+    const e = err as { code?: number; stderr?: string; stdout?: string };
+    return { code: e.code ?? 1, out: `${e.stdout ?? ''}${e.stderr ?? ''}` };
   }
 }
+const smokeCli = (args: string[]) => cli(args, {}, SMOKE_CLI);
 const active = async () =>
   (await asOwner<{ version: string }>('SELECT version FROM geo.routing_dataset WHERE activated_at IS NOT NULL AND retired_at IS NULL'))[0]?.version;
 
@@ -465,7 +470,30 @@ test('operatör komutu: kaydeder, etkinleştirir, öncekini emekliye ayırır, d
     assert.notEqual((await cli(bad)).code, 0, bad.join(' '));
   }
 
-  const act = await cli(['--extract-date', '2027-02-06', '--engine-version', '3.9.3', '--activate'], { VALHALLA_BASE_URL: stubUrl });
+  // Etkin sürüm varken yeni sürüm duman testi raporu ister (GEO-03).
+  const noSmoke = await cli(['--extract-date', '2027-02-06', '--engine-version', '3.9.3', '--activate'], { VALHALLA_BASE_URL: stubUrl });
+  assert.notEqual(noSmoke.code, 0);
+  assert.match(noSmoke.out, /duman testi raporu ister/);
+  assert.equal(await active(), DS1);
+  // Başka sürümün raporu kabul edilmez.
+  const dir = await mkdtemp(join(tmpdir(), 'travel-smoke-'));
+  const report = join(dir, 'smoke.json');
+  const candidate = new ValhallaStub();
+  const candidateUrl = await candidate.start();
+  try {
+    const other = join(dir, 'other.json');
+    assert.equal((await smokeCli(['--candidate', candidateUrl, '--candidate-version', 'osm-tr-2027-02-13/valhalla-3.9.3', '--current', stubUrl, '--out', other])).code, 0);
+    const wrong = await cli(['--extract-date', '2027-02-06', '--engine-version', '3.9.3', '--activate', '--smoke', other], { VALHALLA_BASE_URL: stubUrl });
+    assert.notEqual(wrong.code, 0);
+    assert.match(wrong.out, /başka sürüm için/);
+    assert.equal(await active(), DS1);
+    const smoke = await smokeCli(['--candidate', candidateUrl, '--candidate-version', DS3, '--current', stubUrl, '--out', report]);
+    assert.equal(smoke.code, 0, smoke.out);
+  } finally {
+    await candidate.close();
+  }
+
+  const act = await cli(['--extract-date', '2027-02-06', '--engine-version', '3.9.3', '--activate', '--smoke', report], { VALHALLA_BASE_URL: stubUrl });
   assert.equal(act.code, 0, act.out);
   assert.match(act.out, /Etkin rotalama verisi: osm-tr-2027-02-06\/valhalla-3\.9\.3 \(önceki: osm-tr-2026-12-12\/valhalla-3\.9\.3\)/);
   assert.equal(await active(), DS3);
@@ -488,5 +516,84 @@ test('operatör komutu: kaydeder, etkinleştirir, öncekini emekliye ayırır, d
       WHERE action = 'geo.routing_dataset.activate' ORDER BY occurred_at DESC LIMIT 2`,
   );
   assert.equal(Number((await audits())[0]?.n) - auditBefore, 2);
-  assert.deepEqual(audit[0], { actor_kind: 'system', object_type: 'routing_dataset', before: { version: DS3 }, after: { version: DS1, via: 'cli' } });
+  assert.deepEqual(audit[0], { actor_kind: 'system', object_type: 'routing_dataset', before: { version: DS3 }, after: { version: DS1, via: 'cli', rollback: true } });
+  // Yeni sürümün etkinleşmesi raporun özetini denetime yazar (gerekçe metni değil).
+  assert.deepEqual(audit[1]?.after, {
+    version: DS3,
+    via: 'cli',
+    rollback: false,
+    smoke: { createdAt: (JSON.parse(await readFile(report, 'utf8')) as { createdAt: string }).createdAt, maxDeviation: 0, failures: 0, accepted: false },
+  });
+});
+
+test('OSM duman testi: 20 sabit çift iki motorda; %15 üstü sapma çıkış 3 ve gerekçeyle onay; kaybolan bağlantı; ilk kurulum; geçersiz girdi', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'travel-smoke-'));
+  const candidate = new ValhallaStub();
+  const candidateUrl = await candidate.start();
+  const DS = 'osm-tr-2027-03-06/valhalla-3.9.3';
+  const read = async (f: string) =>
+    JSON.parse(await readFile(f, 'utf8')) as { passed: boolean; failures: number; maxDeviation: number | null; acceptedReason: string | null; pairs: { flag: string; origin: string; target: string }[] };
+  try {
+    // Meşru: aynı süreler, sapma 0; her motora tek matris isteği (5 × 4).
+    const ok = join(dir, 'ok.json');
+    assert.equal((await smokeCli(['--candidate', candidateUrl, '--candidate-version', DS, '--current', stubUrl, '--out', ok])).code, 0);
+    assert.equal(candidate.requests.length, 1);
+    assert.equal(candidate.requests[0]?.sources.length, 5);
+    assert.equal(candidate.requests[0]?.targets.length, 4);
+    const okReport = await read(ok);
+    assert.deepEqual([okReport.passed, okReport.failures, okReport.maxDeviation, okReport.pairs.length], [true, 0, 0, 20]);
+    // Rapor koordinat taşımaz.
+    assert.doesNotMatch(await readFile(ok, 'utf8'), /"lat"|"lon"|40\.99/);
+
+    // Tek değişken: aday %20 yavaş → eşik aşılır, çıkış 3, onaysız rapor etkinleştirmeye yaramaz.
+    candidate.timeScale = 1.2;
+    const slow = join(dir, 'slow.json');
+    const r = await smokeCli(['--candidate', candidateUrl, '--candidate-version', DS, '--current', stubUrl, '--out', slow]);
+    assert.equal(r.code, 3, r.out);
+    const slowReport = await read(slow);
+    assert.equal(slowReport.failures, 20);
+    assert.ok(Math.abs((slowReport.maxDeviation ?? 0) - 0.2) < 0.002, String(slowReport.maxDeviation));
+    assert.equal(slowReport.acceptedReason, null);
+    const refused = await cli(['--extract-date', '2027-03-06', '--engine-version', '3.9.3', '--activate', '--smoke', slow], { VALHALLA_BASE_URL: stubUrl });
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.out, /onay gerekçesi yok/);
+    // Gerekçeyle onay: rapor kabul edilir.
+    const accepted = join(dir, 'accepted.json');
+    assert.equal((await smokeCli(['--candidate', candidateUrl, '--candidate-version', DS, '--current', stubUrl, '--out', accepted, '--accept', 'Yeni otoyol bağlantısı açıldı'])).code, 0);
+    assert.equal((await read(accepted)).acceptedReason, 'Yeni otoyol bağlantısı açıldı');
+    // Elle değiştirilmiş rapor (hata sayısı sıfırlanmış) reddedilir.
+    const forged = join(dir, 'forged.json');
+    await writeFile(forged, JSON.stringify({ ...slowReport, failures: 0, passed: true }));
+    const forgedRun = await cli(['--extract-date', '2027-03-06', '--engine-version', '3.9.3', '--activate', '--smoke', forged], { VALHALLA_BASE_URL: stubUrl });
+    assert.notEqual(forgedRun.code, 0);
+    assert.match(forgedRun.out, /hata sayısı/);
+
+    // Kaybolan bağlantı: etkin sürümde var, adayda yok.
+    candidate.timeScale = 1;
+    candidate.unreachable.add(stubKey({ lat: 41.8737, lon: 27.9853 }));
+    const lost = join(dir, 'lost.json');
+    assert.equal((await smokeCli(['--candidate', candidateUrl, '--candidate-version', DS, '--current', stubUrl, '--out', lost])).code, 3);
+    const lostReport = await read(lost);
+    assert.equal(lostReport.failures, 5);
+    assert.ok(lostReport.pairs.filter((p) => p.flag === 'lost').every((p) => p.target === 'igneada'));
+
+    // İlk kurulum (etkin motor yok): bağlantısız çift hata.
+    const first = join(dir, 'first.json');
+    assert.equal((await smokeCli(['--candidate', candidateUrl, '--candidate-version', DS, '--out', first])).code, 3);
+    assert.ok((await read(first)).pairs.some((p) => p.flag === 'unreachable'));
+    candidate.unreachable.clear();
+
+    // Geçersiz girdi: motor sürümü ad ile uyuşmaz, uzak http adresi, aynı motor, kısa gerekçe.
+    for (const bad of [
+      ['--candidate', candidateUrl, '--candidate-version', 'osm-tr-2027-03-06/valhalla-3.9.4', '--out', first],
+      ['--candidate', 'http://10.0.0.5:8002', '--candidate-version', DS, '--out', first],
+      ['--candidate', candidateUrl, '--candidate-version', DS, '--current', candidateUrl, '--out', first],
+      ['--candidate', candidateUrl, '--candidate-version', DS, '--out', first, '--accept', 'kısa'],
+      ['--candidate', candidateUrl, '--candidate-version', 'osm-tr-2027-03-06', '--out', first],
+    ]) {
+      assert.notEqual((await smokeCli(bad)).code, 0, bad.join(' '));
+    }
+  } finally {
+    await candidate.close();
+  }
 });

@@ -5,13 +5,20 @@
 // sürümü en geç 30 sn içinde görür.
 // Her etkinleştirme denetim kaydına yazılır.
 //
+// Duman testi (GEO-03; 40 §10.3 adım 3): etkin bir sürüm varken daha önce hiç etkinleşmemiş sürüm, yalnız bu sürüm
+// için geçmiş (ya da gerekçeyle onaylanmış) ve 7 günden yeni bir `routing-smoke` raporuyla etkinleşir (`--smoke`).
+// Daha önce etkin olmuş sürüme dönüş (geri alma) rapor istemez. İlk kurulumda rapor isteğe bağlıdır.
+//
 // Güvenlik: VALHALLA_BASE_URL verilmişse motorun `/status` sürümü kaydedilen motor sürümüyle aynı olmalı (yanlış
 // karo sürümünün etkinleşmesini önler). Adres yalnız loopback ya da https olabilir; yönlendirme izlenmez.
 //
 //   pnpm --filter @travel/api build && pnpm --filter @travel/api routing-dataset -- --extract-date 2026-12-12 \
-//     --engine-version 3.9.3 --activate
+//     --engine-version 3.9.3 --activate [--smoke .local/osm/smoke-osm-tr-2026-12-12.json]
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
+import { checkSmokeReport, type SmokeReport } from '../modules/geo/index.js';
 
 const ATTRIBUTION = '© OpenStreetMap katkıcıları (ODbL)';
 
@@ -20,6 +27,7 @@ const { values } = parseArgs({
     'extract-date': { type: 'string' },
     'engine-version': { type: 'string' },
     activate: { type: 'boolean', default: false },
+    smoke: { type: 'string' },
   },
 });
 const extractDate = values['extract-date'] ?? '';
@@ -43,6 +51,15 @@ async function engineStatus(base: string): Promise<string> {
   return body.version;
 }
 
+let smoke: SmokeReport | null = null;
+if (values.smoke !== undefined) {
+  // pnpm betiği paket dizininde çalışır; göreli yol çağrıldığı dizine göre çözülür.
+  const path = resolve(process.env.INIT_CWD ?? process.cwd(), values.smoke);
+  const checked = checkSmokeReport(JSON.parse(await readFile(path, 'utf8')) as unknown, version);
+  if (!checked.ok) throw new Error(`Duman testi raporu kabul edilmedi: ${checked.reason}`);
+  smoke = checked.report;
+}
+
 const base = process.env.VALHALLA_BASE_URL;
 if (values.activate && base) {
   const running = await engineStatus(base);
@@ -63,6 +80,14 @@ try {
       `SELECT version FROM geo.routing_dataset WHERE activated_at IS NOT NULL AND retired_at IS NULL FOR UPDATE`,
     );
     const previous = current.rows[0]?.version ?? null;
+    const before = await client.query<{ activated: boolean }>(
+      'SELECT activated_at IS NOT NULL AS activated FROM geo.routing_dataset WHERE version = $1',
+      [version],
+    );
+    const rollback = before.rows[0]?.activated === true;
+    if (previous !== null && previous !== version && !rollback && smoke === null) {
+      throw new Error('Etkin sürüm varken yeni sürüm duman testi raporu ister (--smoke; routing-smoke komutu)');
+    }
     if (previous === version) {
       process.stdout.write(`Zaten etkin: ${version}\n`);
     } else {
@@ -76,7 +101,17 @@ try {
       await client.query(
         `INSERT INTO platform.audit_log (actor_kind, action, object_type, object_id, outcome, before, after)
          VALUES ('system', 'geo.routing_dataset.activate', 'routing_dataset', NULL, 'success', $1, $2)`,
-        [JSON.stringify({ version: previous }), JSON.stringify({ version, via: 'cli' })],
+        [
+          JSON.stringify({ version: previous }),
+          JSON.stringify({
+            version,
+            via: 'cli',
+            rollback,
+            ...(smoke === null
+              ? {}
+              : { smoke: { createdAt: smoke.createdAt, maxDeviation: smoke.maxDeviation, failures: smoke.failures, accepted: smoke.acceptedReason !== null } }),
+          }),
+        ],
       );
       process.stdout.write(`Etkin rotalama verisi: ${version}${previous ? ` (önceki: ${previous})` : ''}\n`);
     }

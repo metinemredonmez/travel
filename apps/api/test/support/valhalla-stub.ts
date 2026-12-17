@@ -47,6 +47,8 @@ export class ValhallaStub {
 
   /** `/status` yanıtındaki motor sürümü (operatör komutu bunu doğrular). */
   statusVersion = '3.9.3';
+  /** Süre çarpanı: OSM güncellemesi duman testinde aday motorun sapmasını taklit eder (GEO-03). */
+  timeScale = 1;
 
   /** Bu hedefe (lat,lon) yol yok: time/distance null. */
   readonly unreachable = new Set<string>();
@@ -81,6 +83,7 @@ export class ValhallaStub {
     this.unreachable.clear();
     this.unconnected.clear();
     this.maxInFlight = 0;
+    this.timeScale = 1;
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -134,7 +137,8 @@ export class ValhallaStub {
       const matrix = body.sources.map((s, i) =>
         body.targets.map((t, j) => {
           if (this.unreachable.has(stubKey(t))) return { distance: null, time: null, to_index: j, from_index: i };
-          return { ...stubPair(s, t), to_index: j, from_index: i };
+          const p = stubPair(s, t);
+          return { time: Math.round(p.time * this.timeScale), distance: p.distance, to_index: j, from_index: i };
         }),
       );
       if (this.mode === 'invalid') (matrix[0] as { time: unknown }[])[0] = { time: -5, distance: 1, to_index: 0, from_index: 0 } as never;

@@ -16,6 +16,7 @@
     "test:int": "tsc -p tsconfig.json && node --env-file-if-exists=../../.env --test --test-concurrency=1 'dist/test/**/*.int.test.js'",
     "beta-invite": "node --env-file-if-exists=../../.env dist/src/cli/beta-invite.js",
     "place-takedown": "node --env-file-if-exists=../../.env dist/src/cli/place-takedown.js",
+    "routing-smoke": "node --env-file-if-exists=../../.env dist/src/cli/routing-smoke.js",
     "routing-dataset": "node --env-file-if-exists=../../.env dist/src/cli/routing-dataset.js",
     "analytics-report": "node --env-file-if-exists=../../.env dist/src/cli/analytics-report.js",
     "perf": "tsc -p tsconfig.json && node --env-file-if-exists=../../.env dist/test/perf/load.js"

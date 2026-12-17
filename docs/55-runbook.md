@@ -1,6 +1,6 @@
 # 55 — Operasyon runbook'u: yedek, geri yükleme, 24 saatte kaldırma, olay müdahalesi
 
-Durum: 17.12.2026, P-10 dilimi. Kapsam: yedek alma ve doğrulama, geri yükleme sonrası adımlar, resmî uyarıda yayından kaldırma ve güvenlik olayı. Kaynak kararlar: [40-architecture.md](40-architecture.md) §14.9, §17.4; [41-data-model.md](41-data-model.md) §17; [30-prd.md](30-prd.md) ADM-06 ve §14 kapı 4; [12-legal.md](12-legal.md) §4.
+Durum: 17.12.2026, P-10 ve GEO-03 dilimleri. Kapsam: yedek alma ve doğrulama, geri yükleme sonrası adımlar, resmî uyarıda yayından kaldırma, güvenlik olayı ve aylık OSM güncellemesi. Kaynak kararlar: [40-architecture.md](40-architecture.md) §14.9, §17.4; [41-data-model.md](41-data-model.md) §17; [30-prd.md](30-prd.md) ADM-06 ve §14 kapı 4; [12-legal.md](12-legal.md) §4.
 
 Kontroller: DAT-04 (P0), DAT-05 (P1), KEY-05 (P1), LOG-05 (P1).
 
@@ -23,6 +23,7 @@ Kontroller: DAT-04 (P0), DAT-05 (P1), KEY-05 (P1), LOG-05 (P1).
 - Değiştirilmiş dosya, değiştirilmiş manifest (tarih), yanlış anahtar, yanlış anahtar sürümü ve `_restore` ile bitmeyen hedef reddedildi.
 - Geri yükleme sonrası etkin oturum sayısı 0'dır. Kaynakta oturumlar açık kalır.
 - Yerel geliştirme veritabanı (migration 0031, 67 tablo) şifreli yedekten 7,9 saniyede yüklenip doğrulandı. Bu RTO ölçümü değildir: veri pilot ölçeğinde bile değil, ağ ve sağlayıcı yok.
+- OSM duman testi (GEO-03) gerçek motorda (Valhalla 3.9.3, OSM-TR 2026-12-12) 20 çiftin hepsini bağlı ve makul aralıkta ölçtü: İzmit–Maşukiye 19 dakika ile Bursa–İğneada 232 dakika arası (trafiksiz). Aynı sürüm iki adresten ölçülünce en büyük sapma %0. Sapma, kaybolan bağlantı, onay ve sahte rapor senaryoları taklit motorla test edildi: `apps/api/test/routing.int.test.ts`, `apps/api/test/unit/routing-smoke.unit.test.ts`.
 - `place-takedown` komutu yayındaki tesisi askıya alıyor, `place.unpublished` olayını ve denetim kaydını aynı işlemde yazıyor. Tesis yayın görünümünden düşüyor; komut tekrar çalıştırılınca değişiklik yapmıyor. `app_api` rolü aynı değişikliği yapamıyor. Test: `apps/api/test/place-takedown.int.test.ts`.
 
 ### Hukuk
@@ -126,11 +127,38 @@ Admin paneli (ADM-06) gelene kadar operatör komutuyla yapılır. Kaldırma güv
 4. **Bildir:** kişisel veri ihlali varsa KVKK bildirimi ve etkilenenlere bilgi. Süre ve içerik **[HUKUK-UZMAN]** onayına bağlıdır.
 5. **Kapat:** kök neden, zaman çizelgesi, kontrol kimliği ve kalıcı düzeltme görevi. Aynı kök neden başka uçta da aranır.
 
+### 5. Aylık OSM güncellemesi (GEO-03)
+
+40 §10.3'ün A senaryosu: ayda bir, elle. Komutlar yereldedir. Üretimde aynı adımlar derleme makinesinde ve ikinci `routing` örneğinde çalışır (P-03).
+
+1. **İndir:** Geofabrik'ten Türkiye PBF'i ve aynı dizindeki `.md5` dosyası `.local/osm/<tarih>/` altına (yaklaşık 656 MB). Betikler indirmez.
+2. **Doğrula:** `infra/local/valhalla.sh verify <pbf>`. MD5 tutmazsa dur; dosya yeniden indirilir.
+3. **Derle:** `infra/local/valhalla.sh build <pbf> osm-tr-YYYY-AA-GG` (yerelde ~3 dk, tepe ~7 GiB).
+4. **Aday motoru aç:** `infra/local/valhalla.sh candidate osm-tr-YYYY-AA-GG` (127.0.0.1:8003). Etkin motor 8002'de çalışmaya devam eder.
+5. **Duman testi:**
+   ```bash
+   pnpm --filter @travel/api build
+   pnpm --filter @travel/api routing-smoke -- --candidate http://127.0.0.1:8003 \
+     --candidate-version osm-tr-YYYY-AA-GG/valhalla-3.9.3 --current http://127.0.0.1:8002 \
+     --out .local/osm/smoke-osm-tr-YYYY-AA-GG.json
+   ```
+   Çıkış 0: geçti. Çıkış 3: sapan ya da kaybolan çiftler listelenir. Nedeni incelenir: yeni yol, kapanan köprü ya da veri hatası. Gerçek bir değişiklikse `--accept "<gerekçe>"` ile yeniden çalıştırılır. Veri hatasıysa sürüm atlanır, aday kapatılır.
+6. **Etkinleştir:**
+   ```bash
+   VALHALLA_BASE_URL=http://127.0.0.1:8003 pnpm --filter @travel/api routing-dataset -- \
+     --extract-date YYYY-AA-GG --engine-version 3.9.3 --activate --smoke .local/osm/smoke-osm-tr-YYYY-AA-GG.json
+   ```
+   Süre önbelleği sürüm anahtarıyla kendiliğinden geçersizleşir. api süreçleri yeni sürümü en geç 30 saniyede görür.
+7. **Trafiği çevir:** `infra/local/valhalla.sh up osm-tr-YYYY-AA-GG` (8002 yeni karolarla), sonra `candidate-down`.
+8. **Geri dönüş:** sorun çıkarsa önceki sürüm `up` ile açılır ve `routing-dataset -- --extract-date <önceki> --engine-version 3.9.3 --activate` ile geri etkinleşir. Geri dönüş rapor istemez.
+9. **Temizlik:** `infra/local/valhalla.sh prune` silinecekleri listeler, `prune --yes` siler. Etkin ve bir önceki sürüm kalır.
+
 ### Kalan işler
 
 - Haftalık `backup-verify` zamanlaması, yedek kovası ve sağlayıcı PITR'ı: P-03 barındırmasıyla.
 - İlk RTO tatbikatı: P-03'ten sonra, kapalı beta öncesi.
 - Admin panelinde kaldırma kuyruğu, 12. ve 20. saat alarmı (`report-sla-watch`) ve dört gözlü yeniden yayın: ADM-06.
+- OSM hattının üretimdeki derleme makinesi ve ikinci `routing` örneği: P-03. Haftalık otomatik hat: GEO-3b (açık beta).
 
 ## Açık soru
 

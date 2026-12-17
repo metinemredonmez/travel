@@ -1315,6 +1315,20 @@ Ortam: geliştirici makinesi (Apple silicon, 10 çekirdek, 32 GB), Apple `contai
 
 Günlük güncelleme gereksiz: hafta sonu planlaması için yol ağındaki günlük değişiklikler önemsiz; derleme maliyeti yüksek.
 
+**Uygulama notu (GEO-03, 17.12.2026; A senaryosu: aylık, elle; 50-roadmap §V).** Runbook: [55-runbook.md](55-runbook.md) §5.
+
+- **Adım 1, sağlama:** `infra/local/valhalla.sh verify` PBF'i Geofabrik'in `.md5`'iyle karşılaştırır ve sha256 kaydı yazar. `build` bu kayıt olmadan ya da dosya sonradan değiştiyse derlemez (OPS-04). Betik hiçbir şey indirmez.
+- **Adım 3, duman testi:** `routing-smoke` sabit 20 çifti (5 çıkış: Kadıköy, Beşiktaş, Bakırköy, İzmit, Bursa; 4 pilot hedef: Sapanca, Maşukiye, İğneada, Şile) etkin ve aday motorda tek matris isteğiyle ölçer. Şunlar hata sayılır ve çıkış kodu 3 verir:
+  - %15'ten fazla sapma (kısalma da sayılır);
+  - etkin sürümde bağlı olup adayda kaybolan çift;
+  - ilk kurulumda bağlantısız ya da 5 dakika – 8 saat dışında süre.
+
+  İnsan inceler; kabul ederse gerekçeyle (`--accept`, 10–200 karakter) rapor yeniden üretilir. Rapor koordinat ve kişisel veri taşımaz.
+- **Adım 4, etkinleştirme:** etkin bir sürüm varken daha önce hiç etkinleşmemiş sürüm, yalnız bu sürüm ve motor için yazılmış raporla etkinleşir (`routing-dataset --smoke`). Rapor geçmiş ya da gerekçeyle onaylı olmalı, en çok 7 günlük olmalı ve hata sayısı çiftlerle tutmalı. Denetim kaydına rapor özeti yazılır (gerekçe metni değil). Daha önce etkin olmuş sürüme dönüş rapor istemez (`rollback: true`).
+- **Mavi/yeşil:** yerelde aday motor ikinci kapsayıcıdır (`candidate`, 8003).
+- **Adım 5, saklama:** `prune` etkin ve bir önceki sürümü bırakır; çalışan kapsayıcının karosu silinmez.
+- **Bekleyen:** derleme ve aday örnek üretim altyapısında P-03 ile. Haftalık otomatik hat açık betada (GEO-3b).
+
 #### 10.4 Altlık harita ve karo seçimi
 
 | Seçenek | Artı | Eksi | Karar |
