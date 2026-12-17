@@ -21,6 +21,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { clientOperations, type OperationMeta } from '@travel/contract/operations';
+import { SYNTHETIC_IDS, seedSynthetic } from '@travel/db/seed';
 import { Redis } from 'ioredis';
 import pg from 'pg';
 import { Sessions } from '../src/modules/identity/sessions.js';
@@ -32,7 +33,7 @@ import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
-import { loadSpec } from './support/openapi.js';
+import { loadSpec, responseValidator } from './support/openapi.js';
 import { appRoutes } from './support/routes.js';
 
 type Json = Record<string, unknown>;
@@ -55,6 +56,7 @@ const ORIGIN = 'http://127.0.0.1:3000';
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const run = Date.now().toString(36);
 const spec = loadSpec('43-openapi.yaml');
+const validate = responseValidator(spec);
 const nativeFetch = globalThis.fetch;
 
 let app: NestExpressApplication;
@@ -207,6 +209,44 @@ function fillPath(r: Route, trip: string, known: Record<string, string>): string
   });
 }
 
+/**
+ * Plan kapsamlı matris için katı doldurma (AZ-01): `{tripId}` dışındaki her parametre fixture'daki gerçek bir alt
+ * kaynak olmalı. Rastgele kimliğe düşen uç 404'ü kuraldan değil kaynağın yokluğundan alırdı; bu yüzden hata.
+ */
+function fillReal(r: Route, trip: string): string {
+  for (const m of r.path.matchAll(/\{([A-Za-z]+)\}/g)) {
+    const name = m[1] as string;
+    if (name === 'tripId') continue;
+    if (ids[`${name}@${familyOf(r.path)}`] === undefined && ids[name] === undefined) throw new Error(`${r.key}: {${name}} için gerçek kimlik yok`);
+  }
+  return fill(r, trip, ids);
+}
+
+/** Alt kaynak parametresi → tablosu; kimliğin hangi plana ait olduğu buradan okunur. */
+const OWNER_TABLE: Record<string, string> = {
+  inviteId: 'trips.trip_invite',
+  memberId: 'trips.trip_member',
+  pollId: 'trips.poll',
+  requestId: 'trips.member_merge_request',
+  'itemId@manual-items': 'trips.cost_manual_item',
+  'itemId@itinerary-items': 'trips.itinerary_item',
+  'itemId@checklist-items': 'trips.checklist_item',
+  expenseId: 'ledger.expense',
+  transferId: 'ledger.transfer',
+};
+
+/** Spec'teki başarı kodu ve JSON yanıt şeması (varsa). */
+function success(r: Route): { status: number; schema?: string; mediaType: string } {
+  const paths = spec.paths as Record<string, Record<string, Json>>;
+  const responses = (paths[r.path]?.[r.method.toLowerCase()]?.responses ?? {}) as Record<string, Json>;
+  const code = Object.keys(responses).find((c) => /^2\d\d$/.test(c));
+  if (code === undefined) throw new Error(`${r.key}: başarı yanıtı yok`);
+  const content = (responses[code]?.content ?? {}) as Record<string, Json>;
+  const mediaType = Object.keys(content)[0] ?? '';
+  const ref = (content[mediaType]?.schema as Json | undefined)?.$ref;
+  return { status: Number(code), mediaType, ...(typeof ref === 'string' ? { schema: ref } : {}) };
+}
+
 /** `{itemId}` üç ailede ortak: manuel kalem, program kalemi, liste kalemi. */
 function familyOf(path: string): string {
   const m = /\/(manual-items|itinerary-items|checklist-items)\//.exec(path);
@@ -270,6 +310,9 @@ before(async () => {
   await r.flushdb();
   r.disconnect();
   await migrateTestDb();
+  // Katalog uçlarının (AZ-03 paylaşılabilen yanıtlar) gerçek kaydı olsun.
+  await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
+  ids.placeId = SYNTHETIC_IDS.placeBungalow;
   owner = new pg.Client({ connectionString: testUrls().migrator, application_name: 'travel-security-matrix' });
   await owner.connect();
   // Matris yüzlerce istek atar: bütün hız sınıfları bu test için yükseltilir (yalnız ci/local profilinde mümkün).
@@ -383,6 +426,21 @@ before(async () => {
     },
     true,
   );
+  // Transfer (üye → organizatör) ve bekleyen birleştirme önerisi (misafir → üye): matristeki her alt kaynak gerçek (AZ-01).
+  const xf = await call('POST', `/v1/trips/${tripId}/transfers`, {
+    client: member,
+    body: { toMemberId: orgMemberId, amountKurus: 100 },
+    headers: { 'idempotency-key': key() },
+  });
+  assert.equal(xf.status, 201, JSON.stringify(xf.body));
+  ids.transferId = xf.body.id as string;
+  const mg = await call('POST', `/v1/trips/${tripId}/members/merge`, {
+    client: org,
+    body: { method: 'organizer_proposal', sourceMemberId: g.body.memberId, targetMemberId: ids.memberId },
+    headers: { 'idempotency-key': key() },
+  });
+  assert.equal(mg.status, 202, JSON.stringify(mg.body));
+  ids.requestId = mg.body.id as string;
   for (const [k, v] of Object.entries(ids)) assert.match(v, /^[0-9a-f-]{36}$/, k);
 
   // Saldırganın kendi planı aynı durumda olmalı ki durum kapısı (409) değil kaynağın plana bağlılığı sınansın.
@@ -505,19 +563,162 @@ test('kimlik uçları (OTP, OIDC) yabancı Origin ve siteler arası istekte 403'
   assert.deepEqual(mismatches(rows, 403, 'csrf-failed'), []);
 });
 
+/**
+ * Plan kapsamlı yazma uçlarında olumlu yoklama (AZ-01): meşru taraf bayat sürümle gelir. Beklenen yanıt 409; yani kaynak
+ * bu planda bulundu, rol ve durum kapısı geçti, hiçbir şey yazılmadı. Taraf, işlemin kurala göre yapabilecek kişisidir
+ * (ör. "Aldım" alacaklı organizatör, geri alma borçlu üye, birleştirmeyi kabul hedef üye).
+ */
+const STALE = 999;
+const PROBES: Record<string, { who: 'org' | 'member'; body?: Json; query?: string; code: string }> = {
+  'PATCH /v1/trips/{tripId}': { who: 'org', body: { title: 'Bayat', version: STALE }, code: 'version-conflict' },
+  'POST /v1/trips/{tripId}/status': { who: 'org', body: { to: 'cancelled', version: STALE }, code: 'version-conflict' },
+  'PATCH /v1/trips/{tripId}/members/{memberId}': { who: 'org', body: { role: 'co_organizer', version: STALE }, code: 'version-conflict' },
+  'DELETE /v1/trips/{tripId}/members/{memberId}': { who: 'org', query: `?version=${STALE}`, code: 'version-conflict' },
+  'POST /v1/trips/{tripId}/members/merge-requests/{requestId}/accept': { who: 'member', body: { version: STALE }, code: 'version-conflict' },
+  'PATCH /v1/trips/{tripId}/polls/{pollId}': { who: 'org', body: { status: 'closed', version: STALE }, code: 'version-conflict' },
+  'PATCH /v1/trips/{tripId}/cost-estimate/manual-items/{itemId}': { who: 'org', body: { amountKurus: 1, version: STALE }, code: 'version-conflict' },
+  'DELETE /v1/trips/{tripId}/cost-estimate/manual-items/{itemId}': { who: 'org', query: `?version=${STALE}`, code: 'version-conflict' },
+  'PATCH /v1/trips/{tripId}/itinerary-items/{itemId}': { who: 'org', body: { startTime: '10:00', version: STALE }, code: 'version-conflict' },
+  'DELETE /v1/trips/{tripId}/itinerary-items/{itemId}': { who: 'org', query: `?version=${STALE}`, code: 'version-conflict' },
+  'PATCH /v1/trips/{tripId}/checklist-items/{itemId}': { who: 'org', body: { done: true, version: STALE }, code: 'version-conflict' },
+  'DELETE /v1/trips/{tripId}/checklist-items/{itemId}': { who: 'org', query: `?version=${STALE}`, code: 'version-conflict' },
+  'PATCH /v1/trips/{tripId}/expenses/{expenseId}': { who: 'org', body: { amountKurus: 1, version: STALE }, code: 'version-conflict' },
+  'DELETE /v1/trips/{tripId}/expenses/{expenseId}': { who: 'org', query: `?version=${STALE}`, code: 'version-conflict' },
+  'POST /v1/trips/{tripId}/transfers/{transferId}/confirm': { who: 'org', body: { version: STALE }, code: 'version-conflict' },
+  'POST /v1/trips/{tripId}/transfers/{transferId}/dispute': { who: 'org', body: { version: STALE }, code: 'version-conflict' },
+  'POST /v1/trips/{tripId}/transfers/{transferId}/cancel': { who: 'member', body: { version: STALE }, code: 'version-conflict' },
+  // Yeniden işaretleme yalnız itiraz edilmiş transferde: kaynak bulundu, taraf doğru, durum kuralı 409 verir.
+  'POST /v1/trips/{tripId}/transfers/{transferId}/mark-sent': { who: 'member', body: { version: STALE }, code: 'invalid-state' },
+};
+
+test('AZ-01 olumlu kontrol: meşru taraf her plan kapsamlı uçta beklenen yanıtı alır; alt kaynaklar gerçek ve bu plana ait', async () => {
+  const list = routes.filter((r) => r.path.includes('{tripId}') && r.op.identity !== 'public');
+  // Her alt kaynak kimliği gerçekten bu plana ait (dışarıdakinin 404'ü kaynağın yokluğundan gelemez).
+  for (const [param, table] of Object.entries(OWNER_TABLE)) {
+    const id = ids[param];
+    assert.ok(id, `${param} kimliği yok`);
+    // sast-ignore: ts-query-template — tablo adı sabit listeden; kimlik parametreyle (yalnız test).
+    const { rows } = await owner.query<{ trip_id: string }>(`SELECT trip_id FROM ${table} WHERE id = $1`, [id]);
+    assert.equal(rows[0]?.trip_id, tripId, `${param} bu plana ait değil`);
+  }
+  const [trip] = await asOwner<{ version: number }>('SELECT version FROM trips.trip WHERE id = $1', [tripId]);
+  // Okuma: spec'teki başarı kodu ve yanıt şeması. Ödeme bilgisi yalnız borçluya, alacaklının bilgisi girilmişse açılır
+  // (payouts.int): burada girilmediği için tasarım gereği 404; aynı satırın sahipliği yukarıda doğrulandı.
+  const reads = list.filter((x) => x.method === 'GET' && !x.path.endsWith('/payout-info'));
+  assert.ok(reads.length >= 11, `okuma ucu ${reads.length}`);
+  // Takvim yalnız `decided` ya da `completed` planda (x-trip-states); taslak planda üyeye durum kapısı 409 döner,
+  // dışarıdakine 404 (aşağıdaki BOLA testi). 200 yolu calendar.int'te.
+  const STATE_GATED: Record<string, string> = { 'GET /v1/trips/{tripId}/calendar.ics': 'invalid-state' };
+  const failures: string[] = [];
+  for (const r of reads) {
+    const want = success(r);
+    const res = await call('GET', fillReal(r, tripId), { client: org });
+    const gated = STATE_GATED[r.key];
+    if (gated !== undefined) {
+      if (res.status !== 409 || res.body.code !== gated) failures.push(`${r.key}: ${res.status} ${res.body.code} (beklenen 409 ${gated})`);
+      continue;
+    }
+    if (res.status !== want.status) failures.push(`${r.key}: ${res.status} (beklenen ${want.status})`);
+    else if (want.mediaType === 'application/json' && want.schema) {
+      const errors = validate(want.schema, res.body);
+      if (errors.length > 0) failures.push(`${r.key}: şema ${errors.join('; ')}`);
+    } else if (!(res.headers.get('content-type') ?? '').startsWith(want.mediaType)) failures.push(`${r.key}: içerik türü`);
+  }
+  // Yazma: alt kaynağa dokunan ve sürüm taşıyan her uçta bayat sürümle 409.
+  const subResourceWrites = list.filter((r) => r.method !== 'GET' && (/\{(?!tripId)[A-Za-z]+\}/.test(r.path) || PROBES[r.key] !== undefined));
+  for (const r of subResourceWrites) {
+    const probe = PROBES[r.key];
+    if (probe === undefined) continue;
+    const path = fillReal(r, tripId).split('?')[0] + (probe.query ?? '');
+    const headers: Record<string, string> = r.op.idempotency === 'none' ? {} : { 'idempotency-key': key() };
+    const res = await call(r.method, path, { client: probe.who === 'org' ? org : member, headers, ...(probe.body ? { body: probe.body } : {}), keepJar: true });
+    if (res.status !== 409 || res.body.code !== probe.code) failures.push(`${r.key}: ${res.status} ${res.body.code} (beklenen 409 ${probe.code})`);
+  }
+  // Sürümsüz alt kaynak yazmaları (davet iptali, oylama seçeneği, oy): sahiplik yukarıda; olumlu akış kendi testlerinde.
+  const unprobed = subResourceWrites.filter((r) => PROBES[r.key] === undefined).map((r) => r.key).sort();
+  assert.deepEqual(unprobed, [
+    'DELETE /v1/trips/{tripId}/invites/{inviteId}',
+    'POST /v1/trips/{tripId}/polls/{pollId}/options',
+    'PUT /v1/trips/{tripId}/polls/{pollId}/votes/me',
+  ]);
+  assert.deepEqual(failures, []);
+  // Yoklamalar hiçbir şey yazmadı: plan aynı sürümde ve erişilebilir.
+  const after = await call('GET', `/v1/trips/${tripId}`, { client: org });
+  assert.deepEqual([after.status, after.body.version], [200, trip?.version]);
+});
+
+/** Saklanabilir yanıt (paylaşılan ara katman, CDN ya da tarayıcı önbelleği): public, s-maxage, sıfırdan büyük max-age ya da ETag. */
+function shareable(res: Res): boolean {
+  const cc = res.headers.get('cache-control') ?? '';
+  return /\bpublic\b|s-maxage/.test(cc) || /max-age=[1-9]/.test(cc) || res.headers.has('etag');
+}
+
+test('AZ-03 önbellek A/B: kimliğe bağlı her okuma no-store; paylaşılabilen yanıt yalnız kimliksiz uçta ve A, B, anonim için aynı', async () => {
+  const anonymous: Client = { jar: new Map() };
+  const reads = routes.filter((r) => r.method === 'GET');
+  const failures: string[] = [];
+  let shared = 0;
+  for (const r of reads) {
+    const path = fill(r, tripId, ids);
+    const a = await call('GET', path, { client: org, keepJar: true });
+    if (!shareable(a)) {
+      // Kimliğe bağlı ya da hata yanıtı: hiçbir katman saklamaz.
+      if (!/no-store/.test(a.headers.get('cache-control') ?? '')) failures.push(`${r.key}: ${a.status} Cache-Control ${a.headers.get('cache-control')}`);
+      continue;
+    }
+    shared += 1;
+    if (r.op.identity !== 'public') {
+      failures.push(`${r.key}: kimliğe bağlı uç saklanabilir yanıt verdi (${a.headers.get('cache-control')})`);
+      continue;
+    }
+    // Paylaşılabilen yanıt istekte kim olduğuna göre değişmez ve çerez yazmaz (önbellek A'nın yanıtını B'ye verebilir).
+    const b = await call('GET', path, { client: outsider, keepJar: true });
+    const n = await call('GET', path, { client: anonymous, keepJar: true });
+    for (const [who, res] of [['A', a], ['B', b], ['anonim', n]] as const) {
+      if (res.headers.getSetCookie().length > 0) failures.push(`${r.key}: ${who} yanıtı çerez yazdı`);
+    }
+    const sig = (x: Res) => JSON.stringify([x.status, x.headers.get('etag'), x.headers.get('cache-control'), x.body]);
+    if (sig(a) !== sig(b) || sig(a) !== sig(n)) failures.push(`${r.key}: A, B ve anonim yanıtları farklı`);
+    // Yanıtta isteyenin kimliği yok.
+    const text = JSON.stringify(a.body);
+    for (const secret of [orgSessionId, ...[...org.jar.values()]]) if (secret && text.includes(secret)) failures.push(`${r.key}: oturum değeri yanıtta`);
+  }
+  assert.deepEqual(failures, []);
+  // Ölçüm boş geçmesin: katalog uçları (bölge, ilçe, tesis listesi ve ayrıntısı, etiket) gerçekten paylaşılabilir döndü.
+  assert.ok(shared >= 5, `paylaşılabilen yanıt ${shared}`);
+});
+
+test('AZ-03 idempotency A/B: aynı anahtar ve aynı gövdeyle organizatör, üye ve misafir birbirinin saklı yanıtını almaz; aynı kişinin tekrarı saklı yanıtı alır', async () => {
+  const k = key();
+  const path = `/v1/trips/${tripId}/checklist-items`;
+  const body = { name: `Fener ${run}`, quantity: 1 };
+  const idOf = (res: Res): string => {
+    const items = res.body.items as Json[] | undefined;
+    return (res.body.id ?? (res.body.item as Json | undefined)?.id ?? items?.[0]?.id) as string;
+  };
+  const a1 = await call('POST', path, { client: org, body, headers: { 'idempotency-key': k }, keepJar: true });
+  const a2 = await call('POST', path, { client: org, body, headers: { 'idempotency-key': k }, keepJar: true });
+  const m = await call('POST', path, { client: member, body, headers: { 'idempotency-key': k }, keepJar: true });
+  const g = await call('POST', path, { client: guest, body, headers: { 'idempotency-key': k }, keepJar: true });
+  assert.deepEqual([a1.status, a2.status, m.status, g.status], [201, 201, 201, 201], JSON.stringify([a1.body, m.body, g.body]));
+  // Aynı kişi: saklı yanıt (aynı kayıt, tekrar işareti). Farklı kişiler: kendi kayıtları.
+  assert.equal(idOf(a2), idOf(a1));
+  assert.equal(a2.headers.get('idempotent-replayed'), 'true');
+  assert.equal(m.headers.get('idempotent-replayed'), null);
+  assert.equal(g.headers.get('idempotent-replayed'), null);
+  assert.equal(new Set([idOf(a1), idOf(m), idOf(g)]).size, 3);
+  const rows = await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM trips.checklist_item WHERE trip_id = $1 AND name = $2', [tripId, body.name]);
+  assert.equal(rows[0]?.n, '3');
+});
+
 test('BOLA: plan dışı kullanıcı plan kapsamlı her uçta 404 (gerçek alt kaynak kimlikleriyle); yan etki yok', async () => {
   const list = routes.filter((r) => r.path.includes('{tripId}') && r.op.identity !== 'public');
   assert.ok(list.length >= 45, `uç sayısı ${list.length}`);
-  // Olumlu kontrol: organizatör aynı okuma uçlarına erişir (404 kuralın kendisinden geliyor, kimlikten değil).
-  // Ödeme bilgisi girilmemiş üyede 404 tasarım gereği (ayrıntı yok); olumlu kontrol dışında.
-  for (const r of list.filter((x) => x.method === 'GET' && !x.path.endsWith('/payout-info'))) {
-    const ok = await call('GET', fill(r, tripId, ids), { client: org });
-    assert.notEqual(ok.status, 404, `${r.key}: organizatör 404 aldı`);
-  }
+  // Olumlu kontrol bir önceki testte: meşru taraf aynı uçlarda beklenen yanıtı alır, kimlikler bu plana ait.
   const before = await snapshot();
   const rows = [];
   for (const r of list) {
-    const res = await call(r.method, fill(r, tripId, ids), { ...withBody(r), client: outsider, headers: { 'idempotency-key': key() } });
+    const res = await call(r.method, fillReal(r, tripId), { ...withBody(r), client: outsider, headers: { 'idempotency-key': key() } });
     rows.push({ route: r.key, status: res.status, code: res.body.code });
   }
   assert.deepEqual(mismatches(rows, 404, 'not-found'), []);
@@ -526,13 +727,12 @@ test('BOLA: plan dışı kullanıcı plan kapsamlı her uçta 404 (gerçek alt k
 
 test('çapraz plan IDOR: kendi planının yolundan başka planın alt kaynağı 404; yan etki yok', async () => {
   // Saldırgan kendi planında organizatör: rol ve durum kapıları geçer, yalnız kaynağın plana bağlılığı sınanır.
-  const list = routes.filter((r) => r.path.includes('{tripId}') && /\{(?!tripId)[A-Za-z]+\}/.test(r.path) && r.op.identity !== 'public')
-    .filter((r) => !r.path.includes('{transferId}') && !r.path.includes('{requestId}'));
-  assert.ok(list.length >= 15, `uç sayısı ${list.length}`);
+  const list = routes.filter((r) => r.path.includes('{tripId}') && /\{(?!tripId)[A-Za-z]+\}/.test(r.path) && r.op.identity !== 'public');
+  assert.ok(list.length >= 20, `uç sayısı ${list.length}`);
   const before = await snapshot();
   const rows = [];
   for (const r of list) {
-    const res = await call(r.method, fill(r, outsiderTripId, ids), { ...withBody(r), client: outsider, headers: { 'idempotency-key': key() } });
+    const res = await call(r.method, fillReal(r, outsiderTripId), { ...withBody(r), client: outsider, headers: { 'idempotency-key': key() } });
     rows.push({ route: r.key, status: res.status, code: res.body.code });
   }
   assert.deepEqual(mismatches(rows, 404, 'not-found'), []);
@@ -669,6 +869,240 @@ test('çıkış yapılan oturum hiçbir okuma ucunda geçmez (401)', async () =>
   assert.deepEqual(mismatches(rows, 401, 'unauthenticated'), []);
   // Olumlu kontrol: aynı kullanıcının diğer oturumu etkilenmez (çıkış yalnız o oturumu kapatır).
   assert.equal((await call('GET', '/v1/me', { client: org })).status, 200);
+});
+
+test('API-02 rol × alan yazma matrisi: her rol yalnız izinli alanı yazar; reddedilen yazma hiçbir satırı değiştirmez; sunucu alanları 422', async () => {
+  // Ayrı plan P: organizatör, ortak organizatör, üye (Deniz), ikinci üye ve misafir. Plan T'nin durumu değişmez.
+  const co = await newUser('ortak', 'Ayla');
+  const m2 = await newUser('uye2', 'Selin');
+  const g2: Client = { jar: new Map() };
+  const p = await call('POST', '/v1/trips', { client: org, body: { title: 'Kaz Dağları' }, headers: { 'idempotency-key': key() } });
+  assert.equal(p.status, 201, JSON.stringify(p.body));
+  const P = p.body.id as string;
+  const inv = await call('POST', `/v1/trips/${P}/invites`, { client: org, body: { maxUses: 10 }, headers: { 'idempotency-key': key() } });
+  const token = inv.body.token as string;
+  secrets.add(token);
+  const joinAs = async (client: Client, body: Json): Promise<string> => {
+    const r = await call('POST', `/v1/invites/${token}/join`, { client, body: { privacyNoticeVersion: notice, ...body }, headers: { 'idempotency-key': key() } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body.memberId as string;
+  };
+  const coId = await joinAs(co.client, {});
+  const memId = await joinAs(member, {});
+  const m2Id = await joinAs(m2.client, {});
+  const guestId = await joinAs(g2, { displayName: 'Mert' });
+  const [own] = await asOwner<{ id: string }>("SELECT id FROM trips.trip_member WHERE trip_id = $1 AND role = 'organizer'", [P]);
+  const orgId = own?.id as string;
+  const promote = await call('PATCH', `/v1/trips/${P}/members/${coId}`, { client: org, body: { role: 'co_organizer', version: 1 } });
+  assert.equal(promote.status, 200, JSON.stringify(promote.body));
+  const exp = await call('POST', `/v1/trips/${P}/expenses`, {
+    client: member,
+    headers: { 'idempotency-key': key() },
+    body: {
+      payerMemberId: memId,
+      amountKurus: 50000,
+      currency: 'TRY',
+      description: 'Odun',
+      category: 'accommodation',
+      spentOn: new Date().toISOString().slice(0, 10),
+      splitType: 'equal',
+      shares: [{ memberId: memId }, { memberId: m2Id }],
+    },
+  });
+  assert.equal(exp.status, 201, JSON.stringify(exp.body));
+  const expenseId = exp.body.id as string;
+  const item = await call('POST', `/v1/trips/${P}/checklist-items`, { client: org, body: { name: 'Ocak', quantity: 1 } });
+  const itemId = ((item.body.items as Json[] | undefined)?.[0]?.id ?? item.body.id) as string;
+
+  // P'nin yazılabilir bütün satırları ve organizatörün hesabı: her istekten önce ve sonra karşılaştırılır.
+  const state = async (): Promise<string> =>
+    JSON.stringify([
+      await asOwner('SELECT title, description, status, version, booking_owner_member_id FROM trips.trip WHERE id = $1', [P]),
+      await asOwner('SELECT id, role, display_name, user_id, version FROM trips.trip_member WHERE trip_id = $1 ORDER BY id', [P]),
+      await asOwner('SELECT description, amount_kurus, payer_member_id, created_by_member_id, version FROM ledger.expense WHERE id = $1', [expenseId]),
+      await asOwner('SELECT name, trip_id, version FROM trips.checklist_item WHERE id = $1', [itemId]),
+      await asOwner('SELECT display_name, email_normalized FROM identity.app_user WHERE id = (SELECT user_id FROM trips.trip_member WHERE id = $1)', [orgId]),
+    ]);
+  const version = async (table: string, id: string): Promise<number> => {
+    // sast-ignore: ts-query-template — tablo adı aşağıdaki sabit listeden; kimlik parametreyle (yalnız test).
+    const [r] = await asOwner<{ version: number }>(`SELECT version FROM ${table} WHERE id = $1`, [id]);
+    return r?.version as number;
+  };
+  const actors: Record<string, Client> = { org, co: co.client, mem: member, m2: m2.client, guest: g2 };
+  const members: Record<string, string> = { org: orgId, co: coId, mem: memId, m2: m2Id, guest: guestId };
+  type Cell = { label: string; who: string; method: string; path: string; body: (v: number) => Json; table?: string; id?: string };
+  const memberCell = (who: string, target: string, field: Json): Cell => ({
+    label: `${who} → ${target} ${Object.keys(field).join(',')}`,
+    who,
+    method: 'PATCH',
+    path: `/v1/trips/${P}/members/${members[target]}`,
+    body: (v) => ({ ...field, version: v }),
+    table: 'trips.trip_member',
+    id: members[target],
+  });
+  const expenseCell = (who: string, field: Json): Cell => ({
+    label: `${who} → harcama ${Object.keys(field).join(',')}`,
+    who,
+    method: 'PATCH',
+    path: `/v1/trips/${P}/expenses/${expenseId}`,
+    body: (v) => ({ ...field, version: v }),
+    table: 'ledger.expense',
+    id: expenseId,
+  });
+  const tripCell = (who: string, field: Json): Cell => ({
+    label: `${who} → plan ${Object.keys(field).join(',')}`,
+    who,
+    method: 'PATCH',
+    path: `/v1/trips/${P}`,
+    body: (v) => ({ ...field, version: v }),
+    table: 'trips.trip',
+    id: P,
+  });
+  const cells: [Cell, number, string | null][] = [
+    // Rol: yalnız organizatör; misafire ve kendine rol yok; kendini yükseltme yok.
+    [memberCell('org', 'm2', { role: 'co_organizer' }), 200, null],
+    [memberCell('org', 'm2', { role: 'member' }), 200, null],
+    [memberCell('co', 'm2', { role: 'co_organizer' }), 403, 'forbidden'],
+    [memberCell('mem', 'm2', { role: 'co_organizer' }), 403, 'forbidden'],
+    [memberCell('mem', 'mem', { role: 'co_organizer' }), 403, 'forbidden'],
+    [memberCell('co', 'co', { role: 'organizer' }), 403, 'forbidden'],
+    [memberCell('guest', 'guest', { role: 'member' }), 403, 'forbidden'],
+    [memberCell('org', 'guest', { role: 'member' }), 422, 'validation-failed'],
+    [memberCell('org', 'org', { role: 'member' }), 422, 'validation-failed'],
+    // Ad: yalnız kişinin kendisi (organizatör de başkasınınkini değiştiremez).
+    [memberCell('mem', 'mem', { displayName: 'Deniz K.' }), 200, null],
+    [memberCell('guest', 'guest', { displayName: 'Mert B.' }), 200, null],
+    [memberCell('co', 'co', { displayName: 'Ayla T.' }), 200, null],
+    [memberCell('org', 'mem', { displayName: 'Takma' }), 403, 'forbidden'],
+    [memberCell('co', 'mem', { displayName: 'Takma' }), 403, 'forbidden'],
+    [memberCell('m2', 'mem', { displayName: 'Takma' }), 403, 'forbidden'],
+    [memberCell('guest', 'mem', { displayName: 'Takma' }), 403, 'forbidden'],
+    // Harcama: oluşturan üye ya da organizatör / ortak organizatör; paydaş olmak yetmez.
+    [expenseCell('mem', { description: 'Odun ve kömür' }), 200, null],
+    [expenseCell('org', { description: 'Odun (fiş)' }), 200, null],
+    [expenseCell('co', { description: 'Odun (düzeltme)' }), 200, null],
+    [expenseCell('m2', { description: 'Benim değil' }), 403, 'forbidden'],
+    [expenseCell('guest', { description: 'Benim değil' }), 403, 'forbidden'],
+    [expenseCell('m2', { amountKurus: 1 }), 403, 'forbidden'],
+    // Plan alanları: organizatör ve ortak organizatör.
+    [tripCell('org', { title: 'Kaz Dağları kampı' }), 200, null],
+    [tripCell('co', { description: 'Hafta sonu' }), 200, null],
+    [tripCell('mem', { title: 'Benim planım' }), 403, 'forbidden'],
+    [tripCell('guest', { title: 'Benim planım' }), 403, 'forbidden'],
+    [tripCell('mem', { bookingOwnerMemberId: memId }), 403, 'forbidden'],
+    // Sunucunun yönettiği alanlar hiçbir rolde yazılamaz (şemada yok): en yetkili rolle bile 422.
+    [tripCell('org', { status: 'cancelled' }), 422, 'validation-failed'],
+    [tripCell('org', { createdByUserId: m2.id }), 422, 'validation-failed'],
+    [memberCell('org', 'mem', { userId: m2.id }), 422, 'validation-failed'],
+    [memberCell('mem', 'mem', { rsvp: 'going', role: 'member' }), 422, 'validation-failed'],
+    [expenseCell('org', { createdByMemberId: orgId }), 422, 'validation-failed'],
+    [expenseCell('mem', { tripId }), 422, 'validation-failed'],
+    [
+      { label: 'org → liste öğesi tripId', who: 'org', method: 'PATCH', path: `/v1/trips/${P}/checklist-items/${itemId}`, body: (v) => ({ tripId, version: v }), table: 'trips.checklist_item', id: itemId },
+      422,
+      'validation-failed',
+    ],
+  ];
+  // Hesap güncelleme (`PATCH /v1/me`) spec'te var ama bekleyen uç (contract/pending-client-operations.json). Uygulanınca
+  // bu kilit düşer ve matrise iki hücre eklenir: yalnız `displayName` 200, sunucu alanı (ör. `email`) 422.
+  assert.ok(!routes.some((r) => r.key === 'PATCH /v1/me'), 'PATCH /v1/me uygulandı: API-02 matrisine ekle');
+  const got: string[] = [];
+  const want: string[] = [];
+  for (const [cell, status, code] of cells) {
+    const v = cell.table && cell.id ? await version(cell.table, cell.id) : 0;
+    const before = await state();
+    const res = await call(cell.method, cell.path, { client: actors[cell.who] as Client, body: cell.body(v), keepJar: true });
+    const changed = (await state()) !== before;
+    got.push(`${cell.label}: ${res.status} ${status === 200 ? '' : res.body.code} ${changed ? 'değişti' : 'aynı'}`);
+    want.push(`${cell.label}: ${status} ${code ?? ''} ${status === 200 ? 'değişti' : 'aynı'}`);
+  }
+  assert.deepEqual(got, want);
+});
+
+test('SES-02 yetki değişimi: düşürülen plan rolü aynı oturumda hemen geçersiz; devirde eski organizatör yetkisini, çıkarılan üye erişimini, çıkarılan misafir oturumunu kaybeder', async () => {
+  // Plan rolü oturuma yazılmaz; her istekte veritabanından okunur. Bu yüzden rol değişiminde oturum aynı kalır ve
+  // ölçülen şey eski oturumun yeni (daha düşük) yetkiyle çalışmasıdır. Giriş yollarındaki oturum yenilemesi
+  // identity.int (kod), guest-upgrade.int (misafir yükseltme) ve mobile-sessions.int (mobil aile) testlerinde.
+  const a = await newUser('ses-a', 'Ayla');
+  const b = await newUser('ses-b', 'Selin');
+  const g3: Client = { jar: new Map() };
+  const r = await call('POST', '/v1/trips', { client: org, body: { title: 'Ilgaz yürüyüşü' }, headers: { 'idempotency-key': key() } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const R = r.body.id as string;
+  const inv = await call('POST', `/v1/trips/${R}/invites`, { client: org, body: { maxUses: 10 }, headers: { 'idempotency-key': key() } });
+  const token = inv.body.token as string;
+  secrets.add(token);
+  const joinAs = async (client: Client, body: Json): Promise<string> => {
+    const j = await call('POST', `/v1/invites/${token}/join`, { client, body: { privacyNoticeVersion: notice, ...body }, headers: { 'idempotency-key': key() } });
+    assert.equal(j.status, 201, JSON.stringify(j.body));
+    return j.body.memberId as string;
+  };
+  const aId = await joinAs(a.client, {});
+  const bId = await joinAs(b.client, {});
+  const gId = await joinAs(g3, { displayName: 'Mert' });
+  const [own] = await asOwner<{ id: string }>("SELECT id FROM trips.trip_member WHERE trip_id = $1 AND role = 'organizer'", [R]);
+  const orgId = own?.id as string;
+  const version = async (id: string): Promise<number> =>
+    (await asOwner<{ version: number }>('SELECT version FROM trips.trip_member WHERE id = $1', [id]))[0]?.version as number;
+  const tripVersion = async (): Promise<number> => (await asOwner<{ version: number }>('SELECT version FROM trips.trip WHERE id = $1', [R]))[0]?.version as number;
+  const setRole = (client: Client, id: string, role: string, v: number) =>
+    call('PATCH', `/v1/trips/${R}/members/${id}`, { client, body: { role, version: v }, keepJar: true });
+  const invites = async (): Promise<number> => Number((await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip_invite WHERE trip_id = $1', [R]))[0]?.n);
+  const aSession = sessionIds.get(a.client);
+  const rows: string[] = [];
+  const row = (label: string, res: Res): void => {
+    rows.push(`${label}: ${res.status} ${res.status < 300 ? '' : res.body.code}`);
+  };
+
+  // 1) Yükseltme: üye → ortak organizatör; aynı oturum yeni yetkiyle çalışır.
+  assert.equal((await setRole(org, aId, 'co_organizer', await version(aId))).status, 200);
+  row('A ortak organizatör: davet', await call('POST', `/v1/trips/${R}/invites`, { client: a.client, body: { maxUses: 2 }, headers: { 'idempotency-key': key() }, keepJar: true }));
+  row('A ortak organizatör: davet listesi', await call('GET', `/v1/trips/${R}/invites`, { client: a.client, keepJar: true }));
+  // 2) Düşürme: ortak organizatör → üye; aynı oturumla yönetici uçları hemen 403, hiçbir şey yazılmaz.
+  assert.equal((await setRole(org, aId, 'member', await version(aId))).status, 200);
+  const invitesBefore = await invites();
+  const titleBefore = await tripVersion();
+  row('A üye: davet', await call('POST', `/v1/trips/${R}/invites`, { client: a.client, body: { maxUses: 2 }, headers: { 'idempotency-key': key() }, keepJar: true }));
+  row('A üye: davet listesi', await call('GET', `/v1/trips/${R}/invites`, { client: a.client, keepJar: true }));
+  row('A üye: plan adı', await call('PATCH', `/v1/trips/${R}`, { client: a.client, body: { title: 'Benim planım', version: titleBefore }, keepJar: true }));
+  assert.equal(await invites(), invitesBefore);
+  assert.equal(await tripVersion(), titleBefore);
+  // 3) Sahiplik devri: organizatör → A. Eski organizatör aynı oturumda rol yönetemez; A aynı oturumda yönetir.
+  assert.equal((await setRole(org, aId, 'organizer', await version(aId))).status, 200);
+  const [orgRole] = await asOwner<{ role: string }>('SELECT role FROM trips.trip_member WHERE id = $1', [orgId]);
+  assert.equal(orgRole?.role, 'co_organizer');
+  row('eski organizatör: rol verme', await setRole(org, bId, 'co_organizer', await version(bId)));
+  row('yeni organizatör A: rol verme', await setRole(a.client, bId, 'co_organizer', await version(bId)));
+  // 4) Çıkarma: B (kayıtlı) aynı oturumla planı hemen göremez; misafir oturumu kapanır.
+  row('A: B\'yi çıkarma', await call('DELETE', `/v1/trips/${R}/members/${bId}?version=${await version(bId)}`, { client: a.client, keepJar: true }));
+  row('çıkarılan B: plan', await call('GET', `/v1/trips/${R}`, { client: b.client, keepJar: true }));
+  row('çıkarılan B: liste öğesi ekleme', await call('POST', `/v1/trips/${R}/checklist-items`, { client: b.client, body: { name: 'Su', quantity: 1 }, keepJar: true }));
+  const list = await call('GET', '/v1/trips', { client: b.client, keepJar: true });
+  assert.ok(!JSON.stringify(list.body).includes(R), 'çıkarılan üyenin listesinde plan var');
+  row('A: misafiri çıkarma', await call('DELETE', `/v1/trips/${R}/members/${gId}?version=${await version(gId)}`, { client: a.client, keepJar: true }));
+  row('çıkarılan misafir: plan', await call('GET', `/v1/trips/${R}`, { client: g3, keepJar: true }));
+  assert.deepEqual(rows, [
+    'A ortak organizatör: davet: 201 ',
+    'A ortak organizatör: davet listesi: 200 ',
+    'A üye: davet: 403 forbidden',
+    'A üye: davet listesi: 403 forbidden',
+    'A üye: plan adı: 403 forbidden',
+    'eski organizatör: rol verme: 403 forbidden',
+    'yeni organizatör A: rol verme: 200 ',
+    "A: B'yi çıkarma: 204 ",
+    'çıkarılan B: plan: 404 not-found',
+    'çıkarılan B: liste öğesi ekleme: 404 not-found',
+    'A: misafiri çıkarma: 204 ',
+    'çıkarılan misafir: plan: 401 unauthenticated',
+  ]);
+  // Rol değişimleri A'nın oturumunu değiştirmedi (yetki oturumda taşınmıyor), misafir oturumu iptal edildi.
+  const [aRow] = await asOwner<{ revoked_at: Date | null }>('SELECT revoked_at FROM identity.session WHERE id = $1', [aSession]);
+  assert.equal(aRow?.revoked_at, null);
+  const [gRow] = await asOwner<{ revoke_reason: string | null }>(
+    "SELECT revoke_reason FROM identity.session WHERE kind = 'guest' AND guest_member_id = $1",
+    [gId],
+  );
+  assert.equal(gRow?.revoke_reason, 'member_removed');
 });
 
 test('matris boyunca loglara hiçbir token, CSRF değeri ya da e-posta yazılmadı', () => {

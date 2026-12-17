@@ -273,6 +273,67 @@ test('sınırlar (RES-01): yeniden işaretleme en çok 20; plan başına 500 ipt
   assert.deepEqual([full.status, full.body.code, full.body.limit], [409, 'resource-limit-reached', 'transfers']);
 });
 
+/** Transferin son hâli ve ona ait durum olayları (yan etki: tek onay, tek olay). */
+async function transferState(id: string): Promise<{ status: string; version: number; confirmedBy: string | null; events: string[] }> {
+  const [row] = await asOwner<{ status: string; version: number; confirmed_by_member_id: string | null }>(
+    'SELECT status, version, confirmed_by_member_id FROM ledger.transfer WHERE id = $1',
+    [id],
+  );
+  const ev = await asOwner<{ event_type: string }>(
+    "SELECT event_type FROM platform.outbox WHERE event_type IN ('transfer.confirmed', 'transfer.disputed', 'transfer.cancelled') AND payload->>'transferId' = $1 ORDER BY id",
+    [id],
+  );
+  if (!row) throw new Error('transfer yok');
+  return { status: row.status, version: row.version, confirmedBy: row.confirmed_by_member_id, events: ev.map((e) => e.event_type) };
+}
+
+test('BUS-02 eşzamanlı onay: aynı transfere aynı anda beş "Aldım" (ayrı anahtarlar) tek onay, tek olay, borç durumu bir kez düşer', async () => {
+  const p = await withDebt('race-confirm');
+  const tripId = p.trip.id;
+  const sent = ok(await mark(p.deniz, tripId, { toMemberId: p.orgId, amountKurus: 300 }), 201);
+  const replies = await Promise.all(Array.from({ length: 5 }, () => act(p.org, tripId, sent.id, 'confirm', { version: 1 })));
+  assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409, 409, 409, 409], JSON.stringify(replies.map((r) => r.body.code)));
+  for (const r of replies.filter((x) => x.status === 409)) assert.ok(['invalid-state', 'version-conflict'].includes(r.body.code), r.body.code);
+  const winner = replies.find((r) => r.status === 200);
+  assert.equal(winner?.body.version, 2);
+  assert.deepEqual(await transferState(sent.id), { status: 'confirmed', version: 2, confirmedBy: p.orgId, events: ['transfer.confirmed'] });
+  const s = await settled(p.guest, tripId);
+  assert.deepEqual([netOf(s, p.denizId)?.netKurus, netOf(s, p.denizId)?.sentKurus, netOf(s, p.orgId)?.receivedKurus], [0, 300, 300]);
+});
+
+test('BUS-02 eşzamanlı çelişen işlemler: "Aldım" ile "Almadım", "Aldım" ile geri alma aynı anda; biri kazanır, son durum ve olay kazananınki', async () => {
+  const p = await withDebt('race-mixed');
+  const tripId = p.trip.id;
+  const cases = [
+    { first: [p.org, 'confirm'], second: [p.org, 'dispute'], from: p.deniz },
+    { first: [p.org, 'confirm'], second: [p.deniz, 'cancel'], from: p.deniz },
+    { first: [p.org, 'confirm'], second: [p.guest, 'cancel'], from: p.guest },
+  ] as const;
+  const outcome = { confirmed: 'transfer.confirmed', disputed: 'transfer.disputed', cancelled: 'transfer.cancelled' } as const;
+  for (const c of cases) {
+    const sent = ok(await mark(c.from, tripId, { toMemberId: p.orgId, amountKurus: 100 }), 201);
+    const [a, b] = await Promise.all([
+      act(c.first[0], tripId, sent.id, c.first[1], { version: 1 }),
+      act(c.second[0], tripId, sent.id, c.second[1], { version: 1 }),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 409], `${c.first[1]}/${c.second[1]}: ${a.body.code} ${b.body.code}`);
+    const won = (a.status === 200 ? a : b).body;
+    const state = await transferState(sent.id);
+    assert.deepEqual([state.status, state.version], [won.status, 2]);
+    assert.deepEqual(state.events, [outcome[won.status as keyof typeof outcome]], 'tek durum olayı');
+    assert.equal(state.confirmedBy, won.status === 'confirmed' ? p.orgId : null);
+  }
+  // Borç durumu yalnız onaylananları sayar: Σ net = 0 ve her borçlunun gönderdiği onaylı tutarların toplamı.
+  const s = await settled(p.org, tripId);
+  const [sum] = await asOwner<{ deniz: string; guest: string }>(
+    `SELECT COALESCE(SUM(amount_kurus) FILTER (WHERE from_member_id = $2), 0)::text AS deniz,
+            COALESCE(SUM(amount_kurus) FILTER (WHERE from_member_id = $3), 0)::text AS guest
+       FROM ledger.transfer WHERE trip_id = $1 AND status = 'confirmed' AND voided_at IS NULL`,
+    [tripId, p.denizId, p.guestId],
+  );
+  assert.deepEqual([netOf(s, p.denizId)?.sentKurus, netOf(s, p.guestId)?.sentKurus], [Number(sum?.deniz), Number(sum?.guest)]);
+});
+
 before(async () => {
   await migrateTestDb();
   await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
