@@ -31,9 +31,23 @@ export class AiServiceUnavailable extends Error {
   constructor(
     readonly reason: 'unavailable' | 'timeout',
     readonly status?: number,
+    /** ai'ın 502 `llm_failed` gerekçesi (schema, refusal, max_tokens, provider_error, tool_limit, timeout); sabit kümeden. */
+    readonly llmReason?: string,
   ) {
     super(reason);
     this.name = 'AiServiceUnavailable';
+  }
+}
+
+const LLM_REASON = /^[a-z_]{1,20}$/;
+
+/** 502 gövdesinden yalnız sabit biçimli gerekçe kodu alınır; başka hiçbir alan okunmaz ya da loglanmaz. */
+function llmFailure(raw: string): string | undefined {
+  try {
+    const body = JSON.parse(raw) as { code?: unknown; reason?: unknown };
+    return body.code === 'llm_failed' && typeof body.reason === 'string' && LLM_REASON.test(body.reason) ? body.reason : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -90,6 +104,14 @@ export class AiServiceClient {
     };
   }
 
+  /**
+   * Doğal dil ayrıştırma (`ai:parse`, AI-01). Rezervasyon zorunlu. Yanıt burada biçim olarak denetlenmez; çağıran
+   * `readParseEnvelope` ile bütününü doğrular. `now` "bu hafta sonu" ve tarihlerin hesaplandığı andır.
+   */
+  parse(text: string, now: Date, reservation: BudgetReservation): Promise<unknown> {
+    return this.post('/internal/v1/parse', 'ai:parse', { text, now: now.toISOString() }, reservation);
+  }
+
   private async post(path: string, scope: AiScope, payload: unknown, reservation?: BudgetReservation): Promise<unknown> {
     const target = this.config.aiService;
     if (target === null) throw new AiServiceUnavailable('unavailable');
@@ -110,7 +132,10 @@ export class AiServiceClient {
     }
     try {
       const raw = await res.text();
-      if (!res.ok) throw new AiServiceUnavailable('unavailable', res.status);
+      if (!res.ok) {
+        const llmReason = res.status === 502 ? llmFailure(raw) : undefined;
+        throw new AiServiceUnavailable(llmReason === 'timeout' ? 'timeout' : 'unavailable', res.status, llmReason);
+      }
       if (Buffer.byteLength(raw) > MAX_RESPONSE_BYTES) throw new AiServiceUnavailable('unavailable', res.status);
       return JSON.parse(raw) as unknown;
     } catch (err) {

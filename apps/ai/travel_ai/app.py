@@ -2,7 +2,8 @@
 
 - Belge rotaları (`/docs`, `/redoc`, `/openapi.json`) hiçbir profilde kayıtlı değil (İL-12).
 - Her iç uç servis JWT'si ister; kapsam uca göre. LLM uçları (`parse`, `narrate`, `summarize`) rezervasyonsuz
-  isteği reddeder; LLM bağlantısı AI-01/AI-02'de gelir, o zamana kadar kimlik geçen istek 503 alır.
+  isteği reddeder. `parse` (AI-01) model sağlayıcısı yapılandırılmışsa çalışır, değilse 503 `llm_not_configured`;
+  `narrate` ve `summarize` AI-02 ve AI-04'e kadar 503.
 - Gövde en çok 16 KB ve yalnız `application/json`. Doğrulama hatası girdiyi yansıtmaz; yalnız alan ve kod döner.
 - Hata yanıtı `application/problem+json`, iç ayrıntı yok. Hiçbir log satırı istek metnini taşımaz.
 """
@@ -14,7 +15,9 @@ import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
@@ -24,7 +27,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import Settings
 from .events import emit
+from .llm import LlmPort, ScriptedLlm, UnconfiguredLlm
 from .masking import MAX_TEXT_LENGTH, Masker
+from .parse.pipeline import PROMPT_VERSION, ParseService
 from .reference import ReferenceStore, Snapshot
 from .service_auth import AuthError, ServiceCaller, ServiceTokenVerifier
 
@@ -95,6 +100,22 @@ class MaskRequest(BaseModel):
     text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT_LENGTH)]
 
 
+class ParseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT_LENGTH)]
+    # api'nin saati (RFC 3339, saat dilimli). "Bu hafta sonu" ve tarih aralığı buna göre; test edilebilirlik için.
+    now: Annotated[str, StringConstraints(min_length=20, max_length=40)]
+
+
+TZ = ZoneInfo("Europe/Istanbul")
+
+
+def build_llm(settings: Settings) -> LlmPort:
+    if settings.llm_provider == "scripted" and settings.llm_script_file is not None:
+        return ScriptedLlm.from_file(settings.llm_script_file)
+    return UnconfiguredLlm()
+
+
 class MaskResponse(BaseModel):
     masked: str | None
     blocked: bool
@@ -109,8 +130,11 @@ def create_app(
     *,
     clock: Callable[[], float] = time.time,
     store: ReferenceStore | None = None,
+    llm: LlmPort | None = None,
 ) -> FastAPI:
     store = store or ReferenceStore(settings.reference_dir, settings.reference_public_key)
+    llm = llm or build_llm(settings)
+    parser = ParseService(llm)
     verifier = ServiceTokenVerifier(settings.issuer_keys, clock=clock)
     maskers: dict[str, Masker] = {}
 
@@ -223,7 +247,48 @@ def create_app(
     def llm_not_configured() -> None:
         raise Problem(503, "llm_not_configured", "Model bağlantısı yok")
 
-    for path, scope in (("parse", "ai:parse"), ("narrate", "ai:narrate"), ("summarize", "ai:summarize")):
+    @app.post("/internal/v1/parse", dependencies=[Depends(caller("ai:parse"))])
+    def parse(body: ParseRequest) -> JSONResponse:
+        if not llm.configured:
+            llm_not_configured()
+        try:
+            now = datetime.fromisoformat(body.now)
+        except ValueError:
+            now = None
+        if now is None or now.tzinfo is None:
+            return JSONResponse(
+                {"status": 422, "code": "validation_failed", "title": "İstek doğrulanamadı", "errors": [{"pointer": "/now", "code": "format"}]},
+                status_code=422,
+                media_type="application/problem+json",
+            )
+        snap = snapshot()
+        outcome = parser.run(body.text, snap, masker_for(snap), now.astimezone(TZ).date())
+        meta = {
+            "promptVersion": PROMPT_VERSION,
+            "snapshotVersion": snap.version,
+            "tagVocabularyVersion": snap.tagVocabularyVersion,
+            "model": llm.model_ref,
+            "usage": outcome.usage.view(),
+        }
+        if outcome.status == "failed":
+            return JSONResponse(
+                {"status": 502, "code": "llm_failed", "title": "Model yanıtı kullanılamadı", "reason": outcome.failure, **meta},
+                status_code=502,
+                media_type="application/problem+json",
+            )
+        sanitized = outcome.sanitized
+        return JSONResponse(
+            {
+                "status": outcome.status,
+                "result": sanitized.result.model_dump() if sanitized else None,
+                "dropped": sanitized.dropped if sanitized else [],
+                "inferred": sanitized.inferred if sanitized else [],
+                "sensitiveOmitted": outcome.sensitive_omitted,
+                **meta,
+            }
+        )
+
+    for path, scope in (("narrate", "ai:narrate"), ("summarize", "ai:summarize")):
         app.add_api_route(
             f"/internal/v1/{path}",
             llm_not_configured,

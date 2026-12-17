@@ -14,9 +14,9 @@ export class AssistantController {
   @Post('parse')
   @HttpCode(200)
   @AllowedQuery()
-  parse(@Res({ passthrough: true }) res: Response): Promise<Schemas['ParseResult']> {
+  parse(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['ParseResult']> {
     res.setHeader('Cache-Control', 'private, no-store');
-    return this.assistant.parse();
+    return this.assistant.parse(req.principal, req.body as Schemas['ParseInput']);
   }
 
   @Post('narrate')

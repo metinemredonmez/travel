@@ -5,6 +5,9 @@ Eksik ya da güvensiz ayarla süreç başlamaz. Anahtarlar yalnız açık anahta
 - Referans paketi: worker'ın Ed25519 imza anahtarının açık yarısı. Servis JWT anahtarlarından farklı olmalı.
 - `file` aktarımı (paket bir dizinden okunur) yalnız local/ci; nesne deposu seçilene kadar diğer profillerde `none`
   ve servis hazır olmaz (/readyz 503).
+- Model sağlayıcısı (`AI_LLM_PROVIDER`): varsayılan `none` (LLM uçları 503). `scripted` yalnız local/ci: yanıtlar
+  `AI_LLM_SCRIPT_FILE` senaryosundan okunur, ağa çıkılmaz. Gerçek sağlayıcı seçim kapısından (AI-E) ve KVKK aktarım
+  kararından (PRD S-03) sonra eklenir.
 """
 
 from __future__ import annotations
@@ -36,6 +39,8 @@ class Settings:
     reference_dir: Path | None
     reference_refresh_seconds: int = REFRESH_SECONDS
     max_body_bytes: int = 16_384
+    llm_provider: str = "none"
+    llm_script_file: Path | None = None
 
 
 def _public_key(raw: str, name: str) -> Ed25519PublicKey:
@@ -90,6 +95,18 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     if profile in DEV_PROFILES and env.get("AI_REFERENCE_REFRESH_SECONDS"):
         refresh = _int(env["AI_REFERENCE_REFRESH_SECONDS"], "AI_REFERENCE_REFRESH_SECONDS", 1, 3600)
 
+    llm_provider = env.get("AI_LLM_PROVIDER", "none")
+    llm_script_file: Path | None = None
+    if llm_provider == "scripted":
+        if profile not in DEV_PROFILES:
+            raise ConfigError("AI_LLM_PROVIDER=scripted yalnız local ve ci profilinde")
+        raw_script = env.get("AI_LLM_SCRIPT_FILE", "")
+        if not raw_script or not Path(raw_script).is_absolute():
+            raise ConfigError("AI_LLM_SCRIPT_FILE mutlak bir yol olmalı")
+        llm_script_file = Path(raw_script)
+    elif llm_provider != "none":
+        raise ConfigError("AI_LLM_PROVIDER none ya da scripted olmalı")
+
     host = env.get("AI_HOST", "127.0.0.1")
     port = _int(env.get("AI_PORT", "8000"), "AI_PORT", 1, 65535)
     return Settings(
@@ -100,6 +117,8 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         reference_public_key=ref_key,
         reference_dir=reference_dir,
         reference_refresh_seconds=refresh,
+        llm_provider=llm_provider,
+        llm_script_file=llm_script_file,
     )
 
 

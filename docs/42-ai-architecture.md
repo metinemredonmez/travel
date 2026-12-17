@@ -214,7 +214,7 @@ Reddedilen seçenek: `ai` için salt okunur bir veritabanı rolü. Kolay görün
 - worker'ın yeni okuma yetkisi yalnız pakete giren sütunlar: `catalog.v_published_tag(code, tag_group, label_tr, vocabulary_version)` ve `catalog.v_published_region(id, slug, name)` (`packages/db/grants.sql`; DAT-04). Koordinat ve sınır poligonu okunmaz.
 - Maskeleme (`POST /internal/v1/mask`, `ai:mask`; §8 tablosu): NFC ve görünmez karakter temizliği; e-posta, URL, @hesap; sağlaması tutan IBAN (mod-97), kart (Luhn), TCKN; Türk ve uluslararası telefon, plaka, adres; sağlık ve özel nitelikli terimler (`sensitiveOmitted`); adlar (`[AD1]`, `[AD2]` …). Belirsiz adlar (Deniz, Irmak, Kartal …) ve yer adları yalnız güçlü bağlamda maskelenir. Maskelemeden sonra 7+ ardışık rakam kalırsa metin engellenir (`blocked`, LLM'e gitmez). Metin hiçbir log satırına yazılmaz; doğrulama hatası girdiyi yansıtmaz (LOG-02).
 - `api` tarafı: `AiServiceClient` portu (`apps/api/src/modules/assistant/ai-client.ts`) her istek için yeni servis JWT'si imzalar; 4 sn süre sınırı, yönlendirme izlenmez, yanıt en çok 64 KB. Her hata `AiServiceUnavailable` olur; çağıran 503 `ai-unavailable` döner (ARC-05).
-- `parse`, `narrate`, `summarize` iç uçları kimlik ve kapsamı denetler, sonra 503 `llm_not_configured` döner; LLM bağlantısı AI-01, AI-02 ve AI-04'te.
+- `parse`, `narrate`, `summarize` iç uçları kimlik ve kapsamı denetler, sonra 503 `llm_not_configured` döner; LLM bağlantısı AI-01, AI-02 ve AI-04'te. (AI-01 sonrası: `parse` model yapılandırılmışsa çalışır; §5 uygulama notu.)
 - Testler: pytest 51 (kimlik, paket, maskeleme, uçlar, yapılandırma); API birim 5; uçtan uca 3 (gerçek PostgreSQL + gerçek `ai` süreci: paket üretimi → doğrulama → servis JWT ile maskeleme; yanlış anahtar, yanlış kimlik ve rezervasyonsuz LLM reddi; eksik ya da ortak anahtarla başlamama).
 
 **Varsayım**
@@ -225,7 +225,7 @@ Reddedilen seçenek: `ai` için salt okunur bir veritabanı rolü. Kolay görün
 
 **Öneri**
 - `worker` imza anahtarı AI-04 (karar özeti) gelince eklenir; o zamana kadar `ai` yalnız `api` kimliğini zorunlu tutar.
-- Paket sürümünün `api`'nin etiket sözlüğü sürümüyle karşılaştırılması (eskiyse yanıtı atma) AI-01'de, ilk LLM yanıtıyla birlikte.
+- Paket sürümünün `api`'nin etiket sözlüğü sürümüyle karşılaştırılması (eskiyse yanıtı atma) AI-01'de, ilk LLM yanıtıyla birlikte. (AI-01'de gerekmedi: api yayında olmayan etiketi atıyor; §5 uygulama notu.)
 
 **Açık soru**
 - Referans paketi için nesne deposu ve imza anahtarının KMS'i (barındırma seçimine bağlı; 41 Varsayım).
@@ -833,6 +833,37 @@ flowchart TD
 - `regionIds` alanı Ek A.4'e eklenecek mi? Eklenmezse "Sapanca'da" gibi istekler `origin` değil filtre olarak kaybolur. Sahip: ürün ve [43-openapi.yaml](43-openapi.yaml) sahibi.
 - Evcil hayvan boyutu için "orta boy" varsayılanı kabul ediliyor mu, yoksa boyut sorusu zorunlu mu?
 - Tatil ön ayarı (`holiday`) UI'da ayrı bir preset olarak mı görünecek? Ek A.4 değişmeden kalırsa yalnız çip etiketi farklı olur.
+
+### Uygulama notu (17.12.2026, AI-01; §4 ve §5)
+
+**Doğrulanmış (kod ve testle)**
+- `ai` ayrıştırma hattı (`apps/ai/travel_ai/parse/`): maskeleme → (engellendiyse model çağrılmaz, 200 `blocked`) → injection sinyali (`ai.injection.suspected`; engellemez, §7) → model ve araç döngüsü → katı şema (bilinmeyen alan, yanlış tür ya da eksik alan bütün yanıtı geçersiz kılar) → kanıt kuralları E1–E7. Kural bozulursa yalnız o alan atılır ve `dropped` listesinde döner.
+- İç uç `POST /internal/v1/parse` (`ai:parse`, rezervasyon zorunlu): gövde `{text ≤ 500, now (saat dilimli)}`; yanıt `{status, result, dropped, inferred, sensitiveOmitted, promptVersion, snapshotVersion, tagVocabularyVersion, model, usage}`. Model yanıtı kullanılamazsa 502 `llm_failed` ve `reason` (`schema`, `refusal`, `max_tokens`, `provider_error`, `tool_limit`, `timeout`) ile kullanım döner; yeniden deneme yok (§14).
+- Sınırlar (§4 ilke 3): en çok 3 model çağrısı, 2 araç turu, turda 4 araç çağrısı, 1.200 çıktı token'ı, 3,5 sn. Araç hakkı bitince model araçsız istenir; yine araç isterse sonuç yok (`tool_limit`). Bilinmeyen araç, şemaya uymayan argüman ve tur sınırını aşan çağrı yürütülmez: modele `{"error":"tool_rejected"}`, olay `ai.tool.rejected`.
+- Araçlar: `resolve_district`, `match_vibe_terms`, `list_regions`, `get_calendar_context`. Yalnız imzalı referans paketinden ve isteğin `now` değerinden okur; kullanıcı kimliği, ağ ve veritabanı erişimi yok. Liste ve sıra sabit. `PROMPT_VERSION` (`parse-1.<özet>`) sistem prompt'u, çıktı şeması ve araç setinin özetinden türer; biri değişirse sürüm değişir.
+- Prompt (§7): statik sistem prompt'u; kullanıcı mesajı `<context>` (takvim, metindeki aday ilçeler, pilot bölgeler, etiketler) ve `<user_query>`. Kullanıcı metnindeki `<` ve `>` tam genişlikli karakterlere çevrilir; kullanıcı etiketi kapatamaz.
+- Türkçe sayı ayrıştırıcısı E3 örneklerinin hepsini karşılar. "Yarım gün", mesafe ("100 km") ve birimsiz sayı süre sayılmaz; aralıkta üst sınır alınır.
+- `api` (§5 deterministik eşleme): ai yanıtı bütünüyle ikinci kez doğrulanır; fazla alan, yanlış tür ya da sınır dışı değer yanıtın tamamını atar (503, istemci forma döner). Eşleme saf fonksiyondur (`apps/api/src/modules/assistant/parse-mapping.ts`); son denetim Radar'ın formla aynı kuralıyla (`normalizeQuery`). Aralık dışı değer kırpılmaz, hata çipi olur.
+- İlçe adı `geo`'dan, bölge ve etiket yayın görünümlerinden okunur. Kayıtlı çıkış noktası yalnız gerektiğinde ("evden", "işten", çıkış belirtilmemiş) ve yalnız kullanıcının kendi kaydından okunur (`ASSISTANT_SAVED_ORIGINS` portu; anonimde okunmaz). Sözlükten kalkmış etiket ve yayında olmayan bölge atılır.
+- Arama otomatik başlamaz (AC2): uçtan uca testte `radar_search` satırı oluşmaz. Metin ve model çıktısı hiçbir log satırında yok (LOG-02); olaylar yalnız kod ve sayı taşır. `ai_parse_used` olayı yalnız 200 yanıtında sayılır.
+- Testler: pytest 125 (sayı ayrıştırıcı, kanıt kuralları, araçlar ve argüman denetimi, hat ve sınırlar, iç uç, yapılandırma). API birim: 9 eşleme ve 3 akış testi. Uçtan uca 3 test: gerçek PostgreSQL, Valkey ve `ai` süreci, senaryolu model. Kapsadıkları: araç turu; OpenAPI şemasına uyan taslak ve çipler; ret 503; maskeleme engeli 200 ve metinsiz `sensitive_omitted`; `ai` kapanınca 503.
+
+**Varsayım**
+- Gerçek model sağlayıcısı bağlanmadı. `AI_LLM_PROVIDER` yalnız `none` (varsayılan; LLM uçları 503) ya da `scripted` olabilir. `scripted` yalnız local ve ci profilinde çalışır: senaryo dosyasından okur, ağa çıkmaz. Gerçek adaptör üç koşuldan sonra eklenir: model seçim kapısı (AI-E, EV-P1), KVKK aktarım kararı (PRD S-03, AI-Q01 **[HUKUK-UZMAN]**) ve SDK indirmesi için ayrı onay.
+- Bütçe: her çağrı bir `rsv` (UUIDv7) ve sabit tavanla (`PARSE_MAX_COST_MICROS = 20.000`) gider. Defter, günlük sayaç ve fiyat tablosu AI-03'te gelecek; o zamana kadar `ai.enabled` kapalı kalır.
+- Tatil takvimi pakette yok: `get_calendar_context` boş tatil listesi döner, `holiday` çıktısı atılır (E6). Araç çıktısında H3 hücresi yok; ilçe kimliği yeterli. Eş anlamlı sözlüğü yok: `match_vibe_terms` etiket adı ve kısmi eşleşmeyle çalışır.
+- Çıkış noktası belirtilmezse: kullanıcının tek kayıtlı çıkış noktası varsa o kullanılır (`default` çip); yoksa ya da birden çoksa hata çipi döner. Kayıtta "varsayılan" işareti yok.
+- "Evden" ve "işten", kayıtlı çıkış noktasının etiketi "ev", "evim", "iş", "iş yeri", "ofis" gibiyse eşleşir.
+- Bölge çipinin kanıtı yok (`evidence: null`), çünkü ara şemada bölge kanıtı alanı yok. ai, bölge adının metinde geçtiğini ayrıca denetler.
+- AI-S notundaki etiket sözlüğü sürüm karşılaştırması yapılmadı. Onun yerine api, yayındaki etiket listesinde olmayan etiketi atar; eski paket bu yüzden yanlış etiket üretemez.
+
+**Öneri**
+- AI-E: gerçek modelle EV-P1 (ayrıştırma doğruluğu) ve injection eval'i yapılsın. Senaryo dosyası biçimi eval setiyle aynı kalsın.
+- AI-03: `usage` (token ve denenen çağrı sayısı) deftere yazılsın. Ret ve hata da maliyetli sayılsın; denenen çağrılar zaten sayılıyor.
+
+**Açık soru**
+- Evcil hayvan boyutu varsayılanı (orta boy) henüz ürün onayı almadı (yukarıdaki Açık soru).
+- Kullanıcının birden çok kayıtlı çıkış noktası varsa "varsayılan" işareti mi eklenecek, yoksa sıralama mı kullanılacak?
 
 ---
 
@@ -1791,7 +1822,7 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 ### Doğrulanmış
 
 - Aşağıdaki kontrollerin önceliği red-team CLI'dan okundu (RT). API-05 dışında hepsi P0.
-- Durum dili: Doğrulanacak / Geçti / Kaldı / Uygulanmaz / Risk kabul edildi / Engellendi. Bu aşamada kanıt olmadığı için hiçbir kontrol "Geçti" değildir.
+- Durum dili: Doğrulanacak / Geçti / Kaldı / Uygulanmaz / Risk kabul edildi / Engellendi. Bu aşamada kanıt olmadığı için hiçbir kontrol "Geçti" değildir. Kod aşamasında testle kanıtlanan kontroller dilim ve tarihle "Geçti" yazılır (AI-S, AI-01).
 
 ### Varsayım
 
@@ -1801,16 +1832,16 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 
 | Kontrol | Öncelik | Başlık | Bu dokümanda | Durum |
 | --- | --- | --- | --- | --- |
-| AI-01 | P0 | Dolaylı prompt injection ve araç yetkisi | §4, §7 | Doğrulanacak |
-| AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Çıktı: Doğrulanacak; izolasyon: Uygulanmaz (MVP) |
-| AI-03 | P0 | LLM maliyet bütçesi ve sınırsız tüketim | §10 | Doğrulanacak |
-| INP-01 | P0 | Sunucu tarafı şema sözleşmesi | §5 | Doğrulanacak |
+| AI-01 | P0 | Dolaylı prompt injection ve araç yetkisi | §4, §7 | Araç yetkisi, sınırlar ve etiket kaçışı: Geçti (AI-01, 17.12.2026, yerel + CI: pytest ve uçtan uca, senaryolu model); gerçek modelle injection eval'i AI-E'de: Doğrulanacak |
+| AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Ayrıştırma çıktısı: Geçti (AI-01: katı şema, kanıt kuralları, api'de ikinci doğrulama, düz metin çip); anlatım çıktısı AI-02'de: Doğrulanacak; izolasyon: Uygulanmaz (MVP) |
+| AI-03 | P0 | LLM maliyet bütçesi ve sınırsız tüketim | §10 | Çağrı başına rezervasyon ve tavan, çağrı ve araç sınırları: Geçti (AI-01); defter ve günlük sayaç AI-03'te: Doğrulanacak |
+| INP-01 | P0 | Sunucu tarafı şema sözleşmesi | §5 | Ayrıştırma: Geçti (AI-01: ara şema ai'da katı, api'de tam yeniden doğrulama ve `normalizeQuery`) |
 | LOG-01 | P0 | Yapılandırılmış güvenlik olayı | §13 | Doğrulanacak |
-| LOG-02 | P0 | Sır ve kişisel veri sızıntısını önleme | §8, §13 | Doğrulanacak |
+| LOG-02 | P0 | Sır ve kişisel veri sızıntısını önleme | §8, §13 | Maskeleme ve ayrıştırma: Geçti (AI-S, AI-01: metin ve model çıktısı log satırında yok, testli); §13 tamamı: Doğrulanacak |
 | RES-01 | P0 | Çok boyutlu kota | §10 | Doğrulanacak |
 | ARC-04 | P0 | Servisler arası en az yetki | §2 | Servis kimliği ve kapsam: Geçti (AI-S, 17.12.2026, yerel + CI testleri); ağ ayrımı dağıtımda: Doğrulanacak |
-| ARC-05 | P0 | Arıza halinde kontrollü davranış | §14 | Doğrulanacak |
-| EXC-01 | P0 | Fail-closed hata işleme | §8 (maskeleme), §14 | Doğrulanacak |
+| ARC-05 | P0 | Arıza halinde kontrollü davranış | §14 | Ayrıştırma: Geçti (AI-01: ai yok, süre, ret, şema hatası → 503, istemci forma döner); anlatım AI-02'de: Doğrulanacak |
+| EXC-01 | P0 | Fail-closed hata işleme | §8 (maskeleme), §14 | Maskeleme engeli ve ayrıştırma hataları: Geçti (AI-S, AI-01); bütçe AI-03'te: Doğrulanacak |
 | NET-04 | P0 | Servis bazlı ağ erişimi | §2 (özel ağ, çıkış izin listesi) | Doğrulanacak |
 | DAT-04 | P0 | Veri deposu ayrıcalıkları | §2 (`ai` veritabanına bağlanmaz) | Geçti (AI-S: `ai` DB'siz; worker yalnız pakete giren sütunları okur, yetki envanteri testi) |
 | KEY-01 | P0 | Güvensiz ayarla başlamayı engelleme | §2, §10 (`/readyz`) | Anahtar ve adres yapılandırması: Geçti (AI-S); fiyat satırı denetimi AI-03'te: Doğrulanacak |

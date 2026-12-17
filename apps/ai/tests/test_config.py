@@ -64,3 +64,19 @@ def test_production_without_object_store_starts_unready(keys: Keys, tmp_path: Pa
     env = {**base_env(keys, tmp_path), "APP_PROFILE": "prod", "AI_REFERENCE_TRANSPORT": "none"}
     env.pop("AI_REFERENCE_DIR")
     assert load_settings(env).reference_dir is None
+
+
+def test_llm_provider_defaults_to_none_and_scripted_is_dev_only(keys: Keys, tmp_path: Path) -> None:
+    env = base_env(keys, tmp_path)
+    s = load_settings(env)
+    assert (s.llm_provider, s.llm_script_file) == ("none", None)
+    script = tmp_path / "script.json"
+    s = load_settings({**env, "AI_LLM_PROVIDER": "scripted", "AI_LLM_SCRIPT_FILE": str(script)})
+    assert (s.llm_provider, s.llm_script_file) == ("scripted", script)
+    with pytest.raises(ConfigError, match="mutlak"):
+        load_settings({**env, "AI_LLM_PROVIDER": "scripted", "AI_LLM_SCRIPT_FILE": "script.json"})
+    with pytest.raises(ConfigError, match="none ya da scripted"):
+        load_settings({**env, "AI_LLM_PROVIDER": "anthropic"})
+    prod = {**env, "APP_PROFILE": "prod", "AI_REFERENCE_TRANSPORT": "none"}
+    with pytest.raises(ConfigError, match="yalnız local ve ci"):
+        load_settings({**prod, "AI_LLM_PROVIDER": "scripted", "AI_LLM_SCRIPT_FILE": str(script)})

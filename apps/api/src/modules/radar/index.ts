@@ -16,3 +16,6 @@ export {
 } from './cost-quotes.js';
 export type { PlaceMember } from './engine.js';
 export type { GroupParticipant, GroupRadarRequest } from './group-query.js';
+// Ayrıştırma taslağının son denetimi formla aynı kurallarla (AI-01; assistant → radar).
+export { normalizeQuery } from './query.js';
+export { zonedToUtc } from './time-window.js';
