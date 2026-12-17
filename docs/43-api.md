@@ -3031,6 +3031,11 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
   - İçeride `api` → `ai`, `api` → kuyruk → `worker` arasında yayılır.
   - Mobil ve web istemcisi iz başlatmaz (Varsayım; istemci izleri ayrı telemetridir).
 - **Log alanları:** `requestId`, `traceId`, rota şablonu (ham yol değil), durum, süre, aktör türü ve takma kimliği, hız sınıfı. Ham gövde, token, e-posta, IBAN ve koordinat loglanmaz (LOG-02).
+- **Uygulama notu (17.12.2026, P-08):**
+  - Gelen `traceparent` ve `X-Request-Id` yok sayılır; yanıtta `traceparent` dönmez. Olay outbox'ına `requestId` ve `traceparent` yazılır; ai çağrısında ve kuyruk işinde iz sürer.
+  - JSON log `LOG_FORMAT` ile seçilir (staging ve prod'da `json`). Aktör takma kimliği ve hız sınıfı alanları henüz yok.
+  - Metrikler yalnız iç sağlık portunda `/metrics` (Prometheus metni). Genel API'de bu uç yok; sözleşmeye (43-openapi) girmez.
+  - Ayrıntı: [40-architecture.md](40-architecture.md) §16 notu.
 
 **Önbellek politikası:**
 

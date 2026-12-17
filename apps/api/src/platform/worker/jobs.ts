@@ -11,7 +11,20 @@ import type { Redis } from 'ioredis';
 import type { WorkerConfig } from '../config.js';
 import { type JobData, QUEUES, type QueueName } from '../queues.js';
 import { WORKER_CONFIG } from '../tokens.js';
-import { BULL_PREFIX, consumerConnection } from './bull.js';
+import { metrics } from '../metrics.js';
+import { runWithTrace } from '../request-context.js';
+import { parseTraceparent } from '../trace-context.js';
+import { BULL_PREFIX, consumerConnection, TRACE_FIELD } from './bull.js';
+
+const jobsTotal = metrics.counter('worker_jobs_total', 'Biten iş denemeleri', ['queue', 'outcome']);
+const jobDuration = metrics.histogram('worker_job_duration_seconds', 'İş denemesi süresi', ['queue', 'outcome']);
+
+/** İş gövdesinden iz alanını ayırır: işleyici yalnız kendi sözleşmesindeki alanları görür (P-08). */
+export function splitTrace(data: unknown): { data: unknown; traceparent: string | undefined } {
+  if (data === null || typeof data !== 'object' || !(TRACE_FIELD in data)) return { data, traceparent: undefined };
+  const { [TRACE_FIELD]: tp, ...rest } = data as Record<string, unknown>;
+  return { data: rest, traceparent: parseTraceparent(tp) ? (tp as string) : undefined };
+}
 
 export interface JobContext {
   jobId: string;
@@ -97,6 +110,23 @@ export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutd
   }
 
   private async run(handler: JobHandler<QueueName>, job: Job): Promise<void> {
+    const { data, traceparent } = splitTrace(job.data);
+    const started = process.hrtime.bigint();
+    let outcome = 'ok';
+    try {
+      // Olayın izi sürer (aynı iz, yeni span); izsiz iş (zamanlanmış görev) yeni kök iz açar.
+      await runWithTrace(parseTraceparent(traceparent), () => this.attempt(handler, job, data));
+    } catch (err) {
+      outcome = err instanceof JobTimeoutError ? 'timeout' : 'error';
+      throw err;
+    } finally {
+      const seconds = Number(process.hrtime.bigint() - started) / 1e9;
+      jobsTotal.inc({ queue: handler.queue, outcome });
+      jobDuration.observe({ queue: handler.queue, outcome }, seconds);
+    }
+  }
+
+  private async attempt(handler: JobHandler<QueueName>, job: Job, data: unknown): Promise<void> {
     const def = QUEUES[handler.queue];
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
@@ -108,7 +138,7 @@ export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutd
     });
     try {
       await Promise.race([
-        handler.handle(job.data as JobData[QueueName], {
+        handler.handle(data as JobData[QueueName], {
           jobId: job.id ?? '',
           attemptsMade: job.attemptsMade,
           isFinalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),

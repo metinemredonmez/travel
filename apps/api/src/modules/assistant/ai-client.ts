@@ -8,6 +8,8 @@ import { randomBytes, type KeyObject, sign } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ApiConfig } from '../../platform/config.js';
 import { API_CONFIG } from '../../platform/tokens.js';
+import { currentTrace } from '../../platform/request-context.js';
+import { childSpan, formatTraceparent, newTrace } from '../../platform/trace-context.js';
 
 export type AiScope = 'ai:mask' | 'ai:parse' | 'ai:narrate' | 'ai:summarize';
 export const AI_TIMEOUT_MS = 4_000;
@@ -172,6 +174,8 @@ export class AiServiceClient {
         headers: {
           authorization: `Bearer ${serviceToken(target.signingKey, 'api', scope, new Date(), reservation)}`,
           'content-type': 'application/json',
+          // İz ai'da sürer (P-08; 40 §16.1): istek izinin yeni span'ı. Değer sunucuda üretilir, istemciden gelmez.
+          traceparent: formatTraceparent(childSpan(currentTrace() ?? newTrace())),
         },
         body: JSON.stringify(payload),
         redirect: 'error',

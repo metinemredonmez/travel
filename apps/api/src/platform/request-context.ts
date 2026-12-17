@@ -1,9 +1,11 @@
 // Her isteğe sunucu üretimi kimlik, güvenlik başlıkları ve istek boyunca okunabilen bağlam.
-// İstemcinin gönderdiği X-Request-Id kabul edilmez (log enjeksiyonu ve korelasyon sahteciliği; LOG-01).
+// İstemcinin gönderdiği X-Request-Id ve `traceparent` kabul edilmez (log enjeksiyonu ve korelasyon sahteciliği;
+// LOG-01): her istek yeni kök iz başlatır (P-08, 43-api §12). İz ve span kimliği loglara ve giden çağrılara yayılır.
 // CORS başlığı hiçbir zaman dönülmez: web ve API aynı origin'de (ADR-008).
 // AsyncLocalStorage deseni learning-eng/apps/api/src/security/request-context.ts'ten uyarlandı.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
+import { childSpan, newTrace, type TraceContext } from './trace-context.js';
 import { uuidv7 } from './uuidv7.js';
 
 declare global {
@@ -18,9 +20,22 @@ declare global {
 interface Store {
   requestId: string;
   req: Request;
+  trace: TraceContext;
 }
 
 const storage = new AsyncLocalStorage<Store>();
+/** İstek dışı iş (kuyruk işi, zamanlanmış görev) için iz bağlamı. */
+const traceStorage = new AsyncLocalStorage<TraceContext>();
+
+/** Geçerli iz: istek içindeysek isteğin, iş içindeysek işin izi. */
+export function currentTrace(): TraceContext | undefined {
+  return traceStorage.getStore() ?? storage.getStore()?.trace;
+}
+
+/** İşi verilen izle çalıştırır (worker: outbox olayındaki izin yeni span'ı; yoksa yeni kök iz). */
+export function runWithTrace<T>(trace: TraceContext | null | undefined, fn: () => T): T {
+  return traceStorage.run(trace ? childSpan(trace) : newTrace(), fn);
+}
 
 export interface RequestMeta {
   requestId: string;
@@ -65,6 +80,7 @@ export function normalizeIp(ip: string | undefined): string | undefined {
 export function requestContext(req: Request, res: Response, next: NextFunction): void {
   req.requestId = uuidv7();
   res.setHeader('X-Request-Id', req.requestId);
+  const trace = newTrace();
   // API yanıt başlıkları (40 §14.2). HSTS TLS'i sonlandıran katmanda ve api'de staging/prod'da eklenir.
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -74,7 +90,7 @@ export function requestContext(req: Request, res: Response, next: NextFunction):
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('X-Robots-Tag', 'noindex');
-  storage.run({ requestId: req.requestId, req }, next);
+  storage.run({ requestId: req.requestId, req, trace }, next);
 }
 
 export function hsts(_req: Request, res: Response, next: NextFunction): void {

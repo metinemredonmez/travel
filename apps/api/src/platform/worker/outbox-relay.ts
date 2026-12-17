@@ -16,6 +16,17 @@ import { type EventPayloads, type EventType, validateEventPayload } from '../eve
 import { ROUTES, type Route } from '../queues.js';
 import { DATABASE, DB_POOL, WORKER_CONFIG } from '../tokens.js';
 import { JOB_PUBLISHER, type JobPublisher } from './bull.js';
+import { metrics } from '../metrics.js';
+import { parseTraceparent } from '../trace-context.js';
+
+const publishedRoutes = metrics.counter('outbox_published_total', 'Kuyruğa eklenen olay rotaları', ['event_type', 'queue']);
+const unpublishedAge = metrics.gauge('outbox_oldest_unpublished_seconds', 'Yayımlanmamış en eski olayın yaşı (30 sn aralıkla ölçülür)');
+
+/** Outbox metaverisindeki iz; biçim tutmazsa yok sayılır (iş yeni kök izle çalışır). */
+function traceOf(metadata: unknown): string | undefined {
+  const tp = (metadata as { traceparent?: unknown } | null)?.traceparent;
+  return parseTraceparent(tp) ? (tp as string) : undefined;
+}
 
 const BATCH = 100;
 const MAX_BACKOFF_MS = 30_000;
@@ -137,7 +148,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     return this.db.transaction().execute(async (trx) => {
       const rows = await trx
         .selectFrom('platform.outbox')
-        .select(['id', 'event_type', 'payload', 'publish_attempts'])
+        .select(['id', 'event_type', 'payload', 'metadata', 'publish_attempts'])
         .where('published_at', 'is', null)
         .where('available_at', '<=', sql<Date>`now()`)
         .orderBy('available_at')
@@ -164,7 +175,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
           continue;
         }
         try {
-          await this.publish(row.id, row.event_type as EventType, row.payload);
+          await this.publish(row.id, row.event_type as EventType, row.payload, traceOf(row.metadata));
           published.push(row.id);
         } catch (err) {
           failed = { id: row.id, attempts: row.publish_attempts + 1, code: (err as { code?: string }).code ?? (err as Error).name };
@@ -192,7 +203,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     });
   }
 
-  private async publish(eventId: string, type: EventType, payload: unknown): Promise<void> {
+  private async publish(eventId: string, type: EventType, payload: unknown, traceparent: string | undefined): Promise<void> {
     // Olay türleri birleşiminde her rota kendi yük tipini bekler; yük kayıt şemasıyla doğrulanmıştır.
     const routes = ROUTES[type] as Route<EventType>[];
     const p = payload as EventPayloads[EventType];
@@ -201,7 +212,9 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
       await this.publisher.add(route.queue, type, route.data(p, eventId), {
         jobId: route.jobId(p, eventId),
         ...(priority === undefined ? {} : { priority }),
+        ...(traceparent === undefined ? {} : { traceparent }),
       });
+      publishedRoutes.inc({ event_type: type, queue: route.queue });
     }
   }
 
@@ -215,6 +228,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
       .where('available_at', '<=', sql<Date>`now()`)
       .executeTakeFirst();
     const age = row?.age ?? 0;
+    unpublishedAge.set({}, age);
     if (age > STALE_AGE_SEC) this.logger.warn({ event: 'outbox.unpublished_age', seconds: age });
   }
 }

@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import Settings
+from . import tracing
 from .events import emit
 from .llm import LlmPort, ScriptedLlm, UnconfiguredLlm
 from .masking import MAX_TEXT_LENGTH, Masker
@@ -183,7 +184,7 @@ def create_app(
 
     @app.exception_handler(AuthError)
     async def _auth(_: Request, exc: AuthError) -> JSONResponse:
-        emit("ai.auth.rejected", logging.WARNING, code=exc.code)
+        emit("ai.auth.rejected", logging.WARNING, trace=False, code=exc.code)
         if exc.status == 401:
             return problem(401, exc.code, "Servis kimliği doğrulanamadı", {"WWW-Authenticate": 'Bearer error="invalid_token"'})
         if exc.status == 403:
@@ -204,6 +205,15 @@ def create_app(
     async def _unexpected(_: Request, exc: Exception) -> JSONResponse:
         emit("ai.error", logging.ERROR, errClass=type(exc).__name__)
         return problem(500, "internal_error", "Beklenmeyen hata")
+
+    @app.middleware("http")
+    async def _trace(request: Request, call_next: Callable[[Request], Awaitable[Any]]) -> Any:
+        # api'nin izi sürer (P-08); geçersiz ya da eksik başlıkta yeni kök iz. Yanıtta iz başlığı dönmez.
+        token = tracing.start(request.headers.get("traceparent"))
+        try:
+            return await call_next(request)
+        finally:
+            tracing.reset(token)
 
     @app.middleware("http")
     async def _json_only(request: Request, call_next: Callable[[Request], Awaitable[Any]]) -> Any:

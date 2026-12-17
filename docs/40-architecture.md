@@ -2106,6 +2106,22 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 - Kapalı betada üçüncü taraf analitik SDK'sı kullanılmaz. PRD olay sözlüğü (§13) sunucu tarafında `platform.analytics_event` tablosuna yazılır; analitik rızası yoksa yalnız kullanıcıya bağlanmayan toplam sayaçlar artar (PRD §13). Böylece yurt dışı aktarım ve çerez bandı karmaşıklığı azalır. PRD §13'teki "kendi barındırdığımız mı, SaaS mı" sorusuna öneri: kapalı betada kendi tablomuz, açık betada yeniden değerlendirme.
 - **Uygulama notu (17.12.2026, PLT-01):** Kendi tablomuz uygulandı (`platform.analytics_counter`, `platform.analytics_event`; 41 §12.4 notu). Olay satırında kullanıcı ve plan kimliği yok; api'de pepper'lı HMAC ile üretilen takma kimlikler var. Rıza geri alma ve hesap silme talebi satırları siler. Saklama: olay 13 ay, sayaç 25 ay (`analytics-retention`, günlük).
 
+- **Uygulama notu (17.12.2026, P-08):** OpenTelemetry SDK paketleri için indirme onayı henüz yok; bu yüzden ilk dilim **yeni bağımlılık eklemeden** yazıldı. Collector bağlandığında SDK'ya geçiş, aşağıdaki sözleşmeyi değiştirmez.
+  - **İz bağlamı:** W3C `traceparent` sürüm 00 ([w3.org/TR/trace-context](https://www.w3.org/TR/trace-context/), erişim: 17.12.2026). Her gelen istek yeni kök iz açar; internetten gelen `traceparent` ve `X-Request-Id` yok sayılır (43-api §12). İz `api` → `ai` (iç çağrıda `traceparent` başlığı, yeni span) ve `api` → outbox → röle → kuyruk → `worker` hattında sürer: olayın `metadata` alanında `requestId` ile `traceparent`, iş gövdesinde ayrı `_traceparent` alanı. İşleyici bu alanı görmez; biçimi tutmayan iz atılır, iş yeni kök izle çalışır. İzsiz iş (zamanlanmış görev) de yeni kök iz açar. ai, kimliği doğrulanmamış istekte gelen izi loga yazmaz (korelasyon sahteciliği; LOG-01).
+  - **JSON log:** `LOG_FORMAT=json|pretty`; staging ve prod'da varsayılan `json`, `pretty` başlatmayı reddeder. Satır alanları: `ts`, `level`, `service`, `env`, `context`, `requestId`, `traceId`, `spanId` ve olay alanları. Bu alanları olay ezemez; olay alanları ikinci hat maskelemeden geçer (LOG-02). JSON kipte her istekte `http.request` satırı yazılır: yöntem, rota şablonu, durum ve süre. Ham yol yazılmaz; davet token'ı yolda taşınır. Güvenlik olaylarında da `traceId` var. `version`, `actorKind`/`actorRef`, `tripRef` ve `clientIpTrunc` alanları henüz yok.
+  - **Metrikler:** Prometheus metin biçimi 0.0.4 ([prometheus.io exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/), erişim: 17.12.2026). Yalnız iç sağlık portunda `GET /metrics` (api ve worker); genel portta 404. Metrikler:
+    - HTTP: `http_server_requests_total{method,route,code}`, `http_server_request_duration_seconds{method,route,status_class}` ve `http_server_aborted_total`. Eşleşmeyen yol `route="unmatched"` olarak yazılır.
+    - Kuyruk: `worker_jobs_total{queue,outcome}`, `worker_job_duration_seconds`, `outbox_published_total{event_type,queue}`, `outbox_oldest_unpublished_seconds` (§16.4 outbox yaşı alarmı).
+    - AI: `ai_calls_total{purpose,status}`, `ai_tokens_total{purpose,kind}`, `ai_budget_denied_total{purpose,reason}` (§16.4 AI reddi ve bütçe alarmları).
+    - Süreç: bellek, heap ve çalışma süresi.
+    - Etiketlerde kimlik, ham yol ve kişisel veri yok. Metrik başına en çok 2000 seri tutulur; aşan seri yazılmaz ve `metrics_series_dropped_total` artar (RES-01).
+  - **Bekleyenler:**
+    - OTel SDK ve OTLP dışa aktarımı (paket onayı);
+    - span tabanlı iz deposu ve örnekleme (collector);
+    - PostgreSQL ve Redis otomatik enstrümantasyonu;
+    - ai servisinde metrik;
+    - panolar ve alarm kuralları (barındırma, P-03).
+
 ### Açık soru
 - Gözlemlenebilirlik arka ucunu kendimiz işletmek 1 geliştirici için yük; yönetilen bir Türkiye seçeneği var mı? (Doğrulanmadı.)
 - `actorRef` HMAC'inin log anahtarı döndürüldüğünde eski loglarda kullanıcı araması zorlaşır; rotasyon politikası ne olmalı?

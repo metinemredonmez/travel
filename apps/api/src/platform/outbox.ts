@@ -5,7 +5,8 @@ import { Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import type { Database } from './database.js';
 import { EVENTS, type EventPayloads, type EventType, validateEventPayload } from './events.js';
-import { currentRequest } from './request-context.js';
+import { currentRequest, currentTrace } from './request-context.js';
+import { childSpan, formatTraceparent } from './trace-context.js';
 import { uuidv7 } from './uuidv7.js';
 
 @Injectable()
@@ -22,6 +23,7 @@ export class Outbox {
     if (errors.length > 0) throw new Error(`Olay yükü kayda uymuyor: ${type} (${errors.join('; ')})`);
     const def = EVENTS[type];
     const meta = currentRequest();
+    const trace = currentTrace();
     const id = uuidv7();
     await trx
       .insertInto('platform.outbox')
@@ -32,7 +34,11 @@ export class Outbox {
         event_type: type,
         event_version: def.version,
         payload: JSON.stringify(payload),
-        metadata: JSON.stringify(meta?.requestId === undefined ? {} : { requestId: meta.requestId }),
+        // İz olayla taşınır; worker işi aynı izde yeni span açar (P-08; 40 §12.1, §16.1).
+        metadata: JSON.stringify({
+          ...(meta?.requestId === undefined ? {} : { requestId: meta.requestId }),
+          ...(trace === undefined ? {} : { traceparent: formatTraceparent(childSpan(trace)) }),
+        }),
         available_at: opts.availableAt ?? sql<Date>`now()`,
       })
       .execute();

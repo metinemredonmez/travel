@@ -2,9 +2,12 @@
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 export type AppProfile = 'local' | 'ci' | 'staging' | 'prod';
+export type LogFormat = 'json' | 'pretty';
 
 export interface ApiConfig {
   profile: AppProfile;
+  /** Log biçimi (P-08; 40 §16.2). staging/prod'da yalnız `json`. */
+  logFormat: LogFormat;
   host: string;
   port: number;
   healthHost: string;
@@ -169,6 +172,7 @@ export interface EmailKeys {
 /** worker süreci (40 §12): HTTP dinlemez; yalnız iç sağlık portu açar. */
 export interface WorkerConfig {
   profile: AppProfile;
+  logFormat: LogFormat;
   healthHost: string;
   healthPort: number;
   /** app_worker rolü; api'nin rolüyle aynı olamaz (41 §16.1). */
@@ -324,6 +328,21 @@ function privacyNotice(env: NodeJS.ProcessEnv): string {
   return v;
 }
 
+/**
+ * `LOG_FORMAT` (P-08): `json` (yapılandırılmış, collector toplar) ya da `pretty` (yerel okuma). Varsayılan
+ * staging/prod'da `json`, diğerlerinde `pretty`. staging/prod'da `pretty` reddedilir: üretim logu her zaman
+ * yapılandırılmış ve maskelenmiş olmalı (LOG-02, EXC-01).
+ */
+export function logFormat(env: NodeJS.ProcessEnv = process.env): LogFormat {
+  const profile = appProfile(env);
+  const raw = env.LOG_FORMAT;
+  const production = profile === 'staging' || profile === 'prod';
+  if (raw === undefined || raw === '') return production ? 'json' : 'pretty';
+  if (raw !== 'json' && raw !== 'pretty') throw new Error(`Geçersiz LOG_FORMAT: ${raw}`);
+  if (production && raw === 'pretty') throw new Error('LOG_FORMAT=pretty yalnız local/ci profilinde kullanılabilir');
+  return raw;
+}
+
 function appProfile(env: NodeJS.ProcessEnv): AppProfile {
   const profile = required(env, 'APP_PROFILE');
   if (!['local', 'ci', 'staging', 'prod'].includes(profile)) throw new Error(`Geçersiz APP_PROFILE: ${profile}`);
@@ -377,6 +396,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   }
   return {
     profile,
+    logFormat: logFormat(env),
     healthHost: env.WORKER_HEALTH_HOST ?? '127.0.0.1',
     healthPort: port(env, 'WORKER_HEALTH_PORT', 8091),
     databaseUrl,
@@ -398,6 +418,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const profile = appProfile(env);
   return {
     profile,
+    logFormat: logFormat(env),
     // Yerelde yalnız localhost'a bağlanılır; diğer ortamlarda dağıtım yapılandırması belirler.
     host: env.API_HOST ?? '127.0.0.1',
     port: port(env, 'API_PORT', 8080),

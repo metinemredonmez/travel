@@ -7,6 +7,8 @@ import json
 import logging
 import sys
 
+from . import tracing
+
 _logger = logging.getLogger("travel_ai")
 if not _logger.handlers:
     _handler = logging.StreamHandler(sys.stdout)
@@ -16,5 +18,11 @@ if not _logger.handlers:
     _logger.propagate = False
 
 
-def emit(event: str, level: int = logging.INFO, **fields: str | int | bool | None) -> None:
-    _logger.log(level, json.dumps({"event": event, **fields}, ensure_ascii=False, sort_keys=True))
+def emit(event: str, level: int = logging.INFO, *, trace: bool = True, **fields: str | int | bool | None) -> None:
+    """`trace=False`: kimliği doğrulanmamış istekte gelen izi yazma (LOG-01)."""
+    record: dict[str, object] = {"event": event, **fields}
+    current = tracing.current() if trace else None
+    if current is not None:
+        record["traceId"] = current.trace_id
+        record["spanId"] = current.span_id
+    _logger.log(level, json.dumps(record, ensure_ascii=False, sort_keys=True))

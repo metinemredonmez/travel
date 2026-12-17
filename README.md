@@ -66,6 +66,12 @@ pnpm --filter @travel/ai dev  # ai servisi (isteğe bağlı), http://127.0.0.1:8
 
 Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`. AI eval kapısı: `(cd apps/ai && uv run --frozen python -m travel_ai.evals --gate)`; ağa çıkmaz, kayıt kipinde koşar (`--report rapor.json` ile ayrıntı, `--write-baseline` ile temel çizgi; docs/42 §12).
 
+**Gözlem (P-08):**
+
+- **Log biçimi:** `LOG_FORMAT=json|pretty`. Yerelde ve CI'da varsayılan `pretty`, staging ve prod'da `json`; orada `pretty` verilirse süreç başlamaz. JSON satırında `traceId`, `spanId` ve `requestId` alanları var, her istek için bir `http.request` satırı yazılır.
+- **Metrikler:** yalnız iç sağlık portunda, Prometheus metni olarak: `curl http://127.0.0.1:8090/metrics` (api), `:8091/metrics` (worker). Genel portta 404 döner.
+- **İz:** gelen `traceparent` başlığı yok sayılır. İz ai servisine ve kuyruk işlerine taşınır. Ayrıntı: docs/40-architecture.md §16.
+
 **Giriş akışını yerelde denemek** (`http://127.0.0.1:3000/giris`):
 
 - Kapalı beta: yeni hesap için davet kodu gerekir. Admin paneli gelene kadar kod operatör komutuyla üretilir ve yalnız bir kez gösterilir:

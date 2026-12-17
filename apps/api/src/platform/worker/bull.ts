@@ -5,7 +5,9 @@ import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { WorkerConfig } from '../config.js';
 import { type JobData, QUEUES, type QueueName } from '../queues.js';
+import { currentTrace } from '../request-context.js';
 import { WORKER_CONFIG } from '../tokens.js';
+import { childSpan, formatTraceparent } from '../trace-context.js';
 
 /** Redis anahtar öneki; üretimde servis başına ACL bu önekle eşleşir (40 §13.1). */
 export const BULL_PREFIX = 'bullmq';
@@ -53,7 +55,12 @@ export interface PublishOptions {
   jobId: string;
   priority?: number;
   delayMs?: number;
+  /** Olayın izi (P-08); iş gövdesinde `TRACE_FIELD` alanıyla taşınır, işleyiciye verilmeden önce ayrılır. */
+  traceparent?: string;
 }
+
+/** İş gövdesindeki iz alanı. Yalnız biçimi doğrulanmış `traceparent` yazılır; kişisel veri değildir. */
+export const TRACE_FIELD = '_traceparent';
 
 /** Rölenin ve iş üreten tüketicilerin kullandığı arayüz; testlerde başarısız bir uygulama verilebilir. */
 export interface JobPublisher {
@@ -129,7 +136,11 @@ export class JobQueues implements JobPublisher, OnApplicationShutdown {
 
   async add<Q extends QueueName>(queue: Q, name: string, data: JobData[Q], opts: PublishOptions): Promise<void> {
     if (opts.jobId.includes(':')) throw new Error('jobId ":" içeremez');
-    await (await this.queue(queue)).add(name, data, {
+    // İz verilmemişse ve iş başka bir işin içinden üretiliyorsa o iz sürer (P-08).
+    const current = currentTrace();
+    const traceparent = opts.traceparent ?? (current ? formatTraceparent(childSpan(current)) : undefined);
+    const body = traceparent === undefined ? data : { ...data, [TRACE_FIELD]: traceparent };
+    await (await this.queue(queue)).add(name, body, {
       jobId: opts.jobId,
       ...(opts.priority === undefined ? {} : { priority: opts.priority }),
       ...(opts.delayMs === undefined ? {} : { delay: opts.delayMs }),

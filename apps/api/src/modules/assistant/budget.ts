@@ -16,6 +16,7 @@ import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import type { AiServiceUnavailable, AiUsage, BudgetReservation } from './ai-client.js';
 import { ASSISTANT_ACTOR_REFS, type AssistantActorRefs } from './ports.js';
+import { metrics } from '../../platform/metrics.js';
 
 export type AiPurpose = 'parse' | 'narrate' | 'summary';
 
@@ -39,7 +40,14 @@ export const LIMITS = {
 export interface Reservation extends BudgetReservation {
   createdAt: Date;
   startedAt: number;
+  /** Metrik etiketi için (P-08); deftere zaten rezervasyonda yazıldı. */
+  purpose?: AiPurpose;
 }
+
+// Gözlem (P-08; 40 §16.3, PRD §13 "AI anlatım reddi ≤ %5"): sayılar; metin, kimlik ve maliyet tutarı yok.
+const calls = metrics.counter('ai_calls_total', 'Kapanan AI çağrıları', ['purpose', 'status']);
+const tokens = metrics.counter('ai_tokens_total', 'AI jeton kullanımı', ['purpose', 'kind']);
+const denied = metrics.counter('ai_budget_denied_total', 'Bütçe ya da defter yüzünden başlamayan AI çağrıları', ['purpose', 'reason']);
 
 export type ReserveResult =
   | { kind: 'reserved'; reservation: Reservation }
@@ -67,9 +75,12 @@ export class AiBudget {
 
   async reserve(principal: Principal, purpose: AiPurpose): Promise<ReserveResult> {
     try {
-      return await this.tryReserve(principal, purpose);
+      const result = await this.tryReserve(principal, purpose);
+      if (result.kind !== 'reserved') denied.inc({ purpose, reason: result.kind });
+      return result;
     } catch (err) {
       this.logger.error({ event: 'ai.budget.unavailable', purpose, error: err instanceof Error ? err.name : 'unknown' });
+      denied.inc({ purpose, reason: 'unavailable' });
       return { kind: 'unavailable' };
     }
   }
@@ -103,12 +114,18 @@ export class AiBudget {
     }
     return {
       kind: 'reserved',
-      reservation: { rsv, maxCostMicros: Number(r.reserved_cost_micros), createdAt: r.created_at as Date, startedAt: Date.now() },
+      reservation: { rsv, maxCostMicros: Number(r.reserved_cost_micros), createdAt: r.created_at as Date, startedAt: Date.now(), purpose },
     };
   }
 
   /** Kapanış; hata loglanır ama çağırana yansımaz (süpürme işi kapatır). */
   async settle(r: Reservation, status: SettleStatus, usage?: AiUsage, errorCode?: string): Promise<void> {
+    const purpose = r.purpose ?? 'unknown';
+    calls.inc({ purpose, status });
+    if (usage) {
+      tokens.inc({ purpose, kind: 'input' }, usage.inputTokens);
+      tokens.inc({ purpose, kind: 'output' }, usage.outputTokens);
+    }
     try {
       await sql`SELECT assistant.ai_settle(
         ${r.rsv}::uuid, ${r.createdAt}::timestamptz, ${status},

@@ -4,7 +4,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Db } from './database.js';
 import { mask } from './redaction.js';
-import { currentRequest } from './request-context.js';
+import { currentRequest, currentTrace } from './request-context.js';
 import { DATABASE } from './tokens.js';
 
 export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical';
@@ -44,6 +44,8 @@ export class SecurityEvents {
       reasonCode: event.reasonCode,
       actor: event.actor,
       requestId: meta?.requestId,
+      // API → worker → SIEM korelasyonu (LOG-01; P-08).
+      traceId: currentTrace()?.traceId,
       method: meta?.method,
       route: meta?.route,
       details,
