@@ -21,6 +21,10 @@
 //   bağlanır; kod yalnız adres planda başka bir etkin üyenin doğrulanmış misafir adresi ya da hesap adresiyse gönderilir
 //   (yanıt aynı). Bu kod giriş ucunda doğrulanmaz: birleştirme ucu `GuestMergeCodes.consume` ile kendi transaction'ında
 //   tüketir.
+// - `link_identity` (ACC-02 AC1): Apple/Google girişinde sağlayıcının doğruladığı adres mevcut bir hesaba aitse
+//   otomatik bağlama yapılmaz. Kod yalnız bu tarayıcının OIDC girişimi bağlama bekliyorsa ve adres girişimdeki hesap
+//   adresiyse gönderilir (yanıt aynı); challenge girişime bağlanır. Doğrulama aynı tarayıcıdan (girişim çerezi) yapılır;
+//   kimlik hesaba eklenir ve hesap oturumu açılır.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -41,16 +45,17 @@ import { betaCodeHmac, identityHmac, newOtpCode, otpCodeHmac, PEPPER_VERSION } f
 import { EmailOutbox } from '../notifications/index.js';
 import { normalizeEmail } from './email.js';
 import { GuestSessions } from './guest-sessions.js';
+import { OidcLogin } from './oidc.js';
 import { type IssuedSession, Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
 const VALID_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const RESEND_AFTER_SEC = 60;
-type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin' | 'guest_merge';
-const SUPPORTED: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin', 'guest_merge']);
+type CodePurpose = 'login' | 'guest_upgrade' | 'guest_rejoin' | 'guest_merge' | 'link_identity';
+const SUPPORTED: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin', 'guest_merge', 'link_identity']);
 /** Giriş ucunda doğrulanabilen amaçlar; `guest_merge` yalnız birleştirme ucunda tüketilir (AUT-03). */
-const VERIFIABLE: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin']);
+const VERIFIABLE: ReadonlySet<string> = new Set<CodePurpose>(['login', 'guest_upgrade', 'guest_rejoin', 'link_identity']);
 
 /** Davet token'ının hash'i; tanım trips/invite-token.ts ile aynıdır (token metninin SHA-256'sı). */
 function inviteTokenHash(token: string): Buffer {
@@ -65,7 +70,7 @@ function unsupported(pointer: string, detail: string): ProblemException {
 type VerifyOutcome =
   | { kind: 'invalid' }
   | { kind: 'wrong'; locked: boolean; emailHmac: Buffer }
-  | { kind: 'ok'; userId: string; isNew: boolean; session: IssuedSession }
+  | { kind: 'ok'; userId: string; isNew: boolean; session: IssuedSession; linkedProvider?: string }
   | { kind: 'guest'; tripId: string; memberId: string; firstVerification: boolean; session: IssuedSession };
 
 @Injectable()
@@ -81,12 +86,12 @@ export class OtpLogin {
     private readonly security: SecurityEvents,
     private readonly audit: AuditRecorder,
     private readonly flags: FeatureFlags,
+    private readonly oidc: OidcLogin,
   ) {}
 
   async request(input: Schemas['OtpRequestInput'], req: Request): Promise<Schemas['OtpChallenge']> {
-    // OIDC bağlama kendi diliminde (ACC-02); o zamana kadar açıkça reddedilir.
     if (!SUPPORTED.has(input.purpose)) throw unsupported('/purpose', 'Bu kod amacı bu sürümde desteklenmiyor.');
-    const purpose = input.purpose as CodePurpose;
+    const purpose: CodePurpose = input.purpose;
     const p = req.principal;
     if (purpose !== 'guest_rejoin' && input.inviteToken !== undefined) {
       throw unsupported('/inviteToken', 'Davet linki yalnız plana dönüş kodunda (guest_rejoin) gönderilir.');
@@ -127,6 +132,12 @@ export class OtpLogin {
       // ACC-01 AC4 ile aynı ilke: davet geçersizse ya da adres bu planda misafir değilse yanıt değişmez.
       if (memberId === null) return challenge;
     }
+    let oidcAttemptId: string | null = null;
+    if (purpose === 'link_identity') {
+      // Bağlama bekleyen girişim yoksa, başka tarayıcınınsa ya da adres girişimdeki hesabın adresi değilse yanıt aynı.
+      oidcAttemptId = (await this.oidc.linkAttemptFor(req, email)) ?? null;
+      if (oidcAttemptId === null) return challenge;
+    }
 
     const id = challenge.challengeId;
     const code = newOtpCode();
@@ -145,6 +156,7 @@ export class OtpLogin {
           expires_at: sql<Date>`now() + make_interval(mins => ${VALID_MINUTES})`,
           consumed_at: null,
           request_ip_hmac: ip === undefined ? null : identityHmac(this.config.identityPepper, 'ip:v1', ip),
+          oidc_attempt_id: oidcAttemptId,
         })
         .execute();
       await this.emails.enqueueLoginCode(trx, { to: email, purpose, code, validMinutes: VALID_MINUTES, challengeId: id });
@@ -164,7 +176,7 @@ export class OtpLogin {
     const outcome = await this.db.transaction().execute(async (trx): Promise<VerifyOutcome> => {
       const ch = await trx
         .selectFrom('identity.otp_challenge')
-        .select(['id', 'email_normalized', 'purpose', 'code_hmac', 'pepper_version', 'attempts', 'consumed_at', 'trip_member_id'])
+        .select(['id', 'email_normalized', 'purpose', 'code_hmac', 'pepper_version', 'attempts', 'consumed_at', 'trip_member_id', 'oidc_attempt_id'])
         .select(sql<boolean>`expires_at > now()`.as('live'))
         .where('id', '=', input.challengeId)
         .forUpdate()
@@ -194,6 +206,14 @@ export class OtpLogin {
       if (consumed.numUpdatedRows !== 1n) return { kind: 'invalid' };
 
       if (ch.purpose === 'guest_rejoin') return this.rejoin(trx, ch.trip_member_id, ch.email_normalized, guest);
+      if (ch.purpose === 'link_identity') {
+        // Kod tüketilmiş kalır: girişim çerezi yoksa ya da girişim artık geçerli değilse aynı geçersiz yanıt.
+        const linked = await this.oidc.completeLink(trx, ch.oidc_attempt_id, ch.email_normalized, req);
+        if (!linked) return { kind: 'invalid' };
+        await trx.updateTable('identity.app_user').set({ last_login_at: sql<Date>`now()` }).where('id', '=', linked.userId).execute();
+        const session = await this.sessions.issue(trx, linked.userId, previous, { authenticated: true });
+        return { kind: 'ok', userId: linked.userId, isNew: false, session, linkedProvider: linked.provider };
+      }
 
       let user = await trx
         .selectFrom('identity.app_user')
@@ -316,11 +336,22 @@ export class OtpLogin {
     }
 
     const csrfToken = this.sessions.writeCookies(res, outcome.session);
+    if (outcome.linkedProvider !== undefined) {
+      this.oidc.clearCookie(res);
+      void this.security.emit({
+        type: 'auth.oidc.linked',
+        severity: 'medium',
+        decision: 'allow',
+        reasonCode: 'email_code',
+        actor: { kind: 'user', id: outcome.userId },
+        details: { provider: outcome.linkedProvider },
+      });
+    }
     void this.security.emit({
       type: 'auth.login.succeeded',
       severity: 'info',
       decision: 'allow',
-      reasonCode: outcome.isNew ? 'signup' : 'login',
+      reasonCode: outcome.linkedProvider !== undefined ? 'oidc_link' : outcome.isNew ? 'signup' : 'login',
       actor: { kind: 'user', id: outcome.userId },
     });
     const user = await this.users.load(outcome.userId);

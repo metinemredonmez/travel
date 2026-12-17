@@ -61,7 +61,7 @@ paths:
       operationId: requestOtp
       tags: [Kimlik]
       summary: E-posta kodu iste
-      description: "6 haneli, 10 dakika geçerli, tek kullanımlık kod gönderir. Yanıt her durumda aynıdır (hesap var/yok, e-posta sınırı dolu); hesabın varlığı sızdırılmaz (ACC-01 AC4). Eşik aşılırsa (e-posta başına saatte 5, IP başına saatte 20) 429 `captcha-required` döner; istemci CAPTCHA token'ıyla tekrar dener (AUT-02, AUT-05). Kod e-postasındaki bağlantılar sabit origin'den üretilir (MAIL-01). `guest_upgrade` misafir çerezi ister (yoksa 422). `guest_rejoin` `inviteToken` ister; davet geçersizse ya da adres o planda etkin bir misafire ait değilse yanıt yine 202'dir ama kod üretilmez ve e-posta gitmez. `guest_merge` ve `link_identity` henüz 422 döner (GRP-14, ACC-02)."
+      description: "6 haneli, 10 dakika geçerli, tek kullanımlık kod gönderir. Yanıt her durumda aynıdır (hesap var/yok, e-posta sınırı dolu); hesabın varlığı sızdırılmaz (ACC-01 AC4). Eşik aşılırsa (e-posta başına saatte 5, IP başına saatte 20) 429 `captcha-required` döner; istemci CAPTCHA token'ıyla tekrar dener (AUT-02, AUT-05). Kod e-postasındaki bağlantılar sabit origin'den üretilir (MAIL-01). `guest_upgrade` misafir çerezi ister (yoksa 422). `guest_rejoin` `inviteToken` ister; davet geçersizse ya da adres o planda etkin bir misafire ait değilse yanıt yine 202'dir ama kod üretilmez ve e-posta gitmez. `guest_merge` kodu yalnız adres planda birleştirilecek başka bir kayda aitse gönderilir (GRP-14). `link_identity` kodu yalnız bu tarayıcıda bağlama bekleyen bir Apple/Google girişimi (`__Host-oidc` çerezi) varsa ve adres o girişimdeki hesabın adresiyse gönderilir; challenge girişime bağlanır. Koşul tutmazsa yanıt yine 202'dir ama kod üretilmez (ACC-02 AC1)."
       parameters:
         - $ref: "#/components/parameters/ClientVersion"
         - $ref: "#/components/parameters/ClientIntegrity"
@@ -271,7 +271,7 @@ paths:
       operationId: startOidc
       tags: [Kimlik]
       summary: Apple/Google girişini başlat
-      description: "Giriş girişimi kaydı açar: `state`, `nonce` ve PKCE S256 doğrulayıcısı sunucuda üretilir ve girişime bağlanır. Web'de girişim kısa ömürlü HttpOnly `__Host-oidc` çerezine de bağlanır; yanıt sağlayıcı yetkilendirme adresini döner. Mobilde yerel SDK'ya verilecek `nonce` döner (TOK-03)."
+      description: "Giriş girişimi kaydı açar: `state`, `nonce` ve PKCE S256 doğrulayıcısı sunucuda üretilir ve girişime bağlanır. Web'de girişim kısa ömürlü HttpOnly `__Host-oidc` çerezine de bağlanır; yanıt sağlayıcı yetkilendirme adresini döner. Mobilde yerel SDK'ya verilecek `nonce` döner (TOK-03). Apple'da `response_mode=form_post`: web sayfası sağlayıcının POST'unu alır ve `code` + `state` değerini aynı-site isteğiyle callback'e iletir. Yapılandırılmamış sağlayıcı 404. Mobil (`client: mobile`) mobil oturumla (SES-M) açılır; bu sürümde 422."
       parameters:
         - $ref: "#/components/parameters/Provider"
         - $ref: "#/components/parameters/ClientVersion"
@@ -348,7 +348,7 @@ paths:
       operationId: completeOidc
       tags: [Kimlik]
       summary: Apple/Google girişini tamamla
-      description: "Web: `code` + `state` girişime ve `__Host-oidc` çerezine karşı doğrulanır, code PKCE doğrulayıcısıyla değiş tokuş edilir. Mobil: ID token imza, `iss`, `aud`, `exp` ve girişimin `nonce` değeriyle doğrulanır. Code ve girişim tek kullanımlıktır. Eşleştirme `iss + sub`; e-postası mevcut bir hesapla çakışan yeni kimlik otomatik bağlanmaz, 409 `account-link-required` döner ve bağlama `link_identity` amaçlı e-posta koduyla yapılır (ACC-02 AC1, TOK-03). Web'de geçerli misafir çerezi varsa OTP doğrulamasındaki gibi `claimableGuestMembership` döner; bağlama ayrı claim ucuyla yapılır (ACC-04)."
+      description: "Web: `code` + `state` girişime ve `__Host-oidc` çerezine karşı doğrulanır, code PKCE doğrulayıcısıyla değiş tokuş edilir. Mobil: ID token imza, `iss`, `aud`, `exp` ve girişimin `nonce` değeriyle doğrulanır. Code ve girişim tek kullanımlıktır. Eşleştirme `iss + sub`; e-postası mevcut bir hesapla çakışan yeni kimlik otomatik bağlanmaz, 409 `account-link-required` döner ve bağlama `link_identity` amaçlı e-posta koduyla yapılır (ACC-02 AC1, TOK-03). Web'de geçerli misafir çerezi varsa OTP doğrulamasındaki gibi `claimableGuestMembership` döner; bağlama ayrı claim ucuyla yapılır (ACC-04). Ret nedenleri ayrıştırılmaz: girişim yok ya da başka tarayıcının, `state` uyuşmuyor, kod kullanılmış, sağlayıcı yanıtı ya da ID token geçersiz, sağlayıcı doğrulanmış e-posta vermedi → 400 `oidc-failed`. Yeni hesapta kapalı beta davet kodu yoksa 403 `beta-invite-required` ve girişim en çok 10 dakika bekler: aynı `attemptId`, `state` ve çerezle `betaInviteCode` eklenerek tamamlanır (sağlayıcıya yeniden gidilmez). Mobil gövde (`idToken`) ve `tripInviteToken` bu sürümde 422."
       parameters:
         - $ref: "#/components/parameters/Provider"
         - $ref: "#/components/parameters/ClientVersion"
@@ -10304,7 +10304,7 @@ components:
         purpose:
           type: string
           enum: [login, guest_upgrade, guest_rejoin, guest_merge, link_identity]
-          description: "Kodun amacı. Kod yalnız bu amaçla ve bu challenge ile kullanılabilir (AUT-03). `login`: giriş/kayıt. `guest_upgrade`: misafir hesap açar (ACC-04). `guest_rejoin`: misafir başka cihazdan plana döner (GRP-03 AC4). `guest_merge`: misafir iki kaydını e-posta doğrulamasıyla kendisi birleştirir (PRD §6.5; challenge misafir çerezindeki üyeye bağlanır). `link_identity`: OIDC kimliğini mevcut hesaba bağlama (ACC-02 AC1; 41-data-model.md'de yok, 43-api.md §3 açık soru)."
+          description: "Kodun amacı. Kod yalnız bu amaçla ve bu challenge ile kullanılabilir (AUT-03). `login`: giriş/kayıt. `guest_upgrade`: misafir hesap açar (ACC-04). `guest_rejoin`: misafir başka cihazdan plana döner (GRP-03 AC4). `guest_merge`: misafir iki kaydını e-posta doğrulamasıyla kendisi birleştirir (PRD §6.5; challenge misafir çerezindeki üyeye bağlanır). `link_identity`: Apple/Google kimliğini mevcut hesaba bağlama (ACC-02 AC1); kod bağlama bekleyen girişime bağlanır, doğrulama aynı tarayıcıdan yapılır ve kimlik hesaba eklenir."
         inviteToken:
           type: string
           minLength: 22
@@ -10862,6 +10862,28 @@ components:
           type: array
           items:
             type: object
+        authIdentities:
+          type: array
+          description: "Hesaba bağlı Apple/Google kimlikleri (ACC-02): sağlayıcı, `iss`, `sub`, bağlama anındaki e-posta, bağlama ve son kullanım zamanı."
+          items:
+            type: object
+            required: [provider, issuer, subject, linkedAt]
+            properties:
+              provider:
+                type: string
+                enum: [apple, google]
+              issuer:
+                type: string
+              subject:
+                type: string
+              emailAtLink:
+                type: [string, "null"]
+              linkedAt:
+                type: string
+                format: date-time
+              lastUsedAt:
+                type: [string, "null"]
+                format: date-time
     WaitlistInput:
       type: object
       required: [email, privacyNoticeVersion]

@@ -10,6 +10,7 @@ import { AuthController } from './auth.controller.js';
 import { DeviceLinks } from './device-links.js';
 import { GuestSessions } from './guest-sessions.js';
 import { MeController } from './me.controller.js';
+import { OidcLogin } from './oidc.js';
 import { GuestMergeCodes, OtpLogin } from './otp.js';
 import { SavedOriginsController } from './saved-origins.controller.js';
 import { SavedOrigins } from './saved-origins.js';
@@ -38,6 +39,7 @@ import { UserViews } from './users.js';
   controllers: [AuthController, MeController, SavedOriginsController, DataExportDownloadController],
   providers: [
     OtpLogin,
+    OidcLogin,
     GuestMergeCodes,
     DeviceLinks,
     Sessions,

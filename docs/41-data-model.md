@@ -1047,6 +1047,28 @@ E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo
 | `created_at`, `last_used_at` | `timestamptz` | ✗/✓ | `now()`/— | — | — |
 
 - İndeks: `(user_id)`.
+- **Uygulama (ACC-02, 17.12.2026): migration `0043_oidc_login.sql`.** İndeks yerine `UNIQUE (user_id, provider)` (hesapta sağlayıcı başına bir kimlik; Varsayım). `issuer` ve `subject` 1–255 karakter; `email_at_link` NFKC + küçük harf. RLS yok (kimlik çekirdeği gibi doğrudan yetki): `app_api` yalnız SELECT, INSERT ve `last_used_at` UPDATE; DELETE yalnız hesap silmede `CASCADE`. Veri dökümü (ACC-07) `authIdentities` ile hesabın kimliklerini içerir (`sub` dahil).
+
+##### `identity.oidc_attempt` (ACC-02, 0043)
+
+Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayıcısı hiç saklanmaz (girişim çerezindeki bağlama değeri ve kimlik pepper'ından HMAC ile türetilir).
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | v7 | PK | Girişim kimliği; çerezde de var |
+| `provider` | `text` | ✗ | — | `CHECK IN ('apple','google')` | — |
+| `client` | `text` | ✗ | — | `CHECK (client = 'web')` | Mobil yol SES-M ile |
+| `state_hash`, `binding_hash`, `nonce_hash` | `bytea` | ✗ | — | 32 bayt | SHA-256(`state`), SHA-256(çerez bağlama değeri), SHA-256(`nonce`) |
+| `guest_member_id` | `uuid` | ✓ | — | — | Başlatırken tarayıcıdaki misafir üyelik (ACC-04: davet kodunun yerine geçebilir) |
+| `status` | `text` | ✗ | `'started'` | `started`, `exchanged`, `signup_pending`, `link_pending`, `completed`, `failed` | Tek yönlü (tetikleyici) |
+| `id_issuer`, `id_subject`, `id_email` | `text` | ✓ | — | Yalnız iki bekleme durumunda dolu | Doğrulanan kimlik; bitince boşaltılır |
+| `link_user_id` | `uuid` | ✓ | — | FK `app_user` `ON DELETE CASCADE`; yalnız `link_pending` | Bağlanacak hesap |
+| `created_at`, `expires_at`, `finished_at` | `timestamptz` | ✗/✗/✓ | `now()`/—/— | `expires_at <= created_at + 20 dk`; `finished_at` yalnız bitişte | Başlatma 10 dk; bekleme en çok 10 dk uzatır |
+
+- Tetikleyici `oidc_attempt_guard`: bitmiş girişim değişmez; geçişler `started → exchanged|failed`, `exchanged → signup_pending|link_pending|completed|failed`, `signup_pending → signup_pending|link_pending|completed|failed`, `link_pending → link_pending|completed|failed`. Bağlama alanları (sağlayıcı, istemci, özetler, misafir üye, oluşturma) değişmez; beklemede kimlik değişmez.
+- `app_api`: SELECT, INSERT ve yalnız `status`, kimlik alanları, `link_user_id`, `expires_at`, `finished_at` UPDATE. DELETE yok.
+- İndeks: `(expires_at)`; `(link_user_id) WHERE link_user_id IS NOT NULL`.
+- Saklama işi yok (Öneri: sertleştirme diliminde bitmiş ve süresi geçmiş girişimler silinsin).
 
 ##### `identity.session` (PRD: Session; web, kayıtlı ve misafir)
 
@@ -1113,8 +1135,9 @@ E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo
 | `expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= created_at + interval '10 minutes')` | — |
 | `consumed_at` | `timestamptz` | ✓ | — | — | Atomik tüketim (§10) |
 | `request_ip_hmac` | `bytea` | ✓ | — | — | IP başına sınır analizi için anahtarlı özet; ham IP yok |
+| `oidc_attempt_id` | `uuid` | ✓ | — | FK `oidc_attempt` `ON DELETE CASCADE`; `CHECK ((purpose = 'link_identity') = (oidc_attempt_id IS NOT NULL))` | ACC-02 (0043): bağlama kodu tek girişime bağlı |
 
-- İndeks: `(email_normalized, purpose, created_at DESC)`; `(expires_at)`.
+- İndeks: `(email_normalized, purpose, created_at DESC)`; `(expires_at)`; `(oidc_attempt_id) WHERE oidc_attempt_id IS NOT NULL`.
 - Hız sınırı (e-posta başına saatte 5, IP başına saatte 20) Redis'te tutulur; tablo kanıt ve tüketim içindir.
 - **Uygulama notu (11.12.2026, `0004_identity_core.sql`):**
   - Üye kısıtı `CHECK ((purpose IN ('login','link_identity')) = (trip_member_id IS NULL))` olarak yazıldı. Önceki taslak yalnız `login`'i muaf tutuyordu; OIDC bağlama da bir plana bağlı değil.

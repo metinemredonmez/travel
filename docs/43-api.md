@@ -544,7 +544,7 @@ sequenceDiagram
 - **CAPTCHA sağlayıcısı** (AUT-05): seçilmedi. Kişisel veri aktarımı ve çerez etkisi **[HUKUK-UZMAN]**.
 - **ASCII dışı (SMTPUTF8) e-posta adresleri** açık betada kabul edilecek mi? Kabul edilecekse veritabanı ve uygulama aynı Unicode küçük harf kuralını kullanmalı.
 - **Aydınlatma metni:** giriş ekranında yalnız taslak notu var. Yeni hesapta `privacy_notice / shown` kaydı yazılıyor. Bu kaydın yeterliliği ve metnin içeriği **[HUKUK-UZMAN]**.
-- **`link_identity` amacı:** Koordinatör kararıyla (11.12.2026) [41-data-model.md](41-data-model.md) `otp_challenge.purpose` listesine eklendi.
+- **`link_identity` amacı:** Koordinatör kararıyla (11.12.2026) [41-data-model.md](41-data-model.md) `otp_challenge.purpose` listesine eklendi. ACC-02 ile uygulandı (17.12.2026): kod bağlama bekleyen OIDC girişimine bağlanır (`otp_challenge.oidc_attempt_id`).
 - **Organizatör yetkili cihaz bağlama** (koordinatör ara kararı 11.12.2026: aşağıdaki öneri kabul edildi; ürün sahibi onayı bekliyor). Kayıtlı organizatör ya da ortak organizatör üyesine cihaz bağlama koduyla bağlanan bir cihaz, plan içinde organizatör yetkisi taşımalı mı? Öneri: bu oturumda organizatör işlemleri 403 `account-required` dönsün; kişi hesabıyla giriş yapsın. PRD'de açık değil.
 - **Birden çok plana misafir bağlantısı.** Bir tarayıcı aynı anda birden çok plana misafir olarak bağlanabilmeli mi? Şimdilik hayır: ikinci plana katılım 409 `guest-session-conflict` döner ya da `replaceGuestSession=true` ile değiştirilir.
 - **Mobil uygulama doğrulaması.**
@@ -731,6 +731,7 @@ sequenceDiagram
 | `ambiguous-credentials` | 400 | Çerez ve Bearer birlikte (SES-01) | Hata; istemci hatası |
 | `idempotency-key-missing` | 400 | Zorunlu `Idempotency-Key` yok | Anahtar üretip tekrar |
 | `otp-invalid` | 400 | Kod yanlış, süresi geçmiş ya da kullanılmış (ayırt edilmez) | Kodu yeniden iste |
+| `oidc-failed` | 400 | Apple/Google girişi tamamlanamadı: girişim yok ya da başka tarayıcının, `state` uyuşmuyor, kod kullanılmış, sağlayıcı yanıtı ya da ID token geçersiz, sağlayıcı doğrulanmış e-posta vermedi (ayırt edilmez; neden güvenlik olayında) | Girişi yeniden başlat; olmazsa e-posta kodu |
 | `device-link-code-invalid` | 400 | Cihaz bağlama kodu geçersiz (ayırt edilmez) | Diğer cihazda yeni kod |
 | `client-version-unsupported` | 400 | `X-Client-Version` asgari sürümün altında; gövdede `minimumVersion` | Güncelleme ekranı |
 | `unauthenticated` | 401 | Oturum yok ya da geçersiz | Mobil: bir kez refresh; web: giriş |
@@ -749,7 +750,7 @@ sequenceDiagram
 | `already-member` | 409 | `claim`: hesap planda zaten üye | Birleştirme onayı sor |
 | `guest-already-claimed` | 409 | Misafir kaydı başka hesaba bağlı | Giriş ekranı |
 | `guest-session-conflict` | 409 | Tarayıcı başka plana misafir olarak bağlı | Hesap aç ya da değiştir |
-| `account-link-required` | 409 | OIDC e-postası başka hesapta | `link_identity` kodu |
+| `account-link-required` | 409 | Apple/Google'ın doğruladığı e-posta mevcut bir hesapta; otomatik bağlanmaz (ACC-02 AC1) | Aynı tarayıcıda `link_identity` kodu iste ve doğrula |
 | `payload-too-large` | 413 | Gövde sınırı aşıldı | Hata |
 | `unsupported-media-type` | 415 | JSON dışı gövde | Hata |
 | `validation-failed` | 422 | Şema ya da iş kuralı hatası; `errors[]` | Alan hatalarını göster |
@@ -1064,7 +1065,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **Dönüş (GRP-03 AC4):** `guest_rejoin` kodu davet linki (`inviteToken`) ve katılırken verilen adresle istenir. Davet iptal edilmemiş ve süresi geçmemiş olmalı; kullanım hakkının dolu olması önemli değil. Adres bu planda etkin bir misafire ait değilse ya da davet geçersizse yanıt yine 202 ve aynı biçimdedir, ama challenge yazılmaz ve e-posta gitmez. Kod doğrulanınca adres doğrulanmış sayılır (`guest_email_verified_at`) ve bu tarayıcıya yeni misafir oturumu açılır. Tarayıcının önceki misafir oturumu `rotated` olarak kapanır. Kayıtlı kullanıcının tarayıcısında dönüş istenemez (422; CSRF çerezi kullanıcı oturumuna bağlı kalsın). Üye bu arada çıkarıldıysa kod tüketilir ve tek tip 400 `otp-invalid` döner. Denetim eylemi `identity.guest.rejoin`, güvenlik olayı `auth.guest.rejoined` (bilgi).
 - **İlk doğrulama:** Adres ilk kez doğrulandığında üyenin önceki bütün misafir oturumları kapanır (`security`). Böylece başkasının adresiyle katılıp oturumu elinde tutan biri, adresin gerçek sahibiyle aynı üyeliği paylaşamaz. Bedeli: telefonda katılıp laptopta dönen kişinin telefon oturumu bir kez kapanır, telefon da adresle döner. Sonraki doğrulamalar oturum kapatmaz (test).
 - **E-posta (AUT-03, MAIL-01):** Her amaç kendi şablonuyla gider (`login_code`, `guest_upgrade_code`, `guest_rejoin_code`). Şablonlarda plan adı ve üye bilgisi yok; bağlantı sabit origin'den.
-- **Ertelenen:** `allowMerge: true` (kayıt birleştirme) ve `guest_merge` amacı GRP-14 ikinci parçasıyla geldi (aşağıdaki not). `link_identity` amacı kendi diliminde (ACC-02). Analitik `guest_upgraded` olayı rıza katmanıyla gelecek.
+- **Ertelenen:** `allowMerge: true` (kayıt birleştirme) ve `guest_merge` amacı GRP-14 ikinci parçasıyla geldi (aşağıdaki not). `link_identity` amacı ACC-02 ile geldi. Analitik `guest_upgraded` olayı rıza katmanıyla gelecek.
 - Testler: `apps/api/test/guest-upgrade.int.test.ts` (3), `packages/db/test/migrations.int.test.ts` (1 yeni test, yetki envanteri ve bayrak tohumu), birim: şablonlar.
 
 **Varsayım (ACC-04):**
@@ -1515,6 +1516,48 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
+
+**Uygulama notu (17.12.2026, ACC-02, AC1; web):** Apple ve Google ile giriş uygulandı: `startOidc` (`POST /v1/auth/oidc/{provider}/start`), `completeOidc` (`POST /v1/auth/oidc/{provider}/callback`) ve `requestOtp` / `verifyOtp` için `link_identity` amacı. İki uç bekleyenler listesinden çıktı; açıklamaları uygulanan davranışa göre yazıldı; problem kataloğuna `oidc-failed` eklendi. Kod: `apps/api/src/modules/identity/oidc.ts` (girişim, karar, bağlama), `oidc-protocol.ts` (yetkilendirme adresi, PKCE, Apple istemci sırrı, kod değişimi, JWKS önbelleği, ID token doğrulaması), `otp.ts` (`link_identity`), `users.ts` (`authMethods`), `platform/config.ts` (`OIDC_GOOGLE_CLIENT_ID`, `OIDC_GOOGLE_CLIENT_SECRET`, `OIDC_APPLE_CLIENT_ID`, `OIDC_APPLE_TEAM_ID`, `OIDC_APPLE_KEY_ID`, `OIDC_APPLE_PRIVATE_KEY`; sağlayıcı yalnız istemci kimliği verilince açılır, yoksa uçlar 404; `OIDC_STUB_BASE_URL` yalnız local/ci ve yalnız yerel adres), `platform/rate-limit.ts` (`auth-oidc`). Veritabanı: migration `0043_oidc_login.sql` (`identity.auth_identity`, `identity.oidc_attempt`, `otp_challenge.oidc_attempt_id`, dökümde `authIdentities`). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Mobil yol (yerel SDK ID token'ı) mobil oturumla (SES-M) gelecek; şimdilik 422. Güvenlik kontrolleri: TOK-03 (code + PKCE S256; `state`, `nonce` ve `__Host-oidc` çerezi girişime bağlı; girişim ve kod tek kullanımlık; yönlendirme adresi sabit origin'den ve tam eşleşir), TOK-01 (yalnız RS256; `kid` yalnız yapılandırılmış anahtar kümesinden; `iss`, `aud`/`azp`, `exp`, `iat` 60 sn kayma, `nonce`, `sub` sunucuda), TOK-02 (uç adresleri üretimde kodda sabit; JWKS önbelleği 1 saat, bilinmeyen `kid` için en çok dakikada bir yenileme, kaynak yoksa fail-closed), AUT-03 (`link_identity` kodu girişime bağlı, yalnız aynı tarayıcıda doğrulanır), SES-02 (her girişte oturum kimliği yenilenir), EXT-01 (dış istekte yönlendirme izlenmez, 5 sn, 64 KB, JSON zorunlu), KEY-01 (Apple istemci sırrı her istekte 5 dakikalık ES256 JWT; uzun ömürlü sır saklanmaz), LOG-01 (`auth.oidc.failed` nedeniyle, `auth.oidc.link_required`, `auth.oidc.linked`, `auth.login.succeeded`), LOG-02 (token, kod ve `state` loglanmaz; girişimde yalnız SHA-256 özetleri).
+
+**Doğrulanmış (belge, erişim 17.12.2026):**
+
+- Google keşif belgesi (https://accounts.google.com/.well-known/openid-configuration): `issuer` `https://accounts.google.com`; yetkilendirme `https://accounts.google.com/o/oauth2/v2/auth`, token `https://oauth2.googleapis.com/token`, anahtarlar `https://www.googleapis.com/oauth2/v3/certs`; imza yalnız RS256; PKCE `plain` ve `S256`.
+- Google OpenID Connect belgesi (https://developers.google.com/identity/openid-connect/openid-connect): `iss` `https://accounts.google.com` ya da `accounts.google.com` olabilir; örnekte `email_verified` metin olarak (`"true"`) geçiyor; `nonce` tekrar saldırısına karşı kullanılır.
+- Apple keşif belgesi (https://appleid.apple.com/.well-known/openid-configuration): `issuer` `https://appleid.apple.com`; yetkilendirme `https://appleid.apple.com/auth/authorize`, token `https://appleid.apple.com/auth/token`, anahtarlar `https://appleid.apple.com/auth/keys`; RS256; `response_mode` `query`, `fragment`, `form_post`; kapsamlar `openid`, `email`, `name`; iddialar arasında `email`, `email_verified`, `is_private_email`, `nonce`. Belgede `code_challenge_methods_supported` yok.
+- Apple "Incorporating Sign in with Apple into other platforms" (https://developer.apple.com/documentation/signinwithapple/incorporating-sign-in-with-apple-into-other-platforms) ve geliştirici forumu (https://developer.apple.com/forums/thread/121760): kapsam istenince `response_mode` `form_post` olmalı.
+
+**Doğrulanmış (testle):**
+
+- Başlatma 201 `private, no-store`; yetkilendirme adresi taklit sağlayıcıya gider, `redirect_uri` `{APP_PUBLIC_ORIGIN}/giris/oidc/{provider}`, `code_challenge_method=S256`, `nonce` yanıttakiyle aynı; Apple'da `response_mode=form_post`. Taklit sağlayıcı token ucunda `redirect_uri`, `client_id`, istemci doğrulamasını (Google sırrı, Apple ES256 JWT) ve PKCE'yi denetler.
+- Yeni hesap: davet kodu yoksa 403 `beta-invite-required` ve girişim `signup_pending` olur; aynı girişim davet koduyla tamamlanır, sağlayıcıya ikinci istek gitmez. Hesap `beta_invite` ile açılır, aydınlatma kaydı yazılır, `authMethods` `email_otp` + sağlayıcı. Misafir tarayıcıda (başlatırken aynı misafir) davet kodu gerekmez, hesap `guest_upgrade`, yanıt `claimableGuestMembership` döner.
+- Sonraki giriş `iss + sub` ile; sağlayıcı e-postayı göndermese de aynı hesap.
+- TOK-03: yanlış `state` sağlayıcıya gitmeden 400; başka tarayıcı (çerez yok ya da başka girişimin çerezi) 400; yanlış sağlayıcı ucu 400; tamamlanan girişimin tekrarı 400; aynı anda iki callback'ten yalnız biri kodu değiş tokuş eder.
+- TOK-01: `nonce`, `aud`, `iss`, `alg`, bilinmeyen `kid` ve imza hatasında girişim `failed` olur ve tekrar denenemez; token ucu 500 ya da JSON dışı yanıt 400. Birim testinde ayrıca süre, `iat`, `sub`, dizi `aud`/`azp`, biçim bozukluğu, JWKS önbelleği ve kaynak yokken fail-closed.
+- Doğrulanmamış e-posta (`false` ya da `"false"`) hesap açmaz: 400 `oidc-failed`.
+- ACC-02 AC1: e-postası mevcut hesapla eşleşen yeni kimlik 409 `account-link-required`, oturum açılmaz, kimlik bağlanmaz. Bağlama kodu yalnız aynı tarayıcıdan ve girişimdeki adres için üretilir (başka tarayıcı ve başka adres 202 ama kod yok). Kod başka tarayıcıda doğrulanırsa 400 `otp-invalid` ve kod yanar. Aynı tarayıcıda doğrulanınca kimlik hesaba eklenir, oturum açılır, girişim çerezi silinir; denetim `identity.auth_identity.link`, güvenlik olayı `auth.oidc.linked`. Süresi geçmiş bekleyen girişim kod almaz.
+- Askıdaki hesabın bağlı kimliği giriş yapamaz. Mobil istemci, `idToken` gövdesi ve `tripInviteToken` 422.
+- Testler: `apps/api/test/oidc.int.test.ts` (6), `apps/api/test/unit/oidc.unit.test.ts` (5), `packages/db/test/migrations.int.test.ts` ("Apple/Google ile giriş (ACC-02)", yetki envanteri).
+
+**Varsayım (ACC-02):**
+
+- Apple token ucunda PKCE'yi belgede bulamadık (doğrulanamadı). Parametreler yine gönderilir; RFC 6749 §3.1'e göre sunucu tanımadığı parametreyi yok sayar. Apple'da bağlama `state`, `nonce`, girişim çerezi ve istemci sırrıyla sağlanır.
+- Apple istemci sırrının üst ömrü SIWA belgesinde doğrulanamadı (dolaylı kaynakta 180 gün). Her token isteğinde 5 dakikalık sır üretilir.
+- Hesapta sağlayıcı başına bir kimlik. İkinci Google hesabı aynı hesaba bağlanamaz.
+- Yeni hesap yalnız sağlayıcının doğruladığı e-postayla açılır. Apple'ın gizli aktarma adresi (`is_private_email`) doğrulanmış sayılır ve hesap adresi olur.
+- Girişim çerezi `SameSite=Lax`: Apple'ın `form_post`'u çapraz siteden gelir; çerezi taşımaz. Web sayfası POST'u alır, kodu aynı-site isteğiyle API'ye iletir.
+- Yanlış `state` girişimi yakmaz (256 bit; tahmin edilemez, başka tarayıcı girişimi bozamaz). Kod değişimi başladıktan sonraki her hata girişimi yakar.
+
+**Öneri (ACC-02):**
+
+- Web istemcisi `/giris/oidc/{provider}` sayfasını yazarken Apple POST'unu sunucu tarafında karşılasın, `code` ve `state` değerini adres çubuğuna ve geçmişe yazmasın.
+- Tamamlanan, başarısız ve süresi geçen girişimler ile kullanılmış kodlar saklama işiyle silinsin (sertleştirme dilimi; `otp_challenge` için de bir saklama işi yok).
+- Mobilde yerel SDK yolu SES-M ile: `nonce` başlatmada üretiliyor; ID token aynı doğrulamadan geçecek.
+
+**Açık soru (ACC-02):**
+
+- Apple ve Google istemci kimlikleri, Apple takım ve anahtar kimliği sahibin geliştirici hesaplarında oluşturulmalı. Yönlendirme adresleri marka alan adı seçilince kaydedilecek.
+- Apple'ın gizli aktarma adresiyle açılan hesaplara giden işlem e-postaları için Apple'ın e-posta aktarma kaydı (gönderen alan adı) gerekiyor mu? Belgede bakılmadı (doğrulanamadı).
+- Kimlik bağlama ve "Apple/Google ile giriş" bilgisinin aydınlatma metnine eklenmesi, sağlayıcıdan alınan e-postanın işlenme dayanağı **[HUKUK-UZMAN]**.
 
 **Uygulama notu (16.12.2026, ACC-07, AC1):** Veri dışa aktarma uygulandı: `requestDataExport` (`POST /v1/me/export`), `getDataExport` (`GET /v1/me/exports/{exportId}`) ve `downloadDataExport` (`GET /v1/data-exports/{exportToken}`). Spec'e indirme ucu ve `DataExportDocument` şeması eklendi; iki ucun açıklaması uygulanan davranışa göre yazıldı; uçlar bekleyenler listesinden çıktı. Kod: `apps/api/src/modules/identity/data-export.ts`, `data-export.controller.ts`, `me.controller.ts`. Veritabanı: migration `0042_data_export.sql` (`identity.data_export_request`, beş SECURITY DEFINER fonksiyon). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AUT-05 (son 10 dakikada kodla giriş), AZ-01 (kayıt yalnız sahibine; başkasının kaydı 404), AZ-03 (tek kullanımlık, süreli bağlantı; her ret aynı 404), DAT-02 ve FIL-04 (üretme ile indirme ayrı yetki; `attachment`, `no-store`, `no-referrer`), SES-04 (bağlantı onu alan oturuma bağlı; çıkış ve hesap silme talebi bağlantıyı geçersiz kılar), RES-01 (günde 2 talep, `export` sınıfı), LOG-01 (talep, bağlantı ve indirme güvenlik olayı), LOG-02 (token yalnız SHA-256 özetiyle saklanır, olayda yok).
 

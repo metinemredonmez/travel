@@ -1,10 +1,11 @@
-// /v1/auth/* — operationId: requestOtp, verifyOtp, logout (43-openapi.yaml).
+// /v1/auth/* — operationId: requestOtp, verifyOtp, startOidc, completeOidc, logout (43-openapi.yaml).
 // Gövde şeması, kimlik gereksinimi, Origin/CSRF ve hız sınırı platform guard'larında spec'ten uygulanır.
-import { Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Controller, Header, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { GuestSessions } from './guest-sessions.js';
+import { OidcLogin } from './oidc.js';
 import { OtpLogin } from './otp.js';
 import { Sessions } from './sessions.js';
 
@@ -12,6 +13,7 @@ import { Sessions } from './sessions.js';
 export class AuthController {
   constructor(
     private readonly otp: OtpLogin,
+    private readonly oidc: OidcLogin,
     private readonly sessions: Sessions,
     private readonly guests: GuestSessions,
   ) {}
@@ -28,6 +30,30 @@ export class AuthController {
   @AllowedQuery()
   async verifyOtp(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['AuthResult']> {
     return this.otp.verify(req.body as Schemas['OtpVerifyInput'], req, res);
+  }
+
+  @Post('oidc/:provider/start')
+  @HttpCode(201)
+  @AllowedQuery()
+  @Header('Cache-Control', 'private, no-store')
+  async startOidc(
+    @Param('provider') provider: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Schemas['OidcStartResult']> {
+    return this.oidc.start(provider, req.body as Schemas['OidcStartInput'], req, res);
+  }
+
+  @Post('oidc/:provider/callback')
+  @HttpCode(200)
+  @AllowedQuery()
+  @Header('Cache-Control', 'private, no-store')
+  async completeOidc(
+    @Param('provider') provider: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Schemas['AuthResult']> {
+    return this.oidc.complete(provider, req.body as Schemas['OidcCallbackInput'], req, res);
   }
 
   @Post('logout')

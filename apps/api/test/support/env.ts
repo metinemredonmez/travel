@@ -36,5 +36,17 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   // Rotalama da testte varsayılan kapalı (süreler yaklaşık); açık olan testler yerel Valhalla taklidini verir.
   process.env.ROUTING_PROVIDER = 'disabled';
   delete process.env.VALHALLA_BASE_URL;
+  // Apple/Google girişi testte varsayılan kapalı; açık olan testler yerel OIDC taklidini verir (oidc-stub.ts).
+  for (const k of [
+    'OIDC_STUB_BASE_URL',
+    'OIDC_GOOGLE_CLIENT_ID',
+    'OIDC_GOOGLE_CLIENT_SECRET',
+    'OIDC_APPLE_CLIENT_ID',
+    'OIDC_APPLE_TEAM_ID',
+    'OIDC_APPLE_KEY_ID',
+    'OIDC_APPLE_PRIVATE_KEY',
+  ]) {
+    delete process.env[k];
+  }
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

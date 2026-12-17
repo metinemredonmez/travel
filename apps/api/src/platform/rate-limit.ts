@@ -44,6 +44,8 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'auth-otp-email': { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny', exceeded: 'captcha-required' },
   // Kod başına 5 yanlış deneme veritabanında; IP başına 10 dakikada 30 doğrulama (43-api §7, Varsayım).
   'auth-otp-verify': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
+  // Apple/Google başlatma ve callback: IP başına 10 dakikada 20 (43-api §7, Varsayım; ACC-02).
+  'auth-oidc': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny' },
   read: { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'allow' },
   // Kenar rotaları (`/r`, `/og`): asıl sınır CDN'de IP başına 120/dk (43-api §7, Varsayım); api aynı sınırı
   // ikinci katman olarak uygular. Kişisel veri içermeyen yönlendirme: sayaç deposu yoksa geçer.

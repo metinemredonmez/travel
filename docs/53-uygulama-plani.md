@@ -59,9 +59,10 @@ Bitmiş ve ana dalda olan işler (CI yeşil). Kod tabanında `apps/api`, `apps/w
 | Bildirim | Mobil push sunucu tarafı: cihaz kaydı ve silme, push alan türde kayıtlı üyenin her cihazına bir kez, sabit metin (kişisel veri yok), geçersiz cihaz iptali; sağlayıcı seçilene kadar kapalı (NOT-03) | `4763542` |
 | Hesap | Hesap silme: yeniden doğrulamayla talep, 14 gün geri alma, oturumlar hemen biter, bekleme süresinde uçlar kapalı; kalıcı silmede "Silinmiş üye", organizatörlük devri, IBAN, cihaz, bildirim ve arama silinir; organizatörsüz plan 30 gün sonra silinir (ACC-05, AC1–AC3) | `433c274` |
 | Hesap | Rıza tercihleri: aydınlatma okundu kaydı (güncel sürüm), analitik ve pazarlama ayrı ve yalnız değişince; pazarlama e-postası gönderim anında rızayla; İYS aktarım işi (bağlantı seçilene kadar kapalı) (ACC-06, AC1–AC3 sunucu tarafı) | `e658c11` |
-| Hesap | Veri dışa aktarma: 24 saat geçerli kayıt, sahibine 15 dakikalık tek kullanımlık bağlantı (oturuma bağlı), kimliksiz indirmede JSON belge anında üretilir; başka üyelerin adları yok (ACC-07, AC1) | bu commit |
+| Hesap | Veri dışa aktarma: 24 saat geçerli kayıt, sahibine 15 dakikalık tek kullanımlık bağlantı (oturuma bağlı), kimliksiz indirmede JSON belge anında üretilir; başka üyelerin adları yok (ACC-07, AC1) | `1850e71` |
+| Hesap | Apple ve Google ile giriş (web): code + PKCE S256, girişim çerezi, tek kullanımlık girişim; ID token imza, `iss`, `aud`, süre ve `nonce` sunucuda; eşleştirme `iss + sub`; e-postası mevcut hesap otomatik bağlanmaz, aynı tarayıcıda e-posta koduyla bağlanır; yeni hesap doğrulanmış e-posta ve davet kodu (ya da misafir üyelik) ister; mobil yol SES-M ile (ACC-02, AC1) | bu commit |
 
-Test sayıları (16.12.2026, yerel): API birim 187, API entegrasyon 227, veritabanı entegrasyon 64, veritabanı birim 7, web 6. Bu koşuda hepsi geçti. `license-expiry` entegrasyon testi yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden ara sıra düşebilir; temiz veritabanında (CI) geçer.
+Test sayıları (17.12.2026, yerel): API birim 192, API entegrasyon 233, veritabanı entegrasyon 65, veritabanı birim 7, web 6. Bu koşuda hepsi geçti. `license-expiry` entegrasyon testi yeniden kullanılan test veritabanında önceki koşuların denetim kaydı yüzünden ara sıra düşebilir; temiz veritabanında (CI) geçer.
 
 Kısmen yapılan ya da hiç başlanmamış altyapı:
 
@@ -114,7 +115,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 
 **Aşama 3 — Bildirim (4 iş):** NOT-01 uygulama içi bildirim (M) — **bitti (16.12.2026)**, NOT-02 e-posta iletileri ve günlük özet (M) — **bitti (16.12.2026)**, NOT-J zamanlanmış işler: oylama kapanışı, hava uyarısı, tamamlanma (M) — **bitti (16.12.2026)**, NOT-03 push sunucu tarafı (M, AS) — **bitti (16.12.2026)**. Kartlar: BUS-05, LOG, MAIL.
 
-**Aşama 4 — Hesap, gizlilik ve mobil oturumu (5 iş):** ACC-05 hesap silme (L) — **bitti (16.12.2026; AC4 AI dilimine bağlı)**, ACC-06 aydınlatma ve İYS onayı, sunucu tarafı (M) — **bitti (16.12.2026; İYS bağlantısı ve AI aydınlatması bekliyor)**, ACC-07 veri dışa aktarma (M, AS) — **bitti (16.12.2026; AI verisi AI diliminde eklenecek)**, ACC-02 Apple ve Google ile giriş (M, AS), SES-M mobil JWT ve dönen refresh ailesi (M, AS). Kartlar: SES-05, TOK-01, DAT, AUT.
+**Aşama 4 — Hesap, gizlilik ve mobil oturumu (5 iş):** ACC-05 hesap silme (L) — **bitti (16.12.2026; AC4 AI dilimine bağlı)**, ACC-06 aydınlatma ve İYS onayı, sunucu tarafı (M) — **bitti (16.12.2026; İYS bağlantısı ve AI aydınlatması bekliyor)**, ACC-07 veri dışa aktarma (M, AS) — **bitti (16.12.2026; AI verisi AI diliminde eklenecek)**, ACC-02 Apple ve Google ile giriş (M, AS) — **bitti (17.12.2026; web; mobil yol SES-M ile; istemci kimlikleri bekliyor)**, SES-M mobil JWT ve dönen refresh ailesi (M, AS). Kartlar: SES-05, TOK-01, DAT, AUT.
 
 **Aşama 5 — Analitik ve performans (2 iş):** PLT-01 rızaya bağlı analitik ve sunucu sayaçları (L), PERF performans bütçesi ve yük testi (M).
 

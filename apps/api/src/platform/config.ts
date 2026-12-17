@@ -1,4 +1,5 @@
 // Ortam yapılandırması: eksik ya da geçersiz değer başlangıçta süreci durdurur (EXC-01, fail-closed).
+import { createPrivateKey, type KeyObject } from 'node:crypto';
 export type AppProfile = 'local' | 'ci' | 'staging' | 'prod';
 
 export interface ApiConfig {
@@ -37,7 +38,52 @@ export interface ApiConfig {
   payoutKeys: PayoutKeys;
   weather: WeatherConfig;
   routing: RoutingConfig;
+  /** Apple ve Google ile giriş (ACC-02). Yapılandırılmayan sağlayıcı kapalıdır: başlatma 404 döner. */
+  oidc: OidcConfig;
 }
+
+export type OidcProviderName = 'apple' | 'google';
+
+/**
+ * OIDC sağlayıcısı (ACC-02; TOK-02: uç adresleri ve anahtar kaynağı yapılandırmadan, token'dan değil). Üretimde uç
+ * adresleri kodda sabittir; local/ci'de yalnız yerel taklit sunucu (`OIDC_STUB_BASE_URL`, loopback) kullanılabilir.
+ */
+export interface OidcProviderConfig {
+  name: OidcProviderName;
+  clientId: string;
+  /** Kabul edilen `iss` değerleri. İlki sağlayıcının kanonik adıdır (Apple istemci sırrının `aud` değeri). */
+  issuers: string[];
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  jwksUri: string;
+  /** Google: istemci sırrı. Apple: her token isteğinde ES256 ile imzalanan kısa ömürlü JWT (anahtar sır yöneticisinden). */
+  secret: { kind: 'static'; value: string } | { kind: 'apple_jwt'; teamId: string; keyId: string; privateKey: KeyObject };
+}
+
+export interface OidcConfig {
+  google: OidcProviderConfig | null;
+  apple: OidcProviderConfig | null;
+}
+
+/**
+ * Sağlayıcıların keşif belgelerinden (erişim 17.12.2026): https://accounts.google.com/.well-known/openid-configuration ,
+ * https://appleid.apple.com/.well-known/openid-configuration . Google `iss` değeri iki biçimde gelebilir
+ * (https://developers.google.com/identity/openid-connect/openid-connect).
+ */
+export const OIDC_PROVIDERS: Record<OidcProviderName, Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret'>> = {
+  google: {
+    issuers: ['https://accounts.google.com', 'accounts.google.com'],
+    authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenEndpoint: 'https://oauth2.googleapis.com/token',
+    jwksUri: 'https://www.googleapis.com/oauth2/v3/certs',
+  },
+  apple: {
+    issuers: ['https://appleid.apple.com'],
+    authorizationEndpoint: 'https://appleid.apple.com/auth/authorize',
+    tokenEndpoint: 'https://appleid.apple.com/auth/token',
+    jwksUri: 'https://appleid.apple.com/auth/keys',
+  },
+};
 
 /**
  * Hava sağlayıcısı (40 §11, ADR-011). `disabled`: sağlayıcıya hiç istek gitmez, hava bileşeni nötr
@@ -338,7 +384,66 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     payoutKeys: payoutKeys(env),
     weather: weather(env, profile),
     routing: routing(env, profile),
+    oidc: oidc(env, profile),
   };
+}
+
+// ACC-02: sağlayıcı yalnız istemci kimliği verilince açılır. CI dışarı istek atmaz: sağlayıcı açıksa yerel taklit
+// sunucu zorunlu; staging/prod'da taklit adres kabul edilmez (uç adresleri kodda sabit).
+function oidc(env: NodeJS.ProcessEnv, profile: AppProfile): OidcConfig {
+  const stubRaw = env.OIDC_STUB_BASE_URL;
+  let stub: string | null = null;
+  if (stubRaw !== undefined && stubRaw !== '') {
+    if (profile !== 'local' && profile !== 'ci') throw new Error('OIDC_STUB_BASE_URL yalnız local/ci profilinde kullanılabilir');
+    stub = origin(stubRaw, 'OIDC_STUB_BASE_URL', profile);
+    if (!LOOPBACK.has(new URL(stub).hostname)) throw new Error('OIDC_STUB_BASE_URL yalnız yerel adres olabilir');
+  }
+  const endpoints = (name: OidcProviderName): Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret'> => {
+    if (stub === null) {
+      if (profile === 'ci') throw new Error('ci profilinde OIDC sağlayıcısı yalnız OIDC_STUB_BASE_URL ile açılır');
+      return OIDC_PROVIDERS[name];
+    }
+    const base = `${stub}/${name}`;
+    return { issuers: [base], authorizationEndpoint: `${base}/authorize`, tokenEndpoint: `${base}/token`, jwksUri: `${base}/jwks` };
+  };
+  const clientId = (key: string): string | null => {
+    const v = env[key];
+    if (v === undefined || v === '') return null;
+    if (!/^[A-Za-z0-9._-]{3,200}$/.test(v)) throw new Error(`Geçersiz ${key}`);
+    return v;
+  };
+
+  const googleId = clientId('OIDC_GOOGLE_CLIENT_ID');
+  let google: OidcProviderConfig | null = null;
+  if (googleId !== null) {
+    const value = required(env, 'OIDC_GOOGLE_CLIENT_SECRET');
+    if (value.length < 16 || /\s/.test(value)) throw new Error('Geçersiz OIDC_GOOGLE_CLIENT_SECRET');
+    if ((profile === 'staging' || profile === 'prod') && value.startsWith('local-only-')) {
+      throw new Error('Yerel örnek sır üretimde kullanılamaz: OIDC_GOOGLE_CLIENT_SECRET');
+    }
+    google = { name: 'google', clientId: googleId, ...endpoints('google'), secret: { kind: 'static', value } };
+  }
+
+  const appleId = clientId('OIDC_APPLE_CLIENT_ID');
+  let apple: OidcProviderConfig | null = null;
+  if (appleId !== null) {
+    const teamId = required(env, 'OIDC_APPLE_TEAM_ID');
+    const keyId = required(env, 'OIDC_APPLE_KEY_ID');
+    if (!/^[A-Z0-9]{10}$/.test(teamId)) throw new Error('Geçersiz OIDC_APPLE_TEAM_ID');
+    if (!/^[A-Z0-9]{10}$/.test(keyId)) throw new Error('Geçersiz OIDC_APPLE_KEY_ID');
+    let privateKey: KeyObject;
+    try {
+      // Sır yöneticisi çok satırlı değeri tek satır (`\n`) olarak verebilir.
+      privateKey = createPrivateKey(required(env, 'OIDC_APPLE_PRIVATE_KEY').replace(/\\n/g, '\n'));
+    } catch {
+      throw new Error('Geçersiz OIDC_APPLE_PRIVATE_KEY');
+    }
+    if (privateKey.asymmetricKeyType !== 'ec' || privateKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
+      throw new Error('OIDC_APPLE_PRIVATE_KEY P-256 EC anahtarı olmalı (ES256)');
+    }
+    apple = { name: 'apple', clientId: appleId, ...endpoints('apple'), secret: { kind: 'apple_jwt', teamId, keyId, privateKey } };
+  }
+  return { google, apple };
 }
 
 /** Anahtar ayrımı (KEY-01): bir amaç için üretilen sır başka bir HMAC'te yeniden kullanılmaz. */

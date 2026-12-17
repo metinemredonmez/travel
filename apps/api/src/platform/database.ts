@@ -116,6 +116,40 @@ export interface Database {
     expires_at: Date;
     consumed_at: Date | null;
     request_ip_hmac: Buffer | null;
+    /** Yalnız `link_identity`: kodun bağlı olduğu OIDC girişimi (ACC-02; migration 0043). */
+    oidc_attempt_id: ColumnType<string | null, string | null | undefined, never>;
+  };
+  /** Apple/Google kimliği (ACC-02; 0043). Eşleştirme yalnız `issuer + subject`; yalnız son kullanım güncellenir. */
+  'identity.auth_identity': {
+    id: Generated<string>;
+    user_id: ColumnType<string, string, never>;
+    provider: ColumnType<string, string, never>;
+    issuer: ColumnType<string, string, never>;
+    subject: ColumnType<string, string, never>;
+    email_at_link: ColumnType<string | null, string | null, never>;
+    created_at: ColumnType<Date, never, never>;
+    last_used_at: ColumnType<Date | null, RawBuilder<Date> | undefined, RawBuilder<Date>>;
+  };
+  /**
+   * OIDC giriş girişimi (ACC-02; 0043). Bağlama özetleri değişmez; durum tek yönlü (tetikleyici). Kimlik alanları
+   * yalnız `signup_pending` ve `link_pending` durumunda dolu.
+   */
+  'identity.oidc_attempt': {
+    id: ColumnType<string, string, never>;
+    provider: ColumnType<string, string, never>;
+    client: ColumnType<string, string, never>;
+    state_hash: ColumnType<Buffer, Buffer, never>;
+    binding_hash: ColumnType<Buffer, Buffer, never>;
+    nonce_hash: ColumnType<Buffer, Buffer, never>;
+    guest_member_id: ColumnType<string | null, string | null, never>;
+    status: ColumnType<string, string | undefined, string>;
+    id_issuer: ColumnType<string | null, never, string | null>;
+    id_subject: ColumnType<string | null, never, string | null>;
+    id_email: ColumnType<string | null, never, string | null>;
+    link_user_id: ColumnType<string | null, never, string | null>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, RawBuilder<Date>>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date> | null>;
   };
   /** Cihaz bağlama kodu (GRP-14): ham kod saklanmaz; yalnız tüketim ve iptal sütunları güncellenir. */
   'identity.device_link_code': {

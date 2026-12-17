@@ -182,6 +182,30 @@ export const Problems = {
     title: 'Davet kodu gerekli',
     detail: 'Kapalı beta süresince yeni hesap için geçerli bir davet kodu gerekir.',
   }),
+  /**
+   * 400: Apple/Google girişi tamamlanamadı (ACC-02). Girişim yok, başka tarayıcının, `state` uyuşmuyor, kod
+   * kullanılmış, sağlayıcı yanıtı ya da ID token geçersiz: hepsi aynı gövde; neden güvenlik olayındadır (TOK-03).
+   */
+  oidcFailed: (): ProblemInit => ({
+    status: 400,
+    code: 'oidc-failed',
+    title: 'Giriş tamamlanamadı',
+    detail: 'Giriş yeniden başlatılmalı. Sorun sürerse e-posta koduyla giriş yapın.',
+  }),
+  /** 400: sağlayıcı doğrulanmış e-posta vermedi; yeni hesap e-postasız açılmaz (ACC-02). */
+  oidcEmailRequired: (): ProblemInit => ({
+    status: 400,
+    code: 'oidc-failed',
+    title: 'E-posta doğrulanamadı',
+    detail: 'Sağlayıcı doğrulanmış bir e-posta adresi vermedi. E-posta koduyla giriş yapın.',
+  }),
+  /** 409: sağlayıcının doğruladığı e-posta mevcut bir hesapta; bağlama `link_identity` koduyla (ACC-02 AC1). */
+  accountLinkRequired: (): ProblemInit => ({
+    status: 409,
+    code: 'account-link-required',
+    title: 'Hesap bağlama gerekli',
+    detail: 'Bu e-postayla bir hesabınız var. Bağlamak için e-postanıza gelen kodu girin.',
+  }),
   otpInvalid: (): ProblemInit => ({
     status: 400,
     code: 'otp-invalid',

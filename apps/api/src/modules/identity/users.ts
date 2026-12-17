@@ -17,14 +17,17 @@ export class UserViews {
       .executeTakeFirst();
     if (!user?.email_normalized || user.status === 'suspended') return undefined;
     const consents = consentsView(await currentConsents(this.db, userId), user.created_at);
+    // Her hesabın e-postası var: e-posta koduyla giriş her zaman açıktır. Bağlı Apple/Google kimlikleri eklenir (ACC-02).
+    const identities = await this.db.selectFrom('identity.auth_identity').select('provider').where('user_id', '=', userId).execute();
+    const authMethods: Schemas['User']['authMethods'] = ['email_otp'];
+    for (const p of ['apple', 'google'] as const) if (identities.some((i) => i.provider === p)) authMethods.push(p);
     return {
       id: user.id,
       email: user.email_normalized,
       displayName: user.display_name,
       status: user.status as 'active' | 'pending_deletion',
       deletionScheduledAt: user.deletion_effective_at?.toISOString() ?? null,
-      // OIDC kimlikleri (apple, google) auth_identity tablosuyla eklenecek.
-      authMethods: ['email_otp'],
+      authMethods,
       // IBAN kaydı ledger modülüyle gelir; o zamana kadar hiçbir kullanıcıda yoktur.
       hasPayoutInfo: false,
       consents,

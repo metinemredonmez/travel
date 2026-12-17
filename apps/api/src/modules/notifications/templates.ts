@@ -141,6 +141,13 @@ const TEMPLATES: Record<string, Renderer> = {
     'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe kayıtlarınız birleştirilmez.',
     '/giris',
   ),
+  // ACC-02: hesaba Apple ya da Google ile giriş ekleniyor (bağlama yalnız bu kodla).
+  'link_identity_code@1': codeEmail(
+    'Hesap bağlama kodunuz',
+    'Hesap bağlama kodunuz',
+    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe hesabınıza başka bir giriş yöntemi eklenmez.',
+    '/giris',
+  ),
 };
 
 export function hasTemplate(code: string, version: string): boolean {

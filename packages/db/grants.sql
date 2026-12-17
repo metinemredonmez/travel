@@ -74,6 +74,13 @@ GRANT INSERT ON identity.beta_invite_redemption TO app_api;
 -- değeri saklanmaz (HMAC); ekleme ve güncelleme kuralları tetikleyicide (0020).
 GRANT SELECT, INSERT ON identity.device_link_code TO app_api;
 GRANT UPDATE (consumed_at, consumed_session_id, revoked_at) ON identity.device_link_code TO app_api;
+-- Apple/Google ile giriş (ACC-02; TOK-03). Kimlik eklenir ve son kullanım zamanı güncellenir; iss + sub değişmez,
+-- silme yalnız hesap silmeyle (CASCADE). Girişim: api açar, durum ve kimlik alanlarını günceller; bağlama özetleri
+-- değişmez (tetikleyici, 0043).
+GRANT SELECT, INSERT ON identity.auth_identity TO app_api;
+GRANT UPDATE (last_used_at) ON identity.auth_identity TO app_api;
+GRANT SELECT, INSERT ON identity.oidc_attempt TO app_api;
+GRANT UPDATE (status, id_issuer, id_subject, id_email, link_user_id, expires_at, finished_at) ON identity.oidc_attempt TO app_api;
 
 -- Olay outbox'ı ve e-posta kutusu (41 §12, §16.2; 40 §12). api olayı ve e-postayı yalnız ekler, geri okuyamaz:
 -- e-posta kutusundaki adres ve şifreli giriş kodu api rolüne SELECT ile hiç açılmaz.

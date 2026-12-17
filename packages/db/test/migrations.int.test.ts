@@ -261,6 +261,19 @@ const APP_API_PRIVILEGES = [
   'identity.app_user:INSERT',
   'identity.app_user:SELECT',
   'identity.app_user:UPDATE',
+  // Apple/Google kimliği (ACC-02): eklenir, okunur; yalnız son kullanım güncellenir. Girişimin bağlama özetleri değişmez.
+  'identity.auth_identity(last_used_at):UPDATE',
+  'identity.auth_identity:INSERT',
+  'identity.auth_identity:SELECT',
+  'identity.oidc_attempt(expires_at):UPDATE',
+  'identity.oidc_attempt(finished_at):UPDATE',
+  'identity.oidc_attempt(id_email):UPDATE',
+  'identity.oidc_attempt(id_issuer):UPDATE',
+  'identity.oidc_attempt(id_subject):UPDATE',
+  'identity.oidc_attempt(link_user_id):UPDATE',
+  'identity.oidc_attempt(status):UPDATE',
+  'identity.oidc_attempt:INSERT',
+  'identity.oidc_attempt:SELECT',
   'identity.beta_invite(use_count):UPDATE',
   'identity.beta_invite:SELECT',
   'identity.beta_invite_redemption:INSERT',
@@ -4344,6 +4357,92 @@ test('veri dışa aktarma (ACC-07): talep ve bağlantı yalnız sahibine ve geç
     );
   } finally {
     await query(migratorUrl, `DELETE FROM trips.trip WHERE created_by_user_id IN ('${a}', '${b}')`).catch(() => undefined);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`).catch(() => undefined);
+  }
+});
+
+test('Apple/Google ile giriş (ACC-02): iss + sub tekil, hesapta sağlayıcı başına bir kimlik; girişim bağlaması değişmez ve durum tek yönlü; kimlik yalnız beklemede; bağlama kodu girişime bağlı; hesap silinince kimlik gider; dökümde kimlik var', async () => {
+  const a = await newUser('oidc-a');
+  const b = await newUser('oidc-b');
+  const G = 'https://accounts.google.com';
+  const ident = (user: string, provider: string, iss: string, sub: string, email = 'NULL') =>
+    query(apiUrl, `INSERT INTO identity.auth_identity (user_id, provider, issuer, subject, email_at_link)
+                   VALUES ('${user}', '${provider}', '${iss}', '${sub}', ${email})`);
+  const h = (n: number) => `'\\x${n.toString(16).padStart(2, '0').repeat(32)}'::bytea`;
+  const attempt = async (expires = "now() + interval '10 minutes'", client = 'web'): Promise<string> =>
+    (
+      await query<{ id: string }>(
+        apiUrl,
+        `INSERT INTO identity.oidc_attempt (provider, client, state_hash, binding_hash, nonce_hash, expires_at)
+         VALUES ('google', '${client}', ${h(1)}, ${h(2)}, ${h(3)}, ${expires}) RETURNING id`,
+      )
+    )[0]?.id ?? '';
+  const set = (id: string, assignments: string) => query(apiUrl, `UPDATE identity.oidc_attempt SET ${assignments} WHERE id = '${id}'`);
+  try {
+    // Meşru: a'ya Google kimliği.
+    await ident(a, 'google', G, 'sub-a', "'ayse@example.test'");
+    await assert.rejects(ident(b, 'google', G, 'sub-a'), violates('auth_identity_issuer_subject_uq'), 'aynı iss + sub ikinci hesaba bağlanmaz');
+    await assert.rejects(ident(a, 'google', G, 'sub-a2'), violates('auth_identity_user_provider_uq'), 'hesapta sağlayıcı başına bir kimlik');
+    await assert.rejects(ident(b, 'github', 'https://github.com', 'x'), violates('auth_identity_provider_ck'));
+    await assert.rejects(ident(b, 'apple', 'https://appleid.apple.com', 's', "'Ayse@Example.test'"), violates('auth_identity_email_ck'));
+    // Aynı sub başka issuer'da ayrı kimliktir.
+    await ident(b, 'apple', 'https://appleid.apple.com', 'sub-a');
+    await assert.rejects(query(apiUrl, `UPDATE identity.auth_identity SET subject = 'x' WHERE user_id = '${a}'`), /permission denied/);
+    await assert.rejects(query(apiUrl, `DELETE FROM identity.auth_identity WHERE user_id = '${a}'`), /permission denied/);
+    await query(apiUrl, `UPDATE identity.auth_identity SET last_used_at = now() WHERE user_id = '${a}'`);
+
+    // Girişim: 20 dakikadan uzun ve web dışı yok.
+    await assert.rejects(attempt("now() + interval '21 minutes'"), violates('oidc_attempt_expiry_ck'));
+    await assert.rejects(attempt(undefined, 'mobile'), violates('oidc_attempt_client_ck'));
+    const x = await attempt();
+    await assert.rejects(set(x, `status = 'link_pending'`), /invalid oidc attempt transition/, 'başlatılmış girişim kod değişiminden geçmeden beklemeye geçmez');
+    await assert.rejects(set(x, `state_hash = ${h(9)}`), /permission denied/, 'bağlama özetleri api rolüyle değişmez');
+    await set(x, `status = 'exchanged'`);
+    await assert.rejects(set(x, `status = 'started'`), /invalid oidc attempt transition/, 'geri dönüş yok');
+    await assert.rejects(set(x, `status = 'link_pending', id_issuer = '${G}', id_subject = 's'`), violates('oidc_attempt_link_ck'));
+    await assert.rejects(
+      set(x, `status = 'link_pending', id_issuer = '${G}', id_subject = 's', link_user_id = '${a}'`),
+      violates('oidc_attempt_link_email_ck'),
+    );
+    await assert.rejects(set(x, `status = 'signup_pending'`), violates('oidc_attempt_identity_ck'), 'beklemede kimlik zorunlu');
+    await set(x, `status = 'link_pending', id_issuer = '${G}', id_subject = 'sub-x', id_email = 'ayse@example.test', link_user_id = '${a}'`);
+    await assert.rejects(set(x, `id_subject = 'baska'`), /identity is immutable/, 'beklemedeki kimlik değişmez');
+    await assert.rejects(set(x, `status = 'completed', finished_at = now()`), violates('oidc_attempt_identity_ck'), 'bitişte kimlik silinir');
+
+    // Bağlama kodu yalnız girişime bağlı; diğer amaçlarda girişim yok.
+    const otp = (purpose: string, att: string | null) =>
+      query(apiUrl, `INSERT INTO identity.otp_challenge (email_normalized, purpose, code_hmac, pepper_version, expires_at, oidc_attempt_id)
+                     VALUES ('ayse@example.test', '${purpose}', ${h(7)}, 1, now() + interval '10 minutes', ${att === null ? 'NULL' : `'${att}'`})`);
+    await assert.rejects(otp('link_identity', null), violates('otp_challenge_oidc_attempt_ck'));
+    await assert.rejects(otp('login', x), violates('otp_challenge_oidc_attempt_ck'));
+    await otp('link_identity', x);
+
+    await set(x, `status = 'completed', finished_at = now(), id_issuer = NULL, id_subject = NULL, id_email = NULL, link_user_id = NULL`);
+    await assert.rejects(set(x, `status = 'failed'`), /oidc attempt is finished/, 'biten girişim değişmez');
+
+    // Veri dökümü hesabın kimliklerini içerir; başka hesabın kimliği girmez.
+    const [doc] = await query<{ d: { authIdentities: { provider: string; subject: string; emailAtLink: string | null }[]; account: { id: string } } }>(
+      migratorUrl,
+      `SELECT identity.data_export_document('${a}') AS d`,
+    );
+    assert.equal(doc?.d.account.id, a);
+    assert.deepEqual(
+      doc?.d.authIdentities.map((i) => [i.provider, i.subject, i.emailAtLink]),
+      [['google', 'sub-a', 'ayse@example.test']],
+    );
+
+    // Hesap silinince kimlik ve beklemedeki bağlama girişimi gider.
+    const y = await attempt();
+    await set(y, `status = 'exchanged'`);
+    await set(y, `status = 'link_pending', id_issuer = '${G}', id_subject = 'sub-y', id_email = 'ayse@example.test', link_user_id = '${a}'`);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${a}'`);
+    const left = await query<{ n: string }>(
+      migratorUrl,
+      `SELECT (SELECT count(*) FROM identity.auth_identity WHERE user_id = '${a}') + (SELECT count(*) FROM identity.oidc_attempt WHERE id = '${y}') AS n`,
+    );
+    assert.equal(left[0]?.n, '0');
+  } finally {
+    await query(migratorUrl, `DELETE FROM identity.oidc_attempt WHERE state_hash = ${h(1)}`).catch(() => undefined);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`).catch(() => undefined);
   }
 });
