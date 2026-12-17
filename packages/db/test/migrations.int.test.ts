@@ -681,6 +681,10 @@ const APP_API_PRIVILEGES = [
   // Hesap silme (ACC-05): talep ve geri alma yalnız aktör bağlamıyla çalışan fonksiyonlarla.
   'function:identity.request_account_deletion():EXECUTE',
   'function:identity.restore_account():EXECUTE',
+  // Veri dışa aktarma (ACC-07): tabloya yetki yok; talep, bağlantı ve kimliksiz tek seferlik indirme fonksiyonla.
+  'function:identity.request_data_export():EXECUTE',
+  'function:identity.issue_data_export_link(uuid,uuid,bytea):EXECUTE',
+  'function:identity.consume_data_export(bytea):EXECUTE',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
@@ -4201,6 +4205,146 @@ test('rıza ve İYS (ACC-06): kayıt ekle-yalnız, yalnız pazarlama satırını
   } finally {
     // Rıza satırları silinemez (ekle-yalnız); test kullanıcıları silinir, satırlar not_applicable kalır.
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`);
+  }
+});
+
+test('veri dışa aktarma (ACC-07): talep ve bağlantı yalnız sahibine ve geçerli oturumuna; bağlantı tek seferlik ve yenisi eskisini geçersiz kılar; hesap ya da oturum bitince belge yok; belgede başkasının adı yok', async () => {
+  await seed();
+  const a = await newUser('exp-a');
+  const b = await newUser('exp-b');
+  const one = async (sqlText: string): Promise<string> => (await query<{ id: string }>(migratorUrl, sqlText))[0]?.id ?? '';
+  const session = (user: string) =>
+    one(
+      `INSERT INTO identity.session (token_hash, kind, user_id, idle_expires_at, absolute_expires_at)
+       VALUES (sha256(gen_random_uuid()::text::bytea), 'user', '${user}', now() + interval '7 days', now() + interval '30 days') RETURNING id`,
+    );
+  interface Req {
+    id: string;
+    status: string;
+    expires_at: Date;
+    created: boolean;
+  }
+  interface Link {
+    id: string;
+    status: string;
+    link_expires_at: Date | null;
+  }
+  const request = (user: string) => asApiUser(user, async (cl) => (await cl.query<Req>('SELECT * FROM identity.request_data_export()')).rows);
+  const hash = (n: number) => `'\\x${n.toString(16).padStart(2, '0').repeat(32)}'::bytea`;
+  const link = (user: string, exp: string, sess: string, h: string | null) =>
+    asApiUser(user, async (cl) => (await cl.query<Link>(`SELECT * FROM identity.issue_data_export_link('${exp}', '${sess}', ${h ?? 'NULL'})`)).rows);
+  const consume = async (h: string) =>
+    (await query<{ user_id: string; document: Record<string, unknown> }>(apiUrl, `SELECT * FROM identity.consume_data_export(${h})`))[0];
+  try {
+    const sa = await session(a);
+    const sb = await session(b);
+    // a'nın verisi: planda organizatör, b üye; a'nın ödediği harcama, a'dan b'ye notlu transfer, b'nin notu.
+    const t = await ownerTrip(a, 'planning');
+    const bm = await one(
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu Gizli', 'member', 'going') RETURNING id`,
+    );
+    await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 2 WHERE id = '${t.trip}'`);
+    await one(
+      `WITH e AS (
+         INSERT INTO ledger.expense (trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
+         VALUES ('${t.trip}', '${t.member}', 10000, 'Market', 'groceries', '2027-05-01', 'equal', '${t.member}') RETURNING id),
+       s AS (
+         INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus)
+         SELECT e.id, '${t.trip}', m.id, 5000 FROM e, (VALUES ('${t.member}'::uuid), ('${bm}'::uuid)) m(id)),
+       r AS (
+         INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
+         SELECT e.id, '${t.trip}', 1, 'create', '${t.member}', NULL, '{}' FROM e)
+       SELECT id FROM e`,
+    );
+    await query(
+      migratorUrl,
+      `INSERT INTO ledger.transfer (trip_id, from_member_id, to_member_id, amount_kurus, note, created_by_member_id)
+       VALUES ('${t.trip}', '${t.member}', '${bm}', 2500, 'benim notum', '${t.member}'),
+              ('${t.trip}', '${bm}', '${t.member}', 100, 'onun notu', '${bm}')`,
+    );
+
+    // Yetki: api tabloyu okuyamaz, belgeyi doğrudan üretemez; aktörsüz talep yok.
+    await assert.rejects(query(apiUrl, 'SELECT * FROM identity.data_export_request'), /permission denied/);
+    await assert.rejects(query(apiUrl, `SELECT identity.data_export_document('${a}')`), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT * FROM identity.request_data_export()'), /user actor required/);
+    await assert.rejects(query(workerUrl, 'SELECT * FROM identity.consume_data_export(NULL)'), /permission denied/);
+
+    // Talep: hazır, 24 saat; tekrar aynı kayıt.
+    const [r1] = await request(a);
+    assert.equal(r1?.status, 'ready');
+    assert.equal(r1?.created, true);
+    const left = ((r1?.expires_at ?? new Date()).getTime() - Date.now()) / 3_600_000;
+    assert.ok(left > 23.9 && left <= 24, String(left));
+    assert.deepEqual((await request(a)).map((r) => [r.id, r.created]), [[r1?.id, false]]);
+    const exp = r1?.id ?? '';
+
+    // Bağlantı yalnız sahibine ve kendi geçerli oturumuyla; 15 dakika.
+    assert.deepEqual(await link(b, exp, sb, hash(1)), []);
+    await assert.rejects(link(a, exp, sb, hash(1)), /valid session required/);
+    const [l1] = await link(a, exp, sa, hash(1));
+    const mins = ((l1?.link_expires_at ?? new Date()).getTime() - Date.now()) / 60_000;
+    assert.ok(mins > 14.9 && mins <= 15, String(mins));
+    // Yeni bağlantı eskisini geçersiz kılar; bağlantısız okuma bağlantıyı değiştirmez.
+    await link(a, exp, sa, hash(2));
+    assert.equal((await link(a, exp, sa, null))[0]?.status, 'ready');
+    assert.equal(await consume(hash(1)), undefined);
+
+    // Oturum bitince belge yok; hesap bekleyen silmede belge yok (bağlantı tüketilmez).
+    await query(migratorUrl, `UPDATE identity.session SET revoked_at = now(), revoke_reason = 'logout' WHERE id = '${sa}'`);
+    assert.equal(await consume(hash(2)), undefined);
+    const sa2 = await session(a);
+    await link(a, exp, sa2, hash(3));
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'pending_deletion', deletion_requested_at = now(), deletion_effective_at = now() + interval '14 days' WHERE id = '${a}'`);
+    assert.equal(await consume(hash(3)), undefined);
+    assert.deepEqual(await request(a), []);
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'active', deletion_requested_at = NULL, deletion_effective_at = NULL WHERE id = '${a}'`);
+
+    // Tek seferlik indirme: belge a'nın verisi; ikinci kullanım boş; kayıt downloaded.
+    const got = await consume(hash(3));
+    assert.equal(got?.user_id, a);
+    const doc = got?.document as {
+      format: string;
+      version: number;
+      account: { id: string; email: string };
+      trips: { tripId: string; membership: { role: string }; expensesPaid: { amountKurus: number }[]; expenseShares: { shareKurus: number }[]; transfers: { direction: string; note: string | null }[] }[];
+      sessions: unknown[];
+    };
+    assert.equal(doc.format, 'travel.data-export');
+    assert.equal(doc.version, 1);
+    assert.equal(doc.account.id, a);
+    assert.match(doc.account.email, /^cikis\.exp-a\./);
+    const trip = doc.trips.find((x) => x.tripId === t.trip);
+    assert.equal(trip?.membership.role, 'organizer');
+    assert.deepEqual(trip?.expensesPaid.map((x) => x.amountKurus), [10000]);
+    assert.deepEqual(trip?.expenseShares.map((x) => x.shareKurus), [5000]);
+    assert.deepEqual(trip?.transfers.map((x) => [x.direction, x.note]), [['sent', 'benim notum'], ['received', null]]);
+    const text = JSON.stringify(doc);
+    assert.ok(!text.includes('Banu Gizli') && !text.includes('onun notu') && !text.includes(b), 'başkasının verisi belgede');
+    assert.ok(!/token|hash/i.test(Object.keys(doc).join(',')));
+    assert.equal(await consume(hash(3)), undefined);
+    assert.deepEqual(await query(migratorUrl, `SELECT status, downloaded_at IS NOT NULL AS d, download_token_hash IS NULL AS h FROM identity.data_export_request WHERE id = '${exp}'`), [
+      { status: 'downloaded', d: true, h: true },
+    ]);
+    // İndirilen kayıttan sonra yeni talep; süresi geçen kayıt expired olur ve yenisi açılır.
+    const [r2] = await request(a);
+    assert.ok(r2?.created && r2.id !== exp);
+    await query(migratorUrl, `UPDATE identity.data_export_request SET ready_at = now() - interval '25 hours', expires_at = now() - interval '1 hour' WHERE id = '${r2?.id}'`);
+    assert.equal((await link(a, r2?.id ?? '', sa2, hash(4)))[0]?.status, 'expired');
+    assert.equal(await consume(hash(4)), undefined);
+    const [r3] = await request(a);
+    assert.ok(r3?.created && r3.id !== r2?.id);
+    // Kısıt: bağlantı kaydın süresini aşamaz; hesap başına tek geçerli kayıt.
+    await assert.rejects(
+      query(migratorUrl, `UPDATE identity.data_export_request SET download_token_hash = ${hash(5)}, link_session_id = '${sa2}', link_expires_at = expires_at + interval '1 minute' WHERE id = '${r3?.id}'`),
+      /data_export_request_link_expiry_ck/,
+    );
+    await assert.rejects(
+      query(migratorUrl, `INSERT INTO identity.data_export_request (user_id, status, ready_at, expires_at) VALUES ('${a}', 'ready', now(), now() + interval '1 hour')`),
+      /data_export_request_active_uq/,
+    );
+  } finally {
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE created_by_user_id IN ('${a}', '${b}')`).catch(() => undefined);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`).catch(() => undefined);
   }
 });
 

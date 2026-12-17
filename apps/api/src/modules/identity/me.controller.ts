@@ -1,5 +1,5 @@
-// /v1/me — operationId getMe, deleteMe, restoreMe, putConsents. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
-import { Controller, Delete, Get, HttpCode, Post, Put, Req, Res } from '@nestjs/common';
+// /v1/me — operationId getMe, deleteMe, restoreMe, putConsents, requestDataExport, getDataExport. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
+import { Controller, Delete, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { requireRecentAuth } from '../../platform/access.js';
@@ -7,6 +7,7 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { AccountDeletion } from './account-deletion.js';
 import { ConsentPreferences } from './consents.js';
+import { DataExports } from './data-export.js';
 import { GuestSessions } from './guest-sessions.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
@@ -19,7 +20,26 @@ export class MeController {
     private readonly sessions: Sessions,
     private readonly guests: GuestSessions,
     private readonly consents: ConsentPreferences,
+    private readonly exports: DataExports,
   ) {}
+
+  /** ACC-07: 24 saat geçerli dışa aktarma kaydı; bağlantı `getDataExport` ile. Son 10 dakikada giriş gerekir. */
+  @Post('export')
+  @HttpCode(202)
+  @AllowedQuery()
+  async requestDataExport(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['ExportJob']> {
+    const out = await this.exports.request(req.principal);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return out;
+  }
+
+  @Get('exports/:exportId')
+  @AllowedQuery()
+  async getDataExport(@Param('exportId') exportId: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['ExportJob']> {
+    const out = await this.exports.get(req.principal, exportId);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return out;
+  }
 
   /** ACC-06: analitik ve pazarlama rızası ayrı ayrı; aydınlatma sürümü okundu kaydı. Kapalı gövde şeması platformda. */
   @Put('consents')

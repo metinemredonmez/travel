@@ -368,3 +368,8 @@ GRANT EXECUTE ON FUNCTION identity.due_account_deletions(integer), identity.purg
 -- bekleyen pazarlama satırlarını yalnız bu fonksiyonlarla görür; yalnız aktarım durumunu yazar.
 GRANT EXECUTE ON FUNCTION identity.due_iys_consents(integer), identity.mark_iys_consents(uuid[], text),
   identity.marketing_email_allowed(text) TO app_worker;
+
+-- Veri dışa aktarma (ACC-07): tabloya yetki yok; talep ve bağlantı aktör bağlamıyla, indirme kimliksiz ve tek seferlik.
+-- Belgeyi üreten `identity.data_export_document` yalnız sahibinindir.
+GRANT EXECUTE ON FUNCTION identity.request_data_export(), identity.issue_data_export_link(uuid, uuid, bytea),
+  identity.consume_data_export(bytea) TO app_api;

@@ -1516,6 +1516,43 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kişi başı şablon öğelerinde adet üye sayısından mı gelsin? Şimdilik 1.
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
+**Uygulama notu (16.12.2026, ACC-07, AC1):** Veri dışa aktarma uygulandı: `requestDataExport` (`POST /v1/me/export`), `getDataExport` (`GET /v1/me/exports/{exportId}`) ve `downloadDataExport` (`GET /v1/data-exports/{exportToken}`). Spec'e indirme ucu ve `DataExportDocument` şeması eklendi; iki ucun açıklaması uygulanan davranışa göre yazıldı; uçlar bekleyenler listesinden çıktı. Kod: `apps/api/src/modules/identity/data-export.ts`, `data-export.controller.ts`, `me.controller.ts`. Veritabanı: migration `0042_data_export.sql` (`identity.data_export_request`, beş SECURITY DEFINER fonksiyon). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AUT-05 (son 10 dakikada kodla giriş), AZ-01 (kayıt yalnız sahibine; başkasının kaydı 404), AZ-03 (tek kullanımlık, süreli bağlantı; her ret aynı 404), DAT-02 ve FIL-04 (üretme ile indirme ayrı yetki; `attachment`, `no-store`, `no-referrer`), SES-04 (bağlantı onu alan oturuma bağlı; çıkış ve hesap silme talebi bağlantıyı geçersiz kılar), RES-01 (günde 2 talep, `export` sınıfı), LOG-01 (talep, bağlantı ve indirme güvenlik olayı), LOG-02 (token yalnız SHA-256 özetiyle saklanır, olayda yok).
+
+**Doğrulanmış (belge):**
+
+- KVKK md. 11: ilgili kişi, veri sorumlusuna başvurarak kişisel verisinin işlenip işlenmediğini öğrenebilir ve işlenmişse bilgi isteyebilir. md. 13: başvuru en geç otuz gün içinde, kural olarak ücretsiz sonuçlandırılır. Kaynak: KVKK Kurumu sayfaları, https://www.kvkk.gov.tr/Icerik/4192/Kanun-Kapsamindaki-Hak-ve-Yukumlulukler ve https://www.kvkk.gov.tr/Icerik/4239/100-Soruda-Kisisel-Verilerin-Korunmasi-Kanunu, erişim 16.12.2026 (arama sonucu özeti; sayfa metni ve Resmî Gazete metni açılmadı).
+- Bu kaynaklarda GDPR md. 20'deki gibi açık bir "veri taşınabilirliği" hakkı geçmiyor. JSON dökümü, md. 11 bilgi talebine kullanıcının kendi başına alabileceği bir yanıt olarak tasarlandı (Varsayım, aşağıda).
+
+**Doğrulanmış (testle):**
+
+- Kimliksiz 401; son 10 dakikada giriş yoksa 401 `reauth-required`. Talep 202 döner: kayıt hemen `ready`, 24 saat geçerli, `downloadUrl` null, `private, no-store`. Geçerli kayıt varken yeni talep aynı kaydı döner; indirilen ya da süresi geçen kayıttan sonra yeni kayıt açılır.
+- Kayıt yalnız sahibine: başkasının ve bilinmeyen kaydı 404. Hazır kayıtta her okuma yeni, 15 dakikalık bağlantı üretir; önceki bağlantı 404 olur.
+- İndirme kimliksizdir: `application/json; charset=utf-8`, `attachment; filename="verilerim-YYYY-AA-GG.json"`, `no-store`, `no-referrer`; belge `DataExportDocument` şemasına uyar. İkinci indirme, bilinmeyen ve biçimsiz bağlantı aynı 404; kayıt `downloaded` olur.
+- Bağlantıyı alan oturum kapanınca (çıkış) indirme 404. Hesap bekleyen silmedeyken belge verilmez ve talep açılmaz.
+- Belge: hesap, çıkış noktaları, rıza geçmişi, oturumlar, cihazlar (token yok), IBAN'ın son dört hanesi, planlar ve plandaki kendi kayıtları (üyelik, kısıtlar, oylar, ödediği harcamalar, payları, gönderdiği ve aldığı transferler, listeler, program), bildirimler, aramalar, affiliate tıklamaları. Başka üyenin adı, notu ve hesap kimliği belgede yok; karşı tarafın transfer notu yok.
+- Günde en çok 2 talep (testte yerel sınır 4; beşinci 429). Talep, bağlantı, indirme ve geçersiz bağlantı güvenlik olayı olarak yazılır; olayda token yok.
+- Veritabanı: api tabloyu okuyamaz ve belgeyi doğrudan üretemez; aktörsüz talep yok; bağlantı başkasının oturumuyla alınamaz; bağlantı kaydın süresini aşamaz; hesap başına tek geçerli kayıt.
+- Testler: `apps/api/test/data-export.int.test.ts` (2), `packages/db/test/migrations.int.test.ts` ("veri dışa aktarma (ACC-07)", yetki envanteri).
+
+**Varsayım (ACC-07):**
+
+- Dosya kuyrukta üretilip saklanmaz (40 §12.2 `data-export` planından sapma): nesne deposu yok ve bir kullanıcının verisi küçüktür. Belge indirme anında üretilir; kayıt "24 saat içinde bir kez indirme hakkı"dır. Bu yüzden `queued` ve `building` durumları kullanılmıyor (şemada duruyor).
+- Talep yanıtında bağlantı yok: yanıt idempotency deposunda saklanabilir, token orada durmamalı. İstemci bağlantıyı `getDataExport` ile alır.
+- Belgeye başka üyelerin adları girmez (veri en aza indirme): transferde yalnız yön ve tutar, payda yalnız kendi payı.
+- Tam IBAN belgeye girmez: uygulama düzeyinde şifreli ve veritabanı fonksiyonu çözemez; son dört hane ve tarihler girer. Kullanıcı IBAN'ını uygulamada görür (LED-04).
+- Bekleyen silmedeki hesap dışa aktaramaz (ACC-05 kararıyla aynı): silmeyi geri alıp dışa aktarabilir.
+
+**Öneri (ACC-07):**
+
+- Nesne deposu gelince (ADM-03) büyük hesaplar için kuyrukta üretim düşünülebilir; şimdiki boyutta gerekmiyor.
+- Belgeye AI asistan konuşmaları AI diliminde eklensin (`assistant` verisi henüz yok).
+- `downloaded` ve `expired` kayıtlar saklama işiyle (`retention-purge`) bir süre sonra silinsin; kayıt kişisel veri taşımaz (yalnız hesap kimliği ve zamanlar).
+
+**Açık soru (ACC-07):**
+
+- Uygulama içi JSON dökümü md. 11 bilgi talebine ve md. 13 yanıt usulüne yeterli mi; e-postayla gelen başvurular nasıl karşılanacak? Kurum'un 2026'da başvurulara verilecek cevabın bildirim usulü hakkında bir duyurusu olduğu arama sonucunda görüldü; metni okunmadı (doğrulanamadı). **[HUKUK-UZMAN]**
+- Belgede başka üyelerin adlarının olmaması yeterli mi, yoksa ilgili kişi kendi harcamalarının karşı taraflarını da görmeli mi? **[HUKUK-UZMAN]**
+
 **Uygulama notu (16.12.2026, ACC-06, AC1–AC3 sunucu tarafı):** Rıza tercihleri ve İYS aktarımı uygulandı: `putConsents` (`PUT /v1/me/consents`), pazarlama iletisinde gönderim anı rıza kontrolü ve `iys-sync` işi. Kod: `apps/api/src/modules/identity/consents.ts` (tercih kaydı ve `Consents` görünümü; `getMe` de bunu kullanır), `me.controller.ts` (uç), `iys-sync.handler.ts` ve `iys-transport.ts` (aktarım), `notifications/email-send.handler.ts` (pazarlama kapısı), `platform/config.ts` (`IYS_TRANSPORT`, `IYS_FILE_DIR`). Veritabanı: migration `0041_consents.sql` (ekle-yalnız korumasında yalnız İYS durumunun ileri gitmesine izin, üç SECURITY DEFINER fonksiyon). Sözleşme değişmedi; uç bekleyenler listesinden çıktı. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (yalnız kendi hesabı; kimliksiz 401), INP-01 (kapalı şema; aydınlatma sürümü sunucudaki güncel sürüm olmalı), AZ-02 (worker rıza tablosunu okuyamaz; yalnız fonksiyonlarla bekleyen pazarlama satırlarını görür ve yalnız aktarım durumunu yazar), BUS (eşzamanlı istek aynı değişikliği iki kez yazmaz; hesap başına kilit), LOG-01 (değişiklik denetim kaydında, yalnız amaç ve yön), LOG-02 (adres log'da yok; İYS işi yalnız sayı loglar).
 
 | İş | Zamanlama (Europe/Istanbul) | Ne yapar |
@@ -2444,6 +2481,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 16 | DELETE | `/v1/me/saved-origins/{savedOriginId}` | Kayıtlı çıkış noktasını sil | kullanıcı | — | — | — | `write` | — | RAD-02 | AZ-01, AZ-04, WEB-03 | yorum |
 | 17 | POST | `/v1/me/export` | Verilerimi dışa aktar (KVKK) | kullanıcı | — | — | isteğe bağlı | `export` | evet | ACC-07 | DAT-02, FIL-04, AZ-03, WEB-03 | listede |
 | 18 | GET | `/v1/me/exports/{exportId}` | Dışa aktarma durumu ve indirme bağlantısı | kullanıcı | — | — | — | `read` | — | ACC-07 | DAT-02, FIL-04, AZ-03, SES-04 | **eklendi** |
+| 18a | GET | `/v1/data-exports/{exportToken}` | Veri dökümünü indir (kimliksiz, tek kullanımlık bağlantı) | anonim | — | — | — | `read` | — | ACC-07 | AZ-03, DAT-02, FIL-04, LOG-01, SES-04 | **eklendi** (16.12.2026) |
 | 19 | PUT | `/v1/me/consents` | Rıza tercihlerimi kaydet | kullanıcı | — | — | — | `write` | — | ACC-06 | INP-01, WEB-03, LOG-01 | listede |
 | 20 | POST | `/v1/waitlist` | Bekleme listesine katıl | anonim / misafir / kullanıcı | — | — | — | `waitlist` | — | ACC-03 | RES-01, INP-01, PRS-01, WEB-03 | listede |
 | 21 | POST | `/v1/me/guest-memberships/claim` | Misafir üyeliğini hesaba bağla | kullanıcı oturumu + misafir çerezi (yalnız web) | — | — | zorunlu | `guest-claim` | — | ACC-04, GRP-03 | AZ-04, BUS-02, SES-02, SES-04, AZ-01, LOG-01, WEB-03 | listede |

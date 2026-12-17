@@ -2,6 +2,8 @@ import { Global, Module } from '@nestjs/common';
 import { PRINCIPAL_RESOLVER } from '../../platform/access.js';
 import { AccountDeletion } from './account-deletion.js';
 import { ConsentPreferences } from './consents.js';
+import { DataExportDownloadController } from './data-export.controller.js';
+import { DataExports } from './data-export.js';
 import { AccountNames } from './account-names.js';
 import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
@@ -28,11 +30,12 @@ import { UserViews } from './users.js';
  * DeviceLinks üretir ve tüketir.
  * Hesap silme talebi ve geri almayı AccountDeletion yapar (ACC-05); kalıcı silme worker'dadır (identity/worker.ts).
  * Rıza tercihlerini ConsentPreferences yazar (ACC-06); İYS aktarımı worker'dadır.
+ * Veri dışa aktarmayı DataExports yapar (ACC-07); belge indirme anında veritabanında üretilir.
  */
 @Global()
 @Module({
   imports: [NotificationsPublicModule],
-  controllers: [AuthController, MeController, SavedOriginsController],
+  controllers: [AuthController, MeController, SavedOriginsController, DataExportDownloadController],
   providers: [
     OtpLogin,
     GuestMergeCodes,
@@ -44,6 +47,7 @@ import { UserViews } from './users.js';
     AccountNames,
     AccountDeletion,
     ConsentPreferences,
+    DataExports,
     { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
   ],
   exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions, Sessions, GuestMergeCodes, DeviceLinks],

@@ -1184,7 +1184,7 @@ paths:
       operationId: requestDataExport
       tags: [Kimlik]
       summary: Verilerimi dışa aktar (KVKK)
-      description: "Profil, planlar ve harcamaların JSON dökümünü hazırlayan iş açar. İndirme ayrı yetkilendirilir: `GET /v1/me/exports/{exportId}` tek kullanımlık, 24 saat geçerli imzalı bağlantı verir (ACC-07, DAT-02). Son 10 dakikada kimlik doğrulanmamışsa 401 `reauth-required`."
+      description: "Kişisel verilerin JSON dökümü için 24 saat geçerli bir dışa aktarma kaydı açar (ACC-07 AC1, DAT-02). Dosya saklanmaz: belge indirme anında üretilir, bu yüzden kayıt hemen `ready` döner. Geçerli bir kayıt varsa aynısı döner (yeni kayıt açılmaz). İndirme ayrı yetkilendirilir: `getDataExport` tek kullanımlık, kısa ömürlü bağlantıyı verir; bu yanıtta `downloadUrl` her zaman null (yanıt idempotency deposunda saklanabilir). Son 10 dakikada kimlik doğrulanmamışsa 401 `reauth-required`. Günde en çok 2 istek (`export` sınıfı). İstek güvenlik olayı olarak kaydedilir."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -1211,9 +1211,9 @@ paths:
                 $ref: "#/components/schemas/ExportJob"
               example:
                 id: "01938a01-9999-7aaa-8bbb-000000000120"
-                status: queued
+                status: ready
                 createdAt: "2026-12-11T09:30:00Z"
-                expiresAt: null
+                expiresAt: "2026-12-12T09:30:00Z"
                 downloadUrl: null
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1244,7 +1244,7 @@ paths:
       operationId: getDataExport
       tags: [Kimlik]
       summary: Dışa aktarma durumu ve indirme bağlantısı
-      description: "Hazırsa kısa ömürlü, tek kullanımlık imzalı indirme bağlantısı döner. Yetki her çağrıda yeniden kontrol edilir; hesap silme ya da oturum iptali bekleyen işi de iptal eder (SES-04, AZ-03)."
+      description: "Yalnız kaydın sahibi; başkasının ya da bilinmeyen kayıt 404 (AZ-01). Kayıt hazırsa her çağrı yeni, 15 dakika (en çok kaydın süresi kadar) geçerli, tek kullanımlık bir indirme bağlantısı üretir (`downloadDataExport`); önceki bağlantı geçersiz olur. Token 256 bit rastgele değerdir, kayıtta yalnız SHA-256'sı tutulur. Bağlantı onu alan oturuma bağlıdır: oturum biterse (çıkış, hesap silme talebi) ya da hesap etkin değilse indirme verilmez (SES-04, AZ-03). Süresi geçen kayıt `expired`, indirilen `downloaded` döner."
       parameters:
         - $ref: "#/components/parameters/ExportId"
       responses:
@@ -1270,10 +1270,10 @@ paths:
                 $ref: "#/components/schemas/ExportJob"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                status: queued
+                status: ready
                 createdAt: "2026-12-11T09:30:00Z"
-                expiresAt: "2026-12-11T09:30:00Z"
-                downloadUrl: "https://staging.example.internal/ornek"
+                expiresAt: "2026-12-12T09:30:00Z"
+                downloadUrl: "https://staging.example.internal/v1/data-exports/ornekToken43karakterOrnekToken43karakterOrn"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1294,6 +1294,55 @@ paths:
       x-prd-stories: [ACC-07]
       x-prd-a8: added
       x-deviation: "Ek A.8'de yok: DAT-02 üretme ile indirmeyi ayrı yetkilendirmeyi istiyor."
+  "/v1/data-exports/{exportToken}":
+    get:
+      operationId: downloadDataExport
+      tags: [Kimlik]
+      summary: Veri dökümünü indir
+      description: "Kimliksiz: bağlantı yetkidir (ACC-07 AC1). İlk indirmede tüketilir; hesap etkin değilse ya da bağlantıyı alan oturum bittiyse belge verilmez. Bilinmeyen, biçimsiz, süresi geçmiş, tüketilmiş ve yerine yenisi üretilmiş bağlantı aynı 404'ü alır. Belge indirme anında üretilir: hesap, kayıtlı çıkış noktaları, rıza geçmişi, oturumlar, cihazlar (token yok), IBAN'ın son dört hanesi, planlar ve plandaki kendi kayıtları (üyelik, kısıtlar, oylar, ödediği harcamalar, payları, transferleri, listeler), bildirimler, aramalar ve affiliate tıklamaları. Başka üyelerin adları ve notları girmez. İndirme güvenlik olayı olarak kaydedilir."
+      parameters:
+        - $ref: "#/components/parameters/ExportToken"
+      responses:
+        "200":
+          description: JSON belge.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+            Content-Disposition:
+              description: "`attachment; filename=\"verilerim-YYYY-AA-GG.json\"`"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExportDocument"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-03, DAT-02, FIL-04, LOG-01, SES-04]
+      x-prd-stories: [ACC-07]
+      x-prd-a8: added
+      x-deviation: "Ek A.8'de yok: indirme bağlantısının hedefi (DAT-02, FIL-04). Nesne deposu yok; belge indirme anında üretilir."
   "/v1/me/consents":
     put:
       operationId: putConsents
@@ -9463,7 +9512,7 @@ components:
       name: exportToken
       in: path
       required: true
-      description: "Defter CSV bağlantısının token'ı (256 bit, base64url). Kayıtta yalnız SHA-256'sı tutulur; istek logu yalnız rota şablonunu yazar (LOG-02)."
+      description: "Defter CSV ya da veri dökümü bağlantısının token'ı (256 bit, base64url). Kayıtta yalnız SHA-256'sı tutulur; istek logu yalnız rota şablonunu yazar (LOG-02)."
       schema:
         type: string
         minLength: 43
@@ -10729,6 +10778,90 @@ components:
           type: [string, "null"]
           format: uri
           description: "Yalnız `ready` iken ve yalnız sahibine: tek kullanımlık, kısa ömürlü imzalı bağlantı (DAT-02, FIL-04)."
+    DataExportDocument:
+      type: object
+      description: "Veri dökümü (ACC-07 AC1). Zamanlar UTC, tutarlar kuruş. Alanlar sürümle büyüyebilir (`version`)."
+      required: [format, version, generatedAt, account, savedOrigins, consents, sessions, devices, payoutInfo, trips, notifications, radarSearches, outboundClicks]
+      properties:
+        format:
+          type: string
+          enum: [travel.data-export]
+        version:
+          type: integer
+          enum: [1]
+        generatedAt:
+          type: string
+          format: date-time
+        account:
+          type: object
+          required: [id, email, displayName, locale, status, createdAt]
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            email:
+              type: [string, "null"]
+            emailVerifiedAt:
+              type: [string, "null"]
+              format: date-time
+            displayName:
+              type: [string, "null"]
+            locale:
+              type: string
+            status:
+              type: string
+            signupVia:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            lastLoginAt:
+              type: [string, "null"]
+              format: date-time
+        savedOrigins:
+          type: array
+          items:
+            type: object
+        consents:
+          type: array
+          items:
+            type: object
+        sessions:
+          type: array
+          items:
+            type: object
+        devices:
+          type: array
+          items:
+            type: object
+        payoutInfo:
+          type: [object, "null"]
+          description: Yalnız IBAN'ın son dört hanesi ve tarihler.
+        trips:
+          type: array
+          items:
+            type: object
+            required: [tripId, title, status, membership]
+            properties:
+              tripId:
+                $ref: "#/components/schemas/Uuid"
+              title:
+                type: string
+              status:
+                type: string
+              membership:
+                type: object
+        notifications:
+          type: array
+          items:
+            type: object
+        radarSearches:
+          type: array
+          items:
+            type: object
+        outboundClicks:
+          type: array
+          items:
+            type: object
     WaitlistInput:
       type: object
       required: [email, privacyNoticeVersion]

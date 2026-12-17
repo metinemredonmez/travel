@@ -1248,6 +1248,7 @@ Admin kullanıcıları son kullanıcı tablosundan ayrıdır (PRD Ek A.9).
 | `created_at` | `timestamptz` | ✗ | `now()` | — | — |
 
 - `UNIQUE (user_id) WHERE status IN ('requested','building','ready')`.
+- **Uygulama (ACC-07, 16.12.2026): migration `0042_data_export.sql`.** `object_key` yok: dosya saklanmaz, belge indirme anında `identity.data_export_document(uuid)` ile üretilir (yalnız sahibinin fonksiyonu). Ek sütunlar: `link_session_id` (bağlantıyı alan oturum; oturum bitince indirme yok) ve `link_expires_at` (15 dakika, en çok `expires_at`). Kayıt talepte hemen `ready` olur (`ready_at` = talep, `expires_at` = +24 saat). Uygulama rollerinin tabloya yetkisi yok; `app_api` yalnız `identity.request_data_export()`, `identity.issue_data_export_link(uuid, uuid, bytea)` ve kimliksiz `identity.consume_data_export(bytea)` fonksiyonlarını çalıştırır. Hesap silinince kayıtlar `CASCADE` ile gider.
 
 ##### `identity.deletion_request` (ACC-05; imha kaydı)
 
