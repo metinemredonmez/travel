@@ -2,7 +2,7 @@
 // üzerinden çağırır; ileride AI süreç içine alınırsa yalnız bu bağdaştırıcı değişir (40 §3.2 "Geri dönüş yolu").
 // - Her istek için yeni servis JWT'si: EdDSA (Ed25519), `typ=svc+jwt`, `kid=iss=api`, `aud=ai`, ömür 30 sn, rastgele
 //   `jti`, tek kapsam. LLM kapsamları bütçe rezervasyonu (`rsv`, `maxCostMicros`) ister; rezervasyon AI-03'te.
-// - Süre sınırı 4 sn (PRD AI-03 AC2); yönlendirme izlenmez; yanıt en çok 64 KB okunur. Her hata AiServiceUnavailable:
+// - Süre sınırı 4 sn (PRD AI-03 AC2; anlatım 10 sn, AC4); yönlendirme izlenmez; yanıt en çok 64 KB okunur. Her hata AiServiceUnavailable:
 //   çağıran 503 `ai-unavailable` döner ve istemci forma ya da şablona geçer (ARC-05). Metin hiçbir logda yok (LOG-02).
 import { randomBytes, type KeyObject, sign } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
@@ -11,6 +11,8 @@ import { API_CONFIG } from '../../platform/tokens.js';
 
 export type AiScope = 'ai:mask' | 'ai:parse' | 'ai:narrate' | 'ai:summarize';
 export const AI_TIMEOUT_MS = 4_000;
+/** Anlatım: model çağrısı ai'da en çok 8 sn; api son tarihi 10 sn (PRD AI-03 AC4; 42 §14). */
+export const NARRATE_TIMEOUT_MS = 10_000;
 const TOKEN_TTL_SECONDS = 30;
 const MAX_RESPONSE_BYTES = 65_536;
 
@@ -112,7 +114,18 @@ export class AiServiceClient {
     return this.post('/internal/v1/parse', 'ai:parse', { text, now: now.toISOString() }, reservation);
   }
 
-  private async post(path: string, scope: AiScope, payload: unknown, reservation?: BudgetReservation): Promise<unknown> {
+  /** Anlatım (AI-02): yalnız olgular gider (değer ve ad yok). `signal`: istemci bağlantıyı kapatınca iptal. */
+  narrate(facts: unknown, reservation: BudgetReservation, signal?: AbortSignal): Promise<unknown> {
+    return this.post('/internal/v1/narrate', 'ai:narrate', { facts }, reservation, { timeoutMs: NARRATE_TIMEOUT_MS, signal });
+  }
+
+  private async post(
+    path: string,
+    scope: AiScope,
+    payload: unknown,
+    reservation?: BudgetReservation,
+    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<unknown> {
     const target = this.config.aiService;
     if (target === null) throw new AiServiceUnavailable('unavailable');
     let res: Response;
@@ -125,7 +138,9 @@ export class AiServiceClient {
         },
         body: JSON.stringify(payload),
         redirect: 'error',
-        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+        signal: opts.signal
+          ? AbortSignal.any([AbortSignal.timeout(opts.timeoutMs ?? AI_TIMEOUT_MS), opts.signal])
+          : AbortSignal.timeout(opts.timeoutMs ?? AI_TIMEOUT_MS),
       });
     } catch (err) {
       throw new AiServiceUnavailable((err as Error).name === 'TimeoutError' ? 'timeout' : 'unavailable');

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "forbidden": {
+    "prefixes": ["paket", "garanti", "rezerv", "müsait", "indirim", "kampanya", "fırsat", "ödeme", "satın al", "en ucuz", "en uygun fiyat", "en iyi fiyat", "yer ayırt"],
+    "phrases": ["her şey dahil", "boş yer", "yer var", "resmî uyarı", "resmi uyarı"]
+  },
+  "numberWords": {
+    "roots": ["sıfır", "iki", "üç", "dört", "beş", "yedi", "sekiz", "dokuz", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan", "milyon", "milyar", "yarım", "buçuk", "çeyrek", "düzine"],
+    "suffixes": ["", "i", "ı", "u", "ü", "si", "sı", "su", "sü", "nci", "ncı", "ncu", "ncü", "inci", "ıncı", "uncu", "üncü", "er", "ar", "şer", "şar", "li", "lı", "lu", "lü", "lik", "lık", "luk", "lük", "de", "da", "te", "ta", "den", "dan", "ten", "tan", "e", "a", "ye", "ya", "ler", "lar", "lerce", "larca", "le", "la", "yle", "yla"],
+    "ambiguous": ["on", "altı", "yüz", "bin"],
+    "ambiguousSuffixes": ["", "uncu", "ıncı", "üncü", "ncu", "ncı", "ncü", "ar", "er", "şar", "şer", "de", "da", "lerce", "larca"]
+  },
+  "properNouns": ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık", "Türkiye"]
+}

@@ -1,4 +1,4 @@
-// Modüllere açılan dar Valkey önbellek yüzeyi: yalnız anahtar okuma ve süreli yazma. Ham istemci (VALKEY)
+// Modüllere açılan dar Valkey önbellek yüzeyi: anahtar okuma, süreli yazma, kısa kilit ve sayaç. Ham istemci (VALKEY)
 // platform dışına verilmez; modül KEYS, FLUSHDB ya da hız sınırı anahtarlarına dokunamaz (ARC-05, en az yetki).
 // Anahtar, modülün kendi önekiyle başlamalıdır; önek denetimi çağıranın önekine bağlıdır (ör. `wx:`).
 // Hata yutulmaz: önbellek kritik değilse çağıran yakalar ve devam eder.
@@ -26,7 +26,49 @@ export class KvCache {
 
   async set(key: string, value: string, ttlMs: number): Promise<void> {
     check(key);
-    if (!Number.isInteger(ttlMs) || ttlMs < 1 || ttlMs > 24 * 3_600_000) throw new Error('Geçersiz önbellek süresi');
+    checkTtl(ttlMs);
     await this.redis.set(key, value, 'PX', ttlMs);
   }
+
+  /** Anahtar yoksa yazar; yazdıysa true (kısa süreli kilit, ör. oturum başına tek akış). */
+  async setIfAbsent(key: string, value: string, ttlMs: number): Promise<boolean> {
+    check(key);
+    checkTtl(ttlMs);
+    return (await this.redis.set(key, value, 'PX', ttlMs, 'NX')) === 'OK';
+  }
+
+  /**
+   * Süresiz yazım: yalnız elle kapatılan durumlar için (ör. anlatım devre kesicisi; 42 §14 "kendiliğinden kapanmaz").
+   * Silme `delete` ya da operatör komutuyla.
+   */
+  async setPersistent(key: string, value: string): Promise<void> {
+    check(key);
+    await this.redis.set(key, value);
+  }
+
+  async delete(key: string): Promise<void> {
+    check(key);
+    await this.redis.del(key);
+  }
+
+  /** Sayaç artırır; ilk artışta süre konur. */
+  async increment(key: string, ttlMs: number): Promise<number> {
+    check(key);
+    checkTtl(ttlMs);
+    const res = await this.redis.multi().incr(key).pexpire(key, ttlMs, 'NX').exec();
+    const value = res?.[0]?.[1];
+    if (typeof value !== 'number') throw new Error('Sayaç artırılamadı');
+    return value;
+  }
+
+  async getMany(keys: readonly string[]): Promise<(string | null)[]> {
+    if (keys.length === 0) return [];
+    if (keys.length > 100) throw new Error('Çok fazla anahtar');
+    keys.forEach(check);
+    return this.redis.mget(...keys);
+  }
+}
+
+function checkTtl(ttlMs: number): void {
+  if (!Number.isInteger(ttlMs) || ttlMs < 1 || ttlMs > 24 * 3_600_000) throw new Error('Geçersiz önbellek süresi');
 }

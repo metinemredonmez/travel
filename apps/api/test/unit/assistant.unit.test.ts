@@ -1,5 +1,5 @@
-// AI kapalı yolu ve ayrıştırma akışı, veritabanısız (AI-0, AI-01; EXC-01, ARC-05, AZ-04, AI-01): bayrak okunamazsa
-// AI kapalı sayılır; kapalıyken plan okunmaz; açıkken plan önce yetkiyle okunur. Ayrıştırmada ai yoksa, süre dolarsa,
+// AI kapalı yolu ve ayrıştırma akışı, veritabanısız (AI-0, AI-01; EXC-01, ARC-05, AI-01): bayrak okunamazsa
+// AI kapalı sayılır (anlatım: narration.unit.test.ts). Ayrıştırmada ai yoksa, süre dolarsa,
 // model yanıtı kullanılamazsa ya da yanıt biçimi bozuksa 503; maskeleme engellediyse 200 ve metinsiz `sensitive_omitted`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -16,7 +16,6 @@ import { FeatureFlags, SAFE_DEFAULTS } from '../../src/platform/feature-flags.js
 import { ProblemException, Problems } from '../../src/platform/problem.js';
 
 const principal = { kind: 'anonymous' } as unknown as Principal;
-const ids = { searchId: '01938a30-2222-7ccc-9ddd-000000000010', planId: '01938a30-2222-7ccc-9ddd-000000000011' };
 
 function flagsFrom(rows: { key: string; enabled: boolean }[] | 'down'): FeatureFlags {
   const db = {
@@ -56,7 +55,7 @@ interface Harness {
 
 function harness(
   flags: FeatureFlags,
-  plans: RadarNarrationSource,
+  _plans: RadarNarrationSource,
   ai: AiBehaviour = 'none',
   saved: { id: string; label: string }[] = [],
 ): Harness {
@@ -87,7 +86,7 @@ function harness(
       return Promise.resolve(saved);
     },
   };
-  h.assistant = new Assistant(flags, plans, client, analytics, geo, catalog, savedOrigins);
+  h.assistant = new Assistant(flags, client, analytics, geo, catalog, savedOrigins);
   return h;
 }
 
@@ -114,30 +113,12 @@ test('güvenli varsayılan: iki AI bayrağı da kapalı', () => {
   assert.equal(SAFE_DEFAULTS['ai.narration.enabled'], false);
 });
 
-test('bayrak okunamazsa AI kapalı (EXC-01); kapalıyken plan okunmaz', async () => {
-  const src = source('ok');
-  const h = harness(flagsFrom('down'), src.port, { body: {} });
+test('bayrak okunamazsa AI kapalı (EXC-01); ai çağrılmaz', async () => {
+  const h = harness(flagsFrom('down'), source('ok').port, { body: {} });
   assert.equal(await reasonOf(h.assistant.parse(principal, TEXT)), 'disabled');
-  assert.equal(await reasonOf(h.assistant.narrate(principal, ids)), 'disabled');
-  assert.equal(src.calls, 0);
   assert.equal(h.aiCalls.length, 0);
-});
-
-test('anlatım iki bayrağı ister; açıkken önce yetki (404), sonra AI servisi yok (unavailable)', async () => {
-  const on = [
-    { key: 'ai.enabled', enabled: true },
-    { key: 'ai.narration.enabled', enabled: true },
-  ];
-  const onlyMain = harness(flagsFrom([on[0] as { key: string; enabled: boolean }]), source('ok').port);
-  assert.equal(await reasonOf(onlyMain.assistant.parse(principal, TEXT)), 'unavailable');
-  assert.equal(await reasonOf(onlyMain.assistant.narrate(principal, ids)), 'disabled');
-
-  const missing = source('missing');
-  assert.equal(await reasonOf(harness(flagsFrom(on), missing.port).assistant.narrate(principal, ids)), 'not-found');
-  assert.equal(missing.calls, 1);
-  const found = source('ok');
-  assert.equal(await reasonOf(harness(flagsFrom(on), found.port).assistant.narrate(principal, ids)), 'unavailable');
-  assert.equal(found.calls, 1);
+  const notConfigured = harness(flagsFrom([{ key: 'ai.enabled', enabled: true }]), source('ok').port);
+  assert.equal(await reasonOf(notConfigured.assistant.parse(principal, TEXT)), 'unavailable');
 });
 
 const ON = [{ key: 'ai.enabled', enabled: true }];

@@ -2,8 +2,8 @@
 
 - Belge rotaları (`/docs`, `/redoc`, `/openapi.json`) hiçbir profilde kayıtlı değil (İL-12).
 - Her iç uç servis JWT'si ister; kapsam uca göre. LLM uçları (`parse`, `narrate`, `summarize`) rezervasyonsuz
-  isteği reddeder. `parse` (AI-01) model sağlayıcısı yapılandırılmışsa çalışır, değilse 503 `llm_not_configured`;
-  `narrate` ve `summarize` AI-02 ve AI-04'e kadar 503.
+  isteği reddeder. `parse` (AI-01) ve `narrate` (AI-02) model sağlayıcısı yapılandırılmışsa çalışır, değilse 503
+  `llm_not_configured`; `summarize` AI-04'e kadar 503.
 - Gövde en çok 16 KB ve yalnız `application/json`. Doğrulama hatası girdiyi yansıtmaz; yalnız alan ve kod döner.
 - Hata yanıtı `application/problem+json`, iç ayrıntı yok. Hiçbir log satırı istek metnini taşımaz.
 """
@@ -29,6 +29,9 @@ from .config import Settings
 from .events import emit
 from .llm import LlmPort, ScriptedLlm, UnconfiguredLlm
 from .masking import MAX_TEXT_LENGTH, Masker
+from .narrate.facts import NarrationFacts
+from .narrate.pipeline import PROMPT_VERSION as NARRATE_PROMPT_VERSION
+from .narrate.pipeline import NarrateService
 from .parse.pipeline import PROMPT_VERSION, ParseService
 from .reference import ReferenceStore, Snapshot
 from .service_auth import AuthError, ServiceCaller, ServiceTokenVerifier
@@ -107,6 +110,11 @@ class ParseRequest(BaseModel):
     now: Annotated[str, StringConstraints(min_length=20, max_length=40)]
 
 
+class NarrateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    facts: NarrationFacts
+
+
 TZ = ZoneInfo("Europe/Istanbul")
 
 
@@ -135,6 +143,7 @@ def create_app(
     store = store or ReferenceStore(settings.reference_dir, settings.reference_public_key)
     llm = llm or build_llm(settings)
     parser = ParseService(llm)
+    narrator = NarrateService(llm)
     verifier = ServiceTokenVerifier(settings.issuer_keys, clock=clock)
     maskers: dict[str, Masker] = {}
 
@@ -288,13 +297,41 @@ def create_app(
             }
         )
 
-    for path, scope in (("narrate", "ai:narrate"), ("summarize", "ai:summarize")):
-        app.add_api_route(
-            f"/internal/v1/{path}",
-            llm_not_configured,
-            methods=["POST"],
-            dependencies=[Depends(caller(scope))],
-            status_code=200,
-        )
+    @app.post("/internal/v1/narrate", dependencies=[Depends(caller("ai:narrate"))])
+    def narrate(body: NarrateRequest) -> JSONResponse:
+        if not llm.configured:
+            llm_not_configured()
+        snap = snapshot()
+        outcome = narrator.run(body.facts, snap)
+        meta = {
+            "promptVersion": NARRATE_PROMPT_VERSION,
+            "snapshotVersion": snap.version,
+            "model": llm.model_ref,
+            "usage": outcome.usage.view(),
+        }
+        if outcome.status == "failed":
+            return JSONResponse(
+                {"status": 502, "code": "llm_failed", "title": "Model yanıtı kullanılamadı", "reason": outcome.failure, **meta},
+                status_code=502,
+                media_type="application/problem+json",
+            )
+        if outcome.status == "rejected" and outcome.rejection is not None:
+            r = outcome.rejection
+            return JSONResponse(
+                {
+                    "status": "rejected",
+                    "rejection": {"layer": r.layer, "reasons": list(r.reasons), "sentenceIndex": r.sentence_index},
+                    **meta,
+                }
+            )
+        return JSONResponse({"status": "ok", "sentences": outcome.sentences, **meta})
+
+    app.add_api_route(
+        "/internal/v1/summarize",
+        llm_not_configured,
+        methods=["POST"],
+        dependencies=[Depends(caller("ai:summarize"))],
+        status_code=200,
+    )
 
     return app

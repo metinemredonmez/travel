@@ -1,4 +1,4 @@
-// assistant modülü: doğal dil ayrıştırma (AI-01) ve AI kapalı yolu (AI-0; PRD AI-01, AI-03 AC1–AC2;
+// assistant modülü: doğal dil ayrıştırma (AI-01) ve AI kapalı yolu (AI-0; anlatım AI-02 narrator.ts'de; PRD AI-01, AI-03 AC1–AC2;
 // 42-ai-architecture §3, §5, §14; ARC-05, EXC-01, AI-01, AI-03, LOG-02).
 // - Bayraklar her istekte okunur (30 sn süreç önbelleği). Okunamazsa güvenli varsayılan kapalıdır: AI hiçbir
 //   koşulda "açık" sayılmaz. Kapalıyken 503 `ai-unavailable` (reason=disabled); istemci forma ya da şablon metne
@@ -19,7 +19,6 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { GeoOrigins } from '../geo/index.js';
-import { RadarNarrationSource } from '../radar/index.js';
 import { AiServiceClient, AiServiceUnavailable } from './ai-client.js';
 import { readParseEnvelope } from './ai-parse-result.js';
 import { mapParseResult } from './parse-mapping.js';
@@ -32,7 +31,6 @@ import { ASSISTANT_SAVED_ORIGINS, type AssistantSavedOrigins } from './ports.js'
 export const PARSE_MAX_COST_MICROS = 20_000;
 
 const FORM = 'Formu kullanarak aramaya devam edebilirsiniz.';
-const TEMPLATE = 'Plan özeti anlatımsız gösterilir.';
 
 @Injectable()
 export class Assistant {
@@ -40,7 +38,6 @@ export class Assistant {
 
   constructor(
     private readonly flags: FeatureFlags,
-    private readonly plans: RadarNarrationSource,
     private readonly ai: AiServiceClient,
     private readonly analytics: Analytics,
     private readonly geo: GeoOrigins,
@@ -95,18 +92,5 @@ export class Assistant {
   private parseFailed(reason: 'unavailable' | 'timeout', cause: string): ProblemException {
     this.logger.warn({ event: 'ai.parse.failed', reason, cause });
     return new ProblemException(Problems.aiUnavailable(reason, FORM));
-  }
-
-  /**
-   * narratePlan (AI-02). Ana anahtar ve anlatım bayrağı birlikte açık olmalı. Açıksa önce plan, plan ayrıntısıyla
-   * aynı yetki kuralıyla okunur (görünmeyen arama ya da plan 404; AZ-04), sonra AI servisi yok (`unavailable`).
-   * Akış başlamadan dönen hata JSON problemdir; SSE açılmaz (43-api §8).
-   */
-  async narrate(principal: Principal, input: Schemas['NarrateInput']): Promise<never> {
-    const on = (await this.flags.enabled('ai.enabled')) && (await this.flags.enabled('ai.narration.enabled'));
-    if (!on) throw new ProblemException(Problems.aiUnavailable('disabled', TEMPLATE));
-    await this.plans.plan(principal, input.searchId, input.planId);
-    this.logger.warn({ event: 'ai.narration.failed', reason: 'unavailable' });
-    throw new ProblemException(Problems.aiUnavailable('unavailable', TEMPLATE));
   }
 }

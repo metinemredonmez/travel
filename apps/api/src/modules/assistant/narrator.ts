@@ -1,0 +1,271 @@
+// narratePlan (PRD AI-02, AI-03 AC2–AC4; 42 §3 UC-2, §6, §13, §14; 43-api §8; AI-01, AI-02, AI-03, ARC-05, EXC-01,
+// LOG-02, SES-04, API-05, RES-01).
+// Akış başlamadan: bayraklar ve devre kesici (kapalıysa 503 `disabled`), plan okuma (plan ayrıntısıyla aynı yetki;
+// görünmeyen 404), aynı Idempotency-Key tekrarı (saklı olaylar yeniden gönderilir, LLM çağrılmaz; farklı gövde 422),
+// AI servisi yok (503 `unavailable`), oturum başına tek açık akış (429). Bunlar JSON problemdir; SSE açılmaz.
+// Akış açıldıktan sonra: aynı olgu özeti 3 saat önbellekte ise LLM çağrılmaz; değilse ai'dan yer tutuculu cümleler
+// gelir. Her cümle R1–R4'ten geçer. Hepsi geçerse cümleler `sentence` olayıyla gider; tek bir cümle bile geçmezse hiçbir
+// cümle gönderilmez, şablon metin `fallback` ile gider. Doğrulanmamış metin istemciye hiç ulaşmaz. Son olay `done`.
+// Red oranı son 60 dakikada ≥ 50 anlatımda %5'i aşarsa devre kesici açılır ve kendiliğinden kapanmaz (operatör
+// kapatır). Metin ve model çıktısı hiçbir log satırında yok; olaylar yalnız kod ve sayı taşır.
+import { createHash } from 'node:crypto';
+import { Injectable, Logger } from '@nestjs/common';
+import type { Schemas } from '@travel/contract';
+import { FeatureFlags } from '../../platform/feature-flags.js';
+import { canonicalJson } from '../../platform/idempotency.js';
+import { KvCache } from '../../platform/kv-cache.js';
+import { ProblemException, Problems } from '../../platform/problem.js';
+import type { Principal } from '../../platform/principal.js';
+import { uuidv7 } from '../../platform/uuidv7.js';
+import { CatalogRadarReads } from '../catalog/index.js';
+import { RadarNarrationSource } from '../radar/index.js';
+import { AiServiceClient, AiServiceUnavailable } from './ai-client.js';
+import {
+  buildNarration,
+  checkRendered,
+  type Narration,
+  type NarrateEnvelope,
+  readNarrateEnvelope,
+  renderSentence,
+  sourceNumbers,
+} from './narration.js';
+
+/** Bir anlatım çağrısının maliyet tavanı (mikro birim). Defter AI-03'te (42 §10: orta model ≈ 3.900 mikro). */
+export const NARRATE_MAX_COST_MICROS = 10_000;
+export const STREAM_MAX_MS = 20_000;
+export const KEEPALIVE_MS = 15_000;
+const CACHE_TTL_MS = 3 * 3_600_000;
+const REPLAY_TTL_MS = 10 * 60_000;
+const LOCK_TTL_MS = 25_000;
+const BUCKET_MS = 5 * 60_000;
+const WINDOW_BUCKETS = 12;
+export const BREAKER = { minSamples: 50, maxRejectRate: 0.05 } as const;
+export const BREAKER_KEY = 'ainarr:breaker';
+const TEMPLATE_DETAIL = 'Plan özeti anlatımsız gösterilir.';
+
+export type FallbackReason = 'validation_failed' | 'content_filter' | 'ai_timeout' | 'ai_error' | 'budget_exhausted';
+export type NarrationEventName = 'sentence' | 'fallback' | 'done' | 'error';
+interface StoredEvent {
+  event: NarrationEventName;
+  data: unknown;
+}
+
+/** Denetleyicinin verdiği akış yüzeyi (SSE). `open` başlıkları yazar; ondan sonra hata yalnız olayla bildirilir. */
+export interface NarrationStream {
+  open(): void;
+  send(event: NarrationEventName, data: unknown): void;
+  comment(): void;
+  end(): void;
+  /** İstemci bağlantıyı kapatınca tetiklenir. */
+  readonly signal: AbortSignal;
+  /** Oturum hâlâ geçerli mi (çıkış, hesap silme; SES-04). */
+  sessionActive(): Promise<boolean>;
+  readonly idempotencyKey?: string;
+}
+
+function actorKey(p: Principal, searchId: string): string {
+  if (p.kind === 'user') return `u-${p.userId}`;
+  if (p.kind === 'guest') return `g-${p.memberId}`;
+  // Anonim ziyaretçi yalnız kendi aramasını görür; anahtar aramaya bağlanır.
+  return `a-${searchId}`;
+}
+
+const digest = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex').slice(0, 32);
+
+@Injectable()
+export class PlanNarrator {
+  private readonly logger = new Logger('PlanNarrator');
+
+  constructor(
+    private readonly flags: FeatureFlags,
+    private readonly plans: RadarNarrationSource,
+    private readonly ai: AiServiceClient,
+    private readonly kv: KvCache,
+    private readonly catalog: CatalogRadarReads,
+  ) {}
+
+  /** Saat (testte değiştirilir). */
+  protected now(): number {
+    return Date.now();
+  }
+
+  async narrate(principal: Principal, input: Schemas['NarrateInput'], stream: NarrationStream): Promise<void> {
+    const on = (await this.flags.enabled('ai.enabled')) && (await this.flags.enabled('ai.narration.enabled'));
+    if (!on || (await this.breakerOpen())) throw new ProblemException(Problems.aiUnavailable('disabled', TEMPLATE_DETAIL));
+    const plan = await this.plans.plan(principal, input.searchId, input.planId);
+    const actor = actorKey(principal, input.searchId);
+    const replayKey = stream.idempotencyKey ? `ainarr:idem:${actor}:${stream.idempotencyKey}` : null;
+    const fingerprint = digest({ searchId: input.searchId, planId: input.planId });
+    if (replayKey !== null) {
+      const stored = await this.kv.get(replayKey);
+      if (stored !== null) {
+        const saved = JSON.parse(stored) as { fingerprint: string; events: StoredEvent[] };
+        if (saved.fingerprint !== fingerprint) throw new ProblemException(Problems.idempotencyKeyReused());
+        stream.open();
+        for (const e of saved.events) stream.send(e.event, e.data);
+        stream.end();
+        return;
+      }
+    }
+    if (!this.ai.configured) {
+      this.logger.warn({ event: 'ai.narration.failed', reason: 'unavailable', cause: 'not_configured' });
+      throw new ProblemException(Problems.aiUnavailable('unavailable', TEMPLATE_DETAIL));
+    }
+    const narration = buildNarration(plan, await this.catalog.tagLabels());
+    const lock = `ainarr:lock:${actor}`;
+    if (!(await this.kv.setIfAbsent(lock, '1', LOCK_TTL_MS))) {
+      throw new ProblemException(Problems.rateLimited('ai', { 'Retry-After': String(LOCK_TTL_MS / 1000) }));
+    }
+    const narrationId = uuidv7(this.now());
+    const events: StoredEvent[] = [];
+    const send = (event: NarrationEventName, data: unknown) => {
+      if (stream.signal.aborted) return;
+      events.push({ event, data });
+      stream.send(event, data);
+    };
+    const keepAlive = setInterval(() => stream.comment(), KEEPALIVE_MS);
+    const cap = new AbortController();
+    const capTimer = setTimeout(() => cap.abort(), STREAM_MAX_MS);
+    stream.open();
+    try {
+      const outcome = await this.produce(narration, narrationId, AbortSignal.any([stream.signal, cap.signal]));
+      if (stream.signal.aborted) {
+        this.logger.log({ event: 'ai.narration.cancelled', narrationId });
+        return;
+      }
+      if (!(await stream.sessionActive())) {
+        send('error', { code: 'session_revoked' });
+        return;
+      }
+      if (outcome.kind === 'sentences') {
+        outcome.texts.forEach((text, index) => send('sentence', { index, text }));
+        send('done', { narrationId, status: 'completed', sentenceCount: outcome.texts.length });
+        this.logger.log({ event: 'ai.narration.completed', narrationId, sentenceCount: outcome.texts.length, cached: outcome.cached });
+      } else {
+        send('fallback', { text: narration.template, reason: outcome.reason });
+        send('done', { narrationId, status: 'fallback', sentenceCount: 0 });
+        this.logger.warn({ event: 'ai.narration.fallback', narrationId, reason: outcome.reason, cause: outcome.cause });
+      }
+      if (replayKey !== null) await this.kv.set(replayKey, JSON.stringify({ fingerprint, events }), REPLAY_TTL_MS);
+    } catch (err) {
+      this.logger.error({ event: 'ai.narration.error', narrationId, error: err instanceof Error ? err.name : 'unknown' });
+      send('error', { code: 'internal_error' });
+    } finally {
+      clearInterval(keepAlive);
+      clearTimeout(capTimer);
+      await this.kv.delete(lock).catch(() => undefined);
+      stream.end();
+    }
+  }
+
+  private async produce(
+    n: Narration,
+    narrationId: string,
+    signal: AbortSignal,
+  ): Promise<{ kind: 'sentences'; texts: string[]; cached: boolean } | { kind: 'fallback'; reason: FallbackReason; cause: string }> {
+    const cacheKey = `ainarr:c:${digest(n.facts)}`;
+    const cached = await this.kv.get(cacheKey).catch(() => null);
+    let envelope: NarrateEnvelope | null = null;
+    let fromCache = false;
+    if (cached !== null) {
+      try {
+        envelope = JSON.parse(cached) as NarrateEnvelope;
+        fromCache = envelope.status === 'ok' && Array.isArray(envelope.sentences);
+      } catch {
+        envelope = null;
+      }
+      if (!fromCache) envelope = null;
+    }
+    if (envelope === null) {
+      let body: unknown;
+      try {
+        body = await this.ai.narrate(n.facts, { rsv: uuidv7(this.now()), maxCostMicros: NARRATE_MAX_COST_MICROS }, signal);
+      } catch (err) {
+        if (!(err instanceof AiServiceUnavailable)) throw err;
+        const cause = err.llmReason ?? (err.status === undefined ? err.reason : `http_${err.status}`);
+        if (err.llmReason === 'refusal') return { kind: 'fallback', reason: 'content_filter', cause };
+        return { kind: 'fallback', reason: err.reason === 'timeout' ? 'ai_timeout' : 'ai_error', cause };
+      }
+      envelope = readNarrateEnvelope(body);
+      if (envelope === null) return { kind: 'fallback', reason: 'ai_error', cause: 'response_shape' };
+    }
+    if (envelope.status === 'rejected') {
+      await this.rejected(narrationId, envelope.layer, envelope.reasons, envelope.sentenceIndex, [], envelope);
+      return { kind: 'fallback', reason: 'validation_failed', cause: envelope.reasons[0] ?? 'unknown' };
+    }
+    const sources = sourceNumbers(n);
+    const texts: string[] = [];
+    const referenced = new Set<string>();
+    for (const [i, sentence] of envelope.sentences.entries()) {
+      const rendered = renderSentence(sentence, n);
+      if (rendered === null) {
+        await this.rejected(narrationId, 'R1', ['UNKNOWN_FACT_REF'], i, [...referenced], envelope);
+        return { kind: 'fallback', reason: 'validation_failed', cause: 'UNKNOWN_FACT_REF' };
+      }
+      rendered.references.forEach((r) => referenced.add(r));
+      const reasons = checkRendered(rendered, sources);
+      if (reasons.length > 0) {
+        const layer = reasons[0] === 'NUMERIC_MISMATCH' ? 'R2' : reasons[0] === 'FORBIDDEN_TERM' ? 'R3' : 'R4';
+        await this.rejected(narrationId, layer, reasons, i, [...referenced], envelope);
+        return { kind: 'fallback', reason: 'validation_failed', cause: reasons[0]! };
+      }
+      texts.push(rendered.text);
+    }
+    await this.count(false);
+    // Önbellekte yer tutuculu cümleler durur (değer yok); her kullanımda yeniden doldurulur ve denetlenir.
+    if (!fromCache) await this.kv.set(cacheKey, JSON.stringify(envelope), CACHE_TTL_MS).catch(() => undefined);
+    return { kind: 'sentences', texts, cached: fromCache };
+  }
+
+  private async rejected(
+    narrationId: string,
+    layer: string,
+    reasons: string[],
+    sentenceIndex: number | null,
+    factKeysReferenced: string[],
+    envelope: NarrateEnvelope,
+  ): Promise<void> {
+    this.logger.warn({
+      event: 'ai.narration.rejected',
+      narrationId,
+      promptVersion: envelope.promptVersion,
+      model: envelope.model,
+      layer,
+      reasons,
+      sentenceIndex,
+      factKeysReferenced,
+    });
+    await this.count(true);
+  }
+
+  /** Red oranı sayacı: 5 dakikalık kovalar, son 12 kova (60 dk). Hata anlatımı bozmaz. */
+  private async count(rejected: boolean): Promise<void> {
+    try {
+      const bucket = Math.floor(this.now() / BUCKET_MS);
+      const ttl = (WINDOW_BUCKETS + 2) * BUCKET_MS;
+      await this.kv.increment(`ainarr:n:${bucket}`, ttl);
+      if (!rejected) return;
+      await this.kv.increment(`ainarr:r:${bucket}`, ttl);
+      const buckets = Array.from({ length: WINDOW_BUCKETS }, (_, i) => bucket - i);
+      const values = await this.kv.getMany([...buckets.map((b) => `ainarr:n:${b}`), ...buckets.map((b) => `ainarr:r:${b}`)]);
+      const sum = (xs: (string | null)[]) => xs.reduce((a, x) => a + Number(x ?? 0), 0);
+      const total = sum(values.slice(0, WINDOW_BUCKETS));
+      const bad = sum(values.slice(WINDOW_BUCKETS));
+      if (total >= BREAKER.minSamples && bad / total > BREAKER.maxRejectRate && !(await this.breakerOpen())) {
+        await this.kv.setPersistent(BREAKER_KEY, JSON.stringify({ at: new Date(this.now()).toISOString(), total, rejected: bad }));
+        this.logger.error({ event: 'ai.narration.circuit_open', total, rejected: bad });
+      }
+    } catch (err) {
+      this.logger.warn({ event: 'ai.narration.counter_failed', error: err instanceof Error ? err.name : 'unknown' });
+    }
+  }
+
+  /** Devre kesici açık mı? Okunamazsa açık sayılır (EXC-01). */
+  private async breakerOpen(): Promise<boolean> {
+    try {
+      return (await this.kv.get(BREAKER_KEY)) !== null;
+    } catch {
+      return true;
+    }
+  }
+}

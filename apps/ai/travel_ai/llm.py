@@ -95,19 +95,34 @@ class ScriptedLlm:
     configured = True
     model_ref = "scripted"
 
-    def __init__(self, scripts: dict[str, list[dict[str, Any]]]) -> None:
+    def __init__(self, scripts: dict[str, list[dict[str, Any]]], path: Path | None = None) -> None:
         self.scripts = scripts
         self.calls = 0
+        self._path = path
+        self._mtime = path.stat().st_mtime_ns if path is not None else 0
 
-    @classmethod
-    def from_file(cls, path: Path) -> ScriptedLlm:
+    @staticmethod
+    def _read(path: Path) -> dict[str, list[dict[str, Any]]]:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("senaryo dosyası nesne olmalı")
-        return cls(data)
+        return data
+
+    @classmethod
+    def from_file(cls, path: Path) -> ScriptedLlm:
+        return cls(cls._read(path), path)
+
+    def _reload(self) -> None:
+        # Dosya değiştiyse yeniden okunur: uçtan uca testler senaryoyu süreç çalışırken ekleyebilir.
+        if self._path is None:
+            return
+        mtime = self._path.stat().st_mtime_ns
+        if mtime != self._mtime:
+            self.scripts, self._mtime = self._read(self._path), mtime
 
     def complete(self, request: LlmRequest) -> LlmResponse:
         self.calls += 1
+        self._reload()
         steps = self.scripts.get(request.script_key)
         turn = sum(1 for m in request.messages if m["role"] == "assistant")
         if steps is None or turn >= len(steps):

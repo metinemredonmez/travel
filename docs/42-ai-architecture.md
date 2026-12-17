@@ -987,6 +987,36 @@ flowchart TD
 - Türkçe ek yardımcısı 2. fazda mı, hiç mi? Eksiz cümle kurma kısıtı modelin akıcılığını ölçülebilir biçimde düşürürse öne alınmalı.
 - Yasak sözcük listesinin sahibi kim olacak (hukuk mu, ürün mü)? Liste sürümlü ve `PromptVersion`'a bağlı olmalı. **[HUKUK-UZMAN]** (İL-04, İL-07 kapsamı)
 
+### Uygulama notu (17.12.2026, AI-02; §3 UC-2, §6, §13, §14)
+
+**Doğrulanmış (kod ve testle)**
+- Olgular beyaz listedir (`NarrationFacts`; `apps/api/src/modules/assistant/narration.ts`, `apps/ai/travel_ai/narrate/facts.py`). Model yalnız sınıfları, etiket kodlarını ve yer tutucu kimliklerini görür: kategori, alt tür, günübirlik, etiketler, hava sınıfı (`sunny`, `cloudy`, `rain_risk`, `storm`, `unknown`), etkinlik ve yemek türleri, olgu anahtarları, ad anahtarları, uyarı kodları. Değer, tesis adı, bölge adı, koordinat ve açıklama gitmez. Uçtan uca test olguların rakam ve ad içermediğini denetler.
+- Model `{"sentences": [...]}` döner: en çok 3 cümle, toplam 450 karakter. Yer tutucular: `{{F:anahtar}}` (değer), `{{P:name|region}}` (ad), `{{W:kod}}` (uyarı). ai yedi katmanı sırayla denetler: V1 biçim ve uzunluk; V2 etkin içerik (URL, alan adı, markdown ve HTML karakterleri); V3 bilinmeyen yer tutucu ve başıboş ayraç; V4 rakam ve Türkçe sayı sözcüğü; V5 yasak sözcük; V6 bilinmeyen özel ad; V7 dil ve zorunlu uyarı (fırtına, yoğun yağış, kuvvetli rüzgâr varsa cümlede yer tutucusu olmalı). İlk bozulan katman yanıtı reddeder (200 `rejected`, katman, nedenler, cümle sırası).
+- `api` cümleleri doldurur (R1) ve ikinci kez denetler. R2 sayı doğrulayıcısıdır: doldurulmuş metindeki her sayı birimiyle (`try:`, `min:`, `temp:`, `pct:`, `night:`, `person:`) kaynak değerlerle tolerans 0 karşılaştırılır; birimsiz ya da tanınmayan sayı eşleşmez. Ad aralığı R2 ve R3'te okunmaz (tesis adında rakam ya da "Paket" geçebilir). R3 yasak sözcük, R4 cümle başına 600 karakter. Biçimlendirici ve çıkarıcı aynı modülde: gidiş-dönüş testi süre, para, sıcaklık ve aralıklar için aynı değeri verir. Yasak ve sayı sözcüğü listesi `terms.json` tek kaynaktır; api'deki kopyanın birebir aynı olduğu testle denetlenir.
+- Bütün cümleler denetlenmeden hiçbiri gönderilmez; tek bozuk cümle bütün anlatımı şablona düşürür. Şablon `PlanSuggestion`'dan üretilir ve kendi R2–R3 denetiminden geçer. Geri çekme (`retraction`) gerekmez.
+- `POST /v1/assistant/narrate` `text/event-stream` döner: `sentence` {index, text}, `fallback` {text, reason}, `done` {narrationId, status, sentenceCount}, `error` {code}. `id` alanı yok (API-05); 15 sn'de bir `: keep-alive`; akış en çok 20 sn; `Cache-Control: private, no-store`, `X-Accel-Buffering: no`. Olaylar OpenAPI'deki `NarrationEvent` şemasıyla uçtan uca testte doğrulanır.
+- Akış açılmadan dönen hatalar JSON problemdir: bayrak ya da devre kesici kapalı → 503 `disabled`; görünmeyen arama ya da plan → 404 (yetki önce); AI servisi yok → 503 `unavailable`; aynı aktörün açık akışı varken → 429; aynı Idempotency-Key başka gövdeyle → 422.
+- Fallback nedenleri: ai ya da api reddi `validation_failed`; model reddi `content_filter`; süre `ai_timeout`; diğer hatalar ve bozuk yanıt `ai_error`. ai yanıtı api'de bütünüyle doğrulanır (`readNarrateEnvelope`). ai çağrısının süre sınırı 10 sn (ai içinde model 8 sn); istemci bağlantıyı kapatınca çağrı iptal edilir ve olay yazılmaz.
+- Önbellek: aynı olgu özetinin yer tutuculu cümleleri 3 saat Valkey'de durur (`ainarr:c:<özet>`). Değer içermez; her kullanımda yeniden doldurulur ve denetlenir. Reddedilen anlatım önbelleğe yazılmaz. Aynı Idempotency-Key ile 10 dk içinde tekrar istek saklı olayları aynen gönderir; LLM çağrılmaz.
+- Oturum (SES-04): olaylar gönderilmeden önce oturum yeniden çözülür. Oturum iptal edildiyse ya da hesap silme bekliyorsa yalnız `error` (`session_revoked`) gider.
+- Devre kesici (§13): 5 dakikalık Valkey kovalarında anlatım ve ret sayılır. Son 60 dakikada en az 50 anlatım varsa ve ret oranı %5'i aşarsa süresiz `ainarr:breaker` anahtarı yazılır, olay `ai.narration.circuit_open` (error) çıkar. Bu anahtar varken anlatım 503 `disabled` döner. Kesici kendiliğinden kapanmaz; operatör anahtarı siler. Anahtar okunamazsa kesici açık sayılır (EXC-01).
+- Loglar metin ve model çıktısı taşımaz (LOG-02). Olaylar: `ai.narration.completed`, `ai.narration.rejected` (narrationId, promptVersion, model, katman, nedenler, cümle sırası, başvurulan olgu anahtarları), `ai.narration.fallback`, `ai.narration.cancelled`; ai'da `ai.narrate.completed|rejected|failed`.
+- Testler: pytest 165. Kapsadıkları: olgu sözleşmesi, her katman için ret, sayı sözcüğü listesinin yaygın sözcükleri bozmaması, prompt'ta değer olmaması, hat sonuçları, iç uç. API birim 14 test: olgular, hava sınıfı, şablon, gidiş-dönüş, R1–R4, liste eşitliği, zarf, akış, tekrar, iptal, oturum sonu, devre kesici. Uçtan uca 4 test gerçek PostgreSQL, Valkey ve `ai` süreciyle, senaryolu modelle. Kapsadıkları: SSE akışı, önbellek, rakamlı ve yasak sözcüklü cümlede şablon, model reddi, bozuk yanıt, tekrar, 404 ve devre kesici. AI-0 testleri de geçiyor.
+
+**Varsayım**
+- Gerçek model bağlanmadı (AI-01 notu). Anlatımın akıcılığı ve şablona düşme oranı gerçek modelle ölçülmedi (§12, AI-E).
+- Bütçe: her çağrı `rsv` ve sabit tavanla (`NARRATE_MAX_COST_MICROS = 10.000`) gider. Defter AI-03'te. `budget_exhausted` nedeni sözleşmede var ama henüz üretilmiyor.
+- "Doğrulanmış ilk cümle ≤ 2 sn" (NFR-01) ölçülmedi: cümleler bütün denetimden sonra birlikte gönderilir. Senaryolu modelle uçtan uca akış 1 sn'nin altında. Gerçek model ölçümü AI-E'de.
+- Tek akış kilidi aktör başına 25 sn'dir: kullanıcıda kullanıcı, misafirde üye, anonimde arama kimliği. Kilit akış bitince silinir.
+- Etiket adları ai'da referans paketindeki Türkçe adlarla prompt'a girer. Paketteki sözlükte olmayan etiket düşer.
+
+**Öneri**
+- AI-E: anlatım eval'i (sayı doğruluğu %100, şablona düşme oranı, akıcılık ≥ 4/5) gerçek modelle koşsun.
+- Operatör panelinde (ADM) devre kesiciyi görme ve kapatma eylemi olsun; şimdilik operatör Valkey'den anahtarı siler.
+
+**Açık soru**
+- Yasak sözcük listesinin sahibi (hukuk mu, ürün mü) hâlâ açık. **[HUKUK-UZMAN]**
+
 ---
 
 ## 7. Prompt injection ve içerik güvenliği (AI-01, AI-02)
@@ -1833,14 +1863,14 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 | Kontrol | Öncelik | Başlık | Bu dokümanda | Durum |
 | --- | --- | --- | --- | --- |
 | AI-01 | P0 | Dolaylı prompt injection ve araç yetkisi | §4, §7 | Araç yetkisi, sınırlar ve etiket kaçışı: Geçti (AI-01, 17.12.2026, yerel + CI: pytest ve uçtan uca, senaryolu model); gerçek modelle injection eval'i AI-E'de: Doğrulanacak |
-| AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Ayrıştırma çıktısı: Geçti (AI-01: katı şema, kanıt kuralları, api'de ikinci doğrulama, düz metin çip); anlatım çıktısı AI-02'de: Doğrulanacak; izolasyon: Uygulanmaz (MVP) |
+| AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Ayrıştırma çıktısı: Geçti (AI-01: katı şema, kanıt kuralları, api'de ikinci doğrulama, düz metin çip); anlatım çıktısı: Geçti (AI-02, 17.12.2026, yerel: V1–V7, R1–R4, tek bozuk cümlede şablon, düz metin SSE; senaryolu model); izolasyon: Uygulanmaz (MVP) |
 | AI-03 | P0 | LLM maliyet bütçesi ve sınırsız tüketim | §10 | Çağrı başına rezervasyon ve tavan, çağrı ve araç sınırları: Geçti (AI-01); defter ve günlük sayaç AI-03'te: Doğrulanacak |
 | INP-01 | P0 | Sunucu tarafı şema sözleşmesi | §5 | Ayrıştırma: Geçti (AI-01: ara şema ai'da katı, api'de tam yeniden doğrulama ve `normalizeQuery`) |
 | LOG-01 | P0 | Yapılandırılmış güvenlik olayı | §13 | Doğrulanacak |
-| LOG-02 | P0 | Sır ve kişisel veri sızıntısını önleme | §8, §13 | Maskeleme ve ayrıştırma: Geçti (AI-S, AI-01: metin ve model çıktısı log satırında yok, testli); §13 tamamı: Doğrulanacak |
+| LOG-02 | P0 | Sır ve kişisel veri sızıntısını önleme | §8, §13 | Maskeleme, ayrıştırma ve anlatım: Geçti (AI-S, AI-01, AI-02: metin ve model çıktısı log satırında yok, testli); §13 tamamı: Doğrulanacak |
 | RES-01 | P0 | Çok boyutlu kota | §10 | Doğrulanacak |
 | ARC-04 | P0 | Servisler arası en az yetki | §2 | Servis kimliği ve kapsam: Geçti (AI-S, 17.12.2026, yerel + CI testleri); ağ ayrımı dağıtımda: Doğrulanacak |
-| ARC-05 | P0 | Arıza halinde kontrollü davranış | §14 | Ayrıştırma: Geçti (AI-01: ai yok, süre, ret, şema hatası → 503, istemci forma döner); anlatım AI-02'de: Doğrulanacak |
+| ARC-05 | P0 | Arıza halinde kontrollü davranış | §14 | Ayrıştırma: Geçti (AI-01: ai yok, süre, ret, şema hatası → 503, istemci forma döner); anlatım: Geçti (AI-02: ai yok 503, süre, ret, bozuk yanıt ve devre kesici → şablon ya da 503) |
 | EXC-01 | P0 | Fail-closed hata işleme | §8 (maskeleme), §14 | Maskeleme engeli ve ayrıştırma hataları: Geçti (AI-S, AI-01); bütçe AI-03'te: Doğrulanacak |
 | NET-04 | P0 | Servis bazlı ağ erişimi | §2 (özel ağ, çıkış izin listesi) | Doğrulanacak |
 | DAT-04 | P0 | Veri deposu ayrıcalıkları | §2 (`ai` veritabanına bağlanmaz) | Geçti (AI-S: `ai` DB'siz; worker yalnız pakete giren sütunları okur, yetki envanteri testi) |
