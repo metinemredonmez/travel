@@ -55,6 +55,15 @@ def _has_word_prefix(haystack: str, word: str) -> bool:
     return re.search(rf"(?<![a-zçğıöşüâîû0-9]){re.escape(word)}", haystack) is not None
 
 
+_ASCII = str.maketrans("çğıöşüâîû", "cgiosuaiu")
+
+
+def _mentions(haystack: str, name: str) -> bool:
+    """Ad (küçük harfe çevrilmiş) metinde bir sözcüğün başında geçiyor mu; Türkçe harfsiz yazım da sayılır
+    ("kadikoyden" → Kadıköy; AI-E, EV-P1 typo_ascii). Ad yine metinde geçmek zorundadır (E6)."""
+    return _has_word_prefix(haystack, name) or _has_word_prefix(haystack.translate(_ASCII), name.translate(_ASCII))
+
+
 @dataclass
 class Sanitized:
     result: AiParseResult
@@ -138,7 +147,7 @@ class _Checker:
         nev = _norm(ev)
         if kind == "district":
             district = next((d for d in self.snapshot.districts if d.id == o["districtId"]), None)
-            if district is None or not _has_word_prefix(nev, _norm(district.district).split(" ")[0]):
+            if district is None or not _mentions(nev, _norm(district.district).split(" ")[0]):
                 self.drop("origin.districtId")
                 return {"kind": "unresolved", "districtId": None, "placeText": place, "evidence": ev}
             return {"kind": "district", "districtId": district.id, "placeText": None, "evidence": ev}
@@ -258,7 +267,7 @@ class _Checker:
         for rid in dict.fromkeys(ids):
             region = by_id.get(rid)
             words = [w for w in re.split(r"[\s–-]+", _norm(region.name)) if len(w) >= 3] if region else []
-            if region is None or not any(_has_word_prefix(self.text, w) for w in words):
+            if region is None or not any(_mentions(self.text, w) for w in words):
                 self.drop("regionIds")
                 continue
             if len(out) < MAX_REGIONS:

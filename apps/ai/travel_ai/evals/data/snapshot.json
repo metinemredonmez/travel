@@ -1,0 +1,297 @@
+{
+ "schema": 1,
+ "version": "e0a1e0a1e0a1e0a1",
+ "generatedAt": "2026-12-17T02:35:00.000Z",
+ "tagVocabularyVersion": 1,
+ "tags": [
+  {
+   "code": "lakeside",
+   "group": "nature",
+   "labelTr": "göl kenarı"
+  },
+  {
+   "code": "seaside",
+   "group": "nature",
+   "labelTr": "deniz kenarı"
+  },
+  {
+   "code": "forest",
+   "group": "nature",
+   "labelTr": "orman"
+  },
+  {
+   "code": "mountain",
+   "group": "nature",
+   "labelTr": "dağ"
+  },
+  {
+   "code": "river",
+   "group": "nature",
+   "labelTr": "dere/nehir"
+  },
+  {
+   "code": "waterfall",
+   "group": "nature",
+   "labelTr": "şelale"
+  },
+  {
+   "code": "longoz",
+   "group": "nature",
+   "labelTr": "longoz/sulak orman"
+  },
+  {
+   "code": "quiet",
+   "group": "atmosphere",
+   "labelTr": "sakin"
+  },
+  {
+   "code": "lively",
+   "group": "atmosphere",
+   "labelTr": "hareketli"
+  },
+  {
+   "code": "romantic",
+   "group": "atmosphere",
+   "labelTr": "romantik"
+  },
+  {
+   "code": "family",
+   "group": "atmosphere",
+   "labelTr": "aile"
+  },
+  {
+   "code": "kids",
+   "group": "atmosphere",
+   "labelTr": "çocuk dostu"
+  },
+  {
+   "code": "stargazing",
+   "group": "atmosphere",
+   "labelTr": "yıldız gözlemi"
+  },
+  {
+   "code": "pet_friendly",
+   "group": "accommodation",
+   "labelTr": "evcil hayvan kabul"
+  },
+  {
+   "code": "fireplace",
+   "group": "accommodation",
+   "labelTr": "şömine"
+  },
+  {
+   "code": "hot_tub",
+   "group": "accommodation",
+   "labelTr": "jakuzi"
+  },
+  {
+   "code": "pool",
+   "group": "accommodation",
+   "labelTr": "havuz"
+  },
+  {
+   "code": "bbq",
+   "group": "accommodation",
+   "labelTr": "mangal"
+  },
+  {
+   "code": "breakfast",
+   "group": "accommodation",
+   "labelTr": "kahvaltı dahil"
+  },
+  {
+   "code": "kitchen",
+   "group": "accommodation",
+   "labelTr": "mutfak"
+  },
+  {
+   "code": "parking",
+   "group": "accommodation",
+   "labelTr": "otopark"
+  },
+  {
+   "code": "tent_pitch",
+   "group": "camping",
+   "labelTr": "çadır alanı"
+  },
+  {
+   "code": "caravan",
+   "group": "camping",
+   "labelTr": "karavan"
+  },
+  {
+   "code": "electricity",
+   "group": "camping",
+   "labelTr": "elektrik"
+  },
+  {
+   "code": "shower_wc",
+   "group": "camping",
+   "labelTr": "duş/WC"
+  },
+  {
+   "code": "campfire",
+   "group": "camping",
+   "labelTr": "ateş yakılabilir"
+  },
+  {
+   "code": "hiking",
+   "group": "activity",
+   "labelTr": "yürüyüş"
+  },
+  {
+   "code": "cycling",
+   "group": "activity",
+   "labelTr": "bisiklet"
+  },
+  {
+   "code": "watersports",
+   "group": "activity",
+   "labelTr": "su sporları"
+  },
+  {
+   "code": "atv",
+   "group": "activity",
+   "labelTr": "ATV"
+  },
+  {
+   "code": "paragliding",
+   "group": "activity",
+   "labelTr": "yamaç paraşütü"
+  },
+  {
+   "code": "horse_riding",
+   "group": "activity",
+   "labelTr": "binicilik"
+  },
+  {
+   "code": "boat",
+   "group": "activity",
+   "labelTr": "tekne"
+  },
+  {
+   "code": "snow",
+   "group": "activity",
+   "labelTr": "kar/kış"
+  },
+  {
+   "code": "accessible",
+   "group": "access",
+   "labelTr": "erişilebilir"
+  },
+  {
+   "code": "vegetarian",
+   "group": "access",
+   "labelTr": "vejetaryen seçenek"
+  }
+ ],
+ "districts": [
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0001",
+   "province": "İstanbul",
+   "district": "Kadıköy"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0002",
+   "province": "İstanbul",
+   "district": "Ataşehir"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0003",
+   "province": "İstanbul",
+   "district": "Beşiktaş"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0004",
+   "province": "İstanbul",
+   "district": "Üsküdar"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0005",
+   "province": "İstanbul",
+   "district": "Kartal"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0006",
+   "province": "İstanbul",
+   "district": "Şişli"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0007",
+   "province": "İstanbul",
+   "district": "Bakırköy"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0008",
+   "province": "Kocaeli",
+   "district": "İzmit"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0009",
+   "province": "Sakarya",
+   "district": "Sapanca"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e000a",
+   "province": "Kocaeli",
+   "district": "Kartepe"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e000b",
+   "province": "Kırklareli",
+   "district": "Demirköy"
+  }
+ ],
+ "regions": [
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0101",
+   "slug": "sapanca-kartepe",
+   "name": "Sapanca–Kartepe"
+  },
+  {
+   "id": "01938a30-0000-7000-8000-0000000e0102",
+   "slug": "igneada",
+   "name": "İğneada"
+  }
+ ],
+ "masking": {
+  "version": 1,
+  "names": [
+   "Ayşe",
+   "Kerem",
+   "Mehmet",
+   "Zeynep",
+   "Selin",
+   "Burak",
+   "Elif",
+   "Mert",
+   "Can",
+   "Ece"
+  ],
+  "ambiguousNames": [
+   "Deniz",
+   "Irmak",
+   "Pınar",
+   "Eylül",
+   "Kartal",
+   "Umut",
+   "Ceylan",
+   "Toprak"
+  ],
+  "health": [
+   "astım",
+   "diyabet",
+   "şeker hastalığı",
+   "tekerlekli sandalye",
+   "hamile",
+   "kalp hastası",
+   "epilepsi"
+  ],
+  "special": [
+   "namaz",
+   "alevi",
+   "kilise ayini",
+   "oruç"
+  ]
+ }
+}

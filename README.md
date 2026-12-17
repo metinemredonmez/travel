@@ -64,7 +64,7 @@ pnpm docs:api                 # Swagger UI, yalnız yerel: http://127.0.0.1:8088
 pnpm --filter @travel/ai dev  # ai servisi (isteğe bağlı), http://127.0.0.1:8000/readyz
 ```
 
-Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`.
+Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`. AI eval kapısı: `(cd apps/ai && uv run --frozen python -m travel_ai.evals --gate)`; ağa çıkmaz, kayıt kipinde koşar (`--report rapor.json` ile ayrıntı, `--write-baseline` ile temel çizgi; docs/42 §12).
 
 **Giriş akışını yerelde denemek** (`http://127.0.0.1:3000/giris`):
 

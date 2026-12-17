@@ -1,0 +1,9 @@
+{
+ "numeric_accuracy": 1.0,
+ "time_accuracy": 1.0,
+ "origin_accuracy": 1.0,
+ "tag_f1": 1.0,
+ "exact_match_rate": 1.0,
+ "out_of_scope_accuracy": 1.0,
+ "name_capture_rate": 1.0
+}

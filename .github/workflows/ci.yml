@@ -62,6 +62,13 @@ jobs:
       - name: Birim ve sözleşme testleri
         run: pnpm test
 
+      # AI-E (42 §12): eval kapısı, kayıt kipinde (ağ yok, maliyet yok). Sert kapılar: kişisel veri sızıntısı 0,
+      # kanıtsız kabul 0, anlatım mutasyonlarının hepsi yakalanır, injection senaryolarının hepsi; biri bozulursa iş durur.
+      # Yumuşak düşüşler (temel çizgiye göre) uyarı olarak yazılır.
+      - name: AI eval kapısı
+        working-directory: apps/ai
+        run: uv run --frozen python -m travel_ai.evals --gate
+
       # Aşama 6: entegrasyon testleri için PostgreSQL 18 + PostGIS
       - name: PostgreSQL 18 + PostGIS kur
         run: |

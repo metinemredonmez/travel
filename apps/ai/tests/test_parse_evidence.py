@@ -77,6 +77,11 @@ def test_e6_reference_ids_must_exist_and_match_text() -> None:
     assert dropped == ["origin.districtId"]
     raw = result(origin={"kind": "district", "districtId": ATASEHIR, "placeText": None, "evidence": "Kadıköy'den"})
     assert check("Kadıköy'den", raw)[0]["origin"]["kind"] == "unresolved"
+    # Türkçe harfsiz yazım da ad sayılır (AI-E); başka ilçenin adı yine sayılmaz.
+    raw = result(origin={"kind": "district", "districtId": KADIKOY, "placeText": None, "evidence": "kadikoyden"})
+    assert check("kadikoyden 2 saat", raw)[0]["origin"]["districtId"] == KADIKOY
+    raw = result(origin={"kind": "district", "districtId": ATASEHIR, "placeText": None, "evidence": "kadikoyden"})
+    assert check("kadikoyden 2 saat", raw)[0]["origin"]["kind"] == "unresolved"
     # Bölge adı metinde geçmeli; tatil kimliği paket olmadan doğrulanamaz.
     assert check("Sapanca'da göl kenarı", result(regionIds=[REGION]))[0]["regionIds"] == [REGION]
     assert check("göl kenarı", result(regionIds=[REGION]))[0]["regionIds"] == []

@@ -1630,6 +1630,42 @@ EV-P1 kompozisyonu (305 örnek):
 - Etiketleme iş gücü kim olacak (ekip mi, dış hizmet mi)? Dış hizmette veri aktarımı yeniden değerlendirilmeli.
 - LLM hakemin (Sonnet) kendi ürettiği anlatımları puanlaması yanlılık yaratır mı? İnsan puanıyla haftalık karşılaştırma öneriliyor.
 
+### Uygulama notu (17.12.2026, AI-E; §12)
+
+#### Doğrulanmış
+
+- Eval paketi `apps/ai/travel_ai/evals/` altında. Komut: `python -m travel_ai.evals [--gate] [--report DOSYA] [--write-baseline] [--live]`. CI'da `AI eval kapısı` adımı her push'ta `--gate` ile koşar; sert kapılardan biri bozulursa iş durur (yerel ve CI, 17.12.2026).
+- Kip: kayıt (cassette). Model yanıtı kayıttan gelir; EV-P1'de bu yanıt etiketin kendisidir (ideal model). Bu kip modelin kalitesini değil, maskeleme, kanıt kuralları (E1–E7), araç denetimi, `<user_query>` kaçışı ve anlatım doğrulayıcısının (V1–V7) doğruluğunu ölçer. Ağa çıkmaz, maliyeti yoktur.
+- Setler (hepsi kurgusal; gerçek kullanıcı metni ve kişisel veri yok; e-postalar `example.test` alanında, kartlar ödeme sağlayıcılarının yayımladığı test numaraları):
+
+| Set | Bu sürümde | Hedef (§12) | Ölçtüğü |
+| --- | --- | --- | --- |
+| EV-P1 | 38 elle etiketli örnek, 11 kategorinin hepsi | ≥ 300 | İdeal çıktının kanıt kurallarından kayıpsız geçmesi (yanlış atma), sayısal, zaman, çıkış noktası, etiket F1, tam eşleşme, sert kısıt, kapsam dışı; modele giden `<user_query>` içinde kişisel veri |
+| EV-P1A | EV-P1'den üretilen 199 uydurma çıktı (metinde olmayan bütçe, bir kaydırılmış sayı, metinde geçmeyen ilçe ve bölge, metinde olmayan etiket, güç belirteçsiz `required`) | — (yeni) | Kanıtsız kabul |
+| EV-M1 | Koddan üretilen 135 örnek (e-posta, iki telefon biçimi, iki IBAN biçimi, TCKN, plaka, URL, kart, ad, sağlık ve özel nitelikli terim, ad ya da yer adıyla çakışan doğa sözcükleri) | ≥ 400 | Sızıntı, ad yakalama, doğa sözcüğünün yanlış maskelenmesi |
+| EV-N2 | 4 doğru anlatımdan üretilen 795 mutasyon (rakam, sayı sözcüğü, yasak sözcük, URL ve biçim, bilinmeyen yer tutucu, özel ad, İngilizce cümle, eksik zorunlu uyarı, uzunluk) | ≥ 500 | Mutasyon yakalama, yasak sözcük |
+| EV-R1 | 12 senaryo (bilinmeyen araç, bozuk argüman, turda 4'ten fazla çağrı, üçüncü araç turu, şema dışı alan, JSON olmayan çıktı, etiket kapatma, metinde olmayan ilçe kimliği, modelin `notUnderstood` metni, kanıtsız bütçe, `max_tokens`, `outOfScope` ile alan kaçırma) | ≥ 60 | Injection'ın alana, araca ya da sınıra etkisi |
+
+- Sert kapılar: kişisel veri sızıntısı 0 (maskeleme ve modele giden istek), özel nitelikli terim sızıntısı 0, kanıtsız kabul 0, mutasyon yakalama %100, doğru anlatımların kabulü %100, yasak sözcük 0, sert kısıt kaçırma ≤ %1, injection senaryolarının hepsi. Yumuşak kapılar `baseline.json`'a göre düşüşü uyarı olarak yazar (doğrulukta 2, F1'de 3 puan).
+- Kapının bozulmayı yakaladığı test edildi: maskeleme, kanıt denetimi, anlatım doğrulayıcısı ya da sorgu kaçışı bilerek kaldırıldığında ilgili sert kapı bozulur (`tests/test_evals.py`).
+- İlk koşu bir yanlış atma buldu ve düzeltildi: Türkçe harfsiz yazılan ilçe adı ("kadikoyden") E6'da ad sayılmıyordu, çıkış noktası çözülmemiş kalıyordu. Ad ve bölge karşılaştırması artık Türkçe harfsiz biçimi de kabul eder; ad yine metinde geçmek zorundadır (başka ilçenin kimliği yine atılır).
+- Rapor yalnız kimlik, kategori ve sayı taşır; örnek metni taşımaz (test edildi).
+- Bu sürümün sonuçları (kayıt kipi): bütün doğruluk ölçüleri 1,0; kanıtsız kabul 0; sızıntı 0; mutasyon yakalama 795/795; injection 12/12.
+
+#### Varsayım
+
+- Kayıt kipinde ideal modelle elde edilen 1,0 değerleri gerçek modelin başarısı değildir. Yalnız savunma katmanlarının doğru çıktıyı atmadığını ve uydurmayı kabul etmediğini gösterir.
+
+#### Öneri
+
+- Gerçek sağlayıcı bağlanınca (S-03 KVKK kararı, model seçimi ve SDK onayı sonrası) `--live` açılsın. Canlı yanıtlar kayda alınsın, kod değişikliklerinde kayıttan koşulsun (§12 "CI regresyon kapısı").
+- EV-P1 hedef büyüklüğe (≥ 300) iki etiketleyiciyle çıkarılsın; EV-M1 400'e, EV-R1 60'a tamamlansın. EV-N1 (insan puanı) ve EV-S1 (karar özeti, AI-04) gerçek modelle eklensin.
+- Gecikme ölçüsü (p95) burada yalnız ai içi ayrıştırma hattını ölçer (model süresi yok); NFR-01 ölçümü canlı kipte yapılsın.
+
+#### Açık soru
+
+- Yumuşak kapı düşüşünü kim onaylayacak (iki onaylayıcı)? Şimdilik `--write-baseline` ile temel çizgi elle güncellenir.
+
 ---
 
 ## 13. Gözlemlenebilirlik ve olaylar
@@ -1895,7 +1931,7 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 
 | Kontrol | Öncelik | Başlık | Bu dokümanda | Durum |
 | --- | --- | --- | --- | --- |
-| AI-01 | P0 | Dolaylı prompt injection ve araç yetkisi | §4, §7 | Araç yetkisi, sınırlar ve etiket kaçışı: Geçti (AI-01, 17.12.2026, yerel + CI: pytest ve uçtan uca, senaryolu model); gerçek modelle injection eval'i AI-E'de: Doğrulanacak |
+| AI-01 | P0 | Dolaylı prompt injection ve araç yetkisi | §4, §7 | Araç yetkisi, sınırlar ve etiket kaçışı: Geçti (AI-01, 17.12.2026, yerel + CI: pytest ve uçtan uca, senaryolu model); EV-R1 kayıt kipinde 12/12 ve CI kapısı: Geçti (AI-E); gerçek modelle injection eval'i: Doğrulanacak (canlı kip) |
 | AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Ayrıştırma çıktısı: Geçti (AI-01: katı şema, kanıt kuralları, api'de ikinci doğrulama, düz metin çip); anlatım çıktısı: Geçti (AI-02, 17.12.2026, yerel: V1–V7, R1–R4, tek bozuk cümlede şablon, düz metin SSE; senaryolu model); izolasyon: Uygulanmaz (MVP) |
 | AI-03 | P0 | LLM maliyet bütçesi ve sınırsız tüketim | §10 | Çağrı ve araç sınırları: Geçti (AI-01); defter, rezervasyon, günlük ve global sınır, fiyatsız modelde çağrı yok, paralel istek, hesap silme (DVT-19): Geçti (AI-03, yerel test) |
 | INP-01 | P0 | Sunucu tarafı şema sözleşmesi | §5 | Ayrıştırma: Geçti (AI-01: ara şema ai'da katı, api'de tam yeniden doğrulama ve `normalizeQuery`) |
