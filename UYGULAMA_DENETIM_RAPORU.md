@@ -1,0 +1,779 @@
+# Uygulama denetim raporu: gerçek ekranlar, sayfa sayfa
+
+**Tarih:** 18.12.2026
+**Kod sürümü:** `ac9942b`
+**Kurallar:** ürün geliştirme kurallarının 30–47. maddeleri (gerçek uygulama denetimi)
+**Bu denetimde kod değiştirilmedi.**
+
+Bu rapor uygulamayı gerçekten çalıştırıp ekranları tek tek gezerek hazırlandı. Kanıt ekran görüntüleri `docs/denetim/2026-12-18/` klasöründe. Raporda token, giriş kodu, imza ve oturum değeri yok; gerekli yerlerde `***` ile maskelendi.
+
+Platform durumu:
+- **Admin paneli ve mobil uygulama henüz yazılmadı.** Bu yüzden "Erişilemedi / henüz yok" olarak geçiyorlar ve puanlanmadılar (7. bölüm).
+- **Web bugün plandaki ilk dilimden (W-1) önceki "yürüyen iskelet" aşamasında.** Admin → web → mobil sırasında web henüz başlamadı ([docs/53-uygulama-plani.md](docs/53-uygulama-plani.md)).
+
+Bulgular bu bağlamda okunmalı. Çoğu "bozuk" değil, "henüz yapılmadı" anlamına geliyor. İkisi ayrı ayrı işaretlendi.
+
+---
+
+## İlerleme takibi (madde 45)
+
+Yeni bir oturum buradan devam eder.
+
+| Bölüm | Durum |
+|---|---|
+| Ortamı kur, uygulamayı çalıştır | Doğrulandı |
+| Ekran envanteri (madde 31) | Doğrulandı |
+| Ana sayfa | Doğrulandı |
+| Tesis listesi | Doğrulandı |
+| Tesis detayı (6 kayıt) | Doğrulandı |
+| Giriş (e-posta, kod, davet, girişli, çıkış) | Doğrulandı |
+| 404 ve hata sayfası | Doğrulandı |
+| Paylaşım kartı (OG) ve dış yönlendirme (`/r`) | Doğrulandı |
+| Yerel API belgesi (iç araç) | Sorun bulundu |
+| Backend'in verdiği ama web'de olmayan adresler | Doğrulandı (404) |
+| Mobil (375 px), tablet (768 px), koyu tema, klavye | Doğrulandı |
+| Admin paneli | Erişilemedi / henüz yok |
+| Mobil uygulama | Erişilemedi / henüz yok |
+| Dünya kıyası | Doğrulandı (3 araştırma, erişim 18.12.2026) |
+| Rapor | Tamamlandı |
+
+**Yarım kalan iş yok.** Admin ya da mobil yazıldığında 7. bölümdeki kontrol listesiyle aynı denetim tekrarlanır.
+
+---
+
+## 0. Ortam ve yöntem
+
+### Doğrulanmış
+
+**Çalışan parçalar (hepsi bu bilgisayarda yerel):**
+- PostgreSQL ve Valkey (Apple `container`);
+- API: derlenmiş `dist`, port 8080;
+- arka plan işçisi (worker);
+- web: `next dev`, Turbopack;
+- yerel e-posta kutusu (`.local/mail`);
+- kendi tarayıcı panelim: masaüstü 1024 px, mobil 375×812, tablet 768×1024; koyu tema isteği de denendi.
+
+**Veri:** `pnpm db:seed` ile yüklenen sentetik `[TEST]` kayıtlar: 7 tesis (6'sı yayında), 4 ünite, 6 fiyat gözlemi, 8 iletişim kanalı, 8 dış bağlantı. Gerçek müşteri verisi yok, dış servis çağrısı yok, LLM yok.
+
+**Roller:**
+- anonim ziyaretçi;
+- davetli kullanıcı: `@example.test` alan adlı yerel test hesabı, komut satırından üretilen tek kullanımlık kapalı beta davetiyle açıldı.
+
+Misafir üye ve admin rolleri için ekran yok.
+
+**Kanıt yöntemi:**
+- her sayfada ekran görüntüsü ve sayfa metni;
+- Network ve konsol kaydı;
+- form gönderimi;
+- `curl` ile HTTP durum kodu ve başlıklar.
+
+**Ortam sorunu (D-06):** Yerel geliştirme `.env` dosyasında `PAYOUT_KEK_VERSION` eksik olduğu için API ilk denemede açılmadı ("Yapılandırma eksik"). API, yalnız o sürecin ortamına verilen geçici bir değerle başlatıldı; `.env` dosyası açılmadı ve değiştirilmedi.
+
+### Varsayım
+- Web geliştirme modunda çalıştı. Hız ölçümleri ve önbellek davranışı üretim derlemesinde farklı olabilir (Y-01 ve D-05 bu yüzden "üretimde doğrulanmalı" diye işaretli).
+
+### Açık soru
+- Üretim derlemesi (`next build && next start`) ile aynı denetimin tekrarı. Bu turda yapılmadı.
+
+---
+
+## 1. Kısa sonuç
+
+1. **Backend ile ekran arasında büyük boşluk var (K-01).** Kullanıcı API'sinde 101 işlem var; web bunların yalnız 8'ini kullanıyor (%7,9). Ürünün çekirdeği hiçbir ekranda yok:
+   - Weekend Radar araması;
+   - plan detayı;
+   - grup planı;
+   - masraf defteri;
+   - bildirimler;
+   - hesap yönetimi;
+   - AI.
+
+   Bugün bir ziyaretçi yalnız tesis kataloğunu görebiliyor ve giriş yapabiliyor.
+2. **Mevcut ekranlar teknik olarak sağlam:**
+   - güvenlik başlıkları ve nonce'lu CSP var;
+   - form alanlarının etiketleri doğru;
+   - klavye odağı görünüyor;
+   - 404 ve hata sınırı çalışıyor;
+   - 375 px'te yatay taşma yok;
+   - hatada "Yeniden dene" sayfayı toparlıyor.
+3. **Ürün olarak kullanıma hazır sayfa yok.** Nedenleri:
+   - tasarım sistemi ve gezinme yok, ana sayfa geliştirici iskeleti (Y-02, Y-03);
+   - tesis detayında iletişim ya da rezervasyon yolu yok (K-03);
+   - backend'in e-postayla gönderdiği giriş bağlantısı ve davet bağlantısı 404'e gidiyor (K-02).
+4. **Gerçek bir hata:** Katalog önbelleği ilk açılışta 7 gün eski veriyi gösterdi (Y-01). Kaldırılan bir tesisin bir süre görünmeye devam etmesi riski taşıyor.
+5. **İç araç bozuk:** Yerel API belgesi (Swagger UI) boş açılıyor (O-07).
+
+**Önce düzeltilmesi gerekenler** (sıra sahibin kararı; plan sırası Codex → admin → web → mobil):
+
+| Sıra | İş | Bulgular |
+|---|---|---|
+| 1 | Giriş bağlantısı ve davet sayfası | K-02 |
+| 2 | Tesis sayfasını tamamlama: iletişim kanalları, dış bağlantılar, "Bu bilgi yanlış", konum | K-03, Y-07, O-01 |
+| 3 | Önbellek tazeliği ve kaldırma | Y-01 |
+| 4 | Tasarım sistemi ve ana sayfa (W-1) | Y-02, Y-03 |
+| 5 | Giriş sonrası akış, bekleme listesi, hukuki metinler | Y-04, Y-05, Y-06 |
+| 6 | Yerel API belgesi: küçük iş, Codex denetiminden önce yapılabilir | O-07 |
+
+---
+
+## 2. Ekran envanteri (madde 31)
+
+### Çalışan uygulamada bulunan ekranlar
+
+| # | Ekran | Platform | Adres | Rol | Açıldı mı | Sınıf (madde 46) |
+|---|---|---|---|---|---|---|
+| P1 | Ana sayfa | Web | `/` | Herkes | Evet | Yeniden tasarlanmalı |
+| P2 | Tesis listesi | Web | `/tesisler` | Herkes | Evet | Fonksiyonel eksikler var |
+| P3 | Tesis detayı | Web | `/tesisler/{id}` | Herkes | Evet; 6 kayıt (f01–f06) ve 2 hatalı id | Fonksiyonel eksikler var |
+| P4 | Giriş | Web | `/giris` | Ziyaretçi, kullanıcı | Evet; 5 durum | Fonksiyonel eksikler var |
+| P5 | Sayfa bulunamadı | Web | Her bilinmeyen adres | Herkes | Evet | Küçük iyileştirme gerekli |
+| P6 | Hata sayfası | Web | API kapalıyken | Herkes | Evet | Küçük iyileştirme gerekli |
+| P7 | Paylaşım kartı | API | `/og/trips/{id}.png?sig=***` | Bağlantıyı alan herkes | Evet | Küçük iyileştirme gerekli |
+| P8 | Dış bağlantı yönlendirmesi | API | `/r/{token}` | Herkes | `curl` ile (302) | Kullanıma hazır; ama hiçbir ekranda bağlantısı yok |
+| P9 | Yerel API belgesi | İç araç | `127.0.0.1:8088` | Geliştirici | Evet | Fonksiyonel eksikler var |
+
+### Backend'in bağlantısını verdiği ama web'de olmayan adresler (hepsi 404, doğrulandı)
+
+| Adres | Nereden geliyor | Bulgu |
+|---|---|---|
+| `/giris/baglanti#***` | Giriş kodu e-postası (`login_code@2`, D2-01) | K-02 |
+| `/j/{token}` | Davet bağlantısı (`apps/api/src/modules/trips/invite-token.ts:28-30`) | K-02 |
+| `/gizlilik`, `/aydinlatma`, `/cerezler`, `/kvkk`, `/kosullar`, `/sss`, `/hakkimizda`, `/iletisim` | Giriş formundaki KVKK cümlesi bunlara işaret etmeli | Y-06 |
+| `/plan/x`, `/planlar`, `/hesap`, `/bildirimler`, `/radar` | Ürün akışlarının olası adresleri (denendi) | K-01 |
+| `/robots.txt`, `/sitemap.xml`, `/favicon.ico`, `/manifest.webmanifest` | Site temel dosyaları | O-10 |
+
+### Henüz yazılmamış ekranlar (Erişilemedi / henüz yok)
+
+- **Web:** API ve PRD'ye göre en az 27 kullanıcı ekranı. Liste Ek A'da. Plan dilimleri W-2…W-9.
+- **Admin paneli:** `docs/43-openapi-admin.yaml` dosyasında 92 işlem var; `api-admin` ve `admin-web` yazılmadı. Worker'daki 20 arka plan işinin hiçbiri bir ekranda görünmüyor.
+- **Mobil uygulama:** MOB-1…7; Expo uygulaması yok.
+
+---
+
+## 3. Sayfa sayfa denetim (madde 32–44)
+
+Puan tablosu (madde 44) yalnız denenen bileşenleri puanlar:
+- **"—":** Bileşen o sayfada olmamalı.
+- **"Yok":** Bileşen olmalı ama yok; puan verilmedi, bulgu olarak yazıldı.
+- **"Denenmedi":** Bu turda bakılmadı.
+
+### P1. Ana sayfa (`/`)
+
+**Sayfa bilgileri**
+- Platform: Web. Rol: herkes.
+- Amaç bugün: etiket sözlüğünü göstermek. Olması gereken amaç: Radar araması.
+- Erişim: doğrudan adres.
+- Ekran görüntüleri: [01](docs/denetim/2026-12-18/01-ana-sayfa.jpg), [16 mobil](docs/denetim/2026-12-18/16-mobil-ana-sayfa.jpg).
+
+**Doğrulanmış**
+- Başlıkta "Weekend Radar" yazıyor; altında "Tesisler · Giriş yap" bağlantıları var.
+- Sonra şu cümle geliyor: "Yürüyen iskelet: bu sayfa etiket sözlüğünü PostgreSQL → api → web yolundan okur."
+- Ardından "His etiketleri (sözlük sürümü 1)" başlığı altında, kategoriye göre gruplu düz madde listeleri (Doğa, Atmosfer, …) var.
+- İki bağlantı da çalışıyor.
+- Giriş yapılmışken de "Giriş yap" görünüyor (O-09).
+- Görünüm tarayıcı varsayılanı: sistem yazı tipi, mavi altı çizili bağlantılar, logo ya da renk yok.
+- Sayfa `noindex, nofollow` ve `lang="tr"` taşıyor.
+- Mobilde taşma yok; sayfa uzunluğu 1830 px.
+
+**Değerlendirme**
+- İlk izlenim bir geliştirici test sayfası. Ürün vaadi, arama formu, örnek plan ya da "nasıl çalışır" anlatımı yok.
+- Profesyonel ürün seviyesinde değil; kullanıma hazır değil.
+- Eksik özellikler:
+  - Radar arama formu (RAD-01…04, Must);
+  - üst menü ve alt bilgi;
+  - oturum durumu;
+  - tanıtım ve güven öğeleri.
+- Eksik API bağlantıları: `POST /v1/radar/searches`, `GET /v1/me` (oturum durumu), `POST /v1/assistant/parse`.
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Görsel tasarım | 1/10 | Tarayıcı varsayılan stili; marka, düzen ve görsel yok |
+| Kullanım kolaylığı | 2/10 | İki bağlantı dışında yapılacak bir şey yok; amaç anlatılmıyor |
+| İçerik kalitesi | 2/10 | Geliştirici cümlesi ve 36 etiketin bağlamsız listesi |
+| Fonksiyonellik | 2/10 | Tek işlev etiket listelemek; çalışıyor |
+| Form kalitesi | Yok | Radar formu olmalı (K-01) |
+| Liste ve tablo kalitesi | 3/10 | Etiketler gruplu ama etkileşimsiz |
+| Backend bağlantıları | 3/10 | Yalnız `GET /v1/tags`; oturum bilgisi okunmuyor |
+| Kullanıcı deneyimi | 1/10 | Ziyaretçi ne yapacağını bilemez |
+| Mobil uyumluluk | 6/10 | Taşma yok, okunur; tasarım olmadığı için üst puan verilmedi |
+| Genel değerlendirme | 2/10 | Ürün ana sayfası değil |
+
+**Öneri**
+- **Korunacaklar:** `lang`, `noindex` (kapalı beta), sunucuda okunan etiket sözlüğü (form seçenekleri buradan gelmeli).
+- **Yeniden tasarlanacak:** Ana sayfa doğrudan Radar olmalı. Dört girdi kısa bir formda: zaman, çıkış noktası ve menzil, kişi sayısı ve bütçe, his. Üstüne tek satırlık cümle kutusu gelmeli (F-01).
+- **Dünya örnekleri:**
+  - Booking Smart Filter cümleyi görünür filtrelere çeviriyor (hospitalitynet.org/news/4124415.html).
+  - Airbnb'de anahtar kelime yazınca filtreler beliriyor (news.airbnb.com/airbnb-2026-fall-update/).
+  - Obilet tarih alanında "Bugün/Yarın" kısayolu sunuyor (obilet.com). Bizde karşılığı "Bu hafta sonu / Gelecek hafta sonu" olur (F-02).
+  - Türk OTA'larının hiçbirinde hava, yol süresi ya da his ile arama yok (Etstur, Enuygun, Tatilsepeti ana sayfaları). Bu ekran bizim en güçlü farkımızı gösterecek yer.
+- **Özgün öneri:** Uzun hafta sonu kartı. Bayram ve köprü günleri python-holidays (MIT) ile hesaplanır; idari izin panelden elle girilir (F-02).
+
+### P2. Tesis listesi (`/tesisler`)
+
+**Sayfa bilgileri**
+- Platform: Web. Rol: herkes.
+- Amaç: pilot bölgelerdeki tesisleri süzmek.
+- Erişim: ana sayfadaki "Tesisler" bağlantısı.
+- Ekran görüntüleri: [02](docs/denetim/2026-12-18/02-tesisler-liste.jpg), [08 mobil](docs/denetim/2026-12-18/08-mobil-liste.jpg), [18 tablet](docs/denetim/2026-12-18/18-tablet-liste.jpg), [10 koyu tema isteği](docs/denetim/2026-12-18/10-koyu-tema-istegi-uygulanmiyor.jpg), [15 klavye odağı](docs/denetim/2026-12-18/15-klavye-odak.png).
+
+**Doğrulanmış**
+- **Form öğeleri:** Bölge (Tümü, İğneada, Sapanca–Kartepe), Tür (Tümü, Konaklama, Aktivite, Yeme-içme, Doğa noktası), Sıralama (Ada göre, En yeni doğrulanan); açılır "His etiketleri (en fazla 8)" bölümünde 36 onay kutusu; "Filtrele" düğmesi.
+- **Filtreler çalışıyor:**
+  - İğneada + Konaklama → 1 sonuç.
+  - Doğa noktası + En yeni doğrulanan → Longoz Patikası.
+  - Sıralama değişiyor.
+  - İmleçli sayfalama ("Sonraki sayfa") adres üzerinden çalışıyor.
+- **Hata durumları:**
+  - Bozuk sayfa bağlantısı ya da 9 etiket seçilince genel bir mesaj çıkıyor: "Filtreler ya da sayfa bağlantısı geçersiz. Filtreleri sıfırla".
+  - Boş sonuçta yalnız "Bu filtrelere uyan tesis yok." yazıyor.
+- **Kart içeriği:** ad, tür · alt tür · ilçe · bölge; belge kutusu (belge türü, numara, doğrulama tarihi, "KTB kayıtlarından doğrulandı"); fiyat ve gözlem tarihi; evcil hayvan satırı; etiket çipleri.
+- **Bayat önbellek (Y-01):**
+  - İlk açılışta Glamping kartı "Doğrulama: 11 Kasım", "Fiyat gözlemi: 21 Kasım" gösterdi.
+  - API aynı anda 18 Kasım ve 28 Kasım döndürüyordu: 7 gün eski veri.
+  - Yeniden yüklemede düzeldi.
+- **Network:** `GET /v1/regions`, `GET /v1/tags`, `GET /v1/places` sunucu tarafında çağrılıyor. Sayfa `Cache-Control: no-store`, CSP, `X-Frame-Options: DENY` ve `nosniff` taşıyor.
+- **Mobil:** 375 px'te taşma yok, select'ler tam genişlik (311 px), "Filtrele" düğmesi 41 px. "Ana sayfa" bağlantısının yüksekliği 18 px (D-01).
+- **Tablet:** 768 px'te tek sütun, düzgün.
+- **Masaüstü:** 1024 px'te içerik yaklaşık 680 px'te kalıyor, sağ taraf boş (D-07).
+- **Klavye:** Tab ile odak sırası doğru; odak çerçevesi görünüyor; her girdinin etiketi var.
+- **Koyu tema:** `prefers-color-scheme: dark` isteğinde sayfa beyaz kalıyor; koyu tema yok.
+- **Hata ve kurtarma:** API kapalıyken bu sayfa hata sayfasına düştü (P6); "Yeniden dene" ile toparlandı.
+
+**Değerlendirme**
+- Katalogun bilgi modeli güçlü ve dürüst: belge numarası, doğrulama ve gözlem tarihleri kartta görünüyor. Bu, rakiplerin çoğunda yok.
+- Ama sayfa bir veri listesi gibi duruyor; görsel, harita ve sonuç sayısı yok.
+- Eksik özellikler: sonuç sayısı, önceki ya da ilk sayfa, ilçe süzgeci, arama kutusu, harita, fotoğraf, gruplu etiket süzgeci, istemcide 8 etiket sınırı, boş sonuçta öneri.
+- Eksik API bağlantıları: `GET /v1/districts`.
+- Adreste boş parametreler kalıyor (`regionId=&category=&sort=`).
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Görsel tasarım | 3/10 | Kartlar okunur, belge kutusu ayırt edici; varsayılan stil, görsel yok |
+| Kullanım kolaylığı | 5/10 | Süzgeçler anlaşılır; sayı, önceki sayfa ve özel hata mesajı yok |
+| İçerik kalitesi | 6/10 | Tarihli belge ve fiyat güven veriyor |
+| Fonksiyonellik | 5/10 | Süzme, sıralama, sayfalama çalışıyor; bayat önbellek hatası var |
+| Form kalitesi | 5/10 | Etiketli yerel öğeler; sınır ve hata mesajı genel |
+| Liste ve tablo kalitesi | 5/10 | Kart listesi düzgün; sayı, harita, görsel yok |
+| Backend bağlantıları | 5/10 | 3 uç doğru; ilçe ucu kullanılmıyor; önbellek tazeliği hatalı |
+| Kullanıcı deneyimi | 4/10 | Bilgi var ama karar vermeye yardım etmiyor |
+| Mobil uyumluluk | 7/10 | Taşma yok, dokunma hedefleri çoğunlukla yeterli |
+| Genel değerlendirme | 5/10 | Çalışan bir iskelet |
+
+**Öneri**
+- **Korunacaklar:** belge kutusu ve tarihli fiyat; sunucuda süzme; adresle paylaşılabilen süzgeç.
+- **İyileştirilecekler:**
+  - süzgeç değişince otomatik uygulama ya da sonuç sayılı "Göster (N)" düğmesi;
+  - etiketlerin ana sayfadaki gibi gruplanması;
+  - 8 sınırının istemcide gösterilmesi;
+  - boş sonuçta "şu süzgeci kaldır" önerisi.
+- **Dünya örnekleri:**
+  - Enuygun bungalov listesi kartlarda "Mahremiyet / Konfor / Güven" satırları ("Kültür Bakanlığı Belgeli Tesis"), mesafe ve "Haritada göster" sunuyor (enuygun.com/otel/tema/bungalov-oteller/). Bizde güven satırı doğrulanmış veriyle daha güçlü olur (F-03).
+  - Hipcamp ve Araçlo harita ve listeyi birlikte gösteriyor. Araçlo "Filtreler kesin eleme yapar" diye açıkça uyarıyor (araclo.com/kamp-alanlari-haritasi) (F-04).
+  - Tatilsepeti'nde "Sadece Müsait Oteller" seçeneği var (tatilsepeti.com). Bizde karşılığı "o hafta sonu açık" süzgeci olur.
+
+### P3. Tesis detayı (`/tesisler/{id}`)
+
+**Sayfa bilgileri**
+- Platform: Web. Rol: herkes.
+- Amaç: tesisi tanımak ve tesisle iletişime geçmek.
+- Erişim: liste kartındaki bağlantı.
+- Açılan kayıtlar: Göl Kenarı Bungalov (f01), Orman Kampı (f02), ATV Parkuru (f03), Kafe (f04), Longoz Patikası (f05), Deniz Kenarı Glamping (f06). Bilinmeyen id ve biçimsiz id 404 verdi.
+- Ekran görüntüleri: [03 üst](docs/denetim/2026-12-18/03-tesis-detay-ust.jpg), [04 alt](docs/denetim/2026-12-18/04-tesis-detay-alt-iletisim-yok.jpg), [05 doğa noktası](docs/denetim/2026-12-18/05-doga-noktasi-detay.jpg), [09 mobil](docs/denetim/2026-12-18/09-mobil-detay.jpg).
+
+**Doğrulanmış**
+- **Sayfada görünenler:** belge kutusu, uyarı kutuları, açıklama, fiyat aralığı ve gözlem tarihi, etiketler, "Konaklama bilgileri" (toplam kapasite, evcil hayvan koşulu ve tarihi), "Üniteler ve fiyatlar" (hafta içi ve hafta sonu, kişi başı tahmin, gözlem tarihi, geçerlilik aralığı, "Fiyat güncel olmayabilir" rozeti), "Açık olduğu dönemler", "İletişim".
+- **İletişim bölümünde tek cümle var:** "İletişim kanalları bu sürümde henüz gösterilmiyor." (K-03)
+- **API'nin döndürdüğü ama ekranda olmayan alanlar** (f01 ve f06'da ayrıca okundu): `contactChannels` (WhatsApp, telefon, site; `/r/` yönlendirmeli), `outboundLinks` (doğrudan rezervasyon, partner ifşası), `location` (enlem, boylam), `media` ve `heroMedia` (tohum verisinde boş), `experiences`.
+- **Kullanılmayan uçlar:** `GET /v1/places/{id}/weather`, `POST /v1/places/{id}/reports`.
+- **Doğa noktası (f05):** Başlık, tür satırı, bir açıklama cümlesi ve etiketler var. Konum, nasıl gidilir, uzunluk ya da zorluk yok (O-01).
+- **Çelişkili metinler (O-03):**
+  - Üstte "Fiyat güncel olmayabilir." ve "Fiyatı tesisten sorun." yazarken hemen altında fiyat gösteriliyor.
+  - Glamping'de "Açıklık doğrulanmadı" ile gözlem tarihli açık dönem birlikte görünüyor.
+  - Bir yerde "Köpek politikası doğrulanmadı", başka yerde "Evcil hayvan politikası bilinmiyor" yazıyor.
+  - Tesis sayfasının altında "Bu plan bir öneridir…" notu var.
+  - Dönem "1 Ocak 2026 – 31 Aralık 2026 (her yıl)" diye yazılıyor.
+  - Kişi başı tahmin kuruşlu (₺833,25).
+- **Gezinme:** Yalnız "Tüm tesisler" bağlantısı var.
+- **Mobil:** Taşma yok; sayfa uzunluğu 2138 px.
+
+**Değerlendirme**
+- Bilgi derinliği iyi; dönüşüm yolu kapalı. Kullanıcı tesisi beğense bile ne arayabiliyor, ne yazabiliyor, ne rezervasyon sayfasına gidebiliyor, ne de tesisi bir plana ekleyebiliyor.
+- PLC-03 ("İletişim ve yönlendirme", Must) ekranda karşılanmıyor.
+- Eksik özellikler:
+  - iletişim düğmeleri;
+  - dış bağlantılar ve partner ifşası (OUT-01);
+  - "Bu bilgi yanlış" (PLC-04, Must);
+  - harita ve konum;
+  - hava durumu;
+  - fotoğraf galerisi;
+  - paylaş;
+  - "Grupla planla";
+  - "Radar'da bu tesisle plan kur".
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Görsel tasarım | 4/10 | Belge ve uyarı kutuları ayırt edici; fotoğraf yok, hiyerarşi düz, üstte uyarı kalabalığı |
+| Kullanım kolaylığı | 3/10 | Okunabiliyor ama sonraki adım yok |
+| İçerik kalitesi | 5/10 | Zengin ve tarihli; çelişkili ve yanlış bağlamda metinler var |
+| Fonksiyonellik | 2/10 | İletişim, dış bağlantı, bildirim, konum, hava yok |
+| Form kalitesi | Yok | "Bu bilgi yanlış" formu olmalı (Y-07) |
+| Liste ve tablo kalitesi | 5/10 | Ünite ve fiyat listeleri okunur |
+| Backend bağlantıları | 2/10 | API'nin döndürdüğü 5 alan ve 2 uç ekranda kullanılmıyor |
+| Kullanıcı deneyimi | 3/10 | Kullanıcı sayfada kalıyor |
+| Mobil uyumluluk | 7/10 | Taşma yok, okunur |
+| Genel değerlendirme | 3/10 | Dönüşüm noktası olması gereken sayfa kapalı |
+
+**Öneri**
+- **Korunacaklar:** belge ve tarih dürüstlüğü, ünite bazında fiyat, "kişi başı (tahmini)" fikri (kuruşsuz yuvarlanarak).
+- **Sadeleştirilecekler:** Üstteki iki uyarı tek kutuda birleşmeli ("Fiyat 29 Ekim'de tesisten alındı; değişmiş olabilir"). Tesis sayfasındaki plan notu kaldırılmalı.
+- **Eklenecekler:**
+  - iletişim düğmeleri: WhatsApp, Ara, Site;
+  - partner bağlantıları "Partner bağlantısı" etiketiyle; affiliate yönlendirme ile platform içi rezervasyon ayrı modeller olarak gösterilmeli;
+  - "Bu bilgi yanlış";
+  - konum ve harita;
+  - o hafta sonunun hava durumu;
+  - "Grupla planla".
+- **Dünya örnekleri:**
+  - Etstur'un glamping detayında sıra şöyle: tarih seçimi, en üstte KTB belge numarası, galeri, puan, haritada gör, çevre ve konum, SSS (etstur.com/Longosphere-Glamping). Türk kullanıcının alıştığı bu sıra bizim belge önceliğimizle örtüşüyor.
+  - Tatilsepeti kiralık detayında Kurallar, Olanaklar, Konum ve Müsaitlik Takvimi sekmeleri var; iptal kuralı tipi açıkça yazıyor (tatilsepeti.com, glamping ilanı).
+  - Hipcamp iptal son tarihini saat olarak hesaplıyor (support.hipcamp.com) (F-05).
+  - GetYourGuide buluşma noktası fotoğrafı ekledi (getyourguide.supply/spring2026); Vrbo "Arrival Experience" ile giriş saati, yol tarifi ve kuralları tek kartta topluyor (hospitalitynet.org/news/4135182.html) (F-06).
+  - Booking Property Q&A ilan ve yorumlardan cevap veriyor (F-07). Bizde cevap yalnız doğrulanmış alanlardan, kaynak ve tarihle verilmeli.
+- **Özgün öneri:** "O hafta sonu açık mı?" rozeti. Bağımsız bir testte AI planlarının hataları mevsimlik ve küçük işletmelerde yoğunlaşıyor (mightytravels.com, 2026/09; hakemsiz). Tarihli açık dönem verimiz bu boşluğu doğrudan kapatır (F-03).
+
+### P4. Giriş (`/giris`)
+
+**Sayfa bilgileri**
+- Platform: Web. Rol: ziyaretçi ve kullanıcı.
+- Amaç: e-postayla tek kullanımlık kod girişi.
+- Erişim: ana sayfadaki "Giriş yap".
+- Ekran görüntüleri: [07](docs/denetim/2026-12-18/07-giris-formu.jpg), [17 mobil, girişli](docs/denetim/2026-12-18/17-mobil-giris-sonrasi.jpg).
+
+**Doğrulanmış (beş durum gezildi)**
+1. **E-posta adımı:**
+   - Boş ya da geçersiz e-postada tarayıcının yerel uyarısı çıkıyor.
+   - Geçerli e-posta → `POST /v1/auth/otp/request` 202 ve kod adımı.
+   - Alan `autocomplete="email"` ve `maxlength=254` taşıyor.
+   - Alt satırda "Devam ederek kişisel verilerin işlenmesine ilişkin aydınlatma metnini (taslak) okuduğunuzu kabul edersiniz." yazıyor; bağlantı yok (Y-06).
+2. **Kod adımı:**
+   - "Kod 10 dakika geçerli" bilgisi ve "Farklı e-posta / yeni kod" düğmesi var.
+   - Alan `inputmode="numeric"`, `autocomplete="one-time-code"`, `pattern="[0-9]{6}"` taşıyor.
+   - Yanlış kod → 400 ve "Kod yanlış, süresi geçmiş ya da kullanılmış. Yeni kod isteyin." Kalan deneme gösterilmiyor (O-05).
+3. **Davet adımı:** Yeni kullanıcı doğru kodu girince 403 alıyor ve "Davet kodu" alanı kırmızı hatayla açılıyor. Davet şartı daha önce hiçbir yerde söylenmiyor (Y-05).
+4. **Girişli durum:**
+   - Geçerli davetle 200 alındı. Ekranda yalnız "Giriş yapıldı: <e-posta>" ve "Çıkış yap" var (Y-04).
+   - Ana sayfa bu sırada hâlâ "Giriş yap" gösteriyor (O-09).
+5. **Çıkış:** "Çıkış yap" tıklandı; form e-posta adımına döndü; ardından `GET /v1/me` 401 verdi. Çıkış doğrulandı, ama "Çıkış yapıldı" bilgisi yok.
+
+**Diğer doğrulananlar**
+- Giriş e-postasındaki bağlantı `/giris/baglanti#***` 404'e gidiyor (K-02, [06](docs/denetim/2026-12-18/06-giris-baglantisi-404.jpg)).
+- `GET /v1/me` sayfa açılışında iki kez çağrılıyor (D-05; geliştirme modu olabilir).
+- Mobil: 375 px'te taşma yok, düğme 41 px, girdi yazı boyu 16 px (iOS'ta yakınlaştırma yapmaz).
+- Hata mesajları `role="alert"` ile okunuyor.
+
+**Değerlendirme**
+- Güvenlik tarafı olgun: CSRF başlığı, tek kullanımlık kod, davet kapısı.
+- Kullanıcı tarafı yarım: davet şartı sürpriz, giriş sonrası çıkmaz sokak, hukuki metin yok, bekleme listesi yok.
+- Eksik API bağlantıları:
+  - `POST /v1/auth/otp/link` (giriş bağlantısı);
+  - `POST /v1/auth/oidc/{provider}/start|callback` (Apple ve Google, ACC-02);
+  - `POST /v1/waitlist` (yalnız spec'te; API'de henüz yok);
+  - `PUT /v1/me/consents` (İYS ve izinler, ACC-06);
+  - `PATCH /v1/me` (ad; yalnız spec'te);
+  - `POST /v1/me/guest-memberships/claim` (misafiri hesaba yükseltme, ACC-04).
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Görsel tasarım | 2/10 | Varsayılan stil, marka yok |
+| Kullanım kolaylığı | 5/10 | Kısa ve tek alanlı; davet sürprizi ve çıkmaz sokak |
+| İçerik kalitesi | 4/10 | Hata metinleri açık ama yanlış kodda yanıltıcı; KVKK metni bağlantısız |
+| Fonksiyonellik | 6/10 | İste, doğrula, davet ve çıkış çalışıyor; giriş bağlantısı yok |
+| Form kalitesi | 6/10 | Doğru `autocomplete` ve `inputmode`, uzunluk sınırları; kalan deneme yok |
+| Liste ve tablo kalitesi | — | Sayfada liste yok |
+| Backend bağlantıları | 5/10 | 4 uç doğru; 6 ilgili uç kullanılmıyor |
+| Kullanıcı deneyimi | 3/10 | Girişten sonra gidilecek yer yok |
+| Mobil uyumluluk | 7/10 | Taşma yok, dokunma hedefleri yeterli |
+| Genel değerlendirme | 4/10 | Güvenli ama yarım |
+
+**Öneri**
+- Giriş bağlantısı sayfası eklenmeli; e-postadaki tek dokunuşla giriş backend'de zaten hazır.
+- Davet şartı ilk ekranda bir cümleyle söylenmeli; davetsiz kullanıcıya bekleme listesi sunulmalı.
+- Girişten sonra kısa bir kurulum: ad, iletişim izni (İYS; açık rıza ayrı kutuda) ve "Genelde nereden çıkıyorsun?" (`/v1/me/saved-origins`). Ardından Radar'a yönlendirme.
+- Yanlış kodda "Kodu kontrol edin (X deneme hakkınız kaldı)" denmeli.
+- **Dünya örnekleri:** Partiful indirmesiz, telefonla katılım sunuyor (apps.apple.com, Partiful). Mindtrip tercih profilini kısa sorularla kuruyor; kullanıcı profili görüp düzeltebiliyor (mindtrip.ai/what-mindtrip-does).
+- **[HUKUK-UZMAN]:** Aydınlatma metni, açık rıza ve İYS izinlerinin ayrı ayrı alınması.
+
+### P5. Sayfa bulunamadı (404)
+
+**Sayfa bilgileri**
+- Platform: Web. Rol: herkes.
+- Ekran görüntüsü: [06](docs/denetim/2026-12-18/06-giris-baglantisi-404.jpg).
+
+**Doğrulanmış**
+- Bilinmeyen tesis id'si, biçimsiz id ve bilinmeyen yollar HTTP 404 ve "Sayfa bulunamadı / Aradığınız sayfa yok ya da artık yayında değil. / Tesislere dön" ile karşılanıyor.
+- Mobilde düzgün.
+- Sekme başlığı genel: "travel — Weekend Radar" (D-03).
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Görsel tasarım | 2/10 | Varsayılan stil |
+| Kullanım kolaylığı | 5/10 | Tek çıkış yolu var |
+| İçerik kalitesi | 6/10 | Kısa ve doğru; "artık yayında değil" kaldırılan tesis için uygun |
+| Fonksiyonellik | 8/10 | Doğru durum kodu, her türlü hatalı adreste çalışıyor |
+| Form kalitesi | — | |
+| Liste ve tablo kalitesi | — | |
+| Backend bağlantıları | 7/10 | API 404'ü sayfaya doğru taşınıyor |
+| Kullanıcı deneyimi | 4/10 | Arama ya da benzer tesis önerisi yok |
+| Mobil uyumluluk | 7/10 | Okunur |
+| Genel değerlendirme | 5/10 | İşini yapıyor |
+
+**Öneri:** Başlık "Sayfa bulunamadı" olmalı. "Ana sayfa" ve "Radar'da ara" bağlantıları eklenmeli. Kaldırılan tesiste "Bu tesis listeden çıkarıldı; benzerleri" önerisi gösterilmeli.
+
+### P6. Hata sayfası (sunucu hatası)
+
+**Sayfa bilgileri**
+- Platform: Web. Rol: herkes.
+- Ekran görüntüleri: [11](docs/denetim/2026-12-18/11-hata-sayfasi-500.jpg), [12 Yeniden dene sonrası](docs/denetim/2026-12-18/12-yeniden-dene-sonrasi.jpg).
+
+**Doğrulanmış**
+- API durdurulup `/tesisler?category=poi&sort=-verifiedAt` açıldı. HTTP 500 ile "Bir sorun oluştu / Sayfa şu anda yüklenemedi. Biraz sonra yeniden deneyin. / Yeniden dene" çıktı.
+- API yeniden başlatılıp "Yeniden dene" tıklandı; sayfa süzgeçleri korunarak yüklendi.
+- Konsolda React hata sınırı kaydı var (`TypeError: fetch failed`); kullanıcıya teknik ayrıntı gösterilmiyor (doğru).
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Görsel tasarım | 2/10 | Varsayılan stil |
+| Kullanım kolaylığı | 7/10 | Tek ve doğru eylem |
+| İçerik kalitesi | 6/10 | Sade; durum bilgisi yok |
+| Fonksiyonellik | 8/10 | Toparlanma doğrulandı |
+| Form kalitesi | — | |
+| Liste ve tablo kalitesi | — | |
+| Backend bağlantıları | 6/10 | Bağımlılık yokken 500 dönüyor; 503 daha doğru (D-04) |
+| Kullanıcı deneyimi | 6/10 | Panik yaratmıyor |
+| Mobil uyumluluk | Denenmedi | |
+| Genel değerlendirme | 6/10 | İyi bir temel |
+
+**Öneri:** Bağımlılık yokken 503 ve `Retry-After` döndürülmeli. Uzun kesintide durum sayfasına bağlantı verilmeli.
+
+### P7. Paylaşım kartı (`/og/trips/{id}.png`)
+
+**Sayfa bilgileri**
+- Platform: API'nin çizdiği görsel, web adresinden sunuluyor.
+- Rol: plan bağlantısını WhatsApp'ta alan herkes (GRP-12).
+- Ekran görüntüsü: [13](docs/denetim/2026-12-18/13-paylasim-karti-og.jpg).
+
+**Doğrulanmış**
+- Yerel test hesabıyla API üzerinden bir taslak plan oluşturuldu: `POST /v1/trips` 201, CSRF ve idempotency anahtarıyla. Ardından davet oluşturuldu: `POST /v1/trips/{id}/invites` 201. Bu akışların web ekranı yok; doğrudan API'ye istek atıldı.
+- Plan cevabındaki `ogImageUrl` açıldı. 1200×630 PNG çizildi: üstte "Grup planı" etiketi, plan adı ("Denetim İğneada hafta sonu"), Türkçe karakterler doğru, sol kenarda vurgu çizgisi.
+- Kartın alt yarısı boş siyah; marka, tarih, bölge ve kişi sayısı yok. Taslak planda bu veriler yok ve yerlerine bir şey konmamış (O-08).
+- Davet cevabındaki `url` alanı `/j/***` biçiminde ve web'de 404 (K-02).
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Görsel tasarım | 5/10 | Okunaklı başlık, renkli zemin; alt yarı boş |
+| Kullanım kolaylığı | — | Görsel |
+| İçerik kalitesi | 4/10 | Yalnız ad var |
+| Fonksiyonellik | 8/10 | İmzalı adresle çizildi |
+| Form kalitesi | — | |
+| Liste ve tablo kalitesi | — | |
+| Backend bağlantıları | 8/10 | Plan cevabıyla tutarlı |
+| Kullanıcı deneyimi | 4/10 | Bağlantıyı alan kişi neye davet edildiğini anlamaz |
+| Mobil uyumluluk | — | |
+| Genel değerlendirme | 6/10 | Kısmen doğrulandı: tarihli ve bölgeli plan denenmedi |
+
+**Öneri:** Tarih aralığı, bölge, "8 kişi · 5 katılıyor", oylama durumu ve marka eklenmeli. Boş alanlar için yer tutucu konmalı. **Dünya örneği:** Partiful davetlerinde tarih oylaması ve RSVP sayısı ilk bakışta görünüyor (F-13).
+
+### P8. Dış bağlantı yönlendirmesi (`/r/{token}`)
+
+**Doğrulanmış:** ATV kaydının dış bağlantısı `curl` ile istendi (yönlendirme izlenmedi). Cevap:
+- `302 Found`;
+- `Location: https://www.partner.test/...` (tohum verisindeki sahte partner);
+- `Referrer-Policy: no-referrer`;
+- `Cache-Control: no-store`.
+
+**Değerlendirme:**
+- Yönlendirme güvenli ve doğru.
+- Ama web'de bu bağlantıyı gösteren hiçbir düğme yok (K-03), yani kullanıcı için erişilemez.
+- Partner ifşası API'de metin olarak var, ekranda yok.
+
+Puan tablosu uygulanmadı; bu bir ekran değil, yönlendirme.
+
+### P9. Yerel API belgesi (iç araç, `pnpm docs:api`)
+
+**Sayfa bilgileri**
+- Platform: geliştirici aracı. Rol: geliştirici ve denetçi (Codex).
+- Ekran görüntüsü: [14](docs/denetim/2026-12-18/14-yerel-api-belgesi-bos.jpg).
+
+**Doğrulanmış**
+- Sayfa açılıyor ("travel API — yerel belge") ama yalnız "No API definition provided." yazıyor; hiç işlem görünmüyor.
+- Spec dosyası sunucudan 200 dönüyor (`/specs/43-openapi.yaml`, 598.673 bayt).
+- `init.js` iki spec'i `urls` ile veriyor ve `layout: 'BaseLayout'` kullanıyor.
+
+**Varsayım (olası neden):** Swagger UI'da `urls` ile verilen çoklu spec seçicisi `StandaloneLayout`'un üst çubuğunda yükleniyor. `BaseLayout` ile hiçbir spec yüklenmiyor. Kod değiştirilmedi; düzeltme sonrası tarayıcıda yeniden doğrulanmalı.
+
+| Değerlendirme | Puan | Gerekçe |
+|---|---|---|
+| Fonksiyonellik | 1/10 | Hiçbir işlem görüntülenmiyor |
+| Backend bağlantıları | 3/10 | Spec servis ediliyor, arayüz yüklemiyor |
+| Diğer satırlar | — | İç araç |
+| Genel değerlendirme | 2/10 | Codex denetiminden önce düzeltilmesi yararlı |
+
+---
+
+## 4. Takip listesi (madde 45)
+
+**Sütunlar:** P1 Ana sayfa, P2 Liste, P3 Detay, P4 Giriş, P5 404, P6 Hata, P7 OG kartı, P8 `/r`, P9 API belgesi.
+
+**Durum kısaltmaları:** D = Doğrulandı · S = Sorun bulundu · K = Kısmen doğrulandı · N = Denenmedi · E = Erişilemedi · X = Kapsam dışı (o sayfada yok).
+
+| Kontrol | P1 | P2 | P3 | P4 | P5 | P6 | P7 | P8 | P9 |
+|---|---|---|---|---|---|---|---|---|---|
+| Sayfa gerçekten açıldı | D | D | D | D | D | D | D | K (`curl`) | D |
+| Ekran görüntüsü alındı ve incelendi | D | D | D | D | D | D | D | X | D |
+| Sayfanın tamamı kaydırılarak kontrol edildi | K (metnin tamamı okundu, görsel üst kısım) | K (metin tamamı, görsel üst kısım) | D | D | D | D | D | X | D |
+| Tasarım değerlendirildi | D | D | D | D | D | D | D | X | D |
+| Bütün içerikler okundu | D | D | D | D | D | D | D | D | D |
+| Bütün sekmeler açıldı | X | D (açılır etiket bölümü) | X | X | X | X | X | X | S (spec seçici yok) |
+| Alt sayfalar incelendi | D | D | X | X | X | X | X | X | X |
+| Detay ekranları incelendi | X | D | D (6 kayıt) | X | X | X | X | X | X |
+| Butonlar denendi | D (bağlantılar) | D | D | K (yeni kod düğmesi denenmedi) | K | D | X | X | X |
+| Formlar dolduruldu | X | D | X | D | X | X | X | X | X |
+| Input alanları denendi | X | D | X | D | X | X | X | X | X |
+| Select box seçenekleri incelendi | X | D | X | X | X | X | X | X | X |
+| Tablolar ve listeler denendi | D | D | D | X | X | X | X | X | X |
+| Oluşturma işlemleri denendi | X | X | E (bildirim formu yok) | D (oturum, davetli hesap) | X | X | D (API ile) | X | X |
+| Düzenleme işlemleri denendi | X | X | X | E (ad düzenleme ekranı yok) | X | X | X | X | X |
+| API bağlantıları kontrol edildi | D | D | S | D | D | D | D | D | S |
+| Veri kalıcılığı doğrulandı | X | S (bayat önbellek) | S | D (çıkış sonrası 401) | X | X | D | X | X |
+| Yetkiler kontrol edildi | D (anonim) | D (anonim) | D (anonim) | D (401, 403) | X | X | K (yanlış imza denenmedi) | X | X |
+| Hata durumları denendi | N | D | D | D | D | D | N | N | S |
+| Boş durumlar incelendi | X | D | D | X | X | X | D (taslak plan) | X | X |
+| Farklı ekran boyutları kontrol edildi | D | D (mobil, tablet) | D | D | D | N | X | X | N |
+| Kullanım kolaylığı değerlendirildi | D | D | D | D | D | D | D | X | D |
+| Dünya örnekleriyle karşılaştırıldı | D | D | D | D | D | D | D | X | X |
+| Yeni özellik önerileri oluşturuldu | D | D | D | D | D | D | D | X | X |
+| Sayfa raporu hazırlandı | D | D | D | D | D | D | D | D | D |
+
+---
+
+## 5. Backend–ekran bütünlüğü (madde 37)
+
+Kaynak: `docs/43-openapi.yaml` (101 işlem; 3'ü yalnız spec'te: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist`). Web kullanımı kaynak koddaki çağrılardan sayıldı (`apps/web/app`, `apps/web/lib`).
+
+| Alan | İşlem | Web'de kullanılan | Ekranı olmayan önemli yetenekler |
+|---|---|---|---|
+| Katalog (`regions`, `districts`, `places`, `tags`) | 7 | 4 | İlçe süzgeci, tesis havası, "Bu bilgi yanlış" |
+| Kimlik (`auth`) | 7 | 3 | E-posta bağlantısıyla giriş, Apple ve Google, oturum yenileme |
+| Hesap (`me`, `data-exports`, `waitlist`) | 16 | 1 | Ad, hesap silme ve geri alma, IBAN, kayıtlı çıkış noktaları, dışa aktarma, izinler, misafiri yükseltme, bekleme listesi |
+| Radar | 5 | 0 | Arama, sonuç, plan detayı, sıralama açıklaması, plan paylaşımı |
+| AI (`assistant`) | 2 | 0 | Cümleden arama, plan anlatımı |
+| Paylaşım (`share`) | 1 | 0 | Salt okunur plan sayfası |
+| Grup planı (`trips`, `invites`) | 55 | 0 | Plan, davet, misafir katılımı, RSVP, kısıtlar, oylamalar, karar, maliyet, program, kontrol listesi, roller, takvim (.ics), cihaz bağlama, üye birleştirme |
+| Masraf (`trips/.../expenses`, `settlement`, `transfers`, `ledger-exports`) | yukarıdaki 55'in içinde ve +1 | 0 | Harcama, hesaplaşma, ödendi ve onay, itiraz, CSV |
+| Bildirim (`notifications`, `devices`) | 4 | 0 | Bildirim merkezi, push cihazı |
+| Kenar (`/r`, `/og`) | 3 | 0 (ekranda bağlantı yok) | Dış bağlantı düğmeleri, paylaşım kartı (yalnız plan cevabında) |
+| **Toplam** | **101** | **8** | |
+
+**Arka plan işleri:** Worker'da 20 iş var (bildirim gönderimi, oylama hatırlatma ve kapanış, hava uyarısı, plan yaşam döngüsü, hesap silme, İYS senkronu, AI kaydı …). Hiçbiri bir ekranda görünmüyor. Kullanıcı tarafında etkileri (hatırlatma, hava uyarısı, oylama kapanışı) bildirim merkezi olmadan görülemiyor. Yönetim tarafında yönetim paneli kuralı gereği panelde görünmeleri gerekiyor; admin henüz yok (7. bölüm).
+
+---
+
+## 6. Bulgular (madde 46)
+
+**Tür:** Eksik (özellik yok) · Hata (yanlış çalışıyor) · Tasarım · İçerik · Kullanılabilirlik · Ortam.
+
+### Kritik
+
+| No | Tür | Bulgu | Kanıt | Plan bağı |
+|---|---|---|---|---|
+| K-01 | Eksik | Çekirdek ürünün hiçbir ekranı yok: Radar, plan detayı, grup planı, masraf, bildirim, hesap ve AI. 101 işlemin 8'i ekranda. | 5. bölüm; denenen adresler 404 | W-2…W-6, MOB-2…4 |
+| K-02 | Hata | Backend'in e-postayla gönderdiği iki bağlantı 404: giriş bağlantısı (`/giris/baglanti#***`) ve davet bağlantısı (`/j/***`). Backend bu haliyle yayına çıkarsa her giriş e-postası ve her davet kırık bağlantı taşır. | [06](docs/denetim/2026-12-18/06-giris-baglantisi-404.jpg); `curl` 404; `invite-token.ts:28-30` | W-4 (`/j`), D2-01 |
+| K-03 | Eksik | Tesis detayında iletişim ve rezervasyon yolu yok ("İletişim kanalları bu sürümde henüz gösterilmiyor."). API iletişim kanallarını ve dış bağlantıları `/r/` yönlendirmeli, ifşalı olarak döndürüyor. | [04](docs/denetim/2026-12-18/04-tesis-detay-alt-iletisim-yok.jpg); API cevabı | PLC-03 (Must), OUT-01 |
+
+### Yüksek
+
+| No | Tür | Bulgu | Kanıt | Plan bağı |
+|---|---|---|---|---|
+| Y-01 | Hata | Katalog önbelleği ilk açılışta 7 gün eski veriyi gösterdi (Glamping: belge 11 Kasım ve fiyat 21 Kasım; API'de 18 ve 28 Kasım). Neden: `api-client.ts` içinde `revalidate: 300` ile süresi geçen önbellek, yenilenirken ilk isteğe eskisini veriyor; `.next` önbelleği 11.12'den kalmış. Risk: kaldırılan (ADM-06, 24 saat) ya da hukuken gizlenen tesis bir süre görünmeye devam eder. Geliştirme modunda gözlendi; üretimde doğrulanmalı. | Önceki ve sonraki ekran; API cevabı | ADM-06, W-1 |
+| Y-02 | Tasarım | Tasarım sistemi, marka, üst menü, alt bilgi ve koyu tema yok; bütün sayfalar tarayıcı varsayılan stili. | [01](docs/denetim/2026-12-18/01-ana-sayfa.jpg), [02](docs/denetim/2026-12-18/02-tesisler-liste.jpg), [10](docs/denetim/2026-12-18/10-koyu-tema-istegi-uygulanmiyor.jpg) | W-1 |
+| Y-03 | Tasarım | Ana sayfa geliştirici iskeleti: altyapı cümlesi ve etiket listesi; ürün vaadi ve arama yok. | [01](docs/denetim/2026-12-18/01-ana-sayfa.jpg), [16](docs/denetim/2026-12-18/16-mobil-ana-sayfa.jpg) | W-1, W-2 |
+| Y-04 | Kullanılabilirlik | Giriş sonrası çıkmaz sokak: yalnız "Giriş yapıldı" ve "Çıkış yap"; ad, izin ve sonraki adım yok. | [17](docs/denetim/2026-12-18/17-mobil-giris-sonrasi.jpg) | W-6, ACC-06 |
+| Y-05 | Kullanılabilirlik | Kapalı beta şartı önceden söylenmiyor; kod girildikten sonra kırmızı hatayla "Davet kodu" alanı çıkıyor; davetsize bekleme listesi yok. | Giriş akışı (403) | ACC-03 (Must) |
+| Y-06 | Eksik | Aydınlatma, çerez, gizlilik ve koşullar sayfaları yok; KVKK cümlesi bağlantısız ve "(taslak)"; çerez tercih bandı yok. **[HUKUK-UZMAN]** | 404 adresleri; [07](docs/denetim/2026-12-18/07-giris-formu.jpg) | ACC-06 (Must), W-6 |
+| Y-07 | Eksik | "Bu bilgi yanlış" bildirimi yok; uç (`POST /v1/places/{id}/reports`) hazır. | P3 | PLC-04 (Must) |
+
+### Orta
+
+| No | Tür | Bulgu | Plan bağı |
+|---|---|---|---|
+| O-01 | Eksik | Tesiste konum ve harita yok (API `location` döndürüyor); doğa noktası sayfası neredeyse boş ([05](docs/denetim/2026-12-18/05-doga-noktasi-detay.jpg)). | RAD-10, W-7 |
+| O-02 | Eksik | Tesiste hava durumu yok (`GET /v1/places/{id}/weather` hazır). | WX-01 |
+| O-03 | İçerik | Detayda çelişkili ya da yanlış bağlamda metinler (P3'teki 6 madde). | W-1 |
+| O-04 | Kullanılabilirlik | Listede sonuç sayısı, önceki sayfa, ilçe süzgeci ve arama yok; etiketler gruplanmamış; 8 sınırı istemcide yok; hata mesajı genel; boş sonuçta öneri yok; adreste boş parametreler kalıyor. | W-2 |
+| O-05 | Kullanılabilirlik | Yanlış kodda "yeni kod iste" yönlendirmesi ve kalan deneme bilgisinin yokluğu; Apple ve Google ile giriş düğmesi yok. | ACC-01, ACC-02 |
+| O-06 | Eksik | Fotoğraf ve galeri yok (`media`, `heroMedia` alanları kullanılmıyor; tohum verisinde de boş). | PLC-01, ADM-03 |
+| O-07 | Hata | Yerel API belgesi boş açılıyor ("No API definition provided."). | İç araç |
+| O-08 | Tasarım | Paylaşım kartında alt yarı boş; tarih, bölge, kişi ve marka yok. | GRP-12 |
+| O-09 | Hata | Girişliyken ana sayfa "Giriş yap" gösteriyor (oturum durumu okunmuyor). | W-1 |
+| O-10 | Eksik | Tesis sayfalarında `description`, `og:*` ve JSON-LD yok; favicon ve web manifest 404. `noindex` kapalı beta için bilinçli, ama WhatsApp'ta paylaşılan tesis bağlantısı önizlemesiz kalıyor. | W-9 |
+
+### Düşük
+
+| No | Tür | Bulgu |
+|---|---|---|
+| D-01 | Tasarım | "Ana sayfa" ve "Tüm tesisler" bağlantılarının yüksekliği 18 px; WCAG 2.2 hedef boyutu (2.5.8) için 24 px önerilir. |
+| D-02 | Tasarım | `header`, `nav` ve `footer` bölgeleri ve atlama bağlantısı yok. Etiketler ve odak görünürlüğü doğru. |
+| D-03 | İçerik | 404 sekme başlığı genel ("travel — Weekend Radar"). |
+| D-04 | Hata | API kapalıyken sayfa 500 dönüyor; 503 ve `Retry-After` daha doğru. |
+| D-05 | Hata (doğrulanacak) | `GET /v1/me` açılışta iki kez çağrılıyor. Geliştirme modundaki çift çizim olabilir; üretimde bakılmalı. |
+| D-06 | Ortam | Yerel `.env` dosyasında `PAYOUT_KEK_VERSION` eksik; API açılmıyor. README değişkeni anlatıyor; yerel dosyayı sahip güncellemeli. |
+| D-07 | Tasarım | Masaüstünde içerik yaklaşık 680 px'te kalıyor; geniş ekranda harita ya da ikinci sütun için yer kullanılmıyor. |
+
+### Geliştirme fırsatları (madde 43; yeni özellik önerileri)
+
+| No | Sayfa | Öneri | Dünya örneği (erişim 18.12.2026) |
+|---|---|---|---|
+| F-01 | Ana sayfa / Radar | Cümleden görünür ve düzeltilebilir süzgeç (AI-01) | Booking Smart Filter (hospitalitynet.org/news/4124415.html), Airbnb AI filtre (news.airbnb.com/airbnb-2026-fall-update/) |
+| F-02 | Ana sayfa | "Bu hafta sonu / uzun hafta sonu" kısayolları; bayram ve köprü kartı | Obilet "Bugün/Yarın" (obilet.com); python-holidays, MIT (github.com/vacanza/holidays) |
+| F-03 | Liste, detay | Kartta güven satırı: belge, son doğrulama, "o hafta sonu açık" | Enuygun güven satırları (enuygun.com/otel/tema/bungalov-oteller/); Ask Maps hata testi (mightytravels.com, hakemsiz) |
+| F-04 | Liste | Liste ve harita tek ekranda | Hipcamp, Araçlo (araclo.com/kamp-alanlari-haritasi), Wanderlog |
+| F-05 | Detay | İptal son tarihini gün ve saat olarak hesaplama | Hipcamp (support.hipcamp.com/hc/en-us/articles/360024822272) |
+| F-06 | Detay, plan | Varış kartı: buluşma noktası, son km, kapsama, kurallar; çevrimdışı | Vrbo Arrival Experience (hospitalitynet.org/news/4135182.html), GetYourGuide (getyourguide.supply/spring2026) |
+| F-07 | Detay | Tesis soru-cevabı, yalnız doğrulanmış alanlardan, kaynak ve tarihle | Booking Property Q&A, Expedia Property Expert |
+| F-08 | Liste, plan | Kısa listeyi yan yana kıyas (kendi doğrulanmış verimizle; ertelenen fiyat karşılaştırma motoru değil) | Hotels.com AI Compare, Airbnb istek listesi kıyası |
+| F-09 | Detay, plan | Tek dokunuşla "Grupla planla" ve indirmesiz davet sayfası | Partiful, Expedia Trip Planner |
+| F-10 | Plan | Hava bozulunca B planı ve tek dokunuşla grup oylaması | İncelenen ürünlerin hiçbirinde yok |
+| F-11 | Tüm AI ekranları | AI işlem kaydı, geri alma ve onaylayanın adı; AI etiketi ve kapatma anahtarı | TripIt + Apple Intelligence (tripit.com blog, 01.04.2026); işlem kaydı hiçbirinde yok |
+| F-12 | Detay, Radar | Doğa güvenliği katmanı: orman giriş yasağı, DKMP giriş ücreti uyarısı, yangın riski | Araçlo yangın uyarısı; valilik duyuruları; EFFIS (CC BY 4.0) |
+| F-13 | Paylaşım kartı | Kartta tarih, bölge, katılım ve oy durumu | Partiful |
+| F-14 | Plan | Çevrimdışı plan, PDF ve acil kart (112, en yakın sağlık noktası) | Lambus, Mindtrip, TripIt |
+
+**Erteleme çakışması kontrolü:**
+- F-08 fiyat karşılaştırma motoru değildir; yalnız kendi doğrulanmış tesis alanlarımızı yan yana koyar.
+- "Uygulama içinde rezervasyon" önerilmedi (örneğin Mindtrip Book Anything); doğrudan ödeme ve marketplace ertelendi.
+
+---
+
+## 7. Erişilemeyen platformlar (Erişilemedi / henüz yok)
+
+### Admin paneli
+- **Durum:** `docs/43-openapi-admin.yaml` dosyasında 92 işlem tanımlı. `api-admin` ve `admin-web` yazılmadı. Plan dilimleri: ADM-S, ADM-07, ADM-01…06, ADM-09, ADM-08.
+- **Yazıldığında bu turda olduğu gibi kontrol edilecekler:**
+  - giriş ve MFA;
+  - menünün her sayfada aynı kalması;
+  - her listede arama, süzgeç, sıralama, sayfalama ve dışa aktarma;
+  - kalıcı adresli detay sayfası;
+  - dört göz onayı;
+  - kaldırma ve 24 saat kuyruğu;
+  - tazelik panosu;
+  - fotoğraf karantinası;
+  - 20 arka plan işinin durum, yeniden deneme ve son hata ekranları;
+  - denetim kaydı.
+- **Bu turda gezilemedi; puan yok.**
+
+### Mobil uygulama
+- **Durum:** Expo uygulaması yok (MOB-1…7). Web sayfalarının 375 px görünümü denendi (P1–P5); bu, mobil uygulama denetimi yerine geçmez.
+
+---
+
+## 8. Sonuç sayıları (madde 46)
+
+| Soru | Cevap |
+|---|---|
+| Toplam kaç sayfa bulundu? | Çalışan uygulamada 9 ekran (6 web sayfası, 2 API yüzeyi, 1 iç araç). Ayrıca bağlantısı verilen ama olmayan 5 adres grubu (19 adres denendi). Spec ve plandan yazılmamış en az 27 web ekranı (Ek A), admin ve mobil. |
+| Kaç sayfa gerçekten açıldı? | 9/9 (P8 yalnız `curl` ile) ve 19 kırık adres |
+| Kaç detay ekranı incelendi? | 6 tesis detayı ve 2 hatalı id; 1 paylaşım kartı |
+| Kaç form denendi? | 3: tesis süzgeci (geçerli, boş sonuç, 9 etiket, bozuk sayfa bağlantısı), giriş (e-posta, kod, davet), çıkış. Ayrıca API ile plan ve davet oluşturma (ekransız). |
+| Kaç bileşen kontrol edildi? | 18 tür: select, onay kutusu grubu, açılır bölüm, metin, e-posta ve kod girdileri, 6 düğme türü, kart, belge kutusu, uyarı kutusu, fiyat rozeti, etiket çipi, sayfalama bağlantısı, boş durum, satır içi hata (`role=alert`), 404, hata sınırı, paylaşım kartı görseli |
+| Kaç API bağlantısı doğrulandı? | Ekrandan 8 (web'in kullandığının tamamı); doğrudan 4 (`/r` 302, `/og/trips` PNG, plan oluşturma 201, davet oluşturma 201) |
+| Kaç eksik özellik bulundu? | 22 (Ek B) |
+| Kaç tasarım problemi bulundu? | 8 (6 tasarım, 2 içerik) |
+| Kaç fonksiyonel hata bulundu? | 6 (K-02, Y-01, O-07, O-09, D-04, D-05; D-05 doğrulanacak). Ayrıca 1 ortam sorunu (D-06). |
+| Kaç kullanım zorluğu tespit edildi? | 4 bulgu (Y-04, Y-05, O-04, O-05); içlerinde 14 ayrı madde |
+| Kaç yeni özellik önerildi? | 14 (F-01…F-14) |
+| Hangi işlemler doğrulanamadı? | Admin paneli; mobil uygulama; misafir üye rolü; e-posta giriş bağlantısına tıklama (sayfa yok); Apple ve Google girişi; üretim derlemesinde hız ve önbellek; gerçek e-posta teslimi (yalnız yerel dosya); push; AI anlatımı (ekran ve LLM yok); ekran okuyucuyla gerçek test (yalnız DOM denetimi); tarihli ve bölgeli paylaşım kartı; yanlış imzalı kart adresi; hata sayfası ve API belgesinin mobil görünümü |
+| Hangi sayfalar kullanıma hazır? | Kullanıcıya açık sayfalardan hiçbiri. `/r` yönlendirmesi teknik olarak hazır, ama ekranda bağlantısı yok. |
+| Öncelikle hangi sorunlar düzeltilmeli? | 1. K-02; 2. K-03 + Y-07 + O-01; 3. Y-01; 4. Y-02 + Y-03 (W-1); 5. Y-04 + Y-05 + Y-06; 6. O-07. Çekirdek ekranlar (K-01) plan sırasıyla: W-2…W-6. |
+
+---
+
+## Ek A. Spec ve plana göre yazılmamış web ekranları
+
+| # | Ekran | Ana uçlar | Plan |
+|---|---|---|---|
+| 1 | Radar arama | `POST /v1/radar/searches`, `POST /v1/assistant/parse` | W-2 |
+| 2 | Radar sonuçları ve "Neden bu sırada?" | `GET /v1/radar/searches/{id}`, `GET /v1/radar/ranking` | W-2 |
+| 3 | Plan detayı | `GET /v1/radar/searches/{id}/plans/{planId}`, `POST /v1/assistant/narrate` | W-3 |
+| 4 | Salt okunur plan paylaşımı | `GET /v1/share/plans/{shareId}` | W-3 |
+| 5 | Planlarım | `GET /v1/trips` | W-4 |
+| 6 | Plan oluştur | `POST /v1/trips` | W-4 |
+| 7 | Plan genel bakış ve durum | `GET/PATCH /v1/trips/{id}`, `POST .../status` | W-4 |
+| 8 | Davet sayfası `/j` ve misafir katılımı | `GET /v1/invites/{token}`, `POST .../join` | W-4 |
+| 9 | Davet yönetimi | `.../invites` | W-4 |
+| 10 | Üyeler ve roller | `.../members` | W-4 |
+| 11 | RSVP ve kısıtlarım | `.../members/me/rsvp`, `.../constraints` | W-4 |
+| 12 | Grup radarı | `POST .../radar` | W-4 |
+| 13 | Oylamalar (tarih, yer) | `.../polls`, `.../votes/me` | W-4 |
+| 14 | Karar ve karar özeti | `.../decision`, `.../decisions`, `.../decision-summary` | W-4 |
+| 15 | Kişi başı maliyet | `.../cost-estimate` | W-4 |
+| 16 | Ortak program | `.../itinerary-items`, `.../calendar.ics` | W-4 |
+| 17 | Kim ne getiriyor | `.../checklist-items` | W-4 |
+| 18 | Cihaz bağlama ve üye birleştirme | `.../device-link-codes`, `.../device-links`, `.../members/merge` | W-4 |
+| 19 | Masraflar | `.../expenses` | W-5 |
+| 20 | Hesaplaşma ve transferler | `.../settlement`, `.../transfers/...` | W-5 |
+| 21 | Masraf dışa aktarma | `.../ledger-exports`, `GET /v1/ledger-exports/{token}` | W-5 |
+| 22 | Ödeme bilgisi (IBAN) | `/v1/me/payout-info`, `.../members/{id}/payout-info` | W-5 |
+| 23 | Bildirim merkezi | `/v1/notifications`, `/v1/notifications/read` | W-6 |
+| 24 | Hesap ve profil | `GET/PATCH/DELETE /v1/me`, `POST /v1/me/restore` | W-6 |
+| 25 | Kayıtlı çıkış noktaları | `/v1/me/saved-origins` | W-6 |
+| 26 | Gizlilik, izinler ve çerez | `PUT /v1/me/consents` | W-6 |
+| 27 | Veri dışa aktarma | `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `GET /v1/data-exports/{token}` | W-6 |
+
+Ayrıca: e-posta giriş bağlantısı sayfası (`POST /v1/auth/otp/link`), bekleme listesi (`POST /v1/waitlist`), Apple ve Google ile giriş (`/v1/auth/oidc/...`).
+
+## Ek B. Eksik özellik listesi (22)
+
+| No | Eksik | Plan bağı |
+|---|---|---|
+| E-01 | Radar arama ve sonuçlar | RAD-01…09, W-2 |
+| E-02 | Plan detayı ve paylaşım sayfası | PLC-05, PLC-06, W-3 |
+| E-03 | Grup planı ekranları (davet sayfası dahil) | GRP-01…14, W-4 |
+| E-04 | Masraf defteri | LED-01…05, W-5 |
+| E-05 | Bildirim merkezi | NOT-01, W-6 |
+| E-06 | Hesap: ad, izinler, çıkış noktaları, IBAN, dışa aktarma, silme | ACC-04…07, W-6 |
+| E-07 | E-posta giriş bağlantısı sayfası | D2-01 |
+| E-08 | Bekleme listesi | ACC-03 |
+| E-09 | Apple ve Google ile giriş | ACC-02 |
+| E-10 | Hukuki sayfalar ve çerez tercihleri | ACC-06 |
+| E-11 | Tesis iletişim kanalları ve dış bağlantılar | PLC-03, OUT-01 |
+| E-12 | "Bu bilgi yanlış" | PLC-04 |
+| E-13 | Tesis konumu ve harita | RAD-10, W-7 |
+| E-14 | Tesis hava durumu | WX-01 |
+| E-15 | Fotoğraf galerisi | PLC-01 |
+| E-16 | Listede sonuç sayısı, önceki sayfa, ilçe süzgeci, arama | W-2 |
+| E-17 | Site gezinmesi ve oturum durumu | W-1 |
+| E-18 | Tasarım sistemi ve koyu tema | W-1 |
+| E-19 | SEO ve paylaşım meta verisi, favicon, manifest | W-9 |
+| E-20 | AI ekranları (cümleden arama, plan anlatımı) | AI-01, AI-02 |
+| E-21 | Admin paneli | ADM-* |
+| E-22 | Mobil uygulama | MOB-* |
+
+## Kaynaklar
+
+Hepsine erişim 18.12.2026. **Ü:** üreticinin kendi sayfası. **B:** bağımsız kaynak.
+
+- Etstur ana sayfa ve glamping detayı: https://www.etstur.com/ , https://www.etstur.com/Longosphere-Glamping (Ü)
+- Enuygun bungalov listesi: https://www.enuygun.com/otel/tema/bungalov-oteller/ (Ü)
+- Tatilsepeti ana sayfa ve dijital tatil asistanı: https://www.tatilsepeti.com/ , https://www.tatilsepeti.com/dijitaltatilasistani (Ü)
+- Obilet: https://www.obilet.com/ (Ü)
+- Araçlo kamp alanları haritası: https://www.araclo.com/kamp-alanlari-haritasi (Ü)
+- Booking Smart Filter ve Property Q&A: https://www.hospitalitynet.org/news/4124415.html (Ü)
+- Airbnb sonbahar 2026 güncellemesi: https://news.airbnb.com/airbnb-2026-fall-update/ (Ü)
+- Expedia sonbahar 2026 sürümü: https://www.hospitalitynet.org/news/4135182.html (Ü)
+- GetYourGuide bahar 2026: https://getyourguide.supply/spring2026 (Ü)
+- Hipcamp iptal politikaları: https://support.hipcamp.com/hc/en-us/articles/360024822272 (Ü)
+- Mindtrip: https://mindtrip.ai/what-mindtrip-does (Ü)
+- TripIt ve Apple Intelligence: https://www.tripit.com/web/blog/news-culture/automate-travel-plans-tripit-pro-apple-intelligence (Ü)
+- Ask Maps plan testi: https://www.mightytravels.com/2026/09/we-tested-30-ask-maps-2026-trip-plans-where-they-break/ (B, hakemsiz)
+- python-holidays: https://github.com/vacanza/holidays (Ü, MIT)
+- EFFIS veri lisansı: https://forest-fire.emergency.copernicus.eu/about-effis/data-license (Ü)
