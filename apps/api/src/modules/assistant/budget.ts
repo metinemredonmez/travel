@@ -1,0 +1,143 @@
+// AI bütçe defteri (AI-03; PRD AI-03 AC3–AC4; 42 §10; 41 §3.9; AI-03, RES-01, BUS-02, EXC-01, LOG-02).
+// Her ücretli ai isteğinden önce rezervasyon açılır (azami maliyet); istek dönünce gerçek kullanımla kapanır.
+// Kontrol ve rezervasyon tek veritabanı fonksiyonunda, satır kilidiyle atomik: paralel istek sınırı aşamaz.
+// - Geçerli fiyat yoksa (ya da `AI_MODEL_ID` verilmemişse) çağrı başlamaz: `price_missing` (ai.price.missing).
+// - Bütçe doluysa `budget_denied` satırı yazılır, çağrı başlamaz: istemciye 503 `budget_exhausted`.
+// - Aktör: kullanıcıda `app_user.ai_actor_ref` (port), misafirde oturumdan türetilmiş anahtarlı özet, anonimde istek
+//   başına rastgele (maliyet anonim havuzunda; kişi başı sınır hız sınırından). Kullanıcı kimliği deftere girmez.
+// - Kapanış hatası anlatımı ya da ayrıştırmayı bozmaz: satır açık kalır, `ai-ledger-sweep` 2 dakika sonra kapatır.
+import { createHmac, randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { sql } from 'kysely';
+import type { ApiConfig } from '../../platform/config.js';
+import type { Db } from '../../platform/database.js';
+import type { Principal } from '../../platform/principal.js';
+import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
+import { uuidv7 } from '../../platform/uuidv7.js';
+import type { AiServiceUnavailable, AiUsage, BudgetReservation } from './ai-client.js';
+import { ASSISTANT_ACTOR_REFS, type AssistantActorRefs } from './ports.js';
+
+export type AiPurpose = 'parse' | 'narrate';
+
+/** İstek biçimi: azami model çağrısı, çağrı başına azami girdi ve çıktı token'ı (rezervasyon tutarı bunlardan). */
+export const REQUEST_SHAPE: Record<AiPurpose, { maxCalls: number; maxInputTokens: number; maxOutputTokens: number }> = {
+  parse: { maxCalls: 3, maxInputTokens: 3_000, maxOutputTokens: 1_200 },
+  narrate: { maxCalls: 1, maxInputTokens: 2_000, maxOutputTokens: 400 },
+};
+
+/** Günlük sınırlar (42 §10 tablosu; Öneri, ürün ve finans onayı bekliyor). Maliyet mikro-USD. */
+export const LIMITS = {
+  user: { parse: 30, narrate: 20, costMicros: 100_000 },
+  guest: { parse: 10, narrate: 10, costMicros: 30_000 },
+  anonymousPoolMicros: 3_000_000,
+  globalDayMicros: 15_000_000,
+  globalMonthMicros: 300_000_000,
+} as const;
+
+export interface Reservation extends BudgetReservation {
+  createdAt: Date;
+  startedAt: number;
+}
+
+export type ReserveResult =
+  | { kind: 'reserved'; reservation: Reservation }
+  | { kind: 'denied'; by: string }
+  | { kind: 'price_missing' }
+  /** Defter okunamadı ya da yazılamadı: çağrı başlamaz (EXC-01). */
+  | { kind: 'unavailable' };
+
+export type SettleStatus = 'ok' | 'error' | 'rejected_output' | 'timeout' | 'unknown' | 'released';
+
+@Injectable()
+export class AiBudget {
+  private readonly logger = new Logger('AiBudget');
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
+    @Inject(ASSISTANT_ACTOR_REFS) private readonly refs: AssistantActorRefs,
+  ) {}
+
+  /** Yapılandırılmış model kimliği; ai yanıtındaki `model` bununla aynı olmalı. */
+  get modelId(): string | null {
+    return this.config.aiService?.modelId ?? null;
+  }
+
+  async reserve(principal: Principal, purpose: AiPurpose): Promise<ReserveResult> {
+    try {
+      return await this.tryReserve(principal, purpose);
+    } catch (err) {
+      this.logger.error({ event: 'ai.budget.unavailable', purpose, error: err instanceof Error ? err.name : 'unknown' });
+      return { kind: 'unavailable' };
+    }
+  }
+
+  private async tryReserve(principal: Principal, purpose: AiPurpose): Promise<ReserveResult> {
+    const model = this.modelId;
+    if (model === null) {
+      this.logger.error({ event: 'ai.price.missing', purpose, cause: 'model_not_configured' });
+      return { kind: 'price_missing' };
+    }
+    const actor = await this.actor(principal);
+    if (actor === null) return { kind: 'denied', by: 'actor' };
+    const shape = REQUEST_SHAPE[purpose];
+    const personal = actor.kind === 'user' ? LIMITS.user : actor.kind === 'guest' ? LIMITS.guest : null;
+    const rsv = uuidv7();
+    const { rows } = await sql<{ status: string; created_at: Date | null; reserved_cost_micros: string; denied_by: string | null }>`
+      SELECT * FROM assistant.ai_reserve(
+        ${rsv}::uuid, ${actor.ref}::uuid, ${actor.kind}, ${purpose}, ${model},
+        ${shape.maxCalls}::int, ${shape.maxInputTokens}::int, ${shape.maxOutputTokens}::int,
+        ${personal ? personal[purpose] : null}::int, ${personal ? personal.costMicros : null}::bigint,
+        ${actor.kind === 'anonymous' ? LIMITS.anonymousPoolMicros : null}::bigint,
+        ${LIMITS.globalDayMicros}::bigint, ${LIMITS.globalMonthMicros}::bigint)`.execute(this.db);
+    const r = rows[0];
+    if (!r || r.status === 'price_missing') {
+      this.logger.error({ event: 'ai.price.missing', purpose, cause: 'no_valid_price' });
+      return { kind: 'price_missing' };
+    }
+    if (r.status === 'denied') {
+      this.logger.warn({ event: 'ai.budget.exceeded', purpose, actorKind: actor.kind, by: r.denied_by });
+      return { kind: 'denied', by: r.denied_by ?? 'unknown' };
+    }
+    return {
+      kind: 'reserved',
+      reservation: { rsv, maxCostMicros: Number(r.reserved_cost_micros), createdAt: r.created_at as Date, startedAt: Date.now() },
+    };
+  }
+
+  /** Kapanış; hata loglanır ama çağırana yansımaz (süpürme işi kapatır). */
+  async settle(r: Reservation, status: SettleStatus, usage?: AiUsage, errorCode?: string): Promise<void> {
+    try {
+      await sql`SELECT assistant.ai_settle(
+        ${r.rsv}::uuid, ${r.createdAt}::timestamptz, ${status},
+        ${usage?.inputTokens ?? null}::int, ${usage?.outputTokens ?? null}::int,
+        ${usage?.cacheReadTokens ?? null}::int, ${usage?.cacheWriteTokens ?? null}::int,
+        ${usage?.llmCalls ?? null}::int, ${Math.min(Date.now() - r.startedAt, 600_000)}::int,
+        ${errorCode ?? null})`.execute(this.db);
+    } catch (err) {
+      this.logger.error({ event: 'ai.ledger.settle_failed', status, error: err instanceof Error ? err.name : 'unknown' });
+    }
+  }
+
+  private async actor(p: Principal): Promise<{ ref: string; kind: 'user' | 'guest' | 'anonymous' } | null> {
+    if (p.kind === 'user') {
+      const ref = await this.refs.forUser(p.userId);
+      return ref === null ? null : { ref, kind: 'user' };
+    }
+    if (p.kind === 'guest') return { ref: guestRef(this.config.identityPepper, p.sessionId), kind: 'guest' };
+    return { ref: randomUUID(), kind: 'anonymous' };
+  }
+}
+
+/** Misafir oturumu başına sabit, kimliğe geri çevrilemeyen defter kimliği (anahtarlı özetin ilk 16 baytı). */
+export function guestRef(pepper: string, sessionId: string): string {
+  const h = createHmac('sha256', pepper).update(`ai-guest\0${sessionId}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+
+/** ai hatasının defterdeki karşılığı: ulaşmadıysa rezervasyon bırakılır, süre dolduysa tutar maliyet sayılır. */
+export function settleStatus(err: AiServiceUnavailable): SettleStatus {
+  if (err.notSent) return 'released';
+  if (err.reason === 'timeout') return 'timeout';
+  return err.usage ? 'error' : 'unknown';
+}

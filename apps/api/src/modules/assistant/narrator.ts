@@ -2,9 +2,10 @@
 // LOG-02, SES-04, API-05, RES-01).
 // Akış başlamadan: bayraklar ve devre kesici (kapalıysa 503 `disabled`), plan okuma (plan ayrıntısıyla aynı yetki;
 // görünmeyen 404), aynı Idempotency-Key tekrarı (saklı olaylar yeniden gönderilir, LLM çağrılmaz; farklı gövde 422),
-// AI servisi yok (503 `unavailable`), oturum başına tek açık akış (429). Bunlar JSON problemdir; SSE açılmaz.
-// Akış açıldıktan sonra: aynı olgu özeti 3 saat önbellekte ise LLM çağrılmaz; değilse ai'dan yer tutuculu cümleler
-// gelir. Her cümle R1–R4'ten geçer. Hepsi geçerse cümleler `sentence` olayıyla gider; tek bir cümle bile geçmezse hiçbir
+// AI servisi yok (503 `unavailable`), oturum başına tek açık akış (429), önbellekte yoksa bütçe rezervasyonu (AI-03;
+// fiyat yoksa 503 `unavailable`, bütçe doluysa 503 `budget_exhausted`). Bunlar JSON problemdir; SSE açılmaz.
+// Akış açıldıktan sonra: aynı olgu özeti 3 saat önbellekte ise LLM çağrılmaz (rezervasyon da yok); değilse ai'dan
+// yer tutuculu cümleler gelir ve defter gerçek kullanımla kapanır. Her cümle R1–R4'ten geçer. Hepsi geçerse cümleler `sentence` olayıyla gider; tek bir cümle bile geçmezse hiçbir
 // cümle gönderilmez, şablon metin `fallback` ile gider. Doğrulanmamış metin istemciye hiç ulaşmaz. Son olay `done`.
 // Red oranı son 60 dakikada ≥ 50 anlatımda %5'i aşarsa devre kesici açılır ve kendiliğinden kapanmaz (operatör
 // kapatır). Metin ve model çıktısı hiçbir log satırında yok; olaylar yalnız kod ve sayı taşır.
@@ -20,6 +21,7 @@ import { uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { RadarNarrationSource } from '../radar/index.js';
 import { AiServiceClient, AiServiceUnavailable } from './ai-client.js';
+import { AiBudget, type Reservation, settleStatus } from './budget.js';
 import {
   buildNarration,
   checkRendered,
@@ -31,7 +33,6 @@ import {
 } from './narration.js';
 
 /** Bir anlatım çağrısının maliyet tavanı (mikro birim). Defter AI-03'te (42 §10: orta model ≈ 3.900 mikro). */
-export const NARRATE_MAX_COST_MICROS = 10_000;
 export const STREAM_MAX_MS = 20_000;
 export const KEEPALIVE_MS = 15_000;
 const CACHE_TTL_MS = 3 * 3_600_000;
@@ -70,6 +71,9 @@ function actorKey(p: Principal, searchId: string): string {
   return `a-${searchId}`;
 }
 
+type Source = { kind: 'cached'; envelope: NarrateEnvelope } | { kind: 'call'; rsv: Reservation };
+type Outcome = { kind: 'sentences'; texts: string[]; cached: boolean } | { kind: 'fallback'; reason: FallbackReason; cause: string };
+
 const digest = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex').slice(0, 32);
 
 @Injectable()
@@ -82,6 +86,7 @@ export class PlanNarrator {
     private readonly ai: AiServiceClient,
     private readonly kv: KvCache,
     private readonly catalog: CatalogRadarReads,
+    private readonly budget: AiBudget,
   ) {}
 
   /** Saat (testte değiştirilir). */
@@ -116,6 +121,14 @@ export class PlanNarrator {
     if (!(await this.kv.setIfAbsent(lock, '1', LOCK_TTL_MS))) {
       throw new ProblemException(Problems.rateLimited('ai', { 'Retry-After': String(LOCK_TTL_MS / 1000) }));
     }
+    const cacheKey = `ainarr:c:${digest(narration.facts)}`;
+    let source: Source;
+    try {
+      source = await this.source(principal, cacheKey);
+    } catch (err) {
+      await this.kv.delete(lock).catch(() => undefined);
+      throw err;
+    }
     const narrationId = uuidv7(this.now());
     const events: StoredEvent[] = [];
     const send = (event: NarrationEventName, data: unknown) => {
@@ -128,7 +141,7 @@ export class PlanNarrator {
     const capTimer = setTimeout(() => cap.abort(), STREAM_MAX_MS);
     stream.open();
     try {
-      const outcome = await this.produce(narration, narrationId, AbortSignal.any([stream.signal, cap.signal]));
+      const outcome = await this.produce(narration, narrationId, cacheKey, source, AbortSignal.any([stream.signal, cap.signal]));
       if (stream.signal.aborted) {
         this.logger.log({ event: 'ai.narration.cancelled', narrationId });
         return;
@@ -158,37 +171,59 @@ export class PlanNarrator {
     }
   }
 
-  private async produce(
-    n: Narration,
-    narrationId: string,
-    signal: AbortSignal,
-  ): Promise<{ kind: 'sentences'; texts: string[]; cached: boolean } | { kind: 'fallback'; reason: FallbackReason; cause: string }> {
-    const cacheKey = `ainarr:c:${digest(n.facts)}`;
+  /** Önbellekte geçerli zarf varsa o; yoksa bütçe rezervasyonu (yoksa ya da doluysa JSON problem, akış açılmaz). */
+  private async source(principal: Principal, cacheKey: string): Promise<Source> {
     const cached = await this.kv.get(cacheKey).catch(() => null);
-    let envelope: NarrateEnvelope | null = null;
-    let fromCache = false;
     if (cached !== null) {
       try {
-        envelope = JSON.parse(cached) as NarrateEnvelope;
-        fromCache = envelope.status === 'ok' && Array.isArray(envelope.sentences);
+        const envelope = JSON.parse(cached) as NarrateEnvelope;
+        if (envelope.status === 'ok' && Array.isArray(envelope.sentences)) return { kind: 'cached', envelope };
       } catch {
-        envelope = null;
+        // bozuk önbellek kaydı: yeniden üretilir
       }
-      if (!fromCache) envelope = null;
     }
+    const budget = await this.budget.reserve(principal, 'narrate');
+    if (budget.kind === 'price_missing' || budget.kind === 'unavailable') {
+      this.logger.warn({ event: 'ai.narration.failed', reason: 'unavailable', cause: `budget_${budget.kind}` });
+      throw new ProblemException(Problems.aiUnavailable('unavailable', TEMPLATE_DETAIL));
+    }
+    if (budget.kind === 'denied') throw new ProblemException(Problems.aiUnavailable('budget_exhausted', TEMPLATE_DETAIL));
+    return { kind: 'call', rsv: budget.reservation };
+  }
+
+  private async produce(n: Narration, narrationId: string, cacheKey: string, source: Source, signal: AbortSignal): Promise<Outcome> {
+    if (source.kind === 'cached') return this.check(n, narrationId, cacheKey, source.envelope, true);
+    const rsv = source.rsv;
+    let body: unknown;
+    try {
+      body = await this.ai.narrate(n.facts, rsv, signal);
+    } catch (err) {
+      if (!(err instanceof AiServiceUnavailable)) {
+        await this.budget.settle(rsv, 'unknown', undefined, 'internal');
+        throw err;
+      }
+      const cause = err.llmReason ?? (err.status === undefined ? err.reason : `http_${err.status}`);
+      // İstemci kapandıysa ya da 20 sn tavanı dolduysa istek iptal edilmiştir: tutar maliyet sayılır (unknown).
+      await this.budget.settle(rsv, signal.aborted ? 'unknown' : settleStatus(err), err.usage, signal.aborted ? 'aborted' : cause);
+      if (err.llmReason === 'refusal') return { kind: 'fallback', reason: 'content_filter', cause };
+      return { kind: 'fallback', reason: err.reason === 'timeout' ? 'ai_timeout' : 'ai_error', cause };
+    }
+    const envelope = readNarrateEnvelope(body);
     if (envelope === null) {
-      let body: unknown;
-      try {
-        body = await this.ai.narrate(n.facts, { rsv: uuidv7(this.now()), maxCostMicros: NARRATE_MAX_COST_MICROS }, signal);
-      } catch (err) {
-        if (!(err instanceof AiServiceUnavailable)) throw err;
-        const cause = err.llmReason ?? (err.status === undefined ? err.reason : `http_${err.status}`);
-        if (err.llmReason === 'refusal') return { kind: 'fallback', reason: 'content_filter', cause };
-        return { kind: 'fallback', reason: err.reason === 'timeout' ? 'ai_timeout' : 'ai_error', cause };
-      }
-      envelope = readNarrateEnvelope(body);
-      if (envelope === null) return { kind: 'fallback', reason: 'ai_error', cause: 'response_shape' };
+      await this.budget.settle(rsv, 'unknown', undefined, 'response_shape');
+      return { kind: 'fallback', reason: 'ai_error', cause: 'response_shape' };
     }
+    if (envelope.model !== this.budget.modelId) {
+      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch');
+      return { kind: 'fallback', reason: 'ai_error', cause: 'model_mismatch' };
+    }
+    const outcome = await this.check(n, narrationId, cacheKey, envelope, false);
+    await this.budget.settle(rsv, outcome.kind === 'sentences' ? 'ok' : 'rejected_output', envelope.usage);
+    return outcome;
+  }
+
+  /** Zarfın R1–R4 denetimi; ai reddi de burada sayılır. */
+  private async check(n: Narration, narrationId: string, cacheKey: string, envelope: NarrateEnvelope, fromCache: boolean): Promise<Outcome> {
     if (envelope.status === 'rejected') {
       await this.rejected(narrationId, envelope.layer, envelope.reasons, envelope.sentenceIndex, [], envelope);
       return { kind: 'fallback', reason: 'validation_failed', cause: envelope.reasons[0] ?? 'unknown' };

@@ -1,10 +1,11 @@
 // AI kapalı yolu ve ayrıştırma akışı, veritabanısız (AI-0, AI-01; EXC-01, ARC-05, AI-01): bayrak okunamazsa
 // AI kapalı sayılır (anlatım: narration.unit.test.ts). Ayrıştırmada ai yoksa, süre dolarsa,
 // model yanıtı kullanılamazsa ya da yanıt biçimi bozuksa 503; maskeleme engellediyse 200 ve metinsiz `sensitive_omitted`.
+// Bütçe (AI-03): rezervasyon yoksa ai çağrılmaz; her çağrı tek kez ve doğru durumla kapanır.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AiServiceUnavailable, type AiServiceClient, type BudgetReservation } from '../../src/modules/assistant/ai-client.js';
-import { Assistant, PARSE_MAX_COST_MICROS } from '../../src/modules/assistant/assistant.js';
+import { AiServiceUnavailable, type AiServiceClient, type AiUsage, type BudgetReservation } from '../../src/modules/assistant/ai-client.js';
+import { Assistant } from '../../src/modules/assistant/assistant.js';
 import type { AssistantSavedOrigins } from '../../src/modules/assistant/ports.js';
 import type { CatalogRadarReads } from '../../src/modules/catalog/index.js';
 import type { GeoOrigins } from '../../src/modules/geo/index.js';
@@ -14,6 +15,7 @@ import type { Principal } from '../../src/platform/access.js';
 import type { Db } from '../../src/platform/database.js';
 import { FeatureFlags, SAFE_DEFAULTS } from '../../src/platform/feature-flags.js';
 import { ProblemException, Problems } from '../../src/platform/problem.js';
+import { fakeBudget, RSV } from '../support/fake-budget.js';
 
 const principal = { kind: 'anonymous' } as unknown as Principal;
 
@@ -44,13 +46,20 @@ function source(behaviour: 'ok' | 'missing'): { port: RadarNarrationSource; call
   };
 }
 
-type AiBehaviour = 'none' | 'timeout' | { status: number; llmReason?: string } | { body: unknown };
+type AiBehaviour =
+  | 'none'
+  | 'timeout'
+  | 'refused'
+  | { status: number; llmReason?: string; usage?: AiUsage }
+  | { body: unknown };
 
 interface Harness {
   assistant: Assistant;
   aiCalls: { text: string; now: Date; reservation: BudgetReservation }[];
   tracked: string[];
   savedCalls: number;
+  reserves: string[];
+  settles: { status: string; usage?: AiUsage; code?: string }[];
 }
 
 function harness(
@@ -58,15 +67,19 @@ function harness(
   _plans: RadarNarrationSource,
   ai: AiBehaviour = 'none',
   saved: { id: string; label: string }[] = [],
+  budget: 'reserved' | 'denied' | 'price_missing' | 'unavailable' = 'reserved',
 ): Harness {
-  const h = { aiCalls: [], tracked: [], savedCalls: 0 } as unknown as Harness;
+  const h = { aiCalls: [], tracked: [], savedCalls: 0, reserves: [], settles: [] } as unknown as Harness;
   const client = {
     configured: ai !== 'none',
     parse: (text: string, now: Date, reservation: BudgetReservation) => {
       h.aiCalls.push({ text, now, reservation });
       if (ai === 'timeout') return Promise.reject(new AiServiceUnavailable('timeout'));
+      if (ai === 'refused') return Promise.reject(new AiServiceUnavailable('unavailable', undefined, undefined, undefined, true));
       if (typeof ai === 'object' && 'status' in ai) {
-        return Promise.reject(new AiServiceUnavailable(ai.llmReason === 'timeout' ? 'timeout' : 'unavailable', ai.status, ai.llmReason));
+        return Promise.reject(
+          new AiServiceUnavailable(ai.llmReason === 'timeout' ? 'timeout' : 'unavailable', ai.status, ai.llmReason, ai.usage),
+        );
       }
       return Promise.resolve(typeof ai === 'object' ? ai.body : null);
     },
@@ -86,7 +99,7 @@ function harness(
       return Promise.resolve(saved);
     },
   };
-  h.assistant = new Assistant(flags, client, analytics, geo, catalog, savedOrigins);
+  h.assistant = new Assistant(flags, client, analytics, geo, catalog, savedOrigins, fakeBudget(budget, h));
   return h;
 }
 
@@ -195,8 +208,10 @@ test('ayrıştırma: istek rezervasyonla gider; maskeleme engellediyse 200 ve me
   });
   assert.equal(h.aiCalls.length, 1);
   assert.equal(h.aiCalls[0]?.text, TEXT.text);
-  assert.equal(h.aiCalls[0]?.reservation.maxCostMicros, PARSE_MAX_COST_MICROS);
-  assert.match(h.aiCalls[0]?.reservation.rsv ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+  assert.equal(h.aiCalls[0]?.reservation.maxCostMicros, RSV.maxCostMicros);
+  assert.equal(h.aiCalls[0]?.reservation.rsv, RSV.rsv);
+  assert.deepEqual(h.reserves, ['parse']);
+  assert.deepEqual(h.settles, [{ status: 'ok' }]);
   assert.deepEqual(h.tracked, ['ai_parse_used']);
 });
 
@@ -220,4 +235,38 @@ test('ayrıştırma: ilçe adı geo\'dan, kayıtlı çıkış noktası yalnız g
   const signedOut = await signed.assistant.parse(user, TEXT);
   assert.equal(signed.savedCalls, 1);
   assert.deepEqual(signedOut.query.origin, { savedOriginId: DISTRICT });
+});
+
+test('bütçe (AI-03): rezervasyon yoksa ai çağrılmaz; fiyat ya da defter yok `unavailable`, bütçe dolu `budget_exhausted`', async () => {
+  const body = { body: { ...envelope(null), status: 'blocked', sensitiveOmitted: true } };
+  const denied = harness(flagsFrom(ON), source('ok').port, body, [], 'denied');
+  assert.equal(await reasonOf(denied.assistant.parse(principal, TEXT)), 'budget_exhausted');
+  const missing = harness(flagsFrom(ON), source('ok').port, body, [], 'price_missing');
+  assert.equal(await reasonOf(missing.assistant.parse(principal, TEXT)), 'unavailable');
+  // Defter okunamazsa da çağrı başlamaz (EXC-01).
+  const down = harness(flagsFrom(ON), source('ok').port, body, [], 'unavailable');
+  assert.equal(await reasonOf(down.assistant.parse(principal, TEXT)), 'unavailable');
+  for (const h of [denied, missing, down]) {
+    assert.equal(h.aiCalls.length, 0);
+    assert.deepEqual(h.settles, []);
+    assert.deepEqual(h.tracked, []);
+  }
+});
+
+test('bütçe (AI-03): her sonuç tek kapanış; ulaşmayan istek bırakılır, süre dolumu ve bozuk yanıt tutarı sayar', async () => {
+  const usage = { inputTokens: 900, outputTokens: 120, cacheReadTokens: 0, cacheWriteTokens: 0, llmCalls: 2 };
+  const cases: [AiBehaviour, { status: string; usage?: AiUsage; code?: string }][] = [
+    ['refused', { status: 'released', code: 'unavailable' }],
+    ['timeout', { status: 'timeout', code: 'timeout' }],
+    [{ status: 502, llmReason: 'schema', usage }, { status: 'error', usage, code: 'schema' }],
+    [{ status: 502 }, { status: 'unknown', code: 'http_502' }],
+    [{ body: null }, { status: 'unknown', code: 'response_shape' }],
+    [{ body: { ...envelope(null), status: 'blocked', sensitiveOmitted: true, model: 'baska-model', usage } }, { status: 'error', usage, code: 'model_mismatch' }],
+    [{ body: { ...envelope(null), status: 'blocked', sensitiveOmitted: true, usage } }, { status: 'ok', usage }],
+  ];
+  for (const [ai, expected] of cases) {
+    const h = harness(flagsFrom(ON), source('ok').port, ai);
+    await h.assistant.parse(principal, TEXT).catch(() => undefined);
+    assert.deepEqual(h.settles, [expected], JSON.stringify(ai).slice(0, 60));
+  }
 });

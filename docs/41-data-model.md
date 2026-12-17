@@ -2800,6 +2800,17 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 - Bütçe kontrolü koşullu `UPDATE` ile atomik (§10). Defter (ledger) kaynak doğrudur; sayaç her gece defterden yeniden hesaplanıp karşılaştırılır.
 - Aylık global kontrol için ayrı satır tutulmaz; `assistant.v_budget_month` görünümü günlük satırları toplar.
 
+**Uygulama notu (17.12.2026, AI-03; migration 0047)**
+- Kurulan tablolar: `model_price`, `ai_call_ledger` (aylık bölümlü; birincil anahtar `(created_at, id)`), `ai_budget_counter` ve `v_budget_month` görünümü. `prompt_version` ve `ai_eval_sample` bu adımda kurulmadı (AI-E).
+- Plandan farklar:
+  - `model_price`'a `model_version`, önbellek okuma ve yazma fiyatı (boşsa giriş fiyatı) ve bölge çarpanı (`region_multiplier`) eklendi. Uzun bağlam fiyatı yok.
+  - `created_by_admin_id` ve `approved_by_admin_id` admin paneli gelene kadar boş olabilir. Doluysa ikisi farklı olmalı (dört göz). Satırı şimdilik sahip `migrator` ile girer (README).
+  - Sayaçta ayrılmış tutar ayrı sütunda (`reserved_micros`). Sınır denetimi `cost_micros + reserved_micros + yeni rezervasyon` ile yapılır.
+  - Defter satırında `prompt_version_id` yok (tablo AI-E'de). Model, `model_price_id` ile belli.
+  - Sayaç her gece defterden yeniden hesaplanmıyor. Defter kaynak doğru; uzlaştırma işi AI-E ya da P-08 ile gelecek (Açık soru).
+- Uygulama rolleri üç tabloya da doğrudan erişemez. `app_api` yalnız iki fonksiyonu çalıştırır: `assistant.ai_reserve` (fiyat, sınır, sayaç ve defter satırı tek işlemde; satır kilidi aktör sırasıyla) ve `assistant.ai_settle` (yalnız `reserved` satırı bir kez kapatır). `app_worker` yalnız `assistant.ai_sweep_reserved` çalıştırır. Üçü de SECURITY DEFINER, sabit `search_path`, PUBLIC'e kapalı.
+- Paralel rezervasyon sınırı aşamaz: veritabanı testinde on paralel istekten yalnız sınıra sığan ikisi rezerve olur, sekizi `budget_denied` (maliyetsiz) satırı yazar.
+
 ##### `assistant.ai_eval_sample` (Öneri; [42-ai-architecture.md](42-ai-architecture.md) Ek B)
 
 | Sütun | Tip | Null | Kısıt | Açıklama |

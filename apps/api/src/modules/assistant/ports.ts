@@ -10,3 +10,13 @@ export interface AssistantSavedOrigins {
 }
 
 export const ASSISTANT_SAVED_ORIGINS = Symbol('ASSISTANT_SAVED_ORIGINS');
+
+/**
+ * Kullanıcının AI defter kimliği (`app_user.ai_actor_ref`; AI-03, 41 §3.9). Defter kullanıcı kimliğini taşımaz;
+ * hesap silinince bu kimlik kullanıcı satırıyla gider ve defter satırları kimseye bağlanamaz. Hesap yoksa null.
+ */
+export interface AssistantActorRefs {
+  forUser(userId: string): Promise<string | null>;
+}
+
+export const ASSISTANT_ACTOR_REFS = Symbol('ASSISTANT_ACTOR_REFS');

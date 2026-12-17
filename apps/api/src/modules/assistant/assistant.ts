@@ -6,7 +6,9 @@
 // - Ayrıştırma: metin ai servisine gider (maskeleme, LLM, kanıt kuralları orada); dönen ara şema burada bütünüyle
 //   yeniden doğrulanır ve deterministik kurallarla taslağa çevrilir. Arama hiçbir koşulda otomatik başlamaz (AC2).
 //   ai yoksa, süre dolarsa (4 sn) ya da model yanıtı kullanılamazsa 503; yeniden deneme yok (42 §14).
-// - Bütçe: her çağrı bir rezervasyon kimliği ve üst sınırla gider; defter ve günlük sayaç AI-03'te.
+// - Bütçe (AI-03): çağrıdan önce defterde rezervasyon (budget.ts); fiyat yoksa ya da bütçe doluysa çağrı başlamaz
+//   (503 `unavailable` / `budget_exhausted`). Dönüşte gerçek kullanımla kapanır; ai yanıtındaki model yapılandırılan
+//   modelle aynı değilse yanıt kullanılmaz.
 // - Kullanıcı metni bu modülde saklanmaz ve loglanmaz (LOG-02, AI-01 AC4); olaylar yalnız kod taşır. Gövde şeması
 //   (≤ 500 karakter), kimlik, CSRF ve `ai`/`ai-anon` hız sınırı platform kapılarında; sınır, AI kapalıyken de
 //   sayılır (RES-01).
@@ -16,19 +18,13 @@ import type { Principal } from '../../platform/access.js';
 import { Analytics } from '../../platform/analytics.js';
 import { FeatureFlags } from '../../platform/feature-flags.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
-import { uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { GeoOrigins } from '../geo/index.js';
 import { AiServiceClient, AiServiceUnavailable } from './ai-client.js';
 import { readParseEnvelope } from './ai-parse-result.js';
+import { AiBudget, settleStatus } from './budget.js';
 import { mapParseResult } from './parse-mapping.js';
 import { ASSISTANT_SAVED_ORIGINS, type AssistantSavedOrigins } from './ports.js';
-
-/**
- * Bir ayrıştırma çağrısının maliyet tavanı (mikro birim; 0,02 birim). En çok 3 model çağrısı ve 1.200 çıktı
- * token'ını karşılayacak kadar; gerçek fiyat tablosu ve defter AI-03'te (42 §10).
- */
-export const PARSE_MAX_COST_MICROS = 20_000;
 
 const FORM = 'Formu kullanarak aramaya devam edebilirsiniz.';
 
@@ -43,6 +39,7 @@ export class Assistant {
     private readonly geo: GeoOrigins,
     private readonly catalog: CatalogRadarReads,
     @Inject(ASSISTANT_SAVED_ORIGINS) private readonly savedOrigins: AssistantSavedOrigins,
+    private readonly budget: AiBudget,
   ) {}
 
   /** parseAssistantQuery (AI-01): metin → taslak, çipler ve çevrilemeyen parçalar. */
@@ -50,15 +47,32 @@ export class Assistant {
     if (!(await this.flags.enabled('ai.enabled'))) throw new ProblemException(Problems.aiUnavailable('disabled', FORM));
     if (!this.ai.configured) throw this.parseFailed('unavailable', 'not_configured');
     const now = Date.now();
+    const budget = await this.budget.reserve(principal, 'parse');
+    if (budget.kind === 'price_missing' || budget.kind === 'unavailable') throw this.parseFailed('unavailable', `budget_${budget.kind}`);
+    if (budget.kind === 'denied') throw new ProblemException(Problems.aiUnavailable('budget_exhausted', FORM));
+    const rsv = budget.reservation;
     let body: unknown;
     try {
-      body = await this.ai.parse(input.text, new Date(now), { rsv: uuidv7(now), maxCostMicros: PARSE_MAX_COST_MICROS });
+      body = await this.ai.parse(input.text, new Date(now), rsv);
     } catch (err) {
-      if (!(err instanceof AiServiceUnavailable)) throw err;
-      throw this.parseFailed(err.reason, err.llmReason ?? (err.status === undefined ? err.reason : `http_${err.status}`));
+      if (!(err instanceof AiServiceUnavailable)) {
+        await this.budget.settle(rsv, 'unknown', undefined, 'internal');
+        throw err;
+      }
+      const cause = err.llmReason ?? (err.status === undefined ? err.reason : `http_${err.status}`);
+      await this.budget.settle(rsv, settleStatus(err), err.usage, cause);
+      throw this.parseFailed(err.reason, cause);
     }
     const envelope = readParseEnvelope(body);
-    if (envelope === null) throw this.parseFailed('unavailable', 'response_shape');
+    if (envelope === null) {
+      await this.budget.settle(rsv, 'unknown', undefined, 'response_shape');
+      throw this.parseFailed('unavailable', 'response_shape');
+    }
+    if (envelope.model !== this.budget.modelId) {
+      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch');
+      throw this.parseFailed('unavailable', 'model_mismatch');
+    }
+    await this.budget.settle(rsv, 'ok', envelope.usage);
     this.analytics.track('ai_parse_used');
     if (envelope.status === 'blocked' || envelope.result === null) {
       // Maskeleme metni engelledi (ör. uzun rakam dizisi): LLM çağrılmadı, metin işlenmedi (AI-01 AC3–AC4).

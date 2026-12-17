@@ -6,7 +6,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBL
 REVOKE ALL ON ALL TABLES IN SCHEMA catalog FROM app_api;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA catalog, identity FROM PUBLIC;
 -- Envanterde adı geçmeyen şemalar da (denetim D-07): hiçbir uygulama fonksiyonu PUBLIC'e açık kalmaz.
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA notifications, outbound, weather FROM PUBLIC;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA notifications, outbound, weather, assistant FROM PUBLIC;
 GRANT USAGE ON SCHEMA catalog TO app_api;
 -- Katalog: app_api yalnız yayın görünümlerini okur (41 §4.1 katman 2). Temel tablolara, belge sahibine,
 -- kanıta ve admin kimliklerine erişemez. Fotoğraf görünümü medya hattıyla (ADM-03) açılır; kullanılmayan
@@ -141,6 +141,15 @@ GRANT SELECT (id, slug, name) ON catalog.v_published_region TO app_worker;
 
 -- Ürün bayrakları (ADM-09; 41 §16 matrisi): api yalnız okur, yazma admin dilimindedir.
 GRANT SELECT ON platform.feature_flag TO app_api;
+
+-- AI bütçe defteri (AI-03; 42 §10; 41 §3.9). Uygulama rolleri fiyat, defter ve sayaç tablolarına doğrudan erişemez:
+-- api yalnız rezervasyon ve kapanış fonksiyonlarını, worker yalnız yarım kalan rezervasyon süpürmesini çağırır.
+-- Fiyat satırını admin dilimi (ya da şimdilik sahip rol) yazar.
+REVOKE ALL ON ALL TABLES IN SCHEMA assistant FROM app_api, app_worker;
+GRANT USAGE ON SCHEMA assistant TO app_api, app_worker;
+GRANT EXECUTE ON FUNCTION assistant.ai_reserve(uuid, uuid, text, text, text, integer, integer, integer, integer, bigint, bigint, bigint, bigint) TO app_api;
+GRANT EXECUTE ON FUNCTION assistant.ai_settle(uuid, timestamptz, text, integer, integer, integer, integer, integer, integer, text) TO app_api;
+GRANT EXECUTE ON FUNCTION assistant.ai_sweep_reserved(interval) TO app_worker;
 
 -- Radar araması (RAD-A; 41 §16 matrisi: api SI, worker yalnız saklama fonksiyonu). api kaydı ekler ve okur;
 -- güncelleyemez, silemez. Oluşturma ve son kullanma anı veritabanında kurulur: api'nin bu sütunlara yazma yetkisi

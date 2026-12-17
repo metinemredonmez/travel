@@ -1,6 +1,7 @@
 // `ai` servisinin ayrıştırma yanıtı ve `AiParseResult` v1 (42 §5). api bu yanıtı ikinci kez doğrular: model çıktısı
 // ai'da kanıt kurallarından geçmiş olsa da güvenilmeyen veridir (AI-01, INP-01). Biçime uymayan yanıtın tamamı
 // atılır ve istemci forma döner; alan alan "kurtarma" yapılmaz.
+import { type AiUsage, readUsage } from './ai-client.js';
 const TAGS = new Set([
   'lakeside', 'seaside', 'forest', 'mountain', 'river', 'waterfall', 'longoz',
   'quiet', 'lively', 'romantic', 'family', 'kids', 'stargazing',
@@ -67,6 +68,10 @@ export interface AiParseEnvelope {
   promptVersion: string;
   snapshotVersion: string;
   tagVocabularyVersion: number;
+  /** ai'ın kullandığı model; api yapılandırmasındaki `AI_MODEL_ID` ile aynı olmalı (AI-03). */
+  model: string;
+  /** Gerçek kullanım; yoksa defter rezervasyon tutarını maliyet sayar. */
+  usage?: AiUsage;
 }
 
 type Obj = Record<string, unknown>;
@@ -193,6 +198,8 @@ export function readParseEnvelope(body: unknown): AiParseEnvelope | null {
   if (typeof body.promptVersion !== 'string' || !/^[a-z0-9.-]{1,40}$/.test(body.promptVersion)) return null;
   if (typeof body.snapshotVersion !== 'string' || !/^[0-9a-f]{16}$/.test(body.snapshotVersion)) return null;
   if (!Number.isInteger(body.tagVocabularyVersion)) return null;
+  if (typeof body.model !== 'string' || !/^[A-Za-z0-9._-]{1,60}$/.test(body.model)) return null;
+  const usage = readUsage(body.usage);
   return {
     status,
     result: status === 'ok' ? (result as AiParseResult) : null,
@@ -201,5 +208,7 @@ export function readParseEnvelope(body: unknown): AiParseEnvelope | null {
     promptVersion: body.promptVersion,
     snapshotVersion: body.snapshotVersion,
     tagVocabularyVersion: body.tagVocabularyVersion as number,
+    model: body.model,
+    ...(usage ? { usage } : {}),
   };
 }

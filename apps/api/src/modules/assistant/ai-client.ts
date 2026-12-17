@@ -35,21 +35,53 @@ export class AiServiceUnavailable extends Error {
     readonly status?: number,
     /** ai'ın 502 `llm_failed` gerekçesi (schema, refusal, max_tokens, provider_error, tool_limit, timeout); sabit kümeden. */
     readonly llmReason?: string,
+    /** 502 gövdesindeki kullanım (yalnız tam sayılar); bütçe defteri gerçek maliyeti bununla yazar. */
+    readonly usage?: AiUsage,
+    /** İstek ai'a hiç ulaşmadı (bağlantı kurulamadı ya da istemci yapılandırılmamış): model çağrılmadı. */
+    readonly notSent: boolean = false,
   ) {
     super(reason);
     this.name = 'AiServiceUnavailable';
   }
 }
 
+/** ai yanıtındaki `usage` (AI-03 defteri). */
+export interface AiUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  llmCalls: number;
+}
+
+const USAGE_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'llmCalls'] as const;
+
+/** `usage` nesnesinden yalnız bilinen tam sayı alanlar okunur (0..10.000.000); biri eksik ya da bozuksa undefined. */
+export function readUsage(raw: unknown): AiUsage | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: Partial<AiUsage> = {};
+  for (const k of USAGE_KEYS) {
+    const v = o[k];
+    if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 10_000_000) return undefined;
+    out[k] = v as number;
+  }
+  return out as AiUsage;
+}
+
 const LLM_REASON = /^[a-z_]{1,20}$/;
 
 /** 502 gövdesinden yalnız sabit biçimli gerekçe kodu alınır; başka hiçbir alan okunmaz ya da loglanmaz. */
-function llmFailure(raw: string): string | undefined {
+function llmFailure(raw: string): { reason?: string; usage?: AiUsage } {
   try {
-    const body = JSON.parse(raw) as { code?: unknown; reason?: unknown };
-    return body.code === 'llm_failed' && typeof body.reason === 'string' && LLM_REASON.test(body.reason) ? body.reason : undefined;
+    const body = JSON.parse(raw) as { code?: unknown; reason?: unknown; usage?: unknown };
+    if (body.code !== 'llm_failed') return {};
+    return {
+      ...(typeof body.reason === 'string' && LLM_REASON.test(body.reason) ? { reason: body.reason } : {}),
+      ...(readUsage(body.usage) ? { usage: readUsage(body.usage) } : {}),
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -127,7 +159,7 @@ export class AiServiceClient {
     opts: { timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<unknown> {
     const target = this.config.aiService;
-    if (target === null) throw new AiServiceUnavailable('unavailable');
+    if (target === null) throw new AiServiceUnavailable('unavailable', undefined, undefined, undefined, true);
     let res: Response;
     try {
       res = await fetch(new URL(path, target.baseUrl), {
@@ -143,13 +175,18 @@ export class AiServiceClient {
           : AbortSignal.timeout(opts.timeoutMs ?? AI_TIMEOUT_MS),
       });
     } catch (err) {
-      throw new AiServiceUnavailable((err as Error).name === 'TimeoutError' ? 'timeout' : 'unavailable');
+      // Bağlantı hiç kurulamadıysa (ECONNREFUSED, adres yok) istek ai'a ulaşmamıştır: model çağrılmadı.
+      const code = ((err as { cause?: { code?: unknown } }).cause?.code ?? '') as string;
+      const notSent = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(code);
+      throw new AiServiceUnavailable((err as Error).name === 'TimeoutError' ? 'timeout' : 'unavailable', undefined, undefined, undefined, notSent);
     }
     try {
       const raw = await res.text();
       if (!res.ok) {
-        const llmReason = res.status === 502 ? llmFailure(raw) : undefined;
-        throw new AiServiceUnavailable(llmReason === 'timeout' ? 'timeout' : 'unavailable', res.status, llmReason);
+        const failure = res.status === 502 ? llmFailure(raw) : {};
+        // 401/403/422/503: ai isteği model çağrısından önce reddetti.
+        const notSent = [401, 403, 422, 503].includes(res.status);
+        throw new AiServiceUnavailable(failure.reason === 'timeout' ? 'timeout' : 'unavailable', res.status, failure.reason, failure.usage, notSent);
       }
       if (Buffer.byteLength(raw) > MAX_RESPONSE_BYTES) throw new AiServiceUnavailable('unavailable', res.status);
       return JSON.parse(raw) as unknown;

@@ -4,6 +4,7 @@ import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
 import { AiServiceClient } from './ai-client.js';
 import { AssistantController } from './assistant.controller.js';
+import { AiBudget } from './budget.js';
 import { Assistant } from './assistant.js';
 import { PlanNarrator } from './narrator.js';
 
@@ -16,6 +17,6 @@ import { PlanNarrator } from './narrator.js';
 @Module({
   imports: [RadarPublicModule, CatalogPublicModule, GeoPublicModule],
   controllers: [AssistantController],
-  providers: [Assistant, PlanNarrator, AiServiceClient],
+  providers: [Assistant, PlanNarrator, AiServiceClient, AiBudget],
 })
 export class AssistantPublicModule {}

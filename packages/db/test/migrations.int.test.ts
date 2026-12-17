@@ -150,6 +150,9 @@ test('platform: idempotency anahtarı biçimi ve 25 saat sınırı veritabanınd
 // Rol sınırı (40 §8.7, 41 §16): istemci API'sinin rolü admin nesnelerine hiçbir yoldan ulaşamaz.
 // Yetki envanteri tam eşitlikle kilitlidir: yeni bir yetki bu listeye bilerek eklenmeden test düşer.
 const APP_API_PRIVILEGES = [
+  'schema:assistant:USAGE',
+  'function:assistant.ai_reserve(uuid,uuid,text,text,text,integer,integer,integer,integer,bigint,bigint,bigint,bigint):EXECUTE',
+  'function:assistant.ai_settle(uuid,timestamp with time zone,text,integer,integer,integer,integer,integer,integer,text):EXECUTE',
   'platform.feature_flag:SELECT',
   'radar.radar_search:SELECT',
   'radar.ranking_version:SELECT',
@@ -814,6 +817,8 @@ const APP_WORKER_PRIVILEGES = [
   'function:catalog.synthetic_place_count():EXECUTE',
   // Bölüm bakımı (41 §16.2): DDL yetkisi yerine yalnız izinli tablolarda bölüm açan fonksiyon.
   'function:platform.ensure_monthly_partitions(integer):EXECUTE',
+  'schema:assistant:USAGE',
+  'function:assistant.ai_sweep_reserved(interval):EXECUTE',
   'notifications.email_outbox:SELECT',
   'notifications.email_outbox:UPDATE',
   'notifications.email_suppression:SELECT',
@@ -881,7 +886,7 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar', 'trips', 'ledger')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('assistant', 'catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar', 'trips', 'ledger')
       ORDER BY 1`,
   );
   // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
@@ -4642,7 +4647,7 @@ test('denetim bariyerleri: plan ve oylama yazması yalnız organizatörde, üye 
 });
 
 test('fonksiyon yetkileri (D-07): uygulama şemalarında PUBLIC yürütme yok, sahip yetkili her fonksiyonda sabit search_path', async () => {
-  const schemas = "('catalog', 'geo', 'identity', 'ledger', 'media', 'notifications', 'outbound', 'platform', 'radar', 'trips', 'weather')";
+  const schemas = "('assistant', 'catalog', 'geo', 'identity', 'ledger', 'media', 'notifications', 'outbound', 'platform', 'radar', 'trips', 'weather')";
   const open = await query<{ f: string }>(
     migratorUrl,
     `SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -6254,5 +6259,98 @@ test('analitik (PLT-01): sözlük kapalı; sayaç her olayda, satır yalnız rı
     await query(migratorUrl, `DELETE FROM platform.analytics_counter WHERE dimension LIKE 'test=%'`);
     for (const t of created) await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t}'`).catch(() => undefined);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}'${c === '' ? '' : `, '${c}'`})`).catch(() => undefined);
+  }
+});
+
+test('AI bütçe defteri (AI-03): fiyatsız model başlamaz, paralel rezervasyon sınırı aşamaz, kapanış maliyeti, süpürme', async () => {
+  const model = `test-model-${Date.now().toString(36)}`;
+  const actor = '01938a30-0000-7000-8000-00000000ab01';
+  const reserve = (id: string, limits: { calls?: number | null; cost?: number | null; global?: number | null } = {}) =>
+    query<{ status: string; created_at: Date; reserved_cost_micros: string; denied_by: string | null }>(
+      apiUrl,
+      `SELECT * FROM assistant.ai_reserve('${id}', '${actor}', 'user', 'narrate', '${model}', 1, 2000, 400,
+        ${limits.calls === undefined ? 20 : (limits.calls ?? 'NULL')}, ${limits.cost === undefined ? 100000 : (limits.cost ?? 'NULL')},
+        NULL, ${limits.global === undefined ? 15000000 : (limits.global ?? 'NULL')}, NULL)`,
+    );
+  const uuid = () => randomUUID();
+  try {
+    // Uygulama rolleri tablolara doğrudan erişemez.
+    for (const t of ['assistant.model_price', 'assistant.ai_call_ledger', 'assistant.ai_budget_counter']) {
+      await assert.rejects(query(apiUrl, `SELECT 1 FROM ${t}`), /permission denied/, t);
+      await assert.rejects(query(workerUrl, `SELECT 1 FROM ${t}`), /permission denied/, t);
+    }
+    await assert.rejects(query(workerUrl, `SELECT assistant.ai_settle(uuidv7(), now(), 'ok', 1, 1, 0, 0, 1, 1, NULL)`), /permission denied/);
+    await assert.rejects(query(apiUrl, `SELECT assistant.ai_sweep_reserved(interval '2 minutes')`), /permission denied/);
+
+    // Fiyat yok: satır yazılmaz, çağrı başlamaz.
+    assert.equal((await reserve(uuid()))[0]?.status, 'price_missing');
+    await query(
+      migratorUrl,
+      `INSERT INTO assistant.model_price (provider, model_id, input_micros_per_mtok, output_micros_per_mtok, source_url, verified_at, valid_from)
+       VALUES ('test', '${model}', 100000, 500000, 'https://example.test/pricing', now(), now() - interval '1 day')`,
+    );
+    await assert.rejects(
+      query(
+        migratorUrl,
+        `INSERT INTO assistant.model_price (provider, model_id, input_micros_per_mtok, output_micros_per_mtok, source_url, verified_at, valid_from)
+         VALUES ('test', '${model}', 1, 1, 'https://example.test/pricing', now(), now())`,
+      ),
+      /model_price_open_uq/,
+      'aynı model için ikinci açık uçlu fiyat',
+    );
+
+    // Rezervasyon: 1 × ceil(2000 × 0,1 + 400 × 0,5) = 400 mikro.
+    const id = uuid();
+    const [r] = await reserve(id);
+    assert.equal(r?.status, 'reserved');
+    assert.equal(r?.reserved_cost_micros, '400');
+    // Kapanış: ceil(1200 × 0,1) + ceil(150 × 0,5) = 120 + 75 = 195 mikro.
+    const created = r?.created_at.toISOString();
+    const [settled] = await query<{ c: string }>(apiUrl, `SELECT assistant.ai_settle('${id}', '${created}', 'ok', 1200, 150, 0, 0, 1, 900, NULL) AS c`);
+    assert.equal(settled?.c, '195');
+    const [again] = await query<{ c: string | null }>(apiUrl, `SELECT assistant.ai_settle('${id}', '${created}', 'ok', 1, 1, 0, 0, 1, 1, NULL) AS c`);
+    assert.equal(again?.c, null, 'kapanmış satır yeniden kapanmaz');
+    const [counter] = await query<{ calls: number; narrate_calls: number; cost_micros: string; reserved_micros: string }>(
+      migratorUrl,
+      `SELECT calls, narrate_calls, cost_micros::text, reserved_micros::text FROM assistant.ai_budget_counter
+        WHERE day = assistant.ai_day(now()) AND actor_ref = '${actor}'`,
+    );
+    assert.deepEqual(counter, { calls: 1, narrate_calls: 1, cost_micros: '195', reserved_micros: '0' });
+
+    // Paralel: maliyet sınırı 195 + 2 × 400 = 995; on paralel istekten yalnız ikisi rezerve olur.
+    const results = await Promise.all(Array.from({ length: 10 }, () => reserve(uuid(), { cost: 995 })));
+    const statuses = results.map((x) => x[0]?.status);
+    assert.equal(statuses.filter((s) => s === 'reserved').length, 2, statuses.join(','));
+    assert.equal(statuses.filter((s) => s === 'denied').length, 8);
+    const [denied] = await query<{ n: string }>(
+      migratorUrl,
+      `SELECT count(*)::text AS n FROM assistant.ai_call_ledger WHERE actor_ref = '${actor}' AND status = 'budget_denied'
+          AND cost_micros = 0 AND reserved_cost_micros = 0 AND error_code = 'budget_actor_cost'`,
+    );
+    assert.equal(denied?.n, '8');
+    // Amaç başına günlük çağrı sınırı: bu aktör bugün 3 anlatım yaptı.
+    assert.equal((await reserve(uuid(), { calls: 3, cost: null }))[0]?.denied_by, 'actor_calls');
+
+    // Süpürme: açık iki rezervasyon 2 dakikadan eski sayılınca `unknown` olur ve rezervasyon tutarı maliyet sayılır.
+    await query(migratorUrl, `UPDATE assistant.ai_call_ledger SET created_at = created_at - interval '5 minutes' WHERE actor_ref = '${actor}' AND status = 'reserved'`);
+    const [swept] = await query<{ n: number }>(workerUrl, `SELECT assistant.ai_sweep_reserved(interval '2 minutes') AS n`);
+    assert.equal(swept?.n, 2);
+    const [after] = await query<{ cost: string; reserved: string }>(
+      migratorUrl,
+      `SELECT cost_micros::text AS cost, reserved_micros::text AS reserved FROM assistant.ai_budget_counter
+        WHERE day = assistant.ai_day(now()) AND actor_ref = '${actor}'`,
+    );
+    assert.deepEqual(after, { cost: '995', reserved: '0' });
+    const [unknown] = await query<{ n: string }>(
+      migratorUrl,
+      `SELECT count(*)::text AS n FROM assistant.ai_call_ledger WHERE actor_ref = '${actor}' AND status = 'unknown' AND cost_micros = 400 AND error_code = 'swept'`,
+    );
+    assert.equal(unknown?.n, '2');
+    // Global sınır: bütün aktörlerin toplamı.
+    assert.equal((await reserve(uuid(), { calls: null, cost: null, global: 1 }))[0]?.denied_by, 'global');
+  } finally {
+    await query(migratorUrl, `DELETE FROM assistant.ai_call_ledger WHERE actor_ref = '${actor}'`);
+    await query(migratorUrl, `DELETE FROM assistant.ai_budget_counter WHERE actor_ref = '${actor}'`);
+    await query(migratorUrl, `DELETE FROM assistant.model_price WHERE model_id = '${model}'`);
   }
 });

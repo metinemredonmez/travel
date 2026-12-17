@@ -850,7 +850,7 @@ flowchart TD
 
 **Varsayım**
 - Gerçek model sağlayıcısı bağlanmadı. `AI_LLM_PROVIDER` yalnız `none` (varsayılan; LLM uçları 503) ya da `scripted` olabilir. `scripted` yalnız local ve ci profilinde çalışır: senaryo dosyasından okur, ağa çıkmaz. Gerçek adaptör üç koşuldan sonra eklenir: model seçim kapısı (AI-E, EV-P1), KVKK aktarım kararı (PRD S-03, AI-Q01 **[HUKUK-UZMAN]**) ve SDK indirmesi için ayrı onay.
-- Bütçe: her çağrı bir `rsv` (UUIDv7) ve sabit tavanla (`PARSE_MAX_COST_MICROS = 20.000`) gider. Defter, günlük sayaç ve fiyat tablosu AI-03'te gelecek; o zamana kadar `ai.enabled` kapalı kalır.
+- Bütçe: her çağrı bir `rsv` (UUIDv7) ve sabit tavanla (`PARSE_MAX_COST_MICROS = 20.000`) gider. Defter, günlük sayaç ve fiyat tablosu AI-03'te gelecek; o zamana kadar `ai.enabled` kapalı kalır. (AI-03 sonrası: sabit tavan kalktı; rezervasyon defterden, §10 notu.)
 - Tatil takvimi pakette yok: `get_calendar_context` boş tatil listesi döner, `holiday` çıktısı atılır (E6). Araç çıktısında H3 hücresi yok; ilçe kimliği yeterli. Eş anlamlı sözlüğü yok: `match_vibe_terms` etiket adı ve kısmi eşleşmeyle çalışır.
 - Çıkış noktası belirtilmezse: kullanıcının tek kayıtlı çıkış noktası varsa o kullanılır (`default` çip); yoksa ya da birden çoksa hata çipi döner. Kayıtta "varsayılan" işareti yok.
 - "Evden" ve "işten", kayıtlı çıkış noktasının etiketi "ev", "evim", "iş", "iş yeri", "ofis" gibiyse eşleşir.
@@ -859,7 +859,7 @@ flowchart TD
 
 **Öneri**
 - AI-E: gerçek modelle EV-P1 (ayrıştırma doğruluğu) ve injection eval'i yapılsın. Senaryo dosyası biçimi eval setiyle aynı kalsın.
-- AI-03: `usage` (token ve denenen çağrı sayısı) deftere yazılsın. Ret ve hata da maliyetli sayılsın; denenen çağrılar zaten sayılıyor.
+- AI-03: `usage` (token ve denenen çağrı sayısı) deftere yazılsın. Ret ve hata da maliyetli sayılsın; denenen çağrılar zaten sayılıyor. (AI-03'te yapıldı; §10 notu.)
 
 **Açık soru**
 - Evcil hayvan boyutu varsayılanı (orta boy) henüz ürün onayı almadı (yukarıdaki Açık soru).
@@ -1005,7 +1005,7 @@ flowchart TD
 
 **Varsayım**
 - Gerçek model bağlanmadı (AI-01 notu). Anlatımın akıcılığı ve şablona düşme oranı gerçek modelle ölçülmedi (§12, AI-E).
-- Bütçe: her çağrı `rsv` ve sabit tavanla (`NARRATE_MAX_COST_MICROS = 10.000`) gider. Defter AI-03'te. `budget_exhausted` nedeni sözleşmede var ama henüz üretilmiyor.
+- Bütçe: her çağrı `rsv` ve sabit tavanla (`NARRATE_MAX_COST_MICROS = 10.000`) gider. Defter AI-03'te. `budget_exhausted` nedeni sözleşmede var ama henüz üretilmiyor. (AI-03 sonrası: rezervasyon defterden; bütçe doluysa akış açılmadan 503 `budget_exhausted`, §10 notu.)
 - "Doğrulanmış ilk cümle ≤ 2 sn" (NFR-01) ölçülmedi: cümleler bütün denetimden sonra birlikte gönderilir. Senaryolu modelle uçtan uca akış 1 sn'nin altında. Gerçek model ölçümü AI-E'de.
 - Tek akış kilidi aktör başına 25 sn'dir: kullanıcıda kullanıcı, misafirde üye, anonimde arama kimliği. Kilit akış bitince silinir.
 - Etiket adları ai'da referans paketindeki Türkçe adlarla prompt'a girer. Paketteki sözlükte olmayan etiket düşer.
@@ -1422,7 +1422,40 @@ rezervasyon   = cagri_sayisi_ust_sinir × ceil((azami_giris × giris_fiyat + max
 
 - Sınır değerleri (tablo) ürün ve finans tarafından onaylanmalı. Kapalı betada daha cömert, açık betada daha sıkı olabilir.
 - Eval bütçesi kimin bütçesinden düşer (geliştirme mi, işletme mi)? [51-financials.md](51-financials.md) ile hizalanmalı.
-- `model_price` tablosuna önbellek yazma fiyatı ve bölge çarpanı sütunu eklenecek mi? Sahip: [41-data-model.md](41-data-model.md).
+- `model_price` tablosuna önbellek yazma fiyatı ve bölge çarpanı sütunu eklenecek mi? (AI-03'te eklendi; aşağıdaki not.) Sahip: [41-data-model.md](41-data-model.md).
+
+### Uygulama notu (17.12.2026, AI-03; §10)
+
+**Doğrulanmış (kod ve testle)**
+- Defter PostgreSQL'de, `assistant` şemasında (migration 0047): `model_price`, `ai_call_ledger` (aylık bölümlü), `ai_budget_counter`, `v_budget_month`. Uygulama rolleri tablolara erişemez. `app_api` yalnız `assistant.ai_reserve` ve `assistant.ai_settle` fonksiyonlarını, `app_worker` yalnız `assistant.ai_sweep_reserved`'ı çalıştırır (SECURITY DEFINER, sabit `search_path`, PUBLIC'e kapalı).
+- Rezervasyon tek işlemdir. Sırasıyla: geçerli fiyat satırı bulunur (yoksa `price_missing`, satır yazılmaz); global ve aktör (anonimde anonim havuz) sayaç satırları kimlik sırasıyla kilitlenir; günlük çağrı, aktör maliyeti, havuz, global gün ve global ay sınırları `cost_micros + reserved_micros + yeni tutar` ile denetlenir. Sınır aşılırsa maliyetsiz `budget_denied` satırı yazılır (`error_code = budget_<sınır>`). Yer varsa `reserved` satırı ve ayrılmış tutar yazılır.
+- Rezervasyon tutarı: en çok çağrı × maliyet(en çok girdi, en çok çıktı). Ayrıştırmada 3 × (3.000 girdi, 1.200 çıktı), anlatımda 1 × (2.000, 400) token. Maliyet bileşen başına yukarı yuvarlanır ve bölge çarpanıyla çarpılır; önbellek fiyatı yoksa giriş fiyatı kullanılır. ai'a giden `maxCostMicros` bu tutardır.
+- Kapanış (`ai_settle`) yalnız `reserved` satırı bir kez kapatır ve sayacı satırın gününde düzeltir:
+  - Başarı `ok`; ai ya da api doğrulayıcısının reddi `rejected_output`; model hatası `error`. Üçünde de maliyet ai'ın döndürdüğü kullanımdan hesaplanır.
+  - Süre dolumu `timeout`; kullanımı bilinmeyen hata, bozuk yanıt ve istemcinin kestiği akış `unknown`. Bu durumlarda rezervasyon tutarı maliyet sayılır.
+  - İstek ai'a hiç ulaşmadıysa (bağlantı kurulamadı ya da ai modeli çağırmadan 401/403/422/503 döndü) rezervasyon bırakılır: `error`, maliyet 0.
+- ai yanıtındaki `model` api'deki `AI_MODEL_ID` ile aynı değilse yanıt kullanılmaz; satır `error` / `model_mismatch` ile kapanır.
+- Aktör kimliği: kullanıcıda `app_user.ai_actor_ref` (identity portu; askıdaki hesapta çağrı yok). Misafirde oturum kimliğinden anahtarlı özetle türetilen sabit kimlik; geri çevrilemez, oturum bitince başka bir şeye bağlanamaz. Anonimde istek başına rastgele kimlik; maliyeti anonim havuz satırına yazılır. Defterde kullanıcı kimliği, metin ve model çıktısı yok.
+- Hesap silinince `ai_actor_ref` kullanıcı satırıyla gider; defter satırları ve global sayaç değişmez (DVT-19; uçtan uca test).
+- Önbellekten gelen anlatım rezervasyon açmaz ve satır yazmaz.
+- Kapanış yazılamazsa çağrı sonucu bozulmaz; olay `ai.ledger.settle_failed`. `ai-ledger-sweep` 5 dakikada bir, 2 dakikadan eski açık rezervasyonları `unknown` / `swept` ile kapatır (en çok 1.000 satır).
+- Defter okunamazsa ya da yazılamazsa çağrı başlamaz: 503 `unavailable` (EXC-01).
+- Olaylar: `ai.budget.exceeded` (amaç, aktör türü, sınır), `ai.price.missing` (neden), `ai.budget.unavailable`, `ai.ledger.settle_failed`, `ai.ledger.swept`.
+- Testler: veritabanı (tablolara doğrudan erişim yok; fiyatsız model; açık uçlu ikinci fiyat reddi; maliyet hesabı; tekrar kapanış; on paralel istekten yalnız sığan ikisi; çağrı sınırı; süpürme; global sınır), API birim (her sonuç için kapanış durumu; bütçe doluyken ve fiyat yokken ai çağrılmaz, akış açılmaz, kilit kalmaz), uçtan uca (gerçek `ai` süreci; defter satırı ve sayaç; günlük sınır; fiyat yok; hesap silme).
+
+**Varsayım**
+- Sınır değerleri yukarıdaki tablodan alındı (Öneri); ürün ve finans onayı bekliyor. Admin'den değiştirme yok; değerler `budget.ts`'de.
+- Anonim için kişi başı günlük sınır (5 / 5 / 10.000 mikro) defterde uygulanmadı: anonim kimlik istek başına değişir. Anonimi `ai-anon` hız sınırı (dakikada 3) ve anonim havuz sınırı tutar.
+- Eşzamanlılık sütunu (2 / 1 / 1 / 20) uygulanmadı. Anlatımda aktör başına tek akış kilidi var (AI-02); ayrıştırma 4 sn'lik tek istektir.
+- Fiyat satırını admin paneli gelene kadar sahip `migrator` rolüyle girer (README). Dört göz alanları şimdilik boş kalabilir. Gerçek model fiyatı girilmedi; testler kurgusal `scripted` fiyatı kullanır.
+- Sayaç her gece defterden yeniden hesaplanmıyor; sağlayıcı faturasıyla uzlaştırma yok.
+
+**Öneri**
+- Admin (ADM) fiyat girişi dört göz ister; sınır değerleri bayrak gibi admin'den değiştirilebilir olsun.
+- Gece uzlaştırma işi (defter toplamı ile sayaç karşılaştırması) P-08 gözlemlenebilirlik işinde alarmla birlikte gelsin.
+
+**Açık soru**
+- Anonim kişi başı sınır için cihaz çerezi özeti kullanılacak mı? Kullanılırsa çerez rızası ve KVKK dayanağı gerekir **[HUKUK-UZMAN]**.
 
 ---
 
@@ -1864,17 +1897,17 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 | --- | --- | --- | --- | --- |
 | AI-01 | P0 | Dolaylı prompt injection ve araç yetkisi | §4, §7 | Araç yetkisi, sınırlar ve etiket kaçışı: Geçti (AI-01, 17.12.2026, yerel + CI: pytest ve uçtan uca, senaryolu model); gerçek modelle injection eval'i AI-E'de: Doğrulanacak |
 | AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Ayrıştırma çıktısı: Geçti (AI-01: katı şema, kanıt kuralları, api'de ikinci doğrulama, düz metin çip); anlatım çıktısı: Geçti (AI-02, 17.12.2026, yerel: V1–V7, R1–R4, tek bozuk cümlede şablon, düz metin SSE; senaryolu model); izolasyon: Uygulanmaz (MVP) |
-| AI-03 | P0 | LLM maliyet bütçesi ve sınırsız tüketim | §10 | Çağrı başına rezervasyon ve tavan, çağrı ve araç sınırları: Geçti (AI-01); defter ve günlük sayaç AI-03'te: Doğrulanacak |
+| AI-03 | P0 | LLM maliyet bütçesi ve sınırsız tüketim | §10 | Çağrı ve araç sınırları: Geçti (AI-01); defter, rezervasyon, günlük ve global sınır, fiyatsız modelde çağrı yok, paralel istek, hesap silme (DVT-19): Geçti (AI-03, yerel test) |
 | INP-01 | P0 | Sunucu tarafı şema sözleşmesi | §5 | Ayrıştırma: Geçti (AI-01: ara şema ai'da katı, api'de tam yeniden doğrulama ve `normalizeQuery`) |
 | LOG-01 | P0 | Yapılandırılmış güvenlik olayı | §13 | Doğrulanacak |
 | LOG-02 | P0 | Sır ve kişisel veri sızıntısını önleme | §8, §13 | Maskeleme, ayrıştırma ve anlatım: Geçti (AI-S, AI-01, AI-02: metin ve model çıktısı log satırında yok, testli); §13 tamamı: Doğrulanacak |
-| RES-01 | P0 | Çok boyutlu kota | §10 | Doğrulanacak |
+| RES-01 | P0 | Çok boyutlu kota | §10 | Aktör, misafir, anonim havuz, global gün ve ay sınırı: Geçti (AI-03, yerel test); anonim kişi başı sınır ve eşzamanlılık sütunu uygulanmadı (§10 notu, Varsayım) |
 | ARC-04 | P0 | Servisler arası en az yetki | §2 | Servis kimliği ve kapsam: Geçti (AI-S, 17.12.2026, yerel + CI testleri); ağ ayrımı dağıtımda: Doğrulanacak |
 | ARC-05 | P0 | Arıza halinde kontrollü davranış | §14 | Ayrıştırma: Geçti (AI-01: ai yok, süre, ret, şema hatası → 503, istemci forma döner); anlatım: Geçti (AI-02: ai yok 503, süre, ret, bozuk yanıt ve devre kesici → şablon ya da 503) |
-| EXC-01 | P0 | Fail-closed hata işleme | §8 (maskeleme), §14 | Maskeleme engeli ve ayrıştırma hataları: Geçti (AI-S, AI-01); bütçe AI-03'te: Doğrulanacak |
+| EXC-01 | P0 | Fail-closed hata işleme | §8 (maskeleme), §14 | Maskeleme engeli ve ayrıştırma hataları: Geçti (AI-S, AI-01); defter okunamazsa ya da fiyat yoksa çağrı başlamaz (503), kapanış yazılamazsa süpürme kapatır: Geçti (AI-03, yerel test) |
 | NET-04 | P0 | Servis bazlı ağ erişimi | §2 (özel ağ, çıkış izin listesi) | Doğrulanacak |
 | DAT-04 | P0 | Veri deposu ayrıcalıkları | §2 (`ai` veritabanına bağlanmaz) | Geçti (AI-S: `ai` DB'siz; worker yalnız pakete giren sütunları okur, yetki envanteri testi) |
-| KEY-01 | P0 | Güvensiz ayarla başlamayı engelleme | §2, §10 (`/readyz`) | Anahtar ve adres yapılandırması: Geçti (AI-S); fiyat satırı denetimi AI-03'te: Doğrulanacak |
+| KEY-01 | P0 | Güvensiz ayarla başlamayı engelleme | §2, §10 (`/readyz`) | Anahtar ve adres yapılandırması: Geçti (AI-S); `AI_MODEL_ID` biçimi başlangıçta denetlenir, fiyat satırı yoksa ücretli çağrı başlamaz: Geçti (AI-03) |
 | KEY-02 | P0 | Secret dağıtımı ve erişim sınırı | §2 (sağlayıcı anahtarı yalnız `ai`'da) | Doğrulanacak |
 | TOK-01 | P0 | JWT doğrulama sözleşmesi | §2 (servis JWT'si) | Geçti (AI-S, 17.12.2026, yerel + CI: pytest ve uçtan uca) |
 | TOK-02 | P0 | Amaç ayrımı ve güvenilir anahtar kaynağı | §2 (`aud=ai`, `scope`) | Geçti (AI-S: `aud`, `kid=iss`, kapsam ve anahtar ayrımı testli) |

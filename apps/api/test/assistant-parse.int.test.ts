@@ -28,7 +28,7 @@ import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.j
 import type { Db } from '../src/platform/database.js';
 import { FeatureFlags } from '../src/platform/feature-flags.js';
 import { DATABASE } from '../src/platform/tokens.js';
-import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { asOwner, ensureScriptedPrice, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -137,6 +137,7 @@ before(async () => {
   if (!existsSync(PYTHON)) throw new Error('apps/ai/.venv yok: `cd apps/ai && uv sync --frozen` çalıştırın');
   await migrateTestDb();
   await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
+  await ensureScriptedPrice();
   const url = process.env.VALKEY_URL_TEST;
   if (!url) throw new Error('VALKEY_URL_TEST gerekli');
   const r = new Redis(url);
@@ -155,6 +156,7 @@ before(async () => {
     AI_REFERENCE_SIGNING_KEY: pem(referenceKey, 'private'),
     AI_SERVICE_URL: aiBase,
     AI_SVC_JWT_PRIVATE_KEY: pem(apiKey, 'private'),
+    AI_MODEL_ID: 'scripted',
   });
   const { createWorkerApp } = await import('../src/worker-app.js');
   worker = await createWorkerApp();
@@ -241,6 +243,72 @@ test('anonim ziyaretçi: aynı sonuç, kayıtlı çıkış noktası okunmaz', as
   const r = await parse(null, TEXT);
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.query.origin, { districtId: S.districtKadikoy });
+});
+
+test('bütçe defteri (AI-03): her çağrı tek satır, kullanıcı kimliği yok; sınır dolunca ve fiyat yokken ai çağrılmaz; hesap silinince global sayaç kalır (DVT-19)', async () => {
+  const email = `ayristirma.butce.${run}@example.test`;
+  const user = await newClient('butce');
+  const [u] = await asOwner<{ id: string; ref: string }>('SELECT id, ai_actor_ref AS ref FROM identity.app_user WHERE email_normalized = $1', [email]);
+  if (!u) throw new Error('kullanıcı yok');
+  const rows = () =>
+    asOwner<{ status: string; actor_kind: string; purpose: string; cost: string; expected: string; reserved: string; error_code: string | null; settled: boolean; row: string }>(
+      `SELECT status, actor_kind, purpose, cost_micros::text AS cost, (coalesce(input_tokens, 0) + 5 * coalesce(output_tokens, 0))::text AS expected,
+              reserved_cost_micros::text AS reserved, error_code, settled_at IS NOT NULL AS settled, to_jsonb(l)::text AS row
+         FROM assistant.ai_call_ledger l WHERE actor_ref = $1 ORDER BY created_at, id`,
+      [u.ref],
+    );
+  const global = async () =>
+    (
+      await asOwner<{ cost: string }>(
+        `SELECT cost_micros::text AS cost FROM assistant.ai_budget_counter
+          WHERE day = assistant.ai_day(now()) AND actor_ref = '00000000-0000-0000-0000-000000000000'`,
+      )
+    )[0]?.cost;
+
+  const ok = await parse(user, TEXT);
+  assert.equal(ok.status, 200);
+  const [first, ...rest] = await rows();
+  assert.deepEqual(rest, []);
+  assert.equal(first?.status, 'ok');
+  assert.equal(first?.actor_kind, 'user');
+  assert.equal(first?.purpose, 'parse');
+  assert.equal(first?.reserved, '27000');
+  assert.ok(Number(first?.cost) > 0 && first?.cost === first?.expected, JSON.stringify(first));
+  assert.ok(first?.settled);
+  assert.ok(!first?.row.includes(u.id), 'defter satırında kullanıcı kimliği');
+  const [counter] = await asOwner<{ parse_calls: number; cost: string; reserved: string }>(
+    'SELECT parse_calls, cost_micros::text AS cost, reserved_micros::text AS reserved FROM assistant.ai_budget_counter WHERE day = assistant.ai_day(now()) AND actor_ref = $1',
+    [u.ref],
+  );
+  assert.deepEqual(counter, { parse_calls: 1, cost: first?.cost, reserved: '0' });
+
+  // Günlük ayrıştırma sınırı (30) doldu: 503 budget_exhausted, ai çağrılmaz, ret satırı maliyetsiz.
+  await asOwner('UPDATE assistant.ai_budget_counter SET parse_calls = 30 WHERE day = assistant.ai_day(now()) AND actor_ref = $1', [u.ref]);
+  const completed = aiOutput.split('"event": "ai.parse.completed"').length;
+  const full = await parse(user, TEXT);
+  assert.deepEqual([full.status, full.body.code, full.body.reason], [503, 'ai-unavailable', 'budget_exhausted']);
+  assert.equal(aiOutput.split('"event": "ai.parse.completed"').length, completed, 'bütçe doluyken ai çağrıldı');
+  const denied = (await rows()).at(-1);
+  assert.deepEqual([denied?.status, denied?.cost, denied?.reserved, denied?.error_code], ['budget_denied', '0', '0', 'budget_actor_calls']);
+
+  // Geçerli fiyat yok: çağrı başlamaz, defter satırı yazılmaz (ai.price.missing).
+  const [price] = await asOwner<{ id: string }>(
+    "UPDATE assistant.model_price SET valid_to = now() WHERE provider = 'scripted' AND model_id = 'scripted' AND valid_to IS NULL RETURNING id",
+  );
+  try {
+    const before = await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM assistant.ai_call_ledger');
+    const missing = await parse(null, TEXT);
+    assert.deepEqual([missing.status, missing.body.code, missing.body.reason], [503, 'ai-unavailable', 'unavailable']);
+    assert.deepEqual(await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM assistant.ai_call_ledger'), before);
+  } finally {
+    await asOwner('UPDATE assistant.model_price SET valid_to = NULL WHERE id = $1', [price?.id]);
+  }
+
+  // DVT-19: hesap silinince defter satırları kimseye bağlanamaz ama durur; global sayaç düşmez.
+  const spent = await global();
+  await asOwner('DELETE FROM identity.app_user WHERE id = $1', [u.id]);
+  assert.equal((await rows()).length, 2);
+  assert.equal(await global(), spent);
 });
 
 test('model reddi 503 (forma dön); maskeleme engeli 200 ve metinsiz sensitive_omitted; ai kapanınca 503', async () => {

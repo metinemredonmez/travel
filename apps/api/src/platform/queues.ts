@@ -80,6 +80,9 @@ export const QUEUES = {
   // İmzalı AI referans paketi (AI-S; 42 §2): gece etiket sözlüğü, ilçe ve bölge listesi, maskeleme sözlükleri. İçerik
   // değişmediyse dosya yeniden yazılmaz (sürüm içerikten). Yazma atomik (geçici dosya + yeniden adlandırma).
   'ai-reference': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
+  // AI defteri süpürmesi (AI-03; 42 §10): 5 dakikada bir, 2 dakikadan eski açık rezervasyonlar `unknown` olur ve
+  // rezervasyon tutarı maliyet sayılır (api çöktüyse ya da kapanış yazılamadıysa). İdempotent.
+  'ai-ledger-sweep': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 60_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -107,6 +110,7 @@ export interface JobData {
   'iys-sync': Record<string, never>;
   'analytics-retention': Record<string, never>;
   'ai-reference': Record<string, never>;
+  'ai-ledger-sweep': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -333,6 +337,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'iys-sync', queue: 'iys-sync', pattern: '*/15 * * * *' },
   { id: 'analytics-retention', queue: 'analytics-retention', pattern: '55 3 * * *' },
   { id: 'ai-reference', queue: 'ai-reference', pattern: '35 2 * * *' },
+  { id: 'ai-ledger-sweep', queue: 'ai-ledger-sweep', pattern: '*/5 * * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

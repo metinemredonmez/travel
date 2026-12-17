@@ -394,8 +394,12 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'iys-sync',
       'analytics-retention',
       'ai-reference',
+      'ai-ledger-sweep',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
+    // AI defteri süpürmesi 5 dakikada bir (AI-03).
+    const sweep = await (await queues.queue('ai-ledger-sweep')).getJobSchedulers(0, -1);
+    assert.deepEqual(sweep.map((s) => [s.key, s.pattern, s.tz]), [['ai-ledger-sweep', '*/5 * * * *', 'Europe/Istanbul']]);
     // AI referans paketi gece (AI-S).
     const reference = await (await queues.queue('ai-reference')).getJobSchedulers(0, -1);
     assert.deepEqual(reference.map((s) => [s.key, s.pattern, s.tz]), [['ai-reference', '35 2 * * *', 'Europe/Istanbul']]);

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Schemas } from '@travel/contract';
-import { AiServiceUnavailable, type AiServiceClient, type BudgetReservation } from '../../src/modules/assistant/ai-client.js';
+import { AiServiceUnavailable, type AiServiceClient, type AiUsage, type BudgetReservation } from '../../src/modules/assistant/ai-client.js';
 import {
   buildNarration,
   checkRendered,
@@ -18,7 +18,7 @@ import {
   TERMS,
   weatherClass,
 } from '../../src/modules/assistant/narration.js';
-import { BREAKER_KEY, NARRATE_MAX_COST_MICROS, type NarrationEventName, type NarrationStream, PlanNarrator } from '../../src/modules/assistant/narrator.js';
+import { BREAKER_KEY, type NarrationEventName, type NarrationStream, PlanNarrator } from '../../src/modules/assistant/narrator.js';
 import type { CatalogRadarReads } from '../../src/modules/catalog/index.js';
 import type { RadarNarrationSource } from '../../src/modules/radar/index.js';
 import type { Principal } from '../../src/platform/access.js';
@@ -26,6 +26,7 @@ import type { Db } from '../../src/platform/database.js';
 import { FeatureFlags } from '../../src/platform/feature-flags.js';
 import type { KvCache } from '../../src/platform/kv-cache.js';
 import { ProblemException, Problems } from '../../src/platform/problem.js';
+import { fakeBudget, RSV } from '../support/fake-budget.js';
 
 type Plan = Schemas['PlanSuggestion'];
 const money = (min: number, max: number) => ({ minKurus: min, maxKurus: max, currency: 'TRY' as const });
@@ -300,6 +301,7 @@ const ON = [
   { key: 'ai.narration.enabled', enabled: true },
 ];
 const META = { promptVersion: 'narrate-1.abc', snapshotVersion: '0123456789abcdef', model: 'scripted', usage: {} };
+const USAGE = { inputTokens: 800, outputTokens: 90, cacheReadTokens: 0, cacheWriteTokens: 0, llmCalls: 1 };
 const GOOD = ['{{P:name}}, göl kenarında sakin bir bungalov.', 'Yol {{F:driveMinutes}} sürüyor ve {{W:strong_wind}}.'];
 
 type AiReply = unknown;
@@ -334,8 +336,18 @@ class Stream implements NarrationStream {
   }
 }
 
-function narrator(o: { reply?: AiReply; configured?: boolean; flags?: FeatureFlags; plans?: RadarNarrationSource; kv?: FakeKv } = {}) {
+function narrator(
+  o: {
+    reply?: AiReply;
+    configured?: boolean;
+    flags?: FeatureFlags;
+    plans?: RadarNarrationSource;
+    kv?: FakeKv;
+    budget?: 'reserved' | 'denied' | 'price_missing' | 'unavailable';
+  } = {},
+) {
   const calls: { facts: unknown; reservation: BudgetReservation }[] = [];
+  const ledger = { reserves: [] as string[], settles: [] as { status: string; usage?: AiUsage; code?: string }[] };
   const ai = {
     configured: o.configured ?? true,
     narrate: (facts: unknown, reservation: BudgetReservation, signal?: AbortSignal) => {
@@ -357,8 +369,8 @@ function narrator(o: { reply?: AiReply; configured?: boolean; flags?: FeatureFla
     } as unknown as RadarNarrationSource);
   const kv = o.kv ?? new FakeKv();
   const catalog = { tagLabels: () => Promise.resolve(LABELS) } as unknown as CatalogRadarReads;
-  const n = new PlanNarrator(o.flags ?? flagsFrom(ON), plans, ai, kv as unknown as KvCache, catalog);
-  return { n, calls, kv, planReads };
+  const n = new PlanNarrator(o.flags ?? flagsFrom(ON), plans, ai, kv as unknown as KvCache, catalog, fakeBudget(o.budget ?? 'reserved', ledger));
+  return { n, calls, kv, planReads, ledger };
 }
 
 const anon = { kind: 'anonymous' } as Principal;
@@ -409,7 +421,9 @@ test('doğrulanmış cümleler sentence olayıyla gider; ikinci istek önbellekt
   assert.equal(done.sentenceCount, 2);
   assert.ok(s.ended);
   assert.equal(h.calls.length, 1);
-  assert.equal(h.calls[0]!.reservation.maxCostMicros, NARRATE_MAX_COST_MICROS);
+  assert.equal(h.calls[0]!.reservation.maxCostMicros, RSV.maxCostMicros);
+  assert.deepEqual(h.ledger.reserves, ['narrate']);
+  assert.deepEqual(h.ledger.settles, [{ status: 'ok' }]);
   assert.ok(!/\d/.test(JSON.stringify(h.calls[0]!.facts)));
   assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:lock:')));
 
@@ -417,20 +431,25 @@ test('doğrulanmış cümleler sentence olayıyla gider; ikinci istek önbellekt
   await h.n.narrate(user, ids, again);
   assert.deepEqual(again.names(), ['sentence', 'sentence', 'done']);
   assert.equal(h.calls.length, 1);
+  // Önbellekten gelen anlatımda rezervasyon da kapanış da yok.
+  assert.deepEqual(h.ledger.reserves, ['narrate']);
+  assert.equal(h.ledger.settles.length, 1);
 });
 
 test('ret, uyumsuz sayı, süre, model reddi ve bozuk yanıt şablona düşer; hiçbir cümle gönderilmez', async () => {
-  const cases: [AiReply, string][] = [
-    [{ status: 'rejected', rejection: { layer: 'V4', reasons: ['NUMERIC_IN_TEXT'], sentenceIndex: 0 }, ...META }, 'validation_failed'],
-    [{ status: 'ok', sentences: [GOOD[0], 'Yol 2 sa sürüyor ve {{W:strong_wind}}.'], ...META }, 'validation_failed'],
-    [{ status: 'ok', sentences: ['{{F:unknown}} var.'], ...META }, 'validation_failed'],
-    [{ status: 'ok', sentences: ['Garantili bir yer {{W:strong_wind}}.'], ...META }, 'validation_failed'],
-    [new AiServiceUnavailable('timeout'), 'ai_timeout'],
-    [new AiServiceUnavailable('unavailable', 502, 'refusal'), 'content_filter'],
-    [new AiServiceUnavailable('unavailable', 502, 'schema'), 'ai_error'],
-    [{ status: 'ok', sentences: GOOD }, 'ai_error'],
+  const cases: [AiReply, string, string][] = [
+    [{ status: 'rejected', rejection: { layer: 'V4', reasons: ['NUMERIC_IN_TEXT'], sentenceIndex: 0 }, ...META }, 'validation_failed', 'rejected_output'],
+    [{ status: 'ok', sentences: [GOOD[0], 'Yol 2 sa sürüyor ve {{W:strong_wind}}.'], ...META }, 'validation_failed', 'rejected_output'],
+    [{ status: 'ok', sentences: ['{{F:unknown}} var.'], ...META }, 'validation_failed', 'rejected_output'],
+    [{ status: 'ok', sentences: ['Garantili bir yer {{W:strong_wind}}.'], ...META }, 'validation_failed', 'rejected_output'],
+    [new AiServiceUnavailable('timeout'), 'ai_timeout', 'timeout'],
+    [new AiServiceUnavailable('unavailable', 502, 'refusal'), 'content_filter', 'unknown'],
+    [new AiServiceUnavailable('unavailable', 502, 'schema', USAGE), 'ai_error', 'error'],
+    [new AiServiceUnavailable('unavailable', undefined, undefined, undefined, true), 'ai_error', 'released'],
+    [{ status: 'ok', sentences: GOOD }, 'ai_error', 'unknown'],
+    [{ status: 'ok', sentences: GOOD, ...META, model: 'baska-model' }, 'ai_error', 'error'],
   ];
-  for (const [reply, reason] of cases) {
+  for (const [reply, reason, settled] of cases) {
     const h = narrator({ reply });
     const s = new Stream();
     await h.n.narrate(anon, ids, s);
@@ -441,6 +460,19 @@ test('ret, uyumsuz sayı, süre, model reddi ve bozuk yanıt şablona düşer; h
     assert.equal((s.events[1]!.data as { status: string }).status, 'fallback');
     // Reddedilen anlatım önbelleğe yazılmaz.
     assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:c:')));
+    assert.deepEqual(h.ledger.settles.map((x) => x.status), [settled], reason);
+  }
+});
+
+test('bütçe (AI-03): fiyat yok ya da bütçe dolu ise akış açılmaz, ai çağrılmaz, kilit kalmaz', async () => {
+  for (const [budget, reason] of [['price_missing', 'unavailable'], ['unavailable', 'unavailable'], ['denied', 'budget_exhausted']] as const) {
+    const h = narrator({ budget });
+    const s = new Stream();
+    assert.deepEqual(await problemOf(h.n.narrate(user, ids, s)), [503, 'ai-unavailable', reason]);
+    assert.equal(s.opened, false);
+    assert.equal(h.calls.length, 0);
+    assert.deepEqual(h.ledger.settles, []);
+    assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:lock:')));
   }
 });
 
@@ -470,6 +502,8 @@ test('istemci kapanınca olay yazılmaz; oturum biterse error session_revoked', 
   await h.n.narrate(user, ids, s);
   assert.deepEqual(s.events, []);
   assert.ok(s.ended);
+  // İstemci kapanınca istek iptal edilir; model çalışmış olabilir: tutar maliyet sayılır.
+  assert.deepEqual(h.ledger.settles, [{ status: 'unknown', code: 'aborted' }]);
 
   const revoked = new Stream(undefined, false);
   await narrator().n.narrate(user, ids, revoked);

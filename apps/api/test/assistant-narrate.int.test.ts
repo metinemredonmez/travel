@@ -31,7 +31,7 @@ import type { Db } from '../src/platform/database.js';
 import { FeatureFlags } from '../src/platform/feature-flags.js';
 import { canonicalJson } from '../src/platform/idempotency.js';
 import { DATABASE } from '../src/platform/tokens.js';
-import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { asOwner, ensureScriptedPrice, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -174,6 +174,7 @@ before(async () => {
   if (!existsSync(PYTHON)) throw new Error('apps/ai/.venv yok: `cd apps/ai && uv sync --frozen` çalıştırın');
   await migrateTestDb();
   await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
+  await ensureScriptedPrice();
   const url = process.env.VALKEY_URL_TEST;
   if (!url) throw new Error('VALKEY_URL_TEST gerekli');
   valkey = new Redis(url);
@@ -190,6 +191,7 @@ before(async () => {
     AI_REFERENCE_SIGNING_KEY: pem(referenceKey, 'private'),
     AI_SERVICE_URL: aiBase,
     AI_SVC_JWT_PRIVATE_KEY: pem(apiKey, 'private'),
+    AI_MODEL_ID: 'scripted',
   });
   const { createWorkerApp } = await import('../src/worker-app.js');
   worker = await createWorkerApp();

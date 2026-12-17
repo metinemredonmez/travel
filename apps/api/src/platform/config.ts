@@ -55,6 +55,11 @@ export interface ApiConfig {
 export interface AiServiceConfig {
   baseUrl: string;
   signingKey: KeyObject;
+  /**
+   * ai'ın kullandığı modelin kimliği (`AI_MODEL_ID`; AI-03). Bütçe defteri fiyatı bununla bulur ve ai yanıtındaki
+   * `model` bununla karşılaştırılır. Verilmezse geçerli fiyat bulunamaz ve ücretli çağrı başlamaz.
+   */
+  modelId: string | null;
 }
 
 /** İmzalı AI referans paketi (AI-S; 42 §2). Nesne deposu seçilene kadar yalnız local/ci'de dizine yazılır. */
@@ -454,7 +459,9 @@ function aiService(env: NodeJS.ProcessEnv, profile: AppProfile): AiServiceConfig
     throw new Error('AI_SERVICE_URL https olmalı (NET-01)');
   }
   distinctFrom(key, 'AI_SVC_JWT_PRIVATE_KEY', env, ['AI_REFERENCE_SIGNING_KEY', 'MOBILE_JWT_PRIVATE_KEY', 'OIDC_APPLE_PRIVATE_KEY']);
-  return { baseUrl, signingKey: ed25519Key(key, 'AI_SVC_JWT_PRIVATE_KEY', 'private') };
+  const modelId = env.AI_MODEL_ID ?? '';
+  if (modelId !== '' && !/^[A-Za-z0-9._-]{1,60}$/.test(modelId)) throw new Error('Geçersiz AI_MODEL_ID');
+  return { baseUrl, signingKey: ed25519Key(key, 'AI_SVC_JWT_PRIVATE_KEY', 'private'), modelId: modelId === '' ? null : modelId };
 }
 
 function aiReference(env: NodeJS.ProcessEnv, profile: AppProfile): AiReferenceConfig {

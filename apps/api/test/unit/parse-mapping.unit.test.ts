@@ -303,8 +303,10 @@ test('yanıt zarfı: biçime tam uyan kabul, sınır dışı ve fazlalık redded
     promptVersion: 'parse-1.abcdef012345',
     snapshotVersion: '0123456789abcdef',
     tagVocabularyVersion: 1,
+    model: 'scripted',
+    usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, llmCalls: 1 },
   };
-  assert.ok(readParseEnvelope(ok));
+  assert.deepEqual(readParseEnvelope(ok)?.usage, ok.usage);
   const bad = (mut: (r: Record<string, unknown>) => void) => {
     const copy = structuredClone(ok);
     mut(copy.result);
@@ -316,4 +318,9 @@ test('yanıt zarfı: biçime tam uyan kabul, sınır dışı ve fazlalık redded
   assert.equal(bad((r) => ((r.timeWindow as Record<string, unknown>).startDate = '26.12.2026')), null);
   assert.equal(readParseEnvelope({ ...ok, status: 'blocked' }), null);
   assert.equal(readParseEnvelope({ ...ok, tagVocabularyVersion: '1' }), null);
+  // AI-03: model zorunlu ve biçimli; bozuk kullanım yok sayılır (defter rezervasyon tutarını sayar).
+  assert.equal(readParseEnvelope({ ...ok, model: undefined }), null);
+  assert.equal(readParseEnvelope({ ...ok, model: 'a b' }), null);
+  assert.equal(readParseEnvelope({ ...ok, usage: { ...ok.usage, inputTokens: -1 } })?.usage, undefined);
+  assert.equal(readParseEnvelope({ ...ok, usage: { ...ok.usage, llmCalls: 1.5 } })?.usage, undefined);
 });

@@ -31,6 +31,18 @@ export async function asOwner<T extends pg.QueryResultRow>(sql: string, params: 
   }
 }
 
+/**
+ * Senaryolu model için geçerli fiyat satırı (AI-03). Fiyatlar kurgusaldır; yalnız defter hesabını sınamak için.
+ * Girdi 1, çıktı 5 birim / milyon token: anlatım rezervasyonu 4.000, ayrıştırma 27.000 mikro. Tekrar çağrılabilir.
+ */
+export async function ensureScriptedPrice(): Promise<void> {
+  await asOwner(
+    `INSERT INTO assistant.model_price (provider, model_id, input_micros_per_mtok, output_micros_per_mtok, source_url, verified_at, valid_from)
+     SELECT 'scripted', 'scripted', 1000000, 5000000, 'https://example.test/pricing', now(), now() - interval '1 day'
+      WHERE NOT EXISTS (SELECT 1 FROM assistant.model_price WHERE provider = 'scripted' AND model_id = 'scripted' AND valid_to IS NULL)`,
+  );
+}
+
 /** Bugünün (Europe/Istanbul) analitik sayacı; boyut verilmezse olayın bütün boyutlarının toplamı (PLT-01). */
 export async function analyticsCount(event: string, dimension?: string): Promise<number> {
   const rows = await asOwner<{ n: string }>(

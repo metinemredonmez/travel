@@ -7,6 +7,7 @@
 // - `template`: AI kapalı, ret, hata ve bütçe durumunda gösterilen şablon metin; aynı biçimlendiricilerle kurulur
 //   ve aynı denetimden geçer.
 // Sözcük listeleri ai'daki `terms.json` ile eşittir (birim testi denetler).
+import { type AiUsage, readUsage } from './ai-client.js';
 import type { Schemas } from '@travel/contract';
 import { formatDuration } from './parse-mapping.js';
 
@@ -316,9 +317,10 @@ export function templateSpans(n: Narration): RenderedSentence {
 
 // --- ai yanıt zarfı -----------------------------------------------------------------------------------------
 
-export type NarrateEnvelope =
+export type NarrateEnvelope = (
   | { status: 'ok'; sentences: string[]; promptVersion: string; model: string }
-  | { status: 'rejected'; layer: string; reasons: string[]; sentenceIndex: number | null; promptVersion: string; model: string };
+  | { status: 'rejected'; layer: string; reasons: string[]; sentenceIndex: number | null; promptVersion: string; model: string }
+) & { usage?: AiUsage };
 
 const V_REASONS = new Set([
   'LENGTH',
@@ -334,6 +336,11 @@ const V_REASONS = new Set([
 const META = ['promptVersion', 'snapshotVersion', 'model', 'usage'];
 
 /** ai `/internal/v1/narrate` yanıtını bütünüyle doğrular; biçim tutmazsa null (anlatım şablona döner). */
+const usageOf = (b: Record<string, unknown>): { usage?: AiUsage } => {
+  const usage = readUsage(b.usage);
+  return usage ? { usage } : {};
+};
+
 export function readNarrateEnvelope(body: unknown): NarrateEnvelope | null {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
@@ -353,7 +360,7 @@ export function readNarrateEnvelope(body: unknown): NarrateEnvelope | null {
     const s = b.sentences;
     if (!Array.isArray(s) || s.length < 1 || s.length > 3) return null;
     if (!s.every((x) => typeof x === 'string' && x.length >= 1 && x.length <= 300)) return null;
-    return { status: 'ok', sentences: s as string[], promptVersion: b.promptVersion as string, model: b.model as string };
+    return { status: 'ok', sentences: s as string[], promptVersion: b.promptVersion as string, model: b.model as string, ...usageOf(b) };
   }
   if (b.status === 'rejected') {
     if (keys !== [...META, 'status', 'rejection'].sort().join(',')) return null;
@@ -370,6 +377,7 @@ export function readNarrateEnvelope(body: unknown): NarrateEnvelope | null {
       sentenceIndex: r.sentenceIndex as number | null,
       promptVersion: b.promptVersion as string,
       model: b.model as string,
+      ...usageOf(b),
     };
   }
   return null;

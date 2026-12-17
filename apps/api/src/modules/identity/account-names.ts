@@ -18,4 +18,15 @@ export class AccountNames {
     if (!row || row.status === 'suspended') return null;
     return row.display_name;
   }
+
+  /** AI defter kimliği (AI-03): yalnız etkin ya da silme bekleyen hesapta; askıdaki ya da olmayan hesapta null. */
+  async aiActorRef(userId: string): Promise<string | null> {
+    const row = await this.db
+      .selectFrom('identity.app_user')
+      .select(['ai_actor_ref', 'status'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!row || row.status === 'suspended') return null;
+    return row.ai_actor_ref;
+  }
 }
