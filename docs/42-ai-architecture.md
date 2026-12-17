@@ -1618,7 +1618,7 @@ api: POST /v1/assistant/parse
 
 | Durum | Algılama | Kullanıcı ne görür | Sistem ne yapar |
 | --- | --- | --- | --- |
-| `ai.enabled = false` | Bayrak | Yorumla kutusu yok; form | — |
+| `ai.enabled = false` | Bayrak | Yorumla kutusu yok; form | — (AI-0, 17.12.2026: 503 `ai-unavailable` `reason: disabled`; bayrak okunamazsa da kapalı) |
 | `ai.narration.enabled = false` | Bayrak | Şablon metin | — |
 | Devre kesici açık | Hata ya da red oranı | Form ya da şablon | `ai.circuit.opened`; 10 dk sonra yarı açık |
 | `ai` servisi kapalı | Bağlantı hatası | Form ya da şablon | `ai.parse.failed reason=unavailable` |

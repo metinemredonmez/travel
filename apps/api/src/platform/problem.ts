@@ -107,6 +107,18 @@ export const Problems = {
     headers,
     extensions: { limitClass },
   }),
+  /**
+   * AI kullanılamıyor (AI-03 AC1–AC2, ARC-05; 43-api §5, §8): istemci hata ekranı göstermez, forma ya da şablon
+   * metne döner. `reason`: `disabled` (bayrak kapalı), `budget_exhausted` (AI-03 bütçesi), `timeout` (4 sn),
+   * `unavailable` (AI servisi yok ya da yanıt vermiyor). Dakikalık istek sınırı ayrıdır (429 `rate-limited`).
+   */
+  aiUnavailable: (reason: 'disabled' | 'budget_exhausted' | 'timeout' | 'unavailable', detail: string): ProblemInit => ({
+    status: 503,
+    code: 'ai-unavailable',
+    title: 'Asistan şu an kullanılamıyor',
+    detail,
+    extensions: { reason },
+  }),
   serviceUnavailable: (retryAfterSeconds: number): ProblemInit => ({
     status: 503,
     code: 'service-unavailable',

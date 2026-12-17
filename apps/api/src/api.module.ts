@@ -1,5 +1,6 @@
 // api süreci bileşimi: yalnız /v1, /r, /og denetleyicileri. backoffice ve /admin/v1 burada yüklenmez (40 §4.2).
 import { Global, Module } from '@nestjs/common';
+import { AssistantPublicModule } from './modules/assistant/index.js';
 import { CatalogPublicModule } from './modules/catalog/index.js';
 import { GeoOrigins, GeoPublicModule } from './modules/geo/index.js';
 import { IdentityPublicModule, SAVED_ORIGIN_GEO, type SavedOriginGeo, SavedOrigins } from './modules/identity/index.js';
@@ -43,6 +44,7 @@ class PortBindingsModule {}
     RadarPublicModule,
     TripsPublicModule,
     LedgerPublicModule,
+    AssistantPublicModule,
   ],
 })
 export class ApiModule {}

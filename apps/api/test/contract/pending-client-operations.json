@@ -1,7 +1,5 @@
 [
   "DELETE /v1/trips/{tripId}",
   "PATCH /v1/me",
-  "POST /v1/assistant/narrate",
-  "POST /v1/assistant/parse",
   "POST /v1/waitlist"
 ]

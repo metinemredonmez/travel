@@ -14,6 +14,7 @@ import { RankingVersions } from './ranking-versions.js';
 import { RelaxationAdvisor } from './relaxations.js';
 import { RadarSearchesController } from './searches.controller.js';
 import { RadarSearches } from './searches.js';
+import { RadarNarrationSource } from './narration-source.js';
 import { RadarTripSources } from './trip-source.js';
 
 /**
@@ -22,7 +23,7 @@ import { RadarTripSources } from './trip-source.js';
  * Kayıtlı çıkış noktası portunu (RADAR_SAVED_ORIGINS) süreç bileşimi bağlar. Plan üretim hattı RADAR_ENGINE
  * arkasındadır (RAD-B: katalog motoru); gevşetme önerileri (RAD-09) aynı motorun sayım yolunu kullanır. trips
  * modülüne yalnız RadarTripSources (GRP-01 AC1), GroupRadarSearches (GRP-05), RadarPollCards (GRP-07) ve RadarCostQuotes
- * (GRP-09) açılır. Plan paylaşımı (PLC-06) kaynağı RadarSearches'ten, plan ayrıntısının yetki kuralıyla okur.
+ * (GRP-09), assistant modülüne RadarNarrationSource (AI-02) açılır. Plan paylaşımı (PLC-06) kaynağı RadarSearches'ten, plan ayrıntısının yetki kuralıyla okur.
  */
 @Module({
   imports: [GeoPublicModule, CatalogPublicModule, WeatherPublicModule],
@@ -38,8 +39,9 @@ import { RadarTripSources } from './trip-source.js';
     RadarPollCards,
     RadarCostQuotes,
     PlanShares,
+    RadarNarrationSource,
   ],
-  // Grup planı oluşturma (GRP-01) Radar planını yalnız bu arayüzden okur.
-  exports: [RadarTripSources, GroupRadarSearches, RadarPollCards, RadarCostQuotes],
+  // Grup planı oluşturma (GRP-01) Radar planını yalnız bu arayüzden okur; assistant anlatım kaynağını (AI-02).
+  exports: [RadarTripSources, GroupRadarSearches, RadarPollCards, RadarCostQuotes, RadarNarrationSource],
 })
 export class RadarPublicModule {}

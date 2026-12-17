@@ -14,6 +14,9 @@ export const SAFE_DEFAULTS = {
   'trips.guest_upgrade_bypasses_invite': false,
   // LED-04: IBAN paylaşımı S-04 hukuk görüşü kapanana kadar kapalı. Okunamazsa kapalı.
   'ledger.payout_info.enabled': false,
+  // AI-0 (AI-03 AC1, EXC-01): AI ana anahtarı ve plan anlatımı. Okunamazsa kapalı: istemci forma ve şablona döner.
+  'ai.enabled': false,
+  'ai.narration.enabled': false,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

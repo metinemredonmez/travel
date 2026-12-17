@@ -1848,6 +1848,9 @@ test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız oku
   }
 
   assert.deepEqual(await query(apiUrl, 'SELECT key, enabled, version FROM platform.feature_flag ORDER BY key'), [
+    // AI-0: AI, KVKK aktarım kararı (S-03) ve AI servisi hazır olana kadar kapalı (AI-03 AC1).
+    { key: 'ai.enabled', enabled: false, version: 1 },
+    { key: 'ai.narration.enabled', enabled: false, version: 1 },
     // LED-04: IBAN paylaşımı S-04 hukuk görüşüne kadar kapalı.
     { key: 'ledger.payout_info.enabled', enabled: false, version: 1 },
     { key: 'radar.anonymous.enabled', enabled: true, version: 1 },

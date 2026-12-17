@@ -758,7 +758,7 @@ sequenceDiagram
 | `rate-limited` | 429 | Hız sınırı | `Retry-After` kadar bekle |
 | `captcha-required` | 429 | Risk eşiği aşıldı; CAPTCHA gerekli (AUT-05) | CAPTCHA göster, token ile tekrar |
 | `internal-error` | 500 | Beklenmeyen hata; ayrıntı sızdırılmaz (EXC-01) | Genel mesaj + `requestId` |
-| `ai-unavailable` | 503 | AI kapalı, bütçe dolu ya da zaman aşımı; isteğe bağlı `reason` | Sessizce forma / şablona dön |
+| `ai-unavailable` | 503 | AI kapalı, bütçe dolu, zaman aşımı ya da AI servisi yok; `reason` ∈ `disabled`, `budget_exhausted`, `timeout`, `unavailable` (AI-0) | Sessizce forma / şablona dön |
 | `service-unavailable` | 503 | Bağımlı servis geçici olarak yok | `Retry-After` ile tekrar |
 
 Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403), `self-role-change-forbidden` (403), `last-admin` (409), `publish-preconditions-failed` (422).
@@ -1660,6 +1660,23 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - İYS: doğrudan entegrasyon mu, entegratör mü? Ücret ve sözleşme şartları doğrulanamadı. Marka kaydını kim yapacak? **[HUKUK-UZMAN]**
 - Hesabı silinen kullanıcının son pazarlama durumu "onay" ise İYS'ye ret gönderilmeli mi? Adres silindiği için şimdilik gönderilmiyor (`not_applicable`). Silmeden önce ret gönderimi eklenebilir. **[HUKUK-UZMAN]**
 - Aydınlatmanın yalnız "gösterildi" ve "okundu" olarak kaydı yeterli mi? **[HUKUK-UZMAN]**
+
+**Uygulama notu (17.12.2026, AI-0; AI kapalı yolu):** `parseAssistantQuery` (`POST /v1/assistant/parse`) ve `narratePlan` (`POST /v1/assistant/narrate`) uçları açıldı. Kod: `apps/api/src/modules/assistant/` (`Assistant`, `AssistantController`); anlatımın plan kaynağı radar'ın `RadarNarrationSource` arayüzü. Bayraklar migration 0046'da. Güvenlik kontrolleri: AI-03 (P0; ücretli çağrı yok), ARC-05 ve EXC-01 (P0; bayrak okunamazsa AI kapalı, istemci forma döner), RES-01 (P0; `ai`/`ai-anon` sınırı AI kapalıyken de sayılır), INP-01 (gövde şeması), AZ-04 (anlatımda başkasının araması 404), LOG-02 (kullanıcı metni okunmaz, saklanmaz, loglanmaz). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; bu dilim için yeni kıyas gerekmedi.
+
+- **Doğrulanmış (testle, yerel):** `apps/api/test/assistant.int.test.ts` ve `test/unit/assistant.unit.test.ts`.
+  - Varsayılanda iki bayrak kapalı; kullanıcı ve anonim ayrıştırma ile anlatım 503 `ai-unavailable`, `reason: disabled`. Yanıt `application/problem+json`, `Cache-Control: no-store`, spec'teki `Problem` şemasına uyar.
+  - Kapılar AI kapalıyken de önce çalışır: 501 karakter ya da bilinmeyen alan 422, CSRF'siz 403, anonim dördüncü istek 429 (`ai-anon`).
+  - Radar formu AI kapalıyken çalışır (AI-03 AC1); `vibe.freeText` yok sayılır.
+  - Bayrak açık ama AI servisi yok: ayrıştırma 503 `reason: unavailable`. Anlatım iki bayrağı da ister; açıkken önce plan, plan ayrıntısının yetki kuralıyla okunur (başkasının araması ve olmayan plan 404), sonra 503 `unavailable`.
+  - Bayrak tablosu okunamazsa (veritabanı hatası) AI kapalı sayılır ve plan okunmaz.
+- **Kararlar:**
+  - `ai.enabled` ana anahtardır; anlatım için `ai.narration.enabled` da açık olmalı. İkisi de kapalı başlar: KVKK aktarım kararı (PRD S-03) ve AI servisi (AI-S) hazır olana kadar (42 §8 seçenek E) **[HUKUK-UZMAN]**.
+  - `Problem` şemasına `reason` uzantısı eklendi (yalnız 503 `ai-unavailable`): `disabled`, `budget_exhausted`, `timeout`, `unavailable`. Spec örneği bu alanı zaten kullanıyordu ama şemada yoktu.
+  - Anlatımda bayrak denetimi plan okumasından önce: AI kapalıyken veritabanına gidilmez. Bayrak açıkken yetki denetimi AI çağrısından önce.
+  - AI kapalıyken anlatım ucu şablon metni taşımaz (akış başlamadan JSON problem; §8). İstemci plan kartını ve "Neden bu plan" gerekçelerini gösterir. Sunucu şablon metni (42 §6) AI-02'de `fallback` olayıyla birlikte gelir.
+- **Varsayım:** Anonim anlatımda yetki, plan ayrıntısıyla aynı (PLC-05: arama kimliğini bilen anonim okur). §8'deki "anonim: yalnız kendi aramasında" kuralı anonim oturum kimliği gelince sıkılaştırılmalı.
+- **Öneri:** AI-S'te AI servisi istemcisi `Assistant`'a bir port arkasında bağlansın; bütçe rezervasyonu (AI-03) her ücretli çağrıdan önce aynı sınıfta yapılsın.
+- **Açık soru:** Bayrak açma yetkisi ve dört göz kuralı admin diliminde (ADM-09); o zamana kadar bayrak yalnız migrator ile değişir. Yeterli mi?
 
 **Uygulama notu (17.12.2026, PLT-01; A kapsamı: sunucu sayaçları ve basit pano):** Rızaya bağlı ürün analitiği uygulandı. Yeni uç yok; olaylar mevcut uçların başarılı yanıtından sonra yazılır (`putConsents` ve `deleteMe` açıklamalarına silme davranışı eklendi). Kod: `apps/api/src/platform/analytics.ts` (`Analytics.track`, takma kimlik, yanıt sonrası yazım, `idle` ile kapanışta boşaltma), `platform/analytics-report.ts` ve `cli/analytics-report.ts` (North Star ve huni, operatör komutu), `platform/worker/analytics-retention.ts` (`analytics-retention`, günlük 03:55). Olayları işaretleyen uçlar: `createRadarSearch`, `getRadarPlan`, `createTrip`, `transitionTrip` (yeniden açma, arşiv), `createInvite`, `previewInvite`, `joinInvite`, `putMyRsvp`, `putMyVotes`, `lockDecision`, `createItineraryItem`, `createExpense`, `updateExpense`, `createTransfer`, `remarkTransferSent`, `confirmTransfer`, `disputeTransfer`, `claimGuestMembership`, `getCostEstimate`, `followOutboundLink`, `createPlaceReport`. Veritabanı: migration `0045_analytics.sql` ([41-data-model.md](41-data-model.md) `analytics_counter`, `analytics_event`, §12.4 notu). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: DAT-04 (P0; uygulama rolleri analitik tablolarını okuyamaz ve doğrudan yazamaz, yalnız üç SECURITY DEFINER fonksiyon; North Star görünümü yalnız sahip), DAT-01 (minimizasyon: kapalı sözlük, tek sabit kümeli boyut, kimlik yerine takma kimlik), DAT-05 (rıza geri alma ve hesap silme talebinde silme; saklama işi), LOG-02 (olay ve hata logunda kimlik, boyut ve takma kimlik yok), BUS-01 (tekrar oynatılan idempotent yanıt ve aynı istekte ikinci işaret sayılmaz).
 

@@ -10103,7 +10103,7 @@ components:
                 code: service-unavailable
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
     AiUnavailable:
-      description: "AI kullanılamıyor: `ai.enabled` kapalı, kullanıcı/misafir/global AI bütçesi dolu ya da AI servisi 4 sn içinde yanıt vermedi. İstemci hata ekranı göstermez, sessizce forma (anlatımda şablon metne) döner (AI-03 AC1–AC2, ARC-05; 40-architecture.md §6.5). Dakikalık istek sınırı aşımı ise 429 `rate-limited`dir."
+      description: "AI kullanılamıyor (`reason` uzantısı): `ai.enabled` kapalı (anlatımda `ai.narration.enabled` da), kullanıcı/misafir/global AI bütçesi dolu, AI servisi yok ya da 4 sn içinde yanıt vermedi. İstemci hata ekranı göstermez, sessizce forma (anlatımda şablon metne) döner (AI-03 AC1–AC2, ARC-05; 40-architecture.md §6.5). Dakikalık istek sınırı aşımı ise 429 `rate-limited`dir."
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"
@@ -10234,6 +10234,10 @@ components:
           type: string
           pattern: "^[a-z0-9-]+$"
           description: "Uzantı, yalnız 429'da: aşılan hız sınıfı (`x-rate-limit-class`; 43-api §7)."
+        reason:
+          type: string
+          enum: [disabled, budget_exhausted, timeout, unavailable]
+          description: "Uzantı, yalnız 503 `ai-unavailable`'da: `disabled` (`ai.enabled` ya da anlatımda `ai.narration.enabled` kapalı), `budget_exhausted` (AI-03 bütçesi), `timeout` (AI servisi 4 sn içinde yanıt vermedi), `unavailable` (AI servisi yok ya da hata verdi). İstemci dört durumda da forma ya da şablon metne döner (AI-0)."
     ValidationError:
       type: object
       required: [pointer, code, detail]
