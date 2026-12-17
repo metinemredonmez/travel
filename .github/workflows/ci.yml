@@ -84,7 +84,7 @@ jobs:
           PGPORT=$(pg_lsclusters -h | awk '$1=="18" && $2=="main" {print $3}')
           echo "PGPORT=$PGPORT" >> "$GITHUB_ENV"
           sudo -u postgres env PGPORT="$PGPORT" POSTGRES_USER=postgres \
-            MIGRATOR_PASSWORD=ci-migrator APP_API_PASSWORD=ci-app-api APP_WORKER_PASSWORD=ci-app-worker \
+            MIGRATOR_PASSWORD=ci-migrator APP_API_PASSWORD=ci-app-api APP_WORKER_PASSWORD=ci-app-worker BACKUP_AGENT_PASSWORD=ci-backup \
             bash infra/local/postgres/init/01-roles-and-extensions.sh
 
       # Hız sınırı sayaçları için Redis protokolü uyumlu sunucu (konteynersiz, Ubuntu deposundan).
@@ -100,6 +100,9 @@ jobs:
           DATABASE_URL_API_TEST: postgres://app_api:ci-app-api@127.0.0.1:${{ env.PGPORT }}/travel_test
           DATABASE_URL_WORKER_TEST: postgres://app_worker:ci-app-worker@127.0.0.1:${{ env.PGPORT }}/travel_test
           VALKEY_URL_TEST: redis://127.0.0.1:6379/1
+          DATABASE_URL_BACKUP_TEST: postgres://backup_agent:ci-backup@127.0.0.1:${{ env.PGPORT }}/travel_test
+          # Yedek testi (P-10): istemci araçları sunucuyla aynı ana sürüm; hedef `travel_restore` init betiğinde kurulur.
+          PG_BIN: /usr/lib/postgresql/18/bin
         run: pnpm test:int
 
       - name: Web derlemesi

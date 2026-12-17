@@ -58,8 +58,12 @@ up() {
 # Uygulama rollerini var olan kümede de güncel tutar (idempotent). Parolalar komut satırına yazılmaz:
 # `-e AD` değeri bu kabuğun ortamından devralır.
 roles() {
-  container exec -i -e POSTGRES_USER=postgres -e APP_API_PASSWORD -e APP_WORKER_PASSWORD "$PG_NAME" \
+  # Yedek rolü isteğe bağlı: parola .env'de varsa geçer (macOS bash 3.2'de boş dizi `set -u` ile güvenli açılır).
+  local backup=()
+  [[ -n "${BACKUP_AGENT_PASSWORD:-}" ]] && backup=(-e BACKUP_AGENT_PASSWORD)
+  container exec -i -e POSTGRES_USER=postgres -e APP_API_PASSWORD -e APP_WORKER_PASSWORD ${backup[@]+"${backup[@]}"} "$PG_NAME" \
     bash -s < "$ROOT/infra/local/postgres/app-roles.sh" >/dev/null
+  container exec -i -e POSTGRES_USER=postgres "$PG_NAME" bash -s < "$ROOT/infra/local/postgres/restore-db.sh" >/dev/null
 }
 
 down() {

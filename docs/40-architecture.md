@@ -1860,7 +1860,7 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 | `app_admin` | `api-admin` | `catalog` tam DML; `identity.admin_user`; destek için **maskeli görünümler** (`support_*`); maskesiz görünüm yalnız gerekçe + denetim kaydı yazan fonksiyon üzerinden | `ledger.payout_info` şifreli alanları; DDL |
 | `app_worker` | `worker` | İşlerin gerektirdiği DML (bildirim, medya, saklama silmeleri); `ledger.payout_info` için yalnız DELETE (hesap silme) | IBAN okuma; DDL |
 | `readonly_analytics` | İç panolar | Yalnız toplu, kişisel veri içermeyen görünümler | Ham tablolar |
-| `backup_agent` | Yedekleme ve geri yükleme testi | Yalnız yedek alma | Uygulamadan erişilemez |
+| `backup_agent` | Yedekleme ve geri yükleme testi | Yalnız okuma: `pg_read_all_data` + BYPASSRLS (pg_dump RLS'li tabloyu eksiksiz döker); oturum varsayılanı salt okur (P-10) | Yazma, DDL; uygulamadan erişilemez |
 
 - `platform.audit_log` yalnız INSERT edilebilir (UPDATE/DELETE yetkisi hiçbir çalışma rolünde yok); saklama süresi sonunda silme `migrator` yetkisiyle çalışan ayrı bir bakım işiyle yapılır.
 
@@ -1944,6 +1944,21 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 | Sırlar | Sır yöneticisinin kendi yedek/sürüm mekanizması; KMS anahtarları silinmeye karşı korumalı (silme bekleme süresi). |
 | Erişim | Yedekler ayrı kimlik bilgileriyle; uygulama rolleri yedeklere erişemez. |
 | Test | Haftalık otomatik geri yükleme + duman testi (`backup-verify`); üç ayda bir RTO tatbikatı (hedef 4 saat). Kapalı beta yayın kapısı: tatbikat yapılmış ve RTO ölçülmüş olmalı (PRD §14). |
+
+**Uygulama notu (P-10, 17.12.2026).** Araç `packages/db/src/backup.ts`. Ayrıntılar ve runbook: [55-runbook.md](55-runbook.md).
+
+- **Yedek:** `backup_agent` rolüyle tutarlı anlık görüntüden mantıksal yedek alınır. Satır sayıları aynı anlık görüntüde ölçülür. Dosya AES-256-GCM ile şifrelenir ve sırsız bir manifest yazılır.
+- **`backup-verify`:** yedek ayrı `travel_restore` veritabanına yüklenir; uygulama rollerinin bu veritabanına CONNECT'i yoktur. Şunlar karşılaştırılır:
+  - migration sürümü ve sağlama toplamları;
+  - satır sayıları ve RLS;
+  - uygulama rollerinin yetkileri;
+  - masraf dengesi.
+- **Geri yükleme sonrası sertleştirme (`post-restore`):**
+  - oturumlar, mobil yenileme aileleri ve cihaz bağlama kodları iptal edilir;
+  - açık giriş kodları silinir;
+  - gizli e-postalar sona erdirilir (KEY-05).
+- **Silmeler (DAT-05, kısmen):** hedef zamandan sonra tamamlanan silmeleri `account-purge` işi yeniden yapar. Hedef zamandan sonra istenen silmeler için dış olay deposu P-03'ü bekliyor.
+- **Resmî uyarıda kaldırma:** admin paneli gelene kadar `place-takedown` operatör komutuyla yapılır (ADM-06 AC2).
 
 ### Açık soru
 - RLS bağlamı işlem başına kurulduğu için ([41-data-model.md](41-data-model.md) VM-07) bağlantı havuzlayıcısı işlem modunda çalışabilir; seçilen yönetilen PostgreSQL'in havuzlayıcısıyla bu davranış yük testinde doğrulanmalı.

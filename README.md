@@ -32,6 +32,7 @@ Kullanıcı ne zaman müsait olduğunu, nereden çıkacağını, bütçesini ve 
 | [docs/51-financials.md](docs/51-financials.md) | Faz 4: maliyet ve gelir modelleri, düşük / orta / yüksek senaryolar, duyarlılık, finansman |
 | [docs/52-risks.md](docs/52-risks.md) | Faz 4: 106 risklik kayıt, ısı haritası, hukuk ve güvenlik riskleri, varsayım kaydı, ön ölüm |
 | [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) | Uygulama planı ve durum: bitenler, kalan backend ve AI işleri, sonra admin → web → mobil; sahipten beklenenler |
+| [docs/55-runbook.md](docs/55-runbook.md) | Operasyon runbook'u: yedek ve doğrulama, geri yükleme sonrası adımlar, 24 saatte yayından kaldırma, güvenlik olayı |
 | [docs/00-chatgpt-context.txt](docs/00-chatgpt-context.txt) | İlk ChatGPT sohbetinin ham metni (doğrulanmamış iddialar içerir) |
 | [docs/00-chatgpt-master-prompt.pdf](docs/00-chatgpt-master-prompt.pdf) | ChatGPT'nin kısaltılmış master prompt'u |
 
@@ -71,6 +72,18 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 - **Log biçimi:** `LOG_FORMAT=json|pretty`. Yerelde ve CI'da varsayılan `pretty`, staging ve prod'da `json`; orada `pretty` verilirse süreç başlamaz. JSON satırında `traceId`, `spanId` ve `requestId` alanları var, her istek için bir `http.request` satırı yazılır.
 - **Metrikler:** yalnız iç sağlık portunda, Prometheus metni olarak: `curl http://127.0.0.1:8090/metrics` (api), `:8091/metrics` (worker). Genel portta 404 döner.
 - **İz:** gelen `traceparent` başlığı yok sayılır. İz ai servisine ve kuyruk işlerine taşınır. Ayrıntı: docs/40-architecture.md §16.
+
+**Yedek (P-10; docs/55-runbook.md):**
+
+- Yedek: `pnpm --filter @travel/db migrate backup --out .local/backups`. Doğrulama: `pnpm --filter @travel/db migrate backup-verify <dosya>.dump.enc` (ayrı `travel_restore` veritabanına yükler, karşılaştırır, sonra boşaltır).
+- Yeni ortam değişkenleri `.env.example`'da değil, burada; mevcut `.env`'e kendi değerlerinizle eklenir:
+  - `BACKUP_KEY`: 32 bayt rastgele, base64 (`openssl rand -base64 32`). `BACKUP_KEY_VERSION`: varsayılan 1.
+  - `DATABASE_URL_BACKUP`: `backup_agent` rolü. Yerelde ve CI'da yoksa migrator kullanılır.
+  - `DATABASE_URL_RESTORE`: migrator ile `travel_restore` veritabanı.
+  - `PG_BIN`: sunucuyla aynı ana sürümde (18) `pg_dump` / `pg_restore` dizini; ör. Homebrew `libpq@18`.
+  - `BACKUP_AGENT_PASSWORD`: verilirse `pnpm db:roles` `backup_agent` rolünü kurar.
+- Mevcut yerel kurulumda `travel_restore` veritabanı ve `backup_agent` rolü için bir kez `pnpm db:roles` çalıştırılır.
+- Resmî uyarıda tesisi yayından kaldırma (admin paneli gelene kadar): `pnpm --filter @travel/api place-takedown -- --place <uuid> --reason official_notice --ref "<evrak no>"`.
 
 **Giriş akışını yerelde denemek** (`http://127.0.0.1:3000/giris`):
 

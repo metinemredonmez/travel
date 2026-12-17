@@ -10,6 +10,8 @@ set -euo pipefail
 # runner'ın ev dizinine giremez; mutlak yola çevirmek dosyayı görünmez yapar.
 APP_ROLES="$(dirname "${BASH_SOURCE[0]}")/../app-roles.sh"
 [[ -f "$APP_ROLES" ]] || APP_ROLES=/usr/local/share/travel/app-roles.sh
+RESTORE_DB="$(dirname "${BASH_SOURCE[0]}")/../restore-db.sh"
+[[ -f "$RESTORE_DB" ]] || RESTORE_DB=/usr/local/share/travel/restore-db.sh
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   -v migrator_pw="$MIGRATOR_PASSWORD" <<'SQL'
@@ -32,3 +34,5 @@ SQL
 done
 
 bash "$APP_ROLES"
+# Yedek doğrulama hedefi (P-10): uygulama rollerine açılmaz.
+bash "$RESTORE_DB"
