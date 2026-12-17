@@ -423,6 +423,20 @@ export class RadarSearches {
   }
 
   /**
+   * Plan hâlâ görünür mü (D2-04; API-04, AZ-01, AZ-03): akışın teslim anında plan ayrıntısıyla aynı yetki kuralı
+   * yeniden sorulur (grup planında güncel üyelik). Görünmüyorsa false; diğer hatalar fırlatılır (EXC-01).
+   */
+  async planVisible(principal: Principal, searchId: string, planId: string): Promise<boolean> {
+    try {
+      const { plans } = await this.load(principal, searchId, planId);
+      return plans.length > 0;
+    } catch (err) {
+      if (err instanceof ProblemException && err.init.status === 404) return false;
+      throw err;
+    }
+  }
+
+  /**
    * Paylaşımın kaynağı (PLC-06). Yetki kuralı plan ayrıntısıyla aynı (AZ-01, AZ-02, AZ-04): görünmeyen ya da süresi
    * geçen arama 404. Plan saklandığı gibi döner; kopyadan arayana bağlı alanları paylaşım modülü çıkarır.
    */

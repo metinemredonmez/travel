@@ -367,11 +367,14 @@ GRANT EXECUTE ON FUNCTION trips.notice_audience(uuid, text), trips.notice_member
   trips.notice_decision(uuid), ledger.notice_expense(uuid, text), ledger.notice_transfer(uuid, text) TO app_worker;
 -- E-posta bildirimleri ve günlük özet (NOT-02): worker işlem iletisi ekler (gizli yük yok), alıcının doğrulanmış
 -- adresini yalnız fonksiyondan alır ve özet için bildirimleri okur.
-GRANT INSERT (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key)
+GRANT INSERT (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key,
+  scope_user_id, scope_member_id, scope_trip_ids)
   ON notifications.email_outbox TO app_worker;
 GRANT SELECT (id, recipient_user_id, recipient_member_id, type, trip_id, title, body, created_at, read_at, expires_at)
   ON notifications.notification TO app_worker;
 GRANT EXECUTE ON FUNCTION notifications.notice_recipient_email(uuid, uuid) TO app_worker;
+-- Teslim anında güncel üyelik (D2-02, BUS-05): e-posta ve push gönderilmeden hemen önce alıcının planı yeniden sorulur.
+GRANT EXECUTE ON FUNCTION notifications.recipient_active_trips(uuid, uuid, uuid[]) TO app_worker;
 -- Zamanlanmış bildirimler ve plan yaşam döngüsü (NOT-J): oylamanın son 24 saati, tamamlanma ve arşivleme, "tarih
 -- adayları geçti" ve hava uyarısı yalnız fonksiyonlarla; `trips.scheduled_notice` tablosuna yetki yok.
 GRANT EXECUTE ON FUNCTION trips.due_poll_reminders(integer), trips.notice_poll_nonvoters(uuid),

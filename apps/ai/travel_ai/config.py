@@ -109,6 +109,10 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
 
     host = env.get("AI_HOST", "127.0.0.1")
     port = _int(env.get("AI_PORT", "8000"), "AI_PORT", 1, 65535)
+    # D2-08: tekrar önbelleği süreç içi; birden çok işçi süreci aynı token'ı ayrı ayrı kabul ederdi.
+    concurrency = env.get("WEB_CONCURRENCY", "1")
+    if concurrency != "1":
+        raise ConfigError("WEB_CONCURRENCY yalnız 1 olabilir (servis JWT tekrar önbelleği süreç içi; 42 §2)")
     return Settings(
         profile=profile,
         host=host,

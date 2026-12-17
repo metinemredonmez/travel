@@ -26,6 +26,13 @@
 //   adresiyse gönderilir (yanıt aynı); challenge girişime bağlanır. Doğrulama aynı tarayıcıdan (girişim çerezi) yapılır;
 //   kimlik hesaba eklenir ve hesap oturumu açılır.
 //
+// Giriş bağlantısı (D2-01; AUT-02, RES-01; sahip kararı 17.12.2026): `login` amaçlı her kod e-postası ayrıca tek
+// kullanımlık bir bağlantı taşır (256 bit; satırda HMAC'i). Bağlantı girişim kimliği gerektirmez ve yanlış kod
+// sayacından bağımsızdır: başkası bu adrese kod isteyip kotayı ve kilidi doldursa da posta kutusunun sahibi gelen
+// e-postadaki bağlantıyla girer. Kodla aynı challenge'dır (biri kullanılınca ikisi de geçersiz, süre aynı). Bağlantı
+// web sayfasında `#` sonrasında durur (sunucuya ve tarama ön yüklemesine gitmez); sayfa yalnız tıklamayla
+// `POST /v1/auth/otp/link` çağırır. Misafir amaçları ve bağlama kodu bağlantı taşımaz (tarayıcıya bağlıdır).
+//
 // İstemci (SES-M): `client = web` çerez oturumu, `client = mobile` token çifti (login-channel.ts). Mobilde yalnız `login`
 // amaçlı kod doğrulanır; misafir amaçları ve bağlama kodu tarayıcıya bağlıdır (NFR-13; ACC-02 AC1).
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -45,7 +52,16 @@ import { normalizeIp } from '../../platform/request-context.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
-import { betaCodeHmac, identityHmac, newOtpCode, otpCodeHmac, PEPPER_VERSION } from './credentials.js';
+import {
+  betaCodeHmac,
+  identityHmac,
+  LINK_TOKEN_PATTERN,
+  newLinkToken,
+  newOtpCode,
+  otpCodeHmac,
+  otpLinkHmac,
+  PEPPER_VERSION,
+} from './credentials.js';
 import { EmailOutbox } from '../notifications/index.js';
 import { normalizeEmail } from './email.js';
 import { GuestSessions } from './guest-sessions.js';
@@ -70,6 +86,16 @@ function inviteTokenHash(token: string): Buffer {
 function unsupported(pointer: string, detail: string): ProblemException {
   const error: FieldError = { pointer, code: 'unsupported_combination', detail };
   return new ProblemException(Problems.validationFailed([error]));
+}
+
+/** Challenge'ı kanıtlayan: girişim kimliği + kod ya da e-postadaki bağlantı (D2-01). */
+type Proof = { kind: 'code'; challengeId: string; code: string } | { kind: 'link'; token: string };
+
+/** Kod ve bağlantı doğrulamasında ortak oturum seçenekleri. */
+interface LoginOptions {
+  client: Schemas['OtpVerifyInput']['client'];
+  betaInviteCode?: string;
+  deviceName?: string;
 }
 
 type VerifyOutcome =
@@ -151,6 +177,8 @@ export class OtpLogin {
 
     const id = challenge.challengeId;
     const code = newOtpCode();
+    // D2-01: yalnız giriş kodu bağlantı taşır; misafir amaçları ve bağlama tarayıcıya bağlıdır.
+    const linkToken = purpose === 'login' ? newLinkToken() : undefined;
     const ip = normalizeIp(req.socket.remoteAddress);
     await this.db.transaction().execute(async (trx) => {
       await trx
@@ -167,15 +195,35 @@ export class OtpLogin {
           consumed_at: null,
           request_ip_hmac: ip === undefined ? null : identityHmac(this.config.identityPepper, 'ip:v1', ip),
           oidc_attempt_id: oidcAttemptId,
+          link_hmac: linkToken === undefined ? null : otpLinkHmac(this.config.identityPepper, linkToken),
         })
         .execute();
-      await this.emails.enqueueLoginCode(trx, { to: email, purpose, code, validMinutes: VALID_MINUTES, challengeId: id });
+      await this.emails.enqueueLoginCode(trx, {
+        to: email,
+        purpose,
+        code,
+        validMinutes: VALID_MINUTES,
+        challengeId: id,
+        ...(linkToken !== undefined ? { linkToken } : {}),
+      });
     });
     return challenge;
   }
 
   async verify(input: Schemas['OtpVerifyInput'], req: Request, res: Response): Promise<Schemas['AuthResult']> {
     if (input.tripInviteToken !== undefined) throw unsupported('/tripInviteToken', 'Davetle hesap açma bu sürümde desteklenmiyor.');
+    return this.complete({ kind: 'code', challengeId: input.challengeId, code: input.code }, input, req, res);
+  }
+
+  /**
+   * E-postadaki bağlantıyla giriş (D2-01). Yalnız `login` amaçlı, süresi geçmemiş ve kullanılmamış challenge; yanlış
+   * kod sayacına bakılmaz. Geçersiz, kullanılmış ya da süresi geçmiş bağlantı kodla aynı 400 `otp-invalid` yanıtını alır.
+   */
+  async verifyLink(input: Schemas['OtpLinkInput'], req: Request, res: Response): Promise<Schemas['AuthResult']> {
+    return this.complete({ kind: 'link', token: input.token }, input, req, res);
+  }
+
+  private async complete(proof: Proof, input: LoginOptions, req: Request, res: Response): Promise<Schemas['AuthResult']> {
     // Web: çerez oturumu; mobil (SES-M): token çifti. Mobilde misafir yoktur (NFR-13).
     const channel = this.login.channel(req, input.client, input.deviceName);
     const p = req.principal;
@@ -185,22 +233,31 @@ export class OtpLogin {
     const guestBypass = guest.kind === 'guest' && (await this.flags.enabled('trips.guest_upgrade_bypasses_invite'));
 
     const outcome = await this.db.transaction().execute(async (trx): Promise<VerifyOutcome> => {
-      const ch = await trx
+      const query = trx
         .selectFrom('identity.otp_challenge')
         .select(['id', 'email_normalized', 'purpose', 'code_hmac', 'pepper_version', 'attempts', 'consumed_at', 'trip_member_id', 'oidc_attempt_id'])
         .select(sql<boolean>`expires_at > now()`.as('live'))
-        .where('id', '=', input.challengeId)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!ch || ch.consumed_at !== null || !ch.live || ch.attempts >= MAX_ATTEMPTS || !VERIFIABLE.has(ch.purpose)) {
-        return { kind: 'invalid' };
-      }
+        .forUpdate();
+      const ch =
+        proof.kind === 'code'
+          ? await query.where('id', '=', proof.challengeId).executeTakeFirst()
+          : LINK_TOKEN_PATTERN.test(proof.token)
+            ? await query
+                .where('link_hmac', '=', otpLinkHmac(this.config.identityPepper, proof.token))
+                .where('purpose', '=', 'login')
+                .executeTakeFirst()
+            : undefined;
+      if (!ch || ch.consumed_at !== null || !ch.live || !VERIFIABLE.has(ch.purpose)) return { kind: 'invalid' };
       if (ch.pepper_version !== PEPPER_VERSION) return { kind: 'invalid' };
-      const expected = otpCodeHmac(this.config.identityPepper, ch.id, input.code);
-      if (!timingSafeEqual(expected, ch.code_hmac)) {
-        const attempts = ch.attempts + 1;
-        await trx.updateTable('identity.otp_challenge').set({ attempts }).where('id', '=', ch.id).execute();
-        return { kind: 'wrong', locked: attempts >= MAX_ATTEMPTS, emailHmac: identityHmac(this.config.identityPepper, 'email:v1', ch.email_normalized) };
+      if (proof.kind === 'code') {
+        // Kod denemesi sayılır; bağlantı bu sayaçtan bağımsızdır (D2-01).
+        if (ch.attempts >= MAX_ATTEMPTS) return { kind: 'invalid' };
+        const expected = otpCodeHmac(this.config.identityPepper, ch.id, proof.code);
+        if (!timingSafeEqual(expected, ch.code_hmac)) {
+          const attempts = ch.attempts + 1;
+          await trx.updateTable('identity.otp_challenge').set({ attempts }).where('id', '=', ch.id).execute();
+          return { kind: 'wrong', locked: attempts >= MAX_ATTEMPTS, emailHmac: identityHmac(this.config.identityPepper, 'email:v1', ch.email_normalized) };
+        }
       }
       // Misafir amaçları ve bağlama kodu tarayıcıya bağlıdır (NFR-13; ACC-02 bağlama aynı tarayıcıda): mobilde yalnız
       // giriş. Hata transaction'ı geri alır, kod tüketilmez.
@@ -318,7 +375,7 @@ export class OtpLogin {
         type: outcome.kind === 'wrong' && outcome.locked ? 'auth.otp.locked' : 'auth.otp.failed',
         severity: outcome.kind === 'wrong' && outcome.locked ? 'medium' : 'low',
         decision: 'deny',
-        reasonCode: outcome.kind,
+        reasonCode: proof.kind === 'link' ? 'link_invalid' : outcome.kind,
         actor: { kind: 'anonymous' },
         ...(outcome.kind === 'wrong' ? { subjectHmac: outcome.emailHmac } : {}),
       });
@@ -369,7 +426,7 @@ export class OtpLogin {
       decision: 'allow',
       reasonCode: outcome.linkedProvider !== undefined ? 'oidc_link' : outcome.isNew ? 'signup' : 'login',
       actor: { kind: 'user', id: outcome.userId },
-      details: { client: channel.kind === 'mobile' ? channel.client : 'web' },
+      details: { client: channel.kind === 'mobile' ? channel.client : 'web', via: proof.kind },
     });
     const user = await this.users.load(outcome.userId);
     return {

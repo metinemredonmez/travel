@@ -13,4 +13,9 @@ export class RadarNarrationSource {
   plan(principal: Principal, searchId: string, planId: string): Promise<Schemas['PlanSuggestion']> {
     return this.searches.getPlan(principal, searchId, planId);
   }
+
+  /** Teslim kapısı (D2-04): plan okuma yetkisi hâlâ geçerli mi. */
+  visible(principal: Principal, searchId: string, planId: string): Promise<boolean> {
+    return this.searches.planVisible(principal, searchId, planId);
+  }
 }

@@ -7,6 +7,11 @@
 // Akış açıldıktan sonra: aynı olgu özeti 3 saat önbellekte ise LLM çağrılmaz (rezervasyon da yok); değilse ai'dan
 // yer tutuculu cümleler gelir ve defter gerçek kullanımla kapanır. Her cümle R1–R4'ten geçer. Hepsi geçerse cümleler `sentence` olayıyla gider; tek bir cümle bile geçmezse hiçbir
 // cümle gönderilmez, şablon metin `fallback` ile gider. Doğrulanmamış metin istemciye hiç ulaşmaz. Son olay `done`.
+// Teslim kapısı (D2-04; API-04, AZ-01, AZ-03, SES-04): canlı ya da saklı her sonuç gönderilmeden hemen önce oturum
+// yeniden çözülür ve plan okuma yetkisi (grup planında güncel üyelik) yeniden sorulur; biri düşmüşse veri olayı yok,
+// `error: session_revoked` ile kapanır. Kesin kapanış: akış 20 sn'de bütçe kapatma ve yetki sorgusunu beklemeden
+// kapanır; ai çağrısı bundan 2 sn önce kesilir ki şablon yedeği sığsın. Kapanıştan sonra olay yazılmaz, tekrar
+// kaydı tutulmaz; bütçe kapatma arka planda tamamlanır.
 // Red oranı son 60 dakikada ≥ 50 anlatımda %5'i aşarsa devre kesici açılır ve kendiliğinden kapanmaz (operatör
 // kapatır). Metin ve model çıktısı hiçbir log satırında yok; olaylar yalnız kod ve sayı taşır.
 import { createHash } from 'node:crypto';
@@ -34,6 +39,8 @@ import {
 
 /** Bir anlatım çağrısının maliyet tavanı (mikro birim). Defter AI-03'te (42 §10: orta model ≈ 3.900 mikro). */
 export const STREAM_MAX_MS = 20_000;
+/** ai çağrısının kesildiği an: kesin kapanıştan önce yedek metne ve teslim kapısına süre kalır. */
+export const AI_CUTOFF_MS = STREAM_MAX_MS - 2_000;
 export const KEEPALIVE_MS = 15_000;
 const CACHE_TTL_MS = 3 * 3_600_000;
 const REPLAY_TTL_MS = 10 * 60_000;
@@ -107,7 +114,11 @@ export class PlanNarrator {
         const saved = JSON.parse(stored) as { fingerprint: string; events: StoredEvent[] };
         if (saved.fingerprint !== fingerprint) throw new ProblemException(Problems.idempotencyKeyReused());
         stream.open();
-        for (const e of saved.events) stream.send(e.event, e.data);
+        if (await this.deliverable(principal, input, stream)) {
+          for (const e of saved.events) stream.send(e.event, e.data);
+        } else {
+          stream.send('error', { code: 'session_revoked' });
+        }
         stream.end();
         return;
       }
@@ -131,14 +142,25 @@ export class PlanNarrator {
     }
     const narrationId = uuidv7(this.now());
     const events: StoredEvent[] = [];
+    let closed = false;
     const send = (event: NarrationEventName, data: unknown) => {
-      if (stream.signal.aborted) return;
+      if (stream.signal.aborted || closed) return;
       events.push({ event, data });
       stream.send(event, data);
     };
-    const keepAlive = setInterval(() => stream.comment(), KEEPALIVE_MS);
+    const keepAlive = setInterval(() => {
+      if (!closed) stream.comment();
+    }, KEEPALIVE_MS);
     const cap = new AbortController();
-    const capTimer = setTimeout(() => cap.abort(), STREAM_MAX_MS);
+    const capTimer = setTimeout(() => cap.abort(), AI_CUTOFF_MS);
+    // Kesin kapanış: bütçe kapatma ya da teslim kapısı takılsa da bağlantı 20 sn'de kapanır.
+    const hardClose = setTimeout(() => {
+      closed = true;
+      clearInterval(keepAlive);
+      cap.abort();
+      this.logger.warn({ event: 'ai.narration.hard_closed', narrationId });
+      stream.end();
+    }, STREAM_MAX_MS);
     stream.open();
     try {
       const outcome = await this.produce(narration, narrationId, cacheKey, source, AbortSignal.any([stream.signal, cap.signal]));
@@ -146,7 +168,8 @@ export class PlanNarrator {
         this.logger.log({ event: 'ai.narration.cancelled', narrationId });
         return;
       }
-      if (!(await stream.sessionActive())) {
+      if (closed) return;
+      if (!(await this.deliverable(principal, input, stream))) {
         send('error', { code: 'session_revoked' });
         return;
       }
@@ -159,16 +182,23 @@ export class PlanNarrator {
         send('done', { narrationId, status: 'fallback', sentenceCount: 0 });
         this.logger.warn({ event: 'ai.narration.fallback', narrationId, reason: outcome.reason, cause: outcome.cause });
       }
-      if (replayKey !== null) await this.kv.set(replayKey, JSON.stringify({ fingerprint, events }), REPLAY_TTL_MS);
+      if (replayKey !== null && !closed) await this.kv.set(replayKey, JSON.stringify({ fingerprint, events }), REPLAY_TTL_MS);
     } catch (err) {
       this.logger.error({ event: 'ai.narration.error', narrationId, error: err instanceof Error ? err.name : 'unknown' });
       send('error', { code: 'internal_error' });
     } finally {
       clearInterval(keepAlive);
       clearTimeout(capTimer);
+      clearTimeout(hardClose);
       await this.kv.delete(lock).catch(() => undefined);
       stream.end();
     }
+  }
+
+  /** Teslim kapısı: oturum aynı ve geçerli, plan hâlâ okunabilir (grup planında güncel üyelik). */
+  private async deliverable(principal: Principal, input: Schemas['NarrateInput'], stream: NarrationStream): Promise<boolean> {
+    if (!(await stream.sessionActive())) return false;
+    return this.plans.visible(principal, input.searchId, input.planId);
   }
 
   /** Önbellekte geçerli zarf varsa o; yoksa bütçe rezervasyonu (yoksa ya da doluysa JSON problem, akış açılmaz). */

@@ -5,7 +5,7 @@
 // 3. Yetkiler `packages/db/grants.sql`'de: migration rol ve yetki tanımlamaz.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Finding, git, ROOT } from './common.ts';
+import { type BaseChoice, type Finding, git, ROOT } from './common.ts';
 
 export const MIGRATIONS_DIR = 'packages/db/migrations';
 /** Bu sürüme kadar olan dosyalar kurallardan önce yazıldı; yalnız değişmezlik denetlenir. */
@@ -116,7 +116,28 @@ export function immutability(base: string): Finding[] {
   return out;
 }
 
-export function checkAll(base: string | undefined): Finding[] {
+/** Taban yokken (CI, D2-06): geçmişin tamamında bir migration dosyası değiştirildi ya da silindi mi. */
+export function immutabilityHistory(log = git(['log', '--no-renames', '--diff-filter=MD', '--name-status', '--format=commit %h', 'HEAD', '--', MIGRATIONS_DIR])): Finding[] {
+  const out: Finding[] = [];
+  let commit = '';
+  for (const line of log.split('\n').filter(Boolean)) {
+    if (line.startsWith('commit ')) {
+      commit = line.slice(7);
+      continue;
+    }
+    const [status, file] = line.split('\t');
+    out.push({
+      gate: 'migrations',
+      rule: 'immutable',
+      level: 'error',
+      file,
+      message: `${status === 'D' ? 'uygulanmış migration silinmiş' : 'uygulanmış migration değiştirilmiş'} (commit ${commit})`,
+    });
+  }
+  return out;
+}
+
+export function checkAll(base: BaseChoice): Finding[] {
   const dir = join(ROOT, MIGRATIONS_DIR);
   const out: Finding[] = [];
   const versions = new Map<string, string>();
@@ -128,7 +149,8 @@ export function checkAll(base: string | undefined): Finding[] {
     versions.set(version, name);
     out.push(...lintMigration(file, readFileSync(join(dir, name), 'utf8')));
   }
-  if (base) out.push(...immutability(base));
-  else out.push({ gate: 'migrations', rule: 'no-base', level: 'warn', message: 'taban commit yok; değişmezlik denetlenmedi' });
+  if (base.mode === 'range') out.push(...immutability(base.base));
+  else if (base.mode === 'full') out.push(...immutabilityHistory());
+  else out.push({ gate: 'migrations', rule: 'no-base', level: 'warn', message: `${base.reason}; değişmezlik denetlenmedi` });
   return out;
 }

@@ -1,0 +1,30 @@
+[
+  {
+    "key": "ts-child-process@apps/api/src/platform/og/og-renderer.ts",
+    "count": 1,
+    "reason": "paylaşım kartı çizimi ayrı alt süreçte: Node izin modeli (dosya yazma, alt süreç ve worker yok), çevre değişkeni aktarılmaz, 64 MB ve 3 sn sınırı; girdi yapılandırılmış alanlar",
+    "reviewer": "güvenlik incelemesi (D2-07)",
+    "expires": "2027-03-17"
+  },
+  {
+    "key": "ts-new-function@apps/api/test/support/og-probe.ts",
+    "count": 1,
+    "reason": "yalnız test: alt süreçte dizeden kod üretiminin kapalı olduğu sınanır",
+    "reviewer": "güvenlik incelemesi (D2-07)",
+    "expires": "2027-03-17"
+  },
+  {
+    "key": "ts-child-process@packages/db/src/backup.ts",
+    "count": 1,
+    "reason": "pg_dump ve pg_restore yalnız yedek işinde; argümanlar sabit, parola PGPASSFILE ile, çocuk ortamı izin listesiyle (D2-03)",
+    "reviewer": "güvenlik incelemesi (D2-07)",
+    "expires": "2027-03-17"
+  },
+  {
+    "key": "ts-query-template@packages/db/src/backup.ts",
+    "count": 2,
+    "reason": "tablo ve şema adları sistem kataloğundan, format('%I.%I') ve escapeIdentifier ile tırnaklı; dış girdi yok",
+    "reviewer": "güvenlik incelemesi (D2-07)",
+    "expires": "2027-03-17"
+  }
+]

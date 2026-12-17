@@ -1,4 +1,8 @@
-"""`python -m travel_ai`: yapılandırmayı okur, eksik ya da güvensizse başlamadan çıkar (KEY-01)."""
+"""`python -m travel_ai`: yapılandırmayı okur, eksik ya da güvensizse başlamadan çıkar (KEY-01).
+
+Tek süreç (D2-08): servis JWT tekrar önbelleği süreç içidir; `workers=1` sabittir ve `WEB_CONCURRENCY` > 1 ise
+yapılandırma reddedilir. Yatay ölçek ortak tekrar deposu ister (42 §2).
+"""
 
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ def main() -> int:
         server_header=False,
         proxy_headers=False,
         log_level="warning",
+        workers=1,
     )
     return 0
 

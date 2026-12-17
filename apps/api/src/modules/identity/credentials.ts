@@ -8,7 +8,7 @@ export const PEPPER_VERSION = 1;
 /** Tek anahtar, amaç etiketiyle ayrılmış alanlar: bir alandaki özet başka alanda kullanılamaz. */
 export function identityHmac(
   pepper: string,
-  purpose: 'otp:v1' | 'beta:v1' | 'ip:v1' | 'email:v1' | 'device-link:v1' | 'refresh-next:v1',
+  purpose: 'otp:v1' | 'otp-link:v1' | 'beta:v1' | 'ip:v1' | 'email:v1' | 'device-link:v1' | 'refresh-next:v1',
   value: string,
 ): Buffer {
   return createHmac('sha256', pepper).update(`${purpose}|${value}`).digest();
@@ -16,6 +16,17 @@ export function identityHmac(
 
 export function otpCodeHmac(pepper: string, challengeId: string, code: string): Buffer {
   return identityHmac(pepper, 'otp:v1', `${challengeId}:${code}`);
+}
+
+/** E-postadaki giriş bağlantısı (D2-01): 32 bayt CSPRNG, base64url (43 karakter). Satırda yalnız HMAC'i durur. */
+export function newLinkToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+export const LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export function otpLinkHmac(pepper: string, token: string): Buffer {
+  return identityHmac(pepper, 'otp-link:v1', token);
 }
 
 export function betaCodeHmac(pepper: string, code: string): Buffer {

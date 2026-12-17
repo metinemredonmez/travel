@@ -113,10 +113,20 @@ test('AUT-02: staging ve prod CAPTCHA sağlayıcısız, yerel taklitle, test ya 
       assert.match(err.message, /CAPTCHA_SECRET/);
       assert.ok(!err.message.includes(value));
     }
-    // hCaptcha `hostname` alanı kimlik doğrulamada kullanılmaz; bağ site anahtarıyla kurulur.
-    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: 'hcaptcha' }).message, /CAPTCHA_SITE_KEY/);
-    const h = loadConfig({ ...env, CAPTCHA_PROVIDER: 'hcaptcha', CAPTCHA_SITE_KEY: 'ornek-site-anahtari-01' }).captcha;
-    assert.equal(h.provider === 'hcaptcha' ? h.verifyUrl : '', 'https://api.hcaptcha.com/siteverify');
+    // hCaptcha `hostname` alanı kimlik doğrulamada kullanılmaz; bağ akış başına site anahtarıyla kurulur (D2-05).
+    const keys = { CAPTCHA_SITE_KEY_OTP_REQUEST: 'ornek-site-anahtari-giris', CAPTCHA_SITE_KEY_TRIP_JOIN: 'ornek-site-anahtari-katilim' };
+    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: 'hcaptcha' }).message, /CAPTCHA_SITE_KEY_OTP_REQUEST/);
+    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: 'hcaptcha', CAPTCHA_SITE_KEY_OTP_REQUEST: keys.CAPTCHA_SITE_KEY_OTP_REQUEST }).message, /CAPTCHA_SITE_KEY_TRIP_JOIN/);
+    assert.match(
+      rejection({ ...env, CAPTCHA_PROVIDER: 'hcaptcha', ...keys, CAPTCHA_SITE_KEY_TRIP_JOIN: keys.CAPTCHA_SITE_KEY_OTP_REQUEST }).message,
+      /farklı olmalı/,
+    );
+    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: 'hcaptcha', ...keys, CAPTCHA_SITE_KEY: 'ornek-tek-anahtar-01' }).message, /CAPTCHA_SITE_KEY kaldırıldı/);
+    const h = loadConfig({ ...env, CAPTCHA_PROVIDER: 'hcaptcha', ...keys }).captcha;
+    assert.deepEqual(h.provider === 'hcaptcha' ? [h.verifyUrl, h.siteKeys] : [], [
+      'https://api.hcaptcha.com/siteverify',
+      { otp_request: keys.CAPTCHA_SITE_KEY_OTP_REQUEST, trip_join: keys.CAPTCHA_SITE_KEY_TRIP_JOIN },
+    ]);
   }
   const t = loadConfig(prodEnv()).captcha;
   assert.deepEqual(t.provider === 'turnstile' ? [t.verifyUrl, t.hostnames] : [], [

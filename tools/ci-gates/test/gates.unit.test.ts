@@ -2,14 +2,15 @@
 // Sır fikstürleri parçalardan kurulur; bu dosya kendi sır taramasından geçer.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeExceptions, globToRegExp, matchesAny } from '../src/common.ts';
+import { activeExceptions, chooseBase, globToRegExp, inCi, matchesAny } from '../src/common.ts';
 import { audit, cvss3, type Fetcher, severityOf } from '../src/deps.ts';
 import { check, classify, pythonLicense } from '../src/licenses.ts';
 import { parsePnpmLock, parseUvLock, purl } from '../src/lockfiles.ts';
-import { BASELINE, lintMigration } from '../src/migrations.ts';
-import { scanSource } from '../src/sast.ts';
+import { BASELINE, immutabilityHistory, lintMigration } from '../src/migrations.ts';
+import { checkSuppressions, type SastException, scanSource, type Suppression } from '../src/sast.ts';
 import { cyclonedx } from '../src/sbom.ts';
 import { entropy, scanText } from '../src/secrets.ts';
+import { build, parseJunit, sourcePath } from '../src/evidence.ts';
 
 const j = (...p: string[]) => p.join('');
 
@@ -265,4 +266,109 @@ test('glob: ** ve * yol ayıracına göre', () => {
   assert.ok(!globToRegExp('apps/*.ts').test('apps/api/a.ts'));
   assert.ok(matchesAny('.env.example', ['.env*']));
   assert.ok(matchesAny('apps/ai/uv.lock', ['**/uv.lock']));
+});
+
+test('taban seçimi (D2-06): CI\'da kullanılamayan taban kapıyı kısaltmaz, tam geçmişe döner; yerelde uyarıyla atlanır', () => {
+  const known = 'a'.repeat(40);
+  const exists = (c: string): boolean => c === known;
+  const asked: string[] = [];
+  const spy = (c: string): boolean => {
+    asked.push(c);
+    return exists(c);
+  };
+  assert.deepEqual(chooseBase(known, { ci: true, exists }), { mode: 'range', base: known });
+  for (const value of [undefined, '', '0'.repeat(40), 'b'.repeat(40), '--output=/tmp/x', 'HEAD~1', 'a b']) {
+    assert.equal(chooseBase(value, { ci: true, exists: spy }).mode, 'full', String(value));
+    assert.equal(chooseBase(value, { ci: false, exists: spy }).mode, 'skip', String(value));
+  }
+  // Biçimi geçersiz değer git'e hiç gitmez (seçenek enjeksiyonu yok).
+  assert.deepEqual([...new Set(asked)], ['b'.repeat(40)]);
+  assert.equal(inCi({ CI: 'true' }), true);
+  assert.equal(inCi({ GITHUB_ACTIONS: 'true' }), true);
+  assert.equal(inCi({}), false);
+});
+
+test('migration geçmişi (D2-06): tabansız CI koşusunda değiştirilen ya da silinen migration hata', () => {
+  const log = ['commit abc1234', 'M\tpackages/db/migrations/0003_x.sql', 'commit def5678', 'D\tpackages/db/migrations/0004_y.sql', ''].join('\n');
+  const f = immutabilityHistory(log);
+  assert.deepEqual(
+    f.map((x) => [x.level, x.rule, x.file, x.message]),
+    [
+      ['error', 'immutable', 'packages/db/migrations/0003_x.sql', 'uygulanmış migration değiştirilmiş (commit abc1234)'],
+      ['error', 'immutable', 'packages/db/migrations/0004_y.sql', 'uygulanmış migration silinmiş (commit def5678)'],
+    ],
+  );
+  assert.deepEqual(immutabilityHistory(''), []);
+  // Gerçek depo geçmişi temiz (ekleme dışında değişiklik yok).
+  assert.deepEqual(immutabilityHistory(), []);
+});
+
+test('SAST bastırma kaydı (D2-07): kayıtsız, süresi geçmiş ve adedi aşan bastırma hata; inceleyen zorunlu; kullanılmayan kayıt uyarı', () => {
+  const now = new Date('2026-12-17T00:00:00Z');
+  const found: Suppression[] = [];
+  scanSource('apps/api/src/a.ts', 'new Function("x"); // sast-ignore: ts-new-function sınanan bayrak\nnew Function("y"); // sast-ignore: ts-new-function ikinci', undefined, found);
+  assert.deepEqual(found.map((s) => [s.rule, s.line]), [['ts-new-function', 1], ['ts-new-function', 2]]);
+  const rec = (o: Partial<SastException> = {}): SastException => ({
+    key: 'ts-new-function@apps/api/src/a.ts',
+    reason: 'sınanan bayrak',
+    reviewer: 'güvenlik incelemesi',
+    expires: '2027-03-01',
+    count: 2,
+    ...o,
+  });
+  const rules = (list: SastException[]) => checkSuppressions(found, list, now).map((f) => `${f.level}:${f.rule}`);
+  assert.deepEqual(rules([rec()]), []);
+  assert.deepEqual(rules([]), ['error:ignore-unregistered', 'error:ignore-unregistered']);
+  assert.deepEqual(rules([rec({ expires: '2026-12-01' })]), ['error:expired', 'error:ignore-unregistered', 'error:ignore-unregistered']);
+  assert.deepEqual(rules([rec({ expires: '2027-12-01' })]), ['error:too-long', 'error:ignore-unregistered', 'error:ignore-unregistered']);
+  assert.deepEqual(rules([rec({ count: 1 })]), ['error:ignore-count']);
+  assert.deepEqual(rules([rec({ reviewer: ' ' })]), ['error:ignore-invalid-record', 'error:ignore-unregistered', 'error:ignore-unregistered']);
+  assert.deepEqual(rules([rec(), rec({ key: 'ts-eval@apps/api/src/b.ts', count: 1 })]), ['warn:ignore-stale-record']);
+});
+
+test('kanıt pilotu: JUnit okunur; eşlenen test geçtiyse Geçti, düşen / atlanan / eksik test Kaldı ve hata; çıktıda hata metni yok', () => {
+  const root = '/r';
+  const xml = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<testsuites>',
+    '\t<testcase name="AUT-02: a &amp; &quot;b&quot; &lt;c>" time="0.25" classname="test" file="/r/apps/api/dist/test/x.int.test.js"/>',
+    '\t<testcase name="BUS-05 b" time="0.1" classname="test" file="/r/apps/api/dist/test/y.int.test.js">',
+    '\t\t<skipped type="skipped" message="true"/>',
+    '\t</testcase>',
+    '\t<testcase name="BUS-05 c" time="0.1" classname="test" file="/r/apps/api/dist/test/y.int.test.js" failure="gizli@example.test">',
+    '\t\t<failure type="testCodeFailure" message="gizli@example.test">yığın</failure>',
+    '\t</testcase>',
+    '</testsuites>',
+  ].join('\n');
+  const cases = parseJunit(xml, root);
+  assert.deepEqual(
+    cases.map((c) => [c.file, c.name, c.result, c.durationMs]),
+    [
+      ['apps/api/test/x.int.test.ts', 'AUT-02: a & "b" <c>', 'pass', 250],
+      ['apps/api/test/y.int.test.ts', 'BUS-05 b', 'skipped', 100],
+      ['apps/api/test/y.int.test.ts', 'BUS-05 c', 'fail', 100],
+    ],
+  );
+  assert.equal(sourcePath('/r/packages/db/test/a.int.test.ts', root), 'packages/db/test/a.int.test.ts');
+  const map = [
+    { control: 'AUT-02', tests: [{ file: 'apps/api/test/x.int.test.ts', name: 'AUT-02: a & "b" <c>' }] },
+    {
+      control: 'BUS-05',
+      tests: [
+        { file: 'apps/api/test/y.int.test.ts', name: 'BUS-05 b' },
+        { file: 'apps/api/test/y.int.test.ts', name: 'BUS-05 c' },
+        { file: 'apps/api/test/y.int.test.ts', name: 'yok' },
+      ],
+    },
+  ];
+  const r = build(map, cases, { commit: 'c0ffee', env: { GITHUB_RUN_ID: '7' }, now: new Date('2026-12-17T00:00:00Z'), junit: ['api-int.xml'] });
+  assert.deepEqual(r.evidence.controls.map((c) => [c.id, c.status, c.tests.map((t) => t.result)]), [
+    ['AUT-02', 'Geçti', ['pass']],
+    ['BUS-05', 'Kaldı', ['skipped', 'fail', 'missing']],
+  ]);
+  assert.deepEqual(r.findings.map((f) => f.rule), ['test-skipped', 'test-fail', 'test-missing']);
+  assert.equal(r.evidence.run.id, '7');
+  assert.ok(!JSON.stringify(r.evidence).includes('gizli@example.test'), 'hata metni kanıta girmez');
+  // Başka dosyada aynı ad eşleşmez.
+  assert.equal(build([{ control: 'X', tests: [{ file: 'apps/api/test/z.int.test.ts', name: 'BUS-05 b' }] }], cases, { commit: 'c', env: {}, now: new Date(), junit: [] }).evidence.controls[0]?.status, 'Kaldı');
 });

@@ -10,6 +10,10 @@
 //    oturumlar, mobil yenileme aileleri ve cihaz bağlama kodları iptal edilir; açık giriş kodları silinir;
 //    bekleyen gizli e-postalar sona erdirilir.
 // Şifreleme anahtarı yedekle aynı yerde tutulmaz; yalnız yedek işinin ortamında bulunur (BACKUP_KEY).
+// pg_dump ve pg_restore (D2-03; KEY-02, LOG-02, DAT-04): parola komut satırına (süreç listesi) ve çocuğun ortamına
+// girmez; işe özgü 0600 izinli geçici PGPASSFILE ile verilir. `--dbname` parolasız adresi taşır. Çocuk süreç yalnız
+// izinli ortam değişkenlerini görür (BACKUP_KEY, DATABASE_URL_* ve PGPASSWORD geçmez). Hata metninde parola ve
+// adresteki kimlik bilgisi maskelenir.
 import { spawn } from 'node:child_process'; // sast-ignore: ts-child-process pg_dump ve pg_restore yalnız yedek işinde çalışır, uygulama sürecinde değil
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -71,9 +75,43 @@ function tool(name: 'pg_dump' | 'pg_restore', t: PgTools): string {
   return t.bin ? join(t.bin, name) : name;
 }
 
-function run(cmd: string, args: string[], opts: { stdout?: string } = {}): Promise<string> {
+/** Çocuk sürece geçen ortam: yol, dil, saat dilimi ve TLS dosya yolları (sır değil). */
+const CHILD_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'TZ', 'TMPDIR', 'PGSSLMODE', 'PGSSLROOTCERT', 'PGSSLCERT', 'PGSSLKEY', 'PGSSLCRL'];
+
+export function childEnv(parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { PGCONNECT_TIMEOUT: '10' };
+  for (const k of CHILD_ENV) if (parent[k] !== undefined) env[k] = parent[k];
+  return env;
+}
+
+export interface PgConnection {
+  /** `--dbname` değeri: kullanıcı, sunucu, veritabanı ve seçenekler; parola yok. */
+  dbname: string;
+  env: NodeJS.ProcessEnv;
+  /** Hata metninden silinecek değerler. */
+  secrets: string[];
+}
+
+/** Bağlantı adresinden parolayı ayırır; varsa `dir` içine 0600 izinli PGPASSFILE yazar (D2-03). */
+export async function pgConnection(url: string, dir: string, parent: NodeJS.ProcessEnv = process.env): Promise<PgConnection> {
+  const u = new URL(url);
+  const password = u.password !== '' ? decodeURIComponent(u.password) : (u.searchParams.get('password') ?? '');
+  u.password = '';
+  u.searchParams.delete('password');
+  const env = childEnv(parent);
+  if (password !== '') {
+    if (/[\r\n]/.test(password)) throw new Error('veritabanı parolası satır sonu içeremez');
+    const file = join(dir, 'pgpass');
+    const field = password.replace(/\\/g, '\\\\').replace(/:/g, '\\:');
+    await writeFile(file, `*:*:*:*:${field}\n`, { mode: 0o600, flag: 'wx' });
+    env.PGPASSFILE = file;
+  }
+  return { dbname: u.toString(), env, secrets: password === '' ? [] : [password, encodeURIComponent(password)] };
+}
+
+export function run(cmd: string, args: string[], opts: { stdout?: string; env?: NodeJS.ProcessEnv; secrets?: string[] } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PGCONNECT_TIMEOUT: '10' } });
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], env: opts.env ?? childEnv() });
     let out = '';
     let err = '';
     const sink = opts.stdout ? createWriteStream(opts.stdout, { mode: 0o600 }) : null;
@@ -85,12 +123,18 @@ function run(cmd: string, args: string[], opts: { stdout?: string } = {}): Promi
       const finish = () =>
         code === 0
           ? resolve(out)
-          : // Hata metninde bağlantı adresi olabilir: yalnız ilk satır ve parola maskeli.
-            reject(new Error(`${cmd.split('/').pop()} çıkış ${code}: ${err.split('\n')[0]?.replace(/:\/\/[^@\s]*@/g, '://***@') ?? ''}`));
+          : // Hata metninde bağlantı adresi olabilir: yalnız ilk satır; adresteki kimlik bilgisi ve parola maskeli.
+            reject(new Error(`${cmd.split('/').pop()} çıkış ${code}: ${scrub(err.split('\n')[0] ?? '', opts.secrets ?? [])}`));
       if (sink) sink.close(finish);
       else finish();
     });
   });
+}
+
+function scrub(line: string, secrets: string[]): string {
+  let out = line.replace(/:\/\/[^@\s]*@/g, '://***@');
+  for (const s of secrets) if (s !== '') out = out.split(s).join('***');
+  return out;
 }
 
 async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
@@ -228,7 +272,8 @@ export async function backup(opts: { url: string; outDir: string; key: BackupKey
       const migration = await migrationHead(c);
       const createdAt = (opts.now ?? new Date()).toISOString();
       const plain = join(work, 'dump');
-      await run(tool('pg_dump', opts.tools ?? {}), ['--format=custom', '--no-owner', `--snapshot=${snap}`, '--file', plain, '--dbname', opts.url]);
+      const conn = await pgConnection(opts.url, work);
+      await run(tool('pg_dump', opts.tools ?? {}), ['--format=custom', '--no-owner', `--snapshot=${snap}`, '--file', plain, '--dbname', conn.dbname], conn);
       await c.query('COMMIT');
       const stamp = createdAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
       const name = `travel-${database}-${stamp}.dump.enc`;
@@ -371,6 +416,7 @@ export async function verify(opts: {
     await writeFile(list, toc.split('\n').filter((l) => !SKIP_TOC.some((re) => re.test(l))).join('\n'), { mode: 0o600 });
     return await withClient(opts.targetUrl, async (c) => {
       const restoredInto = await resetTarget(c, manifest.database);
+      const conn = await pgConnection(opts.targetUrl, work);
       await run(tool('pg_restore', tools), [
         '--no-owner',
         '--exit-on-error',
@@ -378,9 +424,9 @@ export async function verify(opts: {
         '--use-list',
         list,
         '--dbname',
-        opts.targetUrl,
+        conn.dbname,
         plain,
-      ]);
+      ], conn);
       // 1. Migration sürümü ve dosyalarla sağlama toplamları (depodaki migration'lar yedektekiyle aynı mı).
       const head = await migrationHead(c);
       if (head.version !== manifest.migration.version || head.count !== manifest.migration.count) {

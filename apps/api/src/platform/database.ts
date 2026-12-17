@@ -118,6 +118,8 @@ export interface Database {
     request_ip_hmac: Buffer | null;
     /** Yalnız `link_identity`: kodun bağlı olduğu OIDC girişimi (ACC-02; migration 0043). */
     oidc_attempt_id: ColumnType<string | null, string | null | undefined, never>;
+    /** Yalnız `login`: e-postadaki giriş bağlantısının HMAC'i (D2-01; migration 0050). */
+    link_hmac: ColumnType<Buffer | null, Buffer | null | undefined, never>;
   };
   /** Apple/Google kimliği (ACC-02; 0043). Eşleştirme yalnız `issuer + subject`; yalnız son kullanım güncellenir. */
   'identity.auth_identity': {
@@ -268,6 +270,9 @@ export interface Database {
     last_error_code: string | null;
     created_at: Generated<Date>;
     sent_at: Date | null;
+    scope_user_id: string | null;
+    scope_member_id: string | null;
+    scope_trip_ids: string[] | null;
   };
   'notifications.email_suppression': {
     address_hmac: Buffer;

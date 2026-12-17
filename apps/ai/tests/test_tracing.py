@@ -57,7 +57,7 @@ def test_trace_continues_from_api_and_is_not_trusted_before_auth(
         token = make_token(keys.api, scope="ai:summarize", rsv=RSV, maxCostMicros=5_000)
         return {"authorization": f"Bearer {token}", **extra}
 
-    with TestClient(create_app(settings, llm=llm), raise_server_exceptions=False) as c:
+    with TestClient(create_app(settings, llm=llm, started_at=0.0), raise_server_exceptions=False) as c:
         caplog.clear()
         r = c.post("/internal/v1/summarize", json=SUMMARY_BODY, headers=headers(traceparent=PARENT))
         assert r.status_code == 200 and "traceparent" not in r.headers

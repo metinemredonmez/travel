@@ -733,6 +733,11 @@ const APP_WORKER_PRIVILEGES = [
   'function:ledger.notice_transfer(uuid,text):EXECUTE',
   // E-posta bildirimi ve günlük özet (NOT-02): doğrulanmış adres yalnız fonksiyondan; kutuya işlem iletisi; özet okuması.
   'function:notifications.notice_recipient_email(uuid,uuid):EXECUTE',
+  // Teslim anı yetkisi (D2-02): e-posta, push ve özet gönderilmeden önce alıcının etkin planları; satır kapsamı.
+  'function:notifications.recipient_active_trips(uuid,uuid,uuid[]):EXECUTE',
+  'notifications.email_outbox(scope_user_id):INSERT',
+  'notifications.email_outbox(scope_member_id):INSERT',
+  'notifications.email_outbox(scope_trip_ids):INSERT',
   // Mobil push (NOT-03): gönderim için cihaz okuması, geçersiz token'ın iptali.
   'notifications.device_token(id):SELECT',
   'notifications.device_token(user_id):SELECT',

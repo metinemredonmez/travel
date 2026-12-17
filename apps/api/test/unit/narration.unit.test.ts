@@ -18,7 +18,14 @@ import {
   TERMS,
   weatherClass,
 } from '../../src/modules/assistant/narration.js';
-import { BREAKER_KEY, type NarrationEventName, type NarrationStream, PlanNarrator } from '../../src/modules/assistant/narrator.js';
+import {
+  AI_CUTOFF_MS,
+  BREAKER_KEY,
+  type NarrationEventName,
+  type NarrationStream,
+  PlanNarrator,
+  STREAM_MAX_MS,
+} from '../../src/modules/assistant/narrator.js';
 import type { CatalogRadarReads } from '../../src/modules/catalog/index.js';
 import type { RadarNarrationSource } from '../../src/modules/radar/index.js';
 import type { Principal } from '../../src/platform/access.js';
@@ -342,6 +349,7 @@ function narrator(
     configured?: boolean;
     flags?: FeatureFlags;
     plans?: RadarNarrationSource;
+    visible?: () => Promise<boolean>;
     kv?: FakeKv;
     budget?: 'reserved' | 'denied' | 'price_missing' | 'unavailable';
   } = {},
@@ -366,6 +374,7 @@ function narrator(
         planReads.reads++;
         return Promise.resolve(plan());
       },
+      visible: o.visible ?? (() => Promise.resolve(true)),
     } as unknown as RadarNarrationSource);
   const kv = o.kv ?? new FakeKv();
   const catalog = { tagLabels: () => Promise.resolve(LABELS) } as unknown as CatalogRadarReads;
@@ -508,6 +517,79 @@ test('istemci kapanınca olay yazılmaz; oturum biterse error session_revoked', 
   const revoked = new Stream(undefined, false);
   await narrator().n.narrate(user, ids, revoked);
   assert.deepEqual(revoked.events, [{ event: 'error', data: { code: 'session_revoked' } }]);
+});
+
+test('teslim kapısı (D2-04): okumadan sonra plan yetkisi düşerse canlı ve saklı sonuç gitmez; oturum düşerse de', async () => {
+  // Canlı: plan okunduktan sonra üyelik düşer; ai çalışır ama hiçbir cümle gönderilmez.
+  let visible = true;
+  const h = narrator({ visible: () => Promise.resolve(visible) });
+  visible = false;
+  const live = new Stream('anahtar-kapi-0000000001');
+  await h.n.narrate(user, ids, live);
+  assert.deepEqual(live.events, [{ event: 'error', data: { code: 'session_revoked' } }]);
+  assert.ok(live.ended);
+  assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:idem:')), 'reddedilen teslim tekrar kaydı bırakmaz');
+
+  // Saklı: yetkili üye önce alır; aynı anahtarla tekrar, yetki düştükten sonra veri vermez.
+  visible = true;
+  const first = new Stream('anahtar-kapi-0000000002');
+  await h.n.narrate(user, ids, first);
+  assert.deepEqual(first.names(), ['sentence', 'sentence', 'done']);
+  const again = new Stream('anahtar-kapi-0000000002');
+  await h.n.narrate(user, ids, again);
+  assert.deepEqual(again.events, first.events, 'yetkili üye saklı sonucu alır');
+  visible = false;
+  const lost = new Stream('anahtar-kapi-0000000002');
+  await h.n.narrate(user, ids, lost);
+  assert.deepEqual(lost.events, [{ event: 'error', data: { code: 'session_revoked' } }]);
+  visible = true;
+  const revoked = new Stream('anahtar-kapi-0000000002', false);
+  await h.n.narrate(user, ids, revoked);
+  assert.deepEqual(revoked.events, [{ event: 'error', data: { code: 'session_revoked' } }]);
+});
+
+async function until(cond: () => boolean): Promise<void> {
+  for (let i = 0; i < 500 && !cond(); i++) await new Promise((r) => setImmediate(r));
+  assert.ok(cond(), 'koşul gerçekleşmedi');
+}
+
+test('kesin kapanış (D2-04): teslim kapısı takılsa da akış 20 sn’de kapanır; sonra olay ve tekrar kaydı yok; bütçe kapanır', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let release: ((v: boolean) => void) | undefined;
+  const h = narrator();
+  const s = new Stream('anahtar-kapanis-00000001');
+  s.sessionActive = () => new Promise<boolean>((r) => (release = r));
+  const done = h.n.narrate(user, ids, s);
+  await until(() => release !== undefined);
+  assert.equal(s.ended, false);
+  t.mock.timers.tick(STREAM_MAX_MS);
+  assert.ok(s.ended, 'tavanda kapandı');
+  release?.(true);
+  await done;
+  assert.deepEqual(s.events, []);
+  assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:idem:')));
+  assert.deepEqual(h.ledger.settles.map((x) => x.status), ['ok']);
+  assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:lock:')));
+});
+
+test('ai yanıt vermezse çağrı 18 sn’de kesilir; şablon yedeği kesin kapanıştan önce gider', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let waiting = false;
+  const h = narrator({
+    reply: (signal?: AbortSignal) =>
+      new Promise((_, reject) => {
+        waiting = true;
+        signal?.addEventListener('abort', () => reject(new AiServiceUnavailable('timeout')));
+      }),
+  });
+  const s = new Stream();
+  const done = h.n.narrate(user, ids, s);
+  await until(() => waiting);
+  t.mock.timers.tick(AI_CUTOFF_MS);
+  await done;
+  assert.deepEqual(s.names(), ['fallback', 'done']);
+  assert.equal((s.events[0]!.data as { reason: string }).reason, 'ai_timeout');
+  assert.ok(AI_CUTOFF_MS < STREAM_MAX_MS);
 });
 
 test('devre kesici: son 60 dk ≥ 50 anlatımda red > %5 ise açılır ve kendiliğinden kapanmaz', async () => {

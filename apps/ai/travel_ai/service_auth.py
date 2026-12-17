@@ -7,10 +7,17 @@ Sözleşme (api ve worker aynı biçimde imzalar):
   `scope` (boşlukla ayrılmış; bilinmeyen kapsam reddedilir). LLM çağıran kapsamlarda `rsv` (bütçe rezervasyonu) ve
   `maxCostMicros` zorunlu; yoksa 403 `budget_reservation_missing` (AI-03: rezervasyonsuz ücretli çağrı yok).
 - Saat alanları sunucunun saatine göre ±5 sn toleransla denetlenir. Hata yanıtı ayrıntı vermez (EXC-01).
+- Tekrar önbelleği süreç içidir (D2-08; TOK-02, AUT-05): servis tek süreç ve tek kopya çalışır (`__main__`
+  `workers=1`; `WEB_CONCURRENCY` > 1 ise başlamaz; çok kopya için ortak depo gerekir, 42 §2). Yeniden başlatmada
+  önbellek boşalır; önceki sürecin görmüş olabileceği token kabul edilmesin diye `iat`'ı süreç başlangıcı + tolerans
+  anından önce olan token reddedilir (503 `replay_window`; çağıran yeniden dener). Eski süreç `iat ≤ şimdi + 5 sn`
+  kuralıyla çalıştığından gördüğü her token'ın `iat`'ı yeni sürecin başlangıcı + 5 sn'den küçüktür. Bu pencere
+  bitene kadar `/readyz` 503 döner; yönlendirici ve testler hazır olmayan sürece istek göndermez.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -76,10 +83,18 @@ class ServiceTokenVerifier:
         keys: Mapping[str, Ed25519PublicKey],
         clock: Callable[[], float] = time.time,
         replay: ReplayCache | None = None,
+        started_at: float | None = None,
     ) -> None:
         self._keys = dict(keys)
         self._clock = clock
         self._replay = replay or ReplayCache()
+        # Önbelleğin boş başladığı an; bundan önce (tolerans dahil) imzalanmış token yeni süreçte geçmez (D2-08).
+        # `iat` tam saniye: sınır yukarı yuvarlanır, hazır olduktan sonra imzalanan token sınırın altında kalmaz.
+        self._accept_from = math.ceil((clock() if started_at is None else started_at) + LEEWAY_SECONDS)
+
+    def accepting(self) -> bool:
+        """Açılış penceresi geçti mi (D2-08): `/readyz` bundan önce 503 döner."""
+        return self._clock() >= self._accept_from
 
     def verify(self, authorization: str | None, required_scope: str) -> ServiceCaller:
         if required_scope not in SCOPES:
@@ -137,6 +152,8 @@ class ServiceTokenVerifier:
             raise AuthError(401, "token_invalid")
 
         rsv, max_cost = claims.get("rsv"), claims.get("maxCostMicros")
+        if iat < self._accept_from:
+            raise AuthError(503, "replay_window")
         if not self._replay.add(jti, exp + LEEWAY_SECONDS, now):
             raise AuthError(401, "token_replayed")
         if required_scope not in scopes:

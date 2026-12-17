@@ -1150,6 +1150,7 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | `consumed_at` | `timestamptz` | ✓ | — | — | Atomik tüketim (§10) |
 | `request_ip_hmac` | `bytea` | ✓ | — | — | IP başına sınır analizi için anahtarlı özet; ham IP yok |
 | `oidc_attempt_id` | `uuid` | ✓ | — | FK `oidc_attempt` `ON DELETE CASCADE`; `CHECK ((purpose = 'link_identity') = (oidc_attempt_id IS NOT NULL))` | ACC-02 (0043): bağlama kodu tek girişime bağlı |
+| `link_hmac` | `bytea` | ✓ | — | `CHECK (link_hmac IS NULL OR (octet_length(link_hmac) = 32 AND purpose = 'login'))`; kısmi tekil indeks | D2-01 (0050): e-postadaki giriş bağlantısının HMAC'i (`otp-link:v1`); token 256 bit, düz hali saklanmaz. Kodla aynı girişimi tüketir; yanlış kod sayacına bağlı değil |
 
 - İndeks: `(email_normalized, purpose, created_at DESC)`; `(expires_at)`; `(oidc_attempt_id) WHERE oidc_attempt_id IS NOT NULL`.
 - Hız sınırı (e-posta başına saatte 5, IP başına saatte 20) Redis'te tutulur; tablo kanıt ve tüketim içindir.
@@ -2886,8 +2887,10 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | `provider_message_id` | `text` | ✓ | — | — | — |
 | `last_error_code` | `text` | ✓ | — | — | Sağlayıcı yanıt gövdesi saklanmaz |
 | `created_at`, `sent_at` | `timestamptz` | ✗/✓ | — | — | — |
+| `scope_user_id`, `scope_member_id`, `scope_trip_ids` | `uuid`, `uuid`, `uuid[]` | ✓ | — | `email_outbox_scope_ck`: `scope_trip_ids` NULL ya da 1–100 öğe ve kullanıcı ya da üye dolu | D2-02 (0049): plan bildirimlerinde teslim anı yetkisi. Gönderimden hemen önce `notifications.recipient_active_trips` ile alıcının hâlâ etkin üye olduğu planlar okunur; hiçbiri kalmadıysa satır `expired` / `scope_lost`, özette yalnız etkin planların grupları gönderilir (BUS-05, AZ-01) |
 
 - Gönderimden sonra ya da `not_after` geçince `secret_*` alanları aynı transaction'da NULL yapılır. Giriş kodu düz metin olarak hiçbir tabloda kalmaz.
+- `notifications.recipient_active_trips(user, member, trips[])` (0049; `SECURITY DEFINER`, `search_path = pg_catalog`, yalnız `app_worker` çalıştırır): verilen planlardan alıcının çıkarılmamış üyesi olduğu planları döner. Push gönderimi (`push-send`) ve günlük özet de teslim anında aynı işlevle süzer.
 - İndeks: `(status, next_attempt_at) WHERE status IN ('pending','failed')`.
 
 ##### `notifications.email_suppression`

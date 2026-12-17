@@ -105,7 +105,11 @@ export class CaptchaGate {
     if (first !== 'OK') return { result: 'replay', reason: 'replay' };
 
     const body = new URLSearchParams({ secret: cfg.secret, response: token });
-    if (cfg.provider === 'hcaptcha' && cfg.siteKey !== null) body.set('sitekey', cfg.siteKey);
+    // D2-05: hCaptcha'da işlemin kendi site anahtarı; başka akışın widget'ında alınan token sağlayıcıda reddedilir.
+    if (cfg.provider === 'hcaptcha') {
+      if (cfg.siteKeys === null) return { result: 'unavailable', reason: 'config' };
+      body.set('sitekey', cfg.siteKeys[action]);
+    }
     const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
     let json: unknown;
     try {

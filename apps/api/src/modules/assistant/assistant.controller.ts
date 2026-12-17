@@ -43,11 +43,12 @@ export class AssistantController {
         res.setHeader('X-Accel-Buffering', 'no');
         res.flushHeaders();
       },
+      // Kesin kapanıştan sonra yazma yok (D2-04): kapanmış yanıta yazmak hata olayı üretir.
       send: (event: NarrationEventName, data: unknown) => {
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       },
       comment: () => {
-        res.write(': keep-alive\n\n');
+        if (!res.writableEnded) res.write(': keep-alive\n\n');
       },
       end: () => {
         if (!res.writableEnded) res.end();

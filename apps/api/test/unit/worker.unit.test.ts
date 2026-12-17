@@ -172,6 +172,18 @@ test('giriş kodu şablonu: kod ve sabit origin; geçersiz veri işlenmez', () =
   assert.throws(() => renderEmail('login_code', '9', {}, {}, { appPublicOrigin: 'x' }), /template_unknown/);
 });
 
+test('bağlantılı giriş kodu şablonu (D2-01): bağlantı # sonrasında, sabit origin; bozuk bağlantı işlenmez', () => {
+  const link = 'A'.repeat(21) + '-_' + 'b'.repeat(20);
+  const r = renderEmail('login_code', '2', { validMinutes: 10 }, { code: '042913', link }, { appPublicOrigin: 'https://ornek.app' });
+  assert.equal(r.subject, 'Giriş kodunuz');
+  assert.match(r.text, /Giriş kodunuz: 042913/);
+  assert.ok(r.text.includes(`https://ornek.app/giris/baglanti#${link}\r\n`));
+  assert.match(r.text, /biri kullanılınca ikisi de geçersiz/);
+  for (const bad of ['kisa', `${link}x`, `${link.slice(0, 42)}=`, `${link.slice(0, 42)}\n`, 42]) {
+    assert.throws(() => renderEmail('login_code', '2', { validMinutes: 10 }, { code: '042913', link: bad }, { appPublicOrigin: 'x' }), /template_data_invalid/);
+  }
+});
+
 test('misafir kod şablonları (ACC-04, GRP-03 AC4, GRP-14): amaca göre başlık; plan ve üye bilgisi yok; geçersiz veri işlenmez', () => {
   const ctx = { appPublicOrigin: 'https://ornek.app' };
   const upgrade = renderEmail('guest_upgrade_code', '1', { validMinutes: 10 }, { code: '042913' }, ctx);

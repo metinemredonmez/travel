@@ -10,6 +10,8 @@ import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { Redis } from 'ioredis';
 import { Sessions } from '../src/modules/identity/sessions.js';
 import { NotificationDigestHandler } from '../src/modules/notifications/digest.handler.js';
+import { EmailSendHandler } from '../src/modules/notifications/email-send.handler.js';
+import type { MailTransport, OutgoingEmail } from '../src/modules/notifications/mail-transport.js';
 import { NoticeMailer } from '../src/modules/notifications/notice-mailer.js';
 import { NotifyFanoutHandler } from '../src/modules/notifications/notify-fanout.handler.js';
 import { PushDispatcher } from '../src/modules/notifications/push-dispatcher.js';
@@ -22,6 +24,7 @@ import { TripLifecycleHandler } from '../src/modules/trips/trip-lifecycle.handle
 import { TripWeatherAlertHandler } from '../src/modules/trips/weather-alert.handler.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
+import type { WorkerConfig } from '../src/platform/config.js';
 import { createDatabase, type Db } from '../src/platform/database.js';
 import type { EventType } from '../src/platform/events.js';
 import { Outbox } from '../src/platform/outbox.js';
@@ -50,6 +53,14 @@ let reminder: PollReminderHandler;
 let lifecycle: TripLifecycleHandler;
 let weatherAlert: TripWeatherAlertHandler;
 let pushSend: PushSendHandler;
+let emailSend: EmailSendHandler;
+const sentMail: OutgoingEmail[] = [];
+const recordingMail: MailTransport = {
+  send: (mail) => {
+    sentMail.push(mail);
+    return Promise.resolve({ providerMessageId: `t-${mail.id}`, duplicate: false });
+  },
+};
 /** Sahte push sağlayıcısı: gönderilenleri toplar; listedeki token için "cihaz kayıtlı değil" döner. Dışarıya istek yok. */
 const pushes: PushMessage[] = [];
 const unregistered = new Set<string>();
@@ -633,6 +644,64 @@ test('mobil push (NOT-03; PRD §11): push alan türde kayıtlı üyenin her ciha
   assert.deepEqual(pushes, []);
 });
 
+test('D2-02 (BUS-05, AZ-01): dağıtımdan sonra, teslimden önce çıkarılan üyeye e-posta ve push gitmez; kalan üye bir kez alır; özet yalnız etkin planları taşır', async () => {
+  const p = await party('scope');
+  const tripId = p.trip.id;
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized IN ($1, $2)', [
+    `note.scope-org.${run}@example.test`,
+    `note.scope-deniz.${run}@example.test`,
+  ]);
+  await asOwner('UPDATE trips.trip_member SET guest_email_normalized = $2, guest_email_verified_at = now() WHERE id = $1', [p.guestId, `ada.${run}@example.test`]);
+  await deliver(tripId);
+  await sendPushes(tripId);
+  const phone = pushToken('scope-phone');
+  assert.equal((await device(p.deniz, { platform: 'ios', pushToken: phone, appVersion: '1.0.0' })).status, 201);
+
+  // Deniz'in harcaması bildirimi (özet türü) çıkarılmadan önce yazılır; anlık oylama bildirimi e-posta ve push kuyruğuna girer.
+  const exp = await call('POST', `/v1/trips/${tripId}/expenses`, p.org, {
+    payerMemberId: p.orgId, amountKurus: 20000, description: 'Odun', category: 'groceries', spentOn: localDay(0), splitType: 'equal',
+    shares: [{ memberId: p.orgId }, { memberId: p.denizId }],
+  }, { 'idempotency-key': key() });
+  assert.equal(exp.status, 201, JSON.stringify(exp.body));
+  const poll = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'date', options: [{ startDate: localDay(30), endDate: localDay(31) }] });
+  assert.equal(poll.status, 201, JSON.stringify(poll.body));
+  await deliver(tripId);
+  const queued = await asOwner<{ id: string; to_address: string }>(
+    "SELECT id, to_address FROM notifications.email_outbox WHERE template_code = 'trip_notice' AND payload->>'tripId' = $1 AND status = 'pending' ORDER BY to_address",
+    [tripId],
+  );
+  assert.deepEqual(queued.map((q) => q.to_address), [`ada.${run}@example.test`, `note.scope-deniz.${run}@example.test`]);
+
+  // Deniz kuyrukta beklerken çıkarılır.
+  const [dv] = await asOwner<{ version: number }>('SELECT version FROM trips.trip_member WHERE id = $1', [p.denizId]);
+  assert.equal((await call('DELETE', `/v1/trips/${tripId}/members/${p.denizId}?version=${dv?.version ?? 0}`, p.org)).status, 204);
+
+  // E-posta: çıkarılan üyeye taşıyıcı çağrılmaz (expired, scope_lost); kalan misafire bir kez gider, tekrar teslim ikinci kez göndermez.
+  sentMail.length = 0;
+  const ctx = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal };
+  for (const q of queued) await emailSend.handle({ emailOutboxId: q.id }, ctx);
+  for (const q of queued) await emailSend.handle({ emailOutboxId: q.id }, ctx);
+  assert.deepEqual(sentMail.map((m) => m.to), [`ada.${run}@example.test`]);
+  const states = await asOwner<{ to_address: string; status: string; last_error_code: string | null }>(
+    'SELECT to_address, status, last_error_code FROM notifications.email_outbox WHERE id = ANY($1::uuid[]) ORDER BY to_address',
+    [queued.map((q) => q.id)],
+  );
+  assert.deepEqual(states.map((r) => [r.status, r.last_error_code]), [['sent', null], ['expired', 'scope_lost']]);
+
+  // Push: kuyruktaki iş çıkarılan üyenin cihazına gönderilmez.
+  pushes.length = 0;
+  assert.deepEqual(await sendPushes(tripId), ['skipped']);
+  assert.deepEqual(pushes, []);
+
+  // Günlük özet: çıkarılmadan önce yazılan harcama bildirimi çıkarılan üyenin özetine girmez.
+  await digest.handle();
+  const digests = await asOwner<{ n: string }>(
+    "SELECT count(*)::text AS n FROM notifications.email_outbox WHERE template_code = 'daily_digest' AND to_address = $1 AND payload::text LIKE '%' || $2 || '%'",
+    [`note.scope-deniz.${run}@example.test`, tripId],
+  );
+  assert.equal(digests[0]?.n, '0');
+});
+
 test('kutu (AC; AZ-01, AZ-04): yalnız kendi bildirimleri; okunmamış filtresi; imleçli sayfa; kimlikle ve ana kadar okundu; başkasınınki yok sayılır', async () => {
   const p = await party('box');
   const tripId = p.trip.id;
@@ -708,6 +777,13 @@ before(async () => {
   );
   fanout = new NotifyFanoutHandler(worker.db, registry, mailer, new PushDispatcher(fakePush, new Outbox()));
   pushSend = new PushSendHandler(worker.db, registry, fakePush);
+  emailSend = new EmailSendHandler(
+    worker.db,
+    { appPublicOrigin: 'https://ornek.app', retryBaseMs: 1 } as unknown as WorkerConfig,
+    { secretKek: process.env.EMAIL_SECRET_KEK as string, secretKekVersion: 1, addressHmacKey: process.env.EMAIL_ADDRESS_HMAC_KEY as string },
+    recordingMail,
+    registry,
+  );
   digest = new NotificationDigestHandler(worker.db, registry, mailer);
   reminder = new PollReminderHandler(worker.db, new Outbox(), registry);
   lifecycle = new TripLifecycleHandler(worker.db, new Outbox(), registry);

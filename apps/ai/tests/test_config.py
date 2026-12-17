@@ -42,6 +42,8 @@ def test_valid_settings(keys: Keys, tmp_path: Path) -> None:
         ({"APP_PROFILE": "prod"}, "yalnız local ve ci"),
         ({"AI_REFERENCE_REFRESH_SECONDS": "0"}, "AI_REFERENCE_REFRESH_SECONDS"),
         ({"AI_PORT": "abc"}, "AI_PORT"),
+        ({"WEB_CONCURRENCY": "4"}, "WEB_CONCURRENCY"),
+        ({"WEB_CONCURRENCY": "0"}, "WEB_CONCURRENCY"),
     ],
 )
 def test_rejects_unsafe_settings(keys: Keys, tmp_path: Path, change: dict[str, str], message: str) -> None:

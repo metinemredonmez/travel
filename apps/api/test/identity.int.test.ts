@@ -80,6 +80,24 @@ async function readCode(email: string, after: number): Promise<string> {
 }
 const seen = new Set<string>();
 
+/** Giriş kodu e-postasındaki kod ve tek kullanımlık bağlantı (D2-01). */
+async function readLinkMail(email: string): Promise<{ code: string; link: string }> {
+  for (let i = 0; i < 300; i++) {
+    const files = (await readdir(mailDir)).filter((f) => f.endsWith('.eml'));
+    for (const f of files.sort().reverse()) {
+      const text = await readFile(join(mailDir, f), 'utf8');
+      const code = /Giriş kodunuz: ([0-9]{6})/.exec(text)?.[1];
+      const link = /\/giris\/baglanti#([A-Za-z0-9_-]{43})\r\n/.exec(text)?.[1];
+      if (text.includes(`To: ${email}\r\n`) && code && link && !seen.has(f)) {
+        seen.add(f);
+        return { code, link };
+      }
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`Bağlantılı kod e-postası bulunamadı: ${email}`);
+}
+
 async function requestCode(email: string): Promise<{ challengeId: string; code: string }> {
   const r = await call('POST', '/v1/auth/otp/request', { body: { email, purpose: 'login' } });
   assert.equal(r.status, 202, JSON.stringify(r.body));
@@ -138,11 +156,11 @@ test('yeni hesap: davet kodu zorunlu; kodla hesap açılır, __Host- çerezleri 
   const email = typed.toLowerCase();
   const { challengeId, code } = await requestCode(typed);
 
-  // E-postadaki bağlantı sabit origin'den (MAIL-01).
+  // E-postadaki bağlantılar sabit origin'den (MAIL-01); giriş bağlantısı `#` sonrasında (D2-01).
   const files = await readdir(mailDir);
   const mails = await Promise.all(files.map((f) => readFile(join(mailDir, f), 'utf8')));
   const mail = mails.find((m) => m.includes(`To: ${email}\r\n`)) ?? '';
-  assert.match(mail, /Giriş sayfası: http:\/\/127\.0\.0\.1:3000\/giris/);
+  assert.match(mail, /http:\/\/127\.0\.0\.1:3000\/giris\/baglanti#[A-Za-z0-9_-]{43}\r\n/);
 
   const noInvite = await call('POST', '/v1/auth/otp/verify', { body: { challengeId, code, client: 'web' } });
   assert.equal(noInvite.status, 403);
@@ -323,6 +341,103 @@ test('gövde spec şemasıyla doğrulanır: bilinmeyen alan 422, JSON dışı 41
     const schema = r.status === 422 ? 'ValidationProblem' : 'Problem';
     assert.deepEqual(validate(`#/components/schemas/${schema}`, r.body), [], JSON.stringify(r.body));
   }
+});
+
+test('giriş bağlantısı (D2-01): kimlik olmadan tek kullanım; kodla birlikte tükenir; süre ve biçim; bağlantı yalnız giriş kodunda', async () => {
+  const email = `baglanti.${run}@example.test`;
+  await seedUser(email);
+  const r = await call('POST', '/v1/auth/otp/request', { body: { email, purpose: 'login' } });
+  assert.equal(r.status, 202);
+  const { code, link } = await readLinkMail(email);
+  const [row] = await asOwner<{ link_hmac: Buffer | null; template_version: string }>(
+    `SELECT c.link_hmac, o.template_version FROM identity.otp_challenge c
+       JOIN notifications.email_outbox o ON o.dedupe_key = 'otp-' || c.id
+      WHERE c.id = $1`,
+    [r.body.challengeId],
+  );
+  assert.equal(row?.link_hmac?.length, 32, 'satırda yalnız 32 baytlık HMAC');
+  assert.ok(!row?.link_hmac?.equals(Buffer.from(link)), 'ham bağlantı saklanmaz');
+  assert.equal(row?.template_version, '2');
+
+  // Girişim kimliği olmadan bağlantıyla giriş: web çerezi ve aynı AuthResult.
+  const ok = await call('POST', '/v1/auth/otp/link', { body: { token: link, client: 'web' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(validate('#/components/schemas/AuthResult', ok.body), []);
+  assert.equal((ok.body.user as { email: string }).email, email);
+  assert.ok(ok.cookies.some((c) => c.startsWith('__Host-sid=')));
+  const me = await call('GET', '/v1/me', { cookie: cookieHeader(ok.cookies), origin: null });
+  assert.equal(me.status, 200);
+  // Tek kullanım: aynı bağlantı da aynı e-postadaki kod da artık geçmez (tek challenge).
+  for (const again of [
+    await call('POST', '/v1/auth/otp/link', { body: { token: link, client: 'web' } }),
+    await call('POST', '/v1/auth/otp/verify', { body: { challengeId: r.body.challengeId, code, client: 'web' } }),
+  ]) {
+    assert.deepEqual([again.status, again.body.code], [400, 'otp-invalid']);
+  }
+  // Güvenlik olayı arka planda yazılır.
+  let events: { reason_code: string; details: Record<string, unknown> }[] = [];
+  for (let i = 0; i < 100 && events.length === 0; i++) {
+    events = await asOwner<{ reason_code: string; details: Record<string, unknown> }>(
+      "SELECT reason_code, details FROM platform.security_event WHERE event_type = 'auth.login.succeeded' AND actor_id = $1",
+      [(ok.body.user as { id: string }).id],
+    );
+    if (events.length === 0) await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.deepEqual(events.map((e) => [e.reason_code, e.details.via]), [['login', 'link']]);
+
+  // Bilinmeyen ama biçimi doğru token kodla aynı yanıtı alır; biçimsiz token şema hatası (422).
+  const unknown = await call('POST', '/v1/auth/otp/link', { body: { token: 'Z'.repeat(43), client: 'web' } });
+  assert.deepEqual([unknown.status, unknown.body.code], [400, 'otp-invalid']);
+  assert.equal((await call('POST', '/v1/auth/otp/link', { body: { token: 'kisa', client: 'web' } })).status, 422);
+
+  // Süresi geçmiş bağlantı geçmez (kodla aynı süre).
+  const late = await call('POST', '/v1/auth/otp/request', { body: { email, purpose: 'login' } });
+  const lateMail = await readLinkMail(email);
+  await asOwner("UPDATE identity.otp_challenge SET created_at = now() - interval '11 minutes', expires_at = now() - interval '2 minutes' WHERE id = $1", [
+    late.body.challengeId,
+  ]);
+  const expired = await call('POST', '/v1/auth/otp/link', { body: { token: lateMail.link, client: 'web' } });
+  assert.deepEqual([expired.status, expired.body.code], [400, 'otp-invalid']);
+
+  // Bağlantı yalnız giriş amacında: veritabanı başka amaçta bağlantı kaydını reddeder.
+  await assert.rejects(
+    asOwner("UPDATE identity.otp_challenge SET purpose = 'guest_upgrade' WHERE id = $1", [late.body.challengeId]),
+    /otp_challenge_link_hmac_ck/,
+  );
+});
+
+test('kilitlenme koruması (D2-01, AUT-02): başkası kodu kilitlese ve kotayı doldursa da sahibi e-postadaki bağlantıyla girer', async () => {
+  const victim = `kurban.${run}@example.test`;
+  await seedUser(victim);
+  // Saldırgan kurbanın adresine kotanın tamamı kadar kod ister ve girişim kimliklerini bilerek kodları kilitler.
+  const challenges: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const r = await call('POST', '/v1/auth/otp/request', { body: { email: victim, purpose: 'login' } });
+    assert.equal(r.status, 202);
+    challenges.push(r.body.challengeId as string);
+  }
+  const limited = await call('POST', '/v1/auth/otp/request', { body: { email: victim, purpose: 'login' } });
+  assert.deepEqual([limited.status, limited.body.code], [429, 'captcha-required']);
+  const last = challenges[challenges.length - 1] as string;
+  for (let i = 0; i < 5; i++) {
+    const w = await call('POST', '/v1/auth/otp/verify', { body: { challengeId: last, code: '000000', client: 'web' } });
+    assert.equal(w.status, 400);
+  }
+  const mails: { code: string; link: string }[] = [];
+  for (let i = 0; i < 5; i++) mails.push(await readLinkMail(victim));
+  // Kurban girişim kimliğini bilmez; kutusundaki son e-postanın bağlantısı (kodu kilitli olsa da) içeri alır.
+  const [newest] = await asOwner<{ id: string }>(
+    "SELECT id FROM identity.otp_challenge WHERE email_normalized = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
+    [victim],
+  );
+  assert.equal(newest?.id, last);
+  let entered = 0;
+  for (const m of mails) {
+    const r = await call('POST', '/v1/auth/otp/link', { body: { token: m.link, client: 'web' } });
+    if (r.status === 200) entered++;
+    else assert.deepEqual([r.status, r.body.code], [400, 'otp-invalid']);
+  }
+  assert.equal(entered, 5, 'kilitli koddaki dahil her e-postanın bağlantısı bir kez geçer');
 });
 
 test('e-posta başına saatte 5 kod; 6. istek 429 captcha-required; yanıt hesabın varlığını sızdırmaz (ACC-01 AC2, AC4)', async () => {

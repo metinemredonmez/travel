@@ -42,6 +42,8 @@ export interface LoginCodeEmail {
   validMinutes: number;
   /** Tekilleştirme: aynı challenge için ikinci satır oluşmaz. */
   challengeId: string;
+  /** Yalnız giriş kodu (D2-01): e-postadaki tek kullanımlık bağlantı. Kodla aynı zarfta şifreli durur. */
+  linkToken?: string;
 }
 
 @Injectable()
@@ -58,7 +60,10 @@ export class EmailOutbox {
   async enqueueLoginCode(trx: Transaction<Database>, mail: LoginCodeEmail): Promise<void> {
     const id = uuidv7();
     const template = CODE_TEMPLATES[mail.purpose ?? 'login'];
-    const sealed = this.key.seal(Buffer.from(JSON.stringify({ code: mail.code }), 'utf8'), secretAad(id, template));
+    // Bağlantılı giriş kodu şablonun 2. sürümüyle gider; eski satırlar 1. sürümle gönderilmeye devam eder.
+    const secret = mail.linkToken !== undefined ? { code: mail.code, link: mail.linkToken } : { code: mail.code };
+    const version = mail.linkToken !== undefined ? '2' : '1';
+    const sealed = this.key.seal(Buffer.from(JSON.stringify(secret), 'utf8'), secretAad(id, template));
     await trx
       .insertInto('notifications.email_outbox')
       .values({
@@ -67,7 +72,7 @@ export class EmailOutbox {
         to_address: mail.to,
         to_address_hmac: addressHmac(this.keys.addressHmacKey, mail.to),
         template_code: template,
-        template_version: '1',
+        template_version: version,
         payload: JSON.stringify({ validMinutes: mail.validMinutes }),
         secret_payload_ciphertext: sealed.ciphertext,
         secret_wrapped_dek: sealed.wrappedDek,

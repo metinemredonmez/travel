@@ -1,4 +1,4 @@
-// /v1/auth/* — operationId: requestOtp, verifyOtp, startOidc, completeOidc, refreshSession, logout (43-openapi.yaml).
+// /v1/auth/* — operationId: requestOtp, verifyOtp, verifyOtpLink, startOidc, completeOidc, refreshSession, logout (43-openapi.yaml).
 // Gövde şeması, kimlik gereksinimi, Origin/CSRF ve hız sınırı platform guard'larında spec'ten uygulanır.
 import { Controller, Header, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -32,6 +32,14 @@ export class AuthController {
   @AllowedQuery()
   async verifyOtp(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['AuthResult']> {
     return this.otp.verify(req.body as Schemas['OtpVerifyInput'], req, res);
+  }
+
+  /** D2-01: e-postadaki tek kullanımlık giriş bağlantısı (web sayfası yalnız tıklamayla gönderir). */
+  @Post('otp/link')
+  @HttpCode(200)
+  @AllowedQuery()
+  async verifyOtpLink(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['AuthResult']> {
+    return this.otp.verifyLink(req.body as Schemas['OtpLinkInput'], req, res);
   }
 
   @Post('oidc/:provider/start')

@@ -268,6 +268,76 @@ paths:
       x-controls: [AUT-02, AUT-03, SES-01, SES-02, BUS-02, PRS-01, WEB-03]
       x-prd-stories: [ACC-01, ACC-03, ACC-04, GRP-03]
       x-prd-a8: listed
+  "/v1/auth/otp/link":
+    post:
+      operationId: verifyOtpLink
+      tags: [Kimlik]
+      summary: E-postadaki giriş bağlantısıyla oturum aç
+      description: "Dış denetim D2-01 (AUT-02, RES-01; sahip kararı 17.12.2026). `login` amaçlı her kod e-postası ayrıca tek kullanımlık bir bağlantı taşır (`{APP_PUBLIC_ORIGIN}/giris/baglanti#<token>`; 256 bit, satırda HMAC'i). Bağlantı girişim kimliği (`challengeId`) gerektirmez ve yanlış kod sayacından bağımsızdır: başkası bu adrese kod isteyip kotayı ve kilidi doldursa da posta kutusunun sahibi gelen e-postadaki bağlantıyla girer. Kodla aynı challenge'dır: biri kullanılınca ikisi de geçersiz, süre aynı (10 dk). Token `#` sonrasında durur (sunucuya ve e-posta tarayıcılarının ön yüklemesine gitmez); web sayfası yalnız kullanıcının tıklamasıyla bu ucu çağırır. Geçersiz, kullanılmış, süresi geçmiş ya da giriş dışı amaçlı token `verifyOtp` ile aynı 400 `otp-invalid` yanıtını alır. Yeni hesap, beta kodu, misafir çerezi (`claimableGuestMembership`), mobil (`client: mobile`) ve oturum yenileme kuralları `verifyOtp` ile aynıdır."
+      parameters:
+        - $ref: "#/components/parameters/ClientVersion"
+        - $ref: "#/components/parameters/ClientIntegrity"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpLinkInput"
+            examples:
+              web:
+                summary: Web girişi
+                value:
+                  token: "example-giris-baglantisi-yer-tutucusu-00001"
+                  client: web
+      responses:
+        "200":
+          description: Oturum açıldı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+            Set-Cookie:
+              description: "Web: `__Host-sid` oturum çerezi ve eşi `__Host-csrf` (`verifyOtp` ile aynı). Mobilde kurulmaz."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - {}
+        - guestCookie: []
+      x-identity: anonim (misafir çerezi varsa yükseltme)
+      x-idempotency: none
+      x-rate-limit-class: auth-otp-link
+      x-controls: [AUT-02, AUT-03, SES-01, SES-02, BUS-02, RES-01, WEB-03]
+      x-prd-stories: [ACC-01, ACC-03, ACC-04]
+      x-prd-a8: listed
   "/v1/auth/oidc/{provider}/start":
     post:
       operationId: startOidc
@@ -10439,6 +10509,32 @@ components:
           maxLength: 64
           pattern: "^[A-Za-z0-9_-]+$"
           description: "Mobilde grup davetiyle gelen yeni kullanıcı: beta kodu yerine geçer (ACC-03 AC2; bayrakla kapatılabilir). Daveti tüketmez."
+        deviceName:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Mobil oturum listesinde gösterilecek ad.
+      additionalProperties: false
+    OtpLinkInput:
+      type: object
+      required: [token, client]
+      description: "E-postadaki giriş bağlantısının `#` sonrası (D2-01). `client`, `betaInviteCode` ve `deviceName` `OtpVerifyInput` ile aynı."
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+        client:
+          type: string
+          enum: [web, mobile]
+          description: "`mobile` ise yanıt token çifti döner; `web` ise çerez kurulur."
+        betaInviteCode:
+          type: string
+          minLength: 6
+          maxLength: 64
+          pattern: "^[A-Z0-9-]+$"
+          description: "Yeni hesap ve `beta.invite_required` açıkken zorunlu (ACC-03)."
         deviceName:
           type: string
           minLength: 1

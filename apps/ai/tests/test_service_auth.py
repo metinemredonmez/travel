@@ -16,8 +16,8 @@ NOW = 1_800_000_000.0
 RSV = "01938a30-1111-7aaa-8bbb-000000000001"
 
 
-def verifier(keys: Keys, now: float = NOW, replay: ReplayCache | None = None) -> ServiceTokenVerifier:
-    return ServiceTokenVerifier(keys.public(), clock=lambda: now, replay=replay)
+def verifier(keys: Keys, now: float = NOW, replay: ReplayCache | None = None, started_at: float = NOW - 600) -> ServiceTokenVerifier:
+    return ServiceTokenVerifier(keys.public(), clock=lambda: now, replay=replay, started_at=started_at)
 
 
 def code_of(v: ServiceTokenVerifier, token: str | None, scope: str = "ai:mask") -> tuple[int, str]:
@@ -90,3 +90,18 @@ def test_replay_cache_is_bounded_and_fails_closed(keys: Keys) -> None:
     # Süresi dolanlar temizlenince yer açılır.
     later = verifier(keys, now=NOW + 120, replay=cache)
     later.verify(f"Bearer {make_token(keys.api, now=NOW + 120)}", "ai:mask")
+
+
+def test_restart_rejects_tokens_issued_before_process_start(keys: Keys) -> None:
+    """D2-08 (TOK-02, AUT-05): yeniden başlatma önbelleği boşaltır; önceki sürecin görmüş olabileceği token geçmez."""
+    old = verifier(keys)
+    token = make_token(keys.api, now=NOW - 2)
+    assert old.verify(f"Bearer {token}", "ai:mask").issuer == "api"
+    # Süreç yeniden başladı: aynı token (ömrü dolmamış) yeni süreçte 503; yeni imzalanan token geçer.
+    clock = [NOW]
+    fresh = ServiceTokenVerifier(keys.public(), clock=lambda: clock[0])
+    assert code_of(fresh, token) == (503, "replay_window")
+    # Tolerans içinde (eski süreç iat ≤ şimdi + 5 kabul ederdi) imzalanan token da geçmez.
+    assert code_of(fresh, make_token(keys.api, now=NOW + 4)) == (503, "replay_window")
+    clock[0] = NOW + 6
+    assert fresh.verify(f"Bearer {make_token(keys.api, now=NOW + 6)}", "ai:mask").issuer == "api"

@@ -25,6 +25,38 @@ export function git(args: string[]): string {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 }
 
+/**
+ * Taban commit seçimi (D2-06; OPS-03, KEY-02, DAT-04). Geçerli taban → aralık. Taban boş, sıfırlardan oluşan
+ * (ilk itme), bozuk ya da depoda yok (zorla itme) ise CI'da kapı sessizce kısalmaz: tam geçmiş taranır. Yerel
+ * çalıştırmada aralık denetimi uyarıyla atlanır. Değer git'e yalnız onaltılık biçim doğrulandıktan sonra gider
+ * (`--` ile başlayan bir değer seçenek olarak yorumlanamaz).
+ */
+export type BaseChoice = { mode: 'range'; base: string } | { mode: 'full'; reason: string } | { mode: 'skip'; reason: string };
+
+export function chooseBase(value: string | undefined, opts: { ci: boolean; exists: (commit: string) => boolean }): BaseChoice {
+  let reason: string;
+  if (!value) reason = 'taban yok';
+  else if (/^0+$/.test(value)) reason = 'taban sıfır (ilk itme)';
+  else if (!/^[0-9a-f]{7,64}$/i.test(value)) reason = 'taban biçimi geçersiz';
+  else if (!opts.exists(value)) reason = 'taban depoda yok (zorla itme ya da sığ klon)';
+  else return { mode: 'range', base: value };
+  return opts.ci ? { mode: 'full', reason } : { mode: 'skip', reason };
+}
+
+export function commitExists(commit: string): boolean {
+  try {
+    git(['cat-file', '-e', `${commit}^{commit}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** GitHub Actions ve genel CI ortamı. */
+export function inCi(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CI === 'true' || env.GITHUB_ACTIONS === 'true';
+}
+
 /** Depoda izlenen dosyalar (git ls-files); silinmiş ama indekste kalanlar atlanır. */
 export function trackedFiles(): string[] {
   return git(['ls-files', '-z'])

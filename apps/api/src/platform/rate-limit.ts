@@ -70,8 +70,10 @@ export function takePendingCaptcha(req: Request): CaptchaPending[] {
 // (e-posta HMAC'i, davet token'ı, refresh ailesi) ilgili servis içinde `consume` ile sayılır.
 export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // ACC-01 AC2: IP başına saatte 20 kod talebi (guard); e-posta başına saatte 5 (servis, `auth-otp-email`).
-  // AUT-02: aşımda geçerli CAPTCHA token'ı geçirir; tavan IP başına saatte 60 ve e-posta başına saatte 10 ek kod
-  // (Varsayım). Sağlayıcı kapalıysa (`CAPTCHA_PROVIDER` yok; yalnız local/ci) aşım pencere sonuna dek ret.
+  // AUT-02: aşımda geçerli CAPTCHA token'ı geçirir; tavan IP başına saatte 60 ek kod (Varsayım) ve e-posta başına
+  // 10 dakikada 1 ek kod (D2-01): pencere kod ve bağlantı süresine (10 dk) eşit olduğundan, başkası kotayı CAPTCHA
+  // çözerek doldursa da adres sahibinin kutusunda her an geçerli bir giriş bağlantısı vardır ya da yeni kod isteyebilir.
+  // Sağlayıcı kapalıysa (`CAPTCHA_PROVIDER` yok; yalnız local/ci) aşım pencere sonuna dek ret.
   'auth-otp-request': {
     windows: [{ limit: 20, windowSeconds: 3_600 }],
     onStoreError: 'deny',
@@ -85,11 +87,13 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
     exceeded: 'captcha-required',
     captcha: { action: 'otp_request', ceiling: 'auth-otp-email-captcha' },
   },
-  'auth-otp-email-captcha': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  'auth-otp-email-captcha': { windows: [{ limit: 1, windowSeconds: 600 }], onStoreError: 'deny' },
   // RES-01: sağlayıcıya giden doğrulama, IP başına 10 dakikada 60 (uydurma token'larla istek attırılamaz; Varsayım).
   'captcha-verify': { windows: [{ limit: 60, windowSeconds: 600 }], onStoreError: 'deny' },
   // Kod başına 5 yanlış deneme veritabanında; IP başına 10 dakikada 30 doğrulama (43-api §7, Varsayım).
   'auth-otp-verify': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
+  // E-postadaki giriş bağlantısı (D2-01): token 256 bit, tahmin edilemez; yine de IP başına 10 dakikada 30 (Varsayım).
+  'auth-otp-link': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
   // Apple/Google başlatma ve callback: IP başına 10 dakikada 20 (43-api §7, Varsayım; ACC-02).
   'auth-oidc': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny' },
   // Mobil yenileme (SES-05; 43-api §7, Varsayım): kapıda IP başına dakikada 60; servis içinde aile başına dakikada 10.

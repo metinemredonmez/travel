@@ -32,6 +32,31 @@ function codeEmail(subject: string, label: string, ignoreNote: string, page: str
   };
 }
 
+/**
+ * Bağlantılı giriş kodu (D2-01). Bağlantı `#` sonrasında: sunucuya, vekile ve e-posta tarayıcılarının ön yüklemesine
+ * gitmez; sayfa yalnız "Giriş yap" tıklamasıyla gönderir. Bağlantı da kod gibi tek kullanımlık ve aynı süreli.
+ */
+function loginCodeWithLink(payload: Record<string, unknown>, secret: Record<string, unknown>, ctx: RenderContext): RenderedEmail {
+  const code = secret.code;
+  const link = secret.link;
+  const minutes = payload.validMinutes;
+  if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code) || typeof minutes !== 'number') throw new Error('template_data_invalid');
+  if (typeof link !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(link)) throw new Error('template_data_invalid');
+  return {
+    subject: 'Giriş kodunuz',
+    text: [
+      `Giriş kodunuz: ${code}`,
+      '',
+      'Kodu yazmak yerine bu bağlantıyı açıp "Giriş yap" düğmesine de basabilirsiniz:',
+      `${ctx.appPublicOrigin}/giris/baglanti#${link}`,
+      '',
+      `Kod ve bağlantı ${minutes} dakika geçerlidir; biri kullanılınca ikisi de geçersiz olur.`,
+      'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesabınızda değişiklik yapılmadı. Bağlantıyı kimseyle paylaşmayın.',
+      '',
+    ].join('\r\n'),
+  };
+}
+
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max && !/[\r\n]/.test(v) ? v : null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -120,6 +145,8 @@ const TEMPLATES: Record<string, Renderer> = {
     'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesabınızda değişiklik yapılmadı.',
     '/giris',
   ),
+  // D2-01: giriş kodu + tek kullanımlık giriş bağlantısı.
+  'login_code@2': loginCodeWithLink,
   // ACC-04: plana misafir olarak katılan kişi hesap açıyor ya da hesabına giriyor.
   'guest_upgrade_code@1': codeEmail(
     'Hesap kodunuz',

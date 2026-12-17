@@ -5,6 +5,8 @@
 // - Kategori işlem iletisi (`transactional`); pazarlama değildir, İYS onayı gerektirmez. Bastırma listesi gönderim
 //   anında denetlenir (email-send).
 // - Tekil anahtar: aynı olay ve alıcı için ikinci satır yok; `email.queued` olayı yalnız yeni satırda yazılır.
+// - Alıcı kapsamı (D2-02, BUS-05): satır alıcıyı ve planları taşır; email-send gönderimden hemen önce alıcının bu
+//   planlarda hâlâ etkin üye olduğunu sorar (kuyrukta beklerken çıkarılan üyeye gitmez).
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import type { EmailKeys } from '../../platform/config.js';
@@ -21,6 +23,8 @@ export interface NoticeMail {
   template: 'trip_notice' | 'daily_digest';
   payload: Record<string, unknown>;
   dedupeKey: string;
+  /** İletinin içeriğinin geldiği planlar; teslim anında alıcının etkin üyeliği bunlar için yeniden denetlenir. */
+  tripIds: readonly string[];
 }
 
 @Injectable()
@@ -48,6 +52,9 @@ export class NoticeMailer {
         template_version: '1',
         payload: JSON.stringify(mail.payload),
         dedupe_key: mail.dedupeKey,
+        scope_user_id: mail.userId,
+        scope_member_id: mail.userId === null ? mail.memberId : null,
+        scope_trip_ids: [...new Set(mail.tripIds)],
       })
       .onConflict((oc) => oc.doNothing())
       .executeTakeFirst();

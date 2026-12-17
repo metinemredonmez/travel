@@ -3,6 +3,8 @@
 // 1. Satır kilitlenir; son durumdaysa iş biter (tekrar teslim çift gönderim üretmez).
 //    Son geçerlilik geçmişse gönderilmez (`expired`), adres bastırma listesindeyse `suppressed`;
 //    ikisinde de gizli yük aynı transaction'da silinir.
+//    Plan kapsamlı satırda (D2-02, BUS-05) alıcının plandaki etkin üyeliği yeniden sorulur: üyeliği kalmayan plan
+//    bildirimi gönderilmez (`expired`, `scope_lost`); günlük özetten yalnız üyeliği kalmayan planların bölümü çıkar.
 // 2. `sending` olarak işaretlenir, deneme sayısı artar; kilit bırakılır.
 // 3. Gizli yük açılır, şablon işlenir, taşıyıcı satır kimliğiyle gönderir (idempotent).
 // 4. `sent` yazılır, gizli yük silinir. Gönderim hatasında `failed` + sonraki deneme zamanı; BullMQ yeniden dener.
@@ -23,7 +25,7 @@ import { renderEmail } from './templates.js';
 const TERMINAL = ['sent', 'suppressed', 'expired'] as const;
 
 type Claim =
-  | { kind: 'skip'; reason: 'gone' | 'terminal' | 'expired' | 'suppressed' }
+  | { kind: 'skip'; reason: 'gone' | 'terminal' | 'expired' | 'suppressed' | 'scope_lost' }
   | {
       kind: 'send';
       row: {
@@ -35,6 +37,21 @@ type Claim =
         sealed: { ciphertext: Buffer; wrappedDek: Buffer; keyVersion: number } | undefined;
       };
     };
+
+/**
+ * Kapsamlı iletinin teslim anındaki içeriği: üyeliği kalmayan plan yoksa aynı nesne, günlük özette yalnız etkin
+ * planların bölümleri, gönderilecek bir şey kalmadıysa `null`. Bilinmeyen kapsamlı şablon gönderilmez (fail-closed).
+ */
+export function scopedPayload(template: string, payload: Record<string, unknown>, active: ReadonlySet<string>): Record<string, unknown> | null {
+  if (template === 'trip_notice') return typeof payload.tripId === 'string' && active.has(payload.tripId) ? payload : null;
+  if (template === 'daily_digest') {
+    const groups = Array.isArray(payload.groups) ? (payload.groups as { tripId?: unknown }[]) : [];
+    const kept = groups.filter((g) => typeof g.tripId === 'string' && active.has(g.tripId));
+    if (kept.length === 0) return null;
+    return kept.length === groups.length ? payload : { ...payload, groups: kept };
+  }
+  return null;
+}
 
 @Injectable()
 export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit {
@@ -61,7 +78,7 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
   async handle({ emailOutboxId }: { emailOutboxId: string }, ctx: JobContext): Promise<void> {
     const claim = await this.db.transaction().execute((trx) => this.claim(trx, emailOutboxId));
     if (claim.kind === 'skip') {
-      if (claim.reason === 'expired' || claim.reason === 'suppressed') {
+      if (claim.reason === 'expired' || claim.reason === 'suppressed' || claim.reason === 'scope_lost') {
         this.logger.log({ event: `email.${claim.reason}`, emailOutboxId });
       }
       return;
@@ -127,6 +144,9 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
         'secret_payload_ciphertext',
         'secret_wrapped_dek',
         'secret_key_version',
+        'scope_user_id',
+        'scope_member_id',
+        'scope_trip_ids',
       ])
       .select(sql<boolean>`not_after IS NOT NULL AND not_after <= now()`.as('expired'))
       .where('id', '=', id)
@@ -146,6 +166,20 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
       if (consent[0]?.ok !== true) {
         await this.closeIn(trx, row.id, 'suppressed', null);
         return { kind: 'skip', reason: 'suppressed' };
+      }
+    }
+    let payload = row.payload as Record<string, unknown>;
+    if (row.scope_trip_ids !== null) {
+      const { rows: active } = await sql<{ trips: string[] }>`
+        SELECT notifications.recipient_active_trips(${row.scope_user_id}::uuid, ${row.scope_member_id}::uuid, ${row.scope_trip_ids}::uuid[]) AS trips`.execute(trx);
+      const kept = scopedPayload(row.template_code, payload, new Set(active[0]?.trips ?? []));
+      if (kept === null) {
+        await this.closeIn(trx, row.id, 'expired', 'scope_lost');
+        return { kind: 'skip', reason: 'scope_lost' };
+      }
+      if (kept !== payload) {
+        payload = kept;
+        await trx.updateTable('notifications.email_outbox').set({ payload: JSON.stringify(kept) }).where('id', '=', row.id).execute();
       }
     }
     const scopes = row.category === 'marketing' ? ['all', 'marketing'] : ['all'];
@@ -175,7 +209,7 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
         to: row.to_address,
         template: row.template_code,
         version: row.template_version,
-        payload: row.payload as Record<string, unknown>,
+        payload,
         sealed,
       },
     };

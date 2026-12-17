@@ -88,6 +88,8 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
     delete process.env[k];
   }
   // CAPTCHA testte varsayılan kapalı (aşım pencere sonuna dek ret); açık olan testler yerel taklidi verir (captcha-stub.ts).
-  for (const k of ['CAPTCHA_PROVIDER', 'CAPTCHA_SECRET', 'CAPTCHA_SITE_KEY', 'CAPTCHA_STUB_BASE_URL']) delete process.env[k];
+  for (const k of ['CAPTCHA_PROVIDER', 'CAPTCHA_SECRET', 'CAPTCHA_SITE_KEY', 'CAPTCHA_SITE_KEY_OTP_REQUEST', 'CAPTCHA_SITE_KEY_TRIP_JOIN', 'CAPTCHA_STUB_BASE_URL']) {
+    delete process.env[k];
+  }
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

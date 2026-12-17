@@ -125,7 +125,7 @@ def test_summarize_route(settings: Settings, keys: Keys, write_reference: Callab
     def headers() -> dict[str, str]:
         return auth(keys, scope="ai:summarize", rsv=RSV, maxCostMicros=5_000)
 
-    with TestClient(create_app(settings, llm=llm), raise_server_exceptions=False) as c:
+    with TestClient(create_app(settings, llm=llm, started_at=0.0), raise_server_exceptions=False) as c:
         r = c.post("/internal/v1/summarize", json=SUMMARY_BODY, headers=headers())
         assert r.status_code == 200
         body = r.json()

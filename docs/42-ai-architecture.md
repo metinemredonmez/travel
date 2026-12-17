@@ -158,6 +158,11 @@ flowchart LR
 - JWT alanları: `iss=api` ya da `iss=worker`, `aud=ai`, `exp` ≤ 60 sn, `jti` (tekrar oynatmaya karşı süreç içi önbellekte 60 sn tutulur), `scope` (`ai:mask`, `ai:parse`, `ai:narrate`, `ai:summarize`, `ai:eval`; UC-4 açılırsa yalnız `api-admin` için `ai:draft`), `rsv` (defterdeki rezervasyon kimliği), `maxCostMicros` (bu çağrı için ayrılan üst sınır).
 - `ai`, `rsv` ve `maxCostMicros` taşımayan bir istekte LLM'i çağırmaz; `403` (`budget_reservation_missing`) döner. `ai:mask` kapsamı LLM çağırmadığı için rezervasyon istemez.
 - İmza anahtarı `api` ve `worker` için ayrıdır. JWT doğrulaması TOK-01 ve TOK-02'ye, anahtar dağıtımı ve erişim sınırı KEY-02'ye göre yapılır; boş ya da varsayılan anahtarla servis başlamaz (KEY-01). Ayrıntı [40-architecture.md](40-architecture.md).
+- **Tek süreç, tek kopya (D2-08; TOK-02, AUT-05; 17.12.2026):** `jti` önbelleği süreç içidir. Bu yüzden:
+  - `python -m travel_ai` `workers=1` ile başlar; `WEB_CONCURRENCY` 1 dışında bir değerse süreç başlamaz.
+  - Dağıtımda `ai` tek kopya çalışır. Yatay ölçek (birden çok kopya ya da süreç) ortak bir tekrar deposu ister (ör. Valkey `SET NX`, anahtar `jti`, süre `exp` + 5 sn); o gelene kadar ölçek dikeydir.
+  - Yeniden başlatmada önbellek boşalır. Önceki sürecin görmüş olabileceği bir token yeni süreçte geçmesin diye `iat`'ı süreç başlangıcı + 5 sn'den önce olan token 503 `replay_window` alır. Eski süreç `iat ≤ şimdi + 5 sn` kuralıyla çalıştığı için gördüğü her token'ın `iat`'ı bu sınırın altındadır. Bedeli: açılıştan sonraki ilk 5 sn (artı çağıranla saat farkı) çağrılar 503 alır; çağıran bunu servis kesintisi gibi ele alır (yedek yanıt ya da yeniden deneme).
+  - Testler: `tests/test_service_auth.py` (yeniden başlatma), `tests/test_app.py` (uygulama düzeyi), `tests/test_config.py` (`WEB_CONCURRENCY`); mutasyon denetimi: kural kaldırılınca iki test düşer.
 
 **Veri erişimi kararı: `ai` doğrudan veritabanına bağlanmaz.**
 

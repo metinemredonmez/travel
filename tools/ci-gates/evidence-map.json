@@ -1,0 +1,40 @@
+[
+  {
+    "control": "AUT-02",
+    "tests": [
+      {
+        "file": "apps/api/test/captcha.int.test.ts",
+        "name": "AUT-02: başkası kotayı doldursa da kurban geçerli CAPTCHA ile kod alır; CAPTCHA'sız 429; tavan aşılınca 429 rate-limited"
+      },
+      {
+        "file": "apps/api/test/captcha.int.test.ts",
+        "name": "AUT-02 ortak NAT: IP sınırında token CSRF ve gövde doğrulandıktan sonra değerlendirilir; iki boyut aşılınca bir kez sorulur"
+      },
+      {
+        "file": "apps/api/test/identity.int.test.ts",
+        "name": "5 yanlış denemede kod yanar; doğru kod da artık geçmez; olay yazılır (AUT-02)"
+      },
+      {
+        "file": "apps/api/test/identity.int.test.ts",
+        "name": "kilitlenme koruması (D2-01, AUT-02): başkası kodu kilitlese ve kotayı doldursa da sahibi e-postadaki bağlantıyla girer"
+      },
+      {
+        "file": "apps/api/test/trip-join.int.test.ts",
+        "name": "IP + plan başına saatte 10 deneme; aşımda captcha-required, sayaç tüketilmez; geçerli CAPTCHA geçirir (AC5, AUT-02, AUT-05)"
+      }
+    ]
+  },
+  {
+    "control": "BUS-05",
+    "tests": [
+      {
+        "file": "apps/api/test/notifications.int.test.ts",
+        "name": "olaydan bildirime (PRD §11): katılım organizatöre, oylama ve karar üyelere, teyit isteği ilgili üyeye; harcama ve transfer ilgililere; işlemi yapana yok; tekrar yok"
+      },
+      {
+        "file": "apps/api/test/notifications.int.test.ts",
+        "name": "D2-02 (BUS-05, AZ-01): dağıtımdan sonra, teslimden önce çıkarılan üyeye e-posta ve push gitmez; kalan üye bir kez alır; özet yalnız etkin planları taşır"
+      }
+    ]
+  }
+]

@@ -6,6 +6,8 @@
 // (`invalid-input-response`); `dup-` sağlayıcının tekrar kodunu döner; `host-` ve `act-` geçer ama hostname ya da
 // action başkadır; `down-` 500; `err-` `internal-error`. Sağlayıcı gibi tek kullanımlıktır: ikinci kez gelen token
 // tekrar kodu alır. Her çağrı form alanlarıyla kaydedilir (testler IP gönderilmediğini ve tek değerlendirmeyi denetler).
+// hCaptcha'da token `@<akış>` ile biterse o akışın site anahtarıyla üretilmiş sayılır; başka anahtarla doğrulanırsa
+// reddedilir (gerçek sağlayıcıda token üretildiği site anahtarına bağlıdır; D2-05).
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -24,7 +26,13 @@ export interface CaptchaStub {
   close(): Promise<void>;
 }
 
-export async function startCaptchaStub(opts: { secret: string; siteKey?: string; hostname: string; action: string }): Promise<CaptchaStub> {
+export async function startCaptchaStub(opts: {
+  secret: string;
+  /** hCaptcha akış → site anahtarı; verilirse gelen `sitekey` bunlardan biri olmalı. */
+  siteKeys?: Record<string, string>;
+  hostname: string;
+  action: string;
+}): Promise<CaptchaStub> {
   const calls: CaptchaCall[] = [];
   const seen = new Set<string>();
 
@@ -45,8 +53,14 @@ export async function startCaptchaStub(opts: { secret: string; siteKey?: string;
     const fail = (code: string) => reply(res, 200, { success: false, 'error-codes': [code] });
     if (!contentType.startsWith('application/x-www-form-urlencoded')) return fail('bad-request');
     if (form.secret !== opts.secret) return fail('invalid-input-secret');
-    if (provider === 'hcaptcha' && opts.siteKey !== undefined && form.sitekey !== opts.siteKey) return fail('sitekey-secret-mismatch');
+    const known = opts.siteKeys === undefined ? undefined : Object.values(opts.siteKeys);
+    if (provider === 'hcaptcha' && known !== undefined && !known.includes(form.sitekey ?? '')) return fail('sitekey-secret-mismatch');
     const token = form.response ?? '';
+    const issuedFor = /@([a-z_]+)$/.exec(token)?.[1];
+    if (provider === 'hcaptcha' && issuedFor !== undefined && opts.siteKeys?.[issuedFor] !== form.sitekey) {
+      seen.add(token);
+      return fail('invalid-input-response');
+    }
     if (token === '') return fail('missing-input-response');
     const replay = provider === 'turnstile' ? 'timeout-or-duplicate' : 'already-seen-response';
     if (seen.has(token)) return fail(replay);

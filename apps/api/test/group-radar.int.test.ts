@@ -10,7 +10,8 @@ import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { Redis } from 'ioredis';
 import { cellFromPoint } from '../src/modules/geo/cells.js';
 import { Sessions } from '../src/modules/identity/sessions.js';
-import { SESSION_COOKIE } from '../src/platform/access.js';
+import { RadarNarrationSource } from '../src/modules/radar/index.js';
+import { type Principal, SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import type { Db } from '../src/platform/database.js';
 import { DATABASE } from '../src/platform/tokens.js';
@@ -240,10 +241,17 @@ test('herkese uyan (AC3, AC6): menzil herkese sert filtre; katılımcılar going
   assert.equal((await readSearch(outsider, s.id)).status, 404);
   assert.equal((await readSearch(null, s.id)).status, 404);
   assert.equal((await call('GET', `/v1/radar/searches/${s.id}/plans/${first.id}`, outsider)).status, 404);
-  // Ayrılan üye artık göremez.
+  // Anlatım teslim kapısı (D2-04): üye için plan görünür, plan dışı kullanıcı için görünmez.
+  const visible = (c: Client) =>
+    app.get(RadarNarrationSource).visible({ kind: 'user', userId: c.userId, sessionId: 'x' } as unknown as Principal, s.id, first.id);
+  assert.equal(await visible(deniz), true);
+  assert.equal(await visible(outsider), false);
+  // Ayrılan üye artık göremez; teslim kapısı da kapanır.
   const [dv] = await asOwner<{ version: number }>('SELECT version FROM trips.trip_member WHERE id = $1', [denizId]);
   assert.equal((await call('DELETE', `/v1/trips/${trip.id}/members/${denizId}?version=${dv?.version}`, deniz)).status, 204);
   assert.equal((await readSearch(deniz, s.id)).status, 404);
+  assert.equal(await visible(deniz), false);
+  assert.equal(await visible(org), true);
 
   // Grup planı yeni plana kaynak olamaz (bütçe ve katılım açana kopyalanmaz).
   const fromPlan = await call<ProblemBody>('POST', '/v1/trips', org, { title: 'Kopya', fromPlan: { searchId: s.id, planId: first.id } }, { 'idempotency-key': key() });

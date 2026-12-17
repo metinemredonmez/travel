@@ -148,13 +148,14 @@ def create_app(
     clock: Callable[[], float] = time.time,
     store: ReferenceStore | None = None,
     llm: LlmPort | None = None,
+    started_at: float | None = None,
 ) -> FastAPI:
     store = store or ReferenceStore(settings.reference_dir, settings.reference_public_key)
     llm = llm or build_llm(settings)
     parser = ParseService(llm)
     narrator = NarrateService(llm)
     summarizer = SummaryService(llm)
-    verifier = ServiceTokenVerifier(settings.issuer_keys, clock=clock)
+    verifier = ServiceTokenVerifier(settings.issuer_keys, clock=clock, started_at=started_at)
     maskers: dict[str, Masker] = {}
 
     @contextlib.asynccontextmanager
@@ -253,6 +254,9 @@ def create_app(
         current = store.current
         if current is None:
             return problem(503, "not_ready", "Geçerli referans paketi yok")
+        if not verifier.accepting():
+            # D2-08: açılış penceresi; bu sürede imzalanmış token'lar reddedilir.
+            return problem(503, "not_ready", "Servis açılıyor")
         return JSONResponse({"status": "ready", "snapshotVersion": current.version})
 
     # Kimlik önce: gövde doğrulaması kimliği doğrulanmamış isteğe hiç uygulanmaz.

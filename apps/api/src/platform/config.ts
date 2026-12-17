@@ -65,8 +65,11 @@ export type CaptchaConfig =
       provider: CaptchaProvider;
       verifyUrl: string;
       secret: string;
-      /** hCaptcha: token'ı bu site anahtarına bağlar (`sitekey`). Turnstile'da sır zaten widget'a özgü. */
-      siteKey: string | null;
+      /**
+       * hCaptcha (D2-05; AUT-05, TOK-02): akış başına ayrı site anahtarı; doğrulamada işlemin anahtarı gönderilir
+       * (`sitekey`), başka akışın widget'ında alınan token reddedilir. Turnstile'da amaç bağı `action` ile; null.
+       */
+      siteKeys: { readonly otp_request: string; readonly trip_join: string } | null;
       /** Turnstile yanıtındaki `hostname` bu kümede olmalı (WEB_ORIGINS ve APP_PUBLIC_ORIGIN host'ları). */
       hostnames: string[];
     };
@@ -355,13 +358,25 @@ function captcha(env: NodeJS.ProcessEnv, profile: AppProfile, origins: string[])
   if (prodLike && (isPublicExampleValue(secret) || CAPTCHA_TEST_SECRETS.some((re) => re.test(secret)))) {
     throw new Error('Örnek ya da sağlayıcı test sırrı üretimde kullanılamaz: CAPTCHA_SECRET');
   }
-  const siteKeyRaw = env.CAPTCHA_SITE_KEY;
-  const siteKey = siteKeyRaw === undefined || siteKeyRaw === '' ? null : siteKeyRaw;
-  if (siteKey !== null && !/^[A-Za-z0-9_-]{8,128}$/.test(siteKey)) throw new Error('Geçersiz CAPTCHA_SITE_KEY');
-  // hCaptcha `hostname` alanının kimlik doğrulamada kullanılmamasını söylüyor; bağ site anahtarıyla kurulur.
-  if (raw === 'hcaptcha' && siteKey === null) throw new Error('Yapılandırma eksik: CAPTCHA_SITE_KEY');
+  // D2-05: tek ortak anahtar akışları ayıramaz; eski değişken açıkça reddedilir (sessizce yok sayılmaz).
+  if (env.CAPTCHA_SITE_KEY !== undefined && env.CAPTCHA_SITE_KEY !== '') {
+    throw new Error('CAPTCHA_SITE_KEY kaldırıldı: CAPTCHA_SITE_KEY_OTP_REQUEST ve CAPTCHA_SITE_KEY_TRIP_JOIN kullanın');
+  }
+  // hCaptcha `hostname` alanının kimlik doğrulamada kullanılmamasını söylüyor; bağ akış başına site anahtarıyla kurulur.
+  let siteKeys: { otp_request: string; trip_join: string } | null = null;
+  if (raw === 'hcaptcha') {
+    const key = (name: string): string => {
+      const v = required(env, name);
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(v)) throw new Error(`Geçersiz ${name}`);
+      return v;
+    };
+    siteKeys = { otp_request: key('CAPTCHA_SITE_KEY_OTP_REQUEST'), trip_join: key('CAPTCHA_SITE_KEY_TRIP_JOIN') };
+    if (siteKeys.otp_request === siteKeys.trip_join) {
+      throw new Error('CAPTCHA_SITE_KEY_OTP_REQUEST ve CAPTCHA_SITE_KEY_TRIP_JOIN farklı olmalı (akış bağı, D2-05)');
+    }
+  }
   const hostnames = [...new Set(origins.map((o) => new URL(o).hostname))];
-  return { provider: raw, verifyUrl, secret, siteKey, hostnames };
+  return { provider: raw, verifyUrl, secret, siteKeys, hostnames };
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {

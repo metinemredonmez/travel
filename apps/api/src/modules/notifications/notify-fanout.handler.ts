@@ -107,6 +107,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
           template: 'trip_notice',
           payload: { kind: n.type, tripId: n.tripId, tripTitle: n.title, body: n.body },
           dedupeKey: `${data.eventId}:${n.memberId}:${n.type}:email`,
+          tripIds: [n.tripId],
         });
       }
       return notices.length;

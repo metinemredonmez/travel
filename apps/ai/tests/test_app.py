@@ -23,7 +23,7 @@ SECRET_TEXT = "Ayşe ile 0532 123 45 67"
 
 
 def client(settings: Settings) -> TestClient:
-    return TestClient(create_app(settings), raise_server_exceptions=False)
+    return TestClient(create_app(settings, started_at=0.0), raise_server_exceptions=False)
 
 
 def auth(keys: Keys, **claims: object) -> dict[str, str]:
@@ -85,6 +85,25 @@ def test_identity_and_scope(settings: Settings, keys: Keys, write_reference: Cal
         assert c.post("/internal/v1/mask", json={"x": 1}).status_code == 401
 
 
+def test_restarted_process_rejects_tokens_signed_before_start(settings: Settings, keys: Keys, write_reference: Callable[..., Path]) -> None:
+    """D2-08: varsayılan başlangıç anı süreç saatinden; önceki sürecin görmüş olabileceği token 503, yenisi 200."""
+    write_reference()
+    import time
+
+    start = time.time()
+    clock = [start]
+    with TestClient(create_app(settings, clock=lambda: clock[0]), raise_server_exceptions=False) as c:
+        before = {"authorization": f"Bearer {make_token(keys.api, now=start - 1)}"}
+        r = c.post("/internal/v1/mask", json={"text": "merhaba"}, headers=before)
+        assert (r.status_code, r.json()["code"]) == (503, "replay_window")
+        # Pencere bitene kadar hazır değil: yönlendirici ve testler istek göndermez.
+        assert c.get("/readyz").status_code == 503
+        clock[0] = start + 6
+        assert c.get("/readyz").status_code == 200
+        after = {"authorization": f"Bearer {make_token(keys.api, now=start + 6)}"}
+        assert c.post("/internal/v1/mask", json={"text": "merhaba"}, headers=after).status_code == 200
+
+
 PARSE_BODY = {"text": EXAMPLE_TEXT, "now": "2026-12-17T12:00:00+03:00"}
 
 
@@ -129,7 +148,7 @@ def test_body_rules_and_no_input_echo(
 
 def parse_client(settings: Settings, steps: dict[str, list[dict[str, object]]]) -> tuple[TestClient, ScriptedLlm]:
     llm = ScriptedLlm(steps)
-    return TestClient(create_app(settings, llm=llm), raise_server_exceptions=False), llm
+    return TestClient(create_app(settings, llm=llm, started_at=0.0), raise_server_exceptions=False), llm
 
 
 def scripted(text: str, steps: list[dict[str, object]]) -> dict[str, list[dict[str, object]]]:

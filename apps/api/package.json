@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "boundaries": "depcruise src --config .dependency-cruiser.cjs",
     "test": "tsc -p tsconfig.json && node --test 'dist/test/**/*.unit.test.js'",
-    "test:int": "tsc -p tsconfig.json && node --env-file-if-exists=../../.env --test --test-concurrency=1 'dist/test/**/*.int.test.js'",
+    "test:int": "tsc -p tsconfig.json && mkdir -p ../../.local/test-results && node --env-file-if-exists=../../.env --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../../.local/test-results/api-int.xml 'dist/test/**/*.int.test.js'",
     "beta-invite": "node --env-file-if-exists=../../.env dist/src/cli/beta-invite.js",
     "place-takedown": "node --env-file-if-exists=../../.env dist/src/cli/place-takedown.js",
     "routing-smoke": "node --env-file-if-exists=../../.env dist/src/cli/routing-smoke.js",

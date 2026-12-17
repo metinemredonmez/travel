@@ -5,10 +5,12 @@
 //   licenses
 //   deps        (ağ: OSV ve CISA KEV)
 //   sbom        [--out dosya]
+//   evidence    --junit dosya [--junit dosya]... [--out dosya]   (eşlenen kontrol testleri bu koşuda geçti mi)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { activeExceptions, type Exception, type Finding, git, print, ROOT } from './common.ts';
+import { activeExceptions, type BaseChoice, chooseBase, commitExists, type Exception, type Finding, git, inCi, print, ROOT } from './common.ts';
 import * as deps from './deps.ts';
+import * as evidence from './evidence.ts';
 import * as licenses from './licenses.ts';
 import { allPackages } from './lockfiles.ts';
 import * as migrations from './migrations.ts';
@@ -27,15 +29,11 @@ function exceptions(file: string): { active: Set<string>; problems: Finding[] } 
   return activeExceptions(list);
 }
 
-/** Taban commit: boş, sıfırlardan oluşan ya da depoda olmayan değer yok sayılır (ilk itme, zorla itme). */
-function usableBase(value: string | undefined): string | undefined {
-  if (!value || /^0+$/.test(value)) return undefined;
-  try {
-    git(['cat-file', '-e', `${value}^{commit}`]);
-    return value;
-  } catch {
-    return undefined;
-  }
+/** Taban seçimi (D2-06): CI'da kullanılamayan taban tam geçmiş taramasına döner; seçim loga yazılır. */
+function base(value: string | undefined): BaseChoice {
+  const choice = chooseBase(value, { ci: inCi(), exists: commitExists });
+  if (choice.mode !== 'range') console.log(`taban: ${choice.reason}; ${choice.mode === 'full' ? 'tam geçmiş taranıyor' : 'aralık denetimi atlandı (yerel)'}`);
+  return choice;
 }
 
 async function main(): Promise<number> {
@@ -45,11 +43,11 @@ async function main(): Promise<number> {
     case 'secrets': {
       const ex = exceptions('secret-allowlist.json');
       const range = option(args, '--range')[0];
-      const base = range?.split('..')[0];
+      const choice = range === undefined ? undefined : base(range.split('..')[0]);
       findings = [
         ...ex.problems,
         ...secrets.scanRepository({
-          ...(range && usableBase(base) ? { range } : {}),
+          ...(choice?.mode === 'range' ? { range: `${choice.base}..HEAD` } : choice?.mode === 'full' ? { range: 'HEAD' } : {}),
           exclude: option(args, '--exclude'),
           allow: ex.active,
         }),
@@ -57,10 +55,10 @@ async function main(): Promise<number> {
       break;
     }
     case 'sast':
-      findings = sast.scanRepository();
+      findings = sast.scanRepository(JSON.parse(readFileSync(join(ROOT, 'tools/ci-gates/sast-exceptions.json'), 'utf8')) as sast.SastException[]);
       break;
     case 'migrations':
-      findings = migrations.checkAll(usableBase(option(args, '--base')[0]));
+      findings = migrations.checkAll(base(option(args, '--base')[0]));
       break;
     case 'licenses': {
       const ex = exceptions('license-exceptions.json');
@@ -83,8 +81,23 @@ async function main(): Promise<number> {
       findings = [];
       break;
     }
+    case 'evidence': {
+      const files = option(args, '--junit');
+      if (files.length === 0) {
+        console.error('kullanım: evidence --junit <dosya> [--out kanit.json]');
+        return 2;
+      }
+      const cases = files.flatMap((f) => evidence.parseJunit(readFileSync(f, 'utf8'), ROOT));
+      const map = JSON.parse(readFileSync(join(ROOT, 'tools/ci-gates/evidence-map.json'), 'utf8')) as evidence.EvidenceMapEntry[];
+      const r = evidence.build(map, cases, { commit: git(['rev-parse', 'HEAD']).trim(), env: process.env, now: new Date(), junit: files.map((f) => f.split('/').pop() ?? f) });
+      const out = option(args, '--out')[0] ?? 'evidence.json';
+      writeFileSync(out, `${JSON.stringify(r.evidence, null, 2)}\n`);
+      for (const c of r.evidence.controls) console.log(`${c.id}: ${c.status} (${c.tests.filter((t) => t.result === 'pass').length}/${c.tests.length} test)`);
+      findings = r.findings;
+      break;
+    }
     default:
-      console.error('kullanım: node src/cli.ts <secrets|sast|migrations|licenses|deps|sbom>');
+      console.error('kullanım: node src/cli.ts <secrets|sast|migrations|licenses|deps|sbom|evidence>');
       return 2;
   }
   print(findings);

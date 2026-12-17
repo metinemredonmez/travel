@@ -388,6 +388,16 @@ sequenceDiagram
     end
 ```
 
+**Akış 1a — e-postadaki giriş bağlantısı (D2-01; AUT-02, sahip kararı 17.12.2026):**
+
+- Sorun: Saldırgan kurbanın adresine kod isteyip yanlış kodlarla girişimi kilitleyebilir ve e-posta kotasını doldurabilir. Kurban girişim kimliğini bilmediği için kutusundaki kodları kullanamaz.
+- Çözüm: `login` amaçlı her kod e-postası, kodla aynı girişime bağlı tek kullanımlık bir bağlantı da taşır (`/giris/baglanti#<token>`; 256 bit, veritabanında yalnız HMAC'i, `identity.otp_challenge.link_hmac`).
+- Bağlantı girişim kimliği istemez. Yanlış kod sayacı bağlantıyı yakmaz: kurban, kilitlenen ya da kota dolduran isteklerin e-postalarındaki bağlantılarla girer.
+- Kod ve bağlantı aynı girişimi tüketir; biri kullanılınca ikisi de geçersiz. Süre 10 dk (kodla aynı).
+- Uç: `POST /v1/auth/otp/link` (`verifyOtpLink`; gövde `OtpLinkInput`: `token`, `client`, isteğe bağlı `betaInviteCode` ve `deviceName`). Yanlış, kullanılmış ya da süresi geçmiş bağlantı 400 `otp-invalid`; biçimi bozuk token 422. Hız sınıfı `auth-otp-link` (IP başına 10 dakikada 30).
+- Web sayfası `/giris/baglanti` token'ı yalnız `#` parçasından okur (sunucu loglarına ve Referer'a gitmez). Kullanıcı düğmeye basınca POST eder; sayfa açılır açılmaz giriş yapmaz. Giriş sonrası hangi hesapla girildiği gösterilir (giriş CSRF'ine karşı).
+- CAPTCHA'lı ek kod tavanı e-posta başına 10 dakikada 1'e indi: bağlantı, açık kalan her girişimin süresi boyunca kurtarma yolu olduğundan tavan, e-posta kutusunu doldurmayı sınırlar.
+
 **Akış 2 — Apple/Google ile giriş (OIDC):**
 
 ```mermaid
@@ -534,7 +544,8 @@ sequenceDiagram
   - Admin paneli gelene kadar kodu operatör komutu üretir (`pnpm --filter @travel/api beta-invite`). Komut tablo sahibi rolle bağlanır ve denetim kaydı yazar.
   - Geçersiz, süresi dolmuş ya da kullanımı dolmuş kod aynı yanıtı alır: 403 `beta-invite-required`. Bu durumda challenge tüketilmez; kullanıcı aynı kodla davet kodunu ekleyip yeniden deneyebilir.
 - CAPTCHA (AUT-02 düzeltmesi, 17.12.2026; ayrıntı [56-guvenlik-kanit.md](56-guvenlik-kanit.md)):
-  - Eşik aşılınca geçerli `captchaToken` isteği geçirir. Geçen istekler tavanla sayılır: e-posta başına saatte 10, IP başına saatte 60 ek kod (Varsayım).
+  - Eşik aşılınca geçerli `captchaToken` isteği geçirir. Geçen istekler tavanla sayılır: e-posta başına 10 dakikada 1 (D2-01 ile saatte 10'dan indi), IP başına saatte 60 ek kod (Varsayım).
+  - hCaptcha'da her akışın kendi site anahtarı var (`CAPTCHA_SITE_KEY_OTP_REQUEST`, `CAPTCHA_SITE_KEY_TRIP_JOIN`; D2-05). Sunucu doğrulamada işlemin anahtarını gönderir; başka akışın widget'ında alınan token reddedilir. Turnstile'da amaç bağı `action` ile.
   - Token atomik tek kullanımlıktır: sağlayıcıya sorulmadan önce Valkey'de tüketilir. Sağlayıcı ya da depo yoksa 503 `service-unavailable` (spec'e eklendi).
   - IP boyutundaki aşımda token, CSRF ve gövde doğrulandıktan sonra değerlendirilir.
   - Sağlayıcı yapılandırılmamışsa (yalnız local/ci) eşik aşımı pencere bitene kadar ret demektir; staging/prod sağlayıcısız başlamaz.
@@ -2398,8 +2409,9 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 
 | Sınıf | Uçlar (örnek) | Anahtar boyutları | Sınır | Kaynak |
 | --- | --- | --- | --- | --- |
-| `auth-otp-request` | `POST /v1/auth/otp/request` | e-posta (HMAC), IP | e-posta 5/saat, IP 20/saat; aşımda 429 `captcha-required`; geçerli CAPTCHA ile e-posta 10/saat, IP 60/saat ek | PRD; tavan Varsayım |
+| `auth-otp-request` | `POST /v1/auth/otp/request` | e-posta (HMAC), IP | e-posta 5/saat, IP 20/saat; aşımda 429 `captcha-required`; geçerli CAPTCHA ile e-posta 10 dakikada 1, IP 60/saat ek | PRD; tavan Varsayım |
 | `auth-otp-verify` | `POST /v1/auth/otp/verify` | challenge, IP | Kod başına 5 yanlış (challenge yanar); IP 30/10 dk | PRD + Varsayım |
+| `auth-otp-link` | `POST /v1/auth/otp/link` | IP | 30/10 dk (bağlantı yanlış kod sayacına bağlı değil; 256 bit token) | Varsayım |
 | `auth-oidc` | `POST /v1/auth/oidc/{provider}/start`, `…/callback` | IP | 20/10 dk | Varsayım |
 | `auth-refresh` | `POST /v1/auth/refresh` | refresh ailesi, IP | Aile 10/dk; IP 60/dk | Varsayım |
 | `invite-preview` | `GET /v1/invites/{token}` | IP, token | IP 60/saat; token 300/saat | Varsayım |
@@ -2618,101 +2630,102 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | POST | `/v1/auth/otp/request` | E-posta kodu iste | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-otp-request` | — | ACC-01, GRP-03, ACC-04 | AUT-02, AUT-03, AUT-05, PRS-01, MAIL-01, RES-01, WEB-03 | listede |
 | 2 | POST | `/v1/auth/otp/verify` | E-posta kodunu doğrula ve oturum aç | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-otp-verify` | — | ACC-01, ACC-03, ACC-04, GRP-03 | AUT-02, AUT-03, SES-01, SES-02, BUS-02, PRS-01, WEB-03 | listede |
-| 3 | POST | `/v1/auth/oidc/{provider}/start` | Apple/Google girişini başlat | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02 | TOK-03, AUT-03, WEB-03 | **eklendi** |
-| 4 | POST | `/v1/auth/oidc/{provider}/callback` | Apple/Google girişini tamamla | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02, ACC-03, ACC-04 | TOK-01, TOK-03, SES-02, AUT-03, WEB-03 | listede |
-| 5 | POST | `/v1/auth/refresh` | Mobil token çiftini yenile | refresh token (mobil, gövdede) | — | — | — | `auth-refresh` | — | ACC-01 | SES-05, TOK-01, TOK-02, LOG-01 | listede |
-| 6 | POST | `/v1/auth/logout` | Çıkış yap | oturum (her tür) | — | — | — | `write` | — | ACC-01, GRP-03 | SES-04, WEB-03 | listede |
-| 7 | GET | `/v1/me` | Profilimi getir | kullanıcı | — | — | — | `read` | — | ACC-05, ACC-06 | API-02, AZ-01 | listede |
-| 8 | PATCH | `/v1/me` | Profilimi güncelle | kullanıcı | — | — | — | `write` | — | ACC-05 | API-02, INP-01, WEB-03 | listede |
-| 9 | DELETE | `/v1/me` | Hesabımı sil | kullanıcı | — | — | — | `write` | evet | ACC-05 | SES-04, BUS-01, WEB-03 | listede |
-| 10 | POST | `/v1/me/restore` | Hesap silmeyi geri al | kullanıcı | — | — | — | `write` | — | ACC-05 | BUS-01, WEB-03 | **eklendi** |
-| 11 | GET | `/v1/me/payout-info` | IBAN bilgimi getir (maskeli) | kullanıcı | — | — | — | `read` | — | LED-04 | API-02, KEY-02, LOG-02 | listede |
-| 12 | PUT | `/v1/me/payout-info` | IBAN'ımı kaydet | kullanıcı | — | — | — | `write` | evet | LED-04 | KEY-02, LOG-02, INP-01, WEB-03 | listede |
-| 13 | DELETE | `/v1/me/payout-info` | IBAN'ımı sil | kullanıcı | — | — | — | `write` | — | LED-04 | KEY-02, WEB-03 | listede |
-| 14 | GET | `/v1/me/saved-origins` | Kayıtlı çıkış noktalarım | kullanıcı | — | — | — | `read` | — | RAD-02 | API-02 | listede |
-| 15 | POST | `/v1/me/saved-origins` | Çıkış noktası kaydet | kullanıcı | — | — | — | `write` | — | RAD-02 | INP-01, WEB-03 | listede |
-| 16 | DELETE | `/v1/me/saved-origins/{savedOriginId}` | Kayıtlı çıkış noktasını sil | kullanıcı | — | — | — | `write` | — | RAD-02 | AZ-01, AZ-04, WEB-03 | yorum |
-| 17 | POST | `/v1/me/export` | Verilerimi dışa aktar (KVKK) | kullanıcı | — | — | isteğe bağlı | `export` | evet | ACC-07 | DAT-02, FIL-04, AZ-03, WEB-03 | listede |
-| 18 | GET | `/v1/me/exports/{exportId}` | Dışa aktarma durumu ve indirme bağlantısı | kullanıcı | — | — | — | `read` | — | ACC-07 | DAT-02, FIL-04, AZ-03, SES-04 | **eklendi** |
-| 18a | GET | `/v1/data-exports/{exportToken}` | Veri dökümünü indir (kimliksiz, tek kullanımlık bağlantı) | anonim | — | — | — | `read` | — | ACC-07 | AZ-03, DAT-02, FIL-04, LOG-01, SES-04 | **eklendi** (16.12.2026) |
-| 19 | PUT | `/v1/me/consents` | Rıza tercihlerimi kaydet | kullanıcı | — | — | — | `write` | — | ACC-06 | INP-01, WEB-03, LOG-01 | listede |
-| 20 | POST | `/v1/waitlist` | Bekleme listesine katıl | anonim / misafir / kullanıcı | — | — | — | `waitlist` | — | ACC-03 | RES-01, INP-01, PRS-01, WEB-03 | listede |
-| 21 | POST | `/v1/me/guest-memberships/claim` | Misafir üyeliğini hesaba bağla | kullanıcı oturumu + misafir çerezi (yalnız web) | — | — | zorunlu | `guest-claim` | — | ACC-04, GRP-03 | AZ-04, BUS-02, SES-02, SES-04, AZ-01, LOG-01, WEB-03 | listede |
-| 22 | GET | `/v1/regions` | Pilot bölgeleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-01 | AZ-03 | listede |
-| 23 | GET | `/v1/districts` | İlçe ara | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-02 | INP-01, INP-02, RES-01 | listede |
-| 24 | GET | `/v1/places` | Yayımlanmış tesisleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01 | AZ-02, INP-01, API-05 (P1) | listede |
-| 25 | GET | `/v1/places/{placeId}` | Tesis ayrıntısı | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01, PLC-02, PLC-03 | AZ-02, EXT-01, INP-03, WEB-01 | listede |
-| 26 | GET | `/v1/places/{placeId}/weather` | Tesis için hava tahmini | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-06, PLC-05 | ARC-05, EXC-01 | listede |
-| 27 | POST | `/v1/places/{placeId}/reports` | "Bu bilgi yanlış" bildirimi | misafir / kullanıcı | — | — | isteğe bağlı | `report` | — | PLC-04 | RES-01, INP-01, WEB-01, WEB-03 | listede |
-| 28 | GET | `/v1/tags` | His etiketi sözlüğü | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-04 | INP-01 | listede |
-| 29 | POST | `/v1/radar/searches` | Weekend Radar araması yap | anonim / misafir / kullanıcı | — | — | — | `radar` | — | RAD-01, RAD-02, RAD-03, RAD-04, RAD-05, RAD-06, RAD-07, RAD-08, RAD-09 | INP-01, RES-01, AZ-02, ARC-05, EXC-01, WEB-03 | listede |
-| 30 | GET | `/v1/radar/searches/{searchId}` | Arama sonucunu getir | anonim / misafir / kullanıcı | — | — | — | `read` | — | RAD-07, RAD-08 | AZ-01, AZ-04, API-02 | listede |
-| 31 | GET | `/v1/radar/searches/{searchId}/plans/{planId}` | Hazır plan ayrıntısı | anonim / misafir / kullanıcı | — | — | — | `read` | — | PLC-05, RAD-08 | AZ-01, AZ-04, API-02 | listede |
-| 32 | GET | `/v1/radar/ranking` | "Nasıl sıralıyoruz?" | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-08 | INP-01 | listede |
-| 33 | POST | `/v1/radar/searches/{searchId}/plans/{planId}/shares` | Plan paylaşım linki üret | misafir / kullanıcı | — | — | isteğe bağlı | `write` | — | PLC-06 | API-02, AZ-01, WEB-03 | **eklendi** |
-| 34 | POST | `/v1/assistant/parse` | Doğal dili Radar sorgusuna çevir | anonim / misafir / kullanıcı | — | — | — | `ai` | — | AI-01, AI-03 | AI-01, AI-03, INP-01, LOG-02, RES-01, WEB-03 | listede |
-| 35 | POST | `/v1/assistant/narrate` | Plan anlatımı (SSE akışı) | anonim / misafir / kullanıcı | — | — | isteğe bağlı | `ai` | — | AI-02, AI-03 | AI-01, AI-02, AI-03, API-05 (P1), SES-04, WEB-01, WEB-03 | listede |
-| 36 | POST | `/v1/trips` | Grup planı oluştur | kullanıcı | — | — | zorunlu | `write` | — | GRP-01 | BUS-02, INP-01, RES-01, WEB-01, WEB-03, AZ-04 | listede |
-| 37 | GET | `/v1/trips` | Planlarımı listele | misafir / kullanıcı | — | — | — | `read` | — | GRP-01 | AZ-01, AZ-02, API-05 (P1) | listede |
-| 38 | GET | `/v1/trips/{tripId}` | Planı getir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-01, GRP-08 | AZ-01, AZ-02, AZ-04, API-02 | listede |
-| 39 | PATCH | `/v1/trips/{tripId}` | Planı düzenle | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided | — | `write` | — | GRP-01, GRP-08 | AZ-01, API-02, BUS-02, INP-01, WEB-01, WEB-03 | listede |
-| 40 | DELETE | `/v1/trips/{tripId}` | Planı sil | misafir / kullanıcı | `organizer` | draft, planning, decided, completed, archived, cancelled | — | `write` | — | GRP-14 | AZ-01, BUS-02, WEB-03 | listede |
-| 41 | POST | `/v1/trips/{tripId}/status` | Plan durum geçişi | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed | — | `write` | — | GRP-08 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
-| 42 | POST | `/v1/trips/{tripId}/invites` | Davet linki üret | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided | zorunlu | `write` | — | GRP-02 | AUT-03, AZ-01, BUS-02, MAIL-01, WEB-03 | listede |
-| 43 | GET | `/v1/trips/{tripId}/invites` | Davet linklerini listele | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-02 | AZ-01, API-02 | listede |
-| 44 | DELETE | `/v1/trips/{tripId}/invites/{inviteId}` | Davet linkini iptal et | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed, archived, cancelled | — | `write` | — | GRP-02 | AUT-03, AZ-01, AZ-04, WEB-03 | listede |
-| 45 | GET | `/v1/invites/{token}` | Davet önizlemesi | anonim / misafir / kullanıcı | — | — | — | `invite-preview` | — | GRP-02, GRP-03 | AUT-03, AZ-04, RES-01, LOG-02 | listede |
-| 46 | POST | `/v1/invites/{token}/join` | Davete katıl | anonim / misafir / kullanıcı | — | draft, planning, decided | zorunlu | `invite-join` | — | GRP-03, GRP-02, ACC-06 | AUT-03, AUT-02, SES-01, SES-02, BUS-02, RES-01, WEB-01, WEB-03 | listede |
-| 47 | GET | `/v1/trips/{tripId}/members` | Üyeleri listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-04, GRP-05, GRP-14 | AZ-01, API-02 | listede |
-| 48 | PATCH | `/v1/trips/{tripId}/members/{memberId}` | Üye rolünü ya da adını değiştir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `write` | — | GRP-14 | AZ-01, API-02, BUS-01, BUS-02, SES-02, WEB-03 | listede |
-| 49 | DELETE | `/v1/trips/{tripId}/members/{memberId}` | Üyeyi çıkar ya da plandan ayrıl | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `write` | — | GRP-14 | AZ-01, SES-04, BUS-02, WEB-03 | listede |
-| 50 | PUT | `/v1/trips/{tripId}/members/me/rsvp` | RSVP ver | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-04, GRP-09 | AZ-01, INP-01, WEB-03 | listede |
-| 51 | PUT | `/v1/trips/{tripId}/members/me/constraints` | Kısıtlarımı kaydet | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-05 | AZ-01, API-02, INP-01, WEB-03 | listede |
-| 52 | POST | `/v1/trips/{tripId}/members/me/device-link-codes` | Cihaz bağlama kodu üret | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `device-link-code` | — | GRP-03, GRP-14 | AUT-03, AZ-01, SES-04, LOG-02, WEB-03 | listede |
-| 53 | POST | `/v1/trips/{tripId}/device-links` | Kodla diğer cihazı bağla | anonim (kimlik yok sayılır) | — | draft, planning, decided, completed | — | `device-link` | — | GRP-03, GRP-14 | AUT-02, AUT-03, RES-01, SES-01, SES-02, SES-04, BUS-02, LOG-01, WEB-03 | listede |
-| 54 | POST | `/v1/trips/{tripId}/members/merge` | Üye birleştirme: öneri ya da e-postayla kendi birleştirme | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | isteğe bağlı | `write` | — | GRP-03, GRP-14, ACC-04 | AZ-01, AZ-04, AUT-03, BUS-01, BUS-02, SES-02, SES-04, WEB-03 | listede |
-| 55 | POST | `/v1/trips/{tripId}/members/merge-requests/{requestId}/accept` | Birleştirme önerisini onayla | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | isteğe bağlı | `write` | — | GRP-03, GRP-14 | AZ-01, AZ-04, BUS-01, BUS-02, SES-02, SES-04, WEB-03 | listede |
-| 56 | POST | `/v1/trips/{tripId}/radar` | Grup radarı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning | — | `radar` | — | GRP-05 | AZ-01, API-02, INP-01, RES-01, WEB-03 | listede |
-| 57 | POST | `/v1/trips/{tripId}/polls` | Oylama aç | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning | isteğe bağlı | `write` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-01, INP-01, WEB-03 | listede |
-| 58 | GET | `/v1/trips/{tripId}/polls` | Oylamaları listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-06, GRP-07 | AZ-01, API-02 | listede |
-| 59 | PATCH | `/v1/trips/{tripId}/polls/{pollId}` | Oylamayı kapat ya da son tarihini değiştir | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning | — | `write` | — | GRP-06 | AZ-01, BUS-01, BUS-02, WEB-03 | listede |
-| 60 | POST | `/v1/trips/{tripId}/polls/{pollId}/options` | Oylama seçeneği ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning | isteğe bağlı | `write` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-01, WEB-03 | listede |
-| 61 | PUT | `/v1/trips/{tripId}/polls/{pollId}/votes/me` | Oyumu ver/değiştir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | planning | — | `vote` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
-| 62 | POST | `/v1/trips/{tripId}/decision` | Kararı kilitle | misafir / kullanıcı | `organizer`, `co_organizer` | planning | isteğe bağlı | `write` | — | GRP-08, GRP-09 | BUS-01, BUS-02, AZ-01, AZ-04, WEB-03 | listede |
-| 63 | GET | `/v1/trips/{tripId}/decisions` | Karar geçmişi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-08 | AZ-01 | listede |
-| 64 | GET | `/v1/trips/{tripId}/cost-estimate` | Kişi başı maliyet tahmini | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-09, GRP-08 | AZ-01, API-02 | listede |
-| 65 | PUT | `/v1/trips/{tripId}/cost-estimate/allocation` | Ünite kombinasyonunu seç | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
-| 66 | POST | `/v1/trips/{tripId}/cost-estimate/manual-items` | Manuel maliyet kalemi ekle | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | zorunlu | `write` | — | GRP-09 | AZ-01, BUS-02, INP-01, WEB-01, WEB-03 | listede |
-| 67 | PATCH | `/v1/trips/{tripId}/cost-estimate/manual-items/{itemId}` | Manuel maliyet kalemini düzenle | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, INP-01, WEB-01, WEB-03 | listede |
-| 68 | DELETE | `/v1/trips/{tripId}/cost-estimate/manual-items/{itemId}` | Manuel maliyet kalemini sil | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, WEB-03 | listede |
-| 69 | GET | `/v1/trips/{tripId}/itinerary-items` | Ortak programı listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-10 | AZ-01 | listede |
-| 70 | POST | `/v1/trips/{tripId}/itinerary-items` | Program öğesi ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | isteğe bağlı | `write` | — | GRP-10 | AZ-01, AZ-04, INP-01, WEB-01, WEB-03 | listede |
-| 71 | PATCH | `/v1/trips/{tripId}/itinerary-items/{itemId}` | Program öğesini düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-10 | AZ-01, AZ-04, BUS-02, WEB-01, WEB-03 | listede |
-| 72 | DELETE | `/v1/trips/{tripId}/itinerary-items/{itemId}` | Program öğesini sil | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-10 | AZ-01, BUS-02, WEB-03 | listede |
-| 73 | GET | `/v1/trips/{tripId}/checklist-items` | "Kim ne getiriyor" listesi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-11 | AZ-01 | listede |
-| 74 | POST | `/v1/trips/{tripId}/checklist-items` | Liste öğesi ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | isteğe bağlı | `write` | — | GRP-11 | AZ-01, AZ-04, INP-01, WEB-03 | listede |
-| 75 | PATCH | `/v1/trips/{tripId}/checklist-items/{itemId}` | Liste öğesini düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-11 | AZ-01, AZ-04, BUS-02, WEB-03 | listede |
-| 76 | DELETE | `/v1/trips/{tripId}/checklist-items/{itemId}` | Liste öğesini sil | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-11 | AZ-01, BUS-02, WEB-03 | listede |
-| 77 | GET | `/v1/trips/{tripId}/calendar.ics` | Takvime ekle (.ics) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | decided, completed | — | `read` | — | GRP-13 | AZ-01, API-02, INP-03 | listede |
-| 78 | GET | `/v1/trips/{tripId}/expenses` | Harcamaları listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | LED-01 | AZ-01, API-05 (P1) | listede |
-| 79 | POST | `/v1/trips/{tripId}/expenses` | Harcama ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-01 | BUS-02, AZ-01, AZ-04, INP-01, WEB-01, WEB-03 | listede |
-| 80 | PATCH | `/v1/trips/{tripId}/expenses/{expenseId}` | Harcamayı düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `expense` | — | LED-01 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
-| 81 | DELETE | `/v1/trips/{tripId}/expenses/{expenseId}` | Harcamayı sil (yumuşak) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `expense` | — | LED-01 | AZ-01, BUS-02, WEB-03 | listede |
-| 82 | GET | `/v1/trips/{tripId}/settlement` | Borç durumu ve hesaplaşma önerisi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | LED-02, LED-03 | AZ-01, API-02 | listede |
-| 83 | POST | `/v1/trips/{tripId}/transfers` | "Gönderdim" işaretle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-02, AZ-01, AZ-04, API-02, WEB-03 | listede |
-| 84 | POST | `/v1/trips/{tripId}/transfers/{transferId}/confirm` | "Aldım" onayı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
-| 85 | POST | `/v1/trips/{tripId}/transfers/{transferId}/dispute` | "Almadım" itirazı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
-| 86 | POST | `/v1/trips/{tripId}/transfers/{transferId}/cancel` | Transfer işaretini geri al | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
-| 87 | POST | `/v1/trips/{tripId}/transfers/{transferId}/mark-sent` | İtiraz sonrası yeniden "Gönderdim" | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
-| 88 | GET | `/v1/trips/{tripId}/members/{memberId}/payout-info` | Alacaklının IBAN'ı (kopyalamak için) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `payout-view` | — | LED-04 | AZ-01, AZ-04, API-02, KEY-02, LOG-01, LOG-02, AZ-03 | listede |
-| 89 | GET | `/v1/notifications` | Bildirimlerim | misafir / kullanıcı | — | — | — | `read` | — | NOT-01 | AZ-01, API-05 (P1) | listede |
-| 90 | POST | `/v1/notifications/read` | Bildirimleri okundu işaretle | misafir / kullanıcı | — | — | — | `write` | — | NOT-01 | AZ-01, AZ-04, BUS-04, WEB-03 | listede |
-| 91 | POST | `/v1/devices` | Push cihazı kaydet | kullanıcı | — | — | — | `write` | — | NOT-03 | LOG-02, INP-01 | listede |
-| 92 | DELETE | `/v1/devices/{deviceId}` | Push cihazını sil | kullanıcı | — | — | — | `write` | — | NOT-03 | AZ-01, AZ-04 | yorum |
-| 93 | GET | `/v1/share/plans/{shareId}` | Paylaşılan planı görüntüle | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-06 | API-02, AZ-03 | listede |
-| 94 | GET | `/r/{token}` | Dış bağlantıya yönlendir (302) | anonim (kenar rota) | — | — | — | `edge` | — | OUT-02, PLC-03, OUT-01 | EXT-01, EXT-02, RES-01, LOG-02 | listede |
-| 95 | GET | `/og/trips/{tripId}.png` | Karar sayfası OG görseli | anonim (kenar rota) | — | — | — | `edge` | — | GRP-12 | INP-03, API-02, AZ-04, RES-01 | listede |
-| 96 | GET | `/og/invites/{inviteId}.{sig}.png` | Davet linki OG görseli | anonim (kenar rota) | — | — | — | `edge` | — | GRP-12, GRP-02 | AUT-03, AZ-04, INP-03, RES-01 | listede |
+| 3 | POST | `/v1/auth/otp/link` | E-postadaki giriş bağlantısıyla oturum aç (D2-01) | anonim | — | — | — | `auth-otp-link` | — | ACC-01 | AUT-02, AUT-03, SES-01, SES-02, BUS-02, RES-01, WEB-03 | **eklendi** |
+| 4 | POST | `/v1/auth/oidc/{provider}/start` | Apple/Google girişini başlat | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02 | TOK-03, AUT-03, WEB-03 | **eklendi** |
+| 5 | POST | `/v1/auth/oidc/{provider}/callback` | Apple/Google girişini tamamla | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02, ACC-03, ACC-04 | TOK-01, TOK-03, SES-02, AUT-03, WEB-03 | listede |
+| 6 | POST | `/v1/auth/refresh` | Mobil token çiftini yenile | refresh token (mobil, gövdede) | — | — | — | `auth-refresh` | — | ACC-01 | SES-05, TOK-01, TOK-02, LOG-01 | listede |
+| 7 | POST | `/v1/auth/logout` | Çıkış yap | oturum (her tür) | — | — | — | `write` | — | ACC-01, GRP-03 | SES-04, WEB-03 | listede |
+| 8 | GET | `/v1/me` | Profilimi getir | kullanıcı | — | — | — | `read` | — | ACC-05, ACC-06 | API-02, AZ-01 | listede |
+| 9 | PATCH | `/v1/me` | Profilimi güncelle | kullanıcı | — | — | — | `write` | — | ACC-05 | API-02, INP-01, WEB-03 | listede |
+| 10 | DELETE | `/v1/me` | Hesabımı sil | kullanıcı | — | — | — | `write` | evet | ACC-05 | SES-04, BUS-01, WEB-03 | listede |
+| 11 | POST | `/v1/me/restore` | Hesap silmeyi geri al | kullanıcı | — | — | — | `write` | — | ACC-05 | BUS-01, WEB-03 | **eklendi** |
+| 12 | GET | `/v1/me/payout-info` | IBAN bilgimi getir (maskeli) | kullanıcı | — | — | — | `read` | — | LED-04 | API-02, KEY-02, LOG-02 | listede |
+| 13 | PUT | `/v1/me/payout-info` | IBAN'ımı kaydet | kullanıcı | — | — | — | `write` | evet | LED-04 | KEY-02, LOG-02, INP-01, WEB-03 | listede |
+| 14 | DELETE | `/v1/me/payout-info` | IBAN'ımı sil | kullanıcı | — | — | — | `write` | — | LED-04 | KEY-02, WEB-03 | listede |
+| 15 | GET | `/v1/me/saved-origins` | Kayıtlı çıkış noktalarım | kullanıcı | — | — | — | `read` | — | RAD-02 | API-02 | listede |
+| 16 | POST | `/v1/me/saved-origins` | Çıkış noktası kaydet | kullanıcı | — | — | — | `write` | — | RAD-02 | INP-01, WEB-03 | listede |
+| 17 | DELETE | `/v1/me/saved-origins/{savedOriginId}` | Kayıtlı çıkış noktasını sil | kullanıcı | — | — | — | `write` | — | RAD-02 | AZ-01, AZ-04, WEB-03 | yorum |
+| 18 | POST | `/v1/me/export` | Verilerimi dışa aktar (KVKK) | kullanıcı | — | — | isteğe bağlı | `export` | evet | ACC-07 | DAT-02, FIL-04, AZ-03, WEB-03 | listede |
+| 19 | GET | `/v1/me/exports/{exportId}` | Dışa aktarma durumu ve indirme bağlantısı | kullanıcı | — | — | — | `read` | — | ACC-07 | DAT-02, FIL-04, AZ-03, SES-04 | **eklendi** |
+| 19a | GET | `/v1/data-exports/{exportToken}` | Veri dökümünü indir (kimliksiz, tek kullanımlık bağlantı) | anonim | — | — | — | `read` | — | ACC-07 | AZ-03, DAT-02, FIL-04, LOG-01, SES-04 | **eklendi** (16.12.2026) |
+| 20 | PUT | `/v1/me/consents` | Rıza tercihlerimi kaydet | kullanıcı | — | — | — | `write` | — | ACC-06 | INP-01, WEB-03, LOG-01 | listede |
+| 21 | POST | `/v1/waitlist` | Bekleme listesine katıl | anonim / misafir / kullanıcı | — | — | — | `waitlist` | — | ACC-03 | RES-01, INP-01, PRS-01, WEB-03 | listede |
+| 22 | POST | `/v1/me/guest-memberships/claim` | Misafir üyeliğini hesaba bağla | kullanıcı oturumu + misafir çerezi (yalnız web) | — | — | zorunlu | `guest-claim` | — | ACC-04, GRP-03 | AZ-04, BUS-02, SES-02, SES-04, AZ-01, LOG-01, WEB-03 | listede |
+| 23 | GET | `/v1/regions` | Pilot bölgeleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-01 | AZ-03 | listede |
+| 24 | GET | `/v1/districts` | İlçe ara | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-02 | INP-01, INP-02, RES-01 | listede |
+| 25 | GET | `/v1/places` | Yayımlanmış tesisleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01 | AZ-02, INP-01, API-05 (P1) | listede |
+| 26 | GET | `/v1/places/{placeId}` | Tesis ayrıntısı | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01, PLC-02, PLC-03 | AZ-02, EXT-01, INP-03, WEB-01 | listede |
+| 27 | GET | `/v1/places/{placeId}/weather` | Tesis için hava tahmini | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-06, PLC-05 | ARC-05, EXC-01 | listede |
+| 28 | POST | `/v1/places/{placeId}/reports` | "Bu bilgi yanlış" bildirimi | misafir / kullanıcı | — | — | isteğe bağlı | `report` | — | PLC-04 | RES-01, INP-01, WEB-01, WEB-03 | listede |
+| 29 | GET | `/v1/tags` | His etiketi sözlüğü | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-04 | INP-01 | listede |
+| 30 | POST | `/v1/radar/searches` | Weekend Radar araması yap | anonim / misafir / kullanıcı | — | — | — | `radar` | — | RAD-01, RAD-02, RAD-03, RAD-04, RAD-05, RAD-06, RAD-07, RAD-08, RAD-09 | INP-01, RES-01, AZ-02, ARC-05, EXC-01, WEB-03 | listede |
+| 31 | GET | `/v1/radar/searches/{searchId}` | Arama sonucunu getir | anonim / misafir / kullanıcı | — | — | — | `read` | — | RAD-07, RAD-08 | AZ-01, AZ-04, API-02 | listede |
+| 32 | GET | `/v1/radar/searches/{searchId}/plans/{planId}` | Hazır plan ayrıntısı | anonim / misafir / kullanıcı | — | — | — | `read` | — | PLC-05, RAD-08 | AZ-01, AZ-04, API-02 | listede |
+| 33 | GET | `/v1/radar/ranking` | "Nasıl sıralıyoruz?" | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-08 | INP-01 | listede |
+| 34 | POST | `/v1/radar/searches/{searchId}/plans/{planId}/shares` | Plan paylaşım linki üret | misafir / kullanıcı | — | — | isteğe bağlı | `write` | — | PLC-06 | API-02, AZ-01, WEB-03 | **eklendi** |
+| 35 | POST | `/v1/assistant/parse` | Doğal dili Radar sorgusuna çevir | anonim / misafir / kullanıcı | — | — | — | `ai` | — | AI-01, AI-03 | AI-01, AI-03, INP-01, LOG-02, RES-01, WEB-03 | listede |
+| 36 | POST | `/v1/assistant/narrate` | Plan anlatımı (SSE akışı) | anonim / misafir / kullanıcı | — | — | isteğe bağlı | `ai` | — | AI-02, AI-03 | AI-01, AI-02, AI-03, API-05 (P1), SES-04, WEB-01, WEB-03 | listede |
+| 37 | POST | `/v1/trips` | Grup planı oluştur | kullanıcı | — | — | zorunlu | `write` | — | GRP-01 | BUS-02, INP-01, RES-01, WEB-01, WEB-03, AZ-04 | listede |
+| 38 | GET | `/v1/trips` | Planlarımı listele | misafir / kullanıcı | — | — | — | `read` | — | GRP-01 | AZ-01, AZ-02, API-05 (P1) | listede |
+| 39 | GET | `/v1/trips/{tripId}` | Planı getir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-01, GRP-08 | AZ-01, AZ-02, AZ-04, API-02 | listede |
+| 40 | PATCH | `/v1/trips/{tripId}` | Planı düzenle | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided | — | `write` | — | GRP-01, GRP-08 | AZ-01, API-02, BUS-02, INP-01, WEB-01, WEB-03 | listede |
+| 41 | DELETE | `/v1/trips/{tripId}` | Planı sil | misafir / kullanıcı | `organizer` | draft, planning, decided, completed, archived, cancelled | — | `write` | — | GRP-14 | AZ-01, BUS-02, WEB-03 | listede |
+| 42 | POST | `/v1/trips/{tripId}/status` | Plan durum geçişi | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed | — | `write` | — | GRP-08 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 43 | POST | `/v1/trips/{tripId}/invites` | Davet linki üret | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided | zorunlu | `write` | — | GRP-02 | AUT-03, AZ-01, BUS-02, MAIL-01, WEB-03 | listede |
+| 44 | GET | `/v1/trips/{tripId}/invites` | Davet linklerini listele | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-02 | AZ-01, API-02 | listede |
+| 45 | DELETE | `/v1/trips/{tripId}/invites/{inviteId}` | Davet linkini iptal et | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning, decided, completed, archived, cancelled | — | `write` | — | GRP-02 | AUT-03, AZ-01, AZ-04, WEB-03 | listede |
+| 46 | GET | `/v1/invites/{token}` | Davet önizlemesi | anonim / misafir / kullanıcı | — | — | — | `invite-preview` | — | GRP-02, GRP-03 | AUT-03, AZ-04, RES-01, LOG-02 | listede |
+| 47 | POST | `/v1/invites/{token}/join` | Davete katıl | anonim / misafir / kullanıcı | — | draft, planning, decided | zorunlu | `invite-join` | — | GRP-03, GRP-02, ACC-06 | AUT-03, AUT-02, SES-01, SES-02, BUS-02, RES-01, WEB-01, WEB-03 | listede |
+| 48 | GET | `/v1/trips/{tripId}/members` | Üyeleri listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-04, GRP-05, GRP-14 | AZ-01, API-02 | listede |
+| 49 | PATCH | `/v1/trips/{tripId}/members/{memberId}` | Üye rolünü ya da adını değiştir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `write` | — | GRP-14 | AZ-01, API-02, BUS-01, BUS-02, SES-02, WEB-03 | listede |
+| 50 | DELETE | `/v1/trips/{tripId}/members/{memberId}` | Üyeyi çıkar ya da plandan ayrıl | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `write` | — | GRP-14 | AZ-01, SES-04, BUS-02, WEB-03 | listede |
+| 51 | PUT | `/v1/trips/{tripId}/members/me/rsvp` | RSVP ver | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-04, GRP-09 | AZ-01, INP-01, WEB-03 | listede |
+| 52 | PUT | `/v1/trips/{tripId}/members/me/constraints` | Kısıtlarımı kaydet | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-05 | AZ-01, API-02, INP-01, WEB-03 | listede |
+| 53 | POST | `/v1/trips/{tripId}/members/me/device-link-codes` | Cihaz bağlama kodu üret | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `device-link-code` | — | GRP-03, GRP-14 | AUT-03, AZ-01, SES-04, LOG-02, WEB-03 | listede |
+| 54 | POST | `/v1/trips/{tripId}/device-links` | Kodla diğer cihazı bağla | anonim (kimlik yok sayılır) | — | draft, planning, decided, completed | — | `device-link` | — | GRP-03, GRP-14 | AUT-02, AUT-03, RES-01, SES-01, SES-02, SES-04, BUS-02, LOG-01, WEB-03 | listede |
+| 55 | POST | `/v1/trips/{tripId}/members/merge` | Üye birleştirme: öneri ya da e-postayla kendi birleştirme | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | isteğe bağlı | `write` | — | GRP-03, GRP-14, ACC-04 | AZ-01, AZ-04, AUT-03, BUS-01, BUS-02, SES-02, SES-04, WEB-03 | listede |
+| 56 | POST | `/v1/trips/{tripId}/members/merge-requests/{requestId}/accept` | Birleştirme önerisini onayla | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | isteğe bağlı | `write` | — | GRP-03, GRP-14 | AZ-01, AZ-04, BUS-01, BUS-02, SES-02, SES-04, WEB-03 | listede |
+| 57 | POST | `/v1/trips/{tripId}/radar` | Grup radarı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning | — | `radar` | — | GRP-05 | AZ-01, API-02, INP-01, RES-01, WEB-03 | listede |
+| 58 | POST | `/v1/trips/{tripId}/polls` | Oylama aç | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning | isteğe bağlı | `write` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-01, INP-01, WEB-03 | listede |
+| 59 | GET | `/v1/trips/{tripId}/polls` | Oylamaları listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-06, GRP-07 | AZ-01, API-02 | listede |
+| 60 | PATCH | `/v1/trips/{tripId}/polls/{pollId}` | Oylamayı kapat ya da son tarihini değiştir | misafir / kullanıcı | `organizer`, `co_organizer` | draft, planning | — | `write` | — | GRP-06 | AZ-01, BUS-01, BUS-02, WEB-03 | listede |
+| 61 | POST | `/v1/trips/{tripId}/polls/{pollId}/options` | Oylama seçeneği ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning | isteğe bağlı | `write` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-01, WEB-03 | listede |
+| 62 | PUT | `/v1/trips/{tripId}/polls/{pollId}/votes/me` | Oyumu ver/değiştir | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | planning | — | `vote` | — | GRP-06, GRP-07 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
+| 63 | POST | `/v1/trips/{tripId}/decision` | Kararı kilitle | misafir / kullanıcı | `organizer`, `co_organizer` | planning | isteğe bağlı | `write` | — | GRP-08, GRP-09 | BUS-01, BUS-02, AZ-01, AZ-04, WEB-03 | listede |
+| 64 | GET | `/v1/trips/{tripId}/decisions` | Karar geçmişi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-08 | AZ-01 | listede |
+| 65 | GET | `/v1/trips/{tripId}/cost-estimate` | Kişi başı maliyet tahmini | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-09, GRP-08 | AZ-01, API-02 | listede |
+| 66 | PUT | `/v1/trips/{tripId}/cost-estimate/allocation` | Ünite kombinasyonunu seç | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
+| 67 | POST | `/v1/trips/{tripId}/cost-estimate/manual-items` | Manuel maliyet kalemi ekle | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | zorunlu | `write` | — | GRP-09 | AZ-01, BUS-02, INP-01, WEB-01, WEB-03 | listede |
+| 68 | PATCH | `/v1/trips/{tripId}/cost-estimate/manual-items/{itemId}` | Manuel maliyet kalemini düzenle | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, INP-01, WEB-01, WEB-03 | listede |
+| 69 | DELETE | `/v1/trips/{tripId}/cost-estimate/manual-items/{itemId}` | Manuel maliyet kalemini sil | misafir / kullanıcı | `organizer`, `co_organizer` | planning, decided | — | `write` | — | GRP-09 | AZ-01, AZ-04, BUS-02, WEB-03 | listede |
+| 70 | GET | `/v1/trips/{tripId}/itinerary-items` | Ortak programı listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-10 | AZ-01 | listede |
+| 71 | POST | `/v1/trips/{tripId}/itinerary-items` | Program öğesi ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | isteğe bağlı | `write` | — | GRP-10 | AZ-01, AZ-04, INP-01, WEB-01, WEB-03 | listede |
+| 72 | PATCH | `/v1/trips/{tripId}/itinerary-items/{itemId}` | Program öğesini düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-10 | AZ-01, AZ-04, BUS-02, WEB-01, WEB-03 | listede |
+| 73 | DELETE | `/v1/trips/{tripId}/itinerary-items/{itemId}` | Program öğesini sil | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-10 | AZ-01, BUS-02, WEB-03 | listede |
+| 74 | GET | `/v1/trips/{tripId}/checklist-items` | "Kim ne getiriyor" listesi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | GRP-11 | AZ-01 | listede |
+| 75 | POST | `/v1/trips/{tripId}/checklist-items` | Liste öğesi ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | isteğe bağlı | `write` | — | GRP-11 | AZ-01, AZ-04, INP-01, WEB-03 | listede |
+| 76 | PATCH | `/v1/trips/{tripId}/checklist-items/{itemId}` | Liste öğesini düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-11 | AZ-01, AZ-04, BUS-02, WEB-03 | listede |
+| 77 | DELETE | `/v1/trips/{tripId}/checklist-items/{itemId}` | Liste öğesini sil | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided | — | `write` | — | GRP-11 | AZ-01, BUS-02, WEB-03 | listede |
+| 78 | GET | `/v1/trips/{tripId}/calendar.ics` | Takvime ekle (.ics) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | decided, completed | — | `read` | — | GRP-13 | AZ-01, API-02, INP-03 | listede |
+| 79 | GET | `/v1/trips/{tripId}/expenses` | Harcamaları listele | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | LED-01 | AZ-01, API-05 (P1) | listede |
+| 80 | POST | `/v1/trips/{tripId}/expenses` | Harcama ekle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-01 | BUS-02, AZ-01, AZ-04, INP-01, WEB-01, WEB-03 | listede |
+| 81 | PATCH | `/v1/trips/{tripId}/expenses/{expenseId}` | Harcamayı düzenle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `expense` | — | LED-01 | AZ-01, AZ-04, BUS-02, INP-01, WEB-03 | listede |
+| 82 | DELETE | `/v1/trips/{tripId}/expenses/{expenseId}` | Harcamayı sil (yumuşak) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `expense` | — | LED-01 | AZ-01, BUS-02, WEB-03 | listede |
+| 83 | GET | `/v1/trips/{tripId}/settlement` | Borç durumu ve hesaplaşma önerisi | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | LED-02, LED-03 | AZ-01, API-02 | listede |
+| 84 | POST | `/v1/trips/{tripId}/transfers` | "Gönderdim" işaretle | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-02, AZ-01, AZ-04, API-02, WEB-03 | listede |
+| 85 | POST | `/v1/trips/{tripId}/transfers/{transferId}/confirm` | "Aldım" onayı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 86 | POST | `/v1/trips/{tripId}/transfers/{transferId}/dispute` | "Almadım" itirazı | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 87 | POST | `/v1/trips/{tripId}/transfers/{transferId}/cancel` | Transfer işaretini geri al | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 88 | POST | `/v1/trips/{tripId}/transfers/{transferId}/mark-sent` | İtiraz sonrası yeniden "Gönderdim" | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
+| 89 | GET | `/v1/trips/{tripId}/members/{memberId}/payout-info` | Alacaklının IBAN'ı (kopyalamak için) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `payout-view` | — | LED-04 | AZ-01, AZ-04, API-02, KEY-02, LOG-01, LOG-02, AZ-03 | listede |
+| 90 | GET | `/v1/notifications` | Bildirimlerim | misafir / kullanıcı | — | — | — | `read` | — | NOT-01 | AZ-01, API-05 (P1) | listede |
+| 91 | POST | `/v1/notifications/read` | Bildirimleri okundu işaretle | misafir / kullanıcı | — | — | — | `write` | — | NOT-01 | AZ-01, AZ-04, BUS-04, WEB-03 | listede |
+| 92 | POST | `/v1/devices` | Push cihazı kaydet | kullanıcı | — | — | — | `write` | — | NOT-03 | LOG-02, INP-01 | listede |
+| 93 | DELETE | `/v1/devices/{deviceId}` | Push cihazını sil | kullanıcı | — | — | — | `write` | — | NOT-03 | AZ-01, AZ-04 | yorum |
+| 94 | GET | `/v1/share/plans/{shareId}` | Paylaşılan planı görüntüle | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-06 | API-02, AZ-03 | listede |
+| 95 | GET | `/r/{token}` | Dış bağlantıya yönlendir (302) | anonim (kenar rota) | — | — | — | `edge` | — | OUT-02, PLC-03, OUT-01 | EXT-01, EXT-02, RES-01, LOG-02 | listede |
+| 96 | GET | `/og/trips/{tripId}.png` | Karar sayfası OG görseli | anonim (kenar rota) | — | — | — | `edge` | — | GRP-12 | INP-03, API-02, AZ-04, RES-01 | listede |
+| 97 | GET | `/og/invites/{inviteId}.{sig}.png` | Davet linki OG görseli | anonim (kenar rota) | — | — | — | `edge` | — | GRP-12, GRP-02 | AUT-03, AZ-04, INP-03, RES-01 | listede |
 
 **Admin API'si** ([43-openapi-admin.yaml](43-openapi-admin.yaml)):
 

@@ -2,6 +2,8 @@
 // metin iş anında okunur (Redis'e kişisel veri yazılmaz). Adımlar:
 // 1. Bildirim ve cihaz birlikte okunur: cihaz hâlâ bildirimin alıcısına bağlı ve iptal edilmemiş olmalı (cihazda
 //    hesap değişti ya da kullanıcı cihazı sildiyse gönderilmez). Bildirim okunmuş ya da süresi geçmişse gönderilmez.
+//    Plan bildiriminde alıcı o planda hâlâ etkin üye olmalı (D2-02, BUS-05): kuyrukta beklerken çıkarılan üyeye
+//    gönderilmez. Kontrol taşıyıcı çağrısından hemen önceki sorguda.
 // 2. Metin türden sabit (PUSH_TEXTS): kişisel veri yok. Ek veri yalnız bildirim ve plan kimliği ile tür.
 // 3. Sağlayıcı cihazın kayıtlı olmadığını söylerse cihaz iptal edilir ve yeniden denenmez; diğer hatada BullMQ sınırlı
 //    yeniden dener, sonra bırakılır (bildirim uygulama içinde ve e-postada kalır).
@@ -47,7 +49,11 @@ export class PushSendHandler implements JobHandler<'push-send'>, OnModuleInit {
         FROM notifications.notification n
         JOIN notifications.device_token d ON d.user_id = n.recipient_user_id
        WHERE n.id = ${data.notificationId}::uuid AND d.id = ${data.deviceId}::uuid
-         AND d.revoked_at IS NULL AND n.read_at IS NULL AND n.expires_at > now()`.execute(this.db);
+         AND d.revoked_at IS NULL AND n.read_at IS NULL AND n.expires_at > now()
+         AND (n.trip_id IS NULL
+              OR cardinality(notifications.recipient_active_trips(n.recipient_user_id, n.recipient_member_id, ARRAY[n.trip_id])) = 1)`.execute(
+      this.db,
+    );
     const row = rows[0];
     const text = row ? PUSH_TEXTS[row.type as NoticeType] : undefined;
     if (!row || !text) {

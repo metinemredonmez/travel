@@ -79,6 +79,10 @@ export class NotificationDigestHandler implements JobHandler<'notification-diges
         .where('read_at', 'is', null)
         .where('created_at', '>', sql<Date>`now() - interval '24 hours'`)
         .where('expires_at', '>', sql<Date>`now()`)
+        // D2-02 (BUS-05): bildirim yazıldıktan sonra plandan çıkarılan alıcının o plandaki bildirimleri özete girmez.
+        .where(
+          sql<boolean>`(trip_id IS NULL OR cardinality(notifications.recipient_active_trips(recipient_user_id, recipient_member_id, ARRAY[trip_id])) = 1)`,
+        )
         .orderBy('recipient_user_id')
         .orderBy('recipient_member_id')
         .orderBy('created_at')
@@ -100,6 +104,7 @@ export class NotificationDigestHandler implements JobHandler<'notification-diges
           template: 'daily_digest',
           payload,
           dedupeKey: `digest:${date}:${key}`,
+          tripIds: payload.groups.map((g) => g.tripId),
         });
         if (ok) count++;
       }

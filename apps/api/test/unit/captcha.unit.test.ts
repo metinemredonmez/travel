@@ -12,7 +12,7 @@ import type { SecurityEvents } from '../../src/platform/security-events.js';
 
 const enabled = {
   rateLimitKey: 'test-only-rate-limit-key-0123456789abcdef',
-  captcha: { provider: 'turnstile', verifyUrl: 'http://127.0.0.1:9/turnstile/siteverify', secret: 'x'.repeat(32), siteKey: null, hostnames: ['127.0.0.1'] },
+  captcha: { provider: 'turnstile', verifyUrl: 'http://127.0.0.1:9/turnstile/siteverify', secret: 'x'.repeat(32), siteKeys: null, hostnames: ['127.0.0.1'] },
 } as unknown as ApiConfig;
 
 function gate(opts: { config?: ApiConfig; set?: () => Promise<string | null>; allowed?: boolean; consumeThrows?: boolean }) {

@@ -1,7 +1,10 @@
 // Aşama 9 — statik güvenlik denetimi (40 §17.1; INP-02, WEB-01, NET-01, KEY-01). Projeye özel, satır tabanlı kurallar.
 // semgrep motoru ve red-team kuralları ayrı bir araç onayı ister; o gelene kadar bu kurallar kapıdır.
 // Bastırma: aynı ya da bir önceki satırda `sast-ignore: <kural> <gerekçe>`; gerekçesiz bastırma bulgunun kendisidir.
-import { type Finding, matchesAny, readText, trackedFiles } from './common.ts';
+// Bastırma kaydı (D2-07; OPS-03, INP-02): her bastırma `sast-exceptions.json`'da kural ve dosyayla kayıtlı olmalı;
+// kayıtta gerekçe, inceleyen, bitiş tarihi (en çok 180 gün) ve dosyadaki adet var. Kayıtsız, süresi geçmiş ya da
+// adedi aşan bastırma kapıyı durdurur: aynı dosyaya yeni bastırma eklemek kaydın da incelenmesini gerektirir.
+import { activeExceptions, type Exception, type Finding, matchesAny, readText, trackedFiles } from './common.ts';
 
 export interface SastRule {
   id: string;
@@ -68,7 +71,47 @@ export const SKIP = ['tools/ci-gates/**'];
 
 const IGNORE = /sast-ignore:\s*([a-z0-9-]+)(\s+\S.*)?/;
 
-export function scanSource(file: string, text: string, rules = RULES): Finding[] {
+export interface Suppression {
+  rule: string;
+  file: string;
+  line: number;
+}
+
+export interface SastException extends Exception {
+  /** Bastırmayı inceleyen rol ya da süreç (kişi adı değil; depo herkese açık). */
+  reviewer: string;
+  /** Dosyada bu kural için izinli bastırma adedi. */
+  count: number;
+}
+
+export const suppressionKey = (rule: string, file: string): string => `${rule}@${file}`;
+
+/** Bastırmaları kayıtla karşılaştırır: kayıtsız, süresi geçmiş ya da adedi aşan bastırma hata; kullanılmayan kayıt uyarı. */
+export function checkSuppressions(found: readonly Suppression[], list: readonly SastException[], now = new Date()): Finding[] {
+  const out: Finding[] = [];
+  const valid = list.filter((e) => {
+    const ok = typeof e.reviewer === 'string' && e.reviewer.trim() !== '' && Number.isInteger(e.count) && e.count > 0;
+    if (!ok) out.push({ gate: 'sast', rule: 'ignore-invalid-record', level: 'error', message: `bastırma kaydında inceleyen ya da adet yok: ${e.key || '(anahtarsız)'}` });
+    return ok;
+  });
+  const { active, problems } = activeExceptions(valid, now);
+  out.push(...problems.map((p) => ({ ...p, gate: 'sast' })));
+  const counts = new Map<string, Suppression[]>();
+  for (const s of found) counts.set(suppressionKey(s.rule, s.file), [...(counts.get(suppressionKey(s.rule, s.file)) ?? []), s]);
+  for (const [key, list2] of counts) {
+    const record = valid.find((e) => e.key === key);
+    const first = list2[0] as Suppression;
+    if (!record || !active.has(key)) {
+      for (const s of list2) out.push({ gate: 'sast', rule: 'ignore-unregistered', level: 'error', file: s.file, line: s.line, message: `kayıtsız ya da süresi geçmiş bastırma: ${s.rule}`, key });
+    } else if (list2.length > record.count) {
+      out.push({ gate: 'sast', rule: 'ignore-count', level: 'error', file: first.file, line: first.line, message: `bastırma adedi ${list2.length}, kayıtta ${record.count}`, key });
+    }
+  }
+  for (const e of valid) if (!counts.has(e.key)) out.push({ gate: 'sast', rule: 'ignore-stale-record', level: 'warn', message: `kullanılmayan bastırma kaydı: ${e.key}`, key: e.key });
+  return out;
+}
+
+export function scanSource(file: string, text: string, rules = RULES, suppressed?: Suppression[]): Finding[] {
   const lang = TS.test(file) ? 'ts' : PY.test(file) ? 'py' : null;
   if (lang === null) return [];
   const lines = text.split('\n');
@@ -83,6 +126,7 @@ export function scanSource(file: string, text: string, rules = RULES): Finding[]
       const ignore = IGNORE.exec(line) ?? IGNORE.exec(lines[i - 1] ?? '');
       if (ignore && ignore[1] === rule.id) {
         if (!ignore[2]) out.push({ gate: 'sast', rule: 'ignore-without-reason', level: 'error', file, line: i + 1, message: `gerekçesiz bastırma: ${rule.id}` });
+        suppressed?.push({ rule: rule.id, file, line: i + 1 });
         continue;
       }
       out.push({ gate: 'sast', rule: rule.id, level: 'error', file, line: i + 1, message: rule.message });
@@ -91,13 +135,14 @@ export function scanSource(file: string, text: string, rules = RULES): Finding[]
   return out;
 }
 
-export function scanRepository(): Finding[] {
+export function scanRepository(exceptions: readonly SastException[], now = new Date()): Finding[] {
   const out: Finding[] = [];
+  const suppressed: Suppression[] = [];
   for (const file of trackedFiles()) {
     if (matchesAny(file, SKIP)) continue;
     if (!TS.test(file) && !PY.test(file)) continue;
     const text = readText(file);
-    if (text !== null) out.push(...scanSource(file, text));
+    if (text !== null) out.push(...scanSource(file, text, RULES, suppressed));
   }
-  return out;
+  return [...out, ...checkSuppressions(suppressed, exceptions, now)];
 }

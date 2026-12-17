@@ -16,7 +16,7 @@ const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const ORIGIN = 'http://127.0.0.1:3000';
 const run = Date.now().toString(36);
 const SECRET = randomBytes(24).toString('base64url');
-const SITE_KEY = 'yerel-site-anahtari-01';
+const SITE_KEYS = { otp_request: 'yerel-site-anahtari-giris', trip_join: 'yerel-site-anahtari-katilim' };
 const opened: NestExpressApplication[] = [];
 let stub: CaptchaStub;
 let redis: Redis;
@@ -66,6 +66,7 @@ async function exhaust(base: string, email: string, n = 5): Promise<void> {
 }
 
 let turnstile = '';
+let turnstile2 = '';
 let nat = '';
 let hcaptcha = '';
 let disabled = '';
@@ -75,10 +76,16 @@ before(async () => {
   const url = process.env.VALKEY_URL_TEST;
   if (!url) throw new Error('VALKEY_URL_TEST gerekli');
   redis = new Redis(url);
-  stub = await startCaptchaStub({ secret: SECRET, siteKey: SITE_KEY, hostname: '127.0.0.1', action: 'otp_request' });
+  stub = await startCaptchaStub({ secret: SECRET, siteKeys: SITE_KEYS, hostname: '127.0.0.1', action: 'otp_request' });
   const captcha = { CAPTCHA_SECRET: SECRET, CAPTCHA_STUB_BASE_URL: stub.url };
-  // E-posta boyutu varsayılanda (5); IP boyutu yükseltilir. Tavan bu testte 2 (varsayılan 10).
+  // E-posta boyutu varsayılanda (5); IP boyutu yükseltilir. Tavan bu testte saatte 2 (varsayılan 10 dakikada 1).
   turnstile = await start({
+    ...captcha,
+    CAPTCHA_PROVIDER: 'turnstile',
+    RATE_LIMIT_OVERRIDES: overrides({ 'auth-otp-request': 1000, 'auth-otp-email-captcha': 2 }),
+  });
+  // Aynı Valkey'i paylaşan ikinci api örneği (çok örnekli dağıtım; AUT-05).
+  turnstile2 = await start({
     ...captcha,
     CAPTCHA_PROVIDER: 'turnstile',
     RATE_LIMIT_OVERRIDES: overrides({ 'auth-otp-request': 1000, 'auth-otp-email-captcha': 2 }),
@@ -88,7 +95,8 @@ before(async () => {
   hcaptcha = await start({
     ...captcha,
     CAPTCHA_PROVIDER: 'hcaptcha',
-    CAPTCHA_SITE_KEY: SITE_KEY,
+    CAPTCHA_SITE_KEY_OTP_REQUEST: SITE_KEYS.otp_request,
+    CAPTCHA_SITE_KEY_TRIP_JOIN: SITE_KEYS.trip_join,
     RATE_LIMIT_OVERRIDES: overrides({ 'auth-otp-request': 1000 }),
   });
   disabled = await start({ RATE_LIMIT_OVERRIDES: overrides({ 'auth-otp-request': 1000 }) });
@@ -217,9 +225,34 @@ test('hCaptcha: form gövdesinde sır, token ve site anahtarı, IP yok; sağlay�
   const sent = stub.calls.find((x) => x.form.response === 'ok-h');
   assert.equal(sent?.provider, 'hcaptcha');
   assert.deepEqual(Object.keys(sent?.form ?? {}).sort(), ['response', 'secret', 'sitekey']);
-  assert.equal(sent?.form.sitekey, SITE_KEY);
+  assert.equal(sent?.form.sitekey, SITE_KEYS.otp_request);
   assertProblem(await requestCode(hcaptcha, email, { captchaToken: 'dup-h' }), 429, 'captcha-required', 'auth-otp-email');
   assert.equal(await challenges(email), 6);
+});
+
+test('hCaptcha akış bağı (D2-05; AUT-05, TOK-02): giriş widget\'ının token\'ı geçer; katılım widget\'ında alınan token giriş kodunda reddedilir', async () => {
+  const email = `hakis.${run}@example.test`;
+  await exhaust(hcaptcha, email);
+  const foreign = `ok-x-${run}@trip_join`;
+  assertProblem(await requestCode(hcaptcha, email, { captchaToken: foreign }), 429, 'captcha-required', 'auth-otp-email');
+  const call = stub.calls.find((x) => x.form.response === foreign);
+  assert.equal(call?.form.sitekey, SITE_KEYS.otp_request, 'sunucu anahtarı işlemden seçer, istemciden değil');
+  assert.equal(await challenges(email), 5);
+  const own = `ok-o-${run}@otp_request`;
+  assert.equal((await requestCode(hcaptcha, email, { captchaToken: own })).status, 202);
+  assert.equal(await challenges(email), 6);
+});
+
+test('AUT-05 iki api örneği: aynı token iki örneğe aynı anda gelir; yalnız biri geçer, sağlayıcıya bir kez gider', async () => {
+  const a = `ornek.a.${run}@example.test`;
+  const b = `ornek.b.${run}@example.test`;
+  await exhaust(turnstile, a);
+  await exhaust(turnstile2, b);
+  const token = `slow-ok-m-${run}`;
+  const [ra, rb] = await Promise.all([requestCode(turnstile, a, { captchaToken: token }), requestCode(turnstile2, b, { captchaToken: token })]);
+  assert.deepEqual([ra.status, rb.status].sort(), [202, 429]);
+  assert.equal(stub.callsFor(token), 1);
+  assert.equal((await challenges(a)) + (await challenges(b)), 11, 'yalnız bir kalıcı etki');
 });
 
 test('sağlayıcı kapalıyken (local/ci varsayılanı) token sınırı aşmaz; sağlayıcıya istek gitmez', async () => {
