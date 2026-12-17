@@ -661,7 +661,7 @@ sequenceDiagram
 - **Mobil push** (NOT-03): cihaz kaydı api'de (`notifications` modülü, iki SECURITY DEFINER fonksiyon), gönderim worker'da (`push-send`). Push metni türden sabittir; kişisel veri ve plan adı taşımaz (§9). Üretim sağlayıcısı açık soru. Ayrıntı: 43-api, NOT-03 notu.
 - **Apple ve Google ile giriş** (ACC-02): `identity` modülünde; girişim veritabanında, `state`, `nonce` ve tarayıcı bağı yalnız özetle. Kod değişimi ve anahtar kümesi isteği api'den sağlayıcının sabit uçlarına gider (yönlendirme yok, 5 sn, 64 KB); anahtar kümesi bellekte 1 saat. CI ve yerelde yalnız yerel taklit sunucu. Ayrıntı: 43-api, ACC-02 notu.
 - **Veri dışa aktarma** (ACC-07): talep ve bağlantı api'de (`identity`), belge indirme anında migrator sahipli fonksiyonla üretilir; kuyruk ve nesne deposu yok. Bağlantı onu alan oturuma bağlıdır. Ayrıntı: 43-api, ACC-07 notu.
-- **Mobil oturum** (SES-M): `identity` modülünde. Erişim JWT'si (ES256, 15 dk) api'de imzalanır ve doğrulanır; anahtar ortam değişkeninden, dış anahtar adresi yok. Refresh ailesi ve token özetleri PostgreSQL'de. ADR-005'ten sapma: imza çevrimdışı doğrulanır, ama her Bearer isteğinde aile ve hesap durumu da veritabanında denetlenir; iptal (çıkış, hesap silme, tekrar kullanım) hemen etkili olur (SES-04). Bedeli istek başına bir birincil anahtar sorgusu; önbellek PERF diliminde değerlendirilecek. Ayrıntı: 43-api, SES-M notu.
+- **Mobil oturum** (SES-M): `identity` modülünde. Erişim JWT'si (ES256, 15 dk) api'de imzalanır ve doğrulanır; anahtar ortam değişkeninden, dış anahtar adresi yok. Refresh ailesi ve token özetleri PostgreSQL'de. ADR-005'ten sapma: imza çevrimdışı doğrulanır, ama her Bearer isteğinde aile ve hesap durumu da veritabanında denetlenir; iptal (çıkış, hesap silme, tekrar kullanım) hemen etkili olur (SES-04). Bedeli istek başına bir birincil anahtar sorgusu. PERF ölçümüne göre önbellek eklenmedi (§13.5). Ayrıntı: 43-api, SES-M notu.
 - **Analitik** (PLT-01): `platform` katmanında (`Analytics` servisi). Olay, denetleyici ya da servis tarafından isteğe işaretlenir ve yanıt 2xx/3xx olarak gönderildikten sonra ayrı bağlantıda yazılır; hata ve `Idempotent-Replayed` yanıtı olay üretmez. Sayaç ve rıza kontrolü migrator sahipli tek SECURITY DEFINER fonksiyonda; api tablolara erişemez. 41 §12.4'teki outbox tüketicisi (`analytics.forwarder`) yerine bu yol seçildi: outbox olayı aktör taşımıyor ve okuma olayları (plan, maliyet, davet önizlemesi) alan olayı üretmiyor. North Star ve huni operatör komutuyla (`analytics-report`) okunur; admin panosu ADM diliminde. Ayrıntı: 43-api, PLT-01 notu.
 - **Rıza ve İYS** (ACC-06): tercih kaydı api'de (`identity`, ekle-yalnız `consent_record`), İYS aktarımı worker'da (`iys-sync`). Pazarlama e-postası gönderim anında güncel rızayla denetlenir (`email-send`, SECURITY DEFINER fonksiyon). İYS bağlantısı açık soru. Ayrıntı: 43-api, ACC-06 notu.
 - **Hesap silme** (ACC-05): talep ve geri alma api'de (`identity`, iki SECURITY DEFINER fonksiyon), kalıcı silme worker'da (`account-purge`, `trip-purge`). worker'ın kimlik ve plan tablolarına yetkisi yoktur; silmeyi migrator sahipli fonksiyonlar yapar. Organizatörsüz kalan plan için `trip.orphaned` olayı misafirlere bildirim üretir. Ayrıntı: 43-api, ACC-05 notu.
@@ -1561,7 +1561,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 - AZ-03: önbellek anahtarı tenant ve gerekli yetki bağlamını içermeli; yetki değişiminde geçersiz kılma sağlanmalı (`redteam controls AZ-03 --full`, erişim: 11.12.2026).
 
 ### Varsayım
-- Bütçedeki bileşen süreleri ölçülmemiş başlangıç tahminleridir; yük testi (§17) ile doğrulanır. Özellikle Valhalla 1×N matris süresi ve soğuk hava çağrısı belirsiz.
+- Bütçedeki bileşen süreleri ölçülmemiş başlangıç tahminleridir; yük testi (§17) ile doğrulanır. Özellikle Valhalla 1×N matris süresi ve soğuk hava çağrısı belirsiz. PERF (17.12.2026) yerel ölçümü §13.5'te; gerçek sağlayıcı süreleri staging'de ölçülecek.
 
 ### Öneri
 
@@ -1645,6 +1645,66 @@ PRD'den gelenler kaynakla; diğerleri öneri (ayarlanabilir, ADM-09).
 | AI ayrıştırma | 3 sn | LLM gecikmesi | `ai` → LLM 3,5 sn zaman aşımı; `api` → `ai` 4 sn; aşımda forma dönüş |
 | Anlatım ilk token | 2 sn | LLM | SSE akışı; doğrulayıcı tamamlanana kadar metin istemciye "taslak" olarak değil, doğrulanmış parçalar halinde gönderilir ([42-ai-architecture.md](42-ai-architecture.md)) |
 | Davet önizleme | 300 ms | Tek satır + plan özeti | Önbelleksiz (iptal anında etkili olmalı) |
+
+#### 13.5 Ölçüm (PERF, 17.12.2026)
+
+Güvenlik kontrolleri: RES-01 (hız sınırları değişmedi; yük koşusunda yalnız `RATE_LIMIT_OVERRIDES` ile ve yalnız local/ci profilinde yükseltilir), RES-02 (sorgu maliyeti: api'de `statement_timeout` 5 sn; p99 ve bellek ölçüldü), SES-04 (oturum önbelleği eklenmedi, iptal hemen etkili), AZ-03 (yeni ortak önbellek yok). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; bu dilim için yeni kıyas gerekmedi.
+
+**Doğrulanmış (yerel ölçüm, 17.12.2026):**
+- Düzenek `apps/api/test/perf/` altında (`stats.ts`, `harness.ts`, `load.ts`). api ayrı bir Node sürecinde çalışır (`dist/src/main.js`); yük üreten süreçle olay döngüsünü paylaşmaz. Açık döngü: istekler hedef hızda başlar, öncekinin bitmesini beklemez; gecikme planlanan başlangıçtan ölçülür (koordineli ihmal yok). Soğuk Radar kapalı döngüdür.
+- Altyapı: gerçek PostgreSQL ve Valkey (test veritabanı), sentetik katalog. Rotalama ve hava yerel taklit sunucudan gelir; dışarıya istek gitmez.
+- Komut: `pnpm --filter @travel/api perf -- --profile full|stress|smoke [--out rapor.json]`. Bütçe aşımında ya da analitik sayaç tutmazsa çıkış kodu 1.
+- CI'da her push'ta smoke koşusu çalışır (`apps/api/test/perf.int.test.ts`): altı senaryo hatasız biter, p95 bütçenin iki katını aşmaz, analitik sayaç kayıpsızdır. İki kat pay CI makinesinin gürültüsü içindir; bütçe kanıtı tam koşudur.
+- Ortam: tek api süreci, Node 26.15.0, Apple Silicon dizüstü. PostgreSQL ve Valkey yerel container'da; bağlantı yerel bir TCP tünelinden geçer (sorgu başına ek gecikme). TLS, kenar ve LB yok; bütçedeki 120–150 ms bu ölçümde yoktur.
+
+Tam profil (NFR-02 tasarım hedefi; grup planı sayfası = 5 paralel istek: plan, üyeler, oylamalar, program, maliyet tahmini):
+
+| Senaryo | Yük | n | Hata | p50 (ms) | p95 (ms) | p99 (ms) | Bütçe p95 (ms) | Sonuç |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Radar, sıcak önbellek | 20/sn × 15 sn | 300 | 0 | 208 | 278 | 293 | 2.000 | Geçti |
+| Radar, soğuk | 30 arama, sıralı | 30 | 0 | 1.008 | 1.110 | 1.140 | 4.000 | Geçti |
+| Tesis sayfası | 50/sn × 10 sn | 500 | 0 | 13 | 19 | 25 | 500 | Geçti |
+| Grup planı sayfası | 20 sayfa/sn × 15 sn | 300 | 0 | 72 | 82 | 91 | 800 | Geçti |
+| Davet önizleme | 30/sn × 10 sn | 300 | 0 | 10 | 14 | 23 | 300 | Geçti |
+| Oy yazma (tek oylama, 12 üye) | 20/sn × 10 sn | 200 | 0 | 84 | 165 | 188 | 800 (öneri) | Geçti |
+
+Stres profili (açık döngülerde hız iki katı; soğuk Radar'da 2 eşzamanlı istek):
+
+| Senaryo | Yük | n | Hata | p50 (ms) | p95 (ms) | p99 (ms) | Sonuç |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Radar, sıcak | 40/sn × 15 sn | 600 | 0 | 121 | 219 | 261 | Geçti |
+| Radar, soğuk | 2 eşzamanlı × 60 | 60 | 0 | 982 | 1.047 | 1.132 | Geçti |
+| Tesis sayfası | 100/sn × 10 sn | 1.000 | 0 | 11 | 17 | 22 | Geçti |
+| Grup planı sayfası | 40 sayfa/sn × 15 sn | 600 | 0 | 59 | 73 | 81 | Geçti |
+| Davet önizleme | 60/sn × 10 sn | 600 | 0 | 8 | 12 | 17 | Geçti |
+| Oy yazma (tek oylama) | 25/sn × 20 sn | 500 | 0 | 153 | 389 | 514 | Geçti |
+
+- Bellek: api sürecinin yerleşik belleği senaryo sonlarında 150–245 MB.
+- Analitik sayaç (PLT-01): `vote_cast poll=date` tam koşuda 200/200, stres koşusunda 500/500. Yanıt sonrası yazımda kayıp ya da çift sayım yok.
+- Tek oylamada oy yazımı sıralıdır: oylama satırı `FOR UPDATE` ile kilitlenir (kapanışla yarış, BUS-02).
+  - Hız sınırı yükseltilmiş ilk stres denemesinde hedef 40 oy/sn idi; ancak ~36 oy/sn işlendi, p95 1,19 sn oldu (doyma).
+  - Hız sınırı bu yükü zaten engeller: üye başına dakikada 30 oy (`vote`) ve plan başına en çok 50 üye (`trip_members_ck`), yani tek oylamaya en çok 25 oy/sn. Bu tavanda p95 0,39 sn.
+  - Varsayılan `vote` sınırıyla yapılan bir denemede isteklerin %10'u 429 aldı (sabit pencere; RES-01 devrede).
+
+**Varsayım:**
+- Soğuk yolda taklit gecikmeleri: Valhalla 350 ms (yerel 1×120 ölçümü ~0,33 sn, §10), Open-Meteo 400 ms (ölçülmedi). Her soğuk aramadan önce sürüş süresi önbelleği ve hava önbellekleri (Valkey ve PostgreSQL) boşaltılır; çıkış hücresi her aramada yenidir. Stres profilinde iki eşzamanlı istek birbirinin doldurduğu önbelleği görebilir.
+- Sonuçlar tek süreç ve yerel ağ içindir. Üretim donanımı, yönetilen PostgreSQL, bağlantı havuzlayıcısı ve çok örnekli dağıtım farklı sonuç verebilir.
+- NFR-02 "200 eşzamanlı grup oturumu" burada oturum başına 10 saniyede bir sayfa (20 sayfa/sn) diye modellendi.
+
+**Kararlar (ölçüme göre önbellek ayarı):**
+- Bearer ve oturum denetimi için Valkey önbelleği (`sess:`, §13.1) eklenmedi. Kimlikli okumalarda grup planı sayfası 40 sayfa/sn'de p95 73 ms. Her istekte veritabanı denetimi kalır; iptal hemen etkili olur (SES-04).
+- Analitik sayacı Valkey'de biriktirme eklenmedi: sayaç yanıttan sonra yazılır, tek sayaç satırına 25 yazma/sn'de kayıp yok ve oy gecikmesi bütçe içinde.
+- Radar sonuç önbelleği (`radar:res`, §13.1) eklenmedi: sıcak arama p95 0,28 sn (bütçe 2 sn).
+- Zaman aşımı değerleri değişmedi (Valhalla 1,5 sn, hava 1,5 sn): soğuk arama p95 1,1 sn.
+- Hız sınırı başlangıç değerleri değişmedi.
+
+**Öneri:**
+- Staging hazır olunca aynı düzenek gerçek Valhalla ve ticari hava anahtarıyla, TLS ve LB arkasında yeniden koşulsun. Gecelik CI işi (§17, satır 16) o zaman eklensin; yerel tünelli ölçüm gecelik kapı için uygun değil.
+- Tek oylamada kilit süresi kısaltılabilir: oylama görünümü işlem bittikten sonra okunur (yanıt yine güncel durumu gösterir). Hız sınırı tavanında p95 0,39 sn olduğu için şimdilik gerek yok.
+
+**Açık soru:**
+- Yazma uçları için PRD'de gecikme bütçesi yok; 800 ms öneri olarak kullanıldı. Ürün sahibi onaylamalı mı, yoksa NFR-01'e yazma bütçesi mi eklenmeli?
+- NFR-02 modeli (oturum başına 10 saniyede bir sayfa), istemcinin yenileme sıklığı web ve mobil diliminde belli olunca güncellenmeli mi?
 
 ### Açık soru
 - Anlatımın SSE ile akarken sayı doğrulamasından geçmesi (AI-02 AC2) ilk token hedefini (≤ 2 sn) zorlaştırır: doğrulama cümle bazında mı yapılmalı, yoksa anlatım tamamlanınca mı gösterilmeli? ([42-ai-architecture.md](42-ai-architecture.md))

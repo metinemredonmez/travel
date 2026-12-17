@@ -1532,7 +1532,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
   - Yerel SDK'da ID token'ın `aud` değeri: Google'da sunucu (web) istemci kimliği, Apple'da uygulama paket kimliği; uygulamanın SDK'ya verdiği `nonce` token'a olduğu gibi yazılır. Resmî sayfalarda (erişim: 17.12.2026: https://developer.android.com/identity/sign-in/credential-manager-siwg , https://developers.google.com/identity/sign-in/ios/backend-auth , https://developer.apple.com/documentation/authenticationservices/asauthorizationopenidrequest/nonce) bu ayrıntı **doğrulanamadı**; Google sayfası yalnız `aud` değerinin uygulamanın istemci kimliklerinden biri olması gerektiğini söylüyor. Bu yüzden Google mobil kimliği şimdilik web istemci kimliği, Apple'ınki `OIDC_APPLE_BUNDLE_ID`; ilk cihaz testinde doğrulanmalı.
   - 10 sn tolerans ve aile başına dakikada 10 yenileme (43-api §7) yeterli.
 - **Öneri:**
-  - Bearer denetimi için Valkey önbelleği (kısa ömür, iptalde silme) PERF diliminde.
+  - Bearer denetimi için Valkey önbelleği: PERF (17.12.2026) ölçümüne göre eklenmedi; kimlikli okumalar 40 sayfa/sn'de p95 73 ms ([40-architecture.md](40-architecture.md) §13.5). Staging'de yeniden ölçülecek.
   - Mobilde hesap bağlama: `link_identity` kodunu ID token sahipliğine bağlayan bir yol (şimdilik web'den bağlanır).
   - Saklama işi: süresi dolan ve iptal edilen aileler (41 §16: + 30 gün) ile bitmiş OIDC girişimleri; ayrı dilim.
 - **Açık soru:**
@@ -1676,7 +1676,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
   - Kapalı betada sayaç satırı için yazma çekişmesi sorun değil (gün × olay × boyut başına tek satır).
   - North Star "Geliyorum" sayısı bugünkü üyelikten okunur (kararın anındaki sayı değil); karar anı görüntüsü ayrı (`basis=decision`).
 - **Öneri:**
-  - Yük altında sayaç yazımını Valkey'de biriktirip dakikalık boşaltma (PERF diliminde ölçülsün).
+  - Yük altında sayaç yazımını Valkey'de biriktirme: PERF (17.12.2026) ölçümüne göre gerek yok; tek sayaç satırına 25 yazma/sn'de kayıp yok ([40-architecture.md](40-architecture.md) §13.5).
   - İstemci olay ucu (`plan_reason_expanded`, gerekirse çerez bandı tercihi) web/mobil diliminde, aynı sözlük ve boyut kurallarıyla.
   - "Karar başına dış tıklama" için redirect token'ına plan bağlamı (imzalı) eklenmesi.
   - Veri dökümüne (ACC-07) kişinin analitik satırlarının özeti (olay adı, boyut, zaman) eklenmesi.
