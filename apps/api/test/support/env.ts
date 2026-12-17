@@ -7,21 +7,24 @@ export const MOBILE_TEST_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' }
 export const MOBILE_TEST_KID = 'test-mobile-1';
 
 /**
- * Üretim profili kuran testler için rastgele sırlar. Depodaki `test-only-` değerleri herkese açıktır ve
- * staging/prod'da reddedilir (KEY-01); üretim profilli bir yapılandırma bunları bu yardımcıyla değiştirir.
- */
-/**
- * Üretim profili kuran yapılandırma testleri için TLS'li örnek adresler (KEY-01, NET-01: staging/prod'da veritabanı
- * `sslmode=verify-full`, Valkey `rediss://`). Bağlanılmaz; parola yok.
+ * Üretim profili kuran yapılandırma testleri için staging/prod'un zorunlu bağlantı ayarları: TLS'li örnek adresler
+ * (KEY-01, NET-01: veritabanı `sslmode=verify-full`, Valkey `rediss://`) ve CAPTCHA sağlayıcısı (AUT-02; sır her
+ * süreçte rastgele). Bağlanılmaz; parola yok.
  */
 export function productionUrls(): Record<string, string> {
   return {
     DATABASE_URL_API: 'postgres://app_api@db.internal:5432/travel?sslmode=verify-full',
     DATABASE_URL_WORKER: 'postgres://app_worker@db.internal:5432/travel?sslmode=verify-full',
     VALKEY_URL: 'rediss://valkey.internal:6380',
+    CAPTCHA_PROVIDER: 'turnstile',
+    CAPTCHA_SECRET: randomBytes(24).toString('base64url'),
   };
 }
 
+/**
+ * Üretim profili kuran testler için rastgele sırlar. Depodaki `test-only-` değerleri herkese açıktır ve
+ * staging/prod'da reddedilir (KEY-01); üretim profilli bir yapılandırma bunları bu yardımcıyla değiştirir.
+ */
 export function productionSecrets(): Record<string, string> {
   const keys = ['RATE_LIMIT_KEY', 'CSRF_KEY', 'IDENTITY_PEPPER', 'CURSOR_KEY', 'REDIRECT_KEY', 'EMAIL_SECRET_KEK', 'EMAIL_ADDRESS_HMAC_KEY', 'PAYOUT_KEK'];
   return Object.fromEntries(keys.map((k) => [k, randomBytes(32).toString('base64url')]));
@@ -84,5 +87,7 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   for (const k of ['AI_SERVICE_URL', 'AI_SVC_JWT_PRIVATE_KEY', 'AI_REFERENCE_TRANSPORT', 'AI_REFERENCE_DIR', 'AI_REFERENCE_SIGNING_KEY']) {
     delete process.env[k];
   }
+  // CAPTCHA testte varsayılan kapalı (aşım pencere sonuna dek ret); açık olan testler yerel taklidi verir (captcha-stub.ts).
+  for (const k of ['CAPTCHA_PROVIDER', 'CAPTCHA_SECRET', 'CAPTCHA_SITE_KEY', 'CAPTCHA_STUB_BASE_URL']) delete process.env[k];
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

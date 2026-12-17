@@ -19,6 +19,12 @@ import { normalizeIp, routeTemplate } from './request-context.js';
 import { SecurityEvents } from './security-events.js';
 import { API_CONFIG, VALKEY } from './tokens.js';
 
+/** CAPTCHA kararı (platform/captcha.ts üretir; burada tanımlı, döngüsel bağımlılık olmasın diye). */
+export type CaptchaResult = 'pass' | 'fail' | 'replay' | 'unavailable' | 'disabled';
+
+/** Akış bağı (AUT-05): Turnstile `action` değeri; istemci widget'ı aynı değerle çizer. */
+export type CaptchaAction = 'otp_request' | 'trip_join';
+
 export interface RateWindow {
   limit: number;
   windowSeconds: number;
@@ -33,15 +39,55 @@ export interface RatePolicy {
   onStoreError: 'allow' | 'deny';
   /** Aşımda dönen problem kodu; kimlik doğrulama sınıflarında `captcha-required` (AUT-05, 43-api §7). */
   exceeded?: 'rate-limited' | 'captcha-required';
+  /**
+   * Aşımda CAPTCHA ile geçiş (AUT-02, AUT-05). Geçen istek `ceiling` sınıfıyla ayrıca sayılır: CAPTCHA çözen biri de
+   * bir posta kutusuna ya da IP'den sınırsız kod isteyemez. Yalnız `exceeded = 'captcha-required'` sınıflarında.
+   */
+  captcha?: { action: CaptchaAction; ceiling: string };
+}
+
+/** Aşımdan sonra CAPTCHA kararı bekleyen sayım (kapıda ertelenir, gövde doğrulandıktan sonra `CaptchaGuard` çözer). */
+export interface CaptchaPending {
+  limitClass: string;
+  subject: string;
+  actor: ActorRef;
+  headers: Record<string, string>;
+}
+
+/** `defer`: kapı aşamasında (CSRF ve gövde doğrulanmadan) token harcanmaz; `run`: servis içinde hemen değerlendirilir. */
+export type CaptchaStep = { defer: Request } | { run: (action: CaptchaAction) => Promise<CaptchaResult> };
+
+const pendingCaptcha = new WeakMap<Request, CaptchaPending[]>();
+
+/** İstekte bekleyen CAPTCHA kararlarını alır ve siler (CaptchaGuard). */
+export function takePendingCaptcha(req: Request): CaptchaPending[] {
+  const list = pendingCaptcha.get(req) ?? [];
+  pendingCaptcha.delete(req);
+  return list;
 }
 
 // Başlangıç değerleri 43-api §7 sınıf tablosundan. Çok boyutlu sınıfların ikinci boyutu
 // (e-posta HMAC'i, davet token'ı, refresh ailesi) ilgili servis içinde `consume` ile sayılır.
 export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // ACC-01 AC2: IP başına saatte 20 kod talebi (guard); e-posta başına saatte 5 (servis, `auth-otp-email`).
-  // CAPTCHA sağlayıcısı seçilene kadar aşım, pencere bitene dek ret demektir (fail-closed; 43-api §3 açık soru).
-  'auth-otp-request': { windows: [{ limit: 20, windowSeconds: 3_600 }], onStoreError: 'deny', exceeded: 'captcha-required' },
-  'auth-otp-email': { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny', exceeded: 'captcha-required' },
+  // AUT-02: aşımda geçerli CAPTCHA token'ı geçirir; tavan IP başına saatte 60 ve e-posta başına saatte 10 ek kod
+  // (Varsayım). Sağlayıcı kapalıysa (`CAPTCHA_PROVIDER` yok; yalnız local/ci) aşım pencere sonuna dek ret.
+  'auth-otp-request': {
+    windows: [{ limit: 20, windowSeconds: 3_600 }],
+    onStoreError: 'deny',
+    exceeded: 'captcha-required',
+    captcha: { action: 'otp_request', ceiling: 'auth-otp-request-captcha' },
+  },
+  'auth-otp-request-captcha': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  'auth-otp-email': {
+    windows: [{ limit: 5, windowSeconds: 3_600 }],
+    onStoreError: 'deny',
+    exceeded: 'captcha-required',
+    captcha: { action: 'otp_request', ceiling: 'auth-otp-email-captcha' },
+  },
+  'auth-otp-email-captcha': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  // RES-01: sağlayıcıya giden doğrulama, IP başına 10 dakikada 60 (uydurma token'larla istek attırılamaz; Varsayım).
+  'captcha-verify': { windows: [{ limit: 60, windowSeconds: 600 }], onStoreError: 'deny' },
   // Kod başına 5 yanlış deneme veritabanında; IP başına 10 dakikada 30 doğrulama (43-api §7, Varsayım).
   'auth-otp-verify': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
   // Apple/Google başlatma ve callback: IP başına 10 dakikada 20 (43-api §7, Varsayım; ACC-02).
@@ -63,10 +109,17 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'invite-preview': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
   'invite-preview-token': { windows: [{ limit: 300, windowSeconds: 3_600 }], onStoreError: 'deny' },
   // GRP-03 AC5 (43-api §7 `invite-join`): kapıda IP (oturumluysa aktör) başına saatte 30 (Varsayım); servis içinde
-  // IP + plan başına saatte 10 (PRD) ve token başına saatte 60 (Varsayım). CAPTCHA sağlayıcısı seçilene kadar IP + plan
-  // aşımı pencere bitene dek ret demektir (fail-closed; OTP sınıflarıyla aynı).
+  // IP + plan başına saatte 10 (PRD) ve token başına saatte 60 (Varsayım). IP + plan aşımında geçerli CAPTCHA geçirir
+  // (ortak NAT'taki meşru katılımcı; tavan IP + plan başına saatte 30 ek deneme, Varsayım). Sağlayıcı kapalıysa
+  // pencere sonuna dek ret (fail-closed; OTP sınıflarıyla aynı).
   'invite-join': { windows: [{ limit: 30, windowSeconds: 3_600 }], onStoreError: 'deny' },
-  'invite-join-trip': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny', exceeded: 'captcha-required' },
+  'invite-join-trip': {
+    windows: [{ limit: 10, windowSeconds: 3_600 }],
+    onStoreError: 'deny',
+    exceeded: 'captcha-required',
+    captcha: { action: 'trip_join', ceiling: 'invite-join-trip-captcha' },
+  },
+  'invite-join-trip-captcha': { windows: [{ limit: 30, windowSeconds: 3_600 }], onStoreError: 'deny' },
   'invite-join-token': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
   radar: { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 300, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'radar-anon': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
@@ -143,6 +196,7 @@ export class RateLimiter {
     subject: string,
     actor: ActorRef,
     res?: Response,
+    captcha?: CaptchaStep,
   ): Promise<void> {
     const policy = this.policies[limitClass];
     if (!policy) throw new Error(`Hız sınıfı için politika yok: ${limitClass}`);
@@ -160,9 +214,34 @@ export class RateLimiter {
       void this.security.emit({ type: 'ratelimit.exceeded', severity: 'info', decision: 'deny', reasonCode: limitClass, actor });
     }
     const h = { ...headers(decision), 'Retry-After': String(decision.resetSeconds) };
+    if (policy.exceeded === 'captcha-required' && policy.captcha !== undefined && captcha !== undefined) {
+      const pending: CaptchaPending = { limitClass, subject, actor, headers: h };
+      if ('defer' in captcha) {
+        pendingCaptcha.set(captcha.defer, [...(pendingCaptcha.get(captcha.defer) ?? []), pending]);
+        return;
+      }
+      await this.settleCaptcha(pending, captcha.run);
+      return;
+    }
     throw new ProblemException(
       policy.exceeded === 'captcha-required' ? Problems.captchaRequired(limitClass, h) : Problems.rateLimited(limitClass, h),
     );
+  }
+
+  /**
+   * Aşılan sınıf için CAPTCHA kararı (AUT-02): geçerse tavan sınıfı sayılır; geçmezse 429 `captcha-required`,
+   * sağlayıcı ya da depo yoksa 503 (fail-closed; token yine tüketilmiştir).
+   */
+  async settleCaptcha(pending: CaptchaPending, run: (action: CaptchaAction) => Promise<CaptchaResult>): Promise<void> {
+    const rule = this.policies[pending.limitClass]?.captcha;
+    if (rule === undefined) throw new Error(`CAPTCHA kuralı yok: ${pending.limitClass}`);
+    const result = await run(rule.action);
+    if (result === 'pass') {
+      await this.enforce(rule.ceiling, pending.subject, pending.actor);
+      return;
+    }
+    if (result === 'unavailable') throw new ProblemException(Problems.serviceUnavailable(5));
+    throw new ProblemException(Problems.captchaRequired(pending.limitClass, pending.headers));
   }
 
   /** Bir istek sayar. Depoya ulaşılamazsa hata fırlatır; karar çağırana aittir. */
@@ -227,7 +306,9 @@ export class RateLimitGuard implements CanActivate {
     // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
     const subject =
       p.kind === 'user' ? `user:${p.userId}` : p.kind === 'guest' ? `guest:${p.memberId}` : `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`;
-    await this.limiter.enforce(limitClass, subject, actorOf(p), res);
+    // AUT-02: CAPTCHA'lı sınıfta aşım burada ertelenir; token CSRF ve gövde doğrulandıktan sonra CaptchaGuard'da
+    // değerlendirilir (reddedilecek bir istek token harcamasın).
+    await this.limiter.enforce(limitClass, subject, actorOf(p), res, { defer: req });
     return true;
   }
 }

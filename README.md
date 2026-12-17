@@ -96,6 +96,7 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
   - ikisi de: `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION`, `EMAIL_ADDRESS_HMAC_KEY`.
 - Staging/prod'da e-posta sağlayıcısı seçilene kadar worker başlamaz.
 - Staging/prod'da api ve worker yalnız TLS'li bağlantıyla başlar (KEY-01, NET-01; 17.12.2026): `DATABASE_URL_API` ve `DATABASE_URL_WORKER` tam bir kez `sslmode=verify-full` içerir (iç CA için `sslrootcert`), `VALKEY_URL` `rediss://` ile başlar. local ve ci döngü adresinde TLS'siz çalışır.
+- CAPTCHA (AUT-02, AUT-05; 17.12.2026): `CAPTCHA_PROVIDER` `turnstile` ya da `hcaptcha`, `CAPTCHA_SECRET` (sır yöneticisinden), hCaptcha'da ayrıca `CAPTCHA_SITE_KEY`. Staging/prod sağlayıcısız, sağlayıcının herkese açık test sırrıyla ya da örnek sırla başlamaz. Local/ci'de varsayılan kapalıdır: giriş kodu ve plana katılma eşiği aşılınca istek pencere sonuna dek 429 `captcha-required` alır. ci'de CAPTCHA yalnız yerel taklitle (`CAPTCHA_STUB_BASE_URL`, loopback) açılır. Doğrulama adresleri kodda sabittir; sağlayıcıya istemci IP'si gönderilmez. Turnstile widget'ı `action` olarak `otp_request` ya da `trip_join` kullanır.
 - Mevcut bir yerel kurulumda yeni `app_worker` rolü için bir kez `pnpm db:roles` çalıştırılır.
 
 **Katalog okuma uçlarını yerelde denemek** (`pnpm db:seed` sonrası):

@@ -10,6 +10,7 @@ import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
 import { EnvelopeKey } from './envelope.js';
 import { API_CONFIG, DATABASE, EMAIL_KEYS, SEALED_RESPONSE_KEY, VALKEY } from './tokens.js';
+import { CaptchaGate, CaptchaGuard } from './captcha.js';
 import { RateLimitGuard, RateLimiter } from './rate-limit.js';
 import { Idempotency, IdempotencyKeyGuard } from './idempotency.js';
 import { KvCache } from './kv-cache.js';
@@ -68,7 +69,10 @@ const DB_POOL = Symbol('DB_POOL');
     { provide: APP_GUARD, useClass: QueryParamsGuard },
     { provide: APP_GUARD, useClass: BodyGuard },
     { provide: APP_GUARD, useClass: IdempotencyKeyGuard },
+    // AUT-02: kapıda ertelenen CAPTCHA kararı en son, gövde doğrulandıktan sonra (captcha.ts).
+    { provide: APP_GUARD, useClass: CaptchaGuard },
     RateLimiter,
+    CaptchaGate,
     Idempotency,
     SecurityEvents,
     AuditRecorder,
@@ -78,7 +82,7 @@ const DB_POOL = Symbol('DB_POOL');
     FeatureFlags,
   ],
   // VALKEY (ham istemci) dışarı verilmez; modüller yalnız KvCache'in get/set yüzeyini kullanır.
-  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox, KvCache, FeatureFlags, Analytics],
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, CaptchaGate, Idempotency, Outbox, KvCache, FeatureFlags, Analytics],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };

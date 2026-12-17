@@ -13,6 +13,7 @@ const SRC = fileURLToPath(new URL('../../../src/', import.meta.url));
 /** Dosya → beklenen çıkış sayısı ve hedefi. Adresler yapılandırmada ya da kodda sabit (40 §8.9). */
 const INVENTORY: Record<string, { calls: number; target: string }> = {
   'modules/assistant/ai-client.ts': { calls: 1, target: 'ai servisi (AI_SERVICE_BASE_URL; ci loopback, staging/prod https iç ağ)' },
+  'platform/captcha.ts': { calls: 1, target: 'CAPTCHA siteverify (Turnstile / hCaptcha, kodda sabit; ci yalnız loopback taklit; IP gönderilmez)' },
   'modules/identity/oidc-protocol.ts': { calls: 2, target: 'Google ve Apple token / JWKS uçları (kodda sabit; ci yalnız loopback taklit)' },
   'modules/geo/valhalla.ts': { calls: 1, target: 'routing (VALHALLA_BASE_URL; ci loopback, staging/prod https iç ağ)' },
   'modules/weather/open-meteo.ts': { calls: 1, target: 'Open-Meteo (staging/prod yalnız ticari host, kodda sabit)' },

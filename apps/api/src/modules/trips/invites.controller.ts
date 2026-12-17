@@ -6,7 +6,6 @@ import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
-import { normalizeIp } from '../../platform/request-context.js';
 import { TripInvites } from './invites.js';
 import { TripJoins } from './join.js';
 import { Analytics } from '../../platform/analytics.js';
@@ -93,16 +92,7 @@ export class InvitesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['JoinResult']> {
     if (req.idempotencyKey === undefined) throw new ProblemException(Problems.idempotencyKeyMissing());
-    // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
-    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
-    const { result, replayed } = await this.joins.join(
-      req.principal,
-      token,
-      req.body as Schemas['JoinInput'],
-      req.idempotencyKey,
-      ip,
-      res,
-    );
+    const { result, replayed } = await this.joins.join(req.principal, token, req.body as Schemas['JoinInput'], req.idempotencyKey, req, res);
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
     // Zaten üye olan için katılım sayılmaz. Misafir katılımında aktör isteğin başındaki anonim kimliktir: yalnız sayaç.
     if (!result.alreadyMember) this.analytics.track('trip_joined', { tripId: result.tripId, dimension: `as=${result.sessionType}` });

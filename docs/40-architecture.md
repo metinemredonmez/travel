@@ -1598,7 +1598,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 | `radar:res:v1:{queryHash}:{audience}:{rankVer}:{catVer}:{wxBucket}` | Arama sonucu (plan kimlikleri ve skorlar) | 10 dk | Sürümler anahtarda | `audience` ∈ {anonim, kayıtlı}: anonim 5 sonuç sınırı karışmasın. `queryHash` hücre kimliğini içerir, kullanıcı kimliğini içermez. |
 | `place:pub:v1:{placeId}:{catVer}` | Tesis sayfası (yayınlanmış alanlar) | 10 dk | `catVer` | Yok |
 | `rl:{scope}:{id}:{window}` | Hız sınırı sayacı | Pencere süresi | Süre | Sayaç anahtarı kapsamı içerir |
-| `captcha:used:{sha256(token)}` | Tüketim işareti (`SET NX`) | 10 dk | — | AUT-05 |
+| `captcha:seen:{fp}` | Tüketim işareti (`SET NX`, sağlayıcıya sorulmadan önce); `fp` = HMAC(RATE_LIMIT_KEY, token), 22 karakter | 15 dk | — | AUT-05; uygulandı 17.12.2026 (`platform/captcha.ts`); token metni saklanmaz |
 | `otp:try:{challengeId}` | Yanlış deneme sayısı | 10 dk | Tüketimde silinir | AUT-02 |
 | `idem:lock:{actor}:{key}` | Uçuştaki istek kilidi | 30 sn | Tamamlanınca silinir | Aktöre bağlı; kalıcı yanıt Postgres'te (`platform.idempotency_key`, 24 saat) |
 | `sess:{sha256(sid)}` | Oturum özeti (aktör, rol, oturum sürümü) | 60 sn | Çıkış, rol değişimi, üye çıkarma, hesap silmede **anında silinir** | SES-04: kaynak Postgres; önbellek yalnız hızlandırıcı. Admin oturumları önbelleğe alınmaz. |
@@ -1819,7 +1819,7 @@ Stres profili (açık döngülerde hız iki katı; soğuk Radar'da 2 eşzamanlı
 
 **Özet:** 64 Doğrulanacak, 4 Uygulanmaz (TOK-04, PWD-01, PWD-03, PWD-04).
 
-**Güncel durum (17.12.2026, SEC-2):** Bu tablo tasarım eşlemesidir; durum sütunu tasarım günündeki halidir. Test kanıtlı güncel durum [56-guvenlik-kanit.md](56-guvenlik-kanit.md)'de: Geçti 33, Kaldı 1 (AUT-02), Engellendi 29, Uygulanmaz 5 (EXT-04 eklendi: gelen webhook yok).
+**Güncel durum (17.12.2026, SEC-2):** Bu tablo tasarım eşlemesidir; durum sütunu tasarım günündeki halidir. Test kanıtlı güncel durum [56-guvenlik-kanit.md](56-guvenlik-kanit.md)'de: Geçti 35, Kaldı 0, Engellendi 28, Uygulanmaz 5 (EXT-04 eklendi: gelen webhook yok). AUT-02 bulgusu aynı gün CAPTCHA ile kapatıldı (AUT-02, AUT-05 Geçti; `platform/captcha.ts`).
 
 #### 14.2 Güvenlik başlıkları
 

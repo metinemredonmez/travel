@@ -77,6 +77,8 @@ test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
     PAYOUT_KEK_VERSION: '1',
     WEATHER_PROVIDER: 'disabled',
     ROUTING_PROVIDER: 'disabled',
+    CAPTCHA_PROVIDER: 'turnstile',
+    CAPTCHA_SECRET: 's'.repeat(32),
   };
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'http://ornek.app' }), /https/);
   assert.throws(() => loadConfig({ ...prod, WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);

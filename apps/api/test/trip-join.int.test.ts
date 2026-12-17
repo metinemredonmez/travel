@@ -17,6 +17,7 @@ import type { Db } from '../src/platform/database.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { type CaptchaStub, startCaptchaStub } from './support/captcha-stub.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -148,6 +149,7 @@ async function eventually<T>(read: () => Promise<T>, ok: (v: T) => boolean): Pro
 const strip = (b: ProblemBody) => Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'instance' && k !== 'requestId'));
 const sha256 = (t: string): Buffer => createHash('sha256').update(t, 'utf8').digest();
 const tokensSeen: string[] = [];
+let captcha: CaptchaStub;
 
 before(async () => {
   await migrateTestDb();
@@ -158,8 +160,13 @@ before(async () => {
   await r.flushdb();
   r.disconnect();
   // Bütün istekler aynı IP'den: kapı ve token sınıfı yüksek; IP + plan sınıfı PRD değerinde (10/saat), her test
-  // kendi planını kullanır ve sınırın altında kalır.
+  // kendi planını kullanır ve sınırın altında kalır. CAPTCHA yerel taklitle açık (AC5 aşımı; captcha-stub.ts).
+  const captchaSecret = `yerel-${uuidv7()}`;
+  captcha = await startCaptchaStub({ secret: captchaSecret, hostname: '127.0.0.1', action: 'trip_join' });
   useTestEnv({
+    CAPTCHA_PROVIDER: 'turnstile',
+    CAPTCHA_SECRET: captchaSecret,
+    CAPTCHA_STUB_BASE_URL: captcha.url,
     RATE_LIMIT_OVERRIDES: JSON.stringify({
       read: [{ limit: 1000, windowSeconds: 60 }],
       write: [{ limit: 1000, windowSeconds: 60 }],
@@ -178,6 +185,7 @@ before(async () => {
 
 after(async () => {
   await app.close();
+  await captcha.close();
   await asOwner(
     `DELETE FROM trips.trip WHERE created_by_user_id IN (SELECT id FROM identity.app_user WHERE email_normalized LIKE $1)`,
     [`join.%.${run}@example.test`],
@@ -518,7 +526,7 @@ test('çıkış ve çıkarılma: misafir oturumu kapanır, üyelik kalır; kulla
   assert.equal((replay.body as unknown as ProblemBody).code, 'invite-unavailable');
 });
 
-test('IP + plan başına saatte 10 deneme; aşımda captcha-required, sayaç tüketilmez (AC5, AUT-02)', async () => {
+test('IP + plan başına saatte 10 deneme; aşımda captcha-required, sayaç tüketilmez; geçerli CAPTCHA geçirir (AC5, AUT-02, AUT-05)', async () => {
   const ece = await newUser('limit-org', 'Ece');
   const trip = await newTrip(ece);
   const inv = await invited(ece, trip.id);
@@ -534,6 +542,21 @@ test('IP + plan başına saatte 10 deneme; aşımda captcha-required, sayaç tü
   assert.deepEqual([body.code, body.limitClass], ['captcha-required', 'invite-join-trip']);
   assert.ok(Number(blocked.headers.get('retry-after')) > 0);
   assert.deepEqual(await counts(trip.id), { use_count: 5, active: 6 });
+
+  // AUT-02: ortak NAT'taki meşru katılımcı geçerli CAPTCHA ile katılır; token bir kez değerlendirilir (AUT-05).
+  const natKey = key();
+  const passed = await join(browser(), inv.token, { ...guestBody('On ikinci'), captchaToken: 'ok-join' }, natKey);
+  assert.equal(passed.status, 201, JSON.stringify(passed.body));
+  assert.deepEqual(await counts(trip.id), { use_count: 6, active: 7 });
+  const reused = await join(browser(), inv.token, { ...guestBody('On üçüncü'), captchaToken: 'ok-join' });
+  assert.deepEqual([reused.status, (reused.body as unknown as ProblemBody).code], [429, 'captcha-required']);
+  assert.equal(captcha.callsFor('ok-join'), 1);
+  // Token parmak izine girmez: aynı anahtarla yeni token'lı tekrar (çerezini kaybetmiş tarayıcı) saklı yanıtı alır,
+  // ikinci üye açılmaz.
+  const replay = await join(browser(), inv.token, { ...guestBody('On ikinci'), captchaToken: 'ok-join-2' }, natKey);
+  assert.equal(replay.status, 201, JSON.stringify(replay.body));
+  assert.equal(replay.headers.get('idempotent-replayed'), 'true');
+  assert.deepEqual(await counts(trip.id), { use_count: 6, active: 7 });
   // Başka plan ayrı sayılır.
   assert.equal((await join(browser(), otherInv.token, guestBody())).status, 201);
 });

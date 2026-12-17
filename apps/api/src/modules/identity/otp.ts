@@ -39,6 +39,7 @@ import type { ApiConfig } from '../../platform/config.js';
 import type { Database, Db } from '../../platform/database.js';
 import { FeatureFlags } from '../../platform/feature-flags.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
+import { CaptchaGate } from '../../platform/captcha.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
 import { normalizeIp } from '../../platform/request-context.js';
 import { SecurityEvents } from '../../platform/security-events.js';
@@ -83,6 +84,7 @@ export class OtpLogin {
     @Inject(DATABASE) private readonly db: Db,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     private readonly limiter: RateLimiter,
+    private readonly captcha: CaptchaGate,
     private readonly emails: EmailOutbox,
     private readonly sessions: Sessions,
     private readonly guests: GuestSessions,
@@ -119,8 +121,11 @@ export class OtpLogin {
     if (email === undefined) {
       throw new ProblemException(Problems.validationFailed([{ pointer: '/email', code: 'format', detail: 'Geçerli bir e-posta adresi girin.' }]));
     }
-    // ACC-01 AC2: e-posta başına saatte 5 (IP boyutu guard'da). `captchaToken` sağlayıcı seçilene kadar sınırı aşmaz.
-    await this.limiter.enforce('auth-otp-email', `email:${email}`, { kind: 'anonymous' });
+    // ACC-01 AC2: e-posta başına saatte 5 (IP boyutu guard'da). AUT-02: aşımda geçerli `captchaToken` geçirir
+    // (tavan `auth-otp-email-captcha`); başkası bu adresin kotasını doldurarak sahibini kilitleyemez.
+    await this.limiter.enforce('auth-otp-email', `email:${email}`, { kind: 'anonymous' }, undefined, {
+      run: (action) => this.captcha.check(req, input.captchaToken, action),
+    });
     const challenge: Schemas['OtpChallenge'] = { challengeId: uuidv7(), expiresInSec: VALID_MINUTES * 60, resendAfterSec: RESEND_AFTER_SEC, codeLength: 6 };
 
     let memberId: string | null = p.kind === 'guest' && (purpose === 'guest_upgrade' || purpose === 'guest_merge') ? p.memberId : null;

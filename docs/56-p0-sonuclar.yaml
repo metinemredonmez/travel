@@ -1,7 +1,7 @@
-# P0 sonuç dosyası (SEC-2, 17.12.2026). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
+# P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesiyle güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı ekleyen SEC-2 commit'i"
+  build: "travel main, bu dosyayı son güncelleyen commit (AUT-02 düzeltmesi)"
   environment: ci
   date: 2026-12-17
   policy_version: "1.0"
@@ -164,11 +164,15 @@ results:
     status: blocked
     note: "Bekleyen: admin dilimi. Admin girişi (IdP OIDC + MFA) admin diliminde."
   AUT-02:
-    status: fail
-    test: "apps/api/test/identity.int.test.ts"
+    status: pass
+    test: "apps/api/test/captcha.int.test.ts"
     evidence:
+      - "apps/api/test/captcha.int.test.ts › başkası kotayı doldursa da kurban geçerli CAPTCHA ile kod alır; CAPTCHA'sız 429; tavan aşılınca 429"
+      - "apps/api/test/captcha.int.test.ts › ortak NAT: IP sınırında token CSRF ve gövde doğrulandıktan sonra değerlendirilir"
+      - "apps/api/test/trip-join.int.test.ts › aşımda captcha-required; geçerli CAPTCHA geçirir"
       - "apps/api/test/identity.int.test.ts › 5 yanlış denemede kod yanar; e-posta başına saatte 5 kod, 6. istek 429 captcha-required"
-    note: "Bekleyen: CAPTCHA sağlayıcısı. BULGU: saldırgan kurbanın adresi için saatte 5 giriş kodu ister; kodlar kurbana gider ama girişim kimliği saldırganda kaldığından kurban onları kullanamaz. E-posta kotası dolar; CAPTCHA sağlayıcısı olmadığı için kurbanın kendi isteği bir saate kadar 429 captcha-required alır. Başkasını kilitleme engellenmiyor."
+      - "apps/api/test/unit/startup-rejection.unit.test.ts › staging ve prod CAPTCHA sağlayıcısız başlamaz"
+    note: "SEC-2 bulgusu 17.12.2026'da kapatıldı: aşımda geçerli CAPTCHA token'ı geçirir (tavan e-posta başına saatte 10, IP başına 60). Yerel taklitle test edildi; staging/prod sağlayıcısız başlamaz. Bekleyen: sağlayıcı hesabı ve gerçek anahtarla duman testi."
   AUT-03:
     status: pass
     test: "apps/api/test/trip-invites.int.test.ts"
@@ -181,11 +185,14 @@ results:
     status: blocked
     note: "Bekleyen: admin dilimi. MFA ve kurtarma IdP'de; admin diliminde."
   AUT-05:
-    status: blocked
-    test: "apps/api/test/trip-join.int.test.ts"
+    status: pass
+    test: "apps/api/test/captcha.int.test.ts"
     evidence:
-      - "apps/api/test/trip-join.int.test.ts › aşımda captcha-required, sayaç tüketilmez"
-    note: "Bekleyen: CAPTCHA sağlayıcısı. Sağlayıcı seçilmedi; captchaToken sınırı aşmaz."
+      - "apps/api/test/captcha.int.test.ts › token bir kez değerlendirilir; yanlış token da tüketilir; paralel iki istekte yalnız biri geçer; olayda token yok"
+      - "apps/api/test/unit/captcha.unit.test.ts › depo arızası unavailable, kayıt varsa replay; sağlayıcıya gidilmez"
+      - "apps/api/test/captcha.int.test.ts › Turnstile: hostname ya da action eşleşmezse geçmez; sağlayıcı arızası 503"
+      - "apps/api/test/trip-join.int.test.ts › geçerli CAPTCHA geçirir; token bir kez değerlendirilir, idempotency parmak izine girmez"
+    note: "Token sağlayıcıya sorulmadan önce Valkey SET NX ile tüketilir (tüm kopyalarda ortak); akış bağı Turnstile action (otp_request, trip_join), hCaptcha sitekey. Bekleyen: gerçek anahtarla duman testi."
   SES-01:
     status: blocked
     test: "apps/api/test/identity.int.test.ts"
@@ -406,11 +413,12 @@ results:
     test: "apps/api/test/rate-limit.int.test.ts"
     evidence:
       - "apps/api/test/rate-limit.int.test.ts"
-      - "apps/api/test/trip-join.int.test.ts › IP + plan başına"
+      - "apps/api/test/trip-join.int.test.ts › IP + plan başına; geçerli CAPTCHA geçirir"
       - "apps/api/test/identity.int.test.ts › e-posta başına"
+      - "apps/api/test/captcha.int.test.ts › ortak NAT"
       - "apps/api/test/contract/routes.unit.test.ts › her ucun hız sınıfı var"
       - "apps/api/test/assistant-parse.int.test.ts › bütçe defteri"
-    note: "Bekleyen: P-03 barındırma + CAPTCHA sağlayıcısı. Paylaşılan NAT ve dağıtık aşım testleri farklı istemci adresi ister (güvenilir vekil barındırmayla). NAT arkasındaki meşru kullanıcının yolu CAPTCHA sağlayıcısını bekliyor."
+    note: "Bekleyen: P-03 barındırma. NAT arkasındaki meşru kullanıcı CAPTCHA ile geçer (testli). Dağıtık aşım testi farklı istemci adresi ister (güvenilir vekil barındırmayla)."
   PWD-01:
     status: not_applicable
     justification: "Uygulamada parola yok: son kullanıcı e-posta kodu ve OIDC, admin IdP (40 §14.1). IdP seçilince parola politikası dökümü eklenir."

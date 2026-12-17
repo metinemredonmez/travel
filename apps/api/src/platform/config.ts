@@ -48,7 +48,40 @@ export interface ApiConfig {
   mobile: MobileAuthConfig | null;
   /** İç AI servisi (AI-S; 42 §2, 40 §8.8). Verilmezse AI servisi yok sayılır: asistan uçları 503 `unavailable`. */
   aiService: AiServiceConfig | null;
+  /** CAPTCHA (AUT-02, AUT-05). `disabled`: eşik aşımı pencere sonuna dek ret (fail-closed); staging/prod'da zorunlu. */
+  captcha: CaptchaConfig;
 }
+
+export type CaptchaProvider = 'turnstile' | 'hcaptcha';
+
+/**
+ * CAPTCHA sağlayıcısının sunucu doğrulaması (AUT-02, AUT-05; EXT-01). Doğrulama adresi kodda sabit; local/ci'de
+ * yalnız yerel taklit (`CAPTCHA_STUB_BASE_URL`, loopback). Sağlayıcıya yalnız sır, token ve (hCaptcha) site anahtarı
+ * gider; istemci IP'si gönderilmez (veri en aza indirme; KVKK aktarımı [HUKUK-UZMAN]).
+ */
+export type CaptchaConfig =
+  | { provider: 'disabled' }
+  | {
+      provider: CaptchaProvider;
+      verifyUrl: string;
+      secret: string;
+      /** hCaptcha: token'ı bu site anahtarına bağlar (`sitekey`). Turnstile'da sır zaten widget'a özgü. */
+      siteKey: string | null;
+      /** Turnstile yanıtındaki `hostname` bu kümede olmalı (WEB_ORIGINS ve APP_PUBLIC_ORIGIN host'ları). */
+      hostnames: string[];
+    };
+
+/**
+ * Sunucu doğrulama uçları (erişim 17.12.2026): https://developers.cloudflare.com/turnstile/get-started/server-side-validation/ ,
+ * https://docs.hcaptcha.com/ ("Verify the User Response Server Side").
+ */
+export const CAPTCHA_VERIFY_URLS: Record<CaptchaProvider, string> = {
+  turnstile: 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+  hcaptcha: 'https://api.hcaptcha.com/siteverify',
+};
+
+// Sağlayıcıların herkese açık test sırları (her token'ı geçirir ya da reddeder; koruma yok). staging/prod'da reddedilir.
+const CAPTCHA_TEST_SECRETS = [/^[123]x0{20,}AA$/, /^0x0+$/];
 
 /**
  * api → ai çağrısı (AI-S; 40 §8.8; TOK-01, TOK-02, NET-01). Her istekte kısa ömürlü servis JWT'si (`typ=svc+jwt`,
@@ -297,6 +330,40 @@ function routing(env: NodeJS.ProcessEnv, profile: AppProfile): RoutingConfig {
   return { provider: 'valhalla', baseUrl };
 }
 
+// AUT-02 (56 Öneri a, 17.12.2026): e-posta kotasıyla başkasını kilitlemeye karşı meşru kullanıcı CAPTCHA ile geçer.
+// staging/prod sağlayıcısız başlamaz; ci yalnız yerel taklitle açar (dışarı istek yok).
+function captcha(env: NodeJS.ProcessEnv, profile: AppProfile, origins: string[]): CaptchaConfig {
+  const raw = env.CAPTCHA_PROVIDER;
+  const prodLike = profile === 'staging' || profile === 'prod';
+  if (raw === undefined || raw === '' || raw === 'disabled') {
+    if (prodLike) throw new Error('Yapılandırma eksik: CAPTCHA_PROVIDER');
+    return { provider: 'disabled' };
+  }
+  if (raw !== 'turnstile' && raw !== 'hcaptcha') throw new Error(`Desteklenmeyen CAPTCHA_PROVIDER: ${raw}`);
+  const stubRaw = env.CAPTCHA_STUB_BASE_URL;
+  let verifyUrl = CAPTCHA_VERIFY_URLS[raw];
+  if (stubRaw !== undefined && stubRaw !== '') {
+    if (profile !== 'local' && profile !== 'ci') throw new Error('CAPTCHA_STUB_BASE_URL yalnız local/ci profilinde kullanılabilir');
+    const stub = origin(stubRaw, 'CAPTCHA_STUB_BASE_URL', profile);
+    if (!LOOPBACK.has(new URL(stub).hostname)) throw new Error('CAPTCHA_STUB_BASE_URL yalnız yerel adres olabilir');
+    verifyUrl = `${stub}/${raw}/siteverify`;
+  } else if (profile === 'ci') {
+    throw new Error('ci profilinde CAPTCHA yalnız CAPTCHA_STUB_BASE_URL ile açılır');
+  }
+  const secret = required(env, 'CAPTCHA_SECRET');
+  if (!/^[A-Za-z0-9_-]{20,256}$/.test(secret)) throw new Error('Geçersiz CAPTCHA_SECRET');
+  if (prodLike && (isPublicExampleValue(secret) || CAPTCHA_TEST_SECRETS.some((re) => re.test(secret)))) {
+    throw new Error('Örnek ya da sağlayıcı test sırrı üretimde kullanılamaz: CAPTCHA_SECRET');
+  }
+  const siteKeyRaw = env.CAPTCHA_SITE_KEY;
+  const siteKey = siteKeyRaw === undefined || siteKeyRaw === '' ? null : siteKeyRaw;
+  if (siteKey !== null && !/^[A-Za-z0-9_-]{8,128}$/.test(siteKey)) throw new Error('Geçersiz CAPTCHA_SITE_KEY');
+  // hCaptcha `hostname` alanının kimlik doğrulamada kullanılmamasını söylüyor; bağ site anahtarıyla kurulur.
+  if (raw === 'hcaptcha' && siteKey === null) throw new Error('Yapılandırma eksik: CAPTCHA_SITE_KEY');
+  const hostnames = [...new Set(origins.map((o) => new URL(o).hostname))];
+  return { provider: raw, verifyUrl, secret, siteKey, hostnames };
+}
+
 function required(env: NodeJS.ProcessEnv, key: string): string {
   const value = env[key];
   if (value === undefined || value.trim() === '') throw new Error(`Yapılandırma eksik: ${key}`);
@@ -483,7 +550,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     oidc: oidc(env, profile),
     mobile: mobile(env, profile),
     aiService: aiService(env, profile),
+    captcha: { provider: 'disabled' },
   };
+  config.captcha = captcha(env, profile, [...config.webOrigins, config.appPublicOrigin]);
   requireTransportTls(profile, { DATABASE_URL_API: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
   return config;
 }

@@ -1,6 +1,6 @@
 # 56 — P0 güvenlik kanıt paketi (SEC-2)
 
-> Tarih: 17.12.2026. Kapsam: arka uç (api, worker, ai servisi, veritabanı) ve CI. Admin, web ve mobil henüz yazılmadı.
+> Tarih: 17.12.2026 (AUT-02 düzeltmesiyle aynı gün güncellendi). Kapsam: arka uç (api, worker, ai servisi, veritabanı) ve CI. Admin, web ve mobil henüz yazılmadı.
 > Kontrol listesi: red-team kataloğunun 68 P0 kontrolü; tasarım eşlemesi [40-architecture.md](40-architecture.md) §14.1.
 > Sonuç dosyası: [56-p0-sonuclar.yaml](56-p0-sonuclar.yaml) (red-team sonuç biçimi). Ham kanıt (istek ve yanıt dökümü, log) repoya konmaz. Kanıt, aşağıda adı geçen test ve onun CI koşusudur.
 
@@ -8,19 +8,18 @@
 
 | Durum | Sayı |
 |---|---|
-| Geçti | 33 |
-| Kaldı | 1 (AUT-02) |
-| Engellendi | 29 |
+| Geçti | 35 |
+| Kaldı | 0 |
+| Engellendi | 28 |
 | Uygulanmaz | 5 |
 
 - **P0 yayın kapısı: ENGELLİ** (`redteam report`, 17.12.2026). Kapıyı açmak için Kaldı ve Engellendi satırı kalmamalı.
+- **İlk sürümden fark (AUT-02 düzeltmesi):** AUT-02 Kaldı → Geçti, AUT-05 Engellendi → Geçti; RES-01 artık yalnız barındırmayı bekliyor.
 - **Engellenenlerin nedeni:**
-  - barındırma (P-03): 16;
+  - barındırma (P-03): 17;
   - admin dilimi: 8;
   - web dilimi: 2;
-  - CAPTCHA sağlayıcısı: 1;
-  - gerçek IdP kaydı: 1;
-  - barındırma ve CAPTCHA birlikte: 1.
+  - gerçek IdP kaydı: 1.
 - **Durum kuralı:**
   - **Geçti:** 40 §14.1'deki kabul testi bugün var olan her yüzeyde koşuyor ve CI'da geçiyor.
   - **Engellendi:** Kabul testinin kendisi barındırma, sağlayıcı ya da henüz yazılmamış bir dilim olmadan koşamıyor. Uygulama katmanında geçen kısım kanıt sütununda yazılı.
@@ -29,9 +28,9 @@
 
 ## Doğrulanmış
 
-- **Değerlendirilen ağaç:** Bu dosyayı ekleyen SEC-2 commit'i. Bu ağaçta yerelde geçen testler:
-  - API birim 265;
-  - API entegrasyon 281;
+- **Değerlendirilen ağaç:** Bu dosyayı son güncelleyen commit (AUT-02 düzeltmesi). Bu ağaçta yerelde geçen testler:
+  - API birim 272;
+  - API entegrasyon 287;
   - veritabanı entegrasyon 72;
   - ai servisi pytest 182;
   - eval kapısı ve CI güvenlik kapıları.
@@ -40,10 +39,20 @@
   - **INP-01 ve INP-04 (test eksiği):** Spec tabanlı bozuk gövde, aşırı büyük gövde ve aşırı derin gövde testi yoktu. Matrise eklendi; kod değişmeden geçti.
   - **BUS-05 (test eksiği):** Olay üretildikten sonra ve teslimden önce plandan çıkarılan üye durumu test edilmiyordu. Test bu sırayla yeniden yazıldı; geçti.
   - **NET-03 (test eksiği):** İstemcinin yazdığı `X-Forwarded-For`, `Forwarded` ve `X-Real-IP` başlıklarının kota anahtarını değiştirmediği test edilmiyordu. Test eklendi; geçti (`trust proxy` kapalı).
-- **Açık bulgu (Kaldı), AUT-02:**
+- **SEC-2'de bulunan ve aynı gün kapatılan bulgu, AUT-02:**
   - **Saldırı:** Saldırgan kurbanın adresi için saatte 5 giriş kodu ister. Kodlar kurbana gider. Doğrulama girişim kimliği ister ve bu kimlik saldırgandadır; kurban gelen kodları kullanamaz.
-  - **Etki:** E-posta başına saatlik kota (5) dolar. CAPTCHA sağlayıcısı olmadığı için `captchaToken` sınırı aşamaz. Kurbanın kendi kod isteği bir saate kadar 429 `captcha-required` alır. OIDC açıksa o yol çalışır. Bir IP saatte 20 istekle 4 kişiyi kilitleyebilir.
-  - **Kod konumu:** `apps/api/src/modules/identity/otp.ts` (`auth-otp-email` kotası) ve `apps/api/src/platform/rate-limit.ts` (`auth-otp-request`, `auth-otp-email`).
+  - **Etki (düzeltmeden önce):** E-posta başına saatlik kota (5) dolar. CAPTCHA sağlayıcısı olmadığı için `captchaToken` sınırı aşamazdı. Kurbanın kendi kod isteği bir saate kadar 429 `captcha-required` alırdı. Bir IP saatte 20 istekle 4 kişiyi kilitleyebilirdi.
+  - **Karar (sahip, 17.12.2026):** Öneri (a), CAPTCHA sağlayıcısı.
+  - **Düzeltme:** Sağlayıcıdan bağımsız sunucu doğrulaması (`apps/api/src/platform/captcha.ts`; Turnstile ya da hCaptcha, `CAPTCHA_PROVIDER`).
+    - Eşik aşılınca geçerli `captchaToken` isteği geçirir. Geçen istekler ayrıca tavanla sayılır: e-posta başına saatte 10, IP başına saatte 60 ek kod (Varsayım). CAPTCHA çözen biri de bir posta kutusunu dolduramaz.
+    - IP boyutundaki aşım kapıda ertelenir. Token kimlik, CSRF ve gövde doğrulandıktan sonra değerlendirilir; reddedilecek bir istek token harcamaz. Aynı istekte iki boyut aşılırsa token bir kez sorulur.
+    - Tek kullanım (AUT-05): token, sağlayıcıya sorulmadan önce anahtarlı parmak iziyle Valkey'de `SET NX` ile tüketilir. Doğru ya da yanlış, ikinci değerlendirme yoktur; paralel iki istekte biri geçer. Depo ya da sağlayıcı yoksa 503 (fail-closed).
+    - Akış bağı: Turnstile'da `action` (`otp_request`, `trip_join`) ve `hostname` (WEB_ORIGINS ve APP_PUBLIC_ORIGIN host'ları) denetlenir. hCaptcha `hostname` alanının kimlik doğrulamada kullanılmamasını söyler; bağ `sitekey` ile kurulur.
+    - Sağlayıcıya yalnız sır, token ve (hCaptcha) site anahtarı gider. İstemci IP'si gönderilmez.
+    - Uydurma token'larla sağlayıcıya istek attırılamaz: IP başına 10 dakikada 60 doğrulama (RES-01, Varsayım).
+    - Aynı mekanizma plana katılma ucuna da bağlandı (GRP-03 AC5: IP + plan aşımı; ortak NAT'taki meşru katılımcı). Token idempotency parmak izine girmez.
+    - staging ve prod sağlayıcısız, yerel taklitle, sağlayıcının herkese açık test sırrıyla ya da örnek sırla başlamaz (`startup-rejection.unit`).
+  - **Kanıt:** `captcha.int` (6 test), `trip-join.int`, `captcha.unit`, `startup-rejection.unit`. Kapı kaydı silinince ortak NAT testi, `SET NX` kaldırılınca AUT-05 testi düşüyor (mutasyon denetimi, 17.12.2026).
 - **SEC-1'den gelen düzeltilmiş bulgu:** Herkese açık `test-only-` örnek sırları staging ve prod'da kabul ediliyordu ([40](40-architecture.md) §17.1).
 
 ## Kontrol tablosu
@@ -73,10 +82,10 @@ Test adları kısaltıldı. Tam yol ve adlar [56-p0-sonuclar.yaml](56-p0-sonucla
 | FIL-02 | Engellendi | `og.unit.test.ts` (çizim alt süreci (FIL-02): ağ, dosya yazma, alt süreç kapalı) | **admin dilimi.** OG çizim alt süreci testli. Sıkıştırma bombası testi görsel yüklemeyle (admin). |
 | FIL-04 | Geçti | `exports.int.test.ts` (geçerlilik 15 dakika; isteyen organizatörlükten düşerse dosya yok); `data-export.int.test.ts` (tek seferlik indirme; oturum kapanınca bağlantı geçersiz) | Kanıt görüntüsü bağlantıları admin diliminde yeniden denenir. |
 | AUT-01 | Engellendi | — | **admin dilimi.** Admin girişi (IdP OIDC + MFA) admin diliminde. |
-| AUT-02 | Kaldı | `identity.int.test.ts` (5 yanlış denemede kod yanar; e-posta başına saatte 5 kod, 6. istek 429 captcha-required) | **CAPTCHA sağlayıcısı.** BULGU: saldırgan kurbanın adresi için saatte 5 giriş kodu ister; kodlar kurbana gider ama girişim kimliği saldırganda kaldığından kurban onları kullanamaz. E-posta kotası dolar; CAPTCHA sağlayıcısı olmadığı için kurbanın kendi isteği bir saate kadar 429 captcha-required alır. Başkasını kilitleme engellenmiyor. |
+| AUT-02 | Geçti | `captcha.int.test.ts` (başkası kotayı doldursa da kurban geçerli CAPTCHA ile kod alır; CAPTCHA'sız 429; tavan aşılınca 429); `captcha.int.test.ts` (ortak NAT: IP sınırında token CSRF ve gövde doğrulandıktan sonra değerlendirilir); `trip-join.int.test.ts` (aşımda captcha-required; geçerli CAPTCHA geçirir); `identity.int.test.ts` (5 yanlış denemede kod yanar; e-posta başına saatte 5 kod, 6. istek 429 captcha-required); `startup-rejection.unit.test.ts` (staging ve prod CAPTCHA sağlayıcısız başlamaz) | SEC-2 bulgusu 17.12.2026'da kapatıldı: aşımda geçerli CAPTCHA token'ı geçirir (tavan e-posta başına saatte 10, IP başına 60). Yerel taklitle test edildi; staging/prod sağlayıcısız başlamaz. Bekleyen: sağlayıcı hesabı ve gerçek anahtarla duman testi. |
 | AUT-03 | Geçti | `trip-invites.int.test.ts` (tek seferlik token, yalnız hash; tek tip 404); `oidc.int.test.ts` (girişim tek kullanımlık); `member-merge.int.test.ts`; `data-export.int.test.ts` (tek seferlik indirme) | — |
 | AUT-04 | Engellendi | — | **admin dilimi.** MFA ve kurtarma IdP'de; admin diliminde. |
-| AUT-05 | Engellendi | `trip-join.int.test.ts` (aşımda captcha-required, sayaç tüketilmez) | **CAPTCHA sağlayıcısı.** Sağlayıcı seçilmedi; captchaToken sınırı aşmaz. |
+| AUT-05 | Geçti | `captcha.int.test.ts` (token bir kez değerlendirilir; yanlış token da tüketilir; paralel iki istekte yalnız biri geçer; olayda token yok); `captcha.unit.test.ts` (depo arızası unavailable, kayıt varsa replay; sağlayıcıya gidilmez); `captcha.int.test.ts` (Turnstile: hostname ya da action eşleşmezse geçmez; sağlayıcı arızası 503); `trip-join.int.test.ts` (geçerli CAPTCHA geçirir; token bir kez değerlendirilir, idempotency parmak izine girmez) | Token sağlayıcıya sorulmadan önce Valkey SET NX ile tüketilir (tüm kopyalarda ortak); akış bağı Turnstile action (otp_request, trip_join), hCaptcha sitekey. Bekleyen: gerçek anahtarla duman testi. |
 | SES-01 | Engellendi | `identity.int.test.ts` (__Host- çerezleri); `security-matrix.int.test.ts` (çerez ve Bearer birlikte 400); `mobile-sessions.int.test.ts` (mobil Bearer, çerez yok) | **web dilimi.** Taşıma sözleşmesi testli. Tarayıcı testi web diliminde. |
 | SES-02 | Geçti | `identity.int.test.ts` (girişte oturum yenilenir); `guest-upgrade.int.test.ts` (oturum yenilenir); `mobile-sessions.int.test.ts` (yeni giriş önceki aileyi kapatır) | — |
 | SES-04 | Geçti | `security-matrix.int.test.ts` (çıkış yapılan oturum 18 okuma ucunda 401); `mobile-sessions.int.test.ts` (çıkış ve iptal); `trip-members.int.test.ts` (misafir oturumu anında kapanır); `narration.unit.test.ts` (session_revoked) | — |
@@ -110,7 +119,7 @@ Test adları kısaltıldı. Tam yol ve adlar [56-p0-sonuclar.yaml](56-p0-sonucla
 | EXT-02 | Engellendi | `egress-inventory.unit.test.ts` (her fetch redirect: error ve zaman aşımıyla) | **P-03 barındırma.** Egress vekili ve engel testi barındırmayla. |
 | EXT-04 | Uygulanmaz | `routes.unit.test.ts` (rota ↔ spec tam eşitlik) | Gelen webhook yok: rota tablosu spec ile eşit ve spec'te webhook ucu yok. E-posta sağlayıcısının bounce/şikâyet webhook'u eklenirse yeniden açılır. |
 | EXT-05 | Engellendi | `platform.unit.test.ts` (dosyaya e-posta yalnız local/ci) | **P-03 barındırma.** E-posta sağlayıcısı seçilmedi; staging/prod'da worker başlamaz. |
-| RES-01 | Engellendi | `rate-limit.int.test.ts`; `trip-join.int.test.ts` (IP + plan başına); `identity.int.test.ts` (e-posta başına); `routes.unit.test.ts` (her ucun hız sınıfı var); `assistant-parse.int.test.ts` (bütçe defteri) | **P-03 barındırma + CAPTCHA sağlayıcısı.** Paylaşılan NAT ve dağıtık aşım testleri farklı istemci adresi ister (güvenilir vekil barındırmayla). NAT arkasındaki meşru kullanıcının yolu CAPTCHA sağlayıcısını bekliyor. |
+| RES-01 | Engellendi | `rate-limit.int.test.ts`; `trip-join.int.test.ts` (IP + plan başına; geçerli CAPTCHA geçirir); `identity.int.test.ts` (e-posta başına); `captcha.int.test.ts` (ortak NAT); `routes.unit.test.ts` (her ucun hız sınıfı var); `assistant-parse.int.test.ts` (bütçe defteri) | **P-03 barındırma.** NAT arkasındaki meşru kullanıcı CAPTCHA ile geçer (testli). Dağıtık aşım testi farklı istemci adresi ister (güvenilir vekil barındırmayla). |
 | PWD-01 | Uygulanmaz | — | Uygulamada parola yok: son kullanıcı e-posta kodu ve OIDC, admin IdP (40 §14.1). IdP seçilince parola politikası dökümü eklenir. |
 | PWD-03 | Uygulanmaz | — | Uygulamada parola yok (PWD-01 gerekçesi). IdP'nin sızmış parola koruması IdP seçilince eklenir. |
 | PWD-04 | Uygulanmaz | — | Parola saklanmaz; migration'larda parola sütunu yok (17.12.2026 taraması). OTP kodları HMAC-SHA-256 + pepper ile saklanır. |
@@ -129,15 +138,13 @@ Test adları kısaltıldı. Tam yol ve adlar [56-p0-sonuclar.yaml](56-p0-sonucla
 
 ## Öneri
 
-1. **AUT-02 için seçenekler (karar sahibin):**
-   - **a) Önerilen:** CAPTCHA sağlayıcısı seçilir (AUT-05). Kota dolunca kurban CAPTCHA'yı çözerek yeni kod alır; tek kullanım Redis `SET NX` ile sağlanır.
-   - **b) Geçici, sağlayıcısız:** E-posta kotası (e-posta, istemci IP) ikilisiyle sayılır; posta kutusunu korumak için e-posta başına ayrı ve daha yüksek bir genel üst sınır kalır (ör. saatte 20). Farklı adresten gelen kurban kod alır. Bedeli: saldırgan birden çok IP'yle kutuya genel sınır kadar e-posta gönderebilir.
-   - **c) Önerilmez:** Kodun girişim kimliği olmadan (e-posta + kod) doğrulanması. Kodlar arası deneme yüzeyini büyütür.
-2. Engellenen 29 satır ilgili dilimlerin kabul listesine girer: P-03 barındırma (16 + 1), admin (8), web (2), CAPTCHA (AUT-05) ve IdP kaydı (TOK-03).
+1. **CAPTCHA sağlayıcısı: Turnstile önerilir.** Ücretsiz planda "Unlimited challenges" ve hesap başına 20 widget var ([developers.cloudflare.com/turnstile/plans](https://developers.cloudflare.com/turnstile/plans/), erişim 17.12.2026). `action` alanı akış bağını sunucuda denetlemeye izin veriyor. hCaptcha'nın ücretsiz Basic planı var; Pro aylık faturada ayda 139 $, yıllık faturada ayda 99 $ ve 100 bin değerlendirme içeriyor ([hcaptcha.com/pricing](https://www.hcaptcha.com/pricing), erişim 17.12.2026). Kod ikisini de destekler; seçim yalnız yapılandırmadır.
+2. Engellenen 28 satır ilgili dilimlerin kabul listesine girer: P-03 barındırma (17), admin (8), web (2) ve IdP kaydı (TOK-03).
 3. Codex denetimi bu dosyayı ve sonuç dosyasını girdi olarak alır. Her "Geçti" satırının testi bağımsız olarak okunmalı.
 
 ## Açık soru
 
-- AUT-02 için yukarıdaki seçeneklerden hangisi? Seçilene kadar e-posta koduyla giriş başkası tarafından bir saat kilitlenebilir.
-- CAPTCHA sağlayıcısı (ör. Cloudflare Turnstile ya da hCaptcha) seçimi ve hesabı sahipte. Hesap açılmadı, fiyat ve koşul doğrulanmadı.
+- **CAPTCHA sağlayıcı hesabı:** Turnstile ya da hCaptcha hesabı sahipte; hesap açılmadı. Hesap açılınca gerçek anahtarla duman testi yapılır: web ve mobil widget yazılınca ve staging'de.
+- **Kişisel veri aktarımı [HUKUK-UZMAN]:** İki sağlayıcı da ziyaretçinin tarayıcısından veri toplar ve yurt dışında işler. Gizlilik ve veri işleme koşulları bu çalışmada okunmadı (doğrulanamadı). Aydınlatma metni ve KVKK aktarım dayanağı uzmana sorulmalı.
+- **Tavan değerleri:** E-posta başına saatte 10, IP başına saatte 60 ve IP + plan başına saatte 30 ek deneme ile IP başına 10 dakikada 60 doğrulama Varsayımdır. Beta trafiğiyle gözden geçirilmeli.
 - Google ve Apple OIDC test kaydı (TOK-03) sahibin hesabıyla yapılacak.

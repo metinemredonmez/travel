@@ -33,6 +33,8 @@ function prodEnv(profile: 'prod' | 'staging' = 'prod'): Record<string, string> {
     PAYOUT_KEK_VERSION: '1',
     WEATHER_PROVIDER: 'disabled',
     ROUTING_PROVIDER: 'disabled',
+    CAPTCHA_PROVIDER: 'turnstile',
+    CAPTCHA_SECRET: random(),
   };
   for (const key of SECRET_KEYS) env[key] = random();
   return env;
@@ -93,6 +95,44 @@ test('KEY-01, NET-01: staging ve prod TLS\'siz ya da doğrulamasız veritabanı 
       assert.ok(!err.message.includes(pw));
     }
   }
+});
+
+test('AUT-02: staging ve prod CAPTCHA sağlayıcısız, yerel taklitle, test ya da örnek sırla başlamaz; mesaj sırrı taşımaz', () => {
+  // Sağlayıcıların herkese açık test sırları (her token'ı geçirir; koruma yok). Değer çalışma anında kurulur.
+  const turnstileTest = `1x${'0'.repeat(31)}AA`;
+  const hcaptchaTest = `0x${'0'.repeat(40)}`;
+  for (const profile of ['staging', 'prod'] as const) {
+    const env = prodEnv(profile);
+    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: undefined }).message, /CAPTCHA_PROVIDER/);
+    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: 'disabled' }).message, /CAPTCHA_PROVIDER/);
+    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: 'recaptcha' }).message, /CAPTCHA_PROVIDER/);
+    assert.match(rejection({ ...env, CAPTCHA_SECRET: undefined }).message, /CAPTCHA_SECRET/);
+    assert.match(rejection({ ...env, CAPTCHA_STUB_BASE_URL: 'http://127.0.0.1:9' }).message, /yalnız local\/ci/);
+    for (const value of [turnstileTest, hcaptchaTest, `test-only-${random()}`, `local-only-${random()}`, 'kisa']) {
+      const err = rejection({ ...env, CAPTCHA_SECRET: value });
+      assert.match(err.message, /CAPTCHA_SECRET/);
+      assert.ok(!err.message.includes(value));
+    }
+    // hCaptcha `hostname` alanı kimlik doğrulamada kullanılmaz; bağ site anahtarıyla kurulur.
+    assert.match(rejection({ ...env, CAPTCHA_PROVIDER: 'hcaptcha' }).message, /CAPTCHA_SITE_KEY/);
+    const h = loadConfig({ ...env, CAPTCHA_PROVIDER: 'hcaptcha', CAPTCHA_SITE_KEY: 'ornek-site-anahtari-01' }).captcha;
+    assert.equal(h.provider === 'hcaptcha' ? h.verifyUrl : '', 'https://api.hcaptcha.com/siteverify');
+  }
+  const t = loadConfig(prodEnv()).captcha;
+  assert.deepEqual(t.provider === 'turnstile' ? [t.verifyUrl, t.hostnames] : [], [
+    'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+    ['ornek.app'],
+  ]);
+});
+
+test('CAPTCHA local/ci: kapalı varsayılan; ci yalnız yerel taklitle açar; taklit adres yalnız loopback', () => {
+  useTestEnv();
+  assert.equal(loadConfig(process.env).captcha.provider, 'disabled');
+  const on = { ...process.env, CAPTCHA_PROVIDER: 'turnstile', CAPTCHA_SECRET: `1x${'0'.repeat(31)}AA` };
+  assert.match(rejection(on).message, /CAPTCHA_STUB_BASE_URL/);
+  assert.match(rejection({ ...on, CAPTCHA_STUB_BASE_URL: 'http://captcha.example:8080' }).message, /yerel adres/);
+  const c = loadConfig({ ...on, CAPTCHA_STUB_BASE_URL: 'http://127.0.0.1:4555' }).captcha;
+  assert.deepEqual(c.provider === 'turnstile' ? [c.verifyUrl, c.hostnames] : [], ['http://127.0.0.1:4555/turnstile/siteverify', ['127.0.0.1']]);
 });
 
 test('test ortamının tamamı üretim profiliyle başlamaz', () => {

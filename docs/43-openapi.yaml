@@ -129,6 +129,8 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       security:
         - {}
         - guestCookie: []
@@ -10386,7 +10388,7 @@ components:
           type: string
           minLength: 1
           maxLength: 2048
-          description: "Eşik aşıldıysa zorunlu; atomik tek kullanımlık (AUT-05)."
+          description: "Eşik aşıldıysa (429 `captcha-required`) gönderilir; atomik tek kullanımlık, doğru ya da yanlış ilk değerlendirmede tüketilir (AUT-02, AUT-05). Turnstile widget'ı `action: otp_request` ile çizilir. Sağlayıcıya ulaşılamazsa 503."
       additionalProperties: false
     OtpChallenge:
       type: object
@@ -13076,6 +13078,11 @@ components:
           type: boolean
           description: Tarayıcıda başka plana bağlı misafir oturumu varsa onu bu planla değiştir.
           default: false
+        captchaToken:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          description: "IP + plan eşiği aşıldıysa (429 `captcha-required`) gönderilir; atomik tek kullanımlık (AUT-02, AUT-05, GRP-03 AC5). Turnstile widget'ı `action: trip_join` ile çizilir. Idempotency parmak izine girmez. Sağlayıcıya ulaşılamazsa 503."
       additionalProperties: false
     JoinResult:
       type: object

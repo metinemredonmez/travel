@@ -11,17 +11,19 @@
 // misafir oturumu açar (üye başına en çok 3; en eskisi kapanır). Saklanan gövdede CSRF değeri yoktur.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { sql } from 'kysely';
 import { type ActorRef, ANONYMOUS, actorOf, type Principal } from '../../platform/access.js';
 import { setActorContext } from '../../platform/actor-context.js';
 import { AuditRecorder } from '../../platform/audit.js';
+import { CaptchaGate } from '../../platform/captcha.js';
 import type { ApiConfig } from '../../platform/config.js';
 import type { Db } from '../../platform/database.js';
 import { Idempotency } from '../../platform/idempotency.js';
 import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
+import { normalizeIp } from '../../platform/request-context.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
@@ -56,6 +58,7 @@ export class TripJoins {
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     private readonly idempotency: Idempotency,
     private readonly limiter: RateLimiter,
+    private readonly captcha: CaptchaGate,
     private readonly security: SecurityEvents,
     private readonly audit: AuditRecorder,
     private readonly names: AccountNames,
@@ -68,10 +71,12 @@ export class TripJoins {
     token: string,
     input: Schemas['JoinInput'],
     idempotencyKey: string,
-    ip: string,
+    req: Request,
     res: Response,
   ): Promise<JoinOutcome> {
     const actor = actorOf(principal);
+    // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
+    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
     if (!INVITE_TOKEN_PATTERN.test(token)) return this.denied(actor, 'format');
     const hash = hashInviteToken(token);
     // Token boyutu: tek linke yöneltilen deneme (başlıklar yazılmaz; linkin kaç kez denendiği sızmasın).
@@ -80,8 +85,11 @@ export class TripJoins {
       SELECT invite_id, trip_id FROM trips.invite_preview(${hash})`.execute(this.db);
     const invite = rows[0];
     if (!invite) return this.denied(actor, 'unavailable');
-    // AC5: IP ve plan başına saatte 10 deneme. Aşımda CAPTCHA istenir; sağlayıcı seçilene kadar pencere sonuna dek ret.
-    await this.limiter.enforce('invite-join-trip', `${ip}:${invite.trip_id}`, actor, res);
+    // AC5: IP ve plan başına saatte 10 deneme. Aşımda CAPTCHA istenir: geçerli `captchaToken` geçirir (AUT-02; ortak
+    // NAT'taki meşru katılımcı), sağlayıcı kapalıysa pencere sonuna dek ret.
+    await this.limiter.enforce('invite-join-trip', `${ip}:${invite.trip_id}`, actor, res, {
+      run: (action) => this.captcha.check(req, input.captchaToken, action),
+    });
 
     if (principal.kind === 'guest') {
       // AC4: aynı tarayıcı aynı plana döndüğünde mevcut üyelik; yeni üye, yeni oturum ve sayaç tüketimi yok.
@@ -110,7 +118,8 @@ export class TripJoins {
         method: 'POST',
         routeTemplate: JOIN_ROUTE,
         pathParams: { inviteId: invite.invite_id },
-        body: { actor: actor.kind === 'anonymous' ? 'anonymous' : `${actor.kind}:${actor.id}`, input },
+        // CAPTCHA token'ı parmak izine girmez: aynı katılımın tekrarı yeni token'la da aynı istektir.
+        body: { actor: actor.kind === 'anonymous' ? 'anonymous' : `${actor.kind}:${actor.id}`, input: { ...input, captchaToken: undefined } },
         // Denetim D-01 (AZ-01): hesapla katılımın tekrarında üyelik artık etkin değilse saklı yanıt dönmez. Misafir
         // tekrarı aşağıda yeni oturum açılırken aynı kuralla denetlenir.
         onReplay: async (trx, stored) => {

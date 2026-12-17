@@ -533,7 +533,12 @@ sequenceDiagram
 - Davet kodu her zaman zorunlu. Açık kayıt için `signup_via` değeri tanımlı değil; bu yüzden ayarla kapatılamaz.
   - Admin paneli gelene kadar kodu operatör komutu üretir (`pnpm --filter @travel/api beta-invite`). Komut tablo sahibi rolle bağlanır ve denetim kaydı yazar.
   - Geçersiz, süresi dolmuş ya da kullanımı dolmuş kod aynı yanıtı alır: 403 `beta-invite-required`. Bu durumda challenge tüketilmez; kullanıcı aynı kodla davet kodunu ekleyip yeniden deneyebilir.
-- CAPTCHA sağlayıcısı seçilmedi. Eşik aşılınca istek pencere bitene kadar 429 `captcha-required` alır (fail-closed). Gönderilen `captchaToken` sınırı aşmaz.
+- CAPTCHA (AUT-02 düzeltmesi, 17.12.2026; ayrıntı [56-guvenlik-kanit.md](56-guvenlik-kanit.md)):
+  - Eşik aşılınca geçerli `captchaToken` isteği geçirir. Geçen istekler tavanla sayılır: e-posta başına saatte 10, IP başına saatte 60 ek kod (Varsayım).
+  - Token atomik tek kullanımlıktır: sağlayıcıya sorulmadan önce Valkey'de tüketilir. Sağlayıcı ya da depo yoksa 503 `service-unavailable` (spec'e eklendi).
+  - IP boyutundaki aşımda token, CSRF ve gövde doğrulandıktan sonra değerlendirilir.
+  - Sağlayıcı yapılandırılmamışsa (yalnız local/ci) eşik aşımı pencere bitene kadar ret demektir; staging/prod sağlayıcısız başlamaz.
+  - Aynı kural plana katılmada da geçerli (`JoinInput.captchaToken`, GRP-03 AC5); token idempotency parmak izine girmez.
 - Kapalı betada yalnız ASCII e-posta kabul edilir. Neden: ASCII dışı karakterlerde PostgreSQL `lower()` ile JavaScript'in küçük harf dönüşümü ayrışabiliyor.
 - Spec düzeltmesi: `User.displayName` artık `null` olabilir. Yeni hesapta ad henüz yok; veri modeli de NULL'a izin veriyor.
 - Yerelde e-posta dosyaya yazılır. Üretim taşıyıcısı tanımlı değil; staging/prod yapılandırması başlamaz.
@@ -541,7 +546,7 @@ sequenceDiagram
 ### Açık soru
 
 - **E-posta sağlayıcısı** (giriş kodu, MAIL-01; SPF/DKIM/DMARC): seçilmedi. Seçilene kadar staging/prod başlamaz.
-- **CAPTCHA sağlayıcısı** (AUT-05): seçilmedi. Kişisel veri aktarımı ve çerez etkisi **[HUKUK-UZMAN]**.
+- **CAPTCHA sağlayıcısı** (AUT-05): kod Turnstile ve hCaptcha'yı destekler; Turnstile önerildi ([56](56-guvenlik-kanit.md) Öneri). Hesap açılmadı. Kişisel veri aktarımı ve çerez etkisi **[HUKUK-UZMAN]**.
 - **ASCII dışı (SMTPUTF8) e-posta adresleri** açık betada kabul edilecek mi? Kabul edilecekse veritabanı ve uygulama aynı Unicode küçük harf kuralını kullanmalı.
 - **Aydınlatma metni:** giriş ekranında yalnız taslak notu var. Yeni hesapta `privacy_notice / shown` kaydı yazılıyor. Bu kaydın yeterliliği ve metnin içeriği **[HUKUK-UZMAN]**.
 - **`link_identity` amacı:** Koordinatör kararıyla (11.12.2026) [41-data-model.md](41-data-model.md) `otp_challenge.purpose` listesine eklendi. ACC-02 ile uygulandı (17.12.2026): kod bağlama bekleyen OIDC girişimine bağlanır (`otp_challenge.oidc_attempt_id`).
@@ -1035,7 +1040,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - **İki çerez:** Kullanıcı ve misafir çerezi birlikte gelirse geçerli kullanıcı oturumu kazanır. Kullanıcı çıkış yapınca misafir oturumu sürer; CSRF çerezi misafir oturumuna bağlanarak yeniden yazılır.
 - **Çıkış:** Misafir çıkışı oturumu iptal eder ve çerezleri siler; üyelik kalır. `scope=all` üyenin bütün misafir oturumlarını kapatır.
 - **Idempotency (41 §9.1):** Kapsam davettir (`actor_kind = invite`, kimlik davet kimliği). Parmak izi aktörü de içerir: aynı anahtarla başka aktör 422 `idempotency-key-reused` alır. Saklanan gövdede CSRF değeri yoktur. Misafir yanıtı tekrar oynatılınca aynı üyeye yeni oturum açılır. Üyelik artık etkin değilse tekrar 404 alır.
-- **Hız sınırı (AC5, AUT-02, RES-01):** Kapıda IP ya da oturum başına 30/saat (`invite-join`). IP + plan başına 10/saat (`invite-join-trip`); aşımda 429 `captcha-required`. Token başına 60/saat (`invite-join-token`); bu sayacın başlıkları yanıta yazılmaz. CAPTCHA sağlayıcısı henüz yok, bu yüzden aşım pencere bitene kadar ret demektir (fail-closed). Sayaç deposuna ulaşılamazsa istek reddedilir.
+- **Hız sınırı (AC5, AUT-02, RES-01):** Kapıda IP ya da oturum başına 30/saat (`invite-join`). IP + plan başına 10/saat (`invite-join-trip`); aşımda 429 `captcha-required`. Token başına 60/saat (`invite-join-token`); bu sayacın başlıkları yanıta yazılmaz. Aşımda geçerli `captchaToken` (Turnstile `action: trip_join`) isteği geçirir; tavan IP + plan başına saatte 30 ek deneme (`invite-join-trip-captcha`, Varsayım). Token idempotency parmak izine girmez. Sağlayıcı yapılandırılmamışsa (yalnız local/ci) aşım pencere bitene kadar ret demektir (fail-closed). Sayaç deposuna ya da sağlayıcıya ulaşılamazsa istek reddedilir (503).
 - **Log (LOG-01, LOG-02):** Güvenlik olayları `invite.joined` (bilgi) ve `invite.join.denied` (orta; gerekçe `format` ya da `unavailable`). Denetim eylemi `trips.member.join`. Token ve hash hiçbir kayda yazılmaz; test olay, denetim ve idempotency satırlarını tarar.
 - **Outbox:** `member_joined` olayı bildirim diliminde yazılacak; şimdi tüketicisi yok.
 - Testler: `apps/api/test/trip-join.int.test.ts` (10), `packages/db/test/migrations.int.test.ts` (2 yeni test ve yetki envanteri).
@@ -1051,7 +1056,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - Aynı ağdan (ev, ofis, kafe) bir saatte 10'dan fazla kişi aynı plana katılırsa 11. kişi engellenir; 12 kişilik İğneada senaryosu buna takılabilir. Seçenekler: cihaz kimliği gelince IP yerine cihaz + plan saymak, ya da yalnız başarısız denemeleri saymak. Öneri: cihaz kimliği gelene kadar PRD değeri kalsın ve ölçülsün.
 - Başka cihazdan e-postayla misafir üyeliğe dönüş (AC4'ün ikinci yarısı) bu dilimde yok. OTP'nin `guest_rejoin` amacı ACC-04 dilimine taşındı ve orada uygulandı (aşağıdaki ACC-04 notu).
-- CAPTCHA sağlayıcısı seçilmedi. Seçilene kadar `captcha-required` yalnız "bekleyin" demektir.
+- CAPTCHA arka uçta hazır (17.12.2026; [56](56-guvenlik-kanit.md)): aynı ağdan 11. kişi CAPTCHA çözerek katılır. Sağlayıcı hesabı açılmadı; açılana kadar staging/prod başlamaz, local/ci'de `captcha-required` "bekleyin" demektir. Web ve mobil widget'ı istemci dilimlerinde.
 - Misafir e-postasının saklama süresi ve aydınlatma metninde misafire ayrı bölüm gerekip gerekmediği **[HUKUK-UZMAN]**. Plan bitince misafir verisinin anonimleştirilmesi DAT diliminde.
 - Davet iptali, o davetle katılmış üyeleri etkilemiyor (GRP-02 açık sorusu). GRP-14'te kapandı: PRD §6.5'e göre mevcut üyeler etkilenmez.
 
@@ -2393,12 +2398,12 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 
 | Sınıf | Uçlar (örnek) | Anahtar boyutları | Sınır | Kaynak |
 | --- | --- | --- | --- | --- |
-| `auth-otp-request` | `POST /v1/auth/otp/request` | e-posta (HMAC), IP | e-posta 5/saat, IP 20/saat; aşımda 429 `captcha-required` | PRD |
+| `auth-otp-request` | `POST /v1/auth/otp/request` | e-posta (HMAC), IP | e-posta 5/saat, IP 20/saat; aşımda 429 `captcha-required`; geçerli CAPTCHA ile e-posta 10/saat, IP 60/saat ek | PRD; tavan Varsayım |
 | `auth-otp-verify` | `POST /v1/auth/otp/verify` | challenge, IP | Kod başına 5 yanlış (challenge yanar); IP 30/10 dk | PRD + Varsayım |
 | `auth-oidc` | `POST /v1/auth/oidc/{provider}/start`, `…/callback` | IP | 20/10 dk | Varsayım |
 | `auth-refresh` | `POST /v1/auth/refresh` | refresh ailesi, IP | Aile 10/dk; IP 60/dk | Varsayım |
 | `invite-preview` | `GET /v1/invites/{token}` | IP, token | IP 60/saat; token 300/saat | Varsayım |
-| `invite-join` | `POST /v1/invites/{token}/join` | IP/cihaz + plan, IP, token | IP/cihaz + plan 10/saat; aşımda `captcha-required` | PRD |
+| `invite-join` | `POST /v1/invites/{token}/join` | IP/cihaz + plan, IP, token | IP/cihaz + plan 10/saat; aşımda `captcha-required`, geçerli CAPTCHA ile saatte 30 ek deneme | PRD; tavan Varsayım |
 | `device-link-code` | `POST …/members/me/device-link-codes` | üye | 5/saat | Varsayım |
 | `device-link` | `POST /v1/trips/{tripId}/device-links` | plan + IP (başarısız), IP | Plan + IP 5 başarısız/10 dk → açık kodlar iptal; IP 20/10 dk | Koordinatör + Varsayım |
 | `guest-claim` | `POST /v1/me/guest-memberships/claim` | kullanıcı | 10/saat | Varsayım |
