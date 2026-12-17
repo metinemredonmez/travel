@@ -82,3 +82,57 @@ test('çizim (AC1): gerçek PNG 1200×630; süreç durunca bekleyen iş varsayı
     renderer.onModuleDestroy();
   }
 });
+
+const SLOW_CHILD = fileURLToPath(new URL('../support/og-slow-child.js', import.meta.url));
+const CARD = { kicker: 'Karar verildi', title: 'İğneada kampı', lines: ['İğneada', '3–5 Eylül 2027'] };
+
+/** Kısa bütçeli çizici; sıradaki betikler bitince gerçek alt süreç başlar. */
+class BudgetRenderer extends OgRenderer {
+  readonly started: ('slow' | 'real')[] = [];
+  constructor(
+    private readonly scripts: string[],
+    private readonly limits: { startMs: number; jobMs: number },
+  ) {
+    super();
+  }
+  protected override budgets(): { startMs: number; jobMs: number } {
+    return this.limits;
+  }
+  protected override childScript(): string {
+    const script = this.scripts.shift() ?? super.childScript();
+    this.started.push(script === SLOW_CHILD ? 'slow' : 'real');
+    return script;
+  }
+}
+
+test('çizim (RES-01): açılış süresi iş süresine sayılmaz; yavaş açılan süreçte ilk çizim varsayılan karta düşmez', async () => {
+  // Açılış 1,5 sn + ısınma; iş bütçesi 400 ms. Açılış iş süresine sayılsaydı ilk çizim null dönerdi (CI'daki hata).
+  const renderer = new BudgetRenderer([SLOW_CHILD], { startMs: 10_000, jobMs: 400 });
+  try {
+    const t0 = performance.now();
+    const [a, b] = await Promise.all([renderer.render(CARD), renderer.render({ ...CARD, title: 'Sapanca' })]);
+    assert.ok(performance.now() - t0 >= 1_400, 'açılış beklendi');
+    assert.ok(a && b, 'açılışı bekleyen iki iş de çizildi');
+    assert.deepEqual(pngSize(a), { width: 1200, height: 630 });
+    assert.notDeepEqual(a, b);
+    assert.deepEqual(renderer.started, ['slow'], 'süreç bir kez başladı');
+  } finally {
+    renderer.onModuleDestroy();
+  }
+});
+
+test('çizim (RES-01): açılış bütçesi aşılırsa iş varsayılan karta düşer; sonraki istek yeni süreçle çizer, eski sürecin çıkışı ona dokunmaz', async () => {
+  const renderer = new BudgetRenderer([SLOW_CHILD], { startMs: 300, jobMs: 3_000 });
+  try {
+    const t0 = performance.now();
+    assert.equal(await renderer.render(CARD), null);
+    assert.ok(performance.now() - t0 < 1_400, 'açılış bütçesinde kesildi');
+    // Öldürülen sürecin çıkış olayı bu iş beklerken gelir; yeni sürecin işini kapatmamalı.
+    const png = await renderer.render(CARD);
+    assert.ok(png, 'yeni süreç çizdi');
+    assert.deepEqual(renderer.started, ['slow', 'real']);
+  } finally {
+    renderer.onModuleDestroy();
+  }
+});
+
