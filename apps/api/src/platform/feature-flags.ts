@@ -17,6 +17,8 @@ export const SAFE_DEFAULTS = {
   // AI-0 (AI-03 AC1, EXC-01): AI ana anahtarı ve plan anlatımı. Okunamazsa kapalı: istemci forma ve şablona döner.
   'ai.enabled': false,
   'ai.narration.enabled': false,
+  // AI-04: grup kararı özeti; kapalıyken (ya da okunamazsa) şablon özet.
+  'ai.summary.enabled': false,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

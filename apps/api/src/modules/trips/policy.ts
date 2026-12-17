@@ -92,6 +92,8 @@ export const OPERATION_ACTIONS: Record<string, readonly (TripAction | 'self')[]>
   acceptMemberMerge: ['self'],
   runGroupRadar: ['trip.view'],
   listPolls: ['trip.view'],
+  // Karar özeti (AI-04): oylamaları görebilen herkes.
+  summarizeTripDecisions: ['trip.view'],
   createPoll: ['poll.close_decision'],
   updatePoll: ['poll.close_decision'],
   addPollOption: ['poll.option.add'],

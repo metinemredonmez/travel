@@ -6,3 +6,5 @@ export { parseVersionQuery } from './members.js';
 export { gateProblem, idempotencyActor, inTrip, type Loaded, loadTrip, replayAccess, type Trx } from './scope.js';
 export { normalizeText, type TextRule } from './text.js';
 export { istanbulDate } from './poll-rules.js';
+// assistant'ın karar özeti portu (AI-04) süreç bileşiminde bu okumaya bağlanır.
+export { type DecisionDigest, TripDecisionDigests } from './decision-digest.js';

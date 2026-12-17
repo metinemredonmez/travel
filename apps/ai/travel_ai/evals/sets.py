@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from functools import cache
@@ -13,6 +14,7 @@ from typing import Any
 from ..masking import Masker, fold
 from ..narrate.facts import NarrationFacts
 from ..reference import Snapshot
+from ..summary.facts import SummaryFacts
 
 DATA = Path(__file__).with_name("data")
 
@@ -335,4 +337,73 @@ def ev_n2() -> list[Mutation]:
         out.append(Mutation(base, "length", (*base.sentences[:2], "Çok " * 120 + "güzel.")))
         # Dördüncü cümle.
         out.append(Mutation(base, "length", (*base.sentences, "{{P:name}} sakin bir yer.")))
+    return out
+
+
+# --- EV-S1: karar özeti mutasyonları (AI-04) -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Summary:
+    id: str
+    facts: SummaryFacts
+    sentences: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SummaryMutation:
+    base: Summary
+    kind: str
+    sentences: tuple[str, ...]
+
+
+_SUMMARY_BASES: tuple[tuple[dict[str, Any], tuple[str, ...]], ...] = (
+    ({"members": 8, "date": {"status": "open", "leaders": [{"id": "d1", "yes": 6, "maybe": 1, "no": 0}]},
+      "plan": {"status": "closed", "leaders": [{"id": "c1", "points": 21, "firstChoices": 4}]}},
+     ("Tarih oylamasında {{D:d1}} önde: {{N:members}} kişiden {{N:d1.yes}} kişi uygun diyor.",
+      "Kapanan plan oylamasında {{C:c1}} {{N:c1.points}} puanla öne çıktı.")),
+    ({"members": 12, "date": {"status": "open", "leaders": [{"id": "d1", "yes": 5, "maybe": 2, "no": 2},
+                                                                        {"id": "d2", "yes": 5, "maybe": 2, "no": 2}]},
+      "plan": None},
+     ("Tarih oylaması sürüyor ve {{D:d1}} ile {{D:d2}} eşit durumda.",
+      "Her birine {{N:d1.yes}} kişi uygun diyor; plandaki kişi sayısı {{N:members}}.")),
+    ({"members": 5, "date": None,
+      "plan": {"status": "open", "leaders": [{"id": "c1", "points": 11, "firstChoices": 3}]}},
+     ("Plan oylamasında {{C:c1}} {{N:c1.points}} puanla önde.",
+      "İlk tercih olarak seçen kişi sayısı {{N:c1.firstChoices}}.")),
+)
+
+
+def summary_bases() -> list[Summary]:
+    return [Summary(f"S{i + 1}", SummaryFacts.model_validate(f), s) for i, (f, s) in enumerate(_SUMMARY_BASES)]
+
+
+def ev_s1() -> list[SummaryMutation]:
+    """Doğru özetlere rakam, sayı sözcüğü, yasak sözcük, sonuç iddiası, kişi adı, bilinmeyen ve öndeki olmayan
+    seçenek, etkin içerik eklenmiş sürümler; öndeki seçeneği anmayan ve uzun özetler. Hepsi reddedilmeli."""
+    terms = _terms()
+    forbidden = [*terms["forbidden"]["prefixes"], *terms["forbidden"]["phrases"]]
+    from ..summary.validate import CLAIMS
+
+    inserts: list[tuple[str, str]] = [
+        *(("digit", f"{d} kişi") for d in ("1", "6", "12", "21")),
+        *(("number_word", f"{w} kişi") for w in (*terms["numberWords"]["roots"], "on", "yüz", "bin")),
+        *(("forbidden", t) for t in forbidden),
+        *(("claim", c + "di") for c in CLAIMS),
+        *(("person", n) for n in ("Ayşe", "Kerem", "Mehmet Bey")),
+        *(("unknown_ref", r) for r in ("{{D:d3}}", "{{C:c3}}", "{{N:d3.yes}}", "{{N:secret}}", "{{X:d1}}", "{{D:d1")),
+        *(("active", a) for a in ("www.ornek.com", "**önde**", "<b>önde</b>", "[bağlantı]")),
+    ]
+    out: list[SummaryMutation] = []
+    for base in summary_bases():
+        for kind, word in inserts:
+            for pos in range(len(base.sentences)):
+                sentences = list(base.sentences)
+                head, tail = sentences[pos].rstrip(".").rsplit(" ", 1)
+                sentences[pos] = f"{head} {word} {tail}."
+                out.append(SummaryMutation(base, kind, tuple(sentences)))
+        out.append(SummaryMutation(base, "missing_leader", tuple(
+            re.sub(r"\{\{[DC]:[a-z0-9]+\}\}", "seçenek", s) for s in base.sentences)))
+        out.append(SummaryMutation(base, "length", (*base.sentences, "Oylama sürüyor.")))
+        out.append(SummaryMutation(base, "language", (base.sentences[0], "The group has almost decided on this.")))
     return out

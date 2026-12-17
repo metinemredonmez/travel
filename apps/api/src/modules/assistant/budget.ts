@@ -17,18 +17,20 @@ import { uuidv7 } from '../../platform/uuidv7.js';
 import type { AiServiceUnavailable, AiUsage, BudgetReservation } from './ai-client.js';
 import { ASSISTANT_ACTOR_REFS, type AssistantActorRefs } from './ports.js';
 
-export type AiPurpose = 'parse' | 'narrate';
+export type AiPurpose = 'parse' | 'narrate' | 'summary';
 
 /** İstek biçimi: azami model çağrısı, çağrı başına azami girdi ve çıktı token'ı (rezervasyon tutarı bunlardan). */
 export const REQUEST_SHAPE: Record<AiPurpose, { maxCalls: number; maxInputTokens: number; maxOutputTokens: number }> = {
   parse: { maxCalls: 3, maxInputTokens: 3_000, maxOutputTokens: 1_200 },
   narrate: { maxCalls: 1, maxInputTokens: 2_000, maxOutputTokens: 400 },
+  // AI-04: yalnız sayı ve kimlik giden kısa istem, en çok iki cümle.
+  summary: { maxCalls: 1, maxInputTokens: 1_500, maxOutputTokens: 300 },
 };
 
 /** Günlük sınırlar (42 §10 tablosu; Öneri, ürün ve finans onayı bekliyor). Maliyet mikro-USD. */
 export const LIMITS = {
-  user: { parse: 30, narrate: 20, costMicros: 100_000 },
-  guest: { parse: 10, narrate: 10, costMicros: 30_000 },
+  user: { parse: 30, narrate: 20, summary: 20, costMicros: 100_000 },
+  guest: { parse: 10, narrate: 10, summary: 10, costMicros: 30_000 },
   anonymousPoolMicros: 3_000_000,
   globalDayMicros: 15_000_000,
   globalMonthMicros: 300_000_000,

@@ -6372,6 +6372,73 @@ paths:
       x-controls: [AZ-01]
       x-prd-stories: [GRP-08]
       x-prd-a8: listed
+  "/v1/trips/{tripId}/decision-summary":
+    post:
+      operationId: summarizeTripDecisions
+      tags: [AI]
+      summary: Grup kararı özeti (oylamaların iki cümlelik özeti)
+      description: "Planın güncel tarih ve plan oylamalarını en çok iki cümlede özetler (AI-04 AC1). Şablon özet her zaman döner; `ai.enabled` ve `ai.summary.enabled` açıksa, AI servisi ve bütçe varsa AI metni denenir. LLM'e yalnız sayılar ve kısa kimlikler gider (plandaki kişi sayısı, öndeki seçeneklerin oy toplamları); üye adı, oy, yorum, tarih ve tesis adı gitmez. Tarih ve tesis adı sunucuda yer tutucudan doldurulur; her sayı olgularla birebir denetlenir, karar ya da sonuç iddiası (\"kesinleşti\", \"kazandı\") reddedilir. Herhangi bir başarısızlıkta 200 ile şablon döner (`source: template`, `reason`); istemci hata ekranı göstermez. Aynı oy durumu 3 saat önbellekte (LLM çağrılmaz). Aynı üye ve plan için aynı anda tek istek; ikincisi 429. Gövde yok."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: Özet (AI ya da şablon).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionSummary"
+              examples:
+                template:
+                  summary: Şablon (AI kapalı)
+                  value:
+                    source: template
+                    text: "Tarih oylamasında öndeki seçenek 15–16 Mayıs: 8 kişiden 6 kişi uygun diyor. Plan oylamasında Sapanca Sakin Göl Bungalov (kurgusal) 21 puanla önde."
+                    reason: disabled
+                ai:
+                  summary: AI özeti
+                  value:
+                    source: ai
+                    text: "Tarih oylamasında 15–16 Mayıs önde: 8 kişiden 6 kişi uygun diyor. Plan oylamasında Sapanca Sakin Göl Bungalov (kurgusal) 21 puanla öne çıkıyor."
+                    reason: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer, member, guest]
+      x-trip-states: [draft, planning, decided, completed, archived, cancelled]
+      x-idempotency: none
+      x-rate-limit-class: ai
+      x-controls: [AI-01, AI-02, AI-03, AZ-01, WEB-03]
+      x-prd-stories: [AI-04]
+      x-prd-a8: added
   "/v1/trips/{tripId}/cost-estimate":
     get:
       operationId: getCostEstimate
@@ -12551,6 +12618,21 @@ components:
           description: "Filtreye çevrilemeyen parçalar (\"Bunu filtreye çeviremedim\"). Özel nitelikli veri kaydedilmez (AI-01 AC3)."
         promptVersion:
           type: string
+    DecisionSummary:
+      type: object
+      description: "Grup kararı özeti (AI-04). `source: ai` yalnız doğrulanmış metinde; aksi hâlde şablon ve neden. `reason`: `disabled` (AI ya da özet bayrağı kapalı), `no_votes` (özetlenecek oy yok), `unavailable` (AI servisi ya da fiyat yok), `budget_exhausted`, `validation_failed`, `ai_error`, `ai_timeout`, `content_filter`."
+      required: [source, text, reason]
+      properties:
+        source:
+          type: string
+          enum: [ai, template]
+        text:
+          type: string
+          maxLength: 600
+        reason:
+          type: [string, "null"]
+          enum: [disabled, no_votes, unavailable, budget_exhausted, validation_failed, ai_error, ai_timeout, content_filter, null]
+      additionalProperties: false
     NarrateInput:
       type: object
       required: [searchId, planId]

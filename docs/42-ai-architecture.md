@@ -403,9 +403,39 @@ sequenceDiagram
 
 ### Açık soru
 
-- AI-04 için yeni `ai.summary.enabled` bayrağı ADM-09 listesine eklenecek mi? Sahip: ürün.
+- AI-04 için yeni `ai.summary.enabled` bayrağı ADM-09 listesine eklenecek mi? Sahip: ürün. (17.12.2026: eklendi, kapalı başlar; AI-04 uygulama notu.)
 - UC-4 hiç gerekli mi? Editör kapasitesi ölçülünce karar verilmeli (Faz 4, [50-roadmap.md](50-roadmap.md)).
 - Anlatım için "önce şablon, sonra AI metni" görsel geçişi kullanıcıyı rahatsız eder mi? Kullanılabilirlik testinde ölçülmeli.
+
+### Uygulama notu (17.12.2026, AI-04; §3 UC-3)
+
+#### Doğrulanmış
+
+- Uç: `POST /v1/trips/{tripId}/decision-summary` (`summarizeTripDecisions`, gövdesiz, CSRF'li, `ai` hız sınıfı). GET yerine POST: AI denemesi bütçe harcar, siteler arası GET ile tetiklenmemeli (WEB-03). Yanıt `{source: ai|template, text, reason}`; her başarısızlıkta 200 ile şablon döner, istemci hata ekranı göstermez (yerel test, 17.12.2026).
+- Yetki trips modülünde: oylamaları listeleme ile aynı rol ve durum kapısı (organizatör, eş organizatör, üye, misafir; bütün durumlar). Plan dışı kullanıcı 404, kimliksiz 401, CSRF başlığı yoksa 403 (AZ-01, uçtan uca test). assistant trips'i içe aktarmaz; oylama toplamları süreç bileşiminde bağlanan porttan gelir (`ASSISTANT_TRIP_DECISIONS`).
+- Olgular yalnız sayı ve kısa kimlik: `{members, date: {status, leaders: [{id: d1.., yes, maybe, no}]}, plan: {status, leaders: [{id: c1.., points, firstChoices}]}}`. Yalnız öndeki (sıra 1) seçenekler, eşitlikte en çok 3. Tarih aralığı ve tesis adı LLM'e gitmez, api'de `{{D:d1}}` / `{{C:c1}}` yer tutucusundan doldurulur; üye adı, oyu, yorumu hiçbir aşamada yoktur (AI-04 AC1). Anonim oylamada da yalnız toplamlar okunur (`trips.poll_tallies`).
+- Taslaktaki `voters` alanı çıkarıldı: anonim oylamada başka üyelerin oyları satır düzeyinde güvenlikle gizli olduğundan "oy veren kişi sayısı" okunamaz; yerine plandaki üye sayısı (`members`) gider.
+- ai tarafı: `/internal/v1/summarize` (`ai:summarize`), en çok 2 cümle ve 300 karakter, en çok 300 çıktı jetonu. Doğrulayıcı S1–S7 anlatımın katmanlarını yeniden kullanır (biçim, etkin içerik, bilinmeyen yer tutucu, rakam ve sayı sözcüğü, yasak sözcük, bilinmeyen özel ad, dil) ve iki ek kural taşır: sonuç ya da karar iddiası (kesinleş, karar veril, kazan, kaybet, elen, geride ...) reddedilir; var olan bir oylamanın öndeki seçeneği metinde anılmazsa `MISSING_LEADER`.
+- api'de ikinci denetim: doldurulmuş metindeki her sayı olgulardan biri olmalı (tolerans 0; tarih ve ad aralıkları okunmaz), sayı sözcüğü, yasak sözcük ve iddia yok, uzunluk sınırı. Şablonun kendi sayıları da olgulara karşı denetlenir (birim testi).
+- Şablon her zaman hazırdır ve aynı bilgiyi verir ("Tarih oylamasında öndeki seçenek 15–16 Mayıs: 8 kişiden 6 kişi uygun diyor."). AI yalnız `ai.enabled` ve yeni `ai.summary.enabled` açıkken, ai servisi ve fiyat varsa denenir. Bayrak migration 0048 ile kapalı başlar; ADM-09 bayrak listesine eklendi (admin sözleşmesi).
+- Bütçe: amaç `summary`, kişi başı günlük sınır kullanıcı 20, misafir 10 (§10 tablosu, Öneri). Rezervasyon her sonuçta kapanır (ok, rejected_output, error, timeout, unknown); model kimliği uyuşmazsa sonuç kullanılmaz.
+- Önbellek: aynı olgu özeti 3 saat; içinde yalnız yer tutuculu cümleler durur, her kullanımda yeniden doldurulup denetlenir (LLM ve rezervasyon yok). Aynı aktör ve plan için aynı anda tek çağrı; ikincisi 429.
+- Loglar metin, ad ve değer taşımaz: api `ai.summary.completed|rejected|fallback`, ai `ai.summary.completed|rejected|failed` (uçtan uca testte ai çıktısı denetlendi).
+- Eval: EV-S1 eklendi (3 doğru özetten üretilen 417 mutasyon: rakam, sayı sözcüğü, yasak sözcük, iddia, bilinmeyen yer tutucu, eksik öndeki seçenek, İngilizce, uzunluk). Sert kapı: mutasyon yakalama %100, doğru özetlerin kabulü %100; CI kapısında koşar.
+
+#### Varsayım
+
+- Kişi başı günlük özet sınırı (kullanıcı 20, misafir 10) anlatımla aynı tutuldu; gerçek kullanım ölçülünce ayarlanmalı.
+- Şablon tek başına AC1'i karşılar; AI metninin değeri kullanılabilirlik testinde ölçülmedi.
+
+#### Öneri
+
+- İstemci (web, mobil) özeti oylama kartının üstünde, `source` değerine göre "AI özeti" etiketiyle gösterir; `reason` kullanıcıya gösterilmez.
+- Gerçek sağlayıcı bağlanınca EV-S1 canlı kipte (gerçek model, kayıt) koşulsun.
+
+#### Açık soru
+
+- AI özeti açılacak mı, yoksa şablon yeterli mi? KVKK aktarım kararı (S-03) sonrası ürün kararı. **[HUKUK-UZMAN]**
 
 ---
 
@@ -1659,7 +1689,7 @@ EV-P1 kompozisyonu (305 örnek):
 #### Öneri
 
 - Gerçek sağlayıcı bağlanınca (S-03 KVKK kararı, model seçimi ve SDK onayı sonrası) `--live` açılsın. Canlı yanıtlar kayda alınsın, kod değişikliklerinde kayıttan koşulsun (§12 "CI regresyon kapısı").
-- EV-P1 hedef büyüklüğe (≥ 300) iki etiketleyiciyle çıkarılsın; EV-M1 400'e, EV-R1 60'a tamamlansın. EV-N1 (insan puanı) ve EV-S1 (karar özeti, AI-04) gerçek modelle eklensin.
+- EV-P1 hedef büyüklüğe (≥ 300) iki etiketleyiciyle çıkarılsın; EV-M1 400'e, EV-R1 60'a tamamlansın. EV-N1 (insan puanı) gerçek modelle eklensin; EV-S1 (karar özeti) AI-04'te kayıt kipinde eklendi, canlı kipte de koşulsun.
 - Gecikme ölçüsü (p95) burada yalnız ai içi ayrıştırma hattını ölçer (model süresi yok); NFR-01 ölçümü canlı kipte yapılsın.
 
 #### Açık soru
@@ -1932,7 +1962,7 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 | Kontrol | Öncelik | Başlık | Bu dokümanda | Durum |
 | --- | --- | --- | --- | --- |
 | AI-01 | P0 | Dolaylı prompt injection ve araç yetkisi | §4, §7 | Araç yetkisi, sınırlar ve etiket kaçışı: Geçti (AI-01, 17.12.2026, yerel + CI: pytest ve uçtan uca, senaryolu model); EV-R1 kayıt kipinde 12/12 ve CI kapısı: Geçti (AI-E); gerçek modelle injection eval'i: Doğrulanacak (canlı kip) |
-| AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Ayrıştırma çıktısı: Geçti (AI-01: katı şema, kanıt kuralları, api'de ikinci doğrulama, düz metin çip); anlatım çıktısı: Geçti (AI-02, 17.12.2026, yerel: V1–V7, R1–R4, tek bozuk cümlede şablon, düz metin SSE; senaryolu model); izolasyon: Uygulanmaz (MVP) |
+| AI-02 | P0 | RAG tenant izolasyonu ve çıktı işleme | §7 (çıktı işleme); kiracı izolasyonu MVP'de RAG olmadığı için | Ayrıştırma çıktısı: Geçti (AI-01: katı şema, kanıt kuralları, api'de ikinci doğrulama, düz metin çip); anlatım çıktısı: Geçti (AI-02, 17.12.2026, yerel: V1–V7, R1–R4, tek bozuk cümlede şablon, düz metin SSE; senaryolu model); karar özeti: Geçti (AI-04: S1–S7, api'de ikinci denetim, EV-S1 417/417); izolasyon: Uygulanmaz (MVP) |
 | AI-03 | P0 | LLM maliyet bütçesi ve sınırsız tüketim | §10 | Çağrı ve araç sınırları: Geçti (AI-01); defter, rezervasyon, günlük ve global sınır, fiyatsız modelde çağrı yok, paralel istek, hesap silme (DVT-19): Geçti (AI-03, yerel test) |
 | INP-01 | P0 | Sunucu tarafı şema sözleşmesi | §5 | Ayrıştırma: Geçti (AI-01: ara şema ai'da katı, api'de tam yeniden doğrulama ve `normalizeQuery`) |
 | LOG-01 | P0 | Yapılandırılmış güvenlik olayı | §13 | Doğrulanacak |
@@ -1950,7 +1980,7 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 | BUS-01 | P0 | Durum makinesi ve görevler ayrılığı | §3 UC-4, §15 | Doğrulanacak |
 | BUS-02 | P0 | Eşzamanlılıkta atomik karar | §10 (rezervasyon) | Doğrulanacak |
 | WEB-01 | P0 | XSS kaynak ve render noktaları | §7 | Doğrulanacak |
-| AZ-01 | P0 | İzin, kapsam, nesne ve durum birlikte | §3 UC-2, UC-3; §4 | Doğrulanacak |
+| AZ-01 | P0 | İzin, kapsam, nesne ve durum birlikte | §3 UC-2, UC-3; §4 | UC-2 ve UC-3: Geçti (AI-02, AI-04: plan dışı 404, rol ve durum kapısı trips'te, uçtan uca test); §4 araçları: Geçti (AI-01) |
 | OPS-04 | P0 | Build ve güncelleme bütünlüğü | §2 (imzalı paket), §15 | Doğrulanacak |
 | API-01 | P0 | Uç ve sürüm envanteri | §2 (iç uçlar ayrı sözleşme) | Doğrulanacak |
 | API-05 | P1 | Akış ve sorgu maliyeti | §3 UC-2, §10 (SSE süresi) | Doğrulanacak |
@@ -2002,7 +2032,7 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 | Ayrıştırma yanıtı | `ParseResult` (`query`, `chips`, `unparsed`, `promptVersion`) aynen; `unparsed.reason` eşlemesi: `out_of_scope`, `unsupported_filter`, `unclear`, `non_pilot_destination` → `not_filterable`; `special_category_masked` → `sensitive_omitted` | [43-openapi.yaml](43-openapi.yaml) | Uyumlu |
 | Çip kaynağı | `chips[].source` (`ai`, `default`, `user`) ve `chips[].evidence` alanları | [43-openapi.yaml](43-openapi.yaml) `ParseChip` | Ekleme önerisi |
 | Anlatım olayları | `sentence`, `fallback`, `done`, `error` | [43-openapi.yaml](43-openapi.yaml) | Uyumlu (11.12.2026'da hizalandı) |
-| Karar özeti ucu | Ör. `GET /v1/trips/{tripId}/decision-summary`; yeni `ai.summary.enabled` bayrağı | [43-openapi.yaml](43-openapi.yaml), [30-prd.md](30-prd.md) ADM-09 | Could; MVP spec'inde yok (UC-3 şablonla karşılanır) |
+| Karar özeti ucu | `POST /v1/trips/{tripId}/decision-summary` (gövdesiz; POST, çünkü AI denemesi bütçe harcar); yeni `ai.summary.enabled` bayrağı | [43-openapi.yaml](43-openapi.yaml), [30-prd.md](30-prd.md) ADM-09 | Uygulandı (AI-04, 17.12.2026); şablon her zaman, AI bayrakla |
 | İç uçlar | `/internal/v1/*` ayrı iç sözleşme; dış OpenAPI'de yok | [40-architecture.md](40-architecture.md) | Öneri |
 | Ağ ve anahtarlar | Çıkış vekili izin listesi; `ai-reference` kovası; paket imza anahtarı; servis JWT anahtarları | [40-architecture.md](40-architecture.md) | Öneri |
 | Maliyet girdileri | §10 örnek hesap; eval bütçesi ayrı | [51-financials.md](51-financials.md) | Girdi |

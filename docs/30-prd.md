@@ -859,7 +859,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 - AC1: Kullanıcı ve plan verisi maskeli görünür. Maskesiz görüntüleme gerekçe ister ve denetim kaydına yazılır.
 
 **ADM-09 — Bayraklar ve ayarlar (M)**
-- AC1: Bayraklar: `ai.enabled`, `ai.narration.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`.
+- AC1: Bayraklar: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled` (AI-04, 17.12.2026'da eklendi), `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`.
 - AC2: Ayarlar: sıralama ağırlıkları (sürümlü), AI günlük bütçe (kullanıcı ve global), hız sınırları.
 - AC3: Her değişiklik sürüm, yapan kişi ve gerekçeyle kaydedilir. Bir önceki sürüme tek adımda dönülebilir.
 

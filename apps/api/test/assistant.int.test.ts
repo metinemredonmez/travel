@@ -112,6 +112,7 @@ test('AI kapalı (varsayılan): ayrıştırma ve anlatım 503 disabled; kapılar
   assert.deepEqual(flags, [
     { key: 'ai.enabled', enabled: false },
     { key: 'ai.narration.enabled', enabled: false },
+    { key: 'ai.summary.enabled', enabled: false },
   ]);
   const ece = await newClient('ece');
 

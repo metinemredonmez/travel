@@ -15,6 +15,7 @@ from travel_ai.llm import ScriptedLlm, script_key
 
 from .conftest import Keys, make_token
 from .narrate_support import NARRATE_BODY
+from .summary_support import SUMMARY_BODY
 from .parse_support import EXAMPLE, EXAMPLE_TEXT, KADIKOY, masker, parse_payload, parse_snapshot
 
 RSV = "01938a30-1111-7aaa-8bbb-000000000001"
@@ -90,7 +91,7 @@ PARSE_BODY = {"text": EXAMPLE_TEXT, "now": "2026-12-17T12:00:00+03:00"}
 def test_llm_routes_require_reservation_and_model(settings: Settings, keys: Keys) -> None:
     with client(settings) as c:
         for path, scope in (("parse", "ai:parse"), ("narrate", "ai:narrate"), ("summarize", "ai:summarize")):
-            body = {"parse": PARSE_BODY, "narrate": NARRATE_BODY}.get(path, {})
+            body = {"parse": PARSE_BODY, "narrate": NARRATE_BODY, "summarize": SUMMARY_BODY}[path]
             r = c.post(f"/internal/v1/{path}", json=body, headers=auth(keys, scope=scope))
             assert (r.status_code, r.json()["code"]) == (403, "budget_reservation_missing"), path
             r = c.post(f"/internal/v1/{path}", json=body, headers=auth(keys, scope=scope, rsv=RSV, maxCostMicros=1000))

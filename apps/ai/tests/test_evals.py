@@ -101,3 +101,12 @@ def test_cli_gate_exit_codes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
     monkeypatch.setattr("travel_ai.evals.__main__.run_all", runner.run_all)
     assert main(["--gate"]) == 1
     assert "SERT KAPI BOZULDU: mutation_caught_rate" in capsys.readouterr().err
+
+
+def test_gate_fails_when_summary_validator_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from travel_ai.evals.sets import ev_s1
+
+    assert len(ev_s1()) >= 300
+    monkeypatch.setattr(runner, "validate_summary", lambda sentences, facts: None)
+    s1 = runner.run_s1()
+    assert s1["summary_mutation_caught_rate"] == 0.0

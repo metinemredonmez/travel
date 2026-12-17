@@ -151,6 +151,11 @@ export class AiServiceClient {
     return this.post('/internal/v1/narrate', 'ai:narrate', { facts }, reservation, { timeoutMs: NARRATE_TIMEOUT_MS, signal });
   }
 
+  /** Karar özeti (AI-04): yalnız sayılar ve kısa kimlikler gider (tarih, ad ve üye yok). Varsayılan 4 sn sınırı. */
+  summarize(facts: unknown, reservation: BudgetReservation): Promise<unknown> {
+    return this.post('/internal/v1/summarize', 'ai:summarize', { facts }, reservation);
+  }
+
   private async post(
     path: string,
     scope: AiScope,

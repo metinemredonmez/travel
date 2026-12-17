@@ -20,3 +20,19 @@ export interface AssistantActorRefs {
 }
 
 export const ASSISTANT_ACTOR_REFS = Symbol('ASSISTANT_ACTOR_REFS');
+
+/**
+ * Planın oylama toplamları (AI-04; 42 §3 UC-3). Plan okuma yetkisiyle; plan dışı istek 404. Yalnız toplamlar ve
+ * etiketler (tarih aralığı, tesis adı): üye kimliği, adı ve oyu yoktur. Etiketler LLM'e gitmez; yer tutucuyu doldurur.
+ */
+export interface AssistantDecisionDigest {
+  members: number;
+  date: { status: 'open' | 'closed'; leaders: { label: string; yes: number; maybe: number; no: number }[] } | null;
+  plan: { status: 'open' | 'closed'; leaders: { label: string; points: number; firstChoices: number }[] } | null;
+}
+
+export interface AssistantTripDecisions {
+  digest(principal: Principal, tripId: string): Promise<AssistantDecisionDigest>;
+}
+
+export const ASSISTANT_TRIP_DECISIONS = Symbol('ASSISTANT_TRIP_DECISIONS');

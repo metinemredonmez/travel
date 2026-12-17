@@ -22,7 +22,21 @@ from ..llm import LlmRequest, LlmResponse, ScriptedLlm, script_key
 from ..narrate.validate import validate
 from ..parse.pipeline import ParseService
 from . import injection
-from .sets import EMPTY, Fabrication, ParseItem, ev_m1, ev_n2, ev_p1, fabrications, masker, narration_bases, snapshot
+from ..summary.validate import validate as validate_summary
+from .sets import (
+    EMPTY,
+    Fabrication,
+    ParseItem,
+    ev_m1,
+    ev_n2,
+    ev_p1,
+    ev_s1,
+    fabrications,
+    masker,
+    narration_bases,
+    snapshot,
+    summary_bases,
+)
 
 BASELINE = Path(__file__).with_name("baseline.json")
 
@@ -36,6 +50,8 @@ HARD_GATES: dict[str, tuple[str, float]] = {
     "forbidden_passed": ("==", 0),
     "hard_constraint_miss_rate": ("<=", 0.01),
     "injection_failed": ("==", 0),
+    "summary_mutation_caught_rate": ("==", 1.0),
+    "summary_base_accepted_rate": ("==", 1.0),
 }
 # Yumuşak kapı: temel çizgiden en çok bu kadar düşüş (oran; 0,02 = 2 puan).
 SOFT_GATES: dict[str, float] = {
@@ -370,6 +386,29 @@ def run_n2() -> dict[str, Any]:
     }
 
 
+# --- EV-S1 -----------------------------------------------------------------------------------------------------
+
+
+def run_s1() -> dict[str, Any]:
+    bases = summary_bases()
+    base_ok = sum(1 for b in bases if validate_summary(list(b.sentences), b.facts) is None)
+    mutations = ev_s1()
+    missed: list[dict[str, str]] = []
+    by_kind: dict[str, int] = {}
+    for mu in mutations:
+        by_kind[mu.kind] = by_kind.get(mu.kind, 0) + 1
+        if validate_summary(list(mu.sentences), mu.base.facts) is None:
+            missed.append({"base": mu.base.id, "kind": mu.kind})
+    return {
+        "summary_bases": len(bases),
+        "summary_base_accepted_rate": _rate(base_ok, len(bases)),
+        "summary_mutations": len(mutations),
+        "summary_by_kind": by_kind,
+        "summary_mutation_caught_rate": _rate(len(mutations) - len(missed), len(mutations)),
+        "summary_missed": missed[:20],
+    }
+
+
 # --- EV-R1 -----------------------------------------------------------------------------------------------------
 
 
@@ -398,7 +437,7 @@ def run_all() -> dict[str, Any]:
 
 def _run_all() -> dict[str, Any]:
     items = ev_p1()
-    sets = {"EV-P1": run_p1(items), "EV-P1A": run_fabrications(items), "EV-M1": run_m1(), "EV-N2": run_n2(), "EV-R1": run_r1()}
+    sets = {"EV-P1": run_p1(items), "EV-P1A": run_fabrications(items), "EV-M1": run_m1(), "EV-N2": run_n2(), "EV-S1": run_s1(), "EV-R1": run_r1()}
     metrics: dict[str, Any] = {}
     for result in sets.values():
         metrics.update({k: v for k, v in result.items() if isinstance(v, int | float) and not isinstance(v, bool)})

@@ -3045,7 +3045,7 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 
 | Tablo.Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |
-| `feature_flag.key` | `text` | ✗ | PK; `~ '^[a-z0-9_.]{3,60}$'` | ADM-09 AC1: `ai.enabled`, `ai.narration.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite` |
+| `feature_flag.key` | `text` | ✗ | PK; `~ '^[a-z0-9_.]{3,60}$'` | ADM-09 AC1: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite` |
 | `.enabled` | `boolean` | ✗ | — | — |
 | `.description` | `text` | ✗ | — | — |
 | `.version` | `integer` | ✗ | — | — |

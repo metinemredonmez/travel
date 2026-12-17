@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     keys = ("numeric_accuracy", "time_accuracy", "origin_accuracy", "tag_f1", "exact_match_rate", "fabricated_rate",
             "hard_constraint_miss_rate", "out_of_scope_accuracy", "unsupported_accepted", "pii_leaks", "special_leaks",
             "llm_request_pii_leaks", "name_capture_rate", "nature_false_mask_rate", "mutations", "mutation_caught_rate",
-            "forbidden_passed", "injection_failed", "pipeline_p95_ms")
+            "forbidden_passed", "summary_mutations", "summary_mutation_caught_rate", "injection_failed", "pipeline_p95_ms")
     for k in keys:
         print(f"{k}: {m[k]}")
     g = report["gate"]

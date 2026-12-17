@@ -6,17 +6,20 @@ import { AiServiceClient } from './ai-client.js';
 import { AssistantController } from './assistant.controller.js';
 import { AiBudget } from './budget.js';
 import { Assistant } from './assistant.js';
+import { DecisionSummaryController } from './decision-summary.controller.js';
+import { DecisionSummarizer } from './decision-summarizer.js';
 import { PlanNarrator } from './narrator.js';
 
 /**
  * Kullanıcı API'sinin (`/v1`) assistant modülü (40 §4.1, 42 §3). Radar'dan anlatım kaynağını ve sorgu kurallarını,
  * katalogdan yayımlanmış bölge ve etiketleri, geo'dan ilçe adını okur; kayıtlı çıkış noktaları portla gelir
  * (ASSISTANT_SAVED_ORIGINS). ai servisine yalnız AiServiceClient portundan gider (servis JWT'si, maskeleme,
- * ayrıştırma, anlatım); bütçe ve maliyet defteri AI-03'te. Anlatım SSE olarak PlanNarrator'dan akar.
+ * ayrıştırma, anlatım, karar özeti); bütçe ve maliyet defteri AI-03'te. Anlatım SSE olarak PlanNarrator'dan akar.
+ * Grup kararı özeti (AI-04) DecisionSummarizer'da; oylama toplamları portla gelir (ASSISTANT_TRIP_DECISIONS).
  */
 @Module({
   imports: [RadarPublicModule, CatalogPublicModule, GeoPublicModule],
-  controllers: [AssistantController],
-  providers: [Assistant, PlanNarrator, AiServiceClient, AiBudget],
+  controllers: [AssistantController, DecisionSummaryController],
+  providers: [Assistant, PlanNarrator, DecisionSummarizer, AiServiceClient, AiBudget],
 })
 export class AssistantPublicModule {}

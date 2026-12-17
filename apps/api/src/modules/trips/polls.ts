@@ -35,6 +35,7 @@ import { checkGate } from './policy.js';
 import {
   closesAtError,
   type DateValue,
+  EMPTY_TALLY,
   dateLabel,
   dateOptionErrors,
   dateVoteErrors,
@@ -295,6 +296,46 @@ export async function planningDates(trx: Trx, tripId: string): Promise<{ startDa
     .where('date_window', 'is not', null)
     .executeTakeFirst();
   return row ?? null;
+}
+
+/** Karar özeti için oylama durumu (AI-04): sıralı sonuçlar, etiket ve sayımlar. Üye kimliği ve oy içermez. */
+export interface PollStanding {
+  status: 'open' | 'closed';
+  results: { optionId: string; rank: number; label: string; yes: number; maybe: number; no: number; points: number; firstChoices: number }[];
+}
+
+/**
+ * Türünün güncel oylaması (açık olan; yoksa en son açılan) ve sonuçları; oylama yoksa null. Sayımlar
+ * `trips.poll_tallies` ile (anonim oylamada da yalnız toplam). Sıralama oylama ekranıyla aynıdır.
+ */
+export async function currentPollStanding(trx: Trx, tripId: string, type: 'date' | 'plan', now: number): Promise<PollStanding | null> {
+  const poll = await trx
+    .selectFrom('trips.poll')
+    .select(['id', 'status', 'closes_at'])
+    .where('trip_id', '=', tripId)
+    .where('type', '=', type)
+    .orderBy(sql`(status = 'open')`, 'desc')
+    .orderBy('created_at', 'desc')
+    .orderBy('id', 'desc')
+    .executeTakeFirst();
+  if (!poll) return null;
+  const options = await activeOptions(trx, tripId, poll.id);
+  const tallies = await tallyMap(trx, tripId);
+  const byId = new Map(options.map((o) => [o.id, o]));
+  return {
+    status: effectiveStatus(poll as PollRow, now),
+    results: results(type, options, tallies).map((r) => {
+      const o = byId.get(r.optionId)!;
+      const snapshot = (o.plan_snapshot ?? null) as StoredSnapshot | null;
+      const t = tallies.get(r.optionId) ?? EMPTY_TALLY;
+      return {
+        optionId: r.optionId,
+        rank: r.rank,
+        label: type === 'date' ? dateLabel(o.start_date ?? '', o.end_date ?? '') : (snapshot?.placeName ?? 'Plan'),
+        ...t,
+      };
+    }),
+  };
 }
 
 /** Karar için seçenek (GRP-08 AC1): kendi oylamasındaki sırası. Sıra 1 kazanandır; eşit sonuçlar kazananı paylaşır. */
