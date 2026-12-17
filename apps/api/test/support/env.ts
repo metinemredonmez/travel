@@ -59,5 +59,9 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   // Mobil oturum testte açık (yerel üretilmiş anahtar); kapalı davranışı test eden durum anahtarı boş verir.
   process.env.MOBILE_JWT_PRIVATE_KEY = MOBILE_TEST_KEY.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   process.env.MOBILE_JWT_KEY_ID = MOBILE_TEST_KID;
+  // AI servisi ve referans paketi testte varsayılan kapalı; açık olan testler yerel anahtar ve dizin verir (AI-S).
+  for (const k of ['AI_SERVICE_URL', 'AI_SVC_JWT_PRIVATE_KEY', 'AI_REFERENCE_TRANSPORT', 'AI_REFERENCE_DIR', 'AI_REFERENCE_SIGNING_KEY']) {
+    delete process.env[k];
+  }
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

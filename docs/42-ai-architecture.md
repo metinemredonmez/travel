@@ -204,6 +204,32 @@ Reddedilen seçenek: `ai` için salt okunur bir veritabanı rolü. Kolay görün
 - Referans paketinin imza anahtarı hangi KMS'te tutulacak? Barındırma sağlayıcısı seçilmedi ([41-data-model.md](41-data-model.md) Varsayım).
 - Çıkış vekili ve alan adı izin listesi [40-architecture.md](40-architecture.md) §7'de tanımlı. Açık kalan: seçenek D'de (karma) Türkiye'deki self-host model ucu hangi alt ağda duracak ve `ai` ona nasıl çıkacak? (NET-04)
 
+### Uygulama notu (17.12.2026, AI-S)
+
+**Doğrulanmış (kod ve testle)**
+- `apps/ai`: Python 3.12–3.13, FastAPI; veritabanı ve kuyruk bağlantısı yok. Bağımlılıklar `apps/ai/uv.lock`'ta sürüm ve özetle sabit; `exclude-newer` pnpm'in 3 günlük bekletmesini izler (OPS-04). `/docs`, `/redoc`, `/openapi.json` hiçbir profilde kayıtlı değil (İL-12).
+- Servis JWT'si (TOK-01, TOK-02): `alg=EdDSA` (Ed25519), `typ=svc+jwt`, `kid=iss` (`api` | `worker`), `aud=ai`, ömür ≤ 60 sn (5 sn saat toleransı), `jti` süreç içi tekrar önbelleğinde (dolarsa 503, fail-closed), `scope` bilinen kümeden. `alg=none`, başka anahtar, `iss`/`kid` uyuşmazlığı, süresi dolmuş, tekrar ve kapsam dışı istek reddedilir. LLM kapsamları (`ai:parse`, `ai:narrate`, `ai:summarize`) `rsv` (uuid) ve `0 < maxCostMicros ≤ 10.000.000` olmadan 403 `budget_reservation_missing`. Kimlik, gövde doğrulamasından önce çalışır.
+- Anahtarlar (KEY-01, KEY-02): `api` yalnız kendi özel anahtarını (`AI_SVC_JWT_PRIVATE_KEY`), `ai` yalnız açık anahtarları taşır. Servis anahtarı, referans paketi anahtarı, mobil JWT ve Apple anahtarı birbirinden farklı olmalı; Ed25519 dışı, boş ya da eksik anahtarla süreç başlamaz. Yerel/CI'da `AI_SERVICE_URL` yalnız yerel adres, staging/üretimde yalnız https.
+- İmzalı referans paketi: `worker` her gece 02:35'te (`ai-reference` kuyruğu) yayın görünümlerinden etiket sözlüğü, ilçe listesi, bölge listesi ve maskeleme sözlüklerini toplar, Ed25519 ile imzalar ve dosyaya atomik yazar. Sürüm içerikten türetilir; içerik değişmezse yeniden yazılmaz. `ai` açılışta ve 10 dakikada bir doğrular; geçersiz imza, şemaya uymayan içerik ve daha eski tarihli paket (sürüm geri düşürme) reddedilir, son geçerli sürüm kalır. Geçerli paket yokken `/readyz` 503, maskeleme 503 `snapshot_unavailable`.
+- worker'ın yeni okuma yetkisi yalnız pakete giren sütunlar: `catalog.v_published_tag(code, tag_group, label_tr, vocabulary_version)` ve `catalog.v_published_region(id, slug, name)` (`packages/db/grants.sql`; DAT-04). Koordinat ve sınır poligonu okunmaz.
+- Maskeleme (`POST /internal/v1/mask`, `ai:mask`; §8 tablosu): NFC ve görünmez karakter temizliği; e-posta, URL, @hesap; sağlaması tutan IBAN (mod-97), kart (Luhn), TCKN; Türk ve uluslararası telefon, plaka, adres; sağlık ve özel nitelikli terimler (`sensitiveOmitted`); adlar (`[AD1]`, `[AD2]` …). Belirsiz adlar (Deniz, Irmak, Kartal …) ve yer adları yalnız güçlü bağlamda maskelenir. Maskelemeden sonra 7+ ardışık rakam kalırsa metin engellenir (`blocked`, LLM'e gitmez). Metin hiçbir log satırına yazılmaz; doğrulama hatası girdiyi yansıtmaz (LOG-02).
+- `api` tarafı: `AiServiceClient` portu (`apps/api/src/modules/assistant/ai-client.ts`) her istek için yeni servis JWT'si imzalar; 4 sn süre sınırı, yönlendirme izlenmez, yanıt en çok 64 KB. Her hata `AiServiceUnavailable` olur; çağıran 503 `ai-unavailable` döner (ARC-05).
+- `parse`, `narrate`, `summarize` iç uçları kimlik ve kapsamı denetler, sonra 503 `llm_not_configured` döner; LLM bağlantısı AI-01, AI-02 ve AI-04'te.
+- Testler: pytest 51 (kimlik, paket, maskeleme, uçlar, yapılandırma); API birim 5; uçtan uca 3 (gerçek PostgreSQL + gerçek `ai` süreci: paket üretimi → doğrulama → servis JWT ile maskeleme; yanlış anahtar, yanlış kimlik ve rezervasyonsuz LLM reddi; eksik ya da ortak anahtarla başlamama).
+
+**Varsayım**
+- Nesne deposu henüz seçilmedi; paket yerel ve CI profillerinde paylaşılan dizinle taşınır (`AI_REFERENCE_TRANSPORT=file`). Staging ve üretimde taşıma seçilene kadar `ai` hazır olmaz ve `api` forma döner.
+- İç ağda TLS ve mTLS dağıtım katmanının işi; uygulama staging/üretimde https dışı adresi reddeder.
+- Tatil takvimi, H3 hücreleri ve eş anlamlılar pakette yok: veri kaynağı henüz yok (tatil) ya da AI-01'de gerekecek. Paket şeması (`schema: 1`) bunlar eklenince sürüm alır.
+- Ad sözlüğü sık kullanılan adlardan oluşur; sözlükte olmayan ad yalnız akrabalık ya da hitap bağlamında yakalanır. Kalan risk: bağlamsız, sözlük dışı bir ad LLM'e gidebilir. AI-E eval setinde maskeleme kaçağı ayrıca ölçülecek.
+
+**Öneri**
+- `worker` imza anahtarı AI-04 (karar özeti) gelince eklenir; o zamana kadar `ai` yalnız `api` kimliğini zorunlu tutar.
+- Paket sürümünün `api`'nin etiket sözlüğü sürümüyle karşılaştırılması (eskiyse yanıtı atma) AI-01'de, ilk LLM yanıtıyla birlikte.
+
+**Açık soru**
+- Referans paketi için nesne deposu ve imza anahtarının KMS'i (barındırma seçimine bağlı; 41 Varsayım).
+
 ---
 
 ## 3. Kullanım durumları ve akışlar
@@ -1782,15 +1808,15 @@ Statik bölümler önde, değişken bölümler (bağlam, kullanıcı metni) sond
 | LOG-01 | P0 | Yapılandırılmış güvenlik olayı | §13 | Doğrulanacak |
 | LOG-02 | P0 | Sır ve kişisel veri sızıntısını önleme | §8, §13 | Doğrulanacak |
 | RES-01 | P0 | Çok boyutlu kota | §10 | Doğrulanacak |
-| ARC-04 | P0 | Servisler arası en az yetki | §2 | Doğrulanacak |
+| ARC-04 | P0 | Servisler arası en az yetki | §2 | Servis kimliği ve kapsam: Geçti (AI-S, 17.12.2026, yerel + CI testleri); ağ ayrımı dağıtımda: Doğrulanacak |
 | ARC-05 | P0 | Arıza halinde kontrollü davranış | §14 | Doğrulanacak |
 | EXC-01 | P0 | Fail-closed hata işleme | §8 (maskeleme), §14 | Doğrulanacak |
 | NET-04 | P0 | Servis bazlı ağ erişimi | §2 (özel ağ, çıkış izin listesi) | Doğrulanacak |
-| DAT-04 | P0 | Veri deposu ayrıcalıkları | §2 (`ai` veritabanına bağlanmaz) | Doğrulanacak |
-| KEY-01 | P0 | Güvensiz ayarla başlamayı engelleme | §2, §10 (`/readyz`) | Doğrulanacak |
+| DAT-04 | P0 | Veri deposu ayrıcalıkları | §2 (`ai` veritabanına bağlanmaz) | Geçti (AI-S: `ai` DB'siz; worker yalnız pakete giren sütunları okur, yetki envanteri testi) |
+| KEY-01 | P0 | Güvensiz ayarla başlamayı engelleme | §2, §10 (`/readyz`) | Anahtar ve adres yapılandırması: Geçti (AI-S); fiyat satırı denetimi AI-03'te: Doğrulanacak |
 | KEY-02 | P0 | Secret dağıtımı ve erişim sınırı | §2 (sağlayıcı anahtarı yalnız `ai`'da) | Doğrulanacak |
-| TOK-01 | P0 | JWT doğrulama sözleşmesi | §2 (servis JWT'si) | Doğrulanacak |
-| TOK-02 | P0 | Amaç ayrımı ve güvenilir anahtar kaynağı | §2 (`aud=ai`, `scope`) | Doğrulanacak |
+| TOK-01 | P0 | JWT doğrulama sözleşmesi | §2 (servis JWT'si) | Geçti (AI-S, 17.12.2026, yerel + CI: pytest ve uçtan uca) |
+| TOK-02 | P0 | Amaç ayrımı ve güvenilir anahtar kaynağı | §2 (`aud=ai`, `scope`) | Geçti (AI-S: `aud`, `kid=iss`, kapsam ve anahtar ayrımı testli) |
 | BUS-01 | P0 | Durum makinesi ve görevler ayrılığı | §3 UC-4, §15 | Doğrulanacak |
 | BUS-02 | P0 | Eşzamanlılıkta atomik karar | §10 (rezervasyon) | Doğrulanacak |
 | WEB-01 | P0 | XSS kaynak ve render noktaları | §7 | Doğrulanacak |

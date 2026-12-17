@@ -393,8 +393,12 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'trip-purge',
       'iys-sync',
       'analytics-retention',
+      'ai-reference',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
+    // AI referans paketi gece (AI-S).
+    const reference = await (await queues.queue('ai-reference')).getJobSchedulers(0, -1);
+    assert.deepEqual(reference.map((s) => [s.key, s.pattern, s.tz]), [['ai-reference', '35 2 * * *', 'Europe/Istanbul']]);
     // Analitik saklaması günlük (PLT-01).
     const analytics = await (await queues.queue('analytics-retention')).getJobSchedulers(0, -1);
     assert.deepEqual(analytics.map((s) => [s.key, s.pattern, s.tz]), [['analytics-retention', '55 3 * * *', 'Europe/Istanbul']]);

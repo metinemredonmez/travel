@@ -1,0 +1,121 @@
+// api → ai istemcisi (AI-S; 42 §2; 40 §8.8; TOK-01, TOK-02, ARC-05, NET-01). assistant modülü ai'yi yalnız bu port
+// üzerinden çağırır; ileride AI süreç içine alınırsa yalnız bu bağdaştırıcı değişir (40 §3.2 "Geri dönüş yolu").
+// - Her istek için yeni servis JWT'si: EdDSA (Ed25519), `typ=svc+jwt`, `kid=iss=api`, `aud=ai`, ömür 30 sn, rastgele
+//   `jti`, tek kapsam. LLM kapsamları bütçe rezervasyonu (`rsv`, `maxCostMicros`) ister; rezervasyon AI-03'te.
+// - Süre sınırı 4 sn (PRD AI-03 AC2); yönlendirme izlenmez; yanıt en çok 64 KB okunur. Her hata AiServiceUnavailable:
+//   çağıran 503 `ai-unavailable` döner ve istemci forma ya da şablona geçer (ARC-05). Metin hiçbir logda yok (LOG-02).
+import { randomBytes, type KeyObject, sign } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { ApiConfig } from '../../platform/config.js';
+import { API_CONFIG } from '../../platform/tokens.js';
+
+export type AiScope = 'ai:mask' | 'ai:parse' | 'ai:narrate' | 'ai:summarize';
+export const AI_TIMEOUT_MS = 4_000;
+const TOKEN_TTL_SECONDS = 30;
+const MAX_RESPONSE_BYTES = 65_536;
+
+export interface BudgetReservation {
+  rsv: string;
+  maxCostMicros: number;
+}
+
+export interface MaskResult {
+  masked: string | null;
+  blocked: boolean;
+  sensitiveOmitted: boolean;
+  snapshotVersion: string;
+  maskingVersion: number;
+}
+
+export class AiServiceUnavailable extends Error {
+  constructor(
+    readonly reason: 'unavailable' | 'timeout',
+    readonly status?: number,
+  ) {
+    super(reason);
+    this.name = 'AiServiceUnavailable';
+  }
+}
+
+const b64url = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+/** Servis JWT'si (42 §2 "Servis kimliği"). `issuer` imza anahtarının sahibidir; ai anahtarı `kid` ile seçer. */
+export function serviceToken(
+  signingKey: KeyObject,
+  issuer: 'api' | 'worker',
+  scope: AiScope,
+  now: Date,
+  reservation?: BudgetReservation,
+): string {
+  const iat = Math.floor(now.getTime() / 1000);
+  const claims = {
+    iss: issuer,
+    aud: 'ai',
+    iat,
+    exp: iat + TOKEN_TTL_SECONDS,
+    jti: randomBytes(18).toString('base64url'),
+    scope,
+    ...(reservation ? { rsv: reservation.rsv, maxCostMicros: reservation.maxCostMicros } : {}),
+  };
+  const input = `${b64url({ alg: 'EdDSA', typ: 'svc+jwt', kid: issuer })}.${b64url(claims)}`;
+  return `${input}.${sign(null, Buffer.from(input), signingKey).toString('base64url')}`;
+}
+
+@Injectable()
+export class AiServiceClient {
+  constructor(@Inject(API_CONFIG) private readonly config: ApiConfig) {}
+
+  get configured(): boolean {
+    return this.config.aiService !== null;
+  }
+
+  /** Metni maskeler; LLM çağrılmaz (`ai:mask`). Engellenen metinde `masked` null. */
+  async mask(text: string): Promise<MaskResult> {
+    const body = await this.post('/internal/v1/mask', 'ai:mask', { text });
+    const r = body as Partial<MaskResult>;
+    const shapeOk =
+      (typeof r.masked === 'string' || r.masked === null) &&
+      typeof r.blocked === 'boolean' &&
+      typeof r.sensitiveOmitted === 'boolean' &&
+      typeof r.snapshotVersion === 'string' &&
+      typeof r.maskingVersion === 'number' &&
+      r.blocked === (r.masked === null);
+    if (!shapeOk) throw new AiServiceUnavailable('unavailable');
+    return {
+      masked: r.masked as string | null,
+      blocked: r.blocked as boolean,
+      sensitiveOmitted: r.sensitiveOmitted as boolean,
+      snapshotVersion: r.snapshotVersion as string,
+      maskingVersion: r.maskingVersion as number,
+    };
+  }
+
+  private async post(path: string, scope: AiScope, payload: unknown, reservation?: BudgetReservation): Promise<unknown> {
+    const target = this.config.aiService;
+    if (target === null) throw new AiServiceUnavailable('unavailable');
+    let res: Response;
+    try {
+      res = await fetch(new URL(path, target.baseUrl), {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${serviceToken(target.signingKey, 'api', scope, new Date(), reservation)}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        redirect: 'error',
+        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+      });
+    } catch (err) {
+      throw new AiServiceUnavailable((err as Error).name === 'TimeoutError' ? 'timeout' : 'unavailable');
+    }
+    try {
+      const raw = await res.text();
+      if (!res.ok) throw new AiServiceUnavailable('unavailable', res.status);
+      if (Buffer.byteLength(raw) > MAX_RESPONSE_BYTES) throw new AiServiceUnavailable('unavailable', res.status);
+      return JSON.parse(raw) as unknown;
+    } catch (err) {
+      if (err instanceof AiServiceUnavailable) throw err;
+      throw new AiServiceUnavailable((err as Error).name === 'TimeoutError' ? 'timeout' : 'unavailable', res.status);
+    }
+  }
+}

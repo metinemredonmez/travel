@@ -47,7 +47,7 @@ Kodlamaya ancak Faz 3 onaylandıktan sonra geçilecek.
 
 ## Geliştirme
 
-Ön koşullar: Node.js 26.15 (`.nvmrc`), pnpm 10.34.10, Apple `container` (yerel PostgreSQL ve Valkey için; **Docker kullanılmaz**).
+Ön koşullar: Node.js 26.15 (`.nvmrc`), pnpm 10.34.10, Apple `container` (yerel PostgreSQL ve Valkey için; **Docker kullanılmaz**), `ai` servisi için uv 0.9.18 ve Python 3.12 ya da 3.13.
 
 ```bash
 nvm use && npm i -g pnpm@10.34.10
@@ -60,9 +60,11 @@ pnpm --filter @travel/api build && pnpm dev:api   # http://127.0.0.1:8080, sağl
 pnpm dev:worker               # outbox rölesi + kuyruk işçileri (e-posta), sağlık: :8091/readyz
 pnpm dev:web                  # http://127.0.0.1:3000 (/v1 aynı origin'den api'ye gider)
 pnpm docs:api                 # Swagger UI, yalnız yerel: http://127.0.0.1:8088
+(cd apps/ai && uv sync --frozen)   # ai servisi bağımlılıkları, yalnız uv.lock'tan
+pnpm --filter @travel/ai dev  # ai servisi (isteğe bağlı), http://127.0.0.1:8000/readyz
 ```
 
-Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test`, `pnpm test:int`.
+Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`.
 
 **Giriş akışını yerelde denemek** (`http://127.0.0.1:3000/giris`):
 
@@ -116,6 +118,7 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 - Rıza tercihleri (ACC-06): kullanıcı analitik ve pazarlama iletisi iznini ayrı ayrı verir ya da geri alır; aydınlatma metninin okunduğu sürümle kaydedilir. Kayıtlar silinmez. Pazarlama e-postası yalnız güncel izni olan hesaba gider. İzinler 15 dakikada bir İYS'ye aktarılmak üzere sıraya girer; İYS bağlantısı seçilene kadar aktarım kapalıdır.
 - Analitik (PLT-01): üçüncü taraf analitik aracı yok. Sunucu, ürün olaylarını (plan açma, davet, katılım, RSVP, oy, karar, harcama, transfer…) yalnız başarılı yanıttan sonra sayar. Günlük toplam sayaç herkes için tutulur ve kişiye bağlanmaz. Analitik izni veren kullanıcıda olay ayrıca takma kimlikle kaydedilir; ad, e-posta, serbest metin ve IP yazılmaz. İzin geri alınınca ya da hesap silinince bu kayıtlar silinir. Haftalık North Star (kararı kilitlenmiş, en az 3 "Geliyorum" alan plan) ve olay hunisi `pnpm --filter @travel/api analytics-report` ile okunur.
 - Asistan (AI-0): doğal dille arama ve plan anlatımı şimdilik kapalı (`ai.enabled`, `ai.narration.enabled`). Uçlar 503 `ai-unavailable` döner ve istemci forma ya da plan kartına döner; Radar ve grup planı AI olmadan tam çalışır. AI, KVKK aktarım kararı ve AI servisi hazır olunca bayrakla açılacak.
+- AI servisi (AI-S): `apps/ai` ayrı süreçtir, veritabanına bağlanmaz. Yerelde açmak isteğe bağlıdır; açılmazsa asistan uçları kapalı kalır. Ayarlar ortam değişkeniyle verilir: api `AI_SERVICE_URL` + `AI_SVC_JWT_PRIVATE_KEY` (Ed25519, ikisi birlikte); worker `AI_REFERENCE_TRANSPORT=file`, `AI_REFERENCE_DIR` (mutlak yol), `AI_REFERENCE_SIGNING_KEY` (Ed25519, servis anahtarından farklı); ai `AI_SVC_JWT_PUBLIC_KEY_API`, `AI_REFERENCE_PUBLIC_KEY`, `AI_REFERENCE_TRANSPORT=file`, `AI_REFERENCE_DIR`. worker paketi her gece 02:35'te yazar; `ai` geçerli paket olmadan hazır olmaz. Şimdilik yalnız maskeleme ucu çalışır; LLM bağlantısı AI-01'de.
 - Performans (PERF): `pnpm --filter @travel/api perf` yük testini test veritabanında koşar (Radar, tesis sayfası, grup planı sayfası, davet önizleme, oy yazma) ve NFR-01 bütçeleriyle karşılaştırır; `--profile stress` iki kat yük uygular. Dışarıya istek atmaz. Son ölçüm: docs/40-architecture.md §13.5.
 - Hesap silme (ACC-05): kullanıcı son 10 dakikada giriş yaptıysa hesabını silebilir; bütün oturumlar hemen biter ve hesap sahibine e-posta gider. 14 gün içinde giriş yapıp geri alabilir; bu sürede yalnız profil, geri alma ve çıkış açıktır. Sonra hesap kalıcı silinir: planlarda "Silinmiş üye" kalır (harcamalar korunur), organizatörlük ortak organizatöre ya da en eski kayıtlı üyeye geçer; kimse yoksa plan 30 gün sonra silinir ve misafirlere bildirilir.
 - Mobil push (NOT-03, sunucu tarafı): cihaz kaydı ve silme; oylama, karar, tesis, transfer, teyit isteği ve hava uyarısı kayıtlı üyenin cihazlarına bir kez; metinde kişisel veri yok; push sağlayıcısı seçilene kadar kapalı.
@@ -137,6 +140,7 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 | Dizin | İçerik |
 | --- | --- |
 | `apps/api` | NestJS `api` süreci (`/v1`) ve `worker` süreci (`src/worker.ts`: outbox rölesi, BullMQ işçileri); modüller `src/modules/*`, ortak katman `src/platform` |
+| `apps/ai` | Python/FastAPI `ai` servisi (veritabanısız): servis JWT doğrulaması, imzalı referans paketi, maskeleme; LLM uçları AI-01'den itibaren |
 | `apps/web` | Next.js kullanıcı web'i (yalnız sunum; yetki kararı api'de) |
 | `packages/db` | SQL migration çalıştırıcısı, migration'lar, yetki betiği |
 | `packages/contract` | OpenAPI'den üretilen sözleşme: tipler, operasyon tablosu (hız sınıfı, idempotency, kimlik türü) ve istek gövdesi şemaları |

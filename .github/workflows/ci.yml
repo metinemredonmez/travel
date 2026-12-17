@@ -46,7 +46,19 @@ jobs:
       - name: Modül sınırları
         run: pnpm boundaries
 
-      # Aşama 5 + 7: birim testleri ve rota ↔ spec sözleşme testi
+      # ai servisi (Python, 42 §2): uv sürümü ve eylem SHA'sı sabit; bağımlılıklar yalnız uv.lock'tan (--frozen).
+      # Önbellek kapalı (önbellek zehirlenmesi yüzeyi yok); runner'ın Python 3.12'si kullanılır, Python indirilmez.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.9.18
+          enable-cache: false
+      - name: ai servisi bağımlılıkları
+        working-directory: apps/ai
+        env:
+          UV_PYTHON_DOWNLOADS: never
+        run: uv sync --frozen --python 3.12
+
+      # Aşama 5 + 7: birim testleri (ai servisi pytest dahil) ve rota ↔ spec sözleşme testi
       - name: Birim ve sözleşme testleri
         run: pnpm test
 

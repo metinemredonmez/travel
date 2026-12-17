@@ -1,0 +1,9 @@
+{
+  "name": "@travel/ai",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "test": "uv run --frozen pytest",
+    "dev": "uv run --frozen python -m travel_ai"
+  }
+}

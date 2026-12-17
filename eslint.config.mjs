@@ -14,6 +14,7 @@ export default tseslint.config(
       '**/*.cjs',
       '**/next-env.d.ts',
       'tools/api-docs/public/**',
+      '**/.venv/**',
     ],
   },
   js.configs.recommended,

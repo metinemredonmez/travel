@@ -77,6 +77,9 @@ export const QUEUES = {
   // Günlük analitik saklaması (PLT-01; 41 §15): 13 aydan eski olay satırı ve 25 aydan eski günlük sayaç, 1.000'lik
   // gruplarla ve çalışma başına en çok 50 grup silinir; kalanı ertesi güne kalır. Silme idempotenttir.
   'analytics-retention': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // İmzalı AI referans paketi (AI-S; 42 §2): gece etiket sözlüğü, ilçe ve bölge listesi, maskeleme sözlükleri. İçerik
+  // değişmediyse dosya yeniden yazılmaz (sürüm içerikten). Yazma atomik (geçici dosya + yeniden adlandırma).
+  'ai-reference': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -103,6 +106,7 @@ export interface JobData {
   'trip-purge': Record<string, never>;
   'iys-sync': Record<string, never>;
   'analytics-retention': Record<string, never>;
+  'ai-reference': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -328,6 +332,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'trip-purge', queue: 'trip-purge', pattern: '50 3 * * *' },
   { id: 'iys-sync', queue: 'iys-sync', pattern: '*/15 * * * *' },
   { id: 'analytics-retention', queue: 'analytics-retention', pattern: '55 3 * * *' },
+  { id: 'ai-reference', queue: 'ai-reference', pattern: '35 2 * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

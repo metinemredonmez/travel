@@ -12,3 +12,7 @@ coverage/
 packages/contract/src/generated/
 # Yerel e-posta dosyaları ve geçici çıktılar.
 .local/
+# ai servisi (Python): sanal ortam ve önbellekler; bağımlılıklar apps/ai/uv.lock'tan kurulur.
+.venv/
+__pycache__/
+.pytest_cache/

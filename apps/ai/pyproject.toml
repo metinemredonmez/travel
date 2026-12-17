@@ -1,0 +1,27 @@
+# ai servisi (ADR-002; 42-ai-architecture §2): iç ağda, durumsuz, veritabanısız. Kimlik: api/worker'ın kısa ömürlü
+# servis JWT'si (aud=ai). Maskeleme LLM'den önce ve zorunlu. Referans verisi worker'ın Ed25519 ile imzaladığı paketten.
+[project]
+name = "travel-ai"
+version = "0.0.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "pydantic>=2.9",
+  "pyjwt[crypto]>=2.9",
+  "cryptography>=44",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.uv]
+# Kurulabilir paket değil: kod `travel_ai/` altında, süreç `python -m travel_ai` ile başlar (build aracı indirilmez).
+package = false
+# OPS-04: pnpm'deki 3 günlük bekletmenin karşılığı. Bağımlılık güncellenirken bu tarih bilerek ileri alınır.
+exclude-newer = "2026-12-14T00:00:00Z"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q -p no:cacheprovider"

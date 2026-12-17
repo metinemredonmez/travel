@@ -133,6 +133,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON weather.forecast_cache TO app_worker;
 GRANT SELECT ON catalog.v_published_place_cell TO app_api, app_worker;
 -- Sürüş süresi ön hesabı (GEO-02): yayındaki tesisin yalnız kimliği, kategorisi ve noktası; api'ye açık değil.
 GRANT SELECT ON catalog.v_published_place_point TO app_worker;
+-- AI referans paketi (AI-S; 42 §2; DAT-04): etiket sözlüğü ve yayındaki bölgelerin yalnız pakete giren sütunları.
+-- Koordinat, sınır poligonu ve ham katalog tablosu yok; ilçe adları zaten okunan geo.v_district'ten. ai servisinin
+-- veritabanı bağlantısı yoktur.
+GRANT SELECT (code, tag_group, label_tr, vocabulary_version) ON catalog.v_published_tag TO app_worker;
+GRANT SELECT (id, slug, name) ON catalog.v_published_region TO app_worker;
 
 -- Ürün bayrakları (ADM-09; 41 §16 matrisi): api yalnız okur, yazma admin dilimindedir.
 GRANT SELECT ON platform.feature_flag TO app_api;

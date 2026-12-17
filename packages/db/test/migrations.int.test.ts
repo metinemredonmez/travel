@@ -830,6 +830,14 @@ const APP_WORKER_PRIVILEGES = [
   // Sürüş süresi ön hesabı (GEO-02): tesisin yalnız noktası, İstanbul ilçe merkezleri; saklama ve konum
   // değişikliğinde silme. Veri sürümü yalnız okunur.
   'catalog.v_published_place_point:SELECT',
+  // AI referans paketi (AI-S): etiket sözlüğü ve yayındaki bölgelerin yalnız pakete giren sütunları.
+  'catalog.v_published_region(id):SELECT',
+  'catalog.v_published_region(name):SELECT',
+  'catalog.v_published_region(slug):SELECT',
+  'catalog.v_published_tag(code):SELECT',
+  'catalog.v_published_tag(label_tr):SELECT',
+  'catalog.v_published_tag(tag_group):SELECT',
+  'catalog.v_published_tag(vocabulary_version):SELECT',
   'geo.grid_cell:DELETE',
   'geo.grid_cell:INSERT',
   'geo.grid_cell:SELECT',

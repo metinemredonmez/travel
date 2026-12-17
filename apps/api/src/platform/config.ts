@@ -1,5 +1,6 @@
 // Ortam yapılandırması: eksik ya da geçersiz değer başlangıçta süreci durdurur (EXC-01, fail-closed).
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
+import { isAbsolute } from 'node:path';
 export type AppProfile = 'local' | 'ci' | 'staging' | 'prod';
 
 export interface ApiConfig {
@@ -42,7 +43,22 @@ export interface ApiConfig {
   oidc: OidcConfig;
   /** Mobil oturum (SES-M). İmza anahtarı verilmezse mobil giriş kapalıdır (422) ve Bearer kimlik sayılmaz. */
   mobile: MobileAuthConfig | null;
+  /** İç AI servisi (AI-S; 42 §2, 40 §8.8). Verilmezse AI servisi yok sayılır: asistan uçları 503 `unavailable`. */
+  aiService: AiServiceConfig | null;
 }
+
+/**
+ * api → ai çağrısı (AI-S; 40 §8.8; TOK-01, TOK-02, NET-01). Her istekte kısa ömürlü servis JWT'si (`typ=svc+jwt`,
+ * EdDSA/Ed25519, `iss=api`, `aud=ai`) bu anahtarla imzalanır; anahtar başka hiçbir amaçta kullanılmaz.
+ * local/ci'de adres yalnız yerel, diğer profillerde yalnız https (iç CA; 40 §8.8).
+ */
+export interface AiServiceConfig {
+  baseUrl: string;
+  signingKey: KeyObject;
+}
+
+/** İmzalı AI referans paketi (AI-S; 42 §2). Nesne deposu seçilene kadar yalnız local/ci'de dizine yazılır. */
+export type AiReferenceConfig = { transport: 'none' } | { transport: 'file'; dir: string; signingKey: KeyObject };
 
 /**
  * Mobil erişim JWT'si (43-api §3; 40 §14.3; TOK-01, TOK-02, KEY-03). Yalnız ES256 (P-256). İmza tek güncel anahtarla;
@@ -167,6 +183,7 @@ export interface WorkerConfig {
   retryBaseMs?: number;
   weather: WeatherConfig;
   routing: RoutingConfig;
+  aiReference: AiReferenceConfig;
 }
 
 function origin(value: string, key: string, profile: string): string {
@@ -368,6 +385,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),
     weather: weather(env, profile),
     routing: routing(env, profile),
+    aiReference: aiReference(env, profile),
   };
 }
 
@@ -405,7 +423,50 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     routing: routing(env, profile),
     oidc: oidc(env, profile),
     mobile: mobile(env, profile),
+    aiService: aiService(env, profile),
   };
+}
+
+function ed25519Key(raw: string, key: string, kind: 'private' | 'public'): KeyObject {
+  let k: KeyObject;
+  try {
+    const pem = raw.replace(/\\n/g, '\n');
+    k = kind === 'private' ? createPrivateKey(pem) : createPublicKey(pem);
+  } catch {
+    throw new Error(`Geçersiz ${key}`);
+  }
+  if (k.asymmetricKeyType !== 'ed25519') throw new Error(`${key} Ed25519 anahtarı olmalı`);
+  return k;
+}
+
+// AI-S: servis JWT'si ve referans paketi ayrı anahtarlarla imzalanır (TOK-02, KEY-01). Aynı değer verilirse başlamaz.
+function aiService(env: NodeJS.ProcessEnv, profile: AppProfile): AiServiceConfig | null {
+  const url = env.AI_SERVICE_URL ?? '';
+  const key = env.AI_SVC_JWT_PRIVATE_KEY ?? '';
+  if (url === '' && key === '') return null;
+  if (url === '' || key === '') throw new Error('AI_SERVICE_URL ve AI_SVC_JWT_PRIVATE_KEY birlikte verilmeli');
+  const baseUrl = origin(url, 'AI_SERVICE_URL', profile);
+  const host = new URL(baseUrl);
+  if ((profile === 'local' || profile === 'ci') && !LOOPBACK.has(host.hostname)) {
+    throw new Error('AI_SERVICE_URL local/ci profilinde yalnız yerel adres olabilir');
+  }
+  if ((profile === 'staging' || profile === 'prod') && host.protocol !== 'https:') {
+    throw new Error('AI_SERVICE_URL https olmalı (NET-01)');
+  }
+  distinctFrom(key, 'AI_SVC_JWT_PRIVATE_KEY', env, ['AI_REFERENCE_SIGNING_KEY', 'MOBILE_JWT_PRIVATE_KEY', 'OIDC_APPLE_PRIVATE_KEY']);
+  return { baseUrl, signingKey: ed25519Key(key, 'AI_SVC_JWT_PRIVATE_KEY', 'private') };
+}
+
+function aiReference(env: NodeJS.ProcessEnv, profile: AppProfile): AiReferenceConfig {
+  const transport = env.AI_REFERENCE_TRANSPORT ?? 'none';
+  // Nesne deposu (ai-reference bucket'ı; 40 §9.3) seçilene kadar paket yalnız local/ci'de bir dizine yazılır.
+  if (transport === 'none' || transport === '') return { transport: 'none' };
+  if (transport !== 'file') throw new Error(`Desteklenmeyen AI_REFERENCE_TRANSPORT: ${transport}`);
+  if (profile !== 'local' && profile !== 'ci') throw new Error('AI_REFERENCE_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
+  const dir = required(env, 'AI_REFERENCE_DIR');
+  if (!isAbsolute(dir)) throw new Error('AI_REFERENCE_DIR mutlak bir yol olmalı');
+  const raw = distinctFrom(required(env, 'AI_REFERENCE_SIGNING_KEY'), 'AI_REFERENCE_SIGNING_KEY', env, ['AI_SVC_JWT_PRIVATE_KEY']);
+  return { transport, dir, signingKey: ed25519Key(raw, 'AI_REFERENCE_SIGNING_KEY', 'private') };
 }
 
 function ecKey(raw: string, key: string, kind: 'private' | 'public'): KeyObject {
