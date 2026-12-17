@@ -240,10 +240,10 @@ test('olaydan bildirime (PRD §11): katılım organizatöre, oylama ve karar üy
   await deliver(tripId);
   assert.equal((await listed(p.org, '?limit=100')).length, before);
 
-  // Plandan çıkarılan üye sonraki olaylarda alıcı olmaz.
+  // BUS-05: olay üretildikten sonra, teslimden önce plandan çıkarılan üye alıcı olmaz (alıcılar teslimde yeniden okunur).
+  assert.equal((await call('PATCH', `/v1/trips/${tripId}/expenses/${e.body.id}`, p.deniz, { description: 'Market (güncel)', version: 1 })).status, 200);
   const [gv] = await asOwner<{ version: number }>('SELECT version FROM trips.trip_member WHERE id = $1', [p.guestId]);
   assert.equal((await call('DELETE', `/v1/trips/${tripId}/members/${p.guestId}?version=${gv?.version ?? 0}`, p.org)).status, 204);
-  assert.equal((await call('PATCH', `/v1/trips/${tripId}/expenses/${e.body.id}`, p.deniz, { description: 'Market (güncel)', version: 1 })).status, 200);
   await deliver(tripId);
   assert.deepEqual((await listed(p.org)).filter((x) => x.type === 'expense_updated').length, 1);
   const [guestUpdates] = await asOwner<{ n: string }>(

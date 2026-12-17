@@ -24,7 +24,7 @@ const random = (): string => randomBytes(32).toString('base64url');
 function prodEnv(profile: 'prod' | 'staging' = 'prod'): Record<string, string> {
   const env: Record<string, string> = {
     APP_PROFILE: profile,
-    DATABASE_URL_API: 'postgres://app_api@db.internal/travel',
+    DATABASE_URL_API: 'postgres://app_api@db.internal/travel?sslmode=verify-full',
     VALKEY_URL: 'rediss://valkey.internal:6380',
     WEB_ORIGINS: 'https://ornek.app',
     APP_PUBLIC_ORIGIN: 'https://ornek.app',
@@ -70,6 +70,27 @@ test('her sır: eksik, kısa ya da depodaki örnek değerle prod başlamaz; mesa
         assert.match(err.message, new RegExp(`örnek sır üretimde kullanılamaz: ${key}$`));
         assert.ok(!err.message.includes(value), `${key}: mesaj değeri taşıyor`);
       }
+    }
+  }
+});
+
+test('KEY-01, NET-01: staging ve prod TLS\'siz ya da doğrulamasız veritabanı ve Valkey bağlantısıyla başlamaz; mesaj adresi taşımaz', () => {
+  // Worker aynı denetimi (requireTransportTls) kullanır; e-posta sağlayıcısı seçilene kadar staging/prod'da zaten açılmaz.
+  for (const profile of ['prod', 'staging'] as const) {
+    const env = prodEnv(profile);
+    // Adresteki parola mesaja sızmamalı; değer çalışma anında kurulur (depoda parolalı adres yazılmaz).
+    const pw = ['gizli', 'parola', '123'].join('-');
+    const db = (query: string): string => `postgres://app_api:${pw}@db.internal/travel${query}`;
+    const badDb = ['', '?sslmode=require', '?sslmode=disable', '?sslmode=prefer', '?sslmode=verify-full&sslmode=disable', '?sslmode=verify-ca'].map(db);
+    for (const url of badDb) {
+      const err = rejection({ ...env, DATABASE_URL_API: url });
+      assert.match(err.message, /DATABASE_URL_API .*sslmode=verify-full/, `${profile} ${url.split('?')[1] ?? 'yok'}`);
+      assert.ok(!err.message.includes(pw), 'mesaj adresi taşımaz');
+    }
+    for (const url of [`redis://:${pw}@valkey.internal:6379`, 'valkey://valkey.internal:6379']) {
+      const err = rejection({ ...env, VALKEY_URL: url });
+      assert.match(err.message, /VALKEY_URL .*rediss:\/\//);
+      assert.ok(!err.message.includes(pw));
     }
   }
 });

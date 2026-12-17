@@ -1819,6 +1819,8 @@ Stres profili (açık döngülerde hız iki katı; soğuk Radar'da 2 eşzamanlı
 
 **Özet:** 64 Doğrulanacak, 4 Uygulanmaz (TOK-04, PWD-01, PWD-03, PWD-04).
 
+**Güncel durum (17.12.2026, SEC-2):** Bu tablo tasarım eşlemesidir; durum sütunu tasarım günündeki halidir. Test kanıtlı güncel durum [56-guvenlik-kanit.md](56-guvenlik-kanit.md)'de: Geçti 33, Kaldı 1 (AUT-02), Engellendi 29, Uygulanmaz 5 (EXT-04 eklendi: gelen webhook yok).
+
 #### 14.2 Güvenlik başlıkları
 
 | Başlık | `web` (kullanıcı) | `/v1` API yanıtları | `admin.<iç-alan>` |

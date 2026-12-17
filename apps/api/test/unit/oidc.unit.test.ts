@@ -15,6 +15,7 @@ import {
   verifyIdToken,
 } from '../../src/modules/identity/oidc-protocol.js';
 import { loadConfig, OIDC_PROVIDERS, type OidcProviderConfig } from '../../src/platform/config.js';
+import { productionUrls } from '../support/env.js';
 import { appleTestKey, OidcStub } from '../support/oidc-stub.js';
 
 const apple = appleTestKey();
@@ -60,7 +61,7 @@ const base = {
   ROUTING_PROVIDER: 'disabled',
 };
 const ci = { ...base, APP_PROFILE: 'ci', WEB_ORIGINS: 'http://127.0.0.1:3000', APP_PUBLIC_ORIGIN: 'http://127.0.0.1:3000' };
-const prod = { ...base, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
+const prod = { ...base, ...productionUrls(), APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
 const googleEnv = { OIDC_GOOGLE_CLIENT_ID: 'google-client.apps', OIDC_GOOGLE_CLIENT_SECRET: 'g'.repeat(24) };
 const appleEnv = { OIDC_APPLE_CLIENT_ID: 'app.travel.web', OIDC_APPLE_TEAM_ID: 'TEAM123456', OIDC_APPLE_KEY_ID: 'KEY1234567', OIDC_APPLE_PRIVATE_KEY: apple.pem };
 

@@ -61,8 +61,8 @@ test('yapılandırma eksikse başlangıç reddedilir (fail-closed)', () => {
 test('üretim profili: http origin ve yerel örnek sır reddedilir', () => {
   const prod = {
     APP_PROFILE: 'prod',
-    DATABASE_URL_API: 'x',
-    VALKEY_URL: 'redis://x',
+    DATABASE_URL_API: 'postgres://app_api@db.internal/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://x',
     RATE_LIMIT_KEY: 'x'.repeat(32),
     CSRF_KEY: 'c'.repeat(32),
     IDENTITY_PEPPER: 'p'.repeat(32),

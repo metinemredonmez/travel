@@ -65,7 +65,7 @@ pnpm docs:api                 # Swagger UI, yalnız yerel: http://127.0.0.1:8088
 pnpm --filter @travel/ai dev  # ai servisi (isteğe bağlı), http://127.0.0.1:8000/readyz
 ```
 
-Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`. Güvenlik matrisi (SEC-1; docs/40 §17.1) entegrasyon testlerinin parçasıdır: `apps/api/test/security-matrix.int.test.ts` her uçta kimlik, CSRF, BOLA / IDOR, BFLA, gövde doğrulaması ve yan etki yokluğunu dener. Güvenlik kapıları (CI'da `security` işi; docs/40 §17.1): `node tools/ci-gates/src/cli.ts <secrets|sast|migrations|licenses|deps|sbom>`. `deps` ağa çıkar (OSV, CISA KEV); diğerleri yerel. İstisnalar `tools/ci-gates/*.json` dosyalarında, gerekçeli ve en çok 180 gün. AI eval kapısı: `(cd apps/ai && uv run --frozen python -m travel_ai.evals --gate)`; ağa çıkmaz, kayıt kipinde koşar (`--report rapor.json` ile ayrıntı, `--write-baseline` ile temel çizgi; docs/42 §12).
+Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`. Güvenlik matrisi (SEC-1; docs/40 §17.1) entegrasyon testlerinin parçasıdır: `apps/api/test/security-matrix.int.test.ts` her uçta kimlik, CSRF, BOLA / IDOR, BFLA, gövde doğrulaması ve yan etki yokluğunu dener. P0 kontrollerinin test kanıtlı durumu: docs/56 (SEC-2) ve red-team biçimindeki `docs/56-p0-sonuclar.yaml`. Güvenlik kapıları (CI'da `security` işi; docs/40 §17.1): `node tools/ci-gates/src/cli.ts <secrets|sast|migrations|licenses|deps|sbom>`. `deps` ağa çıkar (OSV, CISA KEV); diğerleri yerel. İstisnalar `tools/ci-gates/*.json` dosyalarında, gerekçeli ve en çok 180 gün. AI eval kapısı: `(cd apps/ai && uv run --frozen python -m travel_ai.evals --gate)`; ağa çıkmaz, kayıt kipinde koşar (`--report rapor.json` ile ayrıntı, `--write-baseline` ile temel çizgi; docs/42 §12).
 
 **Gözlem (P-08):**
 
@@ -95,6 +95,7 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
   - worker: `DATABASE_URL_WORKER`, `APP_PUBLIC_ORIGIN`, `MAIL_*`;
   - ikisi de: `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION`, `EMAIL_ADDRESS_HMAC_KEY`.
 - Staging/prod'da e-posta sağlayıcısı seçilene kadar worker başlamaz.
+- Staging/prod'da api ve worker yalnız TLS'li bağlantıyla başlar (KEY-01, NET-01; 17.12.2026): `DATABASE_URL_API` ve `DATABASE_URL_WORKER` tam bir kez `sslmode=verify-full` içerir (iç CA için `sslrootcert`), `VALKEY_URL` `rediss://` ile başlar. local ve ci döngü adresinde TLS'siz çalışır.
 - Mevcut bir yerel kurulumda yeni `app_worker` rolü için bir kez `pnpm db:roles` çalıştırılır.
 
 **Katalog okuma uçlarını yerelde denemek** (`pnpm db:seed` sonrası):

@@ -1,0 +1,468 @@
+# P0 sonuç dosyası (SEC-2, 17.12.2026). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
+# Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
+run:
+  build: "travel main, bu dosyayı ekleyen SEC-2 commit'i"
+  environment: ci
+  date: 2026-12-17
+  policy_version: "1.0"
+
+results:
+  ARC-01:
+    status: blocked
+    test: "apps/api/test/unit/egress-inventory.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/egress-inventory.unit.test.ts › ağ çağrısı envanteri (dosya ve adet)"
+    note: "Bekleyen: P-03 barındırma. Kod düzeyinde ağ çağrısı envanteri testli. Kabul testi (dağıtım sonrası envanter ile çalışan imaj listesi farkı) barındırmayı bekliyor."
+  ARC-02:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › BOLA, çapraz plan IDOR, BFLA"
+      - "apps/api/test/security-matrix.int.test.ts › INP-01 bozuk gövdeler (bilinmeyen alan 422)"
+      - "apps/api/test/identity.int.test.ts › gövde spec şemasıyla doğrulanır"
+      - "apps/api/test/trips.int.test.ts › okuma: yalnız üyeler"
+    note: "Aktör, üyelik ve rol oturumdan türetilir; gövdedeki rol ya da üye alanı kapalı şemada 422."
+  ARC-04:
+    status: blocked
+    test: "packages/db/test/migrations.int.test.ts"
+    evidence:
+      - "packages/db/test/migrations.int.test.ts › katalog rol sınırı; app_api temel tabloyu okuyamaz"
+      - "packages/db/test/backup.int.test.ts › yetki özeti"
+      - "apps/ai/tests/test_service_auth.py"
+      - "apps/api/test/ai-service.int.test.ts"
+      - "apps/api/test/unit/egress-inventory.unit.test.ts › ai ve routing veritabanına bağlanmaz"
+    note: "Bekleyen: P-03 barındırma. Veritabanı rolleri ve servis JWT testli. Redis ACL kullanıcısı, kova politikası ve VM kabuk erişimi barındırmayla."
+  ARC-05:
+    status: blocked
+    test: "apps/api/test/weather-breaker.int.test.ts"
+    evidence:
+      - "apps/api/test/weather-breaker.int.test.ts"
+      - "apps/api/test/routing.int.test.ts › Valhalla yokken yaklaşık süre"
+      - "apps/api/test/assistant.int.test.ts › AI servisi yok: 503 unavailable"
+      - "apps/api/test/rate-limit.int.test.ts › sayaç deposu yoksa"
+      - "apps/api/test/worker.int.test.ts › röle: kuyruk yoksa olay kaybolmaz"
+    note: "Bekleyen: P-03 barındırma. Uygulama düzeyinde arıza davranışı testli. Alarm, kurtarma süresi, Postgres ve KMS arıza tatbikatı barındırmayla."
+  INP-01:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › INP-01: bilinmeyen alan, tür değişimi, eksik zorunlu alan her gövdeli uçta 422"
+      - "apps/api/test/identity.int.test.ts › bilinmeyen alan 422, JSON dışı 415"
+      - "apps/api/test/radar.int.test.ts › girdi doğrulaması 422"
+      - "apps/api/test/catalog.int.test.ts › liste sorgusu doğrulaması"
+      - "apps/api/test/contract/routes.unit.test.ts › spec operasyonları = uygulanan + bekleyen"
+    note: "Spec tabanlı bozulma (fuzz) SEC-1 matrisinde."
+  INP-02:
+    status: pass
+    test: "CI security işi (tools/ci-gates)"
+    evidence:
+      - "CI security işi (tools/ci-gates) › sast (ham SQL birleştirme, kabuk, kod çalıştırma)"
+      - "apps/api/test/catalog.int.test.ts › sort kapalı liste, 422"
+      - "apps/api/test/expenses.int.test.ts › bilinmeyen sort 422"
+    note: "semgrep motoru araç onayını bekliyor; eşdeğer kurallar CI SAST kapısında."
+  INP-03:
+    status: pass
+    test: "apps/api/test/unit/calendar.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/calendar.unit.test.ts › metin kaçışı; özellik enjeksiyonu yok (INP-03)"
+      - "apps/api/test/unit/ledger-csv.unit.test.ts › formülle başlayan metin etkisiz"
+      - "apps/api/test/unit/og.unit.test.ts › metin olarak çizim"
+      - "apps/api/test/unit/worker.unit.test.ts › giriş kodu şablonu"
+  INP-04:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › INP-04: 64 KiB üstü 413; 5000 düzey iç içe gövde ve bozuk JSON 4xx, yığın izi yok"
+      - "CI security işi (tools/ci-gates) › sast (pickle, yaml.load)"
+    note: "XML ayrıştırıcı yok. Gövde sınırı src/bootstrap.ts."
+  BUS-01:
+    status: blocked
+    test: "apps/api/test/trips.int.test.ts"
+    evidence:
+      - "apps/api/test/trips.int.test.ts › durum geçişi: kural tablosu, eşzamanlı istekte tek kazanan"
+      - "apps/api/test/unit/trip-policy.unit.test.ts › her rol × kaynak × hedef"
+      - "packages/db/test/migrations.int.test.ts › dört göz kısıtı"
+    note: "Bekleyen: admin dilimi. Plan durum makinesi testli. Kabul testi aynı kişinin onayını (dört göz) API ucunda ister; onay uçları admin diliminde."
+  BUS-02:
+    status: pass
+    test: "apps/api/test/trips.int.test.ts"
+    evidence:
+      - "apps/api/test/trips.int.test.ts › eşzamanlı istekte tek kazanan"
+      - "apps/api/test/decisions.int.test.ts › eşzamanlı kilitte tek kazanan"
+      - "apps/api/test/checklist.int.test.ts › eşzamanlı üstlenmede 409"
+      - "apps/api/test/idempotency.int.test.ts › ilk istek sürerken ikinci istek 409"
+      - "apps/api/test/transfers.int.test.ts"
+  BUS-04:
+    status: blocked
+    test: "apps/api/test/member-merge.int.test.ts"
+    evidence:
+      - "apps/api/test/member-merge.int.test.ts"
+      - "apps/api/test/expenses.int.test.ts › başka planın üyesi bölüşümde reddedilir (AZ-04)"
+    note: "Bekleyen: admin dilimi. Kabul testi admin toplu kaldırma ucunda."
+  BUS-05:
+    status: pass
+    test: "apps/api/test/notifications.int.test.ts"
+    evidence:
+      - "apps/api/test/notifications.int.test.ts › olay üretildikten sonra, teslimden önce çıkarılan üye alıcı olmaz; tekrar teslim ikinci bildirim üretmez"
+      - "apps/api/test/worker.int.test.ts › e-posta bir kez gider"
+    note: "Teslimden önce çıkarma durumu SEC-2 ile eklendi."
+  WEB-01:
+    status: blocked
+    test: "apps/api/test/trips.int.test.ts"
+    evidence:
+      - "apps/api/test/trips.int.test.ts › girdi: düz metin kuralları"
+      - "CI security işi (tools/ci-gates) › sast (innerHTML)"
+      - "apps/api/test/unit/og.unit.test.ts"
+    note: "Bekleyen: web dilimi. API düz metin saklar ve döner. Render testleri ve CSP raporları web diliminde."
+  WEB-03:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › 57 uç × 5 CSRF biçimi 403, her ret için olay, yan etki yok"
+      - "apps/api/test/security-matrix.int.test.ts › kimlik uçları yabancı Origin 403"
+      - "apps/api/test/identity.int.test.ts › Origin, Fetch Metadata"
+      - "apps/api/test/trip-join.int.test.ts › misafir CSRF"
+  API-01:
+    status: blocked
+    test: "apps/api/test/contract/routes.unit.test.ts"
+    evidence:
+      - "apps/api/test/contract/routes.unit.test.ts › rota ↔ spec tam eşitlik; admin ya da belge rotası yüklenmez; her ucun hız sınıfı var"
+    note: "Bekleyen: P-03 barındırma. CI kapsama raporu var. Prod duman testi barındırmayla."
+  API-02:
+    status: pass
+    test: "apps/api/test/payouts.int.test.ts"
+    evidence:
+      - "apps/api/test/payouts.int.test.ts › IBAN yalnız borçluya"
+      - "apps/api/test/polls.int.test.ts › anonim oylama: eşleşme hiçbir yanıtta yok"
+      - "apps/api/test/plan-shares.int.test.ts"
+      - "Entegrasyon testlerinde yanıtlar spec şemasıyla doğrulanır (support/openapi.ts)"
+  API-04:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › CSRF matrisi (narrate dahil)"
+      - "apps/api/test/assistant-narrate.int.test.ts › başkasının planı 404"
+      - "apps/api/test/unit/narration.unit.test.ts › oturum biterse session_revoked"
+    note: "WebSocket yok; tek akış ucu SSE narrate."
+  FIL-01:
+    status: blocked
+    note: "Bekleyen: admin dilimi. Dosya yükleme yalnız admin panelinde; henüz yok."
+  FIL-02:
+    status: blocked
+    test: "apps/api/test/unit/og.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/og.unit.test.ts › çizim alt süreci (FIL-02): ağ, dosya yazma, alt süreç kapalı"
+    note: "Bekleyen: admin dilimi. OG çizim alt süreci testli. Sıkıştırma bombası testi görsel yüklemeyle (admin)."
+  FIL-04:
+    status: pass
+    test: "apps/api/test/exports.int.test.ts"
+    evidence:
+      - "apps/api/test/exports.int.test.ts › geçerlilik 15 dakika; isteyen organizatörlükten düşerse dosya yok"
+      - "apps/api/test/data-export.int.test.ts › tek seferlik indirme; oturum kapanınca bağlantı geçersiz"
+    note: "Kanıt görüntüsü bağlantıları admin diliminde yeniden denenir."
+  AUT-01:
+    status: blocked
+    note: "Bekleyen: admin dilimi. Admin girişi (IdP OIDC + MFA) admin diliminde."
+  AUT-02:
+    status: fail
+    test: "apps/api/test/identity.int.test.ts"
+    evidence:
+      - "apps/api/test/identity.int.test.ts › 5 yanlış denemede kod yanar; e-posta başına saatte 5 kod, 6. istek 429 captcha-required"
+    note: "Bekleyen: CAPTCHA sağlayıcısı. BULGU: saldırgan kurbanın adresi için saatte 5 giriş kodu ister; kodlar kurbana gider ama girişim kimliği saldırganda kaldığından kurban onları kullanamaz. E-posta kotası dolar; CAPTCHA sağlayıcısı olmadığı için kurbanın kendi isteği bir saate kadar 429 captcha-required alır. Başkasını kilitleme engellenmiyor."
+  AUT-03:
+    status: pass
+    test: "apps/api/test/trip-invites.int.test.ts"
+    evidence:
+      - "apps/api/test/trip-invites.int.test.ts › tek seferlik token, yalnız hash; tek tip 404"
+      - "apps/api/test/oidc.int.test.ts › girişim tek kullanımlık"
+      - "apps/api/test/member-merge.int.test.ts"
+      - "apps/api/test/data-export.int.test.ts › tek seferlik indirme"
+  AUT-04:
+    status: blocked
+    note: "Bekleyen: admin dilimi. MFA ve kurtarma IdP'de; admin diliminde."
+  AUT-05:
+    status: blocked
+    test: "apps/api/test/trip-join.int.test.ts"
+    evidence:
+      - "apps/api/test/trip-join.int.test.ts › aşımda captcha-required, sayaç tüketilmez"
+    note: "Bekleyen: CAPTCHA sağlayıcısı. Sağlayıcı seçilmedi; captchaToken sınırı aşmaz."
+  SES-01:
+    status: blocked
+    test: "apps/api/test/identity.int.test.ts"
+    evidence:
+      - "apps/api/test/identity.int.test.ts › __Host- çerezleri"
+      - "apps/api/test/security-matrix.int.test.ts › çerez ve Bearer birlikte 400"
+      - "apps/api/test/mobile-sessions.int.test.ts › mobil Bearer, çerez yok"
+    note: "Bekleyen: web dilimi. Taşıma sözleşmesi testli. Tarayıcı testi web diliminde."
+  SES-02:
+    status: pass
+    test: "apps/api/test/identity.int.test.ts"
+    evidence:
+      - "apps/api/test/identity.int.test.ts › girişte oturum yenilenir"
+      - "apps/api/test/guest-upgrade.int.test.ts › oturum yenilenir"
+      - "apps/api/test/mobile-sessions.int.test.ts › yeni giriş önceki aileyi kapatır"
+  SES-04:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › çıkış yapılan oturum 18 okuma ucunda 401"
+      - "apps/api/test/mobile-sessions.int.test.ts › çıkış ve iptal"
+      - "apps/api/test/trip-members.int.test.ts › misafir oturumu anında kapanır"
+      - "apps/api/test/unit/narration.unit.test.ts › session_revoked"
+  SES-05:
+    status: blocked
+    test: "apps/api/test/mobile-sessions.int.test.ts"
+    evidence:
+      - "apps/api/test/mobile-sessions.int.test.ts › yenileme: tekrar kullanımda aile kapanır, olay yazılır"
+      - "packages/db/test/migrations.int.test.ts › mobil oturum"
+    note: "Bekleyen: P-03 barındırma. Tekrar kullanım testi geçti. Alarm yönlendirmesi barındırmayla."
+  AZ-01:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › BOLA 49 uç, BFLA 13 uç"
+      - "apps/api/test/trips.int.test.ts"
+      - "apps/api/test/unit/trip-policy.unit.test.ts"
+  AZ-02:
+    status: pass
+    test: "packages/db/test/migrations.int.test.ts"
+    evidence:
+      - "packages/db/test/migrations.int.test.ts › app_api yalnız yayın görünümünü okur; RLS: bağlamsız sorgu boş"
+      - "packages/db/test/backup.int.test.ts › yetki özeti"
+  AZ-03:
+    status: pass
+    test: "apps/api/test/payouts.int.test.ts"
+    evidence:
+      - "apps/api/test/payouts.int.test.ts"
+      - "apps/api/test/polls.int.test.ts › anonim oylama"
+      - "apps/api/test/exports.int.test.ts › üretim ve indirme ayrı yetki"
+      - "apps/api/test/rate-limit.int.test.ts › anahtarda ham IP yok"
+  AZ-04:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › çapraz plan IDOR 15 uç; başka kullanıcının noktası ve cihazı 404"
+      - "apps/api/test/trip-invites.int.test.ts › tek tip 404"
+      - "apps/api/test/notifications.int.test.ts › kutu"
+  AZ-05:
+    status: blocked
+    test: "apps/api/test/trip-members.int.test.ts"
+    evidence:
+      - "apps/api/test/trip-members.int.test.ts"
+    note: "Bekleyen: admin dilimi. Plan rolleri testli; platform admin rol yaşam döngüsü admin diliminde."
+  TOK-01:
+    status: pass
+    test: "apps/api/test/unit/mobile-tokens.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/mobile-tokens.unit.test.ts › TOK-01 negatif matris"
+      - "apps/api/test/unit/oidc.unit.test.ts › ID token doğrulaması"
+      - "apps/api/test/oidc.int.test.ts › TOK-01 uçtan uca"
+      - "apps/ai/tests/test_service_auth.py"
+  TOK-02:
+    status: pass
+    test: "apps/api/test/ai-service.int.test.ts"
+    evidence:
+      - "apps/api/test/ai-service.int.test.ts › eksik ya da aynı anahtarla ai başlamaz"
+      - "apps/api/test/unit/oidc.unit.test.ts › JWKS önbellek ve yenileme"
+      - "apps/ai/tests/test_service_auth.py"
+  TOK-03:
+    status: blocked
+    test: "apps/api/test/oidc.int.test.ts"
+    evidence:
+      - "apps/api/test/oidc.int.test.ts › state, girişim çerezi, kod tekrarı, eşzamanlı callback"
+      - "apps/api/test/unit/oidc.unit.test.ts › PKCE S256, sabit yönlendirme"
+    note: "Bekleyen: IdP kaydı. Yerel taklit IdP ile testli. Kabul testi gerçek IdP test kaydını (Google, Apple istemcisi) ister."
+  TOK-04:
+    status: not_applicable
+    justification: "Mimaride SAML yok: kullanıcı girişi e-posta kodu ve OIDC, admin SSO OIDC (40 §14.1). IdP SAML gerektirirse yeniden açılır."
+  TOK-05:
+    status: blocked
+    note: "Bekleyen: admin dilimi. Admin federasyon yaşam döngüsü admin diliminde."
+  KEY-01:
+    status: pass
+    test: "apps/api/test/unit/startup-rejection.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/startup-rejection.unit.test.ts › sekiz sır eksik, kısa, test değeri ya da örnek önekliyken başlamaz"
+      - "apps/api/test/unit/startup-rejection.unit.test.ts › TLS'siz ya da doğrulamasız veritabanı ve Valkey bağlantısıyla başlamaz"
+      - "apps/ai/tests/test_config.py"
+      - "apps/api/test/ai-service.int.test.ts"
+    note: "TLS koşulu SEC-2 ile eklendi."
+  KEY-02:
+    status: blocked
+    test: "CI security işi (tools/ci-gates)"
+    evidence:
+      - "CI security işi (tools/ci-gates) › secrets (ağaç ve itilen aralık)"
+    note: "Bekleyen: P-03 barındırma. Sır yöneticisi ve erişim politikası dökümü barındırmayla."
+  KEY-03:
+    status: blocked
+    test: "apps/api/test/unit/worker.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/worker.unit.test.ts › zarf şifreleme: sürüm değişirse açılmaz"
+      - "apps/api/test/unit/mobile-tokens.unit.test.ts"
+      - "packages/db/test/backup.int.test.ts"
+    note: "Bekleyen: P-03 barındırma. Sürümlü anahtarlar testli. Rotasyon tatbikatı ve KMS barındırmayla."
+  NET-01:
+    status: blocked
+    test: "apps/api/test/unit/startup-rejection.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/startup-rejection.unit.test.ts › TLS'siz bağlantıyla başlamaz"
+    note: "Bekleyen: P-03 barındırma. Kenar TLS taraması ve iç sertifika testi barındırmayla."
+  NET-02:
+    status: blocked
+    note: "Bekleyen: P-03 barındırma. İki yönden erişim testi barındırmayla."
+  NET-03:
+    status: blocked
+    test: "apps/api/test/rate-limit.int.test.ts"
+    evidence:
+      - "apps/api/test/rate-limit.int.test.ts › NET-03: sahte X-Forwarded-For, Forwarded, X-Real-IP kota anahtarını değiştirmez"
+    note: "Bekleyen: P-03 barındırma. Güvenilir vekil yokken testli (SEC-2). Yük dengeleyici ve CDN zinciri kurulunca yeniden denenir."
+  NET-04:
+    status: blocked
+    test: "apps/api/test/unit/egress-inventory.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/egress-inventory.unit.test.ts"
+      - "apps/api/test/security-matrix.int.test.ts › loopback dışına çıkış yok"
+    note: "Bekleyen: P-03 barındırma. Güvenlik grupları, egress allowlist ve metadata erişimi barındırmayla."
+  OPS-01:
+    status: pass
+    test: "apps/api/test/unit/startup-rejection.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/startup-rejection.unit.test.ts"
+      - "apps/api/test/contract/routes.unit.test.ts › belge rotası yüklenmez"
+      - "apps/api/test/observability.int.test.ts › metrikler yalnız iç portta"
+      - "apps/api/test/rate-limit.int.test.ts › RATE_LIMIT_OVERRIDES prod'da durdurur"
+  OPS-02:
+    status: blocked
+    note: "Bekleyen: P-03 barındırma. Host ve yönetim erişimi barındırmayla."
+  OPS-03:
+    status: blocked
+    note: "Bekleyen: P-03 barındırma. Kap yetki ve kaynak sınırı barındırmayla."
+  OPS-04:
+    status: blocked
+    test: "CI security işi (tools/ci-gates)"
+    evidence:
+      - "CI security işi (tools/ci-gates) › deps, licenses, sbom; eylemler SHA ile"
+      - "infra/local/valhalla.sh › verify (OSM sağlaması)"
+    note: "Bekleyen: P-03 barındırma. İmaj imzası ve provenance barındırmayla."
+  DAT-02:
+    status: pass
+    test: "apps/api/test/data-export.int.test.ts"
+    evidence:
+      - "apps/api/test/data-export.int.test.ts › 24 saat, tek seferlik indirme, oturum kapanınca geçersiz"
+      - "apps/api/test/exports.int.test.ts › 15 dakika, yetki kaybında dosya yok"
+    note: "Dışa aktarım dosyası nesne deposuna yazılmaz, indirmede üretilir. Kova kullanılırsa yeniden açılır."
+  DAT-04:
+    status: pass
+    test: "packages/db/test/migrations.int.test.ts"
+    evidence:
+      - "packages/db/test/migrations.int.test.ts › rol sınırları"
+      - "packages/db/test/backup.int.test.ts › yetki özeti"
+      - "CI security işi (tools/ci-gates) › migrations (migration içinde GRANT yok)"
+    note: "Redis ACL barındırmayla (ARC-04)."
+  LOG-01:
+    status: pass
+    test: "apps/api/test/platform.int.test.ts"
+    evidence:
+      - "apps/api/test/platform.int.test.ts › güvenlik olayı maskeli ayrıntıyla"
+      - "apps/api/test/unit/worker.unit.test.ts › olay kaydı kapalı şema"
+      - "apps/api/test/observability.int.test.ts"
+      - "apps/ai/tests/test_tracing.py"
+  LOG-02:
+    status: pass
+    test: "apps/api/test/security-matrix.int.test.ts"
+    evidence:
+      - "apps/api/test/security-matrix.int.test.ts › loglarda token, CSRF değeri ya da e-posta yok"
+      - "apps/api/test/unit/redaction.unit.test.ts"
+      - "apps/api/test/unit/error-log.unit.test.ts"
+      - "apps/api/test/trip-join.int.test.ts › kayıtlarda token yok"
+  EXT-01:
+    status: pass
+    test: "apps/api/test/unit/outbound.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/outbound.unit.test.ts › hedef politikası"
+      - "apps/api/test/outbound.int.test.ts"
+      - "packages/db/test/migrations.int.test.ts › dış bağlantı kısıtları"
+      - "apps/api/test/unit/egress-inventory.unit.test.ts"
+  EXT-02:
+    status: blocked
+    test: "apps/api/test/unit/egress-inventory.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/egress-inventory.unit.test.ts › her fetch redirect: error ve zaman aşımıyla"
+    note: "Bekleyen: P-03 barındırma. Egress vekili ve engel testi barındırmayla."
+  EXT-04:
+    status: not_applicable
+    test: "apps/api/test/contract/routes.unit.test.ts"
+    evidence:
+      - "apps/api/test/contract/routes.unit.test.ts › rota ↔ spec tam eşitlik"
+    justification: "Gelen webhook yok: rota tablosu spec ile eşit ve spec'te webhook ucu yok. E-posta sağlayıcısının bounce/şikâyet webhook'u eklenirse yeniden açılır."
+  EXT-05:
+    status: blocked
+    test: "apps/api/test/unit/platform.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/platform.unit.test.ts › dosyaya e-posta yalnız local/ci"
+    note: "Bekleyen: P-03 barındırma. E-posta sağlayıcısı seçilmedi; staging/prod'da worker başlamaz."
+  RES-01:
+    status: blocked
+    test: "apps/api/test/rate-limit.int.test.ts"
+    evidence:
+      - "apps/api/test/rate-limit.int.test.ts"
+      - "apps/api/test/trip-join.int.test.ts › IP + plan başına"
+      - "apps/api/test/identity.int.test.ts › e-posta başına"
+      - "apps/api/test/contract/routes.unit.test.ts › her ucun hız sınıfı var"
+      - "apps/api/test/assistant-parse.int.test.ts › bütçe defteri"
+    note: "Bekleyen: P-03 barındırma + CAPTCHA sağlayıcısı. Paylaşılan NAT ve dağıtık aşım testleri farklı istemci adresi ister (güvenilir vekil barındırmayla). NAT arkasındaki meşru kullanıcının yolu CAPTCHA sağlayıcısını bekliyor."
+  PWD-01:
+    status: not_applicable
+    justification: "Uygulamada parola yok: son kullanıcı e-posta kodu ve OIDC, admin IdP (40 §14.1). IdP seçilince parola politikası dökümü eklenir."
+  PWD-03:
+    status: not_applicable
+    justification: "Uygulamada parola yok (PWD-01 gerekçesi). IdP'nin sızmış parola koruması IdP seçilince eklenir."
+  PWD-04:
+    status: not_applicable
+    justification: "Parola saklanmaz; migration'larda parola sütunu yok (17.12.2026 taraması). OTP kodları HMAC-SHA-256 + pepper ile saklanır."
+  PRS-01:
+    status: pass
+    test: "apps/api/test/unit/identity.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/identity.unit.test.ts"
+      - "apps/api/test/identity.int.test.ts"
+      - "apps/api/test/unit/trip-policy.unit.test.ts › NFC"
+  MAIL-01:
+    status: pass
+    test: "apps/api/test/unit/worker.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/worker.unit.test.ts › giriş kodu şablonu: kod ve sabit origin"
+      - "apps/api/test/identity.int.test.ts"
+    note: "Bağlantılar APP_PUBLIC_ORIGIN'den; Host başlığı kullanılmaz."
+  EXC-01:
+    status: pass
+    test: "apps/api/test/unit/error-log.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/error-log.unit.test.ts"
+      - "apps/api/test/unit/assistant.unit.test.ts › bayrak okunamazsa AI kapalı"
+      - "apps/api/test/radar-relaxations.int.test.ts › biçim bozuksa 503"
+      - "apps/api/test/security-matrix.int.test.ts › INP-04: 500 ve yığın izi yok"
+  AI-01:
+    status: pass
+    test: "apps/ai eval kapısı"
+    evidence:
+      - "apps/ai eval kapısı › EV-R1 (12 injection senaryosu, CI)"
+      - "apps/ai/tests/test_parse_pipeline.py"
+      - "apps/ai/tests/test_masking.py"
+      - "apps/api/test/assistant-parse.int.test.ts"
+    note: "ai veritabanına bağlanmaz; araçlar salt okur."
+  AI-02:
+    status: pass
+    test: "apps/api/test/unit/narration.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/narration.unit.test.ts › olgular beyaz listedir"
+      - "apps/api/test/decision-summary.int.test.ts"
+      - "apps/api/test/unit/assistant.unit.test.ts › bozuk zarf reddi"
+      - "apps/ai eval kapısı › EV-N2 (795 mutasyon)"
+  AI-03:
+    status: pass
+    test: "apps/api/test/assistant-parse.int.test.ts"
+    evidence:
+      - "apps/api/test/assistant-parse.int.test.ts › bütçe defteri (AI-03)"
+      - "apps/api/test/unit/assistant.unit.test.ts › bütçe"
+      - "apps/ai/tests/test_service_auth.py › rezervasyonsuz LLM reddi"

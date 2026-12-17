@@ -7,7 +7,7 @@ import { AiServiceClient, AiServiceUnavailable, serviceToken } from '../../src/m
 import { MASKING_DICTIONARIES } from '../../src/modules/assistant/masking-dictionaries.js';
 import { buildPayload, REFERENCE_FORMAT, type ReferenceSources, seal, versionOf } from '../../src/modules/assistant/reference-package.js';
 import { type ApiConfig, loadConfig, loadWorkerConfig } from '../../src/platform/config.js';
-import { productionSecrets, useTestEnv } from '../support/env.js';
+import { productionSecrets, productionUrls, useTestEnv } from '../support/env.js';
 
 const ed = () => generateKeyPairSync('ed25519');
 const pem = (k: ReturnType<typeof ed>) => k.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -95,7 +95,7 @@ test('yapılandırma: AI servisi adres + Ed25519 anahtar birlikte; ci yalnız ye
     () => loadConfig({ ...env, AI_SERVICE_URL: 'http://127.0.0.1:8000', AI_SVC_JWT_PRIVATE_KEY: svc, AI_REFERENCE_SIGNING_KEY: svc }),
     /aynı olamaz/,
   );
-  const staging = { ...env, ...productionSecrets(), APP_PROFILE: 'staging', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app', ROUTING_PROVIDER: 'disabled' };
+  const staging = { ...env, ...productionSecrets(), ...productionUrls(), APP_PROFILE: 'staging', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app', ROUTING_PROVIDER: 'disabled' };
   assert.throws(() => loadConfig({ ...staging, AI_SERVICE_URL: 'http://ai.internal:8000', AI_SVC_JWT_PRIVATE_KEY: svc }), /https/);
   assert.equal(loadConfig({ ...staging, AI_SERVICE_URL: 'https://ai.internal:8443', AI_SVC_JWT_PRIVATE_KEY: svc }).aiService?.baseUrl, 'https://ai.internal:8443');
 

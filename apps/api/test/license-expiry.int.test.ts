@@ -58,6 +58,8 @@ const currentLicense = async (placeId: string) => {
 };
 
 test('süresi geçen belge: belge expired, tesis suspended, olay + denetim; 150. gün görevi bir kez', async () => {
+  // Denetim kaydı yalnız eklenir; yeniden kullanılan test veritabanında önceki koşuların satırları sayılmasın.
+  const [{ startedAt } = { startedAt: new Date() }] = await asOwner<{ startedAt: Date }>('SELECT now() AS "startedAt"');
   // Glamping belgesi 1,5 saniye sonra 180. gününü dolduracak: yayın kısıtı commit anında geçer.
   await asOwner(
     `UPDATE catalog.license SET verified_at = now() - interval '180 days' + interval '1500 milliseconds'
@@ -98,8 +100,8 @@ test('süresi geçen belge: belge expired, tesis suspended, olay + denetim; 150.
 
   const audit = await asOwner<{ action: string; actor_kind: string; actor_id: string | null; outcome: string }>(
     `SELECT action, actor_kind, actor_id, outcome FROM platform.audit_log
-      WHERE object_id = ANY($1::uuid[]) ORDER BY action`,
-    [[glamping.id, S.placeGlamping]],
+      WHERE object_id = ANY($1::uuid[]) AND occurred_at >= $2 ORDER BY action`,
+    [[glamping.id, S.placeGlamping], startedAt],
   );
   assert.deepEqual(audit, [
     { action: 'catalog.license.expire', actor_kind: 'worker', actor_id: null, outcome: 'success' },

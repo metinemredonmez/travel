@@ -395,6 +395,29 @@ function localInt(env: NodeJS.ProcessEnv, key: string, profile: AppProfile, fall
   return n;
 }
 
+/**
+ * KEY-01, NET-01 (40 §8.8): staging ve prod'da veritabanına yalnız `sslmode=verify-full` ile (sertifika ve host adı
+ * doğrulaması; iç CA `sslrootcert` ile), Valkey'e yalnız `rediss://` ile bağlanılır; düz metne ya da doğrulamasız
+ * TLS'e düşüş yok. Diğer denetimlerden sonra çalışır. Hata adresi yazmaz (adres parola taşıyabilir).
+ */
+function requireTransportTls(profile: AppProfile, urls: Record<string, string>): void {
+  if (profile !== 'staging' && profile !== 'prod') return;
+  for (const [key, raw] of Object.entries(urls)) {
+    if (key === 'VALKEY_URL') {
+      if (!raw.startsWith('rediss://')) throw new Error("VALKEY_URL staging/prod'da rediss:// olmalı");
+      continue;
+    }
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      throw new Error(`Geçersiz ${key}`);
+    }
+    const modes = url.searchParams.getAll('sslmode');
+    if (modes.length !== 1 || modes[0] !== 'verify-full') throw new Error(`${key} staging/prod'da sslmode=verify-full olmalı`);
+  }
+}
+
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const profile = appProfile(env);
   const databaseUrl = required(env, 'DATABASE_URL_WORKER');
@@ -402,7 +425,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   if (env.DATABASE_URL_API !== undefined && env.DATABASE_URL_API === databaseUrl) {
     throw new Error('DATABASE_URL_WORKER, DATABASE_URL_API ile aynı olamaz');
   }
-  return {
+  const config: WorkerConfig = {
     profile,
     logFormat: logFormat(env),
     healthHost: env.WORKER_HEALTH_HOST ?? '127.0.0.1',
@@ -420,11 +443,13 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     routing: routing(env, profile),
     aiReference: aiReference(env, profile),
   };
+  requireTransportTls(profile, { DATABASE_URL_WORKER: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
+  return config;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const profile = appProfile(env);
-  return {
+  const config: ApiConfig = {
     profile,
     logFormat: logFormat(env),
     // Yerelde yalnız localhost'a bağlanılır; diğer ortamlarda dağıtım yapılandırması belirler.
@@ -459,6 +484,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     mobile: mobile(env, profile),
     aiService: aiService(env, profile),
   };
+  requireTransportTls(profile, { DATABASE_URL_API: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
+  return config;
 }
 
 function ed25519Key(raw: string, key: string, kind: 'private' | 'public'): KeyObject {

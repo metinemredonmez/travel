@@ -16,6 +16,7 @@ import {
   targetChunks,
 } from '../../src/modules/geo/valhalla.js';
 import { loadConfig, loadWorkerConfig } from '../../src/platform/config.js';
+import { productionUrls } from '../support/env.js';
 
 const API_ENV = {
   APP_PROFILE: 'local',
@@ -57,7 +58,7 @@ test('yapılandırma: varsayılan kapalı; local/ci yalnız loopback; staging/pr
   assert.throws(() => routing({ ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'http://u:p@127.0.0.1:8002' }), /Origin yol/);
   const ci = (env: Record<string, string>) => loadConfig({ ...API_ENV, APP_PROFILE: 'ci', ...env }).routing;
   assert.throws(() => ci({ ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'http://10.0.0.5:8002' }), /yalnız yerel adres/);
-  const prod = { ...API_ENV, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app', WEATHER_PROVIDER: 'disabled' };
+  const prod = { ...API_ENV, ...productionUrls(), APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app', WEATHER_PROVIDER: 'disabled' };
   assert.throws(() => loadConfig(prod), /ROUTING_PROVIDER/);
   assert.equal(loadConfig({ ...prod, ROUTING_PROVIDER: 'disabled' }).routing.provider, 'disabled');
   assert.throws(() => loadConfig({ ...prod, ROUTING_PROVIDER: 'valhalla', VALHALLA_BASE_URL: 'http://routing.internal:8002' }), /https/);

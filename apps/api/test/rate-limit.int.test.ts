@@ -113,3 +113,27 @@ test('RATE_LIMIT_OVERRIDES staging/prod profilinde başlangıcı durdurur', asyn
     /Yerel örnek sır/,
   );
 });
+
+test('NET-03: istemcinin yazdığı X-Forwarded-For, Forwarded ve X-Real-IP kota anahtarını değiştirmez (güvenilir vekil yok)', async () => {
+  const r = new Redis(process.env.VALKEY_URL_TEST as string);
+  await r.flushdb();
+  r.disconnect();
+  const base = await start({ RATE_LIMIT_OVERRIDES: JSON.stringify({ read: [{ limit: 2, windowSeconds: 600 }] }) });
+  const spoofed = [
+    { 'x-forwarded-for': '203.0.113.10' },
+    { 'x-forwarded-for': '198.51.100.7, 203.0.113.11', forwarded: 'for=198.51.100.8' },
+    { 'x-real-ip': '203.0.113.12', 'x-forwarded-for': '203.0.113.13' },
+  ];
+  const statuses: number[] = [];
+  for (const headers of spoofed) {
+    const res = await fetch(`${base}/v1/tags`, { headers });
+    await res.arrayBuffer();
+    statuses.push(res.status);
+  }
+  // Üç istek de aynı eş adresinden sayılır: sahte başlık yeni kota açmaz.
+  assert.deepEqual(statuses, [200, 200, 429]);
+  const store = new Redis(process.env.VALKEY_URL_TEST as string);
+  const keys = await store.keys('rl:read:*:600:*');
+  store.disconnect();
+  assert.equal(keys.length, 1, 'tek kota anahtarı');
+});
