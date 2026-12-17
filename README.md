@@ -64,7 +64,7 @@ pnpm docs:api                 # Swagger UI, yalnız yerel: http://127.0.0.1:8088
 pnpm --filter @travel/ai dev  # ai servisi (isteğe bağlı), http://127.0.0.1:8000/readyz
 ```
 
-Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`. AI eval kapısı: `(cd apps/ai && uv run --frozen python -m travel_ai.evals --gate)`; ağa çıkmaz, kayıt kipinde koşar (`--report rapor.json` ile ayrıntı, `--write-baseline` ile temel çizgi; docs/42 §12).
+Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test` (ai servisi pytest dahil; önce `uv sync`), `pnpm test:int`. Güvenlik kapıları (CI'da `security` işi; docs/40 §17.1): `node tools/ci-gates/src/cli.ts <secrets|sast|migrations|licenses|deps|sbom>`. `deps` ağa çıkar (OSV, CISA KEV); diğerleri yerel. İstisnalar `tools/ci-gates/*.json` dosyalarında, gerekçeli ve en çok 180 gün. AI eval kapısı: `(cd apps/ai && uv run --frozen python -m travel_ai.evals --gate)`; ağa çıkmaz, kayıt kipinde koşar (`--report rapor.json` ile ayrıntı, `--write-baseline` ile temel çizgi; docs/42 §12).
 
 **Gözlem (P-08):**
 

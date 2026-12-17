@@ -171,6 +171,8 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  tools/ci-gates: {}
+
 packages:
 
   '@babel/code-frame@7.29.17':

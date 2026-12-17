@@ -38,7 +38,7 @@ const result = {
   worker: attempt(() => new Worker('0', { eval: true })),
   // Bilerek dizgeden kod denenir: bayrak (--disallow-code-generation-from-strings) engellemeli.
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  codeFromString: attempt(() => new Function('return 1')),
+  codeFromString: attempt(() => new Function('return 1')), // sast-ignore: ts-new-function bayrağın engellediği sınanır
   envKeys: Object.keys(process.env),
   net: await net(),
 };

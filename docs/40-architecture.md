@@ -2163,6 +2163,32 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
 | 16 | Yük testi (gecelik) | Radar, plan sayfası, katılım akışı; NFR-01 bütçeleri (§13.4) | Gerilemede uyarı | NFR-01 |
 | 17 | Mobil | EAS derlemesi; mağaza öncesi sürüm numarası ve asgari desteklenen sürüm (`client-version-unsupported`, §8.2) uyumu | Dur | §8.2 |
 
+**Uygulama notu (17.12.2026, P-02):** Aşama 9–13 ve aşama 15'in SBOM parçası `security` işinde çalışır (`.github/workflows/ci.yml`). Kapılar `tools/ci-gates`'te, yeni bağımlılık yoktur. Bulgu çıktısı eşleşen değeri yazmaz: dosya, satır, kural ve parmak izi verir (CI logu herkese açık). İstisnalar gerekçeli ve süreli tutulur (en çok 180 gün; `tools/ci-gates/*.json`).
+- **Aşama 9, SAST:** Projeye özel, satır tabanlı kurallar:
+  - kod çalıştırma (`eval`, `new Function`, Python `eval`/`exec`);
+  - ham SQL'e değişken birleştirme (`sql.raw`, pg `query` şablonu);
+  - uygulama kodunda süreç başlatma;
+  - TLS doğrulamasını kapatma ve `alg: none`;
+  - `innerHTML`, zayıf özet ve güvenlik dışı rastgelelik;
+  - yönlendirme;
+  - Python'da kabuk, `pickle` ve `yaml.load`.
+
+  Bastırma gerekçe ister (`sast-ignore: <kural> <gerekçe>`). semgrep motoru ve red-team kuralları araç onayından sonra eklenir; red-team deposu özel olduğu için herkese açık CI onu okuyamaz.
+- **Aşama 10, sır taraması:** İzlenen her metin dosyası ve itilen aralıkta eklenen her satır taranır, yani sonradan silinen sır da yakalanır. Biçimi belli anahtarlar testte de aranır: özel anahtar, AWS, GitHub, Slack, Stripe canlı, Anthropic, OpenAI, Google, JWT. Döngü adresi dışında parola içeren URL de aranır. Entropili genel atama kuralı test fikstürlerinde uygulanmaz.
+- **Aşama 11, bağımlılık açığı:** `pnpm-lock.yaml` ve `uv.lock`'taki her paket OSV'de sorgulanır ([OSV API](https://google.github.io/osv.dev/api/), erişim: 17.12.2026). Bulunan açık CISA KEV kataloğuyla karşılaştırılır ([KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), erişim: 17.12.2026). Sıra KEV, kritik, yüksektir. KEV'deki, kritik ya da yüksek (CVSS 3.x ≥ 7,0) açıkta kapı durur. Önem derecesi olmayan açık uyarı olur; aynı açığın PYSEC kopyası düşer. EPSS henüz kullanılmıyor. Giden veri yalnız paket adı ve sürümüdür.
+- **Aşama 12, lisans:** Kurulu paketlerin kendi meta verisi okunur (`pnpm licenses`, ai sanal ortamı). AGPL, SSPL, BUSL, GPL (LGPL değil), ticari kullanımı kısıtlayan lisanslar ve bilinmeyen lisans kapıyı durdurur. LGPL ve MPL uyarı verir: ilk koşuda yalnız `sharp`'ın libvips ikilisi ve `certifi` çıktı.
+- **Aşama 13, migration:** Uygulanmış migration dosyası (taban commit'e göre) değiştirilemez, silinemez. 0048'den sonraki dosyalarda şu kurallar var:
+  - var olan tabloya varsayılansız `NOT NULL` sütun hata verir;
+  - `DROP`, `TRUNCATE` ve yeniden adlandırma `-- geri-alinamaz: <gerekçe>` ister;
+  - migration içinde `GRANT` ya da rol tanımı hata verir, bunlar `grants.sql`'e yazılır;
+  - transaction içi indeks ve sütun tipi değişimi uyarı verir.
+- **Aşama 15, SBOM:** Kilit dosyalarından CycloneDX 1.6 üretilir ([CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/), erişim: 17.12.2026). Paket başına purl ve lisans yazılır; belge 90 gün CI çıktısı olarak saklanır.
+- **Bekleyenler:**
+  - aşama 2–3'te Ruff ve mypy (Python araçları için indirme onayı gerekiyor);
+  - aşama 14 imaj derleme ile aşama 15 imaj SBOM'u ve cosign imzası (kayıt defteri ve barındırma, P-03);
+  - aşama 16 yük testi;
+  - aşama 17 mobil (mobil uygulamayla).
+
 **Eylem güvenliği:** Üçüncü taraf GitHub eylemleri commit SHA'sıyla sabitlenir; `GITHUB_TOKEN` izinleri iş bazında en az yetki (`contents: read` varsayılan); fork PR'larında sırlar yok; bulut erişimi uzun ömürlü anahtar yerine OIDC federasyonuyla (sağlayıcı destekliyorsa; Huawei için doğrulanacak).
 
 #### 17.2 Ortam terfisi

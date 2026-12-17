@@ -7,6 +7,7 @@
 // - Çıktı doğrulanır: PNG imzası, 1200×630 ve en çok 1 MB.
 // Üretimde alt sürecin ayrıca kapsayıcı düzeyinde ağsız ve düşük yetkili çalışması 43-api §10 açık sorusuyla
 // birlikte yük testinde değerlendirilir.
+// sast-ignore: ts-child-process çizim, izin modeliyle kısıtlanmış alt süreçte (yukarıdaki sınırlar)
 import { type ChildProcess, fork } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
