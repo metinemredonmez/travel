@@ -48,3 +48,22 @@ Next.js, Expo React Native, NestJS, Python/FastAPI (AI), PostgreSQL + PostGIS + 
 - docs/01-analysis.md: Claude'un eleştirel analizi, Faz 0 doğrulama tablosu, konumlandırma ve Weekend Radar tanımı.
 - docs/02-keywords-ai-search.md: AI asistanları ve web aramasında seyahat dili, anahtar kelimeler, GEO/SEO etkisi.
 - docs/03-naming.md: İsim araştırması ve `.app` alan adı durumu.
+
+## Genel ürün kuralları: bu projede uygulanışı (18.12.2026)
+Genel kurallar `urun-gelistirme`, `yonetim-paneli`, `rakip-kiyasi` ve `guvenlik` skill'lerinde. Burada yalnız bu projeye özel uygulanışı var; yukarıdaki kesin kurallar geçerliliğini korur.
+- **Oturum başında oku:**
+  - [EKSIKLER_VE_GELISTIRME_PLANI.md](EKSIKLER_VE_GELISTIRME_PLANI.md): birleşik eksik listesi, dilim sırası, bekleyen kararlar;
+  - [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md): özellik × platform, rol matrisi;
+  - [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md): ekran haritası;
+  - [UYGULAMA_DENETIM_RAPORU.md](UYGULAMA_DENETIM_RAPORU.md): son gerçek denetim;
+  - [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md).
+- **Platform dağılımı:** Her özellikte backend, arka servis, AI, yönetim paneli, web ve mobil ayrı ayrı yazılır. Bir platformda iş yoksa "—" bilinçli karardır; matriste görünür.
+- **"Bitti" tanımı:** API ucu, panel ekranı (ya da bilerek panel dışı), kullanıcı ekranı, arka plan işinin panelde görünmesi, örnek veri, TR metin ve test birlikte. Eksik olan parça "yarım" diye yazılır.
+- **API ↔ ekran:** Yeni uç eklenince ekran planında karşılığı yazılır; ekranı olmayan uç "bilerek ekran dışı" diye işaretlenir. Yönetim sözleşmesinde olmayan arka plan işi kalmaz.
+- **AI'nın dört çalışma biçimi:** manuel, öneri, onaylı otomasyon, izinli tam otomasyon.
+  - Para hareketi ve dış gönderim her zaman bir kişinin onayını ister.
+  - Her AI çıktısı etiketli, kayıtlı ve mümkünse geri alınabilir olur (AKILLI_OZELLIKLER_VE_AI_ONERILERI.md §5).
+  - LLM yalnız yapılandırır ve anlatır; plan ve fiyat uydurmaz (docs/42).
+- **Büyük özellikten önce** [DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md](DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md) ve PAZAR_ARASTIRMASI.md kontrol edilir.
+- **Gerçek uygulama denetimi:** Her önemli dilimden sonra uygulama çalıştırılır ve sayfalar tek tek gezilir (kural 30–47). Ekran görüntüsü `docs/denetim/<tarih>/` altına konur; kişisel veri ve sır içermez.
+- **Menü:** Yönetim panelinde bir sayfa sahibe sorulmadan menüden kaldırılmaz; sekmeye taşınan sayfa menüde de kalır.

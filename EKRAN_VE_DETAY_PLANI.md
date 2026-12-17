@@ -1,0 +1,271 @@
+# Ekran ve detay planı: web, mobil ve yönetim paneli (18.12.2026)
+
+Ürün geliştirme kurallarının 24–29. maddeleri için hazırlanan beş belgeden biridir. Bu belgede sayfa sayfa plan var:
+- amaç;
+- bileşenler ve sekmeler;
+- form alanları ve düğmeler;
+- boş, yükleniyor ve hata durumları;
+- bağlı uçlar;
+- rol;
+- durum;
+- dünya örneği.
+
+**Kaynaklar:**
+- Ekranların bugünkü durumu: [UYGULAMA_DENETIM_RAPORU.md](UYGULAMA_DENETIM_RAPORU.md). Ek A orada yazılmamış 27 ekranı listeliyor; bu belge o listeyi ayrıntılandırıyor.
+- Uçlar: `docs/43-openapi.yaml` (kullanıcı, 101 işlem) ve `docs/43-openapi-admin.yaml` (yönetim, 92 işlem).
+- Dilimler: [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) (W-1…W-9, MOB-1…7, ADM-S…ADM-09).
+- Dünya örnekleri: [DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md](DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md).
+
+**Durum sözlüğü:**
+
+| Alan | Değerler |
+|---|---|
+| Ekran | **Var** (açılıyor) · **Kısmen** (açılıyor ama işlev eksik) · **Yok** |
+| Backend | **Var** (uç yazılmış ve testli) · **Sözleşmede** (OpenAPI'de tanımlı, kod yok) · **Yeni** (uç da yok) |
+
+---
+
+## 1. Ekran haritası
+
+### Doğrulanmış
+- Bugün web'de 4 sayfa var: `/`, `/giris`, `/tesisler`, `/tesisler/[placeId]` (`apps/web/app`).
+- API'nin ürettiği ama web'de karşılığı olmayan adresler:
+  - davet `/j/<token>` (`apps/api/src/modules/radar/share-token.ts` ve davet modülü);
+  - plan paylaşımı `/p/{token}`;
+  - giriş bağlantısı `/giris/baglanti#…` (`apps/api/src/modules/notifications/templates.ts:51`).
+  Üçü de 404 döndürüyor (denetim K-02).
+- `/admin/v1` uçları yalnız sözleşmede. `apps/api/src/api.module.ts:1` yönetim denetleyicilerini bilerek yüklemiyor; `apps/api/src/modules` altında yönetim denetleyicisi yok. Yönetim paneli uygulaması (`admin-web`) yok.
+- Mobil uygulama yok (`apps/` altında yalnız `ai`, `api`, `web`).
+
+### Öneri
+
+```mermaid
+flowchart LR
+  subgraph Tanitim[Tanıtım sitesi]
+    T1[Ana sayfa] --> T2[Nasıl çalışır]
+    T1 --> T3[SSS ve iletişim]
+    T1 --> T4[Yasal sayfalar]
+    T1 --> T5[Bölge sayfaları]
+  end
+  subgraph Uygulama[Web ve mobil uygulama]
+    U2[Radar formu] --> U3[Sonuçlar ve harita] --> U4[Plan detayı]
+    U4 --> U5[Paylaşılan plan /p]
+    U4 --> U14[Grupla planla]
+    U6[Tesisler] --> U7[Tesis detayı]
+    U10[Giriş] --> U13[Planlarım] --> U15[Grup planı]
+    U16[Davet /j] --> U15
+    U15 --> U18[Oylama] & U19[Karar] & U20[Maliyet] & U21[Program] & U22[Getirilecekler] & U23[Masraf] & U24[Hesaplaşma]
+    U25[Bildirimler]
+    U26[Hesap]
+  end
+  subgraph Admin[Yönetim paneli]
+    A1[Genel bakış]
+    A2[Katalog] --> A3[Tesis ayrıntısı]
+    A4[Dört göz ve belge]
+    A6[Bildirim kuyruğu]
+    A8[Destek]
+    A10[Bayrak, ayar, sıralama]
+    A13[Sistem durumu ve işler]
+    A15[AI yönetimi]
+    A17[Denetim kaydı]
+  end
+  A3 -. yayın .-> U7
+  A6 -. karar .-> U7
+  U7 -. "Bu bilgi yanlış" .-> A6
+```
+
+### Varsayım
+- Web uygulaması ve tanıtım sitesi aynı Next.js uygulamasında kalır (`apps/web`). Tanıtım sayfaları dizine açık olur, uygulama sayfaları `noindex` kalır.
+
+### Açık soru
+- Tanıtım sitesi aynı uygulamada mı kalsın, ayrı bir statik site mi olsun? Öneri: aynı uygulama (W-9 SEO dilimi zaten orada).
+
+---
+
+## 2. Kullanıcı ekranları (web ve mobil)
+
+### Doğrulanmış
+- Aşağıdaki tablolarda "Backend" sütunu `docs/43-openapi.yaml` ve [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) "Bitmiş iş" tablosuna dayanıyor.
+- "Ekran" sütunu 18.12.2026 denetimine dayanıyor.
+
+### Öneri
+
+**Rol adları:** "organizatörler" = organizatör ve ortak organizatör (`apps/api/src/modules/trips/policy.ts`). Ayrıntılı matris: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §4.
+
+**Ortak kurallar (her ekranda):**
+- Bir birincil eylem.
+- Boş durum ilk adımı söyler. Hata durumunda "Yeniden dene" düğmesi ve hata kodu olur (denetimde çalıştığı görüldü).
+- Yükleniyor durumunda iskelet gösterilir.
+- Misafir oturumunda yalnız o planın ekranları açılır.
+- AI çıktısında "AI" etiketi olur.
+- Koyu tema, 44 px dokunma alanı, landmark ve atlama bağlantısı (denetim Y-02, D-01, D-02).
+
+#### 2.1 Keşif
+
+| Kod | Ekran ve adres | Amaç | Bileşenler ve sekmeler | Form alanları | Düğmeler | Boş ve hata | Uçlar | Rol | Ekran | Backend | Dünya örneği |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| U-01 | Ana sayfa `/` | Ne yaptığımızı 5 saniyede anlatmak; girişliyse devam eden planı göstermek | Hero, cümle kutusu, "Bu hafta sonu" kısayolu, 3 örnek plan, güven satırı (belge, tarih), girişliyse "Devam eden planın" kartı | Cümle ya da his çipleri | "Radar'ı çalıştır", "Grupla planla" | Örnek plan yoksa bölge kartları | `GET /v1/me`, `GET /v1/tags`, `GET /v1/regions`, `GET /v1/trips` | Herkes | Kısmen (geliştirici iskeleti, Y-03) | Var | Booking Smart Filter, Obilet "Bugün/Yarın" |
+| U-02 | Radar formu `/radar` | Dört girdiden sıralı plan | Cümle kutusu ve görünür süzgeç etiketleri; tarih (bu ve gelecek hafta sonu, uzun hafta sonu); çıkış noktası (kayıtlı ya da ilçe arama); menzil; kişi ve bütçe; his çipleri; gelişmiş bölüm katlanır | Tarih, çıkış, menzil (dk), kişi, kişi başı bütçe, his (çoklu), araç var mı | "Plan bul" | Ayrıştırma başarısızsa form elle; AI kapalıysa cümle kutusu gizli | `POST /v1/assistant/parse`, `GET /v1/districts`, `GET /v1/me/saved-origins`, `GET /v1/tags`, `POST /v1/radar/searches` | Herkes (kayıtlı çıkış için hesap) | Yok | Var | Booking, Tripadvisor formu |
+| U-03 | Sonuçlar `/radar/[searchId]` | Sıralı planları kıyaslamak | Liste ve harita (RAD-10); kartta tesis, sürüş süresi, hava özeti, kişi başı tahmin, "o hafta sonu açık" rozeti, belge rozeti, "Neden bu sırada?"; gevşetme önerisi; yan yana kıyas (A-06) | Sıralama, süzgeç düzeltme | "Planı aç", "Grupla planla", "Kıyasla" | Sonuç yoksa gevşetme önerisi (backend var); hava yoksa "Hava bilgisi alınamadı" | `GET /v1/radar/searches/{searchId}`, `GET /v1/radar/ranking` | Herkes | Yok | Var | Enuygun güven satırı, Hipcamp harita, Araçlo "kesin eleme" |
+| U-04 | Plan detayı `/radar/[searchId]/[planId]` | Tek planı karar verecek kadar anlatmak | Üst özet; plan ve harita tek ekranda; tesis kartı; hava (saatlik); yol; tahmini maliyet; AI anlatımı (etiketli); "tesise sor" hazır mesajı | — | "Paylaş", "Grupla planla", "Tesisi ara", "WhatsApp'tan yaz" | Tesis yayından kalktıysa uyarı | `GET /v1/radar/searches/{searchId}/plans/{planId}`, `POST /v1/assistant/narrate` (SSE), `POST …/shares`, `POST /v1/trips` | Herkes | Yok | Var | Ask Maps numaralı pin, Vrbo "neden uygun" |
+| U-05 | Paylaşılan plan `/p/[token]` | Grup açmadan salt okunur paylaşım | U-04'ün salt okunur hali; "Kendi planını kur" | — | "Grupla planla" (girişe yönlendirir) | Süresi dolmuş ya da geçersiz: tek tip 404 sayfası | `GET /v1/share/plans/{shareId}` | Herkes | Yok (404) | Var | Partiful indirmesiz bağlantı |
+| U-06 | Tesisler `/tesisler` | Katalog gezintisi | Süzgeç (bölge, kategori, sıralama), kart (belge, doğrulanma tarihi, fotoğraf) | Bölge, kategori, sıralama | "Daha fazla" | Boş liste; API kapalıysa 503 sayfası | `GET /v1/places`, `GET /v1/regions` | Herkes | Var (önbellek eski, Y-01) | Var | Enuygun kart satırları |
+| U-07 | Tesis detayı `/tesisler/[placeId]` | Güven ve iletişim | Galeri; en üstte belge ve doğrulanma tarihi; fiyat gözlemi ve tarihi; açık dönemler; birimler; aktiviteler; konum ve harita (yaklaşık ya da tam); hava; iletişim kanalları; hesaplanmış iptal ve kapora son tarihi (A-04); "Bu bilgi yanlış" | — | "Ara", "WhatsApp", "Web sitesi" (`/r`), "Plana ekle" | İletişim yoksa "İletişim bilgisi doğrulanıyor" | `GET /v1/places/{placeId}`, `…/weather`, `POST …/reports`, `GET /r/{token}` | Herkes | Kısmen (iletişim, konum, hava yok; K-03, O-01, O-02) | Var | Etstur belge en üstte, Tatilsepeti sekmeleri, GetYourGuide buluşma fotoğrafı |
+| U-08 | "Bu bilgi yanlış" (pencere) | Kullanıcıdan düzeltme toplamak | Konu seçimi, açıklama | Konu (fiyat, iletişim, kapalı, belge, diğer), açıklama, iletişim izni | "Gönder" | Hız sınırında açıklama | `POST /v1/places/{placeId}/reports` | Herkes | Yok (Y-07) | Var | AllTrails topluluk raporu |
+
+#### 2.2 Giriş ve hesap
+
+| Kod | Ekran | Amaç | Bileşenler | Form | Düğmeler | Boş ve hata | Uçlar | Rol | Ekran | Backend | Dünya örneği |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| U-10 | Giriş `/giris` | E-posta koduyla ya da Apple/Google ile giriş | İki adım (e-posta, kod); davet kodu alanı (kapalı beta); OIDC düğmeleri | E-posta, 6 haneli kod, davet kodu | "Kod gönder", "Giriş yap", "Apple ile", "Google ile" | Yanlış kod mesajı (O-05); CAPTCHA gerektiğinde | `POST /v1/auth/otp/request`, `…/verify`, `POST /v1/auth/oidc/{provider}/start`, `…/callback` | Herkes | Kısmen (OIDC yok, girişten sonra çıkmaz sokak, Y-04) | Var | — |
+| U-11 | Giriş bağlantısı `/giris/baglanti` | E-postadaki tek kullanımlık bağlantıyla giriş | Bekleme ve sonuç | — | "Devam et" | Kullanılmış ya da süresi dolmuş: kodla girişe yönlendir | `POST /v1/auth/otp/link` | Herkes | Yok (404, K-02) | Var | — |
+| U-12 | Bekleme listesi `/bekleme-listesi` | Kapalı betada davetsiz kullanıcı | Açıklama, e-posta | E-posta, rıza | "Listeye yaz" | Zaten kayıtlı mesajı | `POST /v1/waitlist` | Herkes | Yok (Y-05) | Sözleşmede | — |
+| U-26 | Hesap `/hesap` | Profil, çıkış noktaları, izinler, IBAN, cihazlar | Sekmeler: Profil, Çıkış noktaları, Tercihler ve AI (A-09), İzinler, Ödeme bilgisi (IBAN), Cihazlar, Veri ve silme | Ad, kayıtlı çıkış (ilçe), analitik ve pazarlama izni, IBAN | "Kaydet", "Sil", "Verimi indir", "Hesabı sil", "Çıkış" | IBAN bayrak kapalıysa sekme gizli değil, açıklama | `GET/PATCH/DELETE /v1/me`, `…/saved-origins`, `PUT /v1/me/consents`, `…/payout-info`, `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `POST /v1/me/restore`, `POST /v1/auth/logout` | Hesap sahibi | Yok | Var (`PATCH /v1/me` sözleşmede) | Mindtrip düzeltilebilir profil, TripIt AI kapatma |
+| U-27 | Dışa aktarma indirme `/veri/[token]` | 15 dk'lık tek kullanımlık bağlantı | İndirme ve süre | — | "İndir" | Süresi dolmuş | `GET /v1/data-exports/{exportToken}` | Bağlantıyı alan | Yok | Var | — |
+
+#### 2.3 Grup planı
+
+| Kod | Ekran | Amaç | Bileşenler | Form | Düğmeler | Boş ve hata | Uçlar | Rol | Ekran | Backend | Dünya örneği |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| U-13 | Planlarım `/planlar` | Bütün planlar | Kart: ad, durum (taslak, oylama, karar, tamamlandı), tarih, katılım, bekleyen eylem | — | "Yeni plan" | Boş: "İlk planını Radar'dan kur" | `GET /v1/trips` | Hesap | Yok | Var | Partiful etkinlik listesi |
+| U-14 | Plan oluştur | Radar planından ya da boş | Ad, tarih aralığı, bölge; Radar'dan geldiyse dolu | Ad, tarih, kişi | "Oluştur ve davet et" | — | `POST /v1/trips` | Hesap | Yok | Var | Expedia Trip Planner |
+| U-15 | Grup planı `/plan/[tripId]` | Grubun tek ekranı | Üstte durum, sıradaki adım, bekleyen kişi. Sekmeler: Özet, Üyeler, Oylama, Karar, Maliyet, Program, Getirilecekler, Masraf, Hesaplaşma, Ayarlar. Altta AI işlem kaydı (A-09) | Ayarlar: ad, açıklama, durum | "Davet et", "Oylamayı aç", "Kararı kilitle", "Takvime ekle" | Misafirde yalnız izinli sekmeler | `GET/PATCH /v1/trips/{tripId}`, `POST …/status`, `DELETE /v1/trips/{tripId}` (sözleşmede), `GET …/calendar.ics` | Organizatör, ortak organizatör, üye, misafir | Yok | Var | Wanderlog Trip Hub, Lambus |
+| U-16 | Davet `/j/[token]` | Hesapsız katılım | Plan adı, tarih ve yer seçenekleri, kim geliyor, paylaşım kartı; ad ve isteğe bağlı e-posta | Ad, e-posta (isteğe bağlı), CAPTCHA (gerekirse) | "Katıl" | Geçersiz ya da iptal: tek tip 404 | `GET /v1/invites/{token}`, `POST /v1/invites/{token}/join`, `GET /og/invites/{inviteId}.{sig}.png` | Herkes | Yok (404, K-02) | Var | Partiful telefonla katılım |
+| U-17 | Üyeler | RSVP, rol, kısıtlar, koltuk | Üye listesi (rol, RSVP, araç ve koltuk); kendi kısıtım (çıkış, menzil, bütçe); birleştirme isteği; cihaz bağlama kodu | RSVP (Geliyorum, Belki, Gelmiyorum), koltuk, kısıtlar | "Davet linki", "Rol değiştir", "Çıkar", "Ayrıl", "Birleştir" | Misafir uyarısı: "Başka cihazda devam etmek için e-posta ekle" | `GET …/members`, `PATCH/DELETE …/members/{memberId}`, `PUT …/members/me/rsvp`, `PUT …/members/me/constraints`, `POST …/members/me/device-link-codes`, `POST …/device-links`, `POST …/members/merge`, `POST …/merge-requests/{requestId}/accept`, `POST /v1/me/guest-memberships/claim`, davet uçları | Rol bazlı | Yok | Var | Partiful ortak organizatör |
+| U-18 | Oylama | Tarih ve plan oylaması | Seçenek kartları, üç seviyeli oy, sıralama, son tarih, anonim oy, "Bilgiler değişti" işareti, B planı oylaması (A-08) | Oy, yeni seçenek, son tarih | "Oy ver", "Seçenek ekle", "Kapat" | Oylama yok: "Oylamayı aç" | `POST/GET …/polls`, `PATCH …/polls/{pollId}`, `POST …/options`, `PUT …/votes/me`, `POST …/radar` | Oy: herkes; seçenek: organizatörler (üye ve misafir ayar açıksa); açma ve kapatma: organizatörler | Yok | Var | Google listeleri emoji oy, Partiful tarih anketi |
+| U-19 | Karar | Kazanan, gerekçe, rezervasyon sorumlusu | Karar kartı, karar anı maliyeti, geçmiş, karar özeti (AI etiketli, onaylı) | Gerekçe, sorumlu | "Kilitle", "Yeniden aç", "Özeti gönder" | — | `POST …/decision`, `GET …/decisions`, `POST …/decision-summary` | Kilit: organizatörler; okuma ve özet: herkes | Yok | Var | — |
+| U-20 | Maliyet | Kişi başı | Kombinasyon önerileri, ortak ve kişisel kalemler, "Belki" senaryosu, karar anı ile fark | Kalem adı, tutar, kime | "Kalem ekle", "Seç" | — | `GET …/cost-estimate`, `PUT …/allocation`, `POST/PATCH/DELETE …/manual-items` | Okuma herkes; yazma organizatörler | Yok | Var | — |
+| U-21 | Program | Gün gün akış | Gün çizgisi, öğe kartı, gün batımı (A-18), sürüm çakışması uyarısı | Saat, başlık, not | "Ekle", "Taşı" | Boş: "Karardan taslak al" | `GET/POST/PATCH/DELETE …/itinerary-items` | Herkes ekler; başkasınınkini organizatörler siler | Yok | Var | Wanderlog |
+| U-22 | Kim ne getiriyor | Liste | Kategori, üstlenen, kamp şablonu, hava önerisi | Öğe, adet | "Ekle", "Ben getiririm" | Boş: "Şablonu yükle" | `GET/POST/PATCH/DELETE …/checklist-items` | Üye ve misafir | Yok | Var | Lambus ortak bavul |
+| U-23 | Masraf | Harcama | Liste, ekleme formu (eşit, paylı, tutar), olası mükerrer uyarısı, değişiklik geçmişi, CSV | Tutar, açıklama, ödeyen, bölüşüm | "Ekle", "Düzenle", "Sil", "CSV" | Boş: "İlk masrafı ekle" | `GET/POST/PATCH/DELETE …/expenses`, `POST …/ledger-exports`, `GET /v1/ledger-exports/{exportToken}` | Herkes ekler; başkasınınkini ve CSV'yi organizatörler | Yok | Var (tek ödeyen; A-11) | Splitwise, Tricount |
+| U-24 | Hesaplaşma | Kim kime | Net durum, en çok N−1 transfer, "Gönderdim, Aldım, Almadım", maskeli IBAN | — | "Gönderdim", "Onayla", "İtiraz", "Geri al", "IBAN'ı göster" | Borç yoksa "Hesap kapalı" | `GET …/settlement`, `POST …/transfers`, `…/mark-sent`, `…/confirm`, `…/dispute`, `…/cancel`, `GET …/members/{memberId}/payout-info` | Üye | Yok | Var (IBAN bayrağı kapalı) | Tricount uygulamasız hesaplaşma |
+| U-25 | Bildirimler `/bildirimler` | Uygulama içi bildirim | Liste, okundu işareti, bildirim ayarına bağlantı | — | "Tümünü okundu say" | Boş: "Henüz bildirim yok" | `GET /v1/notifications`, `POST /v1/notifications/read` | Hesap ve misafir | Yok | Var | — |
+| U-30 | AI işlem kaydı (yeni) | AI'nın yaptığı ve önerdiği her şey | Satır: ne, kim istedi, kim onayladı, geri al | — | "Geri al", "AI'yı bu plan için kapat" | Boş: "Bu planda AI kullanılmadı" | Yeni uç | Plan üyeleri | Yok | Yeni | Rakiplerde yok (en yakın TripIt) |
+
+#### 2.4 Tanıtım ve yasal
+
+| Kod | Ekran | Amaç | Durum | Not |
+|---|---|---|---|---|
+| U-40 | Nasıl çalışır | Radar ve grup akışı | Yok | — |
+| U-41 | Bölge sayfaları (Sapanca–Kartepe, İğneada) | SEO ve keşif | Yok | W-9; `GET /v1/regions` |
+| U-42 | SSS ve iletişim | — | Yok | — |
+| U-43 | Aydınlatma, gizlilik, çerez, kullanım koşulları | Yasal zorunluluk | Yok (Y-06) | **[HUKUK-UZMAN]** metinleri; aydınlatma sürümü backend'de var (ACC-06) |
+| U-44 | Hata sayfaları (404, 500, 503 bakım) | — | Kısmen (404 başlığı, 500 yerine 503; D-03, D-04) | — |
+| U-45 | `robots.txt`, `sitemap.xml`, favicon, manifest, OG etiketleri | — | Yok (O-10) | W-9 |
+
+#### 2.5 Mobile özgü
+
+| Kod | Ekran ya da davranış | Amaç | Backend | Not |
+|---|---|---|---|---|
+| M-01 | Push izni ve cihaz kaydı | Bildirim | Var (`POST/DELETE /v1/devices`, NOT-03) | İzin, ilk değer anında istenir; açılışta istenmez |
+| M-02 | Derin bağlantı: `/j`, `/p`, `/giris/baglanti` | Davetten uygulamaya | Var (adresler) | Universal Links ve App Links ayarı MOB dilimlerinde |
+| M-03 | Çevrimdışı plan ve acil kart (A-16) | Sinyalsiz bölge | Kısmen (plan verisi var) | 112 ve en yakın sağlık noktası; OpenFreeMap çevrimdışı karo sınırı **doğrulanacak** |
+| M-04 | Cihaz bağlama kodu ile misafir devri | Misafirin telefona geçmesi | Var | — |
+| M-05 | Mobil oturum (SES-M) | Yenileme token'ı | Var | — |
+
+### Varsayım
+- U-01…U-30 web ve mobilde aynı bilgi mimarisini kullanır. Mobilde sekmeler alt menüye taşınır: Keşfet, Planlar, Bildirimler, Hesap.
+
+### Açık soru
+- U-15'te 10 sekme mobilde çok. Seçenekler:
+  - (a) Özet, Karar, Maliyet ve Masraf birincil; diğerleri "Daha fazla" altında (öneri);
+  - (b) hepsi yatay kaydırmalı sekme.
+
+---
+
+## 3. Yönetim paneli ekranları
+
+Menü, `yonetim-paneli` kuralına göre sabit ve her sayfada aynı. Hiçbir sayfa yalnız bir sekmenin içinde saklanmaz.
+
+### Doğrulanmış
+- 92 yönetim işlemi sözleşmede tanımlı (`docs/43-openapi-admin.yaml`). Hiçbiri kodda yok.
+- Roller: `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin`.
+- Bugün yönetim işleri yalnız komut satırıyla yapılabiliyor (`apps/api/src/cli`):
+  - `beta-invite.ts`: beta davet kodu;
+  - `place-takedown.ts`: tesis kaldırma;
+  - `analytics-report.ts`: analitik raporu;
+  - `routing-dataset.ts` ve `routing-smoke.ts`: yol verisi.
+
+### Öneri
+
+| Kod | Menü grubu | Ekran | Bileşenler ve işlemler | Uçlar (sözleşmede) | Rol | Dilim |
+|---|---|---|---|---|---|---|
+| A-01 | Genel | Genel bakış | Bekleyen dört göz, açık bildirim (SLA), tazelik gecikmesi, süresi yaklaşan belgeler, iş hataları, AI bütçesi, günlük sayaçlar | Birden çok liste ucu + **yeni** özet ucu | Hepsi (role göre kart) | ADM-S |
+| A-02 | Katalog | Tesis listesi | Arama, süzgeç (bölge, durum, belge durumu, tazelik), sıralama, sayfalama, dışa aktarma | `GET /admin/v1/places` | ops_editor, ops_verifier | ADM-01 |
+| A-03 | Katalog | Tesis ayrıntısı | Üstte ad, durum, engel, sıradaki adım. Sekmeler: Genel, Birimler, Aktiviteler, Sezonlar, İletişim, Fiyat gözlemleri, Belge, Medya, Dış bağlantılar, Bildirimler, Revizyonlar, Denetim kaydı. Sağ üstte: Askıya al, Arşivle, Revizyon gönder | `GET/POST/PATCH /admin/v1/places…`, `…/units`, `…/experiences`, `…/seasons`, `…/contact-channels`, `…/price-observations`, `…/license`, `…/media`, `POST …/revisions`, `POST …/suspend`, `POST …/archive` | ops_editor yazar; ops_verifier onaylar | ADM-01, ADM-02 |
+| A-04 | Doğrulama | Dört göz kuyruğu | Revizyon listesi, fark görünümü (önce ve sonra), onay ve red gerekçesi; kendi revizyonunu onaylama engeli | `GET /admin/v1/revisions`, `GET …/{revisionId}`, `POST …/approve`, `…/reject`, `…/withdraw` | ops_verifier | ADM-02 |
+| A-05 | Doğrulama | Belge doğrulama | Belge türü, numara, kanıt (telefon, web sitesi, yerinde, KTB sorgusu, sahip belgesi), bitiş tarihi, geçmiş | `GET/PUT …/license`, `POST/GET …/license/verifications` | ops_verifier | ADM-02 |
+| A-06 | Moderasyon | Bildirim kuyruğu | "Bu bilgi yanlış" bildirimleri, 24 saat SLA sayacı, sınıf, karar, toplu kaldırma | `GET/POST /admin/v1/reports`, `GET/PATCH …/{reportId}`, `POST /admin/v1/takedowns/bulk` | moderator | ADM-06 |
+| A-07 | Katalog | Medya | Yükleme, karantina durumu, yeniden kodlama, konum bilgisi silindi mi, izin türü (kendi, yazılı izin, lisanslı) | `POST /admin/v1/media/uploads`, `…/complete`, `GET/PATCH/DELETE /admin/v1/media/{mediaId}`, `…/download-url` | ops_editor | ADM-03 |
+| A-08 | Destek | Kullanıcı ve plan destek görünümü | Maskeli kullanıcı; maskeyi açma (gerekçe ve yeniden doğrulama); plan görünümü; üye birleştirme; silme talebi | `GET /admin/v1/support/users…`, `POST …/unmask`, `GET /admin/v1/support/trips/{tripId}`, `POST …/member-merges`, `POST /admin/v1/support/deletion-requests` | support | ADM-08 |
+| A-09 | Katalog | Tazelik panosu | Aranacak tesisler, son doğrulama, görev durumu, haftalık özet | `GET /admin/v1/freshness-tasks` | ops_editor | ADM-04 |
+| A-10 | Platform | Bayraklar ve ayarlar | Bayrak listesi (açık ya da kapalı, kim, ne zaman), ayarlar, sürümler, geri dönüş | `GET /admin/v1/flags`, `PUT …/{flagKey}`, `GET /admin/v1/settings`, `PUT …/{settingKey}`, `GET /admin/v1/config-versions`, `POST …/rollback` | admin | ADM-09 |
+| A-11 | Platform | Sıralama sürümleri | Ağırlıklar, yeni sürüm, etkinleştirme, karşılaştırma | `GET/POST /admin/v1/ranking-versions`, `POST …/activate` | admin | ADM-09 |
+| A-12 | Büyüme | Kapalı beta | Davet kodları, bekleme listesi | `GET/POST/DELETE /admin/v1/beta-invites…`, `GET /admin/v1/waitlist` | admin | ADM-09 |
+| A-13 | Büyüme | Dış bağlantı ve affiliate | Ortaklar, bağlantılar, tıklama sayısı (kişisel veri yok) | `GET/POST/PATCH /admin/v1/affiliate-partners…`, `GET/POST/PATCH/DELETE /admin/v1/outbound-links…` | admin | ADM-05 |
+| A-14 | Sistem | Sistem durumu, kuyruklar ve zamanlanmış işler | 20 iş tipi: son başarılı çalışma, bekleyen, hata, deneme, süre; yeniden dene, duraklat, sürdür; outbox gecikmesi; API, worker ve AI sağlığı; veritabanı ve Valkey | **Yeni** uçlar | admin | **Yeni: ADM-10** |
+| A-15 | Sistem | AI yönetimi | Bütçe ve kullanım (var), istek kaydı (maskeli), red ve doğrulayıcı (V1–V7) oranları, bayraklar, model sürümü, eval sonucu | `GET/PUT /admin/v1/ai/budget`, `GET /admin/v1/ai/usage` + **yeni** | admin | **Yeni: ADM-11** |
+| A-16 | Sistem | Entegrasyonlar ve güvenlik olayları | Open-Meteo, Valhalla, e-posta, push, CAPTCHA, OIDC: bağlı mı, gerçek mi deneme mi, devre kesici, son hata. Anahtar gösterilmez. Güvenlik olayları: IBAN görüntüleme, maske açma, başarısız giriş, hız sınırı | **Yeni** uçlar | admin | **Yeni: ADM-12** |
+| A-17 | Denetim | Denetim kaydı | Kim, ne, önce ve sonra, iz kimliği | `GET /admin/v1/audit-logs…` | admin (kendi kaydını herkes) | ADM-07 |
+| A-18 | Yöneticiler | Yöneticiler ve rol değişikliği | Liste, rol isteği, ikinci admin onayı, devre dışı bırakma | `GET /admin/v1/admin-users…`, `POST/GET /admin/v1/role-change-requests…`, `…/approve`, `…/reject`, `POST …/deactivate` | admin | ADM-07 |
+| A-19 | Sistem | Bildirim ve e-posta gönderimleri | E-posta kutusu (outbox), push gönderimi, günlük özet, İYS aktarımı; durum, deneme, hata (alıcı maskeli) | **Yeni** uçlar | admin | ADM-10 |
+| A-20 | Raporlar | Analitik ve talep haritası | PLT-01 sayaçları (bugün CLI), boş sonuç veren aramalar (A-20) | **Yeni** uçlar | admin | ADM-10 |
+| A-21 | Hesap | Hesabım | Oturum, MFA, yeniden doğrulama, çıkış | `GET /admin/v1/me`, `POST /admin/v1/auth/…` | Hepsi | ADM-S |
+
+**Dışarıda kalan alanlar (bilinçli karar gerekir):**
+- Kullanıcı tarafı veri dışa aktarma talepleri ve hesap silme kuyruğu: A-08'e eklenebilir.
+- Site içeriği (SSS, duyuru): yok.
+- Yedek ve geri yükleme: yalnız komut satırı.
+- Şablon yönetimi (e-posta şablonları): kodda sürümlü (`login_code@2` gibi).
+
+### Varsayım
+- A-14, A-15, A-16, A-19 ve A-20 için yeni yönetim uçları gerekiyor; sözleşmede yoklar. Bu, `yonetim-paneli` kuralındaki "arka planda ne varsa panelde görünür" şartının açığı.
+
+### Açık soru
+- ADM-10/11/12 dilimleri planda ADM-08'den önce mi, sonra mı? Öneri: ADM-10 (sistem durumu) ADM-S'den hemen sonra. Kapalı betada işlerin görünmemesi en büyük işletme riski.
+
+---
+
+## 4. Yönetim ↔ kullanıcı veri bağları
+
+### Doğrulanmış (backend akışı) ve Öneri (ekran)
+
+| Yönetimde yapılan | Kullanıcıda görünen yer | Yol | Gecikme ve dikkat |
+|---|---|---|---|
+| Tesis revizyonu onaylandı (A-04) | U-06, U-07, U-03 | Yayın görünümü | Web önbelleği 300 sn; tarihlerin 7 gün eski görünmesi (Y-01) web önbelleğinden. Yayın anında yeniden doğrulama gerekir |
+| Belge süresi doldu (otomatik) | U-07'de tesis kalkar; U-15'te "Tesis artık listelenmiyor" | `catalog/license-expiry` → `trips/place-listing` | Organizatöre bildirim (var) |
+| Tesis askıya alındı ya da kaldırıldı (A-03, A-06) | Aynı | `place-takedown` ve `trips/place-listing` | Aynı |
+| Fiyat gözlemi eklendi (A-03) | U-07 fiyat ve tarihi; U-20 maliyet tahmini | Katalog | "Bilgiler değişti" işareti (GRP-07) |
+| İletişim kanalı eklendi (A-03) | U-07 düğmeleri, `/r` yönlendirmesi | `outbound` | İmzalı yönlendirme (var) |
+| Bildirim kararı (A-06) | Bildirimi yapan kullanıcıya sonuç | **Yok** | Öneri: "Bildirimin incelendi" bildirimi (NOT-01 türü) |
+| Bayrak değişti (A-10) | AI cümle kutusu, anlatım, IBAN sekmesi | `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled`, IBAN bayrağı | Önbellek süresi **doğrulanacak** |
+| Sıralama sürümü etkinleşti (A-11) | U-03 sırası, "Nasıl sıralıyoruz?" | `GET /v1/radar/ranking` | Sürüm numarası ekranda görünür |
+| Beta daveti (A-12) | U-10 davet kodu alanı | `identity` | — |
+| AI bütçesi doldu (A-15) | AI kutuları gizlenir; elle akış sürer (AI-03) | Bütçe defteri | Kullanıcıya "AI şu an kullanılamıyor" |
+| Destek maskesi açıldı (A-08) | Kullanıcı görmez | Denetim kaydı | **[HUKUK-UZMAN]** kullanıcıya bildirilmeli mi |
+| Kullanıcı "Bu bilgi yanlış" dedi (U-08) | A-06 kuyruğu, A-09 tazelik görevi | `POST /v1/places/{placeId}/reports` | 24 saat SLA |
+| Kullanıcı hesap silme istedi (U-26) | A-08 silme talepleri | `identity/account-purge` | 14 gün geri alma |
+| Radar araması boş döndü | A-20 talep haritası | `radar/retention` öncesi toplam | Kişisel veri yok, yalnız hücre ve his |
+
+### Varsayım
+- Yok.
+
+### Açık soru
+- Bildirimi yapan kullanıcıya sonuç bildirimi istenir mi? Öneri: evet, kısa ve kişisel veri içermeyen bir bildirim.
+
+---
+
+## 5. Mevcut belgelerle çelişki ve tekrar
+
+### Doğrulanmış
+
+| Konu | Mevcut belge | Bu plan | Öneri |
+|---|---|---|---|
+| Web dilimleri | docs/53 W-1…W-9 | U-kodları W-dilimlerine bağlanıyor (eşleme: [EKSIKLER_VE_GELISTIRME_PLANI.md](EKSIKLER_VE_GELISTIRME_PLANI.md)) | Çelişki yok |
+| Admin dilimleri | docs/53 ADM-S…ADM-09 | ADM-10/11/12 yeni | Sahip onayı |
+| Denetim Ek A (27 ekran) | UYGULAMA_DENETIM_RAPORU | Bu belge ayrıntılandırıyor | Tekrar değil, genişletme |
+| 12 kişilik İğneada yolculuğu | docs/31 | U-13…U-24 akışı onunla uyumlu | — |
+| `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` | Sözleşmede, kodda yok | U-15, U-26, U-12 bunlara dayanıyor | Ekranlardan önce yazılmalı |
+
+### Varsayım, Öneri, Açık soru
+- Yukarıda.

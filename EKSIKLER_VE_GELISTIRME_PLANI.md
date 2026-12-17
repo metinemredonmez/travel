@@ -1,0 +1,291 @@
+# Eksikler ve geliştirme planı (18.12.2026)
+
+Ürün geliştirme kurallarının 24–29. maddeleri için hazırlanan beş belgenin sonuncusu. Burada şunlar toplanıyor:
+- diğer dört belgenin ve gerçek uygulama denetiminin ([UYGULAMA_DENETIM_RAPORU.md](UYGULAMA_DENETIM_RAPORU.md)) bulguları;
+- [PAZAR_ARASTIRMASI.md](PAZAR_ARASTIRMASI.md) §7.2 eksik listesi.
+
+Hepsi tek listede birleştirilip puanlandı ve dilimlere bağlandı.
+
+**Kimlik önekleri:**
+
+| Önek | Kaynak |
+|---|---|
+| K, Y, O, D | Denetim bulguları (kritik, yüksek, orta, düşük) |
+| P1…P15 | PAZAR_ARASTIRMASI §7.2 eksik grupları |
+| A-xx | [AKILLI_OZELLIKLER_VE_AI_ONERILERI.md](AKILLI_OZELLIKLER_VE_AI_ONERILERI.md) yenilik listesi |
+| U-xx, A-xx (ekran), M-xx | [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) (yönetim ekranları "Ekran A-14" diye yazıldı, karışmasın diye) |
+| G-xx | Bu belgenin birleşik eksik kimliği |
+
+Puan ölçeği AKILLI belgesindekiyle aynı:
+- **Fayda:** 1–5.
+- **Maliyet:** S, M, L, XL.
+- **Uygulanabilirlik:** 1–5.
+- **Öncelik:** Ö1 ekranlarla birlikte · Ö2 açık beta öncesi · Ö3 açık beta sonrası · Ö4 karar bekliyor.
+
+---
+
+## 0. Yönetici özeti
+
+### Doğrulanmış
+
+**Nerede duruyoruz:**
+- Backend, arka servisler ve AI servisi büyük ölçüde bitti:
+  - kullanıcı API'sinde 101 işlemin 98'i yazılmış ve testli;
+  - 22 kuyruk ve 17 zamanlanmış iş çalışıyor;
+  - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
+  - güvenlik P0 kapısında 32 kontrol "Geçti", 1 kontrol "Doğrulanacak" (INP-02, sahip onayı bekleyen SAST aracı).
+- Kullanıcının gördüğü taraf çok geride:
+  - web'de 4 sayfa var ve 101 uçtan 8'ini kullanıyor;
+  - davet (`/j`), plan paylaşımı (`/p`) ve giriş bağlantısı (`/giris/baglanti`) 404 veriyor;
+  - tesis sayfasında iletişim düğmesi yok;
+  - yönetim paneli ve mobil uygulama yok; yönetim API'si (92 işlem) yalnız sözleşmede.
+- Denetimin sonucu: hiçbir sayfa kullanıma hazır değil. Ürünün değeri backend'de duruyor ama ekrana çıkmıyor.
+
+**En güçlü üç yanımız:**
+1. Tarihli ve belgeli veri: belge zorunlu, fiyat gözlemi tarihli, belge süresi dolunca tesis otomatik askıya alınıyor.
+2. Grup kararını kapatan uçtan uca akış backend'de hazır: oylama, karar kilidi, kişi başı maliyet, program, getirilecekler, masraf, hesaplaşma. Rakiplerin hiçbirinde bu akış marka bağımsız ve tek ürün içinde yok (Expedia tek marka şartı koşuyor; DUNYA belgesi §6).
+3. Güvenli AI: LLM yalnız yapılandırıyor ve anlatıyor. AI kapalıyken tam işlev var; maliyet bütçesi ve doğrulayıcılar var.
+
+**En kritik beş eksik:**
+1. Çekirdek ekranlar yok (K-01): Radar, plan, grup, masraf.
+2. Kırık bağlantılar (K-02): e-postadaki giriş bağlantısı ve davet linki 404.
+3. Tesis detayında iletişim yok (K-03). Komisyonsuz iletişim vaadi ekranda görünmüyor.
+4. Yönetim paneli yok. Veri girişi, belge doğrulama ve bildirim kuyruğu yalnız komut satırında; arka plan işleri hiçbir yerde görünmüyor.
+5. Güven ve yasal katman eksik: aydınlatma ve çerez sayfaları yok (Y-06), "Bu bilgi yanlış" ekranı yok (Y-07), web önbelleği 7 gün eski tarih gösterdi (Y-01).
+
+**Bu beş belgenin eklediği:**
+- 25 ürünün ekran düzeyinde incelemesi.
+- 22 yenilik önerisi (A-01…A-22), puanlı ve platform platform.
+- 30 kullanıcı ve 21 yönetim ekranının sayfa planı.
+- Özellik × platform matrisi; 22 kuyruğun panel karşılığı; koddan alınmış rol matrisi.
+- Dört belge çelişkisi.
+- Bu belgede birleşik ve dilime bağlı eksik listesi.
+
+### Varsayım
+- Sıralama tek geliştirici varsayımıyla yapıldı.
+
+### Öneri
+- **Sıra:** Codex 3. tur denetimi → küçük backend işleri (G-01…G-06) → yönetim paneli (ADM-S, ADM-07, ADM-10, ADM-01…) → web (W-1…W-9) → mobil (MOB-1…7).
+- Bu sıra sahibin "önce admin, sonra web sitesi, sonra mobil" kararıyla ve PAZAR K4 (a) ile aynı.
+
+### Açık soru
+- 5. bölümdeki kararlar.
+
+---
+
+## 1. Birleşik eksik listesi
+
+### Doğrulanmış (kaynak sütunu) ve Öneri (puan ve dilim)
+
+#### 1.1 Backend ve arka servis
+
+| No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
+|---|---|---|---|---|---|---|---|
+| G-01 | Sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` | Denetim §5, Y-05, P2 | 4 | M | 5 | Ö1 | Yeni: BE-A (Codex sonrası) |
+| G-02 | AI işlem kaydı, geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı | A-09, P7 (AB md. 50) | 4 | M | 5 | Ö1 | Yeni: BE-A |
+| G-03 | Paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` | O-08, A-22 | 4 | S | 5 | Ö1 | BE-A |
+| G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | BE-A |
+| G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 ile |
+| G-06 | API ↔ ekran envanter kapısı (CI betiği) | Platform §2, `yonetim-paneli` §4 (yeni) | 4 | S | 5 | Ö1 | W-1 |
+| G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
+| G-08 | Yönetim uçları: AI istek kaydı, doğrulayıcı oranları, model sürümü | Ekran A-15 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-11 |
+| G-09 | Yönetim uçları: entegrasyon durumu ve güvenlik olayları | Ekran A-16 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-12 |
+| G-10 | Birden fazla ödeyenli masraf | A-11, P5 | 4 | M | 5 | Ö2 | LED-06 (yeni) |
+| G-11 | Uygulamasız üyenin borcunu görüp kapatması | A-12 | 4 | M | 4 | Ö2 | LED-07 (yeni) |
+| G-12 | Hesaplanmış iptal ve kapora son tarihi; hatırlatma | A-04, P2 | 4 | M | 4 | Ö2 | ADM-01 alanı + NOT |
+| G-13 | Uzun hafta sonu ve bayram radarı | A-02 | 4 | M | 5 | Ö2 | RAD-13 (yeni) |
+| G-14 | Hava bozulunca B planı ve grup oylaması | A-08, P6 | 5 | M | 5 | Ö2 | GRP-15 (yeni) |
+| G-15 | Doğa güvenliği katmanı (orman yasağı, yangın, DKMP, deprem) | A-15, P6 | 5 | L | 3 | Ö2 | WX-02 (yeni) |
+| G-16 | Talep haritası (boş sonuç veren aramalar) | A-20 | 4 | M | 5 | Ö2 | ADM-10 ile |
+| G-17 | "Sürpriz yap" | RAD-12, P1 | 2 | S | 5 | Ö3 | RAD-12 |
+| G-18 | Kayıtlı arama ve geçmiş | RAD-11, P2 | 3 | M | 5 | Ö3 | RAD-11 |
+| G-19 | Gün batımı ve yıldız gözlemi zamanlaması | A-18 | 3 | S | 5 | Ö3 | WX-03 (yeni) |
+| G-20 | Hava kalitesi, polen ve deniz | A-21 | 2 | S | 4 | Ö3 | WX-03 |
+| G-21 | Rezervasyon kanıtından plan öğesi (Türkçe, WhatsApp) | A-07, P7 | 4 | L | 3 | Ö3 | AI-05 (yeni) |
+| G-22 | Tesis soru-cevabı (yalnız doğrulanmış alanlardan) | A-05 | 3 | M | 4 | Ö3 | AI-06 (yeni) |
+| G-23 | Yan yana kıyas | A-06, P2 | 4 | M | 5 | Ö2 | W-2 ile |
+| G-24 | Viator affiliate | OUT-01, P11 | 3 | M | 3 | Ö2 | OUT-01 (sahip hesabı bekliyor) |
+
+#### 1.2 Yönetim paneli
+
+| No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
+|---|---|---|---|---|---|---|---|
+| G-30 | Panel kabuğu, OIDC ve MFA, yeniden doğrulama | ADM-S, P10 | 5 | L | 4 | Ö1 | ADM-S |
+| G-31 | Rol yönetimi, ikinci admin onayı, denetim kaydı | ADM-07 | 5 | L | 5 | Ö1 | ADM-07 |
+| G-32 | Sistem durumu, kuyruklar, gönderimler, raporlar (Ekran A-14, A-19, A-20) | G-07 | 5 | L | 4 | Ö1 | ADM-10 |
+| G-33 | Veri girişi (tesis, birim, aktivite, sezon, iletişim, fiyat) | ADM-01 | 5 | XL | 5 | Ö1 | ADM-01 |
+| G-34 | Belge doğrulama ve dört göz | ADM-02 | 5 | L | 5 | Ö1 | ADM-02 |
+| G-35 | Medya: karantina, yeniden kodlama, konum bilgisi silme | ADM-03, O-06 | 4 | L | 4 | Ö1 | ADM-03 |
+| G-36 | Tazelik panosu | ADM-04 | 4 | M | 5 | Ö2 | ADM-04 |
+| G-37 | Dış bağlantı ve affiliate | ADM-05 | 3 | M | 5 | Ö2 | ADM-05 |
+| G-38 | Bildirim kuyruğu ve 24 saat SLA | ADM-06 | 5 | M | 5 | Ö1 | ADM-06 |
+| G-39 | Bayrak, ayar, sıralama, beta | ADM-09 | 4 | M | 5 | Ö1 | ADM-09 |
+| G-40 | Destek görünümü (maskeli) | ADM-08 | 3 | M | 5 | Ö2 | ADM-08 |
+| G-41 | AI yönetimi (Ekran A-15) | G-08 | 4 | M | 4 | Ö2 | ADM-11 |
+| G-42 | Entegrasyon ve güvenlik olayları (Ekran A-16) | G-09 | 4 | M | 4 | Ö2 | ADM-12 |
+| G-43 | Tesis sahibi paneli | P10 | 4 | XL | 3 | Ö4 | Karar (PRD'de W, faz 2) |
+
+#### 1.3 Web (tanıtım sitesi ve uygulama)
+
+| No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
+|---|---|---|---|---|---|---|---|
+| G-50 | Tasarım sistemi, koyu tema, landmark, 44 px dokunma alanı, geniş ekran düzeni | Y-02, D-01, D-02, D-07 | 5 | L | 5 | Ö1 | W-1 |
+| G-51 | Ana sayfa: değer önerisi, cümle kutusu, girişliyse "Devam eden planın" | Y-03, O-09, U-01, A-01 | 5 | M | 5 | Ö1 | W-1, W-2 |
+| G-52 | Giriş: bağlantı sayfası, OIDC düğmeleri, girişten sonra yönlendirme, yanlış kod mesajı | K-02, Y-04, O-05, U-10, U-11 | 5 | M | 5 | Ö1 | W-1 |
+| G-53 | Radar formu, sonuçlar, plan detayı, paylaşılan plan | K-01, U-02…U-05, P8 | 5 | L | 5 | Ö1 | W-2, W-3 |
+| G-54 | Tesis detayı: iletişim, konum, hava, fotoğraf, "Bu bilgi yanlış", "o hafta sonu açık" rozeti | K-03, O-01, O-02, O-06, Y-07, A-03 | 5 | M | 5 | Ö1 | W-3 |
+| G-55 | Web önbelleğinin yayında yenilenmesi (eski tarih sorunu) | Y-01 | 5 | S | 5 | Ö1 | W-1 |
+| G-56 | Grup planı ekranları ve davet (`/j`) | K-01, K-02, U-13…U-22 | 5 | XL | 5 | Ö1 | W-4 |
+| G-57 | Masraf ve hesaplaşma | U-23, U-24 | 5 | L | 5 | Ö1 | W-5 |
+| G-58 | Hesap, bildirimler, çerez bandı, silme, dışa aktarma | U-25…U-27, P8 | 4 | L | 5 | Ö1 | W-6 |
+| G-59 | Harita | RAD-10, P8 | 4 | L | 4 | Ö2 | W-7 (K6 kararı) |
+| G-60 | Yasal sayfalar (aydınlatma, gizlilik, çerez, koşullar) | Y-06 **[HUKUK-UZMAN]** | 5 | S | 3 | Ö1 | W-6 (metin hukuktan) |
+| G-61 | Bekleme listesi ve davet şartının açıklanması | Y-05, U-12 | 4 | S | 5 | Ö1 | W-1 |
+| G-62 | Hata sayfaları (404 başlığı, 503) | D-03, D-04 | 2 | S | 5 | Ö1 | W-1 |
+| G-63 | `/v1/me` çift çağrısı | D-05 | 1 | S | 5 | Ö1 | W-1 |
+| G-64 | Çelişkili metinler, liste kullanılabilirliği | O-03, O-04 | 3 | S | 5 | Ö1 | W-1, W-3 |
+| G-65 | Meta, favicon, manifest, `robots.txt`, `sitemap.xml`, bölge sayfaları, SEO ve GEO | O-10, U-41, U-45, P8 | 4 | M | 5 | Ö2 | W-9 |
+| G-66 | e2e testleri ve WCAG 2.2 AA | W-8, P14 | 4 | L | 5 | Ö2 | W-8 |
+| G-67 | AI işlem kaydı ekranı (U-30) | G-02 | 4 | S | 5 | Ö1 | W-4 |
+| G-68 | İngilizce | PLT-02, P8 | 2 | M | 5 | Ö3 | W-9 sonrası |
+
+#### 1.4 Mobil
+
+| No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
+|---|---|---|---|---|---|---|---|
+| G-80 | Expo uygulaması, oturum, alt menü | P9 | 5 | XL | 4 | Ö2 | MOB-1…3 |
+| G-81 | Push istemcisi ve izin akışı | M-01, P9 | 4 | M | 4 | Ö2 | MOB-4 (sağlayıcı kararı) |
+| G-82 | Derin bağlantılar (`/j`, `/p`, `/giris/baglanti`) | M-02 | 5 | S | 4 | Ö2 | MOB-2 |
+| G-83 | Çevrimdışı plan ve acil kart | A-16, M-03, P9 | 4 | M | 4 | Ö2 | MOB-6 |
+| G-84 | Dönüş saati bekçisi | A-17 | 3 | M | 3 | Ö4 | Karar |
+
+#### 1.5 Karar bekleyen ve ertelenen
+
+Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
+
+| No | Eksik | Kaynak | Öncelik | Bağlı karar |
+|---|---|---|---|---|
+| G-90 | Grup asistanı (yalnız çağrılınca konuşan) | A-10 | Ö4 | PRD Won't: grup sohbeti |
+| G-91 | Yakıt, köprü ve otoyol payı | A-13 | Ö4 | **[HUKUK-UZMAN]** ücretli yolcu taşıma |
+| G-92 | Arabasız radar | A-19 | Ö4 | PRD Won't: toplu taşıma |
+| G-93 | Ulaşım önerisi (yalnız affiliate) | AKILLI §8, P11 | Ö4 | Karar 1 (5. bölüm) |
+| G-94 | Fiyat değişikliği bildirimi yerine tazelik bildirimi | AKILLI §8, P13 | Ö4 | Karar 2 |
+| G-95 | Kanıttan masraf (fiş) | A-07, P7 | Ö4 | Karar 3; PRD Won't |
+| G-96 | Yorumlar | P12 | Ö4 | K10 |
+| G-97 | Platform içi rezervasyon ve ödeme, dinamik paket, ücretli üyelik | P13 | Ö4 | K5, K11; CLAUDE.md ertelenenler |
+| G-98 | Kendi MCP sunucusu ve sohbet uygulamaları | P11 | Ö4 | Skift testi riski (DUNYA §7) |
+| G-99 | P14–P15'teki diğer maddeler (kurumsal hesap, canlı konum, GPX, referral…) | P14, P15 | Ö4 | K11 |
+
+### Varsayım
+- Maliyetler tek geliştirici için kaba tahmin.
+
+### Açık soru
+- Yeni dilim kimlikleri sahip onayıyla docs/53'e eklenir: BE-A, ADM-10/11/12, LED-06/07, RAD-13, GRP-15, WX-02/03, AI-05/06.
+
+---
+
+## 2. Dilim sırası
+
+### Öneri
+
+| Sıra | Dilim | İçerik (G) | Not |
+|---|---|---|---|
+| 0 | Codex 3. tur denetimi | — | İstem hazır; bulgular önce kapanır |
+| 1 | BE-A | G-01, G-02, G-03, G-04 | Backend kapsamı; ekranlardan önce |
+| 2 | ADM-S | G-30 | — |
+| 3 | ADM-07 | G-31 | — |
+| 4 | ADM-10 | G-07, G-32, G-16 | Arka plan işlerinin görünmesi |
+| 5 | ADM-01…03 | G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi |
+| 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | — |
+| 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | — |
+| 8 | W-1 | G-50, G-52, G-55, G-61, G-62, G-63, G-64, G-06, G-51 (kabuk) | Tasarım sistemi ve kırık bağlantılar |
+| 9 | W-2, W-3 | G-51, G-53, G-54, G-23 | Radar ve tesis |
+| 10 | W-4, W-5 | G-56, G-57, G-67 | Grup ve masraf |
+| 11 | W-6 | G-58, G-60 | Yasal metinler hukuktan |
+| 12 | Ö2 backend | G-10, G-11, G-12, G-13, G-14, G-15, G-24 | Açık beta öncesi |
+| 13 | W-7, W-8, W-9 | G-59, G-66, G-65 | — |
+| 14 | MOB-1…7 | G-80…G-83 | — |
+| 15 | Ö3 | G-17…G-22, G-68 | Açık beta sonrası |
+| — | Ö4 | G-43, G-84, G-90…G-99 | Karar gelince sıraya girer |
+
+### Doğrulanmış
+- Sahibin kapsam kararına göre bu oturumun işi backend, arka servisler ve AI. Sıra 0–1 ve 12 bu kapsamda.
+- Yönetim, web ve mobil dilimleri ayrı onayla başlar.
+
+### Varsayım, Açık soru
+- Yok.
+
+---
+
+## 3. Platform başına kısa durum
+
+Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §5.
+
+| Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
+|---|---|---|---|
+| Backend | 98/101 uç | 24 (G-01…G-24) | BE-A |
+| Arka servis | 22 kuyruk | Panel görünürlüğü (G-07) | ADM-10 |
+| AI | 3 özellik, eval kapısı | G-02, G-21, G-22 | BE-A (G-02) |
+| Yönetim | 0/92 işlem kodda | 14 (G-30…G-43) | ADM-S |
+| Web | 4 sayfa, 8/101 uç | 19 (G-50…G-68) | W-1 |
+| Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
+
+---
+
+## 4. Belgeler arası çelişki ve tekrar
+
+### Doğrulanmış
+
+| No | Çelişki | Nerede | Öneri |
+|---|---|---|---|
+| Ç-1 | Splitwise Itemize tarihi 16.10 ↔ 14.10.2026 | PAZAR ↔ docs/20 ve basın | PAZAR 14.10 olarak düzeltilsin |
+| Ç-2 | Tatilsepeti'nde tüketici AI asistanı "bulunamadı" ↔ Tassis var | PAZAR §5.3 | Not düşülsün |
+| Ç-3 | TCDD "araştırılamadı" ↔ açık API yok, "Boş Yer Takip" var | docs/10 §B5.2 | Güncellensin |
+| Ç-4 | MCP önceliği ↔ ChatGPT'nin seyahat uygulamalarını sık devre dışı bırakması | PAZAR P11 | Risk notu eklensin |
+| Ç-5 | Sahibin örnek listesi (fiyat bildirimi, ulaşım, rezervasyondan takvim) ↔ ertelenenler ve PRD Won't | AKILLI §8 | Karar 1–3 |
+| Ç-6 | Kanıttan masraf ↔ PRD "Fiş fotoğrafı (W)" | AKILLI A-07 | Karar 3 |
+| Ç-7 | CLAUDE.md "Bu aşama yalnızca araştırma ve dokümantasyon" ↔ 11.12.2026'dan beri kod yazılıyor (sahip onayıyla) | CLAUDE.md kural 1 | Karar 7 |
+| Ç-8 | Yönetim sözleşmesinde sistem, AI kaydı ve entegrasyon uçları yok ↔ `yonetim-paneli` kuralı | docs/43-openapi-admin | ADM-10/11/12 |
+
+**Tekrar:** Beş belge bilerek ayrıldı:
+- PAZAR fiyat, iş modeli ve Türkiye pazarını;
+- denetim bugünkü ekranları;
+- bu beş belge ekran, AI, platform ve plan boyutunu ele alıyor.
+
+Kesişen maddeler (P6 hava, P7 AI etiketi, P9 çevrimdışı) "genişletme" diye işaretlendi.
+
+### Varsayım
+- Bu turda mevcut belgeler (PAZAR, docs/10, docs/20, docs/30, docs/53, CLAUDE.md kuralları) değiştirilmedi. Düzeltmeler sahip onayıyla yapılacak.
+
+---
+
+## 5. Sahipten beklenen kararlar
+
+Önerilen seçenek ilk sırada.
+
+| No | Karar | Seçenekler |
+|---|---|---|
+| 1 | Ulaşım önerisi | (a) Ertele; MVP'de yok. (b) Yalnız affiliate yönlendirme (FlixBus, Ferryhopper), ifşayla **[HUKUK-UZMAN]** |
+| 2 | "Fiyat değişikliği bildirimi" | (a) Yerine gözlem tabanlı tazelik bildirimi ("tesis yeni fiyat bildirdi"). (b) Fiyat izleme; fiyat karşılaştırma motoru kararını açar |
+| 3 | Kanıttan plan öğesi ve masraf | (a) Yalnız plan öğesi (A-07); masraf PRD'deki gibi Won't. (b) Masrafa da uygula |
+| 4 | Yeni dilimler | (a) BE-A ve ADM-10/11/12 docs/53'e eklensin; ADM-10, ADM-07'den hemen sonra. (b) Mevcut sıra korunsun |
+| 5 | Ö1 yenilik seti | (a) A-01, A-03, A-09, A-22 ekranlarla birlikte. (b) Yalnız PRD kapsamı |
+| 6 | Tanıtım sitesi | (a) Aynı Next.js uygulamasında. (b) Ayrı statik site |
+| 7 | CLAUDE.md "yalnızca araştırma" ifadesi | (a) Sahip güncellesin: "kod yazımı 11.12.2026'da onaylandı". (b) Olduğu gibi kalsın |
+| 8 | Belge düzeltmeleri (Ç-1…Ç-4) | (a) Ayrı küçük belge işi olarak yapılsın. (b) Bir sonraki pazar araştırması güncellemesinde |
+| 9 | Yönetim rolleri | (a) Birleşebilir; dört gözde aynı kişi yazıp onaylayamaz. (b) Tek rol |
+| 10 | İş geçmişi | (a) Veritabanında `job_run`, 30 gün. (b) Yalnız BullMQ kaydı |
+
+Önceden açık olan PAZAR kararları (K2 KTB başvurusu, K5 gelir modeli, K6 harita karosu, K8 Open-Meteo ticari plan, K9 SMS, K10 yorumlar, K11 ertelenenler, K12 AB) geçerliliğini koruyor.
+
+---
+
+## 6. Bu turda yapılmayanlar
+
+| Konu | Neden |
+|---|---|
+| Uygulama kodu | İstek: "Şimdilik uygulama kodunu değiştirme" |
+| Yönetim ve mobil ekran denetimi | Uygulamalar yok |
+| Tatilbudur ve Jolly ekranları | Siteler otomatik erişime 403 döndü |
+| Rakip uygulamalarda hesap açma ve form doldurma | Güvenlik kuralı; yalnız sayfa okuma |
+| Mevcut belgelerdeki çelişkilerin düzeltilmesi | Sahip kararı (Karar 8) |
