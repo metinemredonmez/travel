@@ -167,73 +167,9 @@ Kanıt `dosya:satır` biçiminde. Testler: birim (api 68, db 7, web 6) ve entegr
 
 ## 4. Sahibin diğer projelerinde hazır kod
 
-Yalnız okundu; başka projelerde hiçbir dosya değişmedi. Taranmayanlar:
-- `.env*` ve sır dosyaları;
-- `node_modules`, `.venv`, `dist`, `build`, `.next`;
-- başka oturumların worktree'leri, `~/.codex`, sır ya da kişisel belge içeren klasörler.
+Bu bölüm sahibin diğer projelerinin adlarını ve dosya yollarını içerdiği için herkese açık depodan çıkarıldı (18.12.2026). Tam metin sahibin özel notlarında duruyor. Aşağıdaki tablolarda "Hazır kod" sütunu yalnız hazır kod olup olmadığını gösterir ("Var (özel not)" ya da "—").
 
-Önceki karar gereği bazı projelerden kod alınmaz: başka markalara ya da müşterilere ait projeler, ücretli şablonlar, hazır UI kabukları ve YediOda kiti. Bu projelerdeki eşleşmeler en fazla desen olarak not edildi.
-
-Yollar proje klasörüne göre yazıldı (`~/Desktop/` ya da `~/Code/` altı).
-
-### Doğrulanmış
-
-| Özellik | Proje | Dosyalar | Testi var mı | travel'a uyar mı | Nasıl alınır |
-|---|---|---|---|---|---|
-| iyzico ve Stripe ödeme: barındırılan form, yanıt imzası, IYZWSv2, çift ödemede otomatik iade, ödeme kararı | maeyja backend | `maeyja/backend/src/modules/orders/` (iyzico.client.ts, iyzico.basket.ts, payment-verdict.ts, checkout.service.ts) | Var: payment-verdict.spec, iyzico.basket.spec, order-lifecycle.spec | Evet (P13) | Kopyala ve uyarla (Prisma yerine Kysely) |
-| iyzico 3D Secure, iyzico webhook'u, HMAC webhook doğrulama (zaman damgası, tekrar koruması) | yoga | `yoga/yoga-meditation-full-app/src/` (services/iyzicoService.ts, webhooks/iyzicoWebhook.ts, middleware/webhookSecurity.ts, utils/webhookCrypto.ts) | Var: tests/unit/webhooks/iyzicoWebhook.test.ts | Kısmen (Express) | Deseni NestJS'e uyarla |
-| Push: FCM, Expo jetonu ayrımı, çok cihaz, jeton sahipliği, push sağlığı, rozet eşitleme | fal-app | `fal-app/apps/backend/src/modules/notifications/` (fcm.service.ts, push-cihaz.ts, push-saglik.ts, rozet-esitleme.service.ts) | Var: push-token-ownership.spec, fcm-direct-send.spec, push-cihazlari.spec | Evet (P6) | Kopyala ve uyarla |
-| SMS: Netgsm ve telefonla giriş | pod | `pod/podcast_app/backend/src/modules/sms/` | Var: test/unit/sms/settings-hardening.spec.ts | Evet (K9'a bağlı) | Kopyala ve uyarla |
-| SMS pompalama koruması: yurt dışı numara kapatma, IP ya da IPv6 /64 başına günlük tavan | yoga | `yoga/yoga-meditation-full-app/src/services/smsGuard.ts` | Var: otpSmsGuard.test.ts, smsPumpingGuard.test.ts | Evet | Ortak pakete çıkar |
-| Ticari ileti sınıflandırıcı (İYS ve KVKK açısından pazarlama mı, bilgilendirme mi) | yoga, fal-app | `yoga/yoga-meditation-full-app/src/services/campaignClassifier.ts`, `fal-app/apps/backend/src/modules/broadcast/kampanya-siniflandirma.ts`, `…/notifications/kampanya-izni.ts` | Var: campaignClassifier.test.ts, kampanya-izni.spec | Evet (P6) | Ortak pakete çıkar |
-| Yorum ve puan: onay bekleyen yorum, "Faydalı" ve "Bildir", 3 raporda gizleme, sohbet temizleme, kullanıcı engelleme | yoga | `yoga/yoga-meditation-full-app/src/services/studioReviewService.ts`, `…/src/utils/chatModeration.ts`, `…/src/services/userBlockService.ts` | Var: studioReviews.test.ts, chatModeration.test.ts, studioReport.test.ts | Evet (P4, P12) | Kopyala ve uyarla |
-| Yorum ve moderasyon | pod | `pod/podcast_app/backend/src/modules/reviews/`, `…/moderation/` | Var: reviews.service.spec, moderation.service.spec | Evet (P12) | Kopyala ve uyarla |
-| Favori ve istek listesi | yoga, pod, maeyja | `…/yoga-meditation-full-app/src/services/favoriteService.ts`, `pod/podcast_app/backend/src/modules/favorites/`, `maeyja/backend/src/modules/wishlist/` | yoga ve pod'da var, maeyja'da yok | Evet (P2) | Kopyala (basit) |
-| Yer arama ve geocoding: Photon ve Nominatim, Redis önbelleği, saniyede 1 istek sırası | fal-app | `fal-app/apps/backend/src/modules/konum/` (dunya-arama.service.ts, nominatim-sinirlayici.ts) | Var: dunya-arama.spec, konum.service.spec | Evet (P1, gerekirse) | Kopyala ve uyarla |
-| Harita kümeleme ve yer işareti (Google haritası, PostGIS yok) | yoga | `…/yoga-meditation-full-app/mobile/components/map/`, `…/src/services/studioSearchService.ts` | Var: mapModel.test.ts, mapLayers.test.ts | Kısmen | Yalnız desen; bizde PostGIS var |
-| Türkçe harf katlama (aynı işin 6 kopyası) | yoga, fal-app, tahsilat-rehberi | `…/map/googleMapPlacesService.ts`, `…/kampanya-siniflandirma.ts`, `tahsilat-rehberi/collection-guide/backend/src/modules/import/import-schema.ts` | Kısmen | Evet | Ortak pakete çıkar (travel'da da var) |
-| i18n, web: next-intl 4, 11 dil, AI ile eksik çeviri doldurma | maeyja | `maeyja/web/i18n/`, `…/web/messages/*.json`, `maeyja/backend/src/modules/ai/translation-fill.ts` | Belirsiz | Evet (P8) | Kopyala; test yaz |
-| LLM araç döngüsü, sunucuda doğrulanan araç onay kapısı, dış içerik onay kapısı, SSE ve WebSocket sohbeti | fal-app | `fal-app/apps/backend/src/agents/` (base.agent.ts, arac-onayi.ts, tool-safe-messages.ts), `…/modules/chat/` | Var: ucretli-arac-onayi.spec, dis-icerik-onay-kapisi.spec, tool-safe-messages.spec | Evet (P7) | Deseni uyarla; SDK sürümü eski (0.32) |
-| AI eval seti ve çalıştırıcı (golden ve adversarial veri, eşik altında çıkış kodu 1), sağlayıcı soyutlaması, sahte sağlayıcı, fiyatlandırma | learning-eng | `learning-eng/evals/`, `…/apps/api/src/evals/`, `…/apps/api/src/ai/` (anthropic-providers.ts, mock-providers.ts, pricing.ts) | Var: run.spec, scoring.spec, guards.spec | Çok uyar (P7) | Kopyala |
-| FastAPI AI servisi iskeleti: gövde okunmadan ASGI kapısı (sabit zamanlı bearer, 1 MiB sınırı), sağlayıcı katmanı, fiyatlandırma | sheduhq | `sheduhq/services/ai/src/shedu_ai/` (gate.py, providers.py, claude.py, pricing.py) | Var: test_contract.py, test_claude.py, test_api.py | Çok uyar (P7) | Kopyala. **İzinli listede yok; K7** |
-| Grup daveti: tokenHash, süre sınırı, tek kullanımlık atomik kabul | tahsilat-rehberi | `tahsilat-rehberi/collection-guide/backend/src/modules/auth/auth.service.ts` | Var: invitation-policy.spec.ts | Evet (P3) | Kopyala ve uyarla |
-| Referral, süreli paylaşım linki, önizleme botlarını sayımdan ayırma | fal-app | `fal-app/apps/backend/src/modules/referral/`, `…/share/` (share.service.ts, bot-tespiti.ts) | Var: referral.service.spec, share/__tests__ | Evet (P3, P15) | Kopyala ve uyarla |
-| WebSocket: tek noktada origin kontrolü ve mesaj boyutu sınırı | pod | `pod/podcast_app/backend/src/ws/` (gateway.adapter.ts, ws-origin.ts) | Kısmen | Evet (P4) | Kopyala; test yaz |
-| Çerez rızası ve rızaya bağlı ölçüm (sunucuyla event id üzerinden tekilleştirme) | maeyja, fal-app | `maeyja/web/lib/tracking.ts`, `fal-app/apps/web/src/components/CookieBanner.tsx`, `…/legal/CerezTercihleri.tsx` | Yok | Evet (P6, P8) | Kopyala ve uyarla; test yaz |
-| Hesap silme ve Apple SIWA jetonunun iptali (App Store 5.1.1(v)) | translate-app | `translate-app/apps/api/app/accounts.py`, `…/apple_revoke.py` | Var: tests/test_account_delete.py | Evet (P2) | NestJS'e uyarla |
-| Hesap silme temizliği | fal-app | `fal-app/apps/backend/src/modules/users/hesap-silme-temizligi.ts` | Kısmen | Evet (P2) | Uyarla |
-| Expo iskeleti (Expo 58, Expo'nun MIT şablonu) | learning-eng | `learning-eng/apps/mobile` | Neredeyse boş | Evet (P9) | Kopyala |
-| Expo uygulaması (Expo 54, expo-router 6, zustand, react-query) | fal-app | `fal-app/apps/mobile` | Var | Evet (P9) | Parça parça al |
-| Admin paneli (Next 16, shadcn, TOTP MFA) | maeyja/admin | `maeyja/admin` | Doğrulanmadı | Evet (P10) | İzin gelince uyarla |
-
-**Bulunamadı (bizim yazmamız gerekecek):**
-- pazaryeri ya da split ödeme (iyzico alt üye işyeri);
-- e-Arşiv ve e-Fatura entegrasyonu. yoga'daki `invoiceService.ts` yalnız PDF üretiyor ve fatura numarasını `Math.random` ile oluşturuyor; **alınmamalı**;
-- İYS API entegrasyonu (yalnız sınıflandırıcı var);
-- MapLibre, Mapbox ya da Leaflet web haritası;
-- Postgres tam metin araması (unaccent, pg_trgm);
-- iCal (.ics) dışa aktarma; tek iz, kodu alınmayan bir projede;
-- anket ve oylama;
-- grup masraf paylaşımı ve borç sadeleştirme.
-
-**Sır içerebilecek dosyalar:** Taramada diğer projelerde sır içerebilecek birkaç dosya görüldü; hiçbiri açılmadı. Bu depo herkese açık olduğu için yolları ve türleri burada değil, yalnız sahibe iletildi.
-
-**Ters yön: travel'da olup diğer projelere yarayabilecekler:**
-- Kysely ile PostGIS yakınlık ve hücre katmanı (`apps/api/src/modules/geo/`); yoga'nın Prisma ile yaptığı kümelemenin yerini alabilir.
-- Valkey ve BullMQ iş kuyruğu kataloğu, zamanlayıcı ve outbox (`apps/api/src/platform/queues.ts`, `apps/api/src/platform/worker/`); fal-app ve yoga'daki cron'lara örnek olur.
-- Rol yetki envanteri testi (`packages/db/test/migrations.int.test.ts`): her projede "uygulama rolü admin tablolarına ulaşamaz" kanıtı.
-- Devre kesici ve tek uçuşlu dış çağrı (`apps/api/src/modules/weather/circuit-breaker.ts`, `apps/api/src/modules/weather/forecasts.ts`).
-- İmzalı dış yönlendirme ve hedef politikası (`apps/api/src/modules/outbound/`).
-- NestJS 12 modül ve test düzeni ortak şablona dönüşebilir (yalnız learning-eng NestJS 12 kullanıyor).
-
-### Varsayım
-- Alınan kodun her biri `guvenlik` P0 kontrollerinden yeniden geçer ve testleriyle gelir; testi yoksa test yazılır. Kaynağı karar kaydına yazılır. Sır, anahtar ve gerçek kullanıcı verisi taşınmaz.
-
-### Öneri
-- Türkçe katlama, SMS koruması, ticari ileti sınıflandırıcı ve ödeme kararı en az üç projede tekrar ediyor. travel'a alınırken bir ortak pakete çıkarılması iyi olur.
-
-### Açık soru
-- sheduhq'dan kod alınabilir mi? (K7)
+Alınan kodun kuralları değişmedi: her parça `guvenlik` P0 kontrollerinden yeniden geçer ve testleriyle gelir; testi yoksa test yazılır. Sır, anahtar ve gerçek kullanıcı verisi taşınmaz.
 
 ---
 
@@ -514,10 +450,10 @@ Sütunlar: Özellik | Kimde var | Bizde | Hazır kod | Sprint. Sprint numaralar�
 | Özellik | Kimde var | Bizde | Hazır kod | Sprint |
 |---|---|---|---|---|
 | E-posta ile kodla giriş | Yaygın | Var | — | — |
-| Apple ve Google ile giriş | Yaygın | Yok | translate-app (Apple iptal) | P2 |
+| Apple ve Google ile giriş | Yaygın | Yok | Var (özel not) | P2 |
 | Kapalı beta ve bekleme listesi | Voyage Labs, Vayo (özel beta) | Kısmen | — | P2 |
-| Misafir katılımı ve hesaba yükseltme | Splitwise (QR), Partiful | Yok | tahsilat-rehberi (davet) | P3 |
-| Hesap silme (uygulama içi ve web) | Mağaza kuralı | Yok | translate-app, fal-app | P2 |
+| Misafir katılımı ve hesaba yükseltme | Splitwise (QR), Partiful | Yok | Var (özel not) | P3 |
+| Hesap silme (uygulama içi ve web) | Mağaza kuralı | Yok | Var (özel not) | P2 |
 | Veri dışa aktarma | KVKK ilgili kişi hakkı | Yok | — | P2 |
 | Kurumsal ve ekip hesabı | Enuygun Kurumsal, Setur, Etstur | Yok | — | P15 |
 | Hediye ve aile aboneliği | Komoot | Yok | — | P15 |
@@ -533,9 +469,9 @@ Sütunlar: Özellik | Kimde var | Bizde | Hazır kod | Sprint. Sprint numaralar�
 | Boş sonuçta gevşetme önerisi | Bulunamadı | Yok | — | P1 |
 | "Sürpriz yap" | Bulunamadı | Yok | — | P1 |
 | Yakın patika ve aktivite noktaları | AllTrails, Komoot, Hipcamp | Yok | — | P1 |
-| İlçe ve yer araması | Yaygın | Var | fal-app (Photon/Nominatim) | — |
-| Harita görünümü | Enuygun, Etstur, Kampyeri, Hipcamp | Yok | yoga (desen) | P1 (API), P8 (web), P9 (mobil) |
-| Favori ve kaydetme listesi, karşılaştırma | Airbnb, Komoot, AllTrails, Hipcamp | Yok | yoga, pod | P2 |
+| İlçe ve yer araması | Yaygın | Var | Var (özel not) | — |
+| Harita görünümü | Enuygun, Etstur, Kampyeri, Hipcamp | Yok | Var (özel not) | P1 (API), P8 (web), P9 (mobil) |
+| Favori ve kaydetme listesi, karşılaştırma | Airbnb, Komoot, AllTrails, Hipcamp | Yok | Var (özel not) | P2 |
 | Kayıtlı arama ve arama geçmişi | Airbnb | Yok | — | P2 |
 | Offline harita ve plan | AllTrails, Komoot, park4night, Kampyeri, Mindtrip | Yok | — | P9 |
 | Kalabalık ve yoğunluk bilgisi | AllTrails, Komoot | Yok | — | P15 |
@@ -551,7 +487,7 @@ Sütunlar: Özellik | Kimde var | Bizde | Hazır kod | Sprint. Sprint numaralar�
 | KTB doğrulama sistemiyle entegrasyon | Genelge 2026/4 platformlardan istiyor | Yok | — | P2 |
 | "Bu bilgi yanlış" bildirimi | Doğrulanamadı | Var | — | — |
 | İptal ve ödeme koşulu bilgisi | Tatilsepeti | Yok | — | P2 |
-| Yorum, puan, alt puan | Etstur, Enuygun, Airbnb, Tripadvisor | Yok | yoga, pod | P12 |
+| Yorum, puan, alt puan | Etstur, Enuygun, Airbnb, Tripadvisor | Yok | Var (özel not) | P12 |
 | AI yorum özeti | Airbnb, GetYourGuide, Viator | Yok | — | P12 |
 | Tehlike ve yangın uyarısı | AllTrails, Komoot | Yok | — | P6 |
 
@@ -559,9 +495,9 @@ Sütunlar: Özellik | Kimde var | Bizde | Hazır kod | Sprint. Sprint numaralar�
 
 | Özellik | Kimde var | Bizde | Hazır kod | Sprint |
 |---|---|---|---|---|
-| Grup planı ve davet linki | Mindtrip, Partiful, Anywayr | Yok | tahsilat-rehberi | P3 |
+| Grup planı ve davet linki | Mindtrip, Partiful, Anywayr | Yok | Var (özel not) | P3 |
 | RSVP | Partiful, Snapchat Plans | Yok | — | P3 |
-| Paylaşım kartı ve plan linki | Viator (Reservation Sharing), Partiful | Yok | fal-app (share, bot tespiti) | P3 |
+| Paylaşım kartı ve plan linki | Viator (Reservation Sharing), Partiful | Yok | Var (özel not) | P3 |
 | Rol yönetimi | Mindtrip | Yok | — | P3 |
 | Tarih oylaması | Partiful (Find a Time) | Yok | — | P4 |
 | Yer ve plan oylaması | Mindtrip, Roameo, Anywayr | Yok | — | P4 |
@@ -569,7 +505,7 @@ Sütunlar: Özellik | Kimde var | Bizde | Hazır kod | Sprint. Sprint numaralar�
 | Ortak program ve ortak düzenleme | Mindtrip, Roadtrippers Pro, Wanderlog | Yok | — | P4 |
 | "Kim ne getiriyor" | Bulunamadı | Yok | — | P4 |
 | Takvime ekle (.ics) | Doğrulanmış kaynakta görülmedi | Yok | — | P4 |
-| Grup sohbeti ve moderasyon | Mindtrip, NexCoreX | Yok | yoga (moderasyon, engelleme), pod (WebSocket) | P4 |
+| Grup sohbeti ve moderasyon | Mindtrip, NexCoreX | Yok | Var (özel not) | P4 |
 | Hatırlatıcı | Partiful, Snapchat Plans | Yok | — | P6 |
 
 #### Masraf
@@ -587,13 +523,13 @@ Sütunlar: Özellik | Kimde var | Bizde | Hazır kod | Sprint. Sprint numaralar�
 
 | Özellik | Kimde var | Bizde | Hazır kod | Sprint |
 |---|---|---|---|---|
-| Doğal dilden arama | Herkes | Yok | fal-app (araç döngüsü), sheduhq (iskelet) | P7 |
+| Doğal dilden arama | Herkes | Yok | Var (özel not) | P7 |
 | Plan anlatımı | Mindtrip, Layla, Google | Yok | — | P7 |
 | Grup sohbet ve karar özeti | Mindtrip | Yok | — | P7 |
 | Linkten, fotoğraftan, ekran görüntüsünden plan | Wanderlog, Layla | Yok | — | P7 |
 | Ekipman ve "yanına al" listesi | AllTrails (Claude'da) | Yok | — | P7 |
 | Planı izleyen ajan (hava bozulursa uyar) | Mindtrip (ajan), Google (know before you go) | Yok | — | P6 |
-| Eval seti ve maliyet bütçesi | — | Yok | learning-eng | P7 |
+| Eval seti ve maliyet bütçesi | — | Yok | Var (özel not) | P7 |
 | Sesle arama | Airbnb (ABD) | Yok | — | P9 |
 | AI destek asistanı | Airbnb, Viator | Yok | — | P14 |
 | Ajanlı rezervasyon (kullanıcının hesabıyla) | Mindtrip Book Anything | Yok | — | P15 |
@@ -615,15 +551,15 @@ Sütunlar: Özellik | Kimde var | Bizde | Hazır kod | Sprint. Sprint numaralar�
 |---|---|---|---|---|
 | İşlem e-postası | Yaygın | Var | — | — |
 | Uygulama içi bildirim | Yaygın | Yok | — | P6 |
-| Mobil push | Yaygın | Yok | fal-app | P6 (sunucu), P9 (istemci) |
-| İYS onay akışı | Türkiye zorunluluğu | Yok | yoga, fal-app (sınıflandırıcı) | P6 |
-| SMS ile giriş | Yaygın | Yok | pod, yoga | P6 (K9'a bağlı) |
+| Mobil push | Yaygın | Yok | Var (özel not) | P6 (sunucu), P9 (istemci) |
+| İYS onay akışı | Türkiye zorunluluğu | Yok | Var (özel not) | P6 |
+| SMS ile giriş | Yaygın | Yok | Var (özel not) | P6 (K9'a bağlı) |
 
 #### Raporlama ve analitik
 
 | Özellik | Kimde var | Bizde | Hazır kod | Sprint |
 |---|---|---|---|---|
-| Rızaya bağlı analitik | Yaygın | Yok | maeyja, fal-app | P6 |
+| Rızaya bağlı analitik | Yaygın | Yok | Var (özel not) | P6 |
 | Kişisel istatistik ve paylaşım görseli | AllTrails, Komoot | Yok | — | P15 |
 | Arkadaşların gezileri haritası | Airbnb Travel Map | Yok | — | P15 |
 | Tazelik panosu (iç rapor) | — | Yok | — | P10 |
@@ -634,7 +570,7 @@ Hepsi hukuk kapısının arkasında (8. bölüm).
 
 | Özellik | Kimde var | Bizde | Hazır kod | Sprint |
 |---|---|---|---|---|
-| Platform içi rezervasyon ve ödeme | Airbnb, Booking, Türk OTA'ları, Kampline | Yok (MVP dışı) | maeyja, yoga | P13 |
+| Platform içi rezervasyon ve ödeme | Airbnb, Booking, Türk OTA'ları, Kampline | Yok (MVP dışı) | Var (özel not) | P13 |
 | Taksit, banka kampanyası | Türk OTA'ları | Yok | — | P13 |
 | Kısmi ön ödeme, girişte öde | Tatilsepeti, Etstur | Yok | — | P13 |
 | Şimdi rezerve et, sonra öde; ücretsiz iptal | Viator, GetYourGuide | Yok | — | P13 |
@@ -655,7 +591,7 @@ Hepsi hukuk kapısının arkasında (8. bölüm).
 | Özellik | Kimde var | Bizde | Hazır kod | Sprint |
 |---|---|---|---|---|
 | Aydınlatma ve ayrı açık rıza (İlke Kararı 2026/347) | Zorunlu | Yok | — | P6 |
-| Çerez tercihleri | Zorunlu | Yok | maeyja, fal-app | P6 (sunucu), P8 (web) |
+| Çerez tercihleri | Zorunlu | Yok | Var (özel not) | P6 (sunucu), P8 (web) |
 | AI etiketi ve çıktı işareti (AB md. 50) | Zorunlu | Yok | — | P7 |
 | Claude'a veri gönderimi için ayrı onay (Apple 5.1.2(i)) | Zorunlu | Yok | — | P7 |
 | Erişilebilirlik (WCAG) | Tatilbudur (AI aracı) | Kısmen (web) | — | P14 |
@@ -666,8 +602,8 @@ Hepsi hukuk kapısının arkasında (8. bölüm).
 | Özellik | Kimde var | Bizde | Hazır kod | Sprint |
 |---|---|---|---|---|
 | Web uygulaması | Herkes | Kısmen (giriş, tesis sayfaları) | — | P8 |
-| Mobil uygulama | Herkes | Yok | learning-eng, fal-app | P9 |
-| İngilizce arayüz | Yaygın | Yok | maeyja (next-intl) | P8 |
+| Mobil uygulama | Herkes | Yok | Var (özel not) | P9 |
+| İngilizce arayüz | Yaygın | Yok | Var (özel not) | P8 |
 | Canlı konum paylaşımı | Komoot | Yok | — | P15 |
 | AR ile keşif | Viator (Snap Specs) | Yok | — | P15 |
 
@@ -726,20 +662,20 @@ Hiçbiri "sonra" diye düşmez; her biri bir sprint'e bağlı. Olmazsa olmazlar 
 | P1 | "Neden bu sırada?" (RAD-08) ve gevşetme önerisi (RAD-09) | — | — |
 | P1 | Plan ayrıntısı: zaman çizelgesi, yol süresi, hava, maliyet (PLC-05) | Ask Maps, Wanderlog | — |
 | P1 | "Sürpriz yap" (RAD-12) | — | — |
-| P1 | Harita için kümelenmiş sonuç API'si | Enuygun, Etstur, Hipcamp | yoga (desen) |
+| P1 | Harita için kümelenmiş sonuç API'si | Enuygun, Etstur, Hipcamp | Var (özel not) |
 | P1 | OSM'den yakın patika ve aktivite noktaları | AllTrails, Komoot, Hipcamp | — |
 | P2 | KTB Facility Verify entegrasyonu: belge sorgusu ve yayın bildirimi | Genelge 2026/4 | — |
-| P2 | Favori ve kaydetme listesi, liste karşılaştırma | Airbnb, Komoot, AllTrails | yoga, pod |
+| P2 | Favori ve kaydetme listesi, liste karşılaştırma | Airbnb, Komoot, AllTrails | Var (özel not) |
 | P2 | Kayıtlı arama ve arama geçmişi (RAD-11) | Airbnb | — |
 | P2 | Tesis kartında iptal ve ödeme koşulu | Tatilsepeti | — |
-| P2 | Hesap silme (uygulama içi ve web) ve veri saklama (ACC-05) | Apple ve Google kuralı | translate-app, fal-app |
+| P2 | Hesap silme (uygulama içi ve web) ve veri saklama (ACC-05) | Apple ve Google kuralı | Var (özel not) |
 | P2 | Veri dışa aktarma (ACC-07) | KVKK | — |
-| P2 | Apple ve Google ile giriş (ACC-02) | Yaygın | translate-app |
+| P2 | Apple ve Google ile giriş (ACC-02) | Yaygın | Var (özel not) |
 | P2 | Bekleme listesi (ACC-03'ün eksik yarısı) | Voyage Labs, Vayo | — |
-| P3 | Grup planı oluşturma (GRP-01), davet linki (GRP-02) | Mindtrip, Partiful | tahsilat-rehberi |
+| P3 | Grup planı oluşturma (GRP-01), davet linki (GRP-02) | Mindtrip, Partiful | Var (özel not) |
 | P3 | Hesapsız misafir (GRP-03), hesaba yükseltme (ACC-04), uygulamasız katılım | Splitwise, Partiful | — |
 | P3 | RSVP (GRP-04) | Partiful | — |
-| P3 | WhatsApp paylaşım kartı (GRP-12), plan paylaşım linki (PLC-06) | Viator, Partiful | fal-app (share) |
+| P3 | WhatsApp paylaşım kartı (GRP-12), plan paylaşım linki (PLC-06) | Viator, Partiful | Var (özel not) |
 | P3 | Rol yönetimi (GRP-14) | Mindtrip | — |
 | P4 | Üye kısıtları ve grup radarı (GRP-05) | Mindtrip | — |
 | P4 | Tarih oylaması (GRP-06) | Partiful | — |
@@ -747,47 +683,47 @@ Hiçbiri "sonra" diye düşmez; her biri bir sprint'e bağlı. Olmazsa olmazlar 
 | P4 | Karar kilidi (GRP-08), kişi başı maliyet (GRP-09) | Anywayr | — |
 | P4 | Ortak program ve ortak düzenleme (GRP-10) | Roadtrippers Pro, Wanderlog | — |
 | P4 | Kim ne getiriyor (GRP-11), takvime ekle (GRP-13) | — | — |
-| P4 | Grup sohbeti; filtre, şikâyet, engelleme (Apple 1.2) | Mindtrip | yoga, pod |
+| P4 | Grup sohbeti; filtre, şikâyet, engelleme (Apple 1.2) | Mindtrip | Var (özel not) |
 | P5 | Masraf ekleme ve bölüşme (LED-01) | Splitwise, Wanderlog | — |
 | P5 | Borç sadeleştirme (LED-02), "ödendi" ve alıcı onayı (LED-03) | Splitwise | — |
 | P5 | IBAN paylaşımı (LED-04), CSV dışa aktarma (LED-05) | — | — |
 | P5 | Kalem kalem bölüşme (elle), çoklu para birimi | Splitwise | — |
-| P6 | Uygulama içi bildirim (NOT-01), push sunucusu (NOT-03) | Yaygın | fal-app |
+| P6 | Uygulama içi bildirim (NOT-01), push sunucusu (NOT-03) | Yaygın | Var (özel not) |
 | P6 | RSVP ve plan günü hatırlatıcıları | Partiful, Snapchat Plans | — |
 | P6 | Hava bozulursa gruba uyarı (planı izleyen ajan) | Mindtrip, Google | — |
 | P6 | Tehlike ve yangın uyarısı (Türkiye için resmî kaynak doğrulanacak) | AllTrails, Komoot | — |
-| P6 | İYS onay akışı ve ticari ileti sınıflandırıcı (ACC-06) | Zorunlu | yoga, fal-app |
-| P6 | Rızaya bağlı analitik (PLT-01), çerez tercihi kaydı | Yaygın | maeyja, fal-app |
-| P6 | SMS ile giriş (K9'a bağlı), pompalama koruması | Yaygın | pod, yoga |
-| P7 | AI servisi: FastAPI, yalnız bizim API'miz araç (AI-0) | — | sheduhq (K7), learning-eng |
-| P7 | Doğal dilden arama (AI-01), plan anlatımı (AI-02), AI kapalıyken tam işlev (AI-03) | Herkes | fal-app (araç onayı) |
+| P6 | İYS onay akışı ve ticari ileti sınıflandırıcı (ACC-06) | Zorunlu | Var (özel not) |
+| P6 | Rızaya bağlı analitik (PLT-01), çerez tercihi kaydı | Yaygın | Var (özel not) |
+| P6 | SMS ile giriş (K9'a bağlı), pompalama koruması | Yaygın | Var (özel not) |
+| P7 | AI servisi: FastAPI, yalnız bizim API'miz araç (AI-0) | — | Var (özel not) |
+| P7 | Doğal dilden arama (AI-01), plan anlatımı (AI-02), AI kapalıyken tam işlev (AI-03) | Herkes | Var (özel not) |
 | P7 | Grup kararı ve sohbet özeti (AI-04) | Mindtrip | — |
 | P7 | Linkten ve fotoğraftan plan | Wanderlog, Layla | — |
 | P7 | Ekipman ve "yanına al" listesi | AllTrails | — |
 | P7 | Fiş fotoğrafından masraf | Splitwise Itemize | — |
-| P7 | Eval seti, maliyet bütçesi | — | learning-eng |
+| P7 | Eval seti, maliyet bütçesi | — | Var (özel not) |
 | P7 | AI etiketi ve çıktı işareti (AB md. 50), Claude'a veri için ayrı onay | Zorunlu | — |
 | P8 | Web harita görünümü (RAD-10): MapLibre ve kendi karolarımız | Enuygun, Etstur, Kampyeri | — |
 | P8 | Web'de radar, grup, masraf ve favori sayfaları | Herkes | — |
-| P8 | İngilizce (PLT-02) | Yaygın | maeyja |
+| P8 | İngilizce (PLT-02) | Yaygın | Var (özel not) |
 | P8 | Bölge ve mahalle rehber sayfaları, AI arama görünürlüğü (GEO) | Airbnb, Jolly | — |
-| P8 | Çerez bandı | Zorunlu | maeyja, fal-app |
-| P9 | Expo uygulaması | Herkes | learning-eng, fal-app |
-| P9 | Push istemcisi | Yaygın | fal-app |
+| P8 | Çerez bandı | Zorunlu | Var (özel not) |
+| P9 | Expo uygulaması | Herkes | Var (özel not) |
+| P9 | Push istemcisi | Yaygın | Var (özel not) |
 | P9 | Offline plan ve harita | AllTrails, Komoot, park4night, Kampyeri | — |
 | P9 | Konum izni akışı (Apple 5.1.5), sesle arama (işletim sistemi dikte) | Airbnb | — |
-| P10 | Admin: veri girişi, dört göz belge doğrulama, fotoğraf, tazelik, kaldırma kuyruğu, roller ve MFA, destek, bayraklar (ADM-01…09) | — | maeyja/admin |
+| P10 | Admin: veri girişi, dört göz belge doğrulama, fotoğraf, tazelik, kaldırma kuyruğu, roller ve MFA, destek, bayraklar (ADM-01…09) | — | Var (özel not) |
 | P10 | Tesis sahibi paneli (kendi bilgisini güncelleme) | Enuygun Wegsuite, Kampyeri | — |
 | P11 | Viator affiliate (OUT-01, ifşayla), GetYourGuide | Yaygın | — |
 | P11 | Kendi MCP sunucusu; ChatGPT, Claude ve Gemini uygulaması | AllTrails, Viator, GetYourGuide, Enuygun | — |
 | P11 | Otobüs ve ulaşım yönlendirmesi | Enuygun, Obilet | — |
 | P11 | e-Fatura ve e-Arşiv entegratörü (gelir başlamadan) | Zorunlu | — |
-| P12 | Doğrulanmış katılımcı yorumu, puan, alt puan | Etstur, Enuygun, Airbnb | yoga, pod |
-| P12 | Yorum moderasyonu ve 24 saatte kaldırma | Yaygın | yoga, pod |
+| P12 | Doğrulanmış katılımcı yorumu, puan, alt puan | Etstur, Enuygun, Airbnb | Var (özel not) |
+| P12 | Yorum moderasyonu ve 24 saatte kaldırma | Yaygın | Var (özel not) |
 | P12 | AI yorum özeti | Airbnb, GetYourGuide, Viator | — |
 | P12 | Fotoğraflı yorum, içerik üretici yorumu | GetYourGuide | — |
 | P12 | Kamu alanı ve yürüyüş noktası önerisi (topluluk) | park4night | — |
-| P13 | Platform içi rezervasyon ve ödeme (iyzico ya da PayTR pazaryeri) | Airbnb, Türk OTA'ları | maeyja, yoga |
+| P13 | Platform içi rezervasyon ve ödeme (iyzico ya da PayTR pazaryeri) | Airbnb, Türk OTA'ları | Var (özel not) |
 | P13 | Taksit, banka kampanyası, erken rezervasyon kampanyası | Türk OTA'ları | — |
 | P13 | Kısmi ön ödeme, girişte öde, şimdi rezerve et sonra öde, ücretsiz iptal | Tatilsepeti, Viator | — |
 | P13 | İptal sigortası | Viator | — |
@@ -802,7 +738,7 @@ Hiçbiri "sonra" diye düşmez; her biri bir sprint'e bağlı. Olmazsa olmazlar 
 | P14 | AI destek asistanı | Airbnb, Viator | — |
 | P14 | Erişilebilirlik (WCAG 2.2 AA) | Tatilbudur | — |
 | P15 | Kurumsal ve ekip hesabı | Enuygun, Setur, Etstur | — |
-| P15 | Referral ve davet ödülü | — | fal-app |
+| P15 | Referral ve davet ödülü | — | Var (özel not) |
 | P15 | Hediye ve aile aboneliği | Komoot | — |
 | P15 | Kalabalık ve yoğunluk bilgisi | AllTrails, Komoot | — |
 | P15 | Canlı konum paylaşımı | Komoot | — |
@@ -1023,7 +959,7 @@ Hiçbiri kesinleşmedi. Önerilen seçenek ilk sırada.
 | K4 | Web, mobil ve admin ne zaman | (a) Backend ve AI bitince önce admin (pilot veri girişi ve dört göz belge doğrulama için), sonra web, sonra mobil. (b) Önce web ve mobil, admin en son | Beta veri girişi admin olmadan yürümez. Sahip "söylemeden geçme" dedi; izin bekleniyor |
 | K5 | Gelir modeli | (a) Affiliate (Viator %8) ve ileride tesis listeleme ücreti; komisyonsuz iletişim korunur. (b) Ücretli üyelik (TR App Store'da benzerleri yıllık ₺750–2.500). (c) Pazaryeri ödeme (iyzico, PayTR) | (c) hukuk kapılı (6493, A grubu belge, paket tur). (a) bugünkü modele uyuyor |
 | K6 | Harita karosu | (a) OSM'den kendi PMTiles ve MapLibre. (b) Mapbox ücretsiz katman. (c) MapTiler Flex $30/ay | OSM karo sunucusu ürün için yasak; MapTiler'ın ücretsiz katmanı ticari değil |
-| K7 | sheduhq'tan kod almak | (a) Sahip izin verirse FastAPI kapısını sheduhq'tan al. (b) learning-eng ve translate-app desenleriyle yeniden yaz | sheduhq izinli listede yok; kodu en uygun olan o |
+| K7 | Başka bir projeden hazır kod almak | (a) Sahip izin verirse al. (b) Desenlerle yeniden yaz | Ayrıntı sahibin özel notunda |
 | K8 | Open-Meteo ticari plan | (a) Beta öncesi yazılı teklif iste (Standard 1M çağrı/ay). (b) Başka sağlayıcı araştır | Ücretsiz katman ticari kullanıma kapalı |
 | K9 | SMS ile giriş | (a) Beta'da yalnız e-posta kodu, Apple ve Google. (b) Netgsm SMS kodu da ekle (10.000 SMS ≈ 2.790 TL) | SMS pompalama riski ve maliyet; hazır koruma kodu var |
 | K10 | Yorumlar (P12) | (a) Yalnız katılımı doğrulanmış üyenin yorumu, yayından önce moderasyon, hukuk onayıyla. (b) Yorum yok; yalnız "Bu bilgi yanlış" | Türk kullanıcı yorum puanı bekliyor; Reklam Yönetmeliği riski |
