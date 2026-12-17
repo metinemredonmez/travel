@@ -19,6 +19,7 @@ import { AccessGuard, PrincipalGuard } from './access.js';
 import { AuditRecorder } from './audit.js';
 import { BodyGuard } from './body.js';
 import { Outbox } from './outbox.js';
+import { Analytics } from './analytics.js';
 import { SecurityEvents } from './security-events.js';
 import { assertNoSyntheticData } from './synthetic-guard.js';
 
@@ -72,20 +73,24 @@ const DB_POOL = Symbol('DB_POOL');
     SecurityEvents,
     AuditRecorder,
     Outbox,
+    Analytics,
     KvCache,
     FeatureFlags,
   ],
   // VALKEY (ham istemci) dışarı verilmez; modüller yalnız KvCache'in get/set yüzeyini kullanır.
-  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox, KvCache, FeatureFlags],
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, Idempotency, Outbox, KvCache, FeatureFlags, Analytics],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };
 
   private readonly valkey: Redis;
 
-  constructor(@Inject(DB_POOL) handle: { db: Db; pool: pg.Pool }, @Inject(VALKEY) valkey: Redis) {
+  private readonly analytics: Analytics;
+
+  constructor(@Inject(DB_POOL) handle: { db: Db; pool: pg.Pool }, @Inject(VALKEY) valkey: Redis, analytics: Analytics) {
     this.handle = handle;
     this.valkey = valkey;
+    this.analytics = analytics;
   }
 
   async isReady(): Promise<boolean> {
@@ -98,6 +103,8 @@ export class PlatformModule implements OnApplicationShutdown {
   }
 
   async onApplicationShutdown(): Promise<void> {
+    // Yanıtı gönderilmiş isteklerin analitik yazımı bağlantı kapanmadan biter (PLT-01).
+    await this.analytics.idle();
     this.valkey.disconnect();
     await this.handle.db.destroy();
   }

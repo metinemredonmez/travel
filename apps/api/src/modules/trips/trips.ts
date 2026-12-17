@@ -26,6 +26,7 @@ import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, TRIP_STATUSES } from './p
 import { gateProblem, inTrip, type Me, replayAccess, type Trx } from './scope.js';
 import { TripShareLinks } from './share-links.js';
 import { DESCRIPTION, normalizeText, REASON, TITLE } from './text.js';
+import { Analytics } from '../../platform/analytics.js';
 
 type Trip = Schemas['Trip'];
 type TripSummary = Schemas['TripSummary'];
@@ -101,6 +102,7 @@ export class Trips {
     private readonly catalog: CatalogRadarReads,
     private readonly outbox: Outbox,
     private readonly links: TripShareLinks,
+    private readonly analytics: Analytics,
   ) {}
 
   /**
@@ -434,6 +436,9 @@ export class Trips {
           Problems.validationFailed([fieldError('/reason', 'required', 'Kararı yeniden açmak için gerekçe yazın.')]),
         );
       }
+      // Analitik (PLT-01): yanıt başarılı gönderilince yazılır; transaction geri alınırsa hata yanıtı olay üretmez.
+      if (trip.status === 'decided' && input.to === 'planning') this.analytics.track('trip_reopened', { tripId });
+      if (input.to === 'archived') this.analytics.track('trip_archived', { tripId });
       // Kararı yeniden açmak (PRD §6.3): güncel karar gerekçesiyle "yeniden açıldı" işaretlenir ve saklanır; plan
       // satırındaki güncel karar tetikleyiciyle boşalır (0023 `trip_reopen_ck` iki adımı birlikte zorlar).
       let reopened: string | null = null;

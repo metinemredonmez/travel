@@ -12,6 +12,7 @@ import { GuestSessions } from '../identity/index.js';
 import { DeviceLinking } from './device-linking.js';
 import { parseVersionQuery, TripMembers } from './members.js';
 import { MemberMerges } from './merges.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
@@ -22,6 +23,7 @@ export class TripMembersController {
     private readonly guests: GuestSessions,
     private readonly merges: MemberMerges,
     private readonly devices: DeviceLinking,
+    private readonly analytics: Analytics,
   ) {}
 
   @Get()
@@ -45,6 +47,7 @@ export class TripMembersController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['TripMember']> {
     const member = await this.members.putMyRsvp(req.principal, tripId, req.body as Schemas['RsvpInput']);
+    this.analytics.track('rsvp_set', { tripId, dimension: `rsvp=${member.rsvp}` });
     res.setHeader('Cache-Control', PRIVATE);
     return member;
   }

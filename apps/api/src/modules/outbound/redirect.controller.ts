@@ -9,6 +9,7 @@ import { SecurityEvents } from '../../platform/security-events.js';
 import { resolveTarget } from './link-view.js';
 import { OutboundLinks } from './outbound-links.js';
 import { RedirectTokenCodec } from './redirect-token.js';
+import { Analytics } from '../../platform/analytics.js';
 
 @Controller('r')
 export class RedirectController {
@@ -18,6 +19,7 @@ export class RedirectController {
     private readonly tokens: RedirectTokenCodec,
     private readonly links: OutboundLinks,
     private readonly security: SecurityEvents,
+    private readonly analytics: Analytics,
   ) {}
 
   @Get(':token')
@@ -48,6 +50,8 @@ export class RedirectController {
       this.logger.error({ event: 'outbound.click_record_failed', linkId: link.id, err: (err as Error).name });
     }
 
+    // Rıza varsa tıklama analitik olayına takma kimlikle bağlanır; `outbound_click.user_id` kapalı kalır (OUT-02 AC2).
+    this.analytics.track('outbound_clicked', { dimension: `surface=${claims.surface}` });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.status(302).setHeader('Location', target.location);

@@ -9,12 +9,16 @@ import { AllowedQuery } from '../../platform/query-params.js';
 import { normalizeIp } from '../../platform/request-context.js';
 import { TripInvites } from './invites.js';
 import { TripJoins } from './join.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
 @Controller('v1/trips/:tripId/invites')
 export class TripInvitesController {
-  constructor(private readonly invites: TripInvites) {}
+  constructor(
+    private readonly invites: TripInvites,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -32,6 +36,7 @@ export class TripInvitesController {
       req.idempotencyKey,
     );
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    this.analytics.track('invite_link_created', { tripId });
     res.setHeader('Cache-Control', PRIVATE);
     return invite;
   }
@@ -61,6 +66,7 @@ export class InvitesController {
   constructor(
     private readonly invites: TripInvites,
     private readonly joins: TripJoins,
+    private readonly analytics: Analytics,
   ) {}
 
   /** Token yolun parçasıdır; istek logu yalnız rota şablonunu yazar (LOG-02). */
@@ -72,6 +78,7 @@ export class InvitesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['InvitePreview']> {
     const preview = await this.invites.preview(req.principal, token);
+    this.analytics.track('invite_opened');
     res.setHeader('Cache-Control', PRIVATE);
     return preview;
   }
@@ -97,6 +104,8 @@ export class InvitesController {
       res,
     );
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    // Zaten üye olan için katılım sayılmaz. Misafir katılımında aktör isteğin başındaki anonim kimliktir: yalnız sayaç.
+    if (!result.alreadyMember) this.analytics.track('trip_joined', { tripId: result.tripId, dimension: `as=${result.sessionType}` });
     res.setHeader('Cache-Control', PRIVATE);
     return result;
   }

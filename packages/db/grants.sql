@@ -385,3 +385,10 @@ GRANT EXECUTE ON FUNCTION identity.due_iys_consents(integer), identity.mark_iys_
 -- Belgeyi üreten `identity.data_export_document` yalnız sahibinindir.
 GRANT EXECUTE ON FUNCTION identity.request_data_export(), identity.issue_data_export_link(uuid, uuid, bytea),
   identity.consume_data_export(bytea) TO app_api;
+
+-- Analitik (PLT-01): uygulama rolleri analitik tablolarını okuyamaz ve doğrudan yazamaz. api olayı yalnız kayıt
+-- fonksiyonuyla yazar (rıza kontrolü fonksiyonda) ve rıza geri alınınca kişinin satırlarını siler; worker yalnız
+-- saklama süresi geçenleri siler. North Star görünümü yalnız sahibin (operatör raporu).
+GRANT EXECUTE ON FUNCTION platform.record_analytics(text, text, uuid, bytea, bytea),
+  platform.forget_analytics_actor(uuid, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION platform.purge_analytics(integer) TO app_worker;

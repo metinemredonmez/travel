@@ -7,12 +7,16 @@ import type { Request, Response } from 'express';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { Trips } from './trips.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
 @Controller('v1/trips')
 export class TripsController {
-  constructor(private readonly trips: Trips) {}
+  constructor(
+    private readonly trips: Trips,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -26,6 +30,7 @@ export class TripsController {
     const body = req.body as Schemas['TripCreateInput'];
     const { trip, replayed } = await this.trips.create(req.principal, body, req.idempotencyKey);
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    this.analytics.track('trip_created', { tripId: trip.id });
     res.setHeader('Cache-Control', PRIVATE);
     res.setHeader('Location', `/v1/trips/${trip.id}`);
     return trip;

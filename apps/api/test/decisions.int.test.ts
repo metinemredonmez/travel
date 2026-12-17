@@ -13,10 +13,11 @@ import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import { createDatabase, type Db } from '../src/platform/database.js';
 import { Outbox } from '../src/platform/outbox.js';
+import { Analytics } from '../src/platform/analytics.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
 import type { JobRegistry } from '../src/platform/worker/jobs.js';
-import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { analyticsCount, asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -293,6 +294,8 @@ test('yeniden açma (PRD §6.3): gerekçeyle; eski karar saklanır; yeni karar i
   assert.deepEqual((await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip_decision WHERE trip_id = $1', [p.trip.id]))[0], { n: '1' });
 
   // Gerekçesiz yeniden açma 422; gerekçeyle plan `planning`e döner, güncel karar boşalır, eski karar saklanır.
+  const reopened0 = await analyticsCount('trip_reopened');
+  const decided0 = await analyticsCount('trip_decided');
   const noReason = await call<Trip & ProblemBody>('POST', `/v1/trips/${p.trip.id}/status`, p.org, { to: 'planning', version: first.trip.version });
   assert.equal(noReason.status, 422);
   const reopened = await call<Trip>('POST', `/v1/trips/${p.trip.id}/status`, p.org, {
@@ -302,6 +305,10 @@ test('yeniden açma (PRD §6.3): gerekçeyle; eski karar saklanır; yeni karar i
   });
   assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
   assert.deepEqual([reopened.body.status, reopened.body.currentDecisionId, reopened.body.dateRange], ['planning', null, null]);
+  // Analitik (PLT-01): yeniden açma bir kez sayılır; gerekçesiz (422) istek sayılmaz.
+  await app.get(Analytics).idle();
+  assert.equal(await analyticsCount('trip_reopened'), reopened0 + 1);
+  assert.equal(await analyticsCount('trip_decided'), decided0);
   const kept = await history(p.deniz, p.trip.id);
   assert.deepEqual(
     kept.body.items.map((d) => [d.sequence, d.supersededAt !== null, d.supersedeReason]),

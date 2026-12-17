@@ -392,8 +392,12 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'account-purge',
       'trip-purge',
       'iys-sync',
+      'analytics-retention',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
+    // Analitik saklaması günlük (PLT-01).
+    const analytics = await (await queues.queue('analytics-retention')).getJobSchedulers(0, -1);
+    assert.deepEqual(analytics.map((s) => [s.key, s.pattern, s.tz]), [['analytics-retention', '55 3 * * *', 'Europe/Istanbul']]);
     // Hesap kalıcı silme saatlik, plan silme günlük (ACC-05).
     const purge = await (await queues.queue('account-purge')).getJobSchedulers(0, -1);
     assert.deepEqual(purge.map((s) => [s.key, s.pattern, s.tz]), [['account-purge', '40 * * * *', 'Europe/Istanbul']]);

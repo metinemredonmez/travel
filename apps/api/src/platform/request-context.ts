@@ -51,6 +51,11 @@ export function currentRequest(): RequestMeta | undefined {
   };
 }
 
+/** İsteğin kendisi (yalnız platform içi: yanıt bitince çalışacak iş için; analitik, PLT-01). */
+export function currentHttpRequest(): Request | undefined {
+  return storage.getStore()?.req;
+}
+
 /** IPv4-mapped IPv6 (`::ffff:1.2.3.4`) adresini IPv4'e indirger. */
 export function normalizeIp(ip: string | undefined): string | undefined {
   if (!ip) return undefined;

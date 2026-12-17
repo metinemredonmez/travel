@@ -10,6 +10,7 @@ import { Outbox } from '../outbox.js';
 import { SecurityEvents } from '../security-events.js';
 import { assertNoSyntheticData } from '../synthetic-guard.js';
 import { DATABASE, DB_POOL, EMAIL_KEYS, WORKER_CONFIG } from '../tokens.js';
+import { AnalyticsRetentionHandler } from './analytics-retention.js';
 import { JOB_PUBLISHER, JobQueues } from './bull.js';
 import { JobRegistry, JobRunner } from './jobs.js';
 import { OutboxRelay } from './outbox-relay.js';
@@ -39,6 +40,7 @@ const DB_HANDLE = Symbol('DB_HANDLE');
     JobRunner,
     OutboxRelay,
     PartitionMaintenanceHandler,
+    AnalyticsRetentionHandler,
     ScheduleReconciler,
     Outbox,
     SecurityEvents,

@@ -6,12 +6,16 @@ import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { TripPolls } from './polls.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
 @Controller('v1/trips/:tripId/polls')
 export class TripPollsController {
-  constructor(private readonly polls: TripPolls) {}
+  constructor(
+    private readonly polls: TripPolls,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -70,6 +74,7 @@ export class TripPollsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['Poll']> {
     const poll = await this.polls.putMyVotes(req.principal, tripId, pollId, req.body as Schemas['VotesInput']);
+    this.analytics.track('vote_cast', { tripId, dimension: `poll=${poll.type}` });
     res.setHeader('Cache-Control', PRIVATE);
     return poll;
   }

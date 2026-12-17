@@ -111,7 +111,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 | `assistant` | assistant | `model_price`, `prompt_version`, `ai_call_ledger`, `ai_budget_counter`, `ai_eval_sample` (öneri) |
 | `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token` |
 | `media` | media | `media` |
-| `platform` | platform | `idempotency_key`, `audit_log`, `security_event`, `outbox`, `processed_event`, `state_transition_rule`, `feature_flag`, `feature_flag_version`, `setting`, `setting_version`, `retention_run`, `analytics_counter` |
+| `platform` | platform | `idempotency_key`, `audit_log`, `security_event`, `outbox`, `processed_event`, `state_transition_rule`, `feature_flag`, `feature_flag_version`, `setting`, `setting_version`, `retention_run`, `analytics_counter`, `analytics_event` |
 | `analytics` | platform (salt okunur) | Yalnız toplu ve takma adlı görünümler; tablo yok (§16) |
 | `booking` | — | **[Ertelenen faz, MVP'de uygulanmaz]** (§11) |
 
@@ -937,6 +937,14 @@ erDiagram
     text event_name PK
     text dimension PK
     bigint count
+  }
+  analytics_event {
+    uuid id PK
+    timestamptz occurred_at
+    text event_name
+    text dimension
+    bytea actor_ref
+    bytea trip_ref
   }
   allowed_domain ||--o{ outbound_link : ""
   affiliate_partner ||--o{ outbound_link : ""
@@ -3062,6 +3070,24 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | `count` | `bigint` | ✗ | `>= 0` | `INSERT … ON CONFLICT DO UPDATE SET count = count + 1` |
 
 - Kullanıcıya, plana ya da cihaza bağlanmaz (PRD §13: "Rıza yoksa yalnız sunucu tarafında, kullanıcıya bağlanmayan toplam sayaçlar").
+- **Uygulama notu (17.12.2026, PLT-01, `0045_analytics.sql`):** Sayaç rızadan bağımsız her başarılı olayda artar (rızalı olaylar da sayılır; olay satırı rızalı alt kümedir). Olay adı kısıtı desen yerine kapalı sözlük (`platform.analytics_name_ok`, PRD §13'teki 24 ad); boyut `ad=değer` biçiminde (`^[a-z_]{1,20}=[a-z0-9_]{1,19}$`, ≤ 40). Uygulama rolleri tabloya erişemez; yazım `platform.record_analytics` fonksiyonuyla.
+
+##### `platform.analytics_event` (rızalı olay; PLT-01)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK; `uuidv7()` | — |
+| `occurred_at` | `timestamptz` | ✗ | varsayılan `now()`; indeks | Saklama ve rapor penceresi |
+| `event_name` | `text` | ✗ | sözlük kısıtı | PRD §13 adı |
+| `dimension` | `text` | ✗ | boyut kısıtı; varsayılan `''` | Sayaçla aynı biçim |
+| `actor_ref` | `bytea` | ✗ | 32 bayt; indeks | `HMAC-SHA256(IDENTITY_PEPPER, "analytics-actor:v1|<kullanıcı>")`; api'de üretilir |
+| `trip_ref` | `bytea` | ✓ | 32 bayt | Plan bağlamı varsa `HMAC(…, "analytics-trip:v1|<plan>")` |
+
+- Kullanıcı ve plan kimliği düz yazılmaz; ad, e-posta, serbest metin, IP ve cihaz bilgisi sütunu yoktur. Takma kimlik kişisel veridir (pepper bizde); bu yüzden yalnız rızayla yazılır ve rıza geri alınınca silinir. Satır değişmez (`platform.reject_change`).
+- `platform.record_analytics(olay, boyut, kullanıcı, actor_ref, trip_ref)`: sayacı artırır; kullanıcı verilmişse `consent:<kullanıcı>` danışma kilidini alır, hesap `active` ve son `analytics_cookies` kaydı `granted` ise satırı yazar. Aktörsüz takma kimlik ya da plan referansı reddedilir.
+- `platform.forget_analytics_actor(kullanıcı, actor_ref)`: aynı kilitle kişinin bütün satırlarını siler (rıza geri alma ve hesap silme talebi, aynı transaction'da). Kilit sayesinde geri almayla yarışan bir kayıt sonradan satır bırakamaz.
+- `platform.purge_analytics(batch)`: 13 aydan eski satırları ve 25 aydan eski sayaçları gruplar hâlinde siler (worker).
+- `platform.v_north_star_weekly`: kararı kilitli (`decided`, `completed`, `archived`) ve bugünkü üyelikte en az 3 "Geliyorum" olan planlar, `decided_at` haftasına göre (Europe/Istanbul, pazartesi). İptal ve yeniden açılan plan sayılmaz. Yalnız sahip okur (operatör raporu).
 
 ### Açık soru
 
@@ -4203,6 +4229,12 @@ Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay
 - `analytics.forwarder`, olay anındaki aktörün analitik rızasını `identity.v_consent_current`'tan okur. Rıza varsa olayı analitik aracına gönderir (araç [40-architecture.md](40-architecture.md)'de seçilecek); yoksa yalnız `platform.analytics_counter` artırılır. Kullanıcı kimliği gönderilmez; gerekiyorsa `ai_actor_ref` benzeri ayrı bir takma kimlik kullanılır (Açık soru).
 - `cost_estimate_viewed` bir okuma olduğundan outbox'a yazılmaz (okuma isteği yazma transaction'ı açmaz). Kaybolması kabul edilebilir; ölçüm metriğidir.
 - `processed_event` tüketici idempotency'si analitik yönlendirmede de geçerlidir; aynı alan olayı iki analitik olay üretmez.
+- **Uygulama notu (17.12.2026, PLT-01):** Outbox tüketicisi (`analytics.forwarder`) kurulmadı; olaylar api'de, yanıt gönderildikten sonra yazılır. Nedenler: outbox satırı aktör taşımıyor (rıza kararı aktöre bağlı), okuma olayları (`plan_viewed`, `invite_opened`, `cost_estimate_viewed`) alan olayı üretmiyor ve kapalı betada dış analitik aracı yok. Tekrar oynatılan idempotent yanıt (`Idempotent-Replayed`) ve hata yanıtı olay üretmez; aynı istekte aynı olay bir kez sayılır. Bedeli: yanıt gönderildikten sonra süreç düşerse olay kaybolur (ölçüm metriği, kabul).
+  - Bağlanan olaylar (21): `radar_search_submitted`, `plan_viewed`, `trip_created`, `invite_link_created`, `invite_opened`, `trip_joined` (`as=user|guest`; zaten üye sayılmaz), `rsvp_set` (`rsvp=`), `vote_cast` (`poll=date|plan`), `trip_decided`, `trip_reopened`, `itinerary_item_added`, `expense_added` ve `expense_edited` (`category=`), `transfer_marked_sent`, `transfer_confirmed`, `transfer_disputed`, `trip_archived`, `guest_upgraded` (`outcome=linked|merged`), `cost_estimate_viewed` (`basis=`), `outbound_clicked` (`surface=`), `report_submitted` (`reason=`).
+  - Bağlanmayanlar: `plan_reason_expanded` istemci etkileşimi (web/mobil diliminde istemci olay ucu gerekir); `ai_parse_used` ve `ai_parse_corrected` AI diliminde.
+  - Misafir ve anonim aktörde yalnız sayaç artar (rıza kaydı kullanıcıya bağlı). Misafir katılımında aktör isteğin başındaki anonim kimliktir.
+  - `outbound_click.user_id` ve `trip_id` sütunları kapalı kaldı: rızalı tıklama `outbound_clicked` olayına takma kimlikle bağlanır. Redirect token'ı plan taşımadığı için "karar başına dış tıklama" metriği henüz hesaplanamaz (Açık soru).
+  - Testler: `packages/db/test/migrations.int.test.ts` (analitik), `apps/api/test/analytics.int.test.ts`, `apps/api/test/unit/analytics.unit.test.ts`; yeniden açma, arşiv ve dış tıklama sayaçları ilgili testlerde.
 - **Uygulama notu (11.12.2026, `0005_outbox_and_email.sql`):**
   - Tablolar: `platform.outbox`, `platform.processed_event`, `notifications.email_outbox`, `notifications.email_suppression`. Outbox'a `available_at` sütunu eklendi (gecikmeli olay ve bozuk olayı erteleme için); röle `ORDER BY available_at, id` okur.
   - Olay şemaları şimdilik kod içinde: `apps/api/src/platform/events.ts` (JSON Schema 2020-12, Ajv strict). Kayıtta olmayan ya da yükü uymayan olay yazılamaz (transaction geri alınır). Birim test her olayda `additionalProperties: false`, yasak alan adı (e-posta, ad, kod, token, IP…) olmadığını ve her metin alanının desen ya da sabit kümeyle sınırlı olduğunu zorlar.
@@ -4411,7 +4443,8 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `platform.idempotency_key` | 24 saat | `DELETE` | `retention.platform` (saatlik) |
 | `platform.outbox` | Yayın + 7 gün | `DELETE` | `retention.platform` (günlük) |
 | `platform.processed_event` | 30 gün | `DELETE` | `retention.platform` (günlük) |
-| `platform.analytics_counter` | 25 ay (Varsayım; yıllık karşılaştırma için) | `DELETE` | `retention.platform` (aylık) |
+| `platform.analytics_counter` | 25 ay (Varsayım; yıllık karşılaştırma için) | `DELETE` | `analytics-retention` (günlük; PLT-01) |
+| `platform.analytics_event` | 13 ay (Varsayım; dış tıklamayla aynı) ya da rıza geri alınana / hesap silme talebine kadar | `DELETE` | `analytics-retention` (günlük); geri almada api, aynı transaction |
 | `platform.audit_log` | 24 ay | Bölüm düşürme | `retention.platform` (aylık) |
 | `platform.security_event` | 24 ay (Varsayım) **[HUKUK-UZMAN]** | Bölüm düşürme | `retention.platform` (aylık) |
 | `media.media` (`rejected`) | 30 gün | Karantina nesnesi + satır silinir | `retention.media` (günlük) |
@@ -4544,7 +4577,7 @@ sequenceDiagram
 | `platform.processed_event`, `retention_run` | — | S (`retention_run`) | SIUD | — |
 | `platform.feature_flag*`, `setting*` | S | SIU | S | — |
 | `platform.state_transition_rule` | S | S | S | — |
-| `platform.analytics_counter` | SIU | S | SIUD | S |
+| `platform.analytics_counter`, `platform.analytics_event` | F (`record_analytics`, `forget_analytics_actor`; tablo yetkisi yok) | — (ADM panosu gelince S) | F (`purge_analytics`) | S (rol henüz yok; operatör raporu sahip rolle) |
 | `analytics.*` görünümleri | — | — | — | S |
 | Bölüm yönetimi | — | — | F (`platform.ensure_partitions()`, `platform.drop_expired_partitions()`) | — |
 
@@ -4832,7 +4865,7 @@ places:
 | S-18 | `Session` | `session`, `refresh_token_family`, `refresh_token`, `admin_session` | Web, mobil ve admin oturum modelleri farklı (PRD §8) |
 | S-19 | `Report` geçişleri | Ek: `open → resolved | rejected` | Kuyrukta doğrudan kapatma (yinelenen bildirim) |
 | S-20 | `Trip.settings.anonymousVotes` | `trips.trip.anonymous_votes` (plan ayarı) ve `trips.poll.anonymous` (oylama başına); plan ayarı açılınca açık oylamalar da anonim olur | GRP-06 AC5 anonimlik açılıp bir daha kapanmaz. 14.12.2026 güncellemesi: ayar okunurken oylamalardan türetilemiyordu (oylama yokken de ayar var), plan sütunu eklendi |
-| S-21 | (yok) | `platform.analytics_counter` | PRD §13: rızasız yalnız toplam sayaç |
+| S-21 | (yok) | `platform.analytics_counter`, `platform.analytics_event` | PRD §13: sayaç herkes için toplam; olay satırı yalnız rızayla ve takma kimlikle (PLT-01) |
 | S-22 | Ek A.9 açık soru | H3 çözünürlük 8, `bigint` | §6.2 |
 
 #### 19.3 Güvenlik kontrolü eşlemesi (durum: Doğrulanacak)

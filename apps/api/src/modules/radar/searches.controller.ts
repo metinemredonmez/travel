@@ -6,16 +6,21 @@ import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { RadarSearches } from './searches.js';
+import { Analytics } from '../../platform/analytics.js';
 
 @Controller('v1/radar/searches')
 export class RadarSearchesController {
-  constructor(private readonly searches: RadarSearches) {}
+  constructor(
+    private readonly searches: RadarSearches,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Post()
   @HttpCode(201)
   @AllowedQuery()
   async create(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['RadarSearch']> {
     const search = await this.searches.create(req.principal, req.body as Schemas['RadarQuery'], req.requestId);
+    this.analytics.track('radar_search_submitted');
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Location', `/v1/radar/searches/${search.id}`);
     return search;
@@ -42,6 +47,7 @@ export class RadarSearchesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['PlanSuggestion']> {
     const plan = await this.searches.getPlan(req.principal, searchId, planId);
+    this.analytics.track('plan_viewed');
     res.setHeader('Cache-Control', 'private, no-store');
     return plan;
   }

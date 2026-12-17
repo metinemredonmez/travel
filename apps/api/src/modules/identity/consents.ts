@@ -9,6 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql, type Transaction } from 'kysely';
 import type { Principal } from '../../platform/access.js';
+import { Analytics } from '../../platform/analytics.js';
 import { AuditRecorder } from '../../platform/audit.js';
 import type { ApiConfig } from '../../platform/config.js';
 import type { Database, Db } from '../../platform/database.js';
@@ -51,6 +52,7 @@ export class ConsentPreferences {
     @Inject(DATABASE) private readonly db: Db,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     private readonly audit: AuditRecorder,
+    private readonly analytics: Analytics,
   ) {}
 
   async put(p: Principal, input: Schemas['ConsentsInput']): Promise<Schemas['Consents']> {
@@ -103,6 +105,9 @@ export class ConsentPreferences {
             })),
           )
           .execute();
+        // Analitik rızası geri alındı (PLT-01): kişinin takma kimlikli olay satırları aynı transaction'da silinir;
+        // kayıt fonksiyonu aynı kilidi aldığından eşzamanlı bir olay sonradan satır bırakamaz.
+        if (changes.some((c) => c.purpose === 'analytics_cookies' && c.action === 'withdrawn')) await this.analytics.forget(trx, p.userId);
         await this.audit.record(trx, {
           actor: { kind: 'user', id: p.userId },
           action: 'identity.consent.update',

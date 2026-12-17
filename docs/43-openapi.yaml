@@ -724,7 +724,7 @@ paths:
       operationId: deleteMe
       tags: [Kimlik]
       summary: Hesabımı sil
-      description: "Silmeyi 14 gün sonraya planlar; tüm oturumlar ve refresh aileleri hemen iptal edilir (SES-04). Organizatörlük PRD §6.5'e göre devredilir; harcama ve oylar \"Silinmiş üye\" olarak anonimleştirilir (ACC-05). Son 10 dakikada kimlik doğrulanmamışsa 401 `reauth-required`."
+      description: "Silmeyi 14 gün sonraya planlar; tüm oturumlar ve refresh aileleri hemen iptal edilir (SES-04). Organizatörlük PRD §6.5'e göre devredilir; harcama ve oylar \"Silinmiş üye\" olarak anonimleştirilir (ACC-05). Takma kimlikli analitik olay kayıtları talep anında silinir (PLT-01). Son 10 dakikada kimlik doğrulanmamışsa 401 `reauth-required`."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       responses:
@@ -1348,7 +1348,7 @@ paths:
       operationId: putConsents
       tags: [Kimlik]
       summary: Rıza tercihlerimi kaydet
-      description: "Analitik ve pazarlama iletisi tercihleri ayrı ayrı kaydedilir; pazarlama ret kararı İYS'ye üç iş günü içinde işlenir (ACC-06 AC3). Her değişiklik zaman damgalı kayıt olarak saklanır."
+      description: "Analitik ve pazarlama iletisi tercihleri ayrı ayrı kaydedilir; pazarlama ret kararı İYS'ye üç iş günü içinde işlenir (ACC-06 AC3). Her değişiklik zaman damgalı kayıt olarak saklanır. Analitik rızası verilmişse ürün olayları takma kimlikle kaydedilir; geri alınınca bu kayıtlar aynı işlemde silinir, rıza yokken yalnız kişiye bağlanmayan toplam sayaç tutulur (PLT-01)."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:

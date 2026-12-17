@@ -706,12 +706,17 @@ const APP_API_PRIVILEGES = [
   'function:identity.request_data_export():EXECUTE',
   'function:identity.issue_data_export_link(uuid,uuid,bytea):EXECUTE',
   'function:identity.consume_data_export(bytea):EXECUTE',
+  // Analitik (PLT-01): tabloya yetki yok; kayıt (rıza kontrolü içeride) ve rıza geri alınınca silme fonksiyonla.
+  'function:platform.record_analytics(text,text,uuid,bytea,bytea):EXECUTE',
+  'function:platform.forget_analytics_actor(uuid,bytea):EXECUTE',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
   'function:radar.purge_expired_searches(integer):EXECUTE',
   'function:radar.purge_expired_shares(integer):EXECUTE',
+  // Analitik saklaması (PLT-01): yalnız süresi geçen satırları silen fonksiyon.
+  'function:platform.purge_analytics(integer):EXECUTE',
   // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
   'function:trips.close_due_polls(integer):EXECUTE',
   // Kararın tesisi yayından kalkınca (GRP-08 AC3): yalnız işaretleme fonksiyonu.
@@ -6100,4 +6105,143 @@ test('oylar (GRP-06): tek oy, yalnız kendi oyu, anonimlikte eşleşme gizli, so
   );
 
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${other.trip}')`);
+});
+
+test('analitik (PLT-01): sözlük kapalı; sayaç her olayda, satır yalnız rızalı etkin kullanıcıda; rıza geri alma ve saklama siler; tablolar uygulamaya kapalı; North Star', async () => {
+  const a = await newUser('analytics-a');
+  const b = await newUser('analytics-b');
+  const ref = (n: number) => `'\\x${n.toString(16).padStart(2, '0').repeat(32)}'::bytea`;
+  const consent = (user: string, action: 'granted' | 'withdrawn') =>
+    query(
+      migratorUrl,
+      `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel)
+       VALUES ('user', '${user}', 'analytics_cookies', '${action}', 'cerez', 'test', 'web')`,
+    );
+  const record = async (event: string, dim: string, user: string | null, actor: string, trip = 'NULL') =>
+    (
+      await query<{ ok: boolean }>(
+        apiUrl,
+        `SELECT platform.record_analytics('${event}', '${dim}', ${user === null ? 'NULL' : `'${user}'`}::uuid, ${actor}, ${trip}) AS ok`,
+      )
+    )[0]?.ok;
+  const counter = async (event: string, dim = '') =>
+    Number(
+      (
+        await query<{ n: string }>(
+          migratorUrl,
+          `SELECT coalesce(sum(count), 0)::text AS n FROM platform.analytics_counter
+            WHERE day = (now() AT TIME ZONE 'Europe/Istanbul')::date AND event_name = '${event}' AND dimension = '${dim}'`,
+        )
+      )[0]?.n,
+    );
+  const rows = async (actor: number) =>
+    Number((await query<{ n: string }>(migratorUrl, `SELECT count(*)::text AS n FROM platform.analytics_event WHERE actor_ref = ${ref(actor)}`))[0]?.n);
+  const created: string[] = [];
+  let c = '';
+  try {
+    // Uygulama rolleri tablolara doğrudan erişemez.
+    await assert.rejects(query(apiUrl, 'SELECT count(*) FROM platform.analytics_event'), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT count(*) FROM platform.analytics_counter'), /permission denied/);
+    await assert.rejects(query(apiUrl, `INSERT INTO platform.analytics_counter (day, event_name) VALUES (current_date, 'trip_created')`), /permission denied/);
+    await assert.rejects(query(workerUrl, 'SELECT count(*) FROM platform.analytics_event'), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT * FROM platform.v_north_star_weekly'), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT platform.record_analytics('trip_created', '', NULL, NULL, NULL)`), /permission denied/);
+
+    // Anonim olay: yalnız sayaç; aktörsüz plan ya da kimliksiz takma ad olmaz.
+    const before = await counter('invite_opened');
+    assert.equal(await record('invite_opened', '', null, 'NULL'), false);
+    assert.equal(await counter('invite_opened'), before + 1);
+    await assert.rejects(query(apiUrl, `SELECT platform.record_analytics('invite_opened', '', NULL, ${ref(1)}, NULL)`), /actor reference/);
+    await assert.rejects(query(apiUrl, `SELECT platform.record_analytics('trip_created', '', '${a}', NULL, NULL)`), /actor reference/);
+    await assert.rejects(query(apiUrl, `SELECT platform.record_analytics('trip_created', '', NULL, NULL, ${ref(2)})`), /actor reference/);
+
+    // Sözlük ve boyut biçimi kapalı; takma kimlik 32 bayt.
+    await assert.rejects(record('page_viewed', '', null, 'NULL'), violates('analytics_counter_name_ck'));
+    await assert.rejects(record('rsvp_set', 'Ad=Ece', null, 'NULL'), violates('analytics_counter_dimension_ck'));
+    await assert.rejects(record('rsvp_set', 'email=ece@x', null, 'NULL'), violates('analytics_counter_dimension_ck'));
+    await assert.rejects(record('rsvp_set', `rsvp=${'g'.repeat(20)}`, null, 'NULL'), violates('analytics_counter_dimension_ck'));
+
+    // Rıza yok: sayaç artar, satır yok. Rıza var: satır da yazılır (yalnız takma kimlikler).
+    const rsvp = await counter('rsvp_set', 'rsvp=going');
+    assert.equal(await record('rsvp_set', 'rsvp=going', a, ref(1)), false);
+    await consent(a, 'granted');
+    assert.equal(await record('rsvp_set', 'rsvp=going', a, ref(1), ref(9)), true);
+    assert.equal(await counter('rsvp_set', 'rsvp=going'), rsvp + 2);
+    assert.equal(await rows(1), 1);
+    await assert.rejects(query(apiUrl, `SELECT platform.record_analytics('rsvp_set', '', '${a}', '\\x01'::bytea, NULL)`), violates('analytics_event_actor_ck'));
+    // Satır değişmez (sahip de güncelleyemez).
+    await assert.rejects(query(migratorUrl, `UPDATE platform.analytics_event SET event_name = 'vote_cast' WHERE actor_ref = ${ref(1)}`), /ekle-yalnız|değiştirilemez|immutable|reject/i);
+
+    // Rıza geri alındı: yeni satır yazılmaz; unutma yalnız o kişinin satırlarını siler.
+    await consent(b, 'granted');
+    assert.equal(await record('vote_cast', '', b, ref(2)), true);
+    await consent(a, 'withdrawn');
+    assert.equal(await record('vote_cast', '', a, ref(1)), false);
+    assert.deepEqual(await query(apiUrl, `SELECT platform.forget_analytics_actor('${a}', ${ref(1)}) AS n`), [{ n: 1 }]);
+    assert.equal(await rows(1), 0);
+    assert.equal(await rows(2), 1);
+    await assert.rejects(query(apiUrl, `SELECT platform.forget_analytics_actor(NULL, ${ref(1)})`), /actor and reference/);
+
+    // Hesap silme talebinde (etkin değil) satır yazılmaz.
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'suspended' WHERE id = '${b}'`);
+    assert.equal(await record('vote_cast', '', b, ref(2)), false);
+    assert.equal(await rows(2), 1);
+
+    // Saklama: 13 aydan eski satır ve 25 aydan eski sayaç silinir; yenisi kalır.
+    await query(migratorUrl, `ALTER TABLE platform.analytics_event DISABLE TRIGGER analytics_event_immutable`);
+    try {
+      await query(migratorUrl, `UPDATE platform.analytics_event SET occurred_at = now() - interval '14 months' WHERE actor_ref = ${ref(2)}`);
+    } finally {
+      await query(migratorUrl, `ALTER TABLE platform.analytics_event ENABLE TRIGGER analytics_event_immutable`);
+    }
+    await query(
+      migratorUrl,
+      `INSERT INTO platform.analytics_counter (day, event_name, dimension, count) VALUES
+         ((now() AT TIME ZONE 'Europe/Istanbul')::date - interval '26 months', 'trip_created', 'test=old', 3),
+         ((now() AT TIME ZONE 'Europe/Istanbul')::date - interval '24 months', 'trip_created', 'test=keep', 3)`,
+    );
+    await assert.rejects(query(workerUrl, 'SELECT platform.purge_analytics(0)'), /batch_size/);
+    const purged = await query<{ n: number }>(workerUrl, 'SELECT platform.purge_analytics(1000) AS n');
+    assert.ok((purged[0]?.n ?? 0) >= 2);
+    assert.equal(await rows(2), 0);
+    assert.deepEqual(
+      await query(migratorUrl, `SELECT dimension FROM platform.analytics_counter WHERE dimension LIKE 'test=%' ORDER BY 1`),
+      [{ dimension: 'test=keep' }],
+    );
+
+    // North Star: kararı kilitli ve en az 3 "Geliyorum"; çıkarılan üye ve iptal edilen plan sayılmaz.
+    const week = async () =>
+      Number(
+        (
+          await query<{ n: string }>(
+            migratorUrl,
+            `SELECT coalesce(sum(decided_trips), 0)::text AS n FROM platform.v_north_star_weekly
+              WHERE week_start = date_trunc('week', now() AT TIME ZONE 'Europe/Istanbul')::date`,
+          )
+        )[0]?.n,
+      );
+    const start = await week();
+    const { trip, member } = await ownerTrip(a, 'planning');
+    created.push(trip);
+    c = await newUser('analytics-c');
+    for (const [user, name] of [[b, 'Banu'], [c, 'Cem']] as const) {
+      await query(
+        migratorUrl,
+        `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${trip}', '${user}', '${name}', 'member', 'going')`,
+      );
+    }
+    await query(migratorUrl, `UPDATE trips.trip SET active_member_count = 3 WHERE id = '${trip}'`);
+    assert.equal(await week(), start, 'karar yokken sayılmaz');
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'decided', current_decision_id = '${await insertDecision(trip, member)}' WHERE id = '${trip}'`);
+    assert.equal(await week(), start + 1);
+    await query(migratorUrl, `UPDATE trips.trip_member SET rsvp = 'maybe' WHERE trip_id = '${trip}' AND user_id = '${c}'`);
+    assert.equal(await week(), start, 'iki "Geliyorum" yetmez');
+    await query(migratorUrl, `UPDATE trips.trip_member SET rsvp = 'going' WHERE trip_id = '${trip}' AND user_id = '${c}'`);
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'cancelled', cancel_reason = 'x' WHERE id = '${trip}'`);
+    assert.equal(await week(), start, 'iptal edilen plan sayılmaz');
+  } finally {
+    await query(migratorUrl, `DELETE FROM platform.analytics_counter WHERE dimension LIKE 'test=%'`);
+    for (const t of created) await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t}'`).catch(() => undefined);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}'${c === '' ? '' : `, '${c}'`})`).catch(() => undefined);
+  }
 });

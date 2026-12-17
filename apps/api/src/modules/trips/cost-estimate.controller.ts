@@ -9,12 +9,16 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { TripCostEstimates } from './cost-estimate.js';
 import { parseVersionQuery } from './members.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
 @Controller('v1/trips/:tripId/cost-estimate')
 export class TripCostEstimatesController {
-  constructor(private readonly costs: TripCostEstimates) {}
+  constructor(
+    private readonly costs: TripCostEstimates,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Get()
   @AllowedQuery('basis', 'planOptionId')
@@ -25,6 +29,8 @@ export class TripCostEstimatesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['CostEstimate']> {
     const out = await this.costs.get(req.principal, tripId, { basis: query.basis, planOptionId: query.planOptionId });
+    // Okuma: alan olayı yok; yanıttan sonra yazılır, kaybı kabul edilir (41 §12.4).
+    this.analytics.track('cost_estimate_viewed', { tripId, dimension: `basis=${query.basis === 'decision' ? 'decision' : 'live'}` });
     res.setHeader('Cache-Control', PRIVATE);
     return out;
   }

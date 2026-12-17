@@ -8,12 +8,16 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { parseVersionQuery } from '../trips/index.js';
 import { Expenses } from './expenses.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
 @Controller('v1/trips/:tripId/expenses')
 export class ExpensesController {
-  constructor(private readonly expenses: Expenses) {}
+  constructor(
+    private readonly expenses: Expenses,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Get()
   @AllowedQuery('includeDeleted', 'cursor', 'limit')
@@ -36,6 +40,7 @@ export class ExpensesController {
     if (req.idempotencyKey === undefined) throw new ProblemException(Problems.idempotencyKeyMissing());
     const { result, replayed } = await this.expenses.create(req.principal, tripId, req.body as Schemas['ExpenseInput'], req.idempotencyKey);
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    this.analytics.track('expense_added', { tripId, dimension: `category=${result.category}` });
     res.setHeader('Cache-Control', PRIVATE);
     return result;
   }
@@ -49,6 +54,7 @@ export class ExpensesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['Expense']> {
     const out = await this.expenses.update(req.principal, tripId, expenseId, req.body as Schemas['ExpensePatch']);
+    this.analytics.track('expense_edited', { tripId, dimension: `category=${out.category}` });
     res.setHeader('Cache-Control', PRIVATE);
     return out;
   }

@@ -5,10 +5,14 @@ import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { PlaceReports } from './place-reports.js';
+import { Analytics } from '../../platform/analytics.js';
 
 @Controller('v1/places')
 export class PlaceReportsController {
-  constructor(private readonly reports: PlaceReports) {}
+  constructor(
+    private readonly reports: PlaceReports,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Post(':placeId/reports')
   @HttpCode(201)
@@ -18,6 +22,9 @@ export class PlaceReportsController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['ReportReceipt']> {
-    return this.reports.create(req.principal, placeId, req.body as Schemas['ReportInput'], req.idempotencyKey, res);
+    const body = req.body as Schemas['ReportInput'];
+    const receipt = await this.reports.create(req.principal, placeId, body, req.idempotencyKey, res);
+    this.analytics.track('report_submitted', { dimension: `reason=${body.reason}` });
+    return receipt;
   }
 }

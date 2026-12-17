@@ -7,12 +7,16 @@ import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { TripItinerary } from './itinerary.js';
 import { parseVersionQuery } from './members.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
 @Controller('v1/trips/:tripId/itinerary-items')
 export class TripItineraryController {
-  constructor(private readonly itinerary: TripItinerary) {}
+  constructor(
+    private readonly itinerary: TripItinerary,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Get()
   @AllowedQuery()
@@ -36,6 +40,7 @@ export class TripItineraryController {
   ): Promise<{ items: Schemas['ItineraryItem'][] }> {
     const { result, replayed } = await this.itinerary.create(req.principal, tripId, req.body as Schemas['ItineraryCreateInput'], req.idempotencyKey);
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    this.analytics.track('itinerary_item_added', { tripId });
     res.setHeader('Cache-Control', PRIVATE);
     return result;
   }

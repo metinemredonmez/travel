@@ -6,12 +6,16 @@ import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { TripDecisions } from './decisions.js';
+import { Analytics } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
 @Controller('v1/trips/:tripId')
 export class TripDecisionsController {
-  constructor(private readonly decisions: TripDecisions) {}
+  constructor(
+    private readonly decisions: TripDecisions,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Post('decision')
   @HttpCode(201)
@@ -23,6 +27,7 @@ export class TripDecisionsController {
   ): Promise<Schemas['DecisionResult']> {
     const { result, replayed } = await this.decisions.lock(req.principal, tripId, req.body as Schemas['DecisionInput'], req.idempotencyKey);
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    this.analytics.track('trip_decided', { tripId });
     res.setHeader('Cache-Control', PRIVATE);
     return result;
   }

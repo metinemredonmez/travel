@@ -7,7 +7,8 @@ import { after, before, test } from 'node:test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { RedirectTokenCodec } from '../src/modules/outbound/redirect-token.js';
-import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { Analytics } from '../src/platform/analytics.js';
+import { analyticsCount, asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -113,6 +114,7 @@ test('dış bağlantılar: doğrudan bağlantı etiketiyle; affiliate partner ve
 
 test('/r: WhatsApp hazır mesajıyla 302; önbelleğe alınmaz, Referer gitmez; tıklama anonim ve kişisel verisiz kaydedilir', async () => {
   const before = (await clicks(S.linkBungalowWhatsapp)).length;
+  const counted = await analyticsCount('outbound_clicked', 'surface=place_page');
   const d = await detail(S.placeBungalow);
   const res = await follow(channel(d, 'whatsapp').redirectUrl as string);
   assert.equal(res.status, 302);
@@ -127,6 +129,9 @@ test('/r: WhatsApp hazır mesajıyla 302; önbelleğe alınmaz, Referer gitmez; 
   const rows = await clicks(S.linkBungalowWhatsapp);
   assert.equal(rows.length, before + 1);
   assert.deepEqual(rows.at(-1), { surface: 'place_page', session_kind: 'anonymous', user_id: null, trip_id: null });
+  // Analitik (PLT-01): kimliksiz tıklama yalnız yüzey boyutlu sayaç.
+  await app.get(Analytics).idle();
+  assert.equal(await analyticsCount('outbound_clicked', 'surface=place_page'), counted + 1);
 });
 
 test('/r: token\'daki tarih, kişi ve evcil hayvan bilgisi mesaja girer; ad ya da iletişim bilgisi girmez (PLC-03 AC2)', async () => {

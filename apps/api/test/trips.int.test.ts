@@ -12,9 +12,10 @@ import { Sessions } from '../src/modules/identity/sessions.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import type { Db } from '../src/platform/database.js';
+import { Analytics } from '../src/platform/analytics.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
-import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { analyticsCount, asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -616,10 +617,14 @@ test('durum geçişi: kural tablosu, gerekçe, kayıt, eşzamanlı istekte tek k
   await asOwner("UPDATE trips.trip SET status = 'decided', current_decision_id = $2 WHERE id = $1", [done.id, await ownerDecision(done.id)]);
   await asOwner("UPDATE trips.trip SET status = 'completed' WHERE id = $1", [done.id]);
   const [{ version } = { version: 0 }] = await asOwner<{ version: number }>('SELECT version FROM trips.trip WHERE id = $1', [done.id]);
+  const archived0 = await analyticsCount('trip_archived');
   assert.equal((await transition(co, done.id, { to: 'archived', version })).status, 403);
   const archived = await transition(org, done.id, { to: 'archived', version });
   assert.equal(archived.status, 200, JSON.stringify(archived.body));
   assert.equal(archived.body.status, 'archived');
+  // Analitik (PLT-01): yalnız başarılı arşivleme sayılır (403 sayılmaz).
+  await app.get(Analytics).idle();
+  assert.equal(await analyticsCount('trip_archived'), archived0 + 1);
   // Arşivde okuma açık, düzenleme kapalı.
   assert.equal((await get(co, done.id)).status, 200);
   assert.equal((await patch(org, done.id, { title: 'Arşivde', version: version + 1 })).status, 409);

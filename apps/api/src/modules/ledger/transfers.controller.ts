@@ -8,6 +8,7 @@ import type { Request, Response } from 'express';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { type TransferAction, Transfers } from './transfers.js';
+import { Analytics, type AnalyticsEvent } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
@@ -16,9 +17,18 @@ function keyOf(req: Request): string {
   return req.idempotencyKey;
 }
 
+const TRANSFER_EVENTS: Partial<Record<TransferAction, AnalyticsEvent>> = {
+  'mark-sent': 'transfer_marked_sent',
+  confirm: 'transfer_confirmed',
+  dispute: 'transfer_disputed',
+};
+
 @Controller('v1/trips/:tripId/transfers')
 export class TransfersController {
-  constructor(private readonly transfers: Transfers) {}
+  constructor(
+    private readonly transfers: Transfers,
+    private readonly analytics: Analytics,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -26,6 +36,7 @@ export class TransfersController {
   async create(@Param('tripId') tripId: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['Transfer']> {
     const { result, replayed } = await this.transfers.create(req.principal, tripId, req.body as Schemas['TransferInput'], keyOf(req));
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    this.analytics.track('transfer_marked_sent', { tripId });
     res.setHeader('Cache-Control', PRIVATE);
     return result;
   }
@@ -68,6 +79,8 @@ export class TransfersController {
       keyOf(req),
     );
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    const event = TRANSFER_EVENTS[action];
+    if (event !== undefined) this.analytics.track(event, { tripId });
     res.setHeader('Cache-Control', PRIVATE);
     return result;
   }

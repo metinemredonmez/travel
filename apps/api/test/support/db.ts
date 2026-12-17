@@ -30,3 +30,13 @@ export async function asOwner<T extends pg.QueryResultRow>(sql: string, params: 
     await client.end();
   }
 }
+
+/** Bugünün (Europe/Istanbul) analitik sayacı; boyut verilmezse olayın bütün boyutlarının toplamı (PLT-01). */
+export async function analyticsCount(event: string, dimension?: string): Promise<number> {
+  const rows = await asOwner<{ n: string }>(
+    `SELECT coalesce(sum(count), 0)::text AS n FROM platform.analytics_counter
+      WHERE day = (now() AT TIME ZONE 'Europe/Istanbul')::date AND event_name = $1 AND ($2::text IS NULL OR dimension = $2)`,
+    [event, dimension ?? null],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
