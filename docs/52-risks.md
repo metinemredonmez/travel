@@ -17,7 +17,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 4 · Durum: İlk tur onayla
 | W3 | TCMB gösterge kurları, 10.12.2026 bülteni — https://www.tcmb.gov.tr/kurlar/today.xml | FIN-02, §10 |
 | W4 | TCMB gösterge kurları, 10.12.2025 bülteni — https://www.tcmb.gov.tr/kurlar/202512/10122025.xml | FIN-02 |
 | W5 | Open-Meteo, Pricing — https://open-meteo.com/en/pricing | PAR-01, FIN-03, §7 |
-| RT | Red-team kataloğu, yerel CLI: `uv run --project /Users/emre/Code/red-team redteam controls --priority P0` ve aile özetleri (LOG, DAT, OPS, PKY, VDP, ASM, DSY, CLI) | §3 güvenlik satırları, §6 |
+| RT | Red-team kataloğu, yerel CLI: `uv run --project <red-team kopyası> redteam controls --priority P0` ve aile özetleri (LOG, DAT, OPS, PKY, VDP, ASM, DSY, CLI) | §3 güvenlik satırları, §6 |
 
 ---
 

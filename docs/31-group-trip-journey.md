@@ -2,7 +2,7 @@
 
 Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 2 · Durum: İlk tur onaylandı (11.12.2026)
 
-> Bu doküman yeni bir web kaynağı kullanmadı. Olgular [30-prd.md](30-prd.md) (bağlayıcı) ve Faz 0/1 dokümanlarından geliyor; Faz 0/1 kaynaklarına **erişim: 10.12.2026**. Güvenlik kontrol kimlikleri red-team kataloğundan (`/Users/emre/Code/red-team`, `redteam controls`, erişim: 11.12.2026). Bu aşamada kod olmadığı için hiçbir kontrol "Geçti" değildir; hepsinin durumu **Doğrulanacak**.
+> Bu doküman yeni bir web kaynağı kullanmadı. Olgular [30-prd.md](30-prd.md) (bağlayıcı) ve Faz 0/1 dokümanlarından geliyor; Faz 0/1 kaynaklarına **erişim: 10.12.2026**. Güvenlik kontrol kimlikleri red-team kataloğundan (`<red-team kopyası>`, `redteam controls`, erişim: 11.12.2026). Bu aşamada kod olmadığı için hiçbir kontrol "Geçti" değildir; hepsinin durumu **Doğrulanacak**.
 
 **Okuma notu**
 

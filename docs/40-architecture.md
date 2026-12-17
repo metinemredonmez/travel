@@ -1734,7 +1734,7 @@ Stres profili (açık döngülerde hız iki katı; soğuk Radar'da 2 eşzamanlı
 ## 14. Güvenlik mimarisi
 
 ### Doğrulanmış
-- Red-team kataloğunda 68 P0 kontrol var; listesi `uv run --project /Users/emre/Code/red-team redteam controls --priority P0` ile alındı, kartlar `--full` ile okundu (erişim: 11.12.2026). Durum dili: Doğrulanacak / Geçti / Kaldı / Uygulanmaz / Risk kabul edildi / Engellendi; kanıtsız "Geçti" yok.
+- Red-team kataloğunda 68 P0 kontrol var; listesi `uv run --project <red-team kopyası> redteam controls --priority P0` ile alındı, kartlar `--full` ile okundu (erişim: 11.12.2026). Durum dili: Doğrulanacak / Geçti / Kaldı / Uygulanmaz / Risk kabul edildi / Engellendi; kanıtsız "Geçti" yok.
 - PRD yayın kapısı: kapalı beta öncesi her P0 "Geçti" ya da gerekçeli "Uygulanmaz", kanıtlı (NFR-04; [30-prd.md](30-prd.md) §14). Hikâye grubu → kontrol eşlemesi PRD Ek B'de.
 - Son kullanıcı parolası yok (OTP ve OIDC); admin girişi SSO ile ([30-prd.md](30-prd.md) §8 Varsayım, Ek B Açık soru).
 

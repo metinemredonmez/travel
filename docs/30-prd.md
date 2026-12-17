@@ -916,7 +916,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 ## 12. İşlevsel olmayan gereksinimler
 
 ### Doğrulanmış
-- Red-team kataloğunda ilk güvenli yayın öncesi temel bariyer sayılan 68 P0 kontrol var (ARC, INP, BUS, WEB, API, FIL, AUT, SES, AZ, TOK, KEY, NET, OPS, DAT, LOG, EXT, RES, PWD, PRS, MAIL, EXC, AI). Kaynak: `/Users/emre/Code/red-team`, `redteam controls --priority P0`, erişim: 11.12.2026.
+- Red-team kataloğunda ilk güvenli yayın öncesi temel bariyer sayılan 68 P0 kontrol var (ARC, INP, BUS, WEB, API, FIL, AUT, SES, AZ, TOK, KEY, NET, OPS, DAT, LOG, EXT, RES, PWD, PRS, MAIL, EXC, AI). Kaynak: `<red-team kopyası>`, `redteam controls --priority P0`, erişim: 11.12.2026.
 - KVKK aktarım, aydınlatma ve İYS yükümlülükleri: [12-legal.md](12-legal.md) §8.
 
 ### Varsayım

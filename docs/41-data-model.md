@@ -2,7 +2,7 @@
 
 Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onaylandı (11.12.2026)
 
-> Bu doküman [30-prd.md](30-prd.md) Ek A'daki bağlayıcı varlık ve alan sözleşmesini PostgreSQL şemasına çevirir. Mimari bağlam [40-architecture.md](40-architecture.md), AI katmanı [42-ai-architecture.md](42-ai-architecture.md), API sözleşmesi [43-api.md](43-api.md) ve [43-openapi.yaml](43-openapi.yaml) dosyalarındadır. Bu turda web'den okunan kaynaklara **erişim: 11.12.2026**; Faz 0/1 bulguları ilgili dokümana bölüm numarasıyla bağlandı. Güvenlik kontrolleri kullanıcının red-team kataloğundan (`/Users/emre/Code/red-team`, erişim: 11.12.2026) alındı; bu aşamada hiçbir kontrol "Geçti" değildir, durumları **Doğrulanacak**.
+> Bu doküman [30-prd.md](30-prd.md) Ek A'daki bağlayıcı varlık ve alan sözleşmesini PostgreSQL şemasına çevirir. Mimari bağlam [40-architecture.md](40-architecture.md), AI katmanı [42-ai-architecture.md](42-ai-architecture.md), API sözleşmesi [43-api.md](43-api.md) ve [43-openapi.yaml](43-openapi.yaml) dosyalarındadır. Bu turda web'den okunan kaynaklara **erişim: 11.12.2026**; Faz 0/1 bulguları ilgili dokümana bölüm numarasıyla bağlandı. Güvenlik kontrolleri kullanıcının red-team kataloğundan (`<red-team kopyası>`, erişim: 11.12.2026) alındı; bu aşamada hiçbir kontrol "Geçti" değildir, durumları **Doğrulanacak**.
 
 **Okuma notu**
 
