@@ -1,10 +1,19 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** Mobil erişim JWT'si için test anahtarı (SES-M); her süreçte yeni üretilir, hiçbir yerde saklanmaz. */
 export const MOBILE_TEST_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 export const MOBILE_TEST_KID = 'test-mobile-1';
+
+/**
+ * Üretim profili kuran testler için rastgele sırlar. Depodaki `test-only-` değerleri herkese açıktır ve
+ * staging/prod'da reddedilir (KEY-01); üretim profilli bir yapılandırma bunları bu yardımcıyla değiştirir.
+ */
+export function productionSecrets(): Record<string, string> {
+  const keys = ['RATE_LIMIT_KEY', 'CSRF_KEY', 'IDENTITY_PEPPER', 'CURSOR_KEY', 'REDIRECT_KEY', 'EMAIL_SECRET_KEK', 'EMAIL_ADDRESS_HMAC_KEY', 'PAYOUT_KEK'];
+  return Object.fromEntries(keys.map((k) => [k, randomBytes(32).toString('base64url')]));
+}
 
 // Testler yerel/CI ortamında çalışır; üretim profili yalnız negatif testlerde kurulur.
 export function useTestEnv(overrides: Record<string, string> = {}): void {

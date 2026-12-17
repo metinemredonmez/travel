@@ -274,7 +274,7 @@ function weather(env: NodeJS.ProcessEnv, profile: AppProfile): WeatherConfig {
   if (key !== null) {
     // Biçim sağlayıcı belgesinde yazmıyor; URL'ye güvenle konabilecek karakterlerle sınırlanır.
     if (!/^[A-Za-z0-9_-]{8,128}$/.test(key)) throw new Error('Geçersiz OPEN_METEO_API_KEY');
-    if ((profile === 'staging' || profile === 'prod') && key.startsWith('local-only-')) {
+    if ((profile === 'staging' || profile === 'prod') && isPublicExampleValue(key)) {
       throw new Error('Yerel örnek sır üretimde kullanılamaz: OPEN_METEO_API_KEY');
     }
     if (baseUrl === OPEN_METEO_FREE) throw new Error('OPEN_METEO_API_KEY ücretsiz host\'a gönderilmez');
@@ -303,12 +303,20 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
   return value;
 }
 
-// KEY-01: sırlar en az 32 karakter; yerel örnek değerler staging/prod'da kabul edilmez.
+// KEY-01: depo herkese açık; içindeki örnek değerler (yerel kurulum `local-only-`, testler ve CI `test-only-`)
+// herkesçe bilinir ve staging/prod'da hiçbir sır ya da anahtar kimliği olarak kabul edilmez (SEC-1 bulgusu).
+const PUBLIC_EXAMPLE_PREFIXES = ['local-only-', 'test-only-'] as const;
+
+export function isPublicExampleValue(value: string): boolean {
+  return PUBLIC_EXAMPLE_PREFIXES.some((prefix) => value.startsWith(prefix));
+}
+
+// KEY-01: sırlar en az 32 karakter; depodaki örnek değerler staging/prod'da kabul edilmez.
 function secret(env: NodeJS.ProcessEnv, key: string): string {
   const value = required(env, key);
   if (value.length < 32) throw new Error(`Sır çok kısa: ${key}`);
   const profile = env.APP_PROFILE;
-  if ((profile === 'staging' || profile === 'prod') && value.startsWith('local-only-')) {
+  if ((profile === 'staging' || profile === 'prod') && isPublicExampleValue(value)) {
     throw new Error(`Yerel örnek sır üretimde kullanılamaz: ${key}`);
   }
   return value;
@@ -522,7 +530,7 @@ function mobile(env: NodeJS.ProcessEnv, profile: AppProfile): MobileAuthConfig |
   const kidPattern = /^[A-Za-z0-9._-]{1,64}$/;
   const signingKeyId = required(env, 'MOBILE_JWT_KEY_ID');
   if (!kidPattern.test(signingKeyId)) throw new Error('Geçersiz MOBILE_JWT_KEY_ID');
-  if ((profile === 'staging' || profile === 'prod') && signingKeyId.startsWith('local-only-')) {
+  if ((profile === 'staging' || profile === 'prod') && isPublicExampleValue(signingKeyId)) {
     throw new Error('Yerel örnek anahtar üretimde kullanılamaz: MOBILE_JWT_KEY_ID');
   }
   const signingKey = ecKey(raw, 'MOBILE_JWT_PRIVATE_KEY', 'private');
@@ -574,7 +582,7 @@ function oidc(env: NodeJS.ProcessEnv, profile: AppProfile): OidcConfig {
   if (googleId !== null) {
     const value = required(env, 'OIDC_GOOGLE_CLIENT_SECRET');
     if (value.length < 16 || /\s/.test(value)) throw new Error('Geçersiz OIDC_GOOGLE_CLIENT_SECRET');
-    if ((profile === 'staging' || profile === 'prod') && value.startsWith('local-only-')) {
+    if ((profile === 'staging' || profile === 'prod') && isPublicExampleValue(value)) {
       throw new Error('Yerel örnek sır üretimde kullanılamaz: OIDC_GOOGLE_CLIENT_SECRET');
     }
     google = { name: 'google', clientId: googleId, ...endpoints('google'), secret: { kind: 'static', value }, mobileAudience: googleId };

@@ -1,0 +1,97 @@
+// SEC-1 çapraz test: başlangıç reddi (OPS-01, KEY-01, OPS-02; 40 §14.1, §17.1 aşama 8).
+// Depo herkese açık: testlerin ve yerel kurulumun sır değerleri herkesçe bilinir. Üretim profili bu değerlerden
+// hiçbiriyle, eksik ya da kısa sırla, http origin'le ya da yalnız test için açılan ayarla başlamaz. Hata mesajı
+// sırrın değerini taşımaz (log ve CI çıktısı).
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { test } from 'node:test';
+import { isPublicExampleValue, loadConfig } from '../../src/platform/config.js';
+import { useTestEnv } from '../support/env.js';
+
+const SECRET_KEYS = [
+  'RATE_LIMIT_KEY',
+  'CSRF_KEY',
+  'IDENTITY_PEPPER',
+  'CURSOR_KEY',
+  'REDIRECT_KEY',
+  'EMAIL_SECRET_KEK',
+  'EMAIL_ADDRESS_HMAC_KEY',
+  'PAYOUT_KEK',
+] as const;
+
+const random = (): string => randomBytes(32).toString('base64url');
+
+function prodEnv(profile: 'prod' | 'staging' = 'prod'): Record<string, string> {
+  const env: Record<string, string> = {
+    APP_PROFILE: profile,
+    DATABASE_URL_API: 'postgres://app_api@db.internal/travel',
+    VALKEY_URL: 'rediss://valkey.internal:6380',
+    WEB_ORIGINS: 'https://ornek.app',
+    APP_PUBLIC_ORIGIN: 'https://ornek.app',
+    PRIVACY_NOTICE_VERSION: 'v1',
+    EMAIL_SECRET_KEK_VERSION: '1',
+    PAYOUT_KEK_VERSION: '1',
+    WEATHER_PROVIDER: 'disabled',
+    ROUTING_PROVIDER: 'disabled',
+  };
+  for (const key of SECRET_KEYS) env[key] = random();
+  return env;
+}
+
+function rejection(env: Record<string, string | undefined>): Error {
+  try {
+    loadConfig(env);
+  } catch (err) {
+    return err as Error;
+  }
+  assert.fail('yapılandırma kabul edildi');
+}
+
+test('olumlu kontrol: rastgele sırlarla prod ve staging başlar', () => {
+  assert.equal(loadConfig(prodEnv()).profile, 'prod');
+  assert.equal(loadConfig(prodEnv('staging')).profile, 'staging');
+});
+
+test('her sır: eksik, kısa ya da depodaki örnek değerle prod başlamaz; mesaj değeri taşımaz', () => {
+  // Testlerin gerçekte kullandığı değerler (test/support/env.ts) ve yerel kurulum öneki.
+  useTestEnv();
+  const testValues = Object.fromEntries(SECRET_KEYS.map((k) => [k, process.env[k] as string]));
+  for (const key of SECRET_KEYS) {
+    const missing = { ...prodEnv(), [key]: undefined };
+    assert.match(rejection(missing).message, new RegExp(`Yapılandırma eksik: ${key}$`));
+    const short = random().slice(0, 31);
+    const shortErr = rejection({ ...prodEnv(), [key]: short });
+    assert.match(shortErr.message, new RegExp(`Sır çok kısa: ${key}$`));
+    assert.ok(!shortErr.message.includes(short));
+    for (const value of [testValues[key] as string, `local-only-${random()}`, `test-only-${random()}`]) {
+      assert.ok(isPublicExampleValue(value), key);
+      for (const profile of ['prod', 'staging'] as const) {
+        const err = rejection({ ...prodEnv(profile), [key]: value });
+        assert.match(err.message, new RegExp(`örnek sır üretimde kullanılamaz: ${key}$`));
+        assert.ok(!err.message.includes(value), `${key}: mesaj değeri taşıyor`);
+      }
+    }
+  }
+});
+
+test('test ortamının tamamı üretim profiliyle başlamaz', () => {
+  useTestEnv();
+  const env = { ...process.env, APP_PROFILE: 'prod', WEB_ORIGINS: 'https://ornek.app', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
+  assert.match(rejection(env).message, /örnek sır üretimde kullanılamaz/);
+});
+
+test('yalnız test için açılan ayarlar ve http origin üretimde reddedilir', () => {
+  const env = prodEnv();
+  assert.match(rejection({ ...env, RATE_LIMIT_OVERRIDES: '{"api-read":[{"limit":1000,"windowSeconds":60}]}' }).message, /yalnız local\/ci/);
+  assert.match(rejection({ ...env, LOG_FORMAT: 'pretty' }).message, /LOG_FORMAT/);
+  assert.match(rejection({ ...env, WEB_ORIGINS: 'http://ornek.app' }).message, /https/);
+  assert.match(rejection({ ...env, APP_PUBLIC_ORIGIN: 'http://ornek.app' }).message, /https/);
+  // Aynı değer iki amaçta kullanılamaz (anahtar ayrımı).
+  assert.match(rejection({ ...env, CURSOR_KEY: env.CSRF_KEY }).message, /CURSOR_KEY/);
+  assert.match(rejection({ ...env, APP_PROFILE: 'dev' }).message, /APP_PROFILE/);
+});
+
+test('yerel ve CI profilinde örnek değerler çalışır (yalnız üretim reddeder)', () => {
+  useTestEnv();
+  assert.equal(loadConfig(process.env).profile, 'ci');
+});

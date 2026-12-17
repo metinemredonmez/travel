@@ -2218,6 +2218,24 @@ Rol adları [41-data-model.md](41-data-model.md) VM-16 ile aynıdır; grant ayr�
   - aşama 16 yük testi;
   - aşama 17 mobil (mobil uygulamayla).
 
+**Uygulama notu (17.12.2026, SEC-1):** P0 çapraz test seti iki katmandan oluşur.
+
+- **Uç matrisi** (`apps/api/test/security-matrix.int.test.ts`, 15 test): Uç listesi spec'ten ve çalışan süreçten okunur (uygulanan 94 uç), yani matris her yeni uçla kendiliğinden büyür. Her ret senaryosundan önce ve sonra uygulama şemalarındaki her tablonun içerik özeti alınır. Yan etki varsa test düşer; yalnız HTTP kodu kanıt sayılmaz.
+  - **Kimlik (SES-01):** 71 korunan uç kimliksiz, sahte çerezle ve sahte Bearer'la 401 döner. Çerez ve Bearer birlikte 400 döner. Misafir oturumu 16 hesap ucunda 401 alır.
+  - **CSRF (WEB-03):** Durum değiştiren 57 uç beş saldırı biçimiyle denendi: token yok, başka oturumun token'ı, çerezle eşleşmeyen imzalı token, siteler arası Fetch Metadata, yabancı Origin. Hepsi 403 döner ve her ret için bir güvenlik olayı yazılır. Kimlik uçları (OTP, OIDC; 4) yabancı Origin'de ve siteler arası istekte 403 döner.
+  - **BOLA ve IDOR (AZ-01, AZ-04):** Plan kapsamlı 49 uç, gerçek alt kaynak kimlikleriyle plan dışı kullanıcıya 404 döner. Okuma uçlarında organizatörle olumlu kontrol yapılır. 15 uçta başka planın alt kaynağı 404 döner. Başka kullanıcının kayıtlı noktası ve cihazı silinemez.
+  - **BFLA:** 13 organizatör ucunda kayıtlı üye ve misafir 403 alır.
+  - **Idempotency:** Anahtar zorunlu 11 uç anahtarsız istekte 400 döner.
+  - **INP-01:** Spec örneklerinden bozuk gövdeler türetilir: bilinmeyen alan, her üst alanda tür değişimi, her zorunlu alanın eksikliği. Her gövdeli uçta 422 döner.
+  - **INP-04:** 64 KiB üstü gövde 413 döner. 5000 düzey iç içe dizi ya da nesne ve bozuk JSON 4xx problem+json döner; 500 ve yığın izi yok.
+  - **SES-04:** Çıkış yapılan oturum 18 okuma ucunda 401 alır. Aynı kullanıcının diğer oturumu etkilenmez.
+  - **LOG-02 ve EXT-01:** Matris boyunca loglara token, CSRF değeri ya da e-posta yazılmaz. Uygulama loopback dışına çıkmaz.
+- **Mutasyon denetimi:** Derlenmiş kodda Origin denetimi ve rol kapısı kapatıldığında CSRF ve BFLA testleri düştü. Bu, testlerin boş geçmediğini gösterir. Kod sonra geri alındı.
+- **Başlangıç reddi (OPS-01, KEY-01; `startup-rejection.unit`):** Staging ve prod profili sekiz sırrın her biri için şu durumlarda açılmaz: sır eksik, kısa, test değeriyle aynı ya da `local-only-` / `test-only-` önekli. Hata mesajı değeri yazmaz. Ayrıca `RATE_LIMIT_OVERRIDES`, `LOG_FORMAT=pretty`, http origin ve iki amaçta aynı anahtar reddedilir.
+  - **Bulgu (düzeltildi):** Reponun örnek dosyalarında herkese açık duran `test-only-` önekli değerler staging ve prod'da kabul ediliyordu. Artık `local-only-` ile aynı kuralla reddedilir (`isPublicExampleValue`).
+- **Çıkış envanteri (EXT-01, ARC-01; `egress-inventory.unit`):** `src` altındaki her ağ çağrısı (fetch, veritabanı, Valkey, kuyruk) dosya ve adet olarak envanterde tutulur. Envantere yazılmamış yeni çağrı testi düşürür. Her `fetch` `redirect: 'error'` ve zaman aşımı sinyali taşır. Ham soket, TLS, UDP, WebSocket ve `http.request` kullanılmaz.
+- **Kapsam dışı:** CAPTCHA tek kullanımı (sağlayıcı yok, AUT-05), dört göz onayı (admin dilimi). Transfer ve birleştirme isteklerinde çapraz plan kimliği matrise alınmadı; kendi testleri kapsar.
+
 **Eylem güvenliği:** Üçüncü taraf GitHub eylemleri commit SHA'sıyla sabitlenir; `GITHUB_TOKEN` izinleri iş bazında en az yetki (`contents: read` varsayılan); fork PR'larında sırlar yok; bulut erişimi uzun ömürlü anahtar yerine OIDC federasyonuyla (sağlayıcı destekliyorsa; Huawei için doğrulanacak).
 
 #### 17.2 Ortam terfisi
