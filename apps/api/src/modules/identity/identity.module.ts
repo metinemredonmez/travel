@@ -9,7 +9,9 @@ import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
 import { DeviceLinks } from './device-links.js';
 import { GuestSessions } from './guest-sessions.js';
+import { LoginIssuer } from './login-channel.js';
 import { MeController } from './me.controller.js';
+import { MobileSessions } from './mobile-sessions.js';
 import { OidcLogin } from './oidc.js';
 import { GuestMergeCodes, OtpLogin } from './otp.js';
 import { SavedOriginsController } from './saved-origins.controller.js';
@@ -32,6 +34,8 @@ import { UserViews } from './users.js';
  * Hesap silme talebi ve geri almayı AccountDeletion yapar (ACC-05); kalıcı silme worker'dadır (identity/worker.ts).
  * Rıza tercihlerini ConsentPreferences yazar (ACC-06); İYS aktarımı worker'dadır.
  * Veri dışa aktarmayı DataExports yapar (ACC-07); belge indirme anında veritabanında üretilir.
+ * Mobil oturumu (erişim JWT'si, dönen refresh ailesi, Bearer çözümü) MobileSessions yapar (SES-M); giriş uçları web
+ * çerezi ile mobil token çifti arasında LoginIssuer ile seçer.
  */
 @Global()
 @Module({
@@ -43,6 +47,8 @@ import { UserViews } from './users.js';
     GuestMergeCodes,
     DeviceLinks,
     Sessions,
+    MobileSessions,
+    LoginIssuer,
     GuestSessions,
     UserViews,
     SavedOrigins,

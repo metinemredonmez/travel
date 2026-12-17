@@ -34,6 +34,7 @@ before(async () => {
     tokenEndpoint: `${stub.issuer('google')}/token`,
     jwksUri: `${stub.issuer('google')}/jwks`,
     secret: { kind: 'static', value: 'google-secret-0123456789' },
+    mobileAudience: 'google-client',
   };
 });
 

@@ -253,11 +253,15 @@ function decodeJson(part: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/** ID token doğrulaması (TOK-01, TOK-03). `nonceHash`: girişimde saklanan SHA-256(nonce). */
+/**
+ * ID token doğrulaması (TOK-01, TOK-03). `nonceHash`: girişimde saklanan SHA-256(nonce). `audience`: beklenen `aud`
+ * (varsayılan web istemci kimliği; mobil yerel SDK'da sağlayıcının mobil kimliği, SES-M).
+ */
 export async function verifyIdToken(
   token: string,
-  p: { provider: OidcProviderConfig; keys: JwksCache; nonceHash: Buffer; nowSec: number },
+  p: { provider: OidcProviderConfig; keys: JwksCache; nonceHash: Buffer; nowSec: number; audience?: string },
 ): Promise<IdTokenClaims> {
+  const audience = p.audience ?? p.provider.clientId;
   const parts = token.split('.');
   if (parts.length !== 3 || parts.some((x) => x.length === 0)) throw new OidcError('id_token_malformed');
   const [h, b, s] = parts as [string, string, string];
@@ -273,8 +277,8 @@ export async function verifyIdToken(
   if (typeof c.iss !== 'string' || !p.provider.issuers.includes(c.iss)) throw new OidcError('id_token_issuer');
   const aud = c.aud;
   const audOk =
-    (typeof aud === 'string' && aud === p.provider.clientId) ||
-    (Array.isArray(aud) && aud.includes(p.provider.clientId) && (aud.length === 1 || c.azp === p.provider.clientId));
+    (typeof aud === 'string' && aud === audience) ||
+    (Array.isArray(aud) && aud.includes(audience) && (aud.length === 1 || c.azp === audience));
   if (!audOk) throw new OidcError('id_token_audience');
   if (typeof c.exp !== 'number' || c.exp + CLOCK_SKEW_SEC <= p.nowSec) throw new OidcError('id_token_expired');
   if (typeof c.iat !== 'number' || c.iat - CLOCK_SKEW_SEC > p.nowSec) throw new OidcError('id_token_iat');

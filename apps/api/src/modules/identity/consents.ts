@@ -86,7 +86,7 @@ export class ConsentPreferences {
         changes.push({ purpose: 'marketing_email', action: input.marketingEmail ? 'granted' : 'withdrawn', code: 'pazarlama', iys: 'pending' });
       }
       if (changes.length > 0) {
-        // Kanal: çerezli oturum web'dir; mobil bearer oturumu SES-M diliminde gelir.
+        // Kanal: çerezli oturum web, Bearer (SES-M) mobil.
         await trx
           .insertInto('identity.consent_record')
           .values(
@@ -97,7 +97,7 @@ export class ConsentPreferences {
               action: c.action,
               document_code: c.code,
               document_version: version,
-              channel: 'web',
+              channel: p.bearer === true ? 'mobile' : 'web',
               iys_status: c.iys,
               iys_synced_at: null,
             })),

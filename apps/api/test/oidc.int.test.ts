@@ -207,6 +207,7 @@ before(async () => {
     OIDC_APPLE_TEAM_ID: 'TEAM123456',
     OIDC_APPLE_KEY_ID: 'KEY1234567',
     OIDC_APPLE_PRIVATE_KEY: appleKey.pem,
+    OIDC_APPLE_BUNDLE_ID: 'app.travel.ios',
     RATE_LIMIT_OVERRIDES: JSON.stringify({
       read: [{ limit: 1000, windowSeconds: 60 }],
       write: [{ limit: 1000, windowSeconds: 60 }],
@@ -492,7 +493,7 @@ test('Apple: form_post ve ES256 istemci sırrı; misafir tarayıcıda davet kodu
   assert.equal(noBypass.status, 403);
 });
 
-test('desteklenmeyen girdi: mobil istemci ve davetle hesap açma 422; askıdaki hesap giremez', async () => {
+test('desteklenmeyen girdi: platform başlığı olmayan mobil istemci ve davetle hesap açma 422; askıdaki hesap giremez', async () => {
   const b = browser();
   const mobile = await call<ProblemBody>('POST', '/v1/auth/oidc/google/start', b, { client: 'mobile' });
   assert.equal(mobile.status, 422);
@@ -522,4 +523,86 @@ test('desteklenmeyen girdi: mobil istemci ve davetle hesap açma 422; askıdaki 
   assert.equal(r.status, 400);
   assert.equal((await attempt(s2.attemptId)).status, 'failed');
   assert.ok(!c.jar.has(SESSION_COOKIE));
+});
+
+test('mobil Apple/Google (SES-M): başlatma yalnız nonce, çerez yok; ID token mobil kimliğe; girişim tek kullanımlık; davet bekleyen girişim yalnız aynı kimlikle; mevcut e-posta 409', async () => {
+  const IOS = { 'x-client-version': 'ios/1.0.0' };
+  const startMobile = async (provider: StubProvider): Promise<Start> => {
+    const r = await call<Start & ProblemBody>('POST', `/v1/auth/oidc/${provider}/start`, null, { client: 'mobile' }, IOS);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual(validate('#/components/schemas/OidcStartResult', r.body), []);
+    assert.equal(r.body.authorizationUrl, null);
+    assert.match(r.body.nonce, /^[A-Za-z0-9_-]{43}$/);
+    assert.deepEqual(r.headers.getSetCookie(), []);
+    return r.body;
+  };
+  const mobileCallback = (provider: StubProvider, body: Record<string, unknown>) =>
+    call<Auth & ProblemBody>('POST', `/v1/auth/oidc/${provider}/callback`, null, body, IOS);
+  const google = (label: string, nonce: string, over: Record<string, unknown> = {}) =>
+    stub.idToken('google', stub.baseClaims('google', { sub: sub(label), email: mail(label), email_verified: true, nonce, azp: 'android-client.apps', ...over }));
+
+  // Google, yeni hesap: davet beklenir; aynı girişim aynı ID token ve davet koduyla tamamlanır; yanıt token çifti.
+  const s1 = await startMobile('google');
+  const t1 = google('m-new', s1.nonce);
+  const pending = await mobileCallback('google', { attemptId: s1.attemptId, idToken: t1 });
+  assert.deepEqual([pending.status, pending.body.code], [403, 'beta-invite-required']);
+  assert.equal((await attempt(s1.attemptId)).status, 'signup_pending');
+  const ok = await mobileCallback('google', { attemptId: s1.attemptId, idToken: t1, betaInviteCode: await betaInvite(), deviceName: 'Deniz iPhone' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(validate('#/components/schemas/AuthResult', ok.body), []);
+  assert.deepEqual(ok.headers.getSetCookie(), []);
+  assert.equal(ok.body.csrfToken, null);
+  assert.ok(ok.body.tokens);
+  assert.equal(ok.body.isNewUser, true);
+  const userId = ok.body.user?.id ?? '';
+  assert.deepEqual(await identities(userId), [{ provider: 'google', subject: sub('m-new'), used: false }]);
+  const [fam] = await asOwner<{ client: string; device_label: string }>('SELECT client, device_label FROM identity.refresh_token_family WHERE user_id = $1', [userId]);
+  assert.deepEqual(fam, { client: 'ios', device_label: 'Deniz iPhone' });
+  const [privacy] = await asOwner<{ channel: string }>("SELECT channel FROM identity.consent_record WHERE subject_id = $1 AND purpose = 'privacy_notice'", [userId]);
+  assert.equal(privacy?.channel, 'mobile');
+  const me = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${ok.body.tokens.accessToken}` } });
+  assert.equal(me.status, 200);
+  // Girişim tek kullanımlık: aynı token ve girişim tekrar 400.
+  assert.equal((await mobileCallback('google', { attemptId: s1.attemptId, idToken: t1 })).status, 400);
+
+  // Bekleyen girişimi başka bir kimliğin token'ı tamamlayamaz; girişim yanar.
+  const s2 = await startMobile('google');
+  assert.equal((await mobileCallback('google', { attemptId: s2.attemptId, idToken: google('m-wait', s2.nonce) })).status, 403);
+  const intruder = await mobileCallback('google', { attemptId: s2.attemptId, idToken: google('m-intruder', s2.nonce), betaInviteCode: await betaInvite() });
+  assert.equal(intruder.status, 400);
+  assert.equal((await attempt(s2.attemptId)).status, 'failed');
+  assert.equal(await userByEmail(mail('m-intruder')), undefined);
+
+  // TOK-03: nonce başka girişimin; TOK-01: web istemci kimliğine verilmiş Apple token'ı mobilde geçmez.
+  const s3 = await startMobile('google');
+  assert.equal((await mobileCallback('google', { attemptId: s3.attemptId, idToken: google('m-nonce', s1.nonce) })).status, 400);
+  assert.equal((await attempt(s3.attemptId)).status, 'failed');
+  const known = await newUser('m-apple');
+  await asOwner("INSERT INTO identity.auth_identity (user_id, provider, issuer, subject) VALUES ($1, 'apple', $2, $3)", [known.userId, stub.issuer('apple'), sub('m-apple')]);
+  const s4 = await startMobile('apple');
+  const webAud = stub.idToken('apple', stub.baseClaims('apple', { sub: sub('m-apple'), nonce: s4.nonce }));
+  assert.equal((await mobileCallback('apple', { attemptId: s4.attemptId, idToken: webAud })).status, 400);
+  const s5 = await startMobile('apple');
+  const bundleAud = stub.idToken('apple', stub.baseClaims('apple', { sub: sub('m-apple'), nonce: s5.nonce, aud: 'app.travel.ios' }));
+  const apple = await mobileCallback('apple', { attemptId: s5.attemptId, idToken: bundleAud, authorizationCode: 'c' });
+  assert.equal(apple.status, 200, JSON.stringify(apple.body));
+  assert.deepEqual([apple.body.isNewUser, apple.body.user?.id], [false, known.userId]);
+
+  // E-postası mevcut hesapta olan yeni kimlik mobilde bağlanmaz: 409, girişim biter, kimlik eklenmez.
+  const owner = await newUser('m-owner');
+  const s6 = await startMobile('google');
+  const link = await mobileCallback('google', { attemptId: s6.attemptId, idToken: google('m-owner', s6.nonce) });
+  assert.deepEqual([link.status, link.body.code], [409, 'account-link-required']);
+  assert.deepEqual(await attempt(s6.attemptId), { status: 'failed', id_subject: null, id_email: null, link_user_id: null });
+  assert.deepEqual(await identities(owner.userId ?? ''), []);
+
+  // Web girişimi mobil gövdeyle, mobil girişim web gövdesiyle tamamlanamaz.
+  const b = browser();
+  const web = await start('google', b);
+  assert.equal((await mobileCallback('google', { attemptId: web.attemptId, idToken: google('m-cross', web.nonce) })).status, 400);
+  assert.equal((await attempt(web.attemptId)).status, 'started');
+  const s7 = await startMobile('google');
+  const asWeb = await callback('google', b, { attemptId: s7.attemptId, code: 'c', state: 'A'.repeat(43) });
+  assert.equal(asWeb.status, 400);
+  assert.equal((await attempt(s7.attemptId)).status, 'started');
 });

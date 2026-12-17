@@ -11,6 +11,7 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { EmailOutbox } from '../notifications/index.js';
+import { MobileSessions } from './mobile-sessions.js';
 
 type UserPrincipal = Extract<Principal, { kind: 'user' }>;
 
@@ -21,6 +22,7 @@ export class AccountDeletion {
     private readonly emails: EmailOutbox,
     private readonly audit: AuditRecorder,
     private readonly security: SecurityEvents,
+    private readonly mobile: MobileSessions,
   ) {}
 
   /** Silmeyi 14 gün sonraya planlar; döner: kalıcı silme anı. Bekleyen hesapta aynı anı döner. */
@@ -30,6 +32,8 @@ export class AccountDeletion {
         SELECT * FROM identity.request_account_deletion()`.execute(trx);
       const row = rows[0];
       if (!row || row.outcome === 'unavailable' || row.scheduled_at === null) throw new ProblemException(Problems.unauthenticated());
+      // AC3, SES-04: web oturumları SQL'de kapandı; mobil aileler de aynı transaction'da (bu istekteki dahil).
+      await this.mobile.revokeAllForUser(p.userId, 'account_deleted', trx);
       if (row.outcome === 'scheduled' && row.request_id !== null) {
         const user = await trx.selectFrom('identity.app_user').select('email_normalized').where('id', '=', p.userId).executeTakeFirst();
         // Hesap sahibine haber (yetkisiz silmeye karşı da): tarih ve geri alma yolu. Adres yoksa e-posta yok.

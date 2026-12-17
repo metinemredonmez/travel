@@ -14,7 +14,13 @@
 // - Değilse yeni hesap: doğrulanmış e-posta zorunlu (hesap e-postasız olamaz; doğrulanmamış adres başkasının adresi
 //   olabilir). Kapalı betada davet kodu ya da (bayrak açıksa) başlatırken bu tarayıcıda olan misafir üyelik gerekir;
 //   kod yoksa girişim `signup_pending` olur ve aynı girişim kodla tamamlanabilir (sağlayıcıya yeniden gidilmez).
-// Oturum kimliği her girişte yenilenir (SES-02). Mobil (yerel SDK ID token'ı) mobil oturumla gelir (SES-M).
+// Oturum kimliği her girişte yenilenir (SES-02).
+//
+// Mobil (SES-M; yerel SDK): başlatma yalnız girişim ve `nonce` üretir (çerez, `state`, PKCE yok). Uygulama `nonce`
+// değerini DEĞİŞTİRMEDEN SDK'ya verir; callback ID token'ı aynı kurallarla doğrular, `aud` mobil kimliktir (Google:
+// sunucu istemci kimliği, Apple: paket kimliği). Girişim tek kullanımlıktır; bağlama `nonce` ile (TOK-03). Davet kodu
+// bekleyen girişim aynı ID token'la (aynı `iss + sub`) tamamlanır. E-postası mevcut hesapta olan yeni kimlik mobilde
+// bağlanamaz (bağlama kodu tarayıcıya bağlı): 409 döner, girişim biter. Yanıt token çiftidir (login-channel.ts).
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -32,6 +38,7 @@ import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { betaCodeHmac } from './credentials.js';
 import { normalizeEmail } from './email.js';
+import { consentChannel, type LoginChannel, type LoginGrant, LoginIssuer, unsupported } from './login-channel.js';
 import {
   authorizationUrl,
   b64url,
@@ -45,7 +52,7 @@ import {
   verifyIdToken,
   type IdTokenClaims,
 } from './oidc-protocol.js';
-import { type IssuedSession, Sessions } from './sessions.js';
+import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
 export const OIDC_COOKIE = '__Host-oidc';
@@ -68,15 +75,11 @@ function sameHash(stored: Buffer, value: string): boolean {
   return stored.length === got.length && timingSafeEqual(stored, got);
 }
 
-function unsupported(pointer: string, detail: string): ProblemException {
-  return new ProblemException(Problems.validationFailed([{ pointer, code: 'unsupported_combination', detail }]));
-}
-
 /** Başarısız ya da kullanılmış girişim (neden istemciye ayrıştırılmaz; güvenlik olayında). */
 type Fail = { kind: 'fail'; reason: string };
 type Decision =
   | Fail
-  | { kind: 'login'; userId: string; isNew: boolean; session: IssuedSession }
+  | { kind: 'login'; userId: string; isNew: boolean; login: LoginGrant }
   | { kind: 'link_required' }
   | { kind: 'invite_required' }
   | { kind: 'email_required' };
@@ -99,6 +102,7 @@ export class OidcLogin {
     private readonly security: SecurityEvents,
     private readonly audit: AuditRecorder,
     private readonly flags: FeatureFlags,
+    private readonly login: LoginIssuer,
   ) {}
 
   /** Yapılandırılmamış sağlayıcı yok sayılır (404; hangi sağlayıcının açık olduğu ayrıca sızmaz). */
@@ -110,7 +114,7 @@ export class OidcLogin {
 
   async start(name: string, input: Schemas['OidcStartInput'], req: Request, res: Response): Promise<Schemas['OidcStartResult']> {
     const provider = this.provider(name);
-    if (input.client !== 'web') throw unsupported('/client', 'Mobil giriş bu sürümde desteklenmiyor.');
+    if (input.client === 'mobile') return this.startMobile(provider, req);
     const p = req.principal;
     const attemptId = uuidv7();
     const state = b64url(randomBytes(32));
@@ -145,14 +149,37 @@ export class OidcLogin {
     };
   }
 
+  /** Mobil başlatma (SES-M): yalnız girişim ve `nonce`. Mobil kapalıysa 422; sağlayıcının mobil kimliği yoksa 404. */
+  private async startMobile(provider: OidcProviderConfig, req: Request): Promise<Schemas['OidcStartResult']> {
+    this.login.channel(req, 'mobile');
+    if (provider.mobileAudience === null) throw new ProblemException(Problems.notFound());
+    const attemptId = uuidv7();
+    const nonce = b64url(randomBytes(32));
+    const row = await this.db
+      .insertInto('identity.oidc_attempt')
+      .values({
+        id: attemptId,
+        provider: provider.name,
+        client: 'mobile',
+        state_hash: null,
+        binding_hash: null,
+        nonce_hash: sha256(nonce),
+        guest_member_id: null,
+        expires_at: sql<Date>`now() + interval '10 minutes'`,
+      })
+      .returning('expires_at')
+      .executeTakeFirstOrThrow();
+    return { attemptId, authorizationUrl: null, nonce, expiresAt: row.expires_at.toISOString() };
+  }
+
   async complete(name: string, input: Schemas['OidcCallbackInput'], req: Request, res: Response): Promise<Schemas['AuthResult']> {
     const provider = this.provider(name);
-    if (!('code' in input)) throw unsupported('/idToken', 'Mobil giriş bu sürümde desteklenmiyor.');
+    if ('idToken' in input) return this.completeMobile(provider, input, req, res);
     const web = input;
     if (web.tripInviteToken !== undefined) throw unsupported('/tripInviteToken', 'Davetle hesap açma bu sürümde desteklenmiyor.');
+    const channel = this.login.channel(req, 'web');
     const cookie = readCookie(req);
     const p = req.principal;
-    const previous = p.kind === 'user' ? p.sessionId : undefined;
     const guest: Principal = p.kind === 'guest' ? p : p.kind === 'user' ? await this.sessions.resolveGuest(req) : ANONYMOUS;
 
     // 1. Girişimi al: çerez ve state eşleşmeli; `started` girişim kod değişimi için tek kez alınır.
@@ -163,11 +190,12 @@ export class OidcLogin {
         .select(['id', 'provider', 'status', 'state_hash', 'binding_hash', 'nonce_hash', 'guest_member_id', 'id_issuer', 'id_subject', 'id_email'])
         .select(sql<boolean>`expires_at > now()`.as('live'))
         .where('id', '=', web.attemptId)
+        .where('client', '=', 'web')
         .forUpdate()
         .executeTakeFirst();
       if (!a || a.provider !== provider.name) return { kind: 'fail', reason: 'unknown_attempt' } as const;
-      if (!sameHash(a.binding_hash, cookie.binding)) return { kind: 'fail', reason: 'binding' } as const;
-      if (!sameHash(a.state_hash, web.state)) return { kind: 'fail', reason: 'state' } as const;
+      if (a.binding_hash === null || !sameHash(a.binding_hash, cookie.binding)) return { kind: 'fail', reason: 'binding' } as const;
+      if (a.state_hash === null || !sameHash(a.state_hash, web.state)) return { kind: 'fail', reason: 'state' } as const;
       if (!a.live) return { kind: 'fail', reason: 'expired' } as const;
       if (a.status === 'started') {
         await trx.updateTable('identity.oidc_attempt').set({ status: 'exchanged' }).where('id', '=', a.id).execute();
@@ -210,18 +238,117 @@ export class OidcLogin {
     let decision: Decision;
     try {
       decision = await this.db.transaction().execute((trx) =>
-        this.decide(trx, provider, web.attemptId, claims, { previous, viaGuest, betaInviteCode: web.betaInviteCode }),
+        this.decide(trx, provider, web.attemptId, claims, { channel, viaGuest, betaInviteCode: web.betaInviteCode }),
       );
     } catch (err) {
       if (!(err instanceof Rollback)) throw err;
       decision = { kind: 'fail', reason: err.reason };
     }
+    const login = this.settle(provider.name, decision);
 
+    clearCookie(res, OIDC_COOKIE, { httpOnly: true, sameSite: 'Lax' });
+    const out = this.login.respond(res, login.login);
+    this.loginSucceeded(provider.name, login, 'web');
+    const user = await this.users.load(login.userId);
+    return {
+      session: out.session,
+      user: user ?? null,
+      guestMembership: null,
+      isNewUser: login.isNew,
+      // Misafir oturumu sürer; bağlama kullanıcı onayıyla ayrı uçta (ACC-04; OTP ile aynı).
+      claimableGuestMembership: guest.kind === 'guest' ? { tripId: guest.tripId, memberId: guest.memberId } : null,
+      tokens: out.tokens,
+      csrfToken: out.csrfToken,
+    };
+  }
+
+  /**
+   * Mobil callback (SES-M): girişim `nonce` ile bağlıdır (çerez yok). ID token her çağrıda doğrulanır; davet kodu
+   * bekleyen girişimde aynı `iss + sub` olmalıdır (girişim kimliği yalnız ID token sahibince tamamlanır).
+   */
+  private async completeMobile(
+    provider: OidcProviderConfig,
+    input: Extract<Schemas['OidcCallbackInput'], { idToken: string }>,
+    req: Request,
+    res: Response,
+  ): Promise<Schemas['AuthResult']> {
+    const channel = this.login.channel(req, 'mobile', input.deviceName);
+    if (input.tripInviteToken !== undefined) throw unsupported('/tripInviteToken', 'Davetle hesap açma bu sürümde desteklenmiyor.');
+    const audience = provider.mobileAudience;
+    if (audience === null) throw new ProblemException(Problems.notFound());
+
+    const claim = await this.db.transaction().execute(async (trx) => {
+      const a = await trx
+        .selectFrom('identity.oidc_attempt')
+        .select(['id', 'provider', 'status', 'nonce_hash', 'id_issuer', 'id_subject', 'id_email'])
+        .select(sql<boolean>`expires_at > now()`.as('live'))
+        .where('id', '=', input.attemptId)
+        .where('client', '=', 'mobile')
+        .forUpdate()
+        .executeTakeFirst();
+      if (!a || a.provider !== provider.name) return { kind: 'fail', reason: 'unknown_attempt' } as const;
+      if (!a.live) return { kind: 'fail', reason: 'expired' } as const;
+      if (a.status === 'started') {
+        await trx.updateTable('identity.oidc_attempt').set({ status: 'exchanged' }).where('id', '=', a.id).execute();
+        return { kind: 'verify', nonceHash: a.nonce_hash, pending: null } as const;
+      }
+      if (a.status === 'signup_pending' && a.id_issuer !== null && a.id_subject !== null) {
+        const pending: IdTokenClaims = { issuer: a.id_issuer, subject: a.id_subject, email: a.id_email, emailVerified: a.id_email !== null };
+        return { kind: 'verify', nonceHash: a.nonce_hash, pending } as const;
+      }
+      return { kind: 'fail', reason: `status_${a.status}` } as const;
+    });
+    if (claim.kind === 'fail') throw this.failed(provider.name, claim.reason);
+
+    let claims: IdTokenClaims;
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      claims = await verifyIdToken(input.idToken, { provider, keys: this.keys, nonceHash: claim.nonceHash, nowSec, audience });
+    } catch (err) {
+      if (!(err instanceof OidcError)) throw err;
+      await this.finish(this.db, input.attemptId, 'failed');
+      throw this.failed(provider.name, err.reason);
+    }
+    if (claim.pending !== null) {
+      if (claims.issuer !== claim.pending.issuer || claims.subject !== claim.pending.subject) {
+        await this.finish(this.db, input.attemptId, 'failed');
+        throw this.failed(provider.name, 'identity_mismatch');
+      }
+      // Sağlayıcı e-postayı yalnız ilk yetkilendirmede verebilir; beklemedeki doğrulanmış adres esastır.
+      claims = claim.pending;
+    }
+
+    let decision: Decision;
+    try {
+      decision = await this.db.transaction().execute((trx) =>
+        this.decide(trx, provider, input.attemptId, claims, { channel, viaGuest: false, betaInviteCode: input.betaInviteCode }),
+      );
+    } catch (err) {
+      if (!(err instanceof Rollback)) throw err;
+      decision = { kind: 'fail', reason: err.reason };
+    }
+    const login = this.settle(provider.name, decision);
+    const out = this.login.respond(res, login.login);
+    this.loginSucceeded(provider.name, login, channel.kind === 'mobile' ? channel.client : 'web');
+    const user = await this.users.load(login.userId);
+    return {
+      session: out.session,
+      user: user ?? null,
+      guestMembership: null,
+      isNewUser: login.isNew,
+      claimableGuestMembership: null,
+      tokens: out.tokens,
+      csrfToken: out.csrfToken,
+    };
+  }
+
+  /** Karar giriş değilse uygun problemi fırlatır (web ve mobil aynı). */
+  private settle(provider: string, decision: Decision): Extract<Decision, { kind: 'login' }> {
     switch (decision.kind) {
       case 'fail':
-        throw this.failed(provider.name, decision.reason);
+        throw this.failed(provider, decision.reason);
       case 'email_required':
-        void this.security.emit({ type: 'auth.oidc.failed', severity: 'low', decision: 'deny', reasonCode: 'email_unverified', actor: { kind: 'anonymous' }, details: { provider: provider.name } });
+        void this.security.emit({ type: 'auth.oidc.failed', severity: 'low', decision: 'deny', reasonCode: 'email_unverified', actor: { kind: 'anonymous' }, details: { provider } });
         throw new ProblemException(Problems.oidcEmailRequired());
       case 'invite_required':
         throw new ProblemException(Problems.betaInviteRequired());
@@ -232,39 +359,23 @@ export class OidcLogin {
           decision: 'deny',
           reasonCode: 'email_in_use',
           actor: { kind: 'anonymous' },
-          details: { provider: provider.name },
+          details: { provider },
         });
         throw new ProblemException(Problems.accountLinkRequired());
       case 'login':
-        break;
+        return decision;
     }
+  }
 
-    clearCookie(res, OIDC_COOKIE, { httpOnly: true, sameSite: 'Lax' });
-    const csrfToken = this.sessions.writeCookies(res, decision.session);
+  private loginSucceeded(provider: string, login: Extract<Decision, { kind: 'login' }>, client: string): void {
     void this.security.emit({
       type: 'auth.login.succeeded',
       severity: 'info',
       decision: 'allow',
-      reasonCode: decision.isNew ? 'oidc_signup' : 'oidc_login',
-      actor: { kind: 'user', id: decision.userId },
-      details: { provider: provider.name },
+      reasonCode: login.isNew ? 'oidc_signup' : 'oidc_login',
+      actor: { kind: 'user', id: login.userId },
+      details: { provider, client },
     });
-    const user = await this.users.load(decision.userId);
-    return {
-      session: {
-        type: 'user',
-        idleExpiresAt: decision.session.idleExpiresAt.toISOString(),
-        absoluteExpiresAt: decision.session.absoluteExpiresAt.toISOString(),
-        authenticatedAt: decision.session.createdAt.toISOString(),
-      },
-      user: user ?? null,
-      guestMembership: null,
-      isNewUser: decision.isNew,
-      // Misafir oturumu sürer; bağlama kullanıcı onayıyla ayrı uçta (ACC-04; OTP ile aynı).
-      claimableGuestMembership: guest.kind === 'guest' ? { tripId: guest.tripId, memberId: guest.memberId } : null,
-      tokens: null,
-      csrfToken,
-    };
   }
 
   private async decide(
@@ -272,7 +383,7 @@ export class OidcLogin {
     provider: OidcProviderConfig,
     attemptId: string,
     claims: IdTokenClaims,
-    o: { previous: string | undefined; viaGuest: boolean; betaInviteCode: string | undefined },
+    o: { channel: LoginChannel; viaGuest: boolean; betaInviteCode: string | undefined },
   ): Promise<Decision> {
     const a = await trx
       .selectFrom('identity.oidc_attempt')
@@ -300,8 +411,8 @@ export class OidcLogin {
       await trx.updateTable('identity.auth_identity').set({ last_used_at: sql<Date>`now()` }).where('id', '=', known.identityId).execute();
       await trx.updateTable('identity.app_user').set({ last_login_at: sql<Date>`now()` }).where('id', '=', known.userId).execute();
       await this.finish(trx, attemptId, 'completed');
-      const session = await this.sessions.issue(trx, known.userId, o.previous, { authenticated: true });
-      return { kind: 'login', userId: known.userId, isNew: false, session };
+      const login = await this.login.issue(trx, known.userId, o.channel);
+      return { kind: 'login', userId: known.userId, isNew: false, login };
     }
 
     const email = claims.emailVerified && claims.email !== null ? normalizeEmail(claims.email) : undefined;
@@ -310,7 +421,14 @@ export class OidcLogin {
       return { kind: 'email_required' };
     }
     const owner = await trx.selectFrom('identity.app_user').select('id').where('email_normalized', '=', email).executeTakeFirst();
-    if (owner) return this.pend(trx, attemptId, claims, email, owner.id);
+    if (owner) {
+      // Mobilde bağlama kodu doğrulanamaz (tarayıcıya bağlı): girişim biter, 409 döner (kimlik saklanmaz).
+      if (o.channel.kind === 'mobile') {
+        await this.finish(trx, attemptId, 'failed');
+        return { kind: 'link_required' };
+      }
+      return this.pend(trx, attemptId, claims, email, owner.id);
+    }
 
     // Yeni hesap (ACC-03): davet kodu ya da başlatırken bağlanan misafir üyelik.
     let inviteId: string | null = null;
@@ -366,7 +484,7 @@ export class OidcLogin {
         action: 'shown',
         document_code: 'aydinlatma',
         document_version: this.config.privacyNoticeVersion,
-        channel: 'web',
+        channel: consentChannel(o.channel),
         iys_status: null,
         iys_synced_at: null,
       })
@@ -379,8 +497,8 @@ export class OidcLogin {
       after: { signupVia: o.viaGuest ? 'guest_upgrade' : 'beta_invite', method: provider.name, ...(inviteId === null ? {} : { betaInviteId: inviteId }) },
     });
     await this.finish(trx, attemptId, 'completed');
-    const session = await this.sessions.issue(trx, user.id, o.previous, { authenticated: true });
-    return { kind: 'login', userId: user.id, isNew: true, session };
+    const login = await this.login.issue(trx, user.id, o.channel);
+    return { kind: 'login', userId: user.id, isNew: true, login };
   }
 
   /** Bekleme: bağlama (`linkUserId` dolu) ya da davet kodu. Süre en çok 10 dakika uzar (0043 kısıtı 20 dk). */
@@ -436,9 +554,10 @@ export class OidcLogin {
       .select(['id', 'binding_hash', 'id_email'])
       .where('id', '=', cookie.attemptId)
       .where('status', '=', 'link_pending')
+      .where('client', '=', 'web')
       .where('expires_at', '>', sql<Date>`now()`)
       .executeTakeFirst();
-    if (!a || !sameHash(a.binding_hash, cookie.binding) || a.id_email !== email) return undefined;
+    if (!a || a.binding_hash === null || !sameHash(a.binding_hash, cookie.binding) || a.id_email !== email) return undefined;
     return a.id;
   }
 
@@ -462,7 +581,7 @@ export class OidcLogin {
       .where('id', '=', attemptId)
       .forUpdate()
       .executeTakeFirst();
-    if (!a || a.status !== 'link_pending' || !a.live || !sameHash(a.binding_hash, cookie.binding)) return undefined;
+    if (!a || a.status !== 'link_pending' || !a.live || a.binding_hash === null || !sameHash(a.binding_hash, cookie.binding)) return undefined;
     if (a.id_email !== email || a.link_user_id === null || a.id_issuer === null || a.id_subject === null) return undefined;
     const user = await trx
       .selectFrom('identity.app_user')

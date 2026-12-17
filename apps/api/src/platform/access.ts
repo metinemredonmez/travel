@@ -28,9 +28,11 @@ export const SESSION_COOKIE = '__Host-sid';
 export const GUEST_COOKIE = '__Host-gsid';
 export { ANONYMOUS, actorOf, type ActorRef, type Principal } from './principal.js';
 
-/** Çerezden oturumu çözen bileşen; kimlik modülü sağlar. Yoksa her istek anonimdir (varsayılan kapalı). */
+/** Çerezden ya da mobil Bearer'dan oturumu çözen bileşen; kimlik modülü sağlar. Yoksa her istek anonimdir (varsayılan kapalı). */
 export interface PrincipalResolver {
   resolve(req: Request): Promise<Principal>;
+  /** Mobil erişim JWT'si (SES-M). Geçersizse anonim; korunan uç 401 + `WWW-Authenticate: Bearer` döner. */
+  resolveBearer(req: Request): Promise<Principal>;
 }
 export const PRINCIPAL_RESOLVER = Symbol('PRINCIPAL_RESOLVER');
 
@@ -39,7 +41,7 @@ declare global {
   namespace Express {
     interface Request {
       principal: Principal;
-      /** Authorization başlığı geldi; mobil Bearer doğrulaması gelene kadar kimlik sayılmaz. */
+      /** Authorization başlığı geldi (mobil Bearer); geçersizse 401 yanıtı `WWW-Authenticate: Bearer` taşır. */
       bearerPresent?: boolean;
     }
   }
@@ -68,6 +70,7 @@ export class PrincipalGuard implements CanActivate {
       // SES-01: iki kimlik taşıyıcısı birlikte gelirse hangisinin geçerli olduğu belirsizdir.
       if (cookieSession) throw new ProblemException(Problems.ambiguousCredentials());
       req.bearerPresent = true;
+      if (this.resolver) req.principal = await this.resolver.resolveBearer(req);
       return true;
     }
     if (cookieSession && this.resolver) req.principal = await this.resolver.resolve(req);
@@ -108,8 +111,9 @@ export class AccessGuard implements CanActivate {
     if (site !== undefined && site !== 'same-origin' && site !== 'none') this.reject('cross_site', p);
     const origin = req.headers.origin;
     if (origin !== undefined && !this.config.webOrigins.includes(origin)) this.reject('origin', p);
-    // Kimlik uçları (OTP isteği/doğrulama) oturum yetkisiyle iş yapmaz; yalnız Origin kontrolü (43-api §3).
-    if (p.kind !== 'anonymous' && identity !== 'auth') {
+    // Kimlik uçları (OTP isteği/doğrulama) oturum yetkisiyle iş yapmaz; yalnız Origin kontrolü (43-api §3). Bearer
+    // kimliği çerezle gelmez: tarayıcı onu siteler arası istekte kendiliğinden eklemez, CSRF token'ı gerekmez (SES-01).
+    if (p.kind !== 'anonymous' && identity !== 'auth' && !(p.kind === 'user' && p.bearer === true)) {
       const header = req.headers[CSRF_HEADER];
       const cookie = singleCookie(req, CSRF_COOKIE);
       if (typeof header !== 'string' || header !== cookie || !verifyCsrfToken(this.config.csrfKey, p.sessionId, header)) {

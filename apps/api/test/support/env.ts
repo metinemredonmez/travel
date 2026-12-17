@@ -1,5 +1,10 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+/** Mobil erişim JWT'si için test anahtarı (SES-M); her süreçte yeni üretilir, hiçbir yerde saklanmaz. */
+export const MOBILE_TEST_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+export const MOBILE_TEST_KID = 'test-mobile-1';
 
 // Testler yerel/CI ortamında çalışır; üretim profili yalnız negatif testlerde kurulur.
 export function useTestEnv(overrides: Record<string, string> = {}): void {
@@ -45,8 +50,14 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
     'OIDC_APPLE_TEAM_ID',
     'OIDC_APPLE_KEY_ID',
     'OIDC_APPLE_PRIVATE_KEY',
+    'OIDC_APPLE_BUNDLE_ID',
+    'MOBILE_JWT_PREVIOUS_PUBLIC_KEY',
+    'MOBILE_JWT_PREVIOUS_KEY_ID',
   ]) {
     delete process.env[k];
   }
+  // Mobil oturum testte açık (yerel üretilmiş anahtar); kapalı davranışı test eden durum anahtarı boş verir.
+  process.env.MOBILE_JWT_PRIVATE_KEY = MOBILE_TEST_KEY.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  process.env.MOBILE_JWT_KEY_ID = MOBILE_TEST_KID;
   for (const [k, v] of Object.entries(overrides)) process.env[k] = v;
 }

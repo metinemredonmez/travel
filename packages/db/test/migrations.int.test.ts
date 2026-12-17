@@ -274,6 +274,14 @@ const APP_API_PRIVILEGES = [
   'identity.oidc_attempt(status):UPDATE',
   'identity.oidc_attempt:INSERT',
   'identity.oidc_attempt:SELECT',
+  // Mobil oturum (SES-M): aile ve token eklenir, okunur; ailede yalnız iptal, token'da yalnız kullanım zamanı güncellenir.
+  'identity.refresh_token(used_at):UPDATE',
+  'identity.refresh_token:INSERT',
+  'identity.refresh_token:SELECT',
+  'identity.refresh_token_family(revoke_reason):UPDATE',
+  'identity.refresh_token_family(revoked_at):UPDATE',
+  'identity.refresh_token_family:INSERT',
+  'identity.refresh_token_family:SELECT',
   'identity.beta_invite(use_count):UPDATE',
   'identity.beta_invite:SELECT',
   'identity.beta_invite_redemption:INSERT',
@@ -4391,9 +4399,10 @@ test('Apple/Google ile giriş (ACC-02): iss + sub tekil, hesapta sağlayıcı ba
     await assert.rejects(query(apiUrl, `DELETE FROM identity.auth_identity WHERE user_id = '${a}'`), /permission denied/);
     await query(apiUrl, `UPDATE identity.auth_identity SET last_used_at = now() WHERE user_id = '${a}'`);
 
-    // Girişim: 20 dakikadan uzun ve web dışı yok.
+    // Girişim: 20 dakikadan uzun yok; bilinmeyen istemci yok; mobil girişimde state ve tarayıcı bağlaması yok (SES-M).
     await assert.rejects(attempt("now() + interval '21 minutes'"), violates('oidc_attempt_expiry_ck'));
-    await assert.rejects(attempt(undefined, 'mobile'), violates('oidc_attempt_client_ck'));
+    await assert.rejects(attempt(undefined, 'desktop'), violates('oidc_attempt_client_ck'));
+    await assert.rejects(attempt(undefined, 'mobile'), violates('oidc_attempt_hash_ck'));
     const x = await attempt();
     await assert.rejects(set(x, `status = 'link_pending'`), /invalid oidc attempt transition/, 'başlatılmış girişim kod değişiminden geçmeden beklemeye geçmez');
     await assert.rejects(set(x, `state_hash = ${h(9)}`), /permission denied/, 'bağlama özetleri api rolüyle değişmez');
@@ -4443,6 +4452,114 @@ test('Apple/Google ile giriş (ACC-02): iss + sub tekil, hesapta sağlayıcı ba
     assert.equal(left[0]?.n, '0');
   } finally {
     await query(migratorUrl, `DELETE FROM identity.oidc_attempt WHERE state_hash = ${h(1)}`).catch(() => undefined);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`).catch(() => undefined);
+  }
+});
+
+test('mobil oturum (SES-M): aile ve token değişmez; tek kök, tekil ardıllık, ardıl yalnız kullanılmış token\'dan ve etkin ailede; iptal kesin; mobil OIDC girişimi state ve misafir taşımaz, bağlama beklemesine geçmez; dökümde mobil oturum var, token yok; hesap silinince gider', async () => {
+  const a = await newUser('mobile-a');
+  const b = await newUser('mobile-b');
+  const h = (n: number) => `'\\x${n.toString(16).padStart(2, '0').repeat(32)}'::bytea`;
+  const one = async (url: string, sqlText: string): Promise<string> => (await query<{ id: string }>(url, sqlText))[0]?.id ?? '';
+  const family = (user: string, client = 'ios', label = `'Ece''nin telefonu'`) =>
+    one(apiUrl, `INSERT INTO identity.refresh_token_family (user_id, client, device_label) VALUES ('${user}', '${client}', ${label}) RETURNING id`);
+  const token = (fam: string, hash: number, parent: string | null, expires = "now() + interval '30 days'") =>
+    one(
+      apiUrl,
+      `INSERT INTO identity.refresh_token (family_id, token_hash, parent_id, expires_at)
+       VALUES ('${fam}', ${h(hash)}, ${parent === null ? 'NULL' : `'${parent}'`}, ${expires}) RETURNING id`,
+    );
+  const use = (id: string) => query(apiUrl, `UPDATE identity.refresh_token SET used_at = now() WHERE id = '${id}'`);
+  const live = async (fam: string, user: string): Promise<boolean> =>
+    (await query<{ live: boolean }>(migratorUrl, `SELECT identity.refresh_family_is_live('${fam}', '${user}') AS live`))[0]?.live === true;
+  try {
+    await assert.rejects(family(a, 'web'), violates('refresh_token_family_client_ck'));
+    await assert.rejects(family(a, 'ios', `'${'x'.repeat(61)}'`), violates('refresh_token_family_label_ck'));
+    const f = await family(a);
+    const f2 = await family(b, 'android', 'NULL');
+
+    await assert.rejects(token(f, 1, null, "now() + interval '31 days'"), violates('refresh_token_expiry_ck'), 'refresh en çok 30 gün');
+    const r1 = await token(f, 1, null);
+    assert.equal(await live(f, a), true);
+    assert.equal(await live(f, b), false, 'aile yalnız sahibinin');
+    await assert.rejects(token(f, 2, null), /already has a root/, 'ailenin tek kökü var');
+    await assert.rejects(token(f, 2, r1), /parent must be a used token/, 'kullanılmamış token ardıl doğurmaz');
+    await use(r1);
+    assert.equal(await live(f, a), false, 'kullanılmamış token yoksa aile yenilenemez');
+    const r2 = await token(f, 2, r1);
+    await assert.rejects(token(f, 3, r1), violates('refresh_token_parent_uq'), 'tekil ardıllık (SES-05)');
+    const root2 = await token(f2, 4, null);
+    await query(apiUrl, `UPDATE identity.refresh_token SET used_at = now() WHERE id = '${root2}'`);
+    await assert.rejects(token(f, 5, root2), /parent must be a used token of the same family/, 'başka ailenin token\'ından ardıl doğmaz');
+    await assert.rejects(token(f2, 2, root2), violates('refresh_token_hash_uq'));
+    await assert.rejects(use(r1), /refresh token is immutable/, 'kullanım zamanı bir kez yazılır');
+    await assert.rejects(query(apiUrl, `UPDATE identity.refresh_token SET token_hash = ${h(9)} WHERE id = '${r2}'`), /permission denied/);
+    await assert.rejects(query(apiUrl, `UPDATE identity.refresh_token_family SET device_label = 'x' WHERE id = '${f}'`), /permission denied/);
+    await assert.rejects(query(apiUrl, `DELETE FROM identity.refresh_token WHERE id = '${r2}'`), /permission denied/);
+    await assert.rejects(query(apiUrl, `DELETE FROM identity.refresh_token_family WHERE id = '${f}'`), /permission denied/);
+    assert.equal(await live(f, a), true);
+
+    // İptal: neden zorunlu ve listeden; kesin; iptal edilen ailede token doğmaz.
+    await assert.rejects(query(apiUrl, `UPDATE identity.refresh_token_family SET revoked_at = now() WHERE id = '${f}'`), violates('refresh_token_family_revoke_ck'));
+    await assert.rejects(
+      query(apiUrl, `UPDATE identity.refresh_token_family SET revoked_at = now(), revoke_reason = 'bored' WHERE id = '${f}'`),
+      violates('refresh_token_family_revoke_ck'),
+    );
+    await use(r2);
+    await query(apiUrl, `UPDATE identity.refresh_token_family SET revoked_at = now(), revoke_reason = 'reuse_detected' WHERE id = '${f}'`);
+    await assert.rejects(token(f, 6, r2), /family is not active/, 'iptal edilen ailede ardıl yok');
+    await assert.rejects(
+      query(apiUrl, `UPDATE identity.refresh_token_family SET revoked_at = now(), revoke_reason = 'logout' WHERE id = '${f}'`),
+      /family is revoked/,
+    );
+    assert.equal(await live(f, a), false);
+
+    // Mobil OIDC girişimi: state ve tarayıcı bağlaması yok; misafir yok; bağlama beklemesi yok. Web'de özetler zorunlu.
+    const attempt = (client: string, state: string, binding: string, guest = 'NULL') =>
+      one(
+        apiUrl,
+        `INSERT INTO identity.oidc_attempt (provider, client, state_hash, binding_hash, nonce_hash, guest_member_id, expires_at)
+         VALUES ('apple', '${client}', ${state}, ${binding}, ${h(3)}, ${guest}, now() + interval '10 minutes') RETURNING id`,
+      );
+    await assert.rejects(attempt('web', 'NULL', h(2)), violates('oidc_attempt_hash_ck'));
+    await assert.rejects(attempt('web', h(1), 'NULL'), violates('oidc_attempt_hash_ck'));
+    await assert.rejects(attempt('mobile', 'NULL', h(2)), violates('oidc_attempt_hash_ck'));
+    await assert.rejects(attempt('mobile', 'NULL', 'NULL', `'${a}'`), violates('oidc_attempt_mobile_ck'));
+    const m = await attempt('mobile', 'NULL', 'NULL');
+    await query(apiUrl, `UPDATE identity.oidc_attempt SET status = 'exchanged' WHERE id = '${m}'`);
+    await assert.rejects(
+      query(
+        apiUrl,
+        `UPDATE identity.oidc_attempt SET status = 'link_pending', id_issuer = 'https://appleid.apple.com', id_subject = 's',
+           id_email = 'mobile@example.test', link_user_id = '${a}' WHERE id = '${m}'`,
+      ),
+      violates('oidc_attempt_mobile_ck'),
+    );
+    await query(
+      apiUrl,
+      `UPDATE identity.oidc_attempt SET status = 'signup_pending', id_issuer = 'https://appleid.apple.com', id_subject = 's',
+         id_email = 'mobile@example.test' WHERE id = '${m}'`,
+    );
+
+    // Döküm: platform, cihaz adı, zamanlar ve iptal; token ve özet yok. Başka hesabın ailesi girmez.
+    const [doc] = await query<{ d: { mobileSessions: Record<string, unknown>[] } }>(migratorUrl, `SELECT identity.data_export_document('${a}') AS d`);
+    assert.equal(doc?.d.mobileSessions.length, 1);
+    const ms = doc?.d.mobileSessions[0] ?? {};
+    assert.deepEqual(Object.keys(ms).sort(), ['client', 'createdAt', 'deviceLabel', 'lastRefreshedAt', 'revokeReason', 'revokedAt']);
+    assert.equal(ms.client, 'ios');
+    assert.equal(ms.deviceLabel, "Ece'nin telefonu");
+    assert.equal(ms.revokeReason, 'reuse_detected');
+
+    // Hesap silinince aileler ve token'lar gider.
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${a}'`);
+    const left = await query<{ n: string }>(
+      migratorUrl,
+      `SELECT (SELECT count(*) FROM identity.refresh_token_family WHERE user_id = '${a}')
+            + (SELECT count(*) FROM identity.refresh_token WHERE family_id = '${f}') AS n`,
+    );
+    assert.equal(left[0]?.n, '0');
+  } finally {
+    await query(migratorUrl, `DELETE FROM identity.oidc_attempt WHERE nonce_hash = ${h(3)} AND provider = 'apple'`).catch(() => undefined);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE id IN ('${a}', '${b}')`).catch(() => undefined);
   }
 });

@@ -317,7 +317,7 @@ Kod aşamasında bu dosyalar bir `contracts/` dizinine taşınabilir. Bu bir ön
 
 ### Varsayım
 
-- Mobil refresh'te eşzamanlı iki istek için 10 saniyelik tolerans penceresi yeterli.
+- Mobil refresh'te eşzamanlı iki istek için 10 saniyelik tolerans penceresi yeterli. SES-M'de böyle uygulandı: pencere ardıl kullanılınca kapanır; ardıl türetilmiş değerdir (aşağıdaki SES-M notu).
 - Cihaz bağlama kodu 8 karakter, 32 harfli alfabe, ~40 bit (41'deki Varsayım). Düşük entropiyi kısa ömür, tek kullanım ve başarısız deneme sınırı telafi eder.
 
 ### Öneri
@@ -553,7 +553,7 @@ sequenceDiagram
     - Sonuçlar `appIntegrity`, `deviceIntegrity` ve `accountDetails` alanlarında gelir.
     - Standart ve klasik istek türleri var; varsayılan kota günde 10.000 istek.
     - Google, bu kontrolün tek kötüye kullanım önlemi olmamasını ve önce telemetri toplanıp kademeli zorlanmasını öneriyor.
-- **Mobil erişim token'ının iptali** 15 dakikalık ömre mi bırakılır, yoksa `sid` üzerinden her istekte oturum kontrolü mü yapılır? Öneri: her istekte `sid` iptal listesine bakılır (Redis; SES-04).
+- **Mobil erişim token'ının iptali** 15 dakikalık ömre mi bırakılır, yoksa `sid` üzerinden her istekte oturum kontrolü mü yapılır? SES-M kararı (17.12.2026): her istekte `sid` ailesi ve hesap durumu veritabanında denetlenir; iptal hemen etkili (SES-04). Açık kalan: bu sorgunun Valkey önbelleğine alınması (PERF dilimi; önbellek iptalde silinmeli).
 
 ---
 
@@ -1518,6 +1518,27 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Liste değişiklikleri için analitik olayı olacak mı (`checklist_item_claimed`, 31 §Analitik)? Olay sözlüğünde yok; ayrı dilimde.
 
 **Uygulama notu (17.12.2026, ACC-02, AC1; web):** Apple ve Google ile giriş uygulandı: `startOidc` (`POST /v1/auth/oidc/{provider}/start`), `completeOidc` (`POST /v1/auth/oidc/{provider}/callback`) ve `requestOtp` / `verifyOtp` için `link_identity` amacı. İki uç bekleyenler listesinden çıktı; açıklamaları uygulanan davranışa göre yazıldı; problem kataloğuna `oidc-failed` eklendi. Kod: `apps/api/src/modules/identity/oidc.ts` (girişim, karar, bağlama), `oidc-protocol.ts` (yetkilendirme adresi, PKCE, Apple istemci sırrı, kod değişimi, JWKS önbelleği, ID token doğrulaması), `otp.ts` (`link_identity`), `users.ts` (`authMethods`), `platform/config.ts` (`OIDC_GOOGLE_CLIENT_ID`, `OIDC_GOOGLE_CLIENT_SECRET`, `OIDC_APPLE_CLIENT_ID`, `OIDC_APPLE_TEAM_ID`, `OIDC_APPLE_KEY_ID`, `OIDC_APPLE_PRIVATE_KEY`; sağlayıcı yalnız istemci kimliği verilince açılır, yoksa uçlar 404; `OIDC_STUB_BASE_URL` yalnız local/ci ve yalnız yerel adres), `platform/rate-limit.ts` (`auth-oidc`). Veritabanı: migration `0043_oidc_login.sql` (`identity.auth_identity`, `identity.oidc_attempt`, `otp_challenge.oidc_attempt_id`, dökümde `authIdentities`). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Mobil yol (yerel SDK ID token'ı) mobil oturumla (SES-M) gelecek; şimdilik 422. Güvenlik kontrolleri: TOK-03 (code + PKCE S256; `state`, `nonce` ve `__Host-oidc` çerezi girişime bağlı; girişim ve kod tek kullanımlık; yönlendirme adresi sabit origin'den ve tam eşleşir), TOK-01 (yalnız RS256; `kid` yalnız yapılandırılmış anahtar kümesinden; `iss`, `aud`/`azp`, `exp`, `iat` 60 sn kayma, `nonce`, `sub` sunucuda), TOK-02 (uç adresleri üretimde kodda sabit; JWKS önbelleği 1 saat, bilinmeyen `kid` için en çok dakikada bir yenileme, kaynak yoksa fail-closed), AUT-03 (`link_identity` kodu girişime bağlı, yalnız aynı tarayıcıda doğrulanır), SES-02 (her girişte oturum kimliği yenilenir), EXT-01 (dış istekte yönlendirme izlenmez, 5 sn, 64 KB, JSON zorunlu), KEY-01 (Apple istemci sırrı her istekte 5 dakikalık ES256 JWT; uzun ömürlü sır saklanmaz), LOG-01 (`auth.oidc.failed` nedeniyle, `auth.oidc.link_required`, `auth.oidc.linked`, `auth.login.succeeded`), LOG-02 (token, kod ve `state` loglanmaz; girişimde yalnız SHA-256 özetleri).
+
+**Uygulama notu (17.12.2026, SES-M; mobil oturum):** Mobil giriş, Bearer kimliği ve dönen refresh ailesi uygulandı. `refreshSession` (`POST /v1/auth/refresh`) bekleyenler listesinden çıktı; `verifyOtp`, `startOidc`, `completeOidc` ve `logout` mobil yolu açıklamalarına yazıldı; dökümde `mobileSessions` eklendi. Kod: `apps/api/src/modules/identity/mobile-tokens.ts` (erişim JWT'si imza ve doğrulama, refresh token biçimi, ardıl türetme), `mobile-sessions.ts` (aile verme, yenileme, iptal, Bearer çözümü), `login-channel.ts` (web çerezi ile mobil token çifti arasında tek giriş yolu), `oidc.ts` (mobil başlatma ve yerel SDK ID token'ı), `platform/access.ts` (Bearer çözümü; Bearer isteğinde CSRF token'ı yok, `Origin` ve Fetch Metadata kuralı sürer), `platform/config.ts` (`MOBILE_JWT_PRIVATE_KEY`, `MOBILE_JWT_KEY_ID`, isteğe bağlı `MOBILE_JWT_PREVIOUS_PUBLIC_KEY` + `MOBILE_JWT_PREVIOUS_KEY_ID`, `OIDC_APPLE_BUNDLE_ID`; anahtar yoksa mobil kapalı: `client=mobile` 422, Bearer 401), `platform/rate-limit.ts` (`auth-refresh` IP 60/dk, `auth-refresh-family` aile 10/dk). Veritabanı: migration `0044_mobile_sessions.sql` ([41-data-model.md](41-data-model.md) `refresh_token_family`, `refresh_token`; `oidc_attempt.client = mobile`). Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi.
+
+- **Doğrulanmış (testle, yerel):** `apps/api/test/mobile-sessions.int.test.ts` ve `oidc.int.test.ts` son testi; `test/unit/mobile-tokens.unit.test.ts` (TOK-01 negatif matrisi: `alg` `none`/HS256/ES384, `typ`, bilinmeyen `kid`, `jku`/`jwk`/`x5u`/`x5c`/`crit`, başka anahtar, DER imza, değiştirilmiş gövde, `iss`, `aud`, 15 dakikadan uzun ömür, `auth_time`, biçim); `packages/db/test/migrations.int.test.ts` ("mobil oturum (SES-M)").
+- **Kararlar:**
+  - Erişim token'ı: ES256, `typ = at+jwt`, `aud = travel-api`, `iss = APP_PUBLIC_ORIGIN`, 15 dakika, 60 sn kayma; `sub` hesap, `sid` aile, `auth_time` girişin zamanı (yeniden doğrulama penceresi, AUT-05). Başlıkta yalnız `alg`, `typ`, `kid`. Anahtar Apple istemci sırrı anahtarıyla aynı olamaz (TOK-02 amaç ayrımı); önceki açık anahtar döndürme örtüşmesi içindir (KEY-03).
+  - Her Bearer isteğinde aile açık mı, süresi geçmiş mi, hesap askıda mı veritabanında denetlenir. Çıkış, hesap silme, askıya alma ve tekrar kullanım tespiti erişimi hemen keser (SES-04). [40-architecture.md](40-architecture.md) ADR-005'teki "çevrimdışı doğrulama" bu yüzden yalnız imza için geçerli; sapma orada not edildi.
+  - Refresh token opak 256 bit (`rt1.`), yalnız SHA-256'sı saklanır. Ardıl, önceki token'dan pepper'lı HMAC ile türetilir (`refresh-next:v1`). Kullanılmış token 10 sn içinde ve ardılı kullanılmamışken gelirse aynı ardıl verilir (eşzamanlı ya da yanıtı kaybolan yenileme; `auth.refresh.replayed`, düşük); diğer her tekrar aileyi `reuse_detected` ile kapatır, `auth.refresh.reuse_detected` (yüksek) yazar ve 401 döner (SES-05). Başarısızlıklar aynı 401'dir; neden yalnız `auth.refresh.failed` olayında.
+  - Mobil platform `X-Client-Version` başlığından (`ios/…`, `android/…`). Bearer ile yeniden giriş önceki aileyi `rotated` ile kapatır (SES-02). `scope=all` çıkış web oturumlarını ve bütün aileleri kapatır; web'den `all` de aileleri kapatır.
+  - Mobilde yalnız `login` amaçlı e-posta kodu; misafir akışı web'de (NFR-13). Mobil OIDC'de e-postası mevcut hesaba ait yeni kimlik 409 `account-link-required` alır ve girişim biter (bağlama kodu tarayıcıya bağlı). Yeni hesabın aydınlatma kaydı ve Bearer ile rıza değişikliği `channel = mobile` yazılır (İYS).
+- **Varsayım:**
+  - Yerel SDK'da ID token'ın `aud` değeri: Google'da sunucu (web) istemci kimliği, Apple'da uygulama paket kimliği; uygulamanın SDK'ya verdiği `nonce` token'a olduğu gibi yazılır. Resmî sayfalarda (erişim: 17.12.2026: https://developer.android.com/identity/sign-in/credential-manager-siwg , https://developers.google.com/identity/sign-in/ios/backend-auth , https://developer.apple.com/documentation/authenticationservices/asauthorizationopenidrequest/nonce) bu ayrıntı **doğrulanamadı**; Google sayfası yalnız `aud` değerinin uygulamanın istemci kimliklerinden biri olması gerektiğini söylüyor. Bu yüzden Google mobil kimliği şimdilik web istemci kimliği, Apple'ınki `OIDC_APPLE_BUNDLE_ID`; ilk cihaz testinde doğrulanmalı.
+  - 10 sn tolerans ve aile başına dakikada 10 yenileme (43-api §7) yeterli.
+- **Öneri:**
+  - Bearer denetimi için Valkey önbelleği (kısa ömür, iptalde silme) PERF diliminde.
+  - Mobilde hesap bağlama: `link_identity` kodunu ID token sahipliğine bağlayan bir yol (şimdilik web'den bağlanır).
+  - Saklama işi: süresi dolan ve iptal edilen aileler (41 §16: + 30 gün) ile bitmiş OIDC girişimleri; ayrı dilim.
+- **Açık soru:**
+  - Hesap silmede Apple token iptali (App Store kuralı) için `authorizationCode` saklanmalı mı? Bu dilimde kullanılmıyor **[HUKUK-UZMAN]** (mağaza kuralı ve KVKK birlikte).
+  - Mobil ailenin mutlak ömrü (`absolute_expires_at`) olacak mı? Şimdilik yok; refresh 30 günde biter, her yenileme süreyi uzatır.
+  - App Attest / Play Integrity (`X-Client-Integrity`) bu dilimde uygulanmadı.
 
 **Doğrulanmış (belge, erişim 17.12.2026):**
 

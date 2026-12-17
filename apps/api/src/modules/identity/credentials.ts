@@ -8,7 +8,7 @@ export const PEPPER_VERSION = 1;
 /** Tek anahtar, amaç etiketiyle ayrılmış alanlar: bir alandaki özet başka alanda kullanılamaz. */
 export function identityHmac(
   pepper: string,
-  purpose: 'otp:v1' | 'beta:v1' | 'ip:v1' | 'email:v1' | 'device-link:v1',
+  purpose: 'otp:v1' | 'beta:v1' | 'ip:v1' | 'email:v1' | 'device-link:v1' | 'refresh-next:v1',
   value: string,
 ): Buffer {
   return createHmac('sha256', pepper).update(`${purpose}|${value}`).digest();

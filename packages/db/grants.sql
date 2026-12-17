@@ -81,6 +81,11 @@ GRANT SELECT, INSERT ON identity.auth_identity TO app_api;
 GRANT UPDATE (last_used_at) ON identity.auth_identity TO app_api;
 GRANT SELECT, INSERT ON identity.oidc_attempt TO app_api;
 GRANT UPDATE (status, id_issuer, id_subject, id_email, link_user_id, expires_at, finished_at) ON identity.oidc_attempt TO app_api;
+-- Mobil oturum (SES-M; SES-05). Aile ve token eklenir ve okunur; ailede yalnız iptal, token'da yalnız kullanım zamanı
+-- güncellenir (ardıllık ve değişmezlik tetikleyicide, 0044). Silme yalnız hesap silmeyle (CASCADE).
+GRANT SELECT, INSERT ON identity.refresh_token_family, identity.refresh_token TO app_api;
+GRANT UPDATE (revoked_at, revoke_reason) ON identity.refresh_token_family TO app_api;
+GRANT UPDATE (used_at) ON identity.refresh_token TO app_api;
 
 -- Olay outbox'ı ve e-posta kutusu (41 §12, §16.2; 40 §12). api olayı ve e-postayı yalnız ekler, geri okuyamaz:
 -- e-posta kutusundaki adres ve şifreli giriş kodu api rolüne SELECT ile hiç açılmaz.

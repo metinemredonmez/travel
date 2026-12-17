@@ -143,7 +143,7 @@ paths:
       operationId: verifyOtp
       tags: [Kimlik]
       summary: E-posta kodunu doğrula ve oturum aç
-      description: "Kod doğruysa challenge atomik olarak tüketilir ve amaca göre oturum açılır. Yanlış, süresi geçmiş ya da kullanılmış kod aynı 400 `otp-invalid` yanıtını alır; 5 yanlışta challenge yanar (AUT-02). Yeni hesapta `beta.invite_required` açıksa geçerli beta kodu ya da (bayrak açıksa) misafir çerezi/plan daveti gerekir; yoksa 403 `beta-invite-required` (ACC-03). İstekte geçerli misafir çerezi varsa misafir oturumu korunur ve yanıt `claimableGuestMembership` döner; misafir üyeliği bu uçta otomatik bağlanmaz, istemci kullanıcı onayıyla `POST /v1/me/guest-memberships/claim` çağırır (ACC-04). `guest_upgrade` amaçlı challenge, istendiği anda misafir çerezindeki üyeliğe bağlanır; yeni hesapta beta kodunun yerine geçmesi için doğrulama aynı misafir oturumundan yapılmalı ve `trips.guest_upgrade_bypasses_invite` açık olmalı (hesap `signup_via = guest_upgrade`). `guest_rejoin`: kod doğrulanınca adres doğrulanmış sayılır ve misafir oturumu açılır (`session.type = guest`, `guestMembership` dolu, `user` null); adresin ilk doğrulamasında üyenin önceki misafir oturumları kapanır. Kayıtlı kullanıcı oturumuyla `guest_rejoin` 422 döner. Oturum kimliği her başarılı girişte yenilenir (SES-02)."
+      description: "Kod doğruysa challenge atomik olarak tüketilir ve amaca göre oturum açılır. Yanlış, süresi geçmiş ya da kullanılmış kod aynı 400 `otp-invalid` yanıtını alır; 5 yanlışta challenge yanar (AUT-02). Yeni hesapta `beta.invite_required` açıksa geçerli beta kodu ya da (bayrak açıksa) misafir çerezi/plan daveti gerekir; yoksa 403 `beta-invite-required` (ACC-03). İstekte geçerli misafir çerezi varsa misafir oturumu korunur ve yanıt `claimableGuestMembership` döner; misafir üyeliği bu uçta otomatik bağlanmaz, istemci kullanıcı onayıyla `POST /v1/me/guest-memberships/claim` çağırır (ACC-04). `guest_upgrade` amaçlı challenge, istendiği anda misafir çerezindeki üyeliğe bağlanır; yeni hesapta beta kodunun yerine geçmesi için doğrulama aynı misafir oturumundan yapılmalı ve `trips.guest_upgrade_bypasses_invite` açık olmalı (hesap `signup_via = guest_upgrade`). `guest_rejoin`: kod doğrulanınca adres doğrulanmış sayılır ve misafir oturumu açılır (`session.type = guest`, `guestMembership` dolu, `user` null); adresin ilk doğrulamasında üyenin önceki misafir oturumları kapanır. Kayıtlı kullanıcı oturumuyla `guest_rejoin` 422 döner. Oturum kimliği her başarılı girişte yenilenir (SES-02). Mobil (`client: mobile`, SES-M): platform `X-Client-Version` başlığından (`ios/…`, `android/…`) okunur, yoksa 422 (`/client`, kod tüketilmez); yalnız `login` amaçlı kod kabul edilir (misafir akışı ve hesap bağlama kodu web'de); yanıt `tokens` döner, çerez ve CSRF yoktur; istekte geçerli Bearer varsa o ailenin oturumu kapanır (SES-02). `deviceName` yalnız gösterim içindir."
       parameters:
         - $ref: "#/components/parameters/ClientVersion"
         - $ref: "#/components/parameters/ClientIntegrity"
@@ -271,7 +271,7 @@ paths:
       operationId: startOidc
       tags: [Kimlik]
       summary: Apple/Google girişini başlat
-      description: "Giriş girişimi kaydı açar: `state`, `nonce` ve PKCE S256 doğrulayıcısı sunucuda üretilir ve girişime bağlanır. Web'de girişim kısa ömürlü HttpOnly `__Host-oidc` çerezine de bağlanır; yanıt sağlayıcı yetkilendirme adresini döner. Mobilde yerel SDK'ya verilecek `nonce` döner (TOK-03). Apple'da `response_mode=form_post`: web sayfası sağlayıcının POST'unu alır ve `code` + `state` değerini aynı-site isteğiyle callback'e iletir. Yapılandırılmamış sağlayıcı 404. Mobil (`client: mobile`) mobil oturumla (SES-M) açılır; bu sürümde 422."
+      description: "Giriş girişimi kaydı açar: `state`, `nonce` ve PKCE S256 doğrulayıcısı sunucuda üretilir ve girişime bağlanır. Web'de girişim kısa ömürlü HttpOnly `__Host-oidc` çerezine de bağlanır; yanıt sağlayıcı yetkilendirme adresini döner. Mobilde yerel SDK'ya verilecek `nonce` döner (TOK-03). Apple'da `response_mode=form_post`: web sayfası sağlayıcının POST'unu alır ve `code` + `state` değerini aynı-site isteğiyle callback'e iletir. Yapılandırılmamış sağlayıcı 404. Mobil (`client: mobile`, SES-M): çerez, `state` ve PKCE yok; `authorizationUrl` null, girişim yalnız `nonce` ile bağlıdır. Uygulama `nonce` değerini değiştirmeden yerel SDK'ya verir. Platform başlığı yoksa ya da mobil oturum kapalıysa 422; sağlayıcının mobil kimliği yapılandırılmamışsa 404."
       parameters:
         - $ref: "#/components/parameters/Provider"
         - $ref: "#/components/parameters/ClientVersion"
@@ -348,7 +348,7 @@ paths:
       operationId: completeOidc
       tags: [Kimlik]
       summary: Apple/Google girişini tamamla
-      description: "Web: `code` + `state` girişime ve `__Host-oidc` çerezine karşı doğrulanır, code PKCE doğrulayıcısıyla değiş tokuş edilir. Mobil: ID token imza, `iss`, `aud`, `exp` ve girişimin `nonce` değeriyle doğrulanır. Code ve girişim tek kullanımlıktır. Eşleştirme `iss + sub`; e-postası mevcut bir hesapla çakışan yeni kimlik otomatik bağlanmaz, 409 `account-link-required` döner ve bağlama `link_identity` amaçlı e-posta koduyla yapılır (ACC-02 AC1, TOK-03). Web'de geçerli misafir çerezi varsa OTP doğrulamasındaki gibi `claimableGuestMembership` döner; bağlama ayrı claim ucuyla yapılır (ACC-04). Ret nedenleri ayrıştırılmaz: girişim yok ya da başka tarayıcının, `state` uyuşmuyor, kod kullanılmış, sağlayıcı yanıtı ya da ID token geçersiz, sağlayıcı doğrulanmış e-posta vermedi → 400 `oidc-failed`. Yeni hesapta kapalı beta davet kodu yoksa 403 `beta-invite-required` ve girişim en çok 10 dakika bekler: aynı `attemptId`, `state` ve çerezle `betaInviteCode` eklenerek tamamlanır (sağlayıcıya yeniden gidilmez). Mobil gövde (`idToken`) ve `tripInviteToken` bu sürümde 422."
+      description: "Web: `code` + `state` girişime ve `__Host-oidc` çerezine karşı doğrulanır, code PKCE doğrulayıcısıyla değiş tokuş edilir. Mobil: ID token imza, `iss`, `aud`, `exp` ve girişimin `nonce` değeriyle doğrulanır. Code ve girişim tek kullanımlıktır. Eşleştirme `iss + sub`; e-postası mevcut bir hesapla çakışan yeni kimlik otomatik bağlanmaz, 409 `account-link-required` döner ve bağlama `link_identity` amaçlı e-posta koduyla yapılır (ACC-02 AC1, TOK-03). Web'de geçerli misafir çerezi varsa OTP doğrulamasındaki gibi `claimableGuestMembership` döner; bağlama ayrı claim ucuyla yapılır (ACC-04). Ret nedenleri ayrıştırılmaz: girişim yok ya da başka tarayıcının, `state` uyuşmuyor, kod kullanılmış, sağlayıcı yanıtı ya da ID token geçersiz, sağlayıcı doğrulanmış e-posta vermedi → 400 `oidc-failed`. Yeni hesapta kapalı beta davet kodu yoksa 403 `beta-invite-required` ve girişim en çok 10 dakika bekler: aynı `attemptId`, `state` ve çerezle `betaInviteCode` eklenerek tamamlanır (sağlayıcıya yeniden gidilmez). Mobil (SES-M): ID token'ın `aud` değeri sağlayıcının mobil kimliğidir (Google: sunucu istemci kimliği, `azp` cihaz istemcisi olabilir; Apple: uygulama paket kimliği). Davet bekleyen mobil girişim aynı `attemptId` ve aynı kimliğin (`iss + sub`) ID token'ıyla tamamlanır; başka kimliğin token'ı girişimi yakar. Mobilde e-posta kodu ile bağlama yapılamaz: 409 `account-link-required` döner ve girişim biter (Öneri: bağlamayı web'den yapın). Yanıt `tokens` döner, çerez yoktur. `authorizationCode` bu sürümde kullanılmaz (Açık soru: hesap silmede Apple token iptali). `tripInviteToken` bu sürümde 422."
       parameters:
         - $ref: "#/components/parameters/Provider"
         - $ref: "#/components/parameters/ClientVersion"
@@ -458,7 +458,7 @@ paths:
       operationId: refreshSession
       tags: [Kimlik]
       summary: Mobil token çiftini yenile
-      description: "Yalnız mobil. Refresh token tek kullanımlıktır ve her kullanımda yenisiyle değişir. Daha önce kullanılmış bir token gelirse aile tamamen iptal edilir, güvenlik olayı yazılır ve 401 döner (SES-05). Aynı anda gelen iki yenilemede ikincisi kısa bir tolerans penceresinde (varsayılan 10 sn) aynı ardılı alır; pencere dışındaki tekrar kullanım ihlaldir."
+      description: "Yalnız mobil. Refresh token tek kullanımlıktır ve her kullanımda yenisiyle değişir. Daha önce kullanılmış bir token gelirse aile tamamen iptal edilir, güvenlik olayı yazılır ve 401 döner (SES-05). Aynı anda gelen iki yenilemede ikincisi kısa bir tolerans penceresinde (10 sn) aynı ardılı alır; ardıl kullanıldıktan sonra ya da pencere dışında tekrar kullanım ihlaldir (SES-M kararı: ardıl önceki token'dan pepper'lı HMAC ile türetilir, saklanmaz). Bilinmeyen, süresi dolmuş, iptal edilmiş ya da biçimsiz token aynı 401'i alır; neden yalnız güvenlik olayında. Hız sınırı: IP başına dakikada 60, aile başına dakikada 10 (429). Hesap askıdaysa 401."
       parameters:
         - $ref: "#/components/parameters/ClientVersion"
         - $ref: "#/components/parameters/ClientIntegrity"
@@ -526,7 +526,7 @@ paths:
       operationId: logout
       tags: [Kimlik]
       summary: Çıkış yap
-      description: "Geçerli oturumu (ya da `scope=all` ile kullanıcının tüm oturumlarını ve refresh ailelerini) sunucuda iptal eder; açık SSE akışları kapanır (SES-04). Web'de çerezler silinir. Misafir çıkışında misafir oturumu iptal edilir, üyelik kalır."
+      description: "Geçerli oturumu (ya da `scope=all` ile kullanıcının tüm oturumlarını ve refresh ailelerini) sunucuda iptal eder; açık SSE akışları kapanır (SES-04). Web'de çerezler silinir. Mobilde (Bearer) `current` yalnız bu cihazın ailesini kapatır; erişim token'ı hemen geçersizleşir; çerez yazılmaz. Misafir çıkışında misafir oturumu iptal edilir, üyelik kalır."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -10884,6 +10884,30 @@ components:
               lastUsedAt:
                 type: [string, "null"]
                 format: date-time
+        mobileSessions:
+          type: array
+          description: "Mobil oturumlar (SES-M): her giriş bir refresh ailesidir. Token ve özetleri dökümde yer almaz."
+          items:
+            type: object
+            required: [client, deviceLabel, createdAt, lastRefreshedAt, revokedAt, revokeReason]
+            properties:
+              client:
+                type: string
+                enum: [ios, android]
+              deviceLabel:
+                type: [string, "null"]
+              createdAt:
+                type: string
+                format: date-time
+              lastRefreshedAt:
+                type: [string, "null"]
+                format: date-time
+              revokedAt:
+                type: [string, "null"]
+                format: date-time
+              revokeReason:
+                type: [string, "null"]
+                enum: [logout, rotated, reuse_detected, account_deleted, admin, security, null]
     WaitlistInput:
       type: object
       required: [email, privacyNoticeVersion]

@@ -46,6 +46,9 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'auth-otp-verify': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
   // Apple/Google başlatma ve callback: IP başına 10 dakikada 20 (43-api §7, Varsayım; ACC-02).
   'auth-oidc': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny' },
+  // Mobil yenileme (SES-05; 43-api §7, Varsayım): kapıda IP başına dakikada 60; servis içinde aile başına dakikada 10.
+  'auth-refresh': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
+  'auth-refresh-family': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
   read: { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'allow' },
   // Kenar rotaları (`/r`, `/og`): asıl sınır CDN'de IP başına 120/dk (43-api §7, Varsayım); api aynı sınırı
   // ikinci katman olarak uygular. Kişisel veri içermeyen yönlendirme: sayaç deposu yoksa geçer.

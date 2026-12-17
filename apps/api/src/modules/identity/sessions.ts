@@ -13,6 +13,7 @@ import { CSRF_COOKIE, issueCsrfToken } from '../../platform/csrf.js';
 import type { Database, Db } from '../../platform/database.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { newSessionToken, SESSION_TOKEN, sessionTokenHash } from './credentials.js';
+import { MobileSessions } from './mobile-sessions.js';
 
 /** Kayan süre her istekte değil, en çok 5 dakikada bir yazılır (yazma yükü). */
 const TOUCH_INTERVAL_MS = 5 * 60_000;
@@ -30,11 +31,17 @@ export class Sessions implements PrincipalResolver {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
+    private readonly mobile: MobileSessions,
   ) {}
 
   async resolve(req: Request): Promise<Principal> {
     const user = await this.resolveUser(req);
     return user.kind === 'user' ? user : this.resolveGuest(req);
+  }
+
+  /** Mobil Bearer (SES-M; mobile-sessions.ts). */
+  resolveBearer(req: Request): Promise<Principal> {
+    return this.mobile.resolveBearer(req);
   }
 
   /**

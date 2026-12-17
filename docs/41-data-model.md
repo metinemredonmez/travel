@@ -1057,8 +1057,9 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | --- | --- | --- | --- | --- | --- |
 | `id` | `uuid` | ✗ | v7 | PK | Girişim kimliği; çerezde de var |
 | `provider` | `text` | ✗ | — | `CHECK IN ('apple','google')` | — |
-| `client` | `text` | ✗ | — | `CHECK (client = 'web')` | Mobil yol SES-M ile |
-| `state_hash`, `binding_hash`, `nonce_hash` | `bytea` | ✗ | — | 32 bayt | SHA-256(`state`), SHA-256(çerez bağlama değeri), SHA-256(`nonce`) |
+| `client` | `text` | ✗ | — | `CHECK IN ('web','mobile')` | Mobil yol SES-M (0044) |
+| `state_hash`, `binding_hash` | `bytea` | web ✗, mobil ✓ | — | Web'de 32 bayt; mobilde NULL (`oidc_attempt_hash_ck`) | SHA-256(`state`), SHA-256(çerez bağlama değeri). Yerel SDK akışında `state` ve çerez yok |
+| `nonce_hash` | `bytea` | ✗ | — | 32 bayt | SHA-256(`nonce`); mobilde girişimin tek bağlayıcısı (TOK-03) |
 | `guest_member_id` | `uuid` | ✓ | — | — | Başlatırken tarayıcıdaki misafir üyelik (ACC-04: davet kodunun yerine geçebilir) |
 | `status` | `text` | ✗ | `'started'` | `started`, `exchanged`, `signup_pending`, `link_pending`, `completed`, `failed` | Tek yönlü (tetikleyici) |
 | `id_issuer`, `id_subject`, `id_email` | `text` | ✓ | — | Yalnız iki bekleme durumunda dolu | Doğrulanan kimlik; bitince boşaltılır |
@@ -1066,6 +1067,7 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | `created_at`, `expires_at`, `finished_at` | `timestamptz` | ✗/✗/✓ | `now()`/—/— | `expires_at <= created_at + 20 dk`; `finished_at` yalnız bitişte | Başlatma 10 dk; bekleme en çok 10 dk uzatır |
 
 - Tetikleyici `oidc_attempt_guard`: bitmiş girişim değişmez; geçişler `started → exchanged|failed`, `exchanged → signup_pending|link_pending|completed|failed`, `signup_pending → signup_pending|link_pending|completed|failed`, `link_pending → link_pending|completed|failed`. Bağlama alanları (sağlayıcı, istemci, özetler, misafir üye, oluşturma) değişmez; beklemede kimlik değişmez.
+- Mobil girişim (`oidc_attempt_mobile_ck`, SES-M): misafir üye bağlanmaz ve `link_pending` olmaz. E-postası mevcut hesaba ait yeni kimlik mobilde 409 ile biter; bağlama kodu tarayıcıya bağlıdır (Öneri: kodu girişime bağlayıp mobilde de bağlama).
 - `app_api`: SELECT, INSERT ve yalnız `status`, kimlik alanları, `link_user_id`, `expires_at`, `finished_at` UPDATE. DELETE yok.
 - İndeks: `(expires_at)`; `(link_user_id) WHERE link_user_id IS NOT NULL`.
 - Saklama işi yok (Öneri: sertleştirme diliminde bitmiş ve süresi geçmiş girişimler silinsin).
@@ -1107,18 +1109,22 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | `.user_id` | `uuid` | ✗ | — | FK `app_user` `CASCADE` | — |
 | `.client` | `text` | ✗ | — | `CHECK IN ('ios','android')` | — |
 | `.device_label` | `text` | ✓ | — | `char_length ≤ 60` | — |
+| `.authenticated_at` | `timestamptz` | ✗ | `now()` | — | Kimliğin doğrulandığı an; erişim JWT'sinde `auth_time` (AUT-05 yeniden doğrulama penceresi) |
 | `.created_at` | `timestamptz` | ✗ | `now()` | — | — |
-| `.absolute_expires_at` | `timestamptz` | ✓ | — | — | Aile mutlak ömrü (Açık soru) |
-| `.revoked_at`, `.revoke_reason` | `timestamptz`, `text` | ✓ | — | `CHECK IN ('logout','reuse_detected','account_deleted','admin','security')` | SES-05 |
+| `.absolute_expires_at` | `timestamptz` | ✓ | — | — | Aile mutlak ömrü (Açık soru); SES-M'de NULL |
+| `.revoked_at`, `.revoke_reason` | `timestamptz`, `text` | ✓ | — | `CHECK IN ('logout','rotated','reuse_detected','account_deleted','admin','security')`; ikisi birlikte | SES-05; iptal kesindir (tetikleyici geri açmaz) |
 | `refresh_token.id` | `uuid` | ✗ | v7 | PK | — |
 | `.family_id` | `uuid` | ✗ | — | FK aile `CASCADE` | — |
 | `.token_hash` | `bytea` | ✗ | — | `UNIQUE`; 32 bayt | — |
 | `.parent_id` | `uuid` | ✓ | — | FK `refresh_token`; `UNIQUE (parent_id)` | Her token'ın **en fazla bir** ardılı olur (tekil ardıllık, SES-05) |
 | `.issued_at` | `timestamptz` | ✗ | `now()` | — | — |
 | `.expires_at` | `timestamptz` | ✗ | — | `CHECK (expires_at <= issued_at + interval '30 days')` | PRD: refresh 30 gün |
-| `.used_at` | `timestamptz` | ✓ | — | — | Döndürüldüğü an |
+| `.used_at` | `timestamptz` | ✓ | — | `CHECK (used_at >= issued_at)`; yalnız bir kez yazılır | Döndürüldüğü an |
 
-- Döndürme ve yeniden kullanım tespiti §10'da. Eşzamanlı yenileme istemcide koordine edilir; sunucu "tolerans penceresi" tanımaz.
+- Döndürme ve yeniden kullanım tespiti §10.5'te. Uygulandı: `0044_mobile_sessions.sql` (SES-M, 17.12.2026).
+- Tetikleyiciler: kapalı aileye token eklenmez; ailenin tek kökü olur; ardılın ebeveyni aynı ailenin **kullanılmış** token'ıdır; token satırında yalnız `used_at` bir kez yazılır; ailede yalnız iptal alanları bir kez yazılır. `app_api` satır silemez; özet sütununu güncelleyemez.
+- Eşzamanlı yenileme (karar, SES-M): sunucu **sınırlı** bir tolerans tanır. Ardıl token önceki token'dan pepper'lı HMAC ile türetilir (`refresh-next:v1`); kullanılmış token 10 saniye içinde yeniden gelirse ve ardılı henüz kullanılmamışsa aynı ardıl yeniden verilir, yeni satır yazılmaz. Pencere dışında ya da ardıl kullanıldıktan sonra her tekrar yeniden kullanımdır. Böylece tekil ardıllık (`UNIQUE (parent_id)`) korunur ve SES-05'in "sınırsız replay toleransı tanıma" şartı karşılanır. Önceki metin "sunucu tolerans penceresi tanımaz" diyordu; 43-api §3 Varsayım (10 sn) ile çelişiyordu, bu karar ikisini birleştirir.
+- Erişim kontrolü her istekte bu tabloya bakar (aile açık mı, hesap askıda mı): iptal erişimi hemen keser (SES-04). Bkz. [40-architecture.md](40-architecture.md) SES-M notu.
 
 ##### `identity.otp_challenge` (PRD: OtpChallenge)
 
@@ -3932,7 +3938,8 @@ SELECT t.id, t.family_id, t.used_at, t.expires_at, f.revoked_at
    FOR UPDATE OF t, f;
 -- yok → 401
 -- f.revoked_at dolu ya da t.expires_at <= now() → 401
--- t.used_at dolu → YENİDEN KULLANIM: aileyi iptal et (revoke_reason = 'reuse_detected'),
+-- t.used_at dolu, 10 sn içinde ve ardılı kullanılmamış → aynı ardılı yeniden ver (satır yazılmaz; SES-M kararı)
+-- t.used_at dolu, diğer her durum → YENİDEN KULLANIM: aileyi iptal et (revoke_reason = 'reuse_detected'),
 --                  security_event (high), COMMIT, 401
 UPDATE identity.refresh_token SET used_at = now() WHERE id = $id AND used_at IS NULL;
 INSERT INTO identity.refresh_token (family_id, token_hash, parent_id, expires_at) VALUES (…, $id, …);
@@ -3969,7 +3976,8 @@ INSERT INTO assistant.ai_call_ledger (status = 'reserved', reserved_cost_micros 
 | Karar anında 20 eşzamanlı oy | Karardan önce commit olan oylar sayılır; sonrakiler `409` |
 | Aynı harcamaya iki eşzamanlı düzenleme | Biri başarılı, diğeri `409`; paylar her zaman dengeli |
 | Aynı `Idempotency-Key` ile 20 eşzamanlı harcama | Tek harcama; diğerleri aynı yanıt ya da `409` |
-| Aynı refresh token ile 2 eşzamanlı yenileme | Biri başarılı; diğeri yeniden kullanım → aile iptal |
+| Aynı refresh token ile 2 eşzamanlı yenileme | İkisi de aynı ardılı alır; yeni dal yok (SES-M kararı; `apps/api/test/mobile-sessions.int.test.ts`) |
+| Ardıl kullanıldıktan sonra eski refresh token | Yeniden kullanım → aile iptal, erişim token'ı hemen 401 |
 | Aynı OTP koduna 10 eşzamanlı deneme | En fazla bir başarılı tüketim; deneme sayacı ≤ 5 |
 | Misafir birleştirme sırasında oy | Birleştirme sonrası tek oy; `UNIQUE` ihlali yok |
 | Aynı revizyona iki doğrulayıcı onayı | Tek `applied`; diğeri `409` |

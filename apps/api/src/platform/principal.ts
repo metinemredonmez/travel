@@ -12,6 +12,11 @@ export type Principal =
       authenticatedAt: Date;
       /** Hesap silinmek üzere (ACC-05): yalnız profil, geri alma ve çıkış uçları açık (AccessGuard). */
       pendingDeletion?: boolean;
+      /**
+       * Mobil Bearer kimliği (SES-M): `sessionId` refresh ailesinin kimliğidir (JWT `sid`). Çerez yoktur, CSRF token'ı
+       * gerekmez; web oturumu işlemleri (çerez yazma, oturum döndürme) bu kimlikle yapılmaz.
+       */
+      bearer?: true;
     }
   | { kind: 'guest'; memberId: string; tripId: string; sessionId: string };
 

@@ -25,6 +25,9 @@
 //   otomatik bağlama yapılmaz. Kod yalnız bu tarayıcının OIDC girişimi bağlama bekliyorsa ve adres girişimdeki hesap
 //   adresiyse gönderilir (yanıt aynı); challenge girişime bağlanır. Doğrulama aynı tarayıcıdan (girişim çerezi) yapılır;
 //   kimlik hesaba eklenir ve hesap oturumu açılır.
+//
+// İstemci (SES-M): `client = web` çerez oturumu, `client = mobile` token çifti (login-channel.ts). Mobilde yalnız `login`
+// amaçlı kod doğrulanır; misafir amaçları ve bağlama kodu tarayıcıya bağlıdır (NFR-13; ACC-02 AC1).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -45,6 +48,7 @@ import { betaCodeHmac, identityHmac, newOtpCode, otpCodeHmac, PEPPER_VERSION } f
 import { EmailOutbox } from '../notifications/index.js';
 import { normalizeEmail } from './email.js';
 import { GuestSessions } from './guest-sessions.js';
+import { consentChannel, type LoginGrant, LoginIssuer } from './login-channel.js';
 import { OidcLogin } from './oidc.js';
 import { type IssuedSession, Sessions } from './sessions.js';
 import { UserViews } from './users.js';
@@ -70,7 +74,7 @@ function unsupported(pointer: string, detail: string): ProblemException {
 type VerifyOutcome =
   | { kind: 'invalid' }
   | { kind: 'wrong'; locked: boolean; emailHmac: Buffer }
-  | { kind: 'ok'; userId: string; isNew: boolean; session: IssuedSession; linkedProvider?: string }
+  | { kind: 'ok'; userId: string; isNew: boolean; login: LoginGrant; linkedProvider?: string }
   | { kind: 'guest'; tripId: string; memberId: string; firstVerification: boolean; session: IssuedSession };
 
 @Injectable()
@@ -87,6 +91,7 @@ export class OtpLogin {
     private readonly audit: AuditRecorder,
     private readonly flags: FeatureFlags,
     private readonly oidc: OidcLogin,
+    private readonly login: LoginIssuer,
   ) {}
 
   async request(input: Schemas['OtpRequestInput'], req: Request): Promise<Schemas['OtpChallenge']> {
@@ -165,12 +170,13 @@ export class OtpLogin {
   }
 
   async verify(input: Schemas['OtpVerifyInput'], req: Request, res: Response): Promise<Schemas['AuthResult']> {
-    if (input.client !== 'web') throw unsupported('/client', 'Mobil giriş bu sürümde desteklenmiyor.');
     if (input.tripInviteToken !== undefined) throw unsupported('/tripInviteToken', 'Davetle hesap açma bu sürümde desteklenmiyor.');
+    // Web: çerez oturumu; mobil (SES-M): token çifti. Mobilde misafir yoktur (NFR-13).
+    const channel = this.login.channel(req, input.client, input.deviceName);
     const p = req.principal;
-    const previous = p.kind === 'user' ? p.sessionId : undefined;
     // Tarayıcıdaki misafir oturumu. İki çerez birlikte gelirse kullanıcı kazanır; misafir çerezi yine okunur (ACC-04).
-    const guest: Principal = p.kind === 'guest' ? p : p.kind === 'user' ? await this.sessions.resolveGuest(req) : ANONYMOUS;
+    const guest: Principal =
+      channel.kind === 'mobile' ? ANONYMOUS : p.kind === 'guest' ? p : p.kind === 'user' ? await this.sessions.resolveGuest(req) : ANONYMOUS;
     const guestBypass = guest.kind === 'guest' && (await this.flags.enabled('trips.guest_upgrade_bypasses_invite'));
 
     const outcome = await this.db.transaction().execute(async (trx): Promise<VerifyOutcome> => {
@@ -190,6 +196,11 @@ export class OtpLogin {
         const attempts = ch.attempts + 1;
         await trx.updateTable('identity.otp_challenge').set({ attempts }).where('id', '=', ch.id).execute();
         return { kind: 'wrong', locked: attempts >= MAX_ATTEMPTS, emailHmac: identityHmac(this.config.identityPepper, 'email:v1', ch.email_normalized) };
+      }
+      // Misafir amaçları ve bağlama kodu tarayıcıya bağlıdır (NFR-13; ACC-02 bağlama aynı tarayıcıda): mobilde yalnız
+      // giriş. Hata transaction'ı geri alır, kod tüketilmez.
+      if (channel.kind === 'mobile' && ch.purpose !== 'login') {
+        throw unsupported('/challengeId', 'Bu kod yalnız web\'de kullanılabilir.');
       }
       // Kayıtlı kullanıcının tarayıcısına misafir çerezi yazılmaz (CSRF kullanıcı oturumuna bağlı kalır). Hata
       // transaction'ı geri alır: kod tüketilmez, çıkış yapıp aynı kodla tekrar denenebilir.
@@ -211,8 +222,8 @@ export class OtpLogin {
         const linked = await this.oidc.completeLink(trx, ch.oidc_attempt_id, ch.email_normalized, req);
         if (!linked) return { kind: 'invalid' };
         await trx.updateTable('identity.app_user').set({ last_login_at: sql<Date>`now()` }).where('id', '=', linked.userId).execute();
-        const session = await this.sessions.issue(trx, linked.userId, previous, { authenticated: true });
-        return { kind: 'ok', userId: linked.userId, isNew: false, session, linkedProvider: linked.provider };
+        const login = await this.login.issue(trx, linked.userId, channel);
+        return { kind: 'ok', userId: linked.userId, isNew: false, login, linkedProvider: linked.provider };
       }
 
       let user = await trx
@@ -271,7 +282,7 @@ export class OtpLogin {
             action: 'shown',
             document_code: 'aydinlatma',
             document_version: this.config.privacyNoticeVersion,
-            channel: 'web',
+            channel: consentChannel(channel),
             iys_status: null,
             iys_synced_at: null,
           })
@@ -293,8 +304,8 @@ export class OtpLogin {
           .where('id', '=', user.id)
           .execute();
       }
-      const session = await this.sessions.issue(trx, user.id, previous, { authenticated: true });
-      return { kind: 'ok', userId: user.id, isNew, session };
+      const login = await this.login.issue(trx, user.id, channel);
+      return { kind: 'ok', userId: user.id, isNew, login };
     });
 
     if (outcome.kind === 'invalid' || outcome.kind === 'wrong') {
@@ -335,7 +346,7 @@ export class OtpLogin {
       };
     }
 
-    const csrfToken = this.sessions.writeCookies(res, outcome.session);
+    const out = this.login.respond(res, outcome.login);
     if (outcome.linkedProvider !== undefined) {
       this.oidc.clearCookie(res);
       void this.security.emit({
@@ -353,22 +364,18 @@ export class OtpLogin {
       decision: 'allow',
       reasonCode: outcome.linkedProvider !== undefined ? 'oidc_link' : outcome.isNew ? 'signup' : 'login',
       actor: { kind: 'user', id: outcome.userId },
+      details: { client: channel.kind === 'mobile' ? channel.client : 'web' },
     });
     const user = await this.users.load(outcome.userId);
     return {
-      session: {
-        type: 'user',
-        idleExpiresAt: outcome.session.idleExpiresAt.toISOString(),
-        absoluteExpiresAt: outcome.session.absoluteExpiresAt.toISOString(),
-        authenticatedAt: outcome.session.createdAt.toISOString(),
-      },
+      session: out.session,
       user: user ?? null,
       guestMembership: null,
       isNewUser: outcome.isNew,
       // Misafir oturumu sürer; bağlama kullanıcı onayıyla `POST /v1/me/guest-memberships/claim` ile (ACC-04).
       claimableGuestMembership: guest.kind === 'guest' ? { tripId: guest.tripId, memberId: guest.memberId } : null,
-      tokens: null,
-      csrfToken,
+      tokens: out.tokens,
+      csrfToken: out.csrfToken,
     };
   }
 

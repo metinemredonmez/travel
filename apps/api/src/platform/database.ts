@@ -138,8 +138,9 @@ export interface Database {
     id: ColumnType<string, string, never>;
     provider: ColumnType<string, string, never>;
     client: ColumnType<string, string, never>;
-    state_hash: ColumnType<Buffer, Buffer, never>;
-    binding_hash: ColumnType<Buffer, Buffer, never>;
+    /** Mobil girişimde (SES-M) `state` ve tarayıcı bağlaması yoktur. */
+    state_hash: ColumnType<Buffer | null, Buffer | null, never>;
+    binding_hash: ColumnType<Buffer | null, Buffer | null, never>;
     nonce_hash: ColumnType<Buffer, Buffer, never>;
     guest_member_id: ColumnType<string | null, string | null, never>;
     status: ColumnType<string, string | undefined, string>;
@@ -150,6 +151,28 @@ export interface Database {
     created_at: ColumnType<Date, never, never>;
     expires_at: ColumnType<Date, RawBuilder<Date>, RawBuilder<Date>>;
     finished_at: ColumnType<Date | null, never, RawBuilder<Date> | null>;
+  };
+  /** Mobil oturum ailesi (SES-M; 0044). Aile kimliği erişim JWT'sindeki `sid`; yalnız iptal güncellenir, iptal kesin. */
+  'identity.refresh_token_family': {
+    id: Generated<string>;
+    user_id: ColumnType<string, string, never>;
+    client: ColumnType<string, string, never>;
+    device_label: ColumnType<string | null, string | null, never>;
+    authenticated_at: ColumnType<Date, Date | RawBuilder<Date> | undefined, never>;
+    created_at: ColumnType<Date, never, never>;
+    absolute_expires_at: ColumnType<Date | null, never, never>;
+    revoked_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    revoke_reason: ColumnType<string | null, never, string>;
+  };
+  /** Refresh token (SES-05; 0044): yalnız SHA-256; tekil ardıllık; yalnız `used_at` bir kez yazılır. */
+  'identity.refresh_token': {
+    id: Generated<string>;
+    family_id: ColumnType<string, string, never>;
+    token_hash: ColumnType<Buffer, Buffer, never>;
+    parent_id: ColumnType<string | null, string | null, never>;
+    issued_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    used_at: ColumnType<Date | null, never, RawBuilder<Date>>;
   };
   /** Cihaz bağlama kodu (GRP-14): ham kod saklanmaz; yalnız tüketim ve iptal sütunları güncellenir. */
   'identity.device_link_code': {

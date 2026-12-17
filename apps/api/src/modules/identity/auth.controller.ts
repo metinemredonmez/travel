@@ -1,10 +1,11 @@
-// /v1/auth/* — operationId: requestOtp, verifyOtp, startOidc, completeOidc, logout (43-openapi.yaml).
+// /v1/auth/* — operationId: requestOtp, verifyOtp, startOidc, completeOidc, refreshSession, logout (43-openapi.yaml).
 // Gövde şeması, kimlik gereksinimi, Origin/CSRF ve hız sınırı platform guard'larında spec'ten uygulanır.
 import { Controller, Header, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { GuestSessions } from './guest-sessions.js';
+import { MobileSessions } from './mobile-sessions.js';
 import { OidcLogin } from './oidc.js';
 import { OtpLogin } from './otp.js';
 import { Sessions } from './sessions.js';
@@ -16,6 +17,7 @@ export class AuthController {
     private readonly oidc: OidcLogin,
     private readonly sessions: Sessions,
     private readonly guests: GuestSessions,
+    private readonly mobile: MobileSessions,
   ) {}
 
   @Post('otp/request')
@@ -56,6 +58,15 @@ export class AuthController {
     return this.oidc.complete(provider, req.body as Schemas['OidcCallbackInput'], req, res);
   }
 
+  /** Mobil token çifti yenileme (SES-05; mobile-sessions.ts). Kimlik gövdedeki refresh token'dır. */
+  @Post('refresh')
+  @HttpCode(200)
+  @AllowedQuery()
+  @Header('Cache-Control', 'private, no-store')
+  async refreshSession(@Req() req: Request): Promise<Schemas['TokenPair']> {
+    return this.mobile.refresh((req.body as Schemas['RefreshInput']).refreshToken);
+  }
+
   @Post('logout')
   @HttpCode(204)
   @AllowedQuery()
@@ -71,8 +82,16 @@ export class AuthController {
     }
     // AccessGuard oturumu zorunlu kılar; burada tür daraltması için tekrar bakılır.
     if (p.kind !== 'user') return;
-    if (body?.scope === 'all') await this.sessions.revokeAllForUser(p.userId);
-    else await this.sessions.revoke(p.sessionId);
+    // SES-04: `all` web oturumlarını ve mobil aileleri birlikte kapatır. Mobil çıkışta çerez yoktur.
+    if (body?.scope === 'all') {
+      await this.sessions.revokeAllForUser(p.userId);
+      await this.mobile.revokeAllForUser(p.userId, 'logout');
+    } else if (p.bearer === true) {
+      await this.mobile.revoke(p.sessionId, 'logout', undefined, p.userId);
+    } else {
+      await this.sessions.revoke(p.sessionId);
+    }
+    if (p.bearer === true) return;
     // Aynı tarayıcıda geçerli misafir oturumu varsa (hesaba yükseltme öncesi) CSRF ona bağlanır; misafir sürer.
     const guest = await this.sessions.resolveGuest(req);
     this.sessions.clearCookies(res, guest.kind === 'guest');

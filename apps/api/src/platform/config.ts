@@ -1,5 +1,5 @@
 // Ortam yapılandırması: eksik ya da geçersiz değer başlangıçta süreci durdurur (EXC-01, fail-closed).
-import { createPrivateKey, type KeyObject } from 'node:crypto';
+import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
 export type AppProfile = 'local' | 'ci' | 'staging' | 'prod';
 
 export interface ApiConfig {
@@ -40,6 +40,20 @@ export interface ApiConfig {
   routing: RoutingConfig;
   /** Apple ve Google ile giriş (ACC-02). Yapılandırılmayan sağlayıcı kapalıdır: başlatma 404 döner. */
   oidc: OidcConfig;
+  /** Mobil oturum (SES-M). İmza anahtarı verilmezse mobil giriş kapalıdır (422) ve Bearer kimlik sayılmaz. */
+  mobile: MobileAuthConfig | null;
+}
+
+/**
+ * Mobil erişim JWT'si (43-api §3; 40 §14.3; TOK-01, TOK-02, KEY-03). Yalnız ES256 (P-256). İmza tek güncel anahtarla;
+ * doğrulama güncel ve (döndürme örtüşmesinde) önceki açık anahtarla. `kid` yalnız bu kümeden seçim yapar.
+ */
+export interface MobileAuthConfig {
+  /** `iss`: api'nin sabit origin'i (APP_PUBLIC_ORIGIN; istekteki Host'tan üretilmez). */
+  issuer: string;
+  signingKeyId: string;
+  signingKey: KeyObject;
+  verifyKeys: ReadonlyMap<string, KeyObject>;
 }
 
 export type OidcProviderName = 'apple' | 'google';
@@ -58,6 +72,11 @@ export interface OidcProviderConfig {
   jwksUri: string;
   /** Google: istemci sırrı. Apple: her token isteğinde ES256 ile imzalanan kısa ömürlü JWT (anahtar sır yöneticisinden). */
   secret: { kind: 'static'; value: string } | { kind: 'apple_jwt'; teamId: string; keyId: string; privateKey: KeyObject };
+  /**
+   * Mobil yerel SDK'nın ID token'ındaki `aud` (SES-M). Google: sunucu istemci kimliği (`clientId`; SDK'ya
+   * `serverClientId` olarak verilir). Apple: uygulamanın paket kimliği (`OIDC_APPLE_BUNDLE_ID`). null: mobil yol kapalı.
+   */
+  mobileAudience: string | null;
 }
 
 export interface OidcConfig {
@@ -70,7 +89,7 @@ export interface OidcConfig {
  * https://appleid.apple.com/.well-known/openid-configuration . Google `iss` değeri iki biçimde gelebilir
  * (https://developers.google.com/identity/openid-connect/openid-connect).
  */
-export const OIDC_PROVIDERS: Record<OidcProviderName, Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret'>> = {
+export const OIDC_PROVIDERS: Record<OidcProviderName, Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret' | 'mobileAudience'>> = {
   google: {
     issuers: ['https://accounts.google.com', 'accounts.google.com'],
     authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -385,6 +404,54 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     weather: weather(env, profile),
     routing: routing(env, profile),
     oidc: oidc(env, profile),
+    mobile: mobile(env, profile),
+  };
+}
+
+function ecKey(raw: string, key: string, kind: 'private' | 'public'): KeyObject {
+  let k: KeyObject;
+  try {
+    // Sır yöneticisi çok satırlı değeri tek satır (`\n`) olarak verebilir.
+    const pem = raw.replace(/\\n/g, '\n');
+    k = kind === 'private' ? createPrivateKey(pem) : createPublicKey(pem);
+  } catch {
+    throw new Error(`Geçersiz ${key}`);
+  }
+  if (k.asymmetricKeyType !== 'ec' || k.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
+    throw new Error(`${key} P-256 EC anahtarı olmalı (ES256)`);
+  }
+  return k;
+}
+
+// SES-M: mobil erişim JWT'si yalnız yapılandırılmış ES256 anahtarıyla. Anahtar yoksa mobil giriş kapalı. Önceki açık
+// anahtar yalnız döndürme örtüşmesi içindir (KEY-03; 15 dakikalık token'lar düşene kadar). Apple istemci sırrının
+// anahtarı burada kullanılamaz (TOK-02: amaç ayrımı).
+function mobile(env: NodeJS.ProcessEnv, profile: AppProfile): MobileAuthConfig | null {
+  const raw = env.MOBILE_JWT_PRIVATE_KEY;
+  if (raw === undefined || raw === '') return null;
+  if (raw === env.OIDC_APPLE_PRIVATE_KEY) throw new Error('MOBILE_JWT_PRIVATE_KEY ve OIDC_APPLE_PRIVATE_KEY aynı olamaz');
+  const kidPattern = /^[A-Za-z0-9._-]{1,64}$/;
+  const signingKeyId = required(env, 'MOBILE_JWT_KEY_ID');
+  if (!kidPattern.test(signingKeyId)) throw new Error('Geçersiz MOBILE_JWT_KEY_ID');
+  if ((profile === 'staging' || profile === 'prod') && signingKeyId.startsWith('local-only-')) {
+    throw new Error('Yerel örnek anahtar üretimde kullanılamaz: MOBILE_JWT_KEY_ID');
+  }
+  const signingKey = ecKey(raw, 'MOBILE_JWT_PRIVATE_KEY', 'private');
+  const verifyKeys = new Map<string, KeyObject>([[signingKeyId, createPublicKey(signingKey)]]);
+  const prevRaw = env.MOBILE_JWT_PREVIOUS_PUBLIC_KEY;
+  const prevId = env.MOBILE_JWT_PREVIOUS_KEY_ID;
+  const hasPrev = prevRaw !== undefined && prevRaw !== '';
+  const hasPrevId = prevId !== undefined && prevId !== '';
+  if (hasPrev !== hasPrevId) throw new Error('MOBILE_JWT_PREVIOUS_PUBLIC_KEY ve MOBILE_JWT_PREVIOUS_KEY_ID birlikte verilmeli');
+  if (hasPrev && hasPrevId) {
+    if (!kidPattern.test(prevId) || prevId === signingKeyId) throw new Error('Geçersiz MOBILE_JWT_PREVIOUS_KEY_ID');
+    verifyKeys.set(prevId, ecKey(prevRaw, 'MOBILE_JWT_PREVIOUS_PUBLIC_KEY', 'public'));
+  }
+  return {
+    issuer: origin(required(env, 'APP_PUBLIC_ORIGIN'), 'APP_PUBLIC_ORIGIN', profile),
+    signingKeyId,
+    signingKey,
+    verifyKeys,
   };
 }
 
@@ -398,7 +465,7 @@ function oidc(env: NodeJS.ProcessEnv, profile: AppProfile): OidcConfig {
     stub = origin(stubRaw, 'OIDC_STUB_BASE_URL', profile);
     if (!LOOPBACK.has(new URL(stub).hostname)) throw new Error('OIDC_STUB_BASE_URL yalnız yerel adres olabilir');
   }
-  const endpoints = (name: OidcProviderName): Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret'> => {
+  const endpoints = (name: OidcProviderName): Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret' | 'mobileAudience'> => {
     if (stub === null) {
       if (profile === 'ci') throw new Error('ci profilinde OIDC sağlayıcısı yalnız OIDC_STUB_BASE_URL ile açılır');
       return OIDC_PROVIDERS[name];
@@ -421,7 +488,7 @@ function oidc(env: NodeJS.ProcessEnv, profile: AppProfile): OidcConfig {
     if ((profile === 'staging' || profile === 'prod') && value.startsWith('local-only-')) {
       throw new Error('Yerel örnek sır üretimde kullanılamaz: OIDC_GOOGLE_CLIENT_SECRET');
     }
-    google = { name: 'google', clientId: googleId, ...endpoints('google'), secret: { kind: 'static', value } };
+    google = { name: 'google', clientId: googleId, ...endpoints('google'), secret: { kind: 'static', value }, mobileAudience: googleId };
   }
 
   const appleId = clientId('OIDC_APPLE_CLIENT_ID');
@@ -441,7 +508,16 @@ function oidc(env: NodeJS.ProcessEnv, profile: AppProfile): OidcConfig {
     if (privateKey.asymmetricKeyType !== 'ec' || privateKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
       throw new Error('OIDC_APPLE_PRIVATE_KEY P-256 EC anahtarı olmalı (ES256)');
     }
-    apple = { name: 'apple', clientId: appleId, ...endpoints('apple'), secret: { kind: 'apple_jwt', teamId, keyId, privateKey } };
+    // Mobil yerel SDK'da `aud` uygulamanın paket kimliğidir (web'deki Services ID değil).
+    const bundleId = clientId('OIDC_APPLE_BUNDLE_ID');
+    if (bundleId !== null && bundleId === appleId) throw new Error('OIDC_APPLE_BUNDLE_ID web istemci kimliğiyle aynı olamaz');
+    apple = {
+      name: 'apple',
+      clientId: appleId,
+      ...endpoints('apple'),
+      secret: { kind: 'apple_jwt', teamId, keyId, privateKey },
+      mobileAudience: bundleId,
+    };
   }
   return { google, apple };
 }

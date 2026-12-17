@@ -3,6 +3,5 @@
   "PATCH /v1/me",
   "POST /v1/assistant/narrate",
   "POST /v1/assistant/parse",
-  "POST /v1/auth/refresh",
   "POST /v1/waitlist"
 ]
