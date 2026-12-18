@@ -207,7 +207,7 @@ test('boş plan: isteyen organizatör ve "geliyorum"; taslak, sürüm 1, kişise
   assert.equal(trip.description, 'Longoz yürüyüşü.\nKamp.');
   assert.equal(trip.status, 'draft');
   assert.equal(trip.version, 1);
-  assert.deepEqual(trip.settings, { membersCanAddOptions: false, anonymousVotes: false });
+  assert.deepEqual(trip.settings, { membersCanAddOptions: false, anonymousVotes: false, aiEnabled: true });
   assert.deepEqual(trip.me.role, 'organizer');
   assert.deepEqual(trip.me.rsvp, 'going');
   assert.deepEqual(trip.rsvpCounts, { going: 1, maybe: 0, notGoing: 0, pending: 0 });
@@ -258,7 +258,12 @@ test('girdi: düz metin kuralları, kapalı şema, anahtar ve kimlik zorunlu (GR
   // HTML çalıştırılmaz; olduğu gibi saklanır ve düz metin olarak döner.
   const html = await created(u, { title: '<b>Kamp</b>', settings: { membersCanAddOptions: true } });
   assert.equal(html.title, '<b>Kamp</b>');
-  assert.deepEqual(html.settings, { membersCanAddOptions: true, anonymousVotes: false });
+  assert.deepEqual(html.settings, { membersCanAddOptions: true, anonymousVotes: false, aiEnabled: true });
+  // Plan için AI anahtarı (BE-A G-02) oluştururken kapatılabilir; kapanış denetime değil oluşturma kaydına düşer.
+  const quiet = await created(u, { title: 'AI kapalı kamp', settings: { aiEnabled: false } });
+  assert.deepEqual(quiet.settings, { membersCanAddOptions: false, anonymousVotes: false, aiEnabled: false });
+  const [stored] = await asOwner<{ ai_enabled: boolean }>('SELECT ai_enabled FROM trips.trip WHERE id = $1', [quiet.id]);
+  assert.equal(stored?.ai_enabled, false);
 
   const noKey = await call<ProblemBody>('POST', '/v1/trips', u, { title: 'Kamp yeri' });
   assert.equal(noKey.status, 400);

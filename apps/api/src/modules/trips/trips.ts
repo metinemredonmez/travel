@@ -172,6 +172,7 @@ export class Trips {
               description: descriptionValue,
               members_can_add_options: input.settings?.membersCanAddOptions ?? false,
               anonymous_votes: anonymous,
+              ai_enabled: input.settings?.aiEnabled ?? true,
               region_hint_id: source?.regionId ?? null,
               date_window: source ? `[${source.window.startDate},${source.window.endDate}]` : null,
               created_by_user_id: principal.userId,
@@ -371,6 +372,7 @@ export class Trips {
         description?: string | null;
         members_can_add_options?: boolean;
         anonymous_votes?: boolean;
+        ai_enabled?: boolean;
         booking_owner_member_id?: string | null;
       } = {};
       if (patch.title !== undefined) {
@@ -394,6 +396,8 @@ export class Trips {
           errors.push(fieldError('/settings/anonymousVotes', 'invariant', 'Anonim oylama açıldıktan sonra kapatılamaz.'));
         } else changes.anonymous_votes = true;
       }
+      // Plan için AI anahtarı (BE-A G-02): kapalıyken plandaki AI özellikleri şablona döner; açıp kapatma denetimde.
+      if (settings?.aiEnabled !== undefined && settings.aiEnabled !== trip.ai_enabled) changes.ai_enabled = settings.aiEnabled;
       if (patch.bookingOwnerMemberId !== undefined && patch.bookingOwnerMemberId !== trip.booking_owner_member_id) {
         const ownerId = patch.bookingOwnerMemberId;
         if (ownerId !== null && !(await this.isActiveMember(trx, tripId, ownerId))) {
@@ -407,6 +411,17 @@ export class Trips {
         .set({ ...changes, version: sql<number>`version + 1` })
         .where('id', '=', tripId)
         .execute();
+      if (changes.ai_enabled !== undefined) {
+        await this.audit.record(trx, {
+          actor: auditActor(principal as TripActor, me.role),
+          action: 'trips.trip.ai_setting',
+          object: { type: 'trip', id: tripId },
+          tripId,
+          outcome: 'success',
+          before: { aiEnabled: trip.ai_enabled },
+          after: { aiEnabled: changes.ai_enabled },
+        });
+      }
       if (changes.anonymous_votes === true) {
         await trx
           .updateTable('trips.poll')
@@ -542,6 +557,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
       'status',
       'members_can_add_options',
       'anonymous_votes',
+      'ai_enabled',
       'region_hint_id',
       'current_decision_id',
       'booking_owner_member_id',
@@ -592,7 +608,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
     title: trip.title,
     description: trip.description,
     status: trip.status,
-    settings: { membersCanAddOptions: trip.members_can_add_options, anonymousVotes: trip.anonymous_votes },
+    settings: { membersCanAddOptions: trip.members_can_add_options, anonymousVotes: trip.anonymous_votes, aiEnabled: trip.ai_enabled },
     regionName: region?.name ?? null,
     dateRange: decision ? { start: decision.start, end: decision.end } : windowRange,
     currentDecisionId: trip.current_decision_id,

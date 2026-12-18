@@ -34,6 +34,8 @@ import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
 type Summary = Schemas['DecisionSummary'];
+type Action = Schemas['AiAction'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const AI_DIR = fileURLToPath(new URL('../../../ai/', import.meta.url));
@@ -271,7 +273,7 @@ test('bayrak kapalı: şablon; yetki trips okumasında (plan dışı 404, kimlik
   const label = dateLabel(poll.options[0]!.startDate!, poll.options[0]!.endDate!);
   const r = await summarize(guest, tripId);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body, { source: 'template', text: `Tarih oylamasında öndeki seçenek ${label}: 3 kişiden 2 kişi uygun diyor.`, reason: 'disabled' });
+  assert.deepEqual(r.body, { source: 'template', text: `Tarih oylamasında öndeki seçenek ${label}: 3 kişiden 2 kişi uygun diyor.`, reason: 'disabled', actionId: null });
 
   const stranger = await newUser('sablon-yabanci');
   const other = await summarize(stranger, tripId);
@@ -296,7 +298,8 @@ test('AI açık: yalnız sayı giden olgularla doğrulanmış metin, defterde su
   try {
     const r = await summarize(org, tripId);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { source: 'ai', text: `Tarih oylamasında ${label} önde: 3 kişiden 3 kişi uygun diyor.`, reason: null });
+    assert.match(String(r.body.actionId), UUID);
+    assert.deepEqual(r.body, { source: 'ai', text: `Tarih oylamasında ${label} önde: 3 kişiden 3 kişi uygun diyor.`, reason: null, actionId: r.body.actionId });
     assert.deepEqual(await ledger(), [{ purpose: 'summary', status: 'ok' }]);
     assert.ok(aiOutput.includes('"event": "ai.summary.completed"'));
     assert.ok(!aiOutput.includes('uygun diyor') && !aiOutput.includes(label), 'ai logunda metin');
@@ -312,10 +315,186 @@ test('AI açık: yalnız sayı giden olgularla doğrulanmış metin, defterde su
     const changed = { date: { leaders: [{ id: 'd1', maybe: 0, no: 1, yes: 2 }], status: 'open' }, members: 3, plan: null };
     await setScript({ [scriptKey(changed)]: [{ output: { sentences: ['Tarih {{D:d1}} olarak kesinleşti.'] } }] });
     const rejected = await summarize(org, tripId);
-    assert.deepEqual(rejected.body, { source: 'template', text: `Tarih oylamasında öndeki seçenek ${label}: 3 kişiden 2 kişi uygun diyor.`, reason: 'validation_failed' });
+    assert.deepEqual(rejected.body, { source: 'template', text: `Tarih oylamasında öndeki seçenek ${label}: 3 kişiden 2 kişi uygun diyor.`, reason: 'validation_failed', actionId: null });
     assert.deepEqual((await ledger()).map((x) => x.status), ['ok', 'rejected_output']);
     assert.ok(aiOutput.includes('"event": "ai.summary.rejected"'));
     assert.ok(!aiOutput.includes('kesinleşti'), 'ai logunda model çıktısı');
+  } finally {
+    await setFlags(false);
+  }
+});
+
+/** AI işlem kaydı (BE-A G-02) yardımcıları. */
+async function actions(client: Client | null, tripId: string) {
+  const r = await call<Schemas['AiActionList']>('GET', `/v1/trips/${tripId}/ai-actions`, client);
+  if (r.status === 200) {
+    assert.deepEqual(validate('#/components/schemas/AiActionList', r.body), [], JSON.stringify(r.body));
+    assert.equal(r.headers.get('cache-control'), 'private, no-store');
+  }
+  return r;
+}
+async function transition(client: Client | null, tripId: string, actionId: string, verb: 'approve' | 'undo', body: unknown) {
+  const r = await call<Action>('POST', `/v1/trips/${tripId}/ai-actions/${actionId}/${verb}`, client, body);
+  if (r.status === 200) assert.deepEqual(validate('#/components/schemas/AiAction', r.body), [], JSON.stringify(r.body));
+  return r;
+}
+const memberOf = async (tripId: string, role: string) =>
+  (await asOwner<{ id: string }>('SELECT id FROM trips.trip_member WHERE trip_id = $1 AND role = $2 ORDER BY joined_at LIMIT 1', [tripId, role]))[0]?.id;
+const audits = (tripId: string) =>
+  asOwner<{ action: string; object_id: string; after: Record<string, unknown> | null }>(
+    "SELECT action, object_id, after FROM platform.audit_log WHERE trip_id = $1 AND action IN ('trips.ai_action.approve', 'trips.ai_action.undo', 'trips.trip.ai_setting') ORDER BY occurred_at, id",
+    [tripId],
+  );
+
+test('AI işlem kaydı (BE-A G-02): AI metni kayda yazılır ve herkes görür; organizatör onaylar, yenisi yerini alır; geri alma kesin; plan ve kişisel anahtar kapalıyken şablon', async () => {
+  const { tripId, org, deniz, guest } = await party('kayit');
+  const orgId = await memberOf(tripId, 'organizer');
+  const denizId = await memberOf(tripId, 'member');
+  const poll = await datePoll(org, tripId);
+  await vote(org, tripId, poll, ['yes', 'no']);
+  await vote(deniz, tripId, poll, ['yes', 'maybe']);
+  await vote(guest, tripId, poll, ['maybe', 'yes']);
+  const label = dateLabel(poll.options[0]!.startDate!, poll.options[0]!.endDate!);
+  const sentence = 'Tarih oylamasında {{D:d1}} önde: {{N:members}} kişiden {{N:d1.yes}} kişi uygun diyor.';
+  const f1 = { date: { leaders: [{ id: 'd1', maybe: 1, no: 0, yes: 2 }], status: 'open' }, members: 3, plan: null };
+  const f2 = { date: { leaders: [{ id: 'd1', maybe: 0, no: 1, yes: 2 }], status: 'open' }, members: 3, plan: null };
+  const f3 = { date: { leaders: [{ id: 'd1', maybe: 0, no: 0, yes: 3 }], status: 'open' }, members: 3, plan: null };
+  await setScript(Object.fromEntries([f1, f2, f3].map((f) => [scriptKey(f), [{ output: { sentences: [sentence] } }]])));
+  await setFlags(true);
+  try {
+    // 1) Üye ister: AI metni kayda taslak olarak yazılır; yanıt kaydın kimliğini taşır.
+    const first = await summarize(deniz, tripId);
+    assert.deepEqual([first.status, first.body.source, first.body.text], [200, 'ai', `Tarih oylamasında ${label} önde: 3 kişiden 2 kişi uygun diyor.`]);
+    const a1 = first.body.actionId as string;
+    assert.match(a1, UUID);
+
+    // 2) Kaydı misafir dahil herkes görür; maliyet ve kişisel veri yok, girdi özeti yalnız sayı.
+    const seen = await actions(guest, tripId);
+    assert.equal(seen.status, 200, JSON.stringify(seen.body));
+    assert.equal(seen.body.items.length, 1);
+    const row = seen.body.items[0]!;
+    assert.deepEqual(
+      [row.id, row.feature, row.status, row.source, row.model, row.text, row.requestedByMemberId, row.approvedByMemberId, row.withdrawnAt, row.version],
+      [a1, 'decision_summary', 'draft', 'ai', 'scripted', first.body.text, denizId, null, null, 1],
+    );
+    assert.equal(row.inputSummary, '3 kişi; tarih oylaması açık, öndeki 1 seçenek');
+    assert.ok(!JSON.stringify(row).includes('cost') && !JSON.stringify(seen.body).includes('@example.test'));
+    const [db1] = await asOwner<{ cost: string; digest: string }>('SELECT cost_micros::text AS cost, facts_digest AS digest FROM trips.ai_action WHERE id = $1', [a1]);
+    assert.ok(Number(db1?.cost) > 0, 'maliyet kayıtta');
+    assert.match(db1?.digest ?? '', /^[0-9a-f]{32}$/);
+    const stranger = await newUser('kayit-yabanci');
+    assert.equal((await actions(stranger, tripId)).status, 404);
+    assert.equal((await actions(null, tripId)).status, 401);
+
+    // 3) Aynı oy durumu: herkes kayıttaki metni ve kimliği alır; yeni LLM çağrısı ve defter satırı yok.
+    const ledgerBefore = (await ledger()).length;
+    const again = await summarize(org, tripId);
+    assert.deepEqual(again.body, first.body);
+    assert.equal((await ledger()).length, ledgerBefore);
+
+    // 4) Onay yalnız organizatör ve ortak organizatörde; sürüm ve durum kuralları.
+    assert.deepEqual([(await transition(deniz, tripId, a1, 'approve', { version: 1 })).status], [403]);
+    assert.deepEqual([(await transition(guest, tripId, a1, 'approve', { version: 1 })).status], [403]);
+    assert.deepEqual([(await transition(stranger, tripId, a1, 'approve', { version: 1 })).status], [404]);
+    assert.equal((await transition(org, tripId, uuidv7(), 'approve', { version: 1 })).status, 404);
+    assert.equal((await transition(org, tripId, 'kayit-yok', 'approve', { version: 1 })).status, 404);
+    const noVersion = await transition(org, tripId, a1, 'approve', {});
+    assert.deepEqual([noVersion.status, noVersion.body.code], [422, 'validation-failed']);
+    const stale = await transition(org, tripId, a1, 'approve', { version: 9 });
+    assert.deepEqual([stale.status, stale.body.code], [409, 'version-conflict']);
+    assert.equal((await transition(org, tripId, a1, 'approve', { version: 1 }, )).status, 200);
+    const published = (await actions(deniz, tripId)).body.items[0]!;
+    assert.deepEqual([published.status, published.approvedByMemberId, published.version], ['published', orgId, 2]);
+    assert.ok(published.approvedAt !== null);
+    const twice = await transition(org, tripId, a1, 'approve', { version: 2 });
+    assert.deepEqual([twice.status, twice.body.code], [409, 'invalid-state']);
+
+    // 5) Oylar değişir: yeni durum yeni taslak; onaylanınca öncekinin yerini alır.
+    await vote(guest, tripId, poll, ['no', 'yes']);
+    const second = await summarize(org, tripId);
+    assert.equal(second.body.source, 'ai');
+    const a2 = second.body.actionId as string;
+    assert.notEqual(a2, a1);
+    assert.equal((await transition(org, tripId, a2, 'approve', { version: 1 })).status, 200);
+    const afterSecond = (await actions(guest, tripId)).body.items;
+    assert.deepEqual(afterSecond.map((x) => [x.id, x.status, x.version]), [[a2, 'published', 2], [a1, 'superseded', 3]]);
+
+    // 6) Geri alma: yayımlanan çıktı geri alınır; kesindir; aynı oy durumunda şablon döner (LLM yok).
+    const undone = await transition(org, tripId, a2, 'undo', { version: 2 });
+    assert.deepEqual([undone.status, undone.body.status, undone.body.withdrawnByMemberId, undone.body.approvedByMemberId], [200, 'withdrawn', orgId, orgId]);
+    for (const [verb, v] of [['undo', 3], ['approve', 3]] as const) {
+      const again2 = await transition(org, tripId, a2, verb, { version: v });
+      assert.deepEqual([again2.status, again2.body.code], [409, 'invalid-state'], verb);
+    }
+    const supersededUndo = await transition(org, tripId, a1, 'undo', { version: 3 });
+    assert.deepEqual([supersededUndo.status, supersededUndo.body.code], [409, 'invalid-state']);
+    const ledgerMid = (await ledger()).length;
+    const afterUndo = await summarize(deniz, tripId);
+    assert.deepEqual([afterUndo.body.source, afterUndo.body.reason, afterUndo.body.actionId], ['template', 'disabled', null]);
+    assert.equal((await ledger()).length, ledgerMid, 'geri alınan durum için LLM çağrıldı');
+
+    // 7) Oylar ilk duruma döner: önbellekteki cümlelerle yeni taslak (LLM yok, maliyet 0).
+    await vote(guest, tripId, poll, ['maybe', 'yes']);
+    const third = await summarize(deniz, tripId);
+    const a3 = third.body.actionId as string;
+    assert.deepEqual([third.body.source, (await ledger()).length], ['ai', ledgerMid]);
+    assert.ok(![a1, a2].includes(a3));
+    const [db3] = await asOwner<{ cost: string }>('SELECT cost_micros::text AS cost FROM trips.ai_action WHERE id = $1', [a3]);
+    assert.equal(db3?.cost, '0');
+
+    // 8) Plan anahtarı (settings.aiEnabled): yalnız organizatörler; kapalıyken şablon, yeni kayıt ve onay yok.
+    const trip = await call<Schemas['Trip']>('GET', `/v1/trips/${tripId}`, org);
+    assert.equal(trip.body.settings.aiEnabled, true);
+    const denied = await call<Schemas['Trip']>('PATCH', `/v1/trips/${tripId}`, deniz, { settings: { aiEnabled: false }, version: trip.body.version });
+    assert.equal(denied.status, 403);
+    const off = await call<Schemas['Trip']>('PATCH', `/v1/trips/${tripId}`, org, { settings: { aiEnabled: false }, version: trip.body.version });
+    assert.deepEqual([off.status, off.body.settings.aiEnabled], [200, false]);
+    const blocked = await transition(org, tripId, a3, 'approve', { version: 1 });
+    assert.deepEqual([blocked.status, blocked.body.code], [409, 'invalid-state']);
+    const rowsBefore = (await actions(org, tripId)).body.items.length;
+    const ledgerOff = (await ledger()).length;
+    await vote(guest, tripId, poll, ['yes', 'yes']);
+    const tripOff = await summarize(org, tripId);
+    assert.deepEqual([tripOff.body.source, tripOff.body.reason, tripOff.body.actionId], ['template', 'disabled', null]);
+    assert.equal((await actions(org, tripId)).body.items.length, rowsBefore);
+    assert.equal((await ledger()).length, ledgerOff, 'plan için AI kapalıyken LLM çağrıldı');
+    // Kayıt kapalıyken de okunur ve taslak geri alınabilir.
+    assert.equal((await transition(org, tripId, a3, 'undo', { version: 1 })).status, 200);
+    const on = await call<Schemas['Trip']>('PATCH', `/v1/trips/${tripId}`, org, { settings: { aiEnabled: true }, version: off.body.version });
+    assert.deepEqual([on.status, on.body.settings.aiEnabled], [200, true]);
+
+    // 9) Kişisel anahtar (PATCH /v1/me): kapalıyken kişinin kendi isteği şablon; diğerleri AI metnini alır.
+    const me = await call<Schemas['User']>('PATCH', '/v1/me', deniz, { aiEnabled: false });
+    assert.deepEqual([me.status, me.body.aiEnabled], [200, false]);
+    assert.equal((await call<Schemas['User']>('GET', '/v1/me', deniz)).body.aiEnabled, false);
+    const personal = await summarize(deniz, tripId);
+    assert.deepEqual([personal.body.source, personal.body.reason, personal.body.actionId], ['template', 'disabled', null]);
+    const forOrg = await summarize(org, tripId);
+    assert.equal(forOrg.body.source, 'ai');
+    assert.deepEqual((await summarize(guest, tripId)).body, forOrg.body);
+    await call('PATCH', '/v1/me', deniz, { aiEnabled: true });
+    assert.deepEqual((await summarize(deniz, tripId)).body, forOrg.body);
+
+    // 10) Denetim: onay, geri alma ve plan anahtarı (kişi ve rol); hesap anahtarı ayrı satırda.
+    const log = await audits(tripId);
+    assert.deepEqual(
+      log.map((x) => [x.action, x.object_id]),
+      [
+        ['trips.ai_action.approve', a1],
+        ['trips.ai_action.approve', a2],
+        ['trips.ai_action.undo', a2],
+        ['trips.trip.ai_setting', tripId],
+        ['trips.ai_action.undo', a3],
+        ['trips.trip.ai_setting', tripId],
+      ],
+    );
+    assert.deepEqual(log[1]?.after, { status: 'published', superseded: [a1] });
+    const [profile] = await asOwner<{ n: number }>(
+      `SELECT count(*)::int AS n FROM platform.audit_log WHERE action = 'identity.profile.update'
+          AND object_id = (SELECT user_id FROM trips.trip_member WHERE id = $1) AND after->'changed' = '["aiEnabled"]'::jsonb`,
+      [denizId],
+    );
+    assert.equal(profile?.n, 2);
   } finally {
     await setFlags(false);
   }

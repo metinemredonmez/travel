@@ -92,7 +92,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 ## 2. API ↔ ekran eşleşmesi
 
 ### Doğrulanmış
-- Kullanıcı API'si: 101 işlem, hepsi kodda (son üçü BE-A G-01 ile, 18.12.2026). Web bugün 8'ini kullanıyor:
+- Kullanıcı API'si: 104 işlem, hepsi kodda (son altısı BE-A G-01 ve G-02 ile, 18.12.2026). Web bugün 8'ini kullanıyor:
   - `GET /v1/tags`, `GET /v1/regions`, `GET /v1/places`, `GET /v1/places/{placeId}`;
   - `GET /v1/me`;
   - `POST /v1/auth/otp/request`, `POST /v1/auth/otp/verify`, `POST /v1/auth/logout`.
@@ -109,14 +109,14 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | radar | 5 | 0 | U-02, U-03, U-04 | — |
 | share | 1 | 0 | U-05 | — |
 | assistant | 2 | 0 | U-02 (parse), U-04 (narrate) | — |
-| trips | 53 | 0 | U-13…U-24 | `GET …/calendar.ics` (dosya indirme düğmesi) |
+| trips | 56 | 0 | U-13…U-24, U-30 (AI işlem kaydı) | `GET …/calendar.ics` (dosya indirme düğmesi) |
 | invites | 2 | 0 | U-16 | — |
 | ledger-exports | 1 | 0 | U-23 (indirme) | — |
 | notifications | 2 | 0 | U-25 | — |
 | devices | 2 | 0 | M-01 | Web'de yok (bilinçli: web push MVP dışı) |
 | `/r` | 1 | 0 | U-07 düğmeleri | — |
 | `/og` | 2 | 0 | Paylaşım kartı (tarayıcı değil, WhatsApp ve sosyal ağ tarayıcısı okur) | Evet |
-| **Toplam** | **101** | **8** | **93 uç ekrana bağlanacak** | Ekran dışı: refresh, iki `/og`, cihaz uçları (yalnız mobil) |
+| **Toplam** | **104** | **8** | **96 uç ekrana bağlanacak** | Ekran dışı: refresh, iki `/og`, cihaz uçları (yalnız mobil) |
 
 **Envanter kapısı önerisi (`yonetim-paneli` §4):** Bir betik kullanıcı ve yönetim sözleşmelerinden bütün yolları çıkarır. Her yol için web, mobil ya da panel kullanımını ya da "bilerek ekran dışı" işaretini denetler. İşaretsiz ve kullanılmayan uç kapıyı düşürür. Bu kapı W-1 diliminde CI'a eklenmeli.
 

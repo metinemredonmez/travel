@@ -29,4 +29,14 @@ export class AccountNames {
     if (!row || row.status === 'suspended') return null;
     return row.ai_actor_ref;
   }
+
+  /** Kişisel AI anahtarı (BE-A G-02): yalnız etkin ya da silme bekleyen hesapta ve açıksa true. */
+  async aiEnabled(userId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('identity.app_user')
+      .select(['ai_enabled', 'status'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    return row !== undefined && row.status !== 'suspended' && row.ai_enabled;
+  }
 }

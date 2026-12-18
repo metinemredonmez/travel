@@ -67,6 +67,8 @@ export interface Database {
     display_name: string | null;
     status: string;
     ai_actor_ref: Generated<string>;
+    /** Kişisel AI anahtarı (BE-A G-02, 0053). */
+    ai_enabled: Generated<boolean>;
     signup_via: string;
     locale: Generated<string>;
     deletion_requested_at: Date | null;
@@ -619,6 +621,8 @@ export interface Database {
     status: Generated<TripStatus>;
     members_can_add_options: boolean;
     anonymous_votes: boolean;
+    /** Plan için AI anahtarı (BE-A G-02, 0053). */
+    ai_enabled: Generated<boolean>;
     region_hint_id: string | null;
     /** daterange metni, ör. `[2027-05-15,2027-05-17)`. */
     date_window: string | null;
@@ -833,6 +837,28 @@ export interface Database {
     created_at: ColumnType<Date, never, never>;
     updated_at: ColumnType<Date, never, never>;
     deleted_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    version: ColumnType<number, never, number>;
+  };
+  /** Plandaki AI işlem kaydı (BE-A G-02; migration 0053). İçerik değişmez; durum yalnız ileri gider. */
+  'trips.ai_action': {
+    id: Generated<string>;
+    trip_id: string;
+    feature: 'decision_summary';
+    requested_by_member_id: string;
+    model_id: string;
+    prompt_version: string;
+    input_summary: string;
+    output_text: string;
+    facts_digest: string;
+    /** int8: metin döner. */
+    cost_micros: ColumnType<string, number | undefined, never>;
+    status: ColumnType<'draft' | 'published' | 'superseded' | 'withdrawn', never, 'published' | 'superseded' | 'withdrawn'>;
+    approved_by_member_id: ColumnType<string | null, never, string>;
+    approved_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    withdrawn_by_member_id: ColumnType<string | null, never, string>;
+    withdrawn_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    created_at: ColumnType<Date, never, never>;
+    updated_at: ColumnType<Date, never, never>;
     version: ColumnType<number, never, number>;
   };
   /** "Kim ne getiriyor" listesi öğesi (GRP-11; migration 0030). Yumuşak silinir; şablon ve ekleyen değişmez. */

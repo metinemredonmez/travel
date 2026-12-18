@@ -8,3 +8,5 @@ export { normalizeText, type TextRule } from './text.js';
 export { istanbulDate } from './poll-rules.js';
 // assistant'ın karar özeti portu (AI-04) süreç bileşiminde bu okumaya bağlanır.
 export { type DecisionDigest, TripDecisionDigests } from './decision-digest.js';
+// AI işlem kaydı (BE-A G-02): karar özeti kaydını bu sınıf yazar; port süreç bileşiminde bağlanır.
+export { type AiActionRecord, type RecordedAiAction, TripAiActions } from './ai-actions.js';

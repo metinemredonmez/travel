@@ -44,7 +44,10 @@ export class Assistant {
 
   /** parseAssistantQuery (AI-01): metin → taslak, çipler ve çevrilemeyen parçalar. */
   async parse(principal: Principal, input: Schemas['ParseInput']): Promise<Schemas['ParseResult']> {
-    if (!(await this.flags.enabled('ai.enabled'))) throw new ProblemException(Problems.aiUnavailable('disabled', FORM));
+    // Kişisel AI anahtarı kapalıysa (BE-A G-02) genel anahtar kapalıymış gibi: istemci forma döner.
+    if (!(await this.flags.enabled('ai.enabled')) || (await this.budget.userOptedOut(principal))) {
+      throw new ProblemException(Problems.aiUnavailable('disabled', FORM));
+    }
     if (!this.ai.configured) throw this.parseFailed('unavailable', 'not_configured');
     const now = Date.now();
     const budget = await this.budget.reserve(principal, 'parse');

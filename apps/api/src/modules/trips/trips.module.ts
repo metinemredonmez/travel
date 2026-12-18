@@ -3,6 +3,8 @@ import { OgRenderer } from '../../platform/og/og-renderer.js';
 import { CatalogPublicModule } from '../catalog/index.js';
 import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
+import { TripAiActionsController } from './ai-actions.controller.js';
+import { TripAiActions } from './ai-actions.js';
 import { TripCalendarController } from './calendar.controller.js';
 import { TripCalendar } from './calendar.js';
 import { TripChecklistController } from './checklist.controller.js';
@@ -43,7 +45,8 @@ import { Trips } from './trips.js';
  * radar'ın RadarPollCards'ı hesaplar. Kişi başı maliyet tahmini (GRP-09) cost-estimate.ts'te; tesis fiyat dökümünü
  * radar'ın RadarCostQuotes'u verir. Ortak program (GRP-10) itinerary.ts'te; karardan aktarım plan seçeneğinde
  * saklanan Radar zaman çizelgesini kullanır. "Kim ne getiriyor" listesi (GRP-11) checklist.ts'te. Takvime ekle (GRP-13, `.ics`) calendar.ts'te. Paylaşım kartı (GRP-12, `/og/*` kenar rotaları) share-cards.ts'te; çizimi
- * platformun OgRenderer'ı ağsız alt süreçte yapar (yalnız api sürecinde, worker yüklemez).
+ * platformun OgRenderer'ı ağsız alt süreçte yapar (yalnız api sürecinde, worker yüklemez). Plandaki AI işlem kaydı,
+ * onay ve geri alma (BE-A G-02) ai-actions.ts'te; kaydı assistant'ın karar özeti süreç bileşimindeki porttan yazar.
  */
 @Module({
   imports: [CatalogPublicModule, GeoPublicModule, RadarPublicModule],
@@ -62,8 +65,9 @@ import { Trips } from './trips.js';
     TripMembersController,
     DeviceLinksController,
     ShareCardsController,
+    TripAiActionsController,
   ],
   providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates, TripItinerary,
-    TripChecklist, TripCalendar, TripShareLinks, ShareCards, OgRenderer],
+    TripChecklist, TripCalendar, TripShareLinks, ShareCards, OgRenderer, TripAiActions],
 })
 export class TripsPublicModule {}

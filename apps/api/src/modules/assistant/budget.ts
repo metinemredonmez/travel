@@ -118,8 +118,24 @@ export class AiBudget {
     };
   }
 
-  /** Kapanış; hata loglanır ama çağırana yansımaz (süpürme işi kapatır). */
-  async settle(r: Reservation, status: SettleStatus, usage?: AiUsage, errorCode?: string): Promise<void> {
+  /**
+   * Kişisel AI anahtarı kapalı mı (BE-A G-02; `app_user.ai_enabled`). Yalnız hesapta: misafir ve anonim ziyaretçinin
+   * kişisel anahtarı yoktur; plan anahtarı ve genel bayraklar ayrıca denetlenir. Okunamazsa kapalı sayılır (fail-closed).
+   */
+  async userOptedOut(p: Principal): Promise<boolean> {
+    if (p.kind !== 'user') return false;
+    try {
+      return !(await this.refs.aiEnabled(p.userId));
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * Kapanış; hata loglanır ama çağırana yansımaz (süpürme işi kapatır). Defterin hesapladığı maliyeti (mikro USD)
+   * döner; kapanış yazılamadıysa null (AI işlem kaydı, BE-A G-02).
+   */
+  async settle(r: Reservation, status: SettleStatus, usage?: AiUsage, errorCode?: string): Promise<number | null> {
     const purpose = r.purpose ?? 'unknown';
     calls.inc({ purpose, status });
     if (usage) {
@@ -127,14 +143,17 @@ export class AiBudget {
       tokens.inc({ purpose, kind: 'output' }, usage.outputTokens);
     }
     try {
-      await sql`SELECT assistant.ai_settle(
+      const { rows } = await sql<{ cost: string | null }>`SELECT assistant.ai_settle(
         ${r.rsv}::uuid, ${r.createdAt}::timestamptz, ${status},
         ${usage?.inputTokens ?? null}::int, ${usage?.outputTokens ?? null}::int,
         ${usage?.cacheReadTokens ?? null}::int, ${usage?.cacheWriteTokens ?? null}::int,
         ${usage?.llmCalls ?? null}::int, ${Math.min(Date.now() - r.startedAt, 600_000)}::int,
-        ${errorCode ?? null})`.execute(this.db);
+        ${errorCode ?? null}) AS cost`.execute(this.db);
+      const cost = rows[0]?.cost;
+      return cost === null || cost === undefined ? null : Number(cost);
     } catch (err) {
       this.logger.error({ event: 'ai.ledger.settle_failed', status, error: err instanceof Error ? err.name : 'unknown' });
+      return null;
     }
   }
 

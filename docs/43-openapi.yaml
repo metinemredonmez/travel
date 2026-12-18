@@ -6511,6 +6511,250 @@ paths:
       x-controls: [AI-01, AI-02, AI-03, AZ-01, WEB-03]
       x-prd-stories: [AI-04]
       x-prd-a8: added
+  "/v1/trips/{tripId}/ai-actions":
+    get:
+      operationId: listTripAiActions
+      tags: [AI]
+      summary: Plandaki AI işlem kaydı
+      description: "BE-A G-02 (A-09). AI'nın bu planda ürettiği her çıktı, yeniden eskiye, en çok 50: özellik, durum (taslak, gruba yayımlanmış, yerini yenisine bırakmış, geri alınmış), model ve istem sürümü, maskeli girdi özeti (yalnız sayılar; ad, tarih, oy yok), metin, isteyen, onaylayan ve geri alan üye ile zamanlar. Planın her etkin katılımcısı (misafir dahil) görür; maliyet dönmez. Üye adları üye listesinden eşlenir. Plana üye olmayan 404."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "200":
+          description: Kayıt.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiActionList"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    feature: decision_summary
+                    status: draft
+                    source: ai
+                    model: claude-haiku-5-5
+                    promptVersion: summary-1
+                    inputSummary: "8 kişi; tarih oylaması açık, öndeki 1 seçenek"
+                    text: "Tarih oylamasında 15–16 Mayıs önde: 8 kişiden 6 kişi uygun diyor."
+                    requestedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                    approvedByMemberId: null
+                    approvedAt: null
+                    withdrawnByMemberId: null
+                    withdrawnAt: null
+                    createdAt: "2026-12-18T10:00:00Z"
+                    version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer, member, guest]
+      x-trip-states: [draft, planning, decided, completed, archived, cancelled]
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04, API-02, LOG-02]
+      x-prd-stories: [AI-04]
+      x-prd-a8: added
+  "/v1/trips/{tripId}/ai-actions/{actionId}/approve":
+    post:
+      operationId: approveTripAiAction
+      tags: [AI]
+      summary: AI çıktısını onayla ve gruba yayımla
+      description: "BE-A G-02 (A-09; onaylı otomasyon). Yalnız organizatör ve ortak organizatör; yalnız taslak çıktı. Onaylayan ve zaman kaydedilir; aynı özellikte önceki yayımlanan çıktı `superseded` olur. Plan için AI kapalıysa (`settings.aiEnabled = false`) 409 `invalid-state`. Eski `version` 409 `version-conflict` ve güncel kayıt (BUS-02). Denetim kaydına yazılır."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/AiActionId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiActionTransitionInput"
+            example:
+              version: 1
+      responses:
+        "200":
+          description: Güncel kayıt.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiAction"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                feature: decision_summary
+                status: published
+                source: ai
+                model: claude-haiku-5-5
+                promptVersion: summary-1
+                inputSummary: "8 kişi; tarih oylaması açık, öndeki 1 seçenek; plan oylaması açık, öndeki 1 seçenek"
+                text: "Tarih oylamasında 15–16 Mayıs önde: 8 kişiden 6 kişi uygun diyor. Plan oylamasında Sapanca Sakin Göl Bungalov (kurgusal) 21 puanla öne çıkıyor."
+                requestedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                approvedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                approvedAt: "2026-12-18T10:05:00Z"
+                withdrawnByMemberId: null
+                withdrawnAt: null
+                createdAt: "2026-12-18T10:00:00Z"
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer]
+      x-trip-states: [draft, planning, decided, completed]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, BUS-01, BUS-02, LOG-01, WEB-03]
+      x-prd-stories: [AI-04]
+      x-prd-a8: added
+  "/v1/trips/{tripId}/ai-actions/{actionId}/undo":
+    post:
+      operationId: undoTripAiAction
+      tags: [AI]
+      summary: AI çıktısını geri al
+      description: "BE-A G-02 (A-09). Yalnız organizatör ve ortak organizatör; taslak ya da yayımlanmış çıktı `withdrawn` olur, geri alan ve zaman kaydedilir; kesindir (aynı oy durumu için yeni çıktı üretilebilir). Yerini bırakmış ya da zaten geri alınmış çıktı 409 `invalid-state`; eski `version` 409 `version-conflict`. Denetim kaydına yazılır."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/AiActionId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiActionTransitionInput"
+            example:
+              version: 1
+      responses:
+        "200":
+          description: Güncel kayıt.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiAction"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                feature: decision_summary
+                status: published
+                source: ai
+                model: claude-haiku-5-5
+                promptVersion: summary-1
+                inputSummary: "8 kişi; tarih oylaması açık, öndeki 1 seçenek; plan oylaması açık, öndeki 1 seçenek"
+                text: "Tarih oylamasında 15–16 Mayıs önde: 8 kişiden 6 kişi uygun diyor. Plan oylamasında Sapanca Sakin Göl Bungalov (kurgusal) 21 puanla öne çıkıyor."
+                requestedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                approvedByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                approvedAt: "2026-12-18T10:05:00Z"
+                withdrawnByMemberId: null
+                withdrawnAt: null
+                createdAt: "2026-12-18T10:00:00Z"
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer]
+      x-trip-states: [draft, planning, decided, completed]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, BUS-01, BUS-02, LOG-01, WEB-03]
+      x-prd-stories: [AI-04]
+      x-prd-a8: added
   "/v1/trips/{tripId}/cost-estimate":
     get:
       operationId: getCostEstimate
@@ -9598,6 +9842,13 @@ components:
         minLength: 22
         maxLength: 64
         pattern: "^[A-Za-z0-9_-]+$"
+    AiActionId:
+      name: actionId
+      in: path
+      required: true
+      description: "AI işlem kaydı kimliği (BE-A G-02)."
+      schema:
+        $ref: "#/components/schemas/Uuid"
     ItemId:
       name: itemId
       in: path
@@ -10749,7 +11000,7 @@ components:
     User:
       type: object
       description: Yalnız kullanıcının kendisine döner. Diğer üyelere e-posta hiçbir yanıtta verilmez (API-02).
-      required: [id, email, displayName, status, authMethods, hasPayoutInfo, consents, createdAt]
+      required: [id, email, displayName, status, authMethods, hasPayoutInfo, consents, aiEnabled, createdAt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -10779,18 +11030,24 @@ components:
           type: boolean
         consents:
           $ref: "#/components/schemas/Consents"
+        aiEnabled:
+          type: boolean
+          description: "Kişisel AI anahtarı (BE-A G-02). Kapalıyken kişinin kendi istekleri AI'a gitmez: cümleden arama ve anlatım 503 `ai-unavailable` (`disabled`), karar özeti şablon döner."
         createdAt:
           type: string
           format: date-time
     MePatch:
       type: object
-      description: "Yalnız görünen ad değişir. `email`, `status` ve kimlik alanları bu modelde yok; bilinmeyen alan 422 (API-02, INP-01)."
+      description: "Yalnız görünen ad ve kişisel AI anahtarı değişir. `email`, `status` ve kimlik alanları bu modelde yok; bilinmeyen alan 422 (API-02, INP-01)."
       properties:
         displayName:
           type: string
           minLength: 2
           maxLength: 40
           description: "Görünen ad. Düz metin; HTML kabul edilmez, kaçışla render edilir (WEB-01)."
+        aiEnabled:
+          type: boolean
+          description: "Kişisel AI anahtarı (BE-A G-02). Değişiklik denetim kaydına yazılır."
       additionalProperties: false
     DeletionScheduled:
       type: object
@@ -12718,8 +12975,8 @@ components:
           type: string
     DecisionSummary:
       type: object
-      description: "Grup kararı özeti (AI-04). `source: ai` yalnız doğrulanmış metinde; aksi hâlde şablon ve neden. `reason`: `disabled` (AI ya da özet bayrağı kapalı), `no_votes` (özetlenecek oy yok), `unavailable` (AI servisi ya da fiyat yok), `budget_exhausted`, `validation_failed`, `ai_error`, `ai_timeout`, `content_filter`."
-      required: [source, text, reason]
+      description: "Grup kararı özeti (AI-04). `source: ai` yalnız doğrulanmış metinde; aksi hâlde şablon ve neden. AI metni planın AI işlem kaydına yazılır ve `actionId` o kaydın kimliğidir (BE-A G-02); aynı oy durumunda kayıttaki metin yeniden kullanılır. `reason`: `disabled` (AI ya da özet bayrağı kapalı, plan ya da kişisel AI anahtarı kapalı), `no_votes` (özetlenecek oy yok), `unavailable` (AI servisi ya da fiyat yok), `budget_exhausted`, `validation_failed`, `ai_error`, `ai_timeout`, `content_filter`."
+      required: [source, text, reason, actionId]
       properties:
         source:
           type: string
@@ -12727,9 +12984,89 @@ components:
         text:
           type: string
           maxLength: 600
+        actionId:
+          description: "AI işlem kaydı kimliği (`GET /v1/trips/{tripId}/ai-actions`); şablonda null."
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
         reason:
           type: [string, "null"]
           enum: [disabled, no_votes, unavailable, budget_exhausted, validation_failed, ai_error, ai_timeout, content_filter, null]
+      additionalProperties: false
+    AiAction:
+      type: object
+      description: "Plandaki AI işlem kaydı satırı (BE-A G-02; A-09). İstemci satırı \"AI tarafından hazırlandı\" etiketiyle ve onaylayanın adıyla gösterir (ad üye listesinden). Maliyet bu modelde yok."
+      required: [id, feature, status, source, model, promptVersion, inputSummary, text, requestedByMemberId, approvedByMemberId, approvedAt, withdrawnByMemberId, withdrawnAt, createdAt, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        feature:
+          type: string
+          enum: [decision_summary]
+        status:
+          type: string
+          enum: [draft, published, superseded, withdrawn]
+          description: "`draft`: üretildi, gruba yayımlanmadı. `published`: organizatör onayladı. `superseded`: yerine yenisi onaylandı. `withdrawn`: geri alındı."
+        source:
+          type: string
+          const: ai
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        promptVersion:
+          type: string
+          minLength: 1
+          maxLength: 60
+        inputSummary:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: "Maskeli girdi özeti: yalnız sayılar ve durum; ad, tarih, tesis adı ve oy yok (LOG-02)."
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Düz metin (WEB-01).
+        requestedByMemberId:
+          $ref: "#/components/schemas/Uuid"
+        approvedByMemberId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        approvedAt:
+          type: [string, "null"]
+          format: date-time
+        withdrawnByMemberId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        withdrawnAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: false
+    AiActionList:
+      type: object
+      description: "AI işlem kaydı (sayfasız; yeniden eskiye en çok 50)."
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/AiAction"
+      additionalProperties: false
+    AiActionTransitionInput:
+      type: object
+      required: [version]
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
       additionalProperties: false
     NarrateInput:
       type: object
@@ -12840,6 +13177,10 @@ components:
         anonymousVotes:
           type: boolean
           default: false
+        aiEnabled:
+          type: boolean
+          default: true
+          description: "Plan için AI anahtarı (BE-A G-02; A-09). Kapalıyken plandaki AI özellikleri şablona döner (`DecisionSummary.reason = disabled`), yeni AI kaydı yazılmaz ve taslak onaylanamaz. Organizatör ve ortak organizatör değiştirir; değişiklik denetim kaydına yazılır."
       additionalProperties: false
     DateRange:
       type: object

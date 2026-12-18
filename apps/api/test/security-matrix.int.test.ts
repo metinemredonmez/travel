@@ -233,6 +233,7 @@ const OWNER_TABLE: Record<string, string> = {
   'itemId@checklist-items': 'trips.checklist_item',
   expenseId: 'ledger.expense',
   transferId: 'ledger.transfer',
+  actionId: 'trips.ai_action',
 };
 
 /** Spec'teki başarı kodu ve JSON yanıt şeması (varsa). */
@@ -441,6 +442,15 @@ before(async () => {
   });
   assert.equal(mg.status, 202, JSON.stringify(mg.body));
   ids.requestId = mg.body.id as string;
+  // AI işlem kaydı (BE-A G-02): matriste AI süreci yok; taslak satır sahip rolüyle yazılır (isteyen organizatör). Üretim
+  // yolu decision-summary.int'te.
+  const [act] = await asOwner<{ id: string }>(
+    `INSERT INTO trips.ai_action (trip_id, feature, requested_by_member_id, model_id, prompt_version, input_summary, output_text, facts_digest)
+     VALUES ($1, 'decision_summary', $2, 'scripted', 'summary-1', '3 kişi; tarih oylaması açık, öndeki 1 seçenek', 'Tarih oylamasında bir seçenek önde.', $3)
+     RETURNING id`,
+    [tripId, orgMemberId, 'ab'.repeat(16)],
+  );
+  ids.actionId = act?.id as string;
   for (const [k, v] of Object.entries(ids)) assert.match(v, /^[0-9a-f-]{36}$/, k);
 
   // Saldırganın kendi planı aynı durumda olmalı ki durum kapısı (409) değil kaynağın plana bağlılığı sınansın.
@@ -591,6 +601,9 @@ const PROBES: Record<string, { who: 'org' | 'member'; body?: Json; query?: strin
   'POST /v1/trips/{tripId}/transfers/{transferId}/cancel': { who: 'member', body: { version: STALE }, code: 'version-conflict' },
   // Yeniden işaretleme yalnız itiraz edilmiş transferde: kaynak bulundu, taraf doğru, durum kuralı 409 verir.
   'POST /v1/trips/{tripId}/transfers/{transferId}/mark-sent': { who: 'member', body: { version: STALE }, code: 'invalid-state' },
+  // AI çıktısını onaylama ve geri alma (BE-A G-02): organizatör bayat sürümle 409; kayıt taslak kalır.
+  'POST /v1/trips/{tripId}/ai-actions/{actionId}/approve': { who: 'org', body: { version: STALE }, code: 'version-conflict' },
+  'POST /v1/trips/{tripId}/ai-actions/{actionId}/undo': { who: 'org', body: { version: STALE }, code: 'version-conflict' },
 };
 
 test('AZ-01 olumlu kontrol: meşru taraf her plan kapsamlı uçta beklenen yanıtı alır; alt kaynaklar gerçek ve bu plana ait', async () => {
@@ -935,11 +948,11 @@ test('API-02 rol × alan yazma matrisi: her rol yalnız izinli alanı yazar; red
   // P'nin yazılabilir bütün satırları ve organizatörün hesabı: her istekten önce ve sonra karşılaştırılır.
   const state = async (): Promise<string> =>
     JSON.stringify([
-      await asOwner('SELECT title, description, status, version, booking_owner_member_id FROM trips.trip WHERE id = $1', [P]),
+      await asOwner('SELECT title, description, status, version, booking_owner_member_id, ai_enabled FROM trips.trip WHERE id = $1', [P]),
       await asOwner('SELECT id, role, display_name, user_id, version FROM trips.trip_member WHERE trip_id = $1 ORDER BY id', [P]),
       await asOwner('SELECT description, amount_kurus, payer_member_id, created_by_member_id, version FROM ledger.expense WHERE id = $1', [expenseId]),
       await asOwner('SELECT name, trip_id, version FROM trips.checklist_item WHERE id = $1', [itemId]),
-      await asOwner('SELECT display_name, email_normalized FROM identity.app_user WHERE id = (SELECT user_id FROM trips.trip_member WHERE id = $1)', [orgId]),
+      await asOwner('SELECT display_name, email_normalized, ai_enabled FROM identity.app_user WHERE id = (SELECT user_id FROM trips.trip_member WHERE id = $1)', [orgId]),
     ]);
   const version = async (table: string, id: string): Promise<number> => {
     // sast-ignore: ts-query-template — tablo adı aşağıdaki sabit listeden; kimlik parametreyle (yalnız test).
@@ -1008,6 +1021,11 @@ test('API-02 rol × alan yazma matrisi: her rol yalnız izinli alanı yazar; red
     [tripCell('mem', { title: 'Benim planım' }), 403, 'forbidden'],
     [tripCell('guest', { title: 'Benim planım' }), 403, 'forbidden'],
     [tripCell('mem', { bookingOwnerMemberId: memId }), 403, 'forbidden'],
+    // Plan için AI anahtarı (BE-A G-02): organizatör ve ortak organizatör; üye ve misafir değiştiremez.
+    [tripCell('co', { settings: { aiEnabled: false } }), 200, null],
+    [tripCell('mem', { settings: { aiEnabled: true } }), 403, 'forbidden'],
+    [tripCell('guest', { settings: { aiEnabled: true } }), 403, 'forbidden'],
+    [tripCell('org', { settings: { aiEnabled: true } }), 200, null],
     // Sunucunun yönettiği alanlar hiçbir rolde yazılamaz (şemada yok): en yetkili rolle bile 422.
     [tripCell('org', { status: 'cancelled' }), 422, 'validation-failed'],
     [tripCell('org', { createdByUserId: m2.id }), 422, 'validation-failed'],
@@ -1021,13 +1039,17 @@ test('API-02 rol × alan yazma matrisi: her rol yalnız izinli alanı yazar; red
       'validation-failed',
     ],
   ];
-  // Hesap güncelleme (`PATCH /v1/me`, BE-A G-01): yalnız `displayName` yazılır; sunucu alanı (e-posta) 422 ve hiçbir şey
+  // Hesap güncelleme (`PATCH /v1/me`, BE-A G-01, G-02): yalnız `displayName` ve `aiEnabled` yazılır; sunucu alanı (e-posta) 422 ve hiçbir şey
   // değişmez. Organizatörün hesabı `state`'te.
   assert.ok(routes.some((r) => r.key === 'PATCH /v1/me'), 'PATCH /v1/me uygulanmalı');
   cells.push(
     [{ label: 'org → hesap e-postası', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ displayName: 'Barış', email: 'baska@example.test' }) }, 422, 'validation-failed'],
     [{ label: 'org → hesap durumu', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ status: 'active' }) }, 422, 'validation-failed'],
     [{ label: 'org → hesap adı', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ displayName: 'Barış K.' }) }, 200, null],
+    // Kişisel AI anahtarı (BE-A G-02): kişinin kendisi; e-posta ile birlikte gelirse hiçbiri yazılmaz.
+    [{ label: 'org → hesap AI anahtarı ve e-posta', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ aiEnabled: false, email: 'baska@example.test' }) }, 422, 'validation-failed'],
+    [{ label: 'org → hesap AI anahtarı kapalı', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ aiEnabled: false }) }, 200, null],
+    [{ label: 'org → hesap AI anahtarı açık', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ aiEnabled: true }) }, 200, null],
   );
   const got: string[] = [];
   const want: string[] = [];

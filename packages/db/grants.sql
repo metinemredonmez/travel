@@ -237,12 +237,20 @@ GRANT USAGE ON SCHEMA trips TO app_worker;
 GRANT EXECUTE ON FUNCTION trips.close_due_polls(integer), trips.sync_decision_place(uuid) TO app_worker;
 GRANT SELECT ON trips.member_merge_request TO app_api;
 GRANT SELECT ON trips.trip TO app_api;
-GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, region_hint_id, date_window,
+GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, ai_enabled, region_hint_id, date_window,
               created_by_user_id, active_member_count)
   ON trips.trip TO app_api;
-GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, booking_owner_member_id, status,
+GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, ai_enabled, booking_owner_member_id, status,
               cancel_reason, current_decision_id, version)
   ON trips.trip TO app_api;
+-- AI işlem kaydı (BE-A G-02, 0053): okuma plan katılımcılarına; yazma istek sahibine (taslak); onay ve geri alma
+-- organizatörlere (satır politikası ve tetikleyici). İçerik sütunları güncellenemez; worker'ın yetkisi yok.
+GRANT SELECT ON trips.ai_action TO app_api;
+GRANT INSERT (trip_id, feature, requested_by_member_id, model_id, prompt_version, input_summary, output_text,
+              facts_digest, cost_micros)
+  ON trips.ai_action TO app_api;
+GRANT UPDATE (status, approved_by_member_id, approved_at, withdrawn_by_member_id, withdrawn_at, version)
+  ON trips.ai_action TO app_api;
 -- Plan silme (GRP-14, 0052): yalnız organizatör aktörken; tetikleyici rolü ve geri alınamazlığı ayrıca denetler.
 GRANT UPDATE (deleted_at, purge_after) ON trips.trip TO app_api;
 -- Üyelik okuması sütun düzeyinde (denetim D-04; API-02): misafirin e-posta adresi ve doğrulama zamanı okunmaz;

@@ -103,7 +103,10 @@ export class PlanNarrator {
 
   async narrate(principal: Principal, input: Schemas['NarrateInput'], stream: NarrationStream): Promise<void> {
     const on = (await this.flags.enabled('ai.enabled')) && (await this.flags.enabled('ai.narration.enabled'));
-    if (!on || (await this.breakerOpen())) throw new ProblemException(Problems.aiUnavailable('disabled', TEMPLATE_DETAIL));
+    // Kişisel AI anahtarı kapalıysa (BE-A G-02) anlatım yerine şablon (genel anahtar kapalıymış gibi).
+    if (!on || (await this.breakerOpen()) || (await this.budget.userOptedOut(principal))) {
+      throw new ProblemException(Problems.aiUnavailable('disabled', TEMPLATE_DETAIL));
+    }
     const plan = await this.plans.plan(principal, input.searchId, input.planId);
     const actor = actorKey(principal, input.searchId);
     const replayKey = stream.idempotencyKey ? `ainarr:idem:${actor}:${stream.idempotencyKey}` : null;

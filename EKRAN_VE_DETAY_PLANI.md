@@ -12,7 +12,7 @@
 
 **Kaynaklar:**
 - Ekranların bugünkü durumu: [UYGULAMA_DENETIM_RAPORU.md](UYGULAMA_DENETIM_RAPORU.md). Ek A orada yazılmamış 27 ekranı listeliyor; bu belge o listeyi ayrıntılandırıyor.
-- Uçlar: `docs/43-openapi.yaml` (kullanıcı, 101 işlem) ve `docs/43-openapi-admin.yaml` (yönetim, 92 işlem).
+- Uçlar: `docs/43-openapi.yaml` (kullanıcı, 104 işlem) ve `docs/43-openapi-admin.yaml` (yönetim, 92 işlem).
 - Dilimler: [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) (W-1…W-9, MOB-1…7, ADM-S…ADM-09).
 - Dünya örnekleri: [DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md](DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md).
 
@@ -120,7 +120,7 @@ flowchart LR
 | U-10 | Giriş `/giris` | E-posta koduyla ya da Apple/Google ile giriş | İki adım (e-posta, kod); davet kodu alanı (kapalı beta); OIDC düğmeleri | E-posta, 6 haneli kod, davet kodu | "Kod gönder", "Giriş yap", "Apple ile", "Google ile" | Yanlış kod mesajı (O-05); CAPTCHA gerektiğinde | `POST /v1/auth/otp/request`, `…/verify`, `POST /v1/auth/oidc/{provider}/start`, `…/callback` | Herkes | Kısmen (OIDC yok, girişten sonra çıkmaz sokak, Y-04) | Var | — |
 | U-11 | Giriş bağlantısı `/giris/baglanti` | E-postadaki tek kullanımlık bağlantıyla giriş | Bekleme ve sonuç | — | "Devam et" | Kullanılmış ya da süresi dolmuş: kodla girişe yönlendir | `POST /v1/auth/otp/link` | Herkes | Var (D3-01, 18.12.2026: açılınca istek yok, "Giriş yap" ile; görsel tasarım W-1'de) | Var | — |
 | U-12 | Bekleme listesi `/bekleme-listesi` | Kapalı betada davetsiz kullanıcı | Açıklama, e-posta | E-posta, rıza | "Listeye yaz" | Her durumda aynı onay mesajı (adresin listede olup olmadığı söylenmez; ACC-03 AC3); saatte 5 deneme sınırı | `POST /v1/waitlist` | Herkes | Yok (Y-05) | Var (G-01, 18.12.2026) | — |
-| U-26 | Hesap `/hesap` | Profil, çıkış noktaları, izinler, IBAN, cihazlar | Sekmeler: Profil, Çıkış noktaları, Tercihler ve AI (A-09), İzinler, Ödeme bilgisi (IBAN), Cihazlar, Veri ve silme | Ad, kayıtlı çıkış (ilçe), analitik ve pazarlama izni, IBAN | "Kaydet", "Sil", "Verimi indir", "Hesabı sil", "Çıkış" | IBAN bayrak kapalıysa sekme gizli değil, açıklama | `GET/PATCH/DELETE /v1/me`, `…/saved-origins`, `PUT /v1/me/consents`, `…/payout-info`, `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `POST /v1/me/restore`, `POST /v1/auth/logout` | Hesap sahibi | Yok | Var (`PATCH /v1/me`, G-01, 18.12.2026) | Mindtrip düzeltilebilir profil, TripIt AI kapatma |
+| U-26 | Hesap `/hesap` | Profil, çıkış noktaları, izinler, IBAN, cihazlar | Sekmeler: Profil, Çıkış noktaları, Tercihler ve AI (A-09), İzinler, Ödeme bilgisi (IBAN), Cihazlar, Veri ve silme | Ad, kayıtlı çıkış (ilçe), analitik ve pazarlama izni, IBAN | "Kaydet", "Sil", "Verimi indir", "Hesabı sil", "Çıkış" | IBAN bayrak kapalıysa sekme gizli değil, açıklama | `GET/PATCH/DELETE /v1/me`, `…/saved-origins`, `PUT /v1/me/consents`, `…/payout-info`, `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `POST /v1/me/restore`, `POST /v1/auth/logout` | Hesap sahibi | Yok | Var (`PATCH /v1/me`, G-01; kişisel AI anahtarı `aiEnabled`, G-02; 18.12.2026) | Mindtrip düzeltilebilir profil, TripIt AI kapatma |
 | U-27 | Dışa aktarma indirme `/veri/[token]` | 15 dk'lık tek kullanımlık bağlantı | İndirme ve süre | — | "İndir" | Süresi dolmuş | `GET /v1/data-exports/{exportToken}` | Bağlantıyı alan | Yok | Var | — |
 
 #### 2.3 Grup planı
@@ -140,7 +140,7 @@ flowchart LR
 | U-23 | Masraf | Harcama | Liste, ekleme formu (eşit, paylı, tutar), olası mükerrer uyarısı, değişiklik geçmişi, CSV | Tutar, açıklama, ödeyen, bölüşüm | "Ekle", "Düzenle", "Sil", "CSV" | Boş: "İlk masrafı ekle" | `GET/POST/PATCH/DELETE …/expenses`, `POST …/ledger-exports`, `GET /v1/ledger-exports/{exportToken}` | Herkes ekler; başkasınınkini ve CSV'yi organizatörler | Yok | Var (tek ödeyen; A-11) | Splitwise, Tricount |
 | U-24 | Hesaplaşma | Kim kime | Net durum, en çok N−1 transfer, "Gönderdim, Aldım, Almadım", maskeli IBAN | — | "Gönderdim", "Onayla", "İtiraz", "Geri al", "IBAN'ı göster" | Borç yoksa "Hesap kapalı" | `GET …/settlement`, `POST …/transfers`, `…/mark-sent`, `…/confirm`, `…/dispute`, `…/cancel`, `GET …/members/{memberId}/payout-info` | Üye | Yok | Var (IBAN bayrağı kapalı) | Tricount uygulamasız hesaplaşma |
 | U-25 | Bildirimler `/bildirimler` | Uygulama içi bildirim | Liste, okundu işareti, bildirim ayarına bağlantı | — | "Tümünü okundu say" | Boş: "Henüz bildirim yok" | `GET /v1/notifications`, `POST /v1/notifications/read` | Hesap ve misafir | Yok | Var | — |
-| U-30 | AI işlem kaydı (yeni) | AI'nın yaptığı ve önerdiği her şey | Satır: ne, kim istedi, kim onayladı, geri al | — | "Geri al", "AI'yı bu plan için kapat" | Boş: "Bu planda AI kullanılmadı" | Yeni uç | Plan üyeleri | Yok | Yeni | Rakiplerde yok (en yakın TripIt) |
+| U-30 | AI işlem kaydı (yeni) | AI'nın yaptığı ve önerdiği her şey | Satır: ne, kim istedi, kim onayladı, geri al | — | "Geri al", "AI'yı bu plan için kapat" | Boş: "Bu planda AI kullanılmadı" | `GET /v1/trips/{tripId}/ai-actions`, `POST …/ai-actions/{actionId}/approve`, `POST …/ai-actions/{actionId}/undo`; kapatma `PATCH /v1/trips/{tripId}` (`settings.aiEnabled`) | Plan üyeleri (geri al ve kapat yalnız organizatörler) | Yok | Uç var (G-02, 18.12.2026); ekran yok | Rakiplerde yok (en yakın TripIt) |
 
 #### 2.4 Tanıtım ve yasal
 
@@ -266,6 +266,7 @@ Menü, `yonetim-paneli` kuralına göre sabit ve her sayfada aynı. Hiçbir sayf
 | Denetim Ek A (27 ekran) | UYGULAMA_DENETIM_RAPORU | Bu belge ayrıntılandırıyor | Tekrar değil, genişletme |
 | 12 kişilik İğneada yolculuğu | docs/31 | U-13…U-24 akışı onunla uyumlu | — |
 | `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` | Kodda (BE-A G-01, 18.12.2026) | U-15, U-26, U-12 bunlara dayanıyor | Ekranlar W-* dilimlerinde; panel bekleme listesi A-12 (ADM-09) |
+| AI işlem kaydı ve kapatma anahtarları | Kodda (BE-A G-02, 18.12.2026) | U-30, U-26 (Tercihler ve AI), U-14 (plan ayarları) bunlara dayanıyor | Ekran W-4 (G-67); maliyetli görünüm yönetimde A-15 (ADM dilimi, uç yok) |
 
 ### Varsayım, Öneri, Açık soru
 - Yukarıda.

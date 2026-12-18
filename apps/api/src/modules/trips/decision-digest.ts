@@ -19,6 +19,8 @@ export interface DecisionDigestPoll<T> {
 }
 
 export interface DecisionDigest {
+  /** Plan için AI anahtarı (BE-A G-02): kapalıysa özet şablondur ve kayıt yazılmaz. */
+  aiEnabled: boolean;
   /** Plandaki etkin üye sayısı (ayrılan ve çıkarılan hariç). */
   members: number;
   date: DecisionDigestPoll<{ label: string; yes: number; maybe: number; no: number }> | null;
@@ -47,6 +49,7 @@ export class TripDecisionDigests {
       const date = await currentPollStanding(trx, tripId, 'date', now);
       const plan = await currentPollStanding(trx, tripId, 'plan', now);
       return {
+        aiEnabled: trip.ai_enabled,
         members,
         date: date && {
           status: date.status,

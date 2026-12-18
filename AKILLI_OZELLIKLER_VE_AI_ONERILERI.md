@@ -187,6 +187,13 @@ Bugün backend'de olanlar:
 
 Kullanıcı tarafında: "AI tarafından hazırlandı, Ayla onayladı" satırı. Admin tarafında: AI yönetimi ekranı ([EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) A-15). Bu madde AB Yapay Zekâ Yasası md. 50 şeffaflık yükümlülüğüyle (PAZAR P7) aynı yönde.
 
+**Backend'de uygulandı (BE-A G-02, 18.12.2026; ayrıntı [docs/42-ai-architecture.md](docs/42-ai-architecture.md) AI-04 altında G-02 notu):**
+- Kayıt, onay ve geri alma uçları: `GET /v1/trips/{tripId}/ai-actions`, `POST …/{actionId}/approve`, `POST …/{actionId}/undo`.
+- Plan anahtarı `settings.aiEnabled` ve kişisel anahtar `PATCH /v1/me` `aiEnabled`.
+- Kapsam bugün grup kararı özeti. Ayrıştırma ve anlatım kişiye özel olduğu ve saklanmadığı için kayda girmez.
+- Maliyet kayıtta tutulur, kullanıcıya dönmez; yönetim ekranı (A-15) ADM diliminde.
+- Ekran (U-30, G-67) web diliminde.
+
 ### Varsayım
 - Dördüncü biçim (tam otomasyon) yalnız para ve dış gönderim içermeyen işlerde önerildi. Para ve gönderim her zaman bir kişinin onayını ister.
 

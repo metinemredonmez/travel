@@ -15,8 +15,9 @@ import { AccountNames, IdentityPublicModule, SAVED_ORIGIN_GEO, type SavedOriginG
 import { LedgerPublicModule } from './modules/ledger/index.js';
 import { OutboundPublicModule } from './modules/outbound/index.js';
 import { RADAR_SAVED_ORIGINS, RadarPublicModule, type RadarSavedOrigins } from './modules/radar/index.js';
-import { TripDecisionDigests, TripsPublicModule } from './modules/trips/index.js';
+import { TripAiActions, TripDecisionDigests, TripsPublicModule } from './modules/trips/index.js';
 import { WeatherPublicModule } from './modules/weather/index.js';
+import { AuditRecorder } from './platform/audit.js';
 import type { Db } from './platform/database.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { DATABASE } from './platform/tokens.js';
@@ -25,8 +26,9 @@ import { DATABASE } from './platform/tokens.js';
  * Port bağlamaları: bağımlılık yönü izin vermeyen iki modül arasındaki tek bağlantı burada kurulur.
  * identity'nin kayıtlı çıkış noktası portu geo'nun çözümleyicisine, radar'ın kayıtlı çıkış noktası portu identity'nin
  * sahiplik kapsamlı okumasına bağlanır; assistant'ın kayıtlı çıkış noktası listesi de identity'nin sahiplik kapsamlı
- * listesine (yalnız kimlik ve etiket); AI defter kimliği identity'nin hesap okumasına (AI-03); karar özetinin oylama
- * toplamları trips'in plan okuma yetkili okumasına (AI-04; yalnız veritabanına bağlı, trips modülünü yüklemez). Fabrika dönüş tipi uyumu derleme anında denetler (modüller birbirini içe
+ * listesine (yalnız kimlik ve etiket); AI defter kimliği ve kişisel AI anahtarı identity'nin hesap okumasına (AI-03,
+ * BE-A G-02); karar özetinin oylama toplamları ve AI işlem kaydı trips'in plan okuma yetkili okumasına (AI-04, G-02;
+ * yalnız veritabanına ve denetim kaydına bağlı, trips modülünü yüklemez). Fabrika dönüş tipi uyumu derleme anında denetler (modüller birbirini içe
  * aktarmaz).
  */
 @Global()
@@ -48,16 +50,24 @@ import { DATABASE } from './platform/tokens.js';
     },
     {
       provide: ASSISTANT_ACTOR_REFS,
-      useFactory: (accounts: AccountNames): AssistantActorRefs => ({ forUser: (id) => accounts.aiActorRef(id) }),
+      useFactory: (accounts: AccountNames): AssistantActorRefs => ({
+        forUser: (id) => accounts.aiActorRef(id),
+        aiEnabled: (id) => accounts.aiEnabled(id),
+      }),
       inject: [AccountNames],
     },
     {
       provide: ASSISTANT_TRIP_DECISIONS,
-      useFactory: (db: Db): AssistantTripDecisions => {
+      useFactory: (db: Db, audit: AuditRecorder): AssistantTripDecisions => {
         const digests = new TripDecisionDigests(db);
-        return { digest: (p, id) => digests.digest(p, id) };
+        const actions = new TripAiActions(db, audit);
+        return {
+          digest: (p, id) => digests.digest(p, id),
+          recorded: (p, id, feature, factsDigest) => actions.recorded(p, id, feature, factsDigest),
+          record: (p, id, action) => actions.record(p, id, action),
+        };
       },
-      inject: [DATABASE],
+      inject: [DATABASE, AuditRecorder],
     },
   ],
   exports: [SAVED_ORIGIN_GEO, RADAR_SAVED_ORIGINS, ASSISTANT_SAVED_ORIGINS, ASSISTANT_ACTOR_REFS, ASSISTANT_TRIP_DECISIONS],

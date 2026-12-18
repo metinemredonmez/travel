@@ -8,9 +8,11 @@ export const RSV: Reservation = { rsv: '01938a30-0000-7000-8000-00000000r5v1', m
 export function fakeBudget(
   result: 'reserved' | 'denied' | 'price_missing' | 'unavailable',
   log: { reserves: string[]; settles: { status: string; usage?: AiUsage; code?: string }[] },
+  opts: { optedOut?: boolean; costMicros?: number } = {},
 ): AiBudget {
   return {
     modelId: 'scripted',
+    userOptedOut: (p: Principal): Promise<boolean> => Promise.resolve(p.kind === 'user' && (opts.optedOut ?? false)),
     reserve: (_p: Principal, purpose: string): Promise<ReserveResult> => {
       log.reserves.push(purpose);
       if (result === 'denied') return Promise.resolve({ kind: 'denied', by: 'actor_cost' });
@@ -20,7 +22,7 @@ export function fakeBudget(
     },
     settle: (_r: Reservation, status: string, usage?: AiUsage, code?: string) => {
       log.settles.push({ status, ...(usage ? { usage } : {}), ...(code ? { code } : {}) });
-      return Promise.resolve();
+      return Promise.resolve(opts.costMicros ?? 0);
     },
   } as unknown as AiBudget;
 }

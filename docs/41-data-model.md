@@ -1960,6 +1960,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `description` | `text` | ✓ | — | `≤ 1000`; düz metin | — |
 | `status` | `text` | ✗ | `'draft'` | `CHECK IN ('draft','planning','decided','completed','archived','cancelled')` | §6.3 |
 | `members_can_add_options` | `boolean` | ✗ | `false` | — | PRD `settings.membersCanAddOptions` |
+| `ai_enabled` | `boolean` | ✗ | `true` | — | Plan için AI anahtarı, `settings.aiEnabled` (BE-A G-02, 0053) |
 | `region_hint_id` | `uuid` | ✓ | — | FK `catalog.region` (izinli) | Paylaşım kartında bölge adı |
 | `date_window` | `daterange` | ✓ | — | — | Organizatörün ön tarih aralığı |
 | `current_decision_id` | `uuid` | ✓ | — | Bileşik FK `(id, current_decision_id)` → `trip_decision(trip_id, id)` `DEFERRABLE INITIALLY DEFERRED` | Döngüsel ilişki; ertelenmiş |
@@ -1979,6 +1980,38 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
   - `app_api`'ye yalnız `UPDATE (deleted_at, purge_after)` verildi. `trips.trip_delete_guard()` tetikleyicisi (yalnız `app_api` rolünde): silme yalnız planın etkin organizatörü aktörken ve `purge_after` doluyken (`trip_delete_actor_ck`); silinen plan geri getirilemez, `purge_after` boşaltılamaz (`trip_deleted_final_ck`). Sahip ve SECURITY DEFINER bakım fonksiyonları (hesap silme, temizlik) bu bariyerin dışında.
   - Olay `trip.deleted` (`tripId`, `deletedByMemberId`) → `notify-fanout`: `trips.notice_deleted_audience(trip)` (yalnız `app_worker`) silinmiş planın kayıtlı üyelerini verir; silen ve misafirler hariç her birine `trip_deleted` bildirimi. Bildirimin `trip_id` alanı boştur, böylece temizlikten sonra da kalır (90 gün). Yalnız uygulama içi; e-posta ve push yok.
   - **Varsayım:** temizlik bildirim dağıtımından önce çalışırsa (silme 03:50'den hemen önce yapılırsa) üyeler bildirim almaz; plan yine silinir.
+
+- **AI işlem kaydı uygulandı (BE-A G-02, 18.12.2026): migration `0053_ai_actions.sql`.** Ayrıntı ve uçlar: [42-ai-architecture.md](42-ai-architecture.md) (AI-04 altında G-02 uygulama notu).
+  - `trips.trip.ai_enabled` (plan anahtarı) ve `identity.app_user.ai_enabled` (kişisel anahtar): `boolean NOT NULL DEFAULT true`.
+  - `trips.ai_action` sütunları:
+    - `id`, `trip_id` (FK, plan silinince silinir), `feature` (`decision_summary`);
+    - `requested_by_member_id` (bileşik FK, ertelenmiş);
+    - `model_id` (1–100) ve `prompt_version` (1–60);
+    - `input_summary` (1–300, satır sonu yok; yalnız sayı) ve `output_text` (1–2000, NFC);
+    - `facts_digest` (32 hex) ve `cost_micros` (≥ 0);
+    - `status` (`draft`, `published`, `superseded`, `withdrawn`);
+    - `approved_by_member_id`, `approved_at`, `withdrawn_by_member_id`, `withdrawn_at`;
+    - `created_at`, `updated_at`, `version`.
+  - Kısıtlar:
+    - onaylayan ve zamanı birlikte; taslakta yok; yayımlanmış ve yerini bırakmışta var;
+    - geri alınmış ⇔ geri alan ve zamanı dolu.
+  - İndeksler:
+    - `(trip_id, created_at DESC, id DESC)`;
+    - tekil `(trip_id, feature, facts_digest) WHERE status IN ('draft','published')`;
+    - tekil `(trip_id, feature) WHERE status = 'published'`.
+  - Tetikleyici `trips.ai_action_guard()`:
+    - içerik sütunları değişmez;
+    - geçişler yalnız taslak → yayımlanmış | geri alınmış ve yayımlanmış → yerini bırakmış | geri alınmış;
+    - sürüm birer artar ve onay kesindir;
+    - `approved_at` ve `withdrawn_at` veritabanı saatidir;
+    - `app_api`'de onaylayan ve geri alan aktörün kendi üyeliğidir.
+  - Satır politikası:
+    - okuma: plan katılımcıları;
+    - ekleme: isteyen kendi üyeliğiyle, yalnız taslak;
+    - güncelleme: organizatör ve ortak organizatör.
+  - Yetkiler:
+    - `app_api`: SELECT; INSERT yalnız içerik sütunları; UPDATE yalnız durum, onay, geri alma ve sürüm sütunları;
+    - `app_worker`: yok.
 
 - `CHECK (status NOT IN ('decided','completed','archived') OR current_decision_id IS NOT NULL)`.
 - İndeks: `(status, updated_at)`; `(purge_after) WHERE purge_after IS NOT NULL`; `(status) WHERE status = 'decided'` (tamamlanma işi; bitiş tarihi karar satırında).

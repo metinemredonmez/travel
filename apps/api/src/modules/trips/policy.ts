@@ -94,6 +94,10 @@ export const OPERATION_ACTIONS: Record<string, readonly (TripAction | 'self')[]>
   listPolls: ['trip.view'],
   // Karar özeti (AI-04): oylamaları görebilen herkes.
   summarizeTripDecisions: ['trip.view'],
+  // AI işlem kaydı (BE-A G-02): kaydı her katılımcı görür; gruba yayımlama ve geri alma plan düzenleme yetkisiyle.
+  listTripAiActions: ['trip.view'],
+  approveTripAiAction: ['trip.edit'],
+  undoTripAiAction: ['trip.edit'],
   createPoll: ['poll.close_decision'],
   updatePoll: ['poll.close_decision'],
   addPollOption: ['poll.option.add'],

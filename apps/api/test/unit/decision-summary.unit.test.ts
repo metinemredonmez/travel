@@ -20,6 +20,7 @@ import { ProblemException } from '../../src/platform/problem.js';
 import { fakeBudget } from '../support/fake-budget.js';
 
 const DIGEST: AssistantDecisionDigest = {
+  aiEnabled: true,
   members: 8,
   date: { status: 'open', leaders: [{ label: '15–16 Mayıs', yes: 6, maybe: 1, no: 0 }] },
   plan: { status: 'closed', leaders: [{ label: 'Göl Evi 7 (kurgusal)', points: 21, firstChoices: 4 }] },
@@ -47,6 +48,7 @@ test('olgular yalnız sayı ve kısa kimlik; etiket ve ad LLM\'e gitmez; şablon
   assert.ok(templateNumbersOk(b));
   // Eşitlik, oy yok ve oylama yok.
   const tie = buildDecisionSummary({
+    aiEnabled: true,
     members: 5,
     date: { status: 'open', leaders: [{ label: '1–2 Mayıs', yes: 3, maybe: 0, no: 1 }, { label: '8–9 Mayıs', yes: 3, maybe: 0, no: 1 }] },
     plan: { status: 'open', leaders: [] },
@@ -54,7 +56,7 @@ test('olgular yalnız sayı ve kısa kimlik; etiket ve ad LLM\'e gitmez; şablon
   assert.equal(tie.template, 'Tarih oylamasında 1–2 Mayıs ve 8–9 Mayıs eşit durumda: her birine 3 kişi uygun diyor. Plan oylamasında henüz oy yok.');
   assert.equal(tie.facts?.plan, null);
   assert.ok(templateNumbersOk(tie));
-  const none = buildDecisionSummary({ members: 3, date: null, plan: null });
+  const none = buildDecisionSummary({ aiEnabled: true, members: 3, date: null, plan: null });
   assert.equal(none.facts, null);
   assert.equal(none.template, 'Bu planda henüz oylama yok.');
 });
@@ -132,7 +134,22 @@ function flags(on: string[]): FeatureFlags {
 
 type Reply = unknown;
 
-function harness(o: { reply?: Reply; on?: string[]; configured?: boolean; budget?: 'reserved' | 'denied' | 'price_missing' | 'unavailable'; digest?: AssistantDecisionDigest; kv?: FakeKv } = {}) {
+type Saved = { id: string; text: string; trip: string; digest: string; model: string; promptVersion: string; inputSummary: string; costMicros: number; requester: string; withdrawn?: boolean };
+
+function harness(
+  o: {
+    reply?: Reply;
+    on?: string[];
+    configured?: boolean;
+    budget?: 'reserved' | 'denied' | 'price_missing' | 'unavailable';
+    digest?: AssistantDecisionDigest;
+    kv?: FakeKv;
+    optedOut?: boolean;
+    /** Plan için AI kayıt anında kapanmış gibi (yarış). */
+    recordRefused?: boolean;
+    saved?: Saved[];
+  } = {},
+) {
   const calls: { facts: unknown; reservation: BudgetReservation }[] = [];
   const ledger = { reserves: [] as string[], settles: [] as { status: string; usage?: AiUsage; code?: string }[] };
   const ai = {
@@ -144,10 +161,31 @@ function harness(o: { reply?: Reply; on?: string[]; configured?: boolean; budget
     },
   } as unknown as AiServiceClient;
   const reads: string[] = [];
+  const saved: Saved[] = o.saved ?? [];
   const decisions: AssistantTripDecisions = {
     digest: (_p, tripId) => {
       reads.push(tripId);
       return Promise.resolve(o.digest ?? DIGEST);
+    },
+    recorded: (_p, tripId, _f, digest) => {
+      const hit = saved.find((x) => x.trip === tripId && x.digest === digest);
+      return Promise.resolve(hit ? { id: hit.id, text: hit.text, withdrawn: hit.withdrawn === true } : null);
+    },
+    record: (p, tripId, a) => {
+      if (o.recordRefused) return Promise.resolve(null);
+      const row: Saved = {
+        id: `01938a50-0000-7000-8000-${String(saved.length + 1).padStart(12, '0')}`,
+        text: a.text,
+        trip: tripId,
+        digest: a.factsDigest,
+        model: a.model,
+        promptVersion: a.promptVersion,
+        inputSummary: a.inputSummary,
+        costMicros: a.costMicros,
+        requester: p.kind,
+      };
+      saved.push(row);
+      return Promise.resolve({ id: row.id, text: row.text });
     },
   };
   const kv = o.kv ?? new FakeKv();
@@ -156,9 +194,9 @@ function harness(o: { reply?: Reply; on?: string[]; configured?: boolean; budget
     decisions,
     ai,
     kv as unknown as KvCache,
-    fakeBudget(o.budget ?? 'reserved', ledger),
+    fakeBudget(o.budget ?? 'reserved', ledger, { optedOut: o.optedOut ?? false, costMicros: 321 }),
   );
-  return { s, calls, ledger, reads, kv };
+  return { s, calls, ledger, reads, kv, saved };
 }
 
 const TRIP = '01938a40-4444-7aaa-8bbb-000000000001';
@@ -170,6 +208,7 @@ test('AI açık: doğrulanmış metin, bütçe ok ile kapanır, aynı oy durumu 
     source: 'ai',
     text: 'Tarih oylamasında 15–16 Mayıs önde: 8 kişiden 6 kişi uygun diyor. Kapanan plan oylamasında Göl Evi 7 (kurgusal) 21 puanla öne çıktı.',
     reason: null,
+    actionId: h.saved[0]?.id,
   });
   assert.deepEqual(h.ledger.reserves, ['summary']);
   assert.deepEqual(h.ledger.settles.map((x) => x.status), ['ok']);
@@ -188,6 +227,8 @@ test('şablon yolları: bayrak kapalı, oy yok, servis yok, fiyat yok, bütçe d
   for (const [opts, reason, reserves] of [
     [{ on: ['ai.enabled'] }, 'disabled', []],
     [{ on: [] }, 'disabled', []],
+    [{ digest: { ...DIGEST, aiEnabled: false } }, 'disabled', []],
+    [{ optedOut: true }, 'disabled', []],
     [{ digest: { members: 3, date: { status: 'open', leaders: [] }, plan: null } }, 'no_votes', []],
     [{ configured: false }, 'unavailable', []],
     [{ budget: 'price_missing' }, 'unavailable', ['summary']],
@@ -198,6 +239,8 @@ test('şablon yolları: bayrak kapalı, oy yok, servis yok, fiyat yok, bütçe d
     const out = await h.s.summarize(USER, TRIP);
     assert.equal(out.source, 'template', reason);
     assert.equal(out.reason, reason);
+    assert.equal(out.actionId, null, reason);
+    assert.equal(h.saved.length, 0, 'şablon kayda yazılmaz');
     assert.equal(h.calls.length, 0, reason);
     assert.deepEqual(h.ledger.reserves, reserves, reason);
     assert.equal(h.reads.length, 1, 'yetki her durumda trips okumasında');
@@ -231,4 +274,52 @@ test('aynı aktör ve plan için aynı anda tek çağrı: ikincisi 429', async (
   await assert.rejects(h.s.summarize(USER, TRIP), (e: unknown) => e instanceof ProblemException && e.init.status === 429);
   assert.equal(h.calls.length, 0);
   assert.deepEqual(h.ledger.reserves, []);
+});
+
+test('AI işlem kaydı (BE-A G-02): AI metni kayda yazılır (model, istem sürümü, maskeli girdi, maliyet); aynı oy durumu kayıttan döner (LLM yok); etiket değişince yeni kayıt; plan kayıt anında AI\'yı kapattıysa şablon', async () => {
+  const h = harness();
+  const first = await h.s.summarize(USER, TRIP);
+  assert.equal(h.saved.length, 1);
+  const row = h.saved[0]!;
+  assert.equal(first.actionId, row.id);
+  assert.deepEqual(
+    { model: row.model, promptVersion: row.promptVersion, costMicros: row.costMicros, inputSummary: row.inputSummary },
+    { model: 'scripted', promptVersion: META.promptVersion, costMicros: 321, inputSummary: '8 kişi; tarih oylaması açık, öndeki 1 seçenek; plan oylaması kapalı, öndeki 1 seçenek' },
+  );
+  // Maskeli girdi: tarih ve tesis adı yok.
+  assert.ok(!row.inputSummary.includes('Mayıs') && !row.inputSummary.includes('Göl'));
+  // Aynı durum: kayıttaki metin, LLM ve rezervasyon yok.
+  const again = await h.s.summarize(USER, TRIP);
+  assert.deepEqual([again.actionId, again.text, h.calls.length, h.ledger.reserves.length, h.saved.length], [row.id, row.text, 1, 1, 1]);
+  // Aynı sayılar, farklı tesis adı: aynı önbellek (LLM yok) ama yeni kayıt ve yeni metin.
+  const renamed: AssistantDecisionDigest = { ...DIGEST, plan: { status: 'closed', leaders: [{ label: 'Orman Evi 2 (kurgusal)', points: 21, firstChoices: 4 }] } };
+  const h2 = harness({ digest: renamed, kv: h.kv, saved: h.saved });
+  const other = await h2.s.summarize(USER, TRIP);
+  assert.equal(h2.calls.length, 0, 'olgular aynı: önbellekten');
+  assert.equal(h.saved.length, 2);
+  assert.notEqual(other.actionId, row.id);
+  assert.match(other.text, /Orman Evi 2/);
+  assert.equal(h.saved[1]!.costMicros, 0, 'önbellekten gelen metnin maliyeti yok');
+  // Organizatör geri aldı: aynı oy durumunda şablon; LLM ve önbellek kullanılmaz.
+  h.saved[0]!.withdrawn = true;
+  const h4 = harness({ kv: h.kv, saved: h.saved });
+  const undone = await h4.s.summarize(USER, TRIP);
+  assert.deepEqual([undone.source, undone.reason, undone.actionId, h4.calls.length, h4.ledger.reserves.length], ['template', 'disabled', null, 0, 0]);
+  // Yarış: plan için AI kayıt anında kapandı: metin gösterilmez.
+  const h3 = harness({ recordRefused: true });
+  const refused = await h3.s.summarize(USER, TRIP);
+  assert.deepEqual([refused.source, refused.reason, refused.actionId], ['template', 'disabled', null]);
+});
+
+test('G-02 öncesi önbellek kaydı (model ve istem sürümü yok) kullanılmaz: LLM yeniden çağrılır', async () => {
+  const kv = new FakeKv();
+  const b = buildDecisionSummary(DIGEST);
+  const { createHash } = await import('node:crypto');
+  const { canonicalJson } = await import('../../src/platform/idempotency.js');
+  const key = `aisum:c:${createHash('sha256').update(canonicalJson(b.facts)).digest('hex').slice(0, 32)}`;
+  kv.data.set(key, JSON.stringify({ sentences: GOOD }));
+  const h = harness({ kv });
+  const out = await h.s.summarize(USER, TRIP);
+  assert.equal(out.source, 'ai');
+  assert.equal(h.calls.length, 1);
 });

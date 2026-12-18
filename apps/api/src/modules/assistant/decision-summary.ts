@@ -31,6 +31,18 @@ export interface DecisionSummaryBuild {
 
 const join = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
 
+/**
+ * AI işlem kaydının maskeli girdi özeti (BE-A G-02): yalnız kişi sayısı, oylamaların durumu ve öndeki seçenek sayısı.
+ * Tarih, tesis adı, üye adı ve oy yoktur (LOG-02).
+ */
+export function summaryInput(b: DecisionSummaryBuild): string {
+  const f = b.facts;
+  if (f === null) return 'Oylama yok';
+  const part = (name: string, p: { status: 'open' | 'closed'; leaders: unknown[] } | null) =>
+    p === null ? null : `${name} oylaması ${p.status === 'open' ? 'açık' : 'kapalı'}, öndeki ${p.leaders.length} seçenek`;
+  return [`${f.members} kişi`, part('tarih', f.date), part('plan', f.plan)].filter((x) => x !== null).join('; ');
+}
+
 export function buildDecisionSummary(d: AssistantDecisionDigest): DecisionSummaryBuild {
   const numbers = new Map<string, number>([['members', d.members]]);
   const labels = new Map<string, string>();

@@ -467,6 +467,26 @@ const APP_API_PRIVILEGES = [
   'trips.trip(active_member_count):INSERT',
   'trips.trip(anonymous_votes):INSERT',
   'trips.trip(anonymous_votes):UPDATE',
+  // Plan için AI anahtarı (BE-A G-02, 0053).
+  'trips.trip(ai_enabled):INSERT',
+  'trips.trip(ai_enabled):UPDATE',
+  // AI işlem kaydı (0053): içerik sütunları yalnız eklenir; durum, onaylayan ve geri alan güncellenir.
+  'trips.ai_action:SELECT',
+  'trips.ai_action(trip_id):INSERT',
+  'trips.ai_action(feature):INSERT',
+  'trips.ai_action(requested_by_member_id):INSERT',
+  'trips.ai_action(model_id):INSERT',
+  'trips.ai_action(prompt_version):INSERT',
+  'trips.ai_action(input_summary):INSERT',
+  'trips.ai_action(output_text):INSERT',
+  'trips.ai_action(facts_digest):INSERT',
+  'trips.ai_action(cost_micros):INSERT',
+  'trips.ai_action(status):UPDATE',
+  'trips.ai_action(approved_by_member_id):UPDATE',
+  'trips.ai_action(approved_at):UPDATE',
+  'trips.ai_action(withdrawn_by_member_id):UPDATE',
+  'trips.ai_action(withdrawn_at):UPDATE',
+  'trips.ai_action(version):UPDATE',
   'trips.trip(booking_owner_member_id):UPDATE',
   'trips.trip(cancel_reason):UPDATE',
   'trips.trip(current_decision_id):UPDATE',
@@ -6499,4 +6519,102 @@ test('BE-A G-01 (0052; BUS-01, AZ-01, AZ-04, ACC-03): planı api yalnız organiz
   assert.deepEqual(left, { notes: 0, table: null });
   await migrator.up();
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${other.trip}')`);
+});
+
+test('BE-A G-02 (0053; AZ-01, AZ-04, BUS-02, LOG-01): AI işlem kaydını plan katılımcısı okur, isteyen kendi adına taslak yazar; onay ve geri almayı yalnız organizatörler kendi üyelikleriyle yapar; içerik değişmez, durum yalnız ileri gider; geri alınabilir', async () => {
+  const org = await newUser('g02-org');
+  const member = await newUser('g02-uye');
+  const outsider = await newUser('g02-yabanci');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const [m] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${trip}', '${member}', 'Üye', 'member', 'going') RETURNING id`,
+  );
+  const memberId = m?.id ?? '';
+  const [defaults] = await query<{ trip_ai: boolean; user_ai: boolean }>(
+    migratorUrl,
+    `SELECT (SELECT ai_enabled FROM trips.trip WHERE id = '${trip}') AS trip_ai, (SELECT ai_enabled FROM identity.app_user WHERE id = '${member}') AS user_ai`,
+  );
+  assert.deepEqual(defaults, { trip_ai: true, user_ai: true }, 'anahtarlar varsayılan açık');
+  const digest = (n: number) => n.toString(16).padStart(32, '0');
+  const draft = (requester: string, d: string, columns = '', values = '') =>
+    `INSERT INTO trips.ai_action (trip_id, feature, requested_by_member_id, model_id, prompt_version, input_summary, output_text, facts_digest, cost_micros${columns})
+     VALUES ('${trip}', 'decision_summary', '${requester}', 'scripted', 'summary-1', '3 kişi; tarih oylaması açık, öndeki 1 seçenek', 'Tarih oylamasında bir seçenek önde.', '${d}', 120${values}) RETURNING id`;
+  const id = (r: pg.QueryResult) => (r.rows[0] as { id: string }).id;
+
+  // Yazma: isteyen yalnız kendi üyeliğiyle, yalnız taslak; plan dışı kişi yazamaz ve okuyamaz.
+  const a1 = id(await asApiUser(member, (c) => c.query(draft(memberId, digest(1)))));
+  await assert.rejects(asApiUser(member, (c) => c.query(draft(orgMember, digest(2)))), /row-level security/);
+  await assert.rejects(asApiUser(member, (c) => c.query(draft(memberId, digest(3), ', status', ", 'published'"))), /permission denied/);
+  await assert.rejects(asApiUser(outsider, (c) => c.query(draft(memberId, digest(4)))), /row-level security/);
+  const count = (userId: string) =>
+    asApiUser(userId, async (c) => Number((await c.query<{ n: string }>(`SELECT count(*) AS n FROM trips.ai_action WHERE trip_id = '${trip}'`)).rows[0]?.n));
+  assert.deepEqual([await count(member), await count(org), await count(outsider)], [1, 1, 0]);
+  await assert.rejects(asApiUser(member, (c) => c.query(draft(memberId, digest(1)))), /ai_action_active_uq/);
+
+  // Onay: üye satırı göremez (0 satır); organizatör başkası adına onaylayamaz; kendi adına onaylar, zaman veritabanından.
+  const approve = (approver: string, action: string, step = 1) =>
+    `UPDATE trips.ai_action SET status = 'published', approved_by_member_id = '${approver}', approved_at = now() - interval '1 day', version = version + ${step} WHERE id = '${action}'`;
+  assert.equal((await asApiUser(member, (c) => c.query(approve(memberId, a1)))).rowCount, 0);
+  await assert.rejects(asApiUser(org, (c) => c.query(approve(memberId, a1))), /approver is the actor/);
+  await assert.rejects(asApiUser(org, (c) => c.query(approve(orgMember, a1, 2))), /ai action version moves by one/);
+  assert.equal((await asApiUser(org, (c) => c.query(approve(orgMember, a1)))).rowCount, 1);
+  const [after1] = await query<{ status: string; version: number; fresh: boolean }>(
+    migratorUrl,
+    `SELECT status, version, approved_at > now() - interval '1 minute' AS fresh FROM trips.ai_action WHERE id = '${a1}'`,
+  );
+  assert.deepEqual(after1, { status: 'published', version: 2, fresh: true });
+
+  // İçerik değişmez (api'de yetki yok; sahipte tetikleyici); durum geri gitmez; onay kesin.
+  await assert.rejects(asApiUser(org, (c) => c.query(`UPDATE trips.ai_action SET output_text = 'Başka' WHERE id = '${a1}'`)), /permission denied/);
+  await assert.rejects(query(migratorUrl, `UPDATE trips.ai_action SET output_text = 'Başka', version = version + 1 WHERE id = '${a1}'`), /ai action content is immutable/);
+  await assert.rejects(query(migratorUrl, `UPDATE trips.ai_action SET status = 'draft', approved_by_member_id = NULL, approved_at = NULL, version = version + 1 WHERE id = '${a1}'`), /ai action status moves forward only/);
+  await assert.rejects(
+    query(migratorUrl, `UPDATE trips.ai_action SET status = 'superseded', approved_by_member_id = '${memberId}', version = version + 1 WHERE id = '${a1}'`),
+    /ai action approval is final/,
+  );
+  await assert.rejects(query(migratorUrl, draft(orgMember, digest(5), ', approved_by_member_id, approved_at', `, '${orgMember}', now()`)), /ai_action_approved_ck/);
+
+  // Plan ve özellik başına tek yayımlanmış: yenisi öncekinin yerini almadan yayımlanamaz.
+  const a2 = id(await asApiUser(member, (c) => c.query(draft(memberId, digest(6)))));
+  await assert.rejects(asApiUser(org, (c) => c.query(approve(orgMember, a2))), /ai_action_published_uq/);
+  await asApiUser(org, async (c) => {
+    await c.query(`UPDATE trips.ai_action SET status = 'superseded', version = version + 1 WHERE id = '${a1}'`);
+    await c.query(approve(orgMember, a2));
+  });
+
+  // Geri alma: yalnız organizatörler, kendi adına; geri alınan yeniden yayımlanamaz; aynı durum için yeni taslak yazılabilir.
+  const withdraw = (by: string, action: string) =>
+    `UPDATE trips.ai_action SET status = 'withdrawn', withdrawn_by_member_id = '${by}', withdrawn_at = now(), version = version + 1 WHERE id = '${action}'`;
+  assert.equal((await asApiUser(member, (c) => c.query(withdraw(memberId, a2)))).rowCount, 0);
+  await assert.rejects(asApiUser(org, (c) => c.query(withdraw(memberId, a2))), /withdrawer is the actor/);
+  assert.equal((await asApiUser(org, (c) => c.query(withdraw(orgMember, a2)))).rowCount, 1);
+  await assert.rejects(asApiUser(org, (c) => c.query(approve(orgMember, a2))), /ai action status moves forward only/);
+  await asApiUser(member, (c) => c.query(draft(memberId, digest(6))));
+  await assert.rejects(query(migratorUrl, `UPDATE trips.ai_action SET withdrawn_at = NULL, version = version + 1 WHERE id = '${a2}'`), /ai action status moves forward only/);
+
+  // Plan silinince kayıt da gider.
+  const other = await ownerTrip(org);
+  await query(
+    migratorUrl,
+    `INSERT INTO trips.ai_action (trip_id, feature, requested_by_member_id, model_id, prompt_version, input_summary, output_text, facts_digest)
+     VALUES ('${other.trip}', 'decision_summary', '${other.member}', 'scripted', 'summary-1', '1 kişi', 'Metin.', '${digest(7)}')`,
+  );
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${other.trip}'`);
+  const [orphans] = await query<{ n: number }>(migratorUrl, `SELECT count(*)::int AS n FROM trips.ai_action WHERE trip_id = '${other.trip}'`);
+  assert.equal(orphans?.n, 0);
+
+  // Geri alma: tablo, fonksiyon ve iki sütun gider; yeniden uygulanır.
+  const later = (await migrator.status()).filter((s) => s.applied && Number(s.version) >= 53).length;
+  await migrator.down(later);
+  const [left] = await query<{ table: string | null; trip_col: number; user_col: number; fn: string | null }>(
+    migratorUrl,
+    `SELECT to_regclass('trips.ai_action')::text AS table,
+            (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'trips' AND table_name = 'trip' AND column_name = 'ai_enabled') AS trip_col,
+            (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'app_user' AND column_name = 'ai_enabled') AS user_col,
+            to_regprocedure('trips.ai_action_guard()')::text AS fn`,
+  );
+  assert.deepEqual(left, { table: null, trip_col: 0, user_col: 0, fn: null });
+  await migrator.up();
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
 });

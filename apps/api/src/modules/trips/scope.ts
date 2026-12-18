@@ -21,6 +21,8 @@ export interface TripRow {
   members_can_add_options: boolean;
   anonymous_votes: boolean;
   booking_owner_member_id: string | null;
+  /** Plan için AI anahtarı (BE-A G-02). */
+  ai_enabled: boolean;
   version: number;
 }
 
@@ -75,7 +77,7 @@ export async function loadTrip(trx: Trx, principal: Principal, tripId: string, l
     .selectFrom('trips.trip as t')
     .innerJoin('trips.trip_member as m', 'm.trip_id', 't.id')
     .select(['t.id', 't.status', 't.title', 't.description', 't.members_can_add_options', 't.anonymous_votes'])
-    .select(['t.booking_owner_member_id', 't.version', 'm.id as member_id', 'm.role', 'm.rsvp'])
+    .select(['t.booking_owner_member_id', 't.ai_enabled', 't.version', 'm.id as member_id', 'm.role', 'm.rsvp'])
     .where('t.id', '=', tripId)
     .where('t.deleted_at', 'is', null)
     .where('m.removed_at', 'is', null);

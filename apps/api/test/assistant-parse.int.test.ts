@@ -311,6 +311,25 @@ test('bütçe defteri (AI-03): her çağrı tek satır, kullanıcı kimliği yok
   assert.equal(await global(), spent);
 });
 
+test('kişisel AI anahtarı kapalı (BE-A G-02): cümle ai\'a gitmez, 503 disabled, defter satırı yok; anonim etkilenmez; anahtar açılınca çalışır', async () => {
+  const user = await newClient('kapali');
+  const [u] = await asOwner<{ id: string; ref: string }>('SELECT id, ai_actor_ref AS ref FROM identity.app_user WHERE email_normalized = $1', [
+    `ayristirma.kapali.${run}@example.test`,
+  ]);
+  if (!u) throw new Error('kullanıcı yok');
+  await asOwner('UPDATE identity.app_user SET ai_enabled = false WHERE id = $1', [u.id]);
+  const completed = aiOutput.split('"event": "ai.parse.completed"').length;
+  const off = await parse(user, TEXT);
+  assert.deepEqual([off.status, off.body.code, off.body.reason], [503, 'ai-unavailable', 'disabled']);
+  assert.equal(aiOutput.split('"event": "ai.parse.completed"').length, completed, 'anahtar kapalıyken ai çağrıldı');
+  const ledger = () => asOwner<{ n: number }>('SELECT count(*)::int AS n FROM assistant.ai_call_ledger WHERE actor_ref = $1', [u.ref]);
+  assert.equal((await ledger())[0]?.n, 0, 'anahtar kapalıyken rezervasyon');
+  assert.equal((await parse(null, TEXT)).status, 200, 'anonim ziyaretçi etkilenmez');
+  await asOwner('UPDATE identity.app_user SET ai_enabled = true WHERE id = $1', [u.id]);
+  assert.equal((await parse(user, TEXT)).status, 200);
+  assert.equal((await ledger())[0]?.n, 1);
+});
+
 test('model reddi 503 (forma dön); maskeleme engeli 200 ve metinsiz sensitive_omitted; ai kapanınca 503', async () => {
   const user = await newClient('hatalar');
   const refused = await parse(user, REFUSED);

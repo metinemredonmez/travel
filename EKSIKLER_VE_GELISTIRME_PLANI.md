@@ -30,12 +30,12 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 
 **Nerede duruyoruz:**
 - Backend, arka servisler ve AI servisi büyük ölçüde bitti:
-  - kullanıcı API'sinde 101 işlemin 98'i yazılmış ve testli;
+  - kullanıcı API'sinde 104 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
   - 22 kuyruk ve 17 zamanlanmış iş çalışıyor;
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
   - güvenlik P0 kapısında 32 kontrol "Geçti", 1 kontrol "Doğrulanacak" (INP-02, sahip onayı bekleyen SAST aracı).
 - Kullanıcının gördüğü taraf çok geride:
-  - web'de 4 sayfa var ve 101 uçtan 8'ini kullanıyor;
+  - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
   - davet (`/j`) ve plan paylaşımı (`/p`) 404 veriyor; giriş bağlantısı (`/giris/baglanti`) 18.12.2026'da eklendi (Codex 3, D3-01);
   - tesis sayfasında iletişim düğmesi yok;
   - yönetim paneli ve mobil uygulama yok; yönetim API'si (92 işlem) yalnız sözleşmede.
@@ -82,7 +82,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
 |---|---|---|---|---|---|---|---|
 | G-01 | Sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` | Denetim §5, Y-05, P2 | 4 | M | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; ekranlar W-*, panel bekleme listesi ADM-* |
-| G-02 | AI işlem kaydı, geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı | A-09, P7 (AB md. 50) | 4 | M | 5 | Ö1 | Yeni: BE-A |
+| G-02 | AI işlem kaydı, geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı | A-09, P7 (AB md. 50) | 4 | M | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; ekran U-30 (G-67), panel A-15 ADM-* |
 | G-03 | Paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` | O-08, A-22 | 4 | S | 5 | Ö1 | BE-A |
 | G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | BE-A |
 | G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 ile |
@@ -223,11 +223,11 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
-| Backend | 101/101 uç | 23 (G-02…G-24) | BE-A |
+| Backend | 104/104 uç | 22 (G-03…G-24) | BE-A (G-03, G-04) |
 | Arka servis | 22 kuyruk | Panel görünürlüğü (G-07) | ADM-10 |
-| AI | 3 özellik, eval kapısı | G-02, G-21, G-22 | BE-A (G-02) |
+| AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
 | Yönetim | 0/92 işlem kodda | 14 (G-30…G-43) | ADM-S |
-| Web | 4 sayfa, 8/101 uç | 19 (G-50…G-68) | W-1 |
+| Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 
 ---

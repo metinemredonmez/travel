@@ -442,6 +442,58 @@ sequenceDiagram
 
 - AI özeti açılacak mı, yoksa şablon yeterli mi? KVKK aktarım kararı (S-03) sonrası ürün kararı. **[HUKUK-UZMAN]**
 
+### Uygulama notu (18.12.2026, BE-A G-02; A-09 AI işlem kaydı ve kapatma anahtarları)
+
+#### Doğrulanmış
+
+- Kapsam: planda kalıcı çıktı üreten tek AI özelliği bugün grup kararı özeti (AI-04). Ayrıştırma (AI-01) ve anlatım (AI-02) kişiye özel ve saklanmıyor; kayda girmiyor (K-09).
+- Kayıt `trips.ai_action` (migration 0053; [41-data-model.md](41-data-model.md)). Her satır şunları tutar:
+  - isteyen üye, özellik, model ve istem sürümü;
+  - maskeli girdi özeti: yalnız sayılar ve durum, ör. "8 kişi; tarih oylaması açık, öndeki 1 seçenek";
+  - çıktı metni, oy durumu özeti (32 hex) ve maliyet (`cost_micros`, defterdeki birimle);
+  - durum, onaylayan ve geri alan üye, zamanlar.
+- `DecisionSummary.actionId` kaydın kimliğidir; şablonda null. Aynı oy durumu (sayılar ve etiketler) için tek etkin satır vardır. Kayıttaki metin herkese aynı döner; LLM çağrılmaz, rezervasyon yapılmaz.
+- Uçlar:
+  - `GET /v1/trips/{tripId}/ai-actions`: her katılımcı, misafir dahil; yeniden eskiye en çok 50; maliyet dönmez.
+  - `POST …/ai-actions/{actionId}/approve` ve `POST …/{actionId}/undo`: organizatör ve ortak organizatör; gövdede `version`; eski sürüm 409 ve güncel kayıt (BUS-02).
+- Durumlar:
+  - taslak → yayımlanmış ya da geri alınmış; yayımlanmış → yerini bırakmış ya da geri alınmış.
+  - Onay gruba yayımlar; aynı özellikte önceki yayımlanan `superseded` olur.
+  - Geri alma kesindir: aynı oy durumunda özet şablona döner (`reason: disabled`). Oylar değişince yeni çıktı üretilebilir.
+- Kapatma anahtarları:
+  - Plan: `settings.aiEnabled`, yalnız organizatör ve ortak organizatör değiştirir; denetimde `trips.trip.ai_setting`. Kapalıyken özet şablondur, kayıt yazılmaz, taslak onaylanamaz (409); LLM çağrılmaz.
+  - Kişi: `PATCH /v1/me` `aiEnabled`; denetimde `identity.profile.update`. Kapalıyken kişinin ayrıştırma ve anlatım istekleri 503 `ai-unavailable` (`disabled`) alır, özeti şablondur; bütçe rezervasyonu yapılmaz. Misafirin kişisel anahtarı yok; plan anahtarı onu da kapsar.
+- Bariyerler:
+  - rol kapısı;
+  - satır politikası: okuma katılımcıya, ekleme isteyenin kendi üyeliğiyle ve yalnız taslak olarak, güncelleme organizatörlere;
+  - tetikleyici `trips.ai_action_guard`: içerik değişmez, durum yalnız ileri gider, sürüm birer artar, onaylayan ve geri alan aktörün kendi üyeliğidir, zamanlar veritabanı saatindendir;
+  - benzersiz indeksler: oy durumu başına tek etkin satır, özellik başına tek yayımlanmış satır.
+  - Plan silinince kayıt da gider.
+- Testler:
+  - `decision-summary.int` (uçtan uca); beş mutasyonla denetlendi: plan anahtarı, geri almanın kesinliği, kişisel anahtar, sürüm, yer değiştirme;
+  - `security-matrix.int`: AZ-01 olumlu yoklama, API-02 hücreleri;
+  - `assistant-parse.int`: kişisel anahtar;
+  - `migrations.int`: 0053;
+  - `decision-summary.unit`.
+
+#### Varsayım
+
+- Kayıt planın bütün katılımcılarına açık, misafir dahil: AI'nın planda ne ürettiği gizli değil.
+- Maliyet kullanıcıya gösterilmez; yönetim ekranında (A-15) görünecek. Yönetim ucu henüz yok (ADM dilimi).
+- Onayda gruba bildirim gönderilmiyor.
+- Önbellekten gelen metnin maliyeti 0 yazılır, çünkü LLM çağrılmadı.
+- Kayıt planın yaşam döngüsüyle silinir (`trip-purge`).
+
+#### Öneri
+
+- U-30 ekranı (G-67): satırda "AI tarafından hazırlandı" ve onaylayanın adı (üye listesinden); "Geri al" ve "AI'yı bu plan için kapat" yalnız organizatörlere.
+- Onayda isteğe bağlı bildirim, ekran diliminde kullanıcı geri bildirimiyle karar verilsin.
+
+#### Açık soru
+
+- Saklama süresi: planla birlikte silinmek yeterli mi? **[HUKUK-UZMAN]**
+- AB Yapay Zekâ Yasası md. 50 şeffaflık yükümlülüğünün bu ürüne uygulanıp uygulanmadığı ve etiket metni. **[HUKUK-UZMAN]**
+
 ---
 
 ## 4. Araç çağırma (tool calling)

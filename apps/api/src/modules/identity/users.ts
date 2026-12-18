@@ -12,7 +12,7 @@ export class UserViews {
   async load(userId: string): Promise<Schemas['User'] | undefined> {
     const user = await this.db
       .selectFrom('identity.app_user')
-      .select(['id', 'email_normalized', 'display_name', 'status', 'deletion_effective_at', 'created_at'])
+      .select(['id', 'email_normalized', 'display_name', 'status', 'deletion_effective_at', 'ai_enabled', 'created_at'])
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user?.email_normalized || user.status === 'suspended') return undefined;
@@ -31,6 +31,7 @@ export class UserViews {
       // IBAN kaydı ledger modülüyle gelir; o zamana kadar hiçbir kullanıcıda yoktur.
       hasPayoutInfo: false,
       consents,
+      aiEnabled: user.ai_enabled,
       createdAt: user.created_at.toISOString(),
     };
   }
