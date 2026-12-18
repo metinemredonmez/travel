@@ -247,7 +247,7 @@ test('profil adı (updateMe; ACC-05, API-02, INP-01, WEB-01): yalnız kullanıc�
   assert.deepEqual(audit.map((a) => a.after), [{ changed: ['displayName'] }]);
 });
 
-test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01; Codex 4 D4-04): yanıt her durumda aynı 202 ve en az aynı süre; adres normalize; ikinci kayıt bir şey değiştirmez; pazarlama isteği saklanır ama adres doğrulanmadan İYS’ye gitmez; aydınlatma sürümü ve adres doğrulanır; saatte 5 istek', async () => {
+test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01; Codex 4 D4-04): yanıt her durumda aynı 202 ve en az aynı süre; adres normalize; ikinci kayıt aydınlatma kaydını değiştirmez; pazarlama isteği saklanır ama adres doğrulanmadan İYS’ye gitmez; aydınlatma sürümü ve adres doğrulanır; saatte 5 istek', async () => {
   const drain = new FakeIys();
   await new IysSyncHandler(worker.db, drain, registry).run();
   const waitAddress = (label: string) => `bekleme.${label}.${run}@example.test`;
@@ -280,13 +280,14 @@ test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01; Codex 4 
   );
   assert.deepEqual(await consentsOf(z.id), [{ purpose: 'privacy_notice', action: 'acknowledged', iys_status: null, document_version: notice }]);
 
-  // 2. Aynı adres yeniden (bu kez pazarlama izniyle): aynı yanıt; satır, istek ve izin değişmez (listede olup olmadığı
-  // sızmaz). Süre: yeni ve listedeki adres en az aynı taban sürede yanıtlanır (D4-04).
+  // 2. Aynı adres yeniden (bu kez pazarlama izniyle): aynı yanıt (listede olup olmadığı sızmaz). İstek saklanır ve
+  // adrese onay bağlantısı gider (0056, çift onay); rıza kaydı yazılmaz. Süre: yeni ve listedeki adres en az aynı
+  // taban sürede yanıtlanır (D4-04). Onay akışının ayrıntısı `waitlist.int`.
   const again = await timed({ email: waitAddress('zeynep'), marketingEmailConsent: true, privacyNoticeVersion: notice });
   assert.equal(again.status, 202);
   assert.deepEqual(again.body, first.body);
   assert.equal((await consentsOf(z.id)).length, 1);
-  assert.equal((await entry(waitAddress('zeynep')))[0]?.requested, false);
+  assert.equal((await entry(waitAddress('zeynep')))[0]?.requested, true);
   for (const r of [first, again]) assert.ok(r.ms >= RESPONSE_FLOOR_MS, `yanıt ${Math.round(r.ms)} ms; taban ${RESPONSE_FLOOR_MS} ms`);
 
   // 3. Oturumlu kullanıcı da katılabilir; pazarlama isteği saklanır, rıza kaydı yazılmaz (adres sahipliği doğrulanmadı).

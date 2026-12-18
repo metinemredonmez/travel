@@ -1492,7 +1492,7 @@ paths:
       operationId: joinWaitlist
       tags: [Kimlik]
       summary: Bekleme listesine katıl
-      description: "Kapalı beta bekleme listesi. Yanıt her durumda 202, aynı gövde ve en az aynı süre (250 ms taban); adresin listede olup olmadığı sızdırılmaz. Pazarlama onayı ayrı ve varsayılan işaretsiz (ACC-03 AC3). Onay bir istektir, rıza kaydı değildir: adresin sahibi doğrulanmadan İYS'ye gitmez (denetim D4-04, DAT-01)."
+      description: "Kapalı beta bekleme listesi. Yanıt her durumda 202, aynı gövde ve en az aynı süre (250 ms taban); adresin listede olup olmadığı sızdırılmaz. Pazarlama onayı ayrı ve varsayılan işaretsiz (ACC-03 AC3). Onay bir istektir, rıza kaydı değildir: adresin sahibi doğrulanmadan İYS'ye gitmez (denetim D4-04, DAT-01). Çift onay (sahip kararı 18.12.2026, migration 0056): istekte adrese tek kullanımlık onay bağlantısı gider (`{APP_PUBLIC_ORIGIN}/bekleme/onay#<token>`; 256 bit, satırda HMAC'i, 7 gün). Listedeki adrese yeni bağlantı yalnız onaylanmamış istekte ve adres başına 24 saatte en çok bir kez gider; yanıt bundan bağımsızdır. Rıza `confirmWaitlistMarketing` ile yazılır."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -1548,6 +1548,69 @@ paths:
       x-controls: [RES-01, INP-01, PRS-01, WEB-03]
       x-prd-stories: [ACC-03]
       x-prd-a8: listed
+  "/v1/waitlist/marketing-confirmation":
+    post:
+      operationId: confirmWaitlistMarketing
+      tags: [Kimlik]
+      summary: Bekleme listesi pazarlama iznini e-postadaki bağlantıyla onayla
+      description: "Çift onay (sahip kararı 18.12.2026; denetim D4-04, DAT-01, AZ-04; migration 0056). `joinWaitlist` pazarlama isteğinde adrese giden tek kullanımlık bağlantının `#` sonrası. Token sunucuya ve e-posta tarayıcılarının ön yüklemesine gitmez; web sayfası (`/bekleme/onay`) yalnız kullanıcının \"Onaylıyorum\" tıklamasıyla bu ucu çağırır. Geçerli bağlantı tüketilir (eşzamanlı iki onaydan biri geçer) ve pazarlama rıza kaydı yazılır (`pazarlama`; belge sürümü istek anında formda gösterilen metnin sürümü, sunucuda saklı); kayıt İYS kuyruğuna girer. Geçersiz, kullanılmış, süresi geçmiş ya da listeden çıkarılmış adresin bağlantısı aynı 400 `confirmation-invalid` yanıtını alır. Kimlik gerekmez; varsa yok sayılır (kanal: Bearer ise `mobile`, değilse `web`)."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WaitlistConfirmationInput"
+            examples:
+              confirm:
+                summary: Onayla
+                value:
+                  token: "example-onay-baglantisi-yer-tutucusu-000001"
+      responses:
+        "204":
+          description: Onaylandı; pazarlama izni kaydedildi.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - {}
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: anonim / misafir / kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: waitlist-confirm
+      x-controls: [RES-01, INP-01, AZ-04, WEB-03, DAT-01]
+      x-prd-stories: [ACC-03, ACC-06]
+      x-prd-a8: added
   "/v1/me/guest-memberships/claim":
     post:
       operationId: claimGuestMembership
@@ -10071,6 +10134,16 @@ components:
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: otp-invalid
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            confirmationInvalid:
+              summary: Bekleme listesi onay bağlantısı geçersiz/kullanılmış/süresi geçmiş (ayırt edilmez)
+              value:
+                type: "https://example.internal/problems/confirmation-invalid"
+                title: Bağlantı geçersiz
+                status: 400
+                detail: Bağlantı geçersiz, süresi geçmiş ya da kullanılmış. Bekleme listesi formundan yeniden isteyin.
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: confirmation-invalid
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
             deviceLinkCodeInvalid:
               summary: Cihaz bağlama kodu geçersiz (ayırt edilmez)
               value:
@@ -11385,12 +11458,23 @@ components:
           maxLength: 60
         marketingEmailConsent:
           type: boolean
-          description: "Ayrı ve varsayılan işaretsiz kutucuk (ACC-03 AC3). İstek olarak saklanır; İYS'ye adres doğrulandıktan sonra gider (D4-04)."
+          description: "Ayrı ve varsayılan işaretsiz kutucuk (ACC-03 AC3). İstek olarak saklanır; adrese onay bağlantısı gider, İYS'ye yalnız onaydan sonra (D4-04, 0056)."
           default: false
         privacyNoticeVersion:
           type: string
           minLength: 1
           maxLength: 32
+      additionalProperties: false
+    WaitlistConfirmationInput:
+      type: object
+      required: [token]
+      description: "E-postadaki onay bağlantısının `#` sonrası (0056). Rıza kaydının belge sürümü, istek anında formda gösterilen metnin sürümüdür (sunucuda saklı)."
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
       additionalProperties: false
     Region:
       type: object

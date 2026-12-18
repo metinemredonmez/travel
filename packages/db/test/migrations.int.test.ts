@@ -732,8 +732,10 @@ const APP_API_PRIVILEGES = [
   'function:identity.request_data_export():EXECUTE',
   'function:identity.issue_data_export_link(uuid,uuid,bytea):EXECUTE',
   'function:identity.consume_data_export(bytea):EXECUTE',
-  // Bekleme listesi (ACC-03, 0052): tabloya yetki yok; yanıtı değiştirmeyen tek giriş fonksiyonu.
-  'function:identity.join_waitlist(text,text,text,boolean,text):EXECUTE',
+  // Bekleme listesi (ACC-03, 0052): tabloya yetki yok; yanıtı değiştirmeyen tek giriş fonksiyonu. Pazarlama izni
+  // e-postadaki onay bağlantısıyla (0056): onay da tek fonksiyon.
+  'function:identity.join_waitlist(text,text,text,boolean,text,bytea):EXECUTE',
+  'function:identity.confirm_waitlist_marketing(bytea,text):EXECUTE',
   // Analitik (PLT-01): tabloya yetki yok; kayıt (rıza kontrolü içeride) ve rıza geri alınınca silme fonksiyonla.
   'function:platform.record_analytics(text,text,uuid,bytea,bytea):EXECUTE',
   'function:platform.forget_analytics_actor(uuid,bytea):EXECUTE',
@@ -6507,9 +6509,9 @@ test('BE-A G-01 (0052, 0055; BUS-01, AZ-01, AZ-04, ACC-03): planı api yalnız o
     query(apiUrl, `INSERT INTO identity.waitlist_entry (email_normalized, source) VALUES ('${address}', 'web')`),
     /permission denied/,
   );
-  await query(apiUrl, `SELECT identity.join_waitlist('${address}', 'Edirne', 'mobile', true, 'test-1')`);
-  await query(apiUrl, `SELECT identity.join_waitlist('${address}', NULL, 'web', false, 'test-1')`);
-  await assert.rejects(query(apiUrl, `SELECT identity.join_waitlist('Buyuk@Example.test', NULL, 'web', false, 'test-1')`), /waitlist_entry_email_ck/);
+  await query(apiUrl, `SELECT identity.join_waitlist('${address}', 'Edirne', 'mobile', true, 'test-1', decode(repeat('a1', 32), 'hex'))`);
+  await query(apiUrl, `SELECT identity.join_waitlist('${address}', NULL, 'web', false, 'test-1', NULL)`);
+  await assert.rejects(query(apiUrl, `SELECT identity.join_waitlist('Buyuk@Example.test', NULL, 'web', false, 'test-1', NULL)`), /waitlist_entry_email_ck/);
   const entries = await query<{ id: string; city: string; source: string }>(
     migratorUrl,
     `SELECT id, city, source FROM identity.waitlist_entry WHERE email_normalized = '${address}'`,
@@ -6883,7 +6885,7 @@ test('Codex 4 (0055; D4-01, D4-02, D4-03, D4-04, D4-05, D4-08): temizlik zamanı
 
   // D4-04: bekleme listesi konusundaki eski pazarlama kaydı İYS kuyruğundan düşer.
   const address = `g04.${Date.now().toString(36)}@example.test`;
-  await query(apiUrl, `SELECT identity.join_waitlist('${address}', NULL, 'web', true, 'test-1')`);
+  await query(apiUrl, `SELECT identity.join_waitlist('${address}', NULL, 'web', true, 'test-1', decode(repeat('a2', 32), 'hex'))`);
   const [entry] = await query<{ id: string }>(migratorUrl, `SELECT id FROM identity.waitlist_entry WHERE email_normalized = '${address}'`);
   await query(
     migratorUrl,
@@ -6916,4 +6918,140 @@ test('Codex 4 (0055; D4-01, D4-02, D4-03, D4-04, D4-05, D4-08): temizlik zamanı
     `SELECT pg_get_functiondef('trips.actor_trip_ids()'::regprocedure) LIKE '%deleted_at%' AS joins, to_regclass('trips.ai_action_state_uq')::text AS ix`,
   );
   assert.deepEqual(back, { joins: true, ix: 'trips.ai_action_state_uq' });
+});
+
+test('Bekleme listesi çift onay (0056; D4-04, DAT-01, AZ-04, BUS-02): pazarlama isteği bağlantı HMAC’iyle saklanır; listedeki adrese yeni bağlantı 24 saatte bir; onay tek kullanımlık ve süreli, rızayı istekteki metin sürümüyle yazar; İYS yalnız onaydan sonraki kaydı alır; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const addr = (label: string) => `w56.${label}.${run}@example.test`;
+  const hmac = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  const join = async (email: string, marketing: boolean, h: string | null, version = 'test-1') => {
+    const [r] = await query<{ send: boolean }>(
+      apiUrl,
+      `SELECT identity.join_waitlist('${email}', NULL, 'web', ${marketing}, '${version}', ${h ?? 'NULL'}) AS send`,
+    );
+    return r?.send;
+  };
+  const confirm = async (h: string, channel = 'web') => {
+    const [r] = await query<{ ok: boolean }>(apiUrl, `SELECT identity.confirm_waitlist_marketing(${h}, '${channel}') AS ok`);
+    return r?.ok;
+  };
+  const row = async (email: string) =>
+    (
+      await query<{ id: string; has_hmac: boolean; confirmed: boolean; version: string | null }>(
+        migratorUrl,
+        `SELECT id, marketing_confirm_hmac IS NOT NULL AS has_hmac, marketing_confirmed_at IS NOT NULL AS confirmed,
+                marketing_notice_version AS version
+           FROM identity.waitlist_entry WHERE email_normalized = '${email}'`,
+      )
+    )[0];
+  const marketing = (id: string) =>
+    query<{ document_version: string; channel: string; iys_status: string }>(
+      migratorUrl,
+      `SELECT document_version, channel, iys_status FROM identity.consent_record
+        WHERE subject_type = 'waitlist' AND subject_id = '${id}' AND purpose = 'marketing_email' ORDER BY created_at, id`,
+    );
+  const due = async () => (await query<{ consent_id: string; email: string }>(workerUrl, 'SELECT * FROM identity.due_iys_consents(500)'));
+
+  // 1. Pazarlama isteği bağlantısız olamaz; HMAC 32 bayt.
+  await assert.rejects(join(addr('bos'), true, null), /confirmation hmac is required/);
+  await assert.rejects(join(addr('kisa'), true, `decode(repeat('ab', 31), 'hex')`), /confirmation hmac is required/);
+
+  // 2. Yeni adres: istekle bağlantı gider (true); pazarlamasız yeni adres göndermez (false).
+  assert.equal(await join(addr('zeynep'), true, hmac('b1'), 'test-2'), true);
+  assert.equal(await join(addr('mert'), false, null), false);
+  const z = await row(addr('zeynep'));
+  assert.deepEqual({ has_hmac: z?.has_hmac, confirmed: z?.confirmed, version: z?.version }, { has_hmac: true, confirmed: false, version: 'test-2' });
+
+  // 3. Listedeki adres: 24 saat dolmadan yeni bağlantı yok; pazarlamasız istek hiçbir şey değiştirmez; listedeki
+  // pazarlamasız adrese ilk istekte bağlantı gider, sonra yine 24 saat.
+  assert.equal(await join(addr('zeynep'), true, hmac('b2')), false);
+  assert.equal(await join(addr('zeynep'), false, null), false);
+  assert.equal(await confirm(hmac('b2')), false, 'reddedilen yeni bağlantı satıra yazılmadı');
+  assert.equal(await join(addr('mert'), true, hmac('c1')), true);
+  assert.equal(await join(addr('mert'), true, hmac('c2')), false);
+  await query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirm_sent_at = now() - interval '25 hours' WHERE email_normalized = '${addr('mert')}'`);
+  assert.equal(await join(addr('mert'), true, hmac('c3')), true);
+  assert.equal(await confirm(hmac('c1')), false, 'yeni bağlantı eskisini geçersiz kılar');
+
+  // 4. Aynı HMAC iki satırda olamaz.
+  await assert.rejects(join(addr('ayni'), true, hmac('c3')), /waitlist_entry_confirm_hmac_uq/);
+
+  // 5. Kısıtlar: bağlantı süresiz, istek ve sürüm olmadan olamaz; onaylanan satırda bağlantı kalmaz.
+  const zid = z?.id ?? '';
+  await assert.rejects(query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirm_expires_at = NULL WHERE id = '${zid}'`), /waitlist_entry_confirm_pair_ck/);
+  await assert.rejects(query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirm_hmac = decode(repeat('ab', 31), 'hex') WHERE id = '${zid}'`), /waitlist_entry_confirm_hmac_ck/);
+  await assert.rejects(query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_notice_version = NULL WHERE id = '${zid}'`), /waitlist_entry_confirm_request_ck/);
+  await assert.rejects(query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirmed_at = now() WHERE id = '${zid}'`), /waitlist_entry_confirmed_ck/);
+
+  // 6. İYS: onaydan önce elle yazılmış (eski) kayıt kuyruğa girmez.
+  await query(
+    migratorUrl,
+    `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+     VALUES ('waitlist', '${zid}', 'marketing_email', 'granted', 'pazarlama', 'test-0', 'web', 'pending')`,
+  );
+  assert.ok(!(await due()).some((d) => d.email === addr('zeynep')));
+  assert.deepEqual((await marketing(zid)).map((c) => c.iys_status), ['not_applicable']);
+
+  // 7. Onay: yanlış bağlantı false; doğru bağlantı rızayı istekteki sürümle ve verilen kanalla yazar; ikinci kez false.
+  assert.equal(await confirm(hmac('ff')), false);
+  assert.equal(await confirm(hmac('b1'), 'mobile'), true);
+  assert.equal(await confirm(hmac('b1')), false);
+  const after = await marketing(zid);
+  assert.deepEqual(after[1], { document_version: 'test-2', channel: 'mobile', iys_status: 'pending' });
+  const confirmed = await row(addr('zeynep'));
+  assert.deepEqual({ has_hmac: confirmed?.has_hmac, confirmed: confirmed?.confirmed }, { has_hmac: false, confirmed: true });
+  assert.equal((await due()).filter((d) => d.email === addr('zeynep')).length, 1, 'onaydan sonraki kayıt bir kez');
+  // Onaylanmış adres yeniden isterse bağlantı gitmez.
+  await query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirm_sent_at = now() - interval '25 hours' WHERE id = '${zid}'`);
+  assert.equal(await join(addr('zeynep'), true, hmac('b3')), false);
+
+  // 8. Süresi geçmiş ve listeden çıkarılmış adresin bağlantısı geçmez; rıza yazılmaz.
+  await query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirm_expires_at = now() - interval '1 second' WHERE email_normalized = '${addr('mert')}'`);
+  assert.equal(await confirm(hmac('c3')), false);
+  assert.equal(await join(addr('ece'), true, hmac('d1')), true);
+  await query(migratorUrl, `UPDATE identity.waitlist_entry SET status = 'removed' WHERE email_normalized = '${addr('ece')}'`);
+  assert.equal(await confirm(hmac('d1')), false);
+  await query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirm_sent_at = now() - interval '25 hours' WHERE email_normalized = '${addr('ece')}'`);
+  assert.equal(await join(addr('ece'), true, hmac('d2')), false, 'listeden çıkarılan adrese bağlantı gitmez');
+  for (const label of ['mert', 'ece']) assert.deepEqual(await marketing((await row(addr(label)))?.id ?? ''), []);
+
+  // 9. Eşzamanlı iki onay: satır kilidi; ikinci bekler ve false döner, tek rıza kaydı.
+  assert.equal(await join(addr('ada'), true, hmac('e1')), true);
+  const a = new pg.Client({ connectionString: apiUrl });
+  const b = new pg.Client({ connectionString: apiUrl });
+  await a.connect();
+  await b.connect();
+  try {
+    await a.query('BEGIN');
+    const first = await a.query<{ ok: boolean }>(`SELECT identity.confirm_waitlist_marketing(${hmac('e1')}, 'web') AS ok`);
+    const second = b.query<{ ok: boolean }>(`SELECT identity.confirm_waitlist_marketing(${hmac('e1')}, 'web') AS ok`);
+    await new Promise((r) => setTimeout(r, 200));
+    await a.query('COMMIT');
+    assert.equal(first.rows[0]?.ok, true);
+    assert.equal((await second).rows[0]?.ok, false);
+  } finally {
+    await a.end();
+    await b.end();
+  }
+  assert.equal((await marketing((await row(addr('ada')))?.id ?? '')).length, 1);
+
+  // 10. Yetki: worker iki fonksiyonu da çağıramaz; api tabloyu okuyamaz.
+  await assert.rejects(query(workerUrl, `SELECT identity.confirm_waitlist_marketing(${hmac('e1')}, 'web')`), /permission denied/);
+  await assert.rejects(query(workerUrl, `SELECT identity.join_waitlist('${addr('w')}', NULL, 'web', false, 'test-1', NULL)`), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT marketing_confirm_hmac FROM identity.waitlist_entry LIMIT 1'), /permission denied/);
+
+  // 11. Geri alma: sütunlar ve onay fonksiyonu gider, eski katılma fonksiyonu api'ye açık döner; yeniden uygulanır.
+  await migrator.down(1);
+  const [left] = await query<{ cols: number; confirm: string | null; old_join: string | null }>(
+    migratorUrl,
+    `SELECT (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'waitlist_entry'
+              AND column_name LIKE 'marketing_confirm%' OR (table_schema = 'identity' AND table_name = 'waitlist_entry' AND column_name = 'marketing_notice_version')) AS cols,
+            to_regprocedure('identity.confirm_waitlist_marketing(bytea,text)')::text AS confirm,
+            to_regprocedure('identity.join_waitlist(text,text,text,boolean,text)')::text AS old_join`,
+  );
+  assert.deepEqual({ cols: left?.cols, confirm: left?.confirm, has_old: left?.old_join !== null }, { cols: 0, confirm: null, has_old: true });
+  await query(apiUrl, `SELECT identity.join_waitlist('${addr('geri')}', NULL, 'web', true, 'test-1')`);
+  await migrator.up();
+  assert.equal(await join(addr('ileri'), true, hmac('f1')), true);
+  await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE 'w56.%.${run}@example.test'`);
 });

@@ -140,6 +140,8 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'device-link': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny' },
   'device-link-fail': { windows: [{ limit: 5, windowSeconds: 600 }], onStoreError: 'deny' },
   waitlist: { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  // Bekleme listesi pazarlama onayı (0056): token 256 bit, tahmin edilemez; yine de IP başına 10 dakikada 30 (Varsayım).
+  'waitlist-confirm': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
 };
 
 export interface RateDecision {

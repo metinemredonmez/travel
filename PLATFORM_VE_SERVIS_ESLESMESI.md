@@ -103,7 +103,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | auth | 7 | 3 | U-10, U-11 | `POST /v1/auth/refresh` (mobil oturum, M-05) |
 | me | 14 | 1 | U-26, U-27, U-17 (misafir hak talebi) | — |
 | data-exports | 1 | 0 | U-27 | — |
-| waitlist | 1 | 0 | U-12 | — |
+| waitlist | 2 | 1 | U-12, U-12a (onay sayfası var, 0056) | — |
 | regions, districts, tags | 3 | 2 | U-02, U-06, U-41 | — |
 | places | 4 | 2 | U-06, U-07, U-08 | — |
 | radar | 5 | 0 | U-02, U-03, U-04 | — |

@@ -302,6 +302,7 @@ results:
       - "apps/api/test/trip-invites.int.test.ts › tek tip 404"
       - "apps/api/test/notifications.int.test.ts › kutu"
       - "apps/api/test/consents.int.test.ts › bekleme listesi (Codex 4 D4-04: aynı gövde ve 250 ms taban süre)"
+      - "apps/api/test/waitlist.int.test.ts › çift onay (0056, sahip kararı): rıza ve İYS yalnız e-postadaki bağlantıyla; bağlantı tek kullanımlık; 24 saat sınırı"
       - "apps/api/test/group-radar.int.test.ts › silinen plan (tek tip 404)"
   AZ-05:
     status: blocked

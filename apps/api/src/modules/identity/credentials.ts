@@ -8,7 +8,15 @@ export const PEPPER_VERSION = 1;
 /** Tek anahtar, amaç etiketiyle ayrılmış alanlar: bir alandaki özet başka alanda kullanılamaz. */
 export function identityHmac(
   pepper: string,
-  purpose: 'otp:v1' | 'otp-link:v1' | 'beta:v1' | 'ip:v1' | 'email:v1' | 'device-link:v1' | 'refresh-next:v1',
+  purpose:
+    | 'otp:v1'
+    | 'otp-link:v1'
+    | 'beta:v1'
+    | 'ip:v1'
+    | 'email:v1'
+    | 'device-link:v1'
+    | 'refresh-next:v1'
+    | 'waitlist-confirm:v1',
   value: string,
 ): Buffer {
   return createHmac('sha256', pepper).update(`${purpose}|${value}`).digest();
@@ -27,6 +35,11 @@ export const LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export function otpLinkHmac(pepper: string, token: string): Buffer {
   return identityHmac(pepper, 'otp-link:v1', token);
+}
+
+/** Bekleme listesi pazarlama onayı bağlantısı (0056, D4-04): giriş bağlantısıyla aynı biçim, ayrı amaç etiketi. */
+export function waitlistConfirmHmac(pepper: string, token: string): Buffer {
+  return identityHmac(pepper, 'waitlist-confirm:v1', token);
 }
 
 export function betaCodeHmac(pepper: string, code: string): Buffer {

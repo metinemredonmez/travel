@@ -1191,8 +1191,19 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | `beta_invite_id` | `uuid` | ✓ | — | FK `beta_invite` | Gönderilen davet |
 | `created_at`, `invited_at` | `timestamptz` | ✗/✓ | `now()`/— | — | — |
 | `marketing_requested_at` | `timestamptz` | ✓ | — | — | Pazarlama isteği (0055, D4-04); rıza kaydı değildir, adres doğrulanınca rıza yazılır |
+| `marketing_confirm_hmac` | `bytea` | ✓ | — | 32 bayt; kısmi `UNIQUE` | Onay bağlantısının HMAC'i (0056); ham token saklanmaz. Onayda silinir |
+| `marketing_confirm_expires_at` | `timestamptz` | ✓ | — | HMAC ile birlikte dolu ya da boş | Bağlantının son geçerlilik anı (7 gün, Varsayım) |
+| `marketing_confirm_sent_at` | `timestamptz` | ✓ | — | — | Son onay e-postası; listedeki adrese yeni bağlantı 24 saatte bir (Varsayım) |
+| `marketing_confirmed_at` | `timestamptz` | ✓ | — | dolu ise istek var ve HMAC boş | Adres sahibinin onayladığı an (0056) |
+| `marketing_notice_version` | `text` | ✓ | — | 1–20 karakter; bağlantı varken dolu | İstek anında formda gösterilen metin sürümü; rıza kaydına bu sürüm yazılır |
 
 - Pazarlama rızası bu tabloda değil, `consent_record`'da (varsayılan işaretsiz kutucuk; İYS). 0055'ten beri bekleme listesindeki istek adres doğrulanmadan rıza sayılmaz.
+- **Çift onay (sahip kararı 18.12.2026; migration `0056_waitlist_double_opt_in.sql`; D4-04, DAT-01, AZ-04):**
+  - `identity.join_waitlist(email, city, source, marketing, notice_version, confirm_hmac)` artık `boolean` döner: onay e-postası gönderilmeli mi. api 256 bitlik token üretir, HMAC'ini (`waitlist-confirm:v1` etiketi) verir ve `true` ise e-postayı aynı transaction'da kutuya yazar (`waitlist_marketing_confirm@1`, işlem kategorisi, bağlantı zarf şifreli). HTTP yanıtı bu değerden bağımsızdır.
+  - Yeni adres pazarlama isteğiyle: bağlantı kurulur. Listedeki adres: yalnız onaylanmamış, listeden çıkarılmamış istekte ve son e-postadan 24 saat sonra yeni bağlantı (eskisi geçersiz olur). Pazarlama isteği HMAC'siz olamaz.
+  - `identity.confirm_waitlist_marketing(hmac, channel)`: geçerli, süresi dolmamış, onaylanmamış ve listeden çıkarılmamış satırı tek `UPDATE` ile tüketir (satır kilidi: eşzamanlı iki onaydan biri geçer) ve `marketing_email` rıza kaydını `pending` olarak, istekteki metin sürümüyle yazar. Geçersiz bağlantıda hiçbir şey yazmaz, `false` döner.
+  - `identity.due_iys_consents`: bekleme listesi kaydını yalnız onaydan sonra yazılmışsa (`created_at >= marketing_confirmed_at`) verir; öteki bekleme listesi pazarlama kayıtları `not_applicable` olur.
+  - Yetki: iki fonksiyon yalnız `app_api`; tabloya yetki yok. Test: `migrations.int` (0056), `waitlist.int` (uçtan uca, worker e-postası ve İYS), `consents.int`.
 - **Uygulandı (BE-A G-01, 18.12.2026): migration `0052_contract_gaps.sql`.** Tanımdaki sütunlar ve şunlar:
   - Kısıtlar: adres NFKC ve küçük harf, 3–254 karakter (`waitlist_entry_email_ck`); şehir NFC ve kırpılmış (`waitlist_entry_city_ck`); `status = 'invited'` ise `invited_at` dolu. İndeks `(status, created_at)` (yönetim listesi).
   - `app_api` tabloyu okuyamaz ve doğrudan yazamaz (AZ-04). Tek giriş `identity.join_waitlist(email, city, source, marketing, notice_version)` (SECURITY DEFINER): `ON CONFLICT DO NOTHING`; yeni satırda aydınlatma kaydı (`privacy_notice/acknowledged`) ve istenirse pazarlama rızası (`marketing_email/granted`, İYS `pending`), konu türü `waitlist`. İkinci kayıt hiçbir şey değiştirmez; uç her durumda aynı `202`'yi döner (ACC-03 AC3, listede olup olmadığı sızmaz).

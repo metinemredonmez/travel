@@ -275,7 +275,7 @@ Kesişen maddeler (P6 hava, P7 AI etiketi, P9 çevrimdışı) "genişletme" diye
 | 8 | Belge düzeltmeleri (Ç-1…Ç-4) | (a) Ayrı küçük belge işi olarak yapılsın. (b) Bir sonraki pazar araştırması güncellemesinde |
 | 9 | Yönetim rolleri | (a) Birleşebilir; dört gözde aynı kişi yazıp onaylayamaz. (b) Tek rol |
 | 10 | İş geçmişi | (a) Veritabanında `job_run`, 30 gün. (b) Yalnız BullMQ kaydı |
-| 11 | Bekleme listesi pazarlama izni için adres doğrulama (Codex denetimi 4, D4-04; 18.12.2026). Bugün istek saklanıyor, İYS'ye gitmiyor | (a) E-postada onay bağlantısı (çift onay): bağlantı tıklanınca rıza kaydı yazılır ve İYS'ye gider. (b) Rıza hesap açılırken yeniden sorulur; bekleme listesi isteği yalnız hatırlatma olur |
+| 11 | Bekleme listesi pazarlama izni için adres doğrulama (Codex denetimi 4, D4-04; 18.12.2026) | **Karar verildi (18.12.2026): (a), uygulandı (migration 0056, `POST /v1/waitlist/marketing-confirmation`, web `/bekleme/onay`).** (a) E-postada onay bağlantısı (çift onay): bağlantı tıklanınca rıza kaydı yazılır ve İYS'ye gider. (b) Rıza hesap açılırken yeniden sorulur; bekleme listesi isteği yalnız hatırlatma olur |
 | 12 | Paylaşım kartında dış önbellek gecikmesi (D4-06) | (a) Sıfır: `public, no-cache` ve ETag; önbellek her kullanımda origin'e sorar (uygulandı). (b) Kısa süre (ör. 60 sn) kabul edilir; origin yükü azalır |
 
 Önceden açık olan PAZAR kararları (K2 KTB başvurusu, K5 gelir modeli, K6 harita karosu, K8 Open-Meteo ticari plan, K9 SMS, K10 yorumlar, K11 ertelenenler, K12 AB) geçerliliğini koruyor.

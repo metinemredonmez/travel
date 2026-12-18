@@ -345,7 +345,7 @@ Kod aşamasında bu dosyalar bir `contracts/` dizinine taşınabilir. Bu bir ön
 - `__Host-csrf` = HMAC(oturum kimliği, rastgele değer). Oturum açılırken kurulur. HttpOnly değildir, çünkü aynı origin'deki web istemcisi değeri okuyup `X-CSRF-Token` başlığına koyar.
 - Giriş yanıtları kolaylık için aynı değeri `csrfToken` alanında da döner.
 - Ayrı bir `GET /v1/auth/csrf` ucu **yoktur**; önceki taslaktaki uç aynı origin kararıyla gereksizleşti ve kaldırıldı.
-- Oturumsuz POST'larda token yoktur; yalnız `Origin` allowlist kontrolü uygulanır. Bunlar: OTP isteği, davetle katılma, cihaz bağlama, bekleme listesi, anonim Radar/AI.
+- Oturumsuz POST'larda token yoktur; yalnız `Origin` allowlist kontrolü uygulanır. Bunlar: OTP isteği, davetle katılma, cihaz bağlama, bekleme listesi ve onay bağlantısı (0056), anonim Radar/AI.
 - Uyuşmazlık 403 `csrf-failed` döner. İstemci sayfayı yeniler ve isteği bir kez tekrarlar.
 
 **OTP amaçları** (AUT-03 amaç ayrımı):
@@ -1663,7 +1663,8 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kanal çerezli oturumda `web`, Bearer (SES-M) oturumunda `mobile` yazılır.
 - Ret sistemde anında uygulanır (gönderim anı kontrolü); İYS'ye bildirim taşıyıcı açıldığında 15 dakika içinde gider. Taşıyıcı kapalıyken platform pazarlama iletisi göndermiyor; bu yüzden aktarılmamış onay bir gönderime dayanak olmuyor.
 - AC1'in "ilk AI kullanımında aydınlatma" parçası AI diliminde (`ai_processing`, `cross_border_transfer` amaçları tabloda hazır).
-- Bekleme listesindeki pazarlama onayı (`POST /v1/waitlist`, ACC-03 AC3): uç BE-A G-01'de yazıldı. Codex denetimi 4 (D4-04, migration 0055) sonrası onay bir istek olarak saklanır (`marketing_requested_at`), rıza kaydı yazılmaz ve İYS'ye gitmez; adres sahipliği doğrulanınca rıza yazılır. Doğrulama adımı sahip kararında (EKSIKLER §5 madde 11). Yanıt yeni ve listedeki adreste aynı gövde ve en az 250 ms.
+- Bekleme listesindeki pazarlama onayı (`POST /v1/waitlist`, ACC-03 AC3): uç BE-A G-01'de yazıldı. Codex denetimi 4 (D4-04, migration 0055) sonrası onay bir istek olarak saklanır (`marketing_requested_at`), rıza kaydı yazılmaz ve İYS'ye gitmez. Yanıt yeni ve listedeki adreste aynı gövde ve en az 250 ms.
+- **Çift onay (sahip kararı 18.12.2026, migration 0056):** istekte adrese tek kullanımlık onay bağlantısı gider (`/bekleme/onay#<token>`, 7 gün; listedeki onaylanmamış adrese 24 saatte bir). Web sayfası token'ı `#` sonrasından okur ve yalnız "Onaylıyorum" tıklamasıyla `POST /v1/waitlist/marketing-confirmation` çağırır (e-posta tarayıcısının ön yüklemesi onay veremez). Onay pazarlama rızasını istekteki metin sürümüyle yazar ve İYS kuyruğuna koyar. **[HUKUK-UZMAN]** İYS'ye bildirilecek onayın ispatı için bu kaydın (istek anı, onay anı, metin sürümü, kanal) yeterli olup olmadığı uzmana sorulmalı.
 
 **Öneri (ACC-06):**
 
@@ -2430,6 +2431,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `payout-view` | `GET …/members/{memberId}/payout-info` | üye | 20/saat (her görüntüleme denetim kaydına yazılır) | Varsayım |
 | `export` | `POST /v1/me/export` | kullanıcı | 2/gün | Varsayım |
 | `waitlist` | `POST /v1/waitlist` | IP, e-posta | IP 5/saat | Varsayım |
+| `waitlist-confirm` | `POST /v1/waitlist/marketing-confirmation` | IP | IP 30/10 dk (token 256 bit; adres başına onay e-postası 24 saatte bir veritabanında) | Varsayım |
 | `write` | Diğer yazmalar | aktör | 60/dk | Varsayım |
 | `read` | Diğer okumalar | aktör ya da IP | 300/dk | Varsayım |
 | `edge` | `/r/{token}`, `/og/...` | IP | 120/dk (CDN'de) | Varsayım |
@@ -2651,6 +2653,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 19a | GET | `/v1/data-exports/{exportToken}` | Veri dökümünü indir (kimliksiz, tek kullanımlık bağlantı) | anonim | — | — | — | `read` | — | ACC-07 | AZ-03, DAT-02, FIL-04, LOG-01, SES-04 | **eklendi** (16.12.2026) |
 | 20 | PUT | `/v1/me/consents` | Rıza tercihlerimi kaydet | kullanıcı | — | — | — | `write` | — | ACC-06 | INP-01, WEB-03, LOG-01 | listede |
 | 21 | POST | `/v1/waitlist` | Bekleme listesine katıl | anonim / misafir / kullanıcı | — | — | — | `waitlist` | — | ACC-03 | RES-01, INP-01, PRS-01, WEB-03 | listede |
+| 21a | POST | `/v1/waitlist/marketing-confirmation` | Pazarlama iznini e-postadaki bağlantıyla onayla (0056, çift onay) | anonim / misafir / kullanıcı | — | — | — | `waitlist-confirm` | — | ACC-03, ACC-06 | RES-01, INP-01, AZ-04, WEB-03, DAT-01 | eklendi (D4-04, sahip kararı 18.12.2026) |
 | 22 | POST | `/v1/me/guest-memberships/claim` | Misafir üyeliğini hesaba bağla | kullanıcı oturumu + misafir çerezi (yalnız web) | — | — | zorunlu | `guest-claim` | — | ACC-04, GRP-03 | AZ-04, BUS-02, SES-02, SES-04, AZ-01, LOG-01, WEB-03 | listede |
 | 23 | GET | `/v1/regions` | Pilot bölgeleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-01 | AZ-03 | listede |
 | 24 | GET | `/v1/districts` | İlçe ara | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-02 | INP-01, INP-02, RES-01 | listede |

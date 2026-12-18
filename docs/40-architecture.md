@@ -1110,7 +1110,7 @@ Kubernetes'e geçildiğinde servis JWT yerine iş yükü kimliği + mTLS (servis
 #### 8.9 Sürüm ve envanter (API-01, ARC-01)
 
 - **Rota envanteri:** Her build, iki sürecin gerçek rota tablosunu (yöntem, yol, koruma grubu) makine-okunur olarak döker. CI bunu [43-openapi.yaml](43-openapi.yaml) ve admin spec'iyle karşılaştırır. Spec'te olmayan rota, spec'te olup kodda olmayan rota ya da "korunmasız" işaretli olmayan kimliksiz rota → build düşer.
-- **Kimliksiz rota allowlist'i:** `POST /v1/auth/otp/request`, `POST /v1/auth/otp/verify`, `POST /v1/auth/oidc/{provider}/callback`, `POST /v1/auth/refresh`, `POST /v1/waitlist`, `GET /v1/invites/{token}`, `POST /v1/invites/{token}/join`, `GET /v1/regions`, `GET /v1/tags`, `GET /v1/districts`, `GET /r/{token}`, `GET /og/*`, `GET /v1/share/plans/{shareId}`, anonim Radar uçları (bayrağa bağlı). Diğer her rota varsayılan olarak korunan gruptadır.
+- **Kimliksiz rota allowlist'i:** `POST /v1/auth/otp/request`, `POST /v1/auth/otp/verify`, `POST /v1/auth/oidc/{provider}/callback`, `POST /v1/auth/refresh`, `POST /v1/waitlist`, `POST /v1/waitlist/marketing-confirmation` (0056), `GET /v1/invites/{token}`, `POST /v1/invites/{token}/join`, `GET /v1/regions`, `GET /v1/tags`, `GET /v1/districts`, `GET /r/{token}`, `GET /og/*`, `GET /v1/share/plans/{shareId}`, anonim Radar uçları (bayrağa bağlı). Diğer her rota varsayılan olarak korunan gruptadır.
 - **Bileşen envanteri:** Dağıtım birimleri, sürüm (imaj özeti), sahip, veri sınıfı, giriş/çıkış ağı ve kimlik biçimi tek bir envanter dosyasında; her dağıtım bu dosyayı build kimliğiyle günceller (ARC-01).
 
 ### Açık soru

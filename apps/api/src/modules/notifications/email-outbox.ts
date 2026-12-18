@@ -46,6 +46,13 @@ export interface LoginCodeEmail {
   linkToken?: string;
 }
 
+/** Bekleme listesi pazarlama onayı (0056, D4-04): tek kullanımlık bağlantı zarf şifreli durur. */
+export interface WaitlistConfirmationEmail {
+  to: string;
+  token: string;
+  validDays: number;
+}
+
 @Injectable()
 export class EmailOutbox {
   private readonly key: EnvelopeKey;
@@ -83,6 +90,34 @@ export class EmailOutbox {
       })
       .execute();
     await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'security' });
+  }
+
+  /**
+   * Bekleme listesi pazarlama onayı. İşlem e-postasıdır (pazarlama değil): kişinin kendi isteğine yanıttır ve tam
+   * engelli (`all`) adrese gitmez. Bağlantı gizli yükte; süresi geçince gönderilmez.
+   */
+  async enqueueWaitlistConfirmation(trx: Transaction<Database>, mail: WaitlistConfirmationEmail): Promise<void> {
+    const id = uuidv7();
+    const template = 'waitlist_marketing_confirm';
+    const sealed = this.key.seal(Buffer.from(JSON.stringify({ link: mail.token }), 'utf8'), secretAad(id, template));
+    await trx
+      .insertInto('notifications.email_outbox')
+      .values({
+        id,
+        category: 'transactional',
+        to_address: mail.to,
+        to_address_hmac: addressHmac(this.keys.addressHmacKey, mail.to),
+        template_code: template,
+        template_version: '1',
+        payload: JSON.stringify({ validDays: mail.validDays }),
+        secret_payload_ciphertext: sealed.ciphertext,
+        secret_wrapped_dek: sealed.wrappedDek,
+        secret_key_version: sealed.keyVersion,
+        not_after: sql<Date>`now() + make_interval(days => ${mail.validDays})`,
+        dedupe_key: `waitlist-confirm-${id}`,
+      })
+      .execute();
+    await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'transactional' });
   }
 
   async enqueueAccountDeletionScheduled(trx: Transaction<Database>, mail: AccountDeletionEmail): Promise<void> {

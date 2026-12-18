@@ -57,6 +57,30 @@ function loginCodeWithLink(payload: Record<string, unknown>, secret: Record<stri
   };
 }
 
+/**
+ * Bekleme listesi pazarlama onayı (0056, D4-04; çift onay). Bağlantı `#` sonrasında: e-posta tarayıcılarının ön
+ * yüklemesi onay vermez; sayfa yalnız "Onaylıyorum" tıklamasıyla gönderir. Adres ya da şehir yazılmaz.
+ */
+function waitlistMarketingConfirm(payload: Record<string, unknown>, secret: Record<string, unknown>, ctx: RenderContext): RenderedEmail {
+  const link = secret.link;
+  const days = payload.validDays;
+  if (typeof link !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(link)) throw new Error('template_data_invalid');
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 30) throw new Error('template_data_invalid');
+  return {
+    subject: 'Kampanya e-postası iznini onaylayın',
+    text: [
+      'Bekleme listesine katılırken kampanya ve duyuru e-postaları almak istediğinizi belirttiniz.',
+      '',
+      'Onaylamak için bu bağlantıyı açıp "Onaylıyorum" düğmesine basın:',
+      `${ctx.appPublicOrigin}/bekleme/onay#${link}`,
+      '',
+      `Bağlantı ${days} gün geçerlidir ve yalnız bir kez kullanılabilir.`,
+      'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; onaylamadıkça size kampanya e-postası gönderilmez.',
+      '',
+    ].join('\r\n'),
+  };
+}
+
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max && !/[\r\n]/.test(v) ? v : null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -147,6 +171,8 @@ const TEMPLATES: Record<string, Renderer> = {
   ),
   // D2-01: giriş kodu + tek kullanımlık giriş bağlantısı.
   'login_code@2': loginCodeWithLink,
+  // 0056 (D4-04): bekleme listesi pazarlama izni için onay bağlantısı.
+  'waitlist_marketing_confirm@1': waitlistMarketingConfirm,
   // ACC-04: plana misafir olarak katılan kişi hesap açıyor ya da hesabına giriyor.
   'guest_upgrade_code@1': codeEmail(
     'Hesap kodunuz',

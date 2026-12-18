@@ -224,6 +224,13 @@ export const Problems = {
     title: 'Kod geçersiz',
     detail: 'Kod yanlış, süresi geçmiş ya da kullanılmış. Yeni kod isteyin.',
   }),
+  /** 400: bekleme listesi onay bağlantısı geçersiz, süresi geçmiş ya da kullanılmış (ayırt edilmez; 0056). */
+  waitlistConfirmationInvalid: (): ProblemInit => ({
+    status: 400,
+    code: 'confirmation-invalid',
+    title: 'Bağlantı geçersiz',
+    detail: 'Bağlantı geçersiz, süresi geçmiş ya da kullanılmış. Bekleme listesi formundan yeniden isteyin.',
+  }),
   deviceLinkCodeInvalid: (): ProblemInit => ({
     status: 400,
     code: 'device-link-code-invalid',

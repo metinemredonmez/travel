@@ -71,7 +71,9 @@ GRANT SELECT ON identity.beta_invite TO app_api;
 GRANT UPDATE (use_count) ON identity.beta_invite TO app_api;
 GRANT INSERT ON identity.beta_invite_redemption TO app_api;
 -- Bekleme listesi (ACC-03, 0052): api tabloyu okuyamaz ve doğrudan yazamaz; tek giriş fonksiyon (yanıt her durumda aynı).
-GRANT EXECUTE ON FUNCTION identity.join_waitlist(text, text, text, boolean, text) TO app_api;
+-- Pazarlama izni e-postadaki onay bağlantısıyla verilir (0056, D4-04): katılma ve onay iki dar fonksiyon.
+GRANT EXECUTE ON FUNCTION identity.join_waitlist(text, text, text, boolean, text, bytea),
+  identity.confirm_waitlist_marketing(bytea, text) TO app_api;
 -- Cihaz bağlama kodu (GRP-14, PRD §6.5): api üretir, okur, yalnız tüketim ve iptal sütunlarını günceller. Kodun ham
 -- değeri saklanmaz (HMAC); ekleme ve güncelleme kuralları tetikleyicide (0020).
 GRANT SELECT, INSERT ON identity.device_link_code TO app_api;
