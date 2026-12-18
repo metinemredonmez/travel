@@ -1,7 +1,7 @@
 # P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4 ve 5 ile güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 5 düzeltmeleri, migration 0059)"
+  build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 5 düzeltmeleri ba6b07b ve INP-02 CodeQL koşusu 50378767417)"
   environment: ci
   date: 2026-12-18
   policy_version: "1.0"
@@ -53,18 +53,18 @@ results:
       - "apps/api/test/contract/routes.unit.test.ts › spec operasyonları = uygulanan + bekleyen"
     note: "Spec tabanlı bozulma (fuzz) SEC-1 matrisinde."
   INP-02:
-    status: to_verify
+    status: pass
     test: "CI codeql işi (.github/workflows/codeql.yml) ve CI security işi (tools/ci-gates)"
     evidence:
       - "tools/ci-gates/test/gates.unit.test.ts › CodeQL SARIF (D5-05): boş runs, başka üretici, sorgu paketi yok, yürütme kaydı yok ya da başarısız, başka dil, kuralı bulunamayan sonuç, geçersiz önem ve kayıtsız SARIF bastırması kapıyı durdurur; bulguya bağlı istisna"
       - "tools/ci-gates/test/gates.unit.test.ts › CodeQL istisnaları (D5-05): anahtar <kural> <dosya>:<satır>, gözden geçirme tarihi, en çok 180 gün"
-      - "CI codeql işi › TypeScript, Python ve actions için CodeQL security-extended; codeql kapısı güvenlik önemi 7.0+ bulguda durur (koşu 50288454180, commit 7f6b630: 0 hata)"
+      - "CI codeql işi › TypeScript, Python ve actions için CodeQL security-extended; sıkılaştırılmış codeql kapısı üç dilde tarama kaydı, dil ve sorgu paketini doğruladı, güvenlik önemi 7.0+ bulguda durur (koşu 50378767417, commit ba6b07b: 0 hata; önceki koşu 50288454180, commit 7f6b630)"
       - "tools/ci-gates/test/gates.unit.test.ts › CodeQL SARIF (INP-02): eşik, uzantı kuralı, kayıtlı bastırma, boş ya da bozuk çıktı düşer"
       - "CI security işi (tools/ci-gates) › sast (ham SQL birleştirme, kabuk, kod çalıştırma)"
       - "apps/api/test/catalog.int.test.ts › sort kapalı liste, 422"
       - "apps/api/test/expenses.int.test.ts › bilinmeyen sort 422"
       - "CI security işi (tools/ci-gates) › sast bastırma kaydı: kural, dosya, adet, inceleyen, bitiş (D2-07)"
-    note: "Codex 5 (D5-05): kapı tarama kanıtını, dili ve bastırma kaydını doğrular; sıkılaştırılmış kapının CI koşusu yeşil olana dek Doğrulanacak. D2-07 satır tabanlı kurallar ve bastırma kaydı; 18.12.2026'dan beri veri akışı analizi CodeQL ile (40 §17.1 aşama 9b). İlk koşunun 10 yüksek bulgusundan 8'i düzeltildi (7f6b630); 2 yanlış pozitif gerekçeli kayıtta (codeql-exceptions.json: yerel Swagger vekili, CI glob dönüştürücü; bitiş 2027-03-18). Orta önemli 5 uyarı yalnız testlerde (js/file-access-to-http)."
+    note: "Codex 5 (D5-05): kapı tarama kanıtını, dili ve bastırma kaydını doğrular; sıkılaştırılmış kapı CI'da yeşil (koşu 50378767417). D2-07 satır tabanlı kurallar ve bastırma kaydı; 18.12.2026'dan beri veri akışı analizi CodeQL ile (40 §17.1 aşama 9b). İlk koşunun 10 yüksek bulgusundan 8'i düzeltildi (7f6b630); 2 yanlış pozitif gerekçeli kayıtta (codeql-exceptions.json: yerel Swagger vekili, CI glob dönüştürücü; bitiş 2027-03-18). Orta önemli 5 uyarı yalnız testlerde (js/file-access-to-http)."
   INP-03:
     status: pass
     test: "apps/api/test/unit/calendar.unit.test.ts"
