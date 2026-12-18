@@ -241,15 +241,22 @@ test('pazarlama iletisi (ACC-06 AC3): yalnız güncel pazarlama rızası olan et
   const to = `pazarlama-riza.${run}@example.test`;
   const [u] = await asOwner<{ id: string }>("INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ($1, 'admin_seed') RETURNING id", [to]);
   const userId = u?.id ?? '';
-  // Pazarlama şablonu henüz yok; kategori kapısını denemek için var olan bir şablonla pazarlama satırı.
+  // Pazarlama şablonu henüz yok; kategori kapısını denemek için var olan bir şablonla pazarlama satırı. Satır api'nin
+  // yolundan yazılır: her iletiye çıkma bağlantısı üretilir (0058); bağlantısız satır zaten gönderilmez.
   const marketing = async (): Promise<string> => {
-    const id = uuidv7();
-    await asOwner(
-      `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key)
-       VALUES ($1, 'marketing', $2, $3, 'account_deletion_scheduled', '1', $4, $5)`,
-      [id, to, addressHmac(config.emailKeys.addressHmacKey, to), JSON.stringify({ effectiveAt: '2027-01-15T21:30:00.000Z' }), `pazarlama-${id}`],
+    const key = `pazarlama-${uuidv7()}`;
+    await api.db.transaction().execute((trx) =>
+      emails.enqueueMarketing(trx, {
+        to,
+        subject: { type: 'user', id: userId },
+        template: 'account_deletion_scheduled',
+        version: '1',
+        payload: { effectiveAt: '2027-01-15T21:30:00.000Z' },
+        dedupeKey: key,
+      }),
     );
-    return id;
+    const [r] = await asOwner<{ id: string }>('SELECT id FROM notifications.email_outbox WHERE dedupe_key = $1', [key]);
+    return r?.id ?? '';
   };
   const consent = (action: 'granted' | 'withdrawn') =>
     asOwner(
@@ -265,12 +272,16 @@ test('pazarlama iletisi (ACC-06 AC3): yalnız güncel pazarlama rızası olan et
     const ok = await marketing();
     await handler().handle({ emailOutboxId: ok }, ctx);
     assert.equal((await row(ok)).status, 'sent');
+    const sent = await readFile(join(mailDir, `${ok}.eml`), 'utf8');
+    assert.match(sent, /\r\nList-Unsubscribe: <http[^>]+\/v1\/marketing-unsubscribe\/[A-Za-z0-9_-]{43}>\r\n/);
+    assert.match(sent, /\/eposta\/cik#[A-Za-z0-9_-]{43}\r\n/);
     await consent('withdrawn');
     const after = await marketing();
     await handler().handle({ emailOutboxId: after }, ctx);
     assert.equal((await row(after)).status, 'suppressed');
     assert.ok(!(await mailFiles()).includes(`${after}.eml`));
   } finally {
+    await asOwner('DELETE FROM identity.marketing_unsubscribe_token WHERE subject_id = $1', [userId]);
     await asOwner('DELETE FROM identity.app_user WHERE id = $1', [userId]);
   }
 });

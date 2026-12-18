@@ -3,6 +3,9 @@
 // Oturum çerezi HttpOnly'dir; JS yalnız CSRF değerini okur ve durum değiştiren isteklere ekler (WEB-03).
 import type { Schemas } from '@travel/contract';
 import { type FormEvent, useEffect, useState } from 'react';
+import { csrfFromCookie as readCsrf } from '../../lib/csrf';
+
+const csrfFromCookie = (): string | undefined => readCsrf(document.cookie);
 
 type Step = 'loading' | 'email' | 'code' | 'signedIn';
 type Problem = { code?: string; errors?: { pointer: string; detail: string }[] };
@@ -15,13 +18,6 @@ const MESSAGES: Record<string, string> = {
   'csrf-failed': 'Oturum doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
   'unsupported-media-type': 'İstek gönderilemedi.',
 };
-
-function csrfFromCookie(): string | undefined {
-  return document.cookie
-    .split('; ')
-    .find((c) => c.startsWith('__Host-csrf='))
-    ?.slice('__Host-csrf='.length);
-}
 
 async function post<T>(path: string, body: unknown, csrf?: string): Promise<{ ok: true; data: T } | { ok: false; problem: Problem }> {
   const headers: Record<string, string> = { 'content-type': 'application/json' };

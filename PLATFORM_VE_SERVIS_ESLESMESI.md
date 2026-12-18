@@ -63,7 +63,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | ACC-03 Beta kodu ve bekleme listesi | M | Kısmen (kod var; `POST /v1/waitlist` Sözleşmede) | — | — | Kapalı beta (Sözleşmede); bugün CLI | Kısmen | Yok | API var |
 | ACC-04 Misafiri yükseltme | M | Var | — | — | — | Yok | Yok | API var |
 | ACC-05 Hesap silme | M | Var | Var (`account-purge`) | — | Silme talepleri (Sözleşmede) | Yok | Yok | API var |
-| ACC-06 Aydınlatma ve İYS | M | Var | Var (`iys-sync`) | — | İYS durumu (Yok) | Yok | Yok | API var |
+| ACC-06 Aydınlatma ve İYS | M | Var (0058: e-postadan çıkma ucu, ret adrese) | Var (`iys-sync`; worker çıkma bağlantısını ve tek tıkla ret başlıklarını ekler; saklama adımı) | — | İYS durumu ve çıkma kayıtları (Yok) | Kısmi (`/eposta/cik`, `/bekleme/onay`; hesap izinleri sekmesi yok) | Yok | API var |
 | ACC-07 Veri dışa aktarma | S | Var | — | — | — | Yok | Yok | API var |
 | AI-01 Cümleden arama | S | Var | — | Var | AI yönetimi (Kısmen: bütçe ve kullanım sözleşmede) | Yok | Yok | API, pytest, eval |
 | AI-02 Plan anlatımı | S | Var | — | Var | Aynı | Yok | Yok | Aynı |
@@ -160,7 +160,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | `trip-purge` | 03:50 | Süresi geçen planı siler | A-14 | Sonuç |
 | `account-purge` | Saatlik | 14 günü dolan hesabı siler | A-08 silme talepleri | Sonuç |
 | `analytics-retention` | 03:55 | Analitik saklaması | A-20 | Sonuç |
-| `data-retention` | Saatlik :35 | Saklama (41 §15, 0057): kısa ömürlü kimlik kayıtları, eski oturumlar, e-posta adresleri, olay kutusu, önbellek; dış tıklama anonimleştirme; süresi dolan bölümler | A-14 (`platform.retention_run`: adım, etkilenen satır, sonuç) | Sonuç, hata listesi |
+| `data-retention` | Saatlik :35 | Saklama (41 §15, 0057; 0058 ile 19 adım, süresi geçen çıkma bağlantıları dahil): kısa ömürlü kimlik kayıtları, eski oturumlar, e-posta adresleri, olay kutusu, önbellek; dış tıklama anonimleştirme; süresi dolan bölümler | A-14 (`platform.retention_run`: adım, etkilenen satır, sonuç) | Sonuç, hata listesi |
 | `partition-maintenance` | 03:15 | Denetim ve olay tablolarında bölüm açar | A-14 (kritik: eksik bölüm yazmayı durdurur) | Uyarı |
 | `ai-reference` | 02:35 | AI referans verisi | A-15 | Şimdi çalıştır |
 | `ai-ledger-sweep` | 5 dk | AI bütçe defteri süpürmesi | A-15 | Sonuç |

@@ -3,6 +3,7 @@
 // e-posta istemcilerinin ve güvenlik tarayıcılarının ön izlemesi onay veremez. Kişi "Onaylıyorum"a basınca bir kez
 // `POST /v1/waitlist/marketing-confirmation` çağrılır. Token okunur okunmaz adres çubuğundan ve geçmişten silinir.
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { csrfFromCookie } from '../../../lib/csrf';
 import { CONFIRM_MESSAGES, type ConfirmOutcome, confirmOutcome, confirmToken } from '../../../lib/waitlist-confirm';
 
 type Problem = { code?: string };
@@ -40,11 +41,11 @@ export function ConfirmForm() {
     setBusy(true);
     let result: ConfirmOutcome;
     try {
-      const res = await fetch('/v1/waitlist/marketing-confirmation', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token }),
-      });
+      // Oturum açıksa uç CSRF değeri ister (WEB-03); oturum yoksa çerez de yoktur.
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      const csrf = csrfFromCookie(document.cookie);
+      if (csrf) headers['x-csrf-token'] = csrf;
+      const res = await fetch('/v1/waitlist/marketing-confirmation', { method: 'POST', headers, body: JSON.stringify({ token }) });
       const json = (res.status === 204 ? {} : await res.json().catch(() => ({}))) as Problem;
       result = confirmOutcome(res.status, json.code);
     } catch {

@@ -10,6 +10,8 @@ import { Outbox } from '../../platform/outbox.js';
 import { EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { addressHmac, SECRET_PURPOSE, secretAad } from './address.js';
+import { hasTemplate } from './templates.js';
+import { newUnsubscribeToken, unsubscribeTokenHash } from './unsubscribe.js';
 
 /**
  * Kodun amacı şablonu seçer (AUT-03): giriş, misafirin hesap açması, başka cihazdan plana dönmesi, kayıt birleştirmesi,
@@ -51,6 +53,25 @@ export interface WaitlistConfirmationEmail {
   to: string;
   token: string;
   validDays: number;
+}
+
+/** Pazarlama iletisinin geçerlilik süresi (gün; Varsayım): geç kalan kampanya gönderilmez. */
+export const MARKETING_VALID_DAYS = 7;
+
+/**
+ * Pazarlama iletisi (0058; ACC-06 AC3). Konu, çıkma bağlantısının kime uygulanacağıdır: hesap ya da bekleme listesi
+ * kaydı. İzin gönderim anında yeniden sorulur (`marketing_email_allowed`); burada yazılan satır izin değildir.
+ */
+export interface MarketingEmail {
+  /** Normalize edilmiş adres. */
+  to: string;
+  subject: { type: 'user' | 'waitlist'; id: string };
+  template: string;
+  version: string;
+  /** Gizli olmayan şablon değişkenleri. */
+  payload: Record<string, unknown>;
+  /** Tekilleştirme: aynı kampanya aynı konuya iki kez yazılmaz. */
+  dedupeKey: string;
 }
 
 @Injectable()
@@ -118,6 +139,38 @@ export class EmailOutbox {
       })
       .execute();
     await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'transactional' });
+  }
+
+  /**
+   * Pazarlama iletisi (0058): her iletiye kendi çıkma bağlantısı üretilir ve kaydedilir; token zarf şifreli durur,
+   * gönderimden sonra silinir. worker bağlantısız pazarlama iletisini göndermez (fail-closed). Tekilleştirme anahtarı
+   * çakışırsa ekleme `email_outbox_dedupe_uq` ile düşer ve transaction'la birlikte bağlantı da yazılmaz. `ON CONFLICT`
+   * kullanılmaz: hedef sütunda SELECT yetkisi ister, api ise kutuyu okuyamaz.
+   */
+  async enqueueMarketing(trx: Transaction<Database>, mail: MarketingEmail): Promise<void> {
+    if (!hasTemplate(mail.template, mail.version)) throw new Error('template_unknown');
+    const id = uuidv7();
+    const token = newUnsubscribeToken();
+    const sealed = this.key.seal(Buffer.from(JSON.stringify({ unsubscribe: token }), 'utf8'), secretAad(id, mail.template));
+    await trx
+      .insertInto('notifications.email_outbox')
+      .values({
+        id,
+        category: 'marketing',
+        to_address: mail.to,
+        to_address_hmac: addressHmac(this.keys.addressHmacKey, mail.to),
+        template_code: mail.template,
+        template_version: mail.version,
+        payload: JSON.stringify(mail.payload),
+        secret_payload_ciphertext: sealed.ciphertext,
+        secret_wrapped_dek: sealed.wrappedDek,
+        secret_key_version: sealed.keyVersion,
+        not_after: sql<Date>`now() + make_interval(days => ${MARKETING_VALID_DAYS})`,
+        dedupe_key: mail.dedupeKey,
+      })
+      .execute();
+    await sql`SELECT identity.issue_marketing_unsubscribe(${mail.subject.type}, ${mail.subject.id}::uuid, ${unsubscribeTokenHash(token)})`.execute(trx);
+    await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'marketing' });
   }
 
   async enqueueAccountDeletionScheduled(trx: Transaction<Database>, mail: AccountDeletionEmail): Promise<void> {

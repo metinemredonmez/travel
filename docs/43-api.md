@@ -1670,7 +1670,18 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 - İYS bağlantısı için doğrudan İYS API'si ya da yetkili bir entegratör seçilsin; marka kaydı ve İYS hesabı açılsın. Üretim taşıyıcısı bu arayüze yazılır, gizli bilgi sır yöneticisinde tutulur (KEY).
 - `pending` satırı 2 iş gününden eski kalırsa alarm (P-08 dilimi).
-- İlk pazarlama e-postası şablonu eklendiğinde her iletiye ret bağlantısı ve tek tıkla ret (RFC 8058 `List-Unsubscribe-Post`) konsun; ret bağlantısı aynı rıza kaydını yazsın.
+- ~~İlk pazarlama e-postası şablonu eklendiğinde her iletiye ret bağlantısı ve tek tıkla ret (RFC 8058 `List-Unsubscribe-Post`) konsun; ret bağlantısı aynı rıza kaydını yazsın.~~ Uygulandı (18.12.2026, migration 0058): aşağıdaki "Pazarlama e-postasından çıkma" notu. Kampanya şablonu ve gönderim işi hâlâ yok (metin sahip onayında).
+- Üretim e-posta sağlayıcısı `List-Unsubscribe` ve `List-Unsubscribe-Post` başlıklarını DKIM imzasına katsın (RFC 8058 §3); sağlayıcı seçilince doğrulanır.
+
+**Uygulama notu (18.12.2026, ACC-06 AC3; pazarlama e-postasından çıkma; migration 0058):**
+
+- **Uç:** `unsubscribeMarketing` (`POST /v1/marketing-unsubscribe/{unsubscribeToken}`, satır 21b). Gövdesiz `204`, `Cache-Control: no-store`; bilinmeyen, biçimsiz ya da süresi geçmiş bağlantıda `400 unsubscribe-invalid` (ayırt edilmez). Kimlik yok sayılır (`anonim (kimlik yok sayılır)`): posta sağlayıcısının çerezsiz tek tıkla POST'u (RFC 8058) ve oturumu açık tarayıcı aynı yoldan geçer, CSRF gerekmez; başka siteden gelen POST origin denetiminde 403. GET tanımsız: e-posta tarayıcısının ön yüklemesi reti tetiklemez. Hız sınıfı `marketing-unsubscribe` (IP 600/10 dk; sağlayıcı istekleri az sayıda IP'den gelir, Varsayım).
+- **E-posta:** `EmailOutbox.enqueueMarketing` her iletiye 256 bitlik yeni token üretir; token zarf şifreli gizli yüke, SHA-256 özeti `identity.marketing_unsubscribe_token`'a aynı transaction'da yazılır. worker metnin sonuna sayfa bağlantısını (`/eposta/cik#<token>`) ekler, başlığa `List-Unsubscribe: <…/v1/marketing-unsubscribe/<token>>` ve `List-Unsubscribe-Post: List-Unsubscribe=One-Click` yazar. Bağlantısız pazarlama satırı gönderilmez (`suppressed`, `unsubscribe_missing`; fail-closed). Tekilleştirme anahtarı çakışırsa ekleme düşer ve bağlantı yazılmaz.
+- **Ret adrese uygulanır:** bağlantıyla ret ve hesap ayarındaki ret (`PUT /v1/me/consents`, pazarlama kapalı) aynı adresin hesabını ve onaylı bekleme listesi kaydını birlikte geri alır (İYS izni alıcı adresine göre tutar). Gönderim anı kontrolü adresin en son kararına bakar. Hesap ayarındaki retle geri alınan bekleme listesi izni denetim kaydında `waitlist.marketing_email:withdrawn` olarak görünür; bağlantıyla ret için ayrı denetim kaydı yok, ispat `consent_record` satırıdır (kanal `web`, güncel metin sürümü, İYS `pending`).
+- **Web:** `/eposta/cik` sayfası token'ı `#` sonrasından bir kez okur, adres çubuğundan siler ve yalnız "E-postalardan çık" tıklamasıyla POST eder; sayfa `noindex`, `no-referrer`. Bu dilimde ayrıca `/bekleme/onay` sayfası oturumu açık kullanıcıda CSRF başlığını göndermiyordu (onay 403 alıyordu); ortak `lib/csrf.ts` ile düzeltildi.
+- **Doğrulanmış (testle, yerel):** `packages/db/test/migrations.int.test.ts` (0058: kayıt doğrulaması, adrese ret, tekrar kullanım, süre, eşzamanlı iki ret, en son karar kuralı, saklama adımı, yetki, geri alma), `apps/api/test/waitlist.int.test.ts` (uçtan uca), `apps/api/test/consents.int.test.ts` (hesap reti adrese), `apps/api/test/unit/unsubscribe.unit.test.ts`, `apps/web/lib/marketing-unsubscribe.test.ts`, `apps/web/lib/csrf.test.ts`.
+- **Varsayım:** bağlantı 1 yıl geçerli; metin sonu "Artık almak istemiyorsanız: …" ve "Ret ücretsizdir ve hemen uygulanır." **[HUKUK-UZMAN]** (6563 ve Ticari İletiler Yönetmeliği: ret yolu, ücretsizlik ve süre). Bağlantıyla retten sonra bekleme listesinde yeniden abonelik yolu yok; yeniden izin hesap ayarından verilir.
+- **Açık soru:** bağlantıyla reddetmiş adres bekleme listesine yeniden pazarlama isteğiyle gelirse yeniden onay bağlantısı gitmeli mi? Şimdilik gitmez (onaylanmış satır yeniden onaylanmaz).
 
 **Açık soru (ACC-06):**
 
@@ -2432,6 +2443,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `export` | `POST /v1/me/export` | kullanıcı | 2/gün | Varsayım |
 | `waitlist` | `POST /v1/waitlist` | IP, e-posta | IP 5/saat | Varsayım |
 | `waitlist-confirm` | `POST /v1/waitlist/marketing-confirmation` | IP | IP 30/10 dk (token 256 bit; adres başına onay e-postası 24 saatte bir veritabanında) | Varsayım |
+| `marketing-unsubscribe` | `POST /v1/marketing-unsubscribe/{unsubscribeToken}` | IP | IP 600/10 dk; depo hatasında izin (ret engellenmez; token 256 bit) | Varsayım |
 | `write` | Diğer yazmalar | aktör | 60/dk | Varsayım |
 | `read` | Diğer okumalar | aktör ya da IP | 300/dk | Varsayım |
 | `edge` | `/r/{token}`, `/og/...` | IP | 120/dk (CDN'de) | Varsayım |
@@ -2654,6 +2666,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 20 | PUT | `/v1/me/consents` | Rıza tercihlerimi kaydet | kullanıcı | — | — | — | `write` | — | ACC-06 | INP-01, WEB-03, LOG-01 | listede |
 | 21 | POST | `/v1/waitlist` | Bekleme listesine katıl | anonim / misafir / kullanıcı | — | — | — | `waitlist` | — | ACC-03 | RES-01, INP-01, PRS-01, WEB-03 | listede |
 | 21a | POST | `/v1/waitlist/marketing-confirmation` | Pazarlama iznini e-postadaki bağlantıyla onayla (0056, çift onay) | anonim / misafir / kullanıcı | — | — | — | `waitlist-confirm` | — | ACC-03, ACC-06 | RES-01, INP-01, AZ-04, WEB-03, DAT-01 | eklendi (D4-04, sahip kararı 18.12.2026) |
+| 21b | POST | `/v1/marketing-unsubscribe/{unsubscribeToken}` | Pazarlama e-postasından çık (bağlantı ya da tek tıkla ret, RFC 8058; 0058) | anonim (kimlik yok sayılır) | — | — | — | `marketing-unsubscribe` | — | ACC-06 | AZ-03, DAT-01, WEB-03, LOG-02, RES-01 | eklendi (18.12.2026) |
 | 22 | POST | `/v1/me/guest-memberships/claim` | Misafir üyeliğini hesaba bağla | kullanıcı oturumu + misafir çerezi (yalnız web) | — | — | zorunlu | `guest-claim` | — | ACC-04, GRP-03 | AZ-04, BUS-02, SES-02, SES-04, AZ-01, LOG-01, WEB-03 | listede |
 | 23 | GET | `/v1/regions` | Pilot bölgeleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-01 | AZ-03 | listede |
 | 24 | GET | `/v1/districts` | İlçe ara | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-02 | INP-01, INP-02, RES-01 | listede |

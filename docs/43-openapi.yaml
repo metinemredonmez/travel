@@ -1611,6 +1611,47 @@ paths:
       x-controls: [RES-01, INP-01, AZ-04, WEB-03, DAT-01]
       x-prd-stories: [ACC-03, ACC-06]
       x-prd-a8: added
+  "/v1/marketing-unsubscribe/{unsubscribeToken}":
+    post:
+      operationId: unsubscribeMarketing
+      tags: [Kimlik]
+      summary: Pazarlama e-postalarından e-postadaki bağlantıyla çık
+      description: "Kimliksiz: bağlantı yetkidir (ACC-06 AC3; migration 0058). Her pazarlama iletisi kendi bağlantısını taşır: metindeki sayfa (`/eposta/cik#<token>`; token `#` sonrasında, sayfa yalnız kişinin tıklamasıyla bu ucu çağırır) ve RFC 8058 tek tıkla ret başlıkları (`List-Unsubscribe: <…/v1/marketing-unsubscribe/<token>>`, `List-Unsubscribe-Post: List-Unsubscribe=One-Click`). Posta sağlayıcısının isteği çerezsiz ve `application/x-www-form-urlencoded` gövdeyle gelir; gövde okunmaz, oturuma bakılmaz. Ret adrese uygulanır: aynı adresin hesabı ve onaylanmış bekleme listesi kaydı için güncel pazarlama kararı izinse geri alma kaydı yazılır (kanal `web`, İYS kuyruğu) ve gönderim anında uygulanır. Bağlantı 1 yıl geçerlidir (Varsayım) ve tekrar kullanılabilir: zaten geri alınmış izinde de 204. Bilinmeyen, biçimsiz ve süresi geçmiş bağlantı aynı 400 `unsubscribe-invalid` yanıtını alır. İstek logu yalnız rota şablonunu yazar (LOG-02)."
+      parameters:
+        - $ref: "#/components/parameters/UnsubscribeToken"
+      responses:
+        "204":
+          description: Ret kaydedildi (ya da izin zaten geri alınmıştı).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: marketing-unsubscribe
+      x-controls: [AZ-03, DAT-01, WEB-03, LOG-02, RES-01]
+      x-prd-stories: [ACC-06]
+      x-prd-a8: added
+      x-deviation: "Ek A.8'de yok: pazarlama iletisindeki ret bağlantısının hedefi (6563, Ticari İletiler Yönetmeliği **[HUKUK-UZMAN]**; RFC 8058)."
   "/v1/me/guest-memberships/claim":
     post:
       operationId: claimGuestMembership
@@ -10006,6 +10047,16 @@ components:
         minLength: 43
         maxLength: 43
         pattern: "^[A-Za-z0-9_-]{43}$"
+    UnsubscribeToken:
+      name: unsubscribeToken
+      in: path
+      required: true
+      description: "Pazarlama iletisindeki çıkma bağlantısının token'ı (256 bit, base64url; 0058). Kayıtta yalnız SHA-256'sı tutulur; istek logu yalnız rota şablonunu yazar (LOG-02)."
+      schema:
+        type: string
+        minLength: 43
+        maxLength: 43
+        pattern: "^[A-Za-z0-9_-]{43}$"
     ShareId:
       name: shareId
       in: path
@@ -10143,6 +10194,16 @@ components:
                 detail: Bağlantı geçersiz, süresi geçmiş ya da kullanılmış. Bekleme listesi formundan yeniden isteyin.
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: confirmation-invalid
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            unsubscribeInvalid:
+              summary: Pazarlama çıkma bağlantısı geçersiz ya da süresi geçmiş (ayırt edilmez)
+              value:
+                type: "https://example.internal/problems/unsubscribe-invalid"
+                title: Bağlantı geçersiz
+                status: 400
+                detail: Bağlantı geçersiz ya da süresi geçmiş. Hesabınız varsa ayarlardan, yoksa İYS üzerinden ret bildirebilirsiniz.
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: unsubscribe-invalid
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
             deviceLinkCodeInvalid:
               summary: Cihaz bağlama kodu geçersiz (ayırt edilmez)

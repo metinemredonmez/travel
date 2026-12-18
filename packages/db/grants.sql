@@ -74,6 +74,10 @@ GRANT INSERT ON identity.beta_invite_redemption TO app_api;
 -- Pazarlama izni e-postadaki onay bağlantısıyla verilir (0056, D4-04): katılma ve onay iki dar fonksiyon.
 GRANT EXECUTE ON FUNCTION identity.join_waitlist(text, text, text, boolean, text, bytea),
   identity.confirm_waitlist_marketing(bytea, text) TO app_api;
+-- Pazarlama e-postasından çıkma (0058; ACC-06 AC3): bağlantıyı yalnız iletiyi kutuya yazan api kaydeder (worker gizli
+-- yük yazamaz). Bağlantıyla ret ve hesap ayarındaki ret adrese uygulanır; token tablosuna yetki yok.
+GRANT EXECUTE ON FUNCTION identity.issue_marketing_unsubscribe(text, uuid, bytea),
+  identity.unsubscribe_marketing(bytea, text), identity.withdraw_marketing(text, uuid, text, text) TO app_api;
 -- Cihaz bağlama kodu (GRP-14, PRD §6.5): api üretir, okur, yalnız tüketim ve iptal sütunlarını günceller. Kodun ham
 -- değeri saklanmaz (HMAC); ekleme ve güncelleme kuralları tetikleyicide (0020).
 GRANT SELECT, INSERT ON identity.device_link_code TO app_api;
@@ -430,3 +434,5 @@ GRANT EXECUTE ON FUNCTION platform.purge_analytics(integer) TO app_worker;
 -- silme yetkisi verilmez; bölüm düşürme fonksiyonu yalnız adım fonksiyonundan çağrılır.
 GRANT EXECUTE ON FUNCTION platform.retention_steps(), platform.retention_step(text, integer),
   platform.record_retention_run(text, timestamptz, integer, text) TO app_worker;
+-- 0058: 0057'nin adım fonksiyonu yeni adım fonksiyonunun içinden çağrılır; worker onu doğrudan çağıramaz.
+REVOKE ALL ON FUNCTION platform.retention_step_0057(text, integer) FROM app_worker;

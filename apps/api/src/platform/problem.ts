@@ -231,6 +231,12 @@ export const Problems = {
     title: 'Bağlantı geçersiz',
     detail: 'Bağlantı geçersiz, süresi geçmiş ya da kullanılmış. Bekleme listesi formundan yeniden isteyin.',
   }),
+  unsubscribeInvalid: (): ProblemInit => ({
+    status: 400,
+    code: 'unsubscribe-invalid',
+    title: 'Bağlantı geçersiz',
+    detail: 'Bağlantı geçersiz ya da süresi geçmiş. Hesabınız varsa ayarlardan, yoksa İYS üzerinden ret bildirebilirsiniz.',
+  }),
   deviceLinkCodeInvalid: (): ProblemInit => ({
     status: 400,
     code: 'device-link-code-invalid',

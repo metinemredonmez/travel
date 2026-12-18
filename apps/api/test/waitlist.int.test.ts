@@ -1,5 +1,5 @@
-// Bekleme listesi pazarlama izni için çift onay uçtan uca (sahip kararı 18.12.2026; migration 0056; denetim D4-04;
-// DAT-01, AZ-04, RES-01, BUS-02). Gerçek PostgreSQL + Valkey; onay e-postasını worker yerel dosya taşıyıcısına yazar,
+// Bekleme listesi pazarlama izni için çift onay ve e-postadaki çıkma bağlantısı uçtan uca (sahip kararı 18.12.2026;
+// migration 0056 ve 0058; denetim D4-04; ACC-06 AC3, DAT-01, AZ-04, RES-01, BUS-02). Gerçek PostgreSQL + Valkey; onay e-postasını worker yerel dosya taşıyıcısına yazar,
 // bağlantı oradan okunur. İYS taşıyıcısı testte sahte; dışarıya istek yok.
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp } from 'node:fs/promises';
@@ -11,9 +11,12 @@ import type { INestApplicationContext } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Redis } from 'ioredis';
 import { IysSyncHandler } from '../src/modules/identity/iys-sync.handler.js';
+import { EmailSendHandler } from '../src/modules/notifications/email-send.handler.js';
+import { EmailOutbox } from '../src/modules/notifications/index.js';
 import type { IysConsent, IysTransport } from '../src/modules/identity/iys-transport.js';
 import { RESPONSE_FLOOR_MS } from '../src/modules/identity/waitlist.js';
-import { createDatabase } from '../src/platform/database.js';
+import { createDatabase, type Db } from '../src/platform/database.js';
+import { DATABASE } from '../src/platform/tokens.js';
 import type { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
@@ -262,6 +265,124 @@ test('eşzamanlı iki onay (0056; BUS-02): aynı bağlantıyla paralel iki istek
   const results = await Promise.all([post(CONFIRM, { token }), post(CONFIRM, { token }), post(CONFIRM, { token })]);
   assert.deepEqual(results.map((r) => r.status).sort(), [204, 400, 400]);
   assert.equal((await marketingConsents((await entry(ada))?.id ?? '')).length, 1);
+});
+
+/** Kutudaki satırın durumu (worker bitirene dek bekler). */
+async function settled(id: string): Promise<{ status: string; secret: boolean; error: string | null }> {
+  for (let i = 0; i < 300; i++) {
+    const [row] = await asOwner<{ status: string; secret: boolean; error: string | null }>(
+      'SELECT status, secret_payload_ciphertext IS NOT NULL AS secret, last_error_code AS error FROM notifications.email_outbox WHERE id = $1',
+      [id],
+    );
+    if (row && !['pending', 'sending'].includes(row.status)) return row;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error('e-posta sonuçlanmadı');
+}
+
+async function marketingRow(dedupeKey: string): Promise<string> {
+  const [row] = await asOwner<{ id: string }>('SELECT id FROM notifications.email_outbox WHERE dedupe_key = $1', [dedupeKey]);
+  if (!row) throw new Error('pazarlama satırı yok');
+  return row.id;
+}
+
+test('pazarlama çıkma bağlantısı (0058; ACC-06 AC3, DAT-01): her pazarlama iletisi kendi bağlantısını ve tek tıkla ret başlıklarını taşır; posta sağlayıcısının çerezsiz POST\'u reti yazar; sonraki ileti gönderilmez; bağlantı tekrar kullanılabilir; bağlantısız pazarlama satırı gönderilmez', async () => {
+  const baris = address('baris');
+  assert.equal((await join_(baris, true)).status, 202);
+  const [confirmation] = await outbox(baris);
+  assert.equal((await post(CONFIRM, { token: (await confirmMail(confirmation?.id ?? '')).token })).status, 204);
+  const subject = (await entry(baris))?.id ?? '';
+  const emails = app.get(EmailOutbox);
+  const db = app.get<Db>(DATABASE);
+  // Kampanya şablonu henüz yok (metin sahip onayında); test gizli yüksüz bir şablonla pazarlama kategorisini dener.
+  const enqueue = (key: string) =>
+    db.transaction().execute((trx) =>
+      emails.enqueueMarketing(trx, {
+        to: baris,
+        subject: { type: 'waitlist', id: subject },
+        template: 'account_deletion_scheduled',
+        version: '1',
+        payload: { effectiveAt: '2027-01-15T09:00:00Z' },
+        dedupeKey: key,
+      }),
+    );
+
+  // 1. İleti kutuya yazılır; aynı anahtarla ikinci ekleme düşer, transaction'la ikinci bağlantı da yazılmaz. Bilinmeyen
+  // şablon reddedilir.
+  await enqueue(`kampanya-1-${run}`);
+  await assert.rejects(enqueue(`kampanya-1-${run}`), /email_outbox_dedupe_uq/);
+  await assert.rejects(
+    db.transaction().execute((trx) =>
+      emails.enqueueMarketing(trx, { to: baris, subject: { type: 'waitlist', id: subject }, template: 'yok', version: '1', payload: {}, dedupeKey: `yok-${run}` }),
+    ),
+    /template_unknown/,
+  );
+  const [tokens] = await asOwner<{ n: number }>("SELECT count(*)::int AS n FROM identity.marketing_unsubscribe_token WHERE subject_type = 'waitlist' AND subject_id = $1", [subject]);
+  assert.equal(tokens?.n, 1);
+
+  // 2. Gönderilen ileti: metnin sonunda sayfa bağlantısı (`#` sonrası), başlıkta aynı token'la tek tıkla ret; gizli yük
+  // gönderimden sonra silinir.
+  const first = await marketingRow(`kampanya-1-${run}`);
+  assert.deepEqual(await settled(first), { status: 'sent', secret: false, error: null });
+  const eml = await readFile(join(mailDir, `${first}.eml`), 'utf8');
+  const page = /http:\/\/127\.0\.0\.1:3000\/eposta\/cik#([A-Za-z0-9_-]{43})\r\n/.exec(eml)?.[1];
+  const header = /\r\nList-Unsubscribe: <http:\/\/127\.0\.0\.1:3000\/v1\/marketing-unsubscribe\/([A-Za-z0-9_-]{43})>\r\n/.exec(eml)?.[1];
+  assert.ok(page && header && page === header, 'sayfa ve başlık aynı token');
+  assert.match(eml, /\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n/);
+  const token = page;
+
+  // 3. GET hiçbir şey değiştirmez (ön yükleme); başka siteden gelen POST reddedilir; bilinmeyen ya da biçimsiz bağlantı
+  // aynı 400.
+  assert.notEqual((await fetch(`${base}/v1/marketing-unsubscribe/${token}`)).status, 204);
+  const cross = await fetch(`${base}/v1/marketing-unsubscribe/${token}`, { method: 'POST', headers: { origin: 'https://baska.example' } });
+  assert.equal(cross.status, 403);
+  for (const bad of ['Q'.repeat(43), 'Q'.repeat(42), `${'Q'.repeat(42)}=`]) {
+    const r = await fetch(`${base}/v1/marketing-unsubscribe/${encodeURIComponent(bad)}`, { method: 'POST' });
+    const body = (await r.json()) as Record<string, unknown>;
+    assert.deepEqual([r.status, body.code], [400, 'unsubscribe-invalid'], bad);
+    assert.deepEqual(validate('#/components/schemas/Problem', body), []);
+  }
+  assert.deepEqual((await marketingConsents(subject)).map((c) => c.action), ['granted']);
+
+  // 4. Posta sağlayıcısının tek tıkla reti (RFC 8058): çerezsiz, Origin'siz, form gövdeli POST. Ret kaydı web kanalı,
+  // güncel metin sürümü ve İYS kuyruğuyla yazılır.
+  const oneClick = await fetch(`${base}/v1/marketing-unsubscribe/${token}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'List-Unsubscribe=One-Click',
+  });
+  assert.equal(oneClick.status, 204, await oneClick.clone().text());
+  assert.equal(oneClick.headers.get('cache-control'), 'no-store');
+  assert.deepEqual((await marketingConsents(subject)).at(-1), { action: 'withdrawn', iys_status: 'pending', document_version: notice, channel: 'web' });
+
+  // 5. Sonraki pazarlama iletisi gönderilmez (ret gönderim anında); bağlantı sayfadan yeniden kullanılınca 204, yeni
+  // kayıt yok.
+  await enqueue(`kampanya-2-${run}`);
+  assert.deepEqual(await settled(await marketingRow(`kampanya-2-${run}`)), { status: 'suppressed', secret: false, error: null });
+  const again = await fetch(`${base}/v1/marketing-unsubscribe/${token}`, { method: 'POST', headers: { origin: ORIGIN, 'sec-fetch-site': 'same-origin' } });
+  assert.equal(again.status, 204);
+  assert.equal((await marketingConsents(subject)).length, 2);
+
+  // 6. İYS: ret olarak gider.
+  const iys = new FakeIys();
+  await new IysSyncHandler(workerDb.db, iys, registry).run();
+  assert.deepEqual(sentTo(iys, baris).map((c) => c.granted), [true, false]);
+
+  // 7. Bağlantısız pazarlama satırı (elle ya da hatalı kodla yazılmış) izinli adrese de gönderilmez.
+  const kerem = address('kerem');
+  assert.equal((await join_(kerem, true)).status, 202);
+  const [keremMail] = await outbox(kerem);
+  assert.equal((await post(CONFIRM, { token: (await confirmMail(keremMail?.id ?? '')).token })).status, 204);
+  const [bare] = await asOwner<{ id: string }>(
+    `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload)
+     VALUES (uuidv7(), 'marketing', $1, sha256(convert_to($1, 'UTF8')), 'account_deletion_scheduled', '1', '{"effectiveAt":"2027-01-15T09:00:00Z"}')
+     RETURNING id`,
+    [kerem],
+  );
+  const controller = new AbortController();
+  await worker.get(EmailSendHandler).handle({ emailOutboxId: bare?.id ?? '' }, { jobId: 'test', attemptsMade: 0, isFinalAttempt: false, signal: controller.signal });
+  assert.deepEqual(await settled(bare?.id ?? ''), { status: 'suppressed', secret: false, error: 'unsubscribe_missing' });
+  assert.equal(await readFile(join(mailDir, `${bare?.id ?? ''}.eml`), 'utf8').catch(() => null), null);
 });
 
 before(async () => {

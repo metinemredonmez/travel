@@ -12,6 +12,8 @@ export interface OutgoingEmail {
   to: string;
   subject: string;
   text: string;
+  /** Pazarlama iletisi (0058): RFC 8058 tek tıkla ret adresi; `List-Unsubscribe` ve `List-Unsubscribe-Post` yazılır. */
+  listUnsubscribe?: string;
 }
 
 export interface MailTransport {
@@ -37,12 +39,21 @@ export class FileMailTransport implements MailTransport {
     if (!HEADER_SAFE.test(mail.to) || !HEADER_SAFE.test(mail.subject) || !HEADER_SAFE.test(this.config.from)) {
       throw new MailTransportError('header_injection');
     }
+    if (mail.listUnsubscribe !== undefined && !/^https?:\/\/[^\s<>]+$/.test(mail.listUnsubscribe)) {
+      throw new MailTransportError('header_injection');
+    }
+    // Üretim sağlayıcısı DKIM imzasına bu iki başlığı da katmalı (RFC 8058 §3).
+    const unsubscribe =
+      mail.listUnsubscribe === undefined
+        ? []
+        : [`List-Unsubscribe: <${mail.listUnsubscribe}>`, 'List-Unsubscribe-Post: List-Unsubscribe=One-Click'];
     const message = [
       `From: ${this.config.from}`,
       `To: ${mail.to}`,
       `Subject: =?UTF-8?B?${Buffer.from(mail.subject, 'utf8').toString('base64')}?=`,
       `Date: ${new Date().toUTCString()}`,
       `Message-ID: <${mail.id}@travel.invalid>`,
+      ...unsubscribe,
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=utf-8',
       'Content-Transfer-Encoding: 8bit',

@@ -164,6 +164,49 @@ test('rıza tercihleri (AC2, AC3): yalnız kullanıcı; aydınlatma sürümü g�
   assert.equal((await put(forged, { analytics: true, marketingEmail: false })).status, 401);
 });
 
+test('hesaptaki pazarlama reti adrese uygulanır (0058; ACC-06 AC3, DAT-01): aynı adresin onaylı bekleme listesi izni de geri alınır, kanal istekten; denetim kaydında yazılır; başka adres etkilenmez', async () => {
+  const kerem = await newUser('adres');
+  const other = email('baska');
+  const confirmHash = (byte: string) => Buffer.alloc(32, byte);
+  // Bekleme listesinde aynı adres ve başka bir adres; ikisinin de pazarlama izni onaylı (0056 akışı).
+  for (const [addr, byte] of [[email('adres'), 'a'], [other, 'b']] as const) {
+    await asOwner("SELECT identity.join_waitlist($1, NULL, 'web', true, $2, $3)", [addr, notice, confirmHash(byte)]);
+    await asOwner("SELECT identity.confirm_waitlist_marketing($1, 'web')", [confirmHash(byte)]);
+  }
+  const waitlistDecisions = (addr: string) =>
+    asOwner<{ action: string; channel: string; iys_status: string }>(
+      `SELECT c.action, c.channel, c.iys_status FROM identity.consent_record c JOIN identity.waitlist_entry w ON w.id = c.subject_id
+        WHERE c.subject_type = 'waitlist' AND w.email_normalized = $1 AND c.purpose = 'marketing_email' ORDER BY c.created_at, c.id`,
+      [addr],
+    );
+
+  // Hesapta izin hiç yokken ret: hesaba satır yazılmaz ama adresin bekleme listesi izni geri alınır.
+  const off = await put(kerem.client, { analytics: false, marketingEmail: false });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.deepEqual(await rows(kerem.id), []);
+  assert.deepEqual(await waitlistDecisions(email('adres')), [
+    { action: 'granted', channel: 'web', iys_status: 'pending' },
+    { action: 'withdrawn', channel: 'web', iys_status: 'pending' },
+  ]);
+  assert.equal((await waitlistDecisions(other)).length, 1, 'başka adres değişmez');
+  const [audit] = await asOwner<{ after: { changed: string[] } }>(
+    "SELECT after FROM platform.audit_log WHERE action = 'identity.consent.update' AND actor_id = $1 ORDER BY occurred_at DESC, id DESC LIMIT 1",
+    [kerem.id],
+  );
+  assert.deepEqual(audit?.after.changed, ['waitlist.marketing_email:withdrawn']);
+
+  // Hesapta yeniden izin, sonra ret: ikinci retle yazılacak bekleme listesi kaydı yok; hesap satırı yazılır.
+  assert.equal((await put(kerem.client, { analytics: false, marketingEmail: true, privacyNoticeVersion: notice })).status, 200);
+  assert.equal((await put(kerem.client, { analytics: false, marketingEmail: false })).status, 200);
+  assert.deepEqual((await rows(kerem.id)).filter((x) => x.purpose === 'marketing_email').map((x) => x.action), ['granted', 'withdrawn']);
+  assert.equal((await waitlistDecisions(email('adres'))).length, 2);
+  assert.equal(
+    (await asOwner<{ ok: boolean }>('SELECT identity.marketing_email_allowed($1) AS ok', [email('adres')]))[0]?.ok,
+    false,
+  );
+  await asOwner('DELETE FROM identity.waitlist_entry WHERE email_normalized = ANY($1)', [[email('adres'), other]]);
+});
+
 test('İYS aktarımı (AC3): bekleyen pazarlama satırları eskiden yeniye onay ve ret olarak gider; reddedilen ve parti hatası yeniden denenir; kapalı taşıyıcı bir şey yapmaz; hesabı silinen konu aktarılmaz', async () => {
   // Önceki koşulardan kalan satırları temizlemek için bir kez boşalt.
   const drain = new FakeIys();

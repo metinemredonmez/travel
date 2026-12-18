@@ -736,6 +736,10 @@ const APP_API_PRIVILEGES = [
   // e-postadaki onay bağlantısıyla (0056): onay da tek fonksiyon.
   'function:identity.join_waitlist(text,text,text,boolean,text,bytea):EXECUTE',
   'function:identity.confirm_waitlist_marketing(bytea,text):EXECUTE',
+  // Pazarlama çıkma bağlantısı (0058): kayıt, bağlantıyla ret ve adrese ret yalnız fonksiyonla; token tablosuna yetki yok.
+  'function:identity.issue_marketing_unsubscribe(text,uuid,bytea):EXECUTE',
+  'function:identity.unsubscribe_marketing(bytea,text):EXECUTE',
+  'function:identity.withdraw_marketing(text,uuid,text,text):EXECUTE',
   // Analitik (PLT-01): tabloya yetki yok; kayıt (rıza kontrolü içeride) ve rıza geri alınınca silme fonksiyonla.
   'function:platform.record_analytics(text,text,uuid,bytea,bytea):EXECUTE',
   'function:platform.forget_analytics_actor(uuid,bytea):EXECUTE',
@@ -7082,7 +7086,8 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
 
   // 1. Adım listesi tek kaynak; bilinmeyen adım ve sınır dışı grup reddedilir.
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
-  assert.equal(list?.steps.length, 18);
+  // 0058 listeye `marketing_unsubscribe_token` adımını ekler.
+  assert.equal(list?.steps.length, 19);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -7394,4 +7399,188 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   await migrator.up();
   assert.equal(await step('otp_challenge'), 0);
   await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE 'r57.%.${run}@example.test'`);
+});
+
+test('Pazarlama çıkma bağlantısı (0058; ACC-06 AC3, DAT-01, AZ-03): bağlantı yalnız api ile ve var olan konuya kaydedilir; ret adrese uygulanır, tekrar kullanılabilir, süresi geçince geçmez; eşzamanlı iki ret tek kayıt yazar; gönderim izni bekleme listesini de tanır ve en son kararla verilir; saklama süresi geçen bağlantıyı siler; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const addr = (label: string) => `u58.${label}.${run}@example.test`;
+  const hash = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  const user = async (label: string) =>
+    (
+      await query<{ id: string }>(
+        migratorUrl,
+        `INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ('${addr(label)}', 'admin_seed') RETURNING id`,
+      )
+    )[0]?.id ?? '';
+  // Bekleme listesi kaydı ve onaylanmış pazarlama izni (0056 akışı).
+  const waitlist = async (label: string, confirmHash: string) => {
+    await query(apiUrl, `SELECT identity.join_waitlist('${addr(label)}', NULL, 'web', true, 'test-1', ${confirmHash})`);
+    await query(apiUrl, `SELECT identity.confirm_waitlist_marketing(${confirmHash}, 'web')`);
+    return (await query<{ id: string }>(migratorUrl, `SELECT id FROM identity.waitlist_entry WHERE email_normalized = '${addr(label)}'`))[0]?.id ?? '';
+  };
+  const grant = (type: string, id: string) =>
+    query(
+      apiUrl,
+      `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+       VALUES ('${type}', '${id}', 'marketing_email', 'granted', 'pazarlama', 'test-1', 'web', 'pending')`,
+    );
+  const decisions = async (type: string, id: string) =>
+    (
+      await query<{ action: string; document_version: string; channel: string; iys_status: string }>(
+        migratorUrl,
+        `SELECT action, document_version, channel, iys_status FROM identity.consent_record
+          WHERE subject_type = '${type}' AND subject_id = '${id}' AND purpose = 'marketing_email' ORDER BY created_at, id`,
+      )
+    ).map((c) => `${c.action}:${c.document_version}:${c.channel}:${c.iys_status}`);
+  const issue = (type: string, id: string, h: string) => query(apiUrl, `SELECT identity.issue_marketing_unsubscribe('${type}', '${id}', ${h})`);
+  const unsubscribe = async (h: string) =>
+    (await query<{ ok: boolean }>(apiUrl, `SELECT identity.unsubscribe_marketing(${h}, 'test-58') AS ok`))[0]?.ok;
+  const allowed = async (label: string) =>
+    (await query<{ ok: boolean }>(workerUrl, `SELECT identity.marketing_email_allowed('${addr(label)}') AS ok`))[0]?.ok;
+  const users: string[] = [];
+  try {
+    // 1. Kayıt: token özeti 32 bayt, konu türü bilinen ve konu var olmalı.
+    const selin = await user('selin');
+    users.push(selin);
+    await assert.rejects(issue('user', selin, `decode(repeat('ab', 31), 'hex')`), /token hash must be 32 bytes/);
+    await assert.rejects(issue('guest_member', selin, hash('a0')), /unknown subject type/);
+    await assert.rejects(issue('waitlist', selin, hash('a0')), /subject not found/);
+
+    // 2. Ret adrese uygulanır: aynı adresin hesabı ve onaylı bekleme listesi kaydı birlikte geri alınır (kanal web,
+    // güncel sürüm, İYS kuyruğu). Bağlantı tekrar kullanılabilir; ikinci kullanım yeni kayıt yazmaz.
+    await grant('user', selin);
+    const selinW = await waitlist('selin', hash('a1'));
+    assert.equal(await allowed('selin'), true);
+    await issue('waitlist', selinW, hash('b1'));
+    assert.equal(await unsubscribe(hash('b1')), true);
+    assert.deepEqual(await decisions('user', selin), ['granted:test-1:web:pending', 'withdrawn:test-58:web:pending']);
+    assert.deepEqual(await decisions('waitlist', selinW), ['granted:test-1:web:pending', 'withdrawn:test-58:web:pending']);
+    assert.equal(await allowed('selin'), false);
+    assert.equal(await unsubscribe(hash('b1')), true);
+    assert.equal((await decisions('user', selin)).length + (await decisions('waitlist', selinW)).length, 4);
+    const [used] = await query<{ used: boolean }>(migratorUrl, `SELECT used_at IS NOT NULL AS used FROM identity.marketing_unsubscribe_token WHERE token_hash = ${hash('b1')}`);
+    assert.equal(used?.used, true);
+
+    // 3. Bilinmeyen, biçimsiz ve süresi geçmiş bağlantı hiçbir şey yazmaz.
+    const deniz = await user('deniz');
+    users.push(deniz);
+    await grant('user', deniz);
+    await issue('user', deniz, hash('b2'));
+    await query(migratorUrl, `UPDATE identity.marketing_unsubscribe_token SET created_at = now() - interval '2 days', expires_at = now() - interval '1 second' WHERE token_hash = ${hash('b2')}`);
+    assert.equal(await unsubscribe(hash('b2')), false);
+    assert.equal(await unsubscribe(hash('ee')), false);
+    assert.equal(await unsubscribe(`decode(repeat('ab', 31), 'hex')`), false);
+    assert.deepEqual(await decisions('user', deniz), ['granted:test-1:web:pending']);
+
+    // 4. Gönderim izni: yalnız onaylı bekleme listesi izni de yeter; listeden çıkarılınca biter. En son karar geçerli:
+    // hesap reti eski bekleme listesi iznini geçer, yeni hesap izni yeniden açar; en son izin askıdaki hesaptaysa eski
+    // bekleme listesi izni devreye girmez.
+    const adaW = await waitlist('ada', hash('a2'));
+    assert.equal(await allowed('ada'), true);
+    await query(migratorUrl, `UPDATE identity.waitlist_entry SET status = 'removed' WHERE id = '${adaW}'`);
+    assert.equal(await allowed('ada'), false);
+    await query(migratorUrl, `UPDATE identity.waitlist_entry SET status = 'waiting' WHERE id = '${adaW}'`);
+    const ada = await user('ada');
+    users.push(ada);
+    await query(
+      apiUrl,
+      `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+       VALUES ('user', '${ada}', 'marketing_email', 'withdrawn', 'pazarlama', 'test-1', 'web', 'pending')`,
+    );
+    assert.equal(await allowed('ada'), false);
+    await grant('user', ada);
+    assert.equal(await allowed('ada'), true);
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'suspended' WHERE id = '${ada}'`);
+    assert.equal(await allowed('ada'), false);
+    // Onaysız bekleme listesi kaydındaki (eski) izin karar sayılmaz.
+    await query(apiUrl, `SELECT identity.join_waitlist('${addr('mert')}', NULL, 'web', false, 'test-1', NULL)`);
+    const mertW = (await query<{ id: string }>(migratorUrl, `SELECT id FROM identity.waitlist_entry WHERE email_normalized = '${addr('mert')}'`))[0]?.id ?? '';
+    await grant('waitlist', mertW);
+    assert.equal(await allowed('mert'), false);
+
+    // 5. Hesap reti (api, hesap ayarı): adresin bekleme listesi izni de geri alınır; yazılacak yoksa 0. Doğrulama.
+    const kerem = await user('kerem');
+    users.push(kerem);
+    const keremW = await waitlist('kerem', hash('a3'));
+    await grant('user', kerem);
+    const withdraw = async (type: string, id: string, channel = 'web') =>
+      (await query<{ n: number }>(apiUrl, `SELECT identity.withdraw_marketing('${type}', '${id}', 'test-58', '${channel}') AS n`))[0]?.n;
+    assert.equal(await withdraw('user', kerem, 'mobile'), 2);
+    assert.equal(await withdraw('user', kerem), 0);
+    assert.deepEqual((await decisions('waitlist', keremW)).at(-1), 'withdrawn:test-58:mobile:pending');
+    await assert.rejects(withdraw('user', kerem, 'email'), /invalid withdrawal/);
+    await assert.rejects(withdraw('trip', kerem), /unknown subject type/);
+
+    // 6. Eşzamanlı iki ret (aynı adresin iki bağlantısı): ikinci, birincinin kilidini bekler; konu başına tek kayıt.
+    const ece = await user('ece');
+    users.push(ece);
+    await grant('user', ece);
+    await issue('user', ece, hash('c1'));
+    await issue('user', ece, hash('c2'));
+    const a = new pg.Client({ connectionString: apiUrl });
+    const b = new pg.Client({ connectionString: apiUrl });
+    await a.connect();
+    await b.connect();
+    try {
+      await a.query('BEGIN');
+      const first = await a.query<{ ok: boolean }>(`SELECT identity.unsubscribe_marketing(${hash('c1')}, 'test-58') AS ok`);
+      const second = b.query<{ ok: boolean }>(`SELECT identity.unsubscribe_marketing(${hash('c2')}, 'test-58') AS ok`);
+      await new Promise((r) => setTimeout(r, 200));
+      await a.query('COMMIT');
+      assert.equal(first.rows[0]?.ok, true);
+      assert.equal((await second).rows[0]?.ok, true);
+    } finally {
+      await a.end();
+      await b.end();
+    }
+    assert.deepEqual(await decisions('user', ece), ['granted:test-1:web:pending', 'withdrawn:test-58:web:pending']);
+
+    // 7. Saklama: süresi 30 günden önce geçen bağlantı silinir, yenisi kalır; 0057 adım fonksiyonu worker'a kapalı.
+    const [steps] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
+    assert.equal(steps?.steps.at(-1), 'marketing_unsubscribe_token');
+    await issue('user', ece, hash('d1'));
+    await issue('user', ece, hash('d2'));
+    await query(migratorUrl, `UPDATE identity.marketing_unsubscribe_token SET created_at = now() - interval '400 days', expires_at = now() - interval '31 days' WHERE token_hash = ${hash('d1')}`);
+    await query(migratorUrl, `UPDATE identity.marketing_unsubscribe_token SET created_at = now() - interval '400 days', expires_at = now() - interval '29 days' WHERE token_hash = ${hash('d2')}`);
+    const [deleted] = await query<{ n: number }>(workerUrl, "SELECT platform.retention_step('marketing_unsubscribe_token', 100) AS n");
+    assert.ok((deleted?.n ?? 0) >= 1);
+    const left = await query<{ k: string }>(
+      migratorUrl,
+      `SELECT encode(token_hash, 'hex') AS k FROM identity.marketing_unsubscribe_token WHERE token_hash IN (${hash('d1')}, ${hash('d2')})`,
+    );
+    assert.deepEqual(left.map((r) => r.k), ['d2'.repeat(32)]);
+    await assert.rejects(query(workerUrl, "SELECT platform.retention_step('marketing_unsubscribe_token', 0)"), /batch must be between/);
+    assert.equal((await query<{ n: number }>(workerUrl, "SELECT platform.retention_step('otp_challenge', 10) AS n")).length, 1, 'öteki adımlar 0057 fonksiyonuna gider');
+    await assert.rejects(query(workerUrl, "SELECT platform.retention_step('consent_record', 10)"), /unknown retention step/);
+    await assert.rejects(query(workerUrl, "SELECT platform.retention_step_0057('otp_challenge', 10)"), /permission denied/);
+
+    // 8. Yetki: worker bağlantı fonksiyonlarını çağıramaz; api token tablosunu okuyamaz ve yazamaz.
+    await assert.rejects(query(workerUrl, `SELECT identity.unsubscribe_marketing(${hash('b1')}, 'test-58')`), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT identity.issue_marketing_unsubscribe('user', '${ece}', ${hash('e1')})`), /permission denied/);
+    await assert.rejects(query(workerUrl, `SELECT identity.withdraw_marketing('user', '${ece}', 'test-58', 'web')`), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT * FROM identity.marketing_unsubscribe_token'), /permission denied/);
+    await assert.rejects(query(apiUrl, `DELETE FROM identity.marketing_unsubscribe_token`), /permission denied/);
+
+    // 9. Geri alma: tablo ve fonksiyonlar gider, adım fonksiyonu ve liste 0057'ye döner, gönderim izni yalnız hesaba
+    // bakar; yeniden uygulanır.
+    await waitlist('zeynep', hash('a4'));
+    assert.equal(await allowed('zeynep'), true);
+    await migrator.down(1);
+    const [gone] = await query<{ t: string | null; f: string | null; base: string | null; step: string | null; n: number }>(
+      migratorUrl,
+      `SELECT to_regclass('identity.marketing_unsubscribe_token')::text AS t,
+              to_regprocedure('identity.unsubscribe_marketing(bytea,text)')::text AS f,
+              to_regprocedure('platform.retention_step_0057(text,integer)')::text AS base,
+              to_regprocedure('platform.retention_step(text,integer)')::text AS step,
+              array_length(platform.retention_steps(), 1) AS n`,
+    );
+    assert.deepEqual(gone, { t: null, f: null, base: null, step: 'platform.retention_step(text,integer)', n: 18 });
+    assert.equal(await allowed('zeynep'), false, 'eski fonksiyon bekleme listesine bakmaz');
+    await migrator.up();
+    assert.equal(await unsubscribe(hash('ef')), false);
+  } finally {
+    await query(migratorUrl, `DELETE FROM identity.marketing_unsubscribe_token WHERE subject_id IN (${users.map((u) => `'${u}'`).join(', ') || 'NULL'})`).catch(() => undefined);
+    await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE 'u58.%.${run}@example.test'`);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE email_normalized LIKE 'u58.%.${run}@example.test'`);
+  }
 });

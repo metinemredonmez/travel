@@ -5,6 +5,11 @@
 // - Analitik ve pazarlama iletisi ayrı ayrı; yalnız değişince satır yazılır. Hiç kayıt yoksa ikisi de kapalı sayılır.
 // - Pazarlama satırı İYS'ye aktarılmak üzere `pending` doğar (`iys-sync` işi). Ret gönderimde anında uygulanır
 //   (`identity.marketing_email_allowed`), İYS'ye bildirim üç iş günü içinde.
+// - Pazarlama reti adrese uygulanır (0058): hesap ayarında "kapalı" kaydedilince aynı adresin onaylanmış bekleme
+//   listesi izni de geri alınır (`identity.withdraw_marketing`). İYS izni alıcı adresine göre tutar.
+// - E-postadaki çıkma bağlantısı (`unsubscribe`, 0058): kimliksizdir, bağlantı yetkidir. Geçerli bağlantı adrese reti
+//   uygular; tekrar kullanılabilir (ikinci tıklama, tek tıkla ret ile sayfa birlikte). Bilinmeyen ya da süresi geçmiş
+//   bağlantı aynı 400'ü alır.
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql, type Transaction } from 'kysely';
@@ -15,6 +20,7 @@ import type { ApiConfig } from '../../platform/config.js';
 import type { Database, Db } from '../../platform/database.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
+import { UNSUBSCRIBE_TOKEN_PATTERN, unsubscribeTokenHash } from '../notifications/index.js';
 
 type Executor = Db | Transaction<Database>;
 
@@ -69,6 +75,8 @@ export class ConsentPreferences {
         ]),
       );
     }
+    // Kanal: çerezli oturum web, Bearer (SES-M) mobil.
+    const channel = p.bearer === true ? 'mobile' : 'web';
     return this.db.transaction().execute(async (trx) => {
       // Aynı hesabın eşzamanlı iki isteği aynı değişikliği iki kez yazmasın.
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`consent:${p.userId}`}, 0))`.execute(trx);
@@ -88,7 +96,6 @@ export class ConsentPreferences {
         changes.push({ purpose: 'marketing_email', action: input.marketingEmail ? 'granted' : 'withdrawn', code: 'pazarlama', iys: 'pending' });
       }
       if (changes.length > 0) {
-        // Kanal: çerezli oturum web, Bearer (SES-M) mobil.
         await trx
           .insertInto('identity.consent_record')
           .values(
@@ -99,7 +106,7 @@ export class ConsentPreferences {
               action: c.action,
               document_code: c.code,
               document_version: version,
-              channel: p.bearer === true ? 'mobile' : 'web',
+              channel,
               iys_status: c.iys,
               iys_synced_at: null,
             })),
@@ -108,15 +115,35 @@ export class ConsentPreferences {
         // Analitik rızası geri alındı (PLT-01): kişinin takma kimlikli olay satırları aynı transaction'da silinir;
         // kayıt fonksiyonu aynı kilidi aldığından eşzamanlı bir olay sonradan satır bırakamaz.
         if (changes.some((c) => c.purpose === 'analytics_cookies' && c.action === 'withdrawn')) await this.analytics.forget(trx, p.userId);
+      }
+      // Pazarlama "kapalı" kaydedilince ret adrese uygulanır: hesapta zaten kapalıysa da aynı adresin bekleme listesi
+      // izni geri alınır (0058). Yazılacak kayıt yoksa fonksiyon bir şey yazmaz.
+      const alsoWithdrawn = input.marketingEmail
+        ? 0
+        : ((
+            await sql<{ n: number }>`SELECT identity.withdraw_marketing('user', ${p.userId}::uuid, ${version}, ${channel}) AS n`.execute(trx)
+          ).rows[0]?.n ?? 0);
+      if (changes.length > 0 || alsoWithdrawn > 0) {
+        const changed = changes.map((c) => `${c.purpose}:${c.action}`);
+        if (alsoWithdrawn > 0) changed.push('waitlist.marketing_email:withdrawn');
         await this.audit.record(trx, {
           actor: { kind: 'user', id: p.userId },
           action: 'identity.consent.update',
           object: { type: 'user', id: p.userId },
           outcome: 'success',
-          after: { changed: changes.map((c) => `${c.purpose}:${c.action}`) },
+          after: { changed },
         });
       }
       return consentsView(await currentConsents(trx, p.userId), user.created_at);
     });
+  }
+
+  /** E-postadaki çıkma bağlantısı (0058; ACC-06 AC3). Kanal web; belge sürümü güncel metin sürümü. */
+  async unsubscribe(token: string): Promise<void> {
+    if (!UNSUBSCRIBE_TOKEN_PATTERN.test(token)) throw new ProblemException(Problems.unsubscribeInvalid());
+    const { rows } = await sql<{ ok: boolean }>`SELECT identity.unsubscribe_marketing(${unsubscribeTokenHash(token)}, ${this.config.privacyNoticeVersion}) AS ok`.execute(
+      this.db,
+    );
+    if (rows[0]?.ok !== true) throw new ProblemException(Problems.unsubscribeInvalid());
   }
 }

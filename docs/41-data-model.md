@@ -100,7 +100,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 
 | Şema | PRD modülü | Sahip olduğu tablolar (özet; ayrıntı §3) |
 | --- | --- | --- |
-| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `data_export_request`, `deletion_request`, `device_link_code` |
+| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `data_export_request`, `deletion_request`, `device_link_code` |
 | `catalog` | catalog | `region`, `subtype`, `place`, `license`, `unit`, `experience`, `tag`, `tag_vocabulary_version`, `place_tag`, `unit_tag`, `experience_tag`, `price_observation`, `season`, `contact_channel`, `place_media`, `revision`, `report`, `freshness_task`; ertelenen: `place_embedding` (§7) |
 | `geo` | geo | `district`, `grid_cell`, `routing_dataset`, `travel_time_cache`, `isochrone_cache` |
 | `weather` | weather | `forecast_cache` |
@@ -1208,7 +1208,30 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
   - Kısıtlar: adres NFKC ve küçük harf, 3–254 karakter (`waitlist_entry_email_ck`); şehir NFC ve kırpılmış (`waitlist_entry_city_ck`); `status = 'invited'` ise `invited_at` dolu. İndeks `(status, created_at)` (yönetim listesi).
   - `app_api` tabloyu okuyamaz ve doğrudan yazamaz (AZ-04). Tek giriş `identity.join_waitlist(email, city, source, marketing, notice_version)` (SECURITY DEFINER): `ON CONFLICT DO NOTHING`; yeni satırda aydınlatma kaydı (`privacy_notice/acknowledged`) ve istenirse pazarlama rızası (`marketing_email/granted`, İYS `pending`), konu türü `waitlist`. İkinci kayıt hiçbir şey değiştirmez; uç her durumda aynı `202`'yi döner (ACC-03 AC3, listede olup olmadığı sızmaz).
   - ~~`identity.due_iys_consents` artık bekleme listesi konularını da kapsar.~~ Codex denetimi 4 (D4-04, 0055): adres sahipliği doğrulanmadan bekleme listesi izni İYS'ye gitmez; istek `marketing_requested_at` olarak saklanır.
-  - **Varsayım:** bekleme listesindeki kişinin pazarlama iznini geri alma yolu (abonelikten çıkma bağlantısı) henüz yok; ilk pazarlama gönderiminden önce yazılır. Yeni ve kayıtlı adres arasındaki süre farkı uçta 250 ms taban süreyle örtülür (D4-04); taban süreden uzun veritabanı gecikmesi yine ölçülebilir, uç saatte 5 istekle sınırlı (RES-01).
+  - ~~**Varsayım:** bekleme listesindeki kişinin pazarlama iznini geri alma yolu (abonelikten çıkma bağlantısı) henüz yok; ilk pazarlama gönderiminden önce yazılır.~~ Uygulandı (0058): aşağıdaki "Pazarlama e-postasından çıkma" notu. Yeni ve kayıtlı adres arasındaki süre farkı uçta 250 ms taban süreyle örtülür (D4-04); taban süreden uzun veritabanı gecikmesi yine ölçülebilir, uç saatte 5 istekle sınırlı (RES-01).
+
+##### `identity.marketing_unsubscribe_token` (0058; ACC-06 AC3)
+
+Her pazarlama iletisine üretilen çıkma bağlantısının kaydı. Ham token saklanmaz; token iletinin zarf şifreli gizli yükünde durur ve gönderimden sonra silinir.
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+|---|---|---|---|---|---|
+| `token_hash` | `bytea` | ✗ | — | PK; 32 bayt | 256 bitlik rastgele token'ın SHA-256 özeti |
+| `subject_type` | `text` | ✗ | — | `IN ('user','waitlist')` | İletinin gönderildiği konu |
+| `subject_id` | `uuid` | ✗ | — | — | Hesap ya da bekleme listesi kaydı |
+| `created_at` | `timestamptz` | ✗ | `now()` | — | — |
+| `expires_at` | `timestamptz` | ✗ | — | `> created_at` | Kayıttan 1 yıl (Varsayım) **[HUKUK-UZMAN]** |
+| `used_at` | `timestamptz` | ✓ | — | `>= created_at` | İlk kullanım; bağlantı tekrar kullanılabilir |
+
+- İndeks `marketing_unsubscribe_token_expires_idx (expires_at)` (saklama işi).
+- **Pazarlama e-postasından çıkma (migration `0058_marketing_unsubscribe.sql`; ACC-06 AC3, DAT-01, AZ-03):**
+  - `identity.issue_marketing_unsubscribe(subject_type, subject_id, token_hash)`: api pazarlama iletisini kutuya yazdığı transaction'da çağırır; konu var olmalı. worker gizli yük yazamadığı için bağlantıyı yalnız api üretir.
+  - `identity.unsubscribe_marketing(token_hash, notice_version) → boolean`: süresi geçmemiş bağlantıda `used_at`'i bir kez kurar ve reti `identity.withdraw_marketing(...,'web')` ile yazar. Bilinmeyen, biçimsiz ya da süresi geçmiş bağlantıda hiçbir şey yazmaz, `false` döner. Tekrar kullanım yeni kayıt yazmaz.
+  - `identity.withdraw_marketing(subject_type, subject_id, notice_version, channel) → integer`: ret **adrese** uygulanır (İYS izni alıcı adresine göre tutar). Konunun adresini bulur; aynı adresin hesabı ve onaylı bekleme listesi kayıtları için, sırayla ve konu başına danışma kilidiyle (`consent:<id>`), son pazarlama kararı `granted` ise `withdrawn` kaydı yazar (İYS `pending`). Yazılan kayıt sayısını döner. Hesap ayarındaki ret (`PUT /v1/me/consents`, pazarlama kapalı) de bu fonksiyonu çağırır.
+  - `identity.marketing_email_allowed(email)` değişti: adresin hesap (yalnız `active`) ve onaylı bekleme listesi (listeden çıkarılmamış; yalnız onaydan sonraki kayıtlar) konularının pazarlama kararları arasında **en son karar** geçerlidir. Hesapta yeniden verilen izin eski bekleme listesi retini geçer; askıdaki hesaptaki son izin eski bekleme listesi iznini açmaz.
+  - Yetki: üç fonksiyon yalnız `app_api`; token tablosuna hiçbir rolün doğrudan yetkisi yok. Saklama: `marketing_unsubscribe_token` adımı süresi 30 günden önce geçen satırı siler (19. adım).
+  - **Varsayım:** bağlantıyla ret sonrası bekleme listesinde yeniden abonelik yolu yok (yeniden izin hesap ayarından). **Açık soru:** bekleme listesine yeniden pazarlama isteğiyle katılan ve daha önce reddetmiş adrese yeniden onay bağlantısı gitmeli mi?
+  - Test: `migrations.int` (0058), `waitlist.int` (uçtan uca: kutu, worker e-postası, tek tıkla ret, sonraki iletinin bastırılması, İYS), `consents.int` (hesap reti adrese), `unsubscribe.unit`.
 
 ##### `identity.consent_record` (PRD: ConsentRecord; ekle-yalnız)
 
@@ -1228,7 +1251,7 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 
 - İndeks: `(subject_type, subject_id, purpose, created_at DESC)`. Güncel durum görünümü: `identity.v_consent_current` (her konu ve amaç için son satır).
 - `app_api` ve `app_admin` yalnız `INSERT` ve `SELECT` alır; `UPDATE`/`DELETE` yok (§16).
-- **Uygulama (ACC-06, 16.12.2026): migration `0041_consents.sql`.** Ekle-yalnız tetikleyicisi `identity.consent_record_guard()` ile değişti: silme ve satır değişikliği hâlâ reddedilir (sahip için de); tek istisna pazarlama satırının İYS durumudur ve yalnız ileri gider (`pending`/`failed` → `synced`/`failed`/`not_applicable`; `synced` ise `iys_synced_at` dolu). worker'ın tabloya yetkisi yoktur; `identity.due_iys_consents(integer)` (bekleyen pazarlama satırları ve adres, eskiden yeniye; hesabı silinmiş konunun satırını `not_applicable` yapar), `identity.mark_iys_consents(uuid[], text)` ve `identity.marketing_email_allowed(text)` (gönderim anı: etkin hesap ve güncel pazarlama rızası `granted`) fonksiyonlarını çalıştırır. Kısmi indeks: `consent_record_iys_due_idx (created_at, id)` bekleyen pazarlama satırlarında.
+- **Uygulama (ACC-06, 16.12.2026): migration `0041_consents.sql`.** Ekle-yalnız tetikleyicisi `identity.consent_record_guard()` ile değişti: silme ve satır değişikliği hâlâ reddedilir (sahip için de); tek istisna pazarlama satırının İYS durumudur ve yalnız ileri gider (`pending`/`failed` → `synced`/`failed`/`not_applicable`; `synced` ise `iys_synced_at` dolu). worker'ın tabloya yetkisi yoktur; `identity.due_iys_consents(integer)` (bekleyen pazarlama satırları ve adres, eskiden yeniye; hesabı silinmiş konunun satırını `not_applicable` yapar), `identity.mark_iys_consents(uuid[], text)` ve `identity.marketing_email_allowed(text)` (gönderim anı: etkin hesap ve güncel pazarlama rızası `granted`; 0058'den beri adresin hesap ve onaylı bekleme listesi kararları arasında en son karar) fonksiyonlarını çalıştırır. Kısmi indeks: `consent_record_iys_due_idx (created_at, id)` bekleyen pazarlama satırlarında.
 
 ##### `identity.saved_origin` (PRD: SavedOrigin)
 
@@ -4515,6 +4538,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `identity.device_link_code`, `ledger.ledger_export` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
 | `identity.data_export_request` | Bağlantı 15 dakika; satır 30 gün; dosya saklanmaz (0042) | `DELETE` | `data-retention` (0057) |
 | `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (davet + 12 ay; 0057). Çıkarılan için zaman sütunu yok: çıkarma yolu ADM-09'la gelir |
+| `identity.marketing_unsubscribe_token` | Süre (1 yıl, Varsayım) + 30 gün | `DELETE` | `data-retention` (`marketing_unsubscribe_token`; 0058) |
 | `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | Bilerek yok (süre uzman kararından sonra) |
 | `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
 | `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `data-retention` (0057) |
@@ -4531,6 +4555,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | Yedekler | 35 gün | Sağlayıcı yaşam döngüsü kuralı | §17 |
 
 - Her iş `platform.retention_run`'a başlangıç, bitiş, etkilenen satır ve sonuç yazar (md. 7(3) kaydı).
+- **Uygulama notu (18.12.2026, migration 0058):** 19. adım `marketing_unsubscribe_token`. 0057'nin adım fonksiyonu `platform.retention_step_0057` adıyla kalır ve yeni `platform.retention_step` öteki adımları ona iletir; worker eski fonksiyonu doğrudan çağıramaz.
 - **Uygulama notu (18.12.2026, migration 0057):** Tablonun `retention.*` işleri tek saatlik `data-retention` kuyruğunda toplandı. Adım listesi `platform.retention_steps()`, adımın koşulu `platform.retention_step(adım, grup)` (migrator sahipli; worker'ın tablolara silme yetkisi yok). Her çağrı en çok 5.000 satırlık tek kısa transaction, `FOR UPDATE SKIP LOCKED`, `lock_timeout` 5 sn; adım başına en çok 10 grup. Bölüm düşürme yalnız dört izinli üst tabloda ve üst sınırı süre kadar geride olan bölümde. `platform.retention_run` yalnız etkilenen kayıt ya da hata olan adımı yazar; radar ve analitik işleri de buraya yazar. Bilerek dışarıda: rıza kaydı (uzman kararı), silme talebi ve bu kayıt (en az 3 yıl), medya (yükleme hattı yok), katalog (admin dilimi), birleşme isteği (planla silinir; süre okumada işlenir), hava önbelleği (`weather-prewarm` siler). Test: `migrations.int` (her adım için eski ve taze satır, bölüm sınırı, yetki, geri alma), `retention.int` (işleyici, kayıt, kilitli adımda öteki adımların sürmesi).
 - Toplu `DELETE`'ler 1.000 satırlık gruplar halinde ve `lock_timeout` ile çalışır; uzun transaction açmaz.
 
@@ -4630,6 +4655,7 @@ sequenceDiagram
 | `identity.app_user`, `auth_identity`, `session`, `refresh_token*`, `otp_challenge`, `saved_origin`, `data_export_request`, `device_link_code` | SIUD (RLS: `session`, `saved_origin`) | S (maskeli görünüm `v_user_support`) | SIUD (silme, temizlik) | — |
 | `identity.consent_record`, `deletion_request` | SI | S | SIU (`deletion_request.steps`) | — |
 | `identity.beta_invite`, `beta_invite_redemption`, `waitlist_entry` | S, U(`use_count`), I (redemption, waitlist) | SIUD | SD | — |
+| `identity.marketing_unsubscribe_token` (0058) | F (`issue_marketing_unsubscribe`, `unsubscribe_marketing`, `withdraw_marketing`) | — (admin dilimi: görünüm) | F (yalnız saklama adımı) | — |
 | `identity.admin_*` | — | SIU (rol talebi akışı; `admin_user` satırı silinmez) | S, U (`admin_session.revoked_at`) | — |
 | `catalog.*` tabloları | — | SIUD (revizyon akışıyla) | S, U (`place.status`, `license.verification_status`), I (`freshness_task`) | — |
 | `catalog.v_published_*`, `v_current_price` | S | S | S | — |

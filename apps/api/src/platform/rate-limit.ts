@@ -142,6 +142,9 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   waitlist: { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
   // Bekleme listesi pazarlama onayı (0056): token 256 bit, tahmin edilemez; yine de IP başına 10 dakikada 30 (Varsayım).
   'waitlist-confirm': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
+  // Pazarlama e-postasından çıkma (0058): posta sağlayıcısının tek tıkla ret istekleri az sayıda IP'den gelir; IP başına
+  // 10 dakikada 600 (Varsayım). Token 256 bit; ret hakkı sayaç deposuna bağlı kalmaz (depo yoksa geçer).
+  'marketing-unsubscribe': { windows: [{ limit: 600, windowSeconds: 600 }], onStoreError: 'allow' },
 };
 
 export interface RateDecision {

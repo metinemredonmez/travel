@@ -8,6 +8,8 @@
 //    Plan şablonunda kapsam yoksa (0049 öncesi kuyruk satırı; D3-02) ileti kapalı kabul edilir (`expired`, `scope_missing`).
 // 2. `sending` olarak işaretlenir, deneme sayısı artar; kilit bırakılır.
 // 3. Gizli yük açılır, şablon işlenir, taşıyıcı satır kimliğiyle gönderir (idempotent).
+//    Pazarlama iletisi (0058) gizli yükteki çıkma bağlantısıyla gider: metnin sonuna ret yolu, başlığa RFC 8058 tek
+//    tıkla ret. Bağlantısı olmayan pazarlama satırı gönderilmez (`suppressed`, `unsubscribe_missing`).
 // 4. `sent` yazılır, gizli yük silinir. Gönderim hatasında `failed` + sonraki deneme zamanı; BullMQ yeniden dener.
 // Log'a adres yalnız maskeli, kod hiç yazılmaz (LOG-02).
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -22,6 +24,7 @@ import { type JobContext, type JobHandler, JobRegistry } from '../../platform/wo
 import { SECRET_PURPOSE, secretAad } from './address.js';
 import { MAIL_TRANSPORT, type MailTransport, MailTransportError } from './mail-transport.js';
 import { renderEmail } from './templates.js';
+import { UNSUBSCRIBE_TOKEN_PATTERN, unsubscribeLinks, withUnsubscribeFooter } from './unsubscribe.js';
 
 const TERMINAL = ['sent', 'suppressed', 'expired'] as const;
 
@@ -34,6 +37,7 @@ type Claim =
       kind: 'send';
       row: {
         id: string;
+        category: string;
         to: string;
         template: string;
         version: string;
@@ -101,9 +105,23 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
       }
     }
 
+    // 0058 (ACC-06 AC3): pazarlama iletisi çıkma bağlantısı olmadan gönderilmez; bağlantısız satır kalıcı olarak kapanır.
+    const unsubscribe = row.category === 'marketing' ? secret.unsubscribe : undefined;
+    if (row.category === 'marketing' && (typeof unsubscribe !== 'string' || !UNSUBSCRIBE_TOKEN_PATTERN.test(unsubscribe))) {
+      await this.close(row.id, 'suppressed', 'unsubscribe_missing');
+      this.logger.error({ event: 'email.unsubscribe_missing', emailOutboxId: row.id });
+      return;
+    }
+
     try {
-      const rendered = renderEmail(row.template, row.version, row.payload, secret, { appPublicOrigin: this.config.appPublicOrigin });
-      const sent = await this.transport.send({ id: row.id, to: row.to, subject: rendered.subject, text: rendered.text });
+      let rendered = renderEmail(row.template, row.version, row.payload, secret, { appPublicOrigin: this.config.appPublicOrigin });
+      let listUnsubscribe: string | undefined;
+      if (typeof unsubscribe === 'string') {
+        const links = unsubscribeLinks(this.config.appPublicOrigin, unsubscribe);
+        rendered = withUnsubscribeFooter(rendered, links);
+        listUnsubscribe = links.oneClick;
+      }
+      const sent = await this.transport.send({ id: row.id, to: row.to, subject: rendered.subject, text: rendered.text, listUnsubscribe });
       await this.db
         .updateTable('notifications.email_outbox')
         .set({
@@ -214,6 +232,7 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
       kind: 'send',
       row: {
         id: row.id,
+        category: row.category,
         to: row.to_address,
         template: row.template_code,
         version: row.template_version,

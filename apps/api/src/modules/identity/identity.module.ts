@@ -10,6 +10,7 @@ import { AuthController } from './auth.controller.js';
 import { DeviceLinks } from './device-links.js';
 import { GuestSessions } from './guest-sessions.js';
 import { LoginIssuer } from './login-channel.js';
+import { MarketingUnsubscribeController } from './marketing-unsubscribe.controller.js';
 import { MeController } from './me.controller.js';
 import { MobileSessions } from './mobile-sessions.js';
 import { OidcLogin } from './oidc.js';
@@ -35,7 +36,8 @@ import { Waitlist } from './waitlist.js';
  * Misafir birleştirmede (GRP-14) trips modülü `guest_merge` kodunu GuestMergeCodes ile tüketir; cihaz bağlama kodunu
  * DeviceLinks üretir ve tüketir.
  * Hesap silme talebi ve geri almayı AccountDeletion yapar (ACC-05); kalıcı silme worker'dadır (identity/worker.ts).
- * Rıza tercihlerini ConsentPreferences yazar (ACC-06); İYS aktarımı worker'dadır.
+ * Rıza tercihlerini ConsentPreferences yazar (ACC-06); e-postadaki çıkma bağlantısı da onunla (0058). İYS aktarımı
+ * worker'dadır.
  * Veri dışa aktarmayı DataExports yapar (ACC-07); belge indirme anında veritabanında üretilir.
  * Profil adını ProfileUpdates (ACC-05), kapalı beta bekleme listesini Waitlist yazar (ACC-03).
  * Mobil oturumu (erişim JWT'si, dönen refresh ailesi, Bearer çözümü) MobileSessions yapar (SES-M); giriş uçları web
@@ -44,7 +46,14 @@ import { Waitlist } from './waitlist.js';
 @Global()
 @Module({
   imports: [NotificationsPublicModule],
-  controllers: [AuthController, MeController, SavedOriginsController, DataExportDownloadController, WaitlistController],
+  controllers: [
+    AuthController,
+    MeController,
+    SavedOriginsController,
+    DataExportDownloadController,
+    WaitlistController,
+    MarketingUnsubscribeController,
+  ],
   providers: [
     OtpLogin,
     OidcLogin,
