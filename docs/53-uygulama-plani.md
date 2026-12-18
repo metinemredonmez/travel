@@ -1,6 +1,6 @@
 # 53 — Uygulama planı ve durum
 
-> Son güncelleme: 14.12.2026, commit `9a3523b`. Kaynaklar: [50-roadmap.md](50-roadmap.md) §3 (iş kırılımı), [40-architecture.md](40-architecture.md) §5, §7, §8, [43-api.md](43-api.md) §3, §10, `PAZAR_ARASTIRMASI.md` §7.2.
+> Son güncelleme: 18.12.2026 (Aşama 8 BE-A ve admin dilimleri ADM-10, ADM-11, ADM-12 eklendi; sahip onayı). Önceki başlık güncellemesi: 14.12.2026, commit `9a3523b`. Kaynaklar: [50-roadmap.md](50-roadmap.md) §3 (iş kırılımı), [40-architecture.md](40-architecture.md) §5, §7, §8, [43-api.md](43-api.md) §3, §10, `PAZAR_ARASTIRMASI.md` §7.2.
 >
 > Sıra kararı (sahip, 14.12.2026): önce backend ve AI servisi biter. Sonra **admin → web sitesi → mobil**. Admin'e başlamadan önce bu belge güncellenir, durum sunulur ve onay beklenir. Her aşamanın sonunda durulur ve özet verilir (CLAUDE.md kural 8).
 >
@@ -145,6 +145,14 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 
 Toplam: 44 iş. Bunlar bitince "backend ve AI bitti" haberi verilir ve bu belge güncellenir.
 
+**Aşama 8 — Ekran öncesi backend (BE-A, 4 iş; 18.12.2026'da sahip onayıyla eklendi, Codex 3. tur denetiminden sonra):**
+- G-01 sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` (M).
+- G-02 AI işlem kaydı: geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı (M).
+- G-03 paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` (S).
+- G-04 yerel API belgesi (Swagger arayüzü) boş görünüyor (S).
+
+Kaynak: [EKSIKLER_VE_GELISTIRME_PLANI.md](../EKSIKLER_VE_GELISTIRME_PLANI.md) §1.1 ve [UYGULAMA_DENETIM_RAPORU.md](../UYGULAMA_DENETIM_RAPORU.md) (O-07, O-08, Y-05). Aşama 8, 44 işlik toplama dahil değil.
+
 ### Varsayım
 
 - SES-M, NOT-03 ve ACC-02 mobilin sunucu tarafıdır. Backend aşamasında yapılır, mobil aşaması yalnız istemciyi yazar.
@@ -174,20 +182,23 @@ Mimari 40 §5.2, §5.6, §8.7 ve 43 §10'da. Özet:
 - **Medya:** imzalı yükleme URL'i → karantina deposu → worker'da tarama ve ağsız, sınırlı süreçte yeniden kodlama → medya ya da kanıt deposu (FIL-01, FIL-02).
 - **Denetim kaydı:** her yazma önce/sonra değeriyle, değiştirilemez tabloya (LOG-01).
 
-Dilimler (50-roadmap E7):
+Dilimler (50-roadmap E7; ADM-10, ADM-11 ve ADM-12 18.12.2026'da sahip onayıyla eklendi):
 
 | Sıra | Kod | İş | Boy |
 | --- | --- | --- | --- |
 | 1 | ADM-S | `admin-web` + `api-admin` + SSO/MFA + yeniden doğrulama | L |
 | 2 | ADM-07 | Rol yönetimi, ikinci admin onayı, denetim kaydı | L |
-| 3 | ADM-01 | Veri girişi: tesis, ünite, aktivite, yeme-içme, fiyat, sezon, kaynak | XL |
-| 4 | ADM-02 | Belge doğrulama, dört göz, kanıt | L |
-| 5 | ADM-03 | Fotoğraf yükleme, karantina, yeniden kodlama | L |
-| 6 | ADM-04 | Tazelik panosu ve haftalık özet | M |
-| 7 | ADM-05 | Dış bağlantı ve affiliate yönetimi | M |
-| 8 | ADM-06 | Bildirim kuyruğu, 24 saat SLA, acil kaldırma | M |
-| 9 | ADM-09 | Bayraklar, ayarlar, sürüm ve geri dönüş, beta kodu üretimi | M |
-| 10 | ADM-08 | Destek görünümü, maskeli (AS) | M |
+| 3 | ADM-10 | Sistem durumu ve arka plan işleri: 22 kuyruk ve 17 zamanlanmış iş (son başarılı çalışma, bekleyen, hata, yeniden dene, duraklat, şimdi çalıştır), iş geçmişi, outbox gecikmesi; gönderimler (e-posta, push, günlük özet, İYS); analitik raporu ve talep haritası | L |
+| 4 | ADM-01 | Veri girişi: tesis, ünite, aktivite, yeme-içme, fiyat, sezon, kaynak | XL |
+| 5 | ADM-02 | Belge doğrulama, dört göz, kanıt | L |
+| 6 | ADM-03 | Fotoğraf yükleme, karantina, yeniden kodlama | L |
+| 7 | ADM-04 | Tazelik panosu ve haftalık özet | M |
+| 8 | ADM-05 | Dış bağlantı ve affiliate yönetimi | M |
+| 9 | ADM-06 | Bildirim kuyruğu, 24 saat SLA, acil kaldırma | M |
+| 10 | ADM-09 | Bayraklar, ayarlar, sürüm ve geri dönüş, beta kodu üretimi | M |
+| 11 | ADM-08 | Destek görünümü, maskeli (AS) | M |
+| 12 | ADM-11 | AI yönetimi: istek kaydı (maskeli), doğrulayıcı ve red oranları, model sürümü, eval sonucu; bütçe ve kullanım mevcut sözleşme uçlarıyla | M |
+| 13 | ADM-12 | Entegrasyon durumu (Open-Meteo, Valhalla, e-posta, push, CAPTCHA, OIDC: bağlı mı, deneme mi, devre kesici, son hata; anahtar gösterilmez) ve güvenlik olayları | M |
 
 ### Varsayım
 
@@ -197,6 +208,8 @@ Dilimler (50-roadmap E7):
 ### Öneri
 
 - ADM-S ve ADM-07 önce: giriş, rol ve denetim kaydı olmadan veri girişi açılmaz.
+- ADM-10, ADM-07'den hemen sonra: arka plan işlerinin panelde görünmemesi kapalı betada en büyük işletme riski (`yonetim-paneli` kuralı: arka planda ne varsa panelde görünür). "Yeniden dene", "duraklat" ve "şimdi çalıştır" yazma işlemidir; denetim kaydı (ADM-07) ve yeniden doğrulama ister.
+- ADM-10, ADM-11 ve ADM-12'nin uçları `43-openapi-admin.yaml`'da yok. Her dilimin başında önce sözleşmeye eklenir; ekran planı [EKRAN_VE_DETAY_PLANI.md](../EKRAN_VE_DETAY_PLANI.md) A-14, A-15, A-16, A-19, A-20.
 
 ### Açık soru
 

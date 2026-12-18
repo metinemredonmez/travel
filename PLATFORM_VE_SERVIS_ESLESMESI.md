@@ -169,7 +169,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 - "Şimdi çalıştır" ve "duraklat" için yeni yönetim uçları gerekir. Her biri denetim kaydına yazılır ve yeniden doğrulama ister (LOG-01, AZ-05).
 
 ### Öneri
-- ADM-10 (sistem durumu ve işler), ADM-S'den hemen sonra.
+- ADM-10 (sistem durumu ve işler), ADM-07'den hemen sonra (sahip kararı, 18.12.2026; docs/53 §3).
 
 ### Açık soru
 - İş geçmişi nerede tutulacak? Seçenekler:

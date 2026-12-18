@@ -180,7 +180,7 @@ Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
 - Maliyetler tek geliştirici için kaba tahmin.
 
 ### Açık soru
-- Yeni dilim kimlikleri sahip onayıyla docs/53'e eklenir: BE-A, ADM-10/11/12, LED-06/07, RAD-13, GRP-15, WX-02/03, AI-05/06.
+- BE-A ve ADM-10/11/12 docs/53'e eklendi (sahip kararı, 18.12.2026; Karar 4). Diğer yeni dilim kimlikleri (LED-06/07, RAD-13, GRP-15, WX-02/03, AI-05/06) Ö2 ve Ö3 sırası geldiğinde sahip onayıyla eklenir.
 
 ---
 
@@ -268,7 +268,7 @@ Kesişen maddeler (P6 hava, P7 AI etiketi, P9 çevrimdışı) "genişletme" diye
 | 1 | Ulaşım önerisi | (a) Ertele; MVP'de yok. (b) Yalnız affiliate yönlendirme (FlixBus, Ferryhopper), ifşayla **[HUKUK-UZMAN]** |
 | 2 | "Fiyat değişikliği bildirimi" | (a) Yerine gözlem tabanlı tazelik bildirimi ("tesis yeni fiyat bildirdi"). (b) Fiyat izleme; fiyat karşılaştırma motoru kararını açar |
 | 3 | Kanıttan plan öğesi ve masraf | (a) Yalnız plan öğesi (A-07); masraf PRD'deki gibi Won't. (b) Masrafa da uygula |
-| 4 | Yeni dilimler | (a) BE-A ve ADM-10/11/12 docs/53'e eklensin; ADM-10, ADM-07'den hemen sonra. (b) Mevcut sıra korunsun |
+| 4 | Yeni dilimler | **Karar verildi (18.12.2026): (a).** BE-A ve ADM-10/11/12 docs/53'e eklendi; ADM-10, ADM-07'den hemen sonra |
 | 5 | Ö1 yenilik seti | (a) A-01, A-03, A-09, A-22 ekranlarla birlikte. (b) Yalnız PRD kapsamı |
 | 6 | Tanıtım sitesi | (a) Aynı Next.js uygulamasında. (b) Ayrı statik site |
 | 7 | CLAUDE.md "yalnızca araştırma" ifadesi | (a) Sahip güncellesin: "kod yazımı 11.12.2026'da onaylandı". (b) Olduğu gibi kalsın |

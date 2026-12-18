@@ -222,7 +222,7 @@ Menü, `yonetim-paneli` kuralına göre sabit ve her sayfada aynı. Hiçbir sayf
 - A-14, A-15, A-16, A-19 ve A-20 için yeni yönetim uçları gerekiyor; sözleşmede yoklar. Bu, `yonetim-paneli` kuralındaki "arka planda ne varsa panelde görünür" şartının açığı.
 
 ### Açık soru
-- ADM-10/11/12 dilimleri planda ADM-08'den önce mi, sonra mı? Öneri: ADM-10 (sistem durumu) ADM-S'den hemen sonra. Kapalı betada işlerin görünmemesi en büyük işletme riski.
+- ~~ADM-10/11/12 dilimlerinin sırası~~ **Karar verildi (18.12.2026):** ADM-10, ADM-07'den hemen sonra (yazma işlemleri denetim kaydı ister); ADM-11 ve ADM-12 admin dilimlerinin sonunda. Ayrıntı: [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) §3.
 
 ---
 
