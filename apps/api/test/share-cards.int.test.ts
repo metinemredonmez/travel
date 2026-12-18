@@ -12,6 +12,7 @@ import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import type { Db } from '../src/platform/database.js';
 import { DATABASE } from '../src/platform/tokens.js';
+import { formatDateRange, ShareCards } from '../src/modules/trips/share-cards.js';
 import { OgRenderer } from '../src/platform/og/og-renderer.js';
 import { pngSize } from '../src/platform/og/png.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
@@ -256,6 +257,74 @@ test('karar sayfası görseli (AC1): yalnız üyeye dönen imzalı adres; imzas�
   const cancel = await call<Trip>('POST', `/v1/trips/${trip.id}/status`, org, { to: 'cancelled', version: (await getTrip(org, trip.id)).version });
   assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
   missing(await image(decidedPath), 'iptal edilmiş plan');
+});
+
+test('kart içeriği (BE-A G-03; O-08): davet yanıtında kart adresi; boş alan yer tutucuyla; davette sayı yok, plan kartında oylama ve katılım', async () => {
+  const org = await newUser('g03-org', 'Ece');
+  const deniz = await newUser('g03-deniz', 'Deniz');
+  const cards = app.get(ShareCards, { strict: false });
+  const trip = await newTrip(org, 'Sapanca buluşması');
+
+  // Davet oluşturma yanıtı kart adresini taşır (sözleşmeye uygun); önizlemedeki adresle aynı ve gerçek PNG.
+  const inv = await newInvite(org, trip.id);
+  assert.deepEqual(validate('#/components/schemas/TripInviteCreated', inv), []);
+  const createdPath = pathOf(inv.ogImageUrl);
+  assert.equal(createdPath, await previewImage(inv.token));
+  rendered(await image(createdPath));
+
+  // Kartın metinleri, adresin imzasıyla (önizlemeden ve plan yanıtından) okunur.
+  const inviteCard = async () => {
+    const [, id, sig] = /^\/og\/invites\/([0-9a-f-]{36})\.([A-Za-z0-9_-]+)\.png$/.exec(await previewImage(inv.token)) ?? [];
+    assert.ok(id && sig);
+    const card = await cards.inviteCard(id, sig);
+    assert.ok(card, 'geçerli davetin kartı');
+    return card;
+  };
+  const tripCard = async () => {
+    const sig = new URL((await getTrip(org, trip.id)).ogImageUrl).searchParams.get('sig') ?? '';
+    const card = await cards.tripCard(trip.id, sig);
+    assert.ok(card, 'geçerli planın kartı');
+    return card;
+  };
+  const CTA = 'Plana katılmak için bağlantıyı açın';
+  const EMPTY = ['Bölge henüz belli değil', 'Tarih henüz belli değil'];
+  assert.deepEqual(await inviteCard(), { kicker: 'Grup planına davet', title: 'Sapanca buluşması', lines: EMPTY, footer: CTA });
+  assert.deepEqual(await tripCard(), { kicker: 'Grup planı', title: 'Sapanca buluşması', lines: EMPTY, footer: 'Plan hazırlanıyor' });
+
+  // Tarih oylaması açılınca: davette yer tutucu, plan kartında alt satır.
+  assert.equal((await call('POST', `/v1/trips/${trip.id}/polls`, org, { type: 'date', options: [{ startDate: localDay(12), endDate: localDay(14) }] })).status, 201);
+  assert.deepEqual((await inviteCard()).lines, ['Bölge henüz belli değil', 'Tarih oylaması sürüyor']);
+  assert.deepEqual(await tripCard(), { kicker: 'Grup planı', title: 'Sapanca buluşması', lines: EMPTY, footer: 'Tarih oylaması sürüyor' });
+  // Yer oylaması da açılınca ikisi birden.
+  assert.equal((await call('POST', `/v1/trips/${trip.id}/polls`, org, { type: 'plan', options: [{ placeId: S.placeBungalow }] })).status, 201);
+  assert.deepEqual((await inviteCard()).lines, ['Yer oylaması sürüyor', 'Tarih oylaması sürüyor']);
+  assert.equal((await tripCard()).footer, 'Tarih ve yer oylaması sürüyor');
+
+  // Deniz katılır (henüz "katılıyorum" demedi); karar kilitlenir: organizatör katılıyor, sayı 1.
+  const joined = await call<Join>('POST', `/v1/invites/${inv.token}/join`, deniz, { privacyNoticeVersion: notice }, { 'idempotency-key': key() });
+  assert.equal(joined.status, 201, JSON.stringify(joined.body));
+  const polls = (await call<{ items: Poll[] }>('GET', `/v1/trips/${trip.id}/polls`, org)).body.items;
+  const lock = await call<Schemas['DecisionResult']>('POST', `/v1/trips/${trip.id}/decision`, org, {
+    dateOptionId: polls.find((x) => x.type === 'date')?.options[0]?.id,
+    planOptionId: polls.find((x) => x.type === 'plan')?.options[0]?.id,
+    tripVersion: (await getTrip(org, trip.id)).version,
+  });
+  assert.equal(lock.status, 201, JSON.stringify(lock.body));
+  const [d] = await asOwner<{ start: string; end: string; place: string }>(
+    `SELECT start_date::text AS start, end_date::text AS end, plan_snapshot ->> 'placeName' AS place
+       FROM trips.trip_decision WHERE trip_id = $1 AND superseded_at IS NULL`,
+    [trip.id],
+  );
+  const decidedLines = [formatDateRange(d?.start ?? null, d?.end ?? null), d?.place];
+  assert.ok(decidedLines.every((l) => typeof l === 'string' && l !== ''), JSON.stringify(decidedLines));
+  assert.deepEqual(await tripCard(), { kicker: 'Karar verildi', title: 'Sapanca buluşması', lines: decidedLines, footer: '1 kişi katılıyor' });
+  const before = await image(pathOf((await getTrip(org, trip.id)).ogImageUrl));
+  // RSVP değişince sayı ve görsel değişir (içerik özetli önbellek eski görseli dönmez); adres aynı kalır.
+  assert.equal((await call('PUT', `/v1/trips/${trip.id}/members/me/rsvp`, deniz, { rsvp: 'going' })).status, 200);
+  assert.equal((await tripCard()).footer, '2 kişi katılıyor');
+  assert.notDeepEqual(rendered(await image(pathOf((await getTrip(org, trip.id)).ogImageUrl))), rendered(before));
+  // GRP-02 AC5: davet kartı kararda da sayı yazmaz; yalnız tarih, tesis ve çağrı.
+  assert.deepEqual(await inviteCard(), { kicker: 'Grup planına davet', title: 'Sapanca buluşması', lines: decidedLines, footer: CTA });
 });
 
 test('çizim başarısızsa varsayılan kart (40 hata kipi; RES-01): 200 ve kısa önbellek; varsayılan kart önbelleğe yazılmaz', async () => {

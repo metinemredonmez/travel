@@ -5,6 +5,8 @@
 //   diğerleri 0,62 em) satır bütçesine sığdırılır: başlık en çok iki satır (sözcükten bölünür, uzun sözcük kesilir),
 //   diğer satırlar tek satır; taşan metin "…" ile kırpılır. Yazı tipi değişse de 1040 px metin alanında kalır.
 // - Görselde kişisel veri yok: kart yalnız çağıranın verdiği alanları çizer (bkz. trips/share-cards.ts).
+// - Alt satır (BE-A G-03; denetim O-08): ince bir çizginin altında tek satır durum ya da çağrı ("8 kişi katılıyor",
+//   "Plana katılmak için bağlantıyı açın"); kartın alt yarısı boş kalmaz. Aynı kaçış ve kırpma kuralları geçerli.
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
@@ -12,6 +14,7 @@ const TEXT_PX = 1040; // iki yanda 80 px boşluk
 const TITLE_PX = 64;
 const LINE_PX = 38;
 const KICKER_PX = 32;
+const FOOTER_PX = 30;
 const TITLE_LINES = 2;
 const MAX_LINES = 3;
 const FONT = 'DejaVu Sans, Noto Sans, Helvetica, Arial, sans-serif';
@@ -22,6 +25,8 @@ export interface ShareCard {
   title: string;
   /** Bölge, tarih, tesis gibi en çok üç kısa satır; boş satırlar atlanır. */
   lines: string[];
+  /** Alt satır: durum ya da çağrı; boşsa çizilmez. */
+  footer?: string;
 }
 
 const XML: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -99,6 +104,11 @@ export function cardSvg(card: ShareCard): string {
   title.forEach((t, i) => parts.push(text(80, 210 + i * 78, TITLE_PX, 700, '#ffffff', t)));
   const top = 210 + (title.length - 1) * 78 + 90;
   lines.forEach((l, i) => parts.push(text(80, top + i * 56, LINE_PX, 400, '#cfe8dc', l)));
+  const footer = clip(plain(card.footer ?? ''), TEXT_PX / FOOTER_PX);
+  if (footer !== '') {
+    parts.push(`<rect x="80" y="520" width="${TEXT_PX}" height="2" fill="#2f6a55"/>`);
+    parts.push(text(80, 578, FOOTER_PX, 600, '#e8b04a', footer));
+  }
   parts.push('</svg>');
   return parts.join('');
 }

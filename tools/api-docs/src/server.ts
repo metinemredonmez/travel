@@ -23,7 +23,15 @@ const docsDir = join(here, '..', '..', '..', 'docs');
 const uiDir = realpathSync(dirname(createRequire(import.meta.url).resolve('swagger-ui-dist/package.json')));
 
 const SPECS = new Set(['43-openapi.yaml', '43-openapi-admin.yaml']);
-const UI_FILES = new Set(['swagger-ui.css', 'swagger-ui-bundle.js', 'swagger-ui-bundle.js.map', 'swagger-ui.css.map']);
+const UI_FILES = new Set([
+  'swagger-ui.css',
+  'swagger-ui-bundle.js',
+  'swagger-ui-bundle.js.map',
+  'swagger-ui.css.map',
+  // `urls` listesini yükleyen üst çubuk StandaloneLayout'ta (denetim O-07).
+  'swagger-ui-standalone-preset.js',
+  'swagger-ui-standalone-preset.js.map',
+]);
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',

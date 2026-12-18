@@ -3127,9 +3127,20 @@ test('paylaşım kartı (GRP-12): yalnız kart alanları; davet geçerliliği ö
     const undecidedSig = await tripSig(a);
     assert.match(undecidedSig ?? '', /^[A-Za-z0-9_-]{22}$/);
 
-    // Yalnız kart alanları döner (üye adı, sayısı, iletişim, plan ve karar kimliği, sürüm yok).
+    // Yalnız kart alanları döner (üye adı, iletişim, plan ve karar kimliği, sürüm yok). 0054 (BE-A G-03): oylama
+    // durumu ve katılım sayısı; sayı yalnız plan kartında ve kararda dolar (aşağıdaki G-03 testi).
     const [raw] = await query<Record<string, unknown>>(apiUrl, `SELECT * FROM trips.trip_share_card('${t.trip}', '${undecidedSig}')`);
-    assert.deepEqual(Object.keys(raw ?? {}), ['title', 'region_name', 'start_date', 'end_date', 'place_name', 'decided']);
+    assert.deepEqual(Object.keys(raw ?? {}), [
+      'title',
+      'region_name',
+      'start_date',
+      'end_date',
+      'place_name',
+      'decided',
+      'date_poll_open',
+      'plan_poll_open',
+      'going_count',
+    ]);
     // Kararsız: planın tarih aralığı (bitiş dahil), tesis yok.
     assert.deepEqual(await tripCard(), [
       { title: '<b>Göl</b> & "kamp"', region_name: region?.name, start_date: '2027-05-10', end_date: '2027-05-19', place_name: null, decided: false },
@@ -6616,5 +6627,78 @@ test('BE-A G-02 (0053; AZ-01, AZ-04, BUS-02, LOG-01): AI işlem kaydını plan k
   );
   assert.deepEqual(left, { table: null, trip_col: 0, user_col: 0, fn: null });
   await migrator.up();
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
+});
+
+test('BE-A G-03 (0054; GRP-12 AC1, GRP-02 AC5, AZ-02): kart oylama durumunu taşır; katılım sayısı yalnız plan kartında ve kararda, ayrılan üye sayılmaz; davet kartında sayı sütunu yok; iç fonksiyon api\'ye kapalı; geri alınabilir', async () => {
+  await seed();
+  const org = await newUser('g03-org');
+  const going = await newUser('g03-gidiyor');
+  const maybe = await newUser('g03-belki');
+  const left = await newUser('g03-ayrildi');
+  const { trip, member } = await ownerTrip(org, 'planning');
+  const addMember = (user: string, rsvp: string, extra = '') =>
+    query(
+      migratorUrl,
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp${extra ? ', removed_at, removal_kind' : ''})
+       VALUES (uuidv7(), '${trip}', '${user}', 'Üye', 'member', '${rsvp}'${extra})`,
+    );
+  await addMember(going, 'going');
+  await addMember(maybe, 'maybe');
+  await addMember(left, 'going', ", now(), 'left'");
+
+  // İç fonksiyon api rolüne kapalı (yalnız imzalı kart fonksiyonları içinden).
+  await assert.rejects(query(apiUrl, `SELECT * FROM trips.share_card_status('${trip}')`), /permission denied for function share_card_status/);
+
+  const sig = async () =>
+    (await asTripUser(org, null, (cl) => cl.query<{ sig: string | null }>('SELECT trips.trip_card_sig($1) AS sig', [trip]))).rows[0]?.sig ?? '';
+  const status = async () =>
+    (await query<{ date_poll_open: boolean; plan_poll_open: boolean; going_count: number | null }>(
+      apiUrl,
+      `SELECT date_poll_open, plan_poll_open, going_count FROM trips.trip_share_card('${trip}', '${await sig()}')`,
+    ))[0];
+  assert.deepEqual(await status(), { date_poll_open: false, plan_poll_open: false, going_count: null });
+
+  // Açık oylamalar; kapanan oylama düşer. Kararsız planda sayı yok.
+  const openPoll = async (type: string) =>
+    (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.poll (id, trip_id, type, created_by_member_id) VALUES (uuidv7(), '${trip}', '${type}', '${member}') RETURNING id`))[0]?.id ?? '';
+  const datePoll = await openPoll('date');
+  assert.deepEqual(await status(), { date_poll_open: true, plan_poll_open: false, going_count: null });
+  const planPoll = await openPoll('plan');
+  assert.deepEqual(await status(), { date_poll_open: true, plan_poll_open: true, going_count: null });
+  const close = (poll: string) => query(migratorUrl, `UPDATE trips.poll SET status = 'closed', closed_at = now(), closed_by = 'system' WHERE id = '${poll}'`);
+  await close(datePoll);
+  assert.deepEqual(await status(), { date_poll_open: false, plan_poll_open: true, going_count: null });
+  await close(planPoll);
+
+  // Karar: katılıyorum diyen etkin üyeler (organizatör + 1); "belki" ve ayrılan üye sayılmaz.
+  const decision = await insertDecision(trip, member);
+  await query(migratorUrl, `UPDATE trips.trip SET status = 'decided', current_decision_id = '${decision}' WHERE id = '${trip}'`);
+  assert.deepEqual(await status(), { date_poll_open: false, plan_poll_open: false, going_count: 2 });
+  await query(migratorUrl, `UPDATE trips.trip_member SET rsvp = 'going' WHERE trip_id = '${trip}' AND user_id = '${maybe}'`);
+  assert.equal((await status())?.going_count, 3);
+
+  // Davet kartı: oylama durumu var, sayı sütunu hiç yok (GRP-02 AC5).
+  const hash = hexBytes(inviteHash(`g03-${randomUUID()}`));
+  const [inv] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_invite (id, trip_id, token_hash, created_by_member_id, expires_at) VALUES (uuidv7(), '${trip}', ${hash}, '${member}', now() + interval '1 day') RETURNING id`,
+  );
+  const [isig] = await query<{ sig: string }>(apiUrl, `SELECT trips.invite_card_sig(${hash}) AS sig`);
+  const [card] = await query<Record<string, unknown>>(apiUrl, `SELECT * FROM trips.invite_share_card('${inv?.id}', '${isig?.sig}')`);
+  assert.deepEqual(Object.keys(card ?? {}), ['title', 'region_name', 'start_date', 'end_date', 'place_name', 'decided', 'date_poll_open', 'plan_poll_open']);
+  assert.deepEqual([card?.decided, card?.date_poll_open, card?.plan_poll_open], [true, false, false]);
+
+  // Geri alma: iki kart fonksiyonu 0031 biçimine döner, iç fonksiyon gider; yeniden uygulanır. Yetkiler yalnız
+  // grants.sql'de ve her `up` sonunda yeniden kurulur; bu yüzden ara durum sahip rolle okunur, api yetkisi `up`
+  // sonrasında doğrulanır.
+  const later = (await migrator.status()).filter((s) => s.applied && Number(s.version) >= 54).length;
+  await migrator.down(later);
+  const [back] = await query<Record<string, unknown>>(migratorUrl, `SELECT * FROM trips.trip_share_card('${trip}', '${await sig()}')`);
+  assert.deepEqual(Object.keys(back ?? {}), ['title', 'region_name', 'start_date', 'end_date', 'place_name', 'decided']);
+  const [fn] = await query<{ fn: string | null }>(migratorUrl, `SELECT to_regprocedure('trips.share_card_status(uuid)')::text AS fn`);
+  assert.equal(fn?.fn, null);
+  await migrator.up();
+  assert.equal((await status())?.going_count, 3); // status() api rolüyle okur: yetki geri geldi.
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
 });

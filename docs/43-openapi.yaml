@@ -4107,6 +4107,7 @@ paths:
                 createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                 token: q3Zr8Kx1VbN4mT7wYp2LsA9dE0fGhJkU
                 url: "https://staging.example.internal/j/q3Zr8Kx1VbN4mT7wYp2LsA9dE0fGhJkU"
+                ogImageUrl: "https://staging.example.internal/og/invites/01938a31-3333-7aaa-8bbb-000000000001.Hk3vQ9sLm2Xr7TbW5yNc.png"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9618,7 +9619,7 @@ paths:
       operationId: getTripOgImage
       tags: ["Kenar: paylaşım görselleri"]
       summary: Karar sayfası OG görseli
-      description: "Plan adı, bölge, tarih ve (karar varsa) tesis adı; kişisel veri yok (GRP-12 AC1). Kimlik doğrulamasız tarayıcılar (WhatsApp önizleyicisi) çektiği için `sig` imzası zorunludur; imzasız ya da yanlış imzalı istek 404 (AZ-04). `sig` dışında ya da yinelenen sorgu parametresi platform kuralıyla 422 (INP-01)."
+      description: "Plan adı, bölge, tarih ve (karar varsa) tesis adı; kişisel veri yok (GRP-12 AC1). Boş bölge ve tarih yer tutucuyla yazılır; alt satırda oylama durumu, karar verilmişse katılım sayısı (\"8 kişi katılıyor\"; ad yok) (BE-A G-03, denetim O-08). Kimlik doğrulamasız tarayıcılar (WhatsApp önizleyicisi) çektiği için `sig` imzası zorunludur; imzasız ya da yanlış imzalı istek 404 (AZ-04). `sig` dışında ya da yinelenen sorgu parametresi platform kuralıyla 422 (INP-01)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - name: sig
@@ -9666,7 +9667,7 @@ paths:
       operationId: getInviteOgImage
       tags: ["Kenar: paylaşım görselleri"]
       summary: Davet linki OG görseli
-      description: "Davet önizlemesiyle aynı alanlar (plan adı, bölge, tarih aralığı); üye adı ve sayısı yok (GRP-02 AC5). URL'de davet token'ı yoktur: `inviteId` davet kaydının kimliği, `sig` sunucu tarafında üretilen HMAC imzasıdır (`/j/<token>` sayfası ve `GET /v1/invites/{token}` yanıtındaki `ogImageUrl`). İmza yanlışsa, davet iptal edilmiş, süresi ya da kullanım sınırı dolmuşsa ya da hiç yoksa aynı 404 döner; ayırt edici görsel üretilmez (GRP-02 AC6, AZ-04). Davet iptal edilince bu URL CDN önbelleğinden temizlenir; süre dolumu için CDN ömrü kısa tutulur (PRD Ek A.8, 11.12.2026)."
+      description: "Davet önizlemesiyle aynı alanlar (plan adı, bölge, tarih aralığı); üye adı ve sayısı yok (GRP-02 AC5). Boş bölge ve tarih yerine açık oylama yazılır (\"Tarih oylaması sürüyor\"); alt satır katılma çağrısı (BE-A G-03, denetim O-08). URL'de davet token'ı yoktur: `inviteId` davet kaydının kimliği, `sig` sunucu tarafında üretilen HMAC imzasıdır (`/j/<token>` sayfası ve `GET /v1/invites/{token}` yanıtındaki `ogImageUrl`). İmza yanlışsa, davet iptal edilmiş, süresi ya da kullanım sınırı dolmuşsa ya da hiç yoksa aynı 404 döner; ayırt edici görsel üretilmez (GRP-02 AC6, AZ-04). Davet iptal edilince bu URL CDN önbelleğinden temizlenir; süre dolumu için CDN ömrü kısa tutulur (PRD Ek A.8, 11.12.2026)."
       parameters:
         - $ref: "#/components/parameters/InviteId"
         - $ref: "#/components/parameters/OgSig"
@@ -13424,7 +13425,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/TripInvite"
         - type: object
-          required: [token, url]
+          required: [token, url, ogImageUrl]
           properties:
             token:
               type: string
@@ -13436,6 +13437,10 @@ components:
               type: string
               format: uri
               description: "`https://<web>/j/<token>` — sabit, onaylı origin'den üretilir (MAIL-01)."
+            ogImageUrl:
+              type: string
+              format: uri
+              description: "Davet kartı görseli (`getInviteOgImage`; BE-A G-03, 18.12.2026). İmza bu yanıtın plan sürümüne bağlıdır: plan sonra değişirse bu adres 404 olur, güncel adres `GET /v1/invites/{token}` yanıtındadır. Token içermez."
     InviteCreateInput:
       type: object
       properties:

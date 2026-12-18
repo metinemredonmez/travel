@@ -119,7 +119,18 @@ export class TripInvites {
           }
           const row = await this.inviteRow(trx, tripId, id);
           if (!row) throw new Error('Üretilen davet okunamadı');
-          const body: TripInviteCreated = { ...row, token: issued.token, url: inviteUrl(this.config.appPublicOrigin, issued.token) };
+          // Davet kartı adresi (BE-A G-03): imza önizlemeyle aynı kapıdan, bu transaction'ın plan sürümüyle. Plan
+          // sonra değişirse bu adres 404 olur; güncel adres önizleme yanıtında (`GET /v1/invites/{token}`).
+          const { rows: sigRows } = await sql<{ sig: string | null }>`SELECT trips.invite_card_sig(${issued.hash}) AS sig`.execute(trx);
+          const sig = sigRows[0]?.sig;
+          if (!sig) throw new Error('Davet kartı imzası üretilemedi');
+          const origin = this.config.appPublicOrigin;
+          const body: TripInviteCreated = {
+            ...row,
+            token: issued.token,
+            url: inviteUrl(origin, issued.token),
+            ogImageUrl: inviteOgUrl(origin, id, sig),
+          };
           return { status: 201, body, resourceType: 'trip_invite', resourceId: id };
         },
       );

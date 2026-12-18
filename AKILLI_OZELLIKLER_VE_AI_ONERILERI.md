@@ -270,6 +270,8 @@ Kullanıcı tarafında: "AI tarafından hazırlandı, Ayla onayladı" satırı. 
 
 **Ö1 seti (ekranlarla birlikte):** A-01, A-03, A-09, A-22. Dördü de mevcut backend'in üstüne küçük iş.
 
+**Backend'de uygulananlar (18.12.2026):** A-09 (BE-A G-02) ve A-22 (BE-A G-03, migration 0054). A-22'de sahip kararı "PRD'ye uy": davet kartında katılım sayısı yok (GRP-02 AC5), boş tarih ve bölge yerine açık oylama yazılır; plan kartında alt satır oylama durumu, karar verilmişse katılım sayısı. Kart API'de çizildiği için ayrı ekran yok; web `/j/<token>` sayfası kartı önizleme yanıtından alır.
+
 ### Varsayım
 - Maliyetler tek geliştirici için kaba tahmindir. Docs/50'deki iş kırılımıyla yeniden ölçülmeli.
 

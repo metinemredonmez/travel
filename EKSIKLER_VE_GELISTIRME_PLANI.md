@@ -83,8 +83,8 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 |---|---|---|---|---|---|---|---|
 | G-01 | Sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` | Denetim §5, Y-05, P2 | 4 | M | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; ekranlar W-*, panel bekleme listesi ADM-* |
 | G-02 | AI işlem kaydı, geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı | A-09, P7 (AB md. 50) | 4 | M | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; ekran U-30 (G-67), panel A-15 ADM-* |
-| G-03 | Paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` | O-08, A-22 | 4 | S | 5 | Ö1 | BE-A |
-| G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | BE-A |
+| G-03 | Paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` | O-08, A-22 | 4 | S | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; kart API'de çizilir; davet kartında sayı yok (GRP-02 AC5, sahip kararı) |
+| G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | **Bitti (BE-A, 18.12.2026)**; iç araç, iki sözleşme de açılıyor |
 | G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 ile |
 | G-06 | API ↔ ekran envanter kapısı (CI betiği) | Platform §2, `yonetim-paneli` §4 (yeni) | 4 | S | 5 | Ö1 | W-1 |
 | G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
@@ -223,7 +223,7 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
-| Backend | 104/104 uç | 22 (G-03…G-24) | BE-A (G-03, G-04) |
+| Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
 | Arka servis | 22 kuyruk | Panel görünürlüğü (G-07) | ADM-10 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
 | Yönetim | 0/92 işlem kodda | 14 (G-30…G-43) | ADM-S |

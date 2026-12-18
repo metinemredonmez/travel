@@ -1,6 +1,12 @@
 // Paylaşım kartı verisi ve görseli (GRP-12 AC1, AC2; getInviteOgImage, getTripOgImage).
-// - Alanlar yalnız iki dar veritabanı fonksiyonundan (0028, 0031): plan adı, bölge, tarih aralığı, karar varsa ve
-//   tesis yayındaysa tesis adı, karar verilip verilmediği. Üye adı, sayısı ve iletişim bilgisi kartta yok (GRP-02 AC5).
+// - Alanlar yalnız iki dar veritabanı fonksiyonundan (0028, 0031, 0054): plan adı, bölge, tarih aralığı, karar varsa
+//   ve tesis yayındaysa tesis adı, karar verilip verilmediği, açık tarih ve yer oylaması. Üye adı ve iletişim bilgisi
+//   hiçbir kartta yok.
+// - Boş alan yer tutucuyla dolar (BE-A G-03; denetim O-08; sahip kararı 18.12.2026 "PRD'ye uy"):
+//   - davet kartı: tarih ya da bölge yoksa açık oylama yazılır ("Tarih oylaması sürüyor"); alt satır katılma çağrısı.
+//     Üye sayısı yok (GRP-02 AC5): fonksiyon onu döndürmez.
+//   - plan kartı: yer tutucu nötr ("Tarih henüz belli değil"); alt satır oylama durumu, karar verilmişse katılım sayısı
+//     ("8 kişi katılıyor"; kişisel veri değil, ad yok).
 // - İmza veritabanında denetlenir (denetim D-02): fonksiyon yalnız geçerli imzayla satır döner. Biçimsiz kimlik,
 //   yanlış imza, iptal edilmiş, süresi ya da kullanım sınırı dolmuş davet, silinmiş ya da kapanmış plan: hepsi null
 //   (çağıran aynı 404'ü verir; AZ-04).
@@ -20,14 +26,20 @@ const SIG = /^[A-Za-z0-9_-]{16,128}$/;
 const CACHE_TTL_MS = 24 * 3_600_000;
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
-interface CardRow {
+export interface CardRow {
   title: string;
   region_name: string | null;
   start_date: string | null;
   end_date: string | null;
   place_name: string | null;
   decided: boolean;
+  date_poll_open: boolean;
+  plan_poll_open: boolean;
+  /** Yalnız plan kartında ve karar verilmişse; davet kartında hiç yok. */
+  going_count?: number | null;
 }
+
+export type CardKind = 'invite' | 'trip';
 
 export interface ShareImage {
   png: Buffer;
@@ -48,11 +60,31 @@ export function formatDateRange(start: string | null, end: string | null): strin
   return `${sd} ${month(sm)} ${sy} – ${ed} ${month(em)} ${ey}`;
 }
 
-function cardOf(row: CardRow, kicker: string): ShareCard {
-  const lines = [row.region_name, formatDateRange(row.start_date, row.end_date), row.place_name].filter(
-    (l): l is string => l !== null && l !== '',
-  );
-  return { kicker, title: row.title, lines };
+function tripFooter(row: CardRow): string {
+  if (row.decided) {
+    const going = row.going_count ?? 0;
+    return going > 0 ? `${going} kişi katılıyor` : 'Katılım bekleniyor';
+  }
+  if (row.date_poll_open && row.plan_poll_open) return 'Tarih ve yer oylaması sürüyor';
+  if (row.date_poll_open) return 'Tarih oylaması sürüyor';
+  if (row.plan_poll_open) return 'Yer oylaması sürüyor';
+  return 'Plan hazırlanıyor';
+}
+
+/** Kartın metinleri (saf fonksiyon). Davet kartında oylama yer tutucuda, plan kartında alt satırda yazılır. */
+export function cardOf(row: CardRow, kind: CardKind): ShareCard {
+  const invite = kind === 'invite';
+  const date =
+    formatDateRange(row.start_date, row.end_date) ??
+    (invite && row.date_poll_open ? 'Tarih oylaması sürüyor' : 'Tarih henüz belli değil');
+  // Karar verilmiş ve tesis adı varsa bölge yer tutucusu gereksiz.
+  const region =
+    row.region_name ??
+    (row.place_name !== null ? null : invite && row.plan_poll_open ? 'Yer oylaması sürüyor' : 'Bölge henüz belli değil');
+  const lines = [region, date, row.place_name].filter((l): l is string => l !== null && l !== '');
+  const kicker = invite ? 'Grup planına davet' : row.decided ? 'Karar verildi' : 'Grup planı';
+  const footer = invite ? 'Plana katılmak için bağlantıyı açın' : tripFooter(row);
+  return { kicker, title: row.title, lines, footer };
 }
 
 @Injectable()
@@ -65,22 +97,34 @@ export class ShareCards {
     private readonly cache: KvCache,
   ) {}
 
-  async inviteImage(inviteId: string, sig: string): Promise<ShareImage | null> {
+  /** Davet kartının metinleri; geçersiz imza ya da davette null. */
+  async inviteCard(inviteId: string, sig: string): Promise<ShareCard | null> {
     if (!UUID.test(inviteId) || !SIG.test(sig)) return null;
-    const { rows } = await sql<CardRow>`SELECT title, region_name, start_date::text, end_date::text, place_name, decided
+    const { rows } = await sql<CardRow>`SELECT title, region_name, start_date::text, end_date::text, place_name, decided,
+              date_poll_open, plan_poll_open
         FROM trips.invite_share_card(${inviteId}::uuid, ${sig})`.execute(this.db);
     const row = rows[0];
-    if (!row) return null;
-    return this.image(cardOf(row, 'Grup planına davet'));
+    return row ? cardOf(row, 'invite') : null;
+  }
+
+  /** Plan (karar sayfası) kartının metinleri; geçersiz imza ya da planda null. */
+  async tripCard(tripId: string, sig: string): Promise<ShareCard | null> {
+    if (!UUID.test(tripId) || !SIG.test(sig)) return null;
+    const { rows } = await sql<CardRow>`SELECT title, region_name, start_date::text, end_date::text, place_name, decided,
+              date_poll_open, plan_poll_open, going_count
+        FROM trips.trip_share_card(${tripId}::uuid, ${sig})`.execute(this.db);
+    const row = rows[0];
+    return row ? cardOf(row, 'trip') : null;
+  }
+
+  async inviteImage(inviteId: string, sig: string): Promise<ShareImage | null> {
+    const card = await this.inviteCard(inviteId, sig);
+    return card === null ? null : this.image(card);
   }
 
   async tripImage(tripId: string, sig: string): Promise<ShareImage | null> {
-    if (!UUID.test(tripId) || !SIG.test(sig)) return null;
-    const { rows } = await sql<CardRow>`SELECT title, region_name, start_date::text, end_date::text, place_name, decided
-        FROM trips.trip_share_card(${tripId}::uuid, ${sig})`.execute(this.db);
-    const row = rows[0];
-    if (!row) return null;
-    return this.image(cardOf(row, row.decided ? 'Karar verildi' : 'Grup planı'));
+    const card = await this.tripCard(tripId, sig);
+    return card === null ? null : this.image(card);
   }
 
   private async image(card: ShareCard): Promise<ShareImage> {

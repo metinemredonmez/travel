@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { formatDateRange } from '../../src/modules/trips/share-cards.js';
+import { type CardRow, cardOf, formatDateRange } from '../../src/modules/trips/share-cards.js';
 import { cardSvg, clip, emWidth, escapeXml, plain, wrapTitle } from '../../src/platform/og/card.js';
 import { type OgBudgets, OgRenderer, sandboxArgs } from '../../src/platform/og/og-renderer.js';
 import { pngSize, solidPng } from '../../src/platform/og/png.js';
@@ -45,6 +45,81 @@ test('tarih aralığı Türkçe biçimde', () => {
   assert.equal(formatDateRange('2027-12-30', '2028-01-02'), '30 Aralık 2027 – 2 Ocak 2028');
   assert.equal(formatDateRange('2027-05-15', '2027-05-15'), '15 Mayıs 2027');
   assert.equal(formatDateRange(null, '2027-05-15'), null);
+});
+
+const EMPTY: CardRow = {
+  title: 'İğneada kampı',
+  region_name: null,
+  start_date: null,
+  end_date: null,
+  place_name: null,
+  decided: false,
+  date_poll_open: false,
+  plan_poll_open: false,
+};
+
+test('kart içeriği (BE-A G-03; O-08): boş alan yer tutucuyla, davette oylama yer tutucuda ve sayı yok', () => {
+  // Davet kartı: boş bölge ve tarih yer tutucuyla; açık oylama yer tutucuya yazılır; alt satır katılma çağrısı.
+  assert.deepEqual(cardOf(EMPTY, 'invite'), {
+    kicker: 'Grup planına davet',
+    title: 'İğneada kampı',
+    lines: ['Bölge henüz belli değil', 'Tarih henüz belli değil'],
+    footer: 'Plana katılmak için bağlantıyı açın',
+  });
+  const polling = { ...EMPTY, date_poll_open: true, plan_poll_open: true };
+  assert.deepEqual(cardOf(polling, 'invite').lines, ['Yer oylaması sürüyor', 'Tarih oylaması sürüyor']);
+  // Veri varsa yer tutucu yok; oylama açık olsa da bölge ve tarih yazılır.
+  const known = { ...polling, region_name: 'İğneada', start_date: '2027-09-03', end_date: '2027-09-05' };
+  assert.deepEqual(cardOf(known, 'invite').lines, ['İğneada', '3–5 Eylül 2027']);
+  // GRP-02 AC5: davet kartı katılım sayısını hiçbir durumda yazmaz (alan gelse bile).
+  const decided = { ...known, decided: true, place_name: 'Göl Bungalov', going_count: 8 };
+  const invite = cardOf(decided, 'invite');
+  assert.deepEqual(invite, { ...invite, kicker: 'Grup planına davet', footer: 'Plana katılmak için bağlantıyı açın' });
+  assert.ok(![invite.kicker, invite.title, ...invite.lines, invite.footer].join(' ').includes('8'), JSON.stringify(invite));
+});
+
+test('kart içeriği (BE-A G-03; O-08): plan kartında yer tutucu nötr, alt satır oylama durumu ya da katılım', () => {
+  assert.deepEqual(cardOf(EMPTY, 'trip'), {
+    kicker: 'Grup planı',
+    title: 'İğneada kampı',
+    lines: ['Bölge henüz belli değil', 'Tarih henüz belli değil'],
+    footer: 'Plan hazırlanıyor',
+  });
+  const footer = (row: Partial<CardRow>): string | undefined => cardOf({ ...EMPTY, ...row }, 'trip').footer;
+  assert.equal(footer({ date_poll_open: true }), 'Tarih oylaması sürüyor');
+  assert.equal(footer({ plan_poll_open: true }), 'Yer oylaması sürüyor');
+  assert.equal(footer({ date_poll_open: true, plan_poll_open: true }), 'Tarih ve yer oylaması sürüyor');
+  // Plan kartında oylama yer tutucuda tekrarlanmaz.
+  assert.deepEqual(cardOf({ ...EMPTY, date_poll_open: true, plan_poll_open: true }, 'trip').lines, [
+    'Bölge henüz belli değil',
+    'Tarih henüz belli değil',
+  ]);
+  // Karar: tesis adı satırda; bölge yoksa bölge yer tutucusu düşer; alt satır katılım sayısı.
+  const decided = { ...EMPTY, decided: true, start_date: '2027-05-15', end_date: '2027-05-16', place_name: 'Göl Bungalov', going_count: 8 };
+  assert.deepEqual(cardOf(decided, 'trip'), {
+    kicker: 'Karar verildi',
+    title: 'İğneada kampı',
+    lines: ['15–16 Mayıs 2027', 'Göl Bungalov'],
+    footer: '8 kişi katılıyor',
+  });
+  assert.equal(footer({ decided: true, going_count: 0 }), 'Katılım bekleniyor');
+  assert.equal(footer({ decided: true, going_count: null }), 'Katılım bekleniyor');
+  assert.equal(footer({ decided: true, region_name: 'İğneada', going_count: 1 }), '1 kişi katılıyor');
+});
+
+test('kart alt satırı (O-08): çizgi ve tek satır; kaçış ve kırpma geçerli; boş alt satır çizilmez', () => {
+  const svg = cardSvg({ kicker: 'Karar verildi', title: 'x', lines: [], footer: '<b>8</b> kişi & "katılıyor"' });
+  assert.ok(svg.includes('&lt;b&gt;8&lt;/b&gt; kişi &amp; &quot;katılıyor&quot;'), svg);
+  assert.equal(svg.match(/<text /g)?.length, 3); // kicker, başlık, alt satır
+  assert.equal(svg.match(/<rect /g)?.length, 3); // zemin, kenar çizgisi, alt satır çizgisi
+  const long = cardSvg({ kicker: 'k', title: 'x', lines: [], footer: 'W'.repeat(200) });
+  const text = /font-size="30"[^>]*>([^<]*)</.exec(long)?.[1] ?? '';
+  assert.ok(text.endsWith('…') && emWidth(text) <= 1040 / 30, text);
+  for (const footer of [undefined, '', ' \u200b ']) {
+    const plainSvg = cardSvg({ kicker: 'k', title: 'x', lines: [], ...(footer === undefined ? {} : { footer }) });
+    assert.equal(plainSvg.match(/<text /g)?.length, 2, String(footer));
+    assert.equal(plainSvg.match(/<rect /g)?.length, 2, String(footer));
+  }
 });
 
 test('varsayılan kart geçerli 1200×630 PNG', () => {

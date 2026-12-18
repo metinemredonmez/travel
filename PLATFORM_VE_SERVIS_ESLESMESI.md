@@ -56,7 +56,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | PLC-06 Paylaşım linki | S | Var | — | — | — | Yok (`/p` 404) | Yok | API var |
 | OUT-01 Affiliate (Viator) | S | Yok (hesap bekliyor) | — | — | Affiliate (Sözleşmede) | Yok | Yok | — |
 | GRP-01…14 Grup planı | M/S | Var | Var (`poll-close`, `poll-reminder`, `trip-lifecycle`, `trip-place-listing`, `trip-weather-alert`, `trip-purge`) | AI-04 ile | Destek plan görünümü (Sözleşmede) | Yok | Yok | API var |
-| GRP-12 Paylaşım kartı | M | Var (OG çizimi) | — | — | — | Yok (`/j` 404) | Yok | API var |
+| GRP-12 Paylaşım kartı | M | Var (OG çizimi; 18.12.2026 BE-A G-03: oylama durumu, kararda katılım sayısı, davet yanıtında `ogImageUrl`) | — | — | — | Yok (`/j` 404) | Yok | API var |
 | LED-01…05 Masraf defteri | M/S/C | Var (LED-04 bayrak kapalı) | — | — | — | Yok | Yok | API var |
 | ACC-01 E-posta kodu | M | Var | Var (`email-send`, `email-sweep`) | — | E-posta kutusu (Yok) | Kısmen | Yok | API ve web var |
 | ACC-02 Apple ve Google | S | Var (web) | — | — | Entegrasyon (Yok) | Yok | Yok | API var |
