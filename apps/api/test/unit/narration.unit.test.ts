@@ -572,6 +572,42 @@ test('kesin kapanış (D2-04): teslim kapısı takılsa da akış 20 sn’de kap
   assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:lock:')));
 });
 
+test('kesin kapanış, saklı yanıt (D3-03): tekrar yolunda teslim kapısı takılırsa akış 20 sn’de kapanır, veri olayı çıkmaz', async (t) => {
+  const h = narrator();
+  const first = new Stream('anahtar-tekrar-kapanis-01');
+  await h.n.narrate(user, ids, first);
+  assert.deepEqual(first.names(), ['sentence', 'sentence', 'done']);
+
+  // Geçerli tekrar aynı olayları verir.
+  const again = new Stream('anahtar-tekrar-kapanis-01');
+  await h.n.narrate(user, ids, again);
+  assert.deepEqual(again.events, first.events);
+  assert.ok(again.ended);
+
+  // Son yetki kapısı takılır: tavandan hemen önce açık, tavanda kapalı; kapı sonradan açılsa da olay yazılmaz.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let release: ((v: boolean) => void) | undefined;
+  const stuck = new Stream('anahtar-tekrar-kapanis-01');
+  stuck.sessionActive = () => new Promise<boolean>((r) => (release = r));
+  const done = h.n.narrate(user, ids, stuck);
+  await until(() => release !== undefined);
+  assert.ok(stuck.opened);
+  t.mock.timers.tick(STREAM_MAX_MS - 1);
+  assert.equal(stuck.ended, false);
+  t.mock.timers.tick(1);
+  assert.ok(stuck.ended, 'tavanda kapandı');
+  release?.(true);
+  await done;
+  assert.deepEqual(stuck.events, []);
+
+  // Kapı hata verirse başlıklardan sonra yalnız error olayı ve kapanış.
+  const failing = new Stream('anahtar-tekrar-kapanis-01');
+  failing.sessionActive = () => Promise.reject(new Error('valkey kapalı'));
+  await h.n.narrate(user, ids, failing);
+  assert.deepEqual(failing.events, [{ event: 'error', data: { code: 'internal_error' } }]);
+  assert.ok(failing.ended);
+});
+
 test('ai yanıt vermezse çağrı 18 sn’de kesilir; şablon yedeği kesin kapanıştan önce gider', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   let waiting = false;

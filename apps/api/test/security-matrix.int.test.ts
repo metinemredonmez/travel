@@ -619,6 +619,8 @@ test('AZ-01 olumlu kontrol: meşru taraf her plan kapsamlı uçta beklenen yanı
       continue;
     }
     if (res.status !== want.status) failures.push(`${r.key}: ${res.status} (beklenen ${want.status})`);
+    // AZ-03 (Codex 3): plan verisi taşıyan başarılı yanıt hiçbir katmanda saklanmaz (hata yanıtı ölçü sayılmaz).
+    else if (!/no-store/.test(res.headers.get('cache-control') ?? '')) failures.push(`${r.key}: başarılı yanıt no-store değil (${res.headers.get('cache-control')})`);
     else if (want.mediaType === 'application/json' && want.schema) {
       const errors = validate(want.schema, res.body);
       if (errors.length > 0) failures.push(`${r.key}: şema ${errors.join('; ')}`);
@@ -686,6 +688,20 @@ test('AZ-03 önbellek A/B: kimliğe bağlı her okuma no-store; paylaşılabilen
   assert.deepEqual(failures, []);
   // Ölçüm boş geçmesin: katalog uçları (bölge, ilçe, tesis listesi ve ayrıntısı, etiket) gerçekten paylaşılabilir döndü.
   assert.ok(shared >= 5, `paylaşılabilen yanıt ${shared}`);
+  // Codex 3 (AZ-03): matris paylaşım bağlantısı uçlarını uydurma token'la çağırır; orada yalnız hata yanıtının no-store
+  // olduğu görülür. Her birinin gerçek ve geçerli token'la başarılı yanıtı aşağıdaki testte ölçülür (saklanabilir olanlar
+  // `sameForEveryone` ile A, B ve anonim için). Yeni bir paylaşım ucu bu listeye ve bir teste eklenmeden matris geçmez.
+  const CAPABILITY_READS: Record<string, string> = {
+    'GET /og/invites/{inviteId}.{sig}.png': 'share-cards.int: sameForEveryone (public, max-age=300)',
+    'GET /og/trips/{tripId}.png': 'share-cards.int: sameForEveryone (public, max-age=300)',
+    'GET /r/{token}': 'outbound.int: 302, no-store',
+    'GET /v1/data-exports/{exportToken}': 'data-export.int: tek kullanımlık indirme 200, no-store',
+    'GET /v1/invites/{token}': 'trip-invites.int: sameForEveryone (private, no-store)',
+    'GET /v1/ledger-exports/{exportToken}': 'exports.int: tek kullanımlık indirme 200, no-store',
+    'GET /v1/share/plans/{shareId}': 'plan-shares.int: sameForEveryone (public, max-age=60)',
+  };
+  const capability = reads.filter((r) => /\{(token|exportToken|shareId|sig)\}/.test(r.path) || r.path.startsWith('/og/')).map((r) => r.key).sort();
+  assert.deepEqual(capability, Object.keys(CAPABILITY_READS).sort());
 });
 
 test('AZ-03 idempotency A/B: aynı anahtar ve aynı gövdeyle organizatör, üye ve misafir birbirinin saklı yanıtını almaz; aynı kişinin tekrarı saklı yanıtı alır', async () => {

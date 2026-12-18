@@ -1,4 +1,4 @@
-# P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi ve Codex denetimi 2 ile güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
+# P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2 ve 3 ile güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
   build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 2 düzeltmeleri)"
@@ -110,9 +110,11 @@ results:
       - "apps/api/test/notifications.int.test.ts › olay üretildikten sonra, teslimden önce çıkarılan üye alıcı olmaz; tekrar teslim ikinci bildirim üretmez"
       - "apps/api/test/worker.int.test.ts › e-posta bir kez gider"
       - "apps/api/test/notifications.int.test.ts › D2-02: dağıtımdan sonra, teslimden önce çıkarılan üyeye e-posta ve push gitmez; özet yalnız etkin planları taşır"
+      - "apps/api/test/notifications.int.test.ts › D3-02: silinen plandaki üyeye kuyruktaki e-posta ve push gitmez; kapsamsız plan iletisini worker da göndermez"
+      - "packages/db/test/migrations.int.test.ts › D3-02: 0049 öncesi kapsamsız plan iletisi 0051 ile sonlanır; yenisi yazılamaz; silinen plan etkin sayılmaz"
       - "apps/api/test/unit/notice-scope.unit.test.ts › teslim anı süzgeci; bilinmeyen şablon gönderilmez"
       - "CI kanıt eseri: evidence-SHA (eşleme tools/ci-gates/evidence-map.json)"
-    note: "D2-02 düzeltildi (teslim anı yetkisi: e-posta, push, günlük özet). Mutasyon: e-posta kapsamı ya da push üyelik koşulu kaldırılınca test düşüyor. CI kanıt pilotu."
+    note: "D2-02 ve D3-02 düzeltildi (teslim anı yetkisi: e-posta, push, günlük özet; eski kapsamsız satırlar ve silinen plan). Mutasyon: e-posta kapsamı, push üyelik koşulu, worker'ın kapsamsız satır reddi ya da silinen plan koşulu kaldırılınca test düşüyor. CI kanıt pilotu."
   WEB-01:
     status: blocked
     test: "apps/api/test/trips.int.test.ts"
@@ -120,7 +122,7 @@ results:
       - "apps/api/test/trips.int.test.ts › girdi: düz metin kuralları"
       - "CI security işi (tools/ci-gates) › sast (innerHTML)"
       - "apps/api/test/unit/og.unit.test.ts"
-    note: "Bekleyen: web dilimi. API düz metin saklar ve döner. Render testleri ve CSP raporları web diliminde."
+    note: "Bekleyen: web dilimi. API düz metin saklar ve döner. Mevcut beş web sayfası nonce'lu CSP ile sunulur, render testi ve CSP raporu yok: kanıt kısmi."
   WEB-03:
     status: pass
     test: "apps/api/test/security-matrix.int.test.ts"
@@ -154,8 +156,9 @@ results:
       - "apps/api/test/unit/narration.unit.test.ts › oturum biterse session_revoked"
       - "apps/api/test/unit/narration.unit.test.ts › teslim kapısı (D2-04): görünürlük ya da oturum kaybında yalnız hata, tekrar oynatmada da"
       - "apps/api/test/unit/narration.unit.test.ts › kesin kapanış 20 sn; AI 18 sn'de kesilir"
+      - "apps/api/test/unit/narration.unit.test.ts › kesin kapanış, saklı yanıt (D3-03): tekrar yolunda kapı takılırsa akış 20 sn'de kapanır, veri olayı çıkmaz"
       - "apps/api/test/group-radar.int.test.ts › çıkarılan üye için plan görünmez"
-    note: "D2-04 düzeltildi. WebSocket yok; tek akış ucu SSE narrate. Mutasyon: görünürlük kapısı ya da kesin kapanış kaldırılınca testler düşüyor."
+    note: "D2-04 ve D3-03 düzeltildi. WebSocket yok; tek akış ucu SSE narrate. Mutasyon: görünürlük kapısı, kesin kapanış ya da tekrar yolundaki zamanlayıcı kaldırılınca ve kapanıştan sonra olay gönderilince testler düşüyor."
   FIL-01:
     status: blocked
     note: "Bekleyen: admin dilimi. Dosya yükleme yalnız admin panelinde; henüz yok."
@@ -186,8 +189,10 @@ results:
       - "apps/api/test/unit/startup-rejection.unit.test.ts › staging ve prod CAPTCHA sağlayıcısız başlamaz"
       - "apps/api/test/identity.int.test.ts › kilitlenme koruması (D2-01): başkası kodu kilitlese ve kotayı doldursa da sahibi e-postadaki bağlantıyla girer"
       - "apps/api/test/identity.int.test.ts › giriş bağlantısı: tek kullanım, kodla ortak tüketim, süre, amaç kısıtı"
+      - "apps/web/lib/login-link.test.ts › D3-01: token yalnız # parçasından ve tam biçimde; yalnız 200 oturum"
+      - "tarayıcı kontrolü (yerel, 18.12.2026) › D3-01: sayfa açılınca istek yok, tıklamayla oturum, kullanılmış bağlantıda oturum yok"
       - "CI kanıt eseri: evidence-SHA (eşleme tools/ci-gates/evidence-map.json)"
-    note: "D2-01 düzeltildi (sahip kararı: e-postada giriş bağlantısı); CAPTCHA'lı ek kod tavanı e-posta başına 10 dakikada 1. Mutasyon: bağlantıya kilit uygulanınca ya da tek kullanım kaldırılınca test düşüyor. CI kanıt pilotu."
+    note: "D2-01 düzeltildi (sahip kararı: e-postada giriş bağlantısı); CAPTCHA'lı ek kod tavanı e-posta başına 10 dakikada 1. D3-01 düzeltildi: bağlantının hedefi web sayfası /giris/baglanti eklendi (sahip kararı 18.12.2026). Mutasyon: bağlantıya kilit uygulanınca ya da tek kullanım kaldırılınca test düşüyor. Tarayıcı kontrolü henüz CI'da değil. CI kanıt pilotu."
   AUT-03:
     status: pass
     test: "apps/api/test/trip-invites.int.test.ts"
@@ -218,7 +223,7 @@ results:
       - "apps/api/test/identity.int.test.ts › __Host- çerezleri"
       - "apps/api/test/security-matrix.int.test.ts › çerez ve Bearer birlikte 400"
       - "apps/api/test/mobile-sessions.int.test.ts › mobil Bearer, çerez yok"
-    note: "Bekleyen: web dilimi. Taşıma sözleşmesi testli. Tarayıcı testi web diliminde."
+    note: "Bekleyen: web dilimi. Taşıma sözleşmesi testli. Mevcut beş sayfada giriş __Host- çerezleriyle tarayıcıda çalışıyor (yerel kontrol); kanıt kısmi, otomatik tarayıcı testi web diliminde."
   SES-02:
     status: pass
     test: "apps/api/test/identity.int.test.ts"
@@ -253,6 +258,8 @@ results:
       - "apps/api/test/security-matrix.int.test.ts › AZ-01 olumlu kontrol: meşru taraf her plan kapsamlı uçta beklenen yanıtı alır (okuma: spec başarı kodu ve yanıt şeması; sürümlü yazma: bayat sürümle 409); alt kaynak kimlikleri bu plana ait"
       - "apps/api/test/security-matrix.int.test.ts › çapraz plan IDOR: transfer ve birleştirme isteği dahil 404"
       - "apps/api/test/notifications.int.test.ts › D2-02 teslim anı yetkisi"
+      - "apps/api/test/notifications.int.test.ts › D3-02: silinen plan ve kapsamsız plan iletisi"
+      - "packages/db/test/migrations.int.test.ts › D3-02: 0051 yükseltmesi; silinen plan etkin sayılmaz"
       - "apps/api/test/unit/narration.unit.test.ts › D2-04 teslim kapısı"
     note: "Codex 2 açığı kapandı: matris rastgele kimliğe düşmez (katı doldurma, kimliğin plana ait olduğu veritabanından doğrulanır). Takvim taslak planda üyeye 409 durum kapısı, dışarıdakine 404. Mutasyon: transfer araması plan dışına kaydırılınca (hep 404) eski BOLA ve IDOR testleri geçti, yeni olumlu kontrol 4 uçta düştü; yanıta şemada olmayan alan eklenince düştü."
   AZ-02:
@@ -275,7 +282,11 @@ results:
       - "apps/api/test/security-matrix.int.test.ts › AZ-03 önbellek A/B: kimliğe bağlı her okuma no-store; saklanabilir yanıt yalnız kimliksiz uçta ve A, B, anonim için aynı"
       - "apps/api/test/security-matrix.int.test.ts › AZ-03 idempotency A/B: aynı anahtar ve gövdeyle farklı kişi saklı yanıtı almaz"
       - "apps/api/test/unit/narration.unit.test.ts › D2-04 akışta teslim kontrolü"
-    note: "Codex 2 açığı kapandı. Önbellek envanteri: HTTP (katalog, ETag), Valkey (hava, yol süresi, AI özet, paylaşım kartı, anlatım tekrarı), idempotency deposu, OIDC anahtarları. Kişiye bağlı içerik tutanlar (idempotency, anlatım) aktör anahtarlı; AI özet yetkiden sonra okunur; diğerleri kimlikten bağımsız. Mutasyon: kişiye özel uca max-age verilince ve idempotency kaydı aktörden ayrılınca testler düşüyor."
+      - "apps/api/test/plan-shares.int.test.ts › Codex 3: gerçek token'la başarılı yanıt A, B ve anonim için aynı ve çerezsiz"
+      - "apps/api/test/share-cards.int.test.ts › Codex 3: davet ve plan kartının imzalı adresi A, B ve anonim için aynı"
+      - "apps/api/test/trip-invites.int.test.ts › Codex 3: davet önizlemesi her istekte no-store"
+      - "apps/api/test/security-matrix.int.test.ts › paylaşım bağlantısı uçlarının listesi kapalı; plan verisi taşıyan başarılı okuma no-store"
+    note: "Codex 2 ve Codex 3 açıkları kapandı: hata yanıtı ölçü sayılmaz; paylaşım bağlantılarında kanıt geçerli token'la alınan başarılı yanıt. Codex 3 mutasyonu: plan paylaşımı yanıtı çerez yazınca yeni A/B kontrolü düşüyor (eski başlık kontrolü görmüyordu). Önbellek envanteri: HTTP (katalog, ETag), Valkey (hava, yol süresi, AI özet, paylaşım kartı, anlatım tekrarı), idempotency deposu, OIDC anahtarları. Kişiye bağlı içerik tutanlar (idempotency, anlatım) aktör anahtarlı; AI özet yetkiden sonra okunur; diğerleri kimlikten bağımsız. Mutasyon: kişiye özel uca max-age verilince ve idempotency kaydı aktörden ayrılınca testler düşüyor."
   AZ-04:
     status: pass
     test: "apps/api/test/security-matrix.int.test.ts"

@@ -702,6 +702,55 @@ test('D2-02 (BUS-05, AZ-01): dağıtımdan sonra, teslimden önce çıkarılan �
   assert.equal(digests[0]?.n, '0');
 });
 
+test('D3-02 (BUS-05, AZ-01): silinen plandaki üyeye kuyruktaki e-posta ve push gitmez; kapsamsız plan iletisini worker da göndermez', async () => {
+  const p = await party('gone');
+  const tripId = p.trip.id;
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized = $1', [`note.gone-deniz.${run}@example.test`]);
+  await deliver(tripId);
+  await sendPushes(tripId);
+  const phone = pushToken('gone-phone');
+  assert.equal((await device(p.deniz, { platform: 'ios', pushToken: phone, appVersion: '1.0.0' })).status, 201);
+  const poll = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'date', options: [{ startDate: localDay(30), endDate: localDay(31) }] });
+  assert.equal(poll.status, 201, JSON.stringify(poll.body));
+  await deliver(tripId);
+  const [queued] = await asOwner<{ id: string }>(
+    "SELECT id FROM notifications.email_outbox WHERE template_code = 'trip_notice' AND payload->>'tripId' = $1 AND to_address = $2 AND status = 'pending'",
+    [tripId, `note.gone-deniz.${run}@example.test`],
+  );
+  assert.ok(queued, 'Deniz için plan iletisi kuyrukta olmalı');
+
+  // Plan kuyrukta beklerken silinir: üyelik satırı yerinde dursa da teslim edilmez (e-posta ve push).
+  await asOwner('UPDATE trips.trip SET deleted_at = now() WHERE id = $1', [tripId]);
+  sentMail.length = 0;
+  pushes.length = 0;
+  const ctx = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal };
+  await emailSend.handle({ emailOutboxId: queued.id }, ctx);
+  assert.deepEqual(sentMail, []);
+  const [st] = await asOwner<{ status: string; last_error_code: string | null }>('SELECT status, last_error_code FROM notifications.email_outbox WHERE id = $1', [queued.id]);
+  assert.deepEqual([st?.status, st?.last_error_code], ['expired', 'scope_lost']);
+  const pushed = await sendPushes(tripId);
+  assert.ok(pushed.length > 0 && pushed.every((r) => r === 'skipped'), JSON.stringify(pushed));
+  assert.deepEqual(pushes, []);
+
+  // Savunma derinliği: 0051'in CHECK'i kapsamsız plan iletisini engeller; kısıt yokken bile worker göndermez.
+  const legacy = uuidv7();
+  await asOwner('ALTER TABLE notifications.email_outbox DROP CONSTRAINT email_outbox_plan_scope_ck');
+  try {
+    await asOwner(
+      `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload)
+       VALUES ($1, 'transactional', $2, decode(repeat('cd', 32), 'hex'), 'trip_notice', '1', $3)`,
+      [legacy, `ada.${run}@example.test`, JSON.stringify({ kind: 'poll_opened', tripTitle: 'Eski plan', body: 'Oylama açıldı.', tripId })],
+    );
+    await emailSend.handle({ emailOutboxId: legacy }, ctx);
+    assert.deepEqual(sentMail, []);
+    const [ls] = await asOwner<{ status: string; last_error_code: string | null }>('SELECT status, last_error_code FROM notifications.email_outbox WHERE id = $1', [legacy]);
+    assert.deepEqual([ls?.status, ls?.last_error_code], ['expired', 'scope_missing']);
+  } finally {
+    await asOwner(`ALTER TABLE notifications.email_outbox ADD CONSTRAINT email_outbox_plan_scope_ck CHECK (
+      template_code NOT IN ('trip_notice', 'daily_digest') OR scope_trip_ids IS NOT NULL OR status IN ('sent', 'suppressed', 'expired'))`);
+  }
+});
+
 test('kutu (AC; AZ-01, AZ-04): yalnız kendi bildirimleri; okunmamış filtresi; imleçli sayfa; kimlikle ve ana kadar okundu; başkasınınki yok sayılır', async () => {
   const p = await party('box');
   const tripId = p.trip.id;

@@ -2890,7 +2890,8 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | `scope_user_id`, `scope_member_id`, `scope_trip_ids` | `uuid`, `uuid`, `uuid[]` | ✓ | — | `email_outbox_scope_ck`: `scope_trip_ids` NULL ya da 1–100 öğe ve kullanıcı ya da üye dolu | D2-02 (0049): plan bildirimlerinde teslim anı yetkisi. Gönderimden hemen önce `notifications.recipient_active_trips` ile alıcının hâlâ etkin üye olduğu planlar okunur; hiçbiri kalmadıysa satır `expired` / `scope_lost`, özette yalnız etkin planların grupları gönderilir (BUS-05, AZ-01) |
 
 - Gönderimden sonra ya da `not_after` geçince `secret_*` alanları aynı transaction'da NULL yapılır. Giriş kodu düz metin olarak hiçbir tabloda kalmaz.
-- `notifications.recipient_active_trips(user, member, trips[])` (0049; `SECURITY DEFINER`, `search_path = pg_catalog`, yalnız `app_worker` çalıştırır): verilen planlardan alıcının çıkarılmamış üyesi olduğu planları döner. Push gönderimi (`push-send`) ve günlük özet de teslim anında aynı işlevle süzer.
+- `notifications.recipient_active_trips(user, member, trips[])` (0049; `SECURITY DEFINER`, `search_path = pg_catalog`, yalnız `app_worker` çalıştırır): verilen planlardan alıcının çıkarılmamış üyesi olduğu ve silinmemiş (`deleted_at IS NULL`, 0051) planları döner. Push gönderimi (`push-send`) ve günlük özet de teslim anında aynı işlevle süzer.
+- `email_outbox_plan_scope_ck` (0051, D3-02): plan iletisi (`trip_notice`, `daily_digest`) kapsamsız (`scope_trip_ids IS NULL`) yazılamaz; yalnız sonlanmış satırlar (`sent`, `suppressed`, `expired`) istisna. 0051, 0049'dan önce kuyruğa giren kapsamsız plan iletilerini `expired` / `scope_missing` yapar ve gizli alanlarını boşaltır (geri alma bu satırları yeniden açmaz). Worker da kapsamsız plan iletisini göndermeden `scope_missing` ile kapatır.
 - İndeks: `(status, next_attempt_at) WHERE status IN ('pending','failed')`.
 
 ##### `notifications.email_suppression`

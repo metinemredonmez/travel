@@ -16,6 +16,7 @@ import { OgRenderer } from '../src/platform/og/og-renderer.js';
 import { pngSize } from '../src/platform/og/png.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { sameForEveryone } from './support/cache-ab.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -45,6 +46,8 @@ interface Res<T> {
   body: T;
   headers: Headers;
 }
+
+const cookieOf = (c: Client): string => [...c.jar].map(([k, v]) => `${k}=${v}`).join('; ');
 
 async function newUser(label: string, displayName: string): Promise<Client> {
   const [u] = await asOwner<{ id: string }>(
@@ -164,6 +167,9 @@ test('davet görseli (AC1, AC2): imzalı adres PNG; yanlış imza, başka davet,
   // Meşru istek: PNG; ikinci istek aynı baytlar (içerik özetli önbellek).
   const first = rendered(await image(path));
   assert.deepEqual(rendered(await image(path)), first);
+  // AZ-03 (Codex 3): geçerli imzalı adres A, B ve anonim için aynı saklanabilir yanıt; çerez yazmaz.
+  const stranger = await newUser('inv-b', 'Can');
+  assert.deepEqual(await sameForEveryone(`${base}${path}`, { a: cookieOf(org), b: cookieOf(stranger) }), { status: 200, shareable: true });
 
   // Ret: yanlış imza, biçimsiz kimlik, olmayan davet, başka davetin imzası; hepsi aynı 404.
   const other = await newInvite(org, trip.id);
@@ -209,6 +215,8 @@ test('karar sayfası görseli (AC1): yalnız üyeye dönen imzalı adres; imzas�
   const path = pathOf(before.ogImageUrl);
   assert.match(path, new RegExp(`^/og/trips/${trip.id}\\.png\\?sig=[A-Za-z0-9_-]{22}$`));
   const undecided = rendered(await image(path));
+  // AZ-03 (Codex 3): üyeye dönen imzalı adres plan dışındaki kişi ve anonim için de aynı yanıt; çerez yazmaz.
+  assert.deepEqual(await sameForEveryone(`${base}${path}`, { a: cookieOf(deniz), b: cookieOf(outsider) }), { status: 200, shareable: true });
 
   // Ret: imzasız, boş, yanlış, iki kez verilen imza; başka planın imzası; biçimsiz kimlik.
   const sig = new URL(before.ogImageUrl).searchParams.get('sig') ?? '';

@@ -10,7 +10,11 @@ import { BASELINE, immutabilityHistory, lintMigration } from '../src/migrations.
 import { checkSuppressions, type SastException, scanSource, type Suppression } from '../src/sast.ts';
 import { cyclonedx } from '../src/sbom.ts';
 import { entropy, scanText } from '../src/secrets.ts';
-import { build, parseJunit, sourcePath } from '../src/evidence.ts';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { build, type EvidenceMapEntry, JunitFormatError, parseJunit, sourcePath } from '../src/evidence.ts';
 
 const j = (...p: string[]) => p.join('');
 
@@ -338,6 +342,8 @@ test('kanıt pilotu: JUnit okunur; eşlenen test geçtiyse Geçti, düşen / atl
     '\t<testcase name="BUS-05 c" time="0.1" classname="test" file="/r/apps/api/dist/test/y.int.test.js" failure="gizli@example.test">',
     '\t\t<failure type="testCodeFailure" message="gizli@example.test">yığın</failure>',
     '\t</testcase>',
+    '\t<!-- tests 3 -->', '\t<!-- suites 0 -->', '\t<!-- pass 1 -->', '\t<!-- fail 1 -->',
+    '\t<!-- cancelled 0 -->', '\t<!-- skipped 1 -->', '\t<!-- todo 0 -->',
     '</testsuites>',
   ].join('\n');
   const cases = parseJunit(xml, root);
@@ -371,4 +377,73 @@ test('kanıt pilotu: JUnit okunur; eşlenen test geçtiyse Geçti, düşen / atl
   assert.ok(!JSON.stringify(r.evidence).includes('gizli@example.test'), 'hata metni kanıta girmez');
   // Başka dosyada aynı ad eşleşmez.
   assert.equal(build([{ control: 'X', tests: [{ file: 'apps/api/test/z.int.test.ts', name: 'BUS-05 b' }] }], cases, { commit: 'c', env: {}, now: new Date(), junit: [] }).evidence.controls[0]?.status, 'Kaldı');
+});
+
+/** Node'un özetiyle birlikte en küçük JUnit belgesi (birim testi için). */
+function junit(cases: string[], sum: Partial<Record<'tests' | 'pass' | 'fail' | 'cancelled' | 'skipped' | 'todo', number>>): string {
+  const all = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, ...sum };
+  return ['<?xml version="1.0" encoding="utf-8"?>', '<testsuites>', ...cases, ...Object.entries(all).map(([k, v]) => `<!-- ${k} ${v} -->`), '</testsuites>'].join('\n');
+}
+
+test('kanıt pilotu (D3-04): hata öğesi, kesik XML, tutarsız özet ve tanınmayan sonuç Geçti üretmez', () => {
+  const ok = '<testcase name="t" time="0.1" classname="test" file="/r/apps/api/dist/test/x.int.test.js"/>';
+  const map = [{ control: 'AUT-02', tests: [{ file: 'apps/api/test/x.int.test.ts', name: 't' }] }];
+  const status = (xml: string) => build(map, parseJunit(xml, '/r'), { commit: 'c', env: {}, now: new Date(), junit: [] });
+  assert.equal(status(junit([ok], { tests: 1, pass: 1 })).evidence.controls[0]?.status, 'Geçti');
+
+  // JUnit `<error>` öğesi (ve özniteliği) hata sayılır; kanıtta Kaldı ve bulgu.
+  const err = '<testcase name="t" time="0.1" classname="test" file="/r/apps/api/dist/test/x.int.test.js"><error message="patladı">yığın</error></testcase>';
+  const r = status(junit([err], { tests: 1, fail: 1 }));
+  assert.deepEqual([r.evidence.controls[0]?.status, r.evidence.controls[0]?.tests[0]?.result, r.findings.map((f) => f.rule)], ['Kaldı', 'error', ['test-error']]);
+  assert.ok(!JSON.stringify(r.evidence).includes('patladı'));
+
+  const rejects = (xml: string, re: RegExp) => assert.throws(() => parseJunit(xml, '/r'), (e: unknown) => e instanceof JunitFormatError && re.test(e.reason));
+  // Kesik girdi: kök kapanmıyor ya da yok.
+  const full = junit([ok], { tests: 1, pass: 1 });
+  rejects(full.slice(0, full.indexOf('<!-- tests')), /kesik/);
+  rejects(ok, /kesik/);
+  rejects('', /kesik/);
+  // Özet yok, tekrarlı ya da kayıtlarla tutarsız.
+  rejects(['<testsuites>', ok, '</testsuites>'].join('\n'), /özet/);
+  rejects(junit([ok], { tests: 1, pass: 1 }).replace('<!-- pass 1 -->', '<!-- pass 1 --><!-- pass 1 -->'), /tekrar/);
+  rejects(junit([ok], { tests: 2, pass: 2 }), /örtüşmüyor/);
+  rejects(junit([ok], { tests: 1, pass: 0, skipped: 1 }), /örtüşmüyor/);
+  rejects(junit([ok], { tests: 1, pass: 0 }), /örtüşmüyor/);
+  rejects(junit([err], { tests: 1, pass: 1 }), /örtüşmüyor/);
+  // Tanınmayan sonuç türü ve gövdede düz metin geçti sayılmaz.
+  rejects(junit(['<testcase name="t" time="0.1" classname="test" file="/r/apps/api/dist/test/x.int.test.js"><flaky/></testcase>'], { tests: 1, pass: 1 }), /tanınmayan/);
+  rejects(junit(['<testcase name="t" time="0.1" classname="test" file="/r/apps/api/dist/test/x.int.test.js">beklenmedik</testcase>'], { tests: 1, pass: 1 }), /tanınmayan/);
+  // Okunamayan test kaydı (tek tırnaklı öznitelik) sessizce düşmez.
+  rejects(junit([ok, "<testcase name='t2' time='0.1'/>"], { tests: 2, pass: 2 }), /okunamayan/);
+});
+
+test('kanıt pilotu (D3-04): Node’un gerçek JUnit çıktısı iki pilot kontrolü Geçti yapar; tek düşen test Kaldı yapar', () => {
+  const map = JSON.parse(readFileSync(new URL('../evidence-map.json', import.meta.url), 'utf8')) as EvidenceMapEntry[];
+  const run = (failName: string | null) => {
+    // macOS'ta geçici dizin bağlantıdır (/var → /private/var); Node gerçek yolu yazar.
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kanit-')));
+    try {
+      const byFile = new Map<string, string[]>();
+      for (const t of map.flatMap((e) => e.tests)) byFile.set(t.file, [...(byFile.get(t.file) ?? []), t.name]);
+      const files: string[] = [];
+      for (const [file, names] of byFile) {
+        // Derlenmiş yol: apps/api/test/x.int.test.ts → apps/api/dist/test/x.int.test.js (CI'daki gibi).
+        const out = join(root, file.replace('/test/', '/dist/test/').replace(/\.ts$/, '.mjs'));
+        mkdirSync(dirname(out), { recursive: true });
+        const body = names.map((n) => `test(${JSON.stringify(n)}, () => { ${n === failName ? "throw new Error('düştü');" : ''} });`);
+        writeFileSync(out, ["import { test } from 'node:test';", ...body].join('\n'));
+        files.push(out);
+      }
+      // Üst koşucunun NODE_TEST_CONTEXT değişkeni alt koşucuyu JUnit yerine iç biçime çevirir; CI'daki gibi bağımsız koşar.
+      const env = { ...process.env };
+      delete env.NODE_TEST_CONTEXT;
+      const res = spawnSync(process.execPath, ['--test', '--test-reporter=junit', ...files], { cwd: root, encoding: 'utf8', env });
+      const cases = parseJunit(res.stdout.replace(/\.mjs"/g, '.js"'), root);
+      return build(map, cases, { commit: 'c', env: {}, now: new Date(), junit: ['api-int.xml'] }).evidence.controls.map((c) => [c.id, c.status]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  assert.deepEqual(run(null), [['AUT-02', 'Geçti'], ['BUS-05', 'Geçti']]);
+  assert.deepEqual(run(map[1]?.tests[0]?.name ?? ''), [['AUT-02', 'Geçti'], ['BUS-05', 'Kaldı']]);
 });

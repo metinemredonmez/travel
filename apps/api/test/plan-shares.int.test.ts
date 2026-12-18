@@ -17,6 +17,7 @@ import { createDatabase, type Db } from '../src/platform/database.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import type { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { sameForEveryone } from './support/cache-ab.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -152,6 +153,9 @@ test('paylaşım: salt okunur kopya, arayana bağlı alan yok, kimliksiz okuma, 
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(validate('#/components/schemas/SharedPlan', r.body), []);
   assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
+  // AZ-03 (Codex 3): gerçek token'la başarılı ve saklanabilir yanıt; A, B ve anonim için aynı, çerezsiz.
+  const bora = await newActor('cache-b');
+  assert.deepEqual(await sameForEveryone(`${base}/v1/share/plans/${token}`, { a: ayse.cookie, b: bora.cookie }), { status: 200, shareable: true });
   assert.equal(r.body.shareId, token);
   assert.equal(r.body.expiresAt, created.body.expiresAt);
   const plan = r.body.plan;

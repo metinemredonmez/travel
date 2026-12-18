@@ -5,6 +5,7 @@
 //    ikisinde de gizli yük aynı transaction'da silinir.
 //    Plan kapsamlı satırda (D2-02, BUS-05) alıcının plandaki etkin üyeliği yeniden sorulur: üyeliği kalmayan plan
 //    bildirimi gönderilmez (`expired`, `scope_lost`); günlük özetten yalnız üyeliği kalmayan planların bölümü çıkar.
+//    Plan şablonunda kapsam yoksa (0049 öncesi kuyruk satırı; D3-02) ileti kapalı kabul edilir (`expired`, `scope_missing`).
 // 2. `sending` olarak işaretlenir, deneme sayısı artar; kilit bırakılır.
 // 3. Gizli yük açılır, şablon işlenir, taşıyıcı satır kimliğiyle gönderir (idempotent).
 // 4. `sent` yazılır, gizli yük silinir. Gönderim hatasında `failed` + sonraki deneme zamanı; BullMQ yeniden dener.
@@ -24,8 +25,11 @@ import { renderEmail } from './templates.js';
 
 const TERMINAL = ['sent', 'suppressed', 'expired'] as const;
 
+/** İçeriği plandan gelen şablonlar: kapsamsız satırı gönderilmez (D3-02; 0051 CHECK ile aynı liste). */
+export const PLAN_SCOPED_TEMPLATES: ReadonlySet<string> = new Set(['trip_notice', 'daily_digest']);
+
 type Claim =
-  | { kind: 'skip'; reason: 'gone' | 'terminal' | 'expired' | 'suppressed' | 'scope_lost' }
+  | { kind: 'skip'; reason: 'gone' | 'terminal' | 'expired' | 'suppressed' | 'scope_lost' | 'scope_missing' }
   | {
       kind: 'send';
       row: {
@@ -78,7 +82,7 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
   async handle({ emailOutboxId }: { emailOutboxId: string }, ctx: JobContext): Promise<void> {
     const claim = await this.db.transaction().execute((trx) => this.claim(trx, emailOutboxId));
     if (claim.kind === 'skip') {
-      if (claim.reason === 'expired' || claim.reason === 'suppressed' || claim.reason === 'scope_lost') {
+      if (claim.reason === 'expired' || claim.reason === 'suppressed' || claim.reason === 'scope_lost' || claim.reason === 'scope_missing') {
         this.logger.log({ event: `email.${claim.reason}`, emailOutboxId });
       }
       return;
@@ -169,6 +173,10 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
       }
     }
     let payload = row.payload as Record<string, unknown>;
+    if (row.scope_trip_ids === null && PLAN_SCOPED_TEMPLATES.has(row.template_code)) {
+      await this.closeIn(trx, row.id, 'expired', 'scope_missing');
+      return { kind: 'skip', reason: 'scope_missing' };
+    }
     if (row.scope_trip_ids !== null) {
       const { rows: active } = await sql<{ trips: string[] }>`
         SELECT notifications.recipient_active_trips(${row.scope_user_id}::uuid, ${row.scope_member_id}::uuid, ${row.scope_trip_ids}::uuid[]) AS trips`.execute(trx);

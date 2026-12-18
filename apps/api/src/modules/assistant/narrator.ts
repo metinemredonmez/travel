@@ -113,13 +113,7 @@ export class PlanNarrator {
       if (stored !== null) {
         const saved = JSON.parse(stored) as { fingerprint: string; events: StoredEvent[] };
         if (saved.fingerprint !== fingerprint) throw new ProblemException(Problems.idempotencyKeyReused());
-        stream.open();
-        if (await this.deliverable(principal, input, stream)) {
-          for (const e of saved.events) stream.send(e.event, e.data);
-        } else {
-          stream.send('error', { code: 'session_revoked' });
-        }
-        stream.end();
+        await this.replay(principal, input, stream, saved.events);
         return;
       }
     }
@@ -192,6 +186,32 @@ export class PlanNarrator {
       clearTimeout(hardClose);
       await this.kv.delete(lock).catch(() => undefined);
       stream.end();
+    }
+  }
+
+  /**
+   * Saklı yanıtın tekrarı (Idempotency-Key). Canlı akışla aynı kesin kapanış (D3-03; API-04, RES-01): başlıklar
+   * yazıldıktan sonra teslim kapısı takılırsa bağlantı 20 sn'de kapanır ve sonra hiçbir veri olayı çıkmaz.
+   */
+  private async replay(principal: Principal, input: Schemas['NarrateInput'], stream: NarrationStream, events: StoredEvent[]): Promise<void> {
+    let closed = false;
+    const hardClose = setTimeout(() => {
+      closed = true;
+      this.logger.warn({ event: 'ai.narration.hard_closed', replay: true });
+      stream.end();
+    }, STREAM_MAX_MS);
+    stream.open();
+    try {
+      const ok = await this.deliverable(principal, input, stream);
+      if (closed || stream.signal.aborted) return;
+      if (ok) for (const e of events) stream.send(e.event, e.data);
+      else stream.send('error', { code: 'session_revoked' });
+    } catch (err) {
+      this.logger.error({ event: 'ai.narration.error', replay: true, error: err instanceof Error ? err.name : 'unknown' });
+      if (!closed && !stream.signal.aborted) stream.send('error', { code: 'internal_error' });
+    } finally {
+      clearTimeout(hardClose);
+      if (!closed) stream.end();
     }
   }
 

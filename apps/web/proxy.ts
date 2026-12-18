@@ -1,6 +1,6 @@
 // Her sayfa isteğinde yeni nonce ile CSP (WEB-01, WEB-02; 40 §14.2). Next kendi betik ve stillerine
 // nonce'u koyar; başka satır içi betik çalışmaz. Yalnız başlık koyar, erişim kararı api'dedir.
-// Desen: sightline/apps/web/proxy.ts; politika travel'ın başlık tablosuna göre.
+// Politika travel'ın başlık tablosuna göre.
 // Henüz eklenmeyenler: medya CDN'i, harita karoları, CAPTCHA host'u ve `report-to` uç noktası.
 import { type NextRequest, NextResponse } from 'next/server';
 

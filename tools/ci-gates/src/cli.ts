@@ -87,7 +87,15 @@ async function main(): Promise<number> {
         console.error('kullanım: evidence --junit <dosya> [--out kanit.json]');
         return 2;
       }
-      const cases = files.flatMap((f) => evidence.parseJunit(readFileSync(f, 'utf8'), ROOT));
+      let cases: evidence.TestCase[];
+      try {
+        cases = files.flatMap((f) => evidence.parseJunit(readFileSync(f, 'utf8'), ROOT));
+      } catch (err) {
+        // Kesik ya da tutarsız girdi: kanıt dosyası yazılmaz, kapı düşer (D3-04).
+        if (!(err instanceof evidence.JunitFormatError)) throw err;
+        console.error(err.message);
+        return 1;
+      }
       const map = JSON.parse(readFileSync(join(ROOT, 'tools/ci-gates/evidence-map.json'), 'utf8')) as evidence.EvidenceMapEntry[];
       const r = evidence.build(map, cases, { commit: git(['rev-parse', 'HEAD']).trim(), env: process.env, now: new Date(), junit: files.map((f) => f.split('/').pop() ?? f) });
       const out = option(args, '--out')[0] ?? 'evidence.json';

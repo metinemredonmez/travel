@@ -5,6 +5,9 @@
 //   yalnız hazır sürece gönderildiği andan sayılır (açılış iş süresine yazılmaz; yavaş makinede ilk çizim varsayılan
 //   karta düşmez). Bütçelerden biri aşılırsa süreç öldürülür, sonraki istekte yeniden başlar. Aynı anda en çok 8
 //   bekleyen iş (açılışı bekleyenler dahil); sınır doluysa ya da çizim başarısızsa çağıran varsayılan kartı döner (null).
+// - Geri çekilme (D3-05; RES-01, ARC-05): süreç açılamaz, çöker ya da bütçeyi aşarsa yeni süreç hemen açılmaz. Bekleme
+//   1 sn'den başlar, ardışık her hatada ikiye katlanır (en çok 30 sn); bu pencerede istek süreç açmadan varsayılan
+//   kartı alır. İlk başarılı çizim sayacı sıfırlar. Süreğen arızada açılış sayısı zamanla sınırlıdır.
 // - Girdi yalnız yapılandırılmış alanlar (ShareCard); SVG alt süreçte şablondan kurulur, dış kaynak referansı yok.
 // - Çıktı doğrulanır: PNG imzası, 1200×630 ve en çok 1 MB.
 // Üretimde alt sürecin ayrıca kapsayıcı düzeyinde ağsız ve düşük yetkili çalışması 43-api §10 açık sorusuyla
@@ -23,6 +26,15 @@ const START_TIMEOUT_MS = 10_000;
 const JOB_TIMEOUT_MS = 3_000;
 const MAX_PENDING = 8;
 const MAX_BYTES = 1_000_000;
+const BACKOFF_BASE_MS = 1_000;
+const BACKOFF_MAX_MS = 30_000;
+
+export interface OgBudgets {
+  startMs: number;
+  jobMs: number;
+  backoffBaseMs: number;
+  backoffMaxMs: number;
+}
 
 interface Pending {
   resolve: (png: Buffer | null) => void;
@@ -78,6 +90,9 @@ export class OgRenderer implements OnModuleDestroy {
   private readonly pending = new Map<number, Pending>();
   private seq = 0;
   private fallback: Buffer | undefined;
+  /** Ardışık süreç hataları ve yeni süreç açılabilecek en erken an (geri çekilme). */
+  private failures = 0;
+  private coolUntil = 0;
 
   /** Varsayılan kart: yalnız marka rengi, metin yok. */
   defaultCard(): Buffer {
@@ -88,11 +103,14 @@ export class OgRenderer implements OnModuleDestroy {
   /** Çizilmiş PNG ya da null (sınır dolu, süre aşımı, çizim hatası): çağıran varsayılan kartı döner. */
   render(card: ShareCard): Promise<Buffer | null> {
     if (this.pending.size >= MAX_PENDING) return Promise.resolve(null);
+    // Geri çekilme penceresinde süreç açılmaz; sağlıklı süreç varsa iş ona gider.
+    if (!this.child?.connected && this.now() < this.coolUntil) return Promise.resolve(null);
     let child: ChildProcess;
     try {
       child = this.ensureChild();
     } catch (err) {
       this.logger.error({ event: 'og.render_start_failed', err: (err as Error).name });
+      this.fail();
       return Promise.resolve(null);
     }
     const id = ++this.seq;
@@ -106,9 +124,14 @@ export class OgRenderer implements OnModuleDestroy {
     this.stop();
   }
 
-  /** Süre bütçeleri; test yavaş açılışı kısa bütçeyle sınar. */
-  protected budgets(): { startMs: number; jobMs: number } {
-    return { startMs: START_TIMEOUT_MS, jobMs: JOB_TIMEOUT_MS };
+  /** Süre bütçeleri; test yavaş açılışı ve geri çekilmeyi kısa bütçeyle sınar. */
+  protected budgets(): OgBudgets {
+    return { startMs: START_TIMEOUT_MS, jobMs: JOB_TIMEOUT_MS, backoffBaseMs: BACKOFF_BASE_MS, backoffMaxMs: BACKOFF_MAX_MS };
+  }
+
+  /** Saat (testte ileri alınır). */
+  protected now(): number {
+    return Date.now();
   }
 
   /** Alt sürecin betiği; test yavaş açılan bir sarmalayıcıyla değiştirir. */
@@ -122,7 +145,7 @@ export class OgRenderer implements OnModuleDestroy {
     if (!p || p.timer) return;
     p.timer = setTimeout(() => {
       this.logger.warn({ event: 'og.render_timeout' });
-      this.stop();
+      this.fail();
     }, this.budgets().jobMs);
     child.send({ id, card: p.card }, (err) => {
       if (err) this.finish(id, null);
@@ -155,11 +178,12 @@ export class OgRenderer implements OnModuleDestroy {
       const size = png === undefined ? undefined : pngSize(png);
       const ok = png !== undefined && png.length <= MAX_BYTES && size?.width === CARD_WIDTH && size.height === CARD_HEIGHT;
       if (!ok) this.logger.warn({ event: 'og.render_failed', reason: msg.error ?? 'invalid_output' });
+      else this.failures = 0;
       this.finish(msg.id, ok ? png : null);
     });
     child.on('exit', () => {
-      // Durdurulmuş eski sürecin geç gelen çıkışı yenisinin işlerine dokunmaz.
-      if (this.child === child) this.stop();
+      // Durdurulmuş eski sürecin geç gelen çıkışı yenisinin işlerine dokunmaz; güncel sürecin çıkışı hatadır.
+      if (this.child === child) this.fail();
     });
     child.on('error', (err) => {
       this.logger.error({ event: 'og.render_process_error', err: err.name });
@@ -168,7 +192,7 @@ export class OgRenderer implements OnModuleDestroy {
     this.ready = false;
     this.startTimer = setTimeout(() => {
       this.logger.warn({ event: 'og.render_start_timeout' });
-      this.stop();
+      this.fail();
     }, this.budgets().startMs);
     return child;
   }
@@ -179,6 +203,16 @@ export class OgRenderer implements OnModuleDestroy {
     clearTimeout(p.timer);
     this.pending.delete(id);
     p.resolve(png);
+  }
+
+  /** Süreç hatası: geri çekilme penceresi uzar, süreç durur, bekleyen işler varsayılan karta düşer. */
+  private fail(): void {
+    const { backoffBaseMs, backoffMaxMs } = this.budgets();
+    this.failures++;
+    const wait = Math.min(backoffBaseMs * 2 ** Math.min(this.failures - 1, 20), backoffMaxMs);
+    this.coolUntil = this.now() + wait;
+    this.logger.warn({ event: 'og.render_backoff', failures: this.failures, waitMs: wait });
+    this.stop();
   }
 
   private stop(): void {

@@ -1,7 +1,7 @@
 // Idempotency-Key (BUS-02; 41-data-model §9, 43-api §6). Anahtar kaydı, iş mantığı ve saklanan yanıt
 // TEK transaction'dadır: iş başarısızsa her şey geri alınır, anahtar serbest kalır. Yalnız 2xx saklanır.
 // Eşzamanlı ikinci istek benzersiz indekste ilkini bekler; 2 sn'yi aşarsa 409 (lock_timeout).
-// Desen: maeyja/backend (sipariş idempotency anahtarı + benzersiz indeks), travel'ın veri modeline uyarlandı.
+// Desen: sipariş idempotency anahtarı + benzersiz indeks, travel'ın veri modeline uyarlandı.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { type CanActivate, type ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import type { Request } from 'express';

@@ -34,6 +34,10 @@
       {
         "file": "apps/api/test/notifications.int.test.ts",
         "name": "D2-02 (BUS-05, AZ-01): dağıtımdan sonra, teslimden önce çıkarılan üyeye e-posta ve push gitmez; kalan üye bir kez alır; özet yalnız etkin planları taşır"
+      },
+      {
+        "file": "apps/api/test/notifications.int.test.ts",
+        "name": "D3-02 (BUS-05, AZ-01): silinen plandaki üyeye kuyruktaki e-posta ve push gitmez; kapsamsız plan iletisini worker da göndermez"
       }
     ]
   }

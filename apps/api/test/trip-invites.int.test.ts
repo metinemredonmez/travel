@@ -17,6 +17,7 @@ import type { Db } from '../src/platform/database.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { sameForEveryone } from './support/cache-ab.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -391,6 +392,12 @@ test('önizleme: plan adı, bölge, tarih; üye adı ve sayısı yok; anonim; za
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(validate('#/components/schemas/InvitePreview', r.body), []);
   assert.equal(r.headers.get('cache-control'), 'private, no-store');
+  // AZ-03 (Codex 3): geçerli token'la başarılı önizleme A, B ve anonim için saklanmaz; çerez yazılmaz. Ayrı davetle
+  // (token başına saatlik önizleme sınırı 5; bu testin geri kalanı aynı token'la 4 istek daha yapar).
+  const cacheInv = await invited(ece, trip.id);
+  tokensSeen.push(cacheInv.token);
+  const stranger = await newActor('preview-b', 'Can');
+  assert.deepEqual(await sameForEveryone(`${base}/v1/invites/${cacheInv.token}`, { a: ece.cookie, b: stranger.cookie }), { status: 200, shareable: false });
   assert.deepEqual(Object.keys(r.body).sort(), ['alreadyMember', 'full', 'ogImageUrl', 'privacyNotice', 'trip']);
   assert.deepEqual(r.body.trip, {
     title: 'Sapanca hafta sonu',

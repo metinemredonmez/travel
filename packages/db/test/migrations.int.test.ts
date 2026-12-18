@@ -3707,8 +3707,9 @@ test('bildirim e-postası (NOT-02): alıcının yalnız doğrulanmış adresi; a
   // api fonksiyonu çağıramaz; worker işlem iletisi ekler ama gizli yük (giriş kodu) yazamaz.
   await assert.rejects(query(apiUrl, `SELECT notifications.notice_recipient_email('${a}', NULL)`), /permission denied/);
   const row = (extra = '') =>
-    `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key${extra ? ', secret_payload_ciphertext' : ''})
-     VALUES (uuidv7(), 'transactional', 'x@example.test', decode(repeat('ab', 32), 'hex'), 'trip_notice', '1', '{}', 'mail.${Date.now()}.${extra ? 's' : 'p'}'${extra})`;
+    // Plan iletisi kapsamıyla yazılır (0051: kapsamsız plan iletisi CHECK ile reddedilir).
+    `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key, scope_trip_ids, scope_user_id${extra ? ', secret_payload_ciphertext' : ''})
+     VALUES (uuidv7(), 'transactional', 'x@example.test', decode(repeat('ab', 32), 'hex'), 'trip_notice', '1', '{}', 'mail.${Date.now()}.${extra ? 's' : 'p'}', ARRAY['${t.trip}']::uuid[], '${a}'${extra})`;
   await query(workerUrl, row());
   await assert.rejects(query(workerUrl, row(", '\\x01'")), /permission denied/);
   await query(migratorUrl, `DELETE FROM notifications.email_outbox WHERE dedupe_key LIKE 'mail.%'`);
@@ -6359,4 +6360,64 @@ test('AI bütçe defteri (AI-03): fiyatsız model başlamaz, paralel rezervasyon
     await query(migratorUrl, `DELETE FROM assistant.ai_budget_counter WHERE actor_ref = '${actor}'`);
     await query(migratorUrl, `DELETE FROM assistant.model_price WHERE model_id = '${model}'`);
   }
+});
+
+test('D3-02 (BUS-05, AZ-01): 0049 öncesi kapsamsız plan iletisi 0051 ile sonlanır; yenisi yazılamaz; silinen plan etkin sayılmaz', async () => {
+  // 0051 ve sonrası geri alınır; 0049 öncesinden kalmış gibi kapsamsız satırlar yazılır; yükseltme yeniden uygulanır.
+  const later = (await migrator.status()).filter((m) => m.applied && Number(m.version) >= 51).length;
+  await migrator.down(later);
+  const ids = { pending: randomUUID(), failed: randomUUID(), sent: randomUUID(), login: randomUUID() };
+  const insert = (id: string, template: string, status: string) =>
+    withOwner((c) =>
+      c.query(
+        `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, status, sent_at)
+         VALUES ($1, 'transactional', 'eski@example.test', decode(repeat('cd', 32), 'hex'), $2, '1', $3, CASE WHEN $3 = 'sent' THEN now() END)`,
+        [id, template, status],
+      ),
+    );
+  await insert(ids.pending, 'trip_notice', 'pending');
+  await insert(ids.failed, 'daily_digest', 'failed');
+  await insert(ids.sent, 'trip_notice', 'sent');
+  await insert(ids.login, 'login_code', 'pending');
+  await migrator.up();
+
+  const rows = await query<{ id: string; status: string; last_error_code: string | null }>(
+    migratorUrl,
+    `SELECT id, status, last_error_code FROM notifications.email_outbox WHERE id IN ('${Object.values(ids).join("','")}')`,
+  );
+  const state = (id: string) => rows.find((r) => r.id === id);
+  assert.deepEqual([state(ids.pending)?.status, state(ids.pending)?.last_error_code], ['expired', 'scope_missing']);
+  assert.deepEqual([state(ids.failed)?.status, state(ids.failed)?.last_error_code], ['expired', 'scope_missing']);
+  assert.deepEqual([state(ids.sent)?.status, state(ids.sent)?.last_error_code], ['sent', null]);
+  assert.deepEqual([state(ids.login)?.status, state(ids.login)?.last_error_code], ['pending', null]);
+
+  // Kapsamsız yeni plan iletisi yazılamaz; kapsamlı olan ve plan dışı şablon yazılır.
+  const user = await newUser('d302');
+  await assert.rejects(insert(randomUUID(), 'trip_notice', 'pending'), /email_outbox_plan_scope_ck/);
+  await assert.rejects(insert(randomUUID(), 'daily_digest', 'failed'), /email_outbox_plan_scope_ck/);
+  const scoped = randomUUID();
+  await withOwner((c) =>
+    c.query(
+      `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, scope_user_id, scope_trip_ids)
+       VALUES ($1, 'transactional', 'yeni@example.test', decode(repeat('cd', 32), 'hex'), 'trip_notice', '1', $2, ARRAY[uuidv7()])`,
+      [scoped, user],
+    ),
+  );
+
+  // Silinen plan: üyelik satırı yerinde olsa da kullanıcı ve üye kimliğiyle etkin sayılmaz.
+  const { trip, member } = await ownerTrip(user);
+  const active = async (byUser: boolean) =>
+    (
+      await query<{ t: string[] }>(
+        workerUrl,
+        `SELECT notifications.recipient_active_trips(${byUser ? `'${user}'` : 'NULL'}, ${byUser ? 'NULL' : `'${member}'`}, ARRAY['${trip}']::uuid[]) AS t`,
+      )
+    )[0]?.t;
+  assert.deepEqual(await active(true), [trip]);
+  assert.deepEqual(await active(false), [trip]);
+  await query(migratorUrl, `UPDATE trips.trip SET deleted_at = now() WHERE id = '${trip}'`);
+  assert.deepEqual(await active(true), []);
+  assert.deepEqual(await active(false), []);
+
+  await query(migratorUrl, `DELETE FROM notifications.email_outbox WHERE id IN ('${[...Object.values(ids), scoped].join("','")}')`);
 });

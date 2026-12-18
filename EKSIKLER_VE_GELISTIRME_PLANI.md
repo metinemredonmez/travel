@@ -36,7 +36,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
   - güvenlik P0 kapısında 32 kontrol "Geçti", 1 kontrol "Doğrulanacak" (INP-02, sahip onayı bekleyen SAST aracı).
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 101 uçtan 8'ini kullanıyor;
-  - davet (`/j`), plan paylaşımı (`/p`) ve giriş bağlantısı (`/giris/baglanti`) 404 veriyor;
+  - davet (`/j`) ve plan paylaşımı (`/p`) 404 veriyor; giriş bağlantısı (`/giris/baglanti`) 18.12.2026'da eklendi (Codex 3, D3-01);
   - tesis sayfasında iletişim düğmesi yok;
   - yönetim paneli ve mobil uygulama yok; yönetim API'si (92 işlem) yalnız sözleşmede.
 - Denetimin sonucu: hiçbir sayfa kullanıma hazır değil. Ürünün değeri backend'de duruyor ama ekrana çıkmıyor.
@@ -48,7 +48,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 
 **En kritik beş eksik:**
 1. Çekirdek ekranlar yok (K-01): Radar, plan, grup, masraf.
-2. Kırık bağlantılar (K-02): e-postadaki giriş bağlantısı ve davet linki 404.
+2. Kırık bağlantılar (K-02): davet linki 404. E-postadaki giriş bağlantısının sayfası 18.12.2026'da eklendi (D3-01).
 3. Tesis detayında iletişim yok (K-03). Komisyonsuz iletişim vaadi ekranda görünmüyor.
 4. Yönetim paneli yok. Veri girişi, belge doğrulama ve bildirim kuyruğu yalnız komut satırında; arka plan işleri hiçbir yerde görünmüyor.
 5. Güven ve yasal katman eksik: aydınlatma ve çerez sayfaları yok (Y-06), "Bu bilgi yanlış" ekranı yok (Y-07), web önbelleği 7 gün eski tarih gösterdi (Y-01).

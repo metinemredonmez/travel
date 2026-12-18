@@ -11,7 +11,8 @@ export interface EvidenceMapEntry {
   tests: { file: string; name: string }[];
 }
 
-export type Result = 'pass' | 'fail' | 'skipped' | 'missing';
+/** `error`: JUnit hata öğesi; `unknown`: tanınmayan sonuç gövdesi. Yalnız `pass` Geçti sayılır (kapalı sınıflama, D3-04). */
+export type Result = 'pass' | 'fail' | 'error' | 'skipped' | 'unknown' | 'missing';
 
 export interface TestCase {
   file: string;
@@ -32,22 +33,67 @@ export function sourcePath(file: string, root: string): string {
   return rel.replace(/\/dist\/test\//, '/test/').replace(/\.js$/, '.ts');
 }
 
-/** Node test koşucusunun JUnit çıktısı (`--test-reporter=junit`). */
+/** JUnit girdisi beklenen yapıda değil: kesik, tutarsız özet ya da okunamayan test kaydı. Kanıt üretilmez (D3-04). */
+export class JunitFormatError extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`JUnit girdisi reddedildi: ${reason}`);
+    this.reason = reason;
+  }
+}
+
+/** Test kaydının gövdesi kapalı sınıflanır: boş gövde geçti; failure, error, skipped bilinir; başka her şey `unknown`. */
+function classify(body: string, attrs: Map<string, string>): TestCase['result'] {
+  const elements = [...body.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<([a-zA-Z][\w:-]*)\b/g)].map((e) => e[1]);
+  const text = body.replace(/<!--[\s\S]*?-->/g, '').replace(/<([a-zA-Z][\w:-]*)\b[^>]*\/>|<([a-zA-Z][\w:-]*)\b[^>]*>[\s\S]*?<\/\2>/g, '').trim();
+  if (elements.some((e) => !['failure', 'error', 'skipped'].includes(e as string)) || text !== '') return 'unknown';
+  if (elements.includes('failure') || attrs.has('failure')) return 'fail';
+  if (elements.includes('error') || attrs.has('error')) return 'error';
+  if (elements.includes('skipped')) return 'skipped';
+  return 'pass';
+}
+
+/** Node koşucusunun sonuna yazdığı özet (`<!-- pass 3 -->`); altı sayının hepsi olmalı. */
+function summary(xml: string): Record<'tests' | 'pass' | 'fail' | 'cancelled' | 'skipped' | 'todo', number> {
+  const keys = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'] as const;
+  const out = {} as Record<(typeof keys)[number], number>;
+  for (const k of keys) {
+    const all = [...xml.matchAll(new RegExp(`<!-- ${k} (\\d+) -->`, 'g'))];
+    if (all.length !== 1) throw new JunitFormatError(`özet sayısı yok ya da tekrar: ${k}`);
+    out[k] = Number(all[0]?.[1]);
+  }
+  return out;
+}
+
+/**
+ * Node test koşucusunun JUnit çıktısı (`--test-reporter=junit`). Yapı denetlenir (D3-04, fail-closed): kök
+ * `<testsuites>` ile açılıp kapanmalı, her `<testcase` okunabilmeli ve koşucunun özet sayıları okunan sonuçlarla
+ * örtüşmeli. Aksi halde `JunitFormatError`.
+ */
 export function parseJunit(xml: string, root: string): TestCase[] {
+  const doc = xml.trim();
+  if (!/^(<\?xml[^>]*\?>\s*)?<testsuites>/.test(doc) || !doc.endsWith('</testsuites>')) throw new JunitFormatError('kök öğe eksik ya da girdi kesik');
   const out: TestCase[] = [];
   // Öznitelik değerinde `>` kaçışsız kalabilir (Node yalnız `<`, `&` ve `"` kaçışlar): değerler tırnakla okunur.
   const re = /<testcase((?:\s+[a-zA-Z_:-]+="[^"]*")*)\s*(\/>|>([\s\S]*?)<\/testcase>)/g;
-  for (let m = re.exec(xml); m !== null; m = re.exec(xml)) {
+  for (let m = re.exec(doc); m !== null; m = re.exec(doc)) {
     const attrs = new Map<string, string>();
     for (const a of (m[1] ?? '').matchAll(/([a-zA-Z_:-]+)="([^"]*)"/g)) attrs.set(a[1] as string, unescape(a[2] as string));
-    const body = m[3] ?? '';
-    const result = /<failure\b/.test(body) || attrs.has('failure') ? 'fail' : /<skipped\b/.test(body) ? 'skipped' : 'pass';
+    const result = classify(m[3] ?? '', attrs);
     out.push({
       file: sourcePath(attrs.get('file') ?? '', root),
       name: attrs.get('name') ?? '',
       result,
       durationMs: Math.round(Number(attrs.get('time') ?? '0') * 1000),
     });
+  }
+  const opened = doc.match(/<testcase\b/g)?.length ?? 0;
+  if (opened !== out.length) throw new JunitFormatError(`okunamayan test kaydı (${opened - out.length})`);
+  const sum = summary(doc);
+  const count = (...r: TestCase['result'][]) => out.filter((c) => r.includes(c.result)).length;
+  if (count('unknown') > 0) throw new JunitFormatError('tanınmayan sonuç türü');
+  if (sum.tests !== out.length || sum.pass !== count('pass') || sum.fail + sum.cancelled !== count('fail', 'error') || sum.skipped + sum.todo !== count('skipped')) {
+    throw new JunitFormatError('özet sayıları test kayıtlarıyla örtüşmüyor');
   }
   return out;
 }

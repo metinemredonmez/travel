@@ -28,12 +28,12 @@
 ## 1. Ekran haritası
 
 ### Doğrulanmış
-- Bugün web'de 4 sayfa var: `/`, `/giris`, `/tesisler`, `/tesisler/[placeId]` (`apps/web/app`).
+- Bugün web'de 5 sayfa var: `/`, `/giris`, `/giris/baglanti`, `/tesisler`, `/tesisler/[placeId]` (`apps/web/app`). `/giris/baglanti` Codex denetimi 3 (D3-01) için 18.12.2026'da sahip kararıyla eklendi.
 - API'nin ürettiği ama web'de karşılığı olmayan adresler:
   - davet `/j/<token>` (`apps/api/src/modules/radar/share-token.ts` ve davet modülü);
   - plan paylaşımı `/p/{token}`;
   - giriş bağlantısı `/giris/baglanti#…` (`apps/api/src/modules/notifications/templates.ts:51`).
-  Üçü de 404 döndürüyor (denetim K-02).
+  Denetimde (K-02) üçü de 404 döndürüyordu. Giriş bağlantısı 18.12.2026'da eklendi (D3-01); davet ve plan paylaşımı hâlâ 404.
 - `/admin/v1` uçları yalnız sözleşmede. `apps/api/src/api.module.ts:1` yönetim denetleyicilerini bilerek yüklemiyor; `apps/api/src/modules` altında yönetim denetleyicisi yok. Yönetim paneli uygulaması (`admin-web`) yok.
 - Mobil uygulama yok (`apps/` altında yalnız `ai`, `api`, `web`).
 
@@ -118,7 +118,7 @@ flowchart LR
 | Kod | Ekran | Amaç | Bileşenler | Form | Düğmeler | Boş ve hata | Uçlar | Rol | Ekran | Backend | Dünya örneği |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | U-10 | Giriş `/giris` | E-posta koduyla ya da Apple/Google ile giriş | İki adım (e-posta, kod); davet kodu alanı (kapalı beta); OIDC düğmeleri | E-posta, 6 haneli kod, davet kodu | "Kod gönder", "Giriş yap", "Apple ile", "Google ile" | Yanlış kod mesajı (O-05); CAPTCHA gerektiğinde | `POST /v1/auth/otp/request`, `…/verify`, `POST /v1/auth/oidc/{provider}/start`, `…/callback` | Herkes | Kısmen (OIDC yok, girişten sonra çıkmaz sokak, Y-04) | Var | — |
-| U-11 | Giriş bağlantısı `/giris/baglanti` | E-postadaki tek kullanımlık bağlantıyla giriş | Bekleme ve sonuç | — | "Devam et" | Kullanılmış ya da süresi dolmuş: kodla girişe yönlendir | `POST /v1/auth/otp/link` | Herkes | Yok (404, K-02) | Var | — |
+| U-11 | Giriş bağlantısı `/giris/baglanti` | E-postadaki tek kullanımlık bağlantıyla giriş | Bekleme ve sonuç | — | "Devam et" | Kullanılmış ya da süresi dolmuş: kodla girişe yönlendir | `POST /v1/auth/otp/link` | Herkes | Var (D3-01, 18.12.2026: açılınca istek yok, "Giriş yap" ile; görsel tasarım W-1'de) | Var | — |
 | U-12 | Bekleme listesi `/bekleme-listesi` | Kapalı betada davetsiz kullanıcı | Açıklama, e-posta | E-posta, rıza | "Listeye yaz" | Zaten kayıtlı mesajı | `POST /v1/waitlist` | Herkes | Yok (Y-05) | Sözleşmede | — |
 | U-26 | Hesap `/hesap` | Profil, çıkış noktaları, izinler, IBAN, cihazlar | Sekmeler: Profil, Çıkış noktaları, Tercihler ve AI (A-09), İzinler, Ödeme bilgisi (IBAN), Cihazlar, Veri ve silme | Ad, kayıtlı çıkış (ilçe), analitik ve pazarlama izni, IBAN | "Kaydet", "Sil", "Verimi indir", "Hesabı sil", "Çıkış" | IBAN bayrak kapalıysa sekme gizli değil, açıklama | `GET/PATCH/DELETE /v1/me`, `…/saved-origins`, `PUT /v1/me/consents`, `…/payout-info`, `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `POST /v1/me/restore`, `POST /v1/auth/logout` | Hesap sahibi | Yok | Var (`PATCH /v1/me` sözleşmede) | Mindtrip düzeltilebilir profil, TripIt AI kapatma |
 | U-27 | Dışa aktarma indirme `/veri/[token]` | 15 dk'lık tek kullanımlık bağlantı | İndirme ve süre | — | "İndir" | Süresi dolmuş | `GET /v1/data-exports/{exportToken}` | Bağlantıyı alan | Yok | Var | — |

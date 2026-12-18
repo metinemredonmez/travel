@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { formatDateRange } from '../../src/modules/trips/share-cards.js';
 import { cardSvg, clip, emWidth, escapeXml, plain, wrapTitle } from '../../src/platform/og/card.js';
-import { OgRenderer, sandboxArgs } from '../../src/platform/og/og-renderer.js';
+import { type OgBudgets, OgRenderer, sandboxArgs } from '../../src/platform/og/og-renderer.js';
 import { pngSize, solidPng } from '../../src/platform/og/png.js';
 
 const TITLE_EM = 1040 / 64;
@@ -84,23 +84,28 @@ test('çizim (AC1): gerçek PNG 1200×630; süreç durunca bekleyen iş varsayı
 });
 
 const SLOW_CHILD = fileURLToPath(new URL('../support/og-slow-child.js', import.meta.url));
+const CRASH_CHILD = fileURLToPath(new URL('../support/og-crash-child.js', import.meta.url));
 const CARD = { kicker: 'Karar verildi', title: 'İğneada kampı', lines: ['İğneada', '3–5 Eylül 2027'] };
 
-/** Kısa bütçeli çizici; sıradaki betikler bitince gerçek alt süreç başlar. */
+/** Kısa bütçeli çizici; sıradaki betikler bitince gerçek alt süreç başlar. Saat `skew` kadar ileri alınabilir. */
 class BudgetRenderer extends OgRenderer {
-  readonly started: ('slow' | 'real')[] = [];
+  readonly started: ('slow' | 'crash' | 'real')[] = [];
+  skew = 0;
   constructor(
-    private readonly scripts: string[],
-    private readonly limits: { startMs: number; jobMs: number },
+    readonly scripts: string[],
+    private readonly limits: { startMs: number; jobMs: number; backoffBaseMs?: number; backoffMaxMs?: number },
   ) {
     super();
   }
-  protected override budgets(): { startMs: number; jobMs: number } {
-    return this.limits;
+  protected override budgets(): OgBudgets {
+    return { backoffBaseMs: 1_000, backoffMaxMs: 30_000, ...this.limits };
+  }
+  protected override now(): number {
+    return Date.now() + this.skew;
   }
   protected override childScript(): string {
     const script = this.scripts.shift() ?? super.childScript();
-    this.started.push(script === SLOW_CHILD ? 'slow' : 'real');
+    this.started.push(script === SLOW_CHILD ? 'slow' : script === CRASH_CHILD ? 'crash' : 'real');
     return script;
   }
 }
@@ -127,6 +132,10 @@ test('çizim (RES-01): açılış bütçesi aşılırsa iş varsayılan karta d�
     const t0 = performance.now();
     assert.equal(await renderer.render(CARD), null);
     assert.ok(performance.now() - t0 < 1_400, 'açılış bütçesinde kesildi');
+    // Geri çekilme penceresinde süreç açılmaz (D3-05); pencere geçince yeni süreç açılır.
+    assert.equal(await renderer.render(CARD), null);
+    assert.deepEqual(renderer.started, ['slow']);
+    renderer.skew += 1_000;
     // Öldürülen sürecin çıkış olayı bu iş beklerken gelir; yeni sürecin işini kapatmamalı.
     const png = await renderer.render(CARD);
     assert.ok(png, 'yeni süreç çizdi');
@@ -136,3 +145,52 @@ test('çizim (RES-01): açılış bütçesi aşılırsa iş varsayılan karta d�
   }
 });
 
+
+test('çizim (D3-05; RES-01): süreğen arızada açılışlar geri çekilmeyle sınırlı; pencerede varsayılan kart; başarı sayacı sıfırlar', async () => {
+  const renderer = new BudgetRenderer([CRASH_CHILD, CRASH_CHILD, CRASH_CHILD, CRASH_CHILD], { startMs: 5_000, jobMs: 3_000, backoffBaseMs: 1_000, backoffMaxMs: 4_000 });
+  const burst = async (n: number) => {
+    const out = await Promise.all(Array.from({ length: n }, () => renderer.render(CARD)));
+    assert.ok(out.every((x) => x === null));
+  };
+  try {
+    // İlk istek süreci açar; süreç çöker, iş varsayılan karta düşer.
+    assert.equal(await renderer.render(CARD), null);
+    assert.deepEqual(renderer.started, ['crash']);
+    // Art arda 30 istek: pencere (1 sn) içinde hiçbiri süreç açmaz.
+    await burst(30);
+    assert.deepEqual(renderer.started, ['crash']);
+    // 1 sn sonra bir açılış; ikinci hata pencereyi 2 sn'ye çıkarır.
+    renderer.skew += 1_000;
+    assert.equal(await renderer.render(CARD), null);
+    assert.equal(renderer.started.length, 2);
+    renderer.skew += 1_000;
+    await burst(10);
+    assert.equal(renderer.started.length, 2, '2 sn dolmadan açılmaz');
+    renderer.skew += 1_000;
+    assert.equal(await renderer.render(CARD), null);
+    assert.equal(renderer.started.length, 3);
+    // Üçüncü hata: 4 sn (üst sınır). Ölçülen bütçe: 7 sn içinde en çok 3 açılış (geri çekilmesiz her istek açardı: 40+).
+    renderer.skew += 3_000;
+    await burst(10);
+    assert.equal(renderer.started.length, 3);
+    renderer.skew += 1_000;
+    assert.equal(await renderer.render(CARD), null);
+    assert.equal(renderer.started.length, 4);
+    // Dördüncü hata da üst sınırda (4 sn); sonra gerçek süreç çizer ve sayaç sıfırlanır.
+    renderer.skew += 4_000;
+    const png = await renderer.render(CARD);
+    assert.ok(png, 'arıza geçince çizim');
+    assert.deepEqual(renderer.started, ['crash', 'crash', 'crash', 'crash', 'real']);
+    // Sağlıklı süreç varken pencere uygulanmaz; çizim sürer.
+    assert.ok(await renderer.render({ ...CARD, title: 'Sapanca' }));
+    // Başarı sayacı sıfırladı: sonraki ilk hatanın penceresi yeniden 1 sn (sıfırlanmasaydı 4 sn olurdu).
+    renderer.onModuleDestroy();
+    renderer.scripts.push(CRASH_CHILD);
+    assert.equal(await renderer.render(CARD), null);
+    renderer.skew += 1_000;
+    assert.ok(await renderer.render(CARD), 'pencere 1 sn');
+    assert.deepEqual(renderer.started.slice(-3), ['real', 'crash', 'real']);
+  } finally {
+    renderer.onModuleDestroy();
+  }
+});

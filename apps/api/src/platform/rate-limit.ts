@@ -1,6 +1,6 @@
 // Hız sınırı (RES-01; 40 §13.3, 43-api §7). Sayaçlar Valkey'de, sabit pencere, tek Lua çağrısıyla atomik.
 // Uç sınıfı spec'teki `x-rate-limit-class` değerinden okunur (@travel/contract/operations); kodda tekrar yazılmaz.
-// Anahtarda ham IP ya da kimlik yoktur: HMAC (fikir: translate-app/apps/api/app/ratelimit.py).
+// Anahtarda ham IP ya da kimlik yoktur: HMAC.
 import { createHmac } from 'node:crypto';
 import {
   type CanActivate,
