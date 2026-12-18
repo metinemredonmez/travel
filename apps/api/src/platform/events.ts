@@ -345,6 +345,18 @@ export const EVENTS = {
       properties: { tripId: UUID, purgeOn: DATE },
     },
   },
+  // trips: organizatör planı sildi (GRP-14 deleteTrip; NFR-10). Üretici Trips.remove (silmeyle aynı transaction).
+  // Tüketici: kayıtlı üyelere plana bağlı olmayan uygulama içi bildirim; silen üyeye gitmez.
+  'trip.deleted': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'deletedByMemberId'],
+      properties: { tripId: UUID, deletedByMemberId: UUID },
+    },
+  },
   // notifications: mobil push (NOT-03; 40 §12.2 `push-send`). Üretici `notify-fanout`: push alan türde, kayıtlı
   // alıcının etkin her cihazı için bildirimle aynı transaction'da bir kez. Yük yalnız kimlik; metin ve token işte okunur.
   'push.queued': {
@@ -388,6 +400,7 @@ export interface EventPayloads {
   'trip.dates_passed': { tripId: string; lastDate: string };
   'trip.weather_alert': { tripId: string; decisionId: string; days: WeatherAlertDay[] };
   'trip.orphaned': { tripId: string; purgeOn: string };
+  'trip.deleted': { tripId: string; deletedByMemberId: string };
   'push.queued': { notificationId: string; deviceId: string };
 }
 

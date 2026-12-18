@@ -14923,6 +14923,8 @@ components:
             - trip_reminder
             - member_removed
             - member_merge_requested
+            - trip_deleted
+          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır)."
         tripId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"

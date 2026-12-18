@@ -140,6 +140,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
       days: [{ date: '2027-05-15', windKmh: 55 }, { date: '2027-05-16', precipPct: 80 }],
     },
     'trip.orphaned': { tripId: '0190a000-0000-7000-8000-000000000005', purgeOn: '2027-01-15' },
+    'trip.deleted': { tripId: '0190a000-0000-7000-8000-000000000005', deletedByMemberId: '0190a000-0000-7000-8000-000000000006' },
     'push.queued': { notificationId: '0190a000-0000-7000-8000-00000000000c', deviceId: '0190a000-0000-7000-8000-00000000000d' },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {

@@ -70,7 +70,8 @@ export type NoticeType =
   | 'transfer_disputed'
   | 'transfer_cancelled'
   | 'weather_alert'
-  | 'trip_reminder';
+  | 'trip_reminder'
+  | 'trip_deleted';
 
 export const TEXTS = {
   memberJoined: (name: string) => body(`${snippet(name, 40)} plana katıldı.`),
@@ -81,6 +82,7 @@ export const TEXTS = {
   tripCompleted: () => body('Plan tamamlandı. Harcamaları ekle ve hesaplaşmayı kontrol et.'),
   tripOrphaned: (purgeOn: string) =>
     body(`Organizatör hesabını sildi ve planda başka kayıtlı üye yok. Plan ${dateLabel(purgeOn, purgeOn)} tarihinde silinecek.`),
+  tripDeleted: () => body('Organizatör planı sildi. Planın oylamaları, programı ve masraf defteri de silindi.'),
   datesPassed: (lastDate: string) =>
     body(`Son tarih adayı (${dateLabel(lastDate, lastDate)}) geçti ve karar verilmedi. Yeni tarih oylaması açabilir ya da planı iptal edebilirsin.`),
   weatherAlert: (days: readonly WeatherAlertDay[]) => {

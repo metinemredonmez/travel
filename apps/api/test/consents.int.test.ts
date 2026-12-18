@@ -215,6 +215,105 @@ test('İYS aktarımı (AC3): bekleyen pazarlama satırları eskiden yeniye onay 
   assert.deepEqual((await rows(gone.id)).map((x) => x.iys_status), ['not_applicable']);
 });
 
+test('profil adı (updateMe; ACC-05, API-02, INP-01, WEB-01): yalnız kullanıcı; ad kırpılır ve NFC; kısa, yön karakterli ve bilinmeyen alan 422; boş gövde değiştirmez; denetimde ad yok', async () => {
+  const ece = await newUser('profil-ece');
+  const patch = (c: Client | null, body: unknown) => call<Schemas['User'] & ProblemBody>('PATCH', '/v1/me', c, body);
+  assert.equal((await patch(null, { displayName: 'Ece' })).status, 401);
+  const ok = await patch(ece.client, { displayName: '  Ece K.  ' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(validate('#/components/schemas/User', ok.body), []);
+  assert.equal(ok.body.displayName, 'Ece K.');
+  assert.equal(ok.headers.get('cache-control'), 'private, no-store');
+  for (const [body, pointer] of [
+    [{ displayName: 'E' }, '/displayName'],
+    [{ displayName: 'Ece‮K' }, '/displayName'],
+    [{ displayName: 'Ece', email: 'baska@example.test' }, '/email'],
+    [{ displayName: 'Ece', status: 'active' }, '/status'],
+  ] as const) {
+    const bad = await patch(ece.client, body);
+    assert.equal(bad.status, 422, JSON.stringify(body));
+    assert.ok(bad.body.errors?.some((e) => e.pointer === pointer), JSON.stringify(bad.body));
+  }
+  const same = await patch(ece.client, {});
+  assert.equal(same.status, 200);
+  assert.equal(same.body.displayName, 'Ece K.');
+  const [u] = await asOwner<{ display_name: string; email_normalized: string }>('SELECT display_name, email_normalized FROM identity.app_user WHERE id = $1', [ece.id]);
+  assert.deepEqual(u, { display_name: 'Ece K.', email_normalized: email('profil-ece') });
+  const audit = await asOwner<{ after: unknown }>(
+    "SELECT after FROM platform.audit_log WHERE action = 'identity.profile.update' AND actor_id = $1",
+    [ece.id],
+  );
+  assert.deepEqual(audit.map((a) => a.after), [{ changed: ['displayName'] }]);
+});
+
+test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01): yanıt her durumda aynı 202; adres normalize; ikinci kayıt bir şey değiştirmez; pazarlama izni ayrı ve İYS’ye gider; aydınlatma sürümü ve adres doğrulanır; saatte 5 istek', async () => {
+  const drain = new FakeIys();
+  await new IysSyncHandler(worker.db, drain, registry).run();
+  const waitAddress = (label: string) => `bekleme.${label}.${run}@example.test`;
+  const join = (body: unknown, c: Client | null = null) => call<ProblemBody>('POST', '/v1/waitlist', c, body);
+  const entry = (address: string) =>
+    asOwner<{ id: string; city: string | null; source: string; status: string }>(
+      'SELECT id, city, source, status FROM identity.waitlist_entry WHERE email_normalized = $1',
+      [address],
+    );
+  const consentsOf = (id: string) =>
+    asOwner<{ purpose: string; action: string; iys_status: string | null; document_version: string }>(
+      "SELECT purpose, action, iys_status, document_version FROM identity.consent_record WHERE subject_type = 'waitlist' AND subject_id = $1 ORDER BY created_at, id",
+      [id],
+    );
+
+  // 1. Yeni adres (büyük harfle): 202, gövdesiz; satır normalize adresle; yalnız aydınlatma kaydı.
+  const first = await join({ email: waitAddress('Zeynep').toUpperCase(), city: ' İstanbul ', privacyNoticeVersion: notice });
+  assert.equal(first.status, 202, JSON.stringify(first.body));
+  assert.deepEqual(first.body, {});
+  const [z] = await entry(waitAddress('zeynep'));
+  assert.ok(z);
+  assert.deepEqual({ city: z.city, source: z.source, status: z.status }, { city: 'İstanbul', source: 'web', status: 'waiting' });
+  assert.deepEqual(await consentsOf(z.id), [{ purpose: 'privacy_notice', action: 'acknowledged', iys_status: null, document_version: notice }]);
+
+  // 2. Aynı adres yeniden (bu kez pazarlama izniyle): aynı yanıt; satır ve izin değişmez (listede olup olmadığı sızmaz).
+  const again = await join({ email: waitAddress('zeynep'), marketingEmailConsent: true, privacyNoticeVersion: notice });
+  assert.equal(again.status, 202);
+  assert.deepEqual(again.body, first.body);
+  assert.equal((await consentsOf(z.id)).length, 1);
+
+  // 3. Oturumlu kullanıcı da katılabilir; pazarlama izni İYS kuyruğunda bekler.
+  const kerem = await newUser('bekleme-kerem');
+  const third = await join({ email: waitAddress('mert'), marketingEmailConsent: true, privacyNoticeVersion: notice }, kerem.client);
+  assert.equal(third.status, 202, JSON.stringify(third.body));
+  const [m] = await entry(waitAddress('mert'));
+  assert.ok(m);
+  assert.deepEqual(
+    (await consentsOf(m.id)).map((c) => [c.purpose, c.action, c.iys_status]),
+    [['privacy_notice', 'acknowledged', null], ['marketing_email', 'granted', 'pending']],
+  );
+
+  // 4. Eski aydınlatma sürümü ya da geçersiz adres: 422, satır yok.
+  const stale = await join({ email: waitAddress('eski'), privacyNoticeVersion: 'eski-surum' });
+  assert.equal(stale.status, 422);
+  assert.equal(stale.body.errors?.[0]?.pointer, '/privacyNoticeVersion');
+  assert.deepEqual(await entry(waitAddress('eski')), []);
+
+  // İYS: bekleme listesi izni hesap izinleriyle aynı yoldan gider.
+  const iys = new FakeIys();
+  const job = new IysSyncHandler(worker.db, iys, registry);
+  assert.deepEqual(await job.run(), { synced: 1, failed: 0 });
+  assert.deepEqual((iys.batches[0] ?? []).map((c) => [c.email, c.granted, c.channel]), [[waitAddress('mert'), true, 'web']]);
+  assert.deepEqual((await consentsOf(m.id)).map((c) => c.iys_status), [null, 'synced']);
+
+  // Saatte 5 istek (RES-01): sınır aşılınca 429 ve satır yazılmaz.
+  let limited: Res<ProblemBody> | undefined;
+  for (let i = 0; i < 3 && limited === undefined; i++) {
+    const r = await join({ email: waitAddress(`limit${i}`), privacyNoticeVersion: notice });
+    if (r.status === 429) {
+      limited = r;
+      assert.deepEqual(await entry(waitAddress(`limit${i}`)), []);
+    } else assert.equal(r.status, 202);
+  }
+  assert.ok(limited, 'beşten sonraki istek 429 almalı');
+  assert.equal(limited.body.code, 'rate-limited');
+});
+
 before(async () => {
   await migrateTestDb();
   await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
@@ -244,4 +343,5 @@ after(async () => {
   await worker.db.destroy();
   // Rıza satırları ekle-yalnızdır; kullanıcılar silinir, satırlar test veritabanında kalır.
   await asOwner('DELETE FROM identity.app_user WHERE email_normalized LIKE $1', [`riza.%.${run}@example.test`]);
+  await asOwner('DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE $1', [`bekleme.%.${run}@example.test`]);
 });

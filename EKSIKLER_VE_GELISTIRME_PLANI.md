@@ -81,7 +81,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 
 | No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
 |---|---|---|---|---|---|---|---|
-| G-01 | Sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` | Denetim §5, Y-05, P2 | 4 | M | 5 | Ö1 | Yeni: BE-A (Codex sonrası) |
+| G-01 | Sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` | Denetim §5, Y-05, P2 | 4 | M | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; ekranlar W-*, panel bekleme listesi ADM-* |
 | G-02 | AI işlem kaydı, geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı | A-09, P7 (AB md. 50) | 4 | M | 5 | Ö1 | Yeni: BE-A |
 | G-03 | Paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` | O-08, A-22 | 4 | S | 5 | Ö1 | BE-A |
 | G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | BE-A |
@@ -223,7 +223,7 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
-| Backend | 98/101 uç | 24 (G-01…G-24) | BE-A |
+| Backend | 101/101 uç | 23 (G-02…G-24) | BE-A |
 | Arka servis | 22 kuyruk | Panel görünürlüğü (G-07) | ADM-10 |
 | AI | 3 özellik, eval kapısı | G-02, G-21, G-22 | BE-A (G-02) |
 | Yönetim | 0/92 işlem kodda | 14 (G-30…G-43) | ADM-S |

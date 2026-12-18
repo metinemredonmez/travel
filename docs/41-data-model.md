@@ -1192,6 +1192,11 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | `created_at`, `invited_at` | `timestamptz` | ✗/✓ | `now()`/— | — | — |
 
 - Pazarlama onayı bu tabloda değil, `consent_record`'da (varsayılan işaretsiz kutucuk; İYS).
+- **Uygulandı (BE-A G-01, 18.12.2026): migration `0052_contract_gaps.sql`.** Tanımdaki sütunlar ve şunlar:
+  - Kısıtlar: adres NFKC ve küçük harf, 3–254 karakter (`waitlist_entry_email_ck`); şehir NFC ve kırpılmış (`waitlist_entry_city_ck`); `status = 'invited'` ise `invited_at` dolu. İndeks `(status, created_at)` (yönetim listesi).
+  - `app_api` tabloyu okuyamaz ve doğrudan yazamaz (AZ-04). Tek giriş `identity.join_waitlist(email, city, source, marketing, notice_version)` (SECURITY DEFINER): `ON CONFLICT DO NOTHING`; yeni satırda aydınlatma kaydı (`privacy_notice/acknowledged`) ve istenirse pazarlama rızası (`marketing_email/granted`, İYS `pending`), konu türü `waitlist`. İkinci kayıt hiçbir şey değiştirmez; uç her durumda aynı `202`'yi döner (ACC-03 AC3, listede olup olmadığı sızmaz).
+  - `identity.due_iys_consents` artık bekleme listesi konularını da kapsar (adres `waitlist_entry`'den); İYS aktarımı hesap rızalarıyla aynı yoldan gider.
+  - **Varsayım:** bekleme listesindeki kişinin pazarlama iznini geri alma yolu (abonelikten çıkma bağlantısı) henüz yok; ilk pazarlama gönderiminden önce yazılır. Yeni ve kayıtlı adres arasında küçük bir süre farkı olabilir; uç saatte 5 istekle sınırlı (RES-01).
 
 ##### `identity.consent_record` (PRD: ConsentRecord; ekle-yalnız)
 
@@ -1968,6 +1973,12 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `deleted_at` | `timestamptz` | ✓ | — | — | Organizatör planı sildi; hemen gizlenir, purge işi siler |
 | `purge_after` | `timestamptz` | ✓ | — | — | Tamamlanma + 24 ay, iptal + 24 ay, kayıtlı üye kalmadı + 30 gün (§15) |
 | `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+
+- **Plan silme uygulandı (BE-A G-01, 18.12.2026): migration `0052_contract_gaps.sql`, uç `DELETE /v1/trips/{tripId}?version=N`.**
+  - Silme `deleted_at = now()` ve `purge_after = now()` yazar; plan bütün okuma yollarından hemen kalkar, verisi `trip-purge`'ün (03:50) sonraki çalışmasında fiziksel olarak silinir. Misafir oturumları planla birlikte gider.
+  - `app_api`'ye yalnız `UPDATE (deleted_at, purge_after)` verildi. `trips.trip_delete_guard()` tetikleyicisi (yalnız `app_api` rolünde): silme yalnız planın etkin organizatörü aktörken ve `purge_after` doluyken (`trip_delete_actor_ck`); silinen plan geri getirilemez, `purge_after` boşaltılamaz (`trip_deleted_final_ck`). Sahip ve SECURITY DEFINER bakım fonksiyonları (hesap silme, temizlik) bu bariyerin dışında.
+  - Olay `trip.deleted` (`tripId`, `deletedByMemberId`) → `notify-fanout`: `trips.notice_deleted_audience(trip)` (yalnız `app_worker`) silinmiş planın kayıtlı üyelerini verir; silen ve misafirler hariç her birine `trip_deleted` bildirimi. Bildirimin `trip_id` alanı boştur, böylece temizlikten sonra da kalır (90 gün). Yalnız uygulama içi; e-posta ve push yok.
+  - **Varsayım:** temizlik bildirim dağıtımından önce çalışırsa (silme 03:50'den hemen önce yapılırsa) üyeler bildirim almaz; plan yine silinir.
 
 - `CHECK (status NOT IN ('decided','completed','archived') OR current_decision_id IS NOT NULL)`.
 - İndeks: `(status, updated_at)`; `(purge_after) WHERE purge_after IS NOT NULL`; `(status) WHERE status = 'decided'` (tamamlanma işi; bitiş tarihi karar satırında).
@@ -2852,6 +2863,7 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
   - `created_at` ve `expires_at` (+90 gün) sunucuda; yalnız `read_at` değişir, bir kez, sunucu saatiyle (`notification_guard`).
   - RLS: `app_api` kendi bildirimini okur ve okundu işaretler (kullanıcıda `recipient_user_id`, misafirde `recipient_member_id`); `app_worker` yalnız ekler (okuyamaz).
   - Alıcı fonksiyonları (SECURITY DEFINER, yalnız `app_worker`): `trips.notice_audience(trip, 'all' | 'managers')`, `trips.notice_member`, `trips.notice_poll`, `trips.notice_decision` (teyit isteği bayrağıyla), `ledger.notice_expense(expense, kind)` (işlemi yapan hariç), `ledger.notice_transfer(transfer, kind)`. Yalnız etkin üyeler.
+  - `trip_deleted` türü (0052): plana bağlı değildir (`trip_id` boş); alıcıları `trips.notice_deleted_audience` verir (yukarıda `trips.trip`).
   - İndeksler kısmi: kullanıcı ve üye için `(…, created_at DESC, id DESC)`.
 - **Zamanlanmış bildirimler (NOT-J, 16.12.2026): migration `0038_scheduled_notices.sql`.** `trips.scheduled_notice (trip_id, kind, ref)`: zamanlanmış bir bildirimin bir kez üretildiğinin kaydı; türler `poll_closing` (oylama kimliği), `weather` (karar + uyarı kümesi imzası), `dates_passed` (son tarih adayı). RLS açık, politika ve yetki yok; yalnız SECURITY DEFINER fonksiyonlar yazar. `app_worker` fonksiyonları: `trips.due_poll_reminders`, `trips.notice_poll_nonvoters`, `trips.complete_due_trips` ve `trips.archive_due_trips` (geçiş `trip_status_transition`'a `system` olarak; `FOR UPDATE SKIP LOCKED`), `trips.due_dates_passed`, `trips.weather_watch` (kararın tesis hücresi × `weather.forecast_cache`, ≤ 12 saat), `trips.record_weather_alert`.
 - **E-posta (NOT-02, 16.12.2026): migration `0037_notification_email.sql`.** `notifications.notice_recipient_email(user, member)` (SECURITY DEFINER, yalnız `app_worker`): kayıtlı kullanıcıda etkin hesabın doğrulanmış adresi, misafirde ayrılmamış üyenin doğrulanmış misafir adresi, yoksa NULL. `app_worker` bildirimleri günlük özet için okur (yalnız gereken sütunlar) ve `email_outbox`'a işlem iletisi ekler (gizli yük sütunları hariç). E-posta tekil anahtarı: anlıkta `<olay>:<üye>:<tür>:email`, özette `digest:<gün>:<alıcı>`.

@@ -751,6 +751,75 @@ test('D3-02 (BUS-05, AZ-01): silinen plandaki üyeye kuyruktaki e-posta ve push 
   }
 });
 
+test('plan silme (GRP-14 deleteTrip; AZ-01, BUS-02, NFR-10): yalnız organizatör ve güncel sürümle; plan herkese kapanır, davet çalışmaz; kayıtlı üyeye plana bağlı olmayan bildirim, silene ve misafire yok; temizlik planı siler, bildirim kalır', async () => {
+  const p = await party('del');
+  const tripId = p.trip.id;
+  const inv = await call<Schemas['TripInviteCreated']>('POST', `/v1/trips/${tripId}/invites`, p.org, { maxUses: 5 }, { 'idempotency-key': key() });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  await deliver(tripId);
+  const current = await call<Trip>('GET', `/v1/trips/${tripId}`, p.org);
+  assert.equal(current.status, 200);
+  const v = current.body.version;
+  const del = (c: Client, query: string) => call<ProblemBody>('DELETE', `/v1/trips/${tripId}${query}`, c);
+
+  // Karar sırası (43-api §5): üye değil 404, rol 403, sürüm 409; sürümsüz istek 422.
+  assert.equal((await del(p.outsider, `?version=${v}`)).status, 404);
+  const member = await del(p.deniz, `?version=${v}`);
+  assert.equal(member.status, 403, JSON.stringify(member.body));
+  assert.equal((await del(p.guest, `?version=${v}`)).status, 403);
+  const missing = await del(p.org, '');
+  assert.equal(missing.status, 422);
+  assert.equal(missing.body.errors?.[0]?.pointer, '#/query/version');
+  const stale = await del(p.org, `?version=${v + 7}`);
+  assert.equal(stale.status, 409, JSON.stringify(stale.body));
+  assert.equal(stale.body.code, 'version-conflict');
+  const [alive] = await asOwner<{ deleted_at: Date | null }>('SELECT deleted_at FROM trips.trip WHERE id = $1', [tripId]);
+  assert.equal(alive?.deleted_at, null, 'reddedilen istekler planı silmez');
+
+  const ok = await del(p.org, `?version=${v}`);
+  assert.equal(ok.status, 204, JSON.stringify(ok.body));
+
+  // Plan herkese kapanır (misafir oturumu planla birlikte geçersiz: 401); tekrar silme 404; davet çalışmaz.
+  for (const c of [p.org, p.deniz]) assert.equal((await call('GET', `/v1/trips/${tripId}`, c)).status, 404);
+  assert.equal((await call('GET', `/v1/trips/${tripId}`, p.guest)).status, 401);
+  const list = await call<{ items: { id: string }[] }>('GET', '/v1/trips', p.deniz);
+  assert.equal(list.body.items.some((t) => t.id === tripId), false);
+  assert.equal((await del(p.org, `?version=${v + 1}`)).status, 404);
+  assert.equal((await call('GET', `/v1/invites/${inv.body.token}`, null)).status, 404);
+  const late = await call('POST', `/v1/invites/${inv.body.token}/join`, p.outsider, { privacyNoticeVersion: notice }, { 'idempotency-key': key() });
+  assert.notEqual(late.status, 201);
+  const [audit] = await asOwner<{ n: number }>(
+    "SELECT count(*)::int AS n FROM platform.audit_log WHERE action = 'trips.trip.delete' AND object_id = $1 AND outcome = 'success'",
+    [tripId],
+  );
+  assert.equal(audit?.n, 1);
+
+  // Bildirim: kayıtlı üye (Deniz) bir kez, plana bağlı değil; silen organizatöre ve misafire yok. Tekrar yok.
+  await deliver(tripId);
+  await deliver(tripId);
+  const gone = (await listed(p.deniz)).filter((n) => n.type === 'trip_deleted');
+  assert.equal(gone.length, 1);
+  assert.equal(gone[0]?.tripId, null);
+  assert.match(gone[0]?.title ?? '', /İğneada kampı/);
+  assert.equal((await listed(p.org)).some((n) => n.type === 'trip_deleted'), false);
+  const [guestNotes] = await asOwner<{ n: number }>(
+    "SELECT count(*)::int AS n FROM notifications.notification WHERE type = 'trip_deleted' AND recipient_member_id = $1",
+    [p.guestId],
+  );
+  assert.equal(guestNotes?.n, 0);
+
+  // Temizlik (`trip-purge`): plan ve misafir verisi gider, plana bağlı olmayan bildirim kalır.
+  await asOwner('SELECT trips.purge_due_trips(100)');
+  const [rows] = await asOwner<{ trips: number; members: number; guestSessions: number }>(
+    `SELECT (SELECT count(*)::int FROM trips.trip WHERE id = $1) AS trips,
+            (SELECT count(*)::int FROM trips.trip_member WHERE trip_id = $1) AS members,
+            (SELECT count(*)::int FROM identity.session WHERE guest_trip_id = $1) AS "guestSessions"`,
+    [tripId],
+  );
+  assert.deepEqual(rows, { trips: 0, members: 0, guestSessions: 0 });
+  assert.equal((await listed(p.deniz)).filter((n) => n.type === 'trip_deleted').length, 1);
+});
+
 test('kutu (AC; AZ-01, AZ-04): yalnız kendi bildirimleri; okunmamış filtresi; imleçli sayfa; kimlikle ve ana kadar okundu; başkasınınki yok sayılır', async () => {
   const p = await party('box');
   const tripId = p.trip.id;

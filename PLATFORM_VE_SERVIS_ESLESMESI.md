@@ -92,7 +92,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 ## 2. API ↔ ekran eşleşmesi
 
 ### Doğrulanmış
-- Kullanıcı API'si: 101 işlem. Web bugün 8'ini kullanıyor:
+- Kullanıcı API'si: 101 işlem, hepsi kodda (son üçü BE-A G-01 ile, 18.12.2026). Web bugün 8'ini kullanıyor:
   - `GET /v1/tags`, `GET /v1/regions`, `GET /v1/places`, `GET /v1/places/{placeId}`;
   - `GET /v1/me`;
   - `POST /v1/auth/otp/request`, `POST /v1/auth/otp/verify`, `POST /v1/auth/logout`.

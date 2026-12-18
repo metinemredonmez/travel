@@ -1,5 +1,5 @@
-// /v1/me — operationId getMe, deleteMe, restoreMe, putConsents, requestDataExport, getDataExport. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
-import { Controller, Delete, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
+// /v1/me — operationId getMe, updateMe, deleteMe, restoreMe, putConsents, requestDataExport, getDataExport. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
+import { Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { requireRecentAuth } from '../../platform/access.js';
@@ -9,6 +9,7 @@ import { AccountDeletion } from './account-deletion.js';
 import { ConsentPreferences } from './consents.js';
 import { DataExports } from './data-export.js';
 import { GuestSessions } from './guest-sessions.js';
+import { ProfileUpdates } from './profile.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
@@ -21,6 +22,7 @@ export class MeController {
     private readonly guests: GuestSessions,
     private readonly consents: ConsentPreferences,
     private readonly exports: DataExports,
+    private readonly profiles: ProfileUpdates,
   ) {}
 
   /** ACC-07: 24 saat geçerli dışa aktarma kaydı; bağlantı `getDataExport` ile. Son 10 dakikada giriş gerekir. */
@@ -57,6 +59,15 @@ export class MeController {
     if (p.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
     const user = await this.users.load(p.userId);
     if (!user) throw new ProblemException(Problems.unauthenticated());
+    res.setHeader('Cache-Control', 'private, no-store');
+    return user;
+  }
+
+  /** Profil adı (ACC-05): yalnız `displayName`; kapalı gövde şeması platformda. */
+  @Patch()
+  @AllowedQuery()
+  async updateMe(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['User']> {
+    const user = await this.profiles.update(req.principal, req.body as Schemas['MePatch']);
     res.setHeader('Cache-Control', 'private, no-store');
     return user;
   }

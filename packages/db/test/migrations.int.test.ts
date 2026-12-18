@@ -472,6 +472,9 @@ const APP_API_PRIVILEGES = [
   'trips.trip(current_decision_id):UPDATE',
   'trips.trip(created_by_user_id):INSERT',
   'trips.trip(date_window):INSERT',
+  // Plan silme (GRP-14, 0052): yalnız silme sütunları; organizatör ve geri alınamazlık tetikleyicide.
+  'trips.trip(deleted_at):UPDATE',
+  'trips.trip(purge_after):UPDATE',
   'trips.trip(description):INSERT',
   'trips.trip(description):UPDATE',
   'trips.trip(id):INSERT',
@@ -709,6 +712,8 @@ const APP_API_PRIVILEGES = [
   'function:identity.request_data_export():EXECUTE',
   'function:identity.issue_data_export_link(uuid,uuid,bytea):EXECUTE',
   'function:identity.consume_data_export(bytea):EXECUTE',
+  // Bekleme listesi (ACC-03, 0052): tabloya yetki yok; yanıtı değiştirmeyen tek giriş fonksiyonu.
+  'function:identity.join_waitlist(text,text,text,boolean,text):EXECUTE',
   // Analitik (PLT-01): tabloya yetki yok; kayıt (rıza kontrolü içeride) ve rıza geri alınınca silme fonksiyonla.
   'function:platform.record_analytics(text,text,uuid,bytea,bytea):EXECUTE',
   'function:platform.forget_analytics_actor(uuid,bytea):EXECUTE',
@@ -729,6 +734,8 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.notice_member(uuid):EXECUTE',
   'function:trips.notice_poll(uuid):EXECUTE',
   'function:trips.notice_decision(uuid):EXECUTE',
+  // Plan silindi bildirimi (GRP-14, 0052): yalnız silinmiş planın kayıtlı üyeleri.
+  'function:trips.notice_deleted_audience(uuid):EXECUTE',
   'function:ledger.notice_expense(uuid,text):EXECUTE',
   'function:ledger.notice_transfer(uuid,text):EXECUTE',
   // E-posta bildirimi ve günlük özet (NOT-02): doğrulanmış adres yalnız fonksiyondan; kutuya işlem iletisi; özet okuması.
@@ -6420,4 +6427,76 @@ test('D3-02 (BUS-05, AZ-01): 0049 öncesi kapsamsız plan iletisi 0051 ile sonla
   assert.deepEqual(await active(false), []);
 
   await query(migratorUrl, `DELETE FROM notifications.email_outbox WHERE id IN ('${[...Object.values(ids), scoped].join("','")}')`);
+});
+
+test('BE-A G-01 (0052; BUS-01, AZ-01, AZ-04, ACC-03): planı api yalnız organizatörken siler, geri getiremez; bekleme listesine api yalnız fonksiyonla yazar, tabloyu okuyamaz; İYS bekleme listesini de alır; geri alınabilir', async () => {
+  const org = await newUser('g01-org');
+  const member = await newUser('g01-uye');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const [m] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${trip}', '${member}', 'Üye', 'member', 'going') RETURNING id`,
+  );
+  const remove = (userId: string, sqlText = `UPDATE trips.trip SET deleted_at = now(), purge_after = now() WHERE id = '${trip}'`) =>
+    asApiUser(userId, (c) => c.query(sqlText));
+
+  // Üye silemez; organizatör de silme zamanını boş bırakamaz.
+  await assert.rejects(remove(member), /only the organizer deletes a trip/);
+  await assert.rejects(remove(org, `UPDATE trips.trip SET deleted_at = now() WHERE id = '${trip}'`), /only the organizer deletes a trip/);
+  await remove(org);
+  const [gone] = await query<{ deleted: boolean; purge: boolean }>(
+    migratorUrl,
+    `SELECT deleted_at IS NOT NULL AS deleted, purge_after IS NOT NULL AS purge FROM trips.trip WHERE id = '${trip}'`,
+  );
+  assert.deepEqual(gone, { deleted: true, purge: true });
+  // Geri getirme ve silme zamanını boşaltma tetikleyicide reddedilir (sahip bakım yolu dışarıda).
+  await assert.rejects(remove(org, `UPDATE trips.trip SET deleted_at = NULL WHERE id = '${trip}'`), /deleted trip cannot be restored/);
+  await assert.rejects(remove(org, `UPDATE trips.trip SET purge_after = NULL WHERE id = '${trip}'`), /deleted trip cannot be restored/);
+
+  // Silinen planın kayıtlı üyeleri (worker): misafir yok; silinmemiş planda boş.
+  const audience = (id: string) =>
+    query<{ member_id: string }>(workerUrl, `SELECT member_id FROM trips.notice_deleted_audience('${id}') ORDER BY member_id`);
+  assert.deepEqual((await audience(trip)).map((r) => r.member_id).sort(), [orgMember, m?.id ?? ''].sort());
+  const other = await ownerTrip(org);
+  assert.deepEqual(await audience(other.trip), []);
+  await query(
+    workerUrl,
+    `INSERT INTO notifications.notification (recipient_user_id, type, title, body, dedupe_key) VALUES ('${member}', 'trip_deleted', 'Test planı', 'Silindi.', 'g01.${trip}')`,
+  );
+
+  // Bekleme listesi: api tabloyu okuyamaz ve doğrudan yazamaz; fonksiyon ikinci kaydı yok sayar.
+  const address = `g01.${Date.now().toString(36)}@example.test`;
+  await assert.rejects(query(apiUrl, 'SELECT count(*) FROM identity.waitlist_entry'), /permission denied/);
+  await assert.rejects(
+    query(apiUrl, `INSERT INTO identity.waitlist_entry (email_normalized, source) VALUES ('${address}', 'web')`),
+    /permission denied/,
+  );
+  await query(apiUrl, `SELECT identity.join_waitlist('${address}', 'Edirne', 'mobile', true, 'test-1')`);
+  await query(apiUrl, `SELECT identity.join_waitlist('${address}', NULL, 'web', false, 'test-1')`);
+  await assert.rejects(query(apiUrl, `SELECT identity.join_waitlist('Buyuk@Example.test', NULL, 'web', false, 'test-1')`), /waitlist_entry_email_ck/);
+  const entries = await query<{ id: string; city: string; source: string }>(
+    migratorUrl,
+    `SELECT id, city, source FROM identity.waitlist_entry WHERE email_normalized = '${address}'`,
+  );
+  assert.equal(entries.length, 1);
+  assert.deepEqual({ city: entries[0]?.city, source: entries[0]?.source }, { city: 'Edirne', source: 'mobile' });
+  const consents = await query<{ purpose: string; iys_status: string | null }>(
+    migratorUrl,
+    `SELECT purpose, iys_status FROM identity.consent_record WHERE subject_type = 'waitlist' AND subject_id = '${entries[0]?.id}' ORDER BY created_at, id`,
+  );
+  assert.deepEqual(consents, [{ purpose: 'privacy_notice', iys_status: null }, { purpose: 'marketing_email', iys_status: 'pending' }]);
+  const due = await query<{ email: string; channel: string }>(workerUrl, 'SELECT email, channel FROM identity.due_iys_consents(500)');
+  assert.ok(due.some((d) => d.email === address && d.channel === 'mobile'), 'bekleme listesi izni İYS kuyruğunda');
+
+  // Geri alma: bildirim türü, tablo ve fonksiyonlar gider; yeniden uygulanır.
+  const later = (await migrator.status()).filter((s) => s.applied && Number(s.version) >= 52).length;
+  await migrator.down(later);
+  const [left] = await query<{ notes: number; table: string | null }>(
+    migratorUrl,
+    `SELECT (SELECT count(*)::int FROM notifications.notification WHERE type = 'trip_deleted') AS notes,
+            to_regclass('identity.waitlist_entry')::text AS table`,
+  );
+  assert.deepEqual(left, { notes: 0, table: null });
+  await migrator.up();
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id IN ('${trip}', '${other.trip}')`);
 });

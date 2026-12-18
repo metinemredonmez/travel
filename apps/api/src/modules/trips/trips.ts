@@ -1,5 +1,5 @@
-// Grup planı: oluşturma, listeleme, okuma, düzenleme, durum geçişi (GRP-01, GRP-C; PRD §6.1–6.3;
-// 43-openapi createTrip, listTrips, getTrip, updateTrip, transitionTrip).
+// Grup planı: oluşturma, listeleme, okuma, düzenleme, durum geçişi, silme (GRP-01, GRP-C, GRP-14; PRD §6.1–6.3;
+// 43-openapi createTrip, listTrips, getTrip, updateTrip, transitionTrip, deleteTrip).
 // - Kimlik, hız sınırı, CSRF, gövde şeması ve Idempotency-Key varlığı platform kapılarında.
 // - Karar sırası (43-api §5): üyelik (404) → rol (403) → durum (409 invalid-state) → sürüm (409 version-conflict)
 //   → alan ve iç içe kimlik hataları (422, birlikte) → yazma. Üye olmayan ve olmayan plan aynı 404 (AZ-04).
@@ -15,6 +15,7 @@ import { setActorContext, withActor } from '../../platform/actor-context.js';
 import { CursorCodec } from '../../platform/cursor.js';
 import type { Db, TripStatus } from '../../platform/database.js';
 import { Idempotency } from '../../platform/idempotency.js';
+import { AuditRecorder } from '../../platform/audit.js';
 import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
@@ -23,7 +24,7 @@ import { CatalogRadarReads } from '../catalog/index.js';
 import { AccountNames } from '../identity/index.js';
 import { type RadarPlanForTrip, RadarTripSources } from '../radar/index.js';
 import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, TRIP_STATUSES } from './policy.js';
-import { gateProblem, inTrip, type Me, replayAccess, type Trx } from './scope.js';
+import { auditActor, gateProblem, inTrip, type Me, replayAccess, type TripActor, type Trx } from './scope.js';
 import { TripShareLinks } from './share-links.js';
 import { DESCRIPTION, normalizeText, REASON, TITLE } from './text.js';
 import { Analytics } from '../../platform/analytics.js';
@@ -103,6 +104,7 @@ export class Trips {
     private readonly outbox: Outbox,
     private readonly links: TripShareLinks,
     private readonly analytics: Analytics,
+    private readonly audit: AuditRecorder,
   ) {}
 
   /**
@@ -474,6 +476,38 @@ export class Trips {
         })
         .execute();
       return this.view(trx, tripId, me);
+    });
+  }
+
+  /**
+   * GRP-14 `deleteTrip` (NFR-10): yalnız organizatör, her durumda; geri alınamaz. Plan aynı transaction'da kapanır
+   * (`deleted_at`; bütün okuma yolları onu ister) ve silme zamanı şimdiye kurulur: plan, misafir verisi ve defter
+   * `trip-purge`'ün sonraki çalışmasında silinir. Kuyruktaki plan e-postası ve push'u teslim kapısı keser (D3-02).
+   * Kayıtlı üyelere plana bağlı olmayan bir bildirim gider (`trip.deleted`); silen organizatöre gitmez.
+   * Veritabanı ayrıca organizatör aktörü ve geri alınamazlığı denetler (0052 `trip_delete_guard`).
+   */
+  async remove(principal: Principal, tripId: string, version: number): Promise<void> {
+    await inTrip(this.db, principal, tripId, true, async (trx, { trip, me }) => {
+      const gate = checkGate('deleteTrip', me.role, trip.status);
+      if (!gate.ok) throw gateProblem(gate);
+      if (version !== trip.version) {
+        throw new ProblemException(Problems.versionConflict(trip.version, await this.view(trx, tripId, me)));
+      }
+      await trx
+        .updateTable('trips.trip')
+        .set({ deleted_at: sql<Date>`now()`, purge_after: sql<Date>`now()`, version: sql<number>`version + 1` })
+        .where('id', '=', tripId)
+        .executeTakeFirstOrThrow();
+      await this.outbox.add(trx, 'trip.deleted', tripId, { tripId, deletedByMemberId: me.memberId });
+      await this.audit.record(trx, {
+        actor: auditActor(principal as TripActor, me.role),
+        action: 'trips.trip.delete',
+        object: { type: 'trip', id: tripId },
+        tripId,
+        outcome: 'success',
+        before: { status: trip.status, version: trip.version },
+        after: { deleted: true },
+      });
     });
   }
 

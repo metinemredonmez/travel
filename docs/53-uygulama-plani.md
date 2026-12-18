@@ -147,7 +147,7 @@ Yol haritasındaki işlerden kalanlar aşağıda. Hiçbiri düşürülmedi; kapa
 Toplam: 44 iş. Bunlar bitince "backend ve AI bitti" haberi verilir ve bu belge güncellenir.
 
 **Aşama 8 — Ekran öncesi backend (BE-A, 4 iş; 18.12.2026'da sahip onayıyla eklendi, Codex 3. tur denetiminden sonra):**
-- G-01 sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` (M).
+- G-01 sözleşmede kalan üç uç: `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist` (M) — **bitti (18.12.2026; migration 0052; plan silme yalnız organizatör ve geri alınamaz, veritabanı bariyeriyle; bekleme listesi tek fonksiyonla ve her durumda aynı yanıtla; kullanıcı sözleşmesindeki bütün uçlar uygulandı, bekleyen uç listesi boş)**.
 - G-02 AI işlem kaydı: geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı (M).
 - G-03 paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` (S).
 - G-04 yerel API belgesi (Swagger arayüzü) boş görünüyor (S).

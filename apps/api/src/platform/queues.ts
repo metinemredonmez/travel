@@ -300,6 +300,13 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'trip.orphaned', payload: { ...p } }),
     },
   ],
+  'trip.deleted': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.deleted', payload: { ...p } }),
+    },
+  ],
   'push.queued': [
     {
       queue: 'push-send',

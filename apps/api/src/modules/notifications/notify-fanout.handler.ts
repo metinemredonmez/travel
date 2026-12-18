@@ -13,6 +13,8 @@
 // - Zamanlanmış olaylar (NOT-J): oylamanın son 24 saati o anda oy vermemiş üyelere, hava uyarısı bütün üyelere (ikisi de
 //   e-postayla); plan tamamlandı (masraf defteri hatırlatması) üyelere, "tarih adayları geçti" organizatörlere, yalnız
 //   uygulama içi.
+// - Plan silindi (GRP-14): silinen planın kayıtlı üyelerine, silen organizatör hariç; plana bağlı değil (plan
+//   bildirimleriyle birlikte silinmez), yalnız uygulama içi.
 // - Push (NOT-03; PRD §11 "Push (S)"): yeni yazılan bildirimlerden push alan türdekiler, kayıtlı alıcının etkin her
 //   cihazı için `push.queued` olayıyla aynı transaction'da kuyruğa (PushDispatcher). Push kapalıysa olay yok.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -46,7 +48,8 @@ export interface Notice {
   memberId: string;
   userId: string | null;
   type: NoticeType;
-  tripId: string;
+  /** Silinen planın bildiriminde boş: bildirim planla birlikte silinmesin (0052). */
+  tripId: string | null;
   subjectId: string | null;
   title: string;
   body: string;
@@ -100,7 +103,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         .execute();
       await this.push.enqueue(trx, written);
       for (const n of notices) {
-        if (!IMMEDIATE_EMAIL.has(n.type)) continue;
+        if (!IMMEDIATE_EMAIL.has(n.type) || n.tripId === null) continue;
         await this.mailer.enqueue(trx, {
           userId: n.userId,
           memberId: n.memberId,
@@ -161,6 +164,14 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         // ACC-05, PRD §6.5: kalan üyeler (yalnız misafirler) planın silineceğini öğrenir.
         const all = await this.audience(trx, p.tripId ?? '', 'all');
         return all.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.tripOrphaned(p.purgeOn ?? '')));
+      }
+      case 'trip.deleted': {
+        // GRP-14: yalnız kayıtlı üyeler (misafirin verisi planla gider), silen organizatör hariç; yalnız uygulama içi.
+        if (!UUID_PATTERN.test(p.tripId ?? '')) return [];
+        const { rows } = await sql<Recipient>`SELECT * FROM trips.notice_deleted_audience(${p.tripId}::uuid)`.execute(trx);
+        return rows
+          .filter((r) => r.member_id !== p.deletedByMemberId)
+          .map((r) => ({ ...this.notice(r, 'trip_deleted', p.tripId ?? '', null, TEXTS.tripDeleted()), tripId: null }));
       }
       case 'trip.dates_passed': {
         const managers = await this.audience(trx, p.tripId ?? '', 'managers');

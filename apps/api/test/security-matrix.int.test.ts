@@ -572,6 +572,8 @@ const STALE = 999;
 const PROBES: Record<string, { who: 'org' | 'member'; body?: Json; query?: string; code: string }> = {
   'PATCH /v1/trips/{tripId}': { who: 'org', body: { title: 'Bayat', version: STALE }, code: 'version-conflict' },
   'POST /v1/trips/{tripId}/status': { who: 'org', body: { to: 'cancelled', version: STALE }, code: 'version-conflict' },
+  // Plan silme (GRP-14): bayat sürümle 409; plan silinmez (aşağıda plan aynı sürümde okunur).
+  'DELETE /v1/trips/{tripId}': { who: 'org', query: `?version=${STALE}`, code: 'version-conflict' },
   'PATCH /v1/trips/{tripId}/members/{memberId}': { who: 'org', body: { role: 'co_organizer', version: STALE }, code: 'version-conflict' },
   'DELETE /v1/trips/{tripId}/members/{memberId}': { who: 'org', query: `?version=${STALE}`, code: 'version-conflict' },
   'POST /v1/trips/{tripId}/members/merge-requests/{requestId}/accept': { who: 'member', body: { version: STALE }, code: 'version-conflict' },
@@ -1019,9 +1021,14 @@ test('API-02 rol × alan yazma matrisi: her rol yalnız izinli alanı yazar; red
       'validation-failed',
     ],
   ];
-  // Hesap güncelleme (`PATCH /v1/me`) spec'te var ama bekleyen uç (contract/pending-client-operations.json). Uygulanınca
-  // bu kilit düşer ve matrise iki hücre eklenir: yalnız `displayName` 200, sunucu alanı (ör. `email`) 422.
-  assert.ok(!routes.some((r) => r.key === 'PATCH /v1/me'), 'PATCH /v1/me uygulandı: API-02 matrisine ekle');
+  // Hesap güncelleme (`PATCH /v1/me`, BE-A G-01): yalnız `displayName` yazılır; sunucu alanı (e-posta) 422 ve hiçbir şey
+  // değişmez. Organizatörün hesabı `state`'te.
+  assert.ok(routes.some((r) => r.key === 'PATCH /v1/me'), 'PATCH /v1/me uygulanmalı');
+  cells.push(
+    [{ label: 'org → hesap e-postası', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ displayName: 'Barış', email: 'baska@example.test' }) }, 422, 'validation-failed'],
+    [{ label: 'org → hesap durumu', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ status: 'active' }) }, 422, 'validation-failed'],
+    [{ label: 'org → hesap adı', who: 'org', method: 'PATCH', path: '/v1/me', body: () => ({ displayName: 'Barış K.' }) }, 200, null],
+  );
   const got: string[] = [];
   const want: string[] = [];
   for (const [cell, status, code] of cells) {

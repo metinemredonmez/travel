@@ -16,8 +16,11 @@ import { OidcLogin } from './oidc.js';
 import { GuestMergeCodes, OtpLogin } from './otp.js';
 import { SavedOriginsController } from './saved-origins.controller.js';
 import { SavedOrigins } from './saved-origins.js';
+import { ProfileUpdates } from './profile.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
+import { WaitlistController } from './waitlist.controller.js';
+import { Waitlist } from './waitlist.js';
 
 /**
  * Kullanıcı API'sinin (`/v1`) kimlik modülü: e-posta koduyla giriş, web oturumu, profil, kayıtlı çıkış noktaları.
@@ -34,13 +37,14 @@ import { UserViews } from './users.js';
  * Hesap silme talebi ve geri almayı AccountDeletion yapar (ACC-05); kalıcı silme worker'dadır (identity/worker.ts).
  * Rıza tercihlerini ConsentPreferences yazar (ACC-06); İYS aktarımı worker'dadır.
  * Veri dışa aktarmayı DataExports yapar (ACC-07); belge indirme anında veritabanında üretilir.
+ * Profil adını ProfileUpdates (ACC-05), kapalı beta bekleme listesini Waitlist yazar (ACC-03).
  * Mobil oturumu (erişim JWT'si, dönen refresh ailesi, Bearer çözümü) MobileSessions yapar (SES-M); giriş uçları web
  * çerezi ile mobil token çifti arasında LoginIssuer ile seçer.
  */
 @Global()
 @Module({
   imports: [NotificationsPublicModule],
-  controllers: [AuthController, MeController, SavedOriginsController, DataExportDownloadController],
+  controllers: [AuthController, MeController, SavedOriginsController, DataExportDownloadController, WaitlistController],
   providers: [
     OtpLogin,
     OidcLogin,
@@ -56,6 +60,8 @@ import { UserViews } from './users.js';
     AccountDeletion,
     ConsentPreferences,
     DataExports,
+    ProfileUpdates,
+    Waitlist,
     { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
   ],
   exports: [PRINCIPAL_RESOLVER, SavedOrigins, AccountNames, GuestSessions, Sessions, GuestMergeCodes, DeviceLinks],

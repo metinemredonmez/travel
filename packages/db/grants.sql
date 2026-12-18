@@ -70,6 +70,8 @@ GRANT INSERT (id, user_id, label, origin_cell_id, district_id) ON identity.saved
 GRANT SELECT ON identity.beta_invite TO app_api;
 GRANT UPDATE (use_count) ON identity.beta_invite TO app_api;
 GRANT INSERT ON identity.beta_invite_redemption TO app_api;
+-- Bekleme listesi (ACC-03, 0052): api tabloyu okuyamaz ve doğrudan yazamaz; tek giriş fonksiyon (yanıt her durumda aynı).
+GRANT EXECUTE ON FUNCTION identity.join_waitlist(text, text, text, boolean, text) TO app_api;
 -- Cihaz bağlama kodu (GRP-14, PRD §6.5): api üretir, okur, yalnız tüketim ve iptal sütunlarını günceller. Kodun ham
 -- değeri saklanmaz (HMAC); ekleme ve güncelleme kuralları tetikleyicide (0020).
 GRANT SELECT, INSERT ON identity.device_link_code TO app_api;
@@ -241,6 +243,8 @@ GRANT INSERT (id, title, description, members_can_add_options, anonymous_votes, 
 GRANT UPDATE (title, description, members_can_add_options, anonymous_votes, booking_owner_member_id, status,
               cancel_reason, current_decision_id, version)
   ON trips.trip TO app_api;
+-- Plan silme (GRP-14, 0052): yalnız organizatör aktörken; tetikleyici rolü ve geri alınamazlığı ayrıca denetler.
+GRANT UPDATE (deleted_at, purge_after) ON trips.trip TO app_api;
 -- Üyelik okuması sütun düzeyinde (denetim D-04; API-02): misafirin e-posta adresi ve doğrulama zamanı okunmaz;
 -- e-posta yalnız sahip yetkili doğrulama ve birleştirme fonksiyonlarında karşılaştırılır.
 GRANT SELECT (id, trip_id, user_id, display_name, role, rsvp, pets_count, pets_size, car_seats, joined_via_invite_id,
@@ -365,6 +369,8 @@ GRANT INSERT (recipient_user_id, recipient_member_id, type, trip_id, subject_id,
 GRANT USAGE ON SCHEMA ledger TO app_worker;
 GRANT EXECUTE ON FUNCTION trips.notice_audience(uuid, text), trips.notice_member(uuid), trips.notice_poll(uuid),
   trips.notice_decision(uuid), ledger.notice_expense(uuid, text), ledger.notice_transfer(uuid, text) TO app_worker;
+-- Plan silindi bildirimi (0052): yalnız silinmiş planın kayıtlı üyeleri.
+GRANT EXECUTE ON FUNCTION trips.notice_deleted_audience(uuid) TO app_worker;
 -- E-posta bildirimleri ve günlük özet (NOT-02): worker işlem iletisi ekler (gizli yük yok), alıcının doğrulanmış
 -- adresini yalnız fonksiyondan alır ve özet için bildirimleri okur.
 GRANT INSERT (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key,
