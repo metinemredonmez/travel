@@ -376,8 +376,23 @@ export class RadarSearches {
         ])
         .where('id', '=', searchId)
         .where('expires_at', '>', sql<Date>`now()`)
-        // Grup araması: sorgu koşulu da aktörün etkin üyelikleriyle sınırlar (satır politikasından ayrı bariyer).
-        .where((eb) => eb.or([eb('source', '<>', 'group'), eb('trip_id', '=', sql<string>`ANY (trips.actor_trip_ids())`)]))
+        // Grup araması: sorgu koşulu da aktörün etkin üyelikleriyle ve canlı planla sınırlar (satır politikasından ayrı
+        // bariyer). Silinen planın araması `trip-purge` çalışmadan önce de görünmez (denetim D4-02).
+        .where((eb) =>
+          eb.or([
+            eb('source', '<>', 'group'),
+            eb.and([
+              eb('trip_id', '=', sql<string>`ANY (trips.actor_trip_ids())`),
+              eb.exists(
+                eb
+                  .selectFrom('trips.trip as t')
+                  .select('t.id')
+                  .whereRef('t.id', '=', 'radar.radar_search.trip_id')
+                  .where('t.deleted_at', 'is', null),
+              ),
+            ]),
+          ]),
+        )
         .executeTakeFirst();
       if (!search) return null;
       const plans = await trx

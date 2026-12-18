@@ -4,7 +4,7 @@
 //   yalnız plan üyesi üretebilir (`trips.trip_card_sig`, aktör bağlamı), görsel ucu `trips.trip_share_card` ile
 //   doğrular. Anahtar uygulama rollerine kapalı tablodadır.
 // - Karar değişince (kilit, yeniden açma) eski adres 404 olur; plan adı değişikliği adresi değiştirmez (görsel
-//   önbellek süresi kısa: `public, max-age=300`).
+//   her kullanımda origin'e doğrulatılır: `public, no-cache` ve ETag; denetim D4-06).
 // - Adres yalnız plan üyelerine dönen Trip yanıtında (`ogImageUrl`) yer alır; karar sayfası HTML'i onu gömer.
 import { Inject, Injectable } from '@nestjs/common';
 import type { ApiConfig } from '../../platform/config.js';

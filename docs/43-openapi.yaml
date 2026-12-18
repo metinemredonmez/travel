@@ -1492,7 +1492,7 @@ paths:
       operationId: joinWaitlist
       tags: [Kimlik]
       summary: Bekleme listesine katıl
-      description: "Kapalı beta bekleme listesi. Yanıt her durumda 202 ve aynı; adresin listede olup olmadığı sızdırılmaz. Pazarlama onayı ayrı ve varsayılan işaretsiz (ACC-03 AC3)."
+      description: "Kapalı beta bekleme listesi. Yanıt her durumda 202, aynı gövde ve en az aynı süre (250 ms taban); adresin listede olup olmadığı sızdırılmaz. Pazarlama onayı ayrı ve varsayılan işaretsiz (ACC-03 AC3). Onay bir istektir, rıza kaydı değildir: adresin sahibi doğrulanmadan İYS'ye gitmez (denetim D4-04, DAT-01)."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -9636,7 +9636,11 @@ paths:
           description: "PNG Open Graph görseli (1200×630). Plan adı kaçış uygulanmış metin olarak çizilir ve gerekirse kırpılır (GRP-12 AC2)."
           headers:
             Cache-Control:
-              description: "`public, max-age=300`"
+              description: "`public, no-cache`: paylaşılan önbellek kopyayı her kullanımda origin'e doğrulatır; plan silinince ya da davet iptal edilince eski kart verilmez (denetim D4-06, AZ-03)."
+              schema:
+                type: string
+            ETag:
+              description: Görselin özetinden güçlü ETag.
               schema:
                 type: string
             X-Request-Id:
@@ -9646,6 +9650,19 @@ paths:
               schema:
                 type: string
                 contentMediaType: image/png
+        "304":
+          description: "`If-None-Match` görselin ETag'iyle eşleşti; gövde yok. Görsel yetkisi her istekte yeniden denetlenir: imza, plan ya da davet geçersizse 404."
+          headers:
+            Cache-Control:
+              description: "`public, no-cache`"
+              schema:
+                type: string
+            ETag:
+              description: Görselin özetinden güçlü ETag.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -9667,7 +9684,7 @@ paths:
       operationId: getInviteOgImage
       tags: ["Kenar: paylaşım görselleri"]
       summary: Davet linki OG görseli
-      description: "Davet önizlemesiyle aynı alanlar (plan adı, bölge, tarih aralığı); üye adı ve sayısı yok (GRP-02 AC5). Boş bölge ve tarih yerine açık oylama yazılır (\"Tarih oylaması sürüyor\"); alt satır katılma çağrısı (BE-A G-03, denetim O-08). URL'de davet token'ı yoktur: `inviteId` davet kaydının kimliği, `sig` sunucu tarafında üretilen HMAC imzasıdır (`/j/<token>` sayfası ve `GET /v1/invites/{token}` yanıtındaki `ogImageUrl`). İmza yanlışsa, davet iptal edilmiş, süresi ya da kullanım sınırı dolmuşsa ya da hiç yoksa aynı 404 döner; ayırt edici görsel üretilmez (GRP-02 AC6, AZ-04). Davet iptal edilince bu URL CDN önbelleğinden temizlenir; süre dolumu için CDN ömrü kısa tutulur (PRD Ek A.8, 11.12.2026)."
+      description: "Davet önizlemesiyle aynı alanlar (plan adı, bölge, tarih aralığı); üye adı ve sayısı yok (GRP-02 AC5). Boş bölge ve tarih yerine açık oylama yazılır (\"Tarih oylaması sürüyor\"); alt satır katılma çağrısı (BE-A G-03, denetim O-08). URL'de davet token'ı yoktur: `inviteId` davet kaydının kimliği, `sig` sunucu tarafında üretilen HMAC imzasıdır (`/j/<token>` sayfası ve `GET /v1/invites/{token}` yanıtındaki `ogImageUrl`). İmza yanlışsa, davet iptal edilmiş, süresi ya da kullanım sınırı dolmuşsa ya da hiç yoksa aynı 404 döner; ayırt edici görsel üretilmez (GRP-02 AC6, AZ-04). Önbellek kopyası her kullanımda origin'e doğrulatılır (`no-cache` ve ETag): iptal, süre dolumu ya da plan silme sonrası eski kart verilmez (PRD Ek A.8; denetim D4-06)."
       parameters:
         - $ref: "#/components/parameters/InviteId"
         - $ref: "#/components/parameters/OgSig"
@@ -9676,7 +9693,11 @@ paths:
           description: "PNG Open Graph görseli (1200×630). Plan adı kaçış uygulanmış metin olarak çizilir ve gerekirse kırpılır (GRP-12 AC2)."
           headers:
             Cache-Control:
-              description: "`public, max-age=300`"
+              description: "`public, no-cache`: paylaşılan önbellek kopyayı her kullanımda origin'e doğrulatır; plan silinince ya da davet iptal edilince eski kart verilmez (denetim D4-06, AZ-03)."
+              schema:
+                type: string
+            ETag:
+              description: Görselin özetinden güçlü ETag.
               schema:
                 type: string
             X-Request-Id:
@@ -9686,6 +9707,19 @@ paths:
               schema:
                 type: string
                 contentMediaType: image/png
+        "304":
+          description: "`If-None-Match` görselin ETag'iyle eşleşti; gövde yok. Görsel yetkisi her istekte yeniden denetlenir: imza, plan ya da davet geçersizse 404."
+          headers:
+            Cache-Control:
+              description: "`public, no-cache`"
+              schema:
+                type: string
+            ETag:
+              description: Görselin özetinden güçlü ETag.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -11351,7 +11385,7 @@ components:
           maxLength: 60
         marketingEmailConsent:
           type: boolean
-          description: Ayrı ve varsayılan işaretsiz kutucuk (ACC-03 AC3).
+          description: "Ayrı ve varsayılan işaretsiz kutucuk (ACC-03 AC3). İstek olarak saklanır; İYS'ye adres doğrulandıktan sonra gider (D4-04)."
           default: false
         privacyNoticeVersion:
           type: string

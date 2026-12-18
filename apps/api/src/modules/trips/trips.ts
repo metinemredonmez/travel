@@ -498,8 +498,11 @@ export class Trips {
    * GRP-14 `deleteTrip` (NFR-10): yalnız organizatör, her durumda; geri alınamaz. Plan aynı transaction'da kapanır
    * (`deleted_at`; bütün okuma yolları onu ister) ve silme zamanı şimdiye kurulur: plan, misafir verisi ve defter
    * `trip-purge`'ün sonraki çalışmasında silinir. Kuyruktaki plan e-postası ve push'u teslim kapısı keser (D3-02).
-   * Kayıtlı üyelere plana bağlı olmayan bir bildirim gider (`trip.deleted`); silen organizatöre gitmez.
-   * Veritabanı ayrıca organizatör aktörü ve geri alınamazlığı denetler (0052 `trip_delete_guard`).
+   * Kayıtlı üyelere plana bağlı olmayan bir bildirim gider (`trip.deleted`); silen organizatöre gitmez. Alıcılar silme
+   * anında plandan bağımsız bir kayda yazılır; temizlik dağıtımdan önce çalışsa da kaybolmaz (0055, D4-05).
+   * Veritabanı ayrıca organizatör aktörü ve geri alınamazlığı denetler, temizlik zamanını kendisi kurar ve api'nin bu
+   * zamanı silme dışında değiştirmesini reddeder (0052, 0055 `trip_delete_guard`; D4-01). Silinen planın grup Radar
+   * araması ve diğer türevleri aynı commit'te kapanır (0055 aktör yardımcıları; D4-02).
    */
   async remove(principal: Principal, tripId: string, version: number): Promise<void> {
     await inTrip(this.db, principal, tripId, true, async (trx, { trip, me }) => {

@@ -210,7 +210,9 @@ export class TripAiActions {
 
   /**
    * AI özelliğinin kaydı: istek sahibinin aktör bağlamında yazılır (plan dışı 404). Aynı plan, özellik ve oy durumu
-   * için etkin satır varsa yenisi yazılmaz, o satır döner. Plan için AI kapalıysa yazılmaz (null).
+   * için etkin satır varsa yenisi yazılmaz, o satır döner. Plan için AI kapalıysa ya da bu oy durumunun çıktısı geri
+   * alındıysa yazılmaz (null). Geri alma bu yazmayla yarışsa da sonuç aynıdır: taslak, yayımlanmış ve geri alınmış
+   * satırlar tek benzersiz indekste (0055 `ai_action_state_uq`); yazma geri alma commit'ini bekler ve çakışır (D4-03).
    */
   async record(principal: Principal, tripId: string, rec: AiActionRecord): Promise<{ id: string; text: string } | null> {
     return inTrip(this.db, principal, tripId, false, async (trx, { trip, me }) => {
@@ -220,7 +222,7 @@ export class TripAiActions {
           (trip_id, feature, requested_by_member_id, model_id, prompt_version, input_summary, output_text, facts_digest, cost_micros)
         VALUES (${tripId}, ${rec.feature}, ${me.memberId}, ${rec.model}, ${rec.promptVersion}, ${rec.inputSummary},
                 ${rec.text}, ${rec.factsDigest}, ${Math.max(0, Math.round(rec.costMicros))})
-        ON CONFLICT (trip_id, feature, facts_digest) WHERE status IN ('draft', 'published') DO NOTHING
+        ON CONFLICT (trip_id, feature, facts_digest) WHERE status IN ('draft', 'published', 'withdrawn') DO NOTHING
         RETURNING id`.execute(trx);
       const id = inserted.rows[0]?.id;
       if (id !== undefined) return { id, text: rec.text };

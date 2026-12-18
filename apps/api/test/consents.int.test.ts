@@ -10,6 +10,7 @@ import { Redis } from 'ioredis';
 import { IysSyncHandler } from '../src/modules/identity/iys-sync.handler.js';
 import { DisabledIysTransport, type IysConsent, type IysTransport } from '../src/modules/identity/iys-transport.js';
 import { Sessions } from '../src/modules/identity/sessions.js';
+import { RESPONSE_FLOOR_MS } from '../src/modules/identity/waitlist.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
 import { createDatabase, type Db } from '../src/platform/database.js';
@@ -246,14 +247,19 @@ test('profil adı (updateMe; ACC-05, API-02, INP-01, WEB-01): yalnız kullanıc�
   assert.deepEqual(audit.map((a) => a.after), [{ changed: ['displayName'] }]);
 });
 
-test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01): yanıt her durumda aynı 202; adres normalize; ikinci kayıt bir şey değiştirmez; pazarlama izni ayrı ve İYS’ye gider; aydınlatma sürümü ve adres doğrulanır; saatte 5 istek', async () => {
+test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01; Codex 4 D4-04): yanıt her durumda aynı 202 ve en az aynı süre; adres normalize; ikinci kayıt bir şey değiştirmez; pazarlama isteği saklanır ama adres doğrulanmadan İYS’ye gitmez; aydınlatma sürümü ve adres doğrulanır; saatte 5 istek', async () => {
   const drain = new FakeIys();
   await new IysSyncHandler(worker.db, drain, registry).run();
   const waitAddress = (label: string) => `bekleme.${label}.${run}@example.test`;
   const join = (body: unknown, c: Client | null = null) => call<ProblemBody>('POST', '/v1/waitlist', c, body);
+  const timed = async (body: unknown, c: Client | null = null) => {
+    const started = performance.now();
+    const r = await join(body, c);
+    return { ...r, ms: performance.now() - started };
+  };
   const entry = (address: string) =>
-    asOwner<{ id: string; city: string | null; source: string; status: string }>(
-      'SELECT id, city, source, status FROM identity.waitlist_entry WHERE email_normalized = $1',
+    asOwner<{ id: string; city: string | null; source: string; status: string; requested: boolean }>(
+      'SELECT id, city, source, status, marketing_requested_at IS NOT NULL AS requested FROM identity.waitlist_entry WHERE email_normalized = $1',
       [address],
     );
   const consentsOf = (id: string) =>
@@ -263,30 +269,34 @@ test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01): yanıt 
     );
 
   // 1. Yeni adres (büyük harfle): 202, gövdesiz; satır normalize adresle; yalnız aydınlatma kaydı.
-  const first = await join({ email: waitAddress('Zeynep').toUpperCase(), city: ' İstanbul ', privacyNoticeVersion: notice });
+  const first = await timed({ email: waitAddress('Zeynep').toUpperCase(), city: ' İstanbul ', privacyNoticeVersion: notice });
   assert.equal(first.status, 202, JSON.stringify(first.body));
   assert.deepEqual(first.body, {});
   const [z] = await entry(waitAddress('zeynep'));
   assert.ok(z);
-  assert.deepEqual({ city: z.city, source: z.source, status: z.status }, { city: 'İstanbul', source: 'web', status: 'waiting' });
+  assert.deepEqual(
+    { city: z.city, source: z.source, status: z.status, requested: z.requested },
+    { city: 'İstanbul', source: 'web', status: 'waiting', requested: false },
+  );
   assert.deepEqual(await consentsOf(z.id), [{ purpose: 'privacy_notice', action: 'acknowledged', iys_status: null, document_version: notice }]);
 
-  // 2. Aynı adres yeniden (bu kez pazarlama izniyle): aynı yanıt; satır ve izin değişmez (listede olup olmadığı sızmaz).
-  const again = await join({ email: waitAddress('zeynep'), marketingEmailConsent: true, privacyNoticeVersion: notice });
+  // 2. Aynı adres yeniden (bu kez pazarlama izniyle): aynı yanıt; satır, istek ve izin değişmez (listede olup olmadığı
+  // sızmaz). Süre: yeni ve listedeki adres en az aynı taban sürede yanıtlanır (D4-04).
+  const again = await timed({ email: waitAddress('zeynep'), marketingEmailConsent: true, privacyNoticeVersion: notice });
   assert.equal(again.status, 202);
   assert.deepEqual(again.body, first.body);
   assert.equal((await consentsOf(z.id)).length, 1);
+  assert.equal((await entry(waitAddress('zeynep')))[0]?.requested, false);
+  for (const r of [first, again]) assert.ok(r.ms >= RESPONSE_FLOOR_MS, `yanıt ${Math.round(r.ms)} ms; taban ${RESPONSE_FLOOR_MS} ms`);
 
-  // 3. Oturumlu kullanıcı da katılabilir; pazarlama izni İYS kuyruğunda bekler.
+  // 3. Oturumlu kullanıcı da katılabilir; pazarlama isteği saklanır, rıza kaydı yazılmaz (adres sahipliği doğrulanmadı).
   const kerem = await newUser('bekleme-kerem');
   const third = await join({ email: waitAddress('mert'), marketingEmailConsent: true, privacyNoticeVersion: notice }, kerem.client);
   assert.equal(third.status, 202, JSON.stringify(third.body));
   const [m] = await entry(waitAddress('mert'));
   assert.ok(m);
-  assert.deepEqual(
-    (await consentsOf(m.id)).map((c) => [c.purpose, c.action, c.iys_status]),
-    [['privacy_notice', 'acknowledged', null], ['marketing_email', 'granted', 'pending']],
-  );
+  assert.equal(m.requested, true);
+  assert.deepEqual((await consentsOf(m.id)).map((c) => [c.purpose, c.action, c.iys_status]), [['privacy_notice', 'acknowledged', null]]);
 
   // 4. Eski aydınlatma sürümü ya da geçersiz adres: 422, satır yok.
   const stale = await join({ email: waitAddress('eski'), privacyNoticeVersion: 'eski-surum' });
@@ -294,12 +304,11 @@ test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01): yanıt 
   assert.equal(stale.body.errors?.[0]?.pointer, '/privacyNoticeVersion');
   assert.deepEqual(await entry(waitAddress('eski')), []);
 
-  // İYS: bekleme listesi izni hesap izinleriyle aynı yoldan gider.
+  // İYS (D4-04): doğrulanmamış bekleme listesi adresi gönderilmez; başkasının adresi İYS'ye rıza olarak gidemez.
   const iys = new FakeIys();
   const job = new IysSyncHandler(worker.db, iys, registry);
-  assert.deepEqual(await job.run(), { synced: 1, failed: 0 });
-  assert.deepEqual((iys.batches[0] ?? []).map((c) => [c.email, c.granted, c.channel]), [[waitAddress('mert'), true, 'web']]);
-  assert.deepEqual((await consentsOf(m.id)).map((c) => c.iys_status), [null, 'synced']);
+  assert.deepEqual(await job.run(), { synced: 0, failed: 0 });
+  assert.ok(!iys.batches.flat().some((c) => c.email.startsWith('bekleme.')), 'bekleme listesi adresi İYS partisinde değil');
 
   // Saatte 5 istek (RES-01): sınır aşılınca 429 ve satır yazılmaz.
   let limited: Res<ProblemBody> | undefined;

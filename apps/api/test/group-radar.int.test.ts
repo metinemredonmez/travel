@@ -443,3 +443,45 @@ after(async () => {
     [`group-radar.%.${run}@example.test`],
   );
 });
+
+test('silinen plan (Codex 4 D4-02; AZ-01, AZ-02, AZ-04): grup araması, planı, paylaşım oluşturma ve anlatım kapısı silme anında kapanır; temizlik beklenmez', async () => {
+  const { trip, org, deniz } = await party('deleted');
+  await setConstraints(org, trip.id, { origin: { districtId: S.districtKadikoy }, maxDriveMinutes: 120, requiredTags: [] });
+  await setConstraints(deniz, trip.id, { origin: { districtId: S.districtBesiktas }, maxDriveMinutes: 150 });
+  const r = await radar(org, trip.id, overnight);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const s = r.body;
+  const first = s.plans[0] as Plan;
+  const planPath = `/v1/radar/searches/${s.id}/plans/${first.id}`;
+  const share = (c: Client) => call<ProblemBody>('POST', `${planPath}/shares`, c, undefined, { 'idempotency-key': key() });
+  const visible = (c: Client) =>
+    app.get(RadarNarrationSource).visible({ kind: 'user', userId: c.userId, sessionId: 'x' } as unknown as Principal, s.id, first.id);
+  const shares = async () =>
+    (await asOwner<{ n: number }>('SELECT count(*)::int AS n FROM radar.plan_share WHERE plan_id = $1', [first.id]))[0]?.n;
+
+  // Silmeden önce: üye okur, paylaşır, anlatım kapısı açık.
+  assert.equal((await readSearch(deniz, s.id)).status, 200);
+  assert.equal((await call('GET', planPath, deniz)).status, 200);
+  const shared = await share(deniz);
+  assert.equal(shared.status, 201, JSON.stringify(shared.body));
+  assert.equal(await shares(), 1);
+  assert.equal(await visible(deniz), true);
+
+  const v = (await call<Trip>('GET', `/v1/trips/${trip.id}`, org)).body.version;
+  assert.equal((await call('DELETE', `/v1/trips/${trip.id}?version=${v}`, org)).status, 204);
+
+  // Silme commit'inden hemen sonra (temizlik çalışmadan): okuma, plan, paylaşım ve anlatım herkes için kapalı.
+  for (const c of [org, deniz]) {
+    assert.equal((await readSearch(c, s.id)).status, 404);
+    assert.equal((await call('GET', planPath, c)).status, 404);
+    assert.equal((await share(c)).status, 404);
+    assert.equal(await visible(c), false);
+  }
+  assert.equal(await shares(), 1, 'yeni paylaşım kopyası yazılmadı');
+  const [kept] = await asOwner<{ searches: number; trips: number }>(
+    `SELECT (SELECT count(*)::int FROM radar.radar_search WHERE id = $1) AS searches,
+            (SELECT count(*)::int FROM trips.trip WHERE id = $2 AND deleted_at IS NOT NULL) AS trips`,
+    [s.id, trip.id],
+  );
+  assert.deepEqual(kept, { searches: 1, trips: 1 }, 'kapanma satır politikasından; kayıtlar temizliğe kadar yerinde');
+});

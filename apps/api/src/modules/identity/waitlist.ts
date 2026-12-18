@@ -3,7 +3,11 @@
 // hesaba ait olduğu sızmaz (AZ-04, PRS-01). api tabloyu okuyamaz; tek giriş `identity.join_waitlist` (0052).
 // - E-posta hesapla aynı kuralla normalize edilir (NFKC + küçük harf; PRS-01). Şehir düz metindir (WEB-01).
 // - Aydınlatma metninin güncel sürümü gösterilmiş olmalıdır; değilse 422 (ACC-06, rıza kaydı sürümle).
-// - Pazarlama izni ayrı ve varsayılan kapalıdır; verilirse İYS kuyruğuna girer (konu `waitlist`).
+// - Pazarlama isteği ayrı ve varsayılan kapalıdır. İstek rıza kaydı değildir: adresin sahibi doğrulanmadan İYS'ye gitmez
+//   (denetim D4-04, DAT-01). Kayıtta `marketing_requested_at` olarak durur; rıza kaydını doğrulama adımı yazar.
+// - Yeni ve listedeki adres aynı biçimde ve en az aynı sürede yanıtlanır (`RESPONSE_FLOOR_MS`): ek yazmaların süresi
+//   yanıttan okunmaz (D4-04, AZ-04).
+import { setTimeout as delay } from 'node:timers/promises';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
@@ -16,6 +20,8 @@ import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { normalizeEmail } from './email.js';
 
 const CITY: TextRule = { pointer: '/city', label: 'Şehir', min: 1, max: 60, multiline: false };
+/** Başarılı yanıtın en kısa süresi; veritabanı işi bu sürenin altında kalır. */
+export const RESPONSE_FLOOR_MS = 250;
 
 @Injectable()
 export class Waitlist {
@@ -25,6 +31,7 @@ export class Waitlist {
   ) {}
 
   async join(p: Principal, input: Schemas['WaitlistInput']): Promise<void> {
+    const started = performance.now();
     const errors: FieldError[] = [];
     const email = normalizeEmail(input.email);
     if (email === undefined) errors.push({ pointer: '/email', code: 'format', detail: 'Geçerli bir e-posta adresi yazın.' });
@@ -41,5 +48,7 @@ export class Waitlist {
     const source = p.kind === 'user' && p.bearer === true ? 'mobile' : 'web';
     await sql`SELECT identity.join_waitlist(${email}, ${city.value}, ${source}, ${input.marketingEmailConsent === true},
       ${this.config.privacyNoticeVersion})`.execute(this.db);
+    const wait = RESPONSE_FLOOR_MS - (performance.now() - started);
+    if (wait > 0) await delay(wait);
   }
 }

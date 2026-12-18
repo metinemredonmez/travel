@@ -1,10 +1,12 @@
 // Yerel Swagger UI sunucusu. Yalnız 127.0.0.1'e bağlanır; staging/prod profilinde başlamaz.
 // Uygulama (api) sürecinde belge rotası yoktur; bu araç ayrı bir süreçtir (43-api §2, NFR-05, NFR-07).
+// Vekil hedefi yalnız loopback HTTP kökü; istek, yanıt ve süre bütçeli (proxy.ts; denetim D4-07).
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { forward, loopbackTarget, ProxyError } from './proxy.ts';
 
 const profile = process.env.APP_PROFILE ?? 'local';
 if (profile !== 'local') {
@@ -14,8 +16,15 @@ if (profile !== 'local') {
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.API_DOCS_PORT ?? 8088);
-const API = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080';
-const API_ADMIN = process.env.API_ADMIN_INTERNAL_URL ?? 'http://127.0.0.1:8081';
+let API: string;
+let API_ADMIN: string;
+try {
+  API = loopbackTarget(process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080', 'API_INTERNAL_URL');
+  API_ADMIN = loopbackTarget(process.env.API_ADMIN_INTERNAL_URL ?? 'http://127.0.0.1:8081', 'API_ADMIN_INTERNAL_URL');
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(here, '..', 'public');
@@ -50,22 +59,13 @@ function sendFile(res: ServerResponse, root: string, name: string): void {
   createReadStream(file).pipe(res);
 }
 
-async function proxy(req: IncomingMessage, res: ServerResponse, target: string): Promise<void> {
-  const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
-  const headers = new Headers();
-  for (const [k, v] of Object.entries(req.headers)) {
-    if (typeof v === 'string' && !['host', 'connection', 'content-length'].includes(k)) headers.set(k, v);
+function failed(res: ServerResponse, err: unknown, name: string): void {
+  if (res.headersSent) {
+    res.destroy();
+    return;
   }
-  const init: RequestInit = { method: req.method ?? 'GET', headers, redirect: 'manual' };
-  if (chunks.length > 0) init.body = Buffer.concat(chunks);
-  const upstream = await fetch(`${target}${req.url ?? '/'}`, init);
-  const out: Record<string, string> = {};
-  upstream.headers.forEach((v, k) => {
-    if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(k)) out[k] = v;
-  });
-  res.writeHead(upstream.status, out);
-  res.end(Buffer.from(await upstream.arrayBuffer()));
+  const status = err instanceof ProxyError ? err.status : 502;
+  res.writeHead(status).end(err instanceof ProxyError ? err.message : `${name} erişilemiyor`);
 }
 
 const server = createServer((req, res) => {
@@ -77,11 +77,11 @@ const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}`);
   const path = url.pathname;
   if (path.startsWith('/v1/') || path.startsWith('/r/') || path.startsWith('/og/')) {
-    proxy(req, res, API).catch(() => res.writeHead(502).end('api erişilemiyor'));
+    forward(req, res, API).catch((err: unknown) => failed(res, err, 'api'));
     return;
   }
   if (path.startsWith('/admin/v1/')) {
-    proxy(req, res, API_ADMIN).catch(() => res.writeHead(502).end('api-admin erişilemiyor'));
+    forward(req, res, API_ADMIN).catch((err: unknown) => failed(res, err, 'api-admin'));
     return;
   }
   if (req.method !== 'GET') {

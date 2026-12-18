@@ -101,8 +101,8 @@ interface Image {
   body: Buffer;
 }
 
-async function image(path: string): Promise<Image> {
-  const res = await fetch(`${base}${path}`);
+async function image(path: string, headers: Record<string, string> = {}): Promise<Image> {
+  const res = await fetch(`${base}${path}`, { headers });
   return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
 }
 
@@ -115,7 +115,8 @@ const pathOf = (url: string): string => {
 function rendered(r: Image): Buffer {
   assert.equal(r.status, 200, r.body.toString('utf8').slice(0, 200));
   assert.equal(r.headers.get('content-type'), 'image/png');
-  assert.equal(r.headers.get('cache-control'), 'public, max-age=300');
+  assert.equal(r.headers.get('cache-control'), 'public, no-cache');
+  assert.match(r.headers.get('etag') ?? '', /^"[A-Za-z0-9_-]{32}"$/);
   assert.deepEqual(pngSize(r.body), { width: 1200, height: 630 });
   assert.notDeepEqual(r.body, app.get(OgRenderer, { strict: false }).defaultCard(), 'gerçek çizim');
   return r.body;
@@ -193,10 +194,23 @@ test('davet görseli (AC1, AC2): imzalı adres PNG; yanlış imza, başka davet,
   const newPath = await previewImage(inv.token);
   assert.notDeepEqual(rendered(await image(newPath)), first);
 
-  // İptal edilen davet: aynı 404 (diğer davet etkilenmez).
+  // D4-06 (AZ-03): paylaşılan önbellek kopyayı her kullanımda doğrulatır. Koşullu istek eşleşirse 304 ve gövdesiz;
+  // eşleşmeyen ya da zayıf biçimli ETag kendi kuralıyla.
+  const current = await image(newPath);
+  const etag = current.headers.get('etag') ?? '';
+  const revalidated = await image(newPath, { 'if-none-match': etag });
+  assert.deepEqual(
+    [revalidated.status, revalidated.body.length, revalidated.headers.get('etag'), revalidated.headers.get('cache-control')],
+    [304, 0, etag, 'public, no-cache'],
+  );
+  assert.equal((await image(newPath, { 'if-none-match': `W/${etag}, "baska"` })).status, 304);
+  rendered(await image(newPath, { 'if-none-match': '"baska"' }));
+
+  // İptal edilen davet: aynı 404, önbellek kopyasıyla gelen koşullu istek de (diğer davet etkilenmez).
   const revoked = await call<ProblemBody>('DELETE', `/v1/trips/${trip.id}/invites/${inv.id}`, org);
   assert.equal(revoked.status, 204, JSON.stringify(revoked.body));
   missing(await image(newPath), 'iptal edilmiş davet');
+  missing(await image(newPath, { 'if-none-match': etag }), 'iptal edilmiş davet, koşullu istek');
   rendered(await image(await previewImage(other.token)));
 });
 
@@ -257,6 +271,19 @@ test('karar sayfası görseli (AC1): yalnız üyeye dönen imzalı adres; imzas�
   const cancel = await call<Trip>('POST', `/v1/trips/${trip.id}/status`, org, { to: 'cancelled', version: (await getTrip(org, trip.id)).version });
   assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
   missing(await image(decidedPath), 'iptal edilmiş plan');
+
+  // D4-06 (AZ-03): silinen plan. Önbellek kopyası her kullanımda doğrulatıldığından silme anından sonra kart verilmez;
+  // önbellekteki ETag'le gelen koşullu istek de 404.
+  const live = await newTrip(org, 'Silinecek plan');
+  const livePath = pathOf((await getTrip(org, live.id)).ogImageUrl);
+  const cached = await image(livePath);
+  rendered(cached);
+  const tag = cached.headers.get('etag') ?? '';
+  assert.equal((await image(livePath, { 'if-none-match': tag })).status, 304);
+  const deleted = await call('DELETE', `/v1/trips/${live.id}?version=${(await getTrip(org, live.id)).version}`, org);
+  assert.equal(deleted.status, 204, JSON.stringify(deleted.body));
+  missing(await image(livePath), 'silinen plan');
+  missing(await image(livePath, { 'if-none-match': tag }), 'silinen plan, koşullu istek');
 });
 
 test('kart içeriği (BE-A G-03; O-08): davet yanıtında kart adresi; boş alan yer tutucuyla; davette sayı yok, plan kartında oylama ve katılım', async () => {
@@ -337,7 +364,7 @@ test('çizim başarısızsa varsayılan kart (40 hata kipi; RES-01): 200 ve kıs
   try {
     const r = await image(path);
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
+    assert.equal(r.headers.get('cache-control'), 'public, no-cache');
     assert.deepEqual(r.body, renderer.defaultCard());
   } finally {
     renderer.render = original;

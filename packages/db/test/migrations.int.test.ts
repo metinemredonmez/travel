@@ -6460,7 +6460,7 @@ test('D3-02 (BUS-05, AZ-01): 0049 öncesi kapsamsız plan iletisi 0051 ile sonla
   await query(migratorUrl, `DELETE FROM notifications.email_outbox WHERE id IN ('${[...Object.values(ids), scoped].join("','")}')`);
 });
 
-test('BE-A G-01 (0052; BUS-01, AZ-01, AZ-04, ACC-03): planı api yalnız organizatörken siler, geri getiremez; bekleme listesine api yalnız fonksiyonla yazar, tabloyu okuyamaz; İYS bekleme listesini de alır; geri alınabilir', async () => {
+test('BE-A G-01 (0052, 0055; BUS-01, AZ-01, AZ-04, ACC-03): planı api yalnız organizatörken siler, geri getiremez; bekleme listesine api yalnız fonksiyonla yazar, tabloyu okuyamaz; pazarlama isteği doğrulanmadan İYS\'ye gitmez; geri alınabilir', async () => {
   const org = await newUser('g01-org');
   const member = await newUser('g01-uye');
   const { trip, member: orgMember } = await ownerTrip(org, 'planning');
@@ -6471,18 +6471,23 @@ test('BE-A G-01 (0052; BUS-01, AZ-01, AZ-04, ACC-03): planı api yalnız organiz
   const remove = (userId: string, sqlText = `UPDATE trips.trip SET deleted_at = now(), purge_after = now() WHERE id = '${trip}'`) =>
     asApiUser(userId, (c) => c.query(sqlText));
 
-  // Üye silemez; organizatör de silme zamanını boş bırakamaz.
+  // Üye silemez. Organizatörün silmesinde temizlik zamanını veritabanı kurar (0055; ayrıntı D4 testinde).
   await assert.rejects(remove(member), /only the organizer deletes a trip/);
-  await assert.rejects(remove(org, `UPDATE trips.trip SET deleted_at = now() WHERE id = '${trip}'`), /only the organizer deletes a trip/);
-  await remove(org);
+  await remove(org, `UPDATE trips.trip SET deleted_at = now() WHERE id = '${trip}'`);
   const [gone] = await query<{ deleted: boolean; purge: boolean }>(
     migratorUrl,
     `SELECT deleted_at IS NOT NULL AS deleted, purge_after IS NOT NULL AS purge FROM trips.trip WHERE id = '${trip}'`,
   );
   assert.deepEqual(gone, { deleted: true, purge: true });
-  // Geri getirme ve silme zamanını boşaltma tetikleyicide reddedilir (sahip bakım yolu dışarıda).
-  await assert.rejects(remove(org, `UPDATE trips.trip SET deleted_at = NULL WHERE id = '${trip}'`), /deleted trip cannot be restored/);
-  await assert.rejects(remove(org, `UPDATE trips.trip SET purge_after = NULL WHERE id = '${trip}'`), /deleted trip cannot be restored/);
+  // Geri getirme ve silme zamanını boşaltma: silinen plan api'ye görünmez (0055 yardımcıları), güncelleme satır bulmaz;
+  // tetikleyici ikinci bariyer olarak durur (sahip bakım yolu dışarıda).
+  assert.equal((await remove(org, `UPDATE trips.trip SET deleted_at = NULL WHERE id = '${trip}'`)).rowCount, 0);
+  assert.equal((await remove(org, `UPDATE trips.trip SET purge_after = NULL WHERE id = '${trip}'`)).rowCount, 0);
+  const [still] = await query<{ deleted: boolean; purge: boolean }>(
+    migratorUrl,
+    `SELECT deleted_at IS NOT NULL AS deleted, purge_after IS NOT NULL AS purge FROM trips.trip WHERE id = '${trip}'`,
+  );
+  assert.deepEqual(still, { deleted: true, purge: true });
 
   // Silinen planın kayıtlı üyeleri (worker): misafir yok; silinmemiş planda boş.
   const audience = (id: string) =>
@@ -6515,9 +6520,15 @@ test('BE-A G-01 (0052; BUS-01, AZ-01, AZ-04, ACC-03): planı api yalnız organiz
     migratorUrl,
     `SELECT purpose, iys_status FROM identity.consent_record WHERE subject_type = 'waitlist' AND subject_id = '${entries[0]?.id}' ORDER BY created_at, id`,
   );
-  assert.deepEqual(consents, [{ purpose: 'privacy_notice', iys_status: null }, { purpose: 'marketing_email', iys_status: 'pending' }]);
+  // 0055 (D4-04): pazarlama isteği rıza kaydı değildir; kayıtta istek zamanı durur, İYS kuyruğuna girmez.
+  assert.deepEqual(consents, [{ purpose: 'privacy_notice', iys_status: null }]);
+  const [requested] = await query<{ requested: boolean }>(
+    migratorUrl,
+    `SELECT marketing_requested_at IS NOT NULL AS requested FROM identity.waitlist_entry WHERE email_normalized = '${address}'`,
+  );
+  assert.equal(requested?.requested, true);
   const due = await query<{ email: string; channel: string }>(workerUrl, 'SELECT email, channel FROM identity.due_iys_consents(500)');
-  assert.ok(due.some((d) => d.email === address && d.channel === 'mobile'), 'bekleme listesi izni İYS kuyruğunda');
+  assert.ok(!due.some((d) => d.email === address), 'doğrulanmamış bekleme listesi isteği İYS kuyruğunda değil');
 
   // Geri alma: bildirim türü, tablo ve fonksiyonlar gider; yeniden uygulanır.
   const later = (await migrator.status()).filter((s) => s.applied && Number(s.version) >= 52).length;
@@ -6561,7 +6572,7 @@ test('BE-A G-02 (0053; AZ-01, AZ-04, BUS-02, LOG-01): AI işlem kaydını plan k
   const count = (userId: string) =>
     asApiUser(userId, async (c) => Number((await c.query<{ n: string }>(`SELECT count(*) AS n FROM trips.ai_action WHERE trip_id = '${trip}'`)).rows[0]?.n));
   assert.deepEqual([await count(member), await count(org), await count(outsider)], [1, 1, 0]);
-  await assert.rejects(asApiUser(member, (c) => c.query(draft(memberId, digest(1)))), /ai_action_active_uq/);
+  await assert.rejects(asApiUser(member, (c) => c.query(draft(memberId, digest(1)))), /ai_action_state_uq/);
 
   // Onay: üye satırı göremez (0 satır); organizatör başkası adına onaylayamaz; kendi adına onaylar, zaman veritabanından.
   const approve = (approver: string, action: string, step = 1) =>
@@ -6582,7 +6593,7 @@ test('BE-A G-02 (0053; AZ-01, AZ-04, BUS-02, LOG-01): AI işlem kaydını plan k
   await assert.rejects(query(migratorUrl, `UPDATE trips.ai_action SET status = 'draft', approved_by_member_id = NULL, approved_at = NULL, version = version + 1 WHERE id = '${a1}'`), /ai action status moves forward only/);
   await assert.rejects(
     query(migratorUrl, `UPDATE trips.ai_action SET status = 'superseded', approved_by_member_id = '${memberId}', version = version + 1 WHERE id = '${a1}'`),
-    /ai action approval is final/,
+    /ai action approval is written only on publish/,
   );
   await assert.rejects(query(migratorUrl, draft(orgMember, digest(5), ', approved_by_member_id, approved_at', `, '${orgMember}', now()`)), /ai_action_approved_ck/);
 
@@ -6594,14 +6605,15 @@ test('BE-A G-02 (0053; AZ-01, AZ-04, BUS-02, LOG-01): AI işlem kaydını plan k
     await c.query(approve(orgMember, a2));
   });
 
-  // Geri alma: yalnız organizatörler, kendi adına; geri alınan yeniden yayımlanamaz; aynı durum için yeni taslak yazılabilir.
+  // Geri alma: yalnız organizatörler, kendi adına; geri alınan yeniden yayımlanamaz; aynı durum için yeni taslak da
+  // yazılamaz (0055, D4-03: geri alma kesin).
   const withdraw = (by: string, action: string) =>
     `UPDATE trips.ai_action SET status = 'withdrawn', withdrawn_by_member_id = '${by}', withdrawn_at = now(), version = version + 1 WHERE id = '${action}'`;
   assert.equal((await asApiUser(member, (c) => c.query(withdraw(memberId, a2)))).rowCount, 0);
   await assert.rejects(asApiUser(org, (c) => c.query(withdraw(memberId, a2))), /withdrawer is the actor/);
   assert.equal((await asApiUser(org, (c) => c.query(withdraw(orgMember, a2)))).rowCount, 1);
   await assert.rejects(asApiUser(org, (c) => c.query(approve(orgMember, a2))), /ai action status moves forward only/);
-  await asApiUser(member, (c) => c.query(draft(memberId, digest(6))));
+  await assert.rejects(asApiUser(member, (c) => c.query(draft(memberId, digest(6)))), /ai_action_state_uq/);
   await assert.rejects(query(migratorUrl, `UPDATE trips.ai_action SET withdrawn_at = NULL, version = version + 1 WHERE id = '${a2}'`), /ai action status moves forward only/);
 
   // Plan silinince kayıt da gider.
@@ -6701,4 +6713,207 @@ test('BE-A G-03 (0054; GRP-12 AC1, GRP-02 AC5, AZ-02): kart oylama durumunu taş
   await migrator.up();
   assert.equal((await status())?.going_count, 3); // status() api rolüyle okur: yetki geri geldi.
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${trip}'`);
+});
+
+test('Codex 4 (0055; D4-01, D4-02, D4-03, D4-04, D4-05, D4-08): temizlik zamanı yalnız organizatörün silmesiyle; silinen plan aktör yardımcılarından düşer; temizlik yalnız silinmiş ya da organizatörsüz planı alır; alıcılar silme anında saklanır; geri alınan oy durumuna eşzamanlı yazma da düşer; onay yalnız yayımlamada; bekleme listesi izni İYS\'ye gitmez; geri alınabilir', async () => {
+  const org = await newUser('g04-org');
+  const co = await newUser('g04-ortak');
+  const member = await newUser('g04-uye');
+  const { trip, member: orgMember } = await ownerTrip(org, 'planning');
+  const add = async (user: string, role: string) =>
+    (await query<{ id: string }>(
+      migratorUrl,
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${trip}', '${user}', 'Üye', '${role}', 'going') RETURNING id`,
+    ))[0]?.id ?? '';
+  const coMember = await add(co, 'co_organizer');
+  const memberId = await add(member, 'member');
+  const asUser = (user: string, sqlText: string) => asApiUser(user, (c) => c.query(sqlText));
+  const digest = (n: number) => `d4${n.toString(16).padStart(30, '0')}`;
+  const draftSql = (d: string) =>
+    `INSERT INTO trips.ai_action (trip_id, feature, requested_by_member_id, model_id, prompt_version, input_summary, output_text, facts_digest)
+     VALUES ('${trip}', 'decision_summary', '${memberId}', 'scripted', 'summary-1', '3 kişi', 'Bir seçenek önde.', '${d}')
+     ON CONFLICT (trip_id, feature, facts_digest) WHERE status IN ('draft', 'published', 'withdrawn') DO NOTHING RETURNING id`;
+  const withdrawSql = (action: string) =>
+    `UPDATE trips.ai_action SET status = 'withdrawn', withdrawn_by_member_id = '${orgMember}', withdrawn_at = now(), version = version + 1 WHERE id = '${action}'`;
+  const idOf = (r: pg.QueryResult) => (r.rows[0] as { id: string }).id;
+
+  // D4-03: geri alma devam eden bir yazmayla yarışır. Yazma geri alma commit'ini bekler ve çakışır: yeni satır yok.
+  const a = idOf(await asUser(member, draftSql(digest(1))));
+  const open = async (user: string) => {
+    const c = new pg.Client({ connectionString: apiUrl });
+    await c.connect();
+    await c.query('BEGIN');
+    await c.query("SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', $1, true)", [user]);
+    return c;
+  };
+  const undo = await open(org);
+  const late = await open(member);
+  try {
+    assert.equal((await undo.query(withdrawSql(a))).rowCount, 1);
+    let settled = false;
+    const pending = late.query(draftSql(digest(1))).finally(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(settled, false, 'yazma geri almanın commit\'ini bekler');
+    await undo.query('COMMIT');
+    assert.equal((await pending).rowCount, 0, 'geri alınan oy durumuna yeni satır yazılmaz');
+    await late.query('COMMIT');
+  } finally {
+    await undo.end();
+    await late.end();
+  }
+  const states = await query<{ status: string }>(migratorUrl, `SELECT status FROM trips.ai_action WHERE trip_id = '${trip}' AND facts_digest = '${digest(1)}'`);
+  assert.deepEqual(states.map((r) => r.status), ['withdrawn']);
+
+  // Yerini bırakmış çıktı engel değildir: aynı oy durumuna dönülürse yeni taslak yazılır.
+  const publish = (action: string) =>
+    `UPDATE trips.ai_action SET status = 'published', approved_by_member_id = '${orgMember}', approved_at = now(), version = version + 1 WHERE id = '${action}'`;
+  const p1 = idOf(await asUser(member, draftSql(digest(2))));
+  await asUser(org, publish(p1));
+  const p2 = idOf(await asUser(member, draftSql(digest(3))));
+  await asApiUser(org, async (c) => {
+    await c.query(`UPDATE trips.ai_action SET status = 'superseded', version = version + 1 WHERE id = '${p1}'`);
+    await c.query(publish(p2));
+  });
+  assert.equal((await asUser(member, draftSql(digest(2)))).rowCount, 1);
+
+  // D4-08: onay bilgisi yalnız taslak → yayımlanmış geçişinde yazılır.
+  const d5 = idOf(await asUser(member, draftSql(digest(5))));
+  await assert.rejects(
+    asUser(org, `UPDATE trips.ai_action SET status = 'withdrawn', withdrawn_by_member_id = '${orgMember}', approved_by_member_id = '${coMember}', approved_at = now(), version = version + 1 WHERE id = '${d5}'`),
+    /ai action approval is written only on publish/,
+  );
+  await assert.rejects(
+    asUser(org, `UPDATE trips.ai_action SET status = 'withdrawn', withdrawn_by_member_id = '${orgMember}', approved_by_member_id = '${coMember}', version = version + 1 WHERE id = '${p2}'`),
+    /ai action approval is written only on publish/,
+  );
+  assert.equal((await asUser(org, withdrawSql(d5))).rowCount, 1);
+  assert.equal((await asUser(org, withdrawSql(p2))).rowCount, 1);
+  const approvals = await query<{ id: string; approved: string | null }>(
+    migratorUrl,
+    `SELECT id, approved_by_member_id AS approved FROM trips.ai_action WHERE id IN ('${d5}', '${p2}') ORDER BY id`,
+  );
+  assert.deepEqual(approvals.map((r) => [r.id, r.approved]), [[d5, null], [p2, orgMember]].sort());
+
+  // D4-01: etkin planın temizlik zamanı api'den değişmez (ortak organizatör, üye ve silmeyen organizatör).
+  for (const who of [co, member, org]) {
+    await assert.rejects(
+      asUser(who, `UPDATE trips.trip SET purge_after = now() WHERE id = '${trip}'`),
+      /purge time is set only by deleting the trip/,
+    );
+  }
+  // Temizlik organizatörü olan canlı planı almaz (sahip zamanı kursa bile).
+  await query(migratorUrl, `UPDATE trips.trip SET purge_after = now() - interval '1 second' WHERE id = '${trip}'`);
+  await query(workerUrl, 'SELECT trips.purge_due_trips(100)');
+  assert.deepEqual(await query(migratorUrl, `SELECT count(*)::int AS n FROM trips.trip WHERE id = '${trip}'`), [{ n: 1 }]);
+  await query(migratorUrl, `UPDATE trips.trip SET purge_after = NULL WHERE id = '${trip}'`);
+
+  // D4-02: silmeden önce yardımcılar planı içerir.
+  // `actor_member_in` api'ye kapalıdır (yalnız sahip fonksiyonlarının içinde); sahip bağlantısında aynı bağlamla okunur.
+  const memberIn = async (user: string) => {
+    const c = new pg.Client({ connectionString: migratorUrl });
+    await c.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', $1, true)", [user]);
+      return (await c.query<{ m: string | null }>(`SELECT trips.actor_member_in('${trip}')::text AS m`)).rows[0]?.m ?? null;
+    } finally {
+      await c.query('ROLLBACK');
+      await c.end();
+    }
+  };
+  const helpers = async (user: string, mine: string) => {
+    const seen = await asApiUser(user, async (c) => {
+      const r = await c.query<{ trips: string[]; members: string[]; managed: string[]; seen: number }>(
+        `SELECT trips.actor_trip_ids()::text[] AS trips, trips.actor_member_ids()::text[] AS members,
+                trips.actor_manager_trip_ids()::text[] AS managed,
+                (SELECT count(*)::int FROM trips.trip_member WHERE trip_id = '${trip}') AS seen`,
+      );
+      const row = r.rows[0];
+      return {
+        trip: row?.trips.includes(trip) ?? false,
+        member: row?.members.includes(mine) ?? false,
+        managed: row?.managed.includes(trip) ?? false,
+        seen: row?.seen ?? -1,
+      };
+    });
+    return { ...seen, memberIn: (await memberIn(user)) === mine };
+  };
+  assert.deepEqual(await helpers(co, coMember), { trip: true, member: true, managed: true, seen: 3, memberIn: true });
+  assert.deepEqual(await helpers(member, memberId), { trip: true, member: true, managed: false, seen: 3, memberIn: true });
+
+  // D4-01: organizatörün silmesinde zamanı veritabanı kurar; gönderilen gelecek zamanlar yok sayılır.
+  await asUser(org, `UPDATE trips.trip SET deleted_at = now() + interval '1 day', purge_after = now() + interval '30 days' WHERE id = '${trip}'`);
+  const [stamped] = await query<{ now_deleted: boolean; now_purge: boolean }>(
+    migratorUrl,
+    `SELECT deleted_at <= now() AS now_deleted, purge_after <= now() AS now_purge FROM trips.trip WHERE id = '${trip}'`,
+  );
+  assert.deepEqual(stamped, { now_deleted: true, now_purge: true });
+
+  // D4-02: silme commit'inden hemen sonra (temizlikten önce) plan yardımcılardan ve satır politikalarından düşer.
+  for (const [who, mine] of [[org, orgMember], [co, coMember], [member, memberId]] as const) {
+    assert.deepEqual(await helpers(who, mine), { trip: false, member: false, managed: false, seen: 0, memberIn: false });
+  }
+  assert.equal((await asUser(org, `UPDATE trips.trip SET purge_after = now() + interval '1 day' WHERE id = '${trip}'`)).rowCount, 0);
+
+  // D4-05: kayıtlı etkin üyeler silme anında plandan bağımsız kayda yazılır; api okuyamaz.
+  const recorded = await query<{ member_id: string; trip_title: string }>(
+    migratorUrl,
+    `SELECT member_id, trip_title FROM trips.deleted_trip_recipient WHERE trip_id = '${trip}' ORDER BY member_id`,
+  );
+  assert.deepEqual(recorded.map((r) => r.member_id), [orgMember, coMember, memberId].sort());
+  await assert.rejects(query(apiUrl, 'SELECT count(*) FROM trips.deleted_trip_recipient'), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT count(*) FROM trips.deleted_trip_recipient'), /permission denied/);
+  const [fk] = await query<{ action: string }>(
+    migratorUrl,
+    `SELECT confdeltype::text AS action FROM pg_constraint WHERE conrelid = 'trips.deleted_trip_recipient'::regclass AND contype = 'f'`,
+  );
+  assert.equal(fk?.action, 'c', 'hesap silinince alıcı satırı gider');
+
+  // Temizlik dağıtımdan önce çalışsa da alıcılar kalır; dağıtım tüketir, tekrar boş döner.
+  await query(workerUrl, 'SELECT trips.purge_due_trips(100)');
+  assert.deepEqual(await query(migratorUrl, `SELECT count(*)::int AS n FROM trips.trip WHERE id = '${trip}'`), [{ n: 0 }]);
+  const audience = () =>
+    query<{ member_id: string; user_id: string; trip_title: string }>(workerUrl, `SELECT * FROM trips.notice_deleted_audience('${trip}')`);
+  const first = await audience();
+  assert.deepEqual(first.map((r) => r.member_id), [orgMember, coMember, memberId].sort());
+  assert.ok(first.every((r) => r.trip_title === recorded[0]?.trip_title));
+  assert.deepEqual(await audience(), []);
+
+  // D4-04: bekleme listesi konusundaki eski pazarlama kaydı İYS kuyruğundan düşer.
+  const address = `g04.${Date.now().toString(36)}@example.test`;
+  await query(apiUrl, `SELECT identity.join_waitlist('${address}', NULL, 'web', true, 'test-1')`);
+  const [entry] = await query<{ id: string }>(migratorUrl, `SELECT id FROM identity.waitlist_entry WHERE email_normalized = '${address}'`);
+  await query(
+    migratorUrl,
+    `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+     VALUES ('waitlist', '${entry?.id}', 'marketing_email', 'granted', 'pazarlama', 'test-1', 'web', 'pending')`,
+  );
+  const due = await query<{ email: string }>(workerUrl, 'SELECT email FROM identity.due_iys_consents(500)');
+  assert.ok(!due.some((d) => d.email === address));
+  const [legacy] = await query<{ iys_status: string }>(
+    migratorUrl,
+    `SELECT iys_status FROM identity.consent_record WHERE subject_type = 'waitlist' AND subject_id = '${entry?.id}' AND purpose = 'marketing_email'`,
+  );
+  assert.equal(legacy?.iys_status, 'not_applicable');
+
+  // Geri alma: tablo, tetikleyici ve sütun gider, eski indeks ve tanımlar döner; yeniden uygulanır.
+  const later = (await migrator.status()).filter((st) => st.applied && Number(st.version) >= 55).length;
+  await migrator.down(later);
+  const [left] = await query<{ table: string | null; fn: string | null; col: number; old_ix: string | null; joins: boolean }>(
+    migratorUrl,
+    `SELECT to_regclass('trips.deleted_trip_recipient')::text AS table,
+            to_regprocedure('trips.record_deleted_recipients()')::text AS fn,
+            (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'waitlist_entry' AND column_name = 'marketing_requested_at') AS col,
+            to_regclass('trips.ai_action_active_uq')::text AS old_ix,
+            pg_get_functiondef('trips.actor_trip_ids()'::regprocedure) LIKE '%deleted_at%' AS joins`,
+  );
+  assert.deepEqual(left, { table: null, fn: null, col: 0, old_ix: 'trips.ai_action_active_uq', joins: false });
+  await migrator.up();
+  const [back] = await query<{ joins: boolean; ix: string | null }>(
+    migratorUrl,
+    `SELECT pg_get_functiondef('trips.actor_trip_ids()'::regprocedure) LIKE '%deleted_at%' AS joins, to_regclass('trips.ai_action_state_uq')::text AS ix`,
+  );
+  assert.deepEqual(back, { joins: true, ix: 'trips.ai_action_state_uq' });
 });

@@ -1,9 +1,9 @@
-# P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2 ve 3 ile güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
+# P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3 ve 4 ile güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 2 düzeltmeleri)"
+  build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 4 düzeltmeleri, migration 0055)"
   environment: ci
-  date: 2026-12-17
+  date: 2026-12-18
   policy_version: "1.0"
 
 results:
@@ -95,6 +95,7 @@ results:
       - "apps/api/test/transfers.int.test.ts"
       - "apps/api/test/transfers.int.test.ts › BUS-02 eşzamanlı onay: beş \"Aldım\" (ayrı anahtarlar) tek onay, tek olay, borç bir kez düşer"
       - "apps/api/test/transfers.int.test.ts › BUS-02 çelişen işlemler aynı anda (\"Aldım\" / \"Almadım\" / geri alma): biri kazanır, son durum ve olay kazananınki"
+      - "packages/db/test/migrations.int.test.ts › Codex 4 (0055; D4-03): eşzamanlı geri alma ve geç AI yazması"
     note: "Codex 2 açığı kapandı: eşzamanlı onay ve çelişen işlemler ayrı idempotency anahtarlarıyla aynı anda; tek kazanan (diğerleri 409), tek olay, sürüm bir kez artar, net bakiye onaylananların toplamı. Mutasyon: transfer satır kilidi (FOR UPDATE) kaldırılınca iki test düşüyor."
   BUS-04:
     status: blocked
@@ -114,6 +115,7 @@ results:
       - "packages/db/test/migrations.int.test.ts › D3-02: 0049 öncesi kapsamsız plan iletisi 0051 ile sonlanır; yenisi yazılamaz; silinen plan etkin sayılmaz"
       - "apps/api/test/unit/notice-scope.unit.test.ts › teslim anı süzgeci; bilinmeyen şablon gönderilmez"
       - "CI kanıt eseri: evidence-SHA (eşleme tools/ci-gates/evidence-map.json)"
+      - "apps/api/test/notifications.int.test.ts › plan silme, temizlik dağıtımdan önce (Codex 4 D4-05)"
     note: "D2-02 ve D3-02 düzeltildi (teslim anı yetkisi: e-posta, push, günlük özet; eski kapsamsız satırlar ve silinen plan). Mutasyon: e-posta kapsamı, push üyelik koşulu, worker'ın kapsamsız satır reddi ya da silinen plan koşulu kaldırılınca test düşüyor. CI kanıt pilotu."
   WEB-01:
     status: blocked
@@ -261,6 +263,8 @@ results:
       - "apps/api/test/notifications.int.test.ts › D3-02: silinen plan ve kapsamsız plan iletisi"
       - "packages/db/test/migrations.int.test.ts › D3-02: 0051 yükseltmesi; silinen plan etkin sayılmaz"
       - "apps/api/test/unit/narration.unit.test.ts › D2-04 teslim kapısı"
+      - "packages/db/test/migrations.int.test.ts › Codex 4 (0055; D4-01): temizlik zamanı yalnız organizatörün silmesiyle"
+      - "apps/api/test/group-radar.int.test.ts › silinen plan (Codex 4 D4-02)"
     note: "Codex 2 açığı kapandı: matris rastgele kimliğe düşmez (katı doldurma, kimliğin plana ait olduğu veritabanından doğrulanır). Takvim taslak planda üyeye 409 durum kapısı, dışarıdakine 404. Mutasyon: transfer araması plan dışına kaydırılınca (hep 404) eski BOLA ve IDOR testleri geçti, yeni olumlu kontrol 4 uçta düştü; yanıta şemada olmayan alan eklenince düştü."
   AZ-02:
     status: pass
@@ -270,6 +274,7 @@ results:
       - "packages/db/test/backup.int.test.ts › yetki özeti"
       - "apps/api/test/actor-context.int.test.ts › AZ-02 tek bağlantı: A → bağlamsız → B → misafir → bağlamsız; her aktör yalnız kendi kapsamını görür"
       - "apps/api/test/actor-context.int.test.ts › AZ-02 geri alma: uygulama ve SQL hatasında bağlam düşer"
+      - "packages/db/test/migrations.int.test.ts › Codex 4 (0055; D4-02): aktör yardımcıları silinen planı dışlar"
     note: "Codex 2 açığı kapandı: üretim havuzu (createDatabase) ve withActor ile, bütün işlemler aynı sunucu sürecinde (pg_backend_pid) ölçüldü. Mutasyon: bağlam oturum düzeyine çevrilince (set_config ..., false) iki test düşüyor."
   AZ-03:
     status: pass
@@ -286,6 +291,8 @@ results:
       - "apps/api/test/share-cards.int.test.ts › Codex 3: davet ve plan kartının imzalı adresi A, B ve anonim için aynı"
       - "apps/api/test/trip-invites.int.test.ts › Codex 3: davet önizlemesi her istekte no-store"
       - "apps/api/test/security-matrix.int.test.ts › paylaşım bağlantısı uçlarının listesi kapalı; plan verisi taşıyan başarılı okuma no-store"
+      - "apps/api/test/share-cards.int.test.ts › davet görseli (D4-06: no-cache, ETag, 304; iptal sonrası 404)"
+      - "apps/api/test/share-cards.int.test.ts › karar sayfası görseli (D4-06: silinen plan, koşullu istek de 404)"
     note: "Codex 2 ve Codex 3 açıkları kapandı: hata yanıtı ölçü sayılmaz; paylaşım bağlantılarında kanıt geçerli token'la alınan başarılı yanıt. Codex 3 mutasyonu: plan paylaşımı yanıtı çerez yazınca yeni A/B kontrolü düşüyor (eski başlık kontrolü görmüyordu). Önbellek envanteri: HTTP (katalog, ETag), Valkey (hava, yol süresi, AI özet, paylaşım kartı, anlatım tekrarı), idempotency deposu, OIDC anahtarları. Kişiye bağlı içerik tutanlar (idempotency, anlatım) aktör anahtarlı; AI özet yetkiden sonra okunur; diğerleri kimlikten bağımsız. Mutasyon: kişiye özel uca max-age verilince ve idempotency kaydı aktörden ayrılınca testler düşüyor."
   AZ-04:
     status: pass
@@ -294,6 +301,8 @@ results:
       - "apps/api/test/security-matrix.int.test.ts › çapraz plan IDOR 15 uç; başka kullanıcının noktası ve cihazı 404"
       - "apps/api/test/trip-invites.int.test.ts › tek tip 404"
       - "apps/api/test/notifications.int.test.ts › kutu"
+      - "apps/api/test/consents.int.test.ts › bekleme listesi (Codex 4 D4-04: aynı gövde ve 250 ms taban süre)"
+      - "apps/api/test/group-radar.int.test.ts › silinen plan (tek tip 404)"
   AZ-05:
     status: blocked
     test: "apps/api/test/trip-members.int.test.ts"
@@ -417,6 +426,7 @@ results:
       - "apps/api/test/unit/worker.unit.test.ts › olay kaydı kapalı şema"
       - "apps/api/test/observability.int.test.ts"
       - "apps/ai/tests/test_tracing.py"
+      - "packages/db/test/migrations.int.test.ts › Codex 4 (0055; D4-08): onay alanları yalnız yayımlamada"
   LOG-02:
     status: pass
     test: "apps/api/test/security-matrix.int.test.ts"
@@ -435,6 +445,7 @@ results:
       - "apps/api/test/outbound.int.test.ts"
       - "packages/db/test/migrations.int.test.ts › dış bağlantı kısıtları"
       - "apps/api/test/unit/egress-inventory.unit.test.ts"
+      - "tools/api-docs/test/proxy.unit.test.ts › Swagger vekili (Codex 4 D4-07): loopback hedef, mutlak adres, boyut ve süre"
   EXT-02:
     status: blocked
     test: "apps/api/test/unit/egress-inventory.unit.test.ts"
@@ -512,6 +523,7 @@ results:
       - "apps/api/test/decision-summary.int.test.ts"
       - "apps/api/test/unit/assistant.unit.test.ts › bozuk zarf reddi"
       - "apps/ai eval kapısı › EV-N2 (795 mutasyon)"
+      - "packages/db/test/migrations.int.test.ts › Codex 4 (0055; D4-03): geri alınan çıktı geç teslimle kayda giremez"
   AI-03:
     status: pass
     test: "apps/api/test/assistant-parse.int.test.ts"

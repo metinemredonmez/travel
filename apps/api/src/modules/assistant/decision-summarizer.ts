@@ -142,7 +142,8 @@ export class DecisionSummarizer {
       factsDigest: state,
       costMicros: out.costMicros,
     });
-    // Plan için AI bu arada kapatıldıysa kayıt yazılmaz: metin gösterilmez, şablon döner.
+    // Plan için AI bu arada kapatıldıysa ya da bu oy durumunun çıktısı bu arada geri alındıysa kayıt yazılmaz: metin
+    // gösterilmez, şablon döner (D4-03). Model çağrısı iptal edilmez; maliyeti bütçe defterine yazılmıştır.
     if (saved === null) return { source: 'template', text: b.template, reason: 'disabled', actionId: null };
     return this.done(saved.text, saved.id, via);
   }

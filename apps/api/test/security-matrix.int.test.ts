@@ -707,8 +707,8 @@ test('AZ-03 önbellek A/B: kimliğe bağlı her okuma no-store; paylaşılabilen
   // olduğu görülür. Her birinin gerçek ve geçerli token'la başarılı yanıtı aşağıdaki testte ölçülür (saklanabilir olanlar
   // `sameForEveryone` ile A, B ve anonim için). Yeni bir paylaşım ucu bu listeye ve bir teste eklenmeden matris geçmez.
   const CAPABILITY_READS: Record<string, string> = {
-    'GET /og/invites/{inviteId}.{sig}.png': 'share-cards.int: sameForEveryone (public, max-age=300)',
-    'GET /og/trips/{tripId}.png': 'share-cards.int: sameForEveryone (public, max-age=300)',
+    'GET /og/invites/{inviteId}.{sig}.png': 'share-cards.int: sameForEveryone (public, no-cache + ETag)',
+    'GET /og/trips/{tripId}.png': 'share-cards.int: sameForEveryone (public, no-cache + ETag)',
     'GET /r/{token}': 'outbound.int: 302, no-store',
     'GET /v1/data-exports/{exportToken}': 'data-export.int: tek kullanımlık indirme 200, no-store',
     'GET /v1/invites/{token}': 'trip-invites.int: sameForEveryone (private, no-store)',

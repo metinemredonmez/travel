@@ -167,6 +167,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
       }
       case 'trip.deleted': {
         // GRP-14: yalnız kayıtlı üyeler (misafirin verisi planla gider), silen organizatör hariç; yalnız uygulama içi.
+        // Alıcılar silme anındaki kayıttan tüketilir (0055, D4-05): temizlik önce çalışsa da liste kaybolmaz.
         if (!UUID_PATTERN.test(p.tripId ?? '')) return [];
         const { rows } = await sql<Recipient>`SELECT * FROM trips.notice_deleted_audience(${p.tripId}::uuid)`.execute(trx);
         return rows

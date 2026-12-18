@@ -460,20 +460,21 @@ sequenceDiagram
   - taslak → yayımlanmış ya da geri alınmış; yayımlanmış → yerini bırakmış ya da geri alınmış.
   - Onay gruba yayımlar; aynı özellikte önceki yayımlanan `superseded` olur.
   - Geri alma kesindir: aynı oy durumunda özet şablona döner (`reason: disabled`). Oylar değişince yeni çıktı üretilebilir.
+  - Geri almayla yarışan istek (Codex denetimi 4, D4-03; 0055): geri alma anında sürmekte olan bir model çağrısı iptal edilmez. Maliyeti bütçe defterine yazılır (AI-03); çıktısı kayda giremez, çünkü taslak, yayımlanmış ve geri alınmış satırlar tek benzersiz indekstedir (`ai_action_state_uq`) ve son yazma geri alma commit'ini bekleyip çakışır. İstek sahibi şablonu görür (`reason: disabled`). Bu yarışta harcanan tek çağrı kabul edilen maliyettir.
 - Kapatma anahtarları:
   - Plan: `settings.aiEnabled`, yalnız organizatör ve ortak organizatör değiştirir; denetimde `trips.trip.ai_setting`. Kapalıyken özet şablondur, kayıt yazılmaz, taslak onaylanamaz (409); LLM çağrılmaz.
   - Kişi: `PATCH /v1/me` `aiEnabled`; denetimde `identity.profile.update`. Kapalıyken kişinin ayrıştırma ve anlatım istekleri 503 `ai-unavailable` (`disabled`) alır, özeti şablondur; bütçe rezervasyonu yapılmaz. Misafirin kişisel anahtarı yok; plan anahtarı onu da kapsar.
 - Bariyerler:
   - rol kapısı;
   - satır politikası: okuma katılımcıya, ekleme isteyenin kendi üyeliğiyle ve yalnız taslak olarak, güncelleme organizatörlere;
-  - tetikleyici `trips.ai_action_guard`: içerik değişmez, durum yalnız ileri gider, sürüm birer artar, onaylayan ve geri alan aktörün kendi üyeliğidir, zamanlar veritabanı saatindendir;
-  - benzersiz indeksler: oy durumu başına tek etkin satır, özellik başına tek yayımlanmış satır.
+  - tetikleyici `trips.ai_action_guard`: içerik değişmez, durum yalnız ileri gider, sürüm birer artar, onaylayan ve geri alan aktörün kendi üyeliğidir, zamanlar veritabanı saatindendir; onay alanları yalnız taslak → yayımlanmış geçişinde yazılır (D4-08, 0055);
+  - benzersiz indeksler: oy durumu başına tek taslak, yayımlanmış ya da geri alınmış satır (0055), özellik başına tek yayımlanmış satır.
   - Plan silinince kayıt da gider.
 - Testler:
   - `decision-summary.int` (uçtan uca); beş mutasyonla denetlendi: plan anahtarı, geri almanın kesinliği, kişisel anahtar, sürüm, yer değiştirme;
   - `security-matrix.int`: AZ-01 olumlu yoklama, API-02 hücreleri;
   - `assistant-parse.int`: kişisel anahtar;
-  - `migrations.int`: 0053;
+  - `migrations.int`: 0053; 0055 (iki bağlantıyla eşzamanlı geri alma ve son yazma; sahte onay geçmişi reddi);
   - `decision-summary.unit`.
 
 #### Varsayım

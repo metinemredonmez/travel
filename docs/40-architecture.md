@@ -1617,7 +1617,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 | Temiz tesis fotoğrafları | `public, max-age=604800` | Evet | Rastgele nesne anahtarı |
 | `/v1/*` (kimlikli) | `private, no-store` | Hayır | Varsayılan |
 | `/v1/regions`, `/v1/tags` | `public, max-age=300` | Evet | Kişisel veri yok |
-| `/og/*.png` | `public, max-age=600` | Evet | URL'de token yok (`/og/invites/{inviteId}.{sig}.png`); iptalde CDN temizleme |
+| `/og/*.png` | `public, no-cache` + güçlü `ETag` | Evet (her kullanımda origin'e doğrulatılır, 304) | URL'de token yok (`/og/invites/{inviteId}.{sig}.png`); plan silme ve davet iptalinde eski kart verilmez, CDN temizlemesine gerek yok (Codex denetimi 4, D4-06) |
 | `/j/*` sayfası | `private, no-store` | Hayır | Token yolu loglarda maskelenir |
 | `/r/{token}` | `no-store` | Hayır | 302 |
 

@@ -1663,7 +1663,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Kanal çerezli oturumda `web`, Bearer (SES-M) oturumunda `mobile` yazılır.
 - Ret sistemde anında uygulanır (gönderim anı kontrolü); İYS'ye bildirim taşıyıcı açıldığında 15 dakika içinde gider. Taşıyıcı kapalıyken platform pazarlama iletisi göndermiyor; bu yüzden aktarılmamış onay bir gönderime dayanak olmuyor.
 - AC1'in "ilk AI kullanımında aydınlatma" parçası AI diliminde (`ai_processing`, `cross_border_transfer` amaçları tabloda hazır).
-- Bekleme listesindeki pazarlama onayı (`POST /v1/waitlist`, ACC-03 AC3) bu dilimde yok; uç hâlâ bekleyenler listesinde.
+- Bekleme listesindeki pazarlama onayı (`POST /v1/waitlist`, ACC-03 AC3): uç BE-A G-01'de yazıldı. Codex denetimi 4 (D4-04, migration 0055) sonrası onay bir istek olarak saklanır (`marketing_requested_at`), rıza kaydı yazılmaz ve İYS'ye gitmez; adres sahipliği doğrulanınca rıza yazılır. Doğrulama adımı sahip kararında (EKSIKLER §5 madde 11). Yanıt yeni ve listedeki adreste aynı gövde ve en az 250 ms.
 
 **Öneri (ACC-06):**
 
@@ -2218,9 +2218,9 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 
 **Doğrulanmış (testle):**
 
-- Davet görseli: önizlemedeki imzalı adres 1200×630 PNG, `Cache-Control: public, max-age=300`; ikinci istek aynı baytlar. Yanlış, kısa ya da başka davetin imzası, biçimsiz ya da olmayan davet kimliği, iptal edilmiş davet ve plan sürümü değişmiş (ör. plan adı değişmiş) adres: hepsi aynı 404 `not-found`, `no-store`.
+- Davet görseli: önizlemedeki imzalı adres 1200×630 PNG, `Cache-Control: public, no-cache` ve görsel özetinden güçlü `ETag` (Codex denetimi 4, D4-06); `If-None-Match` eşleşirse 304 ve gövdesiz; ikinci istek aynı baytlar. Yanlış, kısa ya da başka davetin imzası, biçimsiz ya da olmayan davet kimliği, iptal edilmiş davet ve plan sürümü değişmiş (ör. plan adı değişmiş) adres: hepsi aynı 404 `not-found`, `no-store`.
 - Karar sayfası görseli: adres yalnız plan üyelerine dönen `Trip.ogImageUrl`'de; organizatör ve üye aynı adresi görür. İmzasız, boş, yanlış ya da başka planın imzası, biçimsiz kimlik 404. Yinelenen `sig` ya da bilinmeyen sorgu parametresi platform kuralıyla 422 (INP-01; spec'e eklendi), görsel dönmez. Karar kilitlenince adres değişir, eski adres 404; yeni görsel farklıdır (tesis adı, karar tarihleri). İptal edilen planın görseli 404.
-- Çizim başarısızsa varsayılan kart (yalnız marka rengi) `200`, `public, max-age=60`; varsayılan kart önbelleğe yazılmaz, çizim düzelince gerçek kart döner.
+- Çizim başarısızsa varsayılan kart (yalnız marka rengi) `200`, `public, no-cache`; varsayılan kart önbelleğe yazılmaz, çizim düzelince gerçek kart döner.
 - Metin (AC2): plan adı ve diğer satırlar yalnız `<text>` içeriğinde ve XML kaçışlı; denetim ve yön karakterleri atılır. Başlık en çok iki satır, taşan "…" ile biter; satır genişliği tutucu bir em tahminiyle 1040 px içinde kalır.
 - Alt süreç (FIL-02): Node izin modeliyle başlar; ağ, dosya yazma, uygulama dışı dosya okuma, alt süreç, worker ve dizgeden kod üretimi `ERR_ACCESS_DENIED` ya da hata; çevre değişkeni aktarılmaz. Süreç durunca bekleyen iş varsayılan karta düşer.
 - Süre bütçeleri (RES-01; 18.12.2026 düzeltmesi): alt süreç açılışta bir ısınma çizimi yapar (sharp, librsvg ve yazı tipleri yüklenir) ve hazır bildirir. Açılış en çok 10 sn; iş başına 3 sn yalnız hazır sürece gönderildiği andan sayılır. Önceden açılış iş süresine yazılıyordu; yavaş CI makinesinde ilk çizim 3 sn'yi aştı ve varsayılan karta düştü. Aynı düzeltmede ikinci bir hata kapandı: süre aşımında öldürülen sürecin geç gelen çıkış olayı yeni sürecin bekleyen işini de kapatıyordu. Testler `og.unit` (yavaş açılan alt süreçle; mutasyonla denetlendi). İlk istek açılış süresi kadar bekleyebilir; api açılışında ısıtma yük testinde değerlendirilir.
@@ -3064,7 +3064,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | Problem yanıtları | `private, no-store` | — |
 | Kimlikten bağımsız katalog (`/v1/regions`, `/v1/districts`, `/v1/tags`, `/v1/places` listesi ve ayrıntısı, `/v1/places/{placeId}/weather`, `/v1/radar/ranking`) | `public, max-age=300, stale-while-revalidate=60` | Güçlü `ETag`; `If-None-Match` ile 304. Kimlik yok sayılır; yanıt isteyen kişiye göre değişmez. |
 | Paylaşılan plan (`/v1/share/plans/{shareId}`) | `public, max-age=60` | Kimlik ve çıkış noktası içermez (PLC-06 AC1) |
-| OG görselleri (`/og/...`) | `public, max-age=300` | Davet iptalinde CDN'den temizlenir. Geçersiz davet ve yanlış imza 404 (`no-store`). |
+| OG görselleri (`/og/...`) | `public, no-cache` + güçlü `ETag` (D4-06) | Paylaşılan önbellek her kullanımda origin'e sorar (304); plan silme, davet iptali ve süre dolumunda eski kart verilmez. Geçersiz davet ve yanlış imza 404 (`no-store`). |
 | Yönlendirme (`/r/{token}`) | `no-store` | `Referrer-Policy: no-referrer` |
 | SSE anlatımı | `private, no-store` | Tamponlama kapalı |
 

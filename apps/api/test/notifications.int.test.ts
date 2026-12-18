@@ -820,6 +820,55 @@ test('plan silme (GRP-14 deleteTrip; AZ-01, BUS-02, NFR-10): yalnız organizatö
   assert.equal((await listed(p.deniz)).filter((n) => n.type === 'trip_deleted').length, 1);
 });
 
+test('plan silme, temizlik dağıtımdan önce (Codex 4 D4-05; BUS-05): alıcılar silme anında saklanır; kayıtlı etkin üyeye tek bildirim, silene, misafire ve çıkarılan üyeye yok', async () => {
+  const p = await party('purgefirst');
+  const tripId = p.trip.id;
+  // Ayla katılır, sonra organizatör onu çıkarır: silme anında etkin üye değildir.
+  const ayla = await newUser('purgefirst-ayla', 'Ayla');
+  const inv = await call<Schemas['TripInviteCreated']>('POST', `/v1/trips/${tripId}/invites`, p.org, { maxUses: 2 }, { 'idempotency-key': key() });
+  assert.equal(inv.status, 201, JSON.stringify(inv.body));
+  const a = await call<Join>('POST', `/v1/invites/${inv.body.token}/join`, ayla, { privacyNoticeVersion: notice }, { 'idempotency-key': key() });
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  const [mv] = await asOwner<{ version: number }>('SELECT version FROM trips.trip_member WHERE id = $1', [a.body.memberId]);
+  assert.equal((await call('DELETE', `/v1/trips/${tripId}/members/${a.body.memberId}?version=${mv?.version ?? 0}`, p.org)).status, 204);
+  await deliver(tripId);
+
+  const v = (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.version;
+  const ok = await call<ProblemBody>('DELETE', `/v1/trips/${tripId}?version=${v}`, p.org);
+  assert.equal(ok.status, 204, JSON.stringify(ok.body));
+  const [saved] = await asOwner<{ members: string[] }>(
+    'SELECT array_agg(member_id::text ORDER BY member_id) AS members FROM trips.deleted_trip_recipient WHERE trip_id = $1',
+    [tripId],
+  );
+  assert.deepEqual(saved?.members, [p.orgId, p.denizId].sort(), 'yalnız kayıtlı etkin üyeler, plan adıyla');
+
+  // Temizlik dağıtımdan önce çalışır: plan ve üyelikler gider, alıcı kaydı kalır.
+  await asOwner('SELECT trips.purge_due_trips(100)');
+  const [rows] = await asOwner<{ trips: number; members: number; recipients: number }>(
+    `SELECT (SELECT count(*)::int FROM trips.trip WHERE id = $1) AS trips,
+            (SELECT count(*)::int FROM trips.trip_member WHERE trip_id = $1) AS members,
+            (SELECT count(*)::int FROM trips.deleted_trip_recipient WHERE trip_id = $1) AS recipients`,
+    [tripId],
+  );
+  assert.deepEqual(rows, { trips: 0, members: 0, recipients: 2 });
+
+  // Dağıtım: Deniz bir kez, plan adıyla ve plana bağlı olmadan; silene, misafire ve çıkarılan üyeye yok; kayıt tüketilir.
+  await deliver(tripId);
+  await deliver(tripId);
+  const gone = (await listed(p.deniz)).filter((n) => n.type === 'trip_deleted');
+  assert.equal(gone.length, 1);
+  assert.equal(gone[0]?.tripId, null);
+  assert.match(gone[0]?.title ?? '', /İğneada kampı/);
+  assert.equal((await listed(p.org)).some((n) => n.type === 'trip_deleted'), false);
+  assert.equal((await listed(ayla)).some((n) => n.type === 'trip_deleted'), false);
+  const [left] = await asOwner<{ guest: number; recipients: number }>(
+    `SELECT (SELECT count(*)::int FROM notifications.notification WHERE type = 'trip_deleted' AND recipient_member_id = $2) AS guest,
+            (SELECT count(*)::int FROM trips.deleted_trip_recipient WHERE trip_id = $1) AS recipients`,
+    [tripId, p.guestId],
+  );
+  assert.deepEqual(left, { guest: 0, recipients: 0 });
+});
+
 test('kutu (AC; AZ-01, AZ-04): yalnız kendi bildirimleri; okunmamış filtresi; imleçli sayfa; kimlikle ve ana kadar okundu; başkasınınki yok sayılır', async () => {
   const p = await party('box');
   const tripId = p.trip.id;
