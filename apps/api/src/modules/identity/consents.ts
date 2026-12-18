@@ -15,6 +15,7 @@ import type { Schemas } from '@travel/contract';
 import { sql, type Transaction } from 'kysely';
 import type { Principal } from '../../platform/access.js';
 import { Analytics } from '../../platform/analytics.js';
+import { setActorContext } from '../../platform/actor-context.js';
 import { AuditRecorder } from '../../platform/audit.js';
 import type { ApiConfig } from '../../platform/config.js';
 import type { Database, Db } from '../../platform/database.js';
@@ -78,6 +79,8 @@ export class ConsentPreferences {
     // Kanal: çerezli oturum web, Bearer (SES-M) mobil.
     const channel = p.bearer === true ? 'mobile' : 'web';
     return this.db.transaction().execute(async (trx) => {
+      // Aktör bağlamı: adrese ret fonksiyonu yalnız oturumdaki kullanıcının kendi hesabı için çalışır (0059, D5-07).
+      await setActorContext(trx, p);
       // Aynı hesabın eşzamanlı iki isteği aynı değişikliği iki kez yazmasın.
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`consent:${p.userId}`}, 0))`.execute(trx);
       const user = await trx.selectFrom('identity.app_user').select(['created_at']).where('id', '=', p.userId).executeTakeFirst();

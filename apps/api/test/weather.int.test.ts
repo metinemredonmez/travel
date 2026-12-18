@@ -285,7 +285,7 @@ test('ön ısıtma (worker rolü): yayındaki her hücreyi bir kez alır; tekrar
   try {
     const config = loadWorkerConfig(process.env);
     const handler = new WeatherPrewarmHandler(config, new ForecastRepository(worker.db), new JobRegistry());
-    const ctx: JobContext = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal };
+    const ctx: JobContext = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal, deadline: Date.now() + 3_600_000 };
 
     assert.deepEqual(await handler.run(), { cells: 3, fetched: 3, skipped: 0, failed: 0, purged: 0 });
     assert.deepEqual(

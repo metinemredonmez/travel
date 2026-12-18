@@ -246,7 +246,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Platform | Bugün | Güçlü yan | Eksik | Sıradaki |
 |---|---|---|---|---|
 | **Backend (API ve DB)** | Kullanıcı uçlarının 98'i yazılmış (3'ü sözleşmede); SEC-3 P0 kapısında 32 "Geçti", 1 "Doğrulanacak" (INP-02) | Yetki matrisi kodda ve testte; idempotency; denetim kaydı; maskeleme | `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist`; birden fazla ödeyen (A-11); AI işlem kaydı (A-09); yönetim uçlarının hepsi | Codex 3. tur denetimi, sonra ADM-S |
-| **Arka servis** | 22 kuyruk, 17 zamanlanmış iş, outbox | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | Panel görünürlüğü yok; iş geçmişi yok | ADM-10 |
+| **Arka servis** | 23 kuyruk, 18 zamanlanmış iş, outbox (18.12.2026) | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | Panel görünürlüğü yok; iş geçmişi yok | ADM-10 |
 | **AI servisi** | Ayrıştırma, anlatım, karar özeti, bütçe defteri, doğrulayıcılar, eval kapısı | LLM yalnız yapılandırıyor ve anlatıyor; AI kapalıyken tam işlev | AI işlem kaydı ve kullanıcıya görünür etiket; yönetim ekranı | A-09, ADM-11 |
 | **Yönetim paneli** | Yok; yalnız CLI | Sözleşme ayrıntılı (92 işlem, dört göz, maskeleme) | Uygulamanın kendisi; sistem, AI ve entegrasyon ekranları sözleşmede de yok | ADM-S → ADM-07 → ADM-10 → ADM-01… |
 | **Tanıtım sitesi** | Yok (ana sayfa geliştirici iskeleti) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |

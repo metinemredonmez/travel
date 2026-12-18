@@ -60,5 +60,8 @@ jobs:
           category: /language:${{ matrix.language }}
           output: .local/codeql
 
+      # D5-05: kapı bu işin dilini bekler; çıktı başka dilin, kayıtsız ya da boş koşusuysa düşer.
       - name: CodeQL kapısı
-        run: node tools/ci-gates/src/cli.ts codeql --sarif .local/codeql
+        env:
+          CODEQL_LANGUAGE: ${{ matrix.language }}
+        run: node tools/ci-gates/src/cli.ts codeql --sarif .local/codeql --expect-language "$CODEQL_LANGUAGE"

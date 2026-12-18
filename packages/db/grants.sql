@@ -75,8 +75,10 @@ GRANT INSERT ON identity.beta_invite_redemption TO app_api;
 GRANT EXECUTE ON FUNCTION identity.join_waitlist(text, text, text, boolean, text, bytea),
   identity.confirm_waitlist_marketing(bytea, text) TO app_api;
 -- Pazarlama e-postasından çıkma (0058; ACC-06 AC3): bağlantıyı yalnız iletiyi kutuya yazan api kaydeder (worker gizli
--- yük yazamaz). Bağlantıyla ret ve hesap ayarındaki ret adrese uygulanır; token tablosuna yetki yok.
-GRANT EXECUTE ON FUNCTION identity.issue_marketing_unsubscribe(text, uuid, bytea),
+-- yük yazamaz). Bağlantıyla ret ve hesap ayarındaki ret adrese uygulanır; token tablosuna yetki yok. 0059 (D5-07):
+-- bağlantı yalnız konunun kendi adresine giden iletiye üretilir; hesap ayarındaki ret yalnız oturumdaki kullanıcının
+-- kendi hesabı için çalışır. İkisinin ortak iç fonksiyonu (`apply_marketing_withdrawal`) hiçbir uygulama rolüne açık değil.
+GRANT EXECUTE ON FUNCTION identity.issue_marketing_unsubscribe(text, uuid, text, bytea),
   identity.unsubscribe_marketing(bytea, text), identity.withdraw_marketing(text, uuid, text, text) TO app_api;
 -- Cihaz bağlama kodu (GRP-14, PRD §6.5): api üretir, okur, yalnız tüketim ve iptal sütunlarını günceller. Kodun ham
 -- değeri saklanmaz (HMAC); ekleme ve güncelleme kuralları tetikleyicide (0020).
@@ -417,6 +419,8 @@ GRANT EXECUTE ON FUNCTION identity.due_account_deletions(integer), identity.purg
 -- bekleyen pazarlama satırlarını yalnız bu fonksiyonlarla görür; yalnız aktarım durumunu yazar.
 GRANT EXECUTE ON FUNCTION identity.due_iys_consents(integer), identity.mark_iys_consents(uuid[], text),
   identity.marketing_email_allowed(text) TO app_worker;
+-- 0059 (D5-07, D5-09): taşıyıcıya devirden hemen önce bağlantının bu alıcıya ait olduğu ve adresin güncel kararı.
+GRANT EXECUTE ON FUNCTION identity.marketing_delivery_check(text, bytea) TO app_worker;
 
 -- Veri dışa aktarma (ACC-07): tabloya yetki yok; talep ve bağlantı aktör bağlamıyla, indirme kimliksiz ve tek seferlik.
 -- Belgeyi üreten `identity.data_export_document` yalnız sahibinindir.

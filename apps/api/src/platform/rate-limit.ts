@@ -13,7 +13,7 @@ import { clientOperations, type OperationMeta } from '@travel/contract/operation
 import type { Request, Response } from 'express';
 import type { Redis } from 'ioredis';
 import type { ApiConfig } from './config.js';
-import { actorOf, type ActorRef } from './principal.js';
+import { actorOf, type ActorRef, type Principal } from './principal.js';
 import { ProblemException, Problems } from './problem.js';
 import { normalizeIp, routeTemplate } from './request-context.js';
 import { SecurityEvents } from './security-events.js';
@@ -44,6 +44,11 @@ export interface RatePolicy {
    * bir posta kutusuna ya da IP'den sınırsız kod isteyemez. Yalnız `exceeded = 'captcha-required'` sınıflarında.
    */
   captcha?: { action: CaptchaAction; ceiling: string };
+  /**
+   * `ip`: istek, kimlik ne olursa olsun soket IP'sine göre sayılır (D5-02). Bağlantının taşıyıcısı kimliği doğrulanmış
+   * kişi değil e-postadaki tokendır; aynı IP'den farklı oturumlar ayrı kota almamalı.
+   */
+  keyBy?: 'ip';
 }
 
 /** Aşımdan sonra CAPTCHA kararı bekleyen sayım (kapıda ertelenir, gövde doğrulandıktan sonra `CaptchaGuard` çözer). */
@@ -141,10 +146,11 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'device-link-fail': { windows: [{ limit: 5, windowSeconds: 600 }], onStoreError: 'deny' },
   waitlist: { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
   // Bekleme listesi pazarlama onayı (0056): token 256 bit, tahmin edilemez; yine de IP başına 10 dakikada 30 (Varsayım).
-  'waitlist-confirm': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
+  // Oturum açık olsa da IP'ye göre (D5-02): onay hakkı oturumdan değil tokendan gelir.
+  'waitlist-confirm': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny', keyBy: 'ip' },
   // Pazarlama e-postasından çıkma (0058): posta sağlayıcısının tek tıkla ret istekleri az sayıda IP'den gelir; IP başına
   // 10 dakikada 600 (Varsayım). Token 256 bit; ret hakkı sayaç deposuna bağlı kalmaz (depo yoksa geçer).
-  'marketing-unsubscribe': { windows: [{ limit: 600, windowSeconds: 600 }], onStoreError: 'allow' },
+  'marketing-unsubscribe': { windows: [{ limit: 600, windowSeconds: 600 }], onStoreError: 'allow', keyBy: 'ip' },
 };
 
 export interface RateDecision {
@@ -299,6 +305,17 @@ export function operationFor(req: Request): OperationMeta | undefined {
   return (clientOperations as Record<string, OperationMeta>)[`${req.method} ${route}`];
 }
 
+/**
+ * Sayaç öznesi. Kimliği doğrulanmış istek aktöre göre, anonim istek IP'ye göre sayılır; `keyBy: 'ip'` sınıfı her
+ * zaman IP'ye göre (D5-02). NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri
+ * tanımlanana kadar soket ucu.
+ */
+export function rateSubject(policy: RatePolicy | undefined, p: Principal, remoteAddress: string | undefined): string {
+  const ip = `ip:${normalizeIp(remoteAddress) ?? 'unknown'}`;
+  if (policy?.keyBy === 'ip') return ip;
+  return p.kind === 'user' ? `user:${p.userId}` : p.kind === 'guest' ? `guest:${p.memberId}` : ip;
+}
+
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   constructor(private readonly limiter: RateLimiter) {}
@@ -311,10 +328,7 @@ export class RateLimitGuard implements CanActivate {
     // Spec dışı rota olamaz (sözleşme testi); yine de olursa en sıkı genel sınıfla sayılır.
     // Misafir doğrulanmamış kimliktir: anonim sınıfı varsa o uygulanır (ör. `radar-anon`), sayaç misafir üyeye göre.
     const limitClass = (p.kind !== 'user' ? op?.rateLimitClassAnonymous : undefined) ?? op?.rateLimitClass ?? 'write';
-    // Kimliği doğrulanmış istek aktöre göre sayılır; anonim istek IP'ye göre.
-    // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
-    const subject =
-      p.kind === 'user' ? `user:${p.userId}` : p.kind === 'guest' ? `guest:${p.memberId}` : `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`;
+    const subject = rateSubject(this.limiter.policy(limitClass), p, req.socket.remoteAddress);
     // AUT-02: CAPTCHA'lı sınıfta aşım burada ertelenir; token CSRF ve gövde doğrulandıktan sonra CaptchaGuard'da
     // değerlendirilir (reddedilecek bir istek token harcamasın).
     await this.limiter.enforce(limitClass, subject, actorOf(p), res, { defer: req });

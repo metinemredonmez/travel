@@ -4,6 +4,12 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Redis } from 'ioredis';
+import { Sessions } from '../src/modules/identity/sessions.js';
+import { SESSION_COOKIE } from '../src/platform/access.js';
+import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
+import type { Db } from '../src/platform/database.js';
+import { DEFAULT_POLICIES, rateSubject } from '../src/platform/rate-limit.js';
+import { DATABASE } from '../src/platform/tokens.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
@@ -136,4 +142,64 @@ test('NET-03: istemcinin yazdığı X-Forwarded-For, Forwarded ve X-Real-IP kota
   const keys = await store.keys('rl:read:*:600:*');
   store.disconnect();
   assert.equal(keys.length, 1, 'tek kota anahtarı');
+});
+
+test('D5-02: bağlantı tokenıyla çalışan onay ve çıkma sınıfları kimlikten bağımsız IP başına sayılır; aynı IP’den farklı oturumlar yeni kota açmaz', async () => {
+  for (const cls of ['waitlist-confirm', 'marketing-unsubscribe']) assert.equal(DEFAULT_POLICIES[cls]?.keyBy, 'ip', cls);
+  const confirm = DEFAULT_POLICIES['waitlist-confirm'];
+  const user = { kind: 'user' as const, userId: '0190a000-0000-7000-8000-0000000000d2', sessionId: 's', authenticatedAt: new Date() };
+  assert.equal(rateSubject(confirm, user, '::ffff:127.0.0.1'), rateSubject(confirm, { kind: 'anonymous' }, '127.0.0.1'));
+  assert.notEqual(rateSubject(confirm, user, '127.0.0.1'), rateSubject(confirm, user, '192.0.2.7'), 'ayrı IP ayrı sayaç');
+  assert.equal(rateSubject(DEFAULT_POLICIES.read, user, '127.0.0.1'), `user:${user.userId}`, 'öteki sınıflar aktöre göre kalır');
+
+  const r = new Redis(process.env.VALKEY_URL_TEST as string);
+  await r.flushdb();
+  r.disconnect();
+  const base = await start({ RATE_LIMIT_OVERRIDES: JSON.stringify({ 'waitlist-confirm': [{ limit: 2, windowSeconds: 600 }] }) });
+  const app = opened.at(-1) as NestExpressApplication;
+  const run = Date.now().toString(36);
+  const users = await asOwner<{ id: string }>(
+    "INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ($1, 'admin_seed'), ($2, 'admin_seed') RETURNING id",
+    [`hiz.deniz.${run}@example.test`, `hiz.zeynep.${run}@example.test`],
+  );
+  try {
+    const db = app.get<Db>(DATABASE);
+    const headersFor = async (userId: string | undefined): Promise<Record<string, string>> => {
+      const h: Record<string, string> = { origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' };
+      if (userId === undefined) return h;
+      const s = await db.transaction().execute((trx) => app.get(Sessions).issue(trx, userId, undefined, { authenticated: true }));
+      const csrf = issueCsrfToken(process.env.CSRF_KEY as string, s.id);
+      return { ...h, cookie: `${SESSION_COOKIE}=${s.token}; ${CSRF_COOKIE}=${csrf}`, [CSRF_HEADER]: csrf };
+    };
+    const statuses: number[] = [];
+    for (const who of [undefined, users[0]?.id, users[1]?.id]) {
+      const res = await fetch(`${base}/v1/waitlist/marketing-confirmation`, {
+        method: 'POST',
+        headers: await headersFor(who),
+        body: JSON.stringify({ token: 'A'.repeat(43) }),
+      });
+      await res.arrayBuffer();
+      statuses.push(res.status);
+    }
+    assert.notEqual(statuses[0], 429);
+    assert.notEqual(statuses[1], 429);
+    assert.equal(statuses[2], 429, 'üçüncü istek başka oturumla da aynı IP kotasından düşer');
+    const store = new Redis(process.env.VALKEY_URL_TEST as string);
+    const keys = await store.keys('rl:waitlist-confirm:*');
+    store.disconnect();
+    assert.equal(keys.length, 1, 'tek kota anahtarı (IP)');
+  } finally {
+    await asOwner('DELETE FROM identity.app_user WHERE id = ANY($1::uuid[])', [users.map((u) => u.id)]);
+  }
+});
+
+test('D5-02: onay sınıfı sayaç deposuna ulaşamazsa oturumlu istek de reddedilir (onStoreError: deny)', async () => {
+  const base = await start({ VALKEY_URL: 'redis://127.0.0.1:1/0' });
+  const res = await fetch(`${base}/v1/waitlist/marketing-confirmation`, {
+    method: 'POST',
+    headers: { origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' },
+    body: JSON.stringify({ token: 'A'.repeat(43) }),
+  });
+  await res.arrayBuffer();
+  assert.equal(res.status, 503);
 });

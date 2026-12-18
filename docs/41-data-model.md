@@ -1225,13 +1225,16 @@ Her pazarlama iletisine üretilen çıkma bağlantısının kaydı. Ham token sa
 
 - İndeks `marketing_unsubscribe_token_expires_idx (expires_at)` (saklama işi).
 - **Pazarlama e-postasından çıkma (migration `0058_marketing_unsubscribe.sql`; ACC-06 AC3, DAT-01, AZ-03):**
-  - `identity.issue_marketing_unsubscribe(subject_type, subject_id, token_hash)`: api pazarlama iletisini kutuya yazdığı transaction'da çağırır; konu var olmalı. worker gizli yük yazamadığı için bağlantıyı yalnız api üretir.
+  - ~~`identity.issue_marketing_unsubscribe(subject_type, subject_id, token_hash)`~~ (0059'da kaldırıldı). `identity.issue_marketing_unsubscribe(subject_type, subject_id, to_address, token_hash)` (0059, D5-07): api pazarlama iletisini kutuya yazmadan **önce**, aynı transaction'da çağırır. Teslim adresi konunun doğrulanmış adresiyle birebir aynı değilse (`NULL`, büyük harf ya da başka konu dahil) `recipient does not match subject` ile düşer; ileti, bağlantı ve olay yazılmaz. worker gizli yük yazamadığı için bağlantıyı yalnız api üretir.
+  - Adres değişmez (0059): `app_user.email_normalized` ve `waitlist_entry.email_normalized` güncellenemez (`identity.email_address_immutable()` tetikleyicisi; sahip rol için de). Bağlantının ret kapsamı yaratıldığı andaki adrestir; adres değişikliği akışı gelirse açık bağlantılar o akışta geçersiz kılınır.
   - `identity.unsubscribe_marketing(token_hash, notice_version) → boolean`: süresi geçmemiş bağlantıda `used_at`'i bir kez kurar ve reti `identity.withdraw_marketing(...,'web')` ile yazar. Bilinmeyen, biçimsiz ya da süresi geçmiş bağlantıda hiçbir şey yazmaz, `false` döner. Tekrar kullanım yeni kayıt yazmaz.
-  - `identity.withdraw_marketing(subject_type, subject_id, notice_version, channel) → integer`: ret **adrese** uygulanır (İYS izni alıcı adresine göre tutar). Konunun adresini bulur; aynı adresin hesabı ve onaylı bekleme listesi kayıtları için, sırayla ve konu başına danışma kilidiyle (`consent:<id>`), son pazarlama kararı `granted` ise `withdrawn` kaydı yazar (İYS `pending`). Yazılan kayıt sayısını döner. Hesap ayarındaki ret (`PUT /v1/me/consents`, pazarlama kapalı) de bu fonksiyonu çağırır.
+  - `identity.withdraw_marketing(subject_type, subject_id, notice_version, channel) → integer`: ret **adrese** uygulanır (İYS izni alıcı adresine göre tutar). Konunun adresini bulur; aynı adresin hesabı ve onaylı bekleme listesi kayıtları için, sırayla ve konu başına danışma kilidiyle (`consent:<id>`), son pazarlama kararı `granted` ise `withdrawn` kaydı yazar (İYS `pending`). Yazılan kayıt sayısını döner. Hesap ayarındaki ret (`PUT /v1/me/consents`, pazarlama kapalı) bu fonksiyonu çağırır. 0059'dan beri (D5-07, ikinci katman) yalnız oturumdaki kullanıcının kendi hesabı için çalışır: konu `user` olmalı, transaction'daki aktör bağlamı (`app.actor_kind = 'user'`, `app.user_id` = konu) eşleşmeli; aksi hâlde `user actor required`. Ortak gövde `identity.apply_marketing_withdrawal` (iç fonksiyon; hiçbir role açık değil), bağlantıyla ret de onu çağırır.
+  - `identity.marketing_delivery_check(to_address, token_hash) → text` (0059; D5-07, D5-09; yalnız `app_worker`): taşıyıcıya devirden hemen önce sorulur. `ok`; `withdrawn` (adresin güncel kararı izin değil); `link_invalid` (bağlantı bilinmiyor, süresi geçmiş, biçimsiz ya da konusunun adresi alıcı değil). **Sıralama kuralı:** bu denetimden önce tamamlanmış ret iletiyi durdurur (`suppressed`, `consent_withdrawn`); denetimden sonraki ret bir sonraki iletiden itibaren geçerlidir. Taşıyıcıya verilmiş ileti geri çağrılamaz (sağlayıcı sözleşmesi ayrıca belirlenecek).
   - `identity.marketing_email_allowed(email)` değişti: adresin hesap (yalnız `active`) ve onaylı bekleme listesi (listeden çıkarılmamış; yalnız onaydan sonraki kayıtlar) konularının pazarlama kararları arasında **en son karar** geçerlidir. Hesapta yeniden verilen izin eski bekleme listesi retini geçer; askıdaki hesaptaki son izin eski bekleme listesi iznini açmaz.
-  - Yetki: üç fonksiyon yalnız `app_api`; token tablosuna hiçbir rolün doğrudan yetkisi yok. Saklama: `marketing_unsubscribe_token` adımı süresi 30 günden önce geçen satırı siler (19. adım).
+  - Yetki: kayıt, bağlantıyla ret ve hesap reti yalnız `app_api`; devir denetimi yalnız `app_worker`; token tablosuna hiçbir rolün doğrudan yetkisi yok. Saklama: `marketing_unsubscribe_token` adımı süresi 30 günden önce geçen satırı siler (19. adım).
+  - **Açık soru (D5, ürün kararı):** bağlantı bir yıl boyunca tekrar kullanılabilir; kişi daha sonra hesap ayarından yeniden izin verirse eski iletideki bağlantı o yeni izni de geri alır. Bu davranış korunsun mu, yoksa bağlantı yalnız yaratıldığı andaki izni mi kapatsın? Ret kaydı kişisel veri içermeyen bir kaynak ya da ileti referansı taşısın mı?
   - **Varsayım:** bağlantıyla ret sonrası bekleme listesinde yeniden abonelik yolu yok (yeniden izin hesap ayarından). **Açık soru:** bekleme listesine yeniden pazarlama isteğiyle katılan ve daha önce reddetmiş adrese yeniden onay bağlantısı gitmeli mi?
-  - Test: `migrations.int` (0058), `waitlist.int` (uçtan uca: kutu, worker e-postası, tek tıkla ret, sonraki iletinin bastırılması, İYS), `consents.int` (hesap reti adrese), `unsubscribe.unit`.
+  - Test: `migrations.int` (0058; 0059: alıcı eşleşmesi, adres değişmezliği, hesap retinde aktör, devir denetimi, hesap ve bağlantı reti yarışı), `waitlist.int` (uçtan uca: kutu, worker e-postası, tek tıkla ret, sonraki iletinin bastırılması, İYS), `worker.int` (başka adrese bağlantı üretilmez; alındıktan sonra verilen ret ve geçersizleşen bağlantı iletiyi durdurur), `consents.int` (hesap reti adrese), `unsubscribe.unit`.
 
 ##### `identity.consent_record` (PRD: ConsentRecord; ekle-yalnız)
 
@@ -2959,7 +2962,7 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | --- | --- | --- | --- | --- | --- |
 | `id` | `uuid` | ✗ | v7 | PK | — |
 | `category` | `text` | ✗ | — | `CHECK IN ('security','transactional','marketing')` | Pazarlama ayrı (İYS; ACC-06 AC3) |
-| `to_address` | `text` | ✓ | — | — | Gönderimden 7 gün sonra NULL |
+| `to_address` | `text` | ✓ | — | — | Sonuçlanmadan (`closed_at`) 7 gün sonra NULL |
 | `to_address_hmac` | `bytea` | ✗ | — | — | Bastırma listesi ve tekilleştirme |
 | `template_code`, `template_version` | `text` | ✗ | — | — | — |
 | `locale` | `text` | ✗ | `'tr-TR'` | — | — |
@@ -2974,12 +2977,13 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 | `provider_message_id` | `text` | ✓ | — | — | — |
 | `last_error_code` | `text` | ✓ | — | — | Sağlayıcı yanıt gövdesi saklanmaz |
 | `created_at`, `sent_at` | `timestamptz` | ✗/✓ | — | — | — |
+| `closed_at` | `timestamptz` | ✓ | — | `email_outbox_closed_ck`: sonlanmış satırda (`sent`, `suppressed`, `expired`) dolu | 0059 (D5-04): sonuçlanma anı; saklama süreleri buradan başlar. Yalnız tetikleyici yazar (`notifications.email_outbox_closed_at`): sonlanmış duruma geçişte transaction saati; uygulama rollerinin değeri yok sayılır |
 | `scope_user_id`, `scope_member_id`, `scope_trip_ids` | `uuid`, `uuid`, `uuid[]` | ✓ | — | `email_outbox_scope_ck`: `scope_trip_ids` NULL ya da 1–100 öğe ve kullanıcı ya da üye dolu | D2-02 (0049): plan bildirimlerinde teslim anı yetkisi. Gönderimden hemen önce `notifications.recipient_active_trips` ile alıcının hâlâ etkin üye olduğu planlar okunur; hiçbiri kalmadıysa satır `expired` / `scope_lost`, özette yalnız etkin planların grupları gönderilir (BUS-05, AZ-01) |
 
 - Gönderimden sonra ya da `not_after` geçince `secret_*` alanları aynı transaction'da NULL yapılır. Giriş kodu düz metin olarak hiçbir tabloda kalmaz.
 - `notifications.recipient_active_trips(user, member, trips[])` (0049; `SECURITY DEFINER`, `search_path = pg_catalog`, yalnız `app_worker` çalıştırır): verilen planlardan alıcının çıkarılmamış üyesi olduğu ve silinmemiş (`deleted_at IS NULL`, 0051) planları döner. Push gönderimi (`push-send`) ve günlük özet de teslim anında aynı işlevle süzer.
 - `email_outbox_plan_scope_ck` (0051, D3-02): plan iletisi (`trip_notice`, `daily_digest`) kapsamsız (`scope_trip_ids IS NULL`) yazılamaz; yalnız sonlanmış satırlar (`sent`, `suppressed`, `expired`) istisna. 0051, 0049'dan önce kuyruğa giren kapsamsız plan iletilerini `expired` / `scope_missing` yapar ve gizli alanlarını boşaltır (geri alma bu satırları yeniden açmaz). Worker da kapsamsız plan iletisini göndermeden `scope_missing` ile kapatır.
-- İndeks: `(status, next_attempt_at) WHERE status IN ('pending','failed')`.
+- İndeks: `(status, next_attempt_at) WHERE status IN ('pending','failed')`; `email_outbox_closed_idx (closed_at) WHERE closed_at IS NOT NULL` (0059, saklama; 0057'nin `created_at` indeksi kalktı).
 
 ##### `notifications.email_suppression`
 
@@ -4542,7 +4546,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | Bilerek yok (süre uzman kararından sonra) |
 | `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
 | `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `data-retention` (0057) |
-| `notifications.email_outbox` | Adres 7 gün; satır 30 gün; gizli yük gönderimde | `UPDATE` + `DELETE` (yalnız `sent`, `suppressed`, `expired`) | `data-retention` (0057); gizli yük `email-sweep` |
+| `notifications.email_outbox` | Sonuçlanmadan (`closed_at`) itibaren adres 7 gün, satır 30 gün; gizli yük gönderimde | `UPDATE` + `DELETE` (yalnız `sent`, `suppressed`, `expired`) | `data-retention` (0057; başlangıç anı 0059); gizli yük `email-sweep` |
 | `platform.idempotency_key` | 24 saat | `DELETE` | `data-retention` (0057) |
 | `platform.outbox` | Yayın + 7 gün | `DELETE` | `data-retention` (0057) |
 | `platform.processed_event` | 30 gün | `DELETE` | `data-retention` (0057) |
@@ -4555,6 +4559,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | Yedekler | 35 gün | Sağlayıcı yaşam döngüsü kuralı | §17 |
 
 - Her iş `platform.retention_run`'a başlangıç, bitiş, etkilenen satır ve sonuç yazar (md. 7(3) kaydı).
+- **Uygulama notu (18.12.2026, migration 0059; D5-03, D5-04, D5-08):** E-posta adresi ve satır süreleri oluşturma anından değil sonuçlanma anından (`closed_at`) sayılır: eski oluşturulup yeni gönderilen satır hemen anonimleşmez, yeniden denenecek satıra dokunulmaz. 0059 worker'ın `retention_step_0057` yetkisini aynı migration'da kaldırır; geri alma onu geri verir. İşleyici her grubu kendi transaction'ında, imha kaydıyla birlikte yazar (kayıt yazılamazsa grup geri alınır); iş süresi bütçesi her grubun `statement_timeout`'unu sınırlar, süre ya da iptal yeni grup açtırmaz ([40-architecture.md](40-architecture.md) §10).
 - **Uygulama notu (18.12.2026, migration 0058):** 19. adım `marketing_unsubscribe_token`. 0057'nin adım fonksiyonu `platform.retention_step_0057` adıyla kalır ve yeni `platform.retention_step` öteki adımları ona iletir; worker eski fonksiyonu doğrudan çağıramaz.
 - **Uygulama notu (18.12.2026, migration 0057):** Tablonun `retention.*` işleri tek saatlik `data-retention` kuyruğunda toplandı. Adım listesi `platform.retention_steps()`, adımın koşulu `platform.retention_step(adım, grup)` (migrator sahipli; worker'ın tablolara silme yetkisi yok). Her çağrı en çok 5.000 satırlık tek kısa transaction, `FOR UPDATE SKIP LOCKED`, `lock_timeout` 5 sn; adım başına en çok 10 grup. Bölüm düşürme yalnız dört izinli üst tabloda ve üst sınırı süre kadar geride olan bölümde. `platform.retention_run` yalnız etkilenen kayıt ya da hata olan adımı yazar; radar ve analitik işleri de buraya yazar. Bilerek dışarıda: rıza kaydı (uzman kararı), silme talebi ve bu kayıt (en az 3 yıl), medya (yükleme hattı yok), katalog (admin dilimi), birleşme isteği (planla silinir; süre okumada işlenir), hava önbelleği (`weather-prewarm` siler). Test: `migrations.int` (her adım için eski ve taze satır, bölüm sınırı, yetki, geri alma), `retention.int` (işleyici, kayıt, kilitli adımda öteki adımların sürmesi).
 - Toplu `DELETE`'ler 1.000 satırlık gruplar halinde ve `lock_timeout` ile çalışır; uzun transaction açmaz.
@@ -4655,7 +4660,7 @@ sequenceDiagram
 | `identity.app_user`, `auth_identity`, `session`, `refresh_token*`, `otp_challenge`, `saved_origin`, `data_export_request`, `device_link_code` | SIUD (RLS: `session`, `saved_origin`) | S (maskeli görünüm `v_user_support`) | SIUD (silme, temizlik) | — |
 | `identity.consent_record`, `deletion_request` | SI | S | SIU (`deletion_request.steps`) | — |
 | `identity.beta_invite`, `beta_invite_redemption`, `waitlist_entry` | S, U(`use_count`), I (redemption, waitlist) | SIUD | SD | — |
-| `identity.marketing_unsubscribe_token` (0058) | F (`issue_marketing_unsubscribe`, `unsubscribe_marketing`, `withdraw_marketing`) | — (admin dilimi: görünüm) | F (yalnız saklama adımı) | — |
+| `identity.marketing_unsubscribe_token` (0058) | F (`issue_marketing_unsubscribe`, `unsubscribe_marketing`, `withdraw_marketing`) | — (admin dilimi: görünüm) | F (saklama adımı; 0059: `marketing_delivery_check`) | — |
 | `identity.admin_*` | — | SIU (rol talebi akışı; `admin_user` satırı silinmez) | S, U (`admin_session.revoked_at`) | — |
 | `catalog.*` tabloları | — | SIUD (revizyon akışıyla) | S, U (`place.status`, `license.verification_status`), I (`freshness_task`) | — |
 | `catalog.v_published_*`, `v_current_price` | S | S | S | — |
@@ -4840,7 +4845,7 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
 | Enum yok | §1.4 kararı; bu yüzden durum listesi değişikliği yukarıdaki desenle |
 | Tek yön | Uygulama sürümü N, şema N ve N+1 ile çalışabilmeli |
 | CI | Boş veritabanında `up → down → up`; şema farkı sıfır. İndekssiz FK sorgusu, `SECURITY DEFINER` envanteri ve rol testi (§16.3) CI'da |
-| Sahiplik | Bütün nesneleri `migrator` oluşturur; migration sonunda yetki betiği yeniden uygulanır (idempotent) |
+| Sahiplik | Bütün nesneleri `migrator` oluşturur; migration sonunda yetki betiği yeniden uygulanır (idempotent). 0059'dan beri (D5-08) bekleyen migration'lar ve yetki betiği **tek transaction**'da uygulanır: yetki betiği düşerse migration'lar da geri alınır, yeni yapı eski yetkiyle görünmez. Geri alma her migration'ı kendi transaction'ında çalıştırır ve önceki sürümün yetkisini `down` bölümü geri verir |
 | Bölümler | Bölüm oluşturma migration değil, `platform.ensure_partitions()` işi (§16.2) |
 | Üretim kapısı | Migration önce staging'de üretim boyutlu anonim veriyle (yoksa sentetik) çalıştırılır; süre ve kilit ölçülür |
 

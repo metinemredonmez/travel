@@ -2,7 +2,9 @@
 // 1. Değişmezlik: uygulanmış migration dosyası değiştirilemez, silinemez, yeniden adlandırılamaz (çalışan veritabanında
 //    sağlama toplamı tutmaz ve migrator başlamaz). Karşılaştırma itilen aralığın tabanına göre yapılır.
 // 2. Genişlet / daralt kuralları: yalnız taban çizgisinden (0048) sonraki dosyalara uygulanır.
-// 3. Yetkiler `packages/db/grants.sql`'de: migration rol ve yetki tanımlamaz.
+// 3. Yetkiler `packages/db/grants.sql`'de: migration rol ve yetki tanımlamaz (yalnız `up` denetlenir). Migration
+//    yetki geri alabilir (`REVOKE … FROM`); migrator `up`'ı ve grants.sql'i tek transaction'da uygular. `down` bölümü
+//    önceki sürümün yetkisini kendisi geri verir (grants.sql en son sürümü anlatır, geri almadan sonra çalışmaz; D5-08).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type BaseChoice, type Finding, git, ROOT } from './common.ts';

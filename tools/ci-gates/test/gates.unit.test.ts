@@ -2,12 +2,12 @@
 // Sır fikstürleri parçalardan kurulur; bu dosya kendi sır taramasından geçer.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeExceptions, chooseBase, globToRegExp, inCi, matchesAny } from '../src/common.ts';
+import { activeExceptions, chooseBase, globToRegExp, inCi, matchesAny, ROOT } from '../src/common.ts';
 import { audit, cvss3, type Fetcher, severityOf } from '../src/deps.ts';
 import { check, classify, pythonLicense } from '../src/licenses.ts';
 import { parsePnpmLock, parseUvLock, purl } from '../src/lockfiles.ts';
 import { BASELINE, immutabilityHistory, lintMigration } from '../src/migrations.ts';
-import { check as checkSarif, SarifFormatError, type SarifLog } from '../src/sarif.ts';
+import { check as checkSarif, type CodeqlException, codeqlExceptions, SarifFormatError, type SarifLog } from '../src/sarif.ts';
 import { checkSuppressions, type SastException, scanSource, type Suppression } from '../src/sast.ts';
 import { cyclonedx } from '../src/sbom.ts';
 import { entropy, scanText } from '../src/secrets.ts';
@@ -449,19 +449,26 @@ test('kanıt pilotu (D3-04): Node’un gerçek JUnit çıktısı iki pilot kontr
   assert.deepEqual(run(map[1]?.tests[0]?.name ?? ''), [['AUT-02', 'Geçti'], ['BUS-05', 'Kaldı']]);
 });
 
-test('CodeQL SARIF (INP-02): yüksek ve kritik bulgu kapıyı durdurur, altı uyarı; kayıtlı bastırma; boş ya da bozuk çıktı düşer', () => {
-  const log = (results: object[], rules: object[] = RULES): SarifLog => ({ version: '2.1.0', runs: [{ tool: { driver: { rules } }, results }] as SarifLog['runs'] });
+test('CodeQL SARIF (INP-02): yüksek ve kritik bulgu kapıyı durdurur, altı uyarı; kayıtlı bastırma bulguya bağlı; boş ya da bozuk çıktı düşer', () => {
   const RULES = [
-    { id: 'js/sql-injection', shortDescription: { text: 'SQL enjeksiyonu' }, properties: { 'security-severity': '8.8' } },
-    { id: 'js/log-injection', shortDescription: { text: 'Log enjeksiyonu' }, properties: { 'security-severity': '6.1' } },
-    { id: 'js/unused-local-variable', shortDescription: { text: 'Kullanılmayan değişken' }, properties: {} },
+    { id: 'js/sql-injection', shortDescription: { text: 'SQL enjeksiyonu' }, properties: { 'security-severity': '8.8', tags: ['security'] } },
+    { id: 'js/log-injection', shortDescription: { text: 'Log enjeksiyonu' }, properties: { 'security-severity': '6.1', tags: ['security'] } },
+    { id: 'js/unused-local-variable', shortDescription: { text: 'Kullanılmayan değişken' }, properties: { tags: ['maintainability'] } },
   ];
+  const run = (results: object[], rules: object[] = RULES, over: object = {}) => ({
+    tool: { driver: { name: 'CodeQL', rules: [] }, extensions: [{ name: 'codeql/javascript-queries', rules }, { name: 'codeql/javascript-all' }] },
+    automationDetails: { id: '/language:javascript-typescript/' },
+    invocations: [{ executionSuccessful: true }],
+    results,
+    ...over,
+  });
+  const log = (results: object[], rules: object[] = RULES, over: object = {}): SarifLog => ({ version: '2.1.0', runs: [run(results, rules, over)] as SarifLog['runs'] });
   const at = (uri: string, startLine: number) => [{ physicalLocation: { artifactLocation: { uri }, region: { startLine } } }];
+  const ref = (index: number) => ({ index, toolComponent: { index: 0 } });
   const results = [
-    { ruleId: 'js/sql-injection', rule: { index: 0 }, locations: at('apps/api/src/a.ts', 12) },
+    { ruleId: 'js/sql-injection', rule: ref(0), locations: at('apps/api/src/a.ts', 12) },
     { ruleId: 'js/log-injection', locations: at('apps/api/src/b.ts', 3) },
     { ruleId: 'js/unused-local-variable', locations: at('apps/api/src/c.ts', 1) },
-    { ruleId: 'js/sql-injection', locations: at('apps/api/src/d.ts', 5), suppressions: [{ kind: 'inSource' }] },
   ];
   const f = checkSarif([log(results)], new Set());
   assert.deepEqual(
@@ -473,23 +480,62 @@ test('CodeQL SARIF (INP-02): yüksek ve kritik bulgu kapıyı durdurur, altı uy
     ],
   );
   assert.ok(f.every((x) => !x.message.includes('SELECT')));
-  // Eşik tam 7.0: durdurur; uzantı kuralı (CodeQL paketleri) da bulunur.
-  const ext: SarifLog = {
-    version: '2.1.0',
-    runs: [
-      {
-        tool: { driver: { rules: [] }, extensions: [{ rules: [{ id: 'py/path-injection', properties: { 'security-severity': '7.0' } }] }] },
-        results: [{ ruleId: 'py/path-injection', rule: { index: 0, toolComponent: { index: 0 } }, locations: at('apps/ai/x.py', 9) }],
-      },
-    ] as SarifLog['runs'],
-  };
-  assert.equal(checkSarif([ext], new Set())[0]?.level, 'error');
-  // Kayıtlı bastırma yalnız aynı kural ve dosyada geçer.
-  assert.deepEqual(checkSarif([log(results.slice(0, 1))], new Set(['js/sql-injection apps/api/src/a.ts'])), []);
-  assert.equal(checkSarif([log(results.slice(0, 1))], new Set(['js/sql-injection apps/api/src/z.ts']))[0]?.level, 'error');
-  // Hiç çıktı yok, sürüm yanlış ya da results eksik: "bulgu yok" sayılmaz.
+  // Eşik tam 7.0: durdurur.
+  const seven = [{ id: 'py/path-injection', properties: { 'security-severity': '7.0', tags: ['security'] } }];
+  assert.equal(checkSarif([log([{ ruleId: 'py/path-injection', rule: ref(0), locations: at('apps/ai/x.py', 9) }], seven)], new Set())[0]?.level, 'error');
+
+  // Olumlu: tamamlanmış bulgusuz analiz ve kapsamı doğrulanmış süreli istisna geçer; özet satırı yazılır.
+  const lines: string[] = [];
+  assert.deepEqual(checkSarif([log([])], new Set(), { expectLanguages: ['javascript-typescript'], report: (l) => lines.push(l) }), []);
+  assert.match(lines[0] ?? '', /javascript-typescript koşusu, codeql\/javascript-queries; 0 sonuç, 0 engelleyici/);
+  assert.deepEqual(checkSarif([log(results.slice(0, 1))], new Set(['js/sql-injection apps/api/src/a.ts:12'])), []);
+  // Olumsuz: aynı dosyada farklı konumdaki yeni yüksek bulgu istisnaya girmez; eski dosya düzeyi anahtar da geçmez.
+  assert.equal(checkSarif([log([{ ...results[0], locations: at('apps/api/src/a.ts', 40) }])], new Set(['js/sql-injection apps/api/src/a.ts:12']))[0]?.level, 'error');
+  assert.equal(checkSarif([log(results.slice(0, 1))], new Set(['js/sql-injection apps/api/src/a.ts']))[0]?.level, 'error');
+  // Olumsuz: SARIF içi bastırma kayıtsız geçmez.
+  const suppressed = [{ ...results[0], suppressions: [{ kind: 'inSource' }] }];
+  assert.equal(checkSarif([log(suppressed)], new Set())[0]?.level, 'error');
+  // Olumsuz: güvenlik kuralında eksik ya da geçersiz önem, kuralı bulunamayan sonuç hata.
+  for (const sev of [undefined, 'yüksek', '11']) {
+    const rules = [{ id: 'js/xss', properties: { ...(sev === undefined ? {} : { 'security-severity': sev }), tags: ['security'] } }];
+    const [x] = checkSarif([log([{ ruleId: 'js/xss', rule: ref(0), locations: at('apps/web/x.ts', 2) }], rules)], new Set());
+    assert.deepEqual([x?.level, /geçersiz önem/.test(x?.message ?? '')], ['error', true], String(sev));
+  }
+  assert.equal(checkSarif([log([{ ruleId: 'js/yok', locations: at('apps/web/x.ts', 2) }])], new Set())[0]?.level, 'error');
+
+  // Tarama kanıtı: hiç çıktı, boş runs, başka üretici, sorgu paketi yok, yürütme kaydı yok ya da başarısız, başka dil.
   assert.throws(() => checkSarif([], new Set()), SarifFormatError);
   assert.throws(() => checkSarif([{ version: '2.0.0', runs: [] }], new Set()), SarifFormatError);
-  assert.throws(() => checkSarif([{ version: '2.1.0', runs: [{ tool: {} }] as SarifLog['runs'] }], new Set()), SarifFormatError);
-  assert.deepEqual(checkSarif([log([])], new Set()), []);
+  assert.throws(() => checkSarif([{ version: '2.1.0', runs: [] }], new Set()), /koşusu yok/);
+  assert.throws(() => checkSarif([{ version: '2.1.0', runs: [{ tool: {} }] as SarifLog['runs'] }], new Set()), /CodeQL değil/);
+  assert.throws(() => checkSarif([log([], RULES, { tool: { driver: { name: 'Semgrep' } } })], new Set()), /CodeQL değil/);
+  assert.throws(() => checkSarif([log([], RULES, { tool: { driver: { name: 'CodeQL' }, extensions: [{ name: 'codeql/javascript-all' }] } })], new Set()), /sorgu paketi/);
+  assert.throws(() => checkSarif([log([], RULES, { invocations: undefined })], new Set()), /yürütme kaydı/);
+  assert.throws(() => checkSarif([log([], RULES, { invocations: [] })], new Set()), /yürütme kaydı/);
+  assert.throws(() => checkSarif([log([], RULES, { invocations: [{ executionSuccessful: false }] })], new Set()), /başarısız/);
+  assert.throws(() => checkSarif([log([], RULES, { results: undefined })], new Set()), /results yok/);
+  assert.throws(() => checkSarif([log([])], new Set(), { expectLanguages: ['python'] }), /beklenmeyen CodeQL kategorisi/);
+  assert.throws(() => checkSarif([log([], RULES, { automationDetails: undefined })], new Set(), { expectLanguages: ['javascript-typescript'] }), /beklenmeyen/);
+  assert.throws(() => checkSarif([log([])], new Set(), { expectLanguages: ['javascript-typescript', 'python'] }), /beklenen dilin CodeQL koşusu yok: python/);
+});
+
+test('CodeQL istisnaları (D5-05): anahtar bulguya bağlı, gözden geçirme tarihi ve en çok 180 günlük bitiş zorunlu; depodaki kayıt geçerli', () => {
+  const now = new Date('2026-12-18T12:00:00Z');
+  const ok = { key: 'js/sql-injection apps/api/src/a.ts:12', reason: 'gerekçe', reviewed: '2026-12-18', expires: '2027-03-01' };
+  assert.deepEqual(codeqlExceptions([ok], now), { active: new Set([ok.key]), problems: [] });
+  const bad = [
+    { ...ok, key: 'js/sql-injection apps/api/src/a.ts' },
+    { ...ok, key: 'js/sql-injection apps/api/src/a.ts:0' },
+    { ...ok, reviewed: undefined },
+    { ...ok, reviewed: '2027-01-01' },
+    { ...ok, reviewed: '2026-01-01' },
+    { ...ok, expires: '2028-01-01' },
+    { ...ok, expires: '2026-12-01' },
+    { ...ok, reason: '' },
+  ];
+  const r = codeqlExceptions(bad, now);
+  assert.equal(r.active.size, 0);
+  assert.deepEqual(r.problems.map((p) => p.rule), ['unbound', 'unbound', 'unreviewed', 'unreviewed', 'unreviewed', 'too-long', 'expired', 'invalid']);
+  const repo = JSON.parse(readFileSync(join(ROOT, 'tools/ci-gates/codeql-exceptions.json'), 'utf8')) as CodeqlException[];
+  assert.deepEqual(codeqlExceptions(repo, now).problems, []);
 });

@@ -146,11 +146,14 @@ export class EmailOutbox {
    * gönderimden sonra silinir. worker bağlantısız pazarlama iletisini göndermez (fail-closed). Tekilleştirme anahtarı
    * çakışırsa ekleme `email_outbox_dedupe_uq` ile düşer ve transaction'la birlikte bağlantı da yazılmaz. `ON CONFLICT`
    * kullanılmaz: hedef sütunda SELECT yetkisi ister, api ise kutuyu okuyamaz.
+   * 0059 (D5-07): bağlantı önce, teslim adresiyle kaydedilir; adres konunun doğrulanmış adresi değilse veritabanı
+   * reddeder ve ileti hiç yazılmaz (transaction düşer: bağlantı, ileti ve olay yok).
    */
   async enqueueMarketing(trx: Transaction<Database>, mail: MarketingEmail): Promise<void> {
     if (!hasTemplate(mail.template, mail.version)) throw new Error('template_unknown');
     const id = uuidv7();
     const token = newUnsubscribeToken();
+    await sql`SELECT identity.issue_marketing_unsubscribe(${mail.subject.type}, ${mail.subject.id}::uuid, ${mail.to}, ${unsubscribeTokenHash(token)})`.execute(trx);
     const sealed = this.key.seal(Buffer.from(JSON.stringify({ unsubscribe: token }), 'utf8'), secretAad(id, mail.template));
     await trx
       .insertInto('notifications.email_outbox')
@@ -169,7 +172,6 @@ export class EmailOutbox {
         dedupe_key: mail.dedupeKey,
       })
       .execute();
-    await sql`SELECT identity.issue_marketing_unsubscribe(${mail.subject.type}, ${mail.subject.id}::uuid, ${unsubscribeTokenHash(token)})`.execute(trx);
     await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'marketing' });
   }
 

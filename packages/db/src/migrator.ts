@@ -1,8 +1,11 @@
 // SQL dosyası tabanlı migration çalıştırıcısı (41-data-model §18).
 // - Her dosya `NNNN_ad.sql`; içinde `-- migrate:up` ve `-- migrate:down` bölümleri (dbmate biçimi).
-// - Her migration kendi transaction'ında, `lock_timeout = 5s` ile çalışır.
+// - `up`: bekleyen migration'lar ve ardından `grants.sql` (idempotent yetki betiği) tek transaction'da, `lock_timeout = 5s`
+//   ile çalışır (D5-08, AZ-02): yapı ve yetki birlikte görünür ya da hiçbiri uygulanmaz. Yükseltme penceresinde yeni yapı
+//   eski yetkiyle kalmaz; grants betiği düşerse migration'lar da geri alınır. Bekleyen yoksa yalnız grants uygulanır.
+// - `down`: her migration kendi transaction'ında. grants.sql en son sürümü anlatır, geri almadan sonra çalışmaz: geri
+//   alma bölümü önceki sürümün yetkisini kendisi geri verir.
 // - Uygulanan dosyanın içeriği sonradan değişirse çalıştırıcı durur (sağlama toplamı).
-// - Her `up` sonunda `grants.sql` yeniden uygulanır (idempotent yetki betiği).
 // - Yalnız `migrator` rolüyle bağlanılır; uygulama süreçleri migration çalıştırmaz.
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
@@ -141,16 +144,32 @@ export class Migrator {
       // Denetim D-07 (AZ-02): sahip rolün yeni fonksiyonları ilk DDL'den itibaren PUBLIC'e açık doğmaz. grants.sql
       // aynı ayarı sonda yeniden kurar; ilk kurulumda migration'lar ile grants arasındaki pencere böylece kapanır.
       await this.runInTransaction(client, 'ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC');
-      for (const m of all) {
-        if (done.has(m.version)) continue;
-        await this.runInTransaction(client, m.up, {
-          text: 'INSERT INTO migrations.applied (version, name, checksum) VALUES ($1, $2, $3)',
-          values: [m.version, m.name, m.checksum],
-        });
-        ran.push(`${m.version}_${m.name}`);
-        this.log(`up   ${m.version}_${m.name}`);
+      const pending = all.filter((m) => !done.has(m.version));
+      await client.query('BEGIN');
+      try {
+        await client.query("SET LOCAL lock_timeout = '5s'");
+        for (const m of pending) {
+          try {
+            await client.query(m.up);
+          } catch (err) {
+            this.log(`hata ${m.version}_${m.name}`);
+            throw err;
+          }
+          await client.query('INSERT INTO migrations.applied (version, name, checksum) VALUES ($1, $2, $3)', [m.version, m.name, m.checksum]);
+          ran.push(`${m.version}_${m.name}`);
+        }
+        try {
+          await client.query(grants);
+        } catch (err) {
+          this.log('hata grants.sql');
+          throw err;
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
       }
-      await this.runInTransaction(client, grants);
+      for (const name of ran) this.log(`up   ${name}`);
       return ran;
     });
   }

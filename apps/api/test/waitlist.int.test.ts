@@ -380,7 +380,7 @@ test('pazarlama çıkma bağlantısı (0058; ACC-06 AC3, DAT-01): her pazarlama 
     [kerem],
   );
   const controller = new AbortController();
-  await worker.get(EmailSendHandler).handle({ emailOutboxId: bare?.id ?? '' }, { jobId: 'test', attemptsMade: 0, isFinalAttempt: false, signal: controller.signal });
+  await worker.get(EmailSendHandler).handle({ emailOutboxId: bare?.id ?? '' }, { jobId: 'test', attemptsMade: 0, isFinalAttempt: false, signal: controller.signal, deadline: Date.now() + 3_600_000 });
   assert.deepEqual(await settled(bare?.id ?? ''), { status: 'suppressed', secret: false, error: 'unsubscribe_missing' });
   assert.equal(await readFile(join(mailDir, `${bare?.id ?? ''}.eml`), 'utf8').catch(() => null), null);
 });

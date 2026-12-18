@@ -2,7 +2,9 @@
 // kuyruk için bir BullMQ işçisi açar. Kurallar:
 // - Sonlu deneme: kuyruk kataloğundaki sayı aşılınca iş "ölü" olur, alarm log'u yazılır (sonsuz retry yok).
 // - Süre sınırı: işleyici süreyi aşarsa iş başarısız sayılır ve yeniden denenir; bu yüzden işleyiciler
-//   idempotent olmak zorundadır (etki koşullu geçiş ya da processed_event ile tekilleşir).
+//   idempotent olmak zorundadır (etki koşullu geçiş ya da processed_event ile tekilleşir). Süre dolunca işleyiciye
+//   iptal sinyali gider; deneme, işleyici bitene dek (en çok SETTLE_GRACE_MS) sonuçlandırılmaz: yeniden deneme ve
+//   kapanış eski denemenin çalışan sorgusuyla örtüşmez (D5-03, RES-03). İşleyici bitiş anını `ctx.deadline`'dan okur.
 // - Kalıcı hata `PermanentJobError` ile bildirilir: yeniden denenmez.
 // - İş verisi log'a yazılmaz; yalnız kuyruk, iş kimliği ve hata kodu.
 import { type BeforeApplicationShutdown, Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
@@ -32,6 +34,8 @@ export interface JobContext {
   attemptsMade: number;
   isFinalAttempt: boolean;
   signal: AbortSignal;
+  /** Deneme süresinin bittiği an (epoch ms); uzun işleyici sorgularını buna göre sınırlar. */
+  deadline: number;
 }
 
 export interface JobHandler<Q extends QueueName> {
@@ -47,8 +51,51 @@ export class PermanentJobError extends UnrecoverableError {
   }
 }
 
-class JobTimeoutError extends Error {
+export class JobTimeoutError extends Error {
   readonly code = 'job_timeout';
+}
+
+/** Süre dolduktan sonra işleyicinin bitmesi için beklenen en uzun süre. */
+export const SETTLE_GRACE_MS = 10_000;
+
+/**
+ * İşi süre bütçesiyle çalıştırır. Süre içinde biten iş sonucunu (ya da hatasını) döndürür. Süre dolunca sinyal iptal
+ * edilir ve işin bitmesi `graceMs` kadar beklenir; ardından `JobTimeoutError`. İş bu sürede de bitmezse `onOverrun`
+ * çağrılır (iş arka planda sürüyor demektir; alarm log'u). Geç gelen hata yutulur: deneme zaten zaman aşımıdır.
+ */
+export async function runWithBudget(
+  work: (signal: AbortSignal, deadline: number) => Promise<void>,
+  timeoutMs: number,
+  graceMs: number = SETTLE_GRACE_MS,
+  onOverrun?: () => void,
+): Promise<void> {
+  const controller = new AbortController();
+  const deadline = Date.now() + timeoutMs;
+  const settled = work(controller.signal, deadline).then(
+    () => ({ ok: true as const }),
+    (err: unknown) => ({ ok: false as const, err }),
+  );
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutMs);
+  });
+  const first = await Promise.race([settled, timedOut]);
+  clearTimeout(timer);
+  if (first !== 'timeout') {
+    if (first.ok) return;
+    throw first.err;
+  }
+  controller.abort();
+  let grace: NodeJS.Timeout | undefined;
+  const late = await Promise.race([
+    settled.then(() => true),
+    new Promise<false>((resolve) => {
+      grace = setTimeout(() => resolve(false), graceMs);
+    }),
+  ]);
+  clearTimeout(grace);
+  if (!late) onOverrun?.();
+  throw new JobTimeoutError('job_timeout');
 }
 
 @Injectable()
@@ -128,27 +175,19 @@ export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutd
 
   private async attempt(handler: JobHandler<QueueName>, job: Job, data: unknown): Promise<void> {
     const def = QUEUES[handler.queue];
-    const controller = new AbortController();
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new JobTimeoutError('job_timeout'));
-      }, def.timeoutMs);
-    });
-    try {
-      await Promise.race([
+    await runWithBudget(
+      (signal, deadline) =>
         handler.handle(data as JobData[QueueName], {
           jobId: job.id ?? '',
           attemptsMade: job.attemptsMade,
           isFinalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
-          signal: controller.signal,
+          signal,
+          deadline,
         }),
-        timeout,
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+      def.timeoutMs,
+      Math.min(SETTLE_GRACE_MS, def.timeoutMs),
+      () => this.logger.error({ event: 'job.overrun', queue: handler.queue, jobId: job.id }),
+    );
   }
 
   async beforeApplicationShutdown(): Promise<void> {

@@ -678,7 +678,7 @@ test('D2-02 (BUS-05, AZ-01): dağıtımdan sonra, teslimden önce çıkarılan �
 
   // E-posta: çıkarılan üyeye taşıyıcı çağrılmaz (expired, scope_lost); kalan misafire bir kez gider, tekrar teslim ikinci kez göndermez.
   sentMail.length = 0;
-  const ctx = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal };
+  const ctx = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal, deadline: Date.now() + 3_600_000 };
   for (const q of queued) await emailSend.handle({ emailOutboxId: q.id }, ctx);
   for (const q of queued) await emailSend.handle({ emailOutboxId: q.id }, ctx);
   assert.deepEqual(sentMail.map((m) => m.to), [`ada.${run}@example.test`]);
@@ -723,7 +723,7 @@ test('D3-02 (BUS-05, AZ-01): silinen plandaki üyeye kuyruktaki e-posta ve push 
   await asOwner('UPDATE trips.trip SET deleted_at = now() WHERE id = $1', [tripId]);
   sentMail.length = 0;
   pushes.length = 0;
-  const ctx = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal };
+  const ctx = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal, deadline: Date.now() + 3_600_000 };
   await emailSend.handle({ emailOutboxId: queued.id }, ctx);
   assert.deepEqual(sentMail, []);
   const [st] = await asOwner<{ status: string; last_error_code: string | null }>('SELECT status, last_error_code FROM notifications.email_outbox WHERE id = $1', [queued.id]);

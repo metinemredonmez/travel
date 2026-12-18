@@ -35,7 +35,7 @@ let api: Handle;
 let worker: Handle;
 let emails: EmailOutbox;
 
-const ctx: JobContext = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal };
+const ctx: JobContext = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal, deadline: Date.now() + 3_600_000 };
 
 class Recorder implements JobPublisher {
   readonly calls: { queue: QueueName; name: string; data: unknown; opts: PublishOptions }[] = [];
@@ -280,6 +280,80 @@ test('pazarlama iletisi (ACC-06 AC3): yalnız güncel pazarlama rızası olan et
     await handler().handle({ emailOutboxId: after }, ctx);
     assert.equal((await row(after)).status, 'suppressed');
     assert.ok(!(await mailFiles()).includes(`${after}.eml`));
+  } finally {
+    await asOwner('DELETE FROM identity.marketing_unsubscribe_token WHERE subject_id = $1', [userId]);
+    await asOwner('DELETE FROM identity.app_user WHERE id = $1', [userId]);
+  }
+});
+
+test('pazarlama iletisi (D5-07, D5-09; AZ-02, BUS-02): bağlantı yalnız konunun adresine üretilir; devirden hemen önce bağlantı ve güncel karar yeniden sorulur, arada verilen ret iletiyi durdurur', async () => {
+  const to = `pazarlama-devir.${run}@example.test`;
+  const [u] = await asOwner<{ id: string }>("INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ($1, 'admin_seed') RETURNING id", [to]);
+  const userId = u?.id ?? '';
+  const marketing = async (address = to): Promise<{ key: string; id: string | undefined }> => {
+    const key = `pazarlama-${uuidv7()}`;
+    await api.db.transaction().execute((trx) =>
+      emails.enqueueMarketing(trx, {
+        to: address,
+        subject: { type: 'user', id: userId },
+        template: 'account_deletion_scheduled',
+        version: '1',
+        payload: { effectiveAt: '2027-01-15T21:30:00.000Z' },
+        dedupeKey: key,
+      }),
+    );
+    const [r] = await asOwner<{ id: string }>('SELECT id FROM notifications.email_outbox WHERE dedupe_key = $1', [key]);
+    return { key, id: r?.id };
+  };
+  const consent = (action: 'granted' | 'withdrawn') =>
+    asOwner(
+      `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+       VALUES ('user', $1, 'marketing_email', $2, 'pazarlama', 'test', 'web', 'pending')`,
+      [userId, action],
+    );
+  let sends = 0;
+  const counting: MailTransport = {
+    send: (m) => {
+      sends += 1;
+      return new FileMailTransport(config.mail).send(m);
+    },
+  };
+  try {
+    await consent('granted');
+    // Başka adrese giden iletiye bu konunun bağlantısı üretilemez: transaction düşer, ileti ve bağlantı yazılmaz.
+    const tokensBefore = await asOwner<{ n: number }>('SELECT count(*)::int AS n FROM identity.marketing_unsubscribe_token WHERE subject_id = $1', [userId]);
+    await assert.rejects(marketing(`pazarlama-baska.${run}@example.test`), /recipient does not match subject/);
+    const tokensAfter = await asOwner<{ n: number }>('SELECT count(*)::int AS n FROM identity.marketing_unsubscribe_token WHERE subject_id = $1', [userId]);
+    assert.deepEqual(tokensAfter, tokensBefore);
+    assert.deepEqual(await asOwner("SELECT 1 FROM notifications.email_outbox WHERE to_address = $1", [`pazarlama-baska.${run}@example.test`]), []);
+
+    // Sıralama: satır alındıktan sonra, taşıyıcıya vermeden önce tamamlanan ret iletiyi durdurur.
+    const late = await marketing();
+    const claim = await handler(counting).claimJob(late.id ?? '');
+    assert.equal(claim.kind, 'send');
+    await consent('withdrawn');
+    if (claim.kind === 'send') await handler(counting).deliver(claim.row, ctx);
+    const stopped = await row(late.id ?? '');
+    assert.deepEqual([stopped.status, stopped.last_error_code, stopped.has_secret], ['suppressed', 'consent_withdrawn', false]);
+    assert.equal(sends, 0);
+    assert.ok(!(await mailFiles()).includes(`${late.id}.eml`));
+
+    // Bağlantı alındıktan sonra geçersizleşirse (silindi) ileti gitmez: çalışmayan ret bağlantısıyla pazarlama yok.
+    await consent('granted');
+    const orphan = await marketing();
+    const claim2 = await handler(counting).claimJob(orphan.id ?? '');
+    assert.equal(claim2.kind, 'send');
+    await asOwner('DELETE FROM identity.marketing_unsubscribe_token WHERE subject_id = $1', [userId]);
+    if (claim2.kind === 'send') await handler(counting).deliver(claim2.row, ctx);
+    const invalid = await row(orphan.id ?? '');
+    assert.deepEqual([invalid.status, invalid.last_error_code], ['suppressed', 'unsubscribe_invalid']);
+    assert.equal(sends, 0);
+
+    // Olumlu: bağlantı geçerli ve izin güncel → gider.
+    const ok = await marketing();
+    await handler(counting).handle({ emailOutboxId: ok.id ?? '' }, ctx);
+    assert.equal((await row(ok.id ?? '')).status, 'sent');
+    assert.equal(sends, 1);
   } finally {
     await asOwner('DELETE FROM identity.marketing_unsubscribe_token WHERE subject_id = $1', [userId]);
     await asOwner('DELETE FROM identity.app_user WHERE id = $1', [userId]);

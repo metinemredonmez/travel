@@ -62,7 +62,7 @@ const expected = (cell: Cell, t: TravelTarget) => {
   return { durationS: p.time, distanceM: Math.round(p.distance * 1000), approximate: false };
 };
 
-const ctx = (): JobContext => ({ jobId: 'test', attemptsMade: 0, isFinalAttempt: true, signal: new AbortController().signal });
+const ctx = (): JobContext => ({ jobId: 'test', attemptsMade: 0, isFinalAttempt: true, signal: new AbortController().signal, deadline: Date.now() + 3_600_000 });
 
 before(async () => {
   await migrateTestDb();

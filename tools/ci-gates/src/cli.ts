@@ -6,7 +6,8 @@
 //   deps        (ağ: OSV ve CISA KEV)
 //   sbom        [--out dosya]
 //   evidence    --junit dosya [--junit dosya]... [--out dosya]   (eşlenen kontrol testleri bu koşuda geçti mi)
-//   codeql      --sarif dosya-ya-da-dizin [--sarif ...]   (CodeQL sonucu; yüksek ve kritik bulgu kapıyı durdurur)
+//   codeql      --sarif dosya-ya-da-dizin [--sarif ...] [--expect-language dil ...]   (CodeQL sonucu; yüksek ve kritik
+//               bulgu kapıyı durdurur; tarama kaydı ve beklenen dil doğrulanır)
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeExceptions, type BaseChoice, chooseBase, commitExists, type Exception, type Finding, git, inCi, print, ROOT } from './common.ts';
@@ -115,9 +116,18 @@ async function main(): Promise<number> {
       const files = paths.flatMap((p) =>
         statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith('.sarif')).map((f) => join(p, f)) : [p],
       );
-      const ex = exceptions('codeql-exceptions.json');
+      const list = JSON.parse(readFileSync(join(ROOT, 'tools/ci-gates/codeql-exceptions.json'), 'utf8')) as sarif.CodeqlException[];
+      const ex = sarif.codeqlExceptions(list);
+      const expectLanguages = option(args, '--expect-language');
       try {
-        findings = [...ex.problems, ...sarif.check(files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as sarif.SarifLog), ex.active)];
+        findings = [
+          ...ex.problems,
+          ...sarif.check(
+            files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as sarif.SarifLog),
+            ex.active,
+            { ...(expectLanguages.length > 0 ? { expectLanguages } : {}), report: (line) => console.log(line) },
+          ),
+        ];
       } catch (err) {
         // Tarama çıktısı yok ya da bozuk: kapı düşer, "bulgu yok" sayılmaz.
         if (!(err instanceof sarif.SarifFormatError || err instanceof SyntaxError)) throw err;

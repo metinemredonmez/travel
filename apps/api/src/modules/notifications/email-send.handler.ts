@@ -10,6 +10,10 @@
 // 3. Gizli yük açılır, şablon işlenir, taşıyıcı satır kimliğiyle gönderir (idempotent).
 //    Pazarlama iletisi (0058) gizli yükteki çıkma bağlantısıyla gider: metnin sonuna ret yolu, başlığa RFC 8058 tek
 //    tıkla ret. Bağlantısı olmayan pazarlama satırı gönderilmez (`suppressed`, `unsubscribe_missing`).
+//    Taşıyıcıya vermeden hemen önce (0059; D5-07, D5-09, BUS-02) bağlantının bu alıcıya ait olduğu ve adresin güncel
+//    kararı yeniden sorulur. Sıralama kuralı: bu denetimden önce tamamlanmış ret iletiyi durdurur (`suppressed`,
+//    `consent_withdrawn`); bağlantı alıcıya ait değilse ileti gitmez (`suppressed`, `unsubscribe_invalid`). Denetimden
+//    sonraki ret bir sonraki iletiden itibaren geçerlidir; taşıyıcıya verilmiş ileti geri çağrılamaz.
 // 4. `sent` yazılır, gizli yük silinir. Gönderim hatasında `failed` + sonraki deneme zamanı; BullMQ yeniden dener.
 // Log'a adres yalnız maskeli, kod hiç yazılmaz (LOG-02).
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -24,27 +28,26 @@ import { type JobContext, type JobHandler, JobRegistry } from '../../platform/wo
 import { SECRET_PURPOSE, secretAad } from './address.js';
 import { MAIL_TRANSPORT, type MailTransport, MailTransportError } from './mail-transport.js';
 import { renderEmail } from './templates.js';
-import { UNSUBSCRIBE_TOKEN_PATTERN, unsubscribeLinks, withUnsubscribeFooter } from './unsubscribe.js';
+import { UNSUBSCRIBE_TOKEN_PATTERN, unsubscribeLinks, unsubscribeTokenHash, withUnsubscribeFooter } from './unsubscribe.js';
 
 const TERMINAL = ['sent', 'suppressed', 'expired'] as const;
 
 /** İçeriği plandan gelen şablonlar: kapsamsız satırı gönderilmez (D3-02; 0051 CHECK ile aynı liste). */
 export const PLAN_SCOPED_TEMPLATES: ReadonlySet<string> = new Set(['trip_notice', 'daily_digest']);
 
-type Claim =
+export interface ClaimedEmail {
+  id: string;
+  category: string;
+  to: string;
+  template: string;
+  version: string;
+  payload: Record<string, unknown>;
+  sealed: { ciphertext: Buffer; wrappedDek: Buffer; keyVersion: number } | undefined;
+}
+
+export type Claim =
   | { kind: 'skip'; reason: 'gone' | 'terminal' | 'expired' | 'suppressed' | 'scope_lost' | 'scope_missing' }
-  | {
-      kind: 'send';
-      row: {
-        id: string;
-        category: string;
-        to: string;
-        template: string;
-        version: string;
-        payload: Record<string, unknown>;
-        sealed: { ciphertext: Buffer; wrappedDek: Buffer; keyVersion: number } | undefined;
-      };
-    };
+  | { kind: 'send'; row: ClaimedEmail };
 
 /**
  * Kapsamlı iletinin teslim anındaki içeriği: üyeliği kalmayan plan yoksa aynı nesne, günlük özette yalnız etkin
@@ -84,15 +87,23 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
   }
 
   async handle({ emailOutboxId }: { emailOutboxId: string }, ctx: JobContext): Promise<void> {
-    const claim = await this.db.transaction().execute((trx) => this.claim(trx, emailOutboxId));
+    const claim = await this.claimJob(emailOutboxId);
     if (claim.kind === 'skip') {
       if (claim.reason === 'expired' || claim.reason === 'suppressed' || claim.reason === 'scope_lost' || claim.reason === 'scope_missing') {
         this.logger.log({ event: `email.${claim.reason}`, emailOutboxId });
       }
       return;
     }
-    const { row } = claim;
+    await this.deliver(claim.row, ctx);
+  }
 
+  /** 1–2. adım: satır kilitlenir, kapılar uygulanır, `sending` yazılır (kendi transaction'ı). */
+  claimJob(emailOutboxId: string): Promise<Claim> {
+    return this.db.transaction().execute((trx) => this.claim(trx, emailOutboxId));
+  }
+
+  /** 3–4. adım: gizli yük açılır, ileti hazırlanır, pazarlamada devir öncesi denetimden sonra taşıyıcıya verilir. */
+  async deliver(row: ClaimedEmail, ctx: Pick<JobContext, 'attemptsMade'>): Promise<void> {
     let secret: Record<string, unknown> = {};
     if (row.sealed) {
       try {
@@ -120,6 +131,15 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
         const links = unsubscribeLinks(this.config.appPublicOrigin, unsubscribe);
         rendered = withUnsubscribeFooter(rendered, links);
         listUnsubscribe = links.oneClick;
+        // Devir öncesi son denetim (0059): bağlantı bu alıcının mı, adresin güncel kararı izin mi.
+        const { rows } = await sql<{ r: string }>`SELECT identity.marketing_delivery_check(${row.to}, ${unsubscribeTokenHash(unsubscribe)}) AS r`.execute(this.db);
+        const verdict = rows[0]?.r;
+        if (verdict !== 'ok') {
+          const code = verdict === 'withdrawn' ? 'consent_withdrawn' : 'unsubscribe_invalid';
+          await this.close(row.id, 'suppressed', code);
+          this.logger.log({ event: `email.${code}`, emailOutboxId: row.id });
+          return;
+        }
       }
       const sent = await this.transport.send({ id: row.id, to: row.to, subject: rendered.subject, text: rendered.text, listUnsubscribe });
       await this.db
