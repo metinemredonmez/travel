@@ -1,0 +1,343 @@
+# Tasarım araştırması: web sitesi, mobil ve yönetim paneli (18.12.2026)
+
+Bu belge ürünün **görünüşünü** inceler: düzen, gezinme, renk, yazı, simge, fotoğraf, harita, yoğunluk. Özellik kıyası ayrı belgede: [DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md](DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md). Ekranların listesi: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md). Bu aşamada kod yok.
+
+**Sahibin kararı (18.12.2026):** Tasarım **minimalist** olacak.
+
+**Ürün karışımı (CLAUDE.md, kaynak fikir):**
+- Trivago: karşılaştırma;
+- Airbnb ve Hipcamp: konaklama;
+- GetYourGuide: aktivite;
+- TheFork: restoran;
+- Wanderlog, Splitwise ve Partiful: grup planı.
+
+Bu belge her yüzey için bu örneklerden hangisine bakılacağını söyler.
+
+**Yöntem:**
+- 18.12.2026'da sekiz sayfa tarayıcıda açıldı. Masaüstünde, oturum açmadan bakıldı; çerez pencerelerine dokunulmadı. Açılan sayfalar:
+  - Airbnb: Türkiye ana sayfası ve Sapanca araması;
+  - Hipcamp: ana sayfa ve arama;
+  - Wanderlog, Partiful, Komoot, Etstur ve Obilet: ana sayfalar.
+- Yayımlanmış yazılar, sürüm notları ve tasarım sistemi sayfaları okundu.
+- Ingot UI tasarım sistemleri MCP ile yalnız okundu.
+- Ekran görüntüleri depoya konmadı; başkalarına ait içerik.
+
+Kaynak işaretleri: (Ü) üreticinin kendi sayfası, (B) bağımsız kaynak, (T) tarayıcıda görüldü. Bütün erişimler 18.12.2026.
+
+## 1. Kısa sonuç: neye benzesin
+
+| Yüzey | Ana örnek | Alınacak | Alınmayacak |
+|---|---|---|---|
+| Web: ana sayfa ve arama | Airbnb, Hipcamp | Ortada tek arama çubuğu, büyük başlık, tek birincil düğme; sonuçta solda kartlar, sağda harita; süzgeç çipleri | Airbnb'nin 3B simgeleri; kampanya şeritleri |
+| Web: tesis sayfası | Airbnb, Hipcamp, Etstur'un belge rozeti | Büyük fotoğraf, belge ve doğrulama tarihi en üstte | Yoğun fiyat ve kampanya kutuları |
+| Web: grup planı | Wanderlog | Solda program, sağda harita; renkli gün katmanı | Her şeyi tek ekrana sığdırma |
+| Web: davet sayfası | Partiful | Sayfanın kendisi ürün: büyük başlık, kim geliyor, üç RSVP düğmesi; uygulama indirmeden katılım | Parti estetiği (siyah zemin, meme şablonları) |
+| Web: masraf | Splitwise | Bakiye bir bakışta, artı ve eksi ayrımı | Yalnız renge dayanan anlam |
+| Mobil | Airbnb uygulaması, Komoot | Alt menü, fotoğraf ağırlıklı kartlar, haritaya tek dokunuş | Hareketli 3B süsler |
+| Admin | Shopify admin (2026), Linear, Stripe, Airbnb ev sahibi "Bugün" | Sakin ve daralabilen kenar menü; "bugün ne yapılmalı" listesiyle açılan ana sayfa; kısayollar; yoğun ama okunur tablolar | Renkli, grafik ağırlıklı gösterge panosu |
+| Kaçınılacak | Etstur ve Obilet ana sayfaları | Belge rozeti gibi güven öğeleri | Kampanya daireleri, ünlü yüzler, çok sayıda renkli bant |
+
+## 2. Web sitesi ve mobil (kullanıcı yüzü)
+
+### Doğrulanmış
+
+**Airbnb**
+- Ana sayfa (T):
+  - üstte simgeli kategori sekmeleri: Hepsi, Evler, Deneyimler, Hizmetler;
+  - ortada hap biçimli tek arama çubuğu (Yer | Ne zaman | Kişiler) ve yuvarlak arama düğmesi;
+  - altında yatay kayan fotoğraf kartları: köşede rozet ("Misafirlerin favorisi"), kalp, puan, toplam fiyat.
+- Türkiye sitesinde ilk açılışta toplam fiyat penceresi çıktı: fiyatlara bütün ücretler dahil (T).
+- Sapanca araması (T):
+  - solda iki sütun kart, sağda harita; haritada fiyat hapları;
+  - üstte süzgeç çipleri (Mutfak, Havuz, Wifi, Ücretsiz otopark …);
+  - başlıkta sonuç sayısı ("1.000'den fazla ev").
+- 2025 yeniden tasarımı:
+  - konaklama, deneyim ve hizmet tek uygulamada;
+  - yumuşak köşeler, akıcı animasyon;
+  - yaklaşık iki yılda kurulan oyuncu bir simge seti;
+  - Seyahatler sekmesi rezervasyon listesinden "yaşayan bir programa" dönüştü;
+  - tasarım, 3B ve illüstrasyon şirket içinde yapıldı.
+
+  Kaynak: It's Nice That, 14.05.2025 (B).
+- Bloomberg bu simgeleri düz tasarımdan boyutlu tasarıma geçişin parçası olarak yorumladı (13.06.2025, B).
+
+**Hipcamp**
+- Ana sayfa (T):
+  - solda dar simge şeridi: Keşfet, Kaydedilenler, Seyahatler, Gelen kutusu, Ev sahipliği, Yakınımda, Destek;
+  - ortada büyük başlık; altında "Varış noktası / Yol gezisi" anahtarı;
+  - hap arama çubuğu ve turuncu yuvarlak düğme;
+  - sıcak, illüstrasyonlu tanıtım kartları.
+- Arama (T):
+  - süzgeç çipleri: Süzgeçler, Sıralama, Yer türü, Olanaklar, Evcil hayvan, Anında rezervasyon;
+  - sağda harita ve katman düğmesi (milli park, orman);
+  - sonuç yoksa "Tam eşleşme yok" yazısı ve "Süzgeçleri kaldır" düğmesi.
+- Logo yenilendi (Ü). Tanıtım ve illüstrasyonlarda el çizimi tarz var (T).
+
+**Wanderlog** (T)
+- Beyaz zemin, ortalanmış başlık, tek mercan renkli hap düğme ("Start planning").
+- Tanıtım görselinde solda program listesi, sağda harita.
+- App Store notlarına göre program güne ya da kategoriye göre renklendiriliyor; duraklar arası süre ve mesafe gösteriliyor (Ü).
+
+**Partiful**
+- Ana sayfa (T): siyah zemin, çok büyük ve sıkışık büyük harfli başlık, yüzen hap menü, iki düğme ("Create event", "Get the app").
+- Uygulama (Pratt tasarım eleştirisi, 11.02.2025, B):
+  - üç alt sekme: ana sayfa, ortada davet oluştur, profil;
+  - telefon numarasıyla giriş;
+  - RSVP sırası Geliyorum, Belki, Gelemem;
+  - davet her kanaldan (mesaj, e-posta, Instagram, WhatsApp) paylaşılıyor.
+- Aynı eleştirideki zayıf yanlar:
+  - yatay kayan etkinlik satırı çok boşluk bırakıyor;
+  - otomatik hatırlatma kutusu düzenlenebilir görünüyor ama değil.
+
+**Komoot**
+- Ana sayfa (T): tam ekran orman fotoğrafı, büyük beyaz başlık, koyu yeşil düğme.
+- Eylül 2025 yeniden tasarımı (Ü, 15.09.2025):
+  - renk, yazı tipi, simge ve illüstrasyon yenilendi;
+  - aralık ve kontrast iyileştirildi;
+  - rota önizlemesinde fotoğraflar öne alındı;
+  - temel gezinme değişmedi;
+  - 110 yüz yüze görüşme ve 3.000'den fazla anketle yapıldı;
+  - "%80'den fazlası yeni tasarımı tercih etti" (şirket iddiası).
+
+**Splitwise**
+- Grup sayfasında bakiye yeşil ve kırmızı metinle gösteriliyor.
+- Çok para birimli ya da kalabalık gruplarda "artı 2 bakiye daha" gibi özet çıkıyor.
+
+Kaynak: Pratt tasarım eleştirisi, 02.2026 (B).
+
+**Türkiye**
+- Etstur ana sayfası (T):
+  - plaj fotoğraflı üst alan;
+  - beyaz arama kartı içinde seçim düğmeleri (Otel, Tur, Uçak, Villa, Otobüs) ve mavi kare arama düğmesi;
+  - altında ünlü yüzlü kampanya "hikâye" daireleri;
+  - sol üstte seyahat acentası belge numarası rozeti.
+- Obilet ana sayfası (T):
+  - kırmızı marka bandı;
+  - simgeli hap sekmeler (Otobüs, Uçak, Otel, Araç, Feribot);
+  - Nereden / Nereye ve yer değiştirme düğmesi, "Bugün / Yarın" seçimi, yeşil "Otobüs Ara" düğmesi;
+  - QR kodlu uygulama bandı.
+- İkisi de yoğun ve kampanya ağırlıklı.
+- İkisinde de 2025–2026 için duyurulmuş bir yeniden tasarım bulunamadı.
+
+### Varsayım
+- Sayfalara masaüstünden ve oturum açmadan bakıldı. Mobil uygulamalar açılmadı; mobil bilgileri yazılardan ve App Store notlarından geliyor.
+- Airbnb'nin toplam fiyat penceresinin Türkiye'deki bir kurala bağlı olup olmadığı doğrulanmadı.
+- GetYourGuide, TheFork ve Trivago için güncel ve güvenilir bir tasarım kaynağı bulunamadı. Trivago'nun marka sayfası 403 döndü. Bu üçünün görünümü bu belgede değerlendirilmedi.
+
+### Öneri (minimalist yön)
+
+**Genel**
+- Zemin kırık beyaz. Tek vurgu rengi var; renk fotoğraflardan gelir.
+- Tek yazı tipi, iki ağırlık.
+- Her ekranda büyük başlık ve tek birincil düğme (EKRAN'daki ortak kural: "Bir birincil eylem").
+- Simgeler tek çizgi kalınlığında ve sade.
+- Airbnb'nin 3B simgeleri minimalist kararla çelişir; kullanılmaz. En çok boş durumlarda tek bir sade illüstrasyon olur.
+- Hareket kısa ve işlevseldir: yükleniyor, açılıyor, kaydedildi. "Hareketi azalt" ayarına uyulur.
+
+**Ana sayfa (U-01)**
+- Airbnb ve Hipcamp gibi ortada tek hap arama: Nereden | Ne zaman | Kaç kişi | Bütçe.
+- Altında birkaç "his" çipi ("sakin", "doğa yürüyüşü", "göl kenarı").
+- Kampanya şeridi, hikâye dairesi, ünlü yüzü yok.
+
+**Sonuçlar (U-03)**
+- Solda kartlar, sağda harita.
+- Haritadaki haplarda fiyat yerine sürüş süresi ön planda: ürünün farkı menzil.
+- Üstte süzgeç çipleri.
+- Sonuç yoksa Hipcamp gibi "Süzgeçleri kaldır" düğmesi; "kesin eleme" uyarısıyla birlikte.
+
+**Kart**
+- 4:3 fotoğraf.
+- "Doğrulandı · tarih" rozeti, sürüş süresi, hava simgesi, kişi başı tahmin.
+- Kalp yerine "Plana ekle".
+
+**Tesis sayfası (U-07)**
+- Belge ve doğrulama tarihi en üstte. Etstur'daki belge rozetinin sade hâli.
+- Sonra büyük fotoğraf, harita ve kurallar.
+
+**Grup planı (U-15)**
+- Wanderlog gibi: solda program, sağda harita.
+- Masrafta Splitwise gibi bakiye bir bakışta. Yalnız renge güvenilmez; "+ / −" işareti ve "alacaklısın / borçlusun" metni olur (erişilebilirlik).
+
+**Davet sayfası (U-16)**
+- Partiful gibi tek sayfa: büyük plan adı, tarih ve yer durumu, kim geliyor, üç RSVP düğmesi.
+- Uygulama indirmeden katılım.
+- Görsel dil parti değil, doğa: bölge fotoğrafı ve sade yazı.
+
+**Mobil**
+- Alt menü EKRAN §2'deki kararla aynı: Keşfet, Planlar, Bildirimler, Hesap.
+- Seçenek: Partiful gibi ortada "Yeni plan" düğmesi.
+
+**Koyu tema**
+- Ortak kural (EKRAN). Renk değerleri baştan açık ve koyu iki takım olarak tanımlanır.
+
+**Vurgu rengi seçenekleri** (marka adı seçilmediği için geçici):
+
+| Seçenek | Çağrışım | Örnek | Not |
+|---|---|---|---|
+| A. Koyu orman yeşili | Doğa, outdoor, sakinlik | Komoot | Minimalist zeminle en sakin seçenek. Öneri bu. |
+| B. Kamp ateşi turuncusu | Sıcaklık, kamp | Hipcamp, Wanderlog | Dikkat çekici; uyarı rengiyle karışabilir. |
+| C. Göl mavisi | Sapanca, İğneada, su | — | Bağlantı ve bilgi rengiyle karışabilir. |
+
+**Yazı tipi**
+- Türkçe karakterleri (ğ, ş, ı, İ) tam destekleyen tek bir sans-serif. Adaylar Geist ve Inter.
+- Destek, seçimden önce örnek metinle denenecek.
+- Yazı tipi kendi sunucumuzdan sunulur. Böylece dış font servisine istek gitmez, CSP sıkı kalır.
+
+### Açık soru
+- Vurgu rengi A mı, B mi, C mi? Marka adı seçilene kadar geçici mi kalsın?
+- Haritadaki haplarda sürüş süresi mi, fiyat mı önde olsun?
+- Ana sayfada "his" çipleri mi, AI'ya serbest cümle kutusu mu, ikisi birlikte mi?
+
+## 3. Yönetim paneli (admin)
+
+### Doğrulanmış
+
+**Shopify admin, yeni görünüm** (Ü; sayfadaki tarih 24.09.2026)
+- Kenar menü koyu ve simgelere daralabiliyor.
+- Arama, bildirim ve mağaza seçici üst çubuktan kenar menüye taşındı.
+- Her sayfa en önemli bilgiyle başlıyor.
+- Yazılı ilkeler: odak, doğrudanlık (nesnenin üstünde çalışma), katman azaltma, kişilik, ileriye hazırlık.
+- AI yardımcısı kısa işlerde yüzen sohbet; uzun işlerde yan panel.
+- Kullanıcıların alışkanlıklarına dokunmadan yenilemek açık hedef.
+
+**Shopify Polaris "Pro" tasarım dili** (arama özeti; sayfa başka adrese yönlendiği için okunamadı)
+- Hedef verimlilik.
+- Yoğunluk artarken kullanılabilirlik korunur.
+- Görsellerin bir anlamı olur.
+
+**Linear** (Ü)
+- 12.03.2026 yenilemesi:
+  - daha sakin ve tutarlı arayüz;
+  - kenar menü, hedefe varıldıktan sonra öne çıkmasın diye soluklaştırıldı;
+  - küçük simgeler, soluk pasif metin, daha çok dikey boşluk.
+- 16.10.2025'te mobil uygulama yeniden tasarlandı.
+
+**Stripe** (Ü; destek sayfası Mayıs 2024 ve güncel belgeler)
+- Kenar menüde "Kısayollar": sabitlenen ve son ziyaret edilen sayfalar.
+- Ürünler ayrı bölümde; az kullanılanlar "Daha fazla" menüsünde.
+
+**Airbnb ev sahibi uygulaması** (Ü, Mayıs ve Yaz 2025)
+- Uygulama "Bugün" sekmesiyle açılıyor: rezervasyonlar bir bakışta.
+- Takvimde saat saat günlük görünüm var; fiyat ve kurallar takvimden ayarlanıyor.
+- Araçlar beş sekmede.
+
+**Ingot UI** (MCP, salt okunur)
+
+On bir sistem var; Loopo ücretsiz, gerisi Pro. Bize uygun olanlar:
+
+| Sistem | Tanımı | Vurgu, yazı tipi | Bizde nereye uyar | Not |
+|---|---|---|---|---|
+| Loopo (ücretsiz) | Sıcak analitik, yumuşak yüzeyler | #fd4b23, Geist | Temel kabuk ve bileşenler | Token dosyasında koyu tema değerleri var; kurallar "şimdilik yalnız açık" diyor (çelişki, doğrulanacak) |
+| Axon (Pro) | Yoğun veri, sakin çerçeve | #0f766e, Geist | Liste ve ayrıntı sayfalarının görünümü | Yalnız açık tema |
+| Vantage (Pro) | Admin bir bakışta | #e11d48, Geist | Genel bakış | Yalnız açık tema |
+| Veriq (Pro) | Güven ve doğrulama | #4f46e5, Geist + Inter | Dört göz ve belge doğrulama (A-04, A-05) | Yalnız açık tema |
+| Auton (Pro) | Otomasyon kontrol odası | #2563eb, Geist | Arka plan işleri (ADM-10) | Yalnız açık tema |
+| Hue (Pro) | AI ajan değerlendirmesi | #20b65a, Inter | AI işleri ve maliyet | Yalnız açık tema |
+
+Pro sistemlerin kuralı: "bileşenleri başka renklerle yeniden boyama".
+
+Aynı gün yapılan önceki inceleme:
+- Pro dosyalarda çok sayıda satır içi stil var; bu, sıkı CSP ile çakışır.
+- Lisansın 8.3. maddesi, yazılı izin olmadan Pro kodun herkese açık depoya konmasına izin vermiyor.
+
+### Varsayım
+- Türkiye'deki yönetim ve satıcı panelleri giriş gerektirdiği için incelenmedi.
+- Shopify ve Pratt sayfalarının tarihleri alt ajanın sayfa okumasından alındı.
+
+### Öneri (minimalist admin)
+
+**Çerçeve** (Linear ve Shopify çizgisi)
+- Sakin, simgelere daralabilen kenar menü. EKRAN §3'teki menü grupları korunur: sayfa saklanmaz.
+- Üstte konum yolu ve ⌘K arama.
+- İçerik açık zeminde, ince çizgili kartlarla.
+- Vurgu rengi web ile aynı token'dan gelir.
+
+**Genel bakış (A-01)**
+- Airbnb'nin "Bugün" sekmesi gibi bir iş listesiyle açılır. Grafikler sonra gelir. Listede:
+  - bekleyen dört göz onayları;
+  - süresi yaklaşan belgeler;
+  - başarısız arka plan işleri;
+  - SLA'sı yaklaşan bildirimler;
+  - AI bütçesi.
+
+**Kısayollar**
+- Stripe gibi sabitlenen ve son açılan sayfalar kenar menüde durur.
+
+**Yoğunluk**
+- Tablolarda sıkı satır (Polaris Pro çizgisi).
+- Ayrıntı sayfasında üstte ad, durum, engel ve sıradaki adım; bu, mevcut kuralla aynı.
+
+**Ingot**
+- Temel Loopo olsun. Vurgu rengi token değeriyle web rengine çekilir. Loopo'nun kuralı yalnız `--fu-*` token kullanmak; token değerini değiştirmek bu kurala aykırı değil.
+- Axon (sakin çerçeve) ve Veriq (doğrulama ekranları) yalnız görsel referans olsun.
+- Bu öneri aynı günkü önceki incelemeyle aynı yönde.
+
+**Koyu tema**
+- Shopify gibi kenar menü koyu, içerik açık olabilir. Tam koyu tema Loopo token'larıyla sonra eklenir.
+
+**AI yardımcısı**
+- Yönetimde ileride AI yardımcısı olursa Shopify gibi yan panelde çalışır. Şimdilik kapsam dışı.
+
+### Açık soru
+- Ingot lisansı: üç yol var (bekleyen karar):
+  - yazılı izin;
+  - deponun özel yapılması;
+  - ayrı ve özel bir admin deposu.
+- Loopo'nun ücretsiz katmanı herkese açık depoya konabilir mi? Lisans metninde doğrulanacak.
+- Admin kenar menüsü koyu mu, açık mı olsun?
+
+## 4. Ortak tasarım temeli (üç yüzey)
+
+### Öneri
+- **Tek token takımı:** renk, yazı, köşe, gölge ve aralık web, mobil ve adminde aynı adlarla tanımlanır.
+  - Web ve admin Tailwind v4 ile aynı CSS değişkenlerini okur.
+  - Mobil (Expo) aynı değerleri bir JSON'dan alır.
+  - Mobil stil kütüphanesi kararı açık.
+- **Bileşenler:** erişilebilir, stilsiz temel bileşenler (Radix ya da Base UI) ve sınıfla stil. Satır içi stil yok (CSP; WEB kontrolleri).
+- **Erişilebilirlik:**
+  - 44 px dokunma alanı;
+  - AA kontrast;
+  - "Hareketi azalt" ayarına uyum;
+  - landmark ve atlama bağlantısı (EKRAN'daki mevcut kurallar).
+- **Dış istek yok:** yazı tipi, simge ve görseller kendi sunucumuzdan.
+
+### Açık soru
+- Yazı tipi Geist mi, Inter mi? Türkçe örnek metinle denenip seçilecek.
+
+## 5. Sıradaki adımlar
+
+- **Sahibin kararları:** vurgu rengi, admin kenar menüsünün rengi, Ingot lisans yolu.
+- **ADM-S** (admin kabuğu ve MFA'lı giriş): Codex 4. turdan sonra; bu belgenin 3. bölümüne göre.
+- **W-1** (tasarım sistemi ve ana sayfa): token dosyası, ana sayfa ve sonuç sayfası; 2. ve 4. bölümlere göre.
+- **Mobil:** web token'ları kesinleşince MOB-1.
+
+## Kaynaklar (erişim 18.12.2026)
+
+Tarayıcıda görülenler (T):
+- https://www.airbnb.com.tr/ ve https://www.airbnb.com.tr/s/Sapanca/homes (Ü)
+- https://www.hipcamp.com/en-US ve arama sayfası (Ü)
+- https://wanderlog.com/ (Ü)
+- https://partiful.com/ (Ü)
+- https://www.komoot.com/ (Ü)
+- https://www.etstur.com/ (Ü)
+- https://www.obilet.com/ (Ü)
+
+Yazılar ve belgeler:
+- https://www.itsnicethat.com/articles/airbnb-app-redesign-140525 (B, 14.05.2025)
+- https://9to5mac.com/2025/05/13/airbnb-app-redesign-services-experiences-originals/ (B, 13.05.2025)
+- https://www.bloomberg.com/news/articles/2025-06-13/apple-airbnb-ditch-flat-app-icons-for-new-3d-ui-design (B, 13.06.2025)
+- https://www.airbnb.com/d/mayhostnews (Ü, Mayıs 2025)
+- https://news.airbnb.com/en-uk/2025-summer-release-now-you-can-airbnb-more-than-an-airbnb (Ü, 2025)
+- https://www.hipcamp.com/journal/company-news/an-updated-logo-for-hipcamp (Ü)
+- https://apps.apple.com/us/app/wanderlog/id1476732439 (Ü)
+- https://ixd.prattsi.org/2025/02/design-critique-partiful/ (B, 11.02.2025)
+- https://ixd.prattsi.org/2026/02/design-critique-splitwise-mobile-app/ (B, 02.2026)
+- https://newsroom.komoot.com/254252-komoot-unveils-modern-design-as-part-of-ambitious-product-roadmap/ (Ü, 15.09.2025)
+- https://www.shopify.com/blog/admin-new-look (Ü)
+- https://polaris.shopify.com/design/pro-design-language (Ü; yönlendirme nedeniyle okunamadı, arama özeti)
+- https://linear.app/changelog/2026-03-12-ui-refresh (Ü, 12.03.2026)
+- https://linear.app/changelog/2025-10-16-mobile-app-redesign (Ü, 16.10.2025)
+- https://support.stripe.com/questions/dashboard-update-may-2024 (Ü, Mayıs 2024)
+- https://docs.stripe.com/dashboard/basics (Ü)
+- https://careers.trivago.com/how-the-new-trivago-logo-and-brand-identity-came-to-life/ (Ü; 403, okunamadı)
+- Ingot UI MCP: `list_design_systems`, `get_design_system` (loopo, axon, vantage, veriq) (Ü)

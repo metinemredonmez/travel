@@ -15,6 +15,7 @@
 - Uçlar: `docs/43-openapi.yaml` (kullanıcı, 104 işlem) ve `docs/43-openapi-admin.yaml` (yönetim, 92 işlem).
 - Dilimler: [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) (W-1…W-9, MOB-1…7, ADM-S…ADM-09).
 - Dünya örnekleri: [DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md](DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md).
+- Görünüş (renk, yazı, düzen; sahip kararı: minimalist, 18.12.2026): [TASARIM_ARASTIRMASI.md](TASARIM_ARASTIRMASI.md).
 
 **Durum sözlüğü:**
 
