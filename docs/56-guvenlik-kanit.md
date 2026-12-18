@@ -26,7 +26,7 @@
   - **API-02:** Rol × alan yazma matrisi (34 hücre; organizatör, ortak organizatör, üye, ikinci üye, misafir): izinli hücre yazar, reddedilen hücre hiçbir satırı değiştirmez, sunucu alanı 422. Bekleyen `PATCH /v1/me` uygulanınca matrise eklenir (testte kilit).
   - **SES-02:** Plan rolü oturuma yazılmaz, her istekte okunur: düşürme, sahiplik devri ve çıkarma aynı oturumda hemen etkili; çıkarılan misafirin oturumu kapanır. Giriş yollarındaki oturum yenilemesi önceki testlerde.
   - **BUS-02:** Aynı transfere beş eşzamanlı "Aldım" ve çelişen işlemler ("Aldım" / "Almadım" / geri alma): tek kazanan, tek olay, bakiye bir kez. Mutasyon: satır kilidi kaldırılınca iki test düştü.
-  - **INP-02** Doğrulanacak kalır: veri akışı analizi aracı (CodeQL ya da semgrep) sahip onayı bekliyor.
+  - **INP-02** Doğrulanacak kalır: veri akışı analizi aracı (CodeQL ya da semgrep) sahip onayı bekliyor. Güncelleme 18.12.2026: sahip "komple bitir" talimatıyla CodeQL eklendi (GitHub'ın kendi eylemi, yalnız CI'da iner; 40 §17.1 aşama 9b). Durum ilk yeşil CodeQL koşusundan sonra değerlendirilir.
   - Engellendi (ayrı yüzey ya da ortam): FIL-04 (admin kanıt bağlantısı), DAT-04 (Valkey ağ ve ACL, P-03).
 - **Codex denetimi 3'ten fark (18.12.2026):** Denetim beş satırı düşürdü: AUT-02, BUS-05 ve AZ-01 Kaldı; AZ-03 ve API-04 Doğrulanacak. Beş bulgunun (D3-01 – D3-05) hepsi düzeltildi ve yeni testle kanıtlandı; beş satır Geçti'ye döndü, sayılar değişmedi. Ayrıntı "Doğrulanmış" bölümünde.
 - **Codex denetimi 4'ten fark (18.12.2026):** Denetim yedi satırı Kaldı'ya düşürdü (AZ-01, AZ-02, AZ-03, AZ-04, BUS-02, BUS-05, LOG-01), iki satırı Doğrulanacak yaptı (AI-02, EXT-01). Sekiz bulgunun (D4-01 – D4-08) hepsi düzeltildi (migration 0055) ve yeni testle kanıtlandı; dokuz satır Geçti'ye döndü, sayılar değişmedi. Denetimin istediği iki kabul testi yazıldı: silme yaşam döngüsü (silme → temizlik → bildirim) ve eşzamanlı AI geri alma / geç teslim. Ayrıntı "Doğrulanmış" bölümünde.
@@ -202,7 +202,7 @@ Test adları kısaltıldı. Tam yol ve adlar [56-p0-sonuclar.yaml](56-p0-sonucla
 2. Engellenen 30 satır ilgili dilimlerin kabul listesine girer: P-03 barındırma (18), admin (9), web (2) ve IdP kaydı (TOK-03).
 3. Doğrulanacak 7 satırdan 6'sının kanıtı yazıldı (18.12.2026): AZ-01, BUS-02, API-02, AZ-02, AZ-03, SES-02. Kalan INP-02 araç kararını bekliyor (madde 4).
    - Codex denetimi 3 önerisi: kanıt pilotuna iki uçtan uca kabul testi. "Bekleyen eski plan iletisiyle yükseltme" `migrations.int` testinde var. "E-posta kutusundan tarayıcıda giriş bağlantısı" şimdilik yerel tarayıcı kontrolü; CI'a girmesi web uçtan uca test aracının (ör. Playwright) indirilmesine sahip onayı ister.
-4. INP-02 için veri akışı izleyen SAST: CodeQL (GitHub'ın kendi eylemi) ya da semgrep. İkisi de yeni araç ya da eylem indirir; sahip onayı gerekir.
+4. INP-02 için veri akışı izleyen SAST: CodeQL seçildi ve eklendi (18.12.2026; `.github/workflows/codeql.yml`, `tools/ci-gates` `codeql` kapısı, birim testi). semgrep ve red-team kuralları ayrı karar olarak kalır.
 5. Kanıt pilotu tutarsa `tools/ci-gates/evidence-map.json` her Geçti satırına genişletilir; 56 tablosu CI eserinden üretilir.
 6. Codex denetimi bu dosyayı ve sonuç dosyasını girdi olarak alır. Her "Geçti" satırının testi bağımsız olarak okunmalı.
 

@@ -6,7 +6,8 @@
 //   deps        (ağ: OSV ve CISA KEV)
 //   sbom        [--out dosya]
 //   evidence    --junit dosya [--junit dosya]... [--out dosya]   (eşlenen kontrol testleri bu koşuda geçti mi)
-import { readFileSync, writeFileSync } from 'node:fs';
+//   codeql      --sarif dosya-ya-da-dizin [--sarif ...]   (CodeQL sonucu; yüksek ve kritik bulgu kapıyı durdurur)
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeExceptions, type BaseChoice, chooseBase, commitExists, type Exception, type Finding, git, inCi, print, ROOT } from './common.ts';
 import * as deps from './deps.ts';
@@ -14,6 +15,7 @@ import * as evidence from './evidence.ts';
 import * as licenses from './licenses.ts';
 import { allPackages } from './lockfiles.ts';
 import * as migrations from './migrations.ts';
+import * as sarif from './sarif.ts';
 import * as sast from './sast.ts';
 import { cyclonedx } from './sbom.ts';
 import * as secrets from './secrets.ts';
@@ -104,8 +106,29 @@ async function main(): Promise<number> {
       findings = r.findings;
       break;
     }
+    case 'codeql': {
+      const paths = option(args, '--sarif');
+      if (paths.length === 0) {
+        console.error('kullanım: codeql --sarif <dosya-ya-da-dizin>');
+        return 2;
+      }
+      const files = paths.flatMap((p) =>
+        statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith('.sarif')).map((f) => join(p, f)) : [p],
+      );
+      const ex = exceptions('codeql-exceptions.json');
+      try {
+        findings = [...ex.problems, ...sarif.check(files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as sarif.SarifLog), ex.active)];
+      } catch (err) {
+        // Tarama çıktısı yok ya da bozuk: kapı düşer, "bulgu yok" sayılmaz.
+        if (!(err instanceof sarif.SarifFormatError || err instanceof SyntaxError)) throw err;
+        console.error(`codeql: ${err.message}`);
+        return 1;
+      }
+      console.log(`codeql: ${files.length} SARIF dosyası okundu`);
+      break;
+    }
     default:
-      console.error('kullanım: node src/cli.ts <secrets|sast|migrations|licenses|deps|sbom|evidence>');
+      console.error('kullanım: node src/cli.ts <secrets|sast|migrations|licenses|deps|sbom|evidence|codeql>');
       return 2;
   }
   print(findings);

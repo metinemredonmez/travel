@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "CI kapıları (40 §17.1 aşama 9–13 ve 15): sır, SAST, migration, lisans, bağımlılık açığı, SBOM. Bağımlılıksız; tip denetimi kök typescript ve @types/node ile.",
+  "description": "CI kapıları (40 §17.1 aşama 9–13 ve 15): sır, SAST, migration, lisans, bağımlılık açığı, SBOM; CodeQL sonucu (INP-02). Bağımlılıksız; tip denetimi kök typescript ve @types/node ile.",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test 'test/**/*.unit.test.ts'",
@@ -12,6 +12,7 @@
     "migrations": "node src/cli.ts migrations",
     "licenses": "node src/cli.ts licenses",
     "deps": "node src/cli.ts deps",
-    "sbom": "node src/cli.ts sbom"
+    "sbom": "node src/cli.ts sbom",
+    "codeql": "node src/cli.ts codeql"
   }
 }

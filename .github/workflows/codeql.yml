@@ -1,0 +1,64 @@
+# INP-02 (40 §17.1 aşama 9b): veri akışı izleyen SAST. CodeQL GitHub'ın kendi eylemidir; motor ve sorgular GitHub
+# çalıştırıcısında iner, yerelde hiçbir şey kurulmaz. Satır tabanlı `sast` kapısı (ci.yml) yerinde kalır.
+# Sonuç kod tarama sekmesine yüklenir ve tools/ci-gates `codeql` kapısıyla denetlenir: güvenlik önemi 7.0 ve üstü
+# bulgu işi durdurur, altı uyarıdır; bastırma `tools/ci-gates/codeql-exceptions.json` kaydıyla (gerekçe, en çok 180 gün).
+# Eylemler commit SHA'sıyla sabit; GITHUB_TOKEN yalnız okuma ve sonuç yükleme (security-events).
+name: codeql
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Kod değişmese de yeni sorgularla haftalık tarama.
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # api, web, worker ve araçlar (TypeScript); ai servisi (Python); iş akışlarının kendisi (actions).
+        language: [javascript-typescript, python, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Kapı betiği TypeScript'i doğrudan çalıştırır; Node sürümü depodaki .nvmrc'den.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # Derleme gerekmez (build-mode none); kurulum yapılmaz, bağımlılık kodu taranmaz.
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - '**/dist/**'
+              - '**/.next/**'
+              - '**/node_modules/**'
+              - 'docs/**'
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          output: .local/codeql
+
+      - name: CodeQL kapısı
+        run: node tools/ci-gates/src/cli.ts codeql --sarif .local/codeql
