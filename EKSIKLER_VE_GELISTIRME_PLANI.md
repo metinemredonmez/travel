@@ -33,7 +33,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
   - kullanıcı API'sinde 104 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
   - 22 kuyruk ve 17 zamanlanmış iş çalışıyor;
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
-  - güvenlik P0 kapısında 32 kontrol "Geçti", 1 kontrol "Doğrulanacak" (INP-02, sahip onayı bekleyen SAST aracı).
+  - güvenlik P0 kapısında 33 kontrol "Geçti", "Doğrulanacak" kalmadı (INP-02 CodeQL ile Geçti, 18.12.2026); 30 "Engellendi" barındırma, admin, web ve IdP kaydını bekliyor.
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
   - davet (`/j`) ve plan paylaşımı (`/p`) 404 veriyor; giriş bağlantısı (`/giris/baglanti`) 18.12.2026'da eklendi (Codex 3, D3-01);

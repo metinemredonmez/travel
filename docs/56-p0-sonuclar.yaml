@@ -53,14 +53,16 @@ results:
       - "apps/api/test/contract/routes.unit.test.ts › spec operasyonları = uygulanan + bekleyen"
     note: "Spec tabanlı bozulma (fuzz) SEC-1 matrisinde."
   INP-02:
-    status: to_verify
-    test: "CI security işi (tools/ci-gates)"
+    status: pass
+    test: "CI codeql işi (.github/workflows/codeql.yml) ve CI security işi (tools/ci-gates)"
     evidence:
+      - "CI codeql işi › TypeScript, Python ve actions için CodeQL security-extended; codeql kapısı güvenlik önemi 7.0+ bulguda durur (koşu 50288454180, commit 7f6b630: 0 hata)"
+      - "tools/ci-gates/test/gates.unit.test.ts › CodeQL SARIF (INP-02): eşik, uzantı kuralı, kayıtlı bastırma, boş ya da bozuk çıktı düşer"
       - "CI security işi (tools/ci-gates) › sast (ham SQL birleştirme, kabuk, kod çalıştırma)"
       - "apps/api/test/catalog.int.test.ts › sort kapalı liste, 422"
       - "apps/api/test/expenses.int.test.ts › bilinmeyen sort 422"
       - "CI security işi (tools/ci-gates) › sast bastırma kaydı: kural, dosya, adet, inceleyen, bitiş (D2-07)"
-    note: "D2-07: satır tabanlı kurallar ve bastırma kaydı var; sorgu ve komut yapısının veriyle değişmediğini izleyen veri akışı analizi (CodeQL ya da semgrep) yok. Araç sahip onayı bekliyor."
+    note: "D2-07 satır tabanlı kurallar ve bastırma kaydı; 18.12.2026'dan beri veri akışı analizi CodeQL ile (40 §17.1 aşama 9b). İlk koşunun 10 yüksek bulgusundan 8'i düzeltildi (7f6b630); 2 yanlış pozitif gerekçeli kayıtta (codeql-exceptions.json: yerel Swagger vekili, CI glob dönüştürücü; bitiş 2027-03-18). Orta önemli 5 uyarı yalnız testlerde (js/file-access-to-http)."
   INP-03:
     status: pass
     test: "apps/api/test/unit/calendar.unit.test.ts"
