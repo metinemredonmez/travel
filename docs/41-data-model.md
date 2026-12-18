@@ -4500,37 +4500,38 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | --- | --- | --- | --- |
 | `radar.radar_search`, `radar.plan_suggestion` | 30 gün | `DELETE … WHERE expires_at < now()` (kademeli `CASCADE`) | `retention.radar` (günlük, 1.000'lik gruplar) |
 | `radar.plan_share` | 30 gün (spec; PLC-06) | `radar.purge_expired_shares` (`DELETE … WHERE expires_at < now()`, 1.000'lik gruplar) | `radar-retention` (günlük) |
-| `outbound.outbound_click` | 13 ay; `user_id`/`trip_id` 90 gün | Bölüm düşürme; 90 günde `UPDATE … SET user_id = NULL, trip_id = NULL` | `retention.outbound` (günlük) |
-| `assistant.ai_call_ledger` | 24 ay | Bölüm düşürme; `actor_ref` zaten takma ad | `retention.assistant` (aylık) |
-| `assistant.ai_budget_counter` | 90 gün | `DELETE` | `retention.assistant` (günlük) |
+| `outbound.outbound_click` | 13 ay; `user_id`/`trip_id` 90 gün | Bölüm düşürme; 90 günde `UPDATE … SET user_id = NULL, trip_id = NULL` | `data-retention` (saatlik; `partitions`, `outbound_click_anonymize`; 0057) |
+| `assistant.ai_call_ledger` | 24 ay | Bölüm düşürme; `actor_ref` zaten takma ad | `data-retention` (`partitions`; 0057) |
+| `assistant.ai_budget_counter` | 90 gün | `DELETE` | `data-retention` (0057) |
 | `assistant.ai_eval_sample` | 30 gün | `DELETE … WHERE expires_at < now()` | `retention.assistant` (günlük) |
 | `trips.*`, `ledger.*` | Tamamlanma ya da iptal + 24 ay; kayıtlı üye kalmadıysa + 30 gün | `trip.purge_after` dolunca plan ve bütün alt kayıtlar tek transaction'da silinir | `retention.trips` (günlük); 30 gün önce `trip.purge_scheduled` bildirimi |
 | `trips.trip` (`archived` geçişi) | Tamamlanma + 90 gün | Durum geçişi (silme değil) | `trips.archive` (günlük) |
 | `trips.member_merge_request` | Planla birlikte; `pending` olup süresi geçen `expired` olur | Durum geçişi | `trips.merge_expiry` (saatlik) |
-| `geo.travel_time_cache`, `geo.isochrone_cache` | 7 gün | `DELETE … WHERE expires_at < now()` | `retention.geo` (günlük) |
+| `geo.travel_time_cache` | 7 gün | `DELETE … WHERE expires_at < now()` | `data-retention` (0057); `geo.isochrone_cache` tablosu yok |
 | `weather.forecast_cache` | 3 saat (OpenWeather satırı silinir; Open-Meteo üzerine yazılır) | `DELETE` | `retention.weather` (saatlik) |
-| `identity.session`, `identity.admin_session` | Mutlak süre + 30 gün | `DELETE` | `retention.identity` (günlük) |
-| `identity.refresh_token*` | Aile iptali ya da süresi + 30 gün | `DELETE` | `retention.identity` (günlük) |
-| `identity.otp_challenge` | 24 saat | `DELETE` | `retention.identity` (saatlik) |
-| `identity.device_link_code` | 24 saat | `DELETE` | `retention.identity` (saatlik) |
-| `identity.data_export_request` | Bağlantı 24 saat; satır 30 gün; dosya hazır + 24 saat | Nesne silme + `DELETE` | `retention.identity` (saatlik) |
-| `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `retention.identity` (aylık) |
-| `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | `retention.identity` (aylık) |
+| `identity.session`, `identity.admin_session` | Mutlak süre + 30 gün | `DELETE` | `data-retention` (0057; `admin_session` admin diliminde) |
+| `identity.refresh_token*` | Aile iptali ya da süresi + 30 gün | `DELETE` (token zinciri aileyle) | `data-retention` (0057) |
+| `identity.otp_challenge`, `identity.oidc_attempt` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
+| `identity.device_link_code`, `ledger.ledger_export` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
+| `identity.data_export_request` | Bağlantı 15 dakika; satır 30 gün; dosya saklanmaz (0042) | `DELETE` | `data-retention` (0057) |
+| `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (davet + 12 ay; 0057). Çıkarılan için zaman sütunu yok: çıkarma yolu ADM-09'la gelir |
+| `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | Bilerek yok (süre uzman kararından sonra) |
 | `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
-| `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `retention.notifications` (günlük) |
-| `notifications.email_outbox` | Adres 7 gün; satır 30 gün; gizli yük gönderimde | `UPDATE` + `DELETE` | `retention.notifications` (günlük) |
-| `platform.idempotency_key` | 24 saat | `DELETE` | `retention.platform` (saatlik) |
-| `platform.outbox` | Yayın + 7 gün | `DELETE` | `retention.platform` (günlük) |
-| `platform.processed_event` | 30 gün | `DELETE` | `retention.platform` (günlük) |
+| `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `data-retention` (0057) |
+| `notifications.email_outbox` | Adres 7 gün; satır 30 gün; gizli yük gönderimde | `UPDATE` + `DELETE` (yalnız `sent`, `suppressed`, `expired`) | `data-retention` (0057); gizli yük `email-sweep` |
+| `platform.idempotency_key` | 24 saat | `DELETE` | `data-retention` (0057) |
+| `platform.outbox` | Yayın + 7 gün | `DELETE` | `data-retention` (0057) |
+| `platform.processed_event` | 30 gün | `DELETE` | `data-retention` (0057) |
 | `platform.analytics_counter` | 25 ay (Varsayım; yıllık karşılaştırma için) | `DELETE` | `analytics-retention` (günlük; PLT-01) |
 | `platform.analytics_event` | 13 ay (Varsayım; dış tıklamayla aynı) ya da rıza geri alınana / hesap silme talebine kadar | `DELETE` | `analytics-retention` (günlük); geri almada api, aynı transaction |
-| `platform.audit_log` | 24 ay | Bölüm düşürme | `retention.platform` (aylık) |
-| `platform.security_event` | 24 ay (Varsayım) **[HUKUK-UZMAN]** | Bölüm düşürme | `retention.platform` (aylık) |
+| `platform.audit_log` | 24 ay | Bölüm düşürme | `data-retention` (`partitions`; 0057) |
+| `platform.security_event` | 24 ay (Varsayım) **[HUKUK-UZMAN]** | Bölüm düşürme | `data-retention` (`partitions`; 0057) |
 | `media.media` (`rejected`) | 30 gün | Karantina nesnesi + satır silinir | `retention.media` (günlük) |
 | `catalog.*` | Süresiz (işletme verisi); arşivlenen tesisin iletişim kanalları arşiv + 12 ay | `UPDATE status = 'retired'`, değer silinir | `retention.catalog` (aylık) |
 | Yedekler | 35 gün | Sağlayıcı yaşam döngüsü kuralı | §17 |
 
 - Her iş `platform.retention_run`'a başlangıç, bitiş, etkilenen satır ve sonuç yazar (md. 7(3) kaydı).
+- **Uygulama notu (18.12.2026, migration 0057):** Tablonun `retention.*` işleri tek saatlik `data-retention` kuyruğunda toplandı. Adım listesi `platform.retention_steps()`, adımın koşulu `platform.retention_step(adım, grup)` (migrator sahipli; worker'ın tablolara silme yetkisi yok). Her çağrı en çok 5.000 satırlık tek kısa transaction, `FOR UPDATE SKIP LOCKED`, `lock_timeout` 5 sn; adım başına en çok 10 grup. Bölüm düşürme yalnız dört izinli üst tabloda ve üst sınırı süre kadar geride olan bölümde. `platform.retention_run` yalnız etkilenen kayıt ya da hata olan adımı yazar; radar ve analitik işleri de buraya yazar. Bilerek dışarıda: rıza kaydı (uzman kararı), silme talebi ve bu kayıt (en az 3 yıl), medya (yükleme hattı yok), katalog (admin dilimi), birleşme isteği (planla silinir; süre okumada işlenir), hava önbelleği (`weather-prewarm` siler). Test: `migrations.int` (her adım için eski ve taze satır, bölüm sınırı, yetki, geri alma), `retention.int` (işleyici, kayıt, kilitli adımda öteki adımların sürmesi).
 - Toplu `DELETE`'ler 1.000 satırlık gruplar halinde ve `lock_timeout` ile çalışır; uzun transaction açmaz.
 
 #### 15.2 Hesap silme akışı (ACC-05)

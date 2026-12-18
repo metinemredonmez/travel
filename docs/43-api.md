@@ -1587,7 +1587,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 **Öneri (ACC-02):**
 
 - Web istemcisi `/giris/oidc/{provider}` sayfasını yazarken Apple POST'unu sunucu tarafında karşılasın, `code` ve `state` değerini adres çubuğuna ve geçmişe yazmasın.
-- Tamamlanan, başarısız ve süresi geçen girişimler ile kullanılmış kodlar saklama işiyle silinsin (sertleştirme dilimi; `otp_challenge` için de bir saklama işi yok).
+- Tamamlanan, başarısız ve süresi geçen girişimler ile kullanılmış kodlar saklama işiyle silinir: süresinden 24 saat sonra (`data-retention`, migration 0057; giriş kodu, OIDC girişimi, cihaz bağlama kodu).
 - Mobilde yerel SDK yolu SES-M ile: `nonce` başlatmada üretiliyor; ID token aynı doğrulamadan geçecek.
 
 **Açık soru (ACC-02):**

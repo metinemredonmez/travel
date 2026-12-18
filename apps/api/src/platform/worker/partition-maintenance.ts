@@ -1,7 +1,7 @@
 // `partition-maintenance` (günlük 03:15; 41 §14.4, §16.2). Aylık bölümlü tablolarda bu ay ve önümüzdeki 3 ayın
 // bölümünü açar. DDL yetkisi worker rolüne verilmez: migrator sahipli SECURITY DEFINER fonksiyon yalnız izinli
 // tablolarda (denetim kaydı, güvenlik olayı, dış tıklama) çalışır. İdempotenttir; var olan bölüme dokunmaz.
-// Saklama süresi dolan bölümlerin düşürülmesi saklama işiyle (DAT-04) gelecek.
+// Saklama süresi dolan bölümleri `data-retention` işi düşürür (`platform.drop_expired_partitions`, migration 0057).
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../database.js';

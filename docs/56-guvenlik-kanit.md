@@ -194,7 +194,7 @@ Test adları kısaltıldı. Tam yol ve adlar [56-p0-sonuclar.yaml](56-p0-sonucla
 - Onay bağlantısının süresi (7 gün) ve listedeki adrese yeni bağlantı aralığı (24 saat) Varsayımdır; beta trafiğiyle gözden geçirilir. Onay e-postası işlem kategorisindedir: tam engelli (`all`) adrese gitmez, pazarlama engeli onu durdurmaz (kişinin kendi isteğine yanıt).
 - Bekleme listesi yanıtının 250 ms taban süresi (D4-04) yeni ve listedeki adres arasındaki farkı örter; veritabanı gecikmesi tabanı aşarsa fark yeniden ölçülebilir. Uç saatte 5 istekle sınırlı (RES-01); taban süre beta trafiğiyle gözden geçirilir.
 - Geri almayla yarışan AI isteğinin model maliyeti (D4-03) harcanmış sayılır; tek çağrı kabul edilen maliyettir.
-- Migration denetiminin 0050 uyarısı (`otp_challenge_link_hmac_uq`, transaction içinde indeks; Codex denetimi 3): henüz üretim veritabanı yok, 0050 ilk yayından önce boş tabloda koşar. Bu yüzden yazma kilidi pratikte sıfır; uyarı bırakıldı. Yayından sonra büyük tabloya eklenen indeksler ayrı adımda `CONCURRENTLY` ile yazılır. Ek not: `identity.otp_challenge` için süresi dolan satırları silen düzenli iş yok (yalnız hesap silmede temizleniyor); saklama işi ayrı iş olarak açık.
+- Migration denetiminin 0050 uyarısı (`otp_challenge_link_hmac_uq`, transaction içinde indeks; Codex denetimi 3): henüz üretim veritabanı yok, 0050 ilk yayından önce boş tabloda koşar. Bu yüzden yazma kilidi pratikte sıfır; uyarı bırakıldı. Yayından sonra büyük tabloya eklenen indeksler ayrı adımda `CONCURRENTLY` ile yazılır. Ek not (18.12.2026, kapandı): süresi dolan giriş kodlarını ve 41 §15'teki öteki kısa ömürlü kayıtları `data-retention` işi siler (migration 0057; DAT-01, DAT-05).
 
 ## Öneri
 

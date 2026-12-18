@@ -83,6 +83,10 @@ export const QUEUES = {
   // AI defteri süpürmesi (AI-03; 42 §10): 5 dakikada bir, 2 dakikadan eski açık rezervasyonlar `unknown` olur ve
   // rezervasyon tutarı maliyet sayılır (api çöktüyse ya da kapanış yazılamadıysa). İdempotent.
   'ai-ledger-sweep': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 60_000 },
+  // Saklama (41 §15, 0057; DAT-01, DAT-05): saatlik. Kısa ömürlü kimlik kayıtları, süresi biten oturumlar, e-posta
+  // adresleri, olay kutusu, tüketici kaydı, önbellek; dış tıklama anonimleştirme ve süresi dolan bölümler. Adım başına
+  // en çok 10 grup × 1.000 satır, kalanı sonraki saate kalır. Silme idempotenttir.
+  'data-retention': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -111,6 +115,7 @@ export interface JobData {
   'analytics-retention': Record<string, never>;
   'ai-reference': Record<string, never>;
   'ai-ledger-sweep': Record<string, never>;
+  'data-retention': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -345,6 +350,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'analytics-retention', queue: 'analytics-retention', pattern: '55 3 * * *' },
   { id: 'ai-reference', queue: 'ai-reference', pattern: '35 2 * * *' },
   { id: 'ai-ledger-sweep', queue: 'ai-ledger-sweep', pattern: '*/5 * * * *' },
+  { id: 'data-retention', queue: 'data-retention', pattern: '35 * * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

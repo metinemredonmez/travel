@@ -425,3 +425,8 @@ GRANT EXECUTE ON FUNCTION identity.request_data_export(), identity.issue_data_ex
 GRANT EXECUTE ON FUNCTION platform.record_analytics(text, text, uuid, bytea, bytea),
   platform.forget_analytics_actor(uuid, bytea) TO app_api;
 GRANT EXECUTE ON FUNCTION platform.purge_analytics(integer) TO app_worker;
+
+-- Saklama işi (0057; 41 §15): worker yalnız adım listesini, adım fonksiyonunu ve kayıt fonksiyonunu çağırır. Tablolara
+-- silme yetkisi verilmez; bölüm düşürme fonksiyonu yalnız adım fonksiyonundan çağrılır.
+GRANT EXECUTE ON FUNCTION platform.retention_steps(), platform.retention_step(text, integer),
+  platform.record_retention_run(text, timestamptz, integer, text) TO app_worker;

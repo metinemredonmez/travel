@@ -3,7 +3,8 @@
 // Böylece silinen ya da yeniden adlandırılan iş Redis'te "hayalet" olarak çalışmaya devam etmez.
 // Birden çok worker kopyası aynı mutabakatı yapabilir: ekleme ve silme idempotenttir; tek bir zamanlayıcı
 // kimliği tek bir sonraki iş üretir (aynı dakika iki kez çalışmaz).
-// Redis başlangıçta yoksa süreç durmaz; mutabakat 30 saniyede bir yeniden denenir.
+// Redis başlangıçta yoksa süreç durmaz; mutabakat 30 saniyede bir yeniden denenir. Kapanış başladıysa yeniden deneme
+// kurulmaz: kapanırken süren mutabakat kapanan kuyruk yüzünden hata verse de süreç bir zamanlayıcıyla açık kalmaz.
 import { type BeforeApplicationShutdown, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { QUEUES, type QueueName, SCHEDULE_TZ, SCHEDULES } from '../queues.js';
 import { JobQueues } from './bull.js';
@@ -19,6 +20,8 @@ export class ScheduleReconciler implements OnApplicationBootstrap, BeforeApplica
 
   private retry: NodeJS.Timeout | undefined;
 
+  private stopping = false;
+
   constructor(private readonly queues: JobQueues) {}
 
   onApplicationBootstrap(): void {
@@ -26,7 +29,9 @@ export class ScheduleReconciler implements OnApplicationBootstrap, BeforeApplica
   }
 
   beforeApplicationShutdown(): void {
+    this.stopping = true;
     if (this.retry) clearTimeout(this.retry);
+    this.retry = undefined;
   }
 
   private async tryReconcile(): Promise<void> {
@@ -34,6 +39,7 @@ export class ScheduleReconciler implements OnApplicationBootstrap, BeforeApplica
       const r = await this.reconcile();
       this.logger.log({ event: 'schedules.reconciled', upserted: r.upserted, removed: r.removed });
     } catch (err) {
+      if (this.stopping) return;
       this.logger.error({ event: 'schedules.reconcile_failed', code: (err as { code?: string }).code ?? (err as Error).name });
       this.retry = setTimeout(() => void this.tryReconcile(), 30_000);
     }

@@ -6,6 +6,7 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { databaseNow, recordRetentionRun } from '../../platform/worker/data-retention.js';
 import { type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
 
 export const RETENTION_BATCH = 1_000;
@@ -27,10 +28,18 @@ export class RadarRetentionHandler implements JobHandler<'radar-retention'>, OnM
   }
 
   async handle(): Promise<void> {
+    const startedAt = await databaseNow(this.db);
     const removed = await this.run();
-    if (removed > 0) this.logger.log({ event: 'retention.radar_search', removed });
+    if (removed > 0) {
+      this.logger.log({ event: 'retention.radar_search', removed });
+      await recordRetentionRun(this.db, 'radar_search', startedAt, removed, true);
+    }
+    const sharesStartedAt = await databaseNow(this.db);
     const shares = await this.runShares();
-    if (shares > 0) this.logger.log({ event: 'retention.plan_share', removed: shares });
+    if (shares > 0) {
+      this.logger.log({ event: 'retention.plan_share', removed: shares });
+      await recordRetentionRun(this.db, 'plan_share', sharesStartedAt, shares, true);
+    }
   }
 
   run(batch = RETENTION_BATCH, maxBatches = MAX_BATCHES): Promise<number> {

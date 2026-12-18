@@ -395,6 +395,7 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'analytics-retention',
       'ai-reference',
       'ai-ledger-sweep',
+      'data-retention',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     // AI defteri süpürmesi 5 dakikada bir (AI-03).

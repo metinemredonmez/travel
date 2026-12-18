@@ -747,6 +747,10 @@ const APP_WORKER_PRIVILEGES = [
   'function:radar.purge_expired_shares(integer):EXECUTE',
   // Analitik saklaması (PLT-01): yalnız süresi geçen satırları silen fonksiyon.
   'function:platform.purge_analytics(integer):EXECUTE',
+  // Saklama işi (0057; 41 §15): adım listesi, adım fonksiyonu ve kayıt; tablolara silme yetkisi yok.
+  'function:platform.retention_steps():EXECUTE',
+  'function:platform.retention_step(text,integer):EXECUTE',
+  'function:platform.record_retention_run(text,timestamp with time zone,integer,text):EXECUTE',
   // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
   'function:trips.close_due_polls(integer):EXECUTE',
   // Kararın tesisi yayından kalkınca (GRP-08 AC3): yalnız işaretleme fonksiyonu.
@@ -7041,7 +7045,7 @@ test('Bekleme listesi çift onay (0056; D4-04, DAT-01, AZ-04, BUS-02): pazarlama
   await assert.rejects(query(apiUrl, 'SELECT marketing_confirm_hmac FROM identity.waitlist_entry LIMIT 1'), /permission denied/);
 
   // 11. Geri alma: sütunlar ve onay fonksiyonu gider, eski katılma fonksiyonu api'ye açık döner; yeniden uygulanır.
-  await migrator.down(1);
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 56).length);
   const [left] = await query<{ cols: number; confirm: string | null; old_join: string | null }>(
     migratorUrl,
     `SELECT (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'waitlist_entry'
@@ -7054,4 +7058,340 @@ test('Bekleme listesi çift onay (0056; D4-04, DAT-01, AZ-04, BUS-02): pazarlama
   await migrator.up();
   assert.equal(await join(addr('ileri'), true, hmac('f1')), true);
   await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE 'w56.%.${run}@example.test'`);
+});
+
+test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi geçen satırı siler ya da anonimleştirir, taze satır kalır; bölüm yalnız izinli tabloda ve süresi dolunca düşer; worker tablolara değil yalnız fonksiyonlara erişir; kayıt doğrulanır; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const step = async (name: string, batch = 1000) =>
+    (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('${name}', ${batch}) AS n`))[0]?.n ?? -1;
+  const one = async (sql: string) => (await query<{ id: string }>(migratorUrl, `${sql} RETURNING id`))[0]?.id ?? '';
+  const left = async (table: string, ids: string[]) =>
+    (await query<{ id: string }>(migratorUrl, `SELECT id::text FROM ${table} WHERE id::text IN (${ids.map((i) => `'${i}'`).join(', ')})`))
+      .map((r) => r.id)
+      .sort();
+  const withoutTrigger = async (table: string, trigger: string, fn: () => Promise<void>) => {
+    await query(migratorUrl, `ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
+    try {
+      await fn();
+    } finally {
+      await query(migratorUrl, `ALTER TABLE ${table} ENABLE TRIGGER ${trigger}`);
+    }
+  };
+  const h = (label: string) => `sha256('r57.${label}.${run}'::bytea)`;
+  const uid = await newUser(`r57-${run}`);
+
+  // 1. Adım listesi tek kaynak; bilinmeyen adım ve sınır dışı grup reddedilir.
+  const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
+  assert.equal(list?.steps.length, 18);
+  assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
+  await assert.rejects(step('consent_record'), /unknown retention step/);
+  await assert.rejects(step('otp_challenge', 0), /batch must be between/);
+  await assert.rejects(step('otp_challenge', 5001), /batch must be between/);
+
+  // 2. Kısa ömürlü kimlik kayıtları: süresinden 24 saat sonra.
+  const otp = (label: string, created: string) =>
+    one(`INSERT INTO identity.otp_challenge (email_normalized, purpose, code_hmac, pepper_version, created_at, expires_at)
+         VALUES ('r57.${label}.${run}@example.test', 'login', ${h(label)}, 1, ${created}, ${created} + interval '10 minutes')`);
+  const otpOld = await otp('otp-eski', "now() - interval '25 hours'");
+  const otpNew = await otp('otp-taze', "now() - interval '23 hours'");
+  const oidc = (label: string, created: string) =>
+    one(`INSERT INTO identity.oidc_attempt (provider, client, state_hash, binding_hash, nonce_hash, created_at, expires_at)
+         VALUES ('google', 'web', ${h(`${label}s`)}, ${h(`${label}b`)}, ${h(`${label}n`)}, ${created}, ${created} + interval '10 minutes')`);
+  const oidcOld = await oidc('oidc-eski', "now() - interval '25 hours'");
+  const oidcNew = await oidc('oidc-taze', "now() - interval '23 hours'");
+  const t = await ownerTrip(uid, 'planning');
+  const userSession = await one(
+    `INSERT INTO identity.session (token_hash, kind, user_id, idle_expires_at, absolute_expires_at)
+     VALUES (${h('oturum-etkin')}, 'user', '${uid}', now() + interval '1 day', now() + interval '20 days')`,
+  );
+  const links: string[] = [];
+  await withoutTrigger('identity.device_link_code', 'device_link_code_guard', async () => {
+    for (const [label, created] of [['kod-eski', "now() - interval '25 hours'"], ['kod-taze', "now() - interval '23 hours'"]] as const) {
+      links.push(
+        await one(`INSERT INTO identity.device_link_code (trip_id, member_id, code_hmac, pepper_version, created_by_session_id, created_at, expires_at)
+                   VALUES ('${t.trip}', '${t.member}', ${h(label)}, 1, '${userSession}', ${created}, ${created} + interval '5 minutes')`),
+      );
+    }
+  });
+  const exp = (label: string, created: string) =>
+    one(`INSERT INTO ledger.ledger_export (trip_id, requested_by_member_id, token_hash, created_at, expires_at)
+         VALUES ('${t.trip}', '${t.member}', ${h(label)}, ${created}, ${created} + interval '15 minutes')`);
+  // Koruyucu tetikleyici oluşturma zamanını now() yapar; geçmiş zamanlı satır için kısa süre kapatılır.
+  let expOld = '';
+  let expNew = '';
+  await withoutTrigger('ledger.ledger_export', 'ledger_export_guard', async () => {
+    expOld = await exp('defter-eski', "now() - interval '25 hours'");
+    expNew = await exp('defter-taze', "now() - interval '23 hours'");
+  });
+  assert.ok((await step('otp_challenge')) >= 1);
+  assert.ok((await step('oidc_attempt')) >= 1);
+  assert.ok((await step('device_link_code')) >= 1);
+  assert.ok((await step('ledger_export')) >= 1);
+  assert.deepEqual(await left('identity.otp_challenge', [otpOld, otpNew]), [otpNew]);
+  assert.deepEqual(await left('identity.oidc_attempt', [oidcOld, oidcNew]), [oidcNew]);
+  assert.deepEqual(await left('identity.device_link_code', links), [links[1]]);
+  assert.deepEqual(await left('ledger.ledger_export', [expOld, expNew]), [expNew]);
+
+  // 3. Oturum: mutlak süre + 30 gün. Mobil aile: süre ya da iptal + 30 gün; token zinciri aileyle gider.
+  const sess = (label: string, created: string) =>
+    one(`INSERT INTO identity.session (token_hash, kind, user_id, created_at, last_seen_at, authenticated_at, idle_expires_at, absolute_expires_at)
+         VALUES (${h(label)}, 'user', '${uid}', ${created}, ${created}, ${created}, ${created} + interval '1 day', ${created} + interval '30 days')`);
+  const sessOld = await sess('oturum-eski', "now() - interval '61 days'");
+  const sessNew = await sess('oturum-taze', "now() - interval '59 days'");
+  const fam = (created: string, absolute: string, revoked: string | null) =>
+    one(`INSERT INTO identity.refresh_token_family (user_id, client, created_at, authenticated_at, absolute_expires_at, revoked_at, revoke_reason)
+         VALUES ('${uid}', 'ios', ${created}, ${created}, ${absolute}, ${revoked ?? 'NULL'}, ${revoked ? "'logout'" : 'NULL'})`);
+  const famExpired = await fam("now() - interval '200 days'", "now() - interval '31 days'", null);
+  const famRevoked = await fam("now() - interval '40 days'", "now() + interval '100 days'", "now() - interval '31 days'");
+  const famRecent = await fam("now() - interval '40 days'", "now() - interval '29 days'", "now() - interval '29 days'");
+  const famActive = await fam('now()', "now() + interval '100 days'", null);
+  await query(
+    migratorUrl,
+    `INSERT INTO identity.refresh_token (family_id, token_hash, issued_at, expires_at)
+     VALUES ('${famExpired}', ${h('rt-eski')}, now() - interval '40 days', now() - interval '31 days')`,
+  );
+  assert.ok((await step('session')) >= 1);
+  assert.ok((await step('refresh_token_family')) >= 2);
+  assert.deepEqual(await left('identity.session', [sessOld, sessNew, userSession]), [sessNew, userSession].sort());
+  assert.deepEqual(await left('identity.refresh_token_family', [famExpired, famRevoked, famRecent, famActive]), [famRecent, famActive].sort());
+  assert.equal((await query(migratorUrl, `SELECT 1 FROM identity.refresh_token WHERE family_id = '${famExpired}'`)).length, 0);
+
+  // 4. Veri dışa aktarma talebi 30 gün; bekleme listesi davet + 12 ay (bekleyen kalır).
+  const dex = (created: string) => one(`INSERT INTO identity.data_export_request (user_id, status, created_at) VALUES ('${uid}', 'failed', ${created})`);
+  const dexOld = await dex("now() - interval '31 days'");
+  const dexNew = await dex("now() - interval '29 days'");
+  const wl = (label: string, status: string, invited: string | null) =>
+    one(`INSERT INTO identity.waitlist_entry (email_normalized, source, status, created_at, invited_at)
+         VALUES ('r57.${label}.${run}@example.test', 'web', '${status}', now() - interval '3 years', ${invited ?? 'NULL'})`);
+  const wlOld = await wl('davet-eski', 'invited', "now() - interval '13 months'");
+  const wlNew = await wl('davet-taze', 'invited', "now() - interval '11 months'");
+  const wlWaiting = await wl('bekleyen', 'waiting', null);
+  // Davet edilip sonra çıkarılan kayıt: çıkarma için zaman sütunu yok (ADM-09); davet tarihi eski olsa da kalır.
+  const wlRemoved = await wl('cikarilan', 'removed', "now() - interval '13 months'");
+  assert.ok((await step('data_export_request')) >= 1);
+  assert.ok((await step('waitlist_invited')) >= 1);
+  assert.deepEqual(await left('identity.data_export_request', [dexOld, dexNew]), [dexNew]);
+  assert.deepEqual(await left('identity.waitlist_entry', [wlOld, wlNew, wlWaiting, wlRemoved]), [wlNew, wlWaiting, wlRemoved].sort());
+
+  // 5. Bildirim 90 gün (satırdaki süre).
+  const notes: string[] = [];
+  await withoutTrigger('notifications.notification', 'notification_guard', async () => {
+    for (const [label, created] of [['bildirim-eski', "now() - interval '91 days'"], ['bildirim-taze', "now() - interval '89 days'"]] as const) {
+      notes.push(
+        await one(`INSERT INTO notifications.notification (recipient_user_id, type, trip_id, subject_id, title, body, dedupe_key, created_at, expires_at)
+                   VALUES ('${uid}', 'member_joined', '${t.trip}', '${t.member}', 'Başlık', 'Metin', 'r57.${label}.${run}', ${created}, ${created} + interval '90 days')`),
+      );
+    }
+  });
+  assert.ok((await step('notification')) >= 1);
+  assert.deepEqual(await left('notifications.notification', notes), [notes[1]]);
+
+  // 6. E-posta kutusu: sonuçlanan satırın adresi 7 gün, satır 30 gün; yeniden denenecek satıra dokunulmaz.
+  const mail = (label: string, status: string, created: string) =>
+    one(`INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, status, sent_at, created_at)
+         VALUES ('${randomUUID()}', 'security', 'r57.${label}@example.test', ${h(label)}, 'login_code', '1', '${status}', ${status === 'sent' ? created : 'NULL'}, ${created})`);
+  const mail8 = await mail('posta-8gun', 'sent', "now() - interval '8 days'");
+  const mail6 = await mail('posta-6gun', 'sent', "now() - interval '6 days'");
+  const mail31 = await mail('posta-31gun', 'expired', "now() - interval '31 days'");
+  const mailRetry = await mail('posta-bekleyen', 'failed', "now() - interval '31 days'");
+  assert.ok((await step('email_outbox_address')) >= 2);
+  assert.ok((await step('email_outbox_row')) >= 1);
+  const mails = await query<{ id: string; has_to: boolean }>(
+    migratorUrl,
+    `SELECT id::text, to_address IS NOT NULL AS has_to FROM notifications.email_outbox
+      WHERE id IN ('${mail8}', '${mail6}', '${mail31}', '${mailRetry}') ORDER BY created_at DESC`,
+  );
+  assert.deepEqual(mails, [
+    { id: mail6, has_to: true },
+    { id: mail8, has_to: false },
+    { id: mailRetry, has_to: true },
+  ]);
+
+  // 7. Platform: idempotency anahtarı (satır süresi), olay kutusu (yayın + 7 gün), tüketici kaydı (30 gün).
+  const idem = (label: string, created: string) =>
+    query(
+      migratorUrl,
+      `INSERT INTO platform.idempotency_key (actor_kind, actor_id, key, request_fingerprint, method, route_template, created_at, expires_at)
+       VALUES ('user', '${uid}', 'r57${label}${run}'::text, ${h(label)}, 'POST', '/v1/test', ${created}, ${created} + interval '24 hours')`,
+    );
+  await idem('idemeskiiiiiiiii', "now() - interval '25 hours'");
+  await idem('idemtazeeeeeeeee', "now() - interval '23 hours'");
+  const ob = (published: string | null, created: string) =>
+    one(`INSERT INTO platform.outbox (id, aggregate_type, aggregate_id, event_type, payload, created_at, available_at, published_at)
+         VALUES ('${randomUUID()}', 'test', uuidv7(), 'test.retention', '{}', ${created}, ${created}, ${published ?? 'NULL'})`);
+  const obOld = await ob("now() - interval '8 days'", "now() - interval '9 days'");
+  const obNew = await ob("now() - interval '6 days'", "now() - interval '9 days'");
+  const obPending = await ob(null, "now() - interval '9 days'");
+  const peOld = randomUUID();
+  const peNew = randomUUID();
+  const pe = (event: string, processed: string) =>
+    query(migratorUrl, `INSERT INTO platform.processed_event (consumer, event_id, processed_at) VALUES ('saklama_testi.tuketici', '${event}', ${processed})`);
+  await pe(peOld, "now() - interval '31 days'");
+  await pe(peNew, "now() - interval '29 days'");
+  assert.ok((await step('idempotency_key')) >= 1);
+  assert.ok((await step('outbox')) >= 1);
+  assert.ok((await step('processed_event')) >= 1);
+  assert.deepEqual(
+    (await query<{ key: string }>(migratorUrl, `SELECT key FROM platform.idempotency_key WHERE actor_id = '${uid}' ORDER BY key`)).map((r) => r.key),
+    [`r57idemtazeeeeeeeee${run}`],
+  );
+  assert.deepEqual(await left('platform.outbox', [obOld, obNew, obPending]), [obNew, obPending].sort());
+  assert.deepEqual(
+    (await query<{ event_id: string }>(migratorUrl, `SELECT event_id::text FROM platform.processed_event WHERE event_id IN ('${peOld}', '${peNew}')`)).map(
+      (r) => r.event_id,
+    ),
+    [peNew],
+  );
+
+  // 8. Sürüş süresi önbelleği (satır süresi) ve AI günlük sayacı (90 gün).
+  const cell = h3cell(41.0217, 28.9581);
+  await query(
+    migratorUrl,
+    `INSERT INTO geo.grid_cell (cell_id, center, district_id)
+     VALUES (${cell}, ext.ST_SetSRID(ext.ST_MakePoint(28.9581, 41.0217), 4326)::ext.geography, '${S.districtKadikoy}') ON CONFLICT DO NOTHING`,
+  );
+  await query(migratorUrl, `DELETE FROM geo.travel_time_cache WHERE origin_cell_id = ${cell}`);
+  const tt = (place: string, computed: string) =>
+    query(
+      migratorUrl,
+      `INSERT INTO geo.travel_time_cache (origin_cell_id, place_id, profile, routing_dataset, duration_s, distance_m, status, computed_at, expires_at)
+       SELECT ${cell}, '${place}', 'auto', version, 600, 9000, 'ok', ${computed}, ${computed} + interval '7 days'
+         FROM geo.routing_dataset WHERE activated_at IS NOT NULL AND retired_at IS NULL`,
+    );
+  await tt(S.placeBungalow, "now() - interval '8 days'");
+  await tt(S.placeCamp, "now() - interval '6 days'");
+  const actor = randomUUID();
+  await query(
+    migratorUrl,
+    `INSERT INTO assistant.ai_budget_counter (day, actor_ref) VALUES
+       ((now() AT TIME ZONE 'Europe/Istanbul')::date - 91, '${actor}'), ((now() AT TIME ZONE 'Europe/Istanbul')::date - 89, '${actor}')`,
+  );
+  assert.ok((await step('travel_time_cache')) >= 1);
+  assert.ok((await step('ai_budget_counter')) >= 1);
+  assert.deepEqual(
+    (await query<{ place_id: string }>(migratorUrl, `SELECT place_id::text FROM geo.travel_time_cache WHERE origin_cell_id = ${cell}`)).map((r) => r.place_id),
+    [S.placeCamp],
+  );
+  assert.deepEqual(
+    (await query<{ age: number }>(
+      migratorUrl,
+      `SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date - day) AS age FROM assistant.ai_budget_counter WHERE actor_ref = '${actor}'`,
+    )).map((r) => r.age),
+    [89],
+  );
+
+  // 9. Dış tıklama: kimlikler 90 gün sonra silinir, tıklama kalır. Geçmiş ayın bölümü test için açılır; testin açtığı
+  // bölüm sonda kaldırılır (bölüm sayısını sayan worker testi aynı veritabanını kullanır).
+  const [{ names: clickParts } = { names: [] }] = await query<{ names: string[] }>(
+    migratorUrl,
+    `SELECT coalesce(array_agg(n) FILTER (WHERE to_regclass('outbound.' || n) IS NULL), '{}') AS names
+       FROM (SELECT 'outbound_click_' || to_char((date_trunc('month', now() - interval '100 days', 'UTC') + make_interval(months => i)) AT TIME ZONE 'UTC', 'YYYY_MM') AS n
+               FROM generate_series(0, 1) AS i) AS m`,
+  );
+  await query(
+    migratorUrl,
+    `DO $$ DECLARE lo timestamptz := date_trunc('month', now() - interval '100 days', 'UTC'); BEGIN
+       FOR i IN 0..1 LOOP
+         IF to_regclass(format('outbound.outbound_click_%s', to_char((lo + make_interval(months => i)) AT TIME ZONE 'UTC', 'YYYY_MM'))) IS NULL THEN
+           EXECUTE format('CREATE TABLE outbound.%I PARTITION OF outbound.outbound_click FOR VALUES FROM (%L) TO (%L)',
+             'outbound_click_' || to_char((lo + make_interval(months => i)) AT TIME ZONE 'UTC', 'YYYY_MM'), lo + make_interval(months => i), lo + make_interval(months => i + 1));
+         END IF;
+       END LOOP; END $$`,
+  );
+  const click = (clicked: string) =>
+    one(`INSERT INTO outbound.outbound_click (clicked_at, link_id, surface, session_kind, user_id, trip_id)
+         VALUES (${clicked}, '${S.linkBungalowWebsite}', 'trip_decision', 'user', '${uid}', '${t.trip}')`);
+  const clickOld = await click("now() - interval '91 days'");
+  const clickNew = await click("now() - interval '89 days'");
+  assert.ok((await step('outbound_click_anonymize')) >= 1);
+  assert.deepEqual(
+    await query(
+      migratorUrl,
+      `SELECT id::text, user_id IS NULL AS anon_user, trip_id IS NULL AS anon_trip FROM outbound.outbound_click
+        WHERE id IN ('${clickOld}', '${clickNew}') ORDER BY clicked_at`,
+    ),
+    [
+      { id: clickOld, anon_user: true, anon_trip: true },
+      { id: clickNew, anon_user: false, anon_trip: false },
+    ],
+  );
+
+  // 10. Bölümler: izinli tabloda üst sınırı süre kadar geride olan düşer, bir ay yenisi kalır; izinsiz tabloya dokunulmaz.
+  const partition = async (schema: string, parent: string, monthsAgo: number) => {
+    const [r] = await query<{ name: string }>(
+      migratorUrl,
+      `SELECT format('%s_r57_%s', '${parent}', ${monthsAgo}) AS name`,
+    );
+    const name = r?.name ?? '';
+    await query(
+      migratorUrl,
+      `DO $$ DECLARE lo timestamptz := date_trunc('month', now(), 'UTC') - make_interval(months => ${monthsAgo}); BEGIN
+         EXECUTE format('CREATE TABLE ${schema}.%I PARTITION OF ${schema}.${parent} FOR VALUES FROM (%L) TO (%L)', '${name}', lo, lo + interval '1 month');
+       END $$`,
+    );
+    return name;
+  };
+  const audit25 = await partition('platform', 'audit_log', 25);
+  const audit24 = await partition('platform', 'audit_log', 24);
+  const click14 = await partition('outbound', 'outbound_click', 14);
+  const click13 = await partition('outbound', 'outbound_click', 13);
+  await query(migratorUrl, `CREATE TABLE platform.r57_other (at timestamptz NOT NULL) PARTITION BY RANGE (at)`);
+  await query(
+    migratorUrl,
+    `CREATE TABLE platform.r57_other_old PARTITION OF platform.r57_other FOR VALUES FROM ('2000-01-01') TO ('2000-02-01')`,
+  );
+  try {
+    assert.ok((await step('partitions')) >= 2);
+    const exists = async (qualified: string) =>
+      (await query<{ r: string | null }>(migratorUrl, `SELECT to_regclass('${qualified}')::text AS r`))[0]?.r !== null;
+    assert.deepEqual(
+      [
+        await exists(`platform.${audit25}`),
+        await exists(`platform.${audit24}`),
+        await exists(`outbound.${click14}`),
+        await exists(`outbound.${click13}`),
+        await exists('platform.r57_other_old'),
+      ],
+      [false, true, false, true, true],
+    );
+  } finally {
+    await query(migratorUrl, `DROP TABLE IF EXISTS platform.${audit24}, outbound.${click13}, platform.r57_other`);
+    for (const name of clickParts) await query(migratorUrl, `DROP TABLE IF EXISTS outbound.${name}`);
+  }
+
+  // 11. Kayıt: yalnız listedeki adım (ve radar/analitik işleri), son bir saatte başlamış, ok/error.
+  await query(workerUrl, "SELECT platform.record_retention_run('otp_challenge', now() - interval '1 minute', 3, 'ok')");
+  await query(workerUrl, "SELECT platform.record_retention_run('radar_search', now(), 0, 'error')");
+  for (const bad of [
+    "'consent_record', now(), 1, 'ok'",
+    "'otp_challenge', now() + interval '1 minute', 1, 'ok'",
+    "'otp_challenge', now() - interval '2 hours', 1, 'ok'",
+    "'otp_challenge', now(), -1, 'ok'",
+    "'otp_challenge', now(), 1, 'partial'",
+  ]) {
+    await assert.rejects(query(workerUrl, `SELECT platform.record_retention_run(${bad})`), /invalid retention run/, bad);
+  }
+  assert.ok(
+    (await query(migratorUrl, "SELECT 1 FROM platform.retention_run WHERE step = 'otp_challenge' AND affected = 3 AND result = 'ok'")).length >= 1,
+  );
+
+  // 12. Yetki: worker tabloları silemez, bölüm fonksiyonunu doğrudan çağıramaz, kaydı doğrudan yazamaz; api hiçbirine.
+  await assert.rejects(query(workerUrl, 'DELETE FROM identity.otp_challenge'), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT platform.drop_expired_partitions()'), /permission denied/);
+  await assert.rejects(query(workerUrl, "INSERT INTO platform.retention_run (step, started_at, affected, result) VALUES ('x', now(), 0, 'ok')"), /permission denied/);
+  await assert.rejects(query(apiUrl, "SELECT platform.retention_step('otp_challenge', 10)"), /permission denied/);
+  await assert.rejects(query(apiUrl, "SELECT platform.record_retention_run('otp_challenge', now(), 0, 'ok')"), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT * FROM platform.retention_run'), /permission denied/);
+
+  // 13. Geri alma: tablo, fonksiyonlar ve indeksler gider; yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 57).length);
+  const [gone] = await query<{ t: string | null; f: string | null; i: string | null }>(
+    migratorUrl,
+    `SELECT to_regclass('platform.retention_run')::text AS t, to_regprocedure('platform.retention_step(text,integer)')::text AS f,
+            to_regclass('identity.oidc_attempt_expires_idx')::text AS i`,
+  );
+  assert.deepEqual(gone, { t: null, f: null, i: null });
+  await migrator.up();
+  assert.equal(await step('otp_challenge'), 0);
+  await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE 'r57.%.${run}@example.test'`);
 });

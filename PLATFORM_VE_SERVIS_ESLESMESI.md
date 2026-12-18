@@ -160,6 +160,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | `trip-purge` | 03:50 | Süresi geçen planı siler | A-14 | Sonuç |
 | `account-purge` | Saatlik | 14 günü dolan hesabı siler | A-08 silme talepleri | Sonuç |
 | `analytics-retention` | 03:55 | Analitik saklaması | A-20 | Sonuç |
+| `data-retention` | Saatlik :35 | Saklama (41 §15, 0057): kısa ömürlü kimlik kayıtları, eski oturumlar, e-posta adresleri, olay kutusu, önbellek; dış tıklama anonimleştirme; süresi dolan bölümler | A-14 (`platform.retention_run`: adım, etkilenen satır, sonuç) | Sonuç, hata listesi |
 | `partition-maintenance` | 03:15 | Denetim ve olay tablolarında bölüm açar | A-14 (kritik: eksik bölüm yazmayı durdurur) | Uyarı |
 | `ai-reference` | 02:35 | AI referans verisi | A-15 | Şimdi çalıştır |
 | `ai-ledger-sweep` | 5 dk | AI bütçe defteri süpürmesi | A-15 | Sonuç |

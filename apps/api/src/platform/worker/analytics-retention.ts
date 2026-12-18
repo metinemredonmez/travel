@@ -5,6 +5,7 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../database.js';
 import { DATABASE } from '../tokens.js';
+import { databaseNow, recordRetentionRun } from './data-retention.js';
 import { type JobHandler, JobRegistry } from './jobs.js';
 
 export const ANALYTICS_RETENTION_BATCH = 1_000;
@@ -26,8 +27,12 @@ export class AnalyticsRetentionHandler implements JobHandler<'analytics-retentio
   }
 
   async handle(): Promise<void> {
+    const startedAt = await databaseNow(this.db);
     const removed = await this.run();
-    if (removed > 0) this.logger.log({ event: 'retention.analytics', removed });
+    if (removed > 0) {
+      this.logger.log({ event: 'retention.analytics', removed });
+      await recordRetentionRun(this.db, 'analytics', startedAt, removed, true);
+    }
   }
 
   /** Bir grup, sayılan satırların (olay + sayaç) toplamı batch'ten azsa son grup sayılır. */
