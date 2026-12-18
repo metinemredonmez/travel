@@ -1,7 +1,7 @@
 // Paylaşım kartı çizim alt sürecinin izin yoklaması (FIL-02). OgRenderer'ın bayraklarıyla (sandboxArgs) çalıştırılır;
 // her girişimin sonucunu JSON yazar. Ağ denemesi yalnız yerel kapalı bir kapıya; dışarıya istek yok.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,7 +32,8 @@ function net(): Promise<string> {
 }
 
 const result = {
-  write: attempt(() => writeFileSync(join(tmpdir(), `og-probe-${process.pid}`), 'x')),
+  // Rastgele adlı dizin: izin modeli bozulsa bile öngörülebilir geçici dosya açılmaz (CodeQL js/insecure-temporary-file).
+  write: attempt(() => mkdtempSync(join(tmpdir(), 'og-probe-'))),
   readOutside: attempt(() => readFileSync('/etc/hosts')),
   childProcess: attempt(() => execFileSync('/bin/echo', ['x'])),
   worker: attempt(() => new Worker('0', { eval: true })),

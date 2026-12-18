@@ -1,7 +1,7 @@
 // Mobil push (NOT-03): push alan türler PRD §11 tablosuyla aynı; metinde kişisel veri yok; kapalı taşıyıcıda iş ve
 // gönderim yok; dosya taşıyıcısı tek dosya yazar (yalnız sahibi okur). Dışarıya istek yok.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -64,8 +64,11 @@ test('dosya taşıyıcısı (local/ci): ileti başına tek dosya, yalnız sahibi
     assert.deepEqual(await t.send(message), { outcome: 'sent', duplicate: false });
     assert.deepEqual(await t.send(message), { outcome: 'sent', duplicate: true });
     const file = join(dir, 'out', `${N}-${D}.json`);
-    assert.equal((await stat(file)).mode & 0o777, 0o600);
-    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), {
+    // Mod ve içerik aynı açık tanıtıcıdan okunur (denetimle kullanım arasında dosya değişemez).
+    const fh = await open(file, 'r');
+    const [mode, content] = await Promise.all([fh.stat().then((s) => s.mode & 0o777), fh.readFile('utf8')]).finally(() => fh.close());
+    assert.equal(mode, 0o600);
+    assert.deepEqual(JSON.parse(content), {
       to: message.token,
       provider: 'expo',
       title: message.title,

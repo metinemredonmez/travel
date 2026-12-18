@@ -218,9 +218,10 @@ async function encryptFile(src: string, dst: string, key: BackupKey, header: { d
 
 /** Etiket doğrulanmadan düz metin kullanılmaz: önce geçici dosyaya çözülür, `final` başarılıysa döner. */
 async function decryptFile(src: string, dst: string, key: BackupKey, header: { database: string; createdAt: string }): Promise<void> {
-  const size = (await stat(src)).size;
+  // Boyut, başlık, etiket ve şifreli gövde aynı açık tanıtıcıdan okunur: denetimle kullanım arasında dosya değişemez.
   const fh = await open(src, 'r');
   try {
+    const size = (await fh.stat()).size;
     const head = Buffer.alloc(MAGIC.length + 2 + IV_BYTES);
     await fh.read(head, 0, head.length, 0);
     if (!head.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('yedek biçimi tanınmadı');
@@ -233,7 +234,7 @@ async function decryptFile(src: string, dst: string, key: BackupKey, header: { d
     decipher.setAAD(aad({ ...header, keyVersion: version }));
     decipher.setAuthTag(tag);
     try {
-      await pipeline(createReadStream(src, { start: head.length, end: size - TAG_BYTES - 1 }), decipher, createWriteStream(dst, { mode: 0o600 }));
+      await pipeline(fh.createReadStream({ start: head.length, end: size - TAG_BYTES - 1, autoClose: false }), decipher, createWriteStream(dst, { mode: 0o600 }));
     } catch (err) {
       await rm(dst, { force: true });
       if (err instanceof Error && /authenticate/.test(err.message)) {

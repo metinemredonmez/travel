@@ -80,7 +80,7 @@ async function call<T>(method: string, path: string, client: Client | null, body
 const post = (c: Client | null) => call<Job & ProblemBody>('POST', '/v1/me/export', c, undefined);
 const get = (c: Client | null, id: string) => call<Job & ProblemBody>('GET', `/v1/me/exports/${id}`, c);
 const download = (url: string) => fetch(url.replace(ORIGIN, base));
-const TOKEN_URL = new RegExp(`^${ORIGIN.replace(/[.]/g, '\\.')}/v1/data-exports/[A-Za-z0-9_-]{43}$`);
+const TOKEN_URL = new RegExp(`^${ORIGIN.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}/v1/data-exports/[A-Za-z0-9_-]{43}$`);
 
 test('dışa aktarma (AC1): yeniden giriş gerekir; kayıt hemen hazır ve 24 saat; bağlantı yalnız sahibine, her okumada yenisi; indirme kimliksiz ve tek seferlik; belge şemaya uyar', async () => {
   const ece = await newUser('ece');

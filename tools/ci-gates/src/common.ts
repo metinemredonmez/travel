@@ -2,7 +2,7 @@
 // Bulgu çıktısı değer taşımaz: yalnız dosya, satır, kural ve kısa parmak izi (KEY-02; CI logu herkese açık).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type Level = 'error' | 'warn';
@@ -73,11 +73,16 @@ export function trackedFiles(): string[] {
 
 /** Metin dosyası değilse ya da çok büyükse null. */
 export function readText(file: string, maxBytes = 2 * 1024 * 1024): string | null {
-  const path = join(ROOT, file);
-  if (statSync(path).size > maxBytes) return null;
-  const buf = readFileSync(path);
-  if (buf.subarray(0, 8000).includes(0)) return null;
-  return buf.toString('utf8');
+  // Boyut ve içerik aynı açık tanıtıcıdan okunur (denetimle okuma arasında dosya değişemez).
+  const fd = openSync(join(ROOT, file), 'r');
+  try {
+    if (fstatSync(fd).size > maxBytes) return null;
+    const buf = readFileSync(fd);
+    if (buf.subarray(0, 8000).includes(0)) return null;
+    return buf.toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function fingerprint(value: string): string {

@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "key": "js/request-forgery tools/api-docs/src/proxy.ts",
+    "reason": "yalnız yerel Swagger aracı (127.0.0.1, yerel profil; üretim imajında yok). Yol istemciden gelir ama hedef köken başlangıçta loopback'e sabitlenir ve her istekte dest.origin === target denetlenir; yönlendirme izlenmez, gövde ve süre sınırlı. Kanıt: tools/api-docs/test/proxy.unit.test.ts (D4-07: yönlendirme izlenmez; istek satırındaki mutlak adres başka sunucuya gitmez)",
+    "expires": "2027-03-18"
+  },
+  {
+    "key": "js/regex-injection tools/ci-gates/src/common.ts",
+    "reason": "glob, CI iş akışının ve yerel komutun kendi sabit --exclude argümanından gelir (kullanıcı girdisi yok). Düzenli ifade özel karakterleri kaçırılır; yalnız * ve ** dönüştürülür. Kanıt: gates.unit globToRegExp testleri",
+    "expires": "2027-03-18"
+  }
+]

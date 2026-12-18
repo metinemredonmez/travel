@@ -55,7 +55,7 @@ test('hesap silme planlandı (ACC-05): İstanbul saatiyle tarih, geri alma yolu,
   const r = renderEmail('account_deletion_scheduled', '1', { effectiveAt: '2027-01-15T21:30:00.000Z' }, {}, ctx);
   assert.equal(r.subject, 'Hesabınız silinecek');
   assert.ok(r.text.includes('16 Ocak 2027 00:30'), r.text);
-  assert.ok(r.text.includes('https://ornek.app/giris') && r.text.includes('Bu isteği siz yapmadıysanız'));
+  assert.ok(/(?:^|\s)https:\/\/ornek\.app\/giris(?:\s|$)/m.test(r.text) && r.text.includes('Bu isteği siz yapmadıysanız'));
   assert.ok(r.text.endsWith('\r\n') && !/[^\r]\n/.test(r.text));
   for (const bad of [{}, { effectiveAt: '2027-01-15' }, { effectiveAt: '2027-13-45T00:00:00Z' }, { effectiveAt: 'x\nBcc: y' }]) {
     assert.throws(() => renderEmail('account_deletion_scheduled', '1', bad, {}, ctx), /template_data_invalid/, JSON.stringify(bad));

@@ -43,9 +43,26 @@ export class JunitFormatError extends Error {
 }
 
 /** Test kaydının gövdesi kapalı sınıflanır: boş gövde geçti; failure, error, skipped bilinir; başka her şey `unknown`. */
+function withoutComments(s: string): string | null {
+  // XML yorumları tek geçişte atılır; kapanmamış yorum ya da atma sonrası yeniden oluşan `<!--` metinde kalır ve
+  // sınıflamayı `unknown` yapar (kapı kapalı kalır).
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const start = s.indexOf('<!--', i);
+    if (start === -1) return out + s.slice(i);
+    const end = s.indexOf('-->', start + 4);
+    if (end === -1) return null;
+    out += s.slice(i, start);
+    i = end + 3;
+  }
+}
+
 function classify(body: string, attrs: Map<string, string>): TestCase['result'] {
-  const elements = [...body.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<([a-zA-Z][\w:-]*)\b/g)].map((e) => e[1]);
-  const text = body.replace(/<!--[\s\S]*?-->/g, '').replace(/<([a-zA-Z][\w:-]*)\b[^>]*\/>|<([a-zA-Z][\w:-]*)\b[^>]*>[\s\S]*?<\/\2>/g, '').trim();
+  const bare = withoutComments(body);
+  if (bare === null) return 'unknown';
+  const elements = [...bare.matchAll(/<([a-zA-Z][\w:-]*)\b/g)].map((e) => e[1]);
+  const text = bare.replace(/<([a-zA-Z][\w:-]*)\b[^>]*\/>|<([a-zA-Z][\w:-]*)\b[^>]*>[\s\S]*?<\/\2>/g, '').trim();
   if (elements.some((e) => !['failure', 'error', 'skipped'].includes(e as string)) || text !== '') return 'unknown';
   if (elements.includes('failure') || attrs.has('failure')) return 'fail';
   if (elements.includes('error') || attrs.has('error')) return 'error';
