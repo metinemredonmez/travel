@@ -1,9 +1,9 @@
 # P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 5 düzeltmeleri ba6b07b ve INP-02 CodeQL koşusu 50378767417)"
+  build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
   environment: ci
-  date: 2026-12-18
+  date: 2026-12-20
   policy_version: "1.0"
 
 results:
@@ -53,7 +53,7 @@ results:
       - "apps/api/test/contract/routes.unit.test.ts › spec operasyonları = uygulanan + bekleyen"
     note: "Spec tabanlı bozulma (fuzz) SEC-1 matrisinde."
   INP-02:
-    status: to_verify
+    status: pass
     test: "CI codeql işi (.github/workflows/codeql.yml) ve CI security işi (tools/ci-gates)"
     evidence:
       - "tools/ci-gates/test/gates.unit.test.ts › CodeQL SARIF (D5-05): boş runs, başka üretici, sorgu paketi yok, yürütme kaydı yok ya da başarısız, başka dil, kuralı bulunamayan sonuç, geçersiz önem ve kayıtsız SARIF bastırması kapıyı durdurur; bulguya bağlı istisna"
@@ -65,7 +65,7 @@ results:
       - "apps/api/test/expenses.int.test.ts › bilinmeyen sort 422"
       - "CI security işi (tools/ci-gates) › sast bastırma kaydı: kural, dosya, adet, inceleyen, bitiş (D2-07)"
       - "tools/ci-gates/test/gates.unit.test.ts › CodeQL SARIF (D6-04): kural dizini kimlikle uyuşmalı; önem tamamen 0–10 sayı; sorgu paketi dile bağlı; parmak izli istisna"
-    note: "Codex 6 (D6-04) Doğrulanacak önerdi: kural dizini, önem değeri, paket adı ve satıra bağlı istisna. Düzeltildi; CI codeql koşusu bekleniyor. Codex 5 (D5-05): kapı tarama kanıtını, dili ve bastırma kaydını doğrular; sıkılaştırılmış kapı CI'da yeşil (koşu 50378767417). D2-07 satır tabanlı kurallar ve bastırma kaydı; 18.12.2026'dan beri veri akışı analizi CodeQL ile (40 §17.1 aşama 9b). İlk koşunun 10 yüksek bulgusundan 8'i düzeltildi (7f6b630); 2 yanlış pozitif gerekçeli kayıtta (codeql-exceptions.json: yerel Swagger vekili, CI glob dönüştürücü; bitiş 2027-03-18). Orta önemli 5 uyarı yalnız testlerde (js/file-access-to-http)."
+    note: "Codex 6 (D6-04) Doğrulanacak önerdi: kural dizini, önem değeri, paket adı ve satıra bağlı istisna. Düzeltildi; CodeQL koşusu 50549902320 (e856d21) üç dilde 0 hata, javascript-typescript koşusunun 11 sonucunun 11'i parmak izli, paket ve önem kuralları gerçek çıktıda geçti. Codex 5 (D5-05): kapı tarama kanıtını, dili ve bastırma kaydını doğrular; sıkılaştırılmış kapı CI'da yeşil (koşu 50378767417). D2-07 satır tabanlı kurallar ve bastırma kaydı; 18.12.2026'dan beri veri akışı analizi CodeQL ile (40 §17.1 aşama 9b). İlk koşunun 10 yüksek bulgusundan 8'i düzeltildi (7f6b630); 2 yanlış pozitif gerekçeli kayıtta (codeql-exceptions.json: yerel Swagger vekili, CI glob dönüştürücü; bitiş 2027-03-18). Orta önemli 5 uyarı yalnız testlerde (js/file-access-to-http)."
   INP-03:
     status: pass
     test: "apps/api/test/unit/calendar.unit.test.ts"
@@ -90,7 +90,7 @@ results:
       - "packages/db/test/migrations.int.test.ts › dört göz kısıtı"
     note: "Bekleyen: admin dilimi. Plan durum makinesi testli. Kabul testi aynı kişinin onayını (dört göz) API ucunda ister; onay uçları admin diliminde."
   BUS-02:
-    status: to_verify
+    status: pass
     test: "apps/api/test/trips.int.test.ts"
     evidence:
       - "apps/api/test/trips.int.test.ts › eşzamanlı istekte tek kazanan"
@@ -105,7 +105,7 @@ results:
       - "packages/db/test/migrations.int.test.ts › Beşinci denetim düzeltmeleri (0059): hesap reti ile bağlantı reti yarışında konu başına tek kayıt"
       - "packages/db/test/migrations.int.test.ts › Karar sırası (0061; D6-01): önce başlayıp sonra yazan ret ve onay iki yönde; adres kilidi onayı ve bağlantıdan reti bekletir; gönderim izni, güncel görünüm ve İYS kuyruğu aynı sırayla"
       - "packages/db/test/migrations.int.test.ts › rıza ve İYS (ACC-06): İYS kuyruğunda adres başına tek bekleyen, karar sırasıyla"
-    note: "Codex 6 (D6-01) Kaldı önerdi: rıza kararının sırası istek zamanıydı. Düzeltildi (0061: karar sırası ve adres kilidi); CI koşusu bekleniyor. Codex 5 D5-09 düzeltildi (0059 marketing_delivery_check; sıralama kuralı 41'de). Codex 2 açığı kapandı: eşzamanlı onay ve çelişen işlemler ayrı idempotency anahtarlarıyla aynı anda; tek kazanan (diğerleri 409), tek olay, sürüm bir kez artar, net bakiye onaylananların toplamı. Mutasyon: transfer satır kilidi (FOR UPDATE) kaldırılınca iki test düşüyor."
+    note: "Codex 6 (D6-01) Kaldı önerdi: rıza kararının sırası istek zamanıydı. Düzeltildi (0061: karar sırası ve adres kilidi); CI koşusu 50549902228 (e856d21) yeşil: migrations.int 84/84, API entegrasyon 335/335. Codex 5 D5-09 düzeltildi (0059 marketing_delivery_check; sıralama kuralı 41'de). Codex 2 açığı kapandı: eşzamanlı onay ve çelişen işlemler ayrı idempotency anahtarlarıyla aynı anda; tek kazanan (diğerleri 409), tek olay, sürüm bir kez artar, net bakiye onaylananların toplamı. Mutasyon: transfer satır kilidi (FOR UPDATE) kaldırılınca iki test düşüyor."
   BUS-04:
     status: blocked
     test: "apps/api/test/member-merge.int.test.ts"
@@ -283,7 +283,7 @@ results:
       - "apps/api/test/group-radar.int.test.ts › silinen plan (Codex 4 D4-02)"
     note: "Codex 2 açığı kapandı: matris rastgele kimliğe düşmez (katı doldurma, kimliğin plana ait olduğu veritabanından doğrulanır). Takvim taslak planda üyeye 409 durum kapısı, dışarıdakine 404. Mutasyon: transfer araması plan dışına kaydırılınca (hep 404) eski BOLA ve IDOR testleri geçti, yeni olumlu kontrol 4 uçta düştü; yanıta şemada olmayan alan eklenince düştü."
   AZ-02:
-    status: to_verify
+    status: pass
     test: "packages/db/test/migrations.int.test.ts"
     evidence:
       - "packages/db/test/migrations.int.test.ts › app_api yalnız yayın görünümünü okur; RLS: bağlamsız sorgu boş"
@@ -295,7 +295,7 @@ results:
       - "apps/api/test/worker.int.test.ts › pazarlama iletisi (D5-07): başka adrese bağlantı üretilmez"
       - "packages/db/test/migrations.int.test.ts › Geri alma yetkileri ve tek transaction (D6-05, D6-03): 0058 durumunda worker 0057 fonksiyonunu çağıramaz; 0057 durumunda yalnız adım fonksiyonunu çağırır; PUBLIC ve api kapalı"
       - "packages/db/test/migrator.unit.test.ts › geri alma yetki dosyaları: yalnız GRANT/REVOKE, var olan bir sürüme bağlı"
-    note: "Codex 6 (D6-05) Doğrulanacak önerdi: 0059 geri alması 0058 durumunda worker'a eski fonksiyonu açık bırakıyordu. Düzeltildi (rollback-grants); CI koşusu bekleniyor. Codex 5 D5-07 ve D5-08 düzeltildi (0059, migrator tek transaction). Codex 2 açığı kapandı: üretim havuzu (createDatabase) ve withActor ile, bütün işlemler aynı sunucu sürecinde (pg_backend_pid) ölçüldü. Mutasyon: bağlam oturum düzeyine çevrilince (set_config ..., false) iki test düşüyor."
+    note: "Codex 6 (D6-05) Doğrulanacak önerdi: 0059 geri alması 0058 durumunda worker'a eski fonksiyonu açık bırakıyordu. Düzeltildi (rollback-grants); CI koşusu 50549902228 (e856d21) yeşil: migrations.int 84/84. Codex 5 D5-07 ve D5-08 düzeltildi (0059, migrator tek transaction). Codex 2 açığı kapandı: üretim havuzu (createDatabase) ve withActor ile, bütün işlemler aynı sunucu sürecinde (pg_backend_pid) ölçüldü. Mutasyon: bağlam oturum düzeyine çevrilince (set_config ..., false) iki test düşüyor."
   AZ-03:
     status: pass
     test: "apps/api/test/payouts.int.test.ts"
