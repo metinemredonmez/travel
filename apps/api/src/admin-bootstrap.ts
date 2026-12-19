@@ -48,10 +48,14 @@ const COMMON: Record<string, string> = {
 };
 const API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-/** Satır içi (src'siz, çalıştırılabilir) betiklerin özetleri; JSON veri blokları çalışmaz, CSP'ye girmez. */
+/**
+ * Satır içi (src'siz, çalıştırılabilir) betiklerin özetleri; JSON veri blokları çalışmaz, CSP'ye girmez.
+ * Bitiş etiketi HTML'deki gibi okunur: büyük-küçük harf, boşluk ve öznitelik (`</script >`, `</SCRIPT x>`) betiği bitirir.
+ * Yanlış okunan betiğin özeti tutmaz ve CSP onu engeller (fail-closed); girdi yalnız kendi derleme çıktımızdır.
+ */
 export function inlineScriptHashes(html: string): string[] {
   const out = new Set<string>();
-  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
     const attrs = m[1] ?? '';
     if (/\bsrc\s*=/i.test(attrs)) continue;
     const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase();

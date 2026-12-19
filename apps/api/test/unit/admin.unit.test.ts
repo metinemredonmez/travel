@@ -153,6 +153,11 @@ test('panel CSP: yalnız çalıştırılabilir satır içi betiklerin özeti; un
   assert.ok(!csp.includes(expected('{"a":1}')), 'JSON veri bloğu CSP\'ye girmez');
   // Betiksiz sayfa: yalnız 'self'.
   assert.match(htmlCsp('<p>x</p>'), /script-src 'self';/);
+  // Bitiş etiketi HTML'deki gibi: boşluk, öznitelik ve büyük harf de betiği bitirir; sonraki betik ayrı sayılır.
+  assert.deepEqual(
+    inlineScriptHashes('<script>a()</script ><SCRIPT>b()</SCRIPT foo="x"><script>c()</script\n>'),
+    [expected('a()'), expected('b()'), expected('c()')].sort(),
+  );
 });
 
 test('statik dosyalar: dizin dışı sembolik bağ ve bilinmeyen tür sunulmaz', () => {
