@@ -1,0 +1,133 @@
+// api-admin istemcisi (43-openapi-admin.yaml). Aynı origin; çerezler HttpOnly (`__Host-asid`, `__Host-acsrf`,
+// `__Host-aoidc`), sayfa okuyamaz. CSRF token'ı yalnız bellekte tutulur ve her yazmada `X-CSRF-Token` başlığıyla
+// gönderilir (WEB-03); tarayıcı Origin'i kendisi ekler. Yetki kararı sunucudadır: burada yalnız sonuca göre yönlendirme.
+import type { AdminSchemas } from '@travel/contract';
+
+export type AdminMe = AdminSchemas['AdminMe'];
+export type AdminOverview = AdminSchemas['AdminOverview'];
+export type AdminOidcStart = AdminSchemas['AdminOidcStartResult'];
+export type AdminRole = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' | 'admin';
+
+export interface Problem {
+  type: string;
+  title: string;
+  status: number;
+  detail?: string;
+  code?: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly problem: Problem | null,
+  ) {
+    super(problem?.title ?? `HTTP ${status}`);
+  }
+
+  /** Problem türünün son parçası (`…/problems/mfa-required` → `mfa-required`). */
+  get kind(): string {
+    const t = this.problem?.type ?? '';
+    return t.slice(t.lastIndexOf('/') + 1);
+  }
+}
+
+let csrf: string | null = null;
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  try {
+    return await send<T>(method, path, body);
+  } catch (err) {
+    // Token oturuma bağlı: oturum yenilendiyse (giriş, yeniden doğrulama) bir kez yeni token alınıp tekrar denenir.
+    if (err instanceof ApiError && err.kind === 'csrf-failed' && method !== 'GET') {
+      csrf = null;
+      return send<T>(method, path, body);
+    }
+    throw err;
+  }
+}
+
+async function send<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (method !== 'GET') {
+    if (csrf === null && !path.startsWith('/admin/v1/auth/oidc/')) await refreshCsrf();
+    if (csrf !== null) headers['X-CSRF-Token'] = csrf;
+  }
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(path, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 204) return undefined as T;
+  const json: unknown = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (!res.ok) throw new ApiError(res.status, (json as Problem | null) ?? null);
+  return json as T;
+}
+
+export async function refreshCsrf(): Promise<void> {
+  const r = await send<{ csrfToken: string }>('GET', '/admin/v1/auth/csrf');
+  csrf = r.csrfToken;
+}
+
+export function forgetCsrf(): void {
+  csrf = null;
+}
+
+export const api = {
+  me: () => call<AdminMe>('GET', '/admin/v1/me'),
+  overview: () => call<AdminOverview>('GET', '/admin/v1/overview'),
+  startSso: () => call<AdminOidcStart>('POST', '/admin/v1/auth/oidc/start'),
+  completeSso: async (input: { attemptId: string; code: string; state: string }) => {
+    const me = await call<AdminMe>('POST', '/admin/v1/auth/oidc/callback', input);
+    forgetCsrf();
+    return me;
+  },
+  startReauth: () => call<AdminOidcStart>('POST', '/admin/v1/auth/reauth'),
+  logout: async () => {
+    await call<void>('POST', '/admin/v1/auth/logout');
+    forgetCsrf();
+  },
+};
+
+/** Girişim kimliği yalnız bu sekmede (IdP dönüşünde gönderilir; çerezdeki bağlama değeriyle eşleşmeli). */
+const ATTEMPT_KEY = 'travel-admin.sso';
+
+export interface PendingSso {
+  attemptId: string;
+  purpose: 'login' | 'reauth';
+  returnTo: string;
+}
+
+export function rememberSso(p: PendingSso): void {
+  sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify(p));
+}
+
+export function takeSso(): PendingSso | null {
+  const raw = sessionStorage.getItem(ATTEMPT_KEY);
+  sessionStorage.removeItem(ATTEMPT_KEY);
+  if (raw === null) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<PendingSso>;
+    if (typeof v.attemptId !== 'string' || (v.purpose !== 'login' && v.purpose !== 'reauth')) return null;
+    return { attemptId: v.attemptId, purpose: v.purpose, returnTo: safeReturn(v.returnTo) };
+  } catch {
+    return null;
+  }
+}
+
+/** Açık yönlendirme yok: yalnız panel içi yol (`/` ile başlar, `//` ya da `/\` değil). */
+export function safeReturn(v: unknown): string {
+  if (typeof v !== 'string' || !v.startsWith('/') || v.startsWith('//') || v.startsWith('/\\')) return '/';
+  return v.length > 200 ? '/' : v;
+}
+
+/** IdP'ye yönlendirme: yalnız https ya da (yerel geliştirme) loopback adresi. */
+export function goToIdp(url: string): void {
+  const u = new URL(url);
+  const loopback = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback)) throw new Error('IdP adresi güvenli değil');
+  window.location.assign(u.toString());
+}

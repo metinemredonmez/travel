@@ -66,7 +66,8 @@ function send(res: ServerResponse, status: number, type: string, body: string, e
     'content-type': type,
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    'content-security-policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    // form-action yönlendirmeyi de kapsar: form sonrası 302 yalnız tam dönüş adresinin origin'ine.
+    'content-security-policy': `default-src 'none'; form-action 'self' ${new URL(redirectUri).origin}; frame-ancestors 'none'; base-uri 'none'`,
     ...extra,
   });
   res.end(body);

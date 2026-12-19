@@ -9,6 +9,7 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/.next/**',
+      'apps/admin/out/**',
       '**/node_modules/**',
       'packages/contract/src/generated/**',
       '**/*.cjs',
@@ -50,6 +51,11 @@ export default tseslint.config(
   {
     files: ['**/*.mjs', '**/*.js'],
     ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    // Panel (apps/admin): tarayıcıda çalışır.
+    files: ['apps/admin/**/*.{ts,tsx}'],
+    languageOptions: { globals: { ...globals.browser } },
   },
   {
     // NestJS DI, sınıf düzeyinde dekoratör meta verisiyle çalışır; tip içe aktarımı yerine değer gerekir.

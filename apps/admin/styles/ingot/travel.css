@@ -1,0 +1,104 @@
+/* travel belirteçleri (ADM-S; sahip kararı 19.12.2026: A. koyu orman yeşili vurgu, koyu menü + açık içerik).
+   Marka adı seçilene kadar geçici; web ve mobil aynı değerleri kullanır (TASARIM_ARASTIRMASI.md).
+   Kontrast (WCAG 2.2 AA, 4.5:1): vurgu üzerinde beyaz 6.3:1; menü yazısı koyu zeminde 6.8:1; menü başlığı 4.8:1.
+   Ham renk değerleri yalnız bu belirteç dosyasında; bileşenler --fu-* ve --tr-* adlarını kullanır. */
+:root,
+[data-system="loopo"] {
+  --fu-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fu-accent: #2f6b4a;
+  --fu-accent-soft: #e8f2ec;
+  --fu-accent-ink: #ffffff;
+  --fu-accent-text: #255a3d;
+  --fu-accent-grad: linear-gradient(180deg, #3a7b57 0%, #2f6b4a 100%);
+  --fu-tint-1: #dcebe2;
+  --tr-info-soft: #e8f0fe;
+  --tr-info-text: #2f5bea;
+  /* Koyu kenar menü: iki temada da aynı. */
+  --tr-nav-bg: #13201a;
+  --tr-nav-hover: #1a2a21;
+  --tr-nav-active: #1f2e26;
+  --tr-nav-line: #22332a;
+  --tr-nav-ink: #9aa8a0;
+  --tr-nav-label: #7f8d85;
+  --tr-nav-strong: #e9efeb;
+  --tr-nav-active-ink: #ffffff;
+  --tr-nav-active-icon: #8fbfa3;
+}
+
+[data-theme="dark"][data-system="loopo"],
+[data-theme="dark"] [data-system="loopo"] {
+  --fu-accent: #367856;
+  --fu-accent-soft: #16251d;
+  --fu-accent-text: #7cc79c;
+  --fu-accent-grad: linear-gradient(180deg, #3f8762 0%, #367856 100%);
+  --fu-tint-1: #16251d;
+  --tr-info-soft: #17263d;
+  --tr-info-text: #8fb4ff;
+  --tr-nav-bg: #0d1511;
+}
+
+/* Ingot kabuğunun --ig-* değişkenleri --fu-* belirteçlerine bağlanır: koyu tema ve vurgu tek yerden değişir. */
+.ig-app {
+  --ig-font: var(--fu-font);
+  --ig-pos: var(--fu-positive);
+  --ig-pos-soft: var(--fu-positive-soft);
+  --ig-pos-ink: var(--fu-positive-text);
+  --ig-neg: var(--fu-negative);
+  --ig-neg-soft: var(--fu-negative-soft);
+  --ig-neg-ink: var(--fu-negative-text);
+  --ig-warn-soft: var(--fu-warning-soft);
+  --ig-warn-ink: var(--fu-warning-text);
+  --ig-info-soft: var(--tr-info-soft);
+  --ig-info-ink: var(--tr-info-text);
+  --ig-ink: var(--fu-ink);
+  --ig-body: var(--fu-body);
+  --ig-muted: var(--fu-muted);
+  --ig-faint: var(--fu-faint);
+  --ig-surface: var(--fu-surface);
+  --ig-main: var(--fu-surface);
+  --ig-line: var(--fu-line);
+  --ig-line-soft: var(--fu-hover);
+  --ig-hover: var(--fu-hover);
+  --ig-chip: var(--fu-track);
+  --ig-thead: var(--fu-sunken);
+  --ig-row-hover: var(--fu-sunken);
+  --ig-switch-off: var(--fu-line-strong);
+  --ig-badge-bg: var(--fu-accent-soft);
+  --ig-badge-ink: var(--fu-accent-text);
+  --ig-label: var(--fu-faint);
+  --ig-canvas: var(--tr-nav-bg);
+  --ig-sidebar: var(--tr-nav-bg);
+  --ig-accent: var(--fu-accent);
+  --ig-card: var(--fu-surface);
+  --ig-card-shadow: inset 0 0 0 1px var(--fu-line), var(--fu-shadow-card);
+  --ig-panel-shadow: none;
+  --ig-primary-bg: var(--fu-accent-grad);
+  --ig-primary-ink: var(--fu-accent-ink);
+  --ig-primary-shadow: var(--fu-shadow-button);
+}
+
+/* Menü koyu zeminde: kabuğun genel değişkenleri menü kapsamında koyu değerlere döner. */
+.ig-sidebar {
+  --ig-ink: var(--tr-nav-strong);
+  --ig-hover: var(--tr-nav-hover);
+  --ig-line: var(--tr-nav-line);
+  --ig-surface: var(--tr-nav-hover);
+  --ig-muted: var(--tr-nav-ink);
+  --ig-label: var(--tr-nav-label);
+  --ig-nav-ink: var(--tr-nav-ink);
+  --ig-nav-icon: var(--tr-nav-ink);
+  --ig-nav-active-bg: var(--tr-nav-active);
+  --ig-nav-active-ink: var(--tr-nav-active-ink);
+  --ig-nav-active-icon: var(--tr-nav-active-icon);
+  --ig-nav-active-shadow: inset 2px 0 0 var(--tr-nav-active-icon);
+  color-scheme: dark;
+}
+
+/* Uzun menü: gruplar kendi içinde kayar, alt öğeler sabit (kabuk düzeni; renk yok). */
+.ig-sb-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tr-nav-line) transparent;
+}

@@ -16,3 +16,6 @@ packages/contract/src/generated/
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Panelin statik dışa aktarımı (next build)
+apps/admin/out/

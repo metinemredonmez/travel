@@ -36,7 +36,9 @@ try {
   process.stdout.write(`İlk admin rolü verildi. Açık oturumlar bir sonraki istekte rolü görür.\n`);
 } catch (err) {
   await client.query('ROLLBACK');
-  throw err;
+  // Yığın izi değil, kısa neden (ör. "an active admin already exists": ikinci admin ADM-07 onayıyla).
+  process.stderr.write(`Rol verilmedi: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exitCode = 1;
 } finally {
   await client.end();
 }
