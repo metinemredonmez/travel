@@ -30,10 +30,11 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 
 **Nerede duruyoruz:**
 - Backend, arka servisler ve AI servisi büyük ölçüde bitti:
-  - kullanıcı API'sinde 104 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
-  - 22 kuyruk ve 17 zamanlanmış iş çalışıyor;
+  - kullanıcı API'sinde 106 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
+  - 23 kuyruk ve 18 zamanlanmış iş çalışıyor;
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
-  - güvenlik P0 kapısında 33 kontrol "Geçti", "Doğrulanacak" kalmadı (INP-02 CodeQL ile Geçti, 18.12.2026); 30 "Engellendi" barındırma, admin, web ve IdP kaydını bekliyor.
+  - güvenlik P0 kapısında 34 kontrol "Geçti", "Doğrulanacak" kalmadı (AUT-01 ADM-S ile Geçti, 19.12.2026); 29 "Engellendi" barındırma, admin dilimleri, web ve IdP kaydını bekliyor;
+  - yönetim paneli başladı (ADM-S, 19.12.2026): SSO + MFA girişi, Genel bakış ve Hesabım çalışıyor; admin sözleşmesindeki 93 işlemin 7'si yazıldı ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
   - davet (`/j`) ve plan paylaşımı (`/p`) 404 veriyor; giriş bağlantısı (`/giris/baglanti`) 18.12.2026'da eklendi (Codex 3, D3-01);

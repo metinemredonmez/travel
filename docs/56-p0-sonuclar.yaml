@@ -185,14 +185,14 @@ results:
       - "apps/api/test/data-export.int.test.ts › tek seferlik indirme; oturum kapanınca bağlantı geçersiz"
     note: "Bekleyen: admin dilimi. Codex 2: yönetici kanıt görüntüsü bağlantısı yüzeyi henüz yok; admin diliminde yeniden açılır. Var olan export bağlantıları testli."
   AUT-01:
-    status: to_verify
+    status: pass
     test: "apps/api/test/admin.int.test.ts"
     evidence:
       - "apps/api/test/admin.int.test.ts › MFA kanıtı yoksa oturum açılmaz; güvenlik olayı yazılır (AUT-01)"
       - "apps/api/test/admin.int.test.ts › yeniden doğrulama: aynı hesap ve taze auth_time ile 5 dakika geçerli; başka hesap reddedilir ve oturum açık kalır"
       - "apps/api/test/unit/admin.unit.test.ts › MFA kararı: amr ya da acr kanıtı zorunlu (AUT-01)"
       - "packages/db/test/migrations.int.test.ts › Admin oturumu (0060): oturumun MFA kanıtı ve bağı değişmez, MFA kanıtı olmayan oturum yazılamaz; app_admin bu alanları güncelleyemez"
-    note: "Bekleyen: CI koşusu. ADM-S (19.12.2026) yerelde geçti; admin için tek giriş yolu SSO."
+    note: "CI koşusu 50485134002 ve CodeQL koşusu 50485134037 (8e01ec3) yeşil. ADM-S (19.12.2026); admin için tek giriş yolu SSO."
   AUT-02:
     status: pass
     test: "apps/api/test/captcha.int.test.ts"
