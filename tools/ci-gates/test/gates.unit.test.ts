@@ -106,6 +106,40 @@ test('migration: taban çizgisinden sonra genişlet / daralt kuralları; yıkıc
   assert.equal(found[0]?.line, 4, 'deyimin başladığı satır (ALTER TABLE)');
 });
 
+test('migration (D6-03, OPS-04): tek transaction ile uyumsuz deyim up ya da down bölümünde hatadır; gövde, dize ve yorum sayılmaz', () => {
+  const v = String(BASELINE + 1).padStart(4, '0');
+  const file = `packages/db/migrations/${v}_ornek.sql`;
+  const mig = (up: string, down = 'SELECT 1;') => `-- migrate:up\n${up}\n\n-- migrate:down\n${down}\n`;
+  const hostile = (text: string) => lintMigration(file, text).filter((f) => f.rule === 'transaction-hostile');
+  // Migrator birim testindeki örneklerle aynı (packages/db/test/migrator.unit.test.ts).
+  for (const sql of [
+    'CREATE INDEX CONCURRENTLY x_idx ON a.t (a);',
+    'DROP INDEX CONCURRENTLY a.x_idx;',
+    'ALTER TABLE a.p DETACH PARTITION a.p1 CONCURRENTLY;',
+    'VACUUM ANALYZE a.t;',
+    'ALTER SYSTEM SET work_mem = 1;',
+    "ALTER TYPE a.x ADD VALUE 'b';",
+    'COMMIT;',
+    'CREATE FUNCTION a.f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END;',
+  ]) {
+    assert.equal(hostile(mig(sql)).length, 1, sql);
+    assert.equal(hostile(mig(sql))[0]?.level, 'error', sql);
+  }
+  assert.equal(hostile(mig('SELECT 1;', 'DROP INDEX CONCURRENTLY a.x_idx;')).length, 1, 'down bölümü de tek transaction');
+  for (const sql of [
+    'CREATE FUNCTION a.f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM 1; COMMIT; END $$;',
+    "COMMENT ON TABLE a.t IS 'CREATE INDEX CONCURRENTLY yazmayın; BEGIN';",
+    '-- CREATE INDEX CONCURRENTLY x ON a.t (a);\nSELECT 1;',
+    'REFRESH MATERIALIZED VIEW CONCURRENTLY a.v;',
+    "DO $$ BEGIN RAISE NOTICE 'a;b'; END $$;",
+  ]) {
+    assert.deepEqual(hostile(mig(sql)), [], sql);
+  }
+  // Satır: deyimin başladığı satır; çok satırlı gövdeden sonra da doğru.
+  const text = mig('CREATE FUNCTION a.f() RETURNS void LANGUAGE plpgsql AS $$\nBEGIN\n  PERFORM 1;\nEND\n$$;\n\nCREATE INDEX CONCURRENTLY x ON a.t (a);');
+  assert.equal(hostile(text)[0]?.line, 8);
+});
+
 test('lisans: SPDX ifadesi; yasaklı, bilinmeyen ve zayıf copyleft; istisna anahtarı', () => {
   assert.equal(classify('MIT'), 'ok');
   assert.equal(classify('(MIT OR CC0-1.0)'), 'ok');
@@ -304,7 +338,14 @@ test('migration geçmişi (D2-06): tabansız CI koşusunda değiştirilen ya da 
     ],
   );
   assert.deepEqual(immutabilityHistory(''), []);
-  // Gerçek depo geçmişi temiz (ekleme dışında değişiklik yok).
+  // İstisna yalnız tam commit + dosya eşleşince (başka dosya ya da kısa hash geçmez).
+  const full = 'a'.repeat(40);
+  const ex = [{ commit: full, file: 'packages/db/migrations/0003_x.sql' }];
+  assert.deepEqual(immutabilityHistory(`commit ${full}\nM\tpackages/db/migrations/0003_x.sql\n`, ex), []);
+  assert.equal(immutabilityHistory(`commit ${full}\nM\tpackages/db/migrations/0004_y.sql\n`, ex).length, 1);
+  assert.equal(immutabilityHistory(`commit ${full.slice(0, 7)}\nM\tpackages/db/migrations/0003_x.sql\n`, ex).length, 1);
+  // Gerçek depo geçmişi temiz (ekleme ve gerekçeli istisna dışında değişiklik yok). Sığ klonda (CI checks işi) geçmiş
+  // görünmez; tam geçmiş CI'da security işindeki kapıda (fetch-depth 0) taranır.
   assert.deepEqual(immutabilityHistory(), []);
 });
 
@@ -517,6 +558,39 @@ test('CodeQL SARIF (INP-02): yüksek ve kritik bulgu kapıyı durdurur, altı uy
   assert.throws(() => checkSarif([log([])], new Set(), { expectLanguages: ['python'] }), /beklenmeyen CodeQL kategorisi/);
   assert.throws(() => checkSarif([log([], RULES, { automationDetails: undefined })], new Set(), { expectLanguages: ['javascript-typescript'] }), /beklenmeyen/);
   assert.throws(() => checkSarif([log([])], new Set(), { expectLanguages: ['javascript-typescript', 'python'] }), /beklenen dilin CodeQL koşusu yok: python/);
+
+  // D6-04: kural dizini kimlikle uyuşmalı; dizin listede olmalı; ruleId ile rule.id aynı olmalı.
+  const bound = (r: object) => checkSarif([log([{ locations: at('apps/api/src/a.ts', 12), ...r }])], new Set())[0];
+  assert.match(bound({ ruleId: 'js/sql-injection', rule: ref(1) })?.message ?? '', /kural dizini başka kuralı gösteriyor/);
+  assert.equal(bound({ ruleId: 'js/sql-injection', rule: ref(1) })?.level, 'error');
+  assert.match(bound({ ruleId: 'js/sql-injection', rule: ref(9) })?.message ?? '', /kural listesinde yok/);
+  assert.match(bound({ ruleId: 'js/sql-injection', rule: { id: 'js/log-injection', index: 0, toolComponent: { index: 0 } } })?.message ?? '', /uyuşmuyor/);
+  assert.equal(bound({ ruleId: 'js/log-injection', rule: ref(1) })?.level, 'warn', 'tutarlı dizin');
+  // D6-04: önem değeri tamamen sayı ve 0–10.
+  for (const [sev, level] of [['8.8abc', 'invalid'], [' 8.8', 'invalid'], ['1e1', 'invalid'], ['-1', 'invalid'], ['10.5', 'invalid'], ['10', 'error'], ['10.0', 'error'], ['7', 'error'], ['6.9', 'warn'], ['0', 'warn']] as const) {
+    const rules = [{ id: 'js/xss', properties: { 'security-severity': sev, tags: ['security'] } }];
+    const [x] = checkSarif([log([{ ruleId: 'js/xss', rule: ref(0), locations: at('apps/web/x.ts', 2) }], rules)], new Set());
+    assert.equal(level === 'invalid' ? /geçersiz önem/.test(x?.message ?? '') : x?.level, level === 'invalid' ? true : level, sev);
+  }
+  // D6-04: sorgu paketi koşunun diline bağlı; bilinmeyen ya da kategorisiz dil kabul edilmez.
+  const packsOf = (names: string[], category = '/language:javascript-typescript/') =>
+    log([], RULES, { tool: { driver: { name: 'CodeQL', rules: [] }, extensions: names.map((name) => ({ name, rules: RULES })) }, automationDetails: { id: category } });
+  assert.deepEqual(checkSarif([packsOf(['codeql/javascript-queries', 'codeql/javascript-all'])], new Set()), []);
+  assert.throws(() => checkSarif([packsOf(['codeql/javascript-queries', 'baskasi/javascript-queries'])], new Set()), /izinsiz sorgu paketi: baskasi\/javascript-queries/);
+  assert.throws(() => checkSarif([packsOf(['codeql/python-queries'])], new Set()), /izinsiz sorgu paketi/);
+  assert.throws(() => checkSarif([packsOf(['bos-queries'])], new Set()), /izinsiz/);
+  assert.deepEqual(checkSarif([packsOf(['codeql/actions-queries'], '/language:actions/')], new Set()), []);
+  assert.throws(() => checkSarif([packsOf(['codeql/go-queries'], '/language:go/')], new Set()), /dili bilinmiyor/);
+  assert.throws(() => checkSarif([log([], RULES, { automationDetails: undefined })], new Set()), /dili bilinmiyor/);
+  // D6-04: parmak izli istisna satır kayınca da aynı bulguyu tanır; başka parmak izi ya da kural geçmez.
+  const fp = (line: number, hash: string, ruleId = 'js/sql-injection') => ({ ruleId, rule: ref(ruleId === 'js/sql-injection' ? 0 : 1), locations: at('apps/api/src/a.ts', line), partialFingerprints: { primaryLocationLineHash: hash } });
+  const fpAllow = new Set(['js/sql-injection apps/api/src/a.ts#9f3c2b1a0d4e5f67:1']);
+  const fpLines: string[] = [];
+  assert.deepEqual(checkSarif([log([fp(40, '9f3c2b1a0d4e5f67:1')])], fpAllow, { report: (l) => fpLines.push(l) }), []);
+  assert.match(fpLines[0] ?? '', /1 sonuç, 0 engelleyici, 1 parmak izli/);
+  assert.equal(checkSarif([log([fp(12, '0000000000000000:1')])], fpAllow)[0]?.level, 'error');
+  assert.deepEqual(codeqlExceptions([{ key: 'js/sql-injection apps/api/src/a.ts#9f3c2b1a0d4e5f67:1', reason: 'r', expires: '2027-01-30', reviewed: '2026-12-10' }], new Date('2026-12-17T00:00:00Z')).problems, []);
+  assert.equal(codeqlExceptions([{ key: 'js/sql-injection apps/api/src/a.ts#', reason: 'r', expires: '2027-01-30', reviewed: '2026-12-10' }], new Date('2026-12-17T00:00:00Z')).problems[0]?.rule, 'unbound');
 });
 
 test('CodeQL istisnaları (D5-05): anahtar bulguya bağlı, gözden geçirme tarihi ve en çok 180 günlük bitiş zorunlu; depodaki kayıt geçerli', () => {

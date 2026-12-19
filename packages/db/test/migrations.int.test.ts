@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -4275,13 +4275,19 @@ test('rıza ve İYS (ACC-06): kayıt ekle-yalnız, yalnız pazarlama satırını
     assert.equal(await allowed(b), true);
     assert.equal((await query<{ ok: boolean }>(workerUrl, "SELECT identity.marketing_email_allowed('yok@example.test') AS ok"))[0]?.ok, false);
 
-    // Aktarım sırası: eskiden yeniye, adres ve yön (onay/ret) ile.
+    // Aktarım sırası: karar sırasıyla, adres ve yön (onay/ret) ile; bir adresin yalnız en eski bekleyen kararı (0061,
+    // D6-01): sonraki karar öncekinden önce gönderilmez; önceki düşerse (failed) yeniden denenir, sonraki onu bekler.
     assert.deepEqual(
       (await due()).map((r) => [r.consent_id, r.email === '' ? null : r.granted]),
-      [[aIds[0], true], [aIds[1], false], [bIds[0], true]],
+      [[aIds[0], true], [bIds[0], true]],
     );
     // Sonuç: synced zamanla, failed yeniden denenir; synced satır bir daha değişmez.
-    assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${aIds[0]}', '${aIds[1]}']::uuid[], 'synced') AS n`), [{ n: 2 }]);
+    assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${aIds[0]}']::uuid[], 'synced') AS n`), [{ n: 1 }]);
+    assert.deepEqual(
+      (await due()).map((r) => [r.consent_id, r.granted]),
+      [[aIds[1], false], [bIds[0], true]],
+    );
+    assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${aIds[1]}']::uuid[], 'synced') AS n`), [{ n: 1 }]);
     assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${bIds[0]}']::uuid[], 'failed') AS n`), [{ n: 1 }]);
     assert.deepEqual((await due()).map((r) => r.consent_id), [bIds[0]]);
     assert.deepEqual(await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${aIds[0]}']::uuid[], 'failed') AS n`), [{ n: 0 }]);
@@ -7826,7 +7832,8 @@ test('Beşinci denetim düzeltmeleri (0059; D5-04, D5-07, D5-08, D5-09; AZ-02, D
       issue3: 'identity.issue_marketing_unsubscribe(text,uuid,bytea)',
       col: null,
       idx: 'notifications.email_outbox_created_idx',
-      worker: true,
+      // D6-05: 0058 durumunda worker 0057 fonksiyonunu çağıramaz (rollback-grants/0059.sql); yetki yalnız 0057'ye dönüşte.
+      worker: false,
     });
     const dir = await mkdtemp(join(tmpdir(), 'grants-'));
     try {
@@ -8064,4 +8071,252 @@ test('Admin oturumu (0060; AUT-01, SES-01, SES-02, SES-04, AZ-05, DAT-01): ilk a
   assert.deepEqual(back, { session: null, step0059: null, worker: true, admin_steps: false, n: 19 });
   await migrator.up();
   assert.equal((await query<{ n: number }>(workerUrl, "SELECT platform.retention_step('admin_session', 10) AS n")).length, 1);
+});
+
+test('Karar sırası (0061; D6-01, BUS-02, DAT-01): son karar istek zamanına değil kilitten sonraki ekleme sırasına göre; önce başlayıp sonra yazan ret sonradır; adres kilidi bekleme listesi onayını ve reti sıralar; gönderim izni, güncel görünüm ve İYS kuyruğu aynı sırayı kullanır; sıra alanları değişmez; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const addr = (label: string) => `u61.${label}.${run}@example.test`;
+  const hash = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  const user = async (label: string) =>
+    (
+      await query<{ id: string }>(
+        migratorUrl,
+        `INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ('${addr(label)}', 'admin_seed') RETURNING id`,
+      )
+    )[0]?.id ?? '';
+  const insertSql = (id: string, action: string) =>
+    `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+     VALUES ('user', '${id}', 'marketing_email', '${action}', 'pazarlama', 'test-61', 'web', 'pending') RETURNING id`;
+  const rows = async (id: string) =>
+    query<{ id: string; action: string; start_order: number; decision_order: number }>(
+      migratorUrl,
+      `SELECT id, action, rank() OVER (ORDER BY created_at, id)::int AS start_order, rank() OVER (ORDER BY decision_seq)::int AS decision_order
+         FROM identity.consent_record WHERE subject_type = 'user' AND subject_id = '${id}' AND purpose = 'marketing_email' ORDER BY decision_seq`,
+    );
+  const allowed = async (label: string) =>
+    (await query<{ ok: boolean }>(workerUrl, `SELECT identity.marketing_email_allowed('${addr(label)}') AS ok`))[0]?.ok;
+  const current = async (id: string) =>
+    (await query<{ action: string }>(migratorUrl, `SELECT action FROM identity.v_consent_current WHERE subject_type = 'user' AND subject_id = '${id}' AND purpose = 'marketing_email'`))[0]?.action;
+  // Önce başlayan transaction (istek zamanı erken) diğeri yazıp bitirdikten sonra yazar.
+  const raced = async (id: string, early: string, late: string) => {
+    const first = new pg.Client({ connectionString: apiUrl });
+    await first.connect();
+    try {
+      await first.query('BEGIN');
+      await first.query('SELECT now()');
+      await new Promise((r) => setTimeout(r, 30));
+      await query(apiUrl, insertSql(id, late));
+      await first.query(insertSql(id, early));
+      await first.query('COMMIT');
+    } finally {
+      await first.end();
+    }
+  };
+  const users: string[] = [];
+  try {
+    // 1. Sıralı onay, ret, onay: sıra ve istek zamanı aynı; son karar onay.
+    const ada = await user('ada');
+    users.push(ada);
+    for (const action of ['granted', 'withdrawn', 'granted']) await query(apiUrl, insertSql(ada, action));
+    assert.deepEqual((await rows(ada)).map((r) => [r.action, r.start_order, r.decision_order]), [['granted', 1, 1], ['withdrawn', 2, 2], ['granted', 3, 3]]);
+    assert.equal(await allowed('ada'), true);
+    assert.equal(await current(ada), 'granted');
+
+    // 2. Önce başlayıp sonra yazan ret: istek zamanına göre eski, karar sırasına göre son. Pazarlama gönderilmez.
+    const can = await user('can');
+    users.push(can);
+    await raced(can, 'withdrawn', 'granted');
+    assert.deepEqual((await rows(can)).map((r) => [r.action, r.start_order, r.decision_order]), [['granted', 2, 1], ['withdrawn', 1, 2]]);
+    assert.equal(await allowed('can'), false, 'son karar ret');
+    assert.equal(await current(can), 'withdrawn');
+
+    // 3. Ters yön: önce başlayıp sonra yazan onay sondur; gönderim izni var.
+    const ece = await user('ece');
+    users.push(ece);
+    await raced(ece, 'granted', 'withdrawn');
+    assert.deepEqual((await rows(ece)).map((r) => [r.action, r.decision_order]), [['withdrawn', 1], ['granted', 2]]);
+    assert.equal(await allowed('ece'), true);
+    assert.equal(await current(ece), 'granted');
+
+    // 4. İYS kuyruğu karar sırasıyla ve adres başına en eski bekleyen; gönderilen zaman karar anı (decided_at).
+    const due = async () =>
+      (await query<{ consent_id: string; email: string; granted: boolean; consented_at: Date }>(workerUrl, 'SELECT * FROM identity.due_iys_consents(500)')).filter((r) =>
+        r.email.endsWith(`.${run}@example.test`),
+      );
+    const canRows = await rows(can);
+    const queue = await due();
+    assert.deepEqual(
+      queue.filter((r) => r.email === addr('can')).map((r) => [r.consent_id, r.granted]),
+      [[canRows[0]?.id, true]],
+      'önce kilitten geçen onay, ret onu bekler',
+    );
+    assert.equal(new Set(queue.map((r) => r.email)).size, queue.length, 'adres başına tek satır');
+    // İYS'ye giden zaman karar anı; geç yazan retin karar anı istek zamanından en az bekleme kadar sonra.
+    const [stamp] = await query<{ same: boolean; gap: boolean }>(
+      migratorUrl,
+      `SELECT (SELECT q.consented_at FROM identity.due_iys_consents(500) q WHERE q.consent_id = c.id) = c.decided_at AS same,
+              (SELECT w.decided_at - w.created_at >= interval '25 milliseconds' FROM identity.consent_record w WHERE w.id = '${canRows[1]?.id}') AS gap
+         FROM identity.consent_record c WHERE c.id = '${canRows[0]?.id}'`,
+    );
+    assert.deepEqual(stamp, { same: true, gap: true });
+    await query(workerUrl, `SELECT identity.mark_iys_consents(ARRAY['${canRows[0]?.id}']::uuid[], 'synced')`);
+    assert.deepEqual((await due()).filter((r) => r.email === addr('can')).map((r) => [r.consent_id, r.granted]), [[canRows[1]?.id, false]]);
+
+    // 5. Sıra alanları istemciden yazılamaz (tetikleyici verir) ve sonradan değişmez.
+    const [forced] = await query<{ id: string; seq: string; at: Date }>(
+      migratorUrl,
+      `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status, decision_seq, decided_at)
+       VALUES ('user', '${ada}', 'marketing_email', 'withdrawn', 'pazarlama', 'test-61', 'web', 'pending', 1, '2000-01-01')
+       RETURNING id, decision_seq AS seq, decided_at AS at`,
+    );
+    assert.ok(Number(forced?.seq) > 1 && (forced?.at.getFullYear() ?? 0) > 2000, 'verilen sıra ve zaman yok sayılır');
+    assert.equal(await allowed('ada'), false);
+    await assert.rejects(query(migratorUrl, `UPDATE identity.consent_record SET decision_seq = 1 WHERE id = '${forced?.id}'`), /ekle-yalnız/);
+    await assert.rejects(query(migratorUrl, `UPDATE identity.consent_record SET decided_at = now() WHERE id = '${forced?.id}'`), /ekle-yalnız/);
+    await assert.rejects(query(apiUrl, "SELECT nextval('identity.consent_decision_seq')"), /permission denied/);
+    await assert.rejects(query(apiUrl, 'SELECT identity.consent_record_assign_order()'), /permission denied|trigger functions can only be called as triggers/);
+
+    // 6. Adres kilidi: aynı adresin karar transaction'ı sürerken bekleme listesi onayı ve bağlantıdan ret bekler.
+    await query(apiUrl, `SELECT identity.join_waitlist('${addr('deniz')}', NULL, 'web', true, 'test-1', ${hash('c1')})`);
+    const holder = new pg.Client({ connectionString: migratorUrl });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT pg_advisory_xact_lock(hashtextextended('consent-address:${addr('deniz')}', 0))`);
+      const waiter = new pg.Client({ connectionString: apiUrl });
+      await waiter.connect();
+      try {
+        await waiter.query("SET lock_timeout = '300ms'");
+        await assert.rejects(waiter.query(`SELECT identity.confirm_waitlist_marketing(${hash('c1')}, 'web')`), /lock timeout/);
+      } finally {
+        await waiter.end();
+      }
+      await holder.query('ROLLBACK');
+    } finally {
+      await holder.end();
+    }
+    assert.deepEqual(await query(apiUrl, `SELECT identity.confirm_waitlist_marketing(${hash('c1')}, 'web') AS ok`), [{ ok: true }]);
+    // Bekleme listesi sınırı karar sırasıdır: onayın kaydı sınırın kendisi.
+    const [bound] = await query<{ same: boolean }>(
+      migratorUrl,
+      `SELECT w.marketing_confirmed_seq = (SELECT c.decision_seq FROM identity.consent_record c WHERE c.subject_type = 'waitlist' AND c.subject_id = w.id AND c.purpose = 'marketing_email') AS same
+         FROM identity.waitlist_entry w WHERE w.email_normalized = '${addr('deniz')}'`,
+    );
+    assert.equal(bound?.same, true);
+    assert.equal(await allowed('deniz'), true);
+    await assert.rejects(
+      query(migratorUrl, `UPDATE identity.waitlist_entry SET marketing_confirmed_seq = NULL WHERE email_normalized = '${addr('deniz')}'`),
+      /waitlist_entry_marketing_confirmed_seq_ck/,
+    );
+    const deniz = (await query<{ id: string }>(migratorUrl, `SELECT id FROM identity.waitlist_entry WHERE email_normalized = '${addr('deniz')}'`))[0]?.id ?? '';
+    await query(apiUrl, `SELECT identity.issue_marketing_unsubscribe('waitlist', '${deniz}', '${addr('deniz')}', ${hash('c2')})`);
+    const holder2 = new pg.Client({ connectionString: migratorUrl });
+    await holder2.connect();
+    try {
+      await holder2.query('BEGIN');
+      await holder2.query(`SELECT pg_advisory_xact_lock(hashtextextended('consent-address:${addr('deniz')}', 0))`);
+      const waiter = new pg.Client({ connectionString: apiUrl });
+      await waiter.connect();
+      try {
+        await waiter.query("SET lock_timeout = '300ms'");
+        await assert.rejects(waiter.query(`SELECT identity.unsubscribe_marketing(${hash('c2')}, 'test-61')`), /lock timeout/);
+      } finally {
+        await waiter.end();
+      }
+      await holder2.query('ROLLBACK');
+    } finally {
+      await holder2.end();
+    }
+    assert.deepEqual(await query(apiUrl, `SELECT identity.unsubscribe_marketing(${hash('c2')}, 'test-61') AS ok`), [{ ok: true }]);
+    assert.equal(await allowed('deniz'), false);
+
+    // 7. Geri alma ve yeniden uygulama: 0060 durumunda sıra alanları yok; yeniden uygulamada geçmiş kayıtlar istek
+    // zamanıyla sıralanır (0061 öncesinde bilinen tek sıra), her kayda tekil sıra ve onaylı listeye sınır verilir.
+    await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 61).length);
+    const [mid] = await query<{ seq: string | null; wl: string | null; sq: string | null }>(
+      migratorUrl,
+      `SELECT (SELECT column_name::text FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'consent_record' AND column_name = 'decision_seq') AS seq,
+              (SELECT column_name::text FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'waitlist_entry' AND column_name = 'marketing_confirmed_seq') AS wl,
+              to_regclass('identity.consent_decision_seq')::text AS sq`,
+    );
+    assert.deepEqual(mid, { seq: null, wl: null, sq: null });
+    assert.equal(await allowed('ada'), false, '0060 sorguları da çalışır');
+    await migrator.up();
+    const [after] = await query<{ total: number; distinct_seq: number; same_time: number; unbound: number }>(
+      migratorUrl,
+      `SELECT count(*)::int AS total, count(DISTINCT decision_seq)::int AS distinct_seq,
+              count(*) FILTER (WHERE decided_at = created_at)::int AS same_time,
+              (SELECT count(*)::int FROM identity.waitlist_entry WHERE (marketing_confirmed_at IS NULL) <> (marketing_confirmed_seq IS NULL)) AS unbound
+         FROM identity.consent_record`,
+    );
+    assert.equal(after?.distinct_seq, after?.total);
+    assert.equal(after?.same_time, after?.total, 'geçmiş kayıtta karar anı istek zamanı');
+    assert.equal(after?.unbound, 0);
+    assert.equal(await allowed('deniz'), false);
+    assert.equal(await current(ada), 'withdrawn');
+  } finally {
+    await query(migratorUrl, `DELETE FROM identity.marketing_unsubscribe_token WHERE token_hash = ${hash('c2')}`).catch(() => undefined);
+    await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE 'u61.%.${run}@example.test'`);
+    await query(migratorUrl, `DELETE FROM identity.app_user WHERE email_normalized LIKE 'u61.%.${run}@example.test'`);
+  }
+});
+
+test('Geri alma yetkileri ve tek transaction (D6-05, D6-03; AZ-02, OPS-04, DAT-05): 0057 durumunda worker yalnız adım fonksiyonunu çağırır; tek transaction ile uyumsuz migration veritabanına dokunmadan reddedilir; yeni enum değeri aynı transaction’da kullanılamaz', async () => {
+  // D6-05: 0058 geri alınınca 0057'nin adım fonksiyonu yeniden `retention_step` adını alır; worker onu çağırır, 0057
+  // adı yok. PUBLIC ve api çağıramaz.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 58).length);
+  try {
+    const [acl] = await query<{ old: string | null; worker: boolean; api: boolean; pub: boolean }>(
+      migratorUrl,
+      `SELECT to_regprocedure('platform.retention_step_0057(text,integer)')::text AS old,
+              has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker,
+              has_function_privilege('app_api', 'platform.retention_step(text,integer)', 'EXECUTE') AS api,
+              has_function_privilege('public', 'platform.retention_step(text,integer)', 'EXECUTE') AS pub`,
+    );
+    assert.deepEqual(acl, { old: null, worker: true, api: false, pub: false });
+    assert.equal((await query<{ n: number }>(workerUrl, "SELECT platform.retention_step('otp_challenge', 10) AS n")).length, 1);
+  } finally {
+    await migrator.up();
+  }
+
+  // D6-03: bekleyen dizide tek transaction'da çalışmayan deyim varsa hiçbir migration uygulanmaz, veritabanı değişmez.
+  const dir = await mkdtemp(join(tmpdir(), 'tx-'));
+  const probe = `d6_probe_${Date.now().toString(36)}`;
+  try {
+    const real = await loadMigrations(`${root}migrations`);
+    for (const m of real) {
+      await writeFile(join(dir, `${m.version}_${m.name}.sql`), await readFile(join(`${root}migrations`, `${m.version}_${m.name}.sql`), 'utf8'));
+    }
+    await writeFile(join(dir, '9998_probe.sql'), `-- migrate:up\nCREATE SCHEMA ${probe};\nCREATE TYPE ${probe}.e AS ENUM ('a');\n\n-- migrate:down\nDROP SCHEMA ${probe} CASCADE;\n`);
+    await writeFile(join(dir, '9999_probe_concurrently.sql'), `-- migrate:up\nCREATE TABLE ${probe}.t (x int);\nCREATE INDEX CONCURRENTLY t_x ON ${probe}.t (x);\n\n-- migrate:down\nDROP TABLE ${probe}.t;\n`);
+    const probing = new Migrator({ connectionString: migratorUrl, migrationsDir: dir, grantsFile: `${root}grants.sql`, rollbackGrantsDir: `${root}rollback-grants`, log: () => undefined });
+    await assert.rejects(probing.up(), /9999_probe_concurrently: tek transaction'da çalışmayan deyim \(CONCURRENTLY\)/);
+    const [none] = await query<{ s: string | null }>(migratorUrl, `SELECT to_regnamespace('${probe}')::text AS s`);
+    assert.equal(none?.s, null, '9998 de uygulanmadı');
+    assert.equal((await probing.status()).find((m) => m.version === '9998')?.applied, false);
+
+    // Uyumlu dosya yetkilerle birlikte uygulanır ve geri alınır.
+    await rm(join(dir, '9999_probe_concurrently.sql'));
+    assert.deepEqual(await probing.up(), ['9998_probe']);
+    try {
+      // Yeni enum değeri commit edilmeden kullanılamaz (55P04): ADD VALUE ve kullanımı aynı dağıtımda olamaz.
+      const c = new pg.Client({ connectionString: migratorUrl });
+      await c.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query(`ALTER TYPE ${probe}.e ADD VALUE 'b'`);
+        await assert.rejects(c.query(`SELECT 'b'::${probe}.e`), (err: { code?: string }) => err.code === '55P04');
+        await c.query('ROLLBACK');
+      } finally {
+        await c.end();
+      }
+    } finally {
+      await probing.down(1);
+    }
+    const [gone] = await query<{ s: string | null }>(migratorUrl, `SELECT to_regnamespace('${probe}')::text AS s`);
+    assert.equal(gone?.s, null);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
 });

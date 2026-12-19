@@ -5,6 +5,10 @@
 // 3. Yetkiler `packages/db/grants.sql`'de: migration rol ve yetki tanımlamaz (yalnız `up` denetlenir). Migration
 //    yetki geri alabilir (`REVOKE … FROM`); migrator `up`'ı ve grants.sql'i tek transaction'da uygular. `down` bölümü
 //    önceki sürümün yetkisini kendisi geri verir (grants.sql en son sürümü anlatır, geri almadan sonra çalışmaz; D5-08).
+// 4. Tek transaction (D6-03, OPS-04): migrator bekleyen dosyaları ve grants.sql'i tek transaction'da uygular. Transaction
+//    içinde çalışmayan deyim (CONCURRENTLY, VACUUM, `ALTER TYPE … ADD VALUE`, transaction denetimi …) up ya da down
+//    bölümünde hatadır; böyle bir iş migration değil, ayrı bakım adımıdır (41 §18). Kural listesi migrator'daki
+//    `transactionHostile` ile aynıdır (packages/db/src/migrator.ts); iki taraf aynı örneklerle sınanır.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type BaseChoice, type Finding, git, ROOT } from './common.ts';
@@ -54,10 +58,81 @@ const RULES: Rule[] = [
     id: 'index-not-concurrent',
     re: /\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?!\s+CONCURRENTLY)/i,
     level: 'warn',
-    message: 'büyük tabloda transaction içi indeks yazmayı kilitler (lock_timeout 5 sn); gerekirse ayrı adımda CONCURRENTLY',
+    message: "büyük tabloda transaction içi indeks yazmayı kilitler (lock_timeout 5 sn); CONCURRENTLY migration'da kullanılamaz, büyük tabloda ayrı bakım adımı",
   },
   { id: 'grant-in-migration', re: /\b(?:GRANT|REVOKE)\b[^;]*\bTO\b|\bCREATE\s+ROLE\b|\bALTER\s+ROLE\b/i, level: 'error', message: 'yetki ve rol grants.sql dosyasında' },
 ];
+
+/** Yorumlar, dizeler ve dolar tırnaklı gövdeler atılmış SQL (satır sonları korunur; migrator'daki `stripSqlBodies`). */
+export function stripSqlBodies(sql: string): string {
+  let out = '';
+  let i = 0;
+  const keepLines = (from: number, to: number) => sql.slice(from, to).replace(/[^\n]/g, ' ');
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (ch === '-' && sql[i + 1] === '-') {
+      const nl = sql.indexOf('\n', i);
+      i = nl === -1 ? sql.length : nl;
+      continue;
+    }
+    if (ch === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      const to = end === -1 ? sql.length : end + 2;
+      out += keepLines(i, to);
+      i = to;
+      continue;
+    }
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'")) j += sql[j] === "'" ? 2 : 1;
+      out += `''${keepLines(i + 2, j + 1)}`;
+      i = j + 1;
+      continue;
+    }
+    if (ch === '$') {
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i))?.[0];
+      if (tag !== undefined) {
+        const end = sql.indexOf(tag, i + tag.length);
+        const to = end === -1 ? sql.length : end + tag.length;
+        out += `$$${keepLines(i + 2, to)}`;
+        i = to;
+        continue;
+      }
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+const TX_HOSTILE: readonly { kind: string; re: RegExp }[] = [
+  { kind: 'CONCURRENTLY', re: /^(?!REFRESH\b)[\s\S]*\bCONCURRENTLY\b/i },
+  { kind: 'VACUUM', re: /^VACUUM\b/i },
+  { kind: 'CREATE/DROP DATABASE', re: /^(?:CREATE|DROP)\s+DATABASE\b/i },
+  { kind: 'CREATE/DROP TABLESPACE', re: /^(?:CREATE|DROP)\s+TABLESPACE\b/i },
+  { kind: 'ALTER SYSTEM', re: /^ALTER\s+SYSTEM\b/i },
+  { kind: 'SUBSCRIPTION', re: /^(?:CREATE|ALTER|DROP)\s+SUBSCRIPTION\b/i },
+  { kind: 'REINDEX SYSTEM/DATABASE', re: /^REINDEX\s+(?:\([^)]*\)\s*)?(?:SYSTEM|DATABASE)\b/i },
+  { kind: 'ALTER TYPE … ADD VALUE', re: /^ALTER\s+TYPE\b[\s\S]*\bADD\s+VALUE\b/i },
+  { kind: 'transaction denetimi', re: /^(?:BEGIN|COMMIT|ROLLBACK|ABORT|END|START\s+TRANSACTION|SAVEPOINT|RELEASE|PREPARE\s+TRANSACTION)\b/i },
+];
+
+/** Tek transaction'da çalışmayan deyimler: tür ve deyimin başladığı satır (1 tabanlı, metne göre). */
+export function transactionHostile(sql: string): { kind: string; line: number }[] {
+  const out: { kind: string; line: number }[] = [];
+  const stripped = stripSqlBodies(sql);
+  let pos = 0;
+  for (const stmt of stripped.split(';')) {
+    const lead = stmt.length - stmt.trimStart().length;
+    const text = stmt.trim();
+    if (text !== '') {
+      const line = stripped.slice(0, pos + lead).split('\n').length;
+      for (const rule of TX_HOSTILE) if (rule.re.test(text)) out.push({ kind: rule.kind, line });
+    }
+    pos += stmt.length + 1;
+  }
+  return out;
+}
 
 /** `-- migrate:up` bölümünden yorumları atılmış SQL (satır numaraları korunur). */
 function upSection(text: string): { sql: string; offset: number } {
@@ -97,6 +172,17 @@ export function lintMigration(file: string, text: string): Finding[] {
     }
     stmt = '';
   }
+  // 4. Tek transaction: up ve down bölümleri.
+  for (const h of transactionHostile(text)) {
+    out.push({
+      gate: 'migrations',
+      rule: 'transaction-hostile',
+      level: 'error',
+      file,
+      line: h.line,
+      message: `tek transaction'da çalışmayan deyim (${h.kind}); migrator bekleyenleri ve grants.sql'i tek transaction'da uygular, bu iş ayrı bakım adımıdır`,
+    });
+  }
   return out;
 }
 
@@ -118,8 +204,24 @@ export function immutability(base: string): Finding[] {
   return out;
 }
 
+/**
+ * Geçmiş taramasında bilinen ve gerekçeli değişiklikler (tam commit + dosya). Yalnız dosyanın eklendiği commit'le aynı
+ * gönderimde main'e giren, hiçbir ortamda eski hâli uygulanmamış değişiklik buraya yazılır; aralık kipi (--base) bunları
+ * zaten ekleme olarak görür.
+ */
+export const HISTORY_EXCEPTIONS: readonly { commit: string; file: string; reason: string }[] = [
+  {
+    commit: '8b71dacffe582fac222afe4dac2ba27d48258511',
+    file: `${MIGRATIONS_DIR}/0060_admin_session.sql`,
+    reason: "ADM-S dalında eklendi (3063655) ve düzeltildi; ikisi aynı gönderimde (22f235d..8b71dac) main'e girdi",
+  },
+];
+
 /** Taban yokken (CI, D2-06): geçmişin tamamında bir migration dosyası değiştirildi ya da silindi mi. */
-export function immutabilityHistory(log = git(['log', '--no-renames', '--diff-filter=MD', '--name-status', '--format=commit %h', 'HEAD', '--', MIGRATIONS_DIR])): Finding[] {
+export function immutabilityHistory(
+  log = git(['log', '--no-renames', '--diff-filter=MD', '--name-status', '--format=commit %H', 'HEAD', '--', MIGRATIONS_DIR]),
+  exceptions: readonly { commit: string; file: string }[] = HISTORY_EXCEPTIONS,
+): Finding[] {
   const out: Finding[] = [];
   let commit = '';
   for (const line of log.split('\n').filter(Boolean)) {
@@ -128,12 +230,13 @@ export function immutabilityHistory(log = git(['log', '--no-renames', '--diff-fi
       continue;
     }
     const [status, file] = line.split('\t');
+    if (exceptions.some((e) => e.commit === commit && e.file === file)) continue;
     out.push({
       gate: 'migrations',
       rule: 'immutable',
       level: 'error',
       file,
-      message: `${status === 'D' ? 'uygulanmış migration silinmiş' : 'uygulanmış migration değiştirilmiş'} (commit ${commit})`,
+      message: `${status === 'D' ? 'uygulanmış migration silinmiş' : 'uygulanmış migration değiştirilmiş'} (commit ${commit.slice(0, 7)})`,
     });
   }
   return out;

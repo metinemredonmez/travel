@@ -81,7 +81,13 @@ export class ConsentPreferences {
     return this.db.transaction().execute(async (trx) => {
       // Aktör bağlamı: adrese ret fonksiyonu yalnız oturumdaki kullanıcının kendi hesabı için çalışır (0059, D5-07).
       await setActorContext(trx, p);
-      // Aynı hesabın eşzamanlı iki isteği aynı değişikliği iki kez yazmasın.
+      // Kilit sırası veritabanındaki adres retiyle aynı: önce adres, sonra hesap (0061, D6-01). Adres kilidi aynı adresin
+      // bağlantıdan retini ve bekleme listesi onayını bu kararla sıralar; kilitlenme olmaz.
+      const address = await trx.selectFrom('identity.app_user').select(['email_normalized']).where('id', '=', p.userId).executeTakeFirst();
+      if (address?.email_normalized) {
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`consent-address:${address.email_normalized}`}, 0))`.execute(trx);
+      }
+      // Aynı hesabın eşzamanlı iki isteği aynı değişikliği iki kez yazmasın. Kararın sırası eklemede verilir (0061).
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`consent:${p.userId}`}, 0))`.execute(trx);
       const user = await trx.selectFrom('identity.app_user').select(['created_at']).where('id', '=', p.userId).executeTakeFirst();
       if (!user) throw new ProblemException(Problems.unauthenticated());

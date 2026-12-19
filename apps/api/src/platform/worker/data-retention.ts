@@ -7,6 +7,8 @@
 // sonraki saate kalır. Bir adımın hatası ötekileri durdurmaz; hata kaydedilir ve iş sonunda başarısız sayılır (yeniden
 // deneme idempotent). Süre bütçesi (D5-03; RES-03, RES-04): iptal sinyali ya da biten süre yeni grup açtırmaz; her
 // grubun sorgusu kalan süreyle sınırlıdır (`statement_timeout`), süre bitince çalışan sorgu veritabanında kesilir.
+// Süre, dolu bir gruptan sonra adımın ortasında biterse adım yarım kalır (D6-02; DAT-05, RES-03): iş başarılı sayılmaz,
+// kalan satırlar yeniden denemede silinir. Grup sınırına (MAX_BATCHES) varmak hata değildir; birikim uyarısı yazılır.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../database.js';
@@ -38,6 +40,54 @@ export interface StepResult {
   ok: boolean;
   /** Süre ya da iptal yüzünden hiç başlamadı (kayıt yazılmaz; sonraki çalışmada yapılır). */
   skipped?: boolean;
+  /** Süre ya da iptal dolu bir gruptan sonra geldi: adım bitmedi, iş başarılı sayılmaz (D6-02). */
+  incomplete?: boolean;
+  /** Grup sınırına varıldı, son grup doluydu: kalan satırlar sonraki saate (uyarı, hata değil). */
+  backlog?: boolean;
+}
+
+export interface StepDrain {
+  affected: number;
+  incomplete: boolean;
+  backlog: boolean;
+}
+
+/**
+ * Bir adımın grup döngüsü (D6-02). `group` kalan süreyi alır, silinen satır sayısını döner. Grup `batch`'ten az satır
+ * silerse adım biter; dolu gruptan sonra süre biterse adım yarımdır; grup sınırında dolu grup birikim demektir.
+ */
+export async function drainStep(
+  group: (timeoutMs: number) => Promise<number>,
+  batch: number,
+  maxBatches: number,
+  budget: RetentionBudget,
+  clock: () => number = Date.now,
+): Promise<StepDrain> {
+  let affected = 0;
+  for (let i = 0; i < maxBatches; i++) {
+    const left = remaining(budget, clock);
+    if (left < DATA_RETENTION_MIN_BUDGET_MS) return { affected, incomplete: true, backlog: false };
+    const n = await group(left);
+    affected += n;
+    if (n < batch) return { affected, incomplete: false, backlog: false };
+  }
+  return { affected, incomplete: false, backlog: true };
+}
+
+/** İşin sonucu: başarısız adım hata; başlamayan ya da yarım kalan adım "süre doldu" hatası; birikim yalnız uyarı. */
+export function retentionOutcome(results: readonly StepResult[]): {
+  failed: string[];
+  unfinished: string[];
+  backlog: string[];
+  error: string | null;
+} {
+  const failed = results.filter((r) => !r.ok && !r.skipped).map((r) => r.step);
+  const unfinished = results.filter((r) => r.skipped === true || r.incomplete === true).map((r) => r.step);
+  const backlog = results.filter((r) => r.backlog === true).map((r) => r.step);
+  let error: string | null = null;
+  if (failed.length > 0) error = `saklama adımı başarısız: ${failed.join(', ')}`;
+  else if (unfinished.length > 0) error = `saklama süresi doldu: ${unfinished.length} adım kaldı`;
+  return { failed, unfinished, backlog, error };
 }
 
 export interface RetentionBudget {
@@ -64,13 +114,12 @@ export class DataRetentionHandler implements JobHandler<'data-retention'>, OnMod
   async handle(_data?: unknown, ctx?: Pick<JobContext, 'signal' | 'deadline'>): Promise<void> {
     const budget: RetentionBudget = { signal: ctx?.signal, deadline: ctx?.deadline ?? Date.now() + QUEUES['data-retention'].timeoutMs };
     const results = await this.run(DATA_RETENTION_BATCH, DATA_RETENTION_MAX_BATCHES, budget);
-    const failed = results.filter((r) => !r.ok && !r.skipped).map((r) => r.step);
-    const skipped = results.filter((r) => r.skipped).map((r) => r.step);
+    const outcome = retentionOutcome(results);
     const affected = results.filter((r) => r.affected > 0).map((r) => ({ step: r.step, affected: r.affected }));
     if (affected.length > 0) this.logger.log({ event: 'retention.data', steps: affected });
-    if (skipped.length > 0) this.logger.warn({ event: 'retention.budget_exhausted', skipped });
-    if (failed.length > 0) throw new Error(`saklama adımı başarısız: ${failed.join(', ')}`);
-    if (skipped.length > 0) throw new Error(`saklama süresi doldu: ${skipped.length} adım kaldı`);
+    if (outcome.backlog.length > 0) this.logger.warn({ event: 'retention.backlog', steps: outcome.backlog });
+    if (outcome.unfinished.length > 0) this.logger.warn({ event: 'retention.budget_exhausted', unfinished: outcome.unfinished });
+    if (outcome.error !== null) throw new Error(outcome.error);
   }
 
   async run(
@@ -92,20 +141,29 @@ export class DataRetentionHandler implements JobHandler<'data-retention'>, OnMod
   private async runStep(step: string, batch: number, maxBatches: number, budget: RetentionBudget): Promise<StepResult> {
     let affected = 0;
     try {
-      for (let i = 0; i < maxBatches; i++) {
-        const left = remaining(budget);
-        if (left < DATA_RETENTION_MIN_BUDGET_MS) break;
-        const n = await this.db.transaction().execute(async (trx) => {
-          await sql`SELECT set_config('statement_timeout', ${String(left)}, true)`.execute(trx);
-          const { rows } = await sql<{ n: number }>`SELECT platform.retention_step(${step}, ${batch}::integer) AS n`.execute(trx);
-          const count = rows[0]?.n ?? 0;
-          if (count > 0) await sql`SELECT platform.record_retention_run(${step}, now(), ${count}::integer, 'ok')`.execute(trx);
-          return count;
-        });
-        affected += n;
-        if (n < batch) break;
-      }
-      return { step, affected, ok: true };
+      const drained = await drainStep(
+        async (left) => {
+          const n = await this.db.transaction().execute(async (trx) => {
+            await sql`SELECT set_config('statement_timeout', ${String(left)}, true)`.execute(trx);
+            const { rows } = await sql<{ n: number }>`SELECT platform.retention_step(${step}, ${batch}::integer) AS n`.execute(trx);
+            const count = rows[0]?.n ?? 0;
+            if (count > 0) await sql`SELECT platform.record_retention_run(${step}, now(), ${count}::integer, 'ok')`.execute(trx);
+            return count;
+          });
+          affected += n;
+          return n;
+        },
+        batch,
+        maxBatches,
+        budget,
+      );
+      return {
+        step,
+        affected: drained.affected,
+        ok: true,
+        ...(drained.incomplete ? { incomplete: true } : {}),
+        ...(drained.backlog ? { backlog: true } : {}),
+      };
     } catch (err) {
       // Hata sınıfı yeterli: SQL metni ya da satır değeri loga yazılmaz (LOG-02).
       this.logger.error({ event: 'retention.step_failed', step, code: errorCode(err) });
@@ -127,9 +185,9 @@ export class DataRetentionHandler implements JobHandler<'data-retention'>, OnMod
   }
 }
 
-function remaining(budget: RetentionBudget): number {
+function remaining(budget: RetentionBudget, clock: () => number = Date.now): number {
   if (budget.signal?.aborted === true) return 0;
-  return budget.deadline - Date.now();
+  return budget.deadline - clock();
 }
 
 function errorCode(err: unknown): string {

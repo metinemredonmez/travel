@@ -109,6 +109,17 @@ class FakeIys implements IysTransport {
   }
 }
 
+// Önceki koşulardan kalan İYS satırlarını boşaltır. Kuyruk her adresin yalnız en eski bekleyen kararını verdiğinden
+// (0061, D6-01) boş dönene dek çalışır.
+async function drainIys(): Promise<void> {
+  const job = new IysSyncHandler(worker.db, new FakeIys(), registry);
+  for (let i = 0; i < 100; i++) {
+    const r = await job.run();
+    if (r.synced + r.failed === 0) return;
+  }
+  throw new Error('İYS kuyruğu boşalmadı');
+}
+
 test('rıza tercihleri (AC2, AC3): yalnız kullanıcı; aydınlatma sürümü güncel olmalı; yalnız değişiklik yazılır; pazarlama İYS için bekler; profil aynı durumu gösterir', async () => {
   const deniz = await newUser('pref');
   // Kimliksiz 401; eksik ya da fazla alan ve tür hatası 422; eski aydınlatma sürümü 422.
@@ -207,10 +218,8 @@ test('hesaptaki pazarlama reti adrese uygulanır (0058; ACC-06 AC3, DAT-01): ayn
   await asOwner('DELETE FROM identity.waitlist_entry WHERE email_normalized = ANY($1)', [[email('adres'), other]]);
 });
 
-test('İYS aktarımı (AC3): bekleyen pazarlama satırları eskiden yeniye onay ve ret olarak gider; reddedilen ve parti hatası yeniden denenir; kapalı taşıyıcı bir şey yapmaz; hesabı silinen konu aktarılmaz', async () => {
-  // Önceki koşulardan kalan satırları temizlemek için bir kez boşalt.
-  const drain = new FakeIys();
-  await new IysSyncHandler(worker.db, drain, registry).run();
+test('İYS aktarımı (AC3): bekleyen pazarlama satırları karar sırasıyla onay ve ret olarak gider, adres başına en eski bekleyen önce (0061, D6-01); reddedilen ve parti hatası yeniden denenir; kapalı taşıyıcı bir şey yapmaz; hesabı silinen konu aktarılmaz', async () => {
+  await drainIys();
 
   const ayla = await newUser('iys-ayla');
   const can = await newUser('iys-can');
@@ -229,22 +238,27 @@ test('İYS aktarımı (AC3): bekleyen pazarlama satırları eskiden yeniye onay 
     await asOwner<{ id: string }>("SELECT id FROM identity.consent_record WHERE subject_id = $1 AND purpose = 'marketing_email'", [can.id])
   )[0]?.id ?? '';
   iys.reject.add(canMarketing);
-  assert.deepEqual(await job.run(), { synced: 2, failed: 1 });
-  const sent = (iys.batches[0] ?? []).filter((c) => [email('iys-ayla'), email('iys-can')].includes(c.email));
+  // Adres başına en eski bekleyen karar: Ayla'nın reti onayı İYS'ye ulaşmadan gönderilmez.
+  assert.deepEqual(await job.run(), { synced: 1, failed: 1 });
+  const ours = (i: number) => (iys.batches[i] ?? []).filter((c) => [email('iys-ayla'), email('iys-can')].includes(c.email));
   assert.deepEqual(
-    sent.map((c) => [c.email, c.granted, c.channel]),
-    [[email('iys-ayla'), true, 'web'], [email('iys-ayla'), false, 'web'], [email('iys-can'), true, 'web']],
+    ours(0).map((c) => [c.email, c.granted, c.channel]),
+    [[email('iys-ayla'), true, 'web'], [email('iys-can'), true, 'web']],
   );
-  assert.ok(sent.every((c) => c.consentedAt instanceof Date));
+  assert.ok(ours(0).every((c) => c.consentedAt instanceof Date));
   // Analitik satırı İYS'ye gitmez.
   assert.equal((iys.batches[0] ?? []).filter((c) => c.email === email('iys-can')).length, 1);
 
-  // Reddedilen satır sonraki çalışmada yeniden; parti hatasında `failed` kalır; sonra gider.
+  // Reddedilen satır sonraki çalışmada yeniden, Ayla'nın reti sırası gelince; parti hatasında `failed` kalır; sonra gider.
   iys.reject.clear();
   iys.fail = true;
-  assert.deepEqual(await job.run(), { synced: 0, failed: 1 });
+  assert.deepEqual(await job.run(), { synced: 0, failed: 2 });
   iys.fail = false;
-  assert.deepEqual(await job.run(), { synced: 1, failed: 0 });
+  assert.deepEqual(await job.run(), { synced: 2, failed: 0 });
+  assert.deepEqual(
+    ours(1).map((c) => [c.email, c.granted]),
+    [[email('iys-ayla'), false], [email('iys-can'), true]],
+  );
   assert.deepEqual(await job.run(), { synced: 0, failed: 0 });
   assert.deepEqual(
     (await rows(ayla.id)).map((x) => x.iys_status).concat((await rows(can.id)).map((x) => x.iys_status)),
@@ -291,8 +305,7 @@ test('profil adı (updateMe; ACC-05, API-02, INP-01, WEB-01): yalnız kullanıc�
 });
 
 test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01; Codex 4 D4-04): yanıt her durumda aynı 202 ve en az aynı süre; adres normalize; ikinci kayıt aydınlatma kaydını değiştirmez; pazarlama isteği saklanır ama adres doğrulanmadan İYS’ye gitmez; aydınlatma sürümü ve adres doğrulanır; saatte 5 istek', async () => {
-  const drain = new FakeIys();
-  await new IysSyncHandler(worker.db, drain, registry).run();
+  await drainIys();
   const waitAddress = (label: string) => `bekleme.${label}.${run}@example.test`;
   const join = (body: unknown, c: Client | null = null) => call<ProblemBody>('POST', '/v1/waitlist', c, body);
   const timed = async (body: unknown, c: Client | null = null) => {

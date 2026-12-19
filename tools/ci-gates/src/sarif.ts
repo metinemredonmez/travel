@@ -5,8 +5,11 @@
 // başarılı yürütme kaydı (`invocations[].executionSuccessful`) içermeli; beklenen dil verilirse koşunun kategorisi o dil
 // olmalı. Boş `runs`, kayıtsız koşu ya da başka dilin çıktısı "bulgu yok" sayılmaz, kapı düşer. Kuralı bulunamayan
 // sonuç ve güvenlik etiketli kuralda geçersiz önem değeri de hatadır.
-// Bastırma yalnız `codeql-exceptions.json` kaydıyla: anahtar bulguya bağlı `<kural> <dosya>:<satır>`; gerekçe, gözden
-// geçirme tarihi ve en çok 180 günlük bitiş zorunlu. SARIF içindeki bastırma (`suppressions`) kendi başına geçirmez.
+// Bastırma yalnız `codeql-exceptions.json` kaydıyla: anahtar bulguya bağlı `<kural> <dosya>:<satır>` ya da satır
+// kaymasına dayanıklı `<kural> <dosya>#<primaryLocationLineHash>`; gerekçe, gözden geçirme tarihi ve en çok 180 günlük
+// bitiş zorunlu. SARIF içindeki bastırma (`suppressions`) kendi başına geçirmez.
+// Girdi sıkılığı (D6-04; INP-02, OPS-04): sonucun kural dizini gösterdiği kuralın kimliğiyle uyuşmalı; önem değeri
+// tamamen 0–10 arası bir sayı olmalı ("8.8abc" geçmez); sorgu paketleri koşunun diline bağlı listeden olmalı.
 // Bulgu çıktısı kodun kendisini taşımaz: kural, dosya, satır ve kuralın kısa adı.
 import { activeExceptions, type Exception, type Finding } from './common.ts';
 
@@ -22,6 +25,7 @@ interface SarifResult {
   rule?: { id?: string; index?: number; toolComponent?: { index?: number } };
   level?: string;
   locations?: { physicalLocation?: { artifactLocation?: { uri?: string }; region?: { startLine?: number } } }[];
+  partialFingerprints?: { primaryLocationLineHash?: string };
   suppressions?: unknown[];
 }
 
@@ -42,13 +46,36 @@ export class SarifFormatError extends Error {}
 /** Yüksek ve kritik eşiği (GitHub kod tarama ölçeği: 7.0–8.9 yüksek, 9.0+ kritik). */
 export const BLOCKING_SEVERITY = 7;
 
-function ruleFor(run: SarifRun, r: SarifResult): SarifRule | undefined {
+/** Dile göre izinli sorgu paketleri (CodeQL'in kendi paketleri). Kütüphane paketleri (`-all`) sayılmaz. */
+export const QUERY_PACKS: Readonly<Record<string, readonly string[]>> = {
+  'javascript-typescript': ['codeql/javascript-queries'],
+  python: ['codeql/python-queries'],
+  actions: ['codeql/actions-queries'],
+};
+
+/** Önem: tamamen 0–10 arası ondalık sayı (GitHub kod tarama ölçeği). */
+const SEVERITY = /^(?:10(?:\.0+)?|\d(?:\.\d+)?)$/;
+
+export function parseSeverity(raw: string | undefined): number | undefined {
+  return raw !== undefined && SEVERITY.test(raw) ? Number(raw) : undefined;
+}
+
+type RuleLookup = { rule: SarifRule } | { error: string } | { missing: true };
+
+function ruleFor(run: SarifRun, r: SarifResult): RuleLookup {
+  if (r.ruleId !== undefined && r.rule?.id !== undefined && r.ruleId !== r.rule.id) return { error: `ruleId (${r.ruleId}) ile rule.id (${r.rule.id}) uyuşmuyor` };
   const id = r.ruleId ?? r.rule?.id;
   const ext = r.rule?.toolComponent?.index;
   const pool = ext === undefined ? (run.tool?.driver?.rules ?? []) : (run.tool?.extensions?.[ext]?.rules ?? []);
-  if (r.rule?.index !== undefined && pool[r.rule.index]) return pool[r.rule.index];
+  if (r.rule?.index !== undefined) {
+    const indexed = pool[r.rule.index];
+    if (indexed === undefined) return { error: `kural dizini (${ext ?? 'driver'}/${r.rule.index}) kural listesinde yok` };
+    if (id !== undefined && indexed.id !== id) return { error: `kural dizini başka kuralı gösteriyor (${indexed.id ?? '(kimliksiz)'} ≠ ${id})` };
+    return { rule: indexed };
+  }
   const all = [...(run.tool?.driver?.rules ?? []), ...(run.tool?.extensions ?? []).flatMap((e) => e.rules ?? [])];
-  return all.find((x) => x.id === id);
+  const found = all.find((x) => x.id === id);
+  return found === undefined ? { missing: true } : { rule: found };
 }
 
 export interface CheckOptions {
@@ -84,22 +111,36 @@ export function check(logs: readonly SarifLog[], allow: ReadonlySet<string>, opt
           throw new SarifFormatError(`beklenmeyen CodeQL kategorisi: ${run.automationDetails?.id ?? '(yok)'}`);
         }
       }
-      if (lang !== undefined) seen.add(lang);
+      // D6-04: paket koşunun diline bağlı; adı yalnız "-queries" ile biten başka paket tarama kanıtı sayılmaz.
+      const allowedPacks = lang === undefined ? undefined : QUERY_PACKS[lang];
+      if (lang === undefined || allowedPacks === undefined) {
+        throw new SarifFormatError(`CodeQL koşusunun dili bilinmiyor: ${run.automationDetails?.id ?? '(kategori yok)'}`);
+      }
+      const foreign = packs.filter((p) => !allowedPacks.includes(p));
+      if (foreign.length > 0) throw new SarifFormatError(`${lang} koşusunda izinsiz sorgu paketi: ${foreign.join(', ')}`);
+      seen.add(lang);
       if (!Array.isArray(run.results)) throw new SarifFormatError('SARIF koşusunda results yok');
       let blockingCount = 0;
+      let fingerprinted = 0;
       for (const r of run.results) {
-        const rule = ruleFor(run, r);
+        const lookup = ruleFor(run, r);
+        const rule = 'rule' in lookup ? lookup.rule : undefined;
         const id = r.ruleId ?? r.rule?.id ?? rule?.id;
         const loc = r.locations?.[0]?.physicalLocation;
         const file = loc?.artifactLocation?.uri;
         const line = loc?.region?.startLine;
+        const fingerprint = r.partialFingerprints?.primaryLocationLineHash;
+        if (fingerprint !== undefined) fingerprinted += 1;
+        if ('error' in lookup) {
+          out.push({ gate: 'codeql', rule: id ?? 'bilinmeyen', level: 'error', ...(file ? { file } : {}), ...(line ? { line } : {}), message: `SARIF kural bağı tutarsız: ${lookup.error}` });
+          continue;
+        }
         if (id === undefined || rule === undefined) {
           out.push({ gate: 'codeql', rule: id ?? 'bilinmeyen', level: 'error', ...(file ? { file } : {}), ...(line ? { line } : {}), message: 'sonucun kuralı SARIF kural listesinde yok' });
           continue;
         }
         const rawSeverity = rule.properties?.['security-severity'];
-        const raw = Number.parseFloat(rawSeverity ?? '');
-        const severity = Number.isFinite(raw) && raw >= 0 && raw <= 10 ? raw : undefined;
+        const severity = parseSeverity(rawSeverity);
         const security = rule.properties?.tags?.includes('security') === true;
         if (security && severity === undefined) {
           out.push({ gate: 'codeql', rule: id, level: 'error', ...(file ? { file } : {}), ...(line ? { line } : {}), message: `güvenlik kuralında geçersiz önem değeri (${rawSeverity ?? 'yok'})` });
@@ -108,7 +149,8 @@ export function check(logs: readonly SarifLog[], allow: ReadonlySet<string>, opt
         // Güvenlik önemi olmayan ama `error` düzeyli sonuç da güvenlik dışı hata sayılır; uyarı olarak görünür.
         const blocking = severity !== undefined && severity >= BLOCKING_SEVERITY;
         const key = `${id} ${file ?? '-'}:${line ?? 0}`;
-        if (blocking && allow.has(key)) continue;
+        const fpKey = fingerprint === undefined ? undefined : `${id} ${file ?? '-'}#${fingerprint}`;
+        if (blocking && (allow.has(key) || (fpKey !== undefined && allow.has(fpKey)))) continue;
         if (blocking) blockingCount += 1;
         out.push({
           gate: 'codeql',
@@ -120,7 +162,7 @@ export function check(logs: readonly SarifLog[], allow: ReadonlySet<string>, opt
           key,
         });
       }
-      opts.report?.(`codeql: ${lang ?? '(kategorisiz)'} koşusu, ${packs.join(', ')}; ${run.results.length} sonuç, ${blockingCount} engelleyici`);
+      opts.report?.(`codeql: ${lang} koşusu, ${packs.join(', ')}; ${run.results.length} sonuç, ${blockingCount} engelleyici, ${fingerprinted} parmak izli`);
     }
   }
   for (const lang of opts.expectLanguages ?? []) {
@@ -134,16 +176,16 @@ export interface CodeqlException extends Exception {
   reviewed?: string;
 }
 
-const EXCEPTION_KEY = /^\S+ \S+:[1-9]\d*$/;
+const EXCEPTION_KEY = /^\S+ \S+(?::[1-9]\d*|#[A-Za-z0-9+/=:]+)$/;
 
-/** Kayıtlı bastırmalar: anahtar bulguya bağlı (`<kural> <dosya>:<satır>`), gözden geçirilmiş ve süreli. */
+/** Kayıtlı bastırmalar: anahtar bulguya bağlı (`<kural> <dosya>:<satır>` ya da `<kural> <dosya>#<parmak izi>`), gözden geçirilmiş ve süreli. */
 export function codeqlExceptions(list: readonly CodeqlException[], now = new Date()): { active: Set<string>; problems: Finding[] } {
   const problems: Finding[] = [];
   const valid: CodeqlException[] = [];
   for (const e of list) {
     const reviewed = Date.parse(e.reviewed ?? '');
     if (!EXCEPTION_KEY.test(e.key ?? '')) {
-      problems.push({ gate: 'exceptions', rule: 'unbound', level: 'error', message: `CodeQL istisnası bulguya bağlı değil (<kural> <dosya>:<satır>): ${e.key || '(anahtarsız)'}` });
+      problems.push({ gate: 'exceptions', rule: 'unbound', level: 'error', message: `CodeQL istisnası bulguya bağlı değil (<kural> <dosya>:<satır> ya da <kural> <dosya>#<parmak izi>): ${e.key || '(anahtarsız)'}` });
     } else if (Number.isNaN(reviewed) || reviewed > now.getTime() || reviewed < now.getTime() - 180 * 86_400_000) {
       problems.push({ gate: 'exceptions', rule: 'unreviewed', level: 'error', message: `CodeQL istisnasının gözden geçirme tarihi yok ya da geçersiz: ${e.key}` });
     } else {

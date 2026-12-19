@@ -153,6 +153,17 @@ Admin paneli (ADM-06) gelene kadar operatör komutuyla yapılır. Kaldırma güv
 8. **Geri dönüş:** sorun çıkarsa önceki sürüm `up` ile açılır ve `routing-dataset -- --extract-date <önceki> --engine-version 3.9.3 --activate` ile geri etkinleşir. Geri dönüş rapor istemez.
 9. **Temizlik:** `infra/local/valhalla.sh prune` silinecekleri listeler, `prune --yes` siler. Etkin ve bir önceki sürüm kalır.
 
+### 6. Transaction dışı şema bakımı (Codex 6 D6-03; OPS-04, DAT-05)
+
+Migrator bekleyen migration'ları ve yetki betiğini tek transaction'da uygular. Transaction içinde çalışmayan deyim migration'a yazılmaz: migrator ve CI kapısı onu reddeder ([41](41-data-model.md) §18.1 "Tek transaction ile uyum"). Büyük tabloda indeks kurmak ya da bölüm ayırmak gerekirse:
+
+1. **Migration:** yapıyı, yetkiyi ve gerekirse indekssiz sorguya dayanıklı kodu hazırlar. İndeks adı ve tanımı migration açıklamasına yazılır.
+2. **Bakım adımı:** `migrator` rolüyle, tek deyim, transaction dışında; `SET lock_timeout = '5s'` ve iş için bir `statement_timeout`. Örnek: `CREATE INDEX CONCURRENTLY IF NOT EXISTS <ad> ON <tablo> (<sütunlar>);`.
+3. **Denetim:** `pg_index.indisvalid` doğru olmalı. Başarısızsa geçersiz indeks `DROP INDEX CONCURRENTLY <ad>` ile silinip 2. adım yeniden denenir.
+4. **Sonraki migration:** indeksin var ve geçerli olduğunu denetler, yoksa durur.
+
+Bu adımın komutu ilk büyük tablo ihtiyacında yazılır. Şimdilik bütün indeksler migration içinde, küçük tablolarda kuruluyor (Varsayım; [56](56-guvenlik-kanit.md) Varsayım bölümü).
+
 ### Kalan işler
 
 - Haftalık `backup-verify` zamanlaması, yedek kovası ve sağlayıcı PITR'ı: P-03 barındırmasıyla.

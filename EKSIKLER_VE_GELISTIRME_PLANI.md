@@ -33,7 +33,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
   - kullanıcı API'sinde 106 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
   - 23 kuyruk ve 18 zamanlanmış iş çalışıyor;
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
-  - güvenlik P0 kapısında 34 kontrol "Geçti", "Doğrulanacak" kalmadı (AUT-01 ADM-S ile Geçti, 19.12.2026); 29 "Engellendi" barındırma, admin dilimleri, web ve IdP kaydını bekliyor;
+  - güvenlik P0 kapısında 31 kontrol "Geçti", 3 "Doğrulanacak" (BUS-02, INP-02, AZ-02: Codex 6 bulguları düzeltildi, migration 0061; CI koşusu bekleniyor, 19.12.2026); 29 "Engellendi" barındırma, admin dilimleri, web ve IdP kaydını bekliyor;
   - yönetim paneli başladı (ADM-S, 19.12.2026): SSO + MFA girişi, Genel bakış ve Hesabım çalışıyor; admin sözleşmesindeki 93 işlemin 7'si yazıldı ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
@@ -106,6 +106,8 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-22 | Tesis soru-cevabı (yalnız doğrulanmış alanlardan) | A-05 | 3 | M | 4 | Ö3 | AI-06 (yeni) |
 | G-23 | Yan yana kıyas | A-06, P2 | 4 | M | 5 | Ö2 | W-2 ile |
 | G-24 | Viator affiliate | OUT-01, P11 | 3 | M | 3 | Ö2 | OUT-01 (sahip hesabı bekliyor) |
+| G-25 | Engellendi satırlarından bugün yerelde ölçülebilenler (Codex 6 önerisi): ARC-01/EXT-02 çalışan süreçlerin dış çağrı envanteri ile kod envanteri farkı; NET-03 yerel vekil arkasında `trust proxy` ve XFF; DAT-04 Valkey ACL ve ağ sınırı yerel kapta; OPS-04 SBOM'un CI eseri olarak saklanması ve imzasız eserin reddi; RES-01 kota tavanlarının yük testiyle ölçümü; FIL-02 yükleme işleme hattının yerel kanıtı; SES-01 tarayıcıda çerez ve oturum kabul testi | Codex 6, [56](docs/56-guvenlik-kanit.md) | 4 | M | 4 | Ö1 | Güvenlik kanıtı; her satır kanıtıyla ayrı commit, barındırma gerektiren kısmı Engellendi kalır |
+| G-26 | İYS'de uzun süre düşen eski kararın aynı adresin sonraki kararlarını bekletmesi: deneme sınırı, panelde (A-14) görünür kuyruk ve elle karar | Codex 6 D6-01, [41](docs/41-data-model.md) | 3 | S | 4 | Ö2 | Karar 19; ADM-* (İYS ekranı) |
 
 #### 1.2 Yönetim paneli
 
@@ -284,6 +286,7 @@ Kesişen maddeler (P6 hava, P7 AI etiketi, P9 çevrimdışı) "genişletme" diye
 | 16 | ADM-S varsayımları | (a) Olduğu gibi kalsın: MFA kanıtı `amr` içinde `mfa` (seçilen IdP'ye göre `ADMIN_OIDC_MFA_AMR` / `ADMIN_OIDC_MFA_ACR` ayarlanır); biten admin oturumu 90 gün, biten SSO girişimi 1 gün sonra silinir (0060). (b) Süreler değişsin |
 | 17 | Menü rolleri ile öneri matrisi farkı (A-06, A-13, A-17; [PLATFORM](PLATFORM_VE_SERVIS_ESLESMESI.md) rol matrisi altı) | (a) Sözleşme esas; matris sözleşmeye eşitlenir, A-17 için "kendi kaydım" ucu ADM-07'de eklenir. (b) Matris esas; sözleşmedeki `x-admin-roles` ADM-07'de değişir |
 | 18 | Yazı tipi | (a) Inter. (b) Geist. İkisi de kendi sunucumuzdan sunulur; W-1'den önce Türkçe örnek metinle denenip seçilir. Panel şimdilik sistem yazı tipiyle |
+| 19 | İYS'de düşen eski karar (Codex 6, D6-01; G-26) | (a) Sıra korunur: eski karar başarana dek sonraki bekler; 5 denemeden sonra panelde uyarı ve elle "yeniden dene / geçersiz say" (dört göz). (b) Yeni karar eskisini kendiliğinden geçersiz kılar (`not_applicable`). İYS'nin kendi sıralama kuralı doğrulanamadı **[HUKUK-UZMAN]** |
 
 Önceden açık olan PAZAR kararları (K2 KTB başvurusu, K5 gelir modeli, K6 harita karosu, K8 Open-Meteo ticari plan, K9 SMS, K10 yorumlar, K11 ertelenenler, K12 AB) geçerliliğini koruyor.
 

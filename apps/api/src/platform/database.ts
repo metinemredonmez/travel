@@ -274,7 +274,10 @@ export interface Database {
     channel: string;
     iys_status: string | null;
     iys_synced_at: Date | null;
+    /** İstek zamanı (transaction başı). Kararın sırası `decision_seq`, anı `decided_at` (0061, D6-01; tetikleyici yazar). */
     created_at: Generated<Date>;
+    decision_seq: Generated<string>;
+    decided_at: Generated<Date>;
   };
   'identity.v_consent_current': {
     subject_type: string;

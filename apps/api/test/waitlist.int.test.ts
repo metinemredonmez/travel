@@ -363,9 +363,13 @@ test('pazarlama çıkma bağlantısı (0058; ACC-06 AC3, DAT-01): her pazarlama 
   assert.equal(again.status, 204);
   assert.equal((await marketingConsents(subject)).length, 2);
 
-  // 6. İYS: ret olarak gider.
+  // 6. İYS: ret olarak gider; kuyruk adres başına en eski bekleyen kararı verdiğinden (0061, D6-01) onay önce, ret
+  // sonraki çalışmada.
   const iys = new FakeIys();
-  await new IysSyncHandler(workerDb.db, iys, registry).run();
+  const job = new IysSyncHandler(workerDb.db, iys, registry);
+  await job.run();
+  assert.deepEqual(sentTo(iys, baris).map((c) => c.granted), [true]);
+  await job.run();
   assert.deepEqual(sentTo(iys, baris).map((c) => c.granted), [true, false]);
 
   // 7. Bağlantısız pazarlama satırı (elle ya da hatalı kodla yazılmış) izinli adrese de gönderilmez.
