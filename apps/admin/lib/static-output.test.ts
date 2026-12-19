@@ -1,12 +1,14 @@
 // Statik çıktı denetimi (WEB-02): api-admin HTML'e `style-src 'self'` ve satır içi betik özetleriyle CSP verir.
 // Ön render HTML'inde `style` özniteliği, satır içi `<style>` ya da dış kaynak olursa CSP bozulur: burada yakalanır.
-// `next build` sonrası çalışır; out/ yoksa atlanır (CI önce build eder).
+// `next build` sonrası çalışır. Yerelde out/ yoksa atlanır; CI derlemeden sonra `ADMIN_REQUIRE_OUT=1` ile koşar,
+// orada out/ yoksa test düşer (atlanan test kanıt sayılmaz).
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 const OUT = join(import.meta.dirname, '..', 'out');
+const SKIP = process.env.ADMIN_REQUIRE_OUT === '1' ? false : !existsSync(OUT) && 'out/ yok (önce next build)';
 
 function htmlFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -15,7 +17,7 @@ function htmlFiles(dir: string): string[] {
   });
 }
 
-test('statik çıktıda satır içi stil ve dış kaynak yok', { skip: !existsSync(OUT) && 'out/ yok (önce next build)' }, () => {
+test('statik çıktıda satır içi stil ve dış kaynak yok', { skip: SKIP }, () => {
   const files = htmlFiles(OUT);
   assert.ok(files.length >= 20, `beklenen sayfa sayısı yok: ${files.length}`);
   for (const f of files) {
@@ -26,7 +28,7 @@ test('statik çıktıda satır içi stil ve dış kaynak yok', { skip: !existsSy
   }
 });
 
-test('her menü sayfası dışa aktarılmış', { skip: !existsSync(OUT) && 'out/ yok (önce next build)' }, async () => {
+test('her menü sayfası dışa aktarılmış', { skip: SKIP }, async () => {
   const { NAV } = await import('./nav.ts');
   for (const n of NAV) {
     const file = n.href === '/' ? 'index.html' : `${n.href.slice(1)}.html`;
