@@ -278,13 +278,16 @@ Aynı gün yapılan önceki inceleme:
 **AI yardımcısı**
 - Yönetimde ileride AI yardımcısı olursa Shopify gibi yan panelde çalışır. Şimdilik kapsam dışı.
 
+### Karar (sahip, 19.12.2026) ve uygulanışı (ADM-S)
+- **Vurgu rengi:** A. Orman yeşili. Token değerleri `apps/admin/styles/ingot/travel.css`'te; `loopo.css` Ingot'tan geldiği gibi kalır.
+- **Kenar menü:** koyu menü, açık içerik. Açık temada da menü koyu kalır; içerik açık ya da koyu temaya uyar.
+- **Ingot:** sahip kullanım izni olduğunu bildirdi ("izin verdim, iznim var"). Loopo kabuğu `scaffold_screen` ile alındı (`apps/admin/components/ingot/`). Kayıt: [EKSIKLER](EKSIKLER_VE_GELISTIRME_PLANI.md) karar kaydı.
+- **Ana sayfa araması (web):** ikisi birlikte (hap biçimli arama + his çipleri + AI cümle kutusu). W-1'de uygulanır.
+- **CSP ile uyum:** panel statik HTML olarak sunulur ve `style-src 'self'` altında çalışır; HTML'de `style` özniteliği ve `<style>` yok, satır içi betikler özetle izinli (`lib/static-output.test.ts`). Simgeler `dangerouslySetInnerHTML` yerine JSX yollarıyla çizilir (WEB-01).
+- **Mobil (375 px):** kenar menü yatay sekme şeridine döner.
+
 ### Açık soru
-- Ingot lisansı: üç yol var (bekleyen karar):
-  - yazılı izin;
-  - deponun özel yapılması;
-  - ayrı ve özel bir admin deposu.
-- Loopo'nun ücretsiz katmanı herkese açık depoya konabilir mi? Lisans metninde doğrulanacak.
-- Admin kenar menüsü koyu mu, açık mı olsun?
+- ~~Ingot lisansı~~ ve ~~admin kenar menüsünün rengi~~: 19.12.2026'da karar verildi (yukarıda).
 
 ## 4. Ortak tasarım temeli (üç yüzey)
 
@@ -306,8 +309,9 @@ Aynı gün yapılan önceki inceleme:
 
 ## 5. Sıradaki adımlar
 
-- **Sahibin kararları:** vurgu rengi, admin kenar menüsünün rengi, Ingot lisans yolu.
-- **ADM-S** (admin kabuğu ve MFA'lı giriş): Codex 4. turdan sonra; bu belgenin 3. bölümüne göre.
+- ~~**Sahibin kararları:** vurgu rengi, admin kenar menüsünün rengi, Ingot lisans yolu.~~ Verildi (19.12.2026).
+- ~~**ADM-S** (admin kabuğu ve MFA'lı giriş)~~: yapıldı (19.12.2026). Ekran görüntüleri: `docs/denetim/2026-12-19/`.
+- **Yazı tipi:** Geist mi, Inter mi henüz seçilmedi; panel şimdilik sistem yazı tipiyle.
 - **W-1** (tasarım sistemi ve ana sayfa): token dosyası, ana sayfa ve sonuç sayfası; 2. ve 4. bölümlere göre.
 - **Mobil:** web token'ları kesinleşince MOB-1.
 

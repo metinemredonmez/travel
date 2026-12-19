@@ -12,7 +12,8 @@
 -- 3. SSO girişimi (`admin_oidc_attempt`): `state`, `nonce` ve tarayıcı bağlaması yalnız özetle saklanır. Ömür 10 dk;
 --    durum tek yönlü. Yeniden doğrulama girişimi (`reauth`) açık bir oturuma bağlıdır.
 -- 4. Saklama (DAT-01, 41 §15): biten girişim 1 gün, biten oturum 90 gün sonra silinir (Varsayım). Yeni adımlar 0059 adım
---    fonksiyonunu sarar; worker yetkisi yeni fonksiyona geçer, eski adın yetkisi kalkar (D5-08 ile aynı kural).
+--    fonksiyonunu sarar; worker yetkisi yeni fonksiyona geçer, eski adın yetkisi kalkar (D5-08 ile aynı kural). İki adım
+--    `retention_steps()` listesine de eklenir: saatlik iş adımları yalnız bu listeden okur.
 -- 5. Genel bakış (A-01): yalnız sayı döndüren migrator sahipli fonksiyon. `app_admin` bu tabloları okumaz (en az yetki).
 
 -- 1. Rol ataması.
@@ -37,6 +38,7 @@ CREATE UNIQUE INDEX admin_role_assignment_active_uq ON identity.admin_role_assig
   WHERE revoked_at IS NULL;
 
 -- Atama silinmez ve yalnız geri alınır; verilen rol, kişi ve zaman değişmez.
+-- geri-alinamaz: yok; aşağıdaki DELETE/TRUNCATE sözcükleri yalnız bu işlemleri ENGELLEYEN tetikleyicide geçer, veri silinmez (migrations kapısı sözcüğü yakalar).
 CREATE FUNCTION identity.admin_role_assignment_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
@@ -265,6 +267,17 @@ END
 $$;
 REVOKE ALL ON FUNCTION platform.retention_step(text, integer) FROM PUBLIC;
 
+-- Saatlik iş adımları bu listeden okur (`apps/api/src/platform/worker/data-retention.ts`).
+CREATE OR REPLACE FUNCTION platform.retention_steps() RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT ARRAY[
+    'otp_challenge', 'oidc_attempt', 'device_link_code', 'ledger_export', 'session', 'refresh_token_family',
+    'data_export_request', 'waitlist_invited', 'notification', 'email_outbox_address', 'email_outbox_row',
+    'idempotency_key', 'outbox', 'processed_event', 'travel_time_cache', 'ai_budget_counter',
+    'outbound_click_anonymize', 'partitions', 'marketing_unsubscribe_token',
+    'admin_oidc_attempt', 'admin_session']::text[]
+$$;
+
 -- 5. Genel bakış sayıları (A-01). Kişisel veri, kimlik ya da metin döndürmez.
 CREATE FUNCTION platform.admin_overview() RETURNS TABLE (
   reports_open           integer,
@@ -302,6 +315,15 @@ REVOKE ALL ON FUNCTION platform.admin_overview() FROM PUBLIC;
 
 -- migrate:down
 DROP FUNCTION platform.admin_overview();
+
+CREATE OR REPLACE FUNCTION platform.retention_steps() RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT ARRAY[
+    'otp_challenge', 'oidc_attempt', 'device_link_code', 'ledger_export', 'session', 'refresh_token_family',
+    'data_export_request', 'waitlist_invited', 'notification', 'email_outbox_address', 'email_outbox_row',
+    'idempotency_key', 'outbox', 'processed_event', 'travel_time_cache', 'ai_budget_counter',
+    'outbound_click_anonymize', 'partitions', 'marketing_unsubscribe_token']::text[]
+$$;
 
 DROP FUNCTION platform.retention_step(text, integer);
 ALTER FUNCTION platform.retention_step_0059(text, integer) RENAME TO retention_step;

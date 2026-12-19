@@ -1,0 +1,186 @@
+// api-admin (ADM-S): yapılandırma (EXC-01 fail-closed, KEY-01 ayrı anahtarlar, TOK-02 IdP adresleri), MFA kararı
+// (AUT-01), yeniden doğrulama penceresi (ADM-07 AC2), panel HTML'inin CSP'si (WEB-02) ve statik dosya sınırı (FIL).
+// Yerel IdP üretim profilinde başlamaz (OPS-01). Dışarıya istek yok.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { htmlCsp, inlineScriptHashes, loadStatic } from '../../src/admin-bootstrap.js';
+import { adminRedirectUri, hasMfa } from '../../src/modules/backoffice/admin-sso.js';
+import { type AdminPrincipal, reauthValidUntil, requireAdminReauth } from '../../src/platform/admin-access.js';
+import { loadAdminConfig } from '../../src/platform/config.js';
+import { ProblemException } from '../../src/platform/problem.js';
+
+const secret = (): string => randomBytes(32).toString('base64url');
+
+function env(over: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
+  const base: Record<string, string | undefined> = {
+    APP_PROFILE: 'ci',
+    DATABASE_URL_ADMIN: 'postgres://app_admin@127.0.0.1:5432/travel_test',
+    VALKEY_URL: 'redis://127.0.0.1:6379/1',
+    ADMIN_RATE_LIMIT_KEY: secret(),
+    ADMIN_CSRF_KEY: secret(),
+    ADMIN_PEPPER: secret(),
+    ADMIN_PUBLIC_ORIGIN: 'http://127.0.0.1:3100',
+    ADMIN_OIDC_ISSUER: 'http://127.0.0.1:3190',
+    ADMIN_OIDC_CLIENT_ID: 'travel-admin-test',
+    ADMIN_OIDC_CLIENT_SECRET: secret(),
+    ADMIN_OIDC_AUTHORIZATION_ENDPOINT: 'http://127.0.0.1:3190/authorize',
+    ADMIN_OIDC_TOKEN_ENDPOINT: 'http://127.0.0.1:3190/token',
+    ADMIN_OIDC_JWKS_URI: 'http://127.0.0.1:3190/jwks',
+    ...over,
+  };
+  const out: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(base).filter(([, v]) => v !== undefined));
+  return out;
+}
+
+test('admin yapılandırması: geçerli ci ortamı yüklenir, varsayılanlar güvenli', () => {
+  const c = loadAdminConfig(env());
+  assert.equal(c.host, '127.0.0.1');
+  assert.equal(c.port, 3100);
+  assert.equal(c.staticDir, null);
+  assert.deepEqual(c.oidc.mfaAmr, ['mfa']);
+  assert.deepEqual(c.oidc.mfaAcr, []);
+  assert.equal(c.oidc.scope, 'openid email profile');
+  assert.deepEqual(c.oidc.issuers, ['http://127.0.0.1:3190']);
+});
+
+test('admin yapılandırması: eksik ya da tehlikeli değerde süreç başlamaz (EXC-01, KEY-01, TOK-02)', () => {
+  const shared = secret();
+  const cases: [string, Record<string, string | undefined>][] = [
+    ['veritabanı adresi yok', { DATABASE_URL_ADMIN: undefined }],
+    ['istemci API rolüyle aynı veritabanı adresi', { DATABASE_URL_API: 'postgres://app_admin@127.0.0.1:5432/travel_test' }],
+    ['kısa sır', { ADMIN_CSRF_KEY: 'kisa' }],
+    ['istemci CSRF anahtarıyla aynı', { ADMIN_CSRF_KEY: shared, CSRF_KEY: shared }],
+    ['admin anahtarları birbirinin aynı', { ADMIN_CSRF_KEY: shared, ADMIN_PEPPER: shared }],
+    ['göreli statik dizin', { ADMIN_STATIC_DIR: 'apps/admin/out' }],
+    ['ci profilinde dış IdP', { ADMIN_OIDC_ISSUER: 'https://idp.example.com' }],
+    ['scope openid içermiyor', { ADMIN_OIDC_SCOPE: 'email profile' }],
+    ['boşluklu istemci sırrı', { ADMIN_OIDC_CLIENT_SECRET: `${secret()} x` }],
+    ['origin yol içeriyor', { ADMIN_PUBLIC_ORIGIN: 'http://127.0.0.1:3100/panel' }],
+  ];
+  for (const [name, over] of cases) assert.throws(() => loadAdminConfig(env(over)), Error, name);
+});
+
+test('admin yapılandırması: staging/prod yerel IdP, http origin ve TLS siz bağlantı kabul etmez', () => {
+  const prod = {
+    APP_PROFILE: 'prod',
+    DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://valkey.internal:6380',
+    ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    ADMIN_OIDC_ISSUER: 'https://idp.example.com',
+    ADMIN_OIDC_AUTHORIZATION_ENDPOINT: 'https://idp.example.com/authorize',
+    ADMIN_OIDC_TOKEN_ENDPOINT: 'https://idp.example.com/token',
+    ADMIN_OIDC_JWKS_URI: 'https://idp.example.com/jwks',
+  };
+  assert.doesNotThrow(() => loadAdminConfig(env(prod)));
+  assert.throws(() => loadAdminConfig(env({ ...prod, ADMIN_OIDC_ISSUER: 'http://127.0.0.1:3190' })));
+  assert.throws(() => loadAdminConfig(env({ ...prod, ADMIN_OIDC_TOKEN_ENDPOINT: 'http://idp.example.com/token' })));
+  assert.throws(() => loadAdminConfig(env({ ...prod, ADMIN_PUBLIC_ORIGIN: 'http://admin.example.com' })));
+  assert.throws(() => loadAdminConfig(env({ ...prod, VALKEY_URL: 'redis://valkey.internal:6379' })));
+  assert.throws(() => loadAdminConfig(env({ ...prod, ADMIN_CSRF_KEY: 'test-only-admin-csrf-key-0123456789abcdef' })));
+});
+
+test('MFA kararı: amr ya da acr kanıtı zorunlu (AUT-01)', () => {
+  const cfg = { mfaAmr: ['mfa', 'otp'], mfaAcr: ['urn:example:mfa'] };
+  assert.equal(hasMfa({ amr: ['pwd', 'mfa'], acr: null }, cfg), true);
+  assert.equal(hasMfa({ amr: ['otp'], acr: null }, cfg), true);
+  assert.equal(hasMfa({ amr: ['pwd'], acr: null }, cfg), false);
+  assert.equal(hasMfa({ amr: [], acr: 'urn:example:mfa' }, cfg), true);
+  assert.equal(hasMfa({ amr: [], acr: 'urn:example:pwd' }, cfg), false);
+  assert.equal(hasMfa({ amr: [], acr: null }, cfg), false);
+  // acr listesi boşsa acr tek başına yetmez.
+  assert.equal(hasMfa({ amr: ['pwd'], acr: 'urn:example:mfa' }, { mfaAmr: ['mfa'], mfaAcr: [] }), false);
+});
+
+test('dönüş adresi panelin origin\'inde sabit', () => {
+  assert.equal(adminRedirectUri('https://admin.example.com'), 'https://admin.example.com/giris/donus');
+});
+
+test('yeniden doğrulama penceresi 5 dakika (ADM-07 AC2)', () => {
+  const now = Date.parse('2026-12-19T10:00:00Z');
+  const p = (lastReauthAt: Date | null): AdminPrincipal => ({
+    kind: 'admin',
+    adminId: 'a',
+    sessionId: 's',
+    email: 'ada@example.test',
+    displayName: 'Ada',
+    roles: ['admin'],
+    amr: ['mfa'],
+    mfaAt: new Date(now - 60_000),
+    lastReauthAt,
+    idleExpiresAt: new Date(now + 60_000),
+    absoluteExpiresAt: new Date(now + 3_600_000),
+  });
+  const code = (fn: () => void): string | undefined => {
+    try {
+      fn();
+      return undefined;
+    } catch (err) {
+      assert.ok(err instanceof ProblemException);
+      return err.init.code;
+    }
+  };
+  assert.equal(code(() => requireAdminReauth(p(null), now)), 'reauth-required');
+  assert.equal(code(() => requireAdminReauth(p(new Date(now - 4 * 60_000)), now)), undefined);
+  assert.equal(code(() => requireAdminReauth(p(new Date(now - 6 * 60_000)), now)), 'reauth-required');
+  assert.equal(reauthValidUntil({ lastReauthAt: null }), null);
+  assert.equal(reauthValidUntil({ lastReauthAt: new Date(now) })?.getTime(), now + 5 * 60_000);
+});
+
+test('panel CSP: yalnız çalıştırılabilir satır içi betiklerin özeti; unsafe-inline yok (WEB-02)', () => {
+  const run = 'self.__next_f.push([1,"x"])';
+  const html = [
+    '<html><head><script src="/_next/static/a.js"></script>',
+    `<script>${run}</script>`,
+    `<script id="_R_">${run}</script>`,
+    '<script type="application/json">{"a":1}</script>',
+    '<script type="module">import "/x.js"</script>',
+    '</head></html>',
+  ].join('');
+  const expected = (s: string): string => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`;
+  assert.deepEqual(inlineScriptHashes(html), [expected(run), expected('import "/x.js"')].sort());
+  const csp = htmlCsp(html);
+  assert.match(csp, /script-src 'self' 'sha256-/);
+  assert.match(csp, /style-src 'self';/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /object-src 'none'/);
+  assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|\*/);
+  assert.ok(!csp.includes(expected('{"a":1}')), 'JSON veri bloğu CSP\'ye girmez');
+  // Betiksiz sayfa: yalnız 'self'.
+  assert.match(htmlCsp('<p>x</p>'), /script-src 'self';/);
+});
+
+test('statik dosyalar: dizin dışı sembolik bağ ve bilinmeyen tür sunulmaz', () => {
+  const outside = mkdtempSync(join(tmpdir(), 'adm-outside-'));
+  writeFileSync(join(outside, 'gizli.html'), '<p>gizli</p>');
+  const root = mkdtempSync(join(tmpdir(), 'adm-static-'));
+  mkdirSync(join(root, '_next', 'static'), { recursive: true });
+  writeFileSync(join(root, 'index.html'), '<script>1</script>');
+  writeFileSync(join(root, '_next', 'static', 'a.js'), 'x');
+  writeFileSync(join(root, 'not.sh'), 'echo');
+  symlinkSync(join(outside, 'gizli.html'), join(root, 'gizli.html'));
+  const files = loadStatic(root);
+  assert.deepEqual([...files.keys()].sort(), ['/_next/static/a.js', '/index.html']);
+  assert.equal(files.get('/_next/static/a.js')?.immutable, true);
+  assert.equal(files.get('/index.html')?.immutable, false);
+  assert.match(files.get('/index.html')?.csp ?? '', /sha256-/);
+  assert.equal(files.get('/_next/static/a.js')?.csp, null);
+});
+
+test('yerel IdP üretim ve staging profilinde başlamaz (OPS-01)', () => {
+  const script = fileURLToPath(new URL('../../src/cli/admin-dev-idp.js', import.meta.url));
+  for (const profile of ['prod', 'staging']) {
+    const r = spawnSync(process.execPath, [script], {
+      env: { PATH: process.env.PATH, APP_PROFILE: profile, ADMIN_DEV_IDP_PORT: '0' },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    assert.notEqual(r.status, 0, profile);
+    assert.match(r.stderr, /yalnız APP_PROFILE=local ya da ci/);
+  }
+});

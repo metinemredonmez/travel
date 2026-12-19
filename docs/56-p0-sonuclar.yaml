@@ -139,6 +139,7 @@ results:
       - "apps/api/test/security-matrix.int.test.ts › kimlik uçları yabancı Origin 403"
       - "apps/api/test/identity.int.test.ts › Origin, Fetch Metadata"
       - "apps/api/test/trip-join.int.test.ts › misafir CSRF"
+      - "apps/api/test/admin.int.test.ts › yazma uçları CSRF token ve Origin ister (WEB-03); token oturuma bağlı"
   API-01:
     status: blocked
     test: "apps/api/test/contract/routes.unit.test.ts"
@@ -184,8 +185,14 @@ results:
       - "apps/api/test/data-export.int.test.ts › tek seferlik indirme; oturum kapanınca bağlantı geçersiz"
     note: "Bekleyen: admin dilimi. Codex 2: yönetici kanıt görüntüsü bağlantısı yüzeyi henüz yok; admin diliminde yeniden açılır. Var olan export bağlantıları testli."
   AUT-01:
-    status: blocked
-    note: "Bekleyen: admin dilimi. Admin girişi (IdP OIDC + MFA) admin diliminde."
+    status: to_verify
+    test: "apps/api/test/admin.int.test.ts"
+    evidence:
+      - "apps/api/test/admin.int.test.ts › MFA kanıtı yoksa oturum açılmaz; güvenlik olayı yazılır (AUT-01)"
+      - "apps/api/test/admin.int.test.ts › yeniden doğrulama: aynı hesap ve taze auth_time ile 5 dakika geçerli; başka hesap reddedilir ve oturum açık kalır"
+      - "apps/api/test/unit/admin.unit.test.ts › MFA kararı: amr ya da acr kanıtı zorunlu (AUT-01)"
+      - "packages/db/test/migrations.int.test.ts › Admin oturumu (0060): oturumun MFA kanıtı ve bağı değişmez, MFA kanıtı olmayan oturum yazılamaz; app_admin bu alanları güncelleyemez"
+    note: "Bekleyen: CI koşusu. ADM-S (19.12.2026) yerelde geçti; admin için tek giriş yolu SSO."
   AUT-02:
     status: pass
     test: "apps/api/test/captcha.int.test.ts"
@@ -211,7 +218,7 @@ results:
       - "apps/api/test/data-export.int.test.ts › tek seferlik indirme"
   AUT-04:
     status: blocked
-    note: "Bekleyen: admin dilimi. MFA ve kurtarma IdP'de; admin diliminde."
+    note: "Bekleyen: gerçek IdP kaydı. MFA faktörü ve kurtarma IdP'de; uygulamada admin için yerel MFA, kurtarma ya da parola yolu yok (ADM-S)."
   AUT-05:
     status: pass
     test: "apps/api/test/captcha.int.test.ts"
@@ -317,7 +324,7 @@ results:
     test: "apps/api/test/trip-members.int.test.ts"
     evidence:
       - "apps/api/test/trip-members.int.test.ts"
-    note: "Bekleyen: admin dilimi. Plan rolleri testli; platform admin rol yaşam döngüsü admin diliminde."
+    note: "Bekleyen: ADM-07. JIT kaydı rolsüz, app_admin rol yazamaz, rol her istekte veritabanından (admin.int.test.ts); kendine yetki verme ve son admin ADM-07'de."
   TOK-01:
     status: pass
     test: "apps/api/test/unit/mobile-tokens.unit.test.ts"
@@ -345,7 +352,10 @@ results:
     justification: "Mimaride SAML yok: kullanıcı girişi e-posta kodu ve OIDC, admin SSO OIDC (40 §14.1). IdP SAML gerektirirse yeniden açılır."
   TOK-05:
     status: blocked
-    note: "Bekleyen: admin dilimi. Admin federasyon yaşam döngüsü admin diliminde."
+    test: "apps/api/test/admin.int.test.ts"
+    evidence:
+      - "apps/api/test/admin.int.test.ts › devre dışı yönetici giriş yapamaz; açık oturumu da düşer (SES-02)"
+    note: "Bekleyen: gerçek IdP kaydı. IdP'de hesap kapatma ve grup çıkarmanın yerel oturumla korelasyonu gerçek IdP ister."
   KEY-01:
     status: pass
     test: "apps/api/test/unit/startup-rejection.unit.test.ts"

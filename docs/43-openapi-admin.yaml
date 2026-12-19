@@ -13,7 +13,7 @@ info:
     - Kimlik: kurumsal IdP ile OIDC SSO; MFA IdP'de zorunlu ve API'de `amr`/`acr` ile doğrulanır (AUT-01). Oturum: boşta 30 dk, mutlak 8 saat.
     - `x-admin-roles`: işlemi yapabilen roller. `x-controls` P0, `x-controls-p1` P1 red-team kontrol kimlikleridir. Sunucu rolü her istekte güncel değerden okur (SES-02, AZ-05).
     - `x-requires-reauth: true`: son 5 dakikada yeniden kimlik doğrulama gerekir, yoksa 401 `reauth-required` (ADM-07 AC2).
-    - `x-admin-allow-roleless: true`: SSO ile girmiş ama henüz rolü olmayan admin de çağırabilir (JIT kaydı, AZ-05). Yalnız oturumun kendisi (CSRF token'ı, oturumum, çıkış) ve genel bakış kabuğu; diğer bütün uçlarda rolsüz admin 403 alır. ADM-S, 19.12.2026.
+    - `x-admin-allow-roleless: true`: SSO ile girmiş ama henüz rolü olmayan admin de çağırabilir (JIT kaydı, AZ-05). Yalnız oturumun kendisi (CSRF token'ı, oturumum, çıkış); panel bu üçüyle "rol bekleniyor" ekranını gösterir. Genel bakış dahil diğer bütün uçlarda rolsüz admin 403 alır. ADM-S, 19.12.2026.
     - Her yazma işlemi değiştirilemez denetim kaydına yazılır: kim, ne zaman, nesne, önceki/sonraki değer, istek kimliği (LOG-01).
     - Dört göz: taslağı gönderen onaylayamaz; rol değişikliği ikinci admin onayı ister (BUS-01, AZ-05).
     - Hata, sayfalama, idempotency ve sürüm kuralları istemci API'siyle aynıdır (docs/43-api.md §5–§6).
@@ -80,6 +80,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -346,6 +348,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -402,6 +406,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":

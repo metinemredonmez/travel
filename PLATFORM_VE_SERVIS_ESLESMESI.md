@@ -96,7 +96,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
   - `GET /v1/tags`, `GET /v1/regions`, `GET /v1/places`, `GET /v1/places/{placeId}`;
   - `GET /v1/me`;
   - `POST /v1/auth/otp/request`, `POST /v1/auth/otp/verify`, `POST /v1/auth/logout`.
-- Yönetim API'si: 92 işlem, kodda yok; kullanan ekran da yok.
+- Yönetim API'si: 93 işlem; 7'si kodda ve panelde (ADM-S, 19.12.2026), 86'sı bekliyor ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
 
 | Alan | İşlem | Web bugün | Planlanan ekran (EKRAN_VE_DETAY_PLANI) | Bilerek ekran dışı |
 |---|---|---|---|---|
@@ -227,6 +227,11 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Denetim kaydı (A-17) | Kendi kaydı | Kendi kaydı | Kendi kaydı | Kendi kaydı | Hepsi |
 | Yöneticiler (A-18) | — | — | — | — | İster; başka bir admin onaylar |
 
+**Menüde uygulanan (ADM-S, 19.12.2026):** menü görünürlüğü bu matristen değil, her menü öğesinin bağlı olduğu sözleşme işleminin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.ts`, `nav.test.ts`); sunucu her istekte aynı rolü yeniden denetler. Matrisle sözleşme şu üç yerde ayrışıyor; ADM-07'de biri ötekine eşitlenir:
+- Bildirim kuyruğu (A-06): matriste ops_editor "görür"; sözleşmede (`adminListReports`) yalnız moderator, ops_verifier ve admin.
+- Dış bağlantı (A-13): matriste yalnız admin; sözleşmede (`adminListOutboundLinks`) ops_editor ve ops_verifier da okur.
+- Denetim kaydı (A-17): matriste herkes kendi kaydını görür; sözleşmede (`adminListAuditLogs`) yalnız admin. "Kendi kaydı" için ayrı bir uç gerekir.
+
 **Veri düzeyi:**
 - Kişisel veri (e-posta, ad, IBAN) yönetimde varsayılan olarak maskeli.
 - Maskeyi açmak ayrı işlem, gerekçe ister ve güvenlik olayı olarak kaydedilir (AZ-03, LOG-01).
@@ -248,7 +253,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | **Backend (API ve DB)** | Kullanıcı uçlarının 98'i yazılmış (3'ü sözleşmede); SEC-3 P0 kapısında 32 "Geçti", 1 "Doğrulanacak" (INP-02) | Yetki matrisi kodda ve testte; idempotency; denetim kaydı; maskeleme | `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist`; birden fazla ödeyen (A-11); AI işlem kaydı (A-09); yönetim uçlarının hepsi | Codex 3. tur denetimi, sonra ADM-S |
 | **Arka servis** | 23 kuyruk, 18 zamanlanmış iş, outbox (18.12.2026) | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | Panel görünürlüğü yok; iş geçmişi yok | ADM-10 |
 | **AI servisi** | Ayrıştırma, anlatım, karar özeti, bütçe defteri, doğrulayıcılar, eval kapısı | LLM yalnız yapılandırıyor ve anlatıyor; AI kapalıyken tam işlev | AI işlem kaydı ve kullanıcıya görünür etiket; yönetim ekranı | A-09, ADM-11 |
-| **Yönetim paneli** | Yok; yalnız CLI | Sözleşme ayrıntılı (92 işlem, dört göz, maskeleme) | Uygulamanın kendisi; sistem, AI ve entegrasyon ekranları sözleşmede de yok | ADM-S → ADM-07 → ADM-10 → ADM-01… |
+| **Yönetim paneli** | ADM-S yapıldı (19.12.2026): ayrı `api-admin` süreci ve `admin-web`; kurumsal SSO + MFA, yeniden doğrulama, A-01 Genel bakış, A-21 Hesabım, 20 öğeli menü (18'i yer tutucu sayfa) | Sözleşme 93 işlem; 7'si uygulandı ve panelde kullanılıyor ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)) | 86 işlemin ekranı; sistem, AI ve entegrasyon ekranları sözleşmede de yok; üretim IdP'si seçilmedi | ADM-07 → ADM-10 → ADM-01… |
 | **Tanıtım sitesi** | Yok (ana sayfa geliştirici iskeleti) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |
 | **Web uygulaması** | 4 sayfa; 8 uç kullanılıyor | Güvenlik başlıkları ve CSP doğru; erişilebilir form temeli | 27 ekran; tasarım sistemi; koyu tema; önbellek tazeliği | W-1…W-8 |
 | **Mobil** | Yok | Sunucu tarafı hazır (SES-M, NOT-03, ACC-02 sunucu) | Uygulamanın kendisi | MOB-1…7 |

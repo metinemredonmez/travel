@@ -7089,8 +7089,8 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
 
   // 1. Adım listesi tek kaynak; bilinmeyen adım ve sınır dışı grup reddedilir.
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
-  // 0058 listeye `marketing_unsubscribe_token` adımını ekler.
-  assert.equal(list?.steps.length, 19);
+  // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session` adımlarını ekler.
+  assert.equal(list?.steps.length, 21);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -7551,7 +7551,7 @@ test('Pazarlama çıkma bağlantısı (0058; ACC-06 AC3, DAT-01, AZ-03): bağlan
 
     // 7. Saklama: süresi 30 günden önce geçen bağlantı silinir, yenisi kalır; 0057 adım fonksiyonu worker'a kapalı.
     const [steps] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
-    assert.equal(steps?.steps.at(-1), 'marketing_unsubscribe_token');
+    assert.ok(steps?.steps.includes('marketing_unsubscribe_token'));
     await issue('user', ece, hash('d1'), 'ece');
     await issue('user', ece, hash('d2'), 'ece');
     await query(migratorUrl, `UPDATE identity.marketing_unsubscribe_token SET created_at = now() - interval '400 days', expires_at = now() - interval '31 days' WHERE token_hash = ${hash('d1')}`);
@@ -7813,7 +7813,8 @@ test('Beşinci denetim düzeltmeleri (0059; D5-04, D5-07, D5-08, D5-09; AZ-02, D
     assert.deepEqual(pub, { pub: false, worker: false });
 
     // 6. Migrator (D5-08): bekleyen migration'lar ve grants.sql tek transaction; grants düşerse migration da uygulanmaz.
-    await migrator.down(1);
+    // 0059 ve sonrası geri alınır (sonraki migration'lar eklendikçe sayı değişmez).
+    await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 59).length);
     const [mid] = await query<{ issue3: string | null; col: string | null; idx: string | null; worker: boolean }>(
       migratorUrl,
       `SELECT to_regprocedure('identity.issue_marketing_unsubscribe(text,uuid,bytea)')::text AS issue3,
@@ -7847,4 +7848,220 @@ test('Beşinci denetim düzeltmeleri (0059; D5-04, D5-07, D5-08, D5-09; AZ-02, D
     await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE 'u59.%.${run}@example.test'`);
     await query(migratorUrl, `DELETE FROM identity.app_user WHERE email_normalized LIKE 'u59.%.${run}@example.test'`);
   }
+});
+
+test('Admin oturumu (0060; AUT-01, SES-01, SES-02, SES-04, AZ-05, DAT-01): ilk admin yalnız bir kez ve yalnız migrator ile; atama silinmez, yalnız geri alınır; oturum bağı ve MFA kanıtı değişmez, süreler yalnız ileri gider ve geleceğe yazılamaz; rol düşünce ve admin devre dışı kalınca oturumlar iptal; SSO girişimi tek yönlü; saklama biten girişimi 1, oturumu 90 gün sonra siler; app_admin en az yetkiyle; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const bytes = (b: string, n = 32) => `decode(repeat('${b}', ${n}), 'hex')`;
+  // Atamalar silinemediği için her şey tek transaction'da yapılır ve sonunda geri alınır.
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  const code = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      return (err as { code?: string }).code ?? 'err';
+    }
+  };
+  const admin = async (label: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('https://idp.example.test', 'a60-${label}-${run}', 'a60.${label}.${run}@example.test', '${label}') RETURNING id`,
+      )
+    ).id;
+  const session = async (userId: string, b: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+         VALUES (${bytes(b)}, '${userId}', '{pwd,mfa}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`,
+      )
+    ).id;
+  const revoked = async (id: string) =>
+    one<{ revoked: boolean; reason: string | null }>(`SELECT revoked_at IS NOT NULL AS revoked, revoke_reason AS reason FROM identity.admin_session WHERE id = '${id}'`);
+  try {
+    await c.query('BEGIN');
+    // Önceki testlerden kalan etkin admin rolü varsa bu transaction içinde geri alınır (sonunda her şey geri döner).
+    await c.query(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE role = 'admin' AND revoked_at IS NULL`);
+    const deniz = await admin('deniz');
+    const ada = await admin('ada');
+    const kerem = await admin('kerem');
+    await c.query(`UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'test' WHERE id = '${kerem}'`);
+
+    // 1. İlk kurulum: devre dışı kişiye verilmez; ilk etkin kişiye verilir; ikinci kez verilmez.
+    assert.equal(await code(`SELECT identity.admin_bootstrap_grant('${kerem}')`), 'P0002');
+    const grantId = (await one<{ id: string }>(`SELECT identity.admin_bootstrap_grant('${deniz}') AS id`)).id;
+    assert.deepEqual(
+      await one(`SELECT role, granted_via, revoked_at FROM identity.admin_role_assignment WHERE id = '${grantId}'`),
+      { role: 'admin', granted_via: 'bootstrap', revoked_at: null },
+    );
+    assert.equal(await code(`SELECT identity.admin_bootstrap_grant('${ada}')`), '42501');
+
+    // 2. Atama: rol, kişi ve zaman değişmez; satır silinmez, tablo boşaltılamaz.
+    assert.equal(await code(`UPDATE identity.admin_role_assignment SET role = 'support' WHERE id = '${grantId}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_role_assignment SET admin_user_id = '${ada}' WHERE id = '${grantId}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_role_assignment SET granted_at = now() - interval '1 day' WHERE id = '${grantId}'`), '55000');
+    assert.equal(await code(`DELETE FROM identity.admin_role_assignment WHERE id = '${grantId}'`), '55000');
+    assert.equal(await code('TRUNCATE identity.admin_role_assignment'), '55000');
+    assert.equal(await code(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${ada}', 'admin', 'request')`), '23514');
+
+    // 3. Rol geri alınınca kişinin açık oturumları aynı transaction'da iptal; geri alınmış atama bir daha değişmez.
+    const s1 = await session(deniz, 'a1');
+    await c.query(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE id = '${grantId}'`);
+    assert.deepEqual(await revoked(s1), { revoked: true, reason: 'role_changed' });
+    assert.equal(await code(`UPDATE identity.admin_role_assignment SET revoked_at = NULL WHERE id = '${grantId}'`), '55000');
+
+    // 4. Admin devre dışı kalınca açık oturumları iptal.
+    const s2 = await session(ada, 'a2');
+    await c.query(`UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'test' WHERE id = '${ada}'`);
+    assert.deepEqual(await revoked(s2), { revoked: true, reason: 'disabled' });
+
+    // 5. Oturum: MFA kanıtı zorunlu, süreler sınırlı; bağ değişmez; süreler yalnız ileri ve geleceğe yazılamaz; iptal kesin.
+    const insert = (amr: string, acr: string, token: string, absolute: string) =>
+      code(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+            VALUES (${token}, '${deniz}', '${amr}', ${acr}, now(), now() + interval '30 minutes', ${absolute})`);
+    assert.equal(await insert('{}', 'NULL', bytes('b1'), `now() + interval '8 hours'`), '23514');
+    assert.equal(await insert('{pwd}', 'NULL', bytes('b2', 16), `now() + interval '8 hours'`), '23514');
+    assert.equal(await insert('{pwd}', 'NULL', bytes('b3'), `now() + interval '9 hours'`), '23514');
+    assert.equal(await insert('{}', `'urn:example:mfa'`, bytes('b4'), `now() + interval '8 hours'`), 'ok');
+    const s3 = await session(deniz, 'a3');
+    assert.equal(await code(`UPDATE identity.admin_session SET amr = '{pwd}' WHERE id = '${s3}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_session SET absolute_expires_at = absolute_expires_at WHERE id = '${s3}'`), 'ok');
+    assert.equal(await code(`UPDATE identity.admin_session SET absolute_expires_at = now() + interval '7 hours' WHERE id = '${s3}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_session SET token_hash = ${bytes('c3')} WHERE id = '${s3}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_session SET last_seen_at = now() - interval '1 minute' WHERE id = '${s3}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_session SET last_seen_at = now() + interval '5 minutes' WHERE id = '${s3}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_session SET last_reauth_at = now() + interval '5 minutes' WHERE id = '${s3}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_session SET last_reauth_at = now() WHERE id = '${s3}'`), 'ok');
+    assert.equal(await code(`UPDATE identity.admin_session SET last_reauth_at = now() - interval '1 second' WHERE id = '${s3}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_session SET revoked_at = now(), revoke_reason = 'stolen' WHERE id = '${s3}'`), '23514');
+    await c.query(`UPDATE identity.admin_session SET revoked_at = now(), revoke_reason = 'logout' WHERE id = '${s3}'`);
+    assert.equal(await code(`UPDATE identity.admin_session SET revoked_at = NULL, revoke_reason = NULL WHERE id = '${s3}'`), '55000');
+
+    // 6. SSO girişimi: "started" ile başlar, started → exchanged → completed (ya da failed) dışında geçiş yok; bağ değişmez.
+    const attempt = (purpose: string, sessionId: string | null, b: string, expires = `now() + interval '10 minutes'`) =>
+      `INSERT INTO identity.admin_oidc_attempt (id, purpose, session_id, state_hash, binding_hash, nonce_hash, expires_at)
+       VALUES (uuidv7(), '${purpose}', ${sessionId ? `'${sessionId}'` : 'NULL'}, ${bytes(b)}, ${bytes(b)}, ${bytes(b)}, ${expires}) RETURNING id`;
+    assert.equal(await code(attempt('reauth', null, 'd1')), '23514');
+    assert.equal(await code(attempt('login', s3, 'd2')), '23514');
+    assert.equal(await code(attempt('login', null, 'd3', `now() + interval '11 minutes'`)), '23514');
+    assert.equal(
+      await code(`INSERT INTO identity.admin_oidc_attempt (id, purpose, state_hash, binding_hash, nonce_hash, status, expires_at)
+                  VALUES (uuidv7(), 'login', ${bytes('d4')}, ${bytes('d4')}, ${bytes('d4')}, 'exchanged', now() + interval '5 minutes')`),
+      '55000',
+    );
+    const a1 = (await one<{ id: string }>(attempt('login', null, 'e1'))).id;
+    assert.equal(await code(`UPDATE identity.admin_oidc_attempt SET status = 'completed', finished_at = now() WHERE id = '${a1}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_oidc_attempt SET status = 'exchanged', state_hash = ${bytes('e2')} WHERE id = '${a1}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_oidc_attempt SET status = 'exchanged' WHERE id = '${a1}'`), 'ok');
+    assert.equal(await code(`UPDATE identity.admin_oidc_attempt SET status = 'started' WHERE id = '${a1}'`), '55000');
+    assert.equal(await code(`UPDATE identity.admin_oidc_attempt SET status = 'completed', finished_at = now() WHERE id = '${a1}'`), 'ok');
+    assert.equal(await code(`UPDATE identity.admin_oidc_attempt SET status = 'failed' WHERE id = '${a1}'`), '55000');
+
+    // 7. Saklama (DAT-01): süresi 1 günden önce geçen girişim ve mutlak süresi 90 günden önce biten oturum silinir;
+    //    yenileri kalır; eski oturuma bağlı yeniden doğrulama girişimi onunla gider. Diğer adımlar 0059 fonksiyonuna düşer.
+    const oldSession = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, authenticated_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at)
+         VALUES (${bytes('f1')}, '${deniz}', '{mfa}', now() - interval '100 days', now() - interval '100 days', now() - interval '100 days',
+                 now() - interval '100 days' + interval '30 minutes', now() - interval '100 days' + interval '8 hours') RETURNING id`,
+      )
+    ).id;
+    const oldAttempt = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_oidc_attempt (id, purpose, session_id, state_hash, binding_hash, nonce_hash, created_at, expires_at)
+         VALUES (uuidv7(), 'login', NULL, ${bytes('f2')}, ${bytes('f2')}, ${bytes('f2')}, now() - interval '3 days', now() - interval '3 days' + interval '5 minutes') RETURNING id`,
+      )
+    ).id;
+    const boundToOld = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_oidc_attempt (id, purpose, session_id, state_hash, binding_hash, nonce_hash, created_at, expires_at)
+         VALUES (uuidv7(), 'reauth', '${oldSession}', ${bytes('f3')}, ${bytes('f3')}, ${bytes('f3')}, now() - interval '20 hours', now() - interval '20 hours' + interval '5 minutes') RETURNING id`,
+      )
+    ).id;
+    const fresh = (await one<{ id: string }>(attempt('login', null, 'f4'))).id;
+    assert.equal(await code(`SELECT platform.retention_step('admin_session', 0)`), '22023');
+    assert.equal(await code(`SELECT platform.retention_step('admin_oidc_attempt', 5001)`), '22023');
+    await c.query(`SELECT platform.retention_step('admin_oidc_attempt', 100)`);
+    await c.query(`SELECT platform.retention_step('admin_session', 100)`);
+    const left = async (table: string, ids: string[]) =>
+      (await c.query<{ id: string }>(`SELECT id FROM identity.${table} WHERE id IN (${ids.map((i) => `'${i}'`).join(', ')})`)).rows.map((r) => r.id).sort();
+    assert.deepEqual(await left('admin_oidc_attempt', [oldAttempt, boundToOld, fresh, a1]), [fresh, a1].sort());
+    assert.deepEqual(await left('admin_session', [oldSession, s1, s2, s3]), [s1, s2, s3].sort());
+    assert.equal(typeof (await one<{ n: number }>(`SELECT platform.retention_step('otp_challenge', 10) AS n`)).n, 'number');
+    // Saatlik iş adımları yalnız listeden okur: iki admin adımı listede olmalı, yoksa iş onları hiç çalıştırmaz.
+    const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
+    assert.deepEqual(steps.slice(-2), ['admin_oidc_attempt', 'admin_session']);
+    assert.equal(new Set(steps).size, steps.length);
+
+    // 8. Genel bakış yalnız sayı döndürür.
+    const overview = await one<Record<string, unknown>>('SELECT * FROM platform.admin_overview()');
+    assert.deepEqual(Object.keys(overview).sort(), [
+      'ai_cost_today_micros', 'email_failed', 'freshness_overdue', 'licenses_expiring_30d', 'outbox_oldest_seconds', 'outbox_pending',
+      'reports_open', 'reports_sla_breached', 'reports_sla_due_24h', 'retention_errors_24h', 'retention_last_ok_at',
+    ]);
+  } finally {
+    await c.query('ROLLBACK').catch(() => undefined);
+    await c.end();
+  }
+
+  // 9. Yetkiler (40 §8.7, AZ-05): ilk kurulum hiçbir uygulama rolüne açık değil; app_admin rol yazamaz, oturum silemez,
+  //    oturumun bağını güncelleyemez; app_api admin tablolarını görmez; worker yalnız yeni saklama fonksiyonunu çağırır.
+  await assert.rejects(query(apiUrl, `SELECT identity.admin_bootstrap_grant(uuidv7())`), /permission denied/);
+  await assert.rejects(query(workerUrl, `SELECT identity.admin_bootstrap_grant(uuidv7())`), /permission denied/);
+  await assert.rejects(query(apiUrl, 'TRUNCATE identity.admin_role_assignment'), /permission denied/);
+  const [priv] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_function_privilege('app_admin', 'identity.admin_bootstrap_grant(uuid)', 'EXECUTE') AS admin_bootstrap,
+            has_table_privilege('app_admin', 'identity.admin_role_assignment', 'INSERT') AS admin_grant,
+            has_table_privilege('app_admin', 'identity.admin_role_assignment', 'UPDATE') AS admin_revoke,
+            has_table_privilege('app_admin', 'identity.admin_session', 'DELETE') AS admin_session_delete,
+            has_column_privilege('app_admin', 'identity.admin_session', 'amr', 'UPDATE') AS admin_amr,
+            has_column_privilege('app_admin', 'identity.admin_session', 'absolute_expires_at', 'UPDATE') AS admin_absolute,
+            has_column_privilege('app_admin', 'identity.admin_session', 'last_seen_at', 'UPDATE') AS admin_seen,
+            has_column_privilege('app_admin', 'identity.admin_oidc_attempt', 'state_hash', 'UPDATE') AS admin_state,
+            has_function_privilege('app_admin', 'platform.admin_overview()', 'EXECUTE') AS admin_overview,
+            has_table_privilege('app_admin', 'catalog.place', 'SELECT') AS admin_place,
+            has_table_privilege('app_api', 'identity.admin_session', 'SELECT') AS api_session,
+            has_function_privilege('app_api', 'platform.admin_overview()', 'EXECUTE') AS api_overview,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker_step,
+            has_function_privilege('app_worker', 'platform.retention_step_0059(text,integer)', 'EXECUTE') AS worker_old,
+            has_function_privilege('public', 'platform.retention_step_0059(text,integer)', 'EXECUTE') AS public_old`,
+  );
+  assert.deepEqual(priv, {
+    admin_bootstrap: false,
+    admin_grant: false,
+    admin_revoke: false,
+    admin_session_delete: false,
+    admin_amr: false,
+    admin_absolute: false,
+    admin_seen: true,
+    admin_state: false,
+    admin_overview: true,
+    admin_place: false,
+    api_session: false,
+    api_overview: false,
+    worker_step: true,
+    worker_old: false,
+    public_old: false,
+  });
+
+  // 10. Geri alma: admin tabloları gider, saklama 0059 fonksiyonuna döner ve worker onu çağırabilir; yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 60).length);
+  const [back] = await query<{ session: string | null; step0059: string | null; worker: boolean; admin_steps: boolean; n: number }>(
+    migratorUrl,
+    `SELECT to_regclass('identity.admin_session')::text AS session,
+            to_regprocedure('platform.retention_step_0059(text,integer)')::text AS step0059,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker,
+            platform.retention_steps() && ARRAY['admin_oidc_attempt', 'admin_session'] AS admin_steps,
+            array_length(platform.retention_steps(), 1) AS n`,
+  );
+  assert.deepEqual(back, { session: null, step0059: null, worker: true, admin_steps: false, n: 19 });
+  await migrator.up();
+  assert.equal((await query<{ n: number }>(workerUrl, "SELECT platform.retention_step('admin_session', 10) AS n")).length, 1);
 });

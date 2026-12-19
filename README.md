@@ -99,6 +99,23 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 - CAPTCHA (AUT-02, AUT-05; 17.12.2026): `CAPTCHA_PROVIDER` `turnstile` ya da `hcaptcha`, `CAPTCHA_SECRET` (sır yöneticisinden), hCaptcha'da ayrıca akış başına iki ayrı site anahtarı: `CAPTCHA_SITE_KEY_OTP_REQUEST` ve `CAPTCHA_SITE_KEY_TRIP_JOIN` (ikisi de zorunlu ve farklı; eski tek `CAPTCHA_SITE_KEY` verilirse süreç başlamaz; D2-05). Staging/prod sağlayıcısız, sağlayıcının herkese açık test sırrıyla ya da örnek sırla başlamaz. Local/ci'de varsayılan kapalıdır: giriş kodu ve plana katılma eşiği aşılınca istek pencere sonuna dek 429 `captcha-required` alır. ci'de CAPTCHA yalnız yerel taklitle (`CAPTCHA_STUB_BASE_URL`, loopback) açılır. Doğrulama adresleri kodda sabittir; sağlayıcıya istemci IP'si gönderilmez. Turnstile widget'ı `action` olarak `otp_request` ya da `trip_join` kullanır.
 - Mevcut bir yerel kurulumda yeni `app_worker` rolü için bir kez `pnpm db:roles` çalıştırılır.
 
+**Yönetim panelini yerelde denemek** (ADM-S, 19.12.2026; `http://127.0.0.1:3100`):
+
+- Panel ayrı bir süreçtir: `api-admin` yalnız `/admin/v1` uçlarını ve panelin statik dosyalarını sunar; kullanıcı API'si bu süreçte yoktur (docs/40 §8.7). Veritabanına ayrı `app_admin` rolüyle bağlanır.
+- Mevcut yerel kurulumda bir kez: `.env`'e `APP_ADMIN_PASSWORD` ekleyip `pnpm db:roles`, sonra `pnpm db:migrate` (0060). Parola verilmezse `app_admin` rolü giriş yapamaz.
+- Yeni ortam değişkenleri `.env.example`'da değil, burada; mevcut `.env`'e kendi değerlerinizle eklenir:
+  - `DATABASE_URL_ADMIN`: `app_admin` rolüyle bağlantı; `DATABASE_URL_API` ile aynı olamaz. Testler için `DATABASE_URL_ADMIN_TEST` (`travel_test`).
+  - `ADMIN_RATE_LIMIT_KEY`, `ADMIN_CSRF_KEY`, `ADMIN_PEPPER`: en az 32 karakter rastgele; birbirinden ve kullanıcı API'sinin anahtarlarından farklı (KEY-01). Aynıysa süreç başlamaz.
+  - `ADMIN_PUBLIC_ORIGIN`: panelin origin'i (yerelde `http://127.0.0.1:3100`); IdP dönüş adresi `<origin>/giris/donus`.
+  - `ADMIN_OIDC_ISSUER`, `ADMIN_OIDC_CLIENT_ID`, `ADMIN_OIDC_CLIENT_SECRET`, `ADMIN_OIDC_AUTHORIZATION_ENDPOINT`, `ADMIN_OIDC_TOKEN_ENDPOINT`, `ADMIN_OIDC_JWKS_URI`: kurumsal IdP. local ve ci'de yalnız döngü adresi, staging ve prod'da yalnız https ve döngü dışı adres kabul edilir.
+  - İsteğe bağlı: `ADMIN_OIDC_SCOPE` (varsayılan `openid email profile`; `openid` zorunlu), `ADMIN_OIDC_MFA_AMR` (MFA sayılan `amr` değerleri, virgülle; varsayılan `mfa`), `ADMIN_OIDC_MFA_ACR` (MFA sayılan `acr` değerleri; varsayılan boş), `ADMIN_HOST`/`ADMIN_PORT` (varsayılan `127.0.0.1:3100`), `ADMIN_HEALTH_HOST`/`ADMIN_HEALTH_PORT` (`:3101`), `ADMIN_STATIC_DIR` (panelin `next build` çıktısı, mutlak yol; `apps/admin/out`), `ADMIN_DEV_IDP_PORT` (yerel IdP, varsayılan `3190`).
+- Yerel IdP gerçek bir kimlik sağlayıcısı değildir; deneme kimlikleri (Deniz, Ada) ve "MFA ile" / "MFA olmadan" düğmeleri sunar. Yalnız `APP_PROFILE=local|ci` ve döngü adresinde başlar:
+  `pnpm --filter @travel/api build && pnpm --filter @travel/api admin-dev-idp`
+- Panel ve süreç: `pnpm --filter @travel/admin build && pnpm --filter @travel/api start:admin`. Statik dosyalar süreç başlarken okunur; `next build` sonrası süreç yeniden başlatılır.
+- İlk girişte hesap rolsüz açılır ("Rol bekleniyor"). İlk `admin` rolü, sistemde etkin admin yokken bir kez operatör komutuyla verilir; komut hedef veritabanını ekrana yazar:
+  `pnpm --filter @travel/api admin-grant -- --email deniz@example.com`
+  Sonraki roller ADM-07'de ikinci admin onayıyla verilir.
+
 **Katalog okuma uçlarını yerelde denemek** (`pnpm db:seed` sonrası):
 
 - Web'de: `http://127.0.0.1:3000/tesisler` (liste ve filtre) ve tesis ayrıntısı. `pnpm dev:api` ve `pnpm dev:web` birlikte çalışmalı.

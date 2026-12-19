@@ -110,7 +110,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 
 | No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
 |---|---|---|---|---|---|---|---|
-| G-30 | Panel kabuğu, OIDC ve MFA, yeniden doğrulama | ADM-S, P10 | 5 | L | 4 | Ö1 | ADM-S |
+| G-30 | Panel kabuğu, OIDC ve MFA, yeniden doğrulama — **bitti (19.12.2026, ADM-S)**; üretim IdP'si seçilmedi | ADM-S, P10 | 5 | L | 4 | Ö1 | ADM-S |
 | G-31 | Rol yönetimi, ikinci admin onayı, denetim kaydı | ADM-07 | 5 | L | 5 | Ö1 | ADM-07 |
 | G-32 | Sistem durumu, kuyruklar, gönderimler, raporlar (Ekran A-14, A-19, A-20) | G-07 | 5 | L | 4 | Ö1 | ADM-10 |
 | G-33 | Veri girişi (tesis, birim, aktivite, sezon, iletişim, fiyat) | ADM-01 | 5 | XL | 5 | Ö1 | ADM-01 |
@@ -224,9 +224,9 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
 | Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
-| Arka servis | 22 kuyruk | Panel görünürlüğü (G-07) | ADM-10 |
+| Arka servis | 23 kuyruk, 18 zamanlanmış iş (19.12.2026, kodda) | Panel görünürlüğü (G-07); A-01'de yalnız özet | ADM-10 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 0/92 işlem kodda | 14 (G-30…G-43) | ADM-S |
+| Yönetim | 7/93 işlem kodda ve panelde (ADM-S, 19.12.2026) | 13 (G-31…G-43) | ADM-07 |
 | Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 
@@ -278,6 +278,11 @@ Kesişen maddeler (P6 hava, P7 AI etiketi, P9 çevrimdışı) "genişletme" diye
 | 11 | Bekleme listesi pazarlama izni için adres doğrulama (Codex denetimi 4, D4-04; 18.12.2026) | **Karar verildi (18.12.2026): (a), uygulandı (migration 0056, `POST /v1/waitlist/marketing-confirmation`, web `/bekleme/onay`). Geri alma yolu da uygulandı (0058, `POST /v1/marketing-unsubscribe/{token}`, web `/eposta/cik`; ret adrese).** Açık soru: bağlantıyla reddetmiş adres bekleme listesine yeniden pazarlama isteğiyle gelirse yeniden onay bağlantısı gitsin mi (şimdilik gitmez)? (a) E-postada onay bağlantısı (çift onay): bağlantı tıklanınca rıza kaydı yazılır ve İYS'ye gider. (b) Rıza hesap açılırken yeniden sorulur; bekleme listesi isteği yalnız hatırlatma olur |
 | 12 | Paylaşım kartında dış önbellek gecikmesi (D4-06) | (a) Sıfır: `public, no-cache` ve ETag; önbellek her kullanımda origin'e sorar (uygulandı). (b) Kısa süre (ör. 60 sn) kabul edilir; origin yükü azalır |
 | 13 | Pazarlama çıkma bağlantısının tekrar kullanımı (Codex denetimi 5, açık soru; 18.12.2026) | (a) Bağlantı bir yıl boyunca adresin güncel iznini kapatır; sonradan verilen yeni izni de geri alır (bugünkü davranış). (b) Bağlantı yalnız yaratıldığı andaki izni kapatır; sonraki izin yeni iletinin bağlantısını bekler. Ek soru: ret kaydı kişisel veri içermeyen bir kaynak ya da ileti referansı taşısın mı? **Bekliyor** |
+| 14 | Admin tasarımı ve Ingot (19.12.2026) | **Karar verildi (19.12.2026):** vurgu rengi A. Orman yeşili; koyu kenar menü, açık içerik; web ana sayfa araması ikisi birlikte (hap + his çipleri + AI cümle kutusu). Ingot: sahip kullanım izni olduğunu bildirdi ("izin verdim, iznim var"); Loopo kabuğu `apps/admin/components/ingot/` altında. Uygulandı (ADM-S) |
+| 15 | Üretim IdP'si ve zero-trust ağ geçidi (ADM-S, docs/53 §3) | (a) Şirket e-postasının bulunduğu sağlayıcının IdP'si (ör. Google Workspace ya da Microsoft Entra); ayrı hesap gerekmez. (b) Ayrı bir IdP (ör. Okta). İkisinde de MFA zorunlu ve ID token'da `amr`/`acr` dönmeli. Yerelde ve CI'da yalnız döngü adresli yerel IdP çalışır; staging/prod bu karar olmadan başlamaz |
+| 16 | ADM-S varsayımları | (a) Olduğu gibi kalsın: MFA kanıtı `amr` içinde `mfa` (seçilen IdP'ye göre `ADMIN_OIDC_MFA_AMR` / `ADMIN_OIDC_MFA_ACR` ayarlanır); biten admin oturumu 90 gün, biten SSO girişimi 1 gün sonra silinir (0060). (b) Süreler değişsin |
+| 17 | Menü rolleri ile öneri matrisi farkı (A-06, A-13, A-17; [PLATFORM](PLATFORM_VE_SERVIS_ESLESMESI.md) rol matrisi altı) | (a) Sözleşme esas; matris sözleşmeye eşitlenir, A-17 için "kendi kaydım" ucu ADM-07'de eklenir. (b) Matris esas; sözleşmedeki `x-admin-roles` ADM-07'de değişir |
+| 18 | Yazı tipi | (a) Inter. (b) Geist. İkisi de kendi sunucumuzdan sunulur; W-1'den önce Türkçe örnek metinle denenip seçilir. Panel şimdilik sistem yazı tipiyle |
 
 Önceden açık olan PAZAR kararları (K2 KTB başvurusu, K5 gelir modeli, K6 harita karosu, K8 Open-Meteo ticari plan, K9 SMS, K10 yorumlar, K11 ertelenenler, K12 AB) geçerliliğini koruyor.
 

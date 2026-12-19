@@ -1,0 +1,63 @@
+# Yönetim paneli kapsam envanteri
+
+Amaç: backend'de, AI servisinde ve arka planda ne varsa panelde görünsün; panelin gerisinde kalan uç ya da iş kalmasın (`yonetim-paneli` kuralı).
+
+Son güncelleme: 19.12.2026, ADM-S dilimi.
+
+## Nasıl güncel kalır
+
+Üç test bu belgeyi kodla eşit tutar. Biri düşerse bu belge de güncellenir. Veritabanı kuralları ayrıca `packages/db/test/migrations.int.test.ts` içindeki 0060 testinde denetlenir.
+
+| Denetim | Dosya | Ne yakalar |
+| --- | --- | --- |
+| Rota ↔ admin sözleşmesi | `apps/api/test/contract/admin-routes.unit.test.ts` | api-admin'de sözleşmede olmayan rota; sözleşmede olup ne uygulanmış ne bekleyen listesinde olan işlem; panelde kullanılmayan uygulanmış uç |
+| Bekleyen işlemler | `apps/api/test/contract/pending-admin-operations.json` | Uygulanan işlem listeden çıkarılmazsa test düşer |
+| Menü ↔ sözleşme rolleri | `apps/admin/lib/nav.test.ts` | Menü öğesinin rolü, bağlı işlemin `x-admin-roles` değerinden farklıysa; menüdeki her bağlantının sayfası yoksa |
+
+## Sayılar (19.12.2026)
+
+| Ölçü | Değer |
+| --- | --- |
+| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 93 |
+| api-admin'de uygulanan | 7 |
+| Panelin kullandığı (uygulananlardan) | 7 / 7 |
+| Bekleyen (dilime bağlı) | 86 |
+| İstemci sözleşmesindeki işlem (`docs/43-openapi.yaml`) | 106; hepsi uygulandı. Bilerek panel dışı: müşteri uçlarıdır, panel bunları çağırmaz. Yönetimleri admin sözleşmesindeki karşılıklarıyla (katalog, bildirim, destek, beta) yapılır. |
+| Menü öğesi | 20; 2'si çalışan ekran (A-01, A-21), 18'i yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |
+| Kuyruk (`apps/api/src/platform/queues.ts`, `QUEUES`) | 23; panelde ayrı ekranı yok (ADM-10) |
+| Zamanlanmış iş (`SCHEDULES`) | 18; panelde ayrı ekranı yok (ADM-10) |
+
+A-01 Genel bakış, arka plan işlerinden şu özetleri gösterir: olay kutusunda bekleyen ve en eski bekleme süresi, başarısız e-posta, saklama işinin son 24 saatteki hatası ve son başarılı çalışması, bugünkü AI harcaması. İş başına liste, yeniden deneme ve duraklatma ADM-10'da gelir.
+
+## Özellik tablosu
+
+Durum: **Var** (çalışıyor ve testli), **Yarım** (bir parçası eksik; eksik yazılı), **Yok**.
+
+| Özellik | API uçları | Panel ekranı | Arka plan işi | Örnek veri | Test | Durum |
+| --- | --- | --- | --- | --- | --- | --- |
+| Oturum: SSO + MFA, yeniden doğrulama, çıkış, CSRF | 5 / 5 (`Oturum`) | `/giris`, `/giris/donus`, A-21 Hesabım | Saatlik saklama işi: biten girişim 1 gün, oturum 90 gün sonra silinir (`admin_oidc_attempt`, `admin_session` adımları); panelde ayrı ekranı ADM-10 | Yerel IdP (`admin-dev-idp`) + `admin-grant` CLI | admin.unit (9), admin.int (12), migrations.int (0060), tarayıcı turu | Var |
+| A-21 Hesabım | `GET /admin/v1/me` | A-21 | — | Oturum açan kişi | admin.int; tarayıcı turu | Var |
+| A-01 Genel bakış | `GET /admin/v1/overview` | A-01 | Olay kutusu, e-posta, saklama, AI harcaması özetleri | Gerçek sayılar (boş veritabanında sıfır) | admin.int; tarayıcı turu | Yarım: kartlar sayı gösterir, yönetim ekranlarına bağlantılar yer tutucu sayfaya gider |
+| Admin kullanıcıları, rol değişikliği, dört göz | 7 (`Admin kullanıcıları`) | A-18 yer tutucu | — | — | — | Yok (ADM-07) |
+| Denetim kaydı | 2 (`Denetim`) | A-17 yer tutucu | — | Kayıtlar ADM-S'te yazılıyor | — | Yok (ADM-07) |
+| Sistem durumu, kuyruklar, zamanlanmış işler, gönderimler, analitik raporu | Sözleşmede yok | A-14, A-19, A-20 yer tutucu | 23 kuyruk, 18 iş | — | — | Yok (ADM-10; önce sözleşme) |
+| Katalog veri girişi ve belge | 27 (`Katalog taslağı`) | A-02, A-03, A-05 yer tutucu | — | — | — | Yok (ADM-01, ADM-02) |
+| Dört göz revizyon | 6 (`Dört göz`) | A-04 yer tutucu | — | — | — | Yok (ADM-02) |
+| Kaldırma ve askıya alma | 3 (`Kaldırma`) | A-03 içinde (tesis ayrıntısı; menüde A-02 Tesisler) | — | — | — | Yok (ADM-06) |
+| Medya | 7 (`Medya`) | A-07 yer tutucu | Tarama ve yeniden kodlama işçisi | — | — | Yok (ADM-03) |
+| Bildirim kuyruğu | 4 (`Bildirim kuyruğu`) | A-06 yer tutucu | — | — | — | Yok (ADM-06) |
+| Tazelik | 1 (`Tazelik`) | A-09 yer tutucu | Tazelik zamanlanmış işi | — | — | Yok (ADM-04) |
+| Dış bağlantı ve affiliate | 7 (`Dış bağlantı`) | A-13 yer tutucu | — | — | — | Yok (ADM-05) |
+| Kapalı beta | 4 (`Kapalı beta`) | A-12 yer tutucu | — | — | — | Yok (ADM-09) |
+| Bayrak, ayar, sıralama sürümü, AI bütçesi | 12 (`Bayrak ve ayar`) | A-10, A-11, A-15 yer tutucu | — | — | — | Yok (ADM-09, ADM-11) |
+| Destek (maskeli) | 6 (`Destek`) | A-08 yer tutucu | — | — | — | Yok (ADM-08) |
+| AI yönetimi (istek kaydı, doğrulayıcı, eval) | Sözleşmede yalnız bütçe ve kullanım | A-15 yer tutucu | AI servisi | — | — | Yok (ADM-11; önce sözleşme) |
+| Entegrasyon durumu ve güvenlik olayları | Sözleşmede yok | A-16 yer tutucu | — | — | — | Yok (ADM-12; önce sözleşme) |
+
+Ekran kodları: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md). Dilim sırası: [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md).
+
+## Açık kalanlar
+
+- Bildirim zili veriye bağlı değil; her zaman "Yeni bildirim yok" der (denetim raporu §9, A-O1; ADM-10).
+- Panel için örnek veri betiği yok. A-01 gerçek sayıları gösterir; liste ekranları gelirken her dilim kendi seed'ini getirir (`yonetim-paneli` §5).
+- Üretim IdP'si ve zero-trust ağ geçidi seçilmedi (docs/53, Açık soru). Yerelde ve CI'da yalnız loopback IdP çalışır.

@@ -1,4 +1,4 @@
-// Apple ve Google OIDC taklidi (yalnız test; 127.0.0.1). Testler dışarıya istek atmaz: CI profili OIDC'yi yalnız
+// Apple, Google ve kurumsal admin IdP'si (ADM-S) OIDC taklidi (yalnız test; 127.0.0.1). Testler dışarıya istek atmaz: CI profili OIDC'yi yalnız
 // yerel taklit adresiyle açar (config.ts). Sağlayıcı başına `/{p}/jwks` ve `/{p}/token` sunar.
 //
 // Token ucu gerçek sağlayıcı gibi kontrol eder: kod tek kullanımlık; `redirect_uri` ve `client_id` kayıtla tam eşleşir;
@@ -8,11 +8,11 @@ import { createHash, createPublicKey, generateKeyPairSync, sign, verify, type Ke
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-export type StubProvider = 'google' | 'apple';
+export type StubProvider = 'google' | 'apple' | 'admin';
 
 export interface StubClient {
   clientId: string;
-  /** Google: istemci sırrı. */
+  /** Google ve admin IdP'si: istemci sırrı (client_secret_post). */
   secret?: string;
   /** Apple: istemci sırrı JWT'sini doğrulayan açık anahtar ve kimlikler. */
   apple?: { teamId: string; keyId: string; publicKey: KeyObject };
@@ -64,7 +64,7 @@ export class OidcStub {
   private seq = 0;
   base = '';
 
-  constructor(private readonly clients: Record<StubProvider, StubClient>) {}
+  constructor(private readonly clients: Record<'google' | 'apple', StubClient> & { admin?: StubClient }) {}
 
   async start(): Promise<string> {
     this.server = createServer((req, res) => {
@@ -98,7 +98,7 @@ export class OidcStub {
 
   baseClaims(provider: StubProvider, over: Record<string, unknown>): Record<string, unknown> {
     const now = Math.floor(Date.now() / 1000);
-    return { iss: this.issuer(provider), aud: this.clients[provider].clientId, iat: now, exp: now + 600, ...over };
+    return { iss: this.issuer(provider), aud: this.client(provider).clientId, iat: now, exp: now + 600, ...over };
   }
 
   /** Kullanıcının sağlayıcıda onay verdiğini taklit eder: yetkilendirme adresine bağlı tek kullanımlık kod döner. */
@@ -122,7 +122,9 @@ export class OidcStub {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', this.base);
     const [, provider, op] = url.pathname.split('/') as [string, StubProvider, string];
-    if (provider !== 'google' && provider !== 'apple') return this.json(res, 404, { error: 'not_found' });
+    if (provider !== 'google' && provider !== 'apple' && !(provider === 'admin' && this.clients.admin)) {
+      return this.json(res, 404, { error: 'not_found' });
+    }
     if (op === 'jwks' && req.method === 'GET') {
       this.jwksRequests += 1;
       if (this.mode === 'jwks_down') return this.json(res, 503, { error: 'unavailable' });
@@ -141,7 +143,7 @@ export class OidcStub {
     if (this.mode === 'token_500') return deny('mode', 500);
     if (!(req.headers['content-type'] ?? '').startsWith('application/x-www-form-urlencoded')) return deny('content_type');
     const form = new URLSearchParams(await readBody(req));
-    const client = this.clients[provider];
+    const client = this.client(provider);
     if (form.get('grant_type') !== 'authorization_code') return deny('grant_type');
     if (form.get('client_id') !== client.clientId) return deny('client_id');
     if (!this.clientAuthOk(provider, form.get('client_secret') ?? '')) return deny('client_secret', 401);
@@ -164,9 +166,15 @@ export class OidcStub {
     this.json(res, 200, { access_token: 'stub-access', token_type: 'Bearer', expires_in: 3600, id_token: entry.idToken });
   }
 
+  private client(provider: StubProvider): StubClient {
+    const c = provider === 'admin' ? this.clients.admin : this.clients[provider];
+    if (!c) throw new Error(`taklitte ${provider} istemcisi yok`);
+    return c;
+  }
+
   private clientAuthOk(provider: StubProvider, secret: string): boolean {
-    const client = this.clients[provider];
-    if (provider === 'google') return secret === client.secret;
+    const client = this.client(provider);
+    if (provider === 'google' || provider === 'admin') return client.secret !== undefined && secret === client.secret;
     const apple = client.apple;
     if (!apple) return false;
     const parts = secret.split('.');

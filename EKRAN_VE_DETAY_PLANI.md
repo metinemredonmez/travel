@@ -12,7 +12,7 @@
 
 **Kaynaklar:**
 - Ekranların bugünkü durumu: [UYGULAMA_DENETIM_RAPORU.md](UYGULAMA_DENETIM_RAPORU.md). Ek A orada yazılmamış 27 ekranı listeliyor; bu belge o listeyi ayrıntılandırıyor.
-- Uçlar: `docs/43-openapi.yaml` (kullanıcı, 104 işlem) ve `docs/43-openapi-admin.yaml` (yönetim, 92 işlem).
+- Uçlar: `docs/43-openapi.yaml` (kullanıcı, 106 işlem) ve `docs/43-openapi-admin.yaml` (yönetim, 93 işlem; 19.12.2026).
 - Dilimler: [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md) (W-1…W-9, MOB-1…7, ADM-S…ADM-09).
 - Dünya örnekleri: [DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md](DUNYA_ORNEKLERI_VE_RAKIP_ANALIZI.md).
 - Görünüş (renk, yazı, düzen; sahip kararı: minimalist, 18.12.2026): [TASARIM_ARASTIRMASI.md](TASARIM_ARASTIRMASI.md).
@@ -193,7 +193,7 @@ Menü, `yonetim-paneli` kuralına göre sabit ve her sayfada aynı. Hiçbir sayf
 
 | Kod | Menü grubu | Ekran | Bileşenler ve işlemler | Uçlar (sözleşmede) | Rol | Dilim |
 |---|---|---|---|---|---|---|
-| A-01 | Genel | Genel bakış | Bekleyen dört göz, açık bildirim (SLA), tazelik gecikmesi, süresi yaklaşan belgeler, iş hataları, AI bütçesi, günlük sayaçlar | Birden çok liste ucu + **yeni** özet ucu | Hepsi (role göre kart) | ADM-S |
+| A-01 | Genel | Genel bakış | Bekleyen dört göz, açık bildirim (SLA), tazelik gecikmesi, süresi yaklaşan belgeler, iş hataları, AI bütçesi, günlük sayaçlar | `GET /admin/v1/overview` (yalnız sayı; 19.12.2026'da sözleşmeye eklendi) | Hepsi (role göre kart) | ADM-S: **yapıldı (19.12.2026)**; kartların bağlantıları ilgili dilime kadar yer tutucu sayfaya gider |
 | A-02 | Katalog | Tesis listesi | Arama, süzgeç (bölge, durum, belge durumu, tazelik), sıralama, sayfalama, dışa aktarma | `GET /admin/v1/places` | ops_editor, ops_verifier | ADM-01 |
 | A-03 | Katalog | Tesis ayrıntısı | Üstte ad, durum, engel, sıradaki adım. Sekmeler: Genel, Birimler, Aktiviteler, Sezonlar, İletişim, Fiyat gözlemleri, Belge, Medya, Dış bağlantılar, Bildirimler, Revizyonlar, Denetim kaydı. Sağ üstte: Askıya al, Arşivle, Revizyon gönder | `GET/POST/PATCH /admin/v1/places…`, `…/units`, `…/experiences`, `…/seasons`, `…/contact-channels`, `…/price-observations`, `…/license`, `…/media`, `POST …/revisions`, `POST …/suspend`, `POST …/archive` | ops_editor yazar; ops_verifier onaylar | ADM-01, ADM-02 |
 | A-04 | Doğrulama | Dört göz kuyruğu | Revizyon listesi, fark görünümü (önce ve sonra), onay ve red gerekçesi; kendi revizyonunu onaylama engeli | `GET /admin/v1/revisions`, `GET …/{revisionId}`, `POST …/approve`, `…/reject`, `…/withdraw` | ops_verifier | ADM-02 |
@@ -213,7 +213,9 @@ Menü, `yonetim-paneli` kuralına göre sabit ve her sayfada aynı. Hiçbir sayf
 | A-18 | Yöneticiler | Yöneticiler ve rol değişikliği | Liste, rol isteği, ikinci admin onayı, devre dışı bırakma | `GET /admin/v1/admin-users…`, `POST/GET /admin/v1/role-change-requests…`, `…/approve`, `…/reject`, `POST …/deactivate` | admin | ADM-07 |
 | A-19 | Sistem | Bildirim ve e-posta gönderimleri | E-posta kutusu (outbox), push gönderimi, günlük özet, İYS aktarımı; durum, deneme, hata (alıcı maskeli); pazarlama iletisinde çıkma bağlantısı var mı, bastırılan ileti ve nedeni (`unsubscribe_missing`, izin yok); adrese göre son pazarlama kararı ve kaynağı (hesap, bekleme listesi, bağlantıyla ret; token gösterilmez, 0058) | **Yeni** uçlar | admin | ADM-10 |
 | A-20 | Raporlar | Analitik ve talep haritası | PLT-01 sayaçları (bugün CLI), boş sonuç veren aramalar (A-20) | **Yeni** uçlar | admin | ADM-10 |
-| A-21 | Hesap | Hesabım | Oturum, MFA, yeniden doğrulama, çıkış | `GET /admin/v1/me`, `POST /admin/v1/auth/…` | Hepsi | ADM-S |
+| A-21 | Hesap | Hesabım | Oturum, MFA, yeniden doğrulama, çıkış | `GET /admin/v1/me`, `POST /admin/v1/auth/…` | Hepsi | ADM-S: **yapıldı (19.12.2026)** |
+
+**Panel kabuğu (ADM-S, 19.12.2026):** menüde 20 öğenin hepsi var ve her biri gerçek bir sayfa açar. A-01 ve A-21 çalışır; diğer 18 sayfa ekran kodunu, dilimini ve sözleşmedeki gereken rolleri gösterir. Menü rolleri sözleşmenin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.test.ts`). Giriş ekranları: `/giris` ve `/giris/donus` (yeniden doğrulama hatası ayrı ekran). Uç ↔ ekran sayıları: [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md).
 
 **Dışarıda kalan alanlar (bilinçli karar gerekir):**
 - Kullanıcı tarafı veri dışa aktarma talepleri ve hesap silme kuyruğu: A-08'e eklenebilir.

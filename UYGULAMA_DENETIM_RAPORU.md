@@ -4,6 +4,7 @@
 **Kod sürümü:** `ac9942b`
 **Kurallar:** ürün geliştirme kurallarının 30–47. maddeleri (gerçek uygulama denetimi)
 **Bu denetimde kod değiştirilmedi.**
+**Ek tur (19.12.2026):** admin paneli, `adm-s` dalı (ADM-S dilimi); sonuçlar [9. bölüm](#9-admin-paneli-denetimi-19122026-adm-s).
 
 Bu rapor uygulamayı gerçekten çalıştırıp ekranları tek tek gezerek hazırlandı. Kanıt ekran görüntüleri `docs/denetim/2026-12-18/` klasöründe. Raporda token, giriş kodu, imza ve oturum değeri yok; gerekli yerlerde `***` ile maskelendi.
 
@@ -32,12 +33,12 @@ Yeni bir oturum buradan devam eder.
 | Yerel API belgesi (iç araç) | Sorun bulundu |
 | Backend'in verdiği ama web'de olmayan adresler | Doğrulandı (404) |
 | Mobil (375 px), tablet (768 px), koyu tema, klavye | Doğrulandı |
-| Admin paneli | Erişilemedi / henüz yok |
+| Admin paneli | Doğrulandı (19.12.2026, 9. bölüm) |
 | Mobil uygulama | Erişilemedi / henüz yok |
 | Dünya kıyası | Doğrulandı (3 araştırma, erişim 18.12.2026) |
 | Rapor | Tamamlandı |
 
-**Yarım kalan iş yok.** Admin ya da mobil yazıldığında 7. bölümdeki kontrol listesiyle aynı denetim tekrarlanır.
+**Yarım kalan iş yok.** Mobil yazıldığında 7. bölümdeki kontrol listesiyle aynı denetim tekrarlanır; admin paneli her dilimde yeniden gezilir (9. bölüm).
 
 ---
 
@@ -657,19 +658,8 @@ Kaynak: `docs/43-openapi.yaml` (101 işlem; 3'ü yalnız spec'te: `DELETE /v1/tr
 ## 7. Erişilemeyen platformlar (Erişilemedi / henüz yok)
 
 ### Admin paneli
-- **Durum:** `docs/43-openapi-admin.yaml` dosyasında 92 işlem tanımlı. `api-admin` ve `admin-web` yazılmadı. Plan dilimleri: ADM-S, ADM-07, ADM-01…06, ADM-09, ADM-08.
-- **Yazıldığında bu turda olduğu gibi kontrol edilecekler:**
-  - giriş ve MFA;
-  - menünün her sayfada aynı kalması;
-  - her listede arama, süzgeç, sıralama, sayfalama ve dışa aktarma;
-  - kalıcı adresli detay sayfası;
-  - dört göz onayı;
-  - kaldırma ve 24 saat kuyruğu;
-  - tazelik panosu;
-  - fotoğraf karantinası;
-  - 20 arka plan işinin durum, yeniden deneme ve son hata ekranları;
-  - denetim kaydı.
-- **Bu turda gezilemedi; puan yok.**
+- **Durum (19.12.2026):** ADM-S dilimiyle `api-admin` ve `admin-web` çalışıyor; gezinti ve puanlar [9. bölüm](#9-admin-paneli-denetimi-19122026-adm-s)'de.
+- 18.12.2026'daki kontrol listesinden bu dilimde gezilenler: giriş ve MFA, menünün her sayfada aynı kalması, kalıcı adresli sayfalar. Liste, dört göz, kaldırma, tazelik, karantina, arka plan işleri ve denetim kaydı ekranları kendi dilimleriyle gelir (ADM-01…ADM-12); her biri geldiğinde aynı liste uygulanır.
 
 ### Mobil uygulama
 - **Durum:** Expo uygulaması yok (MOB-1…7). Web sayfalarının 375 px görünümü denendi (P1–P5); bu, mobil uygulama denetimi yerine geçmez.
@@ -694,6 +684,90 @@ Kaynak: `docs/43-openapi.yaml` (101 işlem; 3'ü yalnız spec'te: `DELETE /v1/tr
 | Hangi işlemler doğrulanamadı? | Admin paneli; mobil uygulama; misafir üye rolü; e-posta giriş bağlantısına tıklama (sayfa yok); Apple ve Google girişi; üretim derlemesinde hız ve önbellek; gerçek e-posta teslimi (yalnız yerel dosya); push; AI anlatımı (ekran ve LLM yok); ekran okuyucuyla gerçek test (yalnız DOM denetimi); tarihli ve bölgeli paylaşım kartı; yanlış imzalı kart adresi; hata sayfası ve API belgesinin mobil görünümü |
 | Hangi sayfalar kullanıma hazır? | Kullanıcıya açık sayfalardan hiçbiri. `/r` yönlendirmesi teknik olarak hazır, ama ekranda bağlantısı yok. |
 | Öncelikle hangi sorunlar düzeltilmeli? | 1. K-02; 2. K-03 + Y-07 + O-01; 3. Y-01; 4. Y-02 + Y-03 (W-1); 5. Y-04 + Y-05 + Y-06; 6. O-07. Çekirdek ekranlar (K-01) plan sırasıyla: W-2…W-6. |
+
+---
+
+## 9. Admin paneli denetimi (19.12.2026, ADM-S)
+
+**Kod sürümü:** `adm-s` dalı (ADM-S 1/3 `3063655`, 2/3 `314905e` ve 3/3'ün test değişiklikleri). **Ortam:** yerel, ayrı veritabanı ve Valkey birimi, `api-admin` 127.0.0.1:3100, yerel deneme kimlik sağlayıcısı 127.0.0.1:3190. Kimlikler test adlarıdır (Deniz, Ada, Kerem; `@example.com`). Ekran görüntüleri: `docs/denetim/2026-12-19/adm-s-01` … `adm-s-20`.
+
+### Doğrulanmış
+
+**Ekran envanteri.** Menüde 20 öğe var. Hepsi tarayıcıda açıldı:
+- 2 çalışan ekran: A-01 Genel bakış ve A-21 Hesabım;
+- 18 planlı ekran: başlık, amaç, ekran kodu, dilim ve gereken rol yazılı; etkin menü öğesi doğru.
+
+Ayrıca 4 akış ekranı gezildi: giriş, giriş hatası, rol bekleniyor, 404.
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| Y1 | Giriş | `/giris` | Kurumsal hesapla giriş düğmesi; dil düğmesi; yerel IdP'de MFA'lı giriş ve MFA'sız giriş denemesi | 01, 02 |
+| Y2 | Rol bekleniyor | `/` (rolsüz admin) | Rolsüz girişte yalnız açıklama; menü görünür ama içerik yok (genel bakış ucu rolsüz admine 403 verir: `admin.int`) | 03 |
+| Y3 | Genel bakış (A-01) | `/` | 6 kart (şikâyet, belge, tazelik, olay kutusu, e-posta, saklama işi); "Yenile" yeni `GET /admin/v1/overview` 200 attı; koyu ve açık tema; TR ve EN | 04, 11, 15 |
+| Y4 | Hesabım (A-21) | `/hesabim` | Kimlik, rol, son MFA, yöntemler, boşta ve mutlak bitiş (30 dk / 8 sa); başka hesapla yeniden doğrulama reddi; aynı hesapla geçerli 5 dakikalık pencere; çıkış (bu turda) | 05, 06, 07, 10, 18 |
+| Y5 | Planlı ekranlar (18) | `/tesisler` … `/yoneticiler` | Her biri açıldı; başlık, açıklama, "bu ekran ADM-xx diliminde gelir", rol çipleri | 08 |
+| Y6 | 404 | olmayan adres | "Sayfa bulunamadı" ve genel bakışa dönüş düğmesi | 09 |
+| Y7 | Kabuk | her sayfa | Konum yolu; ⌘K açılır, bütün sayfaları listeler, klavyeyle arama + Enter sayfaya gider; bildirim menüsü; hesap menüsü (Hesabım, dil, tema, çıkış); menü daraltma; tema yenilemede kalır | 13, 14, 16, 17 |
+| Y8 | Mobil (375 px) | `/`, `/hesabim`, `/tesisler` | Yatay taşma yok (`scrollWidth` 375); menü kaydırılabilir şeride dönüşür | 12, 19, 20 |
+
+**Backend bağlantıları.** Panel 7 admin ucunun 7'sini kullanıyor. Ağ sekmesinde görülenler:
+- `GET /admin/v1/me` oturumsuzken 401, girişten sonra 200;
+- `POST /admin/v1/auth/oidc/start` 201;
+- `POST /admin/v1/auth/oidc/callback` 200;
+- `GET /admin/v1/overview` 200.
+
+Çıkış bu turda tıklandı: `GET /admin/v1/auth/csrf` 200, `POST /admin/v1/auth/logout` 204, ardından `GET /admin/v1/me` 401 ve giriş sayfası. Yeniden doğrulama (`POST /admin/v1/auth/reauth`) aynı gün önceki turda denendi (görüntü 06, 07). Sözleşmedeki 93 işlemin 86'sı kendi dilimini bekliyor ve `pending-admin-operations.json`'da listeli (kapı testi `admin-routes.unit`).
+
+**Güvenlik davranışı (tarayıcıda görülen).**
+- MFA'sız giriş "Giriş tamamlanamadı" ekranında kalıyor; oturum açılmıyor.
+- Başka hesapla yeniden doğrulama reddediliyor ve oturum açık kalıyor.
+- Rolsüz admin yalnız kendi oturumunu görüyor.
+
+Kodda karşılıkları `admin.int` testlerinde var: 12 test; 4 API mutasyonu yakalandı.
+
+### Puanlar (madde 44)
+
+"—": sayfada o öğe yok. Planlı ekranlar tek satırda puanlandı (18'i aynı bileşen).
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Y1 Giriş | 8 | 9 | 8 | 9 | — | — | 9 | 8 | denenmedi | 8 |
+| Y2 Rol bekleniyor | 7 | 7 | 8 | 8 | — | — | 9 | 6 | denenmedi | 7 |
+| Y3 Genel bakış | 8 | 7 | 7 | 6 | — | — | 8 | 6 | 8 | 7 |
+| Y4 Hesabım | 8 | 8 | 9 | 9 | — | — | 9 | 8 | 8 | 8 |
+| Y5 Planlı ekranlar | 7 | 6 | 8 | 3 | — | — | — | 5 | 8 | 5 |
+| Y6 404 | 7 | 8 | 7 | 8 | — | — | — | 7 | denenmedi | 7 |
+| Y7 Kabuk | 8 | 8 | 7 | 7 | — | — | 5 | 8 | 7 | 7 |
+
+Gerekçeler:
+- **Y3:** Sayılar gerçek ama boş veritabanında hepsi 0 ve "Sorun yok"; kartların "Ekranı aç" bağlantıları planlı ekrana gidiyor.
+- **Y5:** Bilerek yer tutucu: yetki ve yer belli, iş yapılamıyor.
+- **Y7:** Bildirim zili veriye bağlı değil (A-O1).
+
+### Bulgular
+
+| Kimlik | Önem | Bulgu | Öneri | Dilim |
+|---|---|---|---|---|
+| A-O1 | Orta | Bildirim zili hiçbir kaynağa bağlı değil: `admin-shell.tsx` kabuğa bildirim listesi vermiyor, menü her zaman "Yeni bildirim yok" diyor; boş listede de "Tümünü okundu say" görünüyor. | Kısa vadede A-01 sayılarından türet (SLA'sı geçen şikâyet, başarısız e-posta, saklama hatası); kalıcı çözüm sözleşmeye admin bildirim ucu. | ADM-10 |
+| A-O2 | Orta | Genel bakış kartlarındaki "Ekranı aç" bağlantıları planlı ekranlara gidiyor; sayı görülüyor ama işlem yapılamıyor. | Dilim sırasıyla kapanır: ADM-01 → ADM-06; kart, ekranı gelene kadar "ADM-xx ile gelir" diyebilir. | ADM-01…06 |
+| A-O3 | Orta | Panel için örnek veri yok; boş veritabanında bütün kartlar 0 ("yönetim sayfası boş açılmaz" kuralı, `yonetim-paneli` §5). | Her liste dilimi kendi seed'ini getirir; A-01 için her durumu temsil eden geliştirme seed'i. | ADM-01 ile |
+| A-D1 | Düşük | Sekme başlığı her sayfada "travel yönetim"; sayfa adını ve seçili dili izlemiyor. | `<title>` sayfa adı + panel adı, iki dilde. | ADM-01 ile |
+| A-D2 | Düşük | ⌘K araması yalnız arayüz dilinde eşleşiyor: EN'de "deneti" sonuç vermedi, "audit" verdi. | İki dildeki adla ve ekran koduyla (A-17) de eşleştir. | ADM-01 ile |
+| A-D3 | Düşük | Mobil şeritte menü öğeleri 28 px yüksekliğinde (WCAG 2.5.8'in 24 px alt sınırının üstünde, platformların önerdiği 44 px'in altında). Etkin öğe `aria-current` taşımıyor; masaüstü menü taşıyor. | Şerit öğesine `aria-current="page"` ve 40–44 px dokunma alanı. | ADM-01 ile |
+
+### Varsayım
+
+- Kurumsal kimlik sağlayıcısı yerine yerel deneme sağlayıcısı kullanıldı (`admin-dev-idp`, staging ve prod'da başlamaz). Gerçek IdP'de MFA bilgisinin (`amr`) aynı biçimde geldiği varsayıldı (EKSIKLER karar 16).
+
+### Açık soru
+
+- Üretim kimlik sağlayıcısı ve ağ erişimi (ZTNA) seçilmedi: EKSIKLER karar 15.
+- Rol matrisi ile sözleşme arasındaki 3 fark: EKSIKLER karar 17.
+
+### Öneri
+
+- Sıradaki dilim (ADM-07 ya da ADM-01) gelince bu tablo yeniden doldurulur. Liste ekranlarında madde 36 uygulanır: arama, süzgeç, sıralama, sayfalama, dışa aktarma ve kalıcı adresli ayrıntı.
+- A-O1 ve A-D1…A-D3 küçük; ADM-01 ile birlikte kapatılabilir.
 
 ---
 

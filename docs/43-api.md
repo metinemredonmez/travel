@@ -72,7 +72,7 @@ PRD, tarayıcıdan kullanılan bir API'nin ağ düzeyinde tamamen gizlenemeyece�
   - PRD Ek A.8 kaynak listesindeki bütün uçlar spec'te var. Liste canlı olarak PRD'den ayrıştırıldı.
   - `DELETE /v1/devices` ve `DELETE /v1/me/saved-origins` kimlik parametresiyle yorumlandı.
   - Spec'te olup listede olmayan 4 uç §9'da gerekçeleriyle listeleniyor.
-- **Admin API'si: 68 yol, 92 operasyon**, hepsi `/admin/v1` altında.
+- **Admin API'si: 69 yol, 93 operasyon**, hepsi `/admin/v1` altında (19.12.2026: ADM-S'te `GET /admin/v1/overview` eklendi).
 
 **OpenAPI sürümü:** 3.1.0 yayımlanmış bir sürümdür (15.02.2021). Şartname listesinde 3.2 sürümleri de var ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), [spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026).
 
@@ -2754,6 +2754,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 4 | POST | `/admin/v1/auth/reauth` | Yeniden kimlik doğrulama başlat | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` | — | — | AUT-01, SES-03 (P1), TOK-03 |
 | 5 | POST | `/admin/v1/auth/logout` | Çıkış | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-write` | — | — | SES-04 |
 | 6 | GET | `/admin/v1/me` | Admin oturumum | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-05 |
+| 6a | GET | `/admin/v1/overview` | Genel bakış sayıları (A-01; yalnız sayı, kişisel veri yok; 19.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-01, AZ-05 |
 | 7 | GET | `/admin/v1/places` | Tesisleri listele | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01, API-05 (P1) |
 | 8 | POST | `/admin/v1/places` | Tesis taslağı oluştur | admin oturumu (SSO + MFA) | `ops_editor` | isteğe bağlı | `admin-write` | — | ADM-01 | INP-01, API-02, BUS-01, LOG-01 |
 | 9 | GET | `/admin/v1/places/{placeId}` | Tesis ayrıntısı (taslak + yayın durumu) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
@@ -2869,6 +2870,14 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 - Çerezler:
   - `__Host-asid`: HttpOnly, Secure, SameSite=Strict.
   - OIDC dönüşü için 10 dakikalık `__Host-aoidc` (SameSite=Lax).
+
+**ADM-S'te uygulanan (19.12.2026):**
+
+- `api-admin` ayrı giriş noktası (`dist/src/admin-main.js`) ve ayrı veritabanı rolü (`app_admin`; yalnız admin kimliği, oturumu, SSO girişimi tabloları ile denetim ve güvenlik olayı yazma; katalog ve kullanıcı tablolarına erişemez).
+- Rolsüz admin (ilk SSO girişinde JIT kaydı): yalnız `x-admin-allow-roleless` işaretli üç işlem (CSRF token'ı, oturumum, çıkış). Genel bakış dahil diğer uçlarda 403 `forbidden`. İlk `admin` rolü operatör komutuyla (`admin-grant`) bir kez verilir.
+- MFA kanıtı ID token'daki `amr` (varsayılan `mfa`) ya da yapılandırılmış `acr` değeridir; yoksa giriş 401 `mfa-required`, kayıt açılmaz.
+- Yeniden doğrulama: `prompt=login` ve `max_age=0`; dönüşte aynı IdP hesabı ve girişimden sonraki `auth_time` gerekir. Başka hesap ya da eski `auth_time` reddedilir, oturum açık kalır. 5 dakika geçerlidir.
+- Sorgu parametreleri kapalı listedir: tanımsız parametre 422 (oturum uçlarına da `422` yanıtı eklendi).
 
 **Koordinatör kararları (11.12.2026):**
 

@@ -163,7 +163,17 @@ test('ID token: imza, alg, kid, iss, aud, exp, iat, nonce ve sub sunucuda doğru
     subject: 'u-1',
     email: 'Ali@Example.com',
     emailVerified: true,
+    amr: [],
+    acr: null,
+    authTime: null,
+    name: null,
   });
+  // Admin SSO alanları (ADM-S, AUT-01): biçim dışı amr/acr/auth_time MFA kanıtı sayılmaz.
+  const rich = await check({ amr: ['pwd', 'mfa'], acr: 'urn:example:mfa', auth_time: now - 5, name: 'Ada' });
+  assert.deepEqual([rich.amr, rich.acr, rich.authTime, rich.name], [['pwd', 'mfa'], 'urn:example:mfa', now - 5, 'Ada']);
+  const bad = await check({ amr: 'mfa', acr: '', auth_time: '1700000000' });
+  assert.deepEqual([bad.amr, bad.acr, bad.authTime], [[], null, null]);
+  assert.deepEqual((await check({ amr: ['mfa', 7, 'x'.repeat(65)] })).amr, []);
   // Google örneğinde değer metin olabilir; "false" ve yokluk doğrulanmamış sayılır.
   assert.equal((await check({ email: 'a@b.co', email_verified: 'true' })).emailVerified, true);
   assert.equal((await check({ email: 'a@b.co', email_verified: 'false' })).emailVerified, false);
