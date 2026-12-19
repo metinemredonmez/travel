@@ -52,10 +52,13 @@ export interface RatePolicy {
 }
 
 /** Aşımdan sonra CAPTCHA kararı bekleyen sayım (kapıda ertelenir, gövde doğrulandıktan sonra `CaptchaGuard` çözer). */
+/** Sayaç olayındaki aktör: istemci kimliği ya da (yalnız api-admin) admin. */
+export type RateActor = ActorRef | { kind: 'admin'; id: string };
+
 export interface CaptchaPending {
   limitClass: string;
   subject: string;
-  actor: ActorRef;
+  actor: RateActor;
   headers: Record<string, string>;
 }
 
@@ -151,6 +154,16 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // Pazarlama e-postasından çıkma (0058): posta sağlayıcısının tek tıkla ret istekleri az sayıda IP'den gelir; IP başına
   // 10 dakikada 600 (Varsayım). Token 256 bit; ret hakkı sayaç deposuna bağlı kalmaz (depo yoksa geçer).
   'marketing-unsubscribe': { windows: [{ limit: 600, windowSeconds: 600 }], onStoreError: 'allow', keyBy: 'ip' },
+  // Admin sınıfları (43-api §10; ADM-S). Yalnız api-admin sürecinde kullanılır; hepsi depo yoksa ret (fail-closed).
+  // SSO başlatma/dönüş ve yeniden doğrulama: IP başına 10 dakikada 20 (kullanıcı OIDC sınıfıyla aynı; Varsayım).
+  'admin-auth': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny', keyBy: 'ip' },
+  // Okuma ve yazma: admin başına dakikada 300 ve 60 (istemci sınıflarıyla aynı; Varsayım).
+  'admin-read': { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'deny' },
+  'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
+  // Yeniden doğrulama isteyen işlemler: dakikada 10 (43-api §10, Varsayım).
+  'admin-sensitive': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
+  // Medya yükleme (ADM-03): saatte 60 (Varsayım).
+  'admin-upload': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
 };
 
 export interface RateDecision {
@@ -182,7 +195,8 @@ export class RateLimiter {
 
   constructor(
     @Inject(VALKEY) redis: Redis,
-    @Inject(API_CONFIG) private readonly config: ApiConfig,
+    // api-admin kendi yapılandırmasıyla elle kurar (admin-platform.module); yalnız bu iki alan okunur.
+    @Inject(API_CONFIG) private readonly config: Pick<ApiConfig, 'rateLimitKey' | 'rateLimitOverrides'>,
     private readonly security: SecurityEvents,
   ) {
     redis.defineCommand('rlConsume', { lua: LUA });
@@ -209,7 +223,7 @@ export class RateLimiter {
   async enforce(
     limitClass: string,
     subject: string,
-    actor: ActorRef,
+    actor: RateActor,
     res?: Response,
     captcha?: CaptchaStep,
   ): Promise<void> {

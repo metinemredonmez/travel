@@ -78,6 +78,59 @@ export interface Database {
     updated_at: Generated<Date>;
     version: Generated<number>;
   };
+  /** Admin kimliği (0006). Satır silinmez; durum `disabled` olur. api-admin yalnız ad, e-posta ve son girişi günceller. */
+  'identity.admin_user': {
+    id: Generated<string>;
+    idp_issuer: ColumnType<string, string, never>;
+    idp_subject: ColumnType<string, string, never>;
+    email: string;
+    display_name: string;
+    status: ColumnType<string, never, never>;
+    disabled_at: ColumnType<Date | null, never, never>;
+    disabled_reason: ColumnType<string | null, never, never>;
+    last_login_at: ColumnType<Date | null, never, Date | RawBuilder<Date>>;
+    created_at: ColumnType<Date, never, never>;
+  };
+  /** Admin rol ataması (0060). api-admin yalnız okur; ilk atama migrator sahipli fonksiyonla (ADM-07'de talep akışı). */
+  'identity.admin_role_assignment': {
+    id: ColumnType<string, never, never>;
+    admin_user_id: ColumnType<string, never, never>;
+    role: ColumnType<string, never, never>;
+    granted_via: ColumnType<string, never, never>;
+    granted_via_request_id: ColumnType<string | null, never, never>;
+    granted_at: ColumnType<Date, never, never>;
+    revoked_at: ColumnType<Date | null, never, never>;
+    revoked_via_request_id: ColumnType<string | null, never, never>;
+  };
+  /** Admin oturumu (0060): kimlik ve MFA kanıtı değişmez (tetikleyici); iptal kesin. */
+  'identity.admin_session': {
+    id: ColumnType<string, never, never>;
+    token_hash: ColumnType<Buffer, Buffer, never>;
+    admin_user_id: ColumnType<string, string, never>;
+    amr: ColumnType<string[], string[], never>;
+    acr: ColumnType<string | null, string | null, never>;
+    authenticated_at: ColumnType<Date, Date, never>;
+    created_at: ColumnType<Date, never, never>;
+    last_seen_at: ColumnType<Date, never, RawBuilder<Date>>;
+    idle_expires_at: ColumnType<Date, RawBuilder<Date>, RawBuilder<Date>>;
+    absolute_expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    last_reauth_at: ColumnType<Date | null, never, Date | RawBuilder<Date>>;
+    revoked_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    revoke_reason: ColumnType<string | null, never, string>;
+  };
+  /** Admin SSO girişimi (0060): bağlama özetleri değişmez; durum tek yönlü (tetikleyici). */
+  'identity.admin_oidc_attempt': {
+    id: ColumnType<string, string, never>;
+    purpose: ColumnType<string, string, never>;
+    session_id: ColumnType<string | null, string | null, never>;
+    state_hash: ColumnType<Buffer, Buffer, never>;
+    binding_hash: ColumnType<Buffer, Buffer, never>;
+    nonce_hash: ColumnType<Buffer, Buffer, never>;
+    status: ColumnType<string, never, string>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
   'identity.session': {
     id: Generated<string>;
     token_hash: Buffer;
@@ -1027,6 +1080,8 @@ export type Db = Kysely<Database>;
 const PROFILES = {
   api: { name: 'travel-api', statementMs: 5_000, idleTxMs: 10_000, max: 10 },
   worker: { name: 'travel-worker', statementMs: 60_000, idleTxMs: 60_000, max: 10 },
+  // api-admin (40 §8.7): az eşzamanlı kullanıcı; rolün kendi zaman aşımı da 5 sn (app-roles.sh).
+  admin: { name: 'travel-admin', statementMs: 5_000, idleTxMs: 10_000, max: 5 },
 } as const;
 
 // `date` sütunları takvim günüdür; JS Date'e çevrilirse sürecin saat dilimine göre kayar. Metin olarak kalır.

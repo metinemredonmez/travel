@@ -1,5 +1,6 @@
-// Apple ve Google OIDC protokolü (ACC-02; 43-api Akış 2). Bu dosya HTTP ve kriptografiyi yapar; durum ve hesap
-// kararları `oidc.ts`'te.
+// OIDC protokolü: Apple ve Google (ACC-02; 43-api Akış 2) ile admin kurumsal IdP'si (ADM-S; 43-api §10). Bu dosya HTTP
+// ve kriptografiyi yapar; durum ve hesap kararları `modules/identity/oidc.ts` ve `modules/backoffice/admin-sso.ts`'te.
+// Platformdadır: iki süreç (api, api-admin) aynı doğrulamayı kullanır, biri ötekinin modülünü yüklemez.
 //
 // - TOK-03: yetkilendirme kodu + PKCE S256; `state` ve `nonce` girişime bağlı. PKCE doğrulayıcısı saklanmaz:
 //   girişim çerezindeki bağlama değeri ve kimlik pepper'ından HMAC ile türetilir (veritabanı tek başına yetmez).
@@ -10,7 +11,21 @@
 //   bir yenileme; kaynak erişilemezse doğrulama başarısız (fail-closed).
 // - EXT-01: dış istek yalnız yapılandırılmış uçlara, yönlendirme izlenmez, süre ve boyut sınırlı.
 import { createHash, createHmac, createPublicKey, sign, verify, type KeyObject } from 'node:crypto';
-import type { OidcProviderConfig } from '../../platform/config.js';
+import type { OidcProviderConfig } from './config.js';
+
+/**
+ * Protokolün gördüğü istemci tanımı. Kullanıcı sağlayıcıları (`OidcProviderConfig`) ve admin IdP'si (`AdminConfig.oidc`)
+ * bu biçime uyar; `name` yalnız Apple'a özgü davranışı seçer.
+ */
+export interface OidcClient {
+  name: string;
+  clientId: string;
+  issuers: string[];
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  jwksUri: string;
+  secret: OidcProviderConfig['secret'];
+}
 
 export type OidcFailure =
   | 'token_exchange'
@@ -63,15 +78,24 @@ export function redirectUri(appPublicOrigin: string, provider: OidcProviderConfi
 }
 
 export function authorizationUrl(
-  provider: OidcProviderConfig,
-  p: { redirectUri: string; state: string; nonce: string; codeChallenge: string },
+  provider: OidcClient,
+  p: {
+    redirectUri: string;
+    state: string;
+    nonce: string;
+    codeChallenge: string;
+    /** Varsayılan `openid email`. */
+    scope?: string;
+    /** Yeniden doğrulama (admin; SES-03): `prompt=login` ve `max_age=0` (OIDC Core §3.1.2.1). */
+    forceLogin?: boolean;
+  },
 ): string {
   const url = new URL(provider.authorizationEndpoint);
   const q = url.searchParams;
   q.set('response_type', 'code');
   q.set('client_id', provider.clientId);
   q.set('redirect_uri', p.redirectUri);
-  q.set('scope', 'openid email');
+  q.set('scope', p.scope ?? 'openid email');
   q.set('state', p.state);
   q.set('nonce', p.nonce);
   q.set('code_challenge', p.codeChallenge);
@@ -79,6 +103,10 @@ export function authorizationUrl(
   // Apple: kapsam istenince yanıt POST ile gelir (Apple belgesi, erişim 17.12.2026). Web istemcisi bu POST'u kendi
   // sayfasında alıp kodu aynı-site isteğiyle callback'e iletir (girişim çerezi SameSite=Lax).
   if (provider.name === 'apple') q.set('response_mode', 'form_post');
+  if (p.forceLogin === true) {
+    q.set('prompt', 'login');
+    q.set('max_age', '0');
+  }
   return url.toString();
 }
 
@@ -90,7 +118,7 @@ function jwtPart(value: unknown): string {
  * Apple istemci sırrı: ES256 JWT (`kid`; `iss` = takım, `sub` = istemci, `aud` = Apple). Her token isteğinde yeniden
  * üretilir ve 5 dakika geçerlidir; uzun ömürlü sır saklanmaz (KEY-01). Apple'ın üst sınırı belgede doğrulanamadı.
  */
-export function appleClientSecret(provider: OidcProviderConfig, nowSec: number): string {
+export function appleClientSecret(provider: OidcClient, nowSec: number): string {
   if (provider.secret.kind !== 'apple_jwt') throw new Error('apple_jwt sırrı gerekli');
   const header = jwtPart({ alg: 'ES256', kid: provider.secret.keyId });
   const payload = jwtPart({
@@ -126,7 +154,7 @@ async function readJson(res: Response, signal: AbortSignal): Promise<unknown> {
 
 /** Kodu ID token'la değiş tokuş eder. Sağlayıcı hatasının ayrıntısı loglanmaz ve istemciye dönmez (EXC-01). */
 export async function exchangeCode(
-  provider: OidcProviderConfig,
+  provider: OidcClient,
   p: { code: string; redirectUri: string; verifier: string; nowSec: number },
 ): Promise<string> {
   const body = new URLSearchParams({
@@ -177,7 +205,7 @@ export class JwksCache {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  async key(provider: OidcProviderConfig, kid: string): Promise<KeyObject> {
+  async key(provider: OidcClient, kid: string): Promise<KeyObject> {
     let entry = this.cache.get(provider.jwksUri);
     const age = entry ? this.now() - entry.fetchedAt : Infinity;
     if (!entry || age > JWKS_TTL_MS || (!entry.keys.has(kid) && age > JWKS_MIN_REFRESH_MS)) {
@@ -239,6 +267,20 @@ export interface IdTokenClaims {
   /** Normalize edilmemiş; çağıran normalize eder. */
   email: string | null;
   emailVerified: boolean;
+  /** Kimlik doğrulama yöntemleri (RFC 8176); yoksa boş. Admin girişinde MFA kanıtı (AUT-01). */
+  amr: string[];
+  /** Kimlik doğrulama bağlam sınıfı; yoksa null. */
+  acr: string | null;
+  /** IdP'deki son kimlik doğrulama anı (saniye); yoksa null. Admin yeniden doğrulamasında zorunlu (SES-03). */
+  authTime: number | null;
+  /** Görünen ad (`name`); yoksa null. Yalnız admin kaydında kullanılır. */
+  name: string | null;
+}
+
+/** `amr`: en çok 10 öğe, her biri 1–64 karakterlik basılabilir ASCII; biçim dışı değer MFA kanıtı sayılmaz. */
+function amrOf(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > 10) return [];
+  return value.every((v) => typeof v === 'string' && /^[\x21-\x7e]{1,64}$/.test(v)) ? (value as string[]) : [];
 }
 
 function decodeJson(part: string): Record<string, unknown> {
@@ -259,7 +301,7 @@ function decodeJson(part: string): Record<string, unknown> {
  */
 export async function verifyIdToken(
   token: string,
-  p: { provider: OidcProviderConfig; keys: JwksCache; nonceHash: Buffer; nowSec: number; audience?: string },
+  p: { provider: OidcClient; keys: JwksCache; nonceHash: Buffer; nowSec: number; audience?: string },
 ): Promise<IdTokenClaims> {
   const audience = p.audience ?? p.provider.clientId;
   const parts = token.split('.');
@@ -289,5 +331,8 @@ export async function verifyIdToken(
   const email = typeof c.email === 'string' && c.email.length > 0 && c.email.length <= 254 ? c.email : null;
   // Google örneğinde ve Apple'da değer metin ("true") olabilir.
   const emailVerified = c.email_verified === true || c.email_verified === 'true';
-  return { issuer: c.iss, subject: c.sub, email, emailVerified };
+  const acr = typeof c.acr === 'string' && c.acr.length > 0 && c.acr.length <= 200 ? c.acr : null;
+  const authTime = typeof c.auth_time === 'number' && Number.isInteger(c.auth_time) && c.auth_time > 0 ? c.auth_time : null;
+  const name = typeof c.name === 'string' && c.name.trim().length > 0 ? c.name.trim().slice(0, 80) : null;
+  return { issuer: c.iss, subject: c.sub, email, emailVerified, amr: amrOf(c.amr), acr, authTime, name };
 }

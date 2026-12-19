@@ -440,3 +440,38 @@ GRANT EXECUTE ON FUNCTION platform.retention_steps(), platform.retention_step(te
   platform.record_retention_run(text, timestamptz, integer, text) TO app_worker;
 -- 0058: 0057'nin adım fonksiyonu yeni adım fonksiyonunun içinden çağrılır; worker onu doğrudan çağıramaz.
 REVOKE ALL ON FUNCTION platform.retention_step_0057(text, integer) FROM app_worker;
+-- 0060: 0059'un adım fonksiyonu yeni adım fonksiyonunun içinden çağrılır (D5-08 ile aynı kural).
+REVOKE ALL ON FUNCTION platform.retention_step_0059(text, integer) FROM app_worker;
+
+-- Admin süreci (ADM-S, 0060; 40 §8.7, 41 §16): `app_admin` yalnız admin kimliği, oturumu ve SSO girişimi tablolarına
+-- erişir. Rol ataması salt okunur: ADM-07 gelene kadar yalnız ilk kurulum fonksiyonu (migrator) yazar. Katalog, kullanıcı,
+-- bildirim ve AI tablolarına erişim yok; genel bakış (A-01) yalnız sayı döndüren fonksiyonla. Denetim kaydı ve güvenlik
+-- olayı yalnız eklenir. Oturum ve girişim sütunları dar: oluşturma anı, son kullanım ve iptal sütunları eklemede
+-- verilmez (veritabanı varsayılanı), kimlik ve MFA kanıtı güncellenmez (tetikleyici).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_admin') THEN
+    RAISE EXCEPTION 'app_admin rolü yok: önce uygulama rolleri kurulur (yerelde pnpm db:roles)' USING ERRCODE = '42704';
+  END IF;
+END
+$$;
+REVOKE ALL ON ALL TABLES IN SCHEMA catalog, identity, platform, notifications, outbound, trips, ledger, assistant, geo, media,
+  radar, weather FROM app_admin;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA platform FROM app_admin;
+GRANT USAGE ON SCHEMA identity, platform TO app_admin;
+GRANT SELECT ON identity.admin_user TO app_admin;
+GRANT INSERT (idp_issuer, idp_subject, email, display_name) ON identity.admin_user TO app_admin;
+GRANT UPDATE (email, display_name, last_login_at) ON identity.admin_user TO app_admin;
+GRANT SELECT ON identity.admin_role_assignment TO app_admin;
+GRANT SELECT ON identity.admin_session TO app_admin;
+GRANT INSERT (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+  ON identity.admin_session TO app_admin;
+GRANT UPDATE (last_seen_at, idle_expires_at, last_reauth_at, revoked_at, revoke_reason) ON identity.admin_session TO app_admin;
+GRANT SELECT ON identity.admin_oidc_attempt TO app_admin;
+GRANT INSERT (id, purpose, session_id, state_hash, binding_hash, nonce_hash, expires_at) ON identity.admin_oidc_attempt TO app_admin;
+GRANT UPDATE (status, finished_at) ON identity.admin_oidc_attempt TO app_admin;
+GRANT INSERT ON platform.audit_log, platform.security_event TO app_admin;
+GRANT EXECUTE ON FUNCTION platform.admin_overview() TO app_admin;
+-- Üretim koruması (OPS-01): admin süreci de sentetik fikstürlü üretim veritabanında başlamaz (yalnız sayım).
+GRANT USAGE ON SCHEMA catalog TO app_admin;
+GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_admin;

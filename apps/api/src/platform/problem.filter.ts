@@ -48,9 +48,10 @@ export function errorLogFields(exception: unknown): { errClass: string; code?: s
 @Catch()
 export class ProblemFilter implements ExceptionFilter {
   private readonly logger = new Logger('ProblemFilter');
-  private readonly config: ApiConfig;
+  private readonly config: Pick<ApiConfig, 'problemTypeBase'>;
 
-  constructor(@Inject(API_CONFIG) config: ApiConfig) {
+  // api-admin kendi yapılandırmasıyla elle kurar (admin-platform.module).
+  constructor(@Inject(API_CONFIG) config: Pick<ApiConfig, 'problemTypeBase'>) {
     this.config = config;
   }
 

@@ -14,7 +14,7 @@ const SRC = fileURLToPath(new URL('../../../src/', import.meta.url));
 const INVENTORY: Record<string, { calls: number; target: string }> = {
   'modules/assistant/ai-client.ts': { calls: 1, target: 'ai servisi (AI_SERVICE_BASE_URL; ci loopback, staging/prod https iç ağ)' },
   'platform/captcha.ts': { calls: 1, target: 'CAPTCHA siteverify (Turnstile / hCaptcha, kodda sabit; ci yalnız loopback taklit; IP gönderilmez)' },
-  'modules/identity/oidc-protocol.ts': { calls: 2, target: 'Google ve Apple token / JWKS uçları (kodda sabit; ci yalnız loopback taklit)' },
+  'platform/oidc-protocol.ts': { calls: 2, target: 'Google ve Apple token / JWKS uçları (kodda sabit) ve admin IdP (ADMIN_OIDC_*; local/ci yalnız loopback)' },
   'modules/geo/valhalla.ts': { calls: 1, target: 'routing (VALHALLA_BASE_URL; ci loopback, staging/prod https iç ağ)' },
   'modules/weather/open-meteo.ts': { calls: 1, target: 'Open-Meteo (staging/prod yalnız ticari host, kodda sabit)' },
   'cli/routing-smoke.ts': { calls: 1, target: 'operatör: Valhalla /status (loopback ya da https)' },

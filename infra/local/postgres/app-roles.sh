@@ -3,6 +3,8 @@
 # Süper kullanıcıyla çalışır; parolalar ortamdan psql değişkeni olarak geçer (komut satırında görünmez).
 # Gerekenler: POSTGRES_USER, APP_API_PASSWORD, APP_WORKER_PASSWORD.
 # İsteğe bağlı: BACKUP_AGENT_PASSWORD verilirse yedek rolü `backup_agent` kurulur (P-10; 40 §14.9).
+# Admin süreci rolü `app_admin` (ADM-S; 40 §8.7) her zaman kurulur; APP_ADMIN_PASSWORD yoksa giriş kapalıdır (NOLOGIN):
+# grants.sql yetkileri yine verir, admin süreci bu kümede bağlanamaz.
 set -euo pipefail
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
@@ -20,9 +22,22 @@ ALTER ROLE app_worker SET lock_timeout = '5s';
 ALTER ROLE app_worker SET idle_in_transaction_session_timeout = '60s';
 SQL
 
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<'SQL'
+SELECT 'CREATE ROLE app_admin NOLOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_admin') \gexec
+ALTER ROLE app_admin NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+ALTER ROLE app_admin SET statement_timeout = '5s';
+ALTER ROLE app_admin SET lock_timeout = '2s';
+ALTER ROLE app_admin SET idle_in_transaction_session_timeout = '10s';
+SQL
+if [[ -n "${APP_ADMIN_PASSWORD:-}" ]]; then
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres -v app_admin_pw="$APP_ADMIN_PASSWORD" <<'SQL'
+ALTER ROLE app_admin LOGIN PASSWORD :'app_admin_pw';
+SQL
+fi
+
 for db in travel travel_test; do
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-    -c "GRANT CONNECT ON DATABASE $db TO app_api, app_worker"
+    -c "GRANT CONNECT ON DATABASE $db TO app_api, app_worker, app_admin"
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$db" \
     -c "GRANT USAGE ON SCHEMA ext TO app_api, app_worker"
 done

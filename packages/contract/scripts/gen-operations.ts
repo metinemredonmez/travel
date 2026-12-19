@@ -1,4 +1,5 @@
-// Spec'teki operasyon uzantılarını (x-rate-limit-class, x-idempotency, x-identity, x-trip-roles, x-trip-states) ve
+// Spec'teki operasyon uzantılarını (x-rate-limit-class, x-idempotency, x-identity, x-trip-roles, x-trip-states,
+// admin spec'inde x-admin-roles, x-requires-reauth, x-admin-allow-roleless) ve
 // istek gövdesi şemalarını çalışma zamanı tablolarına çevirir. Kaynak tek: docs/43-openapi*.yaml. Uygulama hız sınıfını,
 // idempotency zorunluluğunu, kimlik gereksinimini ve gövde doğrulamasını buradan okur; kodda elle tekrar
 // yazılmaz (43-api §2, §3, §6, §7).
@@ -28,6 +29,15 @@ const ADMIN_IDENTITIES = new Set(['admin', 'admin-pre-sso']);
 // Grup planı yetki uzantıları (43-api §5, PRD §6.2–6.3). Bilinmeyen rol ya da durum üretimi durdurur.
 const TRIP_ROLES = ['organizer', 'co_organizer', 'member', 'guest'];
 const TRIP_STATES = ['draft', 'planning', 'decided', 'completed', 'archived', 'cancelled'];
+// Admin rolleri (41 §3 admin_role_assignment, 43-api §10). Admin spec'inde oturumlu her uçta rol listesi zorunlu;
+// SSO öncesi uçlarda rol olamaz (oturum yok). Bilinmeyen rol üretimi durdurur.
+const ADMIN_ROLES = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
+
+function flag(id: string, key: string, value: unknown): true | undefined {
+  if (value === undefined) return undefined;
+  if (value !== true) throw new Error(`${id}: ${key} yalnız true olabilir`);
+  return true;
+}
 
 function closedList(id: string, key: string, value: unknown, allowed: string[]): string[] | undefined {
   if (value === undefined) return undefined;
@@ -58,6 +68,17 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
       if ((audience === 'admin') !== ADMIN_IDENTITIES.has(identity)) {
         throw new Error(`${id}: ${audience} spec'inde izin verilmeyen kimlik türü: ${identity}`);
       }
+      const adminRoles = closedList(id, 'x-admin-roles', op['x-admin-roles'], ADMIN_ROLES);
+      const requiresReauth = flag(id, 'x-requires-reauth', op['x-requires-reauth']);
+      const adminAllowRoleless = flag(id, 'x-admin-allow-roleless', op['x-admin-allow-roleless']);
+      // `x-requires-reauth` iki spec'te de var (istemcide 10 dk, adminde 5 dk; 43-api §3, §10); rol uzantıları yalnız adminde.
+      if (audience === 'client' && (adminRoles || adminAllowRoleless)) {
+        throw new Error(`${id}: admin uzantısı istemci spec'inde olamaz`);
+      }
+      if (identity === 'admin' && adminRoles === undefined) throw new Error(`${id}: x-admin-roles eksik`);
+      if (identity === 'admin-pre-sso' && (adminRoles || requiresReauth || adminAllowRoleless)) {
+        throw new Error(`${id}: SSO öncesi uçta rol ya da yeniden doğrulama olamaz`);
+      }
       out[id] = {
         operationId: str('operationId'),
         rateLimitClass,
@@ -66,6 +87,9 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
         identity,
         tripRoles: closedList(id, 'x-trip-roles', op['x-trip-roles'], TRIP_ROLES),
         tripStates: closedList(id, 'x-trip-states', op['x-trip-states'], TRIP_STATES),
+        adminRoles,
+        requiresReauth,
+        adminAllowRoleless,
       };
     }
   }
@@ -132,6 +156,7 @@ const types = `export type OperationIdentity =
 
 export type TripRoleName = 'organizer' | 'co_organizer' | 'member' | 'guest';
 export type TripStateName = 'draft' | 'planning' | 'decided' | 'completed' | 'archived' | 'cancelled';
+export type AdminRoleName = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' | 'admin';
 
 export interface OperationMeta {
   readonly operationId: string | undefined;
@@ -143,6 +168,12 @@ export interface OperationMeta {
   readonly tripRoles?: readonly TripRoleName[];
   /** Plan durumu kapısı (x-trip-states). */
   readonly tripStates?: readonly TripStateName[];
+  /** Admin rol kapısı (x-admin-roles); admin oturumlu her uçta. */
+  readonly adminRoles?: readonly AdminRoleName[];
+  /** Yakın zamanda yeniden kimlik doğrulama (x-requires-reauth): istemcide 10 dk, adminde 5 dk. */
+  readonly requiresReauth?: true;
+  /** Rolsüz admin de çağırabilir (x-admin-allow-roleless). */
+  readonly adminAllowRoleless?: true;
 }\n`;
 
 writeFileSync(
@@ -154,5 +185,7 @@ writeFileSync(
 writeFileSync(
   new URL('../src/generated/request-bodies.ts', import.meta.url),
   `${header}// İstemci API'si istek gövdesi şemaları (JSON Schema 2020-12, spec'ten).\n` +
-    `export const clientRequestBodies = ${JSON.stringify(requestBodies('../../docs/43-openapi.yaml'), null, 2)} as const;\n`,
+    `export const clientRequestBodies = ${JSON.stringify(requestBodies('../../docs/43-openapi.yaml'), null, 2)} as const;\n` +
+    `// Admin API'si istek gövdesi şemaları (yalnız api-admin süreci kullanır).\n` +
+    `export const adminRequestBodies = ${JSON.stringify(requestBodies('../../docs/43-openapi-admin.yaml'), null, 2)} as const;\n`,
 );

@@ -13,7 +13,7 @@ import {
   redirectUri,
   sha256,
   verifyIdToken,
-} from '../../src/modules/identity/oidc-protocol.js';
+} from '../../src/platform/oidc-protocol.js';
 import { loadConfig, OIDC_PROVIDERS, type OidcProviderConfig } from '../../src/platform/config.js';
 import { productionUrls } from '../support/env.js';
 import { appleTestKey, OidcStub } from '../support/oidc-stub.js';

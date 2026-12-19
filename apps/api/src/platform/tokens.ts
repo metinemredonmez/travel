@@ -8,3 +8,5 @@ export const EMAIL_KEYS = Symbol('EMAIL_KEYS');
 export const DB_POOL = Symbol('DB_POOL');
 /** Hassas idempotency yanıtlarının zarf anahtarı (41 §9.2, §13.1; KEY-01). */
 export const SEALED_RESPONSE_KEY = Symbol('SEALED_RESPONSE_KEY');
+/** api-admin süreci yapılandırması (config.ts AdminConfig; 40 §8.7). */
+export const ADMIN_CONFIG = Symbol('ADMIN_CONFIG');

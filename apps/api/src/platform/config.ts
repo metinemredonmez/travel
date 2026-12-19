@@ -737,3 +737,135 @@ function distinctFrom(value: string, name: string, env: NodeJS.ProcessEnv, other
   }
   return value;
 }
+
+/**
+ * Admin kurumsal IdP'si (ADM-S; 40 §8.7, 43-api §10). Uç adresleri yapılandırmadan (TOK-02; keşif belgesi çalışma
+ * anında okunmaz). IdP seçimi açık soru (docs/53): Google Workspace, Entra ID, Okta… hepsi bu alanlarla tanımlanır.
+ */
+export interface AdminOidcConfig {
+  name: 'admin';
+  clientId: string;
+  issuers: string[];
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  jwksUri: string;
+  secret: { kind: 'static'; value: string };
+  scope: string;
+  /**
+   * MFA kanıtı (AUT-01): ID token'daki `amr` bu yöntemlerden en az birini içermeli ya da `acr` kabul edilen
+   * değerlerden biri olmalı. Varsayılan yalnız `mfa` (RFC 8176); IdP'ye göre ayarlanır (Varsayım).
+   */
+  mfaAmr: string[];
+  mfaAcr: string[];
+}
+
+export interface AdminConfig {
+  profile: AppProfile;
+  logFormat: LogFormat;
+  host: string;
+  port: number;
+  healthHost: string;
+  healthPort: number;
+  databaseUrl: string;
+  valkeyUrl: string;
+  rateLimitKey: string;
+  rateLimitOverrides: ApiConfig['rateLimitOverrides'];
+  problemTypeBase: string;
+  /** Admin CSRF token'ının HMAC anahtarı (WEB-03); istemci API'sinin anahtarından ayrı. */
+  csrfKey: string;
+  /** Admin SSO girişiminin PKCE türetme anahtarı (TOK-03); kimlik pepper'ından ayrı. */
+  pepper: string;
+  /**
+   * Panelin tek origin'i (40 §3.1: admin-web aynı origin'den sunulur). Durum değiştiren isteklerde kabul edilen tek
+   * `Origin`; IdP dönüş adresi buradan üretilir (istekteki Host kullanılmaz; MAIL-01 ile aynı ilke).
+   */
+  publicOrigin: string;
+  /** Statik dışa aktarılmış panel (apps/admin/out). Verilmezse süreç yalnız API sunar. */
+  staticDir: string | null;
+  oidc: AdminOidcConfig;
+}
+
+function adminEndpoint(raw: string, key: string, profile: AppProfile): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`Geçersiz ${key}`);
+  }
+  if (url.username !== '' || url.password !== '' || url.hash !== '') throw new Error(`Geçersiz ${key}`);
+  const loopback = LOOPBACK.has(url.hostname);
+  // CI dışarı istek atmaz; staging/prod'da taklit (loopback) IdP kabul edilmez ve bağlantı TLS'tir.
+  if (profile === 'ci' && !loopback) throw new Error(`${key} ci profilinde yalnız yerel adres olabilir`);
+  if ((profile === 'staging' || profile === 'prod') && (loopback || url.protocol !== 'https:')) {
+    throw new Error(`${key} staging/prod'da yerel olmayan https adresi olmalı`);
+  }
+  if (profile === 'local' && !loopback && url.protocol !== 'https:') throw new Error(`${key} https olmalı`);
+  return url.toString();
+}
+
+function tokenList(raw: string | undefined, fallback: string[], key: string): string[] {
+  if (raw === undefined || raw === '') return fallback;
+  const list = raw.split(',').map((v) => v.trim()).filter((v) => v !== '');
+  if (list.length === 0 || list.length > 20 || list.some((v) => !/^[\x21-\x7e]{1,200}$/.test(v) || v.includes(','))) {
+    throw new Error(`Geçersiz ${key}`);
+  }
+  return list;
+}
+
+function adminOidc(env: NodeJS.ProcessEnv, profile: AppProfile): AdminOidcConfig {
+  const issuer = adminEndpoint(required(env, 'ADMIN_OIDC_ISSUER'), 'ADMIN_OIDC_ISSUER', profile).replace(/\/$/, '');
+  const clientId = required(env, 'ADMIN_OIDC_CLIENT_ID');
+  if (!/^[A-Za-z0-9._:-]{3,200}$/.test(clientId)) throw new Error('Geçersiz ADMIN_OIDC_CLIENT_ID');
+  const clientSecret = secret(env, 'ADMIN_OIDC_CLIENT_SECRET');
+  if (/\s/.test(clientSecret)) throw new Error('Geçersiz ADMIN_OIDC_CLIENT_SECRET');
+  const scope = tokenList(env.ADMIN_OIDC_SCOPE?.replace(/ /g, ','), ['openid', 'email', 'profile'], 'ADMIN_OIDC_SCOPE');
+  if (!scope.includes('openid')) throw new Error('ADMIN_OIDC_SCOPE openid içermeli');
+  return {
+    name: 'admin',
+    clientId,
+    issuers: [issuer],
+    authorizationEndpoint: adminEndpoint(required(env, 'ADMIN_OIDC_AUTHORIZATION_ENDPOINT'), 'ADMIN_OIDC_AUTHORIZATION_ENDPOINT', profile),
+    tokenEndpoint: adminEndpoint(required(env, 'ADMIN_OIDC_TOKEN_ENDPOINT'), 'ADMIN_OIDC_TOKEN_ENDPOINT', profile),
+    jwksUri: adminEndpoint(required(env, 'ADMIN_OIDC_JWKS_URI'), 'ADMIN_OIDC_JWKS_URI', profile),
+    secret: { kind: 'static', value: clientSecret },
+    scope: scope.join(' '),
+    mfaAmr: tokenList(env.ADMIN_OIDC_MFA_AMR, ['mfa'], 'ADMIN_OIDC_MFA_AMR'),
+    mfaAcr: tokenList(env.ADMIN_OIDC_MFA_ACR, [], 'ADMIN_OIDC_MFA_ACR'),
+  };
+}
+
+/**
+ * api-admin süreci (40 §8.7): ayrı giriş noktası, ayrı veritabanı rolü (`app_admin`), ayrı çerez ve anahtarlar.
+ * İstemci API'sinin yapılandırmasını okumaz; eksik ya da geçersiz değer süreci durdurur (EXC-01).
+ */
+export function loadAdminConfig(env: NodeJS.ProcessEnv = process.env): AdminConfig {
+  const profile = appProfile(env);
+  const databaseUrl = required(env, 'DATABASE_URL_ADMIN');
+  for (const other of ['DATABASE_URL_API', 'DATABASE_URL_WORKER', 'DATABASE_URL_MIGRATOR']) {
+    if (env[other] !== undefined && env[other] === databaseUrl) throw new Error(`DATABASE_URL_ADMIN, ${other} ile aynı olamaz`);
+  }
+  const staticRaw = env.ADMIN_STATIC_DIR;
+  if (staticRaw !== undefined && staticRaw !== '' && !isAbsolute(staticRaw)) throw new Error('ADMIN_STATIC_DIR mutlak yol olmalı');
+  const separate = ['CSRF_KEY', 'IDENTITY_PEPPER', 'RATE_LIMIT_KEY', 'CURSOR_KEY', 'REDIRECT_KEY'];
+  const config: AdminConfig = {
+    profile,
+    logFormat: logFormat(env),
+    // Yalnız özel ağda (40 §8.7); yerelde yalnız localhost.
+    host: env.ADMIN_HOST ?? '127.0.0.1',
+    port: port(env, 'ADMIN_PORT', 3100),
+    healthHost: env.ADMIN_HEALTH_HOST ?? '127.0.0.1',
+    healthPort: port(env, 'ADMIN_HEALTH_PORT', 3101),
+    databaseUrl,
+    valkeyUrl: required(env, 'VALKEY_URL'),
+    rateLimitKey: distinctFrom(secret(env, 'ADMIN_RATE_LIMIT_KEY'), 'ADMIN_RATE_LIMIT_KEY', env, separate),
+    rateLimitOverrides: overrides(env, profile),
+    problemTypeBase: env.PROBLEM_TYPE_BASE ?? 'https://example.internal/problems/',
+    csrfKey: distinctFrom(secret(env, 'ADMIN_CSRF_KEY'), 'ADMIN_CSRF_KEY', env, [...separate, 'ADMIN_RATE_LIMIT_KEY']),
+    pepper: distinctFrom(secret(env, 'ADMIN_PEPPER'), 'ADMIN_PEPPER', env, [...separate, 'ADMIN_RATE_LIMIT_KEY', 'ADMIN_CSRF_KEY']),
+    publicOrigin: origin(required(env, 'ADMIN_PUBLIC_ORIGIN'), 'ADMIN_PUBLIC_ORIGIN', profile),
+    staticDir: staticRaw === undefined || staticRaw === '' ? null : staticRaw,
+    oidc: adminOidc(env, profile),
+  };
+  requireTransportTls(profile, { DATABASE_URL_ADMIN: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
+  return config;
+}

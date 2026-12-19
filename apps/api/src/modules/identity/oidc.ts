@@ -6,7 +6,7 @@
 //
 // Callback: girişim kilitlenir, `state` ve çerez eşleşmeli; `started` → `exchanged` geçişi kodu tek kullanımlık yapar
 // (tekrar ya da paralel ikinci istek aynı geçersiz yanıtı alır). Kod sağlayıcıda PKCE doğrulayıcısıyla değiş tokuş
-// edilir, ID token doğrulanır (oidc-protocol.ts). Karar:
+// edilir, ID token doğrulanır (platform/oidc-protocol.ts). Karar:
 // - `iss + sub` bağlı bir hesaptaysa giriş (askıdaki hesap giremez).
 // - Değilse ve sağlayıcının DOĞRULADIĞI e-posta mevcut bir hesabın adresiyse otomatik bağlama YOK (ACC-02 AC1):
 //   girişim `link_pending` olur, 409 `account-link-required`. Bağlama, aynı tarayıcıdan `link_identity` amaçlı e-posta
@@ -51,7 +51,7 @@ import {
   sha256,
   verifyIdToken,
   type IdTokenClaims,
-} from './oidc-protocol.js';
+} from '../../platform/oidc-protocol.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
 
@@ -68,6 +68,11 @@ interface AttemptCookie {
 function readCookie(req: Request): AttemptCookie | undefined {
   const m = COOKIE_PATTERN.exec(singleCookie(req, OIDC_COOKIE) ?? '');
   return m ? { attemptId: m[1] as string, binding: m[2] as string } : undefined;
+}
+
+/** Bekleyen girişimde saklanan doğrulanmış kimlik (MFA alanları kullanıcı girişinde kullanılmaz). */
+function pendingClaims(issuer: string, subject: string, email: string | null): IdTokenClaims {
+  return { issuer, subject, email, emailVerified: email !== null, amr: [], acr: null, authTime: null, name: null };
 }
 
 function sameHash(stored: Buffer, value: string): boolean {
@@ -202,7 +207,7 @@ export class OidcLogin {
         return { kind: 'exchange', nonceHash: a.nonce_hash, guestMemberId: a.guest_member_id } as const;
       }
       if (a.status === 'signup_pending' && a.id_issuer !== null && a.id_subject !== null) {
-        const claims: IdTokenClaims = { issuer: a.id_issuer, subject: a.id_subject, email: a.id_email, emailVerified: a.id_email !== null };
+        const claims = pendingClaims(a.id_issuer, a.id_subject, a.id_email);
         return { kind: 'resume', claims, guestMemberId: a.guest_member_id } as const;
       }
       // Kullanılmış, değişim sürüyor, bağlama bekliyor ya da bitmiş: kod tekrarı (TOK-03).
@@ -293,7 +298,7 @@ export class OidcLogin {
         return { kind: 'verify', nonceHash: a.nonce_hash, pending: null } as const;
       }
       if (a.status === 'signup_pending' && a.id_issuer !== null && a.id_subject !== null) {
-        const pending: IdTokenClaims = { issuer: a.id_issuer, subject: a.id_subject, email: a.id_email, emailVerified: a.id_email !== null };
+        const pending = pendingClaims(a.id_issuer, a.id_subject, a.id_email);
         return { kind: 'verify', nonceHash: a.nonce_hash, pending } as const;
       }
       return { kind: 'fail', reason: `status_${a.status}` } as const;

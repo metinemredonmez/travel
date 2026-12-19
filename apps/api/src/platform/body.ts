@@ -2,33 +2,45 @@
 // (@travel/contract/request-bodies); elle yazılmış DTO yoktur, böylece spec ile kod ayrışamaz.
 // Bilinmeyen alan 422 `unknown_field`; JSON dışı içerik türü 415.
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
-import { clientRequestBodies } from '@travel/contract/request-bodies';
+import { adminRequestBodies, clientRequestBodies } from '@travel/contract/request-bodies';
 import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.js';
 import type { Request } from 'express';
 import { type FieldError, ProblemException, Problems } from './problem.js';
 import { routeTemplate } from './request-context.js';
 
-const bodies = clientRequestBodies.bodies as Record<string, { required: boolean; schema: object }>;
-const keys = Object.keys(bodies);
-// Tek kök belge: bileşen şemaları + gövde şemaları; gövdelerdeki `#/components/...` referansları buraya çözülür.
-const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
-ajv.addSchema({
-  $id: 'client-bodies',
-  components: clientRequestBodies.components,
-  'x-bodies': keys.map((k) => bodies[k]?.schema),
-});
-const compiled = new Map<string, ValidateFunction>();
+type BodyTable = Record<string, { required: boolean; schema: object }>;
 
-function validatorFor(key: string): ValidateFunction | undefined {
-  const index = keys.indexOf(key);
-  if (index < 0) return undefined;
-  let v = compiled.get(key);
-  if (!v) {
-    v = ajv.compile({ $ref: `client-bodies#/x-bodies/${index}` });
-    compiled.set(key, v);
+/** Bir spec'in gövde tablosu için doğrulayıcı (istemci ve admin ayrı; biri ötekinin şemasını kabul etmez). */
+class BodyValidators {
+  readonly bodies: BodyTable;
+  private readonly keys: string[];
+  private readonly ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
+  private readonly compiled = new Map<string, ValidateFunction>();
+
+  constructor(
+    private readonly id: string,
+    bundle: { components: object; bodies: object },
+  ) {
+    this.bodies = bundle.bodies as BodyTable;
+    this.keys = Object.keys(this.bodies);
+    // Tek kök belge: bileşen şemaları + gövde şemaları; gövdelerdeki `#/components/...` referansları buraya çözülür.
+    this.ajv.addSchema({ $id: id, components: bundle.components, 'x-bodies': this.keys.map((k) => this.bodies[k]?.schema) });
   }
-  return v;
+
+  validatorFor(key: string): ValidateFunction | undefined {
+    const index = this.keys.indexOf(key);
+    if (index < 0) return undefined;
+    let v = this.compiled.get(key);
+    if (!v) {
+      v = this.ajv.compile({ $ref: `${this.id}#/x-bodies/${index}` });
+      this.compiled.set(key, v);
+    }
+    return v;
+  }
 }
+
+const client = new BodyValidators('client-bodies', clientRequestBodies);
+let admin: BodyValidators | undefined;
 
 const DETAIL: Record<string, [string, string]> = {
   required: ['required', 'Bu alan zorunludur.'],
@@ -65,27 +77,39 @@ export function toFieldErrors(errors: ErrorObject[]): FieldError[] {
   return [...out.values()];
 }
 
+function checkBody(table: BodyValidators, req: Request): true {
+  const key = `${req.method} ${routeTemplate(req) ?? ''}`;
+  const spec = table.bodies[key];
+  if (!spec) return true;
+  const length = Number(req.headers['content-length'] ?? 0);
+  const hasBody = length > 0 || req.headers['transfer-encoding'] !== undefined;
+  if (!hasBody) {
+    if (spec.required) throw new ProblemException(Problems.validationFailed([{ pointer: '', code: 'required', detail: 'İstek gövdesi zorunludur.' }]));
+    req.body = undefined;
+    return true;
+  }
+  // 43-api §5: yalnız application/json (charset parametresi serbest).
+  const type = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
+  if (type !== 'application/json') throw new ProblemException(Problems.unsupportedMediaType());
+  const validate = table.validatorFor(key);
+  if (validate && !validate(req.body)) {
+    throw new ProblemException(Problems.validationFailed(toFieldErrors(validate.errors ?? [])));
+  }
+  return true;
+}
+
 @Injectable()
 export class BodyGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const req = context.switchToHttp().getRequest<Request>();
-    const key = `${req.method} ${routeTemplate(req) ?? ''}`;
-    const spec = bodies[key];
-    if (!spec) return true;
-    const length = Number(req.headers['content-length'] ?? 0);
-    const hasBody = length > 0 || req.headers['transfer-encoding'] !== undefined;
-    if (!hasBody) {
-      if (spec.required) throw new ProblemException(Problems.validationFailed([{ pointer: '', code: 'required', detail: 'İstek gövdesi zorunludur.' }]));
-      req.body = undefined;
-      return true;
-    }
-    // 43-api §5: yalnız application/json (charset parametresi serbest).
-    const type = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
-    if (type !== 'application/json') throw new ProblemException(Problems.unsupportedMediaType());
-    const validate = validatorFor(key);
-    if (validate && !validate(req.body)) {
-      throw new ProblemException(Problems.validationFailed(toFieldErrors(validate.errors ?? [])));
-    }
-    return true;
+    return checkBody(client, context.switchToHttp().getRequest<Request>());
+  }
+}
+
+/** Yalnız api-admin (admin spec'inin gövde şemaları; 43-openapi-admin.yaml). */
+@Injectable()
+export class AdminBodyGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    admin ??= new BodyValidators('admin-bodies', adminRequestBodies);
+    return checkBody(admin, context.switchToHttp().getRequest<Request>());
   }
 }

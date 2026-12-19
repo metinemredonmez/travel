@@ -12,7 +12,7 @@ const MAX_STACK = 4096;
 const RESERVED = new Set(['ts', 'level', 'service', 'env', 'context', 'requestId', 'traceId', 'spanId']);
 
 export interface JsonLoggerOptions {
-  service: 'api' | 'worker';
+  service: 'api' | 'worker' | 'api-admin';
   env: string;
   levels?: LogLevel[];
   /** Testte çıktıyı yakalamak için; varsayılan stdout. */

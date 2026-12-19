@@ -164,6 +164,27 @@ export const Problems = {
     title: 'Yeniden giriş gerekli',
     detail: 'Bu işlem için son 10 dakika içinde e-posta koduyla giriş yapın.',
   }),
+  /** Admin (43-api §10, ADM-07 AC2): hassas işlemden önce son 5 dakikada IdP'de yeniden doğrulama. */
+  adminReauthRequired: (): ProblemInit => ({
+    status: 401,
+    code: 'reauth-required',
+    title: 'Yeniden doğrulama gerekli',
+    detail: 'Bu işlem için kurumsal hesabınızla yeniden doğrulayın.',
+  }),
+  /** Admin girişi (AUT-01): IdP MFA kanıtı vermedi (`amr`/`acr`). */
+  mfaRequired: (): ProblemInit => ({
+    status: 401,
+    code: 'mfa-required',
+    title: 'Çok adımlı doğrulama gerekli',
+    detail: 'Kurumsal hesabınızda çok adımlı doğrulamayı tamamlayıp tekrar giriş yapın.',
+  }),
+  /** Admin girişi: girişim bulunamadı, süresi geçti, bağlama ya da IdP yanıtı doğrulanamadı (neden ayırt edilmez). */
+  adminSsoFailed: (): ProblemInit => ({
+    status: 401,
+    code: 'unauthenticated',
+    title: 'Giriş tamamlanamadı',
+    detail: 'Girişi baştan başlatın.',
+  }),
   unauthenticated: (bearer = false): ProblemInit => ({
     status: 401,
     code: 'unauthenticated',

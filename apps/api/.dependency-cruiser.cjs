@@ -98,6 +98,36 @@ module.exports = {
       from: { path: '^src/(api\\.module|main|bootstrap|worker|worker-app|worker\\.module)\\.ts$' },
       to: { path: '^src/modules/backoffice/', reachable: true },
     },
+    {
+      name: 'api-never-loads-admin-platform',
+      comment: 'api ve worker süreçleri admin bileşimini, admin kapılarını ve admin platformunu yüklemez (40 §8.7).',
+      severity: 'error',
+      from: { path: '^src/(api\\.module|main|bootstrap|worker|worker-app|worker\\.module)\\.ts$' },
+      to: {
+        path: ['^src/(admin\\.module|admin-bootstrap|admin-main)\\.ts$', '^src/platform/(admin-access|admin-platform\\.module)\\.ts$'],
+        reachable: true,
+      },
+    },
+    {
+      name: 'admin-never-loads-client-modules',
+      comment:
+        'api-admin süreci (ADM-S; 40 §8.7) istemci API bileşimini, istemci platform modülünü, istemci kapılarını, alan modüllerinin ' +
+        'denetleyicilerini ve worker kodunu yüklemez. Alan verisine yalnız backoffice üzerinden (ve onun izinli bağımlılıklarının ' +
+        'index.ts girişinden) erişir.',
+      severity: 'error',
+      from: { path: '^src/(admin\\.module|admin-bootstrap|admin-main)\\.ts$' },
+      to: {
+        path: [
+          '^src/(api\\.module|bootstrap|main|worker|worker-app|worker\\.module)\\.ts$',
+          '^src/platform/(platform\\.module|access|captcha|idempotency|analytics)\\.ts$',
+          '^src/platform/worker/',
+          '^src/modules/(?!backoffice/)[^/]+/[^/]+\\.controller\\.ts$',
+          '^src/modules/[^/]+/worker\\.ts$',
+          'node_modules/bullmq/',
+        ],
+        reachable: true,
+      },
+    },
     ...directionRules,
   ],
   options: {
