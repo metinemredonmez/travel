@@ -1,0 +1,67 @@
+.ap-root {
+  --ap-white: #fff;
+  --ap-mid: rgb(6 20 27 / 0.24);
+  --ap-safe: rgb(6 20 27 / 0.62);
+  --ap-shade: rgb(6 20 27 / 0.88);
+}
+
+/* Koyu fotoğraflar (gece kampı, ormandaki uçak) zaten beyaz yazıyı taşır: karartma hafif kalır, fotoğraf görünür.
+   Açık ve sisli fotoğraflarda güçlü karartma beyaz yazının kontrastı için gerekir. */
+.ap-media[data-photo='gece-orman-kampi'],
+.ap-media[data-photo='ormanda-ucak'] {
+  --ap-mid: rgb(6 20 27 / 0.08);
+  --ap-safe: rgb(6 20 27 / 0.28);
+  --ap-shade: rgb(6 20 27 / 0.55);
+}
+
+/* Görsel başına zemin rengi (yüklenmeden önce) ve kırpma odağı: catalog.ts ile aynı (test denetler). Video posterle
+   aynı odağı kullanır. */
+.ap-media[data-photo='sisli-gol'] {
+  background-color: #88b8f8;
+}
+.ap-media[data-photo='sisli-gol'] .ap-img,
+.ap-media[data-photo='sisli-gol'] .ap-video {
+  object-position: 50% 62%;
+}
+.ap-media[data-photo='sisli-kamp-sabahi'] {
+  background-color: #f8f8f8;
+}
+.ap-media[data-photo='sisli-kamp-sabahi'] .ap-img,
+.ap-media[data-photo='sisli-kamp-sabahi'] .ap-video {
+  object-position: 55% 65%;
+}
+.ap-media[data-photo='gece-orman-kampi'] {
+  background-color: #081818;
+}
+.ap-media[data-photo='gece-orman-kampi'] .ap-img,
+.ap-media[data-photo='gece-orman-kampi'] .ap-video {
+  object-position: 35% 70%;
+}
+.ap-media[data-photo='ormanda-ucak'] {
+  background-color: #081818;
+}
+.ap-media[data-photo='ormanda-ucak'] .ap-img,
+.ap-media[data-photo='ormanda-ucak'] .ap-video {
+  object-position: 50% 45%;
+}
+.ap-media[data-photo='kiyi-kampi'] {
+  background-color: #d8d8d8;
+}
+.ap-media[data-photo='kiyi-kampi'] .ap-img,
+.ap-media[data-photo='kiyi-kampi'] .ap-video {
+  object-position: 62% 70%;
+}
+.ap-media[data-photo='sade-oturma-odasi'] {
+  background-color: #f8f8f8;
+}
+.ap-media[data-photo='sade-oturma-odasi'] .ap-img,
+.ap-media[data-photo='sade-oturma-odasi'] .ap-video {
+  object-position: 50% 60%;
+}
+.ap-media[data-photo='sade-yemek-odasi'] {
+  background-color: #a89888;
+}
+.ap-media[data-photo='sade-yemek-odasi'] .ap-img,
+.ap-media[data-photo='sade-yemek-odasi'] .ap-video {
+  object-position: 50% 50%;
+}

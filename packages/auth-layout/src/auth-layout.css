@@ -1,8 +1,10 @@
+@import './media-tokens.css';
 /* Fotoğraflı giriş kalıbı (auth-photo-layout.tsx, auth-video.tsx). Önek: ap-. Fotoğrafçı satırı yok (sahip kararı, 20.12.2026). Satır içi stil yok; uygulama zemin ve yazı rengini
    --ap-surface ve --ap-ink ile ya da kök öğeye verdiği sınıfla belirler. Fotoğraf tarafı her temada aynı: fotoğraf,
    üstünde koyu karartma ve beyaz yazı (kontrast fotoğraftan bağımsız). */
 
 .ap-root {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
@@ -20,10 +22,10 @@
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  height: clamp(11rem, 32vh, 18rem);
+  height: clamp(10rem, 23svh, 14rem);
   overflow: hidden;
-  background-color: #1d2733;
-  color: #fff;
+  background-color: var(--tr-900);
+  color: var(--ap-white);
 }
 
 .ap-media picture {
@@ -45,7 +47,8 @@
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(to top, rgb(6 14 26 / 0.82) 0%, rgb(6 14 26 / 0.45) 42%, rgb(6 14 26 / 0.18) 72%, rgb(6 14 26 / 0.32) 100%);
+    linear-gradient(to top, var(--ap-shade), var(--ap-safe) 11rem, transparent 24rem),
+    linear-gradient(var(--ap-shade), var(--ap-safe) 5.5rem, transparent 18rem);
 }
 
 .ap-overlay {
@@ -64,23 +67,27 @@
   gap: 0.5rem;
   font-size: 1rem;
   font-weight: 600;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  letter-spacing: -0.025em;
 }
 
-/* Marka işareti: fotoğrafın üstünde ince çerçeveli harf. */
+/* Marka işareti: fotoğrafın üstünde damla biçiminde harf. */
 .ap-mark {
   display: inline-grid;
   place-items: center;
   width: 2rem;
   height: 2rem;
-  border: 1px solid rgb(255 255 255 / 0.7);
-  border-radius: 0.5rem;
+  background: var(--ap-white);
+  color: var(--tr-900);
+  border-radius: 50% 50% 50% 18%;
+  text-shadow: none;
+  font-size: 1.4rem;
+  line-height: 1;
   font-weight: 600;
 }
 
 .ap-copy {
   max-width: 32rem;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+  text-wrap: balance;
 }
 
 .ap-title {
@@ -96,7 +103,7 @@
   margin: 0.75rem 0 0;
   font-size: 1rem;
   line-height: 1.5;
-  color: rgb(255 255 255 / 0.9);
+  color: var(--ap-white);
 }
 
 .ap-panel {
@@ -105,12 +112,12 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 2rem 1.5rem 3rem;
+  padding: 5.25rem 1.5rem 2rem;
 }
 
 .ap-panel-inner {
   width: 100%;
-  max-width: 24rem;
+  max-width: 25rem;
 }
 
 /* Geniş ekran: iki sütun, fotoğraf sol yarıda ve sayfa kaydırılsa da yerinde. */
@@ -130,7 +137,7 @@
   }
 
   .ap-overlay {
-    padding: 2.5rem;
+    padding: 3rem;
   }
 
   .ap-brand {
@@ -138,33 +145,21 @@
   }
 
   .ap-title {
-    font-size: 2rem;
+    font-size: clamp(2.25rem, 3.6vw, 4rem);
+    line-height: 1.08;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
   }
 
   .ap-lead {
     display: block;
   }
 
-
   .ap-panel {
     grid-row: 1;
     grid-column: 2;
     align-items: center;
-    padding: 2.5rem;
-  }
-}
-
-/* Koyu tema: içerik tarafı koyulaşınca fotoğraf da biraz kısılır (ekran parlaklığı sıçramasın). */
-[data-theme='dark'] .ap-scrim,
-.dark .ap-scrim {
-  background:
-    linear-gradient(to top, rgb(4 9 18 / 0.88) 0%, rgb(4 9 18 / 0.55) 45%, rgb(4 9 18 / 0.3) 75%, rgb(4 9 18 / 0.42) 100%);
-}
-
-@media (prefers-color-scheme: dark) {
-  .ap-auto .ap-scrim {
-    background:
-      linear-gradient(to top, rgb(4 9 18 / 0.88) 0%, rgb(4 9 18 / 0.55) 45%, rgb(4 9 18 / 0.3) 75%, rgb(4 9 18 / 0.42) 100%);
+    padding: 7rem 3rem 5rem;
   }
 }
 
@@ -197,27 +192,27 @@
 /* Durdurma düğmesi sağ üstte, marka satırıyla aynı hizada (alttaki başlıkla çakışmaz). */
 .ap-video-toggle {
   position: absolute;
-  top: 2.375rem;
-  right: 2.5rem;
+  top: 2.75rem;
+  right: 3rem;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 0.55);
+  border: 1px solid var(--ap-white);
   border-radius: 999px;
-  background: rgb(6 14 26 / 0.35);
-  color: #fff;
+  background: var(--ap-safe);
+  color: var(--ap-white);
   cursor: pointer;
 }
 
 .ap-video-toggle:hover {
-  background: rgb(6 14 26 / 0.55);
+  background: var(--ap-shade);
 }
 
 .ap-video-toggle:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--ap-white);
   outline-offset: 2px;
 }
 
@@ -237,54 +232,46 @@
   }
 }
 
-/* Görsel başına zemin rengi (yüklenmeden önce) ve kırpma odağı: catalog.ts ile aynı (test denetler). Video posterle
-   aynı odağı kullanır. */
-.ap-media[data-photo='sisli-gol'] {
-  background-color: #88b8f8;
+.ap-tools {
+  position: absolute;
+  top: calc(clamp(10rem, 23svh, 14rem) + 0.6rem);
+  right: 1.25rem;
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  font: 500 0.8125rem/1.4 system-ui, sans-serif;
 }
-.ap-media[data-photo='sisli-gol'] .ap-img,
-.ap-media[data-photo='sisli-gol'] .ap-video {
-  object-position: 50% 62%;
+.ap-tools button, .ap-tools select, .ap-tools label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: 1.5rem;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
 }
-.ap-media[data-photo='sisli-kamp-sabahi'] {
-  background-color: #f8f8f8;
+.ap-tools label { gap: 0.5rem; padding: 0 0.65rem; }
+.ap-tools select { border-radius: 0; max-width: 40vw; }
+.ap-tools option { color: var(--ap-ink); background: var(--ap-field); }
+.ap-tools :is(button,label):hover { background: var(--ap-soft); }
+.ap-tools :focus-visible { outline: 2px solid var(--ap-focus); outline-offset: 2px; }
+.ap-sample {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: linear-gradient(125deg,var(--tr-700) 40%,var(--tr-500) 40% 70%,var(--tr-300) 70%);
+  box-shadow: 0 0 0 1px var(--ap-line);
 }
-.ap-media[data-photo='sisli-kamp-sabahi'] .ap-img,
-.ap-media[data-photo='sisli-kamp-sabahi'] .ap-video {
-  object-position: 55% 65%;
+@media (min-width: 1024px) {
+  .ap-tools { top: 2rem; right: 2.5rem; }
 }
-.ap-media[data-photo='gece-orman-kampi'] {
-  background-color: #081818;
-}
-.ap-media[data-photo='gece-orman-kampi'] .ap-img,
-.ap-media[data-photo='gece-orman-kampi'] .ap-video {
-  object-position: 35% 70%;
-}
-.ap-media[data-photo='ormanda-ucak'] {
-  background-color: #081818;
-}
-.ap-media[data-photo='ormanda-ucak'] .ap-img,
-.ap-media[data-photo='ormanda-ucak'] .ap-video {
-  object-position: 50% 45%;
-}
-.ap-media[data-photo='kiyi-kampi'] {
-  background-color: #d8d8d8;
-}
-.ap-media[data-photo='kiyi-kampi'] .ap-img,
-.ap-media[data-photo='kiyi-kampi'] .ap-video {
-  object-position: 62% 70%;
-}
-.ap-media[data-photo='sade-oturma-odasi'] {
-  background-color: #f8f8f8;
-}
-.ap-media[data-photo='sade-oturma-odasi'] .ap-img,
-.ap-media[data-photo='sade-oturma-odasi'] .ap-video {
-  object-position: 50% 60%;
-}
-.ap-media[data-photo='sade-yemek-odasi'] {
-  background-color: #a89888;
-}
-.ap-media[data-photo='sade-yemek-odasi'] .ap-img,
-.ap-media[data-photo='sade-yemek-odasi'] .ap-video {
-  object-position: 50% 50%;
+@media (max-width: 1023px) {
+  .ap-media { min-height: max-content; }
+  .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 3rem, var(--ap-mid) 50%, var(--ap-safe) calc(100% - 3rem), var(--ap-shade)); }
 }

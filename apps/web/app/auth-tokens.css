@@ -1,0 +1,66 @@
+
+/* Giriş paletleri. 0–6 referans, 7 önerilen, 8–44 platform alternatifleri. */
+.tr-auth { --tr-900: #06141B; --tr-800: #11212D; --tr-700: #253745; --tr-500: #4A5C6A; --tr-300: #9BA8AB; --tr-100: #CCD0CF; }
+.tr-auth[data-palette="1"] { --tr-900: #3E3239; --tr-800: #6B5560; --tr-700: #9E8189; --tr-500: #C7A9A3; --tr-300: #E8D2C4; --tr-100: #F7EFE7; }
+.tr-auth[data-palette="2"] { --tr-900: #051F20; --tr-800: #0B2B26; --tr-700: #163832; --tr-500: #235347; --tr-300: #8EB69B; --tr-100: #DAF1DE; }
+.tr-auth[data-palette="3"] { --tr-900: #1D1015; --tr-800: #421B29; --tr-700: #702B40; --tr-500: #A64C61; --tr-300: #D28B96; --tr-100: #F1DDE0; }
+.tr-auth[data-palette="4"] { --tr-900: #211713; --tr-800: #493126; --tr-700: #78533B; --tr-500: #B18A62; --tr-300: #E0C58E; --tr-100: #F6EEDB; }
+.tr-auth[data-palette="5"] { --tr-900: #211713; --tr-800: #493027; --tr-700: #76503B; --tr-500: #A87557; --tr-300: #D0A98B; --tr-100: #F0DFCE; }
+.tr-auth[data-palette="6"] { --tr-900: #071C27; --tr-800: #123747; --tr-700: #245568; --tr-500: #477C8B; --tr-300: #91B3B9; --tr-100: #DCE9E8; }
+.tr-auth[data-palette="7"] { --tr-900: #092820; --tr-800: #104435; --tr-700: #12634F; --tr-500: #59AC8D; --tr-300: #BDE4D1; --tr-100: #F4FAF6; }
+.tr-auth[data-palette="8"] { --tr-900: #2C1822; --tr-800: #7C2137; --tr-700: #B92847; --tr-500: #F7837C; --tr-300: #FCD0CD; --tr-100: #FFF8F5; }
+.tr-auth[data-palette="9"] { --tr-900: #092820; --tr-800: #104435; --tr-700: #12634F; --tr-500: #59AC8D; --tr-300: #BDE4D1; --tr-100: #F4FAF6; }
+.tr-auth[data-palette="10"] { --tr-900: #10242E; --tr-800: #1D4A60; --tr-700: #276785; --tr-500: #ECC26C; --tr-300: #F8E8C7; --tr-100: #FEFBF4; }
+.tr-auth[data-palette="11"] { --tr-900: #19231B; --tr-800: #3A4920; --tr-700: #536523; --tr-500: #B2CE88; --tr-300: #E2ECD2; --tr-100: #FBFCF5; }
+.tr-auth[data-palette="12"] { --tr-900: #2D1D1D; --tr-800: #813327; --tr-700: #C0442E; --tr-500: #FF8A65; --tr-300: #FFD3C4; --tr-100: #FFF9F3; }
+.tr-auth[data-palette="13"] { --tr-900: #231A31; --tr-800: #5E296C; --tr-700: #8B3599; --tr-500: #EF8BD4; --tr-300: #F9D3EF; --tr-100: #FEF9F9; }
+.tr-auth[data-palette="14"] { --tr-900: #092526; --tr-800: #044E45; --tr-700: #006D5D; --tr-500: #68DEBD; --tr-300: #C6F2E6; --tr-100: #F8FDF8; }
+.tr-auth[data-palette="15"] { --tr-900: #102239; --tr-800: #1B4386; --tr-700: #235CC0; --tr-500: #87B4FF; --tr-300: #D1E3FF; --tr-100: #F9FBFB; }
+.tr-auth[data-palette="16"] { --tr-900: #182516; --tr-800: #374E10; --tr-700: #4F6D0B; --tr-500: #BBDC61; --tr-300: #E5F2C3; --tr-100: #FCFDF3; }
+.tr-auth[data-palette="17"] { --tr-900: #0D201D; --tr-800: #103D26; --tr-700: #13532D; --tr-500: #92E06E; --tr-300: #D6F3C8; --tr-100: #FAFDF4; }
+.tr-auth[data-palette="18"] { --tr-900: #1A1D35; --tr-800: #403379; --tr-700: #5C43AC; --tr-500: #7DD5E0; --tr-300: #CEEFF3; --tr-100: #F9FCF9; }
+.tr-auth[data-palette="19"] { --tr-900: #161F36; --tr-800: #313A7E; --tr-700: #454EB4; --tr-500: #91A2E8; --tr-300: #D5DCF6; --tr-100: #FAFAFA; }
+.tr-auth[data-palette="20"] { --tr-900: #1A1C3B; --tr-800: #3E318D; --tr-700: #5940CA; --tr-500: #AF9AFC; --tr-300: #E1D9FE; --tr-100: #FBFAFA; }
+.tr-auth[data-palette="21"] { --tr-900: #111E21; --tr-800: #1F3534; --tr-700: #294742; --tr-500: #A3C2B6; --tr-300: #DCE8E3; --tr-100: #FBFBF7; }
+.tr-auth[data-palette="22"] { --tr-900: #092434; --tr-800: #044B74; --tr-700: #0068A5; --tr-500: #FFB563; --tr-300: #FFE3C4; --tr-100: #FFFBF3; }
+.tr-auth[data-palette="23"] { --tr-900: #2B1E16; --tr-800: #7A360F; --tr-700: #B64809; --tr-500: #FF9E50; --tr-300: #FFDABD; --tr-100: #FFFAF3; }
+.tr-auth[data-palette="24"] { --tr-900: #09213A; --tr-800: #04408A; --tr-700: #0058C7; --tr-500: #81B7FF; --tr-300: #CFE4FF; --tr-100: #F9FBFB; }
+.tr-auth[data-palette="25"] { --tr-900: #0E2237; --tr-800: #17457F; --tr-700: #1D60B5; --tr-500: #8DBBF7; --tr-300: #D4E5FC; --tr-100: #FAFBFA; }
+.tr-auth[data-palette="26"] { --tr-900: #0A231F; --tr-800: #08492D; --tr-700: #066537; --tr-500: #59E092; --tr-300: #C0F3D6; --tr-100: #F7FDF6; }
+.tr-auth[data-palette="27"] { --tr-900: #2D1C19; --tr-800: #803018; --tr-700: #BF3F18; --tr-500: #FF8F65; --tr-300: #FFD4C4; --tr-100: #FFF9F3; }
+.tr-auth[data-palette="28"] { --tr-900: #092326; --tr-800: #044947; --tr-700: #006560; --tr-500: #52C7B8; --tr-300: #BDEAE4; --tr-100: #F7FCF7; }
+.tr-auth[data-palette="29"] { --tr-900: #2C1E16; --tr-800: #7B3510; --tr-700: #B7470B; --tr-500: #FFA95C; --tr-300: #FFDEC1; --tr-100: #FFFAF3; }
+.tr-auth[data-palette="30"] { --tr-900: #2C1628; --tr-800: #7B1A4C; --tr-700: #B71D68; --tr-500: #FE84BA; --tr-300: #FFD0E5; --tr-100: #FFF8F7; }
+.tr-auth[data-palette="31"] { --tr-900: #10171C; --tr-800: #1B1F22; --tr-700: #232527; --tr-500: #B3B8BB; --tr-300: #E2E4E5; --tr-100: #FBFBF7; }
+.tr-auth[data-palette="32"] { --tr-900: #1A182E; --tr-800: #3E2260; --tr-700: #5A2986; --tr-500: #C69DEF; --tr-300: #E9DAF9; --tr-100: #FCFAFA; }
+.tr-auth[data-palette="33"] { --tr-900: #0D2229; --tr-800: #114550; --tr-700: #14606D; --tr-500: #82CACB; --tr-300: #D0EBEB; --tr-100: #F9FCF8; }
+.tr-auth[data-palette="34"] { --tr-900: #2C171E; --tr-800: #7D1F29; --tr-700: #BA2531; --tr-500: #FA8189; --tr-300: #FDCFD2; --tr-100: #FFF8F5; }
+.tr-auth[data-palette="35"] { --tr-900: #2B1926; --tr-800: #7A2447; --tr-700: #B52C60; --tr-500: #FF8EBA; --tr-300: #FFD4E5; --tr-100: #FFF9F7; }
+.tr-auth[data-palette="36"] { --tr-900: #092530; --tr-800: #044F69; --tr-700: #006E94; --tr-500: #FFBB6D; --tr-300: #FFE5C8; --tr-100: #FFFBF4; }
+.tr-auth[data-palette="37"] { --tr-900: #131F38; --tr-800: #283982; --tr-700: #374CBA; --tr-500: #9E8FEE; --tr-300: #DAD4F9; --tr-100: #FBF9FA; }
+.tr-auth[data-palette="38"] { --tr-900: #2D1A1F; --tr-800: #7F292E; --tr-700: #BD3439; --tr-500: #FF8D8E; --tr-300: #FFD4D4; --tr-100: #FFF9F5; }
+.tr-auth[data-palette="39"] { --tr-900: #27141E; --tr-800: #6B152A; --tr-700: #9F1633; --tr-500: #ED8393; --tr-300: #F8D0D6; --tr-100: #FEF8F6; }
+.tr-auth[data-palette="40"] { --tr-900: #10261D; --tr-800: #1D5126; --tr-700: #27722D; --tr-500: #93DA73; --tr-300: #D6F1CA; --tr-100: #FAFCF4; }
+.tr-auth[data-palette="41"] { --tr-900: #092523; --tr-800: #044D3C; --tr-700: #006C4E; --tr-500: #66CFA6; --tr-300: #C5EDDD; --tr-100: #F8FCF6; }
+.tr-auth[data-palette="42"] { --tr-900: #35200F; --tr-800: #663814; --tr-700: #92500F; --tr-500: #F4B345; --tr-300: #FFE8B5; --tr-100: #FFF9ED; }
+.tr-auth[data-palette="43"] { --tr-900: #251638; --tr-800: #4A2C69; --tr-700: #7141AC; --tr-500: #B595DD; --tr-300: #E8DBFA; --tr-100: #FAF7FF; }
+.tr-auth[data-palette="44"] { --tr-900: #091F3D; --tr-800: #123D75; --tr-700: #205EC4; --tr-500: #62A5F5; --tr-300: #C1DEFF; --tr-100: #F3F8FF; }
+
+.tr-auth {
+  --tr-paper: var(--tr-100);
+  --tr-action: var(--tr-700);
+  --ap-surface: light-dark(var(--tr-paper), var(--tr-900));
+  --ap-field: light-dark(#fff, var(--tr-800));
+  --ap-ink: light-dark(var(--tr-900), var(--tr-100));
+  --ap-muted: light-dark(var(--tr-800), var(--tr-300));
+  --ap-accent: light-dark(var(--tr-action), var(--tr-300));
+  --ap-accent-ink: light-dark(#fff, var(--tr-900));
+  --ap-line: light-dark(var(--tr-action), var(--tr-300));
+  --ap-error: light-dark(#9a2335, #fde6e9);
+  --ap-focus: var(--ap-accent);
+  --ap-soft: light-dark(var(--tr-300), var(--tr-800));
+}
+
+/* Gece Arduvazı açık yüzeyi ve Gül kurusu için AA uyumlu eylem rengi. */
+.tr-auth[data-palette="0"] { --tr-paper: #EBECEC; }
+.tr-auth[data-palette="1"] { --tr-action: var(--tr-800); }

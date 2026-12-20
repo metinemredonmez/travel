@@ -2,7 +2,9 @@
 // Admin girişi (ADM-S; düzen 20.12.2026): yalnız kurumsal SSO, parola alanı yok (AUT-01: MFA IdP'de zorunlu).
 // Klasik görünüm (sahip kararı, 20.12.2026): iş e-postası + "Devam et", "veya", "Google ile devam et". E-posta yalnız
 // IdP'ye hesap seçimi ipucudur (login_hint); kimlik IdP'nin imzalı belirtecinden gelir, ipucu saklanmaz.
-// Sekmeler (sahip kararı, 20.12.2026: "giriş, kayıt, şifremi unuttum hepsi olsun"; güvenlik modeli değişmez):
+// Üç görünüm (sahip kararı, 20.12.2026: "giriş, kayıt, şifremi unuttum hepsi olsun"; güvenlik modeli değişmez).
+// Sade düzen (sahip, aynı gün: "daha minimalist"): sekme çubuğu, adım listesi ve dipnotlar yok; her görünümde başlık,
+// tek satır açıklama, tek ana düğme ve görünümler arası küçük bağlantılar.
 // - Kayıt ol: aynı SSO girişini başlatır; ilk girişte rolsüz hesap açılır (JIT), rolü yönetici verir, her rol ikinci
 //   bir yöneticinin onayından geçer (ADM-07). Davetsiz rol yok (AZ-05).
 // - Şifremi unuttum: panel parola tutmaz; parola şirket Google hesabındadır, kurtarma Google'ın sayfasındadır.
@@ -11,9 +13,8 @@
 // Düzen ortak fotoğraflı giriş kalıbıdır (@travel/auth-layout): geniş ekranda solda sisli göl videosu, dar ekranda
 // üstte poster karesi.
 import { useRouter } from 'next/navigation';
-import { AuthPhotoLayout } from '@travel/auth-layout';
+import { AuthFrame, authButton } from '@/components/auth-frame';
 import { type FormEvent, useEffect, useState } from 'react';
-import { primaryButton, secondaryButton } from '@/components/buttons';
 import { Icons } from '@/components/ingot/shell/kit';
 import { api, goToIdp, rememberSso } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
@@ -44,11 +45,18 @@ function viewFromHash(hash: string): View {
 }
 
 const field =
-  'h-11 w-full rounded-full border border-fu-line bg-fu-surface px-4 text-sm text-fu-ink placeholder:text-fu-muted focus-visible:border-fu-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fu-accent aria-invalid:border-fu-negative-text';
-const textLink = 'font-medium text-fu-accent-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
+  'h-12 w-full rounded-fu-lg border border-fu-line bg-fu-surface px-4 text-base text-fu-ink placeholder:text-fu-faint focus-visible:border-fu-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fu-accent aria-invalid:border-fu-negative-text';
+const quietLink =
+  'inline-flex min-h-11 min-w-11 items-center rounded-fu-sm text-fu-muted underline-offset-4 hover:text-fu-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
+const inkLink =
+  'inline-flex min-h-11 min-w-11 items-center rounded-fu-sm font-medium text-fu-ink underline underline-offset-4 decoration-fu-line-strong hover:decoration-fu-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
+// Ortak düğme sınıflarından daha iri ve gölgesiz: girişte tek ana eylem öne çıkar.
+const buttonBase =
+  'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-fu-lg px-4 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent disabled:cursor-not-allowed disabled:opacity-60';
+const plainButton = `${buttonBase} border border-fu-line bg-fu-surface text-fu-ink hover:bg-fu-hover`;
 
 export default function LoginPage() {
-  const { m, lang, setLang } = useI18n();
+  const { m } = useI18n();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -72,7 +80,15 @@ export default function LoginPage() {
     setFailed(false);
     setInvalid(false);
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${HASH[next]}`);
+    // Görünüm değişince odak yeni başlığa gider (ekran okuyucu yeni içeriği okur).
+    requestAnimationFrame(() => document.getElementById('auth-title')?.focus());
   };
+
+  const link = (next: View, label: string, className: string) => (
+    <a href={HASH[next] || '#'} className={className} onClick={(e) => { e.preventDefault(); go(next); }}>
+      {label}
+    </a>
+  );
 
   const start = async (loginHint?: string) => {
     setBusy(true);
@@ -99,189 +115,95 @@ export default function LoginPage() {
     void start(value);
   };
 
-  const emailField = (
+  const heading = (title: string, lead: string) => (
+    <header className="mb-5">
+      <h1 id="auth-title" tabIndex={-1} className="text-4xl font-semibold leading-tight tracking-tight text-fu-ink focus:outline-none">
+        {title}
+      </h1>
+      <p className="mt-2 text-base text-fu-muted">{lead}</p>
+    </header>
+  );
+
+  const ssoForm = (submitLabel: string, googleLabel: string) => (
     <>
-      <div className="mb-1.5 flex items-baseline justify-between gap-3">
-        <label htmlFor="login-email" className="block text-sm font-medium text-fu-ink">{m.login.emailLabel}</label>
-        {view === 'login' && (
-          <a href={HASH.forgot} className={`text-xs ${textLink}`} onClick={(e) => { e.preventDefault(); go('forgot'); }}>
-            {m.login.forgotLink}
-          </a>
-        )}
+      <form noValidate onSubmit={submit} aria-labelledby="auth-title">
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <label htmlFor="login-email" className="text-sm font-medium text-fu-ink">{m.login.emailLabel}</label>
+          {view === 'login' && link('forgot', m.login.forgotLink, `text-sm ${quietLink}`)}
+        </div>
+        <input
+          id="login-email"
+          name="email"
+          type="email"
+          inputMode="email"
+          autoComplete="username"
+          spellCheck={false}
+          maxLength={254}
+          placeholder={m.login.emailPlaceholder}
+          value={email}
+          disabled={busy}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? 'login-email-error' : undefined}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (invalid) setInvalid(false);
+          }}
+          className={field}
+        />
+        {invalid && <p role="alert" id="login-email-error" className="mt-2 text-sm text-fu-negative-text">{m.login.emailInvalid}</p>}
+        <button type="submit" className={`${authButton} mt-4`} disabled={busy}>
+          {busy ? m.login.working : submitLabel}
+          {!busy && <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>}
+        </button>
+      </form>
+      <div className="my-4 flex items-center gap-3 text-sm text-fu-faint" role="separator" aria-label={m.login.or}>
+        <span className="h-px flex-1 bg-fu-line opacity-30" aria-hidden />
+        <span aria-hidden>{m.login.or}</span>
+        <span className="h-px flex-1 bg-fu-line opacity-30" aria-hidden />
       </div>
-      <input
-        id="login-email"
-        name="email"
-        type="email"
-        inputMode="email"
-        autoComplete="username"
-        spellCheck={false}
-        maxLength={254}
-        placeholder={m.login.emailPlaceholder}
-        value={email}
-        disabled={busy}
-        aria-invalid={invalid}
-        aria-describedby={invalid ? 'login-email-error' : undefined}
-        onChange={(e) => {
-          setEmail(e.target.value);
-          if (invalid) setInvalid(false);
-        }}
-        className={field}
-      />
-      {invalid && <p id="login-email-error" className="mt-1.5 text-xs text-fu-negative-text">{m.login.emailInvalid}</p>}
+      <button type="button" className={plainButton} disabled={busy} onClick={() => void start()}>
+        {local ? <Icons.Shield size={16} /> : <GoogleMark />}
+        {local ? m.login.devButton : googleLabel}
+      </button>
+      {failed && <p className="mt-3 text-sm text-fu-negative-text" role="alert">{m.login.failed}</p>}
     </>
   );
 
-  const idpButton = (label: string) => (
-    <button type="button" className={`${secondaryButton} h-11 w-full rounded-full font-medium`} disabled={busy} onClick={() => void start()}>
-      {local ? <Icons.Shield size={16} /> : <GoogleMark />}
-      {label}
-    </button>
-  );
-
-  const divider = (
-    <div className="my-6 flex items-center gap-3 text-xs text-fu-muted" role="separator" aria-label={m.login.or}>
-      <span className="h-px flex-1 bg-fu-line" aria-hidden />
-      <span aria-hidden>{m.login.or}</span>
-      <span className="h-px flex-1 bg-fu-line" aria-hidden />
-    </div>
-  );
-
-  const tab = (id: Exclude<View, 'forgot'>, label: string) => (
-    <button
-      type="button"
-      role="tab"
-      id={`tab-${id}`}
-      aria-selected={view === id}
-      aria-controls="login-panel"
-      tabIndex={view === id ? 0 : -1}
-      onClick={() => go(id)}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-          e.preventDefault();
-          const next = id === 'login' ? 'register' : 'login';
-          go(next);
-          document.getElementById(`tab-${next}`)?.focus();
-        }
-      }}
-      className={`h-9 flex-1 rounded-full text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fu-accent ${
-        view === id ? 'bg-fu-raised text-fu-ink shadow-sm' : 'text-fu-muted hover:text-fu-ink'
-      }`}
-    >
-      {label}
-    </button>
-  );
-
   return (
-    <AuthPhotoLayout
-      photo="sisli-gol"
-      video="sisli-gol"
-      lang={lang}
-      className="bg-fu-surface"
-      brand={
-        <>
-          <span className="ap-mark" aria-hidden>b</span>
-          {m.brand}
-        </>
-      }
-      title={m.login.panelTitle}
-      lead={m.login.panelLead}
-    >
+    <AuthFrame>
       <div className="flex w-full flex-col">
-        {view !== 'forgot' && (
-          <div role="tablist" aria-label={m.login.tabsLabel} className="mb-8 flex gap-1 rounded-full border border-fu-line bg-fu-sunken p-1">
-            {tab('login', m.login.tabLogin)}
-            {tab('register', m.login.tabRegister)}
-          </div>
-        )}
-
         {view === 'login' && (
-          <div id="login-panel" role="tabpanel" aria-labelledby="tab-login">
-            <h1 id="login-title" className="mb-2 text-2xl font-semibold tracking-tight text-fu-ink">{m.login.title}</h1>
-            <p className="mb-8 text-sm text-fu-body">{m.login.lead}</p>
-            <form noValidate onSubmit={submit} aria-labelledby="login-title">
-              {emailField}
-              <button type="submit" className={`${primaryButton} mt-4 h-11 w-full rounded-full`} disabled={busy}>
-                {busy ? m.login.working : m.login.continue}
-              </button>
-            </form>
-            {divider}
-            {idpButton(local ? m.login.devButton : m.login.button)}
-            {failed && <p className="mt-3 text-sm text-fu-negative-text" role="alert">{m.login.failed}</p>}
-            <p className="mt-8 text-sm text-fu-body">
-              <span className="font-medium text-fu-ink">{m.login.noAccount}</span>{' '}
-              <a href={HASH.register} className={textLink} onClick={(e) => { e.preventDefault(); go('register'); }}>
-                {m.login.registerLink}
-              </a>
+          <>
+            {heading(m.login.title, m.login.lead)}
+            {ssoForm(m.login.continue, m.login.button)}
+            <p className="mt-5 text-center text-sm text-fu-muted">
+              {m.login.noAccount} {link('register', m.login.registerLink, inkLink)}
             </p>
-          </div>
+          </>
         )}
 
         {view === 'register' && (
-          <div id="login-panel" role="tabpanel" aria-labelledby="tab-register">
-            <h1 id="register-title" className="mb-2 text-2xl font-semibold tracking-tight text-fu-ink">{m.login.registerTitle}</h1>
-            <p className="mb-6 text-sm text-fu-body">{m.login.registerLead}</p>
-            <ol className="mb-8 flex flex-col gap-3 text-sm text-fu-body">
-              {m.login.registerSteps.map((step, i) => (
-                <li key={step} className="flex gap-3">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-fu-accent-soft text-xs font-semibold text-fu-accent-text" aria-hidden>
-                    {i + 1}
-                  </span>
-                  <span className="pt-0.5">{step}</span>
-                </li>
-              ))}
-            </ol>
-            <form noValidate onSubmit={submit} aria-labelledby="register-title">
-              {emailField}
-              <button type="submit" className={`${primaryButton} mt-4 h-11 w-full rounded-full`} disabled={busy}>
-                {busy ? m.login.working : m.login.registerButton}
-              </button>
-            </form>
-            {divider}
-            {idpButton(local ? m.login.devButton : m.login.registerGoogle)}
-            {failed && <p className="mt-3 text-sm text-fu-negative-text" role="alert">{m.login.failed}</p>}
-            <p className="mt-8 text-sm text-fu-body">
-              <span className="font-medium text-fu-ink">{m.login.haveAccount}</span>{' '}
-              <a href="#" className={textLink} onClick={(e) => { e.preventDefault(); go('login'); }}>
-                {m.login.tabLogin}
-              </a>
+          <>
+            {heading(m.login.registerTitle, m.login.registerLead)}
+            {ssoForm(m.login.registerButton, m.login.registerGoogle)}
+            <p className="mt-5 text-center text-sm text-fu-muted">
+              {m.login.haveAccount} {link('login', m.login.loginLink, inkLink)}
             </p>
-          </div>
+          </>
         )}
 
         {view === 'forgot' && (
-          <section aria-labelledby="forgot-title">
-            <a href="#" className={`mb-8 inline-flex items-center gap-1 text-sm ${textLink}`} onClick={(e) => { e.preventDefault(); go('login'); }}>
-              <span aria-hidden>←</span>
-              {m.login.backToLogin}
-            </a>
-            <h1 id="forgot-title" className="mb-2 text-2xl font-semibold tracking-tight text-fu-ink">{m.login.forgotTitle}</h1>
-            <p className="mb-8 text-sm text-fu-body">{m.login.forgotLead}</p>
-            <a
-              href={GOOGLE_RECOVERY}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`${primaryButton} h-11 w-full rounded-full`}
-            >
+          <>
+            {heading(m.login.forgotTitle, m.login.forgotLead)}
+            <a href={GOOGLE_RECOVERY} target="_blank" rel="noopener noreferrer" className={authButton}>
               {m.login.forgotButton}
               <span className="sr-only">{m.login.opensNewTab}</span>
             </a>
-            <div className="mt-6 flex flex-col gap-3 border-l-2 border-fu-line pl-4 text-sm text-fu-body">
-              {m.login.forgotTips.map((tip) => (
-                <p key={tip}>{tip}</p>
-              ))}
-            </div>
-            {local && <p className="mt-6 text-xs text-fu-muted">{m.login.forgotDev}</p>}
-          </section>
+            <p className="mt-4 text-sm text-fu-muted">{m.login.forgotHelp}</p>
+            <p className="mt-5 text-center text-sm">{link('login', m.login.backToLogin, inkLink)}</p>
+          </>
         )}
-
-        <p className="mt-8 text-xs text-fu-muted">{m.login.note}</p>
-        {local && view !== 'forgot' && <p className="mt-2 text-xs text-fu-muted">{m.login.devNote}</p>}
-        <button type="button" className="mt-8 inline-flex items-center gap-1 self-start text-xs text-fu-muted hover:text-fu-ink" onClick={() => setLang(lang === 'tr' ? 'en' : 'tr')}>
-          <Icons.Language size={14} />
-          {m.common.switchLanguage}
-        </button>
       </div>
-    </AuthPhotoLayout>
+    </AuthFrame>
   );
 }

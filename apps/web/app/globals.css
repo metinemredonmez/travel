@@ -178,24 +178,21 @@ body:has(.ap-root) {
   margin: 0;
 }
 
-.ap-root {
-  --ap-surface: #ffffff;
-  --ap-ink: #14202e;
-  --ap-field: #ffffff;
-  --ap-line: #c5ccd6;
-  --ap-muted: #5a6573;
-  --ap-error: #a40000;
-  --ap-accent: #014bae;
-  --ap-accent-ink: #ffffff;
-  --ap-focus: #014bae;
-  color-scheme: light;
-}
+.ap-root { color-scheme: light; }
+.ap-root.dark { color-scheme: dark; }
+.ap-panel p { margin-block: 0.5rem; overflow-wrap: anywhere; }
+.ap-panel input::placeholder { color: var(--ap-muted); opacity: 1; }
+.ap-panel :is(a,button.link) { display: inline-flex; min-height: 44px; align-items: center; }
+.ap-panel button.link { justify-self: center; text-underline-offset: 4px; }
+.ap-panel button:not(.link) { width: 100%; }
+.ap-panel button:hover { text-decoration: underline; }
 
 .ap-panel h1 {
   margin: 0 0 0.5rem;
-  font-size: 1.6rem;
+  font-weight: 600;
+  font-size: 2.25rem;
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.035em;
 }
 
 /* Başlığın altındaki kısa açıklama; formdan önce boşluk bırakır. */
@@ -216,31 +213,32 @@ body:has(.ap-root) {
 }
 
 .ap-panel .ap-legal {
-  margin-top: 1rem;
+  margin-top: 0.5rem;
 }
 
 .ap-panel form,
 .ap-panel section {
   gap: 0.6rem;
+  min-width: 0;
 }
 
 .ap-panel input,
 .ap-panel select {
   box-sizing: border-box;
   width: 100%;
-  min-height: 2.75rem;
+  min-height: 3rem;
   padding: 0.6rem 1rem;
   border: 1px solid var(--ap-line);
-  border-radius: 999px;
+  border-radius: 0.875rem;
   background: var(--ap-field);
-  color: inherit;
+  color: var(--ap-ink);
 }
 
 .ap-panel button:not(.link) {
-  min-height: 2.75rem;
+  min-height: 3rem;
   padding: 0.65rem 1.25rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0.875rem;
   background: var(--ap-accent);
   color: var(--ap-accent-ink);
   font-weight: 600;
@@ -248,7 +246,7 @@ body:has(.ap-root) {
 }
 
 .ap-panel button.link {
-  color: inherit;
+  color: var(--ap-ink);
 }
 
 .ap-panel a {
@@ -272,19 +270,4 @@ body:has(.ap-root) {
 
 .ap-panel .error {
   color: var(--ap-error);
-}
-
-@media (prefers-color-scheme: dark) {
-  .ap-root {
-    --ap-surface: #0d1520;
-    --ap-ink: #e7edf4;
-    --ap-field: #131e2b;
-    --ap-line: #2d3b4c;
-    --ap-muted: #a3afbd;
-    --ap-error: #ff8a80;
-    --ap-accent: #5b9bf5;
-    --ap-accent-ink: #04111f;
-    --ap-focus: #8dbaf8;
-    color-scheme: dark;
-  }
 }

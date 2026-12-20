@@ -3,12 +3,21 @@
 // istemcilerinin ve güvenlik tarayıcılarının ön izlemesi tokeni tüketemez. Kişi "Giriş yap"a basınca bir kez
 // `POST /v1/auth/otp/link` çağrılır. Token okunur okunmaz adres çubuğundan ve tarayıcı geçmişinden silinir.
 import type { Schemas } from '@travel/contract';
+import { useCopy } from '../../auth-page';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { LINK_MESSAGES, type LinkOutcome, linkOutcome, linkToken } from '../../../lib/login-link';
 
 type Problem = { code?: string };
 
+const english = {
+  invalid: 'This link is invalid, expired or already used. Request another code.',
+  rateLimited: 'Too many attempts. Please try again later.',
+  retry: 'Please try again later.',
+  betaRequired: 'Enter an invitation code to create an account',
+};
+
 export function LinkForm() {
+  const t = useCopy();
   // undefined: henüz okunmadı (sunucu çizimi); null: bağlantı yok ya da bozuk.
   const [token, setToken] = useState<string | null | undefined>(undefined);
   const [outcome, setOutcome] = useState<LinkOutcome | null>(null);
@@ -60,17 +69,17 @@ export function LinkForm() {
     if (result === 'signedIn' || result === 'invalid') setToken(null);
   }
 
-  if (token === undefined) return <p>Yükleniyor…</p>;
+  if (token === undefined) return <p>{t('Yükleniyor…', 'Loading…')}</p>;
 
   if (outcome === 'signedIn') {
     return (
       <section>
         <p>
-          Giriş yapıldı{user?.email ? ': ' : '.'}
+          {t('Giriş yapıldı', 'Signed in')}{user?.email ? ': ' : '.'}
           {user?.email && <strong>{user.email}</strong>}
         </p>
         <p>
-          <a href="/">Ana sayfaya dön</a>
+          <a href="/">{t('Ana sayfaya dön', 'Back to home')}</a>
         </p>
       </section>
     );
@@ -80,10 +89,10 @@ export function LinkForm() {
     return (
       <section>
         <p role="alert" className="error">
-          {outcome === 'invalid' ? LINK_MESSAGES.invalid : 'Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın ya da giriş sayfasından yeni kod isteyin.'}
+          {outcome === 'invalid' ? t(LINK_MESSAGES.invalid, english.invalid) : t('Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın ya da giriş sayfasından yeni kod isteyin.', 'The link is incomplete. Open it again from your email.')}
         </p>
         <p>
-          <a href="/giris">Giriş sayfasına git</a>
+          <a href="/giris">{t('Giriş sayfasına git', 'Go to sign in')}</a>
         </p>
       </section>
     );
@@ -91,23 +100,23 @@ export function LinkForm() {
 
   return (
     <form onSubmit={(e) => void submit(e)}>
-      <p>Bu cihazda oturum açmak için düğmeye basın. Bağlantı tek kullanımlıktır; kullanılınca e-postadaki kod da geçersiz olur.</p>
+      <p>{t('Bu cihazda oturum açmak için düğmeye basın. Bağlantı tek kullanımlıktır; kullanılınca e-postadaki kod da geçersiz olur.', 'Sign in on this device. Using this single-use link also invalidates the code in your email.')}</p>
       {outcome === 'betaRequired' && (
         <>
-          <label htmlFor="beta">Davet kodu</label>
+          <label htmlFor="beta">{t('Davet kodu', 'Invitation code')}</label>
           <input id="beta" name="beta" autoComplete="off" required value={betaCode} onChange={(e) => setBetaCode(e.target.value)} />
         </>
       )}
       <button type="submit" disabled={busy}>
-        Giriş yap
+        {t('Giriş yap', 'Sign in')}
       </button>
       {outcome !== null && (
         <p role="alert" className="error">
-          {LINK_MESSAGES[outcome]}
+          {t(LINK_MESSAGES[outcome], english[outcome])}
         </p>
       )}
       <p className="note">
-        Bu isteği siz yapmadıysanız sayfayı kapatın; hesabınızda değişiklik yapılmaz. <a href="/giris">Kodla giriş</a>
+        {t('Bu isteği siz yapmadıysanız sayfayı kapatın; hesabınızda değişiklik yapılmaz.', 'If you did not request this, close the page. Your account will stay unchanged.')} <a href="/giris">{t('Kodla giriş', 'Sign in with a code')}</a>
       </p>
     </form>
   );

@@ -4,6 +4,7 @@
 // Aynı origin: istekler /v1 üzerinden api'ye gider, CORS yok.
 // Oturum çerezi HttpOnly'dir; JS yalnız CSRF değerini okur ve durum değiştiren isteklere ekler (WEB-03).
 import type { Schemas } from '@travel/contract';
+import { useCopy } from '../auth-page';
 import { type FormEvent, useEffect, useState } from 'react';
 import { csrfFromCookie as readCsrf } from '../../lib/csrf';
 
@@ -24,19 +25,30 @@ const MESSAGES: Record<string, string> = {
 async function post<T>(path: string, body: unknown, csrf?: string): Promise<{ ok: true; data: T } | { ok: false; problem: Problem }> {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (csrf) headers['x-csrf-token'] = csrf;
-  const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) }).catch(() => null);
+  if (!res) return { ok: false, problem: {} };
   if (res.status === 204) return { ok: true, data: undefined as T };
   const json = (await res.json().catch(() => ({}))) as T & Problem;
   return res.ok ? { ok: true, data: json } : { ok: false, problem: json };
 }
 
-function message(problem: Problem): string {
+const EN: Record<string, string> = {
+  'otp-invalid': 'The code is invalid, expired or already used. Request a new code.',
+  'captcha-required': 'Too many attempts. Try again later.',
+  'rate-limited': 'Too many requests. Try again later.',
+  'beta-invite-required': 'New accounts require an invitation code during the closed beta.',
+  'csrf-failed': 'Session verification failed. Refresh and try again.',
+  'unsupported-media-type': 'Could not send the request.',
+};
+
+function message(problem: Problem, t: ReturnType<typeof useCopy>): string {
   const field = problem.errors?.[0];
-  if (field) return field.detail;
-  return MESSAGES[problem.code ?? ''] ?? 'Beklenmeyen bir hata oluştu.';
+  if (field) return t(field.detail, 'Please check the information you entered.');
+  return t(MESSAGES[problem.code ?? ''] ?? 'Beklenmeyen bir hata oluştu.', EN[problem.code ?? ''] ?? 'Something went wrong. Please try again.');
 }
 
 export function LoginForm() {
+  const t = useCopy();
   const [step, setStep] = useState<Step>('loading');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -46,7 +58,7 @@ export function LoginForm() {
   const [challengeId, setChallengeId] = useState('');
   const [user, setUser] = useState<Schemas['User'] | null>(null);
   const [csrf, setCsrf] = useState<string | undefined>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -58,16 +70,16 @@ export function LoginForm() {
       } else {
         setStep('email');
       }
-    });
+    }).catch(() => setStep('email'));
   }, []);
 
   async function requestCode(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError('');
+    setError(null);
     const r = await post<Schemas['OtpChallenge']>('/v1/auth/otp/request', { email: email.trim(), purpose: 'login' });
     setBusy(false);
-    if (!r.ok) return setError(message(r.problem));
+    if (!r.ok) return setError(r.problem);
     setChallengeId(r.data.challengeId);
     setCode('');
     setStep('code');
@@ -76,14 +88,14 @@ export function LoginForm() {
   async function verify(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError('');
+    setError(null);
     const body: Schemas['OtpVerifyInput'] = { challengeId, code: code.trim(), client: 'web' };
     if ((needsBeta || hasInvite) && betaCode.trim()) body.betaInviteCode = betaCode.trim().toUpperCase();
     const r = await post<Schemas['AuthResult']>('/v1/auth/otp/verify', body);
     setBusy(false);
     if (!r.ok) {
       if (r.problem.code === 'beta-invite-required') setNeedsBeta(true);
-      return setError(message(r.problem));
+      return setError(r.problem);
     }
     setUser(r.data.user ?? null);
     setCsrf(r.data.csrfToken ?? csrfFromCookie());
@@ -94,7 +106,7 @@ export function LoginForm() {
     setBusy(true);
     const r = await post<undefined>('/v1/auth/logout', {}, csrf);
     setBusy(false);
-    if (!r.ok) return setError(message(r.problem));
+    if (!r.ok) return setError(r.problem);
     setUser(null);
     setEmail('');
     setNeedsBeta(false);
@@ -103,25 +115,25 @@ export function LoginForm() {
     setStep('email');
   }
 
-  if (step === 'loading') return <p>Yükleniyor…</p>;
+  if (step === 'loading') return <p>{t('Yükleniyor…', 'Loading…')}</p>;
 
   if (step === 'signedIn') {
     return (
       <section>
         <p>
-          Giriş yapıldı: <strong>{user?.email}</strong>
+          {t('Giriş yapıldı', 'Signed in')} · <strong>{user?.email}</strong>
         </p>
         <button type="button" onClick={() => void logout()} disabled={busy}>
-          Çıkış yap
+          {t('Çıkış yap', 'Sign out')}
         </button>
-        {error && <p role="alert" className="error">{error}</p>}
+        {error && <p role="alert" className="error">{message(error, t)}</p>}
       </section>
     );
   }
 
   const invite = (required: boolean) => (
     <>
-      <label htmlFor="beta">Davet kodu</label>
+      <label htmlFor="beta">{t('Davet kodu', 'Invitation code')}</label>
       <input
         id="beta"
         name="beta"
@@ -140,9 +152,10 @@ export function LoginForm() {
     return (
       <form onSubmit={(e) => void verify(e)}>
         <p>
-          <strong>{email.trim()}</strong> adresine 6 haneli bir kod gönderdik. Kod 10 dakika geçerli.
+          {t('6 haneli kodu bu adrese gönderdik', 'We sent a six-digit code to')} <strong>{email.trim()}</strong>.
+          {' '}{t('Kod 10 dakika geçerli.', 'The code expires in 10 minutes.')}
         </p>
-        <label htmlFor="code">Kod</label>
+        <label htmlFor="code">{t('Kod', 'Code')}</label>
         <input
           id="code"
           name="code"
@@ -156,19 +169,19 @@ export function LoginForm() {
         />
         {(needsBeta || hasInvite) && invite(needsBeta)}
         <button type="submit" className="ap-block" disabled={busy}>
-          Giriş yap
+          {t('Giriş yap', 'Sign in')}
         </button>
         <button type="button" className="link" onClick={() => setStep('email')} disabled={busy}>
-          Farklı e-posta / yeni kod
+          {t('Farklı e-posta / yeni kod', 'Change email or request another code')}
         </button>
-        {error && <p role="alert" className="error">{error}</p>}
+        {error && <p role="alert" className="error">{message(error, t)}</p>}
       </form>
     );
   }
 
   return (
     <form onSubmit={(e) => void requestCode(e)}>
-      <label htmlFor="email">E-posta</label>
+      <label htmlFor="email">{t('E-posta', 'Email')}</label>
       <input
         id="email"
         name="email"
@@ -177,23 +190,23 @@ export function LoginForm() {
         autoComplete="email"
         spellCheck={false}
         maxLength={254}
-        placeholder="ad@ornek.com"
+        placeholder={t('ad@ornek.com', 'name@example.com')}
         required
         value={email}
         onChange={(e) => setEmail(e.target.value)}
       />
       {hasInvite && invite(false)}
       <button type="submit" className="ap-block" disabled={busy}>
-        Devam et
+        {t('Devam et', 'Continue')}
       </button>
       {!hasInvite && (
         <button type="button" className="link" onClick={() => setHasInvite(true)}>
-          Davet kodum var
+          {t('Davet kodum var', 'I have an invitation code')}
         </button>
       )}
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && <p role="alert" className="error">{message(error, t)}</p>}
       {/* [HUKUK-UZMAN] Aydınlatma metni hazırlanınca bağlantı eklenecek; sürümü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
-      <p className="note ap-legal">Devam ederek kişisel verilerin işlenmesine ilişkin aydınlatma metnini (taslak) okuduğunuzu kabul edersiniz.</p>
+      <p className="note ap-legal">{t('Devam ederek kişisel verilerin işlenmesine ilişkin aydınlatma metnini (taslak) okuduğunuzu kabul edersiniz.', 'By continuing, you acknowledge that you have read the draft privacy notice on personal data processing.')}</p>
     </form>
   );
 }

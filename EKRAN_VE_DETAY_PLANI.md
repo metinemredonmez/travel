@@ -145,14 +145,22 @@ flowchart LR
   - `api-admin` video için `Range` isteğine 206 döner (Safari bunu ister).
   - Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
 - **Marka (sahip kararı, 20.12.2026):** görünen ad `birezerve`, logo işareti `b`; panelde "birezerve yönetim". Kod ve paket adları `travel` kalır (docs/03-naming.md "Karar").
+- **Renk paleti, tema ve dil (20.12.2026):**
+  - İçerik tarafının sağ üstünde üç araç var: palet seçici, açık/koyu tema düğmesi, TR/EN düğmesi. Tercih tarayıcıda saklanır; depolama kapalıysa sayfa varsayılanla açılır.
+  - Paletler sahibin renk paketinden gelir: 7 referans, platform önerisi ve platforma özel 37 alternatif; panelde ve sitede 45'er seçenek. Her palet koyudan açığa altı tondur ve açık ile koyu temada rollere bağlanır (zemin, alan, yazı, ikincil yazı, ana düğme, kenar ve odak).
+  - İlk açılıştaki palet: panelde paketin önerdiği Gece mavisi (indigo `#4756B5`), sitede paketin Okyanus paleti (`#0058C7`). Paket site için çam yeşili öneriyor; sahibin aynı günkü "yeşil kullanma" kararı nedeniyle varsayılan mavi bırakıldı (**açık karar**, EKSIKLER "Bekleyen kararlar").
+  - Palet yalnız giriş ekranlarını ve yerel IdP sayfasını boyar. Panelin içi henüz eski belirteçlerle (okyanus mavisi vurgu, lacivert menü) durur; kesin palet seçilince panelin içine de uygulanır ve seçici kaldırılır.
+  - Renkler belirteç dosyalarındadır (`apps/admin/styles/ingot/travel.css`, `apps/web/app/auth-tokens.css`); bileşende ham renk yok. Ad listeleri, CSS ve yerel IdP kopyası aynı sırada tutulur (`packages/auth-layout/test/palettes.test.ts`).
+  - Kontrast (WCAG 2.2 AA): 45 paletin açık ve koyu temasında yazı, ikincil yazı, düğme yazısı, alan kenarı ve odak oranları hesaplandı; eşiğin altında değer yok.
 - **Form (klasik görünüm):**
   - Panel (SSO kalır, parola yok; sahip kararı 20.12.2026: "giriş, kayıt, şifremi unuttum hepsi olsun"):
-    - Üstte iki sekme: "Giriş yap" ve "Kayıt ol" (`role="tablist"`, ok tuşlarıyla geçiş). Görünüm adreste paylaşılabilir: `#kayit`, `#sifremi-unuttum`.
+    - Sade düzen (sahip, 20.12.2026: "daha minimalist"): sekme çubuğu, adım listesi ve dipnot yok. Her görünümde başlık, tek satır açıklama, tek ana düğme ve küçük bağlantılar var. Görünüm adreste paylaşılabilir: `#kayit`, `#sifremi-unuttum`; görünüm değişince odak yeni başlığa gider.
     - Giriş yap: "İş e-postası" alanı (sağında "Şifremi unuttum"), "Devam et", "veya" çizgisi, "Google ile devam et"; altta "Hesabın yok mu? Kayıt ol".
-    - Kayıt ol: üç adım (davet iste, şirket hesabınla kayıt ol, rolün iki yöneticiyle verilir), e-posta alanı, "Şirket hesabımla kayıt ol" ve "Google ile kayıt ol". İkisi de aynı SSO girişini başlatır; ilk girişte rolsüz hesap açılır (JIT), davetsiz rol yok (AZ-05, ADM-07).
-    - Şifremi unuttum: panel parola tutmaz; "Google hesabımı kurtar" Google hesap kurtarma sayfasını yeni sekmede açar (`rel="noopener noreferrer"`). İki aşamalı doğrulama cihazı kaybında şirketin Google Workspace yöneticisi; rol değişmez.
+    - Kayıt ol: aynı alan, "Kayıt ol" ve "Google ile kayıt ol"; altta "Hesabın var mı? Giriş yap". İkisi de aynı SSO girişini başlatır; ilk girişte rolsüz hesap açılır (JIT), davetsiz rol yok (AZ-05, ADM-07).
+    - Şifremi unuttum: panel parola tutmaz; "Google hesabımı kurtar" Google hesap kurtarma sayfasını yeni sekmede açar (`rel="noopener noreferrer"`). Doğrulama cihazı kaybında şirketin BT ekibi; altta "Girişe dön".
+    - IdP dönüşü (`/giris/donus`): bekleme, hata ve yeniden doğrulama sonucu aynı çerçevede; tek düğme ("Giriş sayfasına dön" ya da geldiği sayfaya dön).
     - E-posta IdP'ye yalnız hesap seçimi ipucu olarak gider (`login_hint`). Kimlik IdP'nin imzalı belirtecinden gelir; ipucu saklanmaz (AUT-01).
-    - Yerelde Google düğmesi yerine yerel deneme IdP'si açılır.
+    - Yerelde Google düğmesi yerine "Deneme hesabı seç" görünür ve yerel deneme IdP'si açılır. IdP sayfası hesap seçicidir: üç deneme hesabı, "MFA ile giriş" ve "MFA olmadan (hata denemesi)". Sayfada betik yoktur; stil CSP'de özetiyle (`style-src 'sha256-…'`) izinlidir.
   - Web: bugün "Giriş yap veya kaydol" tek akış (e-posta → 6 haneli kod). **Sahip kararı (20.12.2026): parolalı klasik giriş** (e-posta + parola, kayıt, e-postayla şifre sıfırlama); ayrı dilim, EKSIKLER G-69.
     - Yeni hesap kapalı betada davet koduyla açılır. Kod baştan "Davet kodum var" ile ya da sunucu isteyince girilir.
     - Web'de Google ile giriş yok; arka ucu olmayan düğme konmadı (U-10 OIDC'si ayrı iş).

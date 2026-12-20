@@ -3,6 +3,7 @@
 // istemcilerinin ve güvenlik tarayıcılarının ön izlemesi ret yazamaz. Kişi düğmeye basınca bir kez
 // `POST /v1/marketing-unsubscribe/<token>` çağrılır (uç kimliksizdir; oturum ve CSRF gerekmez). Token okunur okunmaz
 // adres çubuğundan ve geçmişten silinir. Posta istemcisindeki "Abonelikten çık" düğmesi aynı ucu sayfasız çağırır.
+import { useCopy } from '../../auth-page';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   UNSUBSCRIBE_MESSAGES,
@@ -13,7 +14,14 @@ import {
 
 type Problem = { code?: string };
 
+const english = {
+  invalid: 'This link is invalid or expired. Use account settings or iys.org.tr to unsubscribe.',
+  rateLimited: 'Too many attempts. Please try again later.',
+  retry: 'Please try again later.',
+};
+
 export function UnsubscribeForm() {
+  const t = useCopy();
   // undefined: henüz okunmadı (sunucu çizimi); null: bağlantı yok ya da bozuk.
   const [token, setToken] = useState<string | null | undefined>(undefined);
   const [outcome, setOutcome] = useState<UnsubscribeOutcome | null>(null);
@@ -57,18 +65,17 @@ export function UnsubscribeForm() {
     if (result === 'done' || result === 'invalid') setToken(null);
   }
 
-  if (token === undefined) return <p>Yükleniyor…</p>;
+  if (token === undefined) return <p>{t('Yükleniyor…', 'Loading…')}</p>;
 
   if (outcome === 'done') {
     return (
       <section>
-        <p>Ret kaydedildi. Bu adrese artık kampanya ve duyuru e-postası gönderilmez.</p>
+        <p>{t('Ret kaydedildi. Bu adrese artık kampanya ve duyuru e-postası gönderilmez.', 'You have unsubscribed from offers and announcements.')}</p>
         <p className="note">
-          Giriş kodu ve plan bildirimleri gibi işlem e-postaları gelmeye devam eder. Fikrinizi değiştirirseniz hesap
-          ayarlarından yeniden izin verebilirsiniz.
+          {t('Giriş kodu ve plan bildirimleri gibi işlem e-postaları gelmeye devam eder. Fikrinizi değiştirirseniz hesap ayarlarından yeniden izin verebilirsiniz.', 'You will still receive sign-in codes and plan notifications. You can opt back in from your account settings.')}
         </p>
         <p>
-          <a href="/">Ana sayfaya dön</a>
+          <a href="/">{t('Ana sayfaya dön', 'Back to home')}</a>
         </p>
       </section>
     );
@@ -78,10 +85,10 @@ export function UnsubscribeForm() {
     return (
       <section>
         <p role="alert" className="error">
-          {outcome === 'invalid' ? UNSUBSCRIBE_MESSAGES.invalid : 'Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın.'}
+          {outcome === 'invalid' ? t(UNSUBSCRIBE_MESSAGES.invalid, english.invalid) : t('Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın.', 'The link is incomplete. Open it again from your email.')}
         </p>
         <p>
-          <a href="/">Ana sayfaya dön</a>
+          <a href="/">{t('Ana sayfaya dön', 'Back to home')}</a>
         </p>
       </section>
     );
@@ -90,15 +97,14 @@ export function UnsubscribeForm() {
   return (
     <form onSubmit={(e) => void submit(e)}>
       <p>
-        Kampanya ve duyuru e-postalarını artık almak istemiyorsanız düğmeye basın. Ret ücretsizdir ve hemen uygulanır;
-        bu adrese bağlı hesap ve bekleme listesi kaydının ikisi için de geçerlidir.
+        {t('Kampanya ve duyuru e-postalarını artık almak istemiyorsanız düğmeye basın. Ret ücretsizdir ve hemen uygulanır; bu adrese bağlı hesap ve bekleme listesi kaydının ikisi için de geçerlidir.', 'Unsubscribe from offers and announcements for both your account and waitlist entry. This is free and takes effect immediately.')}
       </p>
       <button type="submit" disabled={busy}>
-        E-postalardan çık
+        {t('E-postalardan çık', 'Unsubscribe')}
       </button>
       {outcome !== null && (
         <p role="alert" className="error">
-          {UNSUBSCRIBE_MESSAGES[outcome]}
+          {t(UNSUBSCRIBE_MESSAGES[outcome], english[outcome])}
         </p>
       )}
     </form>

@@ -2,11 +2,10 @@
 // IdP dönüşü (ADM-S): `code` ve `state` adres satırından alınır, hemen silinir (geçmişte ve Referer'da kalmaz;
 // Referrer-Policy: no-referrer), girişim kimliğiyle api-admin'e gönderilir. Kod tek kullanımlıktır.
 // Düzen giriş sayfasıyla aynı fotoğraflı kalıp ve aynı fotoğraf (önbellekten gelir, sayfa geçişinde sıçrama olmaz).
-import { AuthPhotoLayout } from '@travel/auth-layout';
+import { AuthFrame, authButton } from '@/components/auth-frame';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { secondaryButton } from '@/components/buttons';
 import { ApiError, api, takeSso } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 
@@ -17,7 +16,7 @@ type View =
   | { kind: 'reauthFailed'; mfa: boolean; returnTo: string };
 
 export default function CallbackPage() {
-  const { m, lang } = useI18n();
+  const { m } = useI18n();
   const router = useRouter();
   const started = useRef(false);
   const [view, setView] = useState<View>({ kind: 'working' });
@@ -46,36 +45,24 @@ export default function CallbackPage() {
   }, [router]);
 
   return (
-    <AuthPhotoLayout
-      photo="sisli-gol"
-      video="sisli-gol"
-      lang={lang}
-      className="bg-fu-surface"
-      brand={
-        <>
-          <span className="ap-mark" aria-hidden>b</span>
-          {m.brand}
-        </>
-      }
-      title={m.login.panelTitle}
-    >
+    <AuthFrame>
       <div>
         {view.kind === 'working' ? (
           <p className="text-sm text-fu-body" role="status">{m.callback.working}</p>
         ) : view.kind === 'reauthFailed' ? (
           <>
-            <h1 className="mb-2 text-xl font-medium text-fu-ink">{m.callback.reauthTitle}</h1>
+            <h1 className="mb-2 text-3xl font-semibold tracking-tight text-fu-ink">{m.callback.reauthTitle}</h1>
             <p className="mb-6 text-sm text-fu-body" role="alert">{view.mfa ? m.callback.reauthMfa : m.callback.reauthFailed}</p>
-            <Link className={secondaryButton} href={view.returnTo}>{m.callback.reauthBack}</Link>
+            <Link className={authButton} href={view.returnTo}>{m.callback.reauthBack}</Link>
           </>
         ) : (
           <>
-            <h1 className="mb-2 text-xl font-medium text-fu-ink">{m.callback.failedTitle}</h1>
+            <h1 className="mb-2 text-3xl font-semibold tracking-tight text-fu-ink">{m.callback.failedTitle}</h1>
             <p className="mb-6 text-sm text-fu-body" role="alert">{m.callback[view.reason]}</p>
-            <Link className={secondaryButton} href="/giris">{m.callback.back}</Link>
+            <Link className={authButton} href="/giris">{m.callback.back}</Link>
           </>
         )}
       </div>
-    </AuthPhotoLayout>
+    </AuthFrame>
   );
 }

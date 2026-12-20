@@ -1133,6 +1133,85 @@ Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2 ve [docs/03-
 
 - Web girişi G-69 ile yeniden yapılınca aynı sekme düzeni ("Giriş yap", "Kayıt ol", "Şifremi unuttum") web'e de gelsin; iki uygulama aynı görünür.
 
+## 14. Giriş ekranlarının sade düzeni ve renk paletleri (20.12.2026)
+
+Sahip, §13'teki sekmeli girişi beğenmedi ("daha minimalist", "renkler çok kötü") ve bir renk paketi verdi (37 tasarım referansı için üç arayüzde 111 öneri). Düzeni ve palet seçiciyi ikinci bir kodlama aracı yazdı; bu bölüm onun çıktısının gerçek uygulamada gezilmesi ve düzeltilmesidir. Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2.
+
+**Ortam:** Yerel üretim derlemeleri. Panel `api-admin` (:3100), yerel deneme IdP'si (:3190), site `next start` (:3000). Sitenin arka ucu (genel API) bu turda **çalışmıyordu**. Tıklama ve klavye denemeleri uygulamanın tarayıcı panelinde, 20 ekran görüntüsü headless Chrome ile alındı. Kimlikler deneme adlarıdır (Deniz, Ada, Kerem; `example.com`). Görüntüler: `docs/denetim/2026-12-20/foto-28…47`.
+
+### Doğrulanmış
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| J1 | Panel girişi | `/giris` | Sekme yok; başlık, tek satır açıklama, alan, "Devam et", "veya", "Deneme hesabı seç", "Hesabın yok mu? Kayıt ol". Sağ üstte palet seçici, tema ve dil düğmesi. Açık ve koyu, 1440 ve 390 px | 28–31 |
+| J2 | Kayıt ol | `/giris#kayit` | Bağlantıyla geçiş, adres `#kayit`, odak başlıkta. Geçersiz e-posta ("gecersiz adres") → alanın altında hata, `aria-invalid`, istek gitmedi | 32–35 |
+| J3 | Şifremi unuttum | `/giris#sifremi-unuttum` | İngilizcede başlık ve metinler; kurtarma bağlantısı `accounts.google.com/signin/recovery`, `target="_blank"`, `rel="noopener noreferrer"`; "Girişe dön" giriş görünümüne döndürdü | 36–39 |
+| J4 | Palet, tema, dil | `/giris` | Palet değişince zemin ve düğme rengi değişti, tercih `localStorage`'a yazıldı; tema düğmesi koyu temaya geçirdi; dil düğmesi tüm metinleri ve araç etiketlerini çevirdi | — |
+| J5 | Yerel IdP | `:3190/authorize` | Hesap seçici açıldı; sayfada betik yok, konsolda CSP ihlali yok. "MFA olmadan" → panel "Giriş tamamlanamadı … MFA tamamlanmadı" ekranını gösterdi (AUT-01 olumsuz). "MFA ile giriş" → panel açıldı | 40–43 |
+| J6 | Yeniden doğrulama | `/hesabim` | "Şimdi yeniden doğrula" → IdP başlığı "Hesabını yeniden doğrula" → MFA ile dönüşte kart "Geçerli: … saatine kadar" gösterdi (SES-03) | — |
+| J7 | Site girişi | `:3000/giris` | Aynı çerçeve ve araçlar; palet, tema ve dil değişti. Arka uç kapalıyken "Devam et" → "Bir şeyler ters gitti…" hatası göründü, sayfa çökmedi | 44–47 |
+| J8 | Sitenin kardeş sayfaları | `/giris/baglanti`, `/bekleme/onay`, `/eposta/cik` | Dördü de 200 döndü; eksik bağlantı durumunda hata metni ve dönüş bağlantısı göründü | — |
+
+**Turda bulunup düzeltilenler:**
+
+| # | Bulgu | Düzeltme |
+|---|---|---|
+| 1 | Varsayılan palet gri (Gece Arduvazı) idi; sahibin paketindeki önerilen renkler açılır listede kalıyordu | Varsayılan: panelde paketin önerdiği Gece mavisi, sitede paketin Okyanus paleti; yerel IdP panelle aynı |
+| 2 | Panelin içindeki üç "yeniden doğrula" düğmesi giriş paletiyle ve tam genişlikte çiziliyordu (Hesabım kartı, Yöneticiler satırı ve iletişim kutusu) | İki panel sayfası eski hâline döndü; panelin içi kendi düğme sınıflarını kullanır |
+| 3 | Fotoğraf tarafındaki metin "Tesisleri ve rezervasyonları tek yerden yönet" idi; panelde rezervasyon yönetimi yok | "Tesisleri ve doğrulamaları tek yerden yönet." (TR ve EN) |
+| 4 | Sitede tema ve dil tercihi `localStorage`'a korumasız erişiyordu; depolama engelliyken giriş sayfası açılmazdı | Okuma ve yazma `try/catch` içinde; depolama yoksa varsayılanla açılır |
+| 5 | Koyu fotoğraflar (gece kampı) güçlü karartmanın altında görünmüyordu | Koyu fotoğraflarda karartma hafifletildi; açık ve sisli fotoğraflarda beyaz yazının kontrastı için güçlü kaldı |
+| 6 | Palet listesi üç ayrı yerde (ad listesi, CSS, yerel IdP) elle tutuluyordu | Sıra ve renk tutarlılığını denetleyen test eklendi |
+| 7 | İngilizce marka metni "birezerve yönetim" olmuştu | "birezerve admin" (önceki karar) |
+
+**Testler (yerel, 20.12.2026):**
+
+| Test | Sonuç |
+|---|---|
+| Panel `tsc --noEmit`, `pnpm build` | Geçti |
+| Panel birim testleri | 7/7 |
+| Site `pnpm build`, birim testleri | Geçti, 13/13 |
+| `@travel/auth-layout` testleri | 10/10 (3 yeni: palet tutarlılığı) |
+| API derleme ve birim testleri (yerel IdP'nin üretimde başlamaması dahil) | 316/316 |
+| eslint (değişen dosyalar) | 0 hata |
+| Ingot `audit_ui` (giriş ve dönüş ekranı) | 0 bulgu |
+| Kontrast hesabı (45 palet × açık/koyu, panel ve site) | Eşiğin altında değer yok |
+
+**Güvenlik.** Güvenlik modeli değişmedi; yeni uç yok.
+- Panel yalnız kurumsal SSO; parola alanı yok, e-posta yalnız `login_hint` (AUT-01). MFA'sız dönüş reddedildi.
+- Yerel IdP yalnız `APP_PROFILE=local|ci` ile başlar (OPS-01, testte). Sayfada betik yok; CSP `default-src 'none'`, stil yalnız açılışta hesaplanan özetle izinli (WEB). `'unsafe-inline'` yok.
+- Palet, tema ve dil tercihi `localStorage`'da yalnız görünüm değeridir; kimlik ya da sır içermez.
+
+**Test edilmedi:**
+- Sitede e-posta kodu akışı (genel API kapalıydı); yalnız hata durumu görüldü.
+- Gerçek Google girişi ve hesap kurtarma sayfası (F-O6).
+- Safari ve Firefox; `light-dark()` ve `:has()` desteği yalnız Chromium'da görüldü.
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| J1–J4 Panel girişi | 8 | 9 | 9 | 9 | 9 | — | 9 | 9 | 9 | 9 |
+| J5 Yerel IdP | 8 | 9 | 9 | 9 | 9 | — | 9 | 9 | 9 | 9 |
+| J7–J8 Site girişi ve kardeşleri | 8 | 9 | 9 | 7 | 8 | — | test edilmedi | 8 | 9 | 8 |
+
+Görsel puanı kesin palet seçilene kadar 8'de kalır.
+
+### Açık bulgular
+
+| Kimlik | Önem | Bulgu | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O8 | Orta | Kesin palet seçilmedi; giriş ekranında 45 seçenekli seçici duruyor | Sahip bir palet seçsin; seçici ve kullanılmayan 44 palet kaldırılsın | W-1 / ADM |
+| F-O9 | Orta | Panelin içi eski renklerde (okyanus mavisi vurgu, lacivert menü); giriş ekranıyla uyumsuz | Seçilen palet `travel.css` belirteçlerine uygulanıp bütün panel sayfaları gezilsin | ADM |
+| F-O10 | Düşük | Sitede dil İngilizceye geçince sekme başlığı ve `<html lang>` Türkçe kalıyor (içerik `main lang="en"` ile işaretli) | Site geneli dil desteği gelince başlık ve kök dil de çevrilsin | W-1 |
+| F-O11 | Düşük | Panelde koyu tema sayfa açıldıktan sonra uygulanıyor; koyu tema kullananlar kısa bir açık kare görür (bu dilimden önce de vardı) | Tema, sayfa çizilmeden önce uygulanmalı (nonce'lu küçük betik ya da sunucu çerezi) | ADM |
+| F-O12 | Düşük | Yerel IdP'de palet seçimi panelden taşınmaz (sayfa betiksiz ve depolamasız); yalnız yerel geliştirme | Kesin palet seçilince IdP tek palete iner | ADM |
+
+### Öneri
+
+- Sahibin paketi site için çam yeşili öneriyor; aynı günkü "yeşil kullanma" kararı nedeniyle sitede varsayılan mavi (Okyanus) bırakıldı. Karar sahibindir.
+- Paketin işlev renkleri (rota mavisi, grup planı moru, fiyat kehribarı) giriş ekranlarında kullanılmadı; ilgili ekranlar (harita, grup planı, fiyat rozeti) yazılırken belirteç olarak eklenmeli.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

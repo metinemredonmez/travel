@@ -2,13 +2,21 @@
 // Bekleme listesi pazarlama izni onayı (0056, D4-04; çift onay). Sayfa açılınca token kendiliğinden gönderilmez:
 // e-posta istemcilerinin ve güvenlik tarayıcılarının ön izlemesi onay veremez. Kişi "Onaylıyorum"a basınca bir kez
 // `POST /v1/waitlist/marketing-confirmation` çağrılır. Token okunur okunmaz adres çubuğundan ve geçmişten silinir.
+import { useCopy } from '../../auth-page';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { csrfFromCookie } from '../../../lib/csrf';
 import { CONFIRM_MESSAGES, type ConfirmOutcome, confirmOutcome, confirmToken } from '../../../lib/waitlist-confirm';
 
 type Problem = { code?: string };
 
+const english = {
+  invalid: 'This link is invalid, expired or already used. Request another from the waitlist form.',
+  rateLimited: 'Too many attempts. Please try again later.',
+  retry: 'Please try again later.',
+};
+
 export function ConfirmForm() {
+  const t = useCopy();
   // undefined: henüz okunmadı (sunucu çizimi); null: bağlantı yok ya da bozuk.
   const [token, setToken] = useState<string | null | undefined>(undefined);
   const [outcome, setOutcome] = useState<ConfirmOutcome | null>(null);
@@ -57,15 +65,15 @@ export function ConfirmForm() {
     if (result === 'confirmed' || result === 'invalid') setToken(null);
   }
 
-  if (token === undefined) return <p>Yükleniyor…</p>;
+  if (token === undefined) return <p>{t('Yükleniyor…', 'Loading…')}</p>;
 
   if (outcome === 'confirmed') {
     return (
       <section>
-        <p>Teşekkürler, izniniz kaydedildi. Kampanya ve duyuru e-postaları bu adrese gönderilebilir.</p>
-        <p className="note">İzninizi istediğiniz zaman geri alabilirsiniz: e-postalardaki bağlantıdan ya da hesap açınca ayarlardan.</p>
+        <p>{t('Teşekkürler, izniniz kaydedildi. Kampanya ve duyuru e-postaları bu adrese gönderilebilir.', 'Thank you. You have opted in to receive offers and announcements.')}</p>
+        <p className="note">{t('İzninizi istediğiniz zaman geri alabilirsiniz: e-postalardaki bağlantıdan ya da hesap açınca ayarlardan.', 'You can unsubscribe anytime using the email link or your account settings.')}</p>
         <p>
-          <a href="/">Ana sayfaya dön</a>
+          <a href="/">{t('Ana sayfaya dön', 'Back to home')}</a>
         </p>
       </section>
     );
@@ -75,10 +83,10 @@ export function ConfirmForm() {
     return (
       <section>
         <p role="alert" className="error">
-          {outcome === 'invalid' ? CONFIRM_MESSAGES.invalid : 'Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın.'}
+          {outcome === 'invalid' ? t(CONFIRM_MESSAGES.invalid, english.invalid) : t('Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın.', 'The link is incomplete. Open it again from your email.')}
         </p>
         <p>
-          <a href="/">Ana sayfaya dön</a>
+          <a href="/">{t('Ana sayfaya dön', 'Back to home')}</a>
         </p>
       </section>
     );
@@ -87,18 +95,17 @@ export function ConfirmForm() {
   return (
     <form onSubmit={(e) => void submit(e)}>
       <p>
-        Bekleme listesine katılırken kampanya ve duyuru e-postaları almak istediğinizi belirttiniz. Onaylamak için düğmeye
-        basın. Bağlantı tek kullanımlıktır.
+        {t('Bekleme listesine katılırken kampanya ve duyuru e-postaları almak istediğinizi belirttiniz. Onaylamak için düğmeye basın. Bağlantı tek kullanımlıktır.', 'You requested offers and announcements when joining the waitlist. Confirm with this single-use link.')}
       </p>
       <button type="submit" disabled={busy}>
-        Onaylıyorum
+        {t('Onaylıyorum', 'Confirm')}
       </button>
       {outcome !== null && (
         <p role="alert" className="error">
-          {CONFIRM_MESSAGES[outcome]}
+          {t(CONFIRM_MESSAGES[outcome], english[outcome])}
         </p>
       )}
-      <p className="note">Bu isteği siz yapmadıysanız sayfayı kapatın; onaylamadıkça size kampanya e-postası gönderilmez.</p>
+      <p className="note">{t('Bu isteği siz yapmadıysanız sayfayı kapatın; onaylamadıkça size kampanya e-postası gönderilmez.', 'If you did not request this, close the page. No offers will be sent without confirmation.')}</p>
     </form>
   );
 }

@@ -13,8 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export default function LoginLinkPage() {
   return (
-    <AuthPage photo="sisli-kamp-sabahi">
-      <h1>Giriş bağlantısı</h1>
+    <AuthPage page="link" photo="sisli-kamp-sabahi">
       <LinkForm />
     </AuthPage>
   );

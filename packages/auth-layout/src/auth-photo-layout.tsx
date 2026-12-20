@@ -26,6 +26,8 @@ export interface AuthPhotoLayoutProps {
   className?: string;
   /** İçerik tarafına ek sınıf. */
   panelClassName?: string;
+  palette?: string;
+  tools?: ReactNode;
   children: ReactNode;
 }
 
@@ -33,7 +35,7 @@ function cx(...parts: (string | undefined)[]): string {
   return parts.filter(Boolean).join(' ');
 }
 
-export function AuthPhotoLayout({ photo, video, lang, brand, title, lead, className, panelClassName, children }: AuthPhotoLayoutProps) {
+export function AuthPhotoLayout({ photo, video, lang, brand, title, lead, className, panelClassName, palette, tools, children }: AuthPhotoLayoutProps) {
   const p = PHOTOS[photo];
   const s = SOURCES[photo];
   const avifSet = `${s.avif960} ${p.avif[0].width}w, ${s.avif1600} ${p.avif[1].width}w`;
@@ -41,11 +43,12 @@ export function AuthPhotoLayout({ photo, video, lang, brand, title, lead, classN
   // <picture> içindeki WebP ya da JPG'yi alır; `imageSizes` <img> ile aynı olduğu için aynı dosya iki kez inmez.
   preload(s.avif1600, { as: 'image', type: 'image/avif', imageSrcSet: avifSet, imageSizes: PHOTO_SIZES, fetchPriority: 'high' });
   return (
-    <main className={cx('ap-root', className)}>
+    <main lang={lang} data-palette={palette} className={cx('ap-root', className)}>
       {/* İçerik DOM'da önce: klavye odağı ve ekran okuyucu önce forma gelir; fotoğraf ızgarada solda ya da üstte. */}
       <section className={cx('ap-panel', panelClassName)}>
         <div className="ap-panel-inner">{children}</div>
       </section>
+      {tools}
       <aside className="ap-media" data-photo={photo} aria-label={CREDIT[lang]}>
         <picture>
           <source type="image/avif" srcSet={avifSet} sizes={PHOTO_SIZES} />

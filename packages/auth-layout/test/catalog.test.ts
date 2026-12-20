@@ -91,7 +91,7 @@ test('video bileşeni: yalnız geniş ekranda, hareket azaltma ve veri tasarrufu
 });
 
 test('CSS: her fotoğrafın zemin rengi ve kırpma odağı katalogla aynı; preload ile <img> aynı sizes', () => {
-  const css = readFileSync(join(ROOT, 'src', 'auth-layout.css'), 'utf8');
+  const css = ['auth-layout.css', 'media-tokens.css'].map(file => readFileSync(join(ROOT, 'src', file), 'utf8')).join('\n');
   for (const p of photos) {
     assert.ok(css.includes(`.ap-media[data-photo='${p.name}'] {\n  background-color: ${p.dominant};`), `${p.name}: zemin rengi`);
     assert.ok(css.includes(`.ap-media[data-photo='${p.name}'] .ap-img,\n.ap-media[data-photo='${p.name}'] .ap-video {\n  object-position: ${p.position};`), `${p.name}: odak`);

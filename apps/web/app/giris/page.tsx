@@ -11,9 +11,7 @@ export const dynamic = 'force-dynamic';
 
 export default function LoginPage() {
   return (
-    <AuthPage photo="sisli-gol" video="sisli-gol">
-      <h1>Giriş yap veya kaydol</h1>
-      <p className="auth-lead">E-postanı yaz, sana 6 haneli bir kod gönderelim. Hesabın yoksa ilk girişte açılır.</p>
+    <AuthPage page="login" photo="sisli-gol" video="sisli-gol">
       <LoginForm />
     </AuthPage>
   );
