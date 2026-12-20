@@ -119,7 +119,9 @@ export function forgetCsrf(): void {
 export const api = {
   me: () => call<AdminMe>('GET', '/admin/v1/me'),
   overview: () => call<AdminOverview>('GET', '/admin/v1/overview'),
-  startSso: () => call<AdminOidcStart>('POST', '/admin/v1/auth/oidc/start'),
+  // E-posta yalnız IdP'ye hesap seçimi ipucudur (login_hint); boşsa gövde gönderilmez.
+  startSso: (loginHint?: string) =>
+    call<AdminOidcStart>('POST', '/admin/v1/auth/oidc/start', loginHint === undefined ? undefined : { loginHint }),
   completeSso: async (input: { attemptId: string; code: string; state: string }) => {
     const me = await call<AdminMe>('POST', '/admin/v1/auth/oidc/callback', input);
     forgetCsrf();

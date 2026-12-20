@@ -1,8 +1,16 @@
-// Fotoğraflı giriş kalıbının fotoğraf kataloğu: tek kaynak (fotoğrafçı, Unsplash sayfası, konum, alt metin, dosyalar).
-// Lisans ve indirme kaydı: ../FOTOGRAF_KAYNAKLARI.md. Konum yalnız Unsplash sayfasında yazdığı gibidir; yazmıyorsa null.
-// Dosyalar 20.12.2026'da images.unsplash.com'dan indirildi; meta veri silinerek AVIF (960, 1600) ve WebP/JPG (1280) üretildi.
+// Fotoğraflı giriş kalıbının görsel kataloğu: tek kaynak (fotoğrafçı, kaynak sayfası, alt metin, dosyalar).
+// Lisans ve indirme kaydı: ../FOTOGRAF_KAYNAKLARI.md. Görseller Pexels'ten (Pexels Lisansı; sahip seçti, 20.12.2026).
+// Meta veri silinerek AVIF (960, 1600) ve WebP/JPG (1280) üretildi. Video poster karesi videonun ilk karesidir.
 
-export type PhotoName = 'sapanca-gol-iskele' | 'kartepe-sisli-orman' | 'igneada-kiyi-kanolar' | 'sapanca-orman-isik' | 'ayvalik-aksamustu-cadir' | 'ahsap-bungalov-orman';
+export type PhotoName =
+  | 'sisli-gol'
+  | 'sisli-kamp-sabahi'
+  | 'gece-orman-kampi'
+  | 'ormanda-ucak'
+  | 'kiyi-kampi'
+  | 'sade-oturma-odasi'
+  | 'sade-yemek-odasi';
+export type VideoName = 'sisli-gol';
 export type Lang = 'tr' | 'en';
 
 export interface PhotoVariant {
@@ -14,115 +22,156 @@ export interface PhotoVariant {
 export interface Photo {
   name: PhotoName;
   photographer: string;
-  /** Fotoğrafın Unsplash sayfası (kaynak satırındaki bağlantı). */
+  /** Görselin kaynak sayfası (kayıt için; sayfada gösterilmez). */
   sourceUrl: string;
-  location: string | null;
   alt: Record<Lang, string>;
-  /** CSS object-position: kırpmada fotoğrafın odağı. */
+  /** CSS object-position: kırpmada görselin odağı. */
   position: string;
-  /** Fotoğraf yüklenmeden önceki zemin rengi. */
+  /** Görsel yüklenmeden önceki zemin rengi. */
   dominant: string;
   avif: readonly [PhotoVariant, PhotoVariant];
   webp: PhotoVariant;
   jpg: PhotoVariant;
 }
 
+export interface Video {
+  name: VideoName;
+  photographer: string;
+  sourceUrl: string;
+  /** Video oynamadan önce ve oynamadığında (dar ekran, hareket azaltma, veri tasarrufu) görünen kare. */
+  poster: PhotoName;
+  width: number;
+  height: number;
+  /** Saniye; sessiz, kesintisiz döngü. */
+  duration: number;
+  /** Dosya adları sürümlüdür (-v1): içerik değişirse ad da değişir, böylece uzun süreli önbellek güvenlidir. */
+  webm: string;
+  mp4: string;
+}
+
+function variants(name: PhotoName, a960: [number, number], a1600: [number, number], fallback: [number, number]) {
+  return {
+    avif: [
+      { file: `${name}-960.avif`, width: a960[0], height: a960[1] },
+      { file: `${name}-1600.avif`, width: a1600[0], height: a1600[1] },
+    ] as const,
+    webp: { file: `${name}-1280.webp`, width: fallback[0], height: fallback[1] },
+    jpg: { file: `${name}-1280.jpg`, width: fallback[0], height: fallback[1] },
+  };
+}
+
 export const PHOTOS: Record<PhotoName, Photo> = {
-  'sapanca-gol-iskele': {
-    name: 'sapanca-gol-iskele',
-    photographer: 'Süleyman Can Sezgi',
-    sourceUrl: 'https://unsplash.com/photos/Gz1kQFYR-3o',
-    location: 'Sapanca, Sakarya, Turkey',
+  'sisli-gol': {
+    name: 'sisli-gol',
+    photographer: 'Ksenya Loboda',
+    sourceUrl: 'https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/',
     alt: {
-      tr: "Sapanca Gölü kıyısında akşam ışığında ahşap iskele ve sazlar",
-      en: "Wooden jetty and reeds on the shore of Lake Sapanca in evening light",
+      tr: 'Sabah sisiyle örtülü durgun bir göl; uzakta suda birkaç kuş',
+      en: 'A still lake under morning fog, a few birds on the water in the distance',
     },
     position: '50% 62%',
-    dominant: '#f8e8e8',
-    avif: [{ file: 'sapanca-gol-iskele-960.avif', width: 640, height: 960 }, { file: 'sapanca-gol-iskele-1600.avif', width: 1066, height: 1600 }],
-    webp: { file: 'sapanca-gol-iskele-1280.webp', width: 853, height: 1280 },
-    jpg: { file: 'sapanca-gol-iskele-1280.jpg', width: 853, height: 1280 },
+    dominant: '#88b8f8',
+    ...variants('sisli-gol', [540, 960], [900, 1600], [720, 1280]),
   },
-  'kartepe-sisli-orman': {
-    name: 'kartepe-sisli-orman',
-    photographer: 'Mert Kahveci',
-    sourceUrl: 'https://unsplash.com/photos/T0pZAok5wQM',
-    location: 'Kartepe, Kocaeli, Türkiye',
+  'sisli-kamp-sabahi': {
+    name: 'sisli-kamp-sabahi',
+    photographer: 'Евгения Егорова',
+    sourceUrl: 'https://www.pexels.com/photo/a-camp-site-beside-a-mountain-with-green-trees-8985295/',
     alt: {
-      tr: "Kartepe'de sise gömülmüş, karla kaplı ormanlık yamaç",
-      en: "Snow-covered forested slope wrapped in mist, Kartepe",
+      tr: 'Sisli bir sabah: ormanın eteğindeki çayırda kurulu çadırlar',
+      en: 'A misty morning: tents pitched on a meadow at the edge of a forest',
     },
-    position: '50% 55%',
+    position: '55% 65%',
     dominant: '#f8f8f8',
-    avif: [{ file: 'kartepe-sisli-orman-960.avif', width: 960, height: 640 }, { file: 'kartepe-sisli-orman-1600.avif', width: 1600, height: 1066 }],
-    webp: { file: 'kartepe-sisli-orman-1280.webp', width: 1280, height: 853 },
-    jpg: { file: 'kartepe-sisli-orman-1280.jpg', width: 1280, height: 853 },
+    ...variants('sisli-kamp-sabahi', [960, 641], [1600, 1068], [1280, 855]),
   },
-  'igneada-kiyi-kanolar': {
-    name: 'igneada-kiyi-kanolar',
-    photographer: 'İrem Seçkiner',
-    sourceUrl: 'https://unsplash.com/photos/VrHmhu6roHQ',
-    location: 'Igneada, İğneada/Demirköy/Kırklareli, Türkiye',
+  'gece-orman-kampi': {
+    name: 'gece-orman-kampi',
+    photographer: 'Diego Santiago',
+    sourceUrl: 'https://www.pexels.com/photo/people-camping-in-forest-4063476/',
     alt: {
-      tr: "İğneada'da kumsala çekilmiş renkli kanolar, arkada kıyı ağaçları",
-      en: "Colourful canoes pulled up on the beach at İğneada, trees on the far shore",
+      tr: 'Gece ormanda çadırlar; ateşin çevresinde küçük bir grup',
+      en: 'Tents in a forest at night, a small group around the fire',
     },
-    position: '50% 68%',
-    dominant: '#e8e8e8',
-    avif: [{ file: 'igneada-kiyi-kanolar-960.avif', width: 640, height: 960 }, { file: 'igneada-kiyi-kanolar-1600.avif', width: 1066, height: 1600 }],
-    webp: { file: 'igneada-kiyi-kanolar-1280.webp', width: 853, height: 1280 },
-    jpg: { file: 'igneada-kiyi-kanolar-1280.jpg', width: 853, height: 1280 },
+    position: '35% 70%',
+    dominant: '#081818',
+    ...variants('gece-orman-kampi', [640, 960], [1067, 1600], [853, 1280]),
   },
-  'sapanca-orman-isik': {
-    name: 'sapanca-orman-isik',
-    photographer: 'Ezgi Kaya',
-    sourceUrl: 'https://unsplash.com/photos/GKRzuhky0_w',
-    location: 'Sapanca, Sapanca, Turkey',
+  'ormanda-ucak': {
+    name: 'ormanda-ucak',
+    photographer: 'Mohan Reddy',
+    sourceUrl: 'https://www.pexels.com/photo/airplane-among-green-trees-of-forest-4165992/',
     alt: {
-      tr: "Sapanca'da güneş ışığının süzüldüğü yeşil orman",
-      en: "Sunlight filtering through a green forest, Sapanca",
+      tr: 'Yukarıdan bakış: sık ormanın ortasında beyaz bir uçak gövdesi',
+      en: 'Seen from above: a white aircraft fuselage in the middle of a dense forest',
     },
     position: '50% 45%',
-    dominant: '#282818',
-    avif: [{ file: 'sapanca-orman-isik-960.avif', width: 720, height: 960 }, { file: 'sapanca-orman-isik-1600.avif', width: 1200, height: 1600 }],
-    webp: { file: 'sapanca-orman-isik-1280.webp', width: 960, height: 1280 },
-    jpg: { file: 'sapanca-orman-isik-1280.jpg', width: 960, height: 1280 },
+    dominant: '#081818',
+    ...variants('ormanda-ucak', [768, 960], [1280, 1600], [1024, 1280]),
   },
-  'ayvalik-aksamustu-cadir': {
-    name: 'ayvalik-aksamustu-cadir',
-    photographer: 'Mert Kahveci',
-    sourceUrl: 'https://unsplash.com/photos/odSB8nDwspo',
-    location: 'Ayvalık, Balıkesir, Türkiye',
+  'kiyi-kampi': {
+    name: 'kiyi-kampi',
+    photographer: 'Petra G',
+    sourceUrl: 'https://www.pexels.com/photo/people-camping-on-sea-coast-12921226/',
     alt: {
-      tr: "Ayvalık'ta gün batımında su kıyısındaki iskelede bir çadır",
-      en: "A tent on a jetty by the water at sunset, Ayvalık",
+      tr: 'Deniz kıyısında yeşil bir burunda kurulu çadırlar',
+      en: 'Tents pitched on a green headland by the sea',
     },
-    position: '40% 50%',
-    dominant: '#283838',
-    avif: [{ file: 'ayvalik-aksamustu-cadir-960.avif', width: 960, height: 640 }, { file: 'ayvalik-aksamustu-cadir-1600.avif', width: 1600, height: 1066 }],
-    webp: { file: 'ayvalik-aksamustu-cadir-1280.webp', width: 1280, height: 853 },
-    jpg: { file: 'ayvalik-aksamustu-cadir-1280.jpg', width: 1280, height: 853 },
+    position: '62% 70%',
+    dominant: '#d8d8d8',
+    ...variants('kiyi-kampi', [960, 640], [1600, 1067], [1280, 853]),
   },
-  'ahsap-bungalov-orman': {
-    name: 'ahsap-bungalov-orman',
-    photographer: 'Mert Ceyhan',
-    sourceUrl: 'https://unsplash.com/photos/J18StJiiqKA',
-    location: null,
+  'sade-oturma-odasi': {
+    name: 'sade-oturma-odasi',
+    photographer: 'Andrea Davis',
+    sourceUrl: 'https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/',
     alt: {
-      tr: "Ormanın içinde ışıkları yanan ahşap bir ev",
-      en: "A wooden cabin with string lights among tall forest trees",
+      tr: 'Aydınlık, sade bir oturma odası: deri kanepe ve ahşap sehpa',
+      en: 'A bright, simple living room with a leather sofa and a wooden coffee table',
     },
-    position: '45% 55%',
-    dominant: '#282808',
-    avif: [{ file: 'ahsap-bungalov-orman-960.avif', width: 960, height: 540 }, { file: 'ahsap-bungalov-orman-1600.avif', width: 1600, height: 900 }],
-    webp: { file: 'ahsap-bungalov-orman-1280.webp', width: 1280, height: 720 },
-    jpg: { file: 'ahsap-bungalov-orman-1280.jpg', width: 1280, height: 720 },
+    position: '50% 60%',
+    dominant: '#f8f8f8',
+    ...variants('sade-oturma-odasi', [960, 640], [1600, 1067], [1280, 853]),
+  },
+  'sade-yemek-odasi': {
+    name: 'sade-yemek-odasi',
+    photographer: 'Juan Tapias',
+    sourceUrl: 'https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/',
+    alt: {
+      tr: 'Hasır sarkıt lambalı, ahşap masalı sade bir yemek köşesi',
+      en: 'A simple dining corner with a woven pendant lamp and a wooden table',
+    },
+    position: '50% 50%',
+    dominant: '#a89888',
+    ...variants('sade-yemek-odasi', [640, 960], [1066, 1600], [853, 1280]),
   },
 };
 
-export const UNSPLASH_LICENSE_URL = 'https://unsplash.com/license';
+export const VIDEOS: Record<VideoName, Video> = {
+  'sisli-gol': {
+    name: 'sisli-gol',
+    photographer: 'Ksenya Loboda',
+    sourceUrl: 'https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/',
+    poster: 'sisli-gol',
+    width: 1080,
+    height: 1920,
+    duration: 12,
+    webm: 'sisli-gol-v1.webm',
+    mp4: 'sisli-gol-v1.mp4',
+  },
+};
 
-/** Geniş ekranda fotoğraf sol yarıyı, dar ekranda üst şeridi kaplar. Preload ile aynı değer olmalı (çift indirme olmaz). */
+/** Video dosyalarının yolu: uygulama derlemede media/ klasörünü public/auth-media/ altına kopyalar (sync-media.mjs). */
+export const MEDIA_BASE = '/auth-media/';
+
+/** Geniş ekranda görsel sol yarıyı, dar ekranda üst şeridi kaplar. Preload ile aynı değer olmalı (çift indirme olmaz). */
 export const PHOTO_SIZES = '(min-width: 1024px) 50vw, 100vw';
 
+/** Görsel bölgesinin erişilebilir adı. */
 export const CREDIT: Record<Lang, string> = { tr: 'Fotoğraf', en: 'Photo' };
+
+/** Video durdurma düğmesi (WCAG 2.2.2: 5 saniyeden uzun kendiliğinden oynayan hareket durdurulabilir olmalı). */
+export const VIDEO_LABELS: Record<Lang, { pause: string; play: string }> = {
+  tr: { pause: 'Arka plan videosunu durdur', play: 'Arka plan videosunu oynat' },
+  en: { pause: 'Pause background video', play: 'Play background video' },
+};

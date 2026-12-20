@@ -165,7 +165,10 @@ Kaynak: Pratt tasarım eleştirisi, 02.2026 (B).
 
 **Giriş ve tek işlemli sayfalar (uygulandı, 20.12.2026)**
 - Kalıp: geniş ekranda yarı yarıya bölge fotoğrafı ve form; dar ekranda üstte fotoğraf şeridi. Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2.
-- Fotoğraflar pilot bölgelerden (Sapanca, Kartepe, İğneada) ve aynı his için Ayvalık'tan; hepsi ücretsiz Unsplash Lisansı ile. Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+- Görseller sade doğa ve konaklama sahneleri: sisli göl, sisli sabahta kamp, kıyıda ve gece ormanda çadırlar. Hepsi Pexels Lisansı ile; sahip seçti (20.12.2026). Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+- Giriş sayfalarında geniş ekranda sessiz, döngülü bir doğa videosu (sahip kararı, 20.12.2026). Dar ekranda, hareket azaltmada ve veri tasarrufunda poster karesi; durdurma düğmesi var.
+- Form klasik giriş sayfası gibi: başlık, e-posta, tam genişlikte "Devam et"; panelde "veya" çizgisi ve "Google ile devam et". Parola alanı yok.
+- Sayfada fotoğrafçı satırı yok (sahip kararı, 20.12.2026).
 - Renk fotoğraftan gelir. Arayüzde tek vurgu rengi (Okyanus mavisi) yalnız birincil düğmede ve bağlantıda.
 - **Öneri:** Pilot bölgelerde kendi çekimimiz olunca stok fotoğraflar değiştirilsin.
 

@@ -37,6 +37,13 @@ interface Messages {
   login: {
     title: string;
     lead: string;
+    emailLabel: string;
+    emailPlaceholder: string;
+    emailInvalid: string;
+    continue: string;
+    or: string;
+    noAccount: string;
+    noAccountHint: string;
     button: string;
     devButton: string;
     working: string;
@@ -329,9 +336,16 @@ const tr: Messages = {
   },
   login: {
     title: 'Yeniden hoş geldin',
-    lead: 'Şirket Google hesabınla giriş yap. İki aşamalı doğrulama zorunlu.',
-    button: 'Google ile giriş yap',
-    devButton: 'Yerel deneme hesabıyla giriş yap',
+    lead: 'İş e-postanla devam et. Giriş şirketinin Google hesabında, iki aşamalı doğrulamayla tamamlanır.',
+    emailLabel: 'İş e-postası',
+    emailPlaceholder: 'ad@sirket.com',
+    emailInvalid: 'Geçerli bir e-posta yaz (ör. ad@sirket.com).',
+    continue: 'Devam et',
+    or: 'veya',
+    noAccount: 'Hesabın yok mu?',
+    noAccountHint: 'Panel hesapları davetle açılır; yöneticinden davet iste.',
+    button: 'Google ile devam et',
+    devButton: 'Yerel deneme hesabıyla devam et',
     working: 'Yönlendiriliyor…',
     note: 'Parola bu panelde tutulmaz; giriş şirketinin kimlik sağlayıcısında yapılır.',
     failed: 'Giriş başlatılamadı. Biraz sonra yeniden dene.',
@@ -606,9 +620,16 @@ const en: Messages = {
   },
   login: {
     title: 'Welcome back',
-    lead: 'Sign in with your company Google account. 2-step verification is required.',
-    button: 'Sign in with Google',
-    devButton: 'Sign in with a local test account',
+    lead: 'Continue with your work email. Sign-in finishes in your company Google account with 2-step verification.',
+    emailLabel: 'Work email',
+    emailPlaceholder: 'name@company.com',
+    emailInvalid: 'Enter a valid email (e.g. name@company.com).',
+    continue: 'Continue',
+    or: 'or',
+    noAccount: "Don't have an account?",
+    noAccountHint: 'Panel accounts are invitation-only; ask your administrator for an invite.',
+    button: 'Continue with Google',
+    devButton: 'Continue with the local test account',
     working: 'Redirecting…',
     note: 'No password is kept in this panel; you sign in at your company identity provider.',
     failed: 'Could not start sign-in. Try again shortly.',

@@ -19,3 +19,6 @@ __pycache__/
 
 # Panelin statik dışa aktarımı (next build)
 apps/admin/out/
+
+# Giriş videoları derlemede packages/auth-layout/media/'dan kopyalanır (sync-media.mjs).
+apps/*/public/auth-media/

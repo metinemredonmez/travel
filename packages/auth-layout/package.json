@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Fotoğraflı giriş kalıbı: yönetim paneli ve web'in giriş, onay ve izin sayfaları ortak kullanır. React uygulamadan gelir. Fotoğraflar yerel (Unsplash Lisansı; FOTOGRAF_KAYNAKLARI.md).",
+  "description": "Fotoğraflı giriş kalıbı: yönetim paneli ve web'in giriş, onay ve izin sayfaları ortak kullanır. React uygulamadan gelir. Fotoğraf ve video yerel (Pexels Lisansı; FOTOGRAF_KAYNAKLARI.md).",
   "exports": {
     ".": "./src/index.ts",
     "./catalog": "./src/catalog.ts"

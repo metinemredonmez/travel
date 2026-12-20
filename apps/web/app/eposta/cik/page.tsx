@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export default function MarketingUnsubscribePage() {
   return (
-    <AuthPage photo="ayvalik-aksamustu-cadir">
+    <AuthPage photo="gece-orman-kampi">
       <h1>Kampanya e-postalarından çık</h1>
       <UnsubscribeForm />
     </AuthPage>

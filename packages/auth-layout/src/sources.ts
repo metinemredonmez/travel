@@ -1,32 +1,36 @@
-// Fotoğraf dosyalarının derlenmiş adresleri. Next statik içe aktarımı dosyayı /_next/static/media/ altına özetli adla
-// koyar (değişmez önbellek); fotoğraflar uygulamanın kendi origin'inden gelir (CSP img-src 'self'). Yalnız Next içinde.
+// Görsel dosyalarının derlenmiş adresleri. Next statik içe aktarımı dosyayı /_next/static/media/ altına özetli adla
+// koyar (değişmez önbellek); görseller uygulamanın kendi origin'inden gelir (CSP img-src 'self'). Yalnız Next içinde.
 // Turbopack AVIF dosyasının boyutunu okuyamadığı için derlemede "AVIF image not supported" uyarısı verir; dosya yine
 // çıkar ve adresi doğrudur. Genişlik ve yükseklik bu içe aktarımdan değil catalog.ts'ten gelir.
 import type { PhotoName } from './catalog.ts';
-import sapancaGolIskeleA960 from '../photos/sapanca-gol-iskele-960.avif';
-import sapancaGolIskeleA1600 from '../photos/sapanca-gol-iskele-1600.avif';
-import sapancaGolIskeleWebp from '../photos/sapanca-gol-iskele-1280.webp';
-import sapancaGolIskeleJpg from '../photos/sapanca-gol-iskele-1280.jpg';
-import kartepeSisliOrmanA960 from '../photos/kartepe-sisli-orman-960.avif';
-import kartepeSisliOrmanA1600 from '../photos/kartepe-sisli-orman-1600.avif';
-import kartepeSisliOrmanWebp from '../photos/kartepe-sisli-orman-1280.webp';
-import kartepeSisliOrmanJpg from '../photos/kartepe-sisli-orman-1280.jpg';
-import igneadaKiyiKanolarA960 from '../photos/igneada-kiyi-kanolar-960.avif';
-import igneadaKiyiKanolarA1600 from '../photos/igneada-kiyi-kanolar-1600.avif';
-import igneadaKiyiKanolarWebp from '../photos/igneada-kiyi-kanolar-1280.webp';
-import igneadaKiyiKanolarJpg from '../photos/igneada-kiyi-kanolar-1280.jpg';
-import sapancaOrmanIsikA960 from '../photos/sapanca-orman-isik-960.avif';
-import sapancaOrmanIsikA1600 from '../photos/sapanca-orman-isik-1600.avif';
-import sapancaOrmanIsikWebp from '../photos/sapanca-orman-isik-1280.webp';
-import sapancaOrmanIsikJpg from '../photos/sapanca-orman-isik-1280.jpg';
-import ayvalikAksamustuCadirA960 from '../photos/ayvalik-aksamustu-cadir-960.avif';
-import ayvalikAksamustuCadirA1600 from '../photos/ayvalik-aksamustu-cadir-1600.avif';
-import ayvalikAksamustuCadirWebp from '../photos/ayvalik-aksamustu-cadir-1280.webp';
-import ayvalikAksamustuCadirJpg from '../photos/ayvalik-aksamustu-cadir-1280.jpg';
-import ahsapBungalovOrmanA960 from '../photos/ahsap-bungalov-orman-960.avif';
-import ahsapBungalovOrmanA1600 from '../photos/ahsap-bungalov-orman-1600.avif';
-import ahsapBungalovOrmanWebp from '../photos/ahsap-bungalov-orman-1280.webp';
-import ahsapBungalovOrmanJpg from '../photos/ahsap-bungalov-orman-1280.jpg';
+import sisliGolA960 from '../photos/sisli-gol-960.avif';
+import sisliGolA1600 from '../photos/sisli-gol-1600.avif';
+import sisliGolWebp from '../photos/sisli-gol-1280.webp';
+import sisliGolJpg from '../photos/sisli-gol-1280.jpg';
+import sisliKampSabahiA960 from '../photos/sisli-kamp-sabahi-960.avif';
+import sisliKampSabahiA1600 from '../photos/sisli-kamp-sabahi-1600.avif';
+import sisliKampSabahiWebp from '../photos/sisli-kamp-sabahi-1280.webp';
+import sisliKampSabahiJpg from '../photos/sisli-kamp-sabahi-1280.jpg';
+import geceOrmanKampiA960 from '../photos/gece-orman-kampi-960.avif';
+import geceOrmanKampiA1600 from '../photos/gece-orman-kampi-1600.avif';
+import geceOrmanKampiWebp from '../photos/gece-orman-kampi-1280.webp';
+import geceOrmanKampiJpg from '../photos/gece-orman-kampi-1280.jpg';
+import ormandaUcakA960 from '../photos/ormanda-ucak-960.avif';
+import ormandaUcakA1600 from '../photos/ormanda-ucak-1600.avif';
+import ormandaUcakWebp from '../photos/ormanda-ucak-1280.webp';
+import ormandaUcakJpg from '../photos/ormanda-ucak-1280.jpg';
+import kiyiKampiA960 from '../photos/kiyi-kampi-960.avif';
+import kiyiKampiA1600 from '../photos/kiyi-kampi-1600.avif';
+import kiyiKampiWebp from '../photos/kiyi-kampi-1280.webp';
+import kiyiKampiJpg from '../photos/kiyi-kampi-1280.jpg';
+import sadeOturmaOdasiA960 from '../photos/sade-oturma-odasi-960.avif';
+import sadeOturmaOdasiA1600 from '../photos/sade-oturma-odasi-1600.avif';
+import sadeOturmaOdasiWebp from '../photos/sade-oturma-odasi-1280.webp';
+import sadeOturmaOdasiJpg from '../photos/sade-oturma-odasi-1280.jpg';
+import sadeYemekOdasiA960 from '../photos/sade-yemek-odasi-960.avif';
+import sadeYemekOdasiA1600 from '../photos/sade-yemek-odasi-1600.avif';
+import sadeYemekOdasiWebp from '../photos/sade-yemek-odasi-1280.webp';
+import sadeYemekOdasiJpg from '../photos/sade-yemek-odasi-1280.jpg';
 
 export interface PhotoSources {
   avif960: string;
@@ -36,10 +40,11 @@ export interface PhotoSources {
 }
 
 export const SOURCES: Record<PhotoName, PhotoSources> = {
-  'sapanca-gol-iskele': { avif960: sapancaGolIskeleA960.src, avif1600: sapancaGolIskeleA1600.src, webp: sapancaGolIskeleWebp.src, jpg: sapancaGolIskeleJpg.src },
-  'kartepe-sisli-orman': { avif960: kartepeSisliOrmanA960.src, avif1600: kartepeSisliOrmanA1600.src, webp: kartepeSisliOrmanWebp.src, jpg: kartepeSisliOrmanJpg.src },
-  'igneada-kiyi-kanolar': { avif960: igneadaKiyiKanolarA960.src, avif1600: igneadaKiyiKanolarA1600.src, webp: igneadaKiyiKanolarWebp.src, jpg: igneadaKiyiKanolarJpg.src },
-  'sapanca-orman-isik': { avif960: sapancaOrmanIsikA960.src, avif1600: sapancaOrmanIsikA1600.src, webp: sapancaOrmanIsikWebp.src, jpg: sapancaOrmanIsikJpg.src },
-  'ayvalik-aksamustu-cadir': { avif960: ayvalikAksamustuCadirA960.src, avif1600: ayvalikAksamustuCadirA1600.src, webp: ayvalikAksamustuCadirWebp.src, jpg: ayvalikAksamustuCadirJpg.src },
-  'ahsap-bungalov-orman': { avif960: ahsapBungalovOrmanA960.src, avif1600: ahsapBungalovOrmanA1600.src, webp: ahsapBungalovOrmanWebp.src, jpg: ahsapBungalovOrmanJpg.src },
+  'sisli-gol': { avif960: sisliGolA960.src, avif1600: sisliGolA1600.src, webp: sisliGolWebp.src, jpg: sisliGolJpg.src },
+  'sisli-kamp-sabahi': { avif960: sisliKampSabahiA960.src, avif1600: sisliKampSabahiA1600.src, webp: sisliKampSabahiWebp.src, jpg: sisliKampSabahiJpg.src },
+  'gece-orman-kampi': { avif960: geceOrmanKampiA960.src, avif1600: geceOrmanKampiA1600.src, webp: geceOrmanKampiWebp.src, jpg: geceOrmanKampiJpg.src },
+  'ormanda-ucak': { avif960: ormandaUcakA960.src, avif1600: ormandaUcakA1600.src, webp: ormandaUcakWebp.src, jpg: ormandaUcakJpg.src },
+  'kiyi-kampi': { avif960: kiyiKampiA960.src, avif1600: kiyiKampiA1600.src, webp: kiyiKampiWebp.src, jpg: kiyiKampiJpg.src },
+  'sade-oturma-odasi': { avif960: sadeOturmaOdasiA960.src, avif1600: sadeOturmaOdasiA1600.src, webp: sadeOturmaOdasiWebp.src, jpg: sadeOturmaOdasiJpg.src },
+  'sade-yemek-odasi': { avif960: sadeYemekOdasiA960.src, avif1600: sadeYemekOdasiA1600.src, webp: sadeYemekOdasiWebp.src, jpg: sadeYemekOdasiJpg.src },
 };

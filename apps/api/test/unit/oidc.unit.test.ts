@@ -118,6 +118,19 @@ test('yetkilendirme adresi: code + PKCE S256 + state + nonce; Apple form_post; y
   assert.equal(a.searchParams.get('response_mode'), 'form_post');
 });
 
+test('yetkilendirme adresi: login_hint yalnız verilince ve kodlanmış olarak eklenir', () => {
+  const base = { redirectUri: 'https://ornek.app/giris/oidc/google', state: 's', nonce: 'n', codeChallenge: 'c' };
+  const withHint = new URL(authorizationUrl(google, { ...base, loginHint: 'deniz+panel@ornek.com' }));
+  assert.equal(withHint.searchParams.get('login_hint'), 'deniz+panel@ornek.com');
+  assert.match(withHint.search, /login_hint=deniz%2Bpanel%40ornek\.com/);
+  // Ek parametre sızdırılamaz: ipucu tek bir sorgu değeri olarak kalır.
+  const tricky = new URL(authorizationUrl(google, { ...base, loginHint: 'a@b.c&prompt=none' }));
+  assert.equal(tricky.searchParams.get('login_hint'), 'a@b.c&prompt=none');
+  assert.equal(tricky.searchParams.get('prompt'), null);
+  assert.equal(new URL(authorizationUrl(google, { ...base, loginHint: '' })).searchParams.has('login_hint'), false);
+  assert.equal(new URL(authorizationUrl(google, base)).searchParams.has('login_hint'), false);
+});
+
 test('Apple istemci sırrı: ES256 + kid; iss takım, sub istemci, aud Apple, 5 dakika', () => {
   const appleConfig = loadConfig({ ...prod, ...appleEnv }).oidc.apple as OidcProviderConfig;
   const now = 1_800_000_000;

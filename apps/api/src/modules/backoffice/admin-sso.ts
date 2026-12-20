@@ -118,8 +118,12 @@ export class AdminSso {
     private readonly audit: AuditRecorder,
   ) {}
 
-  /** Giriş ya da yeniden doğrulama girişimi (43-api §10). Yeniden doğrulama açık oturuma bağlıdır. */
-  async start(purpose: 'login' | 'reauth', admin: AdminPrincipal | null, res: Response): Promise<AdminOidcStartResult> {
+  /**
+   * Giriş ya da yeniden doğrulama girişimi (43-api §10). Yeniden doğrulama açık oturuma bağlıdır.
+   * `loginHint` (yalnız giriş): giriş sayfasındaki e-posta; IdP'ye `login_hint` olarak gider, saklanmaz ve yetki
+   * kararına girmez (AUT-01: kimlik IdP'nin imzalı belirtecinden). Yeniden doğrulamada oturumun kendi hesabı kullanılır.
+   */
+  async start(purpose: 'login' | 'reauth', admin: AdminPrincipal | null, res: Response, loginHint?: string): Promise<AdminOidcStartResult> {
     if (purpose === 'reauth' && admin === null) throw new ProblemException(Problems.unauthenticated());
     const provider = this.config.oidc;
     const attemptId = uuidv7();
@@ -150,6 +154,7 @@ export class AdminSso {
         codeChallenge: pkceChallenge(verifier),
         scope: provider.scope,
         forceLogin: purpose === 'reauth',
+        ...(purpose === 'login' && loginHint !== undefined ? { loginHint } : {}),
       }),
       expiresAt: row.expires_at.toISOString(),
     };

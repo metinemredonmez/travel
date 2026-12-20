@@ -1,2 +1,14 @@
 export { AuthPhotoLayout, type AuthPhotoLayoutProps } from './auth-photo-layout.tsx';
-export { CREDIT, type Lang, PHOTO_SIZES, PHOTOS, type Photo, type PhotoName, UNSPLASH_LICENSE_URL } from './catalog.ts';
+export {
+  CREDIT,
+  type Lang,
+  MEDIA_BASE,
+  PHOTO_SIZES,
+  PHOTOS,
+  type Photo,
+  type PhotoName,
+  VIDEO_LABELS,
+  VIDEOS,
+  type Video,
+  type VideoName,
+} from './catalog.ts';

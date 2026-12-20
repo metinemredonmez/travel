@@ -5,7 +5,8 @@ const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080';
 const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  // Ortak fotoğraflı giriş kalıbı TypeScript kaynağı olarak gelir; fotoğraflar /_next/static/media/ altına kopyalanır.
+  // Ortak fotoğraflı giriş kalıbı TypeScript kaynağı olarak gelir; fotoğraflar /_next/static/media/ altına, videolar
+  // derleme öncesi public/auth-media/ altına kopyalanır (sync-media.mjs).
   transpilePackages: ['@travel/auth-layout'],
   // Web ve API aynı origin'de (ADR-008). Yerelde /v1, /r, /og istekleri api'ye aktarılır;
   // staging ve üretimde bu yönlendirmeyi yük dengeleyici yapar. CORS hiç açılmaz.
@@ -31,6 +32,11 @@ const config: NextConfig = {
           // Kapalı beta: arama motorlarına kapalı (ACC-03 AC4).
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
+      },
+      // Giriş videoları: adları sürümlü (-v1), içerik değişince ad da değişir; uzun süreli önbellek güvenli.
+      {
+        source: '/auth-media/:file',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
     ]);
   },

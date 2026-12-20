@@ -1,4 +1,4 @@
-/* Fotoğraflı giriş kalıbı (auth-photo-layout.tsx). Önek: ap-. Satır içi stil yok; uygulama zemin ve yazı rengini
+/* Fotoğraflı giriş kalıbı (auth-photo-layout.tsx, auth-video.tsx). Önek: ap-. Fotoğrafçı satırı yok (sahip kararı, 20.12.2026). Satır içi stil yok; uygulama zemin ve yazı rengini
    --ap-surface ve --ap-ink ile ya da kök öğeye verdiği sınıfla belirler. Fotoğraf tarafı her temada aynı: fotoğraf,
    üstünde koyu karartma ve beyaz yazı (kontrast fotoğraftan bağımsız). */
 
@@ -54,7 +54,7 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1rem 1.25rem 0.25rem;
+  padding: 1rem 1.25rem 1.25rem;
   min-height: 0;
 }
 
@@ -99,28 +99,6 @@
   color: rgb(255 255 255 / 0.9);
 }
 
-.ap-credit {
-  margin: 0;
-  padding: 0.25rem 1.25rem 0.75rem;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  color: rgb(255 255 255 / 0.85);
-  text-align: right;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
-}
-
-.ap-credit a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.ap-credit a:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
 .ap-panel {
   grid-row: 2;
   grid-column: 1;
@@ -152,7 +130,7 @@
   }
 
   .ap-overlay {
-    padding: 2.5rem 2.5rem 0.5rem;
+    padding: 2.5rem;
   }
 
   .ap-brand {
@@ -167,9 +145,6 @@
     display: block;
   }
 
-  .ap-credit {
-    padding: 0.5rem 2.5rem 1.5rem;
-  }
 
   .ap-panel {
     grid-row: 1;
@@ -202,10 +177,57 @@
   }
 }
 
-/* Hareket azaltma: geçiş yok, fotoğraf doğrudan görünür. */
+/* Arka plan videosu: posterle aynı yerde ve aynı kırpmada; oynamaya başlayınca belirir. Yalnız geniş ekranda eklenir
+   (auth-video.tsx), bu yüzden dar ekran kuralı yok. */
+.ap-video {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 700ms ease-out;
+}
+
+.ap-video.is-visible {
+  opacity: 1;
+}
+
+/* Durdurma düğmesi sağ üstte, marka satırıyla aynı hizada (alttaki başlıkla çakışmaz). */
+.ap-video-toggle {
+  position: absolute;
+  top: 2.375rem;
+  right: 2.5rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.55);
+  border-radius: 999px;
+  background: rgb(6 14 26 / 0.35);
+  color: #fff;
+  cursor: pointer;
+}
+
+.ap-video-toggle:hover {
+  background: rgb(6 14 26 / 0.55);
+}
+
+.ap-video-toggle:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Hareket azaltma: geçiş yok, fotoğraf doğrudan görünür; video bileşeni de eklenmez. */
 @media (prefers-reduced-motion: reduce) {
   .ap-img {
     animation: none;
+  }
+  .ap-video {
+    transition: none;
   }
 }
 
@@ -215,40 +237,54 @@
   }
 }
 
-/* Fotoğraf başına zemin rengi (yüklenmeden önce) ve kırpma odağı: catalog.ts ile aynı (test denetler). */
-.ap-media[data-photo='sapanca-gol-iskele'] {
-  background-color: #f8e8e8;
+/* Görsel başına zemin rengi (yüklenmeden önce) ve kırpma odağı: catalog.ts ile aynı (test denetler). Video posterle
+   aynı odağı kullanır. */
+.ap-media[data-photo='sisli-gol'] {
+  background-color: #88b8f8;
 }
-.ap-media[data-photo='sapanca-gol-iskele'] .ap-img {
+.ap-media[data-photo='sisli-gol'] .ap-img,
+.ap-media[data-photo='sisli-gol'] .ap-video {
   object-position: 50% 62%;
 }
-.ap-media[data-photo='kartepe-sisli-orman'] {
+.ap-media[data-photo='sisli-kamp-sabahi'] {
   background-color: #f8f8f8;
 }
-.ap-media[data-photo='kartepe-sisli-orman'] .ap-img {
-  object-position: 50% 55%;
+.ap-media[data-photo='sisli-kamp-sabahi'] .ap-img,
+.ap-media[data-photo='sisli-kamp-sabahi'] .ap-video {
+  object-position: 55% 65%;
 }
-.ap-media[data-photo='igneada-kiyi-kanolar'] {
-  background-color: #e8e8e8;
+.ap-media[data-photo='gece-orman-kampi'] {
+  background-color: #081818;
 }
-.ap-media[data-photo='igneada-kiyi-kanolar'] .ap-img {
-  object-position: 50% 68%;
+.ap-media[data-photo='gece-orman-kampi'] .ap-img,
+.ap-media[data-photo='gece-orman-kampi'] .ap-video {
+  object-position: 35% 70%;
 }
-.ap-media[data-photo='sapanca-orman-isik'] {
-  background-color: #282818;
+.ap-media[data-photo='ormanda-ucak'] {
+  background-color: #081818;
 }
-.ap-media[data-photo='sapanca-orman-isik'] .ap-img {
+.ap-media[data-photo='ormanda-ucak'] .ap-img,
+.ap-media[data-photo='ormanda-ucak'] .ap-video {
   object-position: 50% 45%;
 }
-.ap-media[data-photo='ayvalik-aksamustu-cadir'] {
-  background-color: #283838;
+.ap-media[data-photo='kiyi-kampi'] {
+  background-color: #d8d8d8;
 }
-.ap-media[data-photo='ayvalik-aksamustu-cadir'] .ap-img {
-  object-position: 40% 50%;
+.ap-media[data-photo='kiyi-kampi'] .ap-img,
+.ap-media[data-photo='kiyi-kampi'] .ap-video {
+  object-position: 62% 70%;
 }
-.ap-media[data-photo='ahsap-bungalov-orman'] {
-  background-color: #282808;
+.ap-media[data-photo='sade-oturma-odasi'] {
+  background-color: #f8f8f8;
 }
-.ap-media[data-photo='ahsap-bungalov-orman'] .ap-img {
-  object-position: 45% 55%;
+.ap-media[data-photo='sade-oturma-odasi'] .ap-img,
+.ap-media[data-photo='sade-oturma-odasi'] .ap-video {
+  object-position: 50% 60%;
+}
+.ap-media[data-photo='sade-yemek-odasi'] {
+  background-color: #a89888;
+}
+.ap-media[data-photo='sade-yemek-odasi'] .ap-img,
+.ap-media[data-photo='sade-yemek-odasi'] .ap-video {
+  object-position: 50% 50%;
 }

@@ -192,10 +192,31 @@ body:has(.ap-root) {
 }
 
 .ap-panel h1 {
-  margin: 0 0 1rem;
+  margin: 0 0 0.5rem;
   font-size: 1.6rem;
   line-height: 1.2;
   letter-spacing: -0.01em;
+}
+
+/* Başlığın altındaki kısa açıklama; formdan önce boşluk bırakır. */
+.ap-panel .auth-lead {
+  margin: 0 0 1.75rem;
+  color: var(--ap-muted);
+}
+
+.ap-panel label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Ana düğme formun tam genişliğinde (klasik giriş görünümü). */
+.ap-panel button.ap-block {
+  justify-self: stretch;
+  margin-top: 0.4rem;
+}
+
+.ap-panel .ap-legal {
+  margin-top: 1rem;
 }
 
 .ap-panel form,
@@ -207,14 +228,16 @@ body:has(.ap-root) {
 .ap-panel select {
   box-sizing: border-box;
   width: 100%;
-  padding: 0.6rem 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.6rem 1rem;
   border: 1px solid var(--ap-line);
-  border-radius: 0.5rem;
+  border-radius: 999px;
   background: var(--ap-field);
   color: inherit;
 }
 
 .ap-panel button:not(.link) {
+  min-height: 2.75rem;
   padding: 0.65rem 1.25rem;
   border: 0;
   border-radius: 999px;

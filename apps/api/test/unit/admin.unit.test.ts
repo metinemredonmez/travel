@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { htmlCsp, inlineScriptHashes, loadStatic } from '../../src/admin-bootstrap.js';
+import { createServer } from 'node:http';
+import { htmlCsp, inlineScriptHashes, loadStatic, parseRange, staticHandler } from '../../src/admin-bootstrap.js';
 import { adminRedirectUri, hasMfa } from '../../src/modules/backoffice/admin-sso.js';
 import { type AdminPrincipal, reauthValidUntil, requireAdminReauth } from '../../src/platform/admin-access.js';
 import { loadAdminConfig } from '../../src/platform/config.js';
@@ -188,6 +189,76 @@ test('statik dosyalar: giriş fotoğrafları (AVIF, WebP, JPG) doğru türle ve 
   assert.equal(files.get('/_next/static/media/foto.1a.avif')?.immutable, true);
   // Listede olmayan uzantı sunulmaz (bilinmeyen tür kapalı kalır).
   assert.equal(files.has('/_next/static/media/foto.1a.jpeg'), false);
+});
+
+test('statik dosyalar: giriş videosu (MP4, WebM) sürümlü adla değişmez önbellek alır; sürümsüz ad almaz', () => {
+  const root = mkdtempSync(join(tmpdir(), 'adm-static-'));
+  mkdirSync(join(root, 'auth-media'), { recursive: true });
+  for (const f of ['sisli-gol-v1.mp4', 'sisli-gol-v1.webm', 'sisli-gol.mp4', 'film.mov']) writeFileSync(join(root, 'auth-media', f), 'x');
+  const files = loadStatic(root);
+  assert.equal(files.get('/auth-media/sisli-gol-v1.mp4')?.type, 'video/mp4');
+  assert.equal(files.get('/auth-media/sisli-gol-v1.webm')?.type, 'video/webm');
+  assert.equal(files.get('/auth-media/sisli-gol-v1.mp4')?.immutable, true);
+  assert.equal(files.get('/auth-media/sisli-gol.mp4')?.immutable, false);
+  assert.equal(files.has('/auth-media/film.mov'), false);
+  assert.match(htmlCsp('<p></p>'), /media-src 'self'/);
+});
+
+test('Range çözümü: tek aralık, açık uç, sondan n bayt; bozuk ve çok aralık yok sayılır; dışarısı 416', () => {
+  assert.equal(parseRange(undefined, 100), null);
+  assert.deepEqual(parseRange('bytes=0-9', 100), { start: 0, end: 9 });
+  assert.deepEqual(parseRange('bytes=90-', 100), { start: 90, end: 99 });
+  assert.deepEqual(parseRange('bytes=-10', 100), { start: 90, end: 99 });
+  assert.deepEqual(parseRange('bytes=50-500', 100), { start: 50, end: 99 });
+  assert.equal(parseRange('bytes=0-1,5-6', 100), null);
+  assert.equal(parseRange('items=0-1', 100), null);
+  assert.equal(parseRange('bytes=9-2', 100), null);
+  assert.equal(parseRange('bytes=-', 100), null);
+  assert.equal(parseRange('bytes=100-', 100), 'unsatisfiable');
+  assert.equal(parseRange('bytes=-0', 100), 'unsatisfiable');
+});
+
+test('statik video: Range isteğine 206 ve doğru dilim, dışarısına 416; HTML ve fotoğraf Range almaz', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'adm-static-'));
+  mkdirSync(join(root, 'auth-media'), { recursive: true });
+  const body = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+  writeFileSync(join(root, 'auth-media', 'sisli-gol-v1.mp4'), body);
+  writeFileSync(join(root, 'index.html'), '<p>giriş</p>');
+  const handle = staticHandler(loadStatic(root));
+  // Express yerine çıplak node:http: işleyicinin kullandığı alanlar (path, method, headers; status, setHeader, end).
+  const server = createServer((req, res) => {
+    const r = Object.assign(req, { path: new URL(req.url ?? '/', 'http://x').pathname });
+    const w = Object.assign(res, { status: (code: number) => Object.assign(res, { statusCode: code }) });
+    handle(r as unknown as Parameters<typeof handle>[0], w as unknown as Parameters<typeof handle>[1], () => {
+      res.statusCode = 404;
+      res.end();
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await new Promise<void>((r) => server.once('listening', () => r()));
+  const address = server.address();
+  const base = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+  try {
+    const part = await fetch(`${base}/auth-media/sisli-gol-v1.mp4`, { headers: { range: 'bytes=10-19' } });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-range'), 'bytes 10-19/256');
+    assert.equal(part.headers.get('accept-ranges'), 'bytes');
+    assert.equal(part.headers.get('content-type'), 'video/mp4');
+    assert.equal(part.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), body.subarray(10, 20));
+    const whole = await fetch(`${base}/auth-media/sisli-gol-v1.mp4`);
+    assert.equal(whole.status, 200);
+    assert.equal((await whole.arrayBuffer()).byteLength, 256);
+    const outside = await fetch(`${base}/auth-media/sisli-gol-v1.mp4`, { headers: { range: 'bytes=300-' } });
+    assert.equal(outside.status, 416);
+    assert.equal(outside.headers.get('content-range'), 'bytes */256');
+    const html = await fetch(`${base}/`, { headers: { range: 'bytes=0-1' } });
+    assert.equal(html.status, 200);
+    assert.equal(html.headers.get('accept-ranges'), null);
+    assert.equal(await html.text(), '<p>giriş</p>');
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
 });
 
 test('yerel IdP üretim ve staging profilinde başlamaz (OPS-01)', () => {

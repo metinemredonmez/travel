@@ -101,7 +101,15 @@ paths:
       operationId: adminStartSso
       tags: [Oturum]
       summary: SSO girişini başlat
-      description: "Kurumsal IdP'ye OIDC code + PKCE S256 + state + nonce ile yönlendirme adresi üretir; girişim kısa ömürlü HttpOnly çereze bağlanır (TOK-03)."
+      description: "Kurumsal IdP'ye OIDC code + PKCE S256 + state + nonce ile yönlendirme adresi üretir; girişim kısa ömürlü HttpOnly çereze bağlanır (TOK-03). Gövde isteğe bağlıdır: `loginHint` IdP'ye yalnız hesap seçimi ipucu (OIDC `login_hint`) olarak gider; kimlik ve yetki kararı IdP'den dönen kimlik belirtecine göre verilir (AUT-01)."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminOidcStartInput"
+            example:
+              loginHint: "deniz@ornek.com"
       responses:
         "201":
           description: Girişim.
@@ -8003,6 +8011,16 @@ components:
         expiresAt:
           type: string
           format: date-time
+    AdminOidcStartInput:
+      type: object
+      description: "Giriş sayfasındaki e-posta alanı. Saklanmaz, kayda yazılmaz; yalnız yönlendirme adresine eklenir."
+      properties:
+        loginHint:
+          type: string
+          minLength: 3
+          maxLength: 254
+          pattern: "^[^@\\s]+@[^@\\s]+$"
+      additionalProperties: false
     AdminOidcStartResult:
       type: object
       required: [attemptId, authorizationUrl, expiresAt]

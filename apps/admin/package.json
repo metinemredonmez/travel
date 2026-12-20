@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Yönetim paneli (admin-web): statik dışa aktarım; api-admin aynı origin'den sunar (40 §3.1). Yetki kararı api-admin'de.",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 3102",
-    "build": "next build",
+    "dev": "node ../../packages/auth-layout/scripts/sync-media.mjs public/auth-media && next dev --hostname 127.0.0.1 --port 3102",
+    "build": "node ../../packages/auth-layout/scripts/sync-media.mjs public/auth-media && next build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test 'lib/**/*.test.ts'"
   },

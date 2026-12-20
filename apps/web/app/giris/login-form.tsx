@@ -1,5 +1,7 @@
 'use client';
-// E-posta koduyla giriş (ACC-01, ACC-03). Aynı origin: istekler /v1 üzerinden api'ye gider, CORS yok.
+// E-posta koduyla giriş ve kayıt (ACC-01, ACC-03): tek akış, e-posta → kod. Kapalı betada yeni hesap davet koduyla
+// açılır; kod baştan "Davet kodum var" ile ya da sunucu istediğinde (beta-invite-required) girilir.
+// Aynı origin: istekler /v1 üzerinden api'ye gider, CORS yok.
 // Oturum çerezi HttpOnly'dir; JS yalnız CSRF değerini okur ve durum değiştiren isteklere ekler (WEB-03).
 import type { Schemas } from '@travel/contract';
 import { type FormEvent, useEffect, useState } from 'react';
@@ -40,6 +42,7 @@ export function LoginForm() {
   const [code, setCode] = useState('');
   const [betaCode, setBetaCode] = useState('');
   const [needsBeta, setNeedsBeta] = useState(false);
+  const [hasInvite, setHasInvite] = useState(false);
   const [challengeId, setChallengeId] = useState('');
   const [user, setUser] = useState<Schemas['User'] | null>(null);
   const [csrf, setCsrf] = useState<string | undefined>();
@@ -75,7 +78,7 @@ export function LoginForm() {
     setBusy(true);
     setError('');
     const body: Schemas['OtpVerifyInput'] = { challengeId, code: code.trim(), client: 'web' };
-    if (needsBeta && betaCode.trim()) body.betaInviteCode = betaCode.trim().toUpperCase();
+    if ((needsBeta || hasInvite) && betaCode.trim()) body.betaInviteCode = betaCode.trim().toUpperCase();
     const r = await post<Schemas['AuthResult']>('/v1/auth/otp/verify', body);
     setBusy(false);
     if (!r.ok) {
@@ -95,6 +98,7 @@ export function LoginForm() {
     setUser(null);
     setEmail('');
     setNeedsBeta(false);
+    setHasInvite(false);
     setBetaCode('');
     setStep('email');
   }
@@ -115,6 +119,23 @@ export function LoginForm() {
     );
   }
 
+  const invite = (required: boolean) => (
+    <>
+      <label htmlFor="beta">Davet kodu</label>
+      <input
+        id="beta"
+        name="beta"
+        autoComplete="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        maxLength={32}
+        required={required}
+        value={betaCode}
+        onChange={(e) => setBetaCode(e.target.value)}
+      />
+    </>
+  );
+
   if (step === 'code') {
     return (
       <form onSubmit={(e) => void verify(e)}>
@@ -133,13 +154,8 @@ export function LoginForm() {
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />
-        {needsBeta && (
-          <>
-            <label htmlFor="beta">Davet kodu</label>
-            <input id="beta" name="beta" autoComplete="off" required value={betaCode} onChange={(e) => setBetaCode(e.target.value)} />
-          </>
-        )}
-        <button type="submit" disabled={busy}>
+        {(needsBeta || hasInvite) && invite(needsBeta)}
+        <button type="submit" className="ap-block" disabled={busy}>
           Giriş yap
         </button>
         <button type="button" className="link" onClick={() => setStep('email')} disabled={busy}>
@@ -157,18 +173,27 @@ export function LoginForm() {
         id="email"
         name="email"
         type="email"
+        inputMode="email"
         autoComplete="email"
+        spellCheck={false}
         maxLength={254}
+        placeholder="ad@ornek.com"
         required
         value={email}
         onChange={(e) => setEmail(e.target.value)}
       />
-      <button type="submit" disabled={busy}>
-        Kod gönder
+      {hasInvite && invite(false)}
+      <button type="submit" className="ap-block" disabled={busy}>
+        Devam et
       </button>
-      {/* [HUKUK-UZMAN] Aydınlatma metni hazırlanınca bağlantı eklenecek; sürümü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
-      <p className="note">Devam ederek kişisel verilerin işlenmesine ilişkin aydınlatma metnini (taslak) okuduğunuzu kabul edersiniz.</p>
+      {!hasInvite && (
+        <button type="button" className="link" onClick={() => setHasInvite(true)}>
+          Davet kodum var
+        </button>
+      )}
       {error && <p role="alert" className="error">{error}</p>}
+      {/* [HUKUK-UZMAN] Aydınlatma metni hazırlanınca bağlantı eklenecek; sürümü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
+      <p className="note ap-legal">Devam ederek kişisel verilerin işlenmesine ilişkin aydınlatma metnini (taslak) okuduğunuzu kabul edersiniz.</p>
     </form>
   );
 }

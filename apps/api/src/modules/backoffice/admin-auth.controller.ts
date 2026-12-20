@@ -37,8 +37,10 @@ export class AdminAuthController {
   @Post('auth/oidc/start')
   @HttpCode(201)
   @AllowedQuery()
-  async start(@Res({ passthrough: true }) res: Response): Promise<AdminOidcStartResult> {
-    const out = await this.sso.start('login', null, res);
+  async start(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminOidcStartResult> {
+    // Gövde isteğe bağlı ve şeması kapıda denetlenir (AdminOidcStartInput); ipucu yalnız yönlendirme adresine gider.
+    const body = req.body as { loginHint?: string } | undefined;
+    const out = await this.sso.start('login', null, res, body?.loginHint);
     res.setHeader('Cache-Control', 'private, no-store');
     return out;
   }

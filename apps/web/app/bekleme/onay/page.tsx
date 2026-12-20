@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export default function WaitlistConfirmPage() {
   return (
-    <AuthPage photo="ahsap-bungalov-orman">
+    <AuthPage photo="kiyi-kampi">
       <h1>Kampanya e-postası izni</h1>
       <ConfirmForm />
     </AuthPage>

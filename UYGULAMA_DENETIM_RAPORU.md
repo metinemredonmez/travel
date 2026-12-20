@@ -951,7 +951,7 @@ Gerekçeler:
 
 ### Varsayım
 
-- Fotoğrafın sayfada süs olarak kullanılması Unsplash Lisansı'ndaki "benzer ya da rakip hizmet için toplama" yasağına girmiyor. Ayrıntı: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+- Fotoğrafın sayfada süs olarak kullanılması Unsplash Lisansı'ndaki "benzer ya da rakip hizmet için toplama" yasağına girmiyor. (İlk tur. Aynı gün görseller Pexels'e geçti; bkz. §12.)
 - Alt metinler paylaşılan katalogda tutuldu, panelin sözlüğünde değil. Web'de sözlük yok ve tek kaynak iki uygulamaya da yetiyor. Panel dili `lang` ile seçiliyor.
 
 ### Açık soru
@@ -962,6 +962,123 @@ Gerekçeler:
 
 - Pilot bölgelerden kendi çekimimiz gelince stok fotoğraflar değiştirilsin. İğneada longozu için uygun ücretsiz fotoğraf bulunamadı.
 - Kayıt, üyelik ve gizlilik sayfaları yazılınca aynı kalıp kullanılsın. Kartepe ve Sapanca orman fotoğrafları bu sayfalar için ayrıldı.
+
+---
+
+## 12. Giriş sayfaları ikinci tur: video, yeni görseller, klasik form (20.12.2026)
+
+**Sahip kararları (20.12.2026):**
+- Fotoğrafçı satırı kaldırıldı.
+- Görseller sahibin seçtiği yedi Pexels görseli. Yüz içermeyen altı fotoğraf ve bir video; video poster karesi de görsel sayılıyor.
+- Giriş sayfalarında geniş ekranda sessiz döngülü video.
+- Form klasik giriş sayfası gibi, parolasız.
+
+Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2 ve [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+
+**Ortam:**
+- Yerel üretim derlemesi. Panel `api-admin` (:3100) üzerinden, web `next start` (:3000) ile sunuldu.
+- Yerel deneme IdP'si (:3190) çalışıyordu.
+- Ana API yerelde yine başlamadı (F-O2).
+
+**Araçlar:** Geçici profilli headless Chrome. Cihaz, tema ve hareket azaltma CDP ile öykünüldü; formlar betikle dolduruldu.
+
+Kimlikler test adlarıdır (Deniz, `deniz@ornek.com`). Ekran görüntüleri: `docs/denetim/2026-12-20/foto-13` … `foto-22`.
+
+### Doğrulanmış
+
+**Sayfalar.**
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| G1 | Panel girişi | `/giris` | Açık ve koyu tema, 1440 px: video oynuyor (WebM seçildi), poster altta. 390 px: video yok, poster var. Hareket azaltma: video ve düğme yok | 13, 14, 15, 18 |
+| G2 | Panel girişi, form | `/giris` | `deniz-sirket` → "Geçerli bir e-posta yaz"; alan `aria-invalid`, hata `aria-describedby` ile bağlı, istek gitmedi. `deniz@ornek.com` ile "Devam et" → istek gövdesi `{"loginHint":"deniz@ornek.com"}`, yanıt 201, IdP adresinde `login_hint=deniz@ornek.com`, düğme "Yönlendiriliyor…" ve alan kilitli. Ardından yerel IdP sayfası açıldı | 16 |
+| G3 | Panel girişi, video düğmesi | `/giris` | Durdur: video duruyor, etiket "Arka plan videosunu oynat", tercih sekmede saklanıyor | 16 |
+| G4 | Panel girişi, EN | `/giris` | Başlık, alan, düğmeler, "veya", davet satırı ve video düğmesinin etiketi İngilizce | 17 |
+| G5 | Web girişi (U-10) | `/giris` | "Giriş yap veya kaydol"; 1440 px'te video oynuyor, 390 px'te poster. Düğmeler: "Devam et", "Davet kodum var" (Google düğmesi yok) | 19, 20 |
+| G6 | Web girişi, davet kodu | `/giris` | "Davet kodum var" → "Davet kodu" alanı açılıyor (zorunlu değil), bağlantı kayboluyor | 21 |
+| G7 | Giriş bağlantısı, onay, çıkış | `/giris/baglanti`, `/bekleme/onay`, `/eposta/cik` | Doğru fotoğraf (sisli kamp, kıyı kampı, gece kampı), video yok, sayfa metinleri aynı | 22 |
+
+**Video ve ağ.**
+- `api-admin`:
+  - `Range: bytes=0-1023` → 206, `Content-Range: bytes 0-1023/2060541`, `Accept-Ranges: bytes`, `Content-Type: video/mp4`;
+  - aralık dışı istek → 416, `Content-Range: bytes */1369903`;
+  - Range'siz istek → 200 ve tam dosya.
+- Web (`next start`): aynı `Range` isteğine 206.
+- İki uygulamada da `Cache-Control: public, max-age=31536000, immutable` (ad sürümlü: `sisli-gol-v1`).
+- CSP:
+  - Panel HTML'inde `media-src 'self'` var; geri kalanı aynı (`default-src 'none'`).
+  - Web'de `default-src 'self'` videoyu kapsıyor.
+- Video dosyaları 1,3 MB (WebM) ve 2,0 MB (MP4). Dar ekranda, hareket azaltmada ve veri tasarrufunda hiç indirilmiyor; bileşen `<video>` öğesini eklemiyor.
+
+**Görsel içeriği.**
+- Tanınabilir yüz yok.
+- Yemek köşesi fotoğrafında QR kodlu kart, hoparlör markası ve aynadaki neon yazı bulanıklaştırıldı (henüz bir sayfada kullanılmıyor).
+- Dosyalarda EXIF ve konum verisi yok.
+
+**Testler (yerel, 20.12.2026):**
+
+| Test | Sonuç |
+|---|---|
+| Paket testi (`packages/auth-layout`) | 7/7. Yeni: Pexels kaynak deseni, video dosyaları ve bütçesi, video bileşeninin koşulları (geniş ekran, hareket azaltma, veri tasarrufu, sessiz, durdurulabilir) |
+| Panel `pnpm test` | 7/7 |
+| Web `pnpm test` | 13/13 |
+| API birim | 316/316. Yeni: `login_hint` (yalnız verilince, kodlanmış, ek parametre sızdırmaz); MP4 ve WebM türü, sürümlü adla değişmez önbellek; `Range` çözümü; 206, 416 ve 200 yanıtları |
+| Panel tümleşik (`admin.int.test.ts`, yerel veritabanı) | 16/16. Yeni: ipucu IdP adresine gider; IdP başka hesapla dönerse oturum o hesaba açılır; şemaya uymayan gövde 422 |
+| ci-gates | 19/19 |
+| tsc | Paket; panel ve web derlemesi |
+| eslint | 0 |
+| Kapılar | secrets 0, sast 0, deps 0, licenses 0 hata (bilinen MPL uyarıları) |
+| Ingot `audit_ui` | Panel girişinde 0 bulgu |
+
+**Güvenlik (AUT-01, WEB-02, INP).**
+- E-posta yalnız IdP'ye hesap seçimi ipucudur; yetki kararına girmez. Tümleşik test bunu gösteriyor: ipucu `deniz@ornek.com` iken IdP başka hesapla döndü ve oturum o hesaba açıldı.
+- Gövde şeması sözleşmeden gelir:
+  - `additionalProperties: false`;
+  - 3–254 karakter;
+  - boşluksuz, tek `@`.
+- İpucu `URLSearchParams` ile eklenir; `&prompt=none` gibi bir değer ayrı parametreye dönüşmez (birim testi).
+
+### Turda bulunup düzeltilenler
+
+| Kimlik | Bulgu | Düzeltme |
+|---|---|---|
+| F-F3 | Web'deki yeni açıklama satırı paketin görsel üstü açıklamasıyla aynı sınıf adını (`ap-lead`) kullanıyordu; paket kuralı onu dar ekranda gizlerdi | Web sınıfı `auth-lead` oldu |
+| F-F4 | Tümleşik test ilk koşuda eski derlemeyle çalıştı (`pnpm build` yalnız kaynağı derler) | Testler `tsc -p tsconfig.json` ile derlenip yeniden koşuldu; sonuç yukarıda |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| G1–G4 Panel girişi | 9 | 9 | 8 | 9 | 9 | — | 9 | 9 | 8 | 9 |
+| G5–G6 Web girişi | 9 | 8 | 8 | 8 | 8 | — | denenmedi | 8 | 8 | 8 |
+| G7 Bağlantı, onay, çıkış | 8 | 8 | 7 | 8 | — | — | denenmedi | 7 | 8 | 8 |
+
+Gerekçeler:
+- **Web:** Başarılı yol (kod adımı, davet koduyla hesap açma) bu turda denenmedi, çünkü ana API başlamadı (F-O2). Formun istek gövdesi değişmedi; yalnız davet kodu baştan da girilebiliyor.
+- **İçerik:** Marka (`travel`) ve web başlığı yer tutucu.
+
+### Açık bulgular
+
+| Kimlik | Önem | Bulgu | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O4 | Düşük | Yerel deneme IdP'si `login_hint` değerini kullanmıyor; hesap listesini her zaman aynı gösteriyor | Gerek yok: Google Workspace ipucuyla hesabı seçer. Yerel IdP yalnız akış denemesi içindir | — |
+| F-O5 | Düşük | Safari'de video oynatma gerçek Safari ile denenmedi; `Range` desteği yalnız istekle doğrulandı | Staging'de gerçek Safari ile bakılsın (madde 30–47 turu) | W-1 |
+
+F-O1, F-O2 ve F-O3 açık kalıyor (§11).
+
+### Varsayım
+
+- Görselin sayfada süs olarak kullanılması Pexels Lisansı'ndaki yeniden dağıtma yasağına girmiyor.
+- Sisli göl videosu bir göl sahnesi; pilot bölgede çekilmedi. Konum iddiası yok.
+
+### Açık soru
+
+- Mülk ve model izni olmayan stok görsellerin reklamda kullanılması **[HUKUK-UZMAN]**. Ayrıntı: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+
+### Öneri
+
+- Pilot bölgelerden kendi kısa videomuz ve fotoğraflarımız gelince bunlar değiştirilsin; ad sürümü artırılır (`-v2`).
+- Web'de Google ile giriş (U-10 OIDC) yazılınca aynı "veya" çizgisi ve düğme panel gibi eklensin.
 
 ---
 

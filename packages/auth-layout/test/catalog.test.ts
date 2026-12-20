@@ -1,20 +1,23 @@
-// Fotoğraf kataloğu: her fotoğrafın kaynağı, fotoğrafçısı, iki dilde alt metni ve dosyaları eksiksiz; diskte katalog
-// dışında dosya yok; kaynak listesi (FOTOGRAF_KAYNAKLARI.md) ve CSS kuralları katalogla aynı. Ağ çağrısı yok.
+// Görsel kataloğu: her fotoğrafın ve videonun kaynağı, fotoğrafçısı, iki dilde alt metni ve dosyaları eksiksiz; diskte
+// katalog dışında dosya yok; kaynak listesi (FOTOGRAF_KAYNAKLARI.md) ve CSS kuralları katalogla aynı. Ağ çağrısı yok.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { PHOTO_SIZES, PHOTOS } from '../src/catalog.ts';
+import { MEDIA_BASE, PHOTO_SIZES, PHOTOS, VIDEO_LABELS, VIDEOS } from '../src/catalog.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const PHOTO_DIR = join(ROOT, 'photos');
+const MEDIA_DIR = join(ROOT, 'media');
 const photos = Object.values(PHOTOS);
+const videos = Object.values(VIDEOS);
+const PEXELS = /^https:\/\/www\.pexels\.com\/(photo|video)\/[a-z0-9-]+-\d{5,9}\/$/;
 
 test('her fotoğrafın kaynağı, fotoğrafçısı ve iki dilde alt metni var', () => {
   assert.ok(photos.length >= 6);
   for (const p of photos) {
     assert.equal(PHOTOS[p.name], p, `${p.name}: anahtar ve ad aynı`);
-    assert.match(p.sourceUrl, /^https:\/\/unsplash\.com\/photos\/[A-Za-z0-9_-]{11}$/, `${p.name}: Unsplash sayfası`);
+    assert.match(p.sourceUrl, PEXELS, `${p.name}: Pexels sayfası`);
     assert.ok(p.photographer.trim().length > 1, `${p.name}: fotoğrafçı`);
     for (const lang of ['tr', 'en'] as const) {
       const alt = p.alt[lang];
@@ -35,7 +38,8 @@ test('dosyalar var, uzun kenarı sınırlı ve boyutu bütçe içinde', () => {
       assert.ok(v.file.startsWith(`${p.name}-`), `${v.file}: ad öneki`);
       assert.ok(Math.max(v.width, v.height) <= 1600, `${v.file}: uzun kenar en fazla 1600`);
       const bytes = statSync(join(PHOTO_DIR, v.file)).size;
-      assert.ok(bytes > 10_000 && bytes <= 320_000, `${v.file}: ${bytes} bayt (bütçe 320 KB)`);
+      // Alt sınır bozuk ya da boş dosyayı yakalar; sisli göl posteri neredeyse tek renk olduğu için küçüktür.
+      assert.ok(bytes > 4_000 && bytes <= 320_000, `${v.file}: ${bytes} bayt (bütçe 320 KB)`);
     }
   }
   const total = readdirSync(PHOTO_DIR).reduce((n, f) => n + statSync(join(PHOTO_DIR, f)).size, 0);
@@ -48,21 +52,49 @@ test('diskte katalog dışında fotoğraf yok', () => {
   assert.equal(readdirSync(PHOTO_DIR).length, known.size);
 });
 
-test('kaynak listesi her fotoğrafı fotoğrafçı ve Unsplash sayfasıyla anar', () => {
+test('kaynak listesi her fotoğrafı ve videoyu fotoğrafçı ve Pexels sayfasıyla anar', () => {
   const md = readFileSync(join(ROOT, 'FOTOGRAF_KAYNAKLARI.md'), 'utf8');
-  for (const p of photos) {
+  for (const p of [...photos, ...videos]) {
     assert.ok(md.includes(p.sourceUrl), `${p.name}: kaynak bağlantısı listede`);
     assert.ok(md.includes(p.photographer), `${p.name}: fotoğrafçı listede`);
     assert.ok(md.includes(p.name), `${p.name}: dosya adı listede`);
-    if (p.location !== null) assert.ok(md.includes(p.location), `${p.name}: konum listede`);
   }
+  for (const v of videos) for (const f of [v.webm, v.mp4]) assert.ok(md.includes(f), `${f}: video dosyası listede`);
+});
+
+test('video: sürümlü dosyalar var, bütçe içinde, posteri katalogda; diskte başka dosya yok', () => {
+  assert.equal(MEDIA_BASE, '/auth-media/');
+  const known = new Set<string>();
+  for (const v of videos) {
+    assert.equal(VIDEOS[v.name], v);
+    assert.match(v.sourceUrl, PEXELS, `${v.name}: Pexels sayfası`);
+    assert.ok(PHOTOS[v.poster], `${v.name}: poster katalogda`);
+    assert.ok(v.duration >= 8 && v.duration <= 15, `${v.name}: 8–15 saniyelik döngü`);
+    for (const [file, ext] of [[v.webm, 'webm'], [v.mp4, 'mp4']] as const) {
+      assert.match(file, new RegExp(`^${v.name}-v\\d+\\.${ext}$`), `${file}: sürümlü ad (değişmez önbellek)`);
+      const bytes = statSync(join(MEDIA_DIR, file)).size;
+      assert.ok(bytes > 100_000 && bytes <= 2_500_000, `${file}: ${bytes} bayt (bütçe 2,5 MB)`);
+      known.add(file);
+    }
+  }
+  for (const f of readdirSync(MEDIA_DIR)) assert.ok(known.has(f), `${f}: katalogda yok`);
+  for (const lang of ['tr', 'en'] as const) assert.notEqual(VIDEO_LABELS[lang].pause, VIDEO_LABELS[lang].play);
+});
+
+test('video bileşeni: yalnız geniş ekranda, hareket azaltma ve veri tasarrufu kapalıyken; sessiz, durdurulabilir', () => {
+  const tsx = readFileSync(join(ROOT, 'src', 'auth-video.tsx'), 'utf8');
+  for (const needle of ["'(min-width: 1024px)'", "'(prefers-reduced-motion: reduce)'", 'saveData', 'visibilitychange', 'muted', 'playsInline', 'aria-hidden="true"', 'aria-label={label}']) {
+    assert.ok(tsx.includes(needle), `auth-video.tsx: ${needle}`);
+  }
+  assert.ok(!/\sautoPlay\b/.test(tsx), 'autoPlay özniteliği yok: oynatma koşullar tutunca koddan başlar');
+  assert.ok(!/\sstyle=\{/.test(tsx), 'satır içi stil yok (CSP)');
 });
 
 test('CSS: her fotoğrafın zemin rengi ve kırpma odağı katalogla aynı; preload ile <img> aynı sizes', () => {
   const css = readFileSync(join(ROOT, 'src', 'auth-layout.css'), 'utf8');
   for (const p of photos) {
     assert.ok(css.includes(`.ap-media[data-photo='${p.name}'] {\n  background-color: ${p.dominant};`), `${p.name}: zemin rengi`);
-    assert.ok(css.includes(`.ap-media[data-photo='${p.name}'] .ap-img {\n  object-position: ${p.position};`), `${p.name}: odak`);
+    assert.ok(css.includes(`.ap-media[data-photo='${p.name}'] .ap-img,\n.ap-media[data-photo='${p.name}'] .ap-video {\n  object-position: ${p.position};`), `${p.name}: odak`);
   }
   assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*\.ap-img\s*\{\s*animation: none;/, 'hareket azaltma');
   const tsx = readFileSync(join(ROOT, 'src', 'auth-photo-layout.tsx'), 'utf8');

@@ -47,7 +47,8 @@ export default function CallbackPage() {
 
   return (
     <AuthPhotoLayout
-      photo="sapanca-gol-iskele"
+      photo="sisli-gol"
+      video="sisli-gol"
       lang={lang}
       className="bg-fu-surface"
       brand={

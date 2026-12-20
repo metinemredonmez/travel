@@ -4,6 +4,8 @@
 // Güvenlik başlıkları (WEB-01, WEB-02, WEB-04): her HTML dosyası kendi satır içi betiklerinin SHA-256 özetleriyle sıkı
 // CSP alır (`'unsafe-inline'` yok); API yanıtları `default-src 'none'`. Çerçeveleme yasak, MIME koklama kapalı, referrer
 // gönderilmez. Yol çözümü yalnız dizinin önceden okunmuş dosya listesinden (yol geçişi yok; FIL-03).
+// Giriş videoları (/auth-media/*-vN.mp4|webm) tek aralıklı `Range` isteğine 206 ile yanıt verir; Safari video
+// oynatmak için bunu ister. Bozuk ya da çok aralıklı başlık yok sayılır ve dosyanın tamamı döner (RFC 9110 §14.2).
 import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -30,10 +32,15 @@ const TYPES: Record<string, string> = {
   '.webp': 'image/webp',
   '.avif': 'image/avif',
   '.jpg': 'image/jpeg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.woff2': 'font/woff2',
 };
 
-interface StaticFile {
+/** Adı sürümlü giriş videoları: içerik değişince ad değişir, değişmez önbellek güvenli (sync-media.mjs). */
+const VERSIONED_MEDIA = /^\/auth-media\/[a-z0-9-]+-v\d+\.(mp4|webm)$/;
+
+export interface StaticFile {
   body: Buffer;
   type: string;
   csp: string | null;
@@ -73,6 +80,7 @@ export function htmlCsp(html: string): string {
     `script-src 'self' ${inlineScriptHashes(html).join(' ')}`.trim(),
     "style-src 'self'",
     "img-src 'self' data:",
+    "media-src 'self'",
     "font-src 'self'",
     "connect-src 'self'",
     "manifest-src 'self'",
@@ -107,13 +115,38 @@ export function loadStatic(dir: string): Map<string, StaticFile> {
       body,
       type,
       csp: type.startsWith('text/html') ? htmlCsp(body.toString('utf8')) : null,
-      immutable: rel.startsWith('/_next/static/'),
+      immutable: rel.startsWith('/_next/static/') || VERSIONED_MEDIA.test(rel),
     });
   }
   return files;
 }
 
-function staticHandler(files: Map<string, StaticFile>) {
+export type ByteRange = { start: number; end: number } | 'unsatisfiable' | null;
+
+/**
+ * Tek aralıklı `Range: bytes=...` başlığını çözer. `null`: başlık yok, bozuk ya da birden çok aralık (tamamı sunulur).
+ * `unsatisfiable`: aralık dosyanın dışında (416). Uç değerler dahildir; son bayt `size - 1`.
+ */
+export function parseRange(header: string | undefined, size: number): ByteRange {
+  if (header === undefined) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (m === null) return null;
+  const [, a = '', b = ''] = m;
+  if (a === '' && b === '') return null;
+  if (a === '') {
+    const suffix = Number(b);
+    if (!Number.isSafeInteger(suffix) || suffix === 0) return 'unsatisfiable';
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(a);
+  const end = b === '' ? size - 1 : Math.min(Number(b), size - 1);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null;
+  if (b !== '' && Number(b) < start) return null;
+  if (start >= size) return 'unsatisfiable';
+  return { start, end };
+}
+
+export function staticHandler(files: Map<string, StaticFile>) {
   const notFound = files.get('/404.html');
   return (req: Request, res: Response, next: NextFunction): void => {
     if (req.path.startsWith('/admin/v1/') || req.path === '/admin/v1') return next();
@@ -132,13 +165,29 @@ function staticHandler(files: Map<string, StaticFile>) {
     res.setHeader('Content-Type', chosen.type);
     res.setHeader('Content-Security-Policy', chosen.csp ?? API_CSP);
     res.setHeader('Cache-Control', chosen.immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
-    res.status(file ? 200 : 404);
+    let body = chosen.body;
+    let status = file ? 200 : 404;
+    if (file && chosen.type.startsWith('video/')) {
+      res.setHeader('Accept-Ranges', 'bytes');
+      const range = parseRange(req.headers.range, body.length);
+      if (range === 'unsatisfiable') {
+        res.setHeader('Content-Range', `bytes */${body.length}`);
+        res.status(416).end();
+        return;
+      }
+      if (range !== null) {
+        status = 206;
+        res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${body.length}`);
+        body = body.subarray(range.start, range.end + 1);
+      }
+    }
+    res.status(status);
     if (req.method === 'HEAD') {
-      res.setHeader('Content-Length', String(chosen.body.length));
+      res.setHeader('Content-Length', String(body.length));
       res.end();
       return;
     }
-    res.end(chosen.body);
+    res.end(body);
   };
 }
 

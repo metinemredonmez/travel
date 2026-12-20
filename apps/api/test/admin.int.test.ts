@@ -267,6 +267,25 @@ test('dönüş tek kullanımlık; state, bağlama çerezi ve girişim kimliği b
   assert.ok(reasons.includes('binding'), reasons.join(','));
 });
 
+test('giriş başlatma: e-posta ipucu IdP adresine login_hint olarak gider; şemaya uymayan gövde 422 (AUT-01)', async () => {
+  const c = browser();
+  const s = await call<Start>('POST', '/admin/v1/auth/oidc/start', c, { loginHint: 'deniz@ornek.com' });
+  assert.equal(s.status, 201, JSON.stringify(s.body));
+  assert.equal(new URL(s.body.authorizationUrl).searchParams.get('login_hint'), 'deniz@ornek.com');
+  const bare = await call<Start>('POST', '/admin/v1/auth/oidc/start', browser());
+  assert.equal(bare.status, 201);
+  assert.equal(new URL(bare.body.authorizationUrl).searchParams.has('login_hint'), false);
+  // İpucu kimlik değildir: IdP başka hesapla dönerse oturum o hesaba açılır, ipucuna göre değil.
+  const state = new URL(s.body.authorizationUrl).searchParams.get('state') ?? '';
+  const code = stub.issue('admin', { authorizationUrl: s.body.authorizationUrl, sub: sub('ipucu'), email: mail('ipucu'), claims: { name: 'ipucu', ...MFA } });
+  const done = await call<Me & { email: string }>('POST', '/admin/v1/auth/oidc/callback', c, { attemptId: s.body.attemptId, code, state });
+  assert.equal(done.status, 200);
+  assert.equal(done.body.email, mail('ipucu'));
+  for (const body of [{ loginHint: 'eposta-degil' }, { loginHint: ' deniz@ornek.com' }, { loginHint: 'a@b.c', role: 'owner' }, { loginHint: `${'a'.repeat(250)}@b.co` }]) {
+    assert.equal((await call('POST', '/admin/v1/auth/oidc/start', browser(), body)).status, 422, JSON.stringify(body).slice(0, 40));
+  }
+});
+
 test('ID token başka anahtarla imzalıysa ya da kitlesi yanlışsa giriş reddedilir (TOK-01)', async () => {
   const c = browser();
   const s = await call<Start>('POST', '/admin/v1/auth/oidc/start', c);

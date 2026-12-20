@@ -88,6 +88,8 @@ export function authorizationUrl(
     scope?: string;
     /** Yeniden doğrulama (admin; SES-03): `prompt=login` ve `max_age=0` (OIDC Core §3.1.2.1). */
     forceLogin?: boolean;
+    /** Hesap seçimi ipucu (OIDC Core §3.1.2.1 `login_hint`); yalnız kolaylık, doğrulama değil. Boşsa eklenmez. */
+    loginHint?: string;
   },
 ): string {
   const url = new URL(provider.authorizationEndpoint);
@@ -107,6 +109,7 @@ export function authorizationUrl(
     q.set('prompt', 'login');
     q.set('max_age', '0');
   }
+  if (p.loginHint !== undefined && p.loginHint !== '') q.set('login_hint', p.loginHint);
   return url.toString();
 }
 
