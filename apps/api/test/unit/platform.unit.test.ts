@@ -117,7 +117,26 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.equal(w.healthPort, 8091);
   assert.throws(() => loadWorkerConfig({ ...local, DATABASE_URL_WORKER: undefined }), /DATABASE_URL_WORKER/);
   assert.throws(() => loadWorkerConfig({ ...local, DATABASE_URL_API: local.DATABASE_URL_WORKER }), /aynı olamaz/);
-  assert.throws(() => loadWorkerConfig({ ...local, MAIL_TRANSPORT: 'smtp' }), /MAIL_TRANSPORT/);
+  assert.throws(() => loadWorkerConfig({ ...local, MAIL_TRANSPORT: 'ses' }), /MAIL_TRANSPORT/);
+  // SMTP (G-100, Karar 26): yalnız yerel döngüdeki aktarıcı; gönderici adresi ayrıştırılır.
+  const smtp = { ...local, MAIL_TRANSPORT: 'smtp', MAIL_SMTP_HOST: '127.0.0.1', MAIL_FROM: 'Örnek <no-reply@ornek.app>' };
+  assert.deepEqual(loadWorkerConfig(smtp).mail, {
+    transport: 'smtp',
+    host: '127.0.0.1',
+    port: 25,
+    from: 'Örnek <no-reply@ornek.app>',
+    fromName: 'Örnek',
+    fromAddress: 'no-reply@ornek.app',
+  });
+  assert.equal(loadWorkerConfig({ ...smtp, MAIL_SMTP_HOST: '::1', MAIL_SMTP_PORT: '2525', MAIL_FROM: 'no-reply@ornek.app' }).mail.transport, 'smtp');
+  assert.throws(() => loadWorkerConfig({ ...smtp, MAIL_SMTP_HOST: undefined }), /MAIL_SMTP_HOST/);
+  for (const host of ['smtp.ornek.app', 'localhost', '10.0.0.5', '127.0.0.2']) {
+    assert.throws(() => loadWorkerConfig({ ...smtp, MAIL_SMTP_HOST: host }), /yerel|127\.0\.0\.1/, host);
+  }
+  assert.throws(() => loadWorkerConfig({ ...smtp, MAIL_SMTP_PORT: '0' }), /MAIL_SMTP_PORT/);
+  for (const from of ['a <a@b.invalid>\r\nBcc: x@y.app', 'ad "x" <a@ornek.app>', 'a@', 'çağrı@ornek.app', 'a <a@ornek.app> b']) {
+    assert.throws(() => loadWorkerConfig({ ...smtp, MAIL_FROM: from }), /MAIL_FROM/, from);
+  }
   assert.throws(() => loadWorkerConfig({ ...local, OUTBOX_POLL_MS: '0' }), /OUTBOX_POLL_MS/);
   assert.equal(loadWorkerConfig({ ...local, OUTBOX_POLL_MS: '20', WORKER_RETRY_BASE_MS: '50' }).retryBaseMs, 50);
   // Mobil push (NOT-03): sağlayıcı seçilene kadar kapalı; dosya taşıyıcısı yalnız local/ci ve dizinle.
@@ -133,7 +152,40 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   const prod = { ...local, APP_PROFILE: 'prod', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
   assert.throws(() => loadWorkerConfig(prod), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
-  assert.throws(() => loadWorkerConfig({ ...prod, MAIL_TRANSPORT: 'smtp', OUTBOX_POLL_MS: '20' }), /MAIL_TRANSPORT/);
+  assert.throws(() => loadWorkerConfig({ ...prod, MAIL_TRANSPORT: 'ses', OUTBOX_POLL_MS: '20' }), /MAIL_TRANSPORT/);
+  // sendmail (G-100, Karar 26): aynı makinedeki aktarıcının komutu; yol mutlak olmalı, PATH'ten aranmaz.
+  const sendmail = { ...local, MAIL_TRANSPORT: 'sendmail', MAIL_FROM: 'Örnek <no-reply@ornek.app>' };
+  assert.deepEqual(loadWorkerConfig(sendmail).mail, {
+    transport: 'sendmail',
+    path: '/usr/sbin/sendmail',
+    from: 'Örnek <no-reply@ornek.app>',
+    fromName: 'Örnek',
+    fromAddress: 'no-reply@ornek.app',
+  });
+  assert.equal((loadWorkerConfig({ ...sendmail, MAIL_SENDMAIL_PATH: '/usr/lib/sendmail' }).mail as { path: string }).path, '/usr/lib/sendmail');
+  for (const path of ['sendmail', './sendmail', '', '/usr/sbin/send mail']) {
+    assert.throws(() => loadWorkerConfig({ ...sendmail, MAIL_SENDMAIL_PATH: path }), /MAIL_SENDMAIL_PATH/, path);
+  }
+  assert.throws(() => loadWorkerConfig({ ...sendmail, MAIL_FROM: 'Örnek <no-reply@ornek>' }), /MAIL_FROM/);
+
+  // Üretimde SMTP: yerel döngü ve gerçek alan adıyla açılır; ayrılmış alan adı ve uzak sunucu reddedilir.
+  const prodSmtp = {
+    ...prod,
+    MAIL_TRANSPORT: 'smtp',
+    MAIL_SMTP_HOST: '127.0.0.1',
+    MAIL_FROM: 'ornek <no-reply@ornek.app>',
+    LOG_FORMAT: 'json',
+    DATABASE_URL_WORKER: 'postgres://app_worker@db.internal/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://kv.internal',
+    WEATHER_PROVIDER: 'disabled',
+    ROUTING_PROVIDER: 'disabled',
+  };
+  assert.equal(loadWorkerConfig(prodSmtp).mail.transport, 'smtp');
+  assert.throws(() => loadWorkerConfig({ ...prodSmtp, MAIL_FROM: 'a <a@b.invalid>' }), /gerçek bir alan adı/);
+  assert.throws(() => loadWorkerConfig({ ...prodSmtp, MAIL_SMTP_HOST: 'smtp.ornek.app' }), /MAIL_SMTP_HOST/);
+  const prodSendmail = { ...prodSmtp, MAIL_TRANSPORT: 'sendmail', MAIL_SMTP_HOST: undefined };
+  assert.equal(loadWorkerConfig(prodSendmail).mail.transport, 'sendmail');
+  assert.throws(() => loadWorkerConfig({ ...prodSendmail, MAIL_FROM: 'ornek <no-reply@ornek.test>' }), /gerçek bir alan adı/);
   assert.throws(() => loadWorkerConfig({ ...prod, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
 });

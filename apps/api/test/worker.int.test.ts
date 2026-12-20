@@ -13,6 +13,7 @@ import { EmailOutbox } from '../src/modules/notifications/email-outbox.js';
 import { EmailSendHandler } from '../src/modules/notifications/email-send.handler.js';
 import { EmailSweepHandler } from '../src/modules/notifications/email-sweep.handler.js';
 import { FileMailTransport, type MailTransport, MailTransportError } from '../src/modules/notifications/mail-transport.js';
+import { SmtpMailTransport } from '../src/modules/notifications/smtp-mail-transport.js';
 import { loadWorkerConfig, type WorkerConfig } from '../src/platform/config.js';
 import { createDatabase } from '../src/platform/database.js';
 import { Outbox } from '../src/platform/outbox.js';
@@ -25,6 +26,7 @@ import { PartitionMaintenanceHandler } from '../src/platform/worker/partition-ma
 import { ScheduleReconciler } from '../src/platform/worker/scheduler.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
+import { decodeQuotedPrintable, fakeSmtp } from './support/fake-smtp.js';
 
 type Handle = ReturnType<typeof createDatabase>;
 
@@ -556,4 +558,44 @@ test('bölüm bakımı: worker rolüyle eksik aylık bölümü açar, var olana 
     ['platform.audit_log', '4'],
     ['platform.security_event', '4'],
   ]);
+});
+
+test('SMTP taşıyıcısıyla uçtan uca (G-100): satır `sent` olur ve aktarıcının kuyruk kimliğini taşır; alıcı reddinde `failed` ve hata kodu', async () => {
+  const smtp = (port: number): SmtpMailTransport =>
+    new SmtpMailTransport(
+      { transport: 'smtp', host: '127.0.0.1', port, from: 'travel test <no-reply@travel.invalid>', fromName: 'travel test', fromAddress: 'no-reply@travel.invalid' },
+      { idleMs: 2000, totalMs: 4000 },
+    );
+  const accepting = await fakeSmtp();
+  try {
+    const to = `smtp.selin.${run}@example.test`;
+    const id = await enqueue(to, '271828');
+    await handler(smtp(accepting.port)).handle({ emailOutboxId: id }, ctx);
+    const r = await row(id);
+    assert.equal(r.status, 'sent');
+    assert.equal(r.provider_message_id, 'smtp-4ABC123DEF');
+    assert.equal(r.has_secret, false, 'gönderimden sonra gizli yük silinir');
+    assert.ok(accepting.commands.includes('MAIL FROM:<no-reply@travel.invalid>'));
+    assert.ok(accepting.commands.includes(`RCPT TO:<${to}>`));
+    assert.equal(accepting.raw.length, 1);
+    const [head, body] = accepting.raw[0]!.split('\r\n\r\n') as [string, string];
+    assert.ok(head.split('\r\n').includes(`To: ${to}`));
+    assert.ok(head.split('\r\n').includes(`Message-ID: <${id}@travel.invalid>`));
+    assert.match(decodeQuotedPrintable(body), /271828/);
+  } finally {
+    await accepting.close();
+  }
+  const rejecting = await fakeSmtp({ rcpt: '550 5.1.1 kullanici yok\r\n' });
+  try {
+    const id = await enqueue(`smtp.deniz.${run}@example.test`);
+    await assert.rejects(handler(smtp(rejecting.port)).handle({ emailOutboxId: id }, ctx), MailTransportError);
+    const r = await row(id);
+    assert.equal(r.status, 'failed');
+    assert.equal(r.last_error_code, 'smtp_rcpt_550');
+    assert.equal(r.has_secret, true, 'yeniden deneme için gizli yük durur');
+    assert.equal(r.retry_in_future, true);
+    assert.equal(rejecting.raw.length, 0, 'reddedilen alıcıya gövde gönderilmez');
+  } finally {
+    await rejecting.close();
+  }
 });

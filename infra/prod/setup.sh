@@ -7,8 +7,9 @@
 #
 # Kullanım (root):
 #   APP_NAME=<ad> DOMAIN=<alan> REPO_URL=<git adresi> bash setup.sh <adım>...
-# Adımlar: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | https
-#   all   = https dışındaki bütün adımlar, bu sırayla.
+# Adımlar: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https
+#   all   = mail ve https dışındaki bütün adımlar, bu sırayla.
+#   mail  = makinedeki posta aktarıcısıyla e-posta ayarı, DKIM anahtarı ve DNS kayıt listesi (README "E-posta").
 #   https = DNS sunucuya döndükten ve sertifika alındıktan sonra (README "Yayına alma").
 # İlk çalıştırmadan sonra ayarlar /etc/<ad>/deploy.conf dosyasından okunur; yalnız APP_NAME vermek yeter.
 set -euo pipefail
@@ -399,7 +400,7 @@ WEATHER_PROVIDER=disabled
 ROUTING_PROVIDER=disabled
 
 # --- E-posta (boşken worker başlamaz) ---
-# Kodda üretim e-posta aktarımı henüz yok; sağlayıcı kararı ve aktarım yazılınca doldurulur.
+# `mail` adımı doldurur: iletiler aynı makinedeki posta aktarıcısından çıkar (README "E-posta").
 MAIL_TRANSPORT=
 MAIL_FROM=
 EOF
@@ -502,6 +503,93 @@ module.exports = {
 EOF
   chmod 0644 "$ROOT/ecosystem.config.cjs"
   log "Süreç tanımı yazıldı: $ROOT/ecosystem.config.cjs (süreçler başlatılmadı)"
+}
+
+# Ortam dosyasında boş ya da eksik bir anahtarı doldurur; dolu satıra dokunmaz (elle girilen değer korunur).
+set_env_default() { # $1 dosya  $2 anahtar  $3 değer
+  local file="$1" key="$2" value="$3" tmp
+  grep -qE "^$key=.+" "$file" && return 0
+  tmp="$(mktemp "$ETC/.tmp.XXXXXX")"
+  if grep -qE "^$key=\$" "$file"; then
+    awk -v k="$key" -v v="$value" '$0 == k "=" { print k "=" v; next } { print }' "$file" >"$tmp"
+  else
+    cat "$file" >"$tmp"
+    printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  fi
+  cat "$tmp" >"$file"
+  rm -f "$tmp"
+}
+
+# E-posta (Karar 26: kendi posta sunucumuz). `all` içinde değildir; makinede kurulu bir posta aktarıcısı ister.
+# 1) worker ortamındaki boş e-posta satırlarını doldurur: ileti aktarıcının `sendmail` komutuna verilir (ağ, parola ve
+# aktarıcı ayarında değişiklik gerekmez). 2) Makinede OpenDKIM imza tabloları varsa alan adı için ayrı
+# bir seçiciyle anahtar üretir ve tablolara birer satır ekler; var olan satır ve anahtara dokunmaz, sınama düşerse geri
+# alır. 3) Girilmesi gereken DNS kayıtlarını $ETC/dns-kayitlari.tsv dosyasına yazar. DNS'i değiştirmez.
+step_mail() {
+  local env="$ETC/worker.env" out="$ETC/dns-kayitlari.tsv" sel="${DKIM_SELECTOR:-s1}"
+  local kt=/etc/opendkim/KeyTable st=/etc/opendkim/SigningTable kd="/etc/opendkim/keys/$DOMAIN" ip4 ip6 spf dkim=""
+  [[ -f "$env" ]] || die "worker.env yok (önce: env)"
+  [[ "$sel" =~ ^[a-z0-9]{1,20}$ ]] || die "Geçersiz DKIM_SELECTOR"
+  [[ -x /usr/sbin/sendmail ]] || die "sendmail komutu yok (makinede posta aktarıcısı kurulu değil)"
+  set_env_default "$env" MAIL_TRANSPORT sendmail
+  set_env_default "$env" MAIL_FROM "\"$APP_NAME <no-reply@$DOMAIN>\""
+  log "worker.env: e-posta ayarları hazır (aktarıcının sendmail komutu)"
+
+  if [[ -f "$kt" && -f "$st" ]] && command -v opendkim-genkey >/dev/null && systemctl is-active --quiet opendkim; then
+    if awk -v d="*@$DOMAIN" '$1 == d { found = 1 } END { exit !found }' "$st"; then
+      log "DKIM: $DOMAIN için imza satırı zaten var; dokunulmadı"
+      sel="$(awk -v d="*@$DOMAIN" '$1 == d { split($2, a, "._domainkey."); print a[1]; exit }' "$st")"
+    else
+      install -d -m 0755 -o root -g opendkim "$kd"
+      if [[ ! -f "$kd/$sel.private" ]]; then
+        opendkim-genkey -b 2048 -d "$DOMAIN" -s "$sel" -D "$kd" </dev/null
+        chown root:opendkim "$kd/$sel.private" "$kd/$sel.txt"
+        chmod 0640 "$kd/$sel.private"
+        chmod 0644 "$kd/$sel.txt"
+      fi
+      cp -p "$kt" "$kt.$APP_NAME.bak"
+      cp -p "$st" "$st.$APP_NAME.bak"
+      [[ -z "$(tail -c1 "$kt")" ]] || echo >>"$kt"
+      [[ -z "$(tail -c1 "$st")" ]] || echo >>"$st"
+      printf '%s._domainkey.%s %s:%s:%s\n' "$sel" "$DOMAIN" "$DOMAIN" "$sel" "$kd/$sel.private" >>"$kt"
+      printf '*@%s %s._domainkey.%s\n' "$DOMAIN" "$sel" "$DOMAIN" >>"$st"
+      if opendkim -n -x /etc/opendkim.conf &>/dev/null && systemctl reload opendkim && sleep 2 && systemctl is-active --quiet opendkim; then
+        rm -f "$kt.$APP_NAME.bak" "$st.$APP_NAME.bak"
+        log "DKIM: $DOMAIN için seçici $sel eklendi (öteki alan adlarının satırları değişmedi)"
+      else
+        cp -p "$kt.$APP_NAME.bak" "$kt"
+        cp -p "$st.$APP_NAME.bak" "$st"
+        rm -f "$kt.$APP_NAME.bak" "$st.$APP_NAME.bak"
+        systemctl reload opendkim || systemctl restart opendkim || true
+        die "DKIM satırları geri alındı (imzalayıcı sınaması başarısız)"
+      fi
+    fi
+    [[ -f "$kd/$sel.txt" ]] && dkim="$(grep -o '"[^"]*"' "$kd/$sel.txt" | tr -d '"\n')"
+  else
+    log "DKIM: OpenDKIM imza tabloları yok; anahtar eklenmedi"
+  fi
+
+  # Giden bağlantıların çıktığı adresler: SPF bunları yetkilendirir.
+  # IPv6 yolu yoksa `ip` hata döner; bu durumda SPF yalnız IPv4 taşır.
+  ip4="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }' || true)"
+  ip6="$(ip -6 route get 2606:4700:4700::1111 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }' || true)"
+  [[ -n "$ip4" ]] || die "Giden IPv4 adresi bulunamadı"
+  spf="v=spf1 ip4:$ip4"
+  [[ -n "$ip6" && "$ip6" != fe80:* && "$ip6" != fd* ]] && spf="$spf ip6:$ip6"
+  {
+    printf '# tür\tad\tdeğer (setup.sh mail yazar; alan adı panelinde girilir)\n'
+    printf 'A\t@\t%s\n' "$ip4"
+    printf 'A\twww\t%s\n' "$ip4"
+    printf 'TXT\t@\t%s -all\n' "$spf"
+    [[ -n "$dkim" ]] && printf 'TXT\t%s._domainkey\t%s\n' "$sel" "$dkim"
+    printf 'TXT\t_dmarc\tv=DMARC1; p=quarantine; adkim=r; aspf=r\n'
+  } >"$out"
+  chown root:"$APP_NAME" "$out"
+  chmod 0640 "$out"
+  log "DNS kayıtları yazıldı: $out ($APP_NAME dns ile görülür)"
+  if [[ "$spf" == *ip6:* ]] && command -v dig >/dev/null && [[ -z "$(dig +short -x "$ip6" </dev/null 2>/dev/null)" ]]; then
+    log "UYARI: IPv6 adresinin ters DNS (PTR) kaydı yok; bazı alıcılar IPv6'dan gelen postayı reddeder"
+  fi
 }
 
 nginx_apply() { # $1 yeni site dosyası
@@ -631,7 +719,7 @@ step_ctl() {
   log "Komut kuruldu: $APP_NAME (durum, kontrol, baslat, durdur, guncelle, log)"
 }
 
-[[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | https"
+[[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https"
 steps=("$@")
 [[ "$1" == all ]] && steps=(system node secrets tls postgres valkey env app migrate pm2 nginx ctl)
 for s in "${steps[@]}"; do

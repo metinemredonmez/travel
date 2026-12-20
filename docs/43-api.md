@@ -552,11 +552,11 @@ sequenceDiagram
   - Aynı kural plana katılmada da geçerli (`JoinInput.captchaToken`, GRP-03 AC5); token idempotency parmak izine girmez.
 - Kapalı betada yalnız ASCII e-posta kabul edilir. Neden: ASCII dışı karakterlerde PostgreSQL `lower()` ile JavaScript'in küçük harf dönüşümü ayrışabiliyor.
 - Spec düzeltmesi: `User.displayName` artık `null` olabilir. Yeni hesapta ad henüz yok; veri modeli de NULL'a izin veriyor.
-- Yerelde e-posta dosyaya yazılır. Üretim taşıyıcısı tanımlı değil; staging/prod yapılandırması başlamaz.
+- Yerelde e-posta dosyaya yazılır (`MAIL_TRANSPORT=file`; staging/prod'da reddedilir). Üretimde ileti aynı makinedeki posta aktarıcısına verilir: `sendmail` (aktarıcının komutu) ya da `smtp` (yalnız yerel döngü) (21.12.2026, Karar 26).
 
 ### Açık soru
 
-- **E-posta sağlayıcısı** (giriş kodu, MAIL-01; SPF/DKIM/DMARC): seçilmedi. Seçilene kadar staging/prod başlamaz.
+- **E-posta gönderimi** (giriş kodu, MAIL-01): karar verildi (20.12.2026, Karar 26): kendi posta sunucumuz; aktarım yazıldı (G-100). Açık kalan: alan adına SPF, DKIM ve DMARC kayıtlarının girilmesi ve ilk teslim sınaması (MAIL-02).
 - **CAPTCHA sağlayıcısı** (AUT-05): kod Turnstile ve hCaptcha'yı destekler; Turnstile önerildi ([56](56-guvenlik-kanit.md) Öneri). Hesap açılmadı. Kişisel veri aktarımı ve çerez etkisi **[HUKUK-UZMAN]**.
 - **ASCII dışı (SMTPUTF8) e-posta adresleri** açık betada kabul edilecek mi? Kabul edilecekse veritabanı ve uygulama aynı Unicode küçük harf kuralını kullanmalı.
 - **Aydınlatma metni:** giriş ekranında yalnız taslak notu var. Yeni hesapta `privacy_notice / shown` kaydı yazılıyor. Bu kaydın yeterliliği ve metnin içeriği **[HUKUK-UZMAN]**.
@@ -1671,7 +1671,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - İYS bağlantısı için doğrudan İYS API'si ya da yetkili bir entegratör seçilsin; marka kaydı ve İYS hesabı açılsın. Üretim taşıyıcısı bu arayüze yazılır, gizli bilgi sır yöneticisinde tutulur (KEY).
 - `pending` satırı 2 iş gününden eski kalırsa alarm (P-08 dilimi).
 - ~~İlk pazarlama e-postası şablonu eklendiğinde her iletiye ret bağlantısı ve tek tıkla ret (RFC 8058 `List-Unsubscribe-Post`) konsun; ret bağlantısı aynı rıza kaydını yazsın.~~ Uygulandı (18.12.2026, migration 0058): aşağıdaki "Pazarlama e-postasından çıkma" notu. Kampanya şablonu ve gönderim işi hâlâ yok (metin sahip onayında).
-- Üretim e-posta sağlayıcısı `List-Unsubscribe` ve `List-Unsubscribe-Post` başlıklarını DKIM imzasına katsın (RFC 8058 §3); sağlayıcı seçilince doğrulanır.
+- Üretimde DKIM imzalayıcısı (kendi posta sunucumuz, Karar 26) `List-Unsubscribe` ve `List-Unsubscribe-Post` başlıklarını imzaya katsın (RFC 8058 §3). Doğrulanmadı; ilk pazarlama iletisinden önce örnek iletinin başlıklarıyla doğrulanır.
 
 **Uygulama notu (18.12.2026, ACC-06 AC3; pazarlama e-postasından çıkma; migration 0058):**
 
@@ -1922,7 +1922,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Plan bağlantısı `/planlar/{tripId}`; web plan sayfasının yolu web aşamasında bu adresle eşleşmeli.
 - Kanal tercihi (`notifications.notification_preference`, e-postayı kapatma) bu dilimde yok; bütün bildirim e-postaları gönderilir.
 - Özet saati 19:00; son 24 saatin okunmamış bildirimleri. Çalışma kaçarsa o günün özeti gönderilmez (bildirimler uygulamada kalır).
-- Gerçek gönderim için e-posta sağlayıcısı ve alan adı doğrulaması ayrı bir altyapı adımıdır (53 §3; şimdilik dosya taşıyıcısı).
+- Gerçek gönderim: iletiler kendi posta sunucumuzdan çıkar (Karar 26; `sendmail` taşıyıcısı, 21.12.2026). Alan adı doğrulaması (SPF, DKIM, DMARC) ayrı bir altyapı adımıdır (53 §3; [infra/prod](../infra/prod/README.md)).
 
 **Öneri (NOT-02):**
 

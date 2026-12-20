@@ -1,12 +1,13 @@
 # Üretim kurulumu: tek sunucu
 
-Durum: 20.12.2026. İlk kurulum yapıldı; uygulama süreçleri **başlatılmadı**, alan adı sunucuya **yönlendirilmedi**.
+Durum: 21.12.2026. İlk kurulum ve e-posta adımı yapıldı; uygulama süreçleri **başlatılmadı**, alan adı sunucuya
+**yönlendirilmedi**, e-posta için DNS kayıtları **girilmedi**.
 
 Bu klasör, uygulamayı tek bir Ubuntu 24.04 (x86_64) sunucusuna kuran betikleri içerir. Sunucu başka projelerle
 paylaşılıyor olabilir; betik bu yüzden yalnız ekler: ayrı sistem kullanıcısı, ayrı klasörler, ayrı portlar, ayrı
 PostgreSQL kümesi, ayrı Redis örneği, ayrı nginx sitesi. Var olan bir siteye, sürece ya da veritabanına dokunmaz.
 
-Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-02, KEY-03, DAT-04, DAT-05, MAIL.
+Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-02, KEY-03, DAT-04, DAT-05, EXT-05, MAIL.
 
 | Dosya | Ne yapar |
 |---|---|
@@ -70,6 +71,7 @@ APP_NAME=<ad> DOMAIN=<alan-adı> REPO_URL=<git adresi> bash infra/prod/setup.sh 
 | `pm2` | Süreç tanımını yazar (`/opt/<ad>/ecosystem.config.cjs`); süreçleri **başlatmaz** |
 | `nginx` | 80. portta bakım sayfası ve sertifika doğrulama yolu olan siteyi ekler |
 | `ctl` | `/usr/local/bin/<ad>` komutunu kurar |
+| `mail` | `all` içinde değildir. E-posta ayarı, DKIM anahtarı ve DNS kayıt listesi (aşağıda "E-posta") |
 | `https` | `all` içinde değildir. Sertifika alındıktan sonra siteyi https'e çevirir (4. bölüm) |
 
 Paylaşımlı sunucuda bilinmesi gerekenler:
@@ -84,6 +86,31 @@ Paylaşımlı sunucuda bilinmesi gerekenler:
   `nginx -t` düşerse değişiklik geri alınır.
 - Docker kullanılmaz.
 
+### E-posta
+
+Karar 26 (20.12.2026): iletiler kendi posta sunucumuzdan çıkar. Makinede kurulu bir posta aktarıcısı (ör. Postfix)
+gerekir; betik aktarıcının ayarını değiştirmez.
+
+```bash
+APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh mail
+```
+
+- **Ayar.** `worker.env` içindeki boş `MAIL_TRANSPORT` ve `MAIL_FROM` satırlarını doldurur (`sendmail`,
+  `"<ad> <no-reply@<alan-adı>>"`); dolu satıra dokunmaz. Worker iletiyi aktarıcının `sendmail` komutuna verir: ağ
+  bağlantısı, parola ve aktarıcıda izin değişikliği gerekmez. Kuyruk, yeniden deneme ve alıcı sunucuya TLS aktarıcının
+  işidir. Aktarıcı yerel döngüden kimlik doğrulamasız SMTP kabul ediyorsa `MAIL_TRANSPORT=smtp`,
+  `MAIL_SMTP_HOST=127.0.0.1` de kullanılabilir; uzak SMTP sunucusu kabul edilmez (taşıyıcıda TLS yok, NET-01).
+- **DKIM.** Makinede OpenDKIM imza tabloları varsa alan adı için ayrı bir seçiciyle (varsayılan `s1`; `DKIM_SELECTOR`)
+  2048 bit anahtar üretir ve `KeyTable` ile `SigningTable` dosyalarına birer satır ekler. Öteki alan adlarının
+  satırlarına ve anahtarlarına dokunmaz; imzalayıcı sınaması düşerse iki dosyayı eski hâline döndürür. Tabloları bir
+  yönetim paneli üretiyorsa panel dosyayı yeniden yazdığında satırların durduğunu denetleyin.
+- **DNS listesi.** Girilmesi gereken kayıtları `/etc/<ad>/dns-kayitlari.tsv` dosyasına yazar: `@` ve `www` için A, SPF
+  (`v=spf1 ip4:<sunucu adresi> -all`), DKIM (`<seçici>._domainkey`) ve DMARC (`p=quarantine`). DNS'i betik değiştirmez.
+  `<ad> dns` her kaydın şu an yayında olup olmadığını gösterir.
+- Aynı alan adından başka bir servis de e-posta gönderecekse (ör. kurumsal posta kutuları) SPF kaydına onun `include:`
+  değeri eklenmelidir; yoksa o servisin iletileri reddedilir.
+- Sunucunun ters DNS (PTR) kaydı aktarıcının kendini tanıttığı adla eşleşmelidir; kaydı barındırma sağlayıcısı tutar.
+
 ## 3. Yalnız sahibin girebileceği değerler
 
 Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı reddeder (KEY-01, OPS-01).
@@ -93,7 +120,7 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 | `api.env` | `PRIVACY_NOTICE_VERSION` | Yayındaki aydınlatma metninin sürümü **[HUKUK-UZMAN]** |
 | `api.env` | `CAPTCHA_PROVIDER`, `CAPTCHA_SECRET` | `turnstile` ya da `hcaptcha` ve gizli anahtarı |
 | `api.env` | `CAPTCHA_SITE_KEY_OTP_REQUEST`, `CAPTCHA_SITE_KEY_TRIP_JOIN` | İki **ayrı** site anahtarı |
-| `worker.env` | `MAIL_TRANSPORT`, `MAIL_FROM` | Üretim e-posta aktarımı kodda henüz yok (G-100, NOT-02) |
+| `worker.env` | `MAIL_TRANSPORT`, `MAIL_FROM` | `setup.sh mail` doldurur (2. bölüm "E-posta"); gönderici adresi değişecekse elle |
 | `admin.env` | `ADMIN_PUBLIC_ORIGIN` | Panelin https adresi (özel ağda) |
 | `admin.env` | `ADMIN_OIDC_*` (altı değer) | Kurumsal kimlik sağlayıcının OIDC istemcisi (Karar 15, G-27) |
 
@@ -110,8 +137,9 @@ Her süreç için `tamam` ya da eksik ilk ayarı yazar; süreç başlatmaz, sır
 
 Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başka bir site yanıt verir.
 
-1. **DNS.** Alan adı panelinde `@` ve `www` için A kaydı sunucunun açık adresine yönlendirilir. Panel için herkese
-   açık kayıt açılmaz.
+1. **DNS.** Alan adı panelinde `@` ve `www` için A kaydı sunucunun açık adresine yönlendirilir; e-posta için SPF,
+   DKIM ve DMARC kayıtları da girilir. Kayıtların tam listesi ve durumu: `<ad> dns`. Panel için herkese açık kayıt
+   açılmaz.
 2. **Sertifika.** DNS yayıldıktan sonra:
 
    ```bash
@@ -141,6 +169,7 @@ Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başk
 |---|---|
 | `<ad> durum` | Kod sürümü, veritabanı, Redis, süreçler, sağlık uçları, sertifika bitişi |
 | `<ad> kontrol` | Her sürecin ayarı tam mı |
+| `<ad> dns` | Girilecek DNS kayıtları (A, SPF, DKIM, DMARC) ve şu an yayında olup olmadıkları |
 | `<ad> baslat` / `<ad> durdur` | Süreçleri açar / kapatır |
 | `<ad> yeniden` | Ortam dosyası değişince çalışan süreçleri yeniden yükler |
 | `<ad> guncelle` | Yeni kodu çeker, derler, göçleri çalıştırır, süreçleri yeniden yükler |
@@ -171,7 +200,9 @@ pg_dropcluster --stop 18 main
 Sonra `/opt/<ad>`, `/etc/<ad>`, `/var/www/<ad>`, `/var/lib/<ad>`, `/var/lib/redis/<ad>`, `/etc/redis/redis-<ad>.conf`,
 `/etc/redis/<ad>-tls`, `/usr/local/bin/<ad>` ve `<ad>` kullanıcısı kaldırılır. `pg_dropcluster` veriyi kalıcı olarak
 siler; önce yedek alın ([docs/55-runbook.md](../../docs/55-runbook.md)). PostgreSQL 18 paketleri ve yükselen ortak
-kitaplıklar yerinde kalır.
+kitaplıklar yerinde kalır. E-posta adımı çalıştıysa `/etc/opendkim/KeyTable` ve `SigningTable` dosyalarından alan
+adının satırı ile `/etc/opendkim/keys/<alan-adı>` klasörü de kaldırılır, sonra `systemctl reload opendkim`; alan
+adındaki DKIM, SPF ve DMARC kayıtları silinir.
 
 ## Doğrulanmış
 
@@ -191,6 +222,14 @@ kitaplıklar yerinde kalır.
 - **KEY-02 — Geçti:** Sırlar sunucuda üretildi, ekrana ve komut satırına yazılmadı; dosya izinleri 1. bölümdeki gibi.
 - **OPS-04 — Geçti (Node.js):** İndirilen arşivin SHA-256 toplamı yayımlanan listeyle eşleşti; bağımlılıklar
   `--frozen-lockfile` ile kuruldu.
+- **E-posta (21.12.2026):** `mail` adımı hatasız çalıştı. İmza tablolarına birer satır eklendi; öteki alan adlarının
+  satırları değişmedi (dosyanın önceki bölümünün özeti aynı), imzalayıcı ve aktarıcı etkin kaldı. Uygulama kullanıcısı
+  `sendmail` komutunu çalıştırabiliyor, süreç yöneticisi yetki yükseltmeyi engellemiyor. Aktarıcı yerel döngüden
+  kimlik doğrulamasız SMTP'yi reddetti (alıcı aşamasında 554); bu yüzden `sendmail` taşıyıcısı kullanılıyor. Sınamada
+  ileti gönderilmedi, kuyruk boş kaldı. Sunucudan dışarıya 25. port açık; açık adresin ters DNS kaydı aktarıcının
+  adıyla eşleşiyor.
+- **MAIL-02 — Doğrulanacak:** SPF, DKIM ve DMARC kayıtları alan adına henüz girilmedi (`<ad> dns`: hepsi eksik).
+  Girilince DNS sorgusu ve örnek iletinin kimlik doğrulama başlıkları kanıt olur. Gerçek teslim denenmedi.
 - nginx: alan adı için istek bakım sayfasını 503 ile döndürdü; sertifika doğrulama yolu 200 verdi; bilinmeyen alan
   adlarının yanıtı kurulumdan önceki ile aynı kaldı.
 - Paylaşımlı kitaplıklar: kurulum dört ortak paketi yükseltti (GEOS, GDAL verisi ve eklentileri, `libpq5`). Öteki
@@ -206,8 +245,10 @@ kitaplıklar yerinde kalır.
 
 ## Öneri
 
-- **Yayından önce kapatılması gereken iki kod eksiği:**
-  - **G-100 (e-posta):** `MAIL_TRANSPORT` için yalnız `file` var ve üretimde reddediliyor. Giriş kodları gönderilemez.
+- **Yayından önce kapatılması gerekenler:**
+  - **G-100 (e-posta):** aktarım yazıldı ve sunucuda kuruldu. Kalan: DNS kayıtları (sahip), sonra tek bir deneme
+    iletisiyle teslimin ve kimlik doğrulama başlıklarının (SPF, DKIM, DMARC) sınanması. Kayıtlar girilmeden gönderilen
+    giriş kodları istenmeyen kutusuna düşebilir ya da reddedilebilir.
   - **G-101 (NET-03 — Kaldı):** API istemci adresi olarak yalnız bağlantının adresini kullanıyor. nginx arkasında
     bütün istekler yerel döngü adresinden gelir; adres başına hız sınırları tek kovaya düşer. nginx istemcinin
     gönderdiği `X-Forwarded-For` değerini atıp gerçek adresi yazıyor; API'nin bunu yalnız yerel vekilden kabul etmesi
@@ -220,8 +261,12 @@ kitaplıklar yerinde kalır.
 
 ## Açık soru
 
-- E-posta sağlayıcısı (Karar 26): kendi SMTP sunucumuz mu, işlemsel e-posta sağlayıcısı mı? SPF, DKIM ve DMARC
-  kayıtları buna göre girilir (MAIL).
+- E-posta: geri dönen iletiler (bounce) için posta kutusu ya da MX kaydı yok; `no-reply` adresine dönen iletiler
+  kaybolur ve bastırma listesine yazılmaz (G-100'ün kalanı). Aynı alan adında kurumsal posta kutusu açılacak mı (SPF
+  ve MX buna göre değişir)?
+- Alıcı sunucuya TLS paylaşımlı aktarıcıda fırsatçıdır (EXT-05). Giriş kodları için zorunlu TLS istenirse aktarıcıda
+  ayrı bir gönderim yolu gerekir; öteki projeleri etkilemeden nasıl yapılacağı ayrıca değerlendirilmeli.
+- DMARC raporları (`rua`) için adres verilmedi; raporlar hangi kutuya gelsin?
 - Panel adresi ve erişim yolu (Karar 15): hangi özel ağ ya da ağ geçidi?
 - İlçe verisi (`load-districts`) depoda yok; editör dosyası sunucuya nasıl ulaşacak?
 - AI servisi (Python) bu kurulumda yok; API onsuz çalışır (`AI_SERVICE_URL` boş). Ne zaman eklenecek?

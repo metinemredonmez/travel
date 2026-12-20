@@ -110,6 +110,23 @@ cmd_guncelle() {
   cmd_yeniden
 }
 
+# Girilmesi gereken DNS kayıtları ve her birinin şu an DNS'teki durumu.
+cmd_dns() {
+  local f="$ETC/dns-kayitlari.tsv" type name value fqdn now
+  [[ -f "$f" ]] || { echo "Kayıt listesi yok (önce: setup.sh mail)"; return 1; }
+  while IFS=$'\t' read -r type name value; do
+    [[ "$type" == \#* || -z "$type" ]] && continue
+    fqdn="$DOMAIN"
+    [[ "$name" != "@" ]] && fqdn="$name.$DOMAIN"
+    now=""
+    command -v dig >/dev/null && now="$(dig +short "$type" "$fqdn" </dev/null 2>/dev/null | sed 's/" "//g; s/"//g' | tr '\n' '|')"
+    if [[ "|$now" == *"|$value|"* ]]; then echo "tamam  $type  $name"; else echo "EKSİK  $type  $name"; fi
+    echo "         $value"
+  done <"$f"
+  echo
+  echo "Ad sütunu alan adı panelindeki kayıt adıdır (@ = $DOMAIN). EKSİK: kayıt yok ya da değeri farklı."
+}
+
 cmd_log() {
   need_pm2
   pm2 logs "$APP_NAME-${1:-api}" --lines "${2:-100}" --nostream </dev/null
@@ -122,6 +139,7 @@ case "${1:-}" in
   durdur) cmd_durdur ;;
   yeniden) cmd_yeniden ;;
   guncelle) cmd_guncelle ;;
+  dns) cmd_dns ;;
   log) cmd_log "${2:-}" "${3:-}" ;;
   *)
     cat <<USAGE
@@ -132,6 +150,7 @@ Kullanım: $APP_NAME <komut>
   durdur     süreçleri durdurur
   yeniden    çalışan süreçleri yeniden yükler (ortam dosyası değişince)
   guncelle   yeni kodu çeker, derler, göçleri çalıştırır, yeniden yükler
+  dns        girilecek DNS kayıtları ve şu anki durumları
   log <ad>   son kayıtlar (api | worker | admin | web)
 USAGE
     ;;

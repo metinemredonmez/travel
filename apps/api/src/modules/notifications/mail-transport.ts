@@ -1,10 +1,11 @@
 // E-posta taşıyıcısı (worker). Yerel/CI: gönderim yok, MAIL_FILE_DIR altına yalnız sahibinin okuyabildiği
 // `<emailOutboxId>.eml` dosyası yazılır. Dosya adı satır kimliğidir ve `wx` ile açılır: aynı satır ikinci kez
-// gönderilmeye çalışılırsa ikinci dosya oluşmaz. Bu, üretim sağlayıcısındaki idempotency anahtarının
-// karşılığıdır (40 §12.2: sağlayıcıya emailOutboxId). Üretim sağlayıcısı seçilmedi (43-api §3 açık soru).
+// gönderilmeye çalışılırsa ikinci dosya oluşmaz. Üretimde iletiler kendi posta sunucumuzdan çıkar
+// (sahip kararı 20.12.2026, Karar 26): sendmail-mail-transport.ts (aktarıcının komutu) ya da
+// smtp-mail-transport.ts (yerel döngüde SMTP); ileti metni mail-message.ts.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { WorkerConfig } from '../../platform/config.js';
+import type { MailConfig } from '../../platform/config.js';
 
 export interface OutgoingEmail {
   /** emailOutboxId: sağlayıcı idempotency anahtarı ve Message-ID. */
@@ -32,7 +33,12 @@ export class MailTransportError extends Error {
 const HEADER_SAFE = /^[^\r\n]*$/;
 
 export class FileMailTransport implements MailTransport {
-  constructor(private readonly config: WorkerConfig['mail']) {}
+  private readonly config: Extract<MailConfig, { transport: 'file' }>;
+
+  constructor(config: MailConfig) {
+    if (config.transport !== 'file') throw new Error('FileMailTransport yalnız MAIL_TRANSPORT=file ile kurulur');
+    this.config = config;
+  }
 
   async send(mail: OutgoingEmail): Promise<{ providerMessageId: string; duplicate: boolean }> {
     // Başlık enjeksiyonu (INP): adres ve konu satır sonu içeremez.
