@@ -442,6 +442,15 @@ GRANT EXECUTE ON FUNCTION platform.retention_steps(), platform.retention_step(te
 REVOKE ALL ON FUNCTION platform.retention_step_0057(text, integer) FROM app_worker;
 -- 0060: 0059'un adım fonksiyonu yeni adım fonksiyonunun içinden çağrılır (D5-08 ile aynı kural).
 REVOKE ALL ON FUNCTION platform.retention_step_0059(text, integer) FROM app_worker;
+-- 0063: 0060'ın adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
+REVOKE ALL ON FUNCTION platform.retention_step_0060(text, integer) FROM app_worker;
+
+-- İş izleme (0063; ADM-10, A-14): worker iş sonucunu, kuyruk anlık görüntüsünü ve nabzını yalnız fonksiyonla yazar,
+-- panel komutunu yalnız fonksiyonla alır ve sonuçlandırır; tablolara yetki yok. api yalnız kendi nabzını yazar.
+GRANT EXECUTE ON FUNCTION platform.record_job_run(text, text, text, integer, text, text, integer),
+  platform.record_job_snapshot(uuid, integer, boolean, jsonb), platform.claim_job_command(),
+  platform.finish_job_command(uuid, boolean, text, integer) TO app_worker;
+GRANT EXECUTE ON FUNCTION platform.record_api_heartbeat(uuid, integer, boolean) TO app_api;
 
 -- Admin süreci (ADM-S, 0060; 40 §8.7, 41 §16): `app_admin` yalnız admin kimliği, oturumu ve SSO girişimi tablolarına
 -- erişir. Rol ataması salt okunur: ADM-07 gelene kadar yalnız ilk kurulum fonksiyonu (migrator) yazar. Katalog, kullanıcı,
@@ -479,6 +488,11 @@ GRANT SELECT ON platform.audit_log TO app_admin;
 GRANT EXECUTE ON FUNCTION identity.admin_role_request(uuid, uuid, text, text, text, text, inet),
   identity.admin_role_decide(uuid, uuid, boolean, integer, text, text, inet),
   identity.admin_deactivate(uuid, uuid, integer, text, text, inet) TO app_admin;
+-- ADM-10 parça 1 (0063, A-14): sistem durumu ve iş geçmişi salt okunur (kişisel veri yok; hata metni ve iş verisi
+-- tutulmaz). Komut yalnız fonksiyonla: aktör oturumdan, yeniden doğrulama ve denetim kaydı fonksiyonda.
+GRANT SELECT ON platform.job_run, platform.queue_state, platform.service_heartbeat, platform.job_command,
+  platform.retention_run TO app_admin;
+GRANT EXECUTE ON FUNCTION platform.admin_job_command(uuid, text, text, uuid, text, text, inet) TO app_admin;
 -- Üretim koruması (OPS-01): admin süreci de sentetik fikstürlü üretim veritabanında başlamaz (yalnız sayım).
 GRANT USAGE ON SCHEMA catalog TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_admin;

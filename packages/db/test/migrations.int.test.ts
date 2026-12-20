@@ -744,6 +744,8 @@ const APP_API_PRIVILEGES = [
   // Analitik (PLT-01): tabloya yetki yok; kayıt (rıza kontrolü içeride) ve rıza geri alınınca silme fonksiyonla.
   'function:platform.record_analytics(text,text,uuid,bytea,bytea):EXECUTE',
   'function:platform.forget_analytics_actor(uuid,bytea):EXECUTE',
+  // Servis nabzı (0063; A-14): yalnız `api` adına nabız; tablolara yetki yok.
+  'function:platform.record_api_heartbeat(uuid,integer,boolean):EXECUTE',
 ];
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
@@ -756,6 +758,12 @@ const APP_WORKER_PRIVILEGES = [
   'function:platform.retention_steps():EXECUTE',
   'function:platform.retention_step(text,integer):EXECUTE',
   'function:platform.record_retention_run(text,timestamp with time zone,integer,text):EXECUTE',
+  // İş izleme (0063; ADM-10, A-14): iş sonucu, kuyruk anlık görüntüsü ve nabız, panel komutunu alma ve sonuçlandırma
+  // yalnız fonksiyonla; tablolara yetki yok.
+  'function:platform.record_job_run(text,text,text,integer,text,text,integer):EXECUTE',
+  'function:platform.record_job_snapshot(uuid,integer,boolean,jsonb):EXECUTE',
+  'function:platform.claim_job_command():EXECUTE',
+  'function:platform.finish_job_command(uuid,boolean,text,integer):EXECUTE',
   // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
   'function:trips.close_due_polls(integer):EXECUTE',
   // Kararın tesisi yayından kalkınca (GRP-08 AC3): yalnız işaretleme fonksiyonu.
@@ -7095,8 +7103,8 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
 
   // 1. Adım listesi tek kaynak; bilinmeyen adım ve sınır dışı grup reddedilir.
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
-  // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session` adımlarını ekler.
-  assert.equal(list?.steps.length, 21);
+  // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run` adımını ekler.
+  assert.equal(list?.steps.length, 22);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -8006,7 +8014,7 @@ test('Admin oturumu (0060; AUT-01, SES-01, SES-02, SES-04, AZ-05, DAT-01): ilk a
     assert.equal(typeof (await one<{ n: number }>(`SELECT platform.retention_step('otp_challenge', 10) AS n`)).n, 'number');
     // Saatlik iş adımları yalnız listeden okur: iki admin adımı listede olmalı, yoksa iş onları hiç çalıştırmaz.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    assert.deepEqual(steps.slice(-2), ['admin_oidc_attempt', 'admin_session']);
+    assert.ok(steps.includes('admin_oidc_attempt') && steps.includes('admin_session'));
     assert.equal(new Set(steps).size, steps.length);
 
     // 8. Genel bakış yalnız sayı döndürür.
@@ -8533,7 +8541,7 @@ test('Rol talebi ve dört göz (0062; AZ-05, BUS-01, BUS-02, SES-02, SES-04, LOG
   });
 
   // 11. Geri alma: talep tablosu, fonksiyonlar ve sürüm sütunu gider; ilk kurulum 0060 kuralına döner; yeniden uygulanır.
-  await migrator.down(1);
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 62).length);
   const [back] = await query<{ req: string | null; version: boolean; bootstrap: string }>(
     migratorUrl,
     `SELECT to_regclass('identity.admin_role_change_request')::text AS req,
@@ -8606,4 +8614,269 @@ test('Eşzamanlı karşılıklı rol alma (0062; BUS-02, AZ-05): iki admin aynı
     await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE admin_user_id IN ('${ada}', '${kerem}', '${can}') AND revoked_at IS NULL`);
     await query(migratorUrl, `UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'test' WHERE id IN ('${ada}', '${kerem}', '${can}')`);
   }
+});
+
+test('İş izleme (0063; ADM-10, A-14; AZ-05, SES-02, BUS-01, BUS-02, LOG-01, LOG-02, DAT-01): iş sonucu ve anlık görüntü yalnız worker fonksiyonuyla, saat farkına dayanıklı; komut yalnız admin oturumu ve yeniden doğrulamayla, denetim kaydı aynı transaction da; aynı kuyruk ve tür için tek açık komut; tek iş yeniden denemesi yalnız ölü iş için; worker komutu tek kopyada alır; komut silinmez ve geri gitmez; süresi geçen komut kapanır; iş geçmişi 30 gün; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  const fail = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      const e = err as { code?: string; message?: string };
+      return `${e.code ?? 'err'}:${e.message ?? ''}`;
+    }
+  };
+  const admin = async (label: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('https://idp.example.test', 'j63-${label}-${run}', 'j63.${label}.${run}@example.test', '${label}') RETURNING id`,
+      )
+    ).id;
+  let tokenByte = 64;
+  const session = async (userId: string, reauth: boolean) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at, last_reauth_at)
+         VALUES (decode(repeat('${(tokenByte++).toString(16)}', 32), 'hex'), '${userId}', '{pwd,mfa}', NULL, now(), now() + interval '30 minutes',
+                 now() + interval '8 hours', ${reauth ? 'now()' : 'NULL'}) RETURNING id`,
+      )
+    ).id;
+  const queues = (paused: boolean) =>
+    JSON.stringify([
+      { queue: 'email-sweep', waiting: 2, active: 1, delayed: 0, failed: 3, paused, schedulers: 1, nextRunAt: Date.now() + 60_000, hasConsumer: true },
+      { queue: 'email-send', waiting: 0, active: 0, delayed: 4, failed: 1, paused: false, schedulers: 0, nextRunAt: null, hasConsumer: true },
+    ]);
+  const instance = randomUUID();
+  const command = (s: string, queue: string, kind: string, jobRun: string | null) =>
+    `SELECT platform.admin_job_command('${s}', '${queue}', '${kind}', ${jobRun === null ? 'NULL' : `'${jobRun}'`},
+            'Kuyruk bakımı için duraklatma.', 'req-63', '203.0.113.9') AS id`;
+  try {
+    await c.query('BEGIN');
+    await c.query(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE role = 'admin' AND revoked_at IS NULL`);
+    // Başka testlerin açık bıraktığı komutlar bu transaction'da kapatılır (geri alınır): sıra ve tekillik yalnız bu testin.
+    await c.query(`UPDATE platform.job_command SET status = 'expired', finished_at = now(), result_code = 'test_reset' WHERE status = 'pending'`);
+    await c.query(`UPDATE platform.job_command SET status = 'failed', finished_at = now(), result_code = 'test_reset' WHERE status = 'running'`);
+    const deniz = await admin('deniz');
+    const ece = await admin('ece');
+    await c.query(`SELECT identity.admin_bootstrap_grant('${deniz}')`);
+    await c.query(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${ece}', 'support', 'bootstrap')`);
+    const sDeniz = await session(deniz, true);
+    const sDenizStale = await session(deniz, false);
+    const sEce = await session(ece, true);
+
+    // 1. İş sonucu: başlangıç veritabanı saatinden; sonuç ve hata kodu tutarlı; biçimsiz kuyruk ve iş kimliği reddedilir.
+    await c.query(`SELECT platform.record_job_run('email-sweep', 'repeat:email-sweep:1', 'schedule', 1, 'ok', NULL, 1500)`);
+    await c.query(`SELECT platform.record_job_run('email-send', 'e63-${run}', 'event', 3, 'dead', 'smtp_timeout', 250)`);
+    await c.query(`SELECT platform.record_job_run('email-send', 'r63-${run}', 'event', 1, 'retry', 'smtp_timeout', 250)`);
+    const okRun = await one<{ id: string; ms: number }>(
+      `SELECT id, round(extract(epoch FROM finished_at - started_at) * 1000)::int AS ms FROM platform.job_run
+        WHERE job_id = 'repeat:email-sweep:1' ORDER BY finished_at DESC LIMIT 1`,
+    );
+    assert.equal(okRun.ms, 1500);
+    const deadRun = (await one<{ id: string }>(`SELECT id FROM platform.job_run WHERE job_id = 'e63-${run}'`)).id;
+    const retryRun = (await one<{ id: string }>(`SELECT id FROM platform.job_run WHERE job_id = 'r63-${run}'`)).id;
+    assert.match(await fail(`SELECT platform.record_job_run('email-send', 'x', 'event', 1, 'ok', 'kod', 1)`), /^23514/);
+    assert.match(await fail(`SELECT platform.record_job_run('email-send', 'x', 'event', 1, 'dead', NULL, 1)`), /^23514/);
+    assert.match(await fail(`SELECT platform.record_job_run('Email Send', 'x', 'event', 1, 'ok', NULL, 1)`), /^23514/);
+    assert.match(await fail(`SELECT platform.record_job_run('email-send', 'a b', 'event', 1, 'ok', NULL, 1)`), /^23514/);
+    assert.match(await fail(`SELECT platform.record_job_run('email-send', 'x', 'event', 1, 'ok', NULL, -1)`), /^22023/);
+
+    // 2. Anlık görüntü: kuyruklar yazılır, listede olmayan silinir; worker nabzı aynı çağrıda; dizi olmayan girdi reddedilir.
+    await c.query(`INSERT INTO platform.queue_state (queue, waiting, active, delayed, failed, paused, schedulers, has_consumer)
+                   VALUES ('eski-kuyruk', 0, 0, 0, 0, false, 0, false)`);
+    await c.query(`SELECT platform.record_job_snapshot('${instance}', 30, true, '${queues(false)}'::jsonb)`);
+    const states = await c.query<{ queue: string; failed: number; next: boolean }>(
+      `SELECT queue, failed, next_run_at > now() AS next FROM platform.queue_state ORDER BY queue`,
+    );
+    assert.deepEqual(states.rows, [
+      { queue: 'email-send', failed: 1, next: null },
+      { queue: 'email-sweep', failed: 3, next: true },
+    ]);
+    const beat = await one<{ service: string; ready: boolean; up: boolean }>(
+      `SELECT service, ready, started_at < last_seen_at AS up FROM platform.service_heartbeat WHERE instance_id = '${instance}'`,
+    );
+    assert.deepEqual(beat, { service: 'worker', ready: true, up: true });
+    assert.match(await fail(`SELECT platform.record_job_snapshot('${instance}', 30, true, '{"queue":"x"}'::jsonb)`), /^22023/);
+    // api nabzı yalnız `api` adına; aynı kopya kimliği başka servise geçemez.
+    const apiInstance = randomUUID();
+    await c.query(`SELECT platform.record_api_heartbeat('${apiInstance}', 5, false)`);
+    await c.query(`SELECT platform.record_job_snapshot('${apiInstance}', 5, true, '${queues(false)}'::jsonb)`);
+    assert.deepEqual(await one(`SELECT service, ready FROM platform.service_heartbeat WHERE instance_id = '${apiInstance}'`), { service: 'api', ready: false });
+    // Bir günden eski kopya bir sonraki nabızda silinir.
+    const gone = randomUUID();
+    await c.query(`INSERT INTO platform.service_heartbeat (instance_id, service, started_at, last_seen_at, ready)
+                   VALUES ('${gone}', 'worker', now() - interval '3 days', now() - interval '2 days', true)`);
+    await c.query(`SELECT platform.record_api_heartbeat('${apiInstance}', 6, true)`);
+    assert.equal((await c.query(`SELECT 1 FROM platform.service_heartbeat WHERE instance_id = '${gone}'`)).rowCount, 0);
+
+    // 3. Komut: yalnız admin, yeniden doğrulamayla; kuyruk worker listesinde olmalı; tek iş yalnız ölü iş için.
+    assert.equal(await fail(command(sEce, 'email-sweep', 'pause', null)), '42501:not-admin');
+    assert.equal(await fail(command(sDenizStale, 'email-sweep', 'pause', null)), '42501:reauth-required');
+    assert.match(await fail(command(sDeniz, 'eski-kuyruk', 'pause', null)), /^P0002/);
+    assert.match(await fail(command(sDeniz, 'email-sweep', 'sil', null)), /^22023/);
+    assert.match(await fail(command(sDeniz, 'email-sweep', 'pause', deadRun)), /^22023/);
+    assert.match(await fail(command(sDeniz, 'email-send', 'retry_job', null)), /^22023/);
+    assert.equal(await fail(command(sDeniz, 'email-send', 'retry_job', retryRun)), '55000:invalid-state:run_not_dead');
+    assert.match(await fail(command(sDeniz, 'email-sweep', 'retry_job', deadRun)), /^P0002/);
+    const pause = (await one<{ id: string }>(command(sDeniz, 'email-sweep', 'pause', null))).id;
+    assert.equal(await fail(command(sDeniz, 'email-sweep', 'pause', null)), '55000:invalid-state:command_pending');
+    const retry = (await one<{ id: string }>(command(sDeniz, 'email-send', 'retry_job', deadRun))).id;
+    assert.deepEqual(await one(`SELECT job_id, job_run_id, status, requested_by_admin_id = '${deniz}' AS mine FROM platform.job_command WHERE id = '${retry}'`), {
+      job_id: `e63-${run}`,
+      job_run_id: deadRun,
+      status: 'pending',
+      mine: true,
+    });
+    const audit = await c.query<{ action: string; actor: boolean; request_id: string; after: { queue: string; kind: string } }>(
+      `SELECT action, actor_id = '${deniz}' AS actor, request_id, after FROM platform.audit_log
+        WHERE object_type = 'job_command' AND object_id IN ('${pause}', '${retry}') ORDER BY occurred_at, id`,
+    );
+    assert.deepEqual(audit.rows.map((r) => [r.action, r.actor, r.request_id, r.after.queue, r.after.kind]), [
+      ['admin.job.pause', true, 'req-63', 'email-sweep', 'pause'],
+      ['admin.job.retry_job', true, 'req-63', 'email-send', 'retry_job'],
+    ]);
+    // Tek iş yeniden denemesi 7 günden eski ölü iş için açılmaz.
+    const oldDead = (
+      await one<{ id: string }>(
+        `INSERT INTO platform.job_run (queue, job_id, trigger, attempt, outcome, error_code, started_at, finished_at, duration_ms)
+         VALUES ('email-send', 'o63-${run}', 'event', 3, 'dead', 'smtp_timeout', now() - interval '8 days', now() - interval '8 days', 0) RETURNING id`,
+      )
+    ).id;
+    assert.equal(await fail(command(sDeniz, 'email-send', 'retry_job', oldDead)), '55000:invalid-state:run_too_old');
+
+    // 4. Worker komutu en eskiden alır; aynı komut ikinci kez alınmaz; sonuç bir kez yazılır.
+    const first = await one<{ id: string; queue: string; kind: string; job_id: string | null }>('SELECT * FROM platform.claim_job_command()');
+    assert.deepEqual(first, { id: pause, queue: 'email-sweep', kind: 'pause', job_id: null });
+    const second = await one<{ id: string; job_id: string | null }>('SELECT * FROM platform.claim_job_command()');
+    assert.deepEqual([second.id, second.job_id], [retry, `e63-${run}`]);
+    assert.equal((await c.query('SELECT * FROM platform.claim_job_command()')).rowCount, 0);
+    await c.query(`SELECT platform.finish_job_command('${pause}', true, 'paused', NULL)`);
+    assert.equal(await fail(`SELECT platform.finish_job_command('${pause}', true, 'paused', NULL)`), '55000:job command is not running');
+    await c.query(`SELECT platform.finish_job_command('${retry}', false, 'job_not_failed', 0)`);
+    assert.deepEqual(await one(`SELECT status, result_code, affected FROM platform.job_command WHERE id = '${retry}'`), {
+      status: 'failed',
+      result_code: 'job_not_failed',
+      affected: 0,
+    });
+    // Komut bittiyse aynı tür yeniden açılabilir.
+    const again = (await one<{ id: string }>(command(sDeniz, 'email-sweep', 'pause', null))).id;
+
+    // 5. Komut silinmez, içeriği değişmez, durumu geri gitmez; kısıtlar fonksiyonu atlayan yazmayı da durdurur.
+    assert.match(await fail(`UPDATE platform.job_command SET reason = 'Başka bir gerekçe metni.' WHERE id = '${pause}'`), /^55000/);
+    assert.match(await fail(`UPDATE platform.job_command SET status = 'pending', claimed_at = NULL, finished_at = NULL, result_code = NULL WHERE id = '${pause}'`), /^55000/);
+    assert.match(await fail(`DELETE FROM platform.job_command WHERE id = '${pause}'`), /^55000/);
+    assert.match(await fail('TRUNCATE platform.job_command'), /^55000/);
+    assert.match(await fail(`UPDATE platform.job_command SET status = 'done' WHERE id = '${again}'`), /^55000/);
+    assert.match(
+      await fail(`INSERT INTO platform.job_command (queue, kind, reason, requested_by_admin_id) VALUES ('email-sweep', 'pause', 'kısa', '${deniz}')`),
+      /^23514/,
+    );
+
+    // 6. Süre: 10 dakikada alınmayan komut `expired`, 5 dakikadır süren `failed` (worker_lost).
+    const stale = (
+      await one<{ id: string }>(
+        `INSERT INTO platform.job_command (queue, kind, reason, requested_by_admin_id, created_at)
+         VALUES ('email-send', 'retry_failed', 'Eski bekleyen komut denemesi.', '${deniz}', now() - interval '11 minutes') RETURNING id`,
+      )
+    ).id;
+    const stuck = (
+      await one<{ id: string }>(
+        `INSERT INTO platform.job_command (queue, kind, reason, requested_by_admin_id, status, created_at, claimed_at)
+         VALUES ('email-send', 'run_now', 'Takılan komut denemesi.', '${deniz}', 'running', now() - interval '7 minutes', now() - interval '6 minutes') RETURNING id`,
+      )
+    ).id;
+    assert.equal((await one<{ n: number }>('SELECT platform.job_commands_expire() AS n')).n, 2);
+    assert.equal((await one<{ s: string }>(`SELECT status AS s FROM platform.job_command WHERE id = '${again}'`)).s, 'pending');
+    const closed = await c.query<{ id: string; status: string; result_code: string }>(
+      `SELECT id, status, result_code FROM platform.job_command WHERE id IN ('${stale}', '${stuck}') ORDER BY created_at`,
+    );
+    assert.deepEqual(closed.rows, [
+      { id: stale, status: 'expired', result_code: 'not_claimed' },
+      { id: stuck, status: 'failed', result_code: 'worker_lost' },
+    ]);
+
+    // 7. Saklama: iş geçmişi 30 gün; grup sınırı; adım listesinde.
+    const ancient = (
+      await one<{ id: string }>(
+        `INSERT INTO platform.job_run (queue, job_id, trigger, attempt, outcome, started_at, finished_at, duration_ms)
+         VALUES ('email-sweep', 'a63-${run}', 'schedule', 1, 'ok', now() - interval '31 days', now() - interval '31 days', 0) RETURNING id`,
+      )
+    ).id;
+    assert.ok((await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps.includes('job_run'));
+    assert.match(await fail(`SELECT platform.retention_step('job_run', 0)`), /^22023/);
+    assert.ok((await one<{ n: number }>(`SELECT platform.retention_step('job_run', 5000) AS n`)).n >= 1);
+    assert.equal((await c.query(`SELECT 1 FROM platform.job_run WHERE id IN ('${ancient}')`)).rowCount, 0);
+    assert.equal((await c.query(`SELECT 1 FROM platform.job_run WHERE id IN ('${deadRun}', '${oldDead}')`)).rowCount, 2);
+    // Öteki adımlar 0060 fonksiyonuna gider.
+    assert.equal((await c.query(`SELECT platform.retention_step('admin_session', 10) AS n`)).rowCount, 1);
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+
+  // 8. Yetkiler: panel tabloları okur, yazamaz; komut yalnız fonksiyonla. worker yalnız kendi fonksiyonlarını çağırır,
+  //    tabloları okuyamaz ve komut açamaz; api yalnız nabız yazar.
+  const [priv] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_table_privilege('app_admin', 'platform.job_run', 'SELECT') AS admin_runs,
+            has_table_privilege('app_admin', 'platform.job_run', 'INSERT') AS admin_runs_insert,
+            has_table_privilege('app_admin', 'platform.job_command', 'SELECT') AS admin_commands,
+            has_table_privilege('app_admin', 'platform.job_command', 'INSERT') AS admin_commands_insert,
+            has_table_privilege('app_admin', 'platform.job_command', 'UPDATE') AS admin_commands_update,
+            has_table_privilege('app_admin', 'platform.queue_state', 'SELECT') AS admin_queues,
+            has_table_privilege('app_admin', 'platform.service_heartbeat', 'SELECT') AS admin_beats,
+            has_table_privilege('app_admin', 'platform.retention_run', 'SELECT') AS admin_retention,
+            has_function_privilege('app_admin', 'platform.admin_job_command(uuid,text,text,uuid,text,text,inet)', 'EXECUTE') AS admin_command,
+            has_function_privilege('app_admin', 'platform.claim_job_command()', 'EXECUTE') AS admin_claim,
+            has_function_privilege('app_admin', 'platform.record_job_run(text,text,text,integer,text,text,integer)', 'EXECUTE') AS admin_record,
+            has_function_privilege('app_worker', 'platform.admin_job_command(uuid,text,text,uuid,text,text,inet)', 'EXECUTE') AS worker_command,
+            has_function_privilege('app_worker', 'platform.record_heartbeat_0063(text,uuid,integer,boolean)', 'EXECUTE') AS worker_heartbeat_inner,
+            has_function_privilege('app_worker', 'platform.retention_step_0060(text,integer)', 'EXECUTE') AS worker_step_0060,
+            has_table_privilege('app_worker', 'platform.job_command', 'SELECT') AS worker_commands,
+            has_function_privilege('app_api', 'platform.record_job_run(text,text,text,integer,text,text,integer)', 'EXECUTE') AS api_record,
+            has_function_privilege('app_api', 'platform.record_job_snapshot(uuid,integer,boolean,jsonb)', 'EXECUTE') AS api_snapshot,
+            has_function_privilege('app_api', 'platform.record_api_heartbeat(uuid,integer,boolean)', 'EXECUTE') AS api_heartbeat,
+            has_function_privilege('public', 'platform.job_commands_expire()', 'EXECUTE') AS public_expire`,
+  );
+  assert.deepEqual(priv, {
+    admin_runs: true,
+    admin_runs_insert: false,
+    admin_commands: true,
+    admin_commands_insert: false,
+    admin_commands_update: false,
+    admin_queues: true,
+    admin_beats: true,
+    admin_retention: true,
+    admin_command: true,
+    admin_claim: false,
+    admin_record: false,
+    worker_command: false,
+    worker_heartbeat_inner: false,
+    worker_step_0060: false,
+    worker_commands: false,
+    api_record: false,
+    api_snapshot: false,
+    api_heartbeat: true,
+    public_expire: false,
+  });
+
+  // 9. Geri alma: tablolar ve fonksiyonlar gider, saklama adımı 0060'a döner ve worker onu çağırabilir; yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 63).length);
+  const [back] = await query<{ runs: string | null; commands: string | null; n: number; worker: boolean }>(
+    migratorUrl,
+    `SELECT to_regclass('platform.job_run')::text AS runs, to_regclass('platform.job_command')::text AS commands,
+            array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker`,
+  );
+  assert.deepEqual(back, { runs: null, commands: null, n: 21, worker: true });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
 });
