@@ -343,12 +343,12 @@ Tarayıcıda görülenler (erişim 20.12.2026):
 - **Referans 3, panel şablonu:** https://github.com/TailAdmin/free-nextjs-admin-dashboard
   - lisans MIT (depodaki LICENSE dosyası); Next.js 16, React 19, Tailwind v4;
   - ücretsiz sürümün yanında ücretli bir sürümü var.
-- Referans 1 ve 2'nin lisansı ve ücretli olup olmadığı: doğrulanamadı.
+- Referans 1 ve 2 satılan şablonlardır; fiyat ve lisans ifadeleri §7'de.
 - Bizim durumumuz: panel girişi kartlı düzene geçti (EKRAN_VE_DETAY_PLANI §2.2; görüntüler `docs/denetim/2026-12-20/foto-62…70`). Sitenin ana sayfası hâlâ iskelet (başlık ve etiket sözlüğü listesi).
 
 ### Varsayım
 
-- Referans 1 ve 2 satılan şablonların tanıtım sayfaları olabilir; bu yüzden koddan ve görselden uzak duruldu.
+- Referans 1 ve 2 satın alınmadığı için koddan ve görselden uzak duruldu (§7).
 - Sahibin "iki kadın vardı" dediği fotoğraf, daha önce gönderdiği ve yüz göründüğü için kataloğa alınmayan iki fotoğraftan biri olabilir; sahip doğrulamadı.
 
 ### Öneri
@@ -371,6 +371,58 @@ Tarayıcıda görülenler (erişim 20.12.2026):
 - Yazı ve ölçü: ince ve küçük mü, referanstaki gibi kalın ve büyük mü (panel: karar 21, site: karar 23)?
 - Giriş fotoğraflarında yüzü tanınan kişiler olabilir mi (karar 22)?
 - Sahibin yeni fotoğrafları gelince paneldeki fotoğraf çiftleri değişecek; hangi sayfaya hangisi?
+
+## 7. Hazır şablon seçenekleri (20.12.2026)
+
+Sahip, §6'daki üç bağlantıyı bir yapay zekâ asistanına yaptırdığı şablon araştırmasından aldığını söyledi ("Airbnb tarzı şablon lazım, Next.js olabilir, paralı olabilir; ön yüz için, admin için de olsun"). Listedeki altı şablonun satış sayfalarına bakıldı. Hiçbir şey satın alınmadı, indirilmedi, hesap açılmadı.
+
+Bizim yığın (depodan): site ve panel Next.js 16 ve React 19; panel Tailwind v4, Base UI ve satın alınmış Ingot UI; API NestJS 12. Site henüz Tailwind kullanmıyor.
+
+### Doğrulanmış
+
+Satıcıların kendi sayfaları (erişim 20.12.2026). Fiyatlar o günkü sayfa fiyatıdır; yığın bilgisi satıcının beyanıdır.
+
+| Şablon | Ne veriyor | Fiyat | Yığın | Sayfadaki lisans ifadesi | Bize uyumu |
+|---|---|---|---|---|---|
+| Staybnb | Site, panel ve API birlikte (kiralama pazaryeri) | 69,99 $ | Site: Next.js 16, React 19, Tailwind. Panel: Vite, React 19, shadcn/ui. API: Express 5, Prisma 7, PostgreSQL | "Template license for one end product"; tam metin sayfada yok (doğrulanamadı) | Site kısmı uyar. Panel ve API uymaz: bizde Next.js + Ingot ve NestJS var |
+| Chisfis | Yalnız ön yüz; arka uç ve veritabanı yok | 39 $ (Regular), 900 $ (Extended) | Next.js 16; ayrıca düz HTML sürümü (Tailwind CSS 4, Alpine.js). Son güncelleme 27.10.2026 | Regular: tek son ürün, son kullanıcıdan ücret alınmayan. Extended: son kullanıcıdan ücret alınabilen | Uyar; arka uca karışmaz. Next.js sürümündeki Tailwind sürümü: doğrulanamadı |
+| Sojourn (20 şablonluk paketin içinde) | 11 sayfalık seyahat uygulaması ekranları ve genel panel takımı | 129 $, tek ödeme | Next.js 16, React 19, Tailwind v4; Radix UI ve Base UI sürümleri | Ticari lisans, sınırsız proje; şablon olarak yeniden satış ve dağıtım yasak | Yığına en yakın olan. Tanıtım sayfası değil, uygulama içi ekranlar |
+| TripNest | Site, kullanıcı paneli, yönetim paneli (yalnız ön yüz) | 45 $ | Next.js 14, Tailwind, shadcn/ui. Tek sürüm: v1.0.0, 19.03.2024 | Sayfada lisans metni yok (doğrulanamadı) | Uymaz: eski Next.js, 2024'ten beri güncelleme kaydı yok |
+| Minimal | Yönetim paneli takımı | 69 $, 129 $, 599 $ (üç plan; her biri tek son ürün) | MUI tabanlı | Hangi planın ticari kullanımı kapsadığı sayfa metninden ayırt edilemedi (doğrulanamadı) | Uymaz: MUI, Tailwind ve Ingot ile ayrı bir dünya |
+| TailAdmin | Yönetim paneli şablonu | Ücretsiz sürüm; ücretli paketler 149 $, 289 $, 699 $ | Next.js 16, React 19, Tailwind v4 | Ücretsiz sürüm MIT | Yığına uyar; Ingot ile aynı işi yapar |
+
+Satış sayfaları:
+- Staybnb: https://buymeacoffee.com/reactbd/e/559683 (sayfada "3 people bought this" yazıyor)
+- Chisfis: https://themeforest.net/item/chisfis-online-booking-nextjs-template/43399526 (sayfada 931 satış)
+- Sojourn: https://shadcndashboard.com/templates/sojourn ve https://shadcndashboard.com/pricing
+- TripNest: https://sleek-templates.vercel.app/explore/tripnest-nextjs-accommodation-booking-template-user-dashboard-and-admin-dashboard
+- Minimal: https://minimals.cc/
+- TailAdmin: https://tailadmin.com/pricing ve https://github.com/TailAdmin/free-nextjs-admin-dashboard
+
+Depomuz GitHub'da herkese açık (`gh repo view`, 20.12.2026).
+
+### Varsayım
+
+- "Tek son ürün" lisanslarının (Staybnb, Chisfis Regular) rezervasyon ya da komisyon geliri olan bir siteyi kapsayıp kapsamadığı satıcı sayfalarından anlaşılmıyor **[HUKUK-UZMAN]**.
+- Bugün son kullanıcıdan ücret almıyoruz (affiliate yönlendirme); platform içi ödeme ertelenenler listesinde. Ödeme açılırsa Chisfis'te Extended lisans gerekebilir **[HUKUK-UZMAN]**.
+
+### Öneri
+
+- **Site:** Chisfis. Sahibin beğendiği görünüm bu; yalnız ön yüz olduğu için bizim API'mize ve veri modelimize dokunmaz; fiyatı en düşük olan.
+  - Satın alınırsa yalnız gereken sayfalar alınır (ana sayfa, liste, detay, haritalı arama); renkler Okyanus paletine, görseller kendi kataloğumuza çevrilir; para birimi seçici, "ev sahibi ol", araç ve uçuş sekmeleri alınmaz.
+  - Satın alınmazsa aynı yerleşim kendi kodumuzla yazılır (§6'daki plan ve taslak). Daha uzun sürer; lisans sorusu doğmaz.
+- **Panel:** bir şey alınmasın. Yirmi sayfalık panel Ingot UI ile yazıldı; ikinci bir takım iki ayrı görünüş getirir. Staybnb'den yalnız giriş sayfasının yerleşimi örnek alındı (uygulandı). TailAdmin'den ileride tek bir ekran (ör. takvim) gerekirse MIT ile alınabilir.
+- **Staybnb'nin kodu alınmasın:** API'si Express ve Prisma, paneli Vite; iş kuralları ev sahibi, cüzdan ve ödeme üzerine. Bunlar bizde ya farklı ya ertelenmiş.
+- **Sojourn ikinci seçenek:** lisansı en geniş, yığına en yakın. Kullanıcının kendi ekranları (planlarım, favoriler, mesajlar) için işe yarar; ana sayfa için değil.
+- **TripNest ve Minimal önerilmez.**
+- Asistanın önerisi "Chisfis + TailAdmin + NestJS" idi; bizim önerimiz "Chisfis + Ingot (eldeki panel) + NestJS".
+- **Satın almadan önce çözülmesi gereken:** depo herkese açık. Satın alınan şablonun kodu açık depoya konursa yeniden dağıtım sayılabilir **[HUKUK-UZMAN]**. Önce depo gizli yapılmalı ya da şablon kodu ayrı, gizli bir yerde tutulmalı.
+- Alınan her kod güvenlik P0 kontrollerinden, bağımlılık ve lisans kapılarından ve testten geçer; kaynağı ve lisansı karar kaydına yazılır. Satın alınmamış şablondan kod ya da görsel alınmaz.
+
+### Açık soru
+
+- Site için şablon satın alınsın mı, alınacaksa hangi lisansla (EKSIKLER §5 karar 25)? Satın alma ve hesap açma sahibin işidir.
+- Depo gizli yapılacak mı?
 
 ## Kaynaklar (erişim 18.12.2026)
 
