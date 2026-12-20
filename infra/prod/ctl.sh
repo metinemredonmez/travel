@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Üretim sunucusunda günlük komutlar. `setup.sh ctl` bu dosyayı /usr/local/bin/<ad> olarak kurar.
+set -euo pipefail
+
+APP_NAME="__APP_NAME__"
+ROOT="/opt/$APP_NAME"
+APP_DIR="$ROOT/app"
+ETC="/etc/$APP_NAME"
+NODE="$ROOT/node/bin/node"
+SETUP="$ROOT/setup/infra/prod/setup.sh"
+PROCS=(api worker admin web)
+
+[[ $EUID -eq 0 ]] || { echo "root olarak çalıştırın" >&2; exit 1; }
+# shellcheck disable=SC1091
+. "$ETC/deploy.conf"
+API_HEALTH_PORT=$((PORT_BASE + 1))
+ADMIN_HEALTH_PORT=$((PORT_BASE + 3))
+WORKER_HEALTH_PORT=$((PORT_BASE + 4))
+WEB_PORT=$((PORT_BASE + 5))
+
+need_pm2() { command -v pm2 >/dev/null || { echo "pm2 bulunamadı" >&2; exit 1; }; }
+
+# Sürecin yapılandırmasını, süreci başlatmadan yükler: eksik ya da geçersiz ilk değeri söyler. Sır yazmaz.
+config_check() { # $1 süreç
+  local loader
+  case "$1" in
+    api) loader=loadConfig ;;
+    worker) loader=loadWorkerConfig ;;
+    admin) loader=loadAdminConfig ;;
+    web)
+      [[ -d "$APP_DIR/apps/web/.next" ]] && echo tamam || echo "eksik: web derlenmemiş"
+      return 0
+      ;;
+  esac
+  runuser -u "$APP_NAME" -- env -i HOME="/var/lib/$APP_NAME" PATH=/usr/bin:/bin \
+    "$NODE" --env-file="$ETC/base.env" --env-file="$ETC/$1.env" --input-type=module -e "
+      const m = await import('$APP_DIR/apps/api/dist/src/platform/config.js');
+      try { m.$loader(); console.log('tamam'); } catch (e) { console.log('eksik: ' + e.message); }
+    " 2>&1 </dev/null | tail -n 1
+}
+
+http_code() { curl -s -o /dev/null -m 3 -w '%{http_code}' "$1" 2>/dev/null || true; }
+
+cmd_kontrol() {
+  local p
+  echo "Yapılandırma (süreç başlatılmaz):"
+  for p in "${PROCS[@]}"; do printf '  %-7s %s\n' "$p" "$(config_check "$p")"; done
+}
+
+cmd_durum() {
+  need_pm2
+  echo "Kod:       $(runuser -u "$APP_NAME" -- git -C "$APP_DIR" log -1 --format='%h %cs %s' 2>/dev/null | cut -c1-80 || echo yok)"
+  echo "Veritabanı: $(pg_lsclusters -h 2>/dev/null | awk -v p="$PG_PORT" '$3 == p { print $1 "/" $2, "port", $3, $4 }' || true)"
+  echo "Redis:     redis-server@$APP_NAME $(systemctl is-active "redis-server@$APP_NAME" 2>/dev/null || true) (port $VALKEY_PORT)"
+  echo "Süreçler:"
+  pm2 ls </dev/null 2>/dev/null | grep -E "│ $APP_NAME-" || echo "  (başlatılmamış)"
+  echo "Sağlık (yerel):"
+  echo "  api    /readyz -> $(http_code "http://127.0.0.1:$API_HEALTH_PORT/readyz")"
+  echo "  worker /readyz -> $(http_code "http://127.0.0.1:$WORKER_HEALTH_PORT/readyz")"
+  echo "  admin  /readyz -> $(http_code "http://127.0.0.1:$ADMIN_HEALTH_PORT/readyz")"
+  echo "  web    /       -> $(http_code "http://127.0.0.1:$WEB_PORT/")"
+  if [[ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]]; then
+    echo "Sertifika: $DOMAIN, bitiş $(openssl x509 -enddate -noout -in "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" | cut -d= -f2)"
+  else
+    echo "Sertifika: yok (https kurulmadı)"
+  fi
+}
+
+# Yalnız yapılandırması tam olan süreçler başlatılır; eksik olan atlanır ve nedeni yazılır.
+cmd_baslat() {
+  need_pm2
+  local p res started=0
+  for p in "${PROCS[@]}"; do
+    res="$(config_check "$p")"
+    if [[ "$res" == tamam ]]; then
+      pm2 start "$ROOT/ecosystem.config.cjs" --only "$APP_NAME-$p" </dev/null >/dev/null
+      echo "  $p başlatıldı"
+      started=1
+    else
+      echo "  $p atlandı ($res)"
+    fi
+  done
+  # pm2 kök kullanıcının ortak listesidir: kayıt, makinedeki bütün pm2 süreçlerinin o anki durumunu yazar.
+  if [[ $started -eq 1 ]]; then
+    pm2 save </dev/null >/dev/null
+    echo "  pm2 listesi kaydedildi (açılışta yeniden başlar)"
+  fi
+  return 0
+}
+
+running() { pm2 jlist </dev/null 2>/dev/null | grep -o "\"name\":\"$APP_NAME-[a-z]*\"" | cut -d'"' -f4 || true; }
+
+cmd_durdur() {
+  need_pm2
+  local n
+  for n in $(running); do pm2 stop "$n" </dev/null >/dev/null && echo "  $n durduruldu"; done
+  pm2 save </dev/null >/dev/null
+  echo "  pm2 listesi kaydedildi"
+}
+
+cmd_yeniden() {
+  need_pm2
+  local n
+  for n in $(running); do pm2 reload "$n" --update-env </dev/null >/dev/null && echo "  $n yeniden yüklendi"; done
+}
+
+# Kodu çeker, bağımlılıkları kurar, derler, göçleri çalıştırır; çalışan süreçleri yeniden yükler.
+cmd_guncelle() {
+  APP_NAME="$APP_NAME" bash "$SETUP" app migrate </dev/null
+  cmd_yeniden
+}
+
+cmd_log() {
+  need_pm2
+  pm2 logs "$APP_NAME-${1:-api}" --lines "${2:-100}" --nostream </dev/null
+}
+
+case "${1:-}" in
+  durum) cmd_durum ;;
+  kontrol) cmd_kontrol ;;
+  baslat) cmd_baslat ;;
+  durdur) cmd_durdur ;;
+  yeniden) cmd_yeniden ;;
+  guncelle) cmd_guncelle ;;
+  log) cmd_log "${2:-}" "${3:-}" ;;
+  *)
+    cat <<USAGE
+Kullanım: $APP_NAME <komut>
+  durum      kod sürümü, veritabanı, Redis, süreçler, sağlık, sertifika
+  kontrol    her sürecin yapılandırması tam mı (eksik ilk değeri söyler)
+  baslat     yapılandırması tam olan süreçleri başlatır
+  durdur     süreçleri durdurur
+  yeniden    çalışan süreçleri yeniden yükler (ortam dosyası değişince)
+  guncelle   yeni kodu çeker, derler, göçleri çalıştırır, yeniden yükler
+  log <ad>   son kayıtlar (api | worker | admin | web)
+USAGE
+    ;;
+esac

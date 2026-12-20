@@ -1,0 +1,228 @@
+# Üretim kurulumu: tek sunucu
+
+Durum: 20.12.2026. İlk kurulum yapıldı; uygulama süreçleri **başlatılmadı**, alan adı sunucuya **yönlendirilmedi**.
+
+Bu klasör, uygulamayı tek bir Ubuntu 24.04 (x86_64) sunucusuna kuran betikleri içerir. Sunucu başka projelerle
+paylaşılıyor olabilir; betik bu yüzden yalnız ekler: ayrı sistem kullanıcısı, ayrı klasörler, ayrı portlar, ayrı
+PostgreSQL kümesi, ayrı Redis örneği, ayrı nginx sitesi. Var olan bir siteye, sürece ya da veritabanına dokunmaz.
+
+Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-02, KEY-03, DAT-04, DAT-05, MAIL.
+
+| Dosya | Ne yapar |
+|---|---|
+| `setup.sh` | Kurulum adımları. Tekrar çalıştırılabilir; var olan sır ve ortam dosyasını ezmez |
+| `ctl.sh` | Günlük komutlar. Kurulum bunu `/usr/local/bin/<ad>` olarak kurar |
+| `bakim.html` | Uygulama kapalıyken nginx'in gösterdiği sayfa (dış kaynak yüklemez) |
+
+## 1. Ne nereye kurulur
+
+`<ad>` kurulumda verilen uygulama adıdır (`APP_NAME`). Portlar `PORT_BASE` (varsayılan 3710) üzerinden hesaplanır.
+
+| Parça | Yer | Dinlediği adres |
+|---|---|---|
+| Sistem kullanıcısı | `<ad>` (giriş kabuğu yok), ev: `/var/lib/<ad>` | — |
+| Kod | `/opt/<ad>/app` (sahibi uygulama kullanıcısı) | — |
+| Node.js ve pnpm | `/opt/<ad>/node` (sistemdeki Node'a dokunulmaz) | — |
+| Kurulum betiklerinin kopyası | `/opt/<ad>/setup/infra` (sahibi root) | — |
+| Ayarlar ve sırlar | `/etc/<ad>` | — |
+| İç sertifika otoritesi | `/etc/<ad>/tls` (anahtarı yalnız root okur) | — |
+| PostgreSQL 18 + PostGIS | küme `18/main`, veritabanı `travel` | `127.0.0.1:5433`, yalnız TLS |
+| Redis (kuyruk, hız sınırı) | `redis-server@<ad>` | `127.0.0.1:6390`, yalnız TLS, parolalı |
+| API | pm2 `<ad>-api` | `127.0.0.1:3710`, sağlık `3711` |
+| Yönetim paneli | pm2 `<ad>-admin` | `127.0.0.1:3712`, sağlık `3713` |
+| Worker | pm2 `<ad>-worker` | sağlık `127.0.0.1:3714` |
+| Web | pm2 `<ad>-web` | `127.0.0.1:3715` |
+| nginx sitesi | `/etc/nginx/sites-available/<alan-adı>` | 80 (sertifikadan sonra 443) |
+| Bakım sayfası, sertifika doğrulama yolu | `/var/www/<ad>` | — |
+
+`/etc/<ad>` içindeki dosyalar:
+
+| Dosya | Kim okur | İçerik |
+|---|---|---|
+| `deploy.conf` | root, uygulama grubu | Alan adı, depo adresi, portlar (sır yok) |
+| `secrets.env` | yalnız root | Sunucuda üretilen sırlar (veritabanı ve Redis parolaları, uygulama anahtarları) |
+| `base.env`, `api.env`, `worker.env`, `admin.env`, `web.env` | root, uygulama grubu | Her sürecin kendi ortamı; süreç yalnız kendi rolünün parolasını görür |
+| `migrator.env` | yalnız root | Şema sahibi rolün bağlantısı; yalnız göç çalışırken sürece verilir |
+| `tls/ca.crt`, `tls/ca.key` | herkes / yalnız root | Veritabanı ve Redis sertifikalarını imzalayan iç otorite |
+
+## 2. Kurulum
+
+Betikler sunucuya kopyalanır ve root olarak çalıştırılır. İlk çalıştırmada üç değer verilir; sonra
+`/etc/<ad>/deploy.conf` dosyasından okunur.
+
+```bash
+APP_NAME=<ad> DOMAIN=<alan-adı> REPO_URL=<git adresi> bash infra/prod/setup.sh all
+```
+
+`all` şu adımları sırayla çalıştırır. Her adım tek başına da verilebilir.
+
+| Adım | Ne yapar |
+|---|---|
+| `system` | Kullanıcı, klasörler, `deploy.conf` |
+| `node` | Node.js'i nodejs.org'dan indirir, SHA-256 toplamını denetler (OPS-04); pnpm'i bu Node'un içine kurar |
+| `secrets` | Sırları sunucuda üretir (`openssl rand`); var olanı değiştirmez. Değerler ekrana yazılmaz |
+| `tls` | İç sertifika otoritesini üretir |
+| `postgres` | PostgreSQL 18 ve PostGIS'i kurar, ayrı kümeyi açar, rolleri ve eklentileri kurar; TLS'in zorunlu olduğunu sınar |
+| `valkey` | Ayrı, TLS'li ve parolalı Redis örneğini açar |
+| `env` | Ortam dosyalarını yazar; var olan dosyayı ezmez (elle girilen değerler korunur) |
+| `app` | Kodu çeker, bağımlılıkları kilit dosyasına göre kurar, derler (bellek sınırıyla, düşük öncelikle) |
+| `migrate` | Göçleri şema sahibi rolle çalıştırır |
+| `pm2` | Süreç tanımını yazar (`/opt/<ad>/ecosystem.config.cjs`); süreçleri **başlatmaz** |
+| `nginx` | 80. portta bakım sayfası ve sertifika doğrulama yolu olan siteyi ekler |
+| `ctl` | `/usr/local/bin/<ad>` komutunu kurar |
+| `https` | `all` içinde değildir. Sertifika alındıktan sonra siteyi https'e çevirir (4. bölüm) |
+
+Paylaşımlı sunucuda bilinmesi gerekenler:
+
+- **PostgreSQL kurulumu ortak kitaplıkları yükseltir.** `postgresql-18-postgis-3`, PGDG deposundaki güncel GEOS, GDAL
+  verisi ve `libpq5` sürümlerini ister. Başka bir ana sürümün (ör. 16) PostGIS paketi kuruluysa betik onu bulunduğu
+  sürümde tutar; ama o paketin kullandığı GEOS kitaplığı yükselir. Kurulumdan önce `apt-get install -s` ile ne
+  değişeceğine bakın, kurulumdan sonra öteki veritabanında `SELECT postgis_full_version()` ve basit bir geometri
+  işlemi çalıştırın. Önceki sürümler `/etc/<ad>/apt-onceki-surumler.txt` dosyasına yazılır.
+- Kurulum hiçbir servisi kendiliğinden yeniden başlatmaz (`NEEDRESTART_SUSPEND=1`). Öteki kümeler yeniden başlatılmaz.
+- nginx sitesi eklenirken, bilinmeyen alan adlarına yanıt veren site (ilk yüklenen dosya) değişecekse ya da
+  `nginx -t` düşerse değişiklik geri alınır.
+- Docker kullanılmaz.
+
+## 3. Yalnız sahibin girebileceği değerler
+
+Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı reddeder (KEY-01, OPS-01).
+
+| Dosya | Değer | Ne |
+|---|---|---|
+| `api.env` | `PRIVACY_NOTICE_VERSION` | Yayındaki aydınlatma metninin sürümü **[HUKUK-UZMAN]** |
+| `api.env` | `CAPTCHA_PROVIDER`, `CAPTCHA_SECRET` | `turnstile` ya da `hcaptcha` ve gizli anahtarı |
+| `api.env` | `CAPTCHA_SITE_KEY_OTP_REQUEST`, `CAPTCHA_SITE_KEY_TRIP_JOIN` | İki **ayrı** site anahtarı |
+| `worker.env` | `MAIL_TRANSPORT`, `MAIL_FROM` | Üretim e-posta aktarımı kodda henüz yok (G-100, NOT-02) |
+| `admin.env` | `ADMIN_PUBLIC_ORIGIN` | Panelin https adresi (özel ağda) |
+| `admin.env` | `ADMIN_OIDC_*` (altı değer) | Kurumsal kimlik sağlayıcının OIDC istemcisi (Karar 15, G-27) |
+
+Değerler doğrudan sunucuda, dosyaya yazılır (`nano /etc/<ad>/api.env`). Sohbete, e-postaya ya da depoya yazılmaz.
+Sonra:
+
+```bash
+<ad> kontrol
+```
+
+Her süreç için `tamam` ya da eksik ilk ayarı yazar; süreç başlatmaz, sır göstermez.
+
+## 4. Yayına alma sırası
+
+Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başka bir site yanıt verir.
+
+1. **DNS.** Alan adı panelinde `@` ve `www` için A kaydı sunucunun açık adresine yönlendirilir. Panel için herkese
+   açık kayıt açılmaz.
+2. **Sertifika.** DNS yayıldıktan sonra:
+
+   ```bash
+   certbot certonly --webroot -w /var/www/<ad> -d <alan-adı> -d www.<alan-adı> --deploy-hook "systemctl reload nginx"
+   ```
+
+3. **https.**
+
+   ```bash
+   APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh https
+   ```
+
+   `/v1`, `/r` ve `/og` API'ye, gerisi web'e gider; `www` çıplak alan adına, 80 de https'e yönlenir.
+4. **Süreçler.**
+
+   ```bash
+   <ad> baslat
+   <ad> durum
+   ```
+
+   `baslat` yalnız ayarı tam olan süreçleri açar. pm2 root'un ortak listesidir: `baslat` ve `durdur` sonunda
+   `pm2 save` çalışır ve makinedeki bütün pm2 süreçlerinin o anki durumunu kaydeder.
+
+## 5. Günlük komutlar
+
+| Komut | Ne yapar |
+|---|---|
+| `<ad> durum` | Kod sürümü, veritabanı, Redis, süreçler, sağlık uçları, sertifika bitişi |
+| `<ad> kontrol` | Her sürecin ayarı tam mı |
+| `<ad> baslat` / `<ad> durdur` | Süreçleri açar / kapatır |
+| `<ad> yeniden` | Ortam dosyası değişince çalışan süreçleri yeniden yükler |
+| `<ad> guncelle` | Yeni kodu çeker, derler, göçleri çalıştırır, süreçleri yeniden yükler |
+| `<ad> log api` | Son kayıtlar (`api`, `worker`, `admin`, `web`) |
+
+Veritabanına yönetici olarak bağlanmak: `sudo -u postgres psql -p 5433 travel`.
+
+`guncelle` kurulum betiklerinin root'a ait kopyasını (`/opt/<ad>/setup/infra`) yenilemez: root'un çalıştırdığı
+betikler, uygulama kullanıcısının yazabildiği kod ağacından kendiliğinden alınmaz. Betikler değiştiğinde farkı
+gözden geçirin, sonra kopyayı yenileyin:
+
+```bash
+APP_NAME=<ad> bash /opt/<ad>/app/infra/prod/setup.sh ctl
+```
+
+## 6. Kaldırma
+
+Hepsi bu kurulumun eklediği şeylerdir; başka projeye ait bir şey silinmez. Sıra:
+
+```bash
+<ad> durdur
+pm2 delete <ad>-api <ad>-worker <ad>-admin <ad>-web && pm2 save
+rm /etc/nginx/sites-enabled/<alan-adı> /etc/nginx/sites-available/<alan-adı> && nginx -t && systemctl reload nginx
+systemctl disable --now redis-server@<ad>
+pg_dropcluster --stop 18 main
+```
+
+Sonra `/opt/<ad>`, `/etc/<ad>`, `/var/www/<ad>`, `/var/lib/<ad>`, `/var/lib/redis/<ad>`, `/etc/redis/redis-<ad>.conf`,
+`/etc/redis/<ad>-tls`, `/usr/local/bin/<ad>` ve `<ad>` kullanıcısı kaldırılır. `pg_dropcluster` veriyi kalıcı olarak
+siler; önce yedek alın ([docs/55-runbook.md](../../docs/55-runbook.md)). PostgreSQL 18 paketleri ve yükselen ortak
+kitaplıklar yerinde kalır.
+
+## Doğrulanmış
+
+İlk kurulumda ölçülenler (20.12.2026, kurulum sunucusu; kanıt depoya konmaz):
+
+- Bütün adımlar (`https` dışında) hatasız çalıştı. Kod `165f3e6` sürümünden derlendi; 63 göç uygulandı, 117 tablo oluştu.
+- **NET-01 — Geçti (iç bağlantılar):** Uygulama rolü veritabanına `sslmode=verify-full` ile TLS 1.3 üzerinden bağlandı;
+  `sslmode=disable` reddedildi. Redis düz metin bağlantıyı kesti, TLS'te parolasız komutu reddetti. Uygulamanın kendi
+  istemcileri (`pg`, `ioredis`) aynı ortam dosyasıyla bağlandı.
+- **NET-02, NET-04 — Geçti (veri depoları):** PostgreSQL ve Redis yalnız yerel döngü adresini dinliyor; güvenlik
+  duvarına kural eklenmedi. Uygulama portları süreçler başlayınca ölçülecek (**Doğrulanacak**).
+- **DAT-04 — Geçti:** `app_api` kendi şemalarını okuyor, şema oluşturamıyor. Her süreç kendi rolüyle bağlanıyor; göç
+  rolünün parolasını çalışan süreçler okuyamıyor.
+- **KEY-01, OPS-01 — Geçti:** Eksik ayarla `api`, `worker` ve `admin` başlamayı reddediyor (`<ad> kontrol` çıktısı).
+  Biçimi geçerli geçici CAPTCHA değerleri ve sürüm verilince API yapılandırması eksiksiz yüklendi (değerler diske
+  yazılmadı).
+- **KEY-02 — Geçti:** Sırlar sunucuda üretildi, ekrana ve komut satırına yazılmadı; dosya izinleri 1. bölümdeki gibi.
+- **OPS-04 — Geçti (Node.js):** İndirilen arşivin SHA-256 toplamı yayımlanan listeyle eşleşti; bağımlılıklar
+  `--frozen-lockfile` ile kuruldu.
+- nginx: alan adı için istek bakım sayfasını 503 ile döndürdü; sertifika doğrulama yolu 200 verdi; bilinmeyen alan
+  adlarının yanıtı kurulumdan önceki ile aynı kaldı.
+- Paylaşımlı kitaplıklar: kurulum dört ortak paketi yükseltti (GEOS, GDAL verisi ve eklentileri, `libpq5`). Öteki
+  PostgreSQL kümesi yeniden başlatılmadı; oradaki PostGIS, kurulumdan sonra geometri işlemlerini doğru yaptı.
+
+## Varsayım
+
+- nginx 1.25 öncesinde `listen … http2` dinleme soketine uygulanır ve aynı porttaki öteki siteleri de etkiler. Betik
+  bu yüzden `http2`'yi yalnız makinede zaten kullanılıyorsa ekler. nginx belgesinden bu oturumda doğrulanmadı.
+- Sunucu başına `ssl_protocols` ayarı eski nginx sürümlerinde yalnız varsayılan sitede etkili olabilir. Sitemizde
+  TLS 1.2 ve 1.3 yazılıdır; gerçek davranış https açılınca ölçülecek.
+- 256 MB Redis belleği ve 256 MB `shared_buffers` pilot ölçeği için yeterli sayıldı; ölçülmedi.
+
+## Öneri
+
+- **Yayından önce kapatılması gereken iki kod eksiği:**
+  - **G-100 (e-posta):** `MAIL_TRANSPORT` için yalnız `file` var ve üretimde reddediliyor. Giriş kodları gönderilemez.
+  - **G-101 (NET-03 — Kaldı):** API istemci adresi olarak yalnız bağlantının adresini kullanıyor. nginx arkasında
+    bütün istekler yerel döngü adresinden gelir; adres başına hız sınırları tek kovaya düşer. nginx istemcinin
+    gönderdiği `X-Forwarded-For` değerini atıp gerçek adresi yazıyor; API'nin bunu yalnız yerel vekilden kabul etmesi
+    gerekir.
+- **G-102 (işletim):** Yedek zamanlaması ve sunucu dışı kopya (DAT-05, P-10), sır rotasyonu (KEY-03), iç sertifikaların
+  yenilenmesi (sunucu sertifikaları 5, otorite 10 yıl), izleme ve alarm kurulmadı.
+- Panel herkese açık DNS kaydı olmadan, özel ağ üzerinden yayınlanmalı (OPS-02, [40](../../docs/40-architecture.md)).
+- Mimari belge CDN, yük dengeleyici ve özel ağ varsayar ([40](../../docs/40-architecture.md)); tek paylaşımlı sunucu
+  bundan sapar. Sapma pilot için kabul edilebilir; trafik artınca yeniden değerlendirilmeli.
+
+## Açık soru
+
+- E-posta sağlayıcısı (Karar 26): kendi SMTP sunucumuz mu, işlemsel e-posta sağlayıcısı mı? SPF, DKIM ve DMARC
+  kayıtları buna göre girilir (MAIL).
+- Panel adresi ve erişim yolu (Karar 15): hangi özel ağ ya da ağ geçidi?
+- İlçe verisi (`load-districts`) depoda yok; editör dosyası sunucuya nasıl ulaşacak?
+- AI servisi (Python) bu kurulumda yok; API onsuz çalışır (`AI_SERVICE_URL` boş). Ne zaman eklenecek?
+- Aydınlatma metninin sürümü **[HUKUK-UZMAN]**.

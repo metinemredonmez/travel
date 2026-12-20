@@ -1,0 +1,641 @@
+#!/usr/bin/env bash
+# Tek sunuculu üretim kurulumu (Ubuntu 24.04, x86_64). Ayrıntı ve sıra: infra/prod/README.md.
+#
+# Makine başka projelerle paylaşılıyor olabilir. Bu yüzden her adım yalnız ekler: ayrı sistem kullanıcısı, ayrı
+# dizinler, ayrı portlar, ayrı PostgreSQL kümesi, ayrı Redis örneği, ayrı nginx sitesi. Var olan bir siteye,
+# sürece ya da veritabanına dokunmaz. Adımlar tekrar çalıştırılabilir; var olan sır ve ortam dosyası ezilmez.
+#
+# Kullanım (root):
+#   APP_NAME=<ad> DOMAIN=<alan> REPO_URL=<git adresi> bash setup.sh <adım>...
+# Adımlar: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | https
+#   all   = https dışındaki bütün adımlar, bu sırayla.
+#   https = DNS sunucuya döndükten ve sertifika alındıktan sonra (README "Yayına alma").
+# İlk çalıştırmadan sonra ayarlar /etc/<ad>/deploy.conf dosyasından okunur; yalnız APP_NAME vermek yeter.
+set -euo pipefail
+umask 027
+
+die() { echo "HATA: $*" >&2; exit 1; }
+log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+[[ $EUID -eq 0 ]] || die "root olarak çalıştırın"
+[[ "$(uname -m)" == "x86_64" ]] || die "yalnız x86_64 desteklenir"
+
+APP_NAME="${APP_NAME:?APP_NAME gerekli}"
+[[ "$APP_NAME" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || die "Geçersiz APP_NAME"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="/opt/$APP_NAME"
+APP_DIR="$ROOT/app"
+NODE_DIR="$ROOT/node"
+HOME_DIR="/var/lib/$APP_NAME"
+ETC="/etc/$APP_NAME"
+TLS="$ETC/tls"
+SECRETS="$ETC/secrets.env"
+WWW="/var/www/$APP_NAME"
+
+# shellcheck disable=SC1091
+[[ -f "$ETC/deploy.conf" ]] && . "$ETC/deploy.conf"
+DOMAIN="${DOMAIN:?DOMAIN gerekli}"
+[[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "Geçersiz DOMAIN"
+REPO_URL="${REPO_URL:?REPO_URL gerekli}"
+REPO_REF="${REPO_REF:-main}"
+NODE_VERSION="${NODE_VERSION:-26.15.0}"
+PNPM_VERSION="${PNPM_VERSION:-10.34.10}"
+PG_MAJOR=18
+PG_CLUSTER="${PG_CLUSTER:-main}"
+PG_PORT="${PG_PORT:-5433}"
+PG_DB=travel
+VALKEY_PORT="${VALKEY_PORT:-6390}"
+PORT_BASE="${PORT_BASE:-3710}"
+API_PORT=$PORT_BASE
+API_HEALTH_PORT=$((PORT_BASE + 1))
+ADMIN_PORT=$((PORT_BASE + 2))
+ADMIN_HEALTH_PORT=$((PORT_BASE + 3))
+WORKER_HEALTH_PORT=$((PORT_BASE + 4))
+WEB_PORT=$((PORT_BASE + 5))
+
+secret() {
+  local v
+  v="$(grep -m1 "^$1=" "$SECRETS" 2>/dev/null | cut -d= -f2-)" || true
+  [[ -n "$v" ]] || die "Sır yok: $1 (önce: secrets)"
+  printf '%s' "$v"
+}
+
+# Komut ikamesi içindeki hata betiği durdurmaz; gereken sırlar adım başında ana kabukta denetlenir.
+require_secrets() {
+  local k
+  for k in "$@"; do secret "$k" >/dev/null; done
+}
+
+# Uygulama kullanıcısıyla, kendi cgroup'unda ve bellek sınırıyla çalıştırır: derleme makinedeki diğer işleri
+# bellekten düşüremez. Sırlar komut satırına yazılmaz; `-p EnvironmentFile=` ile verilir.
+run_as_app() {
+  systemd-run --quiet --wait --collect --pipe --uid="$APP_NAME" --gid="$APP_NAME" \
+    -p MemoryHigh=2000M -p MemoryMax=3000M -p CPUWeight=50 -p Nice=10 \
+    --working-directory="$APP_DIR" \
+    --setenv=HOME="$HOME_DIR" --setenv=PATH="$NODE_DIR/bin:/usr/local/bin:/usr/bin:/bin" --setenv=CI=1 \
+    "$@" </dev/null
+}
+
+# İç CA ile `localhost` / 127.0.0.1 için sunucu sertifikası. 60 günden az kaldıysa yeniler.
+issue_cert() { # $1 hedef dizin  $2 kullanıcı  $3 grup
+  local dir="$1" tmp
+  if [[ -f "$dir/server.crt" ]] && openssl x509 -checkend $((60 * 86400)) -noout -in "$dir/server.crt" >/dev/null; then
+    return 0
+  fi
+  tmp="$(mktemp -d)"
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=localhost" \
+    -keyout "$tmp/server.key" -out "$tmp/server.csr" 2>/dev/null
+  printf '%s\n' 'subjectAltName=DNS:localhost,IP:127.0.0.1' 'basicConstraints=critical,CA:FALSE' \
+    'keyUsage=critical,digitalSignature' 'extendedKeyUsage=serverAuth' >"$tmp/ext"
+  openssl x509 -req -in "$tmp/server.csr" -CA "$TLS/ca.crt" -CAkey "$TLS/ca.key" -CAcreateserial -days 1825 -sha256 \
+    -extfile "$tmp/ext" -out "$tmp/server.crt" 2>/dev/null
+  install -m 0600 -o "$2" -g "$3" "$tmp/server.key" "$dir/server.key"
+  install -m 0644 -o "$2" -g "$3" "$tmp/server.crt" "$dir/server.crt"
+  rm -rf "$tmp"
+  log "Sertifika yazıldı: $dir (bitiş: $(openssl x509 -enddate -noout -in "$dir/server.crt" | cut -d= -f2))"
+}
+
+step_system() {
+  getent group "$APP_NAME" >/dev/null || groupadd --system "$APP_NAME"
+  id -u "$APP_NAME" &>/dev/null ||
+    useradd --system --gid "$APP_NAME" --home-dir "$HOME_DIR" --no-create-home --shell /usr/sbin/nologin "$APP_NAME"
+  install -d -m 0755 -o root -g root "$ROOT"
+  install -d -m 0750 -o "$APP_NAME" -g "$APP_NAME" "$APP_DIR" "$HOME_DIR"
+  install -d -m 0750 -o root -g "$APP_NAME" "$ETC"
+  # Sır içermez. Ortam değişkeni verilirse o geçerli olur.
+  cat >"$ETC/deploy.conf" <<EOF
+: "\${DOMAIN:=$DOMAIN}"
+: "\${REPO_URL:=$REPO_URL}"
+: "\${REPO_REF:=$REPO_REF}"
+: "\${NODE_VERSION:=$NODE_VERSION}"
+: "\${PNPM_VERSION:=$PNPM_VERSION}"
+: "\${PG_CLUSTER:=$PG_CLUSTER}"
+: "\${PG_PORT:=$PG_PORT}"
+: "\${VALKEY_PORT:=$VALKEY_PORT}"
+: "\${PORT_BASE:=$PORT_BASE}"
+EOF
+  chown "root:$APP_NAME" "$ETC/deploy.conf"
+  chmod 0640 "$ETC/deploy.conf"
+  log "Kullanıcı ve dizinler hazır: $APP_NAME, $ROOT, $ETC"
+}
+
+# Node.js resmî dağıtımından, SHA-256 özeti doğrulanarak; sistemdeki Node'a dokunulmaz.
+step_node() {
+  local dest="$ROOT/node-v$NODE_VERSION" file="node-v$NODE_VERSION-linux-x64.tar.xz" base="https://nodejs.org/dist/v$NODE_VERSION" tmp
+  if [[ ! -x "$dest/bin/node" ]]; then
+    tmp="$(mktemp -d)"
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$file" "$base/$file"
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/SHASUMS256.txt" "$base/SHASUMS256.txt"
+    (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum --check --status -) || die "Node.js özeti tutmuyor"
+    install -d -m 0755 "$dest"
+    tar -xJf "$tmp/$file" -C "$dest" --strip-components=1 --no-same-owner
+    chmod -R go+rX "$dest"
+    rm -rf "$tmp"
+  fi
+  ln -sfn "$dest" "$NODE_DIR"
+  if [[ "$("$NODE_DIR/bin/pnpm" --version 2>/dev/null || true)" != "$PNPM_VERSION" ]]; then
+    PATH="$NODE_DIR/bin:$PATH" npm install --global --prefix "$dest" --no-fund --no-audit --loglevel=error "pnpm@$PNPM_VERSION" </dev/null
+    chmod -R go+rX "$dest"
+  fi
+  log "Node $("$NODE_DIR/bin/node" --version), pnpm $("$NODE_DIR/bin/pnpm" --version)"
+}
+
+# Sırlar sunucuda üretilir, ekrana yazılmaz, depoya girmez. Var olan değer korunur.
+step_secrets() {
+  local k
+  touch "$SECRETS"
+  chown root:root "$SECRETS"
+  chmod 0600 "$SECRETS"
+  for k in PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD PG_BACKUP_AGENT_PASSWORD \
+    VALKEY_PASSWORD RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY \
+    PAYOUT_KEK ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER; do
+    grep -q "^$k=" "$SECRETS" || printf '%s=%s\n' "$k" "$(openssl rand -hex 32)" >>"$SECRETS"
+  done
+  log "Sırlar hazır: $(grep -c '=' "$SECRETS") değer ($SECRETS, yalnız root okur)"
+}
+
+# İç CA (KEY-01, NET-01): veritabanı ve Redis bağlantıları bu CA ile doğrulanır. CA anahtarını yalnız root okur.
+step_tls() {
+  install -d -m 0750 -o root -g "$APP_NAME" "$TLS"
+  if [[ ! -f "$TLS/ca.key" ]]; then
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -sha256 \
+      -subj "/CN=$APP_NAME internal CA" -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+      -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$TLS/ca.key" -out "$TLS/ca.crt" 2>/dev/null
+  fi
+  chown root:root "$TLS/ca.key"
+  chmod 0600 "$TLS/ca.key"
+  chown "root:$APP_NAME" "$TLS/ca.crt"
+  chmod 0644 "$TLS/ca.crt"
+  log "İç CA hazır (bitiş: $(openssl x509 -enddate -noout -in "$TLS/ca.crt" | cut -d= -f2))"
+}
+
+pg_psql() { runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -p "$PG_PORT" "$@"; }
+
+step_postgres() {
+  local pkg="postgresql-$PG_MAJOR" conf="/etc/postgresql/$PG_MAJOR/$PG_CLUSTER" hold line port
+  local -a pins=()
+  require_secrets PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD PG_BACKUP_AGENT_PASSWORD
+  [[ -f "$TLS/ca.key" ]] || die "İç CA yok (önce: tls)"
+  if ! dpkg -s "$pkg-postgis-3" &>/dev/null; then
+    locale -a | grep -qi '^en_US\.utf-\?8$' || die "en_US.UTF-8 yereli yok (locale-gen en_US.UTF-8)"
+    # Başka ana sürümlerin kurulu PostGIS paketleri bulundukları sürümde tutulur: kurulum, başka bir projenin
+    # veritabanının yüklediği PostGIS kitaplığını değiştirmez. (Ortak GEOS ve libpq yine yükselir; README.)
+    while read -r line; do
+      [[ -n "$line" ]] && pins+=("$line")
+    done < <(dpkg-query -W -f='${db:Status-Abbrev} ${Package}=${Version}\n' 'postgresql-*-postgis-3*' 2>/dev/null |
+      awk '$1 == "ii" { print $2 }' | grep -v "^postgresql-$PG_MAJOR-" || true)
+    dpkg-query -W -f='${Package}=${Version}\n' libpq5 libgeos-c1t64 gdal-data gdal-plugins >"$ETC/apt-onceki-surumler.txt" 2>/dev/null || true
+    # Paket kendi kümesini açmasın; kümeyi aşağıda port ve yerel ayarıyla biz açarız.
+    hold="/etc/postgresql-common/createcluster.d/00-$APP_NAME-kurulum.conf"
+    install -d -m 0755 /etc/postgresql-common/createcluster.d
+    echo 'create_main_cluster = false' >"$hold"
+    chmod 0644 "$hold"
+    apt-get update -qq </dev/null || { rm -f "$hold"; die "apt-get update başarısız"; }
+    # NEEDRESTART_SUSPEND: kurulum başka hiçbir servisi kendiliğinden yeniden başlatmaz.
+    DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends \
+      "$pkg" "$pkg-postgis-3" "${pins[@]}" </dev/null || { rm -f "$hold"; die "PostgreSQL kurulumu başarısız"; }
+    rm -f "$hold"
+  fi
+
+  if ! pg_lsclusters -h | awk '{ print $1 "/" $2 }' | grep -qx "$PG_MAJOR/$PG_CLUSTER"; then
+    ss -tlnH "sport = :$PG_PORT" | grep -q . && die "Port dolu: $PG_PORT"
+    pg_createcluster "$PG_MAJOR" "$PG_CLUSTER" --port "$PG_PORT" --locale en_US.UTF-8 --encoding UTF8 \
+      -- --auth-local=peer --auth-host=scram-sha-256 </dev/null >/dev/null
+  fi
+  port="$(pg_lsclusters -h | awk -v v="$PG_MAJOR" -v c="$PG_CLUSTER" '$1 == v && $2 == c { print $3 }')"
+  [[ "$port" == "$PG_PORT" ]] || die "Küme $PG_MAJOR/$PG_CLUSTER başka portta: $port"
+
+  install -d -m 0750 -o postgres -g postgres "$conf/tls"
+  issue_cert "$conf/tls" postgres postgres
+  cat >"$conf/conf.d/50-$APP_NAME.conf" <<EOF
+# setup.sh yazar. Yalnız yerel döngü adresi, yalnız TLS (NET-01), yalnız SCRAM.
+listen_addresses = '127.0.0.1'
+ssl = on
+ssl_cert_file = '$conf/tls/server.crt'
+ssl_key_file = '$conf/tls/server.key'
+ssl_min_protocol_version = 'TLSv1.2'
+password_encryption = 'scram-sha-256'
+max_connections = 60
+shared_buffers = '256MB'
+timezone = 'UTC'
+log_timezone = 'UTC'
+log_min_duration_statement = '1s'
+EOF
+  cat >"$conf/pg_hba.conf" <<EOF
+# setup.sh yazar. Yönetim yalnız yerel soketten ve işletim sistemi kullanıcısıyla; uygulama rolleri yalnız TLS ile.
+local   all       postgres                                                      peer
+hostssl $PG_DB    migrator,app_api,app_worker,app_admin,backup_agent  127.0.0.1/32  scram-sha-256
+EOF
+  chown postgres:postgres "$conf/conf.d/50-$APP_NAME.conf" "$conf/pg_hba.conf"
+  chmod 0640 "$conf/pg_hba.conf"
+  chmod 0644 "$conf/conf.d/50-$APP_NAME.conf"
+  # Açılışta başlatmayı postgresql-common üreteci yapar (start.conf: auto); yeni küme için birimler yenilenir.
+  systemctl daemon-reload
+  systemctl restart "postgresql@$PG_MAJOR-$PG_CLUSTER"
+  for _ in $(seq 1 30); do
+    pg_isready -q -h 127.0.0.1 -p "$PG_PORT" && break
+    sleep 1
+  done
+  pg_isready -q -h 127.0.0.1 -p "$PG_PORT" || die "PostgreSQL $PG_PORT portunda hazır değil"
+
+  # Roller, veritabanı, eklentiler (41-data-model §16). Parolalar ortamdan okunur; komut satırına yazılmaz.
+  MIGRATOR_PASSWORD="$(secret PG_MIGRATOR_PASSWORD)" pg_psql -d postgres <<'SQL'
+\getenv migrator_pw MIGRATOR_PASSWORD
+SELECT 'CREATE ROLE migrator LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'migrator') \gexec
+ALTER ROLE migrator LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION PASSWORD :'migrator_pw';
+SELECT 'CREATE DATABASE travel OWNER migrator' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'travel') \gexec
+REVOKE ALL ON DATABASE travel FROM PUBLIC;
+ALTER DATABASE travel SET search_path = pg_catalog, ext;
+SQL
+  pg_psql -d "$PG_DB" <<'SQL'
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+CREATE SCHEMA IF NOT EXISTS ext AUTHORIZATION migrator;
+CREATE EXTENSION IF NOT EXISTS postgis    SCHEMA ext;
+CREATE EXTENSION IF NOT EXISTS pg_trgm    SCHEMA ext;
+CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA ext;
+SQL
+  APP_DATABASES="$PG_DB" POSTGRES_USER=postgres PGPORT="$PG_PORT" \
+    APP_API_PASSWORD="$(secret PG_APP_API_PASSWORD)" APP_WORKER_PASSWORD="$(secret PG_APP_WORKER_PASSWORD)" \
+    APP_ADMIN_PASSWORD="$(secret PG_APP_ADMIN_PASSWORD)" BACKUP_AGENT_PASSWORD="$(secret PG_BACKUP_AGENT_PASSWORD)" \
+    runuser -u postgres -- bash "$SELF_DIR/../local/postgres/app-roles.sh" >/dev/null
+
+  # Kanıt: uygulama rolü TLS ve tam doğrulamayla bağlanır; düz metin bağlantı reddedilir.
+  local ok
+  ok="$(PGPASSWORD="$(secret PG_APP_API_PASSWORD)" psql -X -At \
+    "host=127.0.0.1 port=$PG_PORT dbname=$PG_DB user=app_api sslmode=verify-full sslrootcert=$TLS/ca.crt" \
+    -c "SELECT current_user || ' ' || ssl::text || ' ' || version FROM pg_stat_ssl WHERE pid = pg_backend_pid()")"
+  [[ "$ok" == app_api\ true\ TLSv1.* ]] || die "TLS doğrulaması başarısız"
+  if PGPASSWORD="$(secret PG_APP_API_PASSWORD)" psql -X -At "host=127.0.0.1 port=$PG_PORT dbname=$PG_DB user=app_api sslmode=disable" -c 'SELECT 1' &>/dev/null; then
+    die "Düz metin bağlantı kabul edildi"
+  fi
+  log "PostgreSQL $PG_MAJOR/$PG_CLUSTER hazır: 127.0.0.1:$PG_PORT, veritabanı $PG_DB ($ok); düz metin reddedildi"
+}
+
+# Kuyruk ve hız sınırı deposu: makinedeki redis-server paketinin ikinci, ayrı örneği. Yalnız TLS, yalnız yerel.
+step_valkey() {
+  local conf="/etc/redis/redis-$APP_NAME.conf" data="/var/lib/redis/$APP_NAME" tls="/etc/redis/$APP_NAME-tls" pong
+  require_secrets VALKEY_PASSWORD
+  [[ -f "$TLS/ca.key" ]] || die "İç CA yok (önce: tls)"
+  [[ -f /lib/systemd/system/redis-server@.service ]] || die "redis-server şablon birimi yok (apt install redis-server)"
+  ldd "$(command -v redis-server)" | grep -q libssl || die "redis-server TLS desteğiyle derlenmemiş"
+  install -d -m 0750 -o redis -g redis "$data" "$tls"
+  issue_cert "$tls" redis redis
+  install -m 0644 -o redis -g redis "$TLS/ca.crt" "$tls/ca.crt"
+  (
+    umask 077
+    cat >"$conf.new" <<EOF
+# setup.sh yazar.
+bind 127.0.0.1
+protected-mode yes
+port 0
+tls-port $VALKEY_PORT
+tls-cert-file $tls/server.crt
+tls-key-file $tls/server.key
+tls-ca-cert-file $tls/ca.crt
+tls-auth-clients no
+tls-protocols "TLSv1.2 TLSv1.3"
+requirepass $(secret VALKEY_PASSWORD)
+daemonize no
+pidfile /run/redis-$APP_NAME/redis-server.pid
+logfile /var/log/redis/redis-server-$APP_NAME.log
+dir $data
+dbfilename dump.rdb
+appendonly yes
+appendfsync everysec
+databases 1
+maxmemory 256mb
+maxmemory-policy noeviction
+tcp-keepalive 60
+EOF
+  )
+  chown redis:redis "$conf.new"
+  chmod 0640 "$conf.new"
+  if [[ -f "$conf" ]] && cmp -s "$conf" "$conf.new"; then
+    rm -f "$conf.new"
+    systemctl enable --quiet --now "redis-server@$APP_NAME"
+  else
+    mv "$conf.new" "$conf"
+    systemctl enable --quiet "redis-server@$APP_NAME"
+    systemctl restart "redis-server@$APP_NAME"
+  fi
+  for _ in $(seq 1 15); do
+    pong="$(REDISCLI_AUTH="$(secret VALKEY_PASSWORD)" redis-cli --tls --cacert "$TLS/ca.crt" -h 127.0.0.1 -p "$VALKEY_PORT" ping 2>/dev/null || true)"
+    [[ "$pong" == PONG ]] && break
+    sleep 1
+  done
+  [[ "$pong" == PONG ]] || die "Redis örneği $VALKEY_PORT portunda yanıt vermiyor"
+  log "Redis örneği hazır: redis-server@$APP_NAME, 127.0.0.1:$VALKEY_PORT (yalnız TLS)"
+}
+
+db_url() { # $1 rol  $2 sır adı
+  printf 'postgresql://%s:%s@127.0.0.1:%s/%s?sslmode=verify-full&sslrootcert=%s' "$1" "$(secret "$2")" "$PG_PORT" "$PG_DB" "$TLS/ca.crt"
+}
+
+write_env() { # $1 dosya  $2 mod  $3 grup; içerik stdin'den. Var olan dosya ezilmez (sahibin girdiği değerler korunur).
+  local f="$ETC/$1"
+  if [[ -f "$f" ]]; then
+    cat >/dev/null
+    log "$1 var; dokunulmadı"
+    return 0
+  fi
+  (umask 077 && cat >"$f")
+  chown "root:$3" "$f"
+  chmod "$2" "$f"
+  log "$1 yazıldı"
+}
+
+# Süreç başına ayrı ortam dosyası; her süreç yalnız kendi veritabanı rolünü görür. Boş bırakılan değerler sahibin
+# hesaplarından gelir; onlar girilmeden ilgili süreç başlamaz (config.ts bilerek durdurur).
+step_env() {
+  local valkey origin="https://$DOMAIN"
+  require_secrets PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD VALKEY_PASSWORD \
+    RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY PAYOUT_KEK \
+    ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER
+  valkey="rediss://:$(secret VALKEY_PASSWORD)@127.0.0.1:$VALKEY_PORT"
+  write_env base.env 0640 "$APP_NAME" <<EOF
+APP_PROFILE=prod
+LOG_FORMAT=json
+NODE_ENV=production
+EOF
+  write_env api.env 0640 "$APP_NAME" <<EOF
+API_HOST=127.0.0.1
+API_PORT=$API_PORT
+API_HEALTH_PORT=$API_HEALTH_PORT
+DATABASE_URL_API=$(db_url app_api PG_APP_API_PASSWORD)
+VALKEY_URL=$valkey
+WEB_ORIGINS=$origin
+APP_PUBLIC_ORIGIN=$origin
+RATE_LIMIT_KEY=$(secret RATE_LIMIT_KEY)
+CSRF_KEY=$(secret CSRF_KEY)
+IDENTITY_PEPPER=$(secret IDENTITY_PEPPER)
+CURSOR_KEY=$(secret CURSOR_KEY)
+REDIRECT_KEY=$(secret REDIRECT_KEY)
+EMAIL_SECRET_KEK=$(secret EMAIL_SECRET_KEK)
+EMAIL_SECRET_KEK_VERSION=1
+EMAIL_ADDRESS_HMAC_KEY=$(secret EMAIL_ADDRESS_HMAC_KEY)
+PAYOUT_KEK=$(secret PAYOUT_KEK)
+PAYOUT_KEK_VERSION=1
+WEATHER_PROVIDER=disabled
+ROUTING_PROVIDER=disabled
+
+# --- Sahibin gireceği değerler (boşken api başlamaz) ---
+# Yayındaki aydınlatma metninin sürümü (hukuk metni kesinleşince).
+PRIVACY_NOTICE_VERSION=
+# CAPTCHA: turnstile ya da hcaptcha; iki ayrı site anahtarı (giriş kodu isteme, gruba katılma).
+CAPTCHA_PROVIDER=
+CAPTCHA_SECRET=
+CAPTCHA_SITE_KEY_OTP_REQUEST=
+CAPTCHA_SITE_KEY_TRIP_JOIN=
+EOF
+  write_env worker.env 0640 "$APP_NAME" <<EOF
+WORKER_HEALTH_PORT=$WORKER_HEALTH_PORT
+DATABASE_URL_WORKER=$(db_url app_worker PG_APP_WORKER_PASSWORD)
+VALKEY_URL=$valkey
+APP_PUBLIC_ORIGIN=$origin
+EMAIL_SECRET_KEK=$(secret EMAIL_SECRET_KEK)
+EMAIL_SECRET_KEK_VERSION=1
+EMAIL_ADDRESS_HMAC_KEY=$(secret EMAIL_ADDRESS_HMAC_KEY)
+WEATHER_PROVIDER=disabled
+ROUTING_PROVIDER=disabled
+
+# --- E-posta (boşken worker başlamaz) ---
+# Kodda üretim e-posta aktarımı henüz yok; sağlayıcı kararı ve aktarım yazılınca doldurulur.
+MAIL_TRANSPORT=
+MAIL_FROM=
+EOF
+  write_env admin.env 0640 "$APP_NAME" <<EOF
+ADMIN_HOST=127.0.0.1
+ADMIN_PORT=$ADMIN_PORT
+ADMIN_HEALTH_PORT=$ADMIN_HEALTH_PORT
+DATABASE_URL_ADMIN=$(db_url app_admin PG_APP_ADMIN_PASSWORD)
+VALKEY_URL=$valkey
+ADMIN_STATIC_DIR=$APP_DIR/apps/admin/out
+ADMIN_RATE_LIMIT_KEY=$(secret ADMIN_RATE_LIMIT_KEY)
+ADMIN_CSRF_KEY=$(secret ADMIN_CSRF_KEY)
+ADMIN_PEPPER=$(secret ADMIN_PEPPER)
+
+# --- Sahibin gireceği değerler (boşken panel başlamaz) ---
+# Panelin https adresi (özel ağda; herkese açık DNS kaydı açılmaz).
+ADMIN_PUBLIC_ORIGIN=
+# Kurumsal kimlik sağlayıcının OIDC istemcisi.
+ADMIN_OIDC_ISSUER=
+ADMIN_OIDC_CLIENT_ID=
+ADMIN_OIDC_CLIENT_SECRET=
+ADMIN_OIDC_AUTHORIZATION_ENDPOINT=
+ADMIN_OIDC_TOKEN_ENDPOINT=
+ADMIN_OIDC_JWKS_URI=
+EOF
+  write_env web.env 0640 "$APP_NAME" <<EOF
+API_INTERNAL_URL=http://127.0.0.1:$API_PORT
+EOF
+  # Göç rolü şema sahibidir; çalışan süreçler bu dosyayı okuyamaz (yalnız root; göç `systemd-run` ile verilir).
+  write_env migrator.env 0600 root <<EOF
+APP_PROFILE=prod
+DATABASE_URL_MIGRATOR=$(db_url migrator PG_MIGRATOR_PASSWORD)
+EOF
+}
+
+step_app() {
+  if [[ ! -d "$APP_DIR/.git" ]]; then
+    run_as_app git clone --quiet --branch "$REPO_REF" "$REPO_URL" .
+  else
+    run_as_app git fetch --quiet --prune origin
+    run_as_app git checkout --quiet "$REPO_REF"
+    run_as_app git merge --quiet --ff-only "origin/$REPO_REF"
+  fi
+  log "Kod: $(run_as_app git log -1 --format='%h %s' | cut -c1-90)"
+  run_as_app pnpm install --frozen-lockfile --reporter=append-only | tail -n 4
+  # Paketler sırayla derlenir (bellek tavanı düşük kalsın). Web derlemesi API adresini derleme anında okur
+  # (next.config rewrites).
+  run_as_app --setenv=APP_PROFILE=prod --setenv=API_INTERNAL_URL="http://127.0.0.1:$API_PORT" \
+    pnpm -r --workspace-concurrency=1 --filter './apps/*' --filter './packages/*' build | tail -n 25
+  [[ -f "$APP_DIR/apps/api/dist/src/main.js" ]] || die "api derlenmedi"
+  [[ -d "$APP_DIR/apps/web/.next" ]] || die "web derlenmedi"
+  [[ -f "$APP_DIR/apps/admin/out/index.html" ]] || die "panel derlenmedi"
+  log "Derleme tamam: api, web, panel"
+}
+
+# Göçler şema sahibi rolle çalışır; parola dosyasını yalnız root okur ve sürece systemd verir.
+step_migrate() {
+  [[ -f "$ETC/migrator.env" ]] || die "migrator.env yok (önce: env)"
+  pg_isready -q -h 127.0.0.1 -p "$PG_PORT" || die "Veritabanı hazır değil (önce: postgres)"
+  run_as_app -p EnvironmentFile="$ETC/migrator.env" pnpm db:migrate | tail -n 8
+}
+
+# pm2 süreç tanımı. Süreçler root pm2 altında ama uygulama kullanıcısıyla çalışır; ortam dosyalarını Node okur.
+step_pm2() {
+  cat >"$ROOT/ecosystem.config.cjs" <<EOF
+// setup.sh yazar; elle düzenlemeyin.
+const etc = '$ETC';
+const envFiles = (...names) => names.map((n) => '--env-file=' + etc + '/' + n + '.env').join(' ');
+const base = {
+  interpreter: '$NODE_DIR/bin/node',
+  uid: '$APP_NAME',
+  gid: '$APP_NAME',
+  exec_mode: 'fork',
+  instances: 1,
+  autorestart: true,
+  min_uptime: '30s',
+  max_restarts: 8,
+  restart_delay: 5000,
+  kill_timeout: 20000,
+  time: true,
+  env: { HOME: '$HOME_DIR', NODE_EXTRA_CA_CERTS: '$TLS/ca.crt' },
+};
+const api = '$APP_DIR/apps/api';
+module.exports = {
+  apps: [
+    { ...base, name: '$APP_NAME-api', cwd: api, script: 'dist/src/main.js', interpreter_args: envFiles('base', 'api'), max_memory_restart: '700M' },
+    { ...base, name: '$APP_NAME-worker', cwd: api, script: 'dist/src/worker.js', interpreter_args: envFiles('base', 'worker'), max_memory_restart: '700M' },
+    { ...base, name: '$APP_NAME-admin', cwd: api, script: 'dist/src/admin-main.js', interpreter_args: envFiles('base', 'admin'), max_memory_restart: '500M' },
+    {
+      ...base,
+      name: '$APP_NAME-web',
+      cwd: '$APP_DIR/apps/web',
+      script: 'node_modules/next/dist/bin/next',
+      args: 'start --hostname 127.0.0.1 --port $WEB_PORT',
+      interpreter_args: envFiles('base', 'web'),
+      max_memory_restart: '900M',
+    },
+  ],
+};
+EOF
+  chmod 0644 "$ROOT/ecosystem.config.cjs"
+  log "Süreç tanımı yazıldı: $ROOT/ecosystem.config.cjs (süreçler başlatılmadı)"
+}
+
+nginx_apply() { # $1 yeni site dosyası
+  local site="/etc/nginx/sites-available/$DOMAIN" link="/etc/nginx/sites-enabled/$DOMAIN" first_before first_after backup=""
+  first_before="$(find /etc/nginx/sites-enabled -maxdepth 1 \( -type l -o -type f \) ! -name "$DOMAIN" -printf '%f\n' | LC_ALL=C sort | head -n 1)"
+  [[ -f "$site" ]] && backup="$(mktemp)" && cp -p "$site" "$backup"
+  install -m 0644 -o root -g root "$1" "$site"
+  ln -sfn "$site" "$link"
+  # Bilinmeyen alan adlarına yanıt veren site (ilk yüklenen) değişmemeli.
+  first_after="$(find /etc/nginx/sites-enabled -maxdepth 1 \( -type l -o -type f \) -printf '%f\n' | LC_ALL=C sort | head -n 1)"
+  if [[ -n "$first_before" && "$first_after" != "$first_before" ]] || ! nginx -t 2>/dev/null; then
+    if [[ -n "$backup" ]]; then cp -p "$backup" "$site"; else rm -f "$link" "$site"; fi
+    die "nginx ayarı geri alındı (sınama başarısız ya da varsayılan site değişecekti)"
+  fi
+  [[ -n "$backup" ]] && rm -f "$backup"
+  systemctl reload nginx
+}
+
+# 1. aşama: yalnız 80. portta bakım sayfası ve sertifika doğrulama yolu. DNS sunucuya dönmeden zararsızdır.
+step_nginx() {
+  local tmp
+  command -v nginx >/dev/null || die "nginx kurulu değil"
+  install -d -m 0755 -o root -g root "$WWW" "$WWW/.well-known/acme-challenge"
+  sed "s/__DOMAIN__/$DOMAIN/g" "$SELF_DIR/bakim.html" >"$WWW/bakim.html"
+  chmod 0644 "$WWW/bakim.html"
+  tmp="$(mktemp)"
+  cat >"$tmp" <<EOF
+# setup.sh yazar (1. aşama: sertifika öncesi).
+server {
+    listen 80;
+    server_name $DOMAIN www.$DOMAIN;
+    server_tokens off;
+    root $WWW;
+
+    location ^~ /.well-known/acme-challenge/ { default_type text/plain; try_files \$uri =404; }
+    location = /bakim.html { internal; add_header Cache-Control "no-store" always; add_header Retry-After "3600" always; }
+    location / { return 503; }
+    error_page 503 /bakim.html;
+}
+EOF
+  nginx_apply "$tmp"
+  rm -f "$tmp"
+  log "nginx sitesi etkin (80, bakım sayfası): $DOMAIN"
+}
+
+# 2. aşama: sertifika alındıktan sonra. Tek origin (ADR-008): /v1, /r, /og API'ye; gerisi web'e.
+step_https() {
+  local cert="/etc/letsencrypt/live/$DOMAIN" tmp
+  [[ -f "$cert/fullchain.pem" && -f "$cert/privkey.pem" ]] || die "Sertifika yok: $cert (README: Yayına alma)"
+  # nginx 1.25 öncesinde `http2` dinleme soketine uygulanır ve aynı porttaki bütün siteleri etkiler; makinede
+  # zaten kullanılıyorsa eklenir, kullanılmıyorsa eklenmez.
+  local h2=""
+  nginx -T 2>/dev/null | grep -qE '^[[:space:]]*listen[[:space:]][^;]*443[^;]*http2' && h2=" http2"
+  tmp="$(mktemp)"
+  cat >"$tmp" <<EOF
+# setup.sh yazar (2. aşama: https).
+upstream ${APP_NAME//-/_}_api { server 127.0.0.1:$API_PORT; keepalive 16; }
+upstream ${APP_NAME//-/_}_web { server 127.0.0.1:$WEB_PORT; keepalive 16; }
+
+server {
+    listen 80;
+    server_name $DOMAIN www.$DOMAIN;
+    server_tokens off;
+    root $WWW;
+    location ^~ /.well-known/acme-challenge/ { default_type text/plain; try_files \$uri =404; }
+    location / { return 301 https://$DOMAIN\$request_uri; }
+}
+
+server {
+    listen 443 ssl$h2;
+    server_name www.$DOMAIN;
+    server_tokens off;
+    ssl_certificate $cert/fullchain.pem;
+    ssl_certificate_key $cert/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    return 301 https://$DOMAIN\$request_uri;
+}
+
+server {
+    listen 443 ssl$h2;
+    server_name $DOMAIN;
+    server_tokens off;
+    ssl_certificate $cert/fullchain.pem;
+    ssl_certificate_key $cert/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 12m;
+    root $WWW;
+
+    # Uygulama kapalıyken bakım sayfası. Güvenlik başlıklarını uygulama kendisi yazar (CSP, HSTS).
+    error_page 502 503 504 /bakim.html;
+    location = /bakim.html { internal; add_header Cache-Control "no-store" always; }
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host \$host;
+    proxy_set_header X-Forwarded-Proto https;
+    # İstemcinin gönderdiği X-Forwarded-For atılır; yerine bağlantının gerçek adresi yazılır (NET-03).
+    proxy_set_header X-Forwarded-For \$remote_addr;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 120s;
+
+    location ~ ^/(v1|r|og)(/|\$) {
+        proxy_buffering off;
+        proxy_pass http://${APP_NAME//-/_}_api;
+    }
+    location / {
+        proxy_pass http://${APP_NAME//-/_}_web;
+    }
+}
+EOF
+  nginx_apply "$tmp"
+  rm -f "$tmp"
+  log "nginx sitesi https ile etkin: $DOMAIN"
+}
+
+step_ctl() {
+  # root'un çalıştırdığı betikler uygulama kullanıcısının yazabildiği kod ağacından okunmaz: root'a ait kopya.
+  local dest="$ROOT/setup/infra"
+  if [[ "$SELF_DIR" != "$dest/prod" ]]; then
+    install -d -m 0755 -o root -g root "$dest/prod" "$dest/local/postgres"
+    install -m 0644 -o root -g root "$SELF_DIR"/{setup.sh,ctl.sh,bakim.html} "$dest/prod/"
+    install -m 0644 -o root -g root "$SELF_DIR/../local/postgres/app-roles.sh" "$dest/local/postgres/"
+  fi
+  sed "s/__APP_NAME__/$APP_NAME/g" "$dest/prod/ctl.sh" >"/usr/local/bin/$APP_NAME"
+  chown root:root "/usr/local/bin/$APP_NAME"
+  chmod 0755 "/usr/local/bin/$APP_NAME"
+  log "Komut kuruldu: $APP_NAME (durum, kontrol, baslat, durdur, guncelle, log)"
+}
+
+[[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | https"
+steps=("$@")
+[[ "$1" == all ]] && steps=(system node secrets tls postgres valkey env app migrate pm2 nginx ctl)
+for s in "${steps[@]}"; do
+  declare -F "step_$s" >/dev/null || die "Bilinmeyen adım: $s"
+  log "== $s"
+  "step_$s"
+done
