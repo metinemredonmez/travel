@@ -1,7 +1,7 @@
 'use client';
 // IdP dönüşü (ADM-S): `code` ve `state` adres satırından alınır, hemen silinir (geçmişte ve Referer'da kalmaz;
 // Referrer-Policy: no-referrer), girişim kimliğiyle api-admin'e gönderilir. Kod tek kullanımlıktır.
-// Düzen giriş sayfasıyla aynı fotoğraflı kalıp ve aynı fotoğraf (önbellekten gelir, sayfa geçişinde sıçrama olmaz).
+// Düzen giriş sayfasıyla aynı fotoğraflı kalıp; fotoğrafı kendine ait (kıyı kampı; sahip kararı, 20.12.2026).
 import { AuthFrame, authButton } from '@/components/auth-frame';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
