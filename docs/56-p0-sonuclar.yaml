@@ -325,7 +325,7 @@ results:
       - "apps/api/test/waitlist.int.test.ts › çift onay (0056, sahip kararı): rıza ve İYS yalnız e-postadaki bağlantıyla; bağlantı tek kullanımlık; 24 saat sınırı"
       - "apps/api/test/group-radar.int.test.ts › silinen plan (tek tip 404)"
   AZ-05:
-    status: to_verify
+    status: pass
     test: "apps/api/test/admin.int.test.ts"
     evidence:
       - "apps/api/test/admin.int.test.ts › rol talebi: ikinci admin onaylayana kadar etkisiz; kendine talep, dört göz, yeniden doğrulama ve sürüm"
@@ -333,7 +333,7 @@ results:
       - "packages/db/test/migrations.int.test.ts › Rol talebi ve dört göz (0062)"
       - "packages/db/test/migrations.int.test.ts › Eşzamanlı karşılıklı rol alma (0062)"
       - "apps/api/test/trip-members.int.test.ts"
-    note: "ADM-07 (20.12.2026): yerelde geçti, iki mutasyon yakalandı; Geçti CI ve CodeQL koşusundan sonra ayrı DOC commit'iyle."
+    note: "ADM-07 (20.12.2026): CI koşusu 50607351047 ve CodeQL koşusu 50607351098 (d97a394) yeşil; iki veritabanı mutasyonu yakalandı."
   TOK-01:
     status: pass
     test: "apps/api/test/unit/mobile-tokens.unit.test.ts"
