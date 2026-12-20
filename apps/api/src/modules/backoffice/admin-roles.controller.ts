@@ -98,7 +98,8 @@ interface DeactivateInput {
 
 const ISO_US = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const KEY = (col: string) => sql.raw(`to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`);
+// Sütun adı metne eklenmez, kimlik olarak kaçışlanır (`sql.ref`; INP-01): imleç anahtarı mikrosaniyeli UTC metni.
+const KEY = (col: 'u.created_at' | 'r.created_at') => sql`to_char(${sql.ref(col)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 const STATUSES = ['pending', 'approved', 'rejected', 'expired'] as const;
 // Süresi geçen bekleyen talep, ilk yazma dokunuşuna kadar `pending` kalır; okumada `expired` görünür.
 const EFFECTIVE_STATUS = sql`CASE WHEN r.status = 'pending' AND r.expires_at <= now() THEN 'expired' ELSE r.status END`;
