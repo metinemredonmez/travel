@@ -1127,7 +1127,7 @@ Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2 ve [docs/03-
 | Kimlik | Önem | Bulgu | Öneri | Dilim |
 |---|---|---|---|---|
 | F-O6 | Düşük | Gerçek Google hesap kurtarma sayfası bu turda açılmadı (dış site); yalnız bağlantının adresi ve öznitelikleri doğrulandı | Staging turunda bir kez açılıp bakılsın | W-1 |
-| F-O7 | Orta | Web girişi hâlâ kodla (parolasız); sahip parolalı klasik giriş istedi | G-69 dilimi: PWD ve AUT-05 P0 kontrolleri, sahibin diğer projelerindeki parola kodu taraması | W-1 |
+| F-O7 | Orta | Web girişi hâlâ kodla (parolasız); sahip parolalı klasik giriş istedi | G-69 dilimi: PWD-01, PWD-03, PWD-04, AUT-02 ve AUT-03 P0 kontrolleri, sahibin diğer projelerindeki parola kodu taraması | W-1 |
 
 ### Öneri
 
