@@ -279,7 +279,7 @@ Aynı gün yapılan önceki inceleme:
 - Yönetimde ileride AI yardımcısı olursa Shopify gibi yan panelde çalışır. Şimdilik kapsam dışı.
 
 ### Karar (sahip, 19.12.2026) ve uygulanışı (ADM-S)
-- **Vurgu rengi:** A. Orman yeşili. Token değerleri `apps/admin/styles/ingot/travel.css`'te; `loopo.css` Ingot'tan geldiği gibi kalır.
+- **Vurgu rengi:** ~~A. Orman yeşili~~ → **Okyanus mavisi** (sahip, 20.12.2026: "yeşil kullanma"; değerler sahibin başka bir projesindeki Okyanus takımından, ana renk `#014bae`). Menü lacivert kalır. Token değerleri `apps/admin/styles/ingot/travel.css`'te; `loopo.css` Ingot'tan geldiği gibi kalır.
 - **Kenar menü:** koyu menü, açık içerik. Açık temada da menü koyu kalır; içerik açık ya da koyu temaya uyar.
 - **Ingot:** sahip kullanım izni olduğunu bildirdi ("izin verdim, iznim var"). Loopo kabuğu `scaffold_screen` ile alındı (`apps/admin/components/ingot/`). Kayıt: [EKSIKLER](EKSIKLER_VE_GELISTIRME_PLANI.md) karar kaydı.
 - **Ana sayfa araması (web):** ikisi birlikte (hap biçimli arama + his çipleri + AI cümle kutusu). W-1'de uygulanır.

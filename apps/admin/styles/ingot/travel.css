@@ -1,40 +1,47 @@
-/* travel belirteçleri (ADM-S; sahip kararı 19.12.2026: A. koyu orman yeşili vurgu, koyu menü + açık içerik).
+/* travel belirteçleri. Sahip kararı 20.12.2026: vurgu "Okyanus" mavisi (yeşil kaldırıldı; değerler sahibin başka bir
+   projesindeki Okyanus takımından). Koyu menü + açık içerik (19.12.2026) korunur; menü lacivert.
    Marka adı seçilene kadar geçici; web ve mobil aynı değerleri kullanır (TASARIM_ARASTIRMASI.md).
-   Kontrast (WCAG 2.2 AA, 4.5:1): vurgu üzerinde beyaz 6.3:1; menü yazısı koyu zeminde 6.8:1; menü başlığı 4.8:1.
+   Kontrast (WCAG 2.2 AA, 4.5:1): vurgu üzerinde beyaz 8.0:1 (koyu temada 5.7:1); vurgu yazısı açık zeminde 9.2:1;
+   menü yazısı 9.8:1, menü başlığı 6.8:1, etkin ikon 11.4:1 (lacivert zeminde).
    Ham renk değerleri yalnız bu belirteç dosyasında; bileşenler --fu-* ve --tr-* adlarını kullanır. */
 :root,
 [data-system="loopo"] {
   --fu-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --fu-accent: #2f6b4a;
-  --fu-accent-soft: #e8f2ec;
+  --fu-accent: #014bae;
+  --fu-accent-soft: #e3f4fb;
   --fu-accent-ink: #ffffff;
-  --fu-accent-text: #255a3d;
-  --fu-accent-grad: linear-gradient(180deg, #3a7b57 0%, #2f6b4a 100%);
-  --fu-tint-1: #dcebe2;
+  --fu-accent-text: #013c8b;
+  --fu-accent-grad: linear-gradient(180deg, #0a58c2 0%, #014bae 100%);
+  --fu-tint-1: #cdebf3;
   --tr-info-soft: #e8f0fe;
   --tr-info-text: #2f5bea;
-  /* Koyu kenar menü: iki temada da aynı. */
-  --tr-nav-bg: #13201a;
-  --tr-nav-hover: #1a2a21;
-  --tr-nav-active: #1f2e26;
-  --tr-nav-line: #22332a;
-  --tr-nav-ink: #9aa8a0;
-  --tr-nav-label: #7f8d85;
-  --tr-nav-strong: #e9efeb;
+  /* Giriş sayfasının marka paneli (açık ve koyu temada aynı). */
+  --tr-brand-bg: #014bae;
+  --tr-brand-ink: #ffffff;
+  --tr-brand-soft: #cfe3ff;
+  --tr-brand-line: #4d86d1;
+  /* Koyu kenar menü: iki temada da aynı (lacivert). */
+  --tr-nav-bg: #03162b;
+  --tr-nav-hover: #072445;
+  --tr-nav-active: #0a2e57;
+  --tr-nav-line: #16406b;
+  --tr-nav-ink: #9fc3d6;
+  --tr-nav-label: #7fa3b8;
+  --tr-nav-strong: #ecfafc;
   --tr-nav-active-ink: #ffffff;
-  --tr-nav-active-icon: #8fbfa3;
+  --tr-nav-active-icon: #5ddfe6;
 }
 
 [data-theme="dark"][data-system="loopo"],
 [data-theme="dark"] [data-system="loopo"] {
-  --fu-accent: #367856;
-  --fu-accent-soft: #16251d;
-  --fu-accent-text: #7cc79c;
-  --fu-accent-grad: linear-gradient(180deg, #3f8762 0%, #367856 100%);
-  --fu-tint-1: #16251d;
+  --fu-accent: #1d5fd6;
+  --fu-accent-soft: #0d2747;
+  --fu-accent-text: #8fc8ff;
+  --fu-accent-grad: linear-gradient(180deg, #2a6be0 0%, #1d5fd6 100%);
+  --fu-tint-1: #0d2747;
   --tr-info-soft: #17263d;
   --tr-info-text: #8fb4ff;
-  --tr-nav-bg: #0d1511;
+  --tr-nav-bg: #020f1f;
 }
 
 /* Ingot kabuğunun --ig-* değişkenleri --fu-* belirteçlerine bağlanır: koyu tema ve vurgu tek yerden değişir. */
@@ -102,3 +109,20 @@
   scrollbar-width: thin;
   scrollbar-color: var(--tr-nav-line) transparent;
 }
+
+/* Giriş sayfası (20.12.2026): iki sütun; solda marka paneli, sağda giriş. Sınıflar CSS'te: HTML'de style özniteliği yok (CSP). */
+.tr-login-brand {
+  background: var(--tr-brand-bg);
+  color: var(--tr-brand-ink);
+}
+.tr-login-soft {
+  color: var(--tr-brand-soft);
+}
+.tr-login-line {
+  border-color: var(--tr-brand-line);
+}
+/* Google "G" işaretinin renkleri Google'ın giriş düğmesi kuralındaki değerlerdir; başka yerde kullanılmaz. */
+.tr-g-blue { fill: #4285f4; }
+.tr-g-green { fill: #34a853; }
+.tr-g-yellow { fill: #fbbc05; }
+.tr-g-red { fill: #ea4335; }

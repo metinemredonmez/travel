@@ -38,10 +38,15 @@ interface Messages {
     title: string;
     lead: string;
     button: string;
+    devButton: string;
     working: string;
     note: string;
     failed: string;
     devNote: string;
+    panelTitle: string;
+    panelLead: string;
+    panelLine: string;
+    panelFoot: string;
   };
   callback: {
     working: string;
@@ -228,13 +233,18 @@ const tr: Messages = {
     body: 'Kurumsal hesabınızla giriş yaptınız ama henüz bir rolünüz yok. Bir yönetici rol verdiğinde menüdeki ekranlar açılır. Bu sırada yalnız kendi oturumunuzu görebilir ve çıkış yapabilirsiniz.',
   },
   login: {
-    title: 'Yönetim paneline giriş',
-    lead: 'Kurumsal hesabınızla giriş yapın. Çok aşamalı doğrulama (MFA) zorunludur.',
-    button: 'Kurumsal hesapla giriş yap',
+    title: 'Yeniden hoş geldin',
+    lead: 'Şirket Google hesabınla giriş yap. İki aşamalı doğrulama zorunlu.',
+    button: 'Google ile giriş yap',
+    devButton: 'Yerel deneme hesabıyla giriş yap',
     working: 'Yönlendiriliyor…',
-    note: 'Parola bu panelde tutulmaz; giriş kurumunuzun kimlik sağlayıcısında yapılır.',
-    failed: 'Giriş başlatılamadı. Biraz sonra yeniden deneyin.',
-    devNote: 'Yerel geliştirme: kimlik sağlayıcısı olarak yerel IdP kullanılır (yalnız deneme kimlikleri).',
+    note: 'Parola bu panelde tutulmaz; giriş şirketinin kimlik sağlayıcısında yapılır.',
+    failed: 'Giriş başlatılamadı. Biraz sonra yeniden dene.',
+    devNote: 'Yerel geliştirme: Google yerine yerel kimlik sağlayıcısı açılır (yalnız deneme kimlikleri).',
+    panelTitle: 'Yönetim paneline hoş geldin',
+    panelLead: 'Tesisleri, doğrulamaları, bildirimleri ve arka plan işlerini tek yerden yönet.',
+    panelLine: 'Her hafta sonu planı doğrulanmış veriyle başlar.',
+    panelFoot: 'Yalnız yetkili ekip üyeleri içindir; her işlem denetim kaydına yazılır.',
   },
   callback: {
     working: 'Giriş tamamlanıyor…',
@@ -397,13 +407,18 @@ const en: Messages = {
     body: 'You signed in with your company account but have no role yet. Screens open once an admin grants you a role. Until then you can only see your own session and sign out.',
   },
   login: {
-    title: 'Sign in to admin',
-    lead: 'Sign in with your company account. Multi-factor authentication (MFA) is required.',
-    button: 'Sign in with company account',
+    title: 'Welcome back',
+    lead: 'Sign in with your company Google account. 2-step verification is required.',
+    button: 'Sign in with Google',
+    devButton: 'Sign in with a local test account',
     working: 'Redirecting…',
     note: 'No password is kept in this panel; you sign in at your company identity provider.',
     failed: 'Could not start sign-in. Try again shortly.',
-    devNote: 'Local development: a local IdP with test identities only.',
+    devNote: 'Local development: a local identity provider opens instead of Google (test identities only).',
+    panelTitle: 'Welcome to the admin panel',
+    panelLead: 'Manage places, verification, reports and background jobs in one place.',
+    panelLine: 'Every weekend plan starts with verified data.',
+    panelFoot: 'For authorised team members only; every action is written to the audit log.',
   },
   callback: {
     working: 'Finishing sign-in…',
