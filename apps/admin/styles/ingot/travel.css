@@ -164,6 +164,8 @@
   --tr-100: #f5f7fc;
   --ap-surface: light-dark(var(--tr-100), var(--tr-900));
   --ap-field: light-dark(#ffffff, #1a2232);
+  --ap-card: light-dark(#ffffff, #182031);
+  --ap-card-line: light-dark(#e4e8f2, #2a3550);
   --ap-ink: light-dark(var(--tr-900), var(--tr-100));
   --ap-muted: light-dark(#5d667a, #a3adc6);
   --ap-accent: light-dark(var(--tr-700), var(--tr-500));

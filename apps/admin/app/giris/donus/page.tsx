@@ -1,13 +1,15 @@
 'use client';
 // IdP dönüşü (ADM-S): `code` ve `state` adres satırından alınır, hemen silinir (geçmişte ve Referer'da kalmaz;
 // Referrer-Policy: no-referrer), girişim kimliğiyle api-admin'e gönderilir. Kod tek kullanımlıktır.
-// Düzen giriş sayfasıyla aynı fotoğraflı kalıp; fotoğrafı kendine ait (kıyı kampı; sahip kararı, 20.12.2026).
+// Düzen giriş sayfasıyla aynı kartlı kalıp; fotoğraf çifti kendine ait (sahil ve kıyı kampı; sahip kararı, 20.12.2026).
 import { AuthFrame, authButton } from '@/components/auth-frame';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, takeSso } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
+
+const CALLBACK_PHOTOS = ['sahilde-ucak', 'kiyi-kampi'] as const;
 
 type View =
   | { kind: 'working' }
@@ -45,8 +47,8 @@ export default function CallbackPage() {
   }, [router]);
 
   return (
-    <AuthFrame photo="kiyi-kampi">
-      <div>
+    <AuthFrame photos={CALLBACK_PHOTOS}>
+      <div className="text-center">
         {view.kind === 'working' ? (
           <p className="text-sm text-fu-body" role="status">{m.callback.working}</p>
         ) : view.kind === 'reauthFailed' ? (

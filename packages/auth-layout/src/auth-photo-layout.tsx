@@ -6,7 +6,8 @@
 // Sayfada fotoğrafçı satırı yok (sahip kararı, 20.12.2026; Pexels Lisansı atıf istemez). Kaynak: FOTOGRAF_KAYNAKLARI.md.
 import type { ReactNode } from 'react';
 import { preload } from 'react-dom';
-import { CREDIT, type Lang, PHOTO_SIZES, PHOTOS, type PhotoName, type VideoName } from './catalog.ts';
+import { CREDIT, type Lang, PHOTO_SIZES, type PhotoName, type VideoName } from './catalog.ts';
+import { AuthPicture, avifSet } from './auth-picture.tsx';
 import { AuthVideo } from './auth-video.tsx';
 import { SOURCES } from './sources.ts';
 import './auth-layout.css';
@@ -35,12 +36,10 @@ function cx(...parts: (string | undefined)[]): string {
 }
 
 export function AuthPhotoLayout({ photo, video, lang, brand, title, lead, className, panelClassName, tools, children }: AuthPhotoLayoutProps) {
-  const p = PHOTOS[photo];
   const s = SOURCES[photo];
-  const avifSet = `${s.avif960} ${p.avif[0].width}w, ${s.avif1600} ${p.avif[1].width}w`;
   // En büyük boyalı öğe fotoğraf: AVIF dizisi önceden yüklenir. `type` sayesinde AVIF bilmeyen tarayıcı bunu atlar ve
   // <picture> içindeki WebP ya da JPG'yi alır; `imageSizes` <img> ile aynı olduğu için aynı dosya iki kez inmez.
-  preload(s.avif1600, { as: 'image', type: 'image/avif', imageSrcSet: avifSet, imageSizes: PHOTO_SIZES, fetchPriority: 'high' });
+  preload(s.avif1600, { as: 'image', type: 'image/avif', imageSrcSet: avifSet(photo), imageSizes: PHOTO_SIZES, fetchPriority: 'high' });
   return (
     <main lang={lang} className={cx('ap-root', className)}>
       {/* İçerik DOM'da önce: klavye odağı ve ekran okuyucu önce forma gelir; fotoğraf ızgarada solda ya da üstte. */}
@@ -49,19 +48,7 @@ export function AuthPhotoLayout({ photo, video, lang, brand, title, lead, classN
       </section>
       {tools}
       <aside className="ap-media" data-photo={photo} aria-label={CREDIT[lang]}>
-        <picture>
-          <source type="image/avif" srcSet={avifSet} sizes={PHOTO_SIZES} />
-          <source type="image/webp" srcSet={`${s.webp} ${p.webp.width}w`} sizes={PHOTO_SIZES} />
-          <img
-            className="ap-img"
-            src={s.jpg}
-            width={p.jpg.width}
-            height={p.jpg.height}
-            alt={p.alt[lang]}
-            fetchPriority="high"
-            decoding="async"
-          />
-        </picture>
+        <AuthPicture photo={photo} lang={lang} sizes={PHOTO_SIZES} />
         {video !== undefined && <AuthVideo video={video} lang={lang} />}
         <div className="ap-scrim" aria-hidden="true" />
         <div className="ap-overlay">

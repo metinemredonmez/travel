@@ -158,16 +158,23 @@ flowchart LR
   - Alan ve ana düğme geniş ekranda 40 px, dar ekranda 44 px yüksekliğinde (dokunma hedefi). Dar ekranda alan yazısı 16 px kalır (iOS odakta yakınlaştırmasın).
   - Form genişliği en çok 21rem.
   - Fotoğrafın üstünde yalnız küçük marka durur; başlık ve açıklama yazısı yok. Yazı olmadığı için alt gölge de yok; fotoğraf olduğu gibi görünür.
-- **Her sayfanın solunda kendi fotoğrafı (sahip, 20.12.2026):**
+- **Panel girişinde kartlı düzen (sahip isteği, 20.12.2026: bir referans sayfa gösterdi, "burası gibi; sağda solda boş yerde fotoğraflar"):**
+  - Ortada kart (en çok 27rem, köşe yarıçapı 1.5rem): başında ortalı marka, sağ üst köşesinde tema ve dil düğmeleri, altında ortalı başlık ve açıklama, sonra form.
+  - Geniş ekranda (1024 px ve üstü) kartın iki yanında birer fotoğraf durur: sayfa kenarından 1.5rem içeride, yuvarlak köşeli, sayfa kaydırılsa da yerinde.
+  - Dar ekranda kart çerçevesizdir; soldaki fotoğraf üstte şerit olur, sağdaki gösterilmez ve indirilmez.
+  - Fotoğrafların üstünde yazı yok. Form içeriği ve güvenlik modeli değişmedi (yalnız SSO, parola alanı yok).
+  - Referanstan yalnız yerleşim alındı; kod, görsel ve ikon alınmadı. Referansta başlık kalın, alan ve düğme 48 px; bizde sahibin önceki kararı geçerli (ince yazı, 40 px). İki seçeneğin görüntüsü sahibe gösterildi (EKSIKLER §5 karar 21).
+  - Site girişi şimdilik iki sütunlu kalıpta (solda fotoğraf); sitenin genel tasarımıyla birlikte ele alınacak (EKSIKLER §5 karar 23).
+- **Her sayfanın kendi fotoğrafı (sahip, 20.12.2026):**
 
-  | Uygulama | Sayfa | Fotoğraf |
+  | Uygulama | Sayfa | Fotoğraf (panelde: sol, sağ) |
   |---|---|---|
-  | Panel | `/giris` | sisli-gol (geniş ekranda video) |
-  | Panel | `/giris#kayit` | sisli-kamp-sabahi |
-  | Panel | `/giris#sifremi-unuttum` | ormanda-ucak |
-  | Panel | `/giris#gizlilik` | sade-oturma-odasi |
-  | Panel | `/giris#kosullar` | sade-yemek-odasi |
-  | Panel | `/giris/donus` | kiyi-kampi |
+  | Panel | `/giris` | sisli-gol (geniş ekranda video), kiyi-kampi |
+  | Panel | `/giris#kayit` | sisli-kamp-sabahi, gece-orman-kampi |
+  | Panel | `/giris#sifremi-unuttum` | ormanda-ucak, palmiye-ucak |
+  | Panel | `/giris#gizlilik` | sade-oturma-odasi, sade-masa |
+  | Panel | `/giris#kosullar` | sade-yemek-odasi, sahilde-ucak |
+  | Panel | `/giris/donus` | sahilde-ucak, kiyi-kampi |
   | Site | `/giris` | sisli-gol (geniş ekranda video) |
   | Site | `/giris/baglanti` | palmiye-ucak |
   | Site | `/bekleme/onay` | sahilde-ucak |
@@ -175,6 +182,7 @@ flowchart LR
   | Site | `/gizlilik` | sade-oturma-odasi |
   | Site | `/kosullar` | sade-masa |
 
+  Paneldeki çiftler eldeki fotoğraflarla kuruldu; sahip bu düzen için yeni fotoğraflar gönderecek, gelince çiftler değişir.
   Katalogda on fotoğraf var; hepsi sahibin gönderdiği dosyalardır. Yüzü görünen iki fotoğraf kataloğa alınmadı (sahip kararı: yalnız yüz içermeyenler). Kaynaklar: `packages/auth-layout/FOTOGRAF_KAYNAKLARI.md`.
 - **Gizlilik ve hizmet sözleşmesi (U-43, G-60; 20.12.2026):**
   - Aynı fotoğraflı kalıpta iki sayfa: sitede `/gizlilik` ve `/kosullar`, panelde `/giris#gizlilik` ve `/giris#kosullar`. Giriş ve kayıt formlarının altında bağlantıları var.

@@ -13,16 +13,16 @@ Tarih: 20.12.2026.
 
 | Dosya adı | Konu | Fotoğrafçı | Pexels sayfası | Kullanıldığı sayfa |
 |---|---|---|---|---|
-| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Panel girişi (/giris), web girişi (/giris) |
-| sisli-kamp-sabahi | Sisli sabah, çayırda çadırlar | Евгения Егорова | https://www.pexels.com/photo/a-camp-site-beside-a-mountain-with-green-trees-8985295/ | Panel kayıt (/giris#kayit) |
-| kiyi-kampi | Deniz kıyısında çadırlar | Petra G | https://www.pexels.com/photo/people-camping-on-sea-coast-12921226/ | Panel giriş dönüşü (/giris/donus) |
-| gece-orman-kampi | Gece ormanda kamp ateşi | Diego Santiago | https://www.pexels.com/photo/people-camping-in-forest-4063476/ | Web abonelikten çıkış (/eposta/cik) |
-| ormanda-ucak | Ormanın ortasında uçak gövdesi | Mohan Reddy | https://www.pexels.com/photo/airplane-among-green-trees-of-forest-4165992/ | Panel şifremi unuttum (/giris#sifremi-unuttum) |
-| sade-oturma-odasi | Sade oturma odası | Andrea Davis | https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/ | Panel gizlilik (/giris#gizlilik), web gizlilik (/gizlilik) |
-| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Panel hizmet sözleşmesi (/giris#kosullar) |
-| sade-masa | Ahşap yemek masası, yakın çekim | Juan Tapias | https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/ | Web hizmet sözleşmesi (/kosullar) |
-| palmiye-ucak | Palmiyelerin üstünden geçen uçak | Javon Swaby | https://www.pexels.com/photo/low-angle-view-of-plane-passing-above-coconut-trees-2805672/ | Web giriş bağlantısı (/giris/baglanti) |
-| sahilde-ucak | Alacakaranlıkta sahil ve alçalan uçak | Lucas Allmann | https://www.pexels.com/photo/grayscale-photography-of-woman-on-seashore-612875/ | Web e-posta izni onayı (/bekleme/onay) |
+| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Panel girişi, sol (/giris); web girişi (/giris) |
+| sisli-kamp-sabahi | Sisli sabah, çayırda çadırlar | Евгения Егорова | https://www.pexels.com/photo/a-camp-site-beside-a-mountain-with-green-trees-8985295/ | Panel kayıt, sol (/giris#kayit) |
+| kiyi-kampi | Deniz kıyısında çadırlar | Petra G | https://www.pexels.com/photo/people-camping-on-sea-coast-12921226/ | Panel girişi, sağ (/giris); panel giriş dönüşü, sağ (/giris/donus) |
+| gece-orman-kampi | Gece ormanda kamp ateşi | Diego Santiago | https://www.pexels.com/photo/people-camping-in-forest-4063476/ | Panel kayıt, sağ (/giris#kayit); web abonelikten çıkış (/eposta/cik) |
+| ormanda-ucak | Ormanın ortasında uçak gövdesi | Mohan Reddy | https://www.pexels.com/photo/airplane-among-green-trees-of-forest-4165992/ | Panel şifremi unuttum, sol (/giris#sifremi-unuttum) |
+| sade-oturma-odasi | Sade oturma odası | Andrea Davis | https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/ | Panel gizlilik, sol (/giris#gizlilik); web gizlilik (/gizlilik) |
+| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Panel hizmet sözleşmesi, sol (/giris#kosullar) |
+| sade-masa | Ahşap yemek masası, yakın çekim | Juan Tapias | https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/ | Panel gizlilik, sağ (/giris#gizlilik); web hizmet sözleşmesi (/kosullar) |
+| palmiye-ucak | Palmiyelerin üstünden geçen uçak | Javon Swaby | https://www.pexels.com/photo/low-angle-view-of-plane-passing-above-coconut-trees-2805672/ | Panel şifremi unuttum, sağ (/giris#sifremi-unuttum); web giriş bağlantısı (/giris/baglanti) |
+| sahilde-ucak | Alacakaranlıkta sahil ve alçalan uçak | Lucas Allmann | https://www.pexels.com/photo/grayscale-photography-of-woman-on-seashore-612875/ | Panel hizmet sözleşmesi, sağ (/giris#kosullar); panel giriş dönüşü, sol (/giris/donus); web e-posta izni onayı (/bekleme/onay) |
 
 ### Video
 

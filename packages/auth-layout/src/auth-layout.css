@@ -267,3 +267,107 @@
   .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 2.5rem, var(--ap-mid) 50%, var(--ap-safe) calc(100% - 2.5rem), var(--ap-shade)); }
   .ap-media:not(:has(.ap-copy)) .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 2.5rem, transparent 6.5rem); }
 }
+
+/* Kartlı giriş kalıbı (auth-card-layout.tsx; sahip isteği, 20.12.2026): ortada kart, geniş ekranda iki yanında birer
+   fotoğraf. Önek: ac-. Fotoğrafların üstünde yazı yok; marka kartın başında. Kart zemini --ap-card, kenarı
+   --ap-card-line. Dar ekranda kart çerçevesizdir, soldaki fotoğraf üstte şerittir, sağdaki gizlidir. */
+.ac-card {
+  grid-row: 2;
+  grid-column: 1;
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 27rem;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 2rem;
+}
+
+.ac-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  color: var(--ap-ink);
+}
+
+.ac-brand .ap-mark {
+  background: var(--ap-accent);
+  color: var(--ap-accent-ink);
+}
+
+.ac-body {
+  width: 100%;
+  margin-top: 1.25rem;
+}
+
+.ac-end {
+  display: none;
+}
+
+.ac-root .ap-tools {
+  top: 1rem;
+  right: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+  .ac-root {
+    box-sizing: border-box;
+    grid-template-columns: minmax(0, 1fr) minmax(22rem, 27rem) minmax(0, 1fr);
+    grid-template-rows: none;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 1.5rem;
+  }
+
+  .ac-root .ap-media {
+    align-self: start;
+    position: sticky;
+    top: 1.5rem;
+    height: calc(100vh - 3rem);
+    height: calc(100dvh - 3rem);
+    border-radius: 1.5rem;
+  }
+
+  .ac-start {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .ac-end {
+    display: flex;
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .ac-card {
+    grid-row: 1;
+    grid-column: 2;
+    margin: 0;
+    padding: 1.5rem 2rem 2rem;
+    border: 1px solid var(--ap-card-line, transparent);
+    border-radius: 1.5rem;
+    background: var(--ap-card, var(--ap-field, transparent));
+  }
+
+  .ac-root .ap-tools {
+    top: 1.5rem;
+    right: 1.25rem;
+  }
+
+  .ac-root .ap-video-toggle {
+    top: 1rem;
+    right: 1rem;
+  }
+}
+
+@media print {
+  .ac-card {
+    border: none;
+  }
+}

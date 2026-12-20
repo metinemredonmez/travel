@@ -100,6 +100,15 @@ test('CSS: her fotoğrafın zemin rengi ve kırpma odağı katalogla aynı; prel
   const tsx = readFileSync(join(ROOT, 'src', 'auth-photo-layout.tsx'), 'utf8');
   assert.ok(!/\sstyle=\{/.test(tsx), 'satır içi stil yok (CSP)');
   assert.ok(tsx.indexOf('ap-panel') < tsx.indexOf('ap-media'), 'içerik DOM sırasında fotoğraftan önce (klavye odağı)');
-  assert.equal(tsx.match(/PHOTO_SIZES/g)?.length, 4, 'preload ve iki <source> aynı sizes değerini kullanır');
+  // <picture> ortak bileşendedir (auth-picture.tsx): kalıp aynı sabiti preload'a ve bileşene verir, bileşen iki <source>'a.
+  assert.equal(tsx.match(/PHOTO_SIZES/g)?.length, 3, 'preload ve <AuthPicture> aynı sizes değerini kullanır');
+  const picture = readFileSync(join(ROOT, 'src', 'auth-picture.tsx'), 'utf8');
+  assert.equal(picture.match(/sizes=\{sizes\}/g)?.length, 2, 'iki <source> aynı sizes değerini alır');
+  // Kartlı kalıp (ortada kart, iki yanda fotoğraf): aynı kurallar.
+  const card = readFileSync(join(ROOT, 'src', 'auth-card-layout.tsx'), 'utf8');
+  assert.ok(!/\sstyle=\{/.test(card + picture), 'kartlı kalıpta satır içi stil yok (CSP)');
+  assert.ok(card.indexOf('ac-card') < card.indexOf('ap-media'), 'kart DOM sırasında fotoğraflardan önce (klavye odağı)');
+  assert.equal(card.match(/CARD_PHOTO_SIZES/g)?.length, 4, 'preload ve iki fotoğraf aynı sizes değerini kullanır');
+  assert.match(card, /photoEnd\} lang=\{lang\} sizes=\{CARD_PHOTO_SIZES\} lazy/, 'sağdaki fotoğraf dar ekranda indirilmez');
   assert.ok(PHOTO_SIZES.includes('50vw') && PHOTO_SIZES.includes('100vw'));
 });

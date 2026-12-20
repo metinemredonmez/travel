@@ -12,9 +12,10 @@
 // sorumlusu bilgisi, saklama süreleri ve başvuru yolu hukuk incelemesiyle eklenecek (G-60).
 // Görünüm adresin `#kayit` / `#sifremi-unuttum` / `#gizlilik` / `#kosullar` parçasıyla paylaşılabilir.
 // Üretimde IdP Google Workspace (EKSIKLER karar 15); yerelde ikinci düğme yerel deneme IdP'sini açar.
-// Düzen ortak fotoğraflı giriş kalıbıdır (@travel/auth-layout). Her görünümün solunda kendi fotoğrafı var (sahip
-// kararı, 20.12.2026): girişte sisli göl videosu, kayıtta sisli kamp sabahı, şifremi unuttumda ormandaki uçak,
-// gizlilikte sade oturma odası, hizmet sözleşmesinde sade yemek odası.
+// Düzen ortak kartlı giriş kalıbıdır (@travel/auth-layout; sahip isteği, 20.12.2026): ortada kart, geniş ekranda
+// iki yanında birer fotoğraf. Her görünümün kendi fotoğraf çifti var (soldaki, sağdaki): girişte sisli göl videosu
+// ve kıyı kampı, kayıtta sisli kamp sabahı ve gece orman kampı, şifremi unuttumda ormandaki ve palmiyelerin
+// üstündeki uçak, gizlilikte sade oturma odası ve sade masa, hizmet sözleşmesinde sade yemek odası ve sahil.
 import { useRouter } from 'next/navigation';
 import type { PhotoName } from '@travel/auth-layout';
 import { AuthFrame, authButton } from '@/components/auth-frame';
@@ -43,12 +44,12 @@ type View = 'login' | 'register' | 'forgot' | 'privacy' | 'terms';
 const HASH: Record<View, string> = {
   login: '', register: '#kayit', forgot: '#sifremi-unuttum', privacy: '#gizlilik', terms: '#kosullar',
 };
-const PHOTO: Record<View, PhotoName> = {
-  login: 'sisli-gol',
-  register: 'sisli-kamp-sabahi',
-  forgot: 'ormanda-ucak',
-  privacy: 'sade-oturma-odasi',
-  terms: 'sade-yemek-odasi',
+const PHOTOS: Record<View, readonly [PhotoName, PhotoName]> = {
+  login: ['sisli-gol', 'kiyi-kampi'],
+  register: ['sisli-kamp-sabahi', 'gece-orman-kampi'],
+  forgot: ['ormanda-ucak', 'palmiye-ucak'],
+  privacy: ['sade-oturma-odasi', 'sade-masa'],
+  terms: ['sade-yemek-odasi', 'sahilde-ucak'],
 };
 
 function viewFromHash(hash: string): View {
@@ -127,7 +128,7 @@ export default function LoginPage() {
   };
 
   const heading = (title: string, lead: string) => (
-    <header className="mb-6">
+    <header className="mb-6 text-center">
       <h1 id="auth-title" tabIndex={-1} className="text-2xl font-normal leading-tight tracking-tight text-fu-ink focus:outline-none">
         {title}
       </h1>
@@ -204,7 +205,7 @@ export default function LoginPage() {
   );
 
   return (
-    <AuthFrame photo={PHOTO[view]}>
+    <AuthFrame photos={PHOTOS[view]}>
       <div className="flex w-full flex-col">
         {view === 'login' && (
           <>

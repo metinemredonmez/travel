@@ -1275,6 +1275,45 @@ Sahip §14'teki düzeni yine büyük ve kalın buldu ("kalın punto, büyük log
 
 - Hizmet sözleşmesi panelde de gösterilsin mi, yoksa çalışanlar için ayrı bir iç belge mi olacak? **[HUKUK-UZMAN]**
 
+## 16. Panel girişinde kartlı düzen ve sitenin ilk ekran taslağı (20.12.2026)
+
+Sahip panel girişi için bir referans sayfa gösterdi ("burası gibi; sağda solda boş yerde fotoğraflar"), site için ayrı bir referans verdi ve bir açık kaynak panel şablonunu sordu. Panel girişi referanstaki yerleşime geçti; site için kod yazılmadı, plan ve ilk ekranın taslağı hazırlandı (TASARIM_ARASTIRMASI §6).
+
+**Ortam:** Yerel üretim derlemeleri. Panel `api-admin` (:3100), yerel deneme IdP'si (:3190), site `next start` (:3000). Sitenin arka ucu (genel API) bu turda **çalışmıyordu**. Görüntüler başsız Chrome ile, tıklama ve form denemesi uygulamanın tarayıcısında (1024 px) yapıldı. Ekran görüntüleri: `docs/denetim/2026-12-20/foto-62…72`.
+
+### Doğrulanmış
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| L1 | Panel girişi | `/giris` | Ortada kart, iki yanda fotoğraf (solda video). Ölçüm (1024 px): kart 432 px, yan fotoğraflar 248 px; başlık ortalı; alan ve düğme 40 px; marka işareti 24 px; 400'den kalın yazı yok. Klavye sırası: tema, dil, şifremi unuttum, e-posta, devam, deneme hesabı, kayıt, yasal bağlantılar, video düğmesi. Açık ve koyu 1440, açık 1024, açık 390 | 62–64, 70 |
+| L2 | Kayıt ol | `/giris#kayit` | Bağlantıya tıklandı: başlık "Kayıt ol", odak başlıkta, fotoğraf çifti değişti, video yok. Geçersiz e-postayla gönderildi: alanın altında hata metni, `aria-invalid`, sayfa değişmedi. Koyu 1440 | 65 |
+| L3 | Şifremi unuttum | `/giris#sifremi-unuttum` | Kendi fotoğraf çifti; kart içeriğe göre kısalıyor. Açık 1440 | 66 |
+| L4 | Gizlilik, hizmet sözleşmesi | `/giris#gizlilik`, `/giris#kosullar` | Uzun metin kartta; fotoğraflar yerinde kalıyor. Dar ekranda kart çerçevesiz, sağdaki fotoğraf yok. Açık 1440, koyu 390 | 67, 68 |
+| L5 | Giriş dönüşü | `/giris/donus` | Belirteçsiz açılışta hata durumu, kartta ortalı | 69 |
+| L6 | Site girişi | `/giris` | Ortak fotoğraf bileşeni ayrıldıktan sonra eski iki sütunlu düzen aynı: fotoğraf yükleniyor, iki `<source>`, başlık yerinde | — |
+
+Otomatik denetimler: `@travel/auth-layout` tip denetimi ve 13 test (kart üstünde kontrast denetimi eklendi); panel tip denetimi, 7 test ve derleme; site derlemesi ve 13 test; ESLint; Ingot `audit_ui` (0 bulgu).
+
+**Test edilmedi:** gerçek telefon ve tablet, Safari, Firefox, ekran okuyucu, İngilizce metinler, kartlı düzende hareket azaltma ayarı, 1024–1100 px arasındaki ara genişlikler, yavaş bağlantıda sağdaki fotoğrafın geç yüklenmesi. Site taslağı durağan bir görüntüdür; tarayıcıda çalışan bir sayfa değildir.
+
+| Bulgu | Önem | Ne | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O15 | Düşük | Paneldeki fotoğraf çiftleri eldeki fotoğraflarla kuruldu; sahip bu düzen için yeni fotoğraflar gönderecek | Fotoğraflar gelince çiftler ve kaynak listesi güncellensin | ADM |
+| F-O16 | Düşük | 1024 px genişlikte yan fotoğraflar dar (248 px); fotoğrafın yalnız bir şeridi görünüyor | Fotoğraflar seçilirken dikey kadraja uygun olanlar tercih edilsin; gerekirse kırpma odağı fotoğraf başına ayarlansın | ADM |
+| F-O14 | Düşük | §15'teki bulgu açık: sitenin giriş dışındaki sayfaları iskelet | Plan ve taslak hazır (TASARIM_ARASTIRMASI §6); karar 23'ten sonra W-1 | W-1 |
+
+### Varsayım
+
+- "Sağda solda" sözü, kartın iki yanında birer fotoğraf olarak yorumlandı; sahip doğrulamadı.
+
+### Öneri
+
+- Yazı ve ölçüde şimdiki ince ve küçük seçenek kalsın; sahibin aynı günkü kararı bu yönde. İki seçeneğin görüntüsü: `foto-71` (panel), `foto-72` (site).
+
+### Açık soru
+
+- EKSIKLER §5 kararları 21–24: yazı ve ölçü, fotoğraflarda yüz, sitenin görünümü, ikinci şablon.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

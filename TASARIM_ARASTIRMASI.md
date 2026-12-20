@@ -324,6 +324,54 @@ Aynı gün yapılan önceki inceleme:
 - **W-1** (tasarım sistemi ve ana sayfa): token dosyası, ana sayfa ve sonuç sayfası; 2. ve 4. bölümlere göre.
 - **Mobil:** web token'ları kesinleşince MOB-1.
 
+## 6. Sahibin gösterdiği üç referans ve sitenin ilk ekranı (20.12.2026)
+
+Sahip üç bağlantı gösterdi: panel girişi için bir giriş sayfası ("burası gibi; sağda solda boş yerde göndereceğim fotoğraflar"), site için bir ana sayfa ("bu da tasarım, web tarafı") ve bir açık kaynak yönetim paneli şablonu ("lazım olur mu bilmiyorum"). Üçünden de yalnız yerleşim ve his alındı; kod, görsel ve ikon alınmadı, hiçbir şey indirilmedi.
+
+### Doğrulanmış
+
+Tarayıcıda görülenler (erişim 20.12.2026):
+
+- **Referans 1, panel girişi:** https://admin.staybnb.reactbd.com/login
+  - beyaz sayfa, ortada 480 px genişliğinde kart (köşe yarıçapı 24 px);
+  - kartta ortalı logo, ortalı ve kalın başlık (26 px), 48 px yüksekliğinde alanlar ve düğme, "veya" ayırıcısı, çerçeveli Google düğmesi;
+  - giriş e-posta ve parolayla; kartın sağı ve solu boş.
+- **Referans 2, site:** https://chisfis-nextjs.vercel.app/
+  - üst çubuk; solda büyük başlık (72 px), açıklama ve düğme; sağda üç fotoğraflı kolaj;
+  - altında sekmeler ve hap biçimli arama (yer | tarih | kişi | yuvarlak arama düğmesi);
+  - sonra bölümler: varış yeri kartları, öne çıkan konaklamalar (süzgeç çipleri, dört sütun kart), nasıl çalışır, bülten, blog.
+- **Referans 3, panel şablonu:** https://github.com/TailAdmin/free-nextjs-admin-dashboard
+  - lisans MIT (depodaki LICENSE dosyası); Next.js 16, React 19, Tailwind v4;
+  - ücretsiz sürümün yanında ücretli bir sürümü var.
+- Referans 1 ve 2'nin lisansı ve ücretli olup olmadığı: doğrulanamadı.
+- Bizim durumumuz: panel girişi kartlı düzene geçti (EKRAN_VE_DETAY_PLANI §2.2; görüntüler `docs/denetim/2026-12-20/foto-62…70`). Sitenin ana sayfası hâlâ iskelet (başlık ve etiket sözlüğü listesi).
+
+### Varsayım
+
+- Referans 1 ve 2 satılan şablonların tanıtım sayfaları olabilir; bu yüzden koddan ve görselden uzak duruldu.
+- Sahibin "iki kadın vardı" dediği fotoğraf, daha önce gönderdiği ve yüz göründüğü için kataloğa alınmayan iki fotoğraftan biri olabilir; sahip doğrulamadı.
+
+### Öneri
+
+- **Panel girişi:** referanstaki yerleşim, bizim ölçülerimizle (ince yazı, 40 px alan ve düğme, yalnız SSO). Uygulandı. Referanstaki gibi kalın ve büyük seçenek yalnız görüntü olarak hazırlandı: `foto-71-panel-giris-secenek-A-B.jpg` (EKSIKLER §5 karar 21).
+- **Sitenin ilk ekranı (U-01), kod yazılmadan önceki plan:**
+  1. Üst çubuk: marka, "Keşfet", "Grup planı", "Tesisler"; sağda dil ve "Giriş yap".
+  2. Solda başlık ("Bu hafta sonu nereye?"), tek cümle açıklama ve "Nasıl çalışır" bağlantısı; sağda kendi fotoğraflarımızdan üçlü kolaj.
+  3. Kolajın altına taşan hap biçimli arama: Nereden | Ne zaman | Kaç kişi | Bütçe ve yuvarlak arama düğmesi (19.12.2026 kararı).
+  4. Altında his çipleri ve AI cümle kutusu ("AI" etiketiyle; LLM yalnız niyeti yapılandırır, plan ve fiyat uydurmaz).
+  5. Sayfanın devamı: üç hazır hafta sonu planı, pilot bölgeler (Sapanca–Kartepe, İğneada), üç adımda nasıl çalışır, grup planı, doğrulanmış tesis notu (belge ve tarih), alt bilgide gizlilik ve hizmet sözleşmesi.
+  - Taslak: `foto-72-web-ana-sayfa-taslak-A-B.jpg` (durağan taslak; uygulama kodu değil). A ince ve küçük, B referanstaki gibi kalın ve büyük (EKSIKLER §5 karar 23). Yalnız açık tema ve 1440 px çizildi.
+  - Kartlarda fiyat, puan ve sayı yalnız veritabanındaki doğrulanmış değerlerden gelir; değer yoksa alan gösterilmez.
+  - Referansta olup bizde olmayacaklar (kapsam dışı): para birimi seçici, "ev sahibi ol", araç, uçuş ve emlak sekmeleri, video ve blog bölümleri.
+  - Sıra (W-1): Okyanus belirteç dosyası, üst çubuk ve alt bilgi, ana sayfa, sonuç sayfası. Ön koşullar: genel API'nin radar uçları ve Inter yazı tipi dosyaları (indirme izni ayrıca istenir).
+- **Referans 3:** alınmasın. Panelde satın alınmış Ingot UI var; ikinci bir bileşen takımı iki ayrı görünüş ve yeni bağımlılıklar getirir. MIT lisansı ileride tek bir ekranın alınmasına izin verir; o zaman lisans ve kaynak karar kaydına yazılır (EKSIKLER §5 karar 24).
+
+### Açık soru
+
+- Yazı ve ölçü: ince ve küçük mü, referanstaki gibi kalın ve büyük mü (panel: karar 21, site: karar 23)?
+- Giriş fotoğraflarında yüzü tanınan kişiler olabilir mi (karar 22)?
+- Sahibin yeni fotoğrafları gelince paneldeki fotoğraf çiftleri değişecek; hangi sayfaya hangisi?
+
 ## Kaynaklar (erişim 18.12.2026)
 
 Tarayıcıda görülenler (T):

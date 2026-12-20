@@ -205,6 +205,8 @@ export const MEDIA_BASE = '/auth-media/';
 
 /** Geniş ekranda görsel sol yarıyı, dar ekranda üst şeridi kaplar. Preload ile aynı değer olmalı (çift indirme olmaz). */
 export const PHOTO_SIZES = '(min-width: 1024px) 50vw, 100vw';
+/** Kartlı kalıpta her fotoğraf geniş ekranda sayfanın yaklaşık üçte biridir. */
+export const CARD_PHOTO_SIZES = '(min-width: 1024px) 34vw, 100vw';
 
 /** Görsel bölgesinin erişilebilir adı. */
 export const CREDIT: Record<Lang, string> = { tr: 'Fotoğraf', en: 'Photo' };

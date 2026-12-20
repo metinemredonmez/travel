@@ -68,7 +68,8 @@ test('paletler kilitli: panelde Gece mavisi, sitede Okyanus; seçici yok', () =>
     assert.equal(web.get(`--tr-${step}`), OKYANUS[i], `site --tr-${step}`);
   });
   for (const css of [ADMIN_CSS, WEB_CSS]) assert.ok(!css.includes('data-palette'), 'palet seçeneği kalmadı');
-  const layout = read('packages', 'auth-layout', 'src', 'auth-photo-layout.tsx') + read('packages', 'auth-layout', 'src', 'preferences.tsx');
+  const layout = ['auth-photo-layout.tsx', 'auth-card-layout.tsx', 'auth-picture.tsx', 'preferences.tsx']
+    .map((file) => read('packages', 'auth-layout', 'src', file)).join('\n');
   assert.ok(!/palette|<select/.test(layout), 'kalıpta palet seçici yok');
 });
 
@@ -115,6 +116,21 @@ test('giriş ekranlarında kontrast (WCAG 2.2 AA), açık ve koyu', () => {
       atLeast(`${where} alan kenarı/alan`, c('line'), c('field'), 3);
       atLeast(`${where} odak/zemin`, c('focus'), c('surface'), 3);
     }
+  }
+});
+
+test('panelin kartlı girişinde kart üstünde kontrast (WCAG 2.2 AA), açık ve koyu', () => {
+  const v = vars(ADMIN_CSS, '.tr-auth');
+  for (const dark of [false, true]) {
+    const c = (role: string) => resolve(v, `--ap-${role}`, dark);
+    const where = `panel kart ${dark ? 'koyu' : 'açık'}`;
+    atLeast(`${where} yazı`, c('ink'), c('card'), 4.5);
+    atLeast(`${where} ikincil yazı`, c('muted'), c('card'), 4.5);
+    atLeast(`${where} bağlantı`, c('accent'), c('card'), 4.5);
+    atLeast(`${where} hata`, c('error'), c('card'), 4.5);
+    atLeast(`${where} alan kenarı`, c('line'), c('card'), 3);
+    atLeast(`${where} odak`, c('focus'), c('card'), 3);
+    atLeast(`${where} marka işareti`, c('accent-ink'), c('accent'), 4.5);
   }
 });
 
