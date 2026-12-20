@@ -552,7 +552,7 @@ sequenceDiagram
   - Aynı kural plana katılmada da geçerli (`JoinInput.captchaToken`, GRP-03 AC5); token idempotency parmak izine girmez.
 - Kapalı betada yalnız ASCII e-posta kabul edilir. Neden: ASCII dışı karakterlerde PostgreSQL `lower()` ile JavaScript'in küçük harf dönüşümü ayrışabiliyor.
 - Spec düzeltmesi: `User.displayName` artık `null` olabilir. Yeni hesapta ad henüz yok; veri modeli de NULL'a izin veriyor.
-- Yerelde e-posta dosyaya yazılır (`MAIL_TRANSPORT=file`; staging/prod'da reddedilir). Üretimde ileti aynı makinedeki posta aktarıcısına verilir: `sendmail` (aktarıcının komutu) ya da `smtp` (yalnız yerel döngü) (21.12.2026, Karar 26).
+- Yerelde e-posta dosyaya yazılır (`MAIL_TRANSPORT=file`; staging/prod'da reddedilir). Üretimde ileti aynı makinedeki posta aktarıcısına verilir: `MAIL_TRANSPORT=smtp`, yalnız yerel döngü (21.12.2026, Karar 26).
 
 ### Açık soru
 
@@ -1922,7 +1922,7 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 - Plan bağlantısı `/planlar/{tripId}`; web plan sayfasının yolu web aşamasında bu adresle eşleşmeli.
 - Kanal tercihi (`notifications.notification_preference`, e-postayı kapatma) bu dilimde yok; bütün bildirim e-postaları gönderilir.
 - Özet saati 19:00; son 24 saatin okunmamış bildirimleri. Çalışma kaçarsa o günün özeti gönderilmez (bildirimler uygulamada kalır).
-- Gerçek gönderim: iletiler kendi posta sunucumuzdan çıkar (Karar 26; `sendmail` taşıyıcısı, 21.12.2026). Alan adı doğrulaması (SPF, DKIM, DMARC) ayrı bir altyapı adımıdır (53 §3; [infra/prod](../infra/prod/README.md)).
+- Gerçek gönderim: iletiler kendi posta sunucumuzdan çıkar (Karar 26; yerel döngüde SMTP taşıyıcısı, 21.12.2026; aktarıcıya veriliş yolu Karar 28). Alan adı doğrulaması (SPF, DKIM, DMARC) ayrı bir altyapı adımıdır (53 §3; [infra/prod](../infra/prod/README.md)).
 
 **Öneri (NOT-02):**
 

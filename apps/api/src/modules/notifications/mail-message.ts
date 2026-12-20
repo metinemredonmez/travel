@@ -1,5 +1,5 @@
-// İletinin metni (NOT-02, G-100): başlıklar ve quoted-printable gövde. SMTP ve sendmail taşıyıcıları aynı metni
-// kullanır. Çıktı yalnız ASCII'dir ve satır sonları CRLF'dir; adres, konu ve kimlik başlığa satır sonu taşıyamaz (INP).
+// İletinin metni (NOT-02, G-100): başlıklar ve quoted-printable gövde; taşıyıcıdan bağımsızdır.
+// Çıktı yalnız ASCII'dir ve satır sonları CRLF'dir; adres, konu ve kimlik başlığa satır sonu taşıyamaz (INP).
 import { asciiMailAddress } from '../../platform/mail-address.js';
 import { MailTransportError, type OutgoingEmail } from './mail-transport.js';
 

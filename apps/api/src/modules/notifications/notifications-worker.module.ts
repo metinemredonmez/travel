@@ -10,7 +10,6 @@ import { NotifyFanoutHandler } from './notify-fanout.handler.js';
 import { PushDispatcher } from './push-dispatcher.js';
 import { PushSendHandler } from './push-send.handler.js';
 import { PUSH_TRANSPORT, pushTransport } from './push-transport.js';
-import { SendmailMailTransport } from './sendmail-mail-transport.js';
 import { SmtpMailTransport } from './smtp-mail-transport.js';
 
 /**
@@ -22,11 +21,7 @@ import { SmtpMailTransport } from './smtp-mail-transport.js';
     {
       provide: MAIL_TRANSPORT,
       inject: [WORKER_CONFIG],
-      useFactory: (c: WorkerConfig): MailTransport => {
-        if (c.mail.transport === 'sendmail') return new SendmailMailTransport(c.mail);
-        if (c.mail.transport === 'smtp') return new SmtpMailTransport(c.mail);
-        return new FileMailTransport(c.mail);
-      },
+      useFactory: (c: WorkerConfig): MailTransport => (c.mail.transport === 'smtp' ? new SmtpMailTransport(c.mail) : new FileMailTransport(c.mail)),
     },
     EmailSendHandler,
     EmailSweepHandler,

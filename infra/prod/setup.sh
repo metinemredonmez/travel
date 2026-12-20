@@ -520,20 +520,55 @@ set_env_default() { # $1 dosya  $2 anahtar  $3 değer
   rm -f "$tmp"
 }
 
+# Aktarıcı yerel döngüden kimlik doğrulamasız gönderimi kabul ediyor mu? Alıcı aşamasına kadar konuşur; ileti
+# gönderilmez (DATA yok). Alt kabukta çalışır: bağlantı açılamazsa yalnız alt kabuk biter.
+smtp_relay_ok() { # $1 port  $2 gönderici adresi
+  (
+    exec 9<>"/dev/tcp/127.0.0.1/$1" || exit 1
+    reply() { # $1 beklenen kod; çok satırlı yanıtın son satırına bakar
+      local l
+      while IFS= read -r -t 5 -u 9 l; do
+        l="${l%$'\r'}"
+        if [[ "${l:3:1}" != "-" ]]; then
+          [[ "${l:0:3}" == "$1" ]]
+          return
+        fi
+      done
+      return 1
+    }
+    reply 220 || exit 1
+    printf 'EHLO localhost\r\n' >&9
+    reply 250 || exit 1
+    printf 'MAIL FROM:<%s>\r\n' "$2" >&9
+    reply 250 || exit 1
+    printf 'RCPT TO:<postmaster@example.com>\r\n' >&9
+    if reply 250; then ok=0; else ok=1; fi
+    printf 'RSET\r\nQUIT\r\n' >&9
+    exit "$ok"
+  ) 2>/dev/null
+}
+
 # E-posta (Karar 26: kendi posta sunucumuz). `all` içinde değildir; makinede kurulu bir posta aktarıcısı ister.
-# 1) worker ortamındaki boş e-posta satırlarını doldurur: ileti aktarıcının `sendmail` komutuna verilir (ağ, parola ve
-# aktarıcı ayarında değişiklik gerekmez). 2) Makinede OpenDKIM imza tabloları varsa alan adı için ayrı
+# 1) worker ortamındaki boş e-posta satırlarını doldurur; taşıyıcıyı yalnız aktarıcı yerel döngüden gönderimi kabul
+# ediyorsa yazar (aktarıcının ayarına dokunmaz). 2) Makinede OpenDKIM imza tabloları varsa alan adı için ayrı
 # bir seçiciyle anahtar üretir ve tablolara birer satır ekler; var olan satır ve anahtara dokunmaz, sınama düşerse geri
 # alır. 3) Girilmesi gereken DNS kayıtlarını $ETC/dns-kayitlari.tsv dosyasına yazar. DNS'i değiştirmez.
 step_mail() {
-  local env="$ETC/worker.env" out="$ETC/dns-kayitlari.tsv" sel="${DKIM_SELECTOR:-s1}"
+  local env="$ETC/worker.env" out="$ETC/dns-kayitlari.tsv" sel="${DKIM_SELECTOR:-s1}" smtp_port="${MAIL_SMTP_PORT:-25}"
   local kt=/etc/opendkim/KeyTable st=/etc/opendkim/SigningTable kd="/etc/opendkim/keys/$DOMAIN" ip4 ip6 spf dkim=""
   [[ -f "$env" ]] || die "worker.env yok (önce: env)"
   [[ "$sel" =~ ^[a-z0-9]{1,20}$ ]] || die "Geçersiz DKIM_SELECTOR"
-  [[ -x /usr/sbin/sendmail ]] || die "sendmail komutu yok (makinede posta aktarıcısı kurulu değil)"
-  set_env_default "$env" MAIL_TRANSPORT sendmail
+  [[ "$smtp_port" =~ ^[0-9]{1,5}$ ]] || die "Geçersiz MAIL_SMTP_PORT"
   set_env_default "$env" MAIL_FROM "\"$APP_NAME <no-reply@$DOMAIN>\""
-  log "worker.env: e-posta ayarları hazır (aktarıcının sendmail komutu)"
+  if smtp_relay_ok "$smtp_port" "no-reply@$DOMAIN"; then
+    set_env_default "$env" MAIL_TRANSPORT smtp
+    set_env_default "$env" MAIL_SMTP_HOST 127.0.0.1
+    set_env_default "$env" MAIL_SMTP_PORT "$smtp_port"
+    log "worker.env: e-posta ayarları hazır (aktarıcı 127.0.0.1:$smtp_port)"
+  else
+    log "UYARI: aktarıcı 127.0.0.1:$smtp_port üzerinden kimlik doğrulamasız gönderimi kabul etmiyor;"
+    log "       MAIL_TRANSPORT yazılmadı, worker başlamaz (README \"E-posta\")"
+  fi
 
   if [[ -f "$kt" && -f "$st" ]] && command -v opendkim-genkey >/dev/null && systemctl is-active --quiet opendkim; then
     if awk -v d="*@$DOMAIN" '$1 == d { found = 1 } END { exit !found }' "$st"; then
@@ -716,7 +751,7 @@ step_ctl() {
   sed "s/__APP_NAME__/$APP_NAME/g" "$dest/prod/ctl.sh" >"/usr/local/bin/$APP_NAME"
   chown root:root "/usr/local/bin/$APP_NAME"
   chmod 0755 "/usr/local/bin/$APP_NAME"
-  log "Komut kuruldu: $APP_NAME (durum, kontrol, baslat, durdur, guncelle, log)"
+  log "Komut kuruldu: $APP_NAME (durum, kontrol, dns, baslat, durdur, yeniden, guncelle, log)"
 }
 
 [[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https"

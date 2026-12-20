@@ -1,14 +1,10 @@
-// Üretim e-posta taşıyıcıları (G-100): ileti metni, sahte bir SMTP sunucusuna (yerel döngü, rastgele port) karşı
-// konuşma ve sahte bir sendmail komutu. Dış servise bağlanılmaz, gerçek ileti çıkmaz.
+// Üretim e-posta taşıyıcısı (G-100): ileti metni ve sahte bir SMTP sunucusuna (yerel döngü, rastgele port) karşı
+// konuşma. Dış servise bağlanılmaz, gerçek ileti çıkmaz.
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { domainToASCII } from 'node:url';
 import { buildMailMessage, encodeHeaderText, quotedPrintable } from '../../src/modules/notifications/mail-message.js';
 import { MailTransportError } from '../../src/modules/notifications/mail-transport.js';
-import { SendmailMailTransport } from '../../src/modules/notifications/sendmail-mail-transport.js';
 import { SmtpMailTransport } from '../../src/modules/notifications/smtp-mail-transport.js';
 import { asciiMailAddress, parseMailFrom } from '../../src/platform/mail-address.js';
 import { decodeQuotedPrintable, fakeSmtp, type Script } from '../support/fake-smtp.js';
@@ -208,70 +204,5 @@ test('gönderim hataları: aşama ve yanıt kodu hata koduna yazılır; bozuk ad
     assert.equal(fake.connections, 0);
   } finally {
     await fake.close();
-  }
-});
-
-// Sahte sendmail: argümanları ve girdiyi kendi klasörüne yazar; `exit` dosyası varsa o kodla çıkar.
-const FAKE_SENDMAIL = `#!/bin/sh
-d="\${0%/*}"
-printf '%s\\n' "$@" > "$d/args"
-/bin/cat > "$d/stdin"
-if [ -f "$d/exit" ]; then read code < "$d/exit"; exit "$code"; fi
-exit 0
-`;
-
-async function fakeSendmail(script = FAKE_SENDMAIL): Promise<{ dir: string; path: string }> {
-  const dir = await mkdtemp(join(tmpdir(), 'travel-sendmail-'));
-  const path = join(dir, 'sendmail');
-  await writeFile(path, script);
-  await chmod(path, 0o700);
-  return { dir, path };
-}
-
-function viaSendmail(path: string, timeoutMs = 4000): SendmailMailTransport {
-  return new SendmailMailTransport({ transport: 'sendmail', path, from: 'Örnek Gezi <no-reply@ornek.app>', ...FROM }, timeoutMs, () => NOW);
-}
-
-test('sendmail: sabit argümanlar, alıcı `--` sonrasında, girdi LF satır sonlu ileti; çıkış kodu hata koduna yazılır', async () => {
-  const mail = { id: ID, to: 'Selin@Example.TEST', subject: 'Giriş kodunuz', text: 'Kodunuz 314159\n.\nİyi yolculuklar' };
-  const fake = await fakeSendmail();
-  try {
-    assert.deepEqual(await viaSendmail(fake.path).send(mail), { providerMessageId: `sendmail-${ID}`, duplicate: false });
-    assert.deepEqual((await readFile(join(fake.dir, 'args'), 'utf8')).trimEnd().split('\n'), ['-i', '-f', 'no-reply@ornek.app', '--', 'Selin@example.test']);
-    const stdin = await readFile(join(fake.dir, 'stdin'), 'utf8');
-    assert.ok(!stdin.includes('\r'), 'sendmail girdisi LF satır sonu taşır');
-    assert.ok(stdin.endsWith('\n'));
-    const [head, body] = stdin.split('\n\n') as [string, string];
-    assert.ok(head.split('\n').includes('To: Selin@example.test'));
-    assert.ok(head.split('\n').includes(`Message-ID: <${ID}@ornek.app>`));
-    assert.ok(!body.split('\n').includes('.'), 'tek başına nokta taşıyan satır kalmaz');
-    assert.match(decodeQuotedPrintable(body.replace(/\n/g, '\r\n')), /Kodunuz 314159\r\n\.\r\nİyi yolculuklar/);
-
-    // Geçici hata (75) ve kalıcı hata (64) kuyrukta yeniden denenecek biçimde kodlanır.
-    for (const code of [75, 64]) {
-      await writeFile(join(fake.dir, 'exit'), `${code}\n`);
-      await rejectsWith(viaSendmail(fake.path).send(mail), `sendmail_exit_${code}`);
-    }
-
-    // Bozuk adreste komut hiç çalışmaz.
-    await rm(join(fake.dir, 'args'));
-    await rejectsWith(viaSendmail(fake.path).send({ ...mail, to: 'selin@example.test\nBcc: x@y.test' }), 'header_injection');
-    await rejectsWith(viaSendmail(fake.path).send({ ...mail, to: '-oQueueDirectory=/x' }), 'address_unsupported');
-    await assert.rejects(readFile(join(fake.dir, 'args')), /ENOENT/);
-  } finally {
-    await rm(fake.dir, { recursive: true, force: true });
-  }
-});
-
-test('sendmail hataları: komut yoksa `sendmail_missing`, yanıt vermezse süre dolunca öldürülür', async () => {
-  const mail = { id: ID, to: 'selin@example.test', subject: 'Konu', text: 'Metin' };
-  await rejectsWith(viaSendmail('/yok/boyle/bir/sendmail').send(mail), 'sendmail_missing');
-  const slow = await fakeSendmail('#!/bin/sh\nexec /bin/sleep 30\n');
-  try {
-    const started = Date.now();
-    await rejectsWith(viaSendmail(slow.path, 300).send(mail), 'sendmail_timeout');
-    assert.ok(Date.now() - started < 5000);
-  } finally {
-    await rm(slow.dir, { recursive: true, force: true });
   }
 });

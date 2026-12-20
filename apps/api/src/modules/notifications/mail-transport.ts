@@ -1,8 +1,7 @@
 // E-posta taşıyıcısı (worker). Yerel/CI: gönderim yok, MAIL_FILE_DIR altına yalnız sahibinin okuyabildiği
 // `<emailOutboxId>.eml` dosyası yazılır. Dosya adı satır kimliğidir ve `wx` ile açılır: aynı satır ikinci kez
 // gönderilmeye çalışılırsa ikinci dosya oluşmaz. Üretimde iletiler kendi posta sunucumuzdan çıkar
-// (sahip kararı 20.12.2026, Karar 26): sendmail-mail-transport.ts (aktarıcının komutu) ya da
-// smtp-mail-transport.ts (yerel döngüde SMTP); ileti metni mail-message.ts.
+// (sahip kararı 20.12.2026, Karar 26): smtp-mail-transport.ts (yerel döngüde SMTP); ileti metni mail-message.ts.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { MailConfig } from '../../platform/config.js';
