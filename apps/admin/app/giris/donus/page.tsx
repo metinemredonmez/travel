@@ -45,19 +45,19 @@ export default function CallbackPage() {
   }, [router]);
 
   return (
-    <AuthFrame>
+    <AuthFrame photo="kiyi-kampi">
       <div>
         {view.kind === 'working' ? (
           <p className="text-sm text-fu-body" role="status">{m.callback.working}</p>
         ) : view.kind === 'reauthFailed' ? (
           <>
-            <h1 className="mb-2 text-3xl font-semibold tracking-tight text-fu-ink">{m.callback.reauthTitle}</h1>
+            <h1 className="mb-1.5 text-2xl font-normal leading-tight tracking-tight text-fu-ink">{m.callback.reauthTitle}</h1>
             <p className="mb-6 text-sm text-fu-body" role="alert">{view.mfa ? m.callback.reauthMfa : m.callback.reauthFailed}</p>
             <Link className={authButton} href={view.returnTo}>{m.callback.reauthBack}</Link>
           </>
         ) : (
           <>
-            <h1 className="mb-2 text-3xl font-semibold tracking-tight text-fu-ink">{m.callback.failedTitle}</h1>
+            <h1 className="mb-1.5 text-2xl font-normal leading-tight tracking-tight text-fu-ink">{m.callback.failedTitle}</h1>
             <p className="mb-6 text-sm text-fu-body" role="alert">{m.callback[view.reason]}</p>
             <Link className={authButton} href="/giris">{m.callback.back}</Link>
           </>

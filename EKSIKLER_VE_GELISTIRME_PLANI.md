@@ -147,7 +147,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-57 | Masraf ve hesaplaşma | U-23, U-24 | 5 | L | 5 | Ö1 | W-5 |
 | G-58 | Hesap, bildirimler, çerez bandı, silme, dışa aktarma | U-25…U-27, P8 | 4 | L | 5 | Ö1 | W-6 |
 | G-59 | Harita | RAD-10, P8 | 4 | L | 4 | Ö2 | W-7 (K6 kararı) |
-| G-60 | Yasal sayfalar (aydınlatma, gizlilik, çerez, koşullar) | Y-06 **[HUKUK-UZMAN]** | 5 | S | 3 | Ö1 | W-6 (metin hukuktan) |
+| G-60 | Yasal sayfalar (aydınlatma, gizlilik, çerez, koşullar) | Y-06 **[HUKUK-UZMAN]** | 5 | S | 3 | Ö1 | W-6 (metin hukuktan). Yarım: `/gizlilik` ve `/kosullar` taslak metinle eklendi (20.12.2026); çerez ve aydınlatma sayfası yok |
 | G-61 | Bekleme listesi ve davet şartının açıklanması | Y-05, U-12 | 4 | S | 5 | Ö1 | W-1 |
 | G-62 | Hata sayfaları (404 başlığı, 503) | D-03, D-04 | 2 | S | 5 | Ö1 | W-1 |
 | G-63 | `/v1/me` çift çağrısı | D-05 | 1 | S | 5 | Ö1 | W-1 |
@@ -293,7 +293,7 @@ Kesişen maddeler (P6 hava, P7 AI etiketi, P9 çevrimdışı) "genişletme" diye
 | 17 | Menü rolleri ile öneri matrisi farkı (A-06, A-13, A-17; [PLATFORM](PLATFORM_VE_SERVIS_ESLESMESI.md) rol matrisi altı) | (a) Sözleşme esas; matris sözleşmeye eşitlenir, A-17 için "kendi kaydım" ucu ADM-07'de eklenir. (b) Matris esas; sözleşmedeki `x-admin-roles` ADM-07'de değişir. **Karar verildi (20.12.2026): (a)**; matris sözleşmeye eşitlendi ([PLATFORM](PLATFORM_VE_SERVIS_ESLESMESI.md)), "kendi kaydım" ucu ADM-07'de |
 | 18 | Yazı tipi | (a) Inter. (b) Geist. İkisi de kendi sunucumuzdan sunulur; W-1'den önce Türkçe örnek metinle denenip seçilir. Panel şimdilik sistem yazı tipiyle. **Karar verildi (20.12.2026): (a) Inter**, kendi sunucumuzdan; web W-1'de, admin sonraki admin diliminde geçer |
 | 19 | İYS'de düşen eski karar (Codex 6, D6-01; G-26) | (a) Sıra korunur: eski karar başarana dek sonraki bekler; 5 denemeden sonra panelde uyarı ve elle "yeniden dene / geçersiz say" (dört göz). (b) Yeni karar eskisini kendiliğinden geçersiz kılar (`not_applicable`). İYS'nin kendi sıralama kuralı doğrulanamadı **[HUKUK-UZMAN]**. **Karar verildi (20.12.2026): (a)**; iş G-26 |
-| 20 | Kesin renk paleti (20.12.2026; sahibin renk paketi: üç arayüzde 111 öneri) | (a) Panelde paketin önerdiği Gece mavisi (indigo `#4756B5`), sitede paketin Okyanus paleti (`#0058C7`); mobilde paketin önerdiği Mercan. (b) Paketin tam önerisi: sitede çam yeşili arama, mercan rezervasyon düğmesi (aynı günkü "yeşil kullanma" kararını geri alır). (c) Giriş ekranındaki seçiciden başka bir palet. **Bekliyor.** Bugün (a) giriş ekranlarında varsayılandır; seçici duruyor. Karardan sonra palet panelin içine ve siteye uygulanır, seçici kalkar (UYGULAMA_DENETIM_RAPORU §14, F-O8 ve F-O9) |
+| 20 | Kesin renk paleti (20.12.2026; sahibin renk paketi: üç arayüzde 111 öneri) | (a) Panelde paketin önerdiği Gece mavisi (indigo `#4756B5`), sitede paketin Okyanus paleti (`#0058C7`); mobilde paketin önerdiği Mercan. (b) Paketin tam önerisi: sitede çam yeşili arama, mercan rezervasyon düğmesi. (c) Başka bir palet. **Karar verildi (20.12.2026): (a).** Palet panelin içine ve giriş ekranlarına uygulandı, seçici ve kullanılmayan 44 palet kaldırıldı (UYGULAMA_DENETIM_RAPORU §15). Sitenin giriş dışındaki sayfaları ve mobil henüz bu palette değil (W-1, mobil dilimi) |
 
 Önceden açık olan PAZAR kararları (K2 KTB başvurusu, K5 gelir modeli, K6 harita karosu, K8 Open-Meteo ticari plan, K9 SMS, K10 yorumlar, K11 ertelenenler, K12 AB) geçerliliğini koruyor.
 

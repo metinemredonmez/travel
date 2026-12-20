@@ -145,16 +145,44 @@ flowchart LR
   - `api-admin` video için `Range` isteğine 206 döner (Safari bunu ister).
   - Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
 - **Marka (sahip kararı, 20.12.2026):** görünen ad `birezerve`, logo işareti `b`; panelde "birezerve yönetim". Kod ve paket adları `travel` kalır (docs/03-naming.md "Karar").
-- **Renk paleti, tema ve dil (20.12.2026):**
-  - İçerik tarafının sağ üstünde üç araç var: palet seçici, açık/koyu tema düğmesi, TR/EN düğmesi. Tercih tarayıcıda saklanır; depolama kapalıysa sayfa varsayılanla açılır.
-  - Paletler sahibin renk paketinden gelir: 7 referans, platform önerisi ve platforma özel 37 alternatif; panelde ve sitede 45'er seçenek. Her palet koyudan açığa altı tondur ve açık ile koyu temada rollere bağlanır (zemin, alan, yazı, ikincil yazı, ana düğme, kenar ve odak).
-  - İlk açılıştaki palet: panelde paketin önerdiği Gece mavisi (indigo `#4756B5`), sitede paketin Okyanus paleti (`#0058C7`). Paket site için çam yeşili öneriyor; sahibin aynı günkü "yeşil kullanma" kararı nedeniyle varsayılan mavi bırakıldı (**açık karar**, EKSIKLER "Bekleyen kararlar").
-  - Palet yalnız giriş ekranlarını ve yerel IdP sayfasını boyar. Panelin içi henüz eski belirteçlerle (okyanus mavisi vurgu, lacivert menü) durur; kesin palet seçilince panelin içine de uygulanır ve seçici kaldırılır.
-  - Renkler belirteç dosyalarındadır (`apps/admin/styles/ingot/travel.css`, `apps/web/app/auth-tokens.css`); bileşende ham renk yok. Ad listeleri, CSS ve yerel IdP kopyası aynı sırada tutulur (`packages/auth-layout/test/palettes.test.ts`).
-  - Kontrast (WCAG 2.2 AA): 45 paletin açık ve koyu temasında yazı, ikincil yazı, düğme yazısı, alan kenarı ve odak oranları hesaplandı; eşiğin altında değer yok.
+- **Renk paleti, tema ve dil (20.12.2026; sahip kararı aynı gün: "Evet, bunlar olsun"):**
+  - Palet sabittir: panelde Gece mavisi (`#111722 #28334A #4756B5 #889AE6 #D5DEF8 #F5F7FC`), sitede Okyanus (`#09213A #04408A #0058C7 #81B7FF #CFE4FF #F9FBFB`). Palet seçici ve kullanılmayan 44 palet kaldırıldı. Yeşil yok.
+  - İçerik tarafının sağ üstünde iki araç var: açık/koyu tema düğmesi ve TR/EN düğmesi. Tercih tarayıcıda saklanır; depolama kapalıysa sayfa varsayılanla açılır.
+  - Panelin içi de aynı palettedir: koyu menü `#28334A`, ana düğme `#4756B5`, sayfa zemini `#F5F7FC`, seçili alan `#D5DEF8`, yazı `#111722`. Koyu temada zemin `#111722`, ana düğme `#889AE6` (üstünde koyu yazı).
+  - Yerel deneme IdP'si aynı tonların kopyasını taşır (sayfa betiksizdir, panelin CSS'ini yükleyemez).
+  - Renkler belirteç dosyalarındadır (`apps/admin/styles/ingot/travel.css`, `apps/web/app/auth-tokens.css`, `apps/api/src/cli/idp-tokens.ts`); bileşende ham renk yok.
+  - Kontrast (WCAG 2.2 AA) testle korunur (`packages/auth-layout/test/palettes.test.ts`): giriş ekranları ve panel içi, açık ve koyu; yazı, ikincil yazı, düğme yazısı, alan kenarı, odak ve menü oranları.
+- **Sade ölçüler (sahip, 20.12.2026: "kalın punto, büyük logo, büyük düğme ve büyük yazı alanı istemiyorum"):**
+  - Giriş ekranlarında kalın yazı yok: bütün metin 400 ağırlıkta. Başlık 24 px.
+  - Marka işareti 24 px, marka yazısı 14 px.
+  - Alan ve ana düğme geniş ekranda 40 px, dar ekranda 44 px yüksekliğinde (dokunma hedefi). Dar ekranda alan yazısı 16 px kalır (iOS odakta yakınlaştırmasın).
+  - Form genişliği en çok 21rem.
+  - Fotoğrafın üstünde yalnız küçük marka durur; başlık ve açıklama yazısı yok. Yazı olmadığı için alt gölge de yok; fotoğraf olduğu gibi görünür.
+- **Her sayfanın solunda kendi fotoğrafı (sahip, 20.12.2026):**
+
+  | Uygulama | Sayfa | Fotoğraf |
+  |---|---|---|
+  | Panel | `/giris` | sisli-gol (geniş ekranda video) |
+  | Panel | `/giris#kayit` | sisli-kamp-sabahi |
+  | Panel | `/giris#sifremi-unuttum` | ormanda-ucak |
+  | Panel | `/giris#gizlilik` | sade-oturma-odasi |
+  | Panel | `/giris#kosullar` | sade-yemek-odasi |
+  | Panel | `/giris/donus` | kiyi-kampi |
+  | Site | `/giris` | sisli-gol (geniş ekranda video) |
+  | Site | `/giris/baglanti` | palmiye-ucak |
+  | Site | `/bekleme/onay` | sahilde-ucak |
+  | Site | `/eposta/cik` | gece-orman-kampi |
+  | Site | `/gizlilik` | sade-oturma-odasi |
+  | Site | `/kosullar` | sade-masa |
+
+  Katalogda on fotoğraf var; hepsi sahibin gönderdiği dosyalardır. Yüzü görünen iki fotoğraf kataloğa alınmadı (sahip kararı: yalnız yüz içermeyenler). Kaynaklar: `packages/auth-layout/FOTOGRAF_KAYNAKLARI.md`.
+- **Gizlilik ve hizmet sözleşmesi (U-43, G-60; 20.12.2026):**
+  - Aynı fotoğraflı kalıpta iki sayfa: sitede `/gizlilik` ve `/kosullar`, panelde `/giris#gizlilik` ve `/giris#kosullar`. Giriş ve kayıt formlarının altında bağlantıları var.
+  - Metinler **taslaktır** ve sayfada "Taslak metin" notu durur. Yalnız uygulamanın bugün yaptığı işler anlatılır; veri sorumlusu, hukuki sebep, aktarım, saklama süresi ve başvuru yolu yazılmadı **[HUKUK-UZMAN]**.
+  - Çerez politikası ve ayrı aydınlatma metni sayfası yok.
 - **Form (klasik görünüm):**
   - Panel (SSO kalır, parola yok; sahip kararı 20.12.2026: "giriş, kayıt, şifremi unuttum hepsi olsun"):
-    - Sade düzen (sahip, 20.12.2026: "daha minimalist"): sekme çubuğu, adım listesi ve dipnot yok. Her görünümde başlık, tek satır açıklama, tek ana düğme ve küçük bağlantılar var. Görünüm adreste paylaşılabilir: `#kayit`, `#sifremi-unuttum`; görünüm değişince odak yeni başlığa gider.
+    - Sade düzen (sahip, 20.12.2026: "daha minimalist"): sekme çubuğu, adım listesi ve dipnot yok. Her görünümde başlık, tek satır açıklama, tek ana düğme ve küçük bağlantılar var. Görünüm adreste paylaşılabilir: `#kayit`, `#sifremi-unuttum`, `#gizlilik`, `#kosullar`; görünüm değişince odak yeni başlığa gider.
     - Giriş yap: "İş e-postası" alanı (sağında "Şifremi unuttum"), "Devam et", "veya" çizgisi, "Google ile devam et"; altta "Hesabın yok mu? Kayıt ol".
     - Kayıt ol: aynı alan, "Kayıt ol" ve "Google ile kayıt ol"; altta "Hesabın var mı? Giriş yap". İkisi de aynı SSO girişini başlatır; ilk girişte rolsüz hesap açılır (JIT), davetsiz rol yok (AZ-05, ADM-07).
     - Şifremi unuttum: panel parola tutmaz; "Google hesabımı kurtar" Google hesap kurtarma sayfasını yeni sekmede açar (`rel="noopener noreferrer"`). Doğrulama cihazı kaybında şirketin BT ekibi; altta "Girişe dön".
@@ -202,7 +230,7 @@ Ormandaki uçak, sade oturma odası ve sade yemek köşesi fotoğrafları ilerid
 | U-40 | Nasıl çalışır | Radar ve grup akışı | Yok | — |
 | U-41 | Bölge sayfaları (Sapanca–Kartepe, İğneada) | SEO ve keşif | Yok | W-9; `GET /v1/regions` |
 | U-42 | SSS ve iletişim | — | Yok | — |
-| U-43 | Aydınlatma, gizlilik, çerez, kullanım koşulları | Yasal zorunluluk | Yok (Y-06) | **[HUKUK-UZMAN]** metinleri; aydınlatma sürümü backend'de var (ACC-06) |
+| U-43 | Aydınlatma, gizlilik, çerez, kullanım koşulları | Yasal zorunluluk | Kısmen (20.12.2026: `/gizlilik` ve `/kosullar` taslak metinle var; çerez ve aydınlatma sayfası yok, Y-06) | **[HUKUK-UZMAN]** metinleri; aydınlatma sürümü backend'de var (ACC-06) |
 | U-44 | Hata sayfaları (404, 500, 503 bakım) | — | Kısmen (404 başlığı, 500 yerine 503; D-03, D-04) | — |
 | U-45 | `robots.txt`, `sitemap.xml`, favicon, manifest, OG etiketleri | — | Yok (O-10) | W-9 |
 

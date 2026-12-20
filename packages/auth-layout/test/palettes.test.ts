@@ -1,56 +1,146 @@
-// Giriş paletleri üç yerde durur: ad listeleri (bu paket), uygulamaların CSS'i (renkler) ve yerel deneme IdP'si
-// (betiksiz sayfa kendi kopyasını taşır). Sıra ya da renk kayarsa seçicideki ad başka bir paleti boyar; bu test
-// üçünün aynı sırada ve aynı renklerde olduğunu denetler. Ağ çağrısı yok.
+// Renk paleti kilitli (sahip kararı, 20.12.2026): panelde Gece mavisi, sitede Okyanus; seçici yok. Değerler üç yerde
+// durur: panelin belirteç dosyası, sitenin giriş belirteçleri ve betiksiz yerel deneme IdP'si (kendi kopyası). Bu
+// test üçünün aynı kaldığını ve yazı, düğme, kenar renklerinin WCAG 2.2 AA oranını tuttuğunu denetler. Ağ çağrısı yok.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { adminPalettes } from '../src/admin-palettes.ts';
-import { DEFAULT_PALETTE } from '../src/palette-defaults.ts';
-import { webPalettes } from '../src/web-palettes.ts';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
 const read = (...parts: string[]): string => readFileSync(join(REPO, ...parts), 'utf8');
 
-/** CSS'teki palet satırları: sıra numarası → koyudan açığa altı ton. */
-function cssPalettes(css: string): string[][] {
-  const out: string[][] = [];
-  for (const m of css.matchAll(/^\.tr-auth(?:\[data-palette="(\d+)"\])? \{ --tr-900: ([^}]+)\}$/gm)) {
-    const steps = `--tr-900: ${m[2]}`.match(/#[0-9A-Fa-f]{6}/g) ?? [];
-    out[Number(m[1] ?? 0)] = steps.map((s) => s.toUpperCase());
+const ADMIN_CSS = read('apps', 'admin', 'styles', 'ingot', 'travel.css');
+const WEB_CSS = read('apps', 'web', 'app', 'auth-tokens.css');
+const IDP_TS = read('apps', 'api', 'src', 'cli', 'idp-tokens.ts');
+
+const GECE_MAVISI = ['#111722', '#28334a', '#4756b5', '#889ae6', '#d5def8', '#f5f7fc'];
+const OKYANUS = ['#09213a', '#04408a', '#0058c7', '#81b7ff', '#cfe4ff', '#f9fbfb'];
+const STEPS = ['900', '800', '700', '500', '300', '100'];
+
+/** Bir kural bloğundaki `--ad: değer;` satırları. */
+function vars(css: string, selector: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const block of css.matchAll(new RegExp(`(?:^|\\n)${escaped} \\{([^}]*)\\}`, 'g'))) {
+    for (const m of (block[1] ?? '').matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)) out.set(m[1] ?? '', (m[2] ?? '').trim());
   }
   return out;
 }
 
-test('palet adları ile uygulama CSS’i aynı sayıda ve kesintisiz sırada', () => {
-  for (const [names, file] of [
-    [adminPalettes, ['apps', 'admin', 'styles', 'ingot', 'travel.css']],
-    [webPalettes, ['apps', 'web', 'app', 'auth-tokens.css']],
-  ] as const) {
-    const css = cssPalettes(read(...file));
-    assert.equal(css.length, names.length, `${file.at(-1)}: palet sayısı`);
-    css.forEach((steps, i) => assert.equal(steps?.length, 6, `${file.at(-1)} palet ${i}: altı ton`));
-    for (const n of names) assert.ok(n.tr.trim() !== '' && n.en.trim() !== '', 'iki dilde ad');
+/** `light-dark(a, b)` ve `var(--x)` çözülür; sonuç altı haneli renk. */
+function resolve(v: Map<string, string>, name: string, dark: boolean): string {
+  let value = v.get(name);
+  assert.ok(value !== undefined, `${name} tanımlı`);
+  for (let i = 0; i < 6; i++) {
+    const ld = /^light-dark\((.+),\s*(.+)\)$/.exec(value);
+    if (ld) value = (dark ? ld[2] : ld[1])?.trim() ?? '';
+    const ref = /^var\((--[a-z0-9-]+)\)$/.exec(value);
+    if (!ref) break;
+    value = v.get(ref[1] ?? '') ?? '';
+  }
+  assert.match(value, /^#[0-9a-f]{6}$/i, `${name}: renk`);
+  return value.toLowerCase();
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+}
+
+function atLeast(label: string, a: string, b: string, min: number): void {
+  const ratio = contrast(a, b);
+  assert.ok(ratio >= min, `${label}: ${a} / ${b} = ${ratio.toFixed(2)}, en az ${min}`);
+}
+
+test('paletler kilitli: panelde Gece mavisi, sitede Okyanus; seçici yok', () => {
+  const admin = vars(ADMIN_CSS, '.tr-auth');
+  const web = vars(WEB_CSS, '.tr-auth');
+  STEPS.forEach((step, i) => {
+    assert.equal(admin.get(`--tr-${step}`), GECE_MAVISI[i], `panel --tr-${step}`);
+    assert.equal(web.get(`--tr-${step}`), OKYANUS[i], `site --tr-${step}`);
+  });
+  for (const css of [ADMIN_CSS, WEB_CSS]) assert.ok(!css.includes('data-palette'), 'palet seçeneği kalmadı');
+  const layout = read('packages', 'auth-layout', 'src', 'auth-photo-layout.tsx') + read('packages', 'auth-layout', 'src', 'preferences.tsx');
+  assert.ok(!/palette|<select/.test(layout), 'kalıpta palet seçici yok');
+});
+
+test('panelin içi giriş ekranıyla aynı palet', () => {
+  const root = vars(ADMIN_CSS, ':root,\n[data-system="loopo"]');
+  assert.equal(root.get('--fu-ink'), GECE_MAVISI[0], 'yazı');
+  assert.equal(root.get('--tr-nav-bg'), GECE_MAVISI[1], 'koyu menü');
+  assert.equal(root.get('--fu-accent'), GECE_MAVISI[2], 'ana düğme');
+  assert.equal(root.get('--fu-selected'), GECE_MAVISI[4], 'seçili alan');
+  assert.equal(root.get('--fu-page'), GECE_MAVISI[5], 'sayfa zemini');
+});
+
+test('yerel IdP panel girişiyle aynı tonları ve rolleri taşır', () => {
+  const tones = /export const tones = \[([^\]]+)\]/.exec(IDP_TS)?.[1]?.match(/#[0-9a-f]{6}/gi) ?? [];
+  assert.deepEqual(tones.map((t) => t.toLowerCase()), GECE_MAVISI);
+  const admin = vars(ADMIN_CSS, '.tr-auth');
+  // IdP rollerinde tonlar şablon değişkeniyle yazılır; değişkenler çözülünce panelle aynı renk çıkmalı.
+  const [ink, , primary, accent, , paper] = GECE_MAVISI;
+  const idpCss = IDP_TS.replace(/\$\{paper\}/g, paper ?? '').replace(/\$\{ink\}/g, ink ?? '')
+    .replace(/\$\{primary\}/g, primary ?? '').replace(/\$\{accent\}/g, accent ?? '');
+  const idp = vars(idpCss, '.tr-auth');
+  for (const role of ['surface', 'field', 'ink', 'muted', 'accent', 'accent-ink', 'line', 'error', 'soft']) {
+    for (const dark of [false, true]) {
+      assert.equal(resolve(idp, `--ap-${role}`, dark), resolve(admin, `--ap-${role}`, dark), `--ap-${role} (${dark ? 'koyu' : 'açık'})`);
+    }
   }
 });
 
-test('varsayılan palet her iki listede de var', () => {
-  assert.ok(adminPalettes[Number(DEFAULT_PALETTE.admin)] !== undefined);
-  assert.ok(webPalettes[Number(DEFAULT_PALETTE.web)] !== undefined);
+test('giriş ekranlarında kontrast (WCAG 2.2 AA), açık ve koyu', () => {
+  for (const [app, css] of [['panel', ADMIN_CSS], ['site', WEB_CSS]] as const) {
+    const v = vars(css, '.tr-auth');
+    for (const dark of [false, true]) {
+      const c = (role: string) => resolve(v, `--ap-${role}`, dark);
+      const where = `${app} ${dark ? 'koyu' : 'açık'}`;
+      atLeast(`${where} yazı/zemin`, c('ink'), c('surface'), 4.5);
+      atLeast(`${where} yazı/alan`, c('ink'), c('field'), 4.5);
+      atLeast(`${where} yazı/üzerine gelme`, c('ink'), c('soft'), 4.5);
+      atLeast(`${where} ikincil yazı/zemin`, c('muted'), c('surface'), 4.5);
+      atLeast(`${where} ikincil yazı/alan`, c('muted'), c('field'), 4.5);
+      atLeast(`${where} düğme yazısı`, c('accent-ink'), c('accent'), 4.5);
+      atLeast(`${where} bağlantı/zemin`, c('accent'), c('surface'), 4.5);
+      atLeast(`${where} hata/zemin`, c('error'), c('surface'), 4.5);
+      atLeast(`${where} alan kenarı/zemin`, c('line'), c('surface'), 3);
+      atLeast(`${where} alan kenarı/alan`, c('line'), c('field'), 3);
+      atLeast(`${where} odak/zemin`, c('focus'), c('surface'), 3);
+    }
+  }
 });
 
-test('yerel IdP paletleri panelle aynı ad, sıra, renk ve varsayılanı taşır', () => {
-  const src = read('apps', 'api', 'src', 'cli', 'idp-tokens.ts');
-  const idp = [...src.matchAll(/^ {2}\['([^']+)', '([^']+)', '([^']+)'\],$/gm)].map((m) => ({
-    tr: m[1],
-    en: m[2],
-    steps: (m[3] ?? '').split(' ').map((s) => s.toUpperCase()),
-  }));
-  const css = cssPalettes(read('apps', 'admin', 'styles', 'ingot', 'travel.css'));
-  assert.equal(idp.length, adminPalettes.length);
-  idp.forEach((p, i) => {
-    assert.deepEqual({ tr: p.tr, en: p.en }, adminPalettes[i], `palet ${i}: ad`);
-    assert.deepEqual(p.steps, css[i], `palet ${i}: renkler`);
-  });
-  assert.equal(src.match(/^export const DEFAULT_PALETTE = (\d+);$/m)?.[1], DEFAULT_PALETTE.admin);
+test('panelin içinde kontrast (WCAG 2.2 AA), açık ve koyu', () => {
+  const light = vars(ADMIN_CSS, ':root,\n[data-system="loopo"]');
+  const darkOnly = vars(ADMIN_CSS, '[data-theme="dark"][data-system="loopo"],\n[data-theme="dark"] [data-system="loopo"]');
+  const dark = new Map([...light, ...darkOnly]);
+  const gradTop = (v: Map<string, string>) => /#[0-9a-f]{6}/i.exec(v.get('--fu-accent-grad') ?? '')?.[0] ?? '';
+  for (const [where, v, surface] of [['açık', light, '#ffffff'], ['koyu', dark, dark.get('--fu-surface') ?? '']] as const) {
+    const c = (name: string) => (v.get(name) ?? '').toLowerCase();
+    atLeast(`${where} yazı/kart`, c('--fu-ink'), surface, 4.5);
+    atLeast(`${where} gövde/sayfa`, c('--fu-body'), c('--fu-page'), 4.5);
+    atLeast(`${where} ikincil/kart`, c('--fu-muted'), surface, 4.5);
+    atLeast(`${where} ikincil/sayfa`, c('--fu-muted'), c('--fu-page'), 4.5);
+    atLeast(`${where} ikincil/tablo başlığı`, c('--fu-muted'), c('--fu-sunken'), 4.5);
+    atLeast(`${where} soluk/kart`, c('--fu-faint'), surface, 4.5);
+    atLeast(`${where} ana düğme yazısı`, c('--fu-accent-ink'), c('--fu-accent'), 4.5);
+    atLeast(`${where} ana düğme yazısı (geçişin üstü)`, c('--fu-accent-ink'), gradTop(v), 4.5);
+    atLeast(`${where} vurgu yazısı/rozet`, c('--fu-accent-text'), c('--fu-accent-soft'), 4.5);
+    atLeast(`${where} vurgu yazısı/kart`, c('--fu-accent-text'), surface, 4.5);
+    atLeast(`${where} vurgu yazısı/sayfa`, c('--fu-accent-text'), c('--fu-page'), 4.5);
+    atLeast(`${where} yazı/seçili alan`, c('--fu-ink'), c('--fu-selected'), 4.5);
+    atLeast(`${where} menü yazısı`, c('--tr-nav-ink'), c('--tr-nav-bg'), 4.5);
+    atLeast(`${where} menü yazısı/üzerine gelme`, c('--tr-nav-ink'), c('--tr-nav-hover'), 4.5);
+    atLeast(`${where} menü başlığı`, c('--tr-nav-label'), c('--tr-nav-bg'), 4.5);
+    atLeast(`${where} etkin menü yazısı`, c('--tr-nav-active-ink'), c('--tr-nav-active'), 4.5);
+    atLeast(`${where} etkin menü ikonu`, c('--tr-nav-active-icon'), c('--tr-nav-active'), 3);
+  }
 });

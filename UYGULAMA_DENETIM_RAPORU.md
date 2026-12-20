@@ -1201,16 +1201,79 @@ Görsel puanı kesin palet seçilene kadar 8'de kalır.
 
 | Kimlik | Önem | Bulgu | Öneri | Dilim |
 |---|---|---|---|---|
-| F-O8 | Orta | Kesin palet seçilmedi; giriş ekranında 45 seçenekli seçici duruyor | Sahip bir palet seçsin; seçici ve kullanılmayan 44 palet kaldırılsın | W-1 / ADM |
-| F-O9 | Orta | Panelin içi eski renklerde (okyanus mavisi vurgu, lacivert menü); giriş ekranıyla uyumsuz | Seçilen palet `travel.css` belirteçlerine uygulanıp bütün panel sayfaları gezilsin | ADM |
+| F-O8 | Orta | Kesin palet seçilmedi; giriş ekranında 45 seçenekli seçici duruyor | **Kapandı (20.12.2026, §15):** sahip seçti, seçici ve 44 palet kaldırıldı | W-1 / ADM |
+| F-O9 | Orta | Panelin içi eski renklerde (okyanus mavisi vurgu, lacivert menü); giriş ekranıyla uyumsuz | **Kapandı (20.12.2026, §15):** Gece mavisi panelin içine uygulandı, 20 menü sayfası gezildi | ADM |
 | F-O10 | Düşük | Sitede dil İngilizceye geçince sekme başlığı ve `<html lang>` Türkçe kalıyor (içerik `main lang="en"` ile işaretli) | Site geneli dil desteği gelince başlık ve kök dil de çevrilsin | W-1 |
 | F-O11 | Düşük | Panelde koyu tema sayfa açıldıktan sonra uygulanıyor; koyu tema kullananlar kısa bir açık kare görür (bu dilimden önce de vardı) | Tema, sayfa çizilmeden önce uygulanmalı (nonce'lu küçük betik ya da sunucu çerezi) | ADM |
-| F-O12 | Düşük | Yerel IdP'de palet seçimi panelden taşınmaz (sayfa betiksiz ve depolamasız); yalnız yerel geliştirme | Kesin palet seçilince IdP tek palete iner | ADM |
+| F-O12 | Düşük | Yerel IdP'de palet seçimi panelden taşınmaz (sayfa betiksiz ve depolamasız); yalnız yerel geliştirme | **Kapandı (20.12.2026, §15):** IdP tek palete indi | ADM |
 
 ### Öneri
 
 - Sahibin paketi site için çam yeşili öneriyor; aynı günkü "yeşil kullanma" kararı nedeniyle sitede varsayılan mavi (Okyanus) bırakıldı. Karar sahibindir.
 - Paketin işlev renkleri (rota mavisi, grup planı moru, fiyat kehribarı) giriş ekranlarında kullanılmadı; ilgili ekranlar (harita, grup planı, fiyat rozeti) yazılırken belirteç olarak eklenmeli.
+
+## 15. Giriş ekranlarında sade ölçüler, sabit palet, sayfa başına fotoğraf ve yasal sayfalar (20.12.2026)
+
+Sahip §14'teki düzeni yine büyük ve kalın buldu ("kalın punto, büyük logo, büyük düğme ve büyük yazı alanı istemiyorum"), kesin paleti seçti ("Evet, bunlar olsun": panelde Gece mavisi, sitede Okyanus) ve her sayfanın solunda ayrı bir fotoğraf ile gizlilik ve hizmet sözleşmesi sayfalarını istedi.
+
+**Ortam:** Yerel üretim derlemeleri. Panel `api-admin` (:3100), yerel deneme IdP'si (:3190), site `next start` (:3000). Sitenin arka ucu (genel API) bu turda **çalışmıyordu**. Giriş ekranı görüntüleri başsız Chrome ile, panelin içi uygulamanın tarayıcı panelinde deneme hesabıyla gezildi.
+
+### Doğrulanmış
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| K1 | Panel girişi | `/giris` | Ölçüm: başlık 24 px ve 400 ağırlık; alan ve düğme 40 px; marka işareti 24 px; sayfada 400'den kalın yazı yok; `<select>` (palet seçici) yok. Açık ve koyu, 1440 ve 390 px | 28–31 |
+| K2 | Kayıt ol | `/giris#kayit` | Kendi fotoğrafı (sisli kamp sabahı); altta "Gizlilik" ve "Hizmet sözleşmesi" bağlantıları. Açık ve koyu, 1440 ve 390 px | 32–35 |
+| K3 | Şifremi unuttum | `/giris#sifremi-unuttum` | Kendi fotoğrafı (ormandaki uçak). Açık ve koyu, 1440 ve 390 px | 36–39 |
+| K4 | Panel gizlilik, hizmet sözleşmesi | `/giris#gizlilik`, `/giris#kosullar` | Kısa başlıklar, tek cümlelik maddeler, "Taslak metin" notu, "Girişe dön". Açık 1440, koyu 390; koyu 1440, açık 390 | 48–51 |
+| K5 | Giriş dönüşü | `/giris/donus` | Kendi fotoğrafı (kıyı kampı); belirteçsiz açılışta hata durumu | 59 |
+| K6 | Yerel IdP | `:3190/authorize` | Tek palet; palet seçici yok, tema ve dil seçimi duruyor. "MFA ile giriş" ile panele girildi. Açık ve koyu, 1440 ve 390 px | 40–43 |
+| K7 | Site girişi | `/giris` | Okyanus paleti; formun altında gizlilik ve hizmet sözleşmesi bağlantıları. Açık ve koyu, 1440 ve 390 px | 44–47 |
+| K8 | Site gizlilik, hizmet sözleşmesi | `/gizlilik`, `/kosullar` | Kendi fotoğrafları; "Taslak metin" notu; "Girişe dön". Açık 1440, koyu 390 | 52–55 |
+| K9 | Site giriş bağlantısı, e-posta izni, abonelikten çıkış | `/giris/baglanti`, `/bekleme/onay`, `/eposta/cik` | Kendi fotoğrafları (palmiye ve uçak, sahil ve uçak, gece orman kampı); belirteçsiz açılışta hata metni | 56–58 |
+| K10 | Panelin içi, açık tema | 20 menü sayfası | Hepsi açıldı: Genel bakış, Tesisler, Medya, Tazelik, Dört göz, Belge doğrulama, Bildirim kuyruğu, Destek, Kapalı beta, Dış bağlantılar, Bayraklar ve ayarlar, Entegrasyonlar, Analitik, Sıralama, Sistem, Gönderimler, AI, Yöneticiler, Denetim, Hesabım. Menü `#28334A`, sayfa zemini `#F5F7FC` (hesaplanan stil) | 60 |
+| K11 | Panelin içi, koyu tema | Hesabım, Yöneticiler, Genel bakış, Denetim | "Koyu temaya geç" düğmesiyle geçildi; zemin, kart, tablo, rozet ve ana düğme okunur. Sonra açık temaya dönüldü ve çıkış yapıldı | 61 |
+
+**Testler:** `@travel/auth-layout` 12/12 (katalog, palet kilidi, kontrast); panel 7/7; site 13/13; API 316/316; `tsc` ve üç derleme hatasız; değişen dosyalarda ESLint hatasız.
+
+**Güvenlik:** Kimlik modeli değişmedi (panel yalnız SSO, parola alanı yok). Yeni sayfalar durağandır, form içermez. Satır içi stil ve betik eklenmedi; yerel IdP'nin CSS özeti (CSP `style-src`) sayfayla birlikte yeniden hesaplanır. Fotoğraflarda yüz, QR kod ve okunur marka yok (`sade-masa` fotoğrafında QR kodlu kart ve neon yazı bulanık).
+
+### Test edilmedi
+
+- Gerçek telefon ve tablet; Safari ve Firefox; ekran okuyucu.
+- İngilizce metinler ekranda tek tek okunmadı (derleme ve tip denetimi geçti).
+- Panelin içi 390 px genişlikte yeni paletle gezilmedi; koyu temada 20 sayfanın 4'ü gezildi.
+- Sitenin genel API'si kapalıyken form gönderimleri (kod isteme, bağlantıyla giriş, izin onayı).
+- Yasal metinler hukukçu tarafından okunmadı **[HUKUK-UZMAN]**.
+
+### Puan (10 üzerinden)
+
+| Sayfa | Görsel | Düzen | Erişilebilirlik | Metin | Not |
+|---|---|---|---|---|---|
+| K1–K5 Panel giriş görünümleri | 9 | 9 | 9 | 8 | Yasal metin taslak |
+| K6 Yerel IdP | 8 | 9 | 9 | 8 | Yalnız yerel geliştirme |
+| K7–K9 Site giriş sayfaları | 9 | 9 | 9 | 8 | Arka uç kapalıyken hata durumları görüldü |
+| K10–K11 Panelin içi | 8 | 8 | 8 | — | Çoğu sayfa henüz yer tutucu (ADM dilimleri) |
+
+### Açık bulgular
+
+| Kimlik | Önem | Bulgu | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O13 | Orta | Gizlilik ve hizmet sözleşmesi metinleri taslak; veri sorumlusu, hukuki sebep, saklama süresi ve başvuru yolu yok **[HUKUK-UZMAN]** | Metinler hukuktan gelsin; çerez ve aydınlatma sayfaları eklensin (G-60) | W-6 |
+| F-O14 | Düşük | Sitenin giriş dışındaki sayfaları (`/`, `/tesisler`) henüz Okyanus paletinde ve sade ölçülerde değil | W-1'de aynı belirteçlerle yazılsın | W-1 |
+| F-O10, F-O11 | Düşük | §14'teki iki bulgu açık (site kök dili, koyu temada kısa açık kare) | §14'teki öneriler | W-1 / ADM |
+
+### Varsayım
+
+- Sahibin "resimlere özgü" sözü, fotoğrafın öne çıktığı ve üstünde yazı olmayan bir düzen olarak yorumlandı; sahip doğrulamadı.
+
+### Öneri
+
+- Yasal metinler geldiğinde onay sürümü (`PRIVACY_NOTICE_VERSION`) yeni metinle birlikte artırılmalı.
+
+### Açık soru
+
+- Hizmet sözleşmesi panelde de gösterilsin mi, yoksa çalışanlar için ayrı bir iç belge mi olacak? **[HUKUK-UZMAN]**
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

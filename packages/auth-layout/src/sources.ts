@@ -31,6 +31,18 @@ import sadeYemekOdasiA960 from '../photos/sade-yemek-odasi-960.avif';
 import sadeYemekOdasiA1600 from '../photos/sade-yemek-odasi-1600.avif';
 import sadeYemekOdasiWebp from '../photos/sade-yemek-odasi-1280.webp';
 import sadeYemekOdasiJpg from '../photos/sade-yemek-odasi-1280.jpg';
+import sadeMasaA960 from '../photos/sade-masa-960.avif';
+import sadeMasaA1600 from '../photos/sade-masa-1600.avif';
+import sadeMasaWebp from '../photos/sade-masa-1280.webp';
+import sadeMasaJpg from '../photos/sade-masa-1280.jpg';
+import palmiyeUcakA960 from '../photos/palmiye-ucak-960.avif';
+import palmiyeUcakA1600 from '../photos/palmiye-ucak-1600.avif';
+import palmiyeUcakWebp from '../photos/palmiye-ucak-1280.webp';
+import palmiyeUcakJpg from '../photos/palmiye-ucak-1280.jpg';
+import sahildeUcakA960 from '../photos/sahilde-ucak-960.avif';
+import sahildeUcakA1600 from '../photos/sahilde-ucak-1600.avif';
+import sahildeUcakWebp from '../photos/sahilde-ucak-1280.webp';
+import sahildeUcakJpg from '../photos/sahilde-ucak-1280.jpg';
 
 export interface PhotoSources {
   avif960: string;
@@ -47,4 +59,7 @@ export const SOURCES: Record<PhotoName, PhotoSources> = {
   'kiyi-kampi': { avif960: kiyiKampiA960.src, avif1600: kiyiKampiA1600.src, webp: kiyiKampiWebp.src, jpg: kiyiKampiJpg.src },
   'sade-oturma-odasi': { avif960: sadeOturmaOdasiA960.src, avif1600: sadeOturmaOdasiA1600.src, webp: sadeOturmaOdasiWebp.src, jpg: sadeOturmaOdasiJpg.src },
   'sade-yemek-odasi': { avif960: sadeYemekOdasiA960.src, avif1600: sadeYemekOdasiA1600.src, webp: sadeYemekOdasiWebp.src, jpg: sadeYemekOdasiJpg.src },
+  'sade-masa': { avif960: sadeMasaA960.src, avif1600: sadeMasaA1600.src, webp: sadeMasaWebp.src, jpg: sadeMasaJpg.src },
+  'palmiye-ucak': { avif960: palmiyeUcakA960.src, avif1600: palmiyeUcakA1600.src, webp: palmiyeUcakWebp.src, jpg: palmiyeUcakJpg.src },
+  'sahilde-ucak': { avif960: sahildeUcakA960.src, avif1600: sahildeUcakA1600.src, webp: sahildeUcakWebp.src, jpg: sahildeUcakJpg.src },
 };

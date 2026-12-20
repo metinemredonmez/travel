@@ -1,42 +1,83 @@
-/* travel belirteçleri. Sahip kararı 20.12.2026: vurgu "Okyanus" mavisi (yeşil kaldırıldı; değerler sahibin başka bir
-   projesindeki Okyanus takımından). Koyu menü + açık içerik (19.12.2026) korunur; menü lacivert.
-   Marka adı seçilene kadar geçici; web ve mobil aynı değerleri kullanır (TASARIM_ARASTIRMASI.md).
-   Kontrast (WCAG 2.2 AA, 4.5:1): vurgu üzerinde beyaz 8.0:1 (koyu temada 5.7:1); vurgu yazısı açık zeminde 9.2:1;
-   menü yazısı 9.8:1, menü başlığı 6.8:1, etkin ikon 11.4:1 (lacivert zeminde).
+/* travel belirteçleri. Sahip kararı 20.12.2026: panelin paleti "Gece mavisi" (sahibin renk paketindeki yönetim
+   önerisi). Altı ton, koyudan açığa: #111722 yazı, #28334A koyu menü, #4756B5 ana düğme, #889AE6 süs vurgusu,
+   #D5DEF8 seçili alan, #F5F7FC sayfa zemini. Aradaki tonlar bu altısından türetildi (kenar, ikincil yazı, koyu tema).
+   Koyu menü + açık içerik (19.12.2026) korunur. Yeşil yok.
+   Kontrast (WCAG 2.2 AA; packages/auth-layout/test/palettes.test.ts denetler): ana düğmede beyaz 6.4:1 (koyu temada
+   koyu yazı 6.7:1); vurgu yazısı açık zeminde 7.2:1; ikincil yazı sayfa zemininde 4.8:1; menü yazısı 7.9:1.
    Ham renk değerleri yalnız bu belirteç dosyasında; bileşenler --fu-* ve --tr-* adlarını kullanır. */
 :root,
 [data-system="loopo"] {
   --fu-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --fu-accent: #014bae;
-  --fu-accent-soft: #e3f4fb;
+  --fu-page: #f5f7fc;
+  --fu-sunken: #f8f9fd;
+  --fu-hover: #eff2fa;
+  --fu-line: #e4e8f2;
+  --fu-line-strong: #d3d9e8;
+  --fu-ink: #111722;
+  --fu-body: #28334a;
+  --fu-muted: #646d82;
+  --fu-faint: #6c7589;
+  --fu-selected: #d5def8;
+  --fu-track: #eff2fa;
+  --fu-track-soft: #f3f5fb;
+  --fu-accent: #4756b5;
+  --fu-accent-soft: #e6ebfb;
   --fu-accent-ink: #ffffff;
-  --fu-accent-text: #013c8b;
-  --fu-accent-grad: linear-gradient(180deg, #0a58c2 0%, #014bae 100%);
-  --fu-tint-1: #cdebf3;
+  --fu-accent-text: #3d4aa3;
+  --fu-accent-grad: linear-gradient(180deg, #5564c4 0%, #4756b5 100%);
+  --fu-tint-1: #d5def8;
   --tr-info-soft: #e8f0fe;
   --tr-info-text: #2f5bea;
-  /* Koyu kenar menü: iki temada da aynı (lacivert). */
-  --tr-nav-bg: #03162b;
-  --tr-nav-hover: #072445;
-  --tr-nav-active: #0a2e57;
-  --tr-nav-line: #16406b;
-  --tr-nav-ink: #9fc3d6;
-  --tr-nav-label: #7fa3b8;
-  --tr-nav-strong: #ecfafc;
+  /* Koyu kenar menü (paketin ikinci tonu). */
+  --tr-nav-bg: #28334a;
+  --tr-nav-hover: #323f5b;
+  --tr-nav-active: #3b4a6b;
+  --tr-nav-line: #46567a;
+  --tr-nav-ink: #c3cce6;
+  --tr-nav-label: #a3aed0;
+  --tr-nav-strong: #f5f7fc;
   --tr-nav-active-ink: #ffffff;
-  --tr-nav-active-icon: #5ddfe6;
+  --tr-nav-active-icon: #aab7f0;
 }
 
+/* Koyu tema: zemin paketin en koyu tonu; ana düğme paketin süs vurgusu, üstünde koyu yazı. */
 [data-theme="dark"][data-system="loopo"],
 [data-theme="dark"] [data-system="loopo"] {
-  --fu-accent: #1d5fd6;
-  --fu-accent-soft: #0d2747;
-  --fu-accent-text: #8fc8ff;
-  --fu-accent-grad: linear-gradient(180deg, #2a6be0 0%, #1d5fd6 100%);
-  --fu-tint-1: #0d2747;
+  --fu-page: #111722;
+  --fu-surface: #182031;
+  --fu-raised: #1e2739;
+  --fu-sunken: #0e131d;
+  --fu-hover: #222c40;
+  --fu-line: #273149;
+  --fu-line-strong: #38445f;
+  --fu-ink: #f5f7fc;
+  --fu-body: #d9dff0;
+  --fu-muted: #9ba6c2;
+  --fu-faint: #8e98b3;
+  --fu-selected: #2a3558;
+  --fu-track: #273149;
+  --fu-track-soft: #222c40;
+  --fu-grid: #222c40;
+  --fu-grid-base: #38445f;
+  --fu-axis: #8e98b3;
+  --fu-tooltip: #1e2739;
+  --fu-tooltip-line: #2f3a54;
+  --fu-inset: #1e2739;
+  --fu-mix: #182031;
+  --fu-shadow-card: 0 0 0 1px #273149;
+  --fu-shadow-overlay: 0 16px 32px -12px rgb(0 0 0 / 0.6), 0 0 0 1px #2f3a54;
+  --fu-accent: #889ae6;
+  --fu-accent-soft: #232c4f;
+  --fu-accent-ink: #111722;
+  --fu-accent-text: #b4c0f4;
+  --fu-accent-grad: linear-gradient(180deg, #9aaaf0 0%, #889ae6 100%);
+  --fu-tint-1: #232c4f;
   --tr-info-soft: #17263d;
   --tr-info-text: #8fb4ff;
-  --tr-nav-bg: #020f1f;
+  --tr-nav-bg: #0b1018;
+  --tr-nav-hover: #182031;
+  --tr-nav-active: #222c40;
+  --tr-nav-line: #273149;
 }
 
 /* Ingot kabuğunun --ig-* değişkenleri --fu-* belirteçlerine bağlanır: koyu tema ve vurgu tek yerden değişir. */
@@ -57,7 +98,7 @@
   --ig-muted: var(--fu-muted);
   --ig-faint: var(--fu-faint);
   --ig-surface: var(--fu-surface);
-  --ig-main: var(--fu-surface);
+  --ig-main: var(--fu-page);
   --ig-line: var(--fu-line);
   --ig-line-soft: var(--fu-hover);
   --ig-hover: var(--fu-hover);
@@ -112,66 +153,25 @@
 .tr-g-yellow { fill: #fbbc05; }
 .tr-g-red { fill: #ea4335; }
 
-/* Giriş paletleri. 0–6 referans, 7 önerilen, 8–44 platform alternatifleri. */
-.tr-auth { --tr-900: #06141B; --tr-800: #11212D; --tr-700: #253745; --tr-500: #4A5C6A; --tr-300: #9BA8AB; --tr-100: #CCD0CF; }
-.tr-auth[data-palette="1"] { --tr-900: #3E3239; --tr-800: #6B5560; --tr-700: #9E8189; --tr-500: #C7A9A3; --tr-300: #E8D2C4; --tr-100: #F7EFE7; }
-.tr-auth[data-palette="2"] { --tr-900: #051F20; --tr-800: #0B2B26; --tr-700: #163832; --tr-500: #235347; --tr-300: #8EB69B; --tr-100: #DAF1DE; }
-.tr-auth[data-palette="3"] { --tr-900: #1D1015; --tr-800: #421B29; --tr-700: #702B40; --tr-500: #A64C61; --tr-300: #D28B96; --tr-100: #F1DDE0; }
-.tr-auth[data-palette="4"] { --tr-900: #211713; --tr-800: #493126; --tr-700: #78533B; --tr-500: #B18A62; --tr-300: #E0C58E; --tr-100: #F6EEDB; }
-.tr-auth[data-palette="5"] { --tr-900: #211713; --tr-800: #493027; --tr-700: #76503B; --tr-500: #A87557; --tr-300: #D0A98B; --tr-100: #F0DFCE; }
-.tr-auth[data-palette="6"] { --tr-900: #071C27; --tr-800: #123747; --tr-700: #245568; --tr-500: #477C8B; --tr-300: #91B3B9; --tr-100: #DCE9E8; }
-.tr-auth[data-palette="7"] { --tr-900: #111722; --tr-800: #28334A; --tr-700: #4756B5; --tr-500: #889AE6; --tr-300: #D5DEF8; --tr-100: #F5F7FC; }
-.tr-auth[data-palette="8"] { --tr-900: #1B1523; --tr-800: #481E33; --tr-700: #872B48; --tr-500: #B08B9E; --tr-300: #DCD8E0; --tr-100: #F6F5F9; }
-.tr-auth[data-palette="9"] { --tr-900: #131922; --tr-800: #1E3431; --tr-700: #2C5945; --tr-500: #889F9E; --tr-300: #D4DCE0; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="10"] { --tr-900: #151A26; --tr-800: #2C3642; --tr-700: #4B5D69; --tr-500: #96A1AE; --tr-300: #D7DCE3; --tr-100: #F5F6FA; }
-.tr-auth[data-palette="11"] { --tr-900: #151922; --tr-800: #2A312D; --tr-700: #48533D; --tr-500: #949C9A; --tr-300: #D6DBDF; --tr-100: #F5F6F9; }
-.tr-auth[data-palette="12"] { --tr-900: #1D1721; --tr-800: #52282A; --tr-700: #9C4036; --tr-500: #B99496; --tr-300: #DEDADE; --tr-100: #F6F6F9; }
-.tr-auth[data-palette="13"] { --tr-900: #191729; --tr-800: #402955; --tr-700: #754191; --tr-500: #A894BF; --tr-300: #DBDAE7; --tr-100: #F6F6FA; }
-.tr-auth[data-palette="14"] { --tr-900: #121A24; --tr-800: #19373B; --tr-700: #22605B; --tr-500: #84A2A7; --tr-300: #D3DCE1; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="15"] { --tr-900: #141929; --tr-800: #263252; --tr-700: #3F548A; --tr-500: #909DBC; --tr-300: #D6DBE6; --tr-100: #F4F6FA; }
-.tr-auth[data-palette="16"] { --tr-900: #151A20; --tr-800: #2B3726; --tr-700: #495F2F; --tr-500: #94A194; --tr-300: #D6DCDD; --tr-100: #F5F6F8; }
-.tr-auth[data-palette="17"] { --tr-900: #121821; --tr-800: #1A2C29; --tr-700: #254733; --tr-500: #859796; --tr-300: #D3DADE; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="18"] { --tr-900: #161827; --tr-800: #2E2D4B; --tr-700: #504B7C; --tr-500: #9899B5; --tr-300: #D7DBE4; --tr-100: #F5F6FA; }
-.tr-auth[data-palette="19"] { --tr-900: #111722; --tr-800: #28334A; --tr-700: #4756B5; --tr-500: #889AE6; --tr-300: #D5DEF8; --tr-100: #F5F7FC; }
-.tr-auth[data-palette="20"] { --tr-900: #16182A; --tr-800: #322D59; --tr-700: #584A9B; --tr-500: #9C99C3; --tr-300: #D8DBE7; --tr-100: #F5F6FB; }
-.tr-auth[data-palette="21"] { --tr-900: #131621; --tr-800: #1F232A; --tr-700: #2F3436; --tr-500: #8A8F96; --tr-300: #D4D8DE; --tr-100: #F4F5F9; }
-.tr-auth[data-palette="22"] { --tr-900: #121927; --tr-800: #1C344A; --tr-700: #29597A; --tr-500: #879FB5; --tr-300: #D4DCE4; --tr-100: #F4F6FA; }
-.tr-auth[data-palette="23"] { --tr-900: #1C171E; --tr-800: #4E271A; --tr-700: #923E15; --tr-500: #B59388; --tr-300: #DDD9DB; --tr-100: #F6F6F8; }
-.tr-auth[data-palette="24"] { --tr-900: #111726; --tr-800: #142744; --tr-700: #173C6D; --tr-500: #7F92AF; --tr-300: #D2D9E3; --tr-100: #F4F6FA; }
-.tr-auth[data-palette="25"] { --tr-900: #141A29; --tr-800: #263652; --tr-700: #3E5D8A; --tr-500: #90A1BC; --tr-300: #D6DCE6; --tr-100: #F4F6FA; }
-.tr-auth[data-palette="26"] { --tr-900: #121921; --tr-800: #1A312C; --tr-700: #24533A; --tr-500: #859C99; --tr-300: #D3DBDF; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="27"] { --tr-900: #1D1720; --tr-800: #532825; --tr-700: #9D402B; --tr-500: #BA9492; --tr-300: #DEDADD; --tr-100: #F6F6F8; }
-.tr-auth[data-palette="28"] { --tr-900: #111924; --tr-800: #143137; --tr-700: #195252; --tr-500: #809CA3; --tr-300: #D2DBE1; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="29"] { --tr-900: #1C181F; --tr-800: #4E2C1E; --tr-700: #93481C; --tr-500: #B6978C; --tr-300: #DEDADC; --tr-100: #F6F6F8; }
-.tr-auth[data-palette="30"] { --tr-900: #1B1525; --tr-800: #491D3D; --tr-700: #89295E; --tr-500: #B18AA8; --tr-300: #DCD7E2; --tr-100: #F6F5F9; }
-.tr-auth[data-palette="31"] { --tr-900: #121520; --tr-800: #1A1D25; --tr-700: #26272D; --tr-500: #858993; --tr-300: #D3D7DD; --tr-100: #F4F5F8; }
-.tr-auth[data-palette="32"] { --tr-900: #151626; --tr-800: #2B2343; --tr-700: #4A366C; --tr-500: #958FAE; --tr-300: #D7D8E3; --tr-100: #F5F5FA; }
-.tr-auth[data-palette="33"] { --tr-900: #121824; --tr-800: #1C303B; --tr-700: #2A505A; --tr-500: #879BA6; --tr-300: #D4DBE1; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="34"] { --tr-900: #1C1621; --tr-800: #4F212A; --tr-700: #953037; --tr-500: #B68D97; --tr-300: #DED8DE; --tr-100: #F6F5F9; }
-.tr-auth[data-palette="35"] { --tr-900: #1C1624; --tr-800: #4E233A; --tr-700: #923459; --tr-500: #B58FA6; --tr-300: #DDD8E1; --tr-100: #F6F5F9; }
-.tr-auth[data-palette="36"] { --tr-900: #121A27; --tr-800: #19374A; --tr-700: #23607B; --tr-500: #84A2B5; --tr-300: #D3DCE4; --tr-100: #F4F6FA; }
-.tr-auth[data-palette="37"] { --tr-900: #141728; --tr-800: #232A4C; --tr-700: #37447E; --tr-500: #8D96B6; --tr-300: #D5DAE5; --tr-100: #F4F6FA; }
-.tr-auth[data-palette="38"] { --tr-900: #1C1722; --tr-800: #51262F; --tr-700: #9A3A40; --tr-500: #B8929B; --tr-300: #DED9DF; --tr-100: #F6F6F9; }
-.tr-auth[data-palette="39"] { --tr-900: #191422; --tr-800: #411A2D; --tr-700: #78233B; --tr-500: #A98899; --tr-300: #DBD7DF; --tr-100: #F6F5F9; }
-.tr-auth[data-palette="40"] { --tr-900: #131A21; --tr-800: #22372A; --tr-700: #366036; --tr-500: #8DA296; --tr-300: #D5DCDE; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="41"] { --tr-900: #111923; --tr-800: #163332; --tr-700: #1D5747; --tr-500: #829F9E; --tr-300: #D3DCE0; --tr-100: #F4F6F9; }
-.tr-auth[data-palette="42"] { --tr-900: #191820; --tr-800: #3F2D24; --tr-700: #744B2A; --tr-500: #A89991; --tr-300: #DBDBDD; --tr-100: #F6F6F8; }
-.tr-auth[data-palette="43"] { --tr-900: #181729; --tr-800: #382A52; --tr-700: #64448B; --tr-500: #A196BC; --tr-300: #D9DAE6; --tr-100: #F5F6FA; }
-.tr-auth[data-palette="44"] { --tr-900: #131826; --tr-800: #223043; --tr-700: #36506C; --tr-500: #8D9BAE; --tr-300: #D5DBE3; --tr-100: #F4F6FA; }
-
+/* Giriş ekranları (sahip kararı, 20.12.2026: tek palet, Gece mavisi; seçici yok). Altı ton paketten, roller
+   bunlardan türer. Açık ve koyu değer light-dark() ile; tema [data-theme] ile değişir. */
 .tr-auth {
-  --tr-paper: var(--tr-100);
-  --tr-action: var(--tr-700);
-  --ap-surface: light-dark(var(--tr-paper), var(--tr-900));
-  --ap-field: light-dark(#fff, var(--tr-800));
+  --tr-900: #111722;
+  --tr-800: #28334a;
+  --tr-700: #4756b5;
+  --tr-500: #889ae6;
+  --tr-300: #d5def8;
+  --tr-100: #f5f7fc;
+  --ap-surface: light-dark(var(--tr-100), var(--tr-900));
+  --ap-field: light-dark(#ffffff, #1a2232);
   --ap-ink: light-dark(var(--tr-900), var(--tr-100));
-  --ap-muted: light-dark(var(--tr-800), var(--tr-300));
-  --ap-accent: light-dark(var(--tr-action), var(--tr-300));
-  --ap-accent-ink: light-dark(#fff, var(--tr-900));
-  --ap-line: light-dark(var(--tr-action), var(--tr-300));
+  --ap-muted: light-dark(#5d667a, #a3adc6);
+  --ap-accent: light-dark(var(--tr-700), var(--tr-500));
+  --ap-accent-ink: light-dark(#ffffff, var(--tr-900));
+  --ap-line: light-dark(#848b9a, #676f80);
   --ap-error: light-dark(#9a2335, #fde6e9);
   --ap-focus: var(--ap-accent);
-  --ap-soft: light-dark(var(--tr-300), var(--tr-800));
+  --ap-soft: light-dark(#e3e9fa, #222c40);
 }
 
 .tr-auth {
@@ -181,7 +181,7 @@
   --fu-muted: var(--ap-muted);
   --fu-faint: var(--ap-muted);
   --fu-line: var(--ap-line);
-  --fu-line-strong: var(--ap-accent);
+  --fu-line-strong: var(--ap-line);
   --fu-hover: var(--ap-soft);
   --fu-accent: var(--ap-accent);
   --fu-accent-ink: var(--ap-accent-ink);
@@ -189,7 +189,3 @@
   color-scheme: light;
 }
 [data-theme="dark"] .tr-auth { color-scheme: dark; }
-
-/* Gece Arduvazı açık yüzeyi ve Gül kurusu için AA uyumlu eylem rengi. */
-.tr-auth[data-palette="0"] { --tr-paper: #EBECEC; }
-.tr-auth[data-palette="1"] { --tr-action: var(--tr-800); }

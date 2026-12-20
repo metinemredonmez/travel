@@ -4,6 +4,7 @@
 // Aynı origin: istekler /v1 üzerinden api'ye gider, CORS yok.
 // Oturum çerezi HttpOnly'dir; JS yalnız CSRF değerini okur ve durum değiştiren isteklere ekler (WEB-03).
 import type { Schemas } from '@travel/contract';
+import Link from 'next/link';
 import { useCopy } from '../auth-page';
 import { type FormEvent, useEffect, useState } from 'react';
 import { csrfFromCookie as readCsrf } from '../../lib/csrf';
@@ -205,8 +206,13 @@ export function LoginForm() {
         </button>
       )}
       {error && <p role="alert" className="error">{message(error, t)}</p>}
-      {/* [HUKUK-UZMAN] Aydınlatma metni hazırlanınca bağlantı eklenecek; sürümü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
-      <p className="note ap-legal">{t('Devam ederek kişisel verilerin işlenmesine ilişkin aydınlatma metnini (taslak) okuduğunuzu kabul edersiniz.', 'By continuing, you acknowledge that you have read the draft privacy notice on personal data processing.')}</p>
+      {/* [HUKUK-UZMAN] Bağlantılı metinler taslaktır (G-60); onay sürümünü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
+      <p className="note ap-legal">
+        {t('Devam ederek ', 'By continuing, you acknowledge that you have read the ')}
+        <Link href="/gizlilik">{t('gizlilik metnini (taslak)', 'draft privacy notice')}</Link>
+        {t(' okuduğunu kabul edersin. ', '. ')}
+        <Link href="/kosullar">{t('Hizmet sözleşmesi', 'Terms of service')}</Link>
+      </p>
     </form>
   );
 }

@@ -5,10 +5,11 @@
   --ap-shade: rgb(6 20 27 / 0.88);
 }
 
-/* Koyu fotoğraflar (gece kampı, ormandaki uçak) zaten beyaz yazıyı taşır: karartma hafif kalır, fotoğraf görünür.
-   Açık ve sisli fotoğraflarda güçlü karartma beyaz yazının kontrastı için gerekir. */
+/* Koyu fotoğraflar (gece kampı, ormandaki uçak, alacakaranlıkta sahil) zaten beyaz yazıyı taşır: karartma hafif
+   kalır, fotoğraf görünür. Açık ve sisli fotoğraflarda güçlü karartma beyaz yazının kontrastı için gerekir. */
 .ap-media[data-photo='gece-orman-kampi'],
-.ap-media[data-photo='ormanda-ucak'] {
+.ap-media[data-photo='ormanda-ucak'],
+.ap-media[data-photo='sahilde-ucak'] {
   --ap-mid: rgb(6 20 27 / 0.08);
   --ap-safe: rgb(6 20 27 / 0.28);
   --ap-shade: rgb(6 20 27 / 0.55);
@@ -64,4 +65,25 @@
 .ap-media[data-photo='sade-yemek-odasi'] .ap-img,
 .ap-media[data-photo='sade-yemek-odasi'] .ap-video {
   object-position: 50% 50%;
+}
+.ap-media[data-photo='sade-masa'] {
+  background-color: #a0876f;
+}
+.ap-media[data-photo='sade-masa'] .ap-img,
+.ap-media[data-photo='sade-masa'] .ap-video {
+  object-position: 50% 55%;
+}
+.ap-media[data-photo='palmiye-ucak'] {
+  background-color: #766b64;
+}
+.ap-media[data-photo='palmiye-ucak'] .ap-img,
+.ap-media[data-photo='palmiye-ucak'] .ap-video {
+  object-position: 50% 30%;
+}
+.ap-media[data-photo='sahilde-ucak'] {
+  background-color: #707677;
+}
+.ap-media[data-photo='sahilde-ucak'] .ap-img,
+.ap-media[data-photo='sahilde-ucak'] .ap-video {
+  object-position: 52% 50%;
 }

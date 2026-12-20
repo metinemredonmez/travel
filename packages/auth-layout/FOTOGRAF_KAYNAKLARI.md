@@ -13,13 +13,16 @@ Tarih: 20.12.2026.
 
 | Dosya adı | Konu | Fotoğrafçı | Pexels sayfası | Kullanıldığı sayfa |
 |---|---|---|---|---|
-| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Panel girişi (/giris, /giris/donus), web girişi (/giris) |
-| sisli-kamp-sabahi | Sisli sabah, çayırda çadırlar | Евгения Егорова | https://www.pexels.com/photo/a-camp-site-beside-a-mountain-with-green-trees-8985295/ | Web giriş bağlantısı (/giris/baglanti) |
-| kiyi-kampi | Deniz kıyısında çadırlar | Petra G | https://www.pexels.com/photo/people-camping-on-sea-coast-12921226/ | Web e-posta izni onayı (/bekleme/onay) |
+| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Panel girişi (/giris), web girişi (/giris) |
+| sisli-kamp-sabahi | Sisli sabah, çayırda çadırlar | Евгения Егорова | https://www.pexels.com/photo/a-camp-site-beside-a-mountain-with-green-trees-8985295/ | Panel kayıt (/giris#kayit) |
+| kiyi-kampi | Deniz kıyısında çadırlar | Petra G | https://www.pexels.com/photo/people-camping-on-sea-coast-12921226/ | Panel giriş dönüşü (/giris/donus) |
 | gece-orman-kampi | Gece ormanda kamp ateşi | Diego Santiago | https://www.pexels.com/photo/people-camping-in-forest-4063476/ | Web abonelikten çıkış (/eposta/cik) |
-| ormanda-ucak | Ormanın ortasında uçak gövdesi | Mohan Reddy | https://www.pexels.com/photo/airplane-among-green-trees-of-forest-4165992/ | Henüz yok (kayıt, üyelik, gizlilik sayfaları için) |
-| sade-oturma-odasi | Sade oturma odası | Andrea Davis | https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/ | Henüz yok (kayıt, üyelik, gizlilik sayfaları için) |
-| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Henüz yok (kayıt, üyelik, gizlilik sayfaları için) |
+| ormanda-ucak | Ormanın ortasında uçak gövdesi | Mohan Reddy | https://www.pexels.com/photo/airplane-among-green-trees-of-forest-4165992/ | Panel şifremi unuttum (/giris#sifremi-unuttum) |
+| sade-oturma-odasi | Sade oturma odası | Andrea Davis | https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/ | Panel gizlilik (/giris#gizlilik), web gizlilik (/gizlilik) |
+| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Panel hizmet sözleşmesi (/giris#kosullar) |
+| sade-masa | Ahşap yemek masası, yakın çekim | Juan Tapias | https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/ | Web hizmet sözleşmesi (/kosullar) |
+| palmiye-ucak | Palmiyelerin üstünden geçen uçak | Javon Swaby | https://www.pexels.com/photo/low-angle-view-of-plane-passing-above-coconut-trees-2805672/ | Web giriş bağlantısı (/giris/baglanti) |
+| sahilde-ucak | Alacakaranlıkta sahil ve alçalan uçak | Lucas Allmann | https://www.pexels.com/photo/grayscale-photography-of-woman-on-seashore-612875/ | Web e-posta izni onayı (/bekleme/onay) |
 
 ### Video
 
@@ -40,7 +43,7 @@ Her fotoğraftan dört dosya var:
 - AVIF, uzun kenar 960 ve 1600 px.
 - WebP ve JPG, uzun kenar 1280 px; eski tarayıcılar için yedek.
 
-Toplam yaklaşık 1,7 MB. Dosyalarda EXIF ve konum meta verisi yok; yeniden kodlarken silindi.
+Toplam yaklaşık 2,9 MB (bütçe 3 MB). Dosyalarda EXIF ve konum meta verisi yok; yeniden kodlarken silindi.
 
 ### Görsellerde yapılan değişiklik
 
@@ -48,6 +51,11 @@ Toplam yaklaşık 1,7 MB. Dosyalarda EXIF ve konum meta verisi yok; yeniden kodl
 
 - masadaki QR kodlu kart;
 - raftaki hoparlörün marka yazısı;
+- aynadaki neon yazı.
+
+`sade-masa` fotoğrafında iki yer bulanıklaştırıldı:
+
+- masadaki QR kodlu kart;
 - aynadaki neon yazı.
 
 Pexels Lisansı değiştirmeye izin verir.
@@ -63,11 +71,13 @@ Pexels Lisansı değiştirmeye izin verir.
   - görselleri stok ya da duvar kâğıdı platformunda yeniden dağıtmak;
   - görseli ticari markada kullanmak;
   - tanınabilir kişiyi kötü ya da rahatsız edici biçimde göstermek.
-- Yedi kaynak sayfası açıldı; fotoğrafçı adı ve konu tablodakiyle aynı (erişim 20.12.2026).
+- On kaynak sayfası açıldı; fotoğrafçı adı ve konu tablodakiyle aynı (erişim 20.12.2026).
 - Gözle kontrol (20.12.2026): görsellerde tanınabilir yüz yok.
   - `gece-orman-kampi`: ateşin çevresindeki kişiler karanlıkta, yüzleri seçilmiyor.
   - `kiyi-kampi`: kişiler çok küçük.
-  - `sade-yemek-odasi`: okunabilir marka ve QR kod yukarıda yazıldığı gibi bulanık.
+  - `sade-yemek-odasi` ve `sade-masa`: okunabilir marka, QR kod ve neon yazı yukarıda yazıldığı gibi bulanık.
+  - `sahilde-ucak`: kişi arkası dönük ve uzakta, karanlık bir siluet; yüzü görünmüyor.
+- Sahibin gönderdiği iki fotoğraf kataloğa alınmadı, çünkü yüz açıkça görünüyor (sahip kararı: yalnız yüz içermeyenler).
 
 ## Varsayım
 

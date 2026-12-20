@@ -1,6 +1,6 @@
 'use client';
 
-import { AuthPhotoLayout, Preferences, usePalette, type Lang, type PhotoName, type VideoName } from '@travel/auth-layout';
+import { AuthPhotoLayout, Preferences, type Lang, type PhotoName, type VideoName } from '@travel/auth-layout';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import './auth-tokens.css';
 
@@ -23,6 +23,8 @@ const titles = {
   link: ['Giriş bağlantısı', 'Sign-in link'],
   confirm: ['Kampanya e-postası izni', 'Confirm marketing emails'],
   unsubscribe: ['Kampanya e-postalarından çık', 'Unsubscribe from marketing emails'],
+  privacy: ['Gizlilik', 'Privacy'],
+  terms: ['Hizmet sözleşmesi', 'Terms of service'],
 } as const;
 
 export function AuthPage({ photo, video, page, children }: {
@@ -33,7 +35,6 @@ export function AuthPage({ photo, video, page, children }: {
 }) {
   const [lang, setLang] = useState<Lang>('tr');
   const [dark, setDark] = useState(false);
-  const selection = usePalette('web');
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const sync = () => {
@@ -63,16 +64,13 @@ export function AuthPage({ photo, video, page, children }: {
         {...(video === undefined ? {} : { video })}
         lang={lang}
         className={dark ? 'tr-auth dark' : 'tr-auth'}
-        palette={selection.palette}
-        tools={<Preferences platform="web" lang={lang} dark={dark} onLanguage={onLanguage} onTheme={onTheme} {...selection} />}
+        tools={<Preferences lang={lang} dark={dark} onLanguage={onLanguage} onTheme={onTheme} />}
         brand={<><span className="ap-mark" aria-hidden>b</span>birezerve</>}
-        title={english ? 'A weekend in nature' : 'Doğada bir hafta sonu'}
-        lead={english ? 'New accounts require an invitation during the closed beta.' : 'Kapalı betada yeni hesaplar davetle açılır.'}
       >
         <h1>{title}</h1>
         {page === 'login' && <p className="auth-lead">{english
-          ? 'Enter your email to get a six-digit sign-in code.'
-          : 'E-postanı yaz, sana 6 haneli bir giriş kodu gönderelim.'}</p>}
+          ? 'Enter your email to get a six-digit sign-in code. New accounts need an invitation.'
+          : 'E-postanı yaz, sana 6 haneli bir giriş kodu gönderelim. Yeni hesap davetle açılır.'}</p>}
         {children}
       </AuthPhotoLayout>
     </Language.Provider>

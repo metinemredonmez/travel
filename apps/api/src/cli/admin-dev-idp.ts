@@ -9,7 +9,7 @@
 //   pnpm --filter @travel/api build && pnpm --filter @travel/api admin-dev-idp
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { DEFAULT_PALETTE, paletteCss, palettes, roles } from './idp-tokens.js';
+import { roles } from './idp-tokens.js';
 
 const profile = process.env.APP_PROFILE;
 if (profile !== 'local' && profile !== 'ci') throw new Error('admin-dev-idp yalnız APP_PROFILE=local ya da ci ile çalışır');
@@ -82,38 +82,38 @@ function authorizeParams(q: URLSearchParams): string | null {
   return null;
 }
 
+// Sade görünüm (sahip, 20.12.2026): kalın yazı, büyük logo ve büyük düğme yok.
 const css = `${roles}
-${paletteCss}
 * { box-sizing: border-box }
 body { margin:0; padding:24px; min-height:100svh; display:grid; place-items:center;
-  color-scheme:light dark; background:var(--ap-surface); color:var(--ap-ink); font:16px/1.5 system-ui,sans-serif }
+  color-scheme:light dark; background:var(--ap-surface); color:var(--ap-ink); font:14px/1.5 system-ui,sans-serif }
 body:has(#mode option[value="dark"]:checked) { color-scheme:dark }
 body:has(#mode option[value="light"]:checked) { color-scheme:light }
 body:not(:has(#language option[value="en"]:checked)) [lang="en"],
 body:has(#language option[value="en"]:checked) [lang="tr"] { display:none }
-main { width:min(100%, 26rem); min-width:0 }
-header { display:flex; align-items:center; gap:8px; font-weight:600 }
-b, i { display:grid; place-items:center; width:36px; height:36px; border-radius:50%;
-  color:var(--ap-accent-ink); background:var(--ap-accent); font-style:normal }
-b { border-bottom-left-radius:6px; font-size:22px }
-h1 { margin:32px 0 4px; font-size:2rem; line-height:1.15; letter-spacing:-.04em }
-p { margin:0 0 24px; color:var(--ap-muted) }
-fieldset { margin:0 0 20px; padding:0; border:0; min-width:0; display:grid; gap:8px }
-label { display:flex; gap:14px; align-items:center; cursor:pointer; padding:12px 16px;
-  background:var(--ap-field); border:1px solid transparent; border-radius:14px }
+main { width:min(100%, 21rem); min-width:0 }
+header { display:flex; align-items:center; gap:8px }
+b, i { display:grid; place-items:center; width:24px; height:24px; border-radius:50%;
+  color:var(--ap-accent-ink); background:var(--ap-accent); font-style:normal; font-weight:400; font-size:12px }
+b { border-bottom-left-radius:4px; font-size:16px }
+h1 { margin:28px 0 4px; font-size:1.5rem; font-weight:400; line-height:1.25; letter-spacing:-.02em }
+p { margin:0 0 20px; color:var(--ap-muted) }
+fieldset { margin:0 0 16px; padding:0; border:0; min-width:0; display:grid; gap:6px }
+label { display:flex; gap:12px; align-items:center; cursor:pointer; min-height:44px; padding:8px 12px;
+  background:var(--ap-field); border:1px solid var(--ap-line); border-radius:10px }
 label:has(:checked) { border-color:var(--ap-accent); box-shadow:inset 0 0 0 1px var(--ap-accent) }
 label:hover { background:var(--ap-soft) }
-small { display:block; color:var(--ap-muted) }
-input { width:20px; height:20px; margin-left:auto; accent-color:var(--ap-accent) }
+small { display:block; color:var(--ap-muted); font-size:12px }
+input { width:16px; height:16px; margin-left:auto; accent-color:var(--ap-accent) }
 button, select { min-height:44px; color:inherit; font:inherit; cursor:pointer; border:none; background:transparent }
-button { width:100%; font-weight:600; border-radius:14px; min-height:48px }
+button { width:100%; border-radius:10px }
 button[value=yes] { background:var(--ap-accent); color:var(--ap-accent-ink) }
-button[value=no] { margin-top:4px; font-size:14px; text-decoration:underline; text-underline-offset:4px }
-footer { display:flex; justify-content:center; flex-wrap:wrap; margin-top:12px; gap:0 16px; font-size:13px }
+button[value=no] { margin-top:2px; font-size:13px; font-weight:400; color:var(--ap-muted); text-decoration:underline; text-underline-offset:4px }
+footer { display:flex; justify-content:center; flex-wrap:wrap; margin-top:8px; gap:0 12px; font-size:12px; color:var(--ap-muted) }
 select { min-width:44px; max-width:100%; text-align:center; padding:0 }
-#palette { width:100%; border-bottom:1px solid var(--ap-line) }
 option { background:var(--ap-field); color:var(--ap-ink) }
-:focus-visible { outline:3px solid var(--ap-focus); outline-offset:3px }
+:focus-visible { outline:2px solid var(--ap-focus); outline-offset:2px }
+@media(min-width:1024px) { button[value=yes] { min-height:40px } }
 @media(max-width:390px) { body { padding:16px } }
 `;
 const styleHash = createHash('sha256').update(css).digest('base64');
@@ -141,8 +141,6 @@ function page(q: URLSearchParams): string {
 <button name="mfa" value="no">${copy('MFA olmadan (hata denemesi)', 'Without MFA (test failure)')}</button>
 </form>
 <footer>
-<select id="palette" aria-label="Renk paleti / Palette">${palettes.map(([tr, en], i) =>
-    `<option value="${i}"${i === DEFAULT_PALETTE ? ' selected' : ''}>${esc(tr)} / ${esc(en)}</option>`).join('')}</select>
 <select id="mode" aria-label="Tema / Theme"><option value="auto">Sistem / Auto</option><option value="light">Açık / Light</option><option value="dark">Koyu / Dark</option></select>
 <select id="language" aria-label="Dil / Language"><option value="tr">TR</option><option value="en">EN</option></select>
 </footer></main></body></html>`;

@@ -12,5 +12,4 @@ export {
   type Video,
   type VideoName,
 } from './catalog.ts';
-export { DEFAULT_PALETTE } from './palette-defaults.ts';
-export { Preferences, usePalette } from './preferences.tsx';
+export { Preferences } from './preferences.tsx';

@@ -57,14 +57,19 @@ interface Messages {
     opensNewTab: string;
     forgotHelp: string;
     backToLogin: string;
+    privacyLink: string;
+    termsLink: string;
+    legalDraft: string;
+    privacyTitle: string;
+    privacyLead: string;
+    privacyItems: readonly { title: string; text: string }[];
+    termsTitle: string;
+    termsLead: string;
+    termsItems: readonly { title: string; text: string }[];
     button: string;
     devButton: string;
     working: string;
     failed: string;
-    palette: string;
-    panelTitle: string;
-    panelLead: string;
-    panelLine: string;
     panelFoot: string;
   };
   callback: {
@@ -369,14 +374,31 @@ const tr: Messages = {
     opensNewTab: ' (yeni sekmede açılır)',
     forgotHelp: 'Doğrulama cihazını kaybettiysen şirketinin BT ekibine yaz.',
     backToLogin: 'Girişe dön',
+    privacyLink: 'Gizlilik',
+    termsLink: 'Hizmet sözleşmesi',
+    legalDraft: 'Taslak metin. Yayından önce hukuk incelemesinden geçecek.',
+    privacyTitle: 'Gizlilik',
+    privacyLead: 'Panel, şirket hesabınla giriş yapan çalışanların verisini nasıl işler.',
+    privacyItems: [
+      { title: 'İşlenen veriler', text: 'Şirket hesabından gelen adın ve iş e-postan, oturum bilgin ve panelde yaptığın işlemlerin kaydı.' },
+      { title: 'Amaç', text: 'Kimliğini doğrulamak, yetkini belirlemek ve yapılan işlemleri denetlenebilir tutmak.' },
+      { title: 'Parola', text: 'Panel parola tutmaz. Giriş şirketinin kimlik sağlayıcısı üzerinden yapılır.' },
+      { title: 'Bu tarayıcıda', text: 'Tema ve dil tercihin yalnız bu tarayıcıda saklanır.' },
+      { title: 'Haklar ve iletişim', text: 'Veri sorumlusu bilgisi, saklama süreleri ve başvuru yolu yayından önce bu sayfaya eklenecek.' },
+    ],
+    termsTitle: 'Hizmet sözleşmesi',
+    termsLead: 'Yönetim panelini kullanırken geçerli kurallar.',
+    termsItems: [
+      { title: 'Kimler kullanır', text: 'Panel yalnız yetkilendirilmiş çalışanlar içindir. Rolü yönetici verir, ikinci bir yönetici onaylar.' },
+      { title: 'Hesap', text: 'Şirket hesabınla girersin. Hesabını ve doğrulama cihazını başkasıyla paylaşma.' },
+      { title: 'Veri', text: 'Müşteri ve tesis verisini yalnız işin için kullan; panel dışına taşıma.' },
+      { title: 'Kayıt', text: 'Panelde yapılan işlemler denetim kaydına yazılır.' },
+      { title: 'Erişimin sonu', text: 'Rolün geri alındığında ya da şirket hesabın kapandığında erişimin biter.' },
+    ],
     button: 'Google ile devam et',
     devButton: 'Deneme hesabı seç',
     working: 'Yönlendiriliyor…',
     failed: 'Giriş başlatılamadı. Biraz sonra yeniden dene.',
-    palette: 'Renk paleti',
-    panelTitle: 'Yönetim paneline hoş geldin',
-    panelLead: 'Tesisleri ve doğrulamaları tek yerden yönet.',
-    panelLine: 'Her hafta sonu planı doğrulanmış veriyle başlar.',
     panelFoot: 'Yalnız yetkili ekip üyeleri içindir; her işlem denetim kaydına yazılır.',
   },
   callback: {
@@ -665,14 +687,31 @@ const en: Messages = {
     opensNewTab: ' (opens in a new tab)',
     forgotHelp: 'Lost your verification device? Contact your company IT team.',
     backToLogin: 'Back to sign in',
+    privacyLink: 'Privacy',
+    termsLink: 'Terms of service',
+    legalDraft: 'Draft text. It will go through legal review before launch.',
+    privacyTitle: 'Privacy',
+    privacyLead: 'How the panel handles the data of staff who sign in with a work account.',
+    privacyItems: [
+      { title: 'Data we process', text: 'Your name and work email from your company account, your session, and a record of what you do in the panel.' },
+      { title: 'Purpose', text: 'To verify who you are, decide what you may do, and keep actions auditable.' },
+      { title: 'Password', text: 'The panel stores no password. You sign in through your company identity provider.' },
+      { title: 'In this browser', text: 'Your theme and language choice stay in this browser only.' },
+      { title: 'Rights and contact', text: 'The data controller, retention periods and how to make a request will be added here before launch.' },
+    ],
+    termsTitle: 'Terms of service',
+    termsLead: 'Rules that apply when you use the admin panel.',
+    termsItems: [
+      { title: 'Who may use it', text: 'The panel is for authorised staff only. An admin assigns your role and a second admin approves it.' },
+      { title: 'Account', text: 'You sign in with your work account. Do not share it or your verification device.' },
+      { title: 'Data', text: 'Use customer and property data for your work only; do not take it out of the panel.' },
+      { title: 'Records', text: 'Actions in the panel are written to the audit log.' },
+      { title: 'End of access', text: 'Access ends when your role is removed or your work account is closed.' },
+    ],
     button: 'Continue with Google',
     devButton: 'Choose a test account',
     working: 'Redirecting…',
     failed: 'Could not start sign-in. Try again shortly.',
-    palette: 'Colour palette',
-    panelTitle: 'Welcome to the admin panel',
-    panelLead: 'Manage places and verification in one place.',
-    panelLine: 'Every weekend plan starts with verified data.',
     panelFoot: 'For authorised team members only; every action is written to the audit log.',
   },
   callback: {

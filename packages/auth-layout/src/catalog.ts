@@ -9,7 +9,10 @@ export type PhotoName =
   | 'ormanda-ucak'
   | 'kiyi-kampi'
   | 'sade-oturma-odasi'
-  | 'sade-yemek-odasi';
+  | 'sade-yemek-odasi'
+  | 'sade-masa'
+  | 'palmiye-ucak'
+  | 'sahilde-ucak';
 export type VideoName = 'sisli-gol';
 export type Lang = 'tr' | 'en';
 
@@ -144,6 +147,42 @@ export const PHOTOS: Record<PhotoName, Photo> = {
     position: '50% 50%',
     dominant: '#a89888',
     ...variants('sade-yemek-odasi', [640, 960], [1066, 1600], [853, 1280]),
+  },
+  'sade-masa': {
+    name: 'sade-masa',
+    photographer: 'Juan Tapias',
+    sourceUrl: 'https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/',
+    alt: {
+      tr: 'Ahşap yemek masası, hasır sarkıt lamba ve masada iki fincan',
+      en: 'A wooden dining table under a woven pendant lamp, with two cups on it',
+    },
+    position: '50% 55%',
+    dominant: '#a0876f',
+    ...variants('sade-masa', [640, 960], [1067, 1600], [854, 1280]),
+  },
+  'palmiye-ucak': {
+    name: 'palmiye-ucak',
+    photographer: 'Javon Swaby',
+    sourceUrl: 'https://www.pexels.com/photo/low-angle-view-of-plane-passing-above-coconut-trees-2805672/',
+    alt: {
+      tr: 'Palmiyelerin arasından aşağıdan görünen, gökyüzünde geçen bir uçak',
+      en: 'A plane passing overhead, seen from below between palm trees',
+    },
+    position: '50% 30%',
+    dominant: '#766b64',
+    ...variants('palmiye-ucak', [640, 960], [1067, 1600], [854, 1280]),
+  },
+  'sahilde-ucak': {
+    name: 'sahilde-ucak',
+    photographer: 'Lucas Allmann',
+    sourceUrl: 'https://www.pexels.com/photo/grayscale-photography-of-woman-on-seashore-612875/',
+    alt: {
+      tr: 'Alacakaranlıkta kıyıda arkası dönük duran biri ve denizin üstünde alçalan bir uçak',
+      en: 'A person seen from behind on the shore at dusk as a plane descends over the sea',
+    },
+    position: '52% 50%',
+    dominant: '#707677',
+    ...variants('sahilde-ucak', [960, 641], [1600, 1068], [1280, 854]),
   },
 };
 

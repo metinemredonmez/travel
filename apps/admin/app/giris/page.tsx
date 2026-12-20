@@ -8,11 +8,15 @@
 // - Kayıt ol: aynı SSO girişini başlatır; ilk girişte rolsüz hesap açılır (JIT), rolü yönetici verir, her rol ikinci
 //   bir yöneticinin onayından geçer (ADM-07). Davetsiz rol yok (AZ-05).
 // - Şifremi unuttum: panel parola tutmaz; parola şirket Google hesabındadır, kurtarma Google'ın sayfasındadır.
-// Görünüm adresin `#kayit` / `#sifremi-unuttum` parçasıyla paylaşılabilir.
+// Gizlilik ve hizmet sözleşmesi de birer görünümdür (sahip, 20.12.2026). [HUKUK-UZMAN] Metinler taslaktır; veri
+// sorumlusu bilgisi, saklama süreleri ve başvuru yolu hukuk incelemesiyle eklenecek (G-60).
+// Görünüm adresin `#kayit` / `#sifremi-unuttum` / `#gizlilik` / `#kosullar` parçasıyla paylaşılabilir.
 // Üretimde IdP Google Workspace (EKSIKLER karar 15); yerelde ikinci düğme yerel deneme IdP'sini açar.
-// Düzen ortak fotoğraflı giriş kalıbıdır (@travel/auth-layout): geniş ekranda solda sisli göl videosu, dar ekranda
-// üstte poster karesi.
+// Düzen ortak fotoğraflı giriş kalıbıdır (@travel/auth-layout). Her görünümün solunda kendi fotoğrafı var (sahip
+// kararı, 20.12.2026): girişte sisli göl videosu, kayıtta sisli kamp sabahı, şifremi unuttumda ormandaki uçak,
+// gizlilikte sade oturma odası, hizmet sözleşmesinde sade yemek odası.
 import { useRouter } from 'next/navigation';
+import type { PhotoName } from '@travel/auth-layout';
 import { AuthFrame, authButton } from '@/components/auth-frame';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Icons } from '@/components/ingot/shell/kit';
@@ -22,7 +26,7 @@ import { takeReturn } from '@/lib/session';
 
 function GoogleMark() {
   return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden focusable="false">
+    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden focusable="false">
       <path className="tr-g-red" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
       <path className="tr-g-blue" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
       <path className="tr-g-yellow" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
@@ -35,25 +39,32 @@ const EMAIL = /^[^@\s]+@[^@\s]+$/;
 /** Google hesap kurtarma sayfası (üretimde IdP Google Workspace; EKSIKLER karar 15). */
 const GOOGLE_RECOVERY = 'https://accounts.google.com/signin/recovery';
 
-type View = 'login' | 'register' | 'forgot';
-const HASH: Record<View, string> = { login: '', register: '#kayit', forgot: '#sifremi-unuttum' };
+type View = 'login' | 'register' | 'forgot' | 'privacy' | 'terms';
+const HASH: Record<View, string> = {
+  login: '', register: '#kayit', forgot: '#sifremi-unuttum', privacy: '#gizlilik', terms: '#kosullar',
+};
+const PHOTO: Record<View, PhotoName> = {
+  login: 'sisli-gol',
+  register: 'sisli-kamp-sabahi',
+  forgot: 'ormanda-ucak',
+  privacy: 'sade-oturma-odasi',
+  terms: 'sade-yemek-odasi',
+};
 
 function viewFromHash(hash: string): View {
-  if (hash === HASH.register) return 'register';
-  if (hash === HASH.forgot) return 'forgot';
-  return 'login';
+  return (Object.keys(HASH) as View[]).find((view) => view !== 'login' && HASH[view] === hash) ?? 'login';
 }
 
+// Sade görünüm (sahip, 20.12.2026): kalın yazı yok; alan ve düğme geniş ekranda 40 px, dar ekranda 44 px. Dar ekranda
+// alan yazısı 16 px kalır (iOS odakta yakınlaştırmasın).
 const field =
-  'h-12 w-full rounded-fu-lg border border-fu-line bg-fu-surface px-4 text-base text-fu-ink placeholder:text-fu-faint focus-visible:border-fu-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fu-accent aria-invalid:border-fu-negative-text';
+  'h-11 w-full rounded-fu-md border border-fu-line bg-fu-surface px-3 text-base text-fu-ink placeholder:text-fu-faint focus-visible:border-fu-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fu-accent aria-invalid:border-fu-negative-text lg:h-10 lg:text-sm';
 const quietLink =
   'inline-flex min-h-11 min-w-11 items-center rounded-fu-sm text-fu-muted underline-offset-4 hover:text-fu-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
 const inkLink =
-  'inline-flex min-h-11 min-w-11 items-center rounded-fu-sm font-medium text-fu-ink underline underline-offset-4 decoration-fu-line-strong hover:decoration-fu-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
-// Ortak düğme sınıflarından daha iri ve gölgesiz: girişte tek ana eylem öne çıkar.
-const buttonBase =
-  'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-fu-lg px-4 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent disabled:cursor-not-allowed disabled:opacity-60';
-const plainButton = `${buttonBase} border border-fu-line bg-fu-surface text-fu-ink hover:bg-fu-hover`;
+  'inline-flex min-h-11 min-w-11 items-center rounded-fu-sm text-fu-ink underline underline-offset-4 decoration-fu-line hover:decoration-fu-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
+const plainButton =
+  'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-fu-md border border-fu-line bg-fu-surface px-4 text-sm text-fu-ink transition-colors hover:bg-fu-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-10';
 
 export default function LoginPage() {
   const { m } = useI18n();
@@ -116,11 +127,11 @@ export default function LoginPage() {
   };
 
   const heading = (title: string, lead: string) => (
-    <header className="mb-5">
-      <h1 id="auth-title" tabIndex={-1} className="text-4xl font-semibold leading-tight tracking-tight text-fu-ink focus:outline-none">
+    <header className="mb-6">
+      <h1 id="auth-title" tabIndex={-1} className="text-2xl font-normal leading-tight tracking-tight text-fu-ink focus:outline-none">
         {title}
       </h1>
-      <p className="mt-2 text-base text-fu-muted">{lead}</p>
+      <p className="mt-1.5 text-sm text-fu-muted">{lead}</p>
     </header>
   );
 
@@ -128,7 +139,7 @@ export default function LoginPage() {
     <>
       <form noValidate onSubmit={submit} aria-labelledby="auth-title">
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <label htmlFor="login-email" className="text-sm font-medium text-fu-ink">{m.login.emailLabel}</label>
+          <label htmlFor="login-email" className="text-sm text-fu-muted">{m.login.emailLabel}</label>
           {view === 'login' && link('forgot', m.login.forgotLink, `text-sm ${quietLink}`)}
         </div>
         <input
@@ -151,26 +162,49 @@ export default function LoginPage() {
           className={field}
         />
         {invalid && <p role="alert" id="login-email-error" className="mt-2 text-sm text-fu-negative-text">{m.login.emailInvalid}</p>}
-        <button type="submit" className={`${authButton} mt-4`} disabled={busy}>
+        <button type="submit" className={`${authButton} mt-3`} disabled={busy}>
           {busy ? m.login.working : submitLabel}
-          {!busy && <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>}
+          {!busy && <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>}
         </button>
       </form>
-      <div className="my-4 flex items-center gap-3 text-sm text-fu-faint" role="separator" aria-label={m.login.or}>
+      <div className="my-4 flex items-center gap-3 text-xs text-fu-faint" role="separator" aria-label={m.login.or}>
         <span className="h-px flex-1 bg-fu-line opacity-30" aria-hidden />
         <span aria-hidden>{m.login.or}</span>
         <span className="h-px flex-1 bg-fu-line opacity-30" aria-hidden />
       </div>
       <button type="button" className={plainButton} disabled={busy} onClick={() => void start()}>
-        {local ? <Icons.Shield size={16} /> : <GoogleMark />}
+        {local ? <Icons.Shield size={14} /> : <GoogleMark />}
         {local ? m.login.devButton : googleLabel}
       </button>
       {failed && <p className="mt-3 text-sm text-fu-negative-text" role="alert">{m.login.failed}</p>}
     </>
   );
 
+  const legalLinks = (
+    <p className="mt-6 flex justify-center gap-4 text-xs">
+      {link('privacy', m.login.privacyLink, quietLink)}
+      {link('terms', m.login.termsLink, quietLink)}
+    </p>
+  );
+
+  const legal = (title: string, lead: string, items: readonly { title: string; text: string }[]) => (
+    <>
+      {heading(title, lead)}
+      <dl className="flex flex-col gap-3 text-sm">
+        {items.map((item) => (
+          <div key={item.title}>
+            <dt className="text-fu-ink">{item.title}</dt>
+            <dd className="text-fu-muted">{item.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-5 text-xs text-fu-muted">{m.login.legalDraft}</p>
+      <p className="mt-3 text-center text-sm">{link('login', m.login.backToLogin, inkLink)}</p>
+    </>
+  );
+
   return (
-    <AuthFrame>
+    <AuthFrame photo={PHOTO[view]}>
       <div className="flex w-full flex-col">
         {view === 'login' && (
           <>
@@ -179,6 +213,7 @@ export default function LoginPage() {
             <p className="mt-5 text-center text-sm text-fu-muted">
               {m.login.noAccount} {link('register', m.login.registerLink, inkLink)}
             </p>
+            {legalLinks}
           </>
         )}
 
@@ -189,6 +224,7 @@ export default function LoginPage() {
             <p className="mt-5 text-center text-sm text-fu-muted">
               {m.login.haveAccount} {link('login', m.login.loginLink, inkLink)}
             </p>
+            {legalLinks}
           </>
         )}
 
@@ -203,6 +239,9 @@ export default function LoginPage() {
             <p className="mt-5 text-center text-sm">{link('login', m.login.backToLogin, inkLink)}</p>
           </>
         )}
+
+        {view === 'privacy' && legal(m.login.privacyTitle, m.login.privacyLead, m.login.privacyItems)}
+        {view === 'terms' && legal(m.login.termsTitle, m.login.termsLead, m.login.termsItems)}
       </div>
     </AuthFrame>
   );

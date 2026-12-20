@@ -47,8 +47,12 @@
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(to top, var(--ap-shade), var(--ap-safe) 11rem, transparent 24rem),
-    linear-gradient(var(--ap-shade), var(--ap-safe) 5.5rem, transparent 18rem);
+    linear-gradient(to top, var(--ap-shade), var(--ap-safe) 5rem, transparent 13rem),
+    linear-gradient(var(--ap-shade), var(--ap-safe) 3.5rem, transparent 10rem);
+}
+/* Fotoğrafın üstünde yazı yoksa (yalnız marka) alt gölge de yok: fotoğraf olduğu gibi görünür. */
+.ap-media:not(:has(.ap-copy)) .ap-scrim {
+  background: linear-gradient(var(--ap-shade), var(--ap-safe) 3.5rem, transparent 9rem);
 }
 
 .ap-overlay {
@@ -65,43 +69,44 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 1rem;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-size: 0.875rem;
+  font-weight: 400;
+  letter-spacing: -0.005em;
 }
 
 /* Marka işareti: fotoğrafın üstünde damla biçiminde harf. */
 .ap-mark {
   display: inline-grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: 1.5rem;
+  height: 1.5rem;
   background: var(--ap-white);
   color: var(--tr-900);
   border-radius: 50% 50% 50% 18%;
   text-shadow: none;
-  font-size: 1.4rem;
+  font-size: 1rem;
   line-height: 1;
-  font-weight: 600;
+  font-weight: 400;
 }
 
+/* Sade görünüm (sahip, 20.12.2026): fotoğraf öne çıkar; üstündeki yazı küçük ve ince, kalın yazı yok. */
 .ap-copy {
-  max-width: 32rem;
+  max-width: 24rem;
   text-wrap: balance;
 }
 
 .ap-title {
   margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
 }
 
 .ap-lead {
   display: none;
-  margin: 0.75rem 0 0;
-  font-size: 1rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--ap-white);
 }
@@ -112,12 +117,12 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 5.25rem 1.5rem 2rem;
+  padding: 4.5rem 1.5rem 2rem;
 }
 
 .ap-panel-inner {
   width: 100%;
-  max-width: 25rem;
+  max-width: 21rem;
 }
 
 /* Geniş ekran: iki sütun, fotoğraf sol yarıda ve sayfa kaydırılsa da yerinde. */
@@ -140,15 +145,8 @@
     padding: 3rem;
   }
 
-  .ap-brand {
-    font-size: 1.125rem;
-  }
-
   .ap-title {
-    font-size: clamp(2.25rem, 3.6vw, 4rem);
-    line-height: 1.08;
-    letter-spacing: -0.045em;
-    text-wrap: balance;
+    font-size: 1.125rem;
   }
 
   .ap-lead {
@@ -192,13 +190,13 @@
 /* Durdurma düğmesi sağ üstte, marka satırıyla aynı hizada (alttaki başlıkla çakışmaz). */
 .ap-video-toggle {
   position: absolute;
-  top: 2.75rem;
+  top: 2.625rem;
   right: 3rem;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2.25rem;
+  height: 2.25rem;
   padding: 0;
   border: 1px solid var(--ap-white);
   border-radius: 999px;
@@ -234,44 +232,38 @@
 
 .ap-tools {
   position: absolute;
-  top: calc(clamp(10rem, 23svh, 14rem) + 0.6rem);
-  right: 1.25rem;
+  top: calc(clamp(10rem, 23svh, 14rem) + 0.5rem);
+  right: 1rem;
   display: flex;
-  gap: 0.25rem;
+  gap: 0.125rem;
   align-items: center;
-  font: 500 0.8125rem/1.4 system-ui, sans-serif;
+  font: 400 0.8125rem/1.4 system-ui, sans-serif;
+  color: var(--ap-muted);
 }
-.ap-tools button, .ap-tools select, .ap-tools label {
+/* Dar ekranda dokunma alanı 44 px; geniş ekranda 36 px. */
+.ap-tools button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   border: none;
-  border-radius: 1.5rem;
+  border-radius: 0.5rem;
   padding: 0;
   color: inherit;
   background: transparent;
   font: inherit;
   cursor: pointer;
 }
-.ap-tools label { gap: 0.5rem; padding: 0 0.65rem; }
-.ap-tools select { border-radius: 0; max-width: 40vw; }
-.ap-tools option { color: var(--ap-ink); background: var(--ap-field); }
-.ap-tools :is(button,label):hover { background: var(--ap-soft); }
+.ap-tools button:hover { color: var(--ap-ink); background: var(--ap-soft); }
 .ap-tools :focus-visible { outline: 2px solid var(--ap-focus); outline-offset: 2px; }
-.ap-sample {
-  width: 1rem;
-  height: 1rem;
-  border-radius: 50%;
-  background: linear-gradient(125deg,var(--tr-700) 40%,var(--tr-500) 40% 70%,var(--tr-300) 70%);
-  box-shadow: 0 0 0 1px var(--ap-line);
-}
 @media (min-width: 1024px) {
-  .ap-tools { top: 2rem; right: 2.5rem; }
+  .ap-tools { top: 2.625rem; right: 3rem; }
+  .ap-tools button { min-width: 2.25rem; min-height: 2.25rem; }
 }
 @media (max-width: 1023px) {
   .ap-media { min-height: max-content; }
-  .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 3rem, var(--ap-mid) 50%, var(--ap-safe) calc(100% - 3rem), var(--ap-shade)); }
+  .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 2.5rem, var(--ap-mid) 50%, var(--ap-safe) calc(100% - 2.5rem), var(--ap-shade)); }
+  .ap-media:not(:has(.ap-copy)) .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 2.5rem, transparent 6.5rem); }
 }
