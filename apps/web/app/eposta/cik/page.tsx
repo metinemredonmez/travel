@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AuthPage } from '../../auth-page';
 import { UnsubscribeForm } from './unsubscribe-form';
 
 export const metadata: Metadata = {
@@ -12,9 +13,9 @@ export const dynamic = 'force-dynamic';
 
 export default function MarketingUnsubscribePage() {
   return (
-    <main className="narrow">
+    <AuthPage photo="ayvalik-aksamustu-cadir">
       <h1>Kampanya e-postalarından çık</h1>
       <UnsubscribeForm />
-    </main>
+    </AuthPage>
   );
 }

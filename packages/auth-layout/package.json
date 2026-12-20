@@ -1,0 +1,23 @@
+{
+  "name": "@travel/auth-layout",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fotoğraflı giriş kalıbı: yönetim paneli ve web'in giriş, onay ve izin sayfaları ortak kullanır. React uygulamadan gelir. Fotoğraflar yerel (Unsplash Lisansı; FOTOGRAF_KAYNAKLARI.md).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~6.0.3"
+  }
+}

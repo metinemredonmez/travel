@@ -13,6 +13,8 @@ const config: NextConfig = {
     ? { rewrites: () => Promise.resolve([{ source: '/admin/v1/:path*', destination: `${adminInternalUrl}/admin/v1/:path*` }]) }
     : { output: 'export' as const }),
   images: { unoptimized: true },
+  // Ortak fotoğraflı giriş kalıbı TypeScript kaynağı olarak gelir; fotoğraflar /_next/static/media/ altına kopyalanır.
+  transpilePackages: ['@travel/auth-layout'],
 };
 
 export default config;

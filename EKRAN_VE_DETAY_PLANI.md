@@ -118,13 +118,35 @@ flowchart LR
 
 | Kod | Ekran | Amaç | Bileşenler | Form | Düğmeler | Boş ve hata | Uçlar | Rol | Ekran | Backend | Dünya örneği |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| U-10 | Giriş `/giris` | E-posta koduyla ya da Apple/Google ile giriş | İki adım (e-posta, kod); davet kodu alanı (kapalı beta); OIDC düğmeleri | E-posta, 6 haneli kod, davet kodu | "Kod gönder", "Giriş yap", "Apple ile", "Google ile" | Yanlış kod mesajı (O-05); CAPTCHA gerektiğinde | `POST /v1/auth/otp/request`, `…/verify`, `POST /v1/auth/oidc/{provider}/start`, `…/callback` | Herkes | Kısmen (OIDC yok, girişten sonra çıkmaz sokak, Y-04) | Var | — |
-| U-11 | Giriş bağlantısı `/giris/baglanti` | E-postadaki tek kullanımlık bağlantıyla giriş | Bekleme ve sonuç | — | "Devam et" | Kullanılmış ya da süresi dolmuş: kodla girişe yönlendir | `POST /v1/auth/otp/link` | Herkes | Var (D3-01, 18.12.2026: açılınca istek yok, "Giriş yap" ile; görsel tasarım W-1'de) | Var | — |
+| U-10 | Giriş `/giris` | E-posta koduyla ya da Apple/Google ile giriş | İki adım (e-posta, kod); davet kodu alanı (kapalı beta); OIDC düğmeleri | E-posta, 6 haneli kod, davet kodu | "Kod gönder", "Giriş yap", "Apple ile", "Google ile" | Yanlış kod mesajı (O-05); CAPTCHA gerektiğinde | `POST /v1/auth/otp/request`, `…/verify`, `POST /v1/auth/oidc/{provider}/start`, `…/callback` | Herkes | Kısmen (OIDC yok, girişten sonra çıkmaz sokak, Y-04; fotoğraflı kalıp 20.12.2026) | Var | — |
+| U-11 | Giriş bağlantısı `/giris/baglanti` | E-postadaki tek kullanımlık bağlantıyla giriş | Bekleme ve sonuç | — | "Devam et" | Kullanılmış ya da süresi dolmuş: kodla girişe yönlendir | `POST /v1/auth/otp/link` | Herkes | Var (D3-01, 18.12.2026: açılınca istek yok, "Giriş yap" ile; fotoğraflı kalıp 20.12.2026; kalan görsel tasarım W-1'de) | Var | — |
 | U-12 | Bekleme listesi `/bekleme-listesi` | Kapalı betada davetsiz kullanıcı | Açıklama, e-posta | E-posta, rıza | "Listeye yaz" | Her durumda aynı onay mesajı (adresin listede olup olmadığı söylenmez; ACC-03 AC3); saatte 5 deneme sınırı. Pazarlama kutucuğu işaretliyse mesaj "onay bağlantısı için e-postanıza bakın" der (0056) | `POST /v1/waitlist` | Herkes | Yok (Y-05) | Var (G-01, 18.12.2026) | — |
-| U-12a | E-posta izni onayı `/bekleme/onay` | E-postadaki çift onay bağlantısı (0056, D4-04) | Açıklama ve tek düğme | — | "Onaylıyorum" | Açılınca istek gitmez; geçersiz, kullanılmış ya da süresi geçmiş bağlantıda tek tip mesaj | `POST /v1/waitlist/marketing-confirmation` | Herkes | Var (18.12.2026, giriş bağlantısı sayfasının deseniyle; görsel tasarım W-1'de) | Var | Mailchimp, Substack çift onayı |
-| U-12b | E-postalardan çık `/eposta/cik` | Pazarlama iletisinin sonundaki çıkma bağlantısı (0058, ACC-06 AC3) | Açıklama ve tek düğme; sonuç mesajı | — | "E-postalardan çık" | Açılınca istek gitmez (ön yükleme reti tetiklemez); token adres çubuğundan silinir; geçersiz ya da süresi geçmiş bağlantıda tek tip mesaj ve hesap ayarı / İYS yolu; tekrar kullanım aynı sonucu verir | `POST /v1/marketing-unsubscribe/{unsubscribeToken}` (posta sağlayıcısının tek tıkla reti de aynı uç) | Herkes | Var (18.12.2026, onay sayfasının deseniyle; görsel tasarım W-1'de) | Var | Gmail ve Yahoo tek tıkla ret kuralı (RFC 8058), Mailchimp çıkma sayfası |
+| U-12a | E-posta izni onayı `/bekleme/onay` | E-postadaki çift onay bağlantısı (0056, D4-04) | Açıklama ve tek düğme | — | "Onaylıyorum" | Açılınca istek gitmez; geçersiz, kullanılmış ya da süresi geçmiş bağlantıda tek tip mesaj | `POST /v1/waitlist/marketing-confirmation` | Herkes | Var (18.12.2026, giriş bağlantısı sayfasının deseniyle; fotoğraflı kalıp 20.12.2026; kalan görsel tasarım W-1'de) | Var | Mailchimp, Substack çift onayı |
+| U-12b | E-postalardan çık `/eposta/cik` | Pazarlama iletisinin sonundaki çıkma bağlantısı (0058, ACC-06 AC3) | Açıklama ve tek düğme; sonuç mesajı | — | "E-postalardan çık" | Açılınca istek gitmez (ön yükleme reti tetiklemez); token adres çubuğundan silinir; geçersiz ya da süresi geçmiş bağlantıda tek tip mesaj ve hesap ayarı / İYS yolu; tekrar kullanım aynı sonucu verir | `POST /v1/marketing-unsubscribe/{unsubscribeToken}` (posta sağlayıcısının tek tıkla reti de aynı uç) | Herkes | Var (18.12.2026, onay sayfasının deseniyle; fotoğraflı kalıp 20.12.2026; kalan görsel tasarım W-1'de) | Var | Gmail ve Yahoo tek tıkla ret kuralı (RFC 8058), Mailchimp çıkma sayfası |
 | U-26 | Hesap `/hesap` | Profil, çıkış noktaları, izinler, IBAN, cihazlar | Sekmeler: Profil, Çıkış noktaları, Tercihler ve AI (A-09), İzinler, Ödeme bilgisi (IBAN), Cihazlar, Veri ve silme | Ad, kayıtlı çıkış (ilçe), analitik ve pazarlama izni, IBAN | "Kaydet", "Sil", "Verimi indir", "Hesabı sil", "Çıkış" | IBAN bayrak kapalıysa sekme gizli değil, açıklama | `GET/PATCH/DELETE /v1/me`, `…/saved-origins`, `PUT /v1/me/consents`, `…/payout-info`, `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `POST /v1/me/restore`, `POST /v1/auth/logout` | Hesap sahibi | Yok | Var (`PATCH /v1/me`, G-01; kişisel AI anahtarı `aiEnabled`, G-02; 18.12.2026) | Mindtrip düzeltilebilir profil, TripIt AI kapatma |
 | U-27 | Dışa aktarma indirme `/veri/[token]` | 15 dk'lık tek kullanımlık bağlantı | İndirme ve süre | — | "İndir" | Süresi dolmuş | `GET /v1/data-exports/{exportToken}` | Bağlantıyı alan | Yok | Var | — |
+
+
+**Fotoğraflı sayfa kalıbı (20.12.2026).** Giriş, giriş bağlantısı, e-posta izni onayı ve abonelikten çıkış sayfaları ortak `@travel/auth-layout` paketini kullanır. Yönetim panelinin `/giris` ve `/giris/donus` sayfaları da aynı paketi kullanır.
+
+- **Düzen:** Geniş ekranda (1024 px ve üstü) sol yarıda bölge fotoğrafı, sağ yarıda içerik. Dar ekranda fotoğraf üstte bir şerittir.
+- **Fotoğraf:** Koyu karartma katmanının üstünde beyaz marka, başlık ve kaynak satırı ("Fotoğraf: <fotoğrafçı> · Unsplash").
+- **Erişilebilirlik:** İçerik DOM'da fotoğraftan önce gelir, böylece klavye odağı önce forma gider.
+- **Tema ve hareket:** Açık ve koyu tema var; hareket azaltma ayarında solma geçişi kapanır.
+- **Fotoğraf dosyaları:**
+  - Fotoğraflar uygulamanın kendi origin'inden gelir (CSP `img-src 'self'`).
+  - AVIF önceden yüklenir; WebP ve JPG yedektir.
+  - Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+- **Sayfa ve fotoğraf eşlemesi:**
+
+| Sayfa | Fotoğraf |
+|---|---|
+| Panel girişi | Sapanca Gölü iskelesi |
+| Web girişi ve giriş bağlantısı | İğneada kanoları |
+| E-posta izni onayı | Ormanda ahşap ev |
+| Abonelikten çıkış | Ayvalık'ta akşamüstü çadır |
+
+Kartepe ve Sapanca orman fotoğrafları ileride gelecek kayıt, üyelik ve gizlilik sayfaları için ayrıldı. Bu sayfalar yazılınca aynı kalıbı kullanır. Gizlilik ve aydınlatma metni hukuk incelemesini bekliyor **[HUKUK-UZMAN]**; kalıp metin içermez.
 
 #### 2.3 Grup planı
 
@@ -215,7 +237,7 @@ Menü, `yonetim-paneli` kuralına göre sabit ve her sayfada aynı. Hiçbir sayf
 | A-20 | Raporlar | Analitik ve talep haritası | PLT-01 sayaçları (bugün CLI), boş sonuç veren aramalar (A-20) | **Yeni** uçlar | admin | ADM-10 |
 | A-21 | Hesap | Hesabım | Oturum, MFA, yeniden doğrulama, çıkış | `GET /admin/v1/me`, `POST /admin/v1/auth/…` | Hepsi | ADM-S: **yapıldı (19.12.2026)** |
 
-**Panel kabuğu (ADM-S, 19.12.2026; ADM-07, 20.12.2026):** menüde 20 öğenin hepsi var ve her biri gerçek bir sayfa açar. A-01, A-17, A-18 ve A-21 çalışır; diğer 16 sayfa ekran kodunu, dilimini ve sözleşmedeki gereken rolleri gösterir. Menü rolleri sözleşmenin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.test.ts`). Giriş ekranları: `/giris` ve `/giris/donus` (yeniden doğrulama hatası ayrı ekran). Uç ↔ ekran sayıları: [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md).
+**Panel kabuğu (ADM-S, 19.12.2026; ADM-07, 20.12.2026):** menüde 20 öğenin hepsi var ve her biri gerçek bir sayfa açar. A-01, A-17, A-18 ve A-21 çalışır; diğer 16 sayfa ekran kodunu, dilimini ve sözleşmedeki gereken rolleri gösterir. Menü rolleri sözleşmenin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.test.ts`). Giriş ekranları: `/giris` ve `/giris/donus` (yeniden doğrulama hatası ayrı ekran); ikisi de fotoğraflı sayfa kalıbını kullanır (20.12.2026, §2.2). Uç ↔ ekran sayıları: [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md).
 
 **Dışarıda kalan alanlar (bilinçli karar gerekir):**
 - Kullanıcı tarafı veri dışa aktarma talepleri ve hesap silme kuyruğu: A-08'e eklenebilir.

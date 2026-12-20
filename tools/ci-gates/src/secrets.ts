@@ -59,7 +59,7 @@ export const RULES: SecretRule[] = [
 ];
 
 /** Taranmayan dosyalar: kilit dosyalarında bütünlük özetleri var, sır yok; görseller zaten ikili. */
-export const SKIP = ['pnpm-lock.yaml', '**/uv.lock', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.webp', '**/*.ico', '**/*.woff2', '**/*.pdf'];
+export const SKIP = ['pnpm-lock.yaml', '**/uv.lock', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.webp', '**/*.avif', '**/*.ico', '**/*.woff2', '**/*.pdf'];
 
 export function scanText(file: string, text: string, rules = RULES): Finding[] {
   const out: Finding[] = [];

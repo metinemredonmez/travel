@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AuthPage } from '../../auth-page';
 import { ConfirmForm } from './confirm-form';
 
 export const metadata: Metadata = {
@@ -12,9 +13,9 @@ export const dynamic = 'force-dynamic';
 
 export default function WaitlistConfirmPage() {
   return (
-    <main className="narrow">
+    <AuthPage photo="ahsap-bungalov-orman">
       <h1>Kampanya e-postası izni</h1>
       <ConfirmForm />
-    </main>
+    </AuthPage>
   );
 }

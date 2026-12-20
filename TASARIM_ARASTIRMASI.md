@@ -163,6 +163,12 @@ Kaynak: Pratt tasarım eleştirisi, 02.2026 (B).
 - Uygulama indirmeden katılım.
 - Görsel dil parti değil, doğa: bölge fotoğrafı ve sade yazı.
 
+**Giriş ve tek işlemli sayfalar (uygulandı, 20.12.2026)**
+- Kalıp: geniş ekranda yarı yarıya bölge fotoğrafı ve form; dar ekranda üstte fotoğraf şeridi. Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2.
+- Fotoğraflar pilot bölgelerden (Sapanca, Kartepe, İğneada) ve aynı his için Ayvalık'tan; hepsi ücretsiz Unsplash Lisansı ile. Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+- Renk fotoğraftan gelir. Arayüzde tek vurgu rengi (Okyanus mavisi) yalnız birincil düğmede ve bağlantıda.
+- **Öneri:** Pilot bölgelerde kendi çekimimiz olunca stok fotoğraflar değiştirilsin.
+
 **Mobil**
 - Alt menü EKRAN §2'deki kararla aynı: Keşfet, Planlar, Bildirimler, Hesap.
 - Seçenek: Partiful gibi ortada "Yeni plan" düğmesi.

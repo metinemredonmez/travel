@@ -131,6 +131,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-42 | Entegrasyon ve güvenlik olayları (Ekran A-16) | G-09 | 4 | M | 4 | Ö2 | ADM-12 |
 | G-43 | Tesis sahibi paneli | P10 | 4 | XL | 3 | Ö4 | Karar (PRD'de W, faz 2) |
 | G-44 | Rol talebinin karar notu sözleşmede ve panelde: not bugün veritabanına (`decision_note`) ve denetim kaydına yazılır, ama `RoleChangeRequest` şemasında alanı yok; A-18 talep listesi ve çekmecesi notu gösteremiyor. Sözleşmeye `decisionNote` eklenir, panel ret nedenini gösterir | ADM-07 tarayıcı turu (20.12.2026) | 2 | S | 5 | Ö2 | ADM-10 ile |
+| G-45 | Yerel ortamda ana API açılmıyor: "Yapılandırma eksik: PAYOUT_KEK_VERSION". Fotoğraflı giriş turunda web akışlarının başarılı yolu bu yüzden gezilemedi. Sahip yerel ortam dosyasına deneme değerini ekler; tur yeniden yapılır | Fotoğraflı giriş turu, F-O2 (20.12.2026) | 2 | S | 5 | Ö2 | W-1 öncesi |
 
 #### 1.3 Web (tanıtım sitesi ve uygulama)
 
@@ -138,7 +139,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 |---|---|---|---|---|---|---|---|
 | G-50 | Tasarım sistemi, koyu tema, landmark, 44 px dokunma alanı, geniş ekran düzeni | Y-02, D-01, D-02, D-07 | 5 | L | 5 | Ö1 | W-1 |
 | G-51 | Ana sayfa: değer önerisi, cümle kutusu, girişliyse "Devam eden planın" | Y-03, O-09, U-01, A-01 | 5 | M | 5 | Ö1 | W-1, W-2 |
-| G-52 | Giriş: bağlantı sayfası, OIDC düğmeleri, girişten sonra yönlendirme, yanlış kod mesajı | K-02, Y-04, O-05, U-10, U-11 | 5 | M | 5 | Ö1 | W-1 |
+| G-52 | Giriş: bağlantı sayfası, OIDC düğmeleri, girişten sonra yönlendirme, yanlış kod mesajı; fotoğraflı sayfa kalıbı yapıldı (20.12.2026, `@travel/auth-layout`; giriş, bağlantı, izin onayı, abonelikten çıkış ve panel girişi) | K-02, Y-04, O-05, U-10, U-11 | 5 | M | 5 | Ö1 | W-1 |
 | G-53 | Radar formu, sonuçlar, plan detayı, paylaşılan plan | K-01, U-02…U-05, P8 | 5 | L | 5 | Ö1 | W-2, W-3 |
 | G-54 | Tesis detayı: iletişim, konum, hava, fotoğraf, "Bu bilgi yanlış", "o hafta sonu açık" rozeti | K-03, O-01, O-02, O-06, Y-07, A-03 | 5 | M | 5 | Ö1 | W-3 |
 | G-55 | Web önbelleğinin yayında yenilenmesi (eski tarih sorunu) | Y-01 | 5 | S | 5 | Ö1 | W-1 |

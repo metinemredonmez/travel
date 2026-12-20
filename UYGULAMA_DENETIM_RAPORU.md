@@ -34,6 +34,7 @@ Yeni bir oturum buradan devam eder.
 | Backend'in verdiği ama web'de olmayan adresler | Doğrulandı (404) |
 | Mobil (375 px), tablet (768 px), koyu tema, klavye | Doğrulandı |
 | Admin paneli | Doğrulandı (19.12.2026, 9. bölüm) |
+| Fotoğraflı giriş sayfaları (web 4, panel 2) | Doğrulandı (20.12.2026, 11. bölüm); web formunun başarılı yolu denenmedi |
 | Mobil uygulama | Erişilemedi / henüz yok |
 | Dünya kıyası | Doğrulandı (3 araştırma, erişim 18.12.2026) |
 | Rapor | Tamamlandı |
@@ -841,6 +842,126 @@ Gerekçeler:
 ### Öneri
 
 - A-O4, A-O5, A-D4 ve A-D5 küçük; ADM-10 ile birlikte kapatılabilir.
+
+---
+
+## 11. Fotoğraflı giriş sayfaları (20.12.2026)
+
+**Kod sürümü:** `346b644` üstüne fotoğraflı kalıp değişiklikleri (bu bölümle aynı commit).
+
+**Ortam:**
+- Web üretim derlemesi (`next start`) 127.0.0.1:3000.
+- `api-admin` 127.0.0.1:3100: ayrı veritabanı, yerel deneme kimlik sağlayıcısı 127.0.0.1:3190.
+- Ana API yerelde başlamadı. Yerel yapılandırmada `PAYOUT_KEK_VERSION` yok. Web'in `/v1` istekleri 500 döndü.
+
+**Araçlar:**
+- Etkileşim, konsol ve ağ için uygulama içi tarayıcı.
+- Görüntüler için geçici profilli headless Chrome. Cihaz, renk teması ve hareket azaltma CDP ile öykünüldü.
+
+Kimlikler test adlarıdır (Deniz, `ada@example.test`). Ekran görüntüleri: `docs/denetim/2026-12-20/foto-01` … `foto-12`.
+
+### Doğrulanmış
+
+**Sayfalar.**
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| F1 | Web girişi (U-10) | `/giris` | Açık ve koyu tema. 1440, 768 ve 375 px. İlk Tab e-posta alanına gider. `ada@example.test` ile "Kod gönder": API kapalı olduğu için "Beklenmeyen bir hata oluştu." | 01, 02, 03, 07 |
+| F2 | Giriş bağlantısı (U-11) | `/giris/baglanti` | Bağlantısız açılış: "Bağlantı eksik ya da bozuk" ve "Giriş sayfasına git". Koyu tema, 390 px | 04 |
+| F3 | E-posta izni onayı (U-12a) | `/bekleme/onay` | Bağlantısız açılış: tek tip mesaj ve "Ana sayfaya dön". 1440 px, açık tema | 05 |
+| F4 | Abonelikten çıkış (U-12b) | `/eposta/cik` | Bağlantısız açılış: tek tip mesaj. Koyu tema, 390 px | 06 |
+| F5 | Panel girişi | `/giris` | Açık ve koyu tema. TR ve EN: dil düğmesi alt metni ve kaynak satırını da değiştirir. 1440 ve 390 px. Uçtan uca giriş: yerel IdP'de Deniz, MFA ile → `/giris/donus` → Genel bakış | 08, 09, 10 |
+| F6 | Panel IdP dönüşü | `/giris/donus` | Parametresiz açılış: "Giriş tamamlanamadı" ve "Giriş sayfasına dön". Koyu tema, 1440 ve 390 px | 11, 12 |
+
+**Fotoğraf ve ağ.**
+- Her sayfada yalnız bir fotoğraf iniyor: önceden yüklenen AVIF, 64–66 KB.
+- `<img>` önceden yüklenen dosyayı kullanıyor. Aynı fotoğraf iki kez inmiyor.
+- Yanıt başlıkları: `Content-Type: image/avif`, `Cache-Control: public, max-age=31536000, immutable`. Bu hem web'de hem `api-admin`'de böyle.
+- Fotoğraflar uygulamanın kendi origin'inden geliyor. Dış görsel adresi yok.
+
+**CSP.**
+- Web: `img-src 'self' data: blob:`, `style-src 'self' 'nonce-…'`.
+- Panel: `img-src 'self' data:`, `style-src 'self'`.
+- Konsolda CSP ihlali yok.
+- HTML'deki tek `style` özniteliği Next'in yol duyurucusu (`next-route-announcer`). Bu öznitelik betikle CSSOM üzerinden konuyor ve CSP'yi ihlal etmiyor.
+- Panelin statik çıktı testi (satır içi stil yok, dış kaynak yok) geçti.
+
+**Konsoldaki hatalar.** İkisi de beklenen durum:
+- web `/v1/me` 500: API kapalı;
+- panel `/admin/v1/me` 401: oturum yok.
+
+**Erişilebilirlik.**
+- İçerik DOM'da fotoğraftan önce geliyor, ilk Tab forma gidiyor.
+- Fotoğraf bölgesinin etiketi "Fotoğraf" (EN "Photo").
+- Alt metin TR ve EN.
+- Hareket azaltma açıkken solma geçişi yok (`animation-name: none`); kapalıyken `ap-fade` (420 ms).
+
+**Dar ekran (375 px).**
+- Yatay taşma yok (`scrollWidth` 375).
+- Fotoğraf şeridi 260 px.
+- Kaynak satırı görünüyor; açıklama cümlesi gizli.
+
+**Fotoğraf içeriği.**
+- Panel fotoğrafında sağdaki beyaz nesne kıyıdaki bir teknenin kabini. Plaka ya da logo yok.
+- Kırmızılı kişi uzakta ve tanınmıyor.
+
+**Testler (yerel, 20.12.2026):**
+
+| Test | Sonuç |
+|---|---|
+| Paket testi (`packages/auth-layout`) | 5/5. Katalog, dosyalar ve boyut bütçesi, kaynak listesi, CSS ile katalog uyumu, DOM sırası |
+| Panel `pnpm test` | 7/7 (statik çıktı dahil) |
+| Web `pnpm test` | 13/13 |
+| API birim | 312/312; yeni test: AVIF, WebP ve JPG türü ve değişmez önbellek |
+| ci-gates | 19/19 |
+| tsc | Paket, panel ve web |
+| eslint | 0 |
+| Kapılar | secrets 0, sast 0, deps 0, licenses 0 hata (bilinen MPL uyarıları) |
+| Ingot `audit_ui` | İki panel sayfasında 0 bulgu |
+
+### Turda bulunup düzeltilenler
+
+| Kimlik | Bulgu | Düzeltme |
+|---|---|---|
+| F-F1 | Tab önce fotoğrafın iki kaynak bağlantısına gidiyordu, sonra forma | İçerik DOM'da önce. Fotoğraf CSS ızgarasıyla solda ya da üstte. Paket testi sırayı denetler |
+| F-F2 | Koyu temada web bağlantıları tarayıcının varsayılan morundaydı | Bağlantılar vurgu rengini kullanır (`apps/web/app/globals.css`); görüntü 04, 06 |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| F1 Web girişi | 8 | 8 | 7 | 7 | 7 | — | denenmedi | 8 | 8 | 8 |
+| F2 Giriş bağlantısı | 8 | 8 | 7 | 8 | — | — | denenmedi | 7 | 8 | 8 |
+| F3 E-posta izni onayı | 8 | 8 | 7 | 8 | — | — | denenmedi | 7 | 8 | 8 |
+| F4 Abonelikten çıkış | 8 | 8 | 7 | 8 | — | — | denenmedi | 7 | 8 | 8 |
+| F5 Panel girişi | 9 | 8 | 8 | 9 | — | — | 9 | 8 | 8 | 9 |
+| F6 Panel IdP dönüşü | 8 | 8 | 8 | 8 | — | — | 9 | 7 | 8 | 8 |
+
+Gerekçeler:
+- **F1–F4:** Web'in başarılı yolu bu turda denenmedi, çünkü ana API başlamadı. Bunlar: kod adımı, davet kodu, geçerli bağlantıyla onay ve çıkış. Bu akışlar kalıptan önce P4 ve 18.12.2026 turlarında doğrulanmıştı; bu turda yalnız düzen değişti.
+- **İçerik:** Web başlığı ("Hafta sonu planı doğadan başlar") ve marka (`travel`) yer tutucu. Marka adı seçilmedi.
+
+### Açık bulgular
+
+| Kimlik | Önem | Bulgu | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O1 | Düşük | Turbopack her derlemede AVIF dosyası başına bir "AVIF image not supported" uyarısı veriyor (web ve panelde 12'şer). Dosya yine çıkıyor ve adresi doğru; boyutlar katalogdan geliyor | Uyarı zararsız, ama günlüğü kalabalıklaştırıyor. Next AVIF boyut okumayı desteklerse kendiliğinden kalkar; şimdilik kod açıklamasında yazıyor (`sources.ts`) | — |
+| F-O2 | Düşük | Ana API yerelde başlamıyor: açılışta "Yapılandırma eksik: PAYOUT_KEK_VERSION" diyor (yerel ortam dosyasında bu anahtar yok). Web akışlarının başarılı yolu bu yüzden yerelde gezilemedi | Sahip yerel ortam dosyasına bu anahtarın deneme değerini ekler. Örnek dosyada olup olmadığı bu turda bakılmadı; ortam dosyaları açılmıyor | G-45 |
+| F-O3 | Düşük | Web metinleri TR sabit; kalıbın başlığı ve açıklaması da öyle. Web'de i18n yok | W-1'de web i18n gelince kalıp metinleri sözlüğe taşınır. Alt metinler pakette zaten TR ve EN | W-1 |
+
+### Varsayım
+
+- Fotoğrafın sayfada süs olarak kullanılması Unsplash Lisansı'ndaki "benzer ya da rakip hizmet için toplama" yasağına girmiyor. Ayrıntı: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
+- Alt metinler paylaşılan katalogda tutuldu, panelin sözlüğünde değil. Web'de sözlük yok ve tek kaynak iki uygulamaya da yetiyor. Panel dili `lang` ile seçiliyor.
+
+### Açık soru
+
+- Ahşap ev ve iskele gibi özel mülk görünen fotoğrafların reklam ve pazarlamada kullanılması için mülk izni gerekir mi? **[HUKUK-UZMAN]** Giriş sayfasındaki süs kullanımı için şu an engel görülmedi.
+
+### Öneri
+
+- Pilot bölgelerden kendi çekimimiz gelince stok fotoğraflar değiştirilsin. İğneada longozu için uygun ücretsiz fotoğraf bulunamadı.
+- Kayıt, üyelik ve gizlilik sayfaları yazılınca aynı kalıp kullanılsın. Kartepe ve Sapanca orman fotoğrafları bu sayfalar için ayrıldı.
 
 ---
 

@@ -171,3 +171,97 @@ footer {
   margin-top: 2rem;
   border-top: 1px solid #ddd;
 }
+
+/* Fotoğraflı sayfa kalıbı (@travel/auth-layout; app/auth-page.tsx). Kenar boşluğu kalıbın kendisinde. Açık ve koyu
+   tema işletim sistemi tercihine göre; fotoğraf tarafı iki temada da koyu karartmalı ve beyaz yazılı. */
+body:has(.ap-root) {
+  margin: 0;
+}
+
+.ap-root {
+  --ap-surface: #ffffff;
+  --ap-ink: #14202e;
+  --ap-field: #ffffff;
+  --ap-line: #c5ccd6;
+  --ap-muted: #5a6573;
+  --ap-error: #a40000;
+  --ap-accent: #014bae;
+  --ap-accent-ink: #ffffff;
+  --ap-focus: #014bae;
+  color-scheme: light;
+}
+
+.ap-panel h1 {
+  margin: 0 0 1rem;
+  font-size: 1.6rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.ap-panel form,
+.ap-panel section {
+  gap: 0.6rem;
+}
+
+.ap-panel input,
+.ap-panel select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--ap-line);
+  border-radius: 0.5rem;
+  background: var(--ap-field);
+  color: inherit;
+}
+
+.ap-panel button:not(.link) {
+  padding: 0.65rem 1.25rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ap-accent);
+  color: var(--ap-accent-ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ap-panel button.link {
+  color: inherit;
+}
+
+.ap-panel a {
+  color: var(--ap-accent);
+  text-underline-offset: 2px;
+}
+
+.ap-panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ap-panel :focus-visible {
+  outline: 2px solid var(--ap-focus);
+  outline-offset: 2px;
+}
+
+.ap-panel .note {
+  color: var(--ap-muted);
+}
+
+.ap-panel .error {
+  color: var(--ap-error);
+}
+
+@media (prefers-color-scheme: dark) {
+  .ap-root {
+    --ap-surface: #0d1520;
+    --ap-ink: #e7edf4;
+    --ap-field: #131e2b;
+    --ap-line: #2d3b4c;
+    --ap-muted: #a3afbd;
+    --ap-error: #ff8a80;
+    --ap-accent: #5b9bf5;
+    --ap-accent-ink: #04111f;
+    --ap-focus: #8dbaf8;
+    color-scheme: dark;
+  }
+}

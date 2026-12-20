@@ -1,6 +1,8 @@
 'use client';
 // IdP dönüşü (ADM-S): `code` ve `state` adres satırından alınır, hemen silinir (geçmişte ve Referer'da kalmaz;
 // Referrer-Policy: no-referrer), girişim kimliğiyle api-admin'e gönderilir. Kod tek kullanımlıktır.
+// Düzen giriş sayfasıyla aynı fotoğraflı kalıp ve aynı fotoğraf (önbellekten gelir, sayfa geçişinde sıçrama olmaz).
+import { AuthPhotoLayout } from '@travel/auth-layout';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -15,7 +17,7 @@ type View =
   | { kind: 'reauthFailed'; mfa: boolean; returnTo: string };
 
 export default function CallbackPage() {
-  const { m } = useI18n();
+  const { m, lang } = useI18n();
   const router = useRouter();
   const started = useRef(false);
   const [view, setView] = useState<View>({ kind: 'working' });
@@ -44,8 +46,19 @@ export default function CallbackPage() {
   }, [router]);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-fu-page p-6">
-      <section className="w-full max-w-sm rounded-fu-lg bg-fu-surface p-8 shadow-fu-card">
+    <AuthPhotoLayout
+      photo="sapanca-gol-iskele"
+      lang={lang}
+      className="bg-fu-surface"
+      brand={
+        <>
+          <span className="ap-mark" aria-hidden>t</span>
+          {m.brand}
+        </>
+      }
+      title={m.login.panelTitle}
+    >
+      <div>
         {view.kind === 'working' ? (
           <p className="text-sm text-fu-body" role="status">{m.callback.working}</p>
         ) : view.kind === 'reauthFailed' ? (
@@ -61,7 +74,7 @@ export default function CallbackPage() {
             <Link className={secondaryButton} href="/giris">{m.callback.back}</Link>
           </>
         )}
-      </section>
-    </main>
+      </div>
+    </AuthPhotoLayout>
   );
 }

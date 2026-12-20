@@ -15,11 +15,6 @@
   --fu-tint-1: #cdebf3;
   --tr-info-soft: #e8f0fe;
   --tr-info-text: #2f5bea;
-  /* Giriş sayfasının marka paneli (açık ve koyu temada aynı). */
-  --tr-brand-bg: #014bae;
-  --tr-brand-ink: #ffffff;
-  --tr-brand-soft: #cfe3ff;
-  --tr-brand-line: #4d86d1;
   /* Koyu kenar menü: iki temada da aynı (lacivert). */
   --tr-nav-bg: #03162b;
   --tr-nav-hover: #072445;
@@ -110,17 +105,7 @@
   scrollbar-color: var(--tr-nav-line) transparent;
 }
 
-/* Giriş sayfası (20.12.2026): iki sütun; solda marka paneli, sağda giriş. Sınıflar CSS'te: HTML'de style özniteliği yok (CSP). */
-.tr-login-brand {
-  background: var(--tr-brand-bg);
-  color: var(--tr-brand-ink);
-}
-.tr-login-soft {
-  color: var(--tr-brand-soft);
-}
-.tr-login-line {
-  border-color: var(--tr-brand-line);
-}
+/* Giriş sayfası (20.12.2026): ortak fotoğraflı kalıp (@travel/auth-layout); fotoğraf tarafının stili paketin CSS'inde. */
 /* Google "G" işaretinin renkleri Google'ın giriş düğmesi kuralındaki değerlerdir; başka yerde kullanılmaz. */
 .tr-g-blue { fill: #4285f4; }
 .tr-g-green { fill: #34a853; }

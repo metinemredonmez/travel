@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AuthPage } from '../../auth-page';
 import { LinkForm } from './link-form';
 
 export const metadata: Metadata = {
@@ -12,9 +13,9 @@ export const dynamic = 'force-dynamic';
 
 export default function LoginLinkPage() {
   return (
-    <main className="narrow">
+    <AuthPage photo="igneada-kiyi-kanolar">
       <h1>Giriş bağlantısı</h1>
       <LinkForm />
-    </main>
+    </AuthPage>
   );
 }

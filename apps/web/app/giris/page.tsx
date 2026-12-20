@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AuthPage } from '../auth-page';
 import { LoginForm } from './login-form';
 
 export const metadata: Metadata = { title: 'Giriş — travel' };
@@ -8,9 +9,9 @@ export const dynamic = 'force-dynamic';
 
 export default function LoginPage() {
   return (
-    <main className="narrow">
+    <AuthPage photo="igneada-kiyi-kanolar">
       <h1>Giriş</h1>
       <LoginForm />
-    </main>
+    </AuthPage>
   );
 }

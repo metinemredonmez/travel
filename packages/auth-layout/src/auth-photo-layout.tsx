@@ -1,0 +1,81 @@
+// Fotoğraflı giriş kalıbı: giriş, giriş bağlantısı, onay, abonelikten çıkış ve ileride kayıt, üyelik, gizlilik
+// sayfaları. Geniş ekranda sol yarı fotoğraf, sağ yarı içerik; dar ekranda fotoğraf üstte bir şerit. Fotoğraf yerel
+// dosyadır (CSP img-src 'self'); satır içi stil yoktur (style-src 'self' ve nonce), odak ve zemin rengi CSS'te.
+// Kontrast: fotoğrafın üstünde koyu karartma katmanı, yazı beyaz. Hareket azaltma ayarında solma geçişi yoktur.
+import type { ReactNode } from 'react';
+import { preload } from 'react-dom';
+import { CREDIT, type Lang, PHOTO_SIZES, PHOTOS, type PhotoName, UNSPLASH_LICENSE_URL } from './catalog.ts';
+import { SOURCES } from './sources.ts';
+import './auth-layout.css';
+
+export interface AuthPhotoLayoutProps {
+  photo: PhotoName;
+  lang: Lang;
+  /** Fotoğrafın sol üstünde marka satırı. */
+  brand: ReactNode;
+  /** Fotoğrafın altında kısa başlık (sayfa başlığı değildir; h1 içerik tarafında). */
+  title?: ReactNode;
+  /** Geniş ekranda başlığın altında bir cümle; dar ekranda gizlenir. */
+  lead?: ReactNode;
+  /** Kök öğeye ek sınıf (ör. uygulamanın zemin ve yazı belirteçleri). */
+  className?: string;
+  /** İçerik tarafına ek sınıf. */
+  panelClassName?: string;
+  children: ReactNode;
+}
+
+function cx(...parts: (string | undefined)[]): string {
+  return parts.filter(Boolean).join(' ');
+}
+
+export function AuthPhotoLayout({ photo, lang, brand, title, lead, className, panelClassName, children }: AuthPhotoLayoutProps) {
+  const p = PHOTOS[photo];
+  const s = SOURCES[photo];
+  const avifSet = `${s.avif960} ${p.avif[0].width}w, ${s.avif1600} ${p.avif[1].width}w`;
+  // En büyük boyalı öğe fotoğraf: AVIF dizisi önceden yüklenir. `type` sayesinde AVIF bilmeyen tarayıcı bunu atlar ve
+  // <picture> içindeki WebP ya da JPG'yi alır; `imageSizes` <img> ile aynı olduğu için aynı dosya iki kez inmez.
+  preload(s.avif1600, { as: 'image', type: 'image/avif', imageSrcSet: avifSet, imageSizes: PHOTO_SIZES, fetchPriority: 'high' });
+  return (
+    <main className={cx('ap-root', className)}>
+      {/* İçerik DOM'da önce: klavye odağı ve ekran okuyucu önce forma gelir; fotoğraf ızgarada solda ya da üstte. */}
+      <section className={cx('ap-panel', panelClassName)}>
+        <div className="ap-panel-inner">{children}</div>
+      </section>
+      <aside className="ap-media" data-photo={photo} aria-label={CREDIT[lang]}>
+        <picture>
+          <source type="image/avif" srcSet={avifSet} sizes={PHOTO_SIZES} />
+          <source type="image/webp" srcSet={`${s.webp} ${p.webp.width}w`} sizes={PHOTO_SIZES} />
+          <img
+            className="ap-img"
+            src={s.jpg}
+            width={p.jpg.width}
+            height={p.jpg.height}
+            alt={p.alt[lang]}
+            fetchPriority="high"
+            decoding="async"
+          />
+        </picture>
+        <div className="ap-scrim" aria-hidden="true" />
+        <div className="ap-overlay">
+          <div className="ap-brand">{brand}</div>
+          {(title !== undefined || lead !== undefined) && (
+            <div className="ap-copy">
+              {title !== undefined && <p className="ap-title">{title}</p>}
+              {lead !== undefined && <p className="ap-lead">{lead}</p>}
+            </div>
+          )}
+        </div>
+        <p className="ap-credit">
+          {CREDIT[lang]}:{' '}
+          <a href={p.sourceUrl} target="_blank" rel="noopener noreferrer">
+            {p.photographer}
+          </a>
+          {' · '}
+          <a href={UNSPLASH_LICENSE_URL} target="_blank" rel="noopener noreferrer">
+            Unsplash
+          </a>
+        </p>
+      </aside>
+    </main>
+  );
+}

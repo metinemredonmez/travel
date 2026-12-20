@@ -177,6 +177,19 @@ test('statik dosyalar: dizin dışı sembolik bağ ve bilinmeyen tür sunulmaz',
   assert.equal(files.get('/_next/static/a.js')?.csp, null);
 });
 
+test('statik dosyalar: giriş fotoğrafları (AVIF, WebP, JPG) doğru türle ve değişmez önbellekle sunulur', () => {
+  const root = mkdtempSync(join(tmpdir(), 'adm-static-'));
+  mkdirSync(join(root, '_next', 'static', 'media'), { recursive: true });
+  for (const f of ['foto.1a.avif', 'foto.1a.webp', 'foto.1a.jpg', 'foto.1a.jpeg']) writeFileSync(join(root, '_next', 'static', 'media', f), 'x');
+  const files = loadStatic(root);
+  assert.equal(files.get('/_next/static/media/foto.1a.avif')?.type, 'image/avif');
+  assert.equal(files.get('/_next/static/media/foto.1a.webp')?.type, 'image/webp');
+  assert.equal(files.get('/_next/static/media/foto.1a.jpg')?.type, 'image/jpeg');
+  assert.equal(files.get('/_next/static/media/foto.1a.avif')?.immutable, true);
+  // Listede olmayan uzantı sunulmaz (bilinmeyen tür kapalı kalır).
+  assert.equal(files.has('/_next/static/media/foto.1a.jpeg'), false);
+});
+
 test('yerel IdP üretim ve staging profilinde başlamaz (OPS-01)', () => {
   const script = fileURLToPath(new URL('../../src/cli/admin-dev-idp.js', import.meta.url));
   for (const profile of ['prod', 'staging']) {

@@ -1,0 +1,254 @@
+/* Fotoğraflı giriş kalıbı (auth-photo-layout.tsx). Önek: ap-. Satır içi stil yok; uygulama zemin ve yazı rengini
+   --ap-surface ve --ap-ink ile ya da kök öğeye verdiği sınıfla belirler. Fotoğraf tarafı her temada aynı: fotoğraf,
+   üstünde koyu karartma ve beyaz yazı (kontrast fotoğraftan bağımsız). */
+
+.ap-root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--ap-surface, transparent);
+  color: var(--ap-ink, inherit);
+}
+
+/* Dar ekran: fotoğraf üstte bir şerit. DOM'da içerikten sonra gelir; yerini ızgara belirler. */
+.ap-media {
+  grid-row: 1;
+  grid-column: 1;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  height: clamp(11rem, 32vh, 18rem);
+  overflow: hidden;
+  background-color: #1d2733;
+  color: #fff;
+}
+
+.ap-media picture {
+  display: contents;
+}
+
+.ap-img {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: ap-fade 420ms ease-out both;
+}
+
+.ap-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(to top, rgb(6 14 26 / 0.82) 0%, rgb(6 14 26 / 0.45) 42%, rgb(6 14 26 / 0.18) 72%, rgb(6 14 26 / 0.32) 100%);
+}
+
+.ap-overlay {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem 0.25rem;
+  min-height: 0;
+}
+
+.ap-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+/* Marka işareti: fotoğrafın üstünde ince çerçeveli harf. */
+.ap-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: 0.5rem;
+  font-weight: 600;
+}
+
+.ap-copy {
+  max-width: 32rem;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+}
+
+.ap-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.ap-lead {
+  display: none;
+  margin: 0.75rem 0 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: rgb(255 255 255 / 0.9);
+}
+
+.ap-credit {
+  margin: 0;
+  padding: 0.25rem 1.25rem 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: rgb(255 255 255 / 0.85);
+  text-align: right;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+}
+
+.ap-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ap-credit a:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.ap-panel {
+  grid-row: 2;
+  grid-column: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 2rem 1.5rem 3rem;
+}
+
+.ap-panel-inner {
+  width: 100%;
+  max-width: 24rem;
+}
+
+/* Geniş ekran: iki sütun, fotoğraf sol yarıda ve sayfa kaydırılsa da yerinde. */
+@media (min-width: 1024px) {
+  .ap-root {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .ap-media {
+    grid-row: 1;
+    grid-column: 1;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .ap-overlay {
+    padding: 2.5rem 2.5rem 0.5rem;
+  }
+
+  .ap-brand {
+    font-size: 1.125rem;
+  }
+
+  .ap-title {
+    font-size: 2rem;
+  }
+
+  .ap-lead {
+    display: block;
+  }
+
+  .ap-credit {
+    padding: 0.5rem 2.5rem 1.5rem;
+  }
+
+  .ap-panel {
+    grid-row: 1;
+    grid-column: 2;
+    align-items: center;
+    padding: 2.5rem;
+  }
+}
+
+/* Koyu tema: içerik tarafı koyulaşınca fotoğraf da biraz kısılır (ekran parlaklığı sıçramasın). */
+[data-theme='dark'] .ap-scrim,
+.dark .ap-scrim {
+  background:
+    linear-gradient(to top, rgb(4 9 18 / 0.88) 0%, rgb(4 9 18 / 0.55) 45%, rgb(4 9 18 / 0.3) 75%, rgb(4 9 18 / 0.42) 100%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .ap-auto .ap-scrim {
+    background:
+      linear-gradient(to top, rgb(4 9 18 / 0.88) 0%, rgb(4 9 18 / 0.55) 45%, rgb(4 9 18 / 0.3) 75%, rgb(4 9 18 / 0.42) 100%);
+  }
+}
+
+@keyframes ap-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Hareket azaltma: geçiş yok, fotoğraf doğrudan görünür. */
+@media (prefers-reduced-motion: reduce) {
+  .ap-img {
+    animation: none;
+  }
+}
+
+@media print {
+  .ap-media {
+    display: none;
+  }
+}
+
+/* Fotoğraf başına zemin rengi (yüklenmeden önce) ve kırpma odağı: catalog.ts ile aynı (test denetler). */
+.ap-media[data-photo='sapanca-gol-iskele'] {
+  background-color: #f8e8e8;
+}
+.ap-media[data-photo='sapanca-gol-iskele'] .ap-img {
+  object-position: 50% 62%;
+}
+.ap-media[data-photo='kartepe-sisli-orman'] {
+  background-color: #f8f8f8;
+}
+.ap-media[data-photo='kartepe-sisli-orman'] .ap-img {
+  object-position: 50% 55%;
+}
+.ap-media[data-photo='igneada-kiyi-kanolar'] {
+  background-color: #e8e8e8;
+}
+.ap-media[data-photo='igneada-kiyi-kanolar'] .ap-img {
+  object-position: 50% 68%;
+}
+.ap-media[data-photo='sapanca-orman-isik'] {
+  background-color: #282818;
+}
+.ap-media[data-photo='sapanca-orman-isik'] .ap-img {
+  object-position: 50% 45%;
+}
+.ap-media[data-photo='ayvalik-aksamustu-cadir'] {
+  background-color: #283838;
+}
+.ap-media[data-photo='ayvalik-aksamustu-cadir'] .ap-img {
+  object-position: 40% 50%;
+}
+.ap-media[data-photo='ahsap-bungalov-orman'] {
+  background-color: #282808;
+}
+.ap-media[data-photo='ahsap-bungalov-orman'] .ap-img {
+  object-position: 45% 55%;
+}
