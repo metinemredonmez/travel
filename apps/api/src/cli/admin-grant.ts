@@ -1,7 +1,8 @@
-// Operatör komutu (ADM-S; 41 §3 "break-glass", AZ-05): sistemde etkin `admin` rolü yokken, SSO ile bir kez giriş yapmış
-// (JIT kaydı oluşmuş) kişiye ilk `admin` rolünü verir. Etkin admin varsa reddedilir; sonraki roller ADM-07'de ikinci admin
-// onayıyla. Tablonun sahibi (migrator) ile bağlanır: admin süreci (app_admin) rol yazamaz. Hangi veritabanına yazdığını
-// ekrana basar (parola yazılmaz). Her çalışma denetim kaydına yazılır.
+// Operatör komutu (ADM-S, ADM-07; 41 §3 "break-glass", AZ-05): iki etkin adminden az iken, SSO ile bir kez giriş yapmış
+// (JIT kaydı oluşmuş) kişiye `admin` rolünü verir. Dört göz kuralı (her rol değişikliğini ikinci bir admin onaylar) en az
+// iki admin ister; ilk iki admin bu komutla açılır. İki etkin admin varsa reddedilir; ondan sonraki her rol panelden, ikinci
+// admin onayıyla (ADM-07). Tablonun sahibi (migrator) ile bağlanır: admin süreci (app_admin) rol yazamaz. Hangi veritabanına
+// yazdığını ekrana basar (parola yazılmaz). Her çalışma denetim kaydına yazılır.
 //
 //   pnpm --filter @travel/api build && pnpm --filter @travel/api admin-grant -- --email deniz@example.com
 import { parseArgs } from 'node:util';
@@ -33,10 +34,10 @@ try {
     [adminId, JSON.stringify({ role: 'admin', assignmentId: grant.rows[0]?.id, via: 'cli' })],
   );
   await client.query('COMMIT');
-  process.stdout.write(`İlk admin rolü verildi. Açık oturumlar bir sonraki istekte rolü görür.\n`);
+  process.stdout.write(`Admin rolü verildi (break-glass; iki etkin adminden az iken). Açık oturumlar bir sonraki istekte rolü görür.\n`);
 } catch (err) {
   await client.query('ROLLBACK');
-  // Yığın izi değil, kısa neden (ör. "an active admin already exists": ikinci admin ADM-07 onayıyla).
+  // Yığın izi değil, kısa neden (ör. "two active admins already exist": sonraki roller panelden, ADM-07 onayıyla).
   process.stderr.write(`Rol verilmedi: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exitCode = 1;
 } finally {

@@ -771,6 +771,79 @@ Gerekçeler:
 
 ---
 
+## 10. Admin paneli denetimi (20.12.2026, ADM-07)
+
+**Kod sürümü:** `817d3c0` üstüne ADM-07 değişiklikleri (bu bölümle aynı commit). **Ortam:** yerel, ayrı veritabanı ve Valkey birimi (0062 uygulanmış, sentetik seed yüklü), `api-admin` 127.0.0.1:3100, yerel deneme kimlik sağlayıcısı 127.0.0.1:3190. Kimlikler test adlarıdır (Deniz, Ada, Kerem; `@example.com`; seed'de `[TEST] Giren`, `[TEST] Doğrulayan`, `[TEST] Onaylayan`, `@synthetic.invalid`). Ekran görüntüleri: `docs/denetim/2026-12-20/adm-07-01` … `adm-07-15`.
+
+### Doğrulanmış
+
+**Ekranlar.** İki yeni ekran çalışıyor: A-18 Yöneticiler ve roller (`/yoneticiler`), A-17 Denetim kaydı (`/denetim`). Menüde 20 öğeden 4'ü çalışan ekran oldu (A-01, A-17, A-18, A-21).
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| Y9 | Yöneticiler listesi (A-18) | `/yoneticiler` | 6 yönetici; durum sekmeleri (Tümü, Etkin, Devre dışı), arama, sıralama, sayfalama, CSV; yeniden doğrulama kartı (geçerlilik saati ve dört göz notu); TR ve EN; koyu tema; 375 px (yatay taşma yok, `scrollWidth` 375) | 01, 11, 13 |
+| Y10 | Rol talebi ve karar | `/yoneticiler`, Rol talepleri sekmesi | Deniz talep açtı (Onaylayan → Katalog editörü); kendi talebinde satır menüsü yok; süresi geçmiş yeniden doğrulamayla onay "yeniden doğrulama gerekli" dedi ve pencerede doğrulama düğmesi çıktı; doğrulamadan sonra seed talebi onaylandı (Giren'e Moderatör; denetimde `admin.role.granted`); Ada (ikinci admin, `admin-grant` ile) Deniz'in talebini onayladı; Ada'nın açtığı talebi Deniz notla, yeniden doğrulamasız reddetti; Deniz'in açtığı Kerem → Destek talebini Ada onayladı | 02, 03, 04, 05 |
+| Y11 | Ayrıntı çekmecesi ve devre dışı bırakma | `/yoneticiler`, satır | Çekmece: durum, roller, son giriş, kayıt, rol talepleri; admin rolündeki kişide "önce rol talebiyle admin rolünden çıkarılır" notu ve devre dışı düğmesi yok. Kerem devre dışı bırakıldı (gerekçe 10–500 karakter): "Devre dışı bırakıldı; oturumlar kapandı", durum "Devre dışı", denetimde `admin.user.deactivated`. Kerem o sırada çıkış yapmıştı; açık oturumun düşmesi `admin.int` testinde denetleniyor | 09, 10, 14 |
+| Y12 | Denetim kaydı, admin (A-17) | `/denetim` | "Tüm kayıt" ve "Kendi kaydım" sekmeleri (`GET /admin/v1/me/audit-logs` 200, yalnız Deniz'in satırları, kişi süzgeci yok); süzgeç: aralık, kişi, eylem öneki (`admin.role.` → 7 satır), nesne, istek kimliği; her "Uygula" kayda yazıldı (`backoffice.audit_log.queried`); "Daha eski kayıtlar" 50 → 56, sonra düğme kalktı; çekmece: o anki roller, maskeli IP (127.0.0.x), istek kimliği, önce ve sonra JSON; CSV başlık + 7 satır, IP maskeli; nesne sütununda yönetici kimliği yerine ad; TR, koyu tema, 375 px (`scrollWidth` 375) | 06, 07, 12, 15 |
+| Y13 | Denetim kaydı, destek rolü | `/denetim` (Kerem, destek) | Alt başlık "Kendi eylemlerin. Salt okunur." (EN "Your own actions. Read-only."); sekme ve kişi süzgeci yok; 4 satır, hepsi Kerem'in (giriş, çıkış, giriş, ilk kayıt); `GET /admin/v1/audit-logs` doğrudan çağrıldı: 403 `forbidden` | 08 |
+| Y14 | Yöneticiler, destek rolü | `/yoneticiler` (Kerem) | "Gerekli rol: Yönetici" kartı; liste ve işlem yok | — (görüntü kaydedilmedi) |
+
+**Backend bağlantıları.** Panel ADM-07'nin 10 ucunun 10'unu kullanıyor (17/17 admin ucu; [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)). Ağ sekmesinde görülenler: `GET /admin/v1/admin-users` 200, `GET /admin/v1/role-change-requests` 200, `POST /admin/v1/role-change-requests` 201, `…/approve` 200 (yeniden doğrulama yokken 403 `reauth-required`), `…/reject` 200, `POST /admin/v1/admin-users/{id}/deactivate` 200, `GET /admin/v1/audit-logs` 200, `GET /admin/v1/audit-logs/{id}` 200, `GET /admin/v1/me/audit-logs` 200; destek rolüyle `GET /admin/v1/audit-logs` 403.
+
+**Testler (yerel, 20.12.2026).** Admin `pnpm test` 7/7 (`nav`, `static-output`, `csv` 3); API birim 311/311 (panel kullanım testi dahil); API entegrasyon 338/338 (`admin.int` içinde ADM-07'nin 3 testi); veritabanı entegrasyon 85 geçti, 1 atlandı (0062 testi ve eşzamanlı karşılıklı rol alma yarışı); tsc, eslint, panel derlemesi; kapılar: secrets 0, sast 0, deps 0, licenses 0 hata (4 bilinen MPL uyarısı), migrations 0 hata; Ingot `audit_ui` iki sayfada 0 bulgu.
+
+### Turda bulunup düzeltilenler
+
+| Kimlik | Bulgu | Düzeltme |
+|---|---|---|
+| A-07-F1 | Çekmeceden açılan rol ve devre dışı pencereleri çekmecenin altında kalıyordu | Pencere açılırken çekmece kapanır (`yoneticiler/page.tsx`); görüntü 14 |
+| A-07-F2 | Bütün işlemleri gizli satırda (ör. kendi talebi) boş satır menüsü açılıyordu | `RowMenu` görünür işlem yoksa çizilmez (`kit.tsx`) |
+| A-07-F3 | Talep listesinde "Geçerlilik" sütununda karar verenin adı görünüyordu | Ayrı "Karar veren" sütunu; geçerlilik yalnız bekleyen talepte |
+| A-07-F4 | Kişi ya da işlem değişince rol seçimi geçersiz kalabiliyordu (ör. sahip olmadığı rolü alma) | Rol, kişi ve işleme göre geçerli ilk role kayar |
+| A-07-F5 | Üst düğme "Yeniden dene" diyordu (hata yokken) | "Yenile"; hata kartında "Yeniden dene" kalır |
+| A-07-F6 | Denetim tablosunda yönetici nesnesi kısaltılmış kimlikle görünüyordu | Admin listede adı görür (çekmecede ad ve kimlik) |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Y9 Yöneticiler listesi | 8 | 8 | 8 | 9 | — | 8 | 9 | 8 | 7 | 8 |
+| Y10 Rol talebi ve karar | 8 | 8 | 8 | 9 | 8 | 8 | 9 | 7 | denenmedi | 8 |
+| Y11 Çekmece ve devre dışı | 8 | 8 | 8 | 9 | 8 | — | 9 | 7 | denenmedi | 8 |
+| Y12 Denetim kaydı (admin) | 8 | 8 | 7 | 9 | 8 | 8 | 9 | 7 | 6 | 8 |
+| Y13 Denetim kaydı (kendi) | 8 | 8 | 7 | 8 | 8 | 8 | 9 | 8 | denenmedi | 8 |
+| Y14 Rol gerekli kapısı | 7 | 7 | 8 | 8 | — | — | 9 | 6 | denenmedi | 7 |
+
+Gerekçeler:
+- **Y10, Y11:** Akış ve sunucu kuralları tam; reddedilen talebin notu listede görünmüyor (A-O4).
+- **Y12:** Eylem kodu ham gösteriliyor (A-D5); dar ekranda süzgeç kartı ilk ekranı dolduruyor (A-D4).
+- **Y14:** Rol gerekli kartı ne yapılacağını söylüyor ama kimden rol isteneceğini göstermiyor.
+
+### Açık bulgular
+
+| Kimlik | Önem | Bulgu | Öneri | Dilim |
+|---|---|---|---|---|
+| A-O4 | Orta | Rol talebinin karar notu veritabanında ve denetim kaydında var, ama `RoleChangeRequest` sözleşmesinde alanı yok; panel ret nedenini gösteremiyor | Sözleşmeye `decisionNote`; listede ve çekmecede göster (EKSIKLER G-44) | ADM-10 ile |
+| A-O5 | Düşük | Yönetici ve denetim ayrıntısı çekmecede; kalıcı adresi yok (madde 36: satır tıklanınca kalıcı adresli ayrıntı) | Statik çıktıda sorgu parametresiyle (`?id=`) çekmeceyi aç; bağlantı paylaşılabilir olsun | ADM-10 ile |
+| A-D4 | Düşük | 375 px'te denetim süzgeç kartı ilk ekranı dolduruyor; tablo aşağıda kalıyor | Dar ekranda süzgeçleri katlanır bölüme al (uygulanan süzgeç sayısı başlıkta) | ADM-10 ile |
+| A-D5 | Düşük | Denetim tablosunda eylem kodu ham (`admin.user.deactivated`); TR/EN etiket yok | Eylem sözlüğü (kod + iki dilde ad); süzgeçte de seçilebilir liste | ADM-10 ile |
+
+### Varsayım
+
+- Kendi kaydını okumak (`GET /admin/v1/me/audit-logs`) denetim kaydına yazılmaz; yalnız admin sorgusu ve ayrıntı görüntülemesi yazılır (kişi kendi izini okur, başkasının verisine erişmez).
+- Kayıtta istek kimliği yoksa yanıtta boş metin (`requestId: ""`) döner; panel "—" gösterir. Sözleşme alanı zorunlu tuttuğu için boş metin seçildi.
+- Rol talebinde `Idempotency-Key` kabul edilir ama yanıt saklanmaz; tekrar 409 alır (EKSIKLER G-29).
+
+### Açık soru
+
+- Yok (ADM-07 için). Karar 17 uygulandı: sözleşme esas, "kendi kaydım" ucu eklendi.
+
+### Öneri
+
+- A-O4, A-O5, A-D4 ve A-D5 küçük; ADM-10 ile birlikte kapatılabilir.
+
+---
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

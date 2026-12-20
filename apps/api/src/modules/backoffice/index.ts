@@ -2,9 +2,14 @@
 // içe aktarmaz (.dependency-cruiser.cjs `api-never-loads-backoffice`).
 import { Global, Module } from '@nestjs/common';
 import { ADMIN_PRINCIPAL_RESOLVER } from '../../platform/admin-access.js';
+import type { AdminConfig } from '../../platform/config.js';
+import { ADMIN_CONFIG } from '../../platform/tokens.js';
+import { ADMIN_CURSORS, adminCursorCodec } from './admin-paging.js';
+import { AdminRolesController } from './admin-roles.controller.js';
 import { AdminAuthController } from './admin-auth.controller.js';
 import { AdminSessions } from './admin-sessions.js';
 import { AdminSso } from './admin-sso.js';
+import { AuditLogsController } from './audit-logs.controller.js';
 import { OverviewController } from './overview.controller.js';
 
 export { adminTokenHash } from './admin-sessions.js';
@@ -13,8 +18,14 @@ export { hasMfa } from './admin-sso.js';
 // Global: oturum çözücüsü admin platformunun kimlik kapısına ADMIN_PRINCIPAL_RESOLVER olarak verilir (tek sağlayıcı).
 @Global()
 @Module({
-  controllers: [AdminAuthController, OverviewController],
-  providers: [AdminSessions, AdminSso, { provide: ADMIN_PRINCIPAL_RESOLVER, useExisting: AdminSessions }],
+  controllers: [AdminAuthController, OverviewController, AuditLogsController, AdminRolesController],
+  providers: [
+    AdminSessions,
+    AdminSso,
+    { provide: ADMIN_PRINCIPAL_RESOLVER, useExisting: AdminSessions },
+    // ADM-07: admin listelerinin imleci; anahtar pepper'dan etiketle türetilir.
+    { provide: ADMIN_CURSORS, inject: [ADMIN_CONFIG], useFactory: (c: AdminConfig) => adminCursorCodec(c.pepper) },
+  ],
   exports: [ADMIN_PRINCIPAL_RESOLVER],
 })
 export class BackofficeModule {}

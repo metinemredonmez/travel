@@ -208,7 +208,7 @@ Kaynak: `apps/api/src/modules/trips/policy.ts` `PRD_ROLE_MATRIX` (PRD §6.2 ile 
 
 ### Öneri (yönetim tarafı: menü, sayfa, veri, işlem)
 
-Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). Hücreler öneridir; ADM-07'de kesinleşir. Karar 17 (20.12.2026): sözleşme (`x-admin-roles`) esas; aşağıdaki üç fark sözleşmeye göre düzeltildi.
+Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). Hücreler öneridir; A-17 ve A-18 satırları ADM-07'de (20.12.2026) uygulandı, diğerleri kendi dilimlerinde kesinleşir. Karar 17 (20.12.2026): sözleşme (`x-admin-roles`) esas; aşağıdaki üç fark sözleşmeye göre düzeltildi.
 
 | Menü ve sayfa | ops_editor | ops_verifier | moderator | support | admin |
 |---|---|---|---|---|---|
@@ -223,10 +223,10 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Bayrak, ayar, sıralama, beta (A-10…A-12) | — | — | — | — | Yazar (yeniden doğrulama) |
 | Dış bağlantı ve affiliate (A-13) | Okur | Okur | — | — | Yazar (yeniden doğrulama) |
 | Sistem, AI, entegrasyon, gönderimler (A-14…A-20) | — | — | — | Gönderim durumunu görür (alıcı maskeli) | Yazar |
-| Denetim kaydı (A-17) | Kendi kaydı (ADM-07 ucu) | Kendi kaydı (ADM-07 ucu) | Kendi kaydı (ADM-07 ucu) | Kendi kaydı (ADM-07 ucu) | Hepsi |
-| Yöneticiler (A-18) | — | — | — | — | İster; başka bir admin onaylar |
+| Denetim kaydı (A-17) | Kendi kaydı (`adminListMyAuditLogs`) | Kendi kaydı | Kendi kaydı | Kendi kaydı | Hepsi; sorgu ve ayrıntı görüntüleme de kayda yazılır |
+| Yöneticiler (A-18) | — | — | — | — | İster; başka bir admin onaylar ya da reddeder (kendi talebi ve kendisi hedefse karar veremez); devre dışı bırakır (yeniden doğrulama; kendisi, son admin ve admin rolündeki kişi hariç) |
 
-**Menüde uygulanan (ADM-S, 19.12.2026):** menü görünürlüğü bu matristen değil, her menü öğesinin bağlı olduğu sözleşme işleminin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.ts`, `nav.test.ts`); sunucu her istekte aynı rolü yeniden denetler. Matrisle sözleşme şu üç yerde ayrışıyordu. Karar 17 (20.12.2026) ile sözleşme esas alındı; matris eşitlendi, A-17 için "kendi kaydım" ucu ADM-07'de eklenir:
+**Menüde uygulanan (ADM-S, 19.12.2026):** menü görünürlüğü bu matristen değil, her menü öğesinin bağlı olduğu sözleşme işleminin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.ts`, `nav.test.ts`); sunucu her istekte aynı rolü yeniden denetler. Matrisle sözleşme şu üç yerde ayrışıyordu. Karar 17 (20.12.2026) ile sözleşme esas alındı; matris eşitlendi, A-17 için "kendi kaydım" ucu ADM-07'de eklendi (`GET /admin/v1/me/audit-logs`, bütün roller):
 - Bildirim kuyruğu (A-06): matriste ops_editor "görür"; sözleşmede (`adminListReports`) yalnız moderator, ops_verifier ve admin.
 - Dış bağlantı (A-13): matriste yalnız admin; sözleşmede (`adminListOutboundLinks`) ops_editor ve ops_verifier da okur.
 - Denetim kaydı (A-17): matriste herkes kendi kaydını görür; sözleşmede (`adminListAuditLogs`) yalnız admin. "Kendi kaydı" için ayrı bir uç gerekir.
@@ -236,7 +236,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 - Maskeyi açmak ayrı işlem, gerekçe ister ve güvenlik olayı olarak kaydedilir (AZ-03, LOG-01).
 
 ### Varsayım
-- `admin` rolü veri girişi yapmaz (dört göz bütünlüğü). Bu bir öneri; ADM-07'de karar.
+- `admin` rolü veri girişi yapmaz (dört göz bütünlüğü). Bu bir öneri; ADM-07'de karara bağlanmadı (rol yönetimi bu kuralı etkilemiyor), veri girişi uçlarıyla ADM-01 başında sahibe sorulur.
 
 ### Açık soru
 - Yönetim rolleri birleşebilir mi (ör. hem `ops_editor` hem `moderator`)? Öneri: evet, ama dört gözde aynı kişi hem yazıp hem onaylayamaz.
@@ -252,7 +252,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | **Backend (API ve DB)** | Kullanıcı uçlarının 98'i yazılmış (3'ü sözleşmede); SEC-3 P0 kapısında 32 "Geçti", 1 "Doğrulanacak" (INP-02) | Yetki matrisi kodda ve testte; idempotency; denetim kaydı; maskeleme | `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist`; birden fazla ödeyen (A-11); AI işlem kaydı (A-09); yönetim uçlarının hepsi | Codex 3. tur denetimi, sonra ADM-S |
 | **Arka servis** | 23 kuyruk, 18 zamanlanmış iş, outbox (18.12.2026) | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | Panel görünürlüğü yok; iş geçmişi yok | ADM-10 |
 | **AI servisi** | Ayrıştırma, anlatım, karar özeti, bütçe defteri, doğrulayıcılar, eval kapısı | LLM yalnız yapılandırıyor ve anlatıyor; AI kapalıyken tam işlev | AI işlem kaydı ve kullanıcıya görünür etiket; yönetim ekranı | A-09, ADM-11 |
-| **Yönetim paneli** | ADM-S yapıldı (19.12.2026): ayrı `api-admin` süreci ve `admin-web`; kurumsal SSO + MFA, yeniden doğrulama, A-01 Genel bakış, A-21 Hesabım, 20 öğeli menü (18'i yer tutucu sayfa) | Sözleşme 93 işlem; 7'si uygulandı ve panelde kullanılıyor ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)) | 86 işlemin ekranı; sistem, AI ve entegrasyon ekranları sözleşmede de yok; üretim IdP'si seçilmedi | ADM-07 → ADM-10 → ADM-01… |
+| **Yönetim paneli** | ADM-S yapıldı (19.12.2026): ayrı `api-admin` süreci ve `admin-web`; kurumsal SSO + MFA, yeniden doğrulama, A-01 Genel bakış, A-21 Hesabım. ADM-07 yapıldı (20.12.2026): A-18 Yöneticiler ve roller (rol talebi, ikinci admin onayı, devre dışı bırakma), A-17 Denetim kaydı (kendi kaydım dahil); 20 öğeli menünün 16'sı yer tutucu sayfa | Sözleşme 94 işlem; 17'si uygulandı ve panelde kullanılıyor ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)) | 77 işlemin ekranı; sistem, AI ve entegrasyon ekranları sözleşmede de yok; Google Workspace bağlantısı (G-27) | ADM-10 → ADM-01… |
 | **Tanıtım sitesi** | Yok (ana sayfa geliştirici iskeleti) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |
 | **Web uygulaması** | 4 sayfa; 8 uç kullanılıyor | Güvenlik başlıkları ve CSP doğru; erişilebilir form temeli | 27 ekran; tasarım sistemi; koyu tema; önbellek tazeliği | W-1…W-8 |
 | **Mobil** | Yok | Sunucu tarafı hazır (SES-M, NOT-03, ACC-02 sunucu) | Uygulamanın kendisi | MOB-1…7 |

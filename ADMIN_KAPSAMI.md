@@ -2,11 +2,11 @@
 
 Amaç: backend'de, AI servisinde ve arka planda ne varsa panelde görünsün; panelin gerisinde kalan uç ya da iş kalmasın (`yonetim-paneli` kuralı).
 
-Son güncelleme: 19.12.2026, ADM-S dilimi.
+Son güncelleme: 20.12.2026, ADM-07 dilimi.
 
 ## Nasıl güncel kalır
 
-Üç test bu belgeyi kodla eşit tutar. Biri düşerse bu belge de güncellenir. Veritabanı kuralları ayrıca `packages/db/test/migrations.int.test.ts` içindeki 0060 testinde denetlenir.
+Üç test bu belgeyi kodla eşit tutar. Biri düşerse bu belge de güncellenir. Veritabanı kuralları ayrıca `packages/db/test/migrations.int.test.ts` içindeki 0060 ve 0062 testlerinde denetlenir.
 
 | Denetim | Dosya | Ne yakalar |
 | --- | --- | --- |
@@ -14,16 +14,16 @@ Son güncelleme: 19.12.2026, ADM-S dilimi.
 | Bekleyen işlemler | `apps/api/test/contract/pending-admin-operations.json` | Uygulanan işlem listeden çıkarılmazsa test düşer |
 | Menü ↔ sözleşme rolleri | `apps/admin/lib/nav.test.ts` | Menü öğesinin rolü, bağlı işlemin `x-admin-roles` değerinden farklıysa; menüdeki her bağlantının sayfası yoksa |
 
-## Sayılar (19.12.2026)
+## Sayılar (20.12.2026)
 
 | Ölçü | Değer |
 | --- | --- |
-| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 93 |
-| api-admin'de uygulanan | 7 |
-| Panelin kullandığı (uygulananlardan) | 7 / 7 |
-| Bekleyen (dilime bağlı) | 86 |
+| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 94 (ADM-07'de `adminListMyAuditLogs` eklendi) |
+| api-admin'de uygulanan | 17 (ADM-S 7, ADM-07 10) |
+| Panelin kullandığı (uygulananlardan) | 17 / 17 |
+| Bekleyen (dilime bağlı) | 77 |
 | İstemci sözleşmesindeki işlem (`docs/43-openapi.yaml`) | 106; hepsi uygulandı. Bilerek panel dışı: müşteri uçlarıdır, panel bunları çağırmaz. Yönetimleri admin sözleşmesindeki karşılıklarıyla (katalog, bildirim, destek, beta) yapılır. |
-| Menü öğesi | 20; 2'si çalışan ekran (A-01, A-21), 18'i yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |
+| Menü öğesi | 20; 4'ü çalışan ekran (A-01, A-17, A-18, A-21), 16'sı yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |
 | Kuyruk (`apps/api/src/platform/queues.ts`, `QUEUES`) | 23; panelde ayrı ekranı yok (ADM-10) |
 | Zamanlanmış iş (`SCHEDULES`) | 18; panelde ayrı ekranı yok (ADM-10) |
 
@@ -38,8 +38,8 @@ Durum: **Var** (çalışıyor ve testli), **Yarım** (bir parçası eksik; eksik
 | Oturum: SSO + MFA, yeniden doğrulama, çıkış, CSRF | 5 / 5 (`Oturum`) | `/giris`, `/giris/donus`, A-21 Hesabım | Saatlik saklama işi: biten girişim 1 gün, oturum 90 gün sonra silinir (`admin_oidc_attempt`, `admin_session` adımları); panelde ayrı ekranı ADM-10 | Yerel IdP (`admin-dev-idp`) + `admin-grant` CLI | admin.unit (9), admin.int (12), migrations.int (0060), tarayıcı turu | Var |
 | A-21 Hesabım | `GET /admin/v1/me` | A-21 | — | Oturum açan kişi | admin.int; tarayıcı turu | Var |
 | A-01 Genel bakış | `GET /admin/v1/overview` | A-01 | Olay kutusu, e-posta, saklama, AI harcaması özetleri | Gerçek sayılar (boş veritabanında sıfır) | admin.int; tarayıcı turu | Yarım: kartlar sayı gösterir, yönetim ekranlarına bağlantılar yer tutucu sayfaya gider |
-| Admin kullanıcıları, rol değişikliği, dört göz | 7 (`Admin kullanıcıları`) | A-18 yer tutucu | — | — | — | Yok (ADM-07) |
-| Denetim kaydı | 2 (`Denetim`) | A-17 yer tutucu | — | Kayıtlar ADM-S'te yazılıyor | — | Yok (ADM-07) |
+| Admin kullanıcıları, rol değişikliği, dört göz, devre dışı bırakma | 7 / 7 (`Admin kullanıcıları`) | A-18 Yöneticiler ve roller: liste, ayrıntı çekmecesi, rol talebi, onay ve ret (not), devre dışı bırakma, CSV | Talep 72 saatte düşer: her listeleme ve karar önce `admin_role_requests_expire()` çağırır (ayrı zamanlanmış iş yok) | Seed: üç sentetik admin, bekleyen, reddedilmiş ve süresi dolmuş talep | admin.int (rol akışı, admin listesi), migrations.int (0062, eşzamanlı karar yarışı), tarayıcı turu | Var |
+| Denetim kaydı | 3 / 3 (`Denetim`; kendi kaydım dahil) | A-17 Denetim kaydı: admin herkesi süzer (sorgu ve ayrıntı görüntüleme de kayda yazılır); diğer roller yalnız kendi kaydını görür; önce/sonra, maskeli IP, CSV | — | Her admin işlemi kayıt yazar; seed talepleri de kayıtlı | admin.int (denetim), csv.test (3), tarayıcı turu | Var |
 | Sistem durumu, kuyruklar, zamanlanmış işler, gönderimler, analitik raporu | Sözleşmede yok | A-14, A-19, A-20 yer tutucu | 23 kuyruk, 18 iş | — | — | Yok (ADM-10; önce sözleşme) |
 | Katalog veri girişi ve belge | 27 (`Katalog taslağı`) | A-02, A-03, A-05 yer tutucu | — | — | — | Yok (ADM-01, ADM-02) |
 | Dört göz revizyon | 6 (`Dört göz`) | A-04 yer tutucu | — | — | — | Yok (ADM-02) |
@@ -59,5 +59,7 @@ Ekran kodları: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md). Dilim sıras
 ## Açık kalanlar
 
 - Bildirim zili veriye bağlı değil; her zaman "Yeni bildirim yok" der (denetim raporu §9, A-O1; ADM-10).
-- Panel için örnek veri betiği yok. A-01 gerçek sayıları gösterir; liste ekranları gelirken her dilim kendi seed'ini getirir (`yonetim-paneli` §5).
+- Panel için ayrı örnek veri betiği yok; ADM-07 seed'i `packages/db/src/seed-synthetic.ts` içinde. A-01 gerçek sayıları gösterir; liste ekranları gelirken her dilim kendi seed'ini getirir (`yonetim-paneli` §5).
 - Üretim IdP'si ve zero-trust ağ geçidi seçilmedi (docs/53, Açık soru). Yerelde ve CI'da yalnız loopback IdP çalışır.
+- Rol talebinin karar notu veritabanında ve denetim kaydında tutulur, ama `RoleChangeRequest` sözleşmesinde alanı yok; panel notu gösteremiyor (EKSIKLER, G-44).
+- Admin yazmalarında `Idempotency-Key` saklanmıyor; tekrar eden istek sürüm (`version`) ve kısmi benzersiz indeksle reddedilir (EKSIKLER, G-29).

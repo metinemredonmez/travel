@@ -114,6 +114,101 @@ interface Messages {
     signOut: string;
     prefs: string;
   };
+  adminsPage: {
+    title: string;
+    sub: string;
+    requestButton: string;
+    tabAdmins: string;
+    tabRequests: string;
+    name: string;
+    roles: string;
+    status: string;
+    lastLogin: string;
+    created: string;
+    active: string;
+    disabled: string;
+    never: string;
+    noRoles: string;
+    you: string;
+    search: string;
+    emptyAdmins: string;
+    emptyRequests: string;
+    exportCsv: string;
+    reauthOk: (t: string) => string;
+    reauthNeeded: string;
+    reauthButton: string;
+    fourEyesNote: string;
+    detailTitle: string;
+    grantRole: string;
+    revokeRole: string;
+    deactivate: string;
+    target: string;
+    role: string;
+    action: string;
+    actions: { grant: string; revoke: string };
+    reason: string;
+    reasonHint: string;
+    note: string;
+    noteHint: string;
+    requestedBy: string;
+    requestedAt: string;
+    expiresAt: string;
+    decidedBy: string;
+    requestStatus: Record<'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired', string>;
+    requestTitle: string;
+    requestSubmit: string;
+    requestCreated: string;
+    approve: string;
+    reject: string;
+    approveTitle: string;
+    rejectTitle: string;
+    approved: string;
+    rejected: string;
+    cannotDecideOwn: string;
+    deactivateTitle: string;
+    deactivateBody: string;
+    deactivateDone: string;
+    deactivateSelf: string;
+    deactivateAdmin: string;
+    cancel: string;
+    errors: { reauth: string; fourEyes: string; self: string; lastAdmin: string; version: string; invalid: string; generic: string };
+  };
+  auditPage: {
+    title: string;
+    subAdmin: string;
+    subMine: string;
+    tabAll: string;
+    tabMine: string;
+    range: string;
+    last24h: string;
+    last7d: string;
+    last31d: string;
+    actor: string;
+    anyActor: string;
+    action: string;
+    actionHint: string;
+    objectType: string;
+    objectId: string;
+    requestId: string;
+    apply: string;
+    reset: string;
+    loadMore: string;
+    exportCsv: string;
+    empty: string;
+    time: string;
+    object: string;
+    outcome: string;
+    ip: string;
+    outcomes: Record<'success' | 'denied' | 'error', string>;
+    system: string;
+    user: string;
+    detailTitle: string;
+    before: string;
+    after: string;
+    reason: string;
+    rolesAtTime: string;
+    none: string;
+  };
 }
 
 const tr: Messages = {
@@ -316,6 +411,109 @@ const tr: Messages = {
     signOut: 'Çıkış yap',
     prefs: 'Tercihler',
   },
+  adminsPage: {
+    title: 'Yöneticiler ve roller',
+    sub: 'Rol verme ve alma ikinci bir admin onayıyla olur; talep 72 saat geçerli.',
+    requestButton: 'Rol talebi aç',
+    tabAdmins: 'Yöneticiler',
+    tabRequests: 'Rol talepleri',
+    name: 'Ad',
+    roles: 'Roller',
+    status: 'Durum',
+    lastLogin: 'Son giriş',
+    created: 'Kayıt',
+    active: 'Etkin',
+    disabled: 'Devre dışı',
+    never: 'Hiç',
+    noRoles: 'Rolsüz',
+    you: 'sen',
+    search: 'Ad ya da e-posta',
+    emptyAdmins: 'Henüz yönetici yok. İlk admin operatör komutuyla eklenir; diğerleri SSO ile bir kez giriş yapınca burada görünür.',
+    emptyRequests: 'Bu durumda talep yok. "Rol talebi aç" ile başlayın.',
+    exportCsv: 'CSV indir',
+    reauthOk: (t) => `Yeniden doğrulama geçerli: ${t}`,
+    reauthNeeded: 'Talep açmak, onaylamak ve devre dışı bırakmak için son 5 dakikada yeniden doğrulama gerekir.',
+    reauthButton: 'Yeniden doğrula',
+    fourEyesNote: 'Dört göz: kendi açtığın ya da seni hedefleyen talebe karar veremezsin; kendi rolünü değiştiremezsin.',
+    detailTitle: 'Yönetici',
+    grantRole: 'Rol ver',
+    revokeRole: 'Rol al',
+    deactivate: 'Devre dışı bırak',
+    target: 'Kişi',
+    role: 'Rol',
+    action: 'İşlem',
+    actions: { grant: 'Ver', revoke: 'Al' },
+    reason: 'Gerekçe',
+    reasonHint: '10–500 karakter; denetim kaydına yazılır.',
+    note: 'Not',
+    noteHint: 'İsteğe bağlı, en fazla 500 karakter.',
+    requestedBy: 'Talep eden',
+    requestedAt: 'Talep zamanı',
+    expiresAt: 'Son geçerlilik',
+    decidedBy: 'Karar veren',
+    requestStatus: { pending: 'Bekliyor', approved: 'Onaylandı', rejected: 'Reddedildi', cancelled: 'İptal', expired: 'Süresi geçti' },
+    requestTitle: 'Rol talebi',
+    requestSubmit: 'Talebi aç',
+    requestCreated: 'Talep açıldı; ikinci bir admin onaylayınca etkili olur.',
+    approve: 'Onayla',
+    reject: 'Reddet',
+    approveTitle: 'Talebi onayla',
+    rejectTitle: 'Talebi reddet',
+    approved: 'Onaylandı; rol hemen etkili.',
+    rejected: 'Reddedildi.',
+    cannotDecideOwn: 'Kendi açtığın ya da seni hedefleyen talep',
+    deactivateTitle: 'Yöneticiyi devre dışı bırak',
+    deactivateBody: 'Bütün oturumları hemen kapanır. Kişinin şirket hesabını IdP tarafında da kapatın.',
+    deactivateDone: 'Devre dışı bırakıldı; oturumları kapandı.',
+    deactivateSelf: 'Kendini devre dışı bırakamazsın.',
+    deactivateAdmin: 'Admin rolündeki kişi önce rol talebiyle admin rolünden çıkarılır.',
+    cancel: 'Vazgeç',
+    errors: {
+      reauth: 'Bu işlem için yeniden doğrulama gerekli.',
+      fourEyes: 'Bu talebi, talep eden ve hedef kişi dışında bir admin onaylamalı.',
+      self: 'Kendi rolünü değiştiremezsin; başka bir admin talep etmeli.',
+      lastAdmin: 'Son admin kaldırılamaz; en az bir etkin admin kalmalı.',
+      version: 'Kayıt sen bakarken değişti; liste yenilendi, tekrar dene.',
+      invalid: 'Bu işlem şu anki durumda yapılamaz.',
+      generic: 'İşlem yapılamadı. Tekrar dene.',
+    },
+  },
+  auditPage: {
+    title: 'Denetim kaydı',
+    subAdmin: 'Kim, ne, ne zaman; önce ve sonra. Salt okunur; sorgun da kayda yazılır.',
+    subMine: 'Kendi eylemlerin. Salt okunur.',
+    tabAll: 'Tüm kayıt',
+    tabMine: 'Kendi kaydım',
+    range: 'Aralık',
+    last24h: 'Son 24 saat',
+    last7d: 'Son 7 gün',
+    last31d: 'Son 31 gün',
+    actor: 'Kişi',
+    anyActor: 'Herkes',
+    action: 'Eylem',
+    actionHint: 'Önek, ör. admin.role.',
+    objectType: 'Nesne türü',
+    objectId: 'Nesne kimliği',
+    requestId: 'İstek kimliği',
+    apply: 'Uygula',
+    reset: 'Temizle',
+    loadMore: 'Daha eski kayıtlar',
+    exportCsv: 'CSV indir',
+    empty: 'Bu süzgeçle kayıt yok. Aralığı genişletmeyi deneyin.',
+    time: 'Zaman',
+    object: 'Nesne',
+    outcome: 'Sonuç',
+    ip: 'IP (maskeli)',
+    outcomes: { success: 'Başarılı', denied: 'Reddedildi', error: 'Hata' },
+    system: 'Sistem',
+    user: 'Kullanıcı',
+    detailTitle: 'Denetim kaydı',
+    before: 'Önce',
+    after: 'Sonra',
+    reason: 'Gerekçe',
+    rolesAtTime: 'O anki roller',
+    none: '—',
+  },
 };
 
 const en: Messages = {
@@ -489,6 +687,109 @@ const en: Messages = {
     reauthNote: 'Sensitive actions (unmasking, role changes, bulk takedown) need a re-authentication within the last 5 minutes.',
     signOut: 'Sign out',
     prefs: 'Preferences',
+  },
+  adminsPage: {
+    title: 'Admins and roles',
+    sub: 'Granting and revoking a role needs a second admin to approve; a request is valid for 72 hours.',
+    requestButton: 'Request a role change',
+    tabAdmins: 'Admins',
+    tabRequests: 'Role requests',
+    name: 'Name',
+    roles: 'Roles',
+    status: 'Status',
+    lastLogin: 'Last sign-in',
+    created: 'Created',
+    active: 'Active',
+    disabled: 'Disabled',
+    never: 'Never',
+    noRoles: 'No role',
+    you: 'you',
+    search: 'Name or email',
+    emptyAdmins: 'No admins yet. The first admin is added with the operator command; others appear here after one SSO sign-in.',
+    emptyRequests: 'No requests in this state. Start with "Request a role change".',
+    exportCsv: 'Download CSV',
+    reauthOk: (t) => `Re-authentication valid until ${t}`,
+    reauthNeeded: 'Opening, approving and deactivating need a re-authentication within the last 5 minutes.',
+    reauthButton: 'Re-authenticate',
+    fourEyesNote: 'Four eyes: you cannot decide a request you opened or one that targets you, and you cannot change your own roles.',
+    detailTitle: 'Admin',
+    grantRole: 'Grant a role',
+    revokeRole: 'Revoke a role',
+    deactivate: 'Deactivate',
+    target: 'Person',
+    role: 'Role',
+    action: 'Action',
+    actions: { grant: 'Grant', revoke: 'Revoke' },
+    reason: 'Reason',
+    reasonHint: '10–500 characters; written to the audit log.',
+    note: 'Note',
+    noteHint: 'Optional, up to 500 characters.',
+    requestedBy: 'Requested by',
+    requestedAt: 'Requested at',
+    expiresAt: 'Valid until',
+    decidedBy: 'Decided by',
+    requestStatus: { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled', expired: 'Expired' },
+    requestTitle: 'Role request',
+    requestSubmit: 'Open request',
+    requestCreated: 'Request opened; it takes effect once a second admin approves.',
+    approve: 'Approve',
+    reject: 'Reject',
+    approveTitle: 'Approve request',
+    rejectTitle: 'Reject request',
+    approved: 'Approved; the role applies now.',
+    rejected: 'Rejected.',
+    cannotDecideOwn: 'Opened by you or targets you',
+    deactivateTitle: 'Deactivate admin',
+    deactivateBody: 'All their sessions end now. Also disable their company account at the IdP.',
+    deactivateDone: 'Deactivated; sessions ended.',
+    deactivateSelf: 'You cannot deactivate yourself.',
+    deactivateAdmin: 'Remove the admin role with a role request first.',
+    cancel: 'Cancel',
+    errors: {
+      reauth: 'This action needs a re-authentication.',
+      fourEyes: 'An admin other than the requester and the target must approve this request.',
+      self: 'You cannot change your own roles; another admin must request it.',
+      lastAdmin: 'The last admin cannot be removed; at least one active admin must remain.',
+      version: 'The record changed while you were looking; the list was refreshed, try again.',
+      invalid: 'This action is not possible in the current state.',
+      generic: 'The action failed. Try again.',
+    },
+  },
+  auditPage: {
+    title: 'Audit log',
+    subAdmin: 'Who, what, when; before and after. Read-only; your query is logged too.',
+    subMine: 'Your own actions. Read-only.',
+    tabAll: 'Everyone',
+    tabMine: 'My log',
+    range: 'Range',
+    last24h: 'Last 24 hours',
+    last7d: 'Last 7 days',
+    last31d: 'Last 31 days',
+    actor: 'Person',
+    anyActor: 'Everyone',
+    action: 'Action',
+    actionHint: 'Prefix, e.g. admin.role.',
+    objectType: 'Object type',
+    objectId: 'Object id',
+    requestId: 'Request id',
+    apply: 'Apply',
+    reset: 'Clear',
+    loadMore: 'Older entries',
+    exportCsv: 'Download CSV',
+    empty: 'No entries for this filter. Try a wider range.',
+    time: 'Time',
+    object: 'Object',
+    outcome: 'Outcome',
+    ip: 'IP (masked)',
+    outcomes: { success: 'Success', denied: 'Denied', error: 'Error' },
+    system: 'System',
+    user: 'User',
+    detailTitle: 'Audit entry',
+    before: 'Before',
+    after: 'After',
+    reason: 'Reason',
+    rolesAtTime: 'Roles at the time',
+    none: '—',
   },
 };
 

@@ -6128,6 +6128,133 @@ paths:
       x-controls: [LOG-01, AZ-01]
       x-prd-stories: [ADM-07]
       x-prd-a8: admin
+  "/admin/v1/me/audit-logs":
+    get:
+      operationId: adminListMyAuditLogs
+      tags: [Denetim]
+      summary: Kendi denetim kaydım
+      description: "Oturumdaki kişinin kendi eylemleri; aktör oturumdan gelir, istemci veremez (Karar 17, 20.12.2026; A-17 kendi kaydı). Filtreler admin sorgusuyla aynı, aktör filtresi yok. Kendi kaydını okumak denetim kaydına yazılmaz."
+      parameters:
+        - name: action
+          in: query
+          required: false
+          description: "Eylem öneki, ör. `admin.role.`"
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 80
+        - name: objectType
+          in: query
+          required: false
+          description: Nesne türü.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 40
+        - name: objectId
+          in: query
+          required: false
+          description: Nesne kimliği.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: requestId
+          in: query
+          required: false
+          description: İstek kimliği.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: from
+          in: query
+          required: true
+          description: Başlangıç.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Bitiş (en fazla 31 gün).
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: AuditLogEntry sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditLogEntry"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    occurredAt: "2026-12-11T09:30:00Z"
+                    actor:
+                      type: admin
+                      id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                      rolesAtTime: [örnek]
+                    action: place.revision.approved
+                    objectType: place
+                    objectId: "01938a10-3333-7eee-8fff-000000000020"
+                    before: {}
+                    after: {}
+                    reason: Pilot bölge verisi güncellendi.
+                    outcome: success
+                    requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                    peerIpMasked: "203.0.113.x"
+                page:
+                  nextCursor: örnek
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator, support, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [LOG-02, AZ-01]
+      x-controls-p1: [API-05]
+      x-prd-stories: [ADM-07]
+      x-prd-a8: admin
   "/admin/v1/admin-users":
     get:
       operationId: adminListAdminUsers
@@ -10186,6 +10313,7 @@ components:
           enum: [success, denied, error]
         requestId:
           type: string
+          description: "İsteğin iz kimliği. Kayıtta yoksa (operatör komutu, sistem işi, seed) boş metin döner; alan her zaman vardır."
         peerIpMasked:
           type: [string, "null"]
           description: "Gerçek eş IP'si (maskeli); istemci beyanlı IP ayrı tutulur (NET-03, LOG-01)."

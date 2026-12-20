@@ -1328,6 +1328,17 @@ Admin kullanıcıları son kullanıcı tablosundan ayrıdır (PRD Ek A.9).
 
 - `UNIQUE (admin_user_id, role) WHERE revoked_at IS NULL`.
 - İlk admin (bootstrap) yalnız belgelenmiş bir "break-glass" prosedürüyle ve denetim kaydıyla eklenir (§18).
+- **Uygulama (ADM-07, 20.12.2026): migration `0062_admin_roles.sql`.** Tanımdan sapmalar ve kurallar:
+  - **Sözleşme esas (EKSIKLER karar 17):** rol verme de alma da ikinci bir admin onaylayana kadar etkili olmaz. Yukarıdaki "rol alma güvenli yöndür; tek admin yapabilir" önerisi uygulanmadı: tek admin diğer adminleri düşürüp tek söz sahibi olamasın. Bu yüzden `approved_by_admin_id` yerine `decided_by_admin_id` (onay ve ret), ayrıca `decision_note` (≤ 500) ve `version` var.
+  - Kendine talep iki yönde de yasak: `CHECK (requested_by_admin_id <> target_admin_id)`. Karar veren isteyen ve hedeften farklı (`four_eyes_ck`). Onaylanan ya da reddedilen talepte karar veren dolu, bekleyende `decided_at` boş (`decision_ck`). Aynı kişi ve rol için tek bekleyen talep (kısmi benzersiz indeks).
+  - Talep 72 saat geçerli; ayrı zamanlanmış iş yok, süresi geçen bekleyen talep her listeleme ve kararda `identity.admin_role_requests_expire()` ile `expired` olur. Talep satırı silinmez ve karar bir kez verilir (tetikleyici; `TRUNCATE` de engelli).
+  - `admin_user.version` (iyimser kilit): devre dışı bırakma ve rol kararı sürümle yapılır; eski sürüm `version-conflict` alır.
+  - Yazma yalnız migrator sahipli `SECURITY DEFINER` fonksiyonlarla: `admin_role_request`, `admin_role_decide`, `admin_deactivate`. Aktör istemcinin söylediği kimlikten değil oturumdan çözülür (`admin_actor_from_session`: oturum açık, kişi etkin, `admin` rolü var, onayda ve devre dışı bırakmada son 5 dakikada yeniden doğrulama). Ret yeniden doğrulama istemez (güvenli yön). `app_admin` tablolara doğrudan yazamaz.
+  - Eşzamanlılık (BUS-02): karar ve devre dışı bırakma `admin_role_assignment` tablosunu `SHARE ROW EXCLUSIVE` kilitler ve kilitten sonra aktörün `admin` rolünü yeniden denetler. İki adminin aynı anda birbirinin admin rolünü alması böylece en çok birinde başarır (migrations.int yarış testi).
+  - **Son admin kuralı:** son etkin admin admin rolünden çıkarılamaz ve devre dışı bırakılamaz (`last-admin`). Admin rolündeki kişi doğrudan devre dışı bırakılmaz; önce talep ve onayla admin rolü alınır (`invalid-state:target_is_admin`).
+  - **Break-glass:** `identity.admin_bootstrap_grant` etkin admin sayısı ikiden azken çalışır (0060'ta "hiç admin yokken" idi). Dört göz ancak iki admin varken mümkün olduğundan ilk iki admin operatör komutuyla (`apps/api/src/cli/admin-grant.ts`) ve denetim kaydıyla açılır; sonrası yalnız talep ve onayla.
+  - Rol düşünce ya da kişi devre dışı kalınca açık oturumlar aynı transaction'da kapanır (SES-04). Denetim kaydı işlemle aynı transaction'da fonksiyonun içinde yazılır; e-posta yazılmaz (LOG-01, LOG-02).
+  - `app_admin` `platform.audit_log` tablosunu okur (A-17); değiştiremez ve silemez (0003 tetikleyicileri).
 
 ##### `identity.data_export_request` (ACC-07, S)
 

@@ -110,13 +110,14 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-26 | İYS'de uzun süre düşen eski kararın aynı adresin sonraki kararlarını bekletmesi: deneme sınırı, panelde (A-14) görünür kuyruk ve elle karar | Codex 6 D6-01, [41](docs/41-data-model.md) | 3 | S | 4 | Ö2 | Karar 19 (a, 20.12.2026); ADM-* (İYS ekranı) |
 | G-27 | Google Workspace ile admin girişi: yetki isteğinde `claims` parametresiyle `amr` ve `auth_time` istenir (Google `amr`'yi yalnız istenirse ve bilgi varsa döndürür; gelmezse giriş reddedilir, fail-closed); `hd` ile şirket alan adı denetlenir; `max_age=0` ile yeniden doğrulamanın Google'da çalıştığı staging'de denenir. Bugün yetki isteği `claims` göndermiyor (`apps/api/src/platform/oidc-protocol.ts`) | Karar 15, 16; [Google, Sign in with Google security bundle](https://developers.google.com/identity/siwg/security-bundle) (erişim 20.12.2026); [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176) | 5 | S | 4 | Ö1 | ADM-S devamı (staging öncesi) |
 | G-28 | Pazarlama rızası küçük işleri: çıkma bağlantısıyla yapılan ret kişisel veri içermeyen ileti referansı taşır; bağlantıyla ret vermiş adres bekleme listesinden yeniden pazarlama isterse yeni onay bağlantısı gider (saatlik sınır ve kötüye kullanım koruması korunur) **[HUKUK-UZMAN]** | Karar 11, 13 | 3 | S | 4 | Ö2 | BE (identity, waitlist) |
+| G-29 | Admin yazmaları için idempotency deposu (BUS-03): `Idempotency-Key` bugün rol talebinde kabul edilir ama yanıt saklanmaz; tekrar eden istek sürüm (`version`) ve bekleyen talep için kısmi benzersiz indeksle 409 alır. Aynı anahtarla gelen ikinci istek ilk yanıtı almalı; katalog ve medya yazmaları (ADM-01…03) gelmeden kurulur | ADM-07 varsayımı (`apps/api/src/modules/backoffice/admin-roles.controller.ts`) | 3 | M | 5 | Ö2 | ADM-01 öncesi (BE, backoffice) |
 
 #### 1.2 Yönetim paneli
 
 | No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
 |---|---|---|---|---|---|---|---|
 | G-30 | Panel kabuğu, OIDC ve MFA, yeniden doğrulama — **bitti (19.12.2026, ADM-S)**; üretim IdP'si seçilmedi | ADM-S, P10 | 5 | L | 4 | Ö1 | ADM-S |
-| G-31 | Rol yönetimi, ikinci admin onayı, denetim kaydı | ADM-07 | 5 | L | 5 | Ö1 | ADM-07 |
+| G-31 | Rol yönetimi, ikinci admin onayı, denetim kaydı — **bitti (20.12.2026, ADM-07)**: A-18 Yöneticiler ve roller, A-17 Denetim kaydı (kendi kaydım dahil), migration 0062; karar notu sözleşmede yok (G-44), idempotency deposu G-29 | ADM-07 | 5 | L | 5 | Ö1 | ADM-07 |
 | G-32 | Sistem durumu, kuyruklar, gönderimler, raporlar (Ekran A-14, A-19, A-20) | G-07 | 5 | L | 4 | Ö1 | ADM-10 |
 | G-33 | Veri girişi (tesis, birim, aktivite, sezon, iletişim, fiyat) | ADM-01 | 5 | XL | 5 | Ö1 | ADM-01 |
 | G-34 | Belge doğrulama ve dört göz | ADM-02 | 5 | L | 5 | Ö1 | ADM-02 |
@@ -129,6 +130,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-41 | AI yönetimi (Ekran A-15) | G-08 | 4 | M | 4 | Ö2 | ADM-11 |
 | G-42 | Entegrasyon ve güvenlik olayları (Ekran A-16) | G-09 | 4 | M | 4 | Ö2 | ADM-12 |
 | G-43 | Tesis sahibi paneli | P10 | 4 | XL | 3 | Ö4 | Karar (PRD'de W, faz 2) |
+| G-44 | Rol talebinin karar notu sözleşmede ve panelde: not bugün veritabanına (`decision_note`) ve denetim kaydına yazılır, ama `RoleChangeRequest` şemasında alanı yok; A-18 talep listesi ve çekmecesi notu gösteremiyor. Sözleşmeye `decisionNote` eklenir, panel ret nedenini gösterir | ADM-07 tarayıcı turu (20.12.2026) | 2 | S | 5 | Ö2 | ADM-10 ile |
 
 #### 1.3 Web (tanıtım sitesi ve uygulama)
 
@@ -231,7 +233,7 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
 | Arka servis | 23 kuyruk, 18 zamanlanmış iş (19.12.2026, kodda) | Panel görünürlüğü (G-07); A-01'de yalnız özet | ADM-10 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 7/93 işlem kodda ve panelde (ADM-S, 19.12.2026) | 13 (G-31…G-43) | ADM-07 |
+| Yönetim | 17/94 işlem kodda ve panelde (ADM-07, 20.12.2026) | 13 (G-32…G-44) | ADM-10 |
 | Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 

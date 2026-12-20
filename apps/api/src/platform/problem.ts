@@ -192,6 +192,27 @@ export const Problems = {
     detail: 'Bu işlem için giriş yapın.',
     ...(bearer ? { headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"' } } : {}),
   }),
+  /** ADM-07 (AZ-05): kendi rolünü değiştirme ve kendini devre dışı bırakma yok; başka bir admin talep eder. */
+  selfRoleChangeForbidden: (): ProblemInit => ({
+    status: 403,
+    code: 'self-role-change-forbidden',
+    title: 'Kendi rolünüzü değiştiremezsiniz',
+    detail: 'Rol değişikliğini başka bir admin talep etmeli.',
+  }),
+  /** BUS-01: karar veren, talep eden ve hedef kişiden farklı olmalı. */
+  fourEyesViolation: (detail: string): ProblemInit => ({
+    status: 403,
+    code: 'four-eyes-violation',
+    title: 'Kendi talebinizi onaylayamazsınız',
+    detail,
+  }),
+  /** AZ-05: en az bir etkin admin kalmalı. */
+  lastAdmin: (): ProblemInit => ({
+    status: 409,
+    code: 'last-admin',
+    title: 'Son admin kaldırılamaz',
+    detail: 'En az bir etkin admin kalmalı.',
+  }),
   forbidden: (): ProblemInit => ({
     status: 403,
     code: 'forbidden',

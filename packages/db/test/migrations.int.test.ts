@@ -7907,7 +7907,10 @@ test('Admin oturumu (0060; AUT-01, SES-01, SES-02, SES-04, AZ-05, DAT-01): ilk a
       await one(`SELECT role, granted_via, revoked_at FROM identity.admin_role_assignment WHERE id = '${grantId}'`),
       { role: 'admin', granted_via: 'bootstrap', revoked_at: null },
     );
+    // 0062'den beri ikinci etkin admin de ilk kurulumla verilir (dört göz iki admin ister); aynı kişiye ve üçüncüye verilmez.
+    assert.equal(await code(`SELECT identity.admin_bootstrap_grant('${ada}')`), 'ok');
     assert.equal(await code(`SELECT identity.admin_bootstrap_grant('${ada}')`), '42501');
+    assert.equal(await code(`SELECT identity.admin_bootstrap_grant('${await admin('mert')}')`), '42501');
 
     // 2. Atama: rol, kişi ve zaman değişmez; satır silinmez, tablo boşaltılamaz.
     assert.equal(await code(`UPDATE identity.admin_role_assignment SET role = 'support' WHERE id = '${grantId}'`), '55000');
@@ -8319,4 +8322,288 @@ test('Geri alma yetkileri ve tek transaction (D6-05, D6-03; AZ-02, OPS-04, DAT-0
     await rm(dir, { recursive: true, force: true });
   }
   assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Rol talebi ve dört göz (0062; AZ-05, BUS-01, BUS-02, SES-02, SES-04, LOG-01): talep ikinci admin onayına kadar etkisiz; kendine talep yok; onaylayan isteyen ve hedeften farklı ve admin; hassas işlem yeniden doğrulama ister; sürüm ve süre denetlenir; alınan rolün oturumu iptal; admin rolündeki kişi doğrudan kapatılamaz; denetim kaydı aynı transaction da; talep değişmez ve silinmez; app_admin yalnız fonksiyonla yazar; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  // SQLSTATE ve mesaj birlikte: uygulama problemi mesajdan seçer.
+  const fail = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      const e = err as { code?: string; message?: string };
+      return `${e.code ?? 'err'}:${e.message ?? ''}`;
+    }
+  };
+  const admin = async (label: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('https://idp.example.test', 'a62-${label}-${run}', 'a62.${label}.${run}@example.test', '${label}') RETURNING id`,
+      )
+    ).id;
+  let tokenByte = 16;
+  const session = async (userId: string, reauth: boolean) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at, last_reauth_at)
+         VALUES (decode(repeat('${(tokenByte++).toString(16)}', 32), 'hex'), '${userId}', '{pwd,mfa}', NULL, now(), now() + interval '30 minutes',
+                 now() + interval '8 hours', ${reauth ? 'now()' : 'NULL'}) RETURNING id`,
+      )
+    ).id;
+  const request = (s: string, target: string, role: string, action: string) =>
+    `SELECT identity.admin_role_request('${s}', '${target}', '${role}', '${action}', 'Pilot bölge ekibine katıldı.', 'req-62', '203.0.113.7') AS id`;
+  const decide = (s: string, id: string, approve: boolean, version = 1) =>
+    `SELECT identity.admin_role_decide('${s}', '${id}', ${approve}, ${version}, 'Uygun.', 'req-62', '203.0.113.8')`;
+  const roles = async (id: string) => (await one<{ r: string[] }>(`SELECT identity.admin_active_roles('${id}') AS r`)).r;
+  try {
+    await c.query('BEGIN');
+    await c.query(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE role = 'admin' AND revoked_at IS NULL`);
+    const deniz = await admin('deniz');
+    const ada = await admin('ada');
+    const kerem = await admin('kerem');
+    const mert = await admin('mert');
+    // İlk kurulum iki admine kadar (dört göz için).
+    await c.query(`SELECT identity.admin_bootstrap_grant('${deniz}'), identity.admin_bootstrap_grant('${ada}')`);
+    const sDeniz = await session(deniz, true);
+    const sAda = await session(ada, true);
+    const sAdaStale = await session(ada, false);
+    const sKerem = await session(kerem, true);
+
+    // 1. Kendine talep yok; rolsüz kişi talep açamaz; hedef bulunmazsa P0002.
+    assert.match(await fail(request(sDeniz, deniz, 'support', 'grant')), /^42501:self-role-change-forbidden/);
+    assert.match(await fail(request(sKerem, mert, 'support', 'grant')), /^42501:not-admin/);
+    assert.match(await fail(request(sDeniz, '00000000-0000-7000-8000-000000000000', 'support', 'grant')), /^P0002/);
+    // Hassas işlem: son 5 dakikada yeniden doğrulama yoksa talep açılmaz.
+    assert.match(await fail(request(sAdaStale, mert, 'support', 'grant')), /^42501:reauth-required/);
+
+    // 2. Talep açılır ama etkisizdir; aynı kişi ve rol için ikinci bekleyen talep yok.
+    const grantKerem = (await one<{ id: string }>(request(sDeniz, kerem, 'admin', 'grant'))).id;
+    assert.deepEqual(await roles(kerem), []);
+    assert.match(await fail(request(sAda, kerem, 'admin', 'grant')), /^55000:invalid-state:request_pending/);
+
+    // 3. Dört göz: isteyen ve hedef onaylayamaz; rolsüz kişi onaylayamaz; sürüm eşleşmeli; başka admin onaylar.
+    assert.match(await fail(decide(sDeniz, grantKerem, true)), /^42501:four-eyes-violation/);
+    assert.match(await fail(decide(sKerem, grantKerem, true)), /^42501:not-admin/);
+    assert.match(await fail(decide(sAda, grantKerem, true, 9)), /^55000:version-conflict/);
+    assert.match(await fail(decide(sAdaStale, grantKerem, true)), /^42501:reauth-required/);
+    const keremVersion = (await one<{ v: number }>(`SELECT version AS v FROM identity.admin_user WHERE id = '${kerem}'`)).v;
+    assert.equal(await fail(decide(sAda, grantKerem, true)), 'ok');
+    assert.deepEqual(await roles(kerem), ['admin']);
+    assert.deepEqual(
+      await one(`SELECT status, decided_by_admin_id = '${ada}' AS by_ada, version FROM identity.admin_role_change_request WHERE id = '${grantKerem}'`),
+      { status: 'approved', by_ada: true, version: 2 },
+    );
+    assert.equal((await one<{ v: number }>(`SELECT version AS v FROM identity.admin_user WHERE id = '${kerem}'`)).v, keremVersion + 1);
+    assert.equal(
+      (await one<{ v: string | null }>(`SELECT granted_via_request_id::text AS v FROM identity.admin_role_assignment WHERE admin_user_id = '${kerem}' AND revoked_at IS NULL`)).v,
+      grantKerem,
+    );
+    // Karar bir kez verilir.
+    assert.match(await fail(decide(sKerem, grantKerem, false, 2)), /^55000:invalid-state:request_approved/);
+    // Sahip olunan rol yeniden verilemez, olmayan alınamaz.
+    assert.match(await fail(request(sDeniz, kerem, 'admin', 'grant')), /^55000:invalid-state:role_already_held/);
+    assert.match(await fail(request(sDeniz, mert, 'support', 'revoke')), /^55000:invalid-state:role_not_held/);
+
+    // 4. Ret yeniden doğrulama istemez; reddedilen talep rol vermez.
+    const grantMertSupport = (await one<{ id: string }>(request(sDeniz, mert, 'support', 'grant'))).id;
+    assert.equal(await fail(decide(sAdaStale, grantMertSupport, false)), 'ok');
+    assert.deepEqual(await roles(mert), []);
+    assert.equal((await one<{ s: string }>(`SELECT status AS s FROM identity.admin_role_change_request WHERE id = '${grantMertSupport}'`)).s, 'rejected');
+
+    // 5. Rol alma da dört göz ister; onayla alınan rolün oturumları aynı transaction'da iptal (SES-04).
+    const grantMert = (await one<{ id: string }>(request(sDeniz, mert, 'ops_editor', 'grant'))).id;
+    await c.query(decide(sKerem, grantMert, true));
+    const sMert = await session(mert, true);
+    const revokeMert = (await one<{ id: string }>(request(sAda, mert, 'ops_editor', 'revoke'))).id;
+    assert.deepEqual(await roles(mert), ['ops_editor']);
+    assert.match(await fail(decide(sAda, revokeMert, true)), /^42501:four-eyes-violation/);
+    await c.query(decide(sDeniz, revokeMert, true));
+    assert.deepEqual(await roles(mert), []);
+    assert.deepEqual(
+      await one(`SELECT revoked_at IS NOT NULL AS revoked, revoke_reason AS reason FROM identity.admin_session WHERE id = '${sMert}'`),
+      { revoked: true, reason: 'role_changed' },
+    );
+
+    // 6. Süresi geçen talep onaylanamaz ve ilk dokunuşta `expired` olur.
+    const old = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_role_change_request (target_admin_id, role, action, reason, requested_by_admin_id, created_at, expires_at)
+         VALUES ('${mert}', 'moderator', 'grant', 'Eski bir talep, süresi geçti.', '${deniz}', now() - interval '73 hours', now() - interval '1 hour') RETURNING id`,
+      )
+    ).id;
+    assert.match(await fail(decide(sAda, old, true)), /^55000:invalid-state:request_expired/);
+    assert.equal((await one<{ n: number }>('SELECT identity.admin_role_requests_expire() AS n')).n >= 1, true);
+    assert.equal((await one<{ s: string }>(`SELECT status AS s FROM identity.admin_role_change_request WHERE id = '${old}'`)).s, 'expired');
+
+    // 7. Devre dışı bırakma: kendine yok; admin rolündeki kişi önce rol talebiyle düşürülür; sürüm eşleşmeli;
+    //    oturumlar hemen iptal.
+    const mertVersion = (await one<{ v: number }>(`SELECT version AS v FROM identity.admin_user WHERE id = '${mert}'`)).v;
+    const sMert2 = await session(mert, false);
+    assert.match(await fail(`SELECT identity.admin_deactivate('${sDeniz}', '${deniz}', 1, 'Kendi hesabını kapatma denemesi.', 'r', NULL)`), /^42501:self-role-change-forbidden/);
+    assert.match(await fail(`SELECT identity.admin_deactivate('${sDeniz}', '${kerem}', ${keremVersion + 1}, 'Admin doğrudan kapatılamaz.', 'r', NULL)`), /^55000:invalid-state:target_is_admin/);
+    assert.match(await fail(`SELECT identity.admin_deactivate('${sDeniz}', '${mert}', ${mertVersion + 5}, 'Eski sürümle kapatma denemesi.', 'r', NULL)`), /^55000:version-conflict/);
+    assert.match(await fail(`SELECT identity.admin_deactivate('${sAdaStale}', '${mert}', ${mertVersion}, 'Yeniden doğrulamasız deneme.', 'r', NULL)`), /^42501:reauth-required/);
+    assert.equal(await fail(`SELECT identity.admin_deactivate('${sDeniz}', '${mert}', ${mertVersion}, 'Ekipten ayrıldı, erişim kapandı.', 'req-62', '203.0.113.9')`), 'ok');
+    assert.deepEqual(
+      await one(`SELECT u.status, s.revoke_reason AS reason FROM identity.admin_user u JOIN identity.admin_session s ON s.admin_user_id = u.id WHERE s.id = '${sMert2}'`),
+      { status: 'disabled', reason: 'disabled' },
+    );
+    assert.match(await fail(request(sDeniz, mert, 'support', 'grant')), /^55000:invalid-state:target_disabled/);
+
+    // 8. Denetim kaydı: her yazma aktör, rol, istek kimliği ve IP ile; e-posta yok.
+    const audit = await c.query<{ action: string; actor: boolean; roles: string[]; request_id: string; ip: string; email: boolean }>(
+      `SELECT action, actor_id IN ('${deniz}', '${ada}', '${kerem}') AS actor, actor_roles AS roles, request_id, host(peer_ip) AS ip,
+              (coalesce(before::text, '') || coalesce(after::text, '') || coalesce(reason, '')) LIKE '%@%' AS email
+         FROM platform.audit_log
+        WHERE object_id IN ('${grantKerem}', '${kerem}', '${grantMertSupport}', '${mert}', '${grantMert}', '${revokeMert}')
+          AND action LIKE 'admin.%' ORDER BY occurred_at, id`,
+    );
+    assert.deepEqual(
+      audit.rows.map((r) => r.action),
+      ['admin.role.requested', 'admin.role.granted', 'admin.role.requested', 'admin.role.rejected', 'admin.role.requested',
+        'admin.role.granted', 'admin.role.requested', 'admin.role.revoked', 'admin.user.deactivated'],
+    );
+    assert.equal(audit.rows.every((r) => r.actor && r.roles.includes('admin') && r.request_id === 'req-62' && r.ip.startsWith('203.0.113.') && !r.email), true);
+
+    // 9. Talep değişmez ve silinmez; tablo kısıtları fonksiyonu atlayan yazmayı da durdurur.
+    assert.match(await fail(`UPDATE identity.admin_role_change_request SET reason = 'Değiştirilmiş gerekçe metni.' WHERE id = '${grantMertSupport}'`), /^55000/);
+    assert.match(await fail(`DELETE FROM identity.admin_role_change_request WHERE id = '${grantKerem}'`), /^55000/);
+    // Boşaltma: atamaların yabancı anahtarı düz TRUNCATE'i durdurur (0A000); CASCADE'i tetikleyiciler durdurur.
+    assert.match(await fail('TRUNCATE identity.admin_role_change_request'), /^0A000/);
+    assert.match(await fail('TRUNCATE identity.admin_role_change_request CASCADE'), /^55000/);
+    assert.match(
+      await fail(`INSERT INTO identity.admin_role_change_request (target_admin_id, role, action, reason, requested_by_admin_id, expires_at)
+                  VALUES ('${ada}', 'support', 'grant', 'Kendine rol verme denemesi.', '${ada}', now() + interval '72 hours')`),
+      /^23514/,
+    );
+    const pending = (await one<{ id: string }>(request(sDeniz, ada, 'support', 'grant'))).id;
+    assert.match(
+      await fail(`UPDATE identity.admin_role_change_request SET status = 'approved', decided_by_admin_id = '${deniz}', decided_at = now(), version = 2 WHERE id = '${pending}'`),
+      /^23514/,
+    );
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+
+  // 10. Yetkiler: app_admin talep ve atamaya doğrudan yazamaz, iç fonksiyonları çağıramaz; denetim kaydını okur, değiştiremez.
+  //     app_api ve worker hiçbirine erişemez.
+  const [priv] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_table_privilege('app_admin', 'identity.admin_role_change_request', 'SELECT') AS admin_read,
+            has_table_privilege('app_admin', 'identity.admin_role_change_request', 'INSERT') AS admin_insert,
+            has_table_privilege('app_admin', 'identity.admin_role_change_request', 'UPDATE') AS admin_update,
+            has_function_privilege('app_admin', 'identity.admin_role_request(uuid,uuid,text,text,text,text,inet)', 'EXECUTE') AS admin_request,
+            has_function_privilege('app_admin', 'identity.admin_role_decide(uuid,uuid,boolean,integer,text,text,inet)', 'EXECUTE') AS admin_decide,
+            has_function_privilege('app_admin', 'identity.admin_deactivate(uuid,uuid,integer,text,text,inet)', 'EXECUTE') AS admin_deactivate,
+            has_function_privilege('app_admin', 'identity.admin_actor_from_session(uuid,boolean)', 'EXECUTE') AS admin_actor,
+            has_function_privilege('app_admin', 'identity.admin_audit(uuid,text,text,uuid,text,text,jsonb,jsonb,text,inet)', 'EXECUTE') AS admin_audit,
+            has_function_privilege('app_admin', 'identity.admin_role_requests_expire()', 'EXECUTE') AS admin_expire,
+            has_table_privilege('app_admin', 'platform.audit_log', 'SELECT') AS admin_audit_read,
+            has_table_privilege('app_admin', 'platform.audit_log', 'UPDATE') AS admin_audit_update,
+            has_table_privilege('app_api', 'identity.admin_role_change_request', 'SELECT') AS api_read,
+            has_function_privilege('app_api', 'identity.admin_role_request(uuid,uuid,text,text,text,text,inet)', 'EXECUTE') AS api_request,
+            has_function_privilege('app_worker', 'identity.admin_role_decide(uuid,uuid,boolean,integer,text,text,inet)', 'EXECUTE') AS worker_decide,
+            has_function_privilege('public', 'identity.admin_deactivate(uuid,uuid,integer,text,text,inet)', 'EXECUTE') AS public_deactivate`,
+  );
+  assert.deepEqual(priv, {
+    admin_read: true,
+    admin_insert: false,
+    admin_update: false,
+    admin_request: true,
+    admin_decide: true,
+    admin_deactivate: true,
+    admin_actor: false,
+    admin_audit: false,
+    admin_expire: false,
+    admin_audit_read: true,
+    admin_audit_update: false,
+    api_read: false,
+    api_request: false,
+    worker_decide: false,
+    public_deactivate: false,
+  });
+
+  // 11. Geri alma: talep tablosu, fonksiyonlar ve sürüm sütunu gider; ilk kurulum 0060 kuralına döner; yeniden uygulanır.
+  await migrator.down(1);
+  const [back] = await query<{ req: string | null; version: boolean; bootstrap: string }>(
+    migratorUrl,
+    `SELECT to_regclass('identity.admin_role_change_request')::text AS req,
+            EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'admin_user' AND column_name = 'version') AS version,
+            pg_get_functiondef('identity.admin_bootstrap_grant(uuid)'::regprocedure) AS bootstrap`,
+  );
+  assert.equal(back?.req, null);
+  assert.equal(back?.version, false);
+  assert.match(back?.bootstrap ?? '', /an active admin already exists/);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Eşzamanlı karşılıklı rol alma (0062; BUS-02, AZ-05): iki admin aynı anda birbirinin admin rolünü onaylarsa ikinci onay kilitten sonra onaylayanın rolünü yeniden denetler ve düşer; en az bir admin kalır', async () => {
+  const run = Date.now().toString(36);
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await query<T>(migratorUrl, sql))[0] as T;
+  const admin = async (label: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('https://idp.example.test', 'r62-${label}-${run}', 'r62.${label}.${run}@example.test', '${label}') RETURNING id`,
+      )
+    ).id;
+  // Kalıcı satır: önceki koşularla çakışmasın diye rastgele 32 baytlık özet.
+  const session = async (userId: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at, last_reauth_at)
+         VALUES (decode(md5(random()::text) || md5(random()::text), 'hex'), '${userId}', '{pwd,mfa}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours', now()) RETURNING id`,
+      )
+    ).id;
+  const ada = await admin('ada');
+  const kerem = await admin('kerem');
+  const can = await admin('can');
+  for (const id of [ada, kerem, can]) {
+    await query(migratorUrl, `INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${id}', 'admin', 'bootstrap')`);
+  }
+  const sAda = await session(ada);
+  const sKerem = await session(kerem);
+  const sCan = await session(can);
+  const revoke = async (target: string) =>
+    (await one<{ id: string }>(`SELECT identity.admin_role_request('${sCan}', '${target}', 'admin', 'revoke', 'Karşılıklı alma yarış denemesi.', 'r62', NULL) AS id`)).id;
+  const reqAda = await revoke(ada);
+  const reqKerem = await revoke(kerem);
+
+  const c1 = new pg.Client({ connectionString: migratorUrl });
+  const c2 = new pg.Client({ connectionString: migratorUrl });
+  await c1.connect();
+  await c2.connect();
+  try {
+    // Kerem, Ada'nın admin rolünü alır ve kilidi tutar; Ada aynı anda Kerem'inkini onaylamaya çalışır.
+    await c1.query('BEGIN');
+    await c1.query(`SELECT identity.admin_role_decide('${sKerem}', '${reqAda}', true, 1, NULL, 'r62', NULL)`);
+    const second = c2
+      .query(`SELECT identity.admin_role_decide('${sAda}', '${reqKerem}', true, 1, NULL, 'r62', NULL)`)
+      .then(() => 'ok', (err: { code?: string; message?: string }) => `${err.code}:${err.message}`);
+    await new Promise((r) => setTimeout(r, 150));
+    await c1.query('COMMIT');
+    assert.equal(await second, '42501:not-admin');
+    const left = await query<{ id: string }>(
+      migratorUrl,
+      `SELECT admin_user_id AS id FROM identity.admin_role_assignment WHERE admin_user_id IN ('${ada}', '${kerem}') AND role = 'admin' AND revoked_at IS NULL`,
+    );
+    assert.deepEqual(left.map((r) => r.id), [kerem]);
+    assert.equal((await one<{ s: string }>(`SELECT status AS s FROM identity.admin_role_change_request WHERE id = '${reqKerem}'`)).s, 'pending');
+  } finally {
+    await c1.end();
+    await c2.end();
+    // Kalıcı satırlar silinemez: test kimlikleri rolsüz ve devre dışı bırakılır (diğer testler etkin admin saymaz).
+    await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE admin_user_id IN ('${ada}', '${kerem}', '${can}') AND revoked_at IS NULL`);
+    await query(migratorUrl, `UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'test' WHERE id IN ('${ada}', '${kerem}', '${can}')`);
+  }
 });

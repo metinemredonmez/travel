@@ -19,6 +19,11 @@ const id = (n: number): string => `01900000-0000-7000-8000-${n.toString(16).padS
 export const SYNTHETIC_IDS = {
   adminSubmitter: id(0xa01),
   adminVerifier: id(0xa02),
+  /** ADM-07: rol taleplerinde karar veren üçüncü kişi (dört göz: isteyen ve hedeften farklı). */
+  adminApprover: id(0xa03),
+  /** ADM-07 örnek talepleri: reddedilmiş ve süresi geçmiş (değişmez, silinmez; bir kez yazılır). */
+  roleRequestRejected: id(0xa11),
+  roleRequestExpired: id(0xa12),
   districtSapanca: id(0xd01),
   districtKartepe: id(0xd02),
   districtDemirkoy: id(0xd03),
@@ -264,9 +269,40 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     await q(
       `INSERT INTO identity.admin_user (id, idp_issuer, idp_subject, email, display_name) VALUES
          ($1, $3, 'synthetic-submitter', 'submitter@synthetic.invalid', '[TEST] Giren'),
-         ($2, $3, 'synthetic-verifier', 'verifier@synthetic.invalid', '[TEST] Doğrulayan')
+         ($2, $3, 'synthetic-verifier', 'verifier@synthetic.invalid', '[TEST] Doğrulayan'),
+         ($4, $3, 'synthetic-approver', 'approver@synthetic.invalid', '[TEST] Onaylayan')
        ON CONFLICT (id) DO NOTHING`,
-      [S.adminSubmitter, S.adminVerifier, ISSUER],
+      [S.adminSubmitter, S.adminVerifier, ISSUER, S.adminApprover],
+    );
+    // A-18 (ADM-07) boş açılmasın: roller ve her durumda rol talebi. Atama ve talep silinmez (0060, 0062): yalnız
+    // eksikse yazılır. Sentetik yöneticilerin `admin` rolü yoktur (ilk kurulum ve son admin sayımına girmez).
+    for (const [admin, role] of [[S.adminSubmitter, 'ops_editor'], [S.adminVerifier, 'ops_verifier'], [S.adminApprover, 'support']] as const) {
+      await q(
+        `INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via)
+         SELECT $1, $2, 'bootstrap' WHERE NOT EXISTS (
+           SELECT 1 FROM identity.admin_role_assignment WHERE admin_user_id = $1 AND role = $2 AND revoked_at IS NULL)`,
+        [admin, role],
+      );
+    }
+    await q(
+      `INSERT INTO identity.admin_role_change_request (id, target_admin_id, role, action, reason, status, requested_by_admin_id,
+         decided_by_admin_id, decision_note, created_at, decided_at, expires_at)
+       VALUES ($1, $3, 'support', 'grant', '[TEST] Destek ekibine geçici katkı.', 'rejected', $4, $5, '[TEST] Gerek görülmedi.',
+               now() - interval '5 days', now() - interval '4 days', now() - interval '5 days' + interval '72 hours'),
+              ($2, $4, 'moderator', 'grant', '[TEST] Bildirim kuyruğuna yardım.', 'pending', $3, NULL, NULL,
+               now() - interval '10 days', NULL, now() - interval '10 days' + interval '72 hours')
+       ON CONFLICT (id) DO NOTHING`,
+      [S.roleRequestRejected, S.roleRequestExpired, S.adminSubmitter, S.adminVerifier, S.adminApprover],
+    );
+    // Bekleyen talep: süresi geçtiyse bir sonraki yüklemede yenisi açılır (eski satır önce `expired` olur; aynı kişi
+    // ve rol için tek bekleyen talep kuralı).
+    await q('SELECT identity.admin_role_requests_expire()');
+    await q(
+      `INSERT INTO identity.admin_role_change_request (target_admin_id, role, action, reason, requested_by_admin_id, expires_at)
+       SELECT $1, 'moderator', 'grant', '[TEST] Pilot bölge bildirimleri için.', $2, now() + interval '72 hours'
+        WHERE NOT EXISTS (SELECT 1 FROM identity.admin_role_change_request
+                           WHERE target_admin_id = $1 AND role = 'moderator' AND status = 'pending' AND expires_at > now())`,
+      [S.adminSubmitter, S.adminVerifier],
     );
 
     const districts = [

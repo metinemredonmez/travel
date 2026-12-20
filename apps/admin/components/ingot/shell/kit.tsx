@@ -315,12 +315,16 @@ export function RowMenu({ items }: { items: RowAction[] }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);
+  const label = useText().moreActions;
+  const visible = items.filter((x) => !x.hidden);
+  // Görünür işlem yoksa boş menü açılmaz (ör. dört göz kuralı kendi talebinde onayı gizler).
+  if (visible.length === 0) return null;
   return (
     <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
-      <button className="ig-ghost" aria-label={useText().moreActions} aria-expanded={open} onClick={() => setOpen((o) => !o)}><I.Dots size={16} /></button>
+      <button className="ig-ghost" aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}><I.Dots size={16} /></button>
       {open && (
         <div className="ig-pop" style={{ top: 32, right: 0, minWidth: 170 }}>
-          {items.filter((x) => !x.hidden).map((x) => <button key={x.label} className={"ig-pop-item" + (x.danger ? " ig-danger" : "")} onClick={() => { setOpen(false); x.onClick(); }}><x.icon size={15} />{x.label}</button>)}
+          {visible.map((x) => <button key={x.label} className={"ig-pop-item" + (x.danger ? " ig-danger" : "")} onClick={() => { setOpen(false); x.onClick(); }}><x.icon size={15} />{x.label}</button>)}
         </div>
       )}
     </div>

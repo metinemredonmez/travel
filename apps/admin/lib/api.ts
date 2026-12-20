@@ -7,6 +7,46 @@ export type AdminMe = AdminSchemas['AdminMe'];
 export type AdminOverview = AdminSchemas['AdminOverview'];
 export type AdminOidcStart = AdminSchemas['AdminOidcStartResult'];
 export type AdminRole = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' | 'admin';
+export type AdminUser = AdminSchemas['AdminUser'];
+export type RoleChangeRequest = AdminSchemas['RoleChangeRequest'];
+export type AuditLogEntry = AdminSchemas['AuditLogEntry'];
+export const ADMIN_ROLES: readonly AdminRole[] = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
+
+export interface Page<T> {
+  items: T[];
+  page: { nextCursor: string | null; limit: number };
+}
+
+/** Denetim kaydı süzgeci (ADM-07 AC3); aralık zorunlu, en fazla 31 gün (sunucu da denetler). */
+export interface AuditQuery {
+  from: string;
+  to: string;
+  actorId?: string;
+  action?: string;
+  objectType?: string;
+  objectId?: string;
+  requestId?: string;
+  cursor?: string;
+}
+
+function qs(params: Record<string, string | undefined>): string {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') u.set(k, v);
+  return u.toString();
+}
+
+/** Yönetici sayısı küçük: bütün sayfalar okunur (en fazla 10 sayfa × 100). */
+async function allAdminUsers(): Promise<AdminUser[]> {
+  const out: AdminUser[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < 10; i++) {
+    const page = await call<Page<AdminUser>>('GET', `/admin/v1/admin-users?${qs({ limit: '100', cursor })}`);
+    out.push(...page.items);
+    if (page.page.nextCursor === null) break;
+    cursor = page.page.nextCursor;
+  }
+  return out;
+}
 
 export interface Problem {
   type: string;
@@ -86,6 +126,23 @@ export const api = {
     return me;
   },
   startReauth: () => call<AdminOidcStart>('POST', '/admin/v1/auth/reauth'),
+  // A-18 Yöneticiler (ADM-07)
+  adminUsers: allAdminUsers,
+  adminUser: (id: string) => call<AdminUser>('GET', `/admin/v1/admin-users/${encodeURIComponent(id)}`),
+  deactivateAdmin: (id: string, input: { reason: string; version: number }) =>
+    call<AdminUser>('POST', `/admin/v1/admin-users/${encodeURIComponent(id)}/deactivate`, input),
+  roleRequests: (status?: 'pending' | 'approved' | 'rejected' | 'expired', cursor?: string) =>
+    call<Page<RoleChangeRequest>>('GET', `/admin/v1/role-change-requests?${qs({ status, cursor, limit: '100' })}`),
+  requestRole: (input: { targetAdminUserId: string; role: AdminRole; action: 'grant' | 'revoke'; reason: string }) =>
+    call<RoleChangeRequest>('POST', '/admin/v1/role-change-requests', input),
+  approveRole: (id: string, input: { version: number; note?: string }) =>
+    call<RoleChangeRequest>('POST', `/admin/v1/role-change-requests/${encodeURIComponent(id)}/approve`, input),
+  rejectRole: (id: string, input: { version: number; note?: string }) =>
+    call<RoleChangeRequest>('POST', `/admin/v1/role-change-requests/${encodeURIComponent(id)}/reject`, input),
+  // A-17 Denetim kaydı (ADM-07): admin herkesi, diğer roller yalnız kendini görür (Karar 17).
+  auditLogs: (q: AuditQuery) => call<Page<AuditLogEntry>>('GET', `/admin/v1/audit-logs?${qs({ ...q, limit: '50' })}`),
+  auditLog: (id: string) => call<AuditLogEntry>('GET', `/admin/v1/audit-logs/${encodeURIComponent(id)}`),
+  myAuditLogs: (q: Omit<AuditQuery, 'actorId'>) => call<Page<AuditLogEntry>>('GET', `/admin/v1/me/audit-logs?${qs({ ...q, limit: '50' })}`),
   logout: async () => {
     await call<void>('POST', '/admin/v1/auth/logout');
     forgetCsrf();

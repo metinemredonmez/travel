@@ -112,9 +112,10 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 - Yerel IdP gerçek bir kimlik sağlayıcısı değildir; deneme kimlikleri (Deniz, Ada) ve "MFA ile" / "MFA olmadan" düğmeleri sunar. Yalnız `APP_PROFILE=local|ci` ve döngü adresinde başlar:
   `pnpm --filter @travel/api build && pnpm --filter @travel/api admin-dev-idp`
 - Panel ve süreç: `pnpm --filter @travel/admin build && pnpm --filter @travel/api start:admin`. Statik dosyalar süreç başlarken okunur; `next build` sonrası süreç yeniden başlatılır.
-- İlk girişte hesap rolsüz açılır ("Rol bekleniyor"). İlk `admin` rolü, sistemde etkin admin yokken bir kez operatör komutuyla verilir; komut hedef veritabanını ekrana yazar:
+- İlk girişte hesap rolsüz açılır ("Rol bekleniyor"). Dört göz kuralı iki admin ister: ilk iki `admin` rolü, etkin admin sayısı ikiden azken operatör komutuyla verilir (her biri SSO ile bir kez giriş yapmış olmalı); komut hedef veritabanını ekrana yazar:
   `pnpm --filter @travel/api admin-grant -- --email deniz@example.com`
-  Sonraki roller ADM-07'de ikinci admin onayıyla verilir.
+  Sonraki her rol panelde A-18 Yöneticiler ve roller ekranından talep olarak açılır ve ikinci bir admin onaylar (ADM-07). Onay ve devre dışı bırakma için önce "Yeniden doğrula" (5 dakika geçerli). Denetim kaydı A-17'de; admin herkesi, diğer roller yalnız kendi kaydını görür.
+- Örnek veri: `pnpm db:seed` sentetik yöneticileri (`[TEST] Giren`, `[TEST] Doğrulayan`, `[TEST] Onaylayan`) ve bekleyen, reddedilmiş, süresi dolmuş rol taleplerini de yazar.
 
 **Katalog okuma uçlarını yerelde denemek** (`pnpm db:seed` sonrası):
 

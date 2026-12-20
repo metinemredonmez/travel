@@ -472,6 +472,13 @@ GRANT INSERT (id, purpose, session_id, state_hash, binding_hash, nonce_hash, exp
 GRANT UPDATE (status, finished_at) ON identity.admin_oidc_attempt TO app_admin;
 GRANT INSERT ON platform.audit_log, platform.security_event TO app_admin;
 GRANT EXECUTE ON FUNCTION platform.admin_overview() TO app_admin;
+-- ADM-07 (0062): rol talebi, karar ve devre dışı bırakma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü
+-- oturumdan çözer (istemcinin söylediği kimlik kullanılmaz). Talep tablosu ve denetim kaydı salt okunur (A-17, A-18).
+GRANT SELECT ON identity.admin_role_change_request TO app_admin;
+GRANT SELECT ON platform.audit_log TO app_admin;
+GRANT EXECUTE ON FUNCTION identity.admin_role_request(uuid, uuid, text, text, text, text, inet),
+  identity.admin_role_decide(uuid, uuid, boolean, integer, text, text, inet),
+  identity.admin_deactivate(uuid, uuid, integer, text, text, inet) TO app_admin;
 -- Üretim koruması (OPS-01): admin süreci de sentetik fikstürlü üretim veritabanında başlamaz (yalnız sayım).
 GRANT USAGE ON SCHEMA catalog TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_admin;
