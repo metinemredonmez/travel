@@ -22,6 +22,7 @@ import { Redis } from 'ioredis';
 import { AiServiceClient } from '../src/modules/assistant/ai-client.js';
 import { AiReferenceHandler } from '../src/modules/assistant/reference.handler.js';
 import { Sessions } from '../src/modules/identity/sessions.js';
+import { resolveTimeWindow } from '../src/modules/radar/time-window.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { loadConfig } from '../src/platform/config.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
@@ -224,7 +225,13 @@ test('metin → taslak ve çipler: ilçe aracı, kanıtlar, varsayılanlar; aram
   assert.deepEqual(chip('/origin'), { pointer: '/origin', label: 'Kadıköy', source: 'ai', evidence: "Kadıköy'den", severity: 'info' });
   assert.deepEqual(chip('/timeWindow'), { pointer: '/timeWindow', label: 'Bu hafta sonu', source: 'default', evidence: null, severity: 'info' });
   assert.equal(chip('/party/pets')?.severity, 'warning');
-  assert.ok(!r.body.chips.some((c) => c.severity === 'error'));
+  // Saatten bağımsız: "bu hafta sonu" pazar öğleden sonra kapanır (time-window.ts `window_passed`); o saatlerde tek
+  // hata çipi budur, diğer zamanlarda hata çipi yoktur. Test gerçek saatle çalıştığı için ikisi de geçerli sonuçtur.
+  const windowOpen = resolveTimeWindow({ preset: 'this_weekend' }, Date.now()).ok;
+  assert.deepEqual(
+    r.body.chips.filter((c) => c.severity === 'error').map((c) => c.pointer),
+    windowOpen ? [] : ['/timeWindow/preset'],
+  );
   assert.deepEqual(r.body.unparsed, []);
   assert.match(r.body.promptVersion, /^parse-1\.[0-9a-f]{12}$/);
 
