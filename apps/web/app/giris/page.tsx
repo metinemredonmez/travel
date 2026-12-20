@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { AuthPage } from '../auth-page';
 import { LoginForm } from './login-form';
 
-export const metadata: Metadata = { title: 'Giriş — travel' };
+export const metadata: Metadata = { title: 'Giriş — birezerve' };
 
 // Oturum durumu istemcide /v1/me ile okunur; sayfa her istekte nonce'lu CSP ile üretilir.
 // Klasik görünüm (sahip kararı, 20.12.2026): giriş ve kayıt tek akış (e-posta → kod). Web'de Google ile giriş yok;

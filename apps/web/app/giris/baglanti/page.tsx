@@ -3,7 +3,7 @@ import { AuthPage } from '../../auth-page';
 import { LinkForm } from './link-form';
 
 export const metadata: Metadata = {
-  title: 'Giriş bağlantısı — travel',
+  title: 'Giriş bağlantısı — birezerve',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

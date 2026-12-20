@@ -6,7 +6,7 @@ import { buildPlacesQuery, CATEGORY_LABELS, type Category, nextPageHref, petSumm
 import { fetchPlaces, fetchRegions, fetchTagDictionary } from '../api-client';
 import { CardPrice, KindLine, LicenseBox, type TagLabels, TagList } from './place-parts';
 
-export const metadata: Metadata = { title: 'Tesisler — travel' };
+export const metadata: Metadata = { title: 'Tesisler — birezerve' };
 
 // Nonce'lu CSP her istekte yeni üretilir (proxy.ts).
 export const dynamic = 'force-dynamic';

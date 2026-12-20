@@ -41,6 +41,7 @@ Next.js, Expo React Native, NestJS, Python/FastAPI (AI), PostgreSQL + PostGIS + 
 ## İsim ve marka
 - İngilizce isim, `.app` alan adı; "-ora/-iva/-via" kalıbı istenmiyor. Ayrıntılar ve alan adı kontrolleri: docs/03-naming.md.
 - Kod, paket ve repo içinde marka adı yerine şimdilik `travel` ve `weekend-radar` kullan.
+- **Marka kararı (20.12.2026): birezerve.** Arayüzde görünen marka metni `birezerve` (logo işareti `b`, panelde "birezerve yönetim"); kod, paket, repo ve veritabanı adları `travel` / `weekend-radar` kalır. Ayrıntı: docs/03-naming.md "Karar".
 
 ## Bağlam dosyaları
 - docs/00-chatgpt-context.txt: İlk ChatGPT sohbetinin tamamı (ham fikirler; doğrulanmamış iddialar içerir).

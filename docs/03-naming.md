@@ -1,6 +1,6 @@
 # 03 — İsim araştırması (.app)
 
-Tarih: 10 Aralık 2026 · Durum: Karar verilmedi
+Tarih: 10 Aralık 2026 · Durum: **Karar verildi (20.12.2026): birezerve** (aşağıda "Karar")
 
 ## Kriterler (Emre'den)
 
@@ -60,3 +60,22 @@ Ekranda "Escapo · Weekend Radar" gibi görünür. Motor ileride B2B satılırsa
 1. Kısa listeden 2–3 isim seçilecek.
 2. Seçilenler için TÜRKPATENT ve EUIPO'da sınıf 39 (seyahat), 42 (yazılım) ve 9 (uygulama) kontrolü; App Store, Google Play ve sosyal medya kullanıcı adı kontrolü.
 3. Alan adı hemen alınmalı (yıllık yaklaşık 15–20 USD). İsimler hızlı gidiyor.
+
+## Karar (20.12.2026)
+
+### Doğrulanmış
+- Sahip marka adını **birezerve** olarak seçti (20.12.2026; yazım: tek kelime, küçük harf). Logo işareti `b`, yönetim panelinde "birezerve yönetim".
+- Bu seçim yukarıdaki iki kriterden ayrılıyor: isim Türkçe kökenli ("bi rezerve") ve sahibin düşündüğü alan adı `birezerve.com` (`.app` değil). Kriterleri sahip koymuştu; ayrılma da sahibin kararı.
+- Arayüzde görünen marka metni değişti (panel ve web giriş sayfaları, sekme başlıkları). Kod, paket, repo ve veritabanı adları `travel` / `weekend-radar` olarak kalır (CLAUDE.md "İsim ve marka").
+
+### Varsayım
+- `birezerve.com` alan adının boş olduğu ya da sahibin elinde olduğu varsayıldı; **doğrulanamadı** (bu oturumda WHOIS/kayıt kontrolü yapılmadı).
+
+### Öneri
+- Alan adı hemen kaydedilsin; `birezerve.app` ve `birezerve.com.tr` de alınsın (yönlendirme ve taklit koruması).
+- App Store, Google Play ve sosyal medya kullanıcı adları aynı gün ayrılsın.
+
+### Açık soru
+- TÜRKPATENT ve EUIPO'da sınıf 39, 42 ve 9 için benzer marka var mı? **[HUKUK-UZMAN]**
+- "rezerve" sözcüğü platform içi rezervasyon izlenimi verir; ürün bugün affiliate yönlendirme ağırlıklı (CLAUDE.md kural 5). Arayüz metinlerinde "rezervasyonu tesisin sitesinde tamamlarsın" ayrımı korunmalı; tüketici mevzuatı açısından yanıltıcı olup olmadığı **[HUKUK-UZMAN]**.
+

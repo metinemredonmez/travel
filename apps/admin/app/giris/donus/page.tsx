@@ -53,7 +53,7 @@ export default function CallbackPage() {
       className="bg-fu-surface"
       brand={
         <>
-          <span className="ap-mark" aria-hidden>t</span>
+          <span className="ap-mark" aria-hidden>b</span>
           {m.brand}
         </>
       }

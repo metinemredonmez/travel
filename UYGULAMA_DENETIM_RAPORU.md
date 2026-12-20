@@ -1055,7 +1055,7 @@ Kimlikler test adlarıdır (Deniz, `deniz@ornek.com`). Ekran görüntüleri: `do
 
 Gerekçeler:
 - **Web:** Başarılı yol (kod adımı, davet koduyla hesap açma) bu turda denenmedi, çünkü ana API başlamadı (F-O2). Formun istek gövdesi değişmedi; yalnız davet kodu baştan da girilebiliyor.
-- **İçerik:** Marka (`travel`) ve web başlığı yer tutucu.
+- **İçerik:** Marka (`travel`) ve web başlığı yer tutucu (20.12.2026'da birezerve oldu, §13).
 
 ### Açık bulgular
 
@@ -1081,6 +1081,57 @@ F-O1, F-O2 ve F-O3 açık kalıyor (§11).
 - Web'de Google ile giriş (U-10 OIDC) yazılınca aynı "veya" çizgisi ve düğme panel gibi eklensin.
 
 ---
+
+## 13. Panel girişinde sekmeler ve birezerve markası (20.12.2026)
+
+Sahip kararları (20.12.2026):
+- Marka **birezerve**.
+- Panelde SSO kalır; giriş, kayıt ve şifremi unuttum görünümleri eklenir.
+- Sitede parolalı klasik giriş gelecek (ayrı dilim, EKSIKLER G-69).
+
+Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2 ve [docs/03-naming.md](docs/03-naming.md) "Karar".
+
+**Ortam:** Yerel üretim derlemesi; panel `api-admin` (:3100) üzerinden sunuldu, yerel deneme IdP'si (:3190) açıktı. Ekran görüntüleri headless Chrome ile alındı, tıklama ve klavye denemeleri uygulamanın tarayıcı panelinde yapıldı. Kimlikler test adlarıdır (Zeynep, `zeynep@ornek.com`). Görüntüler: `docs/denetim/2026-12-20/foto-23` … `foto-27`.
+
+### Doğrulanmış
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| H1 | Panel girişi | `/giris` | Üstte "Giriş yap" ve "Kayıt ol" sekmeleri; logo `b`, marka "birezerve yönetim", sekme başlığı "birezerve yönetim". Alanın sağında "Şifremi unuttum", altta "Hesabın yok mu? Kayıt ol" | 23 |
+| H2 | Kayıt ol | `/giris#kayit` | Sekmeye tıklayınca adres `#kayit`, başlık "Panel hesabı oluştur", seçili sekme `aria-selected`, odak sekmede. Sol ok tuşu "Giriş yap" sekmesine geçirip odağı taşıdı. Açık ve koyu tema | 24, 25 |
+| H3 | Kayıt akışı | `/giris#kayit` | `zeynep@ornek.com` ile "Şirket hesabımla kayıt ol" → yerel IdP açıldı, adreste `login_hint=zeynep@ornek.com` (girişle aynı SSO akışı) | — |
+| H4 | Şifremi unuttum | `/giris#sifremi-unuttum` | Bağlantıya tıklayınca adres `#sifremi-unuttum`, başlık "Şifreni mi unuttun?". "Google hesabımı kurtar" bağlantısı `https://accounts.google.com/signin/recovery`, `target="_blank"`, `rel="noopener noreferrer"`, ekran okuyucuya "yeni sekmede açılır". "Girişe dön" ilk görünüme döndü, adres parçası silindi. 1440 ve 390 px | 26, 27 |
+
+**Testler (yerel, 20.12.2026):**
+
+| Test | Sonuç |
+|---|---|
+| Panel `tsc --noEmit`, eslint | 0 hata |
+| Panel `pnpm build` | Geçti |
+| Panel `pnpm test` | 7/7 |
+| Ingot `audit_ui` | İlk koşuda 1 bulgu (öneri listesinde süs nokta); metin paragrafa çevrildi, ikinci koşu 0 |
+
+**Güvenlik.** Güvenlik modeli değişmedi:
+- Kayıt düğmesi yeni bir uç çağırmaz; aynı `POST /admin/v1/auth/oidc/start` akışını başlatır.
+- İlk girişte rolsüz hesap açılır; rolü bir yönetici verir, ikinci bir yönetici onaylar (ADM-07, AZ-05).
+- Panel parola tutmaz (AUT-01). Kurtarma bağlantısı sabit bir dış adrestir; kullanıcı girdisi içermez.
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| H1–H4 Panel girişi | 9 | 9 | 9 | 9 | 9 | — | 9 | 9 | 9 | 9 |
+
+### Açık bulgular
+
+| Kimlik | Önem | Bulgu | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O6 | Düşük | Gerçek Google hesap kurtarma sayfası bu turda açılmadı (dış site); yalnız bağlantının adresi ve öznitelikleri doğrulandı | Staging turunda bir kez açılıp bakılsın | W-1 |
+| F-O7 | Orta | Web girişi hâlâ kodla (parolasız); sahip parolalı klasik giriş istedi | G-69 dilimi: PWD ve AUT-05 P0 kontrolleri, sahibin diğer projelerindeki parola kodu taraması | W-1 |
+
+### Öneri
+
+- Web girişi G-69 ile yeniden yapılınca aynı sekme düzeni ("Giriş yap", "Kayıt ol", "Şifremi unuttum") web'e de gelsin; iki uygulama aynı görünür.
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

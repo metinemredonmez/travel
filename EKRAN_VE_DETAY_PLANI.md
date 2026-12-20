@@ -144,11 +144,16 @@ flowchart LR
   - Video WebM (AV1) ve yedek MP4 (H.264). Adı sürümlüdür (`-v1`), bir yıl önbellekte kalır.
   - `api-admin` video için `Range` isteğine 206 döner (Safari bunu ister).
   - Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
-- **Form (klasik görünüm, parolasız):**
-  - Panel: başlık, "İş e-postası" alanı ve "Devam et", "veya" çizgisi, "Google ile devam et"; altta "Hesabın yok mu? Panel hesapları davetle açılır; yöneticinden davet iste."
+- **Marka (sahip kararı, 20.12.2026):** görünen ad `birezerve`, logo işareti `b`; panelde "birezerve yönetim". Kod ve paket adları `travel` kalır (docs/03-naming.md "Karar").
+- **Form (klasik görünüm):**
+  - Panel (SSO kalır, parola yok; sahip kararı 20.12.2026: "giriş, kayıt, şifremi unuttum hepsi olsun"):
+    - Üstte iki sekme: "Giriş yap" ve "Kayıt ol" (`role="tablist"`, ok tuşlarıyla geçiş). Görünüm adreste paylaşılabilir: `#kayit`, `#sifremi-unuttum`.
+    - Giriş yap: "İş e-postası" alanı (sağında "Şifremi unuttum"), "Devam et", "veya" çizgisi, "Google ile devam et"; altta "Hesabın yok mu? Kayıt ol".
+    - Kayıt ol: üç adım (davet iste, şirket hesabınla kayıt ol, rolün iki yöneticiyle verilir), e-posta alanı, "Şirket hesabımla kayıt ol" ve "Google ile kayıt ol". İkisi de aynı SSO girişini başlatır; ilk girişte rolsüz hesap açılır (JIT), davetsiz rol yok (AZ-05, ADM-07).
+    - Şifremi unuttum: panel parola tutmaz; "Google hesabımı kurtar" Google hesap kurtarma sayfasını yeni sekmede açar (`rel="noopener noreferrer"`). İki aşamalı doğrulama cihazı kaybında şirketin Google Workspace yöneticisi; rol değişmez.
     - E-posta IdP'ye yalnız hesap seçimi ipucu olarak gider (`login_hint`). Kimlik IdP'nin imzalı belirtecinden gelir; ipucu saklanmaz (AUT-01).
     - Yerelde Google düğmesi yerine yerel deneme IdP'si açılır.
-  - Web: "Giriş yap veya kaydol" tek akış (e-posta → 6 haneli kod).
+  - Web: bugün "Giriş yap veya kaydol" tek akış (e-posta → 6 haneli kod). **Sahip kararı (20.12.2026): parolalı klasik giriş** (e-posta + parola, kayıt, e-postayla şifre sıfırlama); ayrı dilim, EKSIKLER G-69.
     - Yeni hesap kapalı betada davet koduyla açılır. Kod baştan "Davet kodum var" ile ya da sunucu isteyince girilir.
     - Web'de Google ile giriş yok; arka ucu olmayan düğme konmadı (U-10 OIDC'si ayrı iş).
 - **Sayfa ve görsel eşlemesi:**
@@ -252,7 +257,7 @@ Menü, `yonetim-paneli` kuralına göre sabit ve her sayfada aynı. Hiçbir sayf
 | A-20 | Raporlar | Analitik ve talep haritası | PLT-01 sayaçları (bugün CLI), boş sonuç veren aramalar (A-20) | **Yeni** uçlar | admin | ADM-10 |
 | A-21 | Hesap | Hesabım | Oturum, MFA, yeniden doğrulama, çıkış | `GET /admin/v1/me`, `POST /admin/v1/auth/…` | Hepsi | ADM-S: **yapıldı (19.12.2026)** |
 
-**Panel kabuğu (ADM-S, 19.12.2026; ADM-07, 20.12.2026):** menüde 20 öğenin hepsi var ve her biri gerçek bir sayfa açar. A-01, A-17, A-18 ve A-21 çalışır; diğer 16 sayfa ekran kodunu, dilimini ve sözleşmedeki gereken rolleri gösterir. Menü rolleri sözleşmenin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.test.ts`). Giriş ekranları: `/giris` ve `/giris/donus` (yeniden doğrulama hatası ayrı ekran); ikisi de fotoğraflı sayfa kalıbını ve sisli göl videosunu kullanır. Giriş klasik görünümde: iş e-postası (`login_hint`) ya da "Google ile devam et" (20.12.2026, §2.2). Uç ↔ ekran sayıları: [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md).
+**Panel kabuğu (ADM-S, 19.12.2026; ADM-07, 20.12.2026):** menüde 20 öğenin hepsi var ve her biri gerçek bir sayfa açar. A-01, A-17, A-18 ve A-21 çalışır; diğer 16 sayfa ekran kodunu, dilimini ve sözleşmedeki gereken rolleri gösterir. Menü rolleri sözleşmenin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.test.ts`). Giriş ekranları: `/giris` ve `/giris/donus` (yeniden doğrulama hatası ayrı ekran); ikisi de fotoğraflı sayfa kalıbını ve sisli göl videosunu kullanır. Giriş klasik görünümde: "Giriş yap" ve "Kayıt ol" sekmeleri, "Şifremi unuttum" (Google hesap kurtarma); iş e-postası (`login_hint`) ya da "Google ile devam et" (20.12.2026, §2.2). Uç ↔ ekran sayıları: [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md).
 
 **Dışarıda kalan alanlar (bilinçli karar gerekir):**
 - Kullanıcı tarafı veri dışa aktarma talepleri ve hesap silme kuyruğu: A-08'e eklenebilir.

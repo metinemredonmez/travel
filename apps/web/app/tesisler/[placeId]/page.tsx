@@ -16,7 +16,7 @@ interface Props {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   // Aynı istek içinde aynı fetch bir kez yapılır (istek belleği); sayfa gövdesi bunu yeniden kullanır.
   const place = await fetchPlace((await props.params).placeId);
-  return { title: place ? `${place.name} — travel` : 'Tesis bulunamadı — travel' };
+  return { title: place ? `${place.name} — birezerve` : 'Tesis bulunamadı — birezerve' };
 }
 
 export default async function PlacePage(props: Props): Promise<ReactNode> {

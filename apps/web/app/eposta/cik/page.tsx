@@ -3,7 +3,7 @@ import { AuthPage } from '../../auth-page';
 import { UnsubscribeForm } from './unsubscribe-form';
 
 export const metadata: Metadata = {
-  title: 'Kampanya e-postalarından çık — travel',
+  title: 'Kampanya e-postalarından çık — birezerve',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

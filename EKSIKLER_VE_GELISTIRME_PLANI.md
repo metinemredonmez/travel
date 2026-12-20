@@ -139,7 +139,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 |---|---|---|---|---|---|---|---|
 | G-50 | Tasarım sistemi, koyu tema, landmark, 44 px dokunma alanı, geniş ekran düzeni | Y-02, D-01, D-02, D-07 | 5 | L | 5 | Ö1 | W-1 |
 | G-51 | Ana sayfa: değer önerisi, cümle kutusu, girişliyse "Devam eden planın" | Y-03, O-09, U-01, A-01 | 5 | M | 5 | Ö1 | W-1, W-2 |
-| G-52 | Giriş: bağlantı sayfası, OIDC düğmeleri, girişten sonra yönlendirme, yanlış kod mesajı; fotoğraflı sayfa kalıbı yapıldı (20.12.2026, `@travel/auth-layout`; giriş, bağlantı, izin onayı, abonelikten çıkış ve panel girişi) | K-02, Y-04, O-05, U-10, U-11 | 5 | M | 5 | Ö1 | W-1 |
+| G-52 | Giriş: bağlantı sayfası, OIDC düğmeleri, girişten sonra yönlendirme, yanlış kod mesajı; fotoğraflı sayfa kalıbı yapıldı (20.12.2026, `@travel/auth-layout`; giriş, bağlantı, izin onayı, abonelikten çıkış ve panel girişi; panelde "Giriş yap", "Kayıt ol" ve "Şifremi unuttum" görünümleri ve birezerve markası 20.12.2026) | K-02, Y-04, O-05, U-10, U-11 | 5 | M | 5 | Ö1 | W-1 |
 | G-53 | Radar formu, sonuçlar, plan detayı, paylaşılan plan | K-01, U-02…U-05, P8 | 5 | L | 5 | Ö1 | W-2, W-3 |
 | G-54 | Tesis detayı: iletişim, konum, hava, fotoğraf, "Bu bilgi yanlış", "o hafta sonu açık" rozeti | K-03, O-01, O-02, O-06, Y-07, A-03 | 5 | M | 5 | Ö1 | W-3 |
 | G-55 | Web önbelleğinin yayında yenilenmesi (eski tarih sorunu) | Y-01 | 5 | S | 5 | Ö1 | W-1 |
@@ -156,6 +156,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-66 | e2e testleri ve WCAG 2.2 AA | W-8, P14 | 4 | L | 5 | Ö2 | W-8 |
 | G-67 | AI işlem kaydı ekranı (U-30) | G-02 | 4 | S | 5 | Ö1 | W-4 |
 | G-68 | İngilizce | PLT-02, P8 | 2 | M | 5 | Ö3 | W-9 sonrası |
+| G-69 | Parolalı klasik giriş (sahip kararı, 20.12.2026; kod girişinin yerine ya da yanına): e-posta + parola, kayıt, e-postayla tek kullanımlık şifre sıfırlama bağlantısı, yeni parola ekranı. Güvenlik: PWD (NIST 800-63B-4: en az 15 karakter ya da MFA'lı 8, sızmış parola listesi çevrimdışı, kompozisyon kuralı yok), AUT-05 (sıfırlama belirteci önce tüketilir, oturumlar düşer), hız sınırı, hesap var/yok sızdırmayan yanıt, argon2id. Önce sahibin diğer projelerindeki parola kodu taranır (rakip-kiyasi 1b) | Sahip, 20.12.2026 ("giriş, kayıt, şifremi unuttum hepsi olsun") | 5 | L | 5 | Ö1 | W-1 (yeni dilim, panel sekmelerinden sonra) |
 
 #### 1.4 Mobil
 

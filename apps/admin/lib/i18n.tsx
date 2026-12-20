@@ -43,7 +43,24 @@ interface Messages {
     continue: string;
     or: string;
     noAccount: string;
-    noAccountHint: string;
+    tabsLabel: string;
+    tabLogin: string;
+    tabRegister: string;
+    registerLink: string;
+    registerTitle: string;
+    registerLead: string;
+    registerSteps: string[];
+    registerButton: string;
+    registerGoogle: string;
+    haveAccount: string;
+    forgotLink: string;
+    forgotTitle: string;
+    forgotLead: string;
+    forgotButton: string;
+    opensNewTab: string;
+    forgotTips: string[];
+    forgotDev: string;
+    backToLogin: string;
     button: string;
     devButton: string;
     working: string;
@@ -219,7 +236,7 @@ interface Messages {
 }
 
 const tr: Messages = {
-  brand: 'travel yönetim',
+  brand: 'birezerve yönetim',
   workspace: 'Yönetim',
   groups: {
     general: 'Genel',
@@ -343,7 +360,32 @@ const tr: Messages = {
     continue: 'Devam et',
     or: 'veya',
     noAccount: 'Hesabın yok mu?',
-    noAccountHint: 'Panel hesapları davetle açılır; yöneticinden davet iste.',
+    tabsLabel: 'Giriş ya da kayıt',
+    tabLogin: 'Giriş yap',
+    tabRegister: 'Kayıt ol',
+    registerLink: 'Kayıt ol',
+    registerTitle: 'Panel hesabı oluştur',
+    registerLead: 'Hesabın şirket Google hesabınla açılır; ayrı bir parola belirlemezsin.',
+    registerSteps: [
+      'Yöneticinden şirket e-postan için davet iste.',
+      'Aşağıda şirket hesabınla kayıt ol; ilk girişte hesabın açılır.',
+      'Rolünü bir yönetici verir, ikinci bir yönetici onaylar. O zamana kadar panel "rol bekleniyor" ekranını gösterir.',
+    ],
+    registerButton: 'Şirket hesabımla kayıt ol',
+    registerGoogle: 'Google ile kayıt ol',
+    haveAccount: 'Zaten hesabın var mı?',
+    forgotLink: 'Şifremi unuttum',
+    forgotTitle: 'Şifreni mi unuttun?',
+    forgotLead: 'Bu panel parola tutmaz. Giriş şirketinin Google hesabıyla yapılır; parolanı Google hesap kurtarma sayfasından yenilersin.',
+    forgotButton: 'Google hesabımı kurtar',
+    opensNewTab: ' (yeni sekmede açılır)',
+    forgotTips: [
+      'Kurtarma sayfasında şirket e-postanı yaz; Google seni doğrulayıp yeni parola belirletir.',
+      'İki aşamalı doğrulama cihazını kaybettiysen şirketinin Google Workspace yöneticisi doğrulamayı sıfırlar.',
+      'Parolan değişse de panel rollerin aynı kalır; yeni parolayla buradan yeniden giriş yaparsın.',
+    ],
+    forgotDev: 'Yerel geliştirme: yerel kimlik sağlayıcısı parola sormaz; bu adım yalnız üretimde gerekir.',
+    backToLogin: 'Girişe dön',
     button: 'Google ile devam et',
     devButton: 'Yerel deneme hesabıyla devam et',
     working: 'Yönlendiriliyor…',
@@ -531,7 +573,7 @@ const tr: Messages = {
 };
 
 const en: Messages = {
-  brand: 'travel admin',
+  brand: 'birezerve admin',
   workspace: 'Admin',
   groups: {
     general: 'General',
@@ -627,7 +669,32 @@ const en: Messages = {
     continue: 'Continue',
     or: 'or',
     noAccount: "Don't have an account?",
-    noAccountHint: 'Panel accounts are invitation-only; ask your administrator for an invite.',
+    tabsLabel: 'Sign in or sign up',
+    tabLogin: 'Sign in',
+    tabRegister: 'Sign up',
+    registerLink: 'Sign up',
+    registerTitle: 'Create a panel account',
+    registerLead: 'Your account is created with your company Google account; you do not set a separate password.',
+    registerSteps: [
+      'Ask your administrator for an invite for your work email.',
+      'Sign up below with your company account; your account is created on first sign-in.',
+      'An administrator grants your role and a second administrator approves it. Until then the panel shows "waiting for a role".',
+    ],
+    registerButton: 'Sign up with my company account',
+    registerGoogle: 'Sign up with Google',
+    haveAccount: 'Already have an account?',
+    forgotLink: 'Forgot password',
+    forgotTitle: 'Forgot your password?',
+    forgotLead: 'This panel keeps no password. You sign in with your company Google account; reset your password on the Google account recovery page.',
+    forgotButton: 'Recover my Google account',
+    opensNewTab: ' (opens in a new tab)',
+    forgotTips: [
+      'Enter your work email on the recovery page; Google verifies you and lets you set a new password.',
+      'If you lost your 2-step verification device, your company Google Workspace administrator resets it.',
+      'Your panel roles stay the same after a password change; sign in here again with the new password.',
+    ],
+    forgotDev: 'Local development: the local identity provider asks no password; this step is only needed in production.',
+    backToLogin: 'Back to sign in',
     button: 'Continue with Google',
     devButton: 'Continue with the local test account',
     working: 'Redirecting…',

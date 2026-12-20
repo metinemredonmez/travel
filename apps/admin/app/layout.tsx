@@ -5,7 +5,7 @@ import { ThemeProvider } from '@/lib/theme';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'travel yönetim',
+  title: 'birezerve yönetim',
   // Panel arama motorlarına kapalı; adres yalnız özel ağdan açılır (40 §8.7).
   robots: { index: false, follow: false },
   referrer: 'no-referrer',

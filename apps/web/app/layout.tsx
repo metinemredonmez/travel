@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'travel — Weekend Radar',
+  title: 'birezerve — hafta sonu planı',
   // Kapalı beta: arama motorlarına kapalı (NFR-05).
   robots: { index: false, follow: false },
 };

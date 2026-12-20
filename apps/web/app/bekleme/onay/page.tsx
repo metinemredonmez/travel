@@ -3,7 +3,7 @@ import { AuthPage } from '../../auth-page';
 import { ConfirmForm } from './confirm-form';
 
 export const metadata: Metadata = {
-  title: 'E-posta izni onayı — travel',
+  title: 'E-posta izni onayı — birezerve',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

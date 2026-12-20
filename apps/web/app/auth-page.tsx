@@ -13,9 +13,9 @@ export function AuthPage({ photo, video, children }: { photo: PhotoName; video?:
       brand={
         <>
           <span className="ap-mark" aria-hidden="true">
-            t
+            b
           </span>
-          travel
+          birezerve
         </>
       }
       title="Hafta sonu planı doğadan başlar"
