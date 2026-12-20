@@ -305,13 +305,13 @@ Aynı gün yapılan önceki inceleme:
 - **Dış istek yok:** yazı tipi, simge ve görseller kendi sunucumuzdan.
 
 ### Açık soru
-- Yazı tipi Geist mi, Inter mi? Türkçe örnek metinle denenip seçilecek.
+- ~~Yazı tipi Geist mi, Inter mi?~~ Karar verildi (20.12.2026): Inter.
 
 ## 5. Sıradaki adımlar
 
 - ~~**Sahibin kararları:** vurgu rengi, admin kenar menüsünün rengi, Ingot lisans yolu.~~ Verildi (19.12.2026).
 - ~~**ADM-S** (admin kabuğu ve MFA'lı giriş)~~: yapıldı (19.12.2026). Ekran görüntüleri: `docs/denetim/2026-12-19/`.
-- **Yazı tipi:** Geist mi, Inter mi henüz seçilmedi; panel şimdilik sistem yazı tipiyle.
+- **Yazı tipi:** Inter (sahip, 20.12.2026). Web, admin ve mobilde ortak token; dosyalar kendi sunucumuzdan sunulur, dış yazı tipi servisi yok. Web W-1'de geçer; panel sonraki admin dilimine kadar sistem yazı tipiyle.
 - **W-1** (tasarım sistemi ve ana sayfa): token dosyası, ana sayfa ve sonuç sayfası; 2. ve 4. bölümlere göre.
 - **Mobil:** web token'ları kesinleşince MOB-1.
 

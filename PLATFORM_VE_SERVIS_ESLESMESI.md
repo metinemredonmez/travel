@@ -173,9 +173,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 - ADM-10 (sistem durumu ve işler), ADM-07'den hemen sonra (sahip kararı, 18.12.2026; docs/53 §3).
 
 ### Açık soru
-- İş geçmişi nerede tutulacak? Seçenekler:
-  - (a) BullMQ'nun kendi kaydı, kısa süreli;
-  - (b) veritabanında `job_run` tablosu, 30 gün (öneri; denetim ve SLA için).
+- ~~İş geçmişi nerede tutulacak?~~ **Karar verildi (20.12.2026, Karar 10):** veritabanında `job_run` tablosu, 30 gün (denetim ve SLA için). BullMQ kaydı yalnız kısa süreli iç durum.
 
 ---
 
@@ -210,7 +208,7 @@ Kaynak: `apps/api/src/modules/trips/policy.ts` `PRD_ROLE_MATRIX` (PRD §6.2 ile 
 
 ### Öneri (yönetim tarafı: menü, sayfa, veri, işlem)
 
-Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). Hücreler öneridir; ADM-07'de kesinleşir.
+Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). Hücreler öneridir; ADM-07'de kesinleşir. Karar 17 (20.12.2026): sözleşme (`x-admin-roles`) esas; aşağıdaki üç fark sözleşmeye göre düzeltildi.
 
 | Menü ve sayfa | ops_editor | ops_verifier | moderator | support | admin |
 |---|---|---|---|---|---|
@@ -220,14 +218,15 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Belge (A-05) | Kanıt ekler | Doğrular | — | — | Görür |
 | Medya (A-07) | Yükler | Onaylar | Kaldırır | — | Görür |
 | Tazelik (A-09) | Görev alır | Görür | — | — | Görür |
-| Bildirim kuyruğu (A-06) | Görür | Görür | Karar verir, toplu kaldırır | — | Görür |
+| Bildirim kuyruğu (A-06) | — | Görür | Karar verir, toplu kaldırır | — | Görür |
 | Destek (A-08) | — | — | — | Maskeli görür; maskeyi gerekçe ve yeniden doğrulamayla açar | Görür |
-| Bayrak, ayar, sıralama, beta, affiliate (A-10…A-13) | — | — | — | — | Yazar (yeniden doğrulama) |
+| Bayrak, ayar, sıralama, beta (A-10…A-12) | — | — | — | — | Yazar (yeniden doğrulama) |
+| Dış bağlantı ve affiliate (A-13) | Okur | Okur | — | — | Yazar (yeniden doğrulama) |
 | Sistem, AI, entegrasyon, gönderimler (A-14…A-20) | — | — | — | Gönderim durumunu görür (alıcı maskeli) | Yazar |
-| Denetim kaydı (A-17) | Kendi kaydı | Kendi kaydı | Kendi kaydı | Kendi kaydı | Hepsi |
+| Denetim kaydı (A-17) | Kendi kaydı (ADM-07 ucu) | Kendi kaydı (ADM-07 ucu) | Kendi kaydı (ADM-07 ucu) | Kendi kaydı (ADM-07 ucu) | Hepsi |
 | Yöneticiler (A-18) | — | — | — | — | İster; başka bir admin onaylar |
 
-**Menüde uygulanan (ADM-S, 19.12.2026):** menü görünürlüğü bu matristen değil, her menü öğesinin bağlı olduğu sözleşme işleminin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.ts`, `nav.test.ts`); sunucu her istekte aynı rolü yeniden denetler. Matrisle sözleşme şu üç yerde ayrışıyor; ADM-07'de biri ötekine eşitlenir:
+**Menüde uygulanan (ADM-S, 19.12.2026):** menü görünürlüğü bu matristen değil, her menü öğesinin bağlı olduğu sözleşme işleminin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.ts`, `nav.test.ts`); sunucu her istekte aynı rolü yeniden denetler. Matrisle sözleşme şu üç yerde ayrışıyordu. Karar 17 (20.12.2026) ile sözleşme esas alındı; matris eşitlendi, A-17 için "kendi kaydım" ucu ADM-07'de eklenir:
 - Bildirim kuyruğu (A-06): matriste ops_editor "görür"; sözleşmede (`adminListReports`) yalnız moderator, ops_verifier ve admin.
 - Dış bağlantı (A-13): matriste yalnız admin; sözleşmede (`adminListOutboundLinks`) ops_editor ve ops_verifier da okur.
 - Denetim kaydı (A-17): matriste herkes kendi kaydını görür; sözleşmede (`adminListAuditLogs`) yalnız admin. "Kendi kaydı" için ayrı bir uç gerekir.

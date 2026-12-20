@@ -232,7 +232,7 @@ Dilimler (50-roadmap E7; ADM-10, ADM-11 ve ADM-12 18.12.2026'da sahip onayıyla 
 
 ### Açık soru
 
-- Hangi IdP (ör. Google Workspace, Microsoft Entra, Okta)? Zero-trust ağ geçidi hangisi? İkisi de sahibin hesabıyla açılır.
+- ~~Hangi IdP?~~ Karar verildi (20.12.2026): Google Workspace (Karar 15; bağlantı işi G-27). Zero-trust ağ geçidi hangisi? Açık; sahibin hesabıyla açılır.
 - Admin arayüzünde hazır bir bileşen çatısı mı (50-roadmap A senaryosu), elle tasarım mı?
 
 ## 4. Web sitesi (admin'den sonra)
