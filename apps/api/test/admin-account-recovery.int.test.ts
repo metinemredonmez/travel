@@ -44,7 +44,7 @@ interface Mail {
   version: string;
   category: string;
   payload: Record<string, unknown>;
-  /** Mühürlü kısım açılmış hâliyle (alan adı "secret" değil: statik analiz bu adı şifre sayar, js/insufficient-password-hash). */
+  /** E-postanın mühürlü kısmı, açılmış hâliyle. */
   sealed: Record<string, unknown> | null;
   notAfter: Date | null;
 }
@@ -185,12 +185,16 @@ test('şifre yenileme: bağlantı e-postayla gelir, şifre değişir, oturumlar 
   assert.deepEqual({ category: mail.category, version: mail.version, payload: mail.payload }, { category: 'security', version: '1', payload: { validMinutes: 30 } });
   assert.match(mail.sealed.link as string, /^[A-Za-z0-9_-]{43}$/);
   assert.deepEqual(Object.keys(mail.sealed), ['link']);
-  const [row] = await asOwner<{ expires: Date; status: string; token_hash: Buffer }>(
-    `SELECT expires_at AS expires, status, token_hash FROM identity.admin_password_reset WHERE admin_user_id = $1`, [adminId]);
+  // Token'ın kendisi saklanmaz, yalnız SHA-256 özeti. Özet veritabanında karşılaştırılır: testte bağlantı kodunu
+  // JavaScript'te özetlemek CodeQL'in js/insufficient-password-hash kuralına takılıyordu (kod şifre değil, 256 bit rastgele).
+  const [row] = await asOwner<{ expires: Date; status: string; hashed: boolean; plain: boolean }>(
+    `SELECT expires_at AS expires, status, token_hash = sha256(convert_to($2, 'UTF8')) AS hashed,
+            token_hash = convert_to($2, 'UTF8') AS plain
+       FROM identity.admin_password_reset WHERE admin_user_id = $1`, [adminId, mail.sealed.link as string]);
   assert.equal(row?.status, 'pending');
   assert.equal(mail.notAfter?.getTime(), row?.expires.getTime(), 'e-posta bağlantıdan uzun yaşamaz');
-  // Token'ın kendisi saklanmaz, yalnız SHA-256 özeti.
-  assert.deepEqual(row?.token_hash, createHash('sha256').update(mail.sealed.link as string).digest());
+  assert.equal(row?.hashed, true, 'saklanan değer bağlantı kodunun SHA-256 özeti');
+  assert.equal(row?.plain, false, 'bağlantı kodu düz saklanmaz');
 
   // 2. Yeni şifre: 204, çerez yok; eski oturum kapandı; eski şifre geçmez; yeni şifre doğrulayıcıyı yeniden sorar.
   const done = await reset(mail.sealed.link as string, NEW_PASSWORD);
