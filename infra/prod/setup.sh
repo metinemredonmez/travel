@@ -549,24 +549,34 @@ smtp_relay_ok() { # $1 port  $2 gönderici adresi
 }
 
 # E-posta (Karar 26: kendi posta sunucumuz). `all` içinde değildir; makinede kurulu bir posta aktarıcısı ister.
-# 1) worker ortamındaki boş e-posta satırlarını doldurur; taşıyıcıyı yalnız aktarıcı yerel döngüden gönderimi kabul
-# ediyorsa yazar (aktarıcının ayarına dokunmaz). 2) Makinede OpenDKIM imza tabloları varsa alan adı için ayrı
+# 1) worker ortamındaki boş e-posta satırlarını doldurur. Aktarıcı yerel döngüden gönderimi kabul ediyorsa taşıyıcı
+# `smtp` olur; reddediyorsa ileti aktarıcının `sendmail` komutuna verilir (Karar 28). İki durumda da aktarıcının
+# ayarına dokunmaz ve ileti göndermez. 2) Makinede OpenDKIM imza tabloları varsa alan adı için ayrı
 # bir seçiciyle anahtar üretir ve tablolara birer satır ekler; var olan satır ve anahtara dokunmaz, sınama düşerse geri
 # alır. 3) Girilmesi gereken DNS kayıtlarını $ETC/dns-kayitlari.tsv dosyasına yazar. DNS'i değiştirmez.
 step_mail() {
   local env="$ETC/worker.env" out="$ETC/dns-kayitlari.tsv" sel="${DKIM_SELECTOR:-s1}" smtp_port="${MAIL_SMTP_PORT:-25}"
+  local sm="${MAIL_SENDMAIL_PATH:-/usr/sbin/sendmail}"
   local kt=/etc/opendkim/KeyTable st=/etc/opendkim/SigningTable kd="/etc/opendkim/keys/$DOMAIN" ip4 ip6 spf dkim=""
   [[ -f "$env" ]] || die "worker.env yok (önce: env)"
   [[ "$sel" =~ ^[a-z0-9]{1,20}$ ]] || die "Geçersiz DKIM_SELECTOR"
   [[ "$smtp_port" =~ ^[0-9]{1,5}$ ]] || die "Geçersiz MAIL_SMTP_PORT"
+  [[ "$sm" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Geçersiz MAIL_SENDMAIL_PATH (mutlak yol olmalı)"
   set_env_default "$env" MAIL_FROM "\"$APP_NAME <no-reply@$DOMAIN>\""
   if smtp_relay_ok "$smtp_port" "no-reply@$DOMAIN"; then
     set_env_default "$env" MAIL_TRANSPORT smtp
     set_env_default "$env" MAIL_SMTP_HOST 127.0.0.1
     set_env_default "$env" MAIL_SMTP_PORT "$smtp_port"
     log "worker.env: e-posta ayarları hazır (aktarıcı 127.0.0.1:$smtp_port)"
+  elif [[ -x "$sm" ]] && runuser -u "$APP_NAME" -- test -x "$sm"; then
+    # Aktarıcı yerel döngüden kimlik doğrulamasız SMTP'yi reddediyor: ileti aktarıcının kendi komutuna verilir.
+    # Yalnız komutun uygulama kullanıcısınca çalıştırılabildiğine bakılır; komut burada çalıştırılmaz.
+    set_env_default "$env" MAIL_TRANSPORT sendmail
+    set_env_default "$env" MAIL_SENDMAIL_PATH "$sm"
+    log "worker.env: e-posta ayarları hazır (aktarıcının sendmail komutu: $sm)"
   else
-    log "UYARI: aktarıcı 127.0.0.1:$smtp_port üzerinden kimlik doğrulamasız gönderimi kabul etmiyor;"
+    log "UYARI: aktarıcı 127.0.0.1:$smtp_port üzerinden kimlik doğrulamasız gönderimi kabul etmiyor"
+    log "       ve $sm komutu uygulama kullanıcısınca çalıştırılamıyor;"
     log "       MAIL_TRANSPORT yazılmadı, worker başlamaz (README \"E-posta\")"
   fi
 

@@ -7,6 +7,13 @@
     "expires": "2027-03-17"
   },
   {
+    "key": "ts-child-process@apps/api/src/modules/notifications/sendmail-mail-transport.ts",
+    "count": 1,
+    "reason": "e-posta aynı makinedeki aktarıcının sendmail komutuna verilir (aktarıcı yerel döngüden kimlik doğrulamasız SMTP'yi reddediyor): kabuk yok, argümanlar sabit, alıcı doğrulanmış ASCII adres ve `--` sonrasında, yol yapılandırmadan mutlak, çocuk ortamı boş, 30 sn sınırı, hata çıktısı okunmaz; sahip kararı (Karar 28, 21.12.2026)",
+    "reviewer": "güvenlik incelemesi (G-100, Karar 28)",
+    "expires": "2027-03-21"
+  },
+  {
     "key": "ts-new-function@apps/api/test/support/og-probe.ts",
     "count": 1,
     "reason": "yalnız test: alt süreçte dizeden kod üretiminin kapalı olduğu sınanır",

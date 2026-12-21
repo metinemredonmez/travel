@@ -108,7 +108,7 @@ Kısmen yapılan ya da hiç başlanmamış altyapı:
 
 - **CI (P-02):** Şunlar var: lint, tip, sınır, birim, entegrasyon ve web derlemesi; sır taraması, SAST, migration denetimi, lisans ve bağımlılık açığı taraması; uygulama SBOM'u (17.12.2026). Şunlar yok: imaj derleme, imaj SBOM'u ve imza (barındırma, P-03); Ruff ve mypy (araç onayı); yük testi.
 - **Gözlemlenebilirlik (P-08):** W3C iz bağlamı, JSON log ve iç porttan Prometheus metrikleri var (yeni bağımlılık yok). OTel SDK ve OTLP dışa aktarımı paket onayı, panolar ve alarmlar barındırma bekliyor.
-- **Ortamlar (P-03):** staging yok. prod: sahibin kendi sunucusunda ilk kurulum yapıldı (20.12.2026; [infra/prod](../infra/prod/README.md)): ayrı kullanıcı, PostgreSQL 18 + PostGIS kümesi, TLS'li Redis örneği, derlenmiş kod, göçler ve nginx bakım sitesi. Süreçler başlatılmadı, alan adı yönlendirilmedi. Bekleyenler: e-postanın aktarıcıya veriliş yolu (Karar 28) ve alan adı kayıtları (SPF, DKIM, DMARC; aktarım 21.12.2026'da yazıldı, G-100), vekil arkasında istemci adresi (G-101, NET-03), CAPTCHA anahtarları, üretim IdP'si, aydınlatma metni sürümü; işletim işleri G-102.
+- **Ortamlar (P-03):** staging yok. prod: sahibin kendi sunucusunda ilk kurulum yapıldı (20.12.2026; [infra/prod](../infra/prod/README.md)): ayrı kullanıcı, PostgreSQL 18 + PostGIS kümesi, TLS'li Redis örneği, derlenmiş kod, göçler ve nginx bakım sitesi. Süreçler başlatılmadı, alan adı yönlendirilmedi. Bekleyenler: e-posta için alan adı kayıtları (SPF, DKIM, DMARC; aktarım 21.12.2026'da yazıldı, ileti aktarıcının `sendmail` komutuna verilir, Karar 28; G-100), vekil arkasında istemci adresi (G-101, NET-03), CAPTCHA anahtarları, üretim IdP'si, aydınlatma metni sürümü; işletim işleri G-102.
 - **Yedek ve geri yükleme (P-10):** Araç, doğrulama, geri yükleme sonrası sertleştirme ve runbook var (17.12.2026; [55-runbook.md](55-runbook.md)). Şunlar barındırma (P-03) bekliyor: sağlayıcı PITR'ı, yedek kovası, haftalık zamanlama ve ilk RTO tatbikatı. Hedef zamandan sonraki silmelerin dış kaynağı da P-03'ün log deposuna bağlı.
 - **Nesne deposu:** yok. Admin fotoğraf yüklemesi (ADM-03) bunu ister. Paylaşım kartı (GRP-12) şimdilik Valkey önbelleğiyle çalışır; nesne deposu gelince oraya taşınabilir.
 
@@ -307,7 +307,7 @@ Bu işleri ben yapamam; hesap açmak, sözleşme ve ödeme sahibin elinde.
 | Ne | Hangi aşamayı açar | Yol haritası |
 | --- | --- | --- |
 | Barındırma sağlayıcısı ve sözleşme — **karar verildi (20.12.2026): sahibin kendi sunucusu; prod'un ilk kurulumu yapıldı** ([infra/prod](../infra/prod/README.md)). Staging ve yedek kopyasının yeri açık | Staging, prod, yedek (P-03, P-10) | N3.3 |
-| E-posta gönderimi — **karar verildi (20.12.2026, Karar 26): kendi posta sunucumuz; aktarım yazıldı (21.12.2026)**. Aktarıcıya veriliş yolu (Karar 28), alan adı doğrulaması (SPF, DKIM, DMARC kayıtları) ve ilk teslim sınaması açık | Gerçek e-posta (NOT-02) | N3.4 |
+| E-posta gönderimi — **karar verildi (20.12.2026, Karar 26): kendi posta sunucumuz; aktarım yazıldı (21.12.2026); aktarıcıya veriliş yolu kararlaştırıldı (Karar 28: `sendmail`)**. Alan adı doğrulaması (SPF, DKIM, DMARC kayıtları) ve ilk teslim sınaması açık | Gerçek e-posta (NOT-02) | N3.4 |
 | LLM sağlayıcı erişimi | AI servisi (Aşama 6) | — |
 | IdP ve zero-trust ağ geçidi | Admin (ADM-S) | 40 §8.7 |
 | Marka ve alan adı | Web yayını, paylaşım kartı | N3.1 |

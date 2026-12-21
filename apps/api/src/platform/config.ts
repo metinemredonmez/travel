@@ -209,11 +209,12 @@ export interface EmailKeys {
 /** worker süreci (40 §12): HTTP dinlemez; yalnız iç sağlık portu açar. */
 /**
  * E-posta taşıyıcısı (NOT-02). Sahip kararı (20.12.2026, Karar 26): iletiler kendi posta sunucumuzdan çıkar.
- * `file` yalnız local/ci. `smtp`: aynı makinedeki aktarıcıya düz SMTP; taşıyıcıda TLS ve kimlik doğrulama olmadığı
- * için adres yalnız yerel döngü olabilir.
+ * `file` yalnız local/ci. `sendmail`: aynı makinedeki aktarıcının komutu (ağ ve parola yok). `smtp`: aynı makinedeki
+ * aktarıcıya düz SMTP; taşıyıcıda TLS ve kimlik doğrulama olmadığı için adres yalnız yerel döngü olabilir.
  */
 export type MailConfig =
   | { transport: 'file'; dir: string; from: string }
+  | { transport: 'sendmail'; path: string; from: string; fromName: string | null; fromAddress: string }
   | { transport: 'smtp'; host: string; port: number; from: string; fromName: string | null; fromAddress: string };
 
 export interface WorkerConfig {
@@ -259,7 +260,7 @@ function mail(env: NodeJS.ProcessEnv, profile: string): MailConfig {
     if (profile !== 'local' && profile !== 'ci') throw new Error('MAIL_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
     return { transport, dir: required(env, 'MAIL_FILE_DIR'), from: required(env, 'MAIL_FROM') };
   }
-  if (transport !== 'smtp') throw new Error(`Desteklenmeyen MAIL_TRANSPORT: ${transport}`);
+  if (transport !== 'smtp' && transport !== 'sendmail') throw new Error(`Desteklenmeyen MAIL_TRANSPORT: ${transport}`);
   const from = required(env, 'MAIL_FROM');
   const parsed = parseMailFrom(from);
   if (parsed === null) throw new Error('Geçersiz MAIL_FROM: "Ad <adres>" ya da "adres" olmalı');
@@ -267,10 +268,17 @@ function mail(env: NodeJS.ProcessEnv, profile: string): MailConfig {
   if ((profile === 'staging' || profile === 'prod') && /(?:^|\.)(?:invalid|test|example|localhost|local)$/.test(parsed.domain)) {
     throw new Error('MAIL_FROM staging/prod profilinde gerçek bir alan adı taşımalı');
   }
+  const sender = { from, fromName: parsed.name, fromAddress: parsed.address };
+  if (transport === 'sendmail') {
+    // Komut kabuk olmadan çalışır; yol PATH'ten aranmaz.
+    const path = env.MAIL_SENDMAIL_PATH ?? '/usr/sbin/sendmail';
+    if (!isAbsolute(path) || /\s/.test(path)) throw new Error('MAIL_SENDMAIL_PATH mutlak bir yol olmalı');
+    return { transport, path, ...sender };
+  }
   // Taşıyıcı düz SMTP konuşur (TLS ve kimlik doğrulama yok): ileti ağdan geçmesin diye yalnız yerel döngü (NET-01).
   const host = required(env, 'MAIL_SMTP_HOST');
   if (host !== '127.0.0.1' && host !== '::1') throw new Error('MAIL_SMTP_HOST yalnız 127.0.0.1 ya da ::1 olabilir (taşıyıcıda TLS yok)');
-  return { transport, host, port: port(env, 'MAIL_SMTP_PORT', 25), from, fromName: parsed.name, fromAddress: parsed.address };
+  return { transport, host, port: port(env, 'MAIL_SMTP_PORT', 25), ...sender };
 }
 
 function iys(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['iys'] {

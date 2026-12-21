@@ -153,6 +153,21 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.throws(() => loadWorkerConfig(prod), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
   assert.throws(() => loadWorkerConfig({ ...prod, MAIL_TRANSPORT: 'ses', OUTBOX_POLL_MS: '20' }), /MAIL_TRANSPORT/);
+  // sendmail (G-100, Karar 26): aynı makinedeki aktarıcının komutu; yol mutlak olmalı, PATH'ten aranmaz.
+  const sendmail = { ...local, MAIL_TRANSPORT: 'sendmail', MAIL_FROM: 'Örnek <no-reply@ornek.app>' };
+  assert.deepEqual(loadWorkerConfig(sendmail).mail, {
+    transport: 'sendmail',
+    path: '/usr/sbin/sendmail',
+    from: 'Örnek <no-reply@ornek.app>',
+    fromName: 'Örnek',
+    fromAddress: 'no-reply@ornek.app',
+  });
+  assert.equal((loadWorkerConfig({ ...sendmail, MAIL_SENDMAIL_PATH: '/usr/lib/sendmail' }).mail as { path: string }).path, '/usr/lib/sendmail');
+  for (const path of ['sendmail', './sendmail', '', '/usr/sbin/send mail']) {
+    assert.throws(() => loadWorkerConfig({ ...sendmail, MAIL_SENDMAIL_PATH: path }), /MAIL_SENDMAIL_PATH/, path);
+  }
+  assert.throws(() => loadWorkerConfig({ ...sendmail, MAIL_FROM: 'Örnek <no-reply@ornek>' }), /MAIL_FROM/);
+
   // Üretimde SMTP: yerel döngü ve gerçek alan adıyla açılır; ayrılmış alan adı ve uzak sunucu reddedilir.
   const prodSmtp = {
     ...prod,
@@ -168,6 +183,9 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.equal(loadWorkerConfig(prodSmtp).mail.transport, 'smtp');
   assert.throws(() => loadWorkerConfig({ ...prodSmtp, MAIL_FROM: 'a <a@b.invalid>' }), /gerçek bir alan adı/);
   assert.throws(() => loadWorkerConfig({ ...prodSmtp, MAIL_SMTP_HOST: 'smtp.ornek.app' }), /MAIL_SMTP_HOST/);
+  const prodSendmail = { ...prodSmtp, MAIL_TRANSPORT: 'sendmail', MAIL_SMTP_HOST: undefined };
+  assert.equal(loadWorkerConfig(prodSendmail).mail.transport, 'sendmail');
+  assert.throws(() => loadWorkerConfig({ ...prodSendmail, MAIL_FROM: 'ornek <no-reply@ornek.test>' }), /gerçek bir alan adı/);
   assert.throws(() => loadWorkerConfig({ ...prod, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
 });

@@ -1,8 +1,8 @@
 # Üretim kurulumu: tek sunucu
 
 Durum: 21.12.2026. İlk kurulum ve e-posta adımı yapıldı; uygulama süreçleri **başlatılmadı**, alan adı sunucuya
-**yönlendirilmedi**, e-posta için DNS kayıtları **girilmedi**, e-postanın aktarıcıya veriliş yolu **karar bekliyor**
-(Karar 28).
+**yönlendirilmedi**, e-posta için DNS kayıtları **girilmedi**. E-postanın aktarıcıya veriliş yolu kararlaştırıldı
+(Karar 28: aktarıcının `sendmail` komutu).
 
 Bu klasör, uygulamayı tek bir Ubuntu 24.04 (x86_64) sunucusuna kuran betikleri içerir. Sunucu başka projelerle
 paylaşılıyor olabilir; betik bu yüzden yalnız ekler: ayrı sistem kullanıcısı, ayrı klasörler, ayrı portlar, ayrı
@@ -97,18 +97,21 @@ APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh mail
 ```
 
 - **Ayar.** `worker.env` içindeki boş `MAIL_FROM` satırını doldurur (`"<ad> <no-reply@<alan-adı>>"`); dolu satıra
-  dokunmaz. Worker iletiyi aynı makinedeki aktarıcıya yerel döngüden düz SMTP ile verir; kuyruk, yeniden deneme ve
-  alıcı sunucuya TLS aktarıcının işidir. Uzak SMTP sunucusu kabul edilmez (taşıyıcıda TLS yok, NET-01). Betik önce
-  aktarıcıyı sınar (`127.0.0.1:25`; başka port için `MAIL_SMTP_PORT`): alıcı aşamasına kadar konuşur, ileti göndermez.
-  Aktarıcı kabul ediyorsa `MAIL_TRANSPORT=smtp`, `MAIL_SMTP_HOST` ve `MAIL_SMTP_PORT` satırlarını yazar; reddediyorsa
-  `MAIL_TRANSPORT` boş kalır ve worker başlamaz.
-- **Aktarıcı yerel gönderimi reddediyorsa** (ör. yalnız kimlik doğrulamalı gönderime izin veren kurulum) iki yol var;
-  ikisi de sahibin kararını ister (Karar 28):
-  - (a) Worker iletiyi aktarıcının `sendmail` komutuna verir. Aktarıcıda değişiklik gerekmez; ama uygulama kodunda
-    süreç başlatmak SAST kapısında gerekçeli ve kayıtlı bir istisna ister ([40 §17.1](../../docs/40-architecture.md)).
-    Taşıyıcı yazıldı ve sınandı (`2102d0f`), kapıdan geçmediği için koddan çıkarıldı.
-  - (b) Aktarıcıya yalnız yerel döngüde dinleyen ayrı bir giriş eklenir. Kod değişmez; ama paylaşımlı posta sunucusunun
-    ayarına ek yapılır ve sunucu yeniden yüklenir.
+  dokunmaz. Worker iletiyi aynı makinedeki aktarıcıya verir; kuyruk, yeniden deneme ve alıcı sunucuya TLS aktarıcının
+  işidir. Uzak SMTP sunucusu kabul edilmez (taşıyıcıda TLS yok, NET-01). Betik önce aktarıcıyı sınar (`127.0.0.1:25`;
+  başka port için `MAIL_SMTP_PORT`): alıcı aşamasına kadar konuşur, ileti göndermez.
+  - Aktarıcı yerel döngüden gönderimi kabul ediyorsa `MAIL_TRANSPORT=smtp`, `MAIL_SMTP_HOST` ve `MAIL_SMTP_PORT`
+    satırlarını yazar (düz SMTP, yalnız yerel döngü).
+  - Reddediyorsa (ör. yalnız kimlik doğrulamalı gönderime izin veren kurulum) `MAIL_TRANSPORT=sendmail` ve
+    `MAIL_SENDMAIL_PATH` satırlarını yazar (varsayılan `/usr/sbin/sendmail`): worker iletiyi aktarıcının kendi komutuna
+    verir. Betik yalnız komutun uygulama kullanıcısınca çalıştırılabildiğine bakar; komutu çalıştırmaz.
+  - İkisi de olmuyorsa `MAIL_TRANSPORT` boş kalır ve worker başlamaz.
+- **`sendmail` yolu (Karar 28, 21.12.2026).** Sahip iki seçenekten bunu seçti; seçilmeyen, aktarıcıya yalnız yerel
+  döngüde dinleyen ayrı bir giriş eklemekti (paylaşımlı posta sunucusunun ayarına ek gerektirir). Bu yolda aktarıcının
+  ayarı değişmez, ağ bağlantısı ve parola yoktur. Uygulama kodunda süreç başlatıldığı için SAST kapısında tek dosyalık,
+  gerekçeli ve süreli bir istisna kayıtlıdır ([40 §17.1](../../docs/40-architecture.md);
+  `tools/ci-gates/sast-exceptions.json`, bitiş 21.03.2027). Komut kabuksuz çalışır, argümanları sabittir, alıcı
+  doğrulanmış adres olarak `--` sonrasında verilir, çocuk süreç boş ortamla başlar ve 30 saniyede kesilir.
 - **DKIM.** Makinede OpenDKIM imza tabloları varsa alan adı için ayrı bir seçiciyle (varsayılan `s1`; `DKIM_SELECTOR`)
   2048 bit anahtar üretir ve `KeyTable` ile `SigningTable` dosyalarına birer satır ekler. Öteki alan adlarının
   satırlarına ve anahtarlarına dokunmaz; imzalayıcı sınaması düşerse iki dosyayı eski hâline döndürür. Tabloları bir
@@ -129,7 +132,7 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 | `api.env` | `PRIVACY_NOTICE_VERSION` | Yayındaki aydınlatma metninin sürümü **[HUKUK-UZMAN]** |
 | `api.env` | `CAPTCHA_PROVIDER`, `CAPTCHA_SECRET` | `turnstile` ya da `hcaptcha` ve gizli anahtarı |
 | `api.env` | `CAPTCHA_SITE_KEY_OTP_REQUEST`, `CAPTCHA_SITE_KEY_TRIP_JOIN` | İki **ayrı** site anahtarı |
-| `worker.env` | `MAIL_TRANSPORT`, `MAIL_FROM` | `setup.sh mail` doldurur (2. bölüm "E-posta"); aktarıcı yerel gönderimi reddediyorsa Karar 28'e kadar boş kalır |
+| `worker.env` | `MAIL_TRANSPORT`, `MAIL_FROM` | `setup.sh mail` doldurur (2. bölüm "E-posta"): aktarıcı yerel gönderimi kabul ediyorsa `smtp`, reddediyorsa `sendmail` |
 | `admin.env` | `ADMIN_PUBLIC_ORIGIN` | Panelin https adresi (özel ağda) |
 | `admin.env` | `ADMIN_OIDC_*` (altı değer) | Kurumsal kimlik sağlayıcının OIDC istemcisi (Karar 15, G-27) |
 
@@ -255,8 +258,8 @@ adındaki DKIM, SPF ve DMARC kayıtları silinir.
 ## Öneri
 
 - **Yayından önce kapatılması gerekenler:**
-  - **G-100 (e-posta):** aktarım (yerel döngüde SMTP) yazıldı; DKIM anahtarı sunucuda kuruldu. Kalan: iletinin
-    aktarıcıya veriliş yolu (Karar 28; o zamana kadar worker başlamaz), DNS kayıtları (sahip), sonra tek bir deneme
+  - **G-100 (e-posta):** aktarım (yerel döngüde SMTP ya da aktarıcının `sendmail` komutu, Karar 28) yazıldı; DKIM
+    anahtarı sunucuda kuruldu. Kalan: DNS kayıtları (sahip), sonra tek bir deneme
     iletisiyle teslimin ve kimlik doğrulama başlıklarının (SPF, DKIM, DMARC) sınanması. Kayıtlar girilmeden gönderilen
     giriş kodları istenmeyen kutusuna düşebilir ya da reddedilebilir.
   - **G-101 (NET-03 — Kaldı):** API istemci adresi olarak yalnız bağlantının adresini kullanıyor. nginx arkasında
@@ -271,8 +274,6 @@ adındaki DKIM, SPF ve DMARC kayıtları silinir.
 
 ## Açık soru
 
-- **Karar 28:** iletinin aktarıcıya veriliş yolu, (a) `sendmail` komutu ve kayıtlı SAST istisnası mı, (b) aktarıcıya
-  ayrı bir yerel giriş mi (2. bölüm "E-posta")?
 - E-posta: geri dönen iletiler (bounce) için posta kutusu ya da MX kaydı yok; `no-reply` adresine dönen iletiler
   kaybolur ve bastırma listesine yazılmaz (G-100'ün kalanı). Aynı alan adında kurumsal posta kutusu açılacak mı (SPF
   ve MX buna göre değişir)?

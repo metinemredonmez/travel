@@ -1,7 +1,7 @@
 // SMTP taşıyıcısı (worker; NOT-02, G-100). İletiyi aynı makinedeki aktarıcıya (yerel döngü) düz SMTP ile verir;
 // kuyruk, yeniden deneme, alıcı sunucuya TLS ve DKIM imzası aktarıcının işidir. Taşıyıcıda TLS ve kimlik doğrulama
-// olmadığı için yapılandırma uzak sunucuyu reddeder (config.ts, NET-01). Aktarıcı yerel döngüden kimlik doğrulamasız
-// gönderimi kabul etmelidir; etmiyorsa alıcı aşamasında reddeder (`smtp_rcpt_554`) ve ileti çıkmaz.
+// olmadığı için yapılandırma uzak sunucuyu reddeder (config.ts, NET-01). Yerel döngüden kimlik doğrulamasız
+// gönderimi kabul etmeyen aktarıcıda (ör. yalnız SASL'e izin veren Postfix) sendmail taşıyıcısı kullanılır.
 //
 // Teslim güvencesi en az bir kezdir: aktarıcı iletiyi kabul ettikten sonra süreç ölürse satır yeniden gönderilir.
 // İki kopya aynı `Message-ID`'yi taşır (emailOutboxId); giriş kodunda ikinci kopya aynı kodu içerir.
