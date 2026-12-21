@@ -190,7 +190,7 @@ test('şifre yenileme: bağlantı e-postayla gelir, şifre değişir, oturumlar 
   const [row] = await asOwner<{ expires: Date; status: string; hashed: boolean; plain: boolean }>(
     `SELECT expires_at AS expires, status, token_hash = sha256(convert_to($2, 'UTF8')) AS hashed,
             token_hash = convert_to($2, 'UTF8') AS plain
-       FROM identity.admin_password_reset WHERE admin_user_id = $1`, [adminId, mail.sealed.link as string]);
+       FROM identity.admin_password_reset WHERE admin_user_id = $1`, [adminId, mail.sealed.link]);
   assert.equal(row?.status, 'pending');
   assert.equal(mail.notAfter?.getTime(), row?.expires.getTime(), 'e-posta bağlantıdan uzun yaşamaz');
   assert.equal(row?.hashed, true, 'saklanan değer bağlantı kodunun SHA-256 özeti');
