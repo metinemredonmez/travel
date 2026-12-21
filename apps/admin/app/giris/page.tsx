@@ -3,14 +3,15 @@
 // e-posta) + şifre, ardından zorunlu doğrulama kodu (AUT-01: şifre adımı oturum açmaz; oturum kodla açılır). İlk
 // girişte doğrulayıcı uygulama kurulur: anahtar metin olarak ve "uygulamada aç" bağlantısıyla gösterilir, sonra ilk
 // kod girilir. Anahtar yalnız bellekte durur; saklanmaz, kaydedilmez. Yanlış kullanıcı adı ya da şifrede tek metin
-// (hesabın varlığı sızmaz; AUT-02). Şirket hesabıyla giriş (SSO; yerelde deneme hesabı) "veya"nın altında kalır.
+// (hesabın varlığı sızmaz; AUT-02). "veya"nın altında Google (SSO), Apple ve Telefon (sahip, 21.12.2026: "google apple telefon
+// ve mail olacak"; "deneme hesabını sil"): her biri kendi işaretiyle. Yerelde Google düğmesi yerel deneme kimlik sağlayıcısına gider.
 // Uçlar: docs/43-openapi-admin.yaml `adminPasswordLogin`, `adminPasswordVerify`, `adminPasswordRegister`,
-// `adminPasswordForgot` (ADM-14). Açılışta `adminAuthMethods` okunur: SSO kurulumda kapalıysa şirket hesabı düğmesi
-// (yerelde deneme hesabı) çizilmez; kayıt kapalıysa kayıt görünümü "Kayıt şu an kapalı" der. Okunamazsa ikisi de
+// `adminPasswordForgot` (ADM-14), `adminPhoneStart`, `adminPhoneVerify` (ADM-15). Açılışta `adminAuthMethods` okunur: SSO kurulumda
+// kapalıysa Google düğmesi, telefonla giriş kapalıysa Telefon düğmesi çizilmez; kayıt kapalıysa kayıt görünümü "Kayıt şu an kapalı" der. Okunamazsa ikisi de
 // çizilir ve uçların kendisi yanıt verir (`sso-disabled`, `registration-closed`). Kayıt ve şifre yenileme isteğinden sonra hesap olsun olmasın aynı "gönderdik"
 // görünümü çıkar (AUT-02). Bağlantının açtığı sayfalar: /giris/dogrula ve /giris/sifre-yenile.
 // Görünümler: giriş, kayıt, şifremi unuttum, gizlilik ve hizmet sözleşmesi; adres parçasıyla paylaşılabilir
-// (`#kayit`, `#sifremi-unuttum`, `#gizlilik`, `#kosullar`). [HUKUK-UZMAN] Gizlilik ve sözleşme metinleri taslaktır (G-60).
+// (`#kayit`, `#sifremi-unuttum`, `#telefon`, `#gizlilik`, `#kosullar`). [HUKUK-UZMAN] Gizlilik ve sözleşme metinleri taslaktır (G-60).
 // Sade görünüm: kalın yazı yok; alan ve düğme geniş ekranda 40 px, dar ekranda 44 px; dar ekranda alan yazısı 16 px
 // (iOS odakta yakınlaştırmasın). Düzen ortak giriş kalıbıdır (@travel/auth-layout): solda sahibin fotoğrafları.
 import { useRouter } from 'next/navigation';
@@ -20,9 +21,8 @@ import {
   AuthHeading, EMAIL, FieldError, FieldLabel, type FieldErrors, PASSWORD_MAX, PASSWORD_MIN, PasswordInput, USERNAME, field,
   fieldErrorsFrom, focusInvalid, focusTitle, inkLink, length, plainButton, quietLink, tooManyText,
 } from '@/components/auth-form';
-import { type FormEvent, useEffect, useState } from 'react';
-import { Icons } from '@/components/ingot/shell/kit';
-import { ApiError, api, goToIdp, rememberSso, safeReturn } from '@/lib/api';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { ApiError, type AdminPasswordLoginResult, type AuthMethods, api, goToIdp, rememberSso, safeReturn } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { takeReturn } from '@/lib/session';
 
@@ -39,9 +39,18 @@ function GoogleMark() {
 
 function PhoneIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden focusable="false">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden focusable="false">
       <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
       <path d="M10.5 18.5h3" />
+    </svg>
+  );
+}
+
+/** Apple işareti (Simple Icons, CC0); Apple'ın kuralı gereği tek renk, yazı rengiyle. */
+function AppleMark() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden focusable="false">
+      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
     </svg>
   );
 }
@@ -49,24 +58,37 @@ function PhoneIcon() {
 const CODE = /^[0-9]{6}$/;
 /**
  * Ek giriş yolları (sahip, 21.12.2026: "telefondan olması lazım", "tercih Apple da olması lazım"; EKSIKLER karar 31).
- * Arka uçları yok: telefon SMS sağlayıcısını (K9), Apple geliştirici hesabını ve yayında bir https adresini bekliyor.
- * Açılan yol `OPEN_METHODS`'a girer. Açılmamış yollar yalnız yerel adreste görünür ve tıklanınca "henüz açılmadı" der;
- * üretim adresinde hiç çizilmez. Sahte başarı yok.
+ * Telefon açık (ADM-15; kurulumda `phone` true ise; üretimde SMS sağlayıcısı seçilene kadar kapalı). Apple'ın arka ucu yok:
+ * Apple geliştirici hesabını ve yayında bir https adresini bekliyor; yalnız yerel adreste görünür ve tıklanınca nedenini
+ * söyler. Sahte başarı yok.
  */
-type ExtraMethod = 'phone' | 'apple';
-const PLANNED_METHODS: readonly ExtraMethod[] = ['phone', 'apple'];
-const OPEN_METHODS: readonly ExtraMethod[] = [];
+const APPLE_OPEN = false;
+/** Türkiye cep telefonu: 5 ile başlayan 10 rakam (ülke kodu ayrı; ADMIN_PHONE_COUNTRIES varsayılanı 90). */
+const TR_MOBILE = /^5[0-9]{9}$/;
+/** Yazılan numarayı E.164'e çevirir: boşluk ve tire atılır, baştaki 0 ya da 90 düşer. */
+function toE164(input: string): string | null {
+  let digits = input.replace(/[^0-9]/g, '');
+  if (digits.startsWith('90') && digits.length === 12) digits = digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1);
+  return TR_MOBILE.test(digits) ? `+90${digits}` : null;
+}
+/** Ekranda gösterilen numara: yalnız son iki rakam açık (+90 5** *** ** 12). */
+function maskPhone(e164: string): string {
+  const d = e164.slice(3);
+  return `+90 ${d[0]}** *** ** ${d.slice(-2)}`;
+}
 /** Google hesap kurtarma sayfası (şirket hesabı Google Workspace; EKSIKLER karar 15). */
 const GOOGLE_RECOVERY = 'https://accounts.google.com/signin/recovery';
 
-type View = 'login' | 'register' | 'forgot' | 'privacy' | 'terms';
+type View = 'login' | 'register' | 'forgot' | 'phone' | 'privacy' | 'terms';
 const HASH: Record<View, string> = {
-  login: '', register: '#kayit', forgot: '#sifremi-unuttum', privacy: '#gizlilik', terms: '#kosullar',
+  login: '', register: '#kayit', forgot: '#sifremi-unuttum', phone: '#telefon', privacy: '#gizlilik', terms: '#kosullar',
 };
 const PHOTOS: Record<View, PhotoName> = {
   login: 'kapida-bavul',
   register: 'sade-yemek-odasi',
   forgot: 'sade-masa',
+  phone: 'kapida-bavul',
   privacy: 'sade-masa',
   terms: 'sade-yemek-odasi',
 };
@@ -91,7 +113,10 @@ export default function LoginPage() {
   const [methodNote, setMethodNote] = useState<string | null>(null);
   const [local, setLocal] = useState(false);
   /** Kurulumda açık yollar; okunana kadar null (SSO düğmesi bir görünüp bir kaybolmasın diye o ana kadar çizilmez). */
-  const [methods, setMethods] = useState<{ sso: boolean; register: boolean } | null>(null);
+  const [methods, setMethods] = useState<AuthMethods | null>(null);
+  /** Telefonla giriş: yazılan numara ve 1. adımın verdiği challenge (yalnız bellekte). */
+  const [phone, setPhone] = useState('');
+  const [challenge, setChallenge] = useState<{ id: string; phone: string } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -110,15 +135,17 @@ export default function LoginPage() {
       setFieldErrs({});
       setSent(null);
       setPassword('');
+      setChallenge(null);
     };
     window.addEventListener('hashchange', onHash);
     // Açık oturum varsa doğrudan panele.
     api.me().then(() => router.replace('/'), () => undefined);
-    api.authMethods().then(setMethods, () => setMethods({ sso: true, register: true }));
+    api.authMethods().then(setMethods, () => setMethods({ sso: true, register: true, phone: false }));
     return () => window.removeEventListener('hashchange', onHash);
   }, [router]);
 
   const reset = () => {
+    setChallenge(null);
     setError(null);
     setMethodNote(null);
     setFieldErrs({});
@@ -159,13 +186,86 @@ export default function LoginPage() {
     } catch (err) {
       setBusy(false);
       if (err instanceof ApiError && err.kind === 'sso-disabled') {
-        setMethods((v) => ({ register: v?.register ?? true, sso: false }));
+        setMethods((v) => ({ register: v?.register ?? true, phone: v?.phone ?? false, sso: false }));
         setError(m.login.ssoDisabled);
       } else setError(m.login.failed);
     }
   };
 
   const tooMany = (err: unknown) => tooManyText(err, m);
+
+  /** İlk adım (şifre ya da SMS kodu) geçti: oturum henüz yok; doğrulayıcı kodu ya da ilk girişte kurulum (AUT-01). */
+  const afterFirstFactor = (r: AdminPasswordLoginResult) => {
+    if (view !== 'login') {
+      setView('login');
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+    setChallenge(null);
+    if (r.next === 'enroll' && r.enrollment !== undefined) {
+      const uri = r.enrollment.otpauthUri.startsWith('otpauth://totp/') ? r.enrollment.otpauthUri : null;
+      toStep({ kind: 'enroll', secret: r.enrollment.secret, uri });
+    } else {
+      toStep({ kind: 'totp' });
+    }
+  };
+
+  /** Telefonla giriş, 1. adım: numara → SMS. Yanıt her durumda aynı (AUT-02). */
+  const sendPhone = async (e?: FormEvent<HTMLFormElement>) => {
+    e?.preventDefault();
+    const e164 = toE164(challenge?.phone ?? phone);
+    setError(null);
+    if (e164 === null) {
+      setFieldErrs({ '/phone': m.login.phoneInvalid });
+      focusInvalid();
+      return;
+    }
+    setFieldErrs({});
+    setBusy(true);
+    try {
+      const r = await api.phoneStart({ phone: e164 });
+      setChallenge({ id: r.challenge, phone: e164 });
+      setCode('');
+      focusTitle();
+    } catch (err) {
+      const fields = fieldErrorsFrom(err, m);
+      if (fields !== null) {
+        setChallenge(null);
+        setFieldErrs({ '/phone': fields['/phone'] ?? m.login.phoneInvalid });
+        focusInvalid();
+      } else if (err instanceof ApiError && err.status === 403 && err.kind === 'phone-disabled') {
+        setMethods((v) => (v === null ? v : { ...v, phone: false }));
+        setError(m.login.phoneDisabled);
+      } else if (err instanceof ApiError && err.status === 429) setError(tooMany(err));
+      else setError(m.login.unavailable);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Telefonla giriş, 2. adım: SMS kodu → şifreli girişteki bilet; ardından doğrulayıcı kodu. */
+  const verifyPhone = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (challenge === null) return;
+    if (!CODE.test(code)) {
+      setError(m.login.codeInvalid);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.phoneVerify({ challenge: challenge.id, code });
+      setCode('');
+      afterFirstFactor(r);
+    } catch (err) {
+      setCode('');
+      if (err instanceof ApiError && err.status === 401) setError(m.login.smsWrong);
+      else if (err instanceof ApiError && err.status === 429) setError(tooMany(err));
+      else if (err instanceof ApiError && err.status === 422) setError(m.login.codeInvalid);
+      else setError(m.login.unavailable);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const signIn = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -180,12 +280,7 @@ export default function LoginPage() {
       const r = await api.passwordLogin({ identifier: id, password });
       setPassword('');
       setShowPassword(false);
-      if (r.next === 'enroll' && r.enrollment !== undefined) {
-        const uri = r.enrollment.otpauthUri.startsWith('otpauth://totp/') ? r.enrollment.otpauthUri : null;
-        toStep({ kind: 'enroll', secret: r.enrollment.secret, uri });
-      } else {
-        toStep({ kind: 'totp' });
-      }
+      afterFirstFactor(r);
     } catch (err) {
       setPassword('');
       const status = err instanceof ApiError ? err.status : 0;
@@ -325,10 +420,35 @@ export default function LoginPage() {
 
   const ssoButton = (googleText: string) => (
     <button type="button" className={plainButton} disabled={busy} onClick={() => void startSso()}>
-      {local ? <Icons.Shield size={14} /> : <GoogleMark />}
-      {local ? m.login.devButton : googleText}
+      <GoogleMark />
+      {googleText}
     </button>
   );
+
+  /** "veya" altındaki yollar: Google (SSO açıksa), Apple (yalnız yerelde, nedenini söyler), Telefon (açıksa). */
+  const extraMethods = () => {
+    const items: { key: string; label: string; short: string; icon: ReactNode; onClick: () => void }[] = [];
+    if (methods?.sso === true) items.push({ key: 'google', label: m.login.button, short: m.login.googleShort, icon: <GoogleMark />, onClick: () => void startSso() });
+    if (APPLE_OPEN || local) items.push({ key: 'apple', label: m.login.appleLogin, short: m.login.appleShort, icon: <AppleMark />, onClick: () => setMethodNote(m.login.appleNotOpen) });
+    if (methods?.phone === true) items.push({ key: 'phone', label: m.login.phoneLogin, short: m.login.phoneShort, icon: <PhoneIcon />, onClick: () => go('phone') });
+    if (items.length === 0) return null;
+    const cols = items.length === 1 ? 'grid-cols-1' : items.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
+    return (
+      <>
+        {or}
+        <div className={`grid ${cols} gap-2`}>
+          {items.map((x) => (
+            <button key={x.key} type="button" className={plainButton} disabled={busy} aria-label={x.label}
+              aria-describedby={x.key === 'apple' && methodNote !== null ? 'method-note' : undefined} onClick={x.onClick}>
+              {x.icon}
+              <span aria-hidden>{x.short}</span>
+            </button>
+          ))}
+        </div>
+        {methodNote !== null && <p id="method-note" role="status" className="mt-2 text-center text-xs text-fu-muted">{methodNote}</p>}
+      </>
+    );
+  };
 
   const legalLinks = (
     <p className="mt-6 flex justify-center gap-4 text-xs">
@@ -381,7 +501,6 @@ export default function LoginPage() {
   );
 
   const showSso = methods?.sso === true;
-  const showPlanned = local && PLANNED_METHODS.some((x) => !OPEN_METHODS.includes(x));
   const registerClosed = methods?.register === false;
 
   return (
@@ -417,26 +536,50 @@ export default function LoginPage() {
               {/* Klavye sırası kullanıcı adı → şifre → giriş; bağlantı ondan sonra gelir. */}
               <p className="mt-1 flex justify-end">{link('forgot', m.login.forgotLink, `text-sm ${quietLink}`)}</p>
             </form>
-            {(showSso || showPlanned) && or}
-            {showSso && ssoButton(m.login.button)}
-            {showPlanned && (
-              <>
-                <div className={`${showSso ? 'mt-2 ' : ''}grid grid-cols-2 gap-2`}>
-                  {PLANNED_METHODS.filter((x) => !OPEN_METHODS.includes(x)).map((x) => (
-                    <button key={x} type="button" className={plainButton} aria-describedby={methodNote !== null ? 'method-note' : undefined}
-                      onClick={() => setMethodNote(m.login.methodNotOpen)}>
-                      {x === 'phone' && <PhoneIcon />}
-                      {x === 'phone' ? m.login.phoneLogin : m.login.appleLogin}
-                    </button>
-                  ))}
-                </div>
-                {methodNote !== null && <p id="method-note" role="status" className="mt-2 text-center text-xs text-fu-muted">{methodNote}</p>}
-              </>
-            )}
+            {extraMethods()}
             <p className="mt-5 text-center text-sm text-fu-muted">
               {m.login.noAccount} {link('register', m.login.registerLink, inkLink)}
             </p>
             {legalLinks}
+          </>
+        )}
+
+        {view === 'phone' && challenge === null && (
+          <>
+            {heading(m.login.phoneTitle, m.login.phoneLead)}
+            <form noValidate onSubmit={(e) => void sendPhone(e)} aria-labelledby="auth-title">
+              {row('phone-number', m.login.phoneLabel)}
+              <div className="flex gap-2">
+                <span className="flex h-11 shrink-0 items-center rounded-fu-md border border-fu-line bg-fu-surface px-3 text-base text-fu-muted lg:h-10 lg:text-sm" aria-label={m.login.phoneCountry}>+90</span>
+                <input id="phone-number" name="phone" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={16}
+                  placeholder={m.login.phonePlaceholder} value={phone} disabled={busy} onChange={(e) => setPhone(e.target.value)}
+                  className={`${field} min-w-0 flex-1`} aria-invalid={invalid('/phone')} aria-describedby={described('/phone', 'phone-number')} />
+              </div>
+              {fieldError('/phone', 'phone-number')}
+              {alert}
+              {submitButton(m.login.sendCode)}
+            </form>
+            <p className="mt-4 text-center text-sm">{link('login', m.login.usePassword, quietLink)}</p>
+            {legalLinks}
+          </>
+        )}
+
+        {view === 'phone' && challenge !== null && (
+          <>
+            {heading(m.login.smsTitle, m.login.smsLead(maskPhone(challenge.phone)))}
+            <form noValidate onSubmit={(e) => void verifyPhone(e)} aria-labelledby="auth-title">
+              {row('phone-code', m.login.smsLabel)}
+              <input id="phone-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*"
+                maxLength={6} spellCheck={false} value={code} disabled={busy} aria-invalid={error !== null}
+                aria-describedby={error !== null ? 'auth-error' : undefined}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} className={`${field} tracking-[0.3em]`} />
+              {alert}
+              {submitButton(m.login.verify)}
+            </form>
+            <p className="mt-4 flex justify-center gap-4 text-sm">
+              <button type="button" className={quietLink} disabled={busy} onClick={() => void sendPhone()}>{m.login.resendCode}</button>
+              <button type="button" className={quietLink} disabled={busy} onClick={() => { setChallenge(null); setCode(''); setError(null); focusTitle(); }}>{m.login.changeNumber}</button>
+            </p>
           </>
         )}
 

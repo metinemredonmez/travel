@@ -10,6 +10,7 @@ import { AdminRolesController } from './admin-roles.controller.js';
 import { AdminAuthController } from './admin-auth.controller.js';
 import { AdminLocalAccounts } from './admin-local-accounts.js';
 import { AdminPassword } from './admin-password.js';
+import { AdminPhoneLogin } from './admin-phone.js';
 import { AdminSessions } from './admin-sessions.js';
 import { AdminSso } from './admin-sso.js';
 import { AuditLogsController } from './audit-logs.controller.js';
@@ -27,6 +28,7 @@ export { hasMfa } from './admin-sso.js';
     AdminSso,
     AdminPassword,
     AdminLocalAccounts,
+    AdminPhoneLogin,
     // PWD-04, RES-01: süreçte tek özetleyici; eşzamanlı Argon2id hesabı bu örnekte sınırlanır.
     { provide: PasswordHasher, useFactory: () => new PasswordHasher() },
     { provide: ADMIN_PRINCIPAL_RESOLVER, useExisting: AdminSessions },

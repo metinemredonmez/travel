@@ -783,10 +783,11 @@ Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403),
 | --- | --- | --- | --- |
 | `invalid-token` | 400 | E-postadaki kayıt doğrulama ya da şifre yenileme bağlantısı yok, süresi geçmiş, kullanılmış, yeni istekle geçersizleşmiş ya da başka amacın bağlantısı (ayırt edilmez) | "Bağlantı geçersiz" ve yeni bağlantı isteme yolu |
 | `registration-closed` | 403 | Panelden kayıt bu kurulumda kapalı (staging/prod'da `ADMIN_REGISTER_EMAIL_DOMAINS` yok) | "Kayıt şu an kapalı." |
+| `phone-disabled` | 403 | Telefonla giriş bu kurulumda kapalı (`ADMIN_PHONE_LOGIN=false`; staging/prod varsayılanı): kod isteği ve kod doğrulama | Telefon düğmesini gizle (`GET /admin/v1/auth/methods` `phone: false`), şifreli girişe yönlendir |
 | `sso-disabled` | 403 | Kurumsal SSO yapılandırılmamış (altı `ADMIN_OIDC_*` değeri yok): SSO başlatma, dönüş ve SSO ile yeniden doğrulama | Şirket hesabı düğmesini gizle (`GET /admin/v1/auth/methods`), şifreli girişe yönlendir |
 | `conflict` | 409 | Kayıt doğrulandı ama kullanıcı adı ya da adres bu arada alınmış; hesap açılmadı, kayıt kapandı | Yeniden kayıt formu |
 
-Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 validation-failed` ve `errors[]` ile döner. Admin spec'inde `ValidationError.code` listesine beş değer eklendi: `email-domain`, `too-short`, `too-long`, `common`, `context` (ayrıntı §10).
+Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 validation-failed` ve `errors[]` ile döner. Admin spec'inde `ValidationError.code` listesine beş değer eklendi: `email-domain`, `too-short`, `too-long`, `common`, `context` (ayrıntı §10). Telefonla giriş (ADM-15) bir değer daha ekler: `phone-country` (`/phone`, izinli ülke kodu dışında numara; ayrıntı §10).
 
 **Doğrulama hataları (422, INP-01):**
 
@@ -2464,6 +2465,8 @@ Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive`
 
 Kayıt ve e-postayla şifre yenilemenin sınıfları (ADM-14, 21.12.2026; sayılar Varsayım; ayrıntı §10): `admin-recovery-pair` (kimlik + IP; 5 / 15 dk), `admin-recovery-account` (kimlik; 3 / saat ve 6 / gün), `admin-recovery-reset` (IP; 10 / 15 dk), `admin-register-ip` (IP; 5 / saat ve 20 / gün), `admin-register-email` (adres; 3 / gün), `admin-register-global` (bütün kayıtlar; 100 / gün), `admin-register-confirm` (IP; 10 / 15 dk). Hepsi şifre özetinden ve e-postadan önce sayılır; sayaç deposu yokken istek reddedilir (503).
 
+Telefonla girişin sınıfları (ADM-15, 21.12.2026; sayılar Varsayım; ayrıntı §10): `admin-phone-ip` (IP; 10 / 15 dk ve 50 / gün), `admin-phone-number` (numara; 3 / 15 dk ve 10 / gün), `admin-phone-global` (bütün kod istekleri; 300 / saat), `admin-phone-verify-ip` (IP; 20 / 15 dk ve 100 / gün), `admin-phone-verify-challenge` (challenge; 10 / 15 dk). Hepsi veritabanından ve SMS'ten önce sayılır; sayaç deposu yokken istek reddedilir (503).
+
 **Anahtar boyutu kuralları:**
 
 - **IP** yalnız doğrulanmış CDN bağlantısındaki başlıktan alınır. İstemcinin gönderdiği `X-Forwarded-For` kullanılmaz (NET-02).
@@ -2767,11 +2770,13 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 4 | POST | `/admin/v1/auth/reauth` | Yeniden kimlik doğrulama başlat | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` | — | — | AUT-01, SES-03 (P1), TOK-03 |
 | 4a | POST | `/admin/v1/auth/password/login` | Şifreyle giriş, 1. adım: şifre (oturum açmaz; 21.12.2026) | giriş öncesi (şifre bileti) | — | — | `admin-auth` + `admin-password-pair`, `admin-password-account` (bilinen cihazda yalnız `admin-password-device`) | — | ADM-07 | AUT-01, AUT-02, PWD-04, LOG-01 |
 | 4b | POST | `/admin/v1/auth/password/verify` | Şifreyle giriş, 2. adım: kod (oturum açar) | giriş öncesi (şifre bileti) | — | — | `admin-auth` + `admin-password-code` | — | ADM-07 | AUT-01, AUT-02, SES-02, LOG-01 |
-| 4d | GET | `/admin/v1/auth/methods` | Açık giriş yolları: `sso`, `register` (hesap verisi yok; 21.12.2026) | giriş öncesi (anonim) | — | — | `admin-auth` | — | ADM-07 | AUT-01 |
+| 4d | GET | `/admin/v1/auth/methods` | Açık giriş yolları: `sso`, `register`, `phone` (hesap verisi yok; 21.12.2026) | giriş öncesi (anonim) | — | — | `admin-auth` | — | ADM-07 | AUT-01 |
 | 4e | POST | `/admin/v1/auth/password/forgot` | Şifre yenileme bağlantısı iste (her durumda aynı 202) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-recovery-pair`, `admin-recovery-account` | — | ADM-07 | AUT-02, AUT-04, MAIL-01, LOG-01 |
 | 4f | POST | `/admin/v1/auth/password/reset` | E-postadaki bağlantıyla yeni şifre (oturum açmaz) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-recovery-reset` | — | ADM-07 | AUT-04, PWD-01, PWD-03, PWD-04, SES-04, LOG-01 |
 | 4g | POST | `/admin/v1/auth/password/register` | Panelden kayıt (her durumda aynı 202; kapalıysa 403) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-register-ip`, `admin-register-email`, `admin-register-global` | — | ADM-07 | AUT-02, AZ-05, PWD-01, PWD-03, PWD-04, MAIL-01, LOG-01 |
 | 4h | POST | `/admin/v1/auth/password/register/confirm` | Kaydı doğrula: rolsüz yerel hesap (oturum açmaz) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-register-confirm` | — | ADM-07 | AZ-05, AUT-04, LOG-01 |
+| 4i | POST | `/admin/v1/auth/phone/start` | Telefonla giriş: SMS kodu iste (her durumda aynı 202; kapalıysa 403; 21.12.2026) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-phone-ip`, `admin-phone-number`, `admin-phone-global` | — | ADM-07 | AUT-01, AUT-02, RES-01, LOG-01 |
+| 4j | POST | `/admin/v1/auth/phone/verify` | Telefonla giriş: SMS kodu (şifre adımıyla aynı bilet; oturum açmaz) | giriş öncesi (şifre bileti) | — | — | `admin-auth` + `admin-phone-verify-ip`, `admin-phone-verify-challenge` | — | ADM-07 | AUT-01, AUT-02, LOG-01 |
 | 4c | POST | `/admin/v1/auth/password/reauth` | Şifre + kodla yeniden kimlik doğrulama (yalnız yerel hesap) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` + `admin-password-code` | — | ADM-07 | AUT-01, AUT-02, LOG-01, SES-03 (P1) |
 | 5 | POST | `/admin/v1/auth/logout` | Çıkış | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-write` | — | — | SES-04 |
 | 6 | GET | `/admin/v1/me` | Admin oturumum | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-05 |
@@ -2995,6 +3000,56 @@ Kod: `apps/api/src/modules/backoffice/admin-local-accounts.ts`, `admin-auth.cont
   Kimlik ve adres, hesap var olsun olmasın aynı anahtarla sayılır. Sayaç deposu yoksa istek reddedilir (503).
 - **SSO isteğe bağlı (Karar 30).** Altı `ADMIN_OIDC_*` değerinin (`ISSUER`, `CLIENT_ID`, `CLIENT_SECRET`, `AUTHORIZATION_ENDPOINT`, `TOKEN_ENDPOINT`, `JWKS_URI`) hiçbiri girilmemişse panel SSO'suz başlar: `GET /admin/v1/auth/methods` `sso: false` döner; SSO başlatma, dönüş ve SSO ile yeniden doğrulama girişim yazmadan ve IdP'ye gitmeden `403 sso-disabled` döner. Bir kısmı girilmişse süreç başlamaz (EXC-01): `ADMIN_OIDC_* ayarı yarım: SSO için altı değerin hepsi girilir, kapatmak için hiçbiri (eksik: <adlar>)`. Şifreli giriş, kod ve şifreyle yeniden doğrulama etkilenmez. SSO ile açılmış hesap SSO kapalıyken giriş yapamaz (şifresi yok; şifreli giriş bilinmeyen hesapla aynı 401 verir); açık oturumu süresi dolana kadar sürer, SSO ile yeniden doğrulama yapamaz.
 - **Test.** `apps/api/test/admin-account-recovery.int.test.ts` (12 senaryo), `apps/api/test/admin-sso-off.int.test.ts` (4 senaryo), `apps/api/test/unit/admin.unit.test.ts` (yapılandırma ve kayıt kapısı), `apps/api/test/unit/worker.unit.test.ts` (dört şablon, worker `ADMIN_PUBLIC_ORIGIN`), `packages/db/test/migrations.int.test.ts` (0065).
+
+**Panelde telefonla giriş: arka uç (ADM-15; G-104, Karar 31; 21.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/admin-phone.ts`, `admin-auth.controller.ts`, `admin-password.ts` (`openTicket`); SMS işi `apps/api/src/modules/notifications/sms-send.handler.ts`, `sms-transport.ts`; numara biçimi `apps/api/src/platform/phone.ts`; şema [41-data-model.md](41-data-model.md) §3.1 (0066). Panel ekranı (`/giris` telefon sekmesi) bu uçları çağırır; panel tarafı ayrı dilimdir.
+
+- **Telefon birinci adımdır (AUT-01).** Doğru SMS kodu şifreli girişin 1. adımıyla aynı yanıtı ve aynı bilet çerezini (`__Host-apwd`) verir; oturum `POST /admin/v1/auth/password/verify` ile doğrulayıcı kodu girilince açılır, ilk girişte doğrulayıcı kaydı istenir. Oturumun `amr` değeri `sms` + `otp` (şifreyle `pwd` + `otp`); `authMethod` yine `password` (yerel hesap). Denetim kaydı `backoffice.admin_session.login` `method: phone`. SMS kodu doğrulayıcının yerine geçmez; SIM değiştirme saldırısı tek başına oturum açtırmaz.
+- **Uçlar.**
+
+  | Uç | Girdi | Başarı | Hatalar |
+  | --- | --- | --- | --- |
+  | `GET /admin/v1/auth/methods` | — | 200 `{ sso, register, phone }` | 429 |
+  | `POST /admin/v1/auth/phone/start` | `phone` (E.164; boşluk, tire, nokta, parantez atılır) | 202 `{ challenge }` (43 karakter base64url); numara bağlı olsun olmasın, hesap devre dışı olsun olmasın aynı | 403 `phone-disabled`, 403 `csrf-failed`, 422 (`/phone` `format` ya da `phone-country`), 429, 503 |
+  | `POST /admin/v1/auth/phone/verify` | `challenge`, `code` (6 hane) | 200 `AdminPasswordLoginResult` (`next: totp` ya da `enroll` + `enrollment`) ve `__Host-apwd` çerezi | 401 `unauthenticated` (yanlış, süresi geçmiş, kullanılmış, yeni istekle geçersizleşmiş, bilinmeyen girişim; devre dışı hesap), 403 `phone-disabled`, 422 (gövde şeması: kod 6 hane değil), 429 |
+  | `GET /admin/v1/me` | — | `AdminMe` + `phone`: maskeli numara (`+90 5** *** ** 00`) ya da null | 401 |
+
+  İki yazma ucu `admin-auth` kapısından geçer: `Origin` panelin origin'i olmalı, `Sec-Fetch-Site` varsa `same-origin` (WEB-03).
+- **Kod.** 6 hane (`randomInt`), 5 dakika geçerli, tek kullanımlık; en çok 5 yanlış (5. yanlış girişimi bitirir, yeni kod istenir); aynı hesap için yeni istek bekleyen girişimi `superseded` yapar. Veritabanında ne challenge ne kod durur: challenge'ın SHA-256 özeti, kodun HMAC'i (anahtar `ADMIN_PEPPER`'dan ayrı etiketle türetilir ve girişim kimliğine bağlıdır). Doğrulama hesap satırını kilitler; aynı kod iki bilet açmaz.
+- **Aynı yanıt (AUT-02).** Bilinmeyen numarada ve devre dışı hesapta da kod üretilir, özetlenir ve zarf şifrelenir; girişim ve SMS satırı yazılmaz, aynı 202 ve aynı biçimde rastgele `challenge` döner. Kalan süre farkı yalnız iki satırın yazılmasıdır (açık soru). Neden yalnız güvenlik olayında: `auth.admin_phone.failed` (`unknown_number`, `disabled`, `challenge_unknown`, `challenge_finished`, `challenge_expired`, `wrong_code`, `code_limit`, `phone_unbound`); başarı `auth.admin_phone.requested`. Numara olayda yalnız HMAC (şifreli girişle aynı anahtar); numara ve kod hiçbir log'a, olaya ya da hata iletisine girmez (LOG-02).
+- **Numara (AZ-05).** Numarayı yalnız operatör komutu bağlar (panelden numara ekleme bu dilimde yok):
+
+  ```bash
+  pnpm --filter @travel/api admin-local -- set-phone --username <ad> --phone +905550000000
+  pnpm --filter @travel/api admin-local -- clear-phone --username <ad>
+  ```
+
+  Numara operatörün elinden doğrulanmış sayılır. Yalnız yerel hesaba (TOTP yalnız yerelde); bir hesaba bir numara, bir numara bir hesaba; izinli ülke kodlarından biriyle başlamalı. Numara değişince ya da kalkınca bekleyen kod girişimi veritabanı tetikleyicisiyle kapanır. Ekrana ve denetim kaydına (`backoffice.admin_phone.set`, `backoffice.admin_phone.clear`) numara yalnız maskeli yazılır.
+- **SMS (K9).** Panel süreci kuyruğa yalnız `identity.admin_enqueue_sms` ile yazar: tek şablon (`admin_login_code`), alıcı istemciden değil bekleyen girişimin hesabına bağlı numaradan, hesap etkin olmalı; son geçerlilik girişiminkiyle aynı an; satır ve `sms.queued` olayı aynı transaction'da. Kod zarf şifreli gizli yükte (e-postayla aynı anahtar, ayrı amaç ve bağlam). Worker (`sms-send` kuyruğu) metni işler: `birezerve giriş kodun: 123456. 5 dakika geçerli. Kimseyle paylaşma.` Gerçek sağlayıcı seçilmedi; `SMS_TRANSPORT=none` (varsayılan, staging/prod'da tek seçenek) satırı gönderilmeden `failed` / `provider_missing` ile kapatır ve işi kalıcı hatayla bitirir; `SMS_TRANSPORT=file` (yalnız local/ci) `SMS_FILE_DIR` altına ileti başına yalnız sahibinin okuyabildiği bir `.txt` yazar (numara ve metin). Geç kalan SMS gönderilmez (`expired`). Son durumda gizli yük silinir.
+- **Ayarlar.**
+
+  | Değişken | Süreç | Değer | Varsayılan |
+  | --- | --- | --- | --- |
+  | `ADMIN_PHONE_LOGIN` | api-admin | `true` / `false` | local/ci `true`, staging/prod `false` |
+  | `ADMIN_PHONE_COUNTRIES` | api-admin, operatör komutu | virgülle ülke kodları (`90,44`; `+` atılır; en çok 20) | `90` |
+  | `SMS_TRANSPORT` | worker | `none` / `file` (yalnız local/ci) | `none` |
+  | `SMS_FILE_DIR` | worker | mutlak dizin (`file` için zorunlu) | — |
+
+  `phone` görünür olması için e-posta anahtarları da gerekir (kod onlarla şifrelenir); yoksa iki uç 503 döner. Staging/prod'da `ADMIN_PHONE_LOGIN=true` girilirse süreç başlar ama her başlangıçta uyarı yazar (`admin_phone.no_sms_provider`): kod istenir, gönderilmez.
+- **Hız sınırları (RES-01, AUT-02; Varsayım).** `admin-auth` kapıda. Ek olarak veritabanından ve SMS'ten önce:
+
+  | Sınıf | Anahtar | Sınır |
+  | --- | --- | --- |
+  | `admin-phone-ip` | IP (kod isteği; biçim denetiminden önce) | 10 / 15 dk, 50 / gün |
+  | `admin-phone-number` | numara (E.164; bütün IP'lerden) | 3 / 15 dk, 10 / gün |
+  | `admin-phone-global` | bütün kod istekleri | 300 / saat |
+  | `admin-phone-verify-ip` | IP (kod doğrulama) | 20 / 15 dk, 100 / gün |
+  | `admin-phone-verify-challenge` | challenge (kod doğrulama) | 10 / 15 dk |
+
+  Numara bağlı olsun olmasın aynı anahtarla sayılır. 429 `Retry-After` taşır; sayaç deposu yoksa istek reddedilir (503).
+- **Saklama.** Biten ya da süresi geçen kod girişimi süresinden 1 gün sonra, SMS satırı (numarasıyla) son geçerlilikten 1 gün sonra silinir (saatlik saklama işi).
+- **Test.** `apps/api/test/admin-phone-login.int.test.ts` (12 senaryo), `apps/api/test/unit/admin-phone.unit.test.ts` (numara biçimi, maskeleme, ülke listesi, yapılandırma, SMS metni, dosya taşıyıcısı, kapalı kurulum), `apps/api/test/unit/platform.unit.test.ts` (`SMS_TRANSPORT`), `packages/db/test/migrations.int.test.ts` (0066).
 
 **Koordinatör kararları (11.12.2026):**
 

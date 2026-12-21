@@ -223,6 +223,16 @@ export const Problems = {
    * Panelden kayıt kapalı (0065): staging/prod'da `ADMIN_REGISTER_EMAIL_DOMAINS` girilmemiş. Hesabı operatör komutu ya
    * da yetkili bir admin açar.
    */
+  /**
+   * Telefonla giriş bu kurulumda kapalı (0066): `ADMIN_PHONE_LOGIN=false` (staging/prod'da varsayılan; SMS sağlayıcısı
+   * yok). Şifreli giriş etkilenmez.
+   */
+  phoneLoginDisabled: (): ProblemInit => ({
+    status: 403,
+    code: 'phone-disabled',
+    title: 'Telefonla giriş kapalı',
+    detail: 'Bu kurulumda telefonla giriş açık değil. Kullanıcı adı ve şifreyle giriş yapın.',
+  }),
   registrationClosed: (): ProblemInit => ({
     status: 403,
     code: 'registration-closed',

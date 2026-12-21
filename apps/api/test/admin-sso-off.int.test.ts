@@ -62,10 +62,10 @@ after(async () => {
   await app?.close();
 });
 
-test('SSO ayarı yokken süreç başlar; giriş yolları sso: false, register: false (e-posta anahtarı yok) (Karar 30)', async () => {
-  const res = await call<{ sso: boolean; register: boolean }>('GET', '/admin/v1/auth/methods', null);
+test('SSO ayarı yokken süreç başlar; giriş yolları sso: false, register: false, phone: false (e-posta anahtarı yok) (Karar 30)', async () => {
+  const res = await call<{ sso: boolean; register: boolean; phone: boolean }>('GET', '/admin/v1/auth/methods', null);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { sso: false, register: false });
+  assert.deepEqual(res.body, { sso: false, register: false, phone: false });
   assert.deepEqual(validate('#/components/schemas/AdminAuthMethods', res.body), []);
   assert.equal(res.headers.get('cache-control'), 'private, no-store');
 });

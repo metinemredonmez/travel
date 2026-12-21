@@ -877,6 +877,17 @@ const APP_WORKER_PRIVILEGES = [
   'notifications.email_outbox:SELECT',
   'notifications.email_outbox:UPDATE',
   'notifications.email_suppression:SELECT',
+  // Panel giriş kodu SMS'i (0066): satırı okur, yalnız durum, deneme ve gizli yükün silinmesi yazılır.
+  'notifications.sms_outbox:SELECT',
+  'notifications.sms_outbox(attempts):UPDATE',
+  'notifications.sms_outbox(finished_at):UPDATE',
+  'notifications.sms_outbox(last_error_code):UPDATE',
+  'notifications.sms_outbox(provider_message_id):UPDATE',
+  'notifications.sms_outbox(secret_key_version):UPDATE',
+  'notifications.sms_outbox(secret_payload_ciphertext):UPDATE',
+  'notifications.sms_outbox(secret_wrapped_dek):UPDATE',
+  'notifications.sms_outbox(sent_at):UPDATE',
+  'notifications.sms_outbox(status):UPDATE',
   'platform.audit_log:INSERT',
   'platform.outbox:INSERT',
   'platform.outbox:SELECT',
@@ -7106,8 +7117,9 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   // 1. Adım listesi tek kaynak; bilinmeyen adım ve sınır dışı grup reddedilir.
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
   // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
-  // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration` adımını ekler.
-  assert.equal(list?.steps.length, 25);
+  // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration`, 0066 `admin_phone_challenge` ve
+  // `sms_outbox` adımını ekler.
+  assert.equal(list?.steps.length, 27);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -9169,7 +9181,7 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 25, worker_inner: false });
+  assert.deepEqual(again, { n: 27, worker_inner: false });
 });
 
 test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SES-02, AZ-05, DAT-01): bağlantı yalnız yerel hesaba, 30 dakika, tek kullanımlık, hesap başına tek; tüketim şifreyi değiştirir, oturumları ve biletleri kapatır, doğrulayıcıya dokunmaz; kayıt 60 dakika, adres başına tek, rolsüz hesap açar, çakışmada açmaz; şifre özeti kayıt bitince silinir; e-posta yalnız dört şablonla ve yalnız admin adresine; saklama 1 gün; panel rolü hesap ve kutu satırı yazamaz; geri alınır', async () => {
@@ -9429,8 +9441,9 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
       await c.query(`ALTER TABLE identity.${table} ENABLE TRIGGER ${table}_guard`);
     }
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    assert.equal(steps.length, 25);
-    assert.deepEqual(steps.slice(-3), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
+    // 0066 iki adım daha ekler (telefon kodu ve SMS kutusu).
+    assert.equal(steps.length, 27);
+    assert.deepEqual(steps.slice(22, 25), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
     for (const step of ['admin_password_reset', 'admin_registration']) {
       assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
       assert.match(await fail(`SELECT platform.retention_step('${step}', 5001)`), /^22023:/);
@@ -9582,5 +9595,303 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 25, worker_inner: false });
+  assert.deepEqual(again, { n: 27, worker_inner: false });
+});
+
+test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT-01): numara yalnız yerel hesaba, hesap ve numara başına bir; kod girişimi yalnız numarası bağlı hesaba, 5 dakika, hesap başına tek bekleyen, en çok 5 yanlış, biten girişim değişmez, süresi geçen tamamlanmaz; numara değişince ya da silinince bekleyen girişim kapanır; biletin birinci adımı değişmez; SMS yalnız fonksiyonla, yalnız bekleyen girişimin bağlı numarasına ve etkin hesaba; saklama 1 gün; panel rolü numara ve kutu yazamaz, worker yalnız kutuyu okur ve durum yazar; geri alınır', async () => {
+  const run = Date.now().toString(36);
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  const fail = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      const e = err as { code?: string; message?: string; constraint?: string };
+      return `${e.code ?? 'err'}:${e.constraint ?? e.message ?? ''}`;
+    }
+  };
+  const LOCAL = 'urn:travel:admin-local';
+  const user = async (label: string, issuer = LOCAL) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('${issuer}', 'p66-${label}-${run}', 'p66.${label}.${run}@example.test', '${label}') RETURNING id`,
+      )
+    ).id;
+  // Her test çalıştırmasında başka numara: birim aralığı 10 hane, çalıştırma başına farklı.
+  const base = 5_000_000_000 + (Date.now() % 900_000_000);
+  let seq = 0;
+  const number = () => `+90${base + seq++}`;
+  let byte = 16;
+  const digest = () => `decode('${(byte++).toString(16).padStart(2, '0').repeat(32)}', 'hex')`;
+  const challenge = (userId: string, extra: { cols?: string; vals?: string; expires?: string } = {}) =>
+    `INSERT INTO identity.admin_phone_challenge (id, admin_user_id, challenge_hash, code_hash, expires_at${extra.cols ?? ''})
+     VALUES (uuidv7(), '${userId}', ${digest()}, ${digest()}, ${extra.expires ?? `now() + interval '5 minutes'`}${extra.vals ?? ''}) RETURNING id`;
+  const statusOf = async (id: string) => (await one<{ status: string }>(`SELECT status FROM identity.admin_phone_challenge WHERE id = '${id}'`)).status;
+  const sealed = `decode(repeat('5a', 49), 'hex'), decode(repeat('6b', 40), 'hex'), 1`;
+  const enqueue = (smsId: string, challengeId: string, secret = sealed) =>
+    `SELECT identity.admin_enqueue_sms('${smsId}', '${challengeId}', ${secret}, 'req-p66', NULL)`;
+  try {
+    await c.query('BEGIN');
+    const selin = await user('selin');
+    const deniz = await user('deniz');
+    const mert = await user('mert');
+    const sso = await user('sso', 'https://idp.example.test');
+    const selinPhone = number();
+
+    // 1. Numara: yalnız yerel hesaba (TOTP yalnız yerelde, 0064); E.164; hesap ve numara başına bir; sahip değişmez.
+    assert.match(await fail(`INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ('${sso}', '${number()}')`), /^55000:phone login requires a local admin account/);
+    for (const bad of ['905550000000', '+05550000000', '+90 555 000 00 00', '+9055', '+9055500000000000']) {
+      assert.match(await fail(`INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ('${selin}', '${bad}')`), /^23514:admin_phone_number_ck/, bad);
+    }
+    await c.query(`INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ('${selin}', '${selinPhone}')`);
+    assert.match(await fail(`INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ('${deniz}', '${selinPhone}')`), /^23505:admin_phone_number_uq/);
+    assert.match(await fail(`INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ('${selin}', '${number()}')`), /^23505:admin_phone_pk/);
+    assert.match(await fail(`UPDATE identity.admin_phone SET admin_user_id = '${deniz}' WHERE admin_user_id = '${selin}'`), /^55000:admin phone owner is immutable/);
+    await c.query(`INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ('${deniz}', '${number()}')`);
+
+    // 2. Kod girişimi: numarası bağlı hesaba; bekleyen başlar; en çok 5 dakika; 32 baytlık özetler; hesap başına tek bekleyen.
+    assert.match(await fail(challenge(mert)), /^55000:phone challenge requires a bound phone/);
+    assert.match(await fail(challenge(selin, { cols: ', failed_count', vals: ', 1' })), /^55000:admin phone challenge must start pending/);
+    assert.match(await fail(challenge(selin, { expires: `now() + interval '6 minutes'` })), /^23514:admin_phone_challenge_expiry_ck/);
+    assert.match(
+      await fail(`INSERT INTO identity.admin_phone_challenge (id, admin_user_id, challenge_hash, code_hash, expires_at)
+                  VALUES (uuidv7(), '${selin}', decode(repeat('01', 31), 'hex'), ${digest()}, now() + interval '5 minutes')`),
+      /^23514:admin_phone_challenge_hash_ck/,
+    );
+    const c1 = (await one<{ id: string }>(challenge(selin))).id;
+    assert.match(await fail(challenge(selin)), /^23505:admin_phone_challenge_pending_uq/);
+    const set = (id: string, change: string) => `UPDATE identity.admin_phone_challenge SET ${change} WHERE id = '${id}'`;
+    assert.match(await fail(set(c1, `code_hash = ${digest()}`)), /^55000:admin phone challenge binding is immutable/);
+    assert.match(await fail(set(c1, `expires_at = expires_at + interval '1 second'`)), /^55000:admin phone challenge binding is immutable/);
+    assert.match(await fail(set(c1, `admin_user_id = '${deniz}'`)), /^55000:admin phone challenge binding is immutable/);
+    assert.match(await fail(set(c1, 'failed_count = 2')), /^55000:admin phone challenge counter only moves one step forward/);
+    //    Dört yanlış girişim açık bırakır; beşinci girişimi kapatmadan yazılamaz (AUT-02).
+    for (let i = 1; i <= 4; i++) await c.query(set(c1, `failed_count = ${i}`));
+    assert.match(await fail(set(c1, 'failed_count = 5')), /^23514:admin_phone_challenge_limit_ck/);
+    await c.query(set(c1, `failed_count = 5, status = 'failed', finished_at = now()`));
+    assert.match(await fail(set(c1, `status = 'pending', finished_at = NULL, failed_count = 5`)), /^55000:admin phone challenge is finished/);
+    //    Süresi geçen girişim tamamlanmaz (uygulama hatasıyla bile).
+    const late = (
+      await one<{ id: string }>(challenge(selin, { cols: ', created_at', vals: `, now() - interval '10 minutes'`, expires: `now() - interval '6 minutes'` }))
+    ).id;
+    assert.match(await fail(set(late, `status = 'completed', finished_at = now()`)), /^55000:admin phone challenge is expired/);
+    await c.query(set(late, `status = 'superseded', finished_at = now()`));
+
+    // 3. Numara değişince ve silinince bekleyen girişim aynı transaction'da kapanır.
+    const c2 = (await one<{ id: string }>(challenge(selin))).id;
+    await c.query(`UPDATE identity.admin_phone SET verified_at = now() WHERE admin_user_id = '${selin}'`);
+    assert.equal(await statusOf(c2), 'pending', 'numara değişmeden kapanmaz');
+    await c.query(`UPDATE identity.admin_phone SET phone_e164 = '${number()}' WHERE admin_user_id = '${selin}'`);
+    assert.equal(await statusOf(c2), 'failed');
+    const c3 = (await one<{ id: string }>(challenge(deniz))).id;
+    await c.query(`DELETE FROM identity.admin_phone WHERE admin_user_id = '${deniz}'`);
+    assert.equal(await statusOf(c3), 'failed');
+    assert.match(await fail(challenge(deniz)), /^55000:phone challenge requires a bound phone/);
+
+    // 4. Biletin birinci adımı: var olan biletler şifre; yalnız pwd ya da sms; değişmez.
+    const ticket = (factor: string | null) =>
+      `INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, expires_at${factor === null ? '' : ', first_factor'})
+       VALUES (uuidv7(), '${selin}', ${digest()}, 'totp', now() + interval '10 minutes'${factor === null ? '' : `, '${factor}'`}) RETURNING id, first_factor`;
+    const t1 = await one<{ id: string; first_factor: string }>(ticket(null));
+    assert.equal(t1.first_factor, 'pwd');
+    assert.match(await fail(ticket('otp')), /^23514:admin_password_attempt_factor_ck/);
+    const t2 = await one<{ id: string; first_factor: string }>(ticket('sms'));
+    assert.equal(t2.first_factor, 'sms');
+    assert.match(await fail(`UPDATE identity.admin_password_attempt SET first_factor = 'pwd' WHERE id = '${t2.id}'`), /^55000:admin password attempt binding is immutable/);
+
+    // 5. SMS kutusu yalnız fonksiyonla: biçim dışı argüman; bekleyen olmayan, süresi geçmiş, devre dışı hesabın girişimi reddedilir.
+    const live = (await one<{ id: string }>(challenge(selin))).id;
+    const smsId = (await one<{ id: string }>('SELECT uuidv7() AS id')).id;
+    assert.match(await fail(`SELECT identity.admin_enqueue_sms('${smsId}', '${live}', NULL, NULL, NULL, NULL, NULL)`), /^22023:/);
+    assert.match(await fail(enqueue(smsId, live, `decode(repeat('5a', 257), 'hex'), decode(repeat('6b', 40), 'hex'), 1`)), /^22023:/);
+    assert.match(await fail(enqueue(smsId, c1)), /^55000:recipient is not a pending phone challenge/);
+    assert.match(await fail(enqueue(smsId, late)), /^55000:recipient is not a pending phone challenge/);
+    assert.match(await fail(enqueue(smsId, (await one<{ id: string }>('SELECT uuidv7() AS id')).id)), /^55000:recipient is not a pending phone challenge/);
+    //    Alıcı çağırandan değil, girişimin hesabına bağlı numaradan; son geçerlilik girişiminkiyle aynı an; olay aynı transaction'da.
+    await c.query(enqueue(smsId, live));
+    const row = await one<Record<string, unknown>>(
+      `SELECT s.to_number = p.phone_e164 AS to_bound, s.template_code, s.template_version, s.payload, s.status, s.attempts,
+              s.not_after = ch.expires_at AS same_expiry, s.secret_payload_ciphertext IS NOT NULL AS sealed,
+              (SELECT count(*)::int FROM platform.outbox o WHERE o.event_type = 'sms.queued' AND o.aggregate_id = s.id
+                 AND o.payload = jsonb_build_object('smsOutboxId', s.id::text) AND o.metadata ->> 'requestId' = 'req-p66') AS events
+         FROM notifications.sms_outbox s, identity.admin_phone p, identity.admin_phone_challenge ch
+        WHERE s.id = '${smsId}' AND p.admin_user_id = '${selin}' AND ch.id = '${live}'`,
+    );
+    assert.deepEqual(row, {
+      to_bound: true,
+      template_code: 'admin_login_code',
+      template_version: '1',
+      payload: { validMinutes: 5 },
+      status: 'queued',
+      attempts: 0,
+      same_expiry: true,
+      sealed: true,
+      events: 1,
+    });
+    assert.match(await fail(enqueue(smsId, live)), /^23505:sms_outbox_pk/);
+    await c.query(`UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'test' WHERE id = '${selin}'`);
+    assert.match(await fail(enqueue((await one<{ id: string }>('SELECT uuidv7() AS id')).id, live)), /^55000:recipient is not a pending phone challenge/);
+    //    Kutu kısıtları: son durumda gizli yük kalmaz; bitiş ve gönderim zamanı durumla birlikte; tek şablon.
+    const setSms = (change: string) => `UPDATE notifications.sms_outbox SET ${change} WHERE id = '${smsId}'`;
+    assert.match(await fail(setSms(`status = 'sent', sent_at = now(), finished_at = now()`)), /^23514:sms_outbox_secret_terminal_ck/);
+    assert.match(await fail(setSms(`status = 'failed', secret_payload_ciphertext = NULL, secret_wrapped_dek = NULL, secret_key_version = NULL`)), /^23514:sms_outbox_finished_ck/);
+    assert.match(await fail(setSms(`secret_wrapped_dek = NULL`)), /^23514:sms_outbox_secret_ck/);
+    assert.match(await fail(setSms(`template_code = 'login_code'`)), /^23514:sms_outbox_template_ck/);
+    assert.match(await fail(setSms(`last_error_code = 'Sağlayıcı yok'`)), /^23514:sms_outbox_error_ck/);
+    await c.query(setSms(`status = 'failed', last_error_code = 'provider_missing', finished_at = now(), secret_payload_ciphertext = NULL, secret_wrapped_dek = NULL, secret_key_version = NULL`));
+
+    // 6. Saklama: süresinden 1 günden önce geçen girişim ve SMS satırı silinir, yenisi kalır; grup sınırı; öteki adımlar 0065'te.
+    const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
+    assert.equal(steps.length, 27);
+    assert.deepEqual(steps.slice(-2), ['admin_phone_challenge', 'sms_outbox']);
+    assert.equal(new Set(steps).size, steps.length);
+    for (const step of ['admin_phone_challenge', 'sms_outbox']) {
+      assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
+      assert.match(await fail(`SELECT platform.retention_step('${step}', 5001)`), /^22023:/);
+    }
+    await c.query('ALTER TABLE identity.admin_phone_challenge DISABLE TRIGGER admin_phone_challenge_guard');
+    await c.query(`UPDATE identity.admin_phone_challenge SET created_at = now() - interval '2 days', expires_at = now() - interval '2 days' + interval '5 minutes' WHERE id IN ('${c1}', '${late}')`);
+    await c.query('ALTER TABLE identity.admin_phone_challenge ENABLE TRIGGER admin_phone_challenge_guard');
+    await c.query(setSms(`created_at = now() - interval '2 days', not_after = now() - interval '2 days' + interval '5 minutes'`));
+    assert.equal((await one<{ n: number }>(`SELECT platform.retention_step('admin_phone_challenge', 1) AS n`)).n, 1);
+    assert.ok((await one<{ n: number }>(`SELECT platform.retention_step('admin_phone_challenge', 5000) AS n`)).n >= 1);
+    assert.ok((await one<{ n: number }>(`SELECT platform.retention_step('sms_outbox', 5000) AS n`)).n >= 1);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_phone_challenge WHERE id IN ('${c1}', '${late}')`)).rowCount, 0);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_phone_challenge WHERE id IN ('${c2}', '${live}')`)).rowCount, 2);
+    assert.equal((await c.query(`SELECT 1 FROM notifications.sms_outbox WHERE id = '${smsId}'`)).rowCount, 0);
+    //    Numara girişimle gitmez; 0065 adımları iç fonksiyondan çalışır.
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_phone WHERE admin_user_id = '${selin}'`)).rowCount, 1);
+    assert.equal(typeof (await one<{ n: number }>(`SELECT platform.retention_step('admin_registration', 10) AS n`)).n, 'number');
+    assert.match(await fail(`SELECT platform.retention_step('consent_record', 10)`), /unknown retention step/);
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+
+  // 7. Yetkiler (AZ-05): panel süreci numarayı okur ama yazamaz; girişimi açar ve kapatır, kod özetini ve bağlantıyı
+  //    değiştiremez; biletin birinci adımını yazar; SMS ve olay kutusuna doğrudan yazamaz, kutuyu okuyamaz; yalnız
+  //    fonksiyonu çağırır. api ve worker numarayı ve girişimi göremez; worker yalnız kutuyu okur ve durum yazar.
+  const [priv] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_table_privilege('app_admin', 'identity.admin_phone', 'SELECT') AS phone_select,
+            has_table_privilege('app_admin', 'identity.admin_phone', 'INSERT') AS phone_insert,
+            has_table_privilege('app_admin', 'identity.admin_phone', 'UPDATE') AS phone_update,
+            has_table_privilege('app_admin', 'identity.admin_phone', 'DELETE') AS phone_delete,
+            has_table_privilege('app_admin', 'identity.admin_phone_challenge', 'SELECT') AS ch_select,
+            has_column_privilege('app_admin', 'identity.admin_phone_challenge', 'code_hash', 'INSERT') AS ch_insert,
+            has_column_privilege('app_admin', 'identity.admin_phone_challenge', 'status', 'INSERT') AS ch_insert_status,
+            has_column_privilege('app_admin', 'identity.admin_phone_challenge', 'created_at', 'INSERT') AS ch_insert_created,
+            has_column_privilege('app_admin', 'identity.admin_phone_challenge', 'status', 'UPDATE') AS ch_status,
+            has_column_privilege('app_admin', 'identity.admin_phone_challenge', 'failed_count', 'UPDATE') AS ch_count,
+            has_column_privilege('app_admin', 'identity.admin_phone_challenge', 'code_hash', 'UPDATE') AS ch_code,
+            has_column_privilege('app_admin', 'identity.admin_phone_challenge', 'expires_at', 'UPDATE') AS ch_expiry,
+            has_table_privilege('app_admin', 'identity.admin_phone_challenge', 'DELETE') AS ch_delete,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'first_factor', 'INSERT') AS ticket_factor,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'first_factor', 'UPDATE') AS ticket_factor_update,
+            has_table_privilege('app_admin', 'notifications.sms_outbox', 'SELECT') AS sms_select,
+            has_table_privilege('app_admin', 'notifications.sms_outbox', 'INSERT') AS sms_insert,
+            has_function_privilege('app_admin', 'identity.admin_enqueue_sms(uuid,uuid,bytea,bytea,integer,text,text)', 'EXECUTE') AS admin_sms_fn,
+            has_function_privilege('public', 'identity.admin_enqueue_sms(uuid,uuid,bytea,bytea,integer,text,text)', 'EXECUTE') AS public_sms_fn,
+            has_function_privilege('app_api', 'identity.admin_enqueue_sms(uuid,uuid,bytea,bytea,integer,text,text)', 'EXECUTE') AS api_sms_fn,
+            has_function_privilege('app_worker', 'identity.admin_enqueue_sms(uuid,uuid,bytea,bytea,integer,text,text)', 'EXECUTE') AS worker_sms_fn,
+            has_function_privilege('public', 'identity.admin_phone_changed_close()', 'EXECUTE') AS public_close_fn,
+            has_table_privilege('app_api', 'identity.admin_phone', 'SELECT') AS api_phone,
+            has_table_privilege('app_api', 'notifications.sms_outbox', 'SELECT') AS api_sms,
+            has_table_privilege('app_worker', 'identity.admin_phone', 'SELECT') AS worker_phone,
+            has_table_privilege('app_worker', 'identity.admin_phone_challenge', 'SELECT') AS worker_ch,
+            has_table_privilege('app_worker', 'notifications.sms_outbox', 'SELECT') AS worker_sms_select,
+            has_table_privilege('app_worker', 'notifications.sms_outbox', 'INSERT') AS worker_sms_insert,
+            has_table_privilege('app_worker', 'notifications.sms_outbox', 'DELETE') AS worker_sms_delete,
+            has_column_privilege('app_worker', 'notifications.sms_outbox', 'status', 'UPDATE') AS worker_sms_status,
+            has_column_privilege('app_worker', 'notifications.sms_outbox', 'to_number', 'UPDATE') AS worker_sms_number,
+            has_column_privilege('app_worker', 'notifications.sms_outbox', 'not_after', 'UPDATE') AS worker_sms_expiry,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker_step,
+            has_function_privilege('app_worker', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS worker_step_0065,
+            has_function_privilege('public', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS public_step_0065,
+            has_function_privilege('app_admin', 'platform.retention_step(text,integer)', 'EXECUTE') AS admin_step`,
+  );
+  assert.deepEqual(priv, {
+    phone_select: true,
+    phone_insert: false,
+    phone_update: false,
+    phone_delete: false,
+    ch_select: true,
+    ch_insert: true,
+    ch_insert_status: false,
+    ch_insert_created: false,
+    ch_status: true,
+    ch_count: true,
+    ch_code: false,
+    ch_expiry: false,
+    ch_delete: false,
+    ticket_factor: true,
+    ticket_factor_update: false,
+    sms_select: false,
+    sms_insert: false,
+    admin_sms_fn: true,
+    public_sms_fn: false,
+    api_sms_fn: false,
+    worker_sms_fn: false,
+    public_close_fn: false,
+    api_phone: false,
+    api_sms: false,
+    worker_phone: false,
+    worker_ch: false,
+    worker_sms_select: true,
+    worker_sms_insert: false,
+    worker_sms_delete: false,
+    worker_sms_status: true,
+    worker_sms_number: false,
+    worker_sms_expiry: false,
+    worker_step: true,
+    worker_step_0065: false,
+    public_step_0065: false,
+    admin_step: false,
+  });
+  //    Gerçek bağlantılarla: panel kutuya ve olay kutusuna yazamaz, numara bağlayamaz; worker numarayı okuyamaz.
+  await assert.rejects(
+    query(adminUrl, `INSERT INTO notifications.sms_outbox (id, to_number, template_code, not_after) VALUES (uuidv7(), '+905550000000', 'admin_login_code', now() + interval '1 minute')`),
+    /permission denied/,
+  );
+  await assert.rejects(
+    query(adminUrl, `INSERT INTO platform.outbox (id, aggregate_type, aggregate_id, event_type, event_version, payload) VALUES (uuidv7(), 'sms', uuidv7(), 'sms.queued', 1, '{}')`),
+    /permission denied/,
+  );
+  await assert.rejects(query(adminUrl, `INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES (uuidv7(), '+905550000000')`), /permission denied/);
+  await assert.rejects(query(adminUrl, `SELECT identity.admin_enqueue_sms(uuidv7(), uuidv7(), ${`decode(repeat('5a', 49), 'hex'), decode(repeat('6b', 40), 'hex'), 1`}, NULL, NULL)`), /not a pending phone challenge/);
+  await assert.rejects(query(workerUrl, 'SELECT 1 FROM identity.admin_phone LIMIT 1'), /permission denied/);
+  await assert.rejects(query(workerUrl, `SELECT platform.retention_step_0065('admin_registration', 10)`), /permission denied/);
+  assert.equal(typeof (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('sms_outbox', 10) AS n`))[0]?.n, 'number');
+
+  // 8. Geri alma: tablolar, fonksiyonlar, tetikleyiciler ve sütun gider; saklama adımı 0065'e döner ve worker onu çağırır;
+  //    yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 66).length);
+  const [back] = await query<Record<string, string | number | boolean | null>>(
+    migratorUrl,
+    `SELECT to_regclass('identity.admin_phone')::text AS phone, to_regclass('identity.admin_phone_challenge')::text AS ch,
+            to_regclass('notifications.sms_outbox')::text AS sms,
+            to_regprocedure('identity.admin_enqueue_sms(uuid,uuid,bytea,bytea,integer,text,text)')::text AS sms_fn,
+            to_regprocedure('identity.admin_phone_changed_close()')::text AS close_fn,
+            to_regprocedure('platform.retention_step_0065(text,integer)')::text AS step_0065,
+            (SELECT count(*)::int FROM information_schema.columns
+              WHERE table_schema = 'identity' AND table_name = 'admin_password_attempt' AND column_name = 'first_factor') AS factor,
+            array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker`,
+  );
+  assert.deepEqual(back, { phone: null, ch: null, sms: null, sms_fn: null, close_fn: null, step_0065: null, factor: 0, n: 25, worker: true });
+  assert.equal(typeof (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('admin_registration', 10) AS n`))[0]?.n, 'number');
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  const [again] = await query<{ n: number; worker_inner: boolean }>(
+    migratorUrl,
+    `SELECT array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS worker_inner`,
+  );
+  assert.deepEqual(again, { n: 27, worker_inner: false });
 });

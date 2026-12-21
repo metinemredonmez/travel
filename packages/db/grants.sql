@@ -117,6 +117,11 @@ GRANT SELECT, INSERT ON platform.processed_event TO app_worker;
 GRANT INSERT ON platform.audit_log, platform.security_event TO app_worker;
 GRANT SELECT, UPDATE ON notifications.email_outbox TO app_worker;
 GRANT SELECT ON notifications.email_suppression TO app_worker;
+-- SMS gönderimi (0066): worker satırı okur, yalnız durum, deneme, hata ve gizli yük silme sütunlarını yazar. Ekleyemez,
+-- silemez (silme saklama fonksiyonunda); alıcı numarayı değiştiremez.
+GRANT SELECT ON notifications.sms_outbox TO app_worker;
+GRANT UPDATE (status, attempts, provider_message_id, last_error_code, sent_at, finished_at, secret_payload_ciphertext,
+  secret_wrapped_dek, secret_key_version) ON notifications.sms_outbox TO app_worker;
 
 -- Belge süresi süpürmesi (41 §4.1 katman 3, §16 matrisi): yalnız gereken sütunlar. Belge sahibi, kanıt ve
 -- admin kimlikleri okunamaz; durum dışında hiçbir alan değiştirilemez. Durum geçişi tetikleyicisi kural
@@ -508,6 +513,16 @@ GRANT INSERT (id, token_hash, username, email, display_name, password_hash, expi
 GRANT UPDATE (status, finished_at) ON identity.admin_registration TO app_admin;
 GRANT EXECUTE ON FUNCTION identity.admin_reset_password(bytea, text), identity.admin_complete_registration(bytea),
   identity.admin_enqueue_email(uuid, text, text, bytea, integer, bytea, bytea, integer, text, text, text) TO app_admin;
+-- Telefonla giriş (0066; AUT-01, AUT-02, AZ-05): numarayı yalnız operatör komutu (tablo sahibi) bağlar; api-admin okur.
+-- Kod girişimi dar sütunlarla açılır, yalnız sayaç ve durum değişir (bağlama ve süre tetikleyiciyle değişmez). SMS kutusuna
+-- ve olay kutusuna doğrudan yazamaz: yalnız `identity.admin_enqueue_sms` (alıcıyı fonksiyon girişimin hesabından okur).
+-- Bilet tablosunda birinci adım (`first_factor`) yalnız eklenirken yazılır.
+GRANT SELECT ON identity.admin_phone TO app_admin;
+GRANT SELECT ON identity.admin_phone_challenge TO app_admin;
+GRANT INSERT (id, admin_user_id, challenge_hash, code_hash, expires_at) ON identity.admin_phone_challenge TO app_admin;
+GRANT UPDATE (failed_count, status, finished_at) ON identity.admin_phone_challenge TO app_admin;
+GRANT INSERT (first_factor) ON identity.admin_password_attempt TO app_admin;
+GRANT EXECUTE ON FUNCTION identity.admin_enqueue_sms(uuid, uuid, bytea, bytea, integer, text, text) TO app_admin;
 GRANT INSERT ON platform.audit_log, platform.security_event TO app_admin;
 GRANT EXECUTE ON FUNCTION platform.admin_overview() TO app_admin;
 -- ADM-07 (0062): rol talebi, karar ve devre dışı bırakma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü

@@ -189,6 +189,19 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'admin-register-email': { windows: [{ limit: 3, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-register-global': { windows: [{ limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-register-confirm': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
+  // Telefonla giriş (0066; AUT-02, RES-01 SMS pompalama). IP sınıfına (`admin-auth`, kapıda) ek olarak servis içinde
+  // sayılır; sayaç veritabanından ve SMS'ten ÖNCE artar, numara bağlı olsun olmasın aynı anahtarla. Değerler Varsayım
+  // (üretim trafiğiyle ölçülmedi).
+  //  - kod isteği: IP başına 15 dakikada 10 ve günde 50; numara başına (bütün IP'lerden) 15 dakikada 3 ve günde 10;
+  //    bütün istekler saatte 300 (SMS maliyetinin genel tavanı). Saldırgan bir numaranın bütçesini doldurursa sahibi
+  //    pencere boyunca kod isteyemez; şifreli giriş etkilenmez.
+  //  - kod doğrulama: IP başına 15 dakikada 20 ve günde 100; girişim başına 15 dakikada 10 (girişim zaten 5 yanlışta
+  //    biter; bu sayaç bilinmeyen değerlerle yapılan denemeyi de keser).
+  'admin-phone-ip': { windows: [{ limit: 10, windowSeconds: 900 }, { limit: 50, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-phone-number': { windows: [{ limit: 3, windowSeconds: 900 }, { limit: 10, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-phone-global': { windows: [{ limit: 300, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  'admin-phone-verify-ip': { windows: [{ limit: 20, windowSeconds: 900 }, { limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-phone-verify-challenge': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
   // Okuma ve yazma: admin başına dakikada 300 ve 60 (istemci sınıflarıyla aynı; Varsayım).
   'admin-read': { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'deny' },
   'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },

@@ -100,7 +100,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 
 | Şema | PRD modülü | Sahip olduğu tablolar (özet; ayrıntı §3) |
 | --- | --- | --- |
-| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `admin_local_credential`, `admin_totp`, `admin_password_attempt`, `admin_password_reset`, `admin_registration`, `data_export_request`, `deletion_request`, `device_link_code` |
+| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `admin_local_credential`, `admin_totp`, `admin_password_attempt`, `admin_password_reset`, `admin_registration`, `admin_phone`, `admin_phone_challenge`, `data_export_request`, `deletion_request`, `device_link_code` |
 | `catalog` | catalog | `region`, `subtype`, `place`, `license`, `unit`, `experience`, `tag`, `tag_vocabulary_version`, `place_tag`, `unit_tag`, `experience_tag`, `price_observation`, `season`, `contact_channel`, `place_media`, `revision`, `report`, `freshness_task`; ertelenen: `place_embedding` (§7) |
 | `geo` | geo | `district`, `grid_cell`, `routing_dataset`, `travel_time_cache`, `isochrone_cache` |
 | `weather` | weather | `forecast_cache` |
@@ -109,7 +109,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 | `ledger` | ledger | `expense`, `expense_share`, `expense_revision`, `transfer`, `payout_info` |
 | `outbound` | outbound | `allowed_domain`, `affiliate_partner`, `outbound_link`, `outbound_click` |
 | `assistant` | assistant | `model_price`, `prompt_version`, `ai_call_ledger`, `ai_budget_counter`, `ai_eval_sample` (öneri) |
-| `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token` |
+| `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token`, `sms_outbox` |
 | `media` | media | `media` |
 | `platform` | platform | `idempotency_key`, `audit_log`, `security_event`, `outbox`, `processed_event`, `state_transition_rule`, `feature_flag`, `feature_flag_version`, `setting`, `setting_version`, `retention_run`, `analytics_counter`, `analytics_event` |
 | `analytics` | platform (salt okunur) | Yalnız toplu ve takma adlı görünümler; tablo yok (§16) |
@@ -419,6 +419,20 @@ erDiagram
     uuid admin_user_id FK "tamamlaninca"
     timestamptz expires_at "<= 60 dk"
   }
+  admin_phone {
+    uuid admin_user_id PK
+    text phone_e164 UK "E.164"
+    timestamptz verified_at
+  }
+  admin_phone_challenge {
+    uuid id PK
+    uuid admin_user_id FK
+    bytea challenge_hash UK
+    bytea code_hash "HMAC"
+    smallint failed_count "<= 5"
+    text status
+    timestamptz expires_at "<= 5 dk"
+  }
   data_export_request {
     uuid id PK
     uuid user_id FK
@@ -455,6 +469,8 @@ erDiagram
   admin_user ||--o{ admin_password_attempt : ""
   admin_user ||--o{ admin_password_reset : ""
   admin_user ||--o| admin_registration : "kayitla acildi"
+  admin_user ||--o| admin_phone : "telefonla giris"
+  admin_user ||--o{ admin_phone_challenge : ""
   admin_role_change_request ||--o| admin_role_assignment : "uygular"
   session ||--o{ device_link_code : "uretir"
 ```
@@ -1441,6 +1457,32 @@ Panelden kayıt ve "şifremi unuttum" (21.12.2026; akış [43-api.md](43-api.md)
 - **Saklama:** biten ya da süresi geçen bağlantı ve kayıt süresinden 1 gün sonra silinir (`platform.retention_step('admin_password_reset' | 'admin_registration', …)`; §15). Açılan hesap kalır; işlemin kendisi denetim kaydında (`backoffice.admin_password.reset`, `backoffice.admin_user.create`), başarısızlık güvenlik olayında.
 - Geri alma: `0065` aşağı adımı iki tabloyu, üç fonksiyonu ve tetikleyicileri düşürür; saklama adımı 0064 durumuna döner. Kuyrukta bekleyen admin e-postaları şablonsuz kalır ve gönderilmez. Kayıtla açılmış hesaplar kalır (satır silinmez).
 - Test: `packages/db/test/migrations.int.test.ts` ("Panel kaydı ve şifre yenileme (0065 …)").
+
+##### `identity.admin_phone`, `identity.admin_phone_challenge` (ADM-15; panelde telefonla giriş)
+
+Telefonla giriş (21.12.2026; G-104, Karar 31; akış [43-api.md](43-api.md) §10 "Panelde telefonla giriş"). Migration `0066_admin_phone_login.sql`. Telefon şifrenin yerine geçen birinci adımdır: doğru SMS kodu 0064'ün giriş biletini açar; oturum yine doğrulayıcı koduyla (TOTP) açılır (AUT-01).
+
+| Tablo.Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `admin_phone.admin_user_id` | `uuid` | ✗ | — | PK; FK `admin_user`; yalnız yerel hesap (tetikleyici) | Hesap başına bir numara; sahip değişmez |
+| `.phone_e164` | `text` | ✗ | — | `UNIQUE`; `~ '^\+[1-9][0-9]{7,14}$'` | Numara başına bir hesap |
+| `.verified_at`, `.created_at` | `timestamptz` | ✗ | `now()` | — | Operatör komutu bağladığında doğrulanmış sayılır |
+| `admin_phone_challenge.id` | `uuid` | ✗ | — | PK (uygulama v7 üretir) | Kod HMAC'inin bağlamı |
+| `.admin_user_id` | `uuid` | ✗ | — | FK `admin_user`; yalnız numarası bağlı hesaba (tetikleyici) | — |
+| `.challenge_hash` | `bytea` | ✗ | — | `UNIQUE`; 32 bayt | İstemcideki challenge'ın SHA-256 özeti |
+| `.code_hash` | `bytea` | ✗ | — | 32 bayt | 6 haneli kodun HMAC'i (anahtar api-admin'de); kod saklanmaz |
+| `.failed_count` | `smallint` | ✗ | `0` | 0–5; yalnız +1; `failed_count < 5 OR status = 'failed'` | 5. yanlış girişimi bitirir |
+| `.status` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','completed','failed','superseded')` | Biten satır değişmez |
+| `.created_at`, `.expires_at`, `.finished_at` | `timestamptz` | ✗/✗/✓ | `now()`/—/— | `expires_at <= created_at + 5 dk`; `finished_at` yalnız biten satırda | Süresi geçen girişim `completed` olamaz (tetikleyici); bağlama ve süre değişmez |
+| `admin_password_attempt.first_factor` | `text` | ✗ | `'pwd'` | `CHECK IN ('pwd','sms')`; değişmez | Bilet şifreyle mi telefonla mı açıldı; oturumun `amr` değeri buradan (`pwd`+`otp` ya da `sms`+`otp`) |
+
+- Dizinler: `admin_phone_challenge (admin_user_id) WHERE status = 'pending'` (tekil; hesap başına tek bekleyen girişim, yeni istek eskisini `superseded` yapar), `(expires_at)` (saklama).
+- Numara değişince ya da silinince bekleyen girişim aynı transaction'da `failed` olur (tetikleyici `admin_phone_changed_close`).
+- **Fonksiyon (migrator sahibi, `SECURITY DEFINER`, `search_path = pg_catalog`, yalnız `app_admin` çalıştırır):** `identity.admin_enqueue_sms(id, challenge_id, ciphertext, wrapped_dek, key_version, request_id, traceparent)`: girişim bekleyen ve süresi geçmemiş, hesap etkin ve numarası bağlıysa `notifications.sms_outbox` satırını (alıcı hesaba bağlı numara, tek şablon `admin_login_code`, `payload = {validMinutes}`, `not_after` = girişimin bitişi) ve `platform.outbox` `sms.queued` olayını aynı transaction'da yazar; değilse `55000` (alıcı çağırandan alınmaz).
+- **Yetki (AZ-05):** `app_admin` numarayı yalnız okur (bağlamayı operatör komutu yapar: `admin-local set-phone` / `clear-phone`, migrator rolü, denetim kaydı maskeli numarayla). Girişimi okur, açar (`id`, `admin_user_id`, `challenge_hash`, `code_hash`, `expires_at`) ve yalnız `failed_count`, `status`, `finished_at` yazar; bilette `first_factor` yazar. `notifications.sms_outbox` ve `platform.outbox` tablolarına doğrudan erişimi yoktur. `app_api` ve `app_worker` iki tabloyu ve fonksiyonu kullanamaz.
+- **Saklama:** biten ya da süresi geçen girişim süresinden 1 gün sonra silinir (`platform.retention_step('admin_phone_challenge', …)`; §15). Numara kalır. Giriş denetim kaydında (`backoffice.admin_session.login`, `method: phone`), başarısızlık güvenlik olayında (`auth.admin_phone.failed`, numara yalnız HMAC).
+- Geri alma: `0066` aşağı adımı iki tabloyu, SMS kutusunu, fonksiyonu, tetikleyicileri ve `first_factor` sütununu düşürür (telefonla açılmış bekleyen bilet kapanır); saklama adımı 0065 durumuna döner.
+- Test: `packages/db/test/migrations.int.test.ts` ("Panelde telefonla giriş (0066 …)").
 
 ##### `identity.data_export_request` (ACC-07, S)
 
@@ -3135,6 +3177,27 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 
 **Uygulama (NOT-03, 16.12.2026): migration `0039_device_tokens.sql`.** RLS açık. `app_api`'nin tabloya yetkisi yok; kayıt ve silme aktör bağlamıyla (`app.actor_kind = 'user'`) çalışan `notifications.register_device` ve `notifications.delete_device` fonksiyonlarıyla. Aynı token başka kullanıcıdaysa eski satır silinir; kullanıcı başına en çok 10 satır (en uzun süredir görülmeyen düşer). `app_worker` gönderim için okur (`id, user_id, platform, provider, token, revoked_at`) ve yalnız `revoked_at` yazar.
 
+##### `notifications.sms_outbox` (ADM-15; panel giriş kodu SMS'i)
+
+Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi ve tek şablon; gerçek sağlayıcı seçilmedi (K9).
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | — | PK | Taşıyıcıda ileti kimliği (idempotency) |
+| `category` | `text` | ✗ | `'security'` | `= 'security'` | — |
+| `to_number` | `text` | ✗ | — | E.164 | Fonksiyon hesaba bağlı numaradan yazar; log'a yalnız maskeli |
+| `template_code`, `template_version` | `text` | ✗ | —/`'1'` | `admin_login_code` / `1` | — |
+| `payload` | `jsonb` | ✗ | `{}` | nesne, ≤ 512 bayt | `validMinutes` |
+| `secret_payload_ciphertext`, `secret_wrapped_dek`, `secret_key_version` | `bytea`/`bytea`/`integer` | ✓ | — | üçü birlikte; son durumda yok | Kod (zarf şifreli; e-postayla aynı anahtar, ayrı amaç ve bağlam) |
+| `not_after` | `timestamptz` | ✗ | — | `<= created_at + 10 dk` | Kod girişiminin bitişi; geç kalan SMS gönderilmez (`expired`) |
+| `status` | `text` | ✗ | `'queued'` | `queued`, `sending`, `sent`, `failed`, `expired` | — |
+| `attempts` | `smallint` | ✗ | `0` | 0–10 | — |
+| `provider_message_id`, `last_error_code` | `text` | ✓ | — | ≤ 200 / `^[a-z0-9_]{1,64}$` | `provider_missing`: sağlayıcı yok (`SMS_TRANSPORT=none`) |
+| `created_at`, `sent_at`, `finished_at` | `timestamptz` | ✗/✓/✓ | `now()` | `sent_at` yalnız `sent`; `finished_at` yalnız son durumda | — |
+
+- Dizin: `(not_after)` (saklama). Yazma yalnız `identity.admin_enqueue_sms` ile (yukarıda); `app_worker` okur ve yalnız `status`, `attempts`, `provider_message_id`, `last_error_code`, `sent_at`, `finished_at` yazar, gizli yükü siler. `app_api` ve `app_admin` tabloyu göremez.
+- Saklama: satır (numarasıyla) `not_after` + 1 gün sonra silinir (`platform.retention_step('sms_outbox', …)`).
+
 ---
 
 #### 3.11 `media`
@@ -4442,6 +4505,7 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `setting.changed` | platform | `key`, `version` | bütün süreçler |
 | `ranking.activated` | radar | `version` | radar (önbellek temizleme) |
 | `email.queued` | notifications | `emailOutboxId`, `category` | notifications (`email-send` kuyruğu; 40 §12.2) |
+| `sms.queued` | notifications (0066) | `smsOutboxId` | notifications (`sms-send` kuyruğu; 40 §12.2) |
 
 - Olay adı biçimi `<varlık>.<geçmiş zaman fiili>`; şema sürümü `event_version`. Geriye uyumsuz değişiklikte yeni sürüm, eski tüketiciler bir sürüm boyunca desteklenir.
 
@@ -4667,6 +4731,8 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `identity.otp_challenge`, `identity.oidc_attempt` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
 | `identity.admin_password_attempt` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0064) |
 | `identity.admin_password_reset`, `identity.admin_registration` | Süre + 24 saat (kayıtta şifre özeti kayıt bitince silinir) | `DELETE` | `data-retention` (saatlik; 0065) |
+| `identity.admin_phone_challenge` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0066) |
+| `notifications.sms_outbox` | Son geçerlilik + 24 saat (numara satırla gider; gizli yük son durumda silinir) | `DELETE` | `data-retention` (saatlik; 0066) |
 | `identity.device_link_code`, `ledger.ledger_export` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
 | `identity.data_export_request` | Bağlantı 15 dakika; satır 30 gün; dosya saklanmaz (0042) | `DELETE` | `data-retention` (0057) |
 | `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (davet + 12 ay; 0057). Çıkarılan için zaman sütunu yok: çıkarma yolu ADM-09'la gelir |
@@ -4792,6 +4858,8 @@ sequenceDiagram
 | `identity.admin_*` | — | SIU (rol talebi akışı; `admin_user` satırı silinmez) | S, U (`admin_session.revoked_at`) | — |
 | `identity.admin_local_credential`, `admin_totp`, `admin_password_attempt` (0064) | — | S; U (`password_hash`); I, U (`admin_totp.last_step`); I, U (bilet sonucu) | F (saklama adımı; tabloları okuyamaz) | — |
 | `identity.admin_password_reset`, `admin_registration` (0065) | — | S (kayıtta token, ad ve özet hariç); I; U (`status`, `finished_at`); F (`admin_reset_password`, `admin_complete_registration`, `admin_enqueue_email`) | F (saklama adımı; tabloları okuyamaz) | — |
+| `identity.admin_phone`, `admin_phone_challenge` (0066) | — | S; girişimde I, U (`failed_count`, `status`, `finished_at`); F (`admin_enqueue_sms`) | F (saklama adımı; tabloları okuyamaz) | — |
+| `notifications.sms_outbox` (0066) | — | — (yalnız `admin_enqueue_sms`) | S, U (durum, deneme, gizli yükün silinmesi) | — |
 | `catalog.*` tabloları | — | SIUD (revizyon akışıyla) | S, U (`place.status`, `license.verification_status`), I (`freshness_task`) | — |
 | `catalog.v_published_*`, `v_current_price` | S | S | S | — |
 | `catalog.report` | I | SIU | S | — |

@@ -102,7 +102,7 @@ paths:
       operationId: adminAuthMethods
       tags: [Oturum]
       summary: Açık giriş yolları
-      description: "Giriş sayfası hangi düğmeleri göstereceğini buradan öğrenir. `sso`: kurumsal SSO yapılandırılmış mı (altı `ADMIN_OIDC_*` değeri; yoksa SSO uçları `403 sso-disabled`). `register`: panelden kayıt açık mı (local/ci'de ya da `ADMIN_REGISTER_EMAIL_DOMAINS` girilmişse, ve e-posta anahtarları yapılandırılmışsa). Şifreli giriş her zaman açıktır. Hesap verisi ve sır yok; oturum gerekmez."
+      description: "Giriş sayfası hangi düğmeleri göstereceğini buradan öğrenir. `sso`: kurumsal SSO yapılandırılmış mı (altı `ADMIN_OIDC_*` değeri; yoksa SSO uçları `403 sso-disabled`). `register`: panelden kayıt açık mı (local/ci'de ya da `ADMIN_REGISTER_EMAIL_DOMAINS` girilmişse, ve e-posta anahtarları yapılandırılmışsa). `phone`: telefonla giriş açık mı (`ADMIN_PHONE_LOGIN`; local/ci'de varsayılan açık, staging/prod'da kapalı; e-posta anahtarları da gerekir); kapalıyken telefon uçları `403 phone-disabled`. Şifreli giriş her zaman açıktır. Hesap verisi ve sır yok; oturum gerekmez."
       responses:
         "200":
           description: Açık yollar.
@@ -127,6 +127,7 @@ paths:
               example:
                 sso: false
                 register: true
+                phone: true
         "400":
           $ref: "#/components/responses/BadRequest"
         "429":
@@ -746,6 +747,130 @@ paths:
       x-controls: [AZ-05, AUT-04, LOG-01]
       x-prd-stories: []
       x-prd-a8: admin
+  "/admin/v1/auth/phone/start":
+    post:
+      operationId: adminPhoneStart
+      tags: [Oturum]
+      summary: Telefonla giriş, kod iste
+      description: "Telefonla giriş (ADM-15; Karar 31): numara E.164 (`+905550000000`; boşluk, tire, nokta ve parantez atılır). Numara etkin bir yerel admin hesabına bağlıysa (bağlamayı yalnız operatör komutu yapar: `admin-local set-phone`) o numaraya 6 haneli, 5 dakika geçerli, tek kullanımlık kod SMS ile gider; yeni istek önceki kodu geçersiz kılar. Numara bağlı olsun olmasın, hesap devre dışı olsun olmasın aynı 202 ve aynı biçimde `challenge` döner (AUT-02); kod yalnız sunucuda özetle durur. Telefon ŞİFRENİN yerine geçen birinci adımdır; ikinci adım (doğrulayıcı kodu) yine zorunludur (AUT-01). Alan hatası `422`: `/phone` `format` (E.164 değil), `/phone` `phone-country` (izinli ülke kodları dışında, `ADMIN_PHONE_COUNTRIES`, varsayılan 90). Telefonla giriş kapalıysa (`ADMIN_PHONE_LOGIN=false`; staging/prod varsayılanı) `403 phone-disabled`; kodu şifreleyecek anahtar yoksa 503. Hız sınırı: `admin-auth` (kapıda, IP) + servis içinde `admin-phone-ip`, `admin-phone-number`, `admin-phone-global` (veritabanından ve SMS'ten önce; RES-01). SMS sağlayıcısı henüz yok (K9): staging/prod'da kod gönderilmez, satır `provider_missing` ile kapanır."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPhoneStartInput"
+            example:
+              phone: "+905550000000"
+      responses:
+        "202":
+          description: "İstek alındı. Numara bağlı olsun olmasın aynı yanıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPhoneStartResult"
+              example:
+                challenge: Zk3vQ0pL8sT2mN6bR1cX9wY4hJ7gF5dA-e_UoIqWyZt
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, RES-01, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/auth/phone/verify":
+    post:
+      operationId: adminPhoneVerify
+      tags: [Oturum]
+      summary: Telefonla giriş, SMS kodu
+      description: "`challenge` ve SMS'teki 6 haneli kod. Doğruysa şifreli girişin 1. adımıyla (`POST /admin/v1/auth/password/login`) AYNI yanıt ve aynı giriş bileti çerezi (`__Host-apwd`; HttpOnly, SameSite=Strict, 10 dakika): `next: totp` (doğrulayıcı kodu) ya da ilk girişte `next: enroll` (doğrulayıcı kaydı). Oturum `POST /admin/v1/auth/password/verify` ile açılır; oturumun `amr` değeri `sms` + `otp`. Bu uç OTURUM AÇMAZ (AUT-01). Yanlış kod, süresi geçmiş, kullanılmış, yeni istekle geçersizleşmiş ya da bilinmeyen girişim, devre dışı hesap: hepsi şifreli girişle aynı 401 `unauthenticated` (AUT-02); 5. yanlış kod girişimi bitirir (yeni kod istenir). Hız sınırı: `admin-auth` (kapıda) + servis içinde `admin-phone-verify-ip` ve `admin-phone-verify-challenge`; aşımda 429 ve `Retry-After`. Telefonla giriş kapalıysa `403 phone-disabled`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPhoneVerifyInput"
+            example:
+              challenge: Zk3vQ0pL8sT2mN6bR1cX9wY4hJ7gF5dA-e_UoIqWyZt
+              code: "000000"
+      responses:
+        "200":
+          description: "Kod doğrulandı; oturum açılmadı. Bilet çerezi yazıldı (şifreli girişin 1. adımıyla aynı)."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPasswordLoginResult"
+              example:
+                next: totp
+                expiresAt: "2026-12-21T09:40:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security: []
+      x-identity: giriş öncesi (şifre bileti)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
   "/admin/v1/auth/logout":
     post:
       operationId: adminLogout
@@ -791,7 +916,7 @@ paths:
       operationId: adminGetMe
       tags: [Oturum]
       summary: Admin oturumum
-      description: "Roller, MFA zamanı ve yeniden doğrulama penceresi."
+      description: "Roller, MFA zamanı ve yeniden doğrulama penceresi. `phone`: telefonla giriş için bağlı numara, yalnız maskeli (ADM-15); yoksa null."
       responses:
         "200":
           description: Oturum.
@@ -824,6 +949,7 @@ paths:
                 reauthValidUntil: null
                 idleExpiresAt: "2026-12-11T10:00:00Z"
                 absoluteExpiresAt: "2026-12-11T17:30:00Z"
+                phone: "+90 5** *** ** 00"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -8119,6 +8245,16 @@ components:
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: sso-disabled
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            phoneDisabled:
+              summary: Telefonla giriş bu kurulumda kapalı (0066)
+              value:
+                type: "https://example.internal/problems/phone-disabled"
+                title: Telefonla giriş kapalı
+                status: 403
+                detail: Bu kurulumda telefonla giriş açık değil. Kullanıcı adı ve şifreyle giriş yapın.
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: phone-disabled
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
             registrationClosed:
               summary: Panelden kayıt kapalı (0065)
               value:
@@ -8516,6 +8652,7 @@ components:
             - too-long
             - common
             - context
+            - phone-country
           description: "Makine okunur hata kodu. Admin kayıt ve şifre yenileme (0065): `email-domain` (izinli alan adı dışında), `too-short` / `too-long` / `common` / `context` (şifre politikası, PWD-01, PWD-03); biçim hataları `format`."
         detail:
           type: string
@@ -8598,7 +8735,7 @@ components:
     AdminAuthMethods:
       type: object
       description: "Bu kurulumda açık giriş yolları. Şifreli giriş her zaman açıktır."
-      required: [sso, register]
+      required: [sso, register, phone]
       properties:
         sso:
           type: boolean
@@ -8606,6 +8743,9 @@ components:
         register:
           type: boolean
           description: "Panelden kayıt açık mı. `false` iken kayıt ucu `403 registration-closed` ya da (e-posta anahtarı yoksa) 503."
+        phone:
+          type: boolean
+          description: "Telefonla giriş açık mı (ADM-15). `false` iken telefon uçları `403 phone-disabled` ya da (e-posta anahtarı yoksa) 503."
     AdminPasswordForgotInput:
       type: object
       required: [identifier]
@@ -8709,6 +8849,39 @@ components:
               description: "`otpauth://totp/...` adresi (QR için; SHA-1, 6 hane, 30 saniye)."
           additionalProperties: false
       additionalProperties: false
+    AdminPhoneStartInput:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: "Ülke koduyla numara (E.164), ör. `+905550000000`. Boşluk, tire, nokta ve parantez atılır. Biçim dışı `422` `/phone` `format`; izinli ülke kodu dışında `phone-country`."
+      additionalProperties: false
+    AdminPhoneStartResult:
+      type: object
+      required: [challenge]
+      properties:
+        challenge:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          description: "Kod doğrulamasında geri gönderilir (43 karakter base64url, rastgele). Numara bağlı olmasa da aynı biçimde döner."
+      additionalProperties: false
+    AdminPhoneVerifyInput:
+      type: object
+      required: [challenge, code]
+      properties:
+        challenge:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: "`POST /admin/v1/auth/phone/start` yanıtındaki değer. Biçim dışı değer de aynı 401 (ayırt edilmez)."
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          description: "SMS'teki 6 haneli kod."
+      additionalProperties: false
     AdminPasswordVerifyInput:
       type: object
       required: [code]
@@ -8754,7 +8927,7 @@ components:
           type: array
           items:
             type: string
-          description: "Kimlik doğrulama yöntemleri: SSO'da IdP'nin bildirdiği, şifreli girişte `pwd` ve `otp`. MFA içermeyen oturum açılmaz (AUT-01)."
+          description: "Kimlik doğrulama yöntemleri: SSO'da IdP'nin bildirdiği, şifreli girişte `pwd` ve `otp`, telefonla girişte `sms` ve `otp`. MFA içermeyen oturum açılmaz (AUT-01)."
         authMethod:
           type: string
           enum: [sso, password]
@@ -8768,6 +8941,10 @@ components:
         absoluteExpiresAt:
           type: string
           format: date-time
+        phone:
+          type: [string, "null"]
+          maxLength: 32
+          description: "Yalnız `GET /admin/v1/me`: telefonla giriş için bağlı numara, maskeli (`+90 5** *** ** 00`); bağlı numara yoksa null. Numarayı yalnız operatör komutu bağlar (ADM-15)."
     AdminOverview:
       type: object
       description: "Genel bakış sayıları (A-01). Yalnız sayı; kişisel veri yok."

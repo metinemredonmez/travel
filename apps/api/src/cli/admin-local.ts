@@ -3,6 +3,13 @@
 //   create        yeni yerel hesap (rolsüz): --username, --email, --name
 //   set-password  var olan hesaba yeni şifre: --username
 //   reset-mfa     doğrulayıcı (TOTP) kaydını siler: --username
+//   set-phone     telefonla giriş numarasını bağlar ya da değiştirir (0066; ADM-15): --username, --phone (E.164)
+//   clear-phone   telefonla giriş numarasını kaldırır: --username
+//
+// - Numara operatörün elinden doğrulanmış sayılır (SMS ile ayrıca doğrulanmaz); bir numara tek hesaba bağlanır ve
+//   izinli ülke kodlarından biriyle başlamalıdır (`ADMIN_PHONE_COUNTRIES`, varsayılan 90). Numara değişince ya da
+//   kalkınca bekleyen kod girişimi veritabanı tetikleyicisiyle aynı transaction'da kapanır. Ekrana ve denetim kaydına
+//   numara yalnız maskeli yazılır. Telefon ikinci adımın (doğrulayıcı) yerine geçmez.
 //
 // - Şifre argüman olarak ALINMAZ (kabuk geçmişine ve süreç listesine düşmesin): uçbirimde yankısız sorulur, iki kez.
 //   Uçbirim yoksa standart girdinin ilk satırı okunur (parola yöneticisinden boruyla).
@@ -22,6 +29,7 @@ import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { PasswordHasher } from '../platform/password-hash.js';
+import { maskPhone, normalizePhone, parsePhoneCountries, phoneCountryAllowed } from '../platform/phone.js';
 import { ADMIN_PASSWORD_POLICY, passwordContext, PasswordPolicyChecker, passwordRejectionText } from '../platform/password-policy.js';
 
 const LOCAL_ISSUER = 'urn:travel:admin-local';
@@ -82,16 +90,25 @@ async function newPassword(context: string[]): Promise<string> {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { username: { type: 'string' }, email: { type: 'string' }, name: { type: 'string' } },
+  options: { username: { type: 'string' }, email: { type: 'string' }, name: { type: 'string' }, phone: { type: 'string' } },
 });
 const command = positionals[0] ?? '';
 const username = values.username?.trim().toLowerCase() ?? '';
-if (!['create', 'set-password', 'reset-mfa'].includes(command) || positionals.length !== 1) {
-  throw new Error('Kullanım: admin-local <create|set-password|reset-mfa> --username <ad> [--email <e-posta> --name <görünen ad>]');
+if (!['create', 'set-password', 'reset-mfa', 'set-phone', 'clear-phone'].includes(command) || positionals.length !== 1) {
+  throw new Error(
+    'Kullanım: admin-local <create|set-password|reset-mfa|set-phone|clear-phone> --username <ad> [--email <e-posta> --name <görünen ad>] [--phone <+90...>]',
+  );
 }
 if (!USERNAME.test(username)) throw new Error('--username gerekli: 3–32 karakter, küçük harf, rakam, nokta, tire ya da alt çizgi');
 const email = values.email?.trim().toLowerCase() ?? '';
 const displayName = values.name?.trim() ?? '';
+const phone = command === 'set-phone' ? normalizePhone(values.phone ?? '') : undefined;
+if (command === 'set-phone') {
+  if (phone === undefined) throw new Error('--phone gerekli: ülke koduyla E.164, ör. +905550000000');
+  if (!phoneCountryAllowed(phone, parsePhoneCountries(process.env.ADMIN_PHONE_COUNTRIES))) {
+    throw new Error('--phone izinli ülke kodlarından biriyle başlamalı (ADMIN_PHONE_COUNTRIES, varsayılan 90)');
+  }
+}
 if (command === 'create') {
   if (email.length < 3 || email.length > 254 || !email.includes('@')) throw new Error('--email gerekli');
   if (displayName.length < 1 || displayName.length > 80) throw new Error('--name gerekli (1–80 karakter)');
@@ -165,6 +182,28 @@ try {
     await audit('backoffice.admin_password.set', account.id, { sessionsRevoked: sessions });
     await client.query('COMMIT');
     process.stdout.write(`Şifre değişti. Kapatılan açık oturum: ${sessions}.\n`);
+  } else if (command === 'set-phone' && phone !== undefined) {
+    await client.query('BEGIN');
+    const account = await lockAccount();
+    const owner = await client.query<{ admin_user_id: string }>(`SELECT admin_user_id FROM identity.admin_phone WHERE phone_e164 = $1`, [phone]);
+    const other = owner.rows[0]?.admin_user_id;
+    if (other !== undefined && other !== account.id) throw new Refused('bu numara başka bir hesaba bağlı; önce o hesapta clear-phone');
+    await client.query(
+      `INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ($1, $2)
+       ON CONFLICT (admin_user_id) DO UPDATE SET phone_e164 = EXCLUDED.phone_e164, verified_at = clock_timestamp()`,
+      [account.id, phone],
+    );
+    await audit('backoffice.admin_phone.set', account.id, { phone: maskPhone(phone) });
+    await client.query('COMMIT');
+    process.stdout.write(`Telefon bağlandı: ${maskPhone(phone)}. Girişte kod bu numaraya gider; ardından doğrulayıcı kodu sorulur.\n`);
+  } else if (command === 'clear-phone') {
+    await client.query('BEGIN');
+    const account = await lockAccount();
+    const removed = await client.query(`DELETE FROM identity.admin_phone WHERE admin_user_id = $1`, [account.id]);
+    if ((removed.rowCount ?? 0) === 0) throw new Refused('bu hesapta bağlı telefon yok');
+    await audit('backoffice.admin_phone.clear', account.id, {});
+    await client.query('COMMIT');
+    process.stdout.write('Telefon kaldırıldı; bu hesap artık telefonla giriş yapamaz.\n');
   } else {
     await client.query('BEGIN');
     const account = await lockAccount();
@@ -183,7 +222,7 @@ try {
     err instanceof Refused
       ? err.message
       : code === '23505'
-        ? 'bu kullanıcı adı ya da e-posta zaten kayıtlı'
+        ? 'bu kullanıcı adı, e-posta ya da numara zaten kayıtlı'
         : typeof code === 'string'
           ? `veritabanı hatası ${code}`
           : err instanceof Error

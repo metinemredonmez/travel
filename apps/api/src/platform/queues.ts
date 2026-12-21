@@ -64,6 +64,9 @@ export const QUEUES = {
   // Mobil push (NOT-03; 40 §12.2 `push-send`: 3 deneme, üstel). Bildirim × cihaz başına bir iş; sağlayıcı hatasında
   // sınırlı yeniden deneme, sonra bırakılır (40 §15: bildirim uygulama içinde ve e-postada kalır).
   'push-send': { attempts: 3, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
+  // SMS (ADM-15; panel giriş kodu): 3 deneme, 10 sn taban. Kod 5 dakika geçerli; son geçerlilik (`not_after`) geçen
+  // satır gönderilmez. Sağlayıcı yokken (`none`) satır ilk denemede `failed` kapanır, yeniden denenmez.
+  'sms-send': { attempts: 3, backoffMs: 10_000, concurrency: 5, timeoutMs: 30_000 },
   // Hesap kalıcı silme (ACC-05; 41 §15.2): saatlik. Zamanı gelen her hesap kendi transaction'ında tümüyle silinir;
   // başarısız olan hesap bekler, sonraki çalışma baştan dener (yarım silme yok). 14 gün + en çok birkaç saat gecikme
   // Yönetmelik md. 12(1)(a)'daki 30 günün içinde kalır.
@@ -109,6 +112,7 @@ export interface JobData {
   'trip-lifecycle': Record<string, never>;
   'trip-weather-alert': Record<string, never>;
   'push-send': { notificationId: string; deviceId: string };
+  'sms-send': { smsOutboxId: string };
   'account-purge': Record<string, never>;
   'trip-purge': Record<string, never>;
   'iys-sync': Record<string, never>;
@@ -318,6 +322,16 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       // Olay bildirim × cihaz başına bir kez yazılır; olay kimliği iş kimliğidir.
       jobId: (_p, eventId) => `push-${eventId}`,
       data: (p) => ({ notificationId: p.notificationId, deviceId: p.deviceId }),
+    },
+  ],
+  'sms.queued': [
+    {
+      queue: 'sms-send',
+      // SMS satırı kimliği: aynı olay iki kez yayımlansa da tek iş.
+      jobId: (p) => `sms-${p.smsOutboxId}`,
+      data: (p) => ({ smsOutboxId: p.smsOutboxId }),
+      // Giriş kodu yüksek öncelikli (e-postadaki güvenlik iletisiyle aynı).
+      priority: () => 1,
     },
   ],
 };

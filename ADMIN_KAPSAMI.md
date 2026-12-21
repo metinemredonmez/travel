@@ -18,9 +18,9 @@ Son güncelleme: 20.12.2026, ADM-07 dilimi.
 
 | Ölçü | Değer |
 | --- | --- |
-| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 102 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi, kayıt ve şifre yenilemenin dört işlemi ve `adminAuthMethods` eklendi) |
-| api-admin'de uygulanan | 25 (ADM-S 7, ADM-07 10, şifreli giriş 3, kayıt ve şifre yenileme 5) |
-| Panelin kullandığı (uygulananlardan) | 25 / 25 |
+| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 104 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi, kayıt ve şifre yenilemenin dört işlemi, `adminAuthMethods` ve telefonla girişin iki işlemi eklendi) |
+| api-admin'de uygulanan | 27 (ADM-S 7, ADM-07 10, şifreli giriş 3, kayıt ve şifre yenileme 5, telefonla giriş 2) |
+| Panelin kullandığı (uygulananlardan) | 27 / 27 |
 | Bekleyen (dilime bağlı) | 77 |
 | İstemci sözleşmesindeki işlem (`docs/43-openapi.yaml`) | 106; hepsi uygulandı. Bilerek panel dışı: müşteri uçlarıdır, panel bunları çağırmaz. Yönetimleri admin sözleşmesindeki karşılıklarıyla (katalog, bildirim, destek, beta) yapılır. |
 | Menü öğesi | 20; 4'ü çalışan ekran (A-01, A-17, A-18, A-21), 16'sı yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |

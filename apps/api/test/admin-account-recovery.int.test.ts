@@ -158,10 +158,10 @@ after(async () => {
   delete process.env.ADMIN_REGISTER_EMAIL_DOMAINS;
 });
 
-test('giriş yolları: SSO ve kayıt açık; hesap verisi yok, önbelleğe alınmaz (ADM-14)', async () => {
-  const res = await call<{ sso: boolean; register: boolean }>('GET', '/admin/v1/auth/methods', null, undefined, { origin: null });
+test('giriş yolları: SSO, kayıt ve telefon açık; hesap verisi yok, önbelleğe alınmaz (ADM-14)', async () => {
+  const res = await call<{ sso: boolean; register: boolean; phone: boolean }>('GET', '/admin/v1/auth/methods', null, undefined, { origin: null });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { sso: true, register: true });
+  assert.deepEqual(res.body, { sso: true, register: true, phone: true });
   assert.deepEqual(validate('#/components/schemas/AdminAuthMethods', res.body), []);
   assert.equal(res.headers.get('cache-control'), 'private, no-store');
   assert.equal(res.cookies.length, 0);

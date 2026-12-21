@@ -66,6 +66,8 @@ export interface AdminPasswordRegisterConfirmInput {
 export interface AdminAuthMethods {
   sso: boolean;
   register: boolean;
+  /** Telefonla giriş (0066): `ADMIN_PHONE_LOGIN` açık ve kodu şifreleyecek e-posta anahtarları var. */
+  phone: boolean;
 }
 
 /** Bağlantı süreleri (Varsayım; 0065 tablo kısıtları üst sınırdır). */
@@ -120,7 +122,12 @@ export class AdminLocalAccounts {
 
   /** Bu kurulumda açık giriş yolları. Hesap verisi ve sır yok; şifreli giriş her zaman açıktır. */
   methods(): AdminAuthMethods {
-    return { sso: this.config.oidc !== null, register: this.config.registration.open && this.keys !== null };
+    return {
+      sso: this.config.oidc !== null,
+      register: this.config.registration.open && this.keys !== null,
+      // admin-phone.ts `available()` ile aynı kural (kod e-posta anahtarıyla şifrelenir).
+      phone: this.config.phone.enabled && this.keys !== null,
+    };
   }
 
   /** Şifre yenileme bağlantısı ister. Hesap yok, devre dışı ya da yalnız SSO: aynı 202, e-posta yok. */

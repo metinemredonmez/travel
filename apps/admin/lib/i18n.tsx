@@ -55,6 +55,28 @@ export interface Messages {
     phoneLogin: string;
     appleLogin: string;
     methodNotOpen: string;
+    /** "veya" altındaki kısa düğme yazıları; erişilebilir ad uzun biçimdir (phoneLogin, appleLogin, button). */
+    googleShort: string;
+    appleShort: string;
+    phoneShort: string;
+    appleNotOpen: string;
+    /** Telefonla giriş (ADM-15; sahip, 21.12.2026: "telefon girişine basıyorum açılmıyor"). SMS kodu şifrenin yerine geçer;
+     *  doğrulayıcı kodu yine istenir (AUT-01). */
+    phoneTitle: string;
+    phoneLead: string;
+    phoneLabel: string;
+    phonePlaceholder: string;
+    phoneInvalid: string;
+    phoneCountry: string;
+    sendCode: string;
+    smsTitle: string;
+    smsLead: (masked: string) => string;
+    smsLabel: string;
+    smsWrong: string;
+    resendCode: string;
+    changeNumber: string;
+    phoneDisabled: string;
+    usePassword: string;
     unavailable: string;
     codeTitle: string;
     codeLead: string;
@@ -140,7 +162,6 @@ export interface Messages {
     termsLead: string;
     termsItems: readonly { title: string; text: string }[];
     button: string;
-    devButton: string;
     /** SSO bu kurulumda kapalı (OIDC ayarı girilmemiş; uçlar `sso-disabled` döner). */
     ssoDisabled: string;
     working: string;
@@ -463,6 +484,25 @@ const tr: Messages = {
     phoneLogin: 'Telefonla giriş',
     appleLogin: 'Apple ile giriş',
     methodNotOpen: 'Bu giriş yolu henüz açılmadı.',
+    googleShort: 'Google',
+    appleShort: 'Apple',
+    phoneShort: 'Telefon',
+    appleNotOpen: 'Apple ile giriş, Apple geliştirici hesabı bağlanınca açılacak.',
+    phoneTitle: 'Telefonla giriş',
+    phoneLead: 'Cep telefonunu yaz; SMS ile 6 haneli bir kod gönderelim.',
+    phoneLabel: 'Cep telefonu',
+    phonePlaceholder: '5XX XXX XX XX',
+    phoneInvalid: 'Numarayı 5 ile başlayan 10 rakam olarak yaz.',
+    phoneCountry: 'Türkiye (+90)',
+    sendCode: 'Kod gönder',
+    smsTitle: 'SMS kodunu yaz',
+    smsLead: (masked) => `Bu numara bir hesaba bağlıysa ${masked} numarasına kod gönderdik. Kod 5 dakika geçerli.`,
+    smsLabel: 'SMS kodu',
+    smsWrong: 'Kod doğru değil ya da süresi doldu.',
+    resendCode: 'Yeni kod iste',
+    changeNumber: 'Numarayı değiştir',
+    phoneDisabled: 'Telefonla giriş şu an kapalı.',
+    usePassword: 'Kullanıcı adı ve şifreyle gir',
     unavailable: 'Şu an yapılamıyor. Biraz sonra yeniden dene.',
     codeTitle: 'Doğrulama kodu',
     codeLead: 'Doğrulayıcı uygulamadaki 6 haneli kodu yaz.',
@@ -559,7 +599,6 @@ const tr: Messages = {
       { title: 'Erişimin sonu', text: 'Rolün geri alındığında ya da şirket hesabın kapandığında erişimin biter.' },
     ],
     button: 'Google ile devam et',
-    devButton: 'Deneme hesabı seç',
     ssoDisabled: 'Şirket hesabıyla giriş bu kurulumda açık değil.',
     working: 'Bekle…',
     failed: 'Giriş başlatılamadı. Biraz sonra yeniden dene.',
@@ -864,6 +903,25 @@ const en: Messages = {
     phoneLogin: 'Sign in with phone',
     appleLogin: 'Sign in with Apple',
     methodNotOpen: 'This sign-in option is not open yet.',
+    googleShort: 'Google',
+    appleShort: 'Apple',
+    phoneShort: 'Phone',
+    appleNotOpen: 'Sign in with Apple opens once the Apple developer account is connected.',
+    phoneTitle: 'Sign in with phone',
+    phoneLead: 'Enter your mobile number; we will text you a 6-digit code.',
+    phoneLabel: 'Mobile number',
+    phonePlaceholder: '5XX XXX XX XX',
+    phoneInvalid: 'Enter 10 digits starting with 5.',
+    phoneCountry: 'Türkiye (+90)',
+    sendCode: 'Send code',
+    smsTitle: 'Enter the SMS code',
+    smsLead: (masked) => `If this number is linked to an account, we sent a code to ${masked}. The code is valid for 5 minutes.`,
+    smsLabel: 'SMS code',
+    smsWrong: 'The code is wrong or has expired.',
+    resendCode: 'Send a new code',
+    changeNumber: 'Change number',
+    phoneDisabled: 'Phone sign-in is closed right now.',
+    usePassword: 'Sign in with username and password',
     unavailable: 'Not available right now. Try again shortly.',
     codeTitle: 'Verification code',
     codeLead: 'Enter the 6-digit code from your authenticator app.',
@@ -960,7 +1018,6 @@ const en: Messages = {
       { title: 'End of access', text: 'Access ends when your role is removed or your work account is closed.' },
     ],
     button: 'Continue with Google',
-    devButton: 'Choose a test account',
     ssoDisabled: 'Company account sign-in is not enabled on this installation.',
     working: 'Please wait…',
     failed: 'Could not start sign-in. Try again shortly.',

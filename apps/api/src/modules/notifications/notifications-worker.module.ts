@@ -11,11 +11,13 @@ import { PushDispatcher } from './push-dispatcher.js';
 import { PushSendHandler } from './push-send.handler.js';
 import { PUSH_TRANSPORT, pushTransport } from './push-transport.js';
 import { SendmailMailTransport } from './sendmail-mail-transport.js';
+import { SmsSendHandler } from './sms-send.handler.js';
+import { SMS_TRANSPORT, smsTransport } from './sms-transport.js';
 import { SmtpMailTransport } from './smtp-mail-transport.js';
 
 /**
- * worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı, günlük özet ve mobil
- * push (40 §12.2).
+ * worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı, günlük özet, mobil
+ * push ve panel giriş kodu SMS'i (40 §12.2).
  */
 @Module({
   providers: [
@@ -36,6 +38,9 @@ import { SmtpMailTransport } from './smtp-mail-transport.js';
     { provide: PUSH_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => pushTransport(c.push) },
     PushDispatcher,
     PushSendHandler,
+    // Panel giriş kodu SMS'i (ADM-15): sağlayıcı seçilene kadar `none` (K9), yerel/CI'de dosya.
+    { provide: SMS_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => smsTransport(c.sms) },
+    SmsSendHandler,
   ],
 })
 export class NotificationsWorkerModule {}

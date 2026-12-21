@@ -3,7 +3,9 @@
 //
 // - AUT-01: şifre adımı OTURUM AÇMAZ. Yalnız 10 dakikalık bir bilet verir (`__Host-apwd`; tarayıcıya bağlı, veritabanında
 //   özetle). Oturum, kod doğrulanınca açılır (amr `pwd` + `otp`). İlk girişte doğrulayıcı kaydı aynı adımda tamamlanır.
-//   Kod yeniden kullanılamaz (kabul edilen adım saklanır); 5 yanlış kod bileti bitirir.
+//   Kod yeniden kullanılamaz (kabul edilen adım saklanır); 5 yanlış kod bileti bitirir. Telefonla giriş (admin-phone.ts,
+//   ADM-15) şifre adımının yerine SMS kodunu koyar ve aynı bileti `openTicket` ile açar (`first_factor = sms`; amr
+//   `sms` + `otp`); kod adımı ve oturum aynıdır.
 // - AUT-02: IP sınıfına (`admin-auth`, kapıda) ek olarak kimlik + IP çifti, kimlik başına genel bütçe ve hesap başına
 //   kod sayacı. Sayaç deposu yoksa giriş reddedilir. Hesap yok, devre dışı ya da şifre yanlış: aynı 401 ve aynı iş
 //   (hesap yoksa sahte özet hesabı). Kalıcı kilit yok. Bilinen cihaz (G-105): bu hesapla daha önce giriş tamamlamış
@@ -19,7 +21,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { sql } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import {
   ADMIN_DEVICE_COOKIE,
   ADMIN_LOCAL_ISSUER,
@@ -30,7 +32,7 @@ import {
 import { AuditRecorder } from '../../platform/audit.js';
 import type { AdminConfig } from '../../platform/config.js';
 import { appendCookie, clearCookie, singleCookie } from '../../platform/cookies.js';
-import type { Db } from '../../platform/database.js';
+import type { Database, Db } from '../../platform/database.js';
 import { b64url, sha256 } from '../../platform/oidc-protocol.js';
 import { PasswordHashBusyError, PasswordHasher, type PasswordVerdict } from '../../platform/password-hash.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
@@ -55,6 +57,9 @@ export interface AdminPasswordLoginResult {
   enrollment?: { secret: string; otpauthUri: string };
 }
 
+/** Biletin birinci adımı (0066 `first_factor`). */
+export type FirstFactor = 'pwd' | 'sms';
+
 export interface AdminPasswordVerifyInput {
   code: string;
 }
@@ -68,6 +73,8 @@ const TICKET_MINUTES = 10;
 const MAX_WRONG_CODES = 5;
 /** Oturumdaki kanıt (RFC 8176): şifre ve tek kullanımlık kod. */
 const AMR = ['pwd', 'otp'];
+/** Telefonla girişte (0066): SMS kodu ve tek kullanımlık kod. */
+const AMR_PHONE = ['sms', 'otp'];
 const COOKIE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
 const DEVICE_DAYS = 90;
 /** Bilinen cihaz çerezi: 16 baytlık rastgele kimlik + HMAC-SHA-256 (ikisi de base64url). */
@@ -151,7 +158,22 @@ export class AdminPassword {
     }
     if (verdict.needsRehash) await this.rehash(account.id, account.password_hash, input.password);
 
-    const enrolled = await this.db
+    const ticket = await this.openTicket(this.db, { id: account.id, username: account.username }, 'pwd');
+    this.writeTicket(res, ticket.cookie);
+    return ticket.result;
+  }
+
+  /**
+   * Giriş bileti açar (birinci adım geçildi; oturum DEĞİL). Şifre adımı ve telefon kodu (admin-phone.ts) aynı bileti
+   * kullanır: ikinci adım (TOTP ya da ilk girişte doğrulayıcı kaydı) ikisinde de zorunlu (AUT-01). Çerez çağıran
+   * transaction'ı bitirince `writeTicket` ile yazılır.
+   */
+  async openTicket(
+    executor: Db | Transaction<Database>,
+    account: { id: string; username: string },
+    firstFactor: FirstFactor,
+  ): Promise<{ cookie: string; result: AdminPasswordLoginResult }> {
+    const enrolled = await executor
       .selectFrom('identity.admin_totp')
       .select('admin_user_id')
       .where('admin_user_id', '=', account.id)
@@ -159,30 +181,38 @@ export class AdminPassword {
     const secret = enrolled ? null : generateTotpSecret();
     const id = uuidv7();
     const binding = b64url(randomBytes(32));
-    const ticket = await this.db
+    const ticket = await executor
       .insertInto('identity.admin_password_attempt')
       .values({
         id,
         admin_user_id: account.id,
         binding_hash: sha256(binding),
         stage: secret === null ? 'totp' : 'enroll',
+        first_factor: firstFactor,
         pending_secret_enc: secret === null ? null : sealSecret(this.sealKey, account.id, secret),
         expires_at: sql<Date>`now() + make_interval(mins => ${TICKET_MINUTES})`,
       })
       .returning('expires_at')
       .executeTakeFirstOrThrow();
-    appendCookie(res, ADMIN_PASSWORD_COOKIE, `${id}.${binding}`, {
+    return {
+      cookie: `${id}.${binding}`,
+      result: {
+        next: secret === null ? 'totp' : 'enroll',
+        expiresAt: ticket.expires_at.toISOString(),
+        ...(secret === null
+          ? {}
+          : { enrollment: { secret: base32Encode(secret), otpauthUri: otpauthUri({ issuer: this.issuer, account: account.username, secret }) } }),
+      },
+    };
+  }
+
+  /** Bilet çerezi (`__Host-apwd`; HttpOnly, SameSite=Strict, biletin ömrü kadar). */
+  writeTicket(res: Response, cookie: string): void {
+    appendCookie(res, ADMIN_PASSWORD_COOKIE, cookie, {
       httpOnly: true,
       sameSite: 'Strict',
       maxAgeSeconds: TICKET_MINUTES * 60,
     });
-    return {
-      next: secret === null ? 'totp' : 'enroll',
-      expiresAt: ticket.expires_at.toISOString(),
-      ...(secret === null
-        ? {}
-        : { enrollment: { secret: base32Encode(secret), otpauthUri: otpauthUri({ issuer: this.issuer, account: account.username, secret }) } }),
-    };
   }
 
   /** 2. adım: kod. Bilet + doğru kod oturum açar; ilk girişte doğrulayıcı kaydı da burada tamamlanır. */
@@ -219,7 +249,7 @@ export class AdminPassword {
         .executeTakeFirst();
       const locked = await trx
         .selectFrom('identity.admin_password_attempt')
-        .select(['stage', 'status', 'failed_count', 'pending_secret_enc', sql<boolean>`expires_at > now()`.as('live')])
+        .select(['stage', 'first_factor', 'status', 'failed_count', 'pending_secret_enc', sql<boolean>`expires_at > now()`.as('live')])
         .where('id', '=', ticket.id)
         .forUpdate()
         .executeTakeFirst();
@@ -283,9 +313,11 @@ export class AdminPassword {
         .set({ status: 'completed', finished_at: sql<Date>`now()`, pending_secret_enc: null })
         .where('id', '=', ticket.id)
         .execute();
+      // Oturumun kanıtı biletin birinci adımından (RFC 8176): şifre ya da SMS kodu, ardından doğrulayıcı kodu.
+      const amr = locked.first_factor === 'sms' ? AMR_PHONE : AMR;
       const session = await this.sessions.issue(trx, {
         adminId: admin.id,
-        amr: AMR,
+        amr,
         acr: null,
         authenticatedAt: new Date(),
         replaces: req.admin?.sessionId ?? null,
@@ -297,7 +329,7 @@ export class AdminPassword {
         action: 'backoffice.admin_session.login',
         object: { type: 'admin_session', id: session.id },
         outcome: 'success',
-        after: { amr: AMR, acr: null, method: 'password', enrolled: enrolling },
+        after: { amr, acr: null, method: locked.first_factor === 'sms' ? 'phone' : 'password', enrolled: enrolling },
       });
       const credential = await trx
         .selectFrom('identity.admin_local_credential')

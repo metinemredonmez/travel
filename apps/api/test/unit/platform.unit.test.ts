@@ -149,6 +149,13 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.deepEqual(loadWorkerConfig({ ...local, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }).iys, { transport: 'file', dir: '/tmp/x' });
   assert.throws(() => loadWorkerConfig({ ...local, IYS_TRANSPORT: 'file' }), /IYS_FILE_DIR/);
   assert.throws(() => loadWorkerConfig({ ...local, IYS_TRANSPORT: 'api' }), /IYS_TRANSPORT/);
+  // SMS (ADM-15): sağlayıcı seçilene kadar (K9) kapalı; dosya taşıyıcısı yalnız local/ci ve mutlak dizinle.
+  assert.deepEqual(w.sms, { transport: 'none' });
+  assert.deepEqual(loadWorkerConfig({ ...local, SMS_TRANSPORT: 'none' }).sms, { transport: 'none' });
+  assert.deepEqual(loadWorkerConfig({ ...local, SMS_TRANSPORT: 'file', SMS_FILE_DIR: '/tmp/x' }).sms, { transport: 'file', dir: '/tmp/x' });
+  assert.throws(() => loadWorkerConfig({ ...local, SMS_TRANSPORT: 'file' }), /SMS_FILE_DIR/);
+  assert.throws(() => loadWorkerConfig({ ...local, SMS_TRANSPORT: 'file', SMS_FILE_DIR: 'goreli' }), /mutlak/);
+  assert.throws(() => loadWorkerConfig({ ...local, SMS_TRANSPORT: 'netgsm' }), /SMS_TRANSPORT/);
   const prod = { ...local, APP_PROFILE: 'prod', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
   assert.throws(() => loadWorkerConfig(prod), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
@@ -188,6 +195,8 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.throws(() => loadWorkerConfig({ ...prodSendmail, MAIL_FROM: 'ornek <no-reply@ornek.test>' }), /gerçek bir alan adı/);
   assert.throws(() => loadWorkerConfig({ ...prod, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
+  assert.throws(() => loadWorkerConfig({ ...prodSmtp, SMS_TRANSPORT: 'file', SMS_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
+  assert.deepEqual(loadWorkerConfig(prodSmtp).sms, { transport: 'none' });
 });
 
 test('beklenmeyen hata gövdesi ayrıntı sızdırmaz', () => {

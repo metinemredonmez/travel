@@ -2,6 +2,7 @@
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { parseMailFrom } from './mail-address.js';
+import { parsePhoneCountries } from './phone.js';
 export type AppProfile = 'local' | 'ci' | 'staging' | 'prod';
 export type LogFormat = 'json' | 'pretty';
 
@@ -237,6 +238,11 @@ export interface WorkerConfig {
   push: { transport: 'none' } | { transport: 'file'; dir: string };
   /** İYS aktarımı (ACC-06). Bağlantı (doğrudan ya da entegratör) seçilene kadar `none`; `file` yalnız local/ci. */
   iys: { transport: 'none' } | { transport: 'file'; dir: string };
+  /**
+   * SMS (ADM-15; panelde telefonla giriş kodu). Sağlayıcı seçilene kadar (K9) `none`: hiçbir şey gönderilmez, satır
+   * `failed` / `provider_missing` olarak kapanır. `file` yalnız local/ci: ileti dosyaya yazılır.
+   */
+  sms: { transport: 'none' } | { transport: 'file'; dir: string };
   emailKeys: EmailKeys;
   /** Outbox rölesinin bekleme aralığı (ms). Yalnız local/ci'de değiştirilebilir. */
   relayPollMs: number;
@@ -302,6 +308,17 @@ function push(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['push'] {
   if (transport !== 'file') throw new Error(`Desteklenmeyen PUSH_TRANSPORT: ${transport}`);
   if (profile !== 'local' && profile !== 'ci') throw new Error('PUSH_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
   return { transport, dir: required(env, 'PUSH_FILE_DIR') };
+}
+
+function sms(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['sms'] {
+  const transport = env.SMS_TRANSPORT ?? 'none';
+  // SMS sağlayıcısı henüz seçilmedi (K9): o zamana kadar gönderim yok (kod gitmez, panelde başarısız görünür).
+  if (transport === 'none' || transport === '') return { transport: 'none' };
+  if (transport !== 'file') throw new Error(`Desteklenmeyen SMS_TRANSPORT: ${transport}`);
+  if (profile !== 'local' && profile !== 'ci') throw new Error('SMS_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
+  const dir = required(env, 'SMS_FILE_DIR');
+  if (!isAbsolute(dir)) throw new Error('SMS_FILE_DIR mutlak yol olmalı');
+  return { transport, dir };
 }
 
 function overrides(env: NodeJS.ProcessEnv, profile: string): ApiConfig['rateLimitOverrides'] {
@@ -557,6 +574,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     mail: mail(env, profile),
     push: push(env, profile),
     iys: iys(env, profile),
+    sms: sms(env, profile),
     emailKeys: emailKeys(env),
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),
@@ -833,6 +851,24 @@ export interface AdminConfig {
   emailKeys: EmailKeys | null;
   /** Panelden kayıt kapısı (0065): `ADMIN_REGISTER_EMAIL_DOMAINS` ve profilden. */
   registration: AdminRegistration;
+  /** Telefonla giriş (0066): `ADMIN_PHONE_LOGIN` ve `ADMIN_PHONE_COUNTRIES`. */
+  phone: AdminPhoneLogin;
+}
+
+/**
+ * Telefonla giriş (ADM-15). `enabled` varsayılanı local/ci'de açık, staging/prod'da kapalı (SMS sağlayıcısı yok, K9).
+ * `countries`: kod istenebilecek numaraların ülke kodları (varsayılan `90`); dışındaki numara `422 phone-country`.
+ */
+export interface AdminPhoneLogin {
+  enabled: boolean;
+  countries: string[];
+}
+
+function adminPhone(env: NodeJS.ProcessEnv, profile: AppProfile): AdminPhoneLogin {
+  const raw = (env.ADMIN_PHONE_LOGIN ?? '').trim();
+  if (raw !== '' && raw !== 'true' && raw !== 'false') throw new Error('Geçersiz ADMIN_PHONE_LOGIN: true ya da false');
+  const enabled = raw === '' ? profile === 'local' || profile === 'ci' : raw === 'true';
+  return { enabled, countries: parsePhoneCountries(env.ADMIN_PHONE_COUNTRIES) };
 }
 
 /**
@@ -970,6 +1006,7 @@ export function loadAdminConfig(env: NodeJS.ProcessEnv = process.env): AdminConf
     oidc: adminOidc(env, profile),
     emailKeys: adminEmailKeys(env, ['ADMIN_RATE_LIMIT_KEY', 'ADMIN_CSRF_KEY', 'ADMIN_PEPPER']),
     registration: adminRegistration(env, profile),
+    phone: adminPhone(env, profile),
   };
   requireTransportTls(profile, { DATABASE_URL_ADMIN: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
   return config;

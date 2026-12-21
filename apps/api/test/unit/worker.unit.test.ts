@@ -144,6 +144,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'trip.orphaned': { tripId: '0190a000-0000-7000-8000-000000000005', purgeOn: '2027-01-15' },
     'trip.deleted': { tripId: '0190a000-0000-7000-8000-000000000005', deletedByMemberId: '0190a000-0000-7000-8000-000000000006' },
     'push.queued': { notificationId: '0190a000-0000-7000-8000-00000000000c', deviceId: '0190a000-0000-7000-8000-00000000000d' },
+    'sms.queued': { smsOutboxId: '0190a000-0000-7000-8000-00000000000e' },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {
     assert.deepEqual(validateEventPayload(type, samples[type]), [], `${type}: örnek yük kayda uymuyor`);
@@ -157,6 +158,9 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
   }
   assert.equal(ROUTES['email.queued'][0]?.priority?.(payload), 1);
   assert.equal(ROUTES['email.queued'][0]?.priority?.({ ...payload, category: 'marketing' }), 10);
+  // Panel giriş kodu SMS'i (0066) güvenlik iletisi gibi en yüksek öncelikte; iş kimliği satır kimliğinden.
+  assert.equal(ROUTES['sms.queued'][0]?.priority?.({ smsOutboxId: '0190a000-0000-7000-8000-00000000000e' }), 1);
+  assert.equal(ROUTES['sms.queued'][0]?.jobId({ smsOutboxId: '0190a000-0000-7000-8000-00000000000e' }, 'x'), 'sms-0190a000-0000-7000-8000-00000000000e');
   const ids = SCHEDULES.map((s) => s.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const s of SCHEDULES) {

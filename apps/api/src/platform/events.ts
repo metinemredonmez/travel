@@ -369,6 +369,18 @@ export const EVENTS = {
       properties: { notificationId: UUID, deviceId: UUID },
     },
   },
+  // notifications: SMS kutusuna satır eklendi (ADM-15; 0066 `identity.admin_enqueue_sms`). Yük yalnız satır kimliği;
+  // numara ve kod işte okunur.
+  'sms.queued': {
+    version: 1,
+    aggregate: 'sms',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['smsOutboxId'],
+      properties: { smsOutboxId: UUID },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -402,6 +414,7 @@ export interface EventPayloads {
   'trip.orphaned': { tripId: string; purgeOn: string };
   'trip.deleted': { tripId: string; deletedByMemberId: string };
   'push.queued': { notificationId: string; deviceId: string };
+  'sms.queued': { smsOutboxId: string };
 }
 
 /** Hava uyarısında bir gün: yalnız eşiği aşan ölçüler (en yüksek saatlik rüzgâr km/sa, yağış olasılığı %). */

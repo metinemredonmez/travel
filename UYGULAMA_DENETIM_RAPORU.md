@@ -1475,6 +1475,48 @@ Otomatik denetimler: API birim 351/351, API entegrasyon 367/367 (yeni: admin-acc
 
 - Üretimde panelden kayıt açılacak mı; açılacaksa hangi e-posta alan adları (`ADMIN_REGISTER_EMAIL_DOMAINS`)?
 
+## 20. Panelde telefonla giriş; Google, Apple ve Telefon düğmeleri (21.12.2026)
+
+Sahibin sözleri: "telefon girişine basıyorum açılmıyor", "google ve apple için gerçek ikon kullan", "deneme hesabını geç sil", "google apple telefon ve mail olacak" (karar 31, G-104).
+
+**Ortam:** Yerel üretim derlemeleri; panel `api-admin` (:3100), yalıtılmış yerel veritabanı (migration 0066), yerel worker (SMS ve e-postaları dosyaya yazıyor, dışarı ileti yok). Tarayıcı: uygulamanın kendi tarayıcısı. Deneme hesabına (Deniz) sahte bir numara bağlandı (`admin-local set-phone`).
+
+### Doğrulanmış
+
+| # | Ne denendi | Sonuç |
+|---|---|---|
+| T1 | Giriş ekranı | Üstte kullanıcı adı ya da e-posta ve şifre; "veya"nın altında Google (renkli G), Apple (tek renk) ve Telefon düğmeleri; "Deneme hesabı seç" yok ([foto](docs/denetim/2026-12-21/adm-15-01-giris-uc-dugme.jpg)) |
+| T2 | Telefon görünümü (`#telefon`) | "+90" kutusu ve "5XX XXX XX XX" alanı, "Kod gönder", "Kullanıcı adı ve şifreyle gir" ([foto](docs/denetim/2026-12-21/adm-15-02-telefon-numara.jpg)) |
+| T3 | Kod isteği | "SMS kodunu yaz": "Bu numara bir hesaba bağlıysa +90 5** *** ** 12 numarasına kod gönderdik" ([foto](docs/denetim/2026-12-21/adm-15-03-sms-kodu.jpg)); worker SMS'i dosyaya yazdı |
+| T4 | Yanlış kod | "Kod doğru değil ya da süresi doldu."; aynı adımda kalındı ([foto](docs/denetim/2026-12-21/adm-15-04-yanlis-kod.jpg)) |
+| T5 | Doğru kod | Oturum açılmadı; "Doğrulama kodu" adımı geldi ([foto](docs/denetim/2026-12-21/adm-15-05-dogrulayici-adimi.jpg)) |
+| T6 | Doğrulayıcı kodu | Panel açıldı: "Merhaba Deniz" |
+| T7 | Giriş yolları | `GET /admin/v1/auth/methods` → `{"sso":true,"register":true,"phone":true}` (yerel profil) |
+
+Otomatik denetimler: API birim 358/358, API entegrasyon 379/379 (yeni: admin-phone-login 12), migrations 86/86, panel 11, SAST 0, sır taraması 0, migration kapısı 0 hata (3 uyarı: indeks `CONCURRENTLY` değil; tablolar yeni ve boş), sınır kapısı ve eslint temiz.
+
+**Test edilmedi (tarayıcıda):** "Numarayı değiştir" ve "Yeni kod iste" düğmeleri, hız sınırı metinleri, karanlık tema ve dar ekran, üretim profilinde kapalı telefon girişi (entegrasyon testinde var), İngilizce metinler.
+
+| Bulgu | Önem | Ne | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O24 | Yüksek (düzeltildi) | Telefon düğmesine basınca kod isteği "Şu an yapılamıyor" ile düşüyordu: panel telefon uçlarını oturum öncesi uç saymıyor, önce oturum belirteci istiyor ve 401 alıyordu | Telefon uçları oturum öncesi uç listesine eklendi (`apps/admin/lib/api.ts`) | ADM-15 |
+| F-O25 | Düşük (düzeltildi) | "+90" kutusu bütün satırı kaplıyor, numara alanı sağa sıkışıyordu (ortak alan sınıfındaki `w-full`) | Kutuya kendi sınıfları verildi | ADM-15 |
+| F-O26 | Düşük | Oturum öncesi uç listesi elle tutuluyor; yeni bir giriş ucu eklenince unutulabiliyor (F-O24'ün kökü) | Listeyi sözleşmeden üreten ya da sınayan bir panel testi | ADM |
+
+### Varsayım (yorum; sahip doğrulamadı)
+
+- Telefon, doğrulayıcı kodunun yerine geçmez; ikinci adım olarak kalır (AUT-01). Sahip "telefondan olması lazım" dedi; tek adımlı SMS girişi istemedi.
+- SMS metni yalnız marka adıyla başlar ("birezerve giriş kodun: …"), giriş ekranındaki "yalnız birezerve" kararına uyar.
+
+### Öneri
+
+- SMS sağlayıcısı seçilmeden üretimde telefonla giriş açılmasın (K9); açık bırakılırsa süreç uyarı yazıyor, kod gitmiyor.
+
+### Açık soru
+
+- SMS sağlayıcısı hangisi olacak (K9)? İYS ve ileti başı ücret sağlayıcıya göre değişir **[HUKUK-UZMAN]**.
+- Üretimde telefonla giriş açıkken sağlayıcı yoksa süreç dursun mu, yoksa yalnız uyarı mı yazsın?
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

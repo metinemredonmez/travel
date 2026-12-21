@@ -10,6 +10,7 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
@@ -212,6 +213,11 @@ export async function createAdminApp(): Promise<NestExpressApplication> {
   app.use(httpObserver({ accessLog: json }));
   const config = app.get<AdminConfig>(ADMIN_CONFIG);
   if (config.profile === 'staging' || config.profile === 'prod') app.use(hsts);
+  // ADM-15: SMS sağlayıcısı yok (K9; worker staging/prod'da yalnız `SMS_TRANSPORT=none`): telefonla giriş açıksa kod
+  // istenir ama hiçbir zaman gönderilmez. Süreç durmaz (şifreli giriş çalışır); her başlangıçta uyarı.
+  if (config.phone.enabled && (config.profile === 'staging' || config.profile === 'prod')) {
+    new Logger('AdminBootstrap').warn({ event: 'admin_phone.no_sms_provider', detail: 'ADMIN_PHONE_LOGIN=true ama SMS sağlayıcısı yok; kod gönderilemez' });
+  }
   if (config.staticDir !== null) app.use(staticHandler(loadStatic(config.staticDir)));
   app.use(apiHeaders);
   // JSON gövde sınırı 64 KiB (43-api §5); medya yükleme ayrı uçta (ADM-03).

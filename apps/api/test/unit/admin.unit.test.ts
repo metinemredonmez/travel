@@ -186,7 +186,7 @@ test('giriş yolları ve kapalı kayıt: üretimde alan adı listesi yoksa kayı
     ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
   };
   const closed = accounts(loadAdminConfig(env(prod)));
-  assert.deepEqual(closed.methods(), { sso: false, register: false });
+  assert.deepEqual(closed.methods(), { sso: false, register: false, phone: false });
   const body = { username: 'deniz', email: 'deniz@example.test', name: 'Deniz', password: 'sabah yedide göl kenarında' };
   await assert.rejects(closed.register(body, {} as never, {} as never), (err: unknown) => {
     assert.ok(err instanceof ProblemException);
@@ -194,9 +194,9 @@ test('giriş yolları ve kapalı kayıt: üretimde alan adı listesi yoksa kayı
     return true;
   });
   // Liste girilince açık; e-posta anahtarı yoksa yine kapalı görünür (kayıt 503 verirdi).
-  assert.deepEqual(accounts(loadAdminConfig(env({ ...prod, ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: false, register: true });
-  assert.deepEqual(accounts(loadAdminConfig(env({ ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: true, register: false });
-  assert.deepEqual(accounts(loadAdminConfig(env(EMAIL_KEYS))).methods(), { sso: true, register: true });
+  assert.deepEqual(accounts(loadAdminConfig(env({ ...prod, ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: false, register: true, phone: false });
+  assert.deepEqual(accounts(loadAdminConfig(env({ ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: true, register: false, phone: false });
+  assert.deepEqual(accounts(loadAdminConfig(env(EMAIL_KEYS))).methods(), { sso: true, register: true, phone: true });
 });
 
 test('MFA kararı: amr ya da acr kanıtı zorunlu (AUT-01)', () => {

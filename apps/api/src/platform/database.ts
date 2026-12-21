@@ -153,7 +153,28 @@ export interface Database {
     admin_user_id: ColumnType<string, string, never>;
     binding_hash: ColumnType<Buffer, Buffer, never>;
     stage: ColumnType<string, string, never>;
+    /** Birinci adım (0066): `pwd` şifre, `sms` telefon kodu; oturumun `amr` değeri buradan. */
+    first_factor: ColumnType<string, string | undefined, never>;
     pending_secret_enc: ColumnType<Buffer | null, Buffer | null, null>;
+    failed_count: ColumnType<number, never, number>;
+    status: ColumnType<string, never, string>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
+  /** Hesaba bağlı numara (0066): yalnız operatör komutu yazar; api-admin okur. */
+  'identity.admin_phone': {
+    admin_user_id: ColumnType<string, never, never>;
+    phone_e164: ColumnType<string, never, never>;
+    verified_at: ColumnType<Date, never, never>;
+    created_at: ColumnType<Date, never, never>;
+  };
+  /** SMS kodu girişimi (0066): challenge ve kod yalnız özet; bağlama ve süre değişmez, durum tek yönlü (tetikleyici). */
+  'identity.admin_phone_challenge': {
+    id: ColumnType<string, string, never>;
+    admin_user_id: ColumnType<string, string, never>;
+    challenge_hash: ColumnType<Buffer, Buffer, never>;
+    code_hash: ColumnType<Buffer, Buffer, never>;
     failed_count: ColumnType<number, never, number>;
     status: ColumnType<string, never, string>;
     created_at: ColumnType<Date, never, never>;
@@ -386,6 +407,26 @@ export interface Database {
     scope_user_id: string | null;
     scope_member_id: string | null;
     scope_trip_ids: string[] | null;
+  };
+  /** SMS kutusu (0066): satırı yalnız `identity.admin_enqueue_sms` ekler; worker durum ve gizli yük silme sütunlarını yazar. */
+  'notifications.sms_outbox': {
+    id: ColumnType<string, never, never>;
+    category: ColumnType<string, never, never>;
+    to_number: ColumnType<string, never, never>;
+    template_code: ColumnType<string, never, never>;
+    template_version: ColumnType<string, never, never>;
+    payload: ColumnType<unknown, never, never>;
+    secret_payload_ciphertext: ColumnType<Buffer | null, never, null>;
+    secret_wrapped_dek: ColumnType<Buffer | null, never, null>;
+    secret_key_version: ColumnType<number | null, never, null>;
+    not_after: ColumnType<Date, never, never>;
+    status: ColumnType<string, never, string>;
+    attempts: ColumnType<number, never, RawBuilder<number>>;
+    provider_message_id: ColumnType<string | null, never, string | null>;
+    last_error_code: ColumnType<string | null, never, string | null>;
+    created_at: ColumnType<Date, never, never>;
+    sent_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date> | null>;
   };
   'notifications.email_suppression': {
     address_hmac: Buffer;

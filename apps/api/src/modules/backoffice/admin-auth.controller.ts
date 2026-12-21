@@ -1,7 +1,7 @@
 // /admin/v1/auth/* ve /admin/v1/me — operationId adminGetCsrf, adminAuthMethods, adminStartSso, adminCompleteSso,
 // adminStartReauth, adminPasswordLogin, adminPasswordVerify, adminPasswordReauth, adminPasswordForgot,
-// adminPasswordReset, adminPasswordRegister, adminPasswordRegisterConfirm, adminLogout, adminGetMe (ADM-S, ADM-14;
-// 43-openapi-admin.yaml).
+// adminPasswordReset, adminPasswordRegister, adminPasswordRegisterConfirm, adminPhoneStart, adminPhoneVerify,
+// adminLogout, adminGetMe (ADM-S, ADM-14, ADM-15; 43-openapi-admin.yaml).
 // Kimlik, rol, Origin/CSRF, gövde şeması ve hız sınıfı admin platform kapılarında spec'ten uygulanır; burada yalnız akış.
 import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -23,6 +23,7 @@ import {
   type AdminPasswordRegisterInput,
   type AdminPasswordResetInput,
 } from './admin-local-accounts.js';
+import { AdminPhoneLogin, type AdminPhoneStartInput, type AdminPhoneStartResult, type AdminPhoneVerifyInput } from './admin-phone.js';
 import { AdminSessions } from './admin-sessions.js';
 import { type AdminMe, type AdminOidcCallbackInput, type AdminOidcStartResult, AdminSso, adminMe } from './admin-sso.js';
 
@@ -42,6 +43,7 @@ export class AdminAuthController {
     // sınırı anahtarını (HMAC) "zayıf şifre özeti" diye işaretler (js/insufficient-password-hash, yanlış alarm).
     private readonly localLogin: AdminPassword,
     private readonly accounts: AdminLocalAccounts,
+    private readonly phone: AdminPhoneLogin,
   ) {}
 
   /** Bu kurulumda açık giriş yolları (oturum öncesi; hesap verisi yok). Şifreli giriş her zaman açık. */
@@ -156,6 +158,24 @@ export class AdminAuthController {
     await this.accounts.confirm(req.body as AdminPasswordRegisterConfirmInput, req, res);
   }
 
+  /** Telefonla giriş, 1. adım (ADM-15): SMS kodu ister. Numara bağlı olsun olmasın aynı 202 ve `challenge` (AUT-02). */
+  @Post('auth/phone/start')
+  @HttpCode(202)
+  @AllowedQuery()
+  async phoneStart(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminPhoneStartResult> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.phone.start(req.body as AdminPhoneStartInput, req, res);
+  }
+
+  /** Telefonla giriş, kod: şifre adımıyla aynı bilet ve yanıt; oturum doğrulayıcı koduyla açılır (AUT-01). */
+  @Post('auth/phone/verify')
+  @HttpCode(200)
+  @AllowedQuery()
+  async phoneVerify(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminPasswordLoginResult> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.phone.verify(req.body as AdminPhoneVerifyInput, req, res);
+  }
+
   /** SES-04: oturum sunucuda iptal edilir; çerezler silinir. */
   @Post('auth/logout')
   @HttpCode(204)
@@ -166,8 +186,10 @@ export class AdminAuthController {
 
   @Get('me')
   @AllowedQuery()
-  me(@Req() req: Request, @Res({ passthrough: true }) res: Response): AdminMe {
+  async me(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminMe & { phone: string | null }> {
+    const p = principal(req);
     res.setHeader('Cache-Control', 'private, no-store');
-    return adminMe(principal(req));
+    // Bağlı numara yalnız maskeli (ADM-15; LOG-02): ülke kodu ve son iki hane.
+    return { ...adminMe(p), phone: await this.phone.maskedPhone(p.adminId) };
   }
 }
