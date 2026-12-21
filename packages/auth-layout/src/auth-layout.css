@@ -419,10 +419,11 @@
   100% { opacity: 0; transform: translateY(-0.25rem); }
 }
 
-/* Hareket azaltma: geçiş yok; yalnız sayfanın kendi fotoğrafı ve ilk yazı. */
+/* Hareket azaltma: geçiş yok; yalnız sayfanın kendi fotoğrafı ve ilk yazı. Seçici koleksiyon kuralından
+   (`[data-slides="3"]`) zayıf kalırsa geçiş sürer ve tek görünen fotoğraf 7 saniyede kaybolur: aynı ağırlıkta, sonra. */
 @media (prefers-reduced-motion: reduce) {
-  .ac-side .ac-slide,
-  .ac-side .ac-caption {
+  .ac-side[data-slides] .ac-slide,
+  .ac-side[data-slides] .ac-caption {
     animation: none;
   }
 

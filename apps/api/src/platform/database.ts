@@ -131,6 +131,35 @@ export interface Database {
     expires_at: ColumnType<Date, RawBuilder<Date>, never>;
     finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
   };
+  /** Yerel admin hesabının kullanıcı adı ve şifre özeti (0064). api-admin okur; yalnız özeti yeniler (maliyet yükseltme). */
+  'identity.admin_local_credential': {
+    admin_user_id: ColumnType<string, never, never>;
+    username: ColumnType<string, never, never>;
+    password_hash: ColumnType<string, never, string>;
+    password_changed_at: ColumnType<Date, never, never>;
+    created_at: ColumnType<Date, never, never>;
+  };
+  /** Doğrulanmış TOTP sırrı (0064): sır değişmez, kabul edilen adım yalnız ileri gider (tetikleyici). */
+  'identity.admin_totp': {
+    admin_user_id: ColumnType<string, string, never>;
+    secret_enc: ColumnType<Buffer, Buffer, never>;
+    confirmed_at: ColumnType<Date, never, never>;
+    last_step: ColumnType<string, string, string>;
+    created_at: ColumnType<Date, never, never>;
+  };
+  /** Şifreli giriş bileti (0064): oturum değildir; bağlama ve süre değişmez, durum tek yönlü (tetikleyici). */
+  'identity.admin_password_attempt': {
+    id: ColumnType<string, string, never>;
+    admin_user_id: ColumnType<string, string, never>;
+    binding_hash: ColumnType<Buffer, Buffer, never>;
+    stage: ColumnType<string, string, never>;
+    pending_secret_enc: ColumnType<Buffer | null, Buffer | null, null>;
+    failed_count: ColumnType<number, never, number>;
+    status: ColumnType<string, never, string>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
   'identity.session': {
     id: Generated<string>;
     token_hash: Buffer;

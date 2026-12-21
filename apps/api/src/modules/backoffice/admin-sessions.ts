@@ -9,6 +9,7 @@ import type { Request, Response } from 'express';
 import { sql, type Transaction } from 'kysely';
 import {
   ADMIN_CSRF_COOKIE,
+  ADMIN_LOCAL_ISSUER,
   ADMIN_SESSION_COOKIE,
   type AdminPrincipal,
   type AdminPrincipalResolver,
@@ -40,6 +41,7 @@ interface SessionRow {
   absolute_expires_at: Date;
   email: string;
   display_name: string;
+  idp_issuer: string;
   roles: string[];
 }
 
@@ -52,6 +54,7 @@ function principalOf(row: SessionRow): AdminPrincipal {
     displayName: row.display_name,
     roles: row.roles.filter((r): r is AdminRoleName => (ROLES as readonly string[]).includes(r)),
     amr: row.amr,
+    authMethod: row.idp_issuer === ADMIN_LOCAL_ISSUER ? 'password' : 'sso',
     mfaAt: row.last_reauth_at !== null && row.last_reauth_at > row.authenticated_at ? row.last_reauth_at : row.authenticated_at,
     lastReauthAt: row.last_reauth_at,
     idleExpiresAt: row.idle_expires_at,
@@ -118,6 +121,7 @@ export class AdminSessions implements AdminPrincipalResolver {
         's.absolute_expires_at',
         'u.email',
         'u.display_name',
+        'u.idp_issuer',
       ])
       .select(
         sql<string[]>`coalesce((SELECT array_agg(r.role ORDER BY r.role) FROM identity.admin_role_assignment r

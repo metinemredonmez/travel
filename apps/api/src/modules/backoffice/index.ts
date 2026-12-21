@@ -3,10 +3,12 @@
 import { Global, Module } from '@nestjs/common';
 import { ADMIN_PRINCIPAL_RESOLVER } from '../../platform/admin-access.js';
 import type { AdminConfig } from '../../platform/config.js';
+import { PasswordHasher } from '../../platform/password-hash.js';
 import { ADMIN_CONFIG } from '../../platform/tokens.js';
 import { ADMIN_CURSORS, adminCursorCodec } from './admin-paging.js';
 import { AdminRolesController } from './admin-roles.controller.js';
 import { AdminAuthController } from './admin-auth.controller.js';
+import { AdminPassword } from './admin-password.js';
 import { AdminSessions } from './admin-sessions.js';
 import { AdminSso } from './admin-sso.js';
 import { AuditLogsController } from './audit-logs.controller.js';
@@ -22,6 +24,9 @@ export { hasMfa } from './admin-sso.js';
   providers: [
     AdminSessions,
     AdminSso,
+    AdminPassword,
+    // PWD-04, RES-01: süreçte tek özetleyici; eşzamanlı Argon2id hesabı bu örnekte sınırlanır.
+    { provide: PasswordHasher, useFactory: () => new PasswordHasher() },
     { provide: ADMIN_PRINCIPAL_RESOLVER, useExisting: AdminSessions },
     // ADM-07: admin listelerinin imleci; anahtar pepper'dan etiketle türetilir.
     { provide: ADMIN_CURSORS, inject: [ADMIN_CONFIG], useFactory: (c: AdminConfig) => adminCursorCodec(c.pepper) },

@@ -33,7 +33,8 @@ export default function AccountPage() {
   const reauth = async () => {
     setBusy(true);
     try {
-      await session.reauth();
+      if (await session.reauth()) toast(m.accountPage.reauthDone);
+      setBusy(false);
     } catch (err) {
       session.handle(err);
       setBusy(false);

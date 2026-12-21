@@ -41,6 +41,41 @@ interface Messages {
     photoSlides: { title: string; lead: string }[];
     photoPause: string;
     photoPlay: string;
+    /** Şifreli giriş (sahip, 21.12.2026: "kullanıcı adı ve şifre"); kod adımı zorunlu (AUT-01). */
+    usernameLabel: string;
+    usernamePlaceholder: string;
+    passwordLabel: string;
+    showPassword: string;
+    hidePassword: string;
+    signIn: string;
+    credentialsMissing: string;
+    badCredentials: string;
+    tooMany: string;
+    tooManyWait: (seconds: number) => string;
+    phoneLogin: string;
+    appleLogin: string;
+    methodNotOpen: string;
+    unavailable: string;
+    codeTitle: string;
+    codeLead: string;
+    codeLabel: string;
+    codeInvalid: string;
+    codeWrong: string;
+    codeExpired: string;
+    verify: string;
+    enrollTitle: string;
+    enrollLead: string;
+    enrollKey: string;
+    enrollOpen: string;
+    back: string;
+    nameLabel: string;
+    newPasswordHelp: string;
+    passwordShort: string;
+    fieldsMissing: string;
+    registerNotOpen: string;
+    resetNotOpen: string;
+    forgotSso: string;
+    googleRecovery: string;
     emailLabel: string;
     emailPlaceholder: string;
     emailInvalid: string;
@@ -88,6 +123,19 @@ interface Messages {
     reauthFailed: string;
     reauthMfa: string;
     reauthBack: string;
+  };
+  /** Şifreli hesapta yeniden doğrulama penceresi (ADM-07 AC2). */
+  reauthDialog: {
+    title: string;
+    lead: string;
+    password: string;
+    code: string;
+    submit: string;
+    cancel: string;
+    missing: string;
+    wrong: string;
+    forbidden: string;
+    failed: string;
   };
   notFound: { title: string; body: string; back: string };
   overview: {
@@ -357,7 +405,7 @@ const tr: Messages = {
   },
   login: {
     title: 'Giriş yap',
-    lead: 'Şirket hesabınla devam et.',
+    lead: 'Kullanıcı adın ve şifrenle gir.',
     photoSlides: [
       { title: 'Hafta sonu planları tek yerde', lead: 'Kamp, bungalov ve aktiviteler doğrulanmış veriyle bir arada.' },
       { title: 'Tesisler ve doğrulama', lead: 'Belgeler, tazelik ve dört göz onayı bu panelden yönetilir.' },
@@ -365,7 +413,41 @@ const tr: Messages = {
     ],
     photoPause: 'Fotoğraf geçişini durdur',
     photoPlay: 'Fotoğraf geçişini sürdür',
-    emailLabel: 'İş e-postası',
+    usernameLabel: 'Kullanıcı adı',
+    usernamePlaceholder: 'kullanıcı adı ya da e-posta',
+    passwordLabel: 'Şifre',
+    showPassword: 'Şifreyi göster',
+    hidePassword: 'Şifreyi gizle',
+    signIn: 'Giriş yap',
+    credentialsMissing: 'Kullanıcı adını ve şifreni yaz.',
+    badCredentials: 'Kullanıcı adı ya da şifre hatalı.',
+    tooMany: 'Çok fazla deneme oldu. Biraz sonra yeniden dene.',
+    tooManyWait: (s) => `Çok fazla deneme oldu. ${s < 60 ? `${s} saniye` : `${Math.ceil(s / 60)} dakika`} sonra yeniden dene.`,
+    phoneLogin: 'Telefonla giriş',
+    appleLogin: 'Apple ile giriş',
+    methodNotOpen: 'Bu giriş yolu henüz açılmadı.',
+    unavailable: 'Şu an yapılamıyor. Biraz sonra yeniden dene.',
+    codeTitle: 'Doğrulama kodu',
+    codeLead: 'Doğrulayıcı uygulamadaki 6 haneli kodu yaz.',
+    codeLabel: 'Kod',
+    codeInvalid: 'Kod 6 rakamdan oluşur.',
+    codeWrong: 'Kod doğru değil. Yeniden dene.',
+    codeExpired: 'Giriş süresi doldu. Yeniden giriş yap.',
+    verify: 'Doğrula',
+    enrollTitle: 'Doğrulayıcıyı kur',
+    enrollLead: 'İlk girişin. Bu anahtarı doğrulayıcı uygulamana ekle, sonra uygulamadaki kodu yaz.',
+    enrollKey: 'Anahtar',
+    enrollOpen: 'Uygulamada aç',
+    back: 'Geri',
+    nameLabel: 'Ad soyad',
+    newPasswordHelp: 'En az 12 karakter.',
+    passwordShort: 'Şifre en az 12 karakter olmalı.',
+    fieldsMissing: 'Bütün alanları doldur.',
+    registerNotOpen: 'Şifreyle kayıt henüz açılmadı.',
+    resetNotOpen: 'Şifre yenileme henüz açılmadı.',
+    forgotSso: 'Şirket hesabıyla giriyorsan',
+    googleRecovery: 'Google hesap kurtarma',
+    emailLabel: 'E-posta',
     emailPlaceholder: 'ad@sirket.com',
     emailInvalid: 'Geçerli bir e-posta yaz (ör. ad@sirket.com).',
     continue: 'Devam et',
@@ -374,14 +456,14 @@ const tr: Messages = {
     registerLink: 'Kayıt ol',
     loginLink: 'Giriş yap',
     registerTitle: 'Kayıt ol',
-    registerLead: 'Şirket hesabınla kaydol. Erişim yetkini yöneticin tanımlar.',
+    registerLead: 'Hesabını aç. Erişim yetkini yöneticin tanımlar.',
     registerButton: 'Kayıt ol',
     registerGoogle: 'Google ile kayıt ol',
     haveAccount: 'Hesabın var mı?',
     forgotLink: 'Şifremi unuttum',
     forgotTitle: 'Şifreni mi unuttun?',
-    forgotLead: 'Şirket hesabının şifresini Google üzerinden yenileyebilirsin.',
-    forgotButton: 'Google hesabımı kurtar',
+    forgotLead: 'E-postanı yaz; şifreni yenilemen için bir bağlantı gönderelim.',
+    forgotButton: 'Bağlantı gönder',
     opensNewTab: ' (yeni sekmede açılır)',
     forgotHelp: 'Doğrulama cihazını kaybettiysen şirketinin BT ekibine yaz.',
     backToLogin: 'Girişe dön',
@@ -391,9 +473,9 @@ const tr: Messages = {
     privacyTitle: 'Gizlilik',
     privacyLead: 'Panel, şirket hesabınla giriş yapan çalışanların verisini nasıl işler.',
     privacyItems: [
-      { title: 'İşlenen veriler', text: 'Şirket hesabından gelen adın ve iş e-postan, oturum bilgin ve panelde yaptığın işlemlerin kaydı.' },
+      { title: 'İşlenen veriler', text: 'Adın, kullanıcı adın ve e-postan, oturum bilgin ve panelde yaptığın işlemlerin kaydı.' },
       { title: 'Amaç', text: 'Kimliğini doğrulamak, yetkini belirlemek ve yapılan işlemleri denetlenebilir tutmak.' },
-      { title: 'Parola', text: 'Panel parola tutmaz. Giriş şirketinin kimlik sağlayıcısı üzerinden yapılır.' },
+      { title: 'Şifre', text: 'Şifren açık olarak saklanmaz; yalnız geri çevrilemeyen özeti tutulur. Şirket hesabıyla girersen şifre şirketinin kimlik sağlayıcısındadır.' },
       { title: 'Bu tarayıcıda', text: 'Tema ve dil tercihin yalnız bu tarayıcıda saklanır.' },
       { title: 'Haklar ve iletişim', text: 'Veri sorumlusu bilgisi, saklama süreleri ve başvuru yolu yayından önce bu sayfaya eklenecek.' },
     ],
@@ -401,14 +483,14 @@ const tr: Messages = {
     termsLead: 'Yönetim panelini kullanırken geçerli kurallar.',
     termsItems: [
       { title: 'Kimler kullanır', text: 'Panel yalnız yetkilendirilmiş çalışanlar içindir. Rolü yönetici verir, ikinci bir yönetici onaylar.' },
-      { title: 'Hesap', text: 'Şirket hesabınla girersin. Hesabını ve doğrulama cihazını başkasıyla paylaşma.' },
+      { title: 'Hesap', text: 'Kullanıcı adın, şifren ve doğrulama cihazın sana özeldir; başkasıyla paylaşma.' },
       { title: 'Veri', text: 'Müşteri ve tesis verisini yalnız işin için kullan; panel dışına taşıma.' },
       { title: 'Kayıt', text: 'Panelde yapılan işlemler denetim kaydına yazılır.' },
       { title: 'Erişimin sonu', text: 'Rolün geri alındığında ya da şirket hesabın kapandığında erişimin biter.' },
     ],
     button: 'Google ile devam et',
     devButton: 'Deneme hesabı seç',
-    working: 'Yönlendiriliyor…',
+    working: 'Bekle…',
     failed: 'Giriş başlatılamadı. Biraz sonra yeniden dene.',
     panelFoot: 'Yalnız yetkili ekip üyeleri içindir; her işlem denetim kaydına yazılır.',
   },
@@ -424,6 +506,18 @@ const tr: Messages = {
     reauthFailed: 'Kimlik sağlayıcısında bu oturumun hesabıyla doğrulayın. Oturumunuz açık kaldı.',
     reauthMfa: 'Yeniden doğrulamada çok aşamalı doğrulama (MFA) tamamlanmadı. Oturumunuz açık kaldı.',
     reauthBack: 'Hesabım sayfasına dön',
+  },
+  reauthDialog: {
+    title: 'Yeniden doğrula',
+    lead: 'Bu işlem için şifreni ve doğrulayıcı uygulamadaki kodu yeniden gir.',
+    password: 'Şifre',
+    code: 'Kod',
+    submit: 'Doğrula',
+    cancel: 'Vazgeç',
+    missing: 'Şifreni ve 6 haneli kodu yaz.',
+    wrong: 'Şifre ya da kod yanlış.',
+    forbidden: 'Yeniden doğrulama için önce bir rolün olmalı.',
+    failed: 'Şu an yapılamıyor. Biraz sonra yeniden dene.',
   },
   notFound: {
     title: 'Sayfa bulunamadı',
@@ -677,7 +771,7 @@ const en: Messages = {
   },
   login: {
     title: 'Sign in',
-    lead: 'Continue with your company account.',
+    lead: 'Sign in with your username and password.',
     photoSlides: [
       { title: 'Weekend plans in one place', lead: 'Camps, bungalows and activities, together with verified data.' },
       { title: 'Facilities and verification', lead: 'Documents, freshness and four-eyes approval are managed here.' },
@@ -685,7 +779,41 @@ const en: Messages = {
     ],
     photoPause: 'Pause the photos',
     photoPlay: 'Play the photos',
-    emailLabel: 'Work email',
+    usernameLabel: 'Username',
+    usernamePlaceholder: 'username or email',
+    passwordLabel: 'Password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    signIn: 'Sign in',
+    credentialsMissing: 'Enter your username and password.',
+    badCredentials: 'Incorrect username or password.',
+    tooMany: 'Too many attempts. Try again shortly.',
+    tooManyWait: (s) => `Too many attempts. Try again in ${s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} minutes`}.`,
+    phoneLogin: 'Sign in with phone',
+    appleLogin: 'Sign in with Apple',
+    methodNotOpen: 'This sign-in option is not open yet.',
+    unavailable: 'Not available right now. Try again shortly.',
+    codeTitle: 'Verification code',
+    codeLead: 'Enter the 6-digit code from your authenticator app.',
+    codeLabel: 'Code',
+    codeInvalid: 'The code has 6 digits.',
+    codeWrong: 'That code is not right. Try again.',
+    codeExpired: 'Sign-in timed out. Sign in again.',
+    verify: 'Verify',
+    enrollTitle: 'Set up your authenticator',
+    enrollLead: 'First sign-in. Add this key to your authenticator app, then enter its code.',
+    enrollKey: 'Key',
+    enrollOpen: 'Open in app',
+    back: 'Back',
+    nameLabel: 'Full name',
+    newPasswordHelp: 'At least 12 characters.',
+    passwordShort: 'The password needs at least 12 characters.',
+    fieldsMissing: 'Fill in every field.',
+    registerNotOpen: 'Sign-up with a password is not open yet.',
+    resetNotOpen: 'Password reset is not open yet.',
+    forgotSso: 'Signing in with a company account?',
+    googleRecovery: 'Google account recovery',
+    emailLabel: 'Email',
     emailPlaceholder: 'name@company.com',
     emailInvalid: 'Enter a valid email (e.g. name@company.com).',
     continue: 'Continue',
@@ -694,14 +822,14 @@ const en: Messages = {
     registerLink: 'Sign up',
     loginLink: 'Sign in',
     registerTitle: 'Sign up',
-    registerLead: 'Sign up with your work account. Your administrator grants access.',
+    registerLead: 'Open your account. Your administrator grants access.',
     registerButton: 'Sign up',
     registerGoogle: 'Sign up with Google',
     haveAccount: 'Have an account?',
     forgotLink: 'Forgot password',
     forgotTitle: 'Forgot your password?',
-    forgotLead: 'Reset your work account password through Google.',
-    forgotButton: 'Recover my Google account',
+    forgotLead: 'Enter your email and we will send you a link to reset your password.',
+    forgotButton: 'Send link',
     opensNewTab: ' (opens in a new tab)',
     forgotHelp: 'Lost your verification device? Contact your company IT team.',
     backToLogin: 'Back to sign in',
@@ -711,9 +839,9 @@ const en: Messages = {
     privacyTitle: 'Privacy',
     privacyLead: 'How the panel handles the data of staff who sign in with a work account.',
     privacyItems: [
-      { title: 'Data we process', text: 'Your name and work email from your company account, your session, and a record of what you do in the panel.' },
+      { title: 'Data we process', text: 'Your name, username and email, your session, and a record of what you do in the panel.' },
       { title: 'Purpose', text: 'To verify who you are, decide what you may do, and keep actions auditable.' },
-      { title: 'Password', text: 'The panel stores no password. You sign in through your company identity provider.' },
+      { title: 'Password', text: 'Your password is never stored as text; only a one-way hash is kept. With a company account, the password stays with your company identity provider.' },
       { title: 'In this browser', text: 'Your theme and language choice stay in this browser only.' },
       { title: 'Rights and contact', text: 'The data controller, retention periods and how to make a request will be added here before launch.' },
     ],
@@ -721,14 +849,14 @@ const en: Messages = {
     termsLead: 'Rules that apply when you use the admin panel.',
     termsItems: [
       { title: 'Who may use it', text: 'The panel is for authorised staff only. An admin assigns your role and a second admin approves it.' },
-      { title: 'Account', text: 'You sign in with your work account. Do not share it or your verification device.' },
+      { title: 'Account', text: 'Your username, password and verification device are yours alone; do not share them.' },
       { title: 'Data', text: 'Use customer and property data for your work only; do not take it out of the panel.' },
       { title: 'Records', text: 'Actions in the panel are written to the audit log.' },
       { title: 'End of access', text: 'Access ends when your role is removed or your work account is closed.' },
     ],
     button: 'Continue with Google',
     devButton: 'Choose a test account',
-    working: 'Redirecting…',
+    working: 'Please wait…',
     failed: 'Could not start sign-in. Try again shortly.',
     panelFoot: 'For authorised team members only; every action is written to the audit log.',
   },
@@ -744,6 +872,18 @@ const en: Messages = {
     reauthFailed: "Verify at the identity provider with this session's account. You are still signed in.",
     reauthMfa: 'Multi-factor authentication (MFA) was not completed during re-authentication. You are still signed in.',
     reauthBack: 'Back to my account',
+  },
+  reauthDialog: {
+    title: 'Verify again',
+    lead: 'For this action, enter your password and the code from your authenticator app again.',
+    password: 'Password',
+    code: 'Code',
+    submit: 'Verify',
+    cancel: 'Cancel',
+    missing: 'Enter your password and the 6-digit code.',
+    wrong: 'Wrong password or code.',
+    forbidden: 'You need a role before you can verify again.',
+    failed: 'Not available right now. Try again shortly.',
   },
   notFound: {
     title: 'Page not found',

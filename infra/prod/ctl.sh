@@ -132,6 +132,45 @@ cmd_log() {
   pm2 logs "$APP_NAME-${1:-api}" --lines "${2:-100}" --nostream </dev/null
 }
 
+# Panelin yerel (şifreli) yönetici hesabı: aç, şifresini değiştir, doğrulayıcısını sıfırla, ilk admin rolünü ver.
+# - Şifre komut satırına yazılmaz: uçbirimde yankısız sorulur (kabuk geçmişine ve süreç listesine düşmez).
+# - Komut şema sahibi rolle bağlanır; bağlantı sırrı komut satırına yazılmaz, `EnvironmentFile` ile verilir.
+# - Hangi veritabanına yazdığını komutun kendisi ekrana basar. Her çalışma denetim kaydına yazılır.
+cmd_yonetici() {
+  local sub="${1:-}" script
+  local -a args
+  [[ $# -gt 0 ]] && shift
+  case "$sub" in
+    ac) script=admin-local args=(create "$@") ;;
+    sifre) script=admin-local args=(set-password "$@") ;;
+    dogrulayici-sifirla) script=admin-local args=(reset-mfa "$@") ;;
+    rol) script=admin-grant args=("$@") ;;
+    *)
+      cat <<USAGE
+Kullanım: $APP_NAME yonetici <işlem>
+  ac --username <ad> --email <e-posta> --name "<görünen ad>"   yeni hesap (rolsüz); şifre sorulur
+  sifre --username <ad>                                        yeni şifre sorulur; açık oturumlar kapanır
+  dogrulayici-sifirla --username <ad>                          sonraki girişte doğrulayıcı yeniden kurulur
+  rol --email <e-posta>                                        ilk iki admine admin rolü (sonrası panelden)
+USAGE
+      return 1
+      ;;
+  esac
+  [[ -f "$ETC/migrator.env" ]] || { echo "migrator.env yok (önce: setup.sh env)" >&2; return 1; }
+  [[ -f "$APP_DIR/apps/api/dist/src/cli/$script.js" ]] || { echo "Komut derlenmemiş (önce: $APP_NAME guncelle)" >&2; return 1; }
+  local -a tty=(--pipe)
+  [[ -t 0 ]] && tty=(--pty)
+  # Alan adı parçaları şifrede geçemez (şifre politikası): köken yalnız bu amaçla verilir. Panelin adresi henüz
+  # yazılmadıysa sitenin alan adı kullanılır. Köken sır değildir.
+  local origin
+  origin="$(sed -n 's/^ADMIN_PUBLIC_ORIGIN=//p' "$ETC/admin.env" 2>/dev/null | head -n 1)"
+  [[ -n "$origin" ]] || origin="https://$DOMAIN"
+  systemd-run --quiet --wait --collect "${tty[@]}" --uid="$APP_NAME" --gid="$APP_NAME" \
+    --working-directory="$APP_DIR/apps/api" -p EnvironmentFile="$ETC/migrator.env" \
+    --setenv=HOME="/var/lib/$APP_NAME" --setenv=PATH=/usr/bin:/bin --setenv=ADMIN_PUBLIC_ORIGIN="$origin" \
+    "$NODE" "dist/src/cli/$script.js" "${args[@]}"
+}
+
 case "${1:-}" in
   durum) cmd_durum ;;
   kontrol) cmd_kontrol ;;
@@ -141,6 +180,7 @@ case "${1:-}" in
   guncelle) cmd_guncelle ;;
   dns) cmd_dns ;;
   log) cmd_log "${2:-}" "${3:-}" ;;
+  yonetici) shift; cmd_yonetici "$@" ;;
   *)
     cat <<USAGE
 Kullanım: $APP_NAME <komut>
@@ -152,6 +192,7 @@ Kullanım: $APP_NAME <komut>
   guncelle   yeni kodu çeker, derler, göçleri çalıştırır, yeniden yükler
   dns        girilecek DNS kayıtları ve şu anki durumları
   log <ad>   son kayıtlar (api | worker | admin | web)
+  yonetici   panel yönetici hesabı: ac | sifre | dogrulayici-sifirla | rol
 USAGE
     ;;
 esac

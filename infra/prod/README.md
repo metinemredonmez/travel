@@ -186,8 +186,32 @@ Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başk
 | `<ad> yeniden` | Ortam dosyası değişince çalışan süreçleri yeniden yükler |
 | `<ad> guncelle` | Yeni kodu çeker, derler, göçleri çalıştırır, süreçleri yeniden yükler |
 | `<ad> log api` | Son kayıtlar (`api`, `worker`, `admin`, `web`) |
+| `<ad> yonetici …` | Panelin yönetici hesabı: `ac`, `sifre`, `dogrulayici-sifirla`, `rol` (aşağıda) |
 
 Veritabanına yönetici olarak bağlanmak: `sudo -u postgres psql -p 5433 travel`.
+
+### Panelin yönetici hesabı (şifreli giriş)
+
+Panelde kullanıcı adı ve şifreyle giriş vardır; hesabı yalnız bu komut açar (panelde kayıt henüz yok).
+
+```bash
+<ad> yonetici ac --username <ad> --email <e-posta> --name "<görünen ad>"
+```
+
+```bash
+<ad> yonetici rol --email <e-posta>
+```
+
+- Şifre komut satırına yazılmaz; komut iki kez sorar ve yazılan ekranda görünmez. En az 12 karakter; yaygın
+  şifreler ile kullanıcı adını, e-postayı ya da alan adını içeren şifreler kabul edilmez.
+- Hesap rolsüz açılır. `rol` ilk iki admine `admin` rolünü verir; sonraki her rol panelden, ikinci adminin
+  onayıyla verilir.
+- İlk girişte panel bir anahtar gösterir: doğrulayıcı uygulamaya (Google Authenticator, 1Password vb.) eklenir ve
+  uygulamadaki 6 haneli kod yazılır. Hesabı açtıktan hemen sonra giriş yapın: o ana kadar hesabı yalnız şifre korur.
+- `<ad> yonetici sifre --username <ad>` şifreyi değiştirir, `<ad> yonetici dogrulayici-sifirla --username <ad>`
+  doğrulayıcıyı sıfırlar; ikisi de hesabın açık oturumlarını kapatır.
+- `ADMIN_PEPPER` değişirse kayıtlı doğrulayıcılar açılamaz; her yerel hesap için `dogrulayici-sifirla` gerekir.
+- Bu komutlar sunucuda denenmedi (21.12.2026): betik sözdizimi denetlendi, hesap komutu yerelde uçbirimde denendi.
 
 `guncelle` kurulum betiklerinin root'a ait kopyasını (`/opt/<ad>/setup/infra`) yenilemez: root'un çalıştırdığı
 betikler, uygulama kullanıcısının yazabildiği kod ağacından kendiliğinden alınmaz. Betikler değiştiğinde farkı

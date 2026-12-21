@@ -7103,8 +7103,9 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
 
   // 1. Adım listesi tek kaynak; bilinmeyen adım ve sınır dışı grup reddedilir.
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
-  // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run` adımını ekler.
-  assert.equal(list?.steps.length, 22);
+  // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
+  // 0064 `admin_password_attempt` adımını ekler.
+  assert.equal(list?.steps.length, 23);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -8879,4 +8880,292 @@ test('İş izleme (0063; ADM-10, A-14; AZ-05, SES-02, BUS-01, BUS-02, LOG-01, LO
   assert.deepEqual(back, { runs: null, commands: null, n: 21, worker: true });
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-05, DAT-01): şifre ve doğrulayıcı yalnız yerel hesaba; yalnız Argon2id özeti; sır ve kimlik değişmez, kabul edilen adım yalnız ileri; bilet 10 dakika ve 5 yanlışta biter, süresi geçince tamamlanmaz; şifre değişimi ve doğrulayıcı silme oturumları ve biletleri kapatır; saklama 1 gün; panel rolü şifreyi ve sırrı değiştiremez; geri alınır', async () => {
+  const run = Date.now().toString(36);
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  const fail = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      const e = err as { code?: string; message?: string; constraint?: string };
+      return `${e.code ?? 'err'}:${e.constraint ?? e.message ?? ''}`;
+    }
+  };
+  const LOCAL = 'urn:travel:admin-local';
+  const user = async (label: string, issuer: string, email = `p64.${label}.${run}@example.test`) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('${issuer}', 'p64-${label}-${run}', '${email}', '${label}') RETURNING id`,
+      )
+    ).id;
+  // Kurgusal özet: biçim geçerli, hiçbir şifreye karşılık gelmez.
+  const hash = (salt = 'A') => `$argon2id$v=19$m=19456,t=2,p=1$${salt.repeat(22)}$${'B'.repeat(43)}`;
+  const sealed = (byte = '5a', bytes = 49) => `decode(repeat('${byte}', ${bytes}), 'hex')`;
+  const credential = (userId: string, username: string, h = hash()) =>
+    `INSERT INTO identity.admin_local_credential (admin_user_id, username, password_hash) VALUES ('${userId}', '${username}', '${h}')`;
+  let tokenByte = 96;
+  const session = async (userId: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+         VALUES (decode(repeat('${(tokenByte++).toString(16)}', 32), 'hex'), '${userId}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes',
+                 now() + interval '8 hours') RETURNING id`,
+      )
+    ).id;
+  let bindingByte = 16;
+  const attempt = (userId: string, stage: 'totp' | 'enroll', extra: { cols?: string; vals?: string } = {}) =>
+    `INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, pending_secret_enc, expires_at${extra.cols ?? ''})
+     VALUES (uuidv7(), '${userId}', decode(repeat('${(bindingByte++).toString(16)}', 32), 'hex'), '${stage}',
+             ${stage === 'enroll' ? sealed() : 'NULL'}, now() + interval '10 minutes'${extra.vals ?? ''}) RETURNING id`;
+  try {
+    await c.query('BEGIN');
+    const selin = await user('selin', LOCAL);
+    const deniz = await user('deniz', LOCAL);
+    const sso = await user('sso', 'https://idp.example.test');
+
+    // 1. Yerel hesapta e-posta tektir; SSO hesabı aynı e-postayı taşıyabilir (iki ayrı kimlik kaynağı).
+    assert.match(await fail(`INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+                             VALUES ('${LOCAL}', 'p64-kopya-${run}', 'p64.selin.${run}@example.test', 'kopya')`), /^23505:admin_user_local_email_uq/);
+    assert.equal(typeof (await user('sso-ayni', 'https://idp.example.test', `p64.selin.${run}@example.test`)), 'string');
+
+    // 2. Şifre: yalnız yerel hesaba; kullanıcı adı küçük harf ve `@` içermez; yalnız Argon2id PHC metni.
+    assert.match(await fail(credential(sso, `sso-${run}`)), /^55000:password credential requires a local admin account/);
+    for (const bad of ['ab', 'Selin', 'selin@example.test', '-selin', 'selin ops', 'a'.repeat(33)]) {
+      assert.match(await fail(credential(selin, bad)), /^23514:admin_local_credential_username_ck/, bad);
+    }
+    for (const bad of [
+      'duz-metin-sifre',
+      '$2b$12$abcdefghijklmnopqrstuuJ8k1c5q7m2u3v4w5x6y7z8A9B0C1D2E',
+      '$argon2i$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+      `${hash()}x!`,
+      `$argon2id$v=19$m=19456,t=2,p=1$${'A'.repeat(86)}$${'B'.repeat(86)}${'C'.repeat(40)}`,
+    ]) {
+      assert.match(await fail(credential(selin, `selin-${run}`, bad)), /^23514:admin_local_credential_hash_ck/, bad.slice(0, 20));
+    }
+    await c.query(credential(selin, `selin-${run}`));
+    await c.query(credential(deniz, `deniz-${run}`));
+    assert.match(await fail(credential(selin, `selin2-${run}`)), /^23505:admin_local_credential_pk/);
+    const third = await user('ada', LOCAL);
+    assert.match(await fail(credential(third, `selin-${run}`)), /^23505:admin_local_credential_username_uq/);
+    // Kimlik değişmez; şifre zamanı geri gitmez ve ileri tarihe yazılamaz.
+    assert.match(await fail(`UPDATE identity.admin_local_credential SET username = 'baska-${run}' WHERE admin_user_id = '${selin}'`), /^55000:admin credential identity is immutable/);
+    assert.match(await fail(`UPDATE identity.admin_local_credential SET admin_user_id = '${third}' WHERE admin_user_id = '${selin}'`), /^55000:admin credential identity is immutable/);
+    assert.match(await fail(`UPDATE identity.admin_local_credential SET password_changed_at = password_changed_at - interval '1 second' WHERE admin_user_id = '${selin}'`), /^(55000:password change time only moves forward|23514:admin_local_credential_changed_ck)/);
+    assert.match(await fail(`UPDATE identity.admin_local_credential SET password_changed_at = now() + interval '1 hour' WHERE admin_user_id = '${selin}'`), /^55000:password change time only moves forward/);
+
+    // 3. Doğrulayıcı: yalnız yerel hesaba; sır boyu sınırlı; sır değişmez; kabul edilen adım yalnız ileri (AUT-01).
+    const totp = (userId: string, step: number, secret = sealed()) =>
+      `INSERT INTO identity.admin_totp (admin_user_id, secret_enc, last_step) VALUES ('${userId}', ${secret}, ${step})`;
+    assert.match(await fail(totp(sso, 100)), /^55000:totp requires a local admin account/);
+    assert.match(await fail(totp(selin, 100, sealed('5a', 44))), /^23514:admin_totp_secret_ck/);
+    assert.match(await fail(totp(selin, 100, sealed('5a', 129))), /^23514:admin_totp_secret_ck/);
+    assert.match(await fail(totp(selin, 0)), /^23514:admin_totp_step_ck/);
+    await c.query(totp(selin, 100));
+    assert.match(await fail(totp(selin, 101)), /^23505:admin_totp_pk/);
+    assert.match(await fail(`UPDATE identity.admin_totp SET secret_enc = ${sealed('6b')} WHERE admin_user_id = '${selin}'`), /^55000:admin totp secret is immutable/);
+    assert.match(await fail(`UPDATE identity.admin_totp SET confirmed_at = now() - interval '1 day' WHERE admin_user_id = '${selin}'`), /^55000:admin totp secret is immutable/);
+    assert.match(await fail(`UPDATE identity.admin_totp SET last_step = 100 WHERE admin_user_id = '${selin}'`), /^55000:totp step must advance/);
+    assert.match(await fail(`UPDATE identity.admin_totp SET last_step = 99 WHERE admin_user_id = '${selin}'`), /^55000:totp step must advance/);
+    assert.equal(await fail(`UPDATE identity.admin_totp SET last_step = 101 WHERE admin_user_id = '${selin}'`), 'ok');
+
+    // 4. Bilet: bekleyen ve sıfır sayaçla başlar; bekleyen sır yalnız açık kayıt biletinde; en çok 10 dakika.
+    assert.match(await fail(attempt(selin, 'totp', { cols: ', status, finished_at', vals: `, 'completed', now()` })), /^55000:admin password attempt must start pending/);
+    assert.match(await fail(attempt(selin, 'totp', { cols: ', failed_count', vals: ', 1' })), /^55000:admin password attempt must start pending/);
+    assert.match(await fail(`INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, expires_at)
+                             VALUES (uuidv7(), '${selin}', decode(repeat('0f', 32), 'hex'), 'enroll', now() + interval '10 minutes')`), /^23514:admin_password_attempt_secret_ck/);
+    assert.match(await fail(`INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, pending_secret_enc, expires_at)
+                             VALUES (uuidv7(), '${selin}', decode(repeat('0f', 32), 'hex'), 'totp', ${sealed()}, now() + interval '10 minutes')`), /^23514:admin_password_attempt_secret_ck/);
+    assert.match(await fail(`INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, expires_at)
+                             VALUES (uuidv7(), '${selin}', decode(repeat('0f', 32), 'hex'), 'totp', now() + interval '11 minutes')`), /^23514:admin_password_attempt_expiry_ck/);
+    assert.match(await fail(`INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, expires_at)
+                             VALUES (uuidv7(), '${selin}', decode(repeat('0f', 31), 'hex'), 'totp', now() + interval '10 minutes')`), /^23514:admin_password_attempt_hash_ck/);
+    assert.match(await fail(`INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, expires_at)
+                             VALUES (uuidv7(), '${selin}', decode(repeat('0f', 32), 'hex'), 'sms', now() + interval '10 minutes')`), /^23514:admin_password_attempt_stage_ck/);
+
+    //    Sayaç tek tek ilerler; 5. yanlış bileti bitirir; biten bilet değişmez.
+    const t1 = (await one<{ id: string }>(attempt(selin, 'totp'))).id;
+    const set = (id: string, change: string) => `UPDATE identity.admin_password_attempt SET ${change} WHERE id = '${id}'`;
+    assert.match(await fail(set(t1, 'failed_count = 2')), /^55000:admin password attempt counter only moves one step forward/);
+    assert.match(await fail(set(t1, `binding_hash = decode(repeat('ee', 32), 'hex')`)), /^55000:admin password attempt binding is immutable/);
+    assert.match(await fail(set(t1, `expires_at = expires_at - interval '1 minute'`)), /^55000:admin password attempt binding is immutable/);
+    assert.match(await fail(set(t1, `stage = 'enroll', pending_secret_enc = ${sealed()}`)), /^55000:admin password attempt binding is immutable/);
+    assert.match(await fail(set(t1, `status = 'completed'`)), /^23514:admin_password_attempt_finished_ck/);
+    for (let i = 1; i <= 4; i += 1) assert.equal(await fail(set(t1, `failed_count = ${i}`)), 'ok');
+    assert.match(await fail(set(t1, 'failed_count = 3')), /^55000:admin password attempt counter only moves one step forward/);
+    assert.match(await fail(set(t1, 'failed_count = 5')), /^23514:admin_password_attempt_limit_ck/);
+    assert.equal(await fail(set(t1, `failed_count = 5, status = 'failed', finished_at = now()`)), 'ok');
+    assert.match(await fail(set(t1, `status = 'completed'`)), /^55000:admin password attempt is finished/);
+    assert.match(await fail(set(t1, `status = 'pending', finished_at = NULL`)), /^55000:admin password attempt is finished/);
+
+    //    Kayıt bileti: bekleyen sır değiştirilemez; bilet bitince sır silinmek zorunda.
+    const t2 = (await one<{ id: string }>(attempt(deniz, 'enroll'))).id;
+    assert.match(await fail(set(t2, `pending_secret_enc = ${sealed('6b')}`)), /^55000:admin password attempt secret is immutable/);
+    assert.match(await fail(set(t2, `status = 'completed', finished_at = now()`)), /^23514:admin_password_attempt_secret_ck/);
+    assert.equal(await fail(set(t2, `status = 'completed', finished_at = now(), pending_secret_enc = NULL`)), 'ok');
+
+    //    Süresi geçen bilet tamamlanamaz (yalnız başarısız kapanır).
+    const t3 = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, created_at, expires_at)
+         VALUES (uuidv7(), '${selin}', decode(repeat('0e', 32), 'hex'), 'totp', now() - interval '11 minutes', now() - interval '1 minute') RETURNING id`,
+      )
+    ).id;
+    assert.match(await fail(set(t3, `status = 'completed', finished_at = now()`)), /^55000:admin password attempt is expired/);
+    assert.equal(await fail(set(t3, `status = 'failed', finished_at = now()`)), 'ok');
+
+    // 5. Şifre değişimi (AUT-04, SES-02): hesabın açık oturumları ve bekleyen biletleri kapanır; başka hesap etkilenmez.
+    //    Maliyet yükseltme (yalnız özet değişir) oturum kapatmaz.
+    const s1 = await session(selin);
+    const s2 = await session(deniz);
+    const open1 = (await one<{ id: string }>(attempt(selin, 'totp'))).id;
+    const open2 = (await one<{ id: string }>(attempt(deniz, 'totp'))).id;
+    const state = async () =>
+      (
+        await c.query<{ id: string; closed: string | null }>(
+          `SELECT id::text, revoke_reason AS closed FROM identity.admin_session WHERE id IN ('${s1}', '${s2}')
+           UNION ALL SELECT id::text, CASE WHEN status = 'pending' THEN NULL ELSE status END FROM identity.admin_password_attempt WHERE id IN ('${open1}', '${open2}')`,
+        )
+      ).rows.reduce<Record<string, string | null>>((acc, r) => ({ ...acc, [r.id]: r.closed }), {});
+    await c.query(`UPDATE identity.admin_local_credential SET password_hash = '${hash('C')}' WHERE admin_user_id = '${selin}'`);
+    assert.deepEqual(await state(), { [s1]: null, [s2]: null, [open1]: null, [open2]: null });
+    await c.query(`UPDATE identity.admin_local_credential SET password_hash = '${hash('D')}', password_changed_at = clock_timestamp() WHERE admin_user_id = '${selin}'`);
+    assert.deepEqual(await state(), { [s1]: 'security', [s2]: null, [open1]: 'failed', [open2]: null });
+
+    //    Doğrulayıcı silme: aynı etki; satır silinince yeniden kayıt yapılabilir.
+    await c.query(totp(deniz, 200));
+    await c.query(`DELETE FROM identity.admin_totp WHERE admin_user_id = '${deniz}'`);
+    assert.deepEqual(await state(), { [s1]: 'security', [s2]: 'security', [open1]: 'failed', [open2]: 'failed' });
+    assert.equal(await fail(totp(deniz, 201, sealed('6b'))), 'ok');
+
+    // 6. Saklama: süresi 1 günden önce geçen bilet silinir, yenisi kalır; grup sınırı; öteki adımlar 0063 fonksiyonunda.
+    await c.query('ALTER TABLE identity.admin_password_attempt DISABLE TRIGGER admin_password_attempt_guard');
+    await c.query(`UPDATE identity.admin_password_attempt SET created_at = now() - interval '2 days', expires_at = now() - interval '2 days' + interval '10 minutes',
+                          finished_at = now() - interval '2 days' + interval '1 minute' WHERE id IN ('${t1}', '${t2}')`);
+    await c.query('ALTER TABLE identity.admin_password_attempt ENABLE TRIGGER admin_password_attempt_guard');
+    assert.ok((await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps.includes('admin_password_attempt'));
+    assert.match(await fail(`SELECT platform.retention_step('admin_password_attempt', 0)`), /^22023:/);
+    assert.match(await fail(`SELECT platform.retention_step('admin_password_attempt', 5001)`), /^22023:/);
+    assert.equal((await one<{ n: number }>(`SELECT platform.retention_step('admin_password_attempt', 1) AS n`)).n, 1);
+    assert.ok((await one<{ n: number }>(`SELECT platform.retention_step('admin_password_attempt', 5000) AS n`)).n >= 1);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_password_attempt WHERE id IN ('${t1}', '${t2}')`)).rowCount, 0);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_password_attempt WHERE id IN ('${t3}', '${open1}', '${open2}')`)).rowCount, 3);
+    assert.equal((await c.query(`SELECT platform.retention_step('job_run', 10) AS n`)).rowCount, 1);
+    assert.match(await fail(`SELECT platform.retention_step('consent_record', 10)`), /unknown retention step/);
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+
+  // 7. Yetkiler (AZ-05, AUT-04): panel süreci şifre özetini okur ve yalnız maliyet yükseltmesi için yazar; hesap açamaz,
+  //    kullanıcı adını ve şifre zamanını değiştiremez; doğrulayıcıyı kaydeder ve adımı ilerletir, sırrı değiştiremez ve
+  //    silemez; bilet açar ve sonuçlandırır, bağlamasını ve süresini değiştiremez. api ve worker tabloları göremez.
+  const [priv] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_table_privilege('app_admin', 'identity.admin_local_credential', 'SELECT') AS cred_select,
+            has_table_privilege('app_admin', 'identity.admin_local_credential', 'INSERT') AS cred_insert,
+            has_table_privilege('app_admin', 'identity.admin_local_credential', 'DELETE') AS cred_delete,
+            has_column_privilege('app_admin', 'identity.admin_local_credential', 'password_hash', 'UPDATE') AS cred_hash,
+            has_column_privilege('app_admin', 'identity.admin_local_credential', 'password_changed_at', 'UPDATE') AS cred_changed,
+            has_column_privilege('app_admin', 'identity.admin_local_credential', 'username', 'UPDATE') AS cred_username,
+            has_table_privilege('app_admin', 'identity.admin_totp', 'SELECT') AS totp_select,
+            has_column_privilege('app_admin', 'identity.admin_totp', 'secret_enc', 'INSERT') AS totp_insert,
+            has_column_privilege('app_admin', 'identity.admin_totp', 'confirmed_at', 'INSERT') AS totp_insert_confirmed,
+            has_column_privilege('app_admin', 'identity.admin_totp', 'last_step', 'UPDATE') AS totp_step,
+            has_column_privilege('app_admin', 'identity.admin_totp', 'secret_enc', 'UPDATE') AS totp_secret,
+            has_table_privilege('app_admin', 'identity.admin_totp', 'DELETE') AS totp_delete,
+            has_table_privilege('app_admin', 'identity.admin_password_attempt', 'SELECT') AS attempt_select,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'binding_hash', 'INSERT') AS attempt_insert,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'created_at', 'INSERT') AS attempt_insert_created,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'status', 'INSERT') AS attempt_insert_status,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'failed_count', 'UPDATE') AS attempt_count,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'status', 'UPDATE') AS attempt_status,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'binding_hash', 'UPDATE') AS attempt_binding,
+            has_column_privilege('app_admin', 'identity.admin_password_attempt', 'expires_at', 'UPDATE') AS attempt_expiry,
+            has_table_privilege('app_admin', 'identity.admin_password_attempt', 'DELETE') AS attempt_delete,
+            has_function_privilege('app_admin', 'identity.admin_local_auth_changed_revoke()', 'EXECUTE') AS admin_revoke_fn,
+            has_function_privilege('public', 'identity.admin_local_auth_changed_revoke()', 'EXECUTE') AS public_revoke_fn,
+            has_table_privilege('app_api', 'identity.admin_local_credential', 'SELECT') AS api_cred,
+            has_table_privilege('app_api', 'identity.admin_totp', 'SELECT') AS api_totp,
+            has_table_privilege('app_api', 'identity.admin_password_attempt', 'SELECT') AS api_attempt,
+            has_table_privilege('app_worker', 'identity.admin_local_credential', 'SELECT') AS worker_cred,
+            has_table_privilege('app_worker', 'identity.admin_totp', 'SELECT') AS worker_totp,
+            has_table_privilege('app_worker', 'identity.admin_password_attempt', 'SELECT') AS worker_attempt,
+            has_table_privilege('app_worker', 'identity.admin_password_attempt', 'DELETE') AS worker_attempt_delete,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker_step,
+            has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_step_0063,
+            has_function_privilege('public', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS public_step_0063,
+            has_function_privilege('app_admin', 'platform.retention_step(text,integer)', 'EXECUTE') AS admin_step`,
+  );
+  assert.deepEqual(priv, {
+    cred_select: true,
+    cred_insert: false,
+    cred_delete: false,
+    cred_hash: true,
+    cred_changed: false,
+    cred_username: false,
+    totp_select: true,
+    totp_insert: true,
+    totp_insert_confirmed: false,
+    totp_step: true,
+    totp_secret: false,
+    totp_delete: false,
+    attempt_select: true,
+    attempt_insert: true,
+    attempt_insert_created: false,
+    attempt_insert_status: false,
+    attempt_count: true,
+    attempt_status: true,
+    attempt_binding: false,
+    attempt_expiry: false,
+    attempt_delete: false,
+    admin_revoke_fn: false,
+    public_revoke_fn: false,
+    api_cred: false,
+    api_totp: false,
+    api_attempt: false,
+    worker_cred: false,
+    worker_totp: false,
+    worker_attempt: false,
+    worker_attempt_delete: false,
+    worker_step: true,
+    worker_step_0063: false,
+    public_step_0063: false,
+    admin_step: false,
+  });
+  // worker adımı yalnız fonksiyonla çalıştırır; iç fonksiyon ona kapalı.
+  assert.equal(typeof (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('admin_password_attempt', 10) AS n`))[0]?.n, 'number');
+  await assert.rejects(query(workerUrl, `SELECT platform.retention_step_0063('job_run', 10)`), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT 1 FROM identity.admin_password_attempt LIMIT 1'), /permission denied/);
+  await assert.rejects(query(apiUrl, 'SELECT 1 FROM identity.admin_local_credential LIMIT 1'), /permission denied/);
+
+  // 8. Geri alma: tablolar, tetikleyiciler ve dizin gider; saklama adımı 0063'e döner ve worker onu çağırabilir; yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 64).length);
+  const [back] = await query<Record<string, string | number | boolean | null>>(
+    migratorUrl,
+    `SELECT to_regclass('identity.admin_local_credential')::text AS credential, to_regclass('identity.admin_totp')::text AS totp,
+            to_regclass('identity.admin_password_attempt')::text AS attempt, to_regclass('identity.admin_user_local_email_uq')::text AS email_index,
+            to_regprocedure('identity.admin_local_auth_changed_revoke()')::text AS revoke_fn,
+            to_regprocedure('platform.retention_step_0063(text,integer)')::text AS step_0063,
+            array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker`,
+  );
+  assert.deepEqual(back, { credential: null, totp: null, attempt: null, email_index: null, revoke_fn: null, step_0063: null, n: 22, worker: true });
+  assert.equal(typeof (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('job_run', 10) AS n`))[0]?.n, 'number');
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  const [again] = await query<{ n: number; worker_inner: boolean }>(
+    migratorUrl,
+    `SELECT array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
+  );
+  assert.deepEqual(again, { n: 23, worker_inner: false });
 });

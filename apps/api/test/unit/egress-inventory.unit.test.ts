@@ -21,6 +21,7 @@ const INVENTORY: Record<string, { calls: number; target: string }> = {
   'cli/routing-dataset.ts': { calls: 2, target: 'operatör: Valhalla /status ve migrator bağlantısı' },
   'cli/beta-invite.ts': { calls: 1, target: 'operatör: migrator bağlantısı' },
   'cli/admin-grant.ts': { calls: 1, target: 'operatör: migrator bağlantısı (ilk admin rolü; hedef ekrana yazılır)' },
+  'cli/admin-local.ts': { calls: 1, target: 'operatör: migrator bağlantısı (yerel admin hesabı, şifre ve doğrulayıcı sıfırlama; hedef ekrana yazılır)' },
   'cli/analytics-report.ts': { calls: 1, target: 'operatör: rapor rolü bağlantısı' },
   'platform/database.ts': { calls: 1, target: 'PostgreSQL (DATABASE_URL_*; servis başına rol)' },
   'platform/valkey.ts': { calls: 1, target: 'Valkey (VALKEY_URL)' },

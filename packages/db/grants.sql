@@ -444,6 +444,8 @@ REVOKE ALL ON FUNCTION platform.retention_step_0057(text, integer) FROM app_work
 REVOKE ALL ON FUNCTION platform.retention_step_0059(text, integer) FROM app_worker;
 -- 0063: 0060'ın adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
 REVOKE ALL ON FUNCTION platform.retention_step_0060(text, integer) FROM app_worker;
+-- 0064: 0063'ün adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
+REVOKE ALL ON FUNCTION platform.retention_step_0063(text, integer) FROM app_worker;
 
 -- İş izleme (0063; ADM-10, A-14): worker iş sonucunu, kuyruk anlık görüntüsünü ve nabzını yalnız fonksiyonla yazar,
 -- panel komutunu yalnız fonksiyonla alır ve sonuçlandırır; tablolara yetki yok. api yalnız kendi nabzını yazar.
@@ -479,6 +481,18 @@ GRANT UPDATE (last_seen_at, idle_expires_at, last_reauth_at, revoked_at, revoke_
 GRANT SELECT ON identity.admin_oidc_attempt TO app_admin;
 GRANT INSERT (id, purpose, session_id, state_hash, binding_hash, nonce_hash, expires_at) ON identity.admin_oidc_attempt TO app_admin;
 GRANT UPDATE (status, finished_at) ON identity.admin_oidc_attempt TO app_admin;
+-- Şifreli giriş (0064; AUT-01, AUT-04, PWD-04): hesap, kullanıcı adı ve şifre yalnız operatör komutuyla (tablo sahibi)
+-- yazılır; api-admin özeti okur ve yalnız maliyet yükseltmede yeniler (`password_hash`; değişim anı ve kullanıcı adı
+-- verilmez). TOTP sırrı bir kez eklenir, yalnız kabul edilen adım ilerler; silme (sıfırlama) yok. Giriş bileti dar
+-- sütunlarla açılır; bağlama, aşama ve süre güncellenmez (tetikleyici).
+GRANT SELECT ON identity.admin_local_credential TO app_admin;
+GRANT UPDATE (password_hash) ON identity.admin_local_credential TO app_admin;
+GRANT SELECT ON identity.admin_totp TO app_admin;
+GRANT INSERT (admin_user_id, secret_enc, last_step) ON identity.admin_totp TO app_admin;
+GRANT UPDATE (last_step) ON identity.admin_totp TO app_admin;
+GRANT SELECT ON identity.admin_password_attempt TO app_admin;
+GRANT INSERT (id, admin_user_id, binding_hash, stage, pending_secret_enc, expires_at) ON identity.admin_password_attempt TO app_admin;
+GRANT UPDATE (failed_count, status, finished_at, pending_secret_enc) ON identity.admin_password_attempt TO app_admin;
 GRANT INSERT ON platform.audit_log, platform.security_event TO app_admin;
 GRANT EXECUTE ON FUNCTION platform.admin_overview() TO app_admin;
 -- ADM-07 (0062): rol talebi, karar ve devre dışı bırakma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü

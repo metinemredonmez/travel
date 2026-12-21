@@ -44,6 +44,7 @@ export interface AdminMe {
   roles: string[];
   mfaAt: string;
   amr: string[];
+  authMethod: 'sso' | 'password';
   reauthValidUntil: string | null;
   idleExpiresAt: string;
   absoluteExpiresAt: string;
@@ -75,6 +76,7 @@ export function adminMe(p: AdminPrincipal): AdminMe {
     roles: [...p.roles],
     mfaAt: p.mfaAt.toISOString(),
     amr: [...p.amr],
+    authMethod: p.authMethod,
     reauthValidUntil: until !== null && until.getTime() > Date.now() ? until.toISOString() : null,
     idleExpiresAt: p.idleExpiresAt.toISOString(),
     absoluteExpiresAt: p.absoluteExpiresAt.toISOString(),

@@ -112,6 +112,7 @@ test('yeniden doğrulama penceresi 5 dakika (ADM-07 AC2)', () => {
     displayName: 'Ada',
     roles: ['admin'],
     amr: ['mfa'],
+    authMethod: 'sso',
     mfaAt: new Date(now - 60_000),
     lastReauthAt,
     idleExpiresAt: new Date(now + 60_000),

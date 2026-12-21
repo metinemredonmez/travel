@@ -107,7 +107,7 @@ export default function AdminsPage() {
 
   const reauth = async () => {
     try {
-      await session.reauth();
+      if (await session.reauth()) setError(null);
     } catch (err) {
       handle(err);
       toast(m.common.error);

@@ -18,9 +18,9 @@ Son güncelleme: 20.12.2026, ADM-07 dilimi.
 
 | Ölçü | Değer |
 | --- | --- |
-| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 94 (ADM-07'de `adminListMyAuditLogs` eklendi) |
-| api-admin'de uygulanan | 17 (ADM-S 7, ADM-07 10) |
-| Panelin kullandığı (uygulananlardan) | 17 / 17 |
+| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 97 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi eklendi) |
+| api-admin'de uygulanan | 20 (ADM-S 7, ADM-07 10, şifreli giriş 3) |
+| Panelin kullandığı (uygulananlardan) | 20 / 20 |
 | Bekleyen (dilime bağlı) | 77 |
 | İstemci sözleşmesindeki işlem (`docs/43-openapi.yaml`) | 106; hepsi uygulandı. Bilerek panel dışı: müşteri uçlarıdır, panel bunları çağırmaz. Yönetimleri admin sözleşmesindeki karşılıklarıyla (katalog, bildirim, destek, beta) yapılır. |
 | Menü öğesi | 20; 4'ü çalışan ekran (A-01, A-17, A-18, A-21), 16'sı yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |
@@ -36,6 +36,7 @@ Durum: **Var** (çalışıyor ve testli), **Yarım** (bir parçası eksik; eksik
 | Özellik | API uçları | Panel ekranı | Arka plan işi | Örnek veri | Test | Durum |
 | --- | --- | --- | --- | --- | --- | --- |
 | Oturum: SSO + MFA, yeniden doğrulama, çıkış, CSRF | 5 / 5 (`Oturum`) | `/giris` (görünümler: giriş, kayıt, şifremi unuttum, gizlilik, hizmet sözleşmesi), `/giris/donus`, A-21 Hesabım | Saatlik saklama işi: biten girişim 1 gün, oturum 90 gün sonra silinir (`admin_oidc_attempt`, `admin_session` adımları); panelde ayrı ekranı ADM-10 | Yerel IdP (`admin-dev-idp`) + `admin-grant` CLI | admin.unit (9), admin.int (12), migrations.int (0060), tarayıcı turu | Var |
+| Oturum: şifreli giriş (kullanıcı adı ya da e-posta + şifre, zorunlu doğrulama kodu), şifreyle yeniden doğrulama (21.12.2026; Karar 30, G-103) | 3 / 3 (`Oturum`) | `/giris` (şifre adımı, kod adımı, ilk girişte doğrulayıcı kurulumu), yeniden doğrulama penceresi (A-18, A-21) | Saatlik saklama işi: biten giriş bileti 1 gün sonra silinir (`admin_password_attempt` adımı) | `admin-local` CLI (hesap aç, şifre değiştir, doğrulayıcıyı sıfırla); hazır örnek hesap yok, yerelde komutla açılır | admin-password.int (11), password-hash.unit, password-policy.unit, totp.unit, migrations.int (0064), tarayıcı turu | Kısmen: kayıt, e-postayla şifre yenileme, kurtarma kodu, yerel hesapların panelden yönetimi ve QR yok |
 | A-21 Hesabım | `GET /admin/v1/me` | A-21 | — | Oturum açan kişi | admin.int; tarayıcı turu | Var |
 | A-01 Genel bakış | `GET /admin/v1/overview` | A-01 | Olay kutusu, e-posta, saklama, AI harcaması özetleri | Gerçek sayılar (boş veritabanında sıfır) | admin.int; tarayıcı turu | Yarım: kartlar sayı gösterir, yönetim ekranlarına bağlantılar yer tutucu sayfaya gider |
 | Admin kullanıcıları, rol değişikliği, dört göz, devre dışı bırakma | 7 / 7 (`Admin kullanıcıları`) | A-18 Yöneticiler ve roller: liste, ayrıntı çekmecesi, rol talebi, onay ve ret (not), devre dışı bırakma, CSV | Talep 72 saatte düşer: her listeleme ve karar önce `admin_role_requests_expire()` çağırır (ayrı zamanlanmış iş yok) | Seed: üç sentetik admin, bekleyen, reddedilmiş ve süresi dolmuş talep | admin.int (rol akışı, admin listesi), migrations.int (0062, eşzamanlı karar yarışı), tarayıcı turu | Var |

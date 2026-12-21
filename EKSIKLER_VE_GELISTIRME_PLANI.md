@@ -33,7 +33,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
   - kullanıcı API'sinde 106 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
   - 23 kuyruk ve 18 zamanlanmış iş çalışıyor;
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
-  - güvenlik P0 kapısında 34 kontrol "Geçti", "Doğrulanacak" kalmadı (Codex 6 bulguları düzeltildi, migration 0061; BUS-02, INP-02, AZ-02 CI'da yeniden Geçti, 20.12.2026); 29 "Engellendi" barındırma, admin dilimleri, web ve IdP kaydını bekliyor;
+  - güvenlik P0 kapısında 36 kontrol "Geçti", "Doğrulanacak" kalmadı (Codex 6 bulguları düzeltildi, migration 0061; BUS-02, INP-02, AZ-02 CI'da yeniden Geçti, 20.12.2026; şifreli admin girişiyle PWD-01 "Geçti", PWD-03 ve PWD-04 "Engellendi" oldu, 21.12.2026); 30 "Engellendi" barındırma, admin dilimleri, web, IdP kaydı, sızmış şifre listesi kararı ve sunucuda ölçümü bekliyor; 2 "Uygulanmaz" ([56](docs/56-guvenlik-kanit.md));
   - yönetim paneli başladı (ADM-S, 19.12.2026): SSO + MFA girişi, Genel bakış ve Hesabım çalışıyor; admin sözleşmesindeki 93 işlemin 7'si yazıldı ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
@@ -135,7 +135,8 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-43 | Tesis sahibi paneli | P10 | 4 | XL | 3 | Ö4 | Karar (PRD'de W, faz 2) |
 | G-44 | Rol talebinin karar notu sözleşmede ve panelde: not bugün veritabanına (`decision_note`) ve denetim kaydına yazılır, ama `RoleChangeRequest` şemasında alanı yok; A-18 talep listesi ve çekmecesi notu gösteremiyor. Sözleşmeye `decisionNote` eklenir, panel ret nedenini gösterir | ADM-07 tarayıcı turu (20.12.2026) | 2 | S | 5 | Ö2 | ADM-10 ile |
 | G-45 | Yerel ortamda ana API açılmıyor: "Yapılandırma eksik: PAYOUT_KEK_VERSION". Fotoğraflı giriş turunda web akışlarının başarılı yolu bu yüzden gezilemedi. Sahip yerel ortam dosyasına deneme değerini ekler; tur yeniden yapılır | Fotoğraflı giriş turu, F-O2 (20.12.2026) | 2 | S | 5 | Ö2 | W-1 öncesi |
-| G-103 | Panelde şifreli giriş (sahip, 21.12.2026; Karar 30): kullanıcı adı ya da e-posta + şifre, ardından zorunlu doğrulama uygulaması kodu (AUT-01); kayıt ol ve şifremi unuttum. SSO ikinci yol olarak kalır. **Yazılıyor (yarım):** 1. dilimin arka ucu (şifre + kod, hesabı operatör komutu açar; Argon2id, PWD-04; tek tip 401 ve hesap başına deneme sınırı, AUT-02) çalışma ağacında; commit edilmedi, gözden geçirilmedi. Giriş formu ekranda henüz yok. **Başlanmadı:** e-postayla şifre sıfırlama (AUT-03), kayıt, kurtarma kodları ve MFA sıfırlama (AUT-04), yerel hesapların panelden yönetimi (A-18), panel içi yeniden doğrulama penceresi, kurulumda QR. Ekran planı ve platform eşlemesi arka uç commit'iyle güncellenecek | Sahip, 21.12.2026 ("kullanıcı adı ve şifre neden yok") | 5 | L | 5 | Ö1 | ADM-13 (yeni) |
+| G-103 | Panelde şifreli giriş (sahip, 21.12.2026; Karar 30): kullanıcı adı ya da e-posta + şifre, ardından zorunlu doğrulama uygulaması kodu (AUT-01); kayıt ol ve şifremi unuttum. SSO ikinci yol olarak kalır. **1. dilim yapıldı (21.12.2026, migration 0064):** giriş formu, kod adımı ve ilk girişte doğrulayıcı kurulumu; şifreli hesapta yeniden doğrulama penceresi; şifre Argon2id özetiyle (PWD-04), politika en az 12 karakter (PWD-01); tek tip 401 ve kimlik, hesap, cihaz başına deneme sınırı (AUT-02, G-105); hesabı operatör komutu açar (`admin-local`). **Yarım (başlanmadı):** kayıt (form ekranda, arka ucu yok), e-postayla şifre yenileme (AUT-03; form ekranda, arka ucu yok), kurtarma kodu ve müdahale bildirimi (AUT-04), yerel hesapların panelden yönetimi (A-18), kurulumda QR (yeni bağımlılık kararı), daha büyük sızmış şifre listesi (PWD-03), üretim sunucusunda özet ölçümü (PWD-04), sunucuda hesap açma adımı ([infra/prod](infra/prod/README.md)) | Sahip, 21.12.2026 ("kullanıcı adı ve şifre neden yok") | 5 | L | 5 | Ö1 | ADM-13 |
+| G-105 | Şifreli panel girişinde kilitleme istismarı (AUT-02, P0): kullanıcı adını ya da e-postayı bilen biri hesabın deneme bütçesini doldurup sahibini girişten alıkoyabiliyordu. **Yapıldı (21.12.2026):** bu hesapla daha önce giriş tamamlamış tarayıcı (`__Host-adev` çerezi, 90 gün; imza hesaba ve şifrenin değişim anına bağlı) kendi sayacını kullanır; çerez hiçbir adımı atlatmaz. **Kalan:** sahibin hiç giriş yapmadığı yeni tarayıcı pencere boyunca bekler; aynı çıkış IP'sini paylaşan biri IP sınıfını doldurabilir; sayaçları elle sıfırlayan operatör komutu yok; sınır değerleri üretim trafiğiyle ölçülmedi | [43-api](docs/43-api.md) §10, [56](docs/56-guvenlik-kanit.md) AUT-02 | 5 | S | 5 | Ö1 | ADM-13 |
 
 #### 1.3 Web (tanıtım sitesi ve uygulama)
 
@@ -240,7 +241,7 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
 | Arka servis | 23 kuyruk, 18 zamanlanmış iş (19.12.2026, kodda) | Panel görünürlüğü (G-07); A-01'de yalnız özet | ADM-10 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 17/94 işlem kodda ve panelde (ADM-07, 20.12.2026) | 13 (G-32…G-44) | ADM-10 |
+| Yönetim | 20/97 işlem kodda ve panelde (ADM-07, 20.12.2026; şifreli giriş, 21.12.2026) | 13 (G-32…G-44) | ADM-10 |
 | Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 

@@ -26,6 +26,16 @@ export const ADMIN_SESSION_COOKIE = '__Host-asid';
 export const ADMIN_CSRF_COOKIE = '__Host-acsrf';
 /** SSO girişim çerezi: 10 dakika, SameSite=Lax (IdP dönüşü siteler arası yönlendirmedir; 43-api §10). */
 export const ADMIN_OIDC_COOKIE = '__Host-aoidc';
+/** Şifreli girişin bileti (0064): şifre adımı geçildi, kod bekleniyor. 10 dakika, SameSite=Strict; oturum DEĞİLDİR. */
+export const ADMIN_PASSWORD_COOKIE = '__Host-apwd';
+/**
+ * Bilinen cihaz çerezi (AUT-02, G-105): bu tarayıcıda bu hesapla şifre + kod girişi daha önce tamamlandı. 90 gün,
+ * HttpOnly, SameSite=Strict. Oturum DEĞİLDİR ve hiçbir adımı atlatmaz: yalnız şifre denemesinin hangi sayaca yazılacağını
+ * belirler (başkası hesabın genel bütçesini doldursa da sahibi kendi tarayıcısından girebilsin).
+ */
+export const ADMIN_DEVICE_COOKIE = '__Host-adev';
+/** Yerel (şifreli) admin hesabının `idp_issuer` değeri (0064). Kurumsal IdP bu değeri alamaz: IdP adresi https'tir. */
+export const ADMIN_LOCAL_ISSUER = 'urn:travel:admin-local';
 /** Hassas işlemden önce yeniden doğrulama penceresi (ADM-07 AC2; 43-api §10). */
 export const ADMIN_REAUTH_WINDOW_MS = 5 * 60_000;
 
@@ -38,7 +48,9 @@ export interface AdminPrincipal {
   /** Her istekte veritabanından (SES-02, AZ-05); boşsa JIT kaydı, rol atanmamış. */
   roles: AdminRoleName[];
   amr: string[];
-  /** IdP'deki son kimlik doğrulama (giriş ya da yeniden doğrulama). */
+  /** Hesabın giriş yolu: kurumsal SSO ya da şifre + TOTP (0064). Yeniden doğrulama aynı yoldan yapılır. */
+  authMethod: 'sso' | 'password';
+  /** Son kimlik doğrulama (giriş ya da yeniden doğrulama): SSO'da IdP'deki an, şifreli girişte kodun doğrulandığı an. */
   mfaAt: Date;
   lastReauthAt: Date | null;
   idleExpiresAt: Date;

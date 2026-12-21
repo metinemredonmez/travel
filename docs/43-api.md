@@ -72,7 +72,7 @@ PRD, tarayıcıdan kullanılan bir API'nin ağ düzeyinde tamamen gizlenemeyece�
   - PRD Ek A.8 kaynak listesindeki bütün uçlar spec'te var. Liste canlı olarak PRD'den ayrıştırıldı.
   - `DELETE /v1/devices` ve `DELETE /v1/me/saved-origins` kimlik parametresiyle yorumlandı.
   - Spec'te olup listede olmayan 4 uç §9'da gerekçeleriyle listeleniyor.
-- **Admin API'si: 69 yol, 93 operasyon**, hepsi `/admin/v1` altında (19.12.2026: ADM-S'te `GET /admin/v1/overview` eklendi).
+- **Admin API'si: 73 yol, 97 operasyon**, hepsi `/admin/v1` altında (19.12.2026: ADM-S'te `GET /admin/v1/overview` eklendi; 21.12.2026: şifreli girişin üç ucu eklendi, sayı spec'ten yeniden sayıldı).
 
 **OpenAPI sürümü:** 3.1.0 yayımlanmış bir sürümdür (15.02.2021). Şartname listesinde 3.2 sürümleri de var ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), [spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026).
 
@@ -2451,6 +2451,8 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 
 Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload`.
 
+Şifreli girişin hesap anahtarlı sınıfları (21.12.2026; `apps/api/src/platform/rate-limit.ts`, sayılar Varsayım; ayrıntı §10): `admin-password-pair` (kimlik + IP; 10 / 15 dk), `admin-password-account` (kimlik; 50 / saat ve 200 / gün), `admin-password-code` (hesap başına kod denemesi; 8 / 10 dk ve 100 / gün), `admin-password-device` (bilinen cihaz; 10 / 15 dk ve 50 / gün). Dördü de sayaç deposu yokken isteği reddeder.
+
 **Anahtar boyutu kuralları:**
 
 - **IP** yalnız doğrulanmış CDN bağlantısındaki başlıktan alınır. İstemcinin gönderdiği `X-Forwarded-For` kullanılmaz (NET-02).
@@ -2752,6 +2754,9 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 2 | POST | `/admin/v1/auth/oidc/start` | SSO girişini başlat | SSO öncesi (girişim çerezi) | — | — | `admin-auth` | — | — | TOK-03, AUT-01, NET-02 |
 | 3 | POST | `/admin/v1/auth/oidc/callback` | SSO girişini tamamla | SSO öncesi (girişim çerezi) | — | — | `admin-auth` | — | — | AUT-01, TOK-01, TOK-03, TOK-05, SES-02, AZ-05, LOG-01 |
 | 4 | POST | `/admin/v1/auth/reauth` | Yeniden kimlik doğrulama başlat | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` | — | — | AUT-01, SES-03 (P1), TOK-03 |
+| 4a | POST | `/admin/v1/auth/password/login` | Şifreyle giriş, 1. adım: şifre (oturum açmaz; 21.12.2026) | giriş öncesi (şifre bileti) | — | — | `admin-auth` + `admin-password-pair`, `admin-password-account` (bilinen cihazda yalnız `admin-password-device`) | — | ADM-07 | AUT-01, AUT-02, PWD-04, LOG-01 |
+| 4b | POST | `/admin/v1/auth/password/verify` | Şifreyle giriş, 2. adım: kod (oturum açar) | giriş öncesi (şifre bileti) | — | — | `admin-auth` + `admin-password-code` | — | ADM-07 | AUT-01, AUT-02, SES-02, LOG-01 |
+| 4c | POST | `/admin/v1/auth/password/reauth` | Şifre + kodla yeniden kimlik doğrulama (yalnız yerel hesap) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` + `admin-password-code` | — | ADM-07 | AUT-01, AUT-02, LOG-01, SES-03 (P1) |
 | 5 | POST | `/admin/v1/auth/logout` | Çıkış | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-write` | — | — | SES-04 |
 | 6 | GET | `/admin/v1/me` | Admin oturumum | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-05 |
 | 6a | GET | `/admin/v1/overview` | Genel bakış sayıları (A-01; yalnız sayı, kişisel veri yok; 19.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-01, AZ-05 |
@@ -2879,6 +2884,60 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 - Yeniden doğrulama: `prompt=login` ve `max_age=0`; dönüşte aynı IdP hesabı ve girişimden sonraki `auth_time` gerekir. Başka hesap ya da eski `auth_time` reddedilir, oturum açık kalır. 5 dakika geçerlidir.
 - Sorgu parametreleri kapalı listedir: tanımsız parametre 422 (oturum uçlarına da `422` yanıtı eklendi).
 
+**Şifreli giriş: arka uç (ADM-S dilim A, 21.12.2026):**
+
+Sahip kararı (21.12.2026): panelde klasik kullanıcı adı + şifre girişi olacak. Bu dilim yalnız arka uçtur; panel ekranı ayrı dilimdir (aşağıda "Açık soru"). Kod: `apps/api/src/modules/backoffice/admin-password.ts`, `apps/api/src/platform/{password-hash,password-policy,totp}.ts`, `apps/api/src/cli/admin-local.ts`; şema [41-data-model.md](41-data-model.md) §3.1 (0064). Kontrol kimlikleri sahibin güvenlik kataloğundaki kartlardır.
+
+- **Kimlik.** Yerel hesap bir `identity.admin_user` satırıdır (`idp_issuer = 'urn:travel:admin-local'`, `idp_subject` rastgele). SSO akışı değişmedi; iki yol aynı oturum tablosunu, aynı çerezleri (`__Host-asid`, `__Host-acsrf`), aynı rol kapısını ve aynı boşta 30 dk / mutlak 8 saat sürelerini kullanır. `AdminMe.authMethod` (`sso` ya da `password`) hesabın yolunu söyler; panel yeniden doğrulamada buna göre uç seçer.
+- **İki adım (AUT-01).**
+
+  | Adım | Uç | Girdi | Sonuç |
+  | --- | --- | --- | --- |
+  | 1 | `POST /admin/v1/auth/password/login` | `identifier` (kullanıcı adı ya da e-posta), `password` | Oturum **açılmaz**. 10 dakikalık bilet çerezi `__Host-apwd` (HttpOnly, Secure, SameSite=Strict) ve `next`: `totp` ya da `enroll`. İlk girişte `enrollment.secret` (base32) ve `enrollment.otpauthUri` döner. |
+  | 2 | `POST /admin/v1/auth/password/verify` | `code` (6 hane) | Bilet + doğru kod oturumu açar (`amr`: `pwd`, `otp`), bilet çerezi silinir, yanıt `AdminMe`. İlk girişte doğrulayıcı kaydı aynı adımda tamamlanır. |
+
+  Yalnız bilet çerezi taşıyan istek hiçbir oturumlu uca erişemez (401). Bilet veritabanında yalnız özetiyle durur ve çerezi alan tarayıcıya bağlıdır.
+- **TOTP.** RFC 6238, SHA-1, 6 hane, 30 saniye, ±1 adım. Kabul edilen adım saklanır: aynı ya da daha eski adımın kodu ikinci kez kabul edilmez. Sır veritabanında AES-256-GCM ile şifreli durur; anahtar admin `ADMIN_PEPPER` değerinden HKDF ile ayrı etiketle türetilir (yeni ortam değişkeni yok). Doğrulayıcı uygulamada görünen ad panelin alan adıdır (`ADMIN_PUBLIC_ORIGIN`).
+- **Şifre (PWD-01, PWD-03, PWD-04).** En az 12, en çok 128 karakter; bileşim kuralı yok. Yaygın şifreler, tekrar ve klavye sırası kalıpları ile kullanıcı adı, e-posta, görünen ad, ürün kod adı ve panel alan adını içeren şifreler reddedilir; liste yüklenemezse şifre kabul edilmez. Özet Argon2id (19 MiB, 2 geçiş, 1 iş parçacığı; Node.js yerleşik `crypto.argon2`, yeni bağımlılık yok); maliyet sürümlüdür ve başarılı girişte eski maliyetli özet yenilenir. Eşzamanlı özet hesabı sınırlıdır; sıra dolarsa 503 (RES-01).
+- **Deneme sınırları (AUT-02).** IP sınıfı `admin-auth` kapıda geçerlidir. Ek olarak:
+
+  | Sınıf | Anahtar | Sınır |
+  | --- | --- | --- |
+  | `admin-password-pair` | kimlik + IP | 10 / 15 dk |
+  | `admin-password-account` | kimlik (kullanıcı adı ya da e-posta) | 50 / saat, 200 / gün |
+  | `admin-password-code` | hesap (kod denemesi; giriş ve yeniden doğrulama ortak) | 8 / 10 dk, 100 / gün |
+  | `admin-password-device` | bilinen cihaz (şifre adımı; çift ve kimlik sayacının yerine) | 10 / 15 dk, 50 / gün |
+
+  Kimlik, hesap var olsun olmasın aynı anahtarla sayılır. Sayaç deposu yoksa giriş reddedilir (503). Bir bilette 5. yanlış kod bileti bitirir. Kalıcı hesap kilidi yoktur; sınır dolunca 429 ve `Retry-After` döner.
+- **Bilinen cihaz (AUT-02 "meşru kurtarma"; G-105, 21.12.2026).** Giriş tamamlanınca tarayıcıya `__Host-adev` çerezi yazılır (HttpOnly, Secure, SameSite=Strict, 90 gün; her girişte süresi uzar). Değeri rastgele bir cihaz kimliği ve HMAC-SHA-256 imzasıdır; imza hesaba ve şifrenin son değişim anına bağlıdır (anahtar `ADMIN_PEPPER` değerinden ayrı etiketle türetilir; sunucuda saklanan bir kayıt yok).
+  - Bu çerezi taşıyan şifre denemesi kimlik + IP ve kimlik sayacına değil cihazın kendi sayacına yazılır. Kullanıcı adını bilen biri hesabın genel bütçesini doldursa da sahibi daha önce giriş yaptığı tarayıcıdan girebilir; yalnız yeni bir tarayıcı pencere boyunca bekler.
+  - Çerez oturum değildir ve hiçbir adımı atlatmaz: şifre ve kod yine istenir. Başka hesapta, imzası bozukken ve şifre değişince geçmez. Çıkışta silinmez. Çalınan çerez en çok cihaz sayacı kadar deneme verir.
+  - Aynı tarayıcıda ikinci bir yerel hesapla giriş çerezi o hesaba çevirir (tek çerez); ilk hesap o tarayıcıda yeniden "yeni tarayıcı" sayılır.
+  - Kapsamadığı durum: IP sınıfı `admin-auth` (IP başına 10 dakikada 20) kapıda herkese uygulanır; aynı çıkış IP'sini paylaşan biri bu bütçeyi doldurursa bilinen cihaz da o IP'den bekler.
+- **Yanıtlar.**
+
+  | Durum | Yanıt |
+  | --- | --- |
+  | Hesap yok, şifre yanlış, hesap devre dışı ya da hesap SSO hesabı | Aynı 401 `unauthenticated`; hesap yokken de aynı maliyette özet hesaplanır. |
+  | Bilet yok, başka tarayıcıya ait, süresi geçmiş ya da kullanılmış; 5. yanlış kod | 401 `unauthenticated`; bilet çerezi silinir, istemci şifre adımına döner. |
+  | Kod yanlış, bilet açık | 401 `mfa-required`; istemci kodu yeniden sorar. |
+  | Yeniden doğrulamada şifre ya da kod yanlış; hesap SSO hesabı | 401 `reauth-required`; oturum açık kalır, pencere açılmaz. |
+  | Sınır aşıldı | 429 `rate-limited` |
+
+  Neden istemciye ayrıştırılmaz; sabit neden koduyla `auth.admin_password.failed` güvenlik olayına yazılır (LOG-02). Kimlik olayda yalnız HMAC olarak durur; şifre, kod ve sır hiçbir kayda girmez.
+- **Yeniden doğrulama (ADM-07 AC2).** `POST /admin/v1/auth/password/reauth`: açık oturum, CSRF token'ı, `password` ve `code`. Başarılıysa `reauthValidUntil` 5 dakika ileri alınır. SSO hesabı bu ucu kullanamaz; kendi ucu `POST /admin/v1/auth/reauth` değişmedi.
+- **Hesap yönetimi (AUT-04).** Yerel hesabı yalnız operatör komutu açar, şifresini değiştirir ve doğrulayıcısını sıfırlar:
+
+  ```bash
+  pnpm --filter @travel/api admin-local -- create --username <ad> --email <e-posta> --name "<görünen ad>"
+  pnpm --filter @travel/api admin-local -- set-password --username <ad>
+  pnpm --filter @travel/api admin-local -- reset-mfa --username <ad>
+  ```
+
+  Komut tablonun sahibiyle (`DATABASE_URL_MIGRATOR`) bağlanır ve hedef veritabanını ekrana yazar. Şifre argüman olarak alınmaz; uçbirimde yankısız sorulur ve panelle aynı politikadan geçer. Hesap rolsüz açılır; rol `admin-grant` ya da ikinci admin onayıyla verilir. Şifre değişince ve doğrulayıcı sıfırlanınca hesabın açık oturumları ve bekleyen biletleri veritabanı tetikleyicisiyle kapanır. Panel süreci (`app_admin`) hesap açamaz, şifre zamanını ve doğrulayıcı sırrını değiştiremez. Her çalışma denetim kaydına yazılır (`backoffice.admin_user.create`, `backoffice.admin_password.set`, `backoffice.admin_totp.reset`).
+- **Denetim kaydı (LOG-01).** Giriş `backoffice.admin_session.login` (`method: password`), doğrulayıcı kaydı `backoffice.admin_totp.enroll`, yeniden doğrulama `backoffice.admin_session.reauth`.
+- **Test.** `apps/api/test/admin-password.int.test.ts` (10 senaryo), `apps/api/test/unit/{password-hash,password-policy,totp}.unit.test.ts` (TOTP için RFC 4226 ve RFC 6238 test vektörleri), `packages/db/test/migrations.int.test.ts` (0064).
+
 **Koordinatör kararları (11.12.2026):**
 
 - Belge kanıtı ve hak belgeleri ayrı `evidence` bucket'ına yüklenir. Kanıt türleri `media` bucket'ına hiç gitmez ([41-data-model.md](41-data-model.md) §3.11).
@@ -2891,6 +2950,9 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 
 - Kurumsal IdP, ID token'da MFA tamamlandığını `amr`/`acr` ile bildirir. IdP seçimi [40-architecture.md](40-architecture.md)'de.
 - Yeniden kimlik doğrulama penceresi 5 dakikadır.
+- Şifreli girişte ikinci adım olarak TOTP yeterli sayıldı. AUT-01 kartı passkey ve güvenlik anahtarı seçeneklerinin değerlendirilmesini ister; bu değerlendirme yapılmadı.
+- Argon2id maliyeti (19 MiB, 2 geçiş, 1 iş parçacığı) PWD-04 kartındaki başlangıç değeridir. Üretim donanımında ölçüm yapılmadı (durum: Doğrulanacak); yerel geliştirme makinesinde bir özet yaklaşık 20 ms sürdü.
+- Şifreli girişin deneme sınırları (yukarıdaki tablo) ölçüme değil tahmine dayanır.
 
 ### Öneri
 
@@ -2984,6 +3046,18 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
   - 41: konu bazlı (`subject_type`) revizyon; durumlar `draft`, `submitted`, `approved`, `rejected`, `withdrawn`, `applied`, `stale`.
   - Admin spec: tesis düzeyinde revizyon; durumlar `pending`, `approved`, `rejected`, `withdrawn`.
   - Koordinatör kararı (11.12.2026): API tesis düzeyinde revizyon paketi sunar, içte 41'in konu bazlı satırlarına açılır. Durum eşlemesi: API `pending` = 41 `submitted`; API `approved` = 41 `approved` ya da `applied`; `rejected` ve `withdrawn` aynı; 41'in `draft` ve `stale` durumları API'de görünmez (`stale` revizyonun onayı `409` döner).
+- **Şifreli girişte bu dilimde olmayanlar (yarım).**
+  - Panel ekranı: giriş formu, kod ve kurulum adımı ile yeniden doğrulama penceresi üç ucu çağırır (21.12.2026). Kayıt ve şifremi unuttum formları ekranda durur ama istek göndermez; arka uçları yok.
+  - E-postayla şifre sıfırlama ve kayıt: yok. Şifreyi yalnız operatör komutu değiştirir.
+  - Kurtarma kodu: yok. Doğrulayıcısını kaybeden yönetici için tek yol operatör komutudur (`reset-mfa`).
+  - Kullanıcıya bildirim: şifre değişimi ve doğrulayıcı sıfırlamada e-posta gitmiyor. AUT-04 kartı müdahalenin kullanıcıya bildirilmesini ister; bu parça eksik.
+  - Yerel hesapların panelden yönetimi (listeleme, devre dışı bırakma dışında): yok.
+  - QR çizimi: uç `otpauth://` adresini verir; çizim panelin işidir.
+- **İlk giriş penceresi.** Doğrulayıcı ilk girişte kaydedilir; o ana kadar hesabı yalnız şifre korur. Hesabı açan kişi ilk girişi hemen yapmalıdır. Kayıt için ayrı, tek kullanımlık bir davet kodu istenirse ayrı iş.
+- **Pepper değişimi.** `ADMIN_PEPPER` değişirse saklanan TOTP sırları açılamaz; yerel yöneticilerin doğrulayıcısı `reset-mfa` ile sıfırlanmalıdır. Anahtar sürümleme yok.
+- **Yaygın şifre listesi küçük.** Liste elle derlenmiş birkaç yüz değer ve kalıp kuralıdır; sızmış şifre derlemesi değildir. PWD-03'ün "bilinen sızmış" kısmı bu yüzden kısmen karşılanır (durum: Doğrulanacak). Daha büyük, lisansı uygun bir yerel liste eklenebilir; tam şifre dış servise gönderilmez.
+- **Rolsüz yeniden doğrulama (kapandı, 21.12.2026).** `adminPasswordReauth` da SSO ucu `adminStartReauth` gibi rolsüz hesaba kapalıdır (403); rolsüz hesabın yeniden doğrulama gerektiren bir işlemi yok.
+- **Geçici kilitleme (kapandı, 21.12.2026; G-105).** Kimlik bütçesini (50 / saat, 200 / gün) bilerek dolduran biri hesabın sahibini artık alıkoyamaz: daha önce giriş yapılmış tarayıcı kendi sayacını kullanır ("Bilinen cihaz"). Kalan durumlar: sahibin hiç giriş yapmadığı yeni bir tarayıcı pencere boyunca bekler; aynı çıkış IP'sini paylaşan biri IP sınıfını doldurabilir. Sayaçları elle sıfırlayan bir operatör komutu yok.
 - **Admin CSRF ucu.** `GET /admin/v1/auth/csrf` admin'de korundu. Admin de aynı origin'de olduğu için istemci API'sindeki gibi okunabilir `__Host-acsrf` çerezine geçilebilir. Koordinatör kararı (11.12.2026): MVP'de `GET /admin/v1/auth/csrf` korunur; geçiş ikinci turda değerlendirilir.
 
 ---

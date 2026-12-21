@@ -1,4 +1,4 @@
-# P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
+# P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi; 21.12.2026: şifreli admin girişi, AUT-01, AUT-02, AUT-04, PWD-01, PWD-03, PWD-04). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
   build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
@@ -195,7 +195,11 @@ results:
       - "apps/api/test/admin.int.test.ts › yeniden doğrulama: aynı hesap ve taze auth_time ile 5 dakika geçerli; başka hesap reddedilir ve oturum açık kalır"
       - "apps/api/test/unit/admin.unit.test.ts › MFA kararı: amr ya da acr kanıtı zorunlu (AUT-01)"
       - "packages/db/test/migrations.int.test.ts › Admin oturumu (0060): oturumun MFA kanıtı ve bağı değişmez, MFA kanıtı olmayan oturum yazılamaz; app_admin bu alanları güncelleyemez"
-    note: "CI koşusu 50485134002 ve CodeQL koşusu 50485134037 (8e01ec3) yeşil. ADM-S (19.12.2026); admin için tek giriş yolu SSO."
+      - "apps/api/test/admin-password.int.test.ts › ilk giriş doğrulayıcıyı kaydeder, sonraki giriş kod ister; şifre adımı oturum açmaz (AUT-01, SES-02, LOG-01)"
+      - "apps/api/test/admin-password.int.test.ts › kod bir kez kabul edilir; yanlış kodda bilet açık kalır, 5. yanlışta biter (AUT-01, AUT-02)"
+      - "apps/api/test/admin-password.int.test.ts › bilet: çerezsiz, başka tarayıcıya ait, süresi geçmiş ya da kullanılmış bilet oturum açmaz"
+      - "apps/api/test/unit/totp.unit.test.ts › kod yeniden kullanılamaz: kabul edilen adım ve öncesi reddedilir, sonraki adım kabul edilir"
+    note: "SSO yolu: CI koşusu 50485134002 ve CodeQL koşusu 50485134037 (8e01ec3) yeşil (ADM-S, 19.12.2026). Şifre + TOTP yolu (Karar 30, G-103; 21.12.2026): yerelde geçti, CI koşusu bu dilimin commit'iyle. Açık: doğrulayıcı ilk girişte kaydedilir (o ana kadar hesabı yalnız şifre korur); passkey değerlendirilmedi."
   AUT-02:
     status: pass
     test: "apps/api/test/captcha.int.test.ts"
@@ -210,7 +214,11 @@ results:
       - "apps/web/lib/login-link.test.ts › D3-01: token yalnız # parçasından ve tam biçimde; yalnız 200 oturum"
       - "tarayıcı kontrolü (yerel, 18.12.2026) › D3-01: sayfa açılınca istek yok, tıklamayla oturum, kullanılmış bağlantıda oturum yok"
       - "CI kanıt eseri: evidence-SHA (eşleme tools/ci-gates/evidence-map.json)"
-    note: "D2-01 düzeltildi (sahip kararı: e-postada giriş bağlantısı); CAPTCHA'lı ek kod tavanı e-posta başına 10 dakikada 1. D3-01 düzeltildi: bağlantının hedefi web sayfası /giris/baglanti eklendi (sahip kararı 18.12.2026). Mutasyon: bağlantıya kilit uygulanınca ya da tek kullanım kaldırılınca test düşüyor. Tarayıcı kontrolü henüz CI'da değil. CI kanıt pilotu."
+      - "apps/api/test/admin-password.int.test.ts › hesap yok, şifre yanlış, hesap devre dışı, SSO hesabı: aynı 401, bilet yok; neden yalnız güvenlik olayında (AUT-02, LOG-02)"
+      - "apps/api/test/admin-password.int.test.ts › hesap sayaçları: kimlik + IP çifti 15 dakikada 10; hesap var olsun olmasın aynı; doğru şifre de sayaca takılır (AUT-02)"
+      - "apps/api/test/admin-password.int.test.ts › kod sayacı hesap başınadır: birden çok biletle bölünemez; 10 dakikada 8 (AUT-02)"
+      - "apps/api/test/admin-password.int.test.ts › bilinen cihaz: hesabın bütçesini başkası doldursa da daha önce giriş yapmış tarayıcı girer, yeni tarayıcı 429; çerez başka hesapta, bozukken ve şifre değişince geçmez; cihazın kendi sayacı var (AUT-02, G-105)"
+    note: "D2-01 düzeltildi (sahip kararı: e-postada giriş bağlantısı); CAPTCHA'lı ek kod tavanı e-posta başına 10 dakikada 1. D3-01 düzeltildi: bağlantının hedefi web sayfası /giris/baglanti eklendi (sahip kararı 18.12.2026). Mutasyon: bağlantıya kilit uygulanınca ya da tek kullanım kaldırılınca test düşüyor. Tarayıcı kontrolü henüz CI'da değil. CI kanıt pilotu. Şifreli admin girişi (G-103, G-105; 21.12.2026): sayaçlar, tek tip yanıt ve bilinen cihaz sayacı testli, kalıcı kilit yok; hesabın bütçesini dolduran biri sahibini bilinen tarayıcısından alıkoyamaz. Kalan: yeni tarayıcı pencere boyunca bekler; aynı çıkış IP'sini paylaşan biri IP sınıfını doldurabilir. Yerelde geçti; CI koşusu bu dilimin commit'iyle."
   AUT-03:
     status: pass
     test: "apps/api/test/trip-invites.int.test.ts"
@@ -221,7 +229,10 @@ results:
       - "apps/api/test/data-export.int.test.ts › tek seferlik indirme"
   AUT-04:
     status: blocked
-    note: "Bekleyen: gerçek IdP kaydı. MFA faktörü ve kurtarma IdP'de; uygulamada admin için yerel MFA, kurtarma ya da parola yolu yok (ADM-S)."
+    test: "apps/api/test/admin-password.int.test.ts"
+    evidence:
+      - "apps/api/test/admin-password.int.test.ts › operatör komutu: şifre argüman değil; politika uygulanır; şifre değişimi ve doğrulayıcı sıfırlama oturumları kapatır (AUT-04, PWD-01, PWD-03)"
+    note: "Bekleyen: kullanıcı bildirimi ve kurtarma kodu; SSO için gerçek IdP kaydı. Yerel hesapta (G-103, 21.12.2026) faktör yalnız operatör komutuyla sıfırlanır, oturumlar kapanır, denetim kaydı yazılır; müdahalenin hesap sahibine bildirimi ve tek kullanımlık kurtarma kodu yok. SSO yolunda MFA faktörü ve kurtarma IdP'de."
   AUT-05:
     status: pass
     test: "apps/api/test/captcha.int.test.ts"
@@ -504,14 +515,30 @@ results:
       - "apps/api/test/assistant-parse.int.test.ts › bütçe defteri"
     note: "Bekleyen: P-03 barındırma. NAT arkasındaki meşru kullanıcı CAPTCHA ile geçer (testli). Dağıtık aşım testi farklı istemci adresi ister (güvenilir vekil barındırmayla)."
   PWD-01:
-    status: not_applicable
-    justification: "Uygulamada parola yok: son kullanıcı e-posta kodu ve OIDC, admin IdP (40 §14.1). IdP seçilince parola politikası dökümü eklenir."
+    status: pass
+    test: "apps/api/test/unit/password-policy.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/password-policy.unit.test.ts › politika sürümlü: yönetici en az 12, en çok 128 karakter (PWD-01; ikinci adım zorunlu olduğu için 8 üstü)"
+      - "apps/api/test/unit/password-policy.unit.test.ts › bileşim kuralı yok: yalnız küçük harfli uzun cümle, boşluk ve Unicode kabul edilir"
+      - "apps/api/test/admin-password.int.test.ts › operatör komutu: şifre argüman değil; politika uygulanır; şifre değişimi ve doğrulayıcı sıfırlama oturumları kapatır (AUT-04, PWD-01, PWD-03)"
+    note: "Yalnız yönetim paneli (Karar 30, G-103; 21.12.2026): şifre + zorunlu doğrulama kodu, alt sınır 12. Şifre bugün yalnız operatör komutuyla belirlenir; kayıt ve sıfırlama eklendiğinde aynı politika işlevini kullanır. Son kullanıcıda parola yok. Yerelde geçti; CI koşusu bu dilimin commit'iyle."
   PWD-03:
-    status: not_applicable
-    justification: "Uygulamada parola yok (PWD-01 gerekçesi). IdP'nin sızmış parola koruması IdP seçilince eklenir."
+    status: blocked
+    test: "apps/api/test/unit/password-policy.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/password-policy.unit.test.ts › yaygın şifreler ve kalıplar reddedilir (PWD-03)"
+      - "apps/api/test/unit/password-policy.unit.test.ts › bağlama özgü değerler: kullanıcı adı, e-posta, görünen ad, ürün ve alan adı şifrede geçemez"
+      - "apps/api/test/unit/password-policy.unit.test.ts › liste yüklenemezse kapalı kalır: her şifre reddedilir, sessizce geçilmez (PWD-03)"
+    note: "Bekleyen: sızmış şifre listesi kararı (indirme ve lisans). Denetim çevrimdışı; gömülü liste küçük (elle derlenmiş yaygın şifreler ve kalıp kuralları), kamuya açık sızıntı derlemesi değil. Yalnız yönetim paneli."
   PWD-04:
-    status: not_applicable
-    justification: "Parola saklanmaz; migration'larda parola sütunu yok (17.12.2026 taraması). OTP kodları HMAC-SHA-256 + pepper ile saklanır."
+    status: blocked
+    test: "apps/api/test/unit/password-hash.unit.test.ts"
+    evidence:
+      - "apps/api/test/unit/password-hash.unit.test.ts › üretim maliyeti: Argon2id, 19 MiB, 2 geçiş, 1 iş parçacığı; PHC metni ve doğrulama (PWD-04)"
+      - "apps/api/test/unit/password-hash.unit.test.ts › maliyet sürümü değişince eski özet doğrulanır ve yenilenmesi istenir"
+      - "apps/api/test/unit/password-hash.unit.test.ts › kapasite (RES-01): eşzamanlı hesap sınırlı, sıra dolunca PasswordHashBusyError; sıra boşalınca yeniden çalışır"
+      - "apps/api/test/admin-password.int.test.ts › maliyet sürümü eski özet başarılı girişte yenilenir; yanlış şifrede yenilenmez (PWD-04)"
+    note: "Bekleyen: üretim sunucusunda ölçüm. Yönetici şifresi yalnız Argon2id özeti olarak saklanır (0064), maliyet sürümlü. Yerel ölçüm tek özet için yaklaşık 15 ms (Apple M1 Max, Node 26; 21.12.2026); gerçek yük ölçümü yapılmadı. OTP kodları HMAC-SHA-256 + pepper ile saklanır."
   PRS-01:
     status: pass
     test: "apps/api/test/unit/identity.unit.test.ts"

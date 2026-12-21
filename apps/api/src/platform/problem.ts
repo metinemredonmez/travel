@@ -185,6 +185,30 @@ export const Problems = {
     title: 'Giriş tamamlanamadı',
     detail: 'Girişi baştan başlatın.',
   }),
+  /**
+   * Şifreli admin girişi (0064; AUT-02): hesap yok, devre dışı, şifre yanlış, bilet yok ya da bitmiş. Neden ayırt
+   * edilmez; istemci şifre adımına döner.
+   */
+  adminPasswordFailed: (): ProblemInit => ({
+    status: 401,
+    code: 'unauthenticated',
+    title: 'Giriş yapılamadı',
+    detail: 'Bilgileri kontrol edip yeniden deneyin.',
+  }),
+  /** Şifre adımı geçildi, kod yanlış ve bilet hâlâ açık (AUT-01): istemci kodu yeniden sorar. */
+  adminCodeInvalid: (): ProblemInit => ({
+    status: 401,
+    code: 'mfa-required',
+    title: 'Kod doğrulanamadı',
+    detail: 'Doğrulama kodunu kontrol edip yeniden girin.',
+  }),
+  /** Açık oturumda şifreyle yeniden doğrulama başarısız: oturum açık kalır, hassas işlem penceresi açılmaz. */
+  adminPasswordReauthFailed: (): ProblemInit => ({
+    status: 401,
+    code: 'reauth-required',
+    title: 'Yeniden doğrulama başarısız',
+    detail: 'Şifreyi ve doğrulama kodunu kontrol edip yeniden deneyin.',
+  }),
   unauthenticated: (bearer = false): ProblemInit => ({
     status: 401,
     code: 'unauthenticated',

@@ -1,11 +1,18 @@
 // /admin/v1/auth/* ve /admin/v1/me — operationId adminGetCsrf, adminStartSso, adminCompleteSso, adminStartReauth,
-// adminLogout, adminGetMe (ADM-S; 43-openapi-admin.yaml). Kimlik, rol, Origin/CSRF, gövde şeması ve hız sınıfı
-// admin platform kapılarında spec'ten uygulanır; burada yalnız akış.
+// adminPasswordLogin, adminPasswordVerify, adminPasswordReauth, adminLogout, adminGetMe (ADM-S; 43-openapi-admin.yaml).
+// Kimlik, rol, Origin/CSRF, gövde şeması ve hız sınıfı admin platform kapılarında spec'ten uygulanır; burada yalnız akış.
 import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { AdminPrincipal } from '../../platform/admin-access.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
+import {
+  AdminPassword,
+  type AdminPasswordLoginInput,
+  type AdminPasswordLoginResult,
+  type AdminPasswordReauthInput,
+  type AdminPasswordVerifyInput,
+} from './admin-password.js';
 import { AdminSessions } from './admin-sessions.js';
 import { type AdminMe, type AdminOidcCallbackInput, type AdminOidcStartResult, AdminSso, adminMe } from './admin-sso.js';
 
@@ -21,6 +28,7 @@ export class AdminAuthController {
   constructor(
     private readonly sso: AdminSso,
     private readonly sessions: AdminSessions,
+    private readonly password: AdminPassword,
   ) {}
 
   /** WEB-03: oturuma bağlı token; panel bellekte tutar ve her yazmada `X-CSRF-Token` başlığıyla gönderir. */
@@ -62,6 +70,33 @@ export class AdminAuthController {
     const out = await this.sso.start('reauth', principal(req), res);
     res.setHeader('Cache-Control', 'private, no-store');
     return out;
+  }
+
+  /** Şifreli giriş, 1. adım (AUT-01): oturum açmaz; bilet çerezi ve sıradaki adım (kod ya da ilk kayıt) döner. */
+  @Post('auth/password/login')
+  @HttpCode(200)
+  @AllowedQuery()
+  async passwordLogin(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminPasswordLoginResult> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.password.login(req.body as AdminPasswordLoginInput, req, res);
+  }
+
+  /** Şifreli giriş, 2. adım: bilet + doğru kod oturum açar. */
+  @Post('auth/password/verify')
+  @HttpCode(200)
+  @AllowedQuery()
+  async passwordVerify(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminMe> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.password.verify(req.body as AdminPasswordVerifyInput, req, res);
+  }
+
+  /** Yerel hesapta yeniden doğrulama (ADM-07 AC2): şifre + kod; SSO hesabı `auth/reauth` kullanır. */
+  @Post('auth/password/reauth')
+  @HttpCode(200)
+  @AllowedQuery()
+  async passwordReauth(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminMe> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.password.reauth(principal(req), req.body as AdminPasswordReauthInput, res);
   }
 
   /** SES-04: oturum sunucuda iptal edilir; çerezler silinir. */

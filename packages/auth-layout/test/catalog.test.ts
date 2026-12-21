@@ -116,7 +116,13 @@ test('CSS: her fotoğrafın zemin rengi ve kırpma odağı katalogla aynı; prel
   assert.ok(card.indexOf('"ap-media') < card.indexOf('"ac-captions"'), 'yazılar fotoğraf bölgesinin içinde');
   assert.ok(!/\.ac-caption[^{]*\{[^}]*(?:background|border|backdrop-filter):/.test(css), 'yazının kutusu yok');
   assert.match(css, /\.ac-shade \{[^}]*linear-gradient\(to top, var\(--ap-scrim/, 'yazının altında koyu geçiş');
-  assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*\.ac-side \.ac-slide,\s*\.ac-side \.ac-caption \{\s*animation: none;/, 'hareket azaltma ayarında geçiş yok');
+  assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*\.ac-side\[data-slides\] \.ac-slide,\s*\.ac-side\[data-slides\] \.ac-caption \{\s*animation: none;/, 'hareket azaltma ayarında geçiş yok');
+  // Hareket azaltma kuralı koleksiyon kuralından zayıf olmamalı: yoksa geçiş sürer, tek görünen fotoğraf kaybolur.
+  const weight = (sel: string) => (sel.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length;
+  const on = /\n(\.ac-side\[data-slides="3"\] \.ac-slide) \{\s*animation: ac-slide/.exec(css)?.[1];
+  const off = /prefers-reduced-motion: reduce\)\s*\{\s*([^,{]+\.ac-slide),/.exec(css)?.[1];
+  assert.ok(on !== undefined && off !== undefined, 'iki kural da bulunmalı');
+  assert.ok(weight(off) >= weight(on) && css.indexOf(off) > css.indexOf(on), `hareket azaltma kuralı (${off}) koleksiyon kuralını (${on}) ezmeli`);
   assert.match(css, /\.ac-side\[data-paused\] :is\(\.ac-slide, \.ac-caption\) \{\s*animation-play-state: paused;/, 'geçiş durdurulabilir (WCAG 2.2.2)');
   assert.ok(card.includes('aria-pressed={paused}'), 'durdurma düğmesi durumunu bildirir');
   assert.ok(!/\.ac-caption[^{]*\{[^}]*font-weight: (?:[4-9]00|bold)/.test(css), 'fotoğrafın üstündeki yazı ince (300)');

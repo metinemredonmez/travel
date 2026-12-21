@@ -157,6 +157,21 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // Admin sınıfları (43-api §10; ADM-S). Yalnız api-admin sürecinde kullanılır; hepsi depo yoksa ret (fail-closed).
   // SSO başlatma/dönüş ve yeniden doğrulama: IP başına 10 dakikada 20 (kullanıcı OIDC sınıfıyla aynı; Varsayım).
   'admin-auth': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny', keyBy: 'ip' },
+  // Şifreli admin girişi (0064; AUT-02): IP sınıfına (`admin-auth`) ek olarak hesap anahtarlı sayaçlar. Sayaç her
+  // denemede artar (başarılı giriş dahil), hesap var olsun olmasın aynı anahtarla; kalıcı kilit yok, pencere dolunca
+  // açılır. Değerler Varsayım (üretim trafiğiyle ölçülmedi).
+  //  - çift: aynı kimlik + aynı IP, 15 dakikada 10.
+  //  - hesap: aynı kimlik, bütün IP'lerden saatte 50 ve günde 200 (dağıtık tahmin). Saldırgan bu bütçeyi doldurursa
+  //    hesabın sahibi yalnız YENİ bir tarayıcıdan giremez (pencere boyunca); bilinen tarayıcı, açık oturumlar ve SSO
+  //    etkilenmez.
+  //  - kod: şifresi doğrulanmış hesapta kod denemesi (giriş ve yeniden doğrulama), 10 dakikada 8 ve günde 100.
+  //  - cihaz (G-105): bu hesapla daha önce giriş tamamlamış tarayıcı (`__Host-adev`) çift ve hesap sayacına değil kendi
+  //    sayacına yazılır, 15 dakikada 10 ve günde 50. Böylece hesabın bütçesini dolduran biri sahibini kendi
+  //    tarayıcısından alıkoyamaz; çalınan çerez de en çok bu kadar deneme verir (ikinci adım yine zorunlu).
+  'admin-password-pair': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
+  'admin-password-account': { windows: [{ limit: 50, windowSeconds: 3_600 }, { limit: 200, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-password-code': { windows: [{ limit: 8, windowSeconds: 600 }, { limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-password-device': { windows: [{ limit: 10, windowSeconds: 900 }, { limit: 50, windowSeconds: 86_400 }], onStoreError: 'deny' },
   // Okuma ve yazma: admin başına dakikada 300 ve 60 (istemci sınıflarıyla aynı; Varsayım).
   'admin-read': { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'deny' },
   'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },

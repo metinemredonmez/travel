@@ -6,6 +6,7 @@ import type { AdminSchemas } from '@travel/contract';
 export type AdminMe = AdminSchemas['AdminMe'];
 export type AdminOverview = AdminSchemas['AdminOverview'];
 export type AdminOidcStart = AdminSchemas['AdminOidcStartResult'];
+export type AdminPasswordLoginResult = AdminSchemas['AdminPasswordLoginResult'];
 export type AdminRole = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' | 'admin';
 export type AdminUser = AdminSchemas['AdminUser'];
 export type RoleChangeRequest = AdminSchemas['RoleChangeRequest'];
@@ -60,6 +61,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly problem: Problem | null,
+    /** 429'da `RateLimit-Reset` (saniye); yoksa null. */
+    readonly retryAfterSeconds: number | null = null,
   ) {
     super(problem?.title ?? `HTTP ${status}`);
   }
@@ -72,6 +75,13 @@ export class ApiError extends Error {
 }
 
 let csrf: string | null = null;
+
+/** Oturum öncesi uçlar: CSRF token'ı yok (oturuma bağlıdır); sunucu Origin ve Fetch Metadata'ya bakar (WEB-03). */
+const PRE_SESSION = [
+  '/admin/v1/auth/oidc/',
+  '/admin/v1/auth/password/login',
+  '/admin/v1/auth/password/verify',
+];
 
 async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   try {
@@ -89,7 +99,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 async function send<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (method !== 'GET') {
-    if (csrf === null && !path.startsWith('/admin/v1/auth/oidc/')) await refreshCsrf();
+    if (csrf === null && !PRE_SESSION.some((p) => path.startsWith(p))) await refreshCsrf();
     if (csrf !== null) headers['X-CSRF-Token'] = csrf;
   }
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -103,7 +113,11 @@ async function send<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
   });
   if (res.status === 204) return undefined as T;
   const json: unknown = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
-  if (!res.ok) throw new ApiError(res.status, (json as Problem | null) ?? null);
+  if (!res.ok) {
+    const reset = Number(res.headers.get('ratelimit-reset') ?? res.headers.get('retry-after') ?? NaN);
+    const wait = res.status === 429 && Number.isFinite(reset) && reset > 0 ? Math.min(Math.ceil(reset), 86_400) : null;
+    throw new ApiError(res.status, (json as Problem | null) ?? null, wait);
+  }
   return json as T;
 }
 
@@ -128,6 +142,16 @@ export const api = {
     return me;
   },
   startReauth: () => call<AdminOidcStart>('POST', '/admin/v1/auth/reauth'),
+  // Şifreli giriş (AUT-01): 1. adım oturum açmaz, bilet çerezi yazar; 2. adım kodla oturumu açar.
+  passwordLogin: (input: { identifier: string; password: string }) =>
+    call<AdminPasswordLoginResult>('POST', '/admin/v1/auth/password/login', input),
+  passwordVerify: async (code: string) => {
+    const me = await call<AdminMe>('POST', '/admin/v1/auth/password/verify', { code });
+    forgetCsrf();
+    return me;
+  },
+  // Şifreli hesapta yeniden doğrulama: oturumlu, CSRF'li; SSO hesabı `startReauth` kullanır.
+  passwordReauth: (input: { password: string; code: string }) => call<AdminMe>('POST', '/admin/v1/auth/password/reauth', input),
   // A-18 Yöneticiler (ADM-07)
   adminUsers: allAdminUsers,
   adminUser: (id: string) => call<AdminUser>('GET', `/admin/v1/admin-users/${encodeURIComponent(id)}`),

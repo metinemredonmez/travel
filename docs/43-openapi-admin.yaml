@@ -11,9 +11,10 @@ info:
     **İç kullanım, yayımlanmaz.** `api-admin` süreci yalnız `/admin/v1` rotalarını kaydeder ve yalnız özel ağda dinler; internetten erişilemez. Admin tarayıcısı zero-trust ağ geçidi/VPN üzerinden `admin-web` ile aynı origin'e gelir (NET-02, NET-04, ADM-07 AC1).
 
     - Kimlik: kurumsal IdP ile OIDC SSO; MFA IdP'de zorunlu ve API'de `amr`/`acr` ile doğrulanır (AUT-01). Oturum: boşta 30 dk, mutlak 8 saat.
+    - Şifreli giriş (21.12.2026): yerel admin hesabı kullanıcı adı ya da e-posta + şifre ve zorunlu TOTP koduyla girer (`/admin/v1/auth/password/*`). Şifre adımı oturum açmaz; oturum kod doğrulanınca açılır (AUT-01). SSO ile aynı oturum, rol ve kapı kuralları geçerlidir; `AdminMe.authMethod` hesabın yolunu söyler.
     - `x-admin-roles`: işlemi yapabilen roller. `x-controls` P0, `x-controls-p1` P1 red-team kontrol kimlikleridir. Sunucu rolü her istekte güncel değerden okur (SES-02, AZ-05).
     - `x-requires-reauth: true`: son 5 dakikada yeniden kimlik doğrulama gerekir, yoksa 401 `reauth-required` (ADM-07 AC2).
-    - `x-admin-allow-roleless: true`: SSO ile girmiş ama henüz rolü olmayan admin de çağırabilir (JIT kaydı, AZ-05). Yalnız oturumun kendisi (CSRF token'ı, oturumum, çıkış); panel bu üçüyle "rol bekleniyor" ekranını gösterir. Genel bakış dahil diğer bütün uçlarda rolsüz admin 403 alır. ADM-S, 19.12.2026.
+    - `x-admin-allow-roleless: true`: SSO ile girmiş ama henüz rolü olmayan admin de çağırabilir (JIT kaydı, AZ-05). Yalnız oturumun kendisi (CSRF token'ı, oturumum, çıkış; yerel hesapta şifreyle yeniden doğrulama); panel ilk üçüyle "rol bekleniyor" ekranını gösterir. Genel bakış dahil diğer bütün uçlarda rolsüz admin 403 alır. ADM-S, 19.12.2026; şifreli yeniden doğrulama 21.12.2026.
     - Her yazma işlemi değiştirilemez denetim kaydına yazılır: kim, ne zaman, nesne, önceki/sonraki değer, istek kimliği (LOG-01).
     - Dört göz: taslağı gönderen onaylayamaz; rol değişikliği ikinci admin onayı ister (BUS-01, AZ-05).
     - Hata, sayfalama, idempotency ve sürüm kuralları istemci API'siyle aynıdır (docs/43-api.md §5–§6).
@@ -194,6 +195,7 @@ paths:
                 roles: [ops_editor]
                 mfaAt: "2026-12-11T09:30:00Z"
                 amr: [örnek]
+                authMethod: sso
                 reauthValidUntil: "2026-12-11T09:30:00Z"
                 idleExpiresAt: "2026-12-11T09:30:00Z"
                 absoluteExpiresAt: "2026-12-11T09:30:00Z"
@@ -273,6 +275,212 @@ paths:
       x-controls-p1: [SES-03]
       x-prd-stories: []
       x-prd-a8: admin
+  "/admin/v1/auth/password/login":
+    post:
+      operationId: adminPasswordLogin
+      tags: [Oturum]
+      summary: Şifreyle giriş, 1. adım (şifre)
+      description: "Yerel admin hesabı için kullanıcı adı ya da e-posta + şifre. OTURUM AÇMAZ (AUT-01): şifre doğruysa 10 dakikalık bir giriş bileti HttpOnly çereze (`__Host-apwd`, SameSite=Strict) yazılır ve sıradaki adım döner: `totp` (kod) ya da `enroll` (ilk giriş: doğrulayıcı uygulamaya girilecek sır `enrollment` içinde; yalnız bu yanıtta görünür). Oturum `POST /admin/v1/auth/password/verify` ile açılır. Hesap yok, devre dışı ya da şifre yanlış: hepsi aynı 401 `unauthenticated`; hesap yoksa da aynı maliyetle özet hesaplanır (AUT-02). Sayaçlar: IP (`admin-auth`), kimlik + IP çifti ve kimlik başına genel bütçe; aşımda 429, sayaç deposu ya da özet kapasitesi yoksa 503. Kalıcı hesap kilidi yoktur. Bu hesapla daha önce giriş tamamlamış tarayıcı (`__Host-adev` çerezi) çift ve kimlik sayacına değil kendi sayacına yazılır: başkası hesabın bütçesini doldursa da sahibi girebilir; çerez hiçbir adımı atlatmaz. Şifre Argon2id ile doğrulanır; maliyet sürümü eskiyse başarılı girişte özet yenilenir (PWD-04). Hesabı ve şifreyi yalnız operatör komutu oluşturur (43-api §10)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPasswordLoginInput"
+            example:
+              identifier: selin
+              password: ornek-uzun-bir-sifre-cumlesi
+      responses:
+        "200":
+          description: "Şifre doğrulandı; oturum açılmadı. Bilet çerezi yazıldı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPasswordLoginResult"
+              example:
+                next: totp
+                expiresAt: "2026-12-21T09:40:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: giriş öncesi (şifre bileti)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, PWD-04, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/auth/password/verify":
+    post:
+      operationId: adminPasswordVerify
+      tags: [Oturum]
+      summary: Şifreyle giriş, 2. adım (kod)
+      description: "Giriş bileti çerezi (`__Host-apwd`) ve doğrulayıcı uygulamadaki 6 haneli kod (TOTP, RFC 6238; ±1 adım). Doğruysa oturum açılır (`amr`: `pwd`, `otp`), oturum kimliği yenilenir (SES-02), bilet çerezi silinir. Aynı yanıtta bilinen cihaz çerezi (`__Host-adev`; HttpOnly, SameSite=Strict, 90 gün) yazılır ya da süresi uzatılır; oturum değildir, yalnız sonraki şifre denemelerinin sayacını belirler (AUT-02). İlk girişte (`enroll`) doğrulayıcı kaydı aynı adımda tamamlanır. Bir kod bir kez kabul edilir: aynı ya da daha eski adımın kodu reddedilir. Kod yanlış ve bilet açıksa 401 `mfa-required` (istemci kodu yeniden sorar); bilet yok, süresi geçmiş, başka tarayıcıya ait ya da 5. yanlış kodla bitmişse 401 `unauthenticated` (istemci şifre adımına döner). Kod denemesi ayrıca hesap başına sayılır; aşımda 429 (AUT-02)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPasswordVerifyInput"
+            example:
+              code: "000000"
+      responses:
+        "200":
+          description: Oturum açıldı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMe"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                email: "selin@example.com"
+                displayName: Selin
+                roles: [ops_editor]
+                mfaAt: "2026-12-21T09:30:00Z"
+                amr: [pwd, otp]
+                authMethod: password
+                reauthValidUntil: null
+                idleExpiresAt: "2026-12-21T10:00:00Z"
+                absoluteExpiresAt: "2026-12-21T17:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: giriş öncesi (şifre bileti)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, SES-02, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/auth/password/reauth":
+    post:
+      operationId: adminPasswordReauth
+      tags: [Oturum]
+      summary: Şifreyle yeniden kimlik doğrulama
+      description: "Yerel (şifreli) hesapla açılmış oturumda hassas uçlardan önce şifre + kod; başarılıysa `reauthValidUntil` 5 dakika ileri alınır (PRD ADM-07 AC2, SES-03). SSO hesabı bu ucu kullanamaz (`POST /admin/v1/auth/reauth`). Şifre ya da kod yanlışsa, hesap yerel değilse 401 `reauth-required`: oturum açık kalır, neden ayırt edilmez. Kod bir kez kabul edilir; deneme hesap başına sayılır, aşımda 429 (AUT-02)."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPasswordReauthInput"
+            example:
+              password: ornek-uzun-bir-sifre-cumlesi
+              code: "000000"
+      responses:
+        "200":
+          description: Yeniden doğrulandı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMe"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                email: "selin@example.com"
+                displayName: Selin
+                roles: [ops_editor]
+                mfaAt: "2026-12-21T09:30:00Z"
+                amr: [pwd, otp]
+                authMethod: password
+                reauthValidUntil: "2026-12-21T09:35:00Z"
+                idleExpiresAt: "2026-12-21T10:00:00Z"
+                absoluteExpiresAt: "2026-12-21T17:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator, support, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, LOG-01]
+      x-controls-p1: [SES-03]
+      x-prd-stories: []
+      x-prd-a8: admin
   "/admin/v1/auth/logout":
     post:
       operationId: adminLogout
@@ -347,6 +555,7 @@ paths:
                 roles: [ops_verifier]
                 mfaAt: "2026-12-11T09:30:00Z"
                 amr: [pwd, hwk]
+                authMethod: sso
                 reauthValidUntil: null
                 idleExpiresAt: "2026-12-11T10:00:00Z"
                 absoluteExpiresAt: "2026-12-11T17:30:00Z"
@@ -8048,10 +8257,74 @@ components:
           minLength: 16
           maxLength: 256
       additionalProperties: false
+    AdminPasswordLoginInput:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: "Kullanıcı adı ya da e-posta; büyük-küçük harf ayrımı yok. `@` içeren değer e-posta sayılır."
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: "Şifre. Hiçbir kayda yazılmaz; uzunluk politikası hesap oluşturulurken uygulanır (PWD-01)."
+      additionalProperties: false
+    AdminPasswordLoginResult:
+      type: object
+      description: "Şifre adımının sonucu. Oturum değildir; hiçbir admin ucuna erişim vermez (AUT-01)."
+      required: [next, expiresAt]
+      properties:
+        next:
+          type: string
+          enum: [totp, enroll]
+          description: "`totp`: kod sorulur. `enroll`: ilk giriş; `enrollment` doğrulayıcı uygulamaya eklenir, sonra kod sorulur."
+        expiresAt:
+          type: string
+          format: date-time
+          description: "Giriş biletinin bitişi (en çok 10 dakika)."
+        enrollment:
+          type: object
+          description: "Yalnız `next: enroll` iken. Sır yalnız bu yanıtta görünür; istemci saklamaz, kaydetmez."
+          required: [secret, otpauthUri]
+          properties:
+            secret:
+              type: string
+              pattern: "^[A-Z2-7]{16,128}$"
+              description: "Base32 TOTP sırrı (elle giriş için)."
+            otpauthUri:
+              type: string
+              maxLength: 512
+              description: "`otpauth://totp/...` adresi (QR için; SHA-1, 6 hane, 30 saniye)."
+          additionalProperties: false
+      additionalProperties: false
+    AdminPasswordVerifyInput:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          description: "Doğrulayıcı uygulamadaki 6 haneli kod."
+      additionalProperties: false
+    AdminPasswordReauthInput:
+      type: object
+      required: [password, code]
+      properties:
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+      additionalProperties: false
     AdminMe:
       type: object
       description: "Admin oturumu: boşta 30 dk, mutlak 8 saat (PRD §8). Hassas uçlar için `reauthValidUntil` (5 dk)."
-      required: [id, email, displayName, roles, mfaAt, amr, idleExpiresAt, absoluteExpiresAt]
+      required: [id, email, displayName, roles, mfaAt, amr, authMethod, idleExpiresAt, absoluteExpiresAt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -8072,7 +8345,11 @@ components:
           type: array
           items:
             type: string
-          description: "IdP'nin bildirdiği kimlik doğrulama yöntemleri; MFA içermeyen oturum reddedilir (AUT-01)."
+          description: "Kimlik doğrulama yöntemleri: SSO'da IdP'nin bildirdiği, şifreli girişte `pwd` ve `otp`. MFA içermeyen oturum açılmaz (AUT-01)."
+        authMethod:
+          type: string
+          enum: [sso, password]
+          description: "Hesabın giriş yolu. Yeniden doğrulama aynı yoldan yapılır: `sso` için `auth/reauth`, `password` için `auth/password/reauth`."
         reauthValidUntil:
           type: [string, "null"]
           format: date-time
