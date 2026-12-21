@@ -299,3 +299,8 @@ body:has(.ap-root) {
 .ap-panel .error {
   color: var(--ap-error);
 }
+
+/* Sahip kararı (21.12.2026): bu uygulamada kalın punto yasak; ağırlık en çok 400. */
+body *:not(.ac-glass, .ac-glass *) {
+  font-weight: 400 !important;
+}

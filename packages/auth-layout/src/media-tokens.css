@@ -17,6 +17,13 @@
 
 /* Görsel başına zemin rengi (yüklenmeden önce) ve kırpma odağı: catalog.ts ile aynı (test denetler). Video posterle
    aynı odağı kullanır. */
+.ap-media[data-photo='kapida-bavul'] {
+  background-color: #876c65;
+}
+.ap-media[data-photo='kapida-bavul'] .ap-img,
+.ap-media[data-photo='kapida-bavul'] .ap-video {
+  object-position: 50% 70%;
+}
 .ap-media[data-photo='sisli-gol'] {
   background-color: #88b8f8;
 }

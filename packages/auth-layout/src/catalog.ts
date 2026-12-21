@@ -1,8 +1,9 @@
 // Fotoğraflı giriş kalıbının görsel kataloğu: tek kaynak (fotoğrafçı, kaynak sayfası, alt metin, dosyalar).
-// Lisans ve indirme kaydı: ../FOTOGRAF_KAYNAKLARI.md. Görseller Pexels'ten (Pexels Lisansı; sahip seçti, 20.12.2026).
+// Lisans ve indirme kaydı: ../FOTOGRAF_KAYNAKLARI.md. Görseller Pexels'ten (Pexels Lisansı; sahip seçti, 20 ve 21.12.2026).
 // Meta veri silinerek AVIF (960, 1600) ve WebP/JPG (1280) üretildi. Video poster karesi videonun ilk karesidir.
 
 export type PhotoName =
+  | 'kapida-bavul'
   | 'sisli-gol'
   | 'sisli-kamp-sabahi'
   | 'gece-orman-kampi'
@@ -64,6 +65,20 @@ function variants(name: PhotoName, a960: [number, number], a1600: [number, numbe
 }
 
 export const PHOTOS: Record<PhotoName, Photo> = {
+  // Sahibin 21.12.2026'da "bunları kullan" diye ilettiği üç fotoğraftan biri; diğer ikisi sade-yemek-odasi ve sade-masa.
+  // İki kişi görünür, birinin yüzü kısmen seçilir: sahip bu fotoğrafı özellikle istedi (EKSIKLER §5 karar 22).
+  'kapida-bavul': {
+    name: 'kapida-bavul',
+    photographer: 'cottonbro studio',
+    sourceUrl: 'https://www.pexels.com/photo/two-women-inside-the-house-7128343/',
+    alt: {
+      tr: 'Renkli bir odanın kapısından beyaz bavuluyla giren biri ve onu karşılayan bir başkası',
+      en: 'Someone coming through the door of a colourful room with a white suitcase, met by another person',
+    },
+    position: '50% 70%',
+    dominant: '#876c65',
+    ...variants('kapida-bavul', [640, 960], [1066, 1600], [853, 1280]),
+  },
   'sisli-gol': {
     name: 'sisli-gol',
     photographer: 'Ksenya Loboda',
@@ -205,8 +220,6 @@ export const MEDIA_BASE = '/auth-media/';
 
 /** Geniş ekranda görsel sol yarıyı, dar ekranda üst şeridi kaplar. Preload ile aynı değer olmalı (çift indirme olmaz). */
 export const PHOTO_SIZES = '(min-width: 1024px) 50vw, 100vw';
-/** Kartlı kalıpta her fotoğraf geniş ekranda sayfanın yaklaşık üçte biridir. */
-export const CARD_PHOTO_SIZES = '(min-width: 1024px) 34vw, 100vw';
 
 /** Görsel bölgesinin erişilebilir adı. */
 export const CREDIT: Record<Lang, string> = { tr: 'Fotoğraf', en: 'Photo' };

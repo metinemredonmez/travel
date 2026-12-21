@@ -37,6 +37,9 @@ interface Messages {
   login: {
     title: string;
     lead: string;
+    /** Fotoğrafın üstündeki yarı saydam katmanda: uygulamanın ne yaptığı (sahip isteği, 21.12.2026). */
+    photoTitle: string;
+    photoLead: string;
     emailLabel: string;
     emailPlaceholder: string;
     emailInvalid: string;
@@ -354,6 +357,8 @@ const tr: Messages = {
   login: {
     title: 'Giriş yap',
     lead: 'Şirket hesabınla devam et.',
+    photoTitle: 'Hafta sonu planları tek yerde',
+    photoLead: 'birezerve kamp, bungalov ve aktiviteleri doğrulanmış veriyle bir araya getirir. Tesisler, doğrulama, destek ve arka servisler bu panelden yönetilir.',
     emailLabel: 'İş e-postası',
     emailPlaceholder: 'ad@sirket.com',
     emailInvalid: 'Geçerli bir e-posta yaz (ör. ad@sirket.com).',
@@ -667,6 +672,8 @@ const en: Messages = {
   login: {
     title: 'Sign in',
     lead: 'Continue with your company account.',
+    photoTitle: 'Weekend plans in one place',
+    photoLead: 'birezerve brings camps, bungalows and activities together with verified data. Facilities, verification, support and background services are managed from this panel.',
     emailLabel: 'Work email',
     emailPlaceholder: 'name@company.com',
     emailInvalid: 'Enter a valid email (e.g. name@company.com).',

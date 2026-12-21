@@ -166,6 +166,13 @@
   --ap-field: light-dark(#ffffff, #1a2232);
   --ap-card: light-dark(#ffffff, #182031);
   --ap-card-line: light-dark(#e4e8f2, #2a3550);
+  /* Fotoğrafın üstündeki yarı saydam katman: zemin, saydamlık kapalıyken zemin, yazı, kenar. Örtme oranı en kötü
+     fotoğrafta da (bembeyaz ya da simsiyah) yazının kontrastını 4,5:1 üstünde tutar
+     (test: packages/auth-layout/test/palettes.test.ts). */
+  --ap-glass: light-dark(rgb(255 255 255 / 0.56), rgb(17 23 34 / 0.66));
+  --ap-glass-solid: light-dark(#ffffff, #111722);
+  --ap-glass-ink: light-dark(var(--tr-900), var(--tr-100));
+  --ap-glass-line: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.16));
   --ap-ink: light-dark(var(--tr-900), var(--tr-100));
   --ap-muted: light-dark(#5d667a, #a3adc6);
   --ap-accent: light-dark(var(--tr-700), var(--tr-500));
@@ -191,3 +198,9 @@
   color-scheme: light;
 }
 [data-theme="dark"] .tr-auth { color-scheme: dark; }
+
+/* Sahip kararı (21.12.2026): bu uygulamada kalın punto yasak. Ingot şablon dosyaları değiştirilmez;
+   ağırlık burada en çok 400'e sabitlenir (fotoğraf üstündeki yarı saydam yazı 300 kalır). */
+body *:not(.ac-glass, .ac-glass *) {
+  font-weight: 400 !important;
+}

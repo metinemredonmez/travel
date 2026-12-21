@@ -1,28 +1,32 @@
 # Görsel kaynakları (fotoğraflı giriş kalıbı)
 
-Bu paketteki fotoğrafların ve videonun hepsi Pexels'ten, Pexels Lisansı ile alındı (sahip seçti, 20.12.2026). Teknik bilgiler (alt metin, kırpma odağı, dosyalar) [src/catalog.ts](src/catalog.ts) içinde; bu liste ile katalog aynı kalır ve `test/catalog.test.ts` bunu denetler.
+Bu paketteki fotoğrafların ve videonun hepsi Pexels'ten, Pexels Lisansı ile alındı (sahip seçti, 20 ve 21.12.2026). Teknik bilgiler (alt metin, kırpma odağı, dosyalar) [src/catalog.ts](src/catalog.ts) içinde; bu liste ile katalog aynı kalır ve `test/catalog.test.ts` bunu denetler.
 
 Sayfada fotoğrafçı satırı yok (sahip kararı, 20.12.2026). Pexels Lisansı atıf istemez; kaynak bu listede tutulur.
 
 ## Liste
 
-Tarih: 20.12.2026.
+Tarih: 20.12.2026; panel sütunu ve `kapida-bavul` satırı 21.12.2026.
 
 - Fotoğrafları sahip Pexels'ten indirdi (dosya adları `pexels-<fotoğrafçı>-<kimlik>.jpg`). Her dosya, adındaki kimlikle Pexels sayfasına eşlendi ve görselle karşılaştırıldı.
 - Videoyu sahibin onayıyla biz indirdik (Pexels'in 1080×1920 dosyası).
+- 21.12.2026: sahip üç fotoğraf iletti ("bunları kullan"). Panelin giriş sayfalarında artık yalnız bu üçü görünür, her sayfada biri:
+  - `kapida-bavul` (yeni): sahibin daha önce indirdiği dosyayla aynı görsel (iki dosya piksel piksel karşılaştırıldı); Pexels sayfası 21.12.2026'da açıldı, fotoğrafçı ve boyut (2764×4146) tutuyor.
+  - `sade-yemek-odasi` ve `sade-masa`: katalogda zaten vardı; QR kod, marka ve neon yazı bulanık olan sürümler kullanılıyor.
 
 | Dosya adı | Konu | Fotoğrafçı | Pexels sayfası | Kullanıldığı sayfa |
 |---|---|---|---|---|
-| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Panel girişi, sol (/giris); web girişi (/giris) |
-| sisli-kamp-sabahi | Sisli sabah, çayırda çadırlar | Евгения Егорова | https://www.pexels.com/photo/a-camp-site-beside-a-mountain-with-green-trees-8985295/ | Panel kayıt, sol (/giris#kayit) |
-| kiyi-kampi | Deniz kıyısında çadırlar | Petra G | https://www.pexels.com/photo/people-camping-on-sea-coast-12921226/ | Panel girişi, sağ (/giris); panel giriş dönüşü, sağ (/giris/donus) |
-| gece-orman-kampi | Gece ormanda kamp ateşi | Diego Santiago | https://www.pexels.com/photo/people-camping-in-forest-4063476/ | Panel kayıt, sağ (/giris#kayit); web abonelikten çıkış (/eposta/cik) |
-| ormanda-ucak | Ormanın ortasında uçak gövdesi | Mohan Reddy | https://www.pexels.com/photo/airplane-among-green-trees-of-forest-4165992/ | Panel şifremi unuttum, sol (/giris#sifremi-unuttum) |
-| sade-oturma-odasi | Sade oturma odası | Andrea Davis | https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/ | Panel gizlilik, sol (/giris#gizlilik); web gizlilik (/gizlilik) |
-| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Panel hizmet sözleşmesi, sol (/giris#kosullar) |
-| sade-masa | Ahşap yemek masası, yakın çekim | Juan Tapias | https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/ | Panel gizlilik, sağ (/giris#gizlilik); web hizmet sözleşmesi (/kosullar) |
-| palmiye-ucak | Palmiyelerin üstünden geçen uçak | Javon Swaby | https://www.pexels.com/photo/low-angle-view-of-plane-passing-above-coconut-trees-2805672/ | Panel şifremi unuttum, sağ (/giris#sifremi-unuttum); web giriş bağlantısı (/giris/baglanti) |
-| sahilde-ucak | Alacakaranlıkta sahil ve alçalan uçak | Lucas Allmann | https://www.pexels.com/photo/grayscale-photography-of-woman-on-seashore-612875/ | Panel hizmet sözleşmesi, sağ (/giris#kosullar); panel giriş dönüşü, sol (/giris/donus); web e-posta izni onayı (/bekleme/onay) |
+| kapida-bavul | Kapıdan bavulla giren iki kişi | cottonbro studio | https://www.pexels.com/photo/two-women-inside-the-house-7128343/ | Panel girişi (/giris); panel giriş dönüşü (/giris/donus) |
+| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Panel kayıt (/giris#kayit); panel hizmet sözleşmesi (/giris#kosullar) |
+| sade-masa | Ahşap yemek masası, yakın çekim | Juan Tapias | https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/ | Panel şifremi unuttum (/giris#sifremi-unuttum); panel gizlilik (/giris#gizlilik); web hizmet sözleşmesi (/kosullar) |
+| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Web girişi (/giris) |
+| gece-orman-kampi | Gece ormanda kamp ateşi | Diego Santiago | https://www.pexels.com/photo/people-camping-in-forest-4063476/ | Web abonelikten çıkış (/eposta/cik) |
+| sade-oturma-odasi | Sade oturma odası | Andrea Davis | https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/ | Web gizlilik (/gizlilik) |
+| palmiye-ucak | Palmiyelerin üstünden geçen uçak | Javon Swaby | https://www.pexels.com/photo/low-angle-view-of-plane-passing-above-coconut-trees-2805672/ | Web giriş bağlantısı (/giris/baglanti) |
+| sahilde-ucak | Alacakaranlıkta sahil ve alçalan uçak | Lucas Allmann | https://www.pexels.com/photo/grayscale-photography-of-woman-on-seashore-612875/ | Web e-posta izni onayı (/bekleme/onay) |
+| sisli-kamp-sabahi | Sisli sabah, çayırda çadırlar | Евгения Егорова | https://www.pexels.com/photo/a-camp-site-beside-a-mountain-with-green-trees-8985295/ | Şu an hiçbir sayfada değil (site için ayrılmış) |
+| kiyi-kampi | Deniz kıyısında çadırlar | Petra G | https://www.pexels.com/photo/people-camping-on-sea-coast-12921226/ | Şu an hiçbir sayfada değil (site için ayrılmış) |
+| ormanda-ucak | Ormanın ortasında uçak gövdesi | Mohan Reddy | https://www.pexels.com/photo/airplane-among-green-trees-of-forest-4165992/ | Şu an hiçbir sayfada değil (site için ayrılmış) |
 
 ### Video
 
@@ -43,7 +47,7 @@ Her fotoğraftan dört dosya var:
 - AVIF, uzun kenar 960 ve 1600 px.
 - WebP ve JPG, uzun kenar 1280 px; eski tarayıcılar için yedek.
 
-Toplam yaklaşık 2,9 MB (bütçe 3 MB). Dosyalarda EXIF ve konum meta verisi yok; yeniden kodlarken silindi.
+Toplam yaklaşık 3,3 MB (bütçe 3,5 MB; 21.12.2026'da `kapida-bavul` eklenince 3 MB'tan çıkarıldı, dosya başına sınır 320 KB aynı). Dosyalarda EXIF ve konum meta verisi yok; yeniden kodlarken silindi.
 
 ### Görsellerde yapılan değişiklik
 
@@ -58,6 +62,10 @@ Toplam yaklaşık 2,9 MB (bütçe 3 MB). Dosyalarda EXIF ve konum meta verisi yo
 - masadaki QR kodlu kart;
 - aynadaki neon yazı.
 
+`kapida-bavul` fotoğrafında değişiklik yapılmadı; okunabilir marka, plaka ya da QR kod yok (gözle kontrol, 21.12.2026).
+
+Sahibin 21.12.2026'da ilettiği iki iç mekân dosyasında QR kod okunabilir durumdaydı; o dosyalar depoya girmedi, katalogdaki bulanık sürümler kullanıldı.
+
 Pexels Lisansı değiştirmeye izin verir.
 
 ## Doğrulanmış
@@ -71,13 +79,14 @@ Pexels Lisansı değiştirmeye izin verir.
   - görselleri stok ya da duvar kâğıdı platformunda yeniden dağıtmak;
   - görseli ticari markada kullanmak;
   - tanınabilir kişiyi kötü ya da rahatsız edici biçimde göstermek.
-- On kaynak sayfası açıldı; fotoğrafçı adı ve konu tablodakiyle aynı (erişim 20.12.2026).
-- Gözle kontrol (20.12.2026): görsellerde tanınabilir yüz yok.
+- On kaynak sayfası açıldı; fotoğrafçı adı ve konu tablodakiyle aynı (erişim 20.12.2026). `kapida-bavul` sayfası 21.12.2026'da açıldı: fotoğrafçı "cottonbro studio", lisans "Free", boyut 2764×4146.
+- `kapida-bavul`: iki kişi görünüyor; biri arkası dönük, diğerinin yüzü kısmen seçiliyor (başı öne eğik, gözlüklü). Sahip bu fotoğrafı özellikle istedi ("iki kadın vardı", 20.12.2026; "bunları kullan", "sana attıklarımı kullan", 21.12.2026). "Yalnız yüz içermeyenler" kararının bu fotoğraf için istisnasıdır (EKSIKLER §5 karar 22).
+- Gözle kontrol (20.12.2026): diğer görsellerde tanınabilir yüz yok.
   - `gece-orman-kampi`: ateşin çevresindeki kişiler karanlıkta, yüzleri seçilmiyor.
   - `kiyi-kampi`: kişiler çok küçük.
   - `sade-yemek-odasi` ve `sade-masa`: okunabilir marka, QR kod ve neon yazı yukarıda yazıldığı gibi bulanık.
   - `sahilde-ucak`: kişi arkası dönük ve uzakta, karanlık bir siluet; yüzü görünmüyor.
-- Sahibin gönderdiği iki fotoğraf kataloğa alınmadı, çünkü yüz açıkça görünüyor (sahip kararı: yalnız yüz içermeyenler).
+- Sahibin 20.12.2026'da gönderdiği, yüzün açıkça göründüğü iki fotoğraftan biri (`kapida-bavul`) sahibin 21.12.2026'daki isteğiyle kataloğa alındı; diğeri (dizüstü bilgisayarlı kişi, yüz yakından görünüyor) alınmadı.
 
 ## Varsayım
 
@@ -89,7 +98,7 @@ Pexels Lisansı değiştirmeye izin verir.
 - Pilot bölgelerden (Sapanca–Kartepe, İğneada) kendi çekimimiz ya da izinli tesis fotoğrafları gelince bunlar değiştirilsin. Kendi görselimiz markayı daha iyi anlatır.
 - Yeni görsel eklerken aynı akış izlenir:
   1. Lisans kontrol edilir. Canva Pro ya da Unsplash+ gibi ücretli içerik tek başına kullanılmaz.
-  2. Görselde tanınabilir yüz, logo, plaka ve QR kod olmamalı; varsa bulanıklaştırılır.
+  2. Görselde tanınabilir yüz, logo, plaka ve QR kod olmamalı; varsa bulanıklaştırılır. Yüz için istisnayı yalnız sahip verir ve karar kaydına yazılır (karar 22).
   3. Sahibe dosya adı, kaynak ve boyut gösterilir, onayı alınır.
   4. İndirilir, meta veri silinerek yeniden kodlanır.
   5. Kataloğa ve bu listeye eklenir.
@@ -98,6 +107,7 @@ Pexels Lisansı değiştirmeye izin verir.
 
 - Pexels Lisansı model ve mülk izni (release) sağlamaz. Bu yüzden iki kullanım ayrıca değerlendirilmeli **[HUKUK-UZMAN]**:
   - iç mekân fotoğrafları ve ormandaki uçak gövdesi gibi tanınabilir özel mülk görünen görsellerin reklam ya da pazarlama malzemesinde kullanılması;
-  - kişi görünen kamp fotoğraflarının aynı amaçla kullanılması.
+  - kişi görünen kamp fotoğraflarının aynı amaçla kullanılması;
+  - `kapida-bavul`: yüzü kısmen seçilen kişinin model izni yok; fotoğrafın üstünde ürünü anlatan yazı duruyor. Pexels Lisansı "kişinin onayı varmış gibi göstermeyi" yasaklar; giriş sayfasındaki bu kullanımın sınırda olup olmadığı yayından önce değerlendirilmeli.
 
   Giriş sayfasındaki dekoratif kullanım için şu an engel görülmedi.

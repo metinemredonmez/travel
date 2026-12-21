@@ -13,7 +13,7 @@ export function AuthPicture({ photo, lang, sizes, lazy = false }: {
   photo: PhotoName;
   lang: Lang;
   sizes: string;
-  /** Yalnız geniş ekranda görünen fotoğraf: gizliyken indirilmez. */
+  /** Ekranın altında kalan ya da yalnız geniş ekranda görünen fotoğraf için: görünene kadar indirilmez. */
   lazy?: boolean;
 }) {
   const p = PHOTOS[photo];

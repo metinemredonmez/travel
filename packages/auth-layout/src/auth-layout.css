@@ -268,9 +268,12 @@
   .ap-media:not(:has(.ap-copy)) .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 2.5rem, transparent 6.5rem); }
 }
 
-/* Kartlı giriş kalıbı (auth-card-layout.tsx; sahip isteği, 20.12.2026): ortada kart, geniş ekranda iki yanında birer
-   fotoğraf. Önek: ac-. Fotoğrafların üstünde yazı yok; marka kartın başında. Kart zemini --ap-card, kenarı
-   --ap-card-line. Dar ekranda kart çerçevesizdir, soldaki fotoğraf üstte şerittir, sağdaki gizlidir. */
+/* Kartlı giriş kalıbı (auth-card-layout.tsx; sahip isteği, 21.12.2026): fotoğraf TEK tarafta, form öbür tarafta bir
+   kartta. Geniş ekranda fotoğraf solda, kart sağda; dar ekranda fotoğraf üstte şerit, kart çerçevesiz. Önek: ac-.
+   Fotoğrafın üstünde yarı saydam (cam) bir katmanda kısa yazı durur; marka kartın başında. Kart zemini --ap-card,
+   kenarı --ap-card-line. Cam katmanı: --ap-glass (yarı saydam zemin), --ap-glass-solid (saydamlık kapalıyken),
+   --ap-glass-ink (yazı), --ap-glass-line (kenar). Zeminin örtme oranı yazının kontrastını en kötü fotoğrafta da
+   (bembeyaz ya da simsiyah) tutar (test: palettes.test.ts). */
 .ac-card {
   grid-row: 2;
   grid-column: 1;
@@ -306,8 +309,52 @@
   margin-top: 1.25rem;
 }
 
-.ac-end {
-  display: none;
+/* Dar ekranda şerit, üstündeki yazı sığacak kadar yüksek (ekranın yaklaşık üçte biri). */
+.ac-root .ap-media {
+  height: clamp(14rem, 36svh, 20rem);
+}
+
+/* Cam katman: fotoğraf arkasından seçilir (bulanık ve yarı saydam). Kalın yazı yok. */
+.ac-glass {
+  box-sizing: border-box;
+  max-width: 26rem;
+  margin: auto 0.75rem 0.75rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--ap-glass-line, rgb(255 255 255 / 0.5));
+  border-radius: 1rem;
+  background: var(--ap-glass, rgb(255 255 255 / 0.56));
+  color: var(--ap-glass-ink, #111722);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  /* Sahip kararı (21.12.2026): kalın punto yok. Fotoğrafın üstünde yazı daha kalın göründüğü için
+     ince ağırlık (300) ve ince kenar yumuşatma kullanılır. */
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-wrap: pretty;
+}
+
+.ac-glass-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 300;
+  line-height: 1.35;
+}
+
+.ac-glass-lead {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 300;
+  line-height: 1.5;
+}
+
+/* Saydamlığı azalt ayarı: katman opak olur, yazı aynı kalır. */
+@media (prefers-reduced-transparency: reduce) {
+  .ac-glass {
+    background: var(--ap-glass-solid, #ffffff);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .ac-root .ap-tools {
@@ -318,7 +365,7 @@
 @media (min-width: 1024px) {
   .ac-root {
     box-sizing: border-box;
-    grid-template-columns: minmax(0, 1fr) minmax(22rem, 27rem) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: none;
     align-items: center;
     gap: 1.5rem;
@@ -326,6 +373,8 @@
   }
 
   .ac-root .ap-media {
+    grid-row: 1;
+    grid-column: 1;
     align-self: start;
     position: sticky;
     top: 1.5rem;
@@ -334,20 +383,23 @@
     border-radius: 1.5rem;
   }
 
-  .ac-start {
-    grid-row: 1;
-    grid-column: 1;
+  .ac-glass {
+    margin: auto 1.25rem 1.25rem;
+    padding: 1rem 1.125rem;
   }
 
-  .ac-end {
-    display: flex;
-    grid-row: 1;
-    grid-column: 3;
+  .ac-glass-title {
+    font-size: 1rem;
+  }
+
+  .ac-glass-lead {
+    font-size: 0.875rem;
   }
 
   .ac-card {
     grid-row: 1;
     grid-column: 2;
+    justify-self: center;
     margin: 0;
     padding: 1.5rem 2rem 2rem;
     border: 1px solid var(--ap-card-line, transparent);

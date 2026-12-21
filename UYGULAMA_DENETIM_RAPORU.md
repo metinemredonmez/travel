@@ -1277,6 +1277,8 @@ Sahip §14'teki düzeni yine büyük ve kalın buldu ("kalın punto, büyük log
 
 ## 16. Panel girişinde kartlı düzen ve sitenin ilk ekran taslağı (20.12.2026)
 
+> **Not (21.12.2026):** Bu bölümdeki kartlı düzeni (iki yanda fotoğraf) sahip reddetti; yerine tek fotoğraflı düzen geldi ([17. bölüm](#17-panel-girişinde-tek-fotoğraflı-düzen-ve-kalın-punto-yasağı-21122026)). `foto-62…71` eski düzeni gösterir.
+
 Sahip panel girişi için bir referans sayfa gösterdi ("burası gibi; sağda solda boş yerde fotoğraflar"), site için ayrı bir referans verdi ve bir açık kaynak panel şablonunu sordu. Panel girişi referanstaki yerleşime geçti; site için kod yazılmadı, plan ve ilk ekranın taslağı hazırlandı (TASARIM_ARASTIRMASI §6).
 
 **Ortam:** Yerel üretim derlemeleri. Panel `api-admin` (:3100), yerel deneme IdP'si (:3190), site `next start` (:3000). Sitenin arka ucu (genel API) bu turda **çalışmıyordu**. Görüntüler başsız Chrome ile, tıklama ve form denemesi uygulamanın tarayıcısında (1024 px) yapıldı. Ekran görüntüleri: `docs/denetim/2026-12-20/foto-62…72`.
@@ -1313,6 +1315,62 @@ Otomatik denetimler: `@travel/auth-layout` tip denetimi ve 13 test (kart üstün
 ### Açık soru
 
 - EKSIKLER §5 kararları 21–24: yazı ve ölçü, fotoğraflarda yüz, sitenin görünümü, ikinci şablon.
+
+## 17. Panel girişinde tek fotoğraflı düzen ve kalın punto yasağı (21.12.2026)
+
+Sahip 20.12.2026'daki kartlı düzeni (ortada kart, iki yanda fotoğraf) reddetti. Sözleri, sırasıyla: "bir tarafa resim olacak", "bunları kullan" (üç fotoğraf), "resim olsun sadece, üstünde yazılar olsun şeffaf", "arada resim şeffaf gelecek", "sana attıklarımı kullan". Aynı gün: "kalın punto istemiyorum, bu uygulamada yasak".
+
+Yapılanlar:
+- Panelin altı giriş sayfası (giriş, kayıt, şifremi unuttum, gizlilik, hizmet sözleşmesi, dönüş) tek fotoğraflı düzene geçti: geniş ekranda solda fotoğraf, sağda form kartı; dar ekranda fotoğraf üstte şerit.
+- Fotoğrafın üstünde yarı saydam bir katmanda uygulamanın ne yaptığını anlatan kısa yazı var (TR ve EN). Yazı ince (300).
+- Sahibin üç fotoğrafı kullanılıyor; kamp ve çadır fotoğrafları panelden çıktı (sitede duruyor).
+- Kalın punto panelde ve sitede kapatıldı: ağırlık en çok 400; kural testle korunuyor.
+- **Site girişine (`apps/web`, `/giris`) dokunulmadı.** Sitede yalnız genel stile kalın punto yasağı eklendi.
+
+**Ortam:** Yerel üretim derlemeleri. Panel `api-admin` (:3100), yerel deneme IdP'si (:3190), site `next start` (:3000). Sitenin arka ucu (genel API) **çalışmıyordu**; `/tesisler` bu yüzden 500 ve "Bir sorun oluştu" döndü (bu değişiklikten bağımsız). Tıklama ve form denemesi uygulamanın tarayıcısında (1024 px ve 375×812 telefon görünümü), görüntüler başsız Chrome ile. Ekran görüntüleri: `docs/denetim/2026-12-21/foto-01…10`.
+
+### Doğrulanmış
+
+| # | Sayfa | Adres | Ne denendi | Görüntü |
+|---|---|---|---|---|
+| T1 | Panel girişi | `/giris` | Tek fotoğraf solda (1024 px: fotoğraf 476 px, kart 432 px), yarı saydam katman fotoğrafın içinde. Alan ve düğme 40 px, marka işareti 24 px, başlık 24 px. Klavye sırası: tema, dil, şifremi unuttum, e-posta, devam, deneme hesabı, kayıt, gizlilik, hizmet sözleşmesi. Video yok | 01, 02, 09 |
+| T2 | Kayıt ol | `/giris#kayit` | Bağlantıya tıklandı: başlık "Kayıt ol", odak başlıkta, fotoğraf `sade-yemek-odasi`. Geçersiz e-postayla gönderildi: alanın altında hata metni, `aria-invalid="true"`, sayfa değişmedi | 04 |
+| T3 | Şifremi unuttum | `/giris#sifremi-unuttum` | Fotoğraf `sade-masa`; kurtarma bağlantısı yeni sekmede ve `noopener noreferrer`; "Girişe dön" girişe döndü | 05 |
+| T4 | Gizlilik, hizmet sözleşmesi | `/giris#gizlilik`, `/giris#kosullar` | Beş madde ve "Taslak metin" notu; sayfa kaymadan sığıyor (1024×768). Telefonda kart çerçevesiz, metin fotoğraf şeridinin altında, yatay kaydırma yok | 06, 07 |
+| T5 | Giriş dönüşü | `/giris/donus` | Belirteçsiz açılışta hata durumu; "Giriş sayfasına dön" girişe götürdü | 08 |
+| T6 | Dil ve tema | `/giris#kosullar` | EN'e geçince başlık, katman yazısı ve fotoğraf alt metni İngilizce; koyu temada katman koyu (`rgb(17 23 34 / 0.66)`), yazı açık. TR ve açık temaya geri dönüldü | 10 |
+| T7 | Uçtan uca giriş | `/giris` → IdP → `/` | Deneme hesabıyla (MFA ile) giriş, "Genel bakış" açıldı; çıkış yapınca `/giris` | — |
+| T8 | Telefon | 375×812 | Fotoğraf şeridi 292 px, katman şeridin içinde, alan ve düğme 44 px, alan yazısı 16 px; 44 px'ten küçük dokunma hedefi yok; yatay kaydırma yok | 03, 07 |
+| T9 | Kalın punto | panel `/`, `/tesisler`, giriş sayfaları, IdP; site `/giris` | Sayfadaki her öğenin hesaplanan ağırlığı ölçüldü: 400'ün üstünde öğe yok. Katman yazısı 300 | — |
+| T10 | Hareket ve saydamlık azaltma | `/giris` | `prefers-reduced-motion` ve `prefers-reduced-transparency` açıkken fotoğraf geçişi yok, katman opak ve bulanıklık yok | — |
+
+Otomatik denetimler: `@travel/auth-layout` tip denetimi ve 14 test (fotoğraf üstündeki yarı saydam katmanda kontrast testi eklendi: en açık ve en koyu fotoğrafta da 4.5:1); panel tip denetimi, 8 test (kalın punto testi eklendi) ve derleme; site tip denetimi, 14 test ve derleme.
+
+**Test edilmedi:** gerçek telefon ve tablet, Safari, Firefox, ekran okuyucu, Windows'ta sistem yazı tipinin 300 ağırlığı, yavaş bağlantıda fotoğrafın geç yüklenmesi. Panelin giriş dışındaki sayfalarından yalnız "Genel bakış" ve "Tesisler" açıldı; kalın punto yasağının öteki panel sayfalarındaki görünümü gözle bakılmadı (kural bütün öğelere uygulanıyor). Sitenin giriş dışındaki sayfaları genel API çalışmadığı için açılamadı.
+
+| Bulgu | Önem | Ne | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O17 | Düşük | Kalın punto kalkınca panelde kart başlıkları ve KPI değerleri gövde yazısıyla aynı ağırlıkta; ayrım yalnız boyut ve renkle | Panel sayfaları gezilirken başlıkların ayrıldığı kontrol edilsin; gerekirse boyut ve renkle ayrılsın (kalın punto yok) | ADM |
+| F-O14 | Düşük | §15'teki bulgu açık: sitenin giriş dışındaki sayfaları iskelet | Karar 23'ten sonra W-1 | W-1 |
+
+F-O15 ve F-O16 (iki yanlı düzende fotoğraf çiftleri ve dar yan fotoğraf) düzen kalktığı için kapandı.
+
+### Varsayım (yorum; sahip doğrulamadı)
+
+- Fotoğraf solda: sahibin 20.12.2026'daki "her sayfa için bir resim solunda" sözünden.
+- "Arada resim şeffaf gelecek": fotoğrafın üstündeki yazı katmanı yarı saydam, fotoğraf arkadan bulanık görünüyor.
+- Form kartın içinde kaldı.
+- Aynı yazı altı sayfada da duruyor.
+- Fotoğraf dağılımı: giriş ve dönüş `kapida-bavul`, kayıt ve hizmet sözleşmesi `sade-yemek-odasi`, şifremi unuttum ve gizlilik `sade-masa`.
+
+### Öneri
+
+- Sahip görünümü onaylarsa sitenin girişi de aynı düzene alınabilir (karar 23 ile birlikte).
+
+### Açık soru
+
+- EKSIKLER §5 kararları 23–25: sitenin görünümü, ikinci şablon, site şablonu.
+- `kapida-bavul` fotoğrafındaki kişiler için model izni ve fotoğraf üstündeki yazının ticari kullanımı **[HUKUK-UZMAN]**.
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

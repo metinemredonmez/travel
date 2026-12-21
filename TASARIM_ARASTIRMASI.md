@@ -344,16 +344,17 @@ Tarayıcıda görülenler (erişim 20.12.2026):
   - lisans MIT (depodaki LICENSE dosyası); Next.js 16, React 19, Tailwind v4;
   - ücretsiz sürümün yanında ücretli bir sürümü var.
 - Referans 1 ve 2 satılan şablonlardır; fiyat ve lisans ifadeleri §7'de.
-- Bizim durumumuz: panel girişi kartlı düzene geçti (EKRAN_VE_DETAY_PLANI §2.2; görüntüler `docs/denetim/2026-12-20/foto-62…70`). Sitenin ana sayfası hâlâ iskelet (başlık ve etiket sözlüğü listesi).
+- Bizim durumumuz: panel girişi 20.12.2026'da kartlı düzene (iki yanda fotoğraf) geçmişti; sahip 21.12.2026'da bunu reddetti. Şimdi solda tek fotoğraf, üstünde yarı saydam katmanda uygulamayı anlatan kısa yazı, sağda form kartı var (EKRAN_VE_DETAY_PLANI §2.2; görüntüler `docs/denetim/2026-12-21/`). `foto-62…71` eski düzeni gösterir. Sitenin ana sayfası hâlâ iskelet (başlık ve etiket sözlüğü listesi).
 
 ### Varsayım
 
 - Referans 1 ve 2 satın alınmadığı için koddan ve görselden uzak duruldu (§7).
-- Sahibin "iki kadın vardı" dediği fotoğraf, daha önce gönderdiği ve yüz göründüğü için kataloğa alınmayan iki fotoğraftan biri olabilir; sahip doğrulamadı.
+- 20.12.2026'daki "sağda solda fotoğraflar" sözü iki yanda fotoğraf diye yorumlanmıştı; yanlıştı (sahip, 21.12.2026: "bir tarafa resim olacak").
+- Sahibin "iki kadın vardı" dediği fotoğraf `kapida-bavul` çıktı; sahip 21.12.2026'da gönderdi ve kullanıldı (EKSIKLER §5 karar 22).
 
 ### Öneri
 
-- **Panel girişi:** referanstaki yerleşim, bizim ölçülerimizle (ince yazı, 40 px alan ve düğme, yalnız SSO). Uygulandı. Referanstaki gibi kalın ve büyük seçenek yalnız görüntü olarak hazırlandı: `foto-71-panel-giris-secenek-A-B.jpg` (EKSIKLER §5 karar 21).
+- **Panel girişi:** solda tek fotoğraf, sağda kart; ince yazı, 40 px alan ve düğme, yalnız SSO. Uygulandı (21.12.2026). Kalın punto bütün uygulamada yasak (EKSIKLER §5 karar 21), bu yüzden referanstaki kalın ve büyük seçenek düştü.
 - **Sitenin ilk ekranı (U-01), kod yazılmadan önceki plan:**
   1. Üst çubuk: marka, "Keşfet", "Grup planı", "Tesisler"; sağda dil ve "Giriş yap".
   2. Solda başlık ("Bu hafta sonu nereye?"), tek cümle açıklama ve "Nasıl çalışır" bağlantısı; sağda kendi fotoğraflarımızdan üçlü kolaj.
@@ -368,9 +369,8 @@ Tarayıcıda görülenler (erişim 20.12.2026):
 
 ### Açık soru
 
-- Yazı ve ölçü: ince ve küçük mü, referanstaki gibi kalın ve büyük mü (panel: karar 21, site: karar 23)?
-- Giriş fotoğraflarında yüzü tanınan kişiler olabilir mi (karar 22)?
-- Sahibin yeni fotoğrafları gelince paneldeki fotoğraf çiftleri değişecek; hangi sayfaya hangisi?
+- Sitenin ilk ekranının yerleşimi (karar 23); yazı kalın olmayacak.
+- Paneldeki üç fotoğrafın sayfalara dağılımı bir yorumdur (EKRAN_VE_DETAY_PLANI §2.2); sahip başka bir dağılım isteyebilir.
 
 ## 7. Hazır şablon seçenekleri (20.12.2026)
 

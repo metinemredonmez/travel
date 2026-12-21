@@ -3,6 +3,10 @@
 // Turbopack AVIF dosyasının boyutunu okuyamadığı için derlemede "AVIF image not supported" uyarısı verir; dosya yine
 // çıkar ve adresi doğrudur. Genişlik ve yükseklik bu içe aktarımdan değil catalog.ts'ten gelir.
 import type { PhotoName } from './catalog.ts';
+import kapidaBavulA960 from '../photos/kapida-bavul-960.avif';
+import kapidaBavulA1600 from '../photos/kapida-bavul-1600.avif';
+import kapidaBavulWebp from '../photos/kapida-bavul-1280.webp';
+import kapidaBavulJpg from '../photos/kapida-bavul-1280.jpg';
 import sisliGolA960 from '../photos/sisli-gol-960.avif';
 import sisliGolA1600 from '../photos/sisli-gol-1600.avif';
 import sisliGolWebp from '../photos/sisli-gol-1280.webp';
@@ -52,6 +56,7 @@ export interface PhotoSources {
 }
 
 export const SOURCES: Record<PhotoName, PhotoSources> = {
+  'kapida-bavul': { avif960: kapidaBavulA960.src, avif1600: kapidaBavulA1600.src, webp: kapidaBavulWebp.src, jpg: kapidaBavulJpg.src },
   'sisli-gol': { avif960: sisliGolA960.src, avif1600: sisliGolA1600.src, webp: sisliGolWebp.src, jpg: sisliGolJpg.src },
   'sisli-kamp-sabahi': { avif960: sisliKampSabahiA960.src, avif1600: sisliKampSabahiA1600.src, webp: sisliKampSabahiWebp.src, jpg: sisliKampSabahiJpg.src },
   'gece-orman-kampi': { avif960: geceOrmanKampiA960.src, avif1600: geceOrmanKampiA1600.src, webp: geceOrmanKampiWebp.src, jpg: geceOrmanKampiJpg.src },

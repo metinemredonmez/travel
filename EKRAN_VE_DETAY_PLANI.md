@@ -154,27 +154,41 @@ flowchart LR
   - Kontrast (WCAG 2.2 AA) testle korunur (`packages/auth-layout/test/palettes.test.ts`): giriş ekranları ve panel içi, açık ve koyu; yazı, ikincil yazı, düğme yazısı, alan kenarı, odak ve menü oranları.
 - **Sade ölçüler (sahip, 20.12.2026: "kalın punto, büyük logo, büyük düğme ve büyük yazı alanı istemiyorum"):**
   - Giriş ekranlarında kalın yazı yok: bütün metin 400 ağırlıkta. Başlık 24 px.
+  - **Kalın punto bütün uygulamada yasak (sahip, 21.12.2026: "kalın punto istemiyorum, bu uygulamada yasak").** Panelde ve sitede ağırlık en çok 400'e sabitlenir (`apps/admin/styles/ingot/travel.css`, `apps/web/app/globals.css`; Ingot şablon dosyaları değiştirilmedi). Kural testle korunur (`apps/admin/lib/font-weight.test.ts`, `apps/web/lib/font-weight.test.ts`). Fotoğraf üstündeki yazı 300.
   - Marka işareti 24 px, marka yazısı 14 px.
   - Alan ve ana düğme geniş ekranda 40 px, dar ekranda 44 px yüksekliğinde (dokunma hedefi). Dar ekranda alan yazısı 16 px kalır (iOS odakta yakınlaştırmasın).
   - Form genişliği en çok 21rem.
-  - Fotoğrafın üstünde yalnız küçük marka durur; başlık ve açıklama yazısı yok. Yazı olmadığı için alt gölge de yok; fotoğraf olduğu gibi görünür.
-- **Panel girişinde kartlı düzen (sahip isteği, 20.12.2026: bir referans sayfa gösterdi, "burası gibi; sağda solda boş yerde fotoğraflar"):**
-  - Ortada kart (en çok 27rem, köşe yarıçapı 1.5rem): başında ortalı marka, sağ üst köşesinde tema ve dil düğmeleri, altında ortalı başlık ve açıklama, sonra form.
-  - Geniş ekranda (1024 px ve üstü) kartın iki yanında birer fotoğraf durur: sayfa kenarından 1.5rem içeride, yuvarlak köşeli, sayfa kaydırılsa da yerinde.
-  - Dar ekranda kart çerçevesizdir; soldaki fotoğraf üstte şerit olur, sağdaki gösterilmez ve indirilmez.
-  - Fotoğrafların üstünde yazı yok. Form içeriği ve güvenlik modeli değişmedi (yalnız SSO, parola alanı yok).
-  - Referanstan yalnız yerleşim alındı; kod, görsel ve ikon alınmadı. Referansta başlık kalın, alan ve düğme 48 px; bizde sahibin önceki kararı geçerli (ince yazı, 40 px). İki seçeneğin görüntüsü sahibe gösterildi (EKSIKLER §5 karar 21).
-  - Site girişi şimdilik iki sütunlu kalıpta (solda fotoğraf); sitenin genel tasarımıyla birlikte ele alınacak (EKSIKLER §5 karar 23).
-- **Her sayfanın kendi fotoğrafı (sahip, 20.12.2026):**
+  - Site girişinde fotoğrafın üstünde yalnız küçük marka durur; başlık ve açıklama yazısı yok. Yazı olmadığı için alt gölge de yok. Panel girişinde fotoğrafın üstünde yarı saydam bir yazı katmanı var (aşağıdaki madde).
+- **Panel girişinde tek fotoğraflı düzen (sahip, 21.12.2026: "bir tarafa resim olacak", "üstünde yazılar olsun şeffaf", "sana attıklarımı kullan"):**
+  - 20.12.2026'da kurulan düzeni (ortada kart, iki yanda fotoğraf) sahip reddetti; o düzen kaldırıldı.
+  - Geniş ekranda (1024 px ve üstü) sayfa iki eşit sütundur:
+    - solda tek fotoğraf: sayfa kenarından 1.5rem içeride, köşe yarıçapı 1.5rem, sayfa kaydırılsa da yerinde;
+    - sağda form kartı: en çok 27rem, sütunun ortasında.
+  - Dar ekranda fotoğraf üstte şerit olur (14–20rem, ekran yüksekliğinin yaklaşık üçte biri); kart çerçevesizdir ve altında durur.
+  - Fotoğrafın sol altında yarı saydam bir katman var: arkasındaki fotoğraf bulanık görünür, üstünde uygulamanın ne yaptığını anlatan kısa yazı durur.
+    - TR başlık: "Hafta sonu planları tek yerde". Açıklama: "birezerve kamp, bungalov ve aktiviteleri doğrulanmış veriyle bir araya getirir. Tesisler, doğrulama, destek ve arka servisler bu panelden yönetilir." EN karşılığı var.
+    - Yazı ince (300 ağırlık); başlık 16 px (dar ekranda 15 px), açıklama 14 px (dar ekranda 13 px). Sahip 400 ağırlıktaki ilk sürümü fotoğrafın üstünde kalın buldu (21.12.2026).
+    - Katmanın saydamlığı, yazı en açık ve en koyu fotoğrafta da 4.5:1 kontrastı tutacak biçimde seçildi; testle korunur (`packages/auth-layout/test/palettes.test.ts`).
+    - Saydamlığı azaltma ayarı (`prefers-reduced-transparency`) açıksa katman opak olur.
+  - Kartın başında ortalı marka, sağ üst köşesinde tema ve dil düğmeleri; altında ortalı başlık, açıklama ve form. Form içeriği ve güvenlik modeli değişmedi (yalnız SSO, parola alanı yok).
+  - Sahibin önceki kararları geçerli: kalın yazı yok, alan ve düğme 40 px, küçük marka, yeşil yok, Gece mavisi palet, sayfada fotoğrafçı adı yok.
+  - **Yorum (sahip doğrulamadı):**
+    - fotoğraf solda (sahibin 20.12.2026'daki "her sayfa için bir resim solunda" sözünden);
+    - "arada resim şeffaf gelecek" sözü yarı saydam katman olarak anlaşıldı;
+    - form kartın içinde kaldı;
+    - aynı yazı altı sayfada da duruyor;
+    - hangi fotoğrafın hangi sayfada olduğu (aşağıdaki tablo).
+  - Site girişi şimdilik iki sütunlu kalıpta (solda fotoğraf); bu değişiklikte dokunulmadı. Sitenin genel tasarımıyla birlikte ele alınacak (EKSIKLER §5 karar 23).
+- **Her sayfanın kendi fotoğrafı (sahip, 20.12.2026; panel sütunu 21.12.2026):**
 
-  | Uygulama | Sayfa | Fotoğraf (panelde: sol, sağ) |
+  | Uygulama | Sayfa | Fotoğraf |
   |---|---|---|
-  | Panel | `/giris` | sisli-gol (geniş ekranda video), kiyi-kampi |
-  | Panel | `/giris#kayit` | sisli-kamp-sabahi, gece-orman-kampi |
-  | Panel | `/giris#sifremi-unuttum` | ormanda-ucak, palmiye-ucak |
-  | Panel | `/giris#gizlilik` | sade-oturma-odasi, sade-masa |
-  | Panel | `/giris#kosullar` | sade-yemek-odasi, sahilde-ucak |
-  | Panel | `/giris/donus` | sahilde-ucak, kiyi-kampi |
+  | Panel | `/giris` | kapida-bavul |
+  | Panel | `/giris#kayit` | sade-yemek-odasi |
+  | Panel | `/giris#sifremi-unuttum` | sade-masa |
+  | Panel | `/giris#gizlilik` | sade-masa |
+  | Panel | `/giris#kosullar` | sade-yemek-odasi |
+  | Panel | `/giris/donus` | kapida-bavul |
   | Site | `/giris` | sisli-gol (geniş ekranda video) |
   | Site | `/giris/baglanti` | palmiye-ucak |
   | Site | `/bekleme/onay` | sahilde-ucak |
@@ -182,8 +196,8 @@ flowchart LR
   | Site | `/gizlilik` | sade-oturma-odasi |
   | Site | `/kosullar` | sade-masa |
 
-  Paneldeki çiftler eldeki fotoğraflarla kuruldu; sahip bu düzen için yeni fotoğraflar gönderecek, gelince çiftler değişir.
-  Katalogda on fotoğraf var; hepsi sahibin gönderdiği dosyalardır. Yüzü görünen iki fotoğraf kataloğa alınmadı (sahip kararı: yalnız yüz içermeyenler). Kaynaklar: `packages/auth-layout/FOTOGRAF_KAYNAKLARI.md`.
+  Panelde yalnız sahibin 21.12.2026'da gönderdiği üç fotoğraf kullanılır; altı sayfa bu üçünü paylaşır. Panel girişinde video yok.
+  Katalogda on bir fotoğraf var; hepsi sahibin gönderdiği dosyalardır. `kapida-bavul` fotoğrafında iki kişi var, birinin yüzü kısmen görünüyor; sahibin isteğiyle kullanıldı (EKSIKLER §5 karar 22). Sahibin gönderdiği iki iç mekân dosyasındaki okunabilir QR kod depoya girmedi; katalogdaki bulanık sürümler kullanılıyor. Kaynaklar: `packages/auth-layout/FOTOGRAF_KAYNAKLARI.md`.
 - **Gizlilik ve hizmet sözleşmesi (U-43, G-60; 20.12.2026):**
   - Aynı fotoğraflı kalıpta iki sayfa: sitede `/gizlilik` ve `/kosullar`, panelde `/giris#gizlilik` ve `/giris#kosullar`. Giriş ve kayıt formlarının altında bağlantıları var.
   - Metinler **taslaktır** ve sayfada "Taslak metin" notu durur. Yalnız uygulamanın bugün yaptığı işler anlatılır; veri sorumlusu, hukuki sebep, aktarım, saklama süresi ve başvuru yolu yazılmadı **[HUKUK-UZMAN]**.

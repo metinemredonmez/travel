@@ -12,10 +12,10 @@
 // sorumlusu bilgisi, saklama süreleri ve başvuru yolu hukuk incelemesiyle eklenecek (G-60).
 // Görünüm adresin `#kayit` / `#sifremi-unuttum` / `#gizlilik` / `#kosullar` parçasıyla paylaşılabilir.
 // Üretimde IdP Google Workspace (EKSIKLER karar 15); yerelde ikinci düğme yerel deneme IdP'sini açar.
-// Düzen ortak kartlı giriş kalıbıdır (@travel/auth-layout; sahip isteği, 20.12.2026): ortada kart, geniş ekranda
-// iki yanında birer fotoğraf. Her görünümün kendi fotoğraf çifti var (soldaki, sağdaki): girişte sisli göl videosu
-// ve kıyı kampı, kayıtta sisli kamp sabahı ve gece orman kampı, şifremi unuttumda ormandaki ve palmiyelerin
-// üstündeki uçak, gizlilikte sade oturma odası ve sade masa, hizmet sözleşmesinde sade yemek odası ve sahil.
+// Düzen ortak kartlı giriş kalıbıdır (@travel/auth-layout; sahip isteği, 21.12.2026): fotoğraf tek tarafta (geniş
+// ekranda solda, dar ekranda üstte), form öbür tarafta bir kartta; fotoğrafın üstünde yarı saydam katmanda kısa yazı.
+// Fotoğraflar sahibin 21.12.2026'da ilettiği üç fotoğraftır, her görünümde biri: girişte kapıdan bavulla giren iki
+// kişi, kayıtta ve hizmet sözleşmesinde sade yemek odası, şifremi unuttumda ve gizlilikte sade masa.
 import { useRouter } from 'next/navigation';
 import type { PhotoName } from '@travel/auth-layout';
 import { AuthFrame, authButton } from '@/components/auth-frame';
@@ -44,12 +44,12 @@ type View = 'login' | 'register' | 'forgot' | 'privacy' | 'terms';
 const HASH: Record<View, string> = {
   login: '', register: '#kayit', forgot: '#sifremi-unuttum', privacy: '#gizlilik', terms: '#kosullar',
 };
-const PHOTOS: Record<View, readonly [PhotoName, PhotoName]> = {
-  login: ['sisli-gol', 'kiyi-kampi'],
-  register: ['sisli-kamp-sabahi', 'gece-orman-kampi'],
-  forgot: ['ormanda-ucak', 'palmiye-ucak'],
-  privacy: ['sade-oturma-odasi', 'sade-masa'],
-  terms: ['sade-yemek-odasi', 'sahilde-ucak'],
+const PHOTOS: Record<View, PhotoName> = {
+  login: 'kapida-bavul',
+  register: 'sade-yemek-odasi',
+  forgot: 'sade-masa',
+  privacy: 'sade-masa',
+  terms: 'sade-yemek-odasi',
 };
 
 function viewFromHash(hash: string): View {
@@ -205,7 +205,7 @@ export default function LoginPage() {
   );
 
   return (
-    <AuthFrame photos={PHOTOS[view]}>
+    <AuthFrame photo={PHOTOS[view]}>
       <div className="flex w-full flex-col">
         {view === 'login' && (
           <>

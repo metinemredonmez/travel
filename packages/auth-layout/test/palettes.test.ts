@@ -134,6 +134,34 @@ test('panelin kartlı girişinde kart üstünde kontrast (WCAG 2.2 AA), açık v
   }
 });
 
+/** `rgb(r g b / a)` değerini verilen zeminin üstüne bindirir; sonuç altı haneli renk. */
+function over(layer: string, backdrop: string): string {
+  const m = /^rgb\((\d+) (\d+) (\d+) \/ (0?\.\d+)\)$/.exec(layer);
+  assert.ok(m, `${layer}: rgb(r g b / a) biçiminde`);
+  const alpha = Number(m[4]);
+  return `#${[1, 2, 3].map((i) => {
+    const under = parseInt(backdrop.slice(2 * i - 1, 2 * i + 1), 16);
+    return Math.round(Number(m[i]) * alpha + under * (1 - alpha)).toString(16).padStart(2, '0');
+  }).join('')}`;
+}
+
+test('fotoğrafın üstündeki yarı saydam katmanda yazı, en kötü fotoğrafta da okunur (WCAG 2.2 AA)', () => {
+  const v = vars(ADMIN_CSS, '.tr-auth');
+  const glass = /^light-dark\((rgb\([^)]+\)),\s*(rgb\([^)]+\))\)$/.exec(v.get('--ap-glass') ?? '');
+  assert.ok(glass, '--ap-glass: light-dark(rgb(...), rgb(...))');
+  for (const dark of [false, true]) {
+    const layer: string = (dark ? glass[2] : glass[1]) ?? '';
+    const alpha: number = Number(/\/ (0?\.\d+)\)$/.exec(layer)?.[1]);
+    assert.ok(alpha >= 0.5 && alpha <= 0.7, `katman yarı saydam kalır (${alpha})`);
+    const ink = resolve(v, '--ap-glass-ink', dark);
+    const where = `cam katman ${dark ? 'koyu' : 'açık'}`;
+    // Bulanıklık fotoğrafı ortalar ama en kötü durumu değiştirmez: zemin bembeyaz ya da simsiyah olabilir.
+    for (const backdrop of ['#ffffff', '#000000']) atLeast(`${where}, zemin ${backdrop}`, ink, over(layer, backdrop), 4.5);
+    // Saydamlığı azalt ayarında katman opak.
+    atLeast(`${where}, opak`, ink, resolve(v, '--ap-glass-solid', dark), 4.5);
+  }
+});
+
 test('panelin içinde kontrast (WCAG 2.2 AA), açık ve koyu', () => {
   const light = vars(ADMIN_CSS, ':root,\n[data-system="loopo"]');
   const darkOnly = vars(ADMIN_CSS, '[data-theme="dark"][data-system="loopo"],\n[data-theme="dark"] [data-system="loopo"]');
