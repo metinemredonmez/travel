@@ -169,7 +169,7 @@ Kaynak: Pratt tasarım eleştirisi, 02.2026 (B).
 - Giriş sayfalarında geniş ekranda sessiz, döngülü bir doğa videosu (sahip kararı, 20.12.2026). Dar ekranda, hareket azaltmada ve veri tasarrufunda poster karesi; durdurma düğmesi var.
 - Form klasik giriş sayfası gibi: başlık, e-posta, tam genişlikte "Devam et"; panelde "veya" çizgisi ve "Google ile devam et". Parola alanı yok.
 - Sayfada fotoğrafçı satırı yok (sahip kararı, 20.12.2026).
-- Renk fotoğraftan gelir. Arayüzde tek vurgu rengi (Okyanus mavisi) yalnız birincil düğmede ve bağlantıda.
+- Renk fotoğraftan gelir. Arayüzde tek vurgu rengi (airbnb paletinin ana tonu; EKSIKLER karar 29) yalnız birincil düğmede ve bağlantıda.
 - **Öneri:** Pilot bölgelerde kendi çekimimiz olunca stok fotoğraflar değiştirilsin.
 
 **Mobil**
@@ -288,7 +288,7 @@ Aynı gün yapılan önceki inceleme:
 - Yönetimde ileride AI yardımcısı olursa Shopify gibi yan panelde çalışır. Şimdilik kapsam dışı.
 
 ### Karar (sahip, 19.12.2026) ve uygulanışı (ADM-S)
-- **Vurgu rengi:** ~~A. Orman yeşili~~ → **Okyanus mavisi** (sahip, 20.12.2026: "yeşil kullanma"; değerler sahibin başka bir projesindeki Okyanus takımından, ana renk `#014bae`). Menü lacivert kalır. Token değerleri `apps/admin/styles/ingot/travel.css`'te; `loopo.css` Ingot'tan geldiği gibi kalır.
+- **Vurgu rengi:** ~~A. Orman yeşili~~ → ~~Okyanus mavisi~~ (sahip, 20.12.2026: "yeşil kullanma") → **airbnb paletleri** (sahip, 21.12.2026: "mavi istemiyorum, Airbnb paletlerini kullan"; EKSIKLER karar 29). Panelde ana renk `#872B48`, menü koyu bordo `#481E33`; sitede ana renk `#B92847`. Token değerleri `apps/admin/styles/ingot/travel.css`'te; `loopo.css` Ingot'tan geldiği gibi kalır.
 - **Kenar menü:** koyu menü, açık içerik. Açık temada da menü koyu kalır; içerik açık ya da koyu temaya uyar.
 - **Ingot:** sahip kullanım izni olduğunu bildirdi ("izin verdim, iznim var"). Loopo kabuğu `scaffold_screen` ile alındı (`apps/admin/components/ingot/`). Kayıt: [EKSIKLER](EKSIKLER_VE_GELISTIRME_PLANI.md) karar kaydı.
 - **Ana sayfa araması (web):** ikisi birlikte (hap biçimli arama + his çipleri + AI cümle kutusu). W-1'de uygulanır.
@@ -364,7 +364,7 @@ Tarayıcıda görülenler (erişim 20.12.2026):
   - Taslak: `foto-72-web-ana-sayfa-taslak-A-B.jpg` (durağan taslak; uygulama kodu değil). A ince ve küçük, B referanstaki gibi kalın ve büyük (EKSIKLER §5 karar 23). Yalnız açık tema ve 1440 px çizildi.
   - Kartlarda fiyat, puan ve sayı yalnız veritabanındaki doğrulanmış değerlerden gelir; değer yoksa alan gösterilmez.
   - Referansta olup bizde olmayacaklar (kapsam dışı): para birimi seçici, "ev sahibi ol", araç, uçuş ve emlak sekmeleri, video ve blog bölümleri.
-  - Sıra (W-1): Okyanus belirteç dosyası, üst çubuk ve alt bilgi, ana sayfa, sonuç sayfası. Ön koşullar: genel API'nin radar uçları ve Inter yazı tipi dosyaları (indirme izni ayrıca istenir).
+  - Sıra (W-1): airbnb site paleti belirteç dosyası, üst çubuk ve alt bilgi, ana sayfa, sonuç sayfası. Ön koşullar: genel API'nin radar uçları ve Inter yazı tipi dosyaları (indirme izni ayrıca istenir).
 - **Referans 3:** alınmasın. Panelde satın alınmış Ingot UI var; ikinci bir bileşen takımı iki ayrı görünüş ve yeni bağımlılıklar getirir. MIT lisansı ileride tek bir ekranın alınmasına izin verir; o zaman lisans ve kaynak karar kaydına yazılır (EKSIKLER §5 karar 24).
 
 ### Açık soru
@@ -409,7 +409,7 @@ Depomuz GitHub'da herkese açık (`gh repo view`, 20.12.2026).
 ### Öneri
 
 - **Site:** Chisfis. Sahibin beğendiği görünüm bu; yalnız ön yüz olduğu için bizim API'mize ve veri modelimize dokunmaz; fiyatı en düşük olan.
-  - Satın alınırsa yalnız gereken sayfalar alınır (ana sayfa, liste, detay, haritalı arama); renkler Okyanus paletine, görseller kendi kataloğumuza çevrilir; para birimi seçici, "ev sahibi ol", araç ve uçuş sekmeleri alınmaz.
+  - Satın alınırsa yalnız gereken sayfalar alınır (ana sayfa, liste, detay, haritalı arama); renkler airbnb site paletine, görseller kendi kataloğumuza çevrilir; para birimi seçici, "ev sahibi ol", araç ve uçuş sekmeleri alınmaz.
   - Satın alınmazsa aynı yerleşim kendi kodumuzla yazılır (§6'daki plan ve taslak). Daha uzun sürer; lisans sorusu doğmaz.
 - **Panel:** bir şey alınmasın. Yirmi sayfalık panel Ingot UI ile yazıldı; ikinci bir takım iki ayrı görünüş getirir. Staybnb'den yalnız giriş sayfasının yerleşimi örnek alındı (uygulandı). TailAdmin'den ileride tek bir ekran (ör. takvim) gerekirse MIT ile alınabilir.
 - **Staybnb'nin kodu alınmasın:** API'si Express ve Prisma, paneli Vite; iş kuralları ev sahibi, cüzdan ve ödeme üzerine. Bunlar bizde ya farklı ya ertelenmiş.

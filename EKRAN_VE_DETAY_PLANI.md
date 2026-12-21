@@ -146,7 +146,7 @@ flowchart LR
   - Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
 - **Marka (sahip kararı, 20.12.2026):** görünen ad `birezerve`, logo işareti `b`; panelde "birezerve yönetim". Kod ve paket adları `travel` kalır (docs/03-naming.md "Karar").
 - **Renk paleti, tema ve dil (20.12.2026; sahip kararı aynı gün: "Evet, bunlar olsun"):**
-  - Palet sabittir: panelde Gece mavisi (`#111722 #28334A #4756B5 #889AE6 #D5DEF8 #F5F7FC`), sitede Okyanus (`#09213A #04408A #0058C7 #81B7FF #CFE4FF #F9FBFB`). Palet seçici ve kullanılmayan 44 palet kaldırıldı. Yeşil yok.
+  - Palet sabittir (EKSIKLER karar 29, 21.12.2026: "mavi istemiyorum, Airbnb paletlerini kullan"): panelde airbnb yönetim paleti (`#1B1523 #481E33 #872B48 #B08B9E #DCD8E0 #F6F5F9`), sitede airbnb site paleti (`#2C1822 #7C2137 #B92847 #F7837C #FCD0CD #FFF8F5`). Palet seçici yok. Yeşil ve mavi yok.
   - İçerik tarafının sağ üstünde iki araç var: açık/koyu tema düğmesi ve TR/EN düğmesi. Tercih tarayıcıda saklanır; depolama kapalıysa sayfa varsayılanla açılır.
   - Panelin içi de aynı palettedir: koyu menü `#28334A`, ana düğme `#4756B5`, sayfa zemini `#F5F7FC`, seçili alan `#D5DEF8`, yazı `#111722`. Koyu temada zemin `#111722`, ana düğme `#889AE6` (üstünde koyu yazı).
   - Yerel deneme IdP'si aynı tonların kopyasını taşır (sayfa betiksizdir, panelin CSS'ini yükleyemez).
