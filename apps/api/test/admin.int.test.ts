@@ -572,7 +572,10 @@ test('yöneticiler: liste ve ayrıntı sözleşmeye uyar, imleç değiştirilirs
   const next = await call<Page<AdminUserBody>>('GET', `/admin/v1/admin-users?limit=1&cursor=${encodeURIComponent(cursor)}`, deniz.client);
   assert.equal(next.status, 200);
   assert.notEqual(next.body.items[0]?.id, first.body.items[0]?.id);
-  const tampered = `${cursor.slice(0, -2)}${cursor.endsWith('A') ? 'B' : 'A'}${cursor.slice(-1)}`;
+  // İlk karakter değişir: eski hâli sondan ikinci karakteri, son karaktere bakarak seçtiği harfle değiştiriyordu; o
+  // karakter zaten aynı harfse imleç değişmiyordu (64 koşuda bir 200). Baytların gerçekten değiştiği de sınanır.
+  const tampered = `${cursor.startsWith('A') ? 'B' : 'A'}${cursor.slice(1)}`;
+  assert.notDeepEqual(Buffer.from(tampered, 'base64url'), Buffer.from(cursor, 'base64url'));
   assert.equal((await call('GET', `/admin/v1/admin-users?limit=1&cursor=${encodeURIComponent(tampered)}`, deniz.client)).status, 422);
   // İmleç başka uca geçmez.
   assert.equal((await call('GET', `/admin/v1/role-change-requests?limit=1&cursor=${encodeURIComponent(cursor)}`, deniz.client)).status, 422);

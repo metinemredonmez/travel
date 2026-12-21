@@ -95,9 +95,13 @@ const PRE_SESSION = [
   '/admin/v1/auth/password/register',
   '/admin/v1/auth/phone/start',
   '/admin/v1/auth/phone/verify',
+  // ADM-16: Google ve Apple ile girişin başlangıcı ve dönüşü (oturum henüz yok; girişim çerezi ve state bağlar).
+  '/admin/v1/auth/social/',
 ];
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
   try {
     return await send<T>(method, path, body);
   } catch (err) {
@@ -110,7 +114,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
   }
 }
 
-async function send<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function send<T>(method: Method, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (method !== 'GET') {
     if (csrf === null && !PRE_SESSION.some((p) => path.startsWith(p))) await refreshCsrf();
@@ -146,6 +150,7 @@ export function forgetCsrf(): void {
 
 export const api = {
   me: () => call<AdminMe>('GET', '/admin/v1/me'),
+  unlinkIdentity: (provider: SocialProvider) => send('DELETE', `/admin/v1/me/identities/${provider}`),
   overview: () => call<AdminOverview>('GET', '/admin/v1/overview'),
   // E-posta yalnız IdP'ye hesap seçimi ipucudur (login_hint); boşsa gövde gönderilmez.
   startSso: (loginHint?: string) =>
@@ -206,7 +211,47 @@ export const api = {
     await call<void>('POST', '/admin/v1/auth/logout');
     forgetCsrf();
   },
+  // Google ve Apple ile giriş (ADM-16): ilk adım; sonuç şifre girişindeki gibi doğrulayıcı kodu adımına geçer.
+  socialStart: (provider: SocialProvider) =>
+    call<{ authorizationUrl: string }>('POST', `/admin/v1/auth/social/${provider}/start`),
+  googleCallback: (input: { code: string; state: string }) =>
+    call<AdminPasswordLoginResult>('POST', '/admin/v1/auth/social/google/callback', input),
+  appleFinish: (input: { handoff: string }) =>
+    call<AdminPasswordLoginResult>('POST', '/admin/v1/auth/social/apple/finish', input),
+  // A-16 Entegrasyonlar, giriş yolları (ADM-16; yalnız admin rolü). Yazmalar yeniden doğrulama ister; sırlar yalnız
+  // gönderilir, yanıtta hiçbir zaman dönmez (son 4 karakter ipucu hariç).
+  loginProviders: async (): Promise<LoginProvider[]> =>
+    (await call<{ items: LoginProvider[] }>('GET', '/admin/v1/integrations/login-providers')).items,
+  saveLoginProvider: (provider: LoginProviderId, input: LoginProviderInput) =>
+    call<LoginProvider>('PUT', `/admin/v1/integrations/login-providers/${provider}`, input),
+  removeLoginProvider: (provider: LoginProviderId) => call<void>('DELETE', `/admin/v1/integrations/login-providers/${provider}`),
+  testSms: () => call<{ to: string }>('POST', '/admin/v1/integrations/login-providers/sms/test'),
 };
+
+export type LoginProviderId = 'google' | 'apple' | 'sms';
+export type SocialProvider = 'google' | 'apple';
+
+/** Bir giriş yolunun panelde görünen hâli: gizli olmayan ayarlar tam, sırlar yalnız "kayıtlı mı" ve son 4 karakter. */
+export interface LoginProvider {
+  provider: LoginProviderId;
+  enabled: boolean;
+  ready: boolean;
+  settings: Record<string, string>;
+  secrets: Record<string, { set: boolean; hint: string | null }>;
+  callbackUrl: string | null;
+  domain: string | null;
+  version: number;
+  updatedAt: string | null;
+  updatedBy: { id: string; displayName: string } | null;
+}
+
+/** `secrets` içinde verilmeyen alan eskisi kalır; `null` siler. */
+export interface LoginProviderInput {
+  version: number;
+  enabled: boolean;
+  settings: Record<string, string>;
+  secrets?: Record<string, string | null>;
+}
 
 /** Girişim kimliği yalnız bu sekmede (IdP dönüşünde gönderilir; çerezdeki bağlama değeriyle eşleşmeli). */
 const ATTEMPT_KEY = 'travel-admin.sso';

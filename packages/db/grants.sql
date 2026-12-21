@@ -122,6 +122,9 @@ GRANT SELECT ON notifications.email_suppression TO app_worker;
 GRANT SELECT ON notifications.sms_outbox TO app_worker;
 GRANT UPDATE (status, attempts, provider_message_id, last_error_code, sent_at, finished_at, secret_payload_ciphertext,
   secret_wrapped_dek, secret_key_version) ON notifications.sms_outbox TO app_worker;
+-- Giriş sağlayıcıları (0067; AZ-05): worker yalnız SMS satırını fonksiyonla okur; tabloya yetki yok (Google ve Apple
+-- ayarları ve sırları görünmez).
+GRANT EXECUTE ON FUNCTION platform.sms_provider_config() TO app_worker;
 
 -- Belge süresi süpürmesi (41 §4.1 katman 3, §16 matrisi): yalnız gereken sütunlar. Belge sahibi, kanıt ve
 -- admin kimlikleri okunamaz; durum dışında hiçbir alan değiştirilemez. Durum geçişi tetikleyicisi kural
@@ -523,6 +526,23 @@ GRANT INSERT (id, admin_user_id, challenge_hash, code_hash, expires_at) ON ident
 GRANT UPDATE (failed_count, status, finished_at) ON identity.admin_phone_challenge TO app_admin;
 GRANT INSERT (first_factor) ON identity.admin_password_attempt TO app_admin;
 GRANT EXECUTE ON FUNCTION identity.admin_enqueue_sms(uuid, uuid, bytea, bytea, integer, text, text) TO app_admin;
+-- Giriş sağlayıcıları (0067; ADM-16, AZ-05, KEY-01): panel satırları okur ve yazar; satır eklenemez ve silinemez (üç satır
+-- migration'da). Sağlayıcı adı ve sürüm kuralı tetikleyicide. Deneme SMS'i kutuya yalnız fonksiyonla: alıcı oturumdaki
+-- admin rolündeki kişinin bağlı numarası.
+GRANT SELECT ON platform.login_provider TO app_admin;
+GRANT UPDATE (enabled, settings, secret_ciphertext, secret_wrapped_dek, secret_key_version, secret_hints, version, updated_by,
+  updated_at) ON platform.login_provider TO app_admin;
+GRANT EXECUTE ON FUNCTION identity.admin_enqueue_test_sms(uuid, uuid, text, text) TO app_admin;
+-- Google ve Apple ile giriş (0068; ADM-16 Faz B; AUT-01, TOK-03, AZ-05): girişim dar sütunlarla açılır; bağlama, süre ve
+-- sağlayıcı değişmez, durum tek yönlü (tetikleyici). Sağlayıcı kimliği yalnız yerel hesaba bağlanır (tetikleyici);
+-- bağ değişmez, kişi kendi bağını siler. Hesap açma yetkisi bu akışta kullanılmaz (JIT yok).
+GRANT SELECT ON identity.admin_social_attempt TO app_admin;
+GRANT INSERT (id, provider, state_hash, binding_hash, nonce_hash, expires_at) ON identity.admin_social_attempt TO app_admin;
+GRANT UPDATE (status, issuer, subject, email, email_verified, handoff_hash, handoff_expires_at, finished_at)
+  ON identity.admin_social_attempt TO app_admin;
+GRANT SELECT, DELETE ON identity.admin_external_identity TO app_admin;
+GRANT INSERT (provider, issuer, subject, admin_user_id, email) ON identity.admin_external_identity TO app_admin;
+GRANT UPDATE (last_login_at) ON identity.admin_external_identity TO app_admin;
 GRANT INSERT ON platform.audit_log, platform.security_event TO app_admin;
 GRANT EXECUTE ON FUNCTION platform.admin_overview() TO app_admin;
 -- ADM-07 (0062): rol talebi, karar ve devre dışı bırakma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü

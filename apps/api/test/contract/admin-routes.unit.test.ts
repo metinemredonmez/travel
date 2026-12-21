@@ -2,7 +2,8 @@
 //  - api-admin sürecindeki her /admin/v1 rotası admin spec'inde tanımlı.
 //  - Admin spec operasyonları = uygulanan + bekleyen (tam eşitlik); bekleyen listesi elle güncellenir, uygulanan
 //    operasyon listeden çıkarılmazsa test düşer.
-//  - Uygulanan her operasyonu panel (apps/admin) kullanır; panelde karşılığı olmayan uç kalmaz.
+//  - Uygulanan her operasyonu panel (apps/admin) kullanır; panelde karşılığı olmayan uç kalmaz. Tek ayrık: sağlayıcının
+//    siteler arası form dönüşü (spec `x-cross-site-callback`; ADM-16 Apple `form_post`), onu tarayıcı Apple'dan POST eder.
 // Süreç ağa bağlanmaz: adresler loopback, bağlantılar tembel; yalnız rota tablosu okunur.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { adminOperations, type OperationMeta } from '@travel/contract/operations';
 import { useTestEnv } from '../support/env.js';
 import { loadSpec, specOperations } from '../support/openapi.js';
 import { appRoutes } from '../support/routes.js';
@@ -70,7 +72,9 @@ function sources(dir: string): string[] {
 
 test('uygulanan her admin ucu panelde kullanılıyor (panelde karşılığı olmayan uç yok)', () => {
   const code = sources(ADMIN_SRC).map((f) => readFileSync(f, 'utf8')).join('\n');
+  const ops = adminOperations as Record<string, OperationMeta>;
   const unused = adminRoutes().filter((r) => {
+    if (ops[r]?.crossSiteCallback === true) return false;
     const path = r.split(' ')[1] ?? '';
     // Yol parametreleri panelde şablonla kurulur: `{id}` öncesindeki sabit önek aranır.
     const literal = path.split('{')[0] ?? path;

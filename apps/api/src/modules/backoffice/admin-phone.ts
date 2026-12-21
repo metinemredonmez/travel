@@ -25,12 +25,14 @@ import { b64url, sha256 } from '../../platform/oidc-protocol.js';
 import { maskPhone, normalizePhone, phoneCountryAllowed, SMS_SECRET_PURPOSE, smsSecretAad } from '../../platform/phone.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
-import { currentRequest, currentTrace, normalizeIp } from '../../platform/request-context.js';
+import { currentRequest, currentTrace } from '../../platform/request-context.js';
+import { clientIp } from '../../platform/client-ip.js';
 import { SecurityEvents, type Severity } from '../../platform/security-events.js';
 import { ADMIN_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { childSpan, formatTraceparent } from '../../platform/trace-context.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { AdminPassword, type AdminPasswordLoginResult } from './admin-password.js';
+import { LoginProviders } from './login-providers.js';
 
 export interface AdminPhoneStartInput {
   phone: string;
@@ -75,21 +77,27 @@ export class AdminPhoneLogin {
     private readonly security: SecurityEvents,
     private readonly limiter: RateLimiter,
     private readonly tickets: AdminPassword,
+    private readonly providers: LoginProviders,
   ) {
     this.codeKey = createHmac('sha256', config.pepper).update('travel/admin-phone-code/v1').digest();
     this.subjectKey = createHmac('sha256', config.pepper).update('travel/admin-login-subject/v1').digest();
     this.envelope = config.emailKeys === null ? null : new EnvelopeKey(config.emailKeys.secretKek, SMS_SECRET_PURPOSE, config.emailKeys.secretKekVersion);
   }
 
-  /** Giriş sayfasındaki telefon düğmesi: açık ve kodu şifreleyecek anahtar yapılandırılmış. */
-  available(): boolean {
-    return this.config.phone.enabled && this.envelope !== null;
+  /**
+   * Giriş sayfasındaki telefon düğmesi (ADM-16): `ADMIN_PHONE_LOGIN` false değil, kodu şifreleyecek anahtar var ve SMS
+   * sağlayıcısı panelde açık ve hazır (local/ci'de dosya taşıyıcısı yeter).
+   */
+  available(): Promise<boolean> {
+    return this.providers.phoneAvailable();
   }
 
   /** Kod ister. Numara bağlı olsun olmasın aynı 202 ve `challenge`; SMS yalnız etkin hesabın bağlı numarasına. */
   async start(input: AdminPhoneStartInput, req: Request, res: Response): Promise<AdminPhoneStartResult> {
     const envelope = this.requireEnabled();
-    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
+    // Sağlayıcı hazır değilken kod istenmez (kod gitmeyecek; giriş sayfası düğmeyi zaten göstermez).
+    if (!(await this.providers.phoneAvailable())) throw new ProblemException(Problems.phoneLoginDisabled());
+    const ip = clientIp(req) ?? 'unknown';
     // RES-01: IP sayacı biçim denetiminden önce (biçimsiz isteklerle de bütçe harcanır), numara ve genel sayaç sonra.
     await this.limiter.enforce('admin-phone-ip', `ip:${ip}`, adminActor(null), res);
     const phone = this.parse(input.phone);
@@ -166,7 +174,7 @@ export class AdminPhoneLogin {
    */
   async verify(input: AdminPhoneVerifyInput, req: Request, res: Response): Promise<AdminPasswordLoginResult> {
     this.requireEnabled();
-    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
+    const ip = clientIp(req) ?? 'unknown';
     await this.limiter.enforce('admin-phone-verify-ip', `ip:${ip}`, adminActor(null), res);
     await this.limiter.enforce('admin-phone-verify-challenge', input.challenge, adminActor(null), res);
     if (!CHALLENGE.test(input.challenge) || !CODE.test(input.code)) throw this.failed('challenge_unknown', {});

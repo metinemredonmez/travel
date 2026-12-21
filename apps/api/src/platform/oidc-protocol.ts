@@ -78,18 +78,23 @@ export function redirectUri(appPublicOrigin: string, provider: OidcProviderConfi
 }
 
 export function authorizationUrl(
-  provider: OidcClient,
+  provider: Pick<OidcClient, 'name' | 'clientId' | 'authorizationEndpoint'>,
   p: {
     redirectUri: string;
     state: string;
     nonce: string;
-    codeChallenge: string;
+    /** PKCE S256. Verilmezse gönderilmez (admin Apple girişi: dönüşte tarayıcı çerezi yok; bağlama `state` + `nonce`). */
+    codeChallenge?: string;
     /** Varsayılan `openid email`. */
     scope?: string;
     /** Yeniden doğrulama (admin; SES-03): `prompt=login` ve `max_age=0` (OIDC Core §3.1.2.1). */
     forceLogin?: boolean;
     /** Hesap seçimi ipucu (OIDC Core §3.1.2.1 `login_hint`); yalnız kolaylık, doğrulama değil. Boşsa eklenmez. */
     loginHint?: string;
+    /** OIDC Core §3.1.2.1 `prompt` (admin Google girişi: `select_account`); `forceLogin` ile birlikte verilmez. */
+    prompt?: string;
+    /** Google `hd`: yalnız hesap seçicisini daraltır; erişim kararı ID token'daki `hd` iddiasıyla verilir. */
+    hostedDomain?: string;
   },
 ): string {
   const url = new URL(provider.authorizationEndpoint);
@@ -100,16 +105,21 @@ export function authorizationUrl(
   q.set('scope', p.scope ?? 'openid email');
   q.set('state', p.state);
   q.set('nonce', p.nonce);
-  q.set('code_challenge', p.codeChallenge);
-  q.set('code_challenge_method', 'S256');
+  if (p.codeChallenge !== undefined) {
+    q.set('code_challenge', p.codeChallenge);
+    q.set('code_challenge_method', 'S256');
+  }
   // Apple: kapsam istenince yanıt POST ile gelir (Apple belgesi, erişim 17.12.2026). Web istemcisi bu POST'u kendi
   // sayfasında alıp kodu aynı-site isteğiyle callback'e iletir (girişim çerezi SameSite=Lax).
   if (provider.name === 'apple') q.set('response_mode', 'form_post');
   if (p.forceLogin === true) {
     q.set('prompt', 'login');
     q.set('max_age', '0');
+  } else if (p.prompt !== undefined) {
+    q.set('prompt', p.prompt);
   }
   if (p.loginHint !== undefined && p.loginHint !== '') q.set('login_hint', p.loginHint);
+  if (p.hostedDomain !== undefined && p.hostedDomain !== '') q.set('hd', p.hostedDomain);
   return url.toString();
 }
 
@@ -158,7 +168,7 @@ async function readJson(res: Response, signal: AbortSignal): Promise<unknown> {
 /** Kodu ID token'la değiş tokuş eder. Sağlayıcı hatasının ayrıntısı loglanmaz ve istemciye dönmez (EXC-01). */
 export async function exchangeCode(
   provider: OidcClient,
-  p: { code: string; redirectUri: string; verifier: string; nowSec: number },
+  p: { code: string; redirectUri: string; verifier?: string; nowSec: number },
 ): Promise<string> {
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
@@ -166,8 +176,8 @@ export async function exchangeCode(
     redirect_uri: p.redirectUri,
     client_id: provider.clientId,
     client_secret: provider.secret.kind === 'static' ? provider.secret.value : appleClientSecret(provider, p.nowSec),
-    code_verifier: p.verifier,
   });
+  if (p.verifier !== undefined) body.set('code_verifier', p.verifier);
   const signal = AbortSignal.timeout(HTTP_TIMEOUT_MS);
   let res: Response;
   try {
@@ -278,6 +288,8 @@ export interface IdTokenClaims {
   authTime: number | null;
   /** Görünen ad (`name`); yoksa null. Yalnız admin kaydında kullanılır. */
   name: string | null;
+  /** Google `hd` (Workspace alan adı); yoksa null. Admin Google girişinde alan adı kısıtı (ADM-16). */
+  hostedDomain: string | null;
 }
 
 /** `amr`: en çok 10 öğe, her biri 1–64 karakterlik basılabilir ASCII; biçim dışı değer MFA kanıtı sayılmaz. */
@@ -337,5 +349,6 @@ export async function verifyIdToken(
   const acr = typeof c.acr === 'string' && c.acr.length > 0 && c.acr.length <= 200 ? c.acr : null;
   const authTime = typeof c.auth_time === 'number' && Number.isInteger(c.auth_time) && c.auth_time > 0 ? c.auth_time : null;
   const name = typeof c.name === 'string' && c.name.trim().length > 0 ? c.name.trim().slice(0, 80) : null;
-  return { issuer: c.iss, subject: c.sub, email, emailVerified, amr: amrOf(c.amr), acr, authTime, name };
+  const hostedDomain = typeof c.hd === 'string' && c.hd.length > 0 && c.hd.length <= 253 ? c.hd : null;
+  return { issuer: c.iss, subject: c.sub, email, emailVerified, amr: amrOf(c.amr), acr, authTime, name, hostedDomain };
 }

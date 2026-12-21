@@ -10,7 +10,6 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
-import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
@@ -18,6 +17,7 @@ import { AdminModule } from './admin.module.js';
 import { type AdminConfig, logFormat } from './platform/config.js';
 import { httpObserver } from './platform/http-observer.js';
 import { JsonLogger } from './platform/json-logger.js';
+import { clientAddress, warnIfNoTrustedProxy } from './platform/client-ip.js';
 import { hsts, requestContext } from './platform/request-context.js';
 import { ADMIN_CONFIG } from './platform/tokens.js';
 
@@ -207,17 +207,17 @@ export async function createAdminApp(): Promise<NestExpressApplication> {
   });
   app.disable('x-powered-by');
   app.set('etag', false);
-  // NET-02: istemcinin X-Forwarded-For'u kullanılmaz (zero-trust ağ geçidi zinciri tanımlanana kadar soket ucu).
+  // Express'in vekil çözümü kapalı: istemci adresini yalnız client-ip.ts çözer (G-101, NET-03; panel özel ağdan, nginx
+  // arkasında).
   app.set('trust proxy', false);
-  app.use(requestContext);
-  app.use(httpObserver({ accessLog: json }));
   const config = app.get<AdminConfig>(ADMIN_CONFIG);
+  app.use(requestContext);
+  app.use(clientAddress(config.trustedProxies));
+  warnIfNoTrustedProxy(config.profile, config.trustedProxies, 'api-admin');
+  app.use(httpObserver({ accessLog: json }));
   if (config.profile === 'staging' || config.profile === 'prod') app.use(hsts);
-  // ADM-15: SMS sağlayıcısı yok (K9; worker staging/prod'da yalnız `SMS_TRANSPORT=none`): telefonla giriş açıksa kod
-  // istenir ama hiçbir zaman gönderilmez. Süreç durmaz (şifreli giriş çalışır); her başlangıçta uyarı.
-  if (config.phone.enabled && (config.profile === 'staging' || config.profile === 'prod')) {
-    new Logger('AdminBootstrap').warn({ event: 'admin_phone.no_sms_provider', detail: 'ADMIN_PHONE_LOGIN=true ama SMS sağlayıcısı yok; kod gönderilemez' });
-  }
+  // ADM-16: SMS sağlayıcısı panelden girilir; sağlayıcı açık ve hazır değilken telefonla giriş kapalı görünür
+  // (`auth/methods.phone` false, kod isteği 403). Başlangıç uyarısı gerekmez.
   if (config.staticDir !== null) app.use(staticHandler(loadStatic(config.staticDir)));
   app.use(apiHeaders);
   // JSON gövde sınırı 64 KiB (43-api §5); medya yükleme ayrı uçta (ADM-03).

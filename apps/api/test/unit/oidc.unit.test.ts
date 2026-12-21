@@ -131,6 +131,16 @@ test('yetkilendirme adresi: login_hint yalnız verilince ve kodlanmış olarak e
   assert.equal(new URL(authorizationUrl(google, base)).searchParams.has('login_hint'), false);
 });
 
+test('yetkilendirme adresi (panel Google / Apple, ADM-16): prompt ve hd yalnız verilince; forceLogin prompt\'u ezer; PKCE verilmezse gönderilmez', () => {
+  const base = { redirectUri: 'https://panel.ornek.app/giris/google', state: 's', nonce: 'n' };
+  const q = new URL(authorizationUrl(google, { ...base, codeChallenge: 'c', prompt: 'select_account', hostedDomain: 'ornek.com.tr', scope: 'openid email profile' })).searchParams;
+  assert.deepEqual([q.get('prompt'), q.get('hd'), q.get('scope'), q.get('code_challenge_method')], ['select_account', 'ornek.com.tr', 'openid email profile', 'S256']);
+  const forced = new URL(authorizationUrl(google, { ...base, codeChallenge: 'c', prompt: 'select_account', forceLogin: true })).searchParams;
+  assert.deepEqual([forced.get('prompt'), forced.get('max_age')], ['login', '0']);
+  const plain = new URL(authorizationUrl(google, { ...base, hostedDomain: '' })).searchParams;
+  assert.deepEqual([plain.has('prompt'), plain.has('hd'), plain.has('code_challenge'), plain.has('code_challenge_method')], [false, false, false, false]);
+});
+
 test('Apple istemci sırrı: ES256 + kid; iss takım, sub istemci, aud Apple, 5 dakika', () => {
   const appleConfig = loadConfig({ ...prod, ...appleEnv }).oidc.apple as OidcProviderConfig;
   const now = 1_800_000_000;
@@ -176,11 +186,15 @@ test('ID token: imza, alg, kid, iss, aud, exp, iat, nonce ve sub sunucuda doğru
     subject: 'u-1',
     email: 'Ali@Example.com',
     emailVerified: true,
+    hostedDomain: null,
     amr: [],
     acr: null,
     authTime: null,
     name: null,
   });
+  // Google Workspace alan adı (`hd`; ADM-16 Faz B): yalnız dize ve en çok 253 karakter alınır.
+  assert.equal((await check({ email: 'ali@example.com', email_verified: true, hd: 'example.com' })).hostedDomain, 'example.com');
+  assert.equal((await check({ email: 'ali@example.com', email_verified: true, hd: 7 })).hostedDomain, null);
   // Admin SSO alanları (ADM-S, AUT-01): biçim dışı amr/acr/auth_time MFA kanıtı sayılmaz.
   const rich = await check({ amr: ['pwd', 'mfa'], acr: 'urn:example:mfa', auth_time: now - 5, name: 'Ada' });
   assert.deepEqual([rich.amr, rich.acr, rich.authTime, rich.name], [['pwd', 'mfa'], 'urn:example:mfa', now - 5, 'Ada']);

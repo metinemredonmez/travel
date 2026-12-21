@@ -7,7 +7,7 @@ import { Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req,
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { AllowedQuery } from '../../platform/query-params.js';
-import { normalizeIp } from '../../platform/request-context.js';
+import { clientIp } from '../../platform/client-ip.js';
 import { GuestSessions } from '../identity/index.js';
 import { DeviceLinking } from './device-linking.js';
 import { parseVersionQuery, TripMembers } from './members.js';
@@ -145,7 +145,7 @@ export class DeviceLinksController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Schemas['DeviceLinkResult']> {
     const body = req.body as Schemas['DeviceLinkInput'];
-    const out = await this.devices.link(tripId, body.code, normalizeIp(req.socket.remoteAddress) ?? 'unknown', res);
+    const out = await this.devices.link(tripId, body.code, clientIp(req) ?? 'unknown', res);
     res.setHeader('Cache-Control', PRIVATE);
     return out;
   }

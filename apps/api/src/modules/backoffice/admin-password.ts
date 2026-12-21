@@ -37,7 +37,7 @@ import { b64url, sha256 } from '../../platform/oidc-protocol.js';
 import { PasswordHashBusyError, PasswordHasher, type PasswordVerdict } from '../../platform/password-hash.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
-import { normalizeIp } from '../../platform/request-context.js';
+import { clientIp } from '../../platform/client-ip.js';
 import { SecurityEvents, type Severity } from '../../platform/security-events.js';
 import { ADMIN_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { base32Encode, deriveSealKey, generateTotpSecret, openSecret, otpauthUri, sealSecret, verifyTotp } from '../../platform/totp.js';
@@ -57,8 +57,8 @@ export interface AdminPasswordLoginResult {
   enrollment?: { secret: string; otpauthUri: string };
 }
 
-/** Biletin birinci adımı (0066 `first_factor`). */
-export type FirstFactor = 'pwd' | 'sms';
+/** Biletin birinci adımı (0066 `first_factor`; 0068 `google`, `apple`). */
+export type FirstFactor = 'pwd' | 'sms' | 'google' | 'apple';
 
 export interface AdminPasswordVerifyInput {
   code: string;
@@ -73,8 +73,17 @@ const TICKET_MINUTES = 10;
 const MAX_WRONG_CODES = 5;
 /** Oturumdaki kanıt (RFC 8176): şifre ve tek kullanımlık kod. */
 const AMR = ['pwd', 'otp'];
-/** Telefonla girişte (0066): SMS kodu ve tek kullanımlık kod. */
-const AMR_PHONE = ['sms', 'otp'];
+/**
+ * Birinci adıma göre oturumun kanıtı: şifre (`pwd`), SMS kodu (0066, `sms`) ya da Google / Apple kimliği (0068; sözleşmedeki
+ * değerler, RFC 8176 kaydında yok), ardından doğrulayıcı kodu (`otp`). Denetim kaydındaki `method` da buradan.
+ */
+const FACTOR: Record<FirstFactor, { amr: string[]; method: string }> = {
+  pwd: { amr: AMR, method: 'password' },
+  sms: { amr: ['sms', 'otp'], method: 'phone' },
+  google: { amr: ['google', 'otp'], method: 'google' },
+  apple: { amr: ['apple', 'otp'], method: 'apple' },
+};
+const factorOf = (value: string): { amr: string[]; method: string } => FACTOR[value as FirstFactor] ?? FACTOR.pwd;
 const COOKIE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
 const DEVICE_DAYS = 90;
 /** Bilinen cihaz çerezi: 16 baytlık rastgele kimlik + HMAC-SHA-256 (ikisi de base64url). */
@@ -129,7 +138,7 @@ export class AdminPassword {
   /** 1. adım: şifre. Oturum açmaz; bilet çerezi ve sıradaki adım döner. */
   async login(input: AdminPasswordLoginInput, req: Request, res: Response): Promise<AdminPasswordLoginResult> {
     const identifier = input.identifier.normalize('NFKC').trim().toLowerCase();
-    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
+    const ip = clientIp(req) ?? 'unknown';
     const account = await this.db
       .selectFrom('identity.admin_local_credential as c')
       .innerJoin('identity.admin_user as u', 'u.id', 'c.admin_user_id')
@@ -314,7 +323,8 @@ export class AdminPassword {
         .where('id', '=', ticket.id)
         .execute();
       // Oturumun kanıtı biletin birinci adımından (RFC 8176): şifre ya da SMS kodu, ardından doğrulayıcı kodu.
-      const amr = locked.first_factor === 'sms' ? AMR_PHONE : AMR;
+      const factor = factorOf(locked.first_factor);
+      const amr = factor.amr;
       const session = await this.sessions.issue(trx, {
         adminId: admin.id,
         amr,
@@ -329,7 +339,7 @@ export class AdminPassword {
         action: 'backoffice.admin_session.login',
         object: { type: 'admin_session', id: session.id },
         outcome: 'success',
-        after: { amr, acr: null, method: locked.first_factor === 'sms' ? 'phone' : 'password', enrolled: enrolling },
+        after: { amr, acr: null, method: factor.method, enrolled: enrolling },
       });
       const credential = await trx
         .selectFrom('identity.admin_local_credential')

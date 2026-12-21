@@ -72,7 +72,7 @@ function readCookie(req: Request): AttemptCookie | undefined {
 
 /** Bekleyen girişimde saklanan doğrulanmış kimlik (MFA alanları kullanıcı girişinde kullanılmaz). */
 function pendingClaims(issuer: string, subject: string, email: string | null): IdTokenClaims {
-  return { issuer, subject, email, emailVerified: email !== null, amr: [], acr: null, authTime: null, name: null };
+  return { issuer, subject, email, emailVerified: email !== null, amr: [], acr: null, authTime: null, name: null, hostedDomain: null };
 }
 
 function sameHash(stored: Buffer, value: string): boolean {

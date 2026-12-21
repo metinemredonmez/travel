@@ -26,7 +26,17 @@ export function productionUrls(): Record<string, string> {
  * staging/prod'da reddedilir (KEY-01); üretim profilli bir yapılandırma bunları bu yardımcıyla değiştirir.
  */
 export function productionSecrets(): Record<string, string> {
-  const keys = ['RATE_LIMIT_KEY', 'CSRF_KEY', 'IDENTITY_PEPPER', 'CURSOR_KEY', 'REDIRECT_KEY', 'EMAIL_SECRET_KEK', 'EMAIL_ADDRESS_HMAC_KEY', 'PAYOUT_KEK'];
+  const keys = [
+    'RATE_LIMIT_KEY',
+    'CSRF_KEY',
+    'IDENTITY_PEPPER',
+    'CURSOR_KEY',
+    'REDIRECT_KEY',
+    'EMAIL_SECRET_KEK',
+    'EMAIL_ADDRESS_HMAC_KEY',
+    'PAYOUT_KEK',
+    'INTEGRATION_SECRET_KEK',
+  ];
   return Object.fromEntries(keys.map((k) => [k, randomBytes(32).toString('base64url')]));
 }
 
@@ -52,6 +62,13 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.EMAIL_ADDRESS_HMAC_KEY = 'test-only-email-address-hmac-0123456789';
   process.env.PAYOUT_KEK = 'test-only-payout-kek-0123456789abcdef01';
   process.env.PAYOUT_KEK_VERSION = '1';
+  // Panelden girilen giriş sağlayıcısı sırlarının KEK'i (0067; api-admin ve worker aynı değer).
+  process.env.INTEGRATION_SECRET_KEK = 'test-only-integration-secret-kek-0123456789';
+  process.env.INTEGRATION_SECRET_KEK_VERSION = '1';
+  // SMS sağlayıcısı testte gerçek adrese gitmez; sahte sağlayıcıyı kullanan test kendi yerel adresini verir.
+  delete process.env.SMS_PROVIDER_TEST_BASE_URL;
+  // Vekil arkası (G-101): testte varsayılan hiçbir vekile güvenilmez; vekil davranışını sınayan test listeyi kendisi verir.
+  delete process.env.TRUSTED_PROXY_ADDRESSES;
   process.env.DATABASE_URL_WORKER =
     overrides.DATABASE_URL_WORKER ?? process.env.DATABASE_URL_WORKER_TEST ?? 'postgres://app_worker@127.0.0.1:1/unused';
   // worker testleri saniyeler içinde bitsin: röle sık döner, yeniden deneme beklemesi kısa.
@@ -68,6 +85,8 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   // Apple/Google girişi testte varsayılan kapalı; açık olan testler yerel OIDC taklidini verir (oidc-stub.ts).
   for (const k of [
     'OIDC_STUB_BASE_URL',
+    // Panelde Google / Apple ile giriş (ADM-16 Faz B): ci'de taklit adresi yoksa kapalı.
+    'SOCIAL_LOGIN_STUB_BASE_URL',
     'OIDC_GOOGLE_CLIENT_ID',
     'OIDC_GOOGLE_CLIENT_SECRET',
     'OIDC_APPLE_CLIENT_ID',

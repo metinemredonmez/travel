@@ -14,16 +14,16 @@ Son güncelleme: 20.12.2026, ADM-07 dilimi.
 | Bekleyen işlemler | `apps/api/test/contract/pending-admin-operations.json` | Uygulanan işlem listeden çıkarılmazsa test düşer |
 | Menü ↔ sözleşme rolleri | `apps/admin/lib/nav.test.ts` | Menü öğesinin rolü, bağlı işlemin `x-admin-roles` değerinden farklıysa; menüdeki her bağlantının sayfası yoksa |
 
-## Sayılar (20.12.2026)
+## Sayılar (21.12.2026)
 
 | Ölçü | Değer |
 | --- | --- |
-| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 104 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi, kayıt ve şifre yenilemenin dört işlemi, `adminAuthMethods` ve telefonla girişin iki işlemi eklendi) |
-| api-admin'de uygulanan | 27 (ADM-S 7, ADM-07 10, şifreli giriş 3, kayıt ve şifre yenileme 5, telefonla giriş 2) |
-| Panelin kullandığı (uygulananlardan) | 27 / 27 |
+| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 113 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi, kayıt ve şifre yenilemenin dört işlemi, `adminAuthMethods`, telefonla girişin iki işlemi; ADM-16'da giriş yollarının anahtarları için dört, Google ve Apple ile giriş için beş işlem eklendi) |
+| api-admin'de uygulanan | 36 (ADM-S 7, ADM-07 10, şifreli giriş 3, kayıt ve şifre yenileme 5, telefonla giriş 2, giriş yollarının anahtarları 4, Google ve Apple ile giriş 5) |
+| Panelin kullandığı (uygulananlardan) | 35 / 36; 36.'sı `adminAppleCallback`: Apple'ın tarayıcı üzerinden gönderdiği form, panel çağırmaz (sözleşmede `crossSiteCallback`) |
 | Bekleyen (dilime bağlı) | 77 |
 | İstemci sözleşmesindeki işlem (`docs/43-openapi.yaml`) | 106; hepsi uygulandı. Bilerek panel dışı: müşteri uçlarıdır, panel bunları çağırmaz. Yönetimleri admin sözleşmesindeki karşılıklarıyla (katalog, bildirim, destek, beta) yapılır. |
-| Menü öğesi | 20; 4'ü çalışan ekran (A-01, A-17, A-18, A-21), 16'sı yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |
+| Menü öğesi | 20; 5'i çalışan ekran (A-01, A-16 Giriş yolları, A-17, A-18, A-21), 15'i yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |
 | Kuyruk (`apps/api/src/platform/queues.ts`, `QUEUES`) | 23; panelde ayrı ekranı yok (ADM-10) |
 | Zamanlanmış iş (`SCHEDULES`) | 18; panelde ayrı ekranı yok (ADM-10) |
 
@@ -38,7 +38,7 @@ Durum: **Var** (çalışıyor ve testli), **Yarım** (bir parçası eksik; eksik
 | Oturum: SSO + MFA, yeniden doğrulama, çıkış, CSRF | 5 / 5 (`Oturum`) | `/giris` (görünümler: giriş, kayıt, şifremi unuttum, gizlilik, hizmet sözleşmesi), `/giris/donus`, A-21 Hesabım | Saatlik saklama işi: biten girişim 1 gün, oturum 90 gün sonra silinir (`admin_oidc_attempt`, `admin_session` adımları); panelde ayrı ekranı ADM-10 | Yerel IdP (`admin-dev-idp`) + `admin-grant` CLI | admin.unit (9), admin.int (12), migrations.int (0060), tarayıcı turu | Var |
 | Oturum: şifreli giriş (kullanıcı adı ya da e-posta + şifre, zorunlu doğrulama kodu), şifreyle yeniden doğrulama (21.12.2026; Karar 30, G-103) | 3 / 3 (`Oturum`) | `/giris` (şifre adımı, kod adımı, ilk girişte doğrulayıcı kurulumu), yeniden doğrulama penceresi (A-18, A-21) | Saatlik saklama işi: biten giriş bileti 1 gün sonra silinir (`admin_password_attempt` adımı) | `admin-local` CLI (hesap aç, şifre değiştir, doğrulayıcıyı sıfırla); hazır örnek hesap yok, yerelde komutla açılır | admin-password.int (11), password-hash.unit, password-policy.unit, totp.unit, migrations.int (0064), tarayıcı turu | Kısmen: kurtarma kodu, yerel hesapların panelden yönetimi ve QR yok |
 | Oturum: kayıt ve e-postayla şifre yenileme, açık giriş yolları (21.12.2026; ADM-14, G-103, G-106) | 5 / 5 (`Oturum`: `adminAuthMethods`, `adminPasswordForgot`, `adminPasswordReset`, `adminPasswordRegister`, `adminPasswordRegisterConfirm`) | `/giris` (kayıt ve şifremi unuttum gerçek istekle), `/giris/dogrula`, `/giris/sifre-yenile`; SSO kapalıysa şirket hesabı düğmesi çizilmez | Worker dört güvenlik e-postasını gönderir (doğrulama, hesap zaten var, yenileme, şifre değişti); saatlik saklama işi biten bağlantıyı ve kaydı 1 gün sonra siler | Yerelde panelden kayıtla açılır; hazır örnek hesap yok | admin-account-recovery.int (12), admin-sso-off.int (4), migrations.int (0065), admin.unit, worker.unit, panel auth-errors.test; tarayıcı turu (kayıt → bağlantı → hesap; kullanılmış bağlantı ret; yenileme → yeni şifre → giriş) | Var (üretimde kayıt alan adı listesi girilene kadar kapalı) |
-| A-21 Hesabım | `GET /admin/v1/me` | A-21 | — | Oturum açan kişi | admin.int; tarayıcı turu | Var |
+| A-21 Hesabım | `GET /admin/v1/me`, `DELETE /admin/v1/me/identities/{provider}` (ADM-16) | A-21: kimlik, oturum, yeniden doğrulama, bağlı Google ve Apple hesapları (maskeli adres, bağı kaldırma onay + yeniden doğrulama ister) | — | Oturum açan kişi | admin.int, admin-social-login.int; tarayıcı turu (§21) | Var |
 | A-01 Genel bakış | `GET /admin/v1/overview` | A-01 | Olay kutusu, e-posta, saklama, AI harcaması özetleri | Gerçek sayılar (boş veritabanında sıfır) | admin.int; tarayıcı turu | Yarım: kartlar sayı gösterir, yönetim ekranlarına bağlantılar yer tutucu sayfaya gider |
 | Admin kullanıcıları, rol değişikliği, dört göz, devre dışı bırakma | 7 / 7 (`Admin kullanıcıları`) | A-18 Yöneticiler ve roller: liste, ayrıntı çekmecesi, rol talebi, onay ve ret (not), devre dışı bırakma, CSV | Talep 72 saatte düşer: her listeleme ve karar önce `admin_role_requests_expire()` çağırır (ayrı zamanlanmış iş yok) | Seed: üç sentetik admin, bekleyen, reddedilmiş ve süresi dolmuş talep | admin.int (rol akışı, admin listesi), migrations.int (0062, eşzamanlı karar yarışı), tarayıcı turu | Var |
 | Denetim kaydı | 3 / 3 (`Denetim`; kendi kaydım dahil) | A-17 Denetim kaydı: admin herkesi süzer (sorgu ve ayrıntı görüntüleme de kayda yazılır); diğer roller yalnız kendi kaydını görür; önce/sonra, maskeli IP, CSV | — | Her admin işlemi kayıt yazar; seed talepleri de kayıtlı | admin.int (denetim), csv.test (3), tarayıcı turu | Var |
@@ -54,7 +54,9 @@ Durum: **Var** (çalışıyor ve testli), **Yarım** (bir parçası eksik; eksik
 | Bayrak, ayar, sıralama sürümü, AI bütçesi | 12 (`Bayrak ve ayar`) | A-10, A-11, A-15 yer tutucu | — | — | — | Yok (ADM-09, ADM-11) |
 | Destek (maskeli) | 6 (`Destek`) | A-08 yer tutucu | — | — | — | Yok (ADM-08) |
 | AI yönetimi (istek kaydı, doğrulayıcı, eval) | Sözleşmede yalnız bütçe ve kullanım | A-15 yer tutucu | AI servisi | — | — | Yok (ADM-11; önce sözleşme) |
-| Entegrasyon durumu ve güvenlik olayları | Sözleşmede yok | A-16 yer tutucu | — | — | — | Yok (ADM-12; önce sözleşme) |
+| Oturum: Google ve Apple ile giriş (21.12.2026; ADM-16, G-104, G-108) | 5 / 5 (`Oturum`: `adminSocialStart`, `adminGoogleCallback`, `adminAppleCallback`, `adminAppleFinish`, `adminUnlinkIdentity`) | `/giris` Google ve Apple düğmeleri, dönüş sayfaları `/giris/google` ve `/giris/apple`, ardından doğrulayıcı kodu; A-21 bağlı hesaplar | Saklama işi biten girişimleri siler (migration 0068) | — (yalnız var olan yerel hesaba bağlanır; yeni hesap açılmaz) | admin-social-login.int (8); tarayıcı turu (§21; Google'ın kendi sayfası denenmedi) | Yarım: üretimde anahtarlar girilmedi; Apple özel ağdaki adresi kabul ediyor mu doğrulanmadı |
+| A-16 Giriş yolları: Google, Apple ve SMS anahtarları (21.12.2026; ADM-16, Karar 33) | 4 / 4 (`Entegrasyonlar`: `adminListLoginProviders`, `adminUpdateLoginProvider`, `adminDeleteLoginProvider`, `adminTestSmsProvider`) | A-16: sağlayıcı başına kart, dönüş adresi, maskeli anahtar (son 4 karakter), giriş ekranında aç/kapat, deneme SMS'i, bağlantıyı kaldır; A-01'de "Giriş yolları" kartı | SMS kuyruğu sağlayıcıyı ve anahtarı veritabanından okur | — | admin-login-providers.int, login-providers.unit, sms-providers.unit; tarayıcı turu (§21) | Var (yalnız admin; değişiklik yeniden doğrulama ister) |
+| Entegrasyon durumu ve güvenlik olayları | Giriş yolları dışında sözleşmede yok | A-16'da yalnız giriş yolları | — | — | — | Yarım (kalanı ADM-12; önce sözleşme) |
 
 Ekran kodları: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md). Dilim sırası: [docs/53-uygulama-plani.md](docs/53-uygulama-plani.md).
 

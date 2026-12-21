@@ -37,7 +37,9 @@ export function httpObserver(opts: { accessLog: boolean }) {
       requests.inc({ method, route, code: String(res.statusCode) });
       duration.observe({ method, route, status_class: statusClass(res.statusCode) }, seconds);
       if (opts.accessLog) {
-        logger.log({ event: 'http.request', method, route, status: res.statusCode, durationMs: Math.round(seconds * 1000) });
+        // G-101 (NET-03): güvenilen vekilden gelen istekte X-Forwarded-For kullanılamadıysa yalnız işaret; değer yazılmaz.
+        const rejected = req.clientAddress?.forwardedRejected === true ? { forwardedRejected: true } : {};
+        logger.log({ event: 'http.request', method, route, status: res.statusCode, durationMs: Math.round(seconds * 1000), ...rejected });
       }
     });
     res.once('finish', () => finish(true));

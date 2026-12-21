@@ -1517,6 +1517,53 @@ Otomatik denetimler: API birim 358/358, API entegrasyon 379/379 (yeni: admin-pho
 - SMS sağlayıcısı hangisi olacak (K9)? İYS ve ileti başı ücret sağlayıcıya göre değişir **[HUKUK-UZMAN]**.
 - Üretimde telefonla giriş açıkken sağlayıcı yoksa süreç dursun mu, yoksa yalnız uyarı mı yazsın?
 
+## 21. Giriş yollarının anahtarları panelden (ADM-16, 21.12.2026)
+
+Sahibin sözleri: "sen bağla, yanlış yere gitmesin, google apple ve telefon için", "son hâl API bilgilerini girmek olsun, panele adminin göreceği yere koyarsın" (Karar 33, G-108).
+
+**Ortam:** Yerel üretim derlemeleri; panel `api-admin` (:3100), yalıtılmış yerel veritabanı (migration 0067), yerel worker (SMS ve e-postaları dosyaya yazıyor, dışarı ileti yok). Tarayıcı: uygulamanın kendi tarayıcısı. Girilen bütün anahtarlar sahte deneme değerleri; Apple anahtarı yerelde üretilip denemeden sonra silinen geçici bir P-256 anahtarı.
+
+### Doğrulanmış
+
+| # | Ne denendi | Sonuç |
+|---|---|---|
+| T1 | Genel bakış (admin) | En üstte "Giriş yolları" kartı: Google, Apple, Telefon (SMS) için "Eksik"; "Anahtarları gir" bağlantısı A-16'ya gidiyor ([foto](docs/denetim/2026-12-21/adm-16-01-genel-bakis-giris-yollari.jpg)) |
+| T2 | A-16 Entegrasyonlar | Google, Apple ve SMS kartları; her birinde sağlayıcıda nereden alınacağını anlatan metin, sağlayıcıya yazılacak dönüş adresi ve kopyala düğmesi. Değiştirmeden önce "Yeniden doğrula" isteniyor |
+| T3 | Google: boş alanlarla "Giriş ekranında aç" + Kaydet | "Açmak için eksik alan var: İstemci kimliği (Client ID), Gizli anahtar (Client secret)" ([foto](docs/denetim/2026-12-21/adm-16-02-google-eksik-alan.jpg)) |
+| T4 | Google: biçimi yanlış istemci kimliği | Alanın altında "Bu alanı kontrol et."; kayıt olmadı |
+| T5 | Google: doğru biçimli sahte değerler | "Kaydedildi"; durum "Girişte açık"; gizli anahtar yalnız "Kayıtlı · ••••7f3a"; son değiştiren ve saat görünüyor ([foto](docs/denetim/2026-12-21/adm-16-03-google-kaydedildi-maskeli.jpg)). `GET …/login-providers` yanıtında anahtarın kendisi yok, yalnız `set` ve son 4 karakter; `Cache-Control: private, no-store` |
+| T6 | SMS (Netgsm): gönderici adı, abone numarası, API kullanıcısı şifresi | "Kaydedildi", "Girişte açık", şifre "Kayıtlı · ••••91c2" |
+| T7 | "Deneme SMS'i gönder" | "Deneme SMS'i +90 5** *** ** 12 numarasına gönderildi"; worker iletiyi dosyaya yazdı (Türkçe karaktersiz: "birezerve deneme mesaji. Bu bir giris kodu degil."), kayıtta `sms.sent` ([foto](docs/denetim/2026-12-21/adm-16-04-sms-deneme-gonderildi.jpg)). Deneme dosyası sonra silindi |
+| T8 | Apple: Services ID, Team ID, Key ID ve .p8 dosyası | Dosya okundu ("kaydedince gönderilir"); kaydedince anahtar "Kayıtlı · ••••1829" (açık anahtarın özetinin son 4 karakteri) ([foto](docs/denetim/2026-12-21/adm-16-05-apple-anahtar-maskeli.jpg)) |
+| T9 | Apple: "Bağlantıyı kaldır" | Onay penceresi ([foto](docs/denetim/2026-12-21/adm-16-06-baglantiyi-kaldir-onay.jpg)); onaylanınca alanlar boşaldı, anahtar "Girilmedi", "Kaldırıldı" bildirimi |
+| T10 | Giriş yolları (Google açık, Apple kaldırılmış) | `GET /admin/v1/auth/methods` → `google: true`, `apple: false` |
+| T11 | Google başlangıcı (sayfa Google'a götürülmedi; istek sayfa içinden) | Adres `accounts.google.com/o/oauth2/v2/auth`; dönüş `…/giris/google`, kapsam `openid email profile`, PKCE `S256`, 43 karakterlik state ve nonce. Apple kapalıyken başlangıç 403 `provider-disabled` |
+| T12 | Apple düğmesi (Apple kapalı) | Hiçbir yere gitmedi; "Apple ile giriş henüz bağlanmadı…" notu ([foto](docs/denetim/2026-12-21/adm-16-07-apple-kapali-not.jpg)) |
+| T13 | Dönüş sayfaları | `/giris/google?error=…` → "Giriş iptal edildi."; `/giris/apple#hata` → "Giriş tamamlanamadı…"; sahte kod ve state ile `/giris/google` → aynı hata, oturum açılmadı ([foto](docs/denetim/2026-12-21/adm-16-08-google-donus-sahte-kod.jpg)). Üçünde de adres çubuğundaki kod, state ve `#` kısmı silindi |
+| T14 | A-21 Bağlı hesaplar (yerel veritabanına elle yazılmış sahte Google bağı) | "Google", maskeli adres `d***@e***.com`, bağlanma saati ([foto](docs/denetim/2026-12-21/adm-16-09-hesabim-bagli-hesap.jpg)) |
+| T15 | "Bağı kaldır" | Onay penceresi, ardından "Yeniden doğrula" (şifre + kod) istendi ([foto](docs/denetim/2026-12-21/adm-16-10-bag-kaldir-yeniden-dogrula.jpg)) |
+| T16 | Yeniden doğrulamadan sonra | Bağ kalktı: "Bağlı Google ya da Apple hesabı yok." ([foto](docs/denetim/2026-12-21/adm-16-11-bag-kaldirildi.jpg)) |
+
+Otomatik denetimler: API birim 381/381, API entegrasyon 396/396 (yeni: admin-login-providers, admin-social-login 8, client-ip 3), migrations 88/88, panel 11, SAST 0, sır taraması 0, migration kapısı 0 hata, sınır kapısı ve eslint temiz.
+
+**Test edilmedi (tarayıcıda):** Google'ın ve Apple'ın kendi giriş sayfalarıyla uçtan uca giriş (gerçek anahtar yok; entegrasyon testinde sahte sağlayıcıyla var), İleti Merkezi seçimi, sürüm çakışması (iki sekmede aynı anda kaydetme), deneme SMS'inin hız sınırı, admin olmayan rolün sayfayı açması (entegrasyon testinde var), karanlık tema ve dar ekran, İngilizce metinler.
+
+| Bulgu | Önem | Ne | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O27 | Düşük (düzeltildi) | A-21 Bağlı hesaplar kartında dar sütunda maskeli adres "d***" diye kesiliyordu | Adres ve bağlanma saati ikinci satıra alındı | ADM-16 |
+
+### Varsayım (yorum; sahip doğrulamadı)
+
+- Anahtarlar veritabanında zarf şifrelemesiyle durur; ana anahtar (`INTEGRATION_SECRET_KEK`) sunucudaki gizli dosyadadır, veritabanı yedeği tek başına anahtarları açmaz (KEY).
+
+### Öneri
+
+- Üretimde ilk iş SMS sağlayıcısının anahtarlarını girip deneme SMS'i göndermek; telefonla giriş ancak bundan sonra açılır.
+
+### Açık soru
+
+- Apple, özel ağdaki bir alan adını (yalnız özel ağdan açılan panel adresi) dönüş adresi olarak kabul ediyor mu? Doğrulanamadı; Apple en sona bırakıldı.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

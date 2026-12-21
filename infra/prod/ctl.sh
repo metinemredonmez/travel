@@ -64,6 +64,11 @@ cmd_durum() {
   else
     echo "Sertifika: yok (https kurulmadı)"
   fi
+  if [[ -f "/etc/letsencrypt/live/admin.$DOMAIN/fullchain.pem" ]]; then
+    echo "Sertifika: admin.$DOMAIN, bitiş $(openssl x509 -enddate -noout -in "/etc/letsencrypt/live/admin.$DOMAIN/fullchain.pem" | cut -d= -f2)"
+  else
+    echo "Sertifika: admin.$DOMAIN yok (setup.sh admin_cert)"
+  fi
 }
 
 # Yalnız yapılandırması tam olan süreçler başlatılır; eksik olan atlanır ve nedeni yazılır.
@@ -122,9 +127,11 @@ cmd_dns() {
     command -v dig >/dev/null && now="$(dig +short "$type" "$fqdn" </dev/null 2>/dev/null | sed 's/" "//g; s/"//g' | tr '\n' '|')"
     if [[ "|$now" == *"|$value|"* ]]; then echo "tamam  $type  $name"; else echo "EKSİK  $type  $name"; fi
     echo "         $value"
-  done <"$f"
+  done < <(cat "$f"; if [[ -f "$ETC/acme-admin-txt" ]]; then cat "$ETC/acme-admin-txt"; fi)
   echo
   echo "Ad sütunu alan adı panelindeki kayıt adıdır (@ = $DOMAIN). EKSİK: kayıt yok ya da değeri farklı."
+  [[ -f "$ETC/acme-admin-txt" ]] && echo "_acme-challenge kaydı panel sertifikası içindir; sertifika alınınca silinebilir."
+  return 0
 }
 
 cmd_log() {

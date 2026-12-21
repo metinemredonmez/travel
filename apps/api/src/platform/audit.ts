@@ -41,9 +41,10 @@ export class AuditRecorder {
         before: entry.before === undefined ? null : JSON.stringify(mask(entry.before)),
         after: entry.after === undefined ? null : JSON.stringify(mask(entry.after)),
         request_id: meta?.requestId ?? null,
-        // IP yalnız admin işlemlerinde tutulur (41 §3 audit_log.peer_ip).
+        // IP yalnız admin işlemlerinde tutulur (41 §3 audit_log.peer_ip): bağlantı adresi ve güvenilen vekilin bildirdiği
+        // istemci adresi ayrı (NET-03, client-ip.ts).
         peer_ip: entry.actor.kind === 'admin' ? (meta?.peerIp ?? null) : null,
-        declared_ip: null,
+        declared_ip: entry.actor.kind === 'admin' ? (meta?.declaredIp ?? null) : null,
       })
       .execute();
   }

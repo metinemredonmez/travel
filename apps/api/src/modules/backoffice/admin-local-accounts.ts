@@ -37,11 +37,13 @@ import {
 } from '../../platform/password-policy.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
-import { currentRequest, currentTrace, normalizeIp } from '../../platform/request-context.js';
+import { currentRequest, currentTrace } from '../../platform/request-context.js';
+import { clientIp } from '../../platform/client-ip.js';
 import { SecurityEvents, type Severity } from '../../platform/security-events.js';
 import { ADMIN_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { childSpan, formatTraceparent } from '../../platform/trace-context.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
+import { LoginProviders } from './login-providers.js';
 
 export interface AdminPasswordForgotInput {
   identifier: string;
@@ -66,8 +68,14 @@ export interface AdminPasswordRegisterConfirmInput {
 export interface AdminAuthMethods {
   sso: boolean;
   register: boolean;
-  /** Telefonla giriş (0066): `ADMIN_PHONE_LOGIN` açık ve kodu şifreleyecek e-posta anahtarları var. */
+  /**
+   * Telefonla giriş (0066, 0067): `ADMIN_PHONE_LOGIN` false değil, kodu şifreleyecek e-posta anahtarları var ve SMS
+   * sağlayıcısı panelde açık ve hazır (local/ci'de `SMS_TRANSPORT=file` yeter).
+   */
   phone: boolean;
+  /** Google ve Apple ile giriş (0068; ADM-16 Faz B): sağlayıcı panelde açık ve hazır. */
+  google: boolean;
+  apple: boolean;
 }
 
 /** Bağlantı süreleri (Varsayım; 0065 tablo kısıtları üst sınırdır). */
@@ -113,6 +121,7 @@ export class AdminLocalAccounts {
     private readonly audit: AuditRecorder,
     private readonly limiter: RateLimiter,
     private readonly hasher: PasswordHasher,
+    private readonly providers: LoginProviders,
   ) {
     // Olaydaki kimlik HMAC'i: giriş denemeleriyle aynı anahtar (aynı kimliğe yapılan girişim ve yenileme ilişkilenir).
     this.subjectKey = createHmac('sha256', config.pepper).update('travel/admin-login-subject/v1').digest();
@@ -121,12 +130,14 @@ export class AdminLocalAccounts {
   }
 
   /** Bu kurulumda açık giriş yolları. Hesap verisi ve sır yok; şifreli giriş her zaman açıktır. */
-  methods(): AdminAuthMethods {
+  async methods(): Promise<AdminAuthMethods> {
     return {
       sso: this.config.oidc !== null,
       register: this.config.registration.open && this.keys !== null,
-      // admin-phone.ts `available()` ile aynı kural (kod e-posta anahtarıyla şifrelenir).
-      phone: this.config.phone.enabled && this.keys !== null,
+      // ADM-16: admin-phone.ts `available()` ile aynı kural (anahtar ve panelde açık, hazır SMS sağlayıcısı).
+      phone: await this.providers.phoneAvailable(),
+      google: await this.providers.socialAvailable('google'),
+      apple: await this.providers.socialAvailable('apple'),
     };
   }
 
@@ -134,7 +145,7 @@ export class AdminLocalAccounts {
   async forgot(input: AdminPasswordForgotInput, req: Request, res: Response): Promise<void> {
     const keys = this.requireKeys();
     const identifier = input.identifier.normalize('NFKC').trim().toLowerCase();
-    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
+    const ip = clientIp(req) ?? 'unknown';
     // AUT-02: önce çift (tek IP kimliğin genel bütçesini tüketemesin), sonra kimliğin genel bütçesi.
     await this.limiter.enforce('admin-recovery-pair', `ip:${ip}|${identifier}`, adminActor(null), res);
     await this.limiter.enforce('admin-recovery-account', identifier, adminActor(null), res);
@@ -188,7 +199,7 @@ export class AdminLocalAccounts {
   async reset(input: AdminPasswordResetInput, req: Request, res: Response): Promise<void> {
     // Bildirim e-postası aynı transaction'da yazılır; anahtar yoksa şifre değişmez (fail-closed).
     this.requireKeys();
-    await this.limiter.enforce('admin-recovery-reset', `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`, adminActor(null), res);
+    await this.limiter.enforce('admin-recovery-reset', `ip:${clientIp(req) ?? 'unknown'}`, adminActor(null), res);
     const tokenHash = this.tokenHash(input.token);
     // Önce bağlantı canlı mı (tüketmeden): zayıf şifre bağlantıyı harcamaz.
     const target = await this.db
@@ -233,7 +244,7 @@ export class AdminLocalAccounts {
     const registration = this.config.registration;
     if (!registration.open) throw new ProblemException(Problems.registrationClosed());
     const keys = this.requireKeys();
-    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
+    const ip = clientIp(req) ?? 'unknown';
     await this.limiter.enforce('admin-register-ip', `ip:${ip}`, adminActor(null), res);
 
     const errors: FieldError[] = [];
@@ -313,7 +324,7 @@ export class AdminLocalAccounts {
 
   /** E-postadaki bağlantıyla kaydı tamamlar: rolsüz yerel hesap açılır, oturum açılmaz. */
   async confirm(input: AdminPasswordRegisterConfirmInput, req: Request, res: Response): Promise<void> {
-    await this.limiter.enforce('admin-register-confirm', `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`, adminActor(null), res);
+    await this.limiter.enforce('admin-register-confirm', `ip:${clientIp(req) ?? 'unknown'}`, adminActor(null), res);
     const tokenHash = this.tokenHash(input.token);
     // Çakışma da transaction'la birlikte yazılır (kayıt kapanır); hata yanıtı commit'ten sonra verilir.
     const outcome = await this.db.transaction().execute(async (trx): Promise<ConfirmOutcome> => {

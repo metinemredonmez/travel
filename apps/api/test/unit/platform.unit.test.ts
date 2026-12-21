@@ -149,7 +149,7 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.deepEqual(loadWorkerConfig({ ...local, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }).iys, { transport: 'file', dir: '/tmp/x' });
   assert.throws(() => loadWorkerConfig({ ...local, IYS_TRANSPORT: 'file' }), /IYS_FILE_DIR/);
   assert.throws(() => loadWorkerConfig({ ...local, IYS_TRANSPORT: 'api' }), /IYS_TRANSPORT/);
-  // SMS (ADM-15): sağlayıcı seçilene kadar (K9) kapalı; dosya taşıyıcısı yalnız local/ci ve mutlak dizinle.
+  // SMS (ADM-15, ADM-16): local/ci'de varsayılan gönderim yok; dosya taşıyıcısı yalnız local/ci ve mutlak dizinle.
   assert.deepEqual(w.sms, { transport: 'none' });
   assert.deepEqual(loadWorkerConfig({ ...local, SMS_TRANSPORT: 'none' }).sms, { transport: 'none' });
   assert.deepEqual(loadWorkerConfig({ ...local, SMS_TRANSPORT: 'file', SMS_FILE_DIR: '/tmp/x' }).sms, { transport: 'file', dir: '/tmp/x' });
@@ -196,7 +196,10 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.throws(() => loadWorkerConfig({ ...prod, PUSH_TRANSPORT: 'file', PUSH_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, IYS_TRANSPORT: 'file', IYS_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prodSmtp, SMS_TRANSPORT: 'file', SMS_FILE_DIR: '/tmp/x' }), /yalnız local\/ci/);
-  assert.deepEqual(loadWorkerConfig(prodSmtp).sms, { transport: 'none' });
+  // ADM-16: staging/prod'da sağlayıcı panelden seçilir; sahte sağlayıcı adresi üretimde süreci durdurur; `none` acil kapatmadır.
+  assert.deepEqual(loadWorkerConfig(prodSmtp).sms, { transport: 'configured', testBaseUrl: null });
+  assert.deepEqual(loadWorkerConfig({ ...prodSmtp, SMS_TRANSPORT: 'none' }).sms, { transport: 'none' });
+  assert.throws(() => loadWorkerConfig({ ...prodSmtp, SMS_PROVIDER_TEST_BASE_URL: 'http://127.0.0.1:3199' }), /yalnız local\/ci/);
 });
 
 test('beklenmeyen hata gövdesi ayrıntı sızdırmaz', () => {

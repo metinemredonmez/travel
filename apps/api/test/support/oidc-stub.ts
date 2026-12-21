@@ -57,6 +57,11 @@ export class OidcStub {
   jwksRequests = 0;
   /** `jwks_down`: anahtar ucu 503; `token_500`: token ucu 500; `token_html`: JSON olmayan yanıt. */
   mode: 'ok' | 'jwks_down' | 'token_500' | 'token_html' = 'ok';
+  /**
+   * PKCE'nin isteğe bağlı olduğu sağlayıcılar (panelde Apple ile giriş, ADM-16): yetkilendirme adresinde `code_challenge`
+   * yoksa token ucu `code_verifier` beklemez (gönderilirse reddeder). Varsayılan boş: her sağlayıcıda PKCE zorunlu.
+   */
+  readonly pkceOptional = new Set<StubProvider>();
 
   private readonly keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
   private readonly codes = new Map<string, CodeEntry>();
@@ -153,7 +158,9 @@ export class OidcStub {
     this.codes.delete(form.get('code') ?? '');
     if (form.get('redirect_uri') !== entry.redirectUri) return deny('redirect_uri');
     const verifier = form.get('code_verifier') ?? '';
-    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || b64url(createHash('sha256').update(verifier).digest()) !== entry.challenge) {
+    if (entry.challenge === '' && this.pkceOptional.has(provider)) {
+      if (form.has('code_verifier')) return deny('pkce');
+    } else if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || b64url(createHash('sha256').update(verifier).digest()) !== entry.challenge) {
       return deny('pkce');
     }
     this.tokenRequests.push({ provider, ok: true });

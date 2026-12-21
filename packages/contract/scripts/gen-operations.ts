@@ -1,5 +1,5 @@
 // Spec'teki operasyon uzantılarını (x-rate-limit-class, x-idempotency, x-identity, x-trip-roles, x-trip-states,
-// admin spec'inde x-admin-roles, x-requires-reauth, x-admin-allow-roleless) ve
+// admin spec'inde x-admin-roles, x-requires-reauth, x-admin-allow-roleless, x-cross-site-callback) ve
 // istek gövdesi şemalarını çalışma zamanı tablolarına çevirir. Kaynak tek: docs/43-openapi*.yaml. Uygulama hız sınıfını,
 // idempotency zorunluluğunu, kimlik gereksinimini ve gövde doğrulamasını buradan okur; kodda elle tekrar
 // yazılmaz (43-api §2, §3, §6, §7).
@@ -76,6 +76,12 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
       const adminRoles = closedList(id, 'x-admin-roles', op['x-admin-roles'], ADMIN_ROLES);
       const requiresReauth = flag(id, 'x-requires-reauth', op['x-requires-reauth']);
       const adminAllowRoleless = flag(id, 'x-admin-allow-roleless', op['x-admin-allow-roleless']);
+      // Sağlayıcının siteler arası form dönüşü (ADM-16 Apple `form_post`): Origin/Fetch Metadata denetimi yalnız bu uçta
+      // yok. Yalnız admin spec'inde, oturum öncesi ve POST; bağlama servis içinde (`state` + `nonce`) yapılır.
+      const crossSiteCallback = flag(id, 'x-cross-site-callback', op['x-cross-site-callback']);
+      if (crossSiteCallback && (audience !== 'admin' || identity !== 'admin-pre-sso' || m !== 'post')) {
+        throw new Error(`${id}: x-cross-site-callback yalnız admin spec'inde oturum öncesi POST uçta olabilir`);
+      }
       // `x-requires-reauth` iki spec'te de var (istemcide 10 dk, adminde 5 dk; 43-api §3, §10); rol uzantıları yalnız adminde.
       if (audience === 'client' && (adminRoles || adminAllowRoleless)) {
         throw new Error(`${id}: admin uzantısı istemci spec'inde olamaz`);
@@ -95,6 +101,7 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
         adminRoles,
         requiresReauth,
         adminAllowRoleless,
+        crossSiteCallback,
       };
     }
   }
@@ -132,6 +139,8 @@ function requestBodies(file: string): { components: { schemas: Record<string, Js
       const rb = op?.requestBody as { required?: boolean; content?: Record<string, { schema?: Json }> } | undefined;
       if (!rb) continue;
       const types = Object.keys(rb.content ?? {});
+      // Siteler arası form dönüşünün gövdesi spec'te belgelenir, servis içinde ayrıştırılır (JSON doğrulayıcısına girmez).
+      if (op?.['x-cross-site-callback'] === true && types.length === 1 && types[0] === 'application/x-www-form-urlencoded') continue;
       if (types.length !== 1 || types[0] !== 'application/json') {
         throw new Error(`${m.toUpperCase()} ${path}: yalnız application/json gövde desteklenir (${types.join(', ')})`);
       }
@@ -179,6 +188,8 @@ export interface OperationMeta {
   readonly requiresReauth?: true;
   /** Rolsüz admin de çağırabilir (x-admin-allow-roleless). */
   readonly adminAllowRoleless?: true;
+  /** Sağlayıcının siteler arası form dönüşü (x-cross-site-callback): Origin denetimi yok, bağlama serviste. */
+  readonly crossSiteCallback?: true;
 }\n`;
 
 writeFileSync(

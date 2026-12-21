@@ -115,7 +115,7 @@ async function deliver(phone: string): Promise<string> {
   const text = await readFile(join(smsDir, `${row.id}.txt`), 'utf8');
   const [to, body] = text.split('\n');
   assert.equal(to, phone);
-  const match = /^birezerve giriş kodun: ([0-9]{6})\. 5 dakika geçerli\. Kimseyle paylaşma\.$/.exec(body ?? '');
+  const match = /^birezerve giris kodun: ([0-9]{6})\. 5 dakika gecerli\. Kimseyle paylasma\.$/.exec(body ?? '');
   assert.ok(match, body);
   return match[1] as string;
 }
@@ -184,6 +184,10 @@ before(async () => {
   if (!process.env.DATABASE_URL_WORKER_TEST) throw new Error('DATABASE_URL_WORKER_TEST gerekli');
   worker = createDatabase(process.env.DATABASE_URL_WORKER_TEST, 'worker');
   smsDir = await mkdtemp(join(tmpdir(), 'travel-sms-int-'));
+  // ADM-16: telefon girişi SMS taşıyıcısına bağlı; local/ci'de dosya taşıyıcısı panel ayarı olmadan açar (worker
+  // işleyicisi testte doğrudan dosya taşıyıcısıyla çağrılır).
+  process.env.SMS_TRANSPORT = 'file';
+  process.env.SMS_FILE_DIR = smsDir;
   app = await createAdminApp();
   await app.listen(0, '127.0.0.1');
   base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
@@ -195,10 +199,10 @@ after(async () => {
   if (smsDir) await rm(smsDir, { recursive: true, force: true });
 });
 
-test('giriş yolları: telefon local/ci varsayılanında açık; hesap verisi yok', async () => {
+test('giriş yolları: telefon local/ci\'de dosya taşıyıcısıyla açık; hesap verisi yok', async () => {
   const res = await call<{ sso: boolean; register: boolean; phone: boolean }>('GET', '/admin/v1/auth/methods', null, undefined, { origin: null });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { sso: false, register: true, phone: true });
+  assert.deepEqual(res.body, { sso: false, register: true, phone: true, google: false, apple: false });
   assert.deepEqual(validate('#/components/schemas/AdminAuthMethods', res.body), []);
 });
 
@@ -441,7 +445,7 @@ test('Origin: telefon uçları da öteki giriş uçları gibi Origin ister (WEB-
   }
 });
 
-test('sağlayıcı yok (SMS_TRANSPORT=none, prod varsayılanı): satır gönderilmeden failed / provider_missing, gizli yük silinir, iş kalıcı hatayla biter', async () => {
+test('sağlayıcı hazır değil (SMS_TRANSPORT=none ya da panelde SMS kapalı): satır gönderilmeden failed / provider_missing, gizli yük silinir, iş kalıcı hatayla biter', async () => {
   const ayla = createAccount('ph-ayla', run, PASSWORD);
   const phone = newNumber();
   bindPhone(ayla, phone);

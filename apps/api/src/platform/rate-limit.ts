@@ -15,7 +15,8 @@ import type { Redis } from 'ioredis';
 import type { ApiConfig } from './config.js';
 import { actorOf, type ActorRef, type Principal } from './principal.js';
 import { ProblemException, Problems } from './problem.js';
-import { normalizeIp, routeTemplate } from './request-context.js';
+import { clientIp, normalizeIp } from './client-ip.js';
+import { routeTemplate } from './request-context.js';
 import { SecurityEvents } from './security-events.js';
 import { API_CONFIG, VALKEY } from './tokens.js';
 
@@ -202,6 +203,14 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'admin-phone-global': { windows: [{ limit: 300, windowSeconds: 3_600 }], onStoreError: 'deny' },
   'admin-phone-verify-ip': { windows: [{ limit: 20, windowSeconds: 900 }, { limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-phone-verify-challenge': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
+  // Panelden deneme SMS'i (0067; ADM-16, RES-01): admin başına saatte 3 ve günde 10; sayaç yalnız SMS kuyruğa yazılacakken
+  // (sağlayıcı hazır ve numara bağlı) artar. Kapıdaki `admin-sensitive` sınıfına ektir.
+  'admin-sms-test': { windows: [{ limit: 3, windowSeconds: 3_600 }, { limit: 10, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  // Google ve Apple ile giriş (0068; ADM-16 Faz B; AUT-02): sağlayıcıya gidiş, dönüş ve Apple devri IP başına 15 dakikada
+  // 30 ve günde 200; bütün istekler saatte 600 (genel tavan). Kapıdaki `admin-auth` sınıfına ektir; dış istekten (kod
+  // takası) önce sayılır. Değerler Varsayım.
+  'admin-social-ip': { windows: [{ limit: 30, windowSeconds: 900 }, { limit: 200, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-social-global': { windows: [{ limit: 600, windowSeconds: 3_600 }], onStoreError: 'deny' },
   // Okuma ve yazma: admin başına dakikada 300 ve 60 (istemci sınıflarıyla aynı; Varsayım).
   'admin-read': { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'deny' },
   'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
@@ -366,11 +375,11 @@ export function operationFor(req: Request): OperationMeta | undefined {
 
 /**
  * Sayaç öznesi. Kimliği doğrulanmış istek aktöre göre, anonim istek IP'ye göre sayılır; `keyBy: 'ip'` sınıfı her
- * zaman IP'ye göre (D5-02). NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri
- * tanımlanana kadar soket ucu.
+ * zaman IP'ye göre (D5-02). NET-03 (G-101): adres `clientIp(req)`; istemcinin `X-Forwarded-For`'u yalnız güvenilen vekilden
+ * ve tek değerse kullanılır (client-ip.ts).
  */
-export function rateSubject(policy: RatePolicy | undefined, p: Principal, remoteAddress: string | undefined): string {
-  const ip = `ip:${normalizeIp(remoteAddress) ?? 'unknown'}`;
+export function rateSubject(policy: RatePolicy | undefined, p: Principal, address: string | undefined): string {
+  const ip = `ip:${normalizeIp(address) ?? 'unknown'}`;
   if (policy?.keyBy === 'ip') return ip;
   return p.kind === 'user' ? `user:${p.userId}` : p.kind === 'guest' ? `guest:${p.memberId}` : ip;
 }
@@ -387,7 +396,7 @@ export class RateLimitGuard implements CanActivate {
     // Spec dışı rota olamaz (sözleşme testi); yine de olursa en sıkı genel sınıfla sayılır.
     // Misafir doğrulanmamış kimliktir: anonim sınıfı varsa o uygulanır (ör. `radar-anon`), sayaç misafir üyeye göre.
     const limitClass = (p.kind !== 'user' ? op?.rateLimitClassAnonymous : undefined) ?? op?.rateLimitClass ?? 'write';
-    const subject = rateSubject(this.limiter.policy(limitClass), p, req.socket.remoteAddress);
+    const subject = rateSubject(this.limiter.policy(limitClass), p, clientIp(req));
     // AUT-02: CAPTCHA'lı sınıfta aşım burada ertelenir; token CSRF ve gövde doğrulandıktan sonra CaptchaGuard'da
     // değerlendirilir (reddedilecek bir istek token harcamasın).
     await this.limiter.enforce(limitClass, subject, actorOf(p), res, { defer: req });

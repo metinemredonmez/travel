@@ -181,6 +181,34 @@ export interface Database {
     expires_at: ColumnType<Date, RawBuilder<Date>, never>;
     finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
   };
+  /** Google ya da Apple'a gidiş (0068): bağlama özetleri değişmez; durum tek yönlü; kimlik yalnız `verified` iken (Apple). */
+  'identity.admin_social_attempt': {
+    id: ColumnType<string, string, never>;
+    provider: ColumnType<string, string, never>;
+    state_hash: ColumnType<Buffer, Buffer, never>;
+    binding_hash: ColumnType<Buffer, Buffer, never>;
+    nonce_hash: ColumnType<Buffer, Buffer, never>;
+    status: ColumnType<string, never, string>;
+    issuer: ColumnType<string | null, never, string | null>;
+    subject: ColumnType<string | null, never, string | null>;
+    email: ColumnType<string | null, never, string | null>;
+    email_verified: ColumnType<boolean | null, never, boolean | null>;
+    handoff_hash: ColumnType<Buffer | null, never, Buffer | null>;
+    handoff_expires_at: ColumnType<Date | null, never, Date | RawBuilder<Date> | null>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
+  /** Sağlayıcı kimliği ↔ yerel admin hesabı (0068): bağ değişmez; yalnız son giriş ileri gider. */
+  'identity.admin_external_identity': {
+    provider: ColumnType<string, string, never>;
+    issuer: ColumnType<string, string, never>;
+    subject: ColumnType<string, string, never>;
+    admin_user_id: ColumnType<string, string, never>;
+    email: ColumnType<string | null, string | null, never>;
+    linked_at: ColumnType<Date, never, never>;
+    last_login_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
   /** Şifre yenileme bağlantısı (0065): yalnız token özeti; bağlama ve süre değişmez, durum tek yönlü (tetikleyici). */
   'identity.admin_password_reset': {
     id: ColumnType<string, string, never>;
@@ -407,6 +435,22 @@ export interface Database {
     scope_user_id: string | null;
     scope_member_id: string | null;
     scope_trip_ids: string[] | null;
+  };
+  /**
+   * Giriş sağlayıcıları (0067): üç sabit satır (google, apple, sms); api-admin okur ve yazar, ekleyemez ve silemez.
+   * Sürüm her yazmada tam bir artar (tetikleyici). worker bu tabloyu göremez (`platform.sms_provider_config()`).
+   */
+  'platform.login_provider': {
+    provider: ColumnType<string, never, never>;
+    enabled: ColumnType<boolean, never, boolean>;
+    settings: ColumnType<unknown, never, string>;
+    secret_ciphertext: ColumnType<Buffer | null, never, Buffer | null>;
+    secret_wrapped_dek: ColumnType<Buffer | null, never, Buffer | null>;
+    secret_key_version: ColumnType<number | null, never, number | null>;
+    secret_hints: ColumnType<unknown, never, string>;
+    version: ColumnType<number, never, number>;
+    updated_by: ColumnType<string | null, never, string>;
+    updated_at: ColumnType<Date | null, never, RawBuilder<Date>>;
   };
   /** SMS kutusu (0066): satırı yalnız `identity.admin_enqueue_sms` ekler; worker durum ve gizli yük silme sütunlarını yazar. */
   'notifications.sms_outbox': {

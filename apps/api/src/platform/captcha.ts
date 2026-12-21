@@ -13,7 +13,7 @@ import { type CanActivate, type ExecutionContext, Inject, Injectable, Logger } f
 import type { Request } from 'express';
 import type { Redis } from 'ioredis';
 import type { ApiConfig } from './config.js';
-import { normalizeIp } from './request-context.js';
+import { clientIp } from './client-ip.js';
 import { type CaptchaAction, type CaptchaResult, RateLimiter, takePendingCaptcha } from './rate-limit.js';
 import { SecurityEvents } from './security-events.js';
 import { API_CONFIG, VALKEY } from './tokens.js';
@@ -90,7 +90,7 @@ export class CaptchaGate {
   ): Promise<Verdict> {
     // Uydurma token'larla sağlayıcıya sınırsız istek attırılamasın (RES-01): IP başına doğrulama bütçesi.
     try {
-      const budget = await this.limiter.consume('captcha-verify', `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`);
+      const budget = await this.limiter.consume('captcha-verify', `ip:${clientIp(req) ?? 'unknown'}`);
       if (!budget.allowed) return { result: 'fail', reason: 'budget' };
     } catch {
       return { result: 'unavailable', reason: 'store_error' };

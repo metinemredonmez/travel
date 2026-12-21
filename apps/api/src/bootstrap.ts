@@ -5,6 +5,7 @@ import { ApiModule } from './api.module.js';
 import { type ApiConfig, logFormat } from './platform/config.js';
 import { httpObserver } from './platform/http-observer.js';
 import { JsonLogger } from './platform/json-logger.js';
+import { clientAddress, warnIfNoTrustedProxy } from './platform/client-ip.js';
 import { hsts, requestContext } from './platform/request-context.js';
 import { API_CONFIG } from './platform/tokens.js';
 
@@ -18,12 +19,14 @@ export async function createApiApp(): Promise<NestExpressApplication> {
   });
   app.disable('x-powered-by');
   app.set('etag', false);
-  // Yalnız CDN/LB arkasında ve kendi altyapımızda; istemciden gelen X-Forwarded-For'a güvenilmez (NET-02).
+  // Express'in vekil çözümü kapalı: istemci adresini yalnız client-ip.ts çözer (G-101, NET-03).
   app.set('trust proxy', false);
+  const { profile, trustedProxies } = app.get<ApiConfig>(API_CONFIG);
   app.use(requestContext);
+  app.use(clientAddress(trustedProxies));
+  warnIfNoTrustedProxy(profile, trustedProxies, 'api');
   app.use(httpObserver({ accessLog: json }));
   // HSTS yalnız TLS arkasındaki ortamlarda (40 §14.2); yerel HTTP'de tarayıcıyı kilitlemesin.
-  const { profile } = app.get<ApiConfig>(API_CONFIG);
   if (profile === 'staging' || profile === 'prod') app.use(hsts);
   // JSON gövde sınırı 64 KiB (43-api §5).
   app.useBodyParser('json', { limit: '64kb' });

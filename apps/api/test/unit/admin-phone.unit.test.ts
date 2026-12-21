@@ -1,5 +1,5 @@
-// Telefonla giriş (ADM-15; 0066): numara biçimi ve maskeleme, yapılandırma, SMS metni ve dosya taşıyıcısı, kapalıyken
-// hiçbir iş yapılmaması. Veritabanı ve ağ yok; dosya taşıyıcısı geçici bir dizine yazar.
+// Telefonla giriş (ADM-15, ADM-16; 0066, 0067): numara biçimi ve maskeleme, yapılandırma, SMS metni ve dosya taşıyıcısı,
+// kapalıyken hiçbir iş yapılmaması. Veritabanı ve ağ yok; dosya taşıyıcısı geçici bir dizine yazar.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, open, rm } from 'node:fs/promises';
@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { AdminPhoneLogin } from '../../src/modules/backoffice/admin-phone.js';
-import { DisabledSmsTransport, FileSmsTransport, renderSms, smsTransport } from '../../src/modules/notifications/sms-transport.js';
+import { LoginProviders } from '../../src/modules/backoffice/login-providers.js';
+import { createSmsTransport } from '../../src/modules/notifications/sms-providers.js';
+import { DisabledSmsTransport, FileSmsTransport, renderSms, SMS_TEST_TEXT } from '../../src/modules/notifications/sms-transport.js';
 import { loadAdminConfig } from '../../src/platform/config.js';
 import { maskPhone, normalizePhone, parsePhoneCountries, phoneCountryAllowed, smsSecretAad } from '../../src/platform/phone.js';
 import { ProblemException } from '../../src/platform/problem.js';
@@ -77,22 +79,32 @@ test('maskeleme: yalnız ülke kodu ve son iki hane görünür (LOG-02)', () => 
   for (const digits of ['555', '1234', '4567']) assert.ok(!masked.includes(digits), masked);
 });
 
-test('yapılandırma: telefonla giriş local/ci varsayılanı açık, staging/prod kapalı; değer yalnız true/false; ülke listesi doğrulanır', () => {
+test('yapılandırma: telefonla giriş her profilde varsayılan açık (ADM-16; sağlayıcı panelden), false acil kapatma; değer yalnız true/false; ülke listesi doğrulanır', () => {
   assert.deepEqual(loadAdminConfig(env()).phone, { enabled: true, countries: ['90'] });
   assert.deepEqual(loadAdminConfig(env({ APP_PROFILE: 'local' })).phone, { enabled: true, countries: ['90'] });
   assert.equal(loadAdminConfig(env({ ADMIN_PHONE_LOGIN: 'false' })).phone.enabled, false);
-  assert.equal(loadAdminConfig(env(PROD)).phone.enabled, false);
+  assert.equal(loadAdminConfig(env(PROD)).phone.enabled, true);
+  assert.equal(loadAdminConfig(env({ ...PROD, ADMIN_PHONE_LOGIN: 'false' })).phone.enabled, false);
+  // Dosya taşıyıcısı yalnız local/ci'de telefon girişini panel ayarı olmadan açar.
+  assert.equal(loadAdminConfig(env({ SMS_TRANSPORT: 'file' })).smsFileTransport, true);
+  assert.equal(loadAdminConfig(env()).smsFileTransport, false);
+  assert.equal(loadAdminConfig(env({ ...PROD, SMS_TRANSPORT: 'file' })).smsFileTransport, false);
   assert.equal(loadAdminConfig(env({ ...PROD, ADMIN_PHONE_LOGIN: 'true' })).phone.enabled, true);
   assert.deepEqual(loadAdminConfig(env({ ADMIN_PHONE_COUNTRIES: '90,44' })).phone.countries, ['90', '44']);
   for (const bad of ['yes', '1', 'TRUE', 'on']) assert.throws(() => loadAdminConfig(env({ ADMIN_PHONE_LOGIN: bad })), /ADMIN_PHONE_LOGIN/, bad);
   assert.throws(() => loadAdminConfig(env({ ADMIN_PHONE_COUNTRIES: 'tr' })), /ADMIN_PHONE_COUNTRIES/);
 });
 
-test('SMS metni: tek şablon, kod ve süre biçim denetiminden geçer; başka değer metne dönüşmez', () => {
-  assert.equal(
-    renderSms('admin_login_code', '1', { validMinutes: 5 }, { code: '042913' }),
-    'birezerve giriş kodun: 042913. 5 dakika geçerli. Kimseyle paylaşma.',
-  );
+test('SMS metni: iki şablon, ASCII ve tek parça (Netgsm OTP); kod ve süre biçim denetiminden geçer; başka değer metne dönüşmez', () => {
+  const text = renderSms('admin_login_code', '1', { validMinutes: 5 }, { code: '042913' });
+  assert.equal(text, 'birezerve giris kodun: 042913. 5 dakika gecerli. Kimseyle paylasma.');
+  // Deneme SMS'i: sabit metin, gizli yük yok, giriş kodu içermez.
+  assert.equal(renderSms('admin_provider_test', '1', {}, {}), SMS_TEST_TEXT);
+  for (const t of [text, SMS_TEST_TEXT]) {
+    assert.match(t, /^[\x20-\x7e]+$/, 'yalnız ASCII');
+    assert.ok(t.length <= 155, 'Netgsm OTP tek parça sınırı');
+  }
+  assert.throws(() => renderSms('admin_provider_test', '2', {}, {}), /template_unknown/);
   assert.throws(() => renderSms('login_code', '1', { validMinutes: 5 }, { code: '042913' }), /template_unknown/);
   assert.throws(() => renderSms('admin_login_code', '2', { validMinutes: 5 }, { code: '042913' }), /template_unknown/);
   for (const sealed of [{}, { code: '42913' }, { code: '0429130' }, { code: 'abcdef' }, { code: 42913 }]) {
@@ -105,18 +117,20 @@ test('SMS metni: tek şablon, kod ve süre biçim denetiminden geçer; başka de
   assert.equal(smsSecretAad('id-1', 'admin_login_code'), 'notifications.sms_outbox|id-1|admin_login_code');
 });
 
-test('SMS taşıyıcısı: none hiçbir şey göndermez (provider_missing); dosya taşıyıcısı numara ve metni yalnız sahibinin okuyacağı tek dosyaya yazar, ikinci kez yazmaz', async () => {
-  assert.equal(smsTransport({ transport: 'none' }).enabled, false);
-  await assert.rejects(new DisabledSmsTransport().send(), (err: unknown) => (err as { code?: string }).code === 'provider_missing');
+test('SMS taşıyıcısı: none hiçbir şey göndermez (provider_missing, kalıcı); dosya taşıyıcısı numara ve metni yalnız sahibinin okuyacağı tek dosyaya yazar, ikinci kez yazmaz', async () => {
+  const never = new Proxy({}, { get: (_t, name) => () => assert.fail(`beklenmeyen çağrı: ${String(name)}`) });
+  assert.equal(await createSmsTransport({ sms: { transport: 'none' }, integrationKeys: null }, never as never).ready(), false);
+  await assert.rejects(new DisabledSmsTransport().send(), (err: unknown) => (err as { code?: string; permanent?: boolean }).code === 'provider_missing' && (err as { permanent?: boolean }).permanent === true);
   const dir = await mkdtemp(join(tmpdir(), 'travel-sms-unit-'));
   try {
-    const transport = smsTransport({ transport: 'file', dir });
+    const transport = createSmsTransport({ sms: { transport: 'file', dir }, integrationKeys: null }, never as never);
+    assert.equal(await transport.ready(), true);
     assert.ok(transport instanceof FileSmsTransport);
     const id = randomUUID();
-    const first = await transport.send({ id, to: '+905550000000', text: 'birezerve giriş kodun: 000000. 5 dakika geçerli. Kimseyle paylaşma.' });
+    const first = await transport.send({ id, to: '+905550000000', text: 'birezerve giris kodun: 000000. 5 dakika gecerli. Kimseyle paylasma.' });
     assert.deepEqual(first, { providerMessageId: `file:${id}`, duplicate: false });
     const file = join(dir, `${id}.txt`);
-    const expected = { text: '+905550000000\nbirezerve giriş kodun: 000000. 5 dakika geçerli. Kimseyle paylaşma.\n', mode: 0o600 };
+    const expected = { text: '+905550000000\nbirezerve giris kodun: 000000. 5 dakika gecerli. Kimseyle paylasma.\n', mode: 0o600 };
     assert.deepEqual(await readOwned(file), expected);
     assert.equal((await transport.send({ id, to: '+905550000000', text: 'başka' })).duplicate, true);
     assert.deepEqual(await readOwned(file), expected, 'ikinci gönderim dosyayı değiştirmez');
@@ -130,8 +144,9 @@ test('kapalıyken: kod isteği ve doğrulama 403 phone-disabled; sayaç, veritab
   const touched: string[] = [];
   const trap = new Proxy({}, { get: (_t, prop) => { touched.push(String(prop)); throw new Error(`dokunulmamalı: ${String(prop)}`); } });
   const config = loadAdminConfig(env({ ADMIN_PHONE_LOGIN: 'false' }));
-  const service = new AdminPhoneLogin(trap as never, config, trap as never, trap as never, trap as never);
-  assert.equal(service.available(), false);
+  const providers = (c: typeof config) => new LoginProviders(trap as never, c, trap as never, trap as never, trap as never);
+  const service = new AdminPhoneLogin(trap as never, config, trap as never, trap as never, trap as never, providers(config));
+  assert.equal(await service.available(), false);
   for (const call of [() => service.start({ phone: '+905550000000' }, {} as never, {} as never), () => service.verify({ challenge: 'x'.repeat(43), code: '000000' }, {} as never, {} as never)]) {
     await assert.rejects(call(), (err: unknown) => {
       assert.ok(err instanceof ProblemException);
@@ -141,8 +156,9 @@ test('kapalıyken: kod isteği ve doğrulama 403 phone-disabled; sayaç, veritab
   }
   assert.deepEqual(touched, []);
   // Açık ama e-posta anahtarı yok: kod şifrelenemez, 503 (fail-closed); düğme de görünmez.
-  const noKeys = new AdminPhoneLogin(trap as never, loadAdminConfig(env()), trap as never, trap as never, trap as never);
-  assert.equal(noKeys.available(), false);
+  const noKeysConfig = loadAdminConfig(env());
+  const noKeys = new AdminPhoneLogin(trap as never, noKeysConfig, trap as never, trap as never, trap as never, providers(noKeysConfig));
+  assert.equal(await noKeys.available(), false);
   await assert.rejects(noKeys.start({ phone: '+905550000000' }, {} as never, {} as never), (err: unknown) => err instanceof ProblemException && err.init.status === 503);
   assert.deepEqual(touched, []);
 });

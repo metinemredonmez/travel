@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -120,6 +122,9 @@ before(async () => {
   await stub.start();
   useTestEnv();
   Object.assign(process.env, {
+    // ADM-16: telefon girişi SMS taşıyıcısına bağlı; local/ci'de dosya taşıyıcısı panel ayarı olmadan açar.
+    SMS_TRANSPORT: 'file',
+    SMS_FILE_DIR: join(tmpdir(), 'travel-test-sms'),
     DATABASE_URL_ADMIN: process.env.DATABASE_URL_ADMIN_TEST ?? '',
     ADMIN_RATE_LIMIT_KEY: `test-only-admin-rate-limit-key-${run}-0123456789`,
     ADMIN_CSRF_KEY: 'test-only-admin-csrf-key-0123456789abcdef',
@@ -161,7 +166,7 @@ after(async () => {
 test('giriş yolları: SSO, kayıt ve telefon açık; hesap verisi yok, önbelleğe alınmaz (ADM-14)', async () => {
   const res = await call<{ sso: boolean; register: boolean; phone: boolean }>('GET', '/admin/v1/auth/methods', null, undefined, { origin: null });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { sso: true, register: true, phone: true });
+  assert.deepEqual(res.body, { sso: true, register: true, phone: true, google: false, apple: false });
   assert.deepEqual(validate('#/components/schemas/AdminAuthMethods', res.body), []);
   assert.equal(res.headers.get('cache-control'), 'private, no-store');
   assert.equal(res.cookies.length, 0);

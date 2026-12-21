@@ -5,6 +5,7 @@
 // AsyncLocalStorage deseni learning-eng/apps/api/src/security/request-context.ts'ten uyarlandı.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
+import { clientAddressOf } from './client-ip.js';
 import { childSpan, newTrace, type TraceContext } from './trace-context.js';
 import { uuidv7 } from './uuidv7.js';
 
@@ -42,10 +43,14 @@ export interface RequestMeta {
   method: string;
   /** Rota şablonu (`/v1/trips/{tripId}`); token içeren gerçek yol loglanmaz (LOG-02). */
   route: string | undefined;
-  /** Soketin karşı ucu. Vekil zinciri güvenilir değilse tek kaynak budur (NET-03). */
+  /** Soketin karşı ucu (nginx arkasında nginx'in adresi). */
   peerIp: string | undefined;
-  /** Güvenilir vekil zincirinden çözülen istemci IP'si; zincir tanımlanana kadar yok. */
-  declaredIp: undefined;
+  /** Güvenilen vekilin bildirdiği tek `X-Forwarded-For` değeri (NET-03; client-ip.ts); yoksa undefined. */
+  declaredIp: string | undefined;
+  /** İstemci adresi: `declaredIp`, yoksa `peerIp` (hız sınırı ve kayıtlar bunu kullanır). */
+  clientIp: string | undefined;
+  /** Güvenilen vekilden gelen istekte başlık yok, birden çok ya da geçersiz değer: bağlantı adresi kullanıldı. */
+  forwardedRejected: boolean;
 }
 
 export function routeTemplate(req: Request): string | undefined {
@@ -57,12 +62,15 @@ export function routeTemplate(req: Request): string | undefined {
 export function currentRequest(): RequestMeta | undefined {
   const store = storage.getStore();
   if (!store) return undefined;
+  const address = clientAddressOf(store.req);
   return {
     requestId: store.requestId,
     method: store.req.method,
     route: routeTemplate(store.req),
-    peerIp: normalizeIp(store.req.socket.remoteAddress),
-    declaredIp: undefined,
+    peerIp: address.peer,
+    declaredIp: address.forwarded,
+    clientIp: address.forwarded ?? address.peer,
+    forwardedRejected: address.forwardedRejected,
   };
 }
 
@@ -71,11 +79,7 @@ export function currentHttpRequest(): Request | undefined {
   return storage.getStore()?.req;
 }
 
-/** IPv4-mapped IPv6 (`::ffff:1.2.3.4`) adresini IPv4'e indirger. */
-export function normalizeIp(ip: string | undefined): string | undefined {
-  if (!ip) return undefined;
-  return ip.startsWith('::ffff:') && ip.includes('.') ? ip.slice(7) : ip;
-}
+export { normalizeIp } from './client-ip.js';
 
 export function requestContext(req: Request, res: Response, next: NextFunction): void {
   req.requestId = uuidv7();

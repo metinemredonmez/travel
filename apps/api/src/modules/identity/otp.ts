@@ -48,7 +48,7 @@ import { FeatureFlags } from '../../platform/feature-flags.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { CaptchaGate } from '../../platform/captcha.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
-import { normalizeIp } from '../../platform/request-context.js';
+import { clientIp } from '../../platform/client-ip.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
@@ -179,7 +179,7 @@ export class OtpLogin {
     const code = newOtpCode();
     // D2-01: yalnız giriş kodu bağlantı taşır; misafir amaçları ve bağlama tarayıcıya bağlıdır.
     const linkToken = purpose === 'login' ? newLinkToken() : undefined;
-    const ip = normalizeIp(req.socket.remoteAddress);
+    const ip = clientIp(req);
     await this.db.transaction().execute(async (trx) => {
       await trx
         .insertInto('identity.otp_challenge')

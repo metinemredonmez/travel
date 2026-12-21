@@ -1,6 +1,7 @@
 // Ortam yapılandırması: eksik ya da geçersiz değer başlangıçta süreci durdurur (EXC-01, fail-closed).
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
 import { isAbsolute } from 'node:path';
+import { parseTrustedProxies } from './client-ip.js';
 import { parseMailFrom } from './mail-address.js';
 import { parsePhoneCountries } from './phone.js';
 export type AppProfile = 'local' | 'ci' | 'staging' | 'prod';
@@ -52,6 +53,12 @@ export interface ApiConfig {
   aiService: AiServiceConfig | null;
   /** CAPTCHA (AUT-02, AUT-05). `disabled`: eşik aşımı pencere sonuna dek ret (fail-closed); staging/prod'da zorunlu. */
   captcha: CaptchaConfig;
+  /**
+   * Güvenilen vekillerin adresleri (`TRUSTED_PROXY_ADDRESSES`; G-101, NET-03). Bağlantı bunlardan birinden geliyorsa ve
+   * `X-Forwarded-For` tam olarak tek geçerli IP içeriyorsa istemci adresi odur (client-ip.ts). Boş: hiçbir vekile
+   * güvenilmez (staging/prod'da başlangıçta uyarı). Geçersiz değerde süreç başlamaz.
+   */
+  trustedProxies: ReadonlySet<string>;
 }
 
 export type CaptchaProvider = 'turnstile' | 'hcaptcha';
@@ -239,10 +246,14 @@ export interface WorkerConfig {
   /** İYS aktarımı (ACC-06). Bağlantı (doğrudan ya da entegratör) seçilene kadar `none`; `file` yalnız local/ci. */
   iys: { transport: 'none' } | { transport: 'file'; dir: string };
   /**
-   * SMS (ADM-15; panelde telefonla giriş kodu). Sağlayıcı seçilene kadar (K9) `none`: hiçbir şey gönderilmez, satır
-   * `failed` / `provider_missing` olarak kapanır. `file` yalnız local/ci: ileti dosyaya yazılır.
+   * SMS (ADM-15, ADM-16; panelde telefonla giriş kodu). `configured` (staging/prod varsayılanı): sağlayıcı (Netgsm ya da
+   * İleti Merkezi) ve anahtarları panelden girilir, gönderim anında okunur; ayar yok, kapalı ya da eksikse satır
+   * `failed` / `provider_missing`. `file` yalnız local/ci: ileti dosyaya yazılır. `none` (local/ci varsayılanı): gönderim
+   * yok. `testBaseUrl` yalnız local/ci (sahte sağlayıcı); staging/prod'da `SMS_PROVIDER_TEST_BASE_URL` süreci durdurur.
    */
-  sms: { transport: 'none' } | { transport: 'file'; dir: string };
+  sms: { transport: 'none' } | { transport: 'file'; dir: string } | { transport: 'configured'; testBaseUrl: string | null };
+  /** Panelden girilen sağlayıcı sırlarının KEK'i (0067; api-admin ile aynı değer). Yoksa `configured` gönderemez. */
+  integrationKeys: IntegrationKeys | null;
   emailKeys: EmailKeys;
   /** Outbox rölesinin bekleme aralığı (ms). Yalnız local/ci'de değiştirilebilir. */
   relayPollMs: number;
@@ -311,15 +322,72 @@ function push(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['push'] {
 }
 
 function sms(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['sms'] {
-  const transport = env.SMS_TRANSPORT ?? 'none';
-  // SMS sağlayıcısı henüz seçilmedi (K9): o zamana kadar gönderim yok (kod gitmez, panelde başarısız görünür).
-  if (transport === 'none' || transport === '') return { transport: 'none' };
+  const local = profile === 'local' || profile === 'ci';
+  // OPS-01, EXT-01: sağlayıcı adresi kodda sabit; sahte sağlayıcı adresi üretimde süreci durdurur.
+  if (!local && env.SMS_PROVIDER_TEST_BASE_URL !== undefined) {
+    throw new Error('SMS_PROVIDER_TEST_BASE_URL yalnız local/ci profilinde kullanılabilir');
+  }
+  const raw = (env.SMS_TRANSPORT ?? '').trim();
+  // ADM-16: staging/prod'da sağlayıcı panelden seçilir (varsayılan `configured`); local/ci'de varsayılan gönderim yok.
+  const transport = raw === '' ? (local ? 'none' : 'configured') : raw;
+  if (transport === 'none') return { transport: 'none' };
+  if (transport === 'configured') {
+    const base = (env.SMS_PROVIDER_TEST_BASE_URL ?? '').trim();
+    if (base === '') return { transport, testBaseUrl: null };
+    let url: URL;
+    try {
+      url = new URL(base);
+    } catch {
+      throw new Error('Geçersiz SMS_PROVIDER_TEST_BASE_URL');
+    }
+    if (!LOOPBACK.has(url.hostname) || url.origin !== base.replace(/\/$/, '')) {
+      throw new Error('SMS_PROVIDER_TEST_BASE_URL yalnız yerel bir origin olabilir (ör. http://127.0.0.1:3199)');
+    }
+    return { transport, testBaseUrl: url.origin };
+  }
   if (transport !== 'file') throw new Error(`Desteklenmeyen SMS_TRANSPORT: ${transport}`);
-  if (profile !== 'local' && profile !== 'ci') throw new Error('SMS_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
+  if (!local) throw new Error('SMS_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
   const dir = required(env, 'SMS_FILE_DIR');
   if (!isAbsolute(dir)) throw new Error('SMS_FILE_DIR mutlak yol olmalı');
   return { transport, dir };
 }
+
+/** Giriş sağlayıcısı sırlarının KEK'i (0067; KEY-01): api-admin ve worker aynı değeri alır. */
+export interface IntegrationKeys {
+  kek: string;
+  kekVersion: number;
+}
+
+const INTEGRATION_KEYS = ['INTEGRATION_SECRET_KEK', 'INTEGRATION_SECRET_KEK_VERSION'] as const;
+
+/** İkisi birden ya da hiçbiri (yarım ayar süreci durdurur; EXC-01). Öteki hiçbir sırla aynı olamaz (KEY-01). */
+function integrationKeys(env: NodeJS.ProcessEnv, others: string[]): IntegrationKeys | null {
+  const set = INTEGRATION_KEYS.filter((k) => (env[k] ?? '').trim() !== '');
+  if (set.length === 0) return null;
+  if (set.length < INTEGRATION_KEYS.length) {
+    const missing = INTEGRATION_KEYS.filter((k) => !set.includes(k));
+    throw new Error(`Entegrasyon anahtarı yarım: ikisi birden girilir ya da hiçbiri (eksik: ${missing.join(', ')})`);
+  }
+  const version = Number(required(env, 'INTEGRATION_SECRET_KEK_VERSION'));
+  if (!Number.isInteger(version) || version < 1 || version > 1_000_000) throw new Error('Geçersiz INTEGRATION_SECRET_KEK_VERSION');
+  const kek = distinctFrom(secret(env, 'INTEGRATION_SECRET_KEK'), 'INTEGRATION_SECRET_KEK', env, others);
+  return { kek, kekVersion: version };
+}
+
+/** INTEGRATION_SECRET_KEK'in farklı olması gereken sırlar (iki süreçte de tanımlı olanlar denetlenir). */
+const INTEGRATION_DISTINCT = [
+  'RATE_LIMIT_KEY',
+  'CSRF_KEY',
+  'IDENTITY_PEPPER',
+  'CURSOR_KEY',
+  'REDIRECT_KEY',
+  'EMAIL_SECRET_KEK',
+  'EMAIL_ADDRESS_HMAC_KEY',
+  'PAYOUT_KEK',
+  'ADMIN_RATE_LIMIT_KEY',
+  'ADMIN_CSRF_KEY',
+  'ADMIN_PEPPER',
+];
 
 function overrides(env: NodeJS.ProcessEnv, profile: string): ApiConfig['rateLimitOverrides'] {
   const raw = env.RATE_LIMIT_OVERRIDES;
@@ -575,6 +643,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     push: push(env, profile),
     iys: iys(env, profile),
     sms: sms(env, profile),
+    integrationKeys: integrationKeys(env, INTEGRATION_DISTINCT),
     emailKeys: emailKeys(env),
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),
@@ -623,6 +692,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     mobile: mobile(env, profile),
     aiService: aiService(env, profile),
     captcha: { provider: 'disabled' },
+    trustedProxies: parseTrustedProxies(env.TRUSTED_PROXY_ADDRESSES),
   };
   config.captcha = captcha(env, profile, [...config.webOrigins, config.appPublicOrigin]);
   requireTransportTls(profile, { DATABASE_URL_API: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
@@ -853,10 +923,49 @@ export interface AdminConfig {
   registration: AdminRegistration;
   /** Telefonla giriş (0066): `ADMIN_PHONE_LOGIN` ve `ADMIN_PHONE_COUNTRIES`. */
   phone: AdminPhoneLogin;
+  /**
+   * Panelden girilen giriş sağlayıcısı sırlarının KEK'i (0067; worker ile aynı değer). İsteğe bağlı: yoksa sır yazan
+   * istekler 503 döner (fail-closed); okuma ve panelin geri kalanı çalışır. Yarım ayar süreci durdurur.
+   */
+  integrationKeys: IntegrationKeys | null;
+  /**
+   * Yalnız local/ci: worker SMS'i dosyaya yazıyor (`SMS_TRANSPORT=file`); telefonla giriş panel ayarı olmadan da açık
+   * sayılır. staging/prod'da her zaman false (telefon girişi SMS satırının açık ve hazır olmasına bağlı).
+   */
+  smsFileTransport: boolean;
+  /**
+   * Google ve Apple ile girişin uç adresleri (ADM-16 Faz B; TOK-02, EXT-01). staging/prod'da kodda sabit
+   * (`OIDC_PROVIDERS`); local/ci'de yalnız yerel taklit sunucu (`SOCIAL_LOGIN_STUB_BASE_URL`, loopback). ci'de taklit
+   * adres yoksa null: düğmeler kapalı sayılır, dışarı istek gitmez. Sağlayıcının istemci kimliği ve sırrı panelden (0067).
+   */
+  socialEndpoints: SocialEndpoints | null;
+  /** Güvenilen vekillerin adresleri (`TRUSTED_PROXY_ADDRESSES`; G-101, NET-03); api ile aynı kural (client-ip.ts). */
+  trustedProxies: ReadonlySet<string>;
+}
+
+export type SocialEndpoints = Record<OidcProviderName, Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret' | 'mobileAudience'>>;
+
+function socialEndpoints(env: NodeJS.ProcessEnv, profile: AppProfile): SocialEndpoints | null {
+  const raw = env.SOCIAL_LOGIN_STUB_BASE_URL;
+  const local = profile === 'local' || profile === 'ci';
+  if (!local) {
+    if (raw !== undefined) throw new Error('SOCIAL_LOGIN_STUB_BASE_URL yalnız local/ci profilinde kullanılabilir');
+    return OIDC_PROVIDERS;
+  }
+  if (raw === undefined || raw === '') return profile === 'ci' ? null : OIDC_PROVIDERS;
+  const stub = origin(raw, 'SOCIAL_LOGIN_STUB_BASE_URL', profile);
+  if (!LOOPBACK.has(new URL(stub).hostname)) throw new Error('SOCIAL_LOGIN_STUB_BASE_URL yalnız yerel adres olabilir');
+  const at = (name: OidcProviderName) => {
+    const base = `${stub}/${name}`;
+    return { issuers: [base], authorizationEndpoint: `${base}/authorize`, tokenEndpoint: `${base}/token`, jwksUri: `${base}/jwks` };
+  };
+  return { google: at('google'), apple: at('apple') };
 }
 
 /**
- * Telefonla giriş (ADM-15). `enabled` varsayılanı local/ci'de açık, staging/prod'da kapalı (SMS sağlayıcısı yok, K9).
+ * Telefonla giriş (ADM-15, ADM-16). `enabled` varsayılanı her profilde açık; `false` acil kapatmadır. Açık olması
+ * yetmez: giriş sayfasında görünmesi ve kod istenebilmesi panelde SMS sağlayıcısının açık ve hazır olmasına (ya da
+ * local/ci'de dosya taşıyıcısına) bağlıdır.
  * `countries`: kod istenebilecek numaraların ülke kodları (varsayılan `90`); dışındaki numara `422 phone-country`.
  */
 export interface AdminPhoneLogin {
@@ -864,10 +973,10 @@ export interface AdminPhoneLogin {
   countries: string[];
 }
 
-function adminPhone(env: NodeJS.ProcessEnv, profile: AppProfile): AdminPhoneLogin {
+function adminPhone(env: NodeJS.ProcessEnv): AdminPhoneLogin {
   const raw = (env.ADMIN_PHONE_LOGIN ?? '').trim();
   if (raw !== '' && raw !== 'true' && raw !== 'false') throw new Error('Geçersiz ADMIN_PHONE_LOGIN: true ya da false');
-  const enabled = raw === '' ? profile === 'local' || profile === 'ci' : raw === 'true';
+  const enabled = raw === '' || raw === 'true';
   return { enabled, countries: parsePhoneCountries(env.ADMIN_PHONE_COUNTRIES) };
 }
 
@@ -1006,7 +1115,11 @@ export function loadAdminConfig(env: NodeJS.ProcessEnv = process.env): AdminConf
     oidc: adminOidc(env, profile),
     emailKeys: adminEmailKeys(env, ['ADMIN_RATE_LIMIT_KEY', 'ADMIN_CSRF_KEY', 'ADMIN_PEPPER']),
     registration: adminRegistration(env, profile),
-    phone: adminPhone(env, profile),
+    phone: adminPhone(env),
+    integrationKeys: integrationKeys(env, INTEGRATION_DISTINCT),
+    smsFileTransport: (profile === 'local' || profile === 'ci') && (env.SMS_TRANSPORT ?? '').trim() === 'file',
+    socialEndpoints: socialEndpoints(env, profile),
+    trustedProxies: parseTrustedProxies(env.TRUSTED_PROXY_ADDRESSES),
   };
   requireTransportTls(profile, { DATABASE_URL_ADMIN: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
   return config;

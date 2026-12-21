@@ -16,7 +16,8 @@ import { CSRF_HEADER, verifyCsrfToken } from './csrf.js';
 import { ANONYMOUS } from './principal.js';
 import { ProblemException, Problems } from './problem.js';
 import { RateLimiter } from './rate-limit.js';
-import { normalizeIp, routeTemplate } from './request-context.js';
+import { routeTemplate } from './request-context.js';
+import { clientIp } from './client-ip.js';
 import { SecurityEvents } from './security-events.js';
 import { ADMIN_CONFIG } from './tokens.js';
 
@@ -26,6 +27,12 @@ export const ADMIN_SESSION_COOKIE = '__Host-asid';
 export const ADMIN_CSRF_COOKIE = '__Host-acsrf';
 /** SSO girişim çerezi: 10 dakika, SameSite=Lax (IdP dönüşü siteler arası yönlendirmedir; 43-api §10). */
 export const ADMIN_OIDC_COOKIE = '__Host-aoidc';
+/**
+ * Google ya da Apple'a gidiş çerezi (0068; ADM-16): girişim kimliği ve tarayıcı bağlama değeri. 10 dakika, SameSite=Lax.
+ * Google dönüşünde kodla birlikte, Apple'da devir kodunun kullanıldığı istekte denetlenir (Apple'ın siteler arası POST'u
+ * çerezi taşımaz).
+ */
+export const ADMIN_SOCIAL_COOKIE = '__Host-asoc';
 /** Şifreli girişin bileti (0064): şifre adımı geçildi, kod bekleniyor. 10 dakika, SameSite=Strict; oturum DEĞİLDİR. */
 export const ADMIN_PASSWORD_COOKIE = '__Host-apwd';
 /**
@@ -123,8 +130,8 @@ export class AdminRateLimitGuard implements CanActivate {
     const limitClass = adminOperationFor(req)?.rateLimitClass ?? 'admin-write';
     const policy = this.limiter.policy(limitClass);
     const admin = req.admin ?? null;
-    // NET-02/03: X-Forwarded-For'a güvenilmez; güvenilir vekil zinciri tanımlanana kadar soket ucu.
-    const subject = admin !== null && policy?.keyBy !== 'ip' ? `admin:${admin.adminId}` : `ip:${normalizeIp(req.socket.remoteAddress) ?? 'unknown'}`;
+    // NET-03 (G-101): istemci adresi; X-Forwarded-For yalnız güvenilen vekilden ve tek değerse (client-ip.ts).
+    const subject = admin !== null && policy?.keyBy !== 'ip' ? `admin:${admin.adminId}` : `ip:${clientIp(req) ?? 'unknown'}`;
     await this.limiter.enforce(limitClass, subject, adminActor(admin), res);
     return true;
   }
@@ -148,7 +155,9 @@ export class AdminAccessGuard implements CanActivate {
       if (admin === null) throw new ProblemException(Problems.unauthenticated());
       this.checkRoles(op, admin);
     }
-    if (UNSAFE.has(req.method)) this.checkRequestOrigin(req, op, admin);
+    // Sağlayıcının siteler arası form dönüşü (ADM-16 Apple `form_post`; spec `x-cross-site-callback`): tarayıcı Apple'dan
+    // POST eder, Origin bizim değildir. Bağlama serviste (`state` + `nonce`, ardından çerezli devir); başka uçta geçmez.
+    if (UNSAFE.has(req.method) && op.crossSiteCallback !== true) this.checkRequestOrigin(req, op, admin);
     if (op.requiresReauth === true && admin !== null) requireAdminReauth(admin);
     return true;
   }

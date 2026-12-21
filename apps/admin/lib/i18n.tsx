@@ -60,6 +60,9 @@ export interface Messages {
     appleShort: string;
     phoneShort: string;
     appleNotOpen: string;
+    socialWorking: (provider: string) => string;
+    socialFailed: string;
+    socialCancelled: string;
     googleNotOpen: string;
     phoneNotOpen: string;
     /** Telefonla giriş (ADM-15; sahip, 21.12.2026: "telefon girişine basıyorum açılmıyor"). SMS kodu şifrenin yerine geçer;
@@ -225,8 +228,53 @@ export interface Messages {
     today: string;
     generatedAt: (t: string) => string;
     allClear: string;
+    login: { title: string; sub: string; go: string; allOn: string; missing: (n: number) => string; failed: string };
     needsAttention: string;
     go: string;
+  };
+  integrationsPage: {
+    title: string;
+    sub: string;
+    reauthNeeded: string;
+    reauthOk: (until: string) => string;
+    reauthButton: string;
+    status: { on: string; ready: string; missing: string };
+    callback: string;
+    domain: string;
+    copy: string;
+    copied: string;
+    noOrigin: string;
+    showOnLogin: string;
+    save: string;
+    saved: string;
+    remove: string;
+    removeTitle: (name: string) => string;
+    removeConfirm: string;
+    removed: string;
+    cancel: string;
+    secretSet: (hint: string) => string;
+    secretSetNoHint: string;
+    secretUnset: string;
+    secretKeep: string;
+    lastChange: (who: string, when: string) => string;
+    never: string;
+    google: { title: string; help: string; clientId: string; clientSecret: string; hostedDomain: string; hostedDomainHint: string };
+    apple: { title: string; help: string; servicesId: string; teamId: string; keyId: string; privateKey: string; privateKeyPick: string; privateKeyRead: (name: string) => string; privateKeyBad: string };
+    sms: {
+      title: string;
+      help: { netgsm: string; iletimerkezi: string };
+      provider: string;
+      providers: { netgsm: string; iletimerkezi: string };
+      sender: string;
+      senderHint: string;
+      username: string;
+      password: string;
+      apiKey: string;
+      apiHash: string;
+      test: string;
+      testSent: (to: string) => string;
+    };
+    errors: { generic: string; reauth: string; conflict: string; incomplete: (fields: string) => string; invalid: string; phoneMissing: string; rateLimited: string; forbidden: string; notReady: string };
   };
   accountPage: {
     title: string;
@@ -249,6 +297,16 @@ export interface Messages {
     reauthNote: string;
     signOut: string;
     prefs: string;
+    linked: string;
+    linkedNote: string;
+    linkedNone: string;
+    linkedAt: (t: string) => string;
+    unlink: string;
+    unlinkTitle: (provider: string) => string;
+    unlinkConfirm: string;
+    unlinked: string;
+    unlinkNoRole: string;
+    cancel: string;
   };
   adminsPage: {
     title: string;
@@ -489,6 +547,9 @@ const tr: Messages = {
     googleShort: 'Google',
     appleShort: 'Apple',
     phoneShort: 'Telefon',
+    socialWorking: (provider) => `${provider} ile giriş doğrulanıyor…`,
+    socialFailed: 'Giriş tamamlanamadı. Hesabın e-postası panelde kayıtlı bir yöneticiyle eşleşmiyor olabilir ya da süre doldu; yeniden dene.',
+    socialCancelled: 'Giriş iptal edildi.',
     appleNotOpen: 'Apple ile giriş henüz bağlanmadı. Apple geliştirici hesabının anahtarları panelde Entegrasyonlar sayfasından girilince açılacak.',
     googleNotOpen: 'Google ile giriş henüz bağlanmadı. Google anahtarları panelde Entegrasyonlar sayfasından girilince açılacak.',
     phoneNotOpen: 'Telefonla giriş henüz bağlanmadı. SMS sağlayıcısının anahtarı panelde Entegrasyonlar sayfasından girilince açılacak.',
@@ -666,8 +727,90 @@ const tr: Messages = {
     today: 'bugün',
     generatedAt: (t) => `Güncelleme: ${t}`,
     allClear: 'Sorun yok',
+    login: {
+      title: 'Giriş yolları',
+      sub: 'Google, Apple ve telefonla giriş anahtarları panelden girilir.',
+      go: 'Anahtarları gir',
+      allOn: 'Hepsi açık',
+      missing: (n) => `${n} yol bağlı değil`,
+      failed: 'Giriş yollarının durumu okunamadı.',
+    },
     needsAttention: 'Bakılmalı',
     go: 'Ekrana git',
+  },
+  integrationsPage: {
+    title: 'Entegrasyonlar',
+    sub: 'Giriş yollarının anahtarları. Kaydedilen anahtar bir daha gösterilmez; yalnız son 4 karakteri görünür.',
+    reauthNeeded: 'Anahtar değiştirmek için kimliğini yeniden doğrula.',
+    reauthOk: (until) => `Yeniden doğrulandı · ${until} saatine kadar`,
+    reauthButton: 'Yeniden doğrula',
+    status: { on: 'Girişte açık', ready: 'Hazır · kapalı', missing: 'Eksik' },
+    callback: 'Sağlayıcıya yazılacak dönüş adresi',
+    domain: 'Alan adı',
+    copy: 'Kopyala',
+    copied: 'Kopyalandı',
+    noOrigin: 'Panelin adresi kurulumda girilmemiş (ADMIN_PUBLIC_ORIGIN). Dönüş adresi o girilince burada çıkar.',
+    showOnLogin: 'Giriş ekranında aç',
+    save: 'Kaydet',
+    saved: 'Kaydedildi',
+    remove: 'Bağlantıyı kaldır',
+    removeTitle: (name) => `${name} bağlantısı kaldırılsın mı?`,
+    removeConfirm: 'Ayarlar ve anahtarlar silinir; giriş ekranında bu yol kapanır. Geri almak için anahtarları yeniden girmen gerekir.',
+    removed: 'Kaldırıldı',
+    cancel: 'Vazgeç',
+    secretSet: (hint) => `Kayıtlı · ••••${hint}`,
+    secretSetNoHint: 'Kayıtlı',
+    secretUnset: 'Girilmedi',
+    secretKeep: 'Boş bırakırsan kayıtlı anahtar kalır.',
+    lastChange: (who, when) => `Son değişiklik: ${who} · ${when}`,
+    never: 'Henüz girilmedi',
+    google: {
+      title: 'Google',
+      help: 'Google Cloud Console → API\'ler ve Hizmetler → Kimlik bilgileri → OAuth istemci kimliği (Web uygulaması). "Yetkili yönlendirme URI\'leri"ne aşağıdaki dönüş adresini yaz; istemci kimliğini ve gizli anahtarı buraya gir.',
+      clientId: 'İstemci kimliği (Client ID)',
+      clientSecret: 'Gizli anahtar (Client secret)',
+      hostedDomain: 'Yalnız bu alan adı (isteğe bağlı)',
+      hostedDomainHint: 'Google Workspace alan adı, ör. sirket.com. Boşsa her Google hesabı denenebilir; giriş yine yalnız panelde kayıtlı e-postayla açılır.',
+    },
+    apple: {
+      title: 'Apple',
+      help: 'Apple Developer (yıllık ücretli üyelik) → Certificates, Identifiers & Profiles: Sign in with Apple açık bir App ID, bir Services ID ve bir anahtar (.p8). Services ID ayarına aşağıdaki alan adını ve dönüş adresini yaz. .p8 dosyası yalnız bir kez indirilebilir.',
+      servicesId: 'Services ID',
+      teamId: 'Team ID',
+      keyId: 'Key ID',
+      privateKey: 'Anahtar dosyası (.p8)',
+      privateKeyPick: 'Dosya seç',
+      privateKeyRead: (name) => `Okundu: ${name} · kaydedince gönderilir`,
+      privateKeyBad: 'Bu dosya bir .p8 anahtarı değil.',
+    },
+    sms: {
+      title: 'Telefon (SMS)',
+      help: {
+        netgsm: 'Netgsm: abone numarası, "API Kullanıcısı" türünde bir alt kullanıcının şifresi, onaylı gönderici adı (başlık) ve hesapta OTP SMS paketi gerekir. Kodlar Türkçe karaktersiz gider.',
+        iletimerkezi: 'İleti Merkezi: hesabında API erişimini aç; API anahtarını ve hash değerini buraya gir. Onaylı gönderici adı gerekir.',
+      },
+      provider: 'Sağlayıcı',
+      providers: { netgsm: 'Netgsm (OTP paketi)', iletimerkezi: 'İleti Merkezi' },
+      sender: 'Gönderici adı (başlık)',
+      senderHint: '3–11 karakter; sağlayıcıda onaylı olmalı.',
+      username: 'Abone numarası',
+      password: 'API kullanıcısının şifresi',
+      apiKey: 'API anahtarı',
+      apiHash: 'API hash',
+      test: 'Deneme SMS\'i gönder',
+      testSent: (to) => `Deneme SMS'i ${to} numarasına gönderildi.`,
+    },
+    errors: {
+      generic: 'İşlem yapılamadı. Biraz sonra yeniden dene.',
+      reauth: 'Önce kimliğini yeniden doğrula.',
+      conflict: 'Bu ayar başka bir yerde değişti; sayfa yenilendi, yeniden dene.',
+      incomplete: (fields) => `Açmak için eksik alan var: ${fields}.`,
+      invalid: 'Bu alanı kontrol et.',
+      phoneMissing: 'Hesabına bağlı bir telefon yok; deneme SMS\'i gönderilemedi.',
+      rateLimited: 'Çok sık denendi; biraz bekle.',
+      forbidden: 'Bu sayfa yalnız yönetici rolüne açık.',
+      notReady: 'Bu sayfanın arka ucu henüz bu kurulumda yok.',
+    },
   },
   accountPage: {
     title: 'Hesabım',
@@ -690,6 +833,16 @@ const tr: Messages = {
     reauthNote: 'Hassas işlemler (maske açma, rol değişikliği, toplu kaldırma) son 5 dakika içinde yeniden doğrulama ister.',
     signOut: 'Çıkış yap',
     prefs: 'Tercihler',
+    linked: 'Bağlı hesaplar',
+    linkedNote: 'Google ya da Apple ile ilk girişte, sağlayıcının doğruladığı e-posta bu hesabınkiyle aynıysa bağ kendiliğinden kurulur. Kaldırırsanız bir dahaki girişte yeniden eşleşir.',
+    linkedNone: 'Bağlı Google ya da Apple hesabı yok.',
+    linkedAt: (t) => `Bağlandı: ${t}`,
+    unlink: 'Bağı kaldır',
+    unlinkTitle: (provider) => `${provider} bağı kaldırılsın mı?`,
+    unlinkConfirm: 'Bu sağlayıcıyla girişte hesabınız yeniden e-posta eşlemesinden geçer. Şifre ve doğrulayıcı kodla girişiniz değişmez.',
+    unlinked: 'Bağ kaldırıldı',
+    unlinkNoRole: 'Bağı kaldırmak için bir panel rolü gerekir.',
+    cancel: 'Vazgeç',
   },
   adminsPage: {
     title: 'Yöneticiler ve roller',
@@ -910,6 +1063,9 @@ const en: Messages = {
     googleShort: 'Google',
     appleShort: 'Apple',
     phoneShort: 'Phone',
+    socialWorking: (provider) => `Checking your ${provider} sign-in…`,
+    socialFailed: 'Sign-in could not be completed. The account e-mail may not match an admin registered in the panel, or it expired; try again.',
+    socialCancelled: 'Sign-in was cancelled.',
     appleNotOpen: 'Sign in with Apple is not connected yet. It opens once the Apple developer account keys are entered on the Integrations page.',
     googleNotOpen: 'Sign in with Google is not connected yet. It opens once the Google keys are entered on the Integrations page.',
     phoneNotOpen: 'Phone sign-in is not connected yet. It opens once the SMS provider key is entered on the Integrations page.',
@@ -1087,8 +1243,90 @@ const en: Messages = {
     today: 'today',
     generatedAt: (t) => `Updated: ${t}`,
     allClear: 'All clear',
+    login: {
+      title: 'Sign-in methods',
+      sub: 'Keys for Google, Apple and phone sign-in are entered in the panel.',
+      go: 'Enter keys',
+      allOn: 'All on',
+      missing: (n) => `${n} not connected`,
+      failed: 'Could not read the sign-in methods.',
+    },
     needsAttention: 'Needs a look',
     go: 'Open screen',
+  },
+  integrationsPage: {
+    title: 'Integrations',
+    sub: 'Keys for the sign-in methods. A saved key is never shown again; only its last 4 characters are visible.',
+    reauthNeeded: 'Confirm your identity again to change keys.',
+    reauthOk: (until) => `Confirmed · until ${until}`,
+    reauthButton: 'Confirm again',
+    status: { on: 'On at sign-in', ready: 'Ready · off', missing: 'Incomplete' },
+    callback: 'Return address to enter at the provider',
+    domain: 'Domain',
+    copy: 'Copy',
+    copied: 'Copied',
+    noOrigin: 'The panel address is not set in this installation (ADMIN_PUBLIC_ORIGIN). The return address appears here once it is set.',
+    showOnLogin: 'Show at sign-in',
+    save: 'Save',
+    saved: 'Saved',
+    remove: 'Remove connection',
+    removeTitle: (name) => `Remove the ${name} connection?`,
+    removeConfirm: 'Settings and keys are deleted and this method closes at sign-in. To undo, enter the keys again.',
+    removed: 'Removed',
+    cancel: 'Cancel',
+    secretSet: (hint) => `Saved · ••••${hint}`,
+    secretSetNoHint: 'Saved',
+    secretUnset: 'Not entered',
+    secretKeep: 'Leave empty to keep the saved key.',
+    lastChange: (who, when) => `Last change: ${who} · ${when}`,
+    never: 'Not entered yet',
+    google: {
+      title: 'Google',
+      help: 'Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web application). Add the return address below under "Authorized redirect URIs" and enter the client ID and secret here.',
+      clientId: 'Client ID',
+      clientSecret: 'Client secret',
+      hostedDomain: 'Only this domain (optional)',
+      hostedDomainHint: 'Google Workspace domain, e.g. company.com. If empty any Google account may try; sign-in still opens only for an e-mail registered in the panel.',
+    },
+    apple: {
+      title: 'Apple',
+      help: 'Apple Developer (paid yearly membership) → Certificates, Identifiers & Profiles: an App ID with Sign in with Apple, a Services ID and a key (.p8). Add the domain and return address below to the Services ID. The .p8 file can be downloaded only once.',
+      servicesId: 'Services ID',
+      teamId: 'Team ID',
+      keyId: 'Key ID',
+      privateKey: 'Key file (.p8)',
+      privateKeyPick: 'Choose file',
+      privateKeyRead: (name) => `Read: ${name} · sent when you save`,
+      privateKeyBad: 'This file is not a .p8 key.',
+    },
+    sms: {
+      title: 'Phone (SMS)',
+      help: {
+        netgsm: 'Netgsm: subscriber number, the password of an "API user" sub-account, an approved sender name (header) and an OTP SMS package on the account. Codes are sent without Turkish characters.',
+        iletimerkezi: 'İleti Merkezi: turn on API access in your account and enter the API key and hash here. An approved sender name is required.',
+      },
+      provider: 'Provider',
+      providers: { netgsm: 'Netgsm (OTP package)', iletimerkezi: 'İleti Merkezi' },
+      sender: 'Sender name (header)',
+      senderHint: '3–11 characters; must be approved at the provider.',
+      username: 'Subscriber number',
+      password: 'API user password',
+      apiKey: 'API key',
+      apiHash: 'API hash',
+      test: 'Send a test SMS',
+      testSent: (to) => `Test SMS sent to ${to}.`,
+    },
+    errors: {
+      generic: 'Could not do that. Try again in a moment.',
+      reauth: 'Confirm your identity again first.',
+      conflict: 'This setting changed elsewhere; the page was refreshed, try again.',
+      incomplete: (fields) => `Fields missing to turn it on: ${fields}.`,
+      invalid: 'Check this field.',
+      phoneMissing: 'No phone is linked to your account; the test SMS was not sent.',
+      rateLimited: 'Tried too often; wait a little.',
+      forbidden: 'This page is open to the admin role only.',
+      notReady: 'This installation does not have this page\'s backend yet.',
+    },
   },
   accountPage: {
     title: 'My account',
@@ -1111,6 +1349,16 @@ const en: Messages = {
     reauthNote: 'Sensitive actions (unmasking, role changes, bulk takedown) need a re-authentication within the last 5 minutes.',
     signOut: 'Sign out',
     prefs: 'Preferences',
+    linked: 'Linked accounts',
+    linkedNote: 'On your first Google or Apple sign-in, the link is made automatically when the email the provider verified matches this account. If you remove it, it is matched again on the next sign-in.',
+    linkedNone: 'No Google or Apple account is linked.',
+    linkedAt: (t) => `Linked: ${t}`,
+    unlink: 'Remove link',
+    unlinkTitle: (provider) => `Remove the ${provider} link?`,
+    unlinkConfirm: 'Signing in with this provider will go through email matching again. Your password and authenticator sign-in stay the same.',
+    unlinked: 'Link removed',
+    unlinkNoRole: 'You need a panel role to remove a link.',
+    cancel: 'Cancel',
   },
   adminsPage: {
     title: 'Admins and roles',

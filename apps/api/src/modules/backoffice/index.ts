@@ -12,8 +12,12 @@ import { AdminLocalAccounts } from './admin-local-accounts.js';
 import { AdminPassword } from './admin-password.js';
 import { AdminPhoneLogin } from './admin-phone.js';
 import { AdminSessions } from './admin-sessions.js';
+import { AdminSocialLogin } from './admin-social.js';
+import { AdminSocialController, AppleCallbackFilter } from './admin-social.controller.js';
 import { AdminSso } from './admin-sso.js';
 import { AuditLogsController } from './audit-logs.controller.js';
+import { LoginProviders } from './login-providers.js';
+import { LoginProvidersController } from './login-providers.controller.js';
 import { OverviewController } from './overview.controller.js';
 
 export { adminTokenHash } from './admin-sessions.js';
@@ -22,13 +26,18 @@ export { hasMfa } from './admin-sso.js';
 // Global: oturum çözücüsü admin platformunun kimlik kapısına ADMIN_PRINCIPAL_RESOLVER olarak verilir (tek sağlayıcı).
 @Global()
 @Module({
-  controllers: [AdminAuthController, OverviewController, AuditLogsController, AdminRolesController],
+  controllers: [AdminAuthController, OverviewController, AuditLogsController, AdminRolesController, LoginProvidersController, AdminSocialController],
   providers: [
     AdminSessions,
     AdminSso,
     AdminPassword,
     AdminLocalAccounts,
     AdminPhoneLogin,
+    // ADM-16: giriş sağlayıcılarının panelden ayarı; telefon girişinin açık olup olmadığı da buradan.
+    LoginProviders,
+    // ADM-16 Faz B: Google ve Apple ile giriş (birinci adım; bilet şifreli girişle aynı).
+    AdminSocialLogin,
+    AppleCallbackFilter,
     // PWD-04, RES-01: süreçte tek özetleyici; eşzamanlı Argon2id hesabı bu örnekte sınırlanır.
     { provide: PasswordHasher, useFactory: () => new PasswordHasher() },
     { provide: ADMIN_PRINCIPAL_RESOLVER, useExisting: AdminSessions },

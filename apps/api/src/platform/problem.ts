@@ -233,6 +233,38 @@ export const Problems = {
     title: 'Telefonla giriş kapalı',
     detail: 'Bu kurulumda telefonla giriş açık değil. Kullanıcı adı ve şifreyle giriş yapın.',
   }),
+  /** Google ya da Apple ile giriş (0068; ADM-16): sağlayıcı panelde açık ve hazır değil. Sağlayıcıya gidilmez. */
+  providerDisabled: (): ProblemInit => ({
+    status: 403,
+    code: 'provider-disabled',
+    title: 'Bu giriş yolu kapalı',
+    detail: 'Bu sağlayıcıyla giriş bu kurulumda açık değil. Kullanıcı adı ve şifreyle giriş yapın.',
+  }),
+  /**
+   * Giriş sağlayıcısı (0067; ADM-16): açılmak istenen ya da deneme SMS'i istenen sağlayıcının zorunlu alanları eksik.
+   * `errors[].pointer` eksik alan (`/settings/<alan>`, `/secrets/<alan>`; deneme SMS'inde kapalıysa `/enabled`).
+   */
+  providerIncomplete: (errors: FieldError[]): ProblemInit => ({
+    status: 422,
+    code: 'provider-incomplete',
+    title: 'Sağlayıcı ayarı eksik',
+    detail: 'Zorunlu alanları doldurun.',
+    errors,
+  }),
+  /** Deneme SMS'i (0067): çağıran admin hesabına bağlı numara yok (numarayı operatör komutu bağlar). */
+  phoneMissing: (): ProblemInit => ({
+    status: 422,
+    code: 'phone-missing',
+    title: 'Bağlı telefon yok',
+    detail: 'Deneme SMS’i hesabınıza bağlı numaraya gider; önce numara bağlanmalı.',
+  }),
+  /** Giriş sağlayıcısı (0067): sürüm uyuşmadı (başka bir admin ya da sekme bu arada kaydetti). */
+  loginProviderConflict: (): ProblemInit => ({
+    status: 409,
+    code: 'conflict',
+    title: 'Ayar siz düzenlerken değişti',
+    detail: 'Sayfayı yenileyip yeniden kaydedin.',
+  }),
   registrationClosed: (): ProblemInit => ({
     status: 403,
     code: 'registration-closed',

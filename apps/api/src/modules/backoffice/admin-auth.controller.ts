@@ -25,6 +25,7 @@ import {
 } from './admin-local-accounts.js';
 import { AdminPhoneLogin, type AdminPhoneStartInput, type AdminPhoneStartResult, type AdminPhoneVerifyInput } from './admin-phone.js';
 import { AdminSessions } from './admin-sessions.js';
+import { type AdminIdentityView, AdminSocialLogin } from './admin-social.js';
 import { type AdminMe, type AdminOidcCallbackInput, type AdminOidcStartResult, AdminSso, adminMe } from './admin-sso.js';
 
 function principal(req: Request): AdminPrincipal {
@@ -44,12 +45,13 @@ export class AdminAuthController {
     private readonly localLogin: AdminPassword,
     private readonly accounts: AdminLocalAccounts,
     private readonly phone: AdminPhoneLogin,
+    private readonly social: AdminSocialLogin,
   ) {}
 
   /** Bu kurulumda açık giriş yolları (oturum öncesi; hesap verisi yok). Şifreli giriş her zaman açık. */
   @Get('auth/methods')
   @AllowedQuery()
-  methods(@Res({ passthrough: true }) res: Response): AdminAuthMethods {
+  async methods(@Res({ passthrough: true }) res: Response): Promise<AdminAuthMethods> {
     res.setHeader('Cache-Control', 'private, no-store');
     return this.accounts.methods();
   }
@@ -186,10 +188,14 @@ export class AdminAuthController {
 
   @Get('me')
   @AllowedQuery()
-  async me(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminMe & { phone: string | null }> {
+  async me(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AdminMe & { phone: string | null; identities: AdminIdentityView[] }> {
     const p = principal(req);
     res.setHeader('Cache-Control', 'private, no-store');
-    // Bağlı numara yalnız maskeli (ADM-15; LOG-02): ülke kodu ve son iki hane.
-    return { ...adminMe(p), phone: await this.phone.maskedPhone(p.adminId) };
+    // Bağlı numara yalnız maskeli (ADM-15; LOG-02): ülke kodu ve son iki hane. Bağlı Google / Apple kimliği (ADM-16 Faz B)
+    // e-postası maskeli.
+    return { ...adminMe(p), phone: await this.phone.maskedPhone(p.adminId), identities: await this.social.identities(p.adminId) };
   }
 }

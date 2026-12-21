@@ -1484,6 +1484,56 @@ Telefonla giriş (21.12.2026; G-104, Karar 31; akış [43-api.md](43-api.md) §1
 - Geri alma: `0066` aşağı adımı iki tabloyu, SMS kutusunu, fonksiyonu, tetikleyicileri ve `first_factor` sütununu düşürür (telefonla açılmış bekleyen bilet kapanır); saklama adımı 0065 durumuna döner.
 - Test: `packages/db/test/migrations.int.test.ts` ("Panelde telefonla giriş (0066 …)").
 
+##### `platform.login_provider` (ADM-16 Faz A; giriş sağlayıcılarının panelden girilen ayarı; 21.12.2026)
+
+Migration `0067_login_provider.sql`. Üç sabit satır (`google`, `apple`, `sms`); migration açar, uygulama ekleyemez ve silemez. Akış: [43-api.md](43-api.md) §10 "Giriş sağlayıcılarının anahtarları panelden".
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `provider` | `text` | ✗ | — | PK; `google`, `apple`, `sms`; değişmez (tetikleyici) | — |
+| `enabled` | `boolean` | ✗ | `false` | açıksa zarf dolu | — |
+| `settings` | `jsonb` | ✗ | `{}` | nesne, ≤ 2048 bayt | Yalnız gizli olmayan alanlar |
+| `secret_ciphertext`, `secret_wrapped_dek`, `secret_key_version` | `bytea`/`bytea`/`integer` | ✓ | — | üçü birlikte; ≤ 8192 / 256 bayt | Gizli alanların JSON'u (zarf; `INTEGRATION_SECRET_KEK`, amaç `login_provider.secret`, AAD `platform.login_provider\|<sağlayıcı>\|<sürüm>`) |
+| `secret_hints` | `jsonb` | ✗ | `{}` | nesne, ≤ 512 bayt | Kayıtlı gizli alanların adları ve kısa ipucu |
+| `version` | `integer` | ✗ | `1` | ≥ 1; her yazmada tam bir artar (tetikleyici) | İyimser kilit; AAD'nin parçası |
+| `updated_by`, `updated_at` | `uuid`/`timestamptz` | ✓ | — | ikisi birlikte; `admin_user` FK | — |
+
+- **Fonksiyonlar (migrator sahibi, `SECURITY DEFINER`, `search_path = pg_catalog`):** `platform.sms_provider_config()` yalnız SMS satırını döner (yalnız `app_worker`); `identity.admin_enqueue_test_sms(id, session_id, request_id, traceparent)` aktörü oturumdan çözer (admin rolü, son 5 dakikada yeniden doğrulama), alıcıyı hesaba bağlı numaradan alır (yoksa `55000 phone-missing`) ve `notifications.sms_outbox` satırını (`admin_provider_test`, gizli yük yok, 10 dk) ile `sms.queued` olayını yazar (yalnız `app_admin`).
+- **Yetki (AZ-05):** `app_admin` tabloyu okur ve `provider` dışındaki sütunları yazar; ekleyemez, silemez. `app_worker` tabloya erişemez (Google ve Apple sırları görünmez). `app_api` hiçbirini kullanamaz.
+- SMS kutusunun şablon kısıtı ikinci değeri alır: `admin_provider_test` / `1`, yalnız gizli yüksüz.
+- Geri alma: `0067` aşağı adımı deneme SMS satırlarını siler, şablon kısıtını eski hâline döndürür, fonksiyonları, tetikleyiciyi ve tabloyu düşürür.
+- Test: `packages/db/test/migrations.int.test.ts` ("Giriş sağlayıcıları (0067 …)").
+
+##### `identity.admin_social_attempt`, `identity.admin_external_identity` (ADM-16 Faz B; panelde Google ve Apple ile giriş; 21.12.2026)
+
+Migration `0068_admin_social_login.sql`. Google ya da Apple şifrenin yerine geçen birinci adımdır; doğrulanmış kimlik yalnız 0064'ün giriş biletini verir. Akış: [43-api.md](43-api.md) §10 "Panelde Google ve Apple ile giriş".
+
+`identity.admin_social_attempt` (sağlayıcıya gidiş):
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | — | PK (uuidv7) | Girişim çerezindeki kimlik |
+| `provider` | `text` | ✗ | — | `google`, `apple` | — |
+| `state_hash`, `binding_hash`, `nonce_hash` | `bytea` | ✗ | — | 32 bayt; `state_hash` UNIQUE | Yalnız SHA-256 özetleri (TOK-03) |
+| `status` | `text` | ✗ | `started` | `started` → `exchanged` → (Apple: `verified` →) `completed`; her adımdan `failed` (tetikleyici) | Tek yönlü |
+| `issuer`, `subject`, `email`, `email_verified`, `handoff_hash`, `handoff_expires_at` | çeşitli | ✓ | — | yalnız `verified` durumunda dolu (`email` isteğe bağlı); `verified` yalnız Apple; devir ≤ 2 dakika | Apple dönüşünde doğrulanan kimlik ve devir kodunun özeti; bitince silinir |
+| `created_at`, `expires_at`, `finished_at` | `timestamptz` | ✗/✗/✓ | `now()` | `expires_at` ≤ `created_at` + 10 dk; `finished_at` yalnız son durumda | Süresi geçen girişim ilerlemez |
+
+`identity.admin_external_identity` (sağlayıcı kimliği ↔ yerel admin hesabı):
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `provider`, `issuer`, `subject` | `text` | ✗ | — | PK; `google`, `apple` | Eşleştirme yalnız bu üçüyle |
+| `admin_user_id` | `uuid` | ✗ | — | `admin_user` FK; UNIQUE (`admin_user_id`, `provider`); yalnız yerel hesap (tetikleyici) | Hesap başına sağlayıcı başına bir bağ |
+| `email` | `text` | ✓ | — | 3–254 | Bağ kurulurken sağlayıcının bildirdiği adres; yalnız maskeli gösterilir |
+| `linked_at`, `last_login_at` | `timestamptz` | ✗/✓ | `now()` | bağ değişmez; `last_login_at` yalnız ileri | — |
+
+- `identity.admin_password_attempt.first_factor` iki değer daha alır: `google`, `apple` (oturumun `amr` değeri buradan).
+- **Yetki (AZ-05):** `app_admin` girişimi okur, yalnız `id`, `provider`, özetler ve `expires_at` ile ekler, yalnız durum ve sonuç sütunlarını günceller, silemez; bağı okur, ekler, siler (kişinin kendi bağı), yalnız `last_login_at`'ı günceller. `app_worker` ve `app_api` iki tabloyu da göremez.
+- **Saklama:** `platform.retention_step('admin_social_attempt', n)` süresinden 1 gün sonra siler (adım 28; 0066 adımı `retention_step_0066` adıyla iç çağrı).
+- Geri alma: `0068` aşağı adımı Google / Apple ile açılmış biletleri siler, birinci adım kısıtını ve saklama adımını 0067 durumuna döndürür, tetikleyicileri ve tabloları düşürür.
+- Test: `packages/db/test/migrations.int.test.ts` ("Panelde Google ve Apple ile giriş (0068 …)").
+
 ##### `identity.data_export_request` (ACC-07, S)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
@@ -3179,7 +3229,7 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 
 ##### `notifications.sms_outbox` (ADM-15; panel giriş kodu SMS'i)
 
-Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi ve tek şablon; gerçek sağlayıcı seçilmedi (K9).
+Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar `admin_login_code` ve (0067) gizli yüksüz `admin_provider_test` (panelden deneme SMS'i). Sağlayıcı (Netgsm ya da İleti Merkezi) panelden seçilir (ADM-16, `platform.login_provider`).
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- | --- |

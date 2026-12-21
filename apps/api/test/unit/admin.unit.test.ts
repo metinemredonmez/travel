@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { htmlCsp, inlineScriptHashes, loadStatic, parseRange, staticHandler } from '../../src/admin-bootstrap.js';
 import { AdminLocalAccounts } from '../../src/modules/backoffice/admin-local-accounts.js';
+import { LoginProviders } from '../../src/modules/backoffice/login-providers.js';
 import { adminRedirectUri, hasMfa } from '../../src/modules/backoffice/admin-sso.js';
 import { type AdminPrincipal, reauthValidUntil, requireAdminReauth } from '../../src/platform/admin-access.js';
 import { loadAdminConfig } from '../../src/platform/config.js';
@@ -170,10 +171,53 @@ test('admin yapılandırması: staging/prod yerel IdP, http origin ve TLS siz ba
   assert.throws(() => loadAdminConfig(env({ ...prod, ADMIN_CSRF_KEY: 'test-only-admin-csrf-key-0123456789abcdef' })));
 });
 
-/** Yalnız yapılandırmayı okuyan yollar için: veritabanı, sayaç ve özet çağrılırsa test düşer. */
-function accounts(config: ReturnType<typeof loadAdminConfig>): AdminLocalAccounts {
+test('admin yapılandırması: Google / Apple uç adresleri (ADM-16 Faz B) üretimde sabit; taklit adresi yalnız local/ci ve yalnız yerel', () => {
+  // ci'de taklit adresi yoksa panelde Google / Apple ile giriş kapalı (dışarıya istek yok).
+  assert.equal(loadAdminConfig(env()).socialEndpoints, null);
+  const stubbed = loadAdminConfig(env({ SOCIAL_LOGIN_STUB_BASE_URL: 'http://127.0.0.1:4555' })).socialEndpoints;
+  assert.deepEqual(stubbed?.google, {
+    issuers: ['http://127.0.0.1:4555/google'],
+    authorizationEndpoint: 'http://127.0.0.1:4555/google/authorize',
+    tokenEndpoint: 'http://127.0.0.1:4555/google/token',
+    jwksUri: 'http://127.0.0.1:4555/google/jwks',
+  });
+  assert.equal(stubbed?.apple.tokenEndpoint, 'http://127.0.0.1:4555/apple/token');
+  assert.throws(() => loadAdminConfig(env({ SOCIAL_LOGIN_STUB_BASE_URL: 'http://idp.example.com' })), /yalnız yerel/);
+  assert.equal(loadAdminConfig(env({ APP_PROFILE: 'local' })).socialEndpoints?.google.tokenEndpoint, 'https://oauth2.googleapis.com/token');
+  const prod = {
+    APP_PROFILE: 'prod',
+    DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://valkey.internal:6380',
+    ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    ...OIDC_OFF,
+  };
+  const fixed = loadAdminConfig(env(prod)).socialEndpoints;
+  assert.deepEqual(fixed?.google.issuers, ['https://accounts.google.com', 'accounts.google.com']);
+  assert.equal(fixed?.google.jwksUri, 'https://www.googleapis.com/oauth2/v3/certs');
+  assert.deepEqual(fixed?.apple.issuers, ['https://appleid.apple.com']);
+  assert.equal(fixed?.apple.tokenEndpoint, 'https://appleid.apple.com/auth/token');
+  assert.throws(() => loadAdminConfig(env({ ...prod, SOCIAL_LOGIN_STUB_BASE_URL: 'http://127.0.0.1:4555' })), /yalnız local\/ci/);
+});
+
+/** Panelde kayıtlı SMS satırı (0067; önbellek doldurulur, veritabanına gidilmez). */
+interface SmsRow {
+  enabled: boolean;
+  settings: Record<string, string>;
+  hints: Record<string, string | null>;
+}
+
+/**
+ * Yalnız yapılandırmayı okuyan yollar için: veritabanı, sayaç ve özet çağrılırsa test düşer. `sms` verilirse giriş
+ * sağlayıcıları önbelleği o satırla dolar (telefon girişinin açık olup olmadığı ondan okunur).
+ */
+function accounts(config: ReturnType<typeof loadAdminConfig>, sms: SmsRow | null = null): AdminLocalAccounts {
   const never = new Proxy({}, { get: (_t, name) => () => assert.fail(`beklenmeyen çağrı: ${String(name)}`) });
-  return new AdminLocalAccounts(never as never, config, never as never, never as never, never as never, never as never);
+  const providers = new LoginProviders(never as never, config, never as never, never as never, never as never);
+  if (sms !== null) {
+    const row = { provider: 'sms', enabled: sms.enabled, settings: sms.settings, secret_hints: sms.hints, version: 2, updated_by: null, updated_at: null };
+    (providers as unknown as { cache: unknown }).cache = { at: Date.now(), rows: new Map([['sms', row]]) };
+  }
+  return new AdminLocalAccounts(never as never, config, never as never, never as never, never as never, never as never, providers);
 }
 
 test('giriş yolları ve kapalı kayıt: üretimde alan adı listesi yoksa kayıt 403 registration-closed, hiçbir iş yapılmadan (0065, AZ-05)', async () => {
@@ -185,8 +229,9 @@ test('giriş yolları ve kapalı kayıt: üretimde alan adı listesi yoksa kayı
     VALKEY_URL: 'rediss://valkey.internal:6380',
     ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
   };
-  const closed = accounts(loadAdminConfig(env(prod)));
-  assert.deepEqual(closed.methods(), { sso: false, register: false, phone: false });
+  const off: SmsRow = { enabled: false, settings: {}, hints: {} };
+  const closed = accounts(loadAdminConfig(env(prod)), off);
+  assert.deepEqual(await closed.methods(), { sso: false, register: false, phone: false, google: false, apple: false });
   const body = { username: 'deniz', email: 'deniz@example.test', name: 'Deniz', password: 'sabah yedide göl kenarında' };
   await assert.rejects(closed.register(body, {} as never, {} as never), (err: unknown) => {
     assert.ok(err instanceof ProblemException);
@@ -194,9 +239,16 @@ test('giriş yolları ve kapalı kayıt: üretimde alan adı listesi yoksa kayı
     return true;
   });
   // Liste girilince açık; e-posta anahtarı yoksa yine kapalı görünür (kayıt 503 verirdi).
-  assert.deepEqual(accounts(loadAdminConfig(env({ ...prod, ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: false, register: true, phone: false });
-  assert.deepEqual(accounts(loadAdminConfig(env({ ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: true, register: false, phone: false });
-  assert.deepEqual(accounts(loadAdminConfig(env(EMAIL_KEYS))).methods(), { sso: true, register: true, phone: true });
+  assert.deepEqual(await accounts(loadAdminConfig(env({ ...prod, ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' })), off).methods(), { sso: false, register: true, phone: false, google: false, apple: false });
+  assert.deepEqual(await accounts(loadAdminConfig(env({ ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: true, register: false, phone: false, google: false, apple: false });
+  // local/ci'de worker dosyaya yazıyorsa panel ayarı gerekmez.
+  assert.deepEqual(await accounts(loadAdminConfig(env({ ...EMAIL_KEYS, SMS_TRANSPORT: 'file' }))).methods(), { sso: true, register: true, phone: true, google: false, apple: false });
+  // ADM-16: üretimde telefon girişi panelde SMS sağlayıcısı açık ve hazırken açılır; eksik ya da kapalıysa görünmez.
+  const netgsm = { provider: 'netgsm', sender: 'BIREZERVE', username: '8500000000' };
+  assert.equal((await accounts(loadAdminConfig(env(prod)), { enabled: true, settings: netgsm, hints: { password: null } }).methods()).phone, true);
+  assert.equal((await accounts(loadAdminConfig(env(prod)), { enabled: false, settings: netgsm, hints: { password: null } }).methods()).phone, false);
+  assert.equal((await accounts(loadAdminConfig(env(prod)), { enabled: true, settings: netgsm, hints: {} }).methods()).phone, false);
+  assert.equal((await accounts(loadAdminConfig(env({ ...prod, ADMIN_PHONE_LOGIN: 'false' })), { enabled: true, settings: netgsm, hints: { password: null } }).methods()).phone, false);
 });
 
 test('MFA kararı: amr ya da acr kanıtı zorunlu (AUT-01)', () => {

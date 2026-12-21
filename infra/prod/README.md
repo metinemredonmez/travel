@@ -139,10 +139,20 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 
 | Dosya | Değer | Ne |
 |---|---|---|
+| `api.env`, `admin.env` | `TRUSTED_PROXY_ADDRESSES` | Güvenilen vekillerin adresleri, virgülle (G-101). `setup.sh env` `127.0.0.1,::1` yazar (nginx aynı makinede); önceki sürümle kurulmuş sunucuda satır yoksa ekler, bilerek boş bırakılmış satıra dokunmaz. `X-Forwarded-For` yalnız bu adreslerden gelen bağlantıda ve tek değerse kullanılır. Boşken başlık yok sayılır ve süreç başlangıçta uyarır (nginx arkasında adres başına sınırlar tek kovaya düşer); geçersiz IP'de süreç başlamaz |
 | `admin.env` | `ADMIN_REGISTER_EMAIL_DOMAINS` | Panelden kayıt olunabilecek e-posta alan adları, virgülle. Üretimde boşken kayıt kapalı; hesabı `yonetici ac` açar |
 | `admin.env` | `ADMIN_OIDC_*` (altı değer) | Kurumsal kimlik sağlayıcının OIDC istemcisi (Karar 15, G-27). Altısı birden ya da hiçbiri; yarım ayarda panel başlamaz. Boşken yalnız kullanıcı adı ve şifreyle giriş |
 
 `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION` ve `EMAIL_ADDRESS_HMAC_KEY` admin.env'e `setup.sh env` ile worker'ınkiyle aynı değerden yazılır (ADM-14: panel kayıt ve yenileme bağlantısını worker'ın açabileceği biçimde şifreler). Önceki sürümle kurulmuş sunucuda `setup.sh env` eksik satırları ekler, var olanlara dokunmaz; sır komut satırına düşmez.
+
+`INTEGRATION_SECRET_KEK` ve `INTEGRATION_SECRET_KEK_VERSION` (ADM-16) admin.env ve worker.env'e aynı değerden yazılır: Google, Apple ve SMS sağlayıcısının panelden girilen anahtarları bu anahtarla şifrelenir, SMS'i worker aynı anahtarla açar. Sır sunucuda üretilir (`secrets` adımı yalnız eksik olanı üretir, var olanı korur). Önceki sürümle kurulmuş sunucuda bir kez `setup.sh secrets env` çalıştırılır (ikisi de var olan değere dokunmaz); `guncelle` bu iki adımı çalıştırmaz. Anahtar girilene kadar panel sır kaydetmez (503) ve SMS gönderilmez (`provider_missing`); okuma ve öteki ekranlar çalışır.
+
+**SMS sağlayıcısı (ADM-16).** Sağlayıcı ve anahtarları ortam dosyasına değil panele girilir (Entegrasyonlar → Giriş yolları); anahtar panelde bir daha gösterilmez. Sahibin hesabında hazırlanacaklar:
+
+- Netgsm: OTP SMS paketi; "API Kullanıcısı" alt kullanıcısı (panele abone numarası ve bu kullanıcının şifresi girilir); onaylı gönderici başlığı; istenirse API erişimi için IP kısıtı (sunucunun çıkış adresi).
+- İleti Merkezi: hesap ayarlarında "API kullanımına izin ver"; panelde görünen API anahtarı ve hash'i; onaylı gönderici başlığı (deneme için `APITEST`).
+
+Kaydettikten sonra panelden "deneme SMS'i" yalnız kendi hesabınıza bağlı numaraya gider; sonuç SMS kuyruğunda görünür.
 
 Değerler doğrudan sunucuda, dosyaya yazılır (`nano /etc/<ad>/api.env`). Sohbete, e-postaya ya da depoya yazılmaz.
 Sonra:
@@ -158,8 +168,8 @@ Her süreç için `tamam` ya da eksik ilk ayarı yazar; süreç başlatmaz, sır
 Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başka bir site yanıt verir.
 
 1. **DNS.** Alan adı panelinde `@` ve `www` için A kaydı sunucunun açık adresine yönlendirilir; e-posta için SPF,
-   DKIM ve DMARC kayıtları da girilir. Kayıtların tam listesi ve durumu: `<ad> dns`. Panel için herkese açık kayıt
-   açılmaz.
+   DKIM ve DMARC kayıtları da girilir. Kayıtların tam listesi ve durumu: `<ad> dns`. Panelin `admin` kaydı
+   sunucunun açık adresini değil, özel ağ adresini gösterir (Karar 34); internetten bu adla panele ulaşılmaz.
 2. **Sertifika.** DNS yayıldıktan sonra:
 
    ```bash
@@ -182,6 +192,23 @@ Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başk
 
    `baslat` yalnız ayarı tam olan süreçleri açar. pm2 root'un ortak listesidir: `baslat` ve `durdur` sonunda
    `pm2 save` çalışır ve makinedeki bütün pm2 süreçlerinin o anki durumunu kaydeder.
+5. **Panel (Karar 34).** Önce sertifika, sonra site:
+
+   ```bash
+   APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh admin_cert
+   APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh admin_site
+   ```
+
+   `admin_cert` DNS doğrulaması kullanır, çünkü panelin adı özel ağ adresine çözülür ve HTTP doğrulaması oraya
+   ulaşamaz. Komut girilecek kaydı ekrana yazar (`TXT  _acme-challenge.admin  <değer>`; `<ad> dns` de gösterir) ve
+   kayıt alan adının ad sunucularında görünene kadar en çok 60 dakika bekler. DNS'i kendisi değiştirmez. Özel ağ
+   adresi makineden bulunur; bulunamazsa `ADMIN_PRIVATE_IP=<adres>` verilir. `admin_site` 443'te `admin.<alan-adı>`
+   sitesini yalnız `PRIVATE_NETS` aralığına (varsayılan `100.64.0.0/10`) açar; öteki adreslere 403 döner. Panelin
+   süreci `127.0.0.1:<PORT_BASE+2>`'de kalır.
+
+   **Yenileme:** sertifika 90 günlüktür; certbot'un zamanlayıcısı süre dolmadan yeni bir TXT değeri ister. DNS
+   sağlayıcısının kayıt API'si bağlanmadığı sürece yeni değer elle girilmelidir: `<ad> durum` panel sertifikasının
+   bitişini, `<ad> dns` bekleyen değeri gösterir.
 
 ## 5. Günlük komutlar
 
@@ -189,7 +216,7 @@ Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başk
 |---|---|
 | `<ad> durum` | Kod sürümü, veritabanı, Redis, süreçler, sağlık uçları, sertifika bitişi |
 | `<ad> kontrol` | Her sürecin ayarı tam mı |
-| `<ad> dns` | Girilecek DNS kayıtları (A, SPF, DKIM, DMARC) ve şu an yayında olup olmadıkları |
+| `<ad> dns` | Girilecek DNS kayıtları (A, panelin özel ağ kaydı, SPF, DKIM, DMARC, bekleyen sertifika TXT'si) ve şu an yayında olup olmadıkları |
 | `<ad> baslat` / `<ad> durdur` | Süreçleri açar / kapatır |
 | `<ad> yeniden` | Ortam dosyası değişince çalışan süreçleri yeniden yükler |
 | `<ad> guncelle` | Yeni kodu çeker, derler, göçleri çalıştırır, süreçleri yeniden yükler |
@@ -300,13 +327,19 @@ adındaki DKIM, SPF ve DMARC kayıtları silinir.
     anahtarı sunucuda kuruldu. Kalan: DNS kayıtları (sahip), sonra tek bir deneme
     iletisiyle teslimin ve kimlik doğrulama başlıklarının (SPF, DKIM, DMARC) sınanması. Kayıtlar girilmeden gönderilen
     giriş kodları istenmeyen kutusuna düşebilir ya da reddedilebilir.
-  - **G-101 (NET-03 — Kaldı):** API istemci adresi olarak yalnız bağlantının adresini kullanıyor. nginx arkasında
-    bütün istekler yerel döngü adresinden gelir; adres başına hız sınırları tek kovaya düşer. nginx istemcinin
-    gönderdiği `X-Forwarded-For` değerini atıp gerçek adresi yazıyor; API'nin bunu yalnız yerel vekilden kabul etmesi
-    gerekir.
+  - **G-101 (NET-03 — Doğrulanacak):** api ve api-admin `X-Forwarded-For`'u yalnız `TRUSTED_PROXY_ADDRESSES`'teki
+    bağlantıdan ve tek değerse kullanır (21.12.2026; yerel testte iki adres iki ayrı kova, sahte başlıkla atlatılamıyor).
+    Kalan: sunucuda `setup.sh env` ile satırın eklendiğini ve iki farklı istemciden gelen isteğin ayrı sayıldığını görmek.
+    İki koşul: (1) panelin önündeki vekil de nginx gibi istemcinin `X-Forwarded-For`'unu atıp tek değer yazmalı (başlığı
+    olduğu gibi geçiren vekil, sahte tek değeri güvenilir kılar; sona ekleyen vekilde iki değer olur ve bağlantı adresine
+    düşülür). (2) Paylaşımlı sunucuda aynı makinedeki başka bir süreç de yerel döngüden bağlanıp başlık yazabilir; bu
+    risk kabul edilir ya da nginx ile uygulama arasına unix soketi konur (açık karar).
 - **G-102 (işletim):** Yedek zamanlaması ve sunucu dışı kopya (DAT-05, P-10), sır rotasyonu (KEY-03), iç sertifikaların
   yenilenmesi (sunucu sertifikaları 5, otorite 10 yıl), izleme ve alarm kurulmadı.
-- Panel herkese açık DNS kaydı olmadan, özel ağ üzerinden yayınlanmalı (OPS-02, [40](../../docs/40-architecture.md)).
+- Panel özel ağ üzerinden yayınlanır (OPS-02, [40](../../docs/40-architecture.md); Karar 34). Adı (`admin.<alan-adı>`)
+  herkese açık DNS'te ve sertifika şeffaflık kayıtlarında görünür, ama özel ağ adresine çözülür; nginx de yalnız özel
+  ağ aralığına açar. Bu sitenin dış erişimden kapalı olduğu sunucuda **doğrulanacak** (dışarıdan istek 403 ya da
+  bağlantı yok).
 - Mimari belge CDN, yük dengeleyici ve özel ağ varsayar ([40](../../docs/40-architecture.md)); tek paylaşımlı sunucu
   bundan sapar. Sapma pilot için kabul edilebilir; trafik artınca yeniden değerlendirilmeli.
 
@@ -318,7 +351,7 @@ adındaki DKIM, SPF ve DMARC kayıtları silinir.
 - Alıcı sunucuya TLS paylaşımlı aktarıcıda fırsatçıdır (EXT-05). Giriş kodları için zorunlu TLS istenirse aktarıcıda
   ayrı bir gönderim yolu gerekir; öteki projeleri etkilemeden nasıl yapılacağı ayrıca değerlendirilmeli.
 - DMARC raporları (`rua`) için adres verilmedi; raporlar hangi kutuya gelsin?
-- Panel adresi ve erişim yolu (Karar 15): hangi özel ağ ya da ağ geçidi?
+- Panel adresi ve erişim yolu: **karar verildi (Karar 34, 21.12.2026)**: `https://admin.birezerve.com`, yalnız özel ağdan. Sertifika DNS doğrulamasıyla (`setup.sh admin_cert`); yenilemede TXT değeri elle girilir. DNS sağlayıcısının kayıt API'si olup olmadığı **doğrulanacak**; varsa yenileme otomatikleşir.
 - İlçe verisi (`load-districts`) depoda yok; editör dosyası sunucuya nasıl ulaşacak?
 - AI servisi (Python) bu kurulumda yok; API onsuz çalışır (`AI_SERVICE_URL` boş). Ne zaman eklenecek?
 - Aydınlatma metninin sürümü **[HUKUK-UZMAN]**.

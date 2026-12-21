@@ -94,7 +94,7 @@ export const NAV: readonly NavEntry[] = [
   { id: 'system', href: '/sistem', code: 'A-14', slice: 'ADM-10', group: 'system', icon: 'Server', roles: ['admin'] },
   { id: 'deliveries', href: '/gonderimler', code: 'A-19', slice: 'ADM-10', group: 'system', icon: 'Mail', roles: ['admin'] },
   { id: 'ai', href: '/ai', code: 'A-15', slice: 'ADM-11', group: 'system', icon: 'Sparkles', op: 'adminGetAiUsage', roles: ['admin'] },
-  { id: 'integrations', href: '/entegrasyonlar', code: 'A-16', slice: 'ADM-12', group: 'system', icon: 'PlugConnected', roles: ['admin'] },
+  { id: 'integrations', href: '/entegrasyonlar', code: 'A-16', slice: 'ADM-16', op: 'adminListLoginProviders', group: 'system', icon: 'PlugConnected', roles: ['admin'] },
   // Karar 17 (20.12.2026): her rol kendi denetim kaydını görür; admin ayrıca herkesin kaydını sorgular.
   { id: 'audit', href: '/denetim', code: 'A-17', slice: 'ADM-07', group: 'audit', icon: 'FileShield', op: 'adminListMyAuditLogs', roles: ALL },
   { id: 'admins', href: '/yoneticiler', code: 'A-18', slice: 'ADM-07', group: 'audit', icon: 'Users', op: 'adminListAdminUsers', roles: ['admin'] },

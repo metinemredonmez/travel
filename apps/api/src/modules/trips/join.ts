@@ -23,7 +23,7 @@ import { Idempotency } from '../../platform/idempotency.js';
 import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
-import { normalizeIp } from '../../platform/request-context.js';
+import { clientIp } from '../../platform/client-ip.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
@@ -75,8 +75,8 @@ export class TripJoins {
     res: Response,
   ): Promise<JoinOutcome> {
     const actor = actorOf(principal);
-    // NET-02/03: istemcinin X-Forwarded-For'u kullanılmaz; güvenilir vekil zinciri tanımlanana kadar soket ucu.
-    const ip = normalizeIp(req.socket.remoteAddress) ?? 'unknown';
+    // NET-03 (G-101): istemci adresi; X-Forwarded-For yalnız güvenilen vekilden ve tek değerse (client-ip.ts).
+    const ip = clientIp(req) ?? 'unknown';
     if (!INVITE_TOKEN_PATTERN.test(token)) return this.denied(actor, 'format');
     const hash = hashInviteToken(token);
     // Token boyutu: tek linke yöneltilen deneme (başlıklar yazılmaz; linkin kaç kez denendiği sızmasın).

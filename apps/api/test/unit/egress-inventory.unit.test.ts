@@ -17,6 +17,10 @@ const INVENTORY: Record<string, { calls: number; target: string }> = {
   'platform/oidc-protocol.ts': { calls: 2, target: 'Google ve Apple token / JWKS uçları (kodda sabit) ve admin IdP (ADMIN_OIDC_*; local/ci yalnız loopback)' },
   'modules/geo/valhalla.ts': { calls: 1, target: 'routing (VALHALLA_BASE_URL; ci loopback, staging/prod https iç ağ)' },
   'modules/weather/open-meteo.ts': { calls: 1, target: 'Open-Meteo (staging/prod yalnız ticari host, kodda sabit)' },
+  'modules/notifications/sms-providers.ts': {
+    calls: 1,
+    target: 'SMS sağlayıcısı (Netgsm OTP ya da İleti Merkezi; kodda sabit https host; local/ci yalnız loopback taklit)',
+  },
   'cli/routing-smoke.ts': { calls: 1, target: 'operatör: Valhalla /status (loopback ya da https)' },
   'cli/routing-dataset.ts': { calls: 2, target: 'operatör: Valhalla /status ve migrator bağlantısı' },
   'cli/beta-invite.ts': { calls: 1, target: 'operatör: migrator bağlantısı' },

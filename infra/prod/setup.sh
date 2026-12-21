@@ -7,10 +7,12 @@
 #
 # Kullanım (root):
 #   APP_NAME=<ad> DOMAIN=<alan> REPO_URL=<git adresi> bash setup.sh <adım>...
-# Adımlar: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https
-#   all   = mail ve https dışındaki bütün adımlar, bu sırayla.
+# Adımlar: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https | admin_cert | admin_site
+#   all   = mail, https ve admin adımları dışındaki bütün adımlar, bu sırayla.
 #   mail  = makinedeki posta aktarıcısıyla e-posta ayarı, DKIM anahtarı ve DNS kayıt listesi (README "E-posta").
 #   https = DNS sunucuya döndükten ve sertifika alındıktan sonra (README "Yayına alma").
+#   admin_cert = panelin (admin.<alan>) sertifikası, DNS doğrulamasıyla; TXT kaydını elle girersiniz (Karar 34).
+#   admin_site = panelin nginx sitesi, yalnız özel ağdan (admin_cert'ten sonra).
 # İlk çalıştırmadan sonra ayarlar /etc/<ad>/deploy.conf dosyasından okunur; yalnız APP_NAME vermek yeter.
 set -euo pipefail
 umask 027
@@ -53,6 +55,10 @@ ADMIN_PORT=$((PORT_BASE + 2))
 ADMIN_HEALTH_PORT=$((PORT_BASE + 3))
 WORKER_HEALTH_PORT=$((PORT_BASE + 4))
 WEB_PORT=$((PORT_BASE + 5))
+# Yönetim paneli (Karar 34): admin.<alan>, yalnız özel ağdan. DNS'teki kaydı sunucunun özel ağ adresini gösterir;
+# nginx o adı yalnız PRIVATE_NETS aralığına açar. Varsayılan aralık paylaşılan adres alanıdır (RFC 6598).
+ADMIN_HOST="admin.$DOMAIN"
+PRIVATE_NETS="${PRIVATE_NETS:-100.64.0.0/10}"
 
 secret() {
   local v
@@ -149,7 +155,7 @@ step_secrets() {
   chmod 0600 "$SECRETS"
   for k in PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD PG_BACKUP_AGENT_PASSWORD \
     VALKEY_PASSWORD RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY \
-    PAYOUT_KEK ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER; do
+    PAYOUT_KEK ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER INTEGRATION_SECRET_KEK; do
     grep -q "^$k=" "$SECRETS" || printf '%s=%s\n' "$k" "$(openssl rand -hex 32)" >>"$SECRETS"
   done
   log "Sırlar hazır: $(grep -c '=' "$SECRETS") değer ($SECRETS, yalnız root okur)"
@@ -351,7 +357,7 @@ step_env() {
   local valkey origin="https://$DOMAIN"
   require_secrets PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD VALKEY_PASSWORD \
     RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY PAYOUT_KEK \
-    ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER
+    ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER INTEGRATION_SECRET_KEK
   valkey="rediss://:$(secret VALKEY_PASSWORD)@127.0.0.1:$VALKEY_PORT"
   write_env base.env 0640 "$APP_NAME" <<EOF
 APP_PROFILE=prod
@@ -378,6 +384,8 @@ PAYOUT_KEK=$(secret PAYOUT_KEK)
 PAYOUT_KEK_VERSION=1
 WEATHER_PROVIDER=disabled
 ROUTING_PROVIDER=disabled
+# nginx aynı makinede: X-Forwarded-For yalnız bu adreslerden gelen bağlantıda ve tek değerse kullanılır (G-101).
+TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1
 
 # --- Sahibin gireceği değerler (boşken api başlamaz) ---
 # Yayındaki aydınlatma metninin sürümü (hukuk metni kesinleşince).
@@ -396,11 +404,15 @@ APP_PUBLIC_ORIGIN=$origin
 EMAIL_SECRET_KEK=$(secret EMAIL_SECRET_KEK)
 EMAIL_SECRET_KEK_VERSION=1
 EMAIL_ADDRESS_HMAC_KEY=$(secret EMAIL_ADDRESS_HMAC_KEY)
+# Panelden girilen giriş sağlayıcısı sırlarının anahtarı (ADM-16); admin.env'deki ile aynı değer (SMS gönderimi).
+INTEGRATION_SECRET_KEK=$(secret INTEGRATION_SECRET_KEK)
+INTEGRATION_SECRET_KEK_VERSION=1
 WEATHER_PROVIDER=disabled
 ROUTING_PROVIDER=disabled
 
 # --- E-posta (boşken worker başlamaz) ---
-# `mail` adımı doldurur: iletiler aynı makinedeki posta aktarıcısından çıkar (README "E-posta").
+# "mail" adımı doldurur: iletiler aynı makinedeki posta aktarıcısından çıkar (README "E-posta"). Bu şablonda ters
+# tırnak yazılmaz: tırnaksız heredoc onu komut olarak çalıştırır.
 MAIL_TRANSPORT=
 MAIL_FROM=
 # Panelin https adresi; admin.env'deki ile aynı. Boşken panelin kayıt ve şifre yenileme e-postaları gönderilmez.
@@ -420,6 +432,12 @@ ADMIN_PEPPER=$(secret ADMIN_PEPPER)
 EMAIL_SECRET_KEK=$(secret EMAIL_SECRET_KEK)
 EMAIL_SECRET_KEK_VERSION=1
 EMAIL_ADDRESS_HMAC_KEY=$(secret EMAIL_ADDRESS_HMAC_KEY)
+# Google, Apple ve SMS sağlayıcısının anahtarları panelden girilir ve bu anahtarla şifrelenir (ADM-16); worker.env'deki
+# ile aynı değer.
+INTEGRATION_SECRET_KEK=$(secret INTEGRATION_SECRET_KEK)
+INTEGRATION_SECRET_KEK_VERSION=1
+# nginx aynı makinede: X-Forwarded-For yalnız bu adreslerden gelen bağlantıda ve tek değerse kullanılır (G-101).
+TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1
 
 # --- Sahibin gireceği değerler ---
 # Panelin https adresi (özel ağda; herkese açık DNS kaydı açılmaz). Boşken panel başlamaz.
@@ -446,15 +464,24 @@ EOF
   env_upgrade
 }
 
-# Önceki sürümle yazılmış ortam dosyalarına yeni anahtarları ekler; var olan değere dokunmaz (ADM-14, 21.12.2026).
+# Önceki sürümle yazılmış ortam dosyalarına yeni anahtarları ekler; var olan değere dokunmaz (ADM-14, ADM-16, G-101;
+# 21.12.2026). Giriş sağlayıcısı anahtarı iki dosyaya da sırlar dosyasındaki aynı addan, yani aynı değerle yazılır.
 env_upgrade() {
-  local admin="$ETC/admin.env" worker="$ETC/worker.env" origin k
+  local api="$ETC/api.env" admin="$ETC/admin.env" worker="$ETC/worker.env" origin k f
+  # Güvenilen vekil (nginx bu makinede): satır hiç yoksa eklenir; bilerek boş bırakılmış satıra dokunulmaz.
+  for f in "$api" "$admin"; do
+    [[ -f "$f" ]] || continue
+    grep -qE '^TRUSTED_PROXY_ADDRESSES=' "$f" || printf 'TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1\n' >>"$f"
+  done
   if [[ -f "$admin" ]]; then
-    for k in EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY; do add_env_secret "$admin" "$k"; done
+    for k in EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY INTEGRATION_SECRET_KEK; do add_env_secret "$admin" "$k"; done
     set_env_default "$admin" EMAIL_SECRET_KEK_VERSION 1
+    set_env_default "$admin" INTEGRATION_SECRET_KEK_VERSION 1
     grep -qE '^ADMIN_REGISTER_EMAIL_DOMAINS=' "$admin" || printf 'ADMIN_REGISTER_EMAIL_DOMAINS=\n' >>"$admin"
   fi
   if [[ -f "$worker" ]]; then
+    add_env_secret "$worker" INTEGRATION_SECRET_KEK
+    set_env_default "$worker" INTEGRATION_SECRET_KEK_VERSION 1
     grep -qE '^ADMIN_PUBLIC_ORIGIN=' "$worker" || printf 'ADMIN_PUBLIC_ORIGIN=\n' >>"$worker"
     # Panelin adresi admin.env'de girilmişse worker'a da aynısı yazılır (yalnız boşsa).
     origin="$(grep -m1 -E '^ADMIN_PUBLIC_ORIGIN=.+' "$admin" 2>/dev/null | cut -d= -f2-)" || true
@@ -600,7 +627,7 @@ smtp_relay_ok() { # $1 port  $2 gönderici adresi
 step_mail() {
   local env="$ETC/worker.env" out="$ETC/dns-kayitlari.tsv" sel="${DKIM_SELECTOR:-s1}" smtp_port="${MAIL_SMTP_PORT:-25}"
   local sm="${MAIL_SENDMAIL_PATH:-/usr/sbin/sendmail}"
-  local kt=/etc/opendkim/KeyTable st=/etc/opendkim/SigningTable kd="/etc/opendkim/keys/$DOMAIN" ip4 ip6 spf dkim=""
+  local kt=/etc/opendkim/KeyTable st=/etc/opendkim/SigningTable kd="/etc/opendkim/keys/$DOMAIN" ip4 ip6 spf dkim="" priv
   [[ -f "$env" ]] || die "worker.env yok (önce: env)"
   [[ "$sel" =~ ^[a-z0-9]{1,20}$ ]] || die "Geçersiz DKIM_SELECTOR"
   [[ "$smtp_port" =~ ^[0-9]{1,5}$ ]] || die "Geçersiz MAIL_SMTP_PORT"
@@ -670,6 +697,8 @@ step_mail() {
     printf 'A\twww\t%s\n' "$ip4"
     printf 'TXT\t@\t%s -all\n' "$spf"
     [[ -n "$dkim" ]] && printf 'TXT\t%s._domainkey\t%s\n' "$sel" "$dkim"
+    priv="$(admin_private_ip || true)"
+    [[ -n "$priv" ]] && printf 'A\tadmin\t%s\n' "$priv"
     printf 'TXT\t_dmarc\tv=DMARC1; p=quarantine; adkim=r; aspf=r\n'
   } >"$out"
   chown root:"$APP_NAME" "$out"
@@ -680,9 +709,11 @@ step_mail() {
   fi
 }
 
-nginx_apply() { # $1 yeni site dosyası
-  local site="/etc/nginx/sites-available/$DOMAIN" link="/etc/nginx/sites-enabled/$DOMAIN" first_before first_after backup=""
-  first_before="$(find /etc/nginx/sites-enabled -maxdepth 1 \( -type l -o -type f \) ! -name "$DOMAIN" -printf '%f\n' | LC_ALL=C sort | head -n 1)"
+nginx_apply() { # $1 yeni site dosyası, $2 site adı (varsayılan: alan adı)
+  local name="${2:-$DOMAIN}" site link first_before first_after backup=""
+  site="/etc/nginx/sites-available/$name"
+  link="/etc/nginx/sites-enabled/$name"
+  first_before="$(find /etc/nginx/sites-enabled -maxdepth 1 \( -type l -o -type f \) ! -name "$name" -printf '%f\n' | LC_ALL=C sort | head -n 1)"
   [[ -f "$site" ]] && backup="$(mktemp)" && cp -p "$site" "$backup"
   install -m 0644 -o root -g root "$1" "$site"
   ln -sfn "$site" "$link"
@@ -791,6 +822,119 @@ EOF
   nginx_apply "$tmp"
   rm -f "$tmp"
   log "nginx sitesi https ile etkin: $DOMAIN"
+}
+
+# Panelin özel ağ adresi: ADMIN_PRIVATE_IP verilmişse o; yoksa makinede 100.64.0.0/10 içindeki ilk IPv4 adresi.
+admin_private_ip() {
+  if [[ -n "${ADMIN_PRIVATE_IP:-}" ]]; then
+    [[ "$ADMIN_PRIVATE_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Geçersiz ADMIN_PRIVATE_IP"
+    printf '%s\n' "$ADMIN_PRIVATE_IP"
+    return
+  fi
+  ip -4 -o addr show 2>/dev/null | awk '{ split($4, a, "/"); split(a[1], o, "."); if (o[1] == 100 && o[2] >= 64 && o[2] <= 127) { print a[1]; exit } }'
+}
+
+# Panelin sertifikası (Karar 34). Ad özel ağ adresine çözüldüğü için HTTP doğrulaması çalışmaz; DNS doğrulaması
+# kullanılır. DNS'i değiştirmez: certbot'un verdiği TXT değerini ekrana ve $ETC/acme-admin-txt dosyasına yazar
+# (`<ad> dns` de gösterir), kayıt alan adının kendi ad sunucusunda görünene kadar bekler (en çok 60 dakika).
+# Yenilemede de aynı kanca çalışır: yeni değer DNS'e girilmezse yenileme düşer (README "Panel").
+step_admin_cert() {
+  local hook="$ETC/acme-admin-auth.sh" cleanup="$ETC/acme-admin-cleanup.sh" out="$ETC/dns-kayitlari.tsv" priv tmp
+  command -v certbot >/dev/null || die "certbot kurulu değil"
+  command -v dig >/dev/null || die "dig kurulu değil (dnsutils)"
+  priv="$(admin_private_ip || true)"
+  [[ -n "$priv" ]] || die "Panelin özel ağ adresi bulunamadı (ADMIN_PRIVATE_IP verin)"
+  if [[ -f "$out" ]]; then
+    tmp="$(mktemp)"
+    awk -F'\t' '!($1 == "A" && $2 == "admin")' "$out" >"$tmp"
+    printf 'A\tadmin\t%s\n' "$priv" >>"$tmp"
+    install -m 0640 -o root -g "$APP_NAME" "$tmp" "$out"
+    rm -f "$tmp"
+  fi
+  # Kancalar certbot'un yenileme zamanlayıcısından da çalışır: yollar dosyaya yazılır, ortamdan okunmaz.
+  tmp="$(mktemp)"
+  cat >"$tmp" <<EOF
+#!/usr/bin/env bash
+# setup.sh yazar: panel sertifikasının DNS doğrulaması (Karar 34). DNS'i değiştirmez; değeri gösterir ve bekler.
+set -euo pipefail
+txt="$ETC/acme-admin-txt"
+zone="$DOMAIN"
+EOF
+  cat >>"$tmp" <<'EOF'
+name="_acme-challenge.${CERTBOT_DOMAIN:?}"
+label="${name%."$zone"}"
+umask 027
+printf 'TXT\t%s\t%s\n' "$label" "${CERTBOT_VALIDATION:?}" >"$txt"
+msg="DNS'e girilecek kayıt: TXT  $label  $CERTBOT_VALIDATION"
+logger -t acme-admin "$msg" || true
+{ printf '\n%s\nKayıt alan adının ad sunucusunda görünene kadar bekleniyor (en çok 60 dakika)...\n' "$msg" >/dev/tty; } 2>/dev/null || true
+for _ in $(seq 1 120); do
+  ok=1
+  for ns in $(dig +short NS "$zone" 2>/dev/null); do
+    dig +short TXT "$name" "@$ns" 2>/dev/null | tr -d '"' | grep -qxF "$CERTBOT_VALIDATION" || ok=0
+  done
+  [[ -n "$(dig +short NS "$zone" 2>/dev/null)" && $ok -eq 1 ]] && exit 0
+  sleep 30
+done
+echo "TXT kaydı 60 dakikada görünmedi: $name" >&2
+exit 1
+EOF
+  install -m 0700 -o root -g root "$tmp" "$hook"
+  cat >"$tmp" <<EOF
+#!/usr/bin/env bash
+# setup.sh yazar: doğrulama bitince değer dosyası silinir; TXT kaydı DNS'ten kaldırılabilir.
+rm -f "$ETC/acme-admin-txt"
+EOF
+  install -m 0700 -o root -g root "$tmp" "$cleanup"
+  rm -f "$tmp"
+  certbot certonly --manual --preferred-challenges dns \
+    --manual-auth-hook "$hook" --manual-cleanup-hook "$cleanup" \
+    --deploy-hook "systemctl reload nginx" --keep-until-expiring \
+    --cert-name "$ADMIN_HOST" -d "$ADMIN_HOST"
+  log "Panel sertifikası hazır: $ADMIN_HOST (sonra: admin_site)"
+}
+
+# Panelin nginx sitesi (Karar 34): 443'te admin.<alan>, yalnız PRIVATE_NETS'ten; öteki adreslere 403. Panelin süreci
+# 127.0.0.1:$ADMIN_PORT'ta kalır. Site dosyası "<alan>-admin" adıyla: ilk yüklenen (varsayılan) site değişmez.
+step_admin_site() {
+  local cert="/etc/letsencrypt/live/$ADMIN_HOST" tmp allow="" n h2=""
+  [[ -f "$cert/fullchain.pem" && -f "$cert/privkey.pem" ]] || die "Sertifika yok: $cert (önce: admin_cert)"
+  for n in $PRIVATE_NETS; do
+    [[ "$n" =~ ^[0-9a-fA-F.:]+/[0-9]{1,3}$ ]] || die "Geçersiz PRIVATE_NETS: $n"
+    allow+="    allow $n;"$'\n'
+  done
+  nginx -T 2>/dev/null | grep -qE '^[[:space:]]*listen[[:space:]][^;]*443[^;]*http2' && h2=" http2"
+  tmp="$(mktemp)"
+  cat >"$tmp" <<EOF
+# setup.sh yazar (Karar 34: yönetim paneli yalnız özel ağdan).
+upstream ${APP_NAME//-/_}_admin { server 127.0.0.1:$ADMIN_PORT; keepalive 8; }
+
+server {
+    listen 443 ssl$h2;
+    server_name $ADMIN_HOST;
+    server_tokens off;
+    ssl_certificate $cert/fullchain.pem;
+    ssl_certificate_key $cert/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 1m;
+
+$allow    deny all;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host \$host;
+    proxy_set_header X-Forwarded-Proto https;
+    # İstemcinin gönderdiği X-Forwarded-For atılır; yerine bağlantının gerçek adresi yazılır (NET-03, G-101).
+    proxy_set_header X-Forwarded-For \$remote_addr;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 60s;
+
+    location / { proxy_pass http://${APP_NAME//-/_}_admin; }
+}
+EOF
+  nginx_apply "$tmp" "$DOMAIN-admin"
+  rm -f "$tmp"
+  log "Panel sitesi etkin: https://$ADMIN_HOST (yalnız: $PRIVATE_NETS)"
 }
 
 step_ctl() {

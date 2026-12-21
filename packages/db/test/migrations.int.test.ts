@@ -766,6 +766,8 @@ const APP_WORKER_PRIVILEGES = [
   'function:platform.record_job_snapshot(uuid,integer,boolean,jsonb):EXECUTE',
   'function:platform.claim_job_command():EXECUTE',
   'function:platform.finish_job_command(uuid,boolean,text,integer):EXECUTE',
+  // Giriş sağlayıcıları (0067; ADM-16): yalnız SMS satırı fonksiyonla; tabloya yetki yok (Google ve Apple sırları görünmez).
+  'function:platform.sms_provider_config():EXECUTE',
   // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
   'function:trips.close_due_polls(integer):EXECUTE',
   // Kararın tesisi yayından kalkınca (GRP-08 AC3): yalnız işaretleme fonksiyonu.
@@ -7118,8 +7120,8 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
   // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
   // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration`, 0066 `admin_phone_challenge` ve
-  // `sms_outbox` adımını ekler.
-  assert.equal(list?.steps.length, 27);
+  // `sms_outbox`, 0068 `admin_social_attempt` adımını ekler.
+  assert.equal(list?.steps.length, 28);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -9181,7 +9183,7 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 27, worker_inner: false });
+  assert.deepEqual(again, { n: 28, worker_inner: false });
 });
 
 test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SES-02, AZ-05, DAT-01): bağlantı yalnız yerel hesaba, 30 dakika, tek kullanımlık, hesap başına tek; tüketim şifreyi değiştirir, oturumları ve biletleri kapatır, doğrulayıcıya dokunmaz; kayıt 60 dakika, adres başına tek, rolsüz hesap açar, çakışmada açmaz; şifre özeti kayıt bitince silinir; e-posta yalnız dört şablonla ve yalnız admin adresine; saklama 1 gün; panel rolü hesap ve kutu satırı yazamaz; geri alınır', async () => {
@@ -9441,8 +9443,8 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
       await c.query(`ALTER TABLE identity.${table} ENABLE TRIGGER ${table}_guard`);
     }
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    // 0066 iki adım daha ekler (telefon kodu ve SMS kutusu).
-    assert.equal(steps.length, 27);
+    // 0066 iki (telefon kodu ve SMS kutusu), 0068 bir adım daha ekler (Google / Apple girişimi).
+    assert.equal(steps.length, 28);
     assert.deepEqual(steps.slice(22, 25), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
     for (const step of ['admin_password_reset', 'admin_registration']) {
       assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
@@ -9595,7 +9597,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 27, worker_inner: false });
+  assert.deepEqual(again, { n: 28, worker_inner: false });
 });
 
 test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT-01): numara yalnız yerel hesaba, hesap ve numara başına bir; kod girişimi yalnız numarası bağlı hesaba, 5 dakika, hesap başına tek bekleyen, en çok 5 yanlış, biten girişim değişmez, süresi geçen tamamlanmaz; numara değişince ya da silinince bekleyen girişim kapanır; biletin birinci adımı değişmez; SMS yalnız fonksiyonla, yalnız bekleyen girişimin bağlı numarasına ve etkin hesaba; saklama 1 gün; panel rolü numara ve kutu yazamaz, worker yalnız kutuyu okur ve durum yazar; geri alınır', async () => {
@@ -9748,8 +9750,9 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
 
     // 6. Saklama: süresinden 1 günden önce geçen girişim ve SMS satırı silinir, yenisi kalır; grup sınırı; öteki adımlar 0065'te.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    assert.equal(steps.length, 27);
-    assert.deepEqual(steps.slice(-2), ['admin_phone_challenge', 'sms_outbox']);
+    // 0068 bir adım daha ekler (Google / Apple girişimi).
+    assert.equal(steps.length, 28);
+    assert.deepEqual(steps.slice(25, 27), ['admin_phone_challenge', 'sms_outbox']);
     assert.equal(new Set(steps).size, steps.length);
     for (const step of ['admin_phone_challenge', 'sms_outbox']) {
       assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
@@ -9893,5 +9896,395 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 27, worker_inner: false });
+  assert.deepEqual(again, { n: 28, worker_inner: false });
+});
+
+test('Giriş sağlayıcıları (0067; ADM-16; KEY-01, AZ-05, LOG-01, DAT-01): üç sabit satır, eklenmez ve silinmez; sağlayıcı adı değişmez, sürüm her yazmada tam bir artar; zarf üç parça birlikte; açık sağlayıcının sırrı var; panel okur ve yalnız izinli sütunları yazar; worker tabloyu göremez, yalnız SMS satırını fonksiyonla okur; deneme SMS\'i yalnız oturumdaki admin rolündeki kişinin bağlı numarasına, yeniden doğrulamayla, gizli yüksüz; geri alınır', async () => {
+  const run = Date.now().toString(36);
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  const fail = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      const e = err as { code?: string; message?: string; constraint?: string };
+      return `${e.code ?? 'err'}:${e.constraint ?? e.message ?? ''}`;
+    }
+  };
+  const LOCAL = 'urn:travel:admin-local';
+  const user = async (label: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('${LOCAL}', 'p67-${label}-${run}', 'p67.${label}.${run}@example.test', '${label}') RETURNING id`,
+      )
+    ).id;
+  let tokenByte = 0x31;
+  const session = async (userId: string, reauth: boolean) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at, last_reauth_at)
+         VALUES (decode(repeat('${(tokenByte++).toString(16)}', 32), 'hex'), '${userId}', '{pwd,mfa}', NULL, now(), now() + interval '30 minutes',
+                 now() + interval '8 hours', ${reauth ? 'now()' : 'NULL'}) RETURNING id`,
+      )
+    ).id;
+  const number = `+90${5_000_000_000 + (Date.now() % 900_000_000)}`;
+  const enqueue = (smsId: string, sessionId: string) => `SELECT identity.admin_enqueue_test_sms('${smsId}', '${sessionId}', 'req-p67', NULL)`;
+  const sealed = `secret_ciphertext = decode(repeat('5a', 40), 'hex'), secret_wrapped_dek = decode(repeat('6b', 40), 'hex'), secret_key_version = 1`;
+  try {
+    await c.query('BEGIN');
+    // 1. Üç satır, sıra ve varsayılanlar; satır eklenmez (ad listesi), sağlayıcı adı ve sürüm kuralı.
+    const rows = await c.query<{ provider: string; enabled: boolean; version: number; settings: unknown }>(
+      `SELECT provider, enabled, version, settings FROM platform.login_provider ORDER BY provider`,
+    );
+    assert.deepEqual(rows.rows.map((r) => r.provider), ['apple', 'google', 'sms']);
+    assert.ok(rows.rows.every((r) => r.enabled === false && r.version >= 1));
+    assert.match(await fail(`INSERT INTO platform.login_provider (provider) VALUES ('facebook')`), /^23514:login_provider_name_ck/);
+    assert.match(await fail(`INSERT INTO platform.login_provider (provider) VALUES ('sms')`), /^23505:login_provider_pk/);
+    const v = (await one<{ version: number }>(`SELECT version FROM platform.login_provider WHERE provider = 'sms'`)).version;
+    assert.match(await fail(`UPDATE platform.login_provider SET provider = 'apple', version = version + 1 WHERE provider = 'google'`), /^55000:login provider name is immutable/);
+    assert.match(await fail(`UPDATE platform.login_provider SET enabled = false WHERE provider = 'sms'`), /^55000:login provider version must advance by one/);
+    assert.match(await fail(`UPDATE platform.login_provider SET version = version + 2 WHERE provider = 'sms'`), /^55000:login provider version must advance by one/);
+    // 2. Zarf üç parça birlikte; açık sağlayıcının sırrı var; ayar nesne ve boyut sınırlı; yazan kişi ve zaman birlikte.
+    assert.match(await fail(`UPDATE platform.login_provider SET version = version + 1, secret_key_version = 1 WHERE provider = 'sms'`), /^23514:login_provider_secret_ck/);
+    assert.match(await fail(`UPDATE platform.login_provider SET version = version + 1, enabled = true WHERE provider = 'sms'`), /^23514:login_provider_enabled_ck/);
+    assert.match(await fail(`UPDATE platform.login_provider SET version = version + 1, settings = '[]' WHERE provider = 'sms'`), /^23514:login_provider_settings_ck/);
+    assert.match(
+      await fail(`UPDATE platform.login_provider SET version = version + 1, settings = jsonb_build_object('x', repeat('a', 3000)) WHERE provider = 'sms'`),
+      /^23514:login_provider_settings_ck/,
+    );
+    assert.match(await fail(`UPDATE platform.login_provider SET version = version + 1, updated_at = now() WHERE provider = 'sms'`), /^23514:login_provider_updated_ck/);
+    const deniz = await user('deniz');
+    assert.equal(
+      await fail(`UPDATE platform.login_provider SET version = version + 1, enabled = true, ${sealed}, updated_by = '${deniz}', updated_at = now(),
+                    settings = '{"provider": "netgsm", "sender": "BIREZERVE"}' WHERE provider = 'sms'`),
+      'ok',
+    );
+    assert.equal((await one<{ version: number }>(`SELECT version FROM platform.login_provider WHERE provider = 'sms'`)).version, v + 1);
+    // 3. Deneme SMS'i: aktör oturumdan, admin rolü ve yeniden doğrulama; alıcı bağlı numara; gizli yük yok; olay kutusuna yazılır.
+    const fresh = await session(deniz, true);
+    const stale = await session(deniz, false);
+    assert.match(await fail(enqueue(randomUUID(), fresh)), /^42501:not-admin/);
+    await c.query(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${deniz}', 'admin', 'bootstrap')`);
+    assert.match(await fail(enqueue(randomUUID(), stale)), /^42501:reauth-required/);
+    assert.match(await fail(enqueue(randomUUID(), fresh)), /^55000:phone-missing/);
+    await c.query(`INSERT INTO identity.admin_phone (admin_user_id, phone_e164) VALUES ('${deniz}', '${number}')`);
+    const smsId = randomUUID();
+    assert.equal(await fail(enqueue(smsId, fresh)), 'ok');
+    const row = await one<Record<string, unknown>>(
+      `SELECT to_number, template_code, template_version, payload, secret_payload_ciphertext IS NULL AS no_secret, status,
+              not_after <= created_at + interval '10 minutes' AS short,
+              (SELECT count(*)::int FROM platform.outbox o WHERE o.aggregate_id = s.id AND o.event_type = 'sms.queued') AS events
+         FROM notifications.sms_outbox s WHERE id = '${smsId}'`,
+    );
+    assert.deepEqual(row, { to_number: number, template_code: 'admin_provider_test', template_version: '1', payload: {}, no_secret: true, status: 'queued', short: true, events: 1 });
+    assert.match(await fail(enqueue(randomUUID(), randomUUID())), /^42501:not-admin/);
+    assert.match(await fail(`SELECT identity.admin_enqueue_test_sms(NULL, '${fresh}', NULL, NULL)`), /^22023:/);
+    // Deneme şablonu gizli yük taşıyamaz; giriş kodu şablonu eskisi gibi.
+    assert.match(
+      await fail(`INSERT INTO notifications.sms_outbox (id, to_number, template_code, not_after, secret_payload_ciphertext, secret_wrapped_dek, secret_key_version)
+                  VALUES (uuidv7(), '${number}', 'admin_provider_test', now() + interval '1 minute', decode('aa', 'hex'), decode('bb', 'hex'), 1)`),
+      /^23514:sms_outbox_template_ck/,
+    );
+    assert.match(
+      await fail(`INSERT INTO notifications.sms_outbox (id, to_number, template_code, not_after) VALUES (uuidv7(), '${number}', 'marketing', now() + interval '1 minute')`),
+      /^23514:sms_outbox_template_ck/,
+    );
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+
+  // 4. Yetkiler (gerçek bağlantılarla): panel okur ve izinli sütunları yazar, ekleyemez ve silemez; worker tabloyu
+  //    göremez, fonksiyonla yalnız SMS satırını okur; PUBLIC ve api hiçbirini çalıştıramaz.
+  const [perm] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_table_privilege('app_admin', 'platform.login_provider', 'SELECT') AS admin_select,
+            has_table_privilege('app_admin', 'platform.login_provider', 'INSERT') AS admin_insert,
+            has_table_privilege('app_admin', 'platform.login_provider', 'DELETE') AS admin_delete,
+            has_column_privilege('app_admin', 'platform.login_provider', 'secret_ciphertext', 'UPDATE') AS admin_secret,
+            has_column_privilege('app_admin', 'platform.login_provider', 'provider', 'UPDATE') AS admin_provider,
+            has_table_privilege('app_worker', 'platform.login_provider', 'SELECT') AS worker_select,
+            has_table_privilege('app_api', 'platform.login_provider', 'SELECT') AS api_select,
+            has_function_privilege('app_worker', 'platform.sms_provider_config()', 'EXECUTE') AS worker_fn,
+            has_function_privilege('app_admin', 'platform.sms_provider_config()', 'EXECUTE') AS admin_fn,
+            has_function_privilege('app_api', 'platform.sms_provider_config()', 'EXECUTE') AS api_fn,
+            has_function_privilege('app_admin', 'identity.admin_enqueue_test_sms(uuid,uuid,text,text)', 'EXECUTE') AS admin_test_sms,
+            has_function_privilege('app_worker', 'identity.admin_enqueue_test_sms(uuid,uuid,text,text)', 'EXECUTE') AS worker_test_sms,
+            has_function_privilege('app_api', 'identity.admin_enqueue_test_sms(uuid,uuid,text,text)', 'EXECUTE') AS api_test_sms`,
+  );
+  assert.deepEqual(perm, {
+    admin_select: true,
+    admin_insert: false,
+    admin_delete: false,
+    admin_secret: true,
+    admin_provider: false,
+    worker_select: false,
+    api_select: false,
+    worker_fn: true,
+    admin_fn: false,
+    api_fn: false,
+    admin_test_sms: true,
+    worker_test_sms: false,
+    api_test_sms: false,
+  });
+  await assert.rejects(query(workerUrl, 'SELECT provider FROM platform.login_provider'), /permission denied/);
+  await assert.rejects(query(adminUrl, `DELETE FROM platform.login_provider WHERE provider = 'google'`), /permission denied/);
+  await assert.rejects(query(adminUrl, `INSERT INTO platform.login_provider (provider) VALUES ('sms')`), /permission denied/);
+  const viaFn = await query<Record<string, unknown>>(workerUrl, 'SELECT * FROM platform.sms_provider_config()');
+  assert.equal(viaFn.length, 1);
+  assert.deepEqual(Object.keys(viaFn[0] ?? {}).sort(), ['enabled', 'secret_ciphertext', 'secret_key_version', 'secret_wrapped_dek', 'settings', 'version']);
+
+  // 5. Geri alma: tablo, fonksiyonlar ve deneme şablonu gider (deneme satırları silinir); yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 67).length);
+  const [back] = await query<Record<string, string | null>>(
+    migratorUrl,
+    `SELECT to_regclass('platform.login_provider')::text AS t,
+            to_regprocedure('platform.sms_provider_config()')::text AS f,
+            to_regprocedure('identity.admin_enqueue_test_sms(uuid,uuid,text,text)')::text AS e,
+            to_regprocedure('platform.login_provider_guard()')::text AS g,
+            pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conname = 'sms_outbox_template_ck')) AS ck`,
+  );
+  assert.deepEqual(back, { t: null, f: null, e: null, g: null, ck: "CHECK (((template_code = 'admin_login_code'::text) AND (template_version = '1'::text)))" });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  assert.equal((await query<{ n: number }>(migratorUrl, 'SELECT count(*)::int AS n FROM platform.login_provider'))[0]?.n, 3);
+  assert.equal(
+    (await query<{ worker_fn: boolean }>(migratorUrl, `SELECT has_function_privilege('app_worker', 'platform.sms_provider_config()', 'EXECUTE') AS worker_fn`))[0]?.worker_fn,
+    true,
+  );
+});
+
+test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, DAT-01): girişim yalnız özetle, 10 dakika, tek yönlü; devir yalnız Apple\'da, 2 dakika, kimlik alanları yalnız devir beklerken dolu; süresi geçen girişim ilerlemez; bağ yalnız yerel hesaba, hesap ve sağlayıcı başına bir, değişmez, son giriş yalnız ileri; biletin birinci adımı google/apple; saklama 1 gün; panel yalnız izinli sütunları yazar, worker ve api göremez; geri alınır', async () => {
+  const run = Date.now().toString(36);
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  const fail = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      const e = err as { code?: string; message?: string; constraint?: string };
+      return `${e.code ?? 'err'}:${e.constraint ?? e.message ?? ''}`;
+    }
+  };
+  const LOCAL = 'urn:travel:admin-local';
+  const user = async (label: string, issuer = LOCAL) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('${issuer}', 'p68-${label}-${run}', 'p68.${label}.${run}@example.test', '${label}') RETURNING id`,
+      )
+    ).id;
+  const local = async (label: string) => {
+    const id = await user(label);
+    await c.query(`INSERT INTO identity.admin_local_credential (admin_user_id, username, password_hash) VALUES ('${id}', 'p68-${label}-${run}', '$argon2id$v=19$m=19456,t=2,p=1$${'A'.repeat(22)}$${'B'.repeat(43)}')`);
+    return id;
+  };
+  let byte = 0x40;
+  const digest = () => `decode('${(byte++ % 256).toString(16).padStart(2, '0').repeat(32)}', 'hex')`;
+  const attempt = async (provider: 'google' | 'apple', expires = `now() + interval '10 minutes'`) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_social_attempt (id, provider, state_hash, binding_hash, nonce_hash, expires_at)
+         VALUES (uuidv7(), '${provider}', ${digest()}, ${digest()}, ${digest()}, ${expires}) RETURNING id`,
+      )
+    ).id;
+  const set = (id: string, change: string) => `UPDATE identity.admin_social_attempt SET ${change} WHERE id = '${id}'`;
+  const verified = (handoff = `now() + interval '2 minutes'`) =>
+    `status = 'verified', issuer = 'https://appleid.apple.com', subject = 'a-1', email = 'p68@example.test', email_verified = true,
+     handoff_hash = ${digest()}, handoff_expires_at = ${handoff}`;
+  const cleared = `issuer = NULL, subject = NULL, email = NULL, email_verified = NULL, handoff_hash = NULL, handoff_expires_at = NULL`;
+  const statusOf = async (id: string) => (await one<{ status: string }>(`SELECT status FROM identity.admin_social_attempt WHERE id = '${id}'`)).status;
+
+  await c.query('BEGIN');
+  try {
+    // 1. Girişim: yalnız `started` ile başlar; en çok 10 dakika; özetler 32 bayt; durum tek yönlü.
+    assert.match(
+      await fail(`INSERT INTO identity.admin_social_attempt (id, provider, state_hash, binding_hash, nonce_hash, expires_at, status)
+                  VALUES (uuidv7(), 'google', ${digest()}, ${digest()}, ${digest()}, now() + interval '5 minutes', 'exchanged')`),
+      /^55000:admin social attempt must start started/,
+    );
+    assert.match(
+      await fail(`INSERT INTO identity.admin_social_attempt (id, provider, state_hash, binding_hash, nonce_hash, expires_at)
+                  VALUES (uuidv7(), 'google', ${digest()}, ${digest()}, ${digest()}, now() + interval '11 minutes')`),
+      /^23514:admin_social_attempt_expiry_ck/,
+    );
+    assert.match(
+      await fail(`INSERT INTO identity.admin_social_attempt (id, provider, state_hash, binding_hash, nonce_hash, expires_at)
+                  VALUES (uuidv7(), 'google', decode('aa', 'hex'), ${digest()}, ${digest()}, now() + interval '5 minutes')`),
+      /^23514:admin_social_attempt_hash_ck/,
+    );
+    assert.match(
+      await fail(`INSERT INTO identity.admin_social_attempt (id, provider, state_hash, binding_hash, nonce_hash, expires_at)
+                  VALUES (uuidv7(), 'facebook', ${digest()}, ${digest()}, ${digest()}, now() + interval '5 minutes')`),
+      /^23514:admin_social_attempt_provider_ck/,
+    );
+    const g = await attempt('google');
+    assert.match(await fail(set(g, `status = 'completed', finished_at = now()`)), /^55000:admin social attempt status transition not allowed/);
+    assert.match(await fail(set(g, `state_hash = ${digest()}`)), /^55000:admin social attempt binding is immutable/);
+    assert.match(await fail(set(g, `binding_hash = ${digest()}`)), /^55000:admin social attempt binding is immutable/);
+    assert.match(await fail(set(g, `expires_at = now() + interval '9 minutes'`)), /^55000:admin social attempt binding is immutable/);
+    await c.query(set(g, `status = 'exchanged'`));
+    // Devir yalnız Apple'da; Google kodu takastan sonra doğrudan sonuçlanır.
+    assert.match(await fail(set(g, verified())), /^23514:admin_social_attempt_verified_ck/);
+    await c.query(set(g, `status = 'completed', finished_at = now()`));
+    assert.match(await fail(set(g, `status = 'failed'`)), /^55000:admin social attempt is finished/);
+
+    // Apple: takas → devir (kimlik ve devir özeti birlikte) → sonuç (alanlar silinerek).
+    const a = await attempt('apple');
+    await c.query(set(a, `status = 'exchanged'`));
+    assert.match(await fail(set(a, `status = 'completed', finished_at = now()`)), /^55000:admin social attempt status transition not allowed/);
+    assert.match(await fail(set(a, verified(`now() + interval '3 minutes'`))), /^55000:admin social handoff lives at most two minutes/);
+    assert.match(await fail(set(a, `status = 'verified', issuer = 'https://appleid.apple.com', subject = 'a-1', email_verified = true`)), /^23514:admin_social_attempt_result_ck/);
+    await c.query(set(a, verified()));
+    assert.match(await fail(set(a, `status = 'completed', finished_at = now()`)), /^23514:admin_social_attempt_result_ck/);
+    await c.query(set(a, `status = 'completed', finished_at = now(), ${cleared}`));
+    assert.equal(await statusOf(a), 'completed');
+    // Süresi geçen devir sonuçlanmaz.
+    const a2 = await attempt('apple');
+    await c.query(set(a2, `status = 'exchanged'`));
+    await c.query(set(a2, verified()));
+    await c.query('ALTER TABLE identity.admin_social_attempt DISABLE TRIGGER admin_social_attempt_guard');
+    await c.query(set(a2, `handoff_expires_at = now() - interval '1 second'`));
+    await c.query('ALTER TABLE identity.admin_social_attempt ENABLE TRIGGER admin_social_attempt_guard');
+    assert.match(await fail(set(a2, `status = 'completed', finished_at = now(), ${cleared}`)), /^55000:admin social handoff is expired/);
+    await c.query(set(a2, `status = 'failed', finished_at = now(), ${cleared}`));
+    // Süresi geçen girişim takasa geçmez; Google'da sonuçlanmaz.
+    const old = await attempt('google');
+    const oldEx = await attempt('google');
+    await c.query(set(oldEx, `status = 'exchanged'`));
+    await c.query('ALTER TABLE identity.admin_social_attempt DISABLE TRIGGER admin_social_attempt_guard');
+    for (const id of [old, oldEx]) await c.query(set(id, `created_at = now() - interval '20 minutes', expires_at = now() - interval '10 minutes'`));
+    await c.query('ALTER TABLE identity.admin_social_attempt ENABLE TRIGGER admin_social_attempt_guard');
+    assert.match(await fail(set(old, `status = 'exchanged'`)), /^55000:admin social attempt is expired/);
+    assert.match(await fail(set(oldEx, `status = 'completed', finished_at = now()`)), /^55000:admin social attempt is expired/);
+    await c.query(set(old, `status = 'failed', finished_at = now()`));
+    // `state` özeti tek.
+    const dup = (await one<{ h: string }>(`SELECT encode(state_hash, 'hex') AS h FROM identity.admin_social_attempt WHERE id = '${g}'`)).h;
+    assert.match(
+      await fail(`INSERT INTO identity.admin_social_attempt (id, provider, state_hash, binding_hash, nonce_hash, expires_at)
+                  VALUES (uuidv7(), 'google', decode('${dup}', 'hex'), ${digest()}, ${digest()}, now() + interval '5 minutes')`),
+      /^23505:admin_social_attempt_state_uq/,
+    );
+
+    // 2. Bağ: yalnız yerel hesaba; hesap ve sağlayıcı başına bir; değişmez; son giriş yalnız ileri.
+    const deniz = await local('deniz');
+    const sso = await user('sso', 'https://idp.example.test');
+    const link = (userId: string, subject: string, provider = 'google', extra = '') =>
+      `INSERT INTO identity.admin_external_identity (provider, issuer, subject, admin_user_id, email${extra === '' ? '' : ', last_login_at'})
+       VALUES ('${provider}', 'https://accounts.google.com', '${subject}', '${userId}', 'p68@example.test'${extra === '' ? '' : `, ${extra}`})`;
+    assert.match(await fail(link(sso, `s-${run}`)), /^55000:external identity requires a local admin account/);
+    assert.match(await fail(link(deniz, `s-${run}`, 'google', 'now()')), /^55000:external identity starts without login/);
+    assert.match(await fail(link(deniz, `s-${run}`, 'facebook')), /^23514:admin_external_identity_provider_ck/);
+    await c.query(link(deniz, `s-${run}`));
+    assert.match(await fail(link(deniz, `s2-${run}`)), /^23505:admin_external_identity_user_uq/);
+    await c.query(link(deniz, `s-${run}`, 'apple'));
+    const ext = (change: string) => `UPDATE identity.admin_external_identity SET ${change} WHERE admin_user_id = '${deniz}' AND provider = 'google'`;
+    assert.match(await fail(ext(`email = 'baska@example.test'`)), /^55000:external identity link is immutable/);
+    assert.match(await fail(ext(`admin_user_id = '${await local('ece')}'`)), /^55000:external identity link is immutable/);
+    assert.match(await fail(ext(`subject = 'x'`)), /^55000:external identity link is immutable/);
+    await c.query(ext(`last_login_at = now()`));
+    assert.match(await fail(ext(`last_login_at = now() - interval '1 hour'`)), /^55000:external identity login time only moves forward/);
+    assert.match(await fail(ext(`last_login_at = NULL`)), /^55000:external identity login time only moves forward/);
+
+    // 3. Biletin birinci adımı google/apple olabilir.
+    const factor = (await one<{ def: string }>(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'admin_password_attempt_factor_ck'`)).def;
+    for (const f of ['pwd', 'sms', 'google', 'apple']) assert.ok(factor.includes(`'${f}'`), factor);
+
+    // 4. Saklama: süresinden 1 günden önce geçen girişim silinir, yenisi kalır; grup sınırı; öteki adımlar 0066'da.
+    const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
+    assert.equal(steps.length, 28);
+    assert.equal(steps.at(-1), 'admin_social_attempt');
+    assert.equal(new Set(steps).size, steps.length);
+    assert.match(await fail(`SELECT platform.retention_step('admin_social_attempt', 0)`), /^22023:/);
+    assert.match(await fail(`SELECT platform.retention_step('admin_social_attempt', 5001)`), /^22023:/);
+    await c.query('ALTER TABLE identity.admin_social_attempt DISABLE TRIGGER admin_social_attempt_guard');
+    await c.query(set(old, `created_at = now() - interval '2 days', expires_at = now() - interval '2 days' + interval '5 minutes'`));
+    await c.query('ALTER TABLE identity.admin_social_attempt ENABLE TRIGGER admin_social_attempt_guard');
+    await c.query(`SELECT platform.retention_step('admin_social_attempt', 5000)`);
+    const left = (await c.query<{ id: string }>(`SELECT id FROM identity.admin_social_attempt WHERE id IN ('${old}', '${g}', '${oldEx}')`)).rows.map((r) => r.id).sort();
+    assert.deepEqual(left, [g, oldEx].sort());
+    assert.equal(typeof (await one<{ n: number }>(`SELECT platform.retention_step('sms_outbox', 10) AS n`)).n, 'number');
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+
+  // 5. Yetkiler: panel girişimi yalnız izinli sütunlarla yazar, silemez; bağı yazar ve siler ama değiştiremez; worker ve
+  //    api iki tabloyu da göremez.
+  const [perm] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_table_privilege('app_admin', 'identity.admin_social_attempt', 'SELECT') AS admin_select,
+            has_table_privilege('app_admin', 'identity.admin_social_attempt', 'DELETE') AS admin_delete,
+            has_column_privilege('app_admin', 'identity.admin_social_attempt', 'state_hash', 'UPDATE') AS admin_update_state,
+            has_column_privilege('app_admin', 'identity.admin_social_attempt', 'status', 'UPDATE') AS admin_update_status,
+            has_column_privilege('app_admin', 'identity.admin_social_attempt', 'status', 'INSERT') AS admin_insert_status,
+            has_table_privilege('app_admin', 'identity.admin_external_identity', 'DELETE') AS admin_unlink,
+            has_column_privilege('app_admin', 'identity.admin_external_identity', 'email', 'UPDATE') AS admin_update_email,
+            has_column_privilege('app_admin', 'identity.admin_external_identity', 'last_login_at', 'UPDATE') AS admin_update_login,
+            has_table_privilege('app_worker', 'identity.admin_social_attempt', 'SELECT') AS worker_attempt,
+            has_table_privilege('app_worker', 'identity.admin_external_identity', 'SELECT') AS worker_link,
+            has_table_privilege('app_api', 'identity.admin_social_attempt', 'SELECT') AS api_attempt,
+            has_table_privilege('app_api', 'identity.admin_external_identity', 'SELECT') AS api_link,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker_step,
+            has_function_privilege('app_worker', 'platform.retention_step_0066(text,integer)', 'EXECUTE') AS worker_inner`,
+  );
+  assert.deepEqual(perm, {
+    admin_select: true,
+    admin_delete: false,
+    admin_update_state: false,
+    admin_update_status: true,
+    admin_insert_status: false,
+    admin_unlink: true,
+    admin_update_email: false,
+    admin_update_login: true,
+    worker_attempt: false,
+    worker_link: false,
+    api_attempt: false,
+    api_link: false,
+    worker_step: true,
+    worker_inner: false,
+  });
+  await assert.rejects(query(workerUrl, 'SELECT 1 FROM identity.admin_external_identity LIMIT 1'), /permission denied/);
+  await assert.rejects(query(adminUrl, 'DELETE FROM identity.admin_social_attempt'), /permission denied/);
+
+  // 6. Geri alma: tablolar ve fonksiyonlar gider, birinci adım kısıtı ve saklama adımı 0067 durumuna döner; yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 68).length);
+  const [back] = await query<Record<string, string | number | boolean | null>>(
+    migratorUrl,
+    `SELECT to_regclass('identity.admin_social_attempt')::text AS attempt, to_regclass('identity.admin_external_identity')::text AS link,
+            to_regprocedure('identity.admin_social_attempt_guard()')::text AS guard,
+            to_regprocedure('platform.retention_step_0066(text,integer)')::text AS step_0066,
+            pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conname = 'admin_password_attempt_factor_ck')) AS factor,
+            array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker`,
+  );
+  assert.deepEqual(back, {
+    attempt: null,
+    link: null,
+    guard: null,
+    step_0066: null,
+    factor: "CHECK ((first_factor = ANY (ARRAY['pwd'::text, 'sms'::text])))",
+    n: 27,
+    worker: true,
+  });
+  assert.equal(typeof (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('sms_outbox', 10) AS n`))[0]?.n, 'number');
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  const [again] = await query<{ n: number; worker_inner: boolean }>(
+    migratorUrl,
+    `SELECT array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step_0066(text,integer)', 'EXECUTE') AS worker_inner`,
+  );
+  assert.deepEqual(again, { n: 28, worker_inner: false });
 });

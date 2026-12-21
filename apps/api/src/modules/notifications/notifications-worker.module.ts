@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import type { WorkerConfig } from '../../platform/config.js';
-import { WORKER_CONFIG } from '../../platform/tokens.js';
+import type { Db } from '../../platform/database.js';
+import { DATABASE, WORKER_CONFIG } from '../../platform/tokens.js';
 import { EmailSendHandler } from './email-send.handler.js';
 import { EmailSweepHandler } from './email-sweep.handler.js';
 import { FileMailTransport, MAIL_TRANSPORT, type MailTransport } from './mail-transport.js';
@@ -12,7 +13,8 @@ import { PushSendHandler } from './push-send.handler.js';
 import { PUSH_TRANSPORT, pushTransport } from './push-transport.js';
 import { SendmailMailTransport } from './sendmail-mail-transport.js';
 import { SmsSendHandler } from './sms-send.handler.js';
-import { SMS_TRANSPORT, smsTransport } from './sms-transport.js';
+import { createSmsTransport } from './sms-providers.js';
+import { SMS_TRANSPORT } from './sms-transport.js';
 import { SmtpMailTransport } from './smtp-mail-transport.js';
 
 /**
@@ -39,7 +41,8 @@ import { SmtpMailTransport } from './smtp-mail-transport.js';
     PushDispatcher,
     PushSendHandler,
     // Panel giriş kodu SMS'i (ADM-15): sağlayıcı seçilene kadar `none` (K9), yerel/CI'de dosya.
-    { provide: SMS_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => smsTransport(c.sms) },
+    // ADM-16: `configured` taşıyıcı sağlayıcıyı panelden girilen ayardan okur (platform.sms_provider_config()).
+    { provide: SMS_TRANSPORT, inject: [WORKER_CONFIG, DATABASE], useFactory: (c: WorkerConfig, db: Db) => createSmsTransport(c, db) },
     SmsSendHandler,
   ],
 })

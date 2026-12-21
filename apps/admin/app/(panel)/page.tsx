@@ -1,10 +1,13 @@
 'use client';
 // A-01 Genel bakış (ADM-S): bugünkü işler ve arka plan işlerinin durumu. Yalnız sayılar (GET /admin/v1/overview);
 // Kart, bağlandığı ekranı açabilen role görünür (rol lib/nav.ts'ten, o da sözleşmeden).
+// Yöneticiye en üstte "Giriş yolları" kartı (ADM-16; sahip: "panele admin'in göreceği yere koyarsın"): Google, Apple ve
+// telefonun durumu ve Entegrasyonlar'a bağlantı. Ayrı istekle okunur; okunamazsa öteki kartlar etkilenmez.
 import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { AppleMark, GoogleMark, PhoneIcon } from '@/components/brand-marks';
 import { Card, Icons, type IconC, PageHeader, Pill } from '@/components/ingot/shell/kit';
-import { type AdminOverview, api } from '@/lib/api';
+import { type AdminOverview, api, type LoginProvider } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { navForPath } from '@/lib/nav';
 import { useSession } from '@/lib/session';
@@ -26,6 +29,8 @@ export default function OverviewPage() {
   const { handle } = session;
   const [data, setData] = useState<AdminOverview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [providers, setProviders] = useState<LoginProvider[] | null | 'failed'>(null);
+  const isAdmin = session.me?.roles.includes('admin') === true;
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -40,6 +45,14 @@ export default function OverviewPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    api.loginProviders().then(setProviders, (err: unknown) => {
+      handle(err);
+      setProviders('failed');
+    });
+  }, [isAdmin, handle]);
 
   const me = session.me;
   const o = m.overview;
@@ -101,6 +114,7 @@ export default function OverviewPage() {
           <button className="ig-btn" onClick={() => void load()}>{m.common.retry}</button>
         </Card>
       )}
+      {isAdmin && providers !== null && <LoginMethodsCard providers={providers} />}
       {!failed && data === null && <p className="text-sm text-fu-muted">{m.common.loading}</p>}
       {data && (
         <>
@@ -135,5 +149,41 @@ export default function OverviewPage() {
         </>
       )}
     </>
+  );
+}
+
+const MARK = { google: <GoogleMark />, apple: <AppleMark />, sms: <PhoneIcon /> } as const;
+
+function LoginMethodsCard({ providers }: { providers: LoginProvider[] | 'failed' }) {
+  const { m } = useI18n();
+  const o = m.overview.login;
+  const t = m.integrationsPage;
+  const off = providers === 'failed' ? 0 : providers.filter((p) => !(p.enabled && p.ready)).length;
+  const name = { google: t.google.title, apple: t.apple.title, sms: t.sms.title } as const;
+  return (
+    <div className="mb-4">
+      <Card
+        title={o.title}
+        sub={o.sub}
+        action={providers === 'failed' ? undefined : <Pill tone={off > 0 ? 'warn' : 'pos'}>{off > 0 ? o.missing(off) : o.allOn}</Pill>}
+      >
+        {providers === 'failed' ? (
+          <p className="text-sm text-fu-muted" role="status">{o.failed}</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {providers.map((p) => (
+              <div key={p.provider} className="flex items-center justify-between gap-2 rounded-fu-md border border-fu-line px-3 py-2 text-sm">
+                <span className="flex items-center gap-2 text-fu-ink">{MARK[p.provider]}{name[p.provider]}</span>
+                {p.enabled && p.ready ? <Pill tone="pos">{t.status.on}</Pill> : p.ready ? <Pill>{t.status.ready}</Pill> : <Pill tone="warn">{t.status.missing}</Pill>}
+              </div>
+            ))}
+          </div>
+        )}
+        <Link href="/entegrasyonlar" className="mt-3 inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline">
+          {o.go}
+          <Icons.ChevronRight size={14} />
+        </Link>
+      </Card>
+    </div>
   );
 }

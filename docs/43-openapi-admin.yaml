@@ -41,6 +41,7 @@ tags:
   - name: Dış bağlantı
   - name: Kapalı beta
   - name: Bayrak ve ayar
+  - name: Entegrasyonlar
   - name: Denetim
   - name: Admin kullanıcıları
   - name: Destek
@@ -102,7 +103,7 @@ paths:
       operationId: adminAuthMethods
       tags: [Oturum]
       summary: Açık giriş yolları
-      description: "Giriş sayfası hangi düğmeleri göstereceğini buradan öğrenir. `sso`: kurumsal SSO yapılandırılmış mı (altı `ADMIN_OIDC_*` değeri; yoksa SSO uçları `403 sso-disabled`). `register`: panelden kayıt açık mı (local/ci'de ya da `ADMIN_REGISTER_EMAIL_DOMAINS` girilmişse, ve e-posta anahtarları yapılandırılmışsa). `phone`: telefonla giriş açık mı (`ADMIN_PHONE_LOGIN`; local/ci'de varsayılan açık, staging/prod'da kapalı; e-posta anahtarları da gerekir); kapalıyken telefon uçları `403 phone-disabled`. Şifreli giriş her zaman açıktır. Hesap verisi ve sır yok; oturum gerekmez."
+      description: "Giriş sayfası hangi düğmeleri göstereceğini buradan öğrenir. `sso`: kurumsal SSO yapılandırılmış mı (altı `ADMIN_OIDC_*` değeri; yoksa SSO uçları `403 sso-disabled`). `register`: panelden kayıt açık mı (local/ci'de ya da `ADMIN_REGISTER_EMAIL_DOMAINS` girilmişse, ve e-posta anahtarları yapılandırılmışsa). `phone`: telefonla giriş açık mı (`ADMIN_PHONE_LOGIN` false değil, e-posta anahtarları var ve SMS sağlayıcısı panelde açık ve hazır; ADM-16); kapalıyken telefon uçları `403 phone-disabled`. `google`, `apple`: sağlayıcı panelde açık ve hazır mı (ADM-16 Faz B); kapalıyken gidiş `403 provider-disabled`. Şifreli giriş her zaman açıktır. Hesap verisi ve sır yok; oturum gerekmez."
       responses:
         "200":
           description: Açık yollar.
@@ -752,7 +753,7 @@ paths:
       operationId: adminPhoneStart
       tags: [Oturum]
       summary: Telefonla giriş, kod iste
-      description: "Telefonla giriş (ADM-15; Karar 31): numara E.164 (`+905550000000`; boşluk, tire, nokta ve parantez atılır). Numara etkin bir yerel admin hesabına bağlıysa (bağlamayı yalnız operatör komutu yapar: `admin-local set-phone`) o numaraya 6 haneli, 5 dakika geçerli, tek kullanımlık kod SMS ile gider; yeni istek önceki kodu geçersiz kılar. Numara bağlı olsun olmasın, hesap devre dışı olsun olmasın aynı 202 ve aynı biçimde `challenge` döner (AUT-02); kod yalnız sunucuda özetle durur. Telefon ŞİFRENİN yerine geçen birinci adımdır; ikinci adım (doğrulayıcı kodu) yine zorunludur (AUT-01). Alan hatası `422`: `/phone` `format` (E.164 değil), `/phone` `phone-country` (izinli ülke kodları dışında, `ADMIN_PHONE_COUNTRIES`, varsayılan 90). Telefonla giriş kapalıysa (`ADMIN_PHONE_LOGIN=false`; staging/prod varsayılanı) `403 phone-disabled`; kodu şifreleyecek anahtar yoksa 503. Hız sınırı: `admin-auth` (kapıda, IP) + servis içinde `admin-phone-ip`, `admin-phone-number`, `admin-phone-global` (veritabanından ve SMS'ten önce; RES-01). SMS sağlayıcısı henüz yok (K9): staging/prod'da kod gönderilmez, satır `provider_missing` ile kapanır."
+      description: "Telefonla giriş (ADM-15; Karar 31): numara E.164 (`+905550000000`; boşluk, tire, nokta ve parantez atılır). Numara etkin bir yerel admin hesabına bağlıysa (bağlamayı yalnız operatör komutu yapar: `admin-local set-phone`) o numaraya 6 haneli, 5 dakika geçerli, tek kullanımlık kod SMS ile gider; yeni istek önceki kodu geçersiz kılar. Numara bağlı olsun olmasın, hesap devre dışı olsun olmasın aynı 202 ve aynı biçimde `challenge` döner (AUT-02); kod yalnız sunucuda özetle durur. Telefon ŞİFRENİN yerine geçen birinci adımdır; ikinci adım (doğrulayıcı kodu) yine zorunludur (AUT-01). Alan hatası `422`: `/phone` `format` (E.164 değil), `/phone` `phone-country` (izinli ülke kodları dışında, `ADMIN_PHONE_COUNTRIES`, varsayılan 90). Telefonla giriş kapalıysa (`ADMIN_PHONE_LOGIN=false` ya da SMS sağlayıcısı panelde açık ve hazır değil; ADM-16) `403 phone-disabled`; kodu şifreleyecek anahtar yoksa 503. Hız sınırı: `admin-auth` (kapıda, IP) + servis içinde `admin-phone-ip`, `admin-phone-number`, `admin-phone-global` (veritabanından ve SMS'ten önce; RES-01). SMS sağlayıcısı (Netgsm ya da İleti Merkezi) panelden seçilir (ADM-16)."
       requestBody:
         required: true
         content:
@@ -871,6 +872,217 @@ paths:
       x-controls: [AUT-01, AUT-02, LOG-01]
       x-prd-stories: []
       x-prd-a8: admin
+  "/admin/v1/auth/social/{provider}/start":
+    post:
+      operationId: adminSocialStart
+      tags: [Oturum]
+      summary: Google ya da Apple ile giriş, gidiş
+      description: "Sağlayıcı panelde (Entegrasyonlar → Giriş yolları) açık ve hazırsa girişim açılır (`state`, `nonce` ve tarayıcı bağlama değeri yalnız özetle, 10 dakika) ve girişim çerezi yazılır (`__Host-asoc`; HttpOnly, SameSite=Lax, 10 dakika). Panel tarayıcıyı `authorizationUrl`'e yönlendirir. Google: kapsam `openid email profile`, `prompt=select_account`, PKCE S256, dönüş `<panel>/giris/google`; alan adı kısıtı girilmişse `hd` ipucu. Apple: kapsam `name email`, `response_mode=form_post`, dönüş `<panel>/admin/v1/auth/apple/callback`. Gövde yok. Sağlayıcı kapalıysa `403 provider-disabled` (sağlayıcıya gidilmez). Hız sınırı: `admin-auth` (kapıda) + servis içinde `admin-social-ip` ve `admin-social-global`."
+      parameters:
+        - $ref: "#/components/parameters/SocialProviderName"
+      responses:
+        "200":
+          description: Sağlayıcının yetkilendirme adresi.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSocialStartResult"
+              example:
+                authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=..."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, TOK-03]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
+  "/admin/v1/auth/social/google/callback":
+    post:
+      operationId: adminGoogleCallback
+      tags: [Oturum]
+      summary: Google ile giriş, dönüş
+      description: "Panelin `/giris/google` sayfası Google'ın verdiği `code` ve `state`'i girişim çereziyle birlikte gönderir. Kod bir kez değiştirilir (`client_secret_post`, PKCE); ID token yalnız RS256, Google'ın anahtar kümesiyle (önbellekli), `iss` (`https://accounts.google.com` ya da `accounts.google.com`), `aud`, `exp`, `iat`, `nonce`; alan adı kısıtı girilmişse ID token'daki `hd`. Hesap eşleme: önce bağlı Google kimliği; yoksa `email_verified` true ve e-posta tek bir etkin yerel hesabın e-postasıyla aynıysa (büyük/küçük harf duyarsız) bağ kurulur ve denetime yazılır; yoksa 401. Hesap AÇILMAZ. Başarıda şifreli girişin 1. adımıyla AYNI yanıt ve bilet çerezi (`__Host-apwd`); oturum doğrulayıcı koduyla açılır (`amr` `google` + `otp`). Bu uç OTURUM AÇMAZ (AUT-01). Bilinmeyen, süresi geçmiş ya da kullanılmış girişim, yanlış `state` ya da çerez, geçersiz ID token, eşleşmeyen hesap, devre dışı hesap: hepsi aynı 401 `unauthenticated` (neden yalnız güvenlik olayında). Sağlayıcı bu arada kapatıldıysa `403 provider-disabled`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminGoogleCallbackInput"
+            example:
+              code: "4/0AbCdEf"
+              state: Zk3vQ0pL8sT2mN6bR1cX9wY4hJ7gF5dA-e_UoIqWyZt
+      responses:
+        "200":
+          description: "Kimlik doğrulandı; oturum açılmadı. Bilet çerezi yazıldı (şifreli girişin 1. adımıyla aynı)."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPasswordLoginResult"
+              example:
+                next: totp
+                expiresAt: "2026-12-21T09:40:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, TOK-01, TOK-03, AZ-05, LOG-01]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
+  "/admin/v1/auth/social/apple/finish":
+    post:
+      operationId: adminAppleFinish
+      tags: [Oturum]
+      summary: Apple ile giriş, devir
+      description: "Panelin `/giris/apple` sayfası adresin `#` parçasındaki devir kodunu girişim çereziyle (`__Host-asoc`) birlikte gönderir. Devir kodu 2 dakika geçerli ve tek kullanımlıktır; yanlış ya da süresi geçmiş kod girişimi bitirir; çerez başka tarayıcıdaysa geçmez. Hesap eşleme Google ile aynı (bağlı Apple kimliği; yoksa doğrulanmış ve tek bir etkin yerel hesabın adresine eşit e-posta; Apple gizli aktarım adresi hesabın adresi olmadığı için eşleşmez). Hesap AÇILMAZ. Başarıda şifreli girişin 1. adımıyla AYNI yanıt ve bilet çerezi; oturum doğrulayıcı koduyla açılır (`amr` `apple` + `otp`). Bütün başarısızlıklar aynı 401 `unauthenticated`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminAppleFinishInput"
+            example:
+              handoff: Zk3vQ0pL8sT2mN6bR1cX9wY4hJ7gF5dA-e_UoIqWyZt
+      responses:
+        "200":
+          description: "Kimlik doğrulandı; oturum açılmadı. Bilet çerezi yazıldı (şifreli girişin 1. adımıyla aynı)."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPasswordLoginResult"
+              example:
+                next: totp
+                expiresAt: "2026-12-21T09:40:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, AUT-02, TOK-03, AZ-05, LOG-01]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
+  "/admin/v1/auth/apple/callback":
+    post:
+      operationId: adminAppleCallback
+      tags: [Oturum]
+      summary: Apple dönüşü (form_post)
+      description: "Apple'ın `response_mode=form_post` dönüşü: Apple'dan gelen siteler arası POST (`application/x-www-form-urlencoded`). Bu uçta Origin ve Fetch Metadata denetimi YOKTUR (`x-cross-site-callback`; tarayıcı çerezi de gelmez); yerine girişim `state` ile bulunur, kod bir kez değiştirilir (istemci sırrı her takasta yeni ES256 JWT: `kid` anahtar kimliği, `iss` takım, `aud` `https://appleid.apple.com`, `sub` Services ID, 5 dakika) ve ID token'da `nonce` doğrulanır (RS256, `iss` `https://appleid.apple.com`, `aud` Services ID). Doğrulanan kimlik girişime 2 dakikalık tek kullanımlık devir koduyla (yalnız özeti) yazılır ve tarayıcı `303` ile `<panel>/giris/apple#<devir kodu>`'na gider; panel `POST /admin/v1/auth/social/apple/finish` çağırır (girişim çereziyle). Hesap eşleme orada yapılır. Her hatada (iptal, bilinmeyen ya da süresi geçmiş girişim, geçersiz ID token, hız sınırı) `303` ile `<panel>/giris/apple#hata`; neden yazılmaz, yalnız güvenlik olayında. Gövde ve JSON yanıt yok; `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. İlk girişte gelen `user` alanı (ad) kullanılmaz ve saklanmaz."
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/AdminAppleCallbackForm"
+      responses:
+        "303":
+          description: "Panelin Apple dönüş sayfasına: `#<devir kodu>` ya da `#hata`."
+          headers:
+            Location:
+              description: "`<panel>/giris/apple#<32–128 karakter base64url>` ya da `<panel>/giris/apple#hata`"
+              schema:
+                type: string
+            Cache-Control:
+              description: "`no-store`"
+              schema:
+                type: string
+                enum: ["no-store"]
+            Referrer-Policy:
+              description: "`no-referrer`"
+              schema:
+                type: string
+                enum: ["no-referrer"]
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-cross-site-callback: true
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01, TOK-01, TOK-03, WEB-03]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
   "/admin/v1/auth/logout":
     post:
       operationId: adminLogout
@@ -971,6 +1183,49 @@ paths:
       x-rate-limit-class: admin-read
       x-controls: [AZ-05]
       x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/me/identities/{provider}":
+    delete:
+      operationId: adminUnlinkIdentity
+      tags: [Oturum]
+      summary: Bağlı Google ya da Apple kimliğini kaldır
+      description: "Kişi kendi hesabına bağlı sağlayıcı kimliğini kaldırır; bir dahaki Google ya da Apple girişi yeniden e-posta eşlemesinden geçer. Bağ yoksa 404. Denetim kaydına yalnız sağlayıcı adı yazılır. Herhangi bir panel rolü ve yeniden doğrulama gerekir (şifre + kod; `POST /admin/v1/auth/password/reauth` rol ister, rolsüz hesap bağ kaldıramaz)."
+      parameters:
+        - $ref: "#/components/parameters/SocialProviderName"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Kaldırıldı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator, support, admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, LOG-01, SES-03]
+      x-prd-stories: [ADM-16]
       x-prd-a8: admin
   "/admin/v1/overview":
     get:
@@ -5790,6 +6045,280 @@ paths:
       x-controls-p1: [SES-03]
       x-prd-stories: [ADM-09]
       x-prd-a8: admin
+  "/admin/v1/integrations/login-providers":
+    get:
+      operationId: adminListLoginProviders
+      tags: [Entegrasyonlar]
+      summary: Giriş sağlayıcıları
+      description: "A-16 Entegrasyonlar → Giriş yolları (ADM-16; 0067). Google, Apple ve SMS sağlayıcısının ayarları; sırrın kendisi hiçbir zaman dönmez, yalnız `set` ve kısa ipucu (KEY-01). Sıra her zaman google, apple, sms."
+      responses:
+        "200":
+          description: Üç sağlayıcı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginProviderList"
+              example:
+                items:
+                  - provider: google
+                    enabled: false
+                    ready: false
+                    settings: {}
+                    secrets:
+                      clientSecret: { set: false, hint: null }
+                    callbackUrl: "https://admin.example.com/giris/google"
+                    domain: null
+                    version: 1
+                    updatedAt: null
+                    updatedBy: null
+                  - provider: apple
+                    enabled: false
+                    ready: false
+                    settings: {}
+                    secrets:
+                      privateKey: { set: false, hint: null }
+                    callbackUrl: "https://admin.example.com/admin/v1/auth/apple/callback"
+                    domain: admin.example.com
+                    version: 1
+                    updatedAt: null
+                    updatedBy: null
+                  - provider: sms
+                    enabled: true
+                    ready: true
+                    settings: { provider: netgsm, sender: BIREZERVE, username: "8500000000" }
+                    secrets:
+                      password: { set: true, hint: null }
+                    callbackUrl: null
+                    domain: null
+                    version: 3
+                    updatedAt: "2026-12-21T09:30:00Z"
+                    updatedBy: { id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10", displayName: Deniz }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, KEY-01]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
+  "/admin/v1/integrations/login-providers/sms/test":
+    post:
+      operationId: adminTestSmsProvider
+      tags: [Entegrasyonlar]
+      summary: Deneme SMS'i gönder
+      description: "Kayıtlı SMS sağlayıcısıyla, yalnız çağıran admin hesabına bağlı numaraya sabit bir deneme metni (giriş kodu değil) kuyruğa yazılır; alıcı istekten alınmaz. SMS sağlayıcısı açık ve zorunlu alanları dolu olmalı (değilse `422 provider-incomplete`; kapalıysa işaretçi `/enabled`). Numara bağlı değilse `422 phone-missing`. Admin başına saatte 3, günde 10 (`admin-sms-test`). Gönderim sonucu SMS kuyruğunda (`last_error_code`) görünür. Yeniden doğrulama gerekir."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "202":
+          description: Deneme SMS'i kuyruğa yazıldı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmsTestResult"
+              example:
+                to: "+90 5** *** ** 00"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, LOG-01, RES-01, LOG-02]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
+  "/admin/v1/integrations/login-providers/{provider}":
+    put:
+      operationId: adminUpdateLoginProvider
+      tags: [Entegrasyonlar]
+      summary: Giriş sağlayıcısını kaydet
+      description: "Ayarlar her seferinde bütün olarak gönderilir (boş dize alanı siler). `secrets` içindeki alanlar: verilmeyen eski değerini korur, `null` siler, boş dize 422. SMS'te sağlayıcı değişince öbür sağlayıcının sırları ve alanları silinir. `enabled: true` iken zorunlu alanların hepsi dolu olmalı (değilse `422 provider-incomplete`, `errors[].pointer` eksik alan). Sürüm uyuşmazsa `409 conflict`. Sırlar `INTEGRATION_SECRET_KEK` ile zarflanır; anahtar yoksa ya da kayıtlı sır açılamıyorsa 503. Denetim kaydına sırların yalnız adları yazılır. Yeniden doğrulama gerekir."
+      parameters:
+        - $ref: "#/components/parameters/LoginProviderName"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginProviderUpdateInput"
+            examples:
+              smsNetgsm:
+                summary: SMS sağlayıcısı Netgsm
+                value:
+                  version: 2
+                  enabled: true
+                  settings: { provider: netgsm, sender: BIREZERVE, username: "8500000000" }
+                  secrets: { password: ornek-api-kullanici-sifresi }
+              googleKeepSecret:
+                summary: Google; kayıtlı istemci sırrı korunur
+                value:
+                  version: 4
+                  enabled: true
+                  settings: { clientId: "123456789012-abcdefghijklmnop.apps.googleusercontent.com" }
+      responses:
+        "200":
+          description: Sağlayıcının yeni hali.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginProvider"
+              example:
+                provider: sms
+                enabled: true
+                ready: true
+                settings: { provider: netgsm, sender: BIREZERVE, username: "8500000000" }
+                secrets:
+                  password: { set: true, hint: "fresi" }
+                callbackUrl: null
+                domain: null
+                version: 3
+                updatedAt: "2026-12-21T09:30:00Z"
+                updatedBy: { id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10", displayName: Deniz }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, KEY-01, LOG-01, BUS-02]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
+    delete:
+      operationId: adminDeleteLoginProvider
+      tags: [Entegrasyonlar]
+      summary: Giriş sağlayıcısının ayarını sil
+      description: "Ayarlar ve sırlar silinir, sağlayıcı kapanır; sürüm bir artar. Kayıtlı sır açılmaz (anahtar döndürülmüşse de çalışır). Denetim kaydına silinen sırların yalnız adları yazılır. Yeniden doğrulama gerekir."
+      parameters:
+        - $ref: "#/components/parameters/LoginProviderName"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Silindi.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, KEY-01, LOG-01]
+      x-prd-stories: [ADM-16]
+      x-prd-a8: admin
   "/admin/v1/settings":
     get:
       operationId: adminListSettings
@@ -7844,6 +8373,22 @@ components:
         minLength: 16
         maxLength: 64
         pattern: "^[A-Za-z0-9_-]{16,64}$"
+    SocialProviderName:
+      name: provider
+      in: path
+      required: true
+      description: "Google ya da Apple (0068). Tanımsız ad 404."
+      schema:
+        type: string
+        enum: [google, apple]
+    LoginProviderName:
+      name: provider
+      in: path
+      required: true
+      description: "Giriş sağlayıcısı (0067). Tanımsız ad 404."
+      schema:
+        type: string
+        enum: [google, apple, sms]
     CsrfHeader:
       name: X-CSRF-Token
       in: header
@@ -8735,7 +9280,7 @@ components:
     AdminAuthMethods:
       type: object
       description: "Bu kurulumda açık giriş yolları. Şifreli giriş her zaman açıktır."
-      required: [sso, register, phone]
+      required: [sso, register, phone, google, apple]
       properties:
         sso:
           type: boolean
@@ -8745,7 +9290,80 @@ components:
           description: "Panelden kayıt açık mı. `false` iken kayıt ucu `403 registration-closed` ya da (e-posta anahtarı yoksa) 503."
         phone:
           type: boolean
-          description: "Telefonla giriş açık mı (ADM-15). `false` iken telefon uçları `403 phone-disabled` ya da (e-posta anahtarı yoksa) 503."
+          description: "Telefonla giriş açık mı (ADM-15, ADM-16): `ADMIN_PHONE_LOGIN` false değil, e-posta anahtarı var ve SMS sağlayıcısı panelde (Entegrasyonlar → Giriş yolları) açık ve hazır. `false` iken telefon uçları `403 phone-disabled` ya da (e-posta anahtarı yoksa) 503. Panel değişikliği en çok 30 saniyede yansır."
+        google:
+          type: boolean
+          description: "Google ile giriş açık mı (ADM-16 Faz B): Google satırı panelde açık ve hazır (istemci kimliği, istemci sırrı ve panelin adresi). `false` iken `POST /admin/v1/auth/social/google/start` `403 provider-disabled`. Panel değişikliği en çok 30 saniyede yansır."
+        apple:
+          type: boolean
+          description: "Apple ile giriş açık mı (ADM-16 Faz B): Apple satırı panelde açık ve hazır (Services ID, Team ID, Key ID, özel anahtar ve panelin adresi). `false` iken gidiş `403 provider-disabled`."
+    AdminSocialStartResult:
+      type: object
+      required: [authorizationUrl]
+      additionalProperties: false
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+          maxLength: 4096
+          description: "Sağlayıcının yetkilendirme adresi (`state`, `nonce`; Google'da PKCE S256). Panel tarayıcıyı buraya yönlendirir."
+    AdminGoogleCallbackInput:
+      type: object
+      required: [code, state]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          description: "Google'ın dönüş adresine verdiği yetkilendirme kodu (tek kullanımlık)."
+        state:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          description: "Gidişte üretilen `state` (43 karakter base64url); girişim çereziyle eşleşmeli."
+    AdminAppleFinishInput:
+      type: object
+      required: [handoff]
+      additionalProperties: false
+      properties:
+        handoff:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{32,128}$"
+          description: "Apple dönüşünün `#` parçasındaki devir kodu (2 dakika, tek kullanımlık)."
+    AdminAppleCallbackForm:
+      type: object
+      description: "Apple'ın `form_post` gövdesi. `user` yalnız ilk girişte gelir; kullanılmaz ve saklanmaz. `error` (ör. `user_cancelled_authorize`) varsa `#hata`."
+      properties:
+        code:
+          type: string
+          maxLength: 2048
+        state:
+          type: string
+          maxLength: 256
+        id_token:
+          type: string
+          maxLength: 8192
+        user:
+          type: string
+          maxLength: 2048
+        error:
+          type: string
+          maxLength: 200
+    AdminExternalIdentity:
+      type: object
+      required: [provider, email, linkedAt]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [google, apple]
+        email:
+          type: [string, "null"]
+          maxLength: 254
+          description: "Bağ kurulurken sağlayıcının bildirdiği adres, maskeli (`d***@o***.com`); yoksa null."
+        linkedAt:
+          type: string
+          format: date-time
     AdminPasswordForgotInput:
       type: object
       required: [identifier]
@@ -8927,11 +9545,11 @@ components:
           type: array
           items:
             type: string
-          description: "Kimlik doğrulama yöntemleri: SSO'da IdP'nin bildirdiği, şifreli girişte `pwd` ve `otp`, telefonla girişte `sms` ve `otp`. MFA içermeyen oturum açılmaz (AUT-01)."
+          description: "Kimlik doğrulama yöntemleri: SSO'da IdP'nin bildirdiği, şifreli girişte `pwd` ve `otp`, telefonla girişte `sms` ve `otp`, Google ya da Apple ile girişte `google` ya da `apple` ve `otp`. MFA içermeyen oturum açılmaz (AUT-01)."
         authMethod:
           type: string
           enum: [sso, password]
-          description: "Hesabın giriş yolu. Yeniden doğrulama aynı yoldan yapılır: `sso` için `auth/reauth`, `password` için `auth/password/reauth`."
+          description: "Hesabın giriş yolu. Yeniden doğrulama aynı yoldan yapılır: `sso` için `auth/reauth`, `password` için `auth/password/reauth`. Google, Apple ya da telefonla açılan oturum yerel hesabındır: `password` (yeniden doğrulama şifre + kodla)."
         reauthValidUntil:
           type: [string, "null"]
           format: date-time
@@ -8945,6 +9563,12 @@ components:
           type: [string, "null"]
           maxLength: 32
           description: "Yalnız `GET /admin/v1/me`: telefonla giriş için bağlı numara, maskeli (`+90 5** *** ** 00`); bağlı numara yoksa null. Numarayı yalnız operatör komutu bağlar (ADM-15)."
+        identities:
+          type: array
+          maxItems: 2
+          description: "Yalnız `GET /admin/v1/me`: hesaba bağlı Google ve Apple kimlikleri (ADM-16 Faz B). Kaldırmak için `DELETE /admin/v1/me/identities/{provider}`."
+          items:
+            $ref: "#/components/schemas/AdminExternalIdentity"
     AdminOverview:
       type: object
       description: "Genel bakış sayıları (A-01). Yalnız sayı; kişisel veri yok."
@@ -10831,6 +11455,104 @@ components:
         createdAt:
           type: string
           format: date-time
+    LoginProviderSecretState:
+      type: object
+      description: "Gizli alanın durumu; değerin kendisi hiçbir zaman dönmez (KEY-01). `hint`: 12 karakter ve üstü sırda son 4 karakter, daha kısa sırda null; Apple anahtarında açık anahtarın SHA-256 özetinin son 4 hanesi."
+      required: [set, hint]
+      additionalProperties: false
+      properties:
+        set:
+          type: boolean
+        hint:
+          type: [string, "null"]
+          maxLength: 8
+    LoginProvider:
+      type: object
+      description: "Giriş sağlayıcısı (0067; ADM-16). `settings` gizli olmayan alanlar: google `clientId`, `hostedDomain`; apple `servicesId`, `teamId`, `keyId`; sms `provider` (netgsm | iletimerkezi), `sender`, netgsm'de `username`. `secrets` sağlayıcının gizli alanları: google `clientSecret`; apple `privateKey`; sms netgsm `password`, iletimerkezi `apiKey`, `apiHash`. `ready`: zorunlu alanların hepsi dolu (google ve apple'da panelin adresi de gerekir). `callbackUrl` ve `domain` sağlayıcının konsoluna girilecek değerler (panelin adresinden)."
+      required: [provider, enabled, ready, settings, secrets, callbackUrl, domain, version, updatedAt, updatedBy]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [google, apple, sms]
+        enabled:
+          type: boolean
+        ready:
+          type: boolean
+        settings:
+          type: object
+          maxProperties: 8
+          additionalProperties:
+            type: string
+            maxLength: 255
+        secrets:
+          type: object
+          maxProperties: 4
+          additionalProperties:
+            $ref: "#/components/schemas/LoginProviderSecretState"
+        callbackUrl:
+          type: [string, "null"]
+          format: uri
+        domain:
+          type: [string, "null"]
+        version:
+          $ref: "#/components/schemas/Version"
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+        updatedBy:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, displayName]
+              additionalProperties: false
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                displayName:
+                  type: string
+    LoginProviderList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/LoginProvider"
+    LoginProviderUpdateInput:
+      type: object
+      description: "Sağlayıcıya göre alan kuralları sunucuda (bilinmeyen alan `unknown_field`, biçim `pattern`, boş sır `min_length`). Sırrın değeri hata gövdesine yazılmaz."
+      required: [version, enabled, settings]
+      additionalProperties: false
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+        enabled:
+          type: boolean
+        settings:
+          type: object
+          maxProperties: 8
+          additionalProperties:
+            type: string
+            maxLength: 255
+        secrets:
+          type: object
+          maxProperties: 4
+          additionalProperties:
+            type: [string, "null"]
+            maxLength: 4096
+    SmsTestResult:
+      type: object
+      required: [to]
+      additionalProperties: false
+      properties:
+        to:
+          type: string
+          description: "Deneme SMS'inin gittiği numara, maskeli (ülke kodu ve son iki hane)."
     FeatureFlag:
       type: object
       required: [key, enabled, description, version, updatedAt]
