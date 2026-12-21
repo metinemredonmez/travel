@@ -951,7 +951,7 @@ step_ctl() {
   log "Komut kuruldu: $APP_NAME (durum, kontrol, dns, baslat, durdur, yeniden, guncelle, log)"
 }
 
-[[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https"
+[[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https | admin_cert | admin_site"
 steps=("$@")
 [[ "$1" == all ]] && steps=(system node secrets tls postgres valkey env app migrate pm2 nginx ctl)
 for s in "${steps[@]}"; do

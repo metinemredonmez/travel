@@ -193,21 +193,24 @@ export class LoginProviders {
       const overridden = new Set(given.map(([f]) => f));
       // Sağlayıcı değişince (SMS) öbürünün sırları düşer; yalnız korunacak eski alan varsa zarf açılır.
       const kept = Object.keys(oldHints).filter((f) => allowed.has(f) && !overridden.has(f));
-      const secrets: Record<string, string> = kept.length > 0 ? this.openSecrets(provider, row) : {};
-      for (const f of Object.keys(secrets)) if (!kept.includes(f)) delete secrets[f];
+      // Alan adları istekten gelir (yukarıda izin listesinden geçti); düz nesneye anahtar olarak yazılmaz, Map'te tutulur.
+      const opened = kept.length > 0 ? this.openSecrets(provider, row) : {};
+      const secrets = new Map<string, string>(Object.entries(opened).filter(([f]) => kept.includes(f)));
       for (const [field, value] of given) {
-        if (value === null) delete secrets[field];
-        else secrets[field] = value;
+        if (!allowed.has(field)) continue;
+        if (value === null) secrets.delete(field);
+        else secrets.set(field, value);
       }
-      const hints: Record<string, string | null> = {};
-      for (const [field, value] of Object.entries(secrets)) hints[field] = secretHint(provider, field, value);
+      const hints: Record<string, string | null> = Object.fromEntries(
+        [...secrets].map(([field, value]) => [field, secretHint(provider, field, value)] as const),
+      );
       const changed = [...new Set([...Object.keys(oldHints).filter((f) => !(f in hints)), ...given.filter(([, v]) => v !== null).map(([f]) => f)])].sort();
       if (input.enabled) {
         const missing = missingFields(provider, settings, new Set(Object.keys(hints)));
         if (missing.length > 0) throw new ProblemException(Problems.providerIncomplete(missing));
       }
       const version = row.version + 1;
-      const sealed = Object.keys(secrets).length === 0 ? null : this.requireEnvelope().seal(Buffer.from(JSON.stringify(secrets), 'utf8'), loginProviderAad(provider, version));
+      const sealed = secrets.size === 0 ? null : this.requireEnvelope().seal(Buffer.from(JSON.stringify(Object.fromEntries(secrets)), 'utf8'), loginProviderAad(provider, version));
       await trx
         .updateTable('platform.login_provider')
         .set({

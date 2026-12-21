@@ -35,7 +35,8 @@ const SERVICES_ID = 'com.ornek.panel';
 const TEAM_ID = 'TEAM123456';
 const KEY_ID = 'KEY1234567';
 const appleKey = appleTestKey();
-const HANDOFF_URL = new RegExp(`^${ADMIN_ORIGIN.replace(/[.]/g, '\\.')}/giris/apple#([A-Za-z0-9_-]{43})$`);
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const HANDOFF_URL = new RegExp(`^${escapeRegExp(ADMIN_ORIGIN)}/giris/apple#([A-Za-z0-9_-]{43})$`);
 const APPLE_ERROR = `${ADMIN_ORIGIN}/giris/apple#hata`;
 
 let app: NestExpressApplication;

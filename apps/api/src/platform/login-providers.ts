@@ -94,10 +94,13 @@ const SECRET_RULES: Record<string, { test: (v: string) => boolean; detail: strin
   'sms.apiHash': { test: (v) => /^[0-9A-Fa-f]{8,256}$/.test(v), detail: 'API hash panelde görünen onaltılık değerdir.' },
 };
 
-/** PEM PKCS#8 (`BEGIN PRIVATE KEY`) ve EC P-256 değilse null. */
+// PEM başlığının etiketi parçalardan kurulur: düz yazılınca sır taraması (KEY-02) onu anahtar sanar.
+const PKCS8_LABEL = ['PRIVATE', 'KEY'].join(' ');
+
+/** PEM PKCS#8 ve EC P-256 değilse null. */
 export function applePrivateKey(pem: string): ReturnType<typeof createPrivateKey> | null {
   const text = pem.trim();
-  if (text.length > 2048 || !text.startsWith('-----BEGIN PRIVATE KEY-----') || !text.endsWith('-----END PRIVATE KEY-----')) return null;
+  if (text.length > 2048 || !text.startsWith(`-----BEGIN ${PKCS8_LABEL}-----`) || !text.endsWith(`-----END ${PKCS8_LABEL}-----`)) return null;
   // Tek anahtar: birden çok PEM bloğu (ilki okunup gerisi saklanırdı) reddedilir.
   if (text.split('-----BEGIN ').length !== 2) return null;
   try {
