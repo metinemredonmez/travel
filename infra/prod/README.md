@@ -261,9 +261,15 @@ adındaki DKIM, SPF ve DMARC kayıtları silinir.
 - **E-posta (21.12.2026):** `mail` adımı hatasız çalıştı. İmza tablolarına birer satır eklendi; öteki alan adlarının
   satırları değişmedi (dosyanın önceki bölümünün özeti aynı), imzalayıcı ve aktarıcı etkin kaldı. Aktarıcı yerel
   döngüden kimlik doğrulamasız SMTP'yi reddetti (alıcı aşamasında 554); bu yüzden `MAIL_TRANSPORT` yazılmadı ve
-  `<ad> kontrol` worker için eksik ayar bildiriyor (Karar 28 bekliyor). Uygulama kullanıcısı aktarıcının `sendmail`
+  `<ad> kontrol` worker için eksik ayar bildiriyordu (Karar 28; aşağıdaki güncellemede kapandı). Uygulama kullanıcısı aktarıcının `sendmail`
   komutunu çalıştırabiliyor (seçenek (a) için ön koşul). Sınamada ileti gönderilmedi, kuyruk boş kaldı. Sunucudan
   dışarıya 25. port açık; açık adresin ters DNS kaydı aktarıcının adıyla eşleşiyor.
+- **Güncelleme (21.12.2026):** `<ad> guncelle` hatasız çalıştı; kod `4e1f6f8` sürümünden derlendi, 64. göç
+  (`0064_admin_password_login`) uygulandı. Betik kopyası ve komut `setup.sh ctl` ile yenilendi (`<ad> yonetici`
+  geldi). `mail` adımı yeniden çalıştı: aktarıcı yerel döngü SMTP'yi yine reddettiği için `MAIL_TRANSPORT=sendmail`
+  yazıldı (Karar 28); imza satırı zaten vardı, dokunulmadı; ileti gönderilmedi. `<ad> kontrol`: worker ve web tamam;
+  api `PRIVACY_NOTICE_VERSION`, panel `ADMIN_PUBLIC_ORIGIN` bekliyor (ikisi de sahibin değeri). Panel bu sürümde
+  OIDC ayarı olmadan da başlamıyor (G-106; düzeltmesi yazılıyor). Süreçler başlatılmadı.
 - **MAIL-02 — Doğrulanacak:** SPF, DKIM ve DMARC kayıtları alan adına henüz girilmedi (`<ad> dns`: hepsi eksik).
   Girilince DNS sorgusu ve örnek iletinin kimlik doğrulama başlıkları kanıt olur. Gerçek teslim denenmedi.
 - nginx: alan adı için istek bakım sayfasını 503 ile döndürdü; sertifika doğrulama yolu 200 verdi; bilinmeyen alan
