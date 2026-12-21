@@ -1,9 +1,9 @@
 # P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi; 21.12.2026: şifreli admin girişi, AUT-01, AUT-02, AUT-04, PWD-01, PWD-03, PWD-04). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
+  build: "travel main, bu dosyayı son güncelleyen commit (şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
   environment: ci
-  date: 2026-12-20
+  date: 2026-12-21
   policy_version: "1.0"
 
 results:

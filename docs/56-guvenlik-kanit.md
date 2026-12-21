@@ -8,14 +8,15 @@
 
 | Durum | Sayı |
 |---|---|
-| Geçti | 35 |
+| Geçti | 36 |
 | Doğrulanacak | 0 |
 | Kaldı | 0 |
-| Engellendi | 28 |
-| Uygulanmaz | 5 |
+| Engellendi | 30 |
+| Uygulanmaz | 2 |
 
-- **P0 yayın kapısı: ENGELLİ** (`redteam report`, 20.12.2026). Kapıyı açmak için Doğrulanacak, Kaldı ve Engellendi satırı kalmamalı.
+- **P0 yayın kapısı: ENGELLİ** (`redteam report`, 21.12.2026). Kapıyı açmak için Doğrulanacak, Kaldı ve Engellendi satırı kalmamalı.
 - **Codex denetimi 6'dan fark (19.12.2026):** Denetim BUS-02'yi Kaldı, INP-02 ve AZ-02'yi Doğrulanacak önerdi. Beş bulgunun (D6-01 – D6-05) hepsi düzeltildi (migration 0061, migrator, CI kapıları, saklama işi) ve yeni testle kanıtlandı. Üç satır CI'da doğrulandı ve Geçti (CI koşusu 50549902228 ve CodeQL koşusu 50549902320, `e856d21`; API entegrasyon 335/335, `migrations.int` 84/84, CodeQL üç dilde 0 hata). Ayrıntı "Doğrulanmış" bölümünde.
+- **ADM-13'ten fark (21.12.2026):** panelde şifreli giriş geldi (migration 0064, `caece3d`; CI koşusu 50764183480 ve CodeQL koşusu 50764183482, `7b72328`: ikisi de yeşil. `caece3d`'nin CodeQL koşusu kapıda düşmüştü: denetleyicideki servis alanının adı `password` olduğu için hız sınırı anahtarının HMAC'i "zayıf şifre özeti" sayıldı; şifre o yoldan geçmez, alan yeniden adlandırıldı, istisna eklenmedi). Şifre artık bu depoda da tutulduğu için üç PWD satırı Uygulanmaz olmaktan çıktı: PWD-01 **Geçti** (politika testli); PWD-03 **Engellendi** (gömülü yaygın şifre listesi küçük; daha büyük sızmış şifre listesi sahibin kararını bekliyor); PWD-04 **Engellendi** (Argon2id ve maliyet sürümü testli; kabul ölçümü üretim sunucusunda yapılmadı, yerelde özet başına yaklaşık 15 ms). AUT-01 ve AUT-02 Geçti kalır, kanıtlarına şifreli yol eklendi (zorunlu kod adımı; tek tip 401; kimlik, hesap ve bilinen cihaz sayaçları, G-105). AUT-04 Engellendi kalır: yerel hesapta şifre değişimi ve doğrulayıcı sıfırlama oturumları kapatıyor ve kayda geçiyor, kullanıcıya bildirim ve kurtarma kodu yok. Yerel koşu: API birim 343/343, API entegrasyon 351/351, `migrations.int` 84/84.
 - **ADM-07'den fark (20.12.2026):** rol yönetimi, ikinci admin onayı ve denetim kaydı geldi (migration 0062). AZ-05 Engellendi → **Geçti** (CI koşusu 50607351047 ve CodeQL koşusu 50607351098, `d97a394`; API entegrasyon 338/338, `migrations.int` 86/86): kabul testinin üç parçası koşuyor (kendine yetki: iki yönde talep yasak, `CHECK` ve fonksiyon; iki paralel son-admin alma: `migrations.int` yarış testi, en az bir admin kalır; JIT grup eşlemesi: ADM-S testleri). İlk CI koşusu (50606622989, `4859dd5`) SAST'ta düştü: imleç anahtarında sütun adı `sql.raw` içine birleştiriliyordu (değer koddan gelen sabit); `sql.ref` ile düzeltildi. Yerel SAST bulguyu görmemişti, çünkü kapı yalnız git'te izlenen dosyaları tarıyor ve dosya henüz eklenmemişti. İki veritabanı mutasyonu yakalandı: fonksiyondaki dört göz denetimi kaldırılınca `migrations.int` 0062 testi ve `admin.int` rol talebi testi düştü (veriyi `four_eyes_ck` yine korudu, yanıt 500 oldu); kilitten sonraki aktör denetimi kaldırılınca yarış testi düştü.
 - **İlk sürümden fark (AUT-02 düzeltmesi):** AUT-02 Kaldı → Geçti, AUT-05 Engellendi → Geçti; RES-01 artık yalnız barındırmayı bekliyor.
 - **Codex denetimi 2'den fark (17.12.2026):** Denetim 15 Geçti satırını düşürdü. Sekiz bulgu (D2-01 – D2-08) düzeltildi ve yeni testle kanıtlandı; ayrıntı aşağıda.
