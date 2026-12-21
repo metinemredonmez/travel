@@ -403,6 +403,8 @@ ROUTING_PROVIDER=disabled
 # `mail` adımı doldurur: iletiler aynı makinedeki posta aktarıcısından çıkar (README "E-posta").
 MAIL_TRANSPORT=
 MAIL_FROM=
+# Panelin https adresi; admin.env'deki ile aynı. Boşken panelin kayıt ve şifre yenileme e-postaları gönderilmez.
+ADMIN_PUBLIC_ORIGIN=
 EOF
   write_env admin.env 0640 "$APP_NAME" <<EOF
 ADMIN_HOST=127.0.0.1
@@ -414,11 +416,18 @@ ADMIN_STATIC_DIR=$APP_DIR/apps/admin/out
 ADMIN_RATE_LIMIT_KEY=$(secret ADMIN_RATE_LIMIT_KEY)
 ADMIN_CSRF_KEY=$(secret ADMIN_CSRF_KEY)
 ADMIN_PEPPER=$(secret ADMIN_PEPPER)
+# Kayıt ve şifre yenileme bağlantıları worker'la aynı anahtarla şifrelenir (ADM-14).
+EMAIL_SECRET_KEK=$(secret EMAIL_SECRET_KEK)
+EMAIL_SECRET_KEK_VERSION=1
+EMAIL_ADDRESS_HMAC_KEY=$(secret EMAIL_ADDRESS_HMAC_KEY)
 
-# --- Sahibin gireceği değerler (boşken panel başlamaz) ---
-# Panelin https adresi (özel ağda; herkese açık DNS kaydı açılmaz).
+# --- Sahibin gireceği değerler ---
+# Panelin https adresi (özel ağda; herkese açık DNS kaydı açılmaz). Boşken panel başlamaz.
 ADMIN_PUBLIC_ORIGIN=
-# Kurumsal kimlik sağlayıcının OIDC istemcisi.
+# Panelden kayıt olunabilecek e-posta alan adları, virgülle (ör. ornek.com.tr). Boşken kayıt kapalı.
+ADMIN_REGISTER_EMAIL_DOMAINS=
+# Kurumsal kimlik sağlayıcının OIDC istemcisi (isteğe bağlı): altısı birden ya da hiçbiri. Boşken yalnız kullanıcı
+# adı ve şifreyle giriş açıktır.
 ADMIN_OIDC_ISSUER=
 ADMIN_OIDC_CLIENT_ID=
 ADMIN_OIDC_CLIENT_SECRET=
@@ -434,6 +443,40 @@ EOF
 APP_PROFILE=prod
 DATABASE_URL_MIGRATOR=$(db_url migrator PG_MIGRATOR_PASSWORD)
 EOF
+  env_upgrade
+}
+
+# Önceki sürümle yazılmış ortam dosyalarına yeni anahtarları ekler; var olan değere dokunmaz (ADM-14, 21.12.2026).
+env_upgrade() {
+  local admin="$ETC/admin.env" worker="$ETC/worker.env" origin k
+  if [[ -f "$admin" ]]; then
+    for k in EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY; do add_env_secret "$admin" "$k"; done
+    set_env_default "$admin" EMAIL_SECRET_KEK_VERSION 1
+    grep -qE '^ADMIN_REGISTER_EMAIL_DOMAINS=' "$admin" || printf 'ADMIN_REGISTER_EMAIL_DOMAINS=\n' >>"$admin"
+  fi
+  if [[ -f "$worker" ]]; then
+    grep -qE '^ADMIN_PUBLIC_ORIGIN=' "$worker" || printf 'ADMIN_PUBLIC_ORIGIN=\n' >>"$worker"
+    # Panelin adresi admin.env'de girilmişse worker'a da aynısı yazılır (yalnız boşsa).
+    origin="$(grep -m1 -E '^ADMIN_PUBLIC_ORIGIN=.+' "$admin" 2>/dev/null | cut -d= -f2-)" || true
+    [[ -n "$origin" ]] && set_env_default "$worker" ADMIN_PUBLIC_ORIGIN "$origin"
+  fi
+  log "ortam dosyaları güncel (eksik anahtarlar eklendi, var olanlara dokunulmadı)"
+}
+
+# Sırrı dosyaya komut satırına düşürmeden ekler (printf kabuğun kendi komutu; değer süreç listesinde görünmez).
+add_env_secret() { # $1 dosya  $2 anahtar (sır adı aynı)
+  local file="$1" key="$2" value
+  grep -qE "^$key=.+" "$file" && return 0
+  value="$(secret "$key")"
+  if grep -qE "^$key=\$" "$file"; then
+    # Boş satır varsa önce o satır çıkarılır, değer sona eklenir.
+    local tmp
+    tmp="$(mktemp "$ETC/.tmp.XXXXXX")"
+    grep -vE "^$key=\$" "$file" >"$tmp" || true
+    cat "$tmp" >"$file"
+    rm -f "$tmp"
+  fi
+  printf '%s=%s\n' "$key" "$value" >>"$file"
 }
 
 step_app() {

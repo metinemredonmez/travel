@@ -7,6 +7,11 @@ export interface RenderedEmail {
 
 export interface RenderContext {
   appPublicOrigin: string;
+  /**
+   * Yönetim panelinin sabit origin'i (worker `ADMIN_PUBLIC_ORIGIN`; MAIL-01). Yalnız admin güvenlik e-postaları (0065)
+   * kullanır; yoksa bu e-postalar `template_origin_missing` ile gönderilmez.
+   */
+  adminPublicOrigin?: string | null;
 }
 
 type Renderer = (payload: Record<string, unknown>, secret: Record<string, unknown>, ctx: RenderContext) => RenderedEmail;
@@ -157,7 +162,101 @@ const accountDeletionScheduled: Renderer = (payload, _secret, ctx) => {
   };
 };
 
+/**
+ * Admin güvenlik e-postaları (0065; ADM-14). Bağlantı ve giriş sayfası yalnız panelin yapılandırılmış origin'inden
+ * (MAIL-01): istekteki Host ya da X-Forwarded-Host hiçbir yoldan buraya gelmez. Token `#` sonrasında: sunucuya, vekile
+ * ve e-posta tarayıcılarının ön yüklemesine gitmez; sayfa yalnız düğmeye basınca gönderir. Kişisel veri (ad, kullanıcı
+ * adı) yazılmaz: adres yanlış kişiye aitse hesap bilgisi sızmasın.
+ */
+const ADMIN_LINK = /^[A-Za-z0-9_-]{43}$/;
+
+function adminOrigin(ctx: RenderContext): string {
+  const origin = ctx.adminPublicOrigin;
+  if (typeof origin !== 'string' || origin === '') throw new Error('template_origin_missing');
+  return origin;
+}
+
+function adminLink(payload: Record<string, unknown>, secret: Record<string, unknown>): { link: string; minutes: number } {
+  const link = secret.link;
+  const minutes = payload.validMinutes;
+  if (typeof link !== 'string' || !ADMIN_LINK.test(link)) throw new Error('template_data_invalid');
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 60) throw new Error('template_data_invalid');
+  return { link, minutes };
+}
+
+const adminRegisterVerify: Renderer = (payload, secret, ctx) => {
+  const origin = adminOrigin(ctx);
+  const { link, minutes } = adminLink(payload, secret);
+  return {
+    subject: 'Yönetim paneli hesabınızı doğrulayın',
+    text: [
+      'Yönetim paneli için hesap açma isteğinizi aldık.',
+      '',
+      'Hesabı açmak için bu bağlantıyı açıp "Hesabı doğrula" düğmesine basın:',
+      `${origin}/giris/dogrula#${link}`,
+      '',
+      `Bağlantı ${minutes} dakika geçerlidir ve yalnız bir kez kullanılabilir. Hesap yetkisiz açılır; yetkiyi başka bir yönetici verir.`,
+      'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; bağlantı açılmadıkça hesap açılmaz. Bağlantıyı kimseyle paylaşmayın.',
+      '',
+    ].join('\r\n'),
+  };
+};
+
+const adminRegisterExists: Renderer = (_payload, _secret, ctx) => {
+  const origin = adminOrigin(ctx);
+  return {
+    subject: 'Yönetim paneli hesabınız zaten var',
+    text: [
+      'Bu adresle yönetim paneline kayıt olma isteği aldık. Bu adresin zaten bir yönetici hesabı var; yeni hesap açılmadı.',
+      '',
+      'Şifrenizi hatırlamıyorsanız giriş sayfasından yenileyebilirsiniz.',
+      `Giriş sayfası: ${origin}/giris`,
+      '',
+      'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesabınızda değişiklik yapılmadı.',
+      '',
+    ].join('\r\n'),
+  };
+};
+
+const adminPasswordReset: Renderer = (payload, secret, ctx) => {
+  const origin = adminOrigin(ctx);
+  const { link, minutes } = adminLink(payload, secret);
+  return {
+    subject: 'Yönetim paneli şifrenizi yenileyin',
+    text: [
+      'Yönetim paneli şifrenizi yenileme isteği aldık.',
+      '',
+      'Yeni şifre belirlemek için bu bağlantıyı açın:',
+      `${origin}/giris/sifre-yenile#${link}`,
+      '',
+      `Bağlantı ${minutes} dakika geçerlidir ve yalnız bir kez kullanılabilir. Şifre değişince açık oturumlarınız kapanır; doğrulama uygulamanız değişmez.`,
+      'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; şifreniz değişmedi. Bağlantıyı kimseyle paylaşmayın.',
+      '',
+    ].join('\r\n'),
+  };
+};
+
+const adminPasswordChanged: Renderer = (_payload, _secret, ctx) => {
+  const origin = adminOrigin(ctx);
+  return {
+    subject: 'Yönetim paneli şifreniz değişti',
+    text: [
+      'Yönetim paneli hesabınızın şifresi e-postayla gönderilen yenileme bağlantısıyla değiştirildi. Açık oturumlarınız kapatıldı.',
+      '',
+      'Bu değişikliği siz yaptıysanız başka bir şey yapmanız gerekmez.',
+      'Siz yapmadıysanız giriş sayfasından şifrenizi yeniden yenileyin ve durumu başka bir yöneticiye bildirin.',
+      `Giriş sayfası: ${origin}/giris`,
+      '',
+    ].join('\r\n'),
+  };
+};
+
 const TEMPLATES: Record<string, Renderer> = {
+  // 0065 (ADM-14): yönetim paneli kayıt doğrulama, kayıtlı adres bildirimi, şifre yenileme ve şifre değişti bildirimi.
+  'admin_register_verify@1': adminRegisterVerify,
+  'admin_register_exists@1': adminRegisterExists,
+  'admin_password_reset@1': adminPasswordReset,
+  'admin_password_changed@1': adminPasswordChanged,
   // ACC-05: hesap silme planlandı (güvenlik iletisi).
   'account_deletion_scheduled@1': accountDeletionScheduled,
   // NOT-02: bildirim e-postaları (işlem iletisi; pazarlama değil).

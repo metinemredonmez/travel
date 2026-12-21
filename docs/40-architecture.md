@@ -900,7 +900,7 @@ DMZ'de çalışan sunucu yoktur. İnternetten gelen trafik yalnız yönetilen ke
 | `ai` | LLM sağlayıcısının API host'u | Ayrıştırma, anlatım |
 | `worker` | Hava sağlayıcısı (Open-Meteo ticari host'u, OpenWeather), e-posta sağlayıcısı API'si, push servisleri | Ön ısıtma, e-posta, push |
 | `api` | CAPTCHA siteverify host'u, Apple/Google OIDC token ve JWKS uçları, hava sağlayıcısı (önbellek ıskası) | Doğrulama, giriş |
-| `api-admin` | Admin IdP'nin OIDC uçları | Admin girişi |
+| `api-admin` | Admin IdP'nin OIDC uçları (yalnız SSO yapılandırılmışsa; altı `ADMIN_OIDC_*` değeri yoksa hiçbiri; 21.12.2026) | Admin girişi. Kayıt ve şifre yenileme e-postası dışarı gitmez: kuyruğa yazılır, worker gönderir |
 | Tümü | Sağlayıcının KMS / sır yöneticisi / nesne deposu özel uçları | Sır ve anahtar |
 | Hiçbiri | Bulut metadata servisi (gerekmedikçe), rastgele internet | NET-04, EXT-01 |
 

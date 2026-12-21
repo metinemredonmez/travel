@@ -7,7 +7,7 @@ import type { NavGroup, NavId } from './nav';
 
 export type Lang = 'tr' | 'en';
 
-interface Messages {
+export interface Messages {
   brand: string;
   workspace: string;
   groups: Record<NavGroup, string>;
@@ -72,8 +72,42 @@ interface Messages {
     newPasswordHelp: string;
     passwordShort: string;
     fieldsMissing: string;
-    registerNotOpen: string;
-    resetNotOpen: string;
+    /** Kayıt ve e-postayla şifre yenileme (ADM-14). Gönderildi görünümü hesap olsun olmasın aynı (AUT-02). */
+    identifierLabel: string;
+    identifierMissing: string;
+    registerSentTitle: string;
+    registerSentLead: string;
+    sentNote: string;
+    registerClosed: string;
+    forgotSentTitle: string;
+    forgotSentLead: string;
+    fieldRequired: string;
+    fieldInvalid: string;
+    usernameFormat: string;
+    emailDomain: string;
+    nameFormat: string;
+    passwordLong: string;
+    passwordCommon: string;
+    passwordContext: string;
+    passwordMismatch: string;
+    verifyTitle: string;
+    verifyLead: string;
+    verifyButton: string;
+    verifiedTitle: string;
+    verifiedLead: string;
+    linkInvalidTitle: string;
+    linkInvalid: string;
+    registerAgain: string;
+    conflictTitle: string;
+    conflict: string;
+    resetTitle: string;
+    resetLead: string;
+    newPasswordLabel: string;
+    repeatPasswordLabel: string;
+    resetButton: string;
+    resetDoneTitle: string;
+    resetDoneLead: string;
+    requestNewLink: string;
     forgotSso: string;
     googleRecovery: string;
     emailLabel: string;
@@ -107,6 +141,8 @@ interface Messages {
     termsItems: readonly { title: string; text: string }[];
     button: string;
     devButton: string;
+    /** SSO bu kurulumda kapalı (OIDC ayarı girilmemiş; uçlar `sso-disabled` döner). */
+    ssoDisabled: string;
     working: string;
     failed: string;
     panelFoot: string;
@@ -118,6 +154,7 @@ interface Messages {
     generic: string;
     denied: string;
     missing: string;
+    ssoDisabled: string;
     back: string;
     reauthTitle: string;
     reauthFailed: string;
@@ -443,8 +480,41 @@ const tr: Messages = {
     newPasswordHelp: 'En az 12 karakter.',
     passwordShort: 'Şifre en az 12 karakter olmalı.',
     fieldsMissing: 'Bütün alanları doldur.',
-    registerNotOpen: 'Şifreyle kayıt henüz açılmadı.',
-    resetNotOpen: 'Şifre yenileme henüz açılmadı.',
+    identifierLabel: 'Kullanıcı adı ya da e-posta',
+    identifierMissing: 'Kullanıcı adını ya da e-postanı yaz.',
+    registerSentTitle: 'E-postanı kontrol et',
+    registerSentLead: 'E-postana bir doğrulama bağlantısı gönderdik. Bağlantıyı açıp hesabını doğrula.',
+    sentNote: 'Bağlantı tek kullanımlık ve kısa süre geçerli. E-posta gelmediyse gereksiz klasörüne bak ya da biraz sonra yeniden dene.',
+    registerClosed: 'Kayıt şu an kapalı.',
+    forgotSentTitle: 'E-postanı kontrol et',
+    forgotSentLead: 'Bu bilgilerle bir hesap varsa e-postasına şifre yenileme bağlantısı gönderdik.',
+    fieldRequired: 'Bu alanı doldur.',
+    fieldInvalid: 'Bu alanı kontrol et.',
+    usernameFormat: '3–32 karakter: küçük harf, rakam, nokta, tire ya da alt çizgi; harf ya da rakamla başlar.',
+    emailDomain: 'Bu adresle kayıt açılmıyor; şirket e-postanı kullan.',
+    nameFormat: 'Adını ve soyadını yaz.',
+    passwordLong: 'Şifre en çok 128 karakter olabilir.',
+    passwordCommon: 'Bu şifre çok yaygın; başka bir şifre seç.',
+    passwordContext: 'Şifre kullanıcı adını, e-postanı ya da ürün adını içeremez.',
+    passwordMismatch: 'İki şifre aynı değil.',
+    verifyTitle: 'Hesabını doğrula',
+    verifyLead: 'Hesabını açmak için düğmeye bas.',
+    verifyButton: 'Hesabı doğrula',
+    verifiedTitle: 'Hesabın açıldı',
+    verifiedLead: 'Kullanıcı adın ve şifrenle giriş yap. İlk girişte doğrulayıcı uygulamanı kuracaksın; rolünü yöneticin verir.',
+    linkInvalidTitle: 'Bağlantı geçersiz',
+    linkInvalid: 'Bağlantı geçersiz ya da süresi dolmuş.',
+    registerAgain: 'Yeniden kayıt ol',
+    conflictTitle: 'Hesap açılamadı',
+    conflict: 'Bu kullanıcı adı ya da adres artık kullanılamıyor; yeniden kayıt ol.',
+    resetTitle: 'Yeni şifre',
+    resetLead: 'Yeni şifreni iki kez yaz.',
+    newPasswordLabel: 'Yeni şifre',
+    repeatPasswordLabel: 'Yeni şifre (tekrar)',
+    resetButton: 'Şifreyi yenile',
+    resetDoneTitle: 'Şifren yenilendi',
+    resetDoneLead: 'Yeni şifrenle giriş yap; doğrulama kodu yine istenir. Açık oturumların kapatıldı.',
+    requestNewLink: 'Yeni bağlantı iste',
     forgotSso: 'Şirket hesabıyla giriyorsan',
     googleRecovery: 'Google hesap kurtarma',
     emailLabel: 'E-posta',
@@ -462,10 +532,10 @@ const tr: Messages = {
     haveAccount: 'Hesabın var mı?',
     forgotLink: 'Şifremi unuttum',
     forgotTitle: 'Şifreni mi unuttun?',
-    forgotLead: 'E-postanı yaz; şifreni yenilemen için bir bağlantı gönderelim.',
+    forgotLead: 'Kullanıcı adını ya da e-postanı yaz; şifreni yenilemen için bir bağlantı gönderelim.',
     forgotButton: 'Bağlantı gönder',
     opensNewTab: ' (yeni sekmede açılır)',
-    forgotHelp: 'Doğrulama cihazını kaybettiysen şirketinin BT ekibine yaz.',
+    forgotHelp: 'Doğrulama cihazını kaybettiysen panel yöneticine yaz; şifre yenileme doğrulayıcıyı değiştirmez.',
     backToLogin: 'Girişe dön',
     privacyLink: 'Gizlilik',
     termsLink: 'Hizmet sözleşmesi',
@@ -490,6 +560,7 @@ const tr: Messages = {
     ],
     button: 'Google ile devam et',
     devButton: 'Deneme hesabı seç',
+    ssoDisabled: 'Şirket hesabıyla giriş bu kurulumda açık değil.',
     working: 'Bekle…',
     failed: 'Giriş başlatılamadı. Biraz sonra yeniden dene.',
     panelFoot: 'Yalnız yetkili ekip üyeleri içindir; her işlem denetim kaydına yazılır.',
@@ -501,6 +572,7 @@ const tr: Messages = {
     generic: 'Giriş isteği geçersiz ya da süresi doldu. Girişi baştan başlatın.',
     denied: 'Kimlik sağlayıcısı girişi reddetti.',
     missing: 'Bu sayfa yalnız kimlik sağlayıcısından dönüşte açılır.',
+    ssoDisabled: 'Şirket hesabıyla giriş bu kurulumda açık değil.',
     back: 'Giriş sayfasına dön',
     reauthTitle: 'Yeniden doğrulama tamamlanamadı',
     reauthFailed: 'Kimlik sağlayıcısında bu oturumun hesabıyla doğrulayın. Oturumunuz açık kaldı.',
@@ -809,8 +881,41 @@ const en: Messages = {
     newPasswordHelp: 'At least 12 characters.',
     passwordShort: 'The password needs at least 12 characters.',
     fieldsMissing: 'Fill in every field.',
-    registerNotOpen: 'Sign-up with a password is not open yet.',
-    resetNotOpen: 'Password reset is not open yet.',
+    identifierLabel: 'Username or email',
+    identifierMissing: 'Enter your username or email.',
+    registerSentTitle: 'Check your email',
+    registerSentLead: 'We sent a verification link to your email. Open it to verify your account.',
+    sentNote: 'The link works once and for a short time. No email? Check your spam folder or try again shortly.',
+    registerClosed: 'Sign-up is closed right now.',
+    forgotSentTitle: 'Check your email',
+    forgotSentLead: 'If an account matches, we sent a password reset link to its email.',
+    fieldRequired: 'Fill in this field.',
+    fieldInvalid: 'Check this field.',
+    usernameFormat: '3–32 characters: lowercase letters, digits, dot, hyphen or underscore; starts with a letter or digit.',
+    emailDomain: 'Sign-up is not open for this address; use your company email.',
+    nameFormat: 'Enter your full name.',
+    passwordLong: 'The password can be at most 128 characters.',
+    passwordCommon: 'This password is too common; choose another one.',
+    passwordContext: 'The password cannot contain your username, your email or the product name.',
+    passwordMismatch: 'The two passwords do not match.',
+    verifyTitle: 'Verify your account',
+    verifyLead: 'Press the button to open your account.',
+    verifyButton: 'Verify account',
+    verifiedTitle: 'Your account is open',
+    verifiedLead: 'Sign in with your username and password. On first sign-in you set up your authenticator app; your administrator grants your role.',
+    linkInvalidTitle: 'Link not valid',
+    linkInvalid: 'The link is not valid or has expired.',
+    registerAgain: 'Sign up again',
+    conflictTitle: 'Account not opened',
+    conflict: 'This username or address is no longer available; sign up again.',
+    resetTitle: 'New password',
+    resetLead: 'Enter your new password twice.',
+    newPasswordLabel: 'New password',
+    repeatPasswordLabel: 'New password (again)',
+    resetButton: 'Reset password',
+    resetDoneTitle: 'Password reset',
+    resetDoneLead: 'Sign in with your new password; the verification code is still required. Your open sessions were closed.',
+    requestNewLink: 'Request a new link',
     forgotSso: 'Signing in with a company account?',
     googleRecovery: 'Google account recovery',
     emailLabel: 'Email',
@@ -828,10 +933,10 @@ const en: Messages = {
     haveAccount: 'Have an account?',
     forgotLink: 'Forgot password',
     forgotTitle: 'Forgot your password?',
-    forgotLead: 'Enter your email and we will send you a link to reset your password.',
+    forgotLead: 'Enter your username or email and we will send you a link to reset your password.',
     forgotButton: 'Send link',
     opensNewTab: ' (opens in a new tab)',
-    forgotHelp: 'Lost your verification device? Contact your company IT team.',
+    forgotHelp: 'Lost your verification device? Contact your panel administrator; a password reset does not change the authenticator.',
     backToLogin: 'Back to sign in',
     privacyLink: 'Privacy',
     termsLink: 'Terms of service',
@@ -856,6 +961,7 @@ const en: Messages = {
     ],
     button: 'Continue with Google',
     devButton: 'Choose a test account',
+    ssoDisabled: 'Company account sign-in is not enabled on this installation.',
     working: 'Please wait…',
     failed: 'Could not start sign-in. Try again shortly.',
     panelFoot: 'For authorised team members only; every action is written to the audit log.',
@@ -867,6 +973,7 @@ const en: Messages = {
     generic: 'The sign-in request is invalid or expired. Start again.',
     denied: 'The identity provider refused the sign-in.',
     missing: 'This page only opens on return from the identity provider.',
+    ssoDisabled: 'Company account sign-in is not enabled on this installation.',
     back: 'Back to sign-in',
     reauthTitle: 'Re-authentication failed',
     reauthFailed: "Verify at the identity provider with this session's account. You are still signed in.",
@@ -1048,7 +1155,8 @@ const en: Messages = {
 };
 
 const MESSAGES: Record<Lang, Messages> = { tr, en };
-const LANG_KEY = 'travel-admin.lang';
+// Anahtar yeni (21.12.2026): eski sürümün kaydettiği dil taşınmaz; panel Türkçe açılır.
+const LANG_KEY = 'birezerve.panel.lang';
 
 interface I18n {
   lang: Lang;

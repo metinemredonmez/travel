@@ -100,7 +100,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 
 | Şema | PRD modülü | Sahip olduğu tablolar (özet; ayrıntı §3) |
 | --- | --- | --- |
-| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `admin_local_credential`, `admin_totp`, `admin_password_attempt`, `data_export_request`, `deletion_request`, `device_link_code` |
+| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `admin_local_credential`, `admin_totp`, `admin_password_attempt`, `admin_password_reset`, `admin_registration`, `data_export_request`, `deletion_request`, `device_link_code` |
 | `catalog` | catalog | `region`, `subtype`, `place`, `license`, `unit`, `experience`, `tag`, `tag_vocabulary_version`, `place_tag`, `unit_tag`, `experience_tag`, `price_observation`, `season`, `contact_channel`, `place_media`, `revision`, `report`, `freshness_task`; ertelenen: `place_embedding` (§7) |
 | `geo` | geo | `district`, `grid_cell`, `routing_dataset`, `travel_time_cache`, `isochrone_cache` |
 | `weather` | weather | `forecast_cache` |
@@ -402,6 +402,23 @@ erDiagram
     bytea binding_hash
     text status
   }
+  admin_password_reset {
+    uuid id PK
+    uuid admin_user_id FK
+    bytea token_hash UK
+    text status
+    timestamptz expires_at "<= 30 dk"
+  }
+  admin_registration {
+    uuid id PK
+    bytea token_hash UK
+    text username
+    text email "UK bekleyenlerde"
+    text password_hash "yalniz bekleyende"
+    text status
+    uuid admin_user_id FK "tamamlaninca"
+    timestamptz expires_at "<= 60 dk"
+  }
   data_export_request {
     uuid id PK
     uuid user_id FK
@@ -436,6 +453,8 @@ erDiagram
   admin_user ||--o| admin_local_credential : ""
   admin_user ||--o| admin_totp : ""
   admin_user ||--o{ admin_password_attempt : ""
+  admin_user ||--o{ admin_password_reset : ""
+  admin_user ||--o| admin_registration : "kayitla acildi"
   admin_role_change_request ||--o| admin_role_assignment : "uygular"
   session ||--o{ device_link_code : "uretir"
 ```
@@ -1391,6 +1410,37 @@ Yönetim panelinde kullanıcı adı + şifre girişi (sahip kararı 21.12.2026; 
 - **Şifreleme anahtarı:** tabloda durmaz; admin sürecinin `ADMIN_PEPPER` değerinden türetilir. Değer değişirse saklanan sırlar açılamaz ve doğrulayıcılar operatör komutuyla sıfırlanır (anahtar sürümleme yok; [43-api.md](43-api.md) §10 "Açık soru").
 - Geri alma: `0064` aşağı adımı üç tabloyu, tetikleyicileri ve dizini düşürür; saklama adımı 0063 durumuna döner. Yerel `admin_user` satırları kalır (satır silinmez) ama şifresiz oldukları için giriş yapamazlar.
 - Test: `packages/db/test/migrations.int.test.ts` ("Şifreli admin girişi (0064 …)").
+
+##### `identity.admin_password_reset`, `identity.admin_registration` (ADM-14; kayıt ve e-postayla şifre yenileme)
+
+Panelden kayıt ve "şifremi unuttum" (21.12.2026; akış [43-api.md](43-api.md) §10 "Panelden kayıt ve e-postayla şifre yenileme"). Migration `0065_admin_register_and_reset.sql`. 0064'ün yerel hesabı üzerine kurulur; şifreli giriş, TOTP ve oturum değişmez.
+
+| Tablo.Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `admin_password_reset.id` | `uuid` | ✗ | — | PK (uygulama v7 üretir) | Şifre yenileme bağlantısı |
+| `.admin_user_id` | `uuid` | ✗ | — | FK `admin_user`; yalnız yerel hesap (tetikleyici) | SSO hesabına bu yoldan şifre eklenmez (AUT-04) |
+| `.token_hash` | `bytea` | ✗ | — | `UNIQUE`; 32 bayt | Bağlantıdaki token'ın SHA-256 özeti; token'ın kendisi saklanmaz |
+| `.status` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','used','superseded')` | Biten satır değişmez |
+| `.created_at`, `.expires_at`, `.finished_at` | `timestamptz` | ✗/✗/✓ | `now()`/—/— | `expires_at <= created_at + 30 dk`; `finished_at` yalnız biten satırda | Süresi geçen bağlantı `used` olamaz (tetikleyici); bağlama ve süre değişmez |
+| `admin_registration.id` | `uuid` | ✗ | — | PK (uygulama v7 üretir) | Doğrulama bekleyen kayıt |
+| `.token_hash` | `bytea` | ✗ | — | `UNIQUE`; 32 bayt | Doğrulama bağlantısının SHA-256 özeti |
+| `.username` | `text` | ✗ | — | `CHECK (username ~ '^[a-z0-9][a-z0-9._-]{2,31}$')` | `admin_local_credential.username` ile aynı kural; değişmez |
+| `.email` | `text` | ✗ | — | küçük harf, 3–254; `UNIQUE WHERE status = 'pending'` | Adres başına tek bekleyen kayıt; değişmez |
+| `.display_name` | `text` | ✗ | — | 1–80 karakter | Değişmez |
+| `.password_hash` | `text` | ✓ | — | Yalnız Argon2id PHC metni; `(status = 'pending') = (password_hash IS NOT NULL)` | Şifre istek anında özetlenir; kayıt bitince özet silinir (tetikleyici; DAT-01) |
+| `.status` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','completed','superseded','conflict')` | `conflict`: kullanıcı adı ya da adres doğrulamadan önce alındı |
+| `.admin_user_id` | `uuid` | ✓ | — | FK `admin_user`; `(status = 'completed') = (admin_user_id IS NOT NULL)` | Açılan hesap |
+| `.created_at`, `.expires_at`, `.finished_at` | `timestamptz` | ✗/✗/✓ | `now()`/—/— | `expires_at <= created_at + 60 dk` | Süresi geçen kayıt `completed` olamaz (tetikleyici) |
+
+- Dizinler: `admin_password_reset (admin_user_id) WHERE status = 'pending'` (tekil; hesap başına tek bekleyen bağlantı), `admin_registration (email) WHERE status = 'pending'` (tekil), iki tabloda `(expires_at)` (saklama).
+- **Fonksiyonlar (migrator sahibi, `SECURITY DEFINER`, `search_path = pg_catalog`, yalnız `app_admin` çalıştırır):**
+  - `identity.admin_reset_password(token_hash, password_hash) → uuid`: önce hesabı, sonra bağlantıyı kilitler; bağlantı bekleyen ve süresi geçmemişse ve hesap etkin yerel hesapsa bağlantıyı `used` yapar, öteki bekleyenleri kapatır, özeti ve `password_changed_at` değerini yazar (0064 tetikleyicisi oturumları ve biletleri aynı transaction'da kapatır). Aksi halde `NULL` (neden ayırt edilmez). TOTP'ye dokunmaz.
+  - `identity.admin_complete_registration(token_hash) → (outcome, admin_id)`: bekleyen ve süresi geçmemiş kaydı kilitler; adres herhangi bir admin hesabında ya da kullanıcı adı alınmışsa kayıt `conflict` olur ve hesap açılmaz (eşzamanlı yarış da `unique_violation` ile aynı sonuca düşer); değilse rolsüz yerel `admin_user` (rastgele `idp_subject`) ve `admin_local_credential` satırlarını açar, kaydı `completed` yapar. Sonuç `completed`, `invalid` ya da `conflict`.
+  - `identity.admin_enqueue_email(...) → boolean`: yalnız `admin_register_verify`, `admin_register_exists`, `admin_password_reset`, `admin_password_changed` şablonları ve `security` kategorisi. Bağlantılı iki şablonda zarf şifreli gizli yük ve 1–60 dakikalık süre zorunlu (`not_after` = yazma anı + süre, bağlantının bitişiyle aynı an), bildirimlerde ikisi de yasak. Alıcı serbest değildir: doğrulama bağlantısı yalnız bekleyen kaydın adresine, ötekiler yalnız bir `admin_user` adresine. Tekilleştirme anahtarı `admin-<tür>-<kimlik>`. `notifications.email_outbox` satırı ve `platform.outbox` `email.queued` olayı aynı transaction'da yazılır; aynı anahtar ikinci kez `false` döner, ikinci ileti yok.
+- **Yetki (AZ-05):** `app_admin` bağlantı satırını okur, açar (`id`, `admin_user_id`, `token_hash`, `expires_at`) ve yalnız `status`, `finished_at` yazar (yeni istekte eskisini kapatmak için). Kayıtta `token_hash`, `display_name` ve `password_hash` sütunlarını okuyamaz; açar ve yalnız `status`, `finished_at` yazar. Hesap açamaz, `password_changed_at` yazamaz; `notifications.email_outbox` ve `platform.outbox` tablolarına doğrudan erişimi yoktur: bu işler yukarıdaki üç fonksiyondadır. `app_api` ve `app_worker` iki tabloyu ve üç fonksiyonu kullanamaz.
+- **Saklama:** biten ya da süresi geçen bağlantı ve kayıt süresinden 1 gün sonra silinir (`platform.retention_step('admin_password_reset' | 'admin_registration', …)`; §15). Açılan hesap kalır; işlemin kendisi denetim kaydında (`backoffice.admin_password.reset`, `backoffice.admin_user.create`), başarısızlık güvenlik olayında.
+- Geri alma: `0065` aşağı adımı iki tabloyu, üç fonksiyonu ve tetikleyicileri düşürür; saklama adımı 0064 durumuna döner. Kuyrukta bekleyen admin e-postaları şablonsuz kalır ve gönderilmez. Kayıtla açılmış hesaplar kalır (satır silinmez).
+- Test: `packages/db/test/migrations.int.test.ts` ("Panel kaydı ve şifre yenileme (0065 …)").
 
 ##### `identity.data_export_request` (ACC-07, S)
 
@@ -4616,6 +4666,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `identity.refresh_token*` | Aile iptali ya da süresi + 30 gün | `DELETE` (token zinciri aileyle) | `data-retention` (0057) |
 | `identity.otp_challenge`, `identity.oidc_attempt` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
 | `identity.admin_password_attempt` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0064) |
+| `identity.admin_password_reset`, `identity.admin_registration` | Süre + 24 saat (kayıtta şifre özeti kayıt bitince silinir) | `DELETE` | `data-retention` (saatlik; 0065) |
 | `identity.device_link_code`, `ledger.ledger_export` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
 | `identity.data_export_request` | Bağlantı 15 dakika; satır 30 gün; dosya saklanmaz (0042) | `DELETE` | `data-retention` (0057) |
 | `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (davet + 12 ay; 0057). Çıkarılan için zaman sütunu yok: çıkarma yolu ADM-09'la gelir |
@@ -4740,6 +4791,7 @@ sequenceDiagram
 | `identity.marketing_unsubscribe_token` (0058) | F (`issue_marketing_unsubscribe`, `unsubscribe_marketing`, `withdraw_marketing`) | — (admin dilimi: görünüm) | F (saklama adımı; 0059: `marketing_delivery_check`) | — |
 | `identity.admin_*` | — | SIU (rol talebi akışı; `admin_user` satırı silinmez) | S, U (`admin_session.revoked_at`) | — |
 | `identity.admin_local_credential`, `admin_totp`, `admin_password_attempt` (0064) | — | S; U (`password_hash`); I, U (`admin_totp.last_step`); I, U (bilet sonucu) | F (saklama adımı; tabloları okuyamaz) | — |
+| `identity.admin_password_reset`, `admin_registration` (0065) | — | S (kayıtta token, ad ve özet hariç); I; U (`status`, `finished_at`); F (`admin_reset_password`, `admin_complete_registration`, `admin_enqueue_email`) | F (saklama adımı; tabloları okuyamaz) | — |
 | `catalog.*` tabloları | — | SIUD (revizyon akışıyla) | S, U (`place.status`, `license.verification_status`), I (`freshness_task`) | — |
 | `catalog.v_published_*`, `v_current_price` | S | S | S | — |
 | `catalog.report` | I | SIU | S | — |

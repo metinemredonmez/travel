@@ -12,9 +12,9 @@ import { useI18n } from '@/lib/i18n';
 
 type View =
   | { kind: 'working' }
-  | { kind: 'failed'; reason: 'mfa' | 'generic' | 'denied' | 'missing' }
+  | { kind: 'failed'; reason: 'mfa' | 'generic' | 'denied' | 'missing' | 'ssoDisabled' }
   // Yeniden doğrulama düşerse oturum açık kalır: kullanıcı girişe değil geldiği sayfaya döner.
-  | { kind: 'reauthFailed'; mfa: boolean; returnTo: string };
+  | { kind: 'reauthFailed'; reason: 'mfa' | 'generic' | 'ssoDisabled'; returnTo: string };
 
 export default function CallbackPage() {
   const { m } = useI18n();
@@ -39,9 +39,11 @@ export default function CallbackPage() {
         router.replace(pending.returnTo);
       })
       .catch((err: unknown) => {
-        const mfa = err instanceof ApiError && err.kind === 'mfa-required';
-        if (pending.purpose === 'reauth') return setView({ kind: 'reauthFailed', mfa, returnTo: pending.returnTo });
-        setView({ kind: 'failed', reason: mfa ? 'mfa' : 'generic' });
+        // SSO bu kurulumda kapalıysa (OIDC ayarı yok) uçlar `sso-disabled` döner.
+        const kind = err instanceof ApiError ? err.kind : '';
+        const reason = kind === 'sso-disabled' ? 'ssoDisabled' : kind === 'mfa-required' ? 'mfa' : 'generic';
+        if (pending.purpose === 'reauth') return setView({ kind: 'reauthFailed', reason, returnTo: pending.returnTo });
+        setView({ kind: 'failed', reason });
       });
   }, [router]);
 
@@ -53,7 +55,7 @@ export default function CallbackPage() {
         ) : view.kind === 'reauthFailed' ? (
           <>
             <h1 className="mb-1.5 text-2xl font-normal leading-tight tracking-tight text-fu-ink">{m.callback.reauthTitle}</h1>
-            <p className="mb-6 text-sm text-fu-body" role="alert">{view.mfa ? m.callback.reauthMfa : m.callback.reauthFailed}</p>
+            <p className="mb-6 text-sm text-fu-body" role="alert">{view.reason === 'ssoDisabled' ? m.callback.ssoDisabled : view.reason === 'mfa' ? m.callback.reauthMfa : m.callback.reauthFailed}</p>
             <Link className={authButton} href={view.returnTo}>{m.callback.reauthBack}</Link>
           </>
         ) : (

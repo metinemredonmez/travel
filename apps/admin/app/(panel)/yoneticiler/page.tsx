@@ -110,7 +110,7 @@ export default function AdminsPage() {
       if (await session.reauth()) setError(null);
     } catch (err) {
       handle(err);
-      toast(m.common.error);
+      toast(err instanceof ApiError && err.kind === 'sso-disabled' ? m.login.ssoDisabled : m.common.error);
     }
   };
 

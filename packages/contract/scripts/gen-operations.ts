@@ -27,6 +27,8 @@ const IDENTITY: Record<string, string> = {
   // Şifreli giriş (0064): oturum öncesi; kapalı küme değeri SSO öncesi ile aynıdır (aynı kapı kuralları: rol yok,
   // yeniden doğrulama yok, Origin denetimi var).
   'giriş öncesi (şifre bileti)': 'admin-pre-sso',
+  // Kayıt, şifre yenileme ve giriş yolları (0065): oturum ve bilet yok; kapı kuralları SSO öncesi ile aynı.
+  'giriş öncesi (anonim)': 'admin-pre-sso',
 };
 const ADMIN_IDENTITIES = new Set(['admin', 'admin-pre-sso']);
 // Grup planı yetki uzantıları (43-api §5, PRD §6.2–6.3). Bilinmeyen rol ya da durum üretimi durdurur.

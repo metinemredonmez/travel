@@ -55,6 +55,8 @@ export interface Problem {
   status: number;
   detail?: string;
   code?: string;
+  /** Doğrulama hatasında alan bazında hatalar (INP-01): JSON Pointer + makine kodu. */
+  errors?: readonly { pointer: string; code: string; detail?: string }[];
 }
 
 export class ApiError extends Error {
@@ -81,6 +83,9 @@ const PRE_SESSION = [
   '/admin/v1/auth/oidc/',
   '/admin/v1/auth/password/login',
   '/admin/v1/auth/password/verify',
+  '/admin/v1/auth/password/forgot',
+  '/admin/v1/auth/password/reset',
+  '/admin/v1/auth/password/register',
 ];
 
 async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
@@ -142,6 +147,12 @@ export const api = {
     return me;
   },
   startReauth: () => call<AdminOidcStart>('POST', '/admin/v1/auth/reauth'),
+  /** Bu kurulumda açık giriş yolları (oturum öncesi). Şifreli giriş her zaman açık. Yanıt güvenilmez: biçimi tutmayan
+   *  alan "açık" sayılır, uçların kendisi yine yanıt verir. */
+  authMethods: async (): Promise<{ sso: boolean; register: boolean }> => {
+    const r = await call<{ sso?: unknown; register?: unknown } | null>('GET', '/admin/v1/auth/methods');
+    return { sso: r?.sso !== false, register: r?.register !== false };
+  },
   // Şifreli giriş (AUT-01): 1. adım oturum açmaz, bilet çerezi yazar; 2. adım kodla oturumu açar.
   passwordLogin: (input: { identifier: string; password: string }) =>
     call<AdminPasswordLoginResult>('POST', '/admin/v1/auth/password/login', input),
@@ -150,6 +161,13 @@ export const api = {
     forgetCsrf();
     return me;
   },
+  // Kayıt ve e-postayla şifre yenileme (ADM-14; oturum öncesi). İstek uçları her durumda aynı 202'yi döner (hesabın
+  // varlığı sızmaz; AUT-02). Token yalnız e-postadaki bağlantının `#` parçasında gelir; burada yalnız gövdeye girer.
+  passwordForgot: (input: { identifier: string }) => call<void>('POST', '/admin/v1/auth/password/forgot', input),
+  passwordReset: (input: { token: string; password: string }) => call<void>('POST', '/admin/v1/auth/password/reset', input),
+  passwordRegister: (input: { username: string; email: string; name: string; password: string }) =>
+    call<void>('POST', '/admin/v1/auth/password/register', input),
+  passwordRegisterConfirm: (input: { token: string }) => call<void>('POST', '/admin/v1/auth/password/register/confirm', input),
   // Şifreli hesapta yeniden doğrulama: oturumlu, CSRF'li; SSO hesabı `startReauth` kullanır.
   passwordReauth: (input: { password: string; code: string }) => call<AdminMe>('POST', '/admin/v1/auth/password/reauth', input),
   // A-18 Yöneticiler (ADM-07)

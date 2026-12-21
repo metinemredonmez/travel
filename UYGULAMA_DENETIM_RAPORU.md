@@ -1431,6 +1431,50 @@ Otomatik denetimler: panel tip denetimi, ESLint, 8 test ve derleme; `@travel/aut
 
 - Karar 31: telefon için SMS sağlayıcısı, Apple için geliştirici hesabı ve açık https adresi.
 
+## 19. Panelde kayıt ve şifre yenileme, Loopo görünümlü iç ekran (21.12.2026)
+
+Sahibin sözleri: "login, register, her şey olması lazım", "şifremi unuttum ... her şeye kadar" (karar 30); iç ekran için "bak minimalist admin", "çok kötü içerisi, bu nasıl bir renk" (karar 32). Arka uç ADM-14 (migration 0065), panel formları 18. bölümdeki formların gerçek isteğe bağlanmış hâli.
+
+**Ortam:** Yerel üretim derlemeleri; panel `api-admin` (:3100), yalıtılmış yerel veritabanı, yerel worker (e-postaları dosyaya yazıyor, dışarı ileti yok). Tarayıcı: uygulamanın kendi tarayıcısı ve sahibin Chrome'u. Deneme hesapları `ece` (kayıtla açıldı, rolsüz) ve `deniz` (admin); şifreler, doğrulayıcı anahtarı ve bağlantı kodları depoda yok.
+
+### Doğrulanmış
+
+| # | Ne denendi | Sonuç |
+|---|---|---|
+| K1 | Kayıt formu (`/giris#kayit`) | Kullanıcı adı, e-posta, ad soyad, şifre; gönderince "E-postanı kontrol et" ([foto](docs/denetim/2026-12-21/adm-14-02-kayit-eposta-gonderildi.jpg)). Worker "Yönetim paneli hesabınızı doğrulayın" iletisini yazdı; bağlantı yapılandırılmış panel adresiyle başlıyor |
+| K2 | Doğrulama bağlantısı | `/giris/dogrula`: kod adres çubuğundan hemen silindi; hesap ancak "Hesabı doğrula"ya basınca açıldı → "Hesabın açıldı" ([foto](docs/denetim/2026-12-21/adm-14-04-hesap-acildi.jpg)) |
+| K3 | Aynı bağlantı ikinci kez | "Bağlantı geçersiz. Bağlantı geçersiz ya da süresi dolmuş." + Yeniden kayıt ol |
+| K4 | Şifremi unuttum | Kullanıcı adıyla istek → hesap olsun olmasın aynı "E-postanı kontrol et" metni; worker "Yönetim paneli şifrenizi yenileyin" iletisini yazdı |
+| K5 | Şifre yenileme | `/giris/sifre-yenile`: yeni şifre ve tekrarı → "Şifren yenilendi; doğrulama kodu yine istenir; açık oturumların kapatıldı" ([foto](docs/denetim/2026-12-21/adm-14-05-sifre-yenilendi.jpg)); "Yönetim paneli şifreniz değişti" bildirimi yazıldı |
+| K6 | Eski şifre | Yenilemeden sonra eski şifreyle giriş isteği 401 |
+| K7 | Yeni şifreyle giriş | Şifre → "Doğrulayıcıyı kur" (rolsüz yeni hesabın ilk girişi) |
+| K8 | Giriş yolları | `GET /admin/v1/auth/methods` → `sso` ve `register` açık (yerel profil) |
+| K9 | İç ekran (Genel bakış) | Açık menü, beyaz içerik paneli, ince çizgili kartlar; "Sorun yok" gri-mor, "Bakılmalı" kehribar; yeşil yok; Türkçe ([foto](docs/denetim/2026-12-21/adm-14-06-panel-ic-acik.jpg)). Sistem koyu modda olsa da açık açılıyor |
+| K10 | Sahibin Chrome'unda giriş | Yeni sekmede şifre + kodla panel açıldı; sahip: "evet girildi" |
+
+Otomatik denetimler: API birim 351/351, API entegrasyon 367/367 (yeni: admin-account-recovery 12, admin-sso-off 4), panel 11, `@travel/auth-layout` 15 (yeni: panelin içinde yeşil durum rengi yok), SAST 0, sır taraması 0, göç denetimi 0 hata, modül sınırları ihlalsiz.
+
+**Test edilmedi (tarayıcıda):** üretim profilinde kapalı kayıt (`register:false`, birim ve entegrasyon testinde var), SSO kapalı panelin görünüşü (entegrasyon testinde var), hız sınırı metinleri, süresi dolmuş bağlantı, mobil genişlik ve koyu tema bu turda.
+
+| Bulgu | Önem | Ne | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O21 | Orta | Yeni sürüm yayınlanınca önceden açık kalmış sekme eski ekranları göstermeyi sürdürüyor (sahibin Chrome'unda eski koyu, İngilizce giriş ekranı göründü; yeni sekmede doğru sürüm açıldı). Sayfa HTML'i `no-cache`, sorun bellekteki eski uygulama | Panel her istekte derleme kimliğini karşılaştırsın; değişmişse giriş ve sayfa geçişinde tam yeniden yükleme | ADM |
+| F-O23 | Orta (düzeltildi) | Şifreyle yeniden doğrulama penceresi kabuğun dışında çiziliyor, kabuğun renk değişkenlerini alamıyordu: pencerenin zemini ve alanları görünmüyor, yazılar sayfanın üstüne biniyordu (Yöneticiler, Hesabım) | `--ig-*` değişkenleri `.ig-overlay` ve `.ig-drawer` için de tanımlandı; tarayıcıda pencere beyaz zeminle göründü, rol talebi ve onayı bu pencereden geçti | ADM |
+| F-O22 | Düşük | Yerelde kayıt açık ve e-posta dosyaya yazılıyor; deneyen kişi doğrulama bağlantısını göremiyor | Yerel geliştirme için e-posta önizleme sayfası (yalnız `local` profilde) | ADM |
+
+### Varsayım (yorum; sahip doğrulamadı)
+
+- Kayıtla açılan hesap rolsüz: rolü bir admin verir (A-18). Kayıt üretimde alan adı listesi girilene kadar kapalı.
+- Loopo görünümünden yalnız düzen ve his alındı; renkler karar 29'daki airbnb paleti.
+
+### Öneri
+
+- F-O21 sunucuya ilk gerçek yayından önce kapansın; yoksa her güncellemede eski sekme karışıklık yaratır.
+
+### Açık soru
+
+- Üretimde panelden kayıt açılacak mı; açılacaksa hangi e-posta alan adları (`ADMIN_REGISTER_EMAIL_DOMAINS`)?
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

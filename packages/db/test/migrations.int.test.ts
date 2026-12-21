@@ -16,6 +16,8 @@ import { SYNTHETIC_IDS as S, seedSynthetic } from '../src/seed-synthetic.ts';
 const migratorUrl = process.env.DATABASE_URL_MIGRATOR_TEST ?? '';
 const apiUrl = process.env.DATABASE_URL_API_TEST ?? '';
 const workerUrl = process.env.DATABASE_URL_WORKER_TEST ?? '';
+// Panel rolü (0065 yetki denetimi); CI aynı değişkeni api-admin entegrasyon testleri için zaten verir.
+const adminUrl = process.env.DATABASE_URL_ADMIN_TEST ?? '';
 if (!migratorUrl || !apiUrl || !workerUrl) {
   throw new Error('DATABASE_URL_MIGRATOR_TEST, DATABASE_URL_API_TEST ve DATABASE_URL_WORKER_TEST gerekli');
 }
@@ -7104,8 +7106,8 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   // 1. Adım listesi tek kaynak; bilinmeyen adım ve sınır dışı grup reddedilir.
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
   // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
-  // 0064 `admin_password_attempt` adımını ekler.
-  assert.equal(list?.steps.length, 23);
+  // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration` adımını ekler.
+  assert.equal(list?.steps.length, 25);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -9167,5 +9169,418 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 23, worker_inner: false });
+  assert.deepEqual(again, { n: 25, worker_inner: false });
+});
+
+test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SES-02, AZ-05, DAT-01): bağlantı yalnız yerel hesaba, 30 dakika, tek kullanımlık, hesap başına tek; tüketim şifreyi değiştirir, oturumları ve biletleri kapatır, doğrulayıcıya dokunmaz; kayıt 60 dakika, adres başına tek, rolsüz hesap açar, çakışmada açmaz; şifre özeti kayıt bitince silinir; e-posta yalnız dört şablonla ve yalnız admin adresine; saklama 1 gün; panel rolü hesap ve kutu satırı yazamaz; geri alınır', async () => {
+  const run = Date.now().toString(36);
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  const one = async <T extends pg.QueryResultRow>(sql: string): Promise<T> => (await c.query<T>(sql)).rows[0] as T;
+  const fail = async (sql: string): Promise<string> => {
+    await c.query('SAVEPOINT s');
+    try {
+      await c.query(sql);
+      await c.query('RELEASE SAVEPOINT s');
+      return 'ok';
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT s');
+      const e = err as { code?: string; message?: string; constraint?: string };
+      return `${e.code ?? 'err'}:${e.constraint ?? e.message ?? ''}`;
+    }
+  };
+  const LOCAL = 'urn:travel:admin-local';
+  const email = (label: string) => `p65.${label}.${run}@example.test`;
+  const user = async (label: string, issuer: string) =>
+    (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+         VALUES ('${issuer}', 'p65-${label}-${run}', '${email(label)}', '${label}') RETURNING id`,
+      )
+    ).id;
+  const hash = (salt = 'A') => `$argon2id$v=19$m=19456,t=2,p=1$${salt.repeat(22)}$${'B'.repeat(43)}`;
+  let tokenByte = 16;
+  // Her çağrı yeni bir 32 baytlık token özeti üretir: `[ifade, hex]`.
+  const token = (): [string, string] => {
+    const hex = (tokenByte++).toString(16).padStart(2, '0').repeat(32);
+    return [`decode('${hex}', 'hex')`, hex];
+  };
+  const reset = (userId: string, t: string, extra: { cols?: string; vals?: string } = {}) =>
+    `INSERT INTO identity.admin_password_reset (id, admin_user_id, token_hash, expires_at${extra.cols ?? ''})
+     VALUES (uuidv7(), '${userId}', ${t}, now() + interval '30 minutes'${extra.vals ?? ''}) RETURNING id`;
+  const registration = (t: string, username: string, address: string, extra: { cols?: string; vals?: string; h?: string } = {}) =>
+    `INSERT INTO identity.admin_registration (id, token_hash, username, email, display_name, password_hash, expires_at${extra.cols ?? ''})
+     VALUES (uuidv7(), ${t}, '${username}', '${address}', 'Kerem', '${extra.h ?? hash()}', now() + interval '60 minutes'${extra.vals ?? ''}) RETURNING id`;
+  const sealed = `decode(repeat('5a', 49), 'hex'), decode(repeat('6b', 40), 'hex'), 1`;
+  const hmac = `decode(repeat('7c', 32), 'hex')`;
+  const enqueue = (template: string, to: string, minutes: string, secret: string, dedupe: string) =>
+    `SELECT identity.admin_enqueue_email(uuidv7(), '${template}', '${to}', ${hmac}, ${minutes}, ${secret}, '${dedupe}', 'req-p65', NULL) AS queued`;
+  try {
+    await c.query('BEGIN');
+    const selin = await user('selin', LOCAL);
+    const deniz = await user('deniz', LOCAL);
+    const sso = await user('sso', 'https://idp.example.test');
+    for (const [id, name] of [[selin, 'selin'], [deniz, 'deniz']] as const) {
+      await c.query(`INSERT INTO identity.admin_local_credential (admin_user_id, username, password_hash) VALUES ('${id}', '${name}-${run}', '${hash()}')`);
+    }
+    await c.query(`INSERT INTO identity.admin_totp (admin_user_id, secret_enc, last_step, confirmed_at) VALUES ('${selin}', decode(repeat('5a', 49), 'hex'), 100, now())`);
+
+    // 1. Yenileme bağlantısı: yalnız yerel hesaba (AUT-04); bekleyen başlar; en çok 30 dakika; hesap başına tek bekleyen.
+    assert.match(await fail(reset(sso, token()[0])), /^55000:password reset requires a local admin account/);
+    assert.match(await fail(reset(selin, token()[0], { cols: ', status, finished_at', vals: `, 'used', now()` })), /^55000:admin password reset must start pending/);
+    assert.match(await fail(`INSERT INTO identity.admin_password_reset (id, admin_user_id, token_hash, expires_at)
+                             VALUES (uuidv7(), '${selin}', ${token()[0]}, now() + interval '31 minutes')`), /^23514:admin_password_reset_expiry_ck/);
+    assert.match(await fail(`INSERT INTO identity.admin_password_reset (id, admin_user_id, token_hash, expires_at)
+                             VALUES (uuidv7(), '${selin}', decode(repeat('01', 31), 'hex'), now() + interval '30 minutes')`), /^23514:admin_password_reset_hash_ck/);
+    const [r1, r1hex] = token();
+    const reset1 = (await one<{ id: string }>(reset(selin, r1))).id;
+    assert.match(await fail(reset(selin, token()[0])), /^23505:admin_password_reset_pending_uq/);
+    assert.match(await fail(reset(deniz, r1)), /^23505:admin_password_reset_token_uq/);
+    const setReset = (id: string, change: string) => `UPDATE identity.admin_password_reset SET ${change} WHERE id = '${id}'`;
+    assert.match(await fail(setReset(reset1, `expires_at = expires_at + interval '1 minute'`)), /^55000:admin password reset binding is immutable/);
+    assert.match(await fail(setReset(reset1, `token_hash = ${token()[0]}`)), /^55000:admin password reset binding is immutable/);
+    assert.match(await fail(setReset(reset1, `admin_user_id = '${deniz}'`)), /^55000:admin password reset binding is immutable/);
+
+    // 2. Tüketim: yanlış token ve biçimsiz değer; doğru token şifreyi değiştirir, oturumu ve bileti kapatır, TOTP kalır.
+    const sessionOf = async (userId: string) =>
+      (
+        await one<{ id: string }>(
+          `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+           VALUES (${token()[0]}, '${userId}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`,
+        )
+      ).id;
+    const s1 = await sessionOf(selin);
+    const s2 = await sessionOf(deniz);
+    const ticket = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_password_attempt (id, admin_user_id, binding_hash, stage, expires_at)
+         VALUES (uuidv7(), '${selin}', ${token()[0]}, 'totp', now() + interval '10 minutes') RETURNING id`,
+      )
+    ).id;
+    const consume = (t: string, h = hash('C')) => `SELECT identity.admin_reset_password(${t}, '${h}')::text AS id`;
+    assert.equal((await one<{ id: string | null }>(consume(token()[0]))).id, null);
+    assert.match(await fail(`SELECT identity.admin_reset_password(decode('01', 'hex'), '${hash()}')`), /^22023:/);
+    assert.match(await fail(`SELECT identity.admin_reset_password(${r1}, NULL)`), /^22023:/);
+    assert.match(await fail(consume(r1, 'duz-metin')), /^23514:admin_local_credential_hash_ck/);
+    assert.equal((await one<{ id: string | null }>(consume(r1))).id, selin);
+    const after1 = await one<{ h: string; changed: boolean; s1: string | null; s2: string | null; t: string; step: number; st: string; done: boolean }>(
+      `SELECT (SELECT password_hash FROM identity.admin_local_credential WHERE admin_user_id = '${selin}') AS h,
+              (SELECT password_changed_at > created_at FROM identity.admin_local_credential WHERE admin_user_id = '${selin}') AS changed,
+              (SELECT revoke_reason FROM identity.admin_session WHERE id = '${s1}') AS s1,
+              (SELECT revoke_reason FROM identity.admin_session WHERE id = '${s2}') AS s2,
+              (SELECT status FROM identity.admin_password_attempt WHERE id = '${ticket}') AS t,
+              (SELECT last_step FROM identity.admin_totp WHERE admin_user_id = '${selin}')::int AS step,
+              (SELECT status FROM identity.admin_password_reset WHERE id = '${reset1}') AS st,
+              (SELECT finished_at IS NOT NULL FROM identity.admin_password_reset WHERE id = '${reset1}') AS done`,
+    );
+    assert.deepEqual(after1, { h: hash('C'), changed: true, s1: 'security', s2: null, t: 'failed', step: 100, st: 'used', done: true });
+    //    Kullanılan bağlantı ikinci kez geçmez ve değiştirilemez.
+    assert.equal((await one<{ id: string | null }>(consume(r1, hash('D')))).id, null);
+    assert.match(await fail(setReset(reset1, `status = 'pending', finished_at = NULL`)), /^55000:admin password reset is finished/);
+    assert.equal(r1hex.length, 64);
+
+    // 3. Süresi geçen bağlantı tüketilmez (fonksiyon NULL, doğrudan yazma da reddedilir); devre dışı hesapta da NULL.
+    const [r2] = token();
+    const reset2 = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_password_reset (id, admin_user_id, token_hash, created_at, expires_at)
+         VALUES (uuidv7(), '${deniz}', ${r2}, now() - interval '31 minutes', now() - interval '1 minute') RETURNING id`,
+      )
+    ).id;
+    assert.equal((await one<{ id: string | null }>(consume(r2))).id, null);
+    assert.match(await fail(setReset(reset2, `status = 'used', finished_at = now()`)), /^55000:admin password reset is expired/);
+    assert.equal(await fail(setReset(reset2, `status = 'superseded', finished_at = now()`)), 'ok');
+    const [r3] = token();
+    await c.query(reset(deniz, r3));
+    await c.query(`UPDATE identity.admin_user SET status = 'disabled', disabled_at = now() WHERE id = '${deniz}'`);
+    assert.equal((await one<{ id: string | null }>(consume(r3))).id, null);
+    assert.equal((await one<{ h: string }>(`SELECT password_hash AS h FROM identity.admin_local_credential WHERE admin_user_id = '${deniz}'`)).h, hash());
+
+    // 4. Kayıt: kurallar admin hesabıyla aynı; yalnız Argon2id; bekleyen başlar, en çok 60 dakika, adres başına tek.
+    const adres = email('kerem');
+    for (const bad of ['ab', 'Kerem', 'kerem@x', '-kerem', 'a'.repeat(33)]) {
+      assert.match(await fail(registration(token()[0], bad, adres)), /^23514:admin_registration_username_ck/, bad);
+    }
+    assert.match(await fail(registration(token()[0], `kerem-${run}`, adres.toUpperCase())), /^23514:admin_registration_email_ck/);
+    assert.match(await fail(registration(token()[0], `kerem-${run}`, adres, { h: 'duz-metin' })), /^23514:admin_registration_password_ck/);
+    assert.match(await fail(registration(token()[0], `kerem-${run}`, adres, { cols: ', status, finished_at', vals: `, 'superseded', now()` })), /^55000:admin registration must start pending/);
+    assert.match(await fail(`INSERT INTO identity.admin_registration (id, token_hash, username, email, display_name, password_hash, expires_at)
+                             VALUES (uuidv7(), ${token()[0]}, 'kerem-${run}', '${adres}', 'Kerem', '${hash()}', now() + interval '61 minutes')`), /^23514:admin_registration_expiry_ck/);
+    const [g1] = token();
+    const reg1 = (await one<{ id: string }>(registration(g1, `kerem-${run}`, adres))).id;
+    assert.match(await fail(registration(token()[0], `kerem2-${run}`, adres)), /^23505:admin_registration_pending_email_uq/);
+    const setReg = (id: string, change: string) => `UPDATE identity.admin_registration SET ${change} WHERE id = '${id}'`;
+    assert.match(await fail(setReg(reg1, `password_hash = '${hash('C')}'`)), /^55000:admin registration password is immutable/);
+    assert.match(await fail(setReg(reg1, `username = 'baska-${run}'`)), /^55000:admin registration identity is immutable/);
+    assert.match(await fail(setReg(reg1, `email = '${email('baska')}'`)), /^55000:admin registration identity is immutable/);
+    //    Yeni istek eskisini kapatır; kapanan kaydın şifre özeti silinir (DAT-01).
+    assert.equal(await fail(setReg(reg1, `status = 'superseded', finished_at = now()`)), 'ok');
+    assert.equal((await one<{ h: string | null }>(`SELECT password_hash AS h FROM identity.admin_registration WHERE id = '${reg1}'`)).h, null);
+    assert.equal((await one<{ outcome: string }>(`SELECT outcome FROM identity.admin_complete_registration(${g1})`)).outcome, 'invalid');
+
+    // 5. Tamamlama: rolsüz yerel hesap ve şifresi açılır; kayıt tamamlanır, özet silinir; ikinci kez geçmez.
+    const [g2] = token();
+    const reg2 = (await one<{ id: string }>(registration(g2, `kerem-${run}`, adres))).id;
+    assert.match(await fail(`SELECT * FROM identity.admin_complete_registration(decode('01', 'hex'))`), /^22023:/);
+    const done = await one<{ outcome: string; admin_id: string }>(`SELECT outcome, admin_id::text FROM identity.admin_complete_registration(${g2})`);
+    assert.equal(done.outcome, 'completed');
+    const account = await one<Record<string, unknown>>(
+      `SELECT u.idp_issuer AS issuer, u.email, u.display_name AS name, u.status, c.username, c.password_hash AS h,
+              (SELECT count(*) FROM identity.admin_role_assignment a WHERE a.admin_user_id = u.id)::int AS roles,
+              (SELECT count(*) FROM identity.admin_totp t WHERE t.admin_user_id = u.id)::int AS totp,
+              (SELECT status FROM identity.admin_registration WHERE id = '${reg2}') AS reg,
+              (SELECT password_hash FROM identity.admin_registration WHERE id = '${reg2}') AS reg_hash,
+              (SELECT admin_user_id::text FROM identity.admin_registration WHERE id = '${reg2}') AS reg_user
+         FROM identity.admin_user u JOIN identity.admin_local_credential c ON c.admin_user_id = u.id WHERE u.id = '${done.admin_id}'`,
+    );
+    assert.deepEqual(account, {
+      issuer: LOCAL,
+      email: adres,
+      name: 'Kerem',
+      status: 'active',
+      username: `kerem-${run}`,
+      h: hash(),
+      roles: 0,
+      totp: 0,
+      reg: 'completed',
+      reg_hash: null,
+      reg_user: done.admin_id,
+    });
+    assert.equal((await one<{ outcome: string }>(`SELECT outcome FROM identity.admin_complete_registration(${g2})`)).outcome, 'invalid');
+    assert.match(await fail(setReg(reg2, `status = 'pending', finished_at = NULL, admin_user_id = NULL`)), /^55000:admin registration is finished/);
+
+    // 6. Çakışma: kullanıcı adı alınmış ya da adres herhangi bir admin hesabında (SSO dahil) → hesap açılmaz, kayıt kapanır.
+    const users = async () => (await one<{ n: number }>(`SELECT count(*)::int AS n FROM identity.admin_user`)).n;
+    for (const [username, address] of [[`selin-${run}`, email('yeni1')], [`yeni-${run}`, email('sso')]] as const) {
+      const [g] = token();
+      const reg = (await one<{ id: string }>(registration(g, username, address))).id;
+      const before = await users();
+      const res = await one<{ outcome: string; admin_id: string | null }>(`SELECT outcome, admin_id::text FROM identity.admin_complete_registration(${g})`);
+      assert.deepEqual(res, { outcome: 'conflict', admin_id: null }, username);
+      assert.equal(await users(), before);
+      assert.deepEqual(await one(`SELECT status, password_hash FROM identity.admin_registration WHERE id = '${reg}'`), { status: 'conflict', password_hash: null });
+    }
+    //    Süresi geçen kayıt hesaba çevrilmez.
+    const [g3] = token();
+    const reg3 = (
+      await one<{ id: string }>(
+        `INSERT INTO identity.admin_registration (id, token_hash, username, email, display_name, password_hash, created_at, expires_at)
+         VALUES (uuidv7(), ${g3}, 'eski-${run}', '${email('eski')}', 'Ayla', '${hash()}', now() - interval '61 minutes', now() - interval '1 minute') RETURNING id`,
+      )
+    ).id;
+    assert.equal((await one<{ outcome: string }>(`SELECT outcome FROM identity.admin_complete_registration(${g3})`)).outcome, 'invalid');
+    assert.match(await fail(setReg(reg3, `status = 'completed', finished_at = now(), admin_user_id = '${selin}'`)), /^55000:admin registration is expired/);
+
+    // 7. Güvenlik e-postası: yalnız dört şablon; bağlantılıda gizli yük ve süre zorunlu, bildirimde yasak; alıcı serbest
+    //    değil; satır ve `email.queued` olayı birlikte; aynı tekilleştirme anahtarı ikinci ileti üretmez (MAIL-01).
+    assert.match(await fail(enqueue('login_code', email('selin'), '10', sealed, `admin-reset-${run}a`)), /^22023:template is not an admin security email/);
+    assert.match(await fail(enqueue('trip_notice', email('selin'), 'NULL', 'NULL, NULL, NULL', `admin-reset-${run}a`)), /^22023:template is not an admin security email/);
+    assert.match(await fail(enqueue('admin_password_reset', email('selin'), '30', 'NULL, NULL, NULL', `admin-reset-${run}a`)), /^22023:link email requires a sealed secret/);
+    assert.match(await fail(enqueue('admin_password_reset', email('selin'), '61', sealed, `admin-reset-${run}a`)), /^22023:link email requires a sealed secret/);
+    assert.match(await fail(enqueue('admin_password_changed', email('selin'), 'NULL', sealed, `admin-changed-${run}a`)), /^22023:notice email carries no secret/);
+    assert.match(await fail(enqueue('admin_password_changed', email('selin'), '30', 'NULL, NULL, NULL', `admin-changed-${run}a`)), /^22023:notice email carries no secret/);
+    assert.match(await fail(enqueue('admin_password_changed', email('selin'), 'NULL', 'NULL, NULL, NULL', `serbest-${run}`)), /^22023:invalid admin email arguments/);
+    assert.match(await fail(enqueue('admin_password_changed', email('selin').toUpperCase(), 'NULL', 'NULL, NULL, NULL', `admin-changed-${run}a`)), /^22023:invalid admin email arguments/);
+    assert.match(await fail(enqueue('admin_password_changed', email('yabanci'), 'NULL', 'NULL, NULL, NULL', `admin-changed-${run}a`)), /^55000:recipient is not an admin account/);
+    assert.match(await fail(enqueue('admin_register_verify', email('yabanci'), '60', sealed, `admin-verify-${run}a`)), /^55000:recipient is not a pending registration/);
+    assert.match(await fail(enqueue('admin_register_verify', adres, '60', sealed, `admin-verify-${run}a`)), /^55000:recipient is not a pending registration/);
+    const outboxBefore = (await one<{ n: number }>(`SELECT count(*)::int AS n FROM platform.outbox WHERE event_type = 'email.queued'`)).n;
+    assert.equal((await one<{ queued: boolean }>(enqueue('admin_password_reset', email('selin'), '30', sealed, `admin-reset-${run}b`))).queued, true);
+    assert.equal((await one<{ queued: boolean }>(enqueue('admin_password_reset', email('selin'), '30', sealed, `admin-reset-${run}b`))).queued, false);
+    assert.equal((await one<{ queued: boolean }>(enqueue('admin_password_changed', email('sso'), 'NULL', 'NULL, NULL, NULL', `admin-changed-${run}b`))).queued, true);
+    const mail = await one<Record<string, unknown>>(
+      `SELECT e.category, e.template_code AS template, e.template_version AS version, e.payload, e.status,
+              e.secret_key_version AS kv, abs(extract(epoch FROM e.not_after - (now() + interval '30 minutes'))) < 1 AS not_after,
+              o.aggregate_type AS agg, o.event_type AS ev, o.payload->>'category' AS ev_category,
+              (o.payload->>'emailOutboxId') = e.id::text AS ev_id, o.metadata->>'requestId' AS req
+         FROM notifications.email_outbox e JOIN platform.outbox o ON o.aggregate_id = e.id
+        WHERE e.dedupe_key = 'admin-reset-${run}b'`,
+    );
+    assert.deepEqual(mail, {
+      category: 'security',
+      template: 'admin_password_reset',
+      version: '1',
+      payload: { validMinutes: 30 },
+      status: 'pending',
+      kv: 1,
+      not_after: true,
+      agg: 'email',
+      ev: 'email.queued',
+      ev_category: 'security',
+      ev_id: true,
+      req: 'req-p65',
+    });
+    assert.equal((await one<{ n: number }>(`SELECT count(*)::int AS n FROM platform.outbox WHERE event_type = 'email.queued'`)).n, outboxBefore + 2);
+    const [g4] = token();
+    await c.query(registration(g4, `zeynep-${run}`, email('zeynep')));
+    assert.equal((await one<{ queued: boolean }>(enqueue('admin_register_verify', email('zeynep'), '60', sealed, `admin-verify-${run}b`))).queued, true);
+    assert.equal(
+      (await one<{ p: unknown; s: boolean }>(`SELECT payload AS p, secret_payload_ciphertext IS NOT NULL AS s FROM notifications.email_outbox WHERE dedupe_key = 'admin-verify-${run}b'`)).s,
+      true,
+    );
+
+    // 8. Saklama: süresi 1 günden önce geçen bağlantı ve kayıt silinir, yenisi kalır; grup sınırı; öteki adımlar 0064'te.
+    for (const table of ['admin_password_reset', 'admin_registration']) {
+      await c.query(`ALTER TABLE identity.${table} DISABLE TRIGGER ${table}_guard`);
+    }
+    await c.query(`UPDATE identity.admin_password_reset SET created_at = now() - interval '2 days', expires_at = now() - interval '2 days' + interval '30 minutes' WHERE id = '${reset1}'`);
+    await c.query(`UPDATE identity.admin_registration SET created_at = now() - interval '2 days', expires_at = now() - interval '2 days' + interval '60 minutes' WHERE id IN ('${reg1}', '${reg2}')`);
+    for (const table of ['admin_password_reset', 'admin_registration']) {
+      await c.query(`ALTER TABLE identity.${table} ENABLE TRIGGER ${table}_guard`);
+    }
+    const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
+    assert.equal(steps.length, 25);
+    assert.deepEqual(steps.slice(-3), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
+    for (const step of ['admin_password_reset', 'admin_registration']) {
+      assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
+      assert.match(await fail(`SELECT platform.retention_step('${step}', 5001)`), /^22023:/);
+    }
+    assert.equal((await one<{ n: number }>(`SELECT platform.retention_step('admin_registration', 1) AS n`)).n, 1);
+    assert.ok((await one<{ n: number }>(`SELECT platform.retention_step('admin_registration', 5000) AS n`)).n >= 1);
+    assert.ok((await one<{ n: number }>(`SELECT platform.retention_step('admin_password_reset', 5000) AS n`)).n >= 1);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_password_reset WHERE id = '${reset1}'`)).rowCount, 0);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_registration WHERE id IN ('${reg1}', '${reg2}')`)).rowCount, 0);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_password_reset WHERE id = '${reset2}'`)).rowCount, 1);
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_registration WHERE id = '${reg3}'`)).rowCount, 1);
+    //    Hesap kaydı silinen kayıtla gitmez.
+    assert.equal((await c.query(`SELECT 1 FROM identity.admin_user WHERE id = '${done.admin_id}'`)).rowCount, 1);
+    assert.equal(typeof (await one<{ n: number }>(`SELECT platform.retention_step('admin_password_attempt', 10) AS n`)).n, 'number');
+    assert.match(await fail(`SELECT platform.retention_step('consent_record', 10)`), /unknown retention step/);
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+
+  // 9. Yetkiler (AZ-05, AUT-04): panel süreci bağlantı ve kayıt açar ve kapatır; token ve şifre özetini kayıtta okuyamaz;
+  //    hesap ve şifre zamanı yazamaz, e-posta ve olay kutusuna doğrudan yazamaz; yalnız üç fonksiyonu çağırır.
+  //    api ve worker tabloları ve fonksiyonları göremez; worker yalnız adım fonksiyonunu çağırır.
+  const [priv] = await query<Record<string, boolean>>(
+    migratorUrl,
+    `SELECT has_table_privilege('app_admin', 'identity.admin_password_reset', 'SELECT') AS reset_select,
+            has_column_privilege('app_admin', 'identity.admin_password_reset', 'token_hash', 'INSERT') AS reset_insert,
+            has_column_privilege('app_admin', 'identity.admin_password_reset', 'status', 'INSERT') AS reset_insert_status,
+            has_column_privilege('app_admin', 'identity.admin_password_reset', 'created_at', 'INSERT') AS reset_insert_created,
+            has_column_privilege('app_admin', 'identity.admin_password_reset', 'status', 'UPDATE') AS reset_status,
+            has_column_privilege('app_admin', 'identity.admin_password_reset', 'token_hash', 'UPDATE') AS reset_token,
+            has_column_privilege('app_admin', 'identity.admin_password_reset', 'expires_at', 'UPDATE') AS reset_expiry,
+            has_table_privilege('app_admin', 'identity.admin_password_reset', 'DELETE') AS reset_delete,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'username', 'SELECT') AS reg_select,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'token_hash', 'SELECT') AS reg_select_token,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'password_hash', 'SELECT') AS reg_select_hash,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'display_name', 'SELECT') AS reg_select_name,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'password_hash', 'INSERT') AS reg_insert,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'status', 'INSERT') AS reg_insert_status,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'admin_user_id', 'INSERT') AS reg_insert_user,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'status', 'UPDATE') AS reg_status,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'admin_user_id', 'UPDATE') AS reg_user,
+            has_column_privilege('app_admin', 'identity.admin_registration', 'password_hash', 'UPDATE') AS reg_hash,
+            has_table_privilege('app_admin', 'identity.admin_registration', 'DELETE') AS reg_delete,
+            has_table_privilege('app_admin', 'identity.admin_local_credential', 'INSERT') AS cred_insert,
+            has_column_privilege('app_admin', 'identity.admin_local_credential', 'password_changed_at', 'UPDATE') AS cred_changed,
+            has_table_privilege('app_admin', 'identity.admin_user', 'INSERT') AS user_insert,
+            has_table_privilege('app_admin', 'notifications.email_outbox', 'INSERT') AS mail_insert,
+            has_table_privilege('app_admin', 'notifications.email_outbox', 'SELECT') AS mail_select,
+            has_table_privilege('app_admin', 'platform.outbox', 'INSERT') AS outbox_insert,
+            has_function_privilege('app_admin', 'identity.admin_reset_password(bytea,text)', 'EXECUTE') AS admin_reset_fn,
+            has_function_privilege('app_admin', 'identity.admin_complete_registration(bytea)', 'EXECUTE') AS admin_complete_fn,
+            has_function_privilege('app_admin', 'identity.admin_enqueue_email(uuid,text,text,bytea,integer,bytea,bytea,integer,text,text,text)', 'EXECUTE') AS admin_mail_fn,
+            has_function_privilege('public', 'identity.admin_reset_password(bytea,text)', 'EXECUTE') AS public_reset_fn,
+            has_function_privilege('public', 'identity.admin_complete_registration(bytea)', 'EXECUTE') AS public_complete_fn,
+            has_function_privilege('public', 'identity.admin_enqueue_email(uuid,text,text,bytea,integer,bytea,bytea,integer,text,text,text)', 'EXECUTE') AS public_mail_fn,
+            has_function_privilege('app_api', 'identity.admin_enqueue_email(uuid,text,text,bytea,integer,bytea,bytea,integer,text,text,text)', 'EXECUTE') AS api_mail_fn,
+            has_function_privilege('app_worker', 'identity.admin_reset_password(bytea,text)', 'EXECUTE') AS worker_reset_fn,
+            has_table_privilege('app_api', 'identity.admin_password_reset', 'SELECT') AS api_reset,
+            has_table_privilege('app_api', 'identity.admin_registration', 'SELECT') AS api_reg,
+            has_table_privilege('app_worker', 'identity.admin_password_reset', 'SELECT') AS worker_reset,
+            has_table_privilege('app_worker', 'identity.admin_registration', 'DELETE') AS worker_reg_delete,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker_step,
+            has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_step_0064,
+            has_function_privilege('public', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS public_step_0064,
+            has_function_privilege('app_admin', 'platform.retention_step(text,integer)', 'EXECUTE') AS admin_step`,
+  );
+  assert.deepEqual(priv, {
+    reset_select: true,
+    reset_insert: true,
+    reset_insert_status: false,
+    reset_insert_created: false,
+    reset_status: true,
+    reset_token: false,
+    reset_expiry: false,
+    reset_delete: false,
+    reg_select: true,
+    reg_select_token: false,
+    reg_select_hash: false,
+    reg_select_name: false,
+    reg_insert: true,
+    reg_insert_status: false,
+    reg_insert_user: false,
+    reg_status: true,
+    reg_user: false,
+    reg_hash: false,
+    reg_delete: false,
+    cred_insert: false,
+    cred_changed: false,
+    user_insert: false,
+    mail_insert: false,
+    mail_select: false,
+    outbox_insert: false,
+    admin_reset_fn: true,
+    admin_complete_fn: true,
+    admin_mail_fn: true,
+    public_reset_fn: false,
+    public_complete_fn: false,
+    public_mail_fn: false,
+    api_mail_fn: false,
+    worker_reset_fn: false,
+    api_reset: false,
+    api_reg: false,
+    worker_reset: false,
+    worker_reg_delete: false,
+    worker_step: true,
+    worker_step_0064: false,
+    public_step_0064: false,
+    admin_step: false,
+  });
+  // Panel rolüyle gerçek bağlantı: kutulara ve hesaba doğrudan yazamaz, başka şablonu kuyruğa koyamaz.
+  const hmacLit = `decode(repeat('7c', 32), 'hex')`;
+  await assert.rejects(
+    query(adminUrl, `INSERT INTO notifications.email_outbox (id, category, to_address_hmac, template_code, template_version) VALUES (uuidv7(), 'security', ${hmacLit}, 'login_code', '1')`),
+    /permission denied/,
+  );
+  await assert.rejects(
+    query(adminUrl, `INSERT INTO platform.outbox (id, aggregate_type, aggregate_id, event_type, event_version, payload) VALUES (uuidv7(), 'email', uuidv7(), 'email.queued', 1, '{}')`),
+    /permission denied/,
+  );
+  await assert.rejects(query(adminUrl, `INSERT INTO identity.admin_local_credential (admin_user_id, username, password_hash) VALUES (uuidv7(), 'x-${run}', 'x')`), /permission denied/);
+  await assert.rejects(query(adminUrl, 'SELECT token_hash FROM identity.admin_registration LIMIT 1'), /permission denied/);
+  await assert.rejects(
+    query(adminUrl, `SELECT identity.admin_enqueue_email(uuidv7(), 'login_code', 'ada@example.test', ${hmacLit}, 10, NULL, NULL, NULL, 'admin-code-${run}', NULL, NULL)`),
+    /not an admin security email/,
+  );
+  await assert.rejects(query(workerUrl, 'SELECT 1 FROM identity.admin_registration LIMIT 1'), /permission denied/);
+  await assert.rejects(query(workerUrl, `SELECT platform.retention_step_0064('admin_password_attempt', 10)`), /permission denied/);
+  assert.equal(typeof (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('admin_registration', 10) AS n`))[0]?.n, 'number');
+
+  // 10. Geri alma: tablolar, fonksiyonlar ve tetikleyiciler gider; saklama adımı 0064'e döner ve worker onu çağırır; yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 65).length);
+  const [back] = await query<Record<string, string | number | boolean | null>>(
+    migratorUrl,
+    `SELECT to_regclass('identity.admin_password_reset')::text AS reset, to_regclass('identity.admin_registration')::text AS reg,
+            to_regprocedure('identity.admin_reset_password(bytea,text)')::text AS reset_fn,
+            to_regprocedure('identity.admin_complete_registration(bytea)')::text AS complete_fn,
+            to_regprocedure('identity.admin_enqueue_email(uuid,text,text,bytea,integer,bytea,bytea,integer,text,text,text)')::text AS mail_fn,
+            to_regprocedure('platform.retention_step_0064(text,integer)')::text AS step_0064,
+            array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step(text,integer)', 'EXECUTE') AS worker`,
+  );
+  assert.deepEqual(back, { reset: null, reg: null, reset_fn: null, complete_fn: null, mail_fn: null, step_0064: null, n: 23, worker: true });
+  assert.equal(typeof (await query<{ n: number }>(workerUrl, `SELECT platform.retention_step('admin_password_attempt', 10) AS n`))[0]?.n, 'number');
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  const [again] = await query<{ n: number; worker_inner: boolean }>(
+    migratorUrl,
+    `SELECT array_length(platform.retention_steps(), 1) AS n,
+            has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_inner`,
+  );
+  assert.deepEqual(again, { n: 25, worker_inner: false });
 });

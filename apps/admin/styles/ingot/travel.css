@@ -27,16 +27,22 @@
   --fu-tint-1: #dcd8e0;
   --tr-info-soft: #f1ebf5;
   --tr-info-text: #5c3d78;
-  /* Koyu kenar menü (paketin ikinci tonu). */
-  --tr-nav-bg: #481e33;
-  --tr-nav-hover: #55263e;
-  --tr-nav-active: #63304a;
-  --tr-nav-line: #7a4560;
-  --tr-nav-ink: #ecdce4;
-  --tr-nav-label: #d2b7c5;
-  --tr-nav-strong: #f6f5f9;
-  --tr-nav-active-ink: #ffffff;
-  --tr-nav-active-icon: #eab8cb;
+  /* Açık kenar menü (Loopo gibi; sahip 21.12.2026 "bak minimalist admin"): menü ve çerçeve sayfa zemininde, içerik
+     beyaz panelde. Seçili öğe yumuşak zemin, simgesi ana renk. */
+  --tr-nav-bg: #f6f5f9;
+  --tr-nav-hover: #eeebf2;
+  --tr-nav-active: #ffffff;
+  --tr-nav-line: #e7e3eb;
+  --tr-nav-ink: #3b3142;
+  --tr-nav-label: #6f6675;
+  --tr-nav-strong: #1b1523;
+  --tr-nav-active-ink: #1b1523;
+  --tr-nav-active-icon: #872b48;
+  --tr-nav-active-shadow: inset 0 0 0 1px #e7e3eb;
+  /* Durum rozetleri yeşil değil (sahip: "yeşil kullanma"): "sorun yok" sakin gri-mor; uyarı ve hata Loopo'daki gibi. */
+  --fu-positive: #7d6f86;
+  --fu-positive-soft: #f0edf3;
+  --fu-positive-text: #54495c;
 }
 
 /* Koyu tema: zemin paketin en koyu tonu; ana düğme paketin süs vurgusu, üstünde koyu yazı. */
@@ -77,10 +83,22 @@
   --tr-nav-hover: #231b2b;
   --tr-nav-active: #2e2537;
   --tr-nav-line: #352b3f;
+  --tr-nav-ink: #ecdce4;
+  --tr-nav-label: #d2b7c5;
+  --tr-nav-strong: #f6f5f9;
+  --tr-nav-active-ink: #ffffff;
+  --tr-nav-active-icon: #eab8cb;
+  --tr-nav-active-shadow: inset 0 0 0 1px #352b3f;
+  --fu-positive: #b2a8b8;
+  --fu-positive-soft: #2e2537;
+  --fu-positive-text: #ddd4e2;
 }
 
-/* Ingot kabuğunun --ig-* değişkenleri --fu-* belirteçlerine bağlanır: koyu tema ve vurgu tek yerden değişir. */
-.ig-app {
+/* Ingot kabuğunun --ig-* değişkenleri --fu-* belirteçlerine bağlanır: koyu tema ve vurgu tek yerden değişir.
+   Pencere ve çekmece kabuğun dışında da çizilebilir (şifreyle yeniden doğrulama oturum katmanında): onlar da aynı değişkenleri alır. */
+.ig-app,
+.ig-overlay,
+.ig-drawer {
   --ig-font: var(--fu-font);
   --ig-pos: var(--fu-positive);
   --ig-pos-soft: var(--fu-positive-soft);
@@ -97,7 +115,7 @@
   --ig-muted: var(--fu-muted);
   --ig-faint: var(--fu-faint);
   --ig-surface: var(--fu-surface);
-  --ig-main: var(--fu-page);
+  --ig-main: var(--fu-surface);
   --ig-line: var(--fu-line);
   --ig-line-soft: var(--fu-hover);
   --ig-hover: var(--fu-hover);
@@ -119,7 +137,7 @@
   --ig-primary-shadow: var(--fu-shadow-button);
 }
 
-/* Menü koyu zeminde: kabuğun genel değişkenleri menü kapsamında koyu değerlere döner. */
+/* Menü kendi belirteçleriyle (açık temada açık, koyu temada koyu). */
 .ig-sidebar {
   --ig-ink: var(--tr-nav-strong);
   --ig-hover: var(--tr-nav-hover);
@@ -132,8 +150,7 @@
   --ig-nav-active-bg: var(--tr-nav-active);
   --ig-nav-active-ink: var(--tr-nav-active-ink);
   --ig-nav-active-icon: var(--tr-nav-active-icon);
-  --ig-nav-active-shadow: inset 2px 0 0 var(--tr-nav-active-icon);
-  color-scheme: dark;
+  --ig-nav-active-shadow: var(--tr-nav-active-shadow);
 }
 
 /* Uzun menü: gruplar kendi içinde kayar, alt öğeler sabit (kabuk düzeni; renk yok). */

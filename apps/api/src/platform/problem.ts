@@ -209,6 +209,43 @@ export const Problems = {
     title: 'Yeniden doğrulama başarısız',
     detail: 'Şifreyi ve doğrulama kodunu kontrol edip yeniden deneyin.',
   }),
+  /**
+   * Kurumsal SSO bu kurulumda kapalı (OIDC ayarı yok; Karar 30): SSO başlatma, dönüş ve SSO ile yeniden doğrulama.
+   * Şifreli giriş etkilenmez. SSO ile açılmış hesap SSO kapalıyken giriş yapamaz.
+   */
+  ssoDisabled: (): ProblemInit => ({
+    status: 403,
+    code: 'sso-disabled',
+    title: 'Kurumsal giriş kapalı',
+    detail: 'Bu kurulumda kurumsal hesapla giriş açık değil. Kullanıcı adı ve şifreyle giriş yapın.',
+  }),
+  /**
+   * Panelden kayıt kapalı (0065): staging/prod'da `ADMIN_REGISTER_EMAIL_DOMAINS` girilmemiş. Hesabı operatör komutu ya
+   * da yetkili bir admin açar.
+   */
+  registrationClosed: (): ProblemInit => ({
+    status: 403,
+    code: 'registration-closed',
+    title: 'Kayıt kapalı',
+    detail: 'Bu kurulumda panelden kayıt açık değil.',
+  }),
+  /**
+   * E-postadaki kayıt doğrulama ya da şifre yenileme bağlantısı geçersiz (0065): yok, süresi geçmiş, kullanılmış, yeni
+   * istekle geçersizleşmiş ya da başka bir amacın bağlantısı. Neden ayırt edilmez (AUT-02).
+   */
+  invalidToken: (): ProblemInit => ({
+    status: 400,
+    code: 'invalid-token',
+    title: 'Bağlantı geçersiz',
+    detail: 'Bağlantı geçersiz, süresi geçmiş ya da kullanılmış. Yeni bir bağlantı isteyin.',
+  }),
+  /** Kayıt doğrulandı ama kullanıcı adı ya da adres bu arada alınmış (0065): hesap açılmadı, kayıt kapandı. */
+  adminAccountConflict: (): ProblemInit => ({
+    status: 409,
+    code: 'conflict',
+    title: 'Hesap açılamadı',
+    detail: 'Bu kullanıcı adı ya da e-posta adresi artık kullanılamıyor. Yeniden kayıt olun.',
+  }),
   unauthenticated: (bearer = false): ProblemInit => ({
     status: 401,
     code: 'unauthenticated',

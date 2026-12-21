@@ -8,9 +8,11 @@ import { test } from 'node:test';
 import { addressHmac, secretAad } from '../../src/modules/notifications/address.js';
 import { FileMailTransport, MailTransportError } from '../../src/modules/notifications/mail-transport.js';
 import { renderEmail } from '../../src/modules/notifications/templates.js';
+import { loadWorkerConfig } from '../../src/platform/config.js';
 import { EnvelopeError, EnvelopeKey } from '../../src/platform/envelope.js';
 import { EVENTS, type EventPayloads, type EventType, FORBIDDEN_FIELD, validateEventPayload } from '../../src/platform/events.js';
 import { QUEUES, ROUTES, type Route, SCHEDULES } from '../../src/platform/queues.js';
+import { useTestEnv } from '../support/env.js';
 
 const SECRET = 'test-only-email-secret-kek-0123456789ab';
 
@@ -202,6 +204,63 @@ test('misafir kod şablonları (ACC-04, GRP-03 AC4, GRP-14): amaca göre başlı
   }
   for (const code of ['guest_upgrade_code', 'guest_rejoin_code', 'guest_merge_code']) {
     assert.throws(() => renderEmail(code, '1', { validMinutes: 10 }, { code: 'abc' }, ctx), /template_data_invalid/);
+  }
+});
+
+test('admin güvenlik şablonları (0065, MAIL-01): bağlantı panelin sabit origin\'inden, token # sonrasında; kişisel veri yok', () => {
+  const link = 'Z'.repeat(20) + '-_' + 'q'.repeat(21);
+  const ctx = { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: 'https://panel.ornek.app' };
+  const verify = renderEmail('admin_register_verify', '1', { validMinutes: 60 }, { link }, ctx);
+  assert.equal(verify.subject, 'Yönetim paneli hesabınızı doğrulayın');
+  assert.ok(verify.text.includes(`https://panel.ornek.app/giris/dogrula#${link}\r\n`));
+  assert.match(verify.text, /60 dakika geçerlidir/);
+  const reset = renderEmail('admin_password_reset', '1', { validMinutes: 30 }, { link }, ctx);
+  assert.equal(reset.subject, 'Yönetim paneli şifrenizi yenileyin');
+  assert.ok(reset.text.includes(`https://panel.ornek.app/giris/sifre-yenile#${link}\r\n`));
+  assert.match(reset.text, /30 dakika geçerlidir/);
+  assert.match(reset.text, /doğrulama uygulamanız değişmez/);
+  const exists = renderEmail('admin_register_exists', '1', {}, {}, ctx);
+  assert.equal(exists.subject, 'Yönetim paneli hesabınız zaten var');
+  const changed = renderEmail('admin_password_changed', '1', {}, {}, ctx);
+  assert.equal(changed.subject, 'Yönetim paneli şifreniz değişti');
+  for (const r of [exists, changed]) {
+    assert.ok(r.text.includes('Giriş sayfası: https://panel.ornek.app/giris\r\n'));
+    assert.doesNotMatch(r.text, /#/, 'bildirimde token yok');
+  }
+  for (const r of [verify, reset, exists, changed]) {
+    assert.doesNotMatch(r.text, /https:\/\/ornek\.app/, 'istemci uygulamasının origin\'i kullanılmaz');
+    assert.ok(r.text.endsWith('\r\n'));
+  }
+});
+
+test('admin güvenlik şablonları: panel origin\'i yoksa ya da veri bozuksa e-posta üretilmez', () => {
+  const link = 'A'.repeat(43);
+  for (const code of ['admin_register_verify', 'admin_password_reset', 'admin_register_exists', 'admin_password_changed']) {
+    for (const ctx of [{ appPublicOrigin: 'https://ornek.app' }, { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: null }]) {
+      assert.throws(() => renderEmail(code, '1', { validMinutes: 30 }, { link }, ctx), /template_origin_missing/, code);
+    }
+  }
+  const ctx = { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: 'https://panel.ornek.app' };
+  for (const code of ['admin_register_verify', 'admin_password_reset']) {
+    for (const bad of ['kisa', `${link}x`, `${link.slice(0, 42)}=`, 42, undefined]) {
+      assert.throws(() => renderEmail(code, '1', { validMinutes: 30 }, { link: bad }, ctx), /template_data_invalid/);
+    }
+    for (const minutes of [0, 61, 1.5, '30', undefined]) {
+      assert.throws(() => renderEmail(code, '1', { validMinutes: minutes }, { link }, ctx), /template_data_invalid/);
+    }
+  }
+  assert.throws(() => renderEmail('admin_password_reset', '2', { validMinutes: 30 }, { link }, ctx), /template_unknown/);
+});
+
+test('worker yapılandırması: ADMIN_PUBLIC_ORIGIN isteğe bağlı; girilirse yalnız origin (MAIL-01)', () => {
+  useTestEnv();
+  const env = { ...process.env };
+  delete env.ADMIN_PUBLIC_ORIGIN;
+  assert.equal(loadWorkerConfig(env).adminPublicOrigin, null);
+  assert.equal(loadWorkerConfig({ ...env, ADMIN_PUBLIC_ORIGIN: '' }).adminPublicOrigin, null);
+  assert.equal(loadWorkerConfig({ ...env, ADMIN_PUBLIC_ORIGIN: 'http://127.0.0.1:3100' }).adminPublicOrigin, 'http://127.0.0.1:3100');
+  for (const bad of ['http://127.0.0.1:3100/panel', 'panel.ornek.app', 'http://127.0.0.1:3100/?x=1']) {
+    assert.throws(() => loadWorkerConfig({ ...env, ADMIN_PUBLIC_ORIGIN: bad }), /ADMIN_PUBLIC_ORIGIN/, bad);
   }
 });
 

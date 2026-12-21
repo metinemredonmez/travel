@@ -160,6 +160,32 @@ export interface Database {
     expires_at: ColumnType<Date, RawBuilder<Date>, never>;
     finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
   };
+  /** Şifre yenileme bağlantısı (0065): yalnız token özeti; bağlama ve süre değişmez, durum tek yönlü (tetikleyici). */
+  'identity.admin_password_reset': {
+    id: ColumnType<string, string, never>;
+    admin_user_id: ColumnType<string, string, never>;
+    token_hash: ColumnType<Buffer, Buffer, never>;
+    status: ColumnType<string, never, string>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
+  /**
+   * Doğrulama bekleyen panel kaydı (0065). api-admin token ve şifre özetini yazar ama okuyamaz (sütun yetkisi); kaydı
+   * yalnız yeni istekle kapatır. Tamamlama migrator sahipli fonksiyonla.
+   */
+  'identity.admin_registration': {
+    id: ColumnType<string, string, never>;
+    token_hash: ColumnType<never, Buffer, never>;
+    username: ColumnType<string, string, never>;
+    email: ColumnType<string, string, never>;
+    display_name: ColumnType<never, string, never>;
+    password_hash: ColumnType<never, string, never>;
+    status: ColumnType<string, never, string>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, RawBuilder<Date>, never>;
+    finished_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+  };
   'identity.session': {
     id: Generated<string>;
     token_hash: Buffer;

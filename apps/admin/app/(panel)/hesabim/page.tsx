@@ -2,6 +2,7 @@
 // A-21 Hesabım (ADM-S): oturum, MFA, yeniden doğrulama (SES-03, ADM-07 AC2) ve çıkış (SES-04).
 import { useEffect, useState } from 'react';
 import { Card, FieldRow, Icons, PageHeader, Pill, useToast } from '@/components/ingot/shell/kit';
+import { ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
@@ -38,7 +39,7 @@ export default function AccountPage() {
     } catch (err) {
       session.handle(err);
       setBusy(false);
-      toast(m.common.error);
+      toast(err instanceof ApiError && err.kind === 'sso-disabled' ? m.login.ssoDisabled : m.common.error);
     }
   };
 

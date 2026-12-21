@@ -4,8 +4,11 @@
 // girişte doğrulayıcı uygulama kurulur: anahtar metin olarak ve "uygulamada aç" bağlantısıyla gösterilir, sonra ilk
 // kod girilir. Anahtar yalnız bellekte durur; saklanmaz, kaydedilmez. Yanlış kullanıcı adı ya da şifrede tek metin
 // (hesabın varlığı sızmaz; AUT-02). Şirket hesabıyla giriş (SSO; yerelde deneme hesabı) "veya"nın altında kalır.
-// Uçlar: docs/43-openapi-admin.yaml `adminPasswordLogin`, `adminPasswordVerify`; kayıt ve şifre sıfırlama uçları
-// sıradaki dilim (sözleşme taslak).
+// Uçlar: docs/43-openapi-admin.yaml `adminPasswordLogin`, `adminPasswordVerify`, `adminPasswordRegister`,
+// `adminPasswordForgot` (ADM-14). Açılışta `adminAuthMethods` okunur: SSO kurulumda kapalıysa şirket hesabı düğmesi
+// (yerelde deneme hesabı) çizilmez; kayıt kapalıysa kayıt görünümü "Kayıt şu an kapalı" der. Okunamazsa ikisi de
+// çizilir ve uçların kendisi yanıt verir (`sso-disabled`, `registration-closed`). Kayıt ve şifre yenileme isteğinden sonra hesap olsun olmasın aynı "gönderdik"
+// görünümü çıkar (AUT-02). Bağlantının açtığı sayfalar: /giris/dogrula ve /giris/sifre-yenile.
 // Görünümler: giriş, kayıt, şifremi unuttum, gizlilik ve hizmet sözleşmesi; adres parçasıyla paylaşılabilir
 // (`#kayit`, `#sifremi-unuttum`, `#gizlilik`, `#kosullar`). [HUKUK-UZMAN] Gizlilik ve sözleşme metinleri taslaktır (G-60).
 // Sade görünüm: kalın yazı yok; alan ve düğme geniş ekranda 40 px, dar ekranda 44 px; dar ekranda alan yazısı 16 px
@@ -13,6 +16,10 @@
 import { useRouter } from 'next/navigation';
 import type { PhotoName } from '@travel/auth-layout';
 import { AuthFrame, authButton } from '@/components/auth-frame';
+import {
+  AuthHeading, EMAIL, FieldError, FieldLabel, type FieldErrors, PASSWORD_MAX, PASSWORD_MIN, PasswordInput, USERNAME, field,
+  fieldErrorsFrom, focusInvalid, focusTitle, inkLink, length, plainButton, quietLink, tooManyText,
+} from '@/components/auth-form';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Icons } from '@/components/ingot/shell/kit';
 import { ApiError, api, goToIdp, rememberSso, safeReturn } from '@/lib/api';
@@ -39,19 +46,7 @@ function PhoneIcon() {
   );
 }
 
-function EyeIcon({ open }: { open: boolean }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden focusable="false">
-      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
-      <circle cx="12" cy="12" r="2.75" />
-      {!open && <path d="M4 20 20 4" />}
-    </svg>
-  );
-}
-
 const CODE = /^[0-9]{6}$/;
-/** Şifre kuralı (PWD-01): en az 12, en çok 128 karakter; karakter sınıfı zorunluluğu yok. */
-const PASSWORD_MAX = 128;
 /**
  * Ek giriş yolları (sahip, 21.12.2026: "telefondan olması lazım", "tercih Apple da olması lazım"; EKSIKLER karar 31).
  * Arka uçları yok: telefon SMS sağlayıcısını (K9), Apple geliştirici hesabını ve yayında bir https adresini bekliyor.
@@ -83,18 +78,6 @@ function viewFromHash(hash: string): View {
   return (Object.keys(HASH) as View[]).find((view) => view !== 'login' && HASH[view] === hash) ?? 'login';
 }
 
-const length = (v: string) => [...v].length;
-
-const field =
-  'h-11 w-full rounded-fu-md border border-fu-line bg-fu-surface px-3 text-base text-fu-ink placeholder:text-fu-faint focus-visible:border-fu-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fu-accent aria-invalid:border-fu-negative-text lg:h-10 lg:text-sm';
-const quietLink =
-  'inline-flex min-h-11 min-w-11 items-center rounded-fu-sm text-fu-muted underline-offset-4 hover:text-fu-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
-const inkLink =
-  'inline-flex min-h-11 min-w-11 items-center rounded-fu-sm text-fu-ink underline underline-offset-4 decoration-fu-line hover:decoration-fu-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent';
-const plainButton =
-  'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-fu-md border border-fu-line bg-fu-surface px-4 text-sm text-fu-ink transition-colors hover:bg-fu-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fu-accent disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-10';
-const label = 'text-sm text-fu-muted';
-
 export default function LoginPage() {
   const { m } = useI18n();
   const router = useRouter();
@@ -102,9 +85,13 @@ export default function LoginPage() {
   const [step, setStep] = useState<Step>({ kind: 'password' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [fieldErrs, setFieldErrs] = useState<FieldErrors>({});
+  /** Kayıt ya da şifre yenileme isteği gitti: "gönderdik" görünümü (hesap olsun olmasın aynı). */
+  const [sent, setSent] = useState<'register' | 'forgot' | null>(null);
   const [methodNote, setMethodNote] = useState<string | null>(null);
   const [local, setLocal] = useState(false);
+  /** Kurulumda açık yollar; okunana kadar null (SSO düğmesi bir görünüp bir kaybolmasın diye o ana kadar çizilmez). */
+  const [methods, setMethods] = useState<{ sso: boolean; register: boolean } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -120,21 +107,22 @@ export default function LoginPage() {
       setView(viewFromHash(window.location.hash));
       setStep({ kind: 'password' });
       setError(null);
-      setNotice(null);
+      setFieldErrs({});
+      setSent(null);
       setPassword('');
     };
     window.addEventListener('hashchange', onHash);
     // Açık oturum varsa doğrudan panele.
     api.me().then(() => router.replace('/'), () => undefined);
+    api.authMethods().then(setMethods, () => setMethods({ sso: true, register: true }));
     return () => window.removeEventListener('hashchange', onHash);
   }, [router]);
-
-  const focusTitle = () => requestAnimationFrame(() => document.getElementById('auth-title')?.focus());
 
   const reset = () => {
     setError(null);
     setMethodNote(null);
-    setNotice(null);
+    setFieldErrs({});
+    setSent(null);
     setPassword('');
     setCode('');
     setShowPassword(false);
@@ -145,7 +133,6 @@ export default function LoginPage() {
     setStep({ kind: 'password' });
     reset();
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${HASH[next]}`);
-    // Görünüm değişince odak yeni başlığa gider (ekran okuyucu yeni içeriği okur).
     focusTitle();
   };
 
@@ -169,14 +156,16 @@ export default function LoginPage() {
       const r = await api.startSso();
       rememberSso({ attemptId: r.attemptId, purpose: 'login', returnTo: takeReturn() ?? '/' });
       goToIdp(r.authorizationUrl);
-    } catch {
+    } catch (err) {
       setBusy(false);
-      setError(m.login.failed);
+      if (err instanceof ApiError && err.kind === 'sso-disabled') {
+        setMethods((v) => ({ register: v?.register ?? true, sso: false }));
+        setError(m.login.ssoDisabled);
+      } else setError(m.login.failed);
     }
   };
 
-  const tooMany = (err: unknown) =>
-    err instanceof ApiError && err.retryAfterSeconds !== null ? m.login.tooManyWait(err.retryAfterSeconds) : m.login.tooMany;
+  const tooMany = (err: unknown) => tooManyText(err, m);
 
   const signIn = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -228,30 +217,75 @@ export default function LoginPage() {
     }
   };
 
-  // Kayıt ve şifre yenileme uçları sıradaki dilim (sözleşme taslak): o gelene kadar istek gönderilmez, dürüst not çıkar.
-  const register = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setError(null);
-    setNotice(m.login.registerNotOpen);
+  /** Kayıt ve şifre yenileme isteğinin ortak hata yolu: alan hatası alanın altında, ötekiler formun altında. */
+  const failed = (err: unknown, closedText?: string) => {
+    const fields = fieldErrorsFrom(err, m);
+    if (fields !== null) {
+      setFieldErrs(fields);
+      if (fields['/password'] !== undefined) setPassword('');
+      focusInvalid();
+      return;
+    }
+    setPassword('');
+    if (closedText !== undefined && err instanceof ApiError && err.status === 403 && err.kind === 'registration-closed') setError(closedText);
+    else if (err instanceof ApiError && err.status === 429) setError(tooMany(err));
+    else setError(m.login.unavailable);
   };
 
-  const forgot = (e: FormEvent<HTMLFormElement>) => {
+  const register = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const input = { username: username.trim(), email: email.trim(), name: name.trim(), password };
+    const errs: Record<string, string> = {};
+    if (!USERNAME.test(input.username)) errs['/username'] = input.username === '' ? m.login.fieldRequired : m.login.usernameFormat;
+    if (!EMAIL.test(input.email) || input.email.length > 254) errs['/email'] = input.email === '' ? m.login.fieldRequired : m.login.emailInvalid;
+    if (input.name === '') errs['/name'] = m.login.fieldRequired;
+    if (length(password) < PASSWORD_MIN) errs['/password'] = password === '' ? m.login.fieldRequired : m.login.passwordShort;
+    else if (length(password) > PASSWORD_MAX) errs['/password'] = m.login.passwordLong;
     setError(null);
-    setNotice(m.login.resetNotOpen);
+    setFieldErrs(errs);
+    if (Object.keys(errs).length > 0) {
+      focusInvalid();
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.passwordRegister(input);
+      setPassword('');
+      setShowPassword(false);
+      setSent('register');
+      focusTitle();
+    } catch (err) {
+      failed(err, m.login.registerClosed);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const heading = (title: string, lead: string) => (
-    <header className="mb-6 text-center">
-      <h1 id="auth-title" tabIndex={-1} className="text-2xl font-normal leading-tight tracking-tight text-fu-ink focus:outline-none">
-        {title}
-      </h1>
-      <p className="mt-1.5 text-sm text-fu-muted">{lead}</p>
-    </header>
-  );
+  const forgot = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const id = identifier.trim();
+    setError(null);
+    if (length(id) < 3 || id.length > 254) {
+      setFieldErrs({ '/identifier': m.login.identifierMissing });
+      focusInvalid();
+      return;
+    }
+    setFieldErrs({});
+    setBusy(true);
+    try {
+      await api.passwordForgot({ identifier: id });
+      setSent('forgot');
+      focusTitle();
+    } catch (err) {
+      failed(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const heading = (title: string, lead: string) => <AuthHeading title={title} lead={lead} />;
 
   const alert = error !== null && <p role="alert" id="auth-error" className="mt-3 text-sm text-fu-negative-text">{error}</p>;
-  const status = notice !== null && <p role="status" className="mt-3 text-sm text-fu-ink">{notice}</p>;
 
   const submitButton = (text: string) => (
     <button type="submit" className={`${authButton} mt-4`} disabled={busy}>
@@ -259,38 +293,26 @@ export default function LoginPage() {
     </button>
   );
 
-  const row = (htmlFor: string, text: string) => (
-    <div className="flex min-h-11 items-center">
-      <label htmlFor={htmlFor} className={label}>{text}</label>
-    </div>
-  );
+  const row = (htmlFor: string, text: string) => <FieldLabel htmlFor={htmlFor} text={text} />;
 
-  const passwordInput = (id: string, autoComplete: 'current-password' | 'new-password', describedBy?: string) => (
-    <div className="relative">
-      <input
-        id={id}
-        name="password"
-        type={showPassword ? 'text' : 'password'}
-        autoComplete={autoComplete}
-        maxLength={autoComplete === 'new-password' ? PASSWORD_MAX : 256}
-        value={password}
-        disabled={busy}
-        aria-invalid={error !== null && password === ''}
-        aria-describedby={describedBy}
-        onChange={(e) => setPassword(e.target.value)}
-        className={`${field} pr-11`}
-      />
-      <button
-        type="button"
-        className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-fu-md text-fu-muted hover:text-fu-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fu-accent"
-        aria-label={showPassword ? m.login.hidePassword : m.login.showPassword}
-        aria-controls={id}
-        aria-pressed={showPassword}
-        onClick={() => setShowPassword((v) => !v)}
-      >
-        <EyeIcon open={!showPassword} />
-      </button>
-    </div>
+  /** Alanın hatası varsa `aria-invalid` ve alan altı metin; yoksa yardım metni (varsa) okunur. */
+  const invalid = (pointer: string) => fieldErrs[pointer] !== undefined;
+  const described = (pointer: string, id: string, help?: string) => (invalid(pointer) ? `${id}-error` : help);
+  const fieldError = (pointer: string, id: string) => <FieldError id={`${id}-error`} text={fieldErrs[pointer]} />;
+
+  const passwordInput = (id: string, autoComplete: 'current-password' | 'new-password', describedBy?: string, isInvalid = false) => (
+    <PasswordInput
+      id={id}
+      value={password}
+      onChange={(e) => setPassword(e.target.value)}
+      autoComplete={autoComplete}
+      disabled={busy}
+      invalid={isInvalid}
+      describedBy={describedBy}
+      shown={showPassword}
+      onToggle={() => setShowPassword((v) => !v)}
+      labels={{ show: m.login.showPassword, hide: m.login.hidePassword }}
+    />
   );
 
   const or = (
@@ -358,6 +380,10 @@ export default function LoginPage() {
     </form>
   );
 
+  const showSso = methods?.sso === true;
+  const showPlanned = local && PLANNED_METHODS.some((x) => !OPEN_METHODS.includes(x));
+  const registerClosed = methods?.register === false;
+
   return (
     <AuthFrame photo={PHOTOS[view]}>
       <div className="flex w-full flex-col">
@@ -384,18 +410,18 @@ export default function LoginPage() {
               />
               <div className="mt-3">
                 {row('login-password', m.login.passwordLabel)}
-                {passwordInput('login-password', 'current-password', error !== null ? 'auth-error' : undefined)}
+                {passwordInput('login-password', 'current-password', error !== null ? 'auth-error' : undefined, error !== null && password === '')}
               </div>
               {alert}
               {submitButton(m.login.signIn)}
               {/* Klavye sırası kullanıcı adı → şifre → giriş; bağlantı ondan sonra gelir. */}
               <p className="mt-1 flex justify-end">{link('forgot', m.login.forgotLink, `text-sm ${quietLink}`)}</p>
             </form>
-            {or}
-            {ssoButton(m.login.button)}
-            {local && PLANNED_METHODS.some((x) => !OPEN_METHODS.includes(x)) && (
+            {(showSso || showPlanned) && or}
+            {showSso && ssoButton(m.login.button)}
+            {showPlanned && (
               <>
-                <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className={`${showSso ? 'mt-2 ' : ''}grid grid-cols-2 gap-2`}>
                   {PLANNED_METHODS.filter((x) => !OPEN_METHODS.includes(x)).map((x) => (
                     <button key={x} type="button" className={plainButton} aria-describedby={methodNote !== null ? 'method-note' : undefined}
                       onClick={() => setMethodNote(m.login.methodNotOpen)}>
@@ -435,35 +461,23 @@ export default function LoginPage() {
           </>
         )}
 
-        {view === 'register' && (
+        {view === 'register' && sent === 'register' && (
           <>
-            {heading(m.login.registerTitle, m.login.registerLead)}
-            <form noValidate onSubmit={register} aria-labelledby="auth-title">
-              {row('register-name', m.login.nameLabel)}
-              <input id="register-name" name="name" type="text" autoComplete="name" maxLength={120} value={name} disabled={busy}
-                onChange={(e) => setName(e.target.value)} className={field} />
-              <div className="mt-3">
-                {row('register-username', m.login.usernameLabel)}
-                <input id="register-username" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false}
-                  maxLength={64} value={username} disabled={busy} onChange={(e) => setUsername(e.target.value)} className={field} />
-              </div>
-              <div className="mt-3">
-                {row('register-email', m.login.emailLabel)}
-                <input id="register-email" name="email" type="email" inputMode="email" autoComplete="email" spellCheck={false}
-                  maxLength={254} placeholder={m.login.emailPlaceholder} value={email} disabled={busy}
-                  onChange={(e) => setEmail(e.target.value)} className={field} />
-              </div>
-              <div className="mt-3">
-                {row('register-password', m.login.passwordLabel)}
-                {passwordInput('register-password', 'new-password', 'register-password-help')}
-                <p id="register-password-help" className="mt-1.5 text-xs text-fu-muted">{m.login.newPasswordHelp}</p>
-              </div>
-              {alert}
-              {submitButton(m.login.registerButton)}
-              {status}
-            </form>
-            {or}
-            {ssoButton(m.login.registerGoogle)}
+            {heading(m.login.registerSentTitle, m.login.registerSentLead)}
+            <p className="text-sm text-fu-muted">{m.login.sentNote}</p>
+            <p className="mt-5 text-center text-sm">{link('login', m.login.backToLogin, inkLink)}</p>
+          </>
+        )}
+
+        {view === 'register' && sent !== 'register' && registerClosed && (
+          <>
+            {heading(m.login.registerTitle, m.login.registerClosed)}
+            {showSso && (
+              <>
+                {or}
+                {ssoButton(m.login.registerGoogle)}
+              </>
+            )}
             <p className="mt-5 text-center text-sm text-fu-muted">
               {m.login.haveAccount} {link('login', m.login.loginLink, inkLink)}
             </p>
@@ -471,26 +485,78 @@ export default function LoginPage() {
           </>
         )}
 
-        {view === 'forgot' && (
+        {view === 'register' && sent !== 'register' && !registerClosed && (
+          <>
+            {heading(m.login.registerTitle, m.login.registerLead)}
+            <form noValidate onSubmit={(e) => void register(e)} aria-labelledby="auth-title">
+              {row('register-username', m.login.usernameLabel)}
+              <input id="register-username" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false}
+                maxLength={32} value={username} disabled={busy} onChange={(e) => setUsername(e.target.value)} className={field}
+                aria-invalid={invalid('/username')} aria-describedby={described('/username', 'register-username')} />
+              {fieldError('/username', 'register-username')}
+              <div className="mt-3">
+                {row('register-email', m.login.emailLabel)}
+                <input id="register-email" name="email" type="email" inputMode="email" autoComplete="email" spellCheck={false}
+                  maxLength={254} placeholder={m.login.emailPlaceholder} value={email} disabled={busy}
+                  onChange={(e) => setEmail(e.target.value)} className={field}
+                  aria-invalid={invalid('/email')} aria-describedby={described('/email', 'register-email')} />
+                {fieldError('/email', 'register-email')}
+              </div>
+              <div className="mt-3">
+                {row('register-name', m.login.nameLabel)}
+                <input id="register-name" name="name" type="text" autoComplete="name" maxLength={120} value={name} disabled={busy}
+                  onChange={(e) => setName(e.target.value)} className={field}
+                  aria-invalid={invalid('/name')} aria-describedby={described('/name', 'register-name')} />
+                {fieldError('/name', 'register-name')}
+              </div>
+              <div className="mt-3">
+                {row('register-password', m.login.passwordLabel)}
+                {passwordInput('register-password', 'new-password', described('/password', 'register-password', 'register-password-help'), invalid('/password'))}
+                {invalid('/password') ? fieldError('/password', 'register-password') : (
+                  <p id="register-password-help" className="mt-1.5 text-xs text-fu-muted">{m.login.newPasswordHelp}</p>
+                )}
+              </div>
+              {alert}
+              {submitButton(m.login.registerButton)}
+            </form>
+            {showSso && or}
+            {showSso && ssoButton(m.login.registerGoogle)}
+            <p className="mt-5 text-center text-sm text-fu-muted">
+              {m.login.haveAccount} {link('login', m.login.loginLink, inkLink)}
+            </p>
+            {legalLinks}
+          </>
+        )}
+
+        {view === 'forgot' && sent === 'forgot' && (
+          <>
+            {heading(m.login.forgotSentTitle, m.login.forgotSentLead)}
+            <p className="text-sm text-fu-muted">{m.login.sentNote}</p>
+            <p className="mt-2 text-sm text-fu-muted">{m.login.forgotHelp}</p>
+            <p className="mt-5 text-center text-sm">{link('login', m.login.backToLogin, inkLink)}</p>
+          </>
+        )}
+
+        {view === 'forgot' && sent !== 'forgot' && (
           <>
             {heading(m.login.forgotTitle, m.login.forgotLead)}
-            <form noValidate onSubmit={forgot} aria-labelledby="auth-title">
-              {row('forgot-email', m.login.emailLabel)}
-              <input id="forgot-email" name="email" type="email" inputMode="email" autoComplete="email" spellCheck={false}
-                maxLength={254} placeholder={m.login.emailPlaceholder} value={email} disabled={busy}
-                aria-invalid={error !== null} aria-describedby={error !== null ? 'auth-error' : undefined}
-                onChange={(e) => setEmail(e.target.value)} className={field} />
+            <form noValidate onSubmit={(e) => void forgot(e)} aria-labelledby="auth-title">
+              {row('forgot-identifier', m.login.identifierLabel)}
+              <input id="forgot-identifier" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false}
+                maxLength={254} placeholder={m.login.usernamePlaceholder} value={identifier} disabled={busy}
+                aria-invalid={invalid('/identifier')} aria-describedby={described('/identifier', 'forgot-identifier')}
+                onChange={(e) => setIdentifier(e.target.value)} className={field} />
+              {fieldError('/identifier', 'forgot-identifier')}
               {alert}
               {submitButton(m.login.forgotButton)}
-              {status}
             </form>
-            <p className="mt-4 text-sm text-fu-muted">
+            {showSso && <p className="mt-4 text-sm text-fu-muted">
               {m.login.forgotSso}{' '}
               <a href={GOOGLE_RECOVERY} target="_blank" rel="noopener noreferrer" className={inkLink}>
                 {m.login.googleRecovery}
                 <span className="sr-only">{m.login.opensNewTab}</span>
               </a>
-            </p>
+            </p>}
             <p className="mt-2 text-sm text-fu-muted">{m.login.forgotHelp}</p>
             <p className="mt-5 text-center text-sm">{link('login', m.login.backToLogin, inkLink)}</p>
           </>

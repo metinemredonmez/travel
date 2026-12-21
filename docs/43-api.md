@@ -777,7 +777,16 @@ sequenceDiagram
 | `ai-unavailable` | 503 | AI kapalı, bütçe dolu, zaman aşımı ya da AI servisi yok; `reason` ∈ `disabled`, `budget_exhausted`, `timeout`, `unavailable` (AI-0) | Sessizce forma / şablona dön |
 | `service-unavailable` | 503 | Bağımlı servis geçici olarak yok | `Retry-After` ile tekrar |
 
-Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403), `self-role-change-forbidden` (403), `last-admin` (409), `publish-preconditions-failed` (422).
+Admin API ek tipleri §10'da: `mfa-required` (401), `four-eyes-violation` (403), `self-role-change-forbidden` (403), `last-admin` (409), `publish-preconditions-failed` (422). Panelden kayıt, şifre yenileme ve isteğe bağlı SSO (ADM-14, 21.12.2026) dört tip ekler:
+
+| `code` | HTTP | Ne zaman | İstemci davranışı |
+| --- | --- | --- | --- |
+| `invalid-token` | 400 | E-postadaki kayıt doğrulama ya da şifre yenileme bağlantısı yok, süresi geçmiş, kullanılmış, yeni istekle geçersizleşmiş ya da başka amacın bağlantısı (ayırt edilmez) | "Bağlantı geçersiz" ve yeni bağlantı isteme yolu |
+| `registration-closed` | 403 | Panelden kayıt bu kurulumda kapalı (staging/prod'da `ADMIN_REGISTER_EMAIL_DOMAINS` yok) | "Kayıt şu an kapalı." |
+| `sso-disabled` | 403 | Kurumsal SSO yapılandırılmamış (altı `ADMIN_OIDC_*` değeri yok): SSO başlatma, dönüş ve SSO ile yeniden doğrulama | Şirket hesabı düğmesini gizle (`GET /admin/v1/auth/methods`), şifreli girişe yönlendir |
+| `conflict` | 409 | Kayıt doğrulandı ama kullanıcı adı ya da adres bu arada alınmış; hesap açılmadı, kayıt kapandı | Yeniden kayıt formu |
+
+Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 validation-failed` ve `errors[]` ile döner. Admin spec'inde `ValidationError.code` listesine beş değer eklendi: `email-domain`, `too-short`, `too-long`, `common`, `context` (ayrıntı §10).
 
 **Doğrulama hataları (422, INP-01):**
 
@@ -2453,6 +2462,8 @@ Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive`
 
 Şifreli girişin hesap anahtarlı sınıfları (21.12.2026; `apps/api/src/platform/rate-limit.ts`, sayılar Varsayım; ayrıntı §10): `admin-password-pair` (kimlik + IP; 10 / 15 dk), `admin-password-account` (kimlik; 50 / saat ve 200 / gün), `admin-password-code` (hesap başına kod denemesi; 8 / 10 dk ve 100 / gün), `admin-password-device` (bilinen cihaz; 10 / 15 dk ve 50 / gün). Dördü de sayaç deposu yokken isteği reddeder.
 
+Kayıt ve e-postayla şifre yenilemenin sınıfları (ADM-14, 21.12.2026; sayılar Varsayım; ayrıntı §10): `admin-recovery-pair` (kimlik + IP; 5 / 15 dk), `admin-recovery-account` (kimlik; 3 / saat ve 6 / gün), `admin-recovery-reset` (IP; 10 / 15 dk), `admin-register-ip` (IP; 5 / saat ve 20 / gün), `admin-register-email` (adres; 3 / gün), `admin-register-global` (bütün kayıtlar; 100 / gün), `admin-register-confirm` (IP; 10 / 15 dk). Hepsi şifre özetinden ve e-postadan önce sayılır; sayaç deposu yokken istek reddedilir (503).
+
 **Anahtar boyutu kuralları:**
 
 - **IP** yalnız doğrulanmış CDN bağlantısındaki başlıktan alınır. İstemcinin gönderdiği `X-Forwarded-For` kullanılmaz (NET-02).
@@ -2756,6 +2767,11 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 4 | POST | `/admin/v1/auth/reauth` | Yeniden kimlik doğrulama başlat | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` | — | — | AUT-01, SES-03 (P1), TOK-03 |
 | 4a | POST | `/admin/v1/auth/password/login` | Şifreyle giriş, 1. adım: şifre (oturum açmaz; 21.12.2026) | giriş öncesi (şifre bileti) | — | — | `admin-auth` + `admin-password-pair`, `admin-password-account` (bilinen cihazda yalnız `admin-password-device`) | — | ADM-07 | AUT-01, AUT-02, PWD-04, LOG-01 |
 | 4b | POST | `/admin/v1/auth/password/verify` | Şifreyle giriş, 2. adım: kod (oturum açar) | giriş öncesi (şifre bileti) | — | — | `admin-auth` + `admin-password-code` | — | ADM-07 | AUT-01, AUT-02, SES-02, LOG-01 |
+| 4d | GET | `/admin/v1/auth/methods` | Açık giriş yolları: `sso`, `register` (hesap verisi yok; 21.12.2026) | giriş öncesi (anonim) | — | — | `admin-auth` | — | ADM-07 | AUT-01 |
+| 4e | POST | `/admin/v1/auth/password/forgot` | Şifre yenileme bağlantısı iste (her durumda aynı 202) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-recovery-pair`, `admin-recovery-account` | — | ADM-07 | AUT-02, AUT-04, MAIL-01, LOG-01 |
+| 4f | POST | `/admin/v1/auth/password/reset` | E-postadaki bağlantıyla yeni şifre (oturum açmaz) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-recovery-reset` | — | ADM-07 | AUT-04, PWD-01, PWD-03, PWD-04, SES-04, LOG-01 |
+| 4g | POST | `/admin/v1/auth/password/register` | Panelden kayıt (her durumda aynı 202; kapalıysa 403) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-register-ip`, `admin-register-email`, `admin-register-global` | — | ADM-07 | AUT-02, AZ-05, PWD-01, PWD-03, PWD-04, MAIL-01, LOG-01 |
+| 4h | POST | `/admin/v1/auth/password/register/confirm` | Kaydı doğrula: rolsüz yerel hesap (oturum açmaz) | giriş öncesi (anonim) | — | — | `admin-auth` + `admin-register-confirm` | — | ADM-07 | AZ-05, AUT-04, LOG-01 |
 | 4c | POST | `/admin/v1/auth/password/reauth` | Şifre + kodla yeniden kimlik doğrulama (yalnız yerel hesap) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-auth` + `admin-password-code` | — | ADM-07 | AUT-01, AUT-02, LOG-01, SES-03 (P1) |
 | 5 | POST | `/admin/v1/auth/logout` | Çıkış | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-write` | — | — | SES-04 |
 | 6 | GET | `/admin/v1/me` | Admin oturumum | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-05 |
@@ -2938,6 +2954,48 @@ Sahip kararı (21.12.2026): panelde klasik kullanıcı adı + şifre girişi ola
 - **Denetim kaydı (LOG-01).** Giriş `backoffice.admin_session.login` (`method: password`), doğrulayıcı kaydı `backoffice.admin_totp.enroll`, yeniden doğrulama `backoffice.admin_session.reauth`.
 - **Test.** `apps/api/test/admin-password.int.test.ts` (10 senaryo), `apps/api/test/unit/{password-hash,password-policy,totp}.unit.test.ts` (TOTP için RFC 4226 ve RFC 6238 test vektörleri), `packages/db/test/migrations.int.test.ts` (0064).
 
+**Panelden kayıt ve e-postayla şifre yenileme: arka uç (ADM-14, 21.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/admin-local-accounts.ts`, `admin-auth.controller.ts`; şablonlar `apps/api/src/modules/notifications/templates.ts`; şema [41-data-model.md](41-data-model.md) §3.1 (0065). Panel ekranları (`/giris` içindeki kayıt ve şifremi unuttum formları, `/giris/dogrula`, `/giris/sifre-yenile`) bu uçları çağırır; panel tarafı ayrı dilimdir.
+
+- **Uçlar.**
+
+  | Uç | Girdi | Başarı | Hatalar |
+  | --- | --- | --- | --- |
+  | `GET /admin/v1/auth/methods` | — | 200 `{ sso, register }`, `private, no-store` | 429 |
+  | `POST /admin/v1/auth/password/forgot` | `identifier` (kullanıcı adı ya da e-posta) | 202, gövde yok; hesap olsun olmasın aynı | 422, 429, 503 |
+  | `POST /admin/v1/auth/password/reset` | `token`, `password` | 204; oturum açılmaz | 400 `invalid-token`, 422 (`/token` `format`; `/password` politika kodu), 429, 503 |
+  | `POST /admin/v1/auth/password/register` | `username`, `email`, `name`, `password` | 202, gövde yok; adres ya da kullanıcı adı kayıtlı olsun olmasın aynı | 403 `registration-closed`, 422, 429, 503 |
+  | `POST /admin/v1/auth/password/register/confirm` | `token` | 204; rolsüz hesap açılır, oturum açılmaz | 400 `invalid-token`, 409 `conflict`, 422, 429 |
+
+  Dört yazma ucu `admin-auth` kapısından geçer: `Origin` panelin origin'i olmalı, `Sec-Fetch-Site` varsa `same-origin` (WEB-03). Oturum ve CSRF token'ı yoktur.
+- **Bağlantı (AUT-04, MAIL-01).** 256 bitlik rastgele token, 43 karakter base64url. Veritabanında yalnız SHA-256 özeti durur; e-postaya worker'ın çözebildiği zarf şifreli gizli yükle gider (EmailOutbox ile aynı anahtar ve bağlam). Bağlantı `<ADMIN_PUBLIC_ORIGIN>/giris/sifre-yenile#<token>` ve `<ADMIN_PUBLIC_ORIGIN>/giris/dogrula#<token>`; origin worker'ın `ADMIN_PUBLIC_ORIGIN` ayarından gelir, istekteki `Host` ya da `X-Forwarded-Host` hiçbir yere yazılmaz. Token `#` sonrasında olduğu için sunucu günlüğüne, vekile ve `Referer`'a gitmez. Şifre yenileme bağlantısı 30, kayıt bağlantısı 60 dakika geçerlidir; tek kullanımlıktır; aynı hesap (yenileme) ya da aynı adres (kayıt) için yeni istek öncekini geçersiz kılar. Kayıt bağlantısı yenileme ucunda, yenileme bağlantısı doğrulama ucunda geçmez (ayrı tablolar). E-posta satırının son geçerlilik anı bağlantının bitiş anıyla aynıdır: geç kalan e-posta gönderilmez.
+- **Aynı yanıt (AUT-02).**
+  - Yenileme isteği: hesap yok, devre dışı ya da yalnız SSO hesabıysa aynı 202 döner, e-posta gitmez, bağlantı yazılmaz. İki dalda da token üretilip şifrelenir.
+  - Kayıt isteği: adres herhangi bir admin hesabındaysa (yerel ya da SSO) kayıt yazılmaz; adrese bağlantısız "hesabınız zaten var" bildirimi gider. Kullanıcı adı alınmışsa kayıt yazılır ve doğrulama e-postası gider; doğrulama `409 conflict` verir. İki dalda da Argon2id ile aynı maliyette iş yapılır (kayıtlı adreste sahte özet).
+  - Neden yalnız güvenlik olayında: `auth.admin_recovery.failed` (`unknown_account`, `disabled`, `token_invalid`, `token_raced`), `auth.admin_register.failed` (`existing_email`, `conflict`, `token_invalid`). Başarılar: `auth.admin_recovery.requested`, `auth.admin_password.reset`, `auth.admin_register.requested`, `auth.admin_register.completed`. Kimlik olayda yalnız HMAC; token, şifre ve adres hiçbir kayda girmez.
+- **Şifre yenileme (AUT-04, SES-04).** Tüketim migrator sahipli tek fonksiyonla yapılır (`identity.admin_reset_password`): bağlantı tek kez tüketilir, özet yazılır, şifre zamanı ilerler; 0064 tetikleyicisi aynı transaction'da hesabın açık oturumlarını ve bekleyen giriş biletlerini kapatır. Doğrulayıcı uygulama (TOTP) değişmez; oturum açılmaz; panel giriş ekranına döner. Eşzamanlı iki tüketimden yalnız biri kazanır (öteki `invalid-token`). Hesap sahibine bağlantısız `admin_password_changed` bildirimi aynı transaction'da kuyruğa yazılır. Denetim kaydı `backoffice.admin_password.reset` (`via: email_link`).
+- **Şifre politikası (PWD-01, PWD-03).** Operatör komutu ve şifreli girişle aynı: 12–128 karakter; yaygın şifre, tekrar ve sıra kalıpları; kullanıcı adı, e-posta, görünen ad, ürün kod adı ve panel alan adı reddedilir. Red `422` ve `errors[].pointer = /password`, `code` ∈ `too-short`, `too-long`, `common`, `context`. Zayıf şifre bağlantıyı tüketmez. Liste yüklenemezse 503.
+- **Kayıt (AZ-05).** Alan kuralları: `/username` `format` (3–32 karakter; küçük harf, rakam, `.`, `-`, `_`; harf ya da rakamla başlar; büyük harf küçültülür), `/email` `format` (yalnız ASCII, küçük harfe indirilir) ya da `email-domain` (izinli alan adı listesi dışında), `/name` `format` (1–80 karakter, kenar boşlukları kırpılır, denetim ve yön karakteri yok). Şifre istek anında Argon2id ile özetlenir; özet yalnız bekleyen kayıtta durur, kayıt bitince silinir. Doğrulamada `identity.admin_complete_registration` rolsüz yerel hesabı ve şifresini açar (`urn:travel:admin-local`, rastgele `idp_subject`); ilk girişte doğrulayıcı kurulur (ADM-13); rol yalnız ikinci admin onayıyla verilir (ADM-07). Denetim kaydı `backoffice.admin_user.create` (`method: password`, `via: register`, `roles: []`).
+- **Kayıt kapısı.** `ADMIN_REGISTER_EMAIL_DOMAINS` (virgülle ayrılmış alan adları, küçük harfe indirilir; en çok 50): girilmişse yalnız bu alan adları; girilmemişse local/ci'de her alan adı, staging/prod'da kayıt kapalı (`403 registration-closed`). `GET /admin/v1/auth/methods` `register` değeri bu kapı ve e-posta anahtarlarının varlığıdır.
+- **E-posta (MAIL-01).** Dört düz metin şablonu, kategori `security`: `admin_register_verify` (bağlantılı), `admin_register_exists` (bağlantısız; giriş sayfası adresi), `admin_password_reset` (bağlantılı), `admin_password_changed` (bağlantısız; giriş sayfası adresi). Ad ve kullanıcı adı e-postaya yazılmaz. Worker'da `ADMIN_PUBLIC_ORIGIN` yoksa bu dört e-posta gönderilmez (`last_error_code = template_origin_missing`), öteki e-postalar etkilenmez. Panel süreci kuyruğa yalnız `identity.admin_enqueue_email` ile yazar: yalnız bu dört şablon, alıcı bekleyen kaydın ya da bir admin hesabının adresi; e-posta satırı ve `email.queued` olayı aynı transaction'da.
+- **E-posta anahtarları (KEY-01).** Panel süreci worker ile aynı `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION`, `EMAIL_ADDRESS_HMAC_KEY` değerlerini kullanır; üçü birden girilir ya da hiçbiri (yarım ayar süreci durdurur) ve admin anahtarlarından (`ADMIN_RATE_LIMIT_KEY`, `ADMIN_CSRF_KEY`, `ADMIN_PEPPER`) farklı olmalıdır. Girilmemişse panel başlar; yenileme, yeni şifre ve kayıt `503 service-unavailable` döner, `register: false` görünür.
+- **Hız sınırları (AUT-02, RES-01; Varsayım).** IP sınıfı `admin-auth` kapıda. Ek olarak, şifre özetinden ve e-postadan önce:
+
+  | Sınıf | Anahtar | Sınır |
+  | --- | --- | --- |
+  | `admin-recovery-pair` | kimlik + IP (yenileme isteği) | 5 / 15 dk |
+  | `admin-recovery-account` | kimlik (yenileme isteği, bütün IP'lerden) | 3 / saat, 6 / gün |
+  | `admin-recovery-reset` | IP (yeni şifre) | 10 / 15 dk |
+  | `admin-register-ip` | IP (kayıt) | 5 / saat, 20 / gün |
+  | `admin-register-email` | adres (kayıt) | 3 / gün |
+  | `admin-register-global` | bütün kayıtlar | 100 / gün |
+  | `admin-register-confirm` | IP (doğrulama) | 10 / 15 dk |
+
+  Kimlik ve adres, hesap var olsun olmasın aynı anahtarla sayılır. Sayaç deposu yoksa istek reddedilir (503).
+- **SSO isteğe bağlı (Karar 30).** Altı `ADMIN_OIDC_*` değerinin (`ISSUER`, `CLIENT_ID`, `CLIENT_SECRET`, `AUTHORIZATION_ENDPOINT`, `TOKEN_ENDPOINT`, `JWKS_URI`) hiçbiri girilmemişse panel SSO'suz başlar: `GET /admin/v1/auth/methods` `sso: false` döner; SSO başlatma, dönüş ve SSO ile yeniden doğrulama girişim yazmadan ve IdP'ye gitmeden `403 sso-disabled` döner. Bir kısmı girilmişse süreç başlamaz (EXC-01): `ADMIN_OIDC_* ayarı yarım: SSO için altı değerin hepsi girilir, kapatmak için hiçbiri (eksik: <adlar>)`. Şifreli giriş, kod ve şifreyle yeniden doğrulama etkilenmez. SSO ile açılmış hesap SSO kapalıyken giriş yapamaz (şifresi yok; şifreli giriş bilinmeyen hesapla aynı 401 verir); açık oturumu süresi dolana kadar sürer, SSO ile yeniden doğrulama yapamaz.
+- **Test.** `apps/api/test/admin-account-recovery.int.test.ts` (12 senaryo), `apps/api/test/admin-sso-off.int.test.ts` (4 senaryo), `apps/api/test/unit/admin.unit.test.ts` (yapılandırma ve kayıt kapısı), `apps/api/test/unit/worker.unit.test.ts` (dört şablon, worker `ADMIN_PUBLIC_ORIGIN`), `packages/db/test/migrations.int.test.ts` (0065).
+
 **Koordinatör kararları (11.12.2026):**
 
 - Belge kanıtı ve hak belgeleri ayrı `evidence` bucket'ına yüklenir. Kanıt türleri `media` bucket'ına hiç gitmez ([41-data-model.md](41-data-model.md) §3.11).
@@ -2953,6 +3011,7 @@ Sahip kararı (21.12.2026): panelde klasik kullanıcı adı + şifre girişi ola
 - Şifreli girişte ikinci adım olarak TOTP yeterli sayıldı. AUT-01 kartı passkey ve güvenlik anahtarı seçeneklerinin değerlendirilmesini ister; bu değerlendirme yapılmadı.
 - Argon2id maliyeti (19 MiB, 2 geçiş, 1 iş parçacığı) PWD-04 kartındaki başlangıç değeridir. Üretim donanımında ölçüm yapılmadı (durum: Doğrulanacak); yerel geliştirme makinesinde bir özet yaklaşık 20 ms sürdü.
 - Şifreli girişin deneme sınırları (yukarıdaki tablo) ölçüme değil tahmine dayanır.
+- Kayıt ve şifre yenilemenin bağlantı süreleri (yenileme 30, kayıt 60 dakika) ve hız sınırları (ADM-14 tablosu) tahmindir; üretim trafiğiyle ölçülmedi.
 
 ### Öneri
 
@@ -3047,10 +3106,10 @@ Sahip kararı (21.12.2026): panelde klasik kullanıcı adı + şifre girişi ola
   - Admin spec: tesis düzeyinde revizyon; durumlar `pending`, `approved`, `rejected`, `withdrawn`.
   - Koordinatör kararı (11.12.2026): API tesis düzeyinde revizyon paketi sunar, içte 41'in konu bazlı satırlarına açılır. Durum eşlemesi: API `pending` = 41 `submitted`; API `approved` = 41 `approved` ya da `applied`; `rejected` ve `withdrawn` aynı; 41'in `draft` ve `stale` durumları API'de görünmez (`stale` revizyonun onayı `409` döner).
 - **Şifreli girişte bu dilimde olmayanlar (yarım).**
-  - Panel ekranı: giriş formu, kod ve kurulum adımı ile yeniden doğrulama penceresi üç ucu çağırır (21.12.2026). Kayıt ve şifremi unuttum formları ekranda durur ama istek göndermez; arka uçları yok.
-  - E-postayla şifre sıfırlama ve kayıt: yok. Şifreyi yalnız operatör komutu değiştirir.
-  - Kurtarma kodu: yok. Doğrulayıcısını kaybeden yönetici için tek yol operatör komutudur (`reset-mfa`).
-  - Kullanıcıya bildirim: şifre değişimi ve doğrulayıcı sıfırlamada e-posta gitmiyor. AUT-04 kartı müdahalenin kullanıcıya bildirilmesini ister; bu parça eksik.
+  - Panel ekranı: giriş formu, kod ve kurulum adımı ile yeniden doğrulama penceresi üç ucu çağırır (21.12.2026). Kayıt, şifremi unuttum, kayıt doğrulama ve yeni şifre ekranları ADM-14 uçlarını çağırır (panel dilimi; arka uç bu belgede).
+  - E-postayla şifre yenileme ve kayıt: arka uç var (ADM-14, 21.12.2026). Gerçek e-posta gönderimi worker'da `ADMIN_PUBLIC_ORIGIN` ve panelde e-posta anahtarları girilince çalışır; ikisi de girilmeden bu e-postalar gitmez (durum: Doğrulanacak, sunucuda denenmedi).
+  - Kurtarma kodu: yok. Doğrulayıcısını kaybeden yönetici için tek yol operatör komutudur (`reset-mfa`). E-postayla şifre yenileme doğrulayıcıyı sıfırlamaz.
+  - Kullanıcıya bildirim: e-postayla şifre yenilemede hesap sahibine bildirim gider (`admin_password_changed`). Operatör komutuyla şifre değişiminde ve doğrulayıcı sıfırlamada hâlâ gitmiyor; AUT-04'ün bu parçası eksik.
   - Yerel hesapların panelden yönetimi (listeleme, devre dışı bırakma dışında): yok.
   - QR çizimi: uç `otpauth://` adresini verir; çizim panelin işidir.
 - **İlk giriş penceresi.** Doğrulayıcı ilk girişte kaydedilir; o ana kadar hesabı yalnız şifre korur. Hesabı açan kişi ilk girişi hemen yapmalıdır. Kayıt için ayrı, tek kullanımlık bir davet kodu istenirse ayrı iş.
@@ -3058,6 +3117,11 @@ Sahip kararı (21.12.2026): panelde klasik kullanıcı adı + şifre girişi ola
 - **Yaygın şifre listesi küçük.** Liste elle derlenmiş birkaç yüz değer ve kalıp kuralıdır; sızmış şifre derlemesi değildir. PWD-03'ün "bilinen sızmış" kısmı bu yüzden kısmen karşılanır (durum: Doğrulanacak). Daha büyük, lisansı uygun bir yerel liste eklenebilir; tam şifre dış servise gönderilmez.
 - **Rolsüz yeniden doğrulama (kapandı, 21.12.2026).** `adminPasswordReauth` da SSO ucu `adminStartReauth` gibi rolsüz hesaba kapalıdır (403); rolsüz hesabın yeniden doğrulama gerektiren bir işlemi yok.
 - **Geçici kilitleme (kapandı, 21.12.2026; G-105).** Kimlik bütçesini (50 / saat, 200 / gün) bilerek dolduran biri hesabın sahibini artık alıkoyamaz: daha önce giriş yapılmış tarayıcı kendi sayacını kullanır ("Bilinen cihaz"). Kalan durumlar: sahibin hiç giriş yapmadığı yeni bir tarayıcı pencere boyunca bekler; aynı çıkış IP'sini paylaşan biri IP sınıfını doldurabilir. Sayaçları elle sıfırlayan bir operatör komutu yok.
+- **Kayıt ve yenileme: zamanlama farkı (ADM-14).** Yenileme isteğinde bilinmeyen hesap dalı token üretip şifreler ama iki satırlık veritabanı yazmasını yapmaz; kayıtlı adres dalı kayıt satırı yerine bildirim satırı yazar. Fark birkaç milisaniyedir ve hız sınırlarıyla sınırlanır; ölçülmedi (durum: Doğrulanacak). Gerekirse yanıt e-posta kuyruğa yazılmadan önce sabit süreye tamamlanabilir.
+- **Kayıt ve yenileme: doğrulama durumu kodu.** Sözleşme notunda alan hataları "400 validation" diye geçiyordu; API'nin ortak kuralı ve kapıdaki şema doğrulaması `422 validation-failed` verdiği için kayıt ve yenileme uçları da 422 döner. Panel alan hatalarını durumdan bağımsız `errors[]` ile okur.
+- **Kayıt: kim açabilir?** Staging/prod'da kayıt yalnız `ADMIN_REGISTER_EMAIL_DOMAINS` girilince açılır. Açık kayıtta herkes rolsüz hesap açabilir; hesap rol almadan hiçbir veriyi göremez, yine de sahte hesaplar rol talebi listesini kalabalıklaştırabilir. Davet bağlantısıyla kayıt ayrı iş.
+- **Giriş yolları ucu ve IP bütçesi.** `GET /admin/v1/auth/methods` giriş sayfası her açıldığında çağrılır ve `admin-auth` IP bütçesinden (10 dakikada 20) yer. Aynı çıkış IP'sini paylaşan bir ekipte bütçe daralabilir; ucun ayrı bir okuma sınıfına alınması ayrı karar.
+- **SSO kapatılırsa açık SSO oturumları.** SSO ayarı kaldırılınca SSO ile açılmış oturumlar süresi dolana kadar (en çok 8 saat) açık kalır. Hemen kapatılması istenirse operatör komutu ya da oturum iptali ayrı iş.
 - **Admin CSRF ucu.** `GET /admin/v1/auth/csrf` admin'de korundu. Admin de aynı origin'de olduğu için istemci API'sindeki gibi okunabilir `__Host-acsrf` çerezine geçilebilir. Koordinatör kararı (11.12.2026): MVP'de `GET /admin/v1/auth/csrf` korunur; geçiş ikinci turda değerlendirilir.
 
 ---

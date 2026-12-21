@@ -172,6 +172,23 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'admin-password-account': { windows: [{ limit: 50, windowSeconds: 3_600 }, { limit: 200, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-password-code': { windows: [{ limit: 8, windowSeconds: 600 }, { limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-password-device': { windows: [{ limit: 10, windowSeconds: 900 }, { limit: 50, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  // Kayıt ve e-postayla şifre yenileme (0065; AUT-02, RES-01). IP sınıfına (`admin-auth`, kapıda) ek olarak servis
+  // içinde sayılır; sayaç Argon2 işinden ve e-postadan ÖNCE artar, hesap var olsun olmasın aynı anahtarla. Değerler
+  // Varsayım (üretim trafiğiyle ölçülmedi).
+  //  - yenileme isteği: kimlik + IP 15 dakikada 5; kimlik başına (bütün IP'lerden) saatte 3 ve günde 6. Saldırgan bu
+  //    bütçeyi doldurursa sahibi pencere boyunca yeni bağlantı isteyemez; gelen kutusundaki son bağlantı geçerli kalır
+  //    ve şifreli giriş etkilenmez.
+  //  - yeni şifre: IP başına 15 dakikada 10 (token 256 bit; tahmin yüzeyi yok, yine de sınırlı).
+  //  - kayıt: IP başına saatte 5 ve günde 20; adres başına günde 3 (aynı kutuya yağan e-posta); bütün kayıtlar günde 100
+  //    (Argon2 ve e-posta maliyetinin genel tavanı).
+  //  - kayıt doğrulama: IP başına 15 dakikada 10.
+  'admin-recovery-pair': { windows: [{ limit: 5, windowSeconds: 900 }], onStoreError: 'deny' },
+  'admin-recovery-account': { windows: [{ limit: 3, windowSeconds: 3_600 }, { limit: 6, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-recovery-reset': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
+  'admin-register-ip': { windows: [{ limit: 5, windowSeconds: 3_600 }, { limit: 20, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-register-email': { windows: [{ limit: 3, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-register-global': { windows: [{ limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-register-confirm': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
   // Okuma ve yazma: admin başına dakikada 300 ve 60 (istemci sınıflarıyla aynı; Varsayım).
   'admin-read': { windows: [{ limit: 300, windowSeconds: 60 }], onStoreError: 'deny' },
   'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },

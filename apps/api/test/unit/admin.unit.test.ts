@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { htmlCsp, inlineScriptHashes, loadStatic, parseRange, staticHandler } from '../../src/admin-bootstrap.js';
+import { AdminLocalAccounts } from '../../src/modules/backoffice/admin-local-accounts.js';
 import { adminRedirectUri, hasMfa } from '../../src/modules/backoffice/admin-sso.js';
 import { type AdminPrincipal, reauthValidUntil, requireAdminReauth } from '../../src/platform/admin-access.js';
 import { loadAdminConfig } from '../../src/platform/config.js';
@@ -44,10 +45,93 @@ test('admin yapılandırması: geçerli ci ortamı yüklenir, varsayılanlar gü
   assert.equal(c.host, '127.0.0.1');
   assert.equal(c.port, 3100);
   assert.equal(c.staticDir, null);
+  assert.ok(c.oidc);
   assert.deepEqual(c.oidc.mfaAmr, ['mfa']);
   assert.deepEqual(c.oidc.mfaAcr, []);
   assert.equal(c.oidc.scope, 'openid email profile');
   assert.deepEqual(c.oidc.issuers, ['http://127.0.0.1:3190']);
+});
+
+const OIDC_OFF = {
+  ADMIN_OIDC_ISSUER: undefined,
+  ADMIN_OIDC_CLIENT_ID: undefined,
+  ADMIN_OIDC_CLIENT_SECRET: undefined,
+  ADMIN_OIDC_AUTHORIZATION_ENDPOINT: undefined,
+  ADMIN_OIDC_TOKEN_ENDPOINT: undefined,
+  ADMIN_OIDC_JWKS_URI: undefined,
+};
+
+test('admin yapılandırması: altı ADMIN_OIDC_* değeri de yoksa SSO kapalı, süreç başlar (Karar 30)', () => {
+  assert.equal(loadAdminConfig(env(OIDC_OFF)).oidc, null);
+  // Boş değer girilmemiş sayılır (kurulum dosyasında `ADMIN_OIDC_ISSUER=` satırı).
+  const empty = Object.fromEntries(Object.keys(OIDC_OFF).map((k) => [k, '']));
+  assert.equal(loadAdminConfig(env(empty)).oidc, null);
+  // Üretim profilinde de: SSO isteğe bağlı.
+  const prod = {
+    ...OIDC_OFF,
+    APP_PROFILE: 'prod',
+    DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://valkey.internal:6380',
+    ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+  };
+  assert.equal(loadAdminConfig(env(prod)).oidc, null);
+});
+
+test('admin yapılandırması: yarım ADMIN_OIDC_* ayarında süreç başlamaz ve eksikleri adıyla söyler (EXC-01)', () => {
+  for (const key of Object.keys(OIDC_OFF)) {
+    assert.throws(() => loadAdminConfig(env({ [key]: undefined })), (err: Error) => {
+      assert.equal(err.message, `ADMIN_OIDC_* ayarı yarım: SSO için altı değerin hepsi girilir, kapatmak için hiçbiri (eksik: ${key})`);
+      return true;
+    });
+  }
+  assert.throws(
+    () => loadAdminConfig(env({ ...OIDC_OFF, ADMIN_OIDC_ISSUER: 'http://127.0.0.1:3190' })),
+    /ADMIN_OIDC_\* ayarı yarım: .*\(eksik: ADMIN_OIDC_CLIENT_ID, ADMIN_OIDC_CLIENT_SECRET, ADMIN_OIDC_AUTHORIZATION_ENDPOINT, ADMIN_OIDC_TOKEN_ENDPOINT, ADMIN_OIDC_JWKS_URI\)$/,
+  );
+  // Yalnız isteğe bağlı ek ayar (kapsam, MFA listesi) SSO'yu açmaz ama yarım da saymaz.
+  assert.equal(loadAdminConfig(env({ ...OIDC_OFF, ADMIN_OIDC_SCOPE: 'openid email' })).oidc, null);
+});
+
+const EMAIL_KEYS = {
+  EMAIL_SECRET_KEK: secret(),
+  EMAIL_SECRET_KEK_VERSION: '1',
+  EMAIL_ADDRESS_HMAC_KEY: secret(),
+};
+
+test('admin yapılandırması: e-posta anahtarları isteğe bağlı, hepsi ya da hiçbiri, admin anahtarlarından ayrı (KEY-01)', () => {
+  assert.equal(loadAdminConfig(env()).emailKeys, null);
+  const c = loadAdminConfig(env(EMAIL_KEYS));
+  assert.equal(c.emailKeys?.secretKekVersion, 1);
+  assert.throws(() => loadAdminConfig(env({ ...EMAIL_KEYS, EMAIL_ADDRESS_HMAC_KEY: undefined })), /E-posta anahtarları yarım: .*\(eksik: EMAIL_ADDRESS_HMAC_KEY\)/);
+  assert.throws(() => loadAdminConfig(env({ ...EMAIL_KEYS, EMAIL_SECRET_KEK_VERSION: undefined })), /eksik: EMAIL_SECRET_KEK_VERSION/);
+  const shared = secret();
+  assert.throws(() => loadAdminConfig(env({ ...EMAIL_KEYS, EMAIL_SECRET_KEK: shared, ADMIN_PEPPER: shared })));
+  assert.throws(() => loadAdminConfig(env({ ...EMAIL_KEYS, EMAIL_ADDRESS_HMAC_KEY: EMAIL_KEYS.EMAIL_SECRET_KEK })));
+});
+
+test('admin yapılandırması: panelden kayıt kapısı profil ve alan adı listesinden (0065)', () => {
+  assert.deepEqual(loadAdminConfig(env()).registration, { open: true, domains: null });
+  assert.deepEqual(loadAdminConfig(env({ APP_PROFILE: 'local' })).registration, { open: true, domains: null });
+  assert.deepEqual(loadAdminConfig(env({ ADMIN_REGISTER_EMAIL_DOMAINS: ' Ornek.com.tr, example.test ' })).registration, {
+    open: true,
+    domains: ['ornek.com.tr', 'example.test'],
+  });
+  const prod = {
+    APP_PROFILE: 'prod',
+    DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://valkey.internal:6380',
+    ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    ...OIDC_OFF,
+  };
+  assert.deepEqual(loadAdminConfig(env(prod)).registration, { open: false });
+  assert.deepEqual(loadAdminConfig(env({ ...prod, ADMIN_REGISTER_EMAIL_DOMAINS: '' })).registration, { open: false });
+  assert.deepEqual(loadAdminConfig(env({ ...prod, APP_PROFILE: 'staging', ADMIN_REGISTER_EMAIL_DOMAINS: 'ornek.com.tr' })).registration, {
+    open: true,
+    domains: ['ornek.com.tr'],
+  });
+  for (const bad of ['ornek', '*.ornek.com', 'ornek.com,ornek.com', 'a@ornek.com', 'ornek..com', '-ornek.com', 'ornek.com,']) {
+    assert.throws(() => loadAdminConfig(env({ ADMIN_REGISTER_EMAIL_DOMAINS: bad })), /Geçersiz ADMIN_REGISTER_EMAIL_DOMAINS/, bad);
+  }
 });
 
 test('admin yapılandırması: eksik ya da tehlikeli değerde süreç başlamaz (EXC-01, KEY-01, TOK-02)', () => {
@@ -84,6 +168,35 @@ test('admin yapılandırması: staging/prod yerel IdP, http origin ve TLS siz ba
   assert.throws(() => loadAdminConfig(env({ ...prod, ADMIN_PUBLIC_ORIGIN: 'http://admin.example.com' })));
   assert.throws(() => loadAdminConfig(env({ ...prod, VALKEY_URL: 'redis://valkey.internal:6379' })));
   assert.throws(() => loadAdminConfig(env({ ...prod, ADMIN_CSRF_KEY: 'test-only-admin-csrf-key-0123456789abcdef' })));
+});
+
+/** Yalnız yapılandırmayı okuyan yollar için: veritabanı, sayaç ve özet çağrılırsa test düşer. */
+function accounts(config: ReturnType<typeof loadAdminConfig>): AdminLocalAccounts {
+  const never = new Proxy({}, { get: (_t, name) => () => assert.fail(`beklenmeyen çağrı: ${String(name)}`) });
+  return new AdminLocalAccounts(never as never, config, never as never, never as never, never as never, never as never);
+}
+
+test('giriş yolları ve kapalı kayıt: üretimde alan adı listesi yoksa kayıt 403 registration-closed, hiçbir iş yapılmadan (0065, AZ-05)', async () => {
+  const prod = {
+    ...OIDC_OFF,
+    ...EMAIL_KEYS,
+    APP_PROFILE: 'prod',
+    DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://valkey.internal:6380',
+    ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+  };
+  const closed = accounts(loadAdminConfig(env(prod)));
+  assert.deepEqual(closed.methods(), { sso: false, register: false });
+  const body = { username: 'deniz', email: 'deniz@example.test', name: 'Deniz', password: 'sabah yedide göl kenarında' };
+  await assert.rejects(closed.register(body, {} as never, {} as never), (err: unknown) => {
+    assert.ok(err instanceof ProblemException);
+    assert.deepEqual([err.init.status, err.init.code], [403, 'registration-closed']);
+    return true;
+  });
+  // Liste girilince açık; e-posta anahtarı yoksa yine kapalı görünür (kayıt 503 verirdi).
+  assert.deepEqual(accounts(loadAdminConfig(env({ ...prod, ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: false, register: true });
+  assert.deepEqual(accounts(loadAdminConfig(env({ ADMIN_REGISTER_EMAIL_DOMAINS: 'example.test' }))).methods(), { sso: true, register: false });
+  assert.deepEqual(accounts(loadAdminConfig(env(EMAIL_KEYS))).methods(), { sso: true, register: true });
 });
 
 test('MFA kararı: amr ya da acr kanıtı zorunlu (AUT-01)', () => {

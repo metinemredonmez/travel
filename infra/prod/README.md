@@ -133,8 +133,16 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 | `api.env` | `CAPTCHA_PROVIDER`, `CAPTCHA_SECRET` | `turnstile` ya da `hcaptcha` ve gizli anahtarı |
 | `api.env` | `CAPTCHA_SITE_KEY_OTP_REQUEST`, `CAPTCHA_SITE_KEY_TRIP_JOIN` | İki **ayrı** site anahtarı |
 | `worker.env` | `MAIL_TRANSPORT`, `MAIL_FROM` | `setup.sh mail` doldurur (2. bölüm "E-posta"): aktarıcı yerel gönderimi kabul ediyorsa `smtp`, reddediyorsa `sendmail` |
-| `admin.env` | `ADMIN_PUBLIC_ORIGIN` | Panelin https adresi (özel ağda) |
-| `admin.env` | `ADMIN_OIDC_*` (altı değer) | Kurumsal kimlik sağlayıcının OIDC istemcisi (Karar 15, G-27) |
+| `admin.env` | `ADMIN_PUBLIC_ORIGIN` | Panelin https adresi (özel ağda). Aynısı `worker.env`'e de yazılır; `setup.sh env` admin.env'de doluysa kendisi kopyalar. Worker'da boşken panelin dört güvenlik e-postası gönderilmez |
+
+İsteğe bağlı (boşken süreç yine başlar):
+
+| Dosya | Değer | Ne |
+|---|---|---|
+| `admin.env` | `ADMIN_REGISTER_EMAIL_DOMAINS` | Panelden kayıt olunabilecek e-posta alan adları, virgülle. Üretimde boşken kayıt kapalı; hesabı `yonetici ac` açar |
+| `admin.env` | `ADMIN_OIDC_*` (altı değer) | Kurumsal kimlik sağlayıcının OIDC istemcisi (Karar 15, G-27). Altısı birden ya da hiçbiri; yarım ayarda panel başlamaz. Boşken yalnız kullanıcı adı ve şifreyle giriş |
+
+`EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION` ve `EMAIL_ADDRESS_HMAC_KEY` admin.env'e `setup.sh env` ile worker'ınkiyle aynı değerden yazılır (ADM-14: panel kayıt ve yenileme bağlantısını worker'ın açabileceği biçimde şifreler). Önceki sürümle kurulmuş sunucuda `setup.sh env` eksik satırları ekler, var olanlara dokunmaz; sır komut satırına düşmez.
 
 Değerler doğrudan sunucuda, dosyaya yazılır (`nano /etc/<ad>/api.env`). Sohbete, e-postaya ya da depoya yazılmaz.
 Sonra:

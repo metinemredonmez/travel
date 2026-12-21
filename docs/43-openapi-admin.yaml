@@ -97,12 +97,55 @@ paths:
       x-controls: [WEB-03]
       x-prd-stories: []
       x-prd-a8: admin
+  "/admin/v1/auth/methods":
+    get:
+      operationId: adminAuthMethods
+      tags: [Oturum]
+      summary: Açık giriş yolları
+      description: "Giriş sayfası hangi düğmeleri göstereceğini buradan öğrenir. `sso`: kurumsal SSO yapılandırılmış mı (altı `ADMIN_OIDC_*` değeri; yoksa SSO uçları `403 sso-disabled`). `register`: panelden kayıt açık mı (local/ci'de ya da `ADMIN_REGISTER_EMAIL_DOMAINS` girilmişse, ve e-posta anahtarları yapılandırılmışsa). Şifreli giriş her zaman açıktır. Hesap verisi ve sır yok; oturum gerekmez."
+      responses:
+        "200":
+          description: Açık yollar.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAuthMethods"
+              example:
+                sso: false
+                register: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-01]
+      x-prd-stories: []
+      x-prd-a8: admin
   "/admin/v1/auth/oidc/start":
     post:
       operationId: adminStartSso
       tags: [Oturum]
       summary: SSO girişini başlat
-      description: "Kurumsal IdP'ye OIDC code + PKCE S256 + state + nonce ile yönlendirme adresi üretir; girişim kısa ömürlü HttpOnly çereze bağlanır (TOK-03). Gövde isteğe bağlıdır: `loginHint` IdP'ye yalnız hesap seçimi ipucu (OIDC `login_hint`) olarak gider; kimlik ve yetki kararı IdP'den dönen kimlik belirtecine göre verilir (AUT-01)."
+      description: "Kurumsal IdP'ye OIDC code + PKCE S256 + state + nonce ile yönlendirme adresi üretir; girişim kısa ömürlü HttpOnly çereze bağlanır (TOK-03). Gövde isteğe bağlıdır: `loginHint` IdP'ye yalnız hesap seçimi ipucu (OIDC `login_hint`) olarak gider; kimlik ve yetki kararı IdP'den dönen kimlik belirtecine göre verilir (AUT-01). SSO yapılandırılmamışsa (altı `ADMIN_OIDC_*` değeri yok; Karar 30) `403 sso-disabled`: girişim yazılmaz, IdP'ye istek gitmez."
       requestBody:
         required: false
         content:
@@ -156,7 +199,7 @@ paths:
       operationId: adminCompleteSso
       tags: [Oturum]
       summary: SSO girişini tamamla
-      description: "State, nonce ve PKCE doğrulanır; ID token `iss`, `aud`, `exp` ve `amr`/`acr` ile MFA tamamlanmış olmalı, değilse 401 `mfa-required` (AUT-01). Admin kaydı yoksa rolsüz oluşturulur (JIT, AZ-05). Oturum kimliği yenilenir (SES-02). Ayrı alan adında `__Host-asid` çerezi kurulur."
+      description: "State, nonce ve PKCE doğrulanır; ID token `iss`, `aud`, `exp` ve `amr`/`acr` ile MFA tamamlanmış olmalı, değilse 401 `mfa-required` (AUT-01). Admin kaydı yoksa rolsüz oluşturulur (JIT, AZ-05). Oturum kimliği yenilenir (SES-02). Ayrı alan adında `__Host-asid` çerezi kurulur. SSO yapılandırılmamışsa (altı `ADMIN_OIDC_*` değeri yok; Karar 30) `403 sso-disabled`: girişim yazılmaz, IdP'ye istek gitmez."
       requestBody:
         required: true
         content:
@@ -227,7 +270,7 @@ paths:
       operationId: adminStartReauth
       tags: [Oturum]
       summary: Yeniden kimlik doğrulama başlat
-      description: "Hassas uçlardan önce IdP'ye `prompt=login` ve `max_age=0` ile yeniden doğrulama; dönüşte `reauthValidUntil` 5 dakika ileri alınır (PRD ADM-07 AC2, SES-03)."
+      description: "Hassas uçlardan önce IdP'ye `prompt=login` ve `max_age=0` ile yeniden doğrulama; dönüşte `reauthValidUntil` 5 dakika ileri alınır (PRD ADM-07 AC2, SES-03). SSO yapılandırılmamışsa (altı `ADMIN_OIDC_*` değeri yok; Karar 30) `403 sso-disabled`: girişim yazılmaz, IdP'ye istek gitmez."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       responses:
@@ -479,6 +522,228 @@ paths:
       x-rate-limit-class: admin-auth
       x-controls: [AUT-01, AUT-02, LOG-01]
       x-controls-p1: [SES-03]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/auth/password/forgot":
+    post:
+      operationId: adminPasswordForgot
+      tags: [Oturum]
+      summary: Şifre yenileme bağlantısı iste
+      description: "Yerel admin hesabının kullanıcı adı ya da e-postası. Hesap varsa ve etkinse adresine 30 dakika geçerli, tek kullanımlık bir bağlantı gider (`<panel origin>/giris/sifre-yenile#<token>`; origin sunucu ayarından, istekteki Host'tan değil: MAIL-01). Yeni istek önceki bağlantıyı geçersiz kılar. Hesap yok, devre dışı ya da yalnız SSO hesabıysa aynı 202 döner ve e-posta gitmez (AUT-02). Oturum açmaz. Hız sınırı: `admin-auth` (IP) + servis içinde `admin-recovery-pair` (IP + kimlik) ve `admin-recovery-account` (kimlik). E-posta anahtarları yapılandırılmamışsa 503."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPasswordForgotInput"
+            example:
+              identifier: selin
+      responses:
+        "202":
+          description: "İstek alındı. Hesap olsun olmasın aynı yanıt; gövde yok."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-02, AUT-04, MAIL-01, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/auth/password/reset":
+    post:
+      operationId: adminPasswordReset
+      tags: [Oturum]
+      summary: E-postadaki bağlantıyla yeni şifre
+      description: "Bağlantıdaki token (yalnız `#` sonrasında taşınır) ve yeni şifre. Şifre politikası (PWD-01, PWD-03): 12–128 karakter, yaygın şifre listesinde değil, kullanıcı adı / e-posta / ad / panel adresi içermiyor; red `422` ve `errors[0]` `/password` (`too-short`, `too-long`, `common`, `context`); politika reddi bağlantıyı TÜKETMEZ. Token yok, süresi geçmiş, kullanılmış, yeni istekle geçersizleşmiş ya da başka amaçlı (kayıt) ise `400 invalid-token`; nedenler ayırt edilmez. Başarıda bağlantı tükenir, hesabın açık oturumları ve bekleyen giriş biletleri kapanır, doğrulayıcı uygulama (TOTP) değişmez, oturum açılmaz; hesap sahibine `admin_password_changed` bildirimi gider (AUT-04). Biçimsiz token `422` `/token` `format`. E-posta anahtarları ya da yaygın şifre listesi yoksa 503."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPasswordResetInput"
+            example:
+              token: Zk3vQ0pL8sT2mN6bR1cX9wY4hJ7gF5dA-e_UoIqWyZt
+              password: ornek-uzun-bir-sifre-cumlesi
+      responses:
+        "204":
+          description: "Şifre değişti; oturum açılmadı. Açık oturumlar kapandı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-04, PWD-01, PWD-03, PWD-04, SES-04, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/auth/password/register":
+    post:
+      operationId: adminPasswordRegister
+      tags: [Oturum]
+      summary: Panelden kayıt ol
+      description: "Kullanıcı adı, e-posta, ad ve şifre. Adrese 60 dakika geçerli, tek kullanımlık doğrulama bağlantısı gider (`<panel origin>/giris/dogrula#<token>`); hesap ancak bağlantı onaylanınca ve ROLSÜZ açılır (AZ-05: rolü ikinci bir admin verir). Adres zaten bir admin hesabındaysa kayıt yazılmaz, adrese bağlantısız `admin_register_exists` bildirimi gider; kullanıcı adı alınmışsa kayıt yazılır, onay `409 conflict` verir. İstemciye her durumda aynı 202 (AUT-02). Alan doğrulaması `422` (`errors[].pointer` + `code`): `/username` `format` (3–32, küçük harf, rakam, `.`, `-`, `_`, harf ya da rakamla başlar), `/email` `format` ya da `email-domain` (izinli alan adı listesi dışında), `/name` `format` (1–80, denetim ve yön karakteri yok), `/password` `too-short` / `too-long` / `common` / `context`. Kayıt kapalıysa (staging/prod'da `ADMIN_REGISTER_EMAIL_DOMAINS` yok) `403 registration-closed`. Hız sınırı: `admin-auth` + `admin-register-ip`, `admin-register-email`, `admin-register-global`. E-posta anahtarları ya da yaygın şifre listesi yoksa 503."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPasswordRegisterInput"
+            example:
+              username: deniz.k
+              email: deniz@example.test
+              name: Deniz
+              password: ornek-uzun-bir-sifre-cumlesi
+      responses:
+        "202":
+          description: "İstek alındı. Adres ya da kullanıcı adı kayıtlı olsun olmasın aynı yanıt; gövde yok."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AUT-02, AZ-05, PWD-01, PWD-03, PWD-04, MAIL-01, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/auth/password/register/confirm":
+    post:
+      operationId: adminPasswordRegisterConfirm
+      tags: [Oturum]
+      summary: Kaydı doğrula
+      description: "E-postadaki bağlantının token'ı. Başarıda rolsüz yerel admin hesabı açılır (`urn:travel:admin-local`); oturum açılmaz, ilk girişte doğrulayıcı uygulama eklenir (ADM-13). Token yok, süresi geçmiş, kullanılmış, yeni kayıtla geçersizleşmiş ya da başka amaçlı (şifre yenileme) ise `400 invalid-token`. Kullanıcı adı ya da adres bu arada alınmışsa `409 conflict` (kayıt kapanır; yeniden kayıt gerekir). Biçimsiz token `422` `/token` `format`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPasswordRegisterConfirmInput"
+            example:
+              token: Zk3vQ0pL8sT2mN6bR1cX9wY4hJ7gF5dA-e_UoIqWyZt
+      responses:
+        "204":
+          description: "Hesap açıldı (rolsüz); oturum açılmadı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security: []
+      x-identity: giriş öncesi (anonim)
+      x-idempotency: none
+      x-rate-limit-class: admin-auth
+      x-controls: [AZ-05, AUT-04, LOG-01]
       x-prd-stories: []
       x-prd-a8: admin
   "/admin/v1/auth/logout":
@@ -7728,6 +7993,16 @@ components:
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: malformed-json
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            invalidToken:
+              summary: E-postadaki bağlantı geçersiz (0065)
+              value:
+                type: "https://example.internal/problems/invalid-token"
+                title: Bağlantı geçersiz
+                status: 400
+                detail: "Bağlantı geçersiz, süresi geçmiş ya da kullanılmış. Yeni bir bağlantı isteyin."
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: invalid-token
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
     Unauthorized:
       description: Kimlik doğrulanmadı ya da oturum geçersiz. Mobilde erişim token'ı süresi dolduysa bir kez refresh denenir.
       headers:
@@ -7834,6 +8109,26 @@ components:
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: self-role-change-forbidden
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            ssoDisabled:
+              summary: Kurumsal SSO bu kurulumda kapalı
+              value:
+                type: "https://example.internal/problems/sso-disabled"
+                title: Kurumsal giriş kapalı
+                status: 403
+                detail: "Bu kurulumda kurumsal hesapla giriş açık değil. Kullanıcı adı ve şifreyle giriş yapın."
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: sso-disabled
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            registrationClosed:
+              summary: Panelden kayıt kapalı (0065)
+              value:
+                type: "https://example.internal/problems/registration-closed"
+                title: Kayıt kapalı
+                status: 403
+                detail: Bu kurulumda panelden kayıt açık değil.
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: registration-closed
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
     NotFound:
       description: Kaynak yok ya da isteyenin kapsamı dışında. İki durum ayırt edilemez (AZ-04).
       headers:
@@ -7918,6 +8213,16 @@ components:
                 detail: En az bir etkin admin kalmalı.
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: last-admin
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            adminAccountConflict:
+              summary: Kayıt doğrulandı ama kullanıcı adı ya da adres alınmış (0065)
+              value:
+                type: "https://example.internal/problems/conflict"
+                title: Hesap açılamadı
+                status: 409
+                detail: "Bu kullanıcı adı ya da e-posta adresi artık kullanılamıyor. Yeniden kayıt olun."
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: conflict
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
     UnprocessableContent:
       description: "Şema ya da iş kuralı doğrulaması başarısız; aynı Idempotency-Key farklı gövdeyle kullanıldı."
@@ -8031,6 +8336,34 @@ components:
                 detail: Content-Type application/json olmalı.
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: unsupported-media-type
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+    ServiceUnavailable:
+      description: "Bağımlı servis ya da yapılandırma geçici olarak yok (fail-closed): hız sınırı deposu, şifre özeti kapasitesi, yaygın şifre listesi ya da (kayıt ve şifre yenilemede) e-posta anahtarları. `Retry-After` kadar beklenir."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimit-Reset"
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            unavailable:
+              summary: Servis kullanılamıyor
+              value:
+                type: "https://example.internal/problems/service-unavailable"
+                title: Servis şu an kullanılamıyor
+                status: 503
+                detail: Lütfen biraz sonra yeniden deneyin.
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: service-unavailable
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
     TooManyRequests:
       description: "Hız sınırı aşıldı ya da CAPTCHA gerekli (`captcha-required`) (RES-01, AUT-02, AUT-05). `Retry-After` kadar beklenir. AI bütçesi dolunca 429 değil 503 `ai-unavailable` döner."
@@ -8178,7 +8511,12 @@ components:
             - origin_outside_tr
             - shares_sum_mismatch
             - unsupported_combination
-          description: Makine okunur hata kodu.
+            - email-domain
+            - too-short
+            - too-long
+            - common
+            - context
+          description: "Makine okunur hata kodu. Admin kayıt ve şifre yenileme (0065): `email-domain` (izinli alan adı dışında), `too-short` / `too-long` / `common` / `context` (şifre politikası, PWD-01, PWD-03); biçim hataları `format`."
         detail:
           type: string
           description: Kullanıcıya gösterilebilir Türkçe açıklama.
@@ -8256,6 +8594,77 @@ components:
           type: string
           minLength: 16
           maxLength: 256
+      additionalProperties: false
+    AdminAuthMethods:
+      type: object
+      description: "Bu kurulumda açık giriş yolları. Şifreli giriş her zaman açıktır."
+      required: [sso, register]
+      properties:
+        sso:
+          type: boolean
+          description: "Kurumsal SSO yapılandırılmış mı. `false` iken SSO uçları `403 sso-disabled`."
+        register:
+          type: boolean
+          description: "Panelden kayıt açık mı. `false` iken kayıt ucu `403 registration-closed` ya da (e-posta anahtarı yoksa) 503."
+    AdminPasswordForgotInput:
+      type: object
+      required: [identifier]
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: "Kullanıcı adı ya da e-posta; büyük-küçük harf ayrımı yok. `@` içeren değer e-posta sayılır."
+      additionalProperties: false
+    AdminPasswordResetInput:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: "E-postadaki bağlantının `#` sonrasındaki 43 karakterlik base64url değeri. Biçim dışı değer `422` `/token` `format`."
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: "Yeni şifre. Hiçbir kayda yazılmaz; politika (12–128 karakter, yaygın değil, bağlam içermez) serviste uygulanır."
+      additionalProperties: false
+    AdminPasswordRegisterInput:
+      type: object
+      required: [username, email, name, password]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: "3–32 karakter: küçük harf, rakam, `.`, `-`, `_`; harf ya da rakamla başlar. Büyük harf küçültülür. Biçim dışı `422` `/username` `format`."
+        email:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: "Yalnız ASCII adres, küçük harfe indirilir. Biçim dışı `format`, izinli alan adı dışında `email-domain`."
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "Görünen ad, 1–80 karakter (kenar boşlukları kırpılır); denetim ve yön karakteri yok. Biçim dışı `422` `/name` `format`."
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: "Şifre. Hiçbir kayda yazılmaz; politika serviste uygulanır (`/password` `too-short`, `too-long`, `common`, `context`)."
+      additionalProperties: false
+    AdminPasswordRegisterConfirmInput:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: "E-postadaki doğrulama bağlantısının `#` sonrasındaki 43 karakterlik base64url değeri."
       additionalProperties: false
     AdminPasswordLoginInput:
       type: object

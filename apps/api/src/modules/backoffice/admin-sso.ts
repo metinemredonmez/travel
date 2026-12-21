@@ -16,7 +16,7 @@ import type { Request, Response } from 'express';
 import { sql, type Transaction } from 'kysely';
 import { ADMIN_OIDC_COOKIE, type AdminPrincipal, adminActor, reauthValidUntil } from '../../platform/admin-access.js';
 import { AuditRecorder } from '../../platform/audit.js';
-import type { AdminConfig } from '../../platform/config.js';
+import type { AdminConfig, AdminOidcConfig } from '../../platform/config.js';
 import { appendCookie, clearCookie, singleCookie } from '../../platform/cookies.js';
 import type { Database, Db } from '../../platform/database.js';
 import {
@@ -89,7 +89,7 @@ export function adminRedirectUri(publicOrigin: string): string {
 }
 
 /** AUT-01: `amr` yapılandırılmış MFA yöntemlerinden birini içermeli ya da `acr` kabul edilenlerden biri olmalı. */
-export function hasMfa(claims: Pick<IdTokenClaims, 'amr' | 'acr'>, config: Pick<AdminConfig['oidc'], 'mfaAmr' | 'mfaAcr'>): boolean {
+export function hasMfa(claims: Pick<IdTokenClaims, 'amr' | 'acr'>, config: Pick<AdminOidcConfig, 'mfaAmr' | 'mfaAcr'>): boolean {
   if (claims.amr.some((m) => config.mfaAmr.includes(m))) return true;
   return claims.acr !== null && config.mfaAcr.includes(claims.acr);
 }
@@ -120,14 +120,20 @@ export class AdminSso {
     private readonly audit: AuditRecorder,
   ) {}
 
+  /** SSO kapalıysa (OIDC ayarı yok; Karar 30) her SSO ucu aynı yanıtı verir; girişim yazılmaz, IdP'ye istek gitmez. */
+  private provider(): AdminOidcConfig {
+    if (this.config.oidc === null) throw new ProblemException(Problems.ssoDisabled());
+    return this.config.oidc;
+  }
+
   /**
    * Giriş ya da yeniden doğrulama girişimi (43-api §10). Yeniden doğrulama açık oturuma bağlıdır.
    * `loginHint` (yalnız giriş): giriş sayfasındaki e-posta; IdP'ye `login_hint` olarak gider, saklanmaz ve yetki
    * kararına girmez (AUT-01: kimlik IdP'nin imzalı belirtecinden). Yeniden doğrulamada oturumun kendi hesabı kullanılır.
    */
   async start(purpose: 'login' | 'reauth', admin: AdminPrincipal | null, res: Response, loginHint?: string): Promise<AdminOidcStartResult> {
+    const provider = this.provider();
     if (purpose === 'reauth' && admin === null) throw new ProblemException(Problems.unauthenticated());
-    const provider = this.config.oidc;
     const attemptId = uuidv7();
     const state = b64url(randomBytes(32));
     const binding = b64url(randomBytes(32));
@@ -163,7 +169,7 @@ export class AdminSso {
   }
 
   async complete(input: AdminOidcCallbackInput, req: Request, res: Response): Promise<AdminMe> {
-    const provider = this.config.oidc;
+    const provider = this.provider();
     const m = COOKIE_PATTERN.exec(singleCookie(req, ADMIN_OIDC_COOKIE) ?? '');
     const cookie = m ? { attemptId: m[1] as string, binding: m[2] as string } : undefined;
     // Girişim çerezi her sonuçta silinir: aynı girişim ikinci kez denenemez.

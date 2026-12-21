@@ -125,7 +125,10 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
     }
 
     try {
-      let rendered = renderEmail(row.template, row.version, row.payload, secret, { appPublicOrigin: this.config.appPublicOrigin });
+      let rendered = renderEmail(row.template, row.version, row.payload, secret, {
+        appPublicOrigin: this.config.appPublicOrigin,
+        adminPublicOrigin: this.config.adminPublicOrigin,
+      });
       let listUnsubscribe: string | undefined;
       if (typeof unsubscribe === 'string') {
         const links = unsubscribeLinks(this.config.appPublicOrigin, unsubscribe);
@@ -158,7 +161,14 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
         .execute();
       this.logger.log({ event: 'email.sent', emailOutboxId: row.id, template: row.template, to: maskEmail(row.to), duplicate: sent.duplicate });
     } catch (err) {
-      const code = err instanceof MailTransportError ? err.code : (err as Error).message === 'template_data_invalid' ? 'template_data_invalid' : 'send_failed';
+      const message = (err as Error).message;
+      // Admin e-postası ve panelin origin'i yapılandırılmamış (`ADMIN_PUBLIC_ORIGIN`): bağlantı uydurulmaz (MAIL-01).
+      const code =
+        err instanceof MailTransportError
+          ? err.code
+          : message === 'template_data_invalid' || message === 'template_origin_missing'
+            ? message
+            : 'send_failed';
       const base = this.config.retryBaseMs ?? QUEUES['email-send'].backoffMs;
       const waitSec = Math.ceil((base * 2 ** ctx.attemptsMade) / 1000);
       await this.db

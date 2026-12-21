@@ -227,6 +227,11 @@ export interface WorkerConfig {
   valkeyUrl: string;
   /** E-postadaki bağlantıların sabit origin'i; istekteki Host kullanılmaz (MAIL-01). */
   appPublicOrigin: string;
+  /**
+   * Admin güvenlik e-postalarındaki (kayıt doğrulama, şifre yenileme; 0065) bağlantıların sabit origin'i (MAIL-01).
+   * İsteğe bağlı: yoksa bu e-postalar gönderilmez (`template_origin_missing`); öteki e-postalar etkilenmez.
+   */
+  adminPublicOrigin: string | null;
   mail: MailConfig;
   /** Mobil push (NOT-03). Sağlayıcı seçilene kadar `none`; `file` yalnız local/ci. */
   push: { transport: 'none' } | { transport: 'file'; dir: string };
@@ -545,6 +550,10 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     databaseUrl,
     valkeyUrl: required(env, 'VALKEY_URL'),
     appPublicOrigin: origin(required(env, 'APP_PUBLIC_ORIGIN'), 'APP_PUBLIC_ORIGIN', profile),
+    adminPublicOrigin:
+      env.ADMIN_PUBLIC_ORIGIN === undefined || env.ADMIN_PUBLIC_ORIGIN.trim() === ''
+        ? null
+        : origin(env.ADMIN_PUBLIC_ORIGIN, 'ADMIN_PUBLIC_ORIGIN', profile),
     mail: mail(env, profile),
     push: push(env, profile),
     iys: iys(env, profile),
@@ -812,7 +821,55 @@ export interface AdminConfig {
   publicOrigin: string;
   /** Statik dışa aktarılmış panel (apps/admin/out). Verilmezse süreç yalnız API sunar. */
   staticDir: string | null;
-  oidc: AdminOidcConfig;
+  /**
+   * Kurumsal SSO. İsteğe bağlı (Karar 30: şifreli giriş ana yol): altı `ADMIN_OIDC_*` değerinin hiçbiri girilmemişse
+   * null ve SSO uçları `sso-disabled` döner; yarım ayar süreci durdurur (EXC-01).
+   */
+  oidc: AdminOidcConfig | null;
+  /**
+   * E-posta anahtarları (worker ile aynı değerler; 0065): kayıt ve şifre yenileme bağlantısı zarf şifreli kuyruğa yazılır.
+   * İsteğe bağlı: yoksa bu uçlar 503 döner (fail-closed), panelin geri kalanı çalışır. Yarım ayar süreci durdurur.
+   */
+  emailKeys: EmailKeys | null;
+  /** Panelden kayıt kapısı (0065): `ADMIN_REGISTER_EMAIL_DOMAINS` ve profilden. */
+  registration: AdminRegistration;
+}
+
+/**
+ * Panelden kayıt (ADM-14). `domains` null: her alan adı (yalnız local/ci, liste girilmemişse). Liste girilmişse yalnız
+ * o alan adları. staging/prod'da liste yoksa kayıt kapalı (`403 registration-closed`).
+ */
+export type AdminRegistration = { open: false } | { open: true; domains: string[] | null };
+
+const DOMAIN_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function adminRegistration(env: NodeJS.ProcessEnv, profile: AppProfile): AdminRegistration {
+  const raw = env.ADMIN_REGISTER_EMAIL_DOMAINS;
+  if (raw === undefined || raw.trim() === '') return profile === 'local' || profile === 'ci' ? { open: true, domains: null } : { open: false };
+  const domains = raw.split(',').map((v) => v.trim().toLowerCase());
+  const valid = (d: string): boolean => {
+    const labels = d.split('.');
+    return d.length <= 253 && labels.length >= 2 && labels.every((l) => DOMAIN_LABEL.test(l)) && /^[a-z]{2,63}$/.test(labels.at(-1) ?? '');
+  };
+  if (domains.length > 50 || domains.some((d) => !valid(d)) || new Set(domains).size !== domains.length) {
+    throw new Error('Geçersiz ADMIN_REGISTER_EMAIL_DOMAINS: virgülle ayrılmış alan adları (ör. ornek.com.tr), en çok 50, tekrarsız');
+  }
+  return { open: true, domains };
+}
+
+const ADMIN_EMAIL_KEYS = ['EMAIL_SECRET_KEK', 'EMAIL_SECRET_KEK_VERSION', 'EMAIL_ADDRESS_HMAC_KEY'] as const;
+
+function adminEmailKeys(env: NodeJS.ProcessEnv, others: string[]): EmailKeys | null {
+  const set = ADMIN_EMAIL_KEYS.filter((k) => (env[k] ?? '').trim() !== '');
+  if (set.length === 0) return null;
+  if (set.length < ADMIN_EMAIL_KEYS.length) {
+    const missing = ADMIN_EMAIL_KEYS.filter((k) => !set.includes(k));
+    throw new Error(`E-posta anahtarları yarım: ya üçü birden girilir ya hiçbiri (eksik: ${missing.join(', ')})`);
+  }
+  const keys = emailKeys(env);
+  distinctFrom(keys.secretKek, 'EMAIL_SECRET_KEK', env, others);
+  distinctFrom(keys.addressHmacKey, 'EMAIL_ADDRESS_HMAC_KEY', env, others);
+  return keys;
 }
 
 function adminEndpoint(raw: string, key: string, profile: AppProfile): string {
@@ -842,7 +899,23 @@ function tokenList(raw: string | undefined, fallback: string[], key: string): st
   return list;
 }
 
-function adminOidc(env: NodeJS.ProcessEnv, profile: AppProfile): AdminOidcConfig {
+/** SSO'yu açan altı değer: hepsi ya da hiçbiri (kısmi ayar yanlış yapılandırmadır; EXC-01). */
+export const ADMIN_OIDC_KEYS = [
+  'ADMIN_OIDC_ISSUER',
+  'ADMIN_OIDC_CLIENT_ID',
+  'ADMIN_OIDC_CLIENT_SECRET',
+  'ADMIN_OIDC_AUTHORIZATION_ENDPOINT',
+  'ADMIN_OIDC_TOKEN_ENDPOINT',
+  'ADMIN_OIDC_JWKS_URI',
+] as const;
+
+function adminOidc(env: NodeJS.ProcessEnv, profile: AppProfile): AdminOidcConfig | null {
+  const set = ADMIN_OIDC_KEYS.filter((k) => (env[k] ?? '').trim() !== '');
+  if (set.length === 0) return null;
+  if (set.length < ADMIN_OIDC_KEYS.length) {
+    const missing = ADMIN_OIDC_KEYS.filter((k) => !set.includes(k));
+    throw new Error(`ADMIN_OIDC_* ayarı yarım: SSO için altı değerin hepsi girilir, kapatmak için hiçbiri (eksik: ${missing.join(', ')})`);
+  }
   const issuer = adminEndpoint(required(env, 'ADMIN_OIDC_ISSUER'), 'ADMIN_OIDC_ISSUER', profile).replace(/\/$/, '');
   const clientId = required(env, 'ADMIN_OIDC_CLIENT_ID');
   if (!/^[A-Za-z0-9._:-]{3,200}$/.test(clientId)) throw new Error('Geçersiz ADMIN_OIDC_CLIENT_ID');
@@ -895,6 +968,8 @@ export function loadAdminConfig(env: NodeJS.ProcessEnv = process.env): AdminConf
     publicOrigin: origin(required(env, 'ADMIN_PUBLIC_ORIGIN'), 'ADMIN_PUBLIC_ORIGIN', profile),
     staticDir: staticRaw === undefined || staticRaw === '' ? null : staticRaw,
     oidc: adminOidc(env, profile),
+    emailKeys: adminEmailKeys(env, ['ADMIN_RATE_LIMIT_KEY', 'ADMIN_CSRF_KEY', 'ADMIN_PEPPER']),
+    registration: adminRegistration(env, profile),
   };
   requireTransportTls(profile, { DATABASE_URL_ADMIN: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
   return config;

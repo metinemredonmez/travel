@@ -1,5 +1,7 @@
-// /admin/v1/auth/* ve /admin/v1/me — operationId adminGetCsrf, adminStartSso, adminCompleteSso, adminStartReauth,
-// adminPasswordLogin, adminPasswordVerify, adminPasswordReauth, adminLogout, adminGetMe (ADM-S; 43-openapi-admin.yaml).
+// /admin/v1/auth/* ve /admin/v1/me — operationId adminGetCsrf, adminAuthMethods, adminStartSso, adminCompleteSso,
+// adminStartReauth, adminPasswordLogin, adminPasswordVerify, adminPasswordReauth, adminPasswordForgot,
+// adminPasswordReset, adminPasswordRegister, adminPasswordRegisterConfirm, adminLogout, adminGetMe (ADM-S, ADM-14;
+// 43-openapi-admin.yaml).
 // Kimlik, rol, Origin/CSRF, gövde şeması ve hız sınıfı admin platform kapılarında spec'ten uygulanır; burada yalnız akış.
 import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -13,6 +15,14 @@ import {
   type AdminPasswordReauthInput,
   type AdminPasswordVerifyInput,
 } from './admin-password.js';
+import {
+  type AdminAuthMethods,
+  AdminLocalAccounts,
+  type AdminPasswordForgotInput,
+  type AdminPasswordRegisterConfirmInput,
+  type AdminPasswordRegisterInput,
+  type AdminPasswordResetInput,
+} from './admin-local-accounts.js';
 import { AdminSessions } from './admin-sessions.js';
 import { type AdminMe, type AdminOidcCallbackInput, type AdminOidcStartResult, AdminSso, adminMe } from './admin-sso.js';
 
@@ -31,7 +41,16 @@ export class AdminAuthController {
     // Alanın adında "password" geçmez: statik analiz bu adı taşıyan her değeri şifre sayar ve servisin kullandığı hız
     // sınırı anahtarını (HMAC) "zayıf şifre özeti" diye işaretler (js/insufficient-password-hash, yanlış alarm).
     private readonly localLogin: AdminPassword,
+    private readonly accounts: AdminLocalAccounts,
   ) {}
+
+  /** Bu kurulumda açık giriş yolları (oturum öncesi; hesap verisi yok). Şifreli giriş her zaman açık. */
+  @Get('auth/methods')
+  @AllowedQuery()
+  methods(@Res({ passthrough: true }) res: Response): AdminAuthMethods {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.accounts.methods();
+  }
 
   /** WEB-03: oturuma bağlı token; panel bellekte tutar ve her yazmada `X-CSRF-Token` başlığıyla gönderir. */
   @Get('auth/csrf')
@@ -99,6 +118,42 @@ export class AdminAuthController {
   async passwordReauth(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AdminMe> {
     res.setHeader('Cache-Control', 'private, no-store');
     return this.localLogin.reauth(principal(req), req.body as AdminPasswordReauthInput, res);
+  }
+
+  /** Şifre yenileme bağlantısı ister (ADM-14). Hesap olsun olmasın aynı 202 (AUT-02). */
+  @Post('auth/password/forgot')
+  @HttpCode(202)
+  @AllowedQuery()
+  async passwordForgot(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    await this.accounts.forgot(req.body as AdminPasswordForgotInput, req, res);
+  }
+
+  /** E-postadaki bağlantıyla yeni şifre: oturum açmaz, doğrulayıcıyı sıfırlamaz; açık oturumlar kapanır. */
+  @Post('auth/password/reset')
+  @HttpCode(204)
+  @AllowedQuery()
+  async passwordReset(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    await this.accounts.reset(req.body as AdminPasswordResetInput, req, res);
+  }
+
+  /** Panelden kayıt (ADM-14): doğrulama bağlantısı e-postayla gider. Adres kayıtlı olsun olmasın aynı 202. */
+  @Post('auth/password/register')
+  @HttpCode(202)
+  @AllowedQuery()
+  async passwordRegister(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    await this.accounts.register(req.body as AdminPasswordRegisterInput, req, res);
+  }
+
+  /** Kayıt doğrulama: rolsüz yerel hesap açılır, oturum açılmaz. */
+  @Post('auth/password/register/confirm')
+  @HttpCode(204)
+  @AllowedQuery()
+  async passwordRegisterConfirm(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    await this.accounts.confirm(req.body as AdminPasswordRegisterConfirmInput, req, res);
   }
 
   /** SES-04: oturum sunucuda iptal edilir; çerezler silinir. */

@@ -446,6 +446,8 @@ REVOKE ALL ON FUNCTION platform.retention_step_0059(text, integer) FROM app_work
 REVOKE ALL ON FUNCTION platform.retention_step_0060(text, integer) FROM app_worker;
 -- 0064: 0063'ün adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
 REVOKE ALL ON FUNCTION platform.retention_step_0063(text, integer) FROM app_worker;
+-- 0065: 0064'ün adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
+REVOKE ALL ON FUNCTION platform.retention_step_0064(text, integer) FROM app_worker;
 
 -- İş izleme (0063; ADM-10, A-14): worker iş sonucunu, kuyruk anlık görüntüsünü ve nabzını yalnız fonksiyonla yazar,
 -- panel komutunu yalnız fonksiyonla alır ve sonuçlandırır; tablolara yetki yok. api yalnız kendi nabzını yazar.
@@ -493,6 +495,19 @@ GRANT UPDATE (last_step) ON identity.admin_totp TO app_admin;
 GRANT SELECT ON identity.admin_password_attempt TO app_admin;
 GRANT INSERT (id, admin_user_id, binding_hash, stage, pending_secret_enc, expires_at) ON identity.admin_password_attempt TO app_admin;
 GRANT UPDATE (failed_count, status, finished_at, pending_secret_enc) ON identity.admin_password_attempt TO app_admin;
+-- Kayıt ve e-postayla şifre yenileme (0065; AUT-02, AUT-04, MAIL-01): bağlantı ve kayıt dar sütunlarla açılır, yalnız
+-- yeni istekle kapatılır (`superseded`); token'ın kendisi hiçbir tabloda yok. Kayıttaki şifre özeti ve token özeti
+-- okunamaz. Bağlantıyı tüketip şifreyi değiştirmek, kaydı tamamlayıp hesap açmak ve güvenlik e-postasını kuyruğa
+-- yazmak yalnız migrator sahipli fonksiyonlarla: api-admin hesap açamaz, `password_changed_at` yazamaz, bildirim ve olay
+-- kutusuna doğrudan erişemez.
+GRANT SELECT ON identity.admin_password_reset TO app_admin;
+GRANT INSERT (id, admin_user_id, token_hash, expires_at) ON identity.admin_password_reset TO app_admin;
+GRANT UPDATE (status, finished_at) ON identity.admin_password_reset TO app_admin;
+GRANT SELECT (id, username, email, status, created_at, expires_at, finished_at) ON identity.admin_registration TO app_admin;
+GRANT INSERT (id, token_hash, username, email, display_name, password_hash, expires_at) ON identity.admin_registration TO app_admin;
+GRANT UPDATE (status, finished_at) ON identity.admin_registration TO app_admin;
+GRANT EXECUTE ON FUNCTION identity.admin_reset_password(bytea, text), identity.admin_complete_registration(bytea),
+  identity.admin_enqueue_email(uuid, text, text, bytea, integer, bytea, bytea, integer, text, text, text) TO app_admin;
 GRANT INSERT ON platform.audit_log, platform.security_event TO app_admin;
 GRANT EXECUTE ON FUNCTION platform.admin_overview() TO app_admin;
 -- ADM-07 (0062): rol talebi, karar ve devre dışı bırakma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü

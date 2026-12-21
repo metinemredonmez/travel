@@ -77,10 +77,32 @@ test('paletler kilitli: panelde ve sitede airbnb paletleri; seçici yok', () => 
 test('panelin içi giriş ekranıyla aynı palet', () => {
   const root = vars(ADMIN_CSS, ':root,\n[data-system="loopo"]');
   assert.equal(root.get('--fu-ink'), AIRBNB_PANEL[0], 'yazı');
-  assert.equal(root.get('--tr-nav-bg'), AIRBNB_PANEL[1], 'koyu menü');
+  // Menü Loopo gibi açık (sahip 21.12.2026): sayfa zemininde, seçili öğenin simgesi ana renkte.
+  assert.equal(root.get('--tr-nav-bg'), AIRBNB_PANEL[5], 'açık menü');
+  assert.equal(root.get('--tr-nav-active-icon'), AIRBNB_PANEL[2], 'seçili menü simgesi');
   assert.equal(root.get('--fu-accent'), AIRBNB_PANEL[2], 'ana düğme');
   assert.equal(root.get('--fu-selected'), AIRBNB_PANEL[4], 'seçili alan');
   assert.equal(root.get('--fu-page'), AIRBNB_PANEL[5], 'sayfa zemini');
+});
+
+test('panelin içinde yeşil durum rengi yok (sahip: "yeşil kullanma")', () => {
+  // Yeşil: ton 90–170 derece, doygun. "Sorun yok" rozeti sakin gri-mor.
+  const green = (hex: string) => {
+    const n = Number.parseInt(hex.slice(1), 16);
+    const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    if (d < 0.15 || max !== g) return false;
+    const h = (60 * ((b - r) / d + 2) + 360) % 360;
+    return h >= 90 && h <= 170;
+  };
+  for (const scope of [':root,\n[data-system="loopo"]', '[data-theme="dark"][data-system="loopo"],\n[data-theme="dark"] [data-system="loopo"]']) {
+    const v = vars(ADMIN_CSS, scope);
+    for (const role of ['--fu-positive', '--fu-positive-soft', '--fu-positive-text']) {
+      const value = v.get(role) ?? '';
+      assert.match(value, /^#[0-9a-f]{6}$/i, `${role} tanımlı`);
+      assert.ok(!green(value), `${role} yeşil olmamalı: ${value}`);
+    }
+  }
 });
 
 test('yerel IdP panel girişiyle aynı tonları ve rolleri taşır', () => {
