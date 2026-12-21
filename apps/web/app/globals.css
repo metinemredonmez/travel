@@ -301,6 +301,6 @@ body:has(.ap-root) {
 }
 
 /* Sahip kararı (21.12.2026): bu uygulamada kalın punto yasak; ağırlık en çok 400. */
-body *:not(.ac-glass, .ac-glass *) {
+body *:not(.ac-captions, .ac-captions *) {
   font-weight: 400 !important;
 }

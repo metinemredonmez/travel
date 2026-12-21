@@ -1,4 +1,5 @@
-// Renk paleti kilitli (sahip kararı, 20.12.2026): panelde Gece mavisi, sitede Okyanus; seçici yok. Değerler üç yerde
+// Renk paleti kilitli (sahip kararı, 21.12.2026: "mavi istemiyorum, Airbnb paletlerini kullan"): panelde ve sitede
+// sahibin renk paketindeki airbnb paletleri; seçici yok. Değerler üç yerde
 // durur: panelin belirteç dosyası, sitenin giriş belirteçleri ve betiksiz yerel deneme IdP'si (kendi kopyası). Bu
 // test üçünün aynı kaldığını ve yazı, düğme, kenar renklerinin WCAG 2.2 AA oranını tuttuğunu denetler. Ağ çağrısı yok.
 import assert from 'node:assert/strict';
@@ -13,8 +14,8 @@ const ADMIN_CSS = read('apps', 'admin', 'styles', 'ingot', 'travel.css');
 const WEB_CSS = read('apps', 'web', 'app', 'auth-tokens.css');
 const IDP_TS = read('apps', 'api', 'src', 'cli', 'idp-tokens.ts');
 
-const GECE_MAVISI = ['#111722', '#28334a', '#4756b5', '#889ae6', '#d5def8', '#f5f7fc'];
-const OKYANUS = ['#09213a', '#04408a', '#0058c7', '#81b7ff', '#cfe4ff', '#f9fbfb'];
+const AIRBNB_PANEL = ['#1b1523', '#481e33', '#872b48', '#b08b9e', '#dcd8e0', '#f6f5f9'];
+const AIRBNB_SITE = ['#2c1822', '#7c2137', '#b92847', '#f7837c', '#fcd0cd', '#fff8f5'];
 const STEPS = ['900', '800', '700', '500', '300', '100'];
 
 /** Bir kural bloğundaki `--ad: değer;` satırları. */
@@ -60,12 +61,12 @@ function atLeast(label: string, a: string, b: string, min: number): void {
   assert.ok(ratio >= min, `${label}: ${a} / ${b} = ${ratio.toFixed(2)}, en az ${min}`);
 }
 
-test('paletler kilitli: panelde Gece mavisi, sitede Okyanus; seçici yok', () => {
+test('paletler kilitli: panelde ve sitede airbnb paletleri; seçici yok', () => {
   const admin = vars(ADMIN_CSS, '.tr-auth');
   const web = vars(WEB_CSS, '.tr-auth');
   STEPS.forEach((step, i) => {
-    assert.equal(admin.get(`--tr-${step}`), GECE_MAVISI[i], `panel --tr-${step}`);
-    assert.equal(web.get(`--tr-${step}`), OKYANUS[i], `site --tr-${step}`);
+    assert.equal(admin.get(`--tr-${step}`), AIRBNB_PANEL[i], `panel --tr-${step}`);
+    assert.equal(web.get(`--tr-${step}`), AIRBNB_SITE[i], `site --tr-${step}`);
   });
   for (const css of [ADMIN_CSS, WEB_CSS]) assert.ok(!css.includes('data-palette'), 'palet seçeneği kalmadı');
   const layout = ['auth-photo-layout.tsx', 'auth-card-layout.tsx', 'auth-picture.tsx', 'preferences.tsx']
@@ -75,19 +76,19 @@ test('paletler kilitli: panelde Gece mavisi, sitede Okyanus; seçici yok', () =>
 
 test('panelin içi giriş ekranıyla aynı palet', () => {
   const root = vars(ADMIN_CSS, ':root,\n[data-system="loopo"]');
-  assert.equal(root.get('--fu-ink'), GECE_MAVISI[0], 'yazı');
-  assert.equal(root.get('--tr-nav-bg'), GECE_MAVISI[1], 'koyu menü');
-  assert.equal(root.get('--fu-accent'), GECE_MAVISI[2], 'ana düğme');
-  assert.equal(root.get('--fu-selected'), GECE_MAVISI[4], 'seçili alan');
-  assert.equal(root.get('--fu-page'), GECE_MAVISI[5], 'sayfa zemini');
+  assert.equal(root.get('--fu-ink'), AIRBNB_PANEL[0], 'yazı');
+  assert.equal(root.get('--tr-nav-bg'), AIRBNB_PANEL[1], 'koyu menü');
+  assert.equal(root.get('--fu-accent'), AIRBNB_PANEL[2], 'ana düğme');
+  assert.equal(root.get('--fu-selected'), AIRBNB_PANEL[4], 'seçili alan');
+  assert.equal(root.get('--fu-page'), AIRBNB_PANEL[5], 'sayfa zemini');
 });
 
 test('yerel IdP panel girişiyle aynı tonları ve rolleri taşır', () => {
   const tones = /export const tones = \[([^\]]+)\]/.exec(IDP_TS)?.[1]?.match(/#[0-9a-f]{6}/gi) ?? [];
-  assert.deepEqual(tones.map((t) => t.toLowerCase()), GECE_MAVISI);
+  assert.deepEqual(tones.map((t) => t.toLowerCase()), AIRBNB_PANEL);
   const admin = vars(ADMIN_CSS, '.tr-auth');
   // IdP rollerinde tonlar şablon değişkeniyle yazılır; değişkenler çözülünce panelle aynı renk çıkmalı.
-  const [ink, , primary, accent, , paper] = GECE_MAVISI;
+  const [ink, , primary, accent, , paper] = AIRBNB_PANEL;
   const idpCss = IDP_TS.replace(/\$\{paper\}/g, paper ?? '').replace(/\$\{ink\}/g, ink ?? '')
     .replace(/\$\{primary\}/g, primary ?? '').replace(/\$\{accent\}/g, accent ?? '');
   const idp = vars(idpCss, '.tr-auth');
@@ -145,21 +146,13 @@ function over(layer: string, backdrop: string): string {
   }).join('')}`;
 }
 
-test('fotoğrafın üstündeki yarı saydam katmanda yazı, en kötü fotoğrafta da okunur (WCAG 2.2 AA)', () => {
+test('fotoğrafın üstündeki yazı, altındaki koyu geçişle en açık fotoğrafta da okunur (WCAG 2.2 AA)', () => {
   const v = vars(ADMIN_CSS, '.tr-auth');
-  const glass = /^light-dark\((rgb\([^)]+\)),\s*(rgb\([^)]+\))\)$/.exec(v.get('--ap-glass') ?? '');
-  assert.ok(glass, '--ap-glass: light-dark(rgb(...), rgb(...))');
-  for (const dark of [false, true]) {
-    const layer: string = (dark ? glass[2] : glass[1]) ?? '';
-    const alpha: number = Number(/\/ (0?\.\d+)\)$/.exec(layer)?.[1]);
-    assert.ok(alpha >= 0.5 && alpha <= 0.7, `katman yarı saydam kalır (${alpha})`);
-    const ink = resolve(v, '--ap-glass-ink', dark);
-    const where = `cam katman ${dark ? 'koyu' : 'açık'}`;
-    // Bulanıklık fotoğrafı ortalar ama en kötü durumu değiştirmez: zemin bembeyaz ya da simsiyah olabilir.
-    for (const backdrop of ['#ffffff', '#000000']) atLeast(`${where}, zemin ${backdrop}`, ink, over(layer, backdrop), 4.5);
-    // Saydamlığı azalt ayarında katman opak.
-    atLeast(`${where}, opak`, ink, resolve(v, '--ap-glass-solid', dark), 4.5);
-  }
+  const scrim = v.get('--ap-scrim') ?? '';
+  const alpha = Number(/\/ (0?\.\d+)\)$/.exec(scrim)?.[1]);
+  assert.ok(alpha >= 0.5 && alpha <= 0.8, `geçiş fotoğrafı örtmez (${alpha})`);
+  const ink = resolve(v, '--ap-photo-ink', false);
+  for (const backdrop of ['#ffffff', '#f6f5f9', '#ffe9c8']) atLeast(`fotoğraf yazısı, zemin ${backdrop}`, ink, over(scrim, backdrop), 4.5);
 });
 
 test('panelin içinde kontrast (WCAG 2.2 AA), açık ve koyu', () => {

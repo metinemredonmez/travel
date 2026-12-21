@@ -1326,6 +1326,14 @@ Yapılanlar:
 - Sahibin üç fotoğrafı kullanılıyor; kamp ve çadır fotoğrafları panelden çıktı (sitede duruyor).
 - Kalın punto panelde ve sitede kapatıldı: ağırlık en çok 400; kural testle korunuyor.
 - **Site girişine (`apps/web`, `/giris`) dokunulmadı.** Sitede yalnız genel stile kalın punto yasağı eklendi.
+- Aynı gün sahibin sonraki notlarıyla ("mavi istemiyorum, Airbnb paletlerini kullan", "resim tam kaplasın", "ince ama renkli olsun", "düz kutu değil, modern, hareketli", "sadece birezerve yazacaksın") ikinci tur yapıldı:
+  - palet airbnb (panel, giriş, yerel IdP; sitede giriş belirteçleri);
+  - fotoğraf sol yarıyı kenardan kenara kaplıyor;
+  - üç fotoğraf yavaşça birbirine geçiyor; yazı kutusuz, beyaz ve ince, fotoğrafın üstünde; durdurma düğmesi var;
+  - form kartı ana düğme tonunun açık iziyle renkli;
+  - marka yalnız "birezerve" (kart, panel menüsü, sekme başlığı, yerel IdP).
+  - Bu turun görüntüleri `foto-01…10`'un yerini aldı (geçiş 4. saniyede durdurulup çekildi; foto-10 12. saniyede).
+- **Kullanıcı adı ve şifre alanı yok:** sahip sordu (21.12.2026). Panel girişi bugün yalnız SSO. Parolalı girişin arka ucu başka bir oturumda yazılıyor (commit edilmedi); form alanları o uç hazır olunca eklenecek.
 
 **Ortam:** Yerel üretim derlemeleri. Panel `api-admin` (:3100), yerel deneme IdP'si (:3190), site `next start` (:3000). Sitenin arka ucu (genel API) **çalışmıyordu**; `/tesisler` bu yüzden 500 ve "Bir sorun oluştu" döndü (bu değişiklikten bağımsız). Tıklama ve form denemesi uygulamanın tarayıcısında (1024 px ve 375×812 telefon görünümü), görüntüler başsız Chrome ile. Ekran görüntüleri: `docs/denetim/2026-12-21/foto-01…10`.
 
@@ -1341,12 +1349,13 @@ Yapılanlar:
 | T6 | Dil ve tema | `/giris#kosullar` | EN'e geçince başlık, katman yazısı ve fotoğraf alt metni İngilizce; koyu temada katman koyu (`rgb(17 23 34 / 0.66)`), yazı açık. TR ve açık temaya geri dönüldü | 10 |
 | T7 | Uçtan uca giriş | `/giris` → IdP → `/` | Deneme hesabıyla (MFA ile) giriş, "Genel bakış" açıldı; çıkış yapınca `/giris` | — |
 | T8 | Telefon | 375×812 | Fotoğraf şeridi 292 px, katman şeridin içinde, alan ve düğme 44 px, alan yazısı 16 px; 44 px'ten küçük dokunma hedefi yok; yatay kaydırma yok | 03, 07 |
-| T9 | Kalın punto | panel `/`, `/tesisler`, giriş sayfaları, IdP; site `/giris` | Sayfadaki her öğenin hesaplanan ağırlığı ölçüldü: 400'ün üstünde öğe yok. Katman yazısı 300 | — |
-| T10 | Hareket ve saydamlık azaltma | `/giris` | `prefers-reduced-motion` ve `prefers-reduced-transparency` açıkken fotoğraf geçişi yok, katman opak ve bulanıklık yok | — |
+| T9 | Kalın punto | panel `/`, `/tesisler`, giriş sayfaları, IdP; site `/giris` | Sayfadaki her öğenin hesaplanan ağırlığı ölçüldü: 400'ün üstünde öğe yok. Fotoğraf yazısı 300 | — |
+| T11 | Koleksiyon | `/giris` | Üç fotoğraf ve üç yazı sırayla geçiyor (4. saniyede birinci, 12. saniyede ikinci; başsız Chrome'da zaman sabitlenerek). Durdurma düğmesinin etiketi "Fotoğraf geçişini durdur". Fotoğrafın kenar boşluğu ve köşe yarıçapı 0; kart zemini `#FBF4F7`, ana düğme `#872B48`; marka "birezerve" | 01–10 |
+| T10 | Hareket azaltma | `/giris` | İlk turda `prefers-reduced-motion` açıkken fotoğrafın solma geçişi yoktu. İkinci turdaki koleksiyon için kural testte var (geçiş yok, yalnız ilk fotoğraf); tarayıcıda denenmedi | — |
 
 Otomatik denetimler: `@travel/auth-layout` tip denetimi ve 14 test (fotoğraf üstündeki yarı saydam katmanda kontrast testi eklendi: en açık ve en koyu fotoğrafta da 4.5:1); panel tip denetimi, 8 test (kalın punto testi eklendi) ve derleme; site tip denetimi, 14 test ve derleme.
 
-**Test edilmedi:** gerçek telefon ve tablet, Safari, Firefox, ekran okuyucu, Windows'ta sistem yazı tipinin 300 ağırlığı, yavaş bağlantıda fotoğrafın geç yüklenmesi. Panelin giriş dışındaki sayfalarından yalnız "Genel bakış" ve "Tesisler" açıldı; kalın punto yasağının öteki panel sayfalarındaki görünümü gözle bakılmadı (kural bütün öğelere uygulanıyor). Sitenin giriş dışındaki sayfaları genel API çalışmadığı için açılamadı.
+**Test edilmedi:** gerçek telefon ve tablet, Safari, Firefox, ekran okuyucu (geçen yazıların okunuşu dahil), Windows'ta sistem yazı tipinin 300 ağırlığı, ikinci turda hareket azaltma ayarı ve panelin içindeki yeni paletin sayfa sayfa görünümü, yavaş bağlantıda fotoğrafın geç yüklenmesi. Panelin giriş dışındaki sayfalarından yalnız "Genel bakış" ve "Tesisler" açıldı; kalın punto yasağının öteki panel sayfalarındaki görünümü gözle bakılmadı (kural bütün öğelere uygulanıyor). Sitenin giriş dışındaki sayfaları genel API çalışmadığı için açılamadı.
 
 | Bulgu | Önem | Ne | Öneri | Dilim |
 |---|---|---|---|---|
@@ -1358,7 +1367,8 @@ F-O15 ve F-O16 (iki yanlı düzende fotoğraf çiftleri ve dar yan fotoğraf) d�
 ### Varsayım (yorum; sahip doğrulamadı)
 
 - Fotoğraf solda: sahibin 20.12.2026'daki "her sayfa için bir resim solunda" sözünden.
-- "Arada resim şeffaf gelecek": fotoğrafın üstündeki yazı katmanı yarı saydam, fotoğraf arkadan bulanık görünüyor.
+- "Collection geçsin ama burada değil": fotoğraflar koleksiyon olarak geçiyor; yazı kutuda değil, doğrudan fotoğrafın üstünde.
+- Panelin içinde menü koyu bordo (`#481E33`, paketin ikinci tonu); sahip yalnız "Airbnb paletlerini kullan" dedi.
 - Form kartın içinde kaldı.
 - Aynı yazı altı sayfada da duruyor.
 - Fotoğraf dağılımı: giriş ve dönüş `kapida-bavul`, kayıt ve hizmet sözleşmesi `sade-yemek-odasi`, şifremi unuttum ve gizlilik `sade-masa`.

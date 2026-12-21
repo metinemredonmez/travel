@@ -1,83 +1,82 @@
-/* travel belirteçleri. Sahip kararı 20.12.2026: panelin paleti "Gece mavisi" (sahibin renk paketindeki yönetim
-   önerisi). Altı ton, koyudan açığa: #111722 yazı, #28334A koyu menü, #4756B5 ana düğme, #889AE6 süs vurgusu,
-   #D5DEF8 seçili alan, #F5F7FC sayfa zemini. Aradaki tonlar bu altısından türetildi (kenar, ikincil yazı, koyu tema).
-   Koyu menü + açık içerik (19.12.2026) korunur. Yeşil yok.
-   Kontrast (WCAG 2.2 AA; packages/auth-layout/test/palettes.test.ts denetler): ana düğmede beyaz 6.4:1 (koyu temada
-   koyu yazı 6.7:1); vurgu yazısı açık zeminde 7.2:1; ikincil yazı sayfa zemininde 4.8:1; menü yazısı 7.9:1.
+/* travel belirteçleri. Sahip kararı 21.12.2026 ("mavi istemiyorum, Airbnb paletlerini kullan"): panelin paleti sahibin
+   renk paketindeki "airbnb" yönetim paleti. Altı ton, koyudan açığa: #1B1523 yazı, #481E33 koyu menü, #872B48 ana
+   düğme, #B08B9E süs vurgusu, #DCD8E0 seçili alan, #F6F5F9 sayfa zemini. Aradaki tonlar bu altısından türetildi
+   (kenar, ikincil yazı, koyu tema). Mavi ve yeşil yok.
+   Kontrast (WCAG 2.2 AA) packages/auth-layout/test/palettes.test.ts ile denetlenir.
    Ham renk değerleri yalnız bu belirteç dosyasında; bileşenler --fu-* ve --tr-* adlarını kullanır. */
 :root,
 [data-system="loopo"] {
   --fu-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --fu-page: #f5f7fc;
-  --fu-sunken: #f8f9fd;
-  --fu-hover: #eff2fa;
-  --fu-line: #e4e8f2;
-  --fu-line-strong: #d3d9e8;
-  --fu-ink: #111722;
-  --fu-body: #28334a;
-  --fu-muted: #646d82;
-  --fu-faint: #6c7589;
-  --fu-selected: #d5def8;
-  --fu-track: #eff2fa;
-  --fu-track-soft: #f3f5fb;
-  --fu-accent: #4756b5;
-  --fu-accent-soft: #e6ebfb;
+  --fu-page: #f6f5f9;
+  --fu-sunken: #f9f8fb;
+  --fu-hover: #f0edf3;
+  --fu-line: #e7e3eb;
+  --fu-line-strong: #d7d1dd;
+  --fu-ink: #1b1523;
+  --fu-body: #3b3142;
+  --fu-muted: #675e6d;
+  --fu-faint: #6f6675;
+  --fu-selected: #dcd8e0;
+  --fu-track: #f0edf3;
+  --fu-track-soft: #f4f2f6;
+  --fu-accent: #872b48;
+  --fu-accent-soft: #f6e7ed;
   --fu-accent-ink: #ffffff;
-  --fu-accent-text: #3d4aa3;
-  --fu-accent-grad: linear-gradient(180deg, #5564c4 0%, #4756b5 100%);
-  --fu-tint-1: #d5def8;
-  --tr-info-soft: #e8f0fe;
-  --tr-info-text: #2f5bea;
+  --fu-accent-text: #7d2843;
+  --fu-accent-grad: linear-gradient(180deg, #933250 0%, #872b48 100%);
+  --fu-tint-1: #dcd8e0;
+  --tr-info-soft: #f1ebf5;
+  --tr-info-text: #5c3d78;
   /* Koyu kenar menü (paketin ikinci tonu). */
-  --tr-nav-bg: #28334a;
-  --tr-nav-hover: #323f5b;
-  --tr-nav-active: #3b4a6b;
-  --tr-nav-line: #46567a;
-  --tr-nav-ink: #c3cce6;
-  --tr-nav-label: #a3aed0;
-  --tr-nav-strong: #f5f7fc;
+  --tr-nav-bg: #481e33;
+  --tr-nav-hover: #55263e;
+  --tr-nav-active: #63304a;
+  --tr-nav-line: #7a4560;
+  --tr-nav-ink: #ecdce4;
+  --tr-nav-label: #d2b7c5;
+  --tr-nav-strong: #f6f5f9;
   --tr-nav-active-ink: #ffffff;
-  --tr-nav-active-icon: #aab7f0;
+  --tr-nav-active-icon: #eab8cb;
 }
 
 /* Koyu tema: zemin paketin en koyu tonu; ana düğme paketin süs vurgusu, üstünde koyu yazı. */
 [data-theme="dark"][data-system="loopo"],
 [data-theme="dark"] [data-system="loopo"] {
-  --fu-page: #111722;
-  --fu-surface: #182031;
-  --fu-raised: #1e2739;
-  --fu-sunken: #0e131d;
-  --fu-hover: #222c40;
-  --fu-line: #273149;
-  --fu-line-strong: #38445f;
-  --fu-ink: #f5f7fc;
-  --fu-body: #d9dff0;
-  --fu-muted: #9ba6c2;
-  --fu-faint: #8e98b3;
-  --fu-selected: #2a3558;
-  --fu-track: #273149;
-  --fu-track-soft: #222c40;
-  --fu-grid: #222c40;
-  --fu-grid-base: #38445f;
-  --fu-axis: #8e98b3;
-  --fu-tooltip: #1e2739;
-  --fu-tooltip-line: #2f3a54;
-  --fu-inset: #1e2739;
-  --fu-mix: #182031;
-  --fu-shadow-card: 0 0 0 1px #273149;
-  --fu-shadow-overlay: 0 16px 32px -12px rgb(0 0 0 / 0.6), 0 0 0 1px #2f3a54;
-  --fu-accent: #889ae6;
-  --fu-accent-soft: #232c4f;
-  --fu-accent-ink: #111722;
-  --fu-accent-text: #b4c0f4;
-  --fu-accent-grad: linear-gradient(180deg, #9aaaf0 0%, #889ae6 100%);
-  --fu-tint-1: #232c4f;
-  --tr-info-soft: #17263d;
-  --tr-info-text: #8fb4ff;
-  --tr-nav-bg: #0b1018;
-  --tr-nav-hover: #182031;
-  --tr-nav-active: #222c40;
-  --tr-nav-line: #273149;
+  --fu-page: #1b1523;
+  --fu-surface: #231b2b;
+  --fu-raised: #2a2133;
+  --fu-sunken: #150f1b;
+  --fu-hover: #2e2537;
+  --fu-line: #352b3f;
+  --fu-line-strong: #483c53;
+  --fu-ink: #f6f5f9;
+  --fu-body: #e0d9e5;
+  --fu-muted: #b2a8b8;
+  --fu-faint: #a399a9;
+  --fu-selected: #3d2c42;
+  --fu-track: #352b3f;
+  --fu-track-soft: #2e2537;
+  --fu-grid: #2e2537;
+  --fu-grid-base: #483c53;
+  --fu-axis: #a399a9;
+  --fu-tooltip: #2a2133;
+  --fu-tooltip-line: #3b3046;
+  --fu-inset: #2a2133;
+  --fu-mix: #231b2b;
+  --fu-shadow-card: 0 0 0 1px #352b3f;
+  --fu-shadow-overlay: 0 16px 32px -12px rgb(0 0 0 / 0.6), 0 0 0 1px #3b3046;
+  --fu-accent: #b08b9e;
+  --fu-accent-soft: #3d2c42;
+  --fu-accent-ink: #1b1523;
+  --fu-accent-text: #e3c3d2;
+  --fu-accent-grad: linear-gradient(180deg, #bc99ab 0%, #b08b9e 100%);
+  --fu-tint-1: #3d2c42;
+  --tr-info-soft: #2a2133;
+  --tr-info-text: #d3bde6;
+  --tr-nav-bg: #120d17;
+  --tr-nav-hover: #231b2b;
+  --tr-nav-active: #2e2537;
+  --tr-nav-line: #352b3f;
 }
 
 /* Ingot kabuğunun --ig-* değişkenleri --fu-* belirteçlerine bağlanır: koyu tema ve vurgu tek yerden değişir. */
@@ -153,34 +152,32 @@
 .tr-g-yellow { fill: #fbbc05; }
 .tr-g-red { fill: #ea4335; }
 
-/* Giriş ekranları (sahip kararı, 20.12.2026: tek palet, Gece mavisi; seçici yok). Altı ton paketten, roller
-   bunlardan türer. Açık ve koyu değer light-dark() ile; tema [data-theme] ile değişir. */
+/* Giriş ekranları (sahip kararı, 21.12.2026: tek palet, airbnb yönetim paleti; seçici yok). Altı ton paketten, roller
+   bunlardan türer. Açık ve koyu değer light-dark() ile; tema [data-theme] ile değişir. Kart renkli ("ince ama renkli
+   olsun", 21.12.2026): ana düğme tonunun çok açık bir izi. */
 .tr-auth {
-  --tr-900: #111722;
-  --tr-800: #28334a;
-  --tr-700: #4756b5;
-  --tr-500: #889ae6;
-  --tr-300: #d5def8;
-  --tr-100: #f5f7fc;
+  --tr-900: #1b1523;
+  --tr-800: #481e33;
+  --tr-700: #872b48;
+  --tr-500: #b08b9e;
+  --tr-300: #dcd8e0;
+  --tr-100: #f6f5f9;
   --ap-surface: light-dark(var(--tr-100), var(--tr-900));
-  --ap-field: light-dark(#ffffff, #1a2232);
-  --ap-card: light-dark(#ffffff, #182031);
-  --ap-card-line: light-dark(#e4e8f2, #2a3550);
-  /* Fotoğrafın üstündeki yarı saydam katman: zemin, saydamlık kapalıyken zemin, yazı, kenar. Örtme oranı en kötü
-     fotoğrafta da (bembeyaz ya da simsiyah) yazının kontrastını 4,5:1 üstünde tutar
-     (test: packages/auth-layout/test/palettes.test.ts). */
-  --ap-glass: light-dark(rgb(255 255 255 / 0.56), rgb(17 23 34 / 0.66));
-  --ap-glass-solid: light-dark(#ffffff, #111722);
-  --ap-glass-ink: light-dark(var(--tr-900), var(--tr-100));
-  --ap-glass-line: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.16));
+  --ap-field: light-dark(#ffffff, #261d2d);
+  --ap-card: light-dark(#fbf4f7, #2b1f2e);
+  --ap-card-line: light-dark(#ecd9e1, #4b3242);
+  /* Fotoğrafın üstündeki yazının altındaki koyu geçiş (kutu yok): en açık fotoğrafta da beyaz yazı 4,5:1 üstünde
+     kalır (test: packages/auth-layout/test/palettes.test.ts). */
+  --ap-scrim: rgb(27 21 35 / 0.68);
+  --ap-photo-ink: #ffffff;
   --ap-ink: light-dark(var(--tr-900), var(--tr-100));
-  --ap-muted: light-dark(#5d667a, #a3adc6);
+  --ap-muted: light-dark(#6b6270, #b9aebf);
   --ap-accent: light-dark(var(--tr-700), var(--tr-500));
   --ap-accent-ink: light-dark(#ffffff, var(--tr-900));
-  --ap-line: light-dark(#848b9a, #676f80);
+  --ap-line: light-dark(#8e8494, #7d7083);
   --ap-error: light-dark(#9a2335, #fde6e9);
   --ap-focus: var(--ap-accent);
-  --ap-soft: light-dark(#e3e9fa, #222c40);
+  --ap-soft: light-dark(#f1e6ec, #31253a);
 }
 
 .tr-auth {
@@ -200,7 +197,7 @@
 [data-theme="dark"] .tr-auth { color-scheme: dark; }
 
 /* Sahip kararı (21.12.2026): bu uygulamada kalın punto yasak. Ingot şablon dosyaları değiştirilmez;
-   ağırlık burada en çok 400'e sabitlenir (fotoğraf üstündeki yarı saydam yazı 300 kalır). */
-body *:not(.ac-glass, .ac-glass *) {
+   ağırlık burada en çok 400'e sabitlenir (fotoğraf üstündeki yazı 300 kalır). */
+body *:not(.ac-captions, .ac-captions *) {
   font-weight: 400 !important;
 }

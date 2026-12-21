@@ -130,9 +130,9 @@ function page(q: URLSearchParams): string {
     : copy('Deneme hesabı seç', 'Choose a test account');
   return `<!doctype html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>birezerve yönetim · Yerel IdP</title><style>${css}</style></head>
+<title>birezerve · Yerel IdP</title><style>${css}</style></head>
 <body class="tr-auth"><main>
-<header><b aria-hidden="true">b</b>birezerve yönetim</header>
+<header><b aria-hidden="true">b</b>birezerve</header>
 <h1 id="title">${title}</h1>
 <p>${copy('Bu hesaplar yalnızca yerel geliştirme içindir.', 'These accounts are for local development only.')}</p>
 <form method="post" action="/authorize">${hidden}

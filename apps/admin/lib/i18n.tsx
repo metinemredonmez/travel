@@ -37,9 +37,10 @@ interface Messages {
   login: {
     title: string;
     lead: string;
-    /** Fotoğrafın üstündeki yarı saydam katmanda: uygulamanın ne yaptığı (sahip isteği, 21.12.2026). */
-    photoTitle: string;
-    photoLead: string;
+    /** Fotoğrafların üstündeki kısa yazılar: uygulamanın ne yaptığı (sahip isteği, 21.12.2026); fotoğraflarla geçer. */
+    photoSlides: { title: string; lead: string }[];
+    photoPause: string;
+    photoPlay: string;
     emailLabel: string;
     emailPlaceholder: string;
     emailInvalid: string;
@@ -239,7 +240,7 @@ interface Messages {
 }
 
 const tr: Messages = {
-  brand: 'birezerve yönetim',
+  brand: 'birezerve',
   workspace: 'Yönetim',
   groups: {
     general: 'Genel',
@@ -357,8 +358,13 @@ const tr: Messages = {
   login: {
     title: 'Giriş yap',
     lead: 'Şirket hesabınla devam et.',
-    photoTitle: 'Hafta sonu planları tek yerde',
-    photoLead: 'birezerve kamp, bungalov ve aktiviteleri doğrulanmış veriyle bir araya getirir. Tesisler, doğrulama, destek ve arka servisler bu panelden yönetilir.',
+    photoSlides: [
+      { title: 'Hafta sonu planları tek yerde', lead: 'Kamp, bungalov ve aktiviteler doğrulanmış veriyle bir arada.' },
+      { title: 'Tesisler ve doğrulama', lead: 'Belgeler, tazelik ve dört göz onayı bu panelden yönetilir.' },
+      { title: 'Destek ve arka servisler', lead: 'Bildirimler, kuyruklar ve e-posta işleri tek ekranda.' },
+    ],
+    photoPause: 'Fotoğraf geçişini durdur',
+    photoPlay: 'Fotoğraf geçişini sürdür',
     emailLabel: 'İş e-postası',
     emailPlaceholder: 'ad@sirket.com',
     emailInvalid: 'Geçerli bir e-posta yaz (ör. ad@sirket.com).',
@@ -582,7 +588,7 @@ const tr: Messages = {
 };
 
 const en: Messages = {
-  brand: 'birezerve admin',
+  brand: 'birezerve',
   workspace: 'Admin',
   groups: {
     general: 'General',
@@ -672,8 +678,13 @@ const en: Messages = {
   login: {
     title: 'Sign in',
     lead: 'Continue with your company account.',
-    photoTitle: 'Weekend plans in one place',
-    photoLead: 'birezerve brings camps, bungalows and activities together with verified data. Facilities, verification, support and background services are managed from this panel.',
+    photoSlides: [
+      { title: 'Weekend plans in one place', lead: 'Camps, bungalows and activities, together with verified data.' },
+      { title: 'Facilities and verification', lead: 'Documents, freshness and four-eyes approval are managed here.' },
+      { title: 'Support and background services', lead: 'Reports, queues and e-mail jobs on one screen.' },
+    ],
+    photoPause: 'Pause the photos',
+    photoPlay: 'Play the photos',
     emailLabel: 'Work email',
     emailPlaceholder: 'name@company.com',
     emailInvalid: 'Enter a valid email (e.g. name@company.com).',

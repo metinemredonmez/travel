@@ -111,12 +111,15 @@ test('CSS: her fotoğrafın zemin rengi ve kırpma odağı katalogla aynı; prel
   assert.ok(!/\sstyle=\{/.test(card + picture), 'kartlı kalıpta satır içi stil yok (CSP)');
   assert.ok(card.indexOf('"ac-card"') < card.indexOf('"ap-media'), 'kart DOM sırasında fotoğraftan önce (klavye odağı)');
   assert.equal(card.match(/PHOTO_SIZES/g)?.length, 3, 'preload ve <AuthPicture> aynı sizes değerini kullanır');
-  assert.equal(card.match(/<AuthPicture /g)?.length, 1, 'sayfada tek fotoğraf var (iki yanda fotoğraf düzeni kaldırıldı)');
-  assert.ok(!/photoEnd|ac-end/.test(card + css), 'ikinci fotoğrafın izi kalmadı');
-  // Fotoğrafın üstündeki yazı yarı saydam katmandadır; saydamlığı azalt ayarında katman opak olur.
-  assert.ok(card.indexOf('"ap-media') < card.indexOf('"ac-glass"'), 'yazı katmanı fotoğraf bölgesinin içinde');
-  assert.match(css, /\.ac-glass \{[^}]*background: var\(--ap-glass,[^;]+;[^}]*backdrop-filter: blur\(/, 'cam katman: yarı saydam zemin ve bulanıklık');
-  assert.match(css, /prefers-reduced-transparency: reduce\)\s*\{\s*\.ac-glass\s*\{\s*background: var\(--ap-glass-solid/, 'saydamlığı azalt ayarı');
-  assert.ok(!/\.ac-glass[^{]*\{[^}]*font-weight: (?:[5-9]00|bold)/.test(css), 'fotoğrafın üstündeki yazı kalın değil');
+  assert.equal(card.match(/<AuthPicture /g)?.length, 1, 'fotoğraflar tek <AuthPicture> ile, tek tarafta (iki yanda fotoğraf düzeni kaldırıldı)');
+  assert.ok(!/photoEnd|ac-end|ac-glass/.test(card + css), 'eski düzenlerin (iki yan, cam kutu) izi kalmadı');
+  assert.ok(card.indexOf('"ap-media') < card.indexOf('"ac-captions"'), 'yazılar fotoğraf bölgesinin içinde');
+  assert.ok(!/\.ac-caption[^{]*\{[^}]*(?:background|border|backdrop-filter):/.test(css), 'yazının kutusu yok');
+  assert.match(css, /\.ac-shade \{[^}]*linear-gradient\(to top, var\(--ap-scrim/, 'yazının altında koyu geçiş');
+  assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*\.ac-side \.ac-slide,\s*\.ac-side \.ac-caption \{\s*animation: none;/, 'hareket azaltma ayarında geçiş yok');
+  assert.match(css, /\.ac-side\[data-paused\] :is\(\.ac-slide, \.ac-caption\) \{\s*animation-play-state: paused;/, 'geçiş durdurulabilir (WCAG 2.2.2)');
+  assert.ok(card.includes('aria-pressed={paused}'), 'durdurma düğmesi durumunu bildirir');
+  assert.ok(!/\.ac-caption[^{]*\{[^}]*font-weight: (?:[4-9]00|bold)/.test(css), 'fotoğrafın üstündeki yazı ince (300)');
+  assert.match(css, /\.ac-root \.ap-media \{\s*grid-row: 1;\s*grid-column: 1;\s*align-self: start;\s*position: sticky;\s*top: 0;/, 'fotoğraf yarıyı kenardan kenara kaplar');
   assert.ok(PHOTO_SIZES.includes('50vw') && PHOTO_SIZES.includes('100vw'));
 });

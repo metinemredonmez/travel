@@ -1,21 +1,22 @@
-/* Giriş ekranları (sahip kararı, 20.12.2026: tek palet, Okyanus; yeşil yok, seçici yok). Altı ton sahibin renk
-   paketinden, koyudan açığa: yazı, basılı düğme, ana düğme, süs vurgusu, seçili alan, sayfa zemini. Roller bunlardan
-   türer; açık ve koyu değer light-dark() ile. Kontrastı packages/auth-layout/test/palettes.test.ts denetler. */
+/* Giriş ekranları (sahip kararı, 21.12.2026: "mavi istemiyorum, Airbnb paletlerini kullan"; tek palet, seçici yok).
+   Sahibin renk paketindeki "airbnb" site paleti; altı ton koyudan açığa: yazı, basılı düğme, ana düğme, süs vurgusu,
+   seçili alan, sayfa zemini. Roller bunlardan türer; açık ve koyu değer light-dark() ile. Kontrastı
+   packages/auth-layout/test/palettes.test.ts denetler. */
 .tr-auth {
-  --tr-900: #09213a;
-  --tr-800: #04408a;
-  --tr-700: #0058c7;
-  --tr-500: #81b7ff;
-  --tr-300: #cfe4ff;
-  --tr-100: #f9fbfb;
+  --tr-900: #2c1822;
+  --tr-800: #7c2137;
+  --tr-700: #b92847;
+  --tr-500: #f7837c;
+  --tr-300: #fcd0cd;
+  --tr-100: #fff8f5;
   --ap-surface: light-dark(var(--tr-100), var(--tr-900));
-  --ap-field: light-dark(#ffffff, #072d5a);
+  --ap-field: light-dark(#ffffff, #3a2230);
   --ap-ink: light-dark(var(--tr-900), var(--tr-100));
-  --ap-muted: light-dark(#566778, #b6c4d3);
+  --ap-muted: light-dark(#6e5a60, #d2bfc5);
   --ap-accent: light-dark(var(--tr-700), var(--tr-500));
   --ap-accent-ink: light-dark(#ffffff, var(--tr-900));
-  --ap-line: light-dark(#6d90bb, #667d97);
+  --ap-line: light-dark(#9a7d87, #8a6f79);
   --ap-error: light-dark(#9a2335, #fde6e9);
   --ap-focus: var(--ap-accent);
-  --ap-soft: light-dark(#e2eefd, #0a3566);
+  --ap-soft: light-dark(#fdeae6, #44283a);
 }

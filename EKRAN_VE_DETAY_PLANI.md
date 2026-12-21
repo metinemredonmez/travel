@@ -162,21 +162,23 @@ flowchart LR
 - **Panel girişinde tek fotoğraflı düzen (sahip, 21.12.2026: "bir tarafa resim olacak", "üstünde yazılar olsun şeffaf", "sana attıklarımı kullan"):**
   - 20.12.2026'da kurulan düzeni (ortada kart, iki yanda fotoğraf) sahip reddetti; o düzen kaldırıldı.
   - Geniş ekranda (1024 px ve üstü) sayfa iki eşit sütundur:
-    - solda tek fotoğraf: sayfa kenarından 1.5rem içeride, köşe yarıçapı 1.5rem, sayfa kaydırılsa da yerinde;
-    - sağda form kartı: en çok 27rem, sütunun ortasında.
-  - Dar ekranda fotoğraf üstte şerit olur (14–20rem, ekran yüksekliğinin yaklaşık üçte biri); kart çerçevesizdir ve altında durur.
-  - Fotoğrafın sol altında yarı saydam bir katman var: arkasındaki fotoğraf bulanık görünür, üstünde uygulamanın ne yaptığını anlatan kısa yazı durur.
-    - TR başlık: "Hafta sonu planları tek yerde". Açıklama: "birezerve kamp, bungalov ve aktiviteleri doğrulanmış veriyle bir araya getirir. Tesisler, doğrulama, destek ve arka servisler bu panelden yönetilir." EN karşılığı var.
-    - Yazı ince (300 ağırlık); başlık 16 px (dar ekranda 15 px), açıklama 14 px (dar ekranda 13 px). Sahip 400 ağırlıktaki ilk sürümü fotoğrafın üstünde kalın buldu (21.12.2026).
-    - Katmanın saydamlığı, yazı en açık ve en koyu fotoğrafta da 4.5:1 kontrastı tutacak biçimde seçildi; testle korunur (`packages/auth-layout/test/palettes.test.ts`).
-    - Saydamlığı azaltma ayarı (`prefers-reduced-transparency`) açıksa katman opak olur.
+    - solda fotoğraf: sol yarıyı kenardan kenara kaplar, boşluk ve yuvarlak köşe yok, sayfa kaydırılsa da yerinde (sahip: "resim tam kaplasın");
+    - sağda form kartı: en çok 27rem, sütunun ortasında, renkli (ana düğme tonunun açık izi; sahip: "ince ama renkli olsun").
+  - Dar ekranda fotoğraf üstte şerit olur (15–21rem); kart çerçevesizdir ve altında durur.
+  - Fotoğraf tarafı bir koleksiyondur: sahibin üç fotoğrafı yavaşça birbirine geçer (her biri 8 saniye, hafif yaklaşma). Sayfanın kendi fotoğrafı ilk sıradadır.
+  - Her fotoğrafın üstünde uygulamanın ne yaptığını anlatan kısa yazı belirir. Kutu yok; yazı beyaz ve ince (300), altında yalnız koyu bir geçiş var (sahip: "düz kutu değil, modern, minimalist, hareketli").
+    - TR: "Hafta sonu planları tek yerde" / "Kamp, bungalov ve aktiviteler doğrulanmış veriyle bir arada."; "Tesisler ve doğrulama" / "Belgeler, tazelik ve dört göz onayı bu panelden yönetilir."; "Destek ve arka servisler" / "Bildirimler, kuyruklar ve e-posta işleri tek ekranda." EN karşılıkları var.
+    - Başlık 22 px (dar ekranda 16 px), açıklama 15 px (dar ekranda 13 px).
+    - Koyu geçiş, en açık fotoğrafta da beyaz yazıyı 4.5:1 üstünde tutar; testle korunur (`packages/auth-layout/test/palettes.test.ts`).
+    - Fotoğrafın sağ üstünde küçük bir durdurma düğmesi var (WCAG 2.2.2). Hareket azaltma ayarı açıksa geçiş yok; yalnız ilk fotoğraf ve ilk yazı görünür.
+  - Marka yalnız "birezerve" (sahip, 21.12.2026); sekme başlığı da "birezerve".
   - Kartın başında ortalı marka, sağ üst köşesinde tema ve dil düğmeleri; altında ortalı başlık, açıklama ve form. Form içeriği ve güvenlik modeli değişmedi (yalnız SSO, parola alanı yok).
-  - Sahibin önceki kararları geçerli: kalın yazı yok, alan ve düğme 40 px, küçük marka, yeşil yok, Gece mavisi palet, sayfada fotoğrafçı adı yok.
+  - Sahibin önceki kararları geçerli: kalın yazı yok, alan ve düğme 40 px, küçük marka, yeşil ve mavi yok, sayfada fotoğrafçı adı yok. Palet airbnb yönetim paleti (EKSIKLER §5 karar 20).
   - **Yorum (sahip doğrulamadı):**
     - fotoğraf solda (sahibin 20.12.2026'daki "her sayfa için bir resim solunda" sözünden);
-    - "arada resim şeffaf gelecek" sözü yarı saydam katman olarak anlaşıldı;
+    - "colelction geçsin ama burada değil" sözü: fotoğraflar koleksiyon olarak geçer, yazı kutuda değil doğrudan fotoğrafın üstünde;
     - form kartın içinde kaldı;
-    - aynı yazı altı sayfada da duruyor;
+    - üç yazı altı sayfada da aynı sırayla geçiyor;
     - hangi fotoğrafın hangi sayfada olduğu (aşağıdaki tablo).
   - Site girişi şimdilik iki sütunlu kalıpta (solda fotoğraf); bu değişiklikte dokunulmadı. Sitenin genel tasarımıyla birlikte ele alınacak (EKSIKLER §5 karar 23).
 - **Her sayfanın kendi fotoğrafı (sahip, 20.12.2026; panel sütunu 21.12.2026):**

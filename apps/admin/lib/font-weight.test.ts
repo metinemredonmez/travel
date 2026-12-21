@@ -7,5 +7,5 @@ import { test } from 'node:test';
 const css = readFileSync(new URL('../styles/ingot/travel.css', import.meta.url), 'utf8');
 
 test('panelde bütün yazılar en çok 400 ağırlıkta', () => {
-  assert.match(css, /body \*:not\(\.ac-glass, \.ac-glass \*\) \{\s*font-weight: 400 !important;\s*\}/);
+  assert.match(css, /body \*:not\(\.ac-captions, \.ac-captions \*\) \{\s*font-weight: 400 !important;\s*\}/);
 });
