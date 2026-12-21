@@ -167,7 +167,7 @@ Kaynak: Pratt tasarım eleştirisi, 02.2026 (B).
 - Kalıp: geniş ekranda yarı yarıya bölge fotoğrafı ve form; dar ekranda üstte fotoğraf şeridi. Ayrıntı: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) §2.2.
 - Görseller sade doğa ve konaklama sahneleri: sisli göl, sisli sabahta kamp, kıyıda ve gece ormanda çadırlar. Hepsi Pexels Lisansı ile; sahip seçti (20.12.2026). Kaynak listesi: [packages/auth-layout/FOTOGRAF_KAYNAKLARI.md](packages/auth-layout/FOTOGRAF_KAYNAKLARI.md).
 - Giriş sayfalarında geniş ekranda sessiz, döngülü bir doğa videosu (sahip kararı, 20.12.2026). Dar ekranda, hareket azaltmada ve veri tasarrufunda poster karesi; durdurma düğmesi var.
-- Form klasik giriş sayfası gibi: başlık, e-posta, tam genişlikte "Devam et"; panelde "veya" çizgisi ve "Google ile devam et". Parola alanı yok.
+- Form klasik giriş sayfası gibi: başlık, e-posta, tam genişlikte "Devam et"; panelde "veya" çizgisi ve "Google ile devam et". Parola alanı o gün yoktu; 21.12.2026'dan beri kullanıcı adı ve şifre alanı var, ardından doğrulayıcı kodu (karar 30; UYGULAMA_DENETIM_RAPORU §18).
 - Sayfada fotoğrafçı satırı yok (sahip kararı, 20.12.2026).
 - Renk fotoğraftan gelir. Arayüzde tek vurgu rengi (airbnb paletinin ana tonu; EKSIKLER karar 29) yalnız birincil düğmede ve bağlantıda.
 - **Öneri:** Pilot bölgelerde kendi çekimimiz olunca stok fotoğraflar değiştirilsin.

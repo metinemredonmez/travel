@@ -1333,7 +1333,7 @@ Yapılanlar:
   - form kartı ana düğme tonunun açık iziyle renkli;
   - marka yalnız "birezerve" (kart, panel menüsü, sekme başlığı, yerel IdP).
   - Bu turun görüntüleri `foto-01…10`'un yerini aldı (geçiş 4. saniyede durdurulup çekildi; foto-10 12. saniyede).
-- **Kullanıcı adı ve şifre alanı yok:** sahip sordu (21.12.2026). Panel girişi bugün yalnız SSO. Parolalı girişin arka ucu başka bir oturumda yazılıyor (commit edilmedi); form alanları o uç hazır olunca eklenecek.
+- **Kullanıcı adı ve şifre alanı yok:** sahip sordu (21.12.2026). Panel girişi bugün yalnız SSO. Parolalı girişin arka ucu başka bir oturumda yazılıyor (commit edilmedi); form alanları o uç hazır olunca eklenecek. **Geldi: §18.**
 
 **Ortam:** Yerel üretim derlemeleri. Panel `api-admin` (:3100), yerel deneme IdP'si (:3190), site `next start` (:3000). Sitenin arka ucu (genel API) **çalışmıyordu**; `/tesisler` bu yüzden 500 ve "Bir sorun oluştu" döndü (bu değişiklikten bağımsız). Tıklama ve form denemesi uygulamanın tarayıcısında (1024 px ve 375×812 telefon görünümü), görüntüler başsız Chrome ile. Ekran görüntüleri: `docs/denetim/2026-12-21/foto-01…10`.
 
@@ -1381,6 +1381,55 @@ F-O15 ve F-O16 (iki yanlı düzende fotoğraf çiftleri ve dar yan fotoğraf) d�
 
 - EKSIKLER §5 kararları 23–25: sitenin görünümü, ikinci şablon, site şablonu.
 - `kapida-bavul` fotoğrafındaki kişiler için model izni ve fotoğraf üstündeki yazının ticari kullanımı **[HUKUK-UZMAN]**.
+
+## 18. Panelde kullanıcı adı ve şifreyle giriş (21.12.2026)
+
+Sahibin sözü: "kullanıcı adı ve şifre neden yok" (karar 30). Arka uç (`/admin/v1/auth/password/login`, `/verify`, `/reauth`; tablo 0064) ve panel formu aynı commit'te (`caece3d`).
+
+Yapılanlar:
+- Giriş: "Kullanıcı adı" ve "Şifre" alanları, şifreyi göster ya da gizle düğmesi, "Giriş yap". Şifreden sonra doğrulayıcı kodu her girişte zorunlu (AUT-01). Hatalı kullanıcı adı ya da şifrede tek metin: "Kullanıcı adı ya da şifre hatalı." (AUT-02). Çok denemede kalan süre yazılıyor (`RateLimit-Reset`).
+- İlk giriş: doğrulayıcı kaydı. Anahtar dörtlü gruplar hâlinde ve "Uygulamada aç" (`otpauth://`) bağlantısı; anahtar yalnız sayfanın belleğinde, adrese ve tarayıcı deposuna yazılmıyor. Karekod yok (yeni bağımlılık eklenmedi).
+- Yeniden doğrulama (Hesabım, Yöneticiler): şifreli hesapta sayfadan ayrılmadan şifre + kod penceresi; şirket hesabı (SSO) eskisi gibi kimlik sağlayıcıya gider.
+- "Kayıt ol" ve "Şifremi unuttum": formlar duruyor, gönderince "henüz açılmadı" notu çıkıyor ve istek gitmiyor (arka uçları sıradaki dilim). **Yarım.**
+- "Telefonla giriş" ve "Apple ile giriş": "veya" altında, yalnız yerel adreste görünüyor; tıklanınca "Bu giriş yolu henüz açılmadı." (karar 31: SMS sağlayıcısı ve Apple geliştirici hesabı bekleniyor). **Yarım.**
+
+**Ortam:** Yerel üretim derlemeleri; panel `api-admin` (:3100), yalıtılmış yerel veritabanı. Uçtan uca deneme başsız Chrome'da, yerel deneme hesabıyla (`deniz`, rol admin); şifre ve doğrulayıcı anahtarı deneme betiğinin belleğinde kaldı, kodlar sayfada hesaplandı. Görüntü: `docs/denetim/2026-12-21/giris-sifre-formu.png` (boş form).
+
+### Doğrulanmış
+
+| # | Ne denendi | Sonuç |
+|---|---|---|
+| P1 | Giriş formu | Etiketler "Kullanıcı adı", "Şifre"; `autocomplete` `username` ve `current-password`; boş gönderimde "Kullanıcı adını ve şifreni yaz." |
+| P2 | İlk giriş | Şifre → "Doğrulayıcıyı kur"; anahtar dörtlü gruplarda, bağlantı `otpauth://`; adreste ve tarayıcı deposunda anahtar yok. Yanlış kod → "Kod doğru değil. Yeniden dene.", adımda kaldı. Doğru kod → panel; `/me` `authMethod=password`, rol admin |
+| P3 | Yeniden doğrulama (Hesabım) | "Şimdi yeniden doğrula" → "Yeniden doğrula" penceresi, adres değişmedi. Yanlış şifre ve kod → "Şifre ya da kod yanlış.", pencere açık, oturum açık (`/me` 200), alanlar temizlendi. Doğru → pencere kapandı, "Yeniden doğrulandı", geçerlilik süresi yazıldı |
+| P4 | Çıkış | Hesap menüsünden "Çıkış yap" → `/giris`; `/me` 401 |
+| P5 | İkinci giriş | Şifre → "Doğrulama kodu" (kayıt istenmedi); yanlış kod reddedildi, doğru kodla panel |
+| P6 | Kayıt ol, Şifremi unuttum | Gönderince "Şifreyle kayıt henüz açılmadı." ve "Şifre yenileme henüz açılmadı."; `/auth/password` isteği 0 |
+| P7 | Telefon, Apple | Tıklanınca "Bu giriş yolu henüz açılmadı."; istek yok |
+| P8 | Hareket azaltma | F-O18 bulundu ve düzeltildi: fotoğraf artık 10. saniyede de görünüyor, geçiş yok; ayar kapalıyken geçiş sürüyor |
+
+Otomatik denetimler: panel tip denetimi, ESLint, 8 test ve derleme; `@travel/auth-layout` 14 test (hareket azaltma kuralının koleksiyon kuralını ezdiği testi eklendi); API tip denetimi ve "uygulanan her admin ucu panelde kullanılıyor" sözleşme testi (3/3).
+
+**Test edilmedi:** çok denemede bekleme metni (429), beş yanlış koddan sonra biletin düşmesi, 10 dakikalık bilet süresinin dolması, rolsüz hesapta yeniden doğrulama (403), şirket hesabıyla yeniden doğrulamanın bu sürümde yeniden denenmesi, İngilizce metinler ve koyu tema pencerede, telefon genişliğinde pencere, telefondaki gerçek bir doğrulayıcı uygulaması (kodu betik hesapladı), Safari, Firefox, ekran okuyucu, telefon ve Apple düğmelerinin canlı adreste gizlenmesi, sitenin girişinde F-O18 düzeltmesi (aynı parça; site yeniden derlenmedi).
+
+| Bulgu | Önem | Ne | Öneri | Dilim |
+|---|---|---|---|---|
+| F-O18 | Orta (düzeltildi) | Hareket azaltma açıkken koleksiyon kuralı daha ağır seçiciyle geçişi sürdürüyordu: tek görünen fotoğraf 7. saniyede soluyor, sol yarı 16 saniye boş kalıyordu (panel ve site girişi; 4932e00'dan beri) | Kural aynı ağırlıkta ve sonra yazıldı; testle korunuyor | ADM, W-1 |
+| F-O19 | Düşük | Doğrulayıcı kaydında karekod yok; anahtar elle ya da bağlantıyla giriliyor | Karekod için bağımlılık onayı istenirse eklensin | ADM |
+| F-O20 | Düşük | Telefon ve Apple düğmeleri adres kontrolüyle gizleniyor (derleme sabiti değil) | Yol açılınca `OPEN_METHODS` listesine girer; canlı adreste bir kez bakılsın | ADM |
+
+### Varsayım (yorum; sahip doğrulamadı)
+
+- Kayıt ve şifre yenileme formları kaldırılmadı, dürüst notla duruyor (sahip "login, register, her şey olması lazım" demişti).
+- Yeniden doğrulama penceresi ayrı sayfa değil, açık sayfanın üstünde.
+
+### Öneri
+
+- Kayıt ve şifre yenileme arka ucu gelince aynı formlar bağlanır; not kalkar.
+
+### Açık soru
+
+- Karar 31: telefon için SMS sağlayıcısı, Apple için geliştirici hesabı ve açık https adresi.
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
