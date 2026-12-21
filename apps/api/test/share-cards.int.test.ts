@@ -129,7 +129,8 @@ function missing(r: Image, label: string): void {
   assert.equal(codeOf(JSON.parse(r.body.toString('utf8'))), 'not-found', label);
 }
 
-const flip = (sig: string): string => `${sig.slice(0, -1)}${sig.endsWith('A') ? 'B' : 'A'}`;
+// İlk karakter değişir: son karakterin alt bitleri base64url dolgusu olabilir; A↔B aynı baytları verirdi.
+const flip = (sig: string): string => `${sig.startsWith('A') ? 'B' : 'A'}${sig.slice(1)}`;
 
 async function newTrip(org: Client, title: string): Promise<Trip> {
   const t = await call<Trip>('POST', '/v1/trips', org, { title }, { 'idempotency-key': key() });

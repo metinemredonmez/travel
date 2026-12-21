@@ -639,7 +639,10 @@ test('bilinen cihaz: hesabın bütçesini başkası doldursa da daha önce giri�
 
   // 5. İmzası bozuk ya da uydurma çerez bilinmeyen tarayıcıdır.
   const [deviceId, mac] = device.split('.') as [string, string];
-  const flipped = `${mac.slice(0, -1)}${mac.endsWith('A') ? 'B' : 'A'}`;
+  // İlk karakter değişir: son karakterin alt bitleri base64url dolgusudur, A↔B değişimi aynı baytları verir ve
+  // her 16 koşudan birinde "sahte" imza gerçeğiyle aynı çıkıyordu (CI 50786528325).
+  const flipped = `${mac.startsWith('A') ? 'B' : 'A'}${mac.slice(1)}`;
+  assert.notDeepEqual(Buffer.from(flipped, 'base64url'), Buffer.from(mac, 'base64url'));
   for (const forged of [`${deviceId}.${flipped}`, `${'A'.repeat(22)}.${mac}`, 'bozuk']) {
     assert.equal((await login(withDevice(forged), account.username)).status, 429, forged === 'bozuk' ? forged : 'sahte imza');
   }
