@@ -8,7 +8,12 @@ export type AdminOverview = AdminSchemas['AdminOverview'];
 export type AdminOidcStart = AdminSchemas['AdminOidcStartResult'];
 export type AdminPasswordLoginResult = AdminSchemas['AdminPasswordLoginResult'];
 /** Bu kurulumda açık giriş yolları (`GET /admin/v1/auth/methods`). */
-export interface AuthMethods { sso: boolean; register: boolean; phone: boolean }
+/**
+ * Giriş yolları. `sso`: ortamdaki kurumsal OIDC (yerelde deneme kimlik sağlayıcısı); giriş ekranında düğmesi yok.
+ * `google` ve `apple`: panelde Entegrasyonlar'dan anahtarı girilmiş gerçek sağlayıcı (ADM-16); arka uç henüz
+ * dönmüyorsa kapalı sayılır, düğme yanlış yere gitmez.
+ */
+export interface AuthMethods { sso: boolean; register: boolean; phone: boolean; google: boolean; apple: boolean }
 export type AdminRole = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' | 'admin';
 export type AdminUser = AdminSchemas['AdminUser'];
 export type RoleChangeRequest = AdminSchemas['RoleChangeRequest'];
@@ -154,9 +159,9 @@ export const api = {
   /** Bu kurulumda açık giriş yolları (oturum öncesi). Şifreli giriş her zaman açık. Yanıt güvenilmez: biçimi tutmayan
    *  alan "açık" sayılır, uçların kendisi yine yanıt verir. */
   authMethods: async (): Promise<AuthMethods> => {
-    const r = await call<{ sso?: unknown; register?: unknown; phone?: unknown } | null>('GET', '/admin/v1/auth/methods');
+    const r = await call<{ sso?: unknown; register?: unknown; phone?: unknown; google?: unknown; apple?: unknown } | null>('GET', '/admin/v1/auth/methods');
     // Telefon yalnız açıkça açıksa çizilir: SMS sağlayıcısı olmayan kurulumda düğme görünmez (sahte başarı yok).
-    return { sso: r?.sso !== false, register: r?.register !== false, phone: r?.phone === true };
+    return { sso: r?.sso !== false, register: r?.register !== false, phone: r?.phone === true, google: r?.google === true, apple: r?.apple === true };
   },
   // Telefonla giriş (ADM-15): 1. adım her durumda aynı 202 ve `challenge` (numaranın kayıtlı olup olmadığı sızmaz;
   // AUT-02). 2. adım SMS koduyla şifreli girişin 1. adımıyla aynı bileti verir; oturum doğrulayıcı koduyla açılır (AUT-01).

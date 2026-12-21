@@ -60,6 +60,8 @@ export interface Messages {
     appleShort: string;
     phoneShort: string;
     appleNotOpen: string;
+    googleNotOpen: string;
+    phoneNotOpen: string;
     /** Telefonla giriş (ADM-15; sahip, 21.12.2026: "telefon girişine basıyorum açılmıyor"). SMS kodu şifrenin yerine geçer;
      *  doğrulayıcı kodu yine istenir (AUT-01). */
     phoneTitle: string;
@@ -487,7 +489,9 @@ const tr: Messages = {
     googleShort: 'Google',
     appleShort: 'Apple',
     phoneShort: 'Telefon',
-    appleNotOpen: 'Apple ile giriş, Apple geliştirici hesabı bağlanınca açılacak.',
+    appleNotOpen: 'Apple ile giriş henüz bağlanmadı. Apple geliştirici hesabının anahtarları panelde Entegrasyonlar sayfasından girilince açılacak.',
+    googleNotOpen: 'Google ile giriş henüz bağlanmadı. Google anahtarları panelde Entegrasyonlar sayfasından girilince açılacak.',
+    phoneNotOpen: 'Telefonla giriş henüz bağlanmadı. SMS sağlayıcısının anahtarı panelde Entegrasyonlar sayfasından girilince açılacak.',
     phoneTitle: 'Telefonla giriş',
     phoneLead: 'Cep telefonunu yaz; SMS ile 6 haneli bir kod gönderelim.',
     phoneLabel: 'Cep telefonu',
@@ -906,7 +910,9 @@ const en: Messages = {
     googleShort: 'Google',
     appleShort: 'Apple',
     phoneShort: 'Phone',
-    appleNotOpen: 'Sign in with Apple opens once the Apple developer account is connected.',
+    appleNotOpen: 'Sign in with Apple is not connected yet. It opens once the Apple developer account keys are entered on the Integrations page.',
+    googleNotOpen: 'Sign in with Google is not connected yet. It opens once the Google keys are entered on the Integrations page.',
+    phoneNotOpen: 'Phone sign-in is not connected yet. It opens once the SMS provider key is entered on the Integrations page.',
     phoneTitle: 'Sign in with phone',
     phoneLead: 'Enter your mobile number; we will text you a 6-digit code.',
     phoneLabel: 'Mobile number',

@@ -58,11 +58,9 @@ function AppleMark() {
 const CODE = /^[0-9]{6}$/;
 /**
  * Ek giriş yolları (sahip, 21.12.2026: "telefondan olması lazım", "tercih Apple da olması lazım"; EKSIKLER karar 31).
- * Telefon açık (ADM-15; kurulumda `phone` true ise; üretimde SMS sağlayıcısı seçilene kadar kapalı). Apple'ın arka ucu yok:
- * Apple geliştirici hesabını ve yayında bir https adresini bekliyor; yalnız yerel adreste görünür ve tıklanınca nedenini
- * söyler. Sahte başarı yok.
+ * Google, Apple ve Telefon düğmeleri her ortamda görünür; sağlayıcı bağlı değilse tıklanınca nedenini söyler (sahte başarı
+ * yok). Telefon `phone` true ise açılır (ADM-15); Google ve Apple panelde anahtar girilince (ADM-16).
  */
-const APPLE_OPEN = false;
 /** Türkiye cep telefonu: 5 ile başlayan 10 rakam (ülke kodu ayrı; ADMIN_PHONE_COUNTRIES varsayılanı 90). */
 const TR_MOBILE = /^5[0-9]{9}$/;
 /** Yazılan numarayı E.164'e çevirir: boşluk ve tire atılır, baştaki 0 ya da 90 düşer. */
@@ -111,7 +109,6 @@ export default function LoginPage() {
   /** Kayıt ya da şifre yenileme isteği gitti: "gönderdik" görünümü (hesap olsun olmasın aynı). */
   const [sent, setSent] = useState<'register' | 'forgot' | null>(null);
   const [methodNote, setMethodNote] = useState<string | null>(null);
-  const [local, setLocal] = useState(false);
   /** Kurulumda açık yollar; okunana kadar null (SSO düğmesi bir görünüp bir kaybolmasın diye o ana kadar çizilmez). */
   const [methods, setMethods] = useState<AuthMethods | null>(null);
   /** Telefonla giriş: yazılan numara ve 1. adımın verdiği challenge (yalnız bellekte). */
@@ -126,7 +123,6 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
 
   useEffect(() => {
-    setLocal(['127.0.0.1', 'localhost'].includes(window.location.hostname));
     setView(viewFromHash(window.location.hash));
     const onHash = () => {
       setView(viewFromHash(window.location.hash));
@@ -140,7 +136,7 @@ export default function LoginPage() {
     window.addEventListener('hashchange', onHash);
     // Açık oturum varsa doğrudan panele.
     api.me().then(() => router.replace('/'), () => undefined);
-    api.authMethods().then(setMethods, () => setMethods({ sso: true, register: true, phone: false }));
+    api.authMethods().then(setMethods, () => setMethods({ sso: true, register: true, phone: false, google: false, apple: false }));
     return () => window.removeEventListener('hashchange', onHash);
   }, [router]);
 
@@ -186,7 +182,7 @@ export default function LoginPage() {
     } catch (err) {
       setBusy(false);
       if (err instanceof ApiError && err.kind === 'sso-disabled') {
-        setMethods((v) => ({ register: v?.register ?? true, phone: v?.phone ?? false, sso: false }));
+        setMethods((v) => ({ register: v?.register ?? true, phone: v?.phone ?? false, google: false, apple: v?.apple ?? false, sso: false }));
         setError(m.login.ssoDisabled);
       } else setError(m.login.failed);
     }
@@ -425,27 +421,38 @@ export default function LoginPage() {
     </button>
   );
 
-  /** "veya" altındaki yollar: Google (SSO açıksa), Apple (yalnız yerelde, nedenini söyler), Telefon (açıksa). */
+  /**
+   * "veya" altındaki üç yol hep görünür (sahip, 21.12.2026: "google apple telefon ve mail olacak"). Sağlayıcısı panelde
+   * bağlanmamış düğme hiçbir yere gitmez; altında neden açılmadığını ve nereden açılacağını söyleyen not çıkar
+   * (sahip: "google'a basınca başka bir yer çıkıyor", "apple tık yok"). Yerel deneme kimlik sağlayıcısı burada yok.
+   */
   const extraMethods = () => {
-    const items: { key: string; label: string; short: string; icon: ReactNode; onClick: () => void }[] = [];
-    if (methods?.sso === true) items.push({ key: 'google', label: m.login.button, short: m.login.googleShort, icon: <GoogleMark />, onClick: () => void startSso() });
-    if (APPLE_OPEN || local) items.push({ key: 'apple', label: m.login.appleLogin, short: m.login.appleShort, icon: <AppleMark />, onClick: () => setMethodNote(m.login.appleNotOpen) });
-    if (methods?.phone === true) items.push({ key: 'phone', label: m.login.phoneLogin, short: m.login.phoneShort, icon: <PhoneIcon />, onClick: () => go('phone') });
-    if (items.length === 0) return null;
-    const cols = items.length === 1 ? 'grid-cols-1' : items.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
+    const items: { key: string; label: string; short: string; icon: ReactNode; onClick: () => void }[] = [
+      { key: 'google', label: m.login.button, short: m.login.googleShort, icon: <GoogleMark />,
+        onClick: () => (methods?.google === true ? void startSso() : setMethodNote(m.login.googleNotOpen)) },
+      { key: 'apple', label: m.login.appleLogin, short: m.login.appleShort, icon: <AppleMark />,
+        onClick: () => setMethodNote(m.login.appleNotOpen) },
+      { key: 'phone', label: m.login.phoneLogin, short: m.login.phoneShort, icon: <PhoneIcon />,
+        onClick: () => (methods?.phone === true ? go('phone') : setMethodNote(m.login.phoneNotOpen)) },
+    ];
+    const cols = 'grid-cols-3';
     return (
       <>
         {or}
         <div className={`grid ${cols} gap-2`}>
           {items.map((x) => (
             <button key={x.key} type="button" className={plainButton} disabled={busy} aria-label={x.label}
-              aria-describedby={x.key === 'apple' && methodNote !== null ? 'method-note' : undefined} onClick={x.onClick}>
+              aria-describedby={methodNote !== null ? 'method-note' : undefined} onClick={x.onClick}>
               {x.icon}
               <span aria-hidden>{x.short}</span>
             </button>
           ))}
         </div>
-        {methodNote !== null && <p id="method-note" role="status" className="mt-2 text-center text-xs text-fu-muted">{methodNote}</p>}
+        {methodNote !== null && (
+          <p id="method-note" role="status" className="mt-3 rounded-fu-md border border-fu-line bg-fu-surface px-3 py-2 text-center text-sm text-fu-ink">
+            {methodNote}
+          </p>
+        )}
       </>
     );
   };
@@ -500,7 +507,8 @@ export default function LoginPage() {
     </form>
   );
 
-  const showSso = methods?.sso === true;
+  // Kayıt ekranındaki Google düğmesi de yalnız gerçek Google bağlıyken çizilir (yerel deneme sağlayıcısına gitmez).
+  const showSso = methods?.google === true;
   const registerClosed = methods?.register === false;
 
   return (

@@ -2,7 +2,7 @@
 // hiçbir iş yapılmaması. Veritabanı ve ağ yok; dosya taşıyıcısı geçici bir dizine yazar.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -35,6 +35,16 @@ const PROD = {
   ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
 };
 
+
+/** Dosyayı bir kez açar; izin ve içerik aynı tutamaçtan okunur (ayrı stat + readFile yarışı yok; js/file-system-race). */
+async function readOwned(file: string): Promise<{ text: string; mode: number }> {
+  const handle = await open(file, 'r');
+  try {
+    return { mode: (await handle.stat()).mode & 0o777, text: await handle.readFile('utf8') };
+  } finally {
+    await handle.close();
+  }
+}
 test('numara biçimi: E.164 tek biçim; boşluk, tire, nokta, parantez ve tam genişlikli rakam indirilir; başka dönüşüm yok', () => {
   assert.equal(normalizePhone('+905550000000'), '+905550000000');
   assert.equal(normalizePhone('+90 555 000 00 00'), '+905550000000');
@@ -106,10 +116,10 @@ test('SMS taşıyıcısı: none hiçbir şey göndermez (provider_missing); dosy
     const first = await transport.send({ id, to: '+905550000000', text: 'birezerve giriş kodun: 000000. 5 dakika geçerli. Kimseyle paylaşma.' });
     assert.deepEqual(first, { providerMessageId: `file:${id}`, duplicate: false });
     const file = join(dir, `${id}.txt`);
-    assert.equal(await readFile(file, 'utf8'), '+905550000000\nbirezerve giriş kodun: 000000. 5 dakika geçerli. Kimseyle paylaşma.\n');
-    assert.equal((await stat(file)).mode & 0o777, 0o600);
+    const expected = { text: '+905550000000\nbirezerve giriş kodun: 000000. 5 dakika geçerli. Kimseyle paylaşma.\n', mode: 0o600 };
+    assert.deepEqual(await readOwned(file), expected);
     assert.equal((await transport.send({ id, to: '+905550000000', text: 'başka' })).duplicate, true);
-    assert.equal(await readFile(file, 'utf8'), '+905550000000\nbirezerve giriş kodun: 000000. 5 dakika geçerli. Kimseyle paylaşma.\n');
+    assert.deepEqual(await readOwned(file), expected, 'ikinci gönderim dosyayı değiştirmez');
     await assert.rejects(transport.send({ id: '../dışarı', to: '+905550000000', text: 'x' }), (err: unknown) => (err as { code?: string }).code === 'invalid_message_id');
   } finally {
     await rm(dir, { recursive: true, force: true });
