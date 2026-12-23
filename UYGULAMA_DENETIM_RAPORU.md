@@ -617,7 +617,7 @@ Kaynak: `docs/43-openapi.yaml` (101 işlem; 3'ü yalnız spec'te: `DELETE /v1/tr
 | O-07 | Hata | Yerel API belgesi boş açılıyor ("No API definition provided."). | İç araç |
 | O-08 | Tasarım | Paylaşım kartında alt yarı boş; tarih, bölge, kişi ve marka yok. | GRP-12 |
 | O-09 | Hata | Girişliyken ana sayfa "Giriş yap" gösteriyor (oturum durumu okunmuyor). | W-1 |
-| O-10 | Eksik | Tesis sayfalarında `description`, `og:*` ve JSON-LD yok; favicon ve web manifest 404. `noindex` kapalı beta için bilinçli, ama WhatsApp'ta paylaşılan tesis bağlantısı önizlemesiz kalıyor. | W-9 |
+| O-10 | Eksik | Tesis sayfalarında `description`, `og:*` ve JSON-LD yok; web manifest 404 (favicon 23.12.2026'da eklendi, bölüm 22). `noindex` kapalı beta için bilinçli, ama WhatsApp'ta paylaşılan tesis bağlantısı önizlemesiz kalıyor. | W-9 |
 
 ### Düşük
 
@@ -1564,6 +1564,43 @@ Otomatik denetimler: API birim 381/381, API entegrasyon 396/396 (yeni: admin-log
 
 - Apple, özel ağdaki bir alan adını (yalnız özel ağdan açılan panel adresi) dönüş adresi olarak kabul ediyor mu? Doğrulanamadı; Apple en sona bırakıldı.
 
+## 22. Sitenin giriş ekranı: hata, odak, tema geçişi ve sekme simgesi (23.12.2026)
+
+Codex'in giriş tasarımı incelendi, bulunan hatalar düzeltildi. Yerleşim ve renk paleti değişmedi (Karar 29 geçerli);
+CSP'ye izin eklenmedi, yeni bağımlılık yok. Ortam: üretim derlemeleri (`next build`) ve bu Mac'teki Chrome (başsız);
+site 3000, panelin statik çıktısı api-admin'in hesapladığı CSP ile 3103, yerel IdP 3190. Giriş yanıtları tarayıcıda
+taklit edildi.
+
+### Doğrulanmış
+
+| Bulgu (önce) | Şimdi | Kanıt |
+|---|---|---|
+| Yanlış koddan sonra "Farklı e-posta / yeni kod" ile dönünce "Kod yanlış" e-posta adımında kalıyordu | Hata adımla birlikte tutulur; adım değişince silinir | `docs/denetim/2026-12-23/giris-04-eposta-adimina-donus-1440-acik.jpg`, `apps/web/lib/login-form.test.ts` |
+| Kod adımına geçince odak sayfanın başına düşüyordu | Odak kod alanına, dönüşte e-posta alanına, davet kodu istenince o alana gider | `docs/denetim/2026-12-23/giris-01-kod-adimi-1440-acik.jpg` |
+| Kod adımında "E-postanı yaz…" açıklaması duruyordu | Açıklama yalnız e-posta adımında | aynı görüntü |
+| Hatalı alan ekran okuyucuya bildirilmiyordu | `aria-invalid`, `aria-describedby` ve kırmızı kenar; hata metni alanın altında, düğmenin üstünde. Hız sınırı gibi alansız hatada alan işaretlenmez | `docs/denetim/2026-12-23/giris-02-yanlis-kod-1440-acik.jpg`, `docs/denetim/2026-12-23/giris-05-yanlis-kod-390-koyu.jpg` |
+| Koyu temada hata metni neredeyse beyazdı (`#fde6e9`) | `#ffa3a3`; site, panel ve yerel IdP'de aynı. Kontrast ve gövde yazısından ayrım testte | `docs/denetim/2026-12-23/giris-03-yanlis-kod-1440-koyu.jpg`, `docs/denetim/2026-12-23/giris-08-panel-hata-1440-koyu.jpg`, `palettes.test.ts` |
+| Tema ilk çizimden sonra değişiyordu (sitede 61–177 ms), koyu seçen kişi bir an açık sayfa görüyordu | Kayıtlı tema `public/theme.js` ile çizimden önce yazılır; ölçülen bütün açılışlarda sayfa tek renkle açıldı (site ve panel) | `packages/auth-layout/test/theme-script.test.ts` |
+| İngilizcede sekme başlığı ve `<html lang>` Türkçe kalıyordu (WCAG 3.1.1, 2.4.2) | İkisi de İngilizce; Türkçeye dönünce ve sayfa değişince doğru başlık geri gelir | `docs/denetim/2026-12-23/giris-06-ingilizce-gizlilik-1440-acik.jpg` |
+| `/favicon.ico` sitede ve panelde 404 | `icon.svg` ve `favicon.ico` (16, 32, 48 px) iki uygulamada | aynı test dosyası |
+
+- Taşma yok, 400'den kalın yazı yok (1440 ve 390 px).
+- Testler: auth-layout 20/20, web 18/18, panel 11/11 (`ADMIN_REQUIRE_OUT=1`), API birim 386/386; lint ve tip kontrolü temiz.
+
+### Varsayım (yorum; sahip doğrulamadı)
+
+- Siteyi ilk kez açan kişi işletim sisteminin temasını görür; panel her zaman açık başlar (21.12.2026 kararı). Bu
+  davranış değişmedi.
+
+### Test edilmedi
+
+- Safari, gerçek telefon, ekran okuyucu programı ve gerçek arka uçla uçtan uca giriş.
+
+### Öneri
+
+- Sitenin girişini panelin yerleşimine ve sahibin fotoğraflarına taşımak (önce ekran görüntüsüyle onay).
+- Panelin telefondaki fotoğraf şeridini kısaltmak.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |
@@ -1620,7 +1657,7 @@ Ayrıca: e-posta giriş bağlantısı sayfası (`POST /v1/auth/otp/link`), bekle
 | E-16 | Listede sonuç sayısı, önceki sayfa, ilçe süzgeci, arama | W-2 |
 | E-17 | Site gezinmesi ve oturum durumu | W-1 |
 | E-18 | Tasarım sistemi ve koyu tema | W-1 |
-| E-19 | SEO ve paylaşım meta verisi, favicon, manifest | W-9 |
+| E-19 | SEO ve paylaşım meta verisi, manifest (favicon eklendi, 23.12.2026) | W-9 |
 | E-20 | AI ekranları (cümleden arama, plan anlatımı) | AI-01, AI-02 |
 | E-21 | Admin paneli | ADM-* |
 | E-22 | Mobil uygulama | MOB-* |

@@ -16,7 +16,7 @@
   --ap-accent: light-dark(var(--tr-700), var(--tr-500));
   --ap-accent-ink: light-dark(#ffffff, var(--tr-900));
   --ap-line: light-dark(#9a7d87, #8a6f79);
-  --ap-error: light-dark(#9a2335, #fde6e9);
+  --ap-error: light-dark(#9a2335, #ffa3a3);
   --ap-focus: var(--ap-accent);
   --ap-soft: light-dark(#fdeae6, #44283a);
 }

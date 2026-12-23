@@ -104,14 +104,14 @@ export function LinkForm() {
       {outcome === 'betaRequired' && (
         <>
           <label htmlFor="beta">{t('Davet kodu', 'Invitation code')}</label>
-          <input id="beta" name="beta" autoComplete="off" required value={betaCode} onChange={(e) => setBetaCode(e.target.value)} />
+          <input id="beta" name="beta" autoComplete="off" required aria-describedby="link-error" value={betaCode} onChange={(e) => setBetaCode(e.target.value)} />
         </>
       )}
       <button type="submit" disabled={busy}>
         {t('Giriş yap', 'Sign in')}
       </button>
       {outcome !== null && (
-        <p role="alert" className="error">
+        <p role="alert" id="link-error" className="error">
           {t(LINK_MESSAGES[outcome], english[outcome])}
         </p>
       )}

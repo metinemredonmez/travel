@@ -160,7 +160,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-62 | Hata sayfaları (404 başlığı, 503) | D-03, D-04 | 2 | S | 5 | Ö1 | W-1 |
 | G-63 | `/v1/me` çift çağrısı | D-05 | 1 | S | 5 | Ö1 | W-1 |
 | G-64 | Çelişkili metinler, liste kullanılabilirliği | O-03, O-04 | 3 | S | 5 | Ö1 | W-1, W-3 |
-| G-65 | Meta, favicon, manifest, `robots.txt`, `sitemap.xml`, bölge sayfaları, SEO ve GEO | O-10, U-41, U-45, P8 | 4 | M | 5 | Ö2 | W-9 |
+| G-65 | Meta, favicon (yapıldı, 23.12.2026), manifest, `robots.txt`, `sitemap.xml`, bölge sayfaları, SEO ve GEO | O-10, U-41, U-45, P8 | 4 | M | 5 | Ö2 | W-9 |
 | G-66 | e2e testleri ve WCAG 2.2 AA | W-8, P14 | 4 | L | 5 | Ö2 | W-8 |
 | G-67 | AI işlem kaydı ekranı (U-30) | G-02 | 4 | S | 5 | Ö1 | W-4 |
 | G-68 | İngilizce | PLT-02, P8 | 2 | M | 5 | Ö3 | W-9 sonrası |

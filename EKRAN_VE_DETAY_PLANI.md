@@ -262,7 +262,7 @@ Ormandaki uçak, sade oturma odası ve sade yemek köşesi fotoğrafları ilerid
 | U-42 | SSS ve iletişim | — | Yok | — |
 | U-43 | Aydınlatma, gizlilik, çerez, kullanım koşulları | Yasal zorunluluk | Kısmen (20.12.2026: `/gizlilik` ve `/kosullar` taslak metinle var; çerez ve aydınlatma sayfası yok, Y-06) | **[HUKUK-UZMAN]** metinleri; aydınlatma sürümü backend'de var (ACC-06) |
 | U-44 | Hata sayfaları (404, 500, 503 bakım) | — | Kısmen (404 başlığı, 500 yerine 503; D-03, D-04) | — |
-| U-45 | `robots.txt`, `sitemap.xml`, favicon, manifest, OG etiketleri | — | Yok (O-10) | W-9 |
+| U-45 | `robots.txt`, `sitemap.xml`, favicon, manifest, OG etiketleri | — | Yarım: favicon var (23.12.2026), kalanı yok (O-10) | W-9 |
 
 #### 2.5 Mobile özgü
 

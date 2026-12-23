@@ -4,6 +4,8 @@ import { AuthPhotoLayout, Preferences, type Lang, type PhotoName, type VideoName
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import './auth-tokens.css';
 
+const THEME_KEY = 'travel-web.theme';
+
 const Language = createContext<Lang>('tr');
 export function useCopy() {
   const language = useContext(Language);
@@ -11,6 +13,8 @@ export function useCopy() {
 }
 
 // Tercihler tarayıcıda saklanır. Depolama kapalıysa (gizli pencere, engellenmiş çerezler) sayfa varsayılanla açılır.
+// Tema <html data-theme> üstündedir: kayıtlı seçimi sayfa çizilmeden önce public/theme.js yazar; seçim yoksa CSS
+// işletim sistemini izler (globals.css). Böylece koyu temada açık sayfa bir an bile görünmez.
 function readPref(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
@@ -38,7 +42,7 @@ export function AuthPage({ photo, video, page, children }: {
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const sync = () => {
-      const theme = readPref('travel-web.theme');
+      const theme = document.documentElement.dataset.theme;
       setDark(theme ? theme === 'dark' : media.matches);
     };
     sync();
@@ -48,14 +52,38 @@ export function AuthPage({ photo, video, page, children }: {
   }, []);
   const english = lang === 'en';
   const title = titles[page][english ? 1 : 0];
+  // İngilizcede belgenin dili ve sekme başlığı da İngilizce (WCAG 3.1.1, 2.4.2); sunucu Türkçe gönderir. Next başlığı
+  // sayfa açıldıktan sonra yeniden yazabildiği için değişiklik izlenir; Türkçeye dönünce ya da sayfadan ayrılırken
+  // Next'in son yazdığı başlık geri gelir.
+  useEffect(() => {
+    if (!english) return;
+    const mine = `${titles[page][1]} — birezerve`;
+    let original = document.title;
+    const apply = () => {
+      if (document.title === mine) return;
+      original = document.title;
+      document.title = mine;
+    };
+    apply();
+    const watch = new MutationObserver(apply);
+    watch.observe(document.head, { childList: true, subtree: true, characterData: true });
+    document.documentElement.lang = 'en';
+    return () => {
+      watch.disconnect();
+      if (document.title === mine) document.title = original;
+      document.documentElement.lang = 'tr';
+    };
+  }, [english, page]);
   const onLanguage = () => {
     const next = english ? 'tr' : 'en';
     setLang(next);
     writePref('travel-web.lang', next);
   };
   const onTheme = () => {
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
     setDark(!dark);
-    writePref('travel-web.theme', dark ? 'light' : 'dark');
+    writePref(THEME_KEY, next);
   };
   return (
     <Language.Provider value={lang}>
@@ -63,14 +91,11 @@ export function AuthPage({ photo, video, page, children }: {
         photo={photo}
         {...(video === undefined ? {} : { video })}
         lang={lang}
-        className={dark ? 'tr-auth dark' : 'tr-auth'}
+        className="tr-auth"
         tools={<Preferences lang={lang} dark={dark} onLanguage={onLanguage} onTheme={onTheme} />}
         brand={<><span className="ap-mark" aria-hidden>b</span>birezerve</>}
       >
         <h1>{title}</h1>
-        {page === 'login' && <p className="auth-lead">{english
-          ? 'Enter your email to get a six-digit sign-in code. New accounts need an invitation.'
-          : 'E-postanı yaz, sana 6 haneli bir giriş kodu gönderelim. Yeni hesap davetle açılır.'}</p>}
         {children}
       </AuthPhotoLayout>
     </Language.Provider>

@@ -13,7 +13,7 @@ export const roles = `
   --ap-accent: light-dark(${primary}, ${accent});
   --ap-accent-ink: light-dark(#ffffff, ${ink});
   --ap-line: light-dark(#8e8494, #7d7083);
-  --ap-error: light-dark(#9a2335, #fde6e9);
+  --ap-error: light-dark(#9a2335, #ffa3a3);
   --ap-focus: var(--ap-accent);
   --ap-soft: light-dark(#f1e6ec, #31253a);
 }

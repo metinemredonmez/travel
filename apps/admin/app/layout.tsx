@@ -11,9 +11,13 @@ export const metadata: Metadata = {
   referrer: 'no-referrer',
 };
 
+// Tema betiği (public/theme.js) ilk çizimden önce çalışsın diye <head> içinde; panelin kendi dosyasıdır (script-src 'self').
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="tr" data-system="loopo" suppressHydrationWarning>
+      <head>
+        <script src="/theme.js" />
+      </head>
       <body>
         <ThemeProvider>
           <I18nProvider>{children}</I18nProvider>

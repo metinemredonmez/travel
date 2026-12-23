@@ -6,13 +6,11 @@
 import type { Schemas } from '@travel/contract';
 import Link from 'next/link';
 import { useCopy } from '../auth-page';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { csrfFromCookie as readCsrf } from '../../lib/csrf';
+import { errorField, focusTarget, type LoginField, type LoginView, type Problem, showStep, type Step } from '../../lib/login-form';
 
 const csrfFromCookie = (): string | undefined => readCsrf(document.cookie);
-
-type Step = 'loading' | 'email' | 'code' | 'signedIn';
-type Problem = { code?: string; errors?: { pointer: string; detail: string }[] };
 
 const MESSAGES: Record<string, string> = {
   'otp-invalid': 'Kod yanlış, süresi geçmiş ya da kullanılmış. Yeni kod isteyin.',
@@ -50,7 +48,9 @@ function message(problem: Problem, t: ReturnType<typeof useCopy>): string {
 
 export function LoginForm() {
   const t = useCopy();
-  const [step, setStep] = useState<Step>('loading');
+  // Adım ve hatası birlikte durur: adım değişince eski hata kalmaz.
+  const [view, setView] = useState<LoginView>(showStep('loading'));
+  const { step, error } = view;
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [betaCode, setBetaCode] = useState('');
@@ -59,75 +59,105 @@ export function LoginForm() {
   const [challengeId, setChallengeId] = useState('');
   const [user, setUser] = useState<Schemas['User'] | null>(null);
   const [csrf, setCsrf] = useState<string | undefined>();
-  const [error, setError] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Adım değişince ya da alan hatasında odak ilgili alana gider (klavye ve ekran okuyucu). İlk açılışta gitmez.
+  const moveFocus = useRef(false);
+  const go = (next: Step) => {
+    moveFocus.current = true;
+    setView(showStep(next));
+  };
+  const fail = (problem: Problem) => {
+    moveFocus.current = true;
+    setView((v) => ({ ...v, error: problem }));
+  };
+  const clearError = () => setView((v) => ({ ...v, error: null }));
+  useEffect(() => {
+    if (!moveFocus.current || busy) return;
+    moveFocus.current = false;
+    const id = focusTarget(view);
+    if (id !== null) document.getElementById(id)?.focus();
+  }, [view, busy]);
 
   useEffect(() => {
     void fetch('/v1/me').then(async (res) => {
       if (res.ok) {
         setUser((await res.json()) as Schemas['User']);
         setCsrf(csrfFromCookie());
-        setStep('signedIn');
+        setView(showStep('signedIn'));
       } else {
-        setStep('email');
+        setView(showStep('email'));
       }
-    }).catch(() => setStep('email'));
+    }).catch(() => setView(showStep('email')));
   }, []);
 
   async function requestCode(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
+    clearError();
     const r = await post<Schemas['OtpChallenge']>('/v1/auth/otp/request', { email: email.trim(), purpose: 'login' });
     setBusy(false);
-    if (!r.ok) return setError(r.problem);
+    if (!r.ok) return fail(r.problem);
     setChallengeId(r.data.challengeId);
     setCode('');
-    setStep('code');
+    go('code');
   }
 
   async function verify(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
+    clearError();
     const body: Schemas['OtpVerifyInput'] = { challengeId, code: code.trim(), client: 'web' };
     if ((needsBeta || hasInvite) && betaCode.trim()) body.betaInviteCode = betaCode.trim().toUpperCase();
     const r = await post<Schemas['AuthResult']>('/v1/auth/otp/verify', body);
     setBusy(false);
     if (!r.ok) {
       if (r.problem.code === 'beta-invite-required') setNeedsBeta(true);
-      return setError(r.problem);
+      return fail(r.problem);
     }
     setUser(r.data.user ?? null);
     setCsrf(r.data.csrfToken ?? csrfFromCookie());
-    setStep('signedIn');
+    go('signedIn');
   }
 
   async function logout() {
     setBusy(true);
+    clearError();
     const r = await post<undefined>('/v1/auth/logout', {}, csrf);
     setBusy(false);
-    if (!r.ok) return setError(r.problem);
+    if (!r.ok) return fail(r.problem);
     setUser(null);
     setEmail('');
     setNeedsBeta(false);
     setHasInvite(false);
     setBetaCode('');
-    setStep('email');
+    go('email');
   }
 
-  if (step === 'loading') return <p>{t('Yükleniyor…', 'Loading…')}</p>;
+  // E-posta adımının açıklaması; kod adımında ve girişten sonra görünmez.
+  const lead = (
+    <p className="auth-lead">
+      {t('E-postanı yaz, sana 6 haneli bir giriş kodu gönderelim. Yeni hesap davetle açılır.', 'Enter your email to get a six-digit sign-in code. New accounts need an invitation.')}
+    </p>
+  );
+
+  if (step === 'loading') return <>{lead}<p>{t('Yükleniyor…', 'Loading…')}</p></>;
+
+  // Hata metni hatalı alanın altında ve ona bağlı (aria-describedby); alansız hatada da aynı yerde okunur.
+  const wrong = errorField(view);
+  const alert = error && <p role="alert" id="login-error" className="error">{message(error, t)}</p>;
+  const invalid = (field: LoginField) => (wrong === field ? { 'aria-invalid': true, 'aria-describedby': 'login-error' } : {});
 
   if (step === 'signedIn') {
     return (
       <section>
-        <p>
+        <p id="signed-in" tabIndex={-1}>
           {t('Giriş yapıldı', 'Signed in')} · <strong>{user?.email}</strong>
         </p>
         <button type="button" onClick={() => void logout()} disabled={busy}>
           {t('Çıkış yap', 'Sign out')}
         </button>
-        {error && <p role="alert" className="error">{message(error, t)}</p>}
+        {alert}
       </section>
     );
   }
@@ -143,6 +173,7 @@ export function LoginForm() {
         spellCheck={false}
         maxLength={32}
         required={required}
+        {...invalid('beta')}
         value={betaCode}
         onChange={(e) => setBetaCode(e.target.value)}
       />
@@ -153,8 +184,8 @@ export function LoginForm() {
     return (
       <form onSubmit={(e) => void verify(e)}>
         <p>
-          {t('6 haneli kodu bu adrese gönderdik', 'We sent a six-digit code to')} <strong>{email.trim()}</strong>.
-          {' '}{t('Kod 10 dakika geçerli.', 'The code expires in 10 minutes.')}
+          {t('6 haneli kodu', 'We sent a six-digit code to')} <strong>{email.trim()}</strong>
+          {t(' adresine gönderdik. Kod 10 dakika geçerli.', '. The code expires in 10 minutes.')}
         </p>
         <label htmlFor="code">{t('Kod', 'Code')}</label>
         <input
@@ -165,54 +196,59 @@ export function LoginForm() {
           pattern="[0-9]{6}"
           maxLength={6}
           required
+          {...invalid('code')}
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />
         {(needsBeta || hasInvite) && invite(needsBeta)}
+        {alert}
         <button type="submit" className="ap-block" disabled={busy}>
           {t('Giriş yap', 'Sign in')}
         </button>
-        <button type="button" className="link" onClick={() => setStep('email')} disabled={busy}>
+        <button type="button" className="link" onClick={() => go('email')} disabled={busy}>
           {t('Farklı e-posta / yeni kod', 'Change email or request another code')}
         </button>
-        {error && <p role="alert" className="error">{message(error, t)}</p>}
       </form>
     );
   }
 
   return (
-    <form onSubmit={(e) => void requestCode(e)}>
-      <label htmlFor="email">{t('E-posta', 'Email')}</label>
-      <input
-        id="email"
-        name="email"
-        type="email"
-        inputMode="email"
-        autoComplete="email"
-        spellCheck={false}
-        maxLength={254}
-        placeholder={t('ad@ornek.com', 'name@example.com')}
-        required
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-      />
-      {hasInvite && invite(false)}
-      <button type="submit" className="ap-block" disabled={busy}>
-        {t('Devam et', 'Continue')}
-      </button>
-      {!hasInvite && (
-        <button type="button" className="link" onClick={() => setHasInvite(true)}>
-          {t('Davet kodum var', 'I have an invitation code')}
+    <>
+      {lead}
+      <form onSubmit={(e) => void requestCode(e)}>
+        <label htmlFor="email">{t('E-posta', 'Email')}</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          spellCheck={false}
+          maxLength={254}
+          placeholder={t('ad@ornek.com', 'name@example.com')}
+          required
+          {...invalid('email')}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        {hasInvite && invite(false)}
+        {alert}
+        <button type="submit" className="ap-block" disabled={busy}>
+          {t('Devam et', 'Continue')}
         </button>
-      )}
-      {error && <p role="alert" className="error">{message(error, t)}</p>}
-      {/* [HUKUK-UZMAN] Bağlantılı metinler taslaktır (G-60); onay sürümünü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
-      <p className="note ap-legal">
-        {t('Devam ederek ', 'By continuing, you acknowledge that you have read the ')}
-        <Link href="/gizlilik">{t('gizlilik metnini (taslak)', 'draft privacy notice')}</Link>
-        {t(' okuduğunu kabul edersin. ', '. ')}
-        <Link href="/kosullar">{t('Hizmet sözleşmesi', 'Terms of service')}</Link>
-      </p>
-    </form>
+        {!hasInvite && (
+          <button type="button" className="link" onClick={() => setHasInvite(true)}>
+            {t('Davet kodum var', 'I have an invitation code')}
+          </button>
+        )}
+        {/* [HUKUK-UZMAN] Bağlantılı metinler taslaktır (G-60); onay sürümünü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
+        <p className="note ap-legal">
+          {t('Devam ederek ', 'By continuing, you acknowledge that you have read the ')}
+          <Link href="/gizlilik">{t('gizlilik metnini (taslak)', 'draft privacy notice')}</Link>
+          {t(' okuduğunu kabul edersin. ', '. ')}
+          <Link href="/kosullar">{t('Hizmet sözleşmesi', 'Terms of service')}</Link>
+        </p>
+      </form>
+    </>
   );
 }

@@ -178,8 +178,10 @@ body:has(.ap-root) {
   margin: 0;
 }
 
-.ap-root { color-scheme: light; }
-.ap-root.dark { color-scheme: dark; }
+/* Seçim yoksa işletim sistemi; kişi seçtiyse <html data-theme> (public/theme.js, auth-page.tsx düğmesi). */
+.ap-root { color-scheme: light dark; }
+[data-theme='light'] .ap-root { color-scheme: light; }
+[data-theme='dark'] .ap-root { color-scheme: dark; }
 .ap-panel p { margin-block: 0.5rem; overflow-wrap: anywhere; }
 .ap-panel input::placeholder { color: var(--ap-muted); opacity: 1; }
 .ap-panel :is(a,button.link) { display: inline-flex; min-height: 44px; align-items: center; }
@@ -250,6 +252,15 @@ body:has(.ap-root) {
   background: var(--ap-field);
   color: var(--ap-ink);
   font-size: 1rem;
+}
+
+.ap-panel input[aria-invalid='true'] {
+  border-color: var(--ap-error);
+}
+
+/* Girişten sonra odağın gittiği cümle: tıklanabilir değil, çerçeve gerekmez. */
+.ap-panel p[tabindex='-1']:focus {
+  outline: none;
 }
 
 .ap-panel button:not(.link) {

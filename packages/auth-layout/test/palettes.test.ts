@@ -135,6 +135,9 @@ test('giriş ekranlarında kontrast (WCAG 2.2 AA), açık ve koyu', () => {
       atLeast(`${where} düğme yazısı`, c('accent-ink'), c('accent'), 4.5);
       atLeast(`${where} bağlantı/zemin`, c('accent'), c('surface'), 4.5);
       atLeast(`${where} hata/zemin`, c('error'), c('surface'), 4.5);
+      atLeast(`${where} hata/alan`, c('error'), c('field'), 4.5);
+      // Hata metni gövde yazısından gözle ayrılır (koyu temada neredeyse beyazdı; 23.12.2026).
+      atLeast(`${where} hata/yazı ayrımı`, c('error'), c('ink'), 1.5);
       atLeast(`${where} alan kenarı/zemin`, c('line'), c('surface'), 3);
       atLeast(`${where} alan kenarı/alan`, c('line'), c('field'), 3);
       atLeast(`${where} odak/zemin`, c('focus'), c('surface'), 3);
