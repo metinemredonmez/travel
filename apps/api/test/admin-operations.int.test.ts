@@ -170,6 +170,9 @@ before(async () => {
   await asOwner('DELETE FROM platform.queue_state');
   await asOwner('DELETE FROM platform.service_heartbeat');
   await asOwner('DELETE FROM platform.job_run');
+  // Uygulama ileti kimliğini her zaman uuidv7 üretir (sayfa sırası buna dayanır); veritabanı testlerinin rastgele kimlikli
+  // artıkları aynı deneme veritabanında kalır ve listenin başına düşer.
+  for (const table of ['email_outbox', 'sms_outbox']) await asOwner(`DELETE FROM notifications.${table} WHERE uuid_extract_version(id) IS DISTINCT FROM 7`);
   app = await createAdminApp();
   await app.listen(0, '127.0.0.1');
   base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;

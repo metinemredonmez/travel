@@ -12,6 +12,8 @@ coverage/
 packages/contract/src/generated/
 # Yerel e-posta dosyaları ve geçici çıktılar.
 .local/
+# Depo herkese açık: özel denetim raporları yalnız yerelde durur, commit edilmez.
+docs/ozel/
 # ai servisi (Python): sanal ortam ve önbellekler; bağımlılıklar apps/ai/uv.lock'tan kurulur.
 .venv/
 __pycache__/
