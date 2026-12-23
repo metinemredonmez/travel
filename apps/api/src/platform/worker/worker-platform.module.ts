@@ -13,6 +13,8 @@ import { DATABASE, DB_POOL, EMAIL_KEYS, WORKER_CONFIG } from '../tokens.js';
 import { AnalyticsRetentionHandler } from './analytics-retention.js';
 import { DataRetentionHandler } from './data-retention.js';
 import { JOB_PUBLISHER, JobQueues } from './bull.js';
+import { JobHistory } from './job-history.js';
+import { JobMonitor } from './job-monitor.js';
 import { JobRegistry, JobRunner } from './jobs.js';
 import { OutboxRelay } from './outbox-relay.js';
 import { PartitionMaintenanceHandler } from './partition-maintenance.js';
@@ -38,7 +40,9 @@ const DB_HANDLE = Symbol('DB_HANDLE');
     JobQueues,
     { provide: JOB_PUBLISHER, useExisting: JobQueues },
     JobRegistry,
+    JobHistory,
     JobRunner,
+    JobMonitor,
     OutboxRelay,
     PartitionMaintenanceHandler,
     AnalyticsRetentionHandler,

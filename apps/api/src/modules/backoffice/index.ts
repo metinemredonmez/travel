@@ -15,10 +15,13 @@ import { AdminSessions } from './admin-sessions.js';
 import { AdminSocialLogin } from './admin-social.js';
 import { AdminSocialController, AppleCallbackFilter } from './admin-social.controller.js';
 import { AdminSso } from './admin-sso.js';
+import { AnalyticsController } from './analytics.controller.js';
 import { AuditLogsController } from './audit-logs.controller.js';
+import { DeliveriesController } from './deliveries.controller.js';
 import { LoginProviders } from './login-providers.js';
 import { LoginProvidersController } from './login-providers.controller.js';
 import { OverviewController } from './overview.controller.js';
+import { SystemController } from './system.controller.js';
 
 export { adminTokenHash } from './admin-sessions.js';
 export { hasMfa } from './admin-sso.js';
@@ -26,7 +29,18 @@ export { hasMfa } from './admin-sso.js';
 // Global: oturum çözücüsü admin platformunun kimlik kapısına ADMIN_PRINCIPAL_RESOLVER olarak verilir (tek sağlayıcı).
 @Global()
 @Module({
-  controllers: [AdminAuthController, OverviewController, AuditLogsController, AdminRolesController, LoginProvidersController, AdminSocialController],
+  controllers: [
+    AdminAuthController,
+    OverviewController,
+    AuditLogsController,
+    AdminRolesController,
+    LoginProvidersController,
+    AdminSocialController,
+    // ADM-10: sistem durumu ve kuyruk komutları, gönderim kutuları, toplu raporlar.
+    SystemController,
+    DeliveriesController,
+    AnalyticsController,
+  ],
   providers: [
     AdminSessions,
     AdminSso,

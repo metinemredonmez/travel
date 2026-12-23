@@ -6,6 +6,7 @@ import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { HEARTBEAT_FRESH_SECONDS } from './system-health.js';
 
 export interface AdminOverview {
   generatedAt: string;
@@ -16,6 +17,7 @@ export interface AdminOverview {
   email: { failed: number };
   retention: { errorsLast24h: number; lastOkAt: string | null };
   ai: { costTodayMicros: number };
+  jobs: { deadLast24h: number; pausedQueues: number; workerUp: boolean };
 }
 
 interface Row {
@@ -32,6 +34,12 @@ interface Row {
   ai_cost_today_micros: string;
 }
 
+interface JobsRow {
+  dead_24h: number;
+  paused: number;
+  worker_up: boolean;
+}
+
 @Controller('admin/v1/overview')
 export class OverviewController {
   constructor(@Inject(DATABASE) private readonly db: Db) {}
@@ -39,9 +47,18 @@ export class OverviewController {
   @Get()
   @AllowedQuery()
   async get(@Res({ passthrough: true }) res: Response): Promise<AdminOverview> {
-    const r = await sql<Row>`SELECT * FROM platform.admin_overview()`.execute(this.db);
+    // İş tabloları kişisel veri içermez; app_admin doğrudan okur (0063 yetkileri, ADM-10).
+    const [r, j] = await Promise.all([
+      sql<Row>`SELECT * FROM platform.admin_overview()`.execute(this.db),
+      sql<JobsRow>`
+        SELECT (SELECT count(*) FROM platform.job_run WHERE outcome = 'dead' AND finished_at > now() - interval '24 hours')::int AS dead_24h,
+               (SELECT count(*) FROM platform.queue_state WHERE paused)::int AS paused,
+               EXISTS (SELECT 1 FROM platform.service_heartbeat
+                        WHERE service = 'worker' AND last_seen_at > now() - make_interval(secs => ${HEARTBEAT_FRESH_SECONDS})) AS worker_up`.execute(this.db),
+    ]);
     const row = r.rows[0];
-    if (!row) throw new Error('Genel bakış okunamadı');
+    const jobs = j.rows[0];
+    if (!row || !jobs) throw new Error('Genel bakış okunamadı');
     res.setHeader('Cache-Control', 'private, no-store');
     return {
       generatedAt: new Date().toISOString(),
@@ -53,6 +70,7 @@ export class OverviewController {
       retention: { errorsLast24h: row.retention_errors_24h, lastOkAt: row.retention_last_ok_at?.toISOString() ?? null },
       // bigint pg'den metin döner; günlük harcama mikro birimde güvenli tamsayı aralığında.
       ai: { costTodayMicros: Number(row.ai_cost_today_micros) },
+      jobs: { deadLast24h: jobs.dead_24h, pausedQueues: jobs.paused, workerUp: jobs.worker_up },
     };
   }
 }

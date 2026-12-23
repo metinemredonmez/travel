@@ -1534,6 +1534,24 @@ Migration `0068_admin_social_login.sql`. Google ya da Apple şifrenin yerine ge�
 - Geri alma: `0068` aşağı adımı Google / Apple ile açılmış biletleri siler, birinci adım kısıtını ve saklama adımını 0067 durumuna döndürür, tetikleyicileri ve tabloları düşürür.
 - Test: `packages/db/test/migrations.int.test.ts` ("Panelde Google ve Apple ile giriş (0068 …)").
 
+##### Arka plan işleri, gönderimler ve raporlar (ADM-10; 0063, 0069, 0070, 0071; 23.12.2026)
+
+Panel kuyruklara (Valkey) bağlanmaz ve gönderim ile analitik tablolarını okuyamaz. Worker durumu veritabanına yazar, panelin komutunu veritabanından alır. Uçlar: [43-api.md](43-api.md) §10 "Sistem durumu, gönderimler ve raporlar".
+
+| Tablo (0063) | İçerik | Yazan | Saklama |
+| --- | --- | --- | --- |
+| `platform.job_run` | Her iş denemesi: kuyruk, iş kimliği, tetikleyici (`schedule`, `event`, `manual`), deneme, sonuç (`ok`, `retry`, `dead`), hata kodu, süre. İş verisi ve hata metni yazılmaz (LOG-02) | worker (`record_job_run`) | 30 gün |
+| `platform.queue_state` | Kuyruk başına bekleyen, çalışan, gecikmeli, ölü iş; duraklatma; sıradaki zamanlanmış çalışma; tüketici var mı; okunduğu an | worker (`record_job_snapshot`, 30 saniyede bir) | Son durum |
+| `platform.service_heartbeat` | api ve worker kopyalarının nabzı | api, worker | 1 gün |
+| `platform.job_command` | Panel komutu: duraklat, sürdür, şimdi çalıştır, ölü işleri yeniden dene, tek işi yeniden dene; gerekçe, isteyen, sonuç kodu | `admin_job_command` (panel), `claim_job_command` ve `finish_job_command` (worker) | Silinmez |
+
+- **0069:** Valkey okunamadığında worker yalnız "hazır değil" nabzı yazar; kuyruk satırları son okunan anla kalır ve panel bilginin eskidiğini gösterir (EXC-01).
+- **0070:** `mask_email`, `mask_phone`, `admin_delivery_summary`, `admin_email_deliveries`, `admin_sms_deliveries`, `admin_iys_deliveries`. Alıcı fonksiyonun içinde maskelenir; konu, metin, kod, çıkma bağlantısı ve sağlayıcı kimliği dönmez.
+- **0071:** `admin_north_star`, `admin_analytics_counters`, `admin_analytics_consented`, `admin_search_demand`. Yalnız toplu sayı; üçten az araması olan değer `other` satırında toplanır, `other` da üçten azsa yazılmaz (DAT-01).
+- **Yetki (AZ-05):** fonksiyonların hepsi migrator sahipli `SECURITY DEFINER`; 0070 ve 0071 fonksiyonlarını yalnız `app_admin` çağırır (`mask_*` hiçbir role açık değil).
+- Geri alma: 0069 aşağı adımı 0063'ün fonksiyonuna döner; 0070 ve 0071 fonksiyonlarını (0070 ayrıca indeksini) düşürür.
+- Test: `packages/db/test/migrations.int.test.ts` (0063, 0069, 0070, 0071).
+
 ##### `identity.data_export_request` (ACC-07, S)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |

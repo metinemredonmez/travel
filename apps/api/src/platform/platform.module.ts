@@ -21,6 +21,7 @@ import { AuditRecorder } from './audit.js';
 import { BodyGuard } from './body.js';
 import { Outbox } from './outbox.js';
 import { Analytics } from './analytics.js';
+import { ApiHeartbeat } from './api-heartbeat.js';
 import { SecurityEvents } from './security-events.js';
 import { assertNoSyntheticData } from './synthetic-guard.js';
 
@@ -80,6 +81,7 @@ const DB_POOL = Symbol('DB_POOL');
     Analytics,
     KvCache,
     FeatureFlags,
+    ApiHeartbeat,
   ],
   // VALKEY (ham istemci) dışarı verilmez; modüller yalnız KvCache'in get/set yüzeyini kullanır.
   exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, CaptchaGate, Idempotency, Outbox, KvCache, FeatureFlags, Analytics],

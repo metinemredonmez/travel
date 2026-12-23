@@ -16,7 +16,7 @@ import { QueryParamsGuard } from './query-params.js';
 import { RateLimiter } from './rate-limit.js';
 import { SecurityEvents } from './security-events.js';
 import { assertNoSyntheticData } from './synthetic-guard.js';
-import { ADMIN_CONFIG, DATABASE, VALKEY } from './tokens.js';
+import { ADMIN_CONFIG, DATABASE, VALKEY, VALKEY_READY } from './tokens.js';
 import { connectValkey, createValkey } from './valkey.js';
 
 const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
@@ -48,6 +48,7 @@ const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
         return redis;
       },
     },
+    { provide: VALKEY_READY, inject: [VALKEY], useFactory: (redis: Redis) => () => redis.status === 'ready' },
     SecurityEvents,
     AuditRecorder,
     {
@@ -63,7 +64,7 @@ const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
     { provide: APP_GUARD, useClass: QueryParamsGuard },
     { provide: APP_GUARD, useClass: AdminBodyGuard },
   ],
-  exports: [ADMIN_CONFIG, DATABASE, SecurityEvents, AuditRecorder, RateLimiter],
+  exports: [ADMIN_CONFIG, DATABASE, VALKEY_READY, SecurityEvents, AuditRecorder, RateLimiter],
 })
 export class AdminPlatformModule implements OnApplicationShutdown {
   constructor(

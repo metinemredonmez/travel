@@ -47,6 +47,8 @@ export interface RoleChangeRequestView {
   requestedAt: string;
   decidedBy: string | null;
   decidedAt: string | null;
+  /** Kararı verenin notu (G-44); yazılmadıysa null. */
+  decisionNote: string | null;
   expiresAt: string;
   version: number;
 }
@@ -75,6 +77,7 @@ interface RequestRow {
   created_at: Date;
   created_key: string;
   decided_at: Date | null;
+  decision_note: string | null;
   expires_at: Date;
   version: number;
 }
@@ -135,6 +138,7 @@ function requestView(r: RequestRow): RoleChangeRequestView {
     requestedAt: r.created_at.toISOString(),
     decidedBy: r.decided_by_admin_id,
     decidedAt: r.decided_at?.toISOString() ?? null,
+    decisionNote: r.decision_note,
     expiresAt: r.expires_at.toISOString(),
     version: r.version,
   };
@@ -332,7 +336,7 @@ export class AdminRolesController {
       SELECT r.id, r.target_admin_id, r.role, r.action, r.reason, ${EFFECTIVE_STATUS} AS status, r.requested_by_admin_id,
              r.decided_by_admin_id, r.created_at, ${KEY('r.created_at')} AS created_key,
              coalesce(r.decided_at, CASE WHEN r.status = 'pending' AND r.expires_at <= now() THEN r.expires_at END) AS decided_at,
-             r.expires_at, r.version
+             r.decision_note, r.expires_at, r.version
         FROM identity.admin_role_change_request r WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit}`.execute(this.db);
     return r.rows;
   }

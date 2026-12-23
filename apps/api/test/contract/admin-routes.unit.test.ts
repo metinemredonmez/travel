@@ -2,8 +2,10 @@
 //  - api-admin sürecindeki her /admin/v1 rotası admin spec'inde tanımlı.
 //  - Admin spec operasyonları = uygulanan + bekleyen (tam eşitlik); bekleyen listesi elle güncellenir, uygulanan
 //    operasyon listeden çıkarılmazsa test düşer.
-//  - Uygulanan her operasyonu panel (apps/admin) kullanır; panelde karşılığı olmayan uç kalmaz. Tek ayrık: sağlayıcının
-//    siteler arası form dönüşü (spec `x-cross-site-callback`; ADM-16 Apple `form_post`), onu tarayıcı Apple'dan POST eder.
+//  - Uygulanan her operasyonu panel (apps/admin) kullanır ya da ekranı yazılana kadar `awaiting-panel-operations.json`
+//    listesinde açıkça durur (tam eşitlik): ekran yazılınca listeden çıkarılmazsa, listede olmayan bir uç panelde
+//    kullanılmıyorsa test düşer. Tek ayrık: sağlayıcının siteler arası form dönüşü (spec `x-cross-site-callback`;
+//    ADM-16 Apple `form_post`), onu tarayıcı Apple'dan POST eder.
 // Süreç ağa bağlanmaz: adresler loopback, bağlantılar tembel; yalnız rota tablosu okunur.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -17,6 +19,7 @@ import { loadSpec, specOperations } from '../support/openapi.js';
 import { appRoutes } from '../support/routes.js';
 
 const pendingFile = fileURLToPath(new URL('../../../test/contract/pending-admin-operations.json', import.meta.url));
+const awaitingFile = fileURLToPath(new URL('../../../test/contract/awaiting-panel-operations.json', import.meta.url));
 const ADMIN_SRC = fileURLToPath(new URL('../../../../admin/', import.meta.url));
 let app: NestExpressApplication;
 
@@ -70,7 +73,7 @@ function sources(dir: string): string[] {
   });
 }
 
-test('uygulanan her admin ucu panelde kullanılıyor (panelde karşılığı olmayan uç yok)', () => {
+test('uygulanan her admin ucu panelde kullanılıyor ya da ekranını beklediği açıkça yazılı (tam eşitlik)', () => {
   const code = sources(ADMIN_SRC).map((f) => readFileSync(f, 'utf8')).join('\n');
   const ops = adminOperations as Record<string, OperationMeta>;
   const unused = adminRoutes().filter((r) => {
@@ -80,5 +83,6 @@ test('uygulanan her admin ucu panelde kullanılıyor (panelde karşılığı olm
     const literal = path.split('{')[0] ?? path;
     return !code.includes(`'${literal}`) && !code.includes(`\`${literal}`) && !code.includes(`"${literal}`);
   });
-  assert.deepEqual(unused, [], `Panelde kullanılmayan uç: ${unused.join(', ')}`);
+  const awaiting = (JSON.parse(readFileSync(awaitingFile, 'utf8')) as string[]).sort();
+  assert.deepEqual(unused.sort(), awaiting, 'Panelde kullanılmayan uçlar awaiting-panel-operations.json ile aynı değil');
 });

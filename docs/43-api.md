@@ -3098,6 +3098,27 @@ Kod: `apps/api/src/modules/backoffice/admin-social.ts`, `admin-social.controller
 - **Uç adresleri.** Kodda sabit (`OIDC_PROVIDERS`); local/ci'de yalnız yerel taklit (`SOCIAL_LOGIN_STUB_BASE_URL`, loopback; staging/prod'da tanımlıysa süreç başlamaz). ci'de taklit yoksa kapalı.
 - **Test.** `apps/api/test/admin-social-login.int.test.ts` (süreç içi sahte Google ve Apple: JWKS, token ucu, Apple ES256 istemci sırrı doğrulaması), `apps/api/test/unit/oidc.unit.test.ts`, `apps/api/test/unit/admin.unit.test.ts`, `packages/db/test/migrations.int.test.ts` (0068).
 
+**Sistem durumu, gönderimler ve raporlar (ADM-10; A-14, A-19, A-20; 23.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/system.controller.ts`, `deliveries.controller.ts`, `analytics.controller.ts`; worker tarafı `apps/api/src/platform/worker/job-monitor.ts`, `job-history.ts`; şema [41-data-model.md](41-data-model.md) (0063, 0069–0071). Hepsi yalnız `admin` rolüne açık. Panel ekranları henüz yazılmadı (`apps/api/test/contract/awaiting-panel-operations.json`).
+
+| Uç | Ne döner |
+| --- | --- |
+| `GET /admin/v1/system/status` | Servisler (api, worker, admin, veritabanı, Valkey) ve koddaki her kuyruk: sağlık, sayılar, son başarı, son hata kodu, 24 saat toplamı, sıradaki çalışma, açık komut |
+| `GET /admin/v1/system/job-runs` | İş geçmişi; kuyruk, sonuç, tetikleyici ve zaman süzgeci; `retryable` yalnız son denemesi ölü ve 7 günden yeni işte |
+| `GET /admin/v1/system/job-commands` | Verilen komutlar ve sonuçları |
+| `GET /admin/v1/system/retention` | Saklama adımları: son çalışma, etkilenen satır, son 7 günün hatası |
+| `POST /admin/v1/system/queues/{queue}/commands` | 202; `pause`, `resume`, `run_now`, `retry_failed`, `retry_job` (`jobRunId` ile). Yeniden doğrulama ve gerekçe ister |
+| `GET /admin/v1/deliveries/summary`, `emails`, `sms`, `iys` | Sayılar ve maskeli alıcıyla listeler; push yalnız sayı |
+| `GET /admin/v1/analytics/summary`, `demand` | Haftalık karar verilmiş plan, olay sayaçları; talep haritası |
+
+- **Komut akışı.** Panel komutu veritabanına yazar (denetim kaydı aynı transaction'da, LOG-01), worker 2 saniyede bir alır ve uygular, sonucu sabit kodla yazar. 10 dakikada alınmayan komut `expired`, 5 dakikada sonuçlanmayan `failed` olur. Aynı kuyruk ve tür için tek açık komut (409 `invalid-state`).
+- **`run_now` yalnız zamanlanmış kuyrukta.** Olayla gelen işin gövdesi panelden uydurulamaz (409).
+- **Kuyruk sağlığı** (`system-health.ts`), öncelik sırasıyla: `unknown`, `stale` (90 saniyeden eski bilgi), `no_consumer`, `paused`, `late` (sıradaki çalışma 2 dakikadan fazla geçti), `failing`, `ok`. Eski bilgi hiçbir zaman `ok` sayılmaz (EXC-01).
+- **`AdminOverview.jobs`** (A-01): son 24 saatte ölen iş, duraklatılmış kuyruk, worker çalışıyor mu. **`RoleChangeRequest.decisionNote`** (G-44): karar notu.
+- **Kapsam dışı kalan:** AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı araması.
+- **Test.** `apps/api/test/admin-operations.int.test.ts` (yetki, kapılar, süzgeç, imleç, maskeleme, gerçek worker ile komutlar), `apps/api/test/unit/system-health.unit.test.ts`, `packages/db/test/migrations.int.test.ts`.
+
 **Koordinatör kararları (11.12.2026):**
 
 - Belge kanıtı ve hak belgeleri ayrı `evidence` bucket'ına yüklenir. Kanıt türleri `media` bucket'ına hiç gitmez ([41-data-model.md](41-data-model.md) §3.11).

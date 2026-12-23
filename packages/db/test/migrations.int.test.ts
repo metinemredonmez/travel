@@ -10288,3 +10288,264 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
   );
   assert.deepEqual(again, { n: 28, worker_inner: false });
 });
+
+/** Tek bağlantıda, sonunda geri alınan transaction: örnek satırlar öteki testlere sızmaz. */
+async function inRollback(fn: (h: { q: <T extends pg.QueryResultRow>(sql: string) => Promise<T[]>; fail: (sql: string) => Promise<string> }) => Promise<void>): Promise<void> {
+  const c = new pg.Client({ connectionString: migratorUrl });
+  await c.connect();
+  try {
+    await c.query('BEGIN');
+    await fn({
+      q: async <T extends pg.QueryResultRow>(sql: string) => (await c.query<T>(sql)).rows,
+      fail: async (sql) => {
+        await c.query('SAVEPOINT s');
+        try {
+          await c.query(sql);
+          await c.query('RELEASE SAVEPOINT s');
+          return 'ok';
+        } catch (err) {
+          await c.query('ROLLBACK TO SAVEPOINT s');
+          const e = err as { code?: string; message?: string };
+          return `${e.code ?? 'err'}:${e.message ?? ''}`;
+        }
+      },
+    });
+  } finally {
+    await c.query('ROLLBACK').catch(() => undefined);
+    await c.end();
+  }
+}
+
+test('Okunamayan kuyruk durumu (0069; ADM-10, EXC-01): liste yoksa yalnız nabız yazılır ve worker hazır sayılmaz; eski kuyruk satırları kalır; boş liste ve hazır ama listesiz bildirim reddedilir; geri alınabilir', async () => {
+  const instance = randomUUID();
+  await inRollback(async ({ q, fail }) => {
+    const one = JSON.stringify([{ queue: 'email-send', waiting: 1, active: 0, delayed: 0, failed: 0, paused: false, schedulers: 0, nextRunAt: null, hasConsumer: true }]);
+    await q(`SELECT platform.record_job_snapshot('${instance}', 5, true, '${one}'::jsonb)`);
+    await q(`UPDATE platform.queue_state SET captured_at = now() - interval '10 minutes'`);
+    await q(`SELECT platform.record_job_snapshot('${instance}', 35, false, NULL)`);
+    assert.deepEqual(await q(`SELECT queue, waiting, captured_at < now() - interval '9 minutes' AS old FROM platform.queue_state`), [{ queue: 'email-send', waiting: 1, old: true }]);
+    assert.deepEqual(await q(`SELECT ready, last_seen_at = now() AS fresh FROM platform.service_heartbeat WHERE instance_id = '${instance}'`), [{ ready: false, fresh: true }]);
+    assert.match(await fail(`SELECT platform.record_job_snapshot('${instance}', 35, true, NULL)`), /^22023/);
+    assert.match(await fail(`SELECT platform.record_job_snapshot('${instance}', 35, NULL, NULL)`), /^22023/);
+    assert.match(await fail(`SELECT platform.record_job_snapshot('${instance}', 35, true, '[]'::jsonb)`), /^22023/);
+    assert.match(await fail(`SELECT platform.record_job_snapshot('${instance}', 35, true, '{}'::jsonb)`), /^22023/);
+  });
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 69).length);
+  await assert.rejects(query(migratorUrl, `SELECT platform.record_job_snapshot('${instance}', 35, false, NULL)`), /invalid job snapshot/);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  const [priv] = await query<{ worker: boolean; admin: boolean }>(
+    migratorUrl,
+    `SELECT has_function_privilege('app_worker', 'platform.record_job_snapshot(uuid,integer,boolean,jsonb)', 'EXECUTE') AS worker,
+            has_function_privilege('app_admin', 'platform.record_job_snapshot(uuid,integer,boolean,jsonb)', 'EXECUTE') AS admin`,
+  );
+  assert.deepEqual(priv, { worker: true, admin: false });
+});
+
+test('Gönderim kutuları (0070; ADM-10, A-19; AZ-05, LOG-02, DAT-01): adres ve numara veritabanında maskelenir; gönderilmeme nedeni satırdan ya da bastırma listesinden; yalnız kendiliğinden denenmeyecek ve geçerli ileti yeniden denenebilir; retin bağlantıdan geldiği görünür; sayfa sınırı; panel rolü tabloları okuyamaz; geri alınabilir', async () => {
+  const run = Date.now().toString(36);
+  const hmac = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  await inRollback(async ({ q, fail }) => {
+    // 1. Maske: yalnız ilk harfler ve uzantı; biçimsiz değer hiç gösterilmez.
+    assert.deepEqual(
+      await q(`SELECT platform.mask_email('deniz@example.com') AS a, platform.mask_email('d.y@posta.example.com.tr') AS b, platform.mask_email('bozuk') AS c,
+                      platform.mask_email(NULL) AS d, platform.mask_phone('+905551234512') AS e, platform.mask_phone('0555') AS f`),
+      [{ a: 'd***@e***.com', b: 'd***@p***.tr', c: '***', d: null, e: '+90 *** ** 12', f: '***' }],
+    );
+
+    // 2. E-posta kutusu: her durum bir satır. Kimlik uuidv7: yeniden eskiye.
+    await q(`DELETE FROM notifications.email_outbox`);
+    const mail = async (category: string, status: string, h: string, extra: { attempts?: number; error?: string; notAfter?: string } = {}) =>
+      (
+        await q<{ id: string }>(
+          `INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, status, sent_at, attempts, last_error_code, not_after)
+           VALUES (uuidv7(), '${category}', 'deniz.${run}@example.com', ${hmac(h)}, '${category === 'marketing' ? 'waitlist_invite' : 'login_code'}', '1', '${status}',
+                   ${status === 'sent' ? 'now()' : 'NULL'}, ${extra.attempts ?? 0}, ${extra.error === undefined ? 'NULL' : `'${extra.error}'`}, ${extra.notAfter ?? 'NULL'})
+           RETURNING id`,
+        )
+      )[0]?.id ?? '';
+    await q(`INSERT INTO notifications.email_suppression (address_hmac, scope, reason) VALUES (${hmac('71')}, 'marketing', 'unsubscribe'), (${hmac('72')}, 'all', 'hard_bounce')`);
+    const pending = await mail('transactional', 'pending', '70');
+    const retrying = await mail('transactional', 'failed', '70', { attempts: 2, error: 'smtp_timeout' });
+    const dead = await mail('transactional', 'failed', '70', { attempts: 5, error: 'smtp_timeout' });
+    const deadLate = await mail('security', 'failed', '70', { attempts: 5, error: 'smtp_timeout', notAfter: "now() - interval '1 minute'" });
+    const sent = await mail('transactional', 'sent', '70', { attempts: 1 });
+    const unsubscribed = await mail('marketing', 'suppressed', '71');
+    const bounced = await mail('transactional', 'suppressed', '72');
+    const noConsent = await mail('marketing', 'suppressed', '73');
+    const withdrawn = await mail('marketing', 'suppressed', '73', { error: 'consent_withdrawn' });
+    const expired = await mail('security', 'expired', '70', { notAfter: 'now()' });
+    const deadRun = async (job: string, ago: string) =>
+      (
+        await q<{ id: string }>(
+          `INSERT INTO platform.job_run (queue, job_id, trigger, attempt, outcome, error_code, started_at, finished_at, duration_ms)
+           VALUES ('email-send', '${job}', 'event', 5, 'dead', 'smtp_timeout', now() + interval '${ago}', now() + interval '${ago}', 0) RETURNING id`,
+        )
+      )[0]?.id ?? '';
+    const deadRunId = await deadRun(dead, '1 second');
+    await deadRun(deadLate, '1 second');
+    const page = await q<{ id: string; to_masked: string; status: string; reason_code: string | null; retry_job_run_id: string | null; planned: boolean }>(
+      `SELECT id, to_masked, status, reason_code, retry_job_run_id, next_attempt_at IS NOT NULL AS planned FROM platform.admin_email_deliveries(NULL, NULL, NULL, NULL, 100)`,
+    );
+    assert.deepEqual(page.map((r) => r.id), [expired, withdrawn, noConsent, bounced, unsubscribed, sent, deadLate, dead, retrying, pending]);
+    assert.ok(page.every((r) => r.to_masked === 'd***@e***.com'));
+    const by = new Map(page.map((r) => [r.id, r]));
+    const reason = (id: string) => by.get(id)?.reason_code ?? null;
+    assert.deepEqual(
+      [reason(pending), reason(dead), reason(unsubscribed), reason(bounced), reason(noConsent), reason(withdrawn), reason(expired)],
+      [null, 'smtp_timeout', 'unsubscribe', 'hard_bounce', 'no_consent', 'consent_withdrawn', 'too_late'],
+    );
+    // Kendiliğinden denenecek satırda plan anı; ölü ve geçerli satırda iş kaydı; süresi geçen kodda ikisi de yok.
+    assert.deepEqual(page.filter((r) => r.planned).map((r) => r.id), [retrying]);
+    assert.deepEqual(page.filter((r) => r.retry_job_run_id !== null).map((r) => [r.id, r.retry_job_run_id]), [[dead, deadRunId]]);
+    // İşin daha yeni denemesi varsa eski kayıt önerilmez.
+    await q(`INSERT INTO platform.job_run (queue, job_id, trigger, attempt, outcome, error_code, started_at, finished_at, duration_ms)
+             VALUES ('email-send', '${dead}', 'event', 1, 'retry', 'smtp_timeout', now() + interval '2 seconds', now() + interval '2 seconds', 0)`);
+    assert.equal((await q<{ n: string }>(`SELECT count(*) AS n FROM platform.admin_email_deliveries('failed', NULL, NULL, NULL, 100) WHERE retry_job_run_id IS NOT NULL`))[0]?.n, '0');
+    const ids = async (args: string) => (await q<{ id: string }>(`SELECT id FROM platform.admin_email_deliveries(${args})`)).map((r) => r.id);
+    assert.deepEqual(await ids(`NULL, NULL, NULL, '${unsubscribed}', 2`), [sent, deadLate]);
+    assert.deepEqual(await ids(`'suppressed', 'marketing', 'waitlist_invite', NULL, 100`), [withdrawn, noConsent, unsubscribed]);
+    for (const limit of ['0', '102', 'NULL']) assert.match(await fail(`SELECT * FROM platform.admin_email_deliveries(NULL, NULL, NULL, NULL, ${limit})`), /^22023/);
+
+    // 3. SMS: numara maskeli; süresi geçen satırın nedeni.
+    await q(`DELETE FROM notifications.sms_outbox`);
+    await q(`INSERT INTO notifications.sms_outbox (id, to_number, template_code, not_after, status, attempts, last_error_code, finished_at) VALUES
+              (uuidv7(), '+905551234512', 'admin_login_code', now() + interval '5 minutes', 'failed', 1, 'provider_missing', now())`);
+    await q(`INSERT INTO notifications.sms_outbox (id, to_number, template_code, not_after, status, finished_at) VALUES
+              (uuidv7(), '+905551234513', 'admin_login_code', now() + interval '5 minutes', 'expired', now())`);
+    assert.deepEqual(await q(`SELECT to_masked, status, reason_code FROM platform.admin_sms_deliveries(NULL, NULL, 10)`), [
+      { to_masked: '+90 *** ** 13', status: 'expired', reason_code: 'too_late' },
+      { to_masked: '+90 *** ** 12', status: 'failed', reason_code: 'provider_missing' },
+    ]);
+    assert.match(await fail(`SELECT * FROM platform.admin_sms_deliveries(NULL, NULL, 102)`), /^22023/);
+
+    // 4. İYS: karar sırasıyla; bağlantıdan ret ayrı görünür.
+    const [u] = await q<{ id: string }>(`INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ('ece.${run}@example.com', 'admin_seed') RETURNING id`);
+    await q(`INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status)
+             VALUES ('user', '${u?.id}', 'marketing_email', 'granted', 'pazarlama', 'test', 'mobile', 'pending')`);
+    await q(`SELECT identity.issue_marketing_unsubscribe('user', '${u?.id}', 'ece.${run}@example.com', ${hmac('7a')})`);
+    assert.deepEqual(await q(`SELECT identity.unsubscribe_marketing(${hmac('7a')}, 'test') AS ok`), [{ ok: true }]);
+    const iys = await q<{ decision_seq: string }>(`SELECT decision_seq FROM platform.admin_iys_deliveries(NULL, NULL, 2)`);
+    assert.deepEqual(await q(`SELECT decision, source, channel, to_masked, iys_status FROM platform.admin_iys_deliveries(NULL, NULL, 2)`), [
+      { decision: 'withdrawn', source: 'link', channel: 'web', to_masked: 'e***@e***.com', iys_status: 'pending' },
+      { decision: 'granted', source: 'account', channel: 'mobile', to_masked: 'e***@e***.com', iys_status: 'pending' },
+    ]);
+    assert.equal((await q<{ decision_seq: string }>(`SELECT decision_seq FROM platform.admin_iys_deliveries('pending', ${iys[0]?.decision_seq}, 1)`))[0]?.decision_seq, iys[1]?.decision_seq);
+    assert.match(await fail(`SELECT * FROM platform.admin_iys_deliveries(NULL, NULL, 0)`), /^22023/);
+
+    // 5. Özet, listeyle aynı satırları sayar.
+    const [sum] = await q<Record<string, number>>(`SELECT * FROM platform.admin_delivery_summary()`);
+    assert.deepEqual(
+      [sum?.email_waiting, sum?.email_retrying, sum?.email_failed, sum?.email_sent_24h, sum?.email_suppressed_24h, sum?.email_expired_24h, sum?.sms_failed_24h, sum?.sms_expired_24h],
+      [1, 1, 2, 1, 4, 1, 1, 1],
+    );
+    assert.ok((sum?.iys_pending ?? 0) >= 2);
+  });
+
+  // 6. Yetkiler: panel yalnız fonksiyonları çağırır; maskeleme yardımcıları ve tablolar kapalı; öteki roller çağıramaz.
+  const fns = ['admin_delivery_summary()', 'admin_email_deliveries(text,text,text,uuid,integer)', 'admin_sms_deliveries(text,uuid,integer)', 'admin_iys_deliveries(text,bigint,integer)'];
+  for (const fn of fns) {
+    const [p] = await query<Record<string, boolean>>(
+      migratorUrl,
+      `SELECT has_function_privilege('app_admin', 'platform.${fn}', 'EXECUTE') AS admin, has_function_privilege('app_api', 'platform.${fn}', 'EXECUTE') AS api,
+              has_function_privilege('app_worker', 'platform.${fn}', 'EXECUTE') AS worker`,
+    );
+    assert.deepEqual(p, { admin: true, api: false, worker: false }, fn);
+  }
+  await query(adminUrl, 'SELECT * FROM platform.admin_email_deliveries(NULL, NULL, NULL, NULL, 1)');
+  for (const t of ['notifications.email_outbox', 'notifications.sms_outbox', 'notifications.email_suppression', 'identity.consent_record', 'identity.marketing_unsubscribe_token']) {
+    await assert.rejects(query(adminUrl, `SELECT 1 FROM ${t} LIMIT 1`), /permission denied/, t);
+  }
+  await assert.rejects(query(adminUrl, `SELECT platform.mask_email('a@b.com')`), /permission denied/);
+
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 70).length);
+  const [back] = await query(migratorUrl, `SELECT to_regprocedure('platform.admin_email_deliveries(text,text,text,uuid,integer)')::text AS f, to_regprocedure('platform.mask_email(text)')::text AS m,
+                                                  to_regclass('identity.marketing_unsubscribe_token_used_idx')::text AS i`);
+  assert.deepEqual(back, { f: null, m: null, i: null });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Raporlar (0071; ADM-10, A-20, G-16; AZ-05, DAT-01): North Star haftaları boşluksuz; sayaçlar gün ve boyutla; talep haritası boyutları ve boş sonuçları sayar, üçten az aramayı tek başına göstermez; sınırlar; panel rolü tabloları okuyamaz; geri alınabilir', async () => {
+  await seed();
+  await inRollback(async ({ q, fail }) => {
+    const weeks = await q<{ week_start: string; gap: number | null }>(
+      `SELECT to_char(week_start, 'YYYY-MM-DD') AS week_start, week_start - lag(week_start) OVER (ORDER BY week_start) AS gap FROM platform.admin_north_star(5)`,
+    );
+    assert.equal(weeks.length, 5);
+    assert.ok(weeks.slice(1).every((w) => w.gap === 7));
+    for (const n of ['0', '105', 'NULL']) assert.match(await fail(`SELECT * FROM platform.admin_north_star(${n})`), /^22023/);
+
+    // Sayaçlar: pencerenin ilk günü dahil, bir önceki gün değil.
+    await q('DELETE FROM platform.analytics_counter');
+    await q(`INSERT INTO platform.analytics_counter (day, event_name, dimension, count) VALUES
+              ((now() AT TIME ZONE 'Europe/Istanbul')::date, 'rsvp_set', 'rsvp=going', 4),
+              ((now() AT TIME ZONE 'Europe/Istanbul')::date - 6, 'rsvp_set', 'rsvp=maybe', 2),
+              ((now() AT TIME ZONE 'Europe/Istanbul')::date - 7, 'rsvp_set', 'rsvp=maybe', 9)`);
+    assert.deepEqual(await q(`SELECT event_name, dimension, total::int FROM platform.admin_analytics_counters(7)`), [
+      { event_name: 'rsvp_set', dimension: 'rsvp=maybe', total: 2 },
+      { event_name: 'rsvp_set', dimension: 'rsvp=going', total: 4 },
+    ]);
+    await q('DELETE FROM platform.analytics_event');
+    await q(`INSERT INTO platform.analytics_event (event_name, dimension, actor_ref) VALUES
+              ('rsvp_set', '', decode(repeat('81', 32), 'hex')), ('rsvp_set', '', decode(repeat('81', 32), 'hex')), ('rsvp_set', '', decode(repeat('82', 32), 'hex'))`);
+    assert.deepEqual(await q(`SELECT event_name, events::int, actors::int FROM platform.admin_analytics_consented(7)`), [{ event_name: 'rsvp_set', events: 3, actors: 2 }]);
+    for (const fn of ['admin_analytics_counters', 'admin_analytics_consented']) {
+      for (const n of ['0', '91', 'NULL']) assert.match(await fail(`SELECT * FROM platform.${fn}(${n})`), /^22023/);
+    }
+
+    // Talep: 4 arama Kadıköy (1'i boş değil), 2 arama Üsküdar (eşik altı), 1 ilçesiz; bir arama pencerenin dışında.
+    await q('DELETE FROM radar.radar_search');
+    const search = async (district: string | null, over: Record<string, string>, set: string) => {
+      const [row] = await q<{ id: string }>(radarInsert(over));
+      await q(`UPDATE radar.radar_search SET origin_district_id = ${district === null ? 'NULL' : `'${district}'`}, ${set} WHERE id = '${row?.id}'`);
+    };
+    const lake = `vibe_tags = '[{"tag":"lake","required":true}]'::jsonb`;
+    const both = `coverage_region_ids = ARRAY['${S.regionSapancaKartepe}','${S.regionIgneada}']::uuid[]`;
+    for (let i = 0; i < 3; i += 1) await search(S.districtKadikoy, {}, `${lake}, in_coverage = true, region_ids = ARRAY['${S.regionSapancaKartepe}']::uuid[], accommodation_types = '{bungalow}'`);
+    await search(S.districtKadikoy, { candidates: '2', results: '1', drive: '180' }, `${lake}, in_coverage = true, ${both}, accommodation_types = '{bungalow,hotel}'`);
+    for (let i = 0; i < 2; i += 1) await search(S.districtUskudar, { drive: '180' }, `vibe_tags = '[]'::jsonb`);
+    await search(null, {}, `vibe_tags = '[]'::jsonb`);
+    await search(S.districtKadikoy, {}, `created_at = now() - interval '8 days', expires_at = now() + interval '22 days'`);
+    const rows = await q<{ dim: string; key: string; label: string; searches: number; empty: number; uncovered: number; extra: number }>(
+      `SELECT * FROM platform.admin_search_demand(7, 3) ORDER BY dim, searches DESC, key`,
+    );
+    const dim = (d: string) => rows.filter((r) => r.dim === d).map((r) => [r.key, r.searches, r.empty, r.uncovered]);
+    assert.deepEqual(dim('total'), [['', 7, 6, 3]]);
+    assert.equal(dim('day').length, 7);
+    assert.equal(rows.filter((r) => r.dim === 'day').reduce((n, r) => n + r.searches, 0), 7);
+    // Üsküdar (2) ve ilçesiz (1) tek başına görünmez; birlikte eşiği geçer.
+    const kadikoy = rows.find((r) => r.dim === 'origin' && r.key !== 'other');
+    assert.match(kadikoy?.label ?? '', /Kadıköy, İstanbul/);
+    assert.deepEqual(dim('origin').map((r) => r.slice(1)), [[4, 3, 0], [3, 3, 3]]);
+    assert.ok(!rows.some((r) => r.dim === 'origin' && r.label.includes('Üsküdar')));
+    // Seçilen bölge, seçilmediyse menzildeki bölgeler: Sapanca 3 + 1; İğneada (1) ile bölgesiz (3).
+    assert.deepEqual(rows.filter((r) => r.dim === 'region').map((r) => r.searches), [4, 3]);
+    assert.ok(!rows.some((r) => r.dim === 'region' && r.searches < 3));
+    assert.deepEqual(dim('vibe'), [['lake', 4, 3, 0]]);
+    // Otel (1) eşiğin altında; `other` de altında kaldığı için hiç yazılmaz.
+    assert.deepEqual(dim('accommodation'), [['bungalow', 4, 3, 0]]);
+    assert.deepEqual(dim('drive'), [['120', 4, 4, 1], ['180', 3, 2, 2]]);
+    for (const args of ['0, 3', '31, 3', 'NULL, 3', '7, 2', '7, 51', '7, NULL']) assert.match(await fail(`SELECT * FROM platform.admin_search_demand(${args})`), /^22023/);
+  });
+
+  const fns = ['admin_north_star(integer)', 'admin_analytics_counters(integer)', 'admin_analytics_consented(integer)', 'admin_search_demand(integer,integer)'];
+  for (const fn of fns) {
+    const [p] = await query<Record<string, boolean>>(
+      migratorUrl,
+      `SELECT has_function_privilege('app_admin', 'platform.${fn}', 'EXECUTE') AS admin, has_function_privilege('app_api', 'platform.${fn}', 'EXECUTE') AS api,
+              has_function_privilege('app_worker', 'platform.${fn}', 'EXECUTE') AS worker`,
+    );
+    assert.deepEqual(p, { admin: true, api: false, worker: false }, fn);
+  }
+  await query(adminUrl, 'SELECT * FROM platform.admin_search_demand(30, 3)');
+  for (const t of ['radar.radar_search', 'platform.analytics_event', 'platform.analytics_counter', 'platform.v_north_star_weekly']) {
+    await assert.rejects(query(adminUrl, `SELECT 1 FROM ${t} LIMIT 1`), /permission denied/, t);
+  }
+
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 71).length);
+  const [back] = await query(migratorUrl, `SELECT to_regprocedure('platform.admin_search_demand(integer,integer)')::text AS f, to_regprocedure('platform.admin_north_star(integer)')::text AS n`);
+  assert.deepEqual(back, { f: null, n: null });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+});

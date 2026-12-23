@@ -259,6 +259,10 @@ export interface WorkerConfig {
   relayPollMs: number;
   /** Yalnız local/ci: yeniden deneme bekleme tabanını kısaltır (testler dakikalarca beklemesin). */
   retryBaseMs?: number;
+  /** Panel için kuyruk durumu ve nabız aralığı (ADM-10, A-14). Yalnız local/ci'de değiştirilebilir. */
+  jobSnapshotMs: number;
+  /** Panel komutlarının (duraklat, yeniden dene, şimdi çalıştır) yoklama aralığı. Yalnız local/ci'de değiştirilebilir. */
+  jobCommandPollMs: number;
   weather: WeatherConfig;
   routing: RoutingConfig;
   aiReference: AiReferenceConfig;
@@ -647,6 +651,8 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     emailKeys: emailKeys(env),
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
     retryBaseMs: localInt(env, 'WORKER_RETRY_BASE_MS', profile, undefined, 60_000),
+    jobSnapshotMs: localInt(env, 'JOB_SNAPSHOT_MS', profile, 30_000, 60_000) ?? 30_000,
+    jobCommandPollMs: localInt(env, 'JOB_COMMAND_POLL_MS', profile, 2_000, 60_000) ?? 2_000,
     weather: weather(env, profile),
     routing: routing(env, profile),
     aiReference: aiReference(env, profile),

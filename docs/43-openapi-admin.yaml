@@ -45,6 +45,9 @@ tags:
   - name: Denetim
   - name: Admin kullanıcıları
   - name: Destek
+  - name: Sistem
+  - name: Gönderimler
+  - name: Raporlar
 paths:
   "/admin/v1/auth/csrf":
     get:
@@ -1263,6 +1266,7 @@ paths:
                 email: { failed: 0 }
                 retention: { errorsLast24h: 0, lastOkAt: "2026-12-19T03:00:00Z" }
                 ai: { costTodayMicros: 125000 }
+                jobs: { deadLast24h: 0, pausedQueues: 0, workerUp: true }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -8345,6 +8349,902 @@ paths:
       x-controls-p1: [SES-03]
       x-prd-stories: [ADM-08, ACC-05]
       x-prd-a8: admin
+  "/admin/v1/system/status":
+    get:
+      operationId: adminGetSystemStatus
+      tags: [Sistem]
+      summary: Sistem durumu ve kuyruklar
+      description: "A-14. Servislerin son nabzı ve worker'ın veritabanına yazdığı kuyruk durumu (0063). Panel kuyruklara bağlanmaz: sayılar `capturedAt` anına aittir; 90 saniyeden eskiyse kuyruk `stale` olur. Kişisel veri, iş verisi ve hata metni yok."
+      responses:
+        "200":
+          description: Durum.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatus"
+              example:
+                generatedAt: "2026-12-23T09:30:00Z"
+                services:
+                  - { service: api, state: up, instances: 1, lastSeenAt: "2026-12-23T09:29:45Z", startedAt: "2026-12-23T06:00:00Z" }
+                  - { service: worker, state: up, instances: 1, lastSeenAt: "2026-12-23T09:29:50Z", startedAt: "2026-12-23T06:00:00Z" }
+                  - { service: admin, state: up, instances: 1, lastSeenAt: "2026-12-23T09:30:00Z", startedAt: "2026-12-23T06:00:00Z" }
+                  - { service: database, state: up, instances: 1, lastSeenAt: "2026-12-23T09:30:00Z", startedAt: null }
+                  - { service: valkey, state: up, instances: 1, lastSeenAt: "2026-12-23T09:30:00Z", startedAt: null }
+                outbox: { pending: 0, oldestSeconds: 0 }
+                queues:
+                  - queue: email-sweep
+                    health: ok
+                    schedule: { pattern: "* * * * *", timezone: Europe/Istanbul }
+                    attempts: 1
+                    concurrency: 1
+                    timeoutSeconds: 50
+                    waiting: 0
+                    active: 0
+                    delayed: 0
+                    failed: 0
+                    paused: false
+                    nextRunAt: "2026-12-23T09:31:00Z"
+                    capturedAt: "2026-12-23T09:29:50Z"
+                    lastOkAt: "2026-12-23T09:29:00Z"
+                    lastFailure: null
+                    last24h: { ok: 1440, retry: 0, dead: 0, avgDurationMs: 35 }
+                    openCommand: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/system/job-runs":
+    get:
+      operationId: adminListJobRuns
+      tags: [Sistem]
+      summary: İş geçmişi
+      description: "Biten iş denemeleri, yeniden eskiye; 30 gün saklanır (Karar 10 a). `retryable`: iş ölü, 7 günden yeni ve aynı işin daha yeni bir denemesi yok; tek iş yeniden denemesi yalnız bunlar için."
+      parameters:
+        - name: queue
+          in: query
+          required: false
+          description: Kuyruk adı.
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{1,39}$"
+            maxLength: 40
+        - name: outcome
+          in: query
+          required: false
+          description: Sonuç.
+          schema:
+            type: string
+            enum: [ok, retry, dead]
+        - name: trigger
+          in: query
+          required: false
+          description: İşi ne başlattı.
+          schema:
+            type: string
+            enum: [schedule, event, manual]
+        - name: from
+          in: query
+          required: false
+          description: Başlangıç (dahil).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Bitiş (hariç).
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: JobRun sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobRun"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    queue: email-send
+                    jobId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                    trigger: event
+                    attempt: 5
+                    outcome: dead
+                    errorCode: smtp_timeout
+                    startedAt: "2026-12-23T09:29:58Z"
+                    finishedAt: "2026-12-23T09:30:00Z"
+                    durationMs: 2100
+                    retryable: true
+                page:
+                  nextCursor: null
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/system/job-commands":
+    get:
+      operationId: adminListJobCommands
+      tags: [Sistem]
+      summary: Panel komutları
+      description: "Panelden verilen kuyruk komutları ve sonuçları, yeniden eskiye; silinmez. 10 dakikada alınmayan komut `expired` görünür."
+      parameters:
+        - name: queue
+          in: query
+          required: false
+          description: Kuyruk adı.
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{1,39}$"
+            maxLength: 40
+        - name: status
+          in: query
+          required: false
+          description: Durum.
+          schema:
+            type: string
+            enum: [pending, running, done, failed, expired]
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: JobCommand sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobCommand"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    queue: email-send
+                    kind: retry_failed
+                    jobRunId: null
+                    jobId: null
+                    reason: Aktarıcı düzeldi, bekleyenler gitsin.
+                    status: pending
+                    resultCode: null
+                    affected: null
+                    requestedBy: { id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10", displayName: Deniz }
+                    requestedAt: "2026-12-23T09:30:00Z"
+                    claimedAt: null
+                    finishedAt: null
+                page:
+                  nextCursor: null
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/system/queues/{queue}/commands":
+    post:
+      operationId: adminCreateJobCommand
+      tags: [Sistem]
+      summary: Kuyruk komutu ver
+      description: "Komut veritabanına yazılır; worker birkaç saniye içinde alıp uygular (panel kuyruğa bağlanmaz). `run_now` yalnız zamanlanmış kuyrukta (değilse 409); `retry_job` yalnız `retryable` iş için ve `jobRunId` ile (öteki komutlarda `jobRunId` 422). Aynı kuyruk ve komut sürerken ikincisi 409 `invalid-state`. Gerekçe denetim kaydına yazılır (LOG-01)."
+      parameters:
+        - $ref: "#/components/parameters/QueueName"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobCommandInput"
+            example:
+              kind: retry_failed
+              reason: Aktarıcı düzeldi, bekleyenler gitsin.
+      responses:
+        "202":
+          description: Komut alındı; sonucu komut listesinden izlenir.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobCommand"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                queue: email-send
+                kind: retry_failed
+                jobRunId: null
+                jobId: null
+                reason: Aktarıcı düzeldi, bekleyenler gitsin.
+                status: pending
+                resultCode: null
+                affected: null
+                requestedBy: { id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10", displayName: Deniz }
+                requestedAt: "2026-12-23T09:30:00Z"
+                claimedAt: null
+                finishedAt: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-01, AZ-05, BUS-01, BUS-02, LOG-01]
+      x-controls-p1: [SES-03]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/system/retention":
+    get:
+      operationId: adminListRetentionSteps
+      tags: [Sistem]
+      summary: Saklama işinin adımları
+      description: "Saatlik saklama işinin her adımı için son 7 günün özeti (0057, DAT-01): son çalışma, sonuç ve silinen satır sayısı."
+      responses:
+        "200":
+          description: Adımlar.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RetentionStep"
+              example:
+                items:
+                  - step: otp_challenge
+                    lastRunAt: "2026-12-23T09:35:00Z"
+                    lastResult: ok
+                    lastAffected: 12
+                    lastOkAt: "2026-12-23T09:35:00Z"
+                    affected7d: 640
+                    errors7d: 0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, DAT-01]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/deliveries/summary":
+    get:
+      operationId: adminGetDeliverySummary
+      tags: [Gönderimler]
+      summary: Gönderim özeti
+      description: "A-19. E-posta, SMS, push ve İYS aktarımının sayıları; yalnız sayı."
+      responses:
+        "200":
+          description: Özet.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliverySummary"
+              example:
+                generatedAt: "2026-12-23T09:30:00Z"
+                email: { waiting: 1, retrying: 0, failed: 0, sent24h: 42, suppressed24h: 1, expired24h: 0, oldestWaitingSeconds: 3 }
+                sms: { waiting: 0, sent24h: 5, failed24h: 0, expired24h: 0 }
+                push: { sent24h: 12, retry24h: 0, failed24h: 0 }
+                iys: { pending: 0, failed: 0, synced24h: 3, oldestPendingSeconds: 0 }
+                digestLastOkAt: "2026-12-22T16:00:02Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/deliveries/emails":
+    get:
+      operationId: adminListEmailDeliveries
+      tags: [Gönderimler]
+      summary: E-posta kutusu
+      description: "Yeniden eskiye. Alıcı veritabanında maskelenir (LOG-02); konu, metin, kod ve bağlantı hiçbir biçimde dönmez. `reasonCode`: gönderilmeme ya da hata nedeni (`unsubscribe_missing`, `consent_withdrawn`, `no_consent`, `hard_bounce`, taşıyıcı hatası…). `retryJobRunId` doluysa ileti `POST /admin/v1/system/queues/email-send/commands` (`retry_job`) ile yeniden denenebilir."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Durum.
+          schema:
+            type: string
+            enum: [pending, sending, sent, failed, suppressed, expired]
+        - name: category
+          in: query
+          required: false
+          description: Tür.
+          schema:
+            type: string
+            enum: [security, transactional, marketing]
+        - name: template
+          in: query
+          required: false
+          description: Şablon kodu.
+          schema:
+            type: string
+            pattern: "^[a-z_]{1,40}$"
+            maxLength: 40
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: EmailDelivery sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EmailDelivery"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    category: transactional
+                    template: trip_notice
+                    toMasked: "d***@e***.com"
+                    status: failed
+                    attempts: 5
+                    reasonCode: smtp_timeout
+                    createdAt: "2026-12-23T09:00:00Z"
+                    nextAttemptAt: null
+                    validUntil: null
+                    sentAt: null
+                    closedAt: null
+                    retryJobRunId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                page:
+                  nextCursor: null
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/deliveries/sms":
+    get:
+      operationId: adminListSmsDeliveries
+      tags: [Gönderimler]
+      summary: SMS kutusu
+      description: "Panel giriş kodu ve deneme SMS'leri, yeniden eskiye; numara maskeli, kod dönmez. Satır son geçerlilikten bir gün sonra silinir (DAT-01)."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Durum.
+          schema:
+            type: string
+            enum: [queued, sending, sent, failed, expired]
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: SmsDelivery sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SmsDelivery"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    template: admin_login_code
+                    toMasked: "+90 *** ** 12"
+                    status: failed
+                    attempts: 1
+                    reasonCode: provider_missing
+                    createdAt: "2026-12-23T09:00:00Z"
+                    validUntil: "2026-12-23T09:05:00Z"
+                    sentAt: null
+                    finishedAt: "2026-12-23T09:00:02Z"
+                page:
+                  nextCursor: null
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/deliveries/iys":
+    get:
+      operationId: adminListIysDeliveries
+      tags: [Gönderimler]
+      summary: İYS aktarımı
+      description: "Pazarlama onayı ve reddi kararları, yeniden eskiye; İYS'ye aktarım durumu. Adres maskeli. Salt okunur: karar panelden değiştirilemez."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Aktarım durumu.
+          schema:
+            type: string
+            enum: [pending, synced, failed, not_applicable]
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: IysDelivery sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/IysDelivery"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    decision: withdrawn
+                    source: link
+                    channel: web
+                    toMasked: "d***@e***.com"
+                    status: pending
+                    decidedAt: "2026-12-23T09:00:00Z"
+                    syncedAt: null
+                page:
+                  nextCursor: null
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/analytics/summary":
+    get:
+      operationId: adminGetAnalyticsSummary
+      tags: [Raporlar]
+      summary: Ürün analitiği
+      description: "A-20 (PLT-01). Haftalık karar verilmiş grup planı (North Star) ve olay sayaçları; yalnız toplu sayı, kişi ya da plan yok. Sözlükteki her olay sıfır da olsa döner."
+      parameters:
+        - name: weeks
+          in: query
+          required: false
+          description: North Star hafta sayısı.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 104
+            default: 8
+        - name: days
+          in: query
+          required: false
+          description: Olay sayaçlarının gün sayısı.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 28
+      responses:
+        "200":
+          description: Rapor.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsSummary"
+              example:
+                generatedAt: "2026-12-23T09:30:00Z"
+                weeks: 1
+                days: 2
+                firstDay: "2026-12-22"
+                northStar:
+                  - { weekStart: "2026-12-21", decidedTrips: 3 }
+                events:
+                  - name: radar_search_submitted
+                    total: 21
+                    daily: [9, 12]
+                    byDimension:
+                      - { dimension: "source=form", count: 20 }
+                    consentedEvents: 6
+                    consentedActors: 4
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, DAT-01]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/analytics/demand":
+    get:
+      operationId: adminGetSearchDemand
+      tags: [Raporlar]
+      summary: Talep haritası
+      description: "A-20 (G-16). Son aramaların toplu dağılımı: nereden, hangi bölge, hangi his ve hangi menzil arandı; kaçı boş sonuç verdi. Arama kaydı 30 gün tutulur. Kişi, plan ve konum hücresi dönmez; `minGroupSize` altındaki satırlar `other` satırında toplanır."
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: Gün sayısı.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 30
+      responses:
+        "200":
+          description: Rapor.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchDemand"
+              example:
+                generatedAt: "2026-12-23T09:30:00Z"
+                days: 1
+                minGroupSize: 3
+                totals: { searches: 40, empty: 6, uncovered: 4, group: 5 }
+                daily:
+                  - { day: "2026-12-23", searches: 40, empty: 6 }
+                origins:
+                  - { key: istanbul-kadikoy, label: "Kadıköy, İstanbul", searches: 12, empty: 3, uncovered: 1 }
+                regions:
+                  - { key: sapanca-kartepe, label: Sapanca–Kartepe, searches: 20, empty: 2, uncovered: 0 }
+                vibes:
+                  - { key: lake, label: Göl kenarı, searches: 15, empty: 1, uncovered: 0 }
+                accommodation:
+                  - { key: bungalow, label: bungalow, searches: 14, empty: 1, uncovered: 0 }
+                drive:
+                  - { key: "120", label: "120", searches: 18, empty: 4, uncovered: 2 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, DAT-01]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
 components:
   securitySchemes:
     adminSession:
@@ -8552,6 +9452,15 @@ components:
       description: Sıralama sürümü kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
+    QueueName:
+      name: queue
+      in: path
+      required: true
+      description: Kuyruk adı (sistem durumundaki listeden).
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9-]{1,39}$"
+        maxLength: 40
     AuditLogId:
       name: auditLogId
       in: path
@@ -9572,7 +10481,7 @@ components:
     AdminOverview:
       type: object
       description: "Genel bakış sayıları (A-01). Yalnız sayı; kişisel veri yok."
-      required: [generatedAt, reports, licenses, freshness, outbox, email, retention, ai]
+      required: [generatedAt, reports, licenses, freshness, outbox, email, retention, ai, jobs]
       additionalProperties: false
       properties:
         generatedAt:
@@ -9626,6 +10535,15 @@ components:
           additionalProperties: false
           properties:
             costTodayMicros: { type: integer, minimum: 0 }
+        jobs:
+          type: object
+          description: "Arka plan işleri (ADM-10): son 24 saatte ölen iş, duraklatılmış kuyruk ve worker'ın son 90 saniyede görülüp görülmediği."
+          required: [deadLast24h, pausedQueues, workerUp]
+          additionalProperties: false
+          properties:
+            deadLast24h: { type: integer, minimum: 0 }
+            pausedQueues: { type: integer, minimum: 0 }
+            workerUp: { type: boolean }
     FieldSource:
       type: object
       required: [source, observedAt]
@@ -11886,6 +12804,466 @@ components:
           type: array
           items:
             type: string
+    SystemStatus:
+      type: object
+      description: "Sistem durumu (A-14)."
+      required: [generatedAt, services, outbox, queues]
+      additionalProperties: false
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/SystemService"
+        outbox:
+          type: object
+          required: [pending, oldestSeconds]
+          additionalProperties: false
+          properties:
+            pending: { type: integer, minimum: 0 }
+            oldestSeconds: { type: integer, minimum: 0 }
+        queues:
+          type: array
+          description: "Koddaki kuyruk listesinin tamamı, kod sırasıyla."
+          items:
+            $ref: "#/components/schemas/SystemQueue"
+    SystemService:
+      type: object
+      description: "`up`: son 90 saniyede hazır nabız var; `degraded`: nabız var ama hazır değil; `down`: nabız eski; `unknown`: hiç nabız yok (en çok bir gün geriye bakılır)."
+      required: [service, state, instances, lastSeenAt, startedAt]
+      additionalProperties: false
+      properties:
+        service:
+          type: string
+          enum: [api, worker, admin, database, valkey]
+        state:
+          type: string
+          enum: [up, degraded, down, unknown]
+        instances: { type: integer, minimum: 0, description: "Son 90 saniyede görülen kopya sayısı." }
+        lastSeenAt:
+          type: [string, "null"]
+          format: date-time
+        startedAt:
+          type: [string, "null"]
+          format: date-time
+    SystemQueue:
+      type: object
+      description: "`health` önceliği: `unknown` (durum hiç yazılmadı), `stale` (durum 90 saniyeden eski), `no_consumer` (kuyruğu tüketen işçi yok), `paused`, `late` (zamanlanmış çalışma gecikti), `failing` (son deneme başarısız), `ok`."
+      required: [queue, health, schedule, attempts, concurrency, timeoutSeconds, waiting, active, delayed, failed, paused, nextRunAt, capturedAt, lastOkAt, lastFailure, last24h, openCommand]
+      additionalProperties: false
+      properties:
+        queue: { type: string }
+        health:
+          type: string
+          enum: [ok, paused, failing, late, no_consumer, stale, unknown]
+        schedule:
+          anyOf:
+            - type: object
+              required: [pattern, timezone]
+              additionalProperties: false
+              properties:
+                pattern: { type: string }
+                timezone: { type: string }
+            - type: "null"
+          description: "Zamanlanmış iş; olayla çalışan kuyrukta null."
+        attempts: { type: integer, minimum: 0 }
+        concurrency: { type: integer, minimum: 0 }
+        timeoutSeconds: { type: integer, minimum: 0 }
+        waiting: { type: integer, minimum: 0 }
+        active: { type: integer, minimum: 0 }
+        delayed: { type: integer, minimum: 0, description: "Yeniden deneme bekleyen iş; sıradaki zamanlanmış çalışma sayılmaz." }
+        failed: { type: integer, minimum: 0, description: "Kuyrukta duran ölü iş (7 gün tutulur)." }
+        paused: { type: boolean }
+        nextRunAt:
+          type: [string, "null"]
+          format: date-time
+        capturedAt:
+          type: [string, "null"]
+          format: date-time
+        lastOkAt:
+          type: [string, "null"]
+          format: date-time
+        lastFailure:
+          anyOf:
+            - type: object
+              required: [at, outcome, errorCode]
+              additionalProperties: false
+              properties:
+                at: { type: string, format: date-time }
+                outcome: { type: string, enum: [retry, dead] }
+                errorCode: { type: [string, "null"] }
+            - type: "null"
+        last24h:
+          type: object
+          required: [ok, retry, dead, avgDurationMs]
+          additionalProperties: false
+          properties:
+            ok: { type: integer, minimum: 0 }
+            retry: { type: integer, minimum: 0 }
+            dead: { type: integer, minimum: 0 }
+            avgDurationMs: { type: [integer, "null"], minimum: 0 }
+        openCommand:
+          anyOf:
+            - $ref: "#/components/schemas/JobCommandKind"
+            - type: "null"
+          description: "Süren panel komutu."
+    JobCommandKind:
+      type: string
+      enum: [pause, resume, run_now, retry_failed, retry_job]
+    JobRun:
+      type: object
+      description: "Biten iş denemesi. İş verisi ve hata metni tutulmaz (LOG-02)."
+      required: [id, queue, jobId, trigger, attempt, outcome, errorCode, startedAt, finishedAt, durationMs, retryable]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        queue: { type: string }
+        jobId: { type: string }
+        trigger:
+          type: string
+          enum: [schedule, event, manual]
+        attempt: { type: integer, minimum: 1 }
+        outcome:
+          type: string
+          enum: [ok, retry, dead]
+          description: "`retry`: yeniden denenecek; `dead`: son deneme de başarısız ya da kalıcı hata."
+        errorCode: { type: [string, "null"] }
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        durationMs: { type: integer, minimum: 0 }
+        retryable: { type: boolean }
+    JobCommand:
+      type: object
+      description: "Panelden verilen komut."
+      required: [id, queue, kind, jobRunId, jobId, reason, status, resultCode, affected, requestedBy, requestedAt, claimedAt, finishedAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        queue: { type: string }
+        kind:
+          $ref: "#/components/schemas/JobCommandKind"
+        jobRunId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        jobId: { type: [string, "null"] }
+        reason: { type: string }
+        status:
+          type: string
+          enum: [pending, running, done, failed, expired]
+        resultCode: { type: [string, "null"], description: "Sabit kod: `paused`, `resumed`, `queued`, `requeued`, `nothing_to_retry`, `job_not_found`, `job_not_failed`, `not_scheduled`, `command_failed`, `timeout`, `not_claimed`, `worker_lost`…" }
+        affected: { type: [integer, "null"], minimum: 0 }
+        requestedBy:
+          type: object
+          required: [id, displayName]
+          additionalProperties: false
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            displayName: { type: string }
+        requestedAt:
+          type: string
+          format: date-time
+        claimedAt:
+          type: [string, "null"]
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+    JobCommandInput:
+      type: object
+      required: [kind, reason]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/JobCommandKind"
+        jobRunId:
+          $ref: "#/components/schemas/Uuid"
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+    RetentionStep:
+      type: object
+      required: [step, lastRunAt, lastResult, lastAffected, lastOkAt, affected7d, errors7d]
+      additionalProperties: false
+      properties:
+        step: { type: string }
+        lastRunAt:
+          type: string
+          format: date-time
+        lastResult:
+          type: string
+          enum: [ok, error]
+        lastAffected: { type: integer, minimum: 0 }
+        lastOkAt:
+          type: [string, "null"]
+          format: date-time
+        affected7d: { type: integer, minimum: 0 }
+        errors7d: { type: integer, minimum: 0 }
+    DeliverySummary:
+      type: object
+      description: "Gönderim sayıları (A-19). Yalnız sayı; kişisel veri yok."
+      required: [generatedAt, email, sms, push, iys, digestLastOkAt]
+      additionalProperties: false
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        email:
+          type: object
+          required: [waiting, retrying, failed, sent24h, suppressed24h, expired24h, oldestWaitingSeconds]
+          additionalProperties: false
+          properties:
+            waiting: { type: integer, minimum: 0 }
+            retrying: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            sent24h: { type: integer, minimum: 0 }
+            suppressed24h: { type: integer, minimum: 0 }
+            expired24h: { type: integer, minimum: 0 }
+            oldestWaitingSeconds: { type: integer, minimum: 0 }
+        sms:
+          type: object
+          required: [waiting, sent24h, failed24h, expired24h]
+          additionalProperties: false
+          properties:
+            waiting: { type: integer, minimum: 0 }
+            sent24h: { type: integer, minimum: 0 }
+            failed24h: { type: integer, minimum: 0 }
+            expired24h: { type: integer, minimum: 0 }
+        push:
+          type: object
+          required: [sent24h, retry24h, failed24h]
+          additionalProperties: false
+          properties:
+            sent24h: { type: integer, minimum: 0 }
+            retry24h: { type: integer, minimum: 0 }
+            failed24h: { type: integer, minimum: 0 }
+        iys:
+          type: object
+          required: [pending, failed, synced24h, oldestPendingSeconds]
+          additionalProperties: false
+          properties:
+            pending: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            synced24h: { type: integer, minimum: 0 }
+            oldestPendingSeconds: { type: integer, minimum: 0 }
+        digestLastOkAt:
+          type: [string, "null"]
+          format: date-time
+    EmailDelivery:
+      type: object
+      description: "E-posta kutusu satırı; alıcı maskeli, içerik yok (LOG-02)."
+      required: [id, category, template, toMasked, status, attempts, reasonCode, createdAt, nextAttemptAt, validUntil, sentAt, closedAt, retryJobRunId]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        category:
+          type: string
+          enum: [security, transactional, marketing]
+        template: { type: string }
+        toMasked: { type: [string, "null"], description: "Adres saklama süresi dolup silindiyse null." }
+        status:
+          type: string
+          enum: [pending, sending, sent, failed, suppressed, expired]
+        attempts: { type: integer, minimum: 0 }
+        reasonCode: { type: [string, "null"] }
+        createdAt:
+          type: string
+          format: date-time
+        nextAttemptAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Yalnız yeniden denenecek satırda."
+        validUntil:
+          type: [string, "null"]
+          format: date-time
+        sentAt:
+          type: [string, "null"]
+          format: date-time
+        closedAt:
+          type: [string, "null"]
+          format: date-time
+        retryJobRunId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+    SmsDelivery:
+      type: object
+      description: "SMS kutusu satırı; numara maskeli, kod yok (LOG-02)."
+      required: [id, template, toMasked, status, attempts, reasonCode, createdAt, validUntil, sentAt, finishedAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        template: { type: string }
+        toMasked: { type: string }
+        status:
+          type: string
+          enum: [queued, sending, sent, failed, expired]
+        attempts: { type: integer, minimum: 0 }
+        reasonCode: { type: [string, "null"] }
+        createdAt:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+        sentAt:
+          type: [string, "null"]
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+    IysDelivery:
+      type: object
+      description: "Pazarlama kararı ve İYS'ye aktarımı."
+      required: [id, decision, source, channel, toMasked, status, decidedAt, syncedAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        decision:
+          type: string
+          enum: [granted, withdrawn]
+        source:
+          type: string
+          enum: [account, waitlist, link]
+          description: "`link`: iletideki çıkma bağlantısıyla ret (bağlantının süresi dolup kaydı silinince `account` ya da `waitlist` görünür)."
+        channel:
+          type: string
+          enum: [web, mobile]
+        toMasked: { type: [string, "null"], description: "Hesap silindiyse null." }
+        status:
+          type: string
+          enum: [pending, synced, failed, not_applicable]
+        decidedAt:
+          type: string
+          format: date-time
+        syncedAt:
+          type: [string, "null"]
+          format: date-time
+    AnalyticsSummary:
+      type: object
+      description: "Ürün analitiği (PLT-01); yalnız toplu sayı."
+      required: [generatedAt, weeks, days, firstDay, northStar, events]
+      additionalProperties: false
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        weeks: { type: integer, minimum: 0 }
+        days: { type: integer, minimum: 0 }
+        firstDay: { type: string, format: date, description: "`daily` dizisinin ilk günü (Europe/Istanbul)." }
+        northStar:
+          type: array
+          items:
+            type: object
+            required: [weekStart, decidedTrips]
+            additionalProperties: false
+            properties:
+              weekStart: { type: string, format: date }
+              decidedTrips: { type: integer, minimum: 0 }
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalyticsEventTotals"
+    AnalyticsEventTotals:
+      type: object
+      required: [name, total, daily, byDimension, consentedEvents, consentedActors]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        total: { type: integer, minimum: 0 }
+        daily:
+          type: array
+          description: "Gün başına toplam; uzunluğu `days`."
+          items: { type: integer, minimum: 0 }
+        byDimension:
+          type: array
+          items:
+            type: object
+            required: [dimension, count]
+            additionalProperties: false
+            properties:
+              dimension: { type: string }
+              count: { type: integer, minimum: 0 }
+        consentedEvents: { type: integer, minimum: 0 }
+        consentedActors: { type: integer, minimum: 0 }
+    SearchDemand:
+      type: object
+      description: "Talep haritası (G-16); yalnız toplu sayı."
+      required: [generatedAt, days, minGroupSize, totals, daily, origins, regions, vibes, accommodation, drive]
+      additionalProperties: false
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        days: { type: integer, minimum: 0 }
+        minGroupSize: { type: integer, minimum: 0 }
+        totals:
+          type: object
+          required: [searches, empty, uncovered, group]
+          additionalProperties: false
+          properties:
+            searches: { type: integer, minimum: 0 }
+            empty: { type: integer, minimum: 0 }
+            uncovered: { type: integer, minimum: 0 }
+            group: { type: integer, minimum: 0 }
+        daily:
+          type: array
+          items:
+            type: object
+            required: [day, searches, empty]
+            additionalProperties: false
+            properties:
+              day: { type: string, format: date }
+              searches: { type: integer, minimum: 0 }
+              empty: { type: integer, minimum: 0 }
+        origins:
+          type: array
+          description: "Çıkış ilçesi."
+          items:
+            $ref: "#/components/schemas/DemandRow"
+        regions:
+          type: array
+          description: "Seçilen bölge; seçilmediyse menzildeki bölgeler."
+          items:
+            $ref: "#/components/schemas/DemandRow"
+        vibes:
+          type: array
+          description: "His etiketi."
+          items:
+            $ref: "#/components/schemas/DemandRow"
+        accommodation:
+          type: array
+          description: "Konaklama türü."
+          items:
+            $ref: "#/components/schemas/DemandRow"
+        drive:
+          type: array
+          description: "En çok sürüş süresi (dakika, üst sınır)."
+          items:
+            $ref: "#/components/schemas/DemandRow"
+    DemandRow:
+      type: object
+      required: [key, label, searches, empty, uncovered]
+      additionalProperties: false
+      properties:
+        key: { type: string, description: "`other`: eşiğin altındaki satırların toplamı; `unknown`: bilgi yok." }
+        label: { type: string }
+        searches: { type: integer, minimum: 0 }
+        empty: { type: integer, minimum: 0 }
+        uncovered: { type: integer, minimum: 0, description: "Kapsadığımız bölgelerin menzilinde olmayan arama." }
     AuditLogEntry:
       type: object
       description: "Değiştirilemez denetim kaydı; kişisel veri ve sırlar maskeli (LOG-01, LOG-02). 2 yıl saklanır."
@@ -11988,6 +13366,9 @@ components:
         decidedAt:
           type: [string, "null"]
           format: date-time
+        decisionNote:
+          type: [string, "null"]
+          description: "Kararı verenin notu (onay ya da ret nedeni); not yazılmadıysa null."
         expiresAt:
           type: string
           format: date-time

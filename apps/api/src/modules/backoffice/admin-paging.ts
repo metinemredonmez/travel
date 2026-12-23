@@ -57,6 +57,40 @@ export function uuidQuery(raw: Record<string, unknown>, name: string, errors: Fi
   return v;
 }
 
+/** Kapalı küme: sözleşmedeki enum dışındaki değer 422. */
+export function enumQuery<T extends string>(raw: Record<string, unknown>, name: string, values: readonly T[], errors: FieldError[]): T | undefined {
+  const v = single(raw, name, errors);
+  if (v === undefined) return undefined;
+  if (!(values as readonly string[]).includes(v)) {
+    errors.push(queryError(name, 'enum', `Şunlardan biri olmalıdır: ${values.join(', ')}.`));
+    return undefined;
+  }
+  return v as T;
+}
+
+export function patternQuery(raw: Record<string, unknown>, name: string, pattern: RegExp, errors: FieldError[]): string | undefined {
+  const v = single(raw, name, errors);
+  if (v === undefined) return undefined;
+  if (!pattern.test(v)) {
+    errors.push(queryError(name, 'pattern', 'Biçim geçersiz.'));
+    return undefined;
+  }
+  return v;
+}
+
+export function intQuery(raw: Record<string, unknown>, name: string, min: number, max: number, byDefault: number, errors: FieldError[]): number {
+  const v = single(raw, name, errors);
+  if (v === undefined) return byDefault;
+  if (!/^[0-9]{1,6}$/.test(v)) {
+    errors.push(queryError(name, 'type', 'Tam sayı olmalıdır.'));
+    return byDefault;
+  }
+  const n = Number(v);
+  if (n < min) errors.push(queryError(name, 'min', `En az ${min} olabilir.`));
+  else if (n > max) errors.push(queryError(name, 'max', `En fazla ${max} olabilir.`));
+  return n;
+}
+
 export function dateTimeQuery(raw: Record<string, unknown>, name: string, required: boolean, errors: FieldError[]): Date | undefined {
   const v = single(raw, name, errors);
   if (v === undefined) {
@@ -135,6 +169,10 @@ const STATE_DETAIL: Record<string, string> = {
   request_expired: 'Talebin süresi geçti (72 saat); yeni talep açın.',
   request_cancelled: 'Talep iptal edildi.',
   already_disabled: 'Kişi zaten devre dışı.',
+  // 0063 `admin_job_command` (ADM-10).
+  run_not_dead: 'Bu iş ölü değil; yalnız bütün denemeleri biten iş yeniden denenir.',
+  run_too_old: 'Ölü iş kuyrukta 7 gün tutulur; bu iş artık yeniden denenemez.',
+  command_pending: 'Bu kuyrukta aynı komut sürüyor; sonucunu bekleyin.',
   target_is_admin: 'Admin rolündeki kişi önce rol talebiyle (dört göz) admin rolünden çıkarılmalı.',
 };
 
@@ -169,6 +207,10 @@ export function roleFailure(err: unknown): RoleFailure {
   // Aynı anda açılan ikinci bekleyen talep (benzersiz indeks).
   if (e.code === '23505' && e.constraint === 'admin_role_change_request_pending_uq') {
     return { kind: 'problem', init: Problems.invalidState(STATE_DETAIL.request_pending ?? ''), denied: false };
+  }
+  // Aynı anda verilen ikinci kuyruk komutu (benzersiz indeks; ADM-10).
+  if (e.code === '23505' && e.constraint === 'job_command_open_uq') {
+    return { kind: 'problem', init: Problems.invalidState(STATE_DETAIL.command_pending ?? ''), denied: false };
   }
   if (e.code === 'P0002') return { kind: 'problem', init: Problems.notFound(), denied: false };
   return { kind: 'unknown' };

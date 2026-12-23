@@ -7,6 +7,7 @@
 //   kapanış eski denemenin çalışan sorgusuyla örtüşmez (D5-03, RES-03). İşleyici bitiş anını `ctx.deadline`'dan okur.
 // - Kalıcı hata `PermanentJobError` ile bildirilir: yeniden denenmez.
 // - İş verisi log'a yazılmaz; yalnız kuyruk, iş kimliği ve hata kodu.
+// - Biten her deneme iş geçmişine yazılır (job-history.ts; panel A-14).
 import { type BeforeApplicationShutdown, Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { type Job, UnrecoverableError, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
@@ -17,6 +18,7 @@ import { metrics } from '../metrics.js';
 import { runWithTrace } from '../request-context.js';
 import { parseTraceparent } from '../trace-context.js';
 import { BULL_PREFIX, consumerConnection, TRACE_FIELD } from './bull.js';
+import { failedOutcome, jobErrorCode, JobHistory, jobTrigger } from './job-history.js';
 
 const jobsTotal = metrics.counter('worker_jobs_total', 'Biten iş denemeleri', ['queue', 'outcome']);
 const jobDuration = metrics.histogram('worker_job_duration_seconds', 'İş denemesi süresi', ['queue', 'outcome']);
@@ -116,14 +118,20 @@ export class JobRegistry {
 export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger('Jobs');
 
-  private readonly workers: Worker[] = [];
+  private readonly workers = new Map<QueueName, Worker>();
 
   private readonly connections: Redis[] = [];
 
   constructor(
     private readonly registry: JobRegistry,
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
+    private readonly history: JobHistory,
   ) {}
+
+  /** Bu kopyada kuyruğu tüketen işçi açık mı (panel: "tüketici yok" uyarısı). */
+  isConsuming(queue: QueueName): boolean {
+    return this.workers.get(queue)?.isRunning() ?? false;
+  }
 
   onApplicationBootstrap(): void {
     for (const [queue, handler] of this.registry.entries()) {
@@ -140,7 +148,7 @@ export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutd
       });
       worker.on('failed', (job, err) => {
         if (!job) return;
-        const final = err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1);
+        const final = failedOutcome(err, job.attemptsMade, job.opts.attempts) === 'dead';
         const entry = {
           event: final ? 'job.dead' : 'job.retry',
           queue,
@@ -150,9 +158,21 @@ export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutd
         };
         if (final) this.logger.error(entry);
         else this.logger.warn(entry);
+        // Takılan iş (işçi düştü, kilit süresi doldu) işleyiciye uğramadan ölür; geçmişe buradan yazılır.
+        if (err.message.startsWith('job stalled')) {
+          void this.history.record({
+            queue,
+            jobId: job.id ?? 'unknown',
+            trigger: jobTrigger(job),
+            attempt: job.attemptsMade,
+            outcome: 'dead',
+            errorCode: 'job_stalled',
+            durationMs: 0,
+          });
+        }
       });
       worker.on('error', () => undefined);
-      this.workers.push(worker);
+      this.workers.set(queue, worker);
     }
   }
 
@@ -160,16 +180,28 @@ export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutd
     const { data, traceparent } = splitTrace(job.data);
     const started = process.hrtime.bigint();
     let outcome = 'ok';
+    let failure: { err: unknown } | undefined;
     try {
       // Olayın izi sürer (aynı iz, yeni span); izsiz iş (zamanlanmış görev) yeni kök iz açar.
       await runWithTrace(parseTraceparent(traceparent), () => this.attempt(handler, job, data));
     } catch (err) {
       outcome = err instanceof JobTimeoutError ? 'timeout' : 'error';
+      failure = { err };
       throw err;
     } finally {
       const seconds = Number(process.hrtime.bigint() - started) / 1e9;
       jobsTotal.inc({ queue: handler.queue, outcome });
       jobDuration.observe({ queue: handler.queue, outcome }, seconds);
+      const attempt = job.attemptsMade + 1;
+      await this.history.record({
+        queue: handler.queue,
+        jobId: job.id ?? 'unknown',
+        trigger: jobTrigger(job),
+        attempt,
+        outcome: failure === undefined ? 'ok' : failedOutcome(failure.err, attempt, job.opts.attempts),
+        errorCode: failure === undefined ? null : jobErrorCode(failure.err),
+        durationMs: seconds * 1000,
+      });
     }
   }
 
@@ -192,7 +224,7 @@ export class JobRunner implements OnApplicationBootstrap, BeforeApplicationShutd
 
   async beforeApplicationShutdown(): Promise<void> {
     // Çalışan işlerin bitmesi beklenir; yeni iş alınmaz.
-    await Promise.allSettled(this.workers.map((w) => w.close()));
+    await Promise.allSettled([...this.workers.values()].map((w) => w.close()));
     for (const c of this.connections) c.disconnect();
   }
 }

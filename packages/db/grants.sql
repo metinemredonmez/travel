@@ -557,6 +557,12 @@ GRANT EXECUTE ON FUNCTION identity.admin_role_request(uuid, uuid, text, text, te
 GRANT SELECT ON platform.job_run, platform.queue_state, platform.service_heartbeat, platform.job_command,
   platform.retention_run TO app_admin;
 GRANT EXECUTE ON FUNCTION platform.admin_job_command(uuid, text, text, uuid, text, text, inet) TO app_admin;
+-- ADM-10 parça 2 (0070, A-19): gönderim kutuları yalnız maskeli alıcı döndüren fonksiyonlarla; tablolara yetki yok.
+GRANT EXECUTE ON FUNCTION platform.admin_delivery_summary(), platform.admin_email_deliveries(text, text, text, uuid, integer),
+  platform.admin_sms_deliveries(text, uuid, integer), platform.admin_iys_deliveries(text, bigint, integer) TO app_admin;
+-- ADM-10 parça 3 (0071, A-20): analitik ve talep yalnız toplu sayı döndüren fonksiyonlarla; tablolara yetki yok.
+GRANT EXECUTE ON FUNCTION platform.admin_north_star(integer), platform.admin_analytics_counters(integer),
+  platform.admin_analytics_consented(integer), platform.admin_search_demand(integer, integer) TO app_admin;
 -- Üretim koruması (OPS-01): admin süreci de sentetik fikstürlü üretim veritabanında başlamaz (yalnız sayım).
 GRANT USAGE ON SCHEMA catalog TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_admin;

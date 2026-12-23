@@ -2,7 +2,7 @@
 
 Amaç: backend'de, AI servisinde ve arka planda ne varsa panelde görünsün; panelin gerisinde kalan uç ya da iş kalmasın (`yonetim-paneli` kuralı).
 
-Son güncelleme: 20.12.2026, ADM-07 dilimi.
+Son güncelleme: 23.12.2026, ADM-10 arka uç parçası (panel ekranları bekliyor).
 
 ## Nasıl güncel kalır
 
@@ -10,24 +10,25 @@ Son güncelleme: 20.12.2026, ADM-07 dilimi.
 
 | Denetim | Dosya | Ne yakalar |
 | --- | --- | --- |
-| Rota ↔ admin sözleşmesi | `apps/api/test/contract/admin-routes.unit.test.ts` | api-admin'de sözleşmede olmayan rota; sözleşmede olup ne uygulanmış ne bekleyen listesinde olan işlem; panelde kullanılmayan uygulanmış uç |
+| Rota ↔ admin sözleşmesi | `apps/api/test/contract/admin-routes.unit.test.ts` | api-admin'de sözleşmede olmayan rota; sözleşmede olup ne uygulanmış ne bekleyen listesinde olan işlem; panelde kullanılmayan ve ekran bekleyen listesinde yazılı olmayan uygulanmış uç |
 | Bekleyen işlemler | `apps/api/test/contract/pending-admin-operations.json` | Uygulanan işlem listeden çıkarılmazsa test düşer |
+| Ekranı bekleyen uçlar (23.12.2026) | `apps/api/test/contract/awaiting-panel-operations.json` | Ucu hazır, panel ekranı yazılmamış işlemler (tam eşitlik): ekran yazılınca listeden çıkarılmazsa ya da listede olmayan bir uç panelde kullanılmıyorsa test düşer. Liste boşalmadan ADM-10 bitmiş sayılmaz |
 | Menü ↔ sözleşme rolleri | `apps/admin/lib/nav.test.ts` | Menü öğesinin rolü, bağlı işlemin `x-admin-roles` değerinden farklıysa; menüdeki her bağlantının sayfası yoksa |
 
-## Sayılar (21.12.2026)
+## Sayılar (23.12.2026)
 
 | Ölçü | Değer |
 | --- | --- |
-| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 113 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi, kayıt ve şifre yenilemenin dört işlemi, `adminAuthMethods`, telefonla girişin iki işlemi; ADM-16'da giriş yollarının anahtarları için dört, Google ve Apple ile giriş için beş işlem eklendi) |
-| api-admin'de uygulanan | 36 (ADM-S 7, ADM-07 10, şifreli giriş 3, kayıt ve şifre yenileme 5, telefonla giriş 2, giriş yollarının anahtarları 4, Google ve Apple ile giriş 5) |
-| Panelin kullandığı (uygulananlardan) | 35 / 36; 36.'sı `adminAppleCallback`: Apple'ın tarayıcı üzerinden gönderdiği form, panel çağırmaz (sözleşmede `crossSiteCallback`) |
+| Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 124 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi, kayıt ve şifre yenilemenin dört işlemi, `adminAuthMethods`, telefonla girişin iki işlemi; ADM-16'da giriş yollarının anahtarları için dört, Google ve Apple ile giriş için beş işlem; ADM-10'da sistem, gönderim ve raporlar için 11 işlem eklendi) |
+| api-admin'de uygulanan | 47 (ADM-S 7, ADM-07 10, şifreli giriş 3, kayıt ve şifre yenileme 5, telefonla giriş 2, giriş yollarının anahtarları 4, Google ve Apple ile giriş 5, ADM-10 11) |
+| Panelin kullandığı (uygulananlardan) | 35 / 47; 11'i ekranını bekliyor (ADM-10: A-14, A-19, A-20), biri `adminAppleCallback`: Apple'ın tarayıcı üzerinden gönderdiği form, panel çağırmaz (sözleşmede `crossSiteCallback`) |
 | Bekleyen (dilime bağlı) | 77 |
 | İstemci sözleşmesindeki işlem (`docs/43-openapi.yaml`) | 106; hepsi uygulandı. Bilerek panel dışı: müşteri uçlarıdır, panel bunları çağırmaz. Yönetimleri admin sözleşmesindeki karşılıklarıyla (katalog, bildirim, destek, beta) yapılır. |
 | Menü öğesi | 20; 5'i çalışan ekran (A-01, A-16 Giriş yolları, A-17, A-18, A-21), 15'i yer tutucu sayfa (dilim kodu ve gereken rol yazılı) |
-| Kuyruk (`apps/api/src/platform/queues.ts`, `QUEUES`) | 23; panelde ayrı ekranı yok (ADM-10) |
-| Zamanlanmış iş (`SCHEDULES`) | 18; panelde ayrı ekranı yok (ADM-10) |
+| Kuyruk (`apps/api/src/platform/queues.ts`, `QUEUES`) | 24; durumu, geçmişi ve komutları uçlarda hazır (ADM-10), panel ekranı A-14 bekliyor |
+| Zamanlanmış iş (`SCHEDULES`) | 18; sıradaki çalışma, son başarı ve "şimdi çalıştır" uçlarda hazır (ADM-10), panel ekranı A-14 bekliyor |
 
-A-01 Genel bakış, arka plan işlerinden şu özetleri gösterir: olay kutusunda bekleyen ve en eski bekleme süresi, başarısız e-posta, saklama işinin son 24 saatteki hatası ve son başarılı çalışması, bugünkü AI harcaması. İş başına liste, yeniden deneme ve duraklatma ADM-10'da gelir.
+A-01 Genel bakış, arka plan işlerinden şu özetleri gösterir: olay kutusunda bekleyen ve en eski bekleme süresi, başarısız e-posta, saklama işinin son 24 saatteki hatası ve son başarılı çalışması, bugünkü AI harcaması. 23.12.2026'dan beri `AdminOverview.jobs` da döner: son 24 saatte ölen iş, duraklatılmış kuyruk, worker çalışıyor mu; panel kartı henüz çizilmedi. İş başına liste, yeniden deneme ve duraklatma uçları hazır, ekranları A-14 ile gelir.
 
 ## Özellik tablosu
 
@@ -42,7 +43,9 @@ Durum: **Var** (çalışıyor ve testli), **Yarım** (bir parçası eksik; eksik
 | A-01 Genel bakış | `GET /admin/v1/overview` | A-01 | Olay kutusu, e-posta, saklama, AI harcaması özetleri | Gerçek sayılar (boş veritabanında sıfır) | admin.int; tarayıcı turu | Yarım: kartlar sayı gösterir, yönetim ekranlarına bağlantılar yer tutucu sayfaya gider |
 | Admin kullanıcıları, rol değişikliği, dört göz, devre dışı bırakma | 7 / 7 (`Admin kullanıcıları`) | A-18 Yöneticiler ve roller: liste, ayrıntı çekmecesi, rol talebi, onay ve ret (not), devre dışı bırakma, CSV | Talep 72 saatte düşer: her listeleme ve karar önce `admin_role_requests_expire()` çağırır (ayrı zamanlanmış iş yok) | Seed: üç sentetik admin, bekleyen, reddedilmiş ve süresi dolmuş talep | admin.int (rol akışı, admin listesi), migrations.int (0062, eşzamanlı karar yarışı), tarayıcı turu | Var |
 | Denetim kaydı | 3 / 3 (`Denetim`; kendi kaydım dahil) | A-17 Denetim kaydı: admin herkesi süzer (sorgu ve ayrıntı görüntüleme de kayda yazılır); diğer roller yalnız kendi kaydını görür; önce/sonra, maskeli IP, CSV | — | Her admin işlemi kayıt yazar; seed talepleri de kayıtlı | admin.int (denetim), csv.test (3), tarayıcı turu | Var |
-| Sistem durumu, kuyruklar, zamanlanmış işler, gönderimler, analitik raporu | Sözleşmede yok | A-14, A-19, A-20 yer tutucu | 23 kuyruk, 18 iş | — | — | Yok (ADM-10; önce sözleşme) |
+| Sistem durumu, kuyruklar, iş geçmişi, komutlar, saklama (23.12.2026; ADM-10) | 5 / 5 (`Sistem`: `GET /admin/v1/system/status`, `job-runs`, `job-commands`, `retention`; `POST /admin/v1/system/queues/{queue}/commands`) | A-14 yer tutucu | 24 kuyruk ve 18 zamanlanmış iş; worker 30 saniyede bir durum yazar, her denemeyi geçmişe yazar (30 gün), komutu veritabanından alır | — | admin-operations.int, system-health.unit, migrations.int (0063, 0069) | Yarım: ekran, örnek veri ve tarayıcı turu yok; AI servisinin sağlığı yok |
+| Gönderimler: e-posta, SMS, İYS, push sayıları (23.12.2026; ADM-10) | 4 / 4 (`Gönderimler`: `GET /admin/v1/deliveries/summary`, `emails`, `sms`, `iys`) | A-19 yer tutucu | `email-send`, `sms-send`, `iys-sync`, `push-send`; ölü iletinin yeniden denenmesi sistem komutuyla | — | admin-operations.int, migrations.int (0070) | Yarım: ekran yok; push için yalnız sayı var, tek tek liste yok; adrese göre son pazarlama kararı araması yok |
+| Raporlar: analitik sayaçları ve talep haritası (23.12.2026; ADM-10, G-16) | 2 / 2 (`Raporlar`: `GET /admin/v1/analytics/summary`, `demand`) | A-20 yer tutucu | `analytics-retention`, `radar-retention` | — | admin-operations.int, migrations.int (0071) | Yarım: ekran yok |
 | Katalog veri girişi ve belge | 27 (`Katalog taslağı`) | A-02, A-03, A-05 yer tutucu | — | — | — | Yok (ADM-01, ADM-02) |
 | Dört göz revizyon | 6 (`Dört göz`) | A-04 yer tutucu | — | — | — | Yok (ADM-02) |
 | Kaldırma ve askıya alma | 3 (`Kaldırma`) | A-03 içinde (tesis ayrıntısı; menüde A-02 Tesisler) | — | — | — | Yok (ADM-06) |
@@ -62,8 +65,9 @@ Ekran kodları: [EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md). Dilim sıras
 
 ## Açık kalanlar
 
-- Bildirim zili veriye bağlı değil; her zaman "Yeni bildirim yok" der (denetim raporu §9, A-O1; ADM-10).
+- **ADM-10 ekranları yazılmadı (23.12.2026, sahip kararı: bu turda yalnız arka uç):** A-14 Sistem durumu, A-19 Gönderimler, A-20 Raporlar, A-01'deki iş kartı, A-18'de karar notu. Uçları hazır ve testli.
+- Bildirim zili veriye bağlı değil; her zaman "Yeni bildirim yok" der (denetim raporu §9, A-O1; ADM-10 ekranlarıyla).
 - Panel için ayrı örnek veri betiği yok; ADM-07 seed'i `packages/db/src/seed-synthetic.ts` içinde. A-01 gerçek sayıları gösterir; liste ekranları gelirken her dilim kendi seed'ini getirir (`yonetim-paneli` §5).
 - Üretim IdP'si ve zero-trust ağ geçidi seçilmedi (docs/53, Açık soru). Yerelde ve CI'da yalnız loopback IdP çalışır.
-- Rol talebinin karar notu veritabanında ve denetim kaydında tutulur, ama `RoleChangeRequest` sözleşmesinde alanı yok; panel notu gösteremiyor (EKSIKLER, G-44).
+- Rol talebinin karar notu artık uçta dönüyor (`RoleChangeRequest.decisionNote`, 23.12.2026); A-18 henüz göstermiyor (EKSIKLER, G-44).
 - Admin yazmalarında `Idempotency-Key` saklanmıyor; tekrar eden istek sürüm (`version`) ve kısmi benzersiz indeksle reddedilir (EKSIKLER, G-29).
