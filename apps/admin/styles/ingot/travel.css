@@ -43,6 +43,10 @@
   --fu-positive: #7d6f86;
   --fu-positive-soft: #f0edf3;
   --fu-positive-text: #54495c;
+  /* Grafik (A-20): tek renk ailesinin iki tonu; vurgulanan pay koyu. Ayrışma ve karşıtlık renk körlüğü denetiminden
+     geçti (beyaz zeminde ikisi de 3:1 üstünde). */
+  --tr-chart-strong: #872b48;
+  --tr-chart-soft: #c4708d;
 }
 
 /* Koyu tema: zemin paketin en koyu tonu; ana düğme paketin süs vurgusu, üstünde koyu yazı. */
@@ -92,6 +96,9 @@
   --fu-positive: #b2a8b8;
   --fu-positive-soft: #2e2537;
   --fu-positive-text: #ddd4e2;
+  /* Koyu temada vurgulanan pay açık tondur; soluk ton 3:1'in biraz altında olduğu için sayılar tabloda da yazar. */
+  --tr-chart-strong: #d07d9b;
+  --tr-chart-soft: #9c4a6b;
 }
 
 /* Ingot kabuğunun --ig-* değişkenleri --fu-* belirteçlerine bağlanır: koyu tema ve vurgu tek yerden değişir.
@@ -218,3 +225,6 @@
 body *:not(.ac-captions, .ac-captions *) {
   font-weight: 400 !important;
 }
+
+/* Çok satırlı alan tek satır yüksekliğinde kalmasın (gerekçe ve not kutuları). */
+textarea.ig-field { height: 6rem; }

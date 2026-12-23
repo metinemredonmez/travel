@@ -1,6 +1,6 @@
 'use client';
-// Giriş sayfalarının sağ üstündeki araçlar: açık/koyu tema ve dil. Renk paleti sabittir (sahip kararı, 20.12.2026:
-// panelde Gece mavisi, sitede Okyanus); renkler uygulamanın belirteç dosyasındadır, burada seçenek yoktur.
+// Giriş sayfalarının sağ üstündeki araçlar: açık/koyu tema ve dil. Renk paleti sabittir (Karar 29); renkler uygulamanın
+// belirteç dosyasındadır, burada seçenek yoktur.
 import type { Lang } from './catalog.ts';
 
 export function Preferences({ lang, onLanguage, dark, onTheme, labels }: {

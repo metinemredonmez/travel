@@ -18,6 +18,22 @@ export type AdminRole = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' 
 export type AdminUser = AdminSchemas['AdminUser'];
 export type RoleChangeRequest = AdminSchemas['RoleChangeRequest'];
 export type AuditLogEntry = AdminSchemas['AuditLogEntry'];
+// ADM-10: sistem durumu (A-14), gönderimler (A-19), raporlar (A-20).
+export type SystemStatus = AdminSchemas['SystemStatus'];
+export type SystemQueue = AdminSchemas['SystemQueue'];
+export type SystemService = AdminSchemas['SystemService'];
+export type JobRun = AdminSchemas['JobRun'];
+export type JobCommand = AdminSchemas['JobCommand'];
+export type JobCommandKind = JobCommand['kind'];
+export type RetentionStep = AdminSchemas['RetentionStep'];
+export type DeliverySummary = AdminSchemas['DeliverySummary'];
+export type EmailDelivery = AdminSchemas['EmailDelivery'];
+export type SmsDelivery = AdminSchemas['SmsDelivery'];
+export type IysDelivery = AdminSchemas['IysDelivery'];
+export type AnalyticsSummary = AdminSchemas['AnalyticsSummary'];
+export type AnalyticsEventTotals = AnalyticsSummary['events'][number];
+export type SearchDemand = AdminSchemas['SearchDemand'];
+export type DemandRow = AdminSchemas['DemandRow'];
 export const ADMIN_ROLES: readonly AdminRole[] = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
 
 export interface Page<T> {
@@ -101,9 +117,10 @@ const PRE_SESSION = [
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
-async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
+/** `auto`: ekranın kendiliğinden yenilemesi; sunucu oturumun boşta kalma süresini uzatmaz. */
+async function call<T>(method: Method, path: string, body?: unknown, auto = false): Promise<T> {
   try {
-    return await send<T>(method, path, body);
+    return await send<T>(method, path, body, auto);
   } catch (err) {
     // Token oturuma bağlı: oturum yenilendiyse (giriş, yeniden doğrulama) bir kez yeni token alınıp tekrar denenir.
     if (err instanceof ApiError && err.kind === 'csrf-failed' && method !== 'GET') {
@@ -114,8 +131,9 @@ async function call<T>(method: Method, path: string, body?: unknown): Promise<T>
   }
 }
 
-async function send<T>(method: Method, path: string, body?: unknown): Promise<T> {
+async function send<T>(method: Method, path: string, body?: unknown, auto = false): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (auto) headers['X-Background-Refresh'] = '1';
   if (method !== 'GET') {
     if (csrf === null && !PRE_SESSION.some((p) => path.startsWith(p))) await refreshCsrf();
     if (csrf !== null) headers['X-CSRF-Token'] = csrf;
@@ -151,7 +169,7 @@ export function forgetCsrf(): void {
 export const api = {
   me: () => call<AdminMe>('GET', '/admin/v1/me'),
   unlinkIdentity: (provider: SocialProvider) => send('DELETE', `/admin/v1/me/identities/${provider}`),
-  overview: () => call<AdminOverview>('GET', '/admin/v1/overview'),
+  overview: (auto = false) => call<AdminOverview>('GET', '/admin/v1/overview', undefined, auto),
   // E-posta yalnız IdP'ye hesap seçimi ipucudur (login_hint); boşsa gövde gönderilmez.
   startSso: (loginHint?: string) =>
     call<AdminOidcStart>('POST', '/admin/v1/auth/oidc/start', loginHint === undefined ? undefined : { loginHint }),
@@ -207,6 +225,27 @@ export const api = {
   auditLogs: (q: AuditQuery) => call<Page<AuditLogEntry>>('GET', `/admin/v1/audit-logs?${qs({ ...q, limit: '50' })}`),
   auditLog: (id: string) => call<AuditLogEntry>('GET', `/admin/v1/audit-logs/${encodeURIComponent(id)}`),
   myAuditLogs: (q: Omit<AuditQuery, 'actorId'>) => call<Page<AuditLogEntry>>('GET', `/admin/v1/me/audit-logs?${qs({ ...q, limit: '50' })}`),
+  // A-14 Sistem durumu (ADM-10): kuyruğa panel dokunmaz; komut tabloya yazılır, arka plan işçisi uygular.
+  systemStatus: (auto = false) => call<SystemStatus>('GET', '/admin/v1/system/status', undefined, auto),
+  jobRuns: (q: { queue?: string; outcome?: string; trigger?: string; from?: string; cursor?: string }) =>
+    call<Page<JobRun>>('GET', `/admin/v1/system/job-runs?${qs({ ...q, limit: '50' })}`),
+  jobCommands: (q: { queue?: string; status?: string; cursor?: string }, auto = false) =>
+    call<Page<JobCommand>>('GET', `/admin/v1/system/job-commands?${qs({ ...q, limit: '50' })}`, undefined, auto),
+  sendJobCommand: (queue: string, input: { kind: JobCommandKind; reason: string; jobRunId?: string }) =>
+    call<JobCommand>('POST', `/admin/v1/system/queues/${encodeURIComponent(queue)}/commands`, input),
+  retentionSteps: async (): Promise<RetentionStep[]> => (await call<{ items: RetentionStep[] }>('GET', '/admin/v1/system/retention')).items,
+  // A-19 Gönderimler (ADM-10): alıcı maskeli gelir (LOG-02).
+  deliverySummary: (auto = false) => call<DeliverySummary>('GET', '/admin/v1/deliveries/summary', undefined, auto),
+  emailDeliveries: (q: { status?: string; category?: string; template?: string; cursor?: string }) =>
+    call<Page<EmailDelivery>>('GET', `/admin/v1/deliveries/emails?${qs({ ...q, limit: '50' })}`),
+  smsDeliveries: (q: { status?: string; cursor?: string }) =>
+    call<Page<SmsDelivery>>('GET', `/admin/v1/deliveries/sms?${qs({ ...q, limit: '50' })}`),
+  iysDeliveries: (q: { status?: string; cursor?: string }) =>
+    call<Page<IysDelivery>>('GET', `/admin/v1/deliveries/iys?${qs({ ...q, limit: '50' })}`),
+  // A-20 Raporlar (ADM-10): yalnız toplu sayı.
+  analyticsSummary: (q: { weeks: number; days: number }) =>
+    call<AnalyticsSummary>('GET', `/admin/v1/analytics/summary?${qs({ weeks: String(q.weeks), days: String(q.days) })}`),
+  searchDemand: (days: number) => call<SearchDemand>('GET', `/admin/v1/analytics/demand?${qs({ days: String(days) })}`),
   logout: async () => {
     await call<void>('POST', '/admin/v1/auth/logout');
     forgetCsrf();

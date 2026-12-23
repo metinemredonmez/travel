@@ -17,7 +17,7 @@ export { I as Icons };
 export type IconC = (p: { size?: number; style?: React.CSSProperties; className?: string }) => ReactNode;
 export type NavItem = { id: string; label: string; icon: IconC; badge?: number; group?: string };
 export type Command = { id: string; label: string; icon?: IconC; run: () => void };
-export type Notice = { id: string | number; title: string; body: string; time: string; tone?: "pos" | "neg" | "warn" | "info" };
+export type Notice = { id: string | number; title: string; body: string; time: string; tone?: "pos" | "neg" | "warn" | "info"; run?: () => void };
 export type Tone = "pos" | "neg" | "warn" | "info" | "neutral";
 
 /** Kit'in kendi metinleri; uygulama dile göre KitTextContext ile verir. */
@@ -168,7 +168,9 @@ function Topbar({ workspace, title, user, notifications, onSearch, onSignOut, ac
   const t = useText();
   const [bell, setBell] = useState(false);
   const [me, setMe] = useState(false);
-  const [unread, setUnread] = useState(notifications.length);
+  // Liste sonradan gelir ve değişir: okunan bildirim kimliğiyle hatırlanır, sayısı değişen yeniden okunmamış sayılır.
+  const [seen, setSeen] = useState<ReadonlySet<Notice["id"]>>(new Set());
+  const unread = notifications.filter((n) => !seen.has(n.id)).length;
   const closeBell = useCallback(() => setBell(false), []);
   const closeMe = useCallback(() => setMe(false), []);
   const bellRef = useDismiss(bell, closeBell);
@@ -187,17 +189,17 @@ function Topbar({ workspace, title, user, notifications, onSearch, onSignOut, ac
           </button>
           {bell && (
             <div className="ig-pop" style={{ top: 40, right: 0, width: 340 }}>
-              <div className="ig-pop-head">{t.notifications}<button className="ig-ghost" style={{ height: 24 }} disabled={!unread} onClick={() => { setUnread(0); toast(t.caughtUpToast); }}>{t.markAllRead}</button></div>
+              <div className="ig-pop-head">{t.notifications}<button className="ig-ghost" style={{ height: 24 }} disabled={!unread} onClick={() => { setSeen(new Set(notifications.map((n) => n.id))); toast(t.caughtUpToast); }}>{t.markAllRead}</button></div>
               {notifications.length === 0 && <p className="ig-empty">{t.caughtUp}</p>}
-              {notifications.map((n, i) => (
-                <div key={n.id} style={{ display: "flex", gap: 10, padding: 10, borderRadius: 8, background: i < unread ? "var(--ig-hover)" : "transparent" }}>
-                  <Pill tone={n.tone ?? "info"} style={{ width: 26, height: 26, padding: 0, justifyContent: "center", flexShrink: 0 }}>{n.tone === "neg" ? <I.X size={13} /> : n.tone === "warn" ? <I.Pause size={13} /> : <I.Bell size={13} />}</Pill>
+              {notifications.map((n) => (
+                <button key={n.id} type="button" className="ig-pop-item" style={{ display: "flex", alignItems: "flex-start", gap: 10, width: "100%", height: "auto", padding: 10, marginBottom: 2, textAlign: "left", whiteSpace: "normal", background: seen.has(n.id) ? "transparent" : "var(--ig-hover)" }} onClick={() => { setSeen((s) => new Set(s).add(n.id)); setBell(false); n.run?.(); }}>
+                  <Pill tone={n.tone ?? "info"} style={{ width: 26, height: 26, padding: 0, justifyContent: "center", flexShrink: 0 }}>{n.tone === "neg" ? <I.X size={13} /> : n.tone === "warn" ? <I.Clock size={13} /> : <I.Bell size={13} />}</Pill>
                   <div>
                     <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--ig-ink)" }}>{n.title}</p>
                     <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--ig-muted)" }}>{n.body}</p>
-                    <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--ig-faint)" }}>{n.time}</p>
+                    {n.time !== "" && <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--ig-faint)" }}>{n.time}</p>}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}

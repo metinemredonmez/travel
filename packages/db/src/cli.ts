@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { backup, parseKey, runPostRestore, verify } from './backup.ts';
 import { loadDistricts } from './load-districts.ts';
 import { Migrator } from './migrator.ts';
-import { seedSynthetic } from './seed-synthetic.ts';
+import { seedWithOperations } from './seed-operations.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const connectionString = process.env.DATABASE_URL_MIGRATOR;
@@ -40,7 +40,7 @@ switch (command) {
     await migrator.reset();
     break;
   case 'seed-synthetic':
-    await seedSynthetic({ connectionString, profile: process.env.APP_PROFILE });
+    await seedWithOperations({ connectionString, profile: process.env.APP_PROFILE });
     break;
   case 'load-districts': {
     const file = process.argv[3];

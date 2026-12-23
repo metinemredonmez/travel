@@ -3,11 +3,13 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { EN_TEXT, type KitText, KitTextContext } from '@/components/ingot/shell/kit';
 import type { AdminRole } from './api';
+import type { AttentionKey } from './attention';
+import { opsEn, type OpsMessages, opsTr } from './i18n-ops.ts';
 import type { NavGroup, NavId } from './nav';
 
 export type Lang = 'tr' | 'en';
 
-export interface Messages {
+export interface Messages extends OpsMessages {
   brand: string;
   workspace: string;
   groups: Record<NavGroup, string>;
@@ -213,6 +215,12 @@ export interface Messages {
     licensesSoon: string;
     freshness: string;
     freshnessOverdue: string;
+    jobs: string;
+    jobsDead: string;
+    jobsPaused: string;
+    jobsWorker: string;
+    workerUp: string;
+    workerDown: string;
     outbox: string;
     outboxPending: string;
     outboxOldest: string;
@@ -230,6 +238,7 @@ export interface Messages {
     allClear: string;
     login: { title: string; sub: string; go: string; allOn: string; missing: (n: number) => string; failed: string };
     needsAttention: string;
+    notices: Record<AttentionKey, (n: string) => string>;
     go: string;
   };
   integrationsPage: {
@@ -343,6 +352,8 @@ export interface Messages {
     reason: string;
     reasonHint: string;
     note: string;
+    decisionNote: string;
+    requestDetail: string;
     noteHint: string;
     requestedBy: string;
     requestedAt: string;
@@ -406,6 +417,7 @@ export interface Messages {
 }
 
 const tr: Messages = {
+  ...opsTr,
   brand: 'birezerve',
   workspace: 'Yönetim',
   groups: {
@@ -437,7 +449,7 @@ const tr: Messages = {
     system: 'Sistem durumu',
     ai: 'AI yönetimi',
     integrations: 'Entegrasyonlar ve güvenlik',
-    deliveries: 'Bildirim ve e-posta gönderimleri',
+    deliveries: 'Gönderimler',
     audit: 'Denetim kaydı',
     admins: 'Yöneticiler ve roller',
     account: 'Hesabım',
@@ -712,12 +724,18 @@ const tr: Messages = {
     licensesSoon: '30 gün içinde bitecek',
     freshness: 'Tazelik',
     freshnessOverdue: 'Gecikmiş görev',
+    jobs: 'Arka plan işleri',
+    jobsDead: 'Son 24 saatte başarısız iş',
+    jobsPaused: 'Duraklatılmış kuyruk',
+    jobsWorker: 'Arka plan işçisi',
+    workerUp: 'Çalışıyor',
+    workerDown: 'Durdu',
     outbox: 'Olay kutusu',
     outboxPending: 'Bekleyen olay',
     outboxOldest: 'En eski bekleyen',
     age: (s) => (s < 60 ? `${s} sn` : s < 3600 ? `${Math.round(s / 60)} dk` : `${Math.round(s / 3600)} sa`),
     email: 'E-posta',
-    emailFailed: 'Başarısız gönderim',
+    emailFailed: 'Başarısız (yeniden denenecekler dahil)',
     retention: 'Saklama işleri',
     retentionErrors: 'Son 24 saatte hata',
     retentionLastOk: 'Son başarılı çalışma',
@@ -736,6 +754,17 @@ const tr: Messages = {
       failed: 'Giriş yollarının durumu okunamadı.',
     },
     needsAttention: 'Bakılmalı',
+    notices: {
+      worker: () => 'Arka plan işçisi durdu',
+      reports: (n) => `${n} bildirimin süresi aşıldı`,
+      jobs: (n) => `Son 24 saatte ${n} iş başarısız`,
+      paused: (n) => `${n} kuyruk duraklatılmış`,
+      outbox: (n) => `${n} olay bekliyor, en eskisi beş dakikayı geçti`,
+      email: (n) => `${n} e-posta başarısız (yeniden denenecekler dahil)`,
+      retention: (n) => `Saklama temizliğinde ${n} hata`,
+      licenses: (n) => `${n} belgenin süresi 30 gün içinde bitiyor`,
+      freshness: (n) => `${n} tazelik görevi gecikti`,
+    },
     go: 'Ekrana git',
   },
   integrationsPage: {
@@ -879,6 +908,8 @@ const tr: Messages = {
     reason: 'Gerekçe',
     reasonHint: '10–500 karakter; denetim kaydına yazılır.',
     note: 'Not',
+    decisionNote: 'Karar notu',
+    requestDetail: 'Rol talebi',
     noteHint: 'İsteğe bağlı, en fazla 500 karakter.',
     requestedBy: 'Talep eden',
     requestedAt: 'Talep zamanı',
@@ -950,6 +981,7 @@ const tr: Messages = {
 };
 
 const en: Messages = {
+  ...opsEn,
   brand: 'birezerve',
   workspace: 'Admin',
   groups: {
@@ -981,7 +1013,7 @@ const en: Messages = {
     system: 'System status',
     ai: 'AI management',
     integrations: 'Integrations and security',
-    deliveries: 'Notification and email deliveries',
+    deliveries: 'Deliveries',
     audit: 'Audit log',
     admins: 'Admins and roles',
     account: 'My account',
@@ -1228,12 +1260,18 @@ const en: Messages = {
     licensesSoon: 'Expiring within 30 days',
     freshness: 'Freshness',
     freshnessOverdue: 'Overdue tasks',
+    jobs: 'Background jobs',
+    jobsDead: 'Jobs failed in the last 24 hours',
+    jobsPaused: 'Paused queues',
+    jobsWorker: 'Background worker',
+    workerUp: 'Running',
+    workerDown: 'Stopped',
     outbox: 'Outbox',
     outboxPending: 'Pending events',
     outboxOldest: 'Oldest pending',
     age: (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`),
     email: 'Email',
-    emailFailed: 'Failed deliveries',
+    emailFailed: 'Failed (including those to be retried)',
     retention: 'Retention jobs',
     retentionErrors: 'Errors in last 24 hours',
     retentionLastOk: 'Last successful run',
@@ -1252,6 +1290,17 @@ const en: Messages = {
       failed: 'Could not read the sign-in methods.',
     },
     needsAttention: 'Needs a look',
+    notices: {
+      worker: () => 'The background worker has stopped',
+      reports: (n) => `Reports past their deadline: ${n}`,
+      jobs: (n) => `Jobs failed in the last 24 hours: ${n}`,
+      paused: (n) => `Paused queues: ${n}`,
+      outbox: (n) => `Events waiting; the oldest over five minutes: ${n}`,
+      email: (n) => `Failed emails, including those to be retried: ${n}`,
+      retention: (n) => `Retention cleanup errors: ${n}`,
+      licenses: (n) => `Documents expiring within 30 days: ${n}`,
+      freshness: (n) => `Overdue freshness tasks: ${n}`,
+    },
     go: 'Open screen',
   },
   integrationsPage: {
@@ -1395,6 +1444,8 @@ const en: Messages = {
     reason: 'Reason',
     reasonHint: '10–500 characters; written to the audit log.',
     note: 'Note',
+    decisionNote: 'Decision note',
+    requestDetail: 'Role request',
     noteHint: 'Optional, up to 500 characters.',
     requestedBy: 'Requested by',
     requestedAt: 'Requested at',

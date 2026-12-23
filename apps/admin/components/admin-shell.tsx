@@ -2,13 +2,16 @@
 // Panel kabuğu (Ingot Loopo AppShell): koyu kenar menü, üst çubuk (konum yolu, ⌘K, bildirim, hesap menüsü, gerçek
 // çıkış). Menü her sayfada aynı; rol yalnız gösterim için, yetki kararı api-admin'de.
 import { usePathname, useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { secondaryButton } from '@/components/buttons';
 import { AppShell, Card, Icons, type IconC, type NavItem, PageHeader, Pill } from '@/components/ingot/shell/kit';
+import { type AdminOverview, api } from '@/lib/api';
+import { attentionItems } from '@/lib/attention';
 import { useI18n } from '@/lib/i18n';
 import { NAV, type NavEntry, navForPath } from '@/lib/nav';
 import { useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
+import { useAutoRefresh } from '@/lib/use-refresh';
 
 const ICONS = Icons as unknown as Record<string, IconC>;
 
@@ -19,12 +22,26 @@ function initials(name: string): string {
 }
 
 export function AdminShell({ children }: { children: ReactNode }) {
-  const { m, lang, setLang } = useI18n();
+  const { m, lang, setLang, number } = useI18n();
   const { theme, toggle } = useTheme();
   const session = useSession();
   const router = useRouter();
   const pathname = usePathname();
   const current = navForPath(pathname) ?? NAV[0];
+  // Bildirim zili: Genel bakış sayılarından bakılması gerekenler (A-O1). Dakikada bir, oturum süresini uzatmadan.
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const { handle } = session;
+  const loadOverview = useCallback(
+    async (auto: boolean) => {
+      try {
+        setOverview(await api.overview(auto));
+      } catch (err) {
+        handle(err);
+      }
+    },
+    [handle],
+  );
+  useAutoRefresh(loadOverview, 60_000, session.state.kind === 'ready' && session.state.me.roles.length > 0);
 
   if (session.state.kind === 'loading') {
     return <p className="p-10 text-sm text-fu-muted">{m.common.loading}</p>;
@@ -45,6 +62,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
     group: m.groups[n.group as keyof typeof m.groups],
   }));
   const footer: NavItem[] = NAV.filter((n) => n.group === 'account').map((n) => ({ id: n.id, label: m.nav[n.id], icon: ICONS[n.icon] as IconC }));
+  const can = (href: string) => (navForPath(href)?.roles ?? []).some((r) => (me.roles as readonly string[]).includes(r));
+  const notices = (overview ? attentionItems(overview) : [])
+    .map((i) => ({ ...i, entry: navForPath(i.href.split('#')[0] ?? i.href) }))
+    .filter((i) => i.entry !== undefined && can(i.entry.href))
+    .map((i) => ({
+      id: `${i.key}:${i.count}`,
+      title: m.overview.notices[i.key](number(i.count)),
+      body: i.entry ? m.nav[i.entry.id] : '',
+      time: '',
+      tone: i.tone,
+      run: () => router.push(i.href),
+    }));
   const go = (id: string) => {
     const n = NAV.find((x) => x.id === id);
     if (n) router.push(n.href);
@@ -58,6 +87,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       footer={footer}
       page={current?.id ?? 'overview'}
       onNavigate={go}
+      notifications={notices}
       workspace={m.workspace}
       user={{ name: me.displayName, email: me.email, initials: initials(me.displayName) }}
       onSignOut={() => void session.signOut()}

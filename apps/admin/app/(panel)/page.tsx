@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AppleMark, GoogleMark, PhoneIcon } from '@/components/brand-marks';
 import { Card, Icons, type IconC, PageHeader, Pill } from '@/components/ingot/shell/kit';
 import { type AdminOverview, api, type LoginProvider } from '@/lib/api';
+import { attentionItems } from '@/lib/attention';
 import { useI18n } from '@/lib/i18n';
 import { navForPath } from '@/lib/nav';
 import { useSession } from '@/lib/session';
@@ -59,33 +60,44 @@ export default function OverviewPage() {
   const roles = me?.roles ?? [];
   const usd = new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 
+  // Rozet ve üst çubuktaki zil aynı kuraldan (lib/attention.ts).
+  const look = new Set(data ? attentionItems(data).map((i) => i.tile) : []);
   const all: Tile[] = data
     ? [
         {
           key: 'reports', title: o.reports, icon: Icons.Flag, href: '/bildirimler',
-          value: number(data.reports.open), label: o.reportsOpen, attention: data.reports.slaBreached > 0,
+          value: number(data.reports.open), label: o.reportsOpen, attention: look.has('reports'),
           rows: [{ label: o.slaBreached, value: number(data.reports.slaBreached) }, { label: o.slaDue, value: number(data.reports.slaDueIn24h) }],
         },
         {
           key: 'licenses', title: o.licenses, icon: Icons.Certificate, href: '/belgeler',
-          value: number(data.licenses.expiringIn30Days), label: o.licensesSoon, attention: data.licenses.expiringIn30Days > 0, rows: [],
+          value: number(data.licenses.expiringIn30Days), label: o.licensesSoon, attention: look.has('licenses'), rows: [],
         },
         {
           key: 'freshness', title: o.freshness, icon: Icons.Refresh, href: '/tazelik',
-          value: number(data.freshness.overdue), label: o.freshnessOverdue, attention: data.freshness.overdue > 0, rows: [],
+          value: number(data.freshness.overdue), label: o.freshnessOverdue, attention: look.has('freshness'), rows: [],
+        },
+        {
+          key: 'jobs', title: o.jobs, icon: Icons.Bolt, href: '/sistem',
+          value: number(data.jobs.deadLast24h), label: o.jobsDead,
+          attention: look.has('jobs'),
+          rows: [
+            { label: o.jobsWorker, value: data.jobs.workerUp ? o.workerUp : <span className="text-fu-negative-text">{o.workerDown}</span> },
+            { label: o.jobsPaused, value: number(data.jobs.pausedQueues) },
+          ],
         },
         {
           key: 'outbox', title: o.outbox, icon: Icons.Server, href: '/sistem',
-          value: number(data.outbox.pending), label: o.outboxPending, attention: data.outbox.oldestSeconds > 300,
+          value: number(data.outbox.pending), label: o.outboxPending, attention: look.has('outbox'),
           rows: [{ label: o.outboxOldest, value: data.outbox.pending ? o.age(data.outbox.oldestSeconds) : '—' }],
         },
         {
           key: 'email', title: o.email, icon: Icons.Mail, href: '/gonderimler',
-          value: number(data.email.failed), label: o.emailFailed, attention: data.email.failed > 0, rows: [],
+          value: number(data.email.failed), label: o.emailFailed, attention: look.has('email'), rows: [],
         },
         {
           key: 'retention', title: o.retention, icon: Icons.Clock, href: '/sistem',
-          value: number(data.retention.errorsLast24h), label: o.retentionErrors, attention: data.retention.errorsLast24h > 0,
+          value: number(data.retention.errorsLast24h), label: o.retentionErrors, attention: look.has('retention'),
           rows: [{ label: o.retentionLastOk, value: data.retention.lastOkAt ? time(data.retention.lastOkAt) : o.never }],
         },
         {

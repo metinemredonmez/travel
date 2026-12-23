@@ -314,6 +314,28 @@ test('boşta kalma ve mutlak süre dolunca oturum geçersiz (SES-03)', async () 
   assert.equal(r.body.code, 'unauthenticated');
 });
 
+test('panelin kendiliğinden yenilediği istek boşta kalma süresini uzatmaz; kişinin isteği uzatır (SES-03)', async () => {
+  const { client, me } = await signedIn('arka-plan', ['admin']);
+  const left = async () =>
+    Number(
+      (await asOwner(`SELECT extract(epoch FROM idle_expires_at - now()) AS left FROM identity.admin_session WHERE admin_user_id = $1 AND revoked_at IS NULL`, [me.id]))[0]?.['left'],
+    );
+  // Oturumun zamanı yalnız ileri gider (tetikleyici); test 20 dakika beklemesin diye kısa süre kapatılır.
+  await asOwner('ALTER TABLE identity.admin_session DISABLE TRIGGER admin_session_guard');
+  try {
+    await asOwner(
+      `UPDATE identity.admin_session SET last_seen_at = now() - interval '20 minutes', idle_expires_at = now() + interval '10 minutes' WHERE admin_user_id = $1 AND revoked_at IS NULL`,
+      [me.id],
+    );
+  } finally {
+    await asOwner('ALTER TABLE identity.admin_session ENABLE TRIGGER admin_session_guard');
+  }
+  assert.equal((await call('GET', '/admin/v1/system/status', client, undefined, { 'x-background-refresh': '1' })).status, 200);
+  assert.ok((await left()) <= 600, 'zamanlayıcının isteği süreyi uzattı');
+  assert.equal((await call('GET', '/admin/v1/system/status', client)).status, 200);
+  assert.ok((await left()) > 1700, 'kişinin isteği süreyi uzatmadı');
+});
+
 test('yeniden doğrulama: aynı hesap ve taze auth_time ile 5 dakika geçerli; başka hesap reddedilir ve oturum açık kalır', async () => {
   const { client, me } = await signedIn('reauth', ['admin']);
   const now = Math.floor(Date.now() / 1000);

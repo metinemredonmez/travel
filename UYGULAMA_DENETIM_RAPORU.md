@@ -749,7 +749,7 @@ Gerekçeler:
 
 | Kimlik | Önem | Bulgu | Öneri | Dilim |
 |---|---|---|---|---|
-| A-O1 | Orta | Bildirim zili hiçbir kaynağa bağlı değil: `admin-shell.tsx` kabuğa bildirim listesi vermiyor, menü her zaman "Yeni bildirim yok" diyor; boş listede de "Tümünü okundu say" görünüyor. | Kısa vadede A-01 sayılarından türet (SLA'sı geçen şikâyet, başarısız e-posta, saklama hatası); kalıcı çözüm sözleşmeye admin bildirim ucu. | ADM-10 |
+| A-O1 | Orta | **Düzeltildi (24.12.2026, §24).** Bildirim zili hiçbir kaynağa bağlı değil: `admin-shell.tsx` kabuğa bildirim listesi vermiyor, menü her zaman "Yeni bildirim yok" diyor; boş listede de "Tümünü okundu say" görünüyor. | Kısa vadede A-01 sayılarından türet (SLA'sı geçen şikâyet, başarısız e-posta, saklama hatası); kalıcı çözüm sözleşmeye admin bildirim ucu. | ADM-10 |
 | A-O2 | Orta | Genel bakış kartlarındaki "Ekranı aç" bağlantıları planlı ekranlara gidiyor; sayı görülüyor ama işlem yapılamıyor. | Dilim sırasıyla kapanır: ADM-01 → ADM-06; kart, ekranı gelene kadar "ADM-xx ile gelir" diyebilir. | ADM-01…06 |
 | A-O3 | Orta | Panel için örnek veri yok; boş veritabanında bütün kartlar 0 ("yönetim sayfası boş açılmaz" kuralı, `yonetim-paneli` §5). | Her liste dilimi kendi seed'ini getirir; A-01 için her durumu temsil eden geliştirme seed'i. | ADM-01 ile |
 | A-D1 | Düşük | Sekme başlığı her sayfada "travel yönetim"; sayfa adını ve seçili dili izlemiyor. | `<title>` sayfa adı + panel adı, iki dilde. | ADM-01 ile |
@@ -824,7 +824,7 @@ Gerekçeler:
 
 | Kimlik | Önem | Bulgu | Öneri | Dilim |
 |---|---|---|---|---|
-| A-O4 | Orta | Rol talebinin karar notu veritabanında ve denetim kaydında var, ama `RoleChangeRequest` sözleşmesinde alanı yok; panel ret nedenini gösteremiyor | Sözleşmeye `decisionNote`; listede ve çekmecede göster (EKSIKLER G-44) | ADM-10 ile |
+| A-O4 | Orta | **Düzeltildi (24.12.2026, §24).** Rol talebinin karar notu veritabanında ve denetim kaydında var, ama `RoleChangeRequest` sözleşmesinde alanı yok; panel ret nedenini gösteremiyor | Sözleşmeye `decisionNote`; listede ve çekmecede göster (EKSIKLER G-44) | ADM-10 ile |
 | A-O5 | Düşük | Yönetici ve denetim ayrıntısı çekmecede; kalıcı adresi yok (madde 36: satır tıklanınca kalıcı adresli ayrıntı) | Statik çıktıda sorgu parametresiyle (`?id=`) çekmeceyi aç; bağlantı paylaşılabilir olsun | ADM-10 ile |
 | A-D4 | Düşük | 375 px'te denetim süzgeç kartı ilk ekranı dolduruyor; tablo aşağıda kalıyor | Dar ekranda süzgeçleri katlanır bölüme al (uygulanan süzgeç sayısı başlıkta) | ADM-10 ile |
 | A-D5 | Düşük | Denetim tablosunda eylem kodu ham (`admin.user.deactivated`); TR/EN etiket yok | Eylem sözlüğü (kod + iki dilde ad); süzgeçte de seçilebilir liste | ADM-10 ile |
@@ -841,7 +841,7 @@ Gerekçeler:
 
 ### Öneri
 
-- A-O4, A-O5, A-D4 ve A-D5 küçük; ADM-10 ile birlikte kapatılabilir.
+- A-O4 kapandı (24.12.2026). A-O5 ve A-D5 açık; sonraki panel dilimiyle. A-D4 telefon genişliği işi, kapsam dışında (sahip kararı, 23.12.2026).
 
 ---
 
@@ -1628,6 +1628,52 @@ Mac'teki Chrome (başsız), giriş yanıtları tarayıcıda taklit edildi.
 
 - `kapida-bavul` fotoğrafında yüzü kısmen seçilen kişinin model izni yok; fotoğraf artık herkese açık olacak sitede,
   üstünde tanıtım yazısıyla görünüyor. Yayından önce hukukçuya sorulmalı **[HUKUK-UZMAN]**.
+
+## 24. Sistem durumu, Gönderimler ve Analitik ekranları (ADM-10, 24.12.2026)
+
+Panelin uçları hazır bekleyen üç ekranı yazıldı: A-14 Sistem durumu, A-19 Gönderimler, A-20 Analitik ve talep haritası.
+Yanında A-01'e iş kartı, üst çubuğa veriye bağlı bildirim zili, A-18'e rol talebinin karar notu geldi. Ortam: üretim
+derlemesi, yerel ve yalıtılmış veritabanı, gerçek `api-admin`, `api` ve worker süreçleri, bu Mac'teki Chrome (başsız),
+örnek veri (`packages/db/src/seed-operations.ts`), şifre ve doğrulama koduyla giren yerel admin hesabı.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-01 Genel bakış | İş kartı; bildirim zili: sayı, satıra tıklayınca ilgili ekran, "Tümünü okundu say" | Çalışıyor (`docs/denetim/2026-12-24/adm-10-01-genel-bakis-zil.jpg`) |
+| A-14 Kuyruklar | Süzgeç, arama, ayrıntı çekmecesi, Esc, kalıcı adres; "Şimdi çalıştır", "Duraklat", "Sürdür" gerekçe ve yeniden doğrulamayla gönderildi | Üç komutu da worker uyguladı, durum ekranda değişti, istek denetim kaydına yazıldı (`docs/denetim/2026-12-24/adm-10-02-sistem-kuyruklar.jpg`, `docs/denetim/2026-12-24/adm-10-04-komut-gerekce-dogrulama.jpg`) |
+| A-14 İş geçmişi, Komutlar, Saklama | Süzgeçler, "Daha eskileri getir", ayrıntı | Çalışıyor (`docs/denetim/2026-12-24/adm-10-05-is-gecmisi.jpg`, `docs/denetim/2026-12-24/adm-10-06-saklama.jpg`) |
+| A-19 Gönderimler | E-posta, SMS ve İYS sekmeleri, süzgeç, ayrıntı, başarısız e-postayı yeniden deneme | Alıcı hep maskeli. Örnek ileti gerçek kuyrukta olmadığı için komut "İş kuyrukta bulunamadı" ile kapandı; beklenen sonuç (`docs/denetim/2026-12-24/adm-10-07-gonderimler.jpg`) |
+| A-20 Ürün ölçümleri | 8 ve 52 hafta, 28 ve 90 gün, olay ayrıntısı, grafikte ok tuşları ve ipucu, tablo görünümü | Çalışıyor (`docs/denetim/2026-12-24/adm-10-08-urun-olcumleri.jpg`, `docs/denetim/2026-12-24/adm-10-09-olay-ayrinti.jpg`) |
+| A-20 Talep haritası | Günlük grafik, beş dağılım, CSV | Çalışıyor (`docs/denetim/2026-12-24/adm-10-10-talep-haritasi.jpg`) |
+| A-18 Rol talebi | Reddedilen talebin ayrıntısı | Karar notu görünüyor |
+
+- Koyu tema ve İngilizce (`docs/denetim/2026-12-24/adm-10-11-talep-haritasi-koyu-en.jpg`, `docs/denetim/2026-12-24/adm-10-12-sistem-koyu-en.jpg`); 1440, 1280 ve 1024 px'te sayfa yana taşmıyor.
+- Bütün istekler 200 döndü; konsolda hata yok (giriş öncesi `GET /me` isteğinin beklenen 401'i dışında). 400'den kalın yazı yok.
+
+### Turda bulunan ve düzeltilen
+
+| Bulgu | Önem | Düzeltme |
+|---|---|---|
+| Kendini yenileyen ekran açık kaldıkça oturumun 30 dakikalık boşta kalma süresi hiç dolmuyordu; başında kimse olmayan panel 8 saate kadar açık kalabilirdi (SES-03). Bu ekranlarla geldi, yayına çıkmadı | Yüksek | Zamanlayıcının isteği `X-Background-Refresh: 1` taşır ve sunucu süreyi uzatmaz. Panelde istek atan her zamanlayıcı `lib/use-refresh.ts` içinden geçer; ikisi de testte |
+| Örnek komutların sonucu işçinin yazmadığı bir koddu; ekranda ham `done` görünüyordu | Düşük | Örnek veri düzeltildi; komut sonucu kodları sözleşme testine eklendi |
+| Grafik ekseninde yalnız üç tarih vardı, ortadaki kendi sütununun altında değildi | Düşük | Her tarih kendi sütununun altında |
+| Boş sonuç payı "koyu" diye anlatılıyordu; koyu temada tersine açık görünüyor | Düşük | Metin parçanın yerini söylüyor (sütunun alt parçası) |
+| Menüdeki "Bildirim ve e-posta gönderimleri" adı menüye sığmıyordu | Düşük | "Gönderimler" |
+| Gerekçe kutusu tek satır yüksekliğindeydi | Düşük | Çok satırlı alan yaklaşık dört satır boyunda |
+
+### Test edilmedi
+
+- Üretim sunucusu: bu sürüm kurulmadı.
+- Gerçek kuyrukta ölmüş bir e-postanın tarayıcıdan yeniden denenmesi (entegrasyon testinde var).
+- Safari, Firefox ve ekran okuyucu programı.
+- 30 dakikalık boşta kalma süresinin gerçek saatle dolması (testte zaman ileri alınarak denendi).
+
+### Kalan
+
+- AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı (EKSIKLER, G-07).
+- Etiketlerin İngilizcesi veritabanında boş olduğundan "Ne arıyorlar" dağılımı İngilizcede de Türkçe görünür.
+- A-O5 (yönetici ve denetim ayrıntısının kalıcı adresi) ve A-D5 (denetim eylemlerinin okunur adı).
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

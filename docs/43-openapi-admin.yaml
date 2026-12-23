@@ -10,7 +10,7 @@ info:
   description: |-
     **İç kullanım, yayımlanmaz.** `api-admin` süreci yalnız `/admin/v1` rotalarını kaydeder ve yalnız özel ağda dinler; internetten erişilemez. Admin tarayıcısı zero-trust ağ geçidi/VPN üzerinden `admin-web` ile aynı origin'e gelir (NET-02, NET-04, ADM-07 AC1).
 
-    - Kimlik: kurumsal IdP ile OIDC SSO; MFA IdP'de zorunlu ve API'de `amr`/`acr` ile doğrulanır (AUT-01). Oturum: boşta 30 dk, mutlak 8 saat.
+    - Kimlik: kurumsal IdP ile OIDC SSO; MFA IdP'de zorunlu ve API'de `amr`/`acr` ile doğrulanır (AUT-01). Oturum: boşta 30 dk, mutlak 8 saat. Panelin kendiliğinden yenilediği istekler `X-Background-Refresh: 1` başlığı taşır ve boşta kalma süresini uzatmaz (24.12.2026).
     - Şifreli giriş (21.12.2026): yerel admin hesabı kullanıcı adı ya da e-posta + şifre ve zorunlu TOTP koduyla girer (`/admin/v1/auth/password/*`). Şifre adımı oturum açmaz; oturum kod doğrulanınca açılır (AUT-01). SSO ile aynı oturum, rol ve kapı kuralları geçerlidir; `AdminMe.authMethod` hesabın yolunu söyler.
     - `x-admin-roles`: işlemi yapabilen roller. `x-controls` P0, `x-controls-p1` P1 red-team kontrol kimlikleridir. Sunucu rolü her istekte güncel değerden okur (SES-02, AZ-05).
     - `x-requires-reauth: true`: son 5 dakikada yeniden kimlik doğrulama gerekir, yoksa 401 `reauth-required` (ADM-07 AC2).

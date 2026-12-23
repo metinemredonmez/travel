@@ -24,6 +24,8 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** Kayan süre en çok dakikada bir yazılır (30 dakikalık pencerede yeterli; yazma yükü). */
 const TOUCH_INTERVAL_MS = 60_000;
 const IDLE_MINUTES = 30;
+/** Panelin kendiliğinden yenilediği istek (kimse bir şey yapmadı): oturumun boşta kalma süresini uzatmaz (SES-03). */
+const BACKGROUND_HEADER = 'x-background-refresh';
 const ABSOLUTE_HOURS = 8;
 const ROLES: readonly AdminRoleName[] = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
 
@@ -82,7 +84,7 @@ export class AdminSessions implements AdminPrincipalResolver {
     const row = await this.query(this.db).where('s.token_hash', '=', adminTokenHash(token)).executeTakeFirst();
     if (!row) return null;
     let idleExpiresAt = row.idle_expires_at;
-    if (Date.now() - row.last_seen_at.getTime() > TOUCH_INTERVAL_MS) {
+    if (req.headers[BACKGROUND_HEADER] === undefined && Date.now() - row.last_seen_at.getTime() > TOUCH_INTERVAL_MS) {
       const touched = await this.db
         .updateTable('identity.admin_session')
         .set({

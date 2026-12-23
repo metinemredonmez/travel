@@ -11,6 +11,7 @@ import { latLngToCell } from 'h3-js';
 import pg from 'pg';
 import { loadDistricts } from '../src/load-districts.ts';
 import { loadMigrations, Migrator } from '../src/migrator.ts';
+import { seedWithOperations } from '../src/seed-operations.ts';
 import { SYNTHETIC_IDS as S, seedSynthetic } from '../src/seed-synthetic.ts';
 
 const migratorUrl = process.env.DATABASE_URL_MIGRATOR_TEST ?? '';
@@ -1151,6 +1152,55 @@ test('sentetik fikstür: yalnız local/ci/staging; idempotent; taslak görünmez
   const synthetic = await query<{ n: string }>(apiUrl, 'SELECT catalog.synthetic_place_count()::text AS n');
   assert.equal(synthetic[0]?.n, '7');
   assert.equal(await visibleToApi(S.placeDraft), false);
+});
+
+test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklenince çoğalmaz, yalın fikstür onları yazmaz', async () => {
+  const counts = async () =>
+    (
+      await query<Record<string, number>>(
+        migratorUrl,
+        `SELECT (SELECT count(*)::integer FROM platform.job_run WHERE job_id LIKE 'synthetic-%') AS runs,
+                (SELECT count(DISTINCT outcome)::integer FROM platform.job_run) AS outcomes,
+                (SELECT count(DISTINCT trigger)::integer FROM platform.job_run) AS triggers,
+                (SELECT count(DISTINCT step)::integer FROM platform.retention_run WHERE id::text LIKE '01900000-0000-7000-8001-%') AS steps,
+                (SELECT count(*)::integer FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%') AS mails,
+                (SELECT count(DISTINCT status)::integer FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%') AS mail_states,
+                (SELECT count(*)::integer FROM notifications.sms_outbox WHERE to_number LIKE '+90000000%') AS sms,
+                (SELECT count(*)::integer FROM identity.consent_record WHERE id::text LIKE '01900000-0000-7000-8001-%') AS consents,
+                (SELECT count(*)::integer FROM platform.job_command WHERE reason LIKE '[TEST]%') AS commands,
+                (SELECT count(*)::integer FROM platform.analytics_event) AS events,
+                (SELECT count(*)::integer FROM radar.radar_search WHERE request_id LIKE 'synthetic-%') AS searches,
+                (SELECT sum(decided_trips)::integer FROM platform.admin_north_star(8)) AS decided`,
+      )
+    )[0];
+  const before = await counts();
+  assert.equal(before?.['runs'], 0);
+  // Staging'de gerçek worker kendi kayıtlarını yazar: örnek işletim verisi yazılmaz.
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'staging', log: () => undefined });
+  assert.equal((await counts())?.['runs'], 0);
+  const load = () => seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  await load();
+  const first = await counts();
+  assert.ok(first);
+  assert.deepEqual([first['outcomes'], first['triggers'], first['commands'], first['consents']], [3, 3, 4, 3]);
+  assert.equal(first['steps'], (await query<{ n: number }>(migratorUrl, 'SELECT cardinality(platform.retention_steps()) AS n'))[0]?.n);
+  assert.equal(first['mail_states'], 5);
+  // Sonuç kodları işçinin yazdığı kodlardır (job-monitor.ts): panelde ham kod görünmez.
+  assert.deepEqual(
+    (await query<{ c: string }>(migratorUrl, `SELECT DISTINCT result_code AS c FROM platform.job_command WHERE reason LIKE '[TEST]%' ORDER BY 1`)).map((r) => r.c),
+    ['job_not_found', 'not_claimed', 'paused', 'resumed'],
+  );
+  assert.ok((first['decided'] ?? 0) >= 34 && (first['searches'] ?? 0) > 150, JSON.stringify(first));
+  await load();
+  assert.deepEqual(await counts(), first);
+  // Kişiye ulaşabilecek adres yok (LOG-02).
+  const open = await query(migratorUrl, `SELECT 1 FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%' AND to_address NOT LIKE '%@synthetic.invalid'`);
+  assert.equal(open.length, 0);
+  // Sonraki testler boş tablo bekler: silinebilenler temizlenir.
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
+  for (const table of ['platform.job_run', 'platform.retention_run', 'notifications.email_outbox', 'notifications.sms_outbox', 'platform.analytics_event', 'platform.analytics_counter', 'radar.radar_search']) {
+    await query(migratorUrl, `DELETE FROM ${table}`);
+  }
 });
 
 test('İL-01 katman 1: belgesiz konaklama yayımlanamaz; belge aynı transaction\'da doğrulanırsa yayımlanır', async () => {

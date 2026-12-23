@@ -5178,7 +5178,7 @@ places:
 ```
 
 - **Uygulama notu (11.12.2026):**
-  - Fikstür kodda: `packages/db/src/seed-synthetic.ts`, komut `pnpm db:seed` (`migrate seed-synthetic`). Yalnız `APP_PROFILE` `local`, `ci` ya da `staging` iken çalışır; önce eski sentetik veriyi siler, tek transaction'da yeniden yükler (idempotent). İçerik: iki admin, üç ilçe (H3 hücreleri `h3-js` ile), iki bölge, yedi tesis (biri taslak), dört ünite, bir deneyim, altı fiyat gözlemi. Tazelik kurallarını sınamak için gözlem yaşları 5–100 gün, belge yaşları 10–160 gün arasına yayılır.
+  - Fikstür kodda: `packages/db/src/seed-synthetic.ts`, komut `pnpm db:seed` (`migrate seed-synthetic`). Yalnız `APP_PROFILE` `local`, `ci` ya da `staging` iken çalışır; önce eski sentetik veriyi siler, tek transaction'da yeniden yükler (idempotent). İçerik: iki admin, üç ilçe (H3 hücreleri `h3-js` ile), iki bölge, yedi tesis (biri taslak), dört ünite, bir deneyim, altı fiyat gözlemi. Tazelik kurallarını sınamak için gözlem yaşları 5–100 gün, belge yaşları 10–160 gün arasına yayılır. Panelin işletim ekranları için iş geçmişi, gönderim, ölçüm, arama ve karar verilmiş plan örnekleri `packages/db/src/seed-operations.ts` içindedir ve yalnız `local` ile `ci`'da yüklenir (24.12.2026).
   - Kanıt medyası kaydı yalnız kısıtları karşılar; nesne deposunda dosya yoktur (`private/synthetic/...`). Sahte admin kimliği `https://idp.synthetic.invalid` ile işaretlidir.
   - Üretim koruması: sayım, migrator sahipli `catalog.synthetic_place_count()` (SECURITY DEFINER) ile yapılır; uygulama rolü temel tabloyu okumadan sayar. Api ve worker `prod` profilinde sayı sıfırdan büyükse başlamaz (`apps/api/src/platform/synthetic-guard.ts`). Üretimde `is_synthetic = true` satırı reddeden trigger henüz yok (üretim kurulumu dilimiyle gelir).
 

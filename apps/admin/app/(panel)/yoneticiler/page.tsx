@@ -50,6 +50,7 @@ export default function AdminsPage() {
   const [requests, setRequests] = useState<RoleChangeRequest[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<AdminUser | null>(null);
+  const [openRequest, setOpenRequest] = useState<RoleChangeRequest | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,7 +157,7 @@ export default function AdminsPage() {
     return keep !== undefined && valid.includes(keep) ? keep : (valid[0] ?? 'support');
   };
   // Pencere çekmecenin üstünde açılsın diye çekmece kapanır (ikisi üst üste binmez).
-  const openRequest = (target: AdminUser | null, action: Action) => {
+  const startRequest = (target: AdminUser | null, action: Action) => {
     setError(null);
     setSelected(null);
     const t = target ?? (users ?? []).find((u) => u.active && u.id !== me.id) ?? null;
@@ -187,8 +188,8 @@ export default function AdminsPage() {
     { key: 'created', label: a.created, sort: (u) => u.createdAt, render: (u) => time(u.createdAt) },
   ];
   const userActions = (u: AdminUser): RowAction[] => [
-    { label: a.grantRole, icon: Icons.Plus, onClick: () => openRequest(u, 'grant'), hidden: !u.active || u.id === me.id },
-    { label: a.revokeRole, icon: Icons.X, onClick: () => openRequest(u, 'revoke'), hidden: u.roles.length === 0 || u.id === me.id },
+    { label: a.grantRole, icon: Icons.Plus, onClick: () => startRequest(u, 'grant'), hidden: !u.active || u.id === me.id },
+    { label: a.revokeRole, icon: Icons.X, onClick: () => startRequest(u, 'revoke'), hidden: u.roles.length === 0 || u.id === me.id },
     { label: a.deactivate, icon: Icons.Lock, danger: true, onClick: () => { setError(null); setDialog({ kind: 'deactivate', user: u, reason: '' }); }, hidden: !u.active || deactivateBlock(u) !== null },
   ];
 
@@ -208,6 +209,7 @@ export default function AdminsPage() {
     { key: 'at', label: a.requestedAt, sort: (r) => r.requestedAt, render: (r) => time(r.requestedAt) },
     { key: 'exp', label: a.expiresAt, render: (r) => (r.status === 'pending' ? time(r.expiresAt) : '—') },
     { key: 'decided', label: a.decidedBy, render: (r) => (r.decidedBy ? nameOf(r.decidedBy) : '—') },
+    { key: 'note', label: a.decisionNote, render: (r) => (r.decisionNote ? <span className="block max-w-[220px] truncate" title={r.decisionNote}>{r.decisionNote}</span> : '—') },
     { key: 'status', label: a.status, render: (r) => <Pill tone={STATUS_TONE[r.status]}>{a.requestStatus[r.status]}</Pill> },
   ];
   const requestActions = (r: RoleChangeRequest): RowAction[] => [
@@ -221,8 +223,8 @@ export default function AdminsPage() {
         u.displayName, u.email, u.roles.join(' '), u.active ? a.active : a.disabled, u.lastLoginAt ?? '', u.createdAt,
       ]));
     } else {
-      downloadCsv('rol-talepleri.csv', [a.target, a.action, a.role, a.reason, a.requestedBy, a.requestedAt, a.status, a.decidedBy], (requests ?? []).map((r) => [
-        nameOf(r.targetAdminUserId), a.actions[r.action], r.role, r.reason, nameOf(r.requestedBy), r.requestedAt, a.requestStatus[r.status], nameOf(r.decidedBy),
+      downloadCsv('rol-talepleri.csv', [a.target, a.action, a.role, a.reason, a.requestedBy, a.requestedAt, a.status, a.decidedBy, a.decisionNote], (requests ?? []).map((r) => [
+        nameOf(r.targetAdminUserId), a.actions[r.action], r.role, r.reason, nameOf(r.requestedBy), r.requestedAt, a.requestStatus[r.status], nameOf(r.decidedBy), r.decisionNote ?? '',
       ]));
     }
   };
@@ -248,7 +250,7 @@ export default function AdminsPage() {
               <Icons.Refresh size={16} />
               {m.overview.refresh}
             </button>
-            <button className="ig-primary" onClick={() => openRequest(null, 'grant')} disabled={users === null}>
+            <button className="ig-primary" onClick={() => startRequest(null, 'grant')} disabled={users === null}>
               <Icons.Plus size={16} />
               {a.requestButton}
             </button>
@@ -318,6 +320,7 @@ export default function AdminsPage() {
           searchText={(r) => `${nameOf(r.targetAdminUserId)} ${nameOf(r.requestedBy)} ${r.reason} ${r.role}`}
           pageSize={10}
           actions={requestActions}
+          onRowClick={(r) => setOpenRequest(r)}
           empty={a.emptyRequests}
         />
       )}
@@ -330,13 +333,13 @@ export default function AdminsPage() {
           footer={
             <>
               {selected.active && selected.id !== me.id && (
-                <button className="ig-btn" onClick={() => openRequest(selected, 'grant')}>
+                <button className="ig-btn" onClick={() => startRequest(selected, 'grant')}>
                   <Icons.Plus size={16} />
                   {a.grantRole}
                 </button>
               )}
               {selected.roles.length > 0 && selected.id !== me.id && (
-                <button className="ig-btn" onClick={() => openRequest(selected, 'revoke')}>
+                <button className="ig-btn" onClick={() => startRequest(selected, 'revoke')}>
                   <Icons.X size={16} />
                   {a.revokeRole}
                 </button>
@@ -366,6 +369,33 @@ export default function AdminsPage() {
               ))}
             </div>
           )}
+        </Drawer>
+      )}
+
+      {openRequest !== null && (
+        <Drawer
+          title={a.requestDetail}
+          sub={nameOf(openRequest.targetAdminUserId)}
+          onClose={() => setOpenRequest(null)}
+          footer={canDecide(openRequest) ? requestActions(openRequest).map((x) => (
+            <button key={x.label} className={x.danger ? 'ig-btn ig-danger' : 'ig-primary'} onClick={() => { setOpenRequest(null); x.onClick(); }}>
+              <x.icon size={16} />
+              {x.label}
+            </button>
+          )) : undefined}
+        >
+          <FieldRow label={a.status} value={<Pill tone={STATUS_TONE[openRequest.status]}>{a.requestStatus[openRequest.status]}</Pill>} />
+          <FieldRow label={a.role} value={`${a.actions[openRequest.action]} · ${m.roles[openRequest.role]}`} />
+          <FieldRow label={a.requestedBy} value={nameOf(openRequest.requestedBy)} />
+          <FieldRow label={a.requestedAt} value={time(openRequest.requestedAt)} />
+          {openRequest.status === 'pending' && <FieldRow label={a.expiresAt} value={time(openRequest.expiresAt)} />}
+          <FieldRow label={a.decidedBy} value={openRequest.decidedBy ? nameOf(openRequest.decidedBy) : '—'} />
+          {([[a.reason, openRequest.reason], [a.decisionNote, openRequest.decisionNote]] as const).map(([k, v]) => v && (
+            <div key={k} className="flex flex-col gap-1">
+              <span className="ig-label">{k}</span>
+              <p className="text-sm break-words whitespace-pre-wrap text-fu-body">{v}</p>
+            </div>
+          ))}
         </Drawer>
       )}
 

@@ -1,13 +1,1 @@
-[
-  "GET /admin/v1/analytics/demand",
-  "GET /admin/v1/analytics/summary",
-  "GET /admin/v1/deliveries/emails",
-  "GET /admin/v1/deliveries/iys",
-  "GET /admin/v1/deliveries/sms",
-  "GET /admin/v1/deliveries/summary",
-  "GET /admin/v1/system/job-commands",
-  "GET /admin/v1/system/job-runs",
-  "GET /admin/v1/system/retention",
-  "GET /admin/v1/system/status",
-  "POST /admin/v1/system/queues/{queue}/commands"
-]
+[]

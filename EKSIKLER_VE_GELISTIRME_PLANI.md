@@ -88,7 +88,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | **Bitti (BE-A, 18.12.2026)**; iç araç, iki sözleşme de açılıyor |
 | G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 ile |
 | G-06 | API ↔ ekran envanter kapısı (CI betiği) | Platform §2, `yonetim-paneli` §4 (yeni) | 4 | S | 5 | Ö1 | W-1 |
-| G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu — **uçlar bitti (23.12.2026, migration 0063, 0069, 0070, 0071; 11 işlem)**. Kalan: AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
+| G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu — **uçlar bitti (23.12.2026, migration 0063, 0069, 0070, 0071; 11 işlem), ekranları 24.12.2026'da**. Kalan: AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
 | G-08 | Yönetim uçları: AI istek kaydı, doğrulayıcı oranları, model sürümü | Ekran A-15 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-11 |
 | G-09 | Yönetim uçları: entegrasyon durumu ve güvenlik olayları | Ekran A-16 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-12 |
 | G-10 | Birden fazla ödeyenli masraf | A-11, P5 | 4 | M | 5 | Ö2 | LED-06 (yeni) |
@@ -97,7 +97,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-13 | Uzun hafta sonu ve bayram radarı | A-02 | 4 | M | 5 | Ö2 | RAD-13 (yeni) |
 | G-14 | Hava bozulunca B planı ve grup oylaması | A-08, P6 | 5 | M | 5 | Ö2 | GRP-15 (yeni) |
 | G-15 | Doğa güvenliği katmanı (orman yasağı, yangın, DKMP, deprem) | A-15, P6 | 5 | L | 3 | Ö2 | WX-02 (yeni) |
-| G-16 | Talep haritası (boş sonuç veren aramalar) — **uç bitti (23.12.2026: `GET /admin/v1/analytics/demand`; üçten az araması olan değer `other` satırında toplanır)**; ekran A-20 bekliyor | A-20 | 4 | M | 5 | Ö2 | ADM-10 ile |
+| G-16 | Talep haritası (boş sonuç veren aramalar) — **uç bitti (23.12.2026: `GET /admin/v1/analytics/demand`; üçten az araması olan değer `other` satırında toplanır); ekranı A-20'de (24.12.2026)** | A-20 | 4 | M | 5 | Ö2 | ADM-10 ile |
 | G-17 | "Sürpriz yap" | RAD-12, P1 | 2 | S | 5 | Ö3 | RAD-12 |
 | G-18 | Kayıtlı arama ve geçmiş | RAD-11, P2 | 3 | M | 5 | Ö3 | RAD-11 |
 | G-19 | Gün batımı ve yıldız gözlemi zamanlaması | A-18 | 3 | S | 5 | Ö3 | WX-03 (yeni) |
@@ -121,7 +121,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 |---|---|---|---|---|---|---|---|
 | G-30 | Panel kabuğu, OIDC ve MFA, yeniden doğrulama — **bitti (19.12.2026, ADM-S)**; üretim IdP'si seçilmedi | ADM-S, P10 | 5 | L | 4 | Ö1 | ADM-S |
 | G-31 | Rol yönetimi, ikinci admin onayı, denetim kaydı — **bitti (20.12.2026, ADM-07)**: A-18 Yöneticiler ve roller, A-17 Denetim kaydı (kendi kaydım dahil), migration 0062; karar notu sözleşmede yok (G-44), idempotency deposu G-29 | ADM-07 | 5 | L | 5 | Ö1 | ADM-07 |
-| G-32 | Sistem durumu, kuyruklar, gönderimler, raporlar (Ekran A-14, A-19, A-20) — **arka uç hazır (23.12.2026), ekranlar yazılmadı** | G-07 | 5 | L | 4 | Ö1 | ADM-10 |
+| G-32 | Sistem durumu, kuyruklar, gönderimler, raporlar (Ekran A-14, A-19, A-20) — **bitti (24.12.2026)**: üç ekran, A-01 iş kartı, bildirim zili, örnek veri, tarayıcı turu (denetim raporu §24). Sunucuya kurulmadı | G-07 | 5 | L | 4 | Ö1 | ADM-10 |
 | G-33 | Veri girişi (tesis, birim, aktivite, sezon, iletişim, fiyat) | ADM-01 | 5 | XL | 5 | Ö1 | ADM-01 |
 | G-34 | Belge doğrulama ve dört göz | ADM-02 | 5 | L | 5 | Ö1 | ADM-02 |
 | G-35 | Medya: karantina, yeniden kodlama, konum bilgisi silme | ADM-03, O-06 | 4 | L | 4 | Ö1 | ADM-03 |
@@ -133,7 +133,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-41 | AI yönetimi (Ekran A-15) | G-08 | 4 | M | 4 | Ö2 | ADM-11 |
 | G-42 | Entegrasyon ve güvenlik olayları (Ekran A-16) | G-09 | 4 | M | 4 | Ö2 | ADM-12 |
 | G-43 | Tesis sahibi paneli | P10 | 4 | XL | 3 | Ö4 | Karar (PRD'de W, faz 2) |
-| G-44 | **Uç bitti (23.12.2026: `RoleChangeRequest.decisionNote`), A-18'de gösterimi kaldı.** Rol talebinin karar notu sözleşmede ve panelde: not bugün veritabanına (`decision_note`) ve denetim kaydına yazılır, ama `RoleChangeRequest` şemasında alanı yok; A-18 talep listesi ve çekmecesi notu gösteremiyor. Sözleşmeye `decisionNote` eklenir, panel ret nedenini gösterir | ADM-07 tarayıcı turu (20.12.2026) | 2 | S | 5 | Ö2 | ADM-10 ile |
+| G-44 | **Bitti (24.12.2026).** Rol talebinin karar notu sözleşmede (`RoleChangeRequest.decisionNote`, 23.12.2026) ve panelde: A-18 talep listesinde, talep ayrıntısında ve CSV'de | ADM-07 tarayıcı turu (20.12.2026) | 2 | S | 5 | Ö2 | ADM-10 ile |
 | G-45 | Yerel ortamda ana API açılmıyor: "Yapılandırma eksik: PAYOUT_KEK_VERSION". Fotoğraflı giriş turunda web akışlarının başarılı yolu bu yüzden gezilemedi. Sahip yerel ortam dosyasına deneme değerini ekler; tur yeniden yapılır | Fotoğraflı giriş turu, F-O2 (20.12.2026) | 2 | S | 5 | Ö2 | W-1 öncesi |
 | G-103 | Panelde şifreli giriş (sahip, 21.12.2026; Karar 30): kullanıcı adı ya da e-posta + şifre, ardından zorunlu doğrulama uygulaması kodu (AUT-01); kayıt ol ve şifremi unuttum. SSO ikinci yol olarak kalır. **1. dilim yapıldı (21.12.2026, migration 0064):** giriş formu, kod adımı ve ilk girişte doğrulayıcı kurulumu; şifreli hesapta yeniden doğrulama penceresi; şifre Argon2id özetiyle (PWD-04), politika en az 12 karakter (PWD-01); tek tip 401 ve kimlik, hesap, cihaz başına deneme sınırı (AUT-02, G-105); hesabı operatör komutu açar (`admin-local`). **2. dilim yapıldı (21.12.2026, migration 0065, ADM-14):** panelden kayıt (e-posta doğrulamalı; rolsüz hesap; üretimde `ADMIN_REGISTER_EMAIL_DOMAINS` girilene kadar kapalı) ve e-postayla şifre yenileme (AUT-03, MAIL-01: 256 bit tek kullanımlık bağlantı, yalnız özeti saklanır, panelin sabit adresinden; yenileme oturumları kapatır, doğrulayıcıya dokunmaz; "şifren değişti" bildirimi). **Yarım (başlanmadı):** kurtarma kodu ve müdahale bildirimi (AUT-04), yerel hesapların panelden yönetimi (A-18), kurulumda QR (yeni bağımlılık kararı), daha büyük sızmış şifre listesi (PWD-03), üretim sunucusunda özet ölçümü (PWD-04), sunucuda hesap açma adımı ([infra/prod](infra/prod/README.md)) | Sahip, 21.12.2026 ("kullanıcı adı ve şifre neden yok") | 5 | L | 5 | Ö1 | ADM-13 |
 | G-105 | Şifreli panel girişinde kilitleme istismarı (AUT-02, P0): kullanıcı adını ya da e-postayı bilen biri hesabın deneme bütçesini doldurup sahibini girişten alıkoyabiliyordu. **Yapıldı (21.12.2026):** bu hesapla daha önce giriş tamamlamış tarayıcı (`__Host-adev` çerezi, 90 gün; imza hesaba ve şifrenin değişim anına bağlı) kendi sayacını kullanır; çerez hiçbir adımı atlatmaz. **Kalan:** sahibin hiç giriş yapmadığı yeni tarayıcı pencere boyunca bekler; aynı çıkış IP'sini paylaşan biri IP sınıfını doldurabilir; sayaçları elle sıfırlayan operatör komutu yok; sınır değerleri üretim trafiğiyle ölçülmedi | [43-api](docs/43-api.md) §10, [56](docs/56-guvenlik-kanit.md) AUT-02 | 5 | S | 5 | Ö1 | ADM-13 |
@@ -212,7 +212,7 @@ Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
 | 1 | BE-A | G-01, G-02, G-03, G-04 | Backend kapsamı; ekranlardan önce |
 | 2 | ADM-S | G-30 | — |
 | 3 | ADM-07 | G-31 | — |
-| 4 | ADM-10 | G-07, G-32, G-16 | Arka plan işlerinin görünmesi; **uçlar bitti (23.12.2026), sırada A-14, A-19, A-20 ekranları** |
+| 4 | ADM-10 | G-07, G-32, G-16 | Arka plan işlerinin görünmesi; **bitti (uçlar 23.12.2026, ekranlar 24.12.2026)**; sırada ADM-01 |
 | 5 | ADM-01…03 | G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi |
 | 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | — |
 | 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | — |
@@ -242,9 +242,9 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
 | Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
-| Arka servis | 24 kuyruk, 18 zamanlanmış iş (23.12.2026, kodda); durum, geçmiş ve komut uçları hazır | Panel ekranı (G-32); A-01'de yalnız özet | ADM-10 |
+| Arka servis | 24 kuyruk, 18 zamanlanmış iş (23.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026) | AI servisinin sağlığı (G-07) | ADM-11 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 47/124 işlem kodda, 35'i panelde, 11'i ekranını bekliyor (ADM-10, 23.12.2026) | 13 (G-32…G-44) | ADM-10 |
+| Yönetim | 47/124 işlem kodda, 46'sı panelde (24.12.2026); biri bilerek panel dışı | 11 (G-32 ve G-44 bitti) | ADM-01 |
 | Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 

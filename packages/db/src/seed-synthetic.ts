@@ -224,10 +224,19 @@ const PLACES: PlaceSeed[] = [
   },
 ];
 
+export type SeedQuery = (text: string, values?: unknown[]) => Promise<unknown>;
+export interface SeedExtra {
+  /** Önceki yüklemenin satırları; sentetik tesis silinmeden önce çağrılır. */
+  clear: (q: SeedQuery) => Promise<void>;
+  seed: (q: SeedQuery) => Promise<void>;
+}
+
 export interface SeedOptions {
   connectionString: string;
   /** APP_PROFILE; üretim profili ve tanımsız profil reddedilir. */
   profile: string | undefined;
+  /** Aynı transaction'da çalışan ek örnek veri (seed-operations.ts); testler yalın fikstürü kullanır. */
+  extra?: SeedExtra;
   log?: (line: string) => void;
 }
 
@@ -248,6 +257,7 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     await q('BEGIN');
     await q("SET LOCAL lock_timeout = '5s'");
 
+    await opts.extra?.clear(q);
     // Önceki sentetik veriyi sil. Belge ve bildirim tesise CASCADE ile bağlı değildir (geçmiş korunur); önce
     // onlar silinir. Sentetik tesise yazılmış bildirim de sentetiktir (test ve yerel deneme).
     await q('DELETE FROM catalog.license WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
@@ -514,6 +524,8 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
           l.domain, l.template ?? 'static', l.disclosure ?? null, S.adminSubmitter],
       );
     }
+
+    await opts.extra?.seed(q);
 
     await q('COMMIT');
     log(

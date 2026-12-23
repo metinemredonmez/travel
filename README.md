@@ -115,7 +115,7 @@ Kontroller (CI ile aynı sıra): `pnpm lint`, `pnpm typecheck`, `pnpm boundaries
 - İlk girişte hesap rolsüz açılır ("Rol bekleniyor"). Dört göz kuralı iki admin ister: ilk iki `admin` rolü, etkin admin sayısı ikiden azken operatör komutuyla verilir (her biri SSO ile bir kez giriş yapmış olmalı); komut hedef veritabanını ekrana yazar:
   `pnpm --filter @travel/api admin-grant -- --email deniz@example.com`
   Sonraki her rol panelde A-18 Yöneticiler ve roller ekranından talep olarak açılır ve ikinci bir admin onaylar (ADM-07). Onay ve devre dışı bırakma için önce "Yeniden doğrula" (5 dakika geçerli). Denetim kaydı A-17'de; admin herkesi, diğer roller yalnız kendi kaydını görür.
-- Örnek veri: `pnpm db:seed` sentetik yöneticileri (`[TEST] Giren`, `[TEST] Doğrulayan`, `[TEST] Onaylayan`) ve bekleyen, reddedilmiş, süresi dolmuş rol taleplerini de yazar.
+- Örnek veri: `pnpm db:seed` sentetik yöneticileri (`[TEST] Giren`, `[TEST] Doğrulayan`, `[TEST] Onaylayan`) ve bekleyen, reddedilmiş, süresi dolmuş rol taleplerini de yazar. Yerelde ve CI'da Sistem durumu, Gönderimler ve Analitik ekranlarının örneklerini de yükler; kuyrukların canlı durumu worker çalışınca gelir (`pnpm dev:worker`).
 
 **Katalog okuma uçlarını yerelde denemek** (`pnpm db:seed` sonrası):
 

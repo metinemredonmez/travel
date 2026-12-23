@@ -68,10 +68,9 @@ export interface NavEntry {
   icon: IconKey;
   /**
    * Ekranın ana okuma işlemi (docs/43-openapi-admin.yaml operationId). Menüde görünürlük bu işlemin
-   * `x-admin-roles` değeriyle aynıdır; lib/nav.test.ts sapmayı yakalar. İşlemi henüz sözleşmede olmayan
-   * ekranlar (ADM-10, ADM-12) yalnız admin'e açıktır ve `op` boştur.
+   * `x-admin-roles` değeriyle aynıdır; lib/nav.test.ts sapmayı yakalar. Her ekranın işlemi vardır.
    */
-  op?: string;
+  op: string;
   roles: readonly AdminRole[];
 }
 
@@ -90,9 +89,9 @@ export const NAV: readonly NavEntry[] = [
   { id: 'outbound', href: '/dis-baglantilar', code: 'A-13', slice: 'ADM-05', group: 'growth', icon: 'Link', op: 'adminListOutboundLinks', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'flags', href: '/ayarlar', code: 'A-10', slice: 'ADM-09', group: 'platform', icon: 'Settings', op: 'adminListFlags', roles: ['admin'] },
   { id: 'ranking', href: '/siralama', code: 'A-11', slice: 'ADM-09', group: 'platform', icon: 'SortList', op: 'adminListRankingVersions', roles: ['admin'] },
-  { id: 'analytics', href: '/raporlar', code: 'A-20', slice: 'ADM-10', group: 'reports', icon: 'Reports', roles: ['admin'] },
-  { id: 'system', href: '/sistem', code: 'A-14', slice: 'ADM-10', group: 'system', icon: 'Server', roles: ['admin'] },
-  { id: 'deliveries', href: '/gonderimler', code: 'A-19', slice: 'ADM-10', group: 'system', icon: 'Mail', roles: ['admin'] },
+  { id: 'analytics', href: '/raporlar', code: 'A-20', slice: 'ADM-10', group: 'reports', icon: 'Reports', op: 'adminGetAnalyticsSummary', roles: ['admin'] },
+  { id: 'system', href: '/sistem', code: 'A-14', slice: 'ADM-10', group: 'system', icon: 'Server', op: 'adminGetSystemStatus', roles: ['admin'] },
+  { id: 'deliveries', href: '/gonderimler', code: 'A-19', slice: 'ADM-10', group: 'system', icon: 'Mail', op: 'adminGetDeliverySummary', roles: ['admin'] },
   { id: 'ai', href: '/ai', code: 'A-15', slice: 'ADM-11', group: 'system', icon: 'Sparkles', op: 'adminGetAiUsage', roles: ['admin'] },
   { id: 'integrations', href: '/entegrasyonlar', code: 'A-16', slice: 'ADM-16', op: 'adminListLoginProviders', group: 'system', icon: 'PlugConnected', roles: ['admin'] },
   // Karar 17 (20.12.2026): her rol kendi denetim kaydını görür; admin ayrıca herkesin kaydını sorgular.

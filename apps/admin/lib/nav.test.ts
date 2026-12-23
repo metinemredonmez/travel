@@ -11,10 +11,6 @@ const byId = new Map<string, OperationMeta>(Object.values(adminOperations).map((
 
 test('menü rolleri sözleşmedeki okuma işleminin rolleriyle aynı', () => {
   for (const n of NAV) {
-    if (n.op === undefined) {
-      assert.deepEqual([...n.roles], ['admin'], `${n.id}: işlemi olmayan ekran yalnız admin'e açık`);
-      continue;
-    }
     const op = byId.get(n.op);
     assert.ok(op, `${n.id}: sözleşmede ${n.op} yok`);
     assert.ok(op.adminRoles, `${n.op}: x-admin-roles yok`);
