@@ -99,20 +99,16 @@ test('CSS: her fotoğrafın zemin rengi ve kırpma odağı katalogla aynı; prel
     assert.ok(css.includes(`.ap-media[data-photo='${p.name}'] .ap-img,\n.ap-media[data-photo='${p.name}'] .ap-video {\n  object-position: ${p.position};`), `${p.name}: odak`);
   }
   assert.match(css, /prefers-reduced-motion: reduce\)\s*\{\s*\.ap-img\s*\{\s*animation: none;/, 'hareket azaltma');
-  const tsx = readFileSync(join(ROOT, 'src', 'auth-photo-layout.tsx'), 'utf8');
-  assert.ok(!/\sstyle=\{/.test(tsx), 'satır içi stil yok (CSP)');
-  assert.ok(tsx.indexOf('ap-panel') < tsx.indexOf('ap-media'), 'içerik DOM sırasında fotoğraftan önce (klavye odağı)');
   // <picture> ortak bileşendedir (auth-picture.tsx): kalıp aynı sabiti preload'a ve bileşene verir, bileşen iki <source>'a.
-  assert.equal(tsx.match(/PHOTO_SIZES/g)?.length, 3, 'preload ve <AuthPicture> aynı sizes değerini kullanır');
   const picture = readFileSync(join(ROOT, 'src', 'auth-picture.tsx'), 'utf8');
   assert.equal(picture.match(/sizes=\{sizes\}/g)?.length, 2, 'iki <source> aynı sizes değerini alır');
-  // Kartlı kalıp (fotoğraf tek tarafta, form kartta; sahip isteği, 21.12.2026): aynı kurallar.
+  // Kalıp: fotoğraf tek tarafta, form kartta (sahip isteği, 21.12.2026); panel ve site ortak kullanır.
   const card = readFileSync(join(ROOT, 'src', 'auth-card-layout.tsx'), 'utf8');
   assert.ok(!/\sstyle=\{/.test(card + picture), 'kartlı kalıpta satır içi stil yok (CSP)');
   assert.ok(card.indexOf('"ac-card"') < card.indexOf('"ap-media'), 'kart DOM sırasında fotoğraftan önce (klavye odağı)');
   assert.equal(card.match(/PHOTO_SIZES/g)?.length, 3, 'preload ve <AuthPicture> aynı sizes değerini kullanır');
   assert.equal(card.match(/<AuthPicture /g)?.length, 1, 'fotoğraflar tek <AuthPicture> ile, tek tarafta (iki yanda fotoğraf düzeni kaldırıldı)');
-  assert.ok(!/photoEnd|ac-end|ac-glass/.test(card + css), 'eski düzenlerin (iki yan, cam kutu) izi kalmadı');
+  assert.ok(!/photoEnd|ac-end|ac-glass|ap-(?:panel|overlay|copy)/.test(card + css), 'eski düzenlerin (iki yan, cam kutu, kartsız) izi kalmadı');
   assert.ok(card.indexOf('"ap-media') < card.indexOf('"ac-captions"'), 'yazılar fotoğraf bölgesinin içinde');
   assert.ok(!/\.ac-caption[^{]*\{[^}]*(?:background|border|backdrop-filter):/.test(css), 'yazının kutusu yok');
   assert.match(css, /\.ac-shade \{[^}]*linear-gradient\(to top, var\(--ap-scrim/, 'yazının altında koyu geçiş');

@@ -183,7 +183,7 @@ export function LoginForm() {
   if (step === 'code') {
     return (
       <form onSubmit={(e) => void verify(e)}>
-        <p>
+        <p className="auth-lead">
           {t('6 haneli kodu', 'We sent a six-digit code to')} <strong>{email.trim()}</strong>
           {t(' adresine gönderdik. Kod 10 dakika geçerli.', '. The code expires in 10 minutes.')}
         </p>

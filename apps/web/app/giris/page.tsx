@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 export default function LoginPage() {
   return (
-    <AuthPage page="login" photo="sisli-gol" video="sisli-gol">
+    <AuthPage page="login" photo="kapida-bavul">
       <LoginForm />
     </AuthPage>
   );

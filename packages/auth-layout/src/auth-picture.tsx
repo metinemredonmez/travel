@@ -1,4 +1,4 @@
-// Katalogdaki bir fotoğrafın <picture> öğesi: AVIF (960, 1600), WebP ve JPG. İki giriş kalıbı da (fotoğraflı, kartlı)
+// Katalogdaki bir fotoğrafın <picture> öğesi: AVIF (960, 1600), WebP ve JPG. Giriş kalıbı (auth-card-layout.tsx)
 // bunu kullanır. Görsel yerel dosyadır (CSP img-src 'self'); satır içi stil yoktur.
 import { type Lang, PHOTOS, type PhotoName } from './catalog.ts';
 import { SOURCES } from './sources.ts';

@@ -129,9 +129,9 @@ flowchart LR
 
 **Fotoğraflı sayfa kalıbı (20.12.2026; ikinci tur aynı gün, sahip kararı).** Giriş, giriş bağlantısı, e-posta izni onayı ve abonelikten çıkış sayfaları ortak `@travel/auth-layout` paketini kullanır. Yönetim panelinin `/giris` ve `/giris/donus` sayfaları da aynı paketi kullanır.
 
-- **Düzen:** Geniş ekranda (1024 px ve üstü) sol yarıda görsel, sağ yarıda içerik. Dar ekranda görsel üstte bir şerittir.
-- **Görsel:** Koyu karartma katmanının üstünde beyaz marka ve başlık. Fotoğrafçı satırı yok (sahip kararı; Pexels Lisansı atıf istemez, kaynak listede).
-- **Video (yalnız giriş sayfaları):**
+- **Düzen:** Panelde ve sitede aynı kalıp (site 23.12.2026'da geçti, EKSIKLER §5 karar 35): geniş ekranda (1024 px ve üstü) sol yarıda görsel, sağ yarıda form kartı. Dar ekranda görsel üstte bir şerittir.
+- **Görsel:** Marka kartın başındadır. Giriş sayfalarında fotoğrafın üstünde kutusuz, beyaz ve ince bir yazı ile altında koyu bir geçiş var. Fotoğrafçı satırı yok (sahip kararı; Pexels Lisansı atıf istemez, kaynak listede).
+- **Video (yalnız sitenin `/kosullar` sayfası; 23.12.2026'ya kadar site girişindeydi):**
   - Geniş ekranda sessiz, 12 saniyelik bir döngü oynar (sisli göl).
   - Dar ekranda, hareket azaltma açıkken ve veri tasarrufunda video hiç eklenmez; yalnız poster karesi görünür.
   - Sağ üstte durdurma ve oynatma düğmesi var (WCAG 2.2.2). Tercih sekme boyunca hatırlanır.
@@ -147,7 +147,7 @@ flowchart LR
 - **Marka (sahip kararı, 20.12.2026):** görünen ad `birezerve`, logo işareti `b`; panelde "birezerve yönetim". Kod ve paket adları `travel` kalır (docs/03-naming.md "Karar").
 - **Renk paleti, tema ve dil (20.12.2026; sahip kararı aynı gün: "Evet, bunlar olsun"):**
   - Palet sabittir (EKSIKLER karar 29, 21.12.2026: "mavi istemiyorum, Airbnb paletlerini kullan"): panelde airbnb yönetim paleti (`#1B1523 #481E33 #872B48 #B08B9E #DCD8E0 #F6F5F9`), sitede airbnb site paleti (`#2C1822 #7C2137 #B92847 #F7837C #FCD0CD #FFF8F5`). Palet seçici yok. Yeşil ve mavi yok.
-  - İçerik tarafının sağ üstünde iki araç var: açık/koyu tema düğmesi ve TR/EN düğmesi. Tercih tarayıcıda saklanır; depolama kapalıysa sayfa varsayılanla açılır.
+  - Kartın sağ üst köşesinde iki araç var: açık/koyu tema düğmesi ve TR/EN düğmesi. Tercih tarayıcıda saklanır; depolama kapalıysa sayfa varsayılanla açılır.
   - Panelin içi de aynı palettedir: koyu menü `#28334A`, ana düğme `#4756B5`, sayfa zemini `#F5F7FC`, seçili alan `#D5DEF8`, yazı `#111722`. Koyu temada zemin `#111722`, ana düğme `#889AE6` (üstünde koyu yazı).
   - Yerel deneme IdP'si aynı tonların kopyasını taşır (sayfa betiksizdir, panelin CSS'ini yükleyemez).
   - Renkler belirteç dosyalarındadır (`apps/admin/styles/ingot/travel.css`, `apps/web/app/auth-tokens.css`, `apps/api/src/cli/idp-tokens.ts`); bileşende ham renk yok.
@@ -158,7 +158,7 @@ flowchart LR
   - Marka işareti 24 px, marka yazısı 14 px.
   - Alan ve ana düğme geniş ekranda 40 px, dar ekranda 44 px yüksekliğinde (dokunma hedefi). Dar ekranda alan yazısı 16 px kalır (iOS odakta yakınlaştırmasın).
   - Form genişliği en çok 21rem.
-  - Site girişinde fotoğrafın üstünde yalnız küçük marka durur; başlık ve açıklama yazısı yok. Yazı olmadığı için alt gölge de yok. Panel girişinde fotoğrafın üstünde yarı saydam bir yazı katmanı var (aşağıdaki madde).
+  - Giriş sayfalarında fotoğrafın üstünde kısa bir yazı var (aşağıdaki maddeler). Sitenin öbür sayfalarında fotoğrafın üstünde yazı ve gölge yok.
 - **Panel girişinde tek fotoğraflı düzen (sahip, 21.12.2026: "bir tarafa resim olacak", "üstünde yazılar olsun şeffaf", "sana attıklarımı kullan"):**
   - 20.12.2026'da kurulan düzeni (ortada kart, iki yanda fotoğraf) sahip reddetti; o düzen kaldırıldı.
   - Geniş ekranda (1024 px ve üstü) sayfa iki eşit sütundur:
@@ -180,7 +180,14 @@ flowchart LR
     - form kartın içinde kaldı;
     - üç yazı altı sayfada da aynı sırayla geçiyor;
     - hangi fotoğrafın hangi sayfada olduğu (aşağıdaki tablo).
-  - Site girişi şimdilik iki sütunlu kalıpta (solda fotoğraf); bu değişiklikte dokunulmadı. Sitenin genel tasarımıyla birlikte ele alınacak (EKSIKLER §5 karar 23).
+- **Site girişi panelin düzeninde (sahip onayı, 23.12.2026: "Evet, pushla"; EKSIKLER §5 karar 35):**
+  - Yerleşim, ölçüler, koleksiyon geçişi ve durdurma düğmesi panelle aynıdır; renkler sitenin airbnb paletidir. Kart zemini açıkta `#fdeeea`, koyuda `#341d29`.
+  - `/giris`: sahibin üç fotoğrafı sırayla geçer. Yazılar yalnız sitenin bugün yaptığı işi anlatır:
+    - "Hafta sonu planların tek yerde" / "Kamp, bungalov ve aktiviteler doğrulanmış veriyle bir arada.";
+    - "Yola çıkmadan önce bak" / "Tesis bilgisinin ne zaman doğrulandığı sayfasında yazar.";
+    - "Rezervasyon tesisin kendi kanalından" / "Bu sitede ödeme alınmaz." EN karşılıkları var.
+  - Öbür beş sayfa (giriş bağlantısı, e-posta izni, abonelikten çıkış, gizlilik, hizmet sözleşmesi) aynı karttadır; her birinde yalnız kendi fotoğrafı durur, geçiş ve yazı yok.
+  - Eski kartsız kalıp (`AuthPhotoLayout`) kullanılmadığı için kaldırıldı.
 - **Her sayfanın kendi fotoğrafı (sahip, 20.12.2026; panel sütunu 21.12.2026):**
 
   | Uygulama | Sayfa | Fotoğraf |
@@ -191,12 +198,12 @@ flowchart LR
   | Panel | `/giris#gizlilik` | sade-masa |
   | Panel | `/giris#kosullar` | sade-yemek-odasi |
   | Panel | `/giris/donus` | kapida-bavul |
-  | Site | `/giris` | sisli-gol (geniş ekranda video) |
+  | Site | `/giris` | kapida-bavul (ardından sade-yemek-odasi, sade-masa) |
   | Site | `/giris/baglanti` | palmiye-ucak |
   | Site | `/bekleme/onay` | sahilde-ucak |
   | Site | `/eposta/cik` | gece-orman-kampi |
   | Site | `/gizlilik` | sade-oturma-odasi |
-  | Site | `/kosullar` | sade-masa |
+  | Site | `/kosullar` | sisli-gol (geniş ekranda video) |
 
   Panelde yalnız sahibin 21.12.2026'da gönderdiği üç fotoğraf kullanılır; altı sayfa bu üçünü paylaşır. Panel girişinde video yok.
   Katalogda on bir fotoğraf var; hepsi sahibin gönderdiği dosyalardır. `kapida-bavul` fotoğrafında iki kişi var, birinin yüzü kısmen görünüyor; sahibin isteğiyle kullanıldı (EKSIKLER §5 karar 22). Sahibin gönderdiği iki iç mekân dosyasındaki okunabilir QR kod depoya girmedi; katalogdaki bulanık sürümler kullanılıyor. Kaynaklar: `packages/auth-layout/FOTOGRAF_KAYNAKLARI.md`.

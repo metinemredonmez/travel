@@ -1,7 +1,5 @@
 export { AuthCardLayout, type AuthCardLayoutProps } from './auth-card-layout.tsx';
-export { AuthPhotoLayout, type AuthPhotoLayoutProps } from './auth-photo-layout.tsx';
 export {
-  CREDIT,
   type Lang,
   MEDIA_BASE,
   PHOTO_SIZES,

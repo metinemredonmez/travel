@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export default function TermsPage() {
   return (
-    <AuthPage page="terms" photo="sade-masa">
+    <AuthPage page="terms" photo="sisli-gol" video="sisli-gol">
       <LegalText doc="terms" />
     </AuthPage>
   );

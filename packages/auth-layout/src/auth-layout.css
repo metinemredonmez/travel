@@ -1,7 +1,7 @@
 @import './media-tokens.css';
-/* Fotoğraflı giriş kalıbı (auth-photo-layout.tsx, auth-video.tsx). Önek: ap-. Fotoğrafçı satırı yok (sahip kararı, 20.12.2026). Satır içi stil yok; uygulama zemin ve yazı rengini
-   --ap-surface ve --ap-ink ile ya da kök öğeye verdiği sınıfla belirler. Fotoğraf tarafı her temada aynı: fotoğraf,
-   üstünde koyu karartma ve beyaz yazı (kontrast fotoğraftan bağımsız). */
+/* Giriş kalıbının ortak temeli: zemin, fotoğraf bölgesi, video, araçlar. Önek: ap-. Kart ve fotoğraf koleksiyonu
+   aşağıda, önek ac- (auth-card-layout.tsx). Fotoğrafçı satırı yok (sahip kararı, 20.12.2026). Satır içi stil yok;
+   uygulama zemin ve yazı rengini --ap-surface ve --ap-ink ile belirler. */
 
 .ap-root {
   position: relative;
@@ -42,39 +42,7 @@
   animation: ap-fade 420ms ease-out both;
 }
 
-.ap-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    linear-gradient(to top, var(--ap-shade), var(--ap-safe) 5rem, transparent 13rem),
-    linear-gradient(var(--ap-shade), var(--ap-safe) 3.5rem, transparent 10rem);
-}
-/* Fotoğrafın üstünde yazı yoksa (yalnız marka) alt gölge de yok: fotoğraf olduğu gibi görünür. */
-.ap-media:not(:has(.ap-copy)) .ap-scrim {
-  background: linear-gradient(var(--ap-shade), var(--ap-safe) 3.5rem, transparent 9rem);
-}
-
-.ap-overlay {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.25rem 1.25rem;
-  min-height: 0;
-}
-
-.ap-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 400;
-  letter-spacing: -0.005em;
-}
-
-/* Marka işareti: fotoğrafın üstünde damla biçiminde harf. */
+/* Marka işareti: damla biçiminde harf. */
 .ap-mark {
   display: inline-grid;
   place-items: center;
@@ -87,42 +55,6 @@
   font-size: 1rem;
   line-height: 1;
   font-weight: 400;
-}
-
-/* Sade görünüm (sahip, 20.12.2026): fotoğraf öne çıkar; üstündeki yazı küçük ve ince, kalın yazı yok. */
-.ap-copy {
-  max-width: 24rem;
-  text-wrap: balance;
-}
-
-.ap-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 400;
-  line-height: 1.35;
-  letter-spacing: -0.005em;
-}
-
-.ap-lead {
-  display: none;
-  margin: 0.25rem 0 0;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--ap-white);
-}
-
-.ap-panel {
-  grid-row: 2;
-  grid-column: 1;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 4.5rem 1.5rem 2rem;
-}
-
-.ap-panel-inner {
-  width: 100%;
-  max-width: 21rem;
 }
 
 /* Geniş ekran: iki sütun, fotoğraf sol yarıda ve sayfa kaydırılsa da yerinde. */
@@ -139,25 +71,6 @@
     top: 0;
     height: 100vh;
     height: 100dvh;
-  }
-
-  .ap-overlay {
-    padding: 3rem;
-  }
-
-  .ap-title {
-    font-size: 1.125rem;
-  }
-
-  .ap-lead {
-    display: block;
-  }
-
-  .ap-panel {
-    grid-row: 1;
-    grid-column: 2;
-    align-items: center;
-    padding: 7rem 3rem 5rem;
   }
 }
 
@@ -187,7 +100,7 @@
   opacity: 1;
 }
 
-/* Durdurma düğmesi sağ üstte, marka satırıyla aynı hizada (alttaki başlıkla çakışmaz). */
+/* Durdurma düğmesi sağ üstte, marka satırıyla aynı hizada (alttaki yazıyla çakışmaz). */
 .ap-video-toggle {
   position: absolute;
   top: 2.625rem;
@@ -264,8 +177,6 @@
 }
 @media (max-width: 1023px) {
   .ap-media { min-height: max-content; }
-  .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 2.5rem, var(--ap-mid) 50%, var(--ap-safe) calc(100% - 2.5rem), var(--ap-shade)); }
-  .ap-media:not(:has(.ap-copy)) .ap-scrim { background: linear-gradient(var(--ap-shade), var(--ap-safe) 2.5rem, transparent 6.5rem); }
 }
 
 /* Kartlı giriş kalıbı (auth-card-layout.tsx; sahip isteği, 21.12.2026): fotoğraf TEK tarafta ve o yarıyı kenardan

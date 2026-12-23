@@ -1598,8 +1598,36 @@ taklit edildi.
 
 ### Öneri
 
-- Sitenin girişini panelin yerleşimine ve sahibin fotoğraflarına taşımak (önce ekran görüntüsüyle onay).
+- ~~Sitenin girişini panelin yerleşimine ve sahibin fotoğraflarına taşımak~~ Yapıldı (bölüm 23).
 - Panelin telefondaki fotoğraf şeridini kısaltmak.
+
+## 23. Sitenin girişi panelin düzeninde (23.12.2026)
+
+Sitenin girişi ve öbür beş fotoğraflı sayfası panelin kartlı düzenine geçti (EKSIKLER §5 karar 35). Ekran görüntüleri
+sahibe gösterildi, onaydan sonra commit edildi. Kullanılmayan eski kalıp kaldırıldı. Ortam: üretim derlemesi, bu
+Mac'teki Chrome (başsız), giriş yanıtları tarayıcıda taklit edildi.
+
+### Doğrulanmış
+
+- `/giris`: üç fotoğraf ve üç yazı, açık ve koyu tema, 1440, 1024, 390 ve 320 px; taşma yok, 400'den kalın yazı yok,
+  düşük kontrastlı yazı yok (`docs/denetim/2026-12-23/site-01-giris-masaustu.jpg`, `docs/denetim/2026-12-23/site-02-giris-telefon.jpg`).
+- Bölüm 22'deki düzeltmeler yeni düzende de çalışıyor: yanlış kodda odak kod alanında, hata alana bağlı, kod adımında
+  e-posta açıklaması yok.
+- Geçişi durdurma düğmesi çalışıyor ve adı "Fotoğraf geçişini sürdür" oluyor (WCAG 2.2.2).
+- Giriş bağlantısı, e-posta izni, abonelikten çıkış, gizlilik ve hizmet sözleşmesi sayfaları aynı kartta
+  (`docs/denetim/2026-12-23/site-03-diger-sayfalar.jpg`).
+- Kart üstündeki yazı, alan kenarı ve fotoğraf üstündeki yazının kontrastı site için de testte (`palettes.test.ts`).
+
+### Test edilmedi
+
+- Safari, gerçek telefon, ekran okuyucu programı, gerçek arka uçla giriş.
+- Giriş bağlantısı, onay ve abonelikten çıkış formları deneme bağlantısıyla açıldı; düğmeleri gerçek arka uca karşı
+  denenmedi.
+
+### Açık soru
+
+- `kapida-bavul` fotoğrafında yüzü kısmen seçilen kişinin model izni yok; fotoğraf artık herkese açık olacak sitede,
+  üstünde tanıtım yazısıyla görünüyor. Yayından önce hukukçuya sorulmalı **[HUKUK-UZMAN]**.
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

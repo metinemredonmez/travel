@@ -1,18 +1,7 @@
 .ap-root {
   --ap-white: #fff;
-  --ap-mid: rgb(6 20 27 / 0.24);
   --ap-safe: rgb(6 20 27 / 0.62);
   --ap-shade: rgb(6 20 27 / 0.88);
-}
-
-/* Koyu fotoğraflar (gece kampı, ormandaki uçak, alacakaranlıkta sahil) zaten beyaz yazıyı taşır: karartma hafif
-   kalır, fotoğraf görünür. Açık ve sisli fotoğraflarda güçlü karartma beyaz yazının kontrastı için gerekir. */
-.ap-media[data-photo='gece-orman-kampi'],
-.ap-media[data-photo='ormanda-ucak'],
-.ap-media[data-photo='sahilde-ucak'] {
-  --ap-mid: rgb(6 20 27 / 0.08);
-  --ap-safe: rgb(6 20 27 / 0.28);
-  --ap-shade: rgb(6 20 27 / 0.55);
 }
 
 /* Görsel başına zemin rengi (yüklenmeden önce) ve kırpma odağı: catalog.ts ile aynı (test denetler). Video posterle

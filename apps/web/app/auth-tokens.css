@@ -11,6 +11,12 @@
   --tr-100: #fff8f5;
   --ap-surface: light-dark(var(--tr-100), var(--tr-900));
   --ap-field: light-dark(#ffffff, #3a2230);
+  /* Form kartı: ince ama renkli (sahip, 21.12.2026). */
+  --ap-card: light-dark(#fdeeea, #341d29);
+  --ap-card-line: light-dark(#f6d8d1, #57323f);
+  /* Fotoğrafın üstündeki yazının altındaki koyu geçiş (kutu yok) ve yazının rengi. */
+  --ap-scrim: rgb(44 24 34 / 0.68);
+  --ap-photo-ink: #ffffff;
   --ap-ink: light-dark(var(--tr-900), var(--tr-100));
   --ap-muted: light-dark(#6e5a60, #d2bfc5);
   --ap-accent: light-dark(var(--tr-700), var(--tr-500));
@@ -18,5 +24,5 @@
   --ap-line: light-dark(#9a7d87, #8a6f79);
   --ap-error: light-dark(#9a2335, #ffa3a3);
   --ap-focus: var(--ap-accent);
-  --ap-soft: light-dark(#fdeae6, #44283a);
+  --ap-soft: light-dark(#fadcd6, #4b2c3c);
 }

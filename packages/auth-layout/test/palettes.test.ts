@@ -69,7 +69,7 @@ test('paletler kilitli: panelde ve sitede airbnb paletleri; seçici yok', () => 
     assert.equal(web.get(`--tr-${step}`), AIRBNB_SITE[i], `site --tr-${step}`);
   });
   for (const css of [ADMIN_CSS, WEB_CSS]) assert.ok(!css.includes('data-palette'), 'palet seçeneği kalmadı');
-  const layout = ['auth-photo-layout.tsx', 'auth-card-layout.tsx', 'auth-picture.tsx', 'preferences.tsx']
+  const layout = ['auth-card-layout.tsx', 'auth-picture.tsx', 'preferences.tsx']
     .map((file) => read('packages', 'auth-layout', 'src', file)).join('\n');
   assert.ok(!/palette|<select/.test(layout), 'kalıpta palet seçici yok');
 });
@@ -145,11 +145,11 @@ test('giriş ekranlarında kontrast (WCAG 2.2 AA), açık ve koyu', () => {
   }
 });
 
-test('panelin kartlı girişinde kart üstünde kontrast (WCAG 2.2 AA), açık ve koyu', () => {
-  const v = vars(ADMIN_CSS, '.tr-auth');
-  for (const dark of [false, true]) {
+test('kartlı girişte kart üstünde kontrast (WCAG 2.2 AA), panel ve site, açık ve koyu', () => {
+  for (const [app, css] of [['panel', ADMIN_CSS], ['site', WEB_CSS]] as const) for (const dark of [false, true]) {
+    const v = vars(css, '.tr-auth');
     const c = (role: string) => resolve(v, `--ap-${role}`, dark);
-    const where = `panel kart ${dark ? 'koyu' : 'açık'}`;
+    const where = `${app} kart ${dark ? 'koyu' : 'açık'}`;
     atLeast(`${where} yazı`, c('ink'), c('card'), 4.5);
     atLeast(`${where} ikincil yazı`, c('muted'), c('card'), 4.5);
     atLeast(`${where} bağlantı`, c('accent'), c('card'), 4.5);
@@ -172,12 +172,14 @@ function over(layer: string, backdrop: string): string {
 }
 
 test('fotoğrafın üstündeki yazı, altındaki koyu geçişle en açık fotoğrafta da okunur (WCAG 2.2 AA)', () => {
-  const v = vars(ADMIN_CSS, '.tr-auth');
-  const scrim = v.get('--ap-scrim') ?? '';
-  const alpha = Number(/\/ (0?\.\d+)\)$/.exec(scrim)?.[1]);
-  assert.ok(alpha >= 0.5 && alpha <= 0.8, `geçiş fotoğrafı örtmez (${alpha})`);
-  const ink = resolve(v, '--ap-photo-ink', false);
-  for (const backdrop of ['#ffffff', '#f6f5f9', '#ffe9c8']) atLeast(`fotoğraf yazısı, zemin ${backdrop}`, ink, over(scrim, backdrop), 4.5);
+  for (const [app, css] of [['panel', ADMIN_CSS], ['site', WEB_CSS]] as const) {
+    const v = vars(css, '.tr-auth');
+    const scrim = v.get('--ap-scrim') ?? '';
+    const alpha = Number(/\/ (0?\.\d+)\)$/.exec(scrim)?.[1]);
+    assert.ok(alpha >= 0.5 && alpha <= 0.8, `${app}: geçiş fotoğrafı örtmez (${alpha})`);
+    const ink = resolve(v, '--ap-photo-ink', false);
+    for (const backdrop of ['#ffffff', '#f6f5f9', '#ffe9c8']) atLeast(`${app} fotoğraf yazısı, zemin ${backdrop}`, ink, over(scrim, backdrop), 4.5);
+  }
 });
 
 test('panelin içinde kontrast (WCAG 2.2 AA), açık ve koyu', () => {

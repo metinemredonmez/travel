@@ -221,9 +221,6 @@ export const MEDIA_BASE = '/auth-media/';
 /** Geniş ekranda görsel sol yarıyı, dar ekranda üst şeridi kaplar. Preload ile aynı değer olmalı (çift indirme olmaz). */
 export const PHOTO_SIZES = '(min-width: 1024px) 50vw, 100vw';
 
-/** Görsel bölgesinin erişilebilir adı. */
-export const CREDIT: Record<Lang, string> = { tr: 'Fotoğraf', en: 'Photo' };
-
 /** Video durdurma düğmesi (WCAG 2.2.2: 5 saniyeden uzun kendiliğinden oynayan hareket durdurulabilir olmalı). */
 export const VIDEO_LABELS: Record<Lang, { pause: string; play: string }> = {
   tr: { pause: 'Arka plan videosunu durdur', play: 'Arka plan videosunu oynat' },

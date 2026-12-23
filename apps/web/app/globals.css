@@ -182,67 +182,72 @@ body:has(.ap-root) {
 .ap-root { color-scheme: light dark; }
 [data-theme='light'] .ap-root { color-scheme: light; }
 [data-theme='dark'] .ap-root { color-scheme: dark; }
-.ap-panel p { margin-block: 0.5rem; overflow-wrap: anywhere; }
-.ap-panel input::placeholder { color: var(--ap-muted); opacity: 1; }
-.ap-panel :is(a,button.link) { display: inline-flex; min-height: 44px; align-items: center; }
-.ap-panel button.link { justify-self: center; text-underline-offset: 4px; }
-.ap-panel button:not(.link) { width: 100%; }
-.ap-panel button:hover { text-decoration: underline; }
+.ac-body p { margin-block: 0.5rem; overflow-wrap: anywhere; }
+/* Formsuz kısa durum (bozuk bağlantı, girişten sonra): ortalı başlığın altında ortalı. */
+.ac-body section:not(:has(form, dl)) { text-align: center; justify-items: center; }
+.ac-body input::placeholder { color: var(--ap-muted); opacity: 1; }
+.ac-body :is(a,button.link) { display: inline-flex; min-height: 44px; align-items: center; }
+.ac-body button.link { justify-self: center; text-underline-offset: 4px; }
+.ac-body button:not(.link) { width: 100%; }
+.ac-body button:hover { text-decoration: underline; }
 
 /* Sade görünüm (sahip, 20.12.2026): kalın yazı yok; alan ve düğme geniş ekranda 40 px, dar ekranda 44 px. Dar ekranda
    alan yazısı 16 px kalır (iOS odakta yakınlaştırmasın). */
-.ap-panel { font-size: 0.875rem; }
+.ac-body { font-size: 0.875rem; }
 
-.ap-panel h1 {
+.ac-body h1 {
   margin: 0 0 0.375rem;
   font-weight: 400;
   font-size: 1.5rem;
   line-height: 1.25;
   letter-spacing: -0.02em;
+  text-align: center;
 }
 
 /* Başlığın altındaki kısa açıklama; formdan önce boşluk bırakır. */
-.ap-panel .auth-lead {
+.ac-body .auth-lead {
   margin: 0 0 1.5rem;
+  text-align: center;
+  text-wrap: balance;
   color: var(--ap-muted);
 }
 
-.ap-panel label {
+.ac-body label {
   font-size: 0.875rem;
   font-weight: 400;
   color: var(--ap-muted);
 }
 
 /* Ana düğme formun tam genişliğinde (klasik giriş görünümü). */
-.ap-panel button.ap-block {
+.ac-body button.ap-block {
   justify-self: stretch;
   margin-top: 0.25rem;
 }
 
-.ap-panel .ap-legal {
+.ac-body .ap-legal {
   margin-top: 0.5rem;
   font-size: 0.8125rem;
 }
 /* Cümle içindeki bağlantı satır yüksekliğini bozmaz (WCAG 2.5.8: satır içi bağlantı istisnası). */
-.ap-panel .ap-legal a { display: inline; min-height: 0; }
+.ac-body .note a { display: inline; min-height: 0; }
 
 /* Kalın yazı yok: vurgu renkle verilir. */
-.ap-panel strong { font-weight: 400; color: var(--ap-ink); }
+.ac-body strong { font-weight: 400; color: var(--ap-ink); }
 
 /* Gizlilik ve hizmet sözleşmesi: kısa başlık + tek cümle. */
-.ap-panel .ap-terms { display: grid; gap: 0.75rem; margin: 0; }
-.ap-panel .ap-terms dt { color: var(--ap-ink); }
-.ap-panel .ap-terms dd { margin: 0; color: var(--ap-muted); }
-.ap-panel .ap-back { margin: 0.25rem 0 0; text-align: center; }
+.ac-body .ap-terms { display: grid; gap: 0.75rem; margin: 0; }
+.ac-body .ap-terms dt { color: var(--ap-ink); }
+.ac-body .ap-terms dd { margin: 0; color: var(--ap-muted); }
+.ac-body .ap-back { margin: 0.25rem 0 0; text-align: center; }
 
-.ap-panel form,
-.ap-panel section {
+.ac-body form,
+.ac-body section {
   gap: 0.5rem;
   min-width: 0;
 }
 
-.ap-panel input,
-.ap-panel select {
+.ac-body input,
+.ac-body select {
   box-sizing: border-box;
   width: 100%;
   min-height: 2.75rem;
@@ -254,16 +259,16 @@ body:has(.ap-root) {
   font-size: 1rem;
 }
 
-.ap-panel input[aria-invalid='true'] {
+.ac-body input[aria-invalid='true'] {
   border-color: var(--ap-error);
 }
 
 /* Girişten sonra odağın gittiği cümle: tıklanabilir değil, çerçeve gerekmez. */
-.ap-panel p[tabindex='-1']:focus {
+.ac-body p[tabindex='-1']:focus {
   outline: none;
 }
 
-.ap-panel button:not(.link) {
+.ac-body button:not(.link) {
   min-height: 2.75rem;
   padding: 0.5rem 1rem;
   border: 0;
@@ -276,38 +281,38 @@ body:has(.ap-root) {
 }
 
 @media (min-width: 1024px) {
-  .ap-panel input,
-  .ap-panel select {
+  .ac-body input,
+  .ac-body select {
     min-height: 2.5rem;
     font-size: 0.875rem;
   }
-  .ap-panel button:not(.link) { min-height: 2.5rem; }
+  .ac-body button:not(.link) { min-height: 2.5rem; }
 }
 
-.ap-panel button.link {
+.ac-body button.link {
   color: var(--ap-ink);
 }
 
-.ap-panel a {
+.ac-body a {
   color: var(--ap-accent);
   text-underline-offset: 2px;
 }
 
-.ap-panel button:disabled {
+.ac-body button:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-.ap-panel :focus-visible {
+.ac-body :focus-visible {
   outline: 2px solid var(--ap-focus);
   outline-offset: 2px;
 }
 
-.ap-panel .note {
+.ac-body .note {
   color: var(--ap-muted);
 }
 
-.ap-panel .error {
+.ac-body .error {
   color: var(--ap-error);
 }
 

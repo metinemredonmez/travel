@@ -1,6 +1,6 @@
 'use client';
 
-import { AuthPhotoLayout, Preferences, type Lang, type PhotoName, type VideoName } from '@travel/auth-layout';
+import { AuthCardLayout, Preferences, type Lang, type PhotoName, type VideoName } from '@travel/auth-layout';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import './auth-tokens.css';
 
@@ -30,6 +30,26 @@ const titles = {
   privacy: ['Gizlilik', 'Privacy'],
   terms: ['Hizmet sözleşmesi', 'Terms of service'],
 } as const;
+
+// Giriş sayfasında sahibin üç fotoğrafı yavaşça birbirine geçer; her birinin üstünde sitenin bugün gerçekten yaptığı
+// işi anlatan kısa bir yazı var. Öbür sayfalarda yalnız sayfanın kendi fotoğrafı durur, üstünde yazı yoktur.
+const LOGIN_PHOTOS: readonly PhotoName[] = ['kapida-bavul', 'sade-yemek-odasi', 'sade-masa'];
+const LOGIN_CAPTIONS: Record<Lang, { title: string; lead: string }[]> = {
+  tr: [
+    { title: 'Hafta sonu planların tek yerde', lead: 'Kamp, bungalov ve aktiviteler doğrulanmış veriyle bir arada.' },
+    { title: 'Yola çıkmadan önce bak', lead: 'Tesis bilgisinin ne zaman doğrulandığı sayfasında yazar.' },
+    { title: 'Rezervasyon tesisin kendi kanalından', lead: 'Bu sitede ödeme alınmaz.' },
+  ],
+  en: [
+    { title: 'Your weekend plans in one place', lead: 'Camps, bungalows and activities, together with verified data.' },
+    { title: 'Check before you set off', lead: 'Each place shows when its details were last verified.' },
+    { title: 'Book through the place itself', lead: 'This site takes no payments.' },
+  ],
+};
+const MOTION: Record<Lang, { pause: string; play: string }> = {
+  tr: { pause: 'Fotoğraf geçişini durdur', play: 'Fotoğraf geçişini sürdür' },
+  en: { pause: 'Pause the photos', play: 'Play the photos' },
+};
 
 export function AuthPage({ photo, video, page, children }: {
   photo: PhotoName;
@@ -87,9 +107,10 @@ export function AuthPage({ photo, video, page, children }: {
   };
   return (
     <Language.Provider value={lang}>
-      <AuthPhotoLayout
+      <AuthCardLayout
         photo={photo}
         {...(video === undefined ? {} : { video })}
+        {...(page === 'login' ? { photos: LOGIN_PHOTOS, captions: LOGIN_CAPTIONS[lang], motionLabels: MOTION[lang] } : {})}
         lang={lang}
         className="tr-auth"
         tools={<Preferences lang={lang} dark={dark} onLanguage={onLanguage} onTheme={onTheme} />}
@@ -97,7 +118,7 @@ export function AuthPage({ photo, video, page, children }: {
       >
         <h1>{title}</h1>
         {children}
-      </AuthPhotoLayout>
+      </AuthCardLayout>
     </Language.Provider>
   );
 }

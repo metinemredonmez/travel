@@ -6,7 +6,7 @@ Sayfada fotoğrafçı satırı yok (sahip kararı, 20.12.2026). Pexels Lisansı 
 
 ## Liste
 
-Tarih: 20.12.2026; panel sütunu ve `kapida-bavul` satırı 21.12.2026.
+Tarih: 20.12.2026; panel sütunu ve `kapida-bavul` satırı 21.12.2026; web girişi ve hizmet sözleşmesi 23.12.2026.
 
 - Fotoğrafları sahip Pexels'ten indirdi (dosya adları `pexels-<fotoğrafçı>-<kimlik>.jpg`). Her dosya, adındaki kimlikle Pexels sayfasına eşlendi ve görselle karşılaştırıldı.
 - Videoyu sahibin onayıyla biz indirdik (Pexels'in 1080×1920 dosyası).
@@ -16,10 +16,10 @@ Tarih: 20.12.2026; panel sütunu ve `kapida-bavul` satırı 21.12.2026.
 
 | Dosya adı | Konu | Fotoğrafçı | Pexels sayfası | Kullanıldığı sayfa |
 |---|---|---|---|---|
-| kapida-bavul | Kapıdan bavulla giren iki kişi | cottonbro studio | https://www.pexels.com/photo/two-women-inside-the-house-7128343/ | Panel girişi (/giris); panel giriş dönüşü (/giris/donus) |
-| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Panel kayıt (/giris#kayit); panel hizmet sözleşmesi (/giris#kosullar) |
-| sade-masa | Ahşap yemek masası, yakın çekim | Juan Tapias | https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/ | Panel şifremi unuttum (/giris#sifremi-unuttum); panel gizlilik (/giris#gizlilik); web hizmet sözleşmesi (/kosullar) |
-| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Web girişi (/giris) |
+| kapida-bavul | Kapıdan bavulla giren iki kişi | cottonbro studio | https://www.pexels.com/photo/two-women-inside-the-house-7128343/ | Panel girişi (/giris); panel giriş dönüşü (/giris/donus); web girişi (/giris), ilk sırada |
+| sade-yemek-odasi | Sade yemek köşesi | Juan Tapias | https://www.pexels.com/photo/modern-minimalist-dining-room-with-wooden-accents-29559667/ | Panel kayıt (/giris#kayit); panel hizmet sözleşmesi (/giris#kosullar); web girişi (/giris) |
+| sade-masa | Ahşap yemek masası, yakın çekim | Juan Tapias | https://www.pexels.com/photo/elegant-scandinavian-dining-room-interior-design-29559675/ | Panel şifremi unuttum (/giris#sifremi-unuttum); panel gizlilik (/giris#gizlilik); web girişi (/giris) |
+| sisli-gol | Sisli göl (videonun ilk karesi, poster) | Ksenya Loboda | https://www.pexels.com/video/serene-morning-fog-over-calm-lake-waters-29007218/ | Web hizmet sözleşmesi (/kosullar) |
 | gece-orman-kampi | Gece ormanda kamp ateşi | Diego Santiago | https://www.pexels.com/photo/people-camping-in-forest-4063476/ | Web abonelikten çıkış (/eposta/cik) |
 | sade-oturma-odasi | Sade oturma odası | Andrea Davis | https://www.pexels.com/photo/brown-wooden-table-near-brown-couch-12931939/ | Web gizlilik (/gizlilik) |
 | palmiye-ucak | Palmiyelerin üstünden geçen uçak | Javon Swaby | https://www.pexels.com/photo/low-angle-view-of-plane-passing-above-coconut-trees-2805672/ | Web giriş bağlantısı (/giris/baglanti) |
@@ -108,6 +108,6 @@ Pexels Lisansı değiştirmeye izin verir.
 - Pexels Lisansı model ve mülk izni (release) sağlamaz. Bu yüzden iki kullanım ayrıca değerlendirilmeli **[HUKUK-UZMAN]**:
   - iç mekân fotoğrafları ve ormandaki uçak gövdesi gibi tanınabilir özel mülk görünen görsellerin reklam ya da pazarlama malzemesinde kullanılması;
   - kişi görünen kamp fotoğraflarının aynı amaçla kullanılması;
-  - `kapida-bavul`: yüzü kısmen seçilen kişinin model izni yok; fotoğrafın üstünde ürünü anlatan yazı duruyor. Pexels Lisansı "kişinin onayı varmış gibi göstermeyi" yasaklar; giriş sayfasındaki bu kullanımın sınırda olup olmadığı yayından önce değerlendirilmeli.
+  - `kapida-bavul`: yüzü kısmen seçilen kişinin model izni yok; fotoğrafın üstünde ürünü anlatan yazı duruyor. Pexels Lisansı "kişinin onayı varmış gibi göstermeyi" yasaklar; giriş sayfasındaki bu kullanımın (23.12.2026'dan beri herkese açık olacak sitede de) sınırda olup olmadığı yayından önce değerlendirilmeli.
 
   Giriş sayfasındaki dekoratif kullanım için şu an engel görülmedi.
