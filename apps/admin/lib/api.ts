@@ -55,6 +55,11 @@ export type AdminMedia = AdminSchemas['AdminMedia'];
 // ADM-04: tazelik panosu (A-09).
 export type FreshnessTask = AdminSchemas['FreshnessTask'];
 export type FreshnessSummary = AdminSchemas['FreshnessSummary'];
+// ADM-05: affiliate partnerler, dış bağlantılar ve izinli alan adları (A-13).
+export type AffiliatePartner = AdminSchemas['AffiliatePartner'];
+export type OutboundLink = AdminSchemas['AdminOutboundLink'];
+export type OutboundDomain = AdminSchemas['OutboundDomain'];
+export type DomainRequest = AdminSchemas['DomainRequest'];
 export type UploadRequest = AdminSchemas['UploadRequestInput'];
 export type UploadTicket = AdminSchemas['UploadTicket'];
 export const ADMIN_ROLES: readonly AdminRole[] = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
@@ -382,6 +387,27 @@ export const api = {
   completeUpload: (mediaId: string) => call<AdminMedia>('POST', `/admin/v1/media/${seg(mediaId)}/complete`),
   updateMedia: (mediaId: string, input: AdminSchemas['MediaPatch']) => call<AdminMedia>('PATCH', `/admin/v1/media/${seg(mediaId)}`, input),
   deleteMedia: (mediaId: string, version: number) => call<void>('DELETE', `/admin/v1/media/${seg(mediaId)}?${qs({ version: String(version) })}`),
+  affiliatePartners: (cursor?: string) => call<Page<AffiliatePartner>>('GET', `/admin/v1/affiliate-partners?${qs({ cursor, limit: '100' })}`),
+  createAffiliatePartner: (input: AdminSchemas['AffiliatePartnerInput']) => call<AffiliatePartner>('POST', '/admin/v1/affiliate-partners', input),
+  updateAffiliatePartner: (partnerId: string, input: AdminSchemas['AffiliatePartnerPatch']) =>
+    call<AffiliatePartner>('PATCH', `/admin/v1/affiliate-partners/${seg(partnerId)}`, input),
+  outboundLinks: (q: { placeId?: string; kind?: string; partnerId?: string; state?: string; source?: string; q?: string; cursor?: string }) =>
+    call<Page<OutboundLink>>('GET', `/admin/v1/outbound-links?${qs({ ...q, limit: '50' })}`),
+  createOutboundLink: (input: AdminSchemas['OutboundLinkInput']) => call<OutboundLink>('POST', '/admin/v1/outbound-links', input),
+  updateOutboundLink: (linkId: string, input: AdminSchemas['OutboundLinkPatch']) => call<OutboundLink>('PATCH', `/admin/v1/outbound-links/${seg(linkId)}`, input),
+  deleteOutboundLink: (linkId: string, version: number) => call<void>('DELETE', `/admin/v1/outbound-links/${seg(linkId)}?${qs({ version: String(version) })}`),
+  outboundDomains: (q: { q?: string; purpose?: string; state?: string; cursor?: string }) =>
+    call<Page<OutboundDomain>>('GET', `/admin/v1/outbound-domains?${qs({ ...q, limit: '50' })}`),
+  revokeOutboundDomain: (domain: string, reason: string) => call<OutboundDomain>('POST', `/admin/v1/outbound-domains/${seg(domain)}/revoke`, { reason }),
+  domainRequests: (q: { status?: string; cursor?: string }) =>
+    call<Page<DomainRequest>>('GET', `/admin/v1/outbound-domain-requests?${qs({ ...q, limit: '50' })}`),
+  requestDomain: (input: AdminSchemas['DomainRequestInput']) => call<DomainRequest>('POST', '/admin/v1/outbound-domain-requests', input),
+  approveDomainRequest: (requestId: string, input: AdminSchemas['DomainNoteInput']) =>
+    call<DomainRequest>('POST', `/admin/v1/outbound-domain-requests/${seg(requestId)}/approve`, input),
+  rejectDomainRequest: (requestId: string, input: AdminSchemas['DomainReasonInput']) =>
+    call<DomainRequest>('POST', `/admin/v1/outbound-domain-requests/${seg(requestId)}/reject`, input),
+  withdrawDomainRequest: (requestId: string, input: AdminSchemas['DomainNoteInput']) =>
+    call<DomainRequest>('POST', `/admin/v1/outbound-domain-requests/${seg(requestId)}/withdraw`, input),
   /** Kanıtın 60 saniyelik adresi; her açılış denetim kaydına yazılır. */
   evidenceUrl: async (mediaId: string) => ownMediaUrl((await call<AdminSchemas['SignedDownload']>('POST', `/admin/v1/media/${seg(mediaId)}/download-url`)).url),
   logout: async () => {

@@ -10,6 +10,7 @@ import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { optionText, type PlaceTabProps, useAttemptKey, useCatalog, useLoad, useOptions, useWrite } from './hooks';
 import { GuardedLink, LeaveGuard } from './leave-guard';
 import { LicensePanel } from './license-panel';
+import { PlaceLinks } from '@/components/outbound/links';
 import { PlaceAudit, PlannedTab } from './tab-audit';
 import { ContactsTab } from './tab-contacts';
 import { ExperiencesTab } from './tab-experiences';
@@ -88,7 +89,7 @@ export function PlaceDetail({ id, tab: wanted, item, go }: { id: string; tab: st
         </div>
       )}
       {tab === 'medya' && <PlaceMedia {...props} />}
-      {tab === 'dis-baglantilar' && <PlannedTab id="outbound" />}
+      {tab === 'dis-baglantilar' && <PlaceLinks place={place} item={item} onItem={props.onItem} />}
       {tab === 'bildirimler' && <PlannedTab id="reports" />}
       {tab === 'revizyonlar' && <RevisionTable placeId={place.id} />}
       {tab === 'denetim' && <PlaceAudit placeId={place.id} />}

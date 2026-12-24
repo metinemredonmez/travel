@@ -1,6 +1,7 @@
 // Katalog ekranlarının (A-02 – A-05, A-07) metinleri; lib/i18n.tsx bunları birleştirir. Türkçe asıldır, İngilizce aynı
 // biçimdedir (tip bunu zorunlu tutar). Sabit kodların karşılığı catalog-codes.ts'te.
 import { catalogCodesEn, catalogCodesTr } from './catalog-codes.ts';
+import { outboundEn, outboundTr } from './i18n-outbound.ts';
 
 export const catalogTr = {
   catalogCodes: catalogCodesTr,
@@ -553,8 +554,8 @@ export const catalogTr = {
       emptyMine: 'Son 31 günde bu tesiste sizin yaptığınız bir işlem yok.',
       noChange: 'Bu işlemde değişen alan kaydı yok.',
     },
+    outbound: outboundTr,
     plannedTabs: {
-      outbound: 'Tesisin rezervasyon ve tanıtım bağlantıları, hangi iş ortağına gittiği ve kaç kez açıldığı burada görünecek.',
       reports: 'Kullanıcıların "bu bilgi yanlış" bildirimleri ve verilen kararlar burada görünecek.',
     },
   },
@@ -1113,8 +1114,8 @@ export const catalogEn: CatalogMessages = {
       emptyMine: 'You did nothing on this place in the last 31 days.',
       noChange: 'No changed fields are recorded for this action.',
     },
+    outbound: outboundEn,
     plannedTabs: {
-      outbound: 'Booking and promotion links of the place, the partner each one leads to and how often it was opened will be shown here.',
       reports: 'Reports from users that say "this information is wrong", and the decisions on them, will be shown here.',
     },
   },

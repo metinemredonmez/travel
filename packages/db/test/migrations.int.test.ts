@@ -1205,9 +1205,11 @@ test('sentetik fikstür: yalnız local/ci/staging; idempotent; taslak görünmez
 /** Panel örneklerinin silinebilen satırları: sonraki testler ve API testleri boş tablo bekler. */
 async function clearOperationRows(): Promise<void> {
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
-  for (const table of ['platform.job_run', 'platform.retention_run', 'notifications.email_outbox', 'notifications.sms_outbox', 'platform.analytics_event', 'platform.analytics_counter', 'radar.radar_search']) {
+  await query(migratorUrl, `DELETE FROM outbound.outbound_link WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
+  for (const table of ['outbound.outbound_click', 'outbound.domain_request', 'platform.job_run', 'platform.retention_run', 'notifications.email_outbox', 'notifications.sms_outbox', 'platform.analytics_event', 'platform.analytics_counter', 'radar.radar_search']) {
     await query(migratorUrl, `DELETE FROM ${table}`);
   }
+  await query(migratorUrl, `DELETE FROM outbound.affiliate_partner WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
 }
 
 test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklenince çoğalmaz, yalın fikstür onları yazmaz', async () => {
@@ -1226,6 +1228,9 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(*)::integer FROM platform.job_command WHERE reason LIKE '[TEST]%') AS commands,
                 (SELECT count(*)::integer FROM platform.analytics_event) AS events,
                 (SELECT count(*)::integer FROM radar.radar_search WHERE request_id LIKE 'synthetic-%') AS searches,
+                (SELECT count(*)::integer FROM outbound.affiliate_partner) AS partners,
+                (SELECT count(DISTINCT status)::integer FROM outbound.domain_request) AS domain_requests,
+                (SELECT count(*)::integer FROM outbound.outbound_click) AS clicks,
                 (SELECT sum(decided_trips)::integer FROM platform.admin_north_star(8)) AS decided`,
       )
     )[0];
@@ -11000,6 +11005,92 @@ test('Tazelik panosu (0074; ADM-04, AZ-05, LOG-01, DAT-01): yayında görünen e
   );
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Dış bağlantı yönetimi (0075; ADM-05, EXT-01, AZ-04, BUS-01, LOG-01): alan adı iki kişiyle açılır ve genel uzantı alınmaz; affiliate bağlantı yalnız partnerin onaylı alan adına; durum yayın görünümüyle birebir; temel tablolar panele kapalı; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  // 1. Örnek veri bütün istek durumlarını ve bağlantı engellerini içerir; `live` tam olarak sitede görünenlerdir.
+  assert.deepEqual((await query<{ s: string }>(migratorUrl, 'SELECT DISTINCT status AS s FROM outbound.domain_request ORDER BY 1')).map((r) => r.s), ['approved', 'pending', 'rejected', 'withdrawn']);
+  const states = (await query<{ s: string }>(migratorUrl, 'SELECT DISTINCT state AS s FROM outbound.v_admin_link')).map((r) => r.s);
+  for (const s of ['live', 'disabled', 'domain_revoked', 'place_hidden']) assert.ok(states.includes(s), s);
+  const same = `SELECT (SELECT coalesce(array_agg(id ORDER BY id), '{}') FROM outbound.v_admin_link WHERE state = 'live') = (SELECT coalesce(array_agg(id ORDER BY id), '{}') FROM outbound.v_published_link) AS same`;
+  assert.deepEqual(await query(migratorUrl, same), [{ same: true }]);
+
+  // 2. Tablo kuralları fonksiyondan bağımsız (sahip rolle bile).
+  await inRollback(async ({ q, fail }) => {
+    const ask = (domain: string, extra = '') => `INSERT INTO outbound.domain_request (domain, purpose, requested_by_admin_id${extra === '' ? '' : ', status, decided_by_admin_id, decided_at'}) VALUES ('${domain}', 'direct', '${S.adminSubmitter}'${extra})`;
+    for (const domain of ['com.tr', 'co.uk', 'gov.tr', 'gen.tr']) assert.match(await fail(ask(domain)), /domain_request_suffix_ck/, domain);
+    for (const domain of ['Viator.com', 'viator', '10.0.0.1', 'https://viator.com', 'a_b.com', '-a.com']) assert.match(await fail(ask(domain)), /domain_request_format_ck/, domain);
+    assert.match(await fail(ask('dort-goz.test', `, 'approved', '${S.adminSubmitter}', now()`)), /domain_request_four_eyes_ck/);
+    await q(ask('tek-istek.test'));
+    assert.match(await fail(ask('tek-istek.test')), /domain_request_pending_uq/);
+    assert.match(await fail(`UPDATE outbound.affiliate_partner SET status = 'active' WHERE terms_reviewed_at IS NULL`), /affiliate_partner_terms_ck/);
+    for (const bad of ['pid', 'pid=1&', 'pid=1 2', 'pid=<b>', 'pid=1#x', '?pid=1']) assert.match(await fail(`UPDATE outbound.affiliate_partner SET tracking_query = '${bad}' WHERE id = '${S.partnerTest}'`), /affiliate_partner_tracking_ck/, bad);
+    // Partnerin listesinden çıkan alan adı, bağlantı açık olsa da yayında görünmez.
+    assert.equal((await q(`SELECT 1 FROM outbound.v_published_link WHERE id = '${S.linkAtvAffiliate}'`)).length, 1);
+    await q(`DELETE FROM outbound.partner_domain WHERE partner_id = '${S.partnerTest}'`);
+    assert.equal((await q(`SELECT 1 FROM outbound.v_published_link WHERE id = '${S.linkAtvAffiliate}'`)).length, 0);
+    assert.deepEqual(await q(`SELECT state FROM outbound.v_admin_link WHERE id = '${S.linkAtvAffiliate}'`), [{ state: 'partner_domain' }]);
+    // En uzun eşleşme; benzer ad ve sonek hilesi eşleşmez.
+    const match = async (url: string, kind = 'direct', partner = 'NULL') => (await q<{ d: string | null }>(`SELECT outbound.match_domain('${url}', '${kind}', ${partner}) AS d`))[0]?.d;
+    await q(`INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id, approved_by_admin_id) VALUES ('alt.gol-kenari-bungalov.test', 'direct', '${S.adminSubmitter}', '${S.adminVerifier}')`);
+    assert.equal(await match('https://x.ALT.gol-kenari-bungalov.test/a'), 'alt.gol-kenari-bungalov.test');
+    assert.equal(await match('https://gol-kenari-bungalov.test/a'), 'gol-kenari-bungalov.test');
+    for (const url of ['https://xgol-kenari-bungalov.test/', 'https://gol-kenari-bungalov.test.kotu.test/', 'https://kotu.test/gol-kenari-bungalov.test', 'http://gol-kenari-bungalov.test/', 'https://partner.test/']) assert.equal(await match(url), null, url);
+    assert.equal(await match('https://partner.test/', 'affiliate', `'${S.partnerTest}'`), null, 'partnerin listesinde değil');
+  });
+
+  // 3. Panelin rolü: yalnız fonksiyonla yazar; oturumsuz, rolsüz ve kendi isteğini onaylayan geçemez.
+  await inRollback(async ({ q, fail }) => {
+    const session = async (admin: string, byte: string) => (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+      VALUES (decode(repeat('${byte}', 32), 'hex'), '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+    const editor = await session(S.adminSubmitter, 'e1');
+    const verifier = await session(S.adminVerifier, 'e2');
+    const helper = await session(S.adminApprover, 'e3');
+    const tail = `'db-test', '127.0.0.1'`;
+    const request = (sid: string, domain: string) => `SELECT outbound.admin_request_domain('${sid}', '${domain}', 'direct', NULL, ${tail}) AS id`;
+    const decide = (sid: string, id: string, action: string) => `SELECT outbound.admin_decide_domain('${sid}', '${id}', '${action}', 'Not', ${tail})`;
+    assert.match(await fail(request(randomUUID(), 'a75.test')), /^42501/);
+    assert.match(await fail(request(helper, 'a75.test')), /^42501/);
+    const own = (await q<{ id: string }>(request(verifier, 'a75.test')))[0]?.id ?? '';
+    assert.match(await fail(decide(verifier, own, 'approve')), /^42501:four-eyes-violation/);
+    assert.match(await fail(decide(editor, own, 'approve')), /^42501/);
+    assert.match(await fail(decide(editor, own, 'withdraw')), /^42501:not-submitter/);
+    const other = (await q<{ id: string }>(request(editor, 'b75.test')))[0]?.id ?? '';
+    await q(decide(verifier, other, 'approve'));
+    assert.match(await fail(decide(verifier, other, 'reject')), /^55000:invalid-state:domain_request_approved/);
+    assert.match(await fail(request(editor, 'b75.test')), /^55000:invalid-state:domain_already_allowed/);
+    assert.match(await fail(`SELECT outbound.admin_revoke_domain('${verifier}', 'b75.test', 'Neden', ${tail})`), /^42501:reauth-required/);
+    const create = (sid: string, url: string) => `SELECT outbound.admin_create_link('${sid}', '${S.placeCamp}', NULL, 'direct', NULL, 'Deneme', '${url}', ${tail}) AS id`;
+    const link = (await q<{ id: string }>(create(editor, 'https://b75.test/x')))[0]?.id ?? '';
+    assert.match(await fail(create(editor, 'https://a75.test/x')), /^22023:precondition:link_domain/);
+    assert.match(await fail(create(editor, 'https://wa.me/900000000002')), /^22023:precondition:link_channel_domain/);
+    assert.match(await fail(create(helper, 'https://b75.test/x')), /^42501/);
+    assert.match(await fail(`SELECT outbound.admin_delete_link('${editor}', '${S.linkBungalowWhatsapp}', 1, ${tail})`), /^55000:invalid-state:link_channel/);
+    assert.match(await fail(`SELECT outbound.admin_delete_link('${editor}', '${link}', 9, ${tail})`), /^55000:version-conflict/);
+    assert.match(await fail(`SELECT outbound.admin_create_partner('${verifier}', 'p75', 'P75', 'Açıklama metni', NULL, '{p75.test}', true, true, ${tail})`), /^42501/);
+    for (const table of ['outbound_link', 'allowed_domain', 'affiliate_partner', 'partner_domain', 'outbound_click']) assert.match(await fail(`SELECT 1 FROM outbound.${table}`), /^42501/, table);
+    assert.match(await fail(`UPDATE outbound.domain_request SET status = 'approved'`), /^42501/);
+    for (const fn of [`outbound.match_domain('https://b75.test/', 'direct', NULL)`, `outbound.link_domain('https://b75.test/', 'direct', NULL)`, `outbound.partner_state('${S.partnerTest}')`]) assert.match(await fail(`SELECT ${fn}`), /^42501/, fn);
+  }, adminUrl);
+  // Site ve arka plan rolleri yönetim nesnelerine ulaşamaz.
+  for (const url of [apiUrl, workerUrl]) {
+    for (const table of ['v_admin_link', 'v_admin_partner', 'v_admin_domain', 'domain_request', 'partner_domain']) await assert.rejects(query(url, `SELECT 1 FROM outbound.${table}`), /permission denied/, table);
+  }
+
+  // 4. Geri alma: site eski görünümü okumayı sürdürür; yeniden uygulanınca partnerin alan adları bağlantılardan gelir.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 75).length);
+  assert.deepEqual(
+    await query(migratorUrl, `SELECT to_regclass('outbound.domain_request')::text AS a, to_regclass('outbound.partner_domain')::text AS b, to_regclass('outbound.v_admin_link')::text AS c, to_regprocedure('outbound.match_domain(text,text,uuid)')::text AS d`),
+    [{ a: null, b: null, c: null, d: null }],
+  );
+  assert.ok((await query(apiUrl, 'SELECT id FROM outbound.v_published_link')).length > 0);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  assert.deepEqual(await query(migratorUrl, `SELECT domain FROM outbound.partner_domain WHERE partner_id = '${S.partnerTest}'`), [{ domain: 'partner.test' }]);
+  assert.deepEqual(await query(migratorUrl, same), [{ same: true }]);
   await clearOperationRows();
   await seed();
 });

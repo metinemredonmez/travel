@@ -50,7 +50,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | RAD-11 Kayıtlı arama | C | Kısmen (arama kaydı, 30 gün) | Var (`radar-retention`) | — | — | Yok | Yok | — |
 | RAD-12 Sürpriz yap | C | Yok | — | — | — | Yok | Yok | — |
 | PLC-01, 02 Tesis kartı | M | Var | Var (`license-expiry`) | — | Katalog (Sözleşmede) | Kısmen | Yok | API ve web var |
-| PLC-03 İletişim ve `/r` | M | Var | — | — | Dış bağlantı (Sözleşmede) | Yok (K-03) | Yok | API var |
+| PLC-03 İletişim ve `/r` | M | Var | — | — | Dış bağlantı (Var, 24.12.2026) | Yok (K-03) | Yok | API var |
 | PLC-04 "Bu bilgi yanlış" | M | Var | — | — | Bildirim kuyruğu (Sözleşmede) | Yok | Yok | API var |
 | PLC-05 Plan detayı | M | Var | — | AI-02 ile | — | Yok | Yok | API var |
 | PLC-06 Paylaşım linki | S | Var | — | — | — | Yok (`/p` 404) | Yok | API var |
@@ -76,7 +76,8 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | ADM-02 Belge ve dört göz | M | Var (24.12.2026) | Var (`license-expiry`) | — | Doğrulama, Belgeler (Var) | — | — | API ve panel var |
 | ADM-03 Medya | M | Var (24.12.2026) | Var (`media-process`, `media-sweep`) | — | Medya (Var) | Galeri yok (O-06) | Yok | API ve panel var |
 | ADM-04 Tazelik panosu ve haftalık özet | M | Var (24.12.2026) | Var (`weekly-freshness-digest`) | — | Tazelik panosu (Var) | — | — | API, iş ve panel var |
-| ADM-05…09 Yönetim | M/S | ADM-07 var; kalanı sözleşmede | — | — | ADM-07 var; kalanı yok | — | — | — |
+| ADM-05 Dış bağlantı ve affiliate | M | Var (24.12.2026) | — (yönlendirme ve tıklama sayımı API'de) | — | Dış bağlantılar; tesiste Dış bağlantılar sekmesi (Var) | — | — | API ve panel var |
+| ADM-06…09 Yönetim | M/S | ADM-07 var; kalanı sözleşmede | — | — | ADM-07 var; kalanı yok | — | — | — |
 | PLT-01 Analitik | M | Var (sunucu sayaçları) | Var (`analytics-retention`) | — | Raporlar (Yok; bugün CLI) | Yok (istemci olayları) | Yok | API var |
 | PLT-02 İngilizce | C | — | — | — | Yok | Yok | Yok | — |
 
@@ -225,14 +226,14 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Bildirim kuyruğu (A-06) | — | Görür | Karar verir, toplu kaldırır | — | Görür |
 | Destek (A-08) | — | — | — | Maskeli görür; maskeyi gerekçe ve yeniden doğrulamayla açar | Görür |
 | Bayrak, ayar, sıralama, beta (A-10…A-12) | — | — | — | — | Yazar (yeniden doğrulama) |
-| Dış bağlantı ve affiliate (A-13) | Okur | Okur | — | — | Yazar (yeniden doğrulama) |
+| Dış bağlantı ve affiliate (A-13) | Bağlantı yazar, alan adı ister | Bağlantı yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama) | — | — | Partner yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama); bağlantıyı okur. İsteyen kendi isteğini onaylayamaz |
 | Sistem, AI, entegrasyon, gönderimler (A-14…A-20) | — | — | — | Gönderim durumunu görür (alıcı maskeli) | Yazar |
 | Denetim kaydı (A-17) | Kendi kaydı (`adminListMyAuditLogs`) | Kendi kaydı | Kendi kaydı | Kendi kaydı | Hepsi; sorgu ve ayrıntı görüntüleme de kayda yazılır |
 | Yöneticiler (A-18) | — | — | — | — | İster; başka bir admin onaylar ya da reddeder (kendi talebi ve kendisi hedefse karar veremez); devre dışı bırakır (yeniden doğrulama; kendisi, son admin ve admin rolündeki kişi hariç) |
 
 **Menüde uygulanan (ADM-S, 19.12.2026):** menü görünürlüğü bu matristen değil, her menü öğesinin bağlı olduğu sözleşme işleminin `x-admin-roles` değerinden gelir (`apps/admin/lib/nav.ts`, `nav.test.ts`); sunucu her istekte aynı rolü yeniden denetler. Matrisle sözleşme şu üç yerde ayrışıyordu. Karar 17 (20.12.2026) ile sözleşme esas alındı; matris eşitlendi, A-17 için "kendi kaydım" ucu ADM-07'de eklendi (`GET /admin/v1/me/audit-logs`, bütün roller):
 - Bildirim kuyruğu (A-06): matriste ops_editor "görür"; sözleşmede (`adminListReports`) yalnız moderator, ops_verifier ve admin.
-- Dış bağlantı (A-13): matriste yalnız admin; sözleşmede (`adminListOutboundLinks`) ops_editor ve ops_verifier da okur.
+- Dış bağlantı (A-13): matriste yalnız admin; sözleşmede (`adminListOutboundLinks`) ops_editor ve ops_verifier da okur. ADM-05 ile (24.12.2026) matris sözleşmeye eşitlendi.
 - Denetim kaydı (A-17): matriste herkes kendi kaydını görür; sözleşmede (`adminListAuditLogs`) yalnız admin. "Kendi kaydı" için ayrı bir uç gerekir.
 
 **Veri düzeyi:**

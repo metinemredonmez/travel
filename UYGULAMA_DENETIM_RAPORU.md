@@ -1723,7 +1723,7 @@ girildi (editör, doğrulayıcı, yönetici); moderatör ve destek rolü aynı d
 
 ### Kalan
 
-- Dış bağlantılar sekmesi ADM-05, Bildirimler sekmesi ADM-06 ile dolar.
+- Dış bağlantılar sekmesi ADM-05 ile doldu (24.12.2026, §29); Bildirimler sekmesi ADM-06 ile dolar.
 - CSV ekranda yüklü satırları indirir; bütün kayıtlar için "Daha fazla" ile yüklenmelidir.
 - Zararlı yazılım tarayıcısı yok. Koruma: yalnız JPEG, PNG ve WebP, içerik denetimi ve ayrı, yetkisiz süreçte baştan kodlama; PDF kabul edilmez.
 - Medya klasörü veritabanı yedeğine girmez (G-102).
@@ -1861,6 +1861,45 @@ Ekran görüntüleri: `docs/denetim/2026-12-24/adm-04-01-tazelik-panosu.jpg` …
 
 - Tazelik oranı (K-04, hedef %95) panoda gösterilmiyor; yalnız geciken ve yaklaşan sayısı var.
 - Özet e-postası düz metindir ve kişi başına kapatılamaz.
+
+## 29. Dış bağlantı ve affiliate (ADM-05; 24.12.2026)
+
+Ortam: yerel `api-admin`, worker, PostgreSQL ve Valkey; başsız Chrome. Hesaplar: veri giren, doğrulayan ve yönetici; üçü aynı
+anda açık. Alan adları `.test`; dışarıya istek gitmedi.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-13 Partnerler | Boş form, partner ekleme (alan adı ve takip kodu yapıştırılan adresten ayıklanır), bozuk takip kodu, kodu değiştirme, alan adı çıkarınca ve partneri kapatınca uyarı | Çalışıyor; yeni takip kodu açık bağlantının adresine hemen yansıdı |
+| A-13 Alan adları | İsteme, geri çekme, onay, gerekçesiz ret (düğme kapalı), gerekçeli ret, iptal | İsteyen yalnız "Geri çek" görür; iptal önce şifre ve kod ister, sonra uygulanır |
+| A-13 Bağlantılar | Onaysız alan adıyla kaydetme, onaydan sonra aynı formla kaydetme, kapatma, yeniden açma, silme; süzgeç, arama, boş sonuç | Onaysız alan adını sunucu reddetti (422), form açık kaldı; onaydan sonra kaydoldu |
+| A-13, kanaldan gelen bağlantı | WhatsApp, Instagram ve web sitesi satırı | Salt okunur; İletişim sekmesine götürür |
+| A-03 Dış bağlantılar sekmesi | Tesisin bağlantıları | Çalışıyor; yer tutucu kalktı |
+| A-03 Denetim kaydı | Bağlantı değişikliğinin önce ve sonra değeri | Türkçe adlarla görünüyor |
+| Görünüm | İngilizce ve koyu tema | Çalışıyor |
+| Diğer panel sayfaları | 20 menü sayfası yönetici hesabıyla açıldı | Konsol hatası ve başarısız istek yok |
+
+**Turda bulunup düzeltilenler:**
+- "Bağlantı ekle" adresle doğrudan açılınca tür "Doğrudan"da kalıyordu; form partner listesi gelince çiziliyor.
+- Alan adı başka bir ekranda onaylanınca açık form eski listeye bakıp kaydetmeyi durduruyordu; izin kararını artık yalnız sunucu verir.
+- Açık bağlantısı olmayan alan adının iptalinde "0 bağlantı kapanır" yazıyordu; ayrı metin eklendi.
+
+**Testler:** API entegrasyon 454/454, veritabanı 108/108, API birim 434/434, panel 66/66. Tür denetimi, eslint, modül sınırları, SAST, migration,
+lisans ve bağımlılık kapıları geçti. CI sonucu bekleniyor.
+
+Ekran görüntüleri: `docs/denetim/2026-12-24/adm-05-01-baglantilar.jpg` … `adm-05-08-ingilizce-koyu.jpg`.
+
+### Test edilmedi
+
+- Üretim sunucusu ve gerçek bir partner programı: partner hesabı yok, takip kodunun karşı tarafta sayıldığı doğrulanmadı.
+- Safari, Firefox ve CSV dosyasının indirilip Excel'de açılışı.
+
+### Kalan
+
+- Rezervasyon ve komisyon tutarı panele gelmez; partnerin kendi panelinde izlenir. Partner API'si (Viator, G-24) hesap bekliyor.
+- Tıklama ham sayıdır; bot ve önizleme tıklamaları ayrılmaz.
+- Partner silinmez, kapatılır.
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

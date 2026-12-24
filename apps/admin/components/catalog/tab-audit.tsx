@@ -77,7 +77,7 @@ export function PlaceAudit({ placeId }: { placeId: string }) {
 }
 
 /** Ucu henüz olmayan sekme: ne geleceği ve hangi dilimde geleceği yazılır; örnek veri gösterilmez. */
-export function PlannedTab({ id }: { id: Extract<NavId, 'outbound' | 'reports'> }) {
+export function PlannedTab({ id }: { id: Extract<NavId, 'reports'> }) {
   const { m, t } = useCatalog();
   return (
     <Card title={m.nav[id]}>

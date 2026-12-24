@@ -30,6 +30,9 @@ import { RevisionsController } from './catalog/revisions.controller.js';
 import { DeliveriesController } from './deliveries.controller.js';
 import { LoginProviders } from './login-providers.js';
 import { LoginProvidersController } from './login-providers.controller.js';
+import { OutboundDomainsController } from './outbound/domains.controller.js';
+import { OutboundLinksController } from './outbound/links.controller.js';
+import { PartnersController } from './outbound/partners.controller.js';
 import { OverviewController } from './overview.controller.js';
 import { SystemController } from './system.controller.js';
 
@@ -61,6 +64,10 @@ export { hasMfa } from './admin-sso.js';
     MediaController,
     // ADM-04: tazelik panosu, özeti ve fotoğraf gözden geçirmesi.
     FreshnessController,
+    // ADM-05: affiliate partnerler, dış bağlantılar ve izinli alan adları.
+    PartnersController,
+    OutboundLinksController,
+    OutboundDomainsController,
   ],
   providers: [
     CatalogReads,

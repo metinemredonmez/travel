@@ -19,6 +19,7 @@ const LINK_COLUMNS = [
   'disclosure',
   'partner_name',
   'place_name',
+  'tracking_query',
 ] as const;
 
 /** Rıza akışı gelene kadar `/r` oturumu çözmez (x-identity: kimlik yok sayılır); tıklama anonim yazılır. */

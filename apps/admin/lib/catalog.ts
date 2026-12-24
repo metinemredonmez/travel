@@ -47,6 +47,17 @@ export const OPERATION_ROLES = {
   adminCreateMediaDownloadUrl: ['ops_verifier', 'admin'],
   adminReviewPlacePhotos: ['ops_editor', 'ops_verifier'],
   adminListAuditLogs: ['admin'],
+  adminCreatePartner: ['admin'],
+  adminUpdatePartner: ['admin'],
+  adminCreateOutboundLink: ['ops_editor', 'ops_verifier'],
+  adminUpdateOutboundLink: ['ops_editor', 'ops_verifier'],
+  adminDeleteOutboundLink: ['ops_editor', 'ops_verifier'],
+  adminListOutboundLinks: ['ops_editor', 'ops_verifier', 'admin'],
+  adminRequestDomain: ['ops_editor', 'ops_verifier', 'admin'],
+  adminApproveDomainRequest: ['ops_verifier', 'admin'],
+  adminRejectDomainRequest: ['ops_verifier', 'admin'],
+  adminWithdrawDomainRequest: ['ops_editor', 'ops_verifier', 'admin'],
+  adminRevokeOutboundDomain: ['ops_verifier', 'admin'],
 } as const satisfies Record<string, readonly AdminRole[]>;
 
 export type CatalogOperation = keyof typeof OPERATION_ROLES;

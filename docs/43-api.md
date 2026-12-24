@@ -72,7 +72,7 @@ PRD, tarayıcıdan kullanılan bir API'nin ağ düzeyinde tamamen gizlenemeyece�
   - PRD Ek A.8 kaynak listesindeki bütün uçlar spec'te var. Liste canlı olarak PRD'den ayrıştırıldı.
   - `DELETE /v1/devices` ve `DELETE /v1/me/saved-origins` kimlik parametresiyle yorumlandı.
   - Spec'te olup listede olmayan 4 uç §9'da gerekçeleriyle listeleniyor.
-- **Admin API'si: 105 yol, 131 operasyon**, hepsi `/admin/v1` altında (24.12.2026, spec'ten sayıldı; 97'si uygulandı, kalanı [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) içinde dilime bağlı).
+- **Admin API'si: 111 yol, 138 operasyon**, hepsi `/admin/v1` altında (24.12.2026, spec'ten sayıldı; 111'i uygulandı, kalanı [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) içinde dilime bağlı).
 
 **OpenAPI sürümü:** 3.1.0 yayımlanmış bir sürümdür (15.02.2021). Şartname listesinde 3.2 sürümleri de var ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), [spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026).
 
@@ -2842,7 +2842,14 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 58 | GET | `/admin/v1/outbound-links` | Dış bağlantılar | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
 | 59 | POST | `/admin/v1/outbound-links` | Dış bağlantı ekle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-05, OUT-02 | EXT-01, INP-01, AZ-04, LOG-01 |
 | 60 | PATCH | `/admin/v1/outbound-links/{linkId}` | Dış bağlantıyı düzenle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-05 | EXT-01, BUS-02, LOG-01 |
-| 61 | DELETE | `/admin/v1/outbound-links/{linkId}` | Dış bağlantıyı sil | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | — | LOG-01 |
+| 61 | DELETE | `/admin/v1/outbound-links/{linkId}` | Dış bağlantıyı sil | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-05 | LOG-01 |
+| 61a | GET | `/admin/v1/outbound-domains` | İzinli alan adları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-05 | AZ-01 |
+| 61b | POST | `/admin/v1/outbound-domains/{domain}/revoke` | Alan adını iptal et | admin oturumu (SSO + MFA) + yeniden doğrulama | `ops_verifier`, `admin` | — | `admin-write` | — | ADM-05 | EXT-01, AZ-05, LOG-01 |
+| 61c | GET | `/admin/v1/outbound-domain-requests` | Alan adı istekleri | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-05 | AZ-01 |
+| 61d | POST | `/admin/v1/outbound-domain-requests` | Alan adı iste | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-write` | — | ADM-05 | EXT-01, INP-01, LOG-01 |
+| 61e | POST | `/admin/v1/outbound-domain-requests/{requestId}/approve` | Alan adını onayla | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` (isteyen hariç) | — | `admin-write` | — | ADM-05 | BUS-01, AZ-05, LOG-01 |
+| 61f | POST | `/admin/v1/outbound-domain-requests/{requestId}/reject` | Alan adını reddet | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` (isteyen hariç) | — | `admin-write` | — | ADM-05 | BUS-01, LOG-01 |
+| 61g | POST | `/admin/v1/outbound-domain-requests/{requestId}/withdraw` | Alan adı isteğini geri çek | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` (yalnız isteyen) | — | `admin-write` | — | ADM-05 | AZ-04, LOG-01 |
 | 62 | GET | `/admin/v1/beta-invites` | Beta davet kodları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | AZ-01 |
 | 63 | POST | `/admin/v1/beta-invites` | Beta davet kodu üret | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
 | 64 | DELETE | `/admin/v1/beta-invites/{betaInviteId}` | Beta kodunu iptal et | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
@@ -3153,6 +3160,19 @@ Kod: `apps/api/src/modules/backoffice/catalog/freshness.controller.ts`, `apps/ap
 - **Fotoğraf gözden geçirme.** Tesisin bütün hazır fotoğraflarının günü bir yıl ileri alınır, denetim kaydına yazılır. Fotoğrafı olmayan tesiste 409.
 - **Haftalık özet (AC2).** Yalnız sayı taşır, tesis adı taşımaz. Alıcılar o anda etkin olan editör, doğrulayıcı ve yöneticilerdir; yetki gönderimden hemen önce yeniden sorulur (`scope_lost`; AZ-05, BUS-05).
 - **Test.** `admin-catalog.int.test.ts`, `freshness-digest.int.test.ts`, `unit/freshness-digest.unit.test.ts`, `migrations.int.test.ts` (0074).
+
+**Dış bağlantı ve affiliate (ADM-05; A-13; 24.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/outbound`, hedef denetimi `apps/api/src/platform/outbound-target.ts`; şema [41-data-model.md](41-data-model.md) §3.8 (0075).
+
+- **Yönlendirme, rezervasyon değil.** Panel bağlantıyı ve tıklama sayısını yönetir. Rezervasyon ve komisyon partnerin sitesinde oluşur; tutar bu API'de yoktur.
+- **Takip kodu partnerde durur** (`trackingQuery`, ör. `pid=…&mcid=…`). `/r/{token}` yönlendirirken eklenir; adreste aynı adlı parametre varsa partnerin değeri geçerlidir. Kod değişince bütün bağlantılar yeni kodla çıkar. Sır değildir; API anahtarı buraya yazılmaz (KEY-02).
+- **Alan adı iki kişiyle açılır (BUS-01).** Partnere yeni alan adı yazmak kendiliğinden onay isteği açar; isteyen onaylayamaz. Onaysız alan adına bağlantı kaydedilemez (422), yayın görünümü aynı kuralı yeniden uygular.
+- **İptal** tek kişiyle ama yeniden doğrulamayla: alan adının bütün bağlantıları sitede hemen kapanır.
+- **Affiliate bağlantı yalnız partnerin kendi alan adına** gider (EXT-01). Partner, program şartlarının okunduğu gün yazılmadan açılamaz.
+- **Kanal bağlantıları** (WhatsApp, Instagram, web sitesi) bu uçlardan değişmez (409): iletişim bilgisi dört göz onayından geçer. Elle eklenen bağlantı `wa.me` ve `instagram.com` adresine açılamaz.
+- **Durum** (`state`) bağlantının neden görünmediğini söyler: `disabled`, `domain_revoked`, `domain_not_approved`, `partner_paused`, `partner_domain`, `place_hidden`, `source_hidden`; `live` yayın görünümünün kendisinden gelir.
+- **Test.** `admin-outbound.int.test.ts`, `unit/outbound-admin.unit.test.ts`, `unit/outbound.unit.test.ts`, `migrations.int.test.ts` (0075).
 
 **Koordinatör kararları (11.12.2026):**
 

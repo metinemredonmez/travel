@@ -5,7 +5,8 @@ import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { type LinkRow, resolveTarget, toPlaceLinks } from '../../src/modules/outbound/link-view.js';
 import { type RedirectClaims, RedirectTokenCodec } from '../../src/modules/outbound/redirect-token.js';
-import { checkTarget, whatsappMessage, whatsappTarget } from '../../src/modules/outbound/target-policy.js';
+import { whatsappMessage, whatsappTarget } from '../../src/modules/outbound/target-policy.js';
+import { checkTarget, withTracking } from '../../src/platform/outbound-target.js';
 
 const KEY = 'test-only-redirect-key-0123456789abcdef';
 const codec = new RedirectTokenCodec(KEY);
@@ -155,6 +156,7 @@ function link(over: Partial<LinkRow> = {}): LinkRow {
     disclosure: null,
     partner_name: null,
     place_name: 'Tesis',
+    tracking_query: null,
     ...over,
   };
 }
@@ -182,4 +184,15 @@ test('yönlendirme hedefi: statik bağlantı olduğu gibi, hazır mesajlı Whats
   assert.equal(new URL(wa.location).searchParams.get('text'), 'Merhaba, Tesis için müsaitlik ve fiyat bilgisi almak istiyorum.\nEvcil hayvan: var');
   assert.deepEqual(resolveTarget(link({ url: 'https://kotu.test/', allowed_domain: 'ornek.test' }), {}), { ok: false, reason: 'domain' });
   assert.deepEqual(resolveTarget(link({ template_kind: 'whatsapp_prefill' }), {}), { ok: false, reason: 'whatsapp-format' });
+});
+
+test('takip parametresi yönlendirmede eklenir; hedefin hostu ve yolu değişmez (ADM-05, EXT-01)', () => {
+  const at = (url: string, tracking: string | null) => withTracking(new URL(url), tracking).href;
+  assert.equal(at('https://ornek.test/tur', null), 'https://ornek.test/tur');
+  assert.equal(at('https://ornek.test/tur', 'pid=P1&mcid=42'), 'https://ornek.test/tur?pid=P1&mcid=42');
+  // Bağlantıda başka bir kimlik varsa partnerinki geçerlidir; diğer parametreler kalır.
+  assert.equal(at('https://ornek.test/tur?tarih=2026-07-01&pid=BASKA#fiyat', 'pid=P1'), 'https://ornek.test/tur?tarih=2026-07-01&pid=P1#fiyat');
+  assert.equal(new URL(at('https://ornek.test/', 'a=%2F%2Fkotu.test')).hostname, 'ornek.test');
+  const affiliate = link({ kind: 'affiliate', partner_name: 'Örnek', disclosure: 'Partner: Örnek', tracking_query: 'pid=P1' });
+  assert.deepEqual(resolveTarget(affiliate, {}), { ok: true, location: 'https://ornek.test/rezervasyon?pid=P1' });
 });

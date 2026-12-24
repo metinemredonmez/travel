@@ -118,6 +118,7 @@ export const catalogCodesTr: CatalogCodes = {
     allowed: 'Kabul ediliyor', maxCount: 'En çok hayvan', maxWeightKg: 'En çok kilo', feeKurus: 'Ücret', feeBasis: 'Ücretin birimi', notes: 'Not',
     status: 'Durum', suspensionReason: 'Yayından kalkma nedeni', licenseType: 'Belge türü', licenseNumber: 'Belge no', holderName: 'Belgedeki unvan',
     depositPercent: 'Kapora yüzdesi', depositDueDays: 'Kaporanın ödeneceği gün', freeCancellationDays: 'Ücretsiz iptal günü',
+    label: 'Bağlantının adı', url: 'Adres', active: 'Açık', disclosure: 'Açıklama metni', trackingQuery: 'Takip kodu', domains: 'Alan adları', closedLinks: 'Kapanan bağlantı',
   },
   validation: {
     required: 'Bu alan zorunlu.', type: 'Değerin türü yanlış.', min: 'Değer çok küçük.', max: 'Değer çok büyük.', min_length: 'Metin çok kısa.', max_length: 'Metin çok uzun.',
@@ -130,6 +131,10 @@ export const catalogCodesTr: CatalogCodes = {
     'media.upload.request': 'Dosya yükleme başlatıldı', 'media.upload.write': 'Dosya gönderildi', 'media.upload.complete': 'Dosya yüklendi',
     'media.file.clean': 'Dosya denetimden geçti', 'media.file.reject': 'Dosya denetimde reddedildi', 'media.file.delete': 'Dosya silindi',
     'media.evidence.link': 'Belge görüntüsü için adres alındı', 'media.evidence.download': 'Belge görüntüsü açıldı',
+    'outbound.link.create': 'Dış bağlantı eklendi', 'outbound.link.update': 'Dış bağlantı değiştirildi', 'outbound.link.delete': 'Dış bağlantı silindi',
+    'outbound.partner.create': 'Partner eklendi', 'outbound.partner.update': 'Partner değiştirildi',
+    'outbound.allowed_domain.request': 'Alan adı istendi', 'outbound.allowed_domain.add': 'Alan adı onaylandı', 'outbound.allowed_domain.reject': 'Alan adı isteği reddedildi',
+    'outbound.allowed_domain.withdraw': 'Alan adı isteği geri çekildi', 'outbound.allowed_domain.revoke': 'Alan adı iptal edildi',
   },
   auditObject: {
     place: 'Tesis', unit: 'Birim', experience: 'Aktivite', season: 'Sezon', contact: 'İletişim kanalı', contact_channel: 'İletişim kanalı', license: 'Belge', price: 'Fiyat gözlemi',
@@ -220,6 +225,7 @@ export const catalogCodesEn: CatalogCodes = {
     allowed: 'Accepted', maxCount: 'Maximum pets', maxWeightKg: 'Maximum weight (kg)', feeKurus: 'Fee', feeBasis: 'Fee basis', notes: 'Note',
     status: 'Status', suspensionReason: 'Reason it went offline', licenseType: 'Licence type', licenseNumber: 'Licence number', holderName: 'Name on the licence',
     depositPercent: 'Deposit percentage', depositDueDays: 'Deposit due (days)', freeCancellationDays: 'Free cancellation (days)',
+    label: 'Link name', url: 'Address', active: 'On', disclosure: 'Disclosure text', trackingQuery: 'Tracking code', domains: 'Domains', closedLinks: 'Links switched off',
   },
   validation: {
     required: 'This field is required.', type: 'The value has the wrong type.', min: 'The value is too small.', max: 'The value is too large.', min_length: 'The text is too short.', max_length: 'The text is too long.',
@@ -232,6 +238,10 @@ export const catalogCodesEn: CatalogCodes = {
     'media.upload.request': 'File upload started', 'media.upload.write': 'File sent', 'media.upload.complete': 'File uploaded',
     'media.file.clean': 'File passed the check', 'media.file.reject': 'File rejected by the check', 'media.file.delete': 'File deleted',
     'media.evidence.link': 'Link to a document image issued', 'media.evidence.download': 'Document image opened',
+    'outbound.link.create': 'Outbound link added', 'outbound.link.update': 'Outbound link changed', 'outbound.link.delete': 'Outbound link deleted',
+    'outbound.partner.create': 'Partner added', 'outbound.partner.update': 'Partner changed',
+    'outbound.allowed_domain.request': 'Domain requested', 'outbound.allowed_domain.add': 'Domain approved', 'outbound.allowed_domain.reject': 'Domain request rejected',
+    'outbound.allowed_domain.withdraw': 'Domain request withdrawn', 'outbound.allowed_domain.revoke': 'Domain revoked',
   },
   auditObject: {
     place: 'Place', unit: 'Unit', experience: 'Activity', season: 'Season', contact: 'Contact channel', contact_channel: 'Contact channel', license: 'Licence', price: 'Price observation',

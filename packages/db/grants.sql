@@ -595,6 +595,18 @@ GRANT EXECUTE ON FUNCTION catalog.place_document(uuid), catalog.ensure_place_dra
 -- Tazelik panosu (0074, ADM-04): satırlar görünümden; fotoğraf gözden geçirmesi yalnız fonksiyonla.
 GRANT SELECT ON catalog.v_freshness TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.admin_review_photos(uuid, uuid, text, inet) TO app_admin;
+-- Dış bağlantılar (0075, ADM-05; EXT-01, AZ-04): panel yalnız görünümleri ve alan adı isteklerini okur, temel tabloları ve tıklama
+-- satırlarını göremez. Yazma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü oturumdan çözer.
+GRANT USAGE ON SCHEMA outbound TO app_admin;
+GRANT SELECT ON outbound.v_admin_link, outbound.v_admin_partner, outbound.v_admin_domain, outbound.domain_request TO app_admin;
+GRANT EXECUTE ON FUNCTION outbound.admin_create_partner(uuid, text, text, text, text, text[], boolean, boolean, text, inet),
+  outbound.admin_update_partner(uuid, uuid, text, text, text, text[], boolean, boolean, integer, text, inet),
+  outbound.admin_request_domain(uuid, text, text, text, text, inet),
+  outbound.admin_decide_domain(uuid, uuid, text, text, text, inet),
+  outbound.admin_revoke_domain(uuid, text, text, text, inet),
+  outbound.admin_create_link(uuid, uuid, uuid, text, uuid, text, text, text, inet),
+  outbound.admin_update_link(uuid, uuid, text, text, boolean, integer, text, inet),
+  outbound.admin_delete_link(uuid, uuid, integer, text, inet) TO app_admin;
 GRANT SELECT ON media.media TO app_admin;
 GRANT INSERT (id, kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes, sha256, rights_source,
   rights_document_media_id, rights_note, review_due_at, upload_expires_at) ON media.media TO app_admin;

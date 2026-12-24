@@ -5722,7 +5722,7 @@ paths:
       operationId: adminListPartners
       tags: [Dış bağlantı]
       summary: Affiliate partnerler
-      description: ""
+      description: "A-13 Partnerler (ADM-05; 0075). Alan adlarının onay durumu, etkin bağlantı ve son 30 günün tıklama sayısı; ada göre sıralı. Komisyon ve rezervasyon tutarı partnerin kendi panelindedir, burada yoktur."
       responses:
         "200":
           description: Liste.
@@ -5754,10 +5754,17 @@ paths:
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    name: Sapanca Sakin Göl Bungalov (kurgusal)
-                    allowedDomains: [www.viator.com]
+                    name: Viator
+                    domains:
+                      - domain: viator.com
+                        state: approved
+                        activeLinkCount: 4
                     disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
-                    active: false
+                    trackingQuery: "pid=P00000000&mcid=00000"
+                    active: true
+                    termsReviewedAt: "2026-12-11T09:30:00Z"
+                    activeLinkCount: 4
+                    clicks30d: 27
                     version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -5776,13 +5783,13 @@ paths:
       x-idempotency: none
       x-rate-limit-class: admin-read
       x-controls: [AZ-01]
-      x-prd-stories: []
+      x-prd-stories: [ADM-05]
       x-prd-a8: admin
     post:
       operationId: adminCreatePartner
       tags: [Dış bağlantı]
       summary: Partner ekle
-      description: İzinli alan adları ve ifşa metni zorunlu (ADM-05 AC1).
+      description: "İzinli alan adları ve ifşa metni zorunlu (ADM-05 AC1). Onayı olmayan her alan adı için onay isteği kendiliğinden açılır; başka bir kişi onaylayana kadar o alan adına bağlantı kaydedilemez (AZ-04, EXT-01). `active: true` için `termsReviewed: true` gerekir."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -5796,8 +5803,10 @@ paths:
                 summary: Viator
                 value:
                   name: Viator
-                  allowedDomains: [www.viator.com]
+                  allowedDomains: [viator.com]
                   disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
+                  trackingQuery: "pid=P00000000&mcid=00000"
+                  termsReviewed: true
                   active: true
       responses:
         "201":
@@ -5822,10 +5831,17 @@ paths:
                 $ref: "#/components/schemas/AffiliatePartner"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                name: Sapanca Sakin Göl Bungalov (kurgusal)
-                allowedDomains: [www.viator.com]
+                name: Viator
+                domains:
+                  - domain: viator.com
+                    state: approved
+                    activeLinkCount: 4
                 disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
-                active: false
+                trackingQuery: "pid=P00000000&mcid=00000"
+                active: true
+                termsReviewedAt: "2026-12-11T09:30:00Z"
+                activeLinkCount: 4
+                clicks30d: 27
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -5857,7 +5873,7 @@ paths:
       operationId: adminUpdatePartner
       tags: [Dış bağlantı]
       summary: Partneri düzenle
-      description: Alan adı listesi daralırsa listede olmayan bağlantılar pasifleşir.
+      description: "Alan adı listesi daralırsa listede olmayan bağlantılar pasifleşir; listeye eklenen onaysız alan adı için onay isteği açılır. İfşa metni değişince partnerin bütün bağlantılarında değişir. `trackingQuery: null` takip parametresini kaldırır."
       parameters:
         - $ref: "#/components/parameters/PartnerId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -5868,7 +5884,7 @@ paths:
             schema:
               $ref: "#/components/schemas/AffiliatePartnerPatch"
             example:
-              allowedDomains: [www.viator.com]
+              allowedDomains: [viator.com]
               disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
               active: false
               version: 3
@@ -5895,10 +5911,17 @@ paths:
                 $ref: "#/components/schemas/AffiliatePartner"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                name: Sapanca Sakin Göl Bungalov (kurgusal)
-                allowedDomains: [www.viator.com]
+                name: Viator
+                domains:
+                  - domain: viator.com
+                    state: approved
+                    activeLinkCount: 4
                 disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
-                active: false
+                trackingQuery: "pid=P00000000&mcid=00000"
+                active: true
+                termsReviewedAt: "2026-12-11T09:30:00Z"
+                activeLinkCount: 4
+                clicks30d: 27
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -5934,7 +5957,7 @@ paths:
       operationId: adminListOutboundLinks
       tags: [Dış bağlantı]
       summary: Dış bağlantılar
-      description: ""
+      description: "A-13 Bağlantılar ve tesis ayrıntısındaki sekme (ADM-05; 0075). `state` bağlantının sitede görünüp görünmediğini, görünmüyorsa ilk engeli söyler. Kanal bağlantısı (`source: channel`) iletişim bilgisinden gelir ve buradan değişmez. Tıklama yalnız sayıdır; kişi bilgisi yoktur (OUT-02 AC2). En yeni önce."
       parameters:
         - name: placeId
           in: query
@@ -5949,6 +5972,33 @@ paths:
           schema:
             type: string
             enum: [direct, affiliate]
+        - name: partnerId
+          in: query
+          required: false
+          description: Partner.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: state
+          in: query
+          required: false
+          description: Sitedeki durum.
+          schema:
+            $ref: "#/components/schemas/OutboundLinkState"
+        - name: source
+          in: query
+          required: false
+          description: Kaynak.
+          schema:
+            type: string
+            enum: [channel, manual]
+        - name: q
+          in: query
+          required: false
+          description: Tesis, aktivite, partner, etiket ya da alan adında arama.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -5985,14 +6035,25 @@ paths:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    kind: direct
+                    placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                    experienceId: null
+                    experienceName: null
+                    kind: affiliate
+                    source: manual
+                    channelType: null
                     partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    label: Örnek etiket
-                    url: "https://staging.example.internal/ornek"
-                    allowedDomain: www.viator.com
+                    partnerName: Viator
+                    label: Göl çevresi bisiklet turu
+                    url: "https://www.viator.com/tr-TR/tours/kurgusal-urun"
+                    targetUrl: "https://www.viator.com/tr-TR/tours/kurgusal-urun?pid=P00000000&mcid=00000"
+                    allowedDomain: viator.com
                     disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
-                    active: false
+                    active: true
+                    state: live
+                    clicks30d: 12
+                    clicksTotal: 40
+                    createdAt: "2026-12-11T09:30:00Z"
+                    updatedAt: "2026-12-11T09:30:00Z"
                     version: 3
                 page:
                   nextCursor: örnek
@@ -6016,13 +6077,13 @@ paths:
       x-idempotency: none
       x-rate-limit-class: admin-read
       x-controls: [AZ-01]
-      x-prd-stories: []
+      x-prd-stories: [ADM-05]
       x-prd-a8: admin
     post:
       operationId: adminCreateOutboundLink
       tags: [Dış bağlantı]
       summary: Dış bağlantı ekle
-      description: "URL tek bir ayrıştırıcıyla çözülür; şema yalnız https, userinfo/port yok, alan adı izinli listede olmalı; liste dışı hedef kaydedilemez (ADM-05 AC2, EXT-01)."
+      description: "URL tek bir ayrıştırıcıyla çözülür; şema yalnız https, userinfo/port yok, alan adı onaylı listede olmalı (affiliate bağlantıda ayrıca partnerin listesinde); liste dışı hedef kaydedilemez (ADM-05 AC2, EXT-01). WhatsApp ve Instagram adresleri buradan eklenmez, tesisin iletişim kanalından gelir. Takip parametresi yazılmaz, yönlendirmede partnerden eklenir."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -6033,10 +6094,9 @@ paths:
               $ref: "#/components/schemas/OutboundLinkInput"
             example:
               placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-              experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-              kind: direct
+              kind: affiliate
               partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-              label: Örnek etiket
+              label: Göl çevresi bisiklet turu
               url: "https://www.viator.com/tr-TR/tours/kurgusal-urun"
       responses:
         "201":
@@ -6062,14 +6122,25 @@ paths:
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                kind: direct
+                placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                experienceId: null
+                experienceName: null
+                kind: affiliate
+                source: manual
+                channelType: null
                 partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                label: Örnek etiket
-                url: "https://staging.example.internal/ornek"
-                allowedDomain: www.viator.com
+                partnerName: Viator
+                label: Göl çevresi bisiklet turu
+                url: "https://www.viator.com/tr-TR/tours/kurgusal-urun"
+                targetUrl: "https://www.viator.com/tr-TR/tours/kurgusal-urun?pid=P00000000&mcid=00000"
+                allowedDomain: viator.com
                 disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
-                active: false
+                active: true
+                state: live
+                clicks30d: 12
+                clicksTotal: 40
+                createdAt: "2026-12-11T09:30:00Z"
+                updatedAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -6101,7 +6172,7 @@ paths:
       operationId: adminUpdateOutboundLink
       tags: [Dış bağlantı]
       summary: Dış bağlantıyı düzenle
-      description: ""
+      description: "Adres değişince ve bağlantı yeniden açılınca alan adı kuralı yeniden aranır; kapatmak her zaman olur. Kanal bağlantısı 409 `invalid-state`: iletişim bilgisinden değişir."
       parameters:
         - $ref: "#/components/parameters/LinkId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -6112,7 +6183,7 @@ paths:
             schema:
               $ref: "#/components/schemas/OutboundLinkPatch"
             example:
-              label: Örnek etiket
+              label: Göl çevresi bisiklet turu
               url: "https://www.viator.com/tr-TR/tours/kurgusal-urun"
               active: false
               version: 3
@@ -6140,14 +6211,25 @@ paths:
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                kind: direct
+                placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                experienceId: null
+                experienceName: null
+                kind: affiliate
+                source: manual
+                channelType: null
                 partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                label: Örnek etiket
-                url: "https://staging.example.internal/ornek"
-                allowedDomain: www.viator.com
+                partnerName: Viator
+                label: Göl çevresi bisiklet turu
+                url: "https://www.viator.com/tr-TR/tours/kurgusal-urun"
+                targetUrl: "https://www.viator.com/tr-TR/tours/kurgusal-urun?pid=P00000000&mcid=00000"
+                allowedDomain: viator.com
                 disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
-                active: false
+                active: true
+                state: live
+                clicks30d: 12
+                clicksTotal: 40
+                createdAt: "2026-12-11T09:30:00Z"
+                updatedAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -6182,7 +6264,7 @@ paths:
       operationId: adminDeleteOutboundLink
       tags: [Dış bağlantı]
       summary: Dış bağlantıyı sil
-      description: "Eski `/r` token'ları 404'e düşer."
+      description: "Eski `/r` token'ları 404'e düşer; tıklama sayıları kalır. Kanal bağlantısı silinemez (409 `invalid-state`)."
       parameters:
         - $ref: "#/components/parameters/LinkId"
         - $ref: "#/components/parameters/VersionQuery"
@@ -6223,6 +6305,591 @@ paths:
       x-rate-limit-class: admin-write
       x-controls: [LOG-01]
       x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/outbound-domains":
+    get:
+      operationId: adminListOutboundDomains
+      tags: [Dış bağlantı]
+      summary: İzinli alan adları
+      description: "Yönlendirmenin gidebileceği alan adları (EXT-01; 0075), ada göre sıralı. İptal edilen satır listede kalır."
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Alan adında arama.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
+        - name: purpose
+          in: query
+          required: false
+          description: Kullanım.
+          schema:
+            type: string
+            enum: [direct, affiliate, both]
+        - name: state
+          in: query
+          required: false
+          description: Durum.
+          schema:
+            type: string
+            enum: [approved, revoked, not_approved]
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: OutboundDomain sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OutboundDomain"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - domain: viator.com
+                    purpose: affiliate
+                    state: approved
+                    addedByName: Örnek Kişi
+                    approvedByName: Örnek Doğrulayıcı
+                    createdAt: "2026-12-11T09:30:00Z"
+                    revokedAt: null
+                    activeLinkCount: 4
+                    partners:
+                      - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                        name: Viator
+                page:
+                  nextCursor: örnek
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, EXT-01]
+      x-prd-stories: [ADM-05]
+      x-prd-a8: admin
+  "/admin/v1/outbound-domains/{domain}/revoke":
+    post:
+      operationId: adminRevokeOutboundDomain
+      tags: [Dış bağlantı]
+      summary: Alan adını iptal et
+      description: "Alan adındaki bütün bağlantılar sitede kapanır; satırlar değişmez. Tek kişiyle yapılır (güvenli yön), toplu etkisi olduğu için yeniden doğrulama ister (ADM-07 AC2). Yeniden açmak yeni istek ve ikinci kişinin onayını ister."
+      parameters:
+        - $ref: "#/components/parameters/OutboundDomainName"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DomainReasonInput"
+            example:
+              reason: Alan adının sahibi değişti.
+      responses:
+        "200":
+          description: İptal edilen alan adı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutboundDomain"
+              example:
+                domain: viator.com
+                purpose: affiliate
+                state: revoked
+                addedByName: Örnek Kişi
+                approvedByName: Örnek Doğrulayıcı
+                createdAt: "2026-12-11T09:30:00Z"
+                revokedAt: "2026-12-12T09:30:00Z"
+                activeLinkCount: 4
+                partners:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    name: Viator
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_verifier, admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [EXT-01, LOG-01]
+      x-prd-stories: [ADM-05]
+      x-prd-a8: admin
+  "/admin/v1/outbound-domain-requests":
+    get:
+      operationId: adminListDomainRequests
+      tags: [Dış bağlantı]
+      summary: Alan adı istekleri
+      description: "Onay bekleyen ve sonuçlanan istekler; en yeni önce."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Durum.
+          schema:
+            type: string
+            enum: [pending, approved, rejected, withdrawn]
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: DomainRequest sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DomainRequest"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    domain: viator.com
+                    purpose: affiliate
+                    status: pending
+                    partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    partnerName: Viator
+                    note: null
+                    requestedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    requestedByName: Örnek Kişi
+                    requestedAt: "2026-12-11T09:30:00Z"
+                    decidedByName: null
+                    decidedAt: null
+                    decisionNote: null
+                page:
+                  nextCursor: örnek
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-05]
+      x-prd-a8: admin
+    post:
+      operationId: adminRequestDomain
+      tags: [Dış bağlantı]
+      summary: Alan adı iste
+      description: "Alan adını izinli listeye ekleme isteği. Alan adı küçük harf ve şemasız yazılır; alt alan adları da kapsanır. `com.tr` gibi ortak uzantı kabul edilmez. Zaten izinliyse ya da bekleyen istek varsa 409 `invalid-state`."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DomainRequestInput"
+            example:
+              domain: viator.com
+              purpose: affiliate
+              note: Partner şartları okundu.
+      responses:
+        "201":
+          description: Açılan istek.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainRequest"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                domain: viator.com
+                purpose: affiliate
+                status: pending
+                partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                partnerName: Viator
+                note: null
+                requestedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                requestedByName: Örnek Kişi
+                requestedAt: "2026-12-11T09:30:00Z"
+                decidedByName: null
+                decidedAt: null
+                decisionNote: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [EXT-01, INP-01, LOG-01]
+      x-prd-stories: [ADM-05]
+      x-prd-a8: admin
+  "/admin/v1/outbound-domain-requests/{requestId}/approve":
+    post:
+      operationId: adminApproveDomainRequest
+      tags: [Dış bağlantı]
+      summary: Alan adını onayla
+      description: "Onaylayan isteyenden farklı olmalı; aksi 403 `four-eyes-violation` (AZ-04, BUS-01). Kural veritabanında da zorlanır. Alan adı öteki kullanım için zaten izinliyse kullanım `both` olur."
+      parameters:
+        - $ref: "#/components/parameters/DomainRequestId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DomainNoteInput"
+            example:
+              note: Şartlar ve adres kontrol edildi.
+      responses:
+        "200":
+          description: Onaylanan istek.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainRequest"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                domain: viator.com
+                purpose: affiliate
+                status: approved
+                partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                partnerName: Viator
+                note: null
+                requestedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                requestedByName: Örnek Kişi
+                requestedAt: "2026-12-11T09:30:00Z"
+                decidedByName: Örnek Doğrulayıcı
+                decidedAt: "2026-12-12T09:30:00Z"
+                decisionNote: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-04, BUS-01, EXT-01, LOG-01]
+      x-prd-stories: [ADM-05]
+      x-prd-a8: admin
+  "/admin/v1/outbound-domain-requests/{requestId}/reject":
+    post:
+      operationId: adminRejectDomainRequest
+      tags: [Dış bağlantı]
+      summary: Alan adını reddet
+      description: "Gerekçe zorunlu; isteyen kendi isteğini reddedemez, geri çeker."
+      parameters:
+        - $ref: "#/components/parameters/DomainRequestId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DomainReasonInput"
+            example:
+              reason: Kısaltma servisi; gerçek hedef görünmüyor.
+      responses:
+        "200":
+          description: Reddedilen istek.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainRequest"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                domain: viator.com
+                purpose: affiliate
+                status: rejected
+                partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                partnerName: Viator
+                note: null
+                requestedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                requestedByName: Örnek Kişi
+                requestedAt: "2026-12-11T09:30:00Z"
+                decidedByName: Örnek Doğrulayıcı
+                decidedAt: "2026-12-12T09:30:00Z"
+                decisionNote: Kısaltma servisi; gerçek hedef görünmüyor.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-04, BUS-01, LOG-01]
+      x-prd-stories: [ADM-05]
+      x-prd-a8: admin
+  "/admin/v1/outbound-domain-requests/{requestId}/withdraw":
+    post:
+      operationId: adminWithdrawDomainRequest
+      tags: [Dış bağlantı]
+      summary: Alan adı isteğini geri çek
+      description: "Yalnız isteyen kişi geri çeker."
+      parameters:
+        - $ref: "#/components/parameters/DomainRequestId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DomainNoteInput"
+            example:
+              note: Yanlış yazıldı.
+      responses:
+        "200":
+          description: Geri çekilen istek.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DomainRequest"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                domain: viator.com
+                purpose: affiliate
+                status: withdrawn
+                partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                partnerName: Viator
+                note: null
+                requestedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                requestedByName: Örnek Kişi
+                requestedAt: "2026-12-11T09:30:00Z"
+                decidedByName: Örnek Doğrulayıcı
+                decidedAt: "2026-12-12T09:30:00Z"
+                decisionNote: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-04, LOG-01]
+      x-prd-stories: [ADM-05]
       x-prd-a8: admin
   "/admin/v1/beta-invites":
     get:
@@ -9999,6 +10666,23 @@ components:
       description: Dış bağlantı kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
+    DomainRequestId:
+      name: requestId
+      in: path
+      required: true
+      description: Alan adı isteği kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    OutboundDomainName:
+      name: domain
+      in: path
+      required: true
+      description: "İzinli alan adı (küçük harf, şemasız)."
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 253
+        pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
     BetaInviteId:
       name: betaInviteId
       in: path
@@ -13180,20 +13864,47 @@ components:
                 minimum: 0
     AffiliatePartner:
       type: object
-      required: [id, name, allowedDomains, disclosure, active, version]
+      required: [id, name, domains, disclosure, trackingQuery, active, termsReviewedAt, activeLinkCount, clicks30d, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
         name:
           type: string
-        allowedDomains:
+        domains:
           type: array
           items:
-            type: string
+            type: object
+            required: [domain, state, activeLinkCount]
+            properties:
+              domain:
+                type: string
+              state:
+                type: string
+                enum: [approved, pending, revoked, not_approved]
+                description: "`approved` dışındaki alan adına bağlantı kaydedilemez ve var olan bağlantı sitede görünmez."
+              activeLinkCount:
+                type: integer
+                format: int32
+                minimum: 0
         disclosure:
           type: string
+        trackingQuery:
+          type: [string, "null"]
+          description: "Affiliate kimliği; yönlendirmede hedefe eklenir (0075). Sır değildir, adreste görünür."
         active:
           type: boolean
+        termsReviewedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Partner şartlarının en son okunduğu an.
+        activeLinkCount:
+          type: integer
+          format: int32
+          minimum: 0
+        clicks30d:
+          type: integer
+          format: int32
+          minimum: 0
         version:
           $ref: "#/components/schemas/Version"
     AffiliatePartnerInput:
@@ -13203,22 +13914,19 @@ components:
         name:
           type: string
           minLength: 1
-          maxLength: 80
+          maxLength: 60
         allowedDomains:
-          type: array
-          items:
-            type: string
-            minLength: 3
-            maxLength: 253
-            pattern: "^(?!-)[a-z0-9-]+(\\.[a-z0-9-]+)+$"
-          minItems: 1
-          maxItems: 10
-          uniqueItems: true
+          $ref: "#/components/schemas/PartnerDomainList"
         disclosure:
           type: string
           minLength: 10
           maxLength: 200
           description: "Ör. \"Partner: Viator · Bu bağlantıdan komisyon alabiliriz\" (İL-07)."
+        trackingQuery:
+          $ref: "#/components/schemas/TrackingQuery"
+        termsReviewed:
+          type: boolean
+          description: Partner şartları bugün okundu.
         active:
           type: boolean
       additionalProperties: false
@@ -13226,62 +13934,118 @@ components:
       type: object
       required: [version]
       properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
         allowedDomains:
-          type: array
-          items:
-            type: string
-            minLength: 3
-            maxLength: 253
-            pattern: "^(?!-)[a-z0-9-]+(\\.[a-z0-9-]+)+$"
-          minItems: 1
-          maxItems: 10
-          uniqueItems: true
+          $ref: "#/components/schemas/PartnerDomainList"
         disclosure:
           type: string
           minLength: 10
           maxLength: 200
+        trackingQuery:
+          anyOf:
+            - $ref: "#/components/schemas/TrackingQuery"
+            - type: "null"
+        termsReviewed:
+          type: boolean
+          description: Partner şartları bugün okundu.
         active:
           type: boolean
         version:
           $ref: "#/components/schemas/Version"
       additionalProperties: false
+    PartnerDomainList:
+      type: array
+      items:
+        type: string
+        minLength: 3
+        maxLength: 253
+        pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
+      minItems: 1
+      maxItems: 10
+      uniqueItems: true
+      description: "Küçük harf, şemasız; alt alan adları da kapsanır."
+    TrackingQuery:
+      type: string
+      minLength: 3
+      maxLength: 300
+      pattern: "^[A-Za-z0-9_.~-]{1,60}=[A-Za-z0-9_.~%-]{1,120}(&[A-Za-z0-9_.~-]{1,60}=[A-Za-z0-9_.~%-]{1,120}){0,9}$"
+      description: "Sorgu parametreleri, ör. `pid=P00000000&mcid=00000`."
+    OutboundLinkState:
+      type: string
+      enum: [live, disabled, domain_revoked, domain_not_approved, partner_paused, partner_domain, place_hidden, source_hidden]
+      description: "`live`: sitede görünür. `disabled`: kapalı. `domain_revoked` ve `domain_not_approved`: alan adı iptal ya da bu tür için onaysız. `partner_paused`: partner durdurulmuş. `partner_domain`: alan adı partnerin listesinde değil. `place_hidden`: tesis yayında değil. `source_hidden`: kanal ya da aktivite yayında değil."
     AdminOutboundLink:
       type: object
-      required: [id, kind, label, url, allowedDomain, active, version]
+      required: [id, placeId, placeName, experienceId, experienceName, kind, source, channelType, partnerId, partnerName, label, url, targetUrl, allowedDomain, disclosure, active, state, clicks30d, clicksTotal, createdAt, updatedAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
         placeId:
-          anyOf:
-            - $ref: "#/components/schemas/Uuid"
-            - type: "null"
+          $ref: "#/components/schemas/Uuid"
+        placeName:
+          type: string
         experienceId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        experienceName:
+          type: [string, "null"]
         kind:
           type: string
           enum: [direct, affiliate]
+        source:
+          type: string
+          enum: [channel, manual]
+        channelType:
+          type: [string, "null"]
+          enum: [whatsapp, instagram, website, null]
         partnerId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        partnerName:
+          type: [string, "null"]
         label:
-          type: string
+          type: [string, "null"]
+          description: Kanal bağlantısında boştur; ad kanal türünden gelir.
         url:
           type: string
           format: uri
+        targetUrl:
+          type: string
+          format: uri
+          description: Ziyaretçinin gideceği adres (partnerin takip parametresi eklenmiş).
         allowedDomain:
           type: string
         disclosure:
           type: [string, "null"]
         active:
           type: boolean
+        state:
+          $ref: "#/components/schemas/OutboundLinkState"
+        clicks30d:
+          type: integer
+          format: int32
+          minimum: 0
+        clicksTotal:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Saklanan bütün tıklamalar (en çok 13 ay).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
         version:
           $ref: "#/components/schemas/Version"
     OutboundLinkInput:
       type: object
-      description: "`placeId` ya da `experienceId`'den biri zorunlu; `affiliate` için `partnerId` zorunlu ve alan adı partnerin listesinde olmalı."
+      description: "`placeId` ile `experienceId`'den tam biri zorunlu; `affiliate` için `partnerId` zorunlu ve alan adı partnerin listesinde olmalı."
       required: [kind, label, url]
       properties:
         placeId:
@@ -13296,14 +14060,9 @@ components:
         label:
           type: string
           minLength: 1
-          maxLength: 80
+          maxLength: 60
         url:
-          type: string
-          format: uri
-          minLength: 10
-          maxLength: 2048
-          pattern: "^https://[^/@:]+(/.*)?$"
-          description: "Yalnız https; userinfo ve port yok; alan adı `allowedDomain` ile tam eşleşmeli (EXT-01, ADM-05 AC2)."
+          $ref: "#/components/schemas/OutboundTargetUrl"
       additionalProperties: false
     OutboundLinkPatch:
       type: object
@@ -13312,17 +14071,125 @@ components:
         label:
           type: string
           minLength: 1
-          maxLength: 80
+          maxLength: 60
         url:
-          type: string
-          format: uri
-          minLength: 10
-          maxLength: 2048
-          pattern: "^https://[^/@:]+(/.*)?$"
+          $ref: "#/components/schemas/OutboundTargetUrl"
         active:
           type: boolean
         version:
           $ref: "#/components/schemas/Version"
+      additionalProperties: false
+    OutboundTargetUrl:
+      type: string
+      format: uri
+      minLength: 10
+      maxLength: 2048
+      pattern: "^https://[A-Za-z0-9.-]+([/?#][^\\s\\\\]*)?$"
+      description: "Yalnız https; userinfo ve port yok; alan adı onaylı listedekinin kendisi ya da alt alan adı olmalı (EXT-01, ADM-05 AC2)."
+    OutboundDomain:
+      type: object
+      required: [domain, purpose, state, addedByName, approvedByName, createdAt, revokedAt, activeLinkCount, partners]
+      properties:
+        domain:
+          type: string
+        purpose:
+          type: string
+          enum: [direct, affiliate, both]
+          description: "`direct`: tesisin kendi bağlantıları; `affiliate`: partner bağlantıları."
+        state:
+          type: string
+          enum: [approved, revoked, not_approved]
+        addedByName:
+          type: string
+        approvedByName:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: [string, "null"]
+          format: date-time
+        activeLinkCount:
+          type: integer
+          format: int32
+          minimum: 0
+        partners:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+    DomainRequest:
+      type: object
+      required: [id, domain, purpose, status, partnerId, partnerName, note, requestedBy, requestedByName, requestedAt, decidedByName, decidedAt, decisionNote]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        domain:
+          type: string
+        purpose:
+          type: string
+          enum: [direct, affiliate]
+        status:
+          type: string
+          enum: [pending, approved, rejected, withdrawn]
+        partnerId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        partnerName:
+          type: [string, "null"]
+        note:
+          type: [string, "null"]
+        requestedBy:
+          $ref: "#/components/schemas/Uuid"
+        requestedByName:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+        decidedByName:
+          type: [string, "null"]
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        decisionNote:
+          type: [string, "null"]
+    DomainRequestInput:
+      type: object
+      required: [domain, purpose]
+      properties:
+        domain:
+          type: string
+          minLength: 3
+          maxLength: 253
+          pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
+        purpose:
+          type: string
+          enum: [direct, affiliate]
+        note:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    DomainNoteInput:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 500
+      additionalProperties: false
+    DomainReasonInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
       additionalProperties: false
     BetaInvite:
       type: object

@@ -3066,6 +3066,13 @@ LEFT JOIN (SELECT trip_id, to_member_id AS member_id, sum(amount_kurus) AS recei
   - `outbound_click.link_id` için FK yok (§2 kural 5: ekle-yalnız kayıt tablolarından dışarıya FK yok). ERD'deki `outbound_link ||--o{ outbound_click` ilişkisi mantıksaldır; bağlantı silinse de tıklama sayısı korunur.
   - Yayın görünümü bir bağlantıyı yalnız şunlar birlikte sağlanırsa gösterir: bağlantı `active`; alan adı **onaylı** (`approved_by_admin_id` dolu), iptal edilmemiş ve bağlantı türüne izinli (`purpose`); tesis yayında (deneyimde deneyim de); affiliate'te partner `active`; kanal bağlantısında kanal etkin, aynı tesisin ve URL kanal değerinden türeyen biçimle birebir aynı (`https://wa.me/<numara>`, `https://www.instagram.com/<hesap>/`, web adresinin kendisi). Böylece tek bir admin izinli listeye kendi başına alan adı ekleyip yönlendirme açamaz (dört göz görünümde zorunlu).
   - `platform.ensure_monthly_partitions` izinli listesine `outbound.outbound_click` eklendi; `TRUNCATE` tetikleyicisi yalnız `platform` tablolarına konur (`outbound_click` 90. günde anonimleştirilir, ekle-yalnız değildir).
+  - **Yönetim (ADM-05, `0075_outbound_admin.sql`, 24.12.2026):**
+    - `domain_request`: alan adı isteği (`domain`, `purpose`, `partner_id`, `note`, `status` = `pending`, `approved`, `rejected`, `withdrawn`; isteyen ve karar veren). Karar veren isteyenden farklıdır (geri çekme hariç); aynı alan adı ve kullanım için tek bekleyen istek. Onayda `allowed_domain` satırı oluşur ya da yeniden açılır.
+    - `partner_domain`: partnerin alan adları. Affiliate bağlantı yalnız bu listedeki ve onaylı alan adına kaydedilir; yayın görünümü aynı kuralı yeniden uygular.
+    - `affiliate_partner.tracking_query`: yönlendirmede eklenen takip parametresi; sır değildir. `terms_reviewed_at` boşken partner `active` olamaz.
+    - Okuma `v_admin_link`, `v_admin_partner`, `v_admin_domain`; yazma `admin_create_partner`, `admin_update_partner`, `admin_request_domain`, `admin_decide_domain`, `admin_revoke_domain`, `admin_create_link`, `admin_update_link`, `admin_delete_link`. Aktör, rol ve yeniden doğrulama oturumdan okunur; her yazma aynı transaction'da denetim kaydı bırakır (LOG-01).
+    - Bağlantı silinince tıklama satırları kalır; `/r` adresi 404 döner.
+    - Geri alma: `down` görünümü 0007'deki hâline döndürür; `app_api` okuma yetkisi `rollback-grants/0075.sql` ile geri verilir.
   - Sentetik fikstür kanal ve bağlantı içerir; numaralar atanamayan `+90 000` aralığında, web adresleri `.test` alan adında, Instagram hesap adları art arda nokta içerir (Instagram'da geçersiz), partner `[TEST]` önekli ve `partner.test` alan adında.
 
 ---
@@ -4737,7 +4744,7 @@ Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay
 
 | Kaynak | Örnek eylemler |
 | --- | --- |
-| Admin | `catalog.place.publish`, `catalog.place.unpublish`, `catalog.license.verify`, `catalog.revision.approve`, `identity.admin_role.grant`, `platform.flag.update`, `radar.ranking.activate`, `trips.support.unmasked_view`, `outbound.allowed_domain.add` |
+| Admin | `catalog.place.publish`, `catalog.place.unpublish`, `catalog.license.verify`, `catalog.revision.approve`, `identity.admin_role.grant`, `platform.flag.update`, `radar.ranking.activate`, `trips.support.unmasked_view`, `outbound.allowed_domain.request`, `.add`, `.reject`, `.withdraw`, `.revoke`, `outbound.partner.create`, `.update`, `outbound.link.create`, `.update`, `.delete` |
 | Kullanıcı (plan kapsamlı) | `trips.trip.decide`, `trips.trip.reopen`, `trips.member.remove`, `trips.ownership.transfer`, `trips.invite.revoke`, `ledger.expense.delete`, `ledger.payout_info.reveal` |
 | Sistem/worker | `catalog.license.expire`, `catalog.place.suspend`, `trips.trip.complete`, `retention.*`, `identity.user.purge` |
 
@@ -4991,7 +4998,7 @@ sequenceDiagram
 | `ledger.expense`, `expense_share`, `transfer` | SIU (RLS; harcama silme yumuşak) | S (maskeli; tutar ve durum) | SD (purge) | — |
 | `ledger.expense_revision` | SI (RLS) | S | SD | — |
 | `ledger.payout_info` | SIUD (RLS: yalnız kendi; okuma §13.2 kuralı) | **—** | F (`ledger.purge_payout_info(user_id)`) | — |
-| `outbound.allowed_domain`, `affiliate_partner`, `outbound_link` | S | SIUD | S | — |
+| `outbound.allowed_domain`, `affiliate_partner`, `outbound_link`, `partner_domain`, `domain_request` | — (yalnız `v_published_link` S) | — (0075: yalnız `v_admin_*` ve `domain_request` S, `admin_*` fonksiyonları) | — | — |
 | `outbound.outbound_click` | I | S | SU (anonimleştirme) | — |
 | `assistant.model_price`, `prompt_version` | S | SIU | S | — |
 | `assistant.ai_call_ledger`, `ai_budget_counter` | SIU | S | SIUD | — |

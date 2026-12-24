@@ -504,6 +504,7 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
          'active', now() - interval '30 days')`,
       [S.partnerTest],
     );
+    await q(`INSERT INTO outbound.partner_domain (partner_id, domain) VALUES ($1, 'partner.test')`, [S.partnerTest]);
     const channels: { id: string; place: string; type: string; value: string; primary?: boolean; order: number; days: number }[] = [
       { id: S.channelBungalowWhatsapp, place: S.placeBungalow, type: 'whatsapp', value: '+900000000001', primary: true, order: 0, days: 20 },
       { id: S.channelBungalowPhone, place: S.placeBungalow, type: 'phone', value: '+900000000001', primary: true, order: 1, days: 20 },

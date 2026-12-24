@@ -1,8 +1,9 @@
 // İç dosya: yayın görünümü satırlarından tesis sayfası bağlantılarına ve yönlendirme hedefine saf eşleme.
 import type { Schemas } from '@travel/contract';
 import type { PlaceLinks } from '../catalog/index.js';
+import { checkTarget, withTracking } from '../../platform/outbound-target.js';
 import type { Prefill } from './redirect-token.js';
-import { checkTarget, whatsappTarget } from './target-policy.js';
+import { whatsappTarget } from './target-policy.js';
 
 export interface LinkRow {
   id: string;
@@ -15,6 +16,8 @@ export interface LinkRow {
   disclosure: string | null;
   partner_name: string | null;
   place_name: string;
+  /** Partnerin takip parametresi; doğrudan bağlantıda ve kanalda null. */
+  tracking_query: string | null;
 }
 
 /**
@@ -93,12 +96,13 @@ export type ResolvedTarget = { ok: true; location: string } | { ok: false; reaso
 
 /**
  * Yönlendirme hedefi: kayıttaki URL izinli alan adına karşı yeniden denetlenir (EXT-01). Hazır mesajlı WhatsApp
- * bağlantısına yalnız sabit şablondan kurulan `text` eklenir; diğer bağlantılarda token'daki bilgi yok sayılır.
+ * bağlantısına yalnız sabit şablondan kurulan `text` eklenir; diğer bağlantılarda token'daki bilgi yok sayılır. Affiliate
+ * bağlantısına partnerin takip parametresi eklenir (0075).
  */
 export function resolveTarget(row: LinkRow, prefill: Prefill): ResolvedTarget {
   const checked = checkTarget(row.url, row.allowed_domain);
   if (!checked.ok) return checked;
-  if (row.template_kind !== 'whatsapp_prefill') return { ok: true, location: checked.url.href };
+  if (row.template_kind !== 'whatsapp_prefill') return { ok: true, location: withTracking(checked.url, row.tracking_query).href };
   const target = whatsappTarget(checked.url, row.place_name, prefill);
   return target === null ? { ok: false, reason: 'whatsapp-format' } : { ok: true, location: target.href };
 }

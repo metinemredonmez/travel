@@ -802,6 +802,24 @@ Bu doküman iki bölümden oluşuyor. **A:** ticari seyahat sağlayıcıları (k
 **Açık soru**
 - Product Terms'teki saklama ve AI hükümleri.
 
+#### B2.10 Yelp Fusion (Places) API ve onu kullanan WordPress eklentileri
+
+Sahibin elindeki "Yelpomatic" WordPress eklentisi üzerine incelendi (24.12.2026).
+
+**Doğrulanmış**
+- Eklentinin kendi verisi yok; içeriği `api.yelp.com` üzerinden, ayrı bir Yelp anahtarıyla çeker (paketteki kod okundu, çalıştırılmadı).
+- Yelp API şartları: içerik 24 saatten uzun saklanamaz; içerikten ayrı bir işletme veritabanı kurulamaz; ticari kullanım yazılı onay ister. [Yelp API Terms of Use](https://terms.yelp.com/developers/api_terms/) (erişim: 24.12.2026)
+- Ücretli planlar ayda 229 dolardan başlıyor (Base). [Yelp Data pricing](https://business.yelp.com/data/resources/pricing/) (erişim: 24.12.2026)
+
+**Varsayım**
+- Yelp'in pilot bölgelerdeki kamp ve bungalov kapsamı zayıftır; ölçülmedi.
+
+**Öneri**
+- Yelp katalog kaynağı olarak kullanılmaz. Eklentinin yalnız çalışma mantığı (kural, zamanlama, tekrar ayıklama, sonuç kaydı) kendi kodumuzla kurulur ve izinli bir kaynağa bağlanır (G-114, ilk kaynak B2.5). Eklentinin dosyası ya da kodu depoya girmez.
+
+**Açık soru**
+- Yok.
+
 ---
 
 ### B3. Rotalama ve yol süresi

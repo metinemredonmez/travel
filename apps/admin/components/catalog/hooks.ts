@@ -130,6 +130,7 @@ export function useWrite(onConflict?: () => unknown) {
     const text =
       code === 'version-conflict' ? e.conflict
       : code === 'four-eyes-violation' ? e.fourEyes
+      : code === 'reauth-required' ? m.command.errors.reauth
       : code === 'publish-preconditions-failed' ? e.preconditions
       : code === 'invalid-state' ? (lang === 'tr' && err.problem?.detail ? err.problem.detail : e.state)
       : err.status === 422 ? e.fields

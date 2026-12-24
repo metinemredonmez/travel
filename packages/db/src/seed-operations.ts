@@ -19,6 +19,15 @@ const USERS = [id(1), id(2), id(3)];
 const MAIL = '@synthetic.invalid';
 const PHONE = '+90000000';
 
+/** Dış bağlantı örnekleri (ADM-05, A-13): açık ve durdurulmuş iki partner, dört bağlantı. */
+const PARTNERS = [id(0x300001), id(0x300002)];
+const OUTBOUND_LINKS = [id(0x300011), id(0x300012), id(0x300013), id(0x300014)];
+/** [bağlantı, son 30 günün tıklaması]. */
+const CLICKED: readonly (readonly [string, number])[] = [
+  [S.linkBungalowWhatsapp, 64], [S.linkBungalowWebsite, 21], [S.linkBungalowInstagram, 9], [S.linkAtvWhatsapp, 33], [S.linkAtvAffiliate, 17],
+  [S.linkGlampingWebsite, 12], [S.linkGlampingBooking, 26], [id(0x300011), 38], [id(0x300012), 6],
+];
+
 /** Çıkış ilçeleri (ilki en sık) ve bölgeler: arama örnekleri. */
 const ORIGINS = [S.districtKadikoy, S.districtUskudar, S.districtBesiktas, S.districtIzmit];
 
@@ -44,6 +53,11 @@ async function clearOperations(q: Q): Promise<void> {
   await q(`DELETE FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%'`);
   await q('DELETE FROM notifications.sms_outbox WHERE to_number LIKE $1', [`${PHONE}%`]);
   await q('DELETE FROM platform.retention_run WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  // Yerel denemede örnek partnere eklenen bağlantı da gider; partner başka türlü silinemez.
+  await q('DELETE FROM outbound.outbound_click WHERE link_id = ANY($1::uuid[])', [[...OUTBOUND_LINKS, ...CLICKED.map(([link]) => link)]]);
+  await q('DELETE FROM outbound.outbound_link WHERE id = ANY($1::uuid[]) OR partner_id = ANY($2::uuid[])', [OUTBOUND_LINKS, PARTNERS]);
+  await q('DELETE FROM outbound.domain_request WHERE id::text LIKE $1 OR partner_id = ANY($2::uuid[])', [`${PREFIX}%`, PARTNERS]);
+  await q('DELETE FROM outbound.affiliate_partner WHERE id = ANY($1::uuid[])', [PARTNERS]);
   await q(`DELETE FROM platform.analytics_event WHERE actor_ref IN (SELECT sha256(convert_to('synthetic-' || n, 'UTF8')) FROM generate_series(1, 9) n)`);
 }
 
@@ -54,6 +68,7 @@ async function seedOperations(q: Q): Promise<void> {
   await trips(q);
   await analytics(q);
   await searches(q);
+  await outbound(q);
 }
 
 /** İş geçmişi (son 24 saat ve hafta), saklama adımları, sonuçlanmış komutlar. */
@@ -299,4 +314,63 @@ async function searches(q: Q): Promise<void> {
                       CROSS JOIN LATERAL generate_series(1, 6 + (d * 7) % 5 + CASE WHEN extract(isodow FROM now() - make_interval(days => d)) IN (4, 5) THEN 6 ELSE 0 END) n) y) x`,
     [cell, ORIGINS, S.regionSapancaKartepe, S.regionIgneada, id(0x100010)],
   );
+}
+
+/** Affiliate partnerler, bağlantılar, alan adı istekleri ve tıklamalar: her durumdan en az bir satır (ADM-05). */
+async function outbound(q: Q): Promise<void> {
+  const disclosure = (name: string): string => `Partner: ${name} · Bu bağlantıdan komisyon alabiliriz`;
+  const [tours, rental] = PARTNERS;
+  await q(
+    `INSERT INTO outbound.affiliate_partner (id, code, name, disclosure_text, status, terms_reviewed_at, tracking_query) VALUES
+       ($1, 'test_tur_platformu', '[TEST] Tur Platformu', $3, 'active', now() - interval '12 days', 'pid=P00000000&mcid=00000'),
+       ($2, 'test_kiralama', '[TEST] Karavan Kiralama', $4, 'paused', NULL, NULL)`,
+    [tours, rental, disclosure('[TEST] Tur Platformu'), disclosure('[TEST] Karavan Kiralama')],
+  );
+  await q(`INSERT INTO outbound.partner_domain (partner_id, domain) VALUES ($1, 'tur-platformu.test'), ($2, 'karavan-kiralama.test')`, [tours, rental]);
+  await q(
+    `INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id, approved_by_admin_id, created_at, revoked_at) VALUES
+       ('tur-platformu.test', 'affiliate', $1, $2, now() - interval '12 days', NULL),
+       ('eski-rezervasyon.test', 'direct', $1, $2, now() - interval '200 days', now() - interval '9 days')
+     ON CONFLICT (domain) DO NOTHING`,
+    [S.adminSubmitter, S.adminVerifier],
+  );
+  // Durumlar: isteyen ve karar veren farklı kişidir; geri çekeni isteyen kapatır.
+  const asks: readonly (readonly [string, 'direct' | 'affiliate', string | null, string, string | null, string, string | null, string | null, number])[] = [
+    ['karavan-kiralama.test', 'affiliate', rental ?? null, 'pending', null, S.adminSubmitter, null, null, 1],
+    ['yamac-bungalov.test', 'direct', null, 'pending', 'Tesisin kendi rezervasyon sayfası.', S.adminVerifier, null, null, 3],
+    ['tur-platformu.test', 'affiliate', tours ?? null, 'approved', null, S.adminSubmitter, S.adminVerifier, 'Programın resmi sitesi.', 12],
+    ['kisa-link.test', 'direct', null, 'rejected', 'Tesisin gönderdiği bağlantı.', S.adminSubmitter, S.adminVerifier, 'Adres kısaltıcı; gideceği yer görünmüyor.', 16],
+    ['yanlis-yazildi.test', 'direct', null, 'withdrawn', null, S.adminSubmitter, S.adminSubmitter, null, 18],
+  ];
+  for (const [i, [domain, purpose, partner, status, note, by, decider, decision, days]] of asks.entries()) {
+    await q(
+      `INSERT INTO outbound.domain_request (id, domain, purpose, partner_id, status, note, requested_by_admin_id, requested_at, decided_by_admin_id, decided_at, decision_note)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() - make_interval(days => $8, hours => 5), $9::uuid, CASE WHEN $9::uuid IS NOT NULL THEN now() - make_interval(days => $8) END, $10)
+       ON CONFLICT DO NOTHING`,
+      [id(0x300021 + i), domain, purpose, partner, status, note, by, days, decider, decision],
+    );
+  }
+  const links: readonly (readonly [string, string, string | null, string, string, string, 'active' | 'disabled', number])[] = [
+    [S.placeBungalow, 'affiliate', tours ?? null, '[TEST] Sapanca Gölü kano turu', 'https://www.tur-platformu.test/tr/kano-turu/d501', 'tur-platformu.test', 'active', 11],
+    [S.placeCamp, 'affiliate', tours ?? null, '[TEST] Doğa yürüyüşü turu', 'https://www.tur-platformu.test/tr/doga-yuruyusu/d502', 'tur-platformu.test', 'active', 10],
+    [S.placeCamp, 'affiliate', tours ?? null, '[TEST] Kış kampı turu', 'https://www.tur-platformu.test/tr/kis-kampi/d503', 'tur-platformu.test', 'disabled', 8],
+    [S.placeCamp, 'direct', null, '[TEST] Eski rezervasyon sayfası', 'https://eski-rezervasyon.test/kamp', 'eski-rezervasyon.test', 'active', 60],
+  ];
+  for (const [i, [place, kind, partner, label, url, domain, status, days]] of links.entries()) {
+    await q(
+      `INSERT INTO outbound.outbound_link (id, place_id, kind, partner_id, label, url, allowed_domain, disclosure, status, created_by_admin_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() - make_interval(days => $11), now() - make_interval(days => $11 / 2))`,
+      [OUTBOUND_LINKS[i], place, kind, partner, label, url, domain, partner === null ? null : disclosure('[TEST] Tur Platformu'), status, S.adminSubmitter, days],
+    );
+  }
+  // Tıklama yalnız sayıdır (kişi ve plan yok). Bölümü olmayan aya yazılmaz: bölümleri worker açar.
+  for (const [i, [link, count]] of CLICKED.entries()) {
+    await q(
+      `INSERT INTO outbound.outbound_click (clicked_at, link_id, surface, session_kind)
+       SELECT x.at, $1, (ARRAY['place_page', 'plan_detail', 'place_page', 'plan_card'])[1 + x.n % 4], CASE WHEN x.n % 5 = 0 THEN 'user' ELSE 'anonymous' END
+         FROM (SELECT n, now() - make_interval(hours => (n * 37 + $3::integer * 11) % 690, mins => n * 7 % 60) AS at FROM generate_series(1, $2::integer) n) x
+        WHERE to_regclass('outbound.outbound_click_' || to_char(x.at AT TIME ZONE 'UTC', 'YYYY_MM')) IS NOT NULL`,
+      [link, count, i],
+    );
+  }
 }

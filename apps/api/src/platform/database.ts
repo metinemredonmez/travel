@@ -592,6 +592,7 @@ export interface Database {
     disclosure: string | null;
     partner_name: string | null;
     place_name: string;
+    tracking_query: string | null;
   };
   // app_api yalnız bu üç sütunu yazabilir; kullanıcı ve plan kimliği rıza akışıyla açılacak (OUT-02 AC2).
   // "Bu bilgi yanlış" bildirimi (PLC-04). app_api yalnız bu sütunları ekler, satırı geri okuyamaz.
