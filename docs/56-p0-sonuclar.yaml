@@ -1,9 +1,9 @@
 # P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi; 21.12.2026: şifreli admin girişi, AUT-01, AUT-02, AUT-04, PWD-01, PWD-03, PWD-04). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
+  build: "travel main, bu dosyayı son güncelleyen commit (ADM-01, ADM-02, ADM-03 7b4c3cb: CI koşusu 51541466391, CodeQL koşusu 51541466746; şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
   environment: ci
-  date: 2026-12-21
+  date: 2026-12-24
   policy_version: "1.0"
 
 results:
@@ -82,7 +82,7 @@ results:
       - "CI security işi (tools/ci-gates) › sast (pickle, yaml.load)"
     note: "XML ayrıştırıcı yok. Gövde sınırı src/bootstrap.ts."
   BUS-01:
-    status: to_verify
+    status: pass
     test: "apps/api/test/trips.int.test.ts"
     evidence:
       - "apps/api/test/trips.int.test.ts › durum geçişi: kural tablosu, eşzamanlı istekte tek kazanan"
@@ -92,7 +92,7 @@ results:
       - "apps/api/test/admin-catalog.int.test.ts › onay gönderilen sürümü onaylar: arada taslak değişirse 409 ve revizyon geçersiz"
       - "apps/api/test/admin-catalog.int.test.ts › belge: giren doğrulayamaz"
       - "packages/db/test/migrations.int.test.ts › 0072: onay fonksiyonu ve CHECK"
-    note: "Yerelde geçti (24.12.2026, ADM-02); CI koşusunu bekliyor. Gönderen ve taslağı düzenleyen onaylayamaz: API, veritabanı fonksiyonu ve CHECK ayrı ayrı reddeder."
+    note: "Geçti (24.12.2026, ADM-02; CI koşusu 51541466391, 7b4c3cb). Gönderen ve taslağı düzenleyen onaylayamaz: API, veritabanı fonksiyonu ve CHECK ayrı ayrı reddeder."
   BUS-02:
     status: pass
     test: "apps/api/test/trips.int.test.ts"
@@ -176,16 +176,16 @@ results:
       - "apps/api/test/group-radar.int.test.ts › çıkarılan üye için plan görünmez"
     note: "D2-04 ve D3-03 düzeltildi. WebSocket yok; tek akış ucu SSE narrate. Mutasyon: görünürlük kapısı, kesin kapanış ya da tekrar yolundaki zamanlayıcı kaldırılınca ve kapanıştan sonra olay gönderilince testler düşüyor."
   FIL-01:
-    status: to_verify
+    status: pass
     test: "apps/api/test/media.int.test.ts"
     evidence:
       - "apps/api/test/media.int.test.ts › dosya gönderimi: bilet kişiye, türe, boyuta ve özete bağlı; reddedilen yüklemeden dosya kalmaz"
       - "apps/api/test/media.int.test.ts › tarama: uyumsuz, bozuk ve kaybolan dosya nedeni ile reddedilir"
       - "apps/api/test/media.int.test.ts › süpürme: terk edilen yükleme kapanır"
       - "apps/api/test/unit/media.unit.test.ts › içerik imzası: üç tür tanınır, başkası tanınmaz"
-    note: "Yerelde geçti (24.12.2026, ADM-03); CI koşusunu bekliyor. Yükleme yalnız panelde: tür, boyut ve özet bilete bağlı, dosya karantinada başlar, içerik imzası denetlenir. Zararlı yazılım tarayıcısı yok; yalnız JPEG, PNG, WebP kabul edilir."
+    note: "Geçti (24.12.2026, ADM-03; CI koşusu 51541466391, 7b4c3cb). Yükleme yalnız panelde: tür, boyut ve özet bilete bağlı, dosya karantinada başlar, içerik imzası denetlenir. Zararlı yazılım tarayıcısı yok; yalnız JPEG, PNG, WebP kabul edilir."
   FIL-02:
-    status: to_verify
+    status: pass
     test: "apps/api/test/unit/media.unit.test.ts"
     evidence:
       - "apps/api/test/unit/og.unit.test.ts › çizim alt süreci (FIL-02): ağ, dosya yazma, alt süreç kapalı"
@@ -193,16 +193,16 @@ results:
       - "apps/api/test/unit/media.unit.test.ts › uyumsuz, bozuk ve sınır aşan dosyalar nedeni ile reddedilir"
       - "apps/api/test/unit/media.unit.test.ts › alt süreç açılamazsa, iş süresi dolarsa ya da iptal edilirse sonuç uydurulmaz"
       - "apps/api/test/unit/media.unit.test.ts › MEDIA_STORE_DIR: panelin statik dizini dışında"
-    note: "Yerelde geçti (24.12.2026, ADM-03); CI koşusunu bekliyor. Yeniden kodlama Node izin modeliyle ağsız, yazmasız, boş ortamlı alt süreçte; bellek ve süre sınırlı."
+    note: "Geçti (24.12.2026, ADM-03; CI koşusu 51541466391, 7b4c3cb). Yeniden kodlama Node izin modeliyle ağsız, yazmasız, boş ortamlı alt süreçte; bellek ve süre sınırlı."
   FIL-04:
-    status: to_verify
+    status: pass
     test: "apps/api/test/exports.int.test.ts"
     evidence:
       - "apps/api/test/exports.int.test.ts › geçerlilik 15 dakika; isteyen organizatörlükten düşerse dosya yok"
       - "apps/api/test/data-export.int.test.ts › tek seferlik indirme; oturum kapanınca bağlantı geçersiz"
       - "apps/api/test/media.int.test.ts › kanıt: yalnız doğrulayıcı ve admin görür; dosya 60 saniyelik kişisel biletle ve kayıtla iner; silinemez"
       - "apps/api/test/unit/media.unit.test.ts › indirme bileti: 60 saniye, kişiye bağlı; yükleme bileti yerine geçmez"
-    note: "Yerelde geçti (24.12.2026, ADM-02, ADM-03); CI koşusunu bekliyor. Kanıt yalnız doğrulayıcı ve admin rolüne, 60 saniyelik kişisel biletle ve denetim kaydıyla açılır; dışa aktarma bağlantıları da testli."
+    note: "Geçti (24.12.2026, ADM-02, ADM-03; CI koşusu 51541466391, 7b4c3cb). Kanıt yalnız doğrulayıcı ve admin rolüne, 60 saniyelik kişisel biletle ve denetim kaydıyla açılır; dışa aktarma bağlantıları da testli."
   AUT-01:
     status: pass
     test: "apps/api/test/admin.int.test.ts"

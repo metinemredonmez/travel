@@ -33,7 +33,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
   - kullanıcı API'sinde 106 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
   - 26 kuyruk ve 19 zamanlanmış iş çalışıyor (24.12.2026);
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
-  - güvenlik P0 kapısında 36 kontrol "Geçti", dördü "Doğrulanacak" (BUS-01, FIL-01, FIL-02, FIL-04: 24.12.2026'da yerelde geçti, CI koşusunu bekliyor), 26'sı "Engellendi" (Codex 6 bulguları düzeltildi, migration 0061; BUS-02, INP-02, AZ-02 CI'da yeniden Geçti, 20.12.2026; şifreli admin girişiyle PWD-01 "Geçti", PWD-03 ve PWD-04 "Engellendi" oldu, 21.12.2026); "Engellendi" olanlar barındırma, toplu kaldırma ucu (ADM-06), web, IdP kaydı, sızmış şifre listesi kararı ve sunucuda ölçümü bekliyor; 2 "Uygulanmaz" ([56](docs/56-guvenlik-kanit.md));
+  - güvenlik P0 kapısında 40 kontrol "Geçti" (BUS-01, FIL-01, FIL-02, FIL-04 24.12.2026'da CI'da geçti), 26'sı "Engellendi" (Codex 6 bulguları düzeltildi, migration 0061; BUS-02, INP-02, AZ-02 CI'da yeniden Geçti, 20.12.2026; şifreli admin girişiyle PWD-01 "Geçti", PWD-03 ve PWD-04 "Engellendi" oldu, 21.12.2026); "Engellendi" olanlar barındırma, toplu kaldırma ucu (ADM-06), web, IdP kaydı, sızmış şifre listesi kararı ve sunucuda ölçümü bekliyor; 2 "Uygulanmaz" ([56](docs/56-guvenlik-kanit.md));
   - yönetim panelinde 20 menü öğesinin 12'si çalışan ekran; admin sözleşmesindeki 129 işlemin 94'ü yazıldı (24.12.2026; veri girişi, dört göz, belge doğrulama ve medya dahil; [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
