@@ -2091,6 +2091,7 @@ Kullanıcılar ve plan örnektir (`seed-operations.ts`); dışarı ileti gitmedi
 | Kayıt birleştirme (destek) | Yanlış ad, doğru ad, onay kutusu işaretsiz | Yanlış adda birleşmedi ve neden yazıldı; doğru adla iki misafir kaydı bire indi |
 | Silme isteği (destek) | Kanal, kayıt numarası, gerekçe, yeniden doğrulama | Silinme tarihi 14 gün sonrası olarak karta yazıldı; `account-deletion-notice` işi çalıştı |
 | Adresi gösterme (yönetici) | Gerekçe, kayıt numarası, yeniden doğrulama, gizleme | Adres yalnız ekranda; sayfa adresinde ve tarayıcı deposunda yok; Gizle'ye basınca yeniden maskeli |
+| A-14 Saklama | Ölçüm kayıtlarının silinmesi | Tabloda "Destekten silinen hesabın ölçüm kayıtları" satırı var (kayıt elle eklendi) |
 | Denetim kaydı | Arama, bakış, maske, birleştirme, silme | Hepsi kayıtlı, hiçbirinde açık adres yok |
 | Roller | Veri giren hesabı | Menüde yok; adresi elle yazınca "rolünüz yok". Altı uç bütün roller için `admin-security-matrix.int` ile de sınandı |
 | Görünüm ve klavye | İngilizce, koyu tema, Enter ve Esc | Çalışıyor |
@@ -2103,13 +2104,12 @@ Kullanıcılar ve plan örnektir (`seed-operations.ts`); dışarı ileti gitmedi
 - **Yinelenen silme isteği güvenlik olayını iki kez yazıyordu.** Artık bir kez (`admin-support.int`).
 - **Ölçüm kayıtlarının silinmesi panelde görünmüyordu.** Artık A-14 Saklama tablosuna yazılıyor; bir saat gecikirse hata olarak görünüyor.
 
-**Testler:** API birim 456/456, API entegrasyon 494/494, veritabanı entegrasyon 104/104 (yedek rolü sınaması yerelde atlandı) ve birim 15/15, panel 104/104. CI bekleniyor.
+**Testler:** API birim 456/456, API entegrasyon 494/494, veritabanı entegrasyon 104/104 (yedek rolü sınaması yerelde atlandı) ve birim 15/15, panel 104/104. CI koşusu 51679250022 ve CodeQL koşusu 51679250164 geçti (`3ad7931`).
 
 Ekran görüntüleri: `docs/denetim/2026-12-25/adm-08-1-giris.jpg` … `adm-08-9-hesap-en-koyu.jpg`. Kişiler örnektir; açık görünen adres `.invalid` uzantılı bir örnek adrestir.
 
 ### Test edilmedi
 
-- Saklama tablosundaki yeni satır tarayıcıda görülmedi; veritabanı ve panel metin testleriyle denendi.
 - Destekten silinen hesabın kişisinin siteye girip vazgeçmesi tarayıcıda denenmedi; api üzerinden test edildi (`admin-support.int`).
 - Gerçek e-posta gönderimi; üretim sunucusu; Safari ve Firefox.
 
