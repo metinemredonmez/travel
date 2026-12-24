@@ -1,7 +1,7 @@
 # P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi; 21.12.2026: şifreli admin girişi, AUT-01, AUT-02, AUT-04, PWD-01, PWD-03, PWD-04). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (panel güvenlik incelemesi 2e65977: CI koşusu 51562848123, CodeQL koşusu 51562848257; ADM-01, ADM-02, ADM-03 7b4c3cb: CI koşusu 51541466391, CodeQL koşusu 51541466746; şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
+  build: "travel main, bu dosyayı son güncelleyen commit (ADM-06 5c44b02: CI koşusu 51655550535, CodeQL koşusu 51655550418; panel güvenlik incelemesi 2e65977: CI koşusu 51562848123, CodeQL koşusu 51562848257; ADM-01, ADM-02, ADM-03 7b4c3cb: CI koşusu 51541466391, CodeQL koşusu 51541466746; şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
   environment: ci
   date: 2026-12-24
   policy_version: "1.0"
@@ -115,12 +115,13 @@ results:
       - "packages/db/test/migrations.int.test.ts › rıza ve İYS (ACC-06): İYS kuyruğunda adres başına tek bekleyen, karar sırasıyla"
     note: "Codex 6 (D6-01) Kaldı önerdi: rıza kararının sırası istek zamanıydı. Düzeltildi (0061: karar sırası ve adres kilidi); CI koşusu 50549902228 (e856d21) yeşil: migrations.int 84/84, API entegrasyon 335/335. Codex 5 D5-09 düzeltildi (0059 marketing_delivery_check; sıralama kuralı 41'de). Codex 2 açığı kapandı: eşzamanlı onay ve çelişen işlemler ayrı idempotency anahtarlarıyla aynı anda; tek kazanan (diğerleri 409), tek olay, sürüm bir kez artar, net bakiye onaylananların toplamı. Mutasyon: transfer satır kilidi (FOR UPDATE) kaldırılınca iki test düşüyor."
   BUS-04:
-    status: blocked
-    test: "apps/api/test/member-merge.int.test.ts"
+    status: pass
+    test: "apps/api/test/admin-reports.int.test.ts"
     evidence:
+      - "apps/api/test/admin-reports.int.test.ts › toplu acil kaldırma: yeniden doğrulama ve anahtar ister; öğe bazlı sonuç (karma liste, tekrar, ortada hata, yarış)"
       - "apps/api/test/member-merge.int.test.ts"
       - "apps/api/test/expenses.int.test.ts › başka planın üyesi bölüşümde reddedilir (AZ-04)"
-    note: "Bekleyen: admin dilimi. Kabul testi admin toplu kaldırma ucunda."
+    note: "ADM-06 (0078): belgelenen anlam 40 §14.1'de. Rol, yeniden doğrulama, sayı ve bildirim isteğin bütünü için önce denetlenir; sonuç tesis başına döner; ortada hata olursa hiçbir yazma kalmaz. CI koşusu 51655550535 ve CodeQL koşusu 51655550418 geçti (`5c44b02`)."
   BUS-05:
     status: pass
     test: "apps/api/test/notifications.int.test.ts"

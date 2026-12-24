@@ -2016,7 +2016,7 @@ yönetici. Bildirimler ve resmî yazılar örnektir; e-postalar bu makinede dosy
 - **Panel listelerinin satırları klavyeyle açılamıyordu.** Ortak tabloda düzeltildi: satıra Tab ile gelinir, Enter ile açılır; bütün listelerde geçerli.
 - Toplu kaldırmada ortada hata denemesi yoktu; test eklendi, hiçbir tesis kalkmıyor ve iz kalmıyor (BUS-04).
 
-**Testler:** API birim 451/451, API entegrasyon 479/479, veritabanı 117/118 (yedek rolü sınaması yerelde ortam değişkeni olmadığı için atlandı, CI'da koşar), panel 87/87. İlk tam API koşusunda iki dosyada birer test düştü: matris testi yeni ucun zorunlu tekrar anahtarını göndermiyordu (test düzeltildi); `oidc.int` TOK-03 §30'daki saat farkıdır, yeniden koşunca geçti. CI koşusu bekleniyor.
+**Testler:** API birim 451/451, API entegrasyon 479/479, veritabanı entegrasyon 103/103 (yedek rolü sınaması yerelde atlandı, CI'da geçti) ve birim 15/15, panel 87/87. İlk tam API koşusunda iki dosyada birer test düştü: matris testi yeni ucun zorunlu tekrar anahtarını göndermiyordu (test düzeltildi); `oidc.int` TOK-03 §30'daki saat farkıdır, yeniden koşunca geçti. CI koşusu 51655550535 ve CodeQL koşusu 51655550418 geçti (`5c44b02`).
 
 Ekran görüntüleri: `docs/denetim/2026-12-24/adm-06-1-kuyruk.jpg` … `adm-06-8-en-koyu.jpg`.
 
