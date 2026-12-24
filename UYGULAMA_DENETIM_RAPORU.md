@@ -1886,7 +1886,7 @@ anda açık. Alan adları `.test`; dışarıya istek gitmedi.
 - Açık bağlantısı olmayan alan adının iptalinde "0 bağlantı kapanır" yazıyordu; ayrı metin eklendi.
 
 **Testler:** API entegrasyon 454/454, veritabanı 108/108, API birim 434/434, panel 66/66. Tür denetimi, eslint, modül sınırları, SAST, migration,
-lisans ve bağımlılık kapıları geçti. CI sonucu bekleniyor.
+lisans ve bağımlılık kapıları geçti. CI koşusu 51630024408 ve CodeQL koşusu 51630024638 geçti (`bb40f21`).
 
 Ekran görüntüleri: `docs/denetim/2026-12-24/adm-05-01-baglantilar.jpg` … `adm-05-08-ingilizce-koyu.jpg`.
 

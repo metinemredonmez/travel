@@ -504,6 +504,41 @@ Bu doküman iki bölümden oluşuyor. **A:** ticari seyahat sağlayıcıları (k
 
 ---
 
+### A8. Otel API'si veren aracılar ve yönlendirme API'leri (24.12.2026)
+
+Bu sağlayıcılar önceki turda incelenmemişti. Erişim tarihi hepsinde 24.12.2026.
+
+**Doğrulanmış**
+
+| Sağlayıcı | Erişim | Deneme ortamı | Ücret | Kim tahsil ediyor | Saklama ve karşılaştırma | Türkiye |
+|---|---|---|---|---|---|---|
+| **Nuitée Connect** (eski LiteAPI) | Hesap açmak yeter; üretim anahtarı için kredi kartı. Trafik şartı sayfada yok ([anahtar](https://docs.nuitee.com/docs/getting-a-sandbox-key.md), [SSS](https://docs.nuitee.com/docs/faq)) | Ücretsiz, kartsız; saniyede 5 istek | Arama ve rezervasyon ücretsiz; 5000:1 arama/rezervasyon oranını aşan arama ücretli olabilir ([fiyat](https://docs.nuitee.com/reference/api-pricing-usage-costs)) | Ödeme bileşeni ya da hazır site kullanılırsa Nuitée; payı biz belirleriz, haftalık ödenir ([gelir](https://docs.nuitee.com/docs/revenue-management-and-commission)) | Saklama süresi sayfada yok. Önerilen satış fiyatının altı herkese açık gösterilemez. **Şart sayfası okunamadı (429)** | Sayfalarda geçmiyor; örnek para birimi listesinde TL yok |
+| **Hotelbeds** | Kayıtla deneme anahtarı; canlı için sertifika ve ticari anlaşma ([belge](https://developer.hotelbeds.com/documentation/getting-started/)) | Günde 50 istek | Yazmıyor | Sayfada açık değil | Otel içeriği **saklanmak zorunda**, haftada bir yenilenir ([sertifika](https://developer.hotelbeds.com/documentation/hotels/knowledge-base/certification-process/)) | Yazmıyor |
+| **RateHawk / ETG** | Sertifika (14–30 gün) ve ortaklık sözleşmesi ([sertifika](https://docs.emergingtravel.com/docs/certification/)) | Var, sınırlı demo oteller | Yazmıyor | Affiliate sözleşmede ETG, B2B'de ortak ([şartlar](https://docs.emergingtravel.com/docs/integration-requirements/)) | Otel sayfası ve ön rezervasyon yanıtı önbelleğe alınamaz | Yazmıyor |
+| **Duffel Stays** | "Bize ulaşın"; açık kayıt doğrulanamadı ([sayfa](https://duffel.com/stays)) | Var | Konaklama başına kâr payı, oran yazmıyor ([fiyat](https://duffel.com/pricing)) | Sayfada yok | Sayfada yok | Yazmıyor |
+| **Expedia Travel Redirect API** | Hesap ve anahtar; onay şartı sayfada yok ([sayfa](https://developers.expediagroup.com/travel-redirect-api)) | Doğrulanamadı | Doğrulanamadı | Expedia (kendi sitesinde) | Doğrulanamadı | TÜRSAB'ın erişim engeli istediği siteler arasında (PAZAR 13.5) |
+| **Stay22** | API'de yeni kayıt durdurulmuş; bağlantı ve harita herkese açık ([belge](https://dev.stay22.com/docs)) | Yok | Ücretsiz; oran yazmıyor | Satıcı (Booking.com, Expedia, Hotels.com) | Fiyat saklanamaz; konaklama veritabanı kurulamaz ([kural](https://dev.stay22.com/docs/api/concepts/caching)) | Yazmıyor |
+| **Amadeus Self-Service** | **Kapandı.** Portal 17.07.2026'da kapatıldı ([PhocusWire](https://www.phocuswire.com/amadeus-shut-down-self-service-apis-portal-developers) duyuru, tarih üçüncü taraf) | — | — | — | — | — |
+| **Skyscanner Travel API** | Ayda 100.000'den fazla ziyaret ve marka uyumu ([ölçüt](https://skyscannerpartnersupport.zendesk.com/hc/en-us/articles/10881149122717-What-is-the-acceptance-criteria-for-the-Travel-API), 2023) | — | — | Satıcı | — | — |
+| **HotelRunner** | Kanal ve teknoloji ortaklığı başvuruyla; AI erişim programı başvurulu ([bilgi](https://hotelrunner.com/llms.txt)) | Başvurudan sonra | Yazmıyor | — | — | Yerli; 64.000'den fazla tesis (şirket beyanı, dünya toplamı) |
+
+- **Viator** ([seviyeler](https://partnerresources.viator.com/travel-commerce/levels-of-access/)): Basic onaysız ve hemen; tek ürün, arama özeti, tek ürünün fiyat ve müsaitliği var. Toplu veri, yorum metni ve ödeme yok; satış viator.com'da. Yorum içeriği dizine eklenemez ([kural](https://partnerresources.viator.com/travel-commerce/managing-product-availability-data/)).
+- **trivago:** belgelenen API'ler (FastConnect, Conversion) otel ve OTA tarafı içindir. MCP'de anahtar istenmiyor, ticari kullanım izni sayfada yazmıyor ([MCP](https://mcp.trivago.com/docs)). Ticari kullanım için yazılı izin gerekir.
+- **Booking.com Demand API:** ön koşul değişmedi: Managed Affiliate Partner, imzalı sözleşme, account manager ([ön koşul](https://developers.booking.com/demand/docs/getting-started/prerequisites)).
+
+**Varsayım**
+- Nuitée'nin kendini satıcı (merchant of record) yapması, bizim tahsilat ve acenta yükümüzü azaltır. Hukuki karşılığı sorulmadı **[HUKUK-UZMAN]**.
+
+**Öneri**
+- Aktivite için ilk bağlantı Viator Basic; otel için ilk deneme Nuitée'nin ücretsiz deneme anahtarı.
+- Hotelbeds, RateHawk ve Duffel ikinci dalga: sözleşme ve sertifika ister.
+- trivago ve Booking.com bugün teknik değil, sözleşme işidir; başvuruyu sahip yapar.
+
+**Açık soru**
+- Nuitée'nin pilot bölgelerdeki otel sayısı, TL desteği, Türkiye'ye ödeme ve karşılaştırma kuralı.
+
+---
+
 ## B. Açık veri, harita, POI, rotalama ve hava durumu
 
 ### B0. Özet matris

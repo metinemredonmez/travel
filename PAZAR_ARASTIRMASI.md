@@ -815,7 +815,7 @@ Kaynaklar çoğunlukla ikincil; kvkk.gov.tr TLS hatası verdiği için birincil 
 - `POST /publication-notifications`: ilanın yayın durumunu Bakanlığa bildirme.
 - Kota 15 dakikalık pencerelerle sınırlı; ücret yazmıyor.
 
-**Yabancı platform kanun teklifi:** 06.10.2026'da Meclis komisyonundan geçti. Yurt içi komisyona %17 tavan ve 5 milyon TL izin belgesi öngörüyor; hedef yürürlük 01.01.2027 [3P]. Genel Kurul'dan geçtiği doğrulanamadı.
+**Yabancı platform kanun teklifi:** 06.10.2026'da Meclis komisyonundan geçti. Yurt içi komisyona %17 tavan ve 5 milyon TL izin belgesi öngörüyor; hedef yürürlük 01.01.2027 [3P]. **24.12.2026 itibarıyla yasalaşmadı;** Genel Kurul 5 Ocak 2027'de bu teklifle açılacak (13.5).
 
 **Booking.com davası:** İstanbul 5. Asliye Ticaret Mahkemesi 18.10.2019'da haksız rekabet tespit etti ve tedbiri teminat karşılığında kaldırdı [3P]. Kesinleşip kesinleşmediği **[HUKUK-UZMAN]**.
 
@@ -992,6 +992,95 @@ P numaraları bu belgeye özgü. Sahip onaylarsa `docs/50-roadmap.md` bu sıraya
 
 ---
 
+## 13. Sağlayıcı bağlama kıyası (24.12.2026)
+
+Sahibin sözü (24.12.2026): "asıl amacımız trivago gibi uygulamaları bağlamak, ama bizim yapımız çok farklı" ve "dünya kıyaslamasını da yaparsın". Kapsam: yalnız arka uç, AI ve yönetim paneli. Sağlayıcı sağlayıcı ayrıntı: [docs/10-api-feasibility.md](docs/10-api-feasibility.md) A8. Bu bölümdeki kaynaklara 24.12.2026'da erişildi.
+
+### Doğrulanmış
+
+#### 13.1 Kim sağlayıcıyı nasıl bağlıyor
+
+| Tür | Örnek | Bağlantı nasıl çalışıyor | Kullanıcı nerede ödüyor | Bize uyar mı |
+|---|---|---|---|---|
+| Meta-arama | trivago, Google Hotels, KAYAK, Skyscanner | Fiyatı otel ve OTA gönderiyor. trivago her aramada satıcının sistemine canlı soruyor (FastConnect) [R]; Google fiyatı bağlantı ortağından alıyor [R]. Bunlar **bize veri veren değil, veri alan** kapılar | Satıcının sitesinde; trivago Book & Go'da trivago içinde | Hayır. Kopyalamak için önce yüzlerce satıcı sözleşmesi gerekir |
+| OTA | Booking.com, Expedia, Agoda; Türkiye'de Enuygun, Etstur, Otelz | Otelle kendi sözleşmesi, kanal yöneticisi (HotelRunner gibi) üzerinden stok | Kendi sitesinde | Yalnız **bağlanan taraf** olarak |
+| Otel API'si veren aracı | Nuitée Connect (eski adı LiteAPI), Hotelbeds, RateHawk (ETG), Duffel Stays | Tek API'yle birçok otelin canlı fiyatı ve rezervasyonu [R] | Aracının ödeme sayfasında ya da bizde | Evet, bağlanan taraf olarak |
+| Aktivite pazaryeri | Viator, GetYourGuide | Affiliate bağlantısı ve arama API'si; Viator'ın ilk seviyesi onaysız [R] | viator.com'da (ilk iki seviye) | Evet |
+| Hazır bağlantı ağı | Stay22, Travelpayouts | Kod gerektirmeyen bağlantı ve harita; Stay22'nin API'sinde yeni kayıt durdurulmuş [R] | Satıcının sitesinde | Yedek yol |
+| AI planlayıcı | **Mindtrip** | Kendi planı önde, sağlayıcılar arkada. Otel: Priceline, Expedia, Nuitée, Hotelbeds, Sabre. Aktivite: Viator, Ticketmaster [R] | Satıcı, rezervasyon ortağı; ödeme sayfasına ulaşılmadı [3P] | **En yakın örnek** |
+
+**Sonuç:** Bize benzeyen model trivago değil, Mindtrip'in modeli. Sıralamayı kendi motoru yapıyor, satış ve ödeme sağlayıcıda kalıyor. Bizim farkımız planın kaynağında: sürüş menzili, hava, bütçe ve **belgesi elle doğrulanmış** yerel tesis.
+
+#### 13.2 Bizim yapımızda sağlayıcının yeri
+
+```mermaid
+flowchart LR
+  A["Aday havuzu (ADM-17)"] -->|"editör doğrular"| B["Doğrulanmış tesis kataloğu"]
+  B --> C["Weekend Radar: menzil, hava, bütçe, his"]
+  C --> D["Hazır plan"]
+  P["Sağlayıcı katmanı (ADM-18): Viator, Nuitée, Expedia, trivago ..."] -->|"ayrı 'dış teklif' kutusu"| D
+  D -->|"/r yönlendirmesi, takip kodu (ADM-05)"| S["Sağlayıcının sitesi: ödeme orada"]
+```
+
+- Radar sağlayıcı olmadan da çalışır. Sağlayıcı düşerse plan değişmez, yalnız teklif kutusu boş kalır.
+- Sağlayıcının verisi tesis kataloğuna yazılmaz (İL-11), sıralamaya girmez ve LLM'e verilmez (HUK-14). Bu kurallar bugünkü yapıda zaten var; ADM-05 onları değiştirmedi.
+- Bugün hazır olan parça: bağlantı, partner, izinli alan adı, takip kodu, tıklama sayımı ve panel ekranı (`apps/api/src/modules/outbound`, `apps/api/src/modules/backoffice/outbound`). Eksik olan parça canlı arama.
+
+#### 13.3 Kıyas tablosu
+
+"Hazır kod" sütunu bilerek yok: sahibin `~/Desktop` ve `~/Code` altındaki diğer projelerinde sağlayıcı bağlantısı arandı, bulunmadı.
+
+| Özellik | Kimde var | Bizde | Sprint |
+|---|---|---|---|
+| Takip kodlu ve sayılan dış bağlantı, partner yönetimi | Bütün affiliate siteleri | **Var** (ADM-05) | — |
+| Alan adına iki kişilik onay, yönlendirmede yeniden denetim | Bilgi bulunamadı | **Var** | — |
+| Sağlayıcı katmanı: tek arayüz, sağlayıcı başına hak ve açma kapama | Mindtrip (birden çok otel kaynağı) | Yok | ADM-18 |
+| Aktivitede canlı fiyat ve müsaitlik | Viator bağlayan siteler, Mindtrip | Yok | G-24 |
+| Otelde canlı fiyat ve müsaitlik | trivago, KAYAK, Google, Mindtrip | Yok | G-116 |
+| Aynı otelin sağlayıcılar arası eşlenmesi | Otelz (Vervotech ile) [3P], GIATA kullananlar | Yok. ADM-17'deki tekrar ayıklama aynı mantığın ilk parçası | ADM-18 |
+| Yeni tesisleri kendiliğinden bulma | Yelpomatic eklentisi, bütün aracılar (içerik beslemesi) | Yarım (ADM-17 yazılıyor) | ADM-17 |
+| Teklif yanında "şu saatte bakıldı" bilgisi | Yaygın | Yok | ADM-18 |
+| Fiyat tutarlılığı: gösterilen fiyat, satıcının sayfasındakiyle aynı | Google ve Skyscanner zorunlu tutuyor [R] | Yok | ADM-18 |
+| Satış ve komisyonun geri bildirimi (dönüşüm, webhook) | trivago Conversion API, Nuitée webhook [R] | Yok; tutarlar partnerin panelinde | ADM-18 |
+| Sağlayıcı sağlığı: hata, gecikme, kota, kapatma düğmesi panelde | Bilgi bulunamadı (iç araç) | Yok | ADM-12 ile |
+| Uygulama içinde ödeme | trivago Book & Go, Booking, Expedia | Yok, bilerek (MVP dışı) | P13, hukuk kapısı |
+| Tesisin kendi stokunu bağlaması (kanal yöneticisi) | Bütün OTA'lar; HotelRunner 64.000'den fazla tesis bildiriyor [R] | Yok | G-117 |
+| Kendi MCP sunucumuz (ChatGPT, Claude içinde görünme) | trivago, Booking.com, Kiwi, Nuitée | Yok | P11 |
+
+#### 13.4 İki liste
+
+**Bizde olup onlarda olmayan**
+1. Belgesi elle doğrulanmış tesis; belge düşünce kendiliğinden askıya alma.
+2. Tesisin kendi kanalına komisyonsuz geçiş (WhatsApp, telefon, site) ile affiliate bağlantısının yan yana ve etiketli durması.
+3. Menzil, hava, bütçe ve hisle sıralama. trivago fiyatla, KAYAK ve Skyscanner uçuşla başlıyor (docs/20 §8).
+4. Dış bağlantıda iki kişilik onay ve kayıtlı iptal.
+
+**Onlarda olup bizde olmayan** (hepsi sprint'e bağlı): canlı aktivite fiyatı (G-24), canlı otel fiyatı (G-116), sağlayıcı katmanı ve otel eşleme (ADM-18), dönüşüm bilgisi (ADM-18), sağlayıcı sağlığı (ADM-12), kanal yöneticisi (G-117), kendi MCP sunucumuz (P11), uygulama içi ödeme (P13).
+
+#### 13.5 Türkiye'de hukuk: sağlayıcı seçimini doğrudan etkiliyor **[HUKUK-UZMAN]**
+
+- **Yabancı platform kanun teklifi hâlâ yasalaşmadı.** Genel Kurul 23.12.2026'da ara verdi; 5 Ocak 2027'de bu teklifle açılacak, görüşmelerin 6 Ocak'ta bitmesi planlanıyor [3P].
+- Komisyon metnine göre [3P]: 5 milyon TL'lik iki yıllık izin belgesi, Türkiye'de temsilci, yurt içi satışta en çok %17 komisyon, ilanda belge numarası; izinsiz platforma erişim engeli. Mevcut platformlara başvuru için üç ay.
+- Bağlantı veren affiliate siteler ve karşılaştırma siteleri için hüküm, okunan haberlerde geçmiyor.
+- **TÜRSAB, 27.01.2026 tarihli habere göre on platforma erişim engeli istedi:** Airbnb, Expedia, Hotels.com, Trip.com, Agoda, GetYourGuide, Viator, Isango, ToursByLocals, Musement [3P]. Sonucu bulunamadı. trivago, Booking.com ve KAYAK bu listede yok.
+- Plana etkisi: tek sağlayıcıya bağlanmayız. Her sağlayıcı panelden bir düğmeyle kapatılabilmeli; bu yüzden katman ADM-18'de önce kurulur.
+
+### Varsayım
+- Nuitée'nin Sapanca, Kartepe ve İğneada'da kaç oteli olduğu ölçülmedi. Bungalov ve kamp kapsamının zayıf olduğu tahmin ediliyor.
+- Pilot bölgede asıl gelirin ilk dönemde aktiviteden değil, tesisin kendi kanalından geleceği tahmin ediliyor.
+
+### Öneri
+1. **Konum:** "Fiyat karşılaştırmayız; hafta sonunu planlarız, satın almayı sağlayıcıya bırakırız."
+2. **Sıra:** ADM-17 (aday havuzu) → ADM-18 (sağlayıcı katmanı, sahte sağlayıcıyla testli) → Viator (G-24) → Nuitée deneme anahtarı (G-116).
+3. **Bağlantı biçimi:** önce yönlendirme. Ödeme almak acenta belgesi ve paket tur sorularını açar (docs/12).
+4. **Kontroller:** EXT-01 ve EXT-02 (hedef ve webhook), KEY-01 (anahtar zarf şifreli, ADM-16'daki yol), RES-01 (süre, boyut, kota), LOG-01, AZ-05, BUS-05, AI (sağlayıcı içeriği LLM'e gitmez).
+
+### Açık soru
+- İlk hesap hangisi: Viator mı, Nuitée mi (EKSIKLER karar 37)? Hesabı sahip açar.
+- Nuitée'nin şart sayfası okunamadı (429). Saklama, karşılaştırma, Türkiye'ye ödeme ve TL desteği hesap açılmadan önce sorulmalı. Belgelerindeki örnek para birimi listesinde TL yok.
+
+---
+
 ## Kaynaklar
 
 Hepsine 13.12.2026'da erişildi.
@@ -1135,6 +1224,20 @@ Hepsine 13.12.2026'da erişildi.
 - AI Act takvimi [3P]: https://artificialintelligenceact.eu/implementation-timeline
 - Apple App Store kuralları [R]: https://developer.apple.com/app-store/review/guidelines , https://developer.apple.com/news/?id=vvzx6cul
 - Google Play hesap silme ve ödeme [R]: https://support.google.com/googleplay/android-developer/answer/13327111 , https://support.google.com/googleplay/android-developer/answer/9858738
+
+### Sağlayıcı bağlama (24.12.2026)
+- trivago geliştirici belgeleri ve FastConnect [R]: https://developer.trivago.com/ , https://developer.trivago.com/fastconnect/fast-connect-overview.html
+- Google otel bağlantı ortakları [R]: https://developers.google.com/hotels/connectivity-partners
+- Skyscanner fiyat tutarlılığı ve kabul ölçütü [R]: https://skyscannerpartnersupport.zendesk.com/hc/en-us/articles/22830870855197-Skyscanner-Hotels-Price-Integrity-Policy , https://skyscannerpartnersupport.zendesk.com/hc/en-us/articles/10881149122717-What-is-the-acceptance-criteria-for-the-Travel-API
+- Mindtrip SSS [R]: https://resources.mindtrip.ai/travelers/help/traveler-faqs.md
+- Mindtrip incelemesi [3P]: https://smartremotegigs.com/software/mindtrip/
+- Stay22 geliştirici belgeleri [R]: https://dev.stay22.com/docs
+- HotelRunner şirket bilgisi [R]: https://hotelrunner.com/llms.txt
+- Otelz ve Vervotech [3P, satıcının haberi]: https://vervotech.com/news/otelz-com-collaborates-with-vervotech-to-eliminate-hotel-data-duplication
+- Genel Kurul takvimi [3P, 23.12.2026]: https://www.haberler.com/guncel/tbmm-genel-kurulu-sivil-koruma-anlasmasini-kabul-20555226-haberi/
+- Teklifin komisyon metni [3P, 07.10.2026]: https://www.marketingturkiye.com.tr/haberler/booking-com-ve-airbnb-duzenlemesi-komisyondan-gecti-5-milyon-tl-izin-ucreti-yuzde-17-komisyon-siniri/
+- TÜRSAB'ın on platform davası [3P, 27.01.2026]: https://www.teknoblog.com/tursab-10-yabanci-seyahat-platformu-icin-dava-acti/
+- Seyahatte MCP sunucuları [3P]: https://travel-code.com/news/travel-mcp-server-comparison
 
 ### Teknik
 - Open-Meteo fiyat ve koşullar [R]: https://open-meteo.com/en/pricing , https://open-meteo.com/en/terms
