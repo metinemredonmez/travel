@@ -7,7 +7,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Db } from '../../platform/database.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
-import { parseRanking, type Ranking } from './ranking.js';
+import { parseRanking, type Ranking } from '../../platform/ranking.js';
 
 export interface PublishedRanking {
   ranking: Ranking;

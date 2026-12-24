@@ -108,6 +108,9 @@ export const QUEUES = {
   // Aday tesis toplama (ADM-17): 15 dakikada bir zamanı gelen kurallar. Kuralın sırası çalışınca ileri gider; tekrar deneme
   // aynı kuralı ikinci kez çalıştırmaz.
   'candidate-import': { attempts: 2, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Bekleme listesi daveti (ADM-09, ACC-03): tek kullanımlık kod üretilir ve e-postası yazılır. Davet satırdan bir kez alınır;
+  // tekrar çalışma ikinci kod ya da ileti üretmez.
+  'waitlist-invite': { attempts: 5, backoffMs: 30_000, concurrency: 1, timeoutMs: 30_000 },
   // Panelin sağlayıcı isteği (ADM-18: bağlantı denemesi, ürün arama, fiyat). Sonuç ve sağlayıcı hatası istek satırına yazılır;
   // sağlayıcı hatasında iş yeniden denenmez, düğmeye yeniden basılır. İkinci deneme yalnız altyapı hatası içindir.
   'provider-request': { attempts: 2, backoffMs: 5_000, concurrency: 1, timeoutMs: 75_000 },
@@ -150,6 +153,7 @@ export interface JobData {
   'report-alert': { reportId: string };
   'report-sla-watch': Record<string, never>;
   'candidate-import': Record<string, never>;
+  'waitlist-invite': { waitlistEntryId: string };
   'provider-request': { providerRequestId: string };
   'provider-sync': Record<string, never>;
 }
@@ -396,6 +400,14 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       // İstek satırının kimliği: aynı olay iki kez yayımlansa da tek iş.
       jobId: (p) => `provider-${p.providerRequestId}`,
       data: (p) => ({ providerRequestId: p.providerRequestId }),
+    },
+  ],
+  'waitlist.invited': [
+    {
+      queue: 'waitlist-invite',
+      // Olay kimliği: süresi geçen davet yenilenince aynı kişi için yeni iş açılır.
+      jobId: (_p, eventId) => `waitlist-${eventId}`,
+      data: (p) => ({ waitlistEntryId: p.waitlistEntryId }),
     },
   ],
   'media.uploaded': [

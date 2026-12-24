@@ -53,7 +53,6 @@ import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import {
-  betaCodeHmac,
   identityHmac,
   LINK_TOKEN_PATTERN,
   newLinkToken,
@@ -62,6 +61,7 @@ import {
   otpLinkHmac,
   PEPPER_VERSION,
 } from './credentials.js';
+import { grantSignup } from './beta-codes.js';
 import { EmailOutbox } from '../notifications/index.js';
 import { normalizeEmail } from './email.js';
 import { GuestSessions } from './guest-sessions.js';
@@ -231,6 +231,7 @@ export class OtpLogin {
     const guest: Principal =
       channel.kind === 'mobile' ? ANONYMOUS : p.kind === 'guest' ? p : p.kind === 'user' ? await this.sessions.resolveGuest(req) : ANONYMOUS;
     const guestBypass = guest.kind === 'guest' && (await this.flags.enabled('trips.guest_upgrade_bypasses_invite'));
+    const inviteRequired = await this.flags.enabled('beta.invite_required');
 
     const outcome = await this.db.transaction().execute(async (trx): Promise<VerifyOutcome> => {
       const query = trx
@@ -301,21 +302,8 @@ export class OtpLogin {
         // ACC-03 AC2 / ACC-04: misafir yükseltmesinde beta kodu yerine misafir üyelik geçer; challenge'ın bağlandığı
         // üye bu tarayıcının etkin misafir oturumu olmalı. Beta kodu verilmiş olsa da tüketilmez.
         const viaGuest = ch.purpose === 'guest_upgrade' && guestBypass && guest.kind === 'guest' && guest.memberId === ch.trip_member_id;
-        let inviteId: string | null = null;
-        if (!viaGuest) {
-          if (input.betaInviteCode === undefined) throw new ProblemException(Problems.betaInviteRequired());
-          const invite = await trx
-            .updateTable('identity.beta_invite')
-            .set({ use_count: sql<number>`use_count + 1` })
-            .where('code_hmac', '=', betaCodeHmac(this.config.identityPepper, input.betaInviteCode))
-            .where('revoked_at', 'is', null)
-            .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', sql<Date>`now()`)]))
-            .where('use_count', '<', sql<number>`max_uses`)
-            .returning('id')
-            .executeTakeFirst();
-          if (!invite) throw new ProblemException(Problems.betaInviteRequired());
-          inviteId = invite.id;
-        }
+        const grant = await grantSignup(trx, this.config, { viaGuest, inviteRequired, code: input.betaInviteCode });
+        if (grant === null) throw new ProblemException(Problems.betaInviteRequired());
         user = await trx
           .insertInto('identity.app_user')
           .values({
@@ -323,15 +311,15 @@ export class OtpLogin {
             email_verified_at: sql<Date>`now()`,
             display_name: null,
             status: 'active',
-            signup_via: viaGuest ? 'guest_upgrade' : 'beta_invite',
+            signup_via: grant.via,
             deletion_requested_at: null,
             deletion_effective_at: null,
             last_login_at: sql<Date>`now()`,
           })
           .returning(['id', 'status'])
           .executeTakeFirstOrThrow();
-        if (inviteId !== null) {
-          await trx.insertInto('identity.beta_invite_redemption').values({ beta_invite_id: inviteId, user_id: user.id }).execute();
+        if (grant.inviteId !== null) {
+          await trx.insertInto('identity.beta_invite_redemption').values({ beta_invite_id: grant.inviteId, user_id: user.id }).execute();
         }
         // ACC-06: giriş ekranında gösterilen aydınlatma metni sürümü kaydedilir ([HUKUK-UZMAN]: "gösterildi" kaydının
         // yeterliliği ve metin içeriği).
@@ -354,7 +342,11 @@ export class OtpLogin {
           action: 'identity.user.create',
           object: { type: 'user', id: user.id },
           outcome: 'success',
-          after: viaGuest ? { signupVia: 'guest_upgrade', guestMemberId: ch.trip_member_id } : { signupVia: 'beta_invite', betaInviteId: inviteId },
+          after: {
+            signupVia: grant.via,
+            ...(viaGuest ? { guestMemberId: ch.trip_member_id } : {}),
+            ...(grant.inviteId === null ? {} : { betaInviteId: grant.inviteId }),
+          },
         });
         isNew = true;
       } else {

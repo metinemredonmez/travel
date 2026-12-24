@@ -2031,6 +2031,51 @@ Ekran görüntüleri: `docs/denetim/2026-12-24/adm-06-1-kuyruk.jpg` … `adm-06-
 - 12. ve 20. saat uyarısı yalnız resmî yazıda gider (PRD ADM-06 AC3). Kullanıcı bildiriminin süresi kuyrukta, genel bakışta ve zilde görünür; ayrıca e-posta gitmez.
 - Bildiren kişiye giden sonuç, sitede ve mobilde bildirim ekranı gelince görünür.
 
+## 33. Bayraklar, ayarlar, sıralama ve kapalı beta (ADM-09; 25.12.2026)
+
+Ortam: yerel `api-admin`, worker, PostgreSQL ve Valkey; başsız Chrome. Hesaplar: yönetici ve veri giren. Bekleme
+listesindeki kişiler örnektir; davet e-postası bu makinede dosyaya yazıldı, dışarı ileti gitmedi.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-10 Bayraklar | Açma, kapatma, kısa gerekçe, yeniden doğrulama, hukuk görüşü bekleyen bayrak | Onay penceresi ne değişeceğini yazıyor; gerekçe 10 karakterden kısaysa düğme kapalı; AI ve IBAN bayrağında hukuk uyarısı çıkıyor |
+| A-10 Ayarlar | Sınır dışı sayı, uzun sürede kısa süreden küçük sınır, değişiklik olmadan kaydetme, varsayılana dönme, yazıp çıkma, en eski mobil sürüm | Hatalar alanın altında; değişiklik yoksa kaydedilmiyor; kaydedilmemiş bilgi soruluyor; sürüm sınırı kime güncelleme ekranı çıkacağını yazıyor |
+| A-10 Geçmiş | Süzgeç, eski değere dönüş | Eski değer yeni sürüm olarak yazıldı; satırda hangi sürümden dönüldüğü görünüyor |
+| İki kişi aynı bayrağı değiştirirse | Araya giren değişiklik | 409; güncel değer yüklendi, kişiye söylendi |
+| A-11 Sıralama | Toplamı 101 olan taslak, eksi değer, kısa gerekçe, karşılaştırma, etkinleştirme, ilk sürüme dönüş | Toplam 100 olmadan kaydedilmiyor; karşılaştırma ağırlıkları yan yana gösteriyor; tek etkin sürüm kalıyor |
+| A-12 Davet kodları | Üretme, kopyalama, kodu kopyalamadan kapatma, iptal, süzgeçler | Kod bir kez görünüyor; kopyalanmadan Esc ya da dışarı tıklama pencereyi kapatmıyor. Kod adreste, sayfada, günlükte ve denetim kaydında yok |
+| A-12 Bekleme listesi | Hızlı seçimle altı kişi, beş davet, 61 gün, çıkarma, geri alma | Kişi başına sonuç yazıyor; 61 gün reddedildi; davet yaklaşık beş saniyede hazırlandı ve ekran kendiliğinden yenilendi |
+| Davet e-postası | Dosyaya yazılan ileti | Kod, son gün ve kayıt bağlantısı doğru; tanıtım metni yok |
+| Denetim kaydı | Bayrak, ayar, sıralama, kod ve liste işlemleri | Hepsi kayıtlı |
+| Roller | Veri giren hesabı | Üç sayfada "rolünüz yok"; altı uç 403. Bütün uçlar `admin-security-matrix.int` ile de sınandı |
+| Görünüm ve klavye | İngilizce, koyu tema, Enter ve Esc | Çalışıyor; Türkçe kalan metin yok (örnek veri hariç) |
+| Diğer panel sayfaları | 22 menü sayfası yönetici hesabıyla açıldı | Konsol hatası ve başarısız istek yok |
+
+**Tur sırasında bulunup düzeltilenler:**
+- **Bayrak onayında iki düğmenin de adı "Kapat"tı.** Onay düğmesi artık "Bayrağı kapat" ya da "Bayrağı aç".
+- **Sıralama taslağı kaydedildikten sonra "Kaydedilmemiş bilgi var" sorusu açılıyordu.** Artık sorulmuyor.
+- **Etkin sürüm kendisiyle karşılaştırılıyordu.** Etkin sürüm seçilince yalnız ağırlıkları görünüyor.
+- **Sıralama sayfasının sağ yarısı boş açılıyordu.** En yeni taslak, yoksa son emekli sürüm seçili geliyor.
+- **Seçim yokken düğmede "0 kişiyi davet et" yazıyordu.** Artık "Davet et" ve kapalı.
+- **Listedeki kod başı kişinin elindeki koda benzemiyordu.** Artık `BETA-XXXX…` biçiminde.
+
+**Testler:** API birim 456/456, API entegrasyon 488/488, veritabanı entegrasyon 103/103 (yedek rolü sınaması yerelde atlandı) ve birim 15/15, panel 98/98. CI bekleniyor.
+
+Ekran görüntüleri: `docs/denetim/2026-12-25/adm-09-1-bayraklar.jpg` … `adm-09-9-kodlar-en-koyu.jpg`. Kod maskelidir.
+
+### Test edilmedi
+
+- Bayrak ve ayarların siteye etkisi tarayıcıda görülmedi; api üzerinden entegrasyon testiyle denendi (`admin-settings.int`, `admin-beta.int`).
+- Gerçek e-posta gönderimi; üretim sunucusu; Safari ve Firefox; CSV dosyasının Excel'de açılışı.
+
+### Kalan
+
+- Davet e-postasının ticari ileti sayılıp sayılmadığı sorulacak (G-119) **[HUKUK-UZMAN]**. İlk gerçek davetten önce gerekir.
+- AI günlük bütçesi (PRD ADM-09 AC2) ADM-11'de.
+- Listeden çıkarılan adres yeniden yazılırsa çıkarılmış kalır; yönetici geri alabilir (Varsayım).
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

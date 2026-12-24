@@ -36,7 +36,7 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
-import { betaCodeHmac } from './credentials.js';
+import { grantSignup } from './beta-codes.js';
 import { normalizeEmail } from './email.js';
 import { consentChannel, type LoginChannel, type LoginGrant, LoginIssuer, unsupported } from './login-channel.js';
 import {
@@ -239,11 +239,12 @@ export class OidcLogin {
 
     // 3. Karar.
     const guestBypass = guest.kind === 'guest' && (await this.flags.enabled('trips.guest_upgrade_bypasses_invite'));
+    const inviteRequired = await this.flags.enabled('beta.invite_required');
     const viaGuest = guestBypass && guest.kind === 'guest' && claim.guestMemberId !== null && guest.memberId === claim.guestMemberId;
     let decision: Decision;
     try {
       decision = await this.db.transaction().execute((trx) =>
-        this.decide(trx, provider, web.attemptId, claims, { channel, viaGuest, betaInviteCode: web.betaInviteCode }),
+        this.decide(trx, provider, web.attemptId, claims, { channel, viaGuest, inviteRequired, betaInviteCode: web.betaInviteCode }),
       );
     } catch (err) {
       if (!(err instanceof Rollback)) throw err;
@@ -323,10 +324,11 @@ export class OidcLogin {
       claims = claim.pending;
     }
 
+    const inviteRequired = await this.flags.enabled('beta.invite_required');
     let decision: Decision;
     try {
       decision = await this.db.transaction().execute((trx) =>
-        this.decide(trx, provider, input.attemptId, claims, { channel, viaGuest: false, betaInviteCode: input.betaInviteCode }),
+        this.decide(trx, provider, input.attemptId, claims, { channel, viaGuest: false, inviteRequired, betaInviteCode: input.betaInviteCode }),
       );
     } catch (err) {
       if (!(err instanceof Rollback)) throw err;
@@ -388,7 +390,7 @@ export class OidcLogin {
     provider: OidcProviderConfig,
     attemptId: string,
     claims: IdTokenClaims,
-    o: { channel: LoginChannel; viaGuest: boolean; betaInviteCode: string | undefined },
+    o: { channel: LoginChannel; viaGuest: boolean; inviteRequired: boolean; betaInviteCode: string | undefined },
   ): Promise<Decision> {
     const a = await trx
       .selectFrom('identity.oidc_attempt')
@@ -436,22 +438,9 @@ export class OidcLogin {
     }
 
     // Yeni hesap (ACC-03): davet kodu ya da başlatırken bağlanan misafir üyelik.
-    let inviteId: string | null = null;
-    if (!o.viaGuest) {
-      if (o.betaInviteCode === undefined) return this.pend(trx, attemptId, claims, email, null);
-      const invite = await trx
-        .updateTable('identity.beta_invite')
-        .set({ use_count: sql<number>`use_count + 1` })
-        .where('code_hmac', '=', betaCodeHmac(this.config.identityPepper, o.betaInviteCode))
-        .where('revoked_at', 'is', null)
-        .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', sql<Date>`now()`)]))
-        .where('use_count', '<', sql<number>`max_uses`)
-        .returning('id')
-        .executeTakeFirst();
-      // Kod durumu sızdırılmaz; girişim davet beklemeye devam eder.
-      if (!invite) return this.pend(trx, attemptId, claims, email, null);
-      inviteId = invite.id;
-    }
+    const grant = await grantSignup(trx, this.config, { viaGuest: o.viaGuest, inviteRequired: o.inviteRequired, code: o.betaInviteCode });
+    // Kod durumu sızdırılmaz; girişim davet beklemeye devam eder.
+    if (grant === null) return this.pend(trx, attemptId, claims, email, null);
     const user = await trx
       .insertInto('identity.app_user')
       .values({
@@ -459,7 +448,7 @@ export class OidcLogin {
         email_verified_at: sql<Date>`now()`,
         display_name: null,
         status: 'active',
-        signup_via: o.viaGuest ? 'guest_upgrade' : 'beta_invite',
+        signup_via: grant.via,
         deletion_requested_at: null,
         deletion_effective_at: null,
         last_login_at: sql<Date>`now()`,
@@ -476,8 +465,8 @@ export class OidcLogin {
       .returning('id')
       .executeTakeFirst();
     if (!identity) throw new Rollback('identity_race');
-    if (inviteId !== null) {
-      await trx.insertInto('identity.beta_invite_redemption').values({ beta_invite_id: inviteId, user_id: user.id }).execute();
+    if (grant.inviteId !== null) {
+      await trx.insertInto('identity.beta_invite_redemption').values({ beta_invite_id: grant.inviteId, user_id: user.id }).execute();
     }
     // ACC-06: giriş ekranındaki aydınlatma metni sürümü (OTP ile aynı; [HUKUK-UZMAN]).
     await trx
@@ -499,7 +488,7 @@ export class OidcLogin {
       action: 'identity.user.create',
       object: { type: 'user', id: user.id },
       outcome: 'success',
-      after: { signupVia: o.viaGuest ? 'guest_upgrade' : 'beta_invite', method: provider.name, ...(inviteId === null ? {} : { betaInviteId: inviteId }) },
+      after: { signupVia: grant.via, method: provider.name, ...(grant.inviteId === null ? {} : { betaInviteId: grant.inviteId }) },
     });
     await this.finish(trx, attemptId, 'completed');
     const login = await this.login.issue(trx, user.id, o.channel);

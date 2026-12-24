@@ -41,9 +41,7 @@ export function dateRange(from: string, to: string): string[] {
   return out;
 }
 
-/** Tahmin ufku (RAD-06 AC1): bugün (0) dahil 16 gün; 0–7 tam güven, 8–15 düşük güven. */
-export const HORIZON_LAST_LEAD = 15;
-export const FULL_CONFIDENCE_LAST_LEAD = 7;
+export { FULL_CONFIDENCE_LAST_LEAD, HORIZON_LAST_LEAD } from '../../platform/ranking.js';
 
 // Uyarı eşikleri. Varsayım (MGM eşikleri açık değil; 10-api-feasibility B1.2): kuvvetli yağış saatlik ≥ 7,6 mm
 // (WMO "heavy rain" alt sınırı), günlük ≥ 25 mm ya da yoğun yağış kodu; kuvvetli rüzgâr ortalama ≥ 40 km/sa ya da

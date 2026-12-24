@@ -702,6 +702,11 @@ export interface Database {
     lon: number;
   };
   /** Ürün bayrakları (ADM-09): api yalnız okur. */
+  'platform.setting': {
+    key: string;
+    value: unknown;
+    version: number;
+  };
   'platform.feature_flag': {
     key: string;
     enabled: boolean;
@@ -755,6 +760,8 @@ export interface Database {
     vibe_tags: Jsonb;
     region_ids: string[];
     result_limit: number;
+    /** Üye olmayana o an uygulanan üst sınır (0079); üyede ve eski kayıtta null. */
+    result_cap: Generated<number | null>;
     ranking_version: number;
     weather_status: 'available' | 'stale' | 'partial' | 'out_of_range' | 'unavailable';
     forecast_issued_at: Date | null;

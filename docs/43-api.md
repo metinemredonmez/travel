@@ -1714,7 +1714,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
   - AI kapalıyken anlatım ucu şablon metni taşımaz (akış başlamadan JSON problem; §8). İstemci plan kartını ve "Neden bu plan" gerekçelerini gösterir. Sunucu şablon metni (42 §6) AI-02'de `fallback` olayıyla birlikte gelir.
 - **Varsayım:** Anonim anlatımda yetki, plan ayrıntısıyla aynı (PLC-05: arama kimliğini bilen anonim okur). §8'deki "anonim: yalnız kendi aramasında" kuralı anonim oturum kimliği gelince sıkılaştırılmalı.
 - **Öneri:** AI-S'te AI servisi istemcisi `Assistant`'a bir port arkasında bağlansın; bütçe rezervasyonu (AI-03) her ücretli çağrıdan önce aynı sınıfta yapılsın.
-- **Açık soru:** Bayrak açma yetkisi ve dört göz kuralı admin diliminde (ADM-09); o zamana kadar bayrak yalnız migrator ile değişir. Yeterli mi?
+- **Bayrak açma yetkisi (25.12.2026, ADM-09):** yalnız `admin`, gerekçe ve yeniden doğrulamayla; dört göz istenmez. Panel, hukuk görüşü bekleyen bayrağı (AI, IBAN) açarken bunu ayrıca yazar.
 
 **Uygulama notu (17.12.2026, AI-S; AI servisi iskeleti):** Dış sözleşme değişmedi: `ai` servisinin iç uçları (`/internal/v1/mask`, `parse`, `narrate`, `summarize`, `/healthz`, `/readyz`) bu dokümanda ve `43-openapi.yaml`'da yok, yalnız özel ağda çalışır (42 §2, İL-12). `/v1/assistant/*` uçları AI-0'daki gibi 503 `ai-unavailable` döner; `api` tarafında yalnız `AiServiceClient` portu eklendi (AI-01'de `Assistant`'a bağlanacak).
 
@@ -2037,7 +2037,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 **Öneri (LED-04):**
 
-- Bayrak S-04 hukuk görüşü gelince admin dilimiyle (ADM-09) açılsın; açılmadan önce arayüz metinleri ("öde" yok, yalnız "kopyala") gözden geçirilsin.
+- Bayrak S-04 hukuk görüşü gelince panelden (A-10, ADM-09) açılsın; açılmadan önce arayüz metinleri ("öde" yok, yalnız "kopyala") gözden geçirilsin.
 - KEK döndürme ve KMS'e geçiş işi sertleştirme dilimine eklensin (KEY-03).
 
 **Açık soru (LED-04):**
@@ -2876,6 +2876,9 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 63 | POST | `/admin/v1/beta-invites` | Beta davet kodu üret | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
 | 64 | DELETE | `/admin/v1/beta-invites/{betaInviteId}` | Beta kodunu iptal et | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
 | 65 | GET | `/admin/v1/waitlist` | Bekleme listesi (maskeli) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | API-02, LOG-02 |
+| 65a | POST | `/admin/v1/waitlist/invitations` | Listeden davet et (en çok 50 kişi, kişi başına sonuç; 25.12.2026) | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-sensitive` | evet | ACC-03, ADM-09 | AZ-05, BUS-04, BUS-05, LOG-01, LOG-02, SES-03 (P1) |
+| 65b | DELETE | `/admin/v1/waitlist/{waitlistEntryId}` | Listeden çıkar | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ACC-03, ADM-09 | AZ-05, LOG-01, SES-03 (P1) |
+| 65c | POST | `/admin/v1/waitlist/{waitlistEntryId}/restore` | Listeye geri al | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ACC-03, ADM-09 | AZ-05, LOG-01, SES-03 (P1) |
 | 66 | GET | `/admin/v1/flags` | Özellik bayrakları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09 | AZ-01 |
 | 67 | PUT | `/admin/v1/flags/{flagKey}` | Bayrağı değiştir | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09 | BUS-02, LOG-01, SES-03 (P1), AZ-05 |
 | 67a | GET | `/admin/v1/integrations/login-providers` | Giriş sağlayıcıları: Google, Apple, SMS (sır dönmez; ADM-16, 21.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-16 | AZ-01, KEY-01 |
@@ -3208,6 +3211,18 @@ Kod: `apps/api/src/modules/backoffice/reports/reports.controller.ts`; uyarılar 
 - **Uyarı e-postası** moderatör ve adminlere gider; tesis adı, bildirim metni ve kişi yazmaz. Bildirim kapandıysa ya da kişinin yetkisi kalktıysa gönderilmez.
 - **Test.** `admin-reports.int.test.ts`, `media.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/report-alerts.unit.test.ts`, `migrations.int.test.ts` (0078).
 
+**Bayraklar, ayarlar, sıralama ve kapalı beta (ADM-09; A-10, A-11, A-12; 25.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/settings/`; okuma tarafı `apps/api/src/platform/runtime-settings.ts` ve `feature-flags.ts`; davet işi `apps/api/src/modules/notifications/waitlist-invite.ts`; şema [41-data-model.md](41-data-model.md) `platform.config_version` (0079).
+
+- **Değişiklik.** Bayrak ve ayar, okunan `version` ile yazılır; arada değiştiyse 409 `version-conflict` ve güncel kayıt döner. Gerekçe 10–500 karakter. Geri dönüş `expectedCurrentVersion` ister ve eski değeri yeni sürüm olarak yazar.
+- **Ayar değeri** anahtara göre doğrulanır: tanınmayan alan, sınır dışı sayı ve uzun sürede kısa süreden küçük istek sınırı 422. Kayıttaki değer yine de bozuksa api koddaki varsayılanı kullanır (EXC-01).
+- **Sıralama.** Ağırlıkların toplamı 1,00 olmalı. Taslak herkese açık listede görünmez. Etkinleştirme `expectedActiveVersion` ister; etkin sürüm tektir. Yanıttaki `explanation`, sitedeki "Nasıl sıralıyoruz?" metnidir.
+- **Davet kodu** yalnız `POST` yanıtında döner; liste ve ayrıntı yalnız ilk dört karakterini gösterir. Aynı tekrar anahtarıyla gelen istek yeni kod üretmez, ilk yanıtı döner (bağlantı koparsa kod kaybolmasın); saklanan yanıt bu yüzden zarf şifrelidir (KEY-01). E-posta anahtarları sunucuda tanımlı değilse 409 `invalid-state`.
+- **Bekleme listesi** adresi maskeli döner; arama ve dışa aktarma yoktur. Davet kişi başına sonuç verir (`invited`, `already_invited`, `has_account`, `removed`, `not_found`); kod panele hiç gelmez.
+- **En eski mobil sürüm.** `X-Client-Version` sınırın altındaysa 400 `client-version-unsupported` ve `minimumVersion`. Başlık yoksa ya da okunamazsa istek geçer: güvenlik kontrolü değildir.
+- **Test.** `admin-settings.int.test.ts`, `admin-beta.int.test.ts`, `waitlist.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/runtime-settings.unit.test.ts`, `migrations.int.test.ts` (0079).
+
 **Sağlayıcılar (ADM-18; A-23; 24.12.2026):**
 
 Kod: `apps/api/src/modules/backoffice/outbound` (`providers.controller.ts`, `provider-data.controller.ts`), sağlayıcı istemcisi ve işler `apps/api/src/modules/outbound/providers`; şema [41-data-model.md](41-data-model.md) §3.8 (0077). İlk sağlayıcı Viator (Karar 37).
@@ -3410,7 +3425,7 @@ Kod: `apps/api/src/modules/backoffice/outbound`, hedef denetimi `apps/api/src/pl
 
 **Asgari sürüm:**
 
-- Sunucu platform başına asgari sürüm ayarı tutar (`/admin/v1/settings`).
+- Sunucu platform başına asgari sürüm ayarı tutar (`/admin/v1/settings`, `client.min_versions`; A-10, 25.12.2026). Başlangıçta sınır yok; değişiklik en geç 30 saniyede etkili olur.
 - Altındaki istemci 400 `client-version-unsupported` + `minimumVersion` alır.
 - Başlık hiç gelmezse istek reddedilmez; yalnız sayılır.
 

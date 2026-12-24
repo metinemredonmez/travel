@@ -1,7 +1,11 @@
 // Sıralama sürümünün okunması (PRD §4.3; 41 radar.ranking_version). Ağırlıklar ve parametreler veritabanındaki
 // etkin sürümden gelir; kod yalnız biçimi doğrular. Bozuk ya da hava modülüyle uyuşmayan sürümle arama yapılmaz
 // (EXC-01: varsayılan değerle sessizce devam edilmez; çağıran 503 döner).
-import { FULL_CONFIDENCE_LAST_LEAD, HORIZON_LAST_LEAD } from '../weather/index.js';
+// Platformda durur: panel aynı metni etkinleştirmeden önce gösterir, ama istemci modülünü yükleyemez (40 §8.7).
+
+/** Tahmin ufku (RAD-06 AC1): bugün (0) dahil 16 gün; 0–7 tam güven, 8–15 düşük güven. */
+export const HORIZON_LAST_LEAD = 15;
+export const FULL_CONFIDENCE_LAST_LEAD = 7;
 
 export interface Weights {
   vibe: number;
@@ -61,7 +65,7 @@ function weight(v: string): number | null {
   return Number.isFinite(n) && n >= 0 && n <= 1 ? n : null;
 }
 
-/** Geçersizse null. Ufuk parametreleri hava modülünün sabitleriyle aynı olmalı (tek doğruluk kaynağı). */
+/** Geçersizse null. Ufuk parametreleri yukarıdaki sabitlerle aynı olmalı. */
 export function parseRanking(row: RankingRow): Ranking | null {
   const w = {
     vibe: weight(row.w_vibe),

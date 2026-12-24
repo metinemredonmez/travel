@@ -74,7 +74,7 @@ import {
   withinDrive,
 } from './filters.js';
 import type { NormalizedQuery, PetSize } from './query.js';
-import type { Ranking } from './ranking.js';
+import type { Ranking } from '../../platform/ranking.js';
 import { type BaseScore, baseScore, breakdown, driveValue, groupDriveValue, type Rankable, rerank } from './scoring.js';
 import { MAX_NIGHTS, PRESET_END_HOUR, zonedToUtc } from './time-window.js';
 

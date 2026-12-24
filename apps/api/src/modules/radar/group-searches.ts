@@ -13,6 +13,7 @@ import type { Principal } from '../../platform/access.js';
 import { withActor } from '../../platform/actor-context.js';
 import type { Db } from '../../platform/database.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
+import { RuntimeSettings } from '../../platform/runtime-settings.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { type EngineInput, RADAR_ENGINE, type RadarEngine } from './engine.js';
@@ -34,11 +35,12 @@ export class GroupRadarSearches {
     private readonly catalog: CatalogRadarReads,
     @Inject(RADAR_ENGINE) private readonly engine: RadarEngine,
     private readonly rankings: RankingVersions,
+    private readonly settings: RuntimeSettings,
   ) {}
 
   async run(principal: Principal, req: GroupRadarRequest, requestId: string): Promise<Schemas['RadarSearch']> {
     if (principal.kind === 'anonymous') throw new ProblemException(Problems.notFound());
-    const built = buildGroupQuery(req, Date.now());
+    const built = buildGroupQuery(req, Date.now(), (await this.settings.get('radar.result_limits')).defaultLimit);
     const errors: FieldError[] = built.ok ? [] : [...built.errors];
     const tags = req.vibe?.tags ?? [];
     if (tags.length > 0) {
@@ -120,7 +122,7 @@ export class GroupRadarSearches {
       id: row.id,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
-      anonymous: false,
+      resultCap: null,
       query,
       rankingVersion: ranking.version,
       weatherStatus: out.weatherStatus,

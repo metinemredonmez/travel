@@ -180,8 +180,9 @@ test('sorgu: konaklama, bütçe ve bölge normalize edilir; günübirlik 0 gece'
 });
 
 test('sonuç sınırı: anonim en çok 5 ve yanıtta bildirilir; kayıtlı kullanıcı istediği kadar (RAD-01 AC3)', () => {
-  assert.deepEqual(resultCap(8, true), { effective: 5, applied: 5 });
-  assert.deepEqual(resultCap(5, true), { effective: 5, applied: null });
-  assert.deepEqual(resultCap(3, true), { effective: 3, applied: null });
-  assert.deepEqual(resultCap(20, false), { effective: 20, applied: null });
+  assert.deepEqual(resultCap(8, 5), { effective: 5, applied: 5 });
+  assert.deepEqual(resultCap(5, 5), { effective: 5, applied: null });
+  assert.deepEqual(resultCap(3, 5), { effective: 3, applied: null });
+  assert.deepEqual(resultCap(20, null), { effective: 20, applied: null });
+  assert.deepEqual(resultCap(8, 7), { effective: 7, applied: 7 }, 'sınır panelden gelir');
 });

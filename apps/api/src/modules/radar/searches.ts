@@ -20,6 +20,7 @@ import { ANONYMOUS, type Principal } from '../../platform/access.js';
 import { withActor } from '../../platform/actor-context.js';
 import type { Db } from '../../platform/database.js';
 import { FeatureFlags } from '../../platform/feature-flags.js';
+import { RuntimeSettings, SETTING_DEFAULTS } from '../../platform/runtime-settings.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
@@ -30,7 +31,7 @@ import { localDate, WEATHER_SCORING_VERSION } from '../weather/index.js';
 import { agePlanPrices, mergePlanLinks, reasonText, type StoredReason } from './compose.js';
 import { type EngineInput, type EngineOutput, type EnginePlan, RADAR_ENGINE, type RadarEngine } from './engine.js';
 import { RADAR_SAVED_ORIGINS, type RadarSavedOrigins } from './ports.js';
-import { type AccommodationType, ANONYMOUS_RESULT_CAP, type NormalizedQuery, normalizeQuery, resultCap } from './query.js';
+import { type AccommodationType, type NormalizedQuery, normalizeQuery, resultCap } from './query.js';
 import { RankingVersions } from './ranking-versions.js';
 import { RelaxationAdvisor } from './relaxations.js';
 import { RADAR_SCORING_VERSION } from './scoring.js';
@@ -169,7 +170,8 @@ export interface SearchRecord {
   id: string;
   createdAt: Date;
   expiresAt: Date;
-  anonymous: boolean;
+  /** Üye olmayana o an uygulanan üst sınır; üyede null. */
+  resultCap: number | null;
   query: NormalizedQuery;
   rankingVersion: number;
   weatherStatus: Schemas['WeatherStatus'];
@@ -228,7 +230,7 @@ export function view(
     forecastIssuedAt: r.forecastIssuedAt?.toISOString() ?? null,
     routingStatus: r.routingStatus,
     coverage: { inCoverage: r.inCoverage, regions, message: coverageMessage(r.inCoverage, regions) },
-    resultLimitApplied: r.anonymous && r.query.limit > ANONYMOUS_RESULT_CAP ? ANONYMOUS_RESULT_CAP : null,
+    resultLimitApplied: resultCap(r.query.limit, r.resultCap).applied,
     plans,
     relaxations,
     tripId: r.tripId,
@@ -253,6 +255,7 @@ export class RadarSearches {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     private readonly flags: FeatureFlags,
+    private readonly settings: RuntimeSettings,
     private readonly geo: GeoOrigins,
     private readonly catalog: CatalogRadarReads,
     @Inject(RADAR_SAVED_ORIGINS) private readonly savedOrigins: RadarSavedOrigins,
@@ -268,7 +271,8 @@ export class RadarSearches {
       throw new ProblemException(Problems.unauthenticated());
     }
 
-    const normalized = normalizeQuery(input, Date.now());
+    const limits = await this.settings.get('radar.result_limits');
+    const normalized = normalizeQuery(input, Date.now(), limits.defaultLimit);
     const errors: FieldError[] = normalized.ok ? [] : [...normalized.errors];
     const regionIds = input.regionIds ?? [];
     const tags = input.vibe?.tags ?? [];
@@ -294,7 +298,8 @@ export class RadarSearches {
 
     const ranking = await this.rankings.active();
     const rankingVersion = ranking.version;
-    const cap = resultCap(query.limit, anonymous);
+    const anonymousCap = anonymous ? limits.anonymousMax : null;
+    const cap = resultCap(query.limit, anonymousCap);
     const engineInput: EngineInput = {
       query,
       origin: {
@@ -315,7 +320,7 @@ export class RadarSearches {
     const row = await withActor(this.db, radarActor(principal), async (trx) => {
       const search = await trx
         .insertInto('radar.radar_search')
-        .values(this.insertValues(principal, query, origin.origin, rankingVersion, out, plans.length, relaxations, requestId))
+        .values({ ...this.insertValues(principal, query, origin.origin, rankingVersion, out, plans.length, relaxations, requestId), result_cap: anonymousCap })
         .returning(['id', 'created_at', 'expires_at'])
         .executeTakeFirstOrThrow();
       if (plans.length > 0) {
@@ -340,7 +345,7 @@ export class RadarSearches {
       id: row.id,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
-      anonymous,
+      resultCap: anonymousCap,
       query,
       rankingVersion,
       weatherStatus: out.weatherStatus,
@@ -512,7 +517,8 @@ export class RadarSearches {
       id: row.id,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
-      anonymous: row.actor_kind === 'anonymous',
+      // Sınır ayara taşınmadan (0079) önceki kayıtta sütun boştur; o günkü sınır koddaki varsayılandı.
+      resultCap: row.actor_kind === 'anonymous' ? (row.result_cap ?? SETTING_DEFAULTS['radar.result_limits'].anonymousMax) : null,
       query,
       rankingVersion: row.ranking_version,
       weatherStatus: row.weather_status,

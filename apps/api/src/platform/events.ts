@@ -415,6 +415,18 @@ export const EVENTS = {
       properties: { providerRequestId: UUID },
     },
   },
+  // identity: panel bekleme listesinden davet etti (ADM-09; 0079 `identity.admin_invite_waitlist`). Kod worker'da üretilir; yükte
+  // yalnız satır kimliği.
+  'waitlist.invited': {
+    version: 1,
+    aggregate: 'waitlist_entry',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['waitlistEntryId'],
+      properties: { waitlistEntryId: UUID },
+    },
+  },
   // media: karantinadaki dosyanın yüklemesi tamamlandı (ADM-03; FIL-01). Tarama ve yeniden kodlama worker'da.
   'media.uploaded': {
     version: 1,
@@ -463,6 +475,7 @@ export interface EventPayloads {
   'push.queued': { notificationId: string; deviceId: string };
   'sms.queued': { smsOutboxId: string };
   'provider.requested': { providerRequestId: string };
+  'waitlist.invited': { waitlistEntryId: string };
   'media.uploaded': { mediaId: string };
 }
 

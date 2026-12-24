@@ -137,12 +137,17 @@ const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Gözlem anı: saat dilimli ISO 8601, gelecekte değil, üç yıldan eski değil. Saat kayması için 5 dakika pay. */
-export function observedAt(raw: string, pointer: string, errors: FieldError[], now = Date.now()): string {
+/** Zaman damgası veritabanına ham gitmez: PostgreSQL `now` ve `infinity` gibi metinleri de tarih sayar. Bozuksa null. */
+export function instant(raw: string, pointer: string, errors: FieldError[]): number | null {
   const at = DATE_TIME.test(raw) ? Date.parse(raw) : Number.NaN;
-  if (Number.isNaN(at)) {
-    errors.push({ pointer, code: 'format', detail: 'Tarih, saat dilimiyle birlikte yazılmalıdır.' });
-    return raw;
-  }
+  if (!Number.isNaN(at)) return at;
+  errors.push({ pointer, code: 'format', detail: 'Tarih, saat dilimiyle birlikte yazılmalıdır.' });
+  return null;
+}
+
+export function observedAt(raw: string, pointer: string, errors: FieldError[], now = Date.now()): string {
+  const at = instant(raw, pointer, errors);
+  if (at === null) return raw;
   if (at > now + 5 * 60_000) errors.push({ pointer, code: 'max', detail: 'Tarih gelecekte olamaz.' });
   else if (at < now - MAX_AGE_MS) errors.push({ pointer, code: 'min', detail: 'Tarih üç yıldan eski olamaz.' });
   return new Date(Math.min(at, now)).toISOString();

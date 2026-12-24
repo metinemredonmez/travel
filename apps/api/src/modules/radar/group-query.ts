@@ -58,7 +58,7 @@ function windowInput(w: GroupWindow, now: number): Schemas['TimeWindow'] {
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
 }
 
-export function buildGroupQuery(req: GroupRadarRequest, now: number): GroupQueryResult {
+export function buildGroupQuery(req: GroupRadarRequest, now: number, defaultLimit?: number): GroupQueryResult {
   const errors: FieldError[] = [];
   const people = req.participants;
   const members = people.flatMap((p) => {
@@ -101,6 +101,7 @@ export function buildGroupQuery(req: GroupRadarRequest, now: number): GroupQuery
       regionIds: [],
     },
     now,
+    defaultLimit,
   );
   if (!normalized.ok) {
     // Tarih seçeneğinden kurulan pencerenin hatası seçeneğe yazılır.

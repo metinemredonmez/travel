@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { NormalizedQuery } from '../../src/modules/radar/query.js';
 import { parseVersion } from '../../src/modules/radar/ranking.controller.js';
-import { explainRanking, parseRanking, type Ranking } from '../../src/modules/radar/ranking.js';
+import { explainRanking, parseRanking, type Ranking } from '../../src/platform/ranking.js';
 import {
   formatDays,
   pickRelaxations,

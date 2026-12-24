@@ -109,7 +109,8 @@ export class CatalogDrafts {
   /** İsteğe bağlı `Idempotency-Key` (G-29; BUS-02): anahtar varsa kayıt, iş ve saklanan yanıt tek transaction'da. */
   async once(
     req: Request,
-    route: { method: 'POST'; template: string; params: Record<string, string>; body: unknown },
+    /** `sensitive`: yanıtta bir kez gösterilen sır var; saklanan yanıt zarf şifrelidir (KEY-01). */
+    route: { method: 'POST'; template: string; params: Record<string, string>; body: unknown; sensitive?: boolean },
     work: (trx: Trx) => Promise<StoredResult>,
   ): Promise<StoredResult> {
     const p = principal(req);
@@ -123,6 +124,7 @@ export class CatalogDrafts {
         routeTemplate: route.template,
         pathParams: route.params,
         body: route.body,
+        sensitive: route.sensitive === true,
       },
       work,
     );

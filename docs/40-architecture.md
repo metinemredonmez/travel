@@ -1485,6 +1485,7 @@ Sütunlar: **Tetik** (olay ya da zamanlama, Europe/Istanbul), **İdempotens anah
 | `license-expiry` | Saatlik ([41-data-model.md](41-data-model.md) VM-08, katman 3) | Saat | `license-expiry:{saat}` | 3 | Belge hâlâ `verified`; `nextDueAt` (150. gün) geçtiyse görev, `expiresAt` geçtiyse | 180. gün: konaklama `suspended` (İL-01); `catalog.place.suspended` olayı |
 | `report-alert` | `report.created` (yalnız belge sorunu), `report.official_received` | `reportId` | Uyarı türü başına bir satır (`catalog.report_alert`) | 5 / 30 sn | Bildirim hâlâ açık mı; alıcı hâlâ moderatör ya da admin mi (gönderimden hemen önce) | ADM-06. **Uygulandı (24.12.2026, 0078):** ilk haber; iletide tesis adı ve bildirim metni yok |
 | `report-sla-watch` | 15 dakikada bir | — | Uyarı türü başına bir satır (`catalog.report_alert`) | 1 (kaçan çalışma bir sonraki turda) | Aynı denetimler | Resmî yazıda 12. saat uyarı, 20. saat alarm, süre dolunca bir ileti daha (LOG-01). **Uygulandı (24.12.2026, 0078):** birden çok eşik geçilmişse yalnız en ilerisi gider; alıcı yoksa uyarı işaretlenmez |
+| `waitlist-invite` | `waitlist.invited` olayı (panel) | `waitlistEntryId` | Kaydın daveti bir kez üstlenilir (`claim_waitlist_invite`); ikinci çalışma satır bulmaz | 5 / 30 sn | Kişi hâlâ davetli mi; ileti gönderilmeden önce davet hâlâ geçerli mi (`waitlist_invite_is_live`) | ADM-09, ACC-03. **Uygulandı (25.12.2026, 0079):** tek kullanımlık kod üretir, e-postayı şifreli yükle sıraya koyar; kod günlükte ve panelde görünmez (KEY-01, LOG-02) |
 | `weather-prewarm` | 3 saatte bir | Hücre listesi (parti) | `wx:{hücre}:{dilim}` | 2 / sabit 1 dk | — | §11 |
 | `travel-matrix-prewarm` | Gece 02:00; `catalog.place.published`; `geo.routing_data.updated` | Hücre × tesis partileri | `tt:{hücre}:{tesisPartisi}:{routingDataVersion}` | 3 / üstel | Tesis hâlâ yayında mı | §10.2 |
 | `poll-close` | Dakikalık süpürme (GRP-06'da uygulandı; plandaki gecikmeli iş yerine) | — | `trips.close_due_polls` yalnız `open` ve son tarihi geçmiş oylamayı seçer; kapanan yeniden seçilmez | 1 (kaçan çalışma bir sonraki dakikada) | Kilitli oylama atlanır (`SKIP LOCKED`); `closesAt` değişikliği için iş yeniden planlanmaz | `poll.closed` olayı (`closedBy: system`) aynı transaction'da; organizatör bildirimi NOT-01 tüketicisiyle |
@@ -1630,7 +1631,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 
 #### 13.3 Hız sınırı başlangıç değerleri (RES-01)
 
-PRD'den gelenler kaynakla; diğerleri öneri (ayarlanabilir, ADM-09).
+PRD'den gelenler kaynakla; diğerleri öneri. **25.12.2026 (ADM-09):** okuma, yazma, arama, AI, oy, masraf, döküm, bildirim ve bekleme listesi sınıfları panelden (A-10) varsayılanın beşte biri ile beş katı arasında değişir ve en geç 30 saniyede etkili olur. Giriş, kod, davet ve yönetim paneli sınıfları panelden değişmez (AUT-02).
 
 | Uç sınıfı | Boyutlar ve sınır | Kaynak |
 | --- | --- | --- |

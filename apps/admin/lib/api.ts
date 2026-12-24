@@ -59,6 +59,18 @@ export type OfficialNoticeInput = AdminSchemas['OfficialNoticeInput'];
 export type ReportPatch = AdminSchemas['ReportPatch'];
 export type TakedownInput = AdminSchemas['BulkTakedownInput'];
 export type TakedownResult = AdminSchemas['BulkTakedownResult'];
+// ADM-09: bayraklar ve ayarlar (A-10), sıralama (A-11), kapalı beta (A-12).
+export type FeatureFlag = AdminSchemas['FeatureFlag'];
+export type Setting = AdminSchemas['Setting'];
+export type RateLimitClass = AdminSchemas['RateLimitClass'];
+export type ConfigVersion = AdminSchemas['ConfigVersion'];
+export type RankingVersion = AdminSchemas['RankingVersion'];
+export type RankingWeights = AdminSchemas['RankingWeights'];
+export type BetaInvite = AdminSchemas['BetaInvite'];
+export type BetaInviteCreated = AdminSchemas['BetaInviteCreated'];
+export type WaitlistEntry = AdminSchemas['WaitlistEntryMasked'];
+export type WaitlistCounts = AdminSchemas['WaitlistCounts'];
+export type WaitlistInviteResult = AdminSchemas['WaitlistInviteResult'];
 // ADM-04: tazelik panosu (A-09).
 export type FreshnessTask = AdminSchemas['FreshnessTask'];
 export type FreshnessSummary = AdminSchemas['FreshnessSummary'];
@@ -478,6 +490,25 @@ export const api = {
   createOfficialNotice: (input: OfficialNoticeInput, key: string) => call<AdminReport>('POST', '/admin/v1/reports', input, false, idempotent(key)),
   updateReport: (reportId: string, input: ReportPatch) => call<AdminReport>('PATCH', `/admin/v1/reports/${seg(reportId)}`, input),
   bulkTakedown: (input: TakedownInput, key: string) => call<TakedownResult>('POST', '/admin/v1/takedowns/bulk', input, false, idempotent(key)),
+  // A-10 Ayarlar ve A-11 Sıralama (ADM-09). Yazmalar görülen sürümü taşır; değişiklik yeniden doğrulama ister.
+  flags: async () => (await call<{ items: FeatureFlag[] }>('GET', '/admin/v1/flags')).items,
+  updateFlag: (key: FeatureFlag['key'], input: AdminSchemas['FlagUpdateInput']) => call<FeatureFlag>('PUT', `/admin/v1/flags/${seg(key)}`, input),
+  settings: async () => (await call<{ items: Setting[] }>('GET', '/admin/v1/settings')).items,
+  updateSetting: (key: Setting['key'], input: AdminSchemas['SettingUpdateInput']) => call<Setting>('PUT', `/admin/v1/settings/${seg(key)}`, input),
+  configVersions: (q: { key?: string; cursor?: string }) => call<Page<ConfigVersion>>('GET', `/admin/v1/config-versions?${qs({ ...q, limit: '50' })}`),
+  rollbackConfig: (id: string, input: AdminSchemas['RollbackInput']) => call<ConfigVersion>('POST', `/admin/v1/config-versions/${seg(id)}/rollback`, input),
+  rankingVersions: async () => (await call<{ items: RankingVersion[] }>('GET', '/admin/v1/ranking-versions')).items,
+  createRankingVersion: (input: AdminSchemas['RankingVersionInput']) => call<RankingVersion>('POST', '/admin/v1/ranking-versions', input),
+  activateRankingVersion: (id: string, input: AdminSchemas['RankingActivateInput']) => call<RankingVersion>('POST', `/admin/v1/ranking-versions/${seg(id)}/activate`, input),
+  // A-12 Kapalı beta (ADM-09). Kod yalnız üretildiği yanıtta gelir; bekleme listesinin adresi maskelidir.
+  betaInvites: (q: { state?: string; source?: string; cursor?: string }) => call<Page<BetaInvite>>('GET', `/admin/v1/beta-invites?${qs({ ...q, limit: '50' })}`),
+  createBetaInvite: (input: AdminSchemas['BetaInviteCreateInput'], key: string) => call<BetaInviteCreated>('POST', '/admin/v1/beta-invites', input, false, idempotent(key)),
+  revokeBetaInvite: (id: string) => call<void>('DELETE', `/admin/v1/beta-invites/${seg(id)}`),
+  waitlist: (q: { status?: string; marketing?: string; cursor?: string }, auto = false) =>
+    call<Page<WaitlistEntry> & { counts: WaitlistCounts }>('GET', `/admin/v1/waitlist?${qs({ ...q, limit: '50' })}`, undefined, auto),
+  inviteWaitlist: (input: AdminSchemas['WaitlistInviteInput'], key: string) => call<WaitlistInviteResult>('POST', '/admin/v1/waitlist/invitations', input, false, idempotent(key)),
+  removeWaitlistEntry: (id: string) => call<void>('DELETE', `/admin/v1/waitlist/${seg(id)}`),
+  restoreWaitlistEntry: (id: string) => call<void>('POST', `/admin/v1/waitlist/${seg(id)}/restore`),
   /** Kanıtın 60 saniyelik adresi; her açılış denetim kaydına yazılır. */
   evidenceUrl: async (mediaId: string) => ownMediaUrl((await call<AdminSchemas['SignedDownload']>('POST', `/admin/v1/media/${seg(mediaId)}/download-url`)).url),
   logout: async () => {

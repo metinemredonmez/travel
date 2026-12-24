@@ -166,6 +166,8 @@ GRANT SELECT (id, slug, name) ON catalog.v_published_region TO app_worker;
 
 -- Ürün bayrakları (ADM-09; 41 §16 matrisi): api yalnız okur, yazma admin dilimindedir.
 GRANT SELECT ON platform.feature_flag TO app_api;
+-- Ayarlar (0079, ADM-09): api istek sınırlarını, sonuç sayısını ve en eski mobil sürümü okur.
+GRANT SELECT ON platform.setting TO app_api;
 
 -- AI bütçe defteri (AI-03; 42 §10; 41 §3.9). Uygulama rolleri fiyat, defter ve sayaç tablolarına doğrudan erişemez:
 -- api yalnız rezervasyon ve kapanış fonksiyonlarını, worker yalnız yarım kalan rezervasyon süpürmesini çağırır.
@@ -189,7 +191,7 @@ GRANT INSERT (actor_kind, user_id, trip_id, source, origin_cell_id, origin_distr
               stay_nights, max_drive_minutes, adults, children, pets_count, pets_size, budget_pp_max_kurus,
               budget_mode, accommodation_types, vibe_tags, region_ids, result_limit, ranking_version, weather_status,
               forecast_issued_at, routing_status, in_coverage, coverage_region_ids, candidate_count, result_count,
-              relaxations, data_as_of, request_id, group_summary)
+              relaxations, data_as_of, request_id, group_summary, result_cap)
   ON radar.radar_search TO app_api;
 GRANT EXECUTE ON FUNCTION radar.purge_expired_searches(integer) TO app_worker;
 
@@ -471,6 +473,8 @@ REVOKE ALL ON FUNCTION platform.retention_step_0060(text, integer) FROM app_work
 REVOKE ALL ON FUNCTION platform.retention_step_0063(text, integer) FROM app_worker;
 -- 0065: 0064'ün adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
 REVOKE ALL ON FUNCTION platform.retention_step_0064(text, integer) FROM app_worker;
+-- 0079: 0068'in adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
+REVOKE ALL ON FUNCTION platform.retention_step_0068(text, integer) FROM app_worker;
 
 -- İş izleme (0063; ADM-10, A-14): worker iş sonucunu, kuyruk anlık görüntüsünü ve nabzını yalnız fonksiyonla yazar,
 -- panel komutunu yalnız fonksiyonla alır ve sonuçlandırır; tablolara yetki yok. api yalnız kendi nabzını yazar.
@@ -604,6 +608,25 @@ GRANT SELECT ON catalog.v_admin_report TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.admin_create_official_notice(uuid, uuid, uuid, timestamptz, text, text, uuid, text, inet),
   catalog.admin_update_report(uuid, uuid, integer, text, boolean, uuid, text, text, text, inet),
   catalog.admin_bulk_takedown(uuid, uuid[], text, text, uuid, text, inet) TO app_admin;
+-- Bayrak, ayar, sıralama ve kapalı beta (0079, ADM-09): panel değerleri ve geçmişi okur; yazma yalnız oturumu, rolü ve (sözleşmede yazıyorsa)
+-- yeniden doğrulamayı denetleyen fonksiyonlarla. Davet kodunun HMAC'i ve bekleme listesindeki adres panele açık değil (LOG-02).
+GRANT SELECT ON platform.feature_flag, platform.setting, platform.config_version TO app_admin;
+GRANT USAGE ON SCHEMA radar TO app_admin;
+GRANT SELECT ON radar.ranking_version TO app_admin;
+GRANT SELECT ON identity.v_admin_beta_invite TO app_admin;
+GRANT EXECUTE ON FUNCTION platform.admin_set_config(uuid, text, text, jsonb, text, integer, text, inet),
+  platform.admin_rollback_config(uuid, uuid, integer, text, text, inet),
+  radar.admin_create_ranking(uuid, uuid, numeric[], text, text, inet),
+  radar.admin_activate_ranking(uuid, uuid, integer, text, text, inet),
+  identity.admin_create_beta_invite(uuid, uuid, bytea, text, integer, timestamptz, text, text, inet),
+  identity.admin_revoke_beta_invite(uuid, uuid, text, inet),
+  identity.admin_waitlist(text, text, uuid, integer), identity.admin_waitlist_counts(),
+  identity.admin_invite_waitlist(uuid, uuid[], integer, text, inet),
+  identity.admin_set_waitlist_removed(uuid, uuid, boolean, text, inet) TO app_admin;
+-- Davetin kodunu ve e-postasını worker yazar (0079): adresi yalnız davet anında, tek kayıt için görür.
+GRANT EXECUTE ON FUNCTION identity.claim_waitlist_invite(uuid, bytea, text), identity.waitlist_invite_is_live(uuid) TO app_worker;
+-- Davet kodu iletinin şifreli yükünde gider (KEY-01). Worker bu sütunları zaten güncelleyebiliyordu; ekleme hakkı yeni bilgi açmaz.
+GRANT INSERT (secret_payload_ciphertext, secret_wrapped_dek, secret_key_version) ON notifications.email_outbox TO app_worker;
 -- Dış bağlantılar (0075, ADM-05; EXT-01, AZ-04): panel yalnız görünümleri ve alan adı isteklerini okur, temel tabloları ve tıklama
 -- satırlarını göremez. Yazma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü oturumdan çözer.
 GRANT USAGE ON SCHEMA outbound TO app_admin;

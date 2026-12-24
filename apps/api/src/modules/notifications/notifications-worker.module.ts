@@ -18,10 +18,11 @@ import { SmsSendHandler } from './sms-send.handler.js';
 import { createSmsTransport } from './sms-providers.js';
 import { SMS_TRANSPORT } from './sms-transport.js';
 import { SmtpMailTransport } from './smtp-mail-transport.js';
+import { WaitlistInviteHandler } from './waitlist-invite.js';
 
 /**
  * worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı, günlük özet, haftalık
- * tazelik özeti, bildirim kuyruğunun uyarıları, mobil push ve panel giriş kodu SMS'i (40 §12.2).
+ * tazelik özeti, bildirim kuyruğunun uyarıları, bekleme listesi daveti, mobil push ve panel giriş kodu SMS'i (40 §12.2).
  */
 @Module({
   providers: [
@@ -43,6 +44,7 @@ import { SmtpMailTransport } from './smtp-mail-transport.js';
     ReportAlerts,
     ReportAlertHandler,
     ReportSlaWatchHandler,
+    WaitlistInviteHandler,
     { provide: PUSH_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => pushTransport(c.push) },
     PushDispatcher,
     PushSendHandler,

@@ -42,6 +42,7 @@ export function waitlistConfirmHmac(pepper: string, token: string): Buffer {
   return identityHmac(pepper, 'waitlist-confirm:v1', token);
 }
 
+/** Sunucu komutuyla üretilen kod; panel ve worker kodları `beta:v2` taşır (platform/beta-code.ts). */
 export function betaCodeHmac(pepper: string, code: string): Buffer {
   return identityHmac(pepper, 'beta:v1', code);
 }
@@ -53,13 +54,6 @@ export function newOtpCode(): string {
 
 // Crockford base32: karışan harfler (I, L, O, U) yok.
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-
-/** `BETA-XXXX-XXXX-XXXX-XXXX` (80 bit). Spec deseni: `^[A-Z0-9-]+$`. */
-export function newBetaCode(): string {
-  const bytes = randomBytes(16);
-  const chars = [...bytes].map((b) => ALPHABET[b & 31]).join('');
-  return `BETA-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}-${chars.slice(12, 16)}`;
-}
 
 /** Cihaz bağlama kodu: 8 karakter, aynı alfabe (40 bit, eşit dağılımlı; 256 = 8 × 32). Spec: `^[0-9A-HJKMNP-TV-Z]{8}$`. */
 export function newDeviceLinkCode(): string {

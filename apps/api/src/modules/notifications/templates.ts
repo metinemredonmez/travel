@@ -88,6 +88,27 @@ function waitlistMarketingConfirm(payload: Record<string, unknown>, secret: Reco
   };
 }
 
+/** Kapalı beta daveti (ADM-09; ACC-03): kişinin bekleme listesi başvurusuna yanıt. Tanıtım metni yok; ad ve şehir yazılmaz. */
+function waitlistInvite(payload: Record<string, unknown>, secret: Record<string, unknown>, ctx: RenderContext): RenderedEmail {
+  const code = secret.code;
+  const until = typeof payload.expiresAt === 'string' ? new Date(payload.expiresAt) : null;
+  if (typeof code !== 'string' || !/^BETA(-[0-9A-Z]{4}){4}$/.test(code) || until === null || Number.isNaN(until.getTime())) throw new Error('template_data_invalid');
+  return {
+    subject: 'Davet kodunuz hazır',
+    text: [
+      'Bekleme listesine katılmıştınız; hesap açmanız için bir davet kodu ayırdık.',
+      '',
+      `Davet kodunuz: ${code}`,
+      '',
+      `Giriş sayfasında e-posta adresinizi yazın, sorulduğunda bu kodu girin: ${ctx.appPublicOrigin}/giris`,
+      `Kod bir hesap açar ve ${moment(until)} tarihine kadar geçerlidir.`,
+      '',
+      'Listeye siz katılmadıysanız bu e-postayı yok sayın; kod kullanılmadıkça hesap açılmaz.',
+      '',
+    ].join('\r\n'),
+  };
+}
+
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max && !/[\r\n]/.test(v) ? v : null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -353,6 +374,8 @@ const TEMPLATES: Record<string, Renderer> = {
   'login_code@2': loginCodeWithLink,
   // 0056 (D4-04): bekleme listesi pazarlama izni için onay bağlantısı.
   'waitlist_marketing_confirm@1': waitlistMarketingConfirm,
+  // 0079 (ADM-09): bekleme listesinden davet; tek kullanımlık kod.
+  'waitlist_invite@1': waitlistInvite,
   // ACC-04: plana misafir olarak katılan kişi hesap açıyor ya da hesabına giriyor.
   'guest_upgrade_code@1': codeEmail(
     'Hesap kodunuz',

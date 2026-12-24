@@ -1,11 +1,13 @@
-// Operatör komutu: kapalı beta davet kodu üretir (ACC-03). Admin paneli (api-admin) gelene kadar tek yol.
+// Operatör komutu: kapalı beta davet kodu üretir (ACC-03). Olağan yol paneldir (A-12, ADM-09); bu komut panele girilemeyen
+// ortam içindir.
 // Kod yalnız bir kez ekrana yazılır; veritabanına HMAC'i gider. Tablonun sahibi (migrator) ile bağlanır:
 // istemci API'sinin rolü (app_api) davet kodu üretemez. Her üretim denetim kaydına yazılır.
 //
 //   pnpm --filter @travel/api build && pnpm --filter @travel/api beta-invite -- --label "alfa ekibi" --max-uses 5 --days 30
 import { parseArgs } from 'node:util';
 import pg from 'pg';
-import { betaCodeHmac, newBetaCode } from '../modules/identity/index.js';
+import { betaCodeHmac } from '../modules/identity/index.js';
+import { newBetaCode } from '../platform/beta-code.js';
 
 const { values } = parseArgs({
   options: {
@@ -23,15 +25,15 @@ const url = process.env.DATABASE_URL_MIGRATOR;
 const pepper = process.env.IDENTITY_PEPPER;
 if (!url || !pepper || pepper.length < 32) throw new Error('DATABASE_URL_MIGRATOR ve IDENTITY_PEPPER gerekli');
 
-const code = newBetaCode();
+const { code, prefix } = newBetaCode();
 const client = new pg.Client({ connectionString: url, application_name: 'travel-beta-invite' });
 await client.connect();
 try {
   await client.query('BEGIN');
   const { rows } = await client.query<{ id: string; expires_at: Date }>(
-    `INSERT INTO identity.beta_invite (code_hmac, label, max_uses, expires_at)
-     VALUES ($1, $2, $3, now() + make_interval(days => $4)) RETURNING id, expires_at`,
-    [betaCodeHmac(pepper, code), values.label ?? null, maxUses, days],
+    `INSERT INTO identity.beta_invite (code_hmac, code_prefix, label, max_uses, expires_at)
+     VALUES ($1, $5, $2, $3, now() + make_interval(days => $4)) RETURNING id, expires_at`,
+    [betaCodeHmac(pepper, code), values.label ?? null, maxUses, days, prefix],
   );
   const invite = rows[0];
   if (!invite) throw new Error('Davet yazılamadı');

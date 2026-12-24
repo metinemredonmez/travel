@@ -38,6 +38,9 @@ import { ProvidersController } from './outbound/providers.controller.js';
 import { OverviewController } from './overview.controller.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { CandidatesController } from './research/candidates.controller.js';
+import { BetaController } from './settings/beta.controller.js';
+import { RankingController } from './settings/ranking.controller.js';
+import { SettingsController } from './settings/settings.controller.js';
 import { ImportRulesController } from './research/rules.controller.js';
 import { SystemController } from './system.controller.js';
 
@@ -81,6 +84,10 @@ export { hasMfa } from './admin-sso.js';
     // ADM-17: aday tesis kuralları, çalışmaları ve aday havuzu.
     ImportRulesController,
     CandidatesController,
+    // ADM-09: bayraklar, ayarlar ve geçmişi, sıralama sürümleri, davet kodları ve bekleme listesi.
+    SettingsController,
+    RankingController,
+    BetaController,
   ],
   providers: [
     CatalogReads,

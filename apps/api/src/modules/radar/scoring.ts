@@ -3,7 +3,7 @@
 // toplam, bileşen puanları toplamı eksi cezalara her zaman tam eşittir (RAD-08 AC1 testi).
 // Ücretli etki yoktur (İL-06): girdilerde ticari anlaşma, affiliate ya da komisyon alanı bulunmaz.
 import type { Schemas } from '@travel/contract';
-import type { Ranking } from './ranking.js';
+import type { Ranking } from '../../platform/ranking.js';
 
 /** Skor kurallarının sürümü (ağırlıklar `ranking_version`'da; bu sürüm kod kurallarını adlandırır). */
 export const RADAR_SCORING_VERSION = 'rad-1';

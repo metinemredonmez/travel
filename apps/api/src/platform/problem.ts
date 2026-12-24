@@ -341,6 +341,14 @@ export const Problems = {
     title: 'Hesap gerekli',
     detail: 'Bu işlem için hesapla giriş yapın.',
   }),
+  /** 400: mobil sürüm panelde yazılan en eski sürümün altında (43-api §11). */
+  clientVersionUnsupported: (minimumVersion: string): ProblemInit => ({
+    status: 400,
+    code: 'client-version-unsupported',
+    title: 'Uygulamanızı güncelleyin',
+    detail: 'Bu sürüm artık desteklenmiyor.',
+    extensions: { minimumVersion },
+  }),
   betaInviteRequired: (): ProblemInit => ({
     status: 403,
     code: 'beta-invite-required',

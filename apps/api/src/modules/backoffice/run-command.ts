@@ -3,7 +3,7 @@
 import type { Response } from 'express';
 import type { AdminPrincipal } from '../../platform/admin-access.js';
 import type { Db } from '../../platform/database.js';
-import { ProblemException, type ProblemInit, Problems } from '../../platform/problem.js';
+import { type FieldError, ProblemException, type ProblemInit, Problems } from '../../platform/problem.js';
 import type { CatalogDrafts, Trx } from './catalog/catalog-drafts.js';
 
 export interface PgError {
@@ -12,6 +12,23 @@ export interface PgError {
   constraint?: string;
 }
 export type Failure = { kind: 'problem'; init: ProblemInit; denied: boolean } | { kind: 'version' } | { kind: 'unknown' };
+
+/** Yazma fonksiyonlarının ortak hata sözleşmesi: `not-admin`, `reauth-required`, `version-conflict`, `invalid-state:<kod>`, `precondition:<kod>`. */
+export function commandFailure(err: unknown, texts: { state?: Record<string, string>; field?: Record<string, FieldError> }): Failure {
+  const e = err as PgError;
+  const msg = e.message ?? '';
+  const problem = (init: ProblemInit, denied = false): Failure => ({ kind: 'problem', init, denied });
+  if (e.code === '42501' && msg === 'reauth-required') return problem(Problems.adminReauthRequired());
+  if (e.code === '42501' && msg === 'not-admin') return problem(Problems.forbidden(), true);
+  if (e.code === '55000' && msg === 'version-conflict') return { kind: 'version' };
+  if (e.code === '55000' && msg.startsWith('invalid-state:')) {
+    return problem(Problems.invalidState(texts.state?.[msg.slice(14)] ?? 'Bu işlem şu anki durumda yapılamaz.'));
+  }
+  const field = e.code === '22023' && msg.startsWith('precondition:') ? texts.field?.[msg.slice(13)] : undefined;
+  if (field !== undefined) return problem(Problems.validationFailed([field]));
+  if (e.code === 'P0002') return problem(Problems.notFound());
+  return { kind: 'unknown' };
+}
 
 export interface Command<T> {
   db: Db;

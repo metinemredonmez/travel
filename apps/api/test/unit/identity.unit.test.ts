@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeEmail } from '../../src/modules/identity/email.js';
-import { betaCodeHmac, newBetaCode, newOtpCode, newSessionToken, otpCodeHmac, SESSION_TOKEN } from '../../src/modules/identity/credentials.js';
+import { betaCodeHmac, newOtpCode, newSessionToken, otpCodeHmac, SESSION_TOKEN } from '../../src/modules/identity/credentials.js';
+import { betaCodeHmacV2, newBetaCode } from '../../src/platform/beta-code.js';
 import { issueCsrfToken, verifyCsrfToken } from '../../src/platform/csrf.js';
 import { parseCookies } from '../../src/platform/cookies.js';
 
@@ -37,8 +38,10 @@ test('çerez ayrıştırma yinelenen adları korur (çağıran reddeder)', () =>
 
 test('kodlar: OTP 6 hane, beta kodu spec deseninde, oturum token 256 bit; özetler amaca bağlı', () => {
   for (let i = 0; i < 50; i++) assert.match(newOtpCode(), /^[0-9]{6}$/);
-  const beta = newBetaCode();
+  const { code: beta, prefix } = newBetaCode();
   assert.match(beta, /^BETA(-[0-9A-HJKMNP-TV-Z]{4}){4}$/);
+  assert.equal(prefix, beta.slice(5, 9));
+  assert.notDeepEqual(betaCodeHmacV2('k'.repeat(32), beta), betaCodeHmacV2('l'.repeat(32), beta));
   const { token, hash } = newSessionToken();
   assert.match(token, SESSION_TOKEN);
   assert.equal(hash.length, 32);

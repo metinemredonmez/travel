@@ -7830,8 +7830,22 @@ paths:
       operationId: adminListBetaInvites
       tags: [Kapalı beta]
       summary: Beta davet kodları
-      description: Kodun yalnız öneki görünür.
+      description: "A-12 (ADM-09; 0079). Kodun yalnız öneki görünür. `source`: `panel` buradan üretildi, `waitlist` bekleme listesi daveti, `operator` sunucu komutu."
       parameters:
+        - name: state
+          in: query
+          required: false
+          description: Kodun durumu.
+          schema:
+            type: string
+            enum: [active, used_up, expired, revoked]
+        - name: source
+          in: query
+          required: false
+          description: Kodun nereden geldiği.
+          schema:
+            type: string
+            enum: [panel, waitlist, operator]
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -7867,14 +7881,17 @@ paths:
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    codePrefix: BETA
+                    codePrefix: 7K2Q
                     maxUses: 15
                     useCount: 3
-                    expiresAt: "2026-12-11T09:30:00Z"
-                    revokedAt: "2026-12-11T09:30:00Z"
+                    expiresAt: "2027-01-31T21:00:00Z"
+                    revokedAt: null
                     note: Örnek not.
                     createdBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    createdByName: Deniz
                     createdAt: "2026-12-11T09:30:00Z"
+                    source: panel
+                    state: active
                 page:
                   nextCursor: örnek
                   limit: 20
@@ -7903,7 +7920,7 @@ paths:
       operationId: adminCreateBetaInvite
       tags: [Kapalı beta]
       summary: Beta davet kodu üret
-      description: "Kod yalnız bu yanıtta döner; hash'i saklanır (ACC-03 AC1, AUT-03)."
+      description: "Kod yalnız bu yanıtta döner; anahtarlı özeti (HMAC) ve `BETA-` sonrasındaki ilk dört karakteri saklanır (ACC-03 AC1, AUT-03). Aynı `Idempotency-Key` ile yinelenen istek aynı kodu alır; saklı yanıt şifrelidir. Süre en çok 365 gün."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -7943,15 +7960,18 @@ paths:
                 $ref: "#/components/schemas/BetaInviteCreated"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                codePrefix: BETA
+                codePrefix: 7K2Q
                 maxUses: 15
                 useCount: 3
-                expiresAt: "2026-12-11T09:30:00Z"
-                revokedAt: "2026-12-11T09:30:00Z"
+                expiresAt: "2027-01-31T21:00:00Z"
+                revokedAt: null
                 note: Örnek not.
                 createdBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                createdByName: Deniz
                 createdAt: "2026-12-11T09:30:00Z"
-                code: BETA-7K2Q-9XWM
+                source: panel
+                state: active
+                code: BETA-7K2Q-9XWM-4TB2-HNP5
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -7984,7 +8004,7 @@ paths:
       operationId: adminRevokeBetaInvite
       tags: [Kapalı beta]
       summary: Beta kodunu iptal et
-      description: ""
+      description: "Kalan kullanımlar kapanır; kodla açılmış hesaplar etkilenmez. Zaten iptal edilmiş kodda da 204 döner."
       parameters:
         - $ref: "#/components/parameters/BetaInviteId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -8026,8 +8046,21 @@ paths:
       operationId: adminListWaitlist
       tags: [Kapalı beta]
       summary: Bekleme listesi (maskeli)
-      description: "E-postalar maskeli; dışa aktarma yok."
+      description: "A-12 (ADM-09; 0079). E-postalar maskeli; adresle arama ve dışa aktarma yok (API-02, LOG-02). Sıra: en uzun bekleyen önce. `counts` süzgeçten bağımsızdır."
       parameters:
+        - name: status
+          in: query
+          required: false
+          description: Kaydın durumu.
+          schema:
+            type: string
+            enum: [waiting, invited, removed]
+        - name: marketing
+          in: query
+          required: false
+          description: Pazarlama izninin durumu.
+          schema:
+            $ref: "#/components/schemas/WaitlistMarketing"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -8052,7 +8085,7 @@ paths:
               schema:
                 type: object
                 description: WaitlistEntryMasked sayfası (imleç zarfı).
-                required: [items, page]
+                required: [items, page, counts]
                 properties:
                   items:
                     type: array
@@ -8060,16 +8093,30 @@ paths:
                       $ref: "#/components/schemas/WaitlistEntryMasked"
                   page:
                     $ref: "#/components/schemas/PageInfo"
+                  counts:
+                    $ref: "#/components/schemas/WaitlistCounts"
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    emailMasked: "e***@e******.com"
+                    emailMasked: "e***@e***.com"
                     city: İstanbul
-                    marketingEmailConsent: false
+                    source: web
+                    status: waiting
+                    marketing: pending
                     createdAt: "2026-12-11T09:30:00Z"
+                    invitedAt: null
+                    invitedByName: null
+                    inviteState: null
+                    inviteExpiresAt: null
+                    removedAt: null
                 page:
                   nextCursor: örnek
                   limit: 20
+                counts:
+                  waiting: 12
+                  invited: 3
+                  joined: 1
+                  removed: 0
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -8091,12 +8138,172 @@ paths:
       x-controls: [API-02, LOG-02]
       x-prd-stories: [ACC-03]
       x-prd-a8: admin
+  "/admin/v1/waitlist/invitations":
+    post:
+      operationId: adminInviteWaitlist
+      tags: [Kapalı beta]
+      summary: Bekleme listesinden davet et
+      description: "En çok 50 kişi. Her kişiye tek kullanımlık kod arka planda üretilir ve e-postayla gider; ne adres ne kod panele döner. Süresi geçmiş ya da iptal edilmiş, kullanılmamış davet yenilenir. Sonuç öğe başınadır ve istekteki sıradadır. Dış gönderim olduğu için yeniden doğrulama gerekir."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WaitlistInviteInput"
+            example:
+              entryIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
+              validDays: 14
+      responses:
+        "200":
+          description: Öğe başına sonuç.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WaitlistInviteResult"
+              example:
+                results:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    outcome: invited
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: required
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, BUS-04, BUS-05, LOG-01, LOG-02]
+      x-controls-p1: [SES-03]
+      x-prd-stories: [ACC-03]
+      x-prd-a8: admin
+  "/admin/v1/waitlist/{waitlistEntryId}":
+    delete:
+      operationId: adminRemoveWaitlistEntry
+      tags: [Kapalı beta]
+      summary: Bekleme listesinden çıkar
+      description: "Kişiye davet ve pazarlama iletisi gitmez; kullanılmamış daveti iptal olur. Kayıt 12 ay sonra silinir (Varsayım; 41 §15). Zaten çıkarılmış kayıtta da 204 döner."
+      parameters:
+        - $ref: "#/components/parameters/WaitlistEntryId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Çıkarıldı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, LOG-01]
+      x-controls-p1: [SES-03]
+      x-prd-stories: [ACC-03]
+      x-prd-a8: admin
+  "/admin/v1/waitlist/{waitlistEntryId}/restore":
+    post:
+      operationId: adminRestoreWaitlistEntry
+      tags: [Kapalı beta]
+      summary: Listeye geri al
+      description: "Yanlışlıkla çıkarılan ya da yeniden katılmak isteyen kişi beklemeye döner; önceki daveti geri gelmez."
+      parameters:
+        - $ref: "#/components/parameters/WaitlistEntryId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Geri alındı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, LOG-01]
+      x-controls-p1: [SES-03]
+      x-prd-stories: [ACC-03]
+      x-prd-a8: admin
   "/admin/v1/flags":
     get:
       operationId: adminListFlags
       tags: [Bayrak ve ayar]
       summary: Özellik bayrakları
-      description: ADM-09 AC1 bayrakları.
+      description: "A-10 (ADM-09 AC1). Değişiklik istemci API'sinde en geç 30 saniyede etkili olur."
       responses:
         "200":
           description: Liste.
@@ -8130,8 +8337,10 @@ paths:
                   - key: ai.enabled
                     enabled: false
                     description: Örnek açıklama.
+                    reason: Örnek gerekçe metni.
                     version: 3
                     updatedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    updatedByName: Deniz
                     updatedAt: "2026-12-11T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -8199,8 +8408,10 @@ paths:
                 key: ai.enabled
                 enabled: false
                 description: Örnek açıklama.
+                reason: Örnek gerekçe metni.
                 version: 3
                 updatedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                updatedByName: Deniz
                 updatedAt: "2026-12-11T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -9135,7 +9346,7 @@ paths:
       operationId: adminListSettings
       tags: [Bayrak ve ayar]
       summary: Ayarlar
-      description: "Hız sınırları, etiket sözlüğü, minimum istemci sürümleri, aydınlatma metni sürümü."
+      description: "A-10 (ADM-09 AC2; 0079). İstek sınırları, Radar sonuç sayısı ve en eski mobil sürüm. Değer alanları: `RateLimitOverrides`, `RadarResultLimits`, `ClientMinVersions`. Değişiklik en geç 30 saniyede etkili olur."
       responses:
         "200":
           description: Liste.
@@ -9166,10 +9377,15 @@ paths:
                       $ref: "#/components/schemas/Setting"
               example:
                 items:
-                  - key: rate_limits
-                    value: {}
+                  - key: radar.result_limits
+                    value:
+                      anonymousMax: 5
+                      defaultLimit: 8
+                    description: Örnek açıklama.
+                    reason: Örnek gerekçe metni.
                     version: 3
                     updatedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    updatedByName: Deniz
                     updatedAt: "2026-12-11T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -9195,7 +9411,7 @@ paths:
       operationId: adminUpdateSetting
       tags: [Bayrak ve ayar]
       summary: Ayarı değiştir
-      description: "Değer anahtara özgü şemayla doğrulanır; sürümlenir; yeniden doğrulama gerekir."
+      description: "Değer anahtara özgü şemayla doğrulanır (hata `/value/...` alanında); sürümlenir; yeniden doğrulama gerekir. İstek sınırında yalnız `rateLimitClasses` içindeki sınıflar ve verilen aralık kabul edilir; giriş ve güvenlik sınıfları panelden değişmez (AUT-02)."
       parameters:
         - $ref: "#/components/parameters/SettingKey"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -9206,7 +9422,9 @@ paths:
             schema:
               $ref: "#/components/schemas/SettingUpdateInput"
             example:
-              value: {}
+              value:
+                anonymousMax: 5
+                defaultLimit: 10
               reason: Pilot bölge verisi güncellendi.
               version: 3
       responses:
@@ -9231,10 +9449,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/Setting"
               example:
-                key: rate_limits
-                value: {}
+                key: radar.result_limits
+                value:
+                  anonymousMax: 5
+                  defaultLimit: 8
+                description: Örnek açıklama.
+                reason: Örnek gerekçe metni.
                 version: 3
                 updatedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                updatedByName: Deniz
                 updatedAt: "2026-12-11T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -9272,7 +9495,7 @@ paths:
       operationId: adminListConfigVersions
       tags: [Bayrak ve ayar]
       summary: Bayrak/ayar sürüm geçmişi
-      description: ""
+      description: "Yeniden eskiye. Geçmiş satırı değişmez ve silinmez (LOG-01)."
       parameters:
         - name: key
           in: query
@@ -9317,12 +9540,15 @@ paths:
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    key: örnek
+                    kind: flag
+                    key: ai.enabled
                     version: 3
-                    value: örnek
+                    value: false
                     reason: Pilot bölge verisi güncellendi.
                     changedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    changedByName: Deniz
                     changedAt: "2026-12-11T09:30:00Z"
+                    rolledBackFromVersion: null
                 page:
                   nextCursor: örnek
                   limit: 20
@@ -9388,12 +9614,15 @@ paths:
                 $ref: "#/components/schemas/ConfigVersion"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                key: örnek
+                kind: flag
+                key: ai.enabled
                 version: 3
-                value: örnek
+                value: false
                 reason: Pilot bölge verisi güncellendi.
                 changedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                changedByName: Deniz
                 changedAt: "2026-12-11T09:30:00Z"
+                rolledBackFromVersion: null
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9430,7 +9659,7 @@ paths:
       operationId: adminListRankingVersions
       tags: [Bayrak ve ayar]
       summary: Sıralama sürümleri
-      description: ""
+      description: "A-11 (0079). Yeniden eskiye, en çok 100 sürüm. `explanation`, etkinken herkese açık sayfada görünen metindir (RAD-08 AC2)."
       responses:
         "200":
           description: Liste.
@@ -9464,18 +9693,23 @@ paths:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     version: 3
                     weights:
-                      vibe: 0.5
-                      weather: 0.5
-                      budget: 0.5
-                      drive: 0.5
-                      freshness: 0.5
-                      diversity: 0.5
+                      vibe: 0.28
+                      weather: 0.27
+                      budget: 0.15
+                      drive: 0.15
+                      freshness: 0.1
+                      diversity: 0.05
                     status: draft
-                    reason: Pilot bölge verisi güncellendi.
+                    reason: Beta verisinde hava kaynaklı iptaller yüksek.
                     createdBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    createdByName: Deniz
                     createdAt: "2026-12-11T09:30:00Z"
-                    activatedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    activatedAt: "2026-12-11T09:30:00Z"
+                    activatedBy: null
+                    activatedByName: null
+                    activationReason: null
+                    activatedAt: null
+                    retiredAt: null
+                    explanation: "Planları altı ölçüte göre puanlıyoruz: his uyumu %28, hava %27."
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9499,7 +9733,7 @@ paths:
       operationId: adminCreateRankingVersion
       tags: [Bayrak ve ayar]
       summary: Sıralama sürümü taslağı
-      description: "Ağırlıklar toplamı 1,00; taslak etkin değildir."
+      description: "Ağırlıkların toplamı 1,00; her biri en çok iki ondalık. Skor parametreleri etkin sürümden kopyalanır. Taslak etkin değildir; etkin sürümle aynı ağırlıklar kabul edilmez."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -9545,18 +9779,23 @@ paths:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 version: 3
                 weights:
-                  vibe: 0.5
-                  weather: 0.5
-                  budget: 0.5
-                  drive: 0.5
-                  freshness: 0.5
-                  diversity: 0.5
+                  vibe: 0.28
+                  weather: 0.27
+                  budget: 0.15
+                  drive: 0.15
+                  freshness: 0.1
+                  diversity: 0.05
                 status: draft
-                reason: Pilot bölge verisi güncellendi.
+                reason: Beta verisinde hava kaynaklı iptaller yüksek.
                 createdBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                createdByName: Deniz
                 createdAt: "2026-12-11T09:30:00Z"
-                activatedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                activatedAt: "2026-12-11T09:30:00Z"
+                activatedBy: null
+                activatedByName: null
+                activationReason: null
+                activatedAt: null
+                retiredAt: null
+                explanation: "Planları altı ölçüte göre puanlıyoruz: his uyumu %28, hava %27."
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9587,10 +9826,19 @@ paths:
       operationId: adminActivateRankingVersion
       tags: [Bayrak ve ayar]
       summary: Sıralama sürümünü etkinleştir
-      description: "Yeni aramalar bu sürümü kaydeder; \"Nasıl sıralıyoruz?\" sayfası güncellenir (RAD-08 AC2). Ticari etki yok (İL-06)."
+      description: "Yeni aramalar bu sürümü kaydeder; \"Nasıl sıralıyoruz?\" sayfası güncellenir (RAD-08 AC2). Emekli bir sürüm de yeniden etkinleşir (tek adımda geri dönüş). `expectedActiveVersion` ekranda görülen etkin sürümdür; arada değiştiyse 409. Ticari etki yok (İL-06)."
       parameters:
         - $ref: "#/components/parameters/RankingVersionId"
         - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RankingActivateInput"
+            example:
+              reason: Ekip kararıyla etkinleştirildi.
+              expectedActiveVersion: 1
       responses:
         "200":
           description: Etkin sürüm.
@@ -9616,18 +9864,23 @@ paths:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 version: 3
                 weights:
-                  vibe: 0.5
-                  weather: 0.5
-                  budget: 0.5
-                  drive: 0.5
-                  freshness: 0.5
-                  diversity: 0.5
-                status: draft
-                reason: Pilot bölge verisi güncellendi.
+                  vibe: 0.28
+                  weather: 0.27
+                  budget: 0.15
+                  drive: 0.15
+                  freshness: 0.1
+                  diversity: 0.05
+                status: active
+                reason: Beta verisinde hava kaynaklı iptaller yüksek.
                 createdBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                createdByName: Deniz
                 createdAt: "2026-12-11T09:30:00Z"
                 activatedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                activatedByName: Deniz
+                activationReason: Ekip kararıyla etkinleştirildi.
                 activatedAt: "2026-12-11T09:30:00Z"
+                retiredAt: null
+                explanation: "Planları altı ölçüte göre puanlıyoruz: his uyumu %28, hava %27."
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9638,6 +9891,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -9649,7 +9908,7 @@ paths:
       x-requires-reauth: true
       x-idempotency: none
       x-rate-limit-class: admin-sensitive
-      x-controls: [BUS-01, LOG-01]
+      x-controls: [BUS-01, BUS-02, LOG-01]
       x-controls-p1: [SES-03]
       x-prd-stories: [ADM-09, RAD-08]
       x-prd-a8: admin
@@ -12276,6 +12535,13 @@ components:
       description: Beta davet kodu kaydı kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
+    WaitlistEntryId:
+      name: waitlistEntryId
+      in: path
+      required: true
+      description: Bekleme listesi kaydı kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
     FlagKey:
       name: flagKey
       in: path
@@ -12290,6 +12556,7 @@ components:
           - radar.anonymous.enabled
           - beta.invite_required
           - trips.guest_upgrade_bypasses_invite
+          - ledger.payout_info.enabled
     SettingKey:
       name: settingKey
       in: path
@@ -12299,9 +12566,7 @@ components:
         type: string
         enum:
           - rate_limits
-          - tags.dictionary
           - client.min_versions
-          - privacy_notice.version
           - radar.result_limits
     ConfigVersionId:
       name: configVersionId
@@ -16241,26 +16506,26 @@ components:
       additionalProperties: false
     BetaInvite:
       type: object
-      required: [id, codePrefix, maxUses, useCount, expiresAt, createdBy, createdAt]
+      required: [id, codePrefix, maxUses, useCount, expiresAt, revokedAt, note, createdBy, createdByName, createdAt, source, state]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
         codePrefix:
-          type: string
+          type: [string, "null"]
           minLength: 4
           maxLength: 8
-          description: "Kodun ilk karakterleri; tam kod saklanmaz (hash)."
+          description: "Kodun ilk karakterleri; tam kod saklanmaz. Null: önek kaydı başlamadan üretilmiş kod."
         maxUses:
           type: integer
           format: int32
           minimum: 1
-          maximum: 1000
+          maximum: 10000
         useCount:
           type: integer
           format: int32
           minimum: 0
         expiresAt:
-          type: string
+          type: [string, "null"]
           format: date-time
         revokedAt:
           type: [string, "null"]
@@ -16268,10 +16533,21 @@ components:
         note:
           type: [string, "null"]
         createdBy:
-          $ref: "#/components/schemas/Uuid"
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "Null: sunucu komutuyla üretildi."
+        createdByName:
+          type: [string, "null"]
         createdAt:
           type: string
           format: date-time
+        source:
+          type: string
+          enum: [panel, waitlist, operator]
+        state:
+          type: string
+          enum: [active, used_up, expired, revoked]
     BetaInviteCreateInput:
       type: object
       required: [maxUses, expiresAt]
@@ -16301,9 +16577,13 @@ components:
               maxLength: 64
               pattern: "^[A-Z0-9-]+$"
               description: Yalnız bu yanıtta bir kez döner.
+    WaitlistMarketing:
+      type: string
+      enum: [none, pending, confirmed, withdrawn]
+      description: "`none` istenmedi, `pending` e-postadaki onay bekleniyor, `confirmed` onaylandı, `withdrawn` geri çekildi ya da kişi listeden çıkarıldı."
     WaitlistEntryMasked:
       type: object
-      required: [id, emailMasked, marketingEmailConsent, createdAt]
+      required: [id, emailMasked, city, source, status, marketing, createdAt, invitedAt, invitedByName, inviteState, inviteExpiresAt, removedAt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -16311,11 +16591,86 @@ components:
           type: string
         city:
           type: [string, "null"]
-        marketingEmailConsent:
-          type: boolean
+        source:
+          type: string
+          enum: [web, mobile]
+        status:
+          type: string
+          enum: [waiting, invited, removed]
+        marketing:
+          $ref: "#/components/schemas/WaitlistMarketing"
         createdAt:
           type: string
           format: date-time
+        invitedAt:
+          type: [string, "null"]
+          format: date-time
+        invitedByName:
+          type: [string, "null"]
+        inviteState:
+          type: [string, "null"]
+          enum: [preparing, active, used, expired, null]
+          description: "`preparing`: kod ve e-posta arka planda hazırlanıyor. `expired`: süresi geçti ya da iptal edildi; yeniden davet edilebilir."
+        inviteExpiresAt:
+          type: [string, "null"]
+          format: date-time
+        removedAt:
+          type: [string, "null"]
+          format: date-time
+    WaitlistCounts:
+      type: object
+      description: "`joined`: davetiyle hesap açan; `invited` sayısının içindedir."
+      required: [waiting, invited, joined, removed]
+      properties:
+        waiting:
+          type: integer
+          format: int32
+          minimum: 0
+        invited:
+          type: integer
+          format: int32
+          minimum: 0
+        joined:
+          type: integer
+          format: int32
+          minimum: 0
+        removed:
+          type: integer
+          format: int32
+          minimum: 0
+    WaitlistInviteInput:
+      type: object
+      required: [entryIds]
+      properties:
+        entryIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Uuid"
+        validDays:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 60
+          description: Davetin geçerli olduğu gün; varsayılan 14 (Varsayım).
+      additionalProperties: false
+    WaitlistInviteResult:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            required: [id, outcome]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              outcome:
+                type: string
+                enum: [invited, already_invited, removed, not_found, has_account]
     OfferProviderCode:
       type: string
       enum: [viator]
@@ -16861,7 +17216,7 @@ components:
           description: "Deneme SMS'inin gittiği numara, maskeli (ülke kodu ve son iki hane)."
     FeatureFlag:
       type: object
-      required: [key, enabled, description, version, updatedAt]
+      required: [key, enabled, description, reason, version, updatedBy, updatedByName, updatedAt]
       properties:
         key:
           type: string
@@ -16872,16 +17227,22 @@ components:
             - radar.anonymous.enabled
             - beta.invite_required
             - trips.guest_upgrade_bypasses_invite
+            - ledger.payout_info.enabled
         enabled:
           type: boolean
         description:
           type: string
+        reason:
+          type: string
+          description: Son değişikliğin gerekçesi.
         version:
           $ref: "#/components/schemas/Version"
         updatedBy:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        updatedByName:
+          type: [string, "null"]
         updatedAt:
           type: string
           format: date-time
@@ -16900,34 +17261,113 @@ components:
       additionalProperties: false
     Setting:
       type: object
-      required: [key, value, version, updatedAt]
+      required: [key, value, description, reason, version, updatedBy, updatedByName, updatedAt]
       properties:
         key:
           type: string
           enum:
             - rate_limits
-            - tags.dictionary
             - client.min_versions
-            - privacy_notice.version
             - radar.result_limits
         value:
           type: object
-          description: "Anahtara özgü şema; sunucu anahtar bazlı JSON Schema ile doğrular (INP-01)."
+          additionalProperties: true
+          description: "Anahtara özgü alanlar; sunucu anahtar bazında doğrular (INP-01)."
+        description:
+          type: string
+        reason:
+          type: string
+          description: Son değişikliğin gerekçesi.
+        rateLimitClasses:
+          type: array
+          description: "Yalnız `rate_limits`: panelden değişebilen sınıflar, varsayılanları ve izinli aralıkları."
+          items:
+            $ref: "#/components/schemas/RateLimitClass"
         version:
           $ref: "#/components/schemas/Version"
         updatedBy:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        updatedByName:
+          type: [string, "null"]
         updatedAt:
           type: string
           format: date-time
+    RateLimitClass:
+      type: object
+      required: [name, windows]
+      properties:
+        name:
+          type: string
+        windows:
+          type: array
+          items:
+            type: object
+            required: [windowSeconds, defaultLimit, minLimit, maxLimit]
+            properties:
+              windowSeconds:
+                type: integer
+                format: int32
+                minimum: 1
+              defaultLimit:
+                type: integer
+                format: int32
+                minimum: 1
+              minLimit:
+                type: integer
+                format: int32
+                minimum: 1
+              maxLimit:
+                type: integer
+                format: int32
+                minimum: 1
+    RateLimitOverrides:
+      type: object
+      description: "`rate_limits` değeri: sınıf adı → pencere sırasıyla sınırlar. Yalnız varsayılandan farklı sınıflar yazılır; boş nesne varsayılanlar demektir."
+      additionalProperties:
+        type: array
+        minItems: 1
+        maxItems: 3
+        items:
+          type: integer
+          format: int32
+          minimum: 1
+    RadarResultLimits:
+      type: object
+      description: "`radar.result_limits` değeri (RAD-01 AC3)."
+      required: [anonymousMax, defaultLimit]
+      properties:
+        anonymousMax:
+          type: integer
+          format: int32
+          minimum: 3
+          maximum: 10
+        defaultLimit:
+          type: integer
+          format: int32
+          minimum: 3
+          maximum: 20
+      additionalProperties: false
+    ClientMinVersions:
+      type: object
+      description: "`client.min_versions` değeri: `x.y.z` ya da null (sınır yok). Bu bir güvenlik kontrolü değildir (43-api §11)."
+      required: [ios, android]
+      properties:
+        ios:
+          type: [string, "null"]
+          pattern: "^(0|[1-9][0-9]{0,3})(\\.(0|[1-9][0-9]{0,3})){2}$"
+        android:
+          type: [string, "null"]
+          pattern: "^(0|[1-9][0-9]{0,3})(\\.(0|[1-9][0-9]{0,3})){2}$"
+      additionalProperties: false
     SettingUpdateInput:
       type: object
       required: [value, reason, version]
       properties:
         value:
           type: object
+          additionalProperties: true
         reason:
           type: string
           minLength: 10
@@ -16937,10 +17377,13 @@ components:
       additionalProperties: false
     ConfigVersion:
       type: object
-      required: [id, key, version, value, reason, changedBy, changedAt]
+      required: [id, kind, key, version, value, reason, changedBy, changedByName, changedAt, rolledBackFromVersion]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
+        kind:
+          type: string
+          enum: [flag, setting]
         key:
           type: string
         version:
@@ -16949,10 +17392,19 @@ components:
         reason:
           type: string
         changedBy:
-          $ref: "#/components/schemas/Uuid"
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "Null: başlangıç değeri."
+        changedByName:
+          type: [string, "null"]
         changedAt:
           type: string
           format: date-time
+        rolledBackFromVersion:
+          type: [integer, "null"]
+          format: int32
+          description: Geri dönüşse değerin alındığı sürüm.
     RollbackInput:
       type: object
       required: [reason, expectedCurrentVersion]
@@ -16996,7 +17448,7 @@ components:
       additionalProperties: false
     RankingVersion:
       type: object
-      required: [id, version, weights, status, reason, createdBy, createdAt]
+      required: [id, version, weights, status, reason, createdBy, createdByName, createdAt, activatedBy, activatedByName, activationReason, activatedAt, retiredAt, explanation]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -17012,7 +17464,12 @@ components:
         reason:
           type: string
         createdBy:
-          $ref: "#/components/schemas/Uuid"
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "Null: başlangıç sürümü."
+        createdByName:
+          type: [string, "null"]
         createdAt:
           type: string
           format: date-time
@@ -17020,9 +17477,19 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        activatedByName:
+          type: [string, "null"]
+        activationReason:
+          type: [string, "null"]
         activatedAt:
           type: [string, "null"]
           format: date-time
+        retiredAt:
+          type: [string, "null"]
+          format: date-time
+        explanation:
+          type: string
+          description: Sürümün "Nasıl sıralıyoruz?" metni.
     RankingVersionInput:
       type: object
       required: [weights, reason]
@@ -17033,6 +17500,19 @@ components:
           type: string
           minLength: 10
           maxLength: 500
+      additionalProperties: false
+    RankingActivateInput:
+      type: object
+      required: [reason, expectedActiveVersion]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+        expectedActiveVersion:
+          type: integer
+          format: int32
+          minimum: 1
       additionalProperties: false
     AiBudget:
       type: object

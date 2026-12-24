@@ -860,7 +860,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 
 **ADM-09 — Bayraklar ve ayarlar (M)**
 - AC1: Bayraklar: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled` (AI-04, 17.12.2026'da eklendi), `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`.
-- AC2: Ayarlar: sıralama ağırlıkları (sürümlü), AI günlük bütçe (kullanıcı ve global), hız sınırları.
+- AC2: Ayarlar: sıralama ağırlıkları (sürümlü), AI günlük bütçe (kullanıcı ve global), hız sınırları. (25.12.2026: ağırlıklar ve hız sınırları yapıldı; AI günlük bütçesi ADM-11 ile gelir.)
 - AC3: Her değişiklik sürüm, yapan kişi ve gerekçeyle kaydedilir. Bir önceki sürüme tek adımda dönülebilir.
 
 ### Açık soru

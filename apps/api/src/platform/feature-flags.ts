@@ -1,8 +1,8 @@
 // Ürün bayrakları (PRD ADM-09 AC1; 41 platform.feature_flag; 40 §17 "bayrakla kapatma ≤ 1 dk").
-// - api yalnız okur; değiştirme admin dilimindedir. Değer süreç içinde 30 sn tutulur: kapatma en geç 30 sn'de
+// - api yalnız okur; değiştirme panelde (ADM-09). Değer süreç içinde 30 sn tutulur: kapatma en geç 30 sn'de
 //   etkili olur, her istek veritabanına gitmez.
-// - Okunamayan bayrak güvenli varsayılanı alır (EXC-01): bayrağın açtığı yetenek kapalı sayılır. Hata
-//   önbelleğe yazılmaz; sonraki istek yeniden dener.
+// - Okunamayan bayrak güvenli varsayılanı alır (EXC-01): bayrağın açtığı yetenek kapalı, koyduğu engel açık sayılır.
+//   Hata önbelleğe yazılmaz; sonraki istek yeniden dener.
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Db } from './database.js';
 import { DATABASE } from './tokens.js';
@@ -19,6 +19,8 @@ export const SAFE_DEFAULTS = {
   'ai.narration.enabled': false,
   // AI-04: grup kararı özeti; kapalıyken (ya da okunamazsa) şablon özet.
   'ai.summary.enabled': false,
+  // ACC-03: yeni hesap davet kodu ister. Okunamazsa istenir.
+  'beta.invite_required': true,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

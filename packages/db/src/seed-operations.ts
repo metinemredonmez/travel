@@ -1,5 +1,5 @@
-// Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar; ADM-06: A-06 bildirimler). Tesis, belge
-// ve medya örnekleri `seed-catalog.ts` içindedir.
+// Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar; ADM-06: A-06 bildirimler;
+// ADM-09: A-11 sıralama taslağı, A-12 davet kodları ve bekleme listesi). Tesis, belge ve medya örnekleri `seed-catalog.ts` içindedir.
 // Yalnız `local` ve `ci`: staging'de gerçek worker kendi kayıtlarını yazar, uydurma sayı onların arasına karışmaz.
 // `seed-synthetic.ts` ile aynı transaction'da çalışır; testlerin çağırdığı yalın fikstürde yoktur.
 //
@@ -58,6 +58,15 @@ async function clearOperations(q: Q): Promise<void> {
   await q('DELETE FROM notifications.sms_outbox WHERE to_number LIKE $1', [`${PHONE}%`]);
   await q('DELETE FROM platform.retention_run WHERE id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM catalog.report WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  // Bekleme listesi davet koduna bağlıdır: önce kayıt, sonra kod. Denemede etkinleştirilen sıralama sürümü kalır.
+  await q(
+    `WITH gone AS (DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE $2 RETURNING beta_invite_id)
+     DELETE FROM identity.beta_invite b WHERE (b.id::text LIKE $1 OR b.id IN (SELECT beta_invite_id FROM gone))
+        AND NOT EXISTS (SELECT 1 FROM identity.beta_invite_redemption r WHERE r.beta_invite_id = b.id)`,
+    [`${PREFIX}%`, `%${MAIL}`],
+  );
+  // 0079 geri alınıp yeniden uygulanınca satırın kimliği değişir: örnek taslak gerekçesinden de tanınır.
+  await q(`DELETE FROM radar.ranking_version WHERE status = 'draft' AND (id::text LIKE $1 OR reason LIKE '[TEST]%')`, [`${PREFIX}%`]);
   // Sağlayıcı (0077): denemede girilen anahtar kalır, örnek partner bağı ve örnek satırlar gider.
   await q('UPDATE outbound.provider SET partner_id = NULL, enabled = false WHERE partner_id = ANY($1::uuid[])', [PARTNERS]);
   await q(`DELETE FROM outbound.provider_booking WHERE event_ref LIKE 'ornek-%'`);
@@ -88,6 +97,7 @@ async function seedOperations(q: Q): Promise<void> {
   await providers(q);
   await candidates(q);
   await reports(q);
+  await beta(q);
 }
 
 /** İş geçmişi (son 24 saat ve hafta), saklama adımları, sonuçlanmış komutlar. */
@@ -593,5 +603,62 @@ async function candidates(q: Q): Promise<void> {
     `UPDATE research.candidate SET status = 'converted', place_id = $2, decided_by_admin_id = $3, decided_at = now() - interval '1 day', version = version + 1
       WHERE external_id = $1`,
     [row(2), S.placeDraft, S.adminSubmitter],
+  );
+}
+
+/**
+ * Kapalı beta ve sıralama taslağı (ADM-09, A-11, A-12). Kodların HMAC'i rastgele değildir ama hiçbir kod bu değere karşılık
+ * gelmez: örnek kodla hesap açılamaz. Bekleme listesindeki adresler `synthetic.invalid` alan adındadır.
+ */
+async function beta(q: Q): Promise<void> {
+  // [sıra, önek, en çok, kullanılan, gün sonra biter, iptal, not, panelden mi, kaç gün önce]
+  const codes: readonly (readonly [number, string, number, number, number, boolean, string, boolean, number])[] = [
+    [1, 'K7QM', 25, 9, 40, false, '[TEST] Sapanca pilot grubu', true, 12], [2, 'V3XD', 10, 10, 20, false, '[TEST] İlk deneme ekibi', true, 30],
+    [3, 'R9TB', 5, 1, -4, false, '[TEST] Kasım daveti', true, 45], [4, 'H2WN', 50, 0, 60, true, '[TEST] Yanlış kişiyle paylaşıldı', true, 9],
+    [5, 'P6ZC', 3, 1, 15, false, '[TEST] Sunucudan üretildi', false, 21], [6, 'D8FJ', 1, 0, 9, false, 'Bekleme listesi', true, 5],
+    [7, 'B4SG', 1, 1, 2, false, 'Bekleme listesi', true, 12], [8, 'T5LY', 1, 0, -6, false, 'Bekleme listesi', true, 20],
+  ];
+  for (const [n, prefix, max, used, days, revoked, note, panel, ago] of codes) {
+    await q(
+      `INSERT INTO identity.beta_invite (id, code_hmac, code_prefix, label, max_uses, use_count, expires_at, revoked_at, created_by_admin_id, created_at)
+       VALUES ($1, sha256(convert_to('synthetic-beta-' || $2, 'UTF8')), $2, $3, $4, $5, now() + make_interval(days => $6),
+               CASE WHEN $7 THEN now() - interval '2 days' END, $8, now() - make_interval(days => $9))`,
+      [id(0x600000 + n), prefix, note, max, used, days, revoked, panel ? S.adminApprover : null, ago],
+    );
+  }
+  // İzin kaydı silinmez (0061): bir kez yazılır; onaylı kaydın sınırı onun sırasıdır.
+  const confirmed = id(0x600101);
+  await q(
+    `INSERT INTO identity.consent_record (id, subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status, iys_synced_at)
+     VALUES ($1, 'waitlist', $2, 'marketing_email', 'granted', 'pazarlama', '1', 'web', 'synced', now()) ON CONFLICT (id) DO NOTHING`,
+    [id(0x304), confirmed],
+  );
+  // [sıra, ad, şehir, kaynak, durum, davet kodu, pazarlama (yok, istek, onay), kaç gün önce]. Sıra yazılma sırasıdır:
+  // liste kimliğe göre gider ve gerçek kimlikler zamanla artar.
+  const people: readonly (readonly [number, string, string | null, string, string, number | null, 0 | 1 | 2, number])[] = [
+    [1, 'ayse.bekleyen', 'İstanbul', 'web', 'waiting', null, 2, 26], [2, 'su.gecikmis', 'Bursa', 'mobile', 'invited', 8, 0, 25],
+    [3, 'mehmet.bekleyen', 'Ankara', 'mobile', 'waiting', null, 1, 24], [4, 'ali.cikarildi', 'İzmir', 'web', 'removed', null, 0, 22],
+    [5, 'deniz.bekleyen', null, 'web', 'waiting', null, 0, 19], [6, 'ece.davetli', 'İstanbul', 'web', 'invited', 6, 0, 18],
+    [7, 'can.uye', 'Kocaeli', 'web', 'invited', 7, 1, 17], [8, 'nil.bekleyen', 'Tekirdağ', 'web', 'waiting', null, 0, 8],
+    [9, 'umut.bekleyen', 'Sakarya', 'web', 'waiting', null, 0, 3],
+  ];
+  for (const [n, name, city, source, status, code, marketing, ago] of people) {
+    await q(
+      `INSERT INTO identity.waitlist_entry (id, email_normalized, city, source, status, beta_invite_id, created_at, invited_at, invited_by_admin_id, invite_valid_days,
+          removed_at, marketing_requested_at, marketing_notice_version, marketing_confirmed_at, marketing_confirmed_seq)
+       SELECT $1, $2, $3, $4, $5::text, $6::uuid, now() - make_interval(days => $7), b.created_at, b.created_by_admin_id, CASE WHEN b.id IS NOT NULL THEN 14 END,
+              CASE WHEN $5::text = 'removed' THEN now() - interval '1 day' END,
+              CASE WHEN $8::integer > 0 THEN now() - make_interval(days => $7) END, CASE WHEN $8::integer > 0 THEN '1' END,
+              CASE WHEN $8::integer = 2 THEN now() - make_interval(days => $7) END,
+              CASE WHEN $8::integer = 2 THEN (SELECT c.decision_seq FROM identity.consent_record c WHERE c.id = $9) END
+         FROM (SELECT 1) x LEFT JOIN identity.beta_invite b ON b.id = $6::uuid`,
+      [id(0x600100 + n), `${name}${MAIL}`, city, source, status, code === null ? null : id(0x600000 + code), ago, marketing, id(0x304)],
+    );
+  }
+  await q(
+    `INSERT INTO radar.ranking_version (id, version, w_vibe, w_weather, w_budget, w_drive, w_freshness, w_diversity, params, reason, created_by_admin_id, created_at)
+     SELECT $1, (SELECT max(version) + 1 FROM radar.ranking_version), 0.25, 0.30, 0.15, 0.15, 0.10, 0.05, a.params, '[TEST] Kış için hava ağırlığı artırıldı', $2, now() - interval '2 days'
+       FROM radar.ranking_version a WHERE a.status = 'active' ON CONFLICT (id) DO NOTHING`,
+    [id(0x600201), S.adminSubmitter],
   );
 }

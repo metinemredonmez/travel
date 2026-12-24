@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cellFromPoint } from '../../src/modules/geo/cells.js';
 import { buildGroupQuery, type GroupParticipant, type GroupRadarRequest } from '../../src/modules/radar/group-query.js';
-import { parseRanking, type Ranking } from '../../src/modules/radar/ranking.js';
+import { parseRanking, type Ranking } from '../../src/platform/ranking.js';
 import { driveValue, groupDriveValue, vibeValue } from '../../src/modules/radar/scoring.js';
 
 const RANKING = parseRanking({

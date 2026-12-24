@@ -7,7 +7,7 @@ import type { Request, Response } from 'express';
 import { sendCacheableJson } from '../../platform/http-cache.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
-import { explainRanking } from './ranking.js';
+import { explainRanking } from '../../platform/ranking.js';
 import { RankingVersions } from './ranking-versions.js';
 
 const CACHE = 'public, max-age=300, stale-while-revalidate=60';

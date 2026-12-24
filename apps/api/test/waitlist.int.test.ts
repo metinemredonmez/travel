@@ -249,7 +249,7 @@ test('listedeki adres (0056; RES-01, AZ-04): onaylanmamış isteğe yeni bağlan
   assert.equal((await join_(can, true)).status, 202);
   const [canMail] = await outbox(can);
   const canLink = await confirmMail(canMail?.id ?? '');
-  await asOwner("UPDATE identity.waitlist_entry SET status = 'removed' WHERE email_normalized = $1", [can]);
+  await asOwner("UPDATE identity.waitlist_entry SET status = 'removed', removed_at = now() WHERE email_normalized = $1", [can]);
   assert.equal((await post(CONFIRM, { token: canLink.token })).status, 400);
   await asOwner("UPDATE identity.waitlist_entry SET marketing_confirm_sent_at = now() - interval '25 hours' WHERE email_normalized = $1", [can]);
   assert.equal((await join_(can, true)).status, 202);

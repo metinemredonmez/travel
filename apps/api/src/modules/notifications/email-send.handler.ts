@@ -31,6 +31,7 @@ import { SECRET_PURPOSE, secretAad } from './address.js';
 import { ADMIN_DIGEST_TEMPLATE } from './freshness-digest.handler.js';
 import { MAIL_TRANSPORT, type MailTransport, MailTransportError } from './mail-transport.js';
 import { REPORT_ALERT_TEMPLATE } from './report-alerts.js';
+import { WAITLIST_INVITE_TEMPLATE } from './waitlist-invite.js';
 import { renderEmail } from './templates.js';
 import { UNSUBSCRIBE_TOKEN_PATTERN, unsubscribeLinks, unsubscribeTokenHash, withUnsubscribeFooter } from './unsubscribe.js';
 
@@ -262,6 +263,15 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
         return { kind: 'skip', reason: 'scope_lost' };
       }
       payload = { ...payload, alerts: kept };
+    }
+    // Davet e-postası beklerken kişi listeden çıkarılmış, kod iptal edilmiş ya da kullanılmış olabilir (ADM-09).
+    if (row.template_code === WAITLIST_INVITE_TEMPLATE) {
+      const { rows: live } = await sql<{ ok: boolean }>`
+        SELECT identity.waitlist_invite_is_live(${typeof payload.inviteId === 'string' ? payload.inviteId : null}::uuid) AS ok`.execute(trx);
+      if (live[0]?.ok !== true) {
+        await this.closeIn(trx, row.id, 'expired', 'scope_lost');
+        return { kind: 'skip', reason: 'scope_lost' };
+      }
     }
     const scopes = row.category === 'marketing' ? ['all', 'marketing'] : ['all'];
     const suppressed = await trx

@@ -1,24 +1,11 @@
 [
-  "DELETE /admin/v1/beta-invites/{betaInviteId}",
   "GET /admin/v1/ai/budget",
   "GET /admin/v1/ai/usage",
-  "GET /admin/v1/beta-invites",
-  "GET /admin/v1/config-versions",
-  "GET /admin/v1/flags",
-  "GET /admin/v1/ranking-versions",
-  "GET /admin/v1/settings",
   "GET /admin/v1/support/trips/{tripId}",
   "GET /admin/v1/support/users",
   "GET /admin/v1/support/users/{userId}",
-  "GET /admin/v1/waitlist",
-  "POST /admin/v1/beta-invites",
-  "POST /admin/v1/config-versions/{configVersionId}/rollback",
-  "POST /admin/v1/ranking-versions",
-  "POST /admin/v1/ranking-versions/{rankingVersionId}/activate",
   "POST /admin/v1/support/deletion-requests",
   "POST /admin/v1/support/trips/{tripId}/member-merges",
   "POST /admin/v1/support/users/{userId}/unmask",
-  "PUT /admin/v1/ai/budget",
-  "PUT /admin/v1/flags/{flagKey}",
-  "PUT /admin/v1/settings/{settingKey}"
+  "PUT /admin/v1/ai/budget"
 ]

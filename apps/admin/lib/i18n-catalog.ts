@@ -1,10 +1,12 @@
 // Katalog ekranlarının (A-02 – A-05, A-07) metinleri; lib/i18n.tsx bunları birleştirir. Türkçe asıldır, İngilizce aynı
 // biçimdedir (tip bunu zorunlu tutar). Sabit kodların karşılığı catalog-codes.ts'te.
 import { catalogCodesEn, catalogCodesTr } from './catalog-codes.ts';
+import { betaEn, betaTr } from './i18n-beta.ts';
 import { candidatesEn, candidatesTr } from './i18n-candidates.ts';
 import { outboundEn, outboundTr } from './i18n-outbound.ts';
 import { providersEn, providersTr } from './i18n-providers.ts';
 import { reportsEn, reportsTr } from './i18n-reports.ts';
+import { rankingEn, rankingTr, settingsEn, settingsTr } from './i18n-settings.ts';
 
 export const catalogTr = {
   catalogCodes: catalogCodesTr,
@@ -561,6 +563,9 @@ export const catalogTr = {
     providers: providersTr,
     candidates: candidatesTr,
     reports: reportsTr,
+    settings: settingsTr,
+    ranking: rankingTr,
+    beta: betaTr,
   },
 };
 
@@ -1121,5 +1126,8 @@ export const catalogEn: CatalogMessages = {
     providers: providersEn,
     candidates: candidatesEn,
     reports: reportsEn,
+    settings: settingsEn,
+    ranking: rankingEn,
+    beta: betaEn,
   },
 };

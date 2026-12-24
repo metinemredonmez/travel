@@ -1050,7 +1050,7 @@ PRD'deki `User` adı PostgreSQL'de ayrılmış kelime (`user`) olduğu için tab
 | `display_name` | `text` | ✓ | — | `char_length BETWEEN 2 AND 40` | Görünen ad |
 | `status` | `text` | ✗ | `'active'` | `CHECK IN ('active','pending_deletion','suspended')` | Hesap durumu |
 | `ai_actor_ref` | `uuid` | ✗ | `uuidv4()` | `UNIQUE` | AI maliyet defterindeki takma kimlik (§3.9). Satır silinince eşleşme kaybolur, defter anonimleşir (ACC-05 AC4) |
-| `signup_via` | `text` | ✗ | — | `CHECK IN ('beta_invite','guest_upgrade','admin_seed')` | Kayıt yolu (ACC-03) |
+| `signup_via` | `text` | ✗ | — | `CHECK IN ('beta_invite','guest_upgrade','admin_seed','open')` | Kayıt yolu (ACC-03); `open`: davet zorunluluğu bayrakla kapalıyken açılan hesap (0079) |
 | `locale` | `text` | ✗ | `'tr-TR'` | `CHECK IN ('tr-TR','en')` | NFR-12 |
 | `deletion_requested_at` | `timestamptz` | ✓ | — | — | ACC-05 talep zamanı |
 | `deletion_effective_at` | `timestamptz` | ✓ | — | `CHECK ((status = 'pending_deletion') = (deletion_requested_at IS NOT NULL AND deletion_effective_at IS NOT NULL))` | Talep + 14 gün |
@@ -1222,12 +1222,13 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | --- | --- | --- | --- | --- | --- |
 | `beta_invite.id` | `uuid` | ✗ | v7 | PK | — |
 | `.code_hmac` | `bytea` | ✗ | — | `UNIQUE` | İnsanın yazdığı kod düşük entropili olabilir; HMAC + pepper |
-| `.label` | `text` | ✓ | — | `≤ 80` | Admin notu (ör. "alfa ekibi") |
+| `.code_prefix` | `text` | ✓ | — | `~ '^[0-9A-Z]{4}$'` | Kodun ilk dört karakteri; listede tanımak için (0079) |
+| `.label` | `text` | ✓ | — | `≤ 200` (0079; önce 80) | Admin notu (ör. "alfa ekibi") |
 | `.max_uses` | `integer` | ✗ | `1` | `CHECK (max_uses BETWEEN 1 AND 10000)` | — |
 | `.use_count` | `integer` | ✗ | `0` | `CHECK (use_count BETWEEN 0 AND max_uses)` | Atomik artış (§10) |
 | `.expires_at` | `timestamptz` | ✓ | — | — | — |
 | `.revoked_at` | `timestamptz` | ✓ | — | — | — |
-| `.created_by_admin_id` | `uuid` | ✗ | — | FK `admin_user` | — |
+| `.created_by_admin_id` | `uuid` | ✓ | — | FK `admin_user` (0079) | Null: sunucu komutuyla üretildi |
 | `.created_at` | `timestamptz` | ✗ | `now()` | — | — |
 | `beta_invite_redemption.id` | `uuid` | ✗ | v7 | PK | — |
 | `.beta_invite_id` | `uuid` | ✗ | — | FK `beta_invite` | — |
@@ -1245,6 +1246,8 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | `status` | `text` | ✗ | `'waiting'` | `CHECK IN ('waiting','invited','removed')` | — |
 | `beta_invite_id` | `uuid` | ✓ | — | FK `beta_invite` | Gönderilen davet |
 | `created_at`, `invited_at` | `timestamptz` | ✗/✓ | `now()`/— | — | — |
+| `invited_by_admin_id`, `invite_valid_days` | `uuid`, `smallint` | ✓ | — | gün 1–60 | Daveti başlatan yönetici ve davetin süresi (0079) |
+| `removed_at` | `timestamptz` | ✓ | — | yalnız `status = 'removed'` iken dolu | Listeden çıkarılma anı; 12 ay sonra silinir (0079) |
 | `marketing_requested_at` | `timestamptz` | ✓ | — | — | Pazarlama isteği (0055, D4-04); rıza kaydı değildir, adres doğrulanınca rıza yazılır |
 | `marketing_confirm_hmac` | `bytea` | ✓ | — | 32 bayt; kısmi `UNIQUE` | Onay bağlantısının HMAC'i (0056); ham token saklanmaz. Onayda silinir |
 | `marketing_confirm_expires_at` | `timestamptz` | ✓ | — | HMAC ile birlikte dolu ya da boş | Bağlantının son geçerlilik anı (7 gün, Varsayım) |
@@ -2213,7 +2216,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
   - `created_at` ve `expires_at` yalnız veritabanında kurulur (`expires_at = created_at + 30 gün` kısıtı); `app_api`'nin bu sütunlara ve `id`'ye yazma yetkisi yok. `app_api` güncelleyemez, silemez.
   - Satır düzeyi güvenlik: okuma politikası anonim kaydı herkese, kullanıcı kaydını yalnız sahibine açar; yazma politikası aktör bağlamıyla aynı tür ve kimliği ister (anonim bağlam kullanıcı adına yazamaz).
   - Saklama `radar.purge_expired_searches(batch)` SECURITY DEFINER fonksiyonuyla; `app_worker` tabloyu okuyamaz, yalnız bu fonksiyonu çağırır (`radar-retention`, her gece 03:45, 1.000'lik gruplar).
-  - `ranking_version` ve `platform.feature_flag`'de ilk sürüm sistem tohumudur (yönetici kimliği null); sonraki her sürümü bir yönetici yazar (`*_creator_ck`, `feature_flag_actor_ck`). Bayrak tablosu bu dilimde yalnız `radar.anonymous.enabled` ile tohumlandı; sürüm tablosu ve yazma yolu ADM-09 ile gelir.
+  - `ranking_version` ve `platform.feature_flag`'de ilk sürüm sistem tohumudur (yönetici kimliği null); sonraki her sürümü bir yönetici yazar (`*_creator_ck`, `feature_flag_actor_ck`). Bayrak tablosu bu dilimde yalnız `radar.anonymous.enabled` ile tohumlandı; sürüm tablosu ve yazma yolu ADM-09 ile geldi (0079).
   - `plan_suggestion` aday üretimiyle geldi (RAD-B, migration 0013; aşağıdaki not).
 
 ##### `radar.plan_suggestion` (PRD: PlanSuggestion)
@@ -3477,7 +3480,7 @@ Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar
 | `from_state`, `to_state` | `text` | ✗ | PK parçası | PRD Ek A.3 ve §6.3 |
 | `note` | `text` | ✓ | — | — |
 
-##### `platform.feature_flag`, `platform.feature_flag_version`, `platform.setting`, `platform.setting_version` (PRD: FeatureFlag, Setting)
+##### `platform.feature_flag`, `platform.setting`, `platform.config_version` (PRD: FeatureFlag, Setting)
 
 | Tablo.Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |
@@ -3486,13 +3489,24 @@ Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar
 | `.description` | `text` | ✗ | — | — |
 | `.version` | `integer` | ✗ | — | — |
 | `.updated_by_admin_id`, `.updated_at`, `.reason` | — | ✗ | `reason` 10–500 | ADM-09 AC3 |
-| `feature_flag_version.(key, version)` | — | ✗ | PK; FK `feature_flag` | Her değişiklik bir satır; tek adımda önceki sürüme dönüş |
-| `.enabled`, `.changed_by_admin_id`, `.reason`, `.created_at` | — | ✗ | — | — |
-| `setting.key` | `text` | ✗ | PK | Ör. `ai.budget.user_daily`, `ai.budget.global_daily`, `rate_limit.*` |
-| `.value` | `jsonb` | ✗ | — | Şemaya göre doğrulanır (`value_schema`) |
-| `.value_schema` | `text` | ✗ | — | JSON şema kimliği |
-| `.version`, `.updated_by_admin_id`, `.updated_at`, `.reason` | — | ✗ | — | — |
-| `setting_version` | — | — | `feature_flag_version` ile aynı desen | — |
+| `setting.key` | `text` | ✗ | PK | `rate_limits`, `radar.result_limits`, `client.min_versions` (0079) |
+| `.value` | `jsonb` | ✗ | nesne; `≤ 4096` bayt | Alanlar ve sınırlar kodda (`platform/runtime-settings.ts`): panel yazarken, api okurken aynı kural çalışır |
+| `.description`, `.version`, `.updated_by_admin_id`, `.updated_at`, `.reason` | — | ✗ (kişi: başlangıçta null) | `reason` 10–500 | — |
+| `config_version.id` | `uuid` | ✗ | PK (v7) | Bayrak ve ayarın ortak geçmişi |
+| `.kind`, `.key`, `.version` | — | ✗ | `kind IN ('flag','setting')`; `UNIQUE (key, version)` | Her değişiklik bir satır |
+| `.value` | `jsonb` | ✗ | bayrakta mantıksal, ayarda nesne | O sürümün değeri |
+| `.reason`, `.changed_by_admin_id`, `.changed_at` | — | ✗ (kişi: başlangıçta null) | `reason` 10–500 | ADM-09 AC3 |
+| `.rolled_back_from` | `uuid` | ✓ | FK `config_version` | Geri dönüşse değerin alındığı satır |
+
+- **Uygulama notu (25.12.2026, ADM-09, `0079_flags_settings_beta.sql`):**
+  - Plandaki iki ayrı geçmiş tablosu yerine tek tablo (`config_version`) kuruldu: anahtar kümeleri ayrık, okuma ve geri dönüş aynı. Satır değişmez ve silinmez (tetikleyici).
+  - Yazma yalnız `platform.admin_set_config` ve `admin_rollback_config` ile: rol ve yeniden doğrulama oturumdan okunur, beklenen sürüm tutmazsa yazılmaz, denetim kaydı aynı işlemde yazılır (AZ-05, BUS-02, LOG-01). Geri dönüş eski değeri yeni sürüm olarak yazar.
+  - Sıralama: `radar.admin_create_ranking` taslak açar, `admin_activate_ranking` beklenen etkin sürümle etkinleştirir; emekli sürüm yeniden etkinleşebilir. Etkinleştiren kişi ve gerekçe ayrı tutulur; oluşturan ile aynı kişi olabilir (dört göz istenmez).
+  - `radar_search.result_cap`: aramanın yapıldığı andaki ziyaretçi sınırı; ayar sonradan değişse de eski arama aynı sayıda sonuç gösterir.
+  - Davet kodu: panel ve worker api'nin gizli anahtarını bilmez; kodlarının özeti e-posta adres özeti anahtarından ayrı amaç etiketiyle (`beta:v2`) kurulur. Api iki özeti de arar; sunucu komutuyla üretilen eski kodlar geçerli kalır (KEY-01).
+  - Bekleme listesi: panel tabloyu okuyamaz, `identity.admin_waitlist` maskeli adres döner. Daveti panel başlatır; kodu ve e-postayı `waitlist-invite` işi `claim_waitlist_invite` ile yazar, yani ne adres ne kod panel sürecine uğrar (LOG-02).
+  - Listeden çıkarma kişinin pazarlama iznini değiştirmez; çıkarılan adrese ileti zaten gitmez (0056). Çıkarılan adres listeye yeniden yazılırsa çıkarılmış kalır, bir yönetici geri alabilir (Varsayım).
+  - Test: `packages/db/test/migrations.int.test.ts` (0079).
 
 ##### `platform.retention_run` (imha kaydı)
 
@@ -4889,7 +4903,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `notifications.sms_outbox` | Son geçerlilik + 24 saat (numara satırla gider; gizli yük son durumda silinir) | `DELETE` | `data-retention` (saatlik; 0066) |
 | `identity.device_link_code`, `ledger.ledger_export` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
 | `identity.data_export_request` | Bağlantı 15 dakika; satır 30 gün; dosya saklanmaz (0042) | `DELETE` | `data-retention` (0057) |
-| `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (davet + 12 ay; 0057). Çıkarılan için zaman sütunu yok: çıkarma yolu ADM-09'la gelir |
+| `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (`waitlist_invited`: davet + 12 ay; 0057. `waitlist_removed`: çıkarılma + 12 ay; 0079) |
 | `identity.marketing_unsubscribe_token` | Süre (1 yıl, Varsayım) + 30 gün | `DELETE` | `data-retention` (`marketing_unsubscribe_token`; 0058) |
 | `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | Bilerek yok (süre uzman kararından sonra) |
 | `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
@@ -5007,7 +5021,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `identity.app_user`, `auth_identity`, `session`, `refresh_token*`, `otp_challenge`, `saved_origin`, `data_export_request`, `device_link_code` | SIUD (RLS: `session`, `saved_origin`) | S (maskeli görünüm `v_user_support`) | SIUD (silme, temizlik) | — |
 | `identity.consent_record`, `deletion_request` | SI | S | SIU (`deletion_request.steps`) | — |
-| `identity.beta_invite`, `beta_invite_redemption`, `waitlist_entry` | S, U(`use_count`), I (redemption, waitlist) | SIUD | SD | — |
+| `identity.beta_invite`, `beta_invite_redemption`, `waitlist_entry` | S, U(`use_count`), I (redemption, waitlist) | — (0079: `v_admin_beta_invite`, `admin_waitlist*` ve `admin_*` fonksiyonları) | F (0079: `claim_waitlist_invite`, `waitlist_invite_is_live`; saklama) | — |
 | `identity.marketing_unsubscribe_token` (0058) | F (`issue_marketing_unsubscribe`, `unsubscribe_marketing`, `withdraw_marketing`) | — (admin dilimi: görünüm) | F (saklama adımı; 0059: `marketing_delivery_check`) | — |
 | `identity.admin_*` | — | SIU (rol talebi akışı; `admin_user` satırı silinmez) | S, U (`admin_session.revoked_at`) | — |
 | `identity.admin_local_credential`, `admin_totp`, `admin_password_attempt` (0064) | — | S; U (`password_hash`); I, U (`admin_totp.last_step`); I, U (bilet sonucu) | F (saklama adımı; tabloları okuyamaz) | — |
@@ -5020,7 +5034,7 @@ sequenceDiagram
 | `geo.district`, `routing_dataset` | S | SIUD | S | — |
 | `geo.grid_cell`, `travel_time_cache`, `isochrone_cache` | SIU | S | SIUD | — |
 | `weather.forecast_cache` | SIU | S | SIUD | — |
-| `radar.ranking_version` | S | SIU | S | — |
+| `radar.ranking_version` | S | S, F (0079: `admin_create_ranking`, `admin_activate_ranking`) | S | — |
 | `radar.radar_search`, `plan_suggestion`, `plan_share` | SI (`plan_share`: yalnız I; okuma `radar.shared_plan`) | — | SD (`plan_share`: yalnız `radar.purge_expired_shares`) | — |
 | `trips.*` | SIUD (RLS) | S (maskeli görünümler `v_trip_support`) | SIUD (tamamlama, arşiv, purge, birleştirme süresi) | — |
 | `trips.cost_estimate` | SI (RLS) | S | SD | — |
@@ -5045,7 +5059,7 @@ sequenceDiagram
 | `platform.audit_log`, `security_event` | I | I, S (maskeli görünüm) | I | — |
 | `platform.outbox` | I | I | SUD | — |
 | `platform.processed_event`, `retention_run` | — | S (`retention_run`) | SIUD | — |
-| `platform.feature_flag*`, `setting*` | S | SIU | S | — |
+| `platform.feature_flag`, `setting`, `config_version` | S (`config_version` hariç) | S, F (0079: `admin_set_config`, `admin_rollback_config`) | S (`feature_flag`) | — |
 | `platform.state_transition_rule` | S | S | S | — |
 | `platform.analytics_counter`, `platform.analytics_event` | F (`record_analytics`, `forget_analytics_actor`; tablo yetkisi yok) | — (ADM panosu gelince S) | F (`purge_analytics`) | S (rol henüz yok; operatör raporu sahip rolle) |
 | `analytics.*` görünümleri | — | — | — | S |
@@ -5231,7 +5245,7 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
 | `platform.state_transition_rule` | PRD Ek A.2/A.3, §6.3 (§4.6 tablosu) |
 | `radar.ranking_version = 1` (`status = 'active'`) | PRD §4.3 ağırlıkları (0,30 / 0,25 / 0,15 / 0,15 / 0,10 / 0,05) |
 | `platform.feature_flag` | PRD ADM-09 AC1 anahtarları; varsayılan değerler ürün sahibinin kararıyla |
-| `platform.setting` | Hız sınırları ve bütçe **anahtarları**; AI bütçe tutarları boş bırakılır, admin girer |
+| `platform.setting` | `rate_limits` (boş: koddaki varsayılanlar), `radar.result_limits` (5 ve 8), `client.min_versions` (sınır yok) (0079). AI bütçesi ayrı tabloda, ADM-11 |
 | `catalog.region` (Sapanca–Kartepe, İğneada) | Operasyon ekibinin kendi çizdiği sınır poligonu; `status = 'hidden'` |
 | `geo.district` | Kaynak Açık soru (§6.6); her satırda `source` ve `source_ref` |
 

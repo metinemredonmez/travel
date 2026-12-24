@@ -8,7 +8,7 @@
 import type { Schemas } from '@travel/contract';
 import type { StoredReason } from './compose.js';
 import type { NormalizedQuery, PetSize } from './query.js';
-import type { Ranking } from './ranking.js';
+import type { Ranking } from '../../platform/ranking.js';
 
 export interface EngineOrigin {
   cellStored: string;

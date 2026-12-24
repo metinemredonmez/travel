@@ -6,6 +6,7 @@ import { type ApiConfig, type EmailKeys, loadConfig } from './config.js';
 import { CursorCodec } from './cursor.js';
 import { createDatabase, type Db } from './database.js';
 import { FeatureFlags } from './feature-flags.js';
+import { ClientVersionGuard, RateLimitTuningGuard, RuntimeSettings } from './runtime-settings.js';
 import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
 import { EnvelopeKey } from './envelope.js';
@@ -64,9 +65,12 @@ const DB_POOL = Symbol('DB_POOL');
       },
     },
     { provide: APP_FILTER, useClass: ProblemFilter },
-    // Sıra önemli (access.ts başı): kimlik çözülür → hız sınırı sayar → erişim/CSRF kararı → girdi doğrulama.
+    // Sıra önemli (access.ts başı): kimlik çözülür → hız sınırı (panelde değişen değerle) sayar → sürüm kapısı →
+    // erişim/CSRF kararı → girdi doğrulama.
     { provide: APP_GUARD, useClass: PrincipalGuard },
+    { provide: APP_GUARD, useClass: RateLimitTuningGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },
+    { provide: APP_GUARD, useClass: ClientVersionGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_GUARD, useClass: QueryParamsGuard },
     { provide: APP_GUARD, useClass: BodyGuard },
@@ -82,10 +86,11 @@ const DB_POOL = Symbol('DB_POOL');
     Analytics,
     KvCache,
     FeatureFlags,
+    RuntimeSettings,
     ApiHeartbeat,
   ],
   // VALKEY (ham istemci) dışarı verilmez; modüller yalnız KvCache'in get/set yüzeyini kullanır.
-  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, CaptchaGate, Idempotency, Outbox, KvCache, FeatureFlags, Analytics],
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, CaptchaGate, Idempotency, Outbox, KvCache, FeatureFlags, RuntimeSettings, Analytics],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };

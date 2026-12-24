@@ -252,7 +252,11 @@ type RedisWithConsume = Redis & { rlConsume(n: number, ...args: (string | number
 @Injectable()
 export class RateLimiter {
   private readonly redis: RedisWithConsume;
-  private readonly policies: Record<string, RatePolicy>;
+  private policies: Record<string, RatePolicy>;
+
+  private readonly base: Readonly<Record<string, RatePolicy>>;
+
+  private tuned: Readonly<Record<string, readonly number[]>> | null = null;
 
   private readonly logger = new Logger('RateLimit');
 
@@ -269,6 +273,23 @@ export class RateLimiter {
       // Yalnız pencereler değişir; aşım davranışı ve depo hatası kararı korunur.
       this.policies[name] = { ...this.policies[name], windows, onStoreError: this.policies[name]?.onStoreError ?? 'deny' };
     }
+    this.base = this.policies;
+  }
+
+  /**
+   * Panelde değişen sınırlar (ADM-09; runtime-settings.ts doğrular). Yalnız sayılar değişir: pencere, aşım davranışı ve depo
+   * hatası kararı korunur. Ortam değişkeniyle verilen sınıf (yalnız local/ci) panelden etkilenmez.
+   */
+  tune(limits: Readonly<Record<string, readonly number[]>>): void {
+    if (limits === this.tuned) return;
+    this.tuned = limits;
+    const next = { ...this.base };
+    for (const [name, values] of Object.entries(limits)) {
+      const policy = this.base[name];
+      if (policy === undefined || Object.hasOwn(this.config.rateLimitOverrides, name) || values.length !== policy.windows.length) continue;
+      next[name] = { ...policy, windows: policy.windows.map((w, i) => ({ ...w, limit: values[i] ?? w.limit })) };
+    }
+    this.policies = next;
   }
 
   policy(limitClass: string): RatePolicy | undefined {

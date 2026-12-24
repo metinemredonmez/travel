@@ -11,6 +11,7 @@ import { AuditRecorder } from './audit.js';
 import { AdminBodyGuard } from './body.js';
 import { type AdminConfig, loadAdminConfig } from './config.js';
 import { createDatabase, type Db } from './database.js';
+import { EnvelopeKey } from './envelope.js';
 import { Idempotency } from './idempotency.js';
 import { Outbox } from './outbox.js';
 import { ProblemFilter } from './problem.filter.js';
@@ -18,7 +19,7 @@ import { QueryParamsGuard } from './query-params.js';
 import { RateLimiter } from './rate-limit.js';
 import { SecurityEvents } from './security-events.js';
 import { assertNoSyntheticData } from './synthetic-guard.js';
-import { ADMIN_CONFIG, DATABASE, VALKEY, VALKEY_READY } from './tokens.js';
+import { ADMIN_CONFIG, DATABASE, SEALED_RESPONSE_KEY, VALKEY, VALKEY_READY } from './tokens.js';
 import { connectValkey, createValkey } from './valkey.js';
 
 const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
@@ -53,6 +54,13 @@ const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
     { provide: VALKEY_READY, inject: [VALKEY], useFactory: (redis: Redis) => () => redis.status === 'ready' },
     SecurityEvents,
     AuditRecorder,
+    // Davet kodu gibi bir kez gösterilen yanıtlar tekrar deposunda şifreli durur (KEY-01). E-posta anahtarları tanımlı değilse
+    // anahtar yoktur ve bu uçlar çalışmaz.
+    {
+      provide: SEALED_RESPONSE_KEY,
+      inject: [ADMIN_CONFIG],
+      useFactory: ({ emailKeys: k }: AdminConfig) => (k === null ? undefined : new EnvelopeKey(k.secretKek, 'idempotency.response', k.secretKekVersion)),
+    },
     // G-29: tekrarlanan istek deposu (satır düzeyi güvenlikle yalnız admin satırları) ve yayın olayları kutusu.
     Idempotency,
     Outbox,

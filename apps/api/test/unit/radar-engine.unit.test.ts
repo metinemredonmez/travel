@@ -28,7 +28,7 @@ import {
   withinDrive,
 } from '../../src/modules/radar/filters.js';
 import type { NormalizedQuery } from '../../src/modules/radar/query.js';
-import { parseRanking, type Ranking, type RankingRow } from '../../src/modules/radar/ranking.js';
+import { parseRanking, type Ranking, type RankingRow } from '../../src/platform/ranking.js';
 import { baseScore, breakdown, type Rankable, rerank, type ScoreInput } from '../../src/modules/radar/scoring.js';
 import { coverageMessage } from '../../src/modules/radar/searches.js';
 import { zonedToUtc } from '../../src/modules/radar/time-window.js';

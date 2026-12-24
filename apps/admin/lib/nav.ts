@@ -108,7 +108,7 @@ export const NAV: readonly NavEntry[] = [
 
 /** Dilimi henüz gelmemiş ekranlar (`PlannedScreen`). Genel bakış bu ekranlara bağlantı vermez, hangi dilimde geleceğini
  *  yazar (A-O2); lib/nav.test.ts listeyi sayfalarla karşılaştırır. */
-export const PLANNED: ReadonlySet<NavId> = new Set(['support', 'beta', 'flags', 'ranking', 'ai']);
+export const PLANNED: ReadonlySet<NavId> = new Set(['support', 'ai']);
 
 export function navById(id: NavId): NavEntry {
   const n = NAV.find((x) => x.id === id);

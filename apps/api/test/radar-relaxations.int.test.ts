@@ -154,16 +154,17 @@ test('"Nasıl sıralıyoruz?" (RAD-08 AC2): etkin sürümün ağırlıkları, a�
 });
 
 test('"Nasıl sıralıyoruz?": taslak ve olmayan sürüm aynı 404; biçimsiz sürüm ve bilinmeyen parametre reddedilir', async () => {
-  await asOwner(
+  // Öteki dosyalar da sürüm açar: numara sabit yazılmaz.
+  const [row] = await asOwner<{ version: number }>(
     `INSERT INTO radar.ranking_version
        (version, w_vibe, w_weather, w_budget, w_drive, w_freshness, w_diversity, params, status, reason, created_by_admin_id)
-     SELECT 2, 0.4, 0.2, 0.1, 0.1, 0.1, 0.1, params, 'draft', 'yayımlanmamış deneme ağırlıkları', $1
-     FROM radar.ranking_version WHERE version = 1`,
+     SELECT (SELECT max(version) + 1 FROM radar.ranking_version), 0.4, 0.2, 0.1, 0.1, 0.1, 0.1, params, 'draft', 'yayımlanmamış deneme ağırlıkları', $1
+     FROM radar.ranking_version WHERE version = 1 RETURNING version`,
     [S.adminSubmitter],
   );
   try {
-    const draft = await ranking('?version=2');
-    const missing = await ranking('?version=99');
+    const draft = await ranking(`?version=${row?.version ?? 0}`);
+    const missing = await ranking('?version=99999');
     assert.equal(draft.status, 404);
     assert.equal(missing.status, 404);
     const strip = (problem: Record<string, unknown>) => Object.fromEntries(Object.entries(problem).filter(([k]) => k !== 'requestId' && k !== 'instance'));
@@ -171,7 +172,7 @@ test('"Nasıl sıralıyoruz?": taslak ve olmayan sürüm aynı 404; biçimsiz s�
     const active = (await (await ranking()).json()) as Schemas['RankingVersionPublic'];
     assert.equal(active.version, 1, 'taslak etkin sürümü değiştirmez');
   } finally {
-    await asOwner('DELETE FROM radar.ranking_version WHERE version = 2');
+    await asOwner('DELETE FROM radar.ranking_version WHERE version = $1', [row?.version]);
   }
 
   for (const bad of ['?version=0', '?version=abc', '?version=1.5', '?version=1&version=2']) {

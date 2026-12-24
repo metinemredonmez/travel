@@ -79,7 +79,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | ADM-05 Dış bağlantı ve affiliate | M | Var (24.12.2026) | — (yönlendirme ve tıklama sayımı API'de) | — | Dış bağlantılar; tesiste Dış bağlantılar sekmesi (Var) | — | — | API ve panel var |
 | ADM-17 Aday tesisler (G-114) | — (sahip isteği, 24.12.2026) | Var (24.12.2026) | Var (`candidate-import`) | — (bilerek: tekrar ayıklama kuralla yapılır) | Aday tesisler (Var) | — | — | API, iş ve panel var; gerçek veri yüklenmedi |
 | ADM-18 Sağlayıcı katmanı ve Viator (G-115, G-24) | — (sahip isteği, 24.12.2026) | Var (24.12.2026) | Var (`provider-request`, `provider-sync`) | — (bilerek: sağlayıcı içeriği yapay zekâya verilmez) | Sağlayıcılar (Var) | — (ürün bağlantısı mevcut dış bağlantı olarak çıkar; fiyat gösterimi yazılmadı) | — | Backend ve panel var; Viator hesabı ve anahtarı sahipte |
-| ADM-06…09 Yönetim | M/S | ADM-06 ve ADM-07 var; ADM-08 ve ADM-09 sözleşmede | ADM-06: `report-alert`, `report-sla-watch` | — | ADM-06 ve ADM-07 var; kalanı yok | — | — | — |
+| ADM-06…09 Yönetim | M/S | ADM-06, ADM-07 ve ADM-09 var; ADM-08 sözleşmede | ADM-06: `report-alert`, `report-sla-watch`; ADM-09: `waitlist-invite` | — | ADM-06, ADM-07 ve ADM-09 var (bayraklar, ayarlar, sıralama, kapalı beta); ADM-08 yok | — | — | — |
 | PLT-01 Analitik | M | Var (sunucu sayaçları) | Var (`analytics-retention`) | — | Raporlar (Yok; bugün CLI) | Yok (istemci olayları) | Yok | API var |
 | PLT-02 İngilizce | C | — | — | — | Yok | Yok | Yok | — |
 
@@ -227,7 +227,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Tazelik (A-09) | Görev alır | Görür | — | — | Görür |
 | Bildirim kuyruğu (A-06) | — | Görür | Karar verir, resmî yazı ekler, toplu kaldırır | — | Karar verir, resmî yazı ekler, toplu kaldırır |
 | Destek (A-08) | — | — | — | Maskeli görür; maskeyi gerekçe ve yeniden doğrulamayla açar | Görür |
-| Bayrak, ayar, sıralama, beta (A-10…A-12) | — | — | — | — | Yazar (yeniden doğrulama) |
+| Bayrak, ayar, sıralama, beta (A-10…A-12) | — | — | — | — | Yazar (bayrak, ayar, sıralamayı etkinleştirme, bekleme listesi yeniden doğrulamayla; taslak ve davet kodu onsuz) |
 | Dış bağlantı ve affiliate (A-13) | Bağlantı yazar, alan adı ister | Bağlantı yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama) | — | — | Partner yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama); bağlantıyı okur. İsteyen kendi isteğini onaylayamaz |
 | Aday tesisler (A-22) | Kural yazar ve çalıştırır; adayı taslağa dönüştürür, reddeder, geri alır | Görür | — | — | Kural yazar ve çalıştırır; adayı görür |
 | Sağlayıcılar (A-23) | Ürün arar, bağlar, kaldırır; fiyata bakar | Ürün arar, bağlar, kaldırır; fiyata bakar | — | — | Ayarı ve anahtarı yazar (yeniden doğrulama), bağlantıyı dener, ürün arar; bağlamaz |

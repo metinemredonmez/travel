@@ -21,7 +21,7 @@ export function Locked({ busy, className, children }: { busy: boolean; className
 }
 
 /** Tarayıcı doğrulaması yerine kendi hatalarımız; hatalı gönderimde imleç ilk hatalı alana gider (uzun formda görünmüyordu). */
-export function Form({ onSubmit, busy, failure, className, children }: { onSubmit: () => void; busy: boolean; failure: WriteFailure | null; className?: string; children: ReactNode }) {
+export function Form({ id, onSubmit, busy, failure, className, children }: { /** Gönder düğmesi formun dışındaysa (pencerenin altı) `form` özelliğiyle bağlanır. */ id?: string; onSubmit: () => void; busy: boolean; failure: WriteFailure | null; className?: string; children: ReactNode }) {
   const form = useRef<HTMLFormElement>(null);
   const last = useRef<HTMLElement | null>(null);
   const toInvalid = useCallback(() => {
@@ -39,7 +39,7 @@ export function Form({ onSubmit, busy, failure, className, children }: { onSubmi
   }, [failure, toInvalid]);
   return (
     <form
-      ref={form} noValidate
+      id={id} ref={form} noValidate
       onSubmit={(e) => {
         e.preventDefault();
         const active = document.activeElement;
@@ -204,6 +204,8 @@ export interface ReasonInput {
   label: string;
   hint?: string;
   required: boolean;
+  /** Sunucunun istediği en az uzunluk; yazılmadan düğme açılmaz. */
+  min?: number;
   max: number;
 }
 
@@ -215,7 +217,7 @@ export function ConfirmDialog({ title, body, confirm, danger = false, reason, bu
   const { t } = useCatalog();
   const [text, setText] = useState('');
   const length = text.trim().length;
-  const missing = reason?.required === true && length === 0;
+  const missing = reason?.required === true && length < (reason.min ?? 1);
   const close = () => {
     if (!busy) onClose();
   };
