@@ -92,7 +92,7 @@ test('ileti panoya götürür, tesis ve kişi adı içermez; yetkisi kalkana git
   const mail = sent.at(-1);
   assert.ok(mail);
   assert.match(mail.subject, /^Tazelik özeti: \d+ kontrol gecikti$/);
-  assert.ok(mail.text.includes('https://yonetim.ornek.app/tazelik'), mail.text);
+  assert.equal(/^Tazelik panosu: (\S+)$/m.exec(mail.text)?.[1], 'https://yonetim.ornek.app/tazelik');
   const names = await asOwner<{ name: string }>('SELECT name FROM catalog.place WHERE is_synthetic');
   for (const { name } of names) assert.ok(!mail.text.includes(name), name);
 
