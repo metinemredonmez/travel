@@ -11757,9 +11757,9 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
     const all = await list();
     assert.equal(all.length, 9);
     assert.ok(all.every((r) => /^.\*+/.test(r.email_masked) && !r.email_masked.includes('bekleyen')), JSON.stringify(all[0]));
-    assert.deepEqual(all.map((r) => [r.marketing, r.invite_state]), [['confirmed', null], ['pending', null], ['none', null], ['none', 'active'], ['pending', 'used'], ['none', 'expired'], ['none', null], ['none', null], ['none', null]]);
-    assert.deepEqual((await list(`'removed'`)).map((r) => r.id), [X(0x107)]);
-    assert.deepEqual((await list('NULL', `'pending'`)).map((r) => r.id), [X(0x102), X(0x105)]);
+    assert.deepEqual(all.map((r) => [r.marketing, r.invite_state]), [['confirmed', null], ['none', 'expired'], ['pending', null], ['none', null], ['none', null], ['none', 'active'], ['pending', 'used'], ['none', null], ['none', null]]);
+    assert.deepEqual((await list(`'removed'`)).map((r) => r.id), [X(0x104)]);
+    assert.deepEqual((await list('NULL', `'pending'`)).map((r) => r.id), [X(0x103), X(0x107)]);
     assert.deepEqual((await list('NULL', 'NULL', `'${X(0x107)}'`)).map((r) => r.id), [X(0x108), X(0x109)]);
     assert.deepEqual(await q('SELECT * FROM identity.admin_waitlist_counts()'), [{ waiting: 5, invited: 3, joined: 1, removed: 1 }]);
 
@@ -11771,19 +11771,19 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
     assert.match(await fail(invite(admin, [X(0x101)], 61)), /precondition:valid_days/);
     await q(`INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ('nil.bekleyen@synthetic.invalid', 'open')`);
     const missing = randomUUID();
-    const [outcome] = await q<{ r: { id: string; outcome: string }[] }>(invite(admin, [X(0x106), X(0x101), X(0x104), X(0x107), X(0x108), missing]));
+    const [outcome] = await q<{ r: { id: string; outcome: string }[] }>(invite(admin, [X(0x102), X(0x101), X(0x106), X(0x104), X(0x108), missing]));
     assert.deepEqual(outcome?.r, [
-      { id: X(0x106), outcome: 'invited' }, { id: X(0x101), outcome: 'invited' }, { id: X(0x104), outcome: 'already_invited' },
-      { id: X(0x107), outcome: 'removed' }, { id: X(0x108), outcome: 'has_account' }, { id: missing, outcome: 'not_found' }]);
+      { id: X(0x102), outcome: 'invited' }, { id: X(0x101), outcome: 'invited' }, { id: X(0x106), outcome: 'already_invited' },
+      { id: X(0x104), outcome: 'removed' }, { id: X(0x108), outcome: 'has_account' }, { id: missing, outcome: 'not_found' }]);
     assert.deepEqual((await q<{ r: { outcome: string }[] }>(invite(admin, [X(0x101)])))[0]?.r[0]?.outcome, 'already_invited', 'hazırlanan davet ikinci kez gitmez');
 
     const claim = (n: number, byte: string) => `SELECT * FROM identity.claim_waitlist_invite('${X(n)}', ${hex(byte)}, 'WXYZ')`;
     assert.deepEqual(await q(`SELECT aggregate_id AS id, payload FROM platform.outbox WHERE event_type = 'waitlist.invited' ORDER BY aggregate_id`), [
-      { id: X(0x101), payload: { waitlistEntryId: X(0x101) } }, { id: X(0x106), payload: { waitlistEntryId: X(0x106) } }]);
+      { id: X(0x101), payload: { waitlistEntryId: X(0x101) } }, { id: X(0x102), payload: { waitlistEntryId: X(0x102) } }]);
     const claimed = (await q<{ invite_id: string; email: string; days: number }>(`SELECT invite_id, email, round(extract(epoch FROM expires_at - now()) / 86400)::integer AS days FROM identity.claim_waitlist_invite('${X(0x101)}', ${hex('d2')}, 'WXYZ')`))[0];
     assert.deepEqual([claimed?.email, claimed?.days], ['ayse.bekleyen@synthetic.invalid', 14]);
     assert.deepEqual(await q(claim(0x101, 'd3')), [], 'aynı iş ikinci kez çalışınca yeni kod yok');
-    assert.deepEqual(await q(claim(0x102, 'd4')), [], 'davet edilmeyen kayda kod yazılmaz');
+    assert.deepEqual(await q(claim(0x103, 'd4')), [], 'davet edilmeyen kayda kod yazılmaz');
     const live = async () => (await q<{ ok: boolean }>(`SELECT identity.waitlist_invite_is_live('${claimed?.invite_id ?? ''}') AS ok`))[0]?.ok;
     assert.equal(await live(), true);
 
@@ -11801,7 +11801,7 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
     assert.deepEqual(await q(`SELECT count(*)::integer AS n FROM platform.audit_log WHERE request_id = 'db-test' AND concat(before::text, after::text) LIKE '%synthetic.invalid%'`), [{ n: 0 }]);
 
     // 6. Saklama: çıkarılan kayıt 12 ay sonra silinir, yenisi kalır.
-    await q(`UPDATE identity.waitlist_entry SET removed_at = now() - interval '13 months' WHERE id = '${X(0x107)}'`);
+    await q(`UPDATE identity.waitlist_entry SET removed_at = now() - interval '13 months' WHERE id = '${X(0x104)}'`);
     assert.deepEqual(await q(`SELECT platform.retention_step('waitlist_removed', 100) AS n`), [{ n: 1 }]);
     assert.match(await fail(`SELECT platform.retention_step('waitlist_removed', 0)`), /batch must be between/);
     assert.match(await fail(`SELECT platform.retention_step('bilinmeyen', 5)`), /unknown retention step/);
@@ -11815,7 +11815,7 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
   });
   await inRollback(async ({ q, fail }) => {
     for (const sql of ['SELECT 1 FROM identity.waitlist_entry', 'SELECT 1 FROM identity.beta_invite', 'SELECT 1 FROM platform.setting', 'SELECT * FROM identity.admin_waitlist(NULL, NULL, NULL, 5)', `SELECT platform.retention_step_0068('otp_challenge', 5)`]) assert.match(await fail(sql), /^42501/, sql);
-    assert.deepEqual(await q(`SELECT * FROM identity.claim_waitlist_invite('${X(0x102)}', ${hex('d4')}, 'WXYZ')`), [], 'davet edilmeyen kaydın adresi dönmez');
+    assert.deepEqual(await q(`SELECT * FROM identity.claim_waitlist_invite('${X(0x103)}', ${hex('d4')}, 'WXYZ')`), [], 'davet edilmeyen kaydın adresi dönmez');
     assert.deepEqual(await q(`SELECT identity.waitlist_invite_is_live('${X(6)}') AS a, identity.waitlist_invite_is_live('${X(8)}') AS b`), [{ a: true, b: false }]);
   }, workerUrl);
 
