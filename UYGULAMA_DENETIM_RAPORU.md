@@ -1844,7 +1844,8 @@ yerelde dosyaya yazıldı; dışarıya ileti gitmedi.
 bekleyen değişiklik yok" oldu. Tablodaki sayılar sütun başlığıyla hizalandı.
 
 **Testler:** API birim 430 (ilk koşuda biri zaman aşımına uğradı, tek başına üç koşuda geçti), API entegrasyon 445/445, veritabanı 107/107,
-panel 61/61. Tür denetimi, eslint, modül sınırları, SAST, migration, lisans ve bağımlılık kapıları geçti.
+panel 61/61. Tür denetimi, eslint, modül sınırları, SAST, migration, lisans ve bağımlılık kapıları geçti. CI koşusu 51619715283,
+CodeQL koşusu 51619715410, `2caa313`: ikisi de yeşil.
 
 **Yetki değişikliği (AZ-05):** worker ilk kez bir yönetici fonksiyonunu çalıştırabiliyor: `identity.admin_digest_recipients()` özetin gideceği
 kimlik ve adresleri döner. Yönetici tablolarını okuyamadığı ayrıca sınanır; yetki envanteri testi bu tek fonksiyonu adıyla sabitler.
