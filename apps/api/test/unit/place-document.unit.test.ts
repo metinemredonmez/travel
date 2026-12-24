@@ -80,6 +80,8 @@ test('ad, belge no ve arama metni Türkçe harflerle tek biçime iner', () => {
   assert.match(placeSlug('!!'), /^[a-z0-9-]{3,}$/);
   assert.equal(normalizeLicenseNumber(' 54-ış/ 0123 '), '54-IS-0123');
   assert.equal(normalizeLicenseNumber('--'), '');
+  assert.equal(normalizeLicenseNumber(`${'-'.repeat(50_000)}54${'-'.repeat(50_000)}7${'-'.repeat(50_000)}`), '54-7');
+  assert.equal(placeSlug(`--${'a'.repeat(119)} b--`), 'a'.repeat(119));
   assert.equal(foldSearch('İĞNEADA Işık'), 'igneada isik');
 });
 

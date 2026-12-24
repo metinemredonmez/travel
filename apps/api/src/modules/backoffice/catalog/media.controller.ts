@@ -403,7 +403,9 @@ export class MediaController {
     const photo = media.kind === 'place_photo';
     if (!photo) {
       const allowed = EVIDENCE_READERS.some((r) => (p.roles as readonly string[]).includes(r));
-      if (!allowed || ticket === undefined || !this.tickets.verifyDownload(ticket, { mediaId: id, adminId: p.adminId })) {
+      // Bilet her istekte doğrulanır; hiç gönderilmemişse boş değer imzayı tutturamaz.
+      const valid = this.tickets.verifyDownload(ticket ?? '', { mediaId: id, adminId: p.adminId });
+      if (!allowed || !valid) {
         await this.drafts.denied(p, 'media.evidence.download', { type: 'media', id }, allowed ? 'ticket_invalid' : 'role');
         throw new ProblemException(Problems.notFound());
       }

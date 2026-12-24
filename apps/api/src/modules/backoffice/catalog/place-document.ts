@@ -255,7 +255,7 @@ export function normalizeLicenseNumber(raw: string): string {
     .toUpperCase()
     .replace(/[ÇĞÖŞÜ]/g, (c) => ({ Ç: 'C', Ğ: 'G', Ö: 'O', Ş: 'S', Ü: 'U' })[c] ?? c)
     .replace(/[^A-Z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/^-|-$/g, '');
 }
 
 const FOLD: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
@@ -268,9 +268,9 @@ export function placeSlug(name: string): string {
     .replace(/[çğıöşüâîû]/g, (c) => FOLD[c] ?? c)
     .normalize('NFKD')
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-|-$/g, '')
     .slice(0, 120)
-    .replace(/-+$/, '');
+    .replace(/-$/, '');
   return s.length >= 3 ? s : `tesis-${s === '' ? 'kayit' : s}`;
 }
 
