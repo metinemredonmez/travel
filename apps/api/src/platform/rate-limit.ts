@@ -165,13 +165,19 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   //  - hesap: aynı kimlik, bütün IP'lerden saatte 50 ve günde 200 (dağıtık tahmin). Saldırgan bu bütçeyi doldurursa
   //    hesabın sahibi yalnız YENİ bir tarayıcıdan giremez (pencere boyunca); bilinen tarayıcı, açık oturumlar ve SSO
   //    etkilenmez.
-  //  - kod: şifresi doğrulanmış hesapta kod denemesi (giriş ve yeniden doğrulama), 10 dakikada 8 ve günde 100.
+  //  - kod: şifresi doğrulanmış hesapta kod denemesi, 10 dakikada 8 ve günde 100. Anahtar şifrenin değiştiği anı da
+  //    taşır: şifresi ele geçen hesabın sahibi şifresini yenileyince sayaç sıfırdan başlar.
+  //  - kod, bilinen cihaz ve yeniden doğrulama: kendi sayaçları (cihaz ve oturum başına 10 dakikada 8; günde 50 ve 100).
+  //    Şifreyi bilen biri ortak kod sayacını doldursa da sahibi kendi tarayıcısından girer ve açık oturumunda yeniden
+  //    doğrulama yapabilir (AUT-02).
   //  - cihaz (G-105): bu hesapla daha önce giriş tamamlamış tarayıcı (`__Host-adev`) çift ve hesap sayacına değil kendi
   //    sayacına yazılır, 15 dakikada 10 ve günde 50. Böylece hesabın bütçesini dolduran biri sahibini kendi
   //    tarayıcısından alıkoyamaz; çalınan çerez de en çok bu kadar deneme verir (ikinci adım yine zorunlu).
   'admin-password-pair': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
   'admin-password-account': { windows: [{ limit: 50, windowSeconds: 3_600 }, { limit: 200, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-password-code': { windows: [{ limit: 8, windowSeconds: 600 }, { limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-password-code-device': { windows: [{ limit: 8, windowSeconds: 600 }, { limit: 50, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  'admin-password-reauth': { windows: [{ limit: 8, windowSeconds: 600 }, { limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-password-device': { windows: [{ limit: 10, windowSeconds: 900 }, { limit: 50, windowSeconds: 86_400 }], onStoreError: 'deny' },
   // Kayıt ve e-postayla şifre yenileme (0065; AUT-02, RES-01). IP sınıfına (`admin-auth`, kapıda) ek olarak servis
   // içinde sayılır; sayaç Argon2 işinden ve e-postadan ÖNCE artar, hesap var olsun olmasın aynı anahtarla. Değerler
@@ -216,9 +222,8 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
   // Yeniden doğrulama isteyen işlemler: dakikada 10 (43-api §10, Varsayım).
   'admin-sensitive': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
-  // Medya yükleme (ADM-03): saatte 60 (Varsayım).
-  // Bir dosya üç istek harcar (bilet, dosya, tamamlama): saatte 60 dosya.
-  'admin-upload': { windows: [{ limit: 180, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  // Medya yükleme (ADM-03, RES-01): bir dosya üç istek harcar (bilet, dosya, tamamlama); saatte 60, günde 300 dosya (Varsayım).
+  'admin-upload': { windows: [{ limit: 180, windowSeconds: 3_600 }, { limit: 900, windowSeconds: 86_400 }], onStoreError: 'deny' },
 };
 
 export interface RateDecision {

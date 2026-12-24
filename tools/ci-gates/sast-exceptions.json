@@ -16,7 +16,7 @@
   {
     "key": "ts-child-process@apps/api/src/modules/media/image-processor.ts",
     "count": 1,
-    "reason": "yüklenen görsel ayrı alt süreçte yeniden kodlanır: Node izin modeli (ağ, dosya yazma, alt süreç yok), çocuk ortamı boş, medya deposunu okuyamaz, 15 sn açılış ve 45 sn iş sınırı, süreç dosya başına bir kez; sahip onayı (24.12.2026)",
+    "reason": "yüklenen görsel ayrı alt süreçte yeniden kodlanır: Node izin modeli JavaScript tarafında ağ, dosya yazma ve alt süreci kapatır (yerel çözücüyü bağlamaz; işletim sistemi sınırı G-111'de açık), çocuk ortamı boş, piksel sınırı ve Linux'ta 900 MB bellek tavanı, 15 sn açılış ve 45 sn iş sınırı, süreç dosya başına bir kez; sahip onayı (Karar 36, 24.12.2026; metin güvenlik incelemesinde düzeltildi, kapsam ve süre aynı)",
     "reviewer": "güvenlik incelemesi (ADM-03, FIL-02)",
     "expires": "2027-03-21"
   },

@@ -410,6 +410,46 @@ test('zamanlanmış bildirimler (NOT-J): son 24 saat yalnız oy vermemişlere ve
   }
 });
 
+test('geç işlenen olay (ADM-10 yeniden deneme; BUS-05, G-110): kapanmış oylama "açıldı", yeniden açılan karar "kilitlendi", geçmiş gün "hava uyarısı" diye duyurulmaz; plan bildirimi 48 saat sonra bayattır', async () => {
+  const p = await party('late');
+  const tripId = p.trip.id;
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized = $1', [`note.late-deniz.${run}@example.test`]);
+  const date = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'date', options: [{ startDate: localDay(12), endDate: localDay(13) }] });
+  const plan = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'plan', options: [{ placeId: S.placeBungalow }] });
+  assert.deepEqual([date.status, plan.status], [201, 201], JSON.stringify([date.body, plan.body]));
+  // Meşru yol: açık oylama duyurulur, e-postanın son gönderim anı 48 saat sonrasıdır.
+  const [opened] = await asOwner<{ id: string; payload: Record<string, unknown> }>("SELECT id, payload FROM platform.outbox WHERE event_type = 'poll.opened' AND payload->>'pollId' = $1", [date.body.id]);
+  for (const route of ROUTES['poll.opened']) await fanout.handle(route.data(opened?.payload as never, opened?.id ?? '') as never);
+  processed.add(opened?.id ?? '');
+  assert.equal((await listed(p.deniz)).filter((x) => x.type === 'poll_opened').length, 1);
+  const [mail] = await asOwner<{ hours: number }>(
+    "SELECT round(extract(epoch FROM not_after - created_at) / 3600)::integer AS hours FROM notifications.email_outbox WHERE to_address = $1 AND payload->>'kind' = 'poll_opened'", [`note.late-deniz.${run}@example.test`]);
+  assert.equal(mail?.hours, 48);
+
+  // Karar plan oylamasını kapatır, sonra yeniden açılır; "açıldı" ve "kilitlendi" olayları ancak bundan sonra işlenir.
+  const v = (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.version;
+  const lock = await call('POST', `/v1/trips/${tripId}/decision`, p.org, { dateOptionId: date.body.options[0]?.id, planOptionId: plan.body.options[0]?.id, tripVersion: v });
+  assert.equal(lock.status, 201, JSON.stringify(lock.body));
+  const v2 = (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.version;
+  const reopen = await call('POST', `/v1/trips/${tripId}/status`, p.org, { to: 'planning', reason: 'Tarih değişecek', version: v2 });
+  assert.ok(reopen.status < 300, JSON.stringify(reopen.body));
+  const late = async (type: EventType, payload: Record<string, unknown>) => {
+    for (const route of ROUTES[type]) if (route.queue === 'notify-fanout') await fanout.handle(route.data(payload as never, uuidv7()) as never);
+  };
+  const [planOpened] = await asOwner<{ payload: Record<string, unknown> }>("SELECT payload FROM platform.outbox WHERE event_type = 'poll.opened' AND payload->>'pollId' = $1", [plan.body.id]);
+  const [decided] = await asOwner<{ payload: Record<string, unknown> }>("SELECT payload FROM platform.outbox WHERE event_type = 'trip.decided' AND payload->>'tripId' = $1", [tripId]);
+  await asOwner("UPDATE trips.poll SET status = 'closed', closed_at = now(), closed_by = 'member' WHERE id = $1 AND status = 'open'", [plan.body.id]);
+  await late('poll.opened', planOpened?.payload ?? {});
+  await late('trip.decided', decided?.payload ?? {});
+  const past = { tripId, decisionId: (decided?.payload.decisionId as string) ?? '', days: [{ date: localDay(-1), windKmh: 60 }] };
+  await late('trip.weather_alert', past);
+  assert.deepEqual(types(await listed(p.deniz)), ['poll_opened'], 'eski haber gitmez');
+  // Yarının uyarısı gider: süzgeç yalnız geçmiş günü keser.
+  await late('trip.weather_alert', { ...past, days: [...past.days, { date: localDay(1), windKmh: 60 }] });
+  const [wx] = (await listed(p.deniz)).filter((x) => x.type === 'weather_alert');
+  assert.ok(wx !== undefined && wx.body.includes(dateLabel(localDay(1), localDay(1))) && !wx.body.includes(dateLabel(localDay(-1), localDay(-1))), JSON.stringify(wx));
+});
+
 /** Sahip rolle geçmiş tarihli kilitli karar (API geçmiş tarihi kilitlemez): kapalı oylamalar, seçenekler, karar. */
 async function decideInPast(tripId: string, memberId: string, start: string, end: string): Promise<void> {
   const one = async (text: string, params: unknown[]): Promise<string> => (await asOwner<{ id: string }>(text, params))[0]?.id ?? '';

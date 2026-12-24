@@ -75,7 +75,8 @@ export function resolveClientAddress(
   if (raw === undefined) return { peer, forwarded: undefined, forwardedRejected: true };
   const parts = raw.split(',');
   const value = parts.length === 1 ? (parts[0] ?? '').trim() : '';
-  if (value === '' || isIP(value) === 0) return { peer, forwarded: undefined, forwardedRejected: true };
+  // Bölge ekli IPv6 (`fe80::1%eth0`) Node'da geçerli, veritabanının `inet` türünde değil: kabul edilmez.
+  if (value === '' || isIP(value) === 0 || value.includes('%')) return { peer, forwarded: undefined, forwardedRejected: true };
   return { peer, forwarded: canonical(value), forwardedRejected: false };
 }
 

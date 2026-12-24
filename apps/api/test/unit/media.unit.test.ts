@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { append } from '../../src/modules/backoffice/catalog/media.controller.js';
-import { type ImageProcessError, MediaImageProcessor } from '../../src/modules/media/image-processor.js';
+import { ImageProcessError, MediaImageProcessor } from '../../src/modules/media/image-processor.js';
 import { FileMediaStore, finalKeyOf, MediaStoreFullError, MediaTooLargeError, newQuarantineKey } from '../../src/modules/media/media-store.js';
 import { MediaTickets, mediaTicketKey } from '../../src/modules/media/media-tickets.js';
 import { MAX_MEDIA_BYTES, MAX_SIDE, type MediaMime, sniffMime } from '../../src/modules/media/media-types.js';
@@ -158,7 +158,18 @@ test('depo: eski dosyalar listelenir, yarım kalan geçici dosyalar silinir', as
   for (const name of await readdir(folder)) await utimes(join(folder, name), past, past);
   if (fresh.slice(0, 2) === old.slice(0, 2)) await utimes(join(root, 'quarantine', fresh), new Date(), new Date());
   assert.deepEqual(await store.olderThan('quarantine', 60_000, 10), [old]);
+  assert.equal((await readdir(folder)).some((n) => n.endsWith('.part')), true, 'listeleme dosya silmez');
+  // Yarım dosya her üç kovada da silinir; tamamlanmış ve yeni dosyaya dokunulmaz.
+  for (const bucket of ['media', 'evidence'] as const) {
+    await store.stage(bucket, old, chunks(Buffer.from('yarım')), 10);
+    for (const name of await readdir(join(root, bucket, old.slice(0, 2)))) await utimes(join(root, bucket, old.slice(0, 2), name), past, past);
+  }
+  await store.stage('media', fresh, chunks(Buffer.from('süren yükleme')), 20);
+  assert.equal(await store.removePartials(60_000), 3);
+  assert.equal(await store.removePartials(60_000), 0);
   assert.equal((await readdir(folder)).some((n) => n.endsWith('.part')), false);
+  assert.equal((await readdir(join(root, 'media', fresh.slice(0, 2)))).filter((n) => n.endsWith('.part')).length, 1);
+  assert.notEqual(await store.digest('quarantine', old), null, 'tamamlanmış dosya durur');
 });
 
 test('içerik imzası: üç tür tanınır, başkası tanınmaz (FIL-01)', async () => {
@@ -222,6 +233,58 @@ test('uyumsuz, bozuk ve sınır aşan dosyalar nedeni ile reddedilir (FIL-01, RE
   const bomb = await sharp({ create: { width: MAX_SIDE, height: MAX_SIDE, channels: 3, background: 'white' } }).png({ compressionLevel: 9 }).toBuffer();
   assert.ok(bomb.length < MAX_MEDIA_BYTES);
   assert.deepEqual(await images.process(bomb, 'image/png'), { ok: false, reason: 'dimensions' });
+});
+
+test('piksel sınırı türe göre: PNG ve WebP satır satır küçültülemez, sınırı daha düşük (RES-01, G-110)', async () => {
+  const flat = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: 'white' } });
+  const over = await flat(6000, 4200).png().toBuffer(); // 25,2 milyon
+  assert.deepEqual(await images.process(over, 'image/png'), { ok: false, reason: 'dimensions' });
+  assert.deepEqual(await images.process(await flat(6000, 4200).webp().toBuffer(), 'image/webp'), { ok: false, reason: 'dimensions' });
+  const jpeg = await images.process(await flat(6000, 4200).jpeg().toBuffer(), 'image/jpeg');
+  assert.ok(jpeg.ok);
+});
+
+test('biçimsiz alt süreç yanıtı iş hatası olur; worker düşmez, sonuç uydurulmaz (FIL-02, G-110)', async () => {
+  class Bad extends MediaImageProcessor {
+    protected override childScript(): string {
+      return fileURLToPath(new URL('../support/image-bad-child.js', import.meta.url));
+    }
+  }
+  const jpeg = await photo().jpeg().toBuffer();
+  for (let i = 0; i < 10; i += 1) {
+    const outcome = await new Bad().process(Buffer.concat([jpeg, Buffer.from([i])]), 'image/jpeg').then((r) => JSON.stringify(r), (err: unknown) => (err instanceof ImageProcessError ? err.phase : String(err)));
+    // Son biçim doğru türde ama içeriği görsel değil: onu çıktı denetimi yakalar.
+    assert.equal(outcome, i === 9 ? '{"ok":false,"reason":"decode_failed"}' : 'job', String(i));
+  }
+});
+
+test('bellek tavanı: 900 MB\'ı aşan alt süreç öldürülür, dosya reddedilir; Linux\'ta ölçüm gerçektir (FIL-02, RES-01, G-110)', async () => {
+  const seen: (number | null)[] = [];
+  class Measured extends MediaImageProcessor {
+    constructor(private readonly fake?: number) {
+      super();
+    }
+    protected override async residentKb(pid: number | undefined): Promise<number | null> {
+      const kb = this.fake ?? (await super.residentKb(pid));
+      seen.push(kb);
+      return kb;
+    }
+  }
+  const large = await sharp({ create: { width: 7000, height: 7000, channels: 3, background: 'white' } }).jpeg().toBuffer();
+  assert.deepEqual(await new Measured(900 * 1024 + 1).process(large, 'image/jpeg'), { ok: false, reason: 'dimensions' });
+  assert.ok((await new Measured(900 * 1024).process(large, 'image/jpeg')).ok, 'sınırdaki süreç işini bitirir');
+  // Sınırdaki en ağır dosyalar (25 milyon piksel; 16 bit ya da döndürülmüş) tavana takılmadan biter.
+  seen.length = 0;
+  const wide = sharp({ create: { width: 5000, height: 5000, channels: 4, background: { r: 9, g: 90, b: 200, alpha: 0.5 } } });
+  const heavy: [Buffer, MediaMime][] = [
+    [large, 'image/jpeg'],
+    [await wide.clone().toColourspace('rgb16').png({ progressive: true, compressionLevel: 1 }).toBuffer(), 'image/png'],
+    [await wide.clone().withMetadata({ orientation: 6 }).webp({ lossless: true, effort: 0 }).toBuffer(), 'image/webp'],
+  ];
+  for (const [bytes, mime] of heavy) assert.deepEqual((await new Measured().process(bytes, mime)).ok, true, mime);
+  assert.ok(seen.length >= 1, 'iş sürerken ölçülür');
+  if (process.platform === 'linux') assert.ok(seen.some((kb) => kb !== null && kb > 10_000 && kb < 900 * 1024), JSON.stringify(seen));
+  else assert.ok(seen.every((kb) => kb === null));
 });
 
 test('alt süreç açılamazsa, iş süresi dolarsa ya da iptal edilirse sonuç uydurulmaz (RES-01)', async () => {

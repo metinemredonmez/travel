@@ -21,7 +21,7 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { currentRequest } from '../../platform/request-context.js';
 import { DATABASE } from '../../platform/tokens.js';
-import { ADMIN_CURSORS, cursorQuery, fail, invalidCursor, limitQuery, pathId, queryError, roleFailure, single } from './admin-paging.js';
+import { ADMIN_CURSORS, cursorQuery, fail, invalidCursor, limitQuery, pathId, queryError, reasonText, roleFailure, single } from './admin-paging.js';
 import { CatalogDrafts } from './catalog/catalog-drafts.js';
 
 type Role = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' | 'admin';
@@ -200,10 +200,11 @@ export class AdminRolesController {
   ): Promise<AdminUserView> {
     const p = principal(req);
     const id = pathId(rawId);
+    const reason = reasonText(body.reason, { pointer: '/reason', label: 'Gerekçe', min: 10 });
     const m = meta();
     try {
       await this.db.transaction().execute((trx) =>
-        sql`SELECT identity.admin_deactivate(${p.sessionId}::uuid, ${id}::uuid, ${body.version}::int, ${body.reason},
+        sql`SELECT identity.admin_deactivate(${p.sessionId}::uuid, ${id}::uuid, ${body.version}::int, ${reason},
               ${m.requestId}, ${m.peerIp}::inet)`.execute(trx),
       );
     } catch (err) {
@@ -229,11 +230,12 @@ export class AdminRolesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<RoleChangeRequestView> {
     const p = principal(req);
+    const reason = reasonText(body.reason, { pointer: '/reason', label: 'Gerekçe', min: 10 });
     const m = meta();
     try {
       const out = await this.drafts.once(req, { method: 'POST', template: '/admin/v1/role-change-requests', params: {}, body }, async (trx) => {
         const r = await sql<{ id: string }>`SELECT identity.admin_role_request(${p.sessionId}::uuid, ${body.targetAdminUserId}::uuid, ${body.role},
-              ${body.action}, ${body.reason}, ${m.requestId}, ${m.peerIp}::inet) AS id`.execute(trx);
+              ${body.action}, ${reason}, ${m.requestId}, ${m.peerIp}::inet) AS id`.execute(trx);
         const id = r.rows[0]?.id ?? '';
         const view = await this.request(id, trx);
         if (view === null) throw new Error('Rol talebi okunamadı');
@@ -283,7 +285,7 @@ export class AdminRolesController {
   private async decide(req: Request, res: Response, id: string, approve: boolean, body: RoleDecisionInput): Promise<RoleChangeRequestView> {
     const p = principal(req);
     const m = meta();
-    const note = body.note === undefined || body.note === '' ? null : body.note;
+    const note = reasonText(body.note, { pointer: '/note', label: 'Not', min: 0 });
     try {
       await this.db.transaction().execute((trx) =>
         sql`SELECT identity.admin_role_decide(${p.sessionId}::uuid, ${id}::uuid, ${approve}, ${body.version}::int, ${note},

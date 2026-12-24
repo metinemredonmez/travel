@@ -16,6 +16,9 @@ import { EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { addressHmac } from './address.js';
 
+/** Plan bildirimi ve günlük özet bu süreden sonra bayattır. */
+const VALID_HOURS = 48;
+
 export interface NoticeMail {
   /** Kayıtlı alıcı; yoksa misafir üye. */
   userId: string | null;
@@ -55,6 +58,8 @@ export class NoticeMailer {
         scope_user_id: mail.userId,
         scope_member_id: mail.userId === null ? mail.memberId : null,
         scope_trip_ids: [...new Set(mail.tripIds)],
+        // Kuyrukta takılıp günler sonra yeniden denenen bildirim gönderilmez (email-send `expired`; BUS-05).
+        not_after: sql<Date>`now() + make_interval(hours => ${VALID_HOURS})`,
       })
       .onConflict((oc) => oc.doNothing())
       .executeTakeFirst();

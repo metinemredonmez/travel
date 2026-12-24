@@ -95,7 +95,31 @@ function checkBody(table: BodyValidators, req: Request): true {
   if (validate && !validate(req.body)) {
     throw new ProblemException(Problems.validationFailed(toFieldErrors(validate.errors ?? [])));
   }
+  const unstorable = unstorableText(req.body);
+  if (unstorable.length > 0) throw new ProblemException(Problems.validationFailed(unstorable));
   return true;
+}
+
+/**
+ * Veritabanının saklayamadığı metin: boş karakter (NUL) ve eşi olmayan yarım karakter (INP-04). Alan kuralı ne olursa
+ * olsun bütün gövdede reddedilir; yoksa sorgu 22021 / 22P05 ile düşer ve istemci 500 görür. Derinlik ve boyut gövde
+ * sınırıyla (main) bağlıdır. İstisna: `deviceName`; giriş onu kendisi temizler (login-channel.ts) ve cihaz adı yüzünden düşmez.
+ */
+export function unstorableText(body: unknown): FieldError[] {
+  const out: FieldError[] = [];
+  const stack: [string, unknown][] = [['', body]];
+  while (stack.length > 0 && out.length < 50) {
+    const [pointer, value] = stack.pop() as [string, unknown];
+    if (typeof value === 'string') {
+      if (pointer !== '/deviceName' && (value.includes('\0') || !value.isWellFormed())) out.push({ pointer, code: 'format', detail: 'Değer geçersiz karakter içeriyor.' });
+    } else if (value !== null && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        if (key.includes('\0') || !key.isWellFormed()) out.push({ pointer, code: 'format', detail: 'Alan adı geçersiz karakter içeriyor.' });
+        else stack.push([`${pointer}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`, child]);
+      }
+    }
+  }
+  return out;
 }
 
 @Injectable()

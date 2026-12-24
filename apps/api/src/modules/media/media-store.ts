@@ -53,8 +53,10 @@ export interface MediaStore {
   digest(bucket: Bucket, key: string): Promise<{ sizeBytes: number; sha256: Buffer } | null>;
   /** Yoksa sessizce geçer. */
   remove(bucket: Bucket, key: string): Promise<void>;
-  /** `ageMs`'ten eski dosyaların anahtarları. Yarım kalmış geçici dosyalar burada silinir ve listeye girmez. */
+  /** `ageMs`'ten eski dosyaların anahtarları; yarım kalmış geçici dosyalar listeye girmez. */
   olderThan(bucket: Bucket, ageMs: number, limit: number): Promise<string[]>;
+  /** Yazma sırasında yarım kalmış, `ageMs`'ten eski geçici dosyaları bütün alanlardan siler; sayısını döner. */
+  removePartials(ageMs: number): Promise<number>;
 }
 
 const KEY = /^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+){0,5}(?:\.(?:jpg|png|webp))?$/;
@@ -184,11 +186,29 @@ export class FileMediaStore implements MediaStore {
         const full = join(base, dir, name);
         const info = await stat(full).catch(() => null);
         if (info === null || !info.isFile() || info.mtimeMs > before) continue;
-        if (name.endsWith(PARTIAL)) await rm(full, { force: true });
-        else if (KEY.test(`${dir}/${name}`)) keys.push(`${dir}/${name}`);
+        if (KEY.test(`${dir}/${name}`)) keys.push(`${dir}/${name}`);
       }
     }
     return keys;
+  }
+
+  async removePartials(ageMs: number): Promise<number> {
+    const before = Date.now() - ageMs;
+    let removed = 0;
+    for (const bucket of BUCKETS) {
+      const base = join(this.root, bucket);
+      for (const dir of await list(base)) {
+        for (const name of await list(join(base, dir))) {
+          if (!name.endsWith(PARTIAL)) continue;
+          const full = join(base, dir, name);
+          const info = await stat(full).catch(() => null);
+          if (info === null || !info.isFile() || info.mtimeMs > before) continue;
+          await rm(full, { force: true });
+          removed += 1;
+        }
+      }
+    }
+    return removed;
   }
 
   private async openFile(bucket: Bucket, key: string): Promise<FileHandle | null> {

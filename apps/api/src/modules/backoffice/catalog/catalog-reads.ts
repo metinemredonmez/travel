@@ -35,6 +35,8 @@ export interface AdminLicenseView {
   expiresAt: string | null;
   enteredBy: string;
   enteredByName: string;
+  /** Son olumlu sorgudan bu yana bilgiyi yazan herkes; hiçbiri doğrulayamaz (BUS-01). */
+  editorIds: string[];
   live: { licenseType: LicenseType; licenseNumber: string; expiresAt: string | null } | null;
   version: number;
 }
@@ -134,6 +136,7 @@ export interface PlaceRow {
   license_version: number;
   license_entered_by: string | null;
   license_entered_by_name: string | null;
+  license_editor_ids: string[] | null;
   license_due_soon: boolean;
   m_verified_at: Date | null;
   m_verified_by: string | null;
@@ -239,7 +242,7 @@ export class CatalogReads {
              d.license, ${LICENSE_STATE} AS license_state, ${LICENSE_DUE_SOON} AS license_due_soon,
              coalesce(l.verification_status = 'verified' AND l.expires_at > now(), false) AS license_live,
              coalesce(d.license_version, 1) AS license_version, d.license_entered_by_admin_id AS license_entered_by,
-             ${nameOf(sql`d.license_entered_by_admin_id`)} AS license_entered_by_name,
+             ${nameOf(sql`d.license_entered_by_admin_id`)} AS license_entered_by_name, d.license_editor_ids,
              m.verified_at AS m_verified_at, m.verified_by_admin_id AS m_verified_by, ${nameOf(sql`m.verified_by_admin_id`)} AS m_verified_by_name,
              m.evidence_media_id AS m_evidence_media_id, m.next_due_at AS m_next_due_at, m.expires_at AS m_expires_at,
              l.id = m.id AS l_matches, l.license_type AS l_license_type, l.license_number AS l_license_number, l.expires_at AS l_expires_at
@@ -416,6 +419,7 @@ export function licenseView(r: PlaceRow): AdminLicenseView | null {
     expiresAt: known ? iso(r.m_expires_at) : null,
     enteredBy: r.license_entered_by,
     enteredByName: r.license_entered_by_name ?? '',
+    editorIds: [...new Set([...(r.license_editor_ids ?? []), r.license_entered_by])],
     live:
       r.license_live && r.l_matches !== true && r.l_license_type !== null && r.l_license_number !== null
         ? { licenseType: r.l_license_type, licenseNumber: r.l_license_number, expiresAt: iso(r.l_expires_at) }

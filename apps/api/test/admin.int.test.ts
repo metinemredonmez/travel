@@ -503,7 +503,7 @@ const reason = 'Pilot bölge ekibine katıldı.';
 test('rol talebi: ikinci admin onaylayana kadar etkisiz; kendine talep, dört göz, yeniden doğrulama ve sürüm denetlenir; alınan rolün oturumu düşer (ADM-07 AC1, AC2, AC4)', async () => {
   const deniz = await signedIn('rol-deniz', ['admin']);
   const ada = await signedIn('rol-ada', ['admin']);
-  const kerem = await signedIn('rol-kerem', []);
+  let kerem = await signedIn('rol-kerem', []);
   const grantBody = { targetAdminUserId: kerem.me.id, role: 'ops_editor', action: 'grant', reason };
 
   // Yeniden doğrulama olmadan talep açılmaz (AC2).
@@ -555,8 +555,10 @@ test('rol talebi: ikinci admin onaylayana kadar etkisiz; kendine talep, dört g�
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.deepEqual(validate('#/components/schemas/RoleChangeRequest', approved.body), []);
   assert.equal(approved.body.status, 'approved');
-  // Rol anında etkili: hedefin açık oturumu bir sonraki istekte rolü görür (SES-02).
-  assert.deepEqual((await call<Me>('GET', '/admin/v1/me', kerem.client)).body.roles, ['ops_editor']);
+  // Rol verilince eski oturum kapanır; yeni yetkiyi yalnız yeni giriş taşır (SES-02).
+  assert.equal((await call('GET', '/admin/v1/me', kerem.client)).status, 401);
+  kerem = await signedIn('rol-kerem', []);
+  assert.deepEqual(kerem.me.roles, ['ops_editor']);
   assert.equal(await audited(ada.me.id, 'admin.role.granted', 'success'), 1);
 
   // Ret yeniden doğrulama istemez; reddedilen talep rol vermez.

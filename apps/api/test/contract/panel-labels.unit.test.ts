@@ -45,7 +45,15 @@ test('her komut sonucunun panelde adı var', () => {
     ...[...worker.matchAll(/\bcode: ([^,\n]+),/g)].flatMap((m) => [...(m[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((c) => c[1] as string)),
     ...[...(/CASE WHEN \$\{UNCLAIMED\}[^\n]*AS result_code/.exec(api)?.[0] ?? '').matchAll(/THEN '([a-z_]+)'/g)].map((m) => m[1] as string),
   ];
-  assert.ok(codes.includes('paused') && codes.includes('not_claimed'));
+  // Komutu veritabanı da kapatabilir (0073: isteyen kişi artık admin değil).
+  const dir = at('packages/db/migrations');
+  const claim = readdirSync(dir)
+    .sort()
+    .map((f) => readFileSync(join(dir, f), 'utf8').split('-- migrate:down')[0] ?? '')
+    .flatMap((up) => [...up.matchAll(/FUNCTION platform\.claim_job_command\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/g)].map((m) => m[1] ?? ''))
+    .at(-1);
+  codes.push(...[...(claim ?? '').matchAll(/result_code = '([a-z_]+)'/g)].map((m) => m[1] as string));
+  assert.ok(codes.includes('paused') && codes.includes('not_claimed') && codes.includes('requester_not_admin'));
   same('commandResult', codes);
 });
 

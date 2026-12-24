@@ -137,6 +137,11 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         ).rows;
         // Karar kilidinin kapattığı oylama ayrı bildirim üretmez (karar bildirimi yeter).
         if (!poll || (type === 'poll.closed' && p.closedBy === 'decision')) return [];
+        // Ölen iş panelden günler sonra yeniden denenebilir (ADM-10): kapanmış oylama "açıldı" diye duyurulmaz (BUS-05).
+        if (type === 'poll.opened') {
+          const { rows } = await sql<{ open: boolean }>`SELECT trips.notice_poll_is_open(${p.pollId}::uuid) AS open`.execute(trx);
+          if (rows[0]?.open !== true) return [];
+        }
         const all = await this.audience(trx, poll.trip_id, 'all');
         const skip = type === 'poll.opened' || p.closedBy === 'member' ? poll.created_by_member_id : null;
         return all
@@ -179,7 +184,10 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         return managers.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.datesPassed(p.lastDate ?? '')));
       }
       case 'trip.weather_alert': {
-        const days = payload.days as WeatherAlertDay[];
+        // Geçmiş gün için uyarı gitmez (yeniden denenen iş, BUS-05).
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+        const days = (payload.days as WeatherAlertDay[]).filter((d) => d.date >= today);
+        if (days.length === 0) return [];
         const all = await this.audience(trx, p.tripId ?? '', 'all');
         return all.map((r) => this.notice(r, 'weather_alert', p.tripId ?? '', p.decisionId ?? null, TEXTS.weatherAlert(days)));
       }
@@ -230,6 +238,8 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
     for (const r of rows) {
       const subject = p.decisionId ?? null;
       if (type === 'trip.decided') {
+        // Karar bu arada yeniden açıldıysa eski "kilitlendi" haberi gitmez (yeniden denenen iş, BUS-05).
+        if (r.superseded_by_member_id !== null) continue;
         if (r.member_id !== r.decided_by_member_id) {
           out.push(this.notice(r, 'decision_locked', r.trip_id, subject, TEXTS.decisionLocked(r.start_date, r.end_date, r.place_name)));
         }

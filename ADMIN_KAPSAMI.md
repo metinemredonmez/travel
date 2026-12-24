@@ -2,7 +2,7 @@
 
 Amaç: backend'de, AI servisinde ve arka planda ne varsa panelde görünsün; panelin gerisinde kalan uç ya da iş kalmasın (`yonetim-paneli` kuralı).
 
-Son güncelleme: 24.12.2026, Codex denetimi 7: kapsam testi yöntemi ve tam yolu denetler (D7-04).
+Son güncelleme: 24.12.2026, güvenlik incelemesi (G-110): bütün yönetim uçları için rol, CSRF, yeniden doğrulama, girdi ve iptal matrisi (`apps/api/test/admin-security-matrix.int.test.ts`); uç ve ekran sayıları değişmedi.
 
 ## Nasıl güncel kalır
 

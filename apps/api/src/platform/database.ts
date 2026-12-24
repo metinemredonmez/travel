@@ -1,7 +1,8 @@
 // Sorgu katmanı: tipli SQL sorgu oluşturucu (Kysely) + el yazımı SQL migration (41-data-model §18.2).
 // api süreci yalnız app_api rolüyle bağlanır; bu rol katalogda yalnız yayın görünümlerini okur.
-import { type ColumnType, type Generated, Kysely, PostgresDialect, type RawBuilder } from 'kysely';
+import { type ColumnType, type Generated, Kysely, PostgresDialect, type PostgresPool, type RawBuilder } from 'kysely';
 import pg from 'pg';
+import { currentRequest } from './request-context.js';
 
 /** jsonb: okurken ayrıştırılmış değer, yazarken JSON metni. */
 type Jsonb = ColumnType<unknown, string | null, string | null>;
@@ -1230,6 +1231,36 @@ const PROFILES = {
 // `date` sütunları takvim günüdür; JS Date'e çevrilirse sürecin saat dilimine göre kayar. Metin olarak kalır.
 pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
 
+/**
+ * api-admin: güvenilen vekilin bildirdiği istemci adresi, bağlantı havuzdan her alındığında `travel.declared_ip` ayarına
+ * yazılır; denetim kaydını kendisi yazan veritabanı fonksiyonları (0073 `identity.admin_audit`) oradan okur (NET-03,
+ * LOG-01). Değer değişmediyse sorgu gitmez. Yazılamazsa bağlantı havuza hatalı döner ve istek düşer: önceki isteğin
+ * adresi hiçbir zaman yeni kayda geçmez.
+ */
+function withDeclaredAddress(pool: pg.Pool): PostgresPool {
+  const last = new WeakMap<pg.PoolClient, string>();
+  return {
+    // Kysely iptal bağlantısı için havuzun istemci sınıfını okur (tip bildiriminde yok).
+    Client: Reflect.get(pool, 'Client') as unknown,
+    options: pool.options,
+    end: () => pool.end(),
+    connect: async () => {
+      const client = await pool.connect();
+      const address = currentRequest()?.declaredIp ?? '';
+      if ((last.get(client) ?? '') !== address) {
+        try {
+          await client.query(`SELECT set_config('travel.declared_ip', $1, false)`, [address]);
+        } catch (err) {
+          client.release(err as Error);
+          throw err;
+        }
+        last.set(client, address);
+      }
+      return client;
+    },
+  } as PostgresPool;
+}
+
 export function createDatabase(connectionString: string, process: keyof typeof PROFILES = 'api'): { db: Db; pool: pg.Pool } {
   const p = PROFILES[process];
   const pool = new pg.Pool({
@@ -1241,5 +1272,6 @@ export function createDatabase(connectionString: string, process: keyof typeof P
     options: `-c statement_timeout=${p.statementMs} -c idle_in_transaction_session_timeout=${p.idleTxMs}`,
     application_name: p.name,
   });
-  return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }), pool };
+  const dialect = new PostgresDialect({ pool: process === 'admin' ? withDeclaredAddress(pool) : pool });
+  return { db: new Kysely<Database>({ dialect }), pool };
 }

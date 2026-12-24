@@ -74,7 +74,7 @@ interface Filters {
 
 const MAX_RANGE_MS = 31 * 24 * 3600_000;
 const COLUMNS = sql`id, to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at, actor_kind,
-  actor_id, actor_roles, action, object_type, object_id, before, after, reason, outcome, request_id, host(peer_ip) AS peer_ip`;
+  actor_id, actor_roles, action, object_type, object_id, before, after, reason, outcome, request_id, host(coalesce(declared_ip, peer_ip)) AS peer_ip`;
 const ISO_US = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

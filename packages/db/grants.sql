@@ -402,10 +402,12 @@ GRANT EXECUTE ON FUNCTION trips.notice_audience(uuid, text), trips.notice_member
   trips.notice_decision(uuid), ledger.notice_expense(uuid, text), ledger.notice_transfer(uuid, text) TO app_worker;
 -- Plan silindi bildirimi (0052): yalnız silinmiş planın kayıtlı üyeleri.
 GRANT EXECUTE ON FUNCTION trips.notice_deleted_audience(uuid) TO app_worker;
+-- Yeniden denenen iş kapanmış oylamayı duyurmasın (0073).
+GRANT EXECUTE ON FUNCTION trips.notice_poll_is_open(uuid) TO app_worker;
 -- E-posta bildirimleri ve günlük özet (NOT-02): worker işlem iletisi ekler (gizli yük yok), alıcının doğrulanmış
 -- adresini yalnız fonksiyondan alır ve özet için bildirimleri okur.
 GRANT INSERT (id, category, to_address, to_address_hmac, template_code, template_version, payload, dedupe_key,
-  scope_user_id, scope_member_id, scope_trip_ids)
+  scope_user_id, scope_member_id, scope_trip_ids, not_after)
   ON notifications.email_outbox TO app_worker;
 GRANT SELECT (id, recipient_user_id, recipient_member_id, type, trip_id, title, body, created_at, read_at, expires_at)
   ON notifications.notification TO app_worker;

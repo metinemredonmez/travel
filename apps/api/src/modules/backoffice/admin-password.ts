@@ -36,7 +36,7 @@ import type { Database, Db } from '../../platform/database.js';
 import { b64url, sha256 } from '../../platform/oidc-protocol.js';
 import { PasswordHashBusyError, PasswordHasher, type PasswordVerdict } from '../../platform/password-hash.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
-import { RateLimiter } from '../../platform/rate-limit.js';
+import { type RateActor, RateLimiter } from '../../platform/rate-limit.js';
 import { clientIp } from '../../platform/client-ip.js';
 import { SecurityEvents, type Severity } from '../../platform/security-events.js';
 import { ADMIN_CONFIG, DATABASE } from '../../platform/tokens.js';
@@ -243,8 +243,17 @@ export class AdminPassword {
       this.clearTicket(res);
       throw this.failed(ticket.status !== 'pending' ? 'ticket_finished' : 'ticket_expired', { adminId });
     }
-    // AUT-02: kod denemesi hesap başına sayılır (birden çok biletle bölünemez).
-    await this.limiter.enforce('admin-password-code', `admin:${adminId}`, { kind: 'admin', id: adminId }, res);
+    // AUT-02: kod denemesi hesap başına sayılır (birden çok biletle bölünemez). Bilinen cihaz kendi sayacına yazılır:
+    // şifreyi bilen biri hesabın sayacını doldurup sahibini dışarıda bırakamaz. Şifre değişince hesap sayacı yenilenir.
+    const credential = await this.db
+      .selectFrom('identity.admin_local_credential')
+      .select('password_changed_at')
+      .where('admin_user_id', '=', adminId)
+      .executeTakeFirst();
+    const device = credential ? this.knownDevice(req, adminId, credential.password_changed_at) : null;
+    const actor: RateActor = { kind: 'admin', id: adminId };
+    if (device !== null) await this.limiter.enforce('admin-password-code-device', `device:${device}`, actor, res);
+    else await this.limiter.enforce('admin-password-code', `admin:${adminId}:${credential?.password_changed_at.getTime() ?? 0}`, actor, res);
 
     const nowMs = Date.now();
     const outcome = await this.db.transaction().execute(async (trx): Promise<VerifyOutcome> => {
@@ -370,7 +379,8 @@ export class AdminPassword {
    */
   async reauth(admin: AdminPrincipal, input: AdminPasswordReauthInput, res: Response): Promise<AdminMe> {
     if (admin.authMethod !== 'password') throw this.reauthFailed('not_local', admin);
-    await this.limiter.enforce('admin-password-code', `admin:${admin.adminId}`, adminActor(admin), res);
+    // Oturum başına: hesabın kod sayacını başkası doldurmuş olsa da sahibi açık oturumunda yetkili işlem yapabilir.
+    await this.limiter.enforce('admin-password-reauth', `session:${admin.sessionId}`, adminActor(admin), res);
     const credential = await this.db
       .selectFrom('identity.admin_local_credential')
       .select('password_hash')

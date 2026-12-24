@@ -1470,6 +1470,7 @@ paths:
                       nextDueAt: "2026-12-11T09:30:00Z"
                       expiresAt: "2026-12-11T09:30:00Z"
                       enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                      editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                       version: 3
                     publishedAt: "2026-12-11T09:30:00Z"
                     publishedRevisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -1604,6 +1605,7 @@ paths:
                   nextDueAt: "2026-12-11T09:30:00Z"
                   expiresAt: "2026-12-11T09:30:00Z"
                   enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                   version: 3
                 publishedAt: "2026-12-11T09:30:00Z"
                 publishedRevisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -1712,6 +1714,7 @@ paths:
                   nextDueAt: "2026-12-11T09:30:00Z"
                   expiresAt: "2026-12-11T09:30:00Z"
                   enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                   version: 3
                 publishedAt: "2026-12-11T09:30:00Z"
                 publishedRevisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -1842,6 +1845,7 @@ paths:
                   nextDueAt: "2026-12-11T09:30:00Z"
                   expiresAt: "2026-12-11T09:30:00Z"
                   enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                   version: 3
                 publishedAt: "2026-12-11T09:30:00Z"
                 publishedRevisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -3246,6 +3250,7 @@ paths:
                 nextDueAt: "2026-12-11T09:30:00Z"
                 expiresAt: "2026-12-11T09:30:00Z"
                 enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -3320,6 +3325,7 @@ paths:
                 nextDueAt: "2026-12-11T09:30:00Z"
                 expiresAt: "2026-12-11T09:30:00Z"
                 enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -4216,6 +4222,7 @@ paths:
                   nextDueAt: "2026-12-11T09:30:00Z"
                   expiresAt: "2026-12-11T09:30:00Z"
                   enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                   version: 3
                 publishedAt: "2026-12-11T09:30:00Z"
                 publishedRevisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -4336,6 +4343,7 @@ paths:
                   nextDueAt: "2026-12-11T09:30:00Z"
                   expiresAt: "2026-12-11T09:30:00Z"
                   enteredBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  editorIds: ["01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"]
                   version: 3
                 publishedAt: "2026-12-11T09:30:00Z"
                 publishedRevisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -11029,7 +11037,7 @@ components:
       additionalProperties: false
     AdminLicense:
       type: object
-      required: [placeId, licenseType, licenseNumber, holderName, verificationStatus, enteredBy, version]
+      required: [placeId, licenseType, licenseNumber, holderName, verificationStatus, enteredBy, editorIds, version]
       properties:
         placeId:
           $ref: "#/components/schemas/Uuid"
@@ -11070,6 +11078,11 @@ components:
           $ref: "#/components/schemas/Uuid"
         enteredByName:
           type: string
+        editorIds:
+          type: array
+          description: "Son olumlu Bakanlık sorgusundan bu yana belge bilgisini yazan herkes (son yazan dahil). Hiçbiri doğrulayamaz: `adminVerifyLicense` 403 `four-eyes-violation` döner (BUS-01)."
+          items:
+            $ref: "#/components/schemas/Uuid"
         verifiedByName:
           type: [string, "null"]
         live:

@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 import type { FieldError } from '../../platform/problem.js';
 import { ProblemException, type ProblemInit, Problems } from '../../platform/problem.js';
 import { CursorCodec } from '../../platform/cursor.js';
+import { normalizeText } from '../../platform/text.js';
 
 export const ADMIN_CURSORS = Symbol('ADMIN_CURSORS');
 
@@ -136,13 +137,27 @@ export function pathId(value: string): string {
   return value;
 }
 
+/**
+ * Yönetim işleminin gerekçesi ya da notu (LOG-01, PRS-01): kırpılır, denetim ve yön karakteri kabul edilmez. Yalnız
+ * boşluktan oluşan gerekçe `min` kuralına takılır; boş not `null` olur.
+ */
+export function reasonText(raw: string | undefined, rule: { pointer: string; label: string; min: number }): string | null {
+  const r = normalizeText(raw, { ...rule, max: 500, multiline: true });
+  if (!r.ok) throw fail([r.error]);
+  return r.value;
+}
+
 /** LOG-02: panelde IP'nin yalnız ağ kısmı gösterilir (IPv4 son oktet, IPv6 ilk üç grup). */
 export function maskIp(ip: string | null): string | null {
   if (ip === null || ip === '') return null;
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/.exec(ip);
   if (v4) return `${v4[1]}.${v4[2]}.${v4[3]}.x`;
   if (ip.includes(':')) {
-    const groups = ip.split(':').filter((g) => g !== '');
+    // `::` kısaltması açılır: kısa adreste (`2001:db8::5`) son grup ilk üçün içine düşüp görünmesin.
+    const [head = '', tail] = ip.split('::');
+    const left = head.split(':').filter((g) => g !== '');
+    const right = (tail ?? '').split(':').filter((g) => g !== '');
+    const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
     return `${groups.slice(0, 3).join(':')}::x`;
   }
   return null;
@@ -163,6 +178,7 @@ const STATE_DETAIL: Record<string, string> = {
   target_disabled: 'Hedef kişi devre dışı.',
   role_already_held: 'Kişi bu role zaten sahip.',
   role_not_held: 'Kişi bu role sahip değil.',
+  requester_not_admin: 'Talebi açan kişi artık yönetici değil; talep onaylanamaz. Gerekiyorsa yeni talep açın.',
   request_pending: 'Bu kişi ve rol için bekleyen bir talep var.',
   request_approved: 'Talep zaten onaylandı.',
   request_rejected: 'Talep zaten reddedildi.',

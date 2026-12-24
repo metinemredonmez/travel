@@ -161,7 +161,8 @@ function Queues({ queues, now, open, onOpen, onHistory, onCommand }: {
     });
     return [
       act('run_now', Icons.Play, q.schedule === null),
-      act('retry_failed', Icons.Refresh, q.failed === 0),
+      // Gönderilemeyen SMS yeniden denenmez (kodun süresi geçmiştir); sunucu da reddeder.
+      act('retry_failed', Icons.Refresh, q.failed === 0 || q.queue === 'sms-send'),
       act('resume', Icons.Play, !q.paused),
       act('pause', Icons.Pause, q.paused, true),
     ];

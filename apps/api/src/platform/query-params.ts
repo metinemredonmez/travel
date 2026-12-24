@@ -35,6 +35,10 @@ export class QueryParamsGuard implements CanActivate {
       } else if (params.getAll(name).length > 1) {
         errors.push({ pointer, code: 'duplicate_parameter', detail: 'Bu parametre yalnız bir kez gönderilebilir.' });
       }
+      // Boş karakter (NUL) veritabanında saklanamaz ve aranamaz: sorguya ulaşmadan 422 (INP-04).
+      if (params.getAll(name).some((v) => v.includes('\0'))) {
+        errors.push({ pointer, code: 'format', detail: 'Değer geçersiz karakter içeriyor.' });
+      }
       if (errors.length >= 50) break;
     }
     if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));

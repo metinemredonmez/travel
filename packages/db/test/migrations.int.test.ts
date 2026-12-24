@@ -814,6 +814,9 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.notice_decision(uuid):EXECUTE',
   // Plan silindi bildirimi (GRP-14, 0052): yalnız silinmiş planın kayıtlı üyeleri.
   'function:trips.notice_deleted_audience(uuid):EXECUTE',
+  // 0073: yeniden denenen iş, kapanmış oylamayı duyurmaz; plan bildirimi 48 saat sonra gönderilmez
+  'function:trips.notice_poll_is_open(uuid):EXECUTE',
+  'notifications.email_outbox(not_after):INSERT',
   'function:ledger.notice_expense(uuid,text):EXECUTE',
   'function:ledger.notice_transfer(uuid,text):EXECUTE',
   // E-posta bildirimi ve günlük özet (NOT-02): doğrulanmış adres yalnız fonksiyondan; kutuya işlem iletisi; özet okuması.
@@ -8489,7 +8492,7 @@ test('Rol talebi ve dört göz (0062; AZ-05, BUS-01, BUS-02, SES-02, SES-04, LOG
     const sDeniz = await session(deniz, true);
     const sAda = await session(ada, true);
     const sAdaStale = await session(ada, false);
-    const sKerem = await session(kerem, true);
+    let sKerem = await session(kerem, true);
 
     // 1. Kendine talep yok; rolsüz kişi talep açamaz; hedef bulunmazsa P0002.
     assert.match(await fail(request(sDeniz, deniz, 'support', 'grant')), /^42501:self-role-change-forbidden/);
@@ -8520,6 +8523,10 @@ test('Rol talebi ve dört göz (0062; AZ-05, BUS-01, BUS-02, SES-02, SES-04, LOG
       (await one<{ v: string | null }>(`SELECT granted_via_request_id::text AS v FROM identity.admin_role_assignment WHERE admin_user_id = '${kerem}' AND revoked_at IS NULL`)).v,
       grantKerem,
     );
+    // Rol verilince eski oturum kapanır, yeni yetkiyi yalnız yeni giriş taşır (SES-02; 0073).
+    assert.match(await fail(decide(sKerem, grantKerem, false, 2)), /^42501:not-admin/);
+    assert.deepEqual(await one(`SELECT revoke_reason FROM identity.admin_session WHERE id = '${sKerem}'`), { revoke_reason: 'role_changed' });
+    sKerem = await session(kerem, true);
     // Karar bir kez verilir.
     assert.match(await fail(decide(sKerem, grantKerem, false, 2)), /^55000:invalid-state:request_approved/);
     // Sahip olunan rol yeniden verilemez, olmayan alınamaz.
@@ -10380,8 +10387,8 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
 });
 
 /** Tek bağlantıda, sonunda geri alınan transaction: örnek satırlar öteki testlere sızmaz. */
-async function inRollback(fn: (h: { q: <T extends pg.QueryResultRow>(sql: string) => Promise<T[]>; fail: (sql: string) => Promise<string> }) => Promise<void>): Promise<void> {
-  const c = new pg.Client({ connectionString: migratorUrl });
+async function inRollback(fn: (h: { q: <T extends pg.QueryResultRow>(sql: string) => Promise<T[]>; fail: (sql: string) => Promise<string> }) => Promise<void>, url = migratorUrl): Promise<void> {
+  const c = new pg.Client({ connectionString: url });
   await c.connect();
   try {
     await c.query('BEGIN');
@@ -10744,6 +10751,125 @@ test('Tesis, revizyon, belge ve medya (0072; ADM-01, ADM-02, ADM-03; AZ-05, BUS-
   assert.equal((await migrator.status()).every((m) => m.applied), true);
   assert.equal((await query(migratorUrl, `SELECT 1 FROM catalog.place p LEFT JOIN catalog.place_draft d ON d.place_id = p.id WHERE d.place_id IS NULL`)).length, 0);
   // Örnek planların kararı sentetik tesise bağlıdır: önce onlar silinir, sonra yalın fikstür yüklenir.
+  await clearOperationRows();
+  await seed();
+});
+
+test('Güvenlik incelemesi (0073; AZ-05, BUS-01, BUS-05, DAT-01, LOG-01, LOG-02): belge bilgisini yazan herkes tutulur ve hiçbiri doğrulayamaz; adminliği düşen kişinin rol talebi onaylanmaz, kuyruk komutu uygulanmaz; denetim kaydında bildirilen adres ve maskeli gerekçe; talep haritasında eşik kişi sayar; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const place = SAMPLE_IDS.placeLicensePending;
+  const [A, B] = [S.adminVerifier, S.adminSubmitter];
+
+  // 1. Dört göz: panelin rolüyle (tetikleyici yalnız onda çalışır). Doğrulayıcı numarayı yazar, editör unvanı düzeltir.
+  await inRollback(async ({ q, fail }) => {
+    const write = (who: string, field: string, value: string, extra = '') =>
+      `UPDATE catalog.place_draft SET license = license || jsonb_build_object('${field}', '${value}'), license_version = license_version + 1,
+              license_entered_by_admin_id = '${who}', updated_by_admin_id = '${who}'${extra} WHERE place_id = '${place}'`;
+    const editors = async () => (await q<{ e: string[] }>(`SELECT license_editor_ids AS e FROM catalog.place_draft WHERE place_id = '${place}'`))[0]?.e;
+    const sessionId = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+       VALUES (decode(repeat('e1', 32), 'hex'), '${A}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id;
+    const verify = (version: number) => `SELECT catalog.admin_verify_license('${sessionId}', '${place}', ${version}, 'verified', 'simple_accommodation',
+       'SYN-000077', 'exact', now() - interval '1 hour', (SELECT id FROM media.media WHERE place_id = '${place}' AND kind = 'license_evidence'), NULL, 'db-test', NULL)`;
+    const before = (await q<{ v: number; by: string }>(`SELECT license_version AS v, license_entered_by_admin_id AS by FROM catalog.place_draft WHERE place_id = '${place}'`))[0];
+    await q(write(A, 'licenseNumber', 'SYN-000077'));
+    await q(write(B, 'holderName', 'Düzeltilmiş Unvan'));
+    assert.deepEqual([...((await editors()) ?? [])].sort(), [...new Set([before?.by, A, B])].sort());
+    assert.match(await fail(verify((before?.v ?? 0) + 2)), /^42501:four-eyes-violation/, 'numarayı yazan, son yazan başkası olsa da doğrulayamaz');
+    // Liste elle yazılamaz ve boşaltılamaz; belge değişmeden liste değişmez.
+    assert.match(await fail(write(B, 'holderName', 'Başka', `, license_editor_ids = '{}'`)), /^42501/);
+    await q(`UPDATE catalog.place_draft SET document = document || '{"description": "x"}', version = version + 1, updated_by_admin_id = '${B}',
+               editor_ids = CASE WHEN '${B}'::uuid = ANY (editor_ids) THEN editor_ids ELSE editor_ids || '${B}'::uuid END WHERE place_id = '${place}'`);
+    assert.ok((await editors())?.includes(A));
+  }, adminUrl);
+
+  // 2. Doğrulanmış bilgi değişince liste yeniden başlar: önceki dönemin yazarı yeni bilgiyi doğrulayabilir.
+  const verified = (await query<{ id: string }>(migratorUrl, `SELECT d.place_id AS id FROM catalog.place_draft d JOIN catalog.license l ON l.place_id = d.place_id AND l.superseded_at IS NULL
+     WHERE l.verification_status = 'verified' AND l.license_number = d.license ->> 'licenseNumber' AND l.holder_name = d.license ->> 'holderName' AND l.license_type = d.license ->> 'licenseType' LIMIT 1`))[0]?.id;
+  assert.ok(verified);
+  await inRollback(async ({ q }) => {
+    await q(`UPDATE catalog.place_draft SET license = license || '{"licenseNumber": "SYN-000088"}', license_version = license_version + 1,
+               license_entered_by_admin_id = '${B}', updated_by_admin_id = '${B}' WHERE place_id = '${verified}'`);
+    assert.deepEqual(await q(`SELECT license_editor_ids AS e FROM catalog.place_draft WHERE place_id = '${verified}'`), [{ e: [B] }]);
+  }, adminUrl);
+
+  // 3. Rol talebi ve kuyruk komutu: isteyen kişi onay ve uygulama anında hâlâ etkin admin olmalı.
+  await inRollback(async ({ q, fail }) => {
+    await q(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE role = 'admin' AND revoked_at IS NULL`);
+    const ids: string[] = [];
+    for (const n of ['ada', 'boran', 'ceren', 'hedef']) {
+      ids.push((await q<{ id: string }>(`INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name)
+        VALUES ('https://idp.example.test', 'a73-${n}', 'a73.${n}@example.test', '${n}') RETURNING id`))[0]?.id ?? '');
+    }
+    const [ada, boran, ceren, hedef] = ids as [string, string, string, string];
+    await q(`SELECT identity.admin_bootstrap_grant('${ada}'), identity.admin_bootstrap_grant('${boran}')`);
+    await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${ceren}', 'admin', 'bootstrap')`);
+    const session = async (admin: string, byte: string) => (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at, last_reauth_at)
+      VALUES (decode(repeat('${byte}', 32), 'hex'), '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours', now()) RETURNING id`))[0]?.id;
+    const [sAda, sBoran] = [await session(ada, 'f1'), await session(boran, 'f2')];
+    await q(`SELECT set_config('travel.declared_ip', '198.51.100.23', true)`);
+    const request = (await q<{ id: string }>(`SELECT identity.admin_role_request('${sAda}', '${hedef}', 'admin', 'grant', 'Ayşe istedi: ayse@example.com, 0532 123 45 67 ya da +49 151 23456789', 'db-test', '127.0.0.1') AS id`))[0]?.id;
+    assert.deepEqual(await q(`SELECT host(peer_ip) AS peer, host(declared_ip) AS declared, reason FROM platform.audit_log WHERE object_id = '${request}'`), [
+      { peer: '127.0.0.1', declared: '198.51.100.23', reason: 'Ayşe istedi: [REDACTED], [REDACTED] ya da [REDACTED]' },
+    ]);
+    await q(`INSERT INTO platform.queue_state (queue, waiting, active, delayed, failed, paused, schedulers, has_consumer, captured_at) VALUES ('email-send', 0, 0, 0, 0, false, 0, true, now()) ON CONFLICT DO NOTHING`);
+    const command = (await q<{ id: string }>(`SELECT platform.admin_job_command('${sAda}', 'email-send', 'pause', NULL, 'Bakım için duraklatıldı.', 'db-test', NULL) AS id`))[0]?.id;
+    await q('SAVEPOINT once');
+    for (const lost of [`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE admin_user_id = '${ada}' AND revoked_at IS NULL`, `UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'Deneme nedeni.' WHERE id = '${ada}'`]) {
+      await q(lost);
+      assert.match(await fail(`SELECT identity.admin_role_decide('${sBoran}', '${request}', true, 1, NULL, 'db-test', NULL)`), /^55000:invalid-state:requester_not_admin/);
+      assert.deepEqual(await q(`SELECT identity.admin_active_roles('${hedef}') AS r`), [{ r: [] }]);
+      assert.deepEqual(await q('SELECT * FROM platform.claim_job_command()'), []);
+      assert.deepEqual(await q(`SELECT status, result_code FROM platform.job_command WHERE id = '${command}'`), [{ status: 'expired', result_code: 'requester_not_admin' }]);
+      await q('ROLLBACK TO SAVEPOINT once');
+    }
+    // Ret serbesttir (yetki vermez); isteyen hâlâ admin ise onay ve komut geçer.
+    assert.equal((await q('SELECT * FROM platform.claim_job_command()')).length, 1);
+    assert.match(await fail(`SELECT identity.admin_role_decide('${sBoran}', '${request}', true, 1, NULL, 'db-test', NULL)`), /^ok/);
+    assert.deepEqual(await q(`SELECT identity.admin_active_roles('${hedef}') AS r`), [{ r: ['admin'] }]);
+  });
+
+  // 4. Gerekçe maskesi: kimlik, tarih, tutar ve sürüm numarası olduğu gibi kalır.
+  for (const [text, want] of [
+    ['Belge SYN-000012 için 24.12.2026 15:30 sorgusu, 1.250,00 TL, v1.36.2', null],
+    [`Kayıt ${place} kapandı`, null],
+    ['05321234567', '[REDACTED]'], ['+90 (532) 123-45-67', '[REDACTED]'], ['0212 555 12 34', '[REDACTED]'],
+  ] as const) {
+    assert.deepEqual(await query(migratorUrl, `SELECT platform.scrub_reason('${text}') AS t`), [{ t: want ?? text }]);
+  }
+
+  // 5. Talep haritası: tek kişinin üç araması ilçeyi göstermez; üç ayrı kişi gösterir.
+  await inRollback(async ({ q }) => {
+    await q('DELETE FROM radar.radar_search');
+    const users = (await q<{ id: string }>('SELECT id FROM identity.app_user ORDER BY id LIMIT 3')).map((u) => u.id);
+    assert.equal(users.length, 3);
+    const add = async (user: string) => {
+      const [row] = await q<{ id: string }>(radarInsert({}));
+      await q(`UPDATE radar.radar_search SET origin_district_id = '${S.districtUskudar}', actor_kind = 'user', user_id = '${user}' WHERE id = '${row?.id}'`);
+    };
+    const shown = async () => (await q<{ searches: number }>(`SELECT searches FROM platform.admin_search_demand(7, 3) WHERE dim = 'origin'`)).map((r) => r.searches);
+    for (let i = 0; i < 4; i += 1) await add(users[0] as string);
+    assert.deepEqual(await shown(), [], 'tek kişi, dört arama');
+    await add(users[1] as string);
+    await add(users[2] as string);
+    assert.deepEqual(await shown(), [6]);
+  });
+
+  // 6. Yeni fonksiyonların yetkisi ve geri alma.
+  assert.deepEqual(
+    await query(migratorUrl, `SELECT has_function_privilege('app_worker', 'trips.notice_poll_is_open(uuid)', 'EXECUTE') AS worker, has_function_privilege('app_api', 'trips.notice_poll_is_open(uuid)', 'EXECUTE') AS api,
+       has_function_privilege('app_admin', 'platform.scrub_reason(text)', 'EXECUTE') AS scrub, has_column_privilege('app_admin', 'catalog.place_draft', 'license_editor_ids', 'UPDATE') AS list`),
+    [{ worker: true, api: false, scrub: false, list: false }],
+  );
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 73).length);
+  assert.deepEqual(
+    await query(migratorUrl, `SELECT to_regprocedure('platform.scrub_reason(text)')::text AS a, to_regprocedure('trips.notice_poll_is_open(uuid)')::text AS b,
+       (SELECT count(*)::integer FROM pg_attribute WHERE attrelid = 'catalog.place_draft'::regclass AND attname = 'license_editor_ids') AS c,
+       pg_get_functiondef('identity.admin_role_decide(uuid,uuid,boolean,integer,text,text,inet)'::regprocedure) LIKE '%requester_not_admin%' AS d,
+       pg_get_functiondef('platform.claim_job_command()'::regprocedure) LIKE '%requester_not_admin%' AS e`),
+    [{ a: null, b: null, c: 0, d: false, e: false }],
+  );
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
   await clearOperationRows();
   await seed();
 });

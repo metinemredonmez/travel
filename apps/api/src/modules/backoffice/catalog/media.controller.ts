@@ -36,6 +36,9 @@ import { CatalogDrafts, principal, type Trx } from './catalog-drafts.js';
 import { versionQuery } from './children.controller.js';
 import { type DraftPhoto, MAX_CHILDREN, plainText } from './place-document.js';
 
+/** Tesis başına belge ve kanıt dosyası (RES-01, Varsayım). */
+export const MAX_DOCUMENTS = 60;
+
 interface UploadRequestInput {
   kind: MediaKind;
   placeId: string;
@@ -204,7 +207,7 @@ export class MediaController {
     if (status === undefined) errors.push({ pointer: '/placeId', code: 'invariant', detail: 'Tesis bulunamadı.' });
     else if (status === 'archived') errors.push({ pointer: '/placeId', code: 'invariant', detail: 'Arşivlenen tesise dosya yüklenemez.' });
     const rights = await this.rights(body, errors);
-    if (errors.length === 0 && body.kind === 'place_photo') await this.photoRoom(body.placeId, errors);
+    if (errors.length === 0) await (body.kind === 'place_photo' ? this.photoRoom(body.placeId, errors) : this.documentRoom(body.placeId, errors));
     if (errors.length > 0) throw fail(errors);
 
     const mediaId = uuidv7();
@@ -502,6 +505,15 @@ export class MediaController {
     const open = await sql<{ n: number }>`SELECT count(*)::integer AS n FROM media.media WHERE place_id = ${placeId}::uuid AND kind = 'place_photo'
         AND state = 'pending' AND uploaded_at IS NULL AND deleted_at IS NULL AND upload_expires_at > now()`.execute(this.db);
     if ((draft?.photos.length ?? 0) + (open.rows[0]?.n ?? 0) >= MAX_CHILDREN.photos) errors.push({ ...tooManyPhotos(), pointer: '/placeId' });
+  }
+
+  /** Belgeler silinmez (denetim kanıtı): tesis başına tavan diski ve incelemeyi korur (RES-01). Reddedilen dosya sayılmaz. */
+  private async documentRoom(placeId: string, errors: FieldError[]): Promise<void> {
+    const r = await sql<{ n: number }>`SELECT count(*)::integer AS n FROM media.media WHERE place_id = ${placeId}::uuid AND kind <> 'place_photo'
+        AND state <> 'rejected' AND deleted_at IS NULL AND (uploaded_at IS NOT NULL OR upload_expires_at > now())`.execute(this.db);
+    if ((r.rows[0]?.n ?? 0) >= MAX_DOCUMENTS) {
+      errors.push({ pointer: '/placeId', code: 'max', detail: `Bir tesiste en çok ${MAX_DOCUMENTS} belge ve kanıt dosyası olabilir.` });
+    }
   }
 
   private async receive(req: Request, res: Response, media: MediaRow) {

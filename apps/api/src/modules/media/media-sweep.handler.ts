@@ -3,6 +3,8 @@
 // 2. Takılan tarama: yüklemesi tamamlanıp 15 dakikadır karar almamış kayıt yeniden kuyruğa girer (saatte bir kez).
 // 3. Dosya temizliği: silinen ve reddedilen kayıtların dosyaları depodan kaldırılır, satır denetim için kalır.
 // 4. Karantina artığı: bir saatten eski olup bekleyen bir kayda ait olmayan dosya silinir.
+// 5. Yarım dosya: yazarken kesilen geçici dosyalar (`.part`) üç alandan da silinir. `media` ve `evidence` içinde satırı
+//    olmayan bütün dosya kendiliğinden silinmez: veritabanı eski bir yedekten dönmüşse o dosya tek kopya olabilir.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
@@ -21,6 +23,7 @@ export interface MediaSweepResult {
   requeued: number;
   removed: number;
   orphans: number;
+  partials: number;
 }
 
 @Injectable()
@@ -61,7 +64,8 @@ export class MediaSweepHandler implements JobHandler<'media-sweep'>, OnModuleIni
 
     const removed = await this.removeFiles();
     const orphans = await this.removeOrphans();
-    return { abandoned: abandoned.rows.length, requeued: stuck.rows.length, removed, orphans };
+    const partials = await this.store.removePartials(HOUR_MS);
+    return { abandoned: abandoned.rows.length, requeued: stuck.rows.length, removed, orphans, partials };
   }
 
   private async removeFiles(): Promise<number> {

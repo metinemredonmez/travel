@@ -34,7 +34,7 @@ export function LicensePanel({ placeId, placeName, archived, active = true, onCh
   const { license } = data;
   const editor = allowed('adminPutLicense') && !archived;
   const verifier = allowed('adminVerifyLicense') && !archived;
-  const ownEntry = license !== null && license.enteredBy === me?.id;
+  const ownEntry = license !== null && me !== null && license.editorIds.includes(me.id);
 
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">

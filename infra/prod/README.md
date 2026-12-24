@@ -160,9 +160,10 @@ Komut eksik satırları ve medya dizinini ekler, panel sitesinin yükleme sını
 
 - **Alanlar.** `quarantine/` (taranmamış), `media/` (temiz fotoğraf), `evidence/` (temiz kanıt). nginx bu dizinlerin hiçbirini sunmaz; dosya yalnız panelin yetki denetiminden geçerek, ek olarak iner (FIL-04).
 - **Boyut.** Uygulama dosya başına 15 MB kabul eder; nginx yalnız yükleme adresinde 16 MB'a, panelin öteki adreslerinde 1 MB'a izin verir. Diskte 1 GB'tan az boş yer kalınca yükleme 503 ile durur (paylaşımlı sunucuda öteki uygulamalar etkilenmesin diye).
-- **Kötü yazılım tarayıcısı yok.** Panelde "tarama" diye görünen adım imza denetimi ve yeniden kodlamadır: yalnız JPEG, PNG ve WebP kabul edilir, görsel ağı ve yazma izni olmayan ayrı bir süreçte çözülür, baştan kodlanır, konum ve cihaz bilgisi silinir (FIL-02). Bilinen zararlıları arayan bir tarayıcı (ör. ClamAV) kurulu değildir. PDF bu nedenle kabul edilmez; açılacaksa önce tarayıcı gerekir.
+- **Kötü yazılım tarayıcısı yok.** Panelde "tarama" diye görünen adım imza denetimi ve yeniden kodlamadır: yalnız JPEG, PNG ve WebP kabul edilir, görsel ayrı bir süreçte çözülür (Node izin modeli JavaScript tarafında ağı ve yazmayı kapatır; yerel çözücü için işletim sistemi sınırı G-111'de), baştan kodlanır, konum ve cihaz bilgisi silinir (FIL-02). Bilinen zararlıları arayan bir tarayıcı (ör. ClamAV) kurulu değildir. PDF bu nedenle kabul edilmez; açılacaksa önce tarayıcı gerekir.
 - **Yedek.** Bu dizin veritabanı yedeğinin içinde değildir; ayrıca yedeklenmelidir (G-102). Yalnız veritabanı geri yüklenirse kayıtlar durur ama dosyalar açılmaz.
-- **Aynı kullanıcı.** API, panel ve worker aynı sistem kullanıcısıyla çalışır; dizin izinleri bu üç süreci birbirinden ayırmaz.
+- **Aynı kullanıcı.** API, panel ve worker aynı sistem kullanıcısıyla çalışır; dizin ve ortam dosyası izinleri bu süreçleri birbirinden ayırmaz. Süreç başına ayrı kullanıcı, yalnız root'un yazabildiği kod dizini ve görsel işleme için çekirdek sınırı (ağ ve bellek) G-111'dedir; sunucu düzenini değiştirdiği için sahibin onayını bekler.
+- **Bellek.** Görsel başına alt sürecin belleği 100 ms'de bir ölçülür; 900 MB'ı aşan süreç öldürülür ve dosya reddedilir. Bu bir ölçüm aralığıdır, çekirdeğin koyduğu kesin tavan değildir (G-111).
 
 **SMS sağlayıcısı (ADM-16).** Sağlayıcı ve anahtarları ortam dosyasına değil panele girilir (Entegrasyonlar → Giriş yolları); anahtar panelde bir daha gösterilmez. Sahibin hesabında hazırlanacaklar:
 

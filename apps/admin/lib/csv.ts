@@ -1,8 +1,14 @@
 // Listeleri CSV olarak indirme (yonetim-paneli: her liste dışa aktarılır). Yalnız ekranda zaten görünen, maskeli veri.
-// Formül enjeksiyonu (CSV injection): `=`, `+`, `-`, `@`, sekme ya da satır başıyla başlayan hücre metin olarak yazılır.
+// Formül enjeksiyonu (CSV injection, INP-03): `=`, `+`, `-`, `@`, sekme ya da satır başıyla başlayan hücre metin olarak
+// yazılır. Türkçe Excel dosyayı `;` ile böler: hücrenin içindeki ayırıcıdan (`,` `;` sekme, satır sonu) sonra gelen
+// formül de metne çevrilir, yoksa `x;=1+1` ikinci hücrede formül olarak açılır.
+const SEPARATOR = /([;,\t\r\n])/;
+const FORMULA = /^[ "']*[=+\-@]/;
+
 export function csvCell(value: string | number | null | undefined): string {
-  let s = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  const raw = value === null || value === undefined ? '' : String(value);
+  const text = raw.split(SEPARATOR).map((part) => (FORMULA.test(part) ? `'${part}` : part)).join('');
+  const s = /^[\t\r]/.test(text) ? `'${text}` : text;
   return `"${s.replace(/"/g, '""')}"`;
 }
 

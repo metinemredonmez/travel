@@ -16,6 +16,7 @@ import { ApiHeartbeat } from '../src/platform/api-heartbeat.js';
 import { loadWorkerConfig } from '../src/platform/config.js';
 import { createDatabase } from '../src/platform/database.js';
 import { QUEUES, SCHEDULES } from '../src/platform/queues.js';
+import { uuidv7 } from '../src/platform/uuidv7.js';
 import { JobQueues } from '../src/platform/worker/bull.js';
 import { JobHistory } from '../src/platform/worker/job-history.js';
 import { JobMonitor } from '../src/platform/worker/job-monitor.js';
@@ -275,6 +276,8 @@ test('komut kapıları: yeniden doğrulama, CSRF, rol, gerekçe, biçim ve durum
   for (const wrong of [
     { kind: 'pause' },
     { kind: 'pause', reason: 'kısa' },
+    { kind: 'pause', reason: ' '.repeat(40) },
+    { kind: 'pause', reason: '\u200b'.repeat(40) },
     { kind: 'sil', reason: REASON },
     { kind: 'pause', reason: REASON, fazla: 1 },
     { kind: 'retry_job', reason: REASON },
@@ -286,6 +289,12 @@ test('komut kapıları: yeniden doğrulama, CSRF, rol, gerekçe, biçim ve durum
   problem(await command('olmayan-kuyruk', body), 404, 'not-found');
   problem(await command('email-send', { kind: 'run_now', reason: REASON }), 409, 'invalid-state');
   problem(await command('poll-close', { kind: 'retry_job', reason: REASON, jobRunId: '01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10' }), 404, 'not-found');
+  // SMS ölünce mesaj satırı kapanır (yinelenen kod gitmesin): yeniden deneme hiçbir şey göndermez, bu yüzden verilemez.
+  const smsRun = uuidv7();
+  await asOwner(`INSERT INTO platform.job_run (id, queue, job_id, trigger, attempt, outcome, error_code, started_at, finished_at, duration_ms) VALUES ($1, 'sms-send', 'sms-' || $1::uuid::text, 'event', 5, 'dead', 'sms_failed', now(), now(), 0)`, [smsRun]);
+  assert.equal((await list<Run>('/admin/v1/system/job-runs?queue=sms-send', 'JobRun')).items.find((x) => x.id === smsRun)?.retryable, false);
+  problem(await command('sms-send', { kind: 'retry_job', reason: REASON, jobRunId: smsRun }), 409, 'invalid-state');
+  problem(await command('sms-send', { kind: 'retry_failed', reason: REASON }), 409, 'invalid-state');
   assert.equal(await count(), 0);
 
   // Meşru komut: 202, listede bekliyor, durumda görünür, denetim kaydı var; aynısı ikinci kez 409.

@@ -34,7 +34,7 @@ interface Place {
   id: string; name: string; slug: string; status: string; version: number; blockers: Blocker[]; pendingRevisionId: string | null; publishedRevisionId: string | null;
   hasUnpublishedChanges: boolean; updatedBy: string; updatedAt: string; sources: Record<string, unknown>; license: License | null; suspensionReason: string | null; freshness: string; tags: string[]; district: string;
 }
-interface License { verificationStatus: string; licenseNumber: string; version: number; nextDueAt: string | null; expiresAt: string | null; live: { licenseNumber: string } | null; enteredByName: string }
+interface License { verificationStatus: string; licenseNumber: string; version: number; nextDueAt: string | null; expiresAt: string | null; live: { licenseNumber: string } | null; enteredByName: string; editorIds: string[] }
 interface Revision { id: string; status: string; version: number; decision: { allowed: boolean; reason: string | null }; diff: { pointer: string; label: string | null; before: unknown; after: unknown }[]; blockers: Blocker[]; placeStatus: string; snapshotHash: string }
 interface Item { id: string; version: number; name?: string; value?: string; verifiedAt?: string | null; placeId?: string }
 interface Page<T> { items: T[]; page: { nextCursor: string | null; limit: number } }
@@ -328,6 +328,24 @@ test('belge: giren doğrulayamaz, unvan ve kanıt denetlenir, değişiklik doğr
   problem(await no(editor, 'GET', `places/${food.id}/license`), 404, 'not-found');
 });
 
+test('belge dört gözü: bilgiyi yazan herkes tutulur; son yazan başkası olsa da ilk yazan doğrulayamaz (BUS-01, AZ-05, G-110)', async () => {
+  const p = await ready();
+  const first = await ok<License>(both, 'GET', `places/${p.id}/license`, 'AdminLicense');
+  // İki rolü olan kişi numarayı yazar, başka bir editör unvanı düzeltir: son yazan artık o editördür.
+  const mine = await ok<License>(both, 'PUT', `places/${p.id}/license`, 'AdminLicense', { licenseType: 'simple_accommodation', licenseNumber: `54-GOZ-${run}`, holderName: 'Deneme Turizm Ltd.', version: first.version });
+  const l = await ok<License>(editor, 'PUT', `places/${p.id}/license`, 'AdminLicense', { licenseType: 'simple_accommodation', licenseNumber: `54-GOZ-${run}`, holderName: 'Deneme Turizm A.Ş.', version: mine.version });
+  assert.ok(l.editorIds.includes(both.id) && l.editorIds.includes(editor.id), JSON.stringify(l.editorIds));
+  const v = { outcome: 'verified', licenseType: 'simple_accommodation', licenseNumber: l.licenseNumber, titleMatch: 'exact', queriedAt: now(), evidenceMediaId: await evidence(p.id, verifier.id), licenseVersion: l.version };
+  problem(await no(both, 'POST', `places/${p.id}/license/verifications`, v), 403, 'four-eyes-violation');
+  assert.equal((await ok<License>(verifier, 'GET', `places/${p.id}/license`, 'AdminLicense')).verificationStatus, 'unverified');
+  await ok(verifier, 'POST', `places/${p.id}/license/verifications`, 'LicenseVerification', v, 201);
+  // Doğrulanan bilgi değişince liste yeniden başlar: önceki dönemin yazarı bu kez doğrulayabilir.
+  const done = await ok<License>(verifier, 'GET', `places/${p.id}/license`, 'AdminLicense');
+  const next = await ok<License>(editor, 'PUT', `places/${p.id}/license`, 'AdminLicense', { licenseType: 'simple_accommodation', licenseNumber: `54-GOZ2-${run}`, holderName: 'Deneme Turizm A.Ş.', version: done.version });
+  assert.deepEqual(next.editorIds, [editor.id]);
+  await ok(both, 'POST', `places/${p.id}/license/verifications`, 'LicenseVerification', { ...v, licenseNumber: next.licenseNumber, evidenceMediaId: await evidence(p.id, both.id), licenseVersion: next.version }, 201);
+});
+
 test('gönder ve onayla: eksikle 422, gönderen ve düzenleyen onaylayamaz, belge doğrulanmadan onay yok (ADM-02 AC3, İL-01)', async () => {
   const draft = await createPlace();
   const missing = await no(editor, 'POST', `places/${draft.id}/revisions`, { kind: 'publish', placeVersion: 1 });
@@ -434,6 +452,12 @@ test('yayından kaldırma tek kişiyle, yeniden yayın dört gözle; geçersiz b
   problem(await no(moderator, 'POST', `places/${p.id}/suspend`, { reason: 'closed' }), 409, 'invalid-state');
   await approve(await submit(s, 'republish'));
   assert.equal((await place(p.id)).status, 'published');
+  // İki rolü olan kişi yayından kaldırabilir ama kendi gönderdiği yeniden yayını onaylayamaz (BUS-01).
+  const down1 = await ok<Place>(both, 'POST', `places/${p.id}/suspend`, 'AdminPlace', { reason: 'closed' });
+  const again = await submit(down1, 'republish', both);
+  problem(await no(both, 'POST', `revisions/${again.id}/approve`, { revisionVersion: again.version }), 403, 'four-eyes-violation');
+  assert.equal((await place(p.id)).status, 'suspended');
+  await approve(again);
 
   const l = await ok<License>(verifier, 'GET', `places/${p.id}/license`, 'AdminLicense');
   await ok(verifier, 'POST', `places/${p.id}/license/verifications`, 'LicenseVerification', {

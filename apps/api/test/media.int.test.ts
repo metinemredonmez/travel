@@ -314,6 +314,20 @@ test('yükleme isteği: tür ile rol eşleşmesi, kullanım hakkı ve tesis dene
   await asOwner(`UPDATE catalog.place SET status = 'archived', archived_at = now() WHERE id = $1`, [placeId]);
   await bad(describe(placeId, bytes), '/placeId');
 
+  // Belge ve kanıt silinmez: tesis başına 60 dosya. Reddedilen ve süresi geçen yükleme sayılmaz (RES-01, G-110).
+  const crowded = await newPlace();
+  const fill = (n: number, state: string) => asOwner(
+    `INSERT INTO media.media (id, kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes, sha256, uploaded_at)
+     SELECT id, 'license_evidence', 'q/' || id::text, $1, $2, 'image/png', 'png', 1000, sha256(id::text::bytea), now() FROM (SELECT uuidv7() AS id FROM generate_series(1, $3::integer)) s RETURNING id`,
+    [verifier.id, crowded, n]).then(async (rows) => {
+    if (state === 'rejected') await asOwner(`UPDATE media.media SET state = 'rejected', reject_reason = 'decode_failed', scanned_at = now(), processed_at = now() WHERE id = ANY($1::uuid[])`, [rows.map((r) => (r as { id: string }).id)]);
+  });
+  await fill(5, 'rejected');
+  await fill(59, 'pending');
+  await ok(verifier, 'POST', 'media/uploads', 'UploadTicket', evidenceOf(crowded, bytes), 201);
+  problem(await no(verifier, 'POST', 'media/uploads', evidenceOf(crowded, bytes)), 422, 'validation-failed', '/placeId');
+  await ok(editor, 'POST', 'media/uploads', 'UploadTicket', describe(crowded, bytes), 201); // fotoğraf sınırı ayrı
+
   // İzin belgesi: aynı tesisin, taranmış hak belgesi olmalı.
   const second = await newPlace();
   const doc = await upload(editor, evidenceOf(second, bytes, 'rights_document'), bytes);

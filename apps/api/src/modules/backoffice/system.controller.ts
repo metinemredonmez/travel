@@ -20,7 +20,7 @@ import { AllowedQuery } from '../../platform/query-params.js';
 import { QUEUES, type QueueName, SCHEDULE_TZ, SCHEDULES } from '../../platform/queues.js';
 import { currentRequest } from '../../platform/request-context.js';
 import { DATABASE, VALKEY_READY } from '../../platform/tokens.js';
-import { ADMIN_CURSORS, cursorQuery, dateTimeQuery, enumQuery, fail, invalidCursor, limitQuery, patternQuery, queryError, roleFailure } from './admin-paging.js';
+import { ADMIN_CURSORS, cursorQuery, dateTimeQuery, enumQuery, fail, invalidCursor, limitQuery, patternQuery, queryError, reasonText, roleFailure } from './admin-paging.js';
 import { HEARTBEAT_FRESH_SECONDS, queueHealth, type QueueHealth, serviceState, type ServiceState } from './system-health.js';
 
 type CommandKind = 'pause' | 'resume' | 'run_now' | 'retry_failed' | 'retry_job';
@@ -178,6 +178,8 @@ interface RetentionRow {
   errors_7d: number;
 }
 
+/** Son denemesi düşen satırı kendisi kapatan kuyruk: işi yeniden denemek hiçbir şey göndermez (sms-send.handler.ts). */
+const CLOSED_ON_FAILURE: readonly string[] = ['sms-send'];
 const QUEUE_NAME = /^[a-z][a-z0-9-]{1,39}$/;
 const ISO_US = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -365,7 +367,7 @@ export class SystemController {
     if (after !== null) conds.push(sql`(r.finished_at, r.id) < (${after[0]}::timestamptz, ${after[1]}::uuid)`);
     // `retryable` 0063 `admin_job_command` kurallarıyla aynı (ölü, 7 günden yeni) ve işin daha yeni denemesi yok.
     const r = await sql<RunRow>`
-      SELECT p.*, p.outcome = 'dead' AND p.finished_at > now() - interval '7 days'
+      SELECT p.*, p.outcome = 'dead' AND p.finished_at > now() - interval '7 days' AND p.queue <> ALL (${CLOSED_ON_FAILURE}::text[])
                AND NOT EXISTS (SELECT 1 FROM platform.job_run n
                                 WHERE n.queue = p.queue AND n.job_id = p.job_id AND n.finished_at > p.finished_at) AS retryable
         FROM (SELECT r.id, r.queue, r.job_id, r.trigger, r.attempt, r.outcome, r.error_code, r.started_at, r.finished_at,
@@ -414,16 +416,20 @@ export class SystemController {
     if (body.kind !== 'retry_job' && body.jobRunId !== undefined) {
       throw fail([{ pointer: '#/jobRunId', code: 'invariant', detail: 'İş kaydı yalnız tek iş yeniden denemesinde verilir.' }]);
     }
+    if ((body.kind === 'retry_job' || body.kind === 'retry_failed') && CLOSED_ON_FAILURE.includes(queue)) {
+      throw new ProblemException(Problems.invalidState('Gönderilemeyen SMS yeniden gönderilmez: kodun süresi geçmiştir, kişi yeni kod ister.'));
+    }
     // Olayla gelen işin gövdesi panelden uydurulamaz: worker da reddeder, burada baştan söylenir.
     if (body.kind === 'run_now' && Object.hasOwn(QUEUES, queue) && !SCHEDULES.some((s) => s.queue === queue)) {
       throw new ProblemException(Problems.invalidState('Bu kuyruk olayla çalışır; elle çalıştırılacak zamanlanmış işi yok.'));
     }
+    const reason = reasonText(body.reason, { pointer: '/reason', label: 'Gerekçe', min: 10 });
     const m = currentRequest();
     let id: string;
     try {
       const r = await this.db.transaction().execute((trx) =>
         sql<{ id: string }>`SELECT platform.admin_job_command(${p.sessionId}::uuid, ${queue}, ${body.kind}, ${body.jobRunId ?? null}::uuid,
-              ${body.reason}, ${m?.requestId ?? null}, ${m?.peerIp ?? null}::inet) AS id`.execute(trx),
+              ${reason}, ${m?.requestId ?? null}, ${m?.peerIp ?? null}::inet) AS id`.execute(trx),
       );
       id = r.rows[0]?.id ?? '';
     } catch (err) {

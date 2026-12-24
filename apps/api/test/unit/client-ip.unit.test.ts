@@ -34,7 +34,7 @@ test('güvenilmeyen bağlantıdan sahte başlık: bağlantı adresi; işaret kon
 });
 
 test('güvenilen vekilden virgüllü iki değer, geçersiz değer ya da başlıksız istek: bağlantı adresi ve forwardedRejected', () => {
-  for (const header of ['198.51.100.7, 198.51.100.8', '198.51.100.7,', 'abc', '', ' ', '198.51.100.7:443', '[2001:db8::5]', '10.0.0.0/8', undefined]) {
+  for (const header of ['198.51.100.7, 198.51.100.8', '198.51.100.7,', 'abc', '', ' ', '198.51.100.7:443', '[2001:db8::5]', '10.0.0.0/8', 'fe80::1%eth0', undefined]) {
     assert.deepEqual(resolveClientAddress('127.0.0.1', header, TRUSTED), { peer: '127.0.0.1', forwarded: undefined, forwardedRejected: true }, String(header));
   }
   // Tekrarlanan başlık (dizi) tek değer sayılmaz.

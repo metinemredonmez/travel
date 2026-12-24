@@ -1,7 +1,7 @@
 // Maskeleme kuralları (41 §14.2, 40 §14.8; LOG-02): olumlu ve olumsuz örnekler.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mask, maskEmail, REDACTED, scrubText } from '../../src/platform/redaction.js';
+import { mask, maskEmail, REDACTED, scrubPersonal, scrubText } from '../../src/platform/redaction.js';
 
 test('anahtar adına göre: sır yok, IBAN son 4, e-posta maskeli, ad ilk harf, koordinat bayrak, serbest metin özet', () => {
   const out = mask({
@@ -62,4 +62,17 @@ test('girdi değişmez; derinlik sınırı döngüsel yapıyı keser', () => {
   }
   assert.ok(JSON.stringify(mask(deep)).includes('[TRUNCATED]'));
   assert.equal(maskEmail('bozuk'), REDACTED);
+});
+
+test('denetim gerekçesi: telefon ve e-posta silinir; belge no, tarih, tutar ve kimlik kalır (LOG-02, G-110)', () => {
+  for (const phone of ['05321234567', '0532 123 45 67', '+90 (532) 123-45-67', '532 123 45 67', '0212 555 12 34', '+49 151 23456789', '90 532 123 45 67']) {
+    assert.equal(scrubPersonal(`Aradım: ${phone}.`), `Aradım: ${REDACTED}.`, phone);
+  }
+  for (const text of ['Belge 54-0123456 ve SYN-000012', '24.12.2026 15:30, 1.250,00 TL', 'v1.36.2', '01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e', 'Sipariş 123456789012345']) {
+    assert.equal(scrubPersonal(text), text);
+  }
+  assert.ok(!scrubPersonal('ali@example.org').includes('ali@'));
+  // Nesne içindeki metin de aynı kurala girer; `scrubText` (defter dışa aktarma, bildirim) değişmez.
+  assert.deepEqual(mask({ status: 'Tel 0532 123 45 67' }), { status: `Tel ${REDACTED}` });
+  assert.equal(scrubText('Tel 0532 123 45 67'), 'Tel 0532 123 45 67');
 });

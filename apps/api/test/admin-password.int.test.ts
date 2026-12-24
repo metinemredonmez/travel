@@ -585,6 +585,44 @@ test('kod sayacı hesap başınadır: birden çok biletle bölünemez; 10 dakika
   assert.deepEqual(row, { status: 'pending', failed_count: 3 });
 });
 
+test('kod sayacı dolu hesapta: bilinen cihaz girer, açık oturum yeniden doğrulanır; ikisinin de kendi sınırı var (AUT-02, RES-01, G-110)', async () => {
+  const account = createAccount('kodkilit');
+  const { client: own, me } = await signIn(account);
+  await asOwner(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ($1, 'support', 'bootstrap')`, [me.id]);
+  await csrf(own);
+  const device = own.jar.get(ADMIN_DEVICE_COOKIE) ?? '';
+  // Şifreyi bilen ama doğrulayıcısı olmayan biri hesabın kod sayacını doldurur (10 dakikada 8; ilk giriş 1 tüketti).
+  for (let i = 0; i < 2; i += 1) {
+    const stranger = browser();
+    assert.equal((await login(stranger, account.username)).status, 200);
+    for (let k = 0; k < 4; k += 1) await verify(stranger, wrongCode(account));
+  }
+  const locked = browser();
+  assert.equal((await login(locked, account.username)).status, 200);
+  assert.equal((await verify(locked, await nextCode(account))).status, 429, 'bilinmeyen tarayıcı hesabın sayacına takılır');
+
+  // Hesabın sahibi içeride kalır: açık oturumunda yeniden doğrular, kapattıysa bilinen tarayıcısından girer.
+  const again = await call<Problem>('POST', '/admin/v1/auth/password/reauth', own, { password: PASSWORD, code: await nextCode(account) });
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  const known = browser();
+  known.jar.set(ADMIN_DEVICE_COOKIE, device);
+  assert.equal((await login(known, account.username)).status, 200);
+  assert.equal((await verify(known, await nextCode(account))).status, 200);
+
+  // Çalınan cihaz çerezi ya da oturum sınırsız kod denemesi vermez: ikisi de 10 dakikada 8.
+  let refused = 0;
+  for (let i = 0; i < 9 && refused === 0; i += 1) {
+    const thief = browser();
+    thief.jar.set(ADMIN_DEVICE_COOKIE, device);
+    assert.equal((await login(thief, account.username)).status, 200);
+    if ((await verify(thief, wrongCode(account))).status === 429) refused = i + 1;
+  }
+  assert.equal(refused, 8, 'cihazın sayacı: 1 doğru + 7 yanlış denemeden sonra durur');
+  const statuses: number[] = [];
+  for (let i = 0; i < 8; i += 1) statuses.push((await call<Problem>('POST', '/admin/v1/auth/password/reauth', own, { password: PASSWORD, code: wrongCode(account) })).status);
+  assert.deepEqual(statuses, [401, 401, 401, 401, 401, 401, 401, 429]);
+});
+
 /** Başka kaynaklardan gelen denemeleri taklit eder: kimliğin genel bütçesi dolana kadar sayaç doğrudan tüketilir. */
 async function exhaustAccountBudget(identifier: string): Promise<number> {
   const limiter = app.get(RateLimiter);

@@ -354,8 +354,9 @@ write_env() { # $1 dosya  $2 mod  $3 grup; içerik stdin'den. Var olan dosya ezi
   log "$1 yazıldı"
 }
 
-# Süreç başına ayrı ortam dosyası; her süreç yalnız kendi veritabanı rolünü görür. Boş bırakılan değerler sahibin
-# hesaplarından gelir; onlar girilmeden ilgili süreç başlamaz (config.ts bilerek durdurur).
+# Süreç başına ayrı ortam dosyası: sürece yalnız kendi veritabanı rolü verilir. Bu bir yetki sınırı değildir: süreçler
+# aynı sistem kullanıcısıyla çalışır, dosyalar o grubun hepsine açıktır (süreç başına ayrı kullanıcı: G-111). Boş
+# bırakılan değerler sahibin hesaplarından gelir; onlar girilmeden ilgili süreç başlamaz (config.ts bilerek durdurur).
 step_env() {
   local valkey origin="https://$DOMAIN"
   require_secrets PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD VALKEY_PASSWORD \
@@ -463,7 +464,8 @@ EOF
   write_env web.env 0640 "$APP_NAME" <<EOF
 API_INTERNAL_URL=http://127.0.0.1:$API_PORT
 EOF
-  # Göç rolü şema sahibidir; çalışan süreçler bu dosyayı okuyamaz (yalnız root; göç `systemd-run` ile verilir).
+  # Göç rolü şema sahibidir; dosyayı yalnız root okur, değeri göç sürecine `systemd-run` verir. Göç de uygulama
+  # kullanıcısıyla çalışır: o sırada aynı kullanıcının süreçleri göç sürecinin ortamını görebilir (G-111).
   write_env migrator.env 0600 root <<EOF
 APP_PROFILE=prod
 DATABASE_URL_MIGRATOR=$(db_url migrator PG_MIGRATOR_PASSWORD)

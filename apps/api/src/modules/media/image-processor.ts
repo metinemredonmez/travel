@@ -1,20 +1,25 @@
 // Yüklenen görselin güvenli hâle getirilmesi (ADM-03; FIL-01, FIL-02, RES-01). Yalnız worker sürecinde.
-// - Çözme ve yeniden kodlama her dosya için yeni açılan bir alt süreçte (image-child.ts): Node izin modeliyle ağ, dosya
-//   yazma, alt süreç yok; ortam boş; medya deposunu okuyamaz. Süreç tek dosya işler ve öldürülür: bozuk bir dosya
-//   sonrakini etkileyemez.
-// - Sınırlar: açılış 15 sn, iş 45 sn, 50 milyon piksel, çıktı 15 MiB. Aşılırsa süreç öldürülür.
+// - Çözme ve yeniden kodlama her dosya için yeni açılan bir alt süreçte (image-child.ts): Node izin modeliyle JavaScript
+//   tarafında ağ, dosya yazma ve alt süreç yok; ortam boş. Süreç tek dosya işler ve öldürülür: bozuk bir dosya
+//   sonrakini etkileyemez. İzin modeli yerel çözücüyü (libvips) bağlamaz; işletim sistemi sınırı G-111'de.
+// - Sınırlar: açılış 15 sn, iş 45 sn, JPEG 50 ve PNG/WebP 25 milyon piksel, çıktı 15 MiB. Süre aşılırsa süreç öldürülür.
+//   Bellek: Linux'ta alt sürecin fiziksel belleği 100 ms'de bir okunur, 900 MB'ı aşan süreç öldürülür ve dosya
+//   `dimensions` ile reddedilir (geçerli dosyaların ölçülen en yükseği 665 MB). Çekirdeğin koyduğu kesin tavan G-111'de.
 // - Sonuç doğrulanır: içerik imzası bildirilen türle aynı, boyutlar sınır içinde. Doğrulanmayan çıktı kullanılmaz.
 // - Kötü yazılım tarayıcısı yok: savunma, dosyanın piksellerden yeniden üretilmesidir (özgün baytlar saklanmaz).
 // sast-ignore: ts-child-process görsel, izin modeliyle kısıtlanmış alt süreçte yeniden kodlanır (yukarıdaki sınırlar)
 import { type ChildProcess, fork } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Injectable } from '@nestjs/common';
 import { sandboxArgs } from '../../platform/og/og-renderer.js';
 import type { ImageReply } from './image-child.js';
-import { MAX_MEDIA_BYTES, MAX_SIDE, type MediaMime, type RejectReason, sniffMime } from './media-types.js';
+import { MAX_MEDIA_BYTES, MAX_SIDE, type MediaMime, REJECT_REASONS, type RejectReason, sniffMime } from './media-types.js';
 
 const START_TIMEOUT_MS = 15_000;
 const JOB_TIMEOUT_MS = 45_000;
+const MAX_RESIDENT_KB = 900 * 1024;
+const MEMORY_POLL_MS = 100;
 
 export type ImageResult = { ok: true; bytes: Buffer; width: number; height: number } | { ok: false; reason: RejectReason };
 
@@ -42,11 +47,13 @@ export class MediaImageProcessor {
       let phase: 'start' | 'job' = 'start';
       let child: ChildProcess | undefined;
       let timer: NodeJS.Timeout | undefined;
+      let memory: NodeJS.Timeout | undefined;
       let settled = false;
       const done = (outcome: ImageResult | ImageProcessError): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearInterval(memory);
         signal?.removeEventListener('abort', fail);
         if (child !== undefined && child.exitCode === null) child.kill('SIGKILL');
         if (outcome instanceof ImageProcessError) reject(outcome);
@@ -69,12 +76,20 @@ export class MediaImageProcessor {
       const running = child;
       running.on('error', fail);
       running.on('exit', fail);
-      running.on('message', (msg: ImageReply) => {
+      running.on('message', (raw: unknown) => {
+        // Alt süreç güvenilir sayılmaz: biçimsiz ileti burada iş hatası olur, worker'ı düşürmez.
+        const msg = replyOf(raw);
+        if (msg === null) return fail();
         if ('ready' in msg) {
           if (phase === 'job') return;
           phase = 'job';
           clearTimeout(timer);
           timer = setTimeout(fail, jobMs);
+          memory = setInterval(() => {
+            void this.residentKb(running.pid).then((kb) => {
+              if (kb !== null && kb > MAX_RESIDENT_KB) done({ ok: false, reason: 'dimensions' });
+            });
+          }, MEMORY_POLL_MS);
           running.send({ bytes, mime }, (err) => {
             if (err) fail();
           });
@@ -90,9 +105,27 @@ export class MediaImageProcessor {
     return { startMs: START_TIMEOUT_MS, jobMs: JOB_TIMEOUT_MS };
   }
 
+  /** Alt sürecin o anki fiziksel belleği (KB). Yalnız Linux'ta okunur; okunamazsa null (süreç bitmiş ya da başka sistem). */
+  protected async residentKb(pid: number | undefined): Promise<number | null> {
+    if (pid === undefined || process.platform !== 'linux') return null;
+    const status = await readFile(`/proc/${pid}/status`, 'utf8').catch(() => '');
+    const m = /^VmRSS:\s+(\d+) kB$/m.exec(status);
+    return m ? Number(m[1]) : null;
+  }
+
   protected childScript(): string {
     return fileURLToPath(new URL('./image-child.js', import.meta.url));
   }
+}
+
+/** İletinin biçimi: beklenen üç biçimden biri değilse null. */
+function replyOf(raw: unknown): ImageReply | null {
+  if (raw === null || typeof raw !== 'object') return null;
+  const m = raw as Record<string, unknown>;
+  if (m.ready === true) return { ready: true };
+  if (typeof m.reject === 'string') return (REJECT_REASONS as readonly string[]).includes(m.reject) ? { reject: m.reject as RejectReason } : null;
+  if (m.bytes instanceof Uint8Array && typeof m.width === 'number' && typeof m.height === 'number') return { bytes: m.bytes, width: m.width, height: m.height };
+  return null;
 }
 
 /** Alt süreç güvenilir sayılmaz: çıktısı burada yeniden denetlenir. */

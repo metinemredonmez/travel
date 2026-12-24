@@ -1770,6 +1770,60 @@ Bütün menü sayfaları yönetici hesabıyla yeniden açıldı; konsolda beklen
 - Başka bir panel sayfasından gelindiyse tarayıcının geri düğmesi soru sormadan çıkar; aynı sayfa içindeki geri dönüşte sorulur.
 - Çekmecedeki form (birim, sezon, iletişim) kapatılınca yazılanlar sorulmadan silinir.
 
+## 27. Panel ekranlarının güvenlik incelemesi (24.12.2026)
+
+Codex 7. turda bu bölümü yapmamıştı (§26 "Kapsam uyarısı"); inceleme bu depoda Claude tarafından yapıldı. Bağımsız bir üçüncü tarafın
+incelemesi değildir. Kapsam: ADM-01, ADM-02, ADM-03, ADM-07 ve ADM-10 uçları, arkasındaki veritabanı fonksiyonları, worker işleri ve
+panel ekranları. Ortam: yerel `api-admin`, worker, PostgreSQL ve Valkey. Üretim sunucusuna, alan adına ve üçüncü taraflara istek
+atılmadı. Önce meşru işlemin çalıştığı görüldü, sonra tek değişken değiştirildi; yanıt kodu, gövde ve veritabanındaki etki birlikte bakıldı.
+
+Oturumsuz birinin veri okuyabildiği ya da değiştirebildiği bir açık bulunmadı. En ağır bulgu orta önemde (GI-01) ve iki role birden
+sahip, içeriden bir kişiyi gerektiriyordu.
+
+### Doğrulanmış
+
+**Güvenlik bulguları (hepsi düzeltildi, testli; migration 0073):**
+
+| No | Bulgu ve ön koşul | Sınıf | CVSS 3.1 / 4.0 | Düzeltme | Kanıt |
+|---|---|---|---|---|---|
+| GI-01 | Hem veri girişi hem doğrulayıcı rolü olan kişi belge numarasını yazıp, başka bir editör küçük bir düzeltme yaptıktan sonra kendi yazdığı numarayı doğrulayabiliyordu | BUS-01; CWE-841; V2.3.5 | 4.2 `AV:N/AC:H/PR:H/UI:R/S:U/C:N/I:H/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:P/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N` | Bilgiyi yazan herkes tutulur, hiçbiri doğrulayamaz; ekran nedenini yazar | `admin-catalog.int`; `migrations.int` (0073); `docs/denetim/2026-12-24/guvenlik-01-belge-dort-goz.jpg` |
+| GI-02 | Rol talebi, talebi açan kişi adminlikten çıkarıldıktan sonra da onaylanabiliyordu | AZ-05; CWE-863; V8.3.2 | 3.1 `AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:L/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:A/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N` | Onay anında talep sahibi yeniden denetlenir | `migrations.int` (0073) |
+| GI-03 | Yeni rol verilen kişinin eski oturumu açık kalıyor, eski oturum kimliği yeni yetkiyi kazanıyordu | SES-02; CWE-613; V7.2.4 | 3.7 `AV:N/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:N`; `AV:N/AC:L/AT:P/PR:L/UI:P/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N` | Rol verilince açık oturumlar kapanır, kişi yeniden girer | `admin.int`; `migrations.int` (0062, 0073) |
+| GI-04 | Bir hesabın şifresini bilen kişi kod adımındaki sayacı doldurup sahibini girişten ve yeniden doğrulamadan alıkoyabiliyordu | AUT-02; CWE-645; V6.3.1 | 3.7 `AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L`; `AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | Bilinen cihaz ve açık oturum kendi sayacını kullanır | `admin-password.int` |
+| GI-05 | Adminliği düşen kişinin bekleyen kuyruk komutu yine de uygulanıyordu | AZ-05; CWE-863; V8.3.2 | 3.3 `AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:L/A:L`; `AV:N/AC:L/AT:P/PR:H/UI:N/VC:N/VI:L/VA:L/SC:N/SI:N/SA:N` | Worker komutu alırken isteyeni denetler | `migrations.int` (0073) |
+| GI-06 | Gerekçe alanına yazılan telefon ve e-posta, silinemeyen denetim kaydına giriyordu | LOG-02; CWE-532; V16.2.5 | 2.4 `AV:N/AC:L/PR:H/UI:R/S:U/C:L/I:N/A:N`; `AV:N/AC:L/AT:N/PR:H/UI:P/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N` | Hem API'de hem veritabanında maskelenir | `redaction.unit`; `migrations.int` (0073) |
+| GI-07 | Talep haritasındaki "en az 3" eşiği kişi değil arama sayıyordu; üç kez arayan tek kişi görünür oluyordu | DAT-01; CWE-359; V14.2.4 | 2.7 `AV:N/AC:L/PR:H/UI:N/S:U/C:L/I:N/A:N`; `AV:N/AC:L/AT:N/PR:H/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N` | Eşik ayrı kişi sayar | `migrations.int` (0073) |
+| GI-08 | CSV hücresinin içinde `;` ya da sekmeden sonra gelen formül, o ayırıcıyla açılan dosyada çalışabiliyordu | INP-03; CWE-1236; V1.2.10 | 3.1 `AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:L/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:A/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N` | Üç ayırıcı için de metne çevrilir | `apps/admin/lib/csv.test.ts` |
+| GI-09 | Sınırdaki PNG ve WebP dosyası işlenirken yaklaşık 1,1 GB bellek kullanıyordu; tesis başına belge ve günlük yükleme sınırı yoktu | RES-01, FIL-02; CWE-770; V2.4.1 | 2.7 `AV:N/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:L`; `AV:N/AC:L/AT:N/PR:H/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | PNG ve WebP 25 milyon piksel; 900 MB'ı aşan süreç öldürülür; tesis başına 60 belge, günde 900 yükleme isteği | `media.unit`; `media.int` |
+
+**Kayıt ve sağlamlık düzeltmeleri (tek başına saldırı etkisi gösterilemediği için puan verilmedi):**
+
+- **GI-10, istemci adresi (LOG-01, NET-03; CWE-778):** veritabanı fonksiyonlarının yazdığı denetim satırlarında yalnız vekilin adresi vardı; gerçek istemci adresi artık yazılır, ekranda maskelidir. Adresteki `%` bölge eki kabul edilmez, IPv6 maskesi düzeltildi.
+- **GI-11, bozuk metin (INP-01, INP-04; CWE-20):** NUL ya da yarım karakter içeren istek 500 dönüyordu, artık 422. Boşluk ya da görünmeyen karakterle doldurulan gerekçe kabul edilmez.
+- **GI-12, arka plan işleri (BUS-05, FIL-02):** geç işlenen olay kapanmış oylamayı ya da geçmiş günü duyurmaz; plan e-postası 48 saat sonra bayattır. Görsel sürecinin biçimsiz yanıtı worker'ı düşürmez. Yarım kalan yükleme dosyaları süpürülür. SMS kuyruğunda işe yaramayan "yeniden dene" düğmesi kapatıldı.
+
+**Sağlam çıkanlar (çalıştırılarak):** yönetim sözleşmesinde yazılmış bütün uçlar gezildi (`admin-security-matrix.int`): oturumsuz ve sahte çerez
+401, sözleşme dışı rol 403, altı CSRF biçimi 403, yeniden doğrulama isteyen uçlar 401, okumalar `no-store`, alınan rol ve kapatılan oturum
+sonraki istekte geçersiz; reddedilen isteklerde yan etki yok. Onay ile düzenleme ve doğrulama ile düzenleme yarışları, kendi
+gönderdiğini onaylama ve başka tesisin kanıtını kullanma denemeleri reddedildi.
+
+**Testler:** API birim 427/427, API entegrasyon 441/441, veritabanı 106/106, panel 59/59. Tarayıcıda 20 panel sayfası yönetici hesabıyla
+açıldı; konsol hatası ve başarısız istek yok.
+
+### Test edilmedi
+
+- Üretim sunucusunda hiçbir deneme yapılmadı; vekil arkasındaki adres (G-101) yalnız yerelde denendi.
+- Safari ve Firefox.
+- Yerel görsel çözücüye (libvips) yönelik bozuk dosya üretimi (fuzz) yapılmadı.
+
+### Kalan
+
+- **İşletim sistemi sınırı (G-111):** Node izin modeli yerel görsel çözücüyü bağlamaz ve sunucudaki süreçler aynı sistem kullanıcısıyla çalışır. Karar 36'nın gerekçesi bu yüzden düzeltildi. Sunucu düzeni değişeceği için sahibin onayı gerekir.
+- **Panelden kayıt (G-112):** üretimde kapalı; açılmadan önce onay sayfası şifreyi yeniden sormalı.
+- **Kanıt silme (G-113):** yanlış yüklenen kanıt kaldırılamıyor.
+- **Küçük notlar:** talep haritasında görünen bir satırın alt kırılımı 1–2 kişi olabilir; Google ya da Apple bağını kaldırmak aynı kimliğin yeniden bağlanmasını engellemez; `reset-mfa` sonrası ilk giriş yeni doğrulayıcıyı kaydeder, komuttan sonra giriş hemen yapılmalı; genel bakıştaki AI harcaması ve worker sayıları bütün rollere açık (sözleşme böyle).
+- 0073'ten önceki denetim satırlarında gerekçe ve adres olduğu gibi durur; kayıt değiştirilemez.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

@@ -1558,8 +1558,18 @@ Panel kuyruklara (Valkey) bağlanmaz ve gönderim ile analitik tablolarını oku
 - **Yetki (AZ-05, BUS-01):** `app_admin` yalnız taslağın içerik sütunlarını günceller; yayın tablolarına, revizyona, belgeye ve fiyata doğrudan yazamaz. Bu yazmalar migrator sahipli `SECURITY DEFINER` fonksiyonlardandır (`catalog.admin_create_place`, `admin_submit_revision`, `admin_decide_revision` (onay, ret, geri çekme), `admin_verify_license`, `admin_add_price`, `admin_retract_price`, `admin_unpublish_place`): fonksiyon oturumu ve rolü kendisi denetler, kişiyi istekten değil oturumdan alır.
 - **Olaylar:** `app_admin` gönderim kutusuna yalnız `place.published`, `place.unpublished`, `place.location_changed` ve `media.uploaded` yazar; başka olay tetikleyicide 42501 ile düşer (`platform.trg_outbox_admin_event`).
 - **`platform.idempotency_key` satır güvenliği (G-29):** `app_admin` yalnız `actor_kind = 'admin'` satırını görür ve yazar; istemci süreci admin satırını göremez.
-- **Geri alma:** aşağı adım tabloları, fonksiyonları ve sütunları düşürür; örnek veri yüklüyken de çalışır (testte).
+- **Geri alma:** aşağı adım tabloları, fonksiyonları ve sütunları düşürür; örnek veri yüklüyken de çalışır (testte). **Veri kaybı:** emekliye ayrılmış iletişim satırlarını siler ve onlara bağlı dış bağlantı satırları da silinir (`ON DELETE CASCADE`, 0007). Canlı veride geri almadan önce yedek alınır.
 - Test: `packages/db/test/migrations.int.test.ts` (0072).
+
+##### Güvenlik incelemesi düzeltmeleri (G-110; 0073; 24.12.2026)
+
+- **Belge dört gözü (BUS-01):** `catalog.place_draft.license_editor_ids` (§3.4); `catalog.admin_verify_license` listedeki herkesi reddeder.
+- **Rol talebi (AZ-05, SES-02):** `identity.admin_role_decide` talebi açanın hâlâ etkin admin olmasını ister (`invalid-state:requester_not_admin`); rol verilince hedefin açık oturumları `role_changed` nedeniyle kapanır.
+- **Denetim kaydı (LOG-01, LOG-02):** `identity.admin_audit` güvenilen vekilin bildirdiği adresi (`travel.declared_ip` işlem ayarı) `declared_ip` sütununa yazar; gerekçedeki e-posta ve telefon `platform.scrub_reason` ile maskelenir. Eski satırlar değişmez kayıt olduğu için düzeltilmedi.
+- **Kuyruk komutu (AZ-05):** `platform.claim_job_command` adminliği düşen kişinin bekleyen komutunu uygulamaz, `expired` yapar.
+- **Talep haritası (DAT-01):** `platform.admin_search_demand` eşiği arama değil, ayrı kişi sayar.
+- **Bildirim (BUS-05):** `trips.notice_poll_is_open(uuid)`; geç işlenen olay kapanmış oylamayı duyurmaz.
+- Test: `packages/db/test/migrations.int.test.ts` (0073).
 
 ##### `identity.data_export_request` (ACC-07, S)
 
@@ -1900,7 +1910,8 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 | `place_id` | `uuid` | ✗ | PK; FK `place` (CASCADE) | Taslağı olmayan tesis ilk dokunuşta yayındaki içerikle taslak alır (`catalog.ensure_place_draft`) |
 | `document` | `jsonb` | ✗ | Nesne, ≤ 1 MiB | Biçimi `catalog.place_document(place)` ile birebir aynı; ikisi karşılaştırılır (fark görünümü, "yayınlanmamış değişiklik") |
 | `license` | `jsonb` | ✓ | — | `{licenseType, licenseNumber, normalized, holderName}`; yalnız konaklamada |
-| `license_version`, `license_entered_by_admin_id` | — | — | Belge varsa giren kişi zorunlu | Belgeyi giren doğrulayamaz |
+| `license_version`, `license_entered_by_admin_id` | — | — | Belge varsa giren kişi zorunlu | Belge bilgisini son yazan |
+| `license_editor_ids` (0073) | `uuid[]` | ✗ | Yalnız tetikleyici yazar; panel rolünün bu sütunda yazma yetkisi yok | Son olumlu sorgudan beri belge bilgisini yazan herkes; hiçbiri doğrulayamaz |
 | `editor_ids` | `uuid[]` | ✗ | Panel rolü listeden kimseyi çıkaramaz (tetikleyici) | Son onaydan beri taslağı değiştirenler; onaylayan bunlardan biri olamaz |
 | `version` | `integer` | ✗ | İçerik değişince tam bir artar (tetikleyici) | API'deki `AdminPlace.version` ve ETag budur |
 | `updated_by_admin_id`, `created_at`, `updated_at` | — | ✗ | — | — |

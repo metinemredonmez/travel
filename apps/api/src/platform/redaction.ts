@@ -26,6 +26,10 @@ const FREE_TEXT = new Set(['description', 'note', 'notes', 'comment', 'body', 'm
 const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const TR_IBAN_IN_TEXT = /TR(?:[\s.-]{0,3}\d){22,30}/gi;
 const JWT_IN_TEXT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g;
+// Uluslararası biçim (`+90 …`), Türkiye cep ve alan kodlu sabit hat. Uzun sayının ortasındaki parça telefon sayılmaz.
+// 0073 `platform.scrub_reason` aynı deseni kullanır.
+const PHONE_IN_TEXT =
+  /(?<![\w-])(?:\+\d(?:[ ().-]{0,2}\d){7,14}|(?:90[ .-]?)?(?:0[ ]?)?\(?5\d{2}\)?[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}|0[ ]?\(?[2-4]\d{2}\)?[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2})(?![\w-])/g;
 const LONG_SECRET_IN_TEXT = /\b[A-Za-z0-9_-]{32,}\b/g;
 
 export function maskEmail(email: string): string {
@@ -61,6 +65,11 @@ export function scrubText(text: string): string {
     .replace(LONG_SECRET_IN_TEXT, (m) => (/^[0-9a-f-]{36}$/i.test(m) ? m : REDACTED));
 }
 
+/** Denetim kaydı ve log değerleri: `scrubText` kurallarına telefon numarası eklenir (LOG-02). */
+export function scrubPersonal(text: string): string {
+  return scrubText(text).replace(PHONE_IN_TEXT, REDACTED);
+}
+
 function maskValue(key: string | undefined, value: unknown, depth: number): unknown {
   if (key !== undefined) {
     const form = keyForm(key);
@@ -72,7 +81,7 @@ function maskValue(key: string | undefined, value: unknown, depth: number): unkn
     if (FREE_TEXT.has(form)) return summarizeText(value);
   }
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (typeof value === 'string') return scrubText(value);
+  if (typeof value === 'string') return scrubPersonal(value);
   if (typeof value === 'bigint') return value.toString();
   if (value instanceof Date) return value.toISOString();
   if (depth >= MAX_DEPTH) return '[TRUNCATED]';

@@ -3,7 +3,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Transaction } from 'kysely';
 import type { Database } from './database.js';
-import { mask } from './redaction.js';
+import { mask, scrubPersonal } from './redaction.js';
 import { currentRequest } from './request-context.js';
 
 export interface AuditEntry {
@@ -37,7 +37,8 @@ export class AuditRecorder {
         object_id: entry.object.id ?? null,
         trip_id: entry.tripId ?? null,
         outcome: entry.outcome,
-        reason: entry.reason ?? null,
+        // Serbest metin: kayıt değiştirilemediği için e-posta ve telefon yazılmadan önce maskelenir (LOG-02).
+        reason: entry.reason === undefined ? null : scrubPersonal(entry.reason),
         before: entry.before === undefined ? null : JSON.stringify(mask(entry.before)),
         after: entry.after === undefined ? null : JSON.stringify(mask(entry.after)),
         request_id: meta?.requestId ?? null,
