@@ -484,6 +484,7 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'ai-ledger-sweep',
       'data-retention',
       'media-sweep',
+      'weekly-freshness-digest',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     // AI defteri süpürmesi 5 dakikada bir (AI-03).
@@ -492,6 +493,9 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     // AI referans paketi gece (AI-S).
     const reference = await (await queues.queue('ai-reference')).getJobSchedulers(0, -1);
     assert.deepEqual(reference.map((s) => [s.key, s.pattern, s.tz]), [['ai-reference', '35 2 * * *', 'Europe/Istanbul']]);
+    // Tazelik özeti pazartesi 08:00 (ADM-04 AC2).
+    const weekly = await (await queues.queue('weekly-freshness-digest')).getJobSchedulers(0, -1);
+    assert.deepEqual(weekly.map((s) => [s.key, s.pattern, s.tz]), [['weekly-freshness-digest', '0 8 * * 1', 'Europe/Istanbul']]);
     // Analitik saklaması günlük (PLT-01).
     const analytics = await (await queues.queue('analytics-retention')).getJobSchedulers(0, -1);
     assert.deepEqual(analytics.map((s) => [s.key, s.pattern, s.tz]), [['analytics-retention', '55 3 * * *', 'Europe/Istanbul']]);

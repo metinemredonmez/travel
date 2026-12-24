@@ -197,15 +197,8 @@ export const LICENSE_STATE = sql<LicenseState>`CASE
 export const LICENSE_DUE_SOON = sql<boolean>`coalesce(m.superseded_at IS NULL AND m.verification_status = 'verified'
   AND m.expires_at > now() AND (m.next_due_at <= now() OR m.expires_at <= now() + interval '30 days'), false)`;
 
-/** En erken yeniden doğrulama anı (PRD Ek A.6: belge 150, fiyat 45, sezon 90, evcil hayvan ve iletişim 180 gün). */
-const DUE_AT = sql`least(
-  CASE WHEN l.verification_status = 'verified' THEN l.next_due_at END,
-  (SELECT max(o.observed_at) FROM catalog.price_observation o WHERE o.root_place_id = p.id AND o.superseded_at IS NULL) + interval '45 days',
-  (SELECT min((s ->> 'observedAt')::timestamptz) FROM jsonb_array_elements(${DOC} -> 'seasons') s) + interval '90 days',
-  (${DOC} -> 'sources' -> '/petPolicy' ->> 'observedAt')::timestamptz + interval '180 days',
-  (SELECT min((c ->> 'verifiedAt')::timestamptz) FROM jsonb_array_elements(${DOC} -> 'contactChannels') c) + interval '180 days')`;
-export const FRESHNESS = sql<Freshness>`CASE WHEN p.status = 'archived' THEN 'fresh' WHEN ${DUE_AT} <= now() THEN 'overdue'
-  WHEN ${DUE_AT} <= now() + interval '14 days' THEN 'due_soon' ELSE 'fresh' END`;
+/** Tazelik panosuyla aynı kaynak (0074 `catalog.v_freshness`): en erken yeniden doğrulama gününe göre. */
+export const FRESHNESS = sql<Freshness>`coalesce((SELECT f.state FROM catalog.v_freshness f WHERE f.place_id = p.id ORDER BY f.due_at LIMIT 1), 'fresh')`;
 
 export const PLACE_FROM = sql`catalog.place p
   JOIN catalog.v_admin_region g ON g.id = p.region_id

@@ -6,6 +6,7 @@ import { EmailSendHandler } from './email-send.handler.js';
 import { EmailSweepHandler } from './email-sweep.handler.js';
 import { FileMailTransport, MAIL_TRANSPORT, type MailTransport } from './mail-transport.js';
 import { NotificationDigestHandler } from './digest.handler.js';
+import { FreshnessDigestHandler } from './freshness-digest.handler.js';
 import { NoticeMailer } from './notice-mailer.js';
 import { NotifyFanoutHandler } from './notify-fanout.handler.js';
 import { PushDispatcher } from './push-dispatcher.js';
@@ -18,8 +19,8 @@ import { SMS_TRANSPORT } from './sms-transport.js';
 import { SmtpMailTransport } from './smtp-mail-transport.js';
 
 /**
- * worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı, günlük özet, mobil
- * push ve panel giriş kodu SMS'i (40 §12.2).
+ * worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı, günlük özet, haftalık
+ * tazelik özeti, mobil push ve panel giriş kodu SMS'i (40 §12.2).
  */
 @Module({
   providers: [
@@ -37,6 +38,7 @@ import { SmtpMailTransport } from './smtp-mail-transport.js';
     NoticeMailer,
     NotifyFanoutHandler,
     NotificationDigestHandler,
+    FreshnessDigestHandler,
     { provide: PUSH_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => pushTransport(c.push) },
     PushDispatcher,
     PushSendHandler,

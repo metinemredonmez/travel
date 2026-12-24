@@ -216,11 +216,11 @@ Dilimler (50-roadmap E7; ADM-10, ADM-11 ve ADM-12 18.12.2026'da sahip onayıyla 
 | --- | --- | --- | --- |
 | 1 | ADM-S | `admin-web` + `api-admin` + SSO/MFA + yeniden doğrulama — **yapıldı (19.12.2026)**; kapsam: [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) | L |
 | 2 | ADM-07 | Rol yönetimi, ikinci admin onayı, denetim kaydı — **yapıldı (20.12.2026)**; kapsam: [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) | L |
-| 3 | ADM-10 | **Yapıldı (arka uç 23.12.2026: 0063, 0069, 0070, 0071, 11 işlem; ekranlar A-14, A-19, A-20 24.12.2026).** Sistem durumu ve arka plan işleri: 26 kuyruk ve 19 zamanlanmış iş (son başarılı çalışma, bekleyen, hata, yeniden dene, duraklat, şimdi çalıştır), iş geçmişi, outbox gecikmesi; gönderimler (e-posta, push, günlük özet, İYS); analitik raporu ve talep haritası | L |
+| 3 | ADM-10 | **Yapıldı (arka uç 23.12.2026: 0063, 0069, 0070, 0071, 11 işlem; ekranlar A-14, A-19, A-20 24.12.2026).** Sistem durumu ve arka plan işleri: 27 kuyruk ve 20 zamanlanmış iş (son başarılı çalışma, bekleyen, hata, yeniden dene, duraklat, şimdi çalıştır), iş geçmişi, outbox gecikmesi; gönderimler (e-posta, push, günlük özet, İYS); analitik raporu ve talep haritası | L |
 | 4 | ADM-01 | Veri girişi: tesis, birim, aktivite, yeme-içme, fiyat, sezon, kaynak — **yapıldı (24.12.2026; 0072; A-02, A-03)** | XL |
 | 5 | ADM-02 | Belge doğrulama, dört göz, kanıt — **yapıldı (24.12.2026; 0072; A-04, A-05)** | L |
 | 6 | ADM-03 | Fotoğraf yükleme, karantina, yeniden kodlama — **yapıldı (24.12.2026; 0072; A-07)** | L |
-| 7 | ADM-04 | Tazelik panosu ve haftalık özet | M |
+| 7 | ADM-04 | Tazelik panosu ve haftalık özet — **yapıldı (24.12.2026; 0074; A-09, `weekly-freshness-digest`)** | M |
 | 8 | ADM-05 | Dış bağlantı ve affiliate yönetimi | M |
 | 9 | ADM-06 | Bildirim kuyruğu, 24 saat SLA, acil kaldırma | M |
 | 10 | ADM-09 | Bayraklar, ayarlar, sürüm ve geri dönüş, beta kodu üretimi | M |

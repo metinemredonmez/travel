@@ -520,6 +520,93 @@ test('listeler: arama Türkçe harfe duyarsız, süzgeç, sıralama ve imleç; b
   assert.ok(ids.includes(p.id));
 });
 
+interface Task { placeId: string; placeName: string; placeStatus: string; regionId: string; field: string; state: string; hardRule: boolean; hardDeadlineAt: string | null; recordCount: number; refreshedInDraft: boolean; dueAt: string }
+interface Summary { overdue: number; dueSoon: number; items: { regionId: string; field: string; overdue: number; dueSoon: number }[] }
+
+test('tazelik panosu: süzgeç, sayfa, özet ve genel bakış aynı satırları sayar; onaylanan yenileme satırı düşürür (ADM-04, A-09)', async () => {
+  const name = `Tazelik Evi ${run}`;
+  const p = await published({ name });
+  const [u] = (await ok<{ items: Item[] }>(editor, 'GET', `places/${p.id}/units`, null)).items;
+  const tasks = (query = '', who = editor) => ok<Page<Task>>(who, 'GET', `freshness-tasks?regionId=${region}${query}`, null);
+  const mine = async (query = '') => (await tasks(`&limit=100&q=${encodeURIComponent(name)}${query}`)).items;
+  assert.deepEqual(await mine(), [], 'yeni onaylanan tesiste kontrol yok');
+
+  // Fiyat 40 gün önce görülmüş (5 gün kaldı), telefon 181 gün önce doğrulanmış (1 gün geçti).
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  await ok(editor, 'POST', `places/${p.id}/price-observations`, 'PriceObservation',
+    { subjectType: 'unit', subjectId: u?.id, amountKurus: 350_000, basis: 'per_unit_night', dayType: 'any', validFrom: '2026-12-01', validTo: '2027-12-01', observedAt: daysAgo(40), source: 'phone' }, 201);
+  await asOwner(`UPDATE catalog.contact_channel SET verified_at = now() - interval '181 days' WHERE place_id = $1`, [p.id]);
+  const rows = await mine();
+  assert.deepEqual(rows.map((x) => [x.field, x.state, x.recordCount, x.hardRule, x.hardDeadlineAt !== null, x.placeName, x.placeStatus]), [
+    ['contact', 'overdue', 1, false, false, name, 'published'], ['price', 'due_soon', 1, true, true, name, 'published'],
+  ]);
+  for (const x of rows) assert.deepEqual(validate('#/components/schemas/FreshnessTask', { ...x }), []);
+  assert.equal((await place(p.id)).freshness, 'overdue');
+  assert.deepEqual((await mine('&field=price')).map((x) => x.field), ['price']);
+  assert.deepEqual((await mine('&state=overdue')).map((x) => x.field), ['contact']);
+  assert.deepEqual(await mine('&field=license'), []);
+
+  // Sayfa: her satır bir kez, süre sırasında; imleç başka süzgeçle kullanılamaz.
+  const seen: Task[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Page<Task> = await tasks(`&limit=1${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`);
+    seen.push(...page.items);
+    if (cursor === null && page.page.nextCursor !== null) problem(await no(editor, 'GET', `freshness-tasks?state=overdue&cursor=${encodeURIComponent(page.page.nextCursor)}`), 422, 'validation-failed', '#/query/cursor');
+    cursor = page.page.nextCursor;
+  } while (cursor !== null);
+  assert.ok(seen.length >= 2);
+  assert.equal(new Set(seen.map((x) => `${x.placeId}/${x.field}`)).size, seen.length);
+  assert.deepEqual(seen.map((x) => x.dueAt), seen.map((x) => x.dueAt).sort());
+
+  const summary = await ok<Summary>(boss, 'GET', 'freshness-tasks/summary', 'FreshnessSummary');
+  const here = summary.items.filter((x) => x.regionId === region);
+  assert.equal(here.reduce((n, x) => n + x.overdue, 0), seen.filter((x) => x.state === 'overdue').length);
+  assert.equal(here.reduce((n, x) => n + x.dueSoon, 0), seen.filter((x) => x.state === 'due_soon').length);
+  assert.equal(summary.overdue, summary.items.reduce((n, x) => n + x.overdue, 0));
+  assert.equal((await ok<{ freshness: { overdue: number } }>(boss, 'GET', 'overview', 'AdminOverview')).freshness.overdue, summary.overdue);
+
+  // Taslakta yenilenen bilgi sitede hâlâ eskidir: satır onaya kadar kalır.
+  const [channel] = (await ok<{ items: Item[] }>(editor, 'GET', `places/${p.id}/contact-channels`, null)).items;
+  assert.ok(channel);
+  await ok(editor, 'PATCH', `contact-channels/${channel.id}`, 'ContactChannel', { version: channel.version, verifiedAt: now() });
+  assert.deepEqual((await mine('&field=contact')).map((x) => [x.state, x.refreshedInDraft]), [['overdue', true]]);
+  await approve(await submit(await place(p.id), 'update'));
+  assert.deepEqual((await mine()).map((x) => x.field), ['price']);
+
+  for (const who of [moderator, support]) {
+    problem(await no(who, 'GET', 'freshness-tasks'), 403, 'forbidden');
+    problem(await no(who, 'GET', 'freshness-tasks/summary'), 403, 'forbidden');
+  }
+  problem(await no(editor, 'GET', 'freshness-tasks?state=fresh'), 422, 'validation-failed', '#/query/state');
+  problem(await no(editor, 'GET', 'freshness-tasks?field=name'), 422, 'validation-failed', '#/query/field');
+  problem(await no(editor, 'GET', 'freshness-tasks?regionId=x'), 422, 'validation-failed', '#/query/regionId');
+  problem(await no(editor, 'GET', 'freshness-tasks?q=a'), 422, 'validation-failed', '#/query/q');
+});
+
+test('fotoğraf gözden geçirmesi: yalnız editör ve doğrulayıcı; süre bir yıl uzar, kişi ve sayı denetim kaydında (ADM-04, AZ-05, LOG-01)', async () => {
+  const p = await published({ name: `Fotoğraflı Ev ${run}` });
+  problem(await no(editor, 'POST', `places/${p.id}/photo-review`), 409, 'invalid-state');
+  const photo = await evidence(p.id, editor.id, 'waiting');
+  await asOwner(
+    `UPDATE media.media SET kind = 'place_photo', rights_source = 'own', state = 'clean', final_key = 'm/' || id::text, final_prefix = 'public', sniffed_mime = 'image/png', width = 800, height = 600,
+       exif_stripped = true, scanned_at = now(), processed_at = now(), review_due_at = now() - interval '3 days' WHERE id = $1`, [photo]);
+  await asOwner(`INSERT INTO catalog.place_media (place_id, media_id, sort_order, is_cover, alt_text, added_by_admin_id) VALUES ($1, $2, 0, true, 'Göl', $3)`, [p.id, photo, editor.id]);
+  const rows = async () => (await ok<Page<Task>>(editor, 'GET', `freshness-tasks?field=photo&regionId=${region}&limit=100`, null)).items.filter((x) => x.placeId === p.id);
+  assert.deepEqual((await rows()).map((x) => [x.state, x.hardDeadlineAt]), [['overdue', null]]);
+
+  for (const who of [moderator, boss, support]) problem(await no(who, 'POST', `places/${p.id}/photo-review`), 403, 'forbidden');
+  problem(await no(editor, 'POST', `places/${uuidv7()}/photo-review`), 404, 'not-found');
+  assert.equal((await rows()).length, 1);
+
+  assert.deepEqual(await ok(verifier, 'POST', `places/${p.id}/photo-review`, null), { reviewed: 1 });
+  assert.deepEqual(await rows(), []);
+  const { items } = await ok<{ items: { id: string; reviewDueAt: string | null }[] }>(editor, 'GET', `places/${p.id}/media`, null);
+  const due = items.find((x) => x.id === photo)?.reviewDueAt;
+  assert.ok(due && Math.abs(Date.parse(due) - Date.now() - 365 * 86_400_000) < 60_000, String(due));
+  assert.deepEqual((await audit('catalog.photo.review', p.id)).filter((a) => a.outcome === 'success').map((a) => [a.actor_id, a.after]), [[verifier.id, { photos: 1 }]]);
+});
+
 test('aynı anda iki onay: yalnız biri geçer (BUS-04)', async () => {
   const p = await ready();
   await verifyLicense(p);

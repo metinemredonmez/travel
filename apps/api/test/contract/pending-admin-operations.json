@@ -7,7 +7,6 @@
   "GET /admin/v1/beta-invites",
   "GET /admin/v1/config-versions",
   "GET /admin/v1/flags",
-  "GET /admin/v1/freshness-tasks",
   "GET /admin/v1/outbound-links",
   "GET /admin/v1/ranking-versions",
   "GET /admin/v1/reports",

@@ -76,6 +76,7 @@ export interface AdminMediaView {
   height: number | null;
   exifStripped: boolean;
   published: boolean;
+  reviewDueAt: string | null;
   createdAt: string;
   version: number;
 }
@@ -103,6 +104,7 @@ interface MediaRow {
   width: number | null;
   height: number | null;
   exif_stripped: boolean;
+  review_due_at: Date | null;
   uploaded_by_admin_id: string;
   uploaded_by_name: string;
   created_at: Date;
@@ -445,7 +447,8 @@ export class MediaController {
                           FROM catalog.place_media pm WHERE pm.media_id = m.id AND pm.place_id = m.place_id) END AS photo,
              EXISTS (SELECT 1 FROM catalog.place_media pm WHERE pm.media_id = m.id) AS live,
              pl.status = 'published' AND EXISTS (SELECT 1 FROM catalog.place_media pm WHERE pm.media_id = m.id) AS published,
-             m.width, m.height, m.exif_stripped, m.uploaded_by_admin_id, a.display_name AS uploaded_by_name, m.created_at,
+             m.width, m.height, m.exif_stripped, CASE WHEN m.kind = 'place_photo' AND m.state = 'clean' THEN coalesce(m.review_due_at, m.created_at + interval '365 days') END AS review_due_at,
+             m.uploaded_by_admin_id, a.display_name AS uploaded_by_name, m.created_at,
              to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_key, m.version
         FROM media.media m
         JOIN identity.admin_user a ON a.id = m.uploaded_by_admin_id
@@ -588,6 +591,7 @@ function view(m: MediaRow): AdminMediaView {
     height: m.height,
     exifStripped: m.exif_stripped,
     published: m.published,
+    reviewDueAt: m.review_due_at?.toISOString() ?? null,
     createdAt: m.created_at.toISOString(),
     version: m.version,
   };

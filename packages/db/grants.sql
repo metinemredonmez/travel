@@ -412,6 +412,8 @@ GRANT INSERT (id, category, to_address, to_address_hmac, template_code, template
 GRANT SELECT (id, recipient_user_id, recipient_member_id, type, trip_id, title, body, created_at, read_at, expires_at)
   ON notifications.notification TO app_worker;
 GRANT EXECUTE ON FUNCTION notifications.notice_recipient_email(uuid, uuid) TO app_worker;
+-- Haftalık tazelik özeti (0074, ADM-04): worker yalnız bölge ve alan başına sayı ile alıcı adreslerini alır.
+GRANT EXECUTE ON FUNCTION catalog.freshness_digest(), identity.admin_digest_recipients() TO app_worker;
 -- Teslim anında güncel üyelik (D2-02, BUS-05): e-posta ve push gönderilmeden hemen önce alıcının planı yeniden sorulur.
 GRANT EXECUTE ON FUNCTION notifications.recipient_active_trips(uuid, uuid, uuid[]) TO app_worker;
 -- Zamanlanmış bildirimler ve plan yaşam döngüsü (NOT-J): oylamanın son 24 saati, tamamlanma ve arşivleme, "tarih
@@ -590,6 +592,9 @@ GRANT EXECUTE ON FUNCTION catalog.place_document(uuid), catalog.ensure_place_dra
   catalog.admin_verify_license(uuid, uuid, integer, text, text, text, text, timestamptz, uuid, text, text, inet),
   catalog.admin_add_price(uuid, uuid, text, uuid, bigint, text, text, date, date, smallint, timestamptz, text, text, inet),
   catalog.admin_retract_price(uuid, uuid, text, inet) TO app_admin;
+-- Tazelik panosu (0074, ADM-04): satırlar görünümden; fotoğraf gözden geçirmesi yalnız fonksiyonla.
+GRANT SELECT ON catalog.v_freshness TO app_admin;
+GRANT EXECUTE ON FUNCTION catalog.admin_review_photos(uuid, uuid, text, inet) TO app_admin;
 GRANT SELECT ON media.media TO app_admin;
 GRANT INSERT (id, kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes, sha256, rights_source,
   rights_document_media_id, rights_note, review_due_at, upload_expires_at) ON media.media TO app_admin;

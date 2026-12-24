@@ -1571,6 +1571,15 @@ Panel kuyruklara (Valkey) bağlanmaz ve gönderim ile analitik tablolarını oku
 - **Bildirim (BUS-05):** `trips.notice_poll_is_open(uuid)`; geç işlenen olay kapanmış oylamayı duyurmaz.
 - Test: `packages/db/test/migrations.int.test.ts` (0073).
 
+##### Tazelik panosu ve haftalık özet (ADM-04, G-36; 0074; 24.12.2026)
+
+- **Tek kaynak:** `catalog.v_freshness`, tesis ve alan başına tek satır: `place_id`, `region_id`, `category`, `place_status`, `field`, `last_verified_at`, `due_at`, `hard_deadline_at`, `state` (`overdue`, `due_soon`, `fresh`), `record_count`, `refreshed_in_draft`. Süreler PRD Ek A.6; `due_soon` son 14 gün. Pano, tesis listesindeki "Güncellik", genel bakıştaki sayı (`platform.admin_overview`) ve haftalık özet aynı satırları okur.
+- **Ne ölçülür:** yayına çıkmış tesiste yayındaki bilgi, hiç yayımlanmamışta taslak; arşivlenen tesis dışarıda. Taslakta yenilenmiş ama onaylanmamış bilgi satırı düşürmez, `refreshed_in_draft` ile işaretlenir.
+- **Fotoğraf:** `catalog.admin_review_photos(oturum, tesis, istek, adres)` tesisin hazır fotoğraflarının `media.review_due_at` gününü bir yıl ileri alır ve `catalog.photo.review` kaydı yazar; yalnız `ops_editor` ve `ops_verifier`.
+- **Haftalık özet:** `catalog.freshness_digest()` yalnız bölge ve alan başına sayı döner; `identity.admin_digest_recipients()` etkin editör, doğrulayıcı ve yöneticilerin kimliğini ve adresini döner.
+- **Yetki (AZ-05, DAT-01):** `app_admin` görünümü okur ve fotoğraf fonksiyonunu çalıştırır. `app_worker` yalnız özetin iki fonksiyonunu çalıştırır; yönetici tablolarını, görünümü ve tesis adını okuyamaz. `admin_digest_recipients`, worker'ın çalıştırabildiği tek yönetici fonksiyonudur; yetki envanteri testi listeyi birebir sabitler. `app_api` hiçbirini göremez.
+- Test: `packages/db/test/migrations.int.test.ts` (0074).
+
 ##### `identity.data_export_request` (ACC-07, S)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
@@ -1993,6 +2002,7 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 
 - `UNIQUE NULLS NOT DISTINCT (place_id, field, subject_id) WHERE status = 'open'` (tekrar görev açılmaz).
 - İndeks: `(status, due_at) WHERE status = 'open'`.
+- **Uygulama notu (0074, 24.12.2026):** pano bu tabloyu okumaz; satırlar `catalog.v_freshness` ile veriden hesaplanır. Tabloya yalnız belge işi (`license-expiry`, 150. gün) yazar; kayıtlar geçmiş olarak durur.
 
 ##### `catalog.place_embedding` (§7) **[Ertelenen faz, MVP'de uygulanmaz]**
 
@@ -2015,7 +2025,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `catalog.v_published_place` | Yayımlanmış ve (konaklamada) geçerli belgeli tesisler; belge türü, no ve doğrulama tarihi dahil (§4.1) | `app_api`, `app_worker` |
 | `catalog.v_published_unit`, `catalog.v_published_experience`, `catalog.v_published_place_tag`, `catalog.v_published_contact`, `catalog.v_published_media` | Yalnız yayımlanmış tesislere ait alt kayıtlar | `app_api` |
 | `catalog.v_current_price` | Güncel (devralınmamış) gözlemler; `age_days`; 90 günü aşan gözlem satır olarak döner ama `display_allowed = false` (PLC-02 AC2) | `app_api` |
-| `catalog.v_freshness` | Ek A.6 SLA durumları (admin panosu) | `app_admin` |
+| `catalog.v_freshness` | Ek A.6 SLA durumları: tesis ve alan başına tek satır (0074; admin panosu, liste, genel bakış, haftalık özet) | `app_admin` |
 
 ---
 #### 3.3 `geo`
@@ -5052,7 +5062,7 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
     - iki rolün ayrıcalıksız olduğu ve birbirine `SET ROLE` yapamadığı;
     - `app_api` ile `notifications.email_outbox` ve `platform.outbox` okumanın reddedildiği;
     - `app_worker` ile `identity` tablolarının okunamadığı ve `email_outbox`'tan silinemediği.
-  - `app_worker`'ın `identity` ve admin tablolarına erişimi yok; bölüm yönetimi fonksiyonları ilgili işler yazılınca eklenecek.
+  - `app_worker`'ın `identity` ve admin tablolarına erişimi yok (24.12.2026: haftalık özetin alıcı adresleri yalnız `identity.admin_digest_recipients()` ile gelir, 0074); bölüm yönetimi fonksiyonları ilgili işler yazılınca eklenecek.
 - **Uygulama notu (11.12.2026, CAT-01 + PLC-02, migration `0006_catalog_core`):**
   - `app_api` katalogda yalnız yayın görünümlerini okur: `v_published_region`, `v_published_place`, `v_published_unit`, `v_published_experience`, üç etiket görünümü, `v_published_season`, `v_current_price`. `v_published_contact` ve `v_published_media` görünümleri oluşturuldu ama bu dilimde açılmadı (PLC-03, ADM-03). `geo` ve `media` şemalarında api ve worker'ın yetkisi yok. (12.12.2026: `v_published_contact` PLC-03 ile açıldı; aşağıdaki not.)
   - `app_worker` belge süresi süpürmesi için yalnız şu sütunları kullanır: `catalog.license` (id, place_id, verification_status, superseded_at, expires_at, next_due_at, version okuma; verification_status, updated_at, version yazma), `catalog.place` (id, category, status, version okuma; status, suspended_at, suspension_reason, updated_at, version yazma), `catalog.freshness_task` (görev ekleme), `platform.state_transition_rule` (okuma), `platform.outbox` (INSERT; olayı aynı transaction'da yazar). Belge sahibi, kanıt, fiyat ve iletişim okunamaz.

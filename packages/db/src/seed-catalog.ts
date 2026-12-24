@@ -256,6 +256,7 @@ export async function seedCatalogSamples(q: Q): Promise<void> {
      VALUES ('unit', $1, $2, 55500, 'per_unit_night', 'any', current_date - 6, current_date + 180, now() - interval '6 days', 'phone', $3)`,
     [id(0x31), P.placeLicensePending, S.adminSubmitter],
   );
+  await freshness(q);
 }
 
 async function insertMedia(q: Q, m: SampleMedia): Promise<void> {
@@ -304,6 +305,27 @@ async function licenses(q: Q): Promise<void> {
   await q(`UPDATE catalog.place SET status = 'suspended', suspended_at = now() - interval '20 days', suspension_reason = 'license_expired' WHERE id = $1`, [P.placeSuspended]);
   await q('UPDATE catalog.place_draft SET document = catalog.place_document(place_id), editor_ids = $2 WHERE place_id = $1', [P.placeSuspended, []]);
   await q(`UPDATE catalog.place SET status = 'archived', archived_at = now() - interval '12 days' WHERE id = $1`, [P.placeArchived]);
+}
+
+/**
+ * Tazelik panosu (A-09): geciken satırlar yalın fikstürden gelir (belge, fiyat, sezon, iletişim, fotoğraf). Buradakiler
+ * günü yaklaşanlar ve taslakta yenilenip onay bekleyen bilgi.
+ */
+async function freshness(q: Q): Promise<void> {
+  await q(
+    `INSERT INTO catalog.price_observation (subject_type, unit_id, root_place_id, amount_kurus, basis, day_type, valid_from, valid_to, observed_at, source, observed_by_admin_id)
+     VALUES ('unit', $1, $2, 72000, 'per_unit_night', 'holiday', current_date - 36, current_date + 120, now() - interval '36 days', 'phone', $3)`,
+    [S.unitCampPitch, S.placeCamp, S.adminSubmitter],
+  );
+  await q(`UPDATE catalog.contact_channel SET verified_at = now() - make_interval(days => CASE WHEN place_id = $1 THEN 172 ELSE 186 END) WHERE place_id = ANY($2::uuid[]) AND verified_at IS NOT NULL`, [S.placeAtv, [S.placeAtv, S.placeGlamping]]);
+  await q('UPDATE catalog.place_draft SET document = catalog.place_document(place_id) WHERE place_id = ANY($1::uuid[])', [[S.placeAtv, S.placeGlamping]]);
+  // Editör telefonu dün yeniden doğruladı, değişikliği henüz onaya göndermedi: sitede eski tarih görünür.
+  await q(
+    `UPDATE catalog.place_draft SET version = version + 1, editor_ids = ARRAY[$2::uuid], updated_by_admin_id = $2, updated_at = now() - interval '1 day',
+       document = jsonb_set(document, '{contactChannels}', (SELECT jsonb_agg(c || jsonb_build_object('verifiedAt', $3::text)) FROM jsonb_array_elements(document -> 'contactChannels') c))
+      WHERE place_id = $1`,
+    [S.placeGlamping, S.adminSubmitter, new Date(Date.now() - 86_400_000).toISOString()],
+  );
 }
 
 /** Revizyonlar: üçü bekliyor, geçmişte her karar en az bir kez. */

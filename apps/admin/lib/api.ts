@@ -52,6 +52,9 @@ export type LicenseVerification = AdminSchemas['LicenseVerification'];
 export type Revision = AdminSchemas['Revision'];
 export type DiffEntry = AdminSchemas['DiffEntry'];
 export type AdminMedia = AdminSchemas['AdminMedia'];
+// ADM-04: tazelik panosu (A-09).
+export type FreshnessTask = AdminSchemas['FreshnessTask'];
+export type FreshnessSummary = AdminSchemas['FreshnessSummary'];
 export type UploadRequest = AdminSchemas['UploadRequestInput'];
 export type UploadTicket = AdminSchemas['UploadTicket'];
 export const ADMIN_ROLES: readonly AdminRole[] = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
@@ -337,6 +340,11 @@ export const api = {
     call<PriceObservation>('POST', `/admin/v1/places/${seg(placeId)}/price-observations`, input),
   retractPriceObservation: (observationId: string) => call<void>('DELETE', `/admin/v1/price-observations/${seg(observationId)}`),
   // A-05 Belge doğrulama (ADM-02; İL-01). Belgesi girilmemiş tesiste okuma 404 döner.
+  // A-09 Tazelik (ADM-04): satırlar veriden hesaplanır; yalnız fotoğraf gözden geçirmesi buradan yazılır.
+  freshnessTasks: (q: { field?: string; state?: string; regionId?: string; q?: string; cursor?: string }) =>
+    call<Page<FreshnessTask>>('GET', `/admin/v1/freshness-tasks?${qs({ ...q, limit: '50' })}`),
+  freshnessSummary: () => call<FreshnessSummary>('GET', '/admin/v1/freshness-tasks/summary'),
+  reviewPlacePhotos: (placeId: string) => call<{ reviewed: number }>('POST', `/admin/v1/places/${seg(placeId)}/photo-review`),
   licenses: (q: { status?: string; q?: string; cursor?: string }) =>
     call<Page<LicenseListItem>>('GET', `/admin/v1/licenses?${qs({ ...q, limit: '50' })}`),
   license: async (placeId: string): Promise<AdminLicense | null> => {

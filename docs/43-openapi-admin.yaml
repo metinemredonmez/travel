@@ -5494,12 +5494,74 @@ paths:
       x-controls: [BUS-01, BUS-02, LOG-01]
       x-prd-stories: [ADM-06]
       x-prd-a8: admin
+  "/admin/v1/places/{placeId}/photo-review":
+    post:
+      operationId: adminReviewPlacePhotos
+      tags: [Tazelik]
+      summary: Fotoğrafları gözden geçirdim
+      description: "Tesisin bütün temiz fotoğraflarının kullanım hakkı ve güncelliği gözden geçirildi; sonraki gözden geçirme 365 gün sonraya yazılır (PRD Ek A.6). Kişi ve fotoğraf sayısı denetim kaydına yazılır. Fotoğrafı olmayan ya da arşivlenen tesiste 409 `invalid-state`."
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: Kaydedildi.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reviewed]
+                additionalProperties: false
+                properties:
+                  reviewed:
+                    type: integer
+                    minimum: 1
+                    description: Gözden geçirildi sayılan fotoğraf.
+              example:
+                reviewed: 4
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-04, AZ-05, LOG-01]
+      x-prd-stories: [ADM-04]
+      x-prd-a8: admin
   "/admin/v1/freshness-tasks":
     get:
       operationId: adminListFreshnessTasks
       tags: [Tazelik]
       summary: Tazelik panosu
-      description: Ek A.6 SLA'larına göre yaklaşan ve geçmiş doğrulamalar (ADM-04).
+      description: "Ek A.6 SLA'larına göre günü geçmiş ve 14 gün içinde gelecek doğrulamalar (ADM-04). Tesis ve alan başına bir satır; arşivlenen tesis yok. Yayımlanmış tesiste sitede görünen bilgi, hiç yayımlanmamışta taslak ölçülür. Satır veriden hesaplanır, bilgi yenilenince düşer. Sıra: günü en eski olan önce."
       parameters:
         - name: field
           in: query
@@ -5521,6 +5583,14 @@ paths:
           description: Bölge.
           schema:
             $ref: "#/components/schemas/Uuid"
+        - name: q
+          in: query
+          required: false
+          description: "Tesis adı araması (2–60)."
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -5555,15 +5625,19 @@ paths:
                     $ref: "#/components/schemas/PageInfo"
               example:
                 items:
-                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  - placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                    placeStatus: published
                     regionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    regionName: Sapanca–Kartepe
                     field: license
-                    lastVerifiedAt: "2026-12-11T09:30:00Z"
+                    lastVerifiedAt: "2026-07-14T09:30:00Z"
                     dueAt: "2026-12-11T09:30:00Z"
-                    state: due_soon
-                    hardRule: false
+                    hardDeadlineAt: "2027-01-10T09:30:00Z"
+                    state: overdue
+                    hardRule: true
+                    recordCount: 1
+                    refreshedInDraft: false
                 page:
                   nextCursor: örnek
                   limit: 20
@@ -5575,6 +5649,61 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-04]
+      x-prd-a8: admin
+  "/admin/v1/freshness-tasks/summary":
+    get:
+      operationId: adminGetFreshnessSummary
+      tags: [Tazelik]
+      summary: Tazelik özeti
+      description: "Geciken ve 14 gün içinde günü gelecek doğrulamaların bölge ve alan başına sayısı; haftalık özet e-postasıyla aynı kaynak (ADM-04 AC2)."
+      responses:
+        "200":
+          description: Özet.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreshnessSummary"
+              example:
+                overdue: 3
+                dueSoon: 1
+                items:
+                  - regionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    regionName: Sapanca–Kartepe
+                    field: price
+                    overdue: 3
+                    dueSoon: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -12845,6 +12974,10 @@ components:
         published:
           type: boolean
           description: Yayındaki tesis sayfasında kullanılıyor.
+        reviewDueAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Temiz tesis fotoğrafında yeniden gözden geçirme günü (`adminReviewPlacePhotos`); öteki dosyalarda `null`."
         createdAt:
           type: string
           format: date-time
@@ -12972,31 +13105,79 @@ components:
       additionalProperties: false
     FreshnessTask:
       type: object
-      required: [id, placeId, placeName, regionId, field, dueAt, state, hardRule]
+      required: [placeId, placeName, placeStatus, regionId, regionName, field, lastVerifiedAt, dueAt, hardDeadlineAt, state, hardRule, recordCount, refreshedInDraft]
+      additionalProperties: false
       properties:
-        id:
-          $ref: "#/components/schemas/Uuid"
         placeId:
           $ref: "#/components/schemas/Uuid"
         placeName:
           type: string
+        placeStatus:
+          type: string
+          enum: [draft, in_review, published, suspended]
         regionId:
           $ref: "#/components/schemas/Uuid"
+        regionName:
+          type: string
         field:
           type: string
           enum: [license, price, season, pet_policy, contact, photo]
         lastVerifiedAt:
-          type: [string, "null"]
+          type: string
           format: date-time
+          description: Alandaki en eski kaydın son doğrulanma anı.
         dueAt:
           type: string
           format: date-time
+          description: "Yeniden doğrulama günü: belge 150, fiyat 45, sezon 90, evcil hayvan ve iletişim 180, fotoğraf 365 gün sonra (PRD Ek A.6)."
+        hardDeadlineAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Belgede yayından düşme (180. gün), fiyatta gizlenme (90. gün) anı; öteki alanlarda `null`."
         state:
           type: string
           enum: [due_soon, overdue]
         hardRule:
           type: boolean
           description: "Sert kural: belge 180. gün yayından düşme, fiyat 90. gün gizleme (PRD Ek A.6)."
+        recordCount:
+          type: integer
+          minimum: 1
+          description: Alanda günü geçen (`overdue`) ya da 14 gün içinde gelecek (`due_soon`) kayıt sayısı.
+        refreshedInDraft:
+          type: boolean
+          description: "Bilgi taslakta yenilendi ama yayına onaylanmadı; sitede eskisi görünür."
+    FreshnessSummary:
+      type: object
+      required: [overdue, dueSoon, items]
+      additionalProperties: false
+      properties:
+        overdue:
+          type: integer
+          minimum: 0
+        dueSoon:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            type: object
+            required: [regionId, regionName, field, overdue, dueSoon]
+            additionalProperties: false
+            properties:
+              regionId:
+                $ref: "#/components/schemas/Uuid"
+              regionName:
+                type: string
+              field:
+                type: string
+                enum: [license, price, season, pet_policy, contact, photo]
+              overdue:
+                type: integer
+                minimum: 0
+              dueSoon:
+                type: integer
+                minimum: 0
     AffiliatePartner:
       type: object
       required: [id, name, allowedDomains, disclosure, active, version]

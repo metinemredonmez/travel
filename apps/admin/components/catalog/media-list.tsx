@@ -51,7 +51,7 @@ export function MediaTable({ rows, onOpen, showPlace, toolbar }: { rows: AdminMe
 }
 
 export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: AdminMedia; onClose: () => void; onChanged: (next: AdminMedia | null) => unknown; linkPlace: boolean }) {
-  const { m, t, c, time, number, allowed } = useCatalog();
+  const { m, t, c, time, day, number, allowed } = useCatalog();
   const p = t.media;
   const toast = useToast();
   const remove = useWrite(async () => onChanged(await api.mediaItem(media.id)));
@@ -91,6 +91,7 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
         {photo && !editable && <FieldRow label={c.field.alt ?? ''} value={media.alt ?? p.altMissing} />}
         {photo && !editable && <FieldRow label={c.field.sortOrder ?? ''} value={number(media.sortOrder ?? 0)} />}
         <FieldRow label={p.size} value={`${t.upload.megabytes(number(Math.max(0.1, Math.round(media.sizeBytes / 104_857.6) / 10)))}${media.width && media.height ? ` · ${number(media.width)} × ${number(media.height)}` : ''}`} />
+        {photo && media.reviewDueAt && <FieldRow label={p.reviewDue} value={day(media.reviewDueAt)} />}
         {media.exifStripped === true && <FieldRow label={p.exif} value={p.exifDone} />}
         <FieldRow label={p.uploaded} value={time(media.createdAt)} />
         <FieldRow label={p.uploadedBy} value={media.uploadedByName ?? m.ops.none} />

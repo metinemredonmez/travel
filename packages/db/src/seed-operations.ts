@@ -65,6 +65,7 @@ async function jobs(q: Q): Promise<void> {
     ['iys-sync', 60, 24, 320], ['media-sweep', 60, 24, 35], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
     ['partition-maintenance', 1440, 7, 240], ['radar-retention', 1440, 7, 130], ['notification-digest', 1440, 7, 900],
     ['trip-weather-alert', 1440, 7, 260], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
+    ['weekly-freshness-digest', 4500, 1, 420],
   ];
   for (const [queue, every, count, ms] of regular) {
     await q(
@@ -129,7 +130,7 @@ async function deliveries(q: Q): Promise<void> {
     [11, 'admin_register_verify', 'security', 'sent', 1, null, 760], [12, 'admin_password_reset', 'security', 'failed', 5, 'smtp_rcpt_550', 900],
     [13, 'guest_rejoin_code', 'security', 'sent', 1, null, 1000], [14, 'login_code', 'security', 'sent', 1, null, 1100],
     [15, 'daily_digest', 'transactional', 'sent', 1, null, 1740], [16, 'login_code', 'security', 'sent', 1, null, 2900],
-    [17, 'trip_notice', 'transactional', 'sent', 1, null, 4300], [18, 'link_identity_code', 'security', 'expired', 1, 'expired', 5200],
+    [17, 'trip_notice', 'transactional', 'sent', 1, null, 4300], [19, 'admin_freshness_digest', 'transactional', 'sent', 1, null, 4500], [18, 'link_identity_code', 'security', 'expired', 1, 'expired', 5200],
   ];
   for (const [n, template, category, status, attempts, error, ago] of mails) {
     await q(

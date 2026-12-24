@@ -10,6 +10,7 @@ export interface CatalogCodes {
   suspension: Record<string, string>;
   suspendReason: Record<string, string>;
   freshness: Record<string, string>;
+  freshnessField: Record<string, string>;
   license: Record<string, string>;
   licenseType: Record<string, string>;
   source: Record<string, string>;
@@ -66,6 +67,7 @@ export const catalogCodesTr: CatalogCodes = {
   },
   suspendReason: { official_notice: 'Resmî bildirim', license_issue: 'Belge sorunu', user_report: 'Kullanıcı bildirimi', closed: 'Tesis kapandı', other: 'Başka bir neden' },
   freshness: { fresh: 'Güncel', due_soon: 'Yakında kontrol edilmeli', overdue: 'Kontrol gecikti' },
+  freshnessField: { license: 'Belge', price: 'Fiyat', season: 'Sezon', contact: 'İletişim', pet_policy: 'Evcil hayvan', photo: 'Fotoğraf' },
   license: { missing: 'Belge girilmedi', unverified: 'Doğrulanmadı', verified: 'Doğrulandı', due_soon: 'Yeniden doğrulama yaklaştı', expired: 'Süresi doldu', invalid: 'Geçersiz' },
   licenseType: {
     tourism_operation: 'Turizm işletmesi belgesi', simple_accommodation: 'Basit konaklama turizm işletmesi belgesi',
@@ -124,6 +126,7 @@ export const catalogCodesTr: CatalogCodes = {
   },
   auditAction: {
     'catalog.license.update': 'Belge bilgisi değiştirildi', 'catalog.license.verify': 'Belge sorgusu kaydedildi',
+    'catalog.photo.review': 'Fotoğraflar gözden geçirildi',
     'media.upload.request': 'Dosya yükleme başlatıldı', 'media.upload.write': 'Dosya gönderildi', 'media.upload.complete': 'Dosya yüklendi',
     'media.file.clean': 'Dosya denetimden geçti', 'media.file.reject': 'Dosya denetimde reddedildi', 'media.file.delete': 'Dosya silindi',
     'media.evidence.link': 'Belge görüntüsü için adres alındı', 'media.evidence.download': 'Belge görüntüsü açıldı',
@@ -166,6 +169,7 @@ export const catalogCodesEn: CatalogCodes = {
   },
   suspendReason: { official_notice: 'Official notice', license_issue: 'Licence problem', user_report: 'User report', closed: 'Place closed', other: 'Another reason' },
   freshness: { fresh: 'Up to date', due_soon: 'Check due soon', overdue: 'Check overdue' },
+  freshnessField: { license: 'Licence', price: 'Price', season: 'Season', contact: 'Contact', pet_policy: 'Pets', photo: 'Photo' },
   license: { missing: 'No licence entered', unverified: 'Not verified', verified: 'Verified', due_soon: 'Re-check due soon', expired: 'Expired', invalid: 'Invalid' },
   licenseType: {
     tourism_operation: 'Tourism operation licence', simple_accommodation: 'Simple accommodation licence',
@@ -224,6 +228,7 @@ export const catalogCodesEn: CatalogCodes = {
   },
   auditAction: {
     'catalog.license.update': 'Licence details changed', 'catalog.license.verify': 'Licence check recorded',
+    'catalog.photo.review': 'Photos reviewed',
     'media.upload.request': 'File upload started', 'media.upload.write': 'File sent', 'media.upload.complete': 'File uploaded',
     'media.file.clean': 'File passed the check', 'media.file.reject': 'File rejected by the check', 'media.file.delete': 'File deleted',
     'media.evidence.link': 'Link to a document image issued', 'media.evidence.download': 'Document image opened',

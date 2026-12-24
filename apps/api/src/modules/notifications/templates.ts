@@ -8,7 +8,7 @@ export interface RenderedEmail {
 export interface RenderContext {
   appPublicOrigin: string;
   /**
-   * Yönetim panelinin sabit origin'i (worker `ADMIN_PUBLIC_ORIGIN`; MAIL-01). Yalnız admin güvenlik e-postaları (0065)
+   * Yönetim panelinin sabit origin'i (worker `ADMIN_PUBLIC_ORIGIN`; MAIL-01). Yalnız admin e-postaları (0065, 0074)
    * kullanır; yoksa bu e-postalar `template_origin_missing` ile gönderilmez.
    */
   adminPublicOrigin?: string | null;
@@ -251,12 +251,53 @@ const adminPasswordChanged: Renderer = (_payload, _secret, ctx) => {
   };
 };
 
+/** Haftalık tazelik özetindeki alan adları (ADM-04 AC2; PRD Ek A.6). */
+const FRESHNESS_FIELDS: Record<string, string> = {
+  license: 'belge',
+  price: 'fiyat',
+  season: 'sezon',
+  pet_policy: 'evcil hayvan',
+  contact: 'iletişim',
+  photo: 'fotoğraf',
+};
+const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
+/** Panoyu görebilen yöneticilere haftalık özet: bölge ve alan başına sayı. Tesis adı ve kişisel veri yok (DAT-01). */
+const adminFreshnessDigest: Renderer = (payload, _secret, ctx) => {
+  const origin = adminOrigin(ctx);
+  const { overdue, dueSoon, regions, more } = payload;
+  if (!count(overdue) || !count(dueSoon) || !count(more) || !Array.isArray(regions)) throw new Error('template_data_invalid');
+  const rows = (regions as Record<string, unknown>[]).map((r) => {
+    const name = str(r.name, 120);
+    const fields = Object.entries((r.overdue ?? {}) as Record<string, unknown>);
+    if (!name || fields.length === 0 || fields.some(([f, n]) => FRESHNESS_FIELDS[f] === undefined || !count(n))) throw new Error('template_data_invalid');
+    const total = fields.reduce((sum, [, n]) => sum + (n as number), 0);
+    return `- ${name}: ${total} (${fields.map(([f, n]) => `${FRESHNESS_FIELDS[f]} ${n as number}`).join(', ')})`;
+  });
+  return {
+    subject: overdue > 0 ? `Tazelik özeti: ${overdue} kontrol gecikti` : `Tazelik özeti: ${dueSoon} kontrol yaklaşıyor`,
+    text: [
+      `Geciken kontrol: ${overdue}`,
+      `Önümüzdeki 14 günde günü gelecek kontrol: ${dueSoon}`,
+      '',
+      ...(rows.length > 0 ? ['Gecikenler, bölge ve bilgi türüne göre:', ...rows, ...(more > 0 ? [`- ${more} bölge daha panoda`] : []), ''] : []),
+      'Süresi biten belgeyle konaklama yayından düşer; 90 günü geçen fiyat sitede gizlenir.',
+      `Tazelik panosu: ${origin}/tazelik`,
+      '',
+      'Bu özet her pazartesi, tesis verisine bakan yöneticilere gönderilir.',
+      '',
+    ].join('\r\n'),
+  };
+};
+
 const TEMPLATES: Record<string, Renderer> = {
   // 0065 (ADM-14): yönetim paneli kayıt doğrulama, kayıtlı adres bildirimi, şifre yenileme ve şifre değişti bildirimi.
   'admin_register_verify@1': adminRegisterVerify,
   'admin_register_exists@1': adminRegisterExists,
   'admin_password_reset@1': adminPasswordReset,
   'admin_password_changed@1': adminPasswordChanged,
+  // ADM-04: haftalık tazelik özeti (işlem iletisi).
+  'admin_freshness_digest@1': adminFreshnessDigest,
   // ACC-05: hesap silme planlandı (güvenlik iletisi).
   'account_deletion_scheduled@1': accountDeletionScheduled,
   // NOT-02: bildirim e-postaları (işlem iletisi; pazarlama değil).

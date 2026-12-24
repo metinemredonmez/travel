@@ -752,6 +752,11 @@ const APP_API_PRIVILEGES = [
   'function:platform.record_api_heartbeat(uuid,integer,boolean):EXECUTE',
 ];
 
+/**
+ * Adında admin geçen ve worker'ın çalıştırabildiği tek nesne: haftalık özetin alıcı adresleri (0074). Yönetici tablolarına
+ * yetki yoktur; bu listeye ekleme bilinçli bir yetki kararıdır (AZ-05).
+ */
+const WORKER_ADMIN_FUNCTIONS = ['function:identity.admin_digest_recipients():EXECUTE'];
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
   // Medya işleme ve süpürme (ADM-03; 0072): sonuç alanlarını yazar; tür, tesis, yükleyen ve hak kaydını yazamaz, satır silemez.
@@ -850,6 +855,9 @@ const APP_WORKER_PRIVILEGES = [
   'function:identity.due_iys_consents(integer):EXECUTE',
   'function:identity.mark_iys_consents(uuid[],text):EXECUTE',
   'function:identity.marketing_email_allowed(text):EXECUTE',
+  // Haftalık tazelik özeti (0074, ADM-04): bölge ve alan başına sayı ile özetin alıcı adresleri; tablolara yetki yok.
+  'function:catalog.freshness_digest():EXECUTE',
+  ...WORKER_ADMIN_FUNCTIONS,
   // 0059 (D5-07, D5-09): taşıyıcıya devirden hemen önce bağlantının alıcısı ve güncel karar.
   'function:identity.marketing_delivery_check(text,bytea):EXECUTE',
   'notifications.email_outbox(id):INSERT',
@@ -1004,7 +1012,10 @@ test('uygulama rollerinin yetki envanteri beklenenle birebir aynı; admin nesnes
   assert.deepEqual(api.filter((l) => /admin|backoffice/i.test(l)), [], 'app_api admin nesnesine yetki almış');
   assert.deepEqual(api, [...APP_API_PRIVILEGES].sort());
   const worker = await privileges('app_worker');
-  assert.deepEqual(worker.filter((l) => /admin|backoffice/i.test(l)), [], 'app_worker admin nesnesine yetki almış');
+  assert.deepEqual(worker.filter((l) => /admin|backoffice/i.test(l)), WORKER_ADMIN_FUNCTIONS, 'app_worker admin nesnesine yetki almış');
+  for (const table of ['admin_user', 'admin_role_assignment', 'admin_local_credential']) {
+    await assert.rejects(query(workerUrl, `SELECT 1 FROM identity.${table}`), /permission denied/, table);
+  }
   assert.deepEqual(worker, [...APP_WORKER_PRIVILEGES].sort());
 });
 
@@ -10867,6 +10878,125 @@ test('Güvenlik incelemesi (0073; AZ-05, BUS-01, BUS-05, DAT-01, LOG-01, LOG-02)
        pg_get_functiondef('identity.admin_role_decide(uuid,uuid,boolean,integer,text,text,inet)'::regprocedure) LIKE '%requester_not_admin%' AS d,
        pg_get_functiondef('platform.claim_job_command()'::regprocedure) LIKE '%requester_not_admin%' AS e`),
     [{ a: null, b: null, c: 0, d: false, e: false }],
+  );
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Tazelik panosu (0074; ADM-04, AZ-05, LOG-01, DAT-01): yayında görünen en eski bilgi ölçülür, taslakta yenilenen işaretlenir, yenilenen satır düşer; fotoğraf gözden geçirmesi yetkiyle ve denetim kaydıyla; özet, genel bakış ve pano aynı sayıyı verir; alıcı yalnız panoyu görebilen etkin kişi; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  type State = { state: string; n: number; draft: boolean };
+  const row = `SELECT state, record_count AS n, refreshed_in_draft AS draft FROM catalog.v_freshness`;
+
+  // 1. Örnek veri: geciken, yaklaşan ve taslakta yenilenen satır var; arşivdeki tesis yok; aynı alan için tek satır.
+  const all = await query<{ place: string; field: string; state: string }>(migratorUrl, 'SELECT place_id AS place, field, state FROM catalog.v_freshness');
+  assert.equal(new Set(all.map((r) => `${r.place}/${r.field}`)).size, all.length);
+  assert.ok(!all.some((r) => r.place === SAMPLE_IDS.placeArchived));
+  assert.deepEqual([...new Set(all.filter((r) => r.state === 'overdue').map((r) => r.field))].sort(), ['contact', 'license', 'photo', 'price', 'season']);
+  assert.deepEqual(all.filter((r) => r.state === 'due_soon').map((r) => r.field).sort(), ['contact', 'price']);
+  assert.deepEqual(await query(migratorUrl, `${row} WHERE place_id = '${S.placeGlamping}' AND field = 'contact'`), [{ state: 'overdue', n: 1, draft: true }]);
+
+  // 2. Kurallar. Fiyatta sitenin gösterebileceği en eski gözlem sayılır; geri çekilen ve tarihi geçen sayılmaz.
+  await inRollback(async ({ q }) => {
+    const of = async (field: string, place: string = S.placeCamp) => (await q<State>(`${row} WHERE place_id = '${place}' AND field = '${field}'`))[0];
+    const price = (days: number, validTo: string) => q(`INSERT INTO catalog.price_observation (subject_type, unit_id, root_place_id, amount_kurus, basis, day_type, valid_from, valid_to, observed_at, source, observed_by_admin_id)
+      VALUES ('unit', '${S.unitCampPitch}', '${S.placeCamp}', 50000, 'per_unit_night', 'weekend', current_date - 200, ${validTo}, now() - interval '${days} days', 'phone', '${S.adminSubmitter}')`);
+    assert.equal((await of('price'))?.state, 'due_soon');
+    await price(100, 'current_date - 1');
+    assert.equal((await of('price'))?.state, 'due_soon', 'geçerlilik tarihi biten fiyat sayılmaz');
+    await price(46, 'current_date + 30');
+    assert.deepEqual(await of('price'), { state: 'overdue', n: 1, draft: false });
+    await q(`UPDATE catalog.price_observation SET superseded_at = now() WHERE root_place_id = '${S.placeCamp}' AND observed_at < now() - interval '30 days'`);
+    assert.equal((await of('price'))?.state, 'fresh', 'eskiler geri çekilince satır düşer');
+
+    // Sınırlar: tam gününde gecikmiş, 14 gün kala yaklaşan, daha öncesinde güncel.
+    for (const [days, state] of [[180, 'overdue'], [179, 'due_soon'], [166, 'due_soon'], [165, 'fresh']] as const) {
+      await q(`UPDATE catalog.contact_channel SET verified_at = now() - interval '${days} days' WHERE place_id = '${S.placeCamp}'`);
+      assert.equal((await of('contact'))?.state, state, `iletişim ${days} gün`);
+    }
+    // Bitmiş ve her yıl yinelenmeyen sezon ziyaretçiye gösterilmez.
+    await q(`UPDATE catalog.season SET recurring_yearly = false, starts_on = current_date - 90, ends_on = current_date - 1 WHERE root_place_id = '${S.placeGlamping}'`);
+    assert.equal(await of('season', S.placeGlamping), undefined);
+    // Hiç yayımlanmamış tesis taslaktan ölçülür.
+    await q(`UPDATE catalog.place_draft SET document = jsonb_set(document, '{contactChannels,0,verifiedAt}', to_jsonb((now() - interval '181 days')::text)) WHERE place_id = '${SAMPLE_IDS.placeReady}'`);
+    assert.deepEqual(await of('contact', SAMPLE_IDS.placeReady), { state: 'overdue', n: 1, draft: false });
+    // Belge yenilenince eski sürüm sayılmaz; genel bakıştaki "30 günde bitecek" sayısı da.
+    const soon = async () => (await q<{ n: number }>('SELECT licenses_expiring_30d AS n FROM platform.admin_overview()'))[0]?.n ?? 0;
+    const before = await soon();
+    assert.equal((await of('license'))?.state, 'overdue');
+    await q(`UPDATE catalog.place SET status = 'suspended', suspended_at = now(), suspension_reason = 'ops' WHERE id = '${S.placeCamp}'`);
+    await q(`UPDATE catalog.license SET superseded_at = now() WHERE place_id = '${S.placeCamp}' AND superseded_at IS NULL`);
+    assert.equal(await of('license'), undefined);
+    assert.equal(await soon(), before - 1);
+    // Pano, özet ve genel bakış aynı sayıyı verir.
+    const [counts] = await q<{ board: number; digest: number; overview: number; board_soon: number; digest_soon: number }>(`SELECT
+      (SELECT count(*)::integer FROM catalog.v_freshness WHERE state = 'overdue') AS board, (SELECT sum(overdue)::integer FROM catalog.freshness_digest()) AS digest,
+      (SELECT freshness_overdue FROM platform.admin_overview()) AS overview,
+      (SELECT count(*)::integer FROM catalog.v_freshness WHERE state = 'due_soon') AS board_soon, (SELECT sum(due_soon)::integer FROM catalog.freshness_digest()) AS digest_soon`);
+    assert.ok(counts !== undefined && counts.board > 0);
+    assert.deepEqual([counts.digest, counts.overview, counts.digest_soon], [counts.board, counts.board, counts.board_soon]);
+  });
+
+  // 3. Fotoğraf gözden geçirmesi: panelin rolüyle.
+  await inRollback(async ({ q, fail }) => {
+    const session = async (admin: string, byte: string) => (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+      VALUES (decode(repeat('${byte}', 32), 'hex'), '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+    const editor = await session(S.adminSubmitter, 'c1');
+    const review = (sid: string, place: string) => `SELECT catalog.admin_review_photos('${sid}', '${place}', 'db-test', '127.0.0.1') AS n`;
+    assert.equal((await q<State>(`${row} WHERE place_id = '${S.placeBungalow}' AND field = 'photo'`))[0]?.state, 'overdue');
+    const done = await q<{ n: number }>(review(editor, S.placeBungalow));
+    assert.ok((done[0]?.n ?? 0) >= 2, 'yayındaki iki fotoğraf');
+    assert.equal((await q<State>(`${row} WHERE place_id = '${S.placeBungalow}' AND field = 'photo'`))[0]?.state, 'fresh');
+    assert.match(await fail(review(editor, SAMPLE_IDS.placeArchived)), /^55000:invalid-state:place_archived/);
+    assert.match(await fail(review(editor, S.placeAtv)), /^55000:invalid-state:no_photos/);
+    assert.match(await fail(review(editor, randomUUID())), /^P0002/);
+    assert.match(await fail(review(randomUUID(), S.placeBungalow)), /^42501/, 'oturumsuz');
+    // Tarih yalnız fonksiyonla değişir.
+    assert.match(await fail(`UPDATE media.media SET review_due_at = now() + interval '9 years' WHERE place_id = '${S.placeBungalow}'`), /^42501/);
+  }, adminUrl);
+
+  // 4. Yetki: rolü olmayan gözden geçiremez, denetim kaydı kişiyi ve sayıyı yazar, özetin alıcısı değildir.
+  await inRollback(async ({ q, fail }) => {
+    const admin = async (n: string, role: string | null) => {
+      const id = (await q<{ id: string }>(`INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name) VALUES ('https://idp.example.test', 'a74-${n}', 'a74.${n}@example.test', '${n}') RETURNING id`))[0]?.id ?? '';
+      if (role !== null) await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${id}', '${role}', 'bootstrap')`);
+      return id;
+    };
+    const ids = { editor: await admin('editor', 'ops_editor'), verifier: await admin('verifier', 'ops_verifier'), boss: await admin('boss', 'admin'), moderator: await admin('moderator', 'moderator'), support: await admin('support', 'support'), none: await admin('none', null), gone: await admin('gone', 'ops_editor'), closed: await admin('closed', 'ops_verifier') };
+    await q(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE admin_user_id = '${ids.gone}'`);
+    await q(`UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'Deneme nedeni.' WHERE id = '${ids.closed}'`);
+    assert.deepEqual(
+      (await q<{ email: string }>(`SELECT email FROM identity.admin_digest_recipients() WHERE email LIKE 'a74.%' ORDER BY email`)).map((r) => r.email),
+      ['a74.boss@example.test', 'a74.editor@example.test', 'a74.verifier@example.test'],
+    );
+    const session = async (who: string, byte: string) => (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+      VALUES (decode(repeat('${byte}', 32), 'hex'), '${who}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+    const review = (sid: string) => `SELECT catalog.admin_review_photos('${sid}', '${S.placeBungalow}', 'db-test', '127.0.0.1') AS n`;
+    for (const [who, byte] of [[ids.moderator, 'd1'], [ids.support, 'd2'], [ids.boss, 'd3'], [ids.gone, 'd4']] as const) assert.match(await fail(review(await session(who, byte))), /^42501/);
+    const n = (await q<{ n: number }>(review(await session(ids.verifier, 'd5'))))[0]?.n;
+    assert.deepEqual(await q(`SELECT actor_id AS who, outcome, after, request_id AS req FROM platform.audit_log WHERE action = 'catalog.photo.review' AND actor_id = '${ids.verifier}'`), [
+      { who: ids.verifier, outcome: 'success', after: { photos: n }, req: 'db-test' },
+    ]);
+  });
+
+  // 5. Roller: site görünümü okuyamaz; arka plan işçisi yalnız sayıları ve alıcı adresini fonksiyonla alır.
+  const grants = `SELECT r AS role, has_table_privilege(r, 'catalog.v_freshness', 'SELECT') AS view, has_function_privilege(r, 'catalog.admin_review_photos(uuid,uuid,text,inet)', 'EXECUTE') AS review,
+    has_function_privilege(r, 'catalog.freshness_digest()', 'EXECUTE') AS digest, has_function_privilege(r, 'identity.admin_digest_recipients()', 'EXECUTE') AS recipients
+    FROM unnest(ARRAY['app_admin', 'app_api', 'app_worker']) r ORDER BY 1`;
+  assert.deepEqual(await query(migratorUrl, grants), [
+    { role: 'app_admin', view: true, review: true, digest: false, recipients: false },
+    { role: 'app_api', view: false, review: false, digest: false, recipients: false },
+    { role: 'app_worker', view: false, review: false, digest: true, recipients: true },
+  ]);
+
+  // 6. Geri alma: dört nesne gider, genel bakış eski hâline döner; yeniden uygulanır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 74).length);
+  assert.deepEqual(
+    await query(migratorUrl, `SELECT to_regclass('catalog.v_freshness')::text AS a, to_regprocedure('catalog.admin_review_photos(uuid,uuid,text,inet)')::text AS b, to_regprocedure('catalog.freshness_digest()')::text AS c,
+       to_regprocedure('identity.admin_digest_recipients()')::text AS d, (SELECT freshness_overdue IS NOT NULL FROM platform.admin_overview()) AS e`),
+    [{ a: null, b: null, c: null, d: null, e: true }],
   );
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);

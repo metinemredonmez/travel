@@ -18,8 +18,11 @@ test('zamanlama kalıbı okunur metne çevrilir, tanınmayan kalıp olduğu gibi
   assert.equal(tr('20 */3 * * *'), '3 saatte bir (:20)');
   assert.equal(tr('0 19 * * *'), 'Her gün 19:00');
   assert.equal(tr('10 1-6 * * *'), 'Her gün 01:10–06:10, saatte bir');
+  assert.equal(tr('0 8 * * 1'), 'Her pazartesi 08:00');
+  assert.equal(tr('30 9 * * 0'), 'Her pazar 09:30');
   assert.equal(scheduleText(opsCodesEn, '0 19 * * *'), 'Daily at 19:00');
-  for (const odd of ['0 19 * * 1', '0 0 1 * *', '1,2 * * * *', '', 'x']) assert.equal(tr(odd), odd);
+  assert.equal(scheduleText(opsCodesEn, '0 8 * * 1'), 'Mondays at 08:00');
+  for (const odd of ['0 19 * * 1-5', '0 19 * * 7', '*/5 * * * 1', '0 0 1 * 1', '0 0 * 2 1', '0 0 1 * *', '0 0 * * * *', '1,2 * * * *', '', 'x']) assert.equal(tr(odd), odd);
 });
 
 test('hata kodu: sabit kod, sayılı kod ve bilinmeyen kod', () => {

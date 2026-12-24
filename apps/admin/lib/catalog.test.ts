@@ -8,8 +8,8 @@ import { test } from 'node:test';
 import { adminOperations, type OperationMeta } from '../../../packages/contract/src/generated/operations.ts';
 import type { AdminPlace } from './api.ts';
 import {
-  auditDiff, blockerTarget, blockerText, can, canArchive, canSuspend, changedFields, coordinate, createBody, diffKey, diffPhoto, diffTitle, EMPTY_PLACE, EMPTY_SOURCE, fieldText, fileIssue, type FormGroup, formKey,
-  fromIstanbulMinute, istanbulDay, istanbulMinute, keepSource, mergeForm, NO_SOURCES, observedAt, openConflicts, OPERATION_ROLES, patchBody, phoneValue, PLACE_GROUPS, PLACE_TABS, type PlaceForm, placeForm, placeTabs,
+  auditDiff, blockerTarget, blockerText, can, canArchive, canSuspend, changedFields, coordinate, createBody, dayGap, diffKey, diffPhoto, diffTitle, EMPTY_PLACE, EMPTY_SOURCE, fieldText, fileIssue, type FormGroup, formKey,
+  FRESHNESS_FIELDS, FRESHNESS_TAB, freshnessMatrix, fromIstanbulMinute, istanbulDay, istanbulMinute, keepSource, mergeForm, NO_SOURCES, observedAt, openConflicts, OPERATION_ROLES, patchBody, phoneValue, PLACE_GROUPS, PLACE_TABS, type PlaceForm, placeForm, placeTabs,
   SOURCED_FIELDS, type SourceInputs, sourceKinds, splitBlockers, submitBlock, submitKind, toSource, UPLOAD_ROLES, uploadKinds, UPLOAD_TYPES, UPLOAD_MAX_BYTES, type ValueContext, valueLines,
 } from './catalog.ts';
 import { auditText, type CatalogCodes, catalogCodesEn, catalogCodesTr, codeOptions, codeText } from './catalog-codes.ts';
@@ -53,6 +53,8 @@ test('sözleşmedeki her sabit kodun Türkçe ve İngilizce karşılığı var',
     Revision: { kind: 'revisionKind', status: 'revisionStatus', placeStatus: 'placeStatus', 'decision.reason': 'decision' },
     AdminMedia: { kind: 'mediaKind', storage: null, scanState: 'scanState', rejectionReason: 'rejection' },
     SuspendInput: { reason: 'suspendReason' },
+    FreshnessTask: { placeStatus: 'placeStatus', field: 'freshnessField', state: 'freshness' },
+    FreshnessSummary: { field: 'freshnessField' },
   };
   for (const [schema, fields] of Object.entries(used)) {
     const found = enums(schema);
@@ -354,7 +356,7 @@ test('fark satırı: alan adı, öğenin adı ve okunur değer', () => {
 
 test('denetim kaydı: eylem adı, gerekçe kodu ve değişen alanlar okunur', () => {
   assert.equal(auditText(catalogCodesTr, 'catalog.photo.add'), 'Fotoğraf eklendi');
-  for (const a of ['place.create', 'place.update', 'place.suspend', 'place.archive', 'license.update', 'license.verify', 'price.create', 'price.retract', 'photo.add', 'photo.update', 'photo.delete', 'revision.submit', 'revision.approve', 'revision.reject', 'revision.withdraw']) {
+  for (const a of ['place.create', 'place.update', 'place.suspend', 'place.archive', 'license.update', 'license.verify', 'price.create', 'price.retract', 'photo.add', 'photo.update', 'photo.delete', 'photo.review', 'revision.submit', 'revision.approve', 'revision.reject', 'revision.withdraw']) {
     for (const [lang, codes] of both) assert.notEqual(auditText(codes, `catalog.${a}`), `catalog.${a}`, `${lang} ${a}`);
   }
   assert.equal(auditText(catalogCodesTr, 'yeni.bir.eylem'), 'yeni.bir.eylem');
@@ -379,4 +381,29 @@ test('alt türlerin sözlüğü katalogdaki listeyle aynı', () => {
   assert.ok(rows.length > 10);
   assert.deepEqual(rows.map((r) => r.code).sort(), Object.keys(catalogCodesTr.subtype).sort());
   for (const r of rows) assert.equal(catalogCodesTr.subtype[r.code], r.label, r.code);
+});
+
+test('tazelik: her alanın sekmesi var, özet bölge × alan tablosuna döner', () => {
+  const fields = enums('FreshnessTask').get('FreshnessTask.field') ?? [];
+  assert.deepEqual([...FRESHNESS_FIELDS].sort(), [...fields].sort());
+  for (const f of FRESHNESS_FIELDS) assert.ok(PLACE_TABS.includes(FRESHNESS_TAB[f]), f);
+  // Belge sekmesi yalnız konaklamada var; belge satırı da yalnız konaklamada oluşur.
+  for (const f of FRESHNESS_FIELDS) if (f !== 'license') assert.ok(placeTabs('activity').includes(FRESHNESS_TAB[f]), f);
+  assert.deepEqual(freshnessMatrix([]), []);
+  const rows = freshnessMatrix([
+    { regionId: 'b', regionName: 'İğneada', field: 'price', overdue: 2, dueSoon: 1 },
+    { regionId: 'a', regionName: 'Sapanca', field: 'license', overdue: 0, dueSoon: 3 },
+    { regionId: 'b', regionName: 'İğneada', field: 'photo', overdue: 1, dueSoon: 0 },
+  ]);
+  assert.deepEqual(rows.map((r) => [r.regionName, r.total]), [['İğneada', { overdue: 3, dueSoon: 1 }], ['Sapanca', { overdue: 0, dueSoon: 3 }]]);
+  assert.deepEqual(rows[0]?.fields.price, { overdue: 2, dueSoon: 1 });
+  assert.deepEqual(rows[1]?.fields.price, { overdue: 0, dueSoon: 0 });
+});
+
+test('kalan ve geçen gün İstanbul takvimiyle sayılır', () => {
+  const now = new Date('2026-12-24T20:59:00Z'); // İstanbul'da 24 Aralık 23:59
+  assert.equal(dayGap('2026-12-23T21:00:00Z', now), 0);
+  assert.equal(dayGap('2026-12-24T21:00:00Z', now), 1);
+  assert.equal(dayGap('2026-12-23T20:59:00Z', now), -1);
+  assert.equal(dayGap('2027-01-07T09:00:00Z', now), 14);
 });

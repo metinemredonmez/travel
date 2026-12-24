@@ -72,7 +72,7 @@ PRD, tarayıcıdan kullanılan bir API'nin ağ düzeyinde tamamen gizlenemeyece�
   - PRD Ek A.8 kaynak listesindeki bütün uçlar spec'te var. Liste canlı olarak PRD'den ayrıştırıldı.
   - `DELETE /v1/devices` ve `DELETE /v1/me/saved-origins` kimlik parametresiyle yorumlandı.
   - Spec'te olup listede olmayan 4 uç §9'da gerekçeleriyle listeleniyor.
-- **Admin API'si: 103 yol, 129 operasyon**, hepsi `/admin/v1` altında (24.12.2026, spec'ten sayıldı; 94'ü uygulandı, kalanı [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) içinde dilime bağlı).
+- **Admin API'si: 105 yol, 131 operasyon**, hepsi `/admin/v1` altında (24.12.2026, spec'ten sayıldı; 97'si uygulandı, kalanı [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) içinde dilime bağlı).
 
 **OpenAPI sürümü:** 3.1.0 yayımlanmış bir sürümdür (15.02.2021). Şartname listesinde 3.2 sürümleri de var ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), [spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026).
 
@@ -2834,6 +2834,8 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 52 | GET | `/admin/v1/reports/{reportId}` | Bildirim ayrıntısı | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01, API-02 |
 | 53 | PATCH | `/admin/v1/reports/{reportId}` | Bildirim durumunu güncelle | admin oturumu (SSO + MFA) | `moderator`, `admin` | — | `admin-write` | — | ADM-06 | BUS-01, BUS-02, LOG-01 |
 | 54 | GET | `/admin/v1/freshness-tasks` | Tazelik panosu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-04 | AZ-01 |
+| 54a | GET | `/admin/v1/freshness-tasks/summary` | Bölge ve bilgi türüne göre geciken ve yaklaşan kontrol sayısı | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-04 | AZ-01 |
+| 54b | POST | `/admin/v1/places/{placeId}/photo-review` | Tesisin fotoğraflarını gözden geçirildi say | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-04 | AZ-01, AZ-05, LOG-01 |
 | 55 | GET | `/admin/v1/affiliate-partners` | Affiliate partnerler | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
 | 56 | POST | `/admin/v1/affiliate-partners` | Partner ekle | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-05, OUT-01 | EXT-01, INP-01, LOG-01 |
 | 57 | PATCH | `/admin/v1/affiliate-partners/{partnerId}` | Partneri düzenle | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-05 | EXT-01, BUS-02, LOG-01 |
@@ -3141,6 +3143,16 @@ Kod: `apps/api/src/modules/backoffice/catalog/` (tesis, alt kayıtlar, fiyat, be
 - **Kanıt erişimi (FIL-04).** Kanıt ve hak belgesi yalnız `ops_verifier` ve `admin` rolüne, 60 saniyelik ve kişiye bağlı biletle açılır; bilet alma ve indirme ayrı ayrı denetim kaydına yazılır. Yetkisiz ya da süresi geçmiş istek 404.
 - **Tekrarlanan istek (G-29, BUS-02).** Admin sözleşmesinde `x-idempotency: optional` olan yazmalarda (tesis açma, gönderim, askıya alma, rol talebi) aynı anahtar ve gövde ilk yanıtı döner (`Idempotent-Replayed` başlığı yönetim uçlarında yazılmaz; istemci uçlarından farkı budur); farklı gövde 422 `idempotency-key-reused`. Kayıt api-admin'in kendi rolüyle ve satır güvenliğiyle istemci kayıtlarından ayrıdır.
 - **Test.** `apps/api/test/admin-catalog.int.test.ts`, `media.int.test.ts`, `unit/place-document.unit.test.ts`, `unit/media.unit.test.ts`, `unit/idempotency.unit.test.ts`, `packages/db/test/migrations.int.test.ts` (0072).
+
+**Tazelik (ADM-04; A-09; 24.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/catalog/freshness.controller.ts`, `apps/api/src/modules/notifications/freshness-digest.handler.ts`; şema [41-data-model.md](41-data-model.md) (0074).
+
+- **Satır veriden hesaplanır.** Görev açma ve kapama ucu yoktur: tesis başına alan başına tek satır (`placeId` + `field`), bilgi yenilenince kendiliğinden düşer. Süreler PRD Ek A.6; `due_soon` son 14 gün, `overdue` günü geçmiş.
+- **Yayındaki bilgi esastır.** Yayına çıkmış tesis yayındaki bilgiyle ölçülür. Taslakta yenilenip onay bekleyen bilgi hâlâ gecikmiştir; `refreshedInDraft` bunu söyler.
+- **Fotoğraf gözden geçirme.** Tesisin bütün hazır fotoğraflarının günü bir yıl ileri alınır, denetim kaydına yazılır. Fotoğrafı olmayan tesiste 409.
+- **Haftalık özet (AC2).** Yalnız sayı taşır, tesis adı taşımaz. Alıcılar o anda etkin olan editör, doğrulayıcı ve yöneticilerdir; yetki gönderimden hemen önce yeniden sorulur (`scope_lost`; AZ-05, BUS-05).
+- **Test.** `admin-catalog.int.test.ts`, `freshness-digest.int.test.ts`, `unit/freshness-digest.unit.test.ts`, `migrations.int.test.ts` (0074).
 
 **Koordinatör kararları (11.12.2026):**
 

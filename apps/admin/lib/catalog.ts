@@ -1,6 +1,6 @@
 // Katalog ekranlarının (A-02 – A-05, A-07) saf kuralları: rol, sekme, form ↔ istek dönüşümü, kaynak, yayın eksiği ve
 // fark satırı. Ağ ve React yok; lib/catalog.test.ts denetler. Karar her zaman sunucudadır, burası yalnız gösterir.
-import type { AdminPlace, AdminRole, DiffEntry, FieldSource, PlaceBlocker, PlaceCreateInput, PlacePatch } from './api';
+import type { AdminPlace, AdminRole, DiffEntry, FieldSource, FreshnessSummary, FreshnessTask, PlaceBlocker, PlaceCreateInput, PlacePatch } from './api';
 import { type CatalogCodes, codeText } from './catalog-codes.ts';
 import { formatKurus, parseTl, tlInput } from './money.ts';
 
@@ -45,6 +45,7 @@ export const OPERATION_ROLES = {
   adminUpdateMedia: ['ops_editor'],
   adminDeleteMedia: ['ops_editor'],
   adminCreateMediaDownloadUrl: ['ops_verifier', 'admin'],
+  adminReviewPlacePhotos: ['ops_editor', 'ops_verifier'],
   adminListAuditLogs: ['admin'],
 } as const satisfies Record<string, readonly AdminRole[]>;
 
@@ -74,6 +75,48 @@ export type PlaceTab = (typeof PLACE_TABS)[number];
 /** Birim ve belge yalnız konaklamada, aktivite listesi yalnız aktivitede vardır. */
 export function placeTabs(category: PlaceCategory): PlaceTab[] {
   return PLACE_TABS.filter((t) => (t === 'birimler' || t === 'belge' ? category === 'accommodation' : t === 'aktiviteler' ? category === 'activity' : true));
+}
+
+// ---- Tazelik (A-09; PRD Ek A.6) ----
+
+export type FreshnessField = FreshnessTask['field'];
+export const FRESHNESS_FIELDS: readonly FreshnessField[] = ['license', 'price', 'season', 'contact', 'pet_policy', 'photo'];
+/** Bilginin yenilendiği sekme; satır orayı açar. */
+export const FRESHNESS_TAB: Record<FreshnessField, PlaceTab> = {
+  license: 'belge', price: 'fiyatlar', season: 'sezonlar', contact: 'iletisim', pet_policy: 'genel', photo: 'medya',
+};
+
+interface FreshnessCounts {
+  overdue: number;
+  dueSoon: number;
+}
+export interface FreshnessRow {
+  regionId: string;
+  regionName: string;
+  fields: Record<FreshnessField, FreshnessCounts>;
+  total: FreshnessCounts;
+}
+/** Özet satırları → bölge × alan; sıra sunucunun sırasıdır (bölge adı). */
+export function freshnessMatrix(items: FreshnessSummary['items']): FreshnessRow[] {
+  const rows = new Map<string, FreshnessRow>();
+  for (const i of items) {
+    let row = rows.get(i.regionId);
+    if (row === undefined) {
+      const fields = Object.fromEntries(FRESHNESS_FIELDS.map((f) => [f, { overdue: 0, dueSoon: 0 }])) as FreshnessRow['fields'];
+      row = { regionId: i.regionId, regionName: i.regionName, fields, total: { overdue: 0, dueSoon: 0 } };
+      rows.set(i.regionId, row);
+    }
+    for (const n of [row.fields[i.field], row.total]) {
+      n.overdue += i.overdue;
+      n.dueSoon += i.dueSoon;
+    }
+  }
+  return [...rows.values()];
+}
+
+/** İstanbul takvimiyle kaç gün var: bugün 0, geçmişte eksi. */
+export function dayGap(iso: string, now: Date): number {
+  return Math.round((Date.parse(istanbulDay(iso)) - Date.parse(istanbulDay(now))) / 86_400_000);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

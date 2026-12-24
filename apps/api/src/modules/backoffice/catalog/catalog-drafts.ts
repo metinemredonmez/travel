@@ -176,6 +176,7 @@ const STATE: Record<string, string> = {
   place_in_review: 'Tesis onay bekliyor; önce gönderim geri çekilmeli ya da sonuçlanmalı.',
   place_archived: 'Tesis arşivlenmiş.',
   license_missing: 'Önce belge bilgisi girilmelidir.',
+  no_photos: 'Bu tesisin gözden geçirilecek fotoğrafı yok.',
 };
 const PRECONDITION: Record<string, FieldError> = {
   photo_not_ready: { pointer: '/photos', code: 'invariant', detail: 'Fotoğraflardan biri taranmadı, reddedildi ya da silindi.' },

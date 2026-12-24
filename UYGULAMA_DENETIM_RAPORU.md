@@ -750,7 +750,7 @@ Gerekçeler:
 | Kimlik | Önem | Bulgu | Öneri | Dilim |
 |---|---|---|---|---|
 | A-O1 | Orta | **Düzeltildi (24.12.2026, §24).** Bildirim zili hiçbir kaynağa bağlı değil: `admin-shell.tsx` kabuğa bildirim listesi vermiyor, menü her zaman "Yeni bildirim yok" diyor; boş listede de "Tümünü okundu say" görünüyor. | Kısa vadede A-01 sayılarından türet (SLA'sı geçen şikâyet, başarısız e-posta, saklama hatası); kalıcı çözüm sözleşmeye admin bildirim ucu. | ADM-10 |
-| A-O2 | Orta | **Kısmen kapandı (24.12.2026, §25).** Belgeler ve onay kuyruğu gerçek ekrana gider; ekranı olmayan kart hangi dilimle geleceğini yazar (ADM-04, ADM-06). Genel bakış kartlarındaki "Ekranı aç" bağlantıları planlı ekranlara gidiyor; sayı görülüyor ama işlem yapılamıyor. | Dilim sırasıyla kapanır: ADM-01 → ADM-06; kart, ekranı gelene kadar "ADM-xx ile gelir" diyebilir. | ADM-01…06 |
+| A-O2 | Orta | **Kısmen kapandı (24.12.2026, §25).** Belgeler ve onay kuyruğu gerçek ekrana gider; ekranı olmayan kart hangi dilimle geleceğini yazar (ADM-06). Tazelik kartı 24.12.2026'da panoya bağlandı (§28). Genel bakış kartlarındaki "Ekranı aç" bağlantıları planlı ekranlara gidiyor; sayı görülüyor ama işlem yapılamıyor. | Dilim sırasıyla kapanır: ADM-01 → ADM-06; kart, ekranı gelene kadar "ADM-xx ile gelir" diyebilir. | ADM-01…06 |
 | A-O3 | Orta | **Düzeltildi (24.12.2026, §24 ve §25).** İşletim ve katalog ekranlarının örnek verisi var. Panel için örnek veri yok; boş veritabanında bütün kartlar 0 ("yönetim sayfası boş açılmaz" kuralı, `yonetim-paneli` §5). | Her liste dilimi kendi seed'ini getirir; A-01 için her durumu temsil eden geliştirme seed'i. | ADM-01 ile |
 | A-D1 | Düşük | **Düzeltildi (24.12.2026, §25).** Sekme başlığı her sayfada "travel yönetim"; sayfa adını ve seçili dili izlemiyor. | `<title>` sayfa adı + panel adı, iki dilde. | ADM-01 ile |
 | A-D2 | Düşük | **Düzeltildi (24.12.2026, §25).** ⌘K araması yalnız arayüz dilinde eşleşiyor: EN'de "deneti" sonuç vermedi, "audit" verdi. | İki dildeki adla ve ekran koduyla (A-17) de eşleştir. | ADM-01 ile |
@@ -1823,6 +1823,43 @@ açıldı; konsol hatası ve başarısız istek yok.
 - **Kanıt silme (G-113):** yanlış yüklenen kanıt kaldırılamıyor.
 - **Küçük notlar:** talep haritasında görünen bir satırın alt kırılımı 1–2 kişi olabilir; Google ya da Apple bağını kaldırmak aynı kimliğin yeniden bağlanmasını engellemez; `reset-mfa` sonrası ilk giriş yeni doğrulayıcıyı kaydeder, komuttan sonra giriş hemen yapılmalı; genel bakıştaki AI harcaması ve worker sayıları bütün rollere açık (sözleşme böyle).
 - 0073'ten önceki denetim satırlarında gerekçe ve adres olduğu gibi durur; kayıt değiştirilemez.
+
+## 28. Tazelik panosu ve haftalık özet (ADM-04; 24.12.2026)
+
+Ortam: yerel `api-admin`, worker, PostgreSQL ve Valkey; başsız Chrome. Hesaplar: veri giren, doğrulayan ve yönetici. E-posta
+yerelde dosyaya yazıldı; dışarıya ileti gitmedi.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-09 Tazelik panosu | Bölge × bilgi tablosu, hücreye tıklayıp listeyi süzme, durum ve bilgi süzgeçleri, arama, boş sonuç, süzgeçleri temizleme, satırdan tesisin ilgili sekmesine geçiş, İngilizce | Çalışıyor; liste, tablo ve genel bakıştaki sayı aynı |
+| A-03 Medya sekmesi | "Fotoğrafları gözden geçirdim": onay penceresi, vazgeçme, onaylama | Gün bir yıl ileri alındı, panodaki satır düştü, denetim kaydına yazıldı; yönetici rolünde düğme görünmüyor |
+| A-01 Genel bakış | Geciken kontrol kartı | Sayı panoyla aynı, bağlantı panoya gidiyor |
+| A-14 Sistem durumu | "Haftalık tazelik özeti" işi: ayrıntı, gerekçe ve yeniden doğrulamayla "Şimdi çalıştır" | Komut worker'da çalıştı, on alıcıya birer ileti yazıldı |
+| A-19 Gönderimler | Yeni ileti türü, süzgeç, maskeli adres | Çalışıyor |
+| Diğer panel sayfaları | 20 menü sayfası yönetici hesabıyla açıldı | Konsol hatası ve başarısız istek yok |
+
+**Turda bulunup düzeltilenler:** tesis başlığı, bilgisi gecikmişken "Yayındaki bilgi güncel" yazıyordu; metin "Yayına alınmayı
+bekleyen değişiklik yok" oldu. Tablodaki sayılar sütun başlığıyla hizalandı.
+
+**Testler:** API birim 430 (ilk koşuda biri zaman aşımına uğradı, tek başına üç koşuda geçti), API entegrasyon 445/445, veritabanı 107/107,
+panel 61/61. Tür denetimi, eslint, modül sınırları, SAST, migration, lisans ve bağımlılık kapıları geçti.
+
+**Yetki değişikliği (AZ-05):** worker ilk kez bir yönetici fonksiyonunu çalıştırabiliyor: `identity.admin_digest_recipients()` özetin gideceği
+kimlik ve adresleri döner. Yönetici tablolarını okuyamadığı ayrıca sınanır; yetki envanteri testi bu tek fonksiyonu adıyla sabitler.
+
+Ekran görüntüleri: `docs/denetim/2026-12-24/adm-04-01-tazelik-panosu.jpg` … `adm-04-06-tazelik-en.jpg`.
+
+### Test edilmedi
+
+- Üretim sunucusu ve gerçek e-posta gönderimi. Zamanlanmış saat (pazartesi 08:00) beklenmedi; zamanlama ayarı testle, iş elle çalıştırmayla doğrulandı.
+- Safari, Firefox ve CSV dosyasının indirilip Excel'de açılışı.
+
+### Kalan
+
+- Tazelik oranı (K-04, hedef %95) panoda gösterilmiyor; yalnız geciken ve yaklaşan sayısı var.
+- Özet e-postası düz metindir ve kişi başına kapatılamaz.
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

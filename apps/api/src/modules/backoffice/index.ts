@@ -21,6 +21,7 @@ import { AuditLogsController } from './audit-logs.controller.js';
 import { CatalogDrafts } from './catalog/catalog-drafts.js';
 import { CatalogReads } from './catalog/catalog-reads.js';
 import { PlaceChildrenController } from './catalog/children.controller.js';
+import { FreshnessController } from './catalog/freshness.controller.js';
 import { LicensesController } from './catalog/licenses.controller.js';
 import { MediaController } from './catalog/media.controller.js';
 import { PlacesController } from './catalog/places.controller.js';
@@ -58,6 +59,8 @@ export { hasMfa } from './admin-sso.js';
     RevisionsController,
     // ADM-03: fotoğraf, hak belgesi ve kanıt yükleme.
     MediaController,
+    // ADM-04: tazelik panosu, özeti ve fotoğraf gözden geçirmesi.
+    FreshnessController,
   ],
   providers: [
     CatalogReads,

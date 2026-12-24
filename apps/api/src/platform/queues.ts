@@ -96,6 +96,9 @@ export const QUEUES = {
   // Medya deposu süpürmesi (ADM-03): terk edilen yükleme kapanır, takılan tarama yeniden kuyruğa girer, silinen ve
   // reddedilen dosyalar depodan kaldırılır. Bir çalışma en çok 200 kayıt işler; kalan sonraki çalışmaya kalır.
   'media-sweep': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 60_000 },
+  // Haftalık tazelik özeti (ADM-04 AC2): pazartesi 08:00. Alıcı başına hafta tekil anahtarı; tekrar çalışma ikinci özet
+  // üretmez.
+  'weekly-freshness-digest': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -128,6 +131,7 @@ export interface JobData {
   'data-retention': Record<string, never>;
   'media-process': { mediaId: string };
   'media-sweep': Record<string, never>;
+  'weekly-freshness-digest': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -151,7 +155,7 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       priority: (p) => (p.category === 'security' ? 1 : 10),
     },
   ],
-  // Tüketiciler sonraki dilimlerde: admin bildirimi (ADM-04), radar/trips rozetleri (41 §12.3).
+  // Yöneticiye haber tazelik panosu ve haftalık özetle (ADM-04); radar/trips rozetleri sonraki dilimlerde (41 §12.3).
   'license.expired': [],
   'license.expiring': [],
   // Karardaki tesis (GRP-08 AC3); radar rozetleri sonraki dilimlerde.
@@ -382,6 +386,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'ai-ledger-sweep', queue: 'ai-ledger-sweep', pattern: '*/5 * * * *' },
   { id: 'data-retention', queue: 'data-retention', pattern: '35 * * * *' },
   { id: 'media-sweep', queue: 'media-sweep', pattern: '*/10 * * * *' },
+  { id: 'weekly-freshness-digest', queue: 'weekly-freshness-digest', pattern: '0 8 * * 1' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

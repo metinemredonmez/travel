@@ -43,6 +43,8 @@ export interface OpsCodes {
     everyHours: (n: number, minute: string) => string;
     daily: (time: string) => string;
     window: (from: string, to: string) => string;
+    /** `weekday`: cron sırası, 0 pazar. */
+    weekly: (weekday: number, time: string) => string;
   };
 }
 
@@ -53,6 +55,7 @@ export const opsCodesTr: OpsCodes = {
     'email-send': { name: 'E-posta gönderimi', what: 'Sıradaki e-postaları gönderir; hata olursa artan aralıkla yeniden dener.' },
     'email-sweep': { name: 'E-posta süpürme', what: 'Takılan e-postayı yeniden sıraya alır, süresi geçeni kapatır.' },
     'license-expiry': { name: 'Belge süresi kontrolü', what: 'Süresi biten işletme belgelerini kapatır, yaklaşanlar için görev açar.' },
+    'weekly-freshness-digest': { name: 'Haftalık tazelik özeti', what: 'Geciken ve yaklaşan bilgi kontrollerini editör, doğrulayıcı ve yöneticilere e-postayla bildirir; kontrol yoksa göndermez.' },
     'media-process': { name: 'Yüklenen görseli denetleme', what: 'Yüklenen dosyanın türünü denetler, görseli baştan kaydeder, konum ve cihaz bilgisini siler.' },
     'media-sweep': { name: 'Medya süpürme', what: 'Yarım kalan yüklemeleri kapatır, silinen ve reddedilen dosyaları diskten kaldırır, takılan denetimi yeniden başlatır.' },
     'partition-maintenance': { name: 'Tablo bölümü bakımı', what: 'Denetim, güvenlik olayı ve tıklama tablolarının önümüzdeki üç ayını hazırlar.' },
@@ -153,6 +156,7 @@ export const opsCodesTr: OpsCodes = {
     admin_password_changed: 'Panel şifresi değişti',
     admin_login_code: 'Panel giriş kodu',
     admin_provider_test: 'SMS sağlayıcısı denemesi',
+    admin_freshness_digest: 'Haftalık tazelik özeti',
   },
   category: { security: 'Güvenlik', transactional: 'İşlem', marketing: 'Pazarlama' },
   emailStatus: { pending: 'Bekliyor', sending: 'Gönderiliyor', sent: 'Gönderildi', failed: 'Başarısız', suppressed: 'Gönderilmedi', expired: 'Süresi doldu' },
@@ -171,7 +175,7 @@ export const opsCodesTr: OpsCodes = {
     suppressed: 'Alıcı gönderim engelinde',
     hard_bounce: 'Adres e-posta kabul etmiyor',
     complaint: 'Alıcı istenmeyen e-posta bildirdi',
-    scope_lost: 'Alıcı artık plan üyesi değil',
+    scope_lost: 'Alıcı artık plan üyesi değil ya da panel yetkisi kalktı',
     scope_missing: 'İletinin plan bilgisi eksik',
     too_late: 'Geçerlilik süresi doldu',
     expired: 'Geçerlilik süresi doldu',
@@ -298,6 +302,7 @@ export const opsCodesTr: OpsCodes = {
     everyHours: (n, minute) => `${n} saatte bir (:${minute})`,
     daily: (time) => `Her gün ${time}`,
     window: (from, to) => `Her gün ${from}–${to}, saatte bir`,
+    weekly: (weekday, time) => `Her ${['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'][weekday] ?? ''} ${time}`,
   },
 };
 
@@ -308,6 +313,7 @@ export const opsCodesEn: OpsCodes = {
     'email-send': { name: 'Email sending', what: 'Sends queued emails; retries with growing delays on error.' },
     'email-sweep': { name: 'Email sweep', what: 'Puts stuck emails back in the queue and closes expired ones.' },
     'license-expiry': { name: 'Licence expiry check', what: 'Closes expired business licences and opens tasks for upcoming ones.' },
+    'weekly-freshness-digest': { name: 'Weekly freshness summary', what: 'Emails overdue and upcoming detail checks to editors, verifiers and administrators; sends nothing when there are none.' },
     'media-process': { name: 'Uploaded image check', what: 'Checks the type of an uploaded file, re-saves the image and removes location and device data.' },
     'media-sweep': { name: 'Media sweep', what: 'Closes unfinished uploads, removes deleted and rejected files from disk and restarts stuck checks.' },
     'partition-maintenance': { name: 'Table partition upkeep', what: 'Prepares the next three months of the audit, security event and click tables.' },
@@ -408,6 +414,7 @@ export const opsCodesEn: OpsCodes = {
     admin_password_changed: 'Panel password changed',
     admin_login_code: 'Panel sign-in code',
     admin_provider_test: 'SMS provider test',
+    admin_freshness_digest: 'Weekly freshness summary',
   },
   category: { security: 'Security', transactional: 'Transactional', marketing: 'Marketing' },
   emailStatus: { pending: 'Waiting', sending: 'Sending', sent: 'Sent', failed: 'Failed', suppressed: 'Not sent', expired: 'Expired' },
@@ -426,7 +433,7 @@ export const opsCodesEn: OpsCodes = {
     suppressed: 'The recipient is blocked from sending',
     hard_bounce: 'The address does not accept email',
     complaint: 'The recipient reported spam',
-    scope_lost: 'The recipient is no longer a trip member',
+    scope_lost: 'The recipient is no longer a trip member or lost panel access',
     scope_missing: 'The message has no trip information',
     too_late: 'The validity period ended',
     expired: 'The validity period ended',
@@ -553,6 +560,7 @@ export const opsCodesEn: OpsCodes = {
     everyHours: (n, minute) => `Every ${n} hours (:${minute})`,
     daily: (time) => `Daily at ${time}`,
     window: (from, to) => `Daily ${from}–${to}, hourly`,
+    weekly: (weekday, time) => `${['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][weekday] ?? ''} at ${time}`,
   },
 };
 
@@ -583,7 +591,9 @@ const two = (n: string): string => n.padStart(2, '0');
 export function scheduleText(c: OpsCodes, pattern: string): string {
   const s = c.schedule;
   const [minute = '', hour = '', ...rest] = pattern.split(' ');
-  if (rest.length !== 3 || rest.some((x) => x !== '*')) return pattern;
+  const [dayOfMonth = '', month = '', weekday = ''] = rest;
+  if (rest.length !== 3 || month !== '*' || dayOfMonth !== '*') return pattern;
+  if (weekday !== '*') return /^[0-6]$/.test(weekday) && /^[0-9]+$/.test(hour) && /^[0-9]+$/.test(minute) ? s.weekly(Number(weekday), `${two(hour)}:${two(minute)}`) : pattern;
   if (hour === '*') {
     if (minute === '*') return s.minute;
     const step = /^\*\/([0-9]+)$/.exec(minute);
