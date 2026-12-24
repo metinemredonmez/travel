@@ -440,6 +440,7 @@ const tr: Messages = {
   nav: {
     overview: 'Genel bakış',
     places: 'Tesisler',
+    candidates: 'Aday tesisler',
     media: 'Medya',
     freshness: 'Tazelik panosu',
     revisions: 'Dört göz kuyruğu',
@@ -462,6 +463,7 @@ const tr: Messages = {
   navPurpose: {
     overview: 'Bugünkü işler ve sistemin durumu.',
     places: 'Tesis listesi: arama, süzgeç (bölge, durum, belge, tazelik), sıralama, sayfalama ve dışa aktarma; satırdan ayrıntı sayfası.',
+    candidates: 'Açık veriden kurallarla toplanan tesis önerileri: kural, çalışma kaydı, karar ve taslağa dönüştürme.',
     media: 'Fotoğraf yükleme, karantina, yeniden kodlama, konum bilgisinin silinmesi ve izin türü.',
     freshness: 'Yeniden doğrulanması gereken bilgiler: bölge özeti, süzgeç, son doğrulama ve kontrol günü; haftalık özet e-postası.',
     revisions: 'Revizyon listesi, önce/sonra farkı, onay ve red gerekçesi; kişi kendi revizyonunu onaylayamaz.',
@@ -1009,6 +1011,7 @@ const en: Messages = {
   nav: {
     overview: 'Overview',
     places: 'Places',
+    candidates: 'Place candidates',
     media: 'Media',
     freshness: 'Freshness board',
     revisions: 'Four-eyes queue',
@@ -1031,6 +1034,7 @@ const en: Messages = {
   navPurpose: {
     overview: "Today's work and system status.",
     places: 'Place list: search, filters (region, status, licence, freshness), sorting, paging and export; each row opens a detail page.',
+    candidates: 'Place suggestions collected from open data by rules: rules, run history, decisions and turning them into drafts.',
     media: 'Photo upload, quarantine, re-encoding, location data removal and licence type.',
     freshness: 'Details that need another check: region summary, filters, last check and check date; weekly summary email.',
     revisions: 'Revision list, before/after diff, approval and rejection reason; nobody approves their own revision.',

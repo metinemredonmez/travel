@@ -1,6 +1,7 @@
 // Katalog ekranlarının (A-02 – A-05, A-07) metinleri; lib/i18n.tsx bunları birleştirir. Türkçe asıldır, İngilizce aynı
 // biçimdedir (tip bunu zorunlu tutar). Sabit kodların karşılığı catalog-codes.ts'te.
 import { catalogCodesEn, catalogCodesTr } from './catalog-codes.ts';
+import { candidatesEn, candidatesTr } from './i18n-candidates.ts';
 import { outboundEn, outboundTr } from './i18n-outbound.ts';
 
 export const catalogTr = {
@@ -555,6 +556,7 @@ export const catalogTr = {
       noChange: 'Bu işlemde değişen alan kaydı yok.',
     },
     outbound: outboundTr,
+    candidates: candidatesTr,
     plannedTabs: {
       reports: 'Kullanıcıların "bu bilgi yanlış" bildirimleri ve verilen kararlar burada görünecek.',
     },
@@ -1115,6 +1117,7 @@ export const catalogEn: CatalogMessages = {
       noChange: 'No changed fields are recorded for this action.',
     },
     outbound: outboundEn,
+    candidates: candidatesEn,
     plannedTabs: {
       reports: 'Reports from users that say "this information is wrong", and the decisions on them, will be shown here.',
     },

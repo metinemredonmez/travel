@@ -1,10 +1,11 @@
-// Panel menüsü (EKRAN_VE_DETAY_PLANI.md §3, A-01 – A-21). Menü her sayfada aynıdır; bir sayfa sahibe sorulmadan
+// Panel menüsü (EKRAN_VE_DETAY_PLANI.md §3, A-01 – A-22). Menü her sayfada aynıdır; bir sayfa sahibe sorulmadan
 // menüden kaldırılmaz. Rol gösterim içindir: yetki kararı her istekte api-admin'de (AZ-01, AZ-05).
 import type { AdminRole } from './api';
 
 export type NavId =
   | 'overview'
   | 'places'
+  | 'candidates'
   | 'media'
   | 'freshness'
   | 'revisions'
@@ -39,6 +40,7 @@ export type NavGroup =
 export type IconKey =
   | 'LayoutDashboard'
   | 'Tent'
+  | 'Target'
   | 'Photo'
   | 'Refresh'
   | 'Eye'
@@ -79,6 +81,7 @@ const ALL: readonly AdminRole[] = ['ops_editor', 'ops_verifier', 'moderator', 's
 export const NAV: readonly NavEntry[] = [
   { id: 'overview', href: '/', code: 'A-01', slice: 'ADM-S', group: 'general', icon: 'LayoutDashboard', op: 'adminGetOverview', roles: ALL },
   { id: 'places', href: '/tesisler', code: 'A-02', slice: 'ADM-01', group: 'catalog', icon: 'Tent', op: 'adminListPlaces', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
+  { id: 'candidates', href: '/aday-tesisler', code: 'A-22', slice: 'ADM-17', group: 'catalog', icon: 'Target', op: 'adminListCandidates', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'media', href: '/medya', code: 'A-07', slice: 'ADM-03', group: 'catalog', icon: 'Photo', op: 'adminListMedia', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
   { id: 'freshness', href: '/tazelik', code: 'A-09', slice: 'ADM-04', group: 'catalog', icon: 'Refresh', op: 'adminListFreshnessTasks', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'revisions', href: '/dogrulama', code: 'A-04', slice: 'ADM-02', group: 'verification', icon: 'Eye', op: 'adminListRevisions', roles: ['ops_editor', 'ops_verifier', 'admin'] },

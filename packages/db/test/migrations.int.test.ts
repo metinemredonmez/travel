@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { latLngToCell } from 'h3-js';
 import pg from 'pg';
 import { loadDistricts } from '../src/load-districts.ts';
+import { loadSourcePlaces } from '../src/load-places.ts';
 import { loadMigrations, Migrator } from '../src/migrator.ts';
 import { SAMPLE_IDS } from '../src/seed-catalog.ts';
 import { seedWithOperations } from '../src/seed-operations.ts';
@@ -857,6 +858,9 @@ const APP_WORKER_PRIVILEGES = [
   'function:identity.marketing_email_allowed(text):EXECUTE',
   // Haftalık tazelik özeti (0074, ADM-04): bölge ve alan başına sayı ile özetin alıcı adresleri; tablolara yetki yok.
   'function:catalog.freshness_digest():EXECUTE',
+  // Aday tesisler (ADM-17; 0076): worker yalnız zamanı gelen kuralı çalıştırır, hiçbir tabloyu okuyamaz.
+  'function:research.run_next_rule():EXECUTE',
+  'schema:research:USAGE',
   ...WORKER_ADMIN_FUNCTIONS,
   // 0059 (D5-07, D5-09): taşıyıcıya devirden hemen önce bağlantının alıcısı ve güncel karar.
   'function:identity.marketing_delivery_check(text,bytea):EXECUTE',
@@ -1000,7 +1004,7 @@ async function privileges(role: 'app_api' | 'app_worker'): Promise<string[]> {
      SELECT 'function:' || p.oid::regprocedure::text || ':' || a.privilege_type
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('assistant', 'catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar', 'trips', 'ledger')
+      WHERE a.grantee IN ('${role}'::regrole, 0) AND n.nspname IN ('assistant', 'catalog', 'identity', 'platform', 'notifications', 'geo', 'media', 'outbound', 'weather', 'radar', 'trips', 'ledger', 'research')
       ORDER BY 1`,
   );
   // Sıra harmanlamaya bağlı kalmasın: karşılaştırma kod birimi sırasıyla.
@@ -1210,6 +1214,8 @@ async function clearOperationRows(): Promise<void> {
     await query(migratorUrl, `DELETE FROM ${table}`);
   }
   await query(migratorUrl, `DELETE FROM outbound.affiliate_partner WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
+  for (const table of ['candidate', 'import_rule', 'source_place']) await query(migratorUrl, `DELETE FROM research.${table}`);
+  await query(migratorUrl, 'UPDATE research.source SET release = NULL, loaded_at = NULL, place_count = 0');
 }
 
 test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklenince çoğalmaz, yalın fikstür onları yazmaz', async () => {
@@ -1231,6 +1237,9 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(*)::integer FROM outbound.affiliate_partner) AS partners,
                 (SELECT count(DISTINCT status)::integer FROM outbound.domain_request) AS domain_requests,
                 (SELECT count(*)::integer FROM outbound.outbound_click) AS clicks,
+                (SELECT count(DISTINCT status)::integer FROM research.candidate) AS candidate_states,
+                (SELECT count(*)::integer FROM research.candidate) AS candidates,
+                (SELECT count(DISTINCT status)::integer FROM research.import_run) AS import_states,
                 (SELECT sum(decided_trips)::integer FROM platform.admin_north_star(8)) AS decided`,
       )
     )[0];
@@ -1246,6 +1255,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.deepEqual([first['outcomes'], first['triggers'], first['commands'], first['consents']], [3, 3, 4, 3]);
   assert.equal(first['steps'], (await query<{ n: number }>(migratorUrl, 'SELECT cardinality(platform.retention_steps()) AS n'))[0]?.n);
   assert.equal(first['mail_states'], 5);
+  // Aday tesisler (0076): her aday ve her çalışma durumu örnekte var.
+  assert.deepEqual([first['candidate_states'], first['import_states']], [4, 4]);
   // Sonuç kodları işçinin yazdığı kodlardır (job-monitor.ts): panelde ham kod görünmez.
   assert.deepEqual(
     (await query<{ c: string }>(migratorUrl, `SELECT DISTINCT result_code AS c FROM platform.job_command WHERE reason LIKE '[TEST]%' ORDER BY 1`)).map((r) => r.c),
@@ -4841,7 +4852,7 @@ test('denetim bariyerleri: plan ve oylama yazması yalnız organizatörde, üye 
 });
 
 test('fonksiyon yetkileri (D-07): uygulama şemalarında PUBLIC yürütme yok, sahip yetkili her fonksiyonda sabit search_path', async () => {
-  const schemas = "('assistant', 'catalog', 'geo', 'identity', 'ledger', 'media', 'notifications', 'outbound', 'platform', 'radar', 'trips', 'weather')";
+  const schemas = "('assistant', 'catalog', 'geo', 'identity', 'ledger', 'media', 'notifications', 'outbound', 'platform', 'radar', 'research', 'trips', 'weather')";
   const open = await query<{ f: string }>(
     migratorUrl,
     `SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -11091,6 +11102,156 @@ test('Dış bağlantı yönetimi (0075; ADM-05, EXT-01, AZ-04, BUS-01, LOG-01): 
   assert.equal((await migrator.status()).every((m) => m.applied), true);
   assert.deepEqual(await query(migratorUrl, `SELECT domain FROM outbound.partner_domain WHERE partner_id = '${S.partnerTest}'`), [{ domain: 'partner.test' }]);
   assert.deepEqual(await query(migratorUrl, same), [{ same: true }]);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Aday tesisler (0076; ADM-17, AZ-01, AZ-05, BUS-02, DAT-01, DAT-05, INP-01, LOG-01): kural süzgeçleri Türkçe harfe duyarsız, aynı kayıt ikinci kez aday olmaz, katalogdaki ve havuzdaki karşılığı tekrar açılır; bir kuralın hatası diğerini durdurmaz; ret iletişimi siler; taslak bağı yalnız kendi taslağına; kaynak tablosu bütün rollere kapalı; yükleyici dış satırı süzer; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  // 1. Örnek: yasaklı kelime ve düşük güven aday olmaz; katalogdaki tesis "tekrar" açılır ve hangi tesis olduğu yazılır.
+  const external = async (extra: string) => (await query<{ e: string }>(migratorUrl, `SELECT external_id AS e FROM research.v_candidate WHERE ${extra} ORDER BY 1`)).map((r) => r.e);
+  assert.deepEqual(await external(`status = 'duplicate' AND duplicate_place_id = '${S.placeBungalow}'`), ['synthetic-050']);
+  const all = await external('true');
+  for (const no of ['synthetic-009', 'synthetic-010', 'synthetic-012']) assert.ok(!all.includes(no), no);
+
+  // 2. Motor (sahip rolle, geri alınan transaction).
+  const place = (id: string, name: string, extra: { lat?: number; lon?: number; phone?: string; code?: string; confidence?: number } = {}) =>
+    `INSERT INTO research.source_place (source, external_id, name, codes, confidence, location, phone, release)
+     VALUES ('overture', '${id}', '${name}', '{lodging,${extra.code ?? 'cabin76'}}', ${extra.confidence ?? 0.9}, ext.ST_SetSRID(ext.ST_MakePoint(${extra.lon ?? 30.1}, ${extra.lat ?? 40.65}), 4326)::ext.geography, ${extra.phone === undefined ? 'NULL' : `'${extra.phone}'`}, 'r76')`;
+  const rule = (name: string, extra: Record<string, string> = {}) => {
+    const c: Record<string, string> = { name: `'${name}'`, source: `'overture'`, region_id: `'${S.regionSapancaKartepe}'`, category: `'accommodation'`, codes: `'{cabin76}'`, created_by_admin_id: `'${S.adminSubmitter}'`, updated_by_admin_id: `'${S.adminSubmitter}'`, ...extra };
+    return `INSERT INTO research.import_rule (${Object.keys(c).join(', ')}) VALUES (${Object.values(c).join(', ')}) RETURNING id`;
+  };
+  await inRollback(async ({ q, fail }) => {
+    const add = async (sql: string) => (await q<{ id: string }>(sql))[0]?.id ?? '';
+    const run = async (id: string) => {
+      const done = await add(`SELECT research.execute_rule('${id}', 'manual') AS id`);
+      return (await q<Record<string, unknown>>(`SELECT status, matched, added, duplicates, error_code FROM research.import_run WHERE id = '${done}'`))[0];
+    };
+    const names = async (id: string) => (await q<{ n: string }>(`SELECT name AS n FROM research.v_candidate WHERE rule_id = '${id}' ORDER BY 1`)).map((r) => r.n);
+    await q(place('a1', 'IŞIKLI Bungalov', { confidence: 0.95 }));
+    await q(place('a2', 'Işıklı bungalov', { lat: 40.6501, confidence: 0.9 }));
+    await q(place('a3', 'Göl Çadırı', { lat: 40.66 }));
+    await q(place('a4', 'Bungalov Yurdu', { lat: 40.67 }));
+    await q(place('a5', 'Uzak Bungalov', { lat: 39.9, lon: 32.8 }));
+    await q(place('a6', 'Başka Bungalov', { lat: 40.68, phone: '+900000000001' }));
+    const words = await add(rule('Kelime 76', { required_words: `'{ışıklı,BAŞKA,yurdu}'`, banned_words: `'{Yurt,YURDU}'` }));
+    // Aynı yerde aynı ad: ilki aday, ikincisi onun tekrarı. Tesisin telefonunu taşıyan kayıt da tekrardır.
+    await q(`UPDATE catalog.contact_channel SET value = '+900000000001' WHERE id = '${S.channelBungalowWhatsapp}'`);
+    assert.deepEqual(await run(words), { status: 'ok', matched: 3, added: 1, duplicates: 2, error_code: null });
+    assert.deepEqual(await names(words), ['Başka Bungalov', 'IŞIKLI Bungalov', 'Işıklı bungalov']);
+    assert.equal((await q(`SELECT 1 FROM research.v_candidate a JOIN research.v_candidate b ON b.id = a.duplicate_candidate_id WHERE a.external_id = 'a2' AND b.external_id = 'a1'`)).length, 1);
+    assert.equal((await q(`SELECT 1 FROM research.v_candidate WHERE external_id = 'a6' AND duplicate_place_id = '${S.placeBungalow}'`)).length, 1);
+    assert.deepEqual(await run(words), { status: 'nochange', matched: 0, added: 0, duplicates: 0, error_code: null });
+    // Sınır: çalışma başına üst sınır; kalan sonraki çalışmaya kalır. Bölge dışındaki yer hiçbir kurala girmez.
+    const limited = await add(rule('Sınır 76', { max_per_run: '1' }));
+    assert.deepEqual(await run(limited), { status: 'ok', matched: 2, added: 1, duplicates: 0, error_code: null });
+    assert.deepEqual(await run(limited), { status: 'ok', matched: 1, added: 1, duplicates: 0, error_code: null });
+    assert.equal((await run(limited))?.['status'], 'nochange');
+    assert.deepEqual(await q(`SELECT 1 FROM research.v_candidate WHERE external_id = 'a5'`), []);
+    // Hata veren kural kayda geçer, bir sonraki aralığa kayar; sıradaki kural çalışır.
+    await q(`UPDATE research.import_rule SET active = false, next_run_at = NULL`);
+    await q(place('b1', 'Hatalı Kayıt', { code: 'bad76', lat: 40.7 }));
+    await q(place('b2', 'Düzgün Kayıt', { code: 'good76', lat: 40.71 }));
+    const bad = await add(rule('Hatalı 76', { codes: `'{bad76}'`, active: 'true', next_run_at: `now() - interval '2 hours'` }));
+    await add(rule('Düzgün 76', { codes: `'{good76}'`, active: 'true', next_run_at: `now() - interval '1 hour'` }));
+    await q(`ALTER TABLE research.candidate ADD CONSTRAINT candidate_probe_ck CHECK (name <> 'Hatalı Kayıt') NOT VALID`);
+    const next = async () => (await q<Record<string, unknown>>('SELECT status, added, duplicates FROM research.run_next_rule()'))[0];
+    assert.deepEqual(await next(), { status: 'failed', added: 0, duplicates: 0 });
+    assert.deepEqual(await next(), { status: 'ok', added: 1, duplicates: 0 });
+    assert.equal(await next(), undefined);
+    assert.deepEqual(await q(`SELECT u.error_code, i.next_run_at > now() AS later FROM research.import_run u JOIN research.import_rule i ON i.id = u.rule_id WHERE u.rule_id = '${bad}'`), [{ error_code: '23514', later: true }]);
+    // Tablo kuralları.
+    assert.match(await fail(place('c1', 'Ad', { phone: '0264 000 00 00' })), /source_place_phone_ck/);
+    assert.match(await fail(rule('Kötü 76', { codes: `'{}'` })), /import_rule_codes_ck/);
+    assert.match(await fail(rule('Kötü 76', { max_per_run: '101' })), /import_rule_max_ck/);
+    assert.match(await fail(rule('Kötü 76', { radius_km: '101' })), /import_rule_radius_ck/);
+    for (const word of ['??', 'a', 'a'.repeat(41)]) assert.match(await fail(rule('Kötü 76', { banned_words: `'{${word}}'` })), /import_rule_banned_ck/, word);
+    assert.match(await fail(`UPDATE research.candidate SET status = 'rejected' WHERE external_id = 'a1'`), /candidate_(decision|reason)_ck/);
+  });
+
+  // 3. Panelin rolü: yalnız fonksiyonla yazar; rol ve sürüm sunucuda.
+  await inRollback(async ({ q, fail }) => {
+    const session = async (admin: string, byte: string) => (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+      VALUES (decode(repeat('${byte}', 32), 'hex'), '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+    const editor = await session(S.adminSubmitter, 'f1');
+    const verifier = await session(S.adminVerifier, 'f2');
+    const tail = `'db-test', '127.0.0.1'`;
+    const save = (sid: string, id: string | null, version: string, doc: object) => `SELECT research.admin_save_rule('${sid}', ${id === null ? 'NULL' : `'${id}'`}, ${version}, '${JSON.stringify(doc)}', ${tail}) AS id`;
+    const doc = { name: 'Panel 76', source: 'overture', regionId: S.regionSapancaKartepe, category: 'activity', codes: ['horse_riding'], active: true };
+    assert.match(await fail(save(randomUUID(), null, 'NULL', doc)), /^42501/);
+    assert.match(await fail(save(verifier, null, 'NULL', doc)), /^42501/);
+    const id = (await q<{ id: string }>(save(editor, null, 'NULL', doc)))[0]?.id ?? '';
+    assert.match(await fail(save(editor, null, 'NULL', doc)), /import_rule_name_uq/);
+    assert.match(await fail(save(editor, id, '9', { active: false })), /^55000:version-conflict/);
+    assert.match(await fail(save(editor, randomUUID(), '1', { active: false })), /^P0002/);
+    await q(save(editor, id, '1', { minConfidence: 0.75, radiusKm: 40 }));
+    assert.deepEqual(await q(`SELECT name, codes, active, version, radius_km, next_run_at <= now() AS due FROM research.import_rule WHERE id = '${id}'`), [{ name: 'Panel 76', codes: ['horse_riding'], active: true, version: 2, radius_km: 40, due: true }]);
+    await q(`SELECT research.admin_run_rule('${editor}', '${id}', ${tail})`);
+    const c = (await q<{ id: string; phone: string }>(`SELECT id, phone FROM research.v_candidate WHERE rule_id = '${id}'`))[0];
+    assert.equal(c?.phone, '+900000000112');
+    const decide = (sid: string, version: number, action: string, reason: string) => `SELECT research.admin_decide_candidate('${sid}', '${c?.id ?? ''}', ${version}, '${action}', ${reason}, ${tail})`;
+    assert.match(await fail(decide(verifier, 1, 'reject', `'closed'`)), /^42501/);
+    assert.match(await fail(decide(editor, 1, 'restore', 'NULL')), /^55000:invalid-state:candidate_new/);
+    assert.match(await fail(decide(editor, 1, 'reject', `'baska'`)), /candidate_reason_ck/);
+    await q(decide(editor, 1, 'reject', `'closed'`));
+    const row = `SELECT status, phone, address, decision_reason AS reason FROM research.v_candidate WHERE id = '${c?.id ?? ''}'`;
+    assert.deepEqual(await q(row), [{ status: 'rejected', phone: null, address: null, reason: 'closed' }]);
+    assert.match(await fail(decide(editor, 1, 'restore', 'NULL')), /^55000:version-conflict/);
+    await q(decide(editor, 2, 'restore', 'NULL'));
+    assert.deepEqual(await q(row), [{ status: 'new', phone: '+900000000112', address: 'Örnek Köyü, Kartepe', reason: null }]);
+    const convert = (target: string) => `SELECT research.admin_convert_candidate('${editor}', '${c?.id ?? ''}', 3, '${target}', ${tail})`;
+    // Yayındaki ya da başkasının açtığı tesis adaya bağlanamaz.
+    assert.match(await fail(convert(S.placeBungalow)), /^P0002/);
+    assert.match(await fail(convert(randomUUID())), /^P0002/);
+    assert.match(await fail(`SELECT research.admin_delete_rule('${editor}', '${id}', 1, ${tail})`), /^55000:version-conflict/);
+    await q(`SELECT research.admin_delete_rule('${editor}', '${id}', 2, ${tail})`);
+    assert.deepEqual(await q(`SELECT rule_id FROM research.v_candidate WHERE id = '${c?.id ?? ''}'`), [{ rule_id: null }], 'kural silinince aday havuzda kalır');
+    assert.deepEqual((await q<{ a: string }>(`SELECT action AS a FROM platform.audit_log WHERE request_id = 'db-test' AND action LIKE 'research.%' ORDER BY id`)).map((r) => r.a).sort(),
+      ['research.candidate.reject', 'research.candidate.restore', 'research.rule.create', 'research.rule.delete', 'research.rule.run', 'research.rule.update']);
+    assert.ok((await q(`SELECT * FROM research.source_codes('overture', '${S.regionSapancaKartepe}')`)).length > 5);
+    for (const [sql, label] of [
+      ['SELECT 1 FROM research.source_place', 'kaynak'], ['SELECT 1 FROM research.candidate', 'aday tablosu'], [`UPDATE research.candidate SET status = 'new'`, 'aday'], ['DELETE FROM research.import_rule', 'kural'],
+      ['SELECT research.run_next_rule()', 'worker işi'], [`SELECT research.execute_rule('${id}', 'manual')`, 'motor'], [`SELECT research.name_key('a')`, 'anahtar'],
+    ]) assert.match(await fail(String(sql)), /^42501/, label);
+  }, adminUrl);
+  for (const url of [apiUrl, workerUrl]) {
+    for (const table of ['source', 'source_place', 'import_rule', 'import_run', 'candidate', 'v_candidate']) await assert.rejects(query(url, `SELECT 1 FROM research.${table}`), /permission denied/, table);
+  }
+  await assert.rejects(query(apiUrl, 'SELECT research.run_next_rule()'), /permission denied/);
+
+  // 4. Yükleyici: bölge dışı, kapanmış ve bozuk satır alınmaz; e-posta hiçbir sütuna yazılmaz; hatalı dosyada eski veri kalır.
+  const dir = await mkdtemp(join(tmpdir(), 'aday-'));
+  try {
+    const feature = (id: string, extra: Record<string, unknown> = {}, at: [number, number] = [30.2, 40.7]) =>
+      JSON.stringify({ type: 'Feature', id, geometry: { type: 'Point', coordinates: at }, properties: { names: { primary: `Yer ${id}` }, taxonomy: { hierarchy: ['lodging', 'cabin'], primary: 'cabin' }, confidence: 0.9, emails: ['kisi@ornek.test'], phones: ['0264 000 00 11'], ...extra } });
+    const file = join(dir, 'yerler.geojsonseq');
+    await writeFile(file, [feature('l1'), feature('l1'), feature('l2', { operating_status: 'permanently_closed' }), feature('l3', {}, [32.8, 39.9]), feature('l4', { names: {} }), '{', feature('l5', {}, [27.95, 41.87])].join('\n'));
+    const load = (opts: { file?: string; dryRun?: boolean } = {}) => loadSourcePlaces({ connectionString: migratorUrl, file: opts.file ?? file, release: '2026-11-18.0', dryRun: opts.dryRun ?? false, log: () => undefined });
+    const rows = () => query<{ e: string; p: string }>(migratorUrl, 'SELECT external_id AS e, phone AS p FROM research.source_place ORDER BY 1');
+    const before = await rows();
+    assert.equal((await load({ dryRun: true })).loaded, 2);
+    assert.deepEqual(await rows(), before, 'deneme yazmaz');
+    const broken = join(dir, 'bozuk.geojsonseq');
+    await writeFile(broken, 'a\nb\n');
+    await assert.rejects(load({ file: broken }), /okunamadı/);
+    assert.deepEqual(await rows(), before, 'hatalı dosya eski veriyi silmez');
+    assert.deepEqual(await load(), { read: 7, loaded: 2, skipped: { format: 1, closed: 1, name: 1, codes: 0, location: 0 } });
+    assert.deepEqual(await rows(), [{ e: 'l1', p: '+902640000011' }, { e: 'l5', p: '+902640000011' }]);
+    assert.deepEqual(await query(migratorUrl, 'SELECT release, place_count FROM research.source'), [{ release: '2026-11-18.0', place_count: 2 }]);
+    assert.equal((await query(migratorUrl, `SELECT 1 FROM research.source_place s WHERE s::text LIKE '%kisi@%'`)).length, 0);
+    // Gerçek kaynak yüklüyken örnek veri yüklenirse kaynağın sürümü değişmez.
+    await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+    assert.deepEqual(await query(migratorUrl, 'SELECT release FROM research.source'), [{ release: '2026-11-18.0' }]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  // 5. Geri alma.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 76).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regnamespace('research')::text AS s`), [{ s: null }]);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
   await clearOperationRows();
   await seed();
 });

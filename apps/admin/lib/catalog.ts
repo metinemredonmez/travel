@@ -58,6 +58,12 @@ export const OPERATION_ROLES = {
   adminRejectDomainRequest: ['ops_verifier', 'admin'],
   adminWithdrawDomainRequest: ['ops_editor', 'ops_verifier', 'admin'],
   adminRevokeOutboundDomain: ['ops_verifier', 'admin'],
+  adminCreateImportRule: ['ops_editor', 'admin'],
+  adminUpdateImportRule: ['ops_editor', 'admin'],
+  adminDeleteImportRule: ['ops_editor', 'admin'],
+  adminRunImportRule: ['ops_editor', 'admin'],
+  adminRejectCandidate: ['ops_editor'],
+  adminRestoreCandidate: ['ops_editor'],
 } as const satisfies Record<string, readonly AdminRole[]>;
 
 export type CatalogOperation = keyof typeof OPERATION_ROLES;

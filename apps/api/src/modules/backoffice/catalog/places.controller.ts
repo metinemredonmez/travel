@@ -14,6 +14,7 @@ import { type FieldError, ProblemException, Problems } from '../../../platform/p
 import { AllowedQuery } from '../../../platform/query-params.js';
 import { DATABASE } from '../../../platform/tokens.js';
 import { ADMIN_CURSORS, cursorQuery, enumQuery, fail, invalidCursor, likePrefix, limitQuery, pathId, single, uuidQuery, queryError } from '../admin-paging.js';
+import { researchFailure } from '../research/research-command.js';
 import { CatalogDrafts, catalogFailure, principal, requestMeta, type Trx } from './catalog-drafts.js';
 import { type AdminPlaceView, CatalogReads, FRESHNESS, LICENSE_STATE, PLACE_NAME_KEY, PLACE_UPDATED } from './catalog-reads.js';
 import {
@@ -54,6 +55,8 @@ interface PlaceCreateInput extends PlaceFields {
   name: string;
   location: { lat: number; lon: number };
   districtId: string;
+  /** Aday tesis (ADM-17): taslak açılınca aday buna bağlanır. */
+  candidate?: { id: string; version: number };
 }
 interface PlacePatch extends PlaceFields {
   version: number;
@@ -195,6 +198,12 @@ export class PlacesController {
         const r = await sql<{ id: string }>`SELECT catalog.admin_create_place(${p.sessionId}::uuid, ${body.regionId}::uuid, ${body.category},
               ${JSON.stringify(document)}::jsonb, ${m.requestId}, ${m.peerIp}::inet) AS id`.execute(trx);
         const id = r.rows[0]?.id ?? '';
+        if (body.candidate !== undefined) {
+          await sql`SELECT research.admin_convert_candidate(${p.sessionId}::uuid, ${body.candidate.id}::uuid, ${body.candidate.version}::int, ${id}::uuid,
+                ${m.requestId}, ${m.peerIp}::inet)`.execute(trx).catch((err: unknown) => {
+            throw candidateFailure(err);
+          });
+        }
         return { status: 201, body: await this.view(id, trx), resourceType: 'place', resourceId: id };
       });
       res.setHeader('Cache-Control', 'private, no-store');
@@ -344,6 +353,15 @@ export class PlacesController {
     if (f.denied) await this.drafts.denied(principal(req), action, { type: 'place', ...(id === null ? {} : { id }) }, f.init.code);
     return new ProblemException(f.init);
   }
+}
+
+/** Adayın bağlanamaması tesisin hatası gibi görünmesin: taslak geri alınır, neden aday alanında ya da 409'da yazar. */
+function candidateFailure(err: unknown): unknown {
+  const f = researchFailure(err);
+  if (f.kind === 'version') return new ProblemException(Problems.invalidState('Bu aday siz formu doldururken değişti; listeden yeniden açın.'));
+  if (f.kind === 'unknown' || f.denied) return err;
+  if (f.init.status !== 404) return new ProblemException(f.init);
+  return fail([{ pointer: '/candidate/id', code: 'invariant', detail: 'Aday bulunamadı.' }]);
 }
 
 /** `q`: 2–60 karakter; aramada Türkçe harf ve büyük-küçük farkı yok. */

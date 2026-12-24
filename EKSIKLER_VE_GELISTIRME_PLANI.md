@@ -31,10 +31,10 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 **Nerede duruyoruz:**
 - Backend, arka servisler ve AI servisi büyük ölçüde bitti:
   - kullanıcı API'sinde 106 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
-  - 27 kuyruk ve 20 zamanlanmış iş çalışıyor (24.12.2026);
+  - 28 kuyruk ve 21 zamanlanmış iş çalışıyor (24.12.2026);
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
   - güvenlik P0 kapısında 39 kontrol "Geçti" (BUS-01, FIL-01, FIL-04 24.12.2026'da CI'da geçti), 27'si "Engellendi" (FIL-02 güvenlik incelemesinde geri alındı, sunucuda işletim sistemi sınırını bekliyor, G-111; Codex 6 bulguları düzeltildi, migration 0061; BUS-02, INP-02, AZ-02 CI'da yeniden Geçti, 20.12.2026; şifreli admin girişiyle PWD-01 "Geçti", PWD-03 ve PWD-04 "Engellendi" oldu, 21.12.2026); "Engellendi" olanlar barındırma, toplu kaldırma ucu (ADM-06), web, IdP kaydı, sızmış şifre listesi kararı ve sunucuda ölçümü bekliyor; 2 "Uygulanmaz" ([56](docs/56-guvenlik-kanit.md));
-  - yönetim panelinde 20 menü öğesinin 14'ü çalışan ekran; admin sözleşmesindeki 138 işlemin 111'i yazıldı (24.12.2026; veri girişi, dört göz, belge doğrulama, medya, tazelik panosu ve dış bağlantılar dahil; [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
+  - yönetim panelinde 21 menü öğesinin 15'i çalışan ekran; admin sözleşmesindeki 150 işlemin 123'ü yazıldı (24.12.2026; veri girişi, dört göz, belge doğrulama, medya, tazelik panosu, dış bağlantılar ve aday tesisler dahil; [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
   - davet (`/j`) ve plan paylaşımı (`/p`) 404 veriyor; giriş bağlantısı (`/giris/baglanti`) 18.12.2026'da eklendi (Codex 3, D3-01);
@@ -145,7 +145,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-111 | Sunucuda işletim sistemi sınırı (FIL-02, OPS): süreç başına ayrı sistem kullanıcısı ve ortam dosyası, yalnız root'un yazabildiği kod dizini, görsel işleme için çekirdeğin koyduğu ağ ve bellek sınırı (ör. ayrı systemd birimi). Bugün görsel süreci Node izin modeli, piksel sınırı ve 100 ms'de bir bellek ölçümüyle sınırlı; bunlar yerel çözücüyü bağlayan bir yalıtım değildir. **Sahip onayı gerekir:** sunucu düzeni değişir. Öneri: panelden dosya yükleme canlıya açılmadan önce yapılır | §27, [infra/prod](infra/prod/README.md) | 4 | M | 5 | Ö2 | Yayın öncesi |
 | G-112 | Panelden kayıt açılmadan önce iki eksik (AUT-04): onay sayfası, hesabı açarken seçilen şifreyi yeniden sormalı; böylece hesabı yalnız başvuruyu yapan kişi etkinleştirir. Kayıt bugün üretimde kapalı. **Sahip onayı gerekir:** giriş ekranlarına bir alan eklenir | §27 | 3 | S | 4 | Ö2 | Kayıt açılmadan önce |
 | G-113 | Yanlış yüklenen kanıt belgesi kaldırılamıyor; arşivlenmiş tesisin fotoğrafı değiştirilemiyor (409). **Açık soru (sahip):** kanıtı kim, hangi gerekçeyle silebilir; silinen kanıtın kaydı nasıl kalır **[HUKUK-UZMAN]** | §27 | 2 | S | 4 | Ö3 | ADM-06 ile |
-| G-114 | Aday tesisleri kurala göre kendiliğinden toplama (sahip, 24.12.2026: satın aldığı WordPress eklentisinin mantığı bizim sisteme çevrilsin). Kural (kaynak, bölge, tür, sınır, aralık) → zamanlanmış iş → tekrar ayıklama → **aday havuzu** → panelde "Taslağa dönüştür" ya da "Reddet". Kendiliğinden yayın yok: aday yalnız araştırma ipucudur, elle doğrulanmadan kayda dönüşmez (PRD AC3, İL-11). Kaynak bağdaştırıcısı ayrı durur; ilk kaynak Overture Places (docs/10 B2.5). Eklentinin kodu depoya alınmaz (lisans) | Sahip, docs/10 B2.10 | 4 | L | 4 | Ö1 | ADM-17 |
+| G-114 | Aday tesisleri kurala göre kendiliğinden toplama — **bitti (24.12.2026, 0076; A-22; denetim raporu §30)**; gerçek Overture verisi henüz yüklenmedi, sunucuya kurulmadı (sahip, 24.12.2026: satın aldığı WordPress eklentisinin mantığı bizim sisteme çevrilsin). Kural (kaynak, bölge, tür, sınır, aralık) → zamanlanmış iş → tekrar ayıklama → **aday havuzu** → panelde "Taslağa dönüştür" ya da "Reddet". Kendiliğinden yayın yok: aday yalnız araştırma ipucudur, elle doğrulanmadan kayda dönüşmez (PRD AC3, İL-11). Kaynak bağdaştırıcısı ayrı durur; ilk kaynak Overture Places (docs/10 B2.5). Eklentinin kodu depoya alınmaz (lisans) | Sahip, docs/10 B2.10 | 4 | L | 4 | Ö1 | ADM-17 |
 | G-115 | Sağlayıcı katmanı (ADM-18): Viator, Nuitée, Expedia ve ileride trivago için tek arayüz. Sağlayıcı başına hak kaydı (saklama, karşılaştırma, AI'ye verme), açma kapama düğmesi, süre ve kota sınırı, "şu saatte bakıldı" bilgisi, tesis ile sağlayıcı ürününü editörün eşlemesi, dönüşüm bildirimi. Teklif planın yanında ayrı kutuda durur; sıralamaya, kataloğa ve LLM'e girmez (İL-11, HUK-14). Sahte sağlayıcıyla testli yazılır; gerçek hesap gerekmez | PAZAR §13 | 4 | L | 4 | Ö1 | ADM-18 |
 | G-116 | Otelde canlı fiyat: Nuitée Connect (eski LiteAPI) bağdaştırıcısı. Deneme anahtarı ücretsiz ve kartsız; hesabı sahip açar. Önce ölçülür: Sapanca, Kartepe ve İğneada'da kaç otel var. Şart sayfası, TL ve Türkiye'ye ödeme sorulur **[HUKUK-UZMAN]** | PAZAR §13, docs/10 A8 | 4 | M | 4 | Ö2 | ADM-18 sonrası (sahip hesabı bekliyor) |
 | G-117 | Tesisin kendi stokunu bağlaması: kanal yöneticisi (HotelRunner gibi) üzerinden müsaitlik. Ortaklık başvurusu ister | PAZAR §13 | 3 | L | 3 | Ö4 | Firma paneli (G-107) ile |
@@ -224,7 +224,7 @@ Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
 | 4 | ADM-10 | G-07, G-32, G-16 | Arka plan işlerinin görünmesi; **bitti (uçlar 23.12.2026, ekranlar 24.12.2026)** |
 | 5 | ADM-01…03 | G-29, G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi; **bitti (24.12.2026)**; sırada ADM-06 ve ADM-09 |
 | 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | — |
-| 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; sırada G-114 (ADM-17), sonra G-115 (ADM-18), sonra ADM-08 |
+| 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; G-114 (ADM-17) **bitti (24.12.2026)**; sırada G-115 (ADM-18), sonra ADM-08 |
 | 8 | W-1 | G-50, G-52, G-55, G-61, G-62, G-63, G-64, G-06, G-51 (kabuk) | Tasarım sistemi ve kırık bağlantılar |
 | 9 | W-2, W-3 | G-51, G-53, G-54, G-23 | Radar ve tesis |
 | 10 | W-4, W-5 | G-56, G-57, G-67 | Grup ve masraf |
@@ -251,9 +251,9 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
 | Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
-| Arka servis | 27 kuyruk, 20 zamanlanmış iş (24.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026) | AI servisinin sağlığı (G-07) | ADM-11 |
+| Arka servis | 28 kuyruk, 21 zamanlanmış iş (24.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026) | AI servisinin sağlığı (G-07) | ADM-11 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 111/138 işlem kodda, 109'u panelde (24.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109) | 7 (G-32…G-37 ve G-44 bitti; G-114 eklendi) | G-114 (ADM-17) |
+| Yönetim | 123/150 işlem kodda, 121'i panelde (24.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109) | 7 (G-32…G-37 ve G-44 bitti; G-114 eklendi ve bitti) | G-115 (ADM-18) |
 | Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 

@@ -99,6 +99,9 @@ export const QUEUES = {
   // Haftalık tazelik özeti (ADM-04 AC2): pazartesi 08:00. Alıcı başına hafta tekil anahtarı; tekrar çalışma ikinci özet
   // üretmez.
   'weekly-freshness-digest': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
+  // Aday tesis toplama (ADM-17): 15 dakikada bir zamanı gelen kurallar. Kuralın sırası çalışınca ileri gider; tekrar deneme
+  // aynı kuralı ikinci kez çalıştırmaz.
+  'candidate-import': { attempts: 2, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -132,6 +135,7 @@ export interface JobData {
   'media-process': { mediaId: string };
   'media-sweep': Record<string, never>;
   'weekly-freshness-digest': Record<string, never>;
+  'candidate-import': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -387,6 +391,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'data-retention', queue: 'data-retention', pattern: '35 * * * *' },
   { id: 'media-sweep', queue: 'media-sweep', pattern: '*/10 * * * *' },
   { id: 'weekly-freshness-digest', queue: 'weekly-freshness-digest', pattern: '0 8 * * 1' },
+  { id: 'candidate-import', queue: 'candidate-import', pattern: '*/15 * * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

@@ -72,7 +72,7 @@ PRD, tarayıcıdan kullanılan bir API'nin ağ düzeyinde tamamen gizlenemeyece�
   - PRD Ek A.8 kaynak listesindeki bütün uçlar spec'te var. Liste canlı olarak PRD'den ayrıştırıldı.
   - `DELETE /v1/devices` ve `DELETE /v1/me/saved-origins` kimlik parametresiyle yorumlandı.
   - Spec'te olup listede olmayan 4 uç §9'da gerekçeleriyle listeleniyor.
-- **Admin API'si: 111 yol, 138 operasyon**, hepsi `/admin/v1` altında (24.12.2026, spec'ten sayıldı; 111'i uygulandı, kalanı [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) içinde dilime bağlı).
+- **Admin API'si: 121 yol, 150 operasyon**, hepsi `/admin/v1` altında (24.12.2026, spec'ten sayıldı; 123'ü uygulandı, kalanı [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) içinde dilime bağlı).
 
 **OpenAPI sürümü:** 3.1.0 yayımlanmış bir sürümdür (15.02.2021). Şartname listesinde 3.2 sürümleri de var ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), [spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026).
 
@@ -2850,6 +2850,18 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 61e | POST | `/admin/v1/outbound-domain-requests/{requestId}/approve` | Alan adını onayla | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` (isteyen hariç) | — | `admin-write` | — | ADM-05 | BUS-01, AZ-05, LOG-01 |
 | 61f | POST | `/admin/v1/outbound-domain-requests/{requestId}/reject` | Alan adını reddet | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` (isteyen hariç) | — | `admin-write` | — | ADM-05 | BUS-01, LOG-01 |
 | 61g | POST | `/admin/v1/outbound-domain-requests/{requestId}/withdraw` | Alan adı isteğini geri çek | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` (yalnız isteyen) | — | `admin-write` | — | ADM-05 | AZ-04, LOG-01 |
+| 61h | GET | `/admin/v1/import-sources` | Aday kaynakları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-17 | AZ-01 |
+| 61i | GET | `/admin/v1/import-sources/{sourceCode}/codes` | Kaynaktaki tür kodları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-17 | AZ-01 |
+| 61j | GET | `/admin/v1/import-rules` | Toplama kuralları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-17 | AZ-01 |
+| 61k | POST | `/admin/v1/import-rules` | Kural ekle | admin oturumu (SSO + MFA) | `ops_editor`, `admin` | — | `admin-write` | — | ADM-17 | INP-01, RES-01, LOG-01 |
+| 61l | PATCH | `/admin/v1/import-rules/{ruleId}` | Kuralı düzenle | admin oturumu (SSO + MFA) | `ops_editor`, `admin` | — | `admin-write` | — | ADM-17 | INP-01, BUS-02, LOG-01 |
+| 61m | DELETE | `/admin/v1/import-rules/{ruleId}` | Kuralı sil | admin oturumu (SSO + MFA) | `ops_editor`, `admin` | — | `admin-write` | — | ADM-17 | BUS-02, LOG-01 |
+| 61n | POST | `/admin/v1/import-rules/{ruleId}/run` | Kuralı şimdi çalıştır | admin oturumu (SSO + MFA) | `ops_editor`, `admin` | — | `admin-write` | — | ADM-17 | RES-01, LOG-01 |
+| 61o | GET | `/admin/v1/import-runs` | Kural çalışmaları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-17 | AZ-01 |
+| 61p | GET | `/admin/v1/place-candidates` | Aday tesisler | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-17 | AZ-01 |
+| 61q | GET | `/admin/v1/place-candidates/{candidateId}` | Aday ayrıntısı | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-17 | AZ-01 |
+| 61r | POST | `/admin/v1/place-candidates/{candidateId}/reject` | Adayı reddet | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-17 | BUS-02, DAT-05, LOG-01 |
+| 61s | POST | `/admin/v1/place-candidates/{candidateId}/restore` | Adayı geri al | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-17 | BUS-02, LOG-01 |
 | 62 | GET | `/admin/v1/beta-invites` | Beta davet kodları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | AZ-01 |
 | 63 | POST | `/admin/v1/beta-invites` | Beta davet kodu üret | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
 | 64 | DELETE | `/admin/v1/beta-invites/{betaInviteId}` | Beta kodunu iptal et | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
@@ -3160,6 +3172,18 @@ Kod: `apps/api/src/modules/backoffice/catalog/freshness.controller.ts`, `apps/ap
 - **Fotoğraf gözden geçirme.** Tesisin bütün hazır fotoğraflarının günü bir yıl ileri alınır, denetim kaydına yazılır. Fotoğrafı olmayan tesiste 409.
 - **Haftalık özet (AC2).** Yalnız sayı taşır, tesis adı taşımaz. Alıcılar o anda etkin olan editör, doğrulayıcı ve yöneticilerdir; yetki gönderimden hemen önce yeniden sorulur (`scope_lost`; AZ-05, BUS-05).
 - **Test.** `admin-catalog.int.test.ts`, `freshness-digest.int.test.ts`, `unit/freshness-digest.unit.test.ts`, `migrations.int.test.ts` (0074).
+
+**Aday tesisler (ADM-17; A-22; 24.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/research`, zamanlanmış iş `apps/api/src/modules/catalog/candidate-import.handler.ts`; şema [41-data-model.md](41-data-model.md) §3.2 (0076).
+
+- **Akış:** kural (kaynak, bölge, tür kodları, uzaklık, güven, ad süzgeçleri, sıklık) → 15 dakikada bir bakan iş → tekrar ayıklama → aday → editörün kararı. Kural hiçbir zaman taslak ya da yayın açmaz.
+- **Aday ipucudur (İL-11).** Taslağa dönüştürme ayrı bir uç değildir: `POST /admin/v1/places` gövdesindeki `candidate` (`id`, `version`) adayı aynı transaction'da "Taslak açıldı" yapar. Formda ad, konum ve adres dolu gelir; kaynak boş gelir ve editör kendi doğruladığı kaynağı seçmeden kayıt açılmaz.
+- **Tekrar:** 300 metre içinde aynı ya da birbirini içeren ad veya aynı telefon kataloğumuzda varsa aday `duplicate` olur. Aynı dış kimlik ikinci kez aday olmaz; reddedilen yer de yeniden önerilmez.
+- **Ret:** nedeni zorunludur; telefon, site ve adres silinir (DAT-05). Geri alınınca kaynaktan yeniden okunur.
+- **Yetki:** kuralı `ops_editor` ve `admin` yazar; aday kararını yalnız `ops_editor` verir; `ops_verifier` okur.
+- **Kaynak yükleme panelde değildir.** Veriyi operatör komutu yükler: `load-places <dosya> --release <sürüm>`. Komut ağa çıkmaz; dosyayı kişi indirir. Bölgelerimizin dışındaki yerler ve e-posta adresleri alınmaz.
+- **Test.** `admin-candidates.int.test.ts`, `candidate-import.int.test.ts`, `unit/research-admin.unit.test.ts`, `migrations.int.test.ts` (0076), `packages/db/test/places.unit.test.ts`.
 
 **Dış bağlantı ve affiliate (ADM-05; A-13; 24.12.2026):**
 

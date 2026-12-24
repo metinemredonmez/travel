@@ -135,10 +135,12 @@ export const catalogCodesTr: CatalogCodes = {
     'outbound.partner.create': 'Partner eklendi', 'outbound.partner.update': 'Partner değiştirildi',
     'outbound.allowed_domain.request': 'Alan adı istendi', 'outbound.allowed_domain.add': 'Alan adı onaylandı', 'outbound.allowed_domain.reject': 'Alan adı isteği reddedildi',
     'outbound.allowed_domain.withdraw': 'Alan adı isteği geri çekildi', 'outbound.allowed_domain.revoke': 'Alan adı iptal edildi',
+    'research.rule.create': 'Aday kuralı eklendi', 'research.rule.update': 'Aday kuralı değiştirildi', 'research.rule.delete': 'Aday kuralı silindi', 'research.rule.run': 'Aday kuralı elle çalıştırıldı',
+    'research.candidate.reject': 'Aday reddedildi', 'research.candidate.restore': 'Aday geri alındı', 'research.candidate.convert': 'Aday taslağa dönüştürüldü',
   },
   auditObject: {
     place: 'Tesis', unit: 'Birim', experience: 'Aktivite', season: 'Sezon', contact: 'İletişim kanalı', contact_channel: 'İletişim kanalı', license: 'Belge', price: 'Fiyat gözlemi',
-    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf',
+    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', candidate: 'Aday tesis',
   },
   auditVerb: {
     create: 'eklendi', add: 'eklendi', update: 'değiştirildi', delete: 'silindi', put: 'kaydedildi', suspend: 'yayından kaldırıldı', archive: 'arşivlendi', submit: 'onaya gönderildi', approve: 'onaylandı',
@@ -242,10 +244,12 @@ export const catalogCodesEn: CatalogCodes = {
     'outbound.partner.create': 'Partner added', 'outbound.partner.update': 'Partner changed',
     'outbound.allowed_domain.request': 'Domain requested', 'outbound.allowed_domain.add': 'Domain approved', 'outbound.allowed_domain.reject': 'Domain request rejected',
     'outbound.allowed_domain.withdraw': 'Domain request withdrawn', 'outbound.allowed_domain.revoke': 'Domain revoked',
+    'research.rule.create': 'Candidate rule added', 'research.rule.update': 'Candidate rule changed', 'research.rule.delete': 'Candidate rule deleted', 'research.rule.run': 'Candidate rule run by hand',
+    'research.candidate.reject': 'Candidate rejected', 'research.candidate.restore': 'Candidate decision undone', 'research.candidate.convert': 'Candidate turned into a draft',
   },
   auditObject: {
     place: 'Place', unit: 'Unit', experience: 'Activity', season: 'Season', contact: 'Contact channel', contact_channel: 'Contact channel', license: 'Licence', price: 'Price observation',
-    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo',
+    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', candidate: 'Place candidate',
   },
   auditVerb: {
     create: 'added', add: 'added', update: 'changed', delete: 'deleted', put: 'saved', suspend: 'taken offline', archive: 'archived', submit: 'submitted for approval', approve: 'approved',

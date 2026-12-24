@@ -1901,6 +1901,47 @@ Ekran görüntüleri: `docs/denetim/2026-12-24/adm-05-01-baglantilar.jpg` … `a
 - Tıklama ham sayıdır; bot ve önizleme tıklamaları ayrılmaz.
 - Partner silinmez, kapatılır.
 
+## 30. Aday tesisler (ADM-17; 24.12.2026)
+
+Ortam: yerel `api-admin`, worker, PostgreSQL ve Valkey; başsız Chrome. Hesaplar: veri giren, doğrulayan ve yönetici; üçü aynı
+anda açık. Kaynak verisi örnektir (15 yer, `.test` adresleri); dışarıya istek gitmedi.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-22 Adaylar | Arama, durum süzgeci, güvene göre sıralama, boş sonuç, süzgeç temizleme, CSV içeriği | Çalışıyor |
+| A-22 Aday kararı | Nedenle ret, geri alma, olası tekrarı "Ayrı tesis" yapma | Ret telefonu, siteyi ve adresi sildi; geri alınca kaynaktan yeniden geldi |
+| A-22 → A-02 Yeni tesis | "Taslağa dönüştür": ad, konum ve adres dolu gelir, kaynak boş gelir | Kaynak seçilmeden kaydolmadı; seçilince taslak açıldı ve aday "Taslak açıldı" oldu. Aynı aday ikinci kez açılamadı |
+| A-22 Kurallar | Boş form, sınır dışı uzaklık, tür kodu seçme ve yazma, kaydetme, düzenleme, çalıştırma, silme | Çalışıyor; kaydedilmemiş değişiklik varken çalıştırma kapalı |
+| Zamanlanmış iş | Sırası gelen üç kural | 20:45:00'te kendiliğinden çalıştı (66 ms), sıradaki tarihler yazıldı; A-14'te ve Çalışmalar sekmesinde görünüyor |
+| Tekrar ayıklama | Adaydan açılan taslaktan sonra örnek verinin yeniden yüklenmesi | Aynı yer bu kez "Tekrar olabilir" geldi ve taslağı gösterdi |
+| Roller | Yönetici adaya karar veremez, doğrulayan hiçbirini değiştiremez, tesis formunu açamaz | Ekran nedenini yazıyor; sunucu da reddediyor (`admin-candidates.int`) |
+| Görünüm | İngilizce ve koyu tema | Çalışıyor |
+| Diğer panel sayfaları | 21 menü sayfası yönetici hesabıyla açıldı | Konsol hatası ve başarısız istek yok (girişten önceki beklenen 401 hariç) |
+
+**Yazım ve tur sırasında bulunup düzeltilenler:**
+- Panel rolü bölge tablosunu ve konum işlevlerini okuyamadığı için liste ve kural uçları 500 dönüyordu; yetki genişletilmedi, hazır enlem ve boylam veren görünüm eklendi.
+- Listede kaynağın genel başlıkları ("travel and transportation, accommodation") asıl türü gizliyordu; listede yalnız asıl tür kaldı, genel başlıklar Türkçeleştirildi.
+- Kural adındaki ve kelimelerdeki art arda boşluklar kaydediliyordu; teke iniyor.
+
+**Testler:** API birim 437/437, veritabanı 112/112, panel 74/74, API entegrasyon 461/462. Geçmeyen test `oidc.int` TOK-03'tür ve bu işle ilgisi yok:
+test başlangıç anını bilgisayarın saatinden, olay kaydı veritabanı kabının saatinden alıyor; ölçümde kap 4–5 ms gerideydi. Dosya tek başına art arda dört kez
+7/7 geçti; test değiştirilmedi. CI sonucu bekleniyor.
+
+Ekran görüntüleri: `docs/denetim/2026-12-24/adm-17-01-adaylar.jpg` … `adm-17-08-ingilizce-koyu.jpg`.
+
+### Test edilmedi
+
+- Gerçek Overture verisi: dosya indirilmedi (sahibin onayı gerekir). Bölgelerimizde kaç yer çıkacağı ve güven puanının ne kadar tuttuğu bilinmiyor.
+- Üretim sunucusu; Safari ve Firefox; CSV dosyasının Excel'de açılışı.
+
+### Kalan
+
+- Kaynak verisi operatör komutuyla yüklenir; panelden yükleme bilerek yok.
+- Kaynağın yeni sürümü elle yüklenir; kendiliğinden indirme yok.
+- Aday yalnız ipucudur: fiyat, fotoğraf ve müsaitlik getirmez. Canlı fiyat G-24 ve G-116 ile gelir.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

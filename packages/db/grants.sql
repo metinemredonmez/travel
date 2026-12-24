@@ -607,6 +607,18 @@ GRANT EXECUTE ON FUNCTION outbound.admin_create_partner(uuid, text, text, text, 
   outbound.admin_create_link(uuid, uuid, uuid, text, uuid, text, text, text, inet),
   outbound.admin_update_link(uuid, uuid, text, text, boolean, integer, text, inet),
   outbound.admin_delete_link(uuid, uuid, integer, text, inet) TO app_admin;
+-- Aday tesisler (0076, ADM-17; İL-11, AZ-05): kaynak kayıtlarının tamamını (`source_place`) panel okumaz, tür kodlarını fonksiyonla
+-- görür. Yazma yalnız fonksiyonlarla. Worker yalnız zamanı gelen kuralı çalıştırır; app_api şemayı hiç göremez.
+REVOKE ALL ON ALL TABLES IN SCHEMA research FROM app_api, app_worker, app_admin;
+GRANT USAGE ON SCHEMA research TO app_admin, app_worker;
+GRANT SELECT ON research.source, research.import_rule, research.import_run, research.v_candidate TO app_admin;
+GRANT EXECUTE ON FUNCTION research.source_codes(text, uuid),
+  research.admin_save_rule(uuid, uuid, integer, jsonb, text, inet),
+  research.admin_delete_rule(uuid, uuid, integer, text, inet),
+  research.admin_run_rule(uuid, uuid, text, inet),
+  research.admin_decide_candidate(uuid, uuid, integer, text, text, text, inet),
+  research.admin_convert_candidate(uuid, uuid, integer, uuid, text, inet) TO app_admin;
+GRANT EXECUTE ON FUNCTION research.run_next_rule() TO app_worker;
 GRANT SELECT ON media.media TO app_admin;
 GRANT INSERT (id, kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes, sha256, rights_source,
   rights_document_media_id, rights_note, review_due_at, upload_expires_at) ON media.media TO app_admin;

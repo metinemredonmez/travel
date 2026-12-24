@@ -111,6 +111,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 | `assistant` | assistant | `model_price`, `prompt_version`, `ai_call_ledger`, `ai_budget_counter`, `ai_eval_sample` (öneri) |
 | `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token`, `sms_outbox` |
 | `media` | media | `media` |
+| `research` | catalog (yalnız panel ve worker) | `source`, `source_place`, `import_rule`, `import_run`, `candidate` (0076; aday tesisler, §3.2 sonu) |
 | `platform` | platform | `idempotency_key`, `audit_log`, `security_event`, `outbox`, `processed_event`, `state_transition_rule`, `feature_flag`, `feature_flag_version`, `setting`, `setting_version`, `retention_run`, `analytics_counter`, `analytics_event` |
 | `analytics` | platform (salt okunur) | Yalnız toplu ve takma adlı görünümler; tablo yok (§16) |
 | `booking` | — | **[Ertelenen faz, MVP'de uygulanmaz]** (§11) |
@@ -2028,6 +2029,19 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `catalog.v_freshness` | Ek A.6 SLA durumları: tesis ve alan başına tek satır (0074; admin panosu, liste, genel bakış, haftalık özet) | `app_admin` |
 
 ---
+##### `research` şeması: aday tesisler (ADM-17, G-114; 0076; 24.12.2026)
+
+- **Amaç:** açık yer verisinden, kurala göre, bizde olmayan tesisleri bulmak. `catalog` şemasından ayrıdır (MP-07, İL-11); adaydan kataloğa kendiliğinden veri geçmez.
+- **`source`:** kaynağın adı, lisansı, yüklü sürümü. İlk kaynak `overture` (Overture Maps Places). **`source_place`:** yüklenen yerler; ad, tür kodları, güven, konum, telefon, site, adres, sağlayanlar. E-posta alınmaz (DAT-01).
+- **`import_rule`:** kaynak, bölge, tesis türü, tür kodları, uzaklık, en düşük güven, iletişim şartı, aranan ve istenmeyen kelimeler, bir çalışmadaki üst sınır (en çok 100), sıklık, `next_run_at`, `version`.
+- **`import_run`:** çalışma kaydı; başlatan (`schedule`, `manual`), sonuç (`ok`, `nochange`, `no_source`, `failed`), sayılar, hata kodu. 90 gün tutulur; eskisini kuralın kendi çalışması siler.
+- **`candidate`:** durum `new`, `duplicate`, `converted`, `rejected`. `(source, external_id)` tektir. Olası tekrarda benzeyen tesis ya da aday yazılır. Ret telefon, site ve adresi siler.
+- **Tekrar ölçüsü** (`catalog_match`): 300 metre içinde aynı ya da birbirini içeren ad (en az 5 harf), ya da aynı telefon.
+- **Çalıştırma:** `run_next_rule()` zamanı gelmiş tek kuralı `FOR UPDATE SKIP LOCKED` ile alır, önce sıradaki tarihi yazar, sonra çalıştırır. Hata olursa o çalışmanın adayları geri alınır, hata kodu kayda geçer ve kural sırasını kaybetmez.
+- **Yetki (AZ-05):** `app_admin` `source`, `import_rule`, `import_run` ve `v_candidate` görünümünü okur; `candidate` ve `source_place` tablolarını okuyamaz. Yazma `admin_save_rule`, `admin_delete_rule`, `admin_run_rule`, `admin_decide_candidate`, `admin_convert_candidate` ile; rol oturumdan okunur ve aynı transaction'da denetim kaydı yazılır (LOG-01). `app_worker` yalnız `run_next_rule()` çalıştırır. `app_api` şemayı göremez.
+- **Geri alma:** `down` şemayı siler; katalogdaki taslaklar kalır.
+- Test: `packages/db/test/migrations.int.test.ts` (0076).
+
 #### 3.3 `geo`
 
 ##### `geo.district` (PRD: District)
@@ -4744,7 +4758,7 @@ Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay
 
 | Kaynak | Örnek eylemler |
 | --- | --- |
-| Admin | `catalog.place.publish`, `catalog.place.unpublish`, `catalog.license.verify`, `catalog.revision.approve`, `identity.admin_role.grant`, `platform.flag.update`, `radar.ranking.activate`, `trips.support.unmasked_view`, `outbound.allowed_domain.request`, `.add`, `.reject`, `.withdraw`, `.revoke`, `outbound.partner.create`, `.update`, `outbound.link.create`, `.update`, `.delete` |
+| Admin | `catalog.place.publish`, `catalog.place.unpublish`, `catalog.license.verify`, `catalog.revision.approve`, `identity.admin_role.grant`, `platform.flag.update`, `radar.ranking.activate`, `trips.support.unmasked_view`, `outbound.allowed_domain.request`, `.add`, `.reject`, `.withdraw`, `.revoke`, `outbound.partner.create`, `.update`, `outbound.link.create`, `.update`, `.delete`, `research.rule.create`, `.update`, `.delete`, `.run`, `research.candidate.reject`, `.restore`, `.convert` |
 | Kullanıcı (plan kapsamlı) | `trips.trip.decide`, `trips.trip.reopen`, `trips.member.remove`, `trips.ownership.transfer`, `trips.invite.revoke`, `ledger.expense.delete`, `ledger.payout_info.reveal` |
 | Sistem/worker | `catalog.license.expire`, `catalog.place.suspend`, `trips.trip.complete`, `retention.*`, `identity.user.purge` |
 
@@ -5005,6 +5019,8 @@ sequenceDiagram
 | `assistant.ai_eval_sample` | I | S | SD | — |
 | `notifications.*` | SIU (RLS: `notification`) | S (maskeli) | SIUD | — |
 | `media.media` | — | SIU | SIU | — |
+| `research.source`, `import_rule`, `import_run`, `v_candidate` (0076) | — | S; F (`admin_*`, `source_codes`) | F (`run_next_rule`) | — |
+| `research.candidate`, `source_place` (0076) | — | — (yalnız `v_candidate` ve fonksiyonlar) | — | — |
 | `platform.idempotency_key` | SIUD | SIUD | SD | — |
 | `platform.audit_log`, `security_event` | I | I, S (maskeli görünüm) | I | — |
 | `platform.outbox` | I | I | SUD | — |

@@ -1,12 +1,10 @@
-// Dış bağlantı yönetiminin ortak parçaları (ADM-05; 0075): yazma transaction'ı, fonksiyon hatalarının problem koduna
-// çevrilmesi, yetki reddinin denetim kaydı ve hedef adresin tek ayrıştırıcıyla yeniden denetlenmesi (EXT-01, PRS-01).
+// Dış bağlantı yönetiminin ortak parçaları (ADM-05; 0075): fonksiyon hatalarının problem koduna çevrilmesi ve hedef
+// adresin tek ayrıştırıcıyla yeniden denetlenmesi (EXT-01, PRS-01).
 import type { Response } from 'express';
-import type { AdminPrincipal } from '../../../platform/admin-access.js';
-import type { Db } from '../../../platform/database.js';
 import { checkTarget } from '../../../platform/outbound-target.js';
-import { type FieldError, ProblemException, type ProblemInit, Problems } from '../../../platform/problem.js';
+import { type FieldError, type ProblemInit, Problems } from '../../../platform/problem.js';
 import { fail } from '../admin-paging.js';
-import type { CatalogDrafts, Trx } from '../catalog/catalog-drafts.js';
+import { type Command, type Failure, type PgError, runCommand } from '../run-command.js';
 
 export const ISO_US = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -38,14 +36,6 @@ const CONSTRAINT: Record<string, FieldError> = {
 };
 const SUFFIX = 'Bu, herkesin kayıt açabildiği bir uzantı; sitenin tam alan adını yazın (ör. `ornek.com.tr`).';
 
-interface PgError {
-  code?: string;
-  message?: string;
-  constraint?: string;
-}
-
-type Failure = { kind: 'problem'; init: ProblemInit; denied: boolean } | { kind: 'version' } | { kind: 'unknown' };
-
 /** 0075 fonksiyonlarının hatası. `domainPointer`: alan adı hatasının bu istekteki yeri. */
 export function outboundFailure(err: unknown, domainPointer: string): Failure {
   const e = err as PgError;
@@ -76,34 +66,10 @@ export function outboundFailure(err: unknown, domainPointer: string): Failure {
   return { kind: 'unknown' };
 }
 
-interface Command<T> {
-  db: Db;
-  drafts: CatalogDrafts;
-  principal: AdminPrincipal;
-  action: string;
-  object: { type: string; id?: string };
-  domainPointer?: string;
-  work: (trx: Trx) => Promise<T>;
-  /** Sürüm çakışmasında güncel kayıt (409 `current`); kayıt silinmişse null. */
-  current?: () => Promise<{ version: number } | null>;
-}
-
-/** Yazma tek transaction'da; yetki reddi ayrı transaction'da `denied` yazılır (fonksiyonunki geri alınmıştır). */
-export async function runOutbound<T>(c: Command<T>, res: Response): Promise<T> {
-  try {
-    const out = await c.db.transaction().execute(c.work);
-    res.setHeader('Cache-Control', 'private, no-store');
-    return out;
-  } catch (err) {
-    const f = outboundFailure(err, c.domainPointer ?? '/domain');
-    if (f.kind === 'unknown') throw err;
-    if (f.kind === 'version') {
-      const current = (await c.current?.()) ?? null;
-      throw new ProblemException(current === null ? Problems.notFound() : Problems.versionConflict(current.version, current));
-    }
-    if (f.denied) await c.drafts.denied(c.principal, c.action, c.object, f.init.code);
-    throw new ProblemException(f.init);
-  }
+/** 0075 yazmaları; `domainPointer`: alan adı hatasının bu istekteki yeri. */
+export function runOutbound<T>(c: Omit<Command<T>, 'failure'> & { domainPointer?: string }, res: Response): Promise<T> {
+  const { domainPointer = '/domain', ...command } = c;
+  return runCommand({ ...command, failure: (err) => outboundFailure(err, domainPointer) }, res);
 }
 
 /**

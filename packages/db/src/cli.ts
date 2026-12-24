@@ -1,7 +1,9 @@
 // Kullanım: node src/cli.ts up|down|reset|status|seed-synthetic|load-districts <dosya> [--dry-run]
+//           node src/cli.ts load-places <dosya.geojsonseq> --release <sürüm> [--dry-run]
 //           node src/cli.ts backup --out <dizin> | backup-verify <yedek.dump.enc> | post-restore --confirm <veritabanı>
 // Bağlantı: DATABASE_URL_MIGRATOR (yalnız migrator rolü). seed-synthetic yalnız APP_PROFILE=local|ci|staging.
 // load-districts: veri editörünün derlediği ilçe listesini yükler (41 §6.6; dosya biçimi load-districts.ts).
+// load-places: aday tesislerin kaynağını yükler (ADM-17; load-places.ts). Dosyayı kişi indirir, betik ağa çıkmaz.
 // Yedek (P-10; backup.ts): DATABASE_URL_BACKUP (backup_agent; yalnız APP_PROFILE=local|ci'de yoksa migrator),
 // BACKUP_KEY (32 bayt base64), BACKUP_KEY_VERSION; doğrulama hedefi DATABASE_URL_RESTORE
 // (adı `_restore` ile biten ayrı veritabanı); PG_BIN pg_dump / pg_restore dizini (sunucu ana sürümüyle uyumlu).
@@ -11,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { backup, parseKey, runPostRestore, verify } from './backup.ts';
 import { loadDistricts } from './load-districts.ts';
+import { loadSourcePlaces } from './load-places.ts';
 import { Migrator } from './migrator.ts';
 import { seedWithOperations } from './seed-operations.ts';
 
@@ -53,6 +56,17 @@ switch (command) {
     // pnpm betiği paket dizininde çalışır; göreli yol çağrıldığı dizine göre çözülür.
     const path = resolve(process.env.INIT_CWD ?? process.cwd(), file);
     await loadDistricts({ connectionString, file: path, dryRun: process.argv.includes('--dry-run') });
+    break;
+  }
+  case 'load-places': {
+    const file = process.argv[3];
+    const at = process.argv.indexOf('--release');
+    const release = at > 0 ? process.argv[at + 1] : undefined;
+    if (!file || !release) {
+      console.error('Kullanım: load-places <dosya.geojsonseq> --release <sürüm, ör. 2026-11-18.0> [--dry-run]');
+      process.exit(2);
+    }
+    await loadSourcePlaces({ connectionString, file: resolve(process.env.INIT_CWD ?? process.cwd(), file), release, dryRun: process.argv.includes('--dry-run') });
     break;
   }
   case 'backup': {

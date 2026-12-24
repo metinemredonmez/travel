@@ -39,7 +39,7 @@ export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'> & { me
   if (opts.profile === 'staging') return seedSynthetic(opts);
   await seedSynthetic({ ...opts, extra: { clear: clearOperations, seed: seedOperations } });
   const log = opts.log ?? console.log;
-  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya');
+  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis');
   if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir))} dosya`);
 }
 
@@ -58,6 +58,11 @@ async function clearOperations(q: Q): Promise<void> {
   await q('DELETE FROM outbound.outbound_link WHERE id = ANY($1::uuid[]) OR partner_id = ANY($2::uuid[])', [OUTBOUND_LINKS, PARTNERS]);
   await q('DELETE FROM outbound.domain_request WHERE id::text LIKE $1 OR partner_id = ANY($2::uuid[])', [`${PREFIX}%`, PARTNERS]);
   await q('DELETE FROM outbound.affiliate_partner WHERE id = ANY($1::uuid[])', [PARTNERS]);
+  // Aday tesisler (0076): gerçek kaynak yüklenmişse yalnız örnek satırlar gider, kaynağın sürümü kalır.
+  await q(`DELETE FROM research.candidate WHERE external_id LIKE 'synthetic-%'`);
+  await q('DELETE FROM research.import_rule WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  await q(`DELETE FROM research.source_place WHERE external_id LIKE 'synthetic-%'`);
+  await q(`UPDATE research.source SET release = NULL, loaded_at = NULL, place_count = 0 WHERE release LIKE 'ornek%'`);
   await q(`DELETE FROM platform.analytics_event WHERE actor_ref IN (SELECT sha256(convert_to('synthetic-' || n, 'UTF8')) FROM generate_series(1, 9) n)`);
 }
 
@@ -69,6 +74,7 @@ async function seedOperations(q: Q): Promise<void> {
   await analytics(q);
   await searches(q);
   await outbound(q);
+  await candidates(q);
 }
 
 /** İş geçmişi (son 24 saat ve hafta), saklama adımları, sonuçlanmış komutlar. */
@@ -80,7 +86,7 @@ async function jobs(q: Q): Promise<void> {
     ['iys-sync', 60, 24, 320], ['media-sweep', 60, 24, 35], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
     ['partition-maintenance', 1440, 7, 240], ['radar-retention', 1440, 7, 130], ['notification-digest', 1440, 7, 900],
     ['trip-weather-alert', 1440, 7, 260], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
-    ['weekly-freshness-digest', 4500, 1, 420],
+    ['weekly-freshness-digest', 4500, 1, 420], ['candidate-import', 15, 96, 60],
   ];
   for (const [queue, every, count, ms] of regular) {
     await q(
@@ -373,4 +379,87 @@ async function outbound(q: Q): Promise<void> {
       [link, count, i],
     );
   }
+}
+
+/** [ad, tür kodları, güven, enlem, boylam, telefon, site, adres]. */
+type SamplePlace = readonly [string, readonly string[], number, number, number, string | null, string | null, string | null];
+const LODGING = ['travel_and_transportation', 'accommodation'];
+const SAMPLE_PLACES: readonly SamplePlace[] = [
+  ['[TEST] Kestane Bungalov Evleri', [...LODGING, 'cabin'], 0.94, 40.6712, 30.2214, '+900000000101', 'https://kestane-bungalov.test/', 'Örnek Mah. Göl Yolu 12, Sapanca'],
+  ['[TEST] Çınaraltı Kamp Alanı', [...LODGING, 'campground'], 0.91, 40.6533, 30.1022, '+900000000102', null, 'Örnek Köyü, Kartepe'],
+  ['[TEST] Yamaç Tatil Köyü', [...LODGING, 'resort'], 0.88, 40.6604, 30.3011, null, 'https://yamac-tatil.test/', 'Örnek Mah., Sapanca'],
+  ['[TEST] Dere Kenarı Pansiyon', [...LODGING, 'bed_and_breakfast'], 0.82, 40.7019, 30.3522, '+900000000104', null, null],
+  ['[TEST] Kuzey Dağ Evi', [...LODGING, 'cabin'], 0.77, 40.6125, 30.1511, null, null, 'Örnek Köyü, Kartepe'],
+  ['[TEST] Gölgeli Karavan Parkı', [...LODGING, 'rv_park'], 0.73, 40.7108, 30.2402, '+900000000106', 'https://golgeli-karavan.test/tr/', null],
+  ['[TEST] Meşe Butik Otel', [...LODGING, 'hotel'], 0.69, 40.6955, 30.2688, '+900000000107', 'https://mese-otel.test/', 'Örnek Cad. 4, Sapanca'],
+  ['[TEST] Kapalı Görünen Kamp', [...LODGING, 'campground'], 0.61, 40.6302, 30.0801, null, null, null],
+  ['[TEST] Sessiz Vadi Bungalov', [...LODGING, 'cabin'], 0.58, 40.6421, 30.1903, '+900000000109', null, null],
+  ['[TEST] Şehir İçi Öğrenci Yurdu', [...LODGING, 'hostel'], 0.72, 40.7402, 30.4011, null, null, 'Örnek Cad. 90'],
+  ['[TEST] Tepe Seyir Terası', ['arts_and_entertainment', 'scenic_viewpoint'], 0.83, 40.6488, 30.2077, null, null, null],
+  ['[TEST] Orman Atlı Gezi', ['sports_and_recreation', 'horse_riding'], 0.8, 40.6801, 30.1711, '+900000000112', null, 'Örnek Köyü, Kartepe'],
+  ['[TEST] Longoz Kamp', [...LODGING, 'campground'], 0.86, 41.8611, 27.9512, '+900000000113', null, 'İğneada'],
+  ['[TEST] Kıyı Pansiyon', [...LODGING, 'bed_and_breakfast'], 0.64, 41.8802, 27.9803, null, null, 'İğneada'],
+];
+
+/**
+ * Aday tesisler (ADM-17, A-22): uydurma kaynak satırları, dört kural ve her durumdan aday. Adayları kural motorunun kendisi
+ * üretir (0076). Gerçek kaynak yüklenmiş bir veritabanında kaynağın sürümü değiştirilmez.
+ */
+async function candidates(q: Q): Promise<void> {
+  const release = 'ornek-2026-12';
+  const row = (n: number): string => `synthetic-${String(n).padStart(3, '0')}`;
+  for (const [i, [name, codes, confidence, lat, lon, phone, website, address]] of SAMPLE_PLACES.entries()) {
+    await q(
+      `INSERT INTO research.source_place (source, external_id, name, codes, confidence, location, phone, website, address, providers, release)
+       VALUES ('overture', $1, $2, $3, $4, ext.ST_SetSRID(ext.ST_MakePoint($5, $6), 4326)::ext.geography, $7, $8, $9, '{ornek}', $10)`,
+      [row(i + 1), name, codes, confidence, lon, lat, phone, website, address, release],
+    );
+  }
+  // Katalogda zaten olan tesis: aynı ad, aynı yer. Kural bunu "tekrar" olarak açar.
+  await q(
+    `INSERT INTO research.source_place (source, external_id, name, codes, confidence, location, providers, release)
+     SELECT 'overture', $1, p.name, $2, 0.97, p.location, '{ornek}', $3 FROM catalog.place p WHERE p.id = $4`,
+    [row(50), [...LODGING, 'cabin'], release, S.placeBungalow],
+  );
+  await q(
+    `UPDATE research.source SET release = $1, loaded_at = now() - interval '3 days', place_count = (SELECT count(*) FROM research.source_place WHERE source = 'overture')
+      WHERE code = 'overture' AND release IS NULL`,
+    [release],
+  );
+  const rules: readonly (readonly [string, string, number | null, string, string[], number, boolean, string[], number, number, boolean])[] = [
+    ['[TEST] Sapanca konaklama', S.regionSapancaKartepe, null, 'accommodation', ['cabin', 'campground', 'resort', 'rv_park', 'bed_and_breakfast', 'hotel', 'hostel'], 0.6, false, ['yurt', 'yurdu'], 20, 24, true],
+    ['[TEST] İğneada kamp', S.regionIgneada, 25, 'accommodation', ['campground'], 0.5, true, [], 10, 168, true],
+    ['[TEST] Sapanca aktivite', S.regionSapancaKartepe, null, 'activity', ['horse_riding'], 0.7, false, [], 10, 168, false],
+    ['[TEST] İğneada yeme içme', S.regionIgneada, 25, 'food', ['restaurant'], 0.6, false, [], 10, 24, false],
+  ];
+  for (const [i, [name, region, radius, category, codes, confidence, contact, banned, max, every, active]] of rules.entries()) {
+    const rule = id(0x400001 + i);
+    await q(
+      `INSERT INTO research.import_rule (id, name, source, region_id, radius_km, category, codes, min_confidence, require_contact, banned_words, max_per_run,
+          every_hours, active, next_run_at, created_by_admin_id, updated_by_admin_id, created_at, updated_at)
+       VALUES ($1, $2, 'overture', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $12 THEN now() + make_interval(hours => $11) END, $13, $13,
+          now() - interval '6 days', now() - interval '6 days')`,
+      [rule, name, region, radius, category, codes, confidence, contact, banned, max, every, active, S.adminSubmitter],
+    );
+    // Aktivite kuralı bilerek çalıştırılmaz: "henüz çalışmadı" durumu da görünsün.
+    if (i !== 2) await q('SELECT research.execute_rule($1, $2)', [rule, i === 3 ? 'manual' : 'schedule']);
+  }
+  // Geçmiş: boş geçen ve hata veren çalışma.
+  await q(
+    `INSERT INTO research.import_run (rule_id, trigger, status, error_code, release, started_at, finished_at) VALUES
+       ($1, 'schedule', 'no_source', NULL, NULL, now() - interval '5 days', now() - interval '5 days'),
+       ($1, 'schedule', 'failed', '57014', $2, now() - interval '2 days', now() - interval '2 days' + interval '30 seconds'),
+       ($1, 'manual', 'nochange', NULL, $2, now() - interval '1 day', now() - interval '1 day' + interval '1 second')`,
+    [id(0x400001), release],
+  );
+  await q(
+    `UPDATE research.candidate SET status = 'rejected', decision_reason = 'closed', decided_by_admin_id = $2, decided_at = now() - interval '1 day',
+        phone = NULL, website = NULL, address = NULL, version = version + 1 WHERE external_id = $1`,
+    [row(8), S.adminSubmitter],
+  );
+  await q(
+    `UPDATE research.candidate SET status = 'converted', place_id = $2, decided_by_admin_id = $3, decided_at = now() - interval '1 day', version = version + 1
+      WHERE external_id = $1`,
+    [row(2), S.placeDraft, S.adminSubmitter],
+  );
 }

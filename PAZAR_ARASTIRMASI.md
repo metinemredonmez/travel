@@ -1038,7 +1038,7 @@ flowchart LR
 | Aktivitede canlı fiyat ve müsaitlik | Viator bağlayan siteler, Mindtrip | Yok | G-24 |
 | Otelde canlı fiyat ve müsaitlik | trivago, KAYAK, Google, Mindtrip | Yok | G-116 |
 | Aynı otelin sağlayıcılar arası eşlenmesi | Otelz (Vervotech ile) [3P], GIATA kullananlar | Yok. ADM-17'deki tekrar ayıklama aynı mantığın ilk parçası | ADM-18 |
-| Yeni tesisleri kendiliğinden bulma | Yelpomatic eklentisi, bütün aracılar (içerik beslemesi) | Yarım (ADM-17 yazılıyor) | ADM-17 |
+| Yeni tesisleri kendiliğinden bulma | Yelpomatic eklentisi, bütün aracılar (içerik beslemesi) | Var (24.12.2026, ADM-17; örnek veriyle denendi, gerçek veri yüklenmedi) | ADM-17 |
 | Teklif yanında "şu saatte bakıldı" bilgisi | Yaygın | Yok | ADM-18 |
 | Fiyat tutarlılığı: gösterilen fiyat, satıcının sayfasındakiyle aynı | Google ve Skyscanner zorunlu tutuyor [R] | Yok | ADM-18 |
 | Satış ve komisyonun geri bildirimi (dönüşüm, webhook) | trivago Conversion API, Nuitée webhook [R] | Yok; tutarlar partnerin panelinde | ADM-18 |

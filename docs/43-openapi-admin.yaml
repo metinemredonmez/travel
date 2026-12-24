@@ -38,6 +38,7 @@ tags:
   - name: Medya
   - name: Bildirim kuyruğu
   - name: Tazelik
+  - name: Aday tesisler
   - name: Dış bağlantı
   - name: Kapalı beta
   - name: Bayrak ve ayar
@@ -5717,6 +5718,789 @@ paths:
       x-controls: [AZ-01]
       x-prd-stories: [ADM-04]
       x-prd-a8: admin
+  "/admin/v1/import-sources":
+    get:
+      operationId: adminListImportSources
+      tags: [Aday tesisler]
+      summary: Aday kaynakları
+      description: "A-22 (ADM-17; 0076). Saklamaya izin veren, yüklenmiş kaynaklar; lisansı ve yüklü sürümüyle. `release: null`: henüz veri yüklenmedi."
+      responses:
+        "200":
+          description: Liste.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ImportSource listesi (sayfasız; küçük ve sınırlı küme)."
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ImportSource"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/import-sources/{sourceCode}/codes":
+    get:
+      operationId: adminListImportSourceCodes
+      tags: [Aday tesisler]
+      summary: Kaynaktaki tür kodları
+      description: "Kural formunun seçenekleri: yüklü verideki tür kodları ve bölgenin çevresindeki yer sayısı; en çok 500 kod."
+      parameters:
+        - $ref: "#/components/parameters/SourceCode"
+        - name: regionId
+          in: query
+          required: true
+          description: Bölge.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "200":
+          description: Liste.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ImportSourceCode listesi (sayfasız; küçük ve sınırlı küme)."
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ImportSourceCode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/import-rules":
+    get:
+      operationId: adminListImportRules
+      tags: [Aday tesisler]
+      summary: Toplama kuralları
+      description: "Ada göre sıralı; son çalışması, sıradaki çalışması ve aday sayılarıyla."
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ImportRule sayfası (imleç zarfı)."
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ImportRule"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+    post:
+      operationId: adminCreateImportRule
+      tags: [Aday tesisler]
+      summary: Kural ekle
+      description: "Açık kural ilk zamanlanmış çalışmada (15 dakikada bir bakılır) kendiliğinden çalışır. Kural yalnız aday üretir; taslak ya da yayın açmaz (ADM-01 AC3)."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRuleInput"
+            examples:
+              ornek:
+                summary: Örnek
+                value:
+                  name: Sapanca konaklama
+                  source: overture
+                  regionId: "01938a00-0000-7000-8000-000000000001"
+                  radiusKm: null
+                  category: accommodation
+                  codes: [cabin, campground]
+                  minConfidence: 0.6
+                  requireContact: false
+                  requiredWords: []
+                  bannedWords: [yurdu]
+                  maxPerRun: 20
+                  everyHours: 24
+                  active: true
+      responses:
+        "201":
+          description: Kural.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [INP-01, RES-01, LOG-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/import-rules/{ruleId}":
+    patch:
+      operationId: adminUpdateImportRule
+      tags: [Aday tesisler]
+      summary: Kuralı düzenle
+      description: "Gönderilmeyen alan değişmez. Yeni ölçüt yalnız sonraki çalışmalara uygulanır; var olan adaylar değişmez."
+      parameters:
+        - $ref: "#/components/parameters/RuleId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRulePatch"
+            examples:
+              ornek:
+                summary: Örnek
+                value:
+                  active: false
+                  version: 1
+      responses:
+        "200":
+          description: Kural.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [INP-01, BUS-02, LOG-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+    delete:
+      operationId: adminDeleteImportRule
+      tags: [Aday tesisler]
+      summary: Kuralı sil
+      description: "Çalışma geçmişi silinir; bulduğu adaylar havuzda kalır."
+      parameters:
+        - $ref: "#/components/parameters/RuleId"
+        - $ref: "#/components/parameters/VersionQuery"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Silindi.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [BUS-02, LOG-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/import-rules/{ruleId}/run":
+    post:
+      operationId: adminRunImportRule
+      tags: [Aday tesisler]
+      summary: Kuralı şimdi çalıştır
+      description: "Sonuç yanıtta döner. Kapalı kural da denenebilir; sıradaki zamanlanmış çalışma değişmez."
+      parameters:
+        - $ref: "#/components/parameters/RuleId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: Çalışma.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportRun"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [RES-01, LOG-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/import-runs":
+    get:
+      operationId: adminListImportRuns
+      tags: [Aday tesisler]
+      summary: Kural çalışmaları
+      description: "Son 90 gün; en yeni önce."
+      parameters:
+        - name: ruleId
+          in: query
+          required: false
+          description: Kural.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: status
+          in: query
+          required: false
+          description: Sonuç.
+          schema:
+            $ref: "#/components/schemas/ImportRunStatus"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ImportRun sayfası (imleç zarfı)."
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ImportRun"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/place-candidates":
+    get:
+      operationId: adminListCandidates
+      tags: [Aday tesisler]
+      summary: Aday tesisler
+      description: "Kuralların bulduğu yerler. Aday araştırma ipucudur; sitede görünmez ve hiçbir alanı katalog kaynağı sayılmaz (İL-11). `sort: confidence`: kaynağın güveni yüksek olan önce; varsayılan en yeni önce."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Durum.
+          schema:
+            $ref: "#/components/schemas/CandidateStatus"
+        - name: regionId
+          in: query
+          required: false
+          description: Bölge.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: category
+          in: query
+          required: false
+          description: Tür.
+          schema:
+            type: string
+            enum: [accommodation, activity, food, poi]
+        - name: ruleId
+          in: query
+          required: false
+          description: Bulan kural.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: q
+          in: query
+          required: false
+          description: Ad, adres ya da tür kodunda arama.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
+        - name: sort
+          in: query
+          required: false
+          description: Sıralama.
+          schema:
+            type: string
+            enum: [newest, confidence]
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "PlaceCandidate sayfası (imleç zarfı)."
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PlaceCandidate"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/place-candidates/{candidateId}":
+    get:
+      operationId: adminGetCandidate
+      tags: [Aday tesisler]
+      summary: Aday ayrıntısı
+      description: "Kalıcı adres; taslak formu da buradan dolar."
+      parameters:
+        - $ref: "#/components/parameters/CandidateId"
+      responses:
+        "200":
+          description: Aday.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceCandidate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/place-candidates/{candidateId}/reject":
+    post:
+      operationId: adminRejectCandidate
+      tags: [Aday tesisler]
+      summary: Adayı reddet
+      description: "Telefon, site ve adres silinir (DAT-05); dış kimlik kalır, aynı yer yeniden aday olmaz."
+      parameters:
+        - $ref: "#/components/parameters/CandidateId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CandidateRejectInput"
+            examples:
+              ornek:
+                summary: Örnek
+                value:
+                  reason: closed
+                  version: 1
+      responses:
+        "200":
+          description: Aday.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceCandidate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [BUS-02, DAT-05, LOG-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
+  "/admin/v1/place-candidates/{candidateId}/restore":
+    post:
+      operationId: adminRestoreCandidate
+      tags: [Aday tesisler]
+      summary: Adayı geri al
+      description: "Reddedileni ya da `duplicate` işaretlisini yeniden `new` yapar. Silinen iletişim, kayıt yüklü kaynakta duruyorsa oradan geri gelir."
+      parameters:
+        - $ref: "#/components/parameters/CandidateId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CandidateVersionInput"
+            examples:
+              ornek:
+                summary: Örnek
+                value:
+                  version: 2
+      responses:
+        "200":
+          description: Aday.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceCandidate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [BUS-02, LOG-01]
+      x-prd-stories: [ADM-17]
+      x-prd-a8: admin
   "/admin/v1/affiliate-partners":
     get:
       operationId: adminListPartners
@@ -10652,6 +11436,28 @@ components:
       description: Bildirim kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
+    SourceCode:
+      name: sourceCode
+      in: path
+      required: true
+      description: Kaynak kodu.
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9_]{1,29}$"
+    RuleId:
+      name: ruleId
+      in: path
+      required: true
+      description: Toplama kuralı kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    CandidateId:
+      name: candidateId
+      in: path
+      required: true
+      description: Aday kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
     PartnerId:
       name: partnerId
       in: path
@@ -12346,6 +13152,16 @@ components:
       description: "OSM, Google Places ya da OTA içeriği kopyalanmaz (ADM-01 AC3, İL-11)."
       required: [regionId, category, subtype, name, location, districtId, sources]
       properties:
+        candidate:
+          type: object
+          description: "Aday tesis (ADM-17): taslak açılınca aday aynı transaction'da `converted` olur ve taslağa bağlanır. Aday kaynak sayılmaz; `sources` editörün kendi doğrulamasını taşır."
+          required: [id, version]
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            version:
+              $ref: "#/components/schemas/Version"
+          additionalProperties: false
         regionId:
           $ref: "#/components/schemas/Uuid"
         category:
@@ -13862,6 +14678,373 @@ components:
               dueSoon:
                 type: integer
                 minimum: 0
+    ImportSource:
+      type: object
+      required: [code, name, license, licenseUrl, release, loadedAt, placeCount]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        license:
+          type: string
+        licenseUrl:
+          type: string
+          format: uri
+        release:
+          type: [string, "null"]
+          description: "Yüklü sürüm. Yükleme komut satırından yapılır (`load-places`)."
+        loadedAt:
+          type: [string, "null"]
+          format: date-time
+        placeCount:
+          type: integer
+          format: int32
+          minimum: 0
+    ImportSourceCode:
+      type: object
+      required: [code, places]
+      properties:
+        code:
+          type: string
+        places:
+          type: integer
+          format: int32
+          minimum: 0
+    ImportRunStatus:
+      type: string
+      enum: [ok, nochange, no_source, failed]
+      description: "`ok`: aday bulundu. `nochange`: yeni aday yok. `no_source`: kaynağa veri yüklenmemiş. `failed`: hata; sıradaki aralıkta yeniden denenir."
+    CandidateStatus:
+      type: string
+      enum: [new, duplicate, converted, rejected]
+    ImportCodeList:
+      type: array
+      items:
+        type: string
+        pattern: "^[a-z0-9_]{2,60}$"
+      minItems: 1
+      maxItems: 20
+      uniqueItems: true
+      description: "Kaynağın tür kodları; biri uyan yer alınır."
+    ImportWordList:
+      type: array
+      items:
+        type: string
+        minLength: 2
+        maxLength: 40
+      maxItems: 10
+      uniqueItems: true
+      description: "Adda aranır; Türkçe harf ve büyük-küçük farkı yok."
+    ImportRule:
+      type: object
+      required: [id, name, source, sourceName, regionId, regionName, radiusKm, category, codes, minConfidence, requireContact, requiredWords, bannedWords, maxPerRun, everyHours, active, nextRunAt, lastRun, newCount, candidateCount, updatedByName, updatedAt, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        source:
+          type: string
+        sourceName:
+          type: string
+        regionId:
+          $ref: "#/components/schemas/Uuid"
+        regionName:
+          type: string
+        radiusKm:
+          type: [integer, "null"]
+          format: int32
+          description: "Boşsa bölgenin sınırı; doluysa bölge merkezinden bu uzaklık."
+        category:
+          type: string
+          enum: [accommodation, activity, food, poi]
+        codes:
+          $ref: "#/components/schemas/ImportCodeList"
+        minConfidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        requireContact:
+          type: boolean
+        requiredWords:
+          $ref: "#/components/schemas/ImportWordList"
+        bannedWords:
+          $ref: "#/components/schemas/ImportWordList"
+        maxPerRun:
+          type: integer
+          format: int32
+        everyHours:
+          type: integer
+          format: int32
+        active:
+          type: boolean
+        nextRunAt:
+          type: [string, "null"]
+          format: date-time
+        lastRun:
+          anyOf:
+            - $ref: "#/components/schemas/ImportRun"
+            - type: "null"
+        newCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Karar bekleyen aday.
+        candidateCount:
+          type: integer
+          format: int32
+          minimum: 0
+        updatedByName:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    ImportRuleInput:
+      type: object
+      required: [name, source, regionId, category, codes]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 80
+        source:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{1,29}$"
+        regionId:
+          $ref: "#/components/schemas/Uuid"
+        radiusKm:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 100
+        category:
+          type: string
+          enum: [accommodation, activity, food, poi]
+        codes:
+          $ref: "#/components/schemas/ImportCodeList"
+        minConfidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        requireContact:
+          type: boolean
+          description: Yalnız telefonu ya da sitesi olan yer alınır.
+        requiredWords:
+          $ref: "#/components/schemas/ImportWordList"
+        bannedWords:
+          $ref: "#/components/schemas/ImportWordList"
+        maxPerRun:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+        everyHours:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 720
+        active:
+          type: boolean
+      additionalProperties: false
+    ImportRulePatch:
+      type: object
+      required: [version]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 80
+        source:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{1,29}$"
+        regionId:
+          $ref: "#/components/schemas/Uuid"
+        radiusKm:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 100
+        category:
+          type: string
+          enum: [accommodation, activity, food, poi]
+        codes:
+          $ref: "#/components/schemas/ImportCodeList"
+        minConfidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        requireContact:
+          type: boolean
+          description: Yalnız telefonu ya da sitesi olan yer alınır.
+        requiredWords:
+          $ref: "#/components/schemas/ImportWordList"
+        bannedWords:
+          $ref: "#/components/schemas/ImportWordList"
+        maxPerRun:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+        everyHours:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 720
+        active:
+          type: boolean
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: false
+    ImportRun:
+      type: object
+      required: [id, ruleId, ruleName, trigger, status, matched, added, duplicates, release, errorCode, startedAt, finishedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        ruleId:
+          $ref: "#/components/schemas/Uuid"
+        ruleName:
+          type: string
+        trigger:
+          type: string
+          enum: [schedule, manual]
+        status:
+          $ref: "#/components/schemas/ImportRunStatus"
+        matched:
+          type: integer
+          format: int32
+          minimum: 0
+          description: "Kurala uyan ve daha önce aday olmamış yer; `added` ve `duplicates` bunun bu çalışmada alınan kısmı."
+        added:
+          type: integer
+          format: int32
+          minimum: 0
+        duplicates:
+          type: integer
+          format: int32
+          minimum: 0
+        release:
+          type: [string, "null"]
+        errorCode:
+          type: [string, "null"]
+          description: Veritabanı hata kodu; ayrıntı yazılmaz.
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+    PlaceCandidate:
+      type: object
+      required: [id, source, sourceName, externalId, ruleId, ruleName, regionId, regionName, category, name, codes, confidence, location, phone, website, address, providers, release, status, duplicateOf, placeId, placeName, decidedByName, decidedAt, decisionReason, createdAt, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        source:
+          type: string
+        sourceName:
+          type: string
+        externalId:
+          type: string
+        ruleId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        ruleName:
+          type: [string, "null"]
+        regionId:
+          $ref: "#/components/schemas/Uuid"
+        regionName:
+          type: string
+        category:
+          type: string
+          enum: [accommodation, activity, food, poi]
+        name:
+          type: string
+        codes:
+          type: array
+          items:
+            type: string
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        location:
+          type: object
+          required: [lat, lon]
+          properties:
+            lat:
+              type: number
+            lon:
+              type: number
+        phone:
+          type: [string, "null"]
+        website:
+          type: [string, "null"]
+          description: "Dış veri; panel yalnız metin ya da `noopener noreferrer` bağlantı gösterir."
+        address:
+          type: [string, "null"]
+        providers:
+          type: array
+          items:
+            type: string
+          description: Kaynağın veri sağlayıcıları (atıf).
+        release:
+          type: string
+        status:
+          $ref: "#/components/schemas/CandidateStatus"
+        duplicateOf:
+          type: [object, "null"]
+          description: "Katalogdaki tesis (`place`) ya da havuzdaki başka aday (`candidate`)."
+          required: [kind, id, name]
+          properties:
+            kind:
+              type: string
+              enum: [place, candidate]
+            id:
+              $ref: "#/components/schemas/Uuid"
+            name:
+              type: string
+        placeId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: Adaydan açılan taslak.
+        placeName:
+          type: [string, "null"]
+        decidedByName:
+          type: [string, "null"]
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        decisionReason:
+          type: [string, "null"]
+          enum: [closed, wrong_category, out_of_scope, already_listed, not_found, other, null]
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    CandidateRejectInput:
+      type: object
+      required: [reason, version]
+      properties:
+        reason:
+          type: string
+          enum: [closed, wrong_category, out_of_scope, already_listed, not_found, other]
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: false
+    CandidateVersionInput:
+      type: object
+      required: [version]
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: false
     AffiliatePartner:
       type: object
       required: [id, name, domains, disclosure, trackingQuery, active, termsReviewedAt, activeLinkCount, clicks30d, version]
