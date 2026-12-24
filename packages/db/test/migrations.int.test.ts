@@ -4958,9 +4958,13 @@ test('grup planı (GRP-01 AC3, GRP-06/07): aktif plan sınırı 20, eşzamanlı 
     const t1 = await open(first);
     const t2 = await open(second);
     await first.query(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'Org', 'organizer')`, [t1, u]);
-    const blocked = second.query(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'Org', 'organizer')`, [t2, u]);
+    // Ret, COMMIT yanıtından önce gelebilir; dinleyici bu yüzden sorguyla birlikte bağlanır.
+    const blocked = assert.rejects(
+      second.query(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), $1, $2, 'Org', 'organizer')`, [t2, u]),
+      violates('trip_active_limit_ck'),
+    );
     await first.query('COMMIT');
-    await assert.rejects(blocked, violates('trip_active_limit_ck'));
+    await blocked;
     await second.query('ROLLBACK');
   } finally {
     await first.end();
@@ -5223,9 +5227,10 @@ test('davet (GRP-02 AC4–AC6): önizleme yalnız geçerli davette dar satır d�
     await first.query('BEGIN');
     await second.query('BEGIN');
     await insertLimited(first, randomUUID());
-    const blocked = insertLimited(second, randomUUID());
+    // Ret, COMMIT yanıtından önce gelebilir; dinleyici bu yüzden sorguyla birlikte bağlanır.
+    const blocked = assert.rejects(insertLimited(second, randomUUID()), violates('trip_invite_active_limit_ck'));
     await first.query('COMMIT');
-    await assert.rejects(blocked, violates('trip_invite_active_limit_ck'));
+    await blocked;
     await second.query('ROLLBACK');
   } finally {
     await first.end();
