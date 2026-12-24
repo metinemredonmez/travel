@@ -1,7 +1,7 @@
 # P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi; 21.12.2026: şifreli admin girişi, AUT-01, AUT-02, AUT-04, PWD-01, PWD-03, PWD-04). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (ADM-01, ADM-02, ADM-03 7b4c3cb: CI koşusu 51541466391, CodeQL koşusu 51541466746; şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
+  build: "travel main, bu dosyayı son güncelleyen commit (panel güvenlik incelemesi 2e65977: CI koşusu 51562848123, CodeQL koşusu 51562848257; ADM-01, ADM-02, ADM-03 7b4c3cb: CI koşusu 51541466391, CodeQL koşusu 51541466746; şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
   environment: ci
   date: 2026-12-24
   policy_version: "1.0"
@@ -51,7 +51,9 @@ results:
       - "apps/api/test/radar.int.test.ts › girdi doğrulaması 422"
       - "apps/api/test/catalog.int.test.ts › liste sorgusu doğrulaması"
       - "apps/api/test/contract/routes.unit.test.ts › spec operasyonları = uygulanan + bekleyen"
-    note: "Spec tabanlı bozulma (fuzz) SEC-1 matrisinde."
+      - "apps/api/test/admin-security-matrix.int.test.ts › yönetim uçları: bilinmeyen alan 422; bozuk yol kimliği ve NUL 5xx üretmez"
+      - "apps/api/test/unit/request-guards.unit.test.ts › NUL ve yarım karakter; görünmeyen karakterle gerekçe geçmez"
+    note: "Spec tabanlı bozulma (fuzz) SEC-1 matrisinde. Yönetim uçları da matriste (G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   INP-02:
     status: pass
     test: "CI codeql işi (.github/workflows/codeql.yml) ve CI security işi (tools/ci-gates)"
@@ -80,7 +82,8 @@ results:
     evidence:
       - "apps/api/test/security-matrix.int.test.ts › INP-04: 64 KiB üstü 413; 5000 düzey iç içe gövde ve bozuk JSON 4xx, yığın izi yok"
       - "CI security işi (tools/ci-gates) › sast (pickle, yaml.load)"
-    note: "XML ayrıştırıcı yok. Gövde sınırı src/bootstrap.ts."
+      - "apps/api/test/admin-security-matrix.int.test.ts › NUL ve eşsiz vekil karakter her gövdede 422"
+    note: "XML ayrıştırıcı yok. Gövde sınırı src/bootstrap.ts. Bozuk metin 500 yerine 422 (G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   BUS-01:
     status: pass
     test: "apps/api/test/trips.int.test.ts"
@@ -92,7 +95,8 @@ results:
       - "apps/api/test/admin-catalog.int.test.ts › onay gönderilen sürümü onaylar: arada taslak değişirse 409 ve revizyon geçersiz"
       - "apps/api/test/admin-catalog.int.test.ts › belge: giren doğrulayamaz"
       - "packages/db/test/migrations.int.test.ts › 0072: onay fonksiyonu ve CHECK"
-    note: "Geçti (24.12.2026, ADM-02; CI koşusu 51541466391, 7b4c3cb). Gönderen ve taslağı düzenleyen onaylayamaz: API, veritabanı fonksiyonu ve CHECK ayrı ayrı reddeder."
+      - "apps/api/test/admin-catalog.int.test.ts › belge dört gözü: bilgiyi yazan herkes tutulur, ilk yazan doğrulayamaz"
+    note: "Geçti (24.12.2026, ADM-02; CI koşusu 51541466391, 7b4c3cb). Gönderen ve taslağı düzenleyen onaylayamaz: API, veritabanı fonksiyonu ve CHECK ayrı ayrı reddeder. Belge doğrulamadaki dört göz açığı düzeltildi (0073, G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   BUS-02:
     status: pass
     test: "apps/api/test/trips.int.test.ts"
@@ -129,7 +133,8 @@ results:
       - "apps/api/test/unit/notice-scope.unit.test.ts › teslim anı süzgeci; bilinmeyen şablon gönderilmez"
       - "CI kanıt eseri: evidence-SHA (eşleme tools/ci-gates/evidence-map.json)"
       - "apps/api/test/notifications.int.test.ts › plan silme, temizlik dağıtımdan önce (Codex 4 D4-05)"
-    note: "D2-02 ve D3-02 düzeltildi (teslim anı yetkisi: e-posta, push, günlük özet; eski kapsamsız satırlar ve silinen plan). Mutasyon: e-posta kapsamı, push üyelik koşulu, worker'ın kapsamsız satır reddi ya da silinen plan koşulu kaldırılınca test düşüyor. CI kanıt pilotu."
+      - "apps/api/test/notifications.int.test.ts › geç işlenen olay: kapanmış oylama ve geçmiş gün duyurulmaz"
+    note: "D2-02 ve D3-02 düzeltildi (teslim anı yetkisi: e-posta, push, günlük özet; eski kapsamsız satırlar ve silinen plan). Mutasyon: e-posta kapsamı, push üyelik koşulu, worker'ın kapsamsız satır reddi ya da silinen plan koşulu kaldırılınca test düşüyor. CI kanıt pilotu. Geç işlenen olay düzeltildi (0073, G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   WEB-01:
     status: blocked
     test: "apps/api/test/trips.int.test.ts"
@@ -147,6 +152,8 @@ results:
       - "apps/api/test/identity.int.test.ts › Origin, Fetch Metadata"
       - "apps/api/test/trip-join.int.test.ts › misafir CSRF"
       - "apps/api/test/admin.int.test.ts › yazma uçları CSRF token ve Origin ister (WEB-03); token oturuma bağlı"
+      - "apps/api/test/admin-security-matrix.int.test.ts › yönetimin durum değiştiren her ucu × altı CSRF biçimi 403"
+    note: "Yönetim uçları da matriste (G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   API-01:
     status: blocked
     test: "apps/api/test/contract/routes.unit.test.ts"
@@ -185,7 +192,7 @@ results:
       - "apps/api/test/unit/media.unit.test.ts › içerik imzası: üç tür tanınır, başkası tanınmaz"
     note: "Geçti (24.12.2026, ADM-03; CI koşusu 51541466391, 7b4c3cb). Yükleme yalnız panelde: tür, boyut ve özet bilete bağlı, dosya karantinada başlar, içerik imzası denetlenir. Zararlı yazılım tarayıcısı yok; yalnız JPEG, PNG, WebP kabul edilir."
   FIL-02:
-    status: pass
+    status: blocked
     test: "apps/api/test/unit/media.unit.test.ts"
     evidence:
       - "apps/api/test/unit/og.unit.test.ts › çizim alt süreci (FIL-02): ağ, dosya yazma, alt süreç kapalı"
@@ -193,7 +200,9 @@ results:
       - "apps/api/test/unit/media.unit.test.ts › uyumsuz, bozuk ve sınır aşan dosyalar nedeni ile reddedilir"
       - "apps/api/test/unit/media.unit.test.ts › alt süreç açılamazsa, iş süresi dolarsa ya da iptal edilirse sonuç uydurulmaz"
       - "apps/api/test/unit/media.unit.test.ts › MEDIA_STORE_DIR: panelin statik dizini dışında"
-    note: "Geçti (24.12.2026, ADM-03; CI koşusu 51541466391, 7b4c3cb). Yeniden kodlama Node izin modeliyle ağsız, yazmasız, boş ortamlı alt süreçte; bellek ve süre sınırlı."
+      - "apps/api/test/unit/media.unit.test.ts › bellek tavanı: 900 MB aşılınca süreç öldürülür; en ağır geçerli dosyalar Linux ölçümüyle biter"
+      - "apps/api/test/unit/media.unit.test.ts › biçimsiz alt süreç yanıtı iş hatası olur"
+    note: "Geçti → Engellendi (24.12.2026, G-110; sunucudaki işletim sistemi sınırını, G-111, bekliyor). Yeniden kodlama Node izin modelli, boş ortamlı ayrı alt süreçte; piksel ve süre sınırlı. Sınır düzeltildi (G-110): izin modeli yalnız JavaScript tarafını bağlar; yerel çözücü için işletim sistemi sınırı G-111'de açık. Bellek Linux'ta 100 ms'de bir ölçülür; CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   FIL-04:
     status: pass
     test: "apps/api/test/exports.int.test.ts"
@@ -234,7 +243,8 @@ results:
       - "apps/api/test/admin-password.int.test.ts › hesap sayaçları: kimlik + IP çifti 15 dakikada 10; hesap var olsun olmasın aynı; doğru şifre de sayaca takılır (AUT-02)"
       - "apps/api/test/admin-password.int.test.ts › kod sayacı hesap başınadır: birden çok biletle bölünemez; 10 dakikada 8 (AUT-02)"
       - "apps/api/test/admin-password.int.test.ts › bilinen cihaz: hesabın bütçesini başkası doldursa da daha önce giriş yapmış tarayıcı girer, yeni tarayıcı 429; çerez başka hesapta, bozukken ve şifre değişince geçmez; cihazın kendi sayacı var (AUT-02, G-105)"
-    note: "D2-01 düzeltildi (sahip kararı: e-postada giriş bağlantısı); CAPTCHA'lı ek kod tavanı e-posta başına 10 dakikada 1. D3-01 düzeltildi: bağlantının hedefi web sayfası /giris/baglanti eklendi (sahip kararı 18.12.2026). Mutasyon: bağlantıya kilit uygulanınca ya da tek kullanım kaldırılınca test düşüyor. Tarayıcı kontrolü henüz CI'da değil. CI kanıt pilotu. Şifreli admin girişi (G-103, G-105; 21.12.2026): sayaçlar, tek tip yanıt ve bilinen cihaz sayacı testli, kalıcı kilit yok; hesabın bütçesini dolduran biri sahibini bilinen tarayıcısından alıkoyamaz. Kalan: yeni tarayıcı pencere boyunca bekler; aynı çıkış IP'sini paylaşan biri IP sınıfını doldurabilir. Yerelde geçti; CI koşusu bu dilimin commit'iyle."
+      - "apps/api/test/admin-password.int.test.ts › kod sayacı dolu hesapta bilinen cihaz girer, açık oturum yeniden doğrulanır"
+    note: "D2-01 düzeltildi (sahip kararı: e-postada giriş bağlantısı); CAPTCHA'lı ek kod tavanı e-posta başına 10 dakikada 1. D3-01 düzeltildi: bağlantının hedefi web sayfası /giris/baglanti eklendi (sahip kararı 18.12.2026). Mutasyon: bağlantıya kilit uygulanınca ya da tek kullanım kaldırılınca test düşüyor. Tarayıcı kontrolü henüz CI'da değil. CI kanıt pilotu. Şifreli admin girişi (G-103, G-105; 21.12.2026): sayaçlar, tek tip yanıt ve bilinen cihaz sayacı testli, kalıcı kilit yok; hesabın bütçesini dolduran biri sahibini bilinen tarayıcısından alıkoyamaz. Kalan: yeni tarayıcı pencere boyunca bekler; aynı çıkış IP'sini paylaşan biri IP sınıfını doldurabilir. Yerelde geçti; CI koşusu bu dilimin commit'iyle. Kod adımındaki kilitleme kapandı (G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   AUT-03:
     status: pass
     test: "apps/api/test/trip-invites.int.test.ts"
@@ -277,7 +287,9 @@ results:
       - "apps/api/test/guest-upgrade.int.test.ts › oturum yenilenir"
       - "apps/api/test/mobile-sessions.int.test.ts › yeni giriş önceki aileyi kapatır"
       - "apps/api/test/security-matrix.int.test.ts › SES-02 yetki değişimi: düşürülen plan rolü aynı oturumda hemen geçersiz; devirde eski organizatör yetkisini, çıkarılan üye erişimini, çıkarılan misafir oturumunu kaybeder"
-    note: "Giriş (kod, bağlantı, OIDC aynı giriş kanalından), misafir yükseltme ve mobil girişte oturum yenilenir; önceki oturum rotated. Plan rolü oturuma yazılmaz, her istekte veritabanından okunur: yükseltme ve düşürme aynı oturumda hemen etkili, düşürülen yetki sürmez, rol değişimi oturumu değiştirmez. Mutasyon: plandan çıkarılan misafirin oturumu kapatılmayınca test düşüyor."
+      - "apps/api/test/admin.int.test.ts › rol verilince eski oturum 401, yeniden girişte yeni yetki"
+      - "apps/api/test/admin-security-matrix.int.test.ts › alınan rol ve kapatılan oturum bütün uçlarda geçersiz"
+    note: "Giriş (kod, bağlantı, OIDC aynı giriş kanalından), misafir yükseltme ve mobil girişte oturum yenilenir; önceki oturum rotated. Plan rolü oturuma yazılmaz, her istekte veritabanından okunur: yükseltme ve düşürme aynı oturumda hemen etkili, düşürülen yetki sürmez, rol değişimi oturumu değiştirmez. Mutasyon: plandan çıkarılan misafirin oturumu kapatılmayınca test düşüyor. Panelde rol verilince de oturum yenilenir (0073, G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   SES-04:
     status: pass
     test: "apps/api/test/security-matrix.int.test.ts"
@@ -360,7 +372,8 @@ results:
       - "packages/db/test/migrations.int.test.ts › Rol talebi ve dört göz (0062)"
       - "packages/db/test/migrations.int.test.ts › Eşzamanlı karşılıklı rol alma (0062)"
       - "apps/api/test/trip-members.int.test.ts"
-    note: "ADM-07 (20.12.2026): CI koşusu 50607351047 ve CodeQL koşusu 50607351098 (d97a394) yeşil; iki veritabanı mutasyonu yakalandı."
+      - "apps/api/test/admin-security-matrix.int.test.ts › rol matrisi: her yönetim ucu × rolsüz ve beş rol"
+    note: "ADM-07 (20.12.2026): CI koşusu 50607351047 ve CodeQL koşusu 50607351098 (d97a394) yeşil; iki veritabanı mutasyonu yakalandı. Rol talebini açan onay anında admin olmalı; kuyruk komutunda da isteyen yeniden denetlenir (0073, G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   TOK-01:
     status: pass
     test: "apps/api/test/unit/mobile-tokens.unit.test.ts"
@@ -482,6 +495,8 @@ results:
       - "apps/api/test/observability.int.test.ts"
       - "apps/ai/tests/test_tracing.py"
       - "packages/db/test/migrations.int.test.ts › Codex 4 (0055; D4-08): onay alanları yalnız yayımlamada"
+      - "apps/api/test/client-ip.int.test.ts › denetim kaydında istemcinin gerçek adresi; veritabanı fonksiyonunun yazdığı kayıtta da"
+    note: "Beyan edilen adres fonksiyon kayıtlarında da var (0073, G-110); CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   LOG-02:
     status: pass
     test: "apps/api/test/security-matrix.int.test.ts"
@@ -491,7 +506,8 @@ results:
       - "apps/api/test/unit/error-log.unit.test.ts"
       - "apps/api/test/trip-join.int.test.ts › kayıtlarda token yok"
       - "packages/db/test/backup-secrets.unit.test.ts › parola argümanda, çocuk ortamında ve hata metninde yok (D2-03)"
-    note: "D2-03 düzeltildi (yedek aracı PGPASSFILE, izinli çocuk ortamı). Mutasyon: parola adresten ayrılmazsa ya da ortam aktarılırsa test düşüyor."
+      - "apps/api/test/unit/redaction.unit.test.ts › denetim gerekçesinde telefon ve e-posta silinir"
+    note: "D2-03 düzeltildi (yedek aracı PGPASSFILE, izinli çocuk ortamı). Mutasyon: parola adresten ayrılmazsa ya da ortam aktarılırsa test düşüyor. Gerekçe maskelenir (0073, G-110); eski satırlar değişmez; CI koşusu 51562848123, CodeQL koşusu 51562848257, 2e65977."
   EXT-01:
     status: pass
     test: "apps/api/test/unit/outbound.unit.test.ts"

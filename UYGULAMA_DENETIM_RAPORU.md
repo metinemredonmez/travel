@@ -1807,7 +1807,7 @@ sahip, içeriden bir kişiyi gerektiriyordu.
 sonraki istekte geçersiz; reddedilen isteklerde yan etki yok. Onay ile düzenleme ve doğrulama ile düzenleme yarışları, kendi
 gönderdiğini onaylama ve başka tesisin kanıtını kullanma denemeleri reddedildi.
 
-**Testler:** API birim 427/427, API entegrasyon 441/441, veritabanı 106/106, panel 59/59. Tarayıcıda 20 panel sayfası yönetici hesabıyla
+**Testler:** API birim 427/427, API entegrasyon 441/441, veritabanı 106/106, panel 59/59; CI koşusu 51562848123, CodeQL koşusu 51562848257, `2e65977`. Tarayıcıda 20 panel sayfası yönetici hesabıyla
 açıldı; konsol hatası ve başarısız istek yok.
 
 ### Test edilmedi
@@ -1818,7 +1818,7 @@ açıldı; konsol hatası ve başarısız istek yok.
 
 ### Kalan
 
-- **İşletim sistemi sınırı (G-111):** Node izin modeli yerel görsel çözücüyü bağlamaz ve sunucudaki süreçler aynı sistem kullanıcısıyla çalışır. Karar 36'nın gerekçesi bu yüzden düzeltildi. Sunucu düzeni değişeceği için sahibin onayı gerekir.
+- **İşletim sistemi sınırı (G-111):** Node izin modeli yerel görsel çözücüyü bağlamaz ve sunucudaki süreçler aynı sistem kullanıcısıyla çalışır. Karar 36'nın gerekçesi bu yüzden düzeltildi, FIL-02 Geçti'den Engellendi'ye alındı. Sunucu düzeni değişeceği için sahibin onayı gerekir.
 - **Panelden kayıt (G-112):** üretimde kapalı; açılmadan önce onay sayfası şifreyi yeniden sormalı.
 - **Kanıt silme (G-113):** yanlış yüklenen kanıt kaldırılamıyor.
 - **Küçük notlar:** talep haritasında görünen bir satırın alt kırılımı 1–2 kişi olabilir; Google ya da Apple bağını kaldırmak aynı kimliğin yeniden bağlanmasını engellemez; `reset-mfa` sonrası ilk giriş yeni doğrulayıcıyı kaydeder, komuttan sonra giriş hemen yapılmalı; genel bakıştaki AI harcaması ve worker sayıları bütün rollere açık (sözleşme böyle).
