@@ -14,6 +14,13 @@
     "expires": "2027-03-21"
   },
   {
+    "key": "ts-child-process@apps/api/src/modules/media/image-processor.ts",
+    "count": 1,
+    "reason": "yüklenen görsel ayrı alt süreçte yeniden kodlanır: Node izin modeli (ağ, dosya yazma, alt süreç yok), çocuk ortamı boş, medya deposunu okuyamaz, 15 sn açılış ve 45 sn iş sınırı, süreç dosya başına bir kez; sahip onayı (24.12.2026)",
+    "reviewer": "güvenlik incelemesi (ADM-03, FIL-02)",
+    "expires": "2027-03-21"
+  },
+  {
     "key": "ts-new-function@apps/api/test/support/og-probe.ts",
     "count": 1,
     "reason": "yalnız test: alt süreçte dizeden kod üretiminin kapalı olduğu sınanır",
