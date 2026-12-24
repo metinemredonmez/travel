@@ -358,23 +358,58 @@ export const FIELD_KEYS: Record<SourcedField, readonly (keyof PlaceForm)[]> = {
   bookingPolicy: ['depositPercent', 'depositDueDays', 'freeCancellationDays'],
 };
 
-const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-const sortedForm = (f: PlaceForm, k: keyof PlaceForm): unknown => (k === 'tags' ? [...f.tags].sort() : f[k]);
+const canonical = (v: unknown): string => JSON.stringify(Array.isArray(v) ? [...(v as unknown[])].sort() : v);
+const differ = <T extends object>(a: T, b: T, keys: readonly (keyof T)[]): boolean => keys.some((k) => canonical(a[k]) !== canonical(b[k]));
 
 export function changedFields(form: PlaceForm, base: PlaceForm): SourcedField[] {
-  return SOURCED_FIELDS.filter((f) => FIELD_KEYS[f].some((k) => !sameValue(sortedForm(form, k), sortedForm(base, k))));
+  return SOURCED_FIELDS.filter((f) => differ(form, base, FIELD_KEYS[f]));
 }
 export function filled(form: PlaceForm, field: SourcedField): boolean {
   return FIELD_KEYS[field].some((k) => form[k].length > 0);
 }
 
-/**
- * Kayıt başkası tarafından değiştiyse (409) kişinin yazdığı korunur, dokunmadığı alan yeni değeri alır: eski değerle
- * başkasının düzeltmesinin üstüne yazılmaz.
- */
-export function rebase<T extends object>(form: T, base: T, next: T): T {
-  return Object.fromEntries((Object.keys(next) as (keyof T)[]).map((k) => [k, sameValue(form[k], base[k]) ? next[k] : form[k]])) as T;
+// ---- Başkasının değişikliğiyle birleştirme (BUS-02) ----
+
+/** Birlikte anlam taşıyan alanlar: biri bir kişiden, öteki başkasından alınmaz (enlem ile boylam, numara ile doğrulaması). */
+export interface FormGroup<T> {
+  id: string;
+  keys: readonly (keyof T & string)[];
+  /** Grubun anlattığı alanlar: biri değişince grup da değişmiş sayılır (kaynak, kaydın tamamını anlatır). */
+  about?: readonly (keyof T & string)[];
 }
+
+/** Verilen gruplar ve hiçbir gruba girmeyen alanlar (her biri tek başına). */
+export function allGroups<T extends object>(groups: readonly FormGroup<T>[], form: T): FormGroup<T>[] {
+  const grouped = new Set<string>(groups.flatMap((g) => g.keys));
+  return [...groups, ...(Object.keys(form) as (keyof T & string)[]).filter((k) => !grouped.has(k)).map((k) => ({ id: k, keys: [k] }))];
+}
+
+/**
+ * Kayıt başkası tarafından değiştiyse (409) kişinin yazdığı korunur, dokunmadığı grup yeni değeri alır. İki taraf aynı
+ * grubu farklı değiştirdiyse kişinin yazdığı formda kalır ve grup `conflicts` içinde döner: hangisinin kalacağını kişi
+ * seçer, o zamana kadar kaydedilmez (D7-01).
+ * `base`: kişinin gördüğü kayıt, `next`: güncel kayıt, `touched`: form dışında dokunulan gruplar (alana yazılan ayrı
+ * kaynak), `open`: önceki birleştirmeden kalan ve henüz seçilmemiş gruplar.
+ */
+export function mergeForm<T extends object>(groups: readonly FormGroup<T>[], form: T, base: T, next: T, touched: readonly string[] = [], open: readonly string[] = []): { form: T; conflicts: string[] } {
+  const merged = { ...next };
+  const conflicts: string[] = [];
+  for (const g of allGroups(groups, next)) {
+    const about = g.about ?? g.keys;
+    if (!touched.includes(g.id) && !differ(form, base, about)) continue;
+    for (const k of g.keys) merged[k] = form[k];
+    if ((open.includes(g.id) || differ(next, base, about)) && differ(form, next, g.keys)) conflicts.push(g.id);
+  }
+  return { form: merged, conflicts };
+}
+
+/** Seçilmemiş gruplardan değeri hâlâ farklı olanlar: kişi güncel değeri elle yazdıysa seçim gerekmez. */
+export function openConflicts<T extends object>(groups: readonly FormGroup<T>[], form: T, current: T, open: readonly string[]): FormGroup<T>[] {
+  return allGroups(groups, current).filter((g) => open.includes(g.id) && differ(form, current, g.keys));
+}
+
+/** Tesis formunun grupları kaynağı tutulan alanlardır: konum, evcil hayvan ve kapora birer bütündür. */
+export const PLACE_GROUPS: readonly FormGroup<PlaceForm>[] = SOURCED_FIELDS.map((id) => ({ id, keys: FIELD_KEYS[id] }));
 
 type PlaceValues = Pick<Required<PlacePatch>, 'name' | 'description' | 'location' | 'districtId' | 'tags' | 'petPolicy' | 'addressText' | 'water' | 'bookingPolicy' | 'capacityTotal' | 'subtype'>;
 
@@ -598,6 +633,13 @@ export function valueLines(c: ValueContext, key: string, value: unknown): string
     const lines = valueLines(c, k, v);
     return lines.length === 0 ? [] : [`${codeText(codes.field, k)}: ${lines.join(', ')}`];
   });
+}
+
+/** Formdaki alanın okunur hâli (çakışma seçimi). Yazımı hatalı değer yazıldığı gibi gösterilir. */
+export function fieldText(c: ValueContext, form: PlaceForm, field: Exclude<SourcedField, 'district'>): string {
+  const { values, issues } = readForm(form);
+  if (FIELD_KEYS[field].some((k) => issues[k] !== undefined)) return FIELD_KEYS[field].map((k) => String(form[k])).filter((x) => x !== '').join(', ');
+  return valueLines(c, field, values[field]).join(' · ');
 }
 
 /**

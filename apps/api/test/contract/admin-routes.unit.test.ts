@@ -2,7 +2,7 @@
 //  - api-admin sürecindeki her /admin/v1 rotası admin spec'inde tanımlı.
 //  - Admin spec operasyonları = uygulanan + bekleyen (tam eşitlik); bekleyen listesi elle güncellenir, uygulanan
 //    operasyon listeden çıkarılmazsa test düşer.
-//  - Uygulanan her operasyonu panel (apps/admin) kullanır ya da ekranı yazılana kadar `awaiting-panel-operations.json`
+//  - Uygulanan her operasyonu panel (apps/admin) aynı yöntem ve tam yolla çağırır ve o çağrıyı bir ekran kullanır ya da ekranı yazılana kadar `awaiting-panel-operations.json`
 //    listesinde açıkça durur (tam eşitlik): ekran yazılınca listeden çıkarılmazsa, listede olmayan bir uç panelde
 //    kullanılmıyorsa test düşer. Tek ayrık: sağlayıcının siteler arası form dönüşü (spec `x-cross-site-callback`;
 //    ADM-16 Apple `form_post`), onu tarayıcı Apple'dan POST eder.
@@ -16,6 +16,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { adminOperations, type OperationMeta } from '@travel/contract/operations';
 import { useTestEnv } from '../support/env.js';
 import { loadSpec, specOperations } from '../support/openapi.js';
+import { anonymous, panelCalls, usedOperations } from '../support/panel-calls.js';
 import { appRoutes } from '../support/routes.js';
 
 const pendingFile = fileURLToPath(new URL('../../../test/contract/pending-admin-operations.json', import.meta.url));
@@ -73,16 +74,40 @@ function sources(dir: string): string[] {
   });
 }
 
-test('uygulanan her admin ucu panelde kullanılıyor ya da ekranını beklediği açıkça yazılı (tam eşitlik)', () => {
-  const code = sources(ADMIN_SRC).map((f) => readFileSync(f, 'utf8')).join('\n');
+const API_FILE = join(ADMIN_SRC, 'lib', 'api.ts');
+/** `call` ile değişmez yol verilmeyen iki kullanım: ham dosyanın gönderildiği bilet adresi ve `<img src>`. */
+const ELSEWHERE = { putUpload: 'PUT /admin/v1/media/{mediaId}/content', mediaContentUrl: 'GET /admin/v1/media/{mediaId}/content' };
+const screens = (): string => sources(ADMIN_SRC).filter((f) => f !== API_FILE).map((f) => readFileSync(f, 'utf8')).join('\n');
+/** Uygulanan uçlardan panelin aynı yöntem ve tam yolla çağırmadıkları. */
+function unusedOperations(apiSource: string, screenSource: string): string[] {
   const ops = adminOperations as Record<string, OperationMeta>;
-  const unused = adminRoutes().filter((r) => {
-    if (ops[r]?.crossSiteCallback === true) return false;
-    const path = r.split(' ')[1] ?? '';
-    // Yol parametreleri panelde şablonla kurulur: `{id}` öncesindeki sabit önek aranır.
-    const literal = path.split('{')[0] ?? path;
-    return !code.includes(`'${literal}`) && !code.includes(`\`${literal}`) && !code.includes(`"${literal}`);
-  });
+  const used = usedOperations(panelCalls(apiSource, ELSEWHERE), screenSource, ['refreshCsrf']);
+  return adminRoutes().filter((r) => ops[r]?.crossSiteCallback !== true && !used.has(anonymous(r))).sort();
+}
+
+test('uygulanan her admin ucu panelde kullanılıyor ya da ekranını beklediği açıkça yazılı (tam eşitlik)', () => {
   const awaiting = (JSON.parse(readFileSync(awaitingFile, 'utf8')) as string[]).sort();
-  assert.deepEqual(unused.sort(), awaiting, 'Panelde kullanılmayan uçlar awaiting-panel-operations.json ile aynı değil');
+  assert.deepEqual(unusedOperations(readFileSync(API_FILE, 'utf8'), screens()), awaiting, 'Panelde kullanılmayan uçlar awaiting-panel-operations.json ile aynı değil');
+});
+
+test('panel yalnız sözleşmede olan uçları çağırıyor', () => {
+  const spec = new Set(specOperations(loadSpec('43-openapi-admin.yaml')).map(anonymous));
+  const unknown = panelCalls(readFileSync(API_FILE, 'utf8'), ELSEWHERE).filter((c) => !spec.has(c.operation));
+  assert.deepEqual(unknown, []);
+});
+
+test('kapsam denetimi yönteme ve yolun tamamına bakar: tek çağrı eksilince yalnız o uç düşer (D7-04)', () => {
+  const source = readFileSync(API_FILE, 'utf8');
+  const code = screens();
+  const without = (name: string): string => {
+    const next = source.replace(new RegExp(`^  ${name}: `, 'm'), `  ${name}: () => undefined, // `);
+    assert.notEqual(next, source, name);
+    return next;
+  };
+  // Aynı yolun okuması (GET /places) ve aynı önekli başka çağrılar yerinde duruyor.
+  const base = unusedOperations(source, code);
+  assert.deepEqual(unusedOperations(without('createPlace'), code), [...base, 'POST /admin/v1/places'].sort());
+  assert.deepEqual(unusedOperations(without('deleteUnit'), code), [...base, 'DELETE /admin/v1/units/{unitId}'].sort());
+  // Sarmalayıcı yazılı ama hiçbir ekran çağırmıyor.
+  assert.deepEqual(unusedOperations(source, code.replaceAll('api.archivePlace', 'api.place')), [...base, 'POST /admin/v1/places/{placeId}/archive'].sort());
 });

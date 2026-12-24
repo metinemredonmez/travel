@@ -841,7 +841,7 @@ const tr: Messages = {
     errors: {
       generic: 'İşlem yapılamadı. Biraz sonra yeniden dene.',
       reauth: 'Önce kimliğini yeniden doğrula.',
-      conflict: 'Bu ayar başka bir yerde değişti; sayfa yenilendi, yeniden dene.',
+      conflict: 'Bu ayar başka bir yerde değişti; kart yenilendi, yeniden dene.',
       incomplete: (fields) => `Açmak için eksik alan var: ${fields}.`,
       invalid: 'Bu alanı kontrol et.',
       phoneMissing: 'Hesabına bağlı bir telefon yok; deneme SMS\'i gönderilemedi.',
@@ -1382,7 +1382,7 @@ const en: Messages = {
     errors: {
       generic: 'Could not do that. Try again in a moment.',
       reauth: 'Confirm your identity again first.',
-      conflict: 'This setting changed elsewhere; the page was refreshed, try again.',
+      conflict: 'This setting changed elsewhere; the card was refreshed, try again.',
       incomplete: (fields) => `Fields missing to turn it on: ${fields}.`,
       invalid: 'Check this field.',
       phoneMissing: 'No phone is linked to your account; the test SMS was not sent.',

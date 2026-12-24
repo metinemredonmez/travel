@@ -1,1 +1,3 @@
-[]
+[
+  "POST /admin/v1/auth/oidc/start"
+]

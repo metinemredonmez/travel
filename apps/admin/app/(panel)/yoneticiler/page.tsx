@@ -78,6 +78,18 @@ export default function AdminsPage() {
     void load();
   }, [load]);
 
+  // Ayrıntı güncel kayıtla açılır: karar listedeki eski sürüme göre verilmez.
+  const openUser = (u: AdminUser) => {
+    setSelected(u);
+    api.adminUser(u.id).then(
+      (fresh) => {
+        setUsers((all) => all?.map((x) => (x.id === fresh.id ? fresh : x)) ?? null);
+        setSelected((s) => (s?.id === fresh.id ? fresh : s));
+      },
+      handle,
+    );
+  };
+
   const byId = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users]);
   const nameOf = useCallback(
     (id: string | null | undefined) => {
@@ -307,7 +319,7 @@ export default function AdminsPage() {
           searchText={(u) => `${u.displayName} ${u.email}`}
           pageSize={10}
           actions={userActions}
-          onRowClick={(u) => setSelected(u)}
+          onRowClick={openUser}
           empty={a.emptyAdmins}
         />
       )}

@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { type Column, FieldRow, Pill } from '@/components/ingot/shell/kit';
 import { type AdminPlace, api, type Season } from '@/lib/api';
-import { isIssue, istanbulDay, type Issues, observedAt } from '@/lib/catalog';
+import { type FormGroup, isIssue, istanbulDay, type Issues, observedAt } from '@/lib/catalog';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { type PlaceTabProps, useCatalog, useDraft, useLoad, useWrite } from './hooks';
 import { ItemForm, type ItemFormProps, ItemsTab } from './items-tab';
@@ -68,16 +68,21 @@ export function SeasonsTab(props: PlaceTabProps) {
 const KEYS = ['subjectType', 'subjectId', 'from', 'to', 'state', 'recurring', 'source', 'observedAt'];
 const keyOf = (pointer: string) => pointer.slice(1);
 
+const seasonForm = (x: Season | null, placeId: string) => ({
+  subject: x === null ? `place/${placeId}` : `${x.subjectType}/${x.subjectId}`, from: x?.from ?? '', to: x?.to ?? '', state: x?.state ?? 'open',
+  recurring: x?.recurring ?? true, source: (x?.source ?? '') as string, day: x === null ? '' : istanbulDay(x.observedAt),
+});
+/** Tarih aralığı, açık ya da kapalı olması ve tekrarı tek bilgidir; kaynağı da onu anlatır. */
+const GROUPS: readonly FormGroup<ReturnType<typeof seasonForm>>[] = [{ id: 'state', keys: ['state', 'from', 'to', 'recurring', 'source', 'day'] }];
+
 function SeasonForm({ item, placeId, subjects, onSaved, onConflict }: ItemFormProps<Season> & { placeId: string; subjects: Subject[] }) {
   const { t, c, issueTexts } = useCatalog();
   const s = t.seasons;
   const write = useWrite(onConflict);
   const [issues, setIssues] = useState<Issues>({});
   const today = istanbulDay(new Date());
-  const [f, set] = useDraft({
-    subject: item === null ? `place/${placeId}` : `${item.subjectType}/${item.subjectId}`, from: item?.from ?? '', to: item?.to ?? '', state: item?.state ?? 'open',
-    recurring: item?.recurring ?? true, source: item?.source ?? '', day: item === null ? '' : istanbulDay(item.observedAt),
-  });
+  const draft = useDraft(seasonForm(item, placeId), GROUPS);
+  const { form: f, set } = draft;
 
   const submit = () => {
     const found: Issues = {};
@@ -97,7 +102,7 @@ function SeasonForm({ item, placeId, subjects, onSaved, onConflict }: ItemFormPr
   };
   const errors: Record<string, string> = { ...Object.fromEntries(Object.entries(write.failure?.fields ?? {}).map(([k, v]) => [keyOf(k), v])), ...issueTexts(issues) };
   return (
-    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))}>
+    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))} draft={draft} labels={{ recurring: s.recurring, day: t.source.day }}>
       <SelectField label={c.field.subject ?? ''} required empty={null} value={f.subject} disabled={item !== null} onChange={(subject) => set({ subject })} options={subjects.map((x) => ({ id: `${x.type}/${x.id}`, label: x.name }))} error={errors.subjectId ?? errors.subjectType} hint={item === null ? undefined : s.subjectFixed} />
       <SelectField label={c.field.state ?? ''} required empty={null} value={f.state} onChange={(v) => set({ state: v as Season['state'] })} options={codeOptions(c.seasonState)} error={errors.state} />
       <div className="grid grid-cols-2 gap-3">

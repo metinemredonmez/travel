@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { type Column, FieldRow, Pill } from '@/components/ingot/shell/kit';
 import { api, type ContactChannel } from '@/lib/api';
-import { isIssue, istanbulDay, type Issues, observedAt, phoneValue } from '@/lib/catalog';
+import { type FormGroup, isIssue, istanbulDay, type Issues, observedAt, phoneValue } from '@/lib/catalog';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { type PlaceTabProps, useCatalog, useDraft, useWrite } from './hooks';
 import { ItemForm, type ItemFormProps, ItemsTab } from './items-tab';
@@ -40,6 +40,12 @@ const MODE: Record<string, 'tel' | 'email' | 'url' | undefined> = { phone: 'tel'
 const KEYS = ['type', 'value', 'verifiedAt'];
 const keyOf = (pointer: string) => pointer.slice(1);
 
+const contactForm = (x: ContactChannel | null) => ({
+  type: (x?.type ?? '') as string, value: x?.value ?? '', verified: Boolean(x?.verifiedAt), day: x?.verifiedAt ? istanbulDay(x.verifiedAt) : '',
+});
+/** Doğrulama değere aittir: birinin yazdığı numara, başkasının eski numara için yaptığı doğrulamayı almaz. */
+const GROUPS: readonly FormGroup<ReturnType<typeof contactForm>>[] = [{ id: 'value', keys: ['value', 'verified', 'day'] }];
+
 function ContactForm({ item, placeId, onSaved, onConflict }: ItemFormProps<ContactChannel> & { placeId: string }) {
   const { t, c, issueTexts } = useCatalog();
   const k = t.contacts;
@@ -47,7 +53,8 @@ function ContactForm({ item, placeId, onSaved, onConflict }: ItemFormProps<Conta
   const [issues, setIssues] = useState<Issues>({});
   const today = istanbulDay(new Date());
   const saved = item?.verifiedAt ?? null;
-  const [f, set] = useDraft({ type: item?.type ?? '', value: item?.value ?? '', verified: saved !== null, day: saved === null ? '' : istanbulDay(saved) });
+  const draft = useDraft(contactForm(item), GROUPS);
+  const { form: f, set } = draft;
   // Değer değişince eski doğrulama yeni değeri kapsamaz.
   const setValue = (value: string) => set(item !== null && value !== item.value && f.value === item.value ? { value, verified: false, day: '' } : { value });
 
@@ -73,7 +80,7 @@ function ContactForm({ item, placeId, onSaved, onConflict }: ItemFormProps<Conta
   const errors: Record<string, string> = { ...Object.fromEntries(Object.entries(write.failure?.fields ?? {}).map(([p, v]) => [keyOf(p), v])), ...issueTexts(issues) };
   const hint = Object.hasOwn(k.valueHints, f.type) ? k.valueHints[f.type as ContactChannel['type']] : undefined;
   return (
-    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))}>
+    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))} draft={draft} labels={{ value: k.value, verified: k.verification, day: c.field.verifiedAt ?? '' }}>
       <SelectField label={k.type} required value={f.type} disabled={item !== null} onChange={(type) => set({ type })} options={codeOptions(c.channel)} error={errors.type} hint={item === null ? undefined : k.typeFixed} />
       <TextField label={k.value} required maxLength={300} value={f.value} inputMode={MODE[f.type]} onChange={setValue} error={errors.value} hint={hint} />
       <label className="flex items-start gap-2 text-sm text-fu-body">

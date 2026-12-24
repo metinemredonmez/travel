@@ -1,11 +1,11 @@
 'use client';
 // Katalog ekranlarının ortak parçaları: alan, kaynak girişi, etiket seçimi, onay penceresi, boş durum ve rozetler.
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Icons, Modal, Pill, type Tone } from '@/components/ingot/shell/kit';
 import { ApiError, type AdminPlace, type CatalogOptions, type FieldSource } from '@/lib/api';
-import { istanbulDay, type SourceDraft, type SourcedField, sourceKinds } from '@/lib/catalog';
+import { type FormGroup, istanbulDay, type SourceDraft, type SourcedField, sourceKinds, valueLines } from '@/lib/catalog';
 import { codeText } from '@/lib/catalog-codes';
-import { optionText, useCatalog, type WriteFailure } from './hooks';
+import { type Draft, optionText, useCatalog, type WriteFailure } from './hooks';
 
 /** Alanın girişine verilecek erişilebilirlik özellikleri. */
 export interface ControlProps {
@@ -15,25 +15,40 @@ export interface ControlProps {
   'aria-describedby'?: string;
 }
 
+/** Yazma sürerken bütün girişler kapalı: yanıt formu yenilediğinde arada yazılan kaybolmasın (D7-03). */
+export function Locked({ busy, className, children }: { busy: boolean; className?: string; children: ReactNode }) {
+  return <fieldset disabled={busy} className={`m-0 min-w-0 border-0 p-0 ${className ?? ''}`}>{children}</fieldset>;
+}
+
 /** Tarayıcı doğrulaması yerine kendi hatalarımız; hatalı gönderimde imleç ilk hatalı alana gider (uzun formda görünmüyordu). */
-export function Form({ onSubmit, failure, className, children }: { onSubmit: () => void; failure: WriteFailure | null; className?: string; children: ReactNode }) {
+export function Form({ onSubmit, busy, failure, className, children }: { onSubmit: () => void; busy: boolean; failure: WriteFailure | null; className?: string; children: ReactNode }) {
   const form = useRef<HTMLFormElement>(null);
+  const last = useRef<HTMLElement | null>(null);
   const toInvalid = useCallback(() => {
     requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
   }, []);
+  // Kapanan giriş imleci bırakır; yazma bitince imleç yerine döner.
+  useLayoutEffect(() => {
+    if (busy) return;
+    const back = last.current;
+    last.current = null;
+    if (back?.isConnected && (document.activeElement === null || document.activeElement === document.body)) back.focus({ preventScroll: true });
+  }, [busy]);
   useEffect(() => {
     if (failure !== null) toInvalid();
   }, [failure, toInvalid]);
   return (
     <form
-      ref={form} noValidate className={className}
+      ref={form} noValidate
       onSubmit={(e) => {
         e.preventDefault();
+        const active = document.activeElement;
+        last.current = active instanceof HTMLElement && e.currentTarget.contains(active) ? active : null;
         onSubmit();
         toInvalid();
       }}
     >
-      {children}
+      <Locked busy={busy} {...(className === undefined ? {} : { className })}>{children}</Locked>
     </form>
   );
 }
@@ -149,6 +164,42 @@ export function FailureText({ failure, known = () => false }: { failure: WriteFa
   );
 }
 
+/**
+ * Başkasının da değiştirdiği alanlar: iki değer yan yana yazılır, hangisinin kalacağını kişi seçer (D7-01).
+ * `show`: grubun değerini yazan özel metin; `undefined` dönerse ortak biçim kullanılır.
+ */
+export function Conflicts<T extends object>({ draft, labels = {}, show, onTake }: { draft: Draft<T>; labels?: Record<string, string>; show?: (g: FormGroup<T>, form: T) => string | undefined; onTake?: (id: string) => void }) {
+  const { t, c, values } = useCatalog();
+  if (draft.conflicts.length === 0) return null;
+  const label = (key: string) => labels[key] ?? codeText(c.field, key);
+  const one = (key: string, v: unknown): string => {
+    if (key === 'day' && typeof v === 'string' && v !== '') return values.day(v);
+    if (typeof v === 'object' && v !== null && 'day' in v) {
+      const s = v as SourceDraft;
+      return s.source === '' ? '' : valueLines(values, 'source', { source: s.source, note: s.note, ...(s.day === '' ? {} : { observedAt: s.day }) }).join(' · ');
+    }
+    return valueLines(values, key, v).join(', ');
+  };
+  const text = (g: FormGroup<T>, form: T): string =>
+    show?.(g, form) ?? (g.keys.length === 1 ? g.keys.map((k) => one(k, form[k])) : g.keys.map((k) => `${label(k)}: ${one(k, form[k]) || t.conflict.empty}`)).filter((x) => x !== '').join(' · ');
+  return (
+    <section role="alert" aria-label={t.conflict.title} className="flex flex-col gap-3 rounded-fu-md border border-fu-line-strong p-3 text-sm text-fu-body">
+      <p>{t.conflict.lead}</p>
+      {draft.conflicts.map((g) => (
+        <div key={g.id} className="flex flex-col gap-2 border-t border-fu-line pt-3">
+          <span className="text-fu-ink">{label(g.id)}</span>
+          <span className="break-words">{t.conflict.mine}: {text(g, draft.form) || t.conflict.empty}</span>
+          <span className="break-words">{t.conflict.theirs}: {text(g, draft.current) || t.conflict.empty}</span>
+          <span className="flex flex-wrap gap-2">
+            <button type="button" className="ig-btn" aria-label={`${label(g.id)}: ${t.conflict.keepMine}`} onClick={() => draft.choose(g.id, 'mine')}>{t.conflict.keepMine}</button>
+            <button type="button" className="ig-btn" aria-label={`${label(g.id)}: ${t.conflict.takeTheirs}`} onClick={() => { draft.choose(g.id, 'theirs'); onTake?.(g.id); }}>{t.conflict.takeTheirs}</button>
+          </span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export interface ReasonInput {
   label: string;
   hint?: string;
@@ -179,8 +230,12 @@ export function ConfirmDialog({ title, body, confirm, danger = false, reason, bu
       }
     >
       <div className="text-sm text-fu-body">{body}</div>
-      {children}
-      {reason && <TextArea label={reason.label} required={reason.required} hint={`${reason.hint === undefined ? '' : `${reason.hint} `}(${length}/${reason.max})`} maxLength={reason.max} value={text} onChange={setText} />}
+      {(children !== undefined || reason !== undefined) && (
+        <Locked busy={busy} className="flex flex-col gap-3.5">
+          {children}
+          {reason && <TextArea label={reason.label} required={reason.required} hint={`${reason.hint === undefined ? '' : `${reason.hint} `}(${length}/${reason.max})`} maxLength={reason.max} value={text} onChange={setText} />}
+        </Locked>
+      )}
       <FailureText failure={failure} />
     </Modal>
   );

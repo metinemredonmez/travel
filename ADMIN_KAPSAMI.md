@@ -2,7 +2,7 @@
 
 Amaç: backend'de, AI servisinde ve arka planda ne varsa panelde görünsün; panelin gerisinde kalan uç ya da iş kalmasın (`yonetim-paneli` kuralı).
 
-Son güncelleme: 24.12.2026, ADM-01, ADM-02 ve ADM-03: veri girişi, dört göz, belge doğrulama ve medya (A-02, A-03, A-04, A-05, A-07).
+Son güncelleme: 24.12.2026, Codex denetimi 7: kapsam testi yöntemi ve tam yolu denetler (D7-04).
 
 ## Nasıl güncel kalır
 
@@ -10,9 +10,9 @@ Son güncelleme: 24.12.2026, ADM-01, ADM-02 ve ADM-03: veri girişi, dört göz,
 
 | Denetim | Dosya | Ne yakalar |
 | --- | --- | --- |
-| Rota ↔ admin sözleşmesi | `apps/api/test/contract/admin-routes.unit.test.ts` | api-admin'de sözleşmede olmayan rota; sözleşmede olup ne uygulanmış ne bekleyen listesinde olan işlem; panelde kullanılmayan ve ekran bekleyen listesinde yazılı olmayan uygulanmış uç |
+| Rota ↔ admin sözleşmesi | `apps/api/test/contract/admin-routes.unit.test.ts` | api-admin'de sözleşmede olmayan rota; sözleşmede olup ne uygulanmış ne bekleyen listesinde olan işlem; panelin aynı yöntem ve tam yolla çağırmadığı ya da hiçbir ekranın kullanmadığı, ekran bekleyen listesinde de yazılı olmayan uygulanmış uç; panelin çağırdığı ama sözleşmede olmayan uç |
 | Bekleyen işlemler | `apps/api/test/contract/pending-admin-operations.json` | Uygulanan işlem listeden çıkarılmazsa test düşer |
-| Ekranı bekleyen uçlar (23.12.2026) | `apps/api/test/contract/awaiting-panel-operations.json` | Ucu hazır, panel ekranı yazılmamış işlemler (tam eşitlik): ekran yazılınca listeden çıkarılmazsa ya da listede olmayan bir uç panelde kullanılmıyorsa test düşer. ADM-10 ile boşaldı (24.12.2026) |
+| Ekranı bekleyen uçlar (23.12.2026) | `apps/api/test/contract/awaiting-panel-operations.json` | Ucu hazır, panel ekranı yazılmamış işlemler (tam eşitlik): ekran yazılınca listeden çıkarılmazsa ya da listede olmayan bir uç panelde kullanılmıyorsa test düşer. Bugün tek satır: `POST /admin/v1/auth/oidc/start` (kurumsal SSO girişinin panelde düğmesi yok; G-109) |
 | Panel adı olmayan kod (24.12.2026) | `apps/api/test/contract/panel-labels.unit.test.ts` | Kuyruk, zamanlama, saklama adımı, ileti şablonu, ölçüm olayı, komut sonucu, kalıcı iş hatası ve katalog denetim eylemi kodlarının panelde TR ve EN adı var; ad yazılmazsa test düşer, panelde ham kod görünmez |
 | Sözleşme örnekleri (24.12.2026) | `apps/api/test/contract/admin-examples.unit.test.ts` | Admin sözleşmesindeki bir örnek kendi şemasına uymuyorsa test düşer |
 | Menü ↔ sözleşme rolleri | `apps/admin/lib/nav.test.ts` | Menü öğesinin rolü, bağlı işlemin `x-admin-roles` değerinden farklıysa; menüdeki her bağlantının sayfası yoksa |
@@ -23,7 +23,7 @@ Son güncelleme: 24.12.2026, ADM-01, ADM-02 ve ADM-03: veri girişi, dört göz,
 | --- | --- |
 | Admin sözleşmesindeki işlem (`docs/43-openapi-admin.yaml`) | 129 (ADM-07'de `adminListMyAuditLogs`; 21.12.2026'da şifreli girişin üç işlemi, kayıt ve şifre yenilemenin dört işlemi, `adminAuthMethods`, telefonla girişin iki işlemi; ADM-16'da giriş yollarının anahtarları için dört, Google ve Apple ile giriş için beş işlem; ADM-10'da sistem, gönderim ve raporlar için 11 işlem; ADM-01, ADM-02 ve ADM-03'te beş işlem eklendi) |
 | api-admin'de uygulanan | 94 (ADM-S 7, ADM-07 10, şifreli giriş 3, kayıt ve şifre yenileme 5, telefonla giriş 2, giriş yollarının anahtarları 4, Google ve Apple ile giriş 5, ADM-10 11, ADM-01 + ADM-02 + ADM-03 47) |
-| Panelin kullandığı (uygulananlardan) | 93 / 94; ekranını bekleyen yok; kalan bir işlem `adminAppleCallback`: Apple'ın tarayıcı üzerinden gönderdiği form, panel çağırmaz (sözleşmede `crossSiteCallback`) |
+| Panelin kullandığı (uygulananlardan) | 92 / 94; ekranı olmayan bir işlem kurumsal SSO girişinin başlangıcı (`POST /admin/v1/auth/oidc/start`; G-109); kalan bir işlem `adminAppleCallback`: Apple'ın tarayıcı üzerinden gönderdiği form, panel çağırmaz (sözleşmede `crossSiteCallback`) |
 | Bekleyen (dilime bağlı) | 35 |
 | İstemci sözleşmesindeki işlem (`docs/43-openapi.yaml`) | 106; hepsi uygulandı. Bilerek panel dışı: müşteri uçlarıdır, panel bunları çağırmaz. Yönetimleri admin sözleşmesindeki karşılıklarıyla (katalog, bildirim, destek, beta) yapılır. |
 | Menü öğesi | 20; 12'si çalışan ekran (A-01, A-02, A-04, A-05, A-07, A-14, A-16 Giriş yolları, A-17, A-18, A-19, A-20, A-21), 8'i yer tutucu sayfa (dilim kodu ve gereken rol yazılı). A-03 tesis ayrıntısı A-02'den açılır |

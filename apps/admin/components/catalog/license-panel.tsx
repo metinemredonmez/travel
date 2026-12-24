@@ -1,17 +1,18 @@
 'use client';
 // A-05 ve A-03 Belge (ADM-02; İL-01): bilgiyi editör girer, Bakanlık sorgusunu doğrulayıcı elle yapar ve ekran
 // görüntüsünü kanıt olarak ekler. Bilgiyi giren kişi doğrulayamaz (dört göz; BUS-01); kural sunucudadır.
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Card, FieldRow, Icons, Pill, useToast } from '@/components/ingot/shell/kit';
 import { type AdminLicense, api, type LicenseVerification } from '@/lib/api';
-import { fromIstanbulMinute, istanbulMinute, type Issues, LICENSE_INFO_URL, LICENSE_QUERY_URL } from '@/lib/catalog';
+import { type FormGroup, fromIstanbulMinute, istanbulMinute, type Issues, LICENSE_INFO_URL, LICENSE_QUERY_URL } from '@/lib/catalog';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
-import { useCatalog, useDraft, useLoad, useWrite } from './hooks';
+import { useCatalog, useDraft, useLoad, useReport, useWrite } from './hooks';
 import { ItemForm } from './items-tab';
-import { ConfirmDialog, FailureText, LicensePill, Loading, LoadError, RoleNote, SelectField, TextArea, TextField } from './ui';
+import { ConfirmDialog, FailureText, LicensePill, Loading, Locked, LoadError, RoleNote, SelectField, TextArea, TextField } from './ui';
 import { EvidenceView, FilePick, UploadStatus, useUpload } from './upload';
 
-export function LicensePanel({ placeId, placeName, archived, onChanged }: { placeId: string; placeName: string; archived: boolean; onChanged: () => void }) {
+/** `active`: panel ekranda; gizlenip yeniden açılınca bilgi sessizce tazelenir, yazılanlar durur. `onUnsaved` sabit olmalı. */
+export function LicensePanel({ placeId, placeName, archived, active = true, onChanged, onUnsaved }: { placeId: string; placeName: string; archived: boolean; active?: boolean; onChanged: () => unknown; onUnsaved?: (v: boolean) => void }) {
   const { t, c, me, day, allowed } = useCatalog();
   const p = t.licensePanel;
   const load = useCallback(async () => ({ license: await api.license(placeId) }), [placeId]);
@@ -19,11 +20,15 @@ export function LicensePanel({ placeId, placeName, archived, onChanged }: { plac
   const canSeeHistory = allowed('adminListLicenseVerifications');
   const loadHistory = useCallback(() => api.licenseVerifications(placeId), [placeId]);
   const history = useLoad(canSeeHistory ? loadHistory : null);
-  const refresh = () => {
-    void reload(true);
-    void history.reload(true);
-    onChanged();
-  };
+  const refresh = () => Promise.all([reload(true), history.reload(true), onChanged()]);
+  const [entry, setEntry] = useState(false);
+  const [check, setCheck] = useState(false);
+  useReport(entry || check, onUnsaved);
+  const shown = useRef(active);
+  useLayoutEffect(() => {
+    if (active && !shown.current) void reload(true);
+    shown.current = active;
+  }, [active, reload]);
   if (error !== null && data === null) return <LoadError error={error} onRetry={() => void reload()} />;
   if (data === null) return <Loading />;
   const { license } = data;
@@ -55,12 +60,12 @@ export function LicensePanel({ placeId, placeName, archived, onChanged }: { plac
             </>
           )}
         </Card>
-        {editor && <Card title={license === null ? p.enter : p.edit} sub={license === null ? undefined : p.editSub}><LicenseForm placeId={placeId} license={license} onSaved={refresh} onConflict={() => reload(true)} /></Card>}
+        {editor && <Card title={license === null ? p.enter : p.edit} sub={license === null ? undefined : p.editSub}><LicenseForm placeId={placeId} license={license} onSaved={refresh} onConflict={() => reload(true)} onUnsaved={setEntry} /></Card>}
       </div>
       <div className="flex flex-col gap-4">
         {verifier && license !== null && (
           <Card title={p.verify} sub={p.verifySub}>
-            {ownEntry ? <RoleNote>{p.ownEntry}</RoleNote> : <VerifyForm placeId={placeId} placeName={placeName} license={license} onDone={refresh} />}
+            {ownEntry ? <RoleNote>{p.ownEntry}</RoleNote> : <VerifyForm placeId={placeId} placeName={placeName} license={license} onDone={refresh} onUnsaved={setCheck} />}
           </Card>
         )}
         {!verifier && !archived && <RoleNote>{t.roleNotes.verify}</RoleNote>}
@@ -80,14 +85,21 @@ export function LicensePanel({ placeId, placeName, archived, onChanged }: { plac
 const KEYS = ['licenseType', 'licenseNumber', 'holderName'];
 const NUMBER = /^[0-9A-Za-zÇĞİÖŞÜçğıöşü/ .-]+$/;
 
-function LicenseForm({ placeId, license, onSaved, onConflict }: { placeId: string; license: AdminLicense | null; onSaved: () => void; onConflict: () => unknown }) {
+type LicenseInputs = Record<'licenseType' | 'licenseNumber' | 'holderName', string>;
+const licenseForm = (x: AdminLicense | null): LicenseInputs => ({ licenseType: x?.licenseType ?? '', licenseNumber: x?.licenseNumber ?? '', holderName: x?.holderName ?? '' });
+/** Tür, numara ve unvan tek belgeyi anlatır. */
+const GROUPS: readonly FormGroup<LicenseInputs>[] = [{ id: 'license', keys: ['licenseType', 'licenseNumber', 'holderName'] }];
+
+function LicenseForm({ placeId, license, onSaved, onConflict, onUnsaved }: { placeId: string; license: AdminLicense | null; onSaved: () => unknown; onConflict: () => unknown; onUnsaved: (v: boolean) => void }) {
   const { t, c, issueTexts } = useCatalog();
   const p = t.licensePanel;
   const toast = useToast();
   const write = useWrite(onConflict);
   const [issues, setIssues] = useState<Issues>({});
-  const [f, set] = useDraft<Record<'licenseType' | 'licenseNumber' | 'holderName', string>>({ licenseType: license?.licenseType ?? '', licenseNumber: license?.licenseNumber ?? '', holderName: license?.holderName ?? '' });
-  const same = license !== null && f.licenseType === license.licenseType && f.licenseNumber.trim() === license.licenseNumber && f.holderName.trim() === license.holderName;
+  const draft = useDraft(licenseForm(license), GROUPS);
+  const { form: f, set, current } = draft;
+  const same = f.licenseType === current.licenseType && f.licenseNumber.trim() === current.licenseNumber && f.holderName.trim() === current.holderName;
+  useReport(write.busy || !same, onUnsaved);
   const submit = () => {
     const found: Issues = {};
     const licenseNumber = f.licenseNumber.trim();
@@ -97,16 +109,16 @@ function LicenseForm({ placeId, license, onSaved, onConflict }: { placeId: strin
     if (holderName === '') found.holderName = { code: 'required' };
     setIssues(found);
     if (Object.keys(found).length > 0) return;
-    void write.run(() => api.saveLicense(placeId, { licenseType: f.licenseType as AdminLicense['licenseType'], licenseNumber, holderName, ...(license === null ? {} : { version: license.version }) })).then((ok) => {
-      if (!ok) return;
+    void write.run(async () => {
+      draft.reset(licenseForm(await api.saveLicense(placeId, { licenseType: f.licenseType as AdminLicense['licenseType'], licenseNumber, holderName, ...(license === null ? {} : { version: license.version }) })));
       toast(t.saved);
-      onSaved();
+      await onSaved();
     });
   };
   const badNumber = f.licenseNumber.trim() !== '' && !NUMBER.test(f.licenseNumber.trim());
   const errors: Record<string, string> = { ...Object.fromEntries(Object.entries(write.failure?.fields ?? {}).map(([k, v]) => [k.slice(1), v])), ...issueTexts(issues), ...(badNumber ? { licenseNumber: p.numberChars } : {}) };
   return (
-    <ItemForm onSubmit={submit} busy={write.busy || same || badNumber} failure={write.failure} known={(x) => KEYS.includes(x.slice(1))}>
+    <ItemForm onSubmit={submit} busy={write.busy} blocked={(license !== null && same) || badNumber} failure={write.failure} known={(x) => KEYS.includes(x.slice(1))} draft={draft}>
       <SelectField label={p.type} required value={f.licenseType} onChange={(licenseType) => set({ licenseType })} options={codeOptions(c.licenseType)} error={errors.licenseType} />
       <TextField label={p.number} required maxLength={60} value={f.licenseNumber} onChange={(licenseNumber) => set({ licenseNumber })} error={errors.licenseNumber} hint={p.numberHint} />
       <TextField label={p.holder} required maxLength={200} value={f.holderName} onChange={(holderName) => set({ holderName })} error={errors.holderName} hint={p.holderHint} />
@@ -118,7 +130,7 @@ const DAY_MS = 86_400_000;
 
 const blankVerification = () => ({ outcome: '', titleMatch: '', queriedAt: istanbulMinute(new Date()), notes: '' });
 
-function VerifyForm({ placeId, placeName, license, onDone }: { placeId: string; placeName: string; license: AdminLicense; onDone: () => void }) {
+function VerifyForm({ placeId, placeName, license, onDone, onUnsaved }: { placeId: string; placeName: string; license: AdminLicense; onDone: () => unknown; onUnsaved: (v: boolean) => void }) {
   const { t, c } = useCatalog();
   const p = t.licensePanel;
   const toast = useToast();
@@ -127,7 +139,27 @@ function VerifyForm({ placeId, placeName, license, onDone }: { placeId: string; 
   const upload = useUpload();
   const [f, setF] = useState(blankVerification);
   const [asking, setAsking] = useState(false);
-  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }));
+  const started = file !== null || f.outcome !== '' || f.titleMatch !== '' || f.notes !== '';
+  useReport(write.busy || started, onUnsaved);
+  // Sorgu ve ekran görüntüsü tek belgeye aittir: bu sırada belge bilgisi değiştiyse yeni belgenin kanıtı sayılmaz (BUS-01).
+  const subject = JSON.stringify(licenseForm(license));
+  const [seen, setSeen] = useState({ subject, dropped: false });
+  if (seen.subject !== subject) {
+    setSeen({ subject, dropped: started });
+    setFile(null);
+    setF(blankVerification());
+    setAsking(false);
+  }
+  const { reset: resetUpload } = upload;
+  const uploadFor = useRef(subject);
+  useLayoutEffect(() => {
+    if (uploadFor.current === subject) return;
+    uploadFor.current = subject;
+    resetUpload();
+    // "Yeniden kaydedin" uyarısı burada geçmez: önce yeni belge sorgulanmalı.
+    write.clear();
+  });
   const evidence = upload.media?.scanState === 'clean' ? upload.media : null;
   const queriedAt = fromIstanbulMinute(f.queriedAt);
   // Bir dakikalık pay: alan dakikaya yuvarlanır, sunucu gelecekteki anı reddeder.
@@ -155,11 +187,14 @@ function VerifyForm({ placeId, placeName, license, onDone }: { placeId: string; 
         upload.reset();
         setFile(null);
         setF(blankVerification());
-        onDone();
+        setSeen({ subject, dropped: false });
+        void onDone();
       });
   };
 
   return (
+    <Locked busy={write.busy}>
+      {seen.dropped && <p role="alert" className="mb-4 text-sm text-fu-negative-text">{p.changedMeanwhile}</p>}
     <ol className="flex flex-col gap-5 text-sm text-fu-body">
       <li className="flex flex-col gap-2">
         <span className="text-fu-ink">{p.step1}</span>
@@ -199,8 +234,9 @@ function VerifyForm({ placeId, placeName, license, onDone }: { placeId: string; 
           {f.outcome === 'invalid' ? p.saveInvalid : p.save}
         </button>
       </li>
-      {asking && <ConfirmDialog title={p.saveInvalid} body={<p>{p.invalidBody(placeName)}</p>} confirm={p.saveInvalid} danger busy={write.busy} failure={null} onClose={() => setAsking(false)} onConfirm={submit} />}
     </ol>
+      {asking && <ConfirmDialog title={p.saveInvalid} body={<p>{p.invalidBody(placeName)}</p>} confirm={p.saveInvalid} danger busy={write.busy} failure={null} onClose={() => setAsking(false)} onConfirm={submit} />}
+    </Locked>
   );
 }
 

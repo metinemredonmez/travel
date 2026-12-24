@@ -6,7 +6,9 @@ import { Icons, PageHeader, useToast } from '@/components/ingot/shell/kit';
 import { api } from '@/lib/api';
 import { createBody, EMPTY_PLACE, formKey, type Issues, NO_SOURCES, type PlaceForm, type SourceInputs } from '@/lib/catalog';
 import { codeOptions } from '@/lib/catalog-codes';
+import { allowLeave } from '@/lib/leave';
 import { useAttemptKey, useCatalog, useOptions, useWrite } from './hooks';
+import { LeaveGuard } from './leave-guard';
 import { isKnownPointer, PlaceFields } from './place-fields';
 import { FailureText, Form, Loading, LoadError, RoleNote, SelectField } from './ui';
 
@@ -22,8 +24,10 @@ export function PlaceCreate({ onDone }: { onDone: (id?: string) => void }) {
   const keyFor = useAttemptKey();
   // Gözlem anı son düzenlemede donar: aynı formun yeniden gönderimi aynı gövdeyi ve aynı anahtarı taşır (BUS-02).
   const stamp = useRef(new Date());
+  const [unsaved, setUnsaved] = useState(false);
   const touch = () => {
     stamp.current = new Date();
+    setUnsaved(true);
   };
   const p = t.places;
 
@@ -35,6 +39,7 @@ export function PlaceCreate({ onDone }: { onDone: (id?: string) => void }) {
     let id: string | undefined;
     if (await write.run(async () => { id = (await api.createPlace(body, keyFor(body))).id; })) {
       toast(p.created);
+      allowLeave();
       onDone(id);
     }
   };
@@ -54,8 +59,9 @@ export function PlaceCreate({ onDone }: { onDone: (id?: string) => void }) {
   return (
     <>
       <PageHeader title={p.create} sub={p.createSub} actions={back} />
+      <LeaveGuard unsaved={unsaved} />
       {failed ? <LoadError error={null} onRetry={retry} /> : options === null ? <Loading /> : (
-        <Form onSubmit={() => void submit()} failure={write.failure}>
+        <Form onSubmit={() => void submit()} busy={write.busy} failure={write.failure}>
           <PlaceFields
             form={form} errors={errors} options={options} category={head.category} saved={{}} changed={[]} sources={sources}
             onForm={(patch) => { touch(); setForm((f) => ({ ...f, ...patch })); }}

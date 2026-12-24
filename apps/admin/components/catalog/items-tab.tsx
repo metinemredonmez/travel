@@ -4,8 +4,8 @@
 import { type ReactNode, useState } from 'react';
 import { type Column, DataTable, Drawer, Icons, useToast } from '@/components/ingot/shell/kit';
 import { downloadCsv } from '@/lib/csv';
-import { type PlaceTabProps, useCatalog, useLoad, useWrite, type WriteFailure } from './hooks';
-import { ConfirmDialog, CsvButton, EmptyState, FailureText, Form, Loading, LoadError } from './ui';
+import { type Draft, type PlaceTabProps, useCatalog, useLoad, useWrite, type WriteFailure } from './hooks';
+import { Conflicts, ConfirmDialog, CsvButton, EmptyState, FailureText, Form, Loading, LoadError } from './ui';
 
 export interface ItemText {
   title: string;
@@ -114,14 +114,21 @@ export function ItemsTab<T extends { id: string }>({ place, item, onItem, onChan
   );
 }
 
-/** Çekmecedeki formun gövdesi: Enter ile gönderim, hata özeti ve kaydet düğmesi. */
-export function ItemForm({ onSubmit, busy, failure, known, children }: { onSubmit: () => void; busy: boolean; failure: WriteFailure | null; known: (pointer: string) => boolean; children: ReactNode }) {
+/**
+ * Çekmecedeki formun gövdesi: Enter ile gönderim, çakışma seçimi, hata özeti ve kaydet düğmesi.
+ * `blocked`: gönderim şimdi anlamsız (değişiklik yok, alan hatalı); girişler açık kalır.
+ */
+export function ItemForm<T extends object>({ onSubmit, busy, blocked = false, failure, known, draft, labels, children }: {
+  onSubmit: () => void; busy: boolean; blocked?: boolean; failure: WriteFailure | null; known: (pointer: string) => boolean; draft?: Draft<T>; labels?: Record<string, string>; children: ReactNode;
+}) {
   const { t } = useCatalog();
+  const stop = blocked || (draft?.conflicts.length ?? 0) > 0;
   return (
-    <Form onSubmit={onSubmit} failure={failure} className="flex flex-col gap-4">
+    <Form onSubmit={() => { if (!stop) onSubmit(); }} busy={busy} failure={failure} className="flex flex-col gap-4">
       {children}
       <FailureText failure={failure} known={known} />
-      <button type="submit" className="ig-primary self-start" disabled={busy}>
+      {draft && <Conflicts draft={draft} {...(labels === undefined ? {} : { labels })} />}
+      <button type="submit" className="ig-primary self-start" disabled={busy || stop}>
         <Icons.Check size={16} />
         {t.save}
       </button>

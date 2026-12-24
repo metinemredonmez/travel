@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { type Column, FieldRow } from '@/components/ingot/shell/kit';
 import { api, type Experience } from '@/lib/api';
-import { isIssue, type Issues, keepSource, sourceDraft, wholeNumber } from '@/lib/catalog';
+import { type FormGroup, isIssue, type Issues, keepSource, sourceDraft, wholeNumber } from '@/lib/catalog';
 import { codeText } from '@/lib/catalog-codes';
 import { type PlaceTabProps, useCatalog, useDraft, useOptions, useWrite } from './hooks';
 import { ItemForm, type ItemFormProps, ItemsTab } from './items-tab';
@@ -42,12 +42,19 @@ export function ExperiencesTab(props: PlaceTabProps) {
 const KEYS = ['name', 'durationMin', 'minAge', 'source', 'tags'];
 const keyOf = (pointer: string) => pointer.split('/')[1] ?? '';
 
+const experienceForm = (x: Experience | null) => ({
+  name: x?.name ?? '', durationMin: String(x?.durationMin ?? ''), minAge: String(x?.minAge ?? ''), source: sourceDraft(x?.source), tags: [...(x?.tags ?? [])] as string[],
+});
+/** Kaynak aktivitenin tamamını anlatır. */
+const GROUPS: readonly FormGroup<ReturnType<typeof experienceForm>>[] = [{ id: 'source', keys: ['source'], about: ['name', 'durationMin', 'minAge', 'source', 'tags'] }];
+
 function ExperienceForm({ item, placeId, onSaved, onConflict }: ItemFormProps<Experience> & { placeId: string }) {
   const { t, c, issueTexts } = useCatalog();
   const { options } = useOptions();
   const write = useWrite(onConflict);
   const [issues, setIssues] = useState<Issues>({});
-  const [f, set] = useDraft({ name: item?.name ?? '', durationMin: String(item?.durationMin ?? ''), minAge: String(item?.minAge ?? ''), source: sourceDraft(item?.source), tags: [...(item?.tags ?? [])] as string[] });
+  const draft = useDraft(experienceForm(item), GROUPS);
+  const { form: f, set } = draft;
 
   const submit = () => {
     const found: Issues = {};
@@ -78,7 +85,7 @@ function ExperienceForm({ item, placeId, onSaved, onConflict }: ItemFormProps<Ex
   };
   const errors: Record<string, string> = { ...Object.fromEntries(Object.entries(write.failure?.fields ?? {}).map(([k, v]) => [keyOf(k), v])), ...issueTexts(issues) };
   return (
-    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))}>
+    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))} draft={draft}>
       <TextField label={c.field.name ?? ''} required maxLength={120} value={f.name} onChange={(name) => set({ name })} error={errors.name} />
       <div className="grid grid-cols-2 gap-3">
         <TextField label={c.field.durationMin ?? ''} inputMode="numeric" maxLength={4} value={f.durationMin} onChange={(durationMin) => set({ durationMin })} error={errors.durationMin} hint={t.form.blankUnknown} />

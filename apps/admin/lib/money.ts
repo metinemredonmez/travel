@@ -2,13 +2,17 @@
 
 const INT = /^\d+$/;
 const GROUPED = { '.': /^\d{1,3}(\.\d{3})+$/, ',': /^\d{1,3}(,\d{3})+$/ } as const;
+/** Boşluk yalnız binlik ayracı olabilir: "3 500", "1 234 567,89". Başka yerdeki boşluk yazım hatasıdır (D7-05). */
+const SPACED = /^\d{1,3}(\s\d{3})+([.,]\d{1,2})?$/;
 
 /**
- * "1250", "1.250", "1250,5", "1.250,50" ve "1,250.50" kabul edilir. Tek ayraçtan sonra üç hane varsa binlik sayılır
+ * "1250", "1.250", "1 250", "1250,5", "1.250,50" ve "1,250.50" kabul edilir. Tek ayraçtan sonra üç hane varsa binlik sayılır
  * (kuruş en çok iki hanedir). Anlaşılmayan metin `null`.
  */
 export function parseTl(raw: string): number | null {
-  const s = raw.trim().replace(/(₺|TL)$/i, '').replace(/^₺/, '').replace(/\s/g, '');
+  const typed = raw.trim().replace(/(₺|TL)$/i, '').replace(/^₺/, '').trim();
+  if (/\s/.test(typed) && !SPACED.test(typed)) return null;
+  const s = typed.replace(/\s/g, '');
   const at = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
   let whole = s;
   let cents = '';

@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { useCatalog, useLoad } from '@/components/catalog/hooks';
+import { GuardedLink, LeaveGuard } from '@/components/catalog/leave-guard';
 import { LicensePanel } from '@/components/catalog/license-panel';
 import { useSearchText } from '@/components/catalog/place-list';
 import { CsvButton, EmptyState, LicensePill, Loading, LoadError, RoleNote, StatusPill } from '@/components/catalog/ui';
@@ -89,6 +90,7 @@ function LicenseDetail({ id, back }: { id: string; back: () => void }) {
   const { m, t } = useCatalog();
   const load = useCallback(() => api.place(id), [id]);
   const { data: place, error, reload } = useLoad(load);
+  const [unsaved, setUnsaved] = useState(false);
   const button = <button type="button" className="ig-btn" onClick={back}><Icons.ChevronsLeft size={16} />{t.licenses.back}</button>;
   if (error !== null && place === null) return <><PageHeader title={m.nav.licenses} actions={button} /><LoadError error={error} onRetry={() => void reload()} /></>;
   if (place === null) return <Loading />;
@@ -96,10 +98,11 @@ function LicenseDetail({ id, back }: { id: string; back: () => void }) {
     <>
       <PageHeader
         title={place.name} sub={`${place.district}, ${place.province} · ${place.regionName}`}
-        actions={<>{button}<Link className="ig-btn" href={`/tesisler#${place.id}/belge`}>{t.openPlace}<Icons.ChevronRight size={16} /></Link></>}
+        actions={<>{button}<GuardedLink className="ig-btn" href={`/tesisler#${place.id}/belge`}>{t.openPlace}<Icons.ChevronRight size={16} /></GuardedLink></>}
       />
+      <LeaveGuard unsaved={unsaved} />
       <div className="mb-4 flex items-center gap-2"><StatusPill status={place.status} /></div>
-      {place.category === 'accommodation' ? <LicensePanel placeId={place.id} placeName={place.name} archived={place.status === 'archived'} onChanged={() => void reload(true)} /> : <RoleNote>{t.licenses.onlyAccommodation}</RoleNote>}
+      {place.category === 'accommodation' ? <LicensePanel placeId={place.id} placeName={place.name} archived={place.status === 'archived'} onChanged={() => reload(true)} onUnsaved={setUnsaved} /> : <RoleNote>{t.licenses.onlyAccommodation}</RoleNote>}
     </>
   );
 }

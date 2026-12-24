@@ -1,13 +1,14 @@
 'use client';
 // A-03 Tesis ayrıntısı (ADM-01, ADM-02): başlıkta durum, engel ve sonraki adım; sekmeler kalıcı adreste. Her yazmadan
-// sonra tesis yeniden okunur: yayın eksikleri ve sürüm sunucudan gelir.
-import Link from 'next/link';
+// sonra tesis yeniden okunur: yayın eksikleri ve sürüm sunucudan gelir. Genel ve Belge formları sekme değişince de yaşar;
+// kaydedilmemiş bilgi varken taslak onaya gönderilmez (D7-02).
 import { useCallback, useState } from 'react';
 import { Icons, PageHeader, Tabs, useToast } from '@/components/ingot/shell/kit';
 import { type AdminPlace, api } from '@/lib/api';
 import { blockerTarget, blockerText, canArchive, canSuspend, type PlaceTab, placeTabs, splitBlockers, submitBlock, submitKind } from '@/lib/catalog';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { optionText, type PlaceTabProps, useAttemptKey, useCatalog, useLoad, useOptions, useWrite } from './hooks';
+import { GuardedLink, LeaveGuard } from './leave-guard';
 import { LicensePanel } from './license-panel';
 import { PlaceAudit, PlannedTab } from './tab-audit';
 import { ContactsTab } from './tab-contacts';
@@ -29,6 +30,12 @@ export function PlaceDetail({ id, tab: wanted, item, go }: { id: string; tab: st
   const load = useCallback(() => api.place(id), [id]);
   const { data: place, error, reload, set } = useLoad(load);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [unsaved, setUnsaved] = useState({ genel: false, belge: false });
+  const generalUnsaved = useCallback((genel: boolean) => setUnsaved((x) => ({ ...x, genel })), []);
+  const licenseUnsaved = useCallback((belge: boolean) => setUnsaved((x) => ({ ...x, belge })), []);
+  // Belge sekmesi ilk açılışta yüklenir, sonra gizlenir ama kapanmaz.
+  const [licenseOpened, setLicenseOpened] = useState(false);
+  if (wanted === 'belge' && !licenseOpened) setLicenseOpened(true);
   const back = <button type="button" className="ig-btn" onClick={() => go()}><Icons.ChevronsLeft size={16} />{t.backToPlaces}</button>;
 
   if (error !== null && place === null) return <><PageHeader title={m.nav.places} actions={back} /><LoadError error={error} onRetry={() => void reload()} /></>;
@@ -38,7 +45,8 @@ export function PlaceDetail({ id, tab: wanted, item, go }: { id: string; tab: st
   const tab: PlaceTab = tabs.find((x) => x === wanted) ?? 'genel';
   const kind = submitKind(place.status);
   const block = submitBlock(place);
-  const refresh = () => void reload(true);
+  const refresh = () => reload(true);
+  const waiting = (['genel', 'belge'] as const).filter((x) => unsaved[x]);
   const props: PlaceTabProps = { place, item, onItem: (x) => go(id, tab, x ?? ''), onChanged: refresh };
   const editor = allowed('adminUpdatePlace');
 
@@ -53,7 +61,7 @@ export function PlaceDetail({ id, tab: wanted, item, go }: { id: string; tab: st
             {allowed('adminArchivePlace') && canArchive(place.status) && <button type="button" className="ig-btn ig-danger" onClick={() => setDialog('archive')}>{d.archive}</button>}
             {allowed('adminSuspendPlace') && canSuspend(place.status) && <button type="button" className="ig-btn ig-danger" onClick={() => setDialog('suspend')}>{d.suspend}</button>}
             {allowed('adminSubmitRevision') && kind !== null && (
-              <button type="button" className="ig-primary" disabled={block !== null} aria-describedby="sonraki-adim" onClick={() => setDialog('submit')}>
+              <button type="button" className="ig-primary" disabled={block !== null || waiting.length > 0} aria-describedby="sonraki-adim kaydedilmemis" onClick={() => setDialog('submit')}>
                 <Icons.ArrowUp size={16} />
                 {d.submit[kind]}
               </button>
@@ -61,33 +69,40 @@ export function PlaceDetail({ id, tab: wanted, item, go }: { id: string; tab: st
           </>
         }
       />
-      <StatusCard place={place} go={go} editor={editor} />
+      <StatusCard place={place} go={go} editor={editor} tab={tab} waiting={waiting} />
       {roles.length > 0 && !editor && <div className="mt-3"><RoleNote>{allowed('adminVerifyLicense') ? t.roleNotes.verifier : roles.includes('moderator') ? t.roleNotes.moderator : t.roleNotes.reader}</RoleNote></div>}
       <div className="my-4 overflow-x-auto">
         <Tabs<PlaceTab> label={d.tabsLabel} value={tab} onChange={(x) => go(id, x)} items={tabs.map((x) => ({ id: x, label: d.tabs[x] }))} />
       </div>
-      {tab === 'genel' && <GeneralTab {...props} options={options} onSaved={set} />}
+      <div hidden={tab !== 'genel'}>
+        <GeneralTab {...props} item={tab === 'genel' ? item : undefined} options={options} onSaved={set} onUnsaved={generalUnsaved} />
+      </div>
       {tab === 'birimler' && <UnitsTab {...props} />}
       {tab === 'aktiviteler' && <ExperiencesTab {...props} />}
       {tab === 'sezonlar' && <SeasonsTab {...props} />}
       {tab === 'iletisim' && <ContactsTab {...props} />}
       {tab === 'fiyatlar' && <PricesTab {...props} />}
-      {tab === 'belge' && <LicensePanel placeId={place.id} placeName={place.name} archived={place.status === 'archived'} onChanged={refresh} />}
+      {licenseOpened && tabs.includes('belge') && (
+        <div hidden={tab !== 'belge'}>
+          <LicensePanel placeId={place.id} placeName={place.name} archived={place.status === 'archived'} active={tab === 'belge'} onChanged={refresh} onUnsaved={licenseUnsaved} />
+        </div>
+      )}
       {tab === 'medya' && <PlaceMedia {...props} />}
       {tab === 'dis-baglantilar' && <PlannedTab id="outbound" />}
       {tab === 'bildirimler' && <PlannedTab id="reports" />}
       {tab === 'revizyonlar' && <RevisionTable placeId={place.id} />}
       {tab === 'denetim' && <PlaceAudit placeId={place.id} />}
 
-      {dialog === 'submit' && kind !== null && <SubmitDialog place={place} kind={kind} onClose={() => setDialog(null)} onDone={refresh} />}
+      <LeaveGuard unsaved={waiting.length > 0} />
+      {dialog === 'submit' && kind !== null && <SubmitDialog place={place} kind={kind} onClose={() => setDialog(null)} onDone={() => void refresh()} />}
       {dialog === 'suspend' && <SuspendDialog place={place} onClose={() => setDialog(null)} onDone={(p) => set(p)} />}
-      {dialog === 'archive' && <ArchiveDialog place={place} onClose={() => setDialog(null)} onDone={(p) => set(p)} onConflict={refresh} />}
+      {dialog === 'archive' && <ArchiveDialog place={place} onClose={() => setDialog(null)} onDone={(p) => set(p)} onConflict={() => void refresh()} />}
     </>
   );
 }
 
-/** Durum, sonraki adım ve yayın eksikleri. Eksik satırı ilgili sekmeye ve alana götürür. */
-function StatusCard({ place, go, editor }: { place: AdminPlace; go: (...parts: string[]) => void; editor: boolean }) {
+/** Durum, sonraki adım, kaydedilmemiş bilgi ve yayın eksikleri. Eksik satırı ilgili sekmeye ve alana götürür. */
+function StatusCard({ place, go, editor, tab, waiting }: { place: AdminPlace; go: (...parts: string[]) => void; editor: boolean; tab: PlaceTab; waiting: readonly PlaceTab[] }) {
   const { m, t, c, time } = useCatalog();
   const d = t.detail;
   const { submit, approve } = splitBlockers(place.blockers);
@@ -111,8 +126,14 @@ function StatusCard({ place, go, editor }: { place: AdminPlace; go: (...parts: s
           {place.publishedAt ? d.publishedAt(time(place.publishedAt)) : d.neverPublished} · {d.updatedBy(place.updatedByName ?? '', time(place.updatedAt))}
         </span>
       </div>
-      <p id="sonraki-adim" className="mt-3 text-sm text-fu-ink">{next}</p>
-      {block === 'pending' && place.pendingRevisionId && <Link className="mt-2 inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/dogrulama#${place.pendingRevisionId}`}>{d.openRevision}<Icons.ChevronRight size={14} /></Link>}
+      {(waiting.length === 0 || block !== null) && <p id="sonraki-adim" className="mt-3 text-sm text-fu-ink">{next}</p>}
+      {waiting.length > 0 && (
+        <p id="kaydedilmemis" role="status" className="mt-3 text-sm text-fu-ink">
+          {d.unsaved(waiting.map((x) => d.tabs[x]).join(', '))}{' '}
+          {waiting.filter((x) => x !== tab).map((x) => <button key={x} type="button" className="mr-2 text-fu-accent-text hover:underline" onClick={() => go(place.id, x)}>{d.openTab(d.tabs[x])}</button>)}
+        </p>
+      )}
+      {block === 'pending' && place.pendingRevisionId && <GuardedLink className="mt-2 inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/dogrulama#${place.pendingRevisionId}`}>{d.openRevision}<Icons.ChevronRight size={14} /></GuardedLink>}
       {place.status !== 'archived' && submit.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2">
           {submit.map((b) => {

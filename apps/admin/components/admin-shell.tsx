@@ -11,6 +11,7 @@ import { navNames, useI18n } from '@/lib/i18n';
 import { NAV, type NavEntry, navForPath } from '@/lib/nav';
 import { useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
+import { leave } from '@/lib/leave';
 import { useAutoRefresh } from '@/lib/use-refresh';
 
 const ICONS = Icons as unknown as Record<string, IconC>;
@@ -68,7 +69,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const open = (href: string) => {
     const [path = '/', hash = ''] = href.split('#');
     if (navForPath(path)?.id === current?.id) window.location.hash = hash;
-    else router.push(href);
+    else leave(() => router.push(href));
   };
   const can = (href: string) => (navForPath(href)?.roles ?? []).some((r) => (me.roles as readonly string[]).includes(r));
   const notices = (overview ? attentionItems(overview) : [])

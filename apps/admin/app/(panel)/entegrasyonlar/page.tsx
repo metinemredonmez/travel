@@ -83,11 +83,12 @@ export default function IntegrationsPage() {
     return () => clearInterval(id);
   }, []);
 
-  const load = useCallback(async () => {
+  /** `only`: yalnız bu sağlayıcının formu yenilenir; öteki kartlarda yazılanlar durur. */
+  const load = useCallback(async (only?: LoginProviderId) => {
     try {
       const list = await api.loginProviders();
       setItems(list);
-      setDrafts(Object.fromEntries(list.map((p) => [p.provider, draftOf(p)])));
+      setDrafts((all) => Object.fromEntries(list.map((p) => [p.provider, only === undefined || only === p.provider ? draftOf(p) : (all[p.provider] ?? draftOf(p))])));
       setLoadError(null);
     } catch (err) {
       session.handle(err);
@@ -127,7 +128,7 @@ export default function IntegrationsPage() {
       next.reauth = true;
     } else if (code === 'conflict' || code === 'version-conflict') {
       next.general = t.errors.conflict;
-      await load();
+      await load(id);
     } else if (code === 'provider-incomplete') {
       const missing = (err instanceof ApiError ? (err.problem?.errors ?? []) : []).map((e) => labelOf(id, e.pointer.split('/').pop() ?? '', t));
       next.general = t.errors.incomplete(missing.length ? missing.join(', ') : '—');
@@ -181,7 +182,7 @@ export default function IntegrationsPage() {
     setErrors((e) => ({ ...e, [id]: NO_ERROR }));
     try {
       await api.removeLoginProvider(id);
-      await load();
+      await load(id);
       toast(t.removed);
     } catch (err) {
       await fail(id, err);
@@ -381,10 +382,10 @@ export default function IntegrationsPage() {
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-fu-line pt-4">
-          <span className="flex items-center gap-2 text-sm text-fu-body">
+          <fieldset disabled={busy !== null} className="m-0 flex min-w-0 items-center gap-2 border-0 p-0 text-sm text-fu-body">
             <Switch on={d.enabled} label={t.showOnLogin} onChange={(v) => setDraft(p.provider, (x) => ({ ...x, enabled: v }))} />
             {t.showOnLogin}
-          </span>
+          </fieldset>
           <span className="ig-muted text-xs">
             {p.updatedAt !== null ? t.lastChange(p.updatedBy?.displayName ?? '—', time(p.updatedAt)) : t.never}
           </span>

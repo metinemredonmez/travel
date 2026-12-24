@@ -214,7 +214,7 @@ export function UploadForm({ kinds, place: fixed, onUploaded }: { kinds: readonl
     );
   }
   return (
-    <Form onSubmit={submit} failure={alt.failure} className="flex flex-col gap-4">
+    <Form onSubmit={submit} busy={upload.busy} failure={alt.failure} className="flex flex-col gap-4">
       {fixed === null && <PlacePicker value={picked} required onChange={(p) => { setPicked(p); setF({ ...f, document: '' }); }} error={errors.place} />}
       {kinds.length > 1 && <SelectField label={u.kind} required value={kind} onChange={(v) => setKind(v as MediaKind)} options={codeOptions(c.mediaKind, kinds)} error={errors.kind} hint={kind === '' ? undefined : u.kindHints[kind]} />}
       {kinds.length === 1 && kind !== '' && <p className="text-sm text-fu-body">{u.kindHints[kind]}</p>}

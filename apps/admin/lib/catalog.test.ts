@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import { adminOperations, type OperationMeta } from '../../../packages/contract/src/generated/operations.ts';
 import type { AdminPlace } from './api.ts';
 import {
-  auditDiff, blockerTarget, blockerText, can, canArchive, canSuspend, changedFields, coordinate, createBody, diffKey, diffPhoto, diffTitle, EMPTY_PLACE, EMPTY_SOURCE, fileIssue, formKey,
-  fromIstanbulMinute, istanbulDay, istanbulMinute, keepSource, NO_SOURCES, observedAt, OPERATION_ROLES, patchBody, phoneValue, PLACE_TABS, type PlaceForm, placeForm, placeTabs,
-  rebase, SOURCED_FIELDS, type SourceInputs, sourceKinds, splitBlockers, submitBlock, submitKind, toSource, UPLOAD_ROLES, uploadKinds, UPLOAD_TYPES, UPLOAD_MAX_BYTES, type ValueContext, valueLines,
+  auditDiff, blockerTarget, blockerText, can, canArchive, canSuspend, changedFields, coordinate, createBody, diffKey, diffPhoto, diffTitle, EMPTY_PLACE, EMPTY_SOURCE, fieldText, fileIssue, type FormGroup, formKey,
+  fromIstanbulMinute, istanbulDay, istanbulMinute, keepSource, mergeForm, NO_SOURCES, observedAt, openConflicts, OPERATION_ROLES, patchBody, phoneValue, PLACE_GROUPS, PLACE_TABS, type PlaceForm, placeForm, placeTabs,
+  SOURCED_FIELDS, type SourceInputs, sourceKinds, splitBlockers, submitBlock, submitKind, toSource, UPLOAD_ROLES, uploadKinds, UPLOAD_TYPES, UPLOAD_MAX_BYTES, type ValueContext, valueLines,
 } from './catalog.ts';
 import { auditText, type CatalogCodes, catalogCodesEn, catalogCodesTr, codeOptions, codeText } from './catalog-codes.ts';
 import { catalogEn, catalogTr } from './i18n-catalog.ts';
@@ -18,6 +18,7 @@ import { catalogEn, catalogTr } from './i18n-catalog.ts';
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const yaml = createRequire(join(ROOT, 'packages', 'contract', 'package.json'))('yaml') as { parse: (s: string) => unknown };
 const contract = yaml.parse(readFileSync(join(ROOT, 'docs', '43-openapi-admin.yaml'), 'utf8')) as { components: { schemas: Record<string, unknown> } };
+const CTX: ValueContext = { codes: catalogCodesTr, lang: 'tr', yes: 'Evet', no: 'Hayır', day: (iso) => iso.slice(0, 10) };
 const both = [['tr', catalogCodesTr], ['en', catalogCodesEn]] as const;
 
 /** Şemadaki bütün `enum` değerleri, `Şema.alan` yoluyla. */
@@ -262,11 +263,61 @@ test('düzenleme: eksik kaynak değer değişmeden tamamlanır', () => {
 
 test('çakışma: kişinin yazdığı kalır, dokunmadığı alan yeni değeri alır', () => {
   const base = placeForm(PLACE);
-  const mine = { ...base, name: 'Benim adım' };
-  const next = { ...base, name: 'Onun adı', description: 'Onun metni' };
-  const merged = rebase(mine, base, next);
-  assert.equal(merged.name, 'Benim adım');
-  assert.equal(merged.description, 'Onun metni');
+  const merged = mergeForm(PLACE_GROUPS, { ...base, description: 'Benim metnim' }, base, { ...base, lat: '41.3', lon: '30.9', subtype: 'glamping' });
+  assert.deepEqual(merged, { form: { ...base, description: 'Benim metnim', lat: '41.3', lon: '30.9', subtype: 'glamping' }, conflicts: [] });
+  // İkisi de aynı değeri yazdıysa seçim gerekmez; etiketin sırası fark sayılmaz.
+  assert.deepEqual(mergeForm(PLACE_GROUPS, { ...base, name: 'Yeni', tags: ['lakeside', 'forest'] }, base, { ...base, name: 'Yeni' }).conflicts, []);
+});
+
+test('çakışma: iki konumdan üçüncü bir konum oluşmaz; seçim yapılana kadar açık kalır (D7-01)', () => {
+  const base = { ...placeForm(PLACE), lat: '40.1', lon: '29.1' };
+  const next = { ...base, lat: '41.3', lon: '30.9' };
+  const merged = mergeForm(PLACE_GROUPS, { ...base, lat: '40.2' }, base, next);
+  assert.deepEqual([merged.form.lat, merged.form.lon], ['40.2', '29.1']);
+  assert.deepEqual(merged.conflicts, ['location']);
+  assert.deepEqual(openConflicts(PLACE_GROUPS, merged.form, next, merged.conflicts).map((g) => g.id), ['location']);
+  // Kişi güncel konumu elle yazdıysa soru kalkar.
+  assert.deepEqual(openConflicts(PLACE_GROUPS, { ...merged.form, lat: '41.3', lon: '30.9' }, next, merged.conflicts), []);
+  // Kayıt başka bir alanda bir kez daha değişti: seçilmemiş çakışma unutulmaz, seçilmiş olan yeniden sorulmaz.
+  const later = { ...next, description: 'Üçüncü kişi' };
+  assert.deepEqual(mergeForm(PLACE_GROUPS, merged.form, next, later, [], merged.conflicts).conflicts, ['location']);
+  assert.deepEqual(mergeForm(PLACE_GROUPS, merged.form, next, later).conflicts, []);
+});
+
+test('çakışma: evcil hayvan ve kapora bütün olarak, ad tek başına sorulur', () => {
+  const base = placeForm(PLACE);
+  const merged = mergeForm(PLACE_GROUPS, { ...base, petAllowed: 'yes', depositPercent: '30', name: 'Benim adım' }, base, { ...base, petMaxCount: '2', depositDueDays: '7', name: 'Onun adı' });
+  assert.deepEqual(merged.conflicts.sort(), ['bookingPolicy', 'name', 'petPolicy']);
+  assert.deepEqual([merged.form.petAllowed, merged.form.petMaxCount, merged.form.depositPercent, merged.form.depositDueDays, merged.form.name], ['yes', '', '30', '', 'Benim adım']);
+});
+
+test('çakışma seçiminde değerler okunur yazılır; hatalı yazım yazıldığı gibi', () => {
+  const base = placeForm(PLACE);
+  assert.equal(fieldText(CTX, { ...base, lat: '41,2', lon: '30.5' }, 'location'), '41.2, 30.5');
+  assert.equal(fieldText(CTX, { ...base, lat: 'abc', lon: '30.5' }, 'location'), 'abc, 30.5');
+  assert.equal(fieldText(CTX, { ...base, tags: [] }, 'tags'), '');
+  assert.equal(fieldText(CTX, { ...base, depositPercent: '30', depositDueDays: '7', freeCancellationDays: '' }, 'bookingPolicy'), 'Kapora yüzdesi: %30 · Kaporanın ödeneceği gün: 7');
+});
+
+test('çakışma: alana yazılan ayrı kaynak, başkasının yeni değerine yapışmaz', () => {
+  const base = placeForm(PLACE);
+  const next = { ...base, name: 'Onun adı' };
+  assert.deepEqual(mergeForm(PLACE_GROUPS, base, base, next, ['name']), { form: { ...next, name: base.name }, conflicts: ['name'] });
+  assert.deepEqual(mergeForm(PLACE_GROUPS, base, base, next, ['description']), { form: next, conflicts: [] });
+});
+
+test('çakışma: başkasının doğrulaması değişen numaraya, kaynağı değişen birime geçmez', () => {
+  const channel = { type: 'phone', value: '+905550000000', verified: false, day: '' };
+  const contact: FormGroup<typeof channel>[] = [{ id: 'value', keys: ['value', 'verified', 'day'] }];
+  const merged = mergeForm(contact, { ...channel, value: '+905550000001' }, channel, { ...channel, verified: true, day: '2026-12-20' });
+  assert.deepEqual(merged, { form: { ...channel, value: '+905550000001' }, conflicts: ['value'] });
+
+  const unit = { name: 'Bungalov', count: '2', source: { source: 'phone', day: '2026-12-01', note: '' } };
+  const units: FormGroup<typeof unit>[] = [{ id: 'source', keys: ['source'], about: ['name', 'count', 'source'] }];
+  const seen = { source: 'onsite', day: '2026-12-20', note: '' };
+  assert.deepEqual(mergeForm(units, { ...unit, count: '3' }, unit, { ...unit, name: 'Göl bungalovu', source: seen }), { form: { name: 'Göl bungalovu', count: '3', source: unit.source }, conflicts: ['source'] });
+  // Kaynak aynı kaldıysa iki değişiklik birleşir.
+  assert.deepEqual(mergeForm(units, { ...unit, count: '3' }, unit, { ...unit, name: 'Göl bungalovu' }), { form: { name: 'Göl bungalovu', count: '3', source: unit.source }, conflicts: [] });
 });
 
 test('sunucunun alan hatası formdaki alanın altında yazılır', () => {
@@ -281,7 +332,6 @@ test('telefon yazımı uluslararası biçime çevrilir, tanınmayan yazım sunuc
   assert.equal(phoneValue('112'), '112');
 });
 
-const CTX: ValueContext = { codes: catalogCodesTr, lang: 'tr', yes: 'Evet', no: 'Hayır', day: (iso) => iso.slice(0, 10) };
 
 test('fark satırı: alan adı, öğenin adı ve okunur değer', () => {
   assert.equal(diffTitle(catalogCodesTr, { pointer: '/name' }), 'Ad');

@@ -79,7 +79,7 @@ export default function MediaPage() {
           key={open.id} media={open} linkPlace onClose={() => go()}
           onChanged={(next) => {
             set(next);
-            void pages.reload(true);
+            return pages.reload(true);
           }}
         />
       )}

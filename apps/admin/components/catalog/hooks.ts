@@ -1,8 +1,8 @@
 'use client';
 // Katalog ekranlarının ortak kancaları: metin ve biçim, seçenek listeleri, yazma hatası ve tekrar anahtarı.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type AdminPlace, ApiError, api, type CatalogOptions } from '@/lib/api';
-import { can, type CatalogOperation, type Issue, type Issues, rebase, type ValueContext } from '@/lib/catalog';
+import { can, type CatalogOperation, type FormGroup, type Issue, type Issues, mergeForm, openConflicts, type ValueContext } from '@/lib/catalog';
 import { codeText } from '@/lib/catalog-codes';
 import { useI18n } from '@/lib/i18n';
 import { formatKurus } from '@/lib/money';
@@ -163,19 +163,59 @@ export function useWrite(onConflict?: () => unknown) {
   return { busy, failure, run, clear: () => setFailure(null) };
 }
 
-/** Çekmecedeki formun taslağı: kayıt yeniden okununca (409) kişinin yazdığı kalır, dokunmadığı alan yeni değeri alır. */
-export function useDraft<T extends object>(source: T): [T, (patch: Partial<T>) => void] {
-  const [draft, setDraft] = useState(source);
-  const base = useRef(source);
+export interface Draft<T extends object> {
+  form: T;
+  /** Kişinin gördüğü güncel kayıt. */
+  current: T;
+  /** Başkasının da değiştirdiği, hangisinin kalacağı seçilmemiş alan grupları; boşalmadan kaydedilmez. */
+  conflicts: FormGroup<T>[];
+  set: (patch: Partial<T>) => void;
+  choose: (id: string, side: 'mine' | 'theirs') => void;
+  /** Formu verilen kayda döndürür (kaydedildi ya da geri alındı). */
+  reset: (to: T) => void;
+}
+
+/**
+ * Düzenlenen kaydın taslağı. Kayıt yeniden okununca (409) kişinin yazdığı kalır, dokunmadığı alan yeni değeri alır; iki
+ * tarafın farklı değiştirdiği grup seçime kalır (`mergeForm`). `groups` bileşenin dışında tanımlı sabit olmalı;
+ * `touched`: form dışında dokunulan gruplar.
+ */
+export function useDraft<T extends object>(source: T, groups: readonly FormGroup<T>[], touched?: readonly string[]): Draft<T> {
+  const [state, setState] = useState<{ form: T; base: T; open: readonly string[] }>({ form: source, base: source, open: [] });
+  const outside = useRef(touched);
+  useLayoutEffect(() => {
+    outside.current = touched;
+  });
   const text = JSON.stringify(source);
+  // Ekrana çizilmeden birleşir: yeni sürüm numarası eski değerlerle birlikte gönderilemez.
+  useLayoutEffect(() => {
+    setState((cur) => {
+      if (JSON.stringify(cur.base) === text) return cur;
+      const next = JSON.parse(text) as T;
+      const merged = mergeForm(groups, cur.form, cur.base, next, outside.current, cur.open);
+      return { form: merged.form, base: next, open: merged.conflicts };
+    });
+  }, [text, groups]);
+  const set = useCallback((patch: Partial<T>) => setState((cur) => ({ ...cur, form: { ...cur.form, ...patch } })), []);
+  const reset = useCallback((to: T) => setState({ form: to, base: to, open: [] }), []);
+  const choose = useCallback(
+    (id: string, side: 'mine' | 'theirs') =>
+      setState((cur) => {
+        const form = { ...cur.form };
+        if (side === 'theirs') for (const g of openConflicts(groups, cur.form, cur.base, [id])) for (const k of g.keys) form[k] = cur.base[k];
+        return { ...cur, form, open: cur.open.filter((x) => x !== id) };
+      }),
+    [groups],
+  );
+  return { form: state.form, current: state.base, conflicts: openConflicts(groups, state.form, state.base, state.open), set, choose, reset };
+}
+
+/** Formda kaydedilmemiş bilgi olduğunu üstteki ekrana bildirir; form kapanınca bildirim kalkar. */
+export function useReport(value: boolean, report: ((v: boolean) => void) | undefined): void {
   useEffect(() => {
-    const from = base.current;
-    if (JSON.stringify(from) === text) return;
-    const next = JSON.parse(text) as T;
-    base.current = next;
-    setDraft((cur) => rebase(cur, from, next));
-  }, [text]);
-  return [draft, useCallback((patch) => setDraft((cur) => ({ ...cur, ...patch })), [])];
+    report?.(value);
+    return () => report?.(false);
+  }, [value, report]);
 }
 
 /** Aynı gövdenin yeniden gönderiminde aynı `Idempotency-Key` (BUS-02): zaman aşımından sonra ikinci kayıt açılmaz. */
@@ -193,8 +233,8 @@ export interface PlaceTabProps {
   place: AdminPlace;
   item: string | undefined;
   onItem: (item?: string) => void;
-  /** Kayıt değişti: tesis sessizce yeniden okunur. */
-  onChanged: () => void;
+  /** Kayıt değişti: tesis sessizce yeniden okunur. Dönen söz okuma bitince tamamlanır. */
+  onChanged: () => unknown;
 }
 
 /** Eksik bağlantısıyla gelinen alana odaklanır (`alan-<ad>`). */

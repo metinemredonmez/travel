@@ -1728,6 +1728,48 @@ girildi (editör, doğrulayıcı, yönetici); moderatör ve destek rolü aynı d
 - Zararlı yazılım tarayıcısı yok. Koruma: yalnız JPEG, PNG ve WebP, içerik denetimi ve ayrı, yetkisiz süreçte baştan kodlama; PDF kabul edilmez.
 - Medya klasörü veritabanı yedeğine girmez (G-102).
 
+## 26. Codex denetimi 7: formların çakışması, kaydedilmemiş bilgi ve kapsam denetimi (24.12.2026)
+
+Codex 7. tur raporu ADM-01, ADM-02, ADM-03 ve ADM-10'da beş işlev bulgusu yazdı. Beşi de kodda doğrulandı ve düzeltildi. Aynı kök
+nedenle dört yer daha bulundu. Ortam: §25 ile aynı (yerel `api-admin`, worker, PostgreSQL, Valkey; başsız Chrome, 1440 px).
+
+**Kapsam uyarısı:** Codex bu turda kapsamı daralttı. Yeni güvenlik açığı araştırması, saldırı senaryoları ve işlem başına çalışan
+yetki denemesi yapılmadı; entegrasyon testleri Codex tarafından koşulmadı. Bu tur, yeni ekranların güvenlik incelemesi sayılmaz.
+
+### Doğrulanmış
+
+| Bulgu | Önem | Düzeltme | Kanıt |
+|---|---|---|---|
+| D7-01: iki editör aynı anda konumu değiştirince birinin enlemi ile ötekinin boylamı birleşiyordu | Orta | Birlikte anlam taşıyan alanlar bütün olarak birleşir. İki taraf da değiştirdiyse iki değer yan yana yazılır, kişi seçer, seçmeden kaydedilmez | `apps/admin/lib/catalog.test.ts`; tarayıcı (`docs/denetim/2026-12-24/codex7-01-konum-cakismasi.jpg`) |
+| D7-02: Genel formunda kaydedilmemiş bilgi varken eski taslak onaya gönderilebiliyordu; sekme değişince yazılan siliniyordu | Orta | Gönder düğmesi kapanır, nedeni ve ilgili bölümün bağlantısı yazar. Genel ve Belge formları sekme değişince durur. Çıkışta sorulur | Tarayıcı (`docs/denetim/2026-12-24/codex7-02-kaydedilmemis-bilgi.jpg`, `docs/denetim/2026-12-24/codex7-03-cikis-sorusu.jpg`); `apps/admin/lib/leave.test.ts` |
+| D7-03: kayıt sürerken yazılanlar yanıt gelince siliniyordu | Orta | Kayıt bitene kadar girişler kapalıdır, sonra imleç yerine döner | Tarayıcı: yanıt 1,5 saniye geciktirildi |
+| D7-04: panel kapsam testi yalnız yol önekine bakıyordu | Düşük | Yöntem ve tam yol, `lib/api.ts` sözdizimi ağacından okunur; sarmalayıcıyı bir ekranın kullanması da gerekir | `apps/api/test/contract/admin-routes.unit.test.ts` (olumsuz denemelerle) |
+| D7-05: "12 34" 1.234 TL sayılıyordu | Düşük | Boşluk yalnız binlik ayracı olarak kabul edilir | `apps/admin/lib/money.test.ts`; tarayıcı |
+
+**Aynı kök nedenle bulunan dört yer:**
+- **İletişim kanalı:** birinin yeni yazdığı numara, başkasının eski numara için yaptığı doğrulamayı alabiliyordu. Değer ve doğrulaması artık tek gruptur (`docs/denetim/2026-12-24/codex7-04-iletisim-cakismasi.jpg`).
+- **Belge doğrulama:** doğrulayıcı sorgularken editör belge numarasını değiştirirse eski belgenin ekran görüntüsü yeni numara için gönderilebiliyordu. Artık sorgu ve görüntü düşer, nedeni yazar (BUS-01; `docs/denetim/2026-12-24/codex7-05-belge-degisti.jpg`).
+- **Birim, aktivite ve sezon:** birinin kaynağı, başkasının değiştirdiği bilgiye yapışabiliyordu. Kaynak anlattığı alanlarla birlikte sorulur.
+- **Entegrasyonlar:** bir sağlayıcıda çakışma ya da silme, öteki kartlarda yazılanı da siliyordu. Artık yalnız o kart yenilenir.
+
+**Sıkılaşan kapsam testinin bulduğu iki uç:**
+- `GET /admin/v1/admin-users/{adminUserId}`: yönetici ayrıntısı listedeki eski kayıtla açılıyordu; artık güncel kayıt okunur.
+- `POST /admin/v1/auth/oidc/start`: kurumsal SSO girişinin panelde düğmesi yok. Açıkça "ekranı yok" listesine yazıldı (G-109).
+
+Bütün menü sayfaları yönetici hesabıyla yeniden açıldı; konsolda beklenmeyen hata yok. Testler: API birim 420/420, API entegrasyon
+430/430, panel 58/58.
+
+### Test edilmedi
+
+- Entegrasyonlar kartındaki çakışma sahte 409 yanıtıyla denendi; gerçek iki yönetici ile denenmedi.
+- Sezon ve aktivite formunun çakışması yalnız ortak birim testinde; tarayıcıda birim ve iletişim denendi.
+- Safari ve Firefox.
+
+### Kalan
+
+- Başka bir panel sayfasından gelindiyse tarayıcının geri düğmesi soru sormadan çıkar; aynı sayfa içindeki geri dönüşte sorulur.
+- Çekmecedeki form (birim, sezon, iletişim) kapatılınca yazılanlar sorulmadan silinir.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

@@ -7,6 +7,7 @@ import { FilterSelect, PagedList } from '@/components/ops-ui';
 import { api, type Revision } from '@/lib/api';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { downloadCsv } from '@/lib/csv';
+import { leave } from '@/lib/leave';
 import { usePages } from '@/lib/use-pages';
 import { useCatalog } from './hooks';
 import { CsvButton, EmptyState, RoleNote } from './ui';
@@ -47,7 +48,7 @@ export function RevisionTable({ placeId, status: controlled, onStatus }: { place
   // Kuyrukta aynı sayfadayız: adresin `#` parçası değişir; tesis ekranından kuyruğa geçilir.
   const open = (r: Revision) => {
     if (placeId === undefined) window.location.hash = r.id;
-    else router.push(`/dogrulama#${r.id}`);
+    else leave(() => router.push(`/dogrulama#${r.id}`));
   };
   return (
     <>

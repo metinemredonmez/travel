@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { type Column, FieldRow } from '@/components/ingot/shell/kit';
 import { api, type Unit } from '@/lib/api';
-import { isIssue, type Issues, keepSource, sourceDraft, wholeNumber } from '@/lib/catalog';
+import { type FormGroup, isIssue, type Issues, keepSource, sourceDraft, wholeNumber } from '@/lib/catalog';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { type PlaceTabProps, useCatalog, useDraft, useOptions, useWrite } from './hooks';
 import { ItemForm, type ItemFormProps, ItemsTab } from './items-tab';
@@ -44,15 +44,23 @@ const KEYS = ['name', 'unitType', 'capacityAdults', 'capacityChildren', 'count',
 /** `/source/observedAt` → `source`; kapasite kuralı (yetişkin + çocuk) yetişkin alanında yazılır. */
 const keyOf = (pointer: string) => pointer.split('/')[1] ?? '';
 
+const unitForm = (x: Unit | null) => ({
+  name: x?.name ?? '', unitType: (x?.unitType ?? '') as string, capacityAdults: String(x?.capacityAdults ?? ''), capacityChildren: String(x?.capacityChildren ?? '0'),
+  count: String(x?.count ?? '1'), source: sourceDraft(x?.source), tags: [...(x?.tags ?? [])] as string[],
+});
+/** Kapasite iki alanda tek bilgidir; kaynak birimin tamamını anlatır. */
+const GROUPS: readonly FormGroup<ReturnType<typeof unitForm>>[] = [
+  { id: 'capacityAdults', keys: ['capacityAdults', 'capacityChildren'] },
+  { id: 'source', keys: ['source'], about: ['name', 'unitType', 'capacityAdults', 'capacityChildren', 'count', 'source', 'tags'] },
+];
+
 function UnitForm({ item, placeId, onSaved, onConflict }: ItemFormProps<Unit> & { placeId: string }) {
   const { t, c, issueTexts } = useCatalog();
   const { options } = useOptions();
   const write = useWrite(onConflict);
   const [issues, setIssues] = useState<Issues>({});
-  const [f, set] = useDraft({
-    name: item?.name ?? '', unitType: item?.unitType ?? '', capacityAdults: String(item?.capacityAdults ?? ''), capacityChildren: String(item?.capacityChildren ?? '0'),
-    count: String(item?.count ?? '1'), source: sourceDraft(item?.source), tags: [...(item?.tags ?? [])] as string[],
-  });
+  const draft = useDraft(unitForm(item), GROUPS);
+  const { form: f, set } = draft;
 
   const submit = () => {
     const found: Issues = {};
@@ -76,7 +84,7 @@ function UnitForm({ item, placeId, onSaved, onConflict }: ItemFormProps<Unit> & 
   };
   const errors: Record<string, string> = { ...Object.fromEntries(Object.entries(write.failure?.fields ?? {}).map(([k, v]) => [keyOf(k), v])), ...issueTexts(issues) };
   return (
-    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))}>
+    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(keyOf(p))} draft={draft}>
       <TextField label={c.field.name ?? ''} required maxLength={80} value={f.name} onChange={(name) => set({ name })} error={errors.name} hint={t.units.nameHint} />
       <SelectField label={c.field.unitType ?? ''} required value={f.unitType} onChange={(unitType) => set({ unitType })} options={codeOptions(c.unitType)} error={errors.unitType} />
       <div className="grid grid-cols-3 gap-3">

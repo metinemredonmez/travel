@@ -5,7 +5,7 @@ import { type ReactNode, useState } from 'react';
 import Link from 'next/link';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, type Tone, useToast } from '@/components/ingot/shell/kit';
 import { type AdminMedia, api, mediaContentUrl } from '@/lib/api';
-import { hasPreview, isIssue, type Issues, wholeNumber } from '@/lib/catalog';
+import { type FormGroup, hasPreview, isIssue, type Issues, wholeNumber } from '@/lib/catalog';
 import { codeText } from '@/lib/catalog-codes';
 import { downloadCsv } from '@/lib/csv';
 import { useCatalog, useDraft, useWrite } from './hooks';
@@ -50,7 +50,7 @@ export function MediaTable({ rows, onOpen, showPlace, toolbar }: { rows: AdminMe
   );
 }
 
-export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: AdminMedia; onClose: () => void; onChanged: (next: AdminMedia | null) => void; linkPlace: boolean }) {
+export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: AdminMedia; onClose: () => void; onChanged: (next: AdminMedia | null) => unknown; linkPlace: boolean }) {
   const { m, t, c, time, number, allowed } = useCatalog();
   const p = t.media;
   const toast = useToast();
@@ -97,28 +97,35 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
       </div>
       {photo && media.rights?.permissionDocumentMediaId && <EvidenceView mediaId={media.rights.permissionDocumentMediaId} label={p.openDocument} />}
       {linkPlace && <Link className="inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/tesisler#${media.placeId}/medya/${media.id}`}>{t.openPlace}<Icons.ChevronRight size={14} /></Link>}
-      {editable && <MediaForm media={media} onSaved={(next) => { toast(t.saved); onChanged(next); }} onConflict={async () => onChanged(await api.mediaItem(media.id))} />}
+      {editable && <MediaForm media={media} onSaved={(next) => { toast(t.saved); return onChanged(next); }} onConflict={async () => onChanged(await api.mediaItem(media.id))} />}
     </Drawer>
   );
 }
 
 const KEYS = ['alt', 'credit', 'sortOrder'];
+const mediaForm = (x: AdminMedia) => ({ alt: x.alt ?? '', credit: x.rights?.credit ?? '', sortOrder: String(x.sortOrder ?? 0) });
+const GROUPS: readonly FormGroup<ReturnType<typeof mediaForm>>[] = [];
 
-function MediaForm({ media, onSaved, onConflict }: { media: AdminMedia; onSaved: (m: AdminMedia) => void; onConflict: () => unknown }) {
+function MediaForm({ media, onSaved, onConflict }: { media: AdminMedia; onSaved: (m: AdminMedia) => unknown; onConflict: () => unknown }) {
   const { t, c, issueTexts } = useCatalog();
   const write = useWrite(onConflict);
-  const [f, set] = useDraft({ alt: media.alt ?? '', credit: media.rights?.credit ?? '', sortOrder: String(media.sortOrder ?? 0) });
+  const draft = useDraft(mediaForm(media), GROUPS);
+  const { form: f, set } = draft;
   const [issues, setIssues] = useState<Issues>({});
   const submit = () => {
     const order = wholeNumber(f.sortOrder, 0, 1000);
     const found: Issues = isIssue(order) ? { sortOrder: order } : f.alt.trim() === '' ? { alt: { code: 'required' } } : {};
     setIssues(found);
     if (Object.keys(found).length > 0) return;
-    void write.run(async () => onSaved(await api.updateMedia(media.id, { alt: f.alt.trim(), credit: f.credit.trim(), sortOrder: typeof order === 'number' ? order : 0, version: media.version })));
+    void write.run(async () => {
+      const next = await api.updateMedia(media.id, { alt: f.alt.trim(), credit: f.credit.trim(), sortOrder: typeof order === 'number' ? order : 0, version: media.version });
+      draft.reset(mediaForm(next));
+      await onSaved(next);
+    });
   };
   const errors: Record<string, string> = { ...Object.fromEntries(Object.entries(write.failure?.fields ?? {}).map(([k, v]) => [k.slice(1), v])), ...issueTexts(issues) };
   return (
-    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(p.slice(1))}>
+    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(p) => KEYS.includes(p.slice(1))} draft={draft}>
       <TextArea label={c.field.alt ?? ''} required maxLength={200} value={f.alt} onChange={(alt) => set({ alt })} error={errors.alt} hint={t.upload.altHint} />
       <TextField label={c.field.credit ?? ''} maxLength={120} value={f.credit} onChange={(credit) => set({ credit })} error={errors.credit} hint={t.upload.creditHint} />
       <TextField label={c.field.sortOrder ?? ''} inputMode="numeric" maxLength={4} value={f.sortOrder} onChange={(sortOrder) => set({ sortOrder })} error={errors.sortOrder} hint={t.media.orderHint} />
