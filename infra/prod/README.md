@@ -36,6 +36,7 @@ Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-
 | Web | pm2 `<ad>-web` | `127.0.0.1:3715` |
 | nginx sitesi | `/etc/nginx/sites-available/<alan-adı>` | 80 (sertifikadan sonra 443) |
 | Bakım sayfası, sertifika doğrulama yolu | `/var/www/<ad>` | — |
+| Panelden yüklenen fotoğraf ve kanıtlar | `/var/lib/<ad>/media` (0700, uygulama kullanıcısı) | — |
 
 `/etc/<ad>` içindeki dosyalar:
 
@@ -147,6 +148,22 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 
 `INTEGRATION_SECRET_KEK` ve `INTEGRATION_SECRET_KEK_VERSION` (ADM-16) admin.env ve worker.env'e aynı değerden yazılır: Google, Apple ve SMS sağlayıcısının panelden girilen anahtarları bu anahtarla şifrelenir, SMS'i worker aynı anahtarla açar. Sır sunucuda üretilir (`secrets` adımı yalnız eksik olanı üretir, var olanı korur). Önceki sürümle kurulmuş sunucuda bir kez `setup.sh secrets env` çalıştırılır (ikisi de var olan değere dokunmaz); `guncelle` bu iki adımı çalıştırmaz. Anahtar girilene kadar panel sır kaydetmez (503) ve SMS gönderilmez (`provider_missing`); okuma ve öteki ekranlar çalışır.
 
+`MEDIA_STORE_DIR` (ADM-03) admin.env ve worker.env'e aynı değerle yazılır: `/var/lib/<ad>/media`. Satır yoksa **panel ve worker başlamaz**. `guncelle` ortam dosyalarına dokunmaz. Bu sürümden önce kurulmuş sunucuda, `guncelle`'den **önce** betiklerin root'a ait kopyası gözden geçirilip yenilenir (5. bölüm), sonra bir kez şu çalıştırılır:
+
+```bash
+APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh env admin_site
+```
+
+Komut eksik satırları ve medya dizinini ekler, panel sitesinin yükleme sınırını günceller; var olan değerlere dokunmaz. Panel sitesi henüz kurulmadıysa sondaki `admin_site` yazılmaz.
+
+### Yüklenen dosyalar (ADM-03)
+
+- **Alanlar.** `quarantine/` (taranmamış), `media/` (temiz fotoğraf), `evidence/` (temiz kanıt). nginx bu dizinlerin hiçbirini sunmaz; dosya yalnız panelin yetki denetiminden geçerek, ek olarak iner (FIL-04).
+- **Boyut.** Uygulama dosya başına 15 MB kabul eder; nginx yalnız yükleme adresinde 16 MB'a, panelin öteki adreslerinde 1 MB'a izin verir. Diskte 1 GB'tan az boş yer kalınca yükleme 503 ile durur (paylaşımlı sunucuda öteki uygulamalar etkilenmesin diye).
+- **Kötü yazılım tarayıcısı yok.** Panelde "tarama" diye görünen adım imza denetimi ve yeniden kodlamadır: yalnız JPEG, PNG ve WebP kabul edilir, görsel ağı ve yazma izni olmayan ayrı bir süreçte çözülür, baştan kodlanır, konum ve cihaz bilgisi silinir (FIL-02). Bilinen zararlıları arayan bir tarayıcı (ör. ClamAV) kurulu değildir. PDF bu nedenle kabul edilmez; açılacaksa önce tarayıcı gerekir.
+- **Yedek.** Bu dizin veritabanı yedeğinin içinde değildir; ayrıca yedeklenmelidir (G-102). Yalnız veritabanı geri yüklenirse kayıtlar durur ama dosyalar açılmaz.
+- **Aynı kullanıcı.** API, panel ve worker aynı sistem kullanıcısıyla çalışır; dizin izinleri bu üç süreci birbirinden ayırmaz.
+
 **SMS sağlayıcısı (ADM-16).** Sağlayıcı ve anahtarları ortam dosyasına değil panele girilir (Entegrasyonlar → Giriş yolları); anahtar panelde bir daha gösterilmez. Sahibin hesabında hazırlanacaklar:
 
 - Netgsm: OTP SMS paketi; "API Kullanıcısı" alt kullanıcısı (panele abone numarası ve bu kullanıcının şifresi girilir); onaylı gönderici başlığı; istenirse API erişimi için IP kısıtı (sunucunun çıkış adresi).
@@ -214,7 +231,7 @@ Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başk
 
 | Komut | Ne yapar |
 |---|---|
-| `<ad> durum` | Kod sürümü, veritabanı, Redis, süreçler, sağlık uçları, sertifika bitişi |
+| `<ad> durum` | Kod sürümü, veritabanı, Redis, medya dizininin boyutu ve boş disk, süreçler, sağlık uçları, sertifika bitişi |
 | `<ad> kontrol` | Her sürecin ayarı tam mı |
 | `<ad> dns` | Girilecek DNS kayıtları (A, panelin özel ağ kaydı, SPF, DKIM, DMARC, bekleyen sertifika TXT'si) ve şu an yayında olup olmadıkları |
 | `<ad> baslat` / `<ad> durdur` | Süreçleri açar / kapatır |
@@ -269,8 +286,8 @@ pg_dropcluster --stop 18 main
 ```
 
 Sonra `/opt/<ad>`, `/etc/<ad>`, `/var/www/<ad>`, `/var/lib/<ad>`, `/var/lib/redis/<ad>`, `/etc/redis/redis-<ad>.conf`,
-`/etc/redis/<ad>-tls`, `/usr/local/bin/<ad>` ve `<ad>` kullanıcısı kaldırılır. `pg_dropcluster` veriyi kalıcı olarak
-siler; önce yedek alın ([docs/55-runbook.md](../../docs/55-runbook.md)). PostgreSQL 18 paketleri ve yükselen ortak
+`/etc/redis/<ad>-tls`, `/usr/local/bin/<ad>` ve `<ad>` kullanıcısı kaldırılır. `/var/lib/<ad>/media` ile yüklenen
+fotoğraf ve kanıtlar da gider; `pg_dropcluster` veriyi kalıcı olarak siler; önce yedek alın ([docs/55-runbook.md](../../docs/55-runbook.md)). PostgreSQL 18 paketleri ve yükselen ortak
 kitaplıklar yerinde kalır. E-posta adımı çalıştıysa `/etc/opendkim/KeyTable` ve `SigningTable` dosyalarından alan
 adının satırı ile `/etc/opendkim/keys/<alan-adı>` klasörü de kaldırılır, sonra `systemctl reload opendkim`; alan
 adındaki DKIM, SPF ve DMARC kayıtları silinir.

@@ -41,7 +41,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const settle = useRef<((done: boolean) => void) | null>(null);
 
   const toLogin = useCallback(() => {
-    rememberReturn(pathname);
+    // Açık kayıt adresin `#` parçasında durur (lib/use-hash.ts): girişten sonra aynı kayda dönülür.
+    rememberReturn(pathname + window.location.hash);
     router.replace('/giris');
   }, [pathname, router]);
 
@@ -81,7 +82,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       });
     }
     const start = await api.startReauth();
-    rememberSso({ attemptId: start.attemptId, purpose: 'reauth', returnTo: pathname });
+    rememberSso({ attemptId: start.attemptId, purpose: 'reauth', returnTo: pathname + window.location.hash });
     goToIdp(start.authorizationUrl);
     return false;
   }, [pathname, state]);

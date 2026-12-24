@@ -7,8 +7,8 @@
 // AZ-05). Rol, Origin/CSRF, yeniden doğrulama, gövde şeması ve hız sınıfı admin kapılarında spec'ten uygulanır.
 // Başarılı yazmanın denetim kaydını fonksiyon aynı transaction'da yazar; yetki reddini burada `denied` olarak.
 //
-// Varsayım: `Idempotency-Key` (talep açma, isteğe bağlı) kabul edilir ama yanıt saklanmaz; aynı kişi ve rol için
-// ikinci talep 409 `invalid-state` alır. Admin için ayrı idempotency deposu EKSIKLER G-29.
+// `Idempotency-Key` (talep açma, isteğe bağlı; G-29): anahtarlı tekrar aynı talebi döner. Anahtarsız ikinci talep, aynı
+// kişi ve rol için 409 `invalid-state` alır.
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { sql, type RawBuilder } from 'kysely';
@@ -22,6 +22,7 @@ import { AllowedQuery } from '../../platform/query-params.js';
 import { currentRequest } from '../../platform/request-context.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { ADMIN_CURSORS, cursorQuery, fail, invalidCursor, limitQuery, pathId, queryError, roleFailure, single } from './admin-paging.js';
+import { CatalogDrafts } from './catalog/catalog-drafts.js';
 
 type Role = 'ops_editor' | 'ops_verifier' | 'moderator' | 'support' | 'admin';
 
@@ -161,6 +162,7 @@ export class AdminRolesController {
     @Inject(DATABASE) private readonly db: Db,
     @Inject(ADMIN_CURSORS) private readonly cursors: CursorCodec,
     private readonly audit: AuditRecorder,
+    private readonly drafts: CatalogDrafts,
   ) {}
 
   // ---- Yöneticiler ----
@@ -228,20 +230,20 @@ export class AdminRolesController {
   ): Promise<RoleChangeRequestView> {
     const p = principal(req);
     const m = meta();
-    let id: string;
     try {
-      const r = await this.db.transaction().execute((trx) =>
-        sql<{ id: string }>`SELECT identity.admin_role_request(${p.sessionId}::uuid, ${body.targetAdminUserId}::uuid, ${body.role},
-              ${body.action}, ${body.reason}, ${m.requestId}, ${m.peerIp}::inet) AS id`.execute(trx),
-      );
-      id = r.rows[0]?.id ?? '';
+      const out = await this.drafts.once(req, { method: 'POST', template: '/admin/v1/role-change-requests', params: {}, body }, async (trx) => {
+        const r = await sql<{ id: string }>`SELECT identity.admin_role_request(${p.sessionId}::uuid, ${body.targetAdminUserId}::uuid, ${body.role},
+              ${body.action}, ${body.reason}, ${m.requestId}, ${m.peerIp}::inet) AS id`.execute(trx);
+        const id = r.rows[0]?.id ?? '';
+        const view = await this.request(id, trx);
+        if (view === null) throw new Error('Rol talebi okunamadı');
+        return { status: 201, body: view, resourceType: 'admin_role_change_request', resourceId: id };
+      });
+      res.setHeader('Cache-Control', 'private, no-store');
+      return out.body as RoleChangeRequestView;
     } catch (err) {
       throw await this.mapFailure(err, p, 'admin.role.requested', 'admin_user', body.targetAdminUserId, null);
     }
-    const view = await this.request(id);
-    if (view === null) throw new Error('Rol talebi okunamadı');
-    res.setHeader('Cache-Control', 'private, no-store');
-    return view;
   }
 
   @Get('role-change-requests')
@@ -331,18 +333,18 @@ export class AdminRolesController {
     return row === undefined ? null : userView(row);
   }
 
-  private async requests(where: RawBuilder<unknown>, limit: number): Promise<RequestRow[]> {
+  private async requests(where: RawBuilder<unknown>, limit: number, db: Db = this.db): Promise<RequestRow[]> {
     const r = await sql<RequestRow>`
       SELECT r.id, r.target_admin_id, r.role, r.action, r.reason, ${EFFECTIVE_STATUS} AS status, r.requested_by_admin_id,
              r.decided_by_admin_id, r.created_at, ${KEY('r.created_at')} AS created_key,
              coalesce(r.decided_at, CASE WHEN r.status = 'pending' AND r.expires_at <= now() THEN r.expires_at END) AS decided_at,
              r.decision_note, r.expires_at, r.version
-        FROM identity.admin_role_change_request r WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit}`.execute(this.db);
+        FROM identity.admin_role_change_request r WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit}`.execute(db);
     return r.rows;
   }
 
-  private async request(id: string): Promise<RoleChangeRequestView | null> {
-    const rows = await this.requests(sql`r.id = ${id}::uuid`, 1);
+  private async request(id: string, db: Db = this.db): Promise<RoleChangeRequestView | null> {
+    const rows = await this.requests(sql`r.id = ${id}::uuid`, 1, db);
     const row = rows[0];
     return row === undefined ? null : requestView(row);
   }

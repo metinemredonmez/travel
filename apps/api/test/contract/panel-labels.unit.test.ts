@@ -77,6 +77,24 @@ test('kalıcı iş hatalarının okunur nedeni var', () => {
   for (const [lang, c] of languages) for (const code of thrown) assert.ok(Object.hasOwn(c['reasons'] ?? {}, code), `${lang}.reasons.${code} yok`);
 });
 
+test('tesis, belge ve medya eylemlerinin denetim kaydında okunur adı var (A-03)', async () => {
+  const catalog = (await import(new URL('../../../../admin/lib/catalog-codes.ts', import.meta.url).href)) as {
+    catalogCodesTr: Codes;
+    catalogCodesEn: Codes;
+    auditText: (c: Codes, action: string) => string;
+  };
+  const migration = readFileSync(at('packages/db/migrations/0072_admin_catalog.sql'), 'utf8').split('-- migrate:down')[0] ?? '';
+  const code = [...sources(at('apps/api/src/modules/backoffice/catalog')), ...sources(at('apps/api/src/modules/media')), migration];
+  const written = code.flatMap((s) => [...s.matchAll(/'((?:catalog|media)\.[a-z_]+\.[a-z_]+)'/g)].map((m) => m[1] as string));
+  // Kodda birleştirilerek yazılanlar.
+  const composed = ['unit', 'experience', 'season', 'contact_channel'].flatMap((o) => ['create', 'update', 'delete'].map((v) => `catalog.${o}.${v}`));
+  const actions = new Set([...written, ...composed, 'catalog.revision.reject', 'catalog.revision.withdraw', 'catalog.place.suspend', 'catalog.place.archive']);
+  assert.ok(actions.has('catalog.price.retract') && actions.has('media.file.clean'));
+  for (const [lang, c] of [['tr', catalog.catalogCodesTr], ['en', catalog.catalogCodesEn]] as const) {
+    for (const action of actions) assert.notEqual(catalog.auditText(c, action), action, `${lang}: ${action} adsız`);
+  }
+});
+
 test('iki dil aynı kodları taşır', () => {
   assert.deepEqual(Object.keys(opsCodesTr).sort(), Object.keys(opsCodesEn).sort());
   for (const [section, map] of Object.entries(opsCodesTr)) {

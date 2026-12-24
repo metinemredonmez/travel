@@ -30,6 +30,8 @@ ROOT="/opt/$APP_NAME"
 APP_DIR="$ROOT/app"
 NODE_DIR="$ROOT/node"
 HOME_DIR="/var/lib/$APP_NAME"
+# Panelden yüklenen fotoğraf ve kanıtlar (ADM-03): kodun ve panelin statik dizininin dışında, yalnız uygulama kullanıcısı.
+MEDIA_DIR="$HOME_DIR/media"
 ETC="/etc/$APP_NAME"
 TLS="$ETC/tls"
 SECRETS="$ETC/secrets.env"
@@ -108,6 +110,7 @@ step_system() {
     useradd --system --gid "$APP_NAME" --home-dir "$HOME_DIR" --no-create-home --shell /usr/sbin/nologin "$APP_NAME"
   install -d -m 0755 -o root -g root "$ROOT"
   install -d -m 0750 -o "$APP_NAME" -g "$APP_NAME" "$APP_DIR" "$HOME_DIR"
+  install -d -m 0700 -o "$APP_NAME" -g "$APP_NAME" "$MEDIA_DIR"
   install -d -m 0750 -o root -g "$APP_NAME" "$ETC"
   # Sır içermez. Ortam değişkeni verilirse o geçerli olur.
   cat >"$ETC/deploy.conf" <<EOF
@@ -409,6 +412,8 @@ INTEGRATION_SECRET_KEK=$(secret INTEGRATION_SECRET_KEK)
 INTEGRATION_SECRET_KEK_VERSION=1
 WEATHER_PROVIDER=disabled
 ROUTING_PROVIDER=disabled
+# Panelden yüklenen dosyaların deposu (ADM-03); admin.env'deki ile aynı dizin. Worker görselleri burada tarar.
+MEDIA_STORE_DIR=$MEDIA_DIR
 
 # --- E-posta (boşken worker başlamaz) ---
 # "mail" adımı doldurur: iletiler aynı makinedeki posta aktarıcısından çıkar (README "E-posta"). Bu şablonda ters
@@ -425,6 +430,8 @@ ADMIN_HEALTH_PORT=$ADMIN_HEALTH_PORT
 DATABASE_URL_ADMIN=$(db_url app_admin PG_APP_ADMIN_PASSWORD)
 VALKEY_URL=$valkey
 ADMIN_STATIC_DIR=$APP_DIR/apps/admin/out
+# Panelden yüklenen dosyaların deposu (ADM-03); worker.env'deki ile aynı dizin, statik dizinin dışında.
+MEDIA_STORE_DIR=$MEDIA_DIR
 ADMIN_RATE_LIMIT_KEY=$(secret ADMIN_RATE_LIMIT_KEY)
 ADMIN_CSRF_KEY=$(secret ADMIN_CSRF_KEY)
 ADMIN_PEPPER=$(secret ADMIN_PEPPER)
@@ -477,16 +484,20 @@ env_upgrade() {
     for k in EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY INTEGRATION_SECRET_KEK; do add_env_secret "$admin" "$k"; done
     set_env_default "$admin" EMAIL_SECRET_KEK_VERSION 1
     set_env_default "$admin" INTEGRATION_SECRET_KEK_VERSION 1
+    set_env_default "$admin" MEDIA_STORE_DIR "$MEDIA_DIR"
     grep -qE '^ADMIN_REGISTER_EMAIL_DOMAINS=' "$admin" || printf 'ADMIN_REGISTER_EMAIL_DOMAINS=\n' >>"$admin"
   fi
   if [[ -f "$worker" ]]; then
     add_env_secret "$worker" INTEGRATION_SECRET_KEK
     set_env_default "$worker" INTEGRATION_SECRET_KEK_VERSION 1
+    set_env_default "$worker" MEDIA_STORE_DIR "$MEDIA_DIR"
     grep -qE '^ADMIN_PUBLIC_ORIGIN=' "$worker" || printf 'ADMIN_PUBLIC_ORIGIN=\n' >>"$worker"
     # Panelin adresi admin.env'de girilmişse worker'a da aynısı yazılır (yalnız boşsa).
     origin="$(grep -m1 -E '^ADMIN_PUBLIC_ORIGIN=.+' "$admin" 2>/dev/null | cut -d= -f2-)" || true
     [[ -n "$origin" ]] && set_env_default "$worker" ADMIN_PUBLIC_ORIGIN "$origin"
   fi
+  # Önceki sürümle kurulmuş sunucuda medya dizini yoktur; varsa izinleri düzeltilir, içine dokunulmaz.
+  install -d -m 0700 -o "$APP_NAME" -g "$APP_NAME" "$MEDIA_DIR"
   log "ortam dosyaları güncel (eksik anahtarlar eklendi, var olanlara dokunulmadı)"
 }
 
@@ -929,6 +940,11 @@ $allow    deny all;
     proxy_connect_timeout 5s;
     proxy_read_timeout 60s;
 
+    # Yalnız dosya yükleme adresi büyük gövde alır; asıl sınır (15 MB, tür, özet, bilet) uygulamadadır (FIL-01).
+    location ~ ^/admin/v1/media/[0-9a-f-]+/content\$ {
+        client_max_body_size 16m;
+        proxy_pass http://${APP_NAME//-/_}_admin;
+    }
     location / { proxy_pass http://${APP_NAME//-/_}_admin; }
 }
 EOF

@@ -10,7 +10,7 @@ import { Card, Icons, type IconC, PageHeader, Pill } from '@/components/ingot/sh
 import { type AdminOverview, api, type LoginProvider } from '@/lib/api';
 import { attentionItems } from '@/lib/attention';
 import { useI18n } from '@/lib/i18n';
-import { navForPath } from '@/lib/nav';
+import { navForPath, PLANNED } from '@/lib/nav';
 import { useSession } from '@/lib/session';
 
 interface Tile {
@@ -68,6 +68,11 @@ export default function OverviewPage() {
           key: 'reports', title: o.reports, icon: Icons.Flag, href: '/bildirimler',
           value: number(data.reports.open), label: o.reportsOpen, attention: look.has('reports'),
           rows: [{ label: o.slaBreached, value: number(data.reports.slaBreached) }, { label: o.slaDue, value: number(data.reports.slaDueIn24h) }],
+        },
+        {
+          key: 'revisions', title: o.revisions, icon: Icons.Eye, href: '/dogrulama',
+          value: number(data.revisions.pending), label: o.revisionsPending, attention: look.has('revisions'),
+          rows: data.revisions.oldestSubmittedAt ? [{ label: o.revisionsOldest, value: time(data.revisions.oldestSubmittedAt) }] : [],
         },
         {
           key: 'licenses', title: o.licenses, icon: Icons.Certificate, href: '/belgeler',
@@ -150,10 +155,7 @@ export default function OverviewPage() {
                     <span className="text-fu-ink">{r.value}</span>
                   </div>
                 ))}
-                <Link href={t.href} className="mt-2 inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline">
-                  {o.go}
-                  <Icons.ChevronRight size={14} />
-                </Link>
+                <TileLink href={t.href} />
               </Card>
             ))}
           </div>
@@ -161,6 +163,19 @@ export default function OverviewPage() {
         </>
       )}
     </>
+  );
+}
+
+/** Ekranı henüz gelmemiş kart bağlantı vermez, hangi dilimde geleceğini yazar (A-O2). */
+function TileLink({ href }: { href: string }) {
+  const { m } = useI18n();
+  const nav = navForPath(href);
+  if (nav !== undefined && PLANNED.has(nav.id)) return <p className="mt-2 text-sm text-fu-muted">{m.common.planned(nav.slice)}</p>;
+  return (
+    <Link href={href} className="mt-2 inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline">
+      {m.overview.go}
+      <Icons.ChevronRight size={14} />
+    </Link>
   );
 }
 

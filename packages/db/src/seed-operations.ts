@@ -1,4 +1,5 @@
-// Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar).
+// Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar). Tesis, belge
+// ve medya örnekleri `seed-catalog.ts` içindedir.
 // Yalnız `local` ve `ci`: staging'de gerçek worker kendi kayıtlarını yazar, uydurma sayı onların arasına karışmaz.
 // `seed-synthetic.ts` ile aynı transaction'da çalışır; testlerin çağırdığı yalın fikstürde yoktur.
 //
@@ -8,6 +9,7 @@
 // - Yeniden yükleme kendi satırlarını siler. İki ayrık: komut ve izin kayıtları silinemez (0063, 0061), bir kez yazılır;
 //   günlük sayaçlar gerçek sayaçlarla aynı satırdadır, yalnız boş gün doldurulur.
 import { latLngToCell } from 'h3-js';
+import { seedCatalogSamples, writeSampleMedia } from './seed-catalog.ts';
 import { type SeedOptions, type SeedQuery as Q, SYNTHETIC_IDS as S, seedSynthetic } from './seed-synthetic.ts';
 
 /** Bu dosyanın kimlikleri: `01900000-0000-7000-8001-…` (katalog fikstürü `8000`). */
@@ -20,11 +22,16 @@ const PHONE = '+90000000';
 /** Çıkış ilçeleri (ilki en sık) ve bölgeler: arama örnekleri. */
 const ORIGINS = [S.districtKadikoy, S.districtUskudar, S.districtBesiktas, S.districtIzmit];
 
-/** Katalog fikstürü ve panelin işletim örnekleri. `staging` yalnız katalog fikstürünü alır. */
-export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'>): Promise<void> {
+/**
+ * Katalog fikstürü ve panelin örnekleri. `staging` yalnız katalog fikstürünü alır. `mediaDir` verilirse örnek görüntülerin
+ * dosyaları da medya deposuna yazılır; verilmezse (testler) panel görüntü yerine "dosya bulunamadı" gösterir.
+ */
+export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'> & { mediaDir?: string }): Promise<void> {
   if (opts.profile === 'staging') return seedSynthetic(opts);
   await seedSynthetic({ ...opts, extra: { clear: clearOperations, seed: seedOperations } });
-  (opts.log ?? console.log)('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan');
+  const log = opts.log ?? console.log;
+  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya');
+  if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir))} dosya`);
 }
 
 /** Önceki yüklemenin satırları. Plan kararı sentetik tesise bağlıdır: tesis silinmeden ÖNCE çağrılır. */
@@ -41,6 +48,7 @@ async function clearOperations(q: Q): Promise<void> {
 }
 
 async function seedOperations(q: Q): Promise<void> {
+  await seedCatalogSamples(q);
   await jobs(q);
   await deliveries(q);
   await trips(q);
@@ -54,7 +62,7 @@ async function jobs(q: Q): Promise<void> {
   const regular: readonly (readonly [string, number, number, number])[] = [
     ['email-sweep', 45, 30, 40], ['poll-close', 45, 30, 35], ['poll-reminder', 60, 24, 60], ['ai-ledger-sweep', 60, 24, 25],
     ['license-expiry', 60, 24, 180], ['trip-lifecycle', 60, 24, 220], ['account-purge', 60, 24, 45], ['data-retention', 60, 24, 1400],
-    ['iys-sync', 60, 24, 320], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
+    ['iys-sync', 60, 24, 320], ['media-sweep', 60, 24, 35], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
     ['partition-maintenance', 1440, 7, 240], ['radar-retention', 1440, 7, 130], ['notification-digest', 1440, 7, 900],
     ['trip-weather-alert', 1440, 7, 260], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
   ];
@@ -77,6 +85,7 @@ async function jobs(q: Q): Promise<void> {
     ['notify-fanout', 'b', 129, 2, 'ok', null, 88, 'event'], ['notify-fanout', 'c', 600, 1, 'ok', null, 95, 'event'],
     ['trip-place-listing', 'a', 700, 1, 'ok', null, 60, 'event'], ['travel-time-invalidate', 'a', 1100, 1, 'ok', null, 30, 'event'],
     ['weather-prewarm', 'el', 250, 1, 'retry', 'job_timeout', 120000, 'manual'], ['weather-prewarm', 'el', 247, 2, 'ok', null, 23500, 'manual'],
+    ['media-process', 'a', 300, 1, 'ok', null, 1250, 'event'], ['media-process', 'b', 360, 1, 'ok', null, 410, 'event'],
   ];
   for (const [queue, job, ago, attempt, outcome, error, ms, trigger] of events) {
     await q(

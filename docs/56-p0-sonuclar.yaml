@@ -82,13 +82,17 @@ results:
       - "CI security işi (tools/ci-gates) › sast (pickle, yaml.load)"
     note: "XML ayrıştırıcı yok. Gövde sınırı src/bootstrap.ts."
   BUS-01:
-    status: blocked
+    status: to_verify
     test: "apps/api/test/trips.int.test.ts"
     evidence:
       - "apps/api/test/trips.int.test.ts › durum geçişi: kural tablosu, eşzamanlı istekte tek kazanan"
       - "apps/api/test/unit/trip-policy.unit.test.ts › her rol × kaynak × hedef"
       - "packages/db/test/migrations.int.test.ts › dört göz kısıtı"
-    note: "Bekleyen: admin dilimi. Plan durum makinesi testli. Kabul testi aynı kişinin onayını (dört göz) API ucunda ister; onay uçları admin diliminde."
+      - "apps/api/test/admin-catalog.int.test.ts › gönder ve onayla: eksikle 422, gönderen ve düzenleyen onaylayamaz, belge doğrulanmadan onay yok"
+      - "apps/api/test/admin-catalog.int.test.ts › onay gönderilen sürümü onaylar: arada taslak değişirse 409 ve revizyon geçersiz"
+      - "apps/api/test/admin-catalog.int.test.ts › belge: giren doğrulayamaz"
+      - "packages/db/test/migrations.int.test.ts › 0072: onay fonksiyonu ve CHECK"
+    note: "Yerelde geçti (24.12.2026, ADM-02); CI koşusunu bekliyor. Gönderen ve taslağı düzenleyen onaylayamaz: API, veritabanı fonksiyonu ve CHECK ayrı ayrı reddeder."
   BUS-02:
     status: pass
     test: "apps/api/test/trips.int.test.ts"
@@ -172,21 +176,33 @@ results:
       - "apps/api/test/group-radar.int.test.ts › çıkarılan üye için plan görünmez"
     note: "D2-04 ve D3-03 düzeltildi. WebSocket yok; tek akış ucu SSE narrate. Mutasyon: görünürlük kapısı, kesin kapanış ya da tekrar yolundaki zamanlayıcı kaldırılınca ve kapanıştan sonra olay gönderilince testler düşüyor."
   FIL-01:
-    status: blocked
-    note: "Bekleyen: admin dilimi. Dosya yükleme yalnız admin panelinde; henüz yok."
+    status: to_verify
+    test: "apps/api/test/media.int.test.ts"
+    evidence:
+      - "apps/api/test/media.int.test.ts › dosya gönderimi: bilet kişiye, türe, boyuta ve özete bağlı; reddedilen yüklemeden dosya kalmaz"
+      - "apps/api/test/media.int.test.ts › tarama: uyumsuz, bozuk ve kaybolan dosya nedeni ile reddedilir"
+      - "apps/api/test/media.int.test.ts › süpürme: terk edilen yükleme kapanır"
+      - "apps/api/test/unit/media.unit.test.ts › içerik imzası: üç tür tanınır, başkası tanınmaz"
+    note: "Yerelde geçti (24.12.2026, ADM-03); CI koşusunu bekliyor. Yükleme yalnız panelde: tür, boyut ve özet bilete bağlı, dosya karantinada başlar, içerik imzası denetlenir. Zararlı yazılım tarayıcısı yok; yalnız JPEG, PNG, WebP kabul edilir."
   FIL-02:
-    status: blocked
-    test: "apps/api/test/unit/og.unit.test.ts"
+    status: to_verify
+    test: "apps/api/test/unit/media.unit.test.ts"
     evidence:
       - "apps/api/test/unit/og.unit.test.ts › çizim alt süreci (FIL-02): ağ, dosya yazma, alt süreç kapalı"
-    note: "Bekleyen: admin dilimi. OG çizim alt süreci testli. Sıkıştırma bombası testi görsel yüklemeyle (admin)."
+      - "apps/api/test/unit/media.unit.test.ts › görsel yeniden kodlanır: konum ve cihaz bilgisi silinir"
+      - "apps/api/test/unit/media.unit.test.ts › uyumsuz, bozuk ve sınır aşan dosyalar nedeni ile reddedilir"
+      - "apps/api/test/unit/media.unit.test.ts › alt süreç açılamazsa, iş süresi dolarsa ya da iptal edilirse sonuç uydurulmaz"
+      - "apps/api/test/unit/media.unit.test.ts › MEDIA_STORE_DIR: panelin statik dizini dışında"
+    note: "Yerelde geçti (24.12.2026, ADM-03); CI koşusunu bekliyor. Yeniden kodlama Node izin modeliyle ağsız, yazmasız, boş ortamlı alt süreçte; bellek ve süre sınırlı."
   FIL-04:
-    status: blocked
+    status: to_verify
     test: "apps/api/test/exports.int.test.ts"
     evidence:
       - "apps/api/test/exports.int.test.ts › geçerlilik 15 dakika; isteyen organizatörlükten düşerse dosya yok"
       - "apps/api/test/data-export.int.test.ts › tek seferlik indirme; oturum kapanınca bağlantı geçersiz"
-    note: "Bekleyen: admin dilimi. Codex 2: yönetici kanıt görüntüsü bağlantısı yüzeyi henüz yok; admin diliminde yeniden açılır. Var olan export bağlantıları testli."
+      - "apps/api/test/media.int.test.ts › kanıt: yalnız doğrulayıcı ve admin görür; dosya 60 saniyelik kişisel biletle ve kayıtla iner; silinemez"
+      - "apps/api/test/unit/media.unit.test.ts › indirme bileti: 60 saniye, kişiye bağlı; yükleme bileti yerine geçmez"
+    note: "Yerelde geçti (24.12.2026, ADM-02, ADM-03); CI koşusunu bekliyor. Kanıt yalnız doğrulayıcı ve admin rolüne, 60 saniyelik kişisel biletle ve denetim kaydıyla açılır; dışa aktarma bağlantıları da testli."
   AUT-01:
     status: pass
     test: "apps/api/test/admin.int.test.ts"

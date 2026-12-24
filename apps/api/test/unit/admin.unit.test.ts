@@ -74,6 +74,7 @@ test('admin yapılandırması: altı ADMIN_OIDC_* değeri de yoksa SSO kapalı, 
     DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
     VALKEY_URL: 'rediss://valkey.internal:6380',
     ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    MEDIA_STORE_DIR: '/var/lib/ornek/media',
   };
   assert.equal(loadAdminConfig(env(prod)).oidc, null);
 });
@@ -122,6 +123,7 @@ test('admin yapılandırması: panelden kayıt kapısı profil ve alan adı list
     DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
     VALKEY_URL: 'rediss://valkey.internal:6380',
     ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    MEDIA_STORE_DIR: '/var/lib/ornek/media',
     ...OIDC_OFF,
   };
   assert.deepEqual(loadAdminConfig(env(prod)).registration, { open: false });
@@ -158,6 +160,7 @@ test('admin yapılandırması: staging/prod yerel IdP, http origin ve TLS siz ba
     DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
     VALKEY_URL: 'rediss://valkey.internal:6380',
     ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    MEDIA_STORE_DIR: '/var/lib/ornek/media',
     ADMIN_OIDC_ISSUER: 'https://idp.example.com',
     ADMIN_OIDC_AUTHORIZATION_ENDPOINT: 'https://idp.example.com/authorize',
     ADMIN_OIDC_TOKEN_ENDPOINT: 'https://idp.example.com/token',
@@ -189,6 +192,7 @@ test('admin yapılandırması: Google / Apple uç adresleri (ADM-16 Faz B) üret
     DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
     VALKEY_URL: 'rediss://valkey.internal:6380',
     ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    MEDIA_STORE_DIR: '/var/lib/ornek/media',
     ...OIDC_OFF,
   };
   const fixed = loadAdminConfig(env(prod)).socialEndpoints;
@@ -228,6 +232,7 @@ test('giriş yolları ve kapalı kayıt: üretimde alan adı listesi yoksa kayı
     DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
     VALKEY_URL: 'rediss://valkey.internal:6380',
     ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    MEDIA_STORE_DIR: '/var/lib/ornek/media',
   };
   const off: SmsRow = { enabled: false, settings: {}, hints: {} };
   const closed = accounts(loadAdminConfig(env(prod)), off);

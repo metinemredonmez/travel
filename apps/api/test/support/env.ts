@@ -18,6 +18,8 @@ export function productionUrls(): Record<string, string> {
     VALKEY_URL: 'rediss://valkey.internal:6380',
     CAPTCHA_PROVIDER: 'turnstile',
     CAPTCHA_SECRET: randomBytes(24).toString('base64url'),
+    // Medya deposu (ADM-03): worker'da staging/prod'da zorunlu mutlak yol; yapılandırma testinde dizine dokunulmaz.
+    MEDIA_STORE_DIR: '/var/lib/ornek/media',
   };
 }
 
@@ -56,6 +58,8 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.MAIL_TRANSPORT = 'file';
   process.env.MAIL_FILE_DIR = process.env.MAIL_FILE_DIR_TEST ?? join(tmpdir(), 'travel-test-mail');
   process.env.MAIL_FROM = 'travel test <no-reply@travel.invalid>';
+  // Medya deposu (ADM-03): testin kendi dizini; geliştiricinin yerel deposuna dokunulmaz.
+  process.env.MEDIA_STORE_DIR = overrides.MEDIA_STORE_DIR ?? join(tmpdir(), 'travel-test-media');
   process.env.PRIVACY_NOTICE_VERSION = 'test-1';
   process.env.EMAIL_SECRET_KEK = 'test-only-email-secret-kek-0123456789ab';
   process.env.EMAIL_SECRET_KEK_VERSION = '1';

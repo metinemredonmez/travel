@@ -309,6 +309,14 @@ export const Problems = {
     title: 'Kendi talebinizi onaylayamazsınız',
     detail,
   }),
+  /** 422: yayın koşulları (ADM-01 AC1, ADM-02, İL-01): eksik alan, kaynak, belge ya da fotoğraf. */
+  publishPreconditionsFailed: (errors: FieldError[]): ProblemInit => ({
+    status: 422,
+    code: 'publish-preconditions-failed',
+    title: 'Yayın koşulları sağlanmıyor',
+    detail: 'Eksikleri tamamlayıp yeniden deneyin.',
+    errors,
+  }),
   /** AZ-05: en az bir etkin admin kalmalı. */
   lastAdmin: (): ProblemInit => ({
     status: 409,

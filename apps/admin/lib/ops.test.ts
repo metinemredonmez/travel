@@ -72,6 +72,7 @@ test('bakılması gerekenler: sorun yoksa boş, varsa önem sırasıyla; işçi 
   const calm = {
     generatedAt: '2026-12-24T00:00:00Z',
     reports: { open: 4, slaBreached: 0, slaDueIn24h: 1 },
+    revisions: { pending: 0, oldestSubmittedAt: null },
     licenses: { expiringIn30Days: 0 },
     freshness: { overdue: 0 },
     jobs: { deadLast24h: 0, pausedQueues: 0, workerUp: true },
@@ -87,9 +88,10 @@ test('bakılması gerekenler: sorun yoksa boş, varsa önem sırasıyla; işçi 
     jobs: { deadLast24h: 1, pausedQueues: 1, workerUp: false },
     outbox: { pending: 3, oldestSeconds: 301 },
     email: { failed: 5 },
+    revisions: { pending: 2, oldestSubmittedAt: '2026-12-23T10:00:00Z' },
   });
   assert.deepEqual(bad.map((i) => [i.key, i.tile, i.count]), [
-    ['worker', 'jobs', 1], ['reports', 'reports', 2], ['jobs', 'jobs', 1], ['outbox', 'outbox', 3], ['email', 'email', 5], ['paused', 'jobs', 1],
+    ['worker', 'jobs', 1], ['reports', 'reports', 2], ['jobs', 'jobs', 1], ['outbox', 'outbox', 3], ['email', 'email', 5], ['paused', 'jobs', 1], ['revisions', 'revisions', 2],
   ]);
 });
 

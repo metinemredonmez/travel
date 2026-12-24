@@ -5,6 +5,7 @@ import { ADMIN_PRINCIPAL_RESOLVER } from '../../platform/admin-access.js';
 import type { AdminConfig } from '../../platform/config.js';
 import { PasswordHasher } from '../../platform/password-hash.js';
 import { ADMIN_CONFIG } from '../../platform/tokens.js';
+import { MediaStorageModule } from '../media/index.js';
 import { ADMIN_CURSORS, adminCursorCodec } from './admin-paging.js';
 import { AdminRolesController } from './admin-roles.controller.js';
 import { AdminAuthController } from './admin-auth.controller.js';
@@ -17,6 +18,14 @@ import { AdminSocialController, AppleCallbackFilter } from './admin-social.contr
 import { AdminSso } from './admin-sso.js';
 import { AnalyticsController } from './analytics.controller.js';
 import { AuditLogsController } from './audit-logs.controller.js';
+import { CatalogDrafts } from './catalog/catalog-drafts.js';
+import { CatalogReads } from './catalog/catalog-reads.js';
+import { PlaceChildrenController } from './catalog/children.controller.js';
+import { LicensesController } from './catalog/licenses.controller.js';
+import { MediaController } from './catalog/media.controller.js';
+import { PlacesController } from './catalog/places.controller.js';
+import { PricesController } from './catalog/prices.controller.js';
+import { RevisionsController } from './catalog/revisions.controller.js';
 import { DeliveriesController } from './deliveries.controller.js';
 import { LoginProviders } from './login-providers.js';
 import { LoginProvidersController } from './login-providers.controller.js';
@@ -29,6 +38,7 @@ export { hasMfa } from './admin-sso.js';
 // Global: oturum çözücüsü admin platformunun kimlik kapısına ADMIN_PRINCIPAL_RESOLVER olarak verilir (tek sağlayıcı).
 @Global()
 @Module({
+  imports: [MediaStorageModule],
   controllers: [
     AdminAuthController,
     OverviewController,
@@ -40,8 +50,18 @@ export { hasMfa } from './admin-sso.js';
     SystemController,
     DeliveriesController,
     AnalyticsController,
+    // ADM-01, ADM-02: tesis taslağı, alt öğeler, fiyat gözlemi, belge ve dört göz onayı.
+    PlacesController,
+    PlaceChildrenController,
+    PricesController,
+    LicensesController,
+    RevisionsController,
+    // ADM-03: fotoğraf, hak belgesi ve kanıt yükleme.
+    MediaController,
   ],
   providers: [
+    CatalogReads,
+    CatalogDrafts,
     AdminSessions,
     AdminSso,
     AdminPassword,

@@ -77,6 +77,12 @@ export const SYNTHETIC_IDS = {
 } as const;
 
 const S = SYNTHETIC_IDS;
+/** Alan kaynağı (ADM-01 AC2): `catalog.place.field_sources`, `unit.source`, `experience.source`. */
+export const observedSource = (source: 'phone' | 'website' | 'onsite' | 'owner_document', daysAgo: number, note?: string) => ({
+  source,
+  observedAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+  ...(note === undefined ? {} : { note }),
+});
 const ISSUER = 'https://idp.synthetic.invalid';
 const SOURCE_REF = 'synthetic-fixture';
 
@@ -224,6 +230,15 @@ const PLACES: PlaceSeed[] = [
   },
 ];
 
+/** Dolu alanların kaynağı; evcil hayvan politikasının tarihi gözlem tarihidir (tazelik 180 gün). */
+function fieldSources(p: PlaceSeed): Record<string, ReturnType<typeof observedSource>> {
+  const filled = ['/name', '/location', '/district', '/description', ...(p.tags.length > 0 ? ['/tags'] : []),
+    ...(p.capacityTotal === undefined ? [] : ['/capacityTotal']), ...(p.water === undefined ? [] : ['/water'])];
+  const out = Object.fromEntries(filled.map((f) => [f, observedSource('onsite', 10)]));
+  if (p.pet !== undefined) out['/petPolicy'] = observedSource('phone', p.pet.observedDaysAgo);
+  return out;
+}
+
 export type SeedQuery = (text: string, values?: unknown[]) => Promise<unknown>;
 export interface SeedExtra {
   /** Önceki yüklemenin satırları; sentetik tesis silinmeden önce çağrılır. */
@@ -264,8 +279,12 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     await q('DELETE FROM catalog.report WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
     // Sentetik tesise bağlı plan seçeneği de yerel deneme ya da testtir (gerçek tesis silinmez, yayından kalkar).
     await q('DELETE FROM trips.poll_option WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
-    await q('DELETE FROM catalog.place WHERE is_synthetic');
-    await q('DELETE FROM media.media WHERE uploaded_by_admin_id = ANY($1::uuid[])', [[S.adminSubmitter, S.adminVerifier]]);
+    // Taslak, revizyon ve fotoğraf bağı CASCADE ile gider; tesisin medya kaydı (kim yüklediyse) ayrıca silinir.
+    const old = await client.query<{ id: string }>('DELETE FROM catalog.place WHERE is_synthetic RETURNING id');
+    await q('DELETE FROM media.media WHERE place_id = ANY($1::uuid[]) OR uploaded_by_admin_id = ANY($2::uuid[])', [
+      old.rows.map((r) => r.id),
+      [S.adminSubmitter, S.adminVerifier],
+    ]);
     // Tesis silinince kanal ve bağlantılar CASCADE ile gider; partner ve alan adı ayrıca (başka bağlantı yoksa).
     await q('DELETE FROM outbound.outbound_link WHERE created_by_admin_id = ANY($1::uuid[])', [[S.adminSubmitter, S.adminVerifier]]);
     await q('DELETE FROM outbound.affiliate_partner WHERE id = $1', [S.partnerTest]);
@@ -354,15 +373,15 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
       await q(
         `INSERT INTO catalog.place (id, region_id, district_id, category, subtype, name, slug, description, location,
            pet_allowed, pet_max_count, pet_max_weight_kg, pet_fee_kurus, pet_fee_basis, pet_policy_observed_at,
-           capacity_total, water_body, distance_to_water_m, is_synthetic, created_by_admin_id)
+           capacity_total, water_body, distance_to_water_m, is_synthetic, created_by_admin_id, field_sources)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ext.ST_GeogFromText($9),
-           $10, $11, $12, $13, $14, now() - make_interval(days => $15), $16, $17, $18, true, $19)`,
+           $10, $11, $12, $13, $14, now() - make_interval(days => $15), $16, $17, $18, true, $19, $20)`,
         [
           p.id, p.regionId, p.districtId, p.category, p.subtype, p.name, p.slug, p.description,
           `SRID=4326;${point(p.lat, p.lon)}`,
           p.pet?.allowed ?? null, p.pet?.maxCount ?? null, p.pet?.maxWeightKg ?? null, p.pet?.feeKurus ?? null,
           p.pet?.feeKurus === undefined ? null : 'per_pet_night', p.pet === undefined ? null : p.pet.observedDaysAgo,
-          p.capacityTotal ?? null, p.water?.body ?? null, p.water?.distanceM ?? null, S.adminSubmitter,
+          p.capacityTotal ?? null, p.water?.body ?? null, p.water?.distanceM ?? null, S.adminSubmitter, JSON.stringify(fieldSources(p)),
         ],
       );
       for (const tag of p.tags) {
@@ -417,9 +436,9 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     ];
     for (const u of units) {
       await q(
-        `INSERT INTO catalog.unit (id, place_id, name, unit_type, capacity_adults, capacity_children, count)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [u.id, u.place, u.name, u.type, u.adults, u.children, u.count],
+        `INSERT INTO catalog.unit (id, place_id, name, unit_type, capacity_adults, capacity_children, count, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [u.id, u.place, u.name, u.type, u.adults, u.children, u.count, JSON.stringify(observedSource('onsite', 10))],
       );
       for (const tag of u.tags) {
         await q(
@@ -431,9 +450,9 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     }
 
     await q(
-      `INSERT INTO catalog.experience (id, place_id, name, description, duration_min, min_age)
-       VALUES ($1, $2, '[TEST] 1 saatlik ATV turu', 'Sentetik test kaydıdır.', 60, 16)`,
-      [S.experienceAtv, S.placeAtv],
+      `INSERT INTO catalog.experience (id, place_id, name, description, duration_min, min_age, source)
+       VALUES ($1, $2, '[TEST] 1 saatlik ATV turu', 'Sentetik test kaydıdır.', 60, 16, $3)`,
+      [S.experienceAtv, S.placeAtv, JSON.stringify(observedSource('onsite', 10))],
     );
 
     // Fiyat gözlemleri: 10 gün (taze), 50 gün (güncel olmayabilir), 100 gün (gizli) (PLC-02 AC2).
@@ -525,6 +544,8 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
       );
     }
 
+    // Panelin taslağı (0072): yayındaki içerikle aynı başlar.
+    await q('SELECT catalog.ensure_place_draft(id) FROM catalog.place WHERE is_synthetic');
     await opts.extra?.seed(q);
 
     await q('COMMIT');

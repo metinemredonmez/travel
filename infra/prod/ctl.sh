@@ -52,6 +52,7 @@ cmd_durum() {
   echo "Kod:       $(runuser -u "$APP_NAME" -- git -C "$APP_DIR" log -1 --format='%h %cs %s' 2>/dev/null | cut -c1-80 || echo yok)"
   echo "Veritabanı: $(pg_lsclusters -h 2>/dev/null | awk -v p="$PG_PORT" '$3 == p { print $1 "/" $2, "port", $3, $4 }' || true)"
   echo "Redis:     redis-server@$APP_NAME $(systemctl is-active "redis-server@$APP_NAME" 2>/dev/null || true) (port $VALKEY_PORT)"
+  echo "Medya:     $(du -sh "/var/lib/$APP_NAME/media" 2>/dev/null | cut -f1 || true) (/var/lib/$APP_NAME/media), diskte boş $(df -h --output=avail "/var/lib/$APP_NAME" 2>/dev/null | tail -1 | tr -d ' ' || true)"
   echo "Süreçler:"
   pm2 ls </dev/null 2>/dev/null | grep -E "│ $APP_NAME-" || echo "  (başlatılmamış)"
   echo "Sağlık (yerel):"

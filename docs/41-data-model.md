@@ -1552,6 +1552,15 @@ Panel kuyruklara (Valkey) bağlanmaz ve gönderim ile analitik tablolarını oku
 - Geri alma: 0069 aşağı adımı 0063'ün fonksiyonuna döner; 0070 ve 0071 fonksiyonlarını (0070 ayrıca indeksini) düşürür.
 - Test: `packages/db/test/migrations.int.test.ts` (0063, 0069, 0070, 0071).
 
+##### Tesis girişi, belge, medya ve dört göz (ADM-01, ADM-02, ADM-03, G-29; 0072; 24.12.2026)
+
+- **Tablolar:** `catalog.place_draft`, `catalog.revision` (§3.4); `media.media` için `upload_expires_at`, `uploaded_at`, `files_removed_at`. `catalog.place`'e `field_sources`, kapora ve iptal şartı alanları.
+- **Yetki (AZ-05, BUS-01):** `app_admin` yalnız taslağın içerik sütunlarını günceller; yayın tablolarına, revizyona, belgeye ve fiyata doğrudan yazamaz. Bu yazmalar migrator sahipli `SECURITY DEFINER` fonksiyonlardandır (`catalog.admin_create_place`, `admin_submit_revision`, `admin_decide_revision` (onay, ret, geri çekme), `admin_verify_license`, `admin_add_price`, `admin_retract_price`, `admin_unpublish_place`): fonksiyon oturumu ve rolü kendisi denetler, kişiyi istekten değil oturumdan alır.
+- **Olaylar:** `app_admin` gönderim kutusuna yalnız `place.published`, `place.unpublished`, `place.location_changed` ve `media.uploaded` yazar; başka olay tetikleyicide 42501 ile düşer (`platform.trg_outbox_admin_event`).
+- **`platform.idempotency_key` satır güvenliği (G-29):** `app_admin` yalnız `actor_kind = 'admin'` satırını görür ve yazar; istemci süreci admin satırını göremez.
+- **Geri alma:** aşağı adım tabloları, fonksiyonları ve sütunları düşürür; örnek veri yüklüyken de çalışır (testte).
+- Test: `packages/db/test/migrations.int.test.ts` (0072).
+
 ##### `identity.data_export_request` (ACC-07, S)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
@@ -1878,35 +1887,49 @@ CREATE INDEX license_expiry_ix ON catalog.license (expires_at)
 | `media_id` | `uuid` | ✗ | PK parçası; FK `media.media` (izinli) | Yalnız `state = 'clean'` ve hak kaydı olan görsel (uygulama + §4) |
 | `sort_order` | `smallint` | ✗ | — | — |
 | `is_cover` | `boolean` | ✗ | `UNIQUE (place_id) WHERE is_cover` | — |
-| `caption` | `text` | ✓ | `≤ 200` | — |
+| `alt_text` | `text` | ✗ | 1–200 | Ekran okuyucu metni; yayın için zorunlu |
+| `credit` | `text` | ✓ | `≤ 120` | — |
 | `added_by_admin_id`, `created_at` | — | ✗ | — | — |
 
-##### `catalog.revision` (PRD: Revision; değişiklik talebi ve dört göz)
+##### `catalog.place_draft` (panelin çalışma kopyası; 0072, 24.12.2026)
+
+Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktiviteler, sezonlar, iletişim, fotoğraflar, alan kaynakları) tek JSON belgesidir; yayına yalnız onaylanan revizyonla geçer. İlk tasarımdaki konu başına ayrı değişiklik talebi (birim, fiyat, etiket … için ayrı satır) kullanılmadı: birbirine bağlı on değişiklik on ayrı onay isterdi ve yarısı onaylanmış tesis yayına çıkabilirdi.
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `place_id` | `uuid` | ✗ | PK; FK `place` (CASCADE) | Taslağı olmayan tesis ilk dokunuşta yayındaki içerikle taslak alır (`catalog.ensure_place_draft`) |
+| `document` | `jsonb` | ✗ | Nesne, ≤ 1 MiB | Biçimi `catalog.place_document(place)` ile birebir aynı; ikisi karşılaştırılır (fark görünümü, "yayınlanmamış değişiklik") |
+| `license` | `jsonb` | ✓ | — | `{licenseType, licenseNumber, normalized, holderName}`; yalnız konaklamada |
+| `license_version`, `license_entered_by_admin_id` | — | — | Belge varsa giren kişi zorunlu | Belgeyi giren doğrulayamaz |
+| `editor_ids` | `uuid[]` | ✗ | Panel rolü listeden kimseyi çıkaramaz (tetikleyici) | Son onaydan beri taslağı değiştirenler; onaylayan bunlardan biri olamaz |
+| `version` | `integer` | ✗ | İçerik değişince tam bir artar (tetikleyici) | API'deki `AdminPlace.version` ve ETag budur |
+| `updated_by_admin_id`, `created_at`, `updated_at` | — | ✗ | — | — |
+
+- `catalog.place.field_sources`: alan → `{source, observedAt, note}` (ADM-01 AC2). Birim ve deneyimin kaynağı `unit.source`, `experience.source`. Değeri değişen alan yeni kaynak ister; eski kaynak düşer.
+- `catalog.place.deposit_percent`, `deposit_due_days`, `free_cancellation_days`: kapora ve iptal şartı (G-12'nin alanı; hatırlatması sonra).
+- `unit.status` ve `experience.status` `draft` değerini aldı: taslaktaki birime girilen fiyat gözlemi, yayında görünmeyen bir satıra bağlanır; `v_current_price` yalnız `active` birimin fiyatını verir.
+
+##### `catalog.revision` (PRD: Revision; onaya gönderilen içerik ve dört göz; 0072)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- | --- |
 | `id` | `uuid` | ✗ | v7 | PK | — |
-| `place_id` | `uuid` | ✗ | — | FK `place` | Kök varlık |
-| `subject_type` | `text` | ✗ | — | `CHECK IN ('place','unit','experience','license','price_observation','season','contact_channel','place_media','place_tag','outbound_link')` | — |
-| `subject_id` | `uuid` | ✗ | — | — | Yeni kayıtta önceden üretilmiş UUIDv7 |
-| `action` | `text` | ✗ | — | `CHECK IN ('create','update','delete','publish','unpublish','republish','archive')` | — |
-| `payload` | `jsonb` | ✗ | `'{}'` | — | Önerilen değerler |
-| `payload_sha256` | `bytea` | ✗ | — | — | Onaylanan içeriğin özeti |
-| `base_version` | `integer` | ✓ | — | — | Gönderim anındaki konu sürümü; onayda eşleşmezse `409` (ADM-02 AC4) |
-| `status` | `text` | ✗ | `'draft'` | `CHECK IN ('draft','submitted','approved','rejected','withdrawn','applied','stale')` | Admin API eşlemesi ([43-api.md](43-api.md) §10): `submitted` → `pending`; `approved`/`applied` → `approved`; `draft` ve `stale` API'de görünmez |
-| `submitted_by` | `uuid` | ✗ | — | FK `admin_user` | PRD adıyla |
-| `submitted_at` | `timestamptz` | ✓ | — | — | — |
-| `approved_by` | `uuid` | ✓ | — | FK; **`CHECK (approved_by IS NULL OR approved_by <> submitted_by)`** | PRD ADM-02 AC3 |
-| `rejected_by` | `uuid` | ✓ | — | FK; `CHECK (rejected_by IS NULL OR rejected_by <> submitted_by)` | — |
-| `decided_at` | `timestamptz` | ✓ | — | — | — |
-| `decision_note` | `text` | ✓ | — | `≤ 1000`; `CHECK (status <> 'rejected' OR decision_note IS NOT NULL)` | — |
-| `emergency` | `boolean` | ✗ | `false` | `CHECK (NOT emergency OR action = 'unpublish')` | Acil kaldırma tek kişiyle (ADM-06 AC2) |
-| `applied_at` | `timestamptz` | ✓ | — | `CHECK (status NOT IN ('approved','applied') OR emergency OR approved_by IS NOT NULL)` | — |
-| `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
+| `place_id` | `uuid` | ✗ | — | FK `place` (CASCADE) | — |
+| `kind` | `text` | ✗ | — | `CHECK IN ('publish','update','republish')` | Taslak, yayındaki ve askıdaki tesis için |
+| `status` | `text` | ✗ | `'pending'` | `CHECK IN ('pending','approved','rejected','withdrawn','stale')` | Karar bir kez verilir (tetikleyici) |
+| `base_version` | `integer` | ✗ | — | ≥ 1 | Gönderim anındaki taslak sürümü; onayda eşleşmezse `stale` ve `409` (ADM-02 AC4) |
+| `payload`, `payload_sha256` | `jsonb`, `bytea` | ✗ | — | 32 bayt özet | Gönderilen içerik; değiştirilemez |
+| `live_document` | `jsonb` | ✓ | — | — | Gönderim anında yayında olan içerik (önce/sonra farkı) |
+| `note`, `decision_note` | `text` | ✓ | — | ≤ 500; ret için `decision_note` zorunlu | — |
+| `submitted_by_admin_id`, `submitted_at` | — | ✗ | — | FK `admin_user` | — |
+| `editor_ids` | `uuid[]` | ✗ | — | — | Gönderim anındaki düzenleyenler |
+| `decided_by_admin_id`, `decided_at` | — | ✓ | — | Onay ve rette gönderenden ve `editor_ids`'ten farklı; geri çekmede gönderenin kendisi | ADM-02 AC3 |
+| `version` | `integer` | ✗ | 1 | Kararda bir artar | — |
 
-- `UNIQUE (subject_type, subject_id) WHERE status IN ('draft','submitted')`: bir konuda aynı anda tek açık talep.
-- İndeks: `(status, submitted_at) WHERE status = 'submitted'` (doğrulayıcı kuyruğu); `(place_id, created_at DESC)`.
-- Yeniden yayına alma (`republish`) dört göz ister; `emergency` yalnız `unpublish` için.
+- `UNIQUE (place_id) WHERE status = 'pending'`: bir tesiste aynı anda tek bekleyen revizyon.
+- Gönderim, içeriği yayın tablolarında bir kez dener ve geri alır: onay anında kısıt hatası çıkmaz.
+- Fiyat gözlemi revizyon istemez: gözlem değişmez bir kayıttır, kaynak ve tarihiyle eklenir ya da geri çekilir. Belge doğrulama da ayrı işlemdir (aşağıda §4.2).
+- Kilit sırası bütün fonksiyonlarda tesis → taslak → revizyon.
 
 ##### `catalog.report` (PRD: Report; bildirim ve resmi uyarı kuyruğu)
 
@@ -3295,11 +3318,15 @@ Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar
 | `rights_document_media_id` | `uuid` | ✓ | — | FK `media` | İzin belgesi |
 | `rights_note` | `text` | ✓ | — | `≤ 500` | — |
 | `review_due_at` | `timestamptz` | ✓ | — | — | Fotoğraf: + 365 gün (Ek A.6) |
+| `upload_expires_at`, `uploaded_at` | `timestamptz` | ✓ | — | — | Yükleme biletinin sonu ve yüklemenin tamamlanması (0072) |
+| `files_removed_at` | `timestamptz` | ✓ | — | — | Süpürme dosyayı sildi; satır denetim için kalır (0072) |
 | `created_at`, `updated_at`, `deleted_at`, `version` | — | — | — | — | — |
 
 - `CHECK (kind <> 'place_photo' OR state <> 'clean' OR (rights_source IS NOT NULL AND (rights_source = 'own' OR rights_document_media_id IS NOT NULL)))`: hak kaydı olmayan fotoğraf temiz sayılamaz.
 - İndeks: `(state, created_at) WHERE state = 'pending'`; `(review_due_at) WHERE kind = 'place_photo' AND deleted_at IS NULL`.
 - Paylaşılan karar iki bucket diyor (`quarantine`, `media`); [40-architecture.md](40-architecture.md) kanıt görüntüleri için ayrıca `evidence` bucket'ı (SSE-KMS, dar erişim) öneriyor. Koordinatör kararı (11.12.2026): ayrı `evidence` bucket'ı kullanılır ([40-architecture.md](40-architecture.md) §7). Kanıt ve hak belgeleri hiçbir zaman `public` öneke ya da `media` bucket'ına gitmez; `final_key` `evidence` bucket'ındadır.
+- **Uygulama (0072, 24.12.2026):** üç alan sunucunun kendi diskindedir (`MEDIA_STORE_DIR/quarantine`, `/media`, `/evidence`), web kökünün dışında, 0600 izinli. Depo küçük bir arayüzün arkasındadır; S3 uyumlu depo aynı arayüzle gelir. Zararlı yazılım tarayıcısı **yoktur**: koruma, içerik imzası denetimi ve görüntünün ayrı alt süreçte baştan kodlanmasıdır.
+- **Yetki (AZ-05):** `app_admin` okur, yükleme satırı ekler, yalnız `uploaded_at`, `deleted_at` yazar; tarama sonucunu ve dosya anahtarını yalnız `app_worker` yazar. Satır hiçbir rolden silinemez.
 
 ---
 
@@ -3578,13 +3605,14 @@ WHERE p.status = 'published'
 
 | Yer | Kısıt | Not |
 | --- | --- | --- |
-| `catalog.revision` | `CHECK (approved_by IS NULL OR approved_by <> submitted_by)`; `rejected_by` için aynı | ADM-02 AC3 |
+| `catalog.revision` | Onay ve rette karar veren, gönderenden ve taslağı düzenleyenlerin hepsinden farklı (`revision_four_eyes_ck`; ayrıca `catalog.admin_decide_revision` içinde) | ADM-02 AC3 |
 | `catalog.license` | `CHECK (verified_by_admin_id IS NULL OR verified_by_admin_id <> submitted_by_admin_id)` | Belgeyi giren doğrulayamaz |
 | `identity.admin_role_change_request` | Onaylayan ≠ isteyen ve ≠ hedef; kendine rol verme yok | AZ-05 |
 | `radar.ranking_version`, `outbound.allowed_domain` | Onaylayan ≠ oluşturan (öneri) | Sıralama ve yönlendirme hedefi kritik |
 
-- CHECK yalnız kimlik eşitsizliğini garanti eder. "Onaylayan `ops_verifier` rolüne sahip mi?" sorusu uygulamada kontrol edilir (AZ-01). Kişi başına tek admin hesabı (`UNIQUE (idp_issuer, idp_subject)`) ve paylaşılan hesap yasağı bu CHECK'in anlamlı olmasının ön koşuludur.
-- Onay, gönderilen sürümü onaylar: onay transaction'ı konu satırını `FOR UPDATE` kilitler, `version = revision.base_version` değilse revizyonu `stale` yapar ve `409` döner (ADM-02 AC4).
+- CHECK yalnız kimlik eşitsizliğini garanti eder. "Onaylayan `ops_verifier` rolüne sahip mi?" sorusunu katalogda veritabanı fonksiyonu da sorar: panel rolü (`app_admin`) yayın tablosuna, revizyona, belgeye ve fiyata doğrudan yazamaz; yalnız `catalog.admin_*` fonksiyonlarını çağırır ve fonksiyon kişiyi oturum kimliğinden çözer (`identity.admin_actor_with_role`; 0072, AZ-01, BUS-01). Kişi başına tek admin hesabı (`UNIQUE (idp_issuer, idp_subject)`) ve paylaşılan hesap yasağı bu CHECK'in anlamlı olmasının ön koşuludur.
+- Onay, gönderilen sürümü onaylar: onay transaction'ı tesisi ve taslağı `FOR UPDATE` kilitler; taslağın sürümü ya da özeti gönderilenden farklıysa revizyonu `stale` yapar ve `409` döner (ADM-02 AC4).
+- Belge doğrulama (`catalog.admin_verify_license`): doğrulayan türü ve numarayı yeniden yazar, taslaktakiyle aynı olmalı; her sorgunun kendi kanıt dosyası vardır; yayındaki belge geçersiz çıkarsa tesis aynı transaction'da yayından düşer (İL-01).
 
 #### 4.3 Oy tekilliği (GRP-06 AC2, GRP-07 AC3)
 
@@ -4077,7 +4105,7 @@ CREATE INDEX CONCURRENTLY place_embedding_hnsw_ix
 | Q19 | Defter listesi (cursor) | `ledger.expense` | `(trip_id, spent_on DESC, id) WHERE deleted_at IS NULL` | B-tree kısmi |
 | Q20 | Bakiye görünümü | `ledger.expense_share` | PK `(expense_id, member_id)` + `(trip_id, member_id)` | B-tree |
 | Q21 | Transferler | `ledger.transfer` | `(trip_id, status)` | B-tree |
-| Q22 | Admin: doğrulayıcı kuyruğu | `catalog.revision` | `(status, submitted_at) WHERE status = 'submitted'` | B-tree kısmi |
+| Q22 | Admin: doğrulayıcı kuyruğu | `catalog.revision` | `(submitted_at DESC, id DESC)`; `(place_id) WHERE status = 'pending'` | B-tree; kısmi tekil |
 | Q23 | Admin: bildirim/resmi uyarı kuyruğu (SLA) | `catalog.report` | `(priority, sla_due_at) WHERE status IN ('open','in_progress')` | B-tree kısmi |
 | Q24 | Admin: tazelik görevleri | `catalog.freshness_task` | `(status, due_at) WHERE status = 'open'` | B-tree kısmi |
 | Q25 | Admin: tesis arama | `catalog.place` | `GIN (name_search gin_trgm_ops)` | GIN trigram |
@@ -5152,7 +5180,7 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
 
 #### 18.4 Sentetik fikstürler (yalnız geliştirme, test, staging)
 
-- Gerçek bir işletmeye benzemeyen, açıkça yapay veri: ad `[TEST]` önekiyle başlar, belge no `SYN-` önekli, iletişim kanalı eklenmez, `is_synthetic = true`. Fiyatlar gerçek piyasa fiyatı izlenimi vermeyen yuvarlak test değerleridir.
+- Gerçek bir işletmeye benzemeyen, açıkça yapay veri: ad `[TEST]` önekiyle başlar, belge no `SYN-` önekli, iletişim kanalları kimseye ulaşmaz (atanamayan +90 000 numaraları, `.test` alan adları), `is_synthetic = true`. Panelin tesis, revizyon, belge ve medya örnekleri yalnız `local` ve `ci`'de yazılır (`packages/db/src/seed-catalog.ts`); görüntüler betikte üretilir. Fiyatlar gerçek piyasa fiyatı izlenimi vermeyen yuvarlak test değerleridir.
 - Üretim koruması: uygulama başlangıçta `SELECT count(*) FROM catalog.place WHERE is_synthetic` > 0 ise üretimde başlamaz (KEY-01 deseni). Ayrıca üretim kurulumunda `catalog.place` üzerinde `is_synthetic = true` satırı reddeden bir trigger etkinleştirilir.
 
 ```yaml

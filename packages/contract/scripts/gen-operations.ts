@@ -36,6 +36,7 @@ const TRIP_ROLES = ['organizer', 'co_organizer', 'member', 'guest'];
 const TRIP_STATES = ['draft', 'planning', 'decided', 'completed', 'archived', 'cancelled'];
 // Admin rolleri (41 §3 admin_role_assignment, 43-api §10). Admin spec'inde oturumlu her uçta rol listesi zorunlu;
 // SSO öncesi uçlarda rol olamaz (oturum yok). Bilinmeyen rol üretimi durdurur.
+const RAW_BODY_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const ADMIN_ROLES = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
 
 function flag(id: string, key: string, value: unknown): true | undefined {
@@ -82,6 +83,12 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
       if (crossSiteCallback && (audience !== 'admin' || identity !== 'admin-pre-sso' || m !== 'post')) {
         throw new Error(`${id}: x-cross-site-callback yalnız admin spec'inde oturum öncesi POST uçta olabilir`);
       }
+      // Ham dosya gövdesi (ADM-03 medya yüklemesi): JSON doğrulayıcısına girmez; içerik türü kapalı kümeden, boyut ve özet
+      // yükleme biletinden denetlenir. Yalnız admin spec'inde ve PUT uçta.
+      const rawBody = closedList(id, 'x-raw-body', op['x-raw-body'], RAW_BODY_TYPES);
+      if (rawBody && (audience !== 'admin' || identity !== 'admin' || m !== 'put')) {
+        throw new Error(`${id}: x-raw-body yalnız admin spec'inde oturumlu PUT uçta olabilir`);
+      }
       // `x-requires-reauth` iki spec'te de var (istemcide 10 dk, adminde 5 dk; 43-api §3, §10); rol uzantıları yalnız adminde.
       if (audience === 'client' && (adminRoles || adminAllowRoleless)) {
         throw new Error(`${id}: admin uzantısı istemci spec'inde olamaz`);
@@ -102,6 +109,7 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
         requiresReauth,
         adminAllowRoleless,
         crossSiteCallback,
+        rawBody,
       };
     }
   }
@@ -141,6 +149,8 @@ function requestBodies(file: string): { components: { schemas: Record<string, Js
       const types = Object.keys(rb.content ?? {});
       // Siteler arası form dönüşünün gövdesi spec'te belgelenir, servis içinde ayrıştırılır (JSON doğrulayıcısına girmez).
       if (op?.['x-cross-site-callback'] === true && types.length === 1 && types[0] === 'application/x-www-form-urlencoded') continue;
+      const raw = op?.['x-raw-body'] as string[] | undefined;
+      if (raw !== undefined && types.length === raw.length && types.every((t) => raw.includes(t))) continue;
       if (types.length !== 1 || types[0] !== 'application/json') {
         throw new Error(`${m.toUpperCase()} ${path}: yalnız application/json gövde desteklenir (${types.join(', ')})`);
       }
@@ -190,6 +200,8 @@ export interface OperationMeta {
   readonly adminAllowRoleless?: true;
   /** Sağlayıcının siteler arası form dönüşü (x-cross-site-callback): Origin denetimi yok, bağlama serviste. */
   readonly crossSiteCallback?: true;
+  /** Ham dosya gövdesi (x-raw-body): izinli içerik türleri; JSON gövde doğrulaması yok. */
+  readonly rawBody?: readonly string[];
 }\n`;
 
 writeFileSync(

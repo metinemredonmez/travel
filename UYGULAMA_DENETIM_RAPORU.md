@@ -33,7 +33,7 @@ Yeni bir oturum buradan devam eder.
 | Yerel API belgesi (iç araç) | Sorun bulundu |
 | Backend'in verdiği ama web'de olmayan adresler | Doğrulandı (404) |
 | Mobil (375 px), tablet (768 px), koyu tema, klavye | Doğrulandı |
-| Admin paneli | Doğrulandı (19.12.2026, 9. bölüm) |
+| Admin paneli | Doğrulandı (19.12.2026, 9. bölüm; ADM-10 24. bölüm; ADM-01, ADM-02, ADM-03 25. bölüm, 24.12.2026) |
 | Fotoğraflı giriş sayfaları (web 4, panel 2) | Doğrulandı (20.12.2026, 11. bölüm); web formunun başarılı yolu denenmedi |
 | Mobil uygulama | Erişilemedi / henüz yok |
 | Dünya kıyası | Doğrulandı (3 araştırma, erişim 18.12.2026) |
@@ -613,7 +613,7 @@ Kaynak: `docs/43-openapi.yaml` (101 işlem; 3'ü yalnız spec'te: `DELETE /v1/tr
 | O-03 | İçerik | Detayda çelişkili ya da yanlış bağlamda metinler (P3'teki 6 madde). | W-1 |
 | O-04 | Kullanılabilirlik | Listede sonuç sayısı, önceki sayfa, ilçe süzgeci ve arama yok; etiketler gruplanmamış; 8 sınırı istemcide yok; hata mesajı genel; boş sonuçta öneri yok; adreste boş parametreler kalıyor. | W-2 |
 | O-05 | Kullanılabilirlik | Yanlış kodda "yeni kod iste" yönlendirmesi ve kalan deneme bilgisinin yokluğu; Apple ve Google ile giriş düğmesi yok. | ACC-01, ACC-02 |
-| O-06 | Eksik | Fotoğraf ve galeri yok (`media`, `heroMedia` alanları kullanılmıyor; tohum verisinde de boş). | PLC-01, ADM-03 |
+| O-06 | Eksik | **Panel tarafı var (24.12.2026, §25); sitede galeri yok.** Fotoğraf ve galeri yok (`media`, `heroMedia` alanları kullanılmıyor; tohum verisinde de boş). | PLC-01, ADM-03 |
 | O-07 | Hata | Yerel API belgesi boş açılıyor ("No API definition provided."). | İç araç |
 | O-08 | Tasarım | Paylaşım kartında alt yarı boş; tarih, bölge, kişi ve marka yok. | GRP-12 |
 | O-09 | Hata | Girişliyken ana sayfa "Giriş yap" gösteriyor (oturum durumu okunmuyor). | W-1 |
@@ -750,10 +750,10 @@ Gerekçeler:
 | Kimlik | Önem | Bulgu | Öneri | Dilim |
 |---|---|---|---|---|
 | A-O1 | Orta | **Düzeltildi (24.12.2026, §24).** Bildirim zili hiçbir kaynağa bağlı değil: `admin-shell.tsx` kabuğa bildirim listesi vermiyor, menü her zaman "Yeni bildirim yok" diyor; boş listede de "Tümünü okundu say" görünüyor. | Kısa vadede A-01 sayılarından türet (SLA'sı geçen şikâyet, başarısız e-posta, saklama hatası); kalıcı çözüm sözleşmeye admin bildirim ucu. | ADM-10 |
-| A-O2 | Orta | Genel bakış kartlarındaki "Ekranı aç" bağlantıları planlı ekranlara gidiyor; sayı görülüyor ama işlem yapılamıyor. | Dilim sırasıyla kapanır: ADM-01 → ADM-06; kart, ekranı gelene kadar "ADM-xx ile gelir" diyebilir. | ADM-01…06 |
-| A-O3 | Orta | Panel için örnek veri yok; boş veritabanında bütün kartlar 0 ("yönetim sayfası boş açılmaz" kuralı, `yonetim-paneli` §5). | Her liste dilimi kendi seed'ini getirir; A-01 için her durumu temsil eden geliştirme seed'i. | ADM-01 ile |
-| A-D1 | Düşük | Sekme başlığı her sayfada "travel yönetim"; sayfa adını ve seçili dili izlemiyor. | `<title>` sayfa adı + panel adı, iki dilde. | ADM-01 ile |
-| A-D2 | Düşük | ⌘K araması yalnız arayüz dilinde eşleşiyor: EN'de "deneti" sonuç vermedi, "audit" verdi. | İki dildeki adla ve ekran koduyla (A-17) de eşleştir. | ADM-01 ile |
+| A-O2 | Orta | **Kısmen kapandı (24.12.2026, §25).** Belgeler ve onay kuyruğu gerçek ekrana gider; ekranı olmayan kart hangi dilimle geleceğini yazar (ADM-04, ADM-06). Genel bakış kartlarındaki "Ekranı aç" bağlantıları planlı ekranlara gidiyor; sayı görülüyor ama işlem yapılamıyor. | Dilim sırasıyla kapanır: ADM-01 → ADM-06; kart, ekranı gelene kadar "ADM-xx ile gelir" diyebilir. | ADM-01…06 |
+| A-O3 | Orta | **Düzeltildi (24.12.2026, §24 ve §25).** İşletim ve katalog ekranlarının örnek verisi var. Panel için örnek veri yok; boş veritabanında bütün kartlar 0 ("yönetim sayfası boş açılmaz" kuralı, `yonetim-paneli` §5). | Her liste dilimi kendi seed'ini getirir; A-01 için her durumu temsil eden geliştirme seed'i. | ADM-01 ile |
+| A-D1 | Düşük | **Düzeltildi (24.12.2026, §25).** Sekme başlığı her sayfada "travel yönetim"; sayfa adını ve seçili dili izlemiyor. | `<title>` sayfa adı + panel adı, iki dilde. | ADM-01 ile |
+| A-D2 | Düşük | **Düzeltildi (24.12.2026, §25).** ⌘K araması yalnız arayüz dilinde eşleşiyor: EN'de "deneti" sonuç vermedi, "audit" verdi. | İki dildeki adla ve ekran koduyla (A-17) de eşleştir. | ADM-01 ile |
 | A-D3 | Düşük | Mobil şeritte menü öğeleri 28 px yüksekliğinde (WCAG 2.5.8'in 24 px alt sınırının üstünde, platformların önerdiği 44 px'in altında). Etkin öğe `aria-current` taşımıyor; masaüstü menü taşıyor. | Şerit öğesine `aria-current="page"` ve 40–44 px dokunma alanı. | ADM-01 ile |
 
 ### Varsayım
@@ -827,7 +827,7 @@ Gerekçeler:
 | A-O4 | Orta | **Düzeltildi (24.12.2026, §24).** Rol talebinin karar notu veritabanında ve denetim kaydında var, ama `RoleChangeRequest` sözleşmesinde alanı yok; panel ret nedenini gösteremiyor | Sözleşmeye `decisionNote`; listede ve çekmecede göster (EKSIKLER G-44) | ADM-10 ile |
 | A-O5 | Düşük | Yönetici ve denetim ayrıntısı çekmecede; kalıcı adresi yok (madde 36: satır tıklanınca kalıcı adresli ayrıntı) | Statik çıktıda sorgu parametresiyle (`?id=`) çekmeceyi aç; bağlantı paylaşılabilir olsun | ADM-10 ile |
 | A-D4 | Düşük | 375 px'te denetim süzgeç kartı ilk ekranı dolduruyor; tablo aşağıda kalıyor | Dar ekranda süzgeçleri katlanır bölüme al (uygulanan süzgeç sayısı başlıkta) | ADM-10 ile |
-| A-D5 | Düşük | Denetim tablosunda eylem kodu ham (`admin.user.deactivated`); TR/EN etiket yok | Eylem sözlüğü (kod + iki dilde ad); süzgeçte de seçilebilir liste | ADM-10 ile |
+| A-D5 | Düşük | **Kısmen (24.12.2026, §25):** tesisin Denetim kaydı sekmesinde okunur ad var; A-17'de kod hâlâ ham. Denetim tablosunda eylem kodu ham (`admin.user.deactivated`); TR/EN etiket yok | Eylem sözlüğü (kod + iki dilde ad); süzgeçte de seçilebilir liste | ADM-10 ile |
 
 ### Varsayım
 
@@ -1674,6 +1674,59 @@ derlemesi, yerel ve yalıtılmış veritabanı, gerçek `api-admin`, `api` ve wo
 - AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı (EKSIKLER, G-07).
 - Etiketlerin İngilizcesi veritabanında boş olduğundan "Ne arıyorlar" dağılımı İngilizcede de Türkçe görünür.
 - A-O5 (yönetici ve denetim ayrıntısının kalıcı adresi) ve A-D5 (denetim eylemlerinin okunur adı).
+
+## 25. Tesisler, Dört göz kuyruğu, Belge doğrulama ve Medya ekranları (ADM-01, ADM-02, ADM-03; 24.12.2026)
+
+Dört ekran ve tesis ayrıntısı (11 sekme) yazıldı ve gerçek `api-admin`, worker, PostgreSQL ve Valkey üzerinde baştan sona
+gezildi. Ortam: üretim derlemesi, yerel ve yalıtılmış veritabanı, bu Mac'teki Chrome (başsız), 1440 px. Üç ayrı yerel hesapla
+girildi (editör, doğrulayıcı, yönetici); moderatör ve destek rolü aynı deneme hesabına geçici verilerek denendi.
+Örnek veri: `packages/db/src/seed-catalog.ts` (12 tesis, her durumdan en az biri; 11 örnek görüntü).
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç | Puan (10 üzerinden) |
+|---|---|---|---|
+| A-02 Tesisler | Arama (Türkçe harfe duyarsız), beş süzgeç, sıralama, sonuçsuz arama, CSV düğmesi, satırdan ayrıntı | Çalışıyor (`docs/denetim/2026-12-24/adm-01-01-tesis-listesi.jpg`) | 9 |
+| A-02 Yeni tesis | Boş gönderim, eksik alanlar, kayıt | Hatalı ilk alana odaklanır, hepsi alanın altında yazar | 9 |
+| A-03 Genel | Kaydetme, alan başına kaynak ve tarih, iki oturumda aynı anda kayıt | İkinci kayıt 409 aldı; yazılan değer ekranda kaldı, güncel hâl yüklendi, yeniden kaydedilince geçti (`docs/denetim/2026-12-24/adm-01-02-tesis-genel.jpg`, `docs/denetim/2026-12-24/adm-01-03-surum-cakismasi.jpg`) | 9 |
+| A-03 Birimler, Sezonlar, İletişim, Fiyat gözlemleri, Belge | Ekleme ve doğrulama; telefon `+90` biçimine çevrildi; bütün tesis için birim fiyatı reddedildi | Çalışıyor | 9 |
+| A-03 Medya ve A-07 Medya | İçeriği JPEG olmayan dosya, gerçek fotoğraf, açıklama, silme, ayrıntı | Sahte dosya "Dosyanın içeriği türüyle uyuşmuyor" ile reddedildi; gerçek fotoğraf worker'dan geçip "Hazır" oldu, konum ve kamera bilgisi silindi (`docs/denetim/2026-12-24/adm-01-04-sahte-dosya-ret.jpg`, `docs/denetim/2026-12-24/adm-01-10-medya-ayrinti.jpg`) | 9 |
+| A-05 Belge doğrulama | Ekran görüntüsü yükleme, sonuç yazma, kanıtı açma | Belge doğrulandı, 180 günlük süre ve 150. gün hatırlatması yazıldı; kanıt adresi 60 saniyelik ve her açılış denetim kaydında (`docs/denetim/2026-12-24/adm-01-05-belge-dogrulama.jpg`, `docs/denetim/2026-12-24/adm-01-06-kanit-goruntusu.jpg`) | 9 |
+| A-04 Dört göz kuyruğu | Önce/sonra farkı, fotoğraf önizlemesi, onay, gerekçesiz ret, gerekçeli ret, geri çekme, bayat revizyon | Editör karar düğmesini görmez. Gönderimden sonra değişen tesis onaylanamaz. Onayla tesis yayına çıktı (`docs/denetim/2026-12-24/adm-01-07-onay-farki.jpg`, `docs/denetim/2026-12-24/adm-01-08-bayat-revizyon.jpg`) | 9 |
+| A-03 Yayından kaldırma ve arşiv | Neden seçmeden, seçerek; arşiv penceresi | Tesis hemen askıya alındı, yeniden yayın onay istiyor (`docs/denetim/2026-12-24/adm-01-09-yayindan-kaldir.jpg`). Arşivleme düğmesine basılmadı; entegrasyon testinde var | 9 |
+| A-03 Denetim kaydı | Yönetici hesabıyla tesisin bütün kayıtları | 30 kayıt, okunur eylem adlarıyla (`docs/denetim/2026-12-24/adm-01-11-tesis-denetim-kaydi.jpg`) | 8 (kişi kısaltılmış kimlikle görünür) |
+| A-03 Dış bağlantılar, Bildirimler | Sekmeler açıldı | Hangi dilimle geleceğini yazar (ADM-05, ADM-06) | — |
+| A-01 Genel bakış | "Onay kuyruğu" kartı ve zil satırı | Bekleyen sayı ve en eskisi; ilgili ekrana götürür | 9 |
+
+- **Roller:** editör veri girer, doğrulayıcı karar verir ve belge doğrular, moderatör yalnız yayından kaldırır ve resmî bildirim kanıtı yükler, yönetici yalnız görüntüler (açık form alanı 0), destek rolü bu ekranların hiçbirini açamaz.
+- İngilizce ve koyu tema altı ekranda denendi (`docs/denetim/2026-12-24/adm-01-12-tesisler-koyu-en.jpg`): arayüzde Türkçe metin kalmadı, sayfa yana taşmadı. 400'den kalın yazı yok.
+- Konsolda beklenen 401 (giriş öncesi `GET /me`), 404 (bilinmeyen kayıt, girilmemiş belge) ve 409 (çakışma denemesi) dışında hata yok.
+
+### Turda bulunan ve düzeltilen
+
+| Bulgu | Önem | Düzeltme |
+|---|---|---|
+| Onaylayan kişi onayladığı fotoğrafı göremiyordu; farkta yalnız dosya kimliği ve açıklama vardı | Yüksek | Farkta önizleme ve medya kaydına bağlantı |
+| Genel bakışta onay bekleyen değişiklik görünmüyordu; doğrulayıcı kuyruğu açmadan bilemezdi | Orta | Kart ve zil satırı (`AdminOverview.revisions`) |
+| Tesisi doğrulayıcı kaldırınca "Son değişiklik" satırı editörün adına yeni saat yazıyordu (LOG-01) | Orta | Ad ve saat aynı satırdan okunur; onay, belge doğrulaması ve askı onu değiştirmez |
+| Uzun formda hata olunca ekranda bir şey olmuyor gibi görünüyordu | Orta | İlk hatalı alana odak |
+| Etiket düğmelerinde seçili olan belli değildi | Orta | Seçili görünüm; panelin düğme sıfırlaması düzeltildi |
+| Gönderdikten sonra da "Gönderebilirsiniz" yazıyordu; veri girmeyen role "değişiklik yapınca" deniyordu | Düşük | Metin duruma ve role göre |
+| Farkta sezon tarihleri `2026-05-01` biçimindeydi | Düşük | "1 May 2026 – 31 Eki 2026" |
+| Bir entegrasyon testi, belge süresi testinin saydığı kayıtları kirletiyordu | Düşük | Test kendi değişikliğini geri alır |
+
+### Test edilmedi
+
+- Üretim sunucusu: bu sürüm ve medya klasörü kurulmadı; kurulum betiklerindeki değişiklik sunucuda denenmedi.
+- Aynı anda çok sayıda büyük dosya; Safari, Firefox ve ekran okuyucu programı.
+- Diskte yer kalmadığında yükleme (sunucu 503 döner; yalnız birim testinde).
+
+### Kalan
+
+- Dış bağlantılar sekmesi ADM-05, Bildirimler sekmesi ADM-06 ile dolar.
+- CSV ekranda yüklü satırları indirir; bütün kayıtlar için "Daha fazla" ile yüklenmelidir.
+- Zararlı yazılım tarayıcısı yok. Koruma: yalnız JPEG, PNG ve WebP, içerik denetimi ve ayrı, yetkisiz süreçte baştan kodlama; PDF kabul edilmez.
+- Medya klasörü veritabanı yedeğine girmez (G-102).
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

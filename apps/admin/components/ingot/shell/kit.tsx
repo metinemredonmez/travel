@@ -11,12 +11,14 @@
  * HTML'inde stil özniteliği yoktur ve CSP `style-src 'self'` yeter (apps/admin/lib/static-output.test.ts denetler).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { foldText } from "@/lib/fold";
 import * as I from "./icons";
 
 export { I as Icons };
 export type IconC = (p: { size?: number; style?: React.CSSProperties; className?: string }) => ReactNode;
-export type NavItem = { id: string; label: string; icon: IconC; badge?: number; group?: string };
-export type Command = { id: string; label: string; icon?: IconC; run: () => void };
+/** `keywords`: ⌘K aramasında ada ek olarak eşleşen sözcükler (öteki dildeki ad, ekran kodu). */
+export type NavItem = { id: string; label: string; icon: IconC; badge?: number; group?: string; keywords?: string };
+export type Command = { id: string; label: string; icon?: IconC; run: () => void; keywords?: string };
 export type Notice = { id: string | number; title: string; body: string; time: string; tone?: "pos" | "neg" | "warn" | "info"; run?: () => void };
 export type Tone = "pos" | "neg" | "warn" | "info" | "neutral";
 
@@ -153,7 +155,7 @@ export function AppShell({ brand, layout, rail, railOnly, nav, footer = [], page
         </div>
         {palette && (
           <Palette onClose={() => setPalette(false)} items={[
-            ...all.map((n) => ({ id: "go-" + n.id, label: t.goTo(n.label), icon: n.icon, run: () => onNavigate(n.id) })),
+            ...all.map((n) => ({ id: "go-" + n.id, label: t.goTo(n.label), icon: n.icon, keywords: n.keywords, run: () => onNavigate(n.id) })),
             ...commands,
           ]} />
         )}
@@ -225,7 +227,7 @@ function Palette({ items, onClose }: { items: Command[]; onClose: () => void }) 
   const t = useText();
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
-  const list = items.filter((x) => x.label.toLowerCase().includes(q.toLowerCase()));
+  const list = items.filter((x) => foldText(`${x.label} ${x.keywords ?? ""}`).includes(foldText(q)));
   useEffect(() => setI(0), [q]);
   const pick = (n: number) => { const it = list[n]; if (!it) return; onClose(); it.run(); };
   return (
@@ -355,7 +357,7 @@ export function DataTable<T extends { id: string }>({ title, rows, columns, tabs
   const [asc, setAsc] = useState(true);
   const [p, setP] = useState(0);
   const view = useMemo(() => {
-    let r = rows.filter((x) => (!tabs || tab === ALL || tabs.value(x) === tab) && (!searchText || searchText(x).toLowerCase().includes(q.toLowerCase())));
+    let r = rows.filter((x) => (!tabs || tab === ALL || tabs.value(x) === tab) && (!searchText || foldText(searchText(x)).includes(foldText(q))));
     const c = columns.find((x) => x.key === sortKey);
     if (c?.sort) r = [...r].sort((a, b) => { const A = c.sort!(a), B = c.sort!(b); return (A > B ? 1 : A < B ? -1 : 0) * (asc ? 1 : -1); });
     return r;

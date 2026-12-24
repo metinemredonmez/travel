@@ -228,3 +228,7 @@ body *:not(.ac-captions, .ac-captions *) {
 
 /* Çok satırlı alan tek satır yüksekliğinde kalmasın (gerekçe ve not kutuları). */
 textarea.ig-field { height: 6rem; }
+
+/* Ingot kabuğu düğmeyi katmansız kuralla sıfırlar ve Tailwind sınıflarını (kenarlık, renk, boşluk) etkisiz bırakır:
+   etiket düğmeleri düz yazı gibi görünüyordu. Sıfırlama geri alınır; Tailwind'in kendi sıfırlaması yerinde kalır. */
+:where(.ig-app) button { font: revert-layer; color: revert-layer; background: revert-layer; border: revert-layer; padding: revert-layer; }

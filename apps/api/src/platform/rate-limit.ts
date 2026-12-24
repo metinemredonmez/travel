@@ -217,7 +217,8 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // Yeniden doğrulama isteyen işlemler: dakikada 10 (43-api §10, Varsayım).
   'admin-sensitive': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
   // Medya yükleme (ADM-03): saatte 60 (Varsayım).
-  'admin-upload': { windows: [{ limit: 60, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  // Bir dosya üç istek harcar (bilet, dosya, tamamlama): saatte 60 dosya.
+  'admin-upload': { windows: [{ limit: 180, windowSeconds: 3_600 }], onStoreError: 'deny' },
 };
 
 export interface RateDecision {

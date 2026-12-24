@@ -72,7 +72,7 @@ PRD, tarayıcıdan kullanılan bir API'nin ağ düzeyinde tamamen gizlenemeyece�
   - PRD Ek A.8 kaynak listesindeki bütün uçlar spec'te var. Liste canlı olarak PRD'den ayrıştırıldı.
   - `DELETE /v1/devices` ve `DELETE /v1/me/saved-origins` kimlik parametresiyle yorumlandı.
   - Spec'te olup listede olmayan 4 uç §9'da gerekçeleriyle listeleniyor.
-- **Admin API'si: 73 yol, 97 operasyon**, hepsi `/admin/v1` altında (19.12.2026: ADM-S'te `GET /admin/v1/overview` eklendi; 21.12.2026: şifreli girişin üç ucu eklendi, sayı spec'ten yeniden sayıldı).
+- **Admin API'si: 103 yol, 129 operasyon**, hepsi `/admin/v1` altında (24.12.2026, spec'ten sayıldı; 94'ü uygulandı, kalanı [ADMIN_KAPSAMI.md](../ADMIN_KAPSAMI.md) içinde dilime bağlı).
 
 **OpenAPI sürümü:** 3.1.0 yayımlanmış bir sürümdür (15.02.2021). Şartname listesinde 3.2 sürümleri de var ([spec.openapis.org/oas/v3.1.0](https://spec.openapis.org/oas/v3.1.0), [spec.openapis.org/oas](https://spec.openapis.org/oas/), erişim: 11.12.2026).
 
@@ -1634,7 +1634,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 **Öneri (ACC-07):**
 
-- Nesne deposu gelince (ADM-03) büyük hesaplar için kuyrukta üretim düşünülebilir; şimdiki boyutta gerekmiyor.
+- Dosya deposu geldi (ADM-03, 24.12.2026); büyük hesaplar için kuyrukta üretim düşünülebilir; şimdiki boyutta gerekmiyor.
 - Belgeye AI asistan konuşmaları AI diliminde eklensin (`assistant` verisi henüz yok).
 - `downloaded` ve `expired` kayıtlar saklama işiyle (`retention-purge`) bir süre sonra silinsin; kayıt kişisel veri taşımaz (yalnız hesap kimliği ve zamanlar).
 
@@ -2006,7 +2006,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 **Öneri (LED-05):**
 
-- Nesne deposu geldiğinde (ADM-03) büyük planlar için kuyrukta üretim ve saklama düşünülebilir; şimdiki boyutta gerekmiyor.
+- Dosya deposu geldi (ADM-03, 24.12.2026); büyük planlar için kuyrukta üretim ve saklama düşünülebilir; şimdiki boyutta gerekmiyor.
 - Süresi geçmiş ve tüketilmiş bağlantı satırları saklama işiyle (`retention-purge`) silinsin.
 
 **Açık soru (LED-05):**
@@ -2459,7 +2459,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `edge` | `/r/{token}`, `/og/...` | IP | 120/dk (CDN'de) | Varsayım |
 | Global | Bütün `/v1` | — | Radar 20/sn tepe; aşımda 503 `service-unavailable` + `Retry-After` | NFR-02 |
 
-Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload`.
+Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload` (saatte 180 istek; bir dosya üç istek harcar, yani 60 dosya; Varsayım).
 
 Şifreli girişin hesap anahtarlı sınıfları (21.12.2026; `apps/api/src/platform/rate-limit.ts`, sayılar Varsayım; ayrıntı §10): `admin-password-pair` (kimlik + IP; 10 / 15 dk), `admin-password-account` (kimlik; 50 / saat ve 200 / gün), `admin-password-code` (hesap başına kod denemesi; 8 / 10 dk ve 100 / gün), `admin-password-device` (bilinen cihaz; 10 / 15 dk ve 50 / gün). Dördü de sayaç deposu yokken isteği reddeder.
 
@@ -2781,6 +2781,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 5 | POST | `/admin/v1/auth/logout` | Çıkış | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-write` | — | — | SES-04 |
 | 6 | GET | `/admin/v1/me` | Admin oturumum | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-05 |
 | 6a | GET | `/admin/v1/overview` | Genel bakış sayıları (A-01; yalnız sayı, kişisel veri yok; 19.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `support`, `admin` | — | `admin-read` | — | — | AZ-01, AZ-05 |
+| 6b | GET | `/admin/v1/catalog/options` | Seçim listeleri: bölge, ilçe, etiket, yeme-içme, belge türü (24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-01 | AZ-01 |
 | 7 | GET | `/admin/v1/places` | Tesisleri listele | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01, API-05 (P1) |
 | 8 | POST | `/admin/v1/places` | Tesis taslağı oluştur | admin oturumu (SSO + MFA) | `ops_editor` | isteğe bağlı | `admin-write` | — | ADM-01 | INP-01, API-02, BUS-01, LOG-01 |
 | 9 | GET | `/admin/v1/places/{placeId}` | Tesis ayrıntısı (taslak + yayın durumu) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
@@ -2805,6 +2806,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 28 | POST | `/admin/v1/places/{placeId}/price-observations` | Fiyat gözlemi ekle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-01, PLC-02 | INP-01, AZ-04, API-02, LOG-01 |
 | 29 | DELETE | `/admin/v1/price-observations/{priceObservationId}` | Fiyat gözlemini geri çek | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | — | LOG-01 |
 | 30 | GET | `/admin/v1/places/{placeId}/license` | Belge bilgisi | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-02 | AZ-01 |
+| 30a | GET | `/admin/v1/licenses` | Belgeler: durum, tür, süre (A-05; 24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-02 | AZ-01, API-02 |
 | 31 | PUT | `/admin/v1/places/{placeId}/license` | Belge bilgisi taslağını kaydet | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-02 | INP-01, BUS-01, LOG-01 |
 | 32 | POST | `/admin/v1/places/{placeId}/license/verifications` | KTB doğrulamasını kaydet | admin oturumu (SSO + MFA) | `ops_verifier` | — | `admin-write` | — | ADM-02 | BUS-01, BUS-02, FIL-01, AZ-04, LOG-01 |
 | 33 | GET | `/admin/v1/places/{placeId}/license/verifications` | Belge doğrulama geçmişi | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` | — | `admin-read` | — | ADM-02 | AZ-01 |
@@ -2817,13 +2819,16 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 40 | POST | `/admin/v1/places/{placeId}/suspend` | Acil yayından kaldır | admin oturumu (SSO + MFA) | `ops_verifier`, `moderator` | isteğe bağlı | `admin-write` | — | ADM-06 | BUS-01, BUS-05, AZ-03, LOG-01 |
 | 41 | POST | `/admin/v1/places/{placeId}/archive` | Tesisi arşivle | admin oturumu (SSO + MFA) | `ops_verifier` | — | `admin-write` | — | — | BUS-01, BUS-02, LOG-01 |
 | 42 | POST | `/admin/v1/takedowns/bulk` | Toplu acil kaldırma | admin oturumu (SSO + MFA) | `moderator`, `admin` | zorunlu | `admin-sensitive` | evet | ADM-06, ADM-07 | BUS-04, BUS-05, LOG-01, SES-03 (P1) |
-| 43 | POST | `/admin/v1/media/uploads` | Yükleme bileti al (önceden imzalı URL) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03, ADM-02 | FIL-01, FIL-02, INP-01, LOG-01 |
+| 43 | POST | `/admin/v1/media/uploads` | Yükleme bileti al (5 dakika) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03, ADM-02 | FIL-01, FIL-02, INP-01, LOG-01 |
 | 44 | POST | `/admin/v1/media/{mediaId}/complete` | Yüklemeyi tamamla ve taramaya gönder | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03 | FIL-01, FIL-02, BUS-05 |
+| 44a | PUT | `/admin/v1/media/{mediaId}/content` | Dosyayı yükle (ham gövde, 5 dakikalık bilet; 24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03 | FIL-01, FIL-02, RES-01, AZ-01 |
+| 44b | GET | `/admin/v1/media` | Medya kuyruğu (A-07; 24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-03 | AZ-01, API-02 |
 | 45 | GET | `/admin/v1/media/{mediaId}` | Medya durumu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
 | 46 | PATCH | `/admin/v1/media/{mediaId}` | Medya metaverisi | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | — | INP-01, BUS-02 |
 | 47 | DELETE | `/admin/v1/media/{mediaId}` | Medyayı sil | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | — | BUS-01, LOG-01 |
 | 48 | GET | `/admin/v1/places/{placeId}/media` | Tesis medyası | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01, API-02 |
 | 49 | POST | `/admin/v1/media/{mediaId}/download-url` | Özel medya için kısa ömürlü indirme adresi | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` | — | `admin-read` | — | — | FIL-04, AZ-01, LOG-01 |
+| 49a | GET | `/admin/v1/media/{mediaId}/content` | Dosyayı indir; kanıt ve hak belgesi yalnız biletle (24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-03 | FIL-01, FIL-04, AZ-01, LOG-01 |
 | 50 | GET | `/admin/v1/reports` | Kuyruk | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-06 | AZ-01, API-05 (P1) |
 | 51 | POST | `/admin/v1/reports` | Resmi uyarı kaydet | admin oturumu (SSO + MFA) | `moderator`, `admin` | isteğe bağlı | `admin-write` | — | ADM-06 | INP-01, LOG-01, AZ-04 |
 | 52 | GET | `/admin/v1/reports/{reportId}` | Bildirim ayrıntısı | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01, API-02 |
@@ -2861,7 +2866,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 75 | GET | `/admin/v1/ai/budget` | AI bütçesi | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09, AI-03 | AI-03 |
 | 76 | PUT | `/admin/v1/ai/budget` | AI bütçesini değiştir | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09, AI-03 | AI-03, BUS-02, LOG-01, SES-03 (P1) |
 | 77 | GET | `/admin/v1/ai/usage` | AI kullanım özeti | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | AI-03 | AI-03, API-02 |
-| 78 | GET | `/admin/v1/audit-logs` | Denetim kaydı sorgusu | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | LOG-01, LOG-02, AZ-01, API-05 (P1) |
+| 78 | GET | `/admin/v1/audit-logs` | Denetim kaydı sorgusu; `placeId` süzgeci bir tesisin bütün kayıtlarını getirir (24.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | LOG-01, LOG-02, AZ-01, API-05 (P1) |
 | 79 | GET | `/admin/v1/audit-logs/{auditLogId}` | Denetim kaydı | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | LOG-01, AZ-01 |
 | 80 | GET | `/admin/v1/admin-users` | Admin kullanıcıları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | AZ-05 |
 | 81 | GET | `/admin/v1/admin-users/{adminUserId}` | Admin kullanıcısı | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | AZ-05 |
@@ -3100,7 +3105,7 @@ Kod: `apps/api/src/modules/backoffice/admin-social.ts`, `admin-social.controller
 
 **Sistem durumu, gönderimler ve raporlar (ADM-10; A-14, A-19, A-20; 23.12.2026):**
 
-Kod: `apps/api/src/modules/backoffice/system.controller.ts`, `deliveries.controller.ts`, `analytics.controller.ts`; worker tarafı `apps/api/src/platform/worker/job-monitor.ts`, `job-history.ts`; şema [41-data-model.md](41-data-model.md) (0063, 0069–0071). Hepsi yalnız `admin` rolüne açık. Panel ekranları henüz yazılmadı (`apps/api/test/contract/awaiting-panel-operations.json`).
+Kod: `apps/api/src/modules/backoffice/system.controller.ts`, `deliveries.controller.ts`, `analytics.controller.ts`; worker tarafı `apps/api/src/platform/worker/job-monitor.ts`, `job-history.ts`; şema [41-data-model.md](41-data-model.md) (0063, 0069–0071). Hepsi yalnız `admin` rolüne açık. Panel ekranları 24.12.2026'da yazıldı (A-14, A-19, A-20).
 
 | Uç | Ne döner |
 | --- | --- |
@@ -3115,9 +3120,23 @@ Kod: `apps/api/src/modules/backoffice/system.controller.ts`, `deliveries.control
 - **Komut akışı.** Panel komutu veritabanına yazar (denetim kaydı aynı transaction'da, LOG-01), worker 2 saniyede bir alır ve uygular, sonucu sabit kodla yazar. 10 dakikada alınmayan komut `expired`, 5 dakikada sonuçlanmayan `failed` olur. Aynı kuyruk ve tür için tek açık komut (409 `invalid-state`).
 - **`run_now` yalnız zamanlanmış kuyrukta.** Olayla gelen işin gövdesi panelden uydurulamaz (409).
 - **Kuyruk sağlığı** (`system-health.ts`), öncelik sırasıyla: `unknown`, `stale` (90 saniyeden eski bilgi), `no_consumer`, `paused`, `late` (sıradaki çalışma 2 dakikadan fazla geçti), `failing`, `ok`. Eski bilgi hiçbir zaman `ok` sayılmaz (EXC-01).
-- **`AdminOverview.jobs`** (A-01): son 24 saatte ölen iş, duraklatılmış kuyruk, worker çalışıyor mu. **`RoleChangeRequest.decisionNote`** (G-44): karar notu.
+- **`AdminOverview.jobs`** (A-01): son 24 saatte ölen iş, duraklatılmış kuyruk, worker çalışıyor mu. **`AdminOverview.revisions`** (24.12.2026): onay bekleyen revizyon sayısı ve en eskisinin gönderilme zamanı. **`RoleChangeRequest.decisionNote`** (G-44): karar notu.
 - **Kapsam dışı kalan:** AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı araması.
 - **Test.** `apps/api/test/admin-operations.int.test.ts` (yetki, kapılar, süzgeç, imleç, maskeleme, gerçek worker ile komutlar), `apps/api/test/unit/system-health.unit.test.ts`, `packages/db/test/migrations.int.test.ts`.
+
+**Tesis, belge ve medya (ADM-01, ADM-02, ADM-03; A-02…A-05, A-07; 24.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/catalog/` (tesis, alt kayıtlar, fiyat, belge, revizyon, medya uçları), `apps/api/src/modules/media/` (dosya deposu, biletler, görüntü işleme; worker tarafı `media-process`, `media-sweep`); şema [41-data-model.md](41-data-model.md) (0072).
+
+- **Tek taslak, tek onay.** Alan, birim, aktivite, sezon, iletişim ve fotoğraf değişikliklerinin hepsi tesisin taslağına yazılır; yayındaki içerik onaya kadar değişmez. `AdminPlace.version` taslağın sürümüdür (`If-Match` ve gövdedeki `version`): eski sürüm 409 `version-conflict` ve güncel kaydı alır (BUS-04).
+- **Kaynak zorunlu (ADM-01 AC2).** Değişen alan `fieldSources` içinde kaynağıyla gelir (resmî, işletme, ölçüm, gözlem …); kaynaksız değişiklik 422. Alan boş kalabilir, yayın eksikleri `publishBlockers` içinde kodla döner.
+- **Fiyat onay beklemez.** Fiyat gözlemi değişmez kayıttır: kaynak ve gözlem tarihiyle eklenir, yanlışsa gerekçeyle geri çekilir.
+- **Dört göz (BUS-01, ADM-02 AC3).** Gönderen ve gönderilen taslağı düzenleyenlerin hiçbiri onaylayamaz ya da reddedemez: 403 `four-eyes-violation`. Kural API'de, veritabanı fonksiyonunda ve CHECK kısıtında ayrı ayrı vardır. Taslak gönderimden sonra değiştiyse onay 409 döner ve revizyon `stale` olur (AC4).
+- **Belge (ADM-02 AC1, AC2).** Doğrulayan, belge türünü ve numarayı sorgu ekranından yeniden yazar; taslaktakiyle aynı değilse 422. Kanıt dosyası taranmış, bu tesise ait ve başka sorguda kullanılmamış olmalıdır. Yayındaki tesisin belgesi geçersiz çıkarsa tesis aynı işlemde yayından düşer. **[HUKUK-UZMAN]**
+- **Yükleme (ADM-03; FIL-01, FIL-02).** Üç adım: `POST /media/uploads` (tür, boyut, SHA-256, kullanım hakkı → 5 dakikalık bilet), `PUT /media/{mediaId}/content` (ham gövde, `X-Upload-Ticket`), `POST /media/{mediaId}/complete`. Dosya karantinaya yazılır; worker imzasını denetler, ayrı alt süreçte baştan kodlar (EXIF ve konum silinir) ve kapalı `media` ya da `evidence` alanına taşır. SVG ve biçimi bildirilenle uyuşmayan dosya reddedilir. Zararlı yazılım tarayıcısı yoktur.
+- **Kanıt erişimi (FIL-04).** Kanıt ve hak belgesi yalnız `ops_verifier` ve `admin` rolüne, 60 saniyelik ve kişiye bağlı biletle açılır; bilet alma ve indirme ayrı ayrı denetim kaydına yazılır. Yetkisiz ya da süresi geçmiş istek 404.
+- **Tekrarlanan istek (G-29, BUS-02).** Admin sözleşmesinde `x-idempotency: optional` olan yazmalarda (tesis açma, gönderim, askıya alma, rol talebi) aynı anahtar ve gövde ilk yanıtı `Idempotent-Replayed: true` ile döner; farklı gövde 422 `idempotency-key-reused`. Kayıt api-admin'in kendi rolüyle ve satır güvenliğiyle istemci kayıtlarından ayrıdır.
+- **Test.** `apps/api/test/admin-catalog.int.test.ts`, `media.int.test.ts`, `unit/place-document.unit.test.ts`, `unit/media.unit.test.ts`, `unit/idempotency.unit.test.ts`, `packages/db/test/migrations.int.test.ts` (0072).
 
 **Koordinatör kararları (11.12.2026):**
 

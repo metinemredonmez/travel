@@ -3,13 +3,11 @@
 // Eşzamanlı ikinci istek benzersiz indekste ilkini bekler; 2 sn'yi aşarsa 409 (lock_timeout).
 // Desen: sipariş idempotency anahtarı + benzersiz indeks, travel'ın veri modeline uyarlandı.
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { type CanActivate, type ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
-import type { Request } from 'express';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import type { Database, Db } from './database.js';
 import { EnvelopeKey } from './envelope.js';
 import { ProblemException, Problems } from './problem.js';
-import { operationFor } from './rate-limit.js';
 import { SecurityEvents } from './security-events.js';
 import { DATABASE, SEALED_RESPONSE_KEY } from './tokens.js';
 
@@ -94,22 +92,6 @@ export function parseIdempotencyKey(header: string | string[] | undefined, requi
     );
   }
   return header;
-}
-
-/**
- * Spec'te `x-idempotency: required` olan uçta başlık yoksa iş mantığına girmeden 400 döner.
- * Geçerli anahtar `req.idempotencyKey` alanına yazılır; denetleyici `Idempotency.run` ile kullanır.
- */
-@Injectable()
-export class IdempotencyKeyGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    const req = context.switchToHttp().getRequest<Request>();
-    const op = operationFor(req);
-    if (!op || op.idempotency === 'none') return true;
-    const key = parseIdempotencyKey(req.headers['idempotency-key'], op.idempotency === 'required');
-    if (key !== undefined) req.idempotencyKey = key;
-    return true;
-  }
 }
 
 const SEAL_FORMAT = 1;

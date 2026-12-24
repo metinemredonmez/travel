@@ -79,10 +79,10 @@ const ALL: readonly AdminRole[] = ['ops_editor', 'ops_verifier', 'moderator', 's
 export const NAV: readonly NavEntry[] = [
   { id: 'overview', href: '/', code: 'A-01', slice: 'ADM-S', group: 'general', icon: 'LayoutDashboard', op: 'adminGetOverview', roles: ALL },
   { id: 'places', href: '/tesisler', code: 'A-02', slice: 'ADM-01', group: 'catalog', icon: 'Tent', op: 'adminListPlaces', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
-  { id: 'media', href: '/medya', code: 'A-07', slice: 'ADM-03', group: 'catalog', icon: 'Photo', op: 'adminListPlaceMedia', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
+  { id: 'media', href: '/medya', code: 'A-07', slice: 'ADM-03', group: 'catalog', icon: 'Photo', op: 'adminListMedia', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
   { id: 'freshness', href: '/tazelik', code: 'A-09', slice: 'ADM-04', group: 'catalog', icon: 'Refresh', op: 'adminListFreshnessTasks', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'revisions', href: '/dogrulama', code: 'A-04', slice: 'ADM-02', group: 'verification', icon: 'Eye', op: 'adminListRevisions', roles: ['ops_editor', 'ops_verifier', 'admin'] },
-  { id: 'licenses', href: '/belgeler', code: 'A-05', slice: 'ADM-02', group: 'verification', icon: 'Certificate', op: 'adminListLicenseVerifications', roles: ['ops_verifier', 'admin'] },
+  { id: 'licenses', href: '/belgeler', code: 'A-05', slice: 'ADM-02', group: 'verification', icon: 'Certificate', op: 'adminListLicenses', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
   { id: 'reports', href: '/bildirimler', code: 'A-06', slice: 'ADM-06', group: 'moderation', icon: 'Flag', op: 'adminListReports', roles: ['moderator', 'ops_verifier', 'admin'] },
   { id: 'support', href: '/destek', code: 'A-08', slice: 'ADM-08', group: 'support', icon: 'Support', op: 'adminSupportFindUser', roles: ['support', 'admin'] },
   { id: 'beta', href: '/beta', code: 'A-12', slice: 'ADM-09', group: 'growth', icon: 'Ticket', op: 'adminListBetaInvites', roles: ['admin'] },
@@ -99,6 +99,10 @@ export const NAV: readonly NavEntry[] = [
   { id: 'admins', href: '/yoneticiler', code: 'A-18', slice: 'ADM-07', group: 'audit', icon: 'Users', op: 'adminListAdminUsers', roles: ['admin'] },
   { id: 'account', href: '/hesabim', code: 'A-21', slice: 'ADM-S', group: 'account', icon: 'UserCircle', op: 'adminGetMe', roles: ALL },
 ];
+
+/** Dilimi henüz gelmemiş ekranlar (`PlannedScreen`). Genel bakış bu ekranlara bağlantı vermez, hangi dilimde geleceğini
+ *  yazar (A-O2); lib/nav.test.ts listeyi sayfalarla karşılaştırır. */
+export const PLANNED: ReadonlySet<NavId> = new Set(['freshness', 'reports', 'support', 'beta', 'outbound', 'flags', 'ranking', 'ai']);
 
 export function navById(id: NavId): NavEntry {
   const n = NAV.find((x) => x.id === id);

@@ -7,7 +7,7 @@ import { secondaryButton } from '@/components/buttons';
 import { AppShell, Card, Icons, type IconC, type NavItem, PageHeader, Pill } from '@/components/ingot/shell/kit';
 import { type AdminOverview, api } from '@/lib/api';
 import { attentionItems } from '@/lib/attention';
-import { useI18n } from '@/lib/i18n';
+import { navNames, useI18n } from '@/lib/i18n';
 import { NAV, type NavEntry, navForPath } from '@/lib/nav';
 import { useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
@@ -60,8 +60,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
     label: m.nav[n.id],
     icon: ICONS[n.icon] as IconC,
     group: m.groups[n.group as keyof typeof m.groups],
+    keywords: `${navNames(n.id)} ${n.code}`,
   }));
-  const footer: NavItem[] = NAV.filter((n) => n.group === 'account').map((n) => ({ id: n.id, label: m.nav[n.id], icon: ICONS[n.icon] as IconC }));
+  const footer: NavItem[] = NAV.filter((n) => n.group === 'account').map((n) => ({ id: n.id, label: m.nav[n.id], icon: ICONS[n.icon] as IconC, keywords: `${navNames(n.id)} ${n.code}` }));
+  // Açık olan sayfanın kendisine gidilince (ör. ayrıntıdan "Tesisler") yalnız `#` parçası değişir: yönlendirici bunu
+  // haber vermez, tarayıcının hashchange olayı verir (lib/use-hash.ts).
+  const open = (href: string) => {
+    const [path = '/', hash = ''] = href.split('#');
+    if (navForPath(path)?.id === current?.id) window.location.hash = hash;
+    else router.push(href);
+  };
   const can = (href: string) => (navForPath(href)?.roles ?? []).some((r) => (me.roles as readonly string[]).includes(r));
   const notices = (overview ? attentionItems(overview) : [])
     .map((i) => ({ ...i, entry: navForPath(i.href.split('#')[0] ?? i.href) }))
@@ -72,11 +80,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
       body: i.entry ? m.nav[i.entry.id] : '',
       time: '',
       tone: i.tone,
-      run: () => router.push(i.href),
+      run: () => open(i.href),
     }));
   const go = (id: string) => {
     const n = NAV.find((x) => x.id === id);
-    if (n) router.push(n.href);
+    if (n) open(n.href);
   };
 
   return (
@@ -92,7 +100,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       user={{ name: me.displayName, email: me.email, initials: initials(me.displayName) }}
       onSignOut={() => void session.signOut()}
       accountItems={[
-        { id: 'account', label: m.common.account, icon: Icons.UserCircle, run: () => router.push('/hesabim') },
+        { id: 'account', label: m.common.account, icon: Icons.UserCircle, run: () => open('/hesabim') },
         { id: 'lang', label: m.common.switchLanguage, icon: Icons.Language, run: () => setLang(lang === 'tr' ? 'en' : 'tr') },
         { id: 'theme', label: theme === 'dark' ? m.common.themeLight : m.common.themeDark, icon: Icons.Moon, run: toggle },
       ]}

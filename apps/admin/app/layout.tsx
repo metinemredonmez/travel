@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { PageTitle } from '@/components/page-title';
 import { I18nProvider } from '@/lib/i18n';
 import { ThemeProvider } from '@/lib/theme';
 import './globals.css';
 
+// Sekme başlığı sayfaya ve dile göre değişir (A-D1): components/page-title.tsx. Buraya `title` yazılırsa iki başlık olur.
 export const metadata: Metadata = {
-  title: 'birezerve',
   // Panel arama motorlarına kapalı; adres yalnız özel ağdan açılır (40 §8.7).
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
@@ -20,7 +21,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <ThemeProvider>
-          <I18nProvider>{children}</I18nProvider>
+          <I18nProvider>
+            <PageTitle />
+            {children}
+          </I18nProvider>
         </ThemeProvider>
       </body>
     </html>

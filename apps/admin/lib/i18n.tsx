@@ -4,12 +4,13 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { EN_TEXT, type KitText, KitTextContext } from '@/components/ingot/shell/kit';
 import type { AdminRole } from './api';
 import type { AttentionKey } from './attention';
+import { catalogEn, type CatalogMessages, catalogTr } from './i18n-catalog.ts';
 import { opsEn, type OpsMessages, opsTr } from './i18n-ops.ts';
 import type { NavGroup, NavId } from './nav';
 
 export type Lang = 'tr' | 'en';
 
-export interface Messages extends OpsMessages {
+export interface Messages extends OpsMessages, CatalogMessages {
   brand: string;
   workspace: string;
   groups: Record<NavGroup, string>;
@@ -211,6 +212,9 @@ export interface Messages extends OpsMessages {
     reportsOpen: string;
     slaBreached: string;
     slaDue: string;
+    revisions: string;
+    revisionsPending: string;
+    revisionsOldest: string;
     licenses: string;
     licensesSoon: string;
     freshness: string;
@@ -418,6 +422,7 @@ export interface Messages extends OpsMessages {
 
 const tr: Messages = {
   ...opsTr,
+  ...catalogTr,
   brand: 'birezerve',
   workspace: 'Yönetim',
   groups: {
@@ -720,6 +725,9 @@ const tr: Messages = {
     reportsOpen: 'Açık bildirim',
     slaBreached: 'SLA aşıldı',
     slaDue: '24 saat içinde dolacak',
+    revisions: 'Onay kuyruğu',
+    revisionsPending: 'Karar bekleyen değişiklik',
+    revisionsOldest: 'En eskisi',
     licenses: 'Belgeler',
     licensesSoon: '30 gün içinde bitecek',
     freshness: 'Tazelik',
@@ -762,6 +770,7 @@ const tr: Messages = {
       outbox: (n) => `${n} olay bekliyor, en eskisi beş dakikayı geçti`,
       email: (n) => `${n} e-posta başarısız (yeniden denenecekler dahil)`,
       retention: (n) => `Saklama temizliğinde ${n} hata`,
+      revisions: (n) => `${n} değişiklik karar bekliyor`,
       licenses: (n) => `${n} belgenin süresi 30 gün içinde bitiyor`,
       freshness: (n) => `${n} tazelik görevi gecikti`,
     },
@@ -982,6 +991,7 @@ const tr: Messages = {
 
 const en: Messages = {
   ...opsEn,
+  ...catalogEn,
   brand: 'birezerve',
   workspace: 'Admin',
   groups: {
@@ -1256,6 +1266,9 @@ const en: Messages = {
     reportsOpen: 'Open reports',
     slaBreached: 'SLA breached',
     slaDue: 'Due within 24 hours',
+    revisions: 'Approval queue',
+    revisionsPending: 'Changes waiting for a decision',
+    revisionsOldest: 'Oldest',
     licenses: 'Licences',
     licensesSoon: 'Expiring within 30 days',
     freshness: 'Freshness',
@@ -1298,6 +1311,7 @@ const en: Messages = {
       outbox: (n) => `Events waiting; the oldest over five minutes: ${n}`,
       email: (n) => `Failed emails, including those to be retried: ${n}`,
       retention: (n) => `Retention cleanup errors: ${n}`,
+      revisions: (n) => `Changes waiting for a decision: ${n}`,
       licenses: (n) => `Documents expiring within 30 days: ${n}`,
       freshness: (n) => `Overdue freshness tasks: ${n}`,
     },
@@ -1539,7 +1553,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     document.documentElement.lang = lang;
-    document.title = MESSAGES[lang].brand;
   }, [lang]);
   const setLang = useCallback((l: Lang) => {
     localStorage.setItem(LANG_KEY, l);
@@ -1565,3 +1578,8 @@ export function useI18n(): I18n {
 }
 
 export const messagesForTest = MESSAGES;
+
+/** Ekranın iki dildeki adı: ⌘K ve menü araması arayüz dilinden bağımsız bulur (A-D2). */
+export function navNames(id: NavId): string {
+  return `${MESSAGES.tr.nav[id]} ${MESSAGES.en.nav[id]}`;
+}

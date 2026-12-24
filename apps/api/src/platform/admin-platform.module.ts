@@ -6,11 +6,13 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { sql } from 'kysely';
 import type { Redis } from 'ioredis';
 import type pg from 'pg';
-import { AdminAccessGuard, AdminPrincipalGuard, AdminRateLimitGuard } from './admin-access.js';
+import { AdminAccessGuard, AdminIdempotencyKeyGuard, AdminPrincipalGuard, AdminRateLimitGuard } from './admin-access.js';
 import { AuditRecorder } from './audit.js';
 import { AdminBodyGuard } from './body.js';
 import { type AdminConfig, loadAdminConfig } from './config.js';
 import { createDatabase, type Db } from './database.js';
+import { Idempotency } from './idempotency.js';
+import { Outbox } from './outbox.js';
 import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
 import { RateLimiter } from './rate-limit.js';
@@ -51,6 +53,9 @@ const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
     { provide: VALKEY_READY, inject: [VALKEY], useFactory: (redis: Redis) => () => redis.status === 'ready' },
     SecurityEvents,
     AuditRecorder,
+    // G-29: tekrarlanan istek deposu (satır düzeyi güvenlikle yalnız admin satırları) ve yayın olayları kutusu.
+    Idempotency,
+    Outbox,
     {
       provide: RateLimiter,
       inject: [VALKEY, ADMIN_CONFIG, SecurityEvents],
@@ -62,9 +67,10 @@ const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
     { provide: APP_GUARD, useClass: AdminRateLimitGuard },
     { provide: APP_GUARD, useClass: AdminAccessGuard },
     { provide: APP_GUARD, useClass: QueryParamsGuard },
+    { provide: APP_GUARD, useClass: AdminIdempotencyKeyGuard },
     { provide: APP_GUARD, useClass: AdminBodyGuard },
   ],
-  exports: [ADMIN_CONFIG, DATABASE, VALKEY_READY, SecurityEvents, AuditRecorder, RateLimiter],
+  exports: [ADMIN_CONFIG, DATABASE, VALKEY_READY, SecurityEvents, AuditRecorder, Idempotency, Outbox, RateLimiter],
 })
 export class AdminPlatformModule implements OnApplicationShutdown {
   constructor(

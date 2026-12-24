@@ -66,6 +66,7 @@ interface Filters {
   action?: string;
   objectType?: string;
   objectId?: string;
+  placeId?: string;
   requestId?: string;
   from: Date;
   to: Date;
@@ -108,6 +109,7 @@ function parseFilters(raw: Record<string, unknown>, withActor: boolean): { filte
   const action = text(raw, 'action', 80, errors);
   const objectType = text(raw, 'objectType', 40, errors);
   const objectId = text(raw, 'objectId', 64, errors);
+  const placeId = uuidQuery(raw, 'placeId', errors);
   const requestId = text(raw, 'requestId', 64, errors);
   const from = dateTimeQuery(raw, 'from', true, errors);
   const to = dateTimeQuery(raw, 'to', true, errors);
@@ -123,6 +125,7 @@ function parseFilters(raw: Record<string, unknown>, withActor: boolean): { filte
   if (action !== undefined) filters.action = action;
   if (objectType !== undefined) filters.objectType = objectType;
   if (objectId !== undefined) filters.objectId = objectId;
+  if (placeId !== undefined) filters.placeId = placeId;
   if (requestId !== undefined) filters.requestId = requestId;
   return { filters, limit, ...(cursor !== undefined ? { cursor } : {}) };
 }
@@ -130,7 +133,7 @@ function parseFilters(raw: Record<string, unknown>, withActor: boolean): { filte
 /** İmleç sorgunun bütün süzgeçlerine bağlı (sıralı, limit hariç): başka süzgeçle kullanılamaz. */
 function binding(f: Filters, scopeActor: string | null): string {
   return JSON.stringify([scopeActor, f.actorId ?? null, f.action ?? null, f.objectType ?? null, f.objectId ?? null,
-    f.requestId ?? null, f.from.toISOString(), f.to.toISOString()]);
+    f.placeId ?? null, f.requestId ?? null, f.from.toISOString(), f.to.toISOString()]);
 }
 
 function conditions(f: Filters, after: [string, string] | null): RawBuilder<unknown>[] {
@@ -139,6 +142,8 @@ function conditions(f: Filters, after: [string, string] | null): RawBuilder<unkn
   if (f.action !== undefined) c.push(sql`action LIKE ${likePrefix(f.action)}`);
   if (f.objectType !== undefined) c.push(sql`object_type = ${f.objectType}`);
   if (f.objectId !== undefined) c.push(sql`object_id::text = ${f.objectId}`);
+  // Revizyon, belge, fiyat ve medya işlemi kendi nesnesine yazılır; tesisi `after.placeId` söyler (0072).
+  if (f.placeId !== undefined) c.push(sql`((object_type = 'place' AND object_id = ${f.placeId}::uuid) OR after ->> 'placeId' = ${f.placeId})`);
   if (f.requestId !== undefined) c.push(sql`request_id = ${f.requestId}`);
   if (after !== null) c.push(sql`(occurred_at, id) < (${after[0]}::timestamptz, ${after[1]}::uuid)`);
   return c;
@@ -153,7 +158,7 @@ export class AuditLogsController {
   ) {}
 
   @Get('audit-logs')
-  @AllowedQuery('actorId', 'action', 'objectType', 'objectId', 'requestId', 'from', 'to', 'cursor', 'limit')
+  @AllowedQuery('actorId', 'action', 'objectType', 'objectId', 'placeId', 'requestId', 'from', 'to', 'cursor', 'limit')
   async list(@Req() req: Request, @Query() raw: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
     const p = principal(req);
     const q = parseFilters(raw, true);
@@ -168,6 +173,7 @@ export class AuditLogsController {
           action: q.filters.action ?? null,
           objectType: q.filters.objectType ?? null,
           objectId: q.filters.objectId ?? null,
+          placeId: q.filters.placeId ?? null,
           requestId: q.filters.requestId ?? null,
           from: q.filters.from.toISOString(),
           to: q.filters.to.toISOString(),
@@ -181,7 +187,7 @@ export class AuditLogsController {
 
   /** Karar 17 (20.12.2026): her rol kendi denetim kaydını görür (A-17 "kendi kaydı"). Aktör oturumdan; istemci veremez. */
   @Get('me/audit-logs')
-  @AllowedQuery('action', 'objectType', 'objectId', 'requestId', 'from', 'to', 'cursor', 'limit')
+  @AllowedQuery('action', 'objectType', 'objectId', 'placeId', 'requestId', 'from', 'to', 'cursor', 'limit')
   async mine(@Req() req: Request, @Query() raw: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
     const p = principal(req);
     const q = parseFilters(raw, false);

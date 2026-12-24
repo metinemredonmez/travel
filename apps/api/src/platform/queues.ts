@@ -90,6 +90,12 @@ export const QUEUES = {
   // adresleri, olay kutusu, tüketici kaydı, önbellek; dış tıklama anonimleştirme ve süresi dolan bölümler. Adım başına
   // en çok 10 grup × 1.000 satır, kalanı sonraki saate kalır. Silme idempotenttir.
   'data-retention': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Yüklenen görselin taraması (ADM-03; FIL-01, FIL-02): imza denetimi, ayrı alt süreçte yeniden kodlama, EXIF silme.
+  // Eşzamanlılık 1: büyük görselin çözülmesi bellek ister (RES-01). Karar koşullu geçişle bir kez yazılır (idempotent).
+  'media-process': { attempts: 3, backoffMs: 30_000, concurrency: 1, timeoutMs: 75_000 },
+  // Medya deposu süpürmesi (ADM-03): terk edilen yükleme kapanır, takılan tarama yeniden kuyruğa girer, silinen ve
+  // reddedilen dosyalar depodan kaldırılır. Bir çalışma en çok 200 kayıt işler; kalan sonraki çalışmaya kalır.
+  'media-sweep': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 60_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -120,6 +126,8 @@ export interface JobData {
   'ai-reference': Record<string, never>;
   'ai-ledger-sweep': Record<string, never>;
   'data-retention': Record<string, never>;
+  'media-process': { mediaId: string };
+  'media-sweep': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -334,6 +342,14 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       priority: () => 1,
     },
   ],
+  'media.uploaded': [
+    {
+      queue: 'media-process',
+      // Yükleme bir kez tamamlanır; olay kimliği iş kimliğidir (süpürme kendi kimliğiyle ekler).
+      jobId: (_p, eventId) => `media-${eventId}`,
+      data: (p) => ({ mediaId: p.mediaId }),
+    },
+  ],
 };
 
 export interface ScheduleDefinition {
@@ -365,6 +381,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'ai-reference', queue: 'ai-reference', pattern: '35 2 * * *' },
   { id: 'ai-ledger-sweep', queue: 'ai-ledger-sweep', pattern: '*/5 * * * *' },
   { id: 'data-retention', queue: 'data-retention', pattern: '35 * * * *' },
+  { id: 'media-sweep', queue: 'media-sweep', pattern: '*/10 * * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

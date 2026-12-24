@@ -35,6 +35,7 @@ const PROD = {
   DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
   VALKEY_URL: 'rediss://valkey.internal:6380',
   ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+  MEDIA_STORE_DIR: '/var/lib/ornek/media',
 };
 
 

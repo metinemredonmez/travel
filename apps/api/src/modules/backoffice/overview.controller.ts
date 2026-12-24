@@ -11,6 +11,7 @@ import { HEARTBEAT_FRESH_SECONDS } from './system-health.js';
 export interface AdminOverview {
   generatedAt: string;
   reports: { open: number; slaBreached: number; slaDueIn24h: number };
+  revisions: { pending: number; oldestSubmittedAt: string | null };
   licenses: { expiringIn30Days: number };
   freshness: { overdue: number };
   outbox: { pending: number; oldestSeconds: number };
@@ -34,6 +35,11 @@ interface Row {
   ai_cost_today_micros: string;
 }
 
+interface RevisionRow {
+  pending: number;
+  oldest: Date | null;
+}
+
 interface JobsRow {
   dead_24h: number;
   paused: number;
@@ -47,22 +53,25 @@ export class OverviewController {
   @Get()
   @AllowedQuery()
   async get(@Res({ passthrough: true }) res: Response): Promise<AdminOverview> {
-    // İş tabloları kişisel veri içermez; app_admin doğrudan okur (0063 yetkileri, ADM-10).
-    const [r, j] = await Promise.all([
+    // İş ve revizyon tabloları kişisel veri içermez; app_admin doğrudan okur (0063 ve 0072 yetkileri).
+    const [r, j, v] = await Promise.all([
       sql<Row>`SELECT * FROM platform.admin_overview()`.execute(this.db),
       sql<JobsRow>`
         SELECT (SELECT count(*) FROM platform.job_run WHERE outcome = 'dead' AND finished_at > now() - interval '24 hours')::int AS dead_24h,
                (SELECT count(*) FROM platform.queue_state WHERE paused)::int AS paused,
                EXISTS (SELECT 1 FROM platform.service_heartbeat
                         WHERE service = 'worker' AND last_seen_at > now() - make_interval(secs => ${HEARTBEAT_FRESH_SECONDS})) AS worker_up`.execute(this.db),
+      sql<RevisionRow>`SELECT count(*)::int AS pending, min(submitted_at) AS oldest FROM catalog.revision WHERE status = 'pending'`.execute(this.db),
     ]);
     const row = r.rows[0];
     const jobs = j.rows[0];
-    if (!row || !jobs) throw new Error('Genel bakış okunamadı');
+    const revisions = v.rows[0];
+    if (!row || !jobs || !revisions) throw new Error('Genel bakış okunamadı');
     res.setHeader('Cache-Control', 'private, no-store');
     return {
       generatedAt: new Date().toISOString(),
       reports: { open: row.reports_open, slaBreached: row.reports_sla_breached, slaDueIn24h: row.reports_sla_due_24h },
+      revisions: { pending: revisions.pending, oldestSubmittedAt: revisions.oldest?.toISOString() ?? null },
       licenses: { expiringIn30Days: row.licenses_expiring_30d },
       freshness: { overdue: row.freshness_overdue },
       outbox: { pending: row.outbox_pending, oldestSeconds: row.outbox_oldest_seconds },

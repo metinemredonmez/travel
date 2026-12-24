@@ -137,6 +137,13 @@ GRANT UPDATE (status, suspended_at, suspension_reason, updated_at, version) ON c
 GRANT SELECT (place_id, field, subject_id) ON catalog.freshness_task TO app_worker;
 GRANT INSERT (place_id, field, subject_id, due_at, hard_deadline_at) ON catalog.freshness_task TO app_worker;
 GRANT SELECT ON platform.state_transition_rule TO app_worker;
+-- Medya işleme (ADM-03; FIL-01, FIL-02): işçi karantinadaki dosyayı yeniden kodlar ve sonucu yazar; tür, tesis, yükleyen ve
+-- hak kaydı değiştirilemez, satır silinemez. Süpürme süresi geçen yüklemeyi ve dosyası silinen kaydı işaretler.
+GRANT USAGE ON SCHEMA media TO app_worker;
+GRANT SELECT (id, kind, state, quarantine_key, final_key, final_prefix, place_id, declared_mime, size_bytes, sha256, created_at,
+  uploaded_at, upload_expires_at, deleted_at, files_removed_at, version) ON media.media TO app_worker;
+GRANT UPDATE (state, final_key, final_prefix, sniffed_mime, size_bytes, width, height, exif_stripped, reject_reason, scanned_at,
+  processed_at, deleted_at, files_removed_at, updated_at, version) ON media.media TO app_worker;
 
 -- Bölüm bakımı (41 §16.2): DDL yetkisi yerine yalnız izinli tablolarda bölüm açan SECURITY DEFINER fonksiyon.
 GRANT EXECUTE ON FUNCTION platform.ensure_monthly_partitions(integer) TO app_worker;
@@ -563,6 +570,31 @@ GRANT EXECUTE ON FUNCTION platform.admin_delivery_summary(), platform.admin_emai
 -- ADM-10 parça 3 (0071, A-20): analitik ve talep yalnız toplu sayı döndüren fonksiyonlarla; tablolara yetki yok.
 GRANT EXECUTE ON FUNCTION platform.admin_north_star(integer), platform.admin_analytics_counters(integer),
   platform.admin_analytics_consented(integer), platform.admin_search_demand(integer, integer) TO app_admin;
+-- ADM-01, ADM-02, ADM-03 (0072; AZ-05, BUS-01): panel yayın tablolarını yalnız okur. Taslak güncellenir (sürüm ve düzenleyen
+-- tetikleyicide), satır fonksiyonla açılır. Yayına geçiş, karar, belge doğrulama, fiyat ve yayından kaldırma yalnız
+-- migrator sahipli fonksiyonlarla; fonksiyon aktörü oturumdan çözer. Medya: yükleme bileti eklenir, yükleme anı ve
+-- silme işareti yazılır; tarama sonucu ve dosya anahtarı yalnız worker'ın.
+GRANT USAGE ON SCHEMA catalog, media, geo TO app_admin;
+GRANT SELECT ON catalog.place, catalog.place_draft, catalog.revision, catalog.license, catalog.unit, catalog.experience,
+  catalog.price_observation, catalog.place_media, catalog.subtype, catalog.tag, catalog.v_admin_region, geo.v_district TO app_admin;
+GRANT UPDATE (document, license, license_version, license_entered_by_admin_id, editor_ids, version, updated_by_admin_id, updated_at)
+  ON catalog.place_draft TO app_admin;
+GRANT EXECUTE ON FUNCTION catalog.place_document(uuid), catalog.ensure_place_draft(uuid),
+  catalog.region_covers(uuid, double precision, double precision),
+  catalog.admin_create_place(uuid, uuid, text, jsonb, text, inet),
+  catalog.admin_submit_revision(uuid, uuid, text, integer, text, text, inet),
+  catalog.admin_decide_revision(uuid, uuid, text, integer, text, text, inet),
+  catalog.admin_unpublish_place(uuid, uuid, text, text, text, integer, uuid, text, inet),
+  catalog.admin_verify_license(uuid, uuid, integer, text, text, text, text, timestamptz, uuid, text, text, inet),
+  catalog.admin_add_price(uuid, uuid, text, uuid, bigint, text, text, date, date, smallint, timestamptz, text, text, inet),
+  catalog.admin_retract_price(uuid, uuid, text, inet) TO app_admin;
+GRANT SELECT ON media.media TO app_admin;
+GRANT INSERT (id, kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes, sha256, rights_source,
+  rights_document_media_id, rights_note, review_due_at, upload_expires_at) ON media.media TO app_admin;
+GRANT UPDATE (uploaded_at, deleted_at, updated_at, version) ON media.media TO app_admin;
+-- Olay kutusu yalnız eklenir ve yalnız yayın ve medya olayları (tetikleyici, 0072); idempotency satırları satır düzeyi güvenlikle yalnız admin'in (G-29).
+GRANT INSERT ON platform.outbox TO app_admin;
+GRANT SELECT, INSERT, UPDATE, DELETE ON platform.idempotency_key TO app_admin;
 -- Üretim koruması (OPS-01): admin süreci de sentetik fikstürlü üretim veritabanında başlamaz (yalnız sayım).
 GRANT USAGE ON SCHEMA catalog TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_admin;

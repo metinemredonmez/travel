@@ -132,6 +132,8 @@ paths:
                 sso: false
                 register: true
                 phone: true
+                google: false
+                apple: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "429":
@@ -1260,6 +1262,7 @@ paths:
               example:
                 generatedAt: "2026-12-19T09:30:00Z"
                 reports: { open: 4, slaBreached: 1, slaDueIn24h: 2 }
+                revisions: { pending: 2, oldestSubmittedAt: "2026-12-11T09:30:00Z" }
                 licenses: { expiringIn30Days: 3 }
                 freshness: { overdue: 5 }
                 outbox: { pending: 0, oldestSeconds: 0 }
@@ -1288,12 +1291,58 @@ paths:
       x-controls: [AZ-05]
       x-prd-stories: []
       x-prd-a8: admin
+  "/admin/v1/catalog/options":
+    get:
+      operationId: adminGetCatalogOptions
+      tags: [Katalog taslağı]
+      summary: Katalog formlarının seçenekleri
+      description: "Bölge, ilçe, alt tür ve his etiketi sözlüğü (A-02, A-03 form ve süzgeçleri). Gizli bölge de döner: veri girişi bölge açılmadan yapılır."
+      responses:
+        "200":
+          description: Seçenekler.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogOptions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-01]
+      x-prd-a8: admin
   "/admin/v1/places":
     get:
       operationId: adminListPlaces
       tags: [Katalog taslağı]
       summary: Tesisleri listele
-      description: "Durum, bölge, kategori, metin ve tazelik filtresi."
+      description: "Durum, bölge, kategori, metin, belge ve tazelik filtresi. Değerler taslaktan gelir. Tazelik: 150. günü geçen belge, 45 günden eski fiyat, 90 günden eski sezon, 180 günden eski evcil hayvan ve iletişim bilgisi `overdue`; bu sınırlara 14 gün kalanlar `due_soon` (PRD Ek A.6)."
       parameters:
         - name: status
           in: query
@@ -1330,6 +1379,21 @@ paths:
           schema:
             type: string
             enum: [due_soon, overdue]
+        - name: license
+          in: query
+          required: false
+          description: "Belge durumu (yalnız konaklama)."
+          schema:
+            type: string
+            enum: [missing, unverified, verified, expired, invalid]
+        - name: sort
+          in: query
+          required: false
+          description: "Sıralama: son değişen önce (varsayılan) ya da ada göre."
+          schema:
+            type: string
+            enum: [updated, name]
+            default: updated
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -1374,13 +1438,18 @@ paths:
                     location:
                       lat: 40.6901
                       lon: 30.2702
+                    districtId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     district: Sapanca
+                    province: Sakarya
+                    regionName: Sapanca–Kartepe
+                    blockers: []
+                    hasUnpublishedChanges: true
                     status: draft
                     tags: [lakeside]
                     petPolicy:
                       allowed: false
                       maxCount: 0
-                      maxWeightKg: 0
+                      maxWeightKg: 15
                       feeKurus: 345000
                       notes: örnek
                     capacityTotal: 0
@@ -1460,7 +1529,7 @@ paths:
                   location:
                     lat: 40.6901
                     lon: 30.2702
-                  district: Sapanca
+                  districtId: "01938a00-0000-7000-8000-000000000002"
                   tags: [lakeside, pet_friendly]
                   petPolicy:
                     allowed: true
@@ -1503,13 +1572,18 @@ paths:
                 location:
                   lat: 40.6901
                   lon: 30.2702
+                districtId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 district: Sapanca
+                province: Sakarya
+                regionName: Sapanca–Kartepe
+                blockers: []
+                hasUnpublishedChanges: true
                 status: draft
                 tags: [lakeside]
                 petPolicy:
                   allowed: false
                   maxCount: 0
-                  maxWeightKg: 0
+                  maxWeightKg: 15
                   feeKurus: 345000
                   notes: örnek
                 capacityTotal: 0
@@ -1606,13 +1680,18 @@ paths:
                 location:
                   lat: 40.6901
                   lon: 30.2702
+                districtId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 district: Sapanca
+                province: Sakarya
+                regionName: Sapanca–Kartepe
+                blockers: []
+                hasUnpublishedChanges: true
                 status: draft
                 tags: [lakeside]
                 petPolicy:
                   allowed: false
                   maxCount: 0
-                  maxWeightKg: 0
+                  maxWeightKg: 15
                   feeKurus: 345000
                   notes: örnek
                 capacityTotal: 0
@@ -1684,12 +1763,12 @@ paths:
               location:
                 lat: 40.6901
                 lon: 30.2702
-              district: Sapanca
+              districtId: "01938a00-0000-7000-8000-000000000002"
               tags: [lakeside]
               petPolicy:
                 allowed: false
                 maxCount: 0
-                maxWeightKg: 0
+                maxWeightKg: 15
                 feeKurus: 345000
                 notes: örnek
               capacityTotal: 0
@@ -1731,13 +1810,18 @@ paths:
                 location:
                   lat: 40.6901
                   lon: 30.2702
+                districtId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 district: Sapanca
+                province: Sakarya
+                regionName: Sapanca–Kartepe
+                blockers: []
+                hasUnpublishedChanges: true
                 status: draft
                 tags: [lakeside]
                 petPolicy:
                   allowed: false
                   maxCount: 0
-                  maxWeightKg: 0
+                  maxWeightKg: 15
                   feeKurus: 345000
                   notes: örnek
                 capacityTotal: 0
@@ -1838,10 +1922,13 @@ paths:
                     placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     name: Sapanca Sakin Göl Bungalov (kurgusal)
                     unitType: bungalow
-                    capacityAdults: 0
+                    capacityAdults: 4
                     capacityChildren: 0
                     count: 2
                     tags: [lakeside]
+                    source:
+                      source: phone
+                      observedAt: "2026-12-11T09:30:00Z"
                     version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1881,10 +1968,13 @@ paths:
             example:
               name: Sapanca Sakin Göl Bungalov (kurgusal)
               unitType: bungalow
-              capacityAdults: 0
+              capacityAdults: 4
               capacityChildren: 0
               count: 2
               tags: [lakeside]
+              source:
+                source: phone
+                observedAt: "2026-12-11T09:30:00Z"
       responses:
         "201":
           description: Kayıt.
@@ -1911,10 +2001,13 @@ paths:
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 name: Sapanca Sakin Göl Bungalov (kurgusal)
                 unitType: bungalow
-                capacityAdults: 0
+                capacityAdults: 4
                 capacityChildren: 0
                 count: 2
                 tags: [lakeside]
+                source:
+                  source: phone
+                  observedAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1961,10 +2054,13 @@ paths:
             example:
               name: Sapanca Sakin Göl Bungalov (kurgusal)
               unitType: bungalow
-              capacityAdults: 0
+              capacityAdults: 4
               capacityChildren: 0
               count: 2
               tags: [lakeside]
+              source:
+                source: phone
+                observedAt: "2026-12-11T09:30:00Z"
               version: 3
       responses:
         "200":
@@ -1992,10 +2088,13 @@ paths:
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 name: Sapanca Sakin Göl Bungalov (kurgusal)
                 unitType: bungalow
-                capacityAdults: 0
+                capacityAdults: 4
                 capacityChildren: 0
                 count: 2
                 tags: [lakeside]
+                source:
+                  source: phone
+                  observedAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2113,9 +2212,12 @@ paths:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     name: Sapanca Sakin Göl Bungalov (kurgusal)
-                    durationMin: 0
+                    durationMin: 90
                     minAge: 0
                     tags: [lakeside]
+                    source:
+                      source: phone
+                      observedAt: "2026-12-11T09:30:00Z"
                     version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2154,9 +2256,12 @@ paths:
               $ref: "#/components/schemas/ExperienceInput"
             example:
               name: Sapanca Sakin Göl Bungalov (kurgusal)
-              durationMin: 0
+              durationMin: 90
               minAge: 0
               tags: [lakeside]
+              source:
+                source: phone
+                observedAt: "2026-12-11T09:30:00Z"
       responses:
         "201":
           description: Kayıt.
@@ -2182,9 +2287,12 @@ paths:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 name: Sapanca Sakin Göl Bungalov (kurgusal)
-                durationMin: 0
+                durationMin: 90
                 minAge: 0
                 tags: [lakeside]
+                source:
+                  source: phone
+                  observedAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2230,9 +2338,12 @@ paths:
               $ref: "#/components/schemas/ExperiencePatch"
             example:
               name: Sapanca Sakin Göl Bungalov (kurgusal)
-              durationMin: 0
+              durationMin: 90
               minAge: 0
               tags: [lakeside]
+              source:
+                source: phone
+                observedAt: "2026-12-11T09:30:00Z"
               version: 3
       responses:
         "200":
@@ -2259,9 +2370,12 @@ paths:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 name: Sapanca Sakin Göl Bungalov (kurgusal)
-                durationMin: 0
+                durationMin: 90
                 minAge: 0
                 tags: [lakeside]
+                source:
+                  source: phone
+                  observedAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2384,6 +2498,7 @@ paths:
                     recurring: false
                     state: open
                     observedAt: "2026-12-11T09:30:00Z"
+                    source: phone
                     version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2428,6 +2543,7 @@ paths:
               recurring: false
               state: open
               observedAt: "2026-12-11T09:30:00Z"
+              source: phone
       responses:
         "201":
           description: Kayıt.
@@ -2458,6 +2574,7 @@ paths:
                 recurring: false
                 state: open
                 observedAt: "2026-12-11T09:30:00Z"
+                source: phone
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2507,6 +2624,7 @@ paths:
               recurring: false
               state: open
               observedAt: "2026-12-11T09:30:00Z"
+              source: phone
               version: 3
       responses:
         "200":
@@ -2538,6 +2656,7 @@ paths:
                 recurring: false
                 state: open
                 observedAt: "2026-12-11T09:30:00Z"
+                source: phone
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2978,6 +3097,8 @@ paths:
                   amountKurus: 450000
                   basis: per_unit_night
                   dayType: weekend
+                  validFrom: "2026-12-01"
+                  validTo: "2027-03-01"
                   observedAt: "2026-11-28T12:00:00Z"
                   source: phone
       responses:
@@ -3438,6 +3559,11 @@ paths:
                 kind: publish
                 status: pending
                 basePlaceVersion: 7
+                placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                placeStatus: in_review
+                placeVersion: 7
+                decision: { allowed: true, reason: null }
+                blockers: []
                 snapshotHash: "9f2c0e4b7a1d3c5e8f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5"
                 note: İlk yayın
                 submittedBy: "01938a90-aaaa-7aaa-8bbb-000000000002"
@@ -3479,6 +3605,81 @@ paths:
       x-controls: [BUS-01, BUS-02, LOG-01]
       x-prd-stories: [ADM-01, ADM-02]
       x-prd-a8: admin
+  "/admin/v1/licenses":
+    get:
+      operationId: adminListLicenses
+      tags: [Belge doğrulama]
+      summary: Belge listesi
+      description: "Konaklama tesislerinin güncel belge durumu (A-05). `missing`: belge bilgisi girilmemiş; `due_soon`: 150. günü geçmiş ya da 30 gün içinde süresi dolacak doğrulanmış belge. Sıra: süresi en yakın olan önce, sonra belgesi doğrulanmayanlar."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Belge durumu.
+          schema:
+            type: string
+            enum: [missing, unverified, verified, due_soon, expired, invalid]
+        - name: q
+          in: query
+          required: false
+          description: "Tesis adı ya da belge no araması (2–60)."
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: LicenseListItem sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LicenseListItem"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-02]
+      x-prd-a8: admin
   "/admin/v1/revisions":
     get:
       operationId: adminListRevisions
@@ -3492,7 +3693,7 @@ paths:
           description: Durum.
           schema:
             type: string
-            enum: [pending, approved, rejected, withdrawn]
+            enum: [pending, approved, rejected, withdrawn, stale]
         - name: placeId
           in: query
           required: false
@@ -3538,6 +3739,11 @@ paths:
                     kind: publish
                     status: pending
                     basePlaceVersion: 3
+                    placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                    placeStatus: in_review
+                    placeVersion: 3
+                    decision: { allowed: true, reason: null }
+                    blockers: []
                     snapshotHash: "9f2c0e4b7a1d3c5e8f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5"
                     note: Örnek not.
                     submittedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -3609,6 +3815,11 @@ paths:
                 kind: publish
                 status: pending
                 basePlaceVersion: 7
+                placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                placeStatus: in_review
+                placeVersion: 7
+                decision: { allowed: true, reason: null }
+                blockers: []
                 snapshotHash: "9f2c0e4b7a1d3c5e8f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5"
                 note: İlk yayın
                 submittedBy: "01938a90-aaaa-7aaa-8bbb-000000000002"
@@ -3690,6 +3901,11 @@ paths:
                 kind: publish
                 status: pending
                 basePlaceVersion: 3
+                placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                placeStatus: in_review
+                placeVersion: 3
+                decision: { allowed: true, reason: null }
+                blockers: []
                 snapshotHash: "9f2c0e4b7a1d3c5e8f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5"
                 note: Örnek not.
                 submittedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -3776,6 +3992,11 @@ paths:
                 kind: publish
                 status: pending
                 basePlaceVersion: 3
+                placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                placeStatus: in_review
+                placeVersion: 3
+                decision: { allowed: true, reason: null }
+                blockers: []
                 snapshotHash: "9f2c0e4b7a1d3c5e8f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5"
                 note: Örnek not.
                 submittedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -3862,6 +4083,11 @@ paths:
                 kind: publish
                 status: pending
                 basePlaceVersion: 3
+                placeName: Sapanca Sakin Göl Bungalov (kurgusal)
+                placeStatus: in_review
+                placeVersion: 3
+                decision: { allowed: true, reason: null }
+                blockers: []
                 snapshotHash: "9f2c0e4b7a1d3c5e8f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5"
                 note: Örnek not.
                 submittedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -3958,13 +4184,18 @@ paths:
                 location:
                   lat: 40.6901
                   lon: 30.2702
+                districtId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 district: Sapanca
+                province: Sakarya
+                regionName: Sapanca–Kartepe
+                blockers: []
+                hasUnpublishedChanges: true
                 status: draft
                 tags: [lakeside]
                 petPolicy:
                   allowed: false
                   maxCount: 0
-                  maxWeightKg: 0
+                  maxWeightKg: 15
                   feeKurus: 345000
                   notes: örnek
                 capacityTotal: 0
@@ -4028,7 +4259,7 @@ paths:
       operationId: adminArchivePlace
       tags: [Kaldırma]
       summary: Tesisi arşivle
-      description: "`published|suspended → archived`."
+      description: "`published|suspended|draft → archived`. Taslaktan arşiv, yanlış açılan kaydı listeden kaldırmak içindir; arşivlenen tesis geri açılmaz."
       parameters:
         - $ref: "#/components/parameters/PlaceId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -4073,13 +4304,18 @@ paths:
                 location:
                   lat: 40.6901
                   lon: 30.2702
+                districtId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 district: Sapanca
+                province: Sakarya
+                regionName: Sapanca–Kartepe
+                blockers: []
+                hasUnpublishedChanges: true
                 status: draft
                 tags: [lakeside]
                 petPolicy:
                   allowed: false
                   maxCount: 0
-                  maxWeightKg: 0
+                  maxWeightKg: 15
                   feeKurus: 345000
                   notes: örnek
                 capacityTotal: 0
@@ -4212,12 +4448,92 @@ paths:
       x-controls-p1: [SES-03]
       x-prd-stories: [ADM-06, ADM-07]
       x-prd-a8: admin
+  "/admin/v1/media":
+    get:
+      operationId: adminListMedia
+      tags: [Medya]
+      summary: Medya listesi
+      description: "Bütün tesislerin medyası, yeniden eskiye (A-07). Kanıt ve hak belgeleri yalnız doğrulayıcı ve admin'e, ayrıca kendi yüklemesi olarak yükleyene listelenir. Silinenler dönmez."
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          description: Tür.
+          schema:
+            type: string
+            enum: [place_photo, license_evidence, official_notice_evidence, rights_document]
+        - name: scanState
+          in: query
+          required: false
+          description: Tarama durumu.
+          schema:
+            type: string
+            enum: [awaiting_upload, pending, clean, rejected]
+        - name: placeId
+          in: query
+          required: false
+          description: Tesis.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: AdminMedia sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminMedia"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, API-02]
+      x-prd-stories: [ADM-03]
+      x-prd-a8: admin
   "/admin/v1/media/uploads":
     post:
       operationId: adminRequestUpload
       tags: [Medya]
       summary: Yükleme bileti al (önceden imzalı URL)
-      description: "Rastgele sunucu kimliğiyle medya kaydı açar (`awaiting_upload`) ve karantina bucket'ına 5 dk geçerli, tek anahtarlı PUT adresi verir. İzinli türler JPEG/PNG/WebP (≤ 15 MB). `kind` hedef bucket'ı belirler: `place_photo` → `media`; `license_evidence`, `official_notice_evidence`, `rights_document` → `evidence` (kanıt türleri `media` bucket'ına hiç gitmez). Kullanıcılar MVP'de yükleme yapamaz (ADM-03 AC4)."
+      description: "Rastgele sunucu kimliğiyle medya kaydı açar (`awaiting_upload`) ve karantina bucket'ına 5 dk geçerli, tek anahtarlı PUT adresi verir. İzinli türler JPEG/PNG/WebP (≤ 15 MB). `kind` hedef bucket'ı belirler: `place_photo` → `media`; `license_evidence`, `official_notice_evidence`, `rights_document` → `evidence` (kanıt türleri `media` bucket'ına hiç gitmez). Tür ile rol eşleşmesi: `place_photo` ve `rights_document` yalnız ops_editor; `license_evidence` ops_verifier; `official_notice_evidence` ops_verifier ve moderator (başka tür 403). Kullanıcılar MVP'de yükleme yapamaz (ADM-03 AC4)."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -4261,10 +4577,10 @@ paths:
                 $ref: "#/components/schemas/UploadTicket"
               example:
                 mediaId: "01938a85-bbbb-7aaa-8bbb-000000000001"
-                uploadUrl: "https://quarantine.staging.example.internal/q/01938a85-...?X-Signature=kisaltildi"
+                uploadUrl: "/admin/v1/media/01938a85-bbbb-7aaa-8bbb-000000000001/content"
                 requiredHeaders:
                   Content-Type: image/jpeg
-                  x-amz-checksum-sha256: "XohImNooBHFR0OVvjcYpJ3NgPQ1qq73WKhHvch0VQtg="
+                  X-Upload-Ticket: "yukleme-bileti-kisaltildi"
                 expiresAt: "2026-12-11T09:35:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -4568,7 +4884,7 @@ paths:
       operationId: adminListPlaceMedia
       tags: [Medya]
       summary: Tesis medyası
-      description: Kanıt ve hak belgeleri yalnız doğrulayıcı ve admin'e listelenir.
+      description: "Kanıt ve hak belgeleri yalnız doğrulayıcı ve admin'e, ayrıca kendi yüklemesi olarak yükleyene listelenir."
       parameters:
         - $ref: "#/components/parameters/PlaceId"
       responses:
@@ -4639,12 +4955,142 @@ paths:
       x-controls: [AZ-01, API-02]
       x-prd-stories: []
       x-prd-a8: admin
+  "/admin/v1/media/{mediaId}/content":
+    get:
+      operationId: adminGetMediaContent
+      tags: [Medya]
+      summary: Medya içeriği
+      description: "Nesne deposundaki dosya. Temiz tesis fotoğrafı panel önizlemesi için rolle döner. Kanıt ve hak belgesi yalnız `download-url` ucunun verdiği 60 saniyelik `ticket` ile, bileti alan kişiye döner (FIL-04); bilet yoksa, süresi geçtiyse ya da başkasınınsa 404. Karantinadaki dosya hiç dönmez. Yanıt her zaman `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`."
+      parameters:
+        - $ref: "#/components/parameters/MediaId"
+        - name: ticket
+          in: query
+          required: false
+          description: "`download-url` bileti (yalnız kanıt ve hak belgesi)."
+          schema:
+            type: string
+            minLength: 20
+            maxLength: 200
+      responses:
+        "200":
+          description: Dosya.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                contentMediaType: image/jpeg
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+            image/webp:
+              schema:
+                type: string
+                contentMediaType: image/webp
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [FIL-04, AZ-01]
+      x-prd-stories: [ADM-03]
+      x-prd-a8: admin
+    put:
+      operationId: adminUploadMediaContent
+      tags: [Medya]
+      summary: Dosyayı karantinaya yükle
+      description: "`uploads` ucunun verdiği biletle ham dosya gövdesi karantinaya yazılır. Bilet 5 dakika geçerli, tek medyaya, yükleyene, içerik türüne, boyuta ve özete bağlıdır. Gövde akışla yazılır; bildirilen boyutu aşan yükleme kesilir (413). Aynı biletle yeniden yükleme, tamamlanana kadar önceki dosyanın yerine geçer."
+      x-raw-body: [image/jpeg, image/png, image/webp]
+      parameters:
+        - $ref: "#/components/parameters/MediaId"
+        - name: X-Upload-Ticket
+          in: header
+          required: true
+          description: Yükleme bileti.
+          schema:
+            type: string
+            minLength: 20
+            maxLength: 200
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              contentMediaType: image/jpeg
+          image/png:
+            schema:
+              type: string
+              contentMediaType: image/png
+          image/webp:
+            schema:
+              type: string
+              contentMediaType: image/webp
+      responses:
+        "204":
+          description: Dosya karantinada.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, moderator]
+      x-idempotency: none
+      x-rate-limit-class: admin-upload
+      x-controls: [FIL-01, FIL-02, BUS-05]
+      x-prd-stories: [ADM-03]
+      x-prd-a8: admin
   "/admin/v1/media/{mediaId}/download-url":
     post:
       operationId: adminCreateMediaDownloadUrl
       tags: [Medya]
       summary: Özel medya için kısa ömürlü indirme adresi
-      description: "`evidence` bucket'ındaki kanıt ve hak belgeleri için 60 sn geçerli imzalı adres; yetki her çağrıda güncel rolle kontrol edilir ve erişim denetim kaydına yazılır (FIL-04, ADM-02 AC1)."
+      description: "`evidence` alanındaki kanıt ve hak belgeleri için 60 sn geçerli, bileti alan kişiye bağlı adres (`GET …/content?ticket=`); yetki her çağrıda güncel rolle kontrol edilir ve erişim denetim kaydına yazılır (FIL-04, ADM-02 AC1)."
       parameters:
         - $ref: "#/components/parameters/MediaId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -7107,6 +7553,12 @@ paths:
             type: string
             minLength: 1
             maxLength: 64
+        - name: placeId
+          in: query
+          required: false
+          description: Tesisin bütün işlemleri; revizyon, belge doğrulama, fiyat ve medya işlemleri dahil (A-03 Denetim kaydı).
+          schema:
+            $ref: "#/components/schemas/Uuid"
         - name: requestId
           in: query
           required: false
@@ -7300,6 +7752,12 @@ paths:
             type: string
             minLength: 1
             maxLength: 64
+        - name: placeId
+          in: query
+          required: false
+          description: Tesisin bütün işlemleri; revizyon, belge doğrulama, fiyat ve medya işlemleri dahil (A-03 Denetim kaydı).
+          schema:
+            $ref: "#/components/schemas/Uuid"
         - name: requestId
           in: query
           required: false
@@ -10481,7 +10939,7 @@ components:
     AdminOverview:
       type: object
       description: "Genel bakış sayıları (A-01). Yalnız sayı; kişisel veri yok."
-      required: [generatedAt, reports, licenses, freshness, outbox, email, retention, ai, jobs]
+      required: [generatedAt, reports, revisions, licenses, freshness, outbox, email, retention, ai, jobs]
       additionalProperties: false
       properties:
         generatedAt:
@@ -10495,6 +10953,16 @@ components:
             open: { type: integer, minimum: 0 }
             slaBreached: { type: integer, minimum: 0 }
             slaDueIn24h: { type: integer, minimum: 0 }
+        revisions:
+          type: object
+          description: "Dört göz kuyruğu (A-04): karar bekleyen revizyon ve en eskisinin gönderim zamanı."
+          required: [pending, oldestSubmittedAt]
+          additionalProperties: false
+          properties:
+            pending: { type: integer, minimum: 0 }
+            oldestSubmittedAt:
+              type: [string, "null"]
+              format: date-time
         licenses:
           type: object
           required: [expiringIn30Days]
@@ -10571,7 +11039,7 @@ components:
         licenseNumber:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: 60
         holderName:
           type: string
           minLength: 1
@@ -10600,6 +11068,23 @@ components:
           description: "`verifiedAt + 180 gün`: sert sınır; geçince tesis otomatik olarak yayından düşer (PRD Ek A.2, Ek A.6; 41-data-model.md VM-08)."
         enteredBy:
           $ref: "#/components/schemas/Uuid"
+        enteredByName:
+          type: string
+        verifiedByName:
+          type: [string, "null"]
+        live:
+          type: [object, "null"]
+          description: "Yayında kullanılan doğrulanmış belge taslaktakinden farklıysa o belge: yeni belge doğrulanana kadar tesis bununla kalır."
+          required: [licenseType, licenseNumber, expiresAt]
+          properties:
+            licenseType:
+              type: string
+              enum: [tourism_operation, simple_accommodation, rental_residence_permit, other]
+            licenseNumber:
+              type: string
+            expiresAt:
+              type: [string, "null"]
+              format: date-time
         version:
           $ref: "#/components/schemas/Version"
     LicenseInput:
@@ -10613,7 +11098,7 @@ components:
         licenseNumber:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: 60
           pattern: "^[0-9A-Za-zÇĞİÖŞÜçğıöşü/ .-]+$"
         holderName:
           type: string
@@ -10643,7 +11128,7 @@ components:
         licenseNumber:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: 60
         titleMatch:
           type: string
           enum: [exact, partial, mismatch]
@@ -10686,6 +11171,10 @@ components:
           $ref: "#/components/schemas/Uuid"
         verifiedBy:
           $ref: "#/components/schemas/Uuid"
+        verifiedByName:
+          type: string
+        notes:
+          type: [string, "null"]
         nextDueAt:
           type: [string, "null"]
           format: date-time
@@ -10704,7 +11193,13 @@ components:
         - name
         - slug
         - location
+        - districtId
         - district
+        - province
+        - regionName
+        - subtype
+        - blockers
+        - hasUnpublishedChanges
         - status
         - tags
         - sources
@@ -10722,7 +11217,7 @@ components:
           type: string
           enum: [accommodation, activity, food, poi]
         subtype:
-          type: [string, "null"]
+          type: string
         name:
           type: string
         slug:
@@ -10742,7 +11237,15 @@ components:
               minimum: 25.5
               maximum: 45.0
           additionalProperties: false
+        districtId:
+          $ref: "#/components/schemas/Uuid"
         district:
+          type: string
+          description: İlçe adı.
+        province:
+          type: string
+          description: İl adı.
+        regionName:
           type: string
         status:
           type: string
@@ -10803,16 +11306,60 @@ components:
             maxWeightKg:
               type: [integer, "null"]
               format: int32
-              minimum: 0
+              minimum: 1
               maximum: 100
             feeKurus:
               anyOf:
                 - $ref: "#/components/schemas/Kurus"
                 - type: "null"
+            feeBasis:
+              type: [string, "null"]
+              enum: [per_pet_night, per_pet_stay, per_stay, null]
+              description: "Ücret verildiyse zorunlu."
             notes:
               type: [string, "null"]
               minLength: 0
               maxLength: 280
+          additionalProperties: false
+        addressText:
+          type: [string, "null"]
+          maxLength: 200
+        water:
+          type: [object, "null"]
+          description: "En yakın su ve uzaklığı (PLC-01 AC2)."
+          required: [body, distanceM]
+          properties:
+            body:
+              type: string
+              enum: [lake, sea, river]
+            distanceM:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 100000
+          additionalProperties: false
+        bookingPolicy:
+          type: [object, "null"]
+          description: "Tesisin kapora ve iptal şartı (G-12): son tarih hesabı bu alanlardan yapılır. Bilinmeyen alan null."
+          required: [depositPercent, depositDueDays, freeCancellationDays]
+          properties:
+            depositPercent:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 100
+            depositDueDays:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 365
+              description: Girişten kaç gün önce kapora ödenmeli.
+            freeCancellationDays:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 365
+              description: Girişten kaç gün öncesine kadar ücretsiz iptal.
           additionalProperties: false
         capacityTotal:
           type: [integer, "null"]
@@ -10838,10 +11385,35 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        suspendedAt:
+          type: [string, "null"]
+          format: date-time
+        suspensionReason:
+          type: [string, "null"]
+          enum: [license_expired, license_invalid, official_notice, report, ops, closed, null]
+        archivedAt:
+          type: [string, "null"]
+          format: date-time
+        freshness:
+          type: string
+          enum: [fresh, due_soon, overdue]
+          description: "Yeniden doğrulama zamanı (PRD Ek A.6); liste süzgeciyle aynı kural."
+        hasUnpublishedChanges:
+          type: boolean
+          description: "Taslak yayındaki veriden farklı (yayımlanmamış tesiste her zaman true)."
+        blockers:
+          type: array
+          description: "Yayını engelleyen eksikler (ADM-01 AC1). `submit`: revizyon gönderilemez (422); `approve`: gönderilir ama onaylanamaz (İL-01)."
+          items:
+            $ref: "#/components/schemas/PlaceBlocker"
         createdBy:
           $ref: "#/components/schemas/Uuid"
+        createdByName:
+          type: string
         updatedBy:
           $ref: "#/components/schemas/Uuid"
+        updatedByName:
+          type: string
         createdAt:
           type: string
           format: date-time
@@ -10850,10 +11422,103 @@ components:
           format: date-time
         version:
           $ref: "#/components/schemas/Version"
+    PlaceBlocker:
+      type: object
+      required: [pointer, code, stage]
+      properties:
+        pointer:
+          type: string
+          description: Taslaktaki alanın JSON Pointer'ı.
+        code:
+          type: string
+          enum: [required, source_required, unit_required, experience_required, contact_required, contact_unverified, license_required, license_unverified, license_expired, license_invalid, photo_not_ready, photo_alt_required]
+        stage:
+          type: string
+          enum: [submit, approve]
+      additionalProperties: false
+    CatalogOptions:
+      type: object
+      required: [regions, districts, subtypes, tags]
+      properties:
+        regions:
+          type: array
+          items:
+            type: object
+            required: [id, name, active, center]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+              active:
+                type: boolean
+              center:
+                type: object
+                required: [lat, lon]
+                properties:
+                  lat:
+                    type: number
+                  lon:
+                    type: number
+        districts:
+          type: array
+          items:
+            type: object
+            required: [id, name, province]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+              province:
+                type: string
+        subtypes:
+          type: array
+          items:
+            type: object
+            required: [category, code, label]
+            properties:
+              category:
+                type: string
+                enum: [accommodation, activity, food, poi]
+              code:
+                type: string
+              label:
+                type: string
+        tags:
+          type: array
+          items:
+            type: object
+            required: [code, label]
+            properties:
+              code:
+                type: string
+              label:
+                type: string
+    LicenseListItem:
+      type: object
+      required: [placeId, placeName, placeStatus, regionName, status, license]
+      properties:
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        placeName:
+          type: string
+        placeStatus:
+          type: string
+          enum: [draft, in_review, published, suspended, archived]
+        regionName:
+          type: string
+        status:
+          type: string
+          enum: [missing, unverified, verified, due_soon, expired, invalid]
+        license:
+          anyOf:
+            - $ref: "#/components/schemas/AdminLicense"
+            - type: "null"
     PlaceCreateInput:
       type: object
       description: "OSM, Google Places ya da OTA içeriği kopyalanmaz (ADM-01 AC3, İL-11)."
-      required: [regionId, category, name, location, district, sources]
+      required: [regionId, category, subtype, name, location, districtId, sources]
       properties:
         regionId:
           $ref: "#/components/schemas/Uuid"
@@ -10886,10 +11551,8 @@ components:
               minimum: 25.5
               maximum: 45.0
           additionalProperties: false
-        district:
-          type: string
-          minLength: 1
-          maxLength: 80
+        districtId:
+          $ref: "#/components/schemas/Uuid"
         tags:
           type: array
           items:
@@ -10947,16 +11610,60 @@ components:
             maxWeightKg:
               type: [integer, "null"]
               format: int32
-              minimum: 0
+              minimum: 1
               maximum: 100
             feeKurus:
               anyOf:
                 - $ref: "#/components/schemas/Kurus"
                 - type: "null"
+            feeBasis:
+              type: [string, "null"]
+              enum: [per_pet_night, per_pet_stay, per_stay, null]
+              description: "Ücret verildiyse zorunlu."
             notes:
               type: [string, "null"]
               minLength: 0
               maxLength: 280
+          additionalProperties: false
+        addressText:
+          type: [string, "null"]
+          maxLength: 200
+        water:
+          type: [object, "null"]
+          description: "En yakın su ve uzaklığı (PLC-01 AC2)."
+          required: [body, distanceM]
+          properties:
+            body:
+              type: string
+              enum: [lake, sea, river]
+            distanceM:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 100000
+          additionalProperties: false
+        bookingPolicy:
+          type: [object, "null"]
+          description: "Tesisin kapora ve iptal şartı (G-12): son tarih hesabı bu alanlardan yapılır. Bilinmeyen alan null."
+          required: [depositPercent, depositDueDays, freeCancellationDays]
+          properties:
+            depositPercent:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 100
+            depositDueDays:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 365
+              description: Girişten kaç gün önce kapora ödenmeli.
+            freeCancellationDays:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 365
+              description: Girişten kaç gün öncesine kadar ücretsiz iptal.
           additionalProperties: false
         capacityTotal:
           type: integer
@@ -11012,10 +11719,8 @@ components:
               minimum: 25.5
               maximum: 45.0
           additionalProperties: false
-        district:
-          type: string
-          minLength: 1
-          maxLength: 80
+        districtId:
+          $ref: "#/components/schemas/Uuid"
         tags:
           type: array
           items:
@@ -11073,16 +11778,60 @@ components:
             maxWeightKg:
               type: [integer, "null"]
               format: int32
-              minimum: 0
+              minimum: 1
               maximum: 100
             feeKurus:
               anyOf:
                 - $ref: "#/components/schemas/Kurus"
                 - type: "null"
+            feeBasis:
+              type: [string, "null"]
+              enum: [per_pet_night, per_pet_stay, per_stay, null]
+              description: "Ücret verildiyse zorunlu."
             notes:
               type: [string, "null"]
               minLength: 0
               maxLength: 280
+          additionalProperties: false
+        addressText:
+          type: [string, "null"]
+          maxLength: 200
+        water:
+          type: [object, "null"]
+          description: "En yakın su ve uzaklığı (PLC-01 AC2)."
+          required: [body, distanceM]
+          properties:
+            body:
+              type: string
+              enum: [lake, sea, river]
+            distanceM:
+              type: integer
+              format: int32
+              minimum: 0
+              maximum: 100000
+          additionalProperties: false
+        bookingPolicy:
+          type: [object, "null"]
+          description: "Tesisin kapora ve iptal şartı (G-12): son tarih hesabı bu alanlardan yapılır. Bilinmeyen alan null."
+          required: [depositPercent, depositDueDays, freeCancellationDays]
+          properties:
+            depositPercent:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 100
+            depositDueDays:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 365
+              description: Girişten kaç gün önce kapora ödenmeli.
+            freeCancellationDays:
+              type: [integer, "null"]
+              format: int32
+              minimum: 0
+              maximum: 365
+              description: Girişten kaç gün öncesine kadar ücretsiz iptal.
           additionalProperties: false
         capacityTotal:
           type: [integer, "null"]
@@ -11112,7 +11861,7 @@ components:
       additionalProperties: false
     Unit:
       type: object
-      required: [id, placeId, name, unitType, capacityAdults, capacityChildren, count, tags, version]
+      required: [id, placeId, name, unitType, capacityAdults, capacityChildren, count, tags, source, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -11122,21 +11871,24 @@ components:
           type: string
         unitType:
           type: string
+          enum: [bungalow, tent_pitch, caravan_pitch, glamping_tent, room, tiny_house, villa, other]
         capacityAdults:
           type: integer
           format: int32
-          minimum: 0
-          maximum: 50
+          minimum: 1
+          maximum: 20
         capacityChildren:
           type: integer
           format: int32
           minimum: 0
-          maximum: 50
+          maximum: 10
         count:
           type: integer
           format: int32
           minimum: 1
           maximum: 500
+        source:
+          $ref: "#/components/schemas/FieldSource"
         tags:
           type: array
           items:
@@ -11183,7 +11935,7 @@ components:
           $ref: "#/components/schemas/Version"
     UnitInput:
       type: object
-      required: [name, unitType, capacityAdults, capacityChildren, count]
+      required: [name, unitType, capacityAdults, capacityChildren, count, source]
       properties:
         name:
           type: string
@@ -11191,23 +11943,24 @@ components:
           maxLength: 80
         unitType:
           type: string
-          minLength: 1
-          maxLength: 40
+          enum: [bungalow, tent_pitch, caravan_pitch, glamping_tent, room, tiny_house, villa, other]
         capacityAdults:
           type: integer
           format: int32
-          minimum: 0
-          maximum: 50
+          minimum: 1
+          maximum: 20
         capacityChildren:
           type: integer
           format: int32
           minimum: 0
-          maximum: 50
+          maximum: 10
         count:
           type: integer
           format: int32
           minimum: 1
           maximum: 500
+        source:
+          $ref: "#/components/schemas/FieldSource"
         tags:
           type: array
           items:
@@ -11263,23 +12016,24 @@ components:
           maxLength: 80
         unitType:
           type: string
-          minLength: 1
-          maxLength: 40
+          enum: [bungalow, tent_pitch, caravan_pitch, glamping_tent, room, tiny_house, villa, other]
         capacityAdults:
           type: integer
           format: int32
-          minimum: 0
-          maximum: 50
+          minimum: 1
+          maximum: 20
         capacityChildren:
           type: integer
           format: int32
           minimum: 0
-          maximum: 50
+          maximum: 10
         count:
           type: integer
           format: int32
           minimum: 1
           maximum: 500
+        source:
+          $ref: "#/components/schemas/FieldSource"
         tags:
           type: array
           items:
@@ -11329,7 +12083,7 @@ components:
       additionalProperties: false
     Experience:
       type: object
-      required: [id, placeId, name, tags, version]
+      required: [id, placeId, name, tags, source, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -11340,13 +12094,15 @@ components:
         durationMin:
           type: [integer, "null"]
           format: int32
-          minimum: 0
+          minimum: 15
           maximum: 1440
         minAge:
           type: [integer, "null"]
           format: int32
           minimum: 0
           maximum: 99
+        source:
+          $ref: "#/components/schemas/FieldSource"
         tags:
           type: array
           items:
@@ -11393,22 +12149,24 @@ components:
           $ref: "#/components/schemas/Version"
     ExperienceInput:
       type: object
-      required: [name]
+      required: [name, source]
       properties:
         name:
           type: string
-          minLength: 1
+          minLength: 2
           maxLength: 120
         durationMin:
           type: integer
           format: int32
-          minimum: 0
+          minimum: 15
           maximum: 1440
         minAge:
           type: integer
           format: int32
           minimum: 0
           maximum: 99
+        source:
+          $ref: "#/components/schemas/FieldSource"
         tags:
           type: array
           items:
@@ -11460,18 +12218,20 @@ components:
       properties:
         name:
           type: string
-          minLength: 1
+          minLength: 2
           maxLength: 120
         durationMin:
           type: [integer, "null"]
           format: int32
-          minimum: 0
+          minimum: 15
           maximum: 1440
         minAge:
           type: [integer, "null"]
           format: int32
           minimum: 0
           maximum: 99
+        source:
+          $ref: "#/components/schemas/FieldSource"
         tags:
           type: array
           items:
@@ -11555,6 +12315,11 @@ components:
         validTo:
           type: [string, "null"]
           format: date
+        minNights:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 14
         observedAt:
           type: string
           format: date-time
@@ -11563,6 +12328,11 @@ components:
           enum: [phone, website, onsite, partner]
         observedBy:
           $ref: "#/components/schemas/Uuid"
+        observedByName:
+          type: string
+        subjectName:
+          type: [string, "null"]
+          description: Ünite ya da deneyim adı (tesis geneli fiyatta null).
         retractedAt:
           type: [string, "null"]
           format: date-time
@@ -11572,7 +12342,7 @@ components:
     PriceObservationInput:
       type: object
       description: "`subjectId` yoldaki tesise ait olmalı (AZ-04). `partner` kaynağı yalnız partner şartları izin veriyorsa (İL-11)."
-      required: [subjectType, subjectId, amountKurus, basis, dayType, observedAt, source]
+      required: [subjectType, subjectId, amountKurus, basis, dayType, validFrom, validTo, observedAt, source]
       properties:
         subjectType:
           type: string
@@ -11582,7 +12352,7 @@ components:
         amountKurus:
           type: integer
           format: int64
-          minimum: 0
+          minimum: 1
           maximum: 100000000
         basis:
           type: string
@@ -11596,6 +12366,11 @@ components:
         validTo:
           type: string
           format: date
+        minNights:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 14
         observedAt:
           type: string
           format: date-time
@@ -11605,7 +12380,7 @@ components:
       additionalProperties: false
     Season:
       type: object
-      required: [id, subjectType, subjectId, from, to, recurring, state, observedAt, version]
+      required: [id, subjectType, subjectId, from, to, recurring, state, source, observedAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -11625,6 +12400,9 @@ components:
         state:
           type: string
           enum: [open, closed]
+        source:
+          type: string
+          enum: [phone, website, onsite, partner]
         observedAt:
           type: string
           format: date-time
@@ -11632,7 +12410,7 @@ components:
           $ref: "#/components/schemas/Version"
     SeasonInput:
       type: object
-      required: [subjectType, subjectId, from, to, recurring, state, observedAt]
+      required: [subjectType, subjectId, from, to, recurring, state, source, observedAt]
       properties:
         subjectType:
           type: string
@@ -11650,6 +12428,9 @@ components:
         state:
           type: string
           enum: [open, closed]
+        source:
+          type: string
+          enum: [phone, website, onsite, partner]
         observedAt:
           type: string
           format: date-time
@@ -11669,6 +12450,9 @@ components:
         state:
           type: string
           enum: [open, closed]
+        source:
+          type: string
+          enum: [phone, website, onsite, partner]
         observedAt:
           type: string
           format: date-time
@@ -11704,7 +12488,7 @@ components:
           type: string
           minLength: 1
           maxLength: 300
-          description: "`phone`/`whatsapp`: E.164 (`^\\+90[0-9]{10}$`); `website`/`instagram`: yalnız `https://` URL, userinfo ve port yok (EXT-01); `email`: e-posta."
+          description: "`phone`/`whatsapp`: E.164 (`^\\+90[0-9]{10}$`); `website`: yalnız `https://` URL, userinfo ve port yok (EXT-01); `instagram`: hesap adı ya da `https://www.instagram.com/<hesap>` (hesap adı saklanır); `email`: e-posta."
         verifiedAt:
           type: string
           format: date-time
@@ -11717,7 +12501,7 @@ components:
           type: string
           minLength: 1
           maxLength: 300
-          description: "`phone`/`whatsapp`: E.164 (`^\\+90[0-9]{10}$`); `website`/`instagram`: yalnız `https://` URL, userinfo ve port yok (EXT-01); `email`: e-posta."
+          description: "`phone`/`whatsapp`: E.164 (`^\\+90[0-9]{10}$`); `website`: yalnız `https://` URL, userinfo ve port yok (EXT-01); `instagram`: hesap adı ya da `https://www.instagram.com/<hesap>` (hesap adı saklanır); `email`: e-posta."
         verifiedAt:
           type: [string, "null"]
           format: date-time
@@ -11730,6 +12514,9 @@ components:
       properties:
         pointer:
           type: string
+        label:
+          type: [string, "null"]
+          description: "Liste öğesinin adı (ünite, deneyim, kanal); tekil alanda null."
         before: {}
         after: {}
     Revision:
@@ -11737,6 +12524,11 @@ components:
       required:
         - id
         - placeId
+        - placeName
+        - placeStatus
+        - placeVersion
+        - decision
+        - blockers
         - kind
         - status
         - basePlaceVersion
@@ -11755,7 +12547,8 @@ components:
           enum: [publish, update, republish]
         status:
           type: string
-          enum: [pending, approved, rejected, withdrawn]
+          enum: [pending, approved, rejected, withdrawn, stale]
+          description: "`stale`: gönderimden sonra taslak değişti ya da tesis yayından kalktı; onaylanamaz, yeniden gönderilir (ADM-02 AC4)."
         basePlaceVersion:
           $ref: "#/components/schemas/Version"
         snapshotHash:
@@ -11764,8 +12557,17 @@ components:
           description: "Gönderilen taslağın SHA-256 özeti; onay bu özeti onaylar (ADM-02 AC4)."
         note:
           type: [string, "null"]
+        placeName:
+          type: string
+        placeStatus:
+          type: string
+          enum: [draft, in_review, published, suspended, archived]
+        placeVersion:
+          $ref: "#/components/schemas/Version"
         submittedBy:
           $ref: "#/components/schemas/Uuid"
+        submittedByName:
+          type: string
         submittedAt:
           type: string
           format: date-time
@@ -11776,8 +12578,25 @@ components:
         decidedAt:
           type: [string, "null"]
           format: date-time
+        decidedByName:
+          type: [string, "null"]
         decisionNote:
           type: [string, "null"]
+        decision:
+          type: object
+          description: "Bu yöneticinin karar verip veremeyeceği. `own_submission`: gönderen; `own_edit`: gönderilen taslağı değiştiren (dört göz; BUS-01); `role`: onay rolü yok; `not_pending`: karar verilmiş."
+          required: [allowed, reason]
+          properties:
+            allowed:
+              type: boolean
+            reason:
+              type: [string, "null"]
+              enum: [own_submission, own_edit, role, not_pending, null]
+        blockers:
+          type: array
+          description: "Şu an onayı engelleyen eksikler (yalnız bekleyen revizyonda dolu)."
+          items:
+            $ref: "#/components/schemas/PlaceBlocker"
         diff:
           type: array
           items:
@@ -11931,8 +12750,7 @@ components:
           $ref: "#/components/schemas/Uuid"
         uploadUrl:
           type: string
-          format: uri
-          description: "Karantina bucket'ına önceden imzalı PUT adresi; 5 dk geçerli, tek nesne anahtarı, içerik türü ve boyut imzaya bağlı."
+          description: "Karantinaya PUT adresi (aynı origin'e göreli); 5 dk geçerli. İçerik türü, boyut ve özet `requiredHeaders` içindeki bilete bağlı."
         requiredHeaders:
           type: object
           additionalProperties:
@@ -11977,7 +12795,7 @@ components:
           enum: [awaiting_upload, pending, clean, rejected]
         rejectionReason:
           type: [string, "null"]
-          enum: [signature_mismatch, malware, decode_failed, too_large, dimensions, null]
+          enum: [signature_mismatch, malware, decode_failed, too_large, dimensions, checksum_mismatch, null]
         rights:
           type: [object, "null"]
           properties:
@@ -11998,6 +12816,22 @@ components:
           maximum: 1000
         uploadedBy:
           $ref: "#/components/schemas/Uuid"
+        uploadedByName:
+          type: string
+        placeName:
+          type: string
+        width:
+          type: [integer, "null"]
+          format: int32
+        height:
+          type: [integer, "null"]
+          format: int32
+        exifStripped:
+          type: boolean
+          description: "Yeniden kodlandı ve konum dahil gömülü bilgiler silindi (FIL-02)."
+        published:
+          type: boolean
+          description: Yayındaki tesis sayfasında kullanılıyor.
         createdAt:
           type: string
           format: date-time
@@ -12030,7 +12864,7 @@ components:
       properties:
         url:
           type: string
-          format: uri
+          description: "Aynı origin'e göreli adres (`/admin/v1/media/{mediaId}/content?ticket=…`)."
         expiresAt:
           type: string
           format: date-time

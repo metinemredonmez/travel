@@ -13,6 +13,7 @@ import type { Request, Response } from 'express';
 import type { AdminConfig } from './config.js';
 import { hasCookie, singleCookie } from './cookies.js';
 import { CSRF_HEADER, verifyCsrfToken } from './csrf.js';
+import { parseIdempotencyKey } from './idempotency.js';
 import { ANONYMOUS } from './principal.js';
 import { ProblemException, Problems } from './problem.js';
 import { RateLimiter } from './rate-limit.js';
@@ -203,5 +204,18 @@ export class AdminAccessGuard implements CanActivate {
       actor: adminActor(admin),
     });
     throw new ProblemException(Problems.csrfFailed());
+  }
+}
+
+/** `Idempotency-Key` (G-29; BUS-02): admin spec'indeki `x-idempotency` kuralı. Geçerli anahtar `req.idempotencyKey`'e yazılır. */
+@Injectable()
+export class AdminIdempotencyKeyGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<Request>();
+    const op = adminOperationFor(req);
+    if (!op || op.idempotency === 'none') return true;
+    const key = parseIdempotencyKey(req.headers['idempotency-key'], op.idempotency === 'required');
+    if (key !== undefined) req.idempotencyKey = key;
+    return true;
   }
 }

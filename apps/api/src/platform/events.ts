@@ -381,6 +381,17 @@ export const EVENTS = {
       properties: { smsOutboxId: UUID },
     },
   },
+  // media: karantinadaki dosyanın yüklemesi tamamlandı (ADM-03; FIL-01). Tarama ve yeniden kodlama worker'da.
+  'media.uploaded': {
+    version: 1,
+    aggregate: 'media',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['mediaId'],
+      properties: { mediaId: UUID },
+    },
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENTS;
@@ -415,6 +426,7 @@ export interface EventPayloads {
   'trip.deleted': { tripId: string; deletedByMemberId: string };
   'push.queued': { notificationId: string; deviceId: string };
   'sms.queued': { smsOutboxId: string };
+  'media.uploaded': { mediaId: string };
 }
 
 /** Hava uyarısında bir gün: yalnız eşiği aşan ölçüler (en yüksek saatlik rüzgâr km/sa, yağış olasılığı %). */

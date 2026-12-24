@@ -1,6 +1,7 @@
 // Ortam yapılandırması: eksik ya da geçersiz değer başlangıçta süreci durdurur (EXC-01, fail-closed).
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
-import { isAbsolute } from 'node:path';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative } from 'node:path';
 import { parseTrustedProxies } from './client-ip.js';
 import { parseMailFrom } from './mail-address.js';
 import { parsePhoneCountries } from './phone.js';
@@ -266,6 +267,26 @@ export interface WorkerConfig {
   weather: WeatherConfig;
   routing: RoutingConfig;
   aiReference: AiReferenceConfig;
+  /** Medya deposunun kökü (`MEDIA_STORE_DIR`; ADM-03); api-admin ile aynı dizin. */
+  mediaStoreDir: string;
+}
+
+/**
+ * Medya deposunun kökü (ADM-03; FIL-01, FIL-02). api-admin karantinaya yazar, worker oradan okur: iki süreçte aynı mutlak
+ * yol. staging/prod'da zorunlu; local/ci'de girilmemişse sistemin geçici dizini. Panelin statik dizininin altında olamaz
+ * (dosya web kökünden sunulmaz).
+ */
+function mediaStoreDir(env: NodeJS.ProcessEnv, profile: AppProfile): string {
+  const raw = (env.MEDIA_STORE_DIR ?? '').trim();
+  if (raw === '' && (profile === 'local' || profile === 'ci')) return join(tmpdir(), 'travel-media');
+  const dir = raw === '' ? required(env, 'MEDIA_STORE_DIR').trim() : raw;
+  if (!isAbsolute(dir) || dir === '/') throw new Error('MEDIA_STORE_DIR mutlak yol olmalı');
+  const web = env.ADMIN_STATIC_DIR;
+  if (web !== undefined && web !== '') {
+    const rel = relative(web, dir);
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error('MEDIA_STORE_DIR, ADMIN_STATIC_DIR altında olamaz');
+  }
+  return dir;
 }
 
 function origin(value: string, key: string, profile: string): string {
@@ -656,6 +677,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     weather: weather(env, profile),
     routing: routing(env, profile),
     aiReference: aiReference(env, profile),
+    mediaStoreDir: mediaStoreDir(env, profile),
   };
   requireTransportTls(profile, { DATABASE_URL_WORKER: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
   return config;
@@ -947,6 +969,8 @@ export interface AdminConfig {
   socialEndpoints: SocialEndpoints | null;
   /** Güvenilen vekillerin adresleri (`TRUSTED_PROXY_ADDRESSES`; G-101, NET-03); api ile aynı kural (client-ip.ts). */
   trustedProxies: ReadonlySet<string>;
+  /** Medya deposunun kökü (`MEDIA_STORE_DIR`; ADM-03); worker ile aynı dizin. */
+  mediaStoreDir: string;
 }
 
 export type SocialEndpoints = Record<OidcProviderName, Omit<OidcProviderConfig, 'name' | 'clientId' | 'secret' | 'mobileAudience'>>;
@@ -1126,6 +1150,7 @@ export function loadAdminConfig(env: NodeJS.ProcessEnv = process.env): AdminConf
     smsFileTransport: (profile === 'local' || profile === 'ci') && (env.SMS_TRANSPORT ?? '').trim() === 'file',
     socialEndpoints: socialEndpoints(env, profile),
     trustedProxies: parseTrustedProxies(env.TRUSTED_PROXY_ADDRESSES),
+    mediaStoreDir: mediaStoreDir(env, profile),
   };
   requireTransportTls(profile, { DATABASE_URL_ADMIN: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
   return config;

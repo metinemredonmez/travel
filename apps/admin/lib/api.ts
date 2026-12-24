@@ -34,6 +34,26 @@ export type AnalyticsSummary = AdminSchemas['AnalyticsSummary'];
 export type AnalyticsEventTotals = AnalyticsSummary['events'][number];
 export type SearchDemand = AdminSchemas['SearchDemand'];
 export type DemandRow = AdminSchemas['DemandRow'];
+// ADM-01, ADM-02, ADM-03: tesisler (A-02, A-03), dört göz (A-04), belge doğrulama (A-05), medya (A-07).
+export type CatalogOptions = AdminSchemas['CatalogOptions'];
+export type AdminPlace = AdminSchemas['AdminPlace'];
+export type PlaceBlocker = AdminSchemas['PlaceBlocker'];
+export type PlaceCreateInput = AdminSchemas['PlaceCreateInput'];
+export type PlacePatch = AdminSchemas['PlacePatch'];
+export type FieldSource = AdminSchemas['FieldSource'];
+export type Unit = AdminSchemas['Unit'];
+export type Experience = AdminSchemas['Experience'];
+export type Season = AdminSchemas['Season'];
+export type ContactChannel = AdminSchemas['ContactChannel'];
+export type PriceObservation = AdminSchemas['PriceObservation'];
+export type AdminLicense = AdminSchemas['AdminLicense'];
+export type LicenseListItem = AdminSchemas['LicenseListItem'];
+export type LicenseVerification = AdminSchemas['LicenseVerification'];
+export type Revision = AdminSchemas['Revision'];
+export type DiffEntry = AdminSchemas['DiffEntry'];
+export type AdminMedia = AdminSchemas['AdminMedia'];
+export type UploadRequest = AdminSchemas['UploadRequestInput'];
+export type UploadTicket = AdminSchemas['UploadTicket'];
 export const ADMIN_ROLES: readonly AdminRole[] = ['ops_editor', 'ops_verifier', 'moderator', 'support', 'admin'];
 
 export interface Page<T> {
@@ -49,7 +69,21 @@ export interface AuditQuery {
   action?: string;
   objectType?: string;
   objectId?: string;
+  /** Tesisin bütün işlemleri (A-03): revizyon, belge, fiyat ve medya dahil. */
+  placeId?: string;
   requestId?: string;
+  cursor?: string;
+}
+
+/** Tesis listesi süzgeci (A-02); hepsi sunucuda uygulanır. */
+export interface PlaceQuery {
+  status?: string;
+  regionId?: string;
+  category?: string;
+  q?: string;
+  freshness?: string;
+  license?: string;
+  sort?: string;
   cursor?: string;
 }
 
@@ -115,37 +149,43 @@ const PRE_SESSION = [
   '/admin/v1/auth/social/',
 ];
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** `auto`: ekranın kendiliğinden yenilemesi; sunucu oturumun boşta kalma süresini uzatmaz. */
-async function call<T>(method: Method, path: string, body?: unknown, auto = false): Promise<T> {
+/**
+ * `auto`: ekranın kendiliğinden yenilemesi; sunucu oturumun boşta kalma süresini uzatmaz.
+ * `extra`: isteğe özel başlıklar (`Idempotency-Key`, yükleme bileti).
+ */
+async function call<T>(method: Method, path: string, body?: unknown, auto = false, extra: Record<string, string> = {}): Promise<T> {
   try {
-    return await send<T>(method, path, body, auto);
+    return await send<T>(method, path, body, auto, extra);
   } catch (err) {
     // Token oturuma bağlı: oturum yenilendiyse (giriş, yeniden doğrulama) bir kez yeni token alınıp tekrar denenir.
     if (err instanceof ApiError && err.kind === 'csrf-failed' && method !== 'GET') {
       csrf = null;
-      return send<T>(method, path, body);
+      return send<T>(method, path, body, false, extra);
     }
     throw err;
   }
 }
 
-async function send<T>(method: Method, path: string, body?: unknown, auto = false): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+async function send<T>(method: Method, path: string, body?: unknown, auto = false, extra: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json', ...extra };
   if (auto) headers['X-Background-Refresh'] = '1';
   if (method !== 'GET') {
     if (csrf === null && !PRE_SESSION.some((p) => path.startsWith(p))) await refreshCsrf();
     if (csrf !== null) headers['X-CSRF-Token'] = csrf;
   }
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // Dosya ham gövdeyle gider (ADM-03); türü biletin başlıklarından gelir, yoksa dosyanın kendi türü.
+  const raw = body instanceof Blob;
+  if (raw) headers['Content-Type'] ??= body.type;
+  else if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(path, {
     method,
     headers,
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;
   const json: unknown = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
@@ -164,6 +204,22 @@ export async function refreshCsrf(): Promise<void> {
 
 export function forgetCsrf(): void {
   csrf = null;
+}
+
+/** Adres parçası: kimlik her zaman kodlanır. */
+const seg = encodeURIComponent;
+const idempotent = (key: string): Record<string, string> => ({ 'Idempotency-Key': key });
+const MEDIA_CONTENT = /^\/admin\/v1\/media\/[0-9a-f-]{36}\/content(\?ticket=[\w.~%=-]+)?$/;
+
+/** Taranmış fotoğrafın aynı origin'deki adresi; `<img src>` ile doğrudan çizilir (CSP `img-src 'self'`). */
+export function mediaContentUrl(mediaId: string): string {
+  return `/admin/v1/media/${seg(mediaId)}/content`;
+}
+
+/** Sunucunun verdiği yükleme ve indirme adresi yalnız kendi medya yolumuz olabilir; başka adrese dosya gitmez. */
+function ownMediaUrl(url: string): string {
+  if (!MEDIA_CONTENT.test(url)) throw new Error('Medya adresi beklenen yolda değil');
+  return url;
 }
 
 export const api = {
@@ -246,6 +302,83 @@ export const api = {
   analyticsSummary: (q: { weeks: number; days: number }) =>
     call<AnalyticsSummary>('GET', `/admin/v1/analytics/summary?${qs({ weeks: String(q.weeks), days: String(q.days) })}`),
   searchDemand: (days: number) => call<SearchDemand>('GET', `/admin/v1/analytics/demand?${qs({ days: String(days) })}`),
+  // A-02, A-03 Tesisler (ADM-01). Yazılan değer taslağa gider; yayın ancak onaylı revizyonla değişir (ADM-02).
+  catalogOptions: () => call<CatalogOptions>('GET', '/admin/v1/catalog/options'),
+  places: (q: PlaceQuery) => call<Page<AdminPlace>>('GET', `/admin/v1/places?${qs({ ...q, limit: '50' })}`),
+  place: (placeId: string) => call<AdminPlace>('GET', `/admin/v1/places/${seg(placeId)}`),
+  createPlace: (input: PlaceCreateInput, key: string) => call<AdminPlace>('POST', '/admin/v1/places', input, false, idempotent(key)),
+  updatePlace: (placeId: string, input: PlacePatch) => call<AdminPlace>('PATCH', `/admin/v1/places/${seg(placeId)}`, input),
+  suspendPlace: (placeId: string, input: AdminSchemas['SuspendInput'], key: string) =>
+    call<AdminPlace>('POST', `/admin/v1/places/${seg(placeId)}/suspend`, input, false, idempotent(key)),
+  archivePlace: (placeId: string, input: AdminSchemas['ArchiveInput']) => call<AdminPlace>('POST', `/admin/v1/places/${seg(placeId)}/archive`, input),
+  units: async (placeId: string) => (await call<{ items: Unit[] }>('GET', `/admin/v1/places/${seg(placeId)}/units`)).items,
+  createUnit: (placeId: string, input: AdminSchemas['UnitInput']) => call<Unit>('POST', `/admin/v1/places/${seg(placeId)}/units`, input),
+  updateUnit: (unitId: string, input: AdminSchemas['UnitPatch']) => call<Unit>('PATCH', `/admin/v1/units/${seg(unitId)}`, input),
+  deleteUnit: (unitId: string, version: number) => call<void>('DELETE', `/admin/v1/units/${seg(unitId)}?${qs({ version: String(version) })}`),
+  experiences: async (placeId: string) => (await call<{ items: Experience[] }>('GET', `/admin/v1/places/${seg(placeId)}/experiences`)).items,
+  createExperience: (placeId: string, input: AdminSchemas['ExperienceInput']) =>
+    call<Experience>('POST', `/admin/v1/places/${seg(placeId)}/experiences`, input),
+  updateExperience: (experienceId: string, input: AdminSchemas['ExperiencePatch']) =>
+    call<Experience>('PATCH', `/admin/v1/experiences/${seg(experienceId)}`, input),
+  deleteExperience: (experienceId: string, version: number) =>
+    call<void>('DELETE', `/admin/v1/experiences/${seg(experienceId)}?${qs({ version: String(version) })}`),
+  seasons: async (placeId: string) => (await call<{ items: Season[] }>('GET', `/admin/v1/places/${seg(placeId)}/seasons`)).items,
+  createSeason: (placeId: string, input: AdminSchemas['SeasonInput']) => call<Season>('POST', `/admin/v1/places/${seg(placeId)}/seasons`, input),
+  updateSeason: (seasonId: string, input: AdminSchemas['SeasonPatch']) => call<Season>('PATCH', `/admin/v1/seasons/${seg(seasonId)}`, input),
+  deleteSeason: (seasonId: string, version: number) => call<void>('DELETE', `/admin/v1/seasons/${seg(seasonId)}?${qs({ version: String(version) })}`),
+  contactChannels: async (placeId: string) =>
+    (await call<{ items: ContactChannel[] }>('GET', `/admin/v1/places/${seg(placeId)}/contact-channels`)).items,
+  createContactChannel: (placeId: string, input: AdminSchemas['ContactChannelInput']) =>
+    call<ContactChannel>('POST', `/admin/v1/places/${seg(placeId)}/contact-channels`, input),
+  updateContactChannel: (channelId: string, input: AdminSchemas['ContactChannelPatch']) =>
+    call<ContactChannel>('PATCH', `/admin/v1/contact-channels/${seg(channelId)}`, input),
+  deleteContactChannel: (channelId: string, version: number) =>
+    call<void>('DELETE', `/admin/v1/contact-channels/${seg(channelId)}?${qs({ version: String(version) })}`),
+  priceObservations: (placeId: string, cursor?: string) =>
+    call<Page<PriceObservation>>('GET', `/admin/v1/places/${seg(placeId)}/price-observations?${qs({ cursor, limit: '50' })}`),
+  createPriceObservation: (placeId: string, input: AdminSchemas['PriceObservationInput']) =>
+    call<PriceObservation>('POST', `/admin/v1/places/${seg(placeId)}/price-observations`, input),
+  retractPriceObservation: (observationId: string) => call<void>('DELETE', `/admin/v1/price-observations/${seg(observationId)}`),
+  // A-05 Belge doğrulama (ADM-02; İL-01). Belgesi girilmemiş tesiste okuma 404 döner.
+  licenses: (q: { status?: string; q?: string; cursor?: string }) =>
+    call<Page<LicenseListItem>>('GET', `/admin/v1/licenses?${qs({ ...q, limit: '50' })}`),
+  license: async (placeId: string): Promise<AdminLicense | null> => {
+    try {
+      return await call<AdminLicense>('GET', `/admin/v1/places/${seg(placeId)}/license`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+  saveLicense: (placeId: string, input: AdminSchemas['LicenseInput']) => call<AdminLicense>('PUT', `/admin/v1/places/${seg(placeId)}/license`, input),
+  licenseVerifications: async (placeId: string) =>
+    (await call<{ items: LicenseVerification[] }>('GET', `/admin/v1/places/${seg(placeId)}/license/verifications`)).items,
+  verifyLicense: (placeId: string, input: AdminSchemas['LicenseVerificationInput']) =>
+    call<LicenseVerification>('POST', `/admin/v1/places/${seg(placeId)}/license/verifications`, input),
+  // A-04 Dört göz kuyruğu (ADM-02).
+  revisions: (q: { status?: string; placeId?: string; cursor?: string }) =>
+    call<Page<Revision>>('GET', `/admin/v1/revisions?${qs({ ...q, limit: '50' })}`),
+  revision: (revisionId: string) => call<Revision>('GET', `/admin/v1/revisions/${seg(revisionId)}`),
+  submitRevision: (placeId: string, input: AdminSchemas['RevisionSubmitInput'], key: string) =>
+    call<Revision>('POST', `/admin/v1/places/${seg(placeId)}/revisions`, input, false, idempotent(key)),
+  approveRevision: (revisionId: string, input: AdminSchemas['RevisionDecisionInput']) =>
+    call<Revision>('POST', `/admin/v1/revisions/${seg(revisionId)}/approve`, input),
+  rejectRevision: (revisionId: string, input: AdminSchemas['RevisionRejectInput']) =>
+    call<Revision>('POST', `/admin/v1/revisions/${seg(revisionId)}/reject`, input),
+  withdrawRevision: (revisionId: string, input: AdminSchemas['RevisionDecisionInput']) =>
+    call<Revision>('POST', `/admin/v1/revisions/${seg(revisionId)}/withdraw`, input),
+  // A-07 Medya (ADM-03; FIL-01 – FIL-04): bilet → ham dosya → tarama. Tarama bitene kadar dosya karantinadadır.
+  media: (q: { kind?: string; scanState?: string; placeId?: string; cursor?: string }) =>
+    call<Page<AdminMedia>>('GET', `/admin/v1/media?${qs({ ...q, limit: '50' })}`),
+  placeMedia: async (placeId: string) => (await call<{ items: AdminMedia[] }>('GET', `/admin/v1/places/${seg(placeId)}/media`)).items,
+  mediaItem: (mediaId: string, auto = false) => call<AdminMedia>('GET', `/admin/v1/media/${seg(mediaId)}`, undefined, auto),
+  requestUpload: (input: UploadRequest) => call<UploadTicket>('POST', '/admin/v1/media/uploads', input),
+  putUpload: (ticket: UploadTicket, file: Blob) => call<void>('PUT', ownMediaUrl(ticket.uploadUrl), file, false, ticket.requiredHeaders),
+  completeUpload: (mediaId: string) => call<AdminMedia>('POST', `/admin/v1/media/${seg(mediaId)}/complete`),
+  updateMedia: (mediaId: string, input: AdminSchemas['MediaPatch']) => call<AdminMedia>('PATCH', `/admin/v1/media/${seg(mediaId)}`, input),
+  deleteMedia: (mediaId: string, version: number) => call<void>('DELETE', `/admin/v1/media/${seg(mediaId)}?${qs({ version: String(version) })}`),
+  /** Kanıtın 60 saniyelik adresi; her açılış denetim kaydına yazılır. */
+  evidenceUrl: async (mediaId: string) => ownMediaUrl((await call<AdminSchemas['SignedDownload']>('POST', `/admin/v1/media/${seg(mediaId)}/download-url`)).url),
   logout: async () => {
     await call<void>('POST', '/admin/v1/auth/logout');
     forgetCsrf();

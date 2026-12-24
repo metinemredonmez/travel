@@ -6,7 +6,8 @@
 // BACKUP_KEY (32 bayt base64), BACKUP_KEY_VERSION; doğrulama hedefi DATABASE_URL_RESTORE
 // (adı `_restore` ile biten ayrı veritabanı); PG_BIN pg_dump / pg_restore dizini (sunucu ana sürümüyle uyumlu).
 import { mkdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { backup, parseKey, runPostRestore, verify } from './backup.ts';
 import { loadDistricts } from './load-districts.ts';
@@ -40,7 +41,8 @@ switch (command) {
     await migrator.reset();
     break;
   case 'seed-synthetic':
-    await seedWithOperations({ connectionString, profile: process.env.APP_PROFILE });
+    // Depo yolu api ve worker ile aynı kuralla çözülür (config.ts `mediaStoreDir`): yerelde boşsa sistemin geçici dizini.
+    await seedWithOperations({ connectionString, profile: process.env.APP_PROFILE, mediaDir: process.env.MEDIA_STORE_DIR?.trim() || join(tmpdir(), 'travel-media') });
     break;
   case 'load-districts': {
     const file = process.argv[3];

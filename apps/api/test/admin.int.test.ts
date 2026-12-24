@@ -433,7 +433,7 @@ test('api-admin istemci API\'sini sunmaz; panel HTML\'i özetli CSP ile gelir', 
   assert.equal(api.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
 });
 
-test('veritabanı rolleri ayrı: app_api admin tablolarını, app_admin katalog ve kullanıcı tablolarını okuyamaz', async () => {
+test('veritabanı rolleri ayrı: app_api admin tablolarını, app_admin kataloğa doğrudan yazamaz ve kullanıcı tablolarını okuyamaz', async () => {
   const denied = async (url: string | undefined, sql: string): Promise<string> => {
     assert.ok(url, 'test veritabanı adresi');
     const c = new pg.Client({ connectionString: url });
@@ -449,7 +449,9 @@ test('veritabanı rolleri ayrı: app_api admin tablolarını, app_admin katalog 
   };
   assert.equal(await denied(process.env.DATABASE_URL_API_TEST, 'SELECT 1 FROM identity.admin_session LIMIT 1'), '42501');
   assert.equal(await denied(process.env.DATABASE_URL_API_TEST, 'SELECT 1 FROM identity.admin_user LIMIT 1'), '42501');
-  assert.equal(await denied(process.env.DATABASE_URL_ADMIN_TEST, 'SELECT 1 FROM catalog.place LIMIT 1'), '42501');
+  // 0072: panel tesisi okur; yayın durumunu yalnız onay fonksiyonu değiştirir (ADM-02, BUS-01).
+  assert.equal(await denied(process.env.DATABASE_URL_ADMIN_TEST, 'SELECT 1 FROM catalog.place LIMIT 1'), 'ok');
+  assert.equal(await denied(process.env.DATABASE_URL_ADMIN_TEST, `UPDATE catalog.place SET status = 'published' WHERE false`), '42501');
   assert.equal(await denied(process.env.DATABASE_URL_ADMIN_TEST, 'SELECT 1 FROM identity.app_user LIMIT 1'), '42501');
   assert.equal(await denied(process.env.DATABASE_URL_ADMIN_TEST, 'SELECT 1 FROM identity.admin_session LIMIT 1'), 'ok');
   // app_admin rol atayamaz: ilk admin yalnız CLI ve migrator ile (ADM-07 dört göz).

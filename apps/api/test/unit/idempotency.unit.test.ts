@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import type { ExecutionContext } from '@nestjs/common';
 import {
   canonicalJson,
-  IdempotencyKeyGuard,
   parseIdempotencyKey,
   requestFingerprint,
 } from '../../src/platform/idempotency.js';
+import { IdempotencyKeyGuard } from '../../src/platform/idempotency-guard.js';
 import { ProblemException } from '../../src/platform/problem.js';
 
 const problemCode = (fn: () => unknown): string => {

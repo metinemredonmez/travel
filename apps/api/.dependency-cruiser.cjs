@@ -71,7 +71,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^src/(api\\.module|main|bootstrap)\\.ts$' },
       to: {
-        path: ['^src/platform/worker/', '^src/modules/[^/]+/(worker|[^/]+\\.handler|[^/]+-worker\\.module|mail-transport)\\.ts$', 'node_modules/bullmq/'],
+        path: ['^src/platform/worker/', '^src/modules/[^/]+/(worker|[^/]+\\.handler|[^/]+-worker\\.module|mail-transport)\\.ts$', '^src/modules/media/image-', 'node_modules/bullmq/'],
         reachable: true,
       },
     },
@@ -84,7 +84,7 @@ module.exports = {
         path: [
           '\\.controller\\.ts$',
           '^src/(api\\.module|bootstrap|main)\\.ts$',
-          '^src/platform/(platform\\.module|access|body|csrf|cookies|query-params|rate-limit|idempotency|problem\\.filter)\\.ts$',
+          '^src/platform/(platform\\.module|access|body|csrf|cookies|query-params|rate-limit|idempotency|idempotency-guard|problem\\.filter)\\.ts$',
           'node_modules/@nestjs/platform-express/',
           'node_modules/express/',
         ],
@@ -119,10 +119,12 @@ module.exports = {
       to: {
         path: [
           '^src/(api\\.module|bootstrap|main|worker|worker-app|worker\\.module)\\.ts$',
-          '^src/platform/(platform\\.module|access|captcha|idempotency|analytics)\\.ts$',
+          '^src/platform/(platform\\.module|access|captcha|idempotency-guard|analytics)\\.ts$',
           '^src/platform/worker/',
           '^src/modules/(?!backoffice/)[^/]+/[^/]+\\.controller\\.ts$',
           '^src/modules/[^/]+/worker\\.ts$',
+          // Yüklenen görsel yalnız worker'ın alt sürecinde çözülür (FIL-02).
+          '^src/modules/media/(image-|[^/]+\\.handler)',
           'node_modules/bullmq/',
         ],
         reachable: true,

@@ -156,7 +156,7 @@ test('worker yapılandırması: ayrı DB rolü, dosyaya e-posta yalnız local/ci
   assert.throws(() => loadWorkerConfig({ ...local, SMS_TRANSPORT: 'file' }), /SMS_FILE_DIR/);
   assert.throws(() => loadWorkerConfig({ ...local, SMS_TRANSPORT: 'file', SMS_FILE_DIR: 'goreli' }), /mutlak/);
   assert.throws(() => loadWorkerConfig({ ...local, SMS_TRANSPORT: 'netgsm' }), /SMS_TRANSPORT/);
-  const prod = { ...local, APP_PROFILE: 'prod', APP_PUBLIC_ORIGIN: 'https://ornek.app' };
+  const prod = { ...local, APP_PROFILE: 'prod', APP_PUBLIC_ORIGIN: 'https://ornek.app', MEDIA_STORE_DIR: '/var/lib/ornek/media' };
   assert.throws(() => loadWorkerConfig(prod), /yalnız local\/ci/);
   assert.throws(() => loadWorkerConfig({ ...prod, APP_PUBLIC_ORIGIN: 'http://ornek.app' }), /https/);
   assert.throws(() => loadWorkerConfig({ ...prod, MAIL_TRANSPORT: 'ses', OUTBOX_POLL_MS: '20' }), /MAIL_TRANSPORT/);

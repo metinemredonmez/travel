@@ -11,6 +11,7 @@ import { latLngToCell } from 'h3-js';
 import pg from 'pg';
 import { loadDistricts } from '../src/load-districts.ts';
 import { loadMigrations, Migrator } from '../src/migrator.ts';
+import { SAMPLE_IDS } from '../src/seed-catalog.ts';
 import { seedWithOperations } from '../src/seed-operations.ts';
 import { SYNTHETIC_IDS as S, seedSynthetic } from '../src/seed-synthetic.ts';
 
@@ -753,6 +754,39 @@ const APP_API_PRIVILEGES = [
 
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
+  // Medya işleme ve süpürme (ADM-03; 0072): sonuç alanlarını yazar; tür, tesis, yükleyen ve hak kaydını yazamaz, satır silemez.
+  'media.media(created_at):SELECT',
+  'media.media(declared_mime):SELECT',
+  'media.media(deleted_at):SELECT',
+  'media.media(deleted_at):UPDATE',
+  'media.media(exif_stripped):UPDATE',
+  'media.media(files_removed_at):SELECT',
+  'media.media(files_removed_at):UPDATE',
+  'media.media(final_key):SELECT',
+  'media.media(final_key):UPDATE',
+  'media.media(final_prefix):SELECT',
+  'media.media(final_prefix):UPDATE',
+  'media.media(height):UPDATE',
+  'media.media(id):SELECT',
+  'media.media(kind):SELECT',
+  'media.media(place_id):SELECT',
+  'media.media(processed_at):UPDATE',
+  'media.media(quarantine_key):SELECT',
+  'media.media(reject_reason):UPDATE',
+  'media.media(scanned_at):UPDATE',
+  'media.media(sha256):SELECT',
+  'media.media(size_bytes):SELECT',
+  'media.media(size_bytes):UPDATE',
+  'media.media(sniffed_mime):UPDATE',
+  'media.media(state):SELECT',
+  'media.media(state):UPDATE',
+  'media.media(updated_at):UPDATE',
+  'media.media(upload_expires_at):SELECT',
+  'media.media(uploaded_at):SELECT',
+  'media.media(version):SELECT',
+  'media.media(version):UPDATE',
+  'media.media(width):UPDATE',
+  'schema:media:USAGE',
   'function:radar.purge_expired_searches(integer):EXECUTE',
   'function:radar.purge_expired_shares(integer):EXECUTE',
   // Analitik saklaması (PLT-01): yalnız süresi geçen satırları silen fonksiyon.
@@ -1154,6 +1188,14 @@ test('sentetik fikstür: yalnız local/ci/staging; idempotent; taslak görünmez
   assert.equal(await visibleToApi(S.placeDraft), false);
 });
 
+/** Panel örneklerinin silinebilen satırları: sonraki testler ve API testleri boş tablo bekler. */
+async function clearOperationRows(): Promise<void> {
+  await query(migratorUrl, `DELETE FROM trips.trip WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
+  for (const table of ['platform.job_run', 'platform.retention_run', 'notifications.email_outbox', 'notifications.sms_outbox', 'platform.analytics_event', 'platform.analytics_counter', 'radar.radar_search']) {
+    await query(migratorUrl, `DELETE FROM ${table}`);
+  }
+}
+
 test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklenince çoğalmaz, yalın fikstür onları yazmaz', async () => {
   const counts = async () =>
     (
@@ -1196,11 +1238,7 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   // Kişiye ulaşabilecek adres yok (LOG-02).
   const open = await query(migratorUrl, `SELECT 1 FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%' AND to_address NOT LIKE '%@synthetic.invalid'`);
   assert.equal(open.length, 0);
-  // Sonraki testler boş tablo bekler: silinebilenler temizlenir.
-  await query(migratorUrl, `DELETE FROM trips.trip WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
-  for (const table of ['platform.job_run', 'platform.retention_run', 'notifications.email_outbox', 'notifications.sms_outbox', 'platform.analytics_event', 'platform.analytics_counter', 'radar.radar_search']) {
-    await query(migratorUrl, `DELETE FROM ${table}`);
-  }
+  await clearOperationRows();
 });
 
 test('İL-01 katman 1: belgesiz konaklama yayımlanamaz; belge aynı transaction\'da doğrulanırsa yayımlanır', async () => {
@@ -8128,7 +8166,8 @@ test('Admin oturumu (0060; AUT-01, SES-01, SES-02, SES-04, AZ-05, DAT-01): ilk a
     admin_seen: true,
     admin_state: false,
     admin_overview: true,
-    admin_place: false,
+    // 0072'den beri panel tesisi okur (yazamaz; kendi testi aşağıda).
+    admin_place: true,
     api_session: false,
     api_overview: false,
     worker_step: true,
@@ -9588,7 +9627,8 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     user_insert: false,
     mail_insert: false,
     mail_select: false,
-    outbox_insert: false,
+    // 0072: yalnız yayın ve medya olayı ekler (tetikleyici); gönderim olayı yazamaz.
+    outbox_insert: true,
     admin_reset_fn: true,
     admin_complete_fn: true,
     admin_mail_fn: true,
@@ -10598,4 +10638,112 @@ test('Raporlar (0071; ADM-10, A-20, G-16; AZ-05, DAT-01): North Star haftaları 
   assert.deepEqual(back, { f: null, n: null });
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Tesis, revizyon, belge ve medya (0072; ADM-01, ADM-02, ADM-03; AZ-05, BUS-01, BUS-02, FIL-02): örnekler her durumu gösterir; dört göz, belge ve sürüm kuralı fonksiyonda; panel yayın tablosuna, tarama sonucuna ve gönderim olayına yazamaz; tekrar anahtarı role göre ayrı; örnek veriyle geri alınabilir', async () => {
+  const load = () => seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const states = async (sql: string) => (await query<{ s: string }>(migratorUrl, `SELECT DISTINCT ${sql} ORDER BY 1`)).map((r) => r.s);
+  await load();
+  await load();
+  assert.deepEqual(await states('status AS s FROM catalog.place WHERE is_synthetic'), ['archived', 'draft', 'in_review', 'published', 'suspended']);
+  assert.deepEqual(await states('status AS s FROM catalog.revision'), ['approved', 'pending', 'rejected', 'stale', 'withdrawn']);
+  assert.deepEqual(await states('state AS s FROM media.media'), ['clean', 'pending', 'rejected']);
+  assert.deepEqual(await states('verification_status AS s FROM catalog.license'), ['expired', 'invalid', 'unverified', 'verified']);
+  assert.equal((await query(migratorUrl, `SELECT 1 FROM catalog.place p LEFT JOIN catalog.place_draft d ON d.place_id = p.id WHERE p.is_synthetic AND d.place_id IS NULL`)).length, 0);
+  const P = SAMPLE_IDS;
+  const revisionOf = async (place: string) => (await query<{ id: string }>(migratorUrl, `SELECT id FROM catalog.revision WHERE place_id = '${place}' AND status = 'pending'`))[0]?.id ?? '';
+  const [ready, licensed, cafe] = [await revisionOf(P.placeReady), await revisionOf(P.placeLicensePending), await revisionOf(S.placeCafe)];
+
+  // Panelin oturumu: aktör yalnız oturumdan çözülür; rolü olmayan oturum hiçbir fonksiyonu çalıştıramaz.
+  const session = (admin: string, n: string) => `INSERT INTO identity.admin_session (id, token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+     VALUES ('01900000-0000-7000-8002-00000000000${n}', decode(repeat('d${n}', 32), 'hex'), '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours')`;
+  const [editor, verifier, other] = ['1', '2', '3'].map((n) => `'01900000-0000-7000-8002-00000000000${n}'::uuid`);
+  type Q = <T extends pg.QueryResultRow>(sql: string) => Promise<T[]>;
+  const open = async (q: Q) => {
+    await q(session(S.adminSubmitter, '1'));
+    await q(session(S.adminVerifier, '2'));
+    await q(session(S.adminApprover, '3'));
+  };
+  const decide = (who: string | undefined, revision: string, action: string, version = 1, note = 'NULL') =>
+    `SELECT catalog.admin_decide_revision(${who}, '${revision}', '${action}', ${version}, ${note}, 'db-test', NULL) AS r`;
+  const verify = (over: Partial<Record<'who' | 'version' | 'number' | 'match' | 'at', string>> = {}) =>
+    `SELECT catalog.admin_verify_license(${over.who ?? verifier}, '${P.placeLicensePending}', ${over.version ?? '1'}, 'verified', 'simple_accommodation',
+       '${over.number ?? 'SYN-000012'}', '${over.match ?? 'exact'}', ${over.at ?? "now() - interval '1 hour'"},
+       (SELECT id FROM media.media WHERE place_id = '${P.placeLicensePending}' AND kind = 'license_evidence'), NULL, 'db-test', NULL) AS r`;
+
+  await inRollback(async ({ q, fail }) => {
+    await open(q);
+    // Rol: editör ve destek karar veremez; doğrulayan gönderemez.
+    assert.match(await fail(decide(editor, ready, 'approve')), /^42501:not-admin/);
+    assert.match(await fail(decide(other, ready, 'reject', 1, "'neden'")), /^42501:not-admin/);
+    assert.match(await fail(`SELECT catalog.admin_submit_revision(${verifier}, '${P.placeIncomplete}', 'publish', 1, NULL, 'db-test', NULL)`), /^42501:not-admin/);
+    // Dört göz: iki rolü birden taşıyan kişi de kendi girdiğini onaylayamaz, belgesini doğrulayamaz (BUS-01).
+    await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${S.adminSubmitter}', 'ops_verifier', 'bootstrap')`);
+    assert.match(await fail(decide(editor, ready, 'approve')), /^42501:four-eyes-violation/);
+    assert.match(await fail(verify({ who: editor })), /^42501:four-eyes-violation/);
+    // Belge olmadan onay yok; yanlış numara, uymayan unvan ve gelecekteki sorgu anı kabul edilmez.
+    assert.match(await fail(decide(verifier, licensed, 'approve')), /^22023:precondition:license_unverified/);
+    assert.match(await fail(verify({ number: 'SYN-000099' })), /^22023:precondition:license_mismatch/);
+    assert.match(await fail(verify({ match: 'mismatch' })), /^22023:precondition:title_mismatch/);
+    assert.match(await fail(verify({ at: "now() + interval '1 hour'" })), /^22023:precondition:queried_at_range/);
+    assert.match(await fail(verify({ version: '2' })), /^55000:version-conflict/);
+    await q(verify());
+    // Aynı kanıt ikinci sorguda kullanılamaz.
+    assert.match(await fail(verify({ version: '2' })), /^22023:precondition:evidence_used/);
+    assert.deepEqual((await q<{ r: { outcome: string } }>(decide(verifier, licensed, 'approve')))[0]?.r.outcome, 'approved');
+    assert.equal((await q<{ r: { published: boolean } }>(decide(verifier, ready, 'approve')))[0]?.r.published, true);
+    assert.equal((await q<{ r: { published: boolean } }>(decide(verifier, cafe, 'approve')))[0]?.r.published, false);
+    assert.match(await fail('SET CONSTRAINTS ALL IMMEDIATE'), /^ok/);
+    assert.deepEqual(await q(`SELECT status, field_sources ? '/bookingPolicy' AS booking, deposit_percent FROM catalog.place WHERE id = '${P.placeLicensePending}'`), [{ status: 'published', booking: true, deposit_percent: 25 }]);
+    assert.deepEqual(await q(`SELECT count(*)::integer AS n FROM catalog.v_published_media WHERE place_id = '${S.placeCafe}'`), [{ n: 1 }]);
+    // Karar bir kez verilir (BUS-02); düzenleyen listesi yeni dönem için boşalır.
+    assert.match(await fail(decide(verifier, ready, 'reject', 2, "'neden'")), /^55000:invalid-state:revision_approved/);
+    assert.match(await fail(`UPDATE catalog.revision SET decision_note = 'x', version = version + 1 WHERE id = '${ready}'`), /^55000/);
+    assert.deepEqual(await q(`SELECT cardinality(editor_ids) AS n FROM catalog.place_draft WHERE place_id = '${P.placeReady}'`), [{ n: 0 }]);
+    // Askıya alma tek kişiyle ve hemen; arşivlenen tesisin belge numarası serbest kalır.
+    assert.deepEqual((await q<{ r: unknown }>(`SELECT catalog.admin_unpublish_place(${verifier}, '${P.placeLicensePending}', 'suspend', 'ops', NULL, NULL, NULL, 'db-test', NULL) AS r`))[0]?.r, { unpublished: true });
+    await q(`SELECT catalog.admin_unpublish_place(${verifier}, '${P.placeLicensePending}', 'archive', 'x', NULL, (SELECT version FROM catalog.place_draft WHERE place_id = '${P.placeLicensePending}'), NULL, 'db-test', NULL)`);
+    assert.equal((await q(`SELECT 1 FROM catalog.license WHERE place_id = '${P.placeLicensePending}' AND superseded_at IS NULL`)).length, 0);
+    // Kapanan oturum artık kimseyi temsil etmez.
+    await q(`UPDATE identity.admin_session SET revoked_at = now(), revoke_reason = 'logout' WHERE id = ${verifier}`);
+    assert.match(await fail(decide(verifier, cafe, 'approve')), /^42501:not-admin/);
+  });
+  // Gönderimden sonra değişen taslak onaylanamaz: revizyon geçersiz olur, tesis taslağa döner.
+  await inRollback(async ({ q }) => {
+    await open(q);
+    await q(`UPDATE catalog.place_draft SET document = document || '{"description": "değişti"}', version = version + 1 WHERE place_id = '${P.placeReady}'`);
+    assert.equal((await q<{ r: { outcome: string } }>(decide(verifier, ready, 'approve')))[0]?.r.outcome, 'stale');
+    assert.deepEqual(await q(`SELECT p.status, r.status AS revision FROM catalog.place p JOIN catalog.revision r ON r.place_id = p.id WHERE p.id = '${P.placeReady}'`), [{ status: 'draft', revision: 'stale' }]);
+  });
+
+  // Panelin veritabanı rolü (AZ-05): yayın tablosu, karar, belge ve tarama sonucu yalnız fonksiyon ya da worker ile.
+  const denied = [
+    `UPDATE catalog.place SET status = 'published' WHERE id = '${P.placeReady}'`, `INSERT INTO catalog.revision (place_id) VALUES ('${P.placeReady}')`,
+    `UPDATE catalog.revision SET status = 'approved' WHERE id = '${ready}'`, `UPDATE catalog.license SET verification_status = 'verified'`,
+    `DELETE FROM catalog.price_observation`, `DELETE FROM catalog.place_draft`, `INSERT INTO catalog.place_media (place_id) VALUES ('${P.placeReady}')`,
+    `UPDATE media.media SET state = 'clean'`, `UPDATE media.media SET kind = 'place_photo'`, `DELETE FROM media.media`, 'SELECT payload FROM platform.outbox LIMIT 1',
+    `SELECT catalog.apply_place_document('${P.placeReady}', '{}', NULL, NULL)`, `SELECT catalog.stale_pending_revision('${P.placeReady}')`,
+    // Taslak yazılır ama düzenleyen ve sürüm kaydı atlanamaz (0072 tetikleyicisi).
+    `UPDATE catalog.place_draft SET document = '{}' WHERE place_id = '${P.placeReady}'`, `UPDATE catalog.place_draft SET editor_ids = '{}' WHERE place_id = '${P.placeReady}'`,
+  ];
+  for (const sql of denied) await assert.rejects(query(adminUrl, sql), (e: unknown) => (e as { code?: string }).code === '42501', sql);
+
+  // Tekrar anahtarı: panel istemci satırını, istemci API'si panel satırını göremez ve yazamaz (G-29).
+  const columns = (await query<{ c: string }>(migratorUrl, `SELECT string_agg(attname, ',' ORDER BY attnum) AS c FROM pg_attribute WHERE attrelid = 'platform.idempotency_key'::regclass AND attnum > 0 AND NOT attisdropped`))[0]?.c ?? '';
+  assert.ok(columns.includes('actor_kind'), columns);
+  assert.deepEqual(
+    (await query<{ p: string }>(migratorUrl, `SELECT polname || ':' || polroles::regrole[]::text || ':' || pg_get_expr(polqual, polrelid) || ':' || pg_get_expr(polwithcheck, polrelid) AS p FROM pg_policy WHERE polrelid = 'platform.idempotency_key'::regclass ORDER BY 1`)).map((r) => r.p),
+    [`idempotency_admin:{app_admin}:(actor_kind = 'admin'::text):(actor_kind = 'admin'::text)`, `idempotency_client:{app_api}:(actor_kind <> 'admin'::text):(actor_kind <> 'admin'::text)`],
+  );
+  assert.deepEqual(await query(migratorUrl, `SELECT relrowsecurity AS on FROM pg_class WHERE oid = 'platform.idempotency_key'::regclass`), [{ on: true }]);
+
+  // Geri alma örnek veri dururken de çalışır; yeniden uygulanınca her tesis yayındaki içeriğiyle taslak alır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 72).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regclass('catalog.revision')::text AS r, to_regclass('catalog.place_draft')::text AS d`), [{ r: null, d: null }]);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  assert.equal((await query(migratorUrl, `SELECT 1 FROM catalog.place p LEFT JOIN catalog.place_draft d ON d.place_id = p.id WHERE d.place_id IS NULL`)).length, 0);
+  // Örnek planların kararı sentetik tesise bağlıdır: önce onlar silinir, sonra yalın fikstür yüklenir.
+  await clearOperationRows();
+  await seed();
 });

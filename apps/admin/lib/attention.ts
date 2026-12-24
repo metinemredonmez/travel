@@ -2,8 +2,8 @@
 // beslenir; ikisi ayrı şey söylemez. Saf fonksiyon: metin ve yetki süzgeci çağıranda.
 import type { AdminOverview } from './api';
 
-export type AttentionKey = 'worker' | 'reports' | 'jobs' | 'paused' | 'outbox' | 'email' | 'retention' | 'licenses' | 'freshness';
-export type AttentionTile = 'reports' | 'licenses' | 'freshness' | 'jobs' | 'outbox' | 'email' | 'retention';
+export type AttentionKey = 'worker' | 'reports' | 'jobs' | 'paused' | 'outbox' | 'email' | 'retention' | 'revisions' | 'licenses' | 'freshness';
+export type AttentionTile = 'reports' | 'revisions' | 'licenses' | 'freshness' | 'jobs' | 'outbox' | 'email' | 'retention';
 
 export interface AttentionItem {
   key: AttentionKey;
@@ -27,6 +27,7 @@ export function attentionItems(d: AdminOverview): AttentionItem[] {
     { key: 'email', tile: 'email', on: d.email.failed > 0, count: d.email.failed, href: '/gonderimler', tone: 'neg' },
     { key: 'retention', tile: 'retention', on: d.retention.errorsLast24h > 0, count: d.retention.errorsLast24h, href: '/sistem#saklama', tone: 'neg' },
     { key: 'paused', tile: 'jobs', on: d.jobs.pausedQueues > 0, count: d.jobs.pausedQueues, href: '/sistem', tone: 'warn' },
+    { key: 'revisions', tile: 'revisions', on: d.revisions.pending > 0, count: d.revisions.pending, href: '/dogrulama', tone: 'warn' },
     { key: 'licenses', tile: 'licenses', on: d.licenses.expiringIn30Days > 0, count: d.licenses.expiringIn30Days, href: '/belgeler', tone: 'warn' },
     { key: 'freshness', tile: 'freshness', on: d.freshness.overdue > 0, count: d.freshness.overdue, href: '/tazelik', tone: 'warn' },
   ];
