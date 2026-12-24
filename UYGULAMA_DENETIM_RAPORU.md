@@ -2061,7 +2061,7 @@ listesindeki kişiler örnektir; davet e-postası bu makinede dosyaya yazıldı,
 - **Seçim yokken düğmede "0 kişiyi davet et" yazıyordu.** Artık "Davet et" ve kapalı.
 - **Listedeki kod başı kişinin elindeki koda benzemiyordu.** Artık `BETA-XXXX…` biçiminde.
 
-**Testler:** API birim 456/456, API entegrasyon 488/488, veritabanı entegrasyon 103/103 (yedek rolü sınaması yerelde atlandı) ve birim 15/15, panel 98/98. CI bekleniyor.
+**Testler:** API birim 456/456, API entegrasyon 488/488, veritabanı entegrasyon 103/103 (yedek rolü sınaması yerelde atlandı) ve birim 15/15, panel 98/98. CI koşusu 51670132831 ve CodeQL koşusu 51670132791 geçti (`bfaf2a1`). Önceki iki CI koşusu veritabanı testlerinde düştü, ikisi de testin kendisindeydi: örnek bekleme listesinin sırası değişmişti ama test eski sırayı bekliyordu (`e4adbea`); eşzamanlı davet sınırı testinde beklenen ret, dinleyicisi bağlanmadan gelebiliyordu (`2c5dbb9`; aynı kalıp plan sınırı testinde de düzeltildi).
 
 Ekran görüntüleri: `docs/denetim/2026-12-25/adm-09-1-bayraklar.jpg` … `adm-09-9-kodlar-en-koyu.jpg`. Kod maskelidir.
 
