@@ -300,6 +300,11 @@ Bu doküman iki bölümden oluşuyor. **A:** ticari seyahat sağlayıcıları (k
   - **Dil:** Türkçe yok; ürün metni İngilizce gelir.
   - **Bağlantı:** `productUrl` olduğu gibi, değiştirilmeden kullanılır; takip bilgisi içindedir. `campaign-value` (en çok 200 karakter) satış bildiriminde geri gelir; satışın hangi tesisten geldiğini bununla buluyoruz.
   - **Yorum metni ve Viator'a özgü içerik** arama motorlarına açılamaz; bu içeriği hiç çekmiyoruz.
+- **Hesap ve anahtar (sahip açar; 24.12.2026):**
+  - Kayıt: https://partners.viator.com/signup?program=affiliate ; ücretsiz, ziyaretçi ya da takipçi alt sınırı yok. [R] https://partnerresources.viator.com/ (erişim: 24.12.2026)
+  - Anahtar: hesapta "Tools → Affiliate API"; önce e-posta doğrulanır. Bu menü yolu 2021 tarihli sayfadan, bugünkü menü farklı olabilir. [R] https://partnerresources.viator.com/travel-commerce/affiliate/basic-access/golden-path/ (erişim: 24.12.2026)
+  - Ödeme: banka havalesi ayda bir, en az 50 ABD doları; PayPal haftada bir, alt sınır yok. [R] https://partnerresources.viator.com/ (erişim: 24.12.2026)
+  - Doğrulanamadı: kayıt formunda ne sorulduğu, site adresi istenip istenmediği, deneme ortamı için ayrı anahtar gerekip gerekmediği, Türkiye'deki hesaba ödeme ve para birimi.
 
 ##### Varsayım
 - Viator'da İstanbul ve Kapadokya ürünleri bol. Sapanca–Kartepe ve İğneada için ürün sayısı doğrulanmadı ve muhtemelen az.

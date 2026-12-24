@@ -1972,7 +1972,7 @@ anda açık. Viator'ın yerinde bu makinede çalışan sahte bir sunucu vardı; 
 - CSV'de iki sütunun adı da "Satış" idi; "Satış durumu" ve "Satıldı bildirimi" oldu.
 - Fiyatın aramada TL, tek ürün bakışında turu düzenleyenin para biriminde geldiği ekranda yazıyor; çevrilmiyor.
 
-**Testler:** API birim 447/447, API entegrasyon 472/472, veritabanı 113/113, panel 79/79. @@CI@@
+**Testler:** API birim 447/447, API entegrasyon 472/472, veritabanı 113/113, panel 79/79. CI koşusu 51647068877 ve CodeQL koşusu 51647068974 geçti (`3153fb2`).
 
 Ekran görüntüleri: `docs/denetim/2026-12-24/adm-18-01-baglanti.jpg` … `adm-18-11-ingilizce-koyu.jpg`.
 
