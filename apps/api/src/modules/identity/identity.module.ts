@@ -19,6 +19,7 @@ import { SavedOriginsController } from './saved-origins.controller.js';
 import { SavedOrigins } from './saved-origins.js';
 import { ProfileUpdates } from './profile.js';
 import { Sessions } from './sessions.js';
+import { SupportDeletionCleanup } from './support-deletion-cleanup.js';
 import { UserViews } from './users.js';
 import { WaitlistController } from './waitlist.controller.js';
 import { Waitlist } from './waitlist.js';
@@ -36,6 +37,7 @@ import { Waitlist } from './waitlist.js';
  * Misafir birleştirmede (GRP-14) trips modülü `guest_merge` kodunu GuestMergeCodes ile tüketir; cihaz bağlama kodunu
  * DeviceLinks üretir ve tüketir.
  * Hesap silme talebi ve geri almayı AccountDeletion yapar (ACC-05); kalıcı silme worker'dadır (identity/worker.ts).
+ * Destekten silinen hesabın analitik satırlarını SupportDeletionCleanup siler (ADM-08).
  * Rıza tercihlerini ConsentPreferences yazar (ACC-06); e-postadaki çıkma bağlantısı da onunla (0058). İYS aktarımı
  * worker'dadır.
  * Veri dışa aktarmayı DataExports yapar (ACC-07); belge indirme anında veritabanında üretilir.
@@ -67,6 +69,7 @@ import { Waitlist } from './waitlist.js';
     SavedOrigins,
     AccountNames,
     AccountDeletion,
+    SupportDeletionCleanup,
     ConsentPreferences,
     DataExports,
     ProfileUpdates,

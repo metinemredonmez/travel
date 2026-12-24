@@ -11016,22 +11016,22 @@ paths:
       x-controls: [AZ-05, SES-04, TOK-05, LOG-01]
       x-prd-stories: [ADM-07]
       x-prd-a8: admin
-  "/admin/v1/support/users":
-    get:
+  "/admin/v1/support/users/search":
+    post:
       operationId: adminSupportFindUser
       tags: [Destek]
       summary: Kullanıcı bul (tam e-posta eşleşmesi)
-      description: "Destek talebindeki e-postayla normalize edilmiş tam eşleşme; sonuç maskeli. Kısmi arama ve listeleme yok (veri minimizasyonu)."
+      description: "Destek talebindeki e-postayla normalize edilmiş tam eşleşme; sonuç maskeli. Kısmi arama ve listeleme yok (veri minimizasyonu). Adres gövdede gider: adres satırında olsaydı vekil günlüklerine ve tarayıcı geçmişine düşerdi (LOG-02). Bulunsun ya da bulunmasın her arama denetim kaydına yazılır; toplu deneme olmasın diye sınır dakikada 10."
       parameters:
-        - name: email
-          in: query
-          required: true
-          description: Tam e-posta.
-          schema:
-            type: string
-            format: email
-            minLength: 3
-            maxLength: 254
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportUserSearchInput"
+            example:
+              email: "ece@example.com"
       responses:
         "200":
           description: "0 ya da 1 kayıt."
@@ -11066,16 +11066,22 @@ paths:
                     emailMasked: "e***@e******.com"
                     displayName: Mert
                     status: active
-                    authMethods: [örnek]
+                    authMethods: [email]
                     hasPayoutInfo: false
                     activeTripCount: 0
                     createdAt: "2026-12-11T09:30:00Z"
+                    lastLoginAt: "2026-12-20T18:05:00Z"
+                    deletionScheduledAt: null
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
         "429":
@@ -11087,7 +11093,7 @@ paths:
       x-identity: admin oturumu (SSO + MFA)
       x-admin-roles: [support, admin]
       x-idempotency: none
-      x-rate-limit-class: admin-read
+      x-rate-limit-class: admin-sensitive
       x-controls: [API-02, PRS-01, LOG-01, LOG-02]
       x-prd-stories: [ADM-08]
       x-prd-a8: admin
@@ -11096,7 +11102,7 @@ paths:
       operationId: adminSupportGetUser
       tags: [Destek]
       summary: Kullanıcı (maskeli)
-      description: ""
+      description: "Maskeli kart ve kişinin etkin üyelikleri (en yeni 50 plan; ad, durum, rol, üye sayısı). Tutar, oy, kısıt ve IBAN yok. Her açılış denetim kaydına yazılır."
       parameters:
         - $ref: "#/components/parameters/UserId"
       responses:
@@ -11119,16 +11125,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SupportUserMasked"
+                $ref: "#/components/schemas/SupportUser"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 emailMasked: "e***@e******.com"
                 displayName: Mert
                 status: active
-                authMethods: [örnek]
+                authMethods: [email]
                 hasPayoutInfo: false
                 activeTripCount: 0
                 createdAt: "2026-12-11T09:30:00Z"
+                lastLoginAt: "2026-12-20T18:05:00Z"
+                deletionScheduledAt: null
+                trips:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    title: "İğneada kampı – Mayıs"
+                    status: planning
+                    role: organizer
+                    memberCount: 5
+                    joinedAt: "2026-12-11T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -11167,7 +11182,7 @@ paths:
               $ref: "#/components/schemas/UnmaskInput"
             example:
               fields: [email]
-              reason: Pilot bölge verisi güncellendi.
+              reason: Kullanıcıya kayıtlı adresinden yanıt yazılacak.
               ticketRef: DSK-1042
       responses:
         "200":
@@ -11228,7 +11243,7 @@ paths:
       operationId: adminSupportGetTrip
       tags: [Destek]
       summary: Grup planı (maskeli)
-      description: "Üye adları maskeli; tutarlar, kısıtlar, oylar ve IBAN yok."
+      description: "Yalnız etkin üyeler; adlar maskeli. Tutarlar, kısıtlar, oylar ve IBAN yok. Silinmiş plan 404. Her açılış denetim kaydına yazılır."
       parameters:
         - $ref: "#/components/parameters/TripId"
       responses:
@@ -11261,7 +11276,7 @@ paths:
                     displayNameMasked: "M***"
                     role: organizer
                     isGuest: false
-                    rsvp: örnek
+                    rsvp: going
                     joinedAt: "2026-12-11T09:30:00Z"
                 expenseCount: 0
                 createdAt: "2026-12-11T09:30:00Z"
@@ -11292,7 +11307,7 @@ paths:
       operationId: adminSupportMergeMembers
       tags: [Destek]
       summary: Misafir üyeleri birleştir
-      description: "Organizatörün yapamadığı durumlarda destek, aynı kişinin iki misafir kaydını birleştirir (PRD §6.5). İstemci API'sinde birleştirme misafirin onayını ister; destek yolunda bu onay destek kaydında (`ticketRef`) belgelenmiş olmalı ve gerekçeyle denetim kaydına yazılır. Birleştirme kuralları istemci API'siyle aynı; tek transaction."
+      description: "Organizatörün yapamadığı durumlarda destek, aynı kişinin iki misafir kaydını birleştirir (PRD §6.5). İstemci API'sinde birleştirme misafirin onayını ister; destek yolunda bu onay destek kaydında (`ticketRef`) belgelenmiş olmalı ve gerekçeyle denetim kaydına yazılır. Birleştirme kuralları istemci API'siyle aynı; tek transaction. Kaynak kaydın harcama, borç ve oyları hedefe geçer, cihaz oturumları kapanır; geri alınamaz. Bu yüzden yeniden doğrulama ister ve iki kaydın adı destek kaydından yazılır: panelde adlar maskeli olduğu için ad uyuşmazsa 422 döner, hangisinin uymadığı söylenmez."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TripId"
@@ -11306,7 +11321,9 @@ paths:
             example:
               sourceMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
               targetMemberId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-              reason: Pilot bölge verisi güncellendi.
+              sourceDisplayName: Can K.
+              targetDisplayName: Can
+              reason: Misafir iki cihazdan katılmış, onayı destek kaydında.
               ticketRef: DSK-1042
               tripVersion: 3
       responses:
@@ -11345,9 +11362,11 @@ paths:
         - adminSession: []
       x-identity: admin oturumu (SSO + MFA)
       x-admin-roles: [support]
+      x-requires-reauth: true
       x-idempotency: required
-      x-rate-limit-class: admin-write
-      x-controls: [AZ-04, BUS-02, BUS-04, LOG-01]
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-04, BUS-02, BUS-04, SES-04, LOG-01]
+      x-controls-p1: [SES-03]
       x-prd-stories: [ADM-08, GRP-03]
       x-prd-a8: admin
   "/admin/v1/support/deletion-requests":
@@ -11355,7 +11374,7 @@ paths:
       operationId: adminSupportRequestDeletion
       tags: [Destek]
       summary: Hesap silme talebi işle
-      description: "Kullanıcının destek kanalından ilettiği silme talebini kullanıcı akışıyla aynı şekilde planlar (14 gün; ACC-05). Oturumlar hemen iptal edilir. Yeniden doğrulama gerekir."
+      description: "Kullanıcının destek kanalından ilettiği silme talebini kullanıcı akışıyla aynı şekilde planlar (14 gün; ACC-05). Web ve mobil oturumlar hemen iptal edilir, hesap sahibine tarihi ve geri alma yolunu anlatan e-posta gider. Silinmesi zaten planlanmış ya da askıdaki hesapta 409. Yeniden doğrulama gerekir."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -11368,7 +11387,7 @@ paths:
             example:
               userId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
               channel: email
-              reason: Pilot bölge verisi güncellendi.
+              reason: Hesap sahibi kayıtlı adresinden silme istedi.
               ticketRef: DSK-1042
       responses:
         "202":
@@ -18284,31 +18303,92 @@ components:
     SupportUserMasked:
       type: object
       description: "IBAN hiçbir destek yanıtında yok; e-posta maskeli (PRD §10 support rolü)."
-      required: [id, emailMasked, displayName, status, hasPayoutInfo, activeTripCount, createdAt]
+      required: [id, emailMasked, displayName, status, authMethods, hasPayoutInfo, activeTripCount, createdAt, lastLoginAt, deletionScheduledAt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
         emailMasked:
-          type: string
-          description: "ör. `e***@e******.com`"
+          type: [string, "null"]
+          description: "ör. `e***@e***.com`; hesapta adres yoksa null."
         displayName:
-          type: string
+          type: [string, "null"]
         status:
           type: string
-          enum: [active, pending_deletion]
+          enum: [active, pending_deletion, suspended]
         authMethods:
           type: array
+          description: Hesaba girilebilen yollar.
           items:
             type: string
+            enum: [email, google, apple]
         hasPayoutInfo:
           type: boolean
+          description: "IBAN kayıtlı mı. Numaranın kendisi hiçbir rolde görünmez."
         activeTripCount:
           type: integer
           format: int32
           minimum: 0
+          description: "Üyesi olduğu taslak, planlama ya da karar verildi durumundaki planlar."
         createdAt:
           type: string
           format: date-time
+        lastLoginAt:
+          type: [string, "null"]
+          format: date-time
+        deletionScheduledAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Silinmesi planlanan hesapta kalıcı silme anı."
+    SupportUser:
+      description: "Kullanıcı kartı: maskeli alanlar ve etkin üyelikler."
+      allOf:
+        - $ref: "#/components/schemas/SupportUserMasked"
+        - type: object
+          required: [trips]
+          properties:
+            trips:
+              type: array
+              maxItems: 50
+              description: "Çıkmadığı ve silinmemiş planlar; en son katıldığı önce."
+              items:
+                $ref: "#/components/schemas/SupportUserTrip"
+    SupportUserTrip:
+      type: object
+      required: [id, title, status, role, memberCount, joinedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        title:
+          type: string
+        status:
+          type: string
+          enum: [draft, planning, decided, completed, archived, cancelled]
+        role:
+          type: string
+          enum: [organizer, co_organizer, member, guest]
+        memberCount:
+          type: integer
+          format: int32
+          minimum: 0
+        joinedAt:
+          type: string
+          format: date-time
+    SupportUserSearchInput:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: "Tam e-posta. Büyük/küçük harf ve baştaki, sondaki boşluk farkı sayılmaz; `%` ve `*` arama işareti değildir."
+      additionalProperties: false
+    TicketRef:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: "^[A-Za-z0-9][A-Za-z0-9 ._/#-]*$"
+      description: "Destek kaydının numarası. Kişisel veri yazılmaz: harf, rakam, boşluk ve `. _ / # -` dışındaki karakterler reddedilir (`@` da)."
     UnmaskInput:
       type: object
       description: IBAN maskesi hiçbir rolde kaldırılamaz.
@@ -18327,9 +18407,7 @@ components:
           minLength: 10
           maxLength: 500
         ticketRef:
-          type: string
-          minLength: 1
-          maxLength: 64
+          $ref: "#/components/schemas/TicketRef"
       additionalProperties: false
     UnmaskResult:
       type: object
@@ -18371,6 +18449,7 @@ components:
                 type: boolean
               rsvp:
                 type: string
+                enum: [pending, going, maybe, not_going]
               joinedAt:
                 type: string
                 format: date-time
@@ -18385,20 +18464,28 @@ components:
           $ref: "#/components/schemas/Version"
     SupportMergeInput:
       type: object
-      required: [sourceMemberId, targetMemberId, reason, ticketRef, tripVersion]
+      required: [sourceMemberId, targetMemberId, sourceDisplayName, targetDisplayName, reason, ticketRef, tripVersion]
       properties:
         sourceMemberId:
           $ref: "#/components/schemas/Uuid"
         targetMemberId:
           $ref: "#/components/schemas/Uuid"
+        sourceDisplayName:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: "Kaldırılacak misafir kaydının adı, destek kaydında yazdığı gibi. Büyük/küçük harf, Türkçe harf ve boşluk farkı sayılmaz."
+        targetDisplayName:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: "Kalacak kaydın adı, destek kaydında yazdığı gibi."
         reason:
           type: string
           minLength: 10
           maxLength: 500
         ticketRef:
-          type: string
-          minLength: 1
-          maxLength: 64
+          $ref: "#/components/schemas/TicketRef"
         tripVersion:
           $ref: "#/components/schemas/Version"
       additionalProperties: false
@@ -18417,9 +18504,7 @@ components:
           minLength: 10
           maxLength: 500
         ticketRef:
-          type: string
-          minLength: 1
-          maxLength: 64
+          $ref: "#/components/schemas/TicketRef"
       additionalProperties: false
     DeletionRequest:
       type: object

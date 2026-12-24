@@ -735,6 +735,9 @@ const APP_API_PRIVILEGES = [
   'function:notifications.delete_device(uuid):EXECUTE',
   // Hesap silme (ACC-05): talep ve geri alma yalnız aktör bağlamıyla çalışan fonksiyonlarla.
   'function:identity.request_account_deletion():EXECUTE',
+  // Destekten silinen hesabın analitik satırları (0080, ADM-08): takma kimliği yalnız api üretir.
+  'function:identity.support_deletions_to_forget(integer):EXECUTE',
+  'function:identity.forget_support_deletion(uuid,bytea):EXECUTE',
   'function:identity.restore_account():EXECUTE',
   // Veri dışa aktarma (ACC-07): tabloya yetki yok; talep, bağlantı ve kimliksiz tek seferlik indirme fonksiyonla.
   'function:identity.request_data_export():EXECUTE',
@@ -868,6 +871,8 @@ const APP_WORKER_PRIVILEGES = [
   // Bekleme listesi daveti (0079, ADM-09): tek kaydın adresi yalnız kodu yazılırken; gönderimden önce geçerlilik sorusu.
   'function:identity.claim_waitlist_invite(uuid,bytea,text):EXECUTE',
   'function:identity.waitlist_invite_is_live(uuid):EXECUTE',
+  // Destekten silinen hesabın bilgilendirme e-postası (0080, ADM-08): tek talebin adresi, yalnız talep beklerken.
+  'function:identity.support_deletion_recipient(uuid):EXECUTE',
   // Aday tesisler (ADM-17; 0076): worker yalnız zamanı gelen kuralı çalıştırır, hiçbir tabloyu okuyamaz.
   'function:research.run_next_rule():EXECUTE',
   'schema:research:USAGE',
@@ -1238,7 +1243,10 @@ test('sentetik fikstür: yalnız local/ci/staging; idempotent; taslak görünmez
 
 /** Panel örneklerinin silinebilen satırları: sonraki testler ve API testleri boş tablo bekler. */
 async function clearOperationRows(): Promise<void> {
+  await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
+  await query(migratorUrl, `DELETE FROM identity.deletion_request WHERE subject_id::text LIKE '01900000-0000-7000-8001-%'`);
+  await query(migratorUrl, `DELETE FROM identity.app_user WHERE id::text LIKE '01900000-0000-7000-8001-0000007%'`);
   await query(migratorUrl, `DELETE FROM outbound.outbound_link WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   for (const table of ['outbound.outbound_click', 'outbound.domain_request', 'platform.job_run', 'platform.retention_run', 'notifications.email_outbox', 'notifications.sms_outbox', 'platform.analytics_event', 'platform.analytics_counter', 'radar.radar_search']) {
     await query(migratorUrl, `DELETE FROM ${table}`);
@@ -1307,6 +1315,13 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.deepEqual([first['reports'], first['sla_states']], [14, 6]);
   // Kapalı beta (0079): kodun ve kaydın her durumu örnekte var; bir sıralama taslağı.
   assert.deepEqual([first['codes'], first['code_states'], first['waitlist'], first['waitlist_states'], first['drafts']], [8, 4, 9, 3, 1]);
+  // Destek (0080): iki kez katılmış misafirli bir plan, iki harcama ve destekten silinmesi planlanmış bir hesap.
+  assert.deepEqual(
+    await query(migratorUrl, `SELECT (SELECT count(*)::integer FROM trips.trip_member WHERE trip_id = '01900000-0000-7000-8001-000000700020') AS members,
+        (SELECT count(*)::integer FROM ledger.expense WHERE trip_id = '01900000-0000-7000-8001-000000700020') AS expenses,
+        (SELECT string_agg(u.status || ':' || r.channel, ',') FROM identity.deletion_request r JOIN identity.app_user u ON u.id = r.subject_id WHERE r.ticket_ref = 'DSK-ORNEK-1') AS deletion`),
+    [{ members: 5, expenses: 2, deletion: 'pending_deletion:email' }],
+  );
   // Sağlayıcı (0077): örnek hiçbir zaman açık ya da anahtarlı gelmez; dışarı çıkılmaz.
   assert.deepEqual([first['products'], first['calls'], first['bookings']], [3, 42, 5]);
   assert.deepEqual(await query(migratorUrl, 'SELECT enabled, secret_id FROM outbound.provider'), [{ enabled: false, secret_id: null }]);
@@ -7298,8 +7313,8 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
   // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
   // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration`, 0066 `admin_phone_challenge` ve
-  // `sms_outbox`, 0068 `admin_social_attempt`, 0079 `waitlist_removed` adımını ekler.
-  assert.equal(list?.steps.length, 29);
+  // `sms_outbox`, 0068 `admin_social_attempt`, 0079 `waitlist_removed`, 0080 `support_deletion` (yalnız denetim) adımını ekler.
+  assert.equal(list?.steps.length, 30);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -9368,7 +9383,7 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 29, worker_inner: false });
+  assert.deepEqual(again, { n: 30, worker_inner: false });
 });
 
 test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SES-02, AZ-05, DAT-01): bağlantı yalnız yerel hesaba, 30 dakika, tek kullanımlık, hesap başına tek; tüketim şifreyi değiştirir, oturumları ve biletleri kapatır, doğrulayıcıya dokunmaz; kayıt 60 dakika, adres başına tek, rolsüz hesap açar, çakışmada açmaz; şifre özeti kayıt bitince silinir; e-posta yalnız dört şablonla ve yalnız admin adresine; saklama 1 gün; panel rolü hesap ve kutu satırı yazamaz; geri alınır', async () => {
@@ -9629,7 +9644,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     }
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0066 iki (telefon kodu ve SMS kutusu), 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 29);
+    assert.equal(steps.length, 30);
     assert.deepEqual(steps.slice(22, 25), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
     for (const step of ['admin_password_reset', 'admin_registration']) {
       assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
@@ -9783,7 +9798,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 29, worker_inner: false });
+  assert.deepEqual(again, { n: 30, worker_inner: false });
 });
 
 test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT-01): numara yalnız yerel hesaba, hesap ve numara başına bir; kod girişimi yalnız numarası bağlı hesaba, 5 dakika, hesap başına tek bekleyen, en çok 5 yanlış, biten girişim değişmez, süresi geçen tamamlanmaz; numara değişince ya da silinince bekleyen girişim kapanır; biletin birinci adımı değişmez; SMS yalnız fonksiyonla, yalnız bekleyen girişimin bağlı numarasına ve etkin hesaba; saklama 1 gün; panel rolü numara ve kutu yazamaz, worker yalnız kutuyu okur ve durum yazar; geri alınır', async () => {
@@ -9937,7 +9952,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     // 6. Saklama: süresinden 1 günden önce geçen girişim ve SMS satırı silinir, yenisi kalır; grup sınırı; öteki adımlar 0065'te.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 29);
+    assert.equal(steps.length, 30);
     assert.deepEqual(steps.slice(25, 27), ['admin_phone_challenge', 'sms_outbox']);
     assert.equal(new Set(steps).size, steps.length);
     for (const step of ['admin_phone_challenge', 'sms_outbox']) {
@@ -10082,7 +10097,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 29, worker_inner: false });
+  assert.deepEqual(again, { n: 30, worker_inner: false });
 });
 
 test('Giriş sağlayıcıları (0067; ADM-16; KEY-01, AZ-05, LOG-01, DAT-01): üç sabit satır, eklenmez ve silinmez; sağlayıcı adı değişmez, sürüm her yazmada tam bir artar; zarf üç parça birlikte; açık sağlayıcının sırrı var; panel okur ve yalnız izinli sütunları yazar; worker tabloyu göremez, yalnız SMS satırını fonksiyonla okur; deneme SMS\'i yalnız oturumdaki admin rolündeki kişinin bağlı numarasına, yeniden doğrulamayla, gizli yüksüz; geri alınır', async () => {
@@ -10389,8 +10404,8 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
 
     // 4. Saklama: süresinden 1 günden önce geçen girişim silinir, yenisi kalır; grup sınırı; öteki adımlar 0066'da.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    assert.equal(steps.length, 29);
-    assert.equal(steps.at(-1), 'waitlist_removed'); // 0079
+    assert.equal(steps.length, 30);
+    assert.equal(steps.at(-1), 'support_deletion'); // 0080
     assert.equal(new Set(steps).size, steps.length);
     assert.ok(steps.includes('admin_social_attempt'));
     assert.match(await fail(`SELECT platform.retention_step('admin_social_attempt', 0)`), /^22023:/);
@@ -10473,7 +10488,7 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0066(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 29, worker_inner: false });
+  assert.deepEqual(again, { n: 30, worker_inner: false });
 });
 
 /** Tek bağlantıda, sonunda geri alınan transaction: örnek satırlar öteki testlere sızmaz. */
@@ -11860,6 +11875,200 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
   assert.equal((await migrator.status()).every((m) => m.applied), true);
   await query(migratorUrl, `DELETE FROM identity.app_user WHERE email_normalized = 'acik.kayit@example.test'`);
   await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND ((admin_user_id IN ('${S.adminSubmitter}', '${S.adminApprover}') AND role = 'admin') OR (admin_user_id = '${S.adminVerifier}' AND role = 'ops_editor'))`);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Destek görünümü (0080; ADM-08, AZ-04, AZ-05, API-02, BUS-02, SES-04, LOG-01, LOG-02): veri maskeli, her bakış kayıtlı; e-posta yalnız yeniden doğrulamış admine; birleştirme iki adı doğrular ve oturumları kapatır; destekten silme kullanıcınınkiyle aynı; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const X = (n: number) => `01900000-0000-7000-8001-${(0x700000 + n).toString(16).padStart(12, '0')}`;
+  const [elif, zeynep, murat, trip] = [X(1), X(2), X(3), X(0x20)];
+  const [organizer, member, can, canK] = [X(0x21), X(0x22), X(0x23), X(0x24)];
+  const tail = `'db-test', '127.0.0.1'`;
+  const hex = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  const reason = 'Kullanıcı destek kaydında istedi';
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}', '${S.adminApprover}')`);
+  for (const [who, role] of [[S.adminApprover, 'support'], [S.adminSubmitter, 'admin'], [S.adminVerifier, 'ops_editor']] as const) {
+    await query(migratorUrl, `INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${who}', '${role}', 'bootstrap')`);
+  }
+  type H = Parameters<Parameters<typeof inRollback>[0]>[0];
+  /** Destek, admin (yeniden doğrulamalı), doğrulaması eski ikisi ve yetkisiz bir editör. Varsayılan: panelin veritabanı rolü. */
+  const asPanel = (fn: (h: H & Record<'support' | 'admin' | 'staleSupport' | 'staleAdmin' | 'editor', string>) => Promise<void>, url = adminUrl) =>
+    inRollback(async ({ q, fail }) => {
+      const session = async (user: string, byte: string, reauth = true) => {
+        const sid = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+          VALUES (${hex(byte)}, '${user}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+        if (reauth) await q(`UPDATE identity.admin_session SET last_reauth_at = now() WHERE id = '${sid}'`);
+        return sid;
+      };
+      await fn({
+        q, fail, support: await session(S.adminApprover, 'e1'), admin: await session(S.adminSubmitter, 'e2'),
+        staleSupport: await session(S.adminApprover, 'e3', false), staleAdmin: await session(S.adminSubmitter, 'e4', false), editor: await session(S.adminVerifier, 'e5'),
+      });
+    }, url);
+  const find = (sid: string, email: string) => `SELECT identity.admin_support_find_user('${sid}', '${email}', ${tail}) AS r`;
+  const card = (sid: string, user: string) => `SELECT identity.admin_support_get_user('${sid}', '${user}', ${tail}) AS r`;
+  const unmask = (sid: string, user: string, why = reason, ticket = 'DSK-1') => `SELECT * FROM identity.admin_support_unmask('${sid}', '${user}', '${why}', '${ticket}', ${tail})`;
+  const plan = (sid: string, id: string) => `SELECT trips.admin_support_trip('${sid}', '${id}', ${tail}) AS r`;
+  const merge = (sid: string, source: string, target: string, names: [string, string], version = 1, id = trip) =>
+    `SELECT trips.admin_support_merge_members('${sid}', '${id}', '${source}', '${target}', '${names[0]}', '${names[1]}', ${version}, '${reason}', 'DSK-2', ${tail})`;
+  const remove = (sid: string, user: string, channel = 'email') => `SELECT * FROM identity.admin_support_request_deletion('${sid}', '${user}', '${channel}', '${reason}', 'DSK-3', ${tail})`;
+  type Row = { r: Record<string, unknown> | null };
+
+  // 1. Panelin rolü: tablolar kapalı, yardımcı fonksiyonlar kapalı; açık olan altı fonksiyon rolü oturumdan çözer.
+  await asPanel(async ({ q, fail, support, admin, staleSupport, staleAdmin, editor }) => {
+    for (const sql of ['SELECT 1 FROM identity.app_user', 'SELECT 1 FROM trips.trip', 'SELECT 1 FROM trips.trip_member', 'SELECT 1 FROM ledger.expense', 'SELECT 1 FROM ledger.payout_info',
+      'SELECT 1 FROM identity.deletion_request', `SELECT identity.support_user('${elif}')`, `SELECT * FROM identity.schedule_account_deletion('${elif}')`, `SELECT trips.apply_member_merge('${trip}', '${canK}', '${can}', NULL)`,
+      `SELECT * FROM identity.support_deletion_recipient('${X(0x12)}')`, 'SELECT * FROM identity.support_deletions_to_forget(5)']) assert.match(await fail(sql), /^42501/, sql);
+    for (const sql of [find(editor, 'elif.destek@synthetic.invalid'), card(editor, elif), plan(editor, trip), unmask(support, elif), unmask(editor, elif),
+      merge(admin, canK, can, ['Can K.', 'Can']), remove(admin, elif), find(randomUUID(), 'elif.destek@synthetic.invalid')]) assert.match(await fail(sql), /^42501:not-admin/, sql);
+    for (const sql of [unmask(staleAdmin, elif), merge(staleSupport, canK, can, ['Can K.', 'Can']), remove(staleSupport, elif)]) assert.match(await fail(sql), /^42501:reauth-required/, sql);
+    assert.equal((await q<Row>(find(staleSupport, 'elif.destek@synthetic.invalid')))[0]?.r?.['id'], elif, 'maskeli okuma yeniden doğrulama istemez');
+    // Panel rolüyle uçtan uca (geri alınır).
+    await q(merge(support, canK, can, ['Can K.', 'Can']));
+    assert.equal((await q(remove(support, elif))).length, 1);
+  });
+
+  await asPanel(async ({ q, fail, support, admin }) => {
+    // 2. Arama: tam eşleşme; adres, IBAN ve sağlayıcı kimliği dönmez. Bulunamayan arama da kayda girer.
+    await q(`INSERT INTO ledger.payout_info (user_id, iban_ciphertext, wrapped_dek, kek_key_id, key_version, iban_last4)
+      SELECT '${elif}', decode(repeat('ab', 54), 'hex'), decode(repeat('ab', 60), 'hex'), 'test', 1, '1326'`);
+    const found = (await q<Row>(find(support, 'elif.destek@synthetic.invalid')))[0]?.r ?? {};
+    assert.deepEqual(Object.keys(found).sort(), ['activeTripCount', 'authMethods', 'createdAt', 'deletionScheduledAt', 'displayName', 'emailMasked', 'hasPayoutInfo', 'id', 'lastLoginAt', 'status']);
+    assert.deepEqual([found['emailMasked'], found['displayName'], found['status'], found['authMethods'], found['activeTripCount'], found['hasPayoutInfo']], ['e***@s***.invalid', 'Elif Kaya', 'active', ['email', 'google'], 1, true]);
+    for (const none of ['elif.destek', 'elif%', 'yok@synthetic.invalid']) assert.equal((await q<Row>(find(support, none)))[0]?.r, null, none);
+    assert.equal((await q<Row>(find(support, 'murat.destek@synthetic.invalid')))[0]?.r?.['status'], 'pending_deletion');
+
+    // 3. Kart: yalnız etkin üyelik ve silinmemiş plan.
+    const trips = async () => ((await q<Row>(card(admin, elif)))[0]?.r?.['trips'] as { id: string; role: string; memberCount: number }[]).map((t) => [t.id, t.role, t.memberCount]);
+    assert.deepEqual(await trips(), [[trip, 'organizer', 5]]);
+    await q('SAVEPOINT gone');
+    await q(`UPDATE trips.trip SET deleted_at = now(), purge_after = now() WHERE id = '${trip}'`);
+    assert.deepEqual(await trips(), []);
+    assert.match(await fail(plan(support, trip)), /^P0002/);
+    assert.match(await fail(merge(support, canK, can, ['Can K.', 'Can'])), /^P0002/);
+    await q('ROLLBACK TO SAVEPOINT gone');
+    assert.match(await fail(card(support, randomUUID())), /^P0002/);
+
+    // 4. Maskesiz e-posta: gerekçedeki adres ve telefon kayda düşmez, yanıtın kimliği kaydın kimliğidir.
+    const [open] = await q<{ email: string; audit_log_id: string }>(unmask(admin, elif, 'elif.destek@synthetic.invalid adresine yanıt yazılacak', '0532 123 45 67'));
+    assert.equal(open?.email, 'elif.destek@synthetic.invalid');
+    assert.deepEqual(await q(`SELECT action, actor_id, object_id, reason, after FROM platform.audit_log WHERE id = '${open?.audit_log_id ?? ''}'`), [
+      { action: 'identity.user.support_unmask', actor_id: S.adminSubmitter, object_id: elif, reason: '[REDACTED] adresine yanıt yazılacak', after: { fields: ['email'], ticketRef: '[REDACTED]' } }]);
+    assert.match(await fail(unmask(admin, randomUUID())), /^P0002/);
+
+    // 5. Plan: adlar maskeli; tutar, oy ve kısıt alanı yok.
+    const view = (await q<Row>(plan(support, trip)))[0]?.r ?? {};
+    assert.deepEqual(Object.keys(view).sort(), ['createdAt', 'expenseCount', 'id', 'members', 'status', 'title', 'version']);
+    assert.equal(view['expenseCount'], 2);
+    assert.deepEqual((view['members'] as Record<string, unknown>[]).map((m) => [m['id'], m['displayNameMasked'], m['role'], m['isGuest'], m['rsvp']]), [
+      [organizer, 'E***', 'organizer', false, 'going'], [member, 'Z***', 'member', false, 'going'], [can, 'C***', 'guest', true, 'going'], [X(0x25), 'D***', 'guest', true, 'maybe'], [canK, 'C***', 'guest', true, 'pending']]);
+
+    // 6. Birleştirme kuralları.
+    assert.match(await fail(merge(support, canK, can, ['Can K.', 'Can'], 2)), /version-conflict/);
+    assert.match(await fail(merge(support, can, can, ['Can', 'Can'])), /precondition:same_member/);
+    assert.match(await fail(merge(support, randomUUID(), can, ['Can K.', 'Can'])), /precondition:source_unknown/);
+    assert.match(await fail(merge(support, canK, randomUUID(), ['Can K.', 'Can'])), /precondition:target_unknown/);
+    assert.match(await fail(merge(support, member, can, ['Zeynep', 'Can'])), /precondition:source_not_guest/);
+    for (const names of [['Can', 'Can'], ['Can K.', 'Can K.'], ['', '']] as [string, string][]) assert.match(await fail(merge(support, canK, can, names)), /precondition:name_mismatch/, names.join('|'));
+    await q('SAVEPOINT closed');
+    await q(`UPDATE trips.trip SET status = 'cancelled' WHERE id = '${trip}'`);
+    assert.match(await fail(merge(support, canK, can, ['Can K.', 'Can'])), /invalid-state:trip_closed/);
+    await q('ROLLBACK TO SAVEPOINT closed');
+
+    // 7. Birleştirme: harcama hedefe geçer, kaynağın oturumu kapanır, bekleyen öneri iptal olur; ad büyük/küçük harfe bakmaz.
+    await q(`INSERT INTO identity.session (token_hash, kind, guest_trip_id, guest_member_id, idle_expires_at, absolute_expires_at)
+      VALUES (${hex('f1')}, 'guest', '${trip}', '${canK}', now() + interval '30 days', now() + interval '30 days'), (${hex('f2')}, 'guest', '${trip}', '${can}', now() + interval '30 days', now() + interval '30 days')`);
+    await q(`INSERT INTO trips.member_merge_request (trip_id, source_member_id, target_member_id, method, proposed_by_member_id, expires_at)
+      VALUES ('${trip}', '${canK}', '${can}', 'organizer_proposal', '${organizer}', now() + interval '48 hours')`);
+    await q(merge(support, canK, can, ['  can  k.', 'CAN']));
+    assert.deepEqual(await q(`SELECT removal_kind, merged_into_member_id AS target FROM trips.trip_member WHERE id = '${canK}'`), [{ removal_kind: 'merged', target: can }]);
+    assert.deepEqual(await q(`SELECT DISTINCT payer_member_id AS p FROM ledger.expense WHERE id = '${X(0x29)}'`), [{ p: can }]);
+    assert.deepEqual(await q(`SELECT guest_member_id AS m, revoke_reason AS r FROM identity.session WHERE guest_trip_id = '${trip}' ORDER BY 1`), [{ m: can, r: null }, { m: canK, r: 'member_removed' }]);
+    assert.deepEqual(await q(`SELECT status FROM trips.member_merge_request WHERE trip_id = '${trip}'`), [{ status: 'cancelled' }]);
+    assert.deepEqual(await q(`SELECT t.version, t.active_member_count AS n, a.actor_id, a.reason, a.before, a.after FROM trips.trip t JOIN platform.audit_log a ON a.object_id = t.id AND a.action = 'trips.member.support_merge' AND a.request_id = 'db-test' WHERE t.id = '${trip}'`), [
+      { version: 2, n: 4, actor_id: S.adminApprover, reason, before: { sourceMemberId: canK, version: 1 }, after: { targetMemberId: can, targetRole: 'guest', revokedSessions: 1, ticketRef: 'DSK-2' } }]);
+    assert.match(await fail(merge(support, canK, can, ['Can K.', 'Can'], 2)), /precondition:source_unknown/, 'birleşen kayıt ikinci kez birleşmez');
+
+    // 8. Silme: 14 gün, web ve mobil oturumlar hemen biter, olay ve kayıt aynı transaction'da.
+    await q(`INSERT INTO identity.session (token_hash, kind, user_id, idle_expires_at, absolute_expires_at) VALUES (${hex('f3')}, 'user', '${zeynep}', now() + interval '1 day', now() + interval '2 days')`);
+    const [scheduled] = await q<{ id: string; requested_by: string; days: number }>(`SELECT id, requested_by, round(extract(epoch FROM scheduled_at - created_at) / 86400)::integer AS days FROM identity.admin_support_request_deletion('${support}', '${zeynep}', 'written', '${reason}', 'DSK-3', ${tail})`);
+    assert.deepEqual([scheduled?.requested_by, scheduled?.days], [S.adminApprover, 14]);
+    assert.deepEqual(await q(`SELECT u.status, r.channel, r.ticket_ref, r.analytics_pending, (SELECT revoke_reason FROM identity.session WHERE user_id = u.id) AS session FROM identity.app_user u JOIN identity.deletion_request r ON r.subject_id = u.id WHERE u.id = '${zeynep}'`), [
+      { status: 'pending_deletion', channel: 'written', ticket_ref: 'DSK-3', analytics_pending: true, session: 'account_deleted' }]);
+    assert.deepEqual(await q(`SELECT aggregate_id AS id, payload FROM platform.outbox WHERE event_type = 'account.deletion_scheduled'`), [{ id: scheduled?.id, payload: { deletionRequestId: scheduled?.id } }]);
+    assert.match(await fail(remove(support, zeynep)), /invalid-state:deletion_pending/);
+    assert.match(await fail(remove(support, randomUUID())), /precondition:user_unknown/);
+    assert.match(await fail(remove(support, elif, 'self')), /precondition:channel/);
+    await q(`UPDATE identity.app_user SET status = 'suspended' WHERE id = '${elif}'`);
+    assert.match(await fail(remove(support, elif)), /invalid-state:user_suspended/);
+
+    // 9. E-postanın alıcısı yalnız talep beklerken; analitik satırları bir kez silinir.
+    const recipient = () => q<{ email: string }>(`SELECT email FROM identity.support_deletion_recipient('${scheduled?.id ?? ''}')`);
+    assert.deepEqual(await recipient(), [{ email: 'zeynep.destek@synthetic.invalid' }]);
+    assert.equal((await q(`INSERT INTO platform.analytics_event (event_name, actor_ref) SELECT event_name, ${hex('aa')} FROM platform.analytics_event LIMIT 1 RETURNING id`)).length, 1);
+    assert.deepEqual(await q(`SELECT user_id FROM identity.support_deletions_to_forget(10) WHERE request_id = '${scheduled?.id ?? ''}'`), [{ user_id: zeynep }]);
+    // Bir saat temizlenmeyen talep saatlik saklama işinin adımını düşürür (A-14'te görünür); taze talep düşürmez.
+    const late = "SELECT platform.retention_step('support_deletion', 10) AS n";
+    assert.deepEqual(await q(late), [{ n: 0 }]);
+    await q(`UPDATE identity.deletion_request SET requested_at = now() - interval '61 minutes' WHERE id = '${scheduled?.id ?? ''}'`);
+    assert.match(await fail(late), /support deletion cleanup is late/);
+    await q(`SELECT identity.forget_support_deletion('${scheduled?.id ?? ''}', ${hex('aa')})`);
+    await q(`SELECT identity.forget_support_deletion('${scheduled?.id ?? ''}', ${hex('aa')})`);
+    assert.deepEqual(await q(late), [{ n: 0 }]);
+    assert.deepEqual(await q("SELECT affected, result FROM platform.retention_run WHERE step = 'support_deletion' AND started_at = now()"), [{ affected: 1, result: 'ok' }], 'tek temizlik, tek kayıt');
+    assert.deepEqual(await q(`SELECT (SELECT count(*)::integer FROM platform.analytics_event WHERE actor_ref = ${hex('aa')}) AS events, (SELECT count(*)::integer FROM identity.support_deletions_to_forget(10)) AS waiting`), [{ events: 0, waiting: 0 }]);
+    await q(`SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', '${zeynep}', true)`);
+    assert.deepEqual(await q('SELECT identity.restore_account() AS r'), [{ r: 'restored' }]);
+    assert.deepEqual(await recipient(), [], 'geri alınan talebin e-postası gitmez');
+
+    // 10. Her bakış ve değişiklik bir satır; hiçbirinde ham adres yok.
+    assert.deepEqual(await q(`SELECT action, count(*)::integer AS n FROM platform.audit_log WHERE request_id = 'db-test' AND actor_id IN ('${S.adminApprover}', '${S.adminSubmitter}') AND action LIKE '%support%' GROUP BY 1 ORDER BY 1`), [
+      { action: 'identity.user.support_delete_request', n: 1 }, { action: 'identity.user.support_search', n: 5 }, { action: 'identity.user.support_unmask', n: 1 },
+      { action: 'identity.user.support_view', n: 1 }, { action: 'trips.member.support_merge', n: 1 }, { action: 'trips.trip.support_view', n: 1 }]);
+    assert.deepEqual(await q(`SELECT count(*)::integer AS n FROM platform.audit_log WHERE request_id = 'db-test' AND concat(reason, before::text, after::text) LIKE '%synthetic.invalid%'`), [{ n: 0 }]);
+  }, migratorUrl);
+
+  // 11. Kullanıcının kendi isteği aynı fonksiyondan geçer: kanal `self`, destek alanları boş.
+  await inRollback(async ({ q, fail }) => {
+    await q(`SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', '${elif}', true)`);
+    assert.deepEqual(await q('SELECT outcome FROM identity.request_account_deletion()'), [{ outcome: 'scheduled' }]);
+    assert.deepEqual(await q('SELECT outcome FROM identity.request_account_deletion()'), [{ outcome: 'already' }]);
+    for (const sql of [`SELECT * FROM identity.schedule_account_deletion('${zeynep}')`, find(randomUUID(), 'a@b.co'), plan(randomUUID(), trip)]) assert.match(await fail(sql), /^42501/, sql);
+  }, apiUrl);
+  await inRollback(async ({ fail }) => {
+    await fail(`UPDATE identity.deletion_request SET channel = 'self' WHERE ticket_ref IS NOT NULL`).then((r) => assert.match(r, /deletion_request_support_ck/));
+  });
+
+  // 12. Eşzamanlı iki birleştirme: ikincisi kilidi bekler, sürüm çakışması alır; borç iki kez taşınmaz.
+  await query(migratorUrl, `INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, last_reauth_at, idle_expires_at, absolute_expires_at)
+    VALUES (${hex('e9')}, '${S.adminApprover}', '{pwd,otp}', NULL, now(), now(), now() + interval '30 minutes', now() + interval '8 hours')`);
+  const sid = (await query<{ id: string }>(migratorUrl, `SELECT id FROM identity.admin_session WHERE token_hash = ${hex('e9')}`))[0]?.id ?? '';
+  const [a, b] = [new pg.Client({ connectionString: migratorUrl }), new pg.Client({ connectionString: migratorUrl })];
+  await Promise.all([a.connect(), b.connect()]);
+  try {
+    await a.query('BEGIN');
+    await a.query(merge(sid, canK, can, ['Can K.', 'Can']));
+    const second = b.query(merge(sid, canK, X(0x25), ['Can K.', 'Derya'])).then(() => 'ok', (e: Error) => e.message);
+    await a.query('COMMIT');
+    assert.equal(await second, 'version-conflict');
+  } finally {
+    await Promise.all([a.end(), b.end()]);
+  }
+  await query(migratorUrl, `UPDATE identity.admin_session SET revoked_at = now(), revoke_reason = 'logout' WHERE id = '${sid}'`);
+
+  // 13. Geri alma: bekleyen talep kalır, destek sütunları gider; kullanıcı akışı eski hâliyle çalışır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 80).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regprocedure('identity.schedule_account_deletion(uuid)')::text AS f, to_regprocedure('trips.admin_support_trip(uuid,uuid,text,inet)')::text AS t,
+      (SELECT count(*)::integer FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'deletion_request' AND column_name IN ('channel', 'ticket_ref', 'requested_by_admin_id', 'analytics_pending')) AS cols,
+      (SELECT status FROM identity.deletion_request WHERE subject_id = '${murat}') AS kept`), [{ f: null, t: null, cols: 0, kept: 'scheduled' }]);
+  await inRollback(async ({ q }) => {
+    await q(`SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', '${elif}', true)`);
+    assert.deepEqual(await q('SELECT outcome FROM identity.request_account_deletion()'), [{ outcome: 'scheduled' }]);
+  });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}', '${S.adminApprover}')`);
   await clearOperationRows();
   await seed();
 });

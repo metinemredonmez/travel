@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import type { WorkerConfig } from '../../platform/config.js';
 import type { Db } from '../../platform/database.js';
 import { DATABASE, WORKER_CONFIG } from '../../platform/tokens.js';
+import { AccountDeletionNoticeHandler } from './account-deletion-notice.js';
 import { EmailSendHandler } from './email-send.handler.js';
 import { EmailSweepHandler } from './email-sweep.handler.js';
 import { FileMailTransport, MAIL_TRANSPORT, type MailTransport } from './mail-transport.js';
@@ -22,7 +23,7 @@ import { WaitlistInviteHandler } from './waitlist-invite.js';
 
 /**
  * worker sürecindeki notifications: e-posta gönderimi, takılan satır taraması, bildirim dağıtımı, günlük özet, haftalık
- * tazelik özeti, bildirim kuyruğunun uyarıları, bekleme listesi daveti, mobil push ve panel giriş kodu SMS'i (40 §12.2).
+ * tazelik özeti, bildirim kuyruğunun uyarıları, bekleme listesi daveti, destekten silinen hesabın haberi, mobil push ve panel giriş kodu SMS'i (40 §12.2).
  */
 @Module({
   providers: [
@@ -45,6 +46,7 @@ import { WaitlistInviteHandler } from './waitlist-invite.js';
     ReportAlertHandler,
     ReportSlaWatchHandler,
     WaitlistInviteHandler,
+    AccountDeletionNoticeHandler,
     { provide: PUSH_TRANSPORT, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => pushTransport(c.push) },
     PushDispatcher,
     PushSendHandler,

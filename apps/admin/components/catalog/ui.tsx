@@ -154,10 +154,15 @@ export function TagPicker({ value, onChange, options, disabled }: { value: reado
 
 /** Hata özeti: genel metin ve formda karşılığı olmayan alan hataları (hiçbir hata kaybolmaz). */
 export function FailureText({ failure, known = () => false }: { failure: WriteFailure | null; known?: (pointer: string) => boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Uzun pencerede ve formda hata görünür alanın dışında kalmasın.
+  useEffect(() => {
+    if (failure !== null) box.current?.scrollIntoView({ block: 'nearest' });
+  }, [failure]);
   if (failure === null) return null;
   const loose = Object.entries(failure.fields).filter(([p]) => !known(p));
   return (
-    <div role="alert" className="text-sm text-fu-negative-text">
+    <div ref={box} role="alert" className="text-sm text-fu-negative-text">
       <p>{failure.text}</p>
       {loose.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs">{loose.map(([p, text]) => <li key={p}>{text}</li>)}</ul>}
     </div>

@@ -71,6 +71,9 @@ export const OPERATION_ROLES = {
   adminCreateOfficialNotice: ['moderator', 'admin'],
   adminUpdateReport: ['moderator', 'admin'],
   adminBulkTakedown: ['moderator', 'admin'],
+  adminSupportUnmask: ['admin'],
+  adminSupportMergeMembers: ['support'],
+  adminSupportRequestDeletion: ['support'],
 } as const satisfies Record<string, readonly AdminRole[]>;
 
 export type CatalogOperation = keyof typeof OPERATION_ROLES;

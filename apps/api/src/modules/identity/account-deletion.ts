@@ -12,7 +12,6 @@ import { ProblemException, Problems } from '../../platform/problem.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { EmailOutbox } from '../notifications/index.js';
-import { MobileSessions } from './mobile-sessions.js';
 
 type UserPrincipal = Extract<Principal, { kind: 'user' }>;
 
@@ -23,7 +22,6 @@ export class AccountDeletion {
     private readonly emails: EmailOutbox,
     private readonly audit: AuditRecorder,
     private readonly security: SecurityEvents,
-    private readonly mobile: MobileSessions,
     private readonly analytics: Analytics,
   ) {}
 
@@ -34,8 +32,7 @@ export class AccountDeletion {
         SELECT * FROM identity.request_account_deletion()`.execute(trx);
       const row = rows[0];
       if (!row || row.outcome === 'unavailable' || row.scheduled_at === null) throw new ProblemException(Problems.unauthenticated());
-      // AC3, SES-04: web oturumları SQL'de kapandı; mobil aileler de aynı transaction'da (bu istekteki dahil).
-      await this.mobile.revokeAllForUser(p.userId, 'account_deleted', trx);
+      // AC3, SES-04: web oturumları ve mobil aileler SQL'de kapandı (bu istekteki dahil; 0080).
       // PLT-01: analitik olay satırları silme talebinde gider (bekleyen hesapta yenisi yazılmaz).
       await this.analytics.forget(trx, p.userId);
       if (row.outcome === 'scheduled' && row.request_id !== null) {

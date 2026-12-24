@@ -71,6 +71,12 @@ export type BetaInviteCreated = AdminSchemas['BetaInviteCreated'];
 export type WaitlistEntry = AdminSchemas['WaitlistEntryMasked'];
 export type WaitlistCounts = AdminSchemas['WaitlistCounts'];
 export type WaitlistInviteResult = AdminSchemas['WaitlistInviteResult'];
+// ADM-08: destek görünümü (A-08).
+export type SupportUser = AdminSchemas['SupportUser'];
+export type SupportTrip = AdminSchemas['SupportTripMasked'];
+export type SupportMember = SupportTrip['members'][number];
+export type SupportMergeInput = AdminSchemas['SupportMergeInput'];
+export type DeletionInput = AdminSchemas['DeletionRequestInput'];
 // ADM-04: tazelik panosu (A-09).
 export type FreshnessTask = AdminSchemas['FreshnessTask'];
 export type FreshnessSummary = AdminSchemas['FreshnessSummary'];
@@ -509,6 +515,13 @@ export const api = {
   inviteWaitlist: (input: AdminSchemas['WaitlistInviteInput'], key: string) => call<WaitlistInviteResult>('POST', '/admin/v1/waitlist/invitations', input, false, idempotent(key)),
   removeWaitlistEntry: (id: string) => call<void>('DELETE', `/admin/v1/waitlist/${seg(id)}`),
   restoreWaitlistEntry: (id: string) => call<void>('POST', `/admin/v1/waitlist/${seg(id)}/restore`),
+  // A-08 Destek (ADM-08). Aranan adres gövdede gider, sorgu metnine yazılmaz (LOG-02); maskesiz adres yalnız `unmask` yanıtında gelir.
+  findSupportUser: async (email: string) => (await call<{ items: AdminSchemas['SupportUserMasked'][] }>('POST', '/admin/v1/support/users/search', { email })).items[0] ?? null,
+  supportUser: (userId: string) => call<SupportUser>('GET', `/admin/v1/support/users/${seg(userId)}`),
+  unmaskSupportUser: (userId: string, input: AdminSchemas['UnmaskInput']) => call<AdminSchemas['UnmaskResult']>('POST', `/admin/v1/support/users/${seg(userId)}/unmask`, input),
+  supportTrip: (tripId: string) => call<SupportTrip>('GET', `/admin/v1/support/trips/${seg(tripId)}`),
+  mergeSupportMembers: (tripId: string, input: SupportMergeInput, key: string) => call<void>('POST', `/admin/v1/support/trips/${seg(tripId)}/member-merges`, input, false, idempotent(key)),
+  requestSupportDeletion: (input: DeletionInput, key: string) => call<AdminSchemas['DeletionRequest']>('POST', '/admin/v1/support/deletion-requests', input, false, idempotent(key)),
   /** Kanıtın 60 saniyelik adresi; her açılış denetim kaydına yazılır. */
   evidenceUrl: async (mediaId: string) => ownMediaUrl((await call<AdminSchemas['SignedDownload']>('POST', `/admin/v1/media/${seg(mediaId)}/download-url`)).url),
   logout: async () => {

@@ -129,7 +129,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-37 | Dış bağlantı ve affiliate — **bitti (24.12.2026, 0075)**: A-13 Bağlantılar, Partnerler, Alan adları; tesis ayrıntısında Dış bağlantılar sekmesi. Takip kodu partnerde bir kez yazılır ve yönlendirmede eklenir; alan adı iki kişiyle onaylanır; iptal yeniden doğrulama ister (denetim raporu §29). Sunucuya kurulmadı | ADM-05 | 3 | M | 5 | Ö2 | ADM-05 |
 | G-38 | Bildirim kuyruğu ve 24 saat süresi — **bitti (24.12.2026, 0078; A-06; denetim raporu §32)**: tek kuyruk, resmî yazı kaydı, üstlenme ve karar, toplu acil kaldırma, 12. ve 20. saat uyarısı. Sunucuya kurulmadı | ADM-06 | 5 | M | 5 | Ö1 | ADM-06 |
 | G-39 | Bayrak, ayar, sıralama, beta — **bitti (25.12.2026, 0079; A-10, A-11, A-12; denetim raporu §33)**: sürümlü değişiklik ve geri dönüş, sıralama sürümleri, davet kodu, bekleme listesinden davet. AI günlük bütçesi (PRD ADM-09 AC2) ADM-11'e kaldı. Sunucuya kurulmadı | ADM-09 | 4 | M | 5 | Ö1 | ADM-09 |
-| G-40 | Destek görünümü (maskeli) | ADM-08 | 3 | M | 5 | Ö2 | ADM-08 |
+| G-40 | Destek görünümü (maskeli) — **bitti (25.12.2026, 0080; A-08; denetim raporu §34)**: tam e-postayla hesap bulma, maskeli kart ve plan, gerekçeyle adresi gösterme, misafir kayıtlarını birleştirme, silme isteği. Sunucuya kurulmadı | ADM-08 | 3 | M | 5 | Ö2 | ADM-08 |
 | G-41 | AI yönetimi (Ekran A-15) | G-08 | 4 | M | 4 | Ö2 | ADM-11 |
 | G-42 | Entegrasyon ve güvenlik olayları (Ekran A-16) | G-09 | 4 | M | 4 | Ö2 | ADM-12 |
 | G-43 | Tesis sahibi paneli | P10 | 4 | XL | 3 | Ö4 | Karar (PRD'de W, faz 2) |
@@ -151,6 +151,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-117 | Tesisin kendi stokunu bağlaması: kanal yöneticisi (HotelRunner gibi) üzerinden müsaitlik. Ortaklık başvurusu ister | PAZAR §13 | 3 | L | 3 | Ö4 | Firma paneli (G-107) ile |
 | G-118 | Bildirim kayıtlarının saklama süresi yok: açıklama metni ve bildirenin kimliği, hesap silinene kadar durur. **Açık soru (sahip):** kullanıcı bildirimi ve resmî yazı kaç yıl saklanır; süre dolunca kayıt silinir mi, kişisel kısmı mı düşer **[HUKUK-UZMAN]** | §32 | 3 | S | 4 | Ö2 | Karar gelince |
 | G-119 | Bekleme listesinden gönderilen davet e-postası ticari elektronik ileti sayılır mı? Bugün işlem iletisi gibi gider: kişi listeye kendi yazıldı, iletide tanıtım yok. Sayılırsa yalnız tanıtım izni verenlere gönderilmeli **[HUKUK-UZMAN]**. İlk gerçek davetten önce sorulmalı | §33 | 3 | S | 5 | Ö1 | Hukuk görüşü gelince |
+| G-120 | Destek için e-posta adresinin açılması: hukuki sebep, aydınlatma metnindeki karşılığı ve kişiye haber verilip verilmeyeceği sorulmalı **[HUKUK-UZMAN]**. Bugün yalnız yönetici açabiliyor, gerekçe ve kayıt numarası denetim kaydına yazılıyor, kişiye haber gitmiyor. İlk gerçek destek talebinden önce | §34 | 3 | S | 5 | Ö1 | Hukuk görüşü gelince |
 
 #### 1.3 Web (tanıtım sitesi ve uygulama)
 
@@ -225,8 +226,8 @@ Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
 | 3 | ADM-07 | G-31 | — |
 | 4 | ADM-10 | G-07, G-32, G-16 | Arka plan işlerinin görünmesi; **bitti (uçlar 23.12.2026, ekranlar 24.12.2026)** |
 | 5 | ADM-01…03 | G-29, G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi; **bitti (24.12.2026)** |
-| 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | ADM-06 **bitti (24.12.2026)**, ADM-09 **bitti (25.12.2026)**; sırada ADM-08 |
-| 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; G-114 (ADM-17) ve G-115 (ADM-18, ilk sağlayıcı Viator) **bitti (24.12.2026)**; sırada ADM-08 |
+| 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | ADM-06 **bitti (24.12.2026)**, ADM-09 **bitti (25.12.2026)** |
+| 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; G-114 (ADM-17) ve G-115 (ADM-18, ilk sağlayıcı Viator) **bitti (24.12.2026)**; ADM-08 **bitti (25.12.2026)**; sırada ADM-11, sonra ADM-12 |
 | 8 | W-1 | G-50, G-52, G-55, G-61, G-62, G-63, G-64, G-06, G-51 (kabuk) | Tasarım sistemi ve kırık bağlantılar |
 | 9 | W-2, W-3 | G-51, G-53, G-54, G-23 | Radar ve tesis |
 | 10 | W-4, W-5 | G-56, G-57, G-67 | Grup ve masraf |
@@ -253,9 +254,9 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
 | Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
-| Arka servis | 30 kuyruk, 22 zamanlanmış iş (24.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026) | AI servisinin sağlığı (G-07) | ADM-11 |
+| Arka servis | 34 kuyruk, 23 zamanlanmış iş (25.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026) | AI servisinin sağlığı (G-07) | ADM-11 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 132/159 işlem kodda, 130'u panelde (24.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109) | 7 (G-32…G-37 ve G-44 bitti; G-114 ve G-115 eklendi ve bitti) | ADM-08 |
+| Yönetim | 160/163 işlem kodda, 158'i panelde (25.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109); kalan üç işlem AI bütçesi ve kullanımı | 3 (G-41, G-42, G-43; G-30…G-40 ve G-44 bitti) | ADM-11 |
 | Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 

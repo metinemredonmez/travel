@@ -627,6 +627,17 @@ GRANT EXECUTE ON FUNCTION platform.admin_set_config(uuid, text, text, jsonb, tex
 GRANT EXECUTE ON FUNCTION identity.claim_waitlist_invite(uuid, bytea, text), identity.waitlist_invite_is_live(uuid) TO app_worker;
 -- Davet kodu iletinin şifreli yükünde gider (KEY-01). Worker bu sütunları zaten güncelleyebiliyordu; ekleme hakkı yeni bilgi açmaz.
 GRANT INSERT (secret_payload_ciphertext, secret_wrapped_dek, secret_key_version) ON notifications.email_outbox TO app_worker;
+-- Destek görünümü (0080, ADM-08; AZ-04, API-02, LOG-01): kullanıcı, plan ve masraf tablolarına yetki yok; yalnız maskeli dönen ve her
+-- çağrıyı denetim kaydına yazan fonksiyonlar. `trips` şemasında panelin başka hiçbir yetkisi yoktur.
+GRANT USAGE ON SCHEMA trips TO app_admin;
+GRANT EXECUTE ON FUNCTION identity.admin_support_find_user(uuid, text, text, inet), identity.admin_support_get_user(uuid, uuid, text, inet),
+  identity.admin_support_unmask(uuid, uuid, text, text, text, inet),
+  identity.admin_support_request_deletion(uuid, uuid, text, text, text, text, inet),
+  trips.admin_support_trip(uuid, uuid, text, inet),
+  trips.admin_support_merge_members(uuid, uuid, uuid, uuid, text, text, integer, text, text, text, inet) TO app_admin;
+-- Destekten silinen hesap: e-postanın alıcısını worker (tek satır), analitik takma kimliğini yalnız api bilir.
+GRANT EXECUTE ON FUNCTION identity.support_deletion_recipient(uuid) TO app_worker;
+GRANT EXECUTE ON FUNCTION identity.support_deletions_to_forget(integer), identity.forget_support_deletion(uuid, bytea) TO app_api;
 -- Dış bağlantılar (0075, ADM-05; EXT-01, AZ-04): panel yalnız görünümleri ve alan adı isteklerini okur, temel tabloları ve tıklama
 -- satırlarını göremez. Yazma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü oturumdan çözer.
 GRANT USAGE ON SCHEMA outbound TO app_admin;

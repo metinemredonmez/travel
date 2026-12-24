@@ -111,6 +111,8 @@ export const QUEUES = {
   // Bekleme listesi daveti (ADM-09, ACC-03): tek kullanımlık kod üretilir ve e-postası yazılır. Davet satırdan bir kez alınır;
   // tekrar çalışma ikinci kod ya da ileti üretmez.
   'waitlist-invite': { attempts: 5, backoffMs: 30_000, concurrency: 1, timeoutMs: 30_000 },
+  // Destekten planlanan hesap silme (ADM-08, ACC-05): hesap sahibine tarihi ve geri alma yolunu yazar. Talep başına tek ileti.
+  'account-deletion-notice': { attempts: 5, backoffMs: 30_000, concurrency: 1, timeoutMs: 30_000 },
   // Panelin sağlayıcı isteği (ADM-18: bağlantı denemesi, ürün arama, fiyat). Sonuç ve sağlayıcı hatası istek satırına yazılır;
   // sağlayıcı hatasında iş yeniden denenmez, düğmeye yeniden basılır. İkinci deneme yalnız altyapı hatası içindir.
   'provider-request': { attempts: 2, backoffMs: 5_000, concurrency: 1, timeoutMs: 75_000 },
@@ -154,6 +156,7 @@ export interface JobData {
   'report-sla-watch': Record<string, never>;
   'candidate-import': Record<string, never>;
   'waitlist-invite': { waitlistEntryId: string };
+  'account-deletion-notice': { deletionRequestId: string };
   'provider-request': { providerRequestId: string };
   'provider-sync': Record<string, never>;
 }
@@ -408,6 +411,13 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       // Olay kimliği: süresi geçen davet yenilenince aynı kişi için yeni iş açılır.
       jobId: (_p, eventId) => `waitlist-${eventId}`,
       data: (p) => ({ waitlistEntryId: p.waitlistEntryId }),
+    },
+  ],
+  'account.deletion_scheduled': [
+    {
+      queue: 'account-deletion-notice',
+      jobId: (p) => `account-deletion-${p.deletionRequestId}`,
+      data: (p) => ({ deletionRequestId: p.deletionRequestId }),
     },
   ],
   'media.uploaded': [

@@ -1611,8 +1611,12 @@ Panel kuyruklara (Valkey) bağlanmaz ve gönderim ile analitik tablolarını oku
 | `effective_at` | `timestamptz` | ✗ | — | Kullanıcı: talep + 14 gün | — |
 | `steps` | `jsonb` | ✗ | `'{}'` | — | Modül adımlarının tamamlanma zamanları (`trips`, `ledger`, `notifications`, `radar`, `assistant`, `outbound`, `identity`) |
 | `purged_at`, `cancelled_at` | `timestamptz` | ✓ | — | — | — |
+| `channel` | `text` | ✗ | `'self'` | `CHECK IN ('self','email','in_app','written')` | İsteğin geldiği yol; `self`: kişi kendi hesabından (0080) |
+| `requested_by_admin_id` | `uuid` | ✓ | — | FK `admin_user`; yalnız destek yolunda dolu | İsteği işleyen destek çalışanı (0080) |
+| `ticket_ref` | `text` | ✓ | — | yalnız destek yolunda dolu; `@` yazılamaz | Destek kaydının numarası (0080) |
+| `analytics_pending` | `boolean` | ✗ | `false` | kısmi indeks | Analitik satırları henüz silinmedi; api süreci siler (0080) |
 
-- Kişisel veri içermez (yalnız UUID). En az 3 yıl saklanır: Yönetmelik md. 7(3) silme işlemlerinin kayıt altına alınmasını ve kayıtların en az üç yıl saklanmasını istiyor (K-19).
+- Kişisel veri içermez (yalnız UUID ve destek kaydı numarası). En az 3 yıl saklanır: Yönetmelik md. 7(3) silme işlemlerinin kayıt altına alınmasını ve kayıtların en az üç yıl saklanmasını istiyor (K-19).
 - Yedekten geri dönüşte bu tablo "yeniden uygulanacak silmeler" listesidir (DAT-05, §17).
 
 ##### `identity.device_link_code` (PRD §6.5: kısa ömürlü cihaz bağlama kodu)
@@ -3963,7 +3967,7 @@ CREATE POLICY poll_member_scope ON trips.poll FOR ALL TO app_api
 ### Açık soru
 
 - ORM seçimi ([40-architecture.md](40-architecture.md)) her isteği transaction'a sarmayı ve `set_config` çağrısını kolay yapıyor mu? Yapmıyorsa RLS'in maliyeti artar; alternatif, yalnız `ledger` ve oy tabloları için RLS.
-- Admin destek görünümü (`app_admin`) için plan bazlı "gerekçeli maskesiz erişim" (ADM-08 AC1) RLS ile mi, yoksa yalnız uygulama + denetim kaydıyla mı yapılmalı? Öneri: uygulama + denetim kaydı; `app_admin` yalnız maskeli görünümleri okur.
+- **Kapandı (25.12.2026, ADM-08, 0080):** admin destek görünümü RLS ile değil, maskeli dönen `SECURITY DEFINER` fonksiyonlarla yapıldı. Panelin veritabanı rolü (`app_admin`) kullanıcı, plan ve masraf tablolarını hiç okuyamaz; her çağrı denetim kaydını kendi işleminde yazar. Planda maskesiz erişim yoktur.
 
 ---
 
@@ -4963,6 +4967,15 @@ sequenceDiagram
 - `outbound.outbound_click (user_id)` için kısmi indeks eklendi (silmede tam tarama olmasın).
 - Yetki: `app_api` yalnız iki fonksiyonu, `app_worker` yalnız üç fonksiyonu çalıştırır; `identity.deletion_request` tablosuna ikisinin de yetkisi yok.
 
+**Uygulama (ADM-08, 25.12.2026): migration `0080_support_view.sql`.**
+
+- Silmeyi planlayan kod tek yerde: `identity.schedule_account_deletion(uuid)`. Kişinin kendi isteği (`request_account_deletion`) ve destek isteği (`admin_support_request_deletion`) bunu çağırır. Site ve mobil oturumların iptali de artık bu fonksiyonda.
+- Destek isteği `account.deletion_scheduled` olayını yazar; `account-deletion-notice` işi alıcıyı `support_deletion_recipient` ile okur. İstek bu arada geri alındıysa e-posta gitmez.
+- Analitik takma kimliğini yalnız api üretebilir. Bu yüzden destek isteği `analytics_pending` ile işaretlenir; api süreci dakikada bir `support_deletions_to_forget` ile okur ve `forget_support_deletion` ile siler (PLT-01, DAT-01). Silme `platform.retention_run`'a yazılır (`support_deletion`; panelde A-14). Bir saat içinde temizlenmeyen istek saatlik `data-retention` işinin aynı adlı adımını düşürür; bu adım satır silmez.
+- Görünüm: `identity.support_user` ve `trips.admin_support_trip` maskeli JSON döner (`platform.mask_name`). `v_user_support` ve `v_trip_support` görünümleri kurulmadı.
+- Birleştirme: `trips.admin_support_merge_members` iki adı `platform.fold_name` ile karşılaştırır (büyük/küçük harf, Türkçe harf ve boşluk farkı sayılmaz), sonra istemciyle aynı `apply_member_merge` çalışır (0020).
+- Test: `packages/db/test/migrations.int.test.ts` (0080).
+
 #### 15.3 Misafir verisi
 
 - Misafir verisi planla birlikte yaşar ve planla birlikte silinir (NFR-10).
@@ -5019,7 +5032,7 @@ sequenceDiagram
 
 | Şema / nesne | `app_api` | `app_admin` | `app_worker` | `readonly_analytics` |
 | --- | --- | --- | --- | --- |
-| `identity.app_user`, `auth_identity`, `session`, `refresh_token*`, `otp_challenge`, `saved_origin`, `data_export_request`, `device_link_code` | SIUD (RLS: `session`, `saved_origin`) | S (maskeli görünüm `v_user_support`) | SIUD (silme, temizlik) | — |
+| `identity.app_user`, `auth_identity`, `session`, `refresh_token*`, `otp_challenge`, `saved_origin`, `data_export_request`, `device_link_code` | SIUD (RLS: `session`, `saved_origin`) | — (0080: `admin_support_*` fonksiyonları; e-posta maskeli) | SIUD (silme, temizlik) | — |
 | `identity.consent_record`, `deletion_request` | SI | S | SIU (`deletion_request.steps`) | — |
 | `identity.beta_invite`, `beta_invite_redemption`, `waitlist_entry` | S, U(`use_count`), I (redemption, waitlist) | — (0079: `v_admin_beta_invite`, `admin_waitlist*` ve `admin_*` fonksiyonları) | F (0079: `claim_waitlist_invite`, `waitlist_invite_is_live`; saklama) | — |
 | `identity.marketing_unsubscribe_token` (0058) | F (`issue_marketing_unsubscribe`, `unsubscribe_marketing`, `withdraw_marketing`) | — (admin dilimi: görünüm) | F (saklama adımı; 0059: `marketing_delivery_check`) | — |
@@ -5036,7 +5049,7 @@ sequenceDiagram
 | `weather.forecast_cache` | SIU | S | SIUD | — |
 | `radar.ranking_version` | S | S, F (0079: `admin_create_ranking`, `admin_activate_ranking`) | S | — |
 | `radar.radar_search`, `plan_suggestion`, `plan_share` | SI (`plan_share`: yalnız I; okuma `radar.shared_plan`) | — | SD (`plan_share`: yalnız `radar.purge_expired_shares`) | — |
-| `trips.*` | SIUD (RLS) | S (maskeli görünümler `v_trip_support`) | SIUD (tamamlama, arşiv, purge, birleştirme süresi) | — |
+| `trips.*` | SIUD (RLS) | — (0080: `admin_support_trip`, `admin_support_merge_members`; adlar maskeli) | SIUD (tamamlama, arşiv, purge, birleştirme süresi) | — |
 | `trips.cost_estimate` | SI (RLS) | S | SD | — |
 | `trips.deleted_trip_recipient` (0055) | — | — | F (`trips.notice_deleted_audience`, `trips.purge_due_trips`) | — |
 | `ledger.expense`, `expense_share`, `transfer` | SIU (RLS; harcama silme yumuşak) | S (maskeli; tutar ve durum) | SD (purge) | — |
@@ -5312,12 +5325,12 @@ places:
 
 | Şema | Tablo | Görünüm (başlıca) |
 | --- | --- | --- |
-| `identity` | 18 | `v_consent_current`, `v_user_support` |
+| `identity` | 18 | `v_consent_current` |
 | `catalog` | 18 (+1 ertelenen: `place_embedding`) | `v_published_place` ve kardeşleri, `v_current_price`, `v_freshness` |
 | `geo` | 5 | — |
 | `weather` | 1 | — |
 | `radar` | 4 | — |
-| `trips` | 16 | `v_member_constraint_self`, `v_member_constraint_peer`, `v_trip_support` |
+| `trips` | 16 | `v_member_constraint_self`, `v_member_constraint_peer` |
 | `ledger` | 5 | `v_member_net` |
 | `outbound` | 4 | — |
 | `assistant` | 5 (`ai_eval_sample` öneri) | — |

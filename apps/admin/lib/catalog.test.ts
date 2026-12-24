@@ -78,7 +78,7 @@ test('iki dilin kod sözlüğünde aynı anahtarlar var, boş metin yok', () => 
 test('ekran metinleri: boş metin yok, İngilizcede Türkçe metin kalmadı', () => {
   const leaves = (node: unknown, path: string): [string, string][] =>
     typeof node === 'string' ? [[path, node]]
-    : typeof node === 'function' ? [[path, String((node as (...a: string[]) => unknown)('1', '2', '3'))]]
+    : typeof node === 'function' ? [[path, String((node as (...a: string[]) => unknown)('1', '2', '3', '4'))]]
     : Object.entries(node as object).flatMap(([k, v]) => leaves(v, `${path}.${k}`));
   const tr = leaves(catalogTr.catalog, 'tr');
   const en = leaves(catalogEn.catalog, 'en');

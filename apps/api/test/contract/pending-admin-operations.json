@@ -1,11 +1,5 @@
 [
   "GET /admin/v1/ai/budget",
   "GET /admin/v1/ai/usage",
-  "GET /admin/v1/support/trips/{tripId}",
-  "GET /admin/v1/support/users",
-  "GET /admin/v1/support/users/{userId}",
-  "POST /admin/v1/support/deletion-requests",
-  "POST /admin/v1/support/trips/{tripId}/member-merges",
-  "POST /admin/v1/support/users/{userId}/unmask",
   "PUT /admin/v1/ai/budget"
 ]

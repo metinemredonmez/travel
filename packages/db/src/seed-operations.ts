@@ -1,5 +1,5 @@
 // Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar; ADM-06: A-06 bildirimler;
-// ADM-09: A-11 sıralama taslağı, A-12 davet kodları ve bekleme listesi). Tesis, belge ve medya örnekleri `seed-catalog.ts` içindedir.
+// ADM-09: A-11 sıralama taslağı, A-12 davet kodları ve bekleme listesi; ADM-08: A-08 destek örnekleri). Tesis, belge ve medya örnekleri `seed-catalog.ts` içindedir.
 // Yalnız `local` ve `ci`: staging'de gerçek worker kendi kayıtlarını yazar, uydurma sayı onların arasına karışmaz.
 // `seed-synthetic.ts` ile aynı transaction'da çalışır; testlerin çağırdığı yalın fikstürde yoktur.
 //
@@ -16,6 +16,8 @@ import { type SeedOptions, type SeedQuery as Q, SYNTHETIC_IDS as S, seedSyntheti
 const PREFIX = '01900000-0000-7000-8001-';
 const id = (n: number): string => `${PREFIX}${n.toString(16).padStart(12, '0')}`;
 const USERS = [id(1), id(2), id(3)];
+/** Destek örnekleri (ADM-08, A-08): etkin iki hesap ve destekten silinmesi planlanmış bir hesap. */
+const SUPPORT_USERS = [id(0x700001), id(0x700002), id(0x700003)];
 const MAIL = '@synthetic.invalid';
 const PHONE = '+90000000';
 
@@ -49,7 +51,10 @@ export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'> & { me
 
 /** Önceki yüklemenin satırları. Plan kararı sentetik tesise bağlıdır: tesis silinmeden ÖNCE çağrılır. */
 async function clearOperations(q: Q): Promise<void> {
+  await q('DELETE FROM ledger.expense WHERE trip_id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM trips.trip WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  await q('DELETE FROM identity.deletion_request WHERE subject_id = ANY($1::uuid[])', [SUPPORT_USERS]);
+  await q('DELETE FROM identity.app_user WHERE id = ANY($1::uuid[])', [SUPPORT_USERS]);
   await q(`DELETE FROM radar.radar_search WHERE request_id LIKE 'synthetic-%'`);
   // E-postanın işi kuyrukta e-posta kimliğiyle durur: önce iş geçmişi, sonra e-posta.
   await q(`DELETE FROM platform.job_run WHERE job_id LIKE 'synthetic-%'
@@ -98,6 +103,7 @@ async function seedOperations(q: Q): Promise<void> {
   await candidates(q);
   await reports(q);
   await beta(q);
+  await support(q);
 }
 
 /** İş geçmişi (son 24 saat ve hafta), saklama adımları, sonuçlanmış komutlar. */
@@ -660,5 +666,70 @@ async function beta(q: Q): Promise<void> {
      SELECT $1, (SELECT max(version) + 1 FROM radar.ranking_version), 0.25, 0.30, 0.15, 0.15, 0.10, 0.05, a.params, '[TEST] Kış için hava ağırlığı artırıldı', $2, now() - interval '2 days'
        FROM radar.ranking_version a WHERE a.status = 'active' ON CONFLICT (id) DO NOTHING`,
     [id(0x600201), S.adminSubmitter],
+  );
+}
+
+/**
+ * Destek (ADM-08): plana iki cihazdan iki kez katılmış misafir ("Can" ve "Can K."), iki harcama ve destek kanalından silinmesi
+ * istenmiş bir hesap. Üye adları bilerek öneksizdir: panelde maskenin nasıl göründüğü (`C***`) ancak böyle anlaşılır.
+ */
+async function support(q: Q): Promise<void> {
+  const people: readonly (readonly [string, string, string, number])[] = [
+    ['elif.destek', 'Elif Kaya', 'beta_invite', 64], ['zeynep.destek', 'Zeynep', 'guest_upgrade', 41], ['murat.destek', 'Murat', 'beta_invite', 90],
+  ];
+  for (const [n, [name, display, via, ago]] of people.entries()) {
+    await q(
+      `INSERT INTO identity.app_user (id, email_normalized, email_verified_at, display_name, signup_via, last_login_at, created_at)
+       VALUES ($1, $2, now() - make_interval(days => $5), $3, $4, now() - make_interval(hours => $5), now() - make_interval(days => $5))`,
+      [SUPPORT_USERS[n], `${name}${MAIL}`, display, via, ago],
+    );
+  }
+  await q(
+    `INSERT INTO identity.auth_identity (id, user_id, provider, issuer, subject, email_at_link)
+     VALUES ($1, $2, 'google', 'https://accounts.google.com', 'synthetic-destek-1', $3)`,
+    [id(0x700011), SUPPORT_USERS[0], `elif.destek${MAIL}`],
+  );
+  const [trip, member] = [id(0x700020), (n: number) => id(0x700020 + n)];
+  await q(
+    `INSERT INTO trips.trip (id, title, status, created_by_user_id, active_member_count, created_at)
+     VALUES ($1, '[TEST] İğneada kampı', 'planning', $2, 5, now() - interval '12 days')`,
+    [trip, SUPPORT_USERS[0]],
+  );
+  // [sıra, hesap, ad, rol, yanıt, kaç gün önce]
+  const members: readonly (readonly [number, string | null, string, string, string, number])[] = [
+    [1, SUPPORT_USERS[0] ?? null, 'Elif Kaya', 'organizer', 'going', 12], [2, SUPPORT_USERS[1] ?? null, 'Zeynep', 'member', 'going', 11],
+    [3, null, 'Can', 'guest', 'going', 10], [4, null, 'Can K.', 'guest', 'pending', 3], [5, null, 'Derya', 'guest', 'maybe', 9],
+  ];
+  for (const [n, user, name, role, rsvp, ago] of members) {
+    await q(
+      `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp, joined_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now() - make_interval(days => $7))`,
+      [member(n), trip, user, name, role, rsvp, ago],
+    );
+  }
+  for (const [n, payer, amount, what, category] of [[8, 1, 120_000, 'Kamp yeri', 'accommodation'], [9, 4, 45_000, 'Odun ve kömür', 'other']] as const) {
+    await q(
+      `INSERT INTO ledger.expense (id, trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
+       VALUES ($1, $2, $3, $4, $5, $6, current_date - 2, 'equal', $3)`,
+      [member(n), trip, member(payer), amount, what, category],
+    );
+    await q(
+      `INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) SELECT $1, $2, m, $4 FROM unnest($3::uuid[]) m`,
+      [member(n), trip, [1, 2, 3].map(member), amount / 3],
+    );
+    await q(
+      `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after) VALUES ($1, $2, 1, 'create', $3, '{}')`,
+      [member(n), trip, member(payer)],
+    );
+  }
+  await q(
+    `UPDATE identity.app_user SET status = 'pending_deletion', deletion_requested_at = now() - interval '4 days', deletion_effective_at = now() + interval '10 days'
+      WHERE id = $1`,
+    [SUPPORT_USERS[2]],
+  );
+  await q(
+    `INSERT INTO identity.deletion_request (id, subject_type, subject_id, requested_at, effective_at, channel, requested_by_admin_id, ticket_ref)
+     VALUES ($1, 'user', $2, now() - interval '4 days', now() + interval '10 days', 'email', $3, 'DSK-ORNEK-1')`,
+    [id(0x700012), SUPPORT_USERS[2], S.adminApprover],
   );
 }

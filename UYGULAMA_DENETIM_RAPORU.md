@@ -2076,6 +2076,48 @@ Ekran görüntüleri: `docs/denetim/2026-12-25/adm-09-1-bayraklar.jpg` … `adm-
 - AI günlük bütçesi (PRD ADM-09 AC2) ADM-11'de.
 - Listeden çıkarılan adres yeniden yazılırsa çıkarılmış kalır; yönetici geri alabilir (Varsayım).
 
+## 34. Kullanıcı ve plan desteği (ADM-08; 25.12.2026)
+
+Ortam: yerel `api-admin`, api, worker, PostgreSQL ve Valkey; başsız Chrome. Hesaplar: destek, yönetici ve veri giren.
+Kullanıcılar ve plan örnektir (`seed-operations.ts`); dışarı ileti gitmedi.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-08 giriş | Tam e-postayla arama, bozuk adres, kayıtlı olmayan adres, yapıştırılan plan bağlantısı, bozuk bağlantı | Yalnız tam adres hesap açıyor; yanlış yazım alanın altında söyleniyor. Aranan adres sayfa adresinde yok |
+| A-08 hesap (destek) | Kart, planları, geri dönüş | E-posta maskeli; giriş yolu, tarih, süren plan sayısı ve IBAN'ın kayıtlı olup olmadığı görünüyor |
+| A-08 plan | Üyeler, yanıtlar, harcama sayısı | Adların yalnız ilk harfi görünüyor; tutar, oy ve kişisel tercih yok. |
+| Kayıt birleştirme (destek) | Yanlış ad, doğru ad, onay kutusu işaretsiz | Yanlış adda birleşmedi ve neden yazıldı; doğru adla iki misafir kaydı bire indi |
+| Silme isteği (destek) | Kanal, kayıt numarası, gerekçe, yeniden doğrulama | Silinme tarihi 14 gün sonrası olarak karta yazıldı; `account-deletion-notice` işi çalıştı |
+| Adresi gösterme (yönetici) | Gerekçe, kayıt numarası, yeniden doğrulama, gizleme | Adres yalnız ekranda; sayfa adresinde ve tarayıcı deposunda yok; Gizle'ye basınca yeniden maskeli |
+| Denetim kaydı | Arama, bakış, maske, birleştirme, silme | Hepsi kayıtlı, hiçbirinde açık adres yok |
+| Roller | Veri giren hesabı | Menüde yok; adresi elle yazınca "rolünüz yok". Altı uç bütün roller için `admin-security-matrix.int` ile de sınandı |
+| Görünüm ve klavye | İngilizce, koyu tema, Enter ve Esc | Çalışıyor |
+| Başka sayfaların pencereleri | Davet kodu, bekleme listesi daveti, rol talebi | Aşağıdaki pencere düzeltmesinden sonra düğmeleri görünüyor |
+
+**Tur ve testlerde bulunup düzeltilenler:**
+- **Uzun pencerenin düğmeleri ekranın altında kalıyordu.** Birleştirme penceresinde "Birleştir" düğmesine ulaşılamıyordu. Pencere artık ekrana sığıyor, içi kayıyor, düğmeler altta sabit. Kabuktaki bütün pencereleri etkiler.
+- **Hata yazısı kayan bölümün altında kalıyordu.** Hata çıkınca kendiliğinden görünür yere geliyor.
+- **Destek rolüne kendi yapabildiği iş "yalnız destek yapar" diye yazılıyordu.** Artık yalnız yapamadığı iş yazıyor.
+- **Yinelenen silme isteği güvenlik olayını iki kez yazıyordu.** Artık bir kez (`admin-support.int`).
+- **Ölçüm kayıtlarının silinmesi panelde görünmüyordu.** Artık A-14 Saklama tablosuna yazılıyor; bir saat gecikirse hata olarak görünüyor.
+
+**Testler:** API birim 456/456, API entegrasyon 494/494, veritabanı entegrasyon 104/104 (yedek rolü sınaması yerelde atlandı) ve birim 15/15, panel 104/104. CI bekleniyor.
+
+Ekran görüntüleri: `docs/denetim/2026-12-25/adm-08-1-giris.jpg` … `adm-08-9-hesap-en-koyu.jpg`. Kişiler örnektir; açık görünen adres `.invalid` uzantılı bir örnek adrestir.
+
+### Test edilmedi
+
+- Saklama tablosundaki yeni satır tarayıcıda görülmedi; veritabanı ve panel metin testleriyle denendi.
+- Destekten silinen hesabın kişisinin siteye girip vazgeçmesi tarayıcıda denenmedi; api üzerinden test edildi (`admin-support.int`).
+- Gerçek e-posta gönderimi; üretim sunucusu; Safari ve Firefox.
+
+### Kalan
+
+- Adresin gösterilmesinin hukuki sebebi ve kişiye haber verilip verilmeyeceği sorulacak (G-120) **[HUKUK-UZMAN]**. İlk gerçek destek talebinden önce gerekir.
+- Destek taleplerinin kendisi panelde tutulmaz; yalnız dışarıdaki kaydın numarası yazılır (Varsayım).
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

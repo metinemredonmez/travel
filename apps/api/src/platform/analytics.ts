@@ -95,9 +95,14 @@ export class Analytics {
     while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
   }
 
+  /** Kullanıcının olay satırlarındaki takma kimliği; anahtarı yalnız api süreci bilir. */
+  actorRef(userId: string): Buffer {
+    return analyticsRef(this.config.identityPepper, 'actor', userId);
+  }
+
   /** Rıza geri alındığında ve hesap silme talebinde kişinin olay satırlarını aynı transaction'da siler. */
   async forget(trx: Transaction<Database>, userId: string): Promise<number> {
-    const ref = analyticsRef(this.config.identityPepper, 'actor', userId);
+    const ref = this.actorRef(userId);
     const { rows } = await sql<{ n: number }>`SELECT platform.forget_analytics_actor(${userId}::uuid, ${ref}) AS n`.execute(trx);
     return rows[0]?.n ?? 0;
   }

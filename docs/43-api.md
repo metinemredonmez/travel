@@ -1821,7 +1821,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - Silme zamanı 30. güne yaklaşan ya da `account-purge` işinde art arda başarısız olan hesap için alarm kurulsun (P-08 gözlemlenebilirlik dilimi).
 - Yedekten geri dönüşte `identity.deletion_request` (`purged`) satırları yeniden uygulansın (41 §15.4; P-10 dilimi).
-- Admin destek ekranından gelen silme talebi (`/admin/v1/support/deletion-requests`) aynı fonksiyonları kullansın (admin aşaması).
+- Admin destek ekranından gelen silme talebi (`/admin/v1/support/deletion-requests`) aynı fonksiyonu kullanır: `identity.schedule_account_deletion` (yapıldı, 25.12.2026, ADM-08).
 
 **Açık soru (ACC-05):**
 
@@ -2909,11 +2909,11 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 84 | POST | `/admin/v1/role-change-requests/{requestId}/approve` | Rol talebini onayla | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-07 | AZ-05, BUS-01, BUS-02, SES-02, SES-04, LOG-01 |
 | 85 | POST | `/admin/v1/role-change-requests/{requestId}/reject` | Rol talebini reddet | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-07 | AZ-05, LOG-01 |
 | 86 | POST | `/admin/v1/admin-users/{adminUserId}/deactivate` | Admin kullanıcısını devre dışı bırak | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-07 | AZ-05, SES-04, TOK-05, LOG-01 |
-| 87 | GET | `/admin/v1/support/users` | Kullanıcı bul (tam e-posta eşleşmesi) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, PRS-01, LOG-01, LOG-02 |
+| 87 | POST | `/admin/v1/support/users/search` | Kullanıcı bul (tam e-posta eşleşmesi; adres gövdede, 25.12.2026) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-sensitive` | — | ADM-08 | API-02, PRS-01, LOG-01, LOG-02 |
 | 88 | GET | `/admin/v1/support/users/{userId}` | Kullanıcı (maskeli) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, LOG-01 |
 | 89 | POST | `/admin/v1/support/users/{userId}/unmask` | Maskeyi kaldır (gerekçeli) | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-08 | API-02, LOG-01, LOG-02, SES-03 (P1) |
 | 90 | GET | `/admin/v1/support/trips/{tripId}` | Grup planı (maskeli) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, LOG-01 |
-| 91 | POST | `/admin/v1/support/trips/{tripId}/member-merges` | Misafir üyeleri birleştir | admin oturumu (SSO + MFA) | `support` | zorunlu | `admin-write` | — | ADM-08, GRP-03 | AZ-04, BUS-02, BUS-04, LOG-01 |
+| 91 | POST | `/admin/v1/support/trips/{tripId}/member-merges` | Misafir üyeleri birleştir | admin oturumu (SSO + MFA) | `support` | zorunlu | `admin-sensitive` | evet | ADM-08, GRP-03 | AZ-04, BUS-02, BUS-04, SES-04, LOG-01, SES-03 (P1) |
 | 92 | POST | `/admin/v1/support/deletion-requests` | Hesap silme talebi işle | admin oturumu (SSO + MFA) | `support` | zorunlu | `admin-sensitive` | evet | ADM-08, ACC-05 | SES-04, LOG-01, SES-03 (P1) |
 
 ### Açık soru
@@ -3223,6 +3223,18 @@ Kod: `apps/api/src/modules/backoffice/settings/`; okuma tarafı `apps/api/src/pl
 - **En eski mobil sürüm.** `X-Client-Version` sınırın altındaysa 400 `client-version-unsupported` ve `minimumVersion`. Başlık yoksa ya da okunamazsa istek geçer: güvenlik kontrolü değildir.
 - **Test.** `admin-settings.int.test.ts`, `admin-beta.int.test.ts`, `waitlist.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/runtime-settings.unit.test.ts`, `migrations.int.test.ts` (0079).
 
+**Destek görünümü (ADM-08; A-08; 25.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/support/support.controller.ts`; hesap sahibine haber `apps/api/src/modules/notifications/account-deletion-notice.ts`; analitik temizliği `apps/api/src/modules/identity/support-deletion-cleanup.ts`; şema [41-data-model.md](41-data-model.md) §15.2 (0080).
+
+- **Arama** yalnız tam e-postayla ve `POST` gövdesinde: adres sorgu metnine, günlüğe ve tarayıcı geçmişine düşmez (LOG-02). Kısmi arama ve hesap listesi yoktur. Dakikada on istek. Bulunamayan arama da maskeli adresle kayda girer.
+- **Kart ve plan** maskelidir: e-posta `e***@s***.com`, üye adının yalnız ilk harfi. IBAN'ın yalnız kayıtlı olup olmadığı görünür. Tutar, oy ve kişisel tercih dönmez. Silinmiş plan 404.
+- **Maske kaldırma** yalnız `admin`, yeniden doğrulama, gerekçe ve destek kaydı numarasıyla. Yanıttaki `auditLogId` denetim kaydını gösterir.
+- **Birleştirme** `tripVersion` ister; plan arada değiştiyse 409 ve güncel maskeli plan döner. Panelde adlar maskeli olduğu için iki kaydın adı destek kaydından yazılır; uymazsa 422 döner, hangisinin uymadığı söylenmez ve deneme `denied` olarak kayda girer.
+- **Silme isteği** kullanıcının kendi akışıyla aynı fonksiyonu çağırır: 14 gün, oturumlar hemen biter, kişi giriş yapıp vazgeçebilir. Zaten planlanmışsa ya da hesap askıdaysa 409. Analitik satırlarını api süreci dakikada bir siler; sonucu saklama kaydında görünür.
+- **Destek kaydı numarası** harf ya da rakamla başlar; `@` kabul edilmez, adres yanlışlıkla kayda girmesin diye.
+- **Test.** `admin-support.int.test.ts`, `account-deletion.int.test.ts`, `admin-security-matrix.int.test.ts`, `migrations.int.test.ts` (0080), panel `support.test.ts`.
+
 **Sağlayıcılar (ADM-18; A-23; 24.12.2026):**
 
 Kod: `apps/api/src/modules/backoffice/outbound` (`providers.controller.ts`, `provider-data.controller.ts`), sağlayıcı istemcisi ve işler `apps/api/src/modules/outbound/providers`; şema [41-data-model.md](41-data-model.md) §3.8 (0077). İlk sağlayıcı Viator (Karar 37).
@@ -3340,10 +3352,10 @@ Kod: `apps/api/src/modules/backoffice/outbound`, hedef denetimi `apps/api/src/pl
 
 | İşlem | Kural |
 | --- | --- |
-| Kullanıcı arama ve görünüm | `GET /admin/v1/support/users…`: e-posta ve IBAN maskelidir. |
+| Kullanıcı arama ve görünüm | `POST /admin/v1/support/users/search` ve `GET /admin/v1/support/users/{userId}`: e-posta maskeli; IBAN'ın yalnız kayıtlı olup olmadığı. |
 | Maskesiz e-posta | `.../unmask`: yalnız e-posta, IBAN hiçbir koşulda. Gerekçe, destek kaydı ve yeniden doğrulama zorunlu. Destek amaçlı erişimin hukuki sebebi ve aydınlatma metnindeki karşılığı **[HUKUK-UZMAN]**. |
-| Misafir birleştirme | `POST /admin/v1/support/trips/{tripId}/member-merges`: istemci API'siyle aynı kurallar. Misafirin onayı destek kaydında (`ticketRef`) belgelenmiş olmalı. |
-| Silme talebi | `POST /admin/v1/support/deletion-requests`: kullanıcı akışıyla aynı 14 günlük plan. Oturumlar hemen iptal edilir. |
+| Misafir birleştirme | `POST /admin/v1/support/trips/{tripId}/member-merges`: istemci API'siyle aynı kurallar. Misafirin onayı destek kaydında (`ticketRef`) belgelenmiş olmalı; iki kaydın adı destek kaydından yazılır. Yeniden doğrulama zorunlu. |
+| Silme talebi | `POST /admin/v1/support/deletion-requests`: kullanıcı akışıyla aynı 14 günlük plan. Oturumlar hemen iptal edilir, hesap sahibine e-posta gider. |
 
 **Diğer işlemler:**
 

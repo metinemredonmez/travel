@@ -42,6 +42,7 @@ import { BetaController } from './settings/beta.controller.js';
 import { RankingController } from './settings/ranking.controller.js';
 import { SettingsController } from './settings/settings.controller.js';
 import { ImportRulesController } from './research/rules.controller.js';
+import { SupportController } from './support/support.controller.js';
 import { SystemController } from './system.controller.js';
 
 export { adminTokenHash } from './admin-sessions.js';
@@ -88,6 +89,8 @@ export { hasMfa } from './admin-sso.js';
     SettingsController,
     RankingController,
     BetaController,
+    // ADM-08: destek görünümü, maskesiz e-posta, üye birleştirme ve hesap silme talebi.
+    SupportController,
   ],
   providers: [
     CatalogReads,

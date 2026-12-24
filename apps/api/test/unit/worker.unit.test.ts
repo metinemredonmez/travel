@@ -148,6 +148,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'push.queued': { notificationId: '0190a000-0000-7000-8000-00000000000c', deviceId: '0190a000-0000-7000-8000-00000000000d' },
     'sms.queued': { smsOutboxId: '0190a000-0000-7000-8000-00000000000e' },
     'waitlist.invited': { waitlistEntryId: '0190a000-0000-7000-8000-000000000011' },
+    'account.deletion_scheduled': { deletionRequestId: '0190a000-0000-7000-8000-000000000012' },
     'media.uploaded': { mediaId: '0190a000-0000-7000-8000-00000000000f' },
     'provider.requested': { providerRequestId: '0190a000-0000-7000-8000-000000000010' },
   };

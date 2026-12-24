@@ -62,7 +62,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | ACC-02 Apple ve Google | S | Var (web) | — | — | Entegrasyon (Yok); A-16'da panel girişinin anahtarları (ADM-16) | Yok | Yok | API var (kullanıcı); panel girişi: Var (ADM-16) |
 | ACC-03 Beta kodu ve bekleme listesi | M | Kısmen (kod var; `POST /v1/waitlist` Sözleşmede) | — | — | Kapalı beta (Sözleşmede); bugün CLI | Kısmen | Yok | API var |
 | ACC-04 Misafiri yükseltme | M | Var | — | — | — | Yok | Yok | API var |
-| ACC-05 Hesap silme | M | Var | Var (`account-purge`) | — | Silme talepleri (Sözleşmede) | Yok | Yok | API var |
+| ACC-05 Hesap silme | M | Var | Var (`account-purge`, `account-deletion-notice`) | — | Destek: silme isteği (Var, 25.12.2026) | Yok | Yok | API var |
 | ACC-06 Aydınlatma ve İYS | M | Var (0058: e-postadan çıkma ucu, ret adrese) | Var (`iys-sync`; worker çıkma bağlantısını ve tek tıkla ret başlıklarını ekler; saklama adımı) | — | İYS durumu ve çıkma kayıtları (Yok) | Kısmi (`/eposta/cik`, `/bekleme/onay`; hesap izinleri sekmesi yok) | Yok | API var |
 | ACC-07 Veri dışa aktarma | S | Var | — | — | — | Yok | Yok | API var |
 | AI-01 Cümleden arama | S | Var | — | Var | AI yönetimi (Kısmen: bütçe ve kullanım sözleşmede) | Yok | Yok | API, pytest, eval |
@@ -79,7 +79,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | ADM-05 Dış bağlantı ve affiliate | M | Var (24.12.2026) | — (yönlendirme ve tıklama sayımı API'de) | — | Dış bağlantılar; tesiste Dış bağlantılar sekmesi (Var) | — | — | API ve panel var |
 | ADM-17 Aday tesisler (G-114) | — (sahip isteği, 24.12.2026) | Var (24.12.2026) | Var (`candidate-import`) | — (bilerek: tekrar ayıklama kuralla yapılır) | Aday tesisler (Var) | — | — | API, iş ve panel var; gerçek veri yüklenmedi |
 | ADM-18 Sağlayıcı katmanı ve Viator (G-115, G-24) | — (sahip isteği, 24.12.2026) | Var (24.12.2026) | Var (`provider-request`, `provider-sync`) | — (bilerek: sağlayıcı içeriği yapay zekâya verilmez) | Sağlayıcılar (Var) | — (ürün bağlantısı mevcut dış bağlantı olarak çıkar; fiyat gösterimi yazılmadı) | — | Backend ve panel var; Viator hesabı ve anahtarı sahipte |
-| ADM-06…09 Yönetim | M/S | ADM-06, ADM-07 ve ADM-09 var; ADM-08 sözleşmede | ADM-06: `report-alert`, `report-sla-watch`; ADM-09: `waitlist-invite` | — | ADM-06, ADM-07 ve ADM-09 var (bayraklar, ayarlar, sıralama, kapalı beta); ADM-08 yok | — | — | — |
+| ADM-06…09 Yönetim | M/S | Var (ADM-08 25.12.2026) | ADM-06: `report-alert`, `report-sla-watch`; ADM-08: `account-deletion-notice`; ADM-09: `waitlist-invite` | — (bilerek: destek verisi yapay zekâya verilmez) | Var: bildirim kuyruğu, yöneticiler ve denetim kaydı, destek, bayraklar, ayarlar, sıralama, kapalı beta | — | — | Backend ve panel var |
 | PLT-01 Analitik | M | Var (sunucu sayaçları) | Var (`analytics-retention`) | — | Raporlar (Yok; bugün CLI) | Yok (istemci olayları) | Yok | API var |
 | PLT-02 İngilizce | C | — | — | — | Yok | Yok | Yok | — |
 
@@ -165,7 +165,8 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | `trip-lifecycle` | Saatlik | Plan durumunu ilerletir | A-14 | Sonuç |
 | `trip-weather-alert` | 08:00 | Hava uyarısı | A-19 | Sonuç |
 | `trip-purge` | 03:50 | Süresi geçen planı siler | A-14 | Sonuç |
-| `account-purge` | Saatlik | 14 günü dolan hesabı siler | A-08 silme talepleri | Sonuç |
+| `account-purge` | Saatlik | 14 günü dolan hesabı siler | A-14; silinme tarihi A-08 hesap kartında | Sonuç |
+| `account-deletion-notice` | Olayla | Destekten silinmesi planlanan hesabın sahibine e-posta | A-14; ileti A-19 | Yeniden dene |
 | `analytics-retention` | 03:55 | Analitik saklaması | A-20 | Sonuç |
 | `data-retention` | Saatlik :35 | Saklama (41 §15, 0057; 0058 ile 19 adım, süresi geçen çıkma bağlantıları dahil): kısa ömürlü kimlik kayıtları, eski oturumlar, e-posta adresleri, olay kutusu, önbellek; dış tıklama anonimleştirme; süresi dolan bölümler | A-14 (`platform.retention_run`: adım, etkilenen satır, sonuç) | Sonuç, hata listesi |
 | `partition-maintenance` | 03:15 | Denetim ve olay tablolarında bölüm açar | A-14 (kritik: eksik bölüm yazmayı durdurur) | Uyarı |
@@ -226,7 +227,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Medya (A-07) | Yükler | Onaylar | Kaldırır | — | Görür |
 | Tazelik (A-09) | Görev alır | Görür | — | — | Görür |
 | Bildirim kuyruğu (A-06) | — | Görür | Karar verir, resmî yazı ekler, toplu kaldırır | — | Karar verir, resmî yazı ekler, toplu kaldırır |
-| Destek (A-08) | — | — | — | Maskeli görür; maskeyi gerekçe ve yeniden doğrulamayla açar | Görür |
+| Destek (A-08) | — | — | — | Maskeli görür; misafir kayıtlarını birleştirir, silme isteğini işler (ikisi de yeniden doğrulama) | Maskeli görür; e-posta adresini gerekçe ve yeniden doğrulamayla açar |
 | Bayrak, ayar, sıralama, beta (A-10…A-12) | — | — | — | — | Yazar (bayrak, ayar, sıralamayı etkinleştirme, bekleme listesi yeniden doğrulamayla; taslak ve davet kodu onsuz) |
 | Dış bağlantı ve affiliate (A-13) | Bağlantı yazar, alan adı ister | Bağlantı yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama) | — | — | Partner yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama); bağlantıyı okur. İsteyen kendi isteğini onaylayamaz |
 | Aday tesisler (A-22) | Kural yazar ve çalıştırır; adayı taslağa dönüştürür, reddeder, geri alır | Görür | — | — | Kural yazar ve çalıştırır; adayı görür |

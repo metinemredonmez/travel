@@ -427,6 +427,18 @@ export const EVENTS = {
       properties: { waitlistEntryId: UUID },
     },
   },
+  // identity: destek hesabın silinmesini planladı (ADM-08; 0080 `identity.admin_support_request_deletion`). Yükte yalnız talebin kimliği;
+  // hesap sahibinin adresi işte okunur.
+  'account.deletion_scheduled': {
+    version: 1,
+    aggregate: 'deletion_request',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['deletionRequestId'],
+      properties: { deletionRequestId: UUID },
+    },
+  },
   // media: karantinadaki dosyanın yüklemesi tamamlandı (ADM-03; FIL-01). Tarama ve yeniden kodlama worker'da.
   'media.uploaded': {
     version: 1,
@@ -476,6 +488,7 @@ export interface EventPayloads {
   'sms.queued': { smsOutboxId: string };
   'provider.requested': { providerRequestId: string };
   'waitlist.invited': { waitlistEntryId: string };
+  'account.deletion_scheduled': { deletionRequestId: string };
   'media.uploaded': { mediaId: string };
 }
 
