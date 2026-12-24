@@ -1927,7 +1927,7 @@ anda açık. Kaynak verisi örnektir (15 yer, `.test` adresleri); dışarıya is
 
 **Testler:** API birim 437/437, veritabanı 112/112, panel 74/74, API entegrasyon 461/462. Geçmeyen test `oidc.int` TOK-03'tür ve bu işle ilgisi yok:
 test başlangıç anını bilgisayarın saatinden, olay kaydı veritabanı kabının saatinden alıyor; ölçümde kap 4–5 ms gerideydi. Dosya tek başına art arda dört kez
-7/7 geçti; test değiştirilmedi. CI sonucu bekleniyor.
+7/7 geçti; test değiştirilmedi. CI koşusu 51637869751 ve CodeQL koşusu 51637869798 geçti (`19cfc3c`).
 
 Ekran görüntüleri: `docs/denetim/2026-12-24/adm-17-01-adaylar.jpg` … `adm-17-08-ingilizce-koyu.jpg`.
 
