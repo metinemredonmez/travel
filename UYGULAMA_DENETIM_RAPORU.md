@@ -1733,7 +1733,7 @@ girildi (editör, doğrulayıcı, yönetici); moderatör ve destek rolü aynı d
 Codex 7. tur raporu ADM-01, ADM-02, ADM-03 ve ADM-10'da beş işlev bulgusu yazdı. Beşi de kodda doğrulandı ve düzeltildi. Aynı kök
 nedenle dört yer daha bulundu. Ortam: §25 ile aynı (yerel `api-admin`, worker, PostgreSQL, Valkey; başsız Chrome, 1440 px).
 
-**Kapsam uyarısı:** Codex bu turda kapsamı daralttı. Yeni güvenlik açığı araştırması, saldırı senaryoları ve işlem başına çalışan
+**Kapsam uyarısı:** Raporda kapsamın kullanıcıyla birlikte daraltıldığı yazıyor. Yeni güvenlik açığı araştırması, saldırı senaryoları ve işlem başına çalışan
 yetki denemesi yapılmadı; entegrasyon testleri Codex tarafından koşulmadı. Bu tur, yeni ekranların güvenlik incelemesi sayılmaz.
 
 ### Doğrulanmış
