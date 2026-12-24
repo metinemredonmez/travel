@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { adminOperations, type OperationMeta } from '../../../packages/contract/src/generated/operations.ts';
 import type { AdminPlace } from './api.ts';
 import {
-  auditDiff, blockerTarget, blockerText, can, canArchive, canSuspend, changedFields, coordinate, createBody, dayGap, diffKey, diffPhoto, diffTitle, EMPTY_PLACE, EMPTY_SOURCE, fieldText, fileIssue, type FormGroup, formKey,
+  auditDiff, blockerTarget, blockerText, can, canArchive, canOpenEvidence, canSuspend, changedFields, coordinate, createBody, dayGap, diffKey, diffPhoto, diffTitle, EMPTY_PLACE, EMPTY_SOURCE, fieldText, fileIssue, type FormGroup, formKey,
   FRESHNESS_FIELDS, FRESHNESS_TAB, freshnessMatrix, fromIstanbulMinute, istanbulDay, istanbulMinute, keepSource, mergeForm, NO_SOURCES, observedAt, openConflicts, OPERATION_ROLES, patchBody, phoneValue, PLACE_GROUPS, PLACE_TABS, type PlaceForm, placeForm, placeTabs,
   SOURCED_FIELDS, type SourceInputs, sourceKinds, splitBlockers, submitBlock, submitKind, toSource, UPLOAD_ROLES, uploadKinds, UPLOAD_TYPES, UPLOAD_MAX_BYTES, type ValueContext, valueLines,
 } from './catalog.ts';
@@ -101,7 +101,11 @@ test('dosya türü ve yükleyen rol', () => {
   assert.deepEqual(Object.keys(UPLOAD_ROLES).sort(), Object.keys(catalogCodesTr.mediaKind).sort());
   assert.deepEqual(uploadKinds(['ops_editor']).sort(), ['place_photo', 'rights_document']);
   assert.deepEqual(uploadKinds(['moderator']), ['official_notice_evidence']);
-  assert.deepEqual(uploadKinds(['admin']), []);
+  assert.deepEqual(uploadKinds(['admin']), ['official_notice_evidence']);
+  assert.equal(canOpenEvidence('official_notice_evidence', ['moderator']), true);
+  assert.equal(canOpenEvidence('license_evidence', ['moderator']), false);
+  assert.equal(canOpenEvidence('rights_document', ['ops_verifier']), true);
+  assert.equal(canOpenEvidence('official_notice_evidence', ['ops_editor']), false);
   assert.equal(fileIssue({ type: 'image/svg+xml', size: 10 }), 'type');
   assert.equal(fileIssue({ type: 'image/png', size: 0 }), 'empty');
   assert.equal(fileIssue({ type: 'image/png', size: UPLOAD_MAX_BYTES }), null);

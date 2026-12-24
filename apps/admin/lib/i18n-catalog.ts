@@ -4,6 +4,7 @@ import { catalogCodesEn, catalogCodesTr } from './catalog-codes.ts';
 import { candidatesEn, candidatesTr } from './i18n-candidates.ts';
 import { outboundEn, outboundTr } from './i18n-outbound.ts';
 import { providersEn, providersTr } from './i18n-providers.ts';
+import { reportsEn, reportsTr } from './i18n-reports.ts';
 
 export const catalogTr = {
   catalogCodes: catalogCodesTr,
@@ -84,7 +85,7 @@ export const catalogTr = {
       price: 'Fiyat gözlemini editör ya da doğrulayıcı ekler; siz görüntülüyorsunuz.',
       media: 'Bu rol dosya yüklemez; yalnız görüntüler.',
       freshness: 'Bilgiyi editör ve doğrulayıcı yeniler; siz görüntülüyorsunuz.',
-      evidence: 'Kanıtı ve izin belgesini doğrulayıcı ve yönetici açabilir.',
+      evidence: 'Kanıtı ve izin belgesini doğrulayıcı ve yönetici açabilir; resmî yazıyı moderatör de açar.',
       verify: 'Belgeyi yalnız doğrulayıcı rolü doğrular.',
       approve: 'Revizyona yalnız doğrulayıcı rolü karar verir; siz görüntülüyorsunuz.',
       revisions: 'Revizyonları editör, doğrulayıcı ve yönetici görür. Bu rolün erişimi yok.',
@@ -559,9 +560,7 @@ export const catalogTr = {
     outbound: outboundTr,
     providers: providersTr,
     candidates: candidatesTr,
-    plannedTabs: {
-      reports: 'Kullanıcıların "bu bilgi yanlış" bildirimleri ve verilen kararlar burada görünecek.',
-    },
+    reports: reportsTr,
   },
 };
 
@@ -646,7 +645,7 @@ export const catalogEn: CatalogMessages = {
       price: 'The editor or the verifier adds price observations; you are viewing them.',
       media: 'This role does not upload files; it only views them.',
       freshness: 'Editors and verifiers renew the details; you are viewing them.',
-      evidence: 'The verifier and the administrator can open evidence and permission documents.',
+      evidence: 'The verifier and the administrator can open evidence and permission documents; moderators can also open official notices.',
       verify: 'Only the verifier role verifies licences.',
       approve: 'Only the verifier role decides on revisions; you are viewing them.',
       revisions: 'Revisions are visible to the editor, the verifier and the administrator. This role has no access.',
@@ -1121,8 +1120,6 @@ export const catalogEn: CatalogMessages = {
     outbound: outboundEn,
     providers: providersEn,
     candidates: candidatesEn,
-    plannedTabs: {
-      reports: 'Reports from users that say "this information is wrong", and the decisions on them, will be shown here.',
-    },
+    reports: reportsEn,
   },
 };

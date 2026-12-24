@@ -427,6 +427,20 @@ test('röle: kuyruk yoksa olay kaybolmaz; bozuk olay diğerlerini durdurmaz; yö
   assert.deepEqual(bad, { published_at: null, last_error: 'invalid_event', later: true });
   assert.deepEqual(await relay.runOnce(), { published: 0, failed: false });
   await asOwner('DELETE FROM platform.outbox WHERE id = $1', [badId]);
+
+  // Koşullu rota (ADM-06): belge sorunu ekibe haber olur; fiyat bildirimi yayımlanmış sayılır, iş açmaz.
+  const place = uuidv7();
+  const reports = [['license', 'p1'], ['price', 'p2']].map(([reason, priority]) => ({ reportId: uuidv7(), placeId: place, reason, priority }));
+  for (const p of reports) {
+    await asOwner(
+      `INSERT INTO platform.outbox (id, aggregate_type, aggregate_id, event_type, event_version, payload, metadata) VALUES (uuidv7(), 'report', $1, 'report.created', 1, $2, '{}')`,
+      [p.reportId, JSON.stringify(p)],
+    );
+  }
+  recorder.calls.length = 0;
+  assert.deepEqual(await relay.runOnce(), { published: 2, failed: false });
+  const [license] = reports;
+  assert.deepEqual(recorder.calls, [{ queue: 'report-alert', name: 'report.created', data: { reportId: license?.reportId }, opts: { jobId: `report-${license?.reportId}` } }]);
 });
 
 test('röle lideri: aynı anda tek kopya çalışır; lider bırakınca yedek devralır', async () => {
@@ -485,6 +499,7 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'data-retention',
       'media-sweep',
       'weekly-freshness-digest',
+      'report-sla-watch',
       'candidate-import',
       'provider-sync',
     ]);
@@ -498,6 +513,9 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     // Tazelik özeti pazartesi 08:00 (ADM-04 AC2).
     const weekly = await (await queues.queue('weekly-freshness-digest')).getJobSchedulers(0, -1);
     assert.deepEqual(weekly.map((s) => [s.key, s.pattern, s.tz]), [['weekly-freshness-digest', '0 8 * * 1', 'Europe/Istanbul']]);
+    // Resmî yazının süresi 15 dakikada bir (ADM-06 AC3).
+    const sla = await (await queues.queue('report-sla-watch')).getJobSchedulers(0, -1);
+    assert.deepEqual(sla.map((s) => [s.key, s.pattern, s.tz]), [['report-sla-watch', '*/15 * * * *', 'Europe/Istanbul']]);
     // Aday tesis kuralları 15 dakikada bir (ADM-17).
     const candidates = await (await queues.queue('candidate-import')).getJobSchedulers(0, -1);
     assert.deepEqual(candidates.map((s) => [s.key, s.pattern, s.tz]), [['candidate-import', '*/15 * * * *', 'Europe/Istanbul']]);

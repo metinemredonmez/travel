@@ -36,6 +36,7 @@ import { PartnersController } from './outbound/partners.controller.js';
 import { ProviderDataController } from './outbound/provider-data.controller.js';
 import { ProvidersController } from './outbound/providers.controller.js';
 import { OverviewController } from './overview.controller.js';
+import { ReportsController } from './reports/reports.controller.js';
 import { CandidatesController } from './research/candidates.controller.js';
 import { ImportRulesController } from './research/rules.controller.js';
 import { SystemController } from './system.controller.js';
@@ -75,6 +76,8 @@ export { hasMfa } from './admin-sso.js';
     // ADM-18: ürün sağlayıcıları (anahtar, istek, bağlı ürün, çağrı kaydı, satış bildirimi).
     ProvidersController,
     ProviderDataController,
+    // ADM-06: bildirim kuyruğu, resmî yazı ve toplu acil kaldırma.
+    ReportsController,
     // ADM-17: aday tesis kuralları, çalışmaları ve aday havuzu.
     ImportRulesController,
     CandidatesController,

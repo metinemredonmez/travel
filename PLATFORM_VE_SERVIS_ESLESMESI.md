@@ -51,7 +51,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | RAD-12 Sürpriz yap | C | Yok | — | — | — | Yok | Yok | — |
 | PLC-01, 02 Tesis kartı | M | Var | Var (`license-expiry`) | — | Katalog (Sözleşmede) | Kısmen | Yok | API ve web var |
 | PLC-03 İletişim ve `/r` | M | Var | — | — | Dış bağlantı (Var, 24.12.2026) | Yok (K-03) | Yok | API var |
-| PLC-04 "Bu bilgi yanlış" | M | Var | — | — | Bildirim kuyruğu (Sözleşmede) | Yok | Yok | API var |
+| PLC-04 "Bu bilgi yanlış" | M | Var | Var (`report-alert`, `report-sla-watch`, sonuç bildirimi; 24.12.2026) | — | Bildirim kuyruğu (Var; 24.12.2026) | Yok | Yok | API var |
 | PLC-05 Plan detayı | M | Var | — | AI-02 ile | — | Yok | Yok | API var |
 | PLC-06 Paylaşım linki | S | Var | — | — | — | Yok (`/p` 404) | Yok | API var |
 | OUT-01 Affiliate (Viator) | S | Yok (hesap bekliyor) | — | — | Affiliate (Sözleşmede) | Yok | Yok | — |
@@ -79,7 +79,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | ADM-05 Dış bağlantı ve affiliate | M | Var (24.12.2026) | — (yönlendirme ve tıklama sayımı API'de) | — | Dış bağlantılar; tesiste Dış bağlantılar sekmesi (Var) | — | — | API ve panel var |
 | ADM-17 Aday tesisler (G-114) | — (sahip isteği, 24.12.2026) | Var (24.12.2026) | Var (`candidate-import`) | — (bilerek: tekrar ayıklama kuralla yapılır) | Aday tesisler (Var) | — | — | API, iş ve panel var; gerçek veri yüklenmedi |
 | ADM-18 Sağlayıcı katmanı ve Viator (G-115, G-24) | — (sahip isteği, 24.12.2026) | Var (24.12.2026) | Var (`provider-request`, `provider-sync`) | — (bilerek: sağlayıcı içeriği yapay zekâya verilmez) | Sağlayıcılar (Var) | — (ürün bağlantısı mevcut dış bağlantı olarak çıkar; fiyat gösterimi yazılmadı) | — | Backend ve panel var; Viator hesabı ve anahtarı sahipte |
-| ADM-06…09 Yönetim | M/S | ADM-07 var; kalanı sözleşmede | — | — | ADM-07 var; kalanı yok | — | — | — |
+| ADM-06…09 Yönetim | M/S | ADM-06 ve ADM-07 var; ADM-08 ve ADM-09 sözleşmede | ADM-06: `report-alert`, `report-sla-watch` | — | ADM-06 ve ADM-07 var; kalanı yok | — | — | — |
 | PLT-01 Analitik | M | Var (sunucu sayaçları) | Var (`analytics-retention`) | — | Raporlar (Yok; bugün CLI) | Yok (istemci olayları) | Yok | API var |
 | PLT-02 İngilizce | C | — | — | — | Yok | Yok | Yok | — |
 
@@ -225,7 +225,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Belge (A-05) | Kanıt ekler | Doğrular | — | — | Görür |
 | Medya (A-07) | Yükler | Onaylar | Kaldırır | — | Görür |
 | Tazelik (A-09) | Görev alır | Görür | — | — | Görür |
-| Bildirim kuyruğu (A-06) | — | Görür | Karar verir, toplu kaldırır | — | Görür |
+| Bildirim kuyruğu (A-06) | — | Görür | Karar verir, resmî yazı ekler, toplu kaldırır | — | Karar verir, resmî yazı ekler, toplu kaldırır |
 | Destek (A-08) | — | — | — | Maskeli görür; maskeyi gerekçe ve yeniden doğrulamayla açar | Görür |
 | Bayrak, ayar, sıralama, beta (A-10…A-12) | — | — | — | — | Yazar (yeniden doğrulama) |
 | Dış bağlantı ve affiliate (A-13) | Bağlantı yazar, alan adı ister | Bağlantı yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama) | — | — | Partner yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama); bağlantıyı okur. İsteyen kendi isteğini onaylayamaz |
@@ -259,7 +259,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Platform | Bugün | Güçlü yan | Eksik | Sıradaki |
 |---|---|---|---|---|
 | **Backend (API ve DB)** | Kullanıcı uçlarının 98'i yazılmış (3'ü sözleşmede); SEC-3 P0 kapısında 32 "Geçti", 1 "Doğrulanacak" (INP-02) | Yetki matrisi kodda ve testte; idempotency; denetim kaydı; maskeleme | `DELETE /v1/trips/{tripId}`, `PATCH /v1/me`, `POST /v1/waitlist`; birden fazla ödeyen (A-11); AI işlem kaydı (A-09); yönetim uçlarının hepsi | Codex 3. tur denetimi, sonra ADM-S |
-| **Arka servis** | 30 kuyruk, 22 zamanlanmış iş, outbox; iş geçmişi (30 gün), kuyruk durumu, nabız ve panel komutları; panelde A-14 (24.12.2026, ADM-10) | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | AI servisinin nabzı yok | ADM-11 |
+| **Arka servis** | 32 kuyruk, 23 zamanlanmış iş, outbox; iş geçmişi (30 gün), kuyruk durumu, nabız ve panel komutları; panelde A-14 (24.12.2026, ADM-10) | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | AI servisinin nabzı yok | ADM-11 |
 | **AI servisi** | Ayrıştırma, anlatım, karar özeti, bütçe defteri, doğrulayıcılar, eval kapısı | LLM yalnız yapılandırıyor ve anlatıyor; AI kapalıyken tam işlev | AI işlem kaydı ve kullanıcıya görünür etiket; yönetim ekranı | A-09, ADM-11 |
 | **Yönetim paneli** | ADM-S yapıldı (19.12.2026): ayrı `api-admin` süreci ve `admin-web`; kurumsal SSO + MFA, yeniden doğrulama, A-01 Genel bakış, A-21 Hesabım. ADM-07 yapıldı (20.12.2026): A-18 Yöneticiler ve roller (rol talebi, ikinci admin onayı, devre dışı bırakma), A-17 Denetim kaydı (kendi kaydım dahil); 20 öğeli menünün 8'i yer tutucu sayfa (24.12.2026). ADM-10 yapıldı (24.12.2026): A-14 Sistem durumu, A-19 Gönderimler, A-20 Analitik ve talep haritası, bildirim zili. ADM-01, ADM-02 ve ADM-03 yapıldı (24.12.2026): A-02 Tesisler, A-03 tesis ayrıntısı, A-04 Dört göz kuyruğu, A-05 Belge doğrulama, A-07 Medya. Şifreli giriş (21.12.2026; Karar 30): kullanıcı adı ya da e-posta + şifre, zorunlu doğrulama kodu, şifreyle yeniden doğrulama; hesabı operatör komutu açar. Kayıt ve e-postayla şifre yenileme (ADM-14, 21.12.2026): panelden kayıt rolsüz hesap açar, SSO isteğe bağlı. İçerisi Loopo gibi açık menü ve beyaz içerik (21.12.2026); ADM-15 yapıldı (21.12.2026): panelde telefonla giriş (SMS kodu + doğrulayıcı kodu). ADM-16 yapıldı (21.12.2026): Google, Apple ve SMS anahtarları panelde A-16'dan girilir (maskeli, yalnız admin), A-01'de "Giriş yolları" kartı; panelde Google ve Apple ile giriş (ardından doğrulayıcı kodu), A-21'de bağlı hesaplar; vekil arkasında istemci adresi (G-101) | Sözleşme 124 işlem; 47'si uygulandı, 46'sı panelde kullanılıyor, biri panel dışı (Apple'ın form dönüşü) ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)) | 77 işlemin ekranı; kurtarma kodu (G-103); firma paneli (G-107); AI ve entegrasyon ekranları sözleşmede de yok; Google Workspace bağlantısı (G-27) | ADM-01… |
 | **Tanıtım sitesi** | Yok (ana sayfa geliştirici iskeleti) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |

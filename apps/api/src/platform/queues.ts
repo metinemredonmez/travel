@@ -99,6 +99,12 @@ export const QUEUES = {
   // Haftalık tazelik özeti (ADM-04 AC2): pazartesi 08:00. Alıcı başına hafta tekil anahtarı; tekrar çalışma ikinci özet
   // üretmez.
   'weekly-freshness-digest': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
+  // Bildirim kuyruğu (ADM-06): resmî yazı ve belge sorunu gelince ekibe hemen haber. Uyarının kaydı ile ileti aynı
+  // transaction'da; yeniden deneme ikinci ileti yazmaz.
+  'report-alert': { attempts: 5, backoffMs: 30_000, concurrency: 1, timeoutMs: 30_000 },
+  // Resmî yazının 24 saatlik süresi (ADM-06 AC3; 40 §12.2): 15 dakikada bir; 12. saatte uyarı, 20. saatte alarm, süre dolunca bir
+  // ileti daha. Kaçan çalışma bir sonrakinde telafi edilir.
+  'report-sla-watch': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 60_000 },
   // Aday tesis toplama (ADM-17): 15 dakikada bir zamanı gelen kurallar. Kuralın sırası çalışınca ileri gider; tekrar deneme
   // aynı kuralı ikinci kez çalıştırmaz.
   'candidate-import': { attempts: 2, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
@@ -141,6 +147,8 @@ export interface JobData {
   'media-process': { mediaId: string };
   'media-sweep': Record<string, never>;
   'weekly-freshness-digest': Record<string, never>;
+  'report-alert': { reportId: string };
+  'report-sla-watch': Record<string, never>;
   'candidate-import': Record<string, never>;
   'provider-request': { providerRequestId: string };
   'provider-sync': Record<string, never>;
@@ -148,6 +156,8 @@ export interface JobData {
 
 export interface Route<T extends EventType> {
   queue: QueueName;
+  /** Verilirse yalnız koşula uyan olay kuyruğa girer. */
+  when?: (payload: EventPayloads[T]) => boolean;
   /** BullMQ tekilleştirme anahtarı: aynı kimlik kuyrukta varken ikinci ekleme yok sayılır. */
   jobId: (payload: EventPayloads[T], eventId: string) => string;
   data: (payload: EventPayloads[T], eventId: string) => JobData[QueueName];
@@ -193,8 +203,30 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p) => ({ placeId: p.placeId }),
     },
   ],
-  // Tüketici admin bildirim kuyruğuyla (ADM-06): p1 bildirim için admin uyarısı.
-  'report.created': [],
+  // Belge sorunu (p1) ekibe hemen haber verilir; öteki bildirimler kuyrukta bekler (ADM-06).
+  'report.created': [
+    {
+      queue: 'report-alert',
+      when: (p) => p.priority !== 'p2',
+      jobId: (p) => `report-${p.reportId}`,
+      data: (p) => ({ reportId: p.reportId }),
+    },
+  ],
+  'report.official_received': [
+    {
+      queue: 'report-alert',
+      jobId: (p) => `report-${p.reportId}`,
+      data: (p) => ({ reportId: p.reportId }),
+    },
+  ],
+  // Bildiren kişiye sonuç (PLC-04, ADM-06): yalnız uygulama içi.
+  'report.closed': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'report.closed', payload: { ...p } }),
+    },
+  ],
   // Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı" bildirimi.
   'poll.closed': [
     {
@@ -407,6 +439,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'data-retention', queue: 'data-retention', pattern: '35 * * * *' },
   { id: 'media-sweep', queue: 'media-sweep', pattern: '*/10 * * * *' },
   { id: 'weekly-freshness-digest', queue: 'weekly-freshness-digest', pattern: '0 8 * * 1' },
+  { id: 'report-sla-watch', queue: 'report-sla-watch', pattern: '*/15 * * * *' },
   { id: 'candidate-import', queue: 'candidate-import', pattern: '*/15 * * * *' },
   { id: 'provider-sync', queue: 'provider-sync', pattern: '*/15 * * * *' },
 ];

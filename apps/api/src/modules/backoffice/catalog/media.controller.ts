@@ -118,10 +118,14 @@ const UPLOADERS: Record<MediaKind, readonly string[]> = {
   place_photo: ['ops_editor'],
   rights_document: ['ops_editor'],
   license_evidence: ['ops_verifier'],
-  official_notice_evidence: ['ops_verifier', 'moderator'],
+  official_notice_evidence: ['ops_verifier', 'moderator', 'admin'],
 };
-/** Kanıt ve hak belgelerini görebilen roller. */
+/** Kanıt ve hak belgelerini görebilen roller. Resmî yazıyı sonuçlandıran moderatör yalnız resmî yazı kanıtını açar (ADM-06). */
 const EVIDENCE_READERS = ['ops_verifier', 'admin'];
+const readsEvidence = (p: AdminPrincipal, kind: MediaKind): boolean => {
+  const has = (r: string): boolean => (p.roles as readonly string[]).includes(r);
+  return EVIDENCE_READERS.some(has) || (kind === 'official_notice_evidence' && has('moderator'));
+};
 const MAX_SORT_ORDER = 1000;
 /** Fotoğrafın kullanım hakkı bir yıl sonra yeniden gözden geçirilir (41 §3.11 `review_due_at`; Varsayım). */
 const RIGHTS_REVIEW = '365 days';
@@ -385,7 +389,8 @@ export class MediaController {
   async createDownloadUrl(@Req() req: Request, @Param('mediaId') rawId: string, @Res({ passthrough: true }) res: Response) {
     const p = principal(req);
     const media = await this.visible(p, pathId(rawId));
-    if (media.kind === 'place_photo' || media.state !== 'clean') throw new ProblemException(Problems.notFound());
+    // Kendi yüklediği başka tür kanıt listede görünür ama açılamaz (dosya ucu da reddeder).
+    if (media.kind === 'place_photo' || media.state !== 'clean' || !readsEvidence(p, media.kind)) throw new ProblemException(Problems.notFound());
     const { ticket, expiresAt } = this.tickets.download({ mediaId: media.id, adminId: p.adminId });
     await this.db.transaction().execute((trx) => this.record(trx, p, 'media.evidence.link', media.id, { kind: media.kind, placeId: media.place_id }));
     res.setHeader('Cache-Control', 'private, no-store');
@@ -407,7 +412,7 @@ export class MediaController {
     if (media === undefined || media.state !== 'clean' || media.final_key === null) throw new ProblemException(Problems.notFound());
     const photo = media.kind === 'place_photo';
     if (!photo) {
-      const allowed = EVIDENCE_READERS.some((r) => (p.roles as readonly string[]).includes(r));
+      const allowed = readsEvidence(p, media.kind);
       // Bilet her istekte doğrulanır; hiç gönderilmemişse boş değer imzayı tutturamaz.
       const valid = this.tickets.verifyDownload(ticket ?? '', { mediaId: id, adminId: p.adminId });
       if (!allowed || !valid) {
@@ -550,8 +555,9 @@ export class MediaController {
 
 /** Fotoğraf dört role de açık; kanıt ve hak belgesi yalnız doğrulayıcıya, admin'e ve yükleyene. */
 function visibleTo(p: AdminPrincipal): RawBuilder<unknown> {
-  if (EVIDENCE_READERS.some((r) => (p.roles as readonly string[]).includes(r))) return sql`TRUE`;
-  return sql`(m.kind = 'place_photo' OR m.uploaded_by_admin_id = ${p.adminId}::uuid)`;
+  if (readsEvidence(p, 'license_evidence')) return sql`TRUE`;
+  const kinds = MEDIA_KINDS.filter((k) => k === 'place_photo' || readsEvidence(p, k));
+  return sql`(m.kind = ANY (${kinds}::text[]) OR m.uploaded_by_admin_id = ${p.adminId}::uuid)`;
 }
 
 function tooManyPhotos(): FieldError {

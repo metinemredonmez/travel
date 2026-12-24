@@ -1,14 +1,13 @@
 'use client';
-// A-03 Denetim kaydı ve dilimi gelmemiş sekmeler. Herkesin kaydını yalnız admin görür; öteki roller bu tesiste kendi
+// A-03 Denetim kaydı. Herkesin kaydını yalnız admin görür; öteki roller bu tesiste kendi
 // yaptıklarını görür (Karar 17). Sorgu 31 günle sınırlıdır; daha eskisi A-17 ekranında tarihle aranır.
 import { useCallback, useState } from 'react';
-import { Card, type Column, DataTable, Drawer, FieldRow, Pill, type Tone } from '@/components/ingot/shell/kit';
+import { type Column, DataTable, Drawer, FieldRow, Pill, type Tone } from '@/components/ingot/shell/kit';
 import { PagedList } from '@/components/ops-ui';
 import { type AuditLogEntry, api } from '@/lib/api';
 import { auditDiff } from '@/lib/catalog';
 import { auditText, codeText } from '@/lib/catalog-codes';
 import { downloadCsv } from '@/lib/csv';
-import { type NavId, navById } from '@/lib/nav';
 import { usePages } from '@/lib/use-pages';
 import { useCatalog } from './hooks';
 import { DiffTable } from './revision-detail';
@@ -73,16 +72,5 @@ export function PlaceAudit({ placeId }: { placeId: string }) {
         </Drawer>
       )}
     </>
-  );
-}
-
-/** Ucu henüz olmayan sekme: ne geleceği ve hangi dilimde geleceği yazılır; örnek veri gösterilmez. */
-export function PlannedTab({ id }: { id: Extract<NavId, 'reports'> }) {
-  const { m, t } = useCatalog();
-  return (
-    <Card title={m.nav[id]}>
-      <p className="max-w-prose text-sm text-fu-body">{t.plannedTabs[id]}</p>
-      <p className="ig-muted mt-2 text-sm">{m.common.planned(navById(id).slice)}.</p>
-    </Card>
   );
 }

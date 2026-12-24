@@ -11,7 +11,8 @@ import { optionText, type PlaceTabProps, useAttemptKey, useCatalog, useLoad, use
 import { GuardedLink, LeaveGuard } from './leave-guard';
 import { LicensePanel } from './license-panel';
 import { PlaceLinks } from '@/components/outbound/links';
-import { PlaceAudit, PlannedTab } from './tab-audit';
+import { PlaceReports } from '@/components/reports/queue';
+import { PlaceAudit } from './tab-audit';
 import { ContactsTab } from './tab-contacts';
 import { ExperiencesTab } from './tab-experiences';
 import { GeneralTab } from './tab-general';
@@ -90,7 +91,7 @@ export function PlaceDetail({ id, tab: wanted, item, go }: { id: string; tab: st
       )}
       {tab === 'medya' && <PlaceMedia {...props} />}
       {tab === 'dis-baglantilar' && <PlaceLinks place={place} item={item} onItem={props.onItem} />}
-      {tab === 'bildirimler' && <PlannedTab id="reports" />}
+      {tab === 'bildirimler' && <PlaceReports placeId={place.id} />}
       {tab === 'revizyonlar' && <RevisionTable placeId={place.id} />}
       {tab === 'denetim' && <PlaceAudit placeId={place.id} />}
 

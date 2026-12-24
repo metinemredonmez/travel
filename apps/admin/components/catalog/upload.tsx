@@ -4,7 +4,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Icons, Pill } from '@/components/ingot/shell/kit';
 import { type AdminMedia, api, type UploadRequest } from '@/lib/api';
-import { fileIssue, type MediaKind, UPLOAD_TYPES } from '@/lib/catalog';
+import { canOpenEvidence, fileIssue, type MediaKind, UPLOAD_TYPES } from '@/lib/catalog';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { usePolling } from '@/lib/use-refresh';
 import { useCatalog, useLoad, useWrite, type WriteFailure } from './hooks';
@@ -95,13 +95,13 @@ export function useUpload(onClean?: (m: AdminMedia) => void): Upload {
 }
 
 /** Dosya seçimi: tür ve boyut gönderilmeden denetlenir. */
-export function FilePick({ file, onFile, disabled, error }: { file: File | null; onFile: (f: File | null) => void; disabled: boolean; error?: string | undefined }) {
+export function FilePick({ file, onFile, disabled, error, optional = false }: { file: File | null; onFile: (f: File | null) => void; disabled: boolean; error?: string | undefined; optional?: boolean }) {
   const { t, number } = useCatalog();
   const u = t.upload;
   const bad = file === null ? null : fileIssue(file);
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="ig-label"><span>{u.file}<span className="ig-muted"> ({t.required})</span></span></span>
+      <span className="ig-label"><span>{u.file}{!optional && <span className="ig-muted"> ({t.required})</span>}</span></span>
       <div className="flex flex-wrap items-center gap-3">
         <label className={`ig-btn has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fu-accent ${disabled ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
           <Icons.Photo size={16} />
@@ -242,12 +242,12 @@ export function UploadForm({ kinds, place: fixed, onUploaded }: { kinds: readonl
 }
 
 /** Kanıtı açar: 60 saniyelik adres alınır ve görsel aynı sayfada çizilir. Her açılış denetim kaydına yazılır. */
-export function EvidenceView({ mediaId, label }: { mediaId: string; label: string }) {
-  const { t, allowed } = useCatalog();
+export function EvidenceView({ mediaId, kind, label }: { mediaId: string; kind: MediaKind; label: string }) {
+  const { t, roles } = useCatalog();
   const u = t.upload;
   const write = useWrite();
   const [url, setUrl] = useState<string | null>(null);
-  if (!allowed('adminCreateMediaDownloadUrl')) return <span className="ig-muted text-xs">{t.roleNotes.evidence}</span>;
+  if (!canOpenEvidence(kind, roles)) return <span className="ig-muted text-xs">{t.roleNotes.evidence}</span>;
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="flex flex-wrap gap-2">

@@ -41,10 +41,10 @@ export const OPERATION_ROLES = {
   adminWithdrawRevision: ['ops_editor'],
   adminSuspendPlace: ['ops_verifier', 'moderator'],
   adminArchivePlace: ['ops_verifier'],
-  adminRequestUpload: ['ops_editor', 'ops_verifier', 'moderator'],
+  adminRequestUpload: ['ops_editor', 'ops_verifier', 'moderator', 'admin'],
   adminUpdateMedia: ['ops_editor'],
   adminDeleteMedia: ['ops_editor'],
-  adminCreateMediaDownloadUrl: ['ops_verifier', 'admin'],
+  adminCreateMediaDownloadUrl: ['ops_verifier', 'moderator', 'admin'],
   adminReviewPlacePhotos: ['ops_editor', 'ops_verifier'],
   adminListAuditLogs: ['admin'],
   adminCreatePartner: ['admin'],
@@ -67,6 +67,10 @@ export const OPERATION_ROLES = {
   adminRunImportRule: ['ops_editor', 'admin'],
   adminRejectCandidate: ['ops_editor'],
   adminRestoreCandidate: ['ops_editor'],
+  adminListReports: ['moderator', 'ops_verifier', 'admin'],
+  adminCreateOfficialNotice: ['moderator', 'admin'],
+  adminUpdateReport: ['moderator', 'admin'],
+  adminBulkTakedown: ['moderator', 'admin'],
 } as const satisfies Record<string, readonly AdminRole[]>;
 
 export type CatalogOperation = keyof typeof OPERATION_ROLES;
@@ -80,8 +84,12 @@ export const UPLOAD_ROLES: Record<MediaKind, readonly AdminRole[]> = {
   place_photo: ['ops_editor'],
   rights_document: ['ops_editor'],
   license_evidence: ['ops_verifier'],
-  official_notice_evidence: ['ops_verifier', 'moderator'],
+  official_notice_evidence: ['ops_verifier', 'moderator', 'admin'],
 };
+
+/** Kanıtı açabilen roller. Moderatör yalnız resmî yazının görüntüsünü açar (ADM-06). */
+export const canOpenEvidence = (kind: MediaKind, roles: readonly string[]): boolean =>
+  roles.includes('ops_verifier') || roles.includes('admin') || (kind === 'official_notice_evidence' && roles.includes('moderator'));
 
 export function uploadKinds(roles: readonly string[]): MediaKind[] {
   return (Object.keys(UPLOAD_ROLES) as MediaKind[]).filter((k) => UPLOAD_ROLES[k].some((r) => roles.includes(r)));

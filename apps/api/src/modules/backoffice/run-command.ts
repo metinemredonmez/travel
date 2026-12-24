@@ -21,6 +21,8 @@ export interface Command<T> {
   object: { type: string; id?: string };
   failure: (err: unknown) => Failure;
   work: (trx: Trx) => Promise<T>;
+  /** Verilirse transaction'ı bu açar (tekrar anahtarlı uçlar); yoksa düz transaction. */
+  transact?: (work: (trx: Trx) => Promise<T>) => Promise<T>;
   /** Sürüm çakışmasında güncel kayıt (409 `current`); kayıt silinmişse null. */
   current?: () => Promise<{ version: number } | null>;
 }
@@ -28,7 +30,7 @@ export interface Command<T> {
 /** Yazma tek transaction'da; yetki reddi ayrı transaction'da `denied` yazılır (fonksiyonunki geri alınmıştır). */
 export async function runCommand<T>(c: Command<T>, res: Response): Promise<T> {
   try {
-    const out = await c.db.transaction().execute(c.work);
+    const out = await (c.transact?.(c.work) ?? c.db.transaction().execute(c.work));
     res.setHeader('Cache-Control', 'private, no-store');
     return out;
   } catch (err) {

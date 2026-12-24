@@ -256,7 +256,7 @@ function HistoryRow({ v }: { v: LicenseVerification }) {
         {v.expiresAt && ` · ${p.expires}: ${day(v.expiresAt)}`}
       </p>
       {v.notes && <p className="text-sm text-fu-body">{v.notes}</p>}
-      <EvidenceView mediaId={v.evidenceMediaId} label={t.media.openEvidence} />
+      <EvidenceView mediaId={v.evidenceMediaId} kind="license_evidence" label={t.media.openEvidence} />
     </li>
   );
 }

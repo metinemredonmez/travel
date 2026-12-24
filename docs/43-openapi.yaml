@@ -15449,7 +15449,8 @@ components:
             - member_removed
             - member_merge_requested
             - trip_deleted
-          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır)."
+            - report_reviewed
+          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır."
         tripId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"

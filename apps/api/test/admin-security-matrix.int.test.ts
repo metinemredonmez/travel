@@ -83,7 +83,9 @@ function headersFor(client: Client | null, extra: Record<string, string | null>)
 /** Çerez kavanozunu değiştirmeden gönderir: matris oturumu düşürmez. */
 function send(r: Route, client: Client | null, opts: { query?: string; body?: unknown; extra?: Record<string, string | null>; known?: Record<string, string>; raw?: string } = {}): Promise<Res<Problem>> {
   const copy: Client | null = client === null ? null : { jar: new Map(client.jar) };
-  const extra = r.method === 'GET' ? (opts.extra ?? {}) : headersFor(client, opts.extra ?? {});
+  // Anahtarı zorunlu uç, anahtarı gövdeden önce arar (BUS-04); matris öteki kapıları dener.
+  const own = { ...(r.op.idempotency === 'required' ? { 'idempotency-key': uuidv7() } : {}), ...opts.extra };
+  const extra = r.method === 'GET' ? own : headersFor(client, own);
   return call<Problem>(r.method, `${opts.raw ?? path(r, opts.known)}${opts.query ?? ''}`, copy, opts.body, extra);
 }
 

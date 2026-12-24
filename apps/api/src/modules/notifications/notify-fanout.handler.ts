@@ -15,6 +15,7 @@
 //   uygulama içi.
 // - Plan silindi (GRP-14): silinen planın kayıtlı üyelerine, silen organizatör hariç; plana bağlı değil (plan
 //   bildirimleriyle birlikte silinmez), yalnız uygulama içi.
+// - Bildirim sonuçlandı (ADM-06): "Bu bilgi yanlış" diyen kişiye, yalnız uygulama içi.
 // - Push (NOT-03; PRD §11 "Push (S)"): yeni yazılan bildirimlerden push alan türdekiler, kayıtlı alıcının etkin her
 //   cihazı için `push.queued` olayıyla aynı transaction'da kuyruğa (PushDispatcher). Push kapalıysa olay yok.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -48,7 +49,7 @@ export interface Notice {
   memberId: string;
   userId: string | null;
   type: NoticeType;
-  /** Silinen planın bildiriminde boş: bildirim planla birlikte silinmesin (0052). */
+  /** Silinen planın (0052) ve kayıtlı kullanıcının tesis bildiriminde (0078) boş. */
   tripId: string | null;
   subjectId: string | null;
   title: string;
@@ -216,6 +217,20 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         return rows.map((r) =>
           this.notice(r, `transfer_${kind}`, r.trip_id, p.transferId ?? null, TEXTS.transfer(kind, r.actor_name ?? 'Bir üye', Number(r.amount_kurus))),
         );
+      }
+      case 'report.closed': {
+        // Kayıtlı kullanıcının bildirimi plana bağlı değildir; misafir yalnız kendi planının bildirimlerini görür (0078).
+        const { rows } = await sql<{ member_id: string | null; user_id: string | null; trip_id: string | null; place_name: string; resolution: string }>`
+          SELECT * FROM catalog.notice_report(${p.reportId}::uuid)`.execute(trx);
+        return rows.map((r) => ({
+          memberId: r.member_id ?? r.user_id ?? '',
+          userId: r.user_id,
+          type: 'report_reviewed',
+          tripId: r.trip_id,
+          subjectId: p.reportId ?? null,
+          title: title(r.place_name),
+          body: TEXTS.reportReviewed(r.resolution),
+        }));
       }
       default:
         throw new PermanentJobError('unsupported_event');

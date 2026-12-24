@@ -1966,7 +1966,7 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 | `priority` | `text` | ✗ | — | `CHECK IN ('p0','p1','p2')`; `CHECK (reason <> 'license' OR priority IN ('p0','p1'))` | — |
 | `status` | `text` | ✗ | `'open'` | `CHECK IN ('open','in_progress','resolved','rejected')` | PRD Ek A.3 |
 | `received_at` | `timestamptz` | ✗ | `now()` | — | — |
-| `sla_due_at` | `timestamptz` | ✓ | — | `CHECK (source <> 'official_notice' OR (priority = 'p0' AND sla_due_at IS NOT NULL AND official_ref IS NOT NULL))` | Resmi uyarı: alındı + 24 saat (ADM-06 AC3) |
+| `sla_due_at` | `timestamptz` | ✓ | — | `CHECK (source <> 'official_notice' OR (priority = 'p0' AND sla_due_at IS NOT NULL AND official_ref IS NOT NULL))` | Alındı + 24 saat; 0078'den beri her bildirimde, tetikleyici yazar (ADM-06 AC3) |
 | `official_ref` | `text` | ✓ | — | `≤ 120` | Yazı sayısı / KEP referansı |
 | `official_evidence_media_id` | `uuid` | ✓ | — | FK `media.media` | — |
 | `assigned_admin_id`, `resolved_by_admin_id` | `uuid` | ✓ | — | FK | — |
@@ -1976,6 +1976,13 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 | `created_at`, `updated_at`, `version` | — | ✗ | — | — | — |
 
 - İndeks: `(priority, sla_due_at) WHERE status IN ('open','in_progress')`; `(place_id, received_at DESC)`; `(reporter_rate_key, place_id, received_at)`.
+- **Uygulama notu (24.12.2026, ADM-06, `0078_report_queue.sql`):**
+  - `report_resolution_status_ck`: `resolved` yalnız `content_removed` ya da `data_corrected` ile; `rejected` yalnız `no_action` ya da `duplicate` ile.
+  - `report_official_uq`: aynı yazı numarası aynı tesise iki kez kaydedilmez.
+  - `catalog.report_alert (report_id, kind)`: giden uyarılar (`received`, `warning`, `alarm`, `breached`); tür başına bir satır. `catalog.report_takedown (report_id, place_id)`: bu bildirimle yayından kaldırılan tesisler.
+  - Panel tabloyu okuyamaz; `catalog.v_admin_report` görünümünü okur. Görünümde bildirenin kimliği yok, anahtarlı özetin kısa parçası (`rpt_…`) var (DAT-01). Yazma yalnız `catalog.admin_create_official_notice`, `admin_update_report` ve `admin_bulk_takedown` ile; rol ve yeniden doğrulama fonksiyonda oturumdan okunur (AZ-05).
+  - Üstlenilip kuyruğa bırakılan bildirim `in_progress` kalır, ilgilenen boşalır; Ek A.3 `open` durumuna dönüş tanımlamaz. Panel bunu "Yeniden sırada" diye gösterir.
+  - Kayıt bir süre sonra silinmez: saklama süresi kararı bekliyor (EKSIKLER, G-118) **[HUKUK-UZMAN]**.
 - **Uygulama notu (12.12.2026, PLC-04, `0008_catalog_report.sql`):** Tablo tanımdaki gibi kuruldu. Eklemeler:
   - `report_official_reason_ck`: `official` nedeni yalnız `official_notice` kaynağında (kullanıcı resmi uyarı görünümlü kayıt açamaz).
   - `report_place_ck`: tesissiz kayıt yalnız resmi uyarıda.
@@ -4618,8 +4625,9 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `license.expiring` | catalog | `licenseId`, `placeId`, `expiresAt` | catalog (tazelik görevi), admin bildirimi |
 | `license.expired` | catalog | `licenseId`, `placeId` | admin bildirimi |
 | `price.observed` | catalog | `placeId`, `observationId` | — (güncel maliyet her istekte hesaplandığı için tüketici gerekmez; metrik) |
-| `report.created` | catalog | `reportId`, `priority` | admin bildirimi |
-| `report.official_received` | catalog | `reportId`, `slaDueAt` | admin alarmı (12. ve 20. saat; ADM-06 AC3) |
+| `report.created` | catalog | `reportId`, `priority` | `report-alert` (yalnız belge sorunu, p1; ADM-06) |
+| `report.official_received` | catalog | `reportId`, `slaDueAt` | `report-alert`; 12. ve 20. saat uyarısı `report-sla-watch` süpürmesiyle (ADM-06 AC3) |
+| `report.closed` | catalog | `reportId` | `notify-fanout`: bildiren üyeye uygulama içi sonuç (0078; G-05) |
 | `trip.created` | trips | `tripId` | — (metrik) |
 | `trip.status_changed` | trips | `tripId`, `from`, `to` | notifications |
 | `trip.decided` | trips | `tripId`, `decisionId`, `differsFromWinner` | notifications, trips (program aktarımı önerisi) |
@@ -5008,7 +5016,7 @@ sequenceDiagram
 | `notifications.sms_outbox` (0066) | — | — (yalnız `admin_enqueue_sms`) | S, U (durum, deneme, gizli yükün silinmesi) | — |
 | `catalog.*` tabloları | — | SIUD (revizyon akışıyla) | S, U (`place.status`, `license.verification_status`), I (`freshness_task`) | — |
 | `catalog.v_published_*`, `v_current_price` | S | S | S | — |
-| `catalog.report` | I | SIU | S | — |
+| `catalog.report` | I | — (0078: yalnız `v_admin_report` ve `admin_*` fonksiyonları) | F (0078: `claim_report_alerts`, `report_is_open`, `notice_report`) | — |
 | `geo.district`, `routing_dataset` | S | SIUD | S | — |
 | `geo.grid_cell`, `travel_time_cache`, `isochrone_cache` | SIU | S | SIUD | — |
 | `weather.forecast_cache` | SIU | S | SIUD | — |
@@ -5025,6 +5033,7 @@ sequenceDiagram
 | `outbound.provider`, `provider_product`, `provider_request` (0077) | — | — (yalnız `v_admin_provider*` ve `admin_*` fonksiyonları) | S; U (durum, sonuç ve fiyat sütunları) | — |
 | `outbound.provider_destination` (0077) | — | S | SID | — |
 | `outbound.provider_call`, `provider_booking` (0077) | — | S | çağrı SI; satış F (`record_provider_booking`); saklama F (`sweep_provider_data`) | — |
+| `catalog.report_alert`, `report_takedown` (0078) | — | — (görünüm içinde) | F (`claim_report_alerts`) | — |
 | `assistant.model_price`, `prompt_version` | S | SIU | S | — |
 | `assistant.ai_call_ledger`, `ai_budget_counter` | SIU | S | SIUD | — |
 | `assistant.ai_eval_sample` | I | S | SD | — |

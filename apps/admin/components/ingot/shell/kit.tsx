@@ -391,7 +391,8 @@ export function DataTable<T extends { id: string }>({ title, rows, columns, tabs
             </thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={r.id} onClick={onRowClick ? (e) => { if (!(e.target as HTMLElement).closest("button,a,input")) onRowClick(r); } : undefined} style={onRowClick ? { cursor: "pointer" } : undefined}>
+                <tr key={r.id} onClick={onRowClick ? (e) => { if (!(e.target as HTMLElement).closest("button,a,input")) onRowClick(r); } : undefined}
+                  tabIndex={onRowClick ? 0 : undefined} onKeyDown={onRowClick ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(r); } : undefined} style={onRowClick ? { cursor: "pointer" } : undefined}>
                   {columns.map((c) => <td key={c.key}>{c.render(r)}</td>)}
                   {actions && <td><RowMenu items={actions(r)} /></td>}
                 </tr>

@@ -71,7 +71,8 @@ export type NoticeType =
   | 'transfer_cancelled'
   | 'weather_alert'
   | 'trip_reminder'
-  | 'trip_deleted';
+  | 'trip_deleted'
+  | 'report_reviewed';
 
 export const TEXTS = {
   memberJoined: (name: string) => body(`${snippet(name, 40)} plana katıldı.`),
@@ -82,6 +83,16 @@ export const TEXTS = {
   tripCompleted: () => body('Plan tamamlandı. Harcamaları ekle ve hesaplaşmayı kontrol et.'),
   tripOrphaned: (purgeOn: string) =>
     body(`Organizatör hesabını sildi ve planda başka kayıtlı üye yok. Plan ${dateLabel(purgeOn, purgeOn)} tarihinde silinecek.`),
+  /** "Bu bilgi yanlış" bildiriminin sonucu (ADM-06): başlık tesisin adıdır; iç not yazılmaz. */
+  reportReviewed: (resolution: string) => {
+    const outcome: Record<string, string> = {
+      content_removed: 'tesis yayından kaldırıldı',
+      data_corrected: 'bilgi düzeltildi',
+      no_action: 'bilgi kontrol edildi, değişiklik gerekmedi',
+      duplicate: 'aynı konu daha önce bildirilmişti',
+    };
+    return body(`Bildirimin incelendi: ${outcome[resolution] ?? 'sonuçlandı'}. Teşekkürler.`);
+  },
   tripDeleted: () => body('Organizatör planı sildi. Planın oylamaları, programı ve masraf defteri de silindi.'),
   datesPassed: (lastDate: string) =>
     body(`Son tarih adayı (${dateLabel(lastDate, lastDate)}) geçti ve karar verilmedi. Yeni tarih oylaması açabilir ya da planı iptal edebilirsin.`),

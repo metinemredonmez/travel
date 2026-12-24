@@ -78,6 +78,28 @@ export const EVENTS = {
       },
     },
   },
+  // catalog: resmî yazı kaydedildi (ADM-06 AC3). Yazının numarası ve özeti taşınmaz.
+  'report.official_received': {
+    version: 1,
+    aggregate: 'report',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['reportId', 'slaDueAt'],
+      properties: { reportId: UUID, slaDueAt: TIMESTAMP },
+    },
+  },
+  // catalog: bildirim sonuçlandı (ADM-06). Sonuç işin çalıştığı anda okunur.
+  'report.closed': {
+    version: 1,
+    aggregate: 'report',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['reportId'],
+      properties: { reportId: UUID },
+    },
+  },
   'place.unpublished': {
     version: 1,
     aggregate: 'place',
@@ -416,6 +438,8 @@ export interface EventPayloads {
   'place.published': { placeId: string; regionId: string; version: number };
   'place.location_changed': { placeId: string };
   'report.created': { reportId: string; placeId: string; reason: (typeof REPORT_REASONS)[number]; priority: 'p0' | 'p1' | 'p2' };
+  'report.official_received': { reportId: string; slaDueAt: string };
+  'report.closed': { reportId: string };
   'poll.closed': { tripId: string; pollId: string; closedBy: 'member' | 'system' | 'decision' };
   'trip.decided': { tripId: string; decisionId: string; differsFromWinner: boolean };
   'trip.reopened': { tripId: string; decisionId: string };

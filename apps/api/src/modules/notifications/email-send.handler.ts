@@ -7,6 +7,7 @@
 //    bildirimi gönderilmez (`expired`, `scope_lost`); günlük özetten yalnız üyeliği kalmayan planların bölümü çıkar.
 //    Plan şablonunda kapsam yoksa (0049 öncesi kuyruk satırı; D3-02) ileti kapalı kabul edilir (`expired`, `scope_missing`).
 //    Haftalık tazelik özeti (0074) panoyu görme yetkisi kalmayan yöneticiye gitmez (`expired`, `scope_lost`; AZ-05).
+//    Bildirim uyarısı (0078) karar yetkisi kalmayana gitmez; iletiden, bu arada sonuçlanan bildirimler çıkar.
 // 2. `sending` olarak işaretlenir, deneme sayısı artar; kilit bırakılır.
 // 3. Gizli yük açılır, şablon işlenir, taşıyıcı satır kimliğiyle gönderir (idempotent).
 //    Pazarlama iletisi (0058) gizli yükteki çıkma bağlantısıyla gider: metnin sonuna ret yolu, başlığa RFC 8058 tek
@@ -29,6 +30,7 @@ import { type JobContext, type JobHandler, JobRegistry } from '../../platform/wo
 import { SECRET_PURPOSE, secretAad } from './address.js';
 import { ADMIN_DIGEST_TEMPLATE } from './freshness-digest.handler.js';
 import { MAIL_TRANSPORT, type MailTransport, MailTransportError } from './mail-transport.js';
+import { REPORT_ALERT_TEMPLATE } from './report-alerts.js';
 import { renderEmail } from './templates.js';
 import { UNSUBSCRIBE_TOKEN_PATTERN, unsubscribeLinks, unsubscribeTokenHash, withUnsubscribeFooter } from './unsubscribe.js';
 
@@ -247,6 +249,19 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
         await this.closeIn(trx, row.id, 'expired', 'scope_lost');
         return { kind: 'skip', reason: 'scope_lost' };
       }
+    }
+    if (row.template_code === REPORT_ALERT_TEMPLATE) {
+      const { rows: allowed } = await sql<{ ok: boolean }>`
+        SELECT EXISTS (SELECT 1 FROM identity.admin_report_recipients() r WHERE r.email = ${row.to_address}) AS ok`.execute(trx);
+      const alerts = Array.isArray(payload.alerts) ? (payload.alerts as { reportId: string }[]) : [];
+      const { rows: open } = await sql<{ id: string }>`
+        SELECT x AS id FROM unnest(${alerts.map((a) => a.reportId)}::uuid[]) x WHERE catalog.report_is_open(x)`.execute(trx);
+      const kept = alerts.filter((a) => open.some((o) => o.id === a.reportId));
+      if (allowed[0]?.ok !== true || kept.length === 0) {
+        await this.closeIn(trx, row.id, 'expired', 'scope_lost');
+        return { kind: 'skip', reason: 'scope_lost' };
+      }
+      payload = { ...payload, alerts: kept };
     }
     const scopes = row.category === 'marketing' ? ['all', 'marketing'] : ['all'];
     const suppressed = await trx

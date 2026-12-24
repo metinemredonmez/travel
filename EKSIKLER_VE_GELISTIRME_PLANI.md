@@ -31,10 +31,10 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 **Nerede duruyoruz:**
 - Backend, arka servisler ve AI servisi büyük ölçüde bitti:
   - kullanıcı API'sinde 106 işlemin hepsi yazılmış ve testli (son altısı BE-A G-01 ve G-02 ile, 18.12.2026);
-  - 30 kuyruk ve 22 zamanlanmış iş çalışıyor (24.12.2026);
+  - 32 kuyruk ve 23 zamanlanmış iş çalışıyor (24.12.2026);
   - AI servisi ayrıştırma, anlatım ve karar özetini doğrulayıcı ve eval kapısıyla yapıyor;
   - güvenlik P0 kapısında 39 kontrol "Geçti" (BUS-01, FIL-01, FIL-04 24.12.2026'da CI'da geçti), 27'si "Engellendi" (FIL-02 güvenlik incelemesinde geri alındı, sunucuda işletim sistemi sınırını bekliyor, G-111; Codex 6 bulguları düzeltildi, migration 0061; BUS-02, INP-02, AZ-02 CI'da yeniden Geçti, 20.12.2026; şifreli admin girişiyle PWD-01 "Geçti", PWD-03 ve PWD-04 "Engellendi" oldu, 21.12.2026); "Engellendi" olanlar barındırma, toplu kaldırma ucu (ADM-06), web, IdP kaydı, sızmış şifre listesi kararı ve sunucuda ölçümü bekliyor; 2 "Uygulanmaz" ([56](docs/56-guvenlik-kanit.md));
-  - yönetim panelinde 22 menü öğesinin 16'sı çalışan ekran; admin sözleşmesindeki 159 işlemin 132'si yazıldı (24.12.2026; veri girişi, dört göz, belge doğrulama, medya, tazelik panosu, dış bağlantılar, aday tesisler ve sağlayıcılar dahil; [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
+  - yönetim panelinde 22 menü öğesinin 17'si çalışan ekran; admin sözleşmesindeki 160 işlemin 138'i yazıldı (24.12.2026; veri girişi, dört göz, belge doğrulama, medya, bildirim kuyruğu ve acil kaldırma, tazelik panosu, dış bağlantılar, aday tesisler ve sağlayıcılar dahil; [ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)).
 - Kullanıcının gördüğü taraf çok geride:
   - web'de 4 sayfa var ve 104 uçtan 8'ini kullanıyor;
   - davet (`/j`) ve plan paylaşımı (`/p`) 404 veriyor; giriş bağlantısı (`/giris/baglanti`) 18.12.2026'da eklendi (Codex 3, D3-01);
@@ -86,7 +86,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-02 | AI işlem kaydı, geri alma, onaylayan adı, AI etiketi ve kapatma anahtarı | A-09, P7 (AB md. 50) | 4 | M | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; ekran U-30 (G-67), panel A-15 ADM-* |
 | G-03 | Paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` | O-08, A-22 | 4 | S | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; kart API'de çizilir; davet kartında sayı yok (GRP-02 AC5, sahip kararı) |
 | G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | **Bitti (BE-A, 18.12.2026)**; iç araç, iki sözleşme de açılıyor |
-| G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 ile |
+| G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi — **bitti (24.12.2026, 0078)**: bildirim kapanınca üyeye uygulama içi bildirim gider; karar notu gitmez. Bildirimin sitede ve mobilde görünmesi NOT-01 ekranıyla | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 |
 | G-06 | API ↔ ekran envanter kapısı (CI betiği) | Platform §2, `yonetim-paneli` §4 (yeni) | 4 | S | 5 | Ö1 | W-1 |
 | G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu — **uçlar bitti (23.12.2026, migration 0063, 0069, 0070, 0071; 11 işlem), ekranları 24.12.2026'da**. Kalan: AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
 | G-08 | Yönetim uçları: AI istek kaydı, doğrulayıcı oranları, model sürümü | Ekran A-15 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-11 |
@@ -122,12 +122,12 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-30 | Panel kabuğu, OIDC ve MFA, yeniden doğrulama — **bitti (19.12.2026, ADM-S)**; üretim IdP'si seçilmedi | ADM-S, P10 | 5 | L | 4 | Ö1 | ADM-S |
 | G-31 | Rol yönetimi, ikinci admin onayı, denetim kaydı — **bitti (20.12.2026, ADM-07)**: A-18 Yöneticiler ve roller, A-17 Denetim kaydı (kendi kaydım dahil), migration 0062; karar notu sözleşmede yok (G-44), idempotency deposu G-29 | ADM-07 | 5 | L | 5 | Ö1 | ADM-07 |
 | G-32 | Sistem durumu, kuyruklar, gönderimler, raporlar (Ekran A-14, A-19, A-20) — **bitti (24.12.2026)**: üç ekran, A-01 iş kartı, bildirim zili, örnek veri, tarayıcı turu (denetim raporu §24). Sunucuya kurulmadı | G-07 | 5 | L | 4 | Ö1 | ADM-10 |
-| G-33 | Veri girişi (tesis, birim, aktivite, sezon, iletişim, fiyat) — **bitti (24.12.2026)**: A-02 Tesisler, A-03 tesis ayrıntısı; her alanda kaynak, yayın eksikleri, tek taslak (denetim raporu §25). Dış bağlantılar sekmesi ADM-05 ile geldi, bildirimler sekmesi ADM-06 ile gelecek. Sunucuya kurulmadı | ADM-01 | 5 | XL | 5 | Ö1 | ADM-01 |
+| G-33 | Veri girişi (tesis, birim, aktivite, sezon, iletişim, fiyat) — **bitti (24.12.2026)**: A-02 Tesisler, A-03 tesis ayrıntısı; her alanda kaynak, yayın eksikleri, tek taslak (denetim raporu §25). Dış bağlantılar sekmesi ADM-05 ile geldi, bildirimler sekmesi ADM-06 ile geldi. Sunucuya kurulmadı | ADM-01 | 5 | XL | 5 | Ö1 | ADM-01 |
 | G-34 | Belge doğrulama ve dört göz — **bitti (24.12.2026)**: A-04 onay kuyruğu ve fark görünümü, A-05 belgeler; gönderen ve taslağı düzenleyen onaylayamaz (API, veritabanı fonksiyonu ve kısıt) | ADM-02 | 5 | L | 5 | Ö1 | ADM-02 |
 | G-35 | Medya: karantina, yeniden kodlama, konum bilgisi silme — **bitti (24.12.2026)**: A-07 Medya; dosyalar sunucunun kendi diskinde (S3 uyumlu depo aynı arayüzle eklenir); zararlı yazılım tarayıcısı yok, koruma imza denetimi ve ayrı süreçte baştan kodlama | ADM-03, O-06 | 4 | L | 4 | Ö1 | ADM-03 |
 | G-36 | Tazelik panosu — **bitti (24.12.2026)**: A-09 pano (bölge × bilgi, liste, CSV), fotoğraf gözden geçirme, pazartesi 08:00 özet e-postası; satırlar veriden hesaplanır, elle kapatma yok | ADM-04 | 4 | M | 5 | Ö2 | ADM-04 |
 | G-37 | Dış bağlantı ve affiliate — **bitti (24.12.2026, 0075)**: A-13 Bağlantılar, Partnerler, Alan adları; tesis ayrıntısında Dış bağlantılar sekmesi. Takip kodu partnerde bir kez yazılır ve yönlendirmede eklenir; alan adı iki kişiyle onaylanır; iptal yeniden doğrulama ister (denetim raporu §29). Sunucuya kurulmadı | ADM-05 | 3 | M | 5 | Ö2 | ADM-05 |
-| G-38 | Bildirim kuyruğu ve 24 saat SLA | ADM-06 | 5 | M | 5 | Ö1 | ADM-06 |
+| G-38 | Bildirim kuyruğu ve 24 saat süresi — **bitti (24.12.2026, 0078; A-06; denetim raporu §32)**: tek kuyruk, resmî yazı kaydı, üstlenme ve karar, toplu acil kaldırma, 12. ve 20. saat uyarısı. Sunucuya kurulmadı | ADM-06 | 5 | M | 5 | Ö1 | ADM-06 |
 | G-39 | Bayrak, ayar, sıralama, beta | ADM-09 | 4 | M | 5 | Ö1 | ADM-09 |
 | G-40 | Destek görünümü (maskeli) | ADM-08 | 3 | M | 5 | Ö2 | ADM-08 |
 | G-41 | AI yönetimi (Ekran A-15) | G-08 | 4 | M | 4 | Ö2 | ADM-11 |
@@ -144,11 +144,12 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-110 | Panel ekranlarının ve arkasındaki uçların güvenlik incelemesi (Codex 7'nin yapmadığı bölüm) — **bitti (24.12.2026, 0073)**: belge doğrulamada dört göz açığı, rol talebi ve oturum yenileme, kod sayacıyla kilitleme, denetim kaydında istemci adresi ve kişisel veri, bozuk metin girdisi, görsel ve dosya sınırları, kuyruk komutları, CSV ve talep haritası düzeltildi; bütün yönetim uçları için rol, CSRF, yeniden doğrulama, girdi ve iptal matrisi testi eklendi | [Denetim raporu](UYGULAMA_DENETIM_RAPORU.md) §27 | 5 | L | 5 | Ö1 | ADM-01…03 sonrası |
 | G-111 | Sunucuda işletim sistemi sınırı (FIL-02, OPS): süreç başına ayrı sistem kullanıcısı ve ortam dosyası, yalnız root'un yazabildiği kod dizini, görsel işleme için çekirdeğin koyduğu ağ ve bellek sınırı (ör. ayrı systemd birimi). Bugün görsel süreci Node izin modeli, piksel sınırı ve 100 ms'de bir bellek ölçümüyle sınırlı; bunlar yerel çözücüyü bağlayan bir yalıtım değildir. **Sahip onayı gerekir:** sunucu düzeni değişir. Öneri: panelden dosya yükleme canlıya açılmadan önce yapılır | §27, [infra/prod](infra/prod/README.md) | 4 | M | 5 | Ö2 | Yayın öncesi |
 | G-112 | Panelden kayıt açılmadan önce iki eksik (AUT-04): onay sayfası, hesabı açarken seçilen şifreyi yeniden sormalı; böylece hesabı yalnız başvuruyu yapan kişi etkinleştirir. Kayıt bugün üretimde kapalı. **Sahip onayı gerekir:** giriş ekranlarına bir alan eklenir | §27 | 3 | S | 4 | Ö2 | Kayıt açılmadan önce |
-| G-113 | Yanlış yüklenen kanıt belgesi kaldırılamıyor; arşivlenmiş tesisin fotoğrafı değiştirilemiyor (409). **Açık soru (sahip):** kanıtı kim, hangi gerekçeyle silebilir; silinen kanıtın kaydı nasıl kalır **[HUKUK-UZMAN]** | §27 | 2 | S | 4 | Ö3 | ADM-06 ile |
+| G-113 | Yanlış yüklenen kanıt belgesi kaldırılamıyor; arşivlenmiş tesisin fotoğrafı değiştirilemiyor (409). **Açık soru (sahip):** kanıtı kim, hangi gerekçeyle silebilir; silinen kanıtın kaydı nasıl kalır **[HUKUK-UZMAN]** | §27 | 2 | S | 4 | Ö3 | Karar gelince |
 | G-114 | Aday tesisleri kurala göre kendiliğinden toplama — **bitti (24.12.2026, 0076; A-22; denetim raporu §30)**; gerçek Overture verisi henüz yüklenmedi, sunucuya kurulmadı (sahip, 24.12.2026: satın aldığı WordPress eklentisinin mantığı bizim sisteme çevrilsin). Kural (kaynak, bölge, tür, sınır, aralık) → zamanlanmış iş → tekrar ayıklama → **aday havuzu** → panelde "Taslağa dönüştür" ya da "Reddet". Kendiliğinden yayın yok: aday yalnız araştırma ipucudur, elle doğrulanmadan kayda dönüşmez (PRD AC3, İL-11). Kaynak bağdaştırıcısı ayrı durur; ilk kaynak Overture Places (docs/10 B2.5). Eklentinin kodu depoya alınmaz (lisans) | Sahip, docs/10 B2.10 | 4 | L | 4 | Ö1 | ADM-17 |
 | G-115 | Sağlayıcı katmanı (ADM-18): Viator, Nuitée, Expedia ve ileride trivago için tek arayüz. Sağlayıcı başına hak kaydı (saklama, karşılaştırma, AI'ye verme), açma kapama düğmesi, süre ve kota sınırı, "şu saatte bakıldı" bilgisi, tesis ile sağlayıcı ürününü editörün eşlemesi, dönüşüm bildirimi. Teklif planın yanında ayrı kutuda durur; sıralamaya, kataloğa ve LLM'e girmez (İL-11, HUK-14). Sahte sağlayıcıyla testli yazılır; gerçek hesap gerekmez — **backend ve panel bitti (24.12.2026, 0077; A-23; denetim raporu §31)**. Kalan: teklif kutusunun sitede gösterimi (site kapsam dışı) ve ikinci sağlayıcı (G-116) | PAZAR §13 | 4 | L | 4 | Ö1 | ADM-18 |
 | G-116 | Otelde canlı fiyat: Nuitée Connect (eski LiteAPI) bağdaştırıcısı. Deneme anahtarı ücretsiz ve kartsız; hesabı sahip açar. Önce ölçülür: Sapanca, Kartepe ve İğneada'da kaç otel var. Şart sayfası, TL ve Türkiye'ye ödeme sorulur **[HUKUK-UZMAN]** | PAZAR §13, docs/10 A8 | 4 | M | 4 | Ö2 | ADM-18 sonrası (sahip hesabı bekliyor) |
 | G-117 | Tesisin kendi stokunu bağlaması: kanal yöneticisi (HotelRunner gibi) üzerinden müsaitlik. Ortaklık başvurusu ister | PAZAR §13 | 3 | L | 3 | Ö4 | Firma paneli (G-107) ile |
+| G-118 | Bildirim kayıtlarının saklama süresi yok: açıklama metni ve bildirenin kimliği, hesap silinene kadar durur. **Açık soru (sahip):** kullanıcı bildirimi ve resmî yazı kaç yıl saklanır; süre dolunca kayıt silinir mi, kişisel kısmı mı düşer **[HUKUK-UZMAN]** | §32 | 3 | S | 4 | Ö2 | Karar gelince |
 
 #### 1.3 Web (tanıtım sitesi ve uygulama)
 
@@ -222,8 +223,8 @@ Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
 | 2 | ADM-S | G-30 | — |
 | 3 | ADM-07 | G-31 | — |
 | 4 | ADM-10 | G-07, G-32, G-16 | Arka plan işlerinin görünmesi; **bitti (uçlar 23.12.2026, ekranlar 24.12.2026)** |
-| 5 | ADM-01…03 | G-29, G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi; **bitti (24.12.2026)**; sırada ADM-06 ve ADM-09 |
-| 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | — |
+| 5 | ADM-01…03 | G-29, G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi; **bitti (24.12.2026)**; sırada ADM-09 |
+| 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | ADM-06 **bitti (24.12.2026)**; sırada ADM-09 |
 | 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; G-114 (ADM-17) ve G-115 (ADM-18, ilk sağlayıcı Viator) **bitti (24.12.2026)**; sırada ADM-08 |
 | 8 | W-1 | G-50, G-52, G-55, G-61, G-62, G-63, G-64, G-06, G-51 (kabuk) | Tasarım sistemi ve kırık bağlantılar |
 | 9 | W-2, W-3 | G-51, G-53, G-54, G-23 | Radar ve tesis |

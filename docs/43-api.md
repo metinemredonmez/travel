@@ -841,7 +841,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 - **Öncelik:** `license` → `p1`, diğerleri `p2` (PLC-04 AC2). `p0` yalnız resmi uyarıda (ADM-06, admin süreci).
 - **Günlük sınır (AC2):** Kapıda `report` sınıfı (aktör başına saatte 10, günde 30; tüm tesisler). İşte `report-place` (aktör + tesis başına UTC günü içinde 3; yanıt başlıkları bu sayaçtan). Veritabanında kayan 24 saatlik ikinci bariyer; o devreye girerse 429 `rate-limited` ve `ratelimit.exceeded` güvenlik olayı (`report-daily-db`). Sayaç deposuna ulaşılamazsa 503 (fail-closed).
 - **Idempotency-Key (isteğe bağlı):** Anahtar verilirse aynı anahtar + gövde aynı yanıtı `Idempotent-Replayed: true` ile döner, ikinci satır yazılmaz, tekrar oynatma günlük sınırı tüketmez. Başlık spec'teki 201 yanıtına eklendi. Aynı anahtar başka gövdeyle 422 `idempotency-key-reused`.
-- **Olay:** `report.created` (`reportId`, `placeId`, `reason`, `priority`); tüketicisi admin bildirim kuyruğu (ADM-06) gelince bağlanacak.
+- **Olay:** `report.created` (`reportId`, `placeId`, `reason`, `priority`); tüketicisi `report-alert` işi: belge sorununda ekibe hemen e-posta gider (ADM-06, 24.12.2026). Bildirim kapanınca bildiren üyeye `report.closed` olayıyla uygulama içi sonuç gider.
 - Testler: `apps/api/test/report.int.test.ts` (201 ve spec, öncelik, normalleştirme, olay; günlük sınır ve kalıcı katman; 404; 401/403/422; gövde 422'leri; idempotency), `apps/api/test/unit/report.unit.test.ts`, `packages/db/test/migrations.int.test.ts` (yetki, kısıtlar, durum geçişi, eşzamanlı ekleme).
 
 **Uygulama notu (13.12.2026, GEO-01):** `GET /v1/districts`, `GET|POST /v1/me/saved-origins`, `DELETE /v1/me/saved-origins/{savedOriginId}` uygulandı (`apps/api/src/modules/geo/`, `apps/api/src/modules/identity/saved-origins.ts`).
@@ -2819,18 +2819,19 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 40 | POST | `/admin/v1/places/{placeId}/suspend` | Acil yayından kaldır | admin oturumu (SSO + MFA) | `ops_verifier`, `moderator` | isteğe bağlı | `admin-write` | — | ADM-06 | BUS-01, BUS-05, AZ-03, LOG-01 |
 | 41 | POST | `/admin/v1/places/{placeId}/archive` | Tesisi arşivle | admin oturumu (SSO + MFA) | `ops_verifier` | — | `admin-write` | — | — | BUS-01, BUS-02, LOG-01 |
 | 42 | POST | `/admin/v1/takedowns/bulk` | Toplu acil kaldırma | admin oturumu (SSO + MFA) | `moderator`, `admin` | zorunlu | `admin-sensitive` | evet | ADM-06, ADM-07 | BUS-04, BUS-05, LOG-01, SES-03 (P1) |
-| 43 | POST | `/admin/v1/media/uploads` | Yükleme bileti al (5 dakika) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03, ADM-02 | FIL-01, FIL-02, INP-01, LOG-01 |
-| 44 | POST | `/admin/v1/media/{mediaId}/complete` | Yüklemeyi tamamla ve taramaya gönder | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03 | FIL-01, FIL-02, BUS-05 |
-| 44a | PUT | `/admin/v1/media/{mediaId}/content` | Dosyayı yükle (ham gövde, 5 dakikalık bilet; 24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator` | — | `admin-upload` | — | ADM-03 | FIL-01, FIL-02, RES-01, AZ-01 |
+| 43 | POST | `/admin/v1/media/uploads` | Yükleme bileti al (5 dakika) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` (admin yalnız resmî yazı) | — | `admin-upload` | — | ADM-03, ADM-02 | FIL-01, FIL-02, INP-01, LOG-01 |
+| 44 | POST | `/admin/v1/media/{mediaId}/complete` | Yüklemeyi tamamla ve taramaya gönder | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` (admin yalnız resmî yazı) | — | `admin-upload` | — | ADM-03 | FIL-01, FIL-02, BUS-05 |
+| 44a | PUT | `/admin/v1/media/{mediaId}/content` | Dosyayı yükle (ham gövde, 5 dakikalık bilet; 24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` (admin yalnız resmî yazı) | — | `admin-upload` | — | ADM-03 | FIL-01, FIL-02, RES-01, AZ-01 |
 | 44b | GET | `/admin/v1/media` | Medya kuyruğu (A-07; 24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-03 | AZ-01, API-02 |
 | 45 | GET | `/admin/v1/media/{mediaId}` | Medya durumu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01 |
 | 46 | PATCH | `/admin/v1/media/{mediaId}` | Medya metaverisi | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | — | INP-01, BUS-02 |
 | 47 | DELETE | `/admin/v1/media/{mediaId}` | Medyayı sil | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | — | BUS-01, LOG-01 |
 | 48 | GET | `/admin/v1/places/{placeId}/media` | Tesis medyası | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | — | AZ-01, API-02 |
-| 49 | POST | `/admin/v1/media/{mediaId}/download-url` | Özel medya için kısa ömürlü indirme adresi | admin oturumu (SSO + MFA) | `ops_verifier`, `admin` | — | `admin-read` | — | — | FIL-04, AZ-01, LOG-01 |
+| 49 | POST | `/admin/v1/media/{mediaId}/download-url` | Özel medya için kısa ömürlü indirme adresi | admin oturumu (SSO + MFA) | `ops_verifier`, `admin`; resmî yazıda `moderator` da | — | `admin-read` | — | — | FIL-04, AZ-01, LOG-01 |
 | 49a | GET | `/admin/v1/media/{mediaId}/content` | Dosyayı indir; kanıt ve hak belgesi yalnız biletle (24.12.2026) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `moderator`, `admin` | — | `admin-read` | — | ADM-03 | FIL-01, FIL-04, AZ-01, LOG-01 |
 | 50 | GET | `/admin/v1/reports` | Kuyruk | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-06 | AZ-01, API-05 (P1) |
 | 51 | POST | `/admin/v1/reports` | Resmi uyarı kaydet | admin oturumu (SSO + MFA) | `moderator`, `admin` | isteğe bağlı | `admin-write` | — | ADM-06 | INP-01, LOG-01, AZ-04 |
+| 51a | GET | `/admin/v1/reports/assignees` | Bildirimle ilgilenebilecek kişiler (24.12.2026) | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-06 | AZ-01 |
 | 52 | GET | `/admin/v1/reports/{reportId}` | Bildirim ayrıntısı | admin oturumu (SSO + MFA) | `moderator`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01, API-02 |
 | 53 | PATCH | `/admin/v1/reports/{reportId}` | Bildirim durumunu güncelle | admin oturumu (SSO + MFA) | `moderator`, `admin` | — | `admin-write` | — | ADM-06 | BUS-01, BUS-02, LOG-01 |
 | 54 | GET | `/admin/v1/freshness-tasks` | Tazelik panosu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-04 | AZ-01 |
@@ -3194,6 +3195,19 @@ Kod: `apps/api/src/modules/backoffice/research`, zamanlanmış iş `apps/api/src
 - **Kaynak yükleme panelde değildir.** Veriyi operatör komutu yükler: `load-places <dosya> --release <sürüm>`. Komut ağa çıkmaz; dosyayı kişi indirir. Bölgelerimizin dışındaki yerler ve e-posta adresleri alınmaz.
 - **Test.** `admin-candidates.int.test.ts`, `candidate-import.int.test.ts`, `unit/research-admin.unit.test.ts`, `migrations.int.test.ts` (0076), `packages/db/test/places.unit.test.ts`.
 
+**Bildirim kuyruğu ve acil kaldırma (ADM-06; A-06; 24.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/reports/reports.controller.ts`; uyarılar `apps/api/src/modules/notifications/report-alerts.ts`; şema [41-data-model.md](41-data-model.md) `catalog.report` (0078).
+
+- **Sıra.** Açık bildirimler önce resmî yazı (`p0`), sonra belge sorunu (`p1`), sonra ötekiler (`p2`); aynı önemde süresi önce dolan önce. Kapananlar sonda, yeniden eskiye.
+- **Süre.** Her bildirim alındığı andan 24 saat. Resmî yazıda süre yazının ulaştığı andan başlar; 90 günden eski ya da gelecekteki an kabul edilmez.
+- **Karar.** `resolved` için `content_removed` ya da `data_corrected`, `rejected` için `no_action` ya da `duplicate`. Tesis yayındayken `content_removed` 422. Resmî yazıda ve `no_action` sonucunda not zorunlu. Kapanan bildirim yeniden açılmaz (409).
+- **Devir.** Kişi kendi üstlenir ya da üzerindekini verir; başkasının işini üçüncü kişiye yalnız admin verir. Eski sürümle yazma 409.
+- **Kişisel veri.** Yanıtta bildirenin adı, e-postası ve IP'si yoktur; `reporterRef` takma addır.
+- **Resmî yazının görüntüsü** `official_notice_evidence` türüdür: moderatör ve admin yükler; doğrulayıcı, moderatör ve admin 60 saniyelik biletle açar. Moderatör öteki kanıt türlerini göremez (FIL-04).
+- **Uyarı e-postası** moderatör ve adminlere gider; tesis adı, bildirim metni ve kişi yazmaz. Bildirim kapandıysa ya da kişinin yetkisi kalktıysa gönderilmez.
+- **Test.** `admin-reports.int.test.ts`, `media.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/report-alerts.unit.test.ts`, `migrations.int.test.ts` (0078).
+
 **Sağlayıcılar (ADM-18; A-23; 24.12.2026):**
 
 Kod: `apps/api/src/modules/backoffice/outbound` (`providers.controller.ts`, `provider-data.controller.ts`), sağlayıcı istemcisi ve işler `apps/api/src/modules/outbound/providers`; şema [41-data-model.md](41-data-model.md) §3.8 (0077). İlk sağlayıcı Viator (Karar 37).
@@ -3279,7 +3293,8 @@ Kod: `apps/api/src/modules/backoffice/outbound`, hedef denetimi `apps/api/src/pl
   - Karardaki planlara uyarı, organizatöre bildirim gider (ADM-06 AC2, GRP-08 AC3).
 - **Toplu: `POST /admin/v1/takedowns/bulk`.**
   - `moderator` ya da `admin`; en fazla 100 tesis.
-  - Öğe başına atomik ve öğe başına sonuç döner.
+  - Sonuç istekteki sırayla, tesis başına döner: `suspended`, `already_suspended`, `not_published`, `not_found`. Yayında olmayan tesis ötekileri engellemez.
+  - Hepsi tek transaction'dadır: beklenmeyen bir hatada hiçbir tesis kalkmaz, aynı istek yeniden gönderilebilir.
   - `Idempotency-Key` ve yeniden doğrulama zorunlu (BUS-04).
 - **Geri yayın** her zaman `republish` revizyonu ve dört göz ister.
 

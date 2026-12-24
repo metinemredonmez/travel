@@ -80,7 +80,16 @@ Gerekenler: `DATABASE_URL_BACKUP` (backup_agent; yalnız `APP_PROFILE=local|ci`'
 
 ### 2. Resmî uyarıda yayından kaldırma (24 saat kuralı)
 
-Admin paneli (ADM-06) gelene kadar operatör komutuyla yapılır. Kaldırma güvenli yöndür: tek kişi yapar. Yeniden yayın dört göz ister; bu komutta yoktur.
+Asıl yol yönetim panelidir (A-06, 24.12.2026). Kaldırma güvenli yöndür: moderatör ya da admin tek başına yapar. Yeniden yayın dört göz ister.
+
+**Panelden:**
+
+1. **Bildirim kuyruğu → Resmî yazı ekle:** tesis, yazının ulaştığı an, yazı numarası, özet, varsa görüntüsü. Süre yazının ulaştığı andan başlar: hedef 1 saat, yasal üst sınır 24 saat. Ekibe hemen e-posta gider; 12. ve 20. saatte yeniden.
+2. **Ben bakıyorum → Yayından kaldır:** yazı birden çok tesisi kapsıyorsa ötekileri de seç. Şifre ve doğrulayıcı kodu yeniden sorulur. Sonuç tesis başına yazar.
+3. **Doğrula:** aşağıdaki 4. adım.
+4. **Sonuçlandır:** "Tesis yayından kaldırıldı" ve not. Uyarıya yanıtın kanıtı bildirimin sayfası ve denetim kaydıdır (`catalog.place.suspend`, `catalog.report.close`).
+
+**Panel açılamıyorsa operatör komutuyla** (yeniden yayın bu komutta yoktur):
 
 1. **Kaydet:** uyarının geliş zamanı ve evrak / KEP numarası. Saat başlar; hedef 1 saat, yasal üst sınır 24 saat.
 2. **Tesisi bul:** uyarıdaki ad ve adresle tesisin kimliğini (UUID) bul. Emin değilsen önce kaldır, sonra incele.
@@ -168,7 +177,7 @@ Bu adımın komutu ilk büyük tablo ihtiyacında yazılır. Şimdilik bütün i
 
 - Haftalık `backup-verify` zamanlaması, yedek kovası ve sağlayıcı PITR'ı: P-03 barındırmasıyla.
 - İlk RTO tatbikatı: P-03'ten sonra, kapalı beta öncesi.
-- Admin panelinde kaldırma kuyruğu, 12. ve 20. saat alarmı (`report-sla-watch`) ve dört gözlü yeniden yayın: ADM-06.
+- Panelde kaldırma kuyruğu, 12. ve 20. saat uyarısı ve dört gözlü yeniden yayın yazıldı (ADM-06, 24.12.2026); üretim sunucusunda denenmedi. Kapı 4 tatbikatı panelden yapılacak.
 - OSM hattının üretimdeki derleme makinesi ve ikinci `routing` örneği: P-03. Haftalık otomatik hat: GEO-3b (açık beta).
 
 ## Açık soru

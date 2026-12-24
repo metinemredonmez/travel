@@ -4388,7 +4388,7 @@ paths:
       operationId: adminBulkTakedown
       tags: [Kaldırma]
       summary: Toplu acil kaldırma
-      description: "En fazla 100 tesis; öğe başına atomik, sonuç öğe başına döner; aynı Idempotency-Key ile tekrar güvenli (BUS-04). Yeniden kimlik doğrulama gerekir (ADM-07 AC2)."
+      description: "En fazla 100 tesis; sonuç öğe başına ve istekteki sırayla döner. Yayında olmayan ya da bulunamayan tesis ötekileri engellemez; aynı istek yeniden gönderilince sonuç değişmez (BUS-04). Yeniden kimlik doğrulama gerekir (ADM-07 AC2). Kaldırılan tesis bütün listelerden hemen çıkar; yeniden yayın dört göz ister (ADM-06 AC2). `reportId` verilirse kaldırma o bildirime bağlanır."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -4462,7 +4462,7 @@ paths:
       operationId: adminListMedia
       tags: [Medya]
       summary: Medya listesi
-      description: "Bütün tesislerin medyası, yeniden eskiye (A-07). Kanıt ve hak belgeleri yalnız doğrulayıcı ve admin'e, ayrıca kendi yüklemesi olarak yükleyene listelenir. Silinenler dönmez."
+      description: "Bütün tesislerin medyası, yeniden eskiye (A-07). Kanıt ve hak belgeleri yalnız doğrulayıcı ve admin'e, ayrıca kendi yüklemesi olarak yükleyene listelenir; resmî yazı kanıtını moderatör de görür (ADM-06). Silinenler dönmez."
       parameters:
         - name: kind
           in: query
@@ -4542,7 +4542,7 @@ paths:
       operationId: adminRequestUpload
       tags: [Medya]
       summary: Yükleme bileti al (önceden imzalı URL)
-      description: "Rastgele sunucu kimliğiyle medya kaydı açar (`awaiting_upload`) ve karantina bucket'ına 5 dk geçerli, tek anahtarlı PUT adresi verir. İzinli türler JPEG/PNG/WebP (≤ 15 MB). `kind` hedef bucket'ı belirler: `place_photo` → `media`; `license_evidence`, `official_notice_evidence`, `rights_document` → `evidence` (kanıt türleri `media` bucket'ına hiç gitmez). Tür ile rol eşleşmesi: `place_photo` ve `rights_document` yalnız ops_editor; `license_evidence` ops_verifier; `official_notice_evidence` ops_verifier ve moderator (başka tür 403). Kullanıcılar MVP'de yükleme yapamaz (ADM-03 AC4)."
+      description: "Rastgele sunucu kimliğiyle medya kaydı açar (`awaiting_upload`) ve karantina bucket'ına 5 dk geçerli, tek anahtarlı PUT adresi verir. İzinli türler JPEG/PNG/WebP (≤ 15 MB). `kind` hedef bucket'ı belirler: `place_photo` → `media`; `license_evidence`, `official_notice_evidence`, `rights_document` → `evidence` (kanıt türleri `media` bucket'ına hiç gitmez). Tür ile rol eşleşmesi: `place_photo` ve `rights_document` yalnız ops_editor; `license_evidence` ops_verifier; `official_notice_evidence` ops_verifier, moderator ve admin (başka tür 403). Kullanıcılar MVP'de yükleme yapamaz (ADM-03 AC4)."
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       requestBody:
@@ -4610,7 +4610,7 @@ paths:
       security:
         - adminSession: []
       x-identity: admin oturumu (SSO + MFA)
-      x-admin-roles: [ops_editor, ops_verifier, moderator]
+      x-admin-roles: [ops_editor, ops_verifier, moderator, admin]
       x-idempotency: none
       x-rate-limit-class: admin-upload
       x-controls: [FIL-01, FIL-02, INP-01, LOG-01]
@@ -4681,7 +4681,7 @@ paths:
       security:
         - adminSession: []
       x-identity: admin oturumu (SSO + MFA)
-      x-admin-roles: [ops_editor, ops_verifier, moderator]
+      x-admin-roles: [ops_editor, ops_verifier, moderator, admin]
       x-idempotency: none
       x-rate-limit-class: admin-upload
       x-controls: [FIL-01, FIL-02, BUS-05]
@@ -5088,7 +5088,7 @@ paths:
       security:
         - adminSession: []
       x-identity: admin oturumu (SSO + MFA)
-      x-admin-roles: [ops_editor, ops_verifier, moderator]
+      x-admin-roles: [ops_editor, ops_verifier, moderator, admin]
       x-idempotency: none
       x-rate-limit-class: admin-upload
       x-controls: [FIL-01, FIL-02, BUS-05]
@@ -5099,7 +5099,7 @@ paths:
       operationId: adminCreateMediaDownloadUrl
       tags: [Medya]
       summary: Özel medya için kısa ömürlü indirme adresi
-      description: "`evidence` alanındaki kanıt ve hak belgeleri için 60 sn geçerli, bileti alan kişiye bağlı adres (`GET …/content?ticket=`); yetki her çağrıda güncel rolle kontrol edilir ve erişim denetim kaydına yazılır (FIL-04, ADM-02 AC1)."
+      description: "`evidence` alanındaki kanıt ve hak belgeleri için 60 sn geçerli, bileti alan kişiye bağlı adres (`GET …/content?ticket=`); yetki her çağrıda güncel rolle kontrol edilir ve erişim denetim kaydına yazılır (FIL-04, ADM-02 AC1). Moderatör yalnız resmî yazı kanıtını açar (ADM-06); öteki türler 404."
       parameters:
         - $ref: "#/components/parameters/MediaId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -5142,7 +5142,7 @@ paths:
       security:
         - adminSession: []
       x-identity: admin oturumu (SSO + MFA)
-      x-admin-roles: [ops_verifier, admin]
+      x-admin-roles: [ops_verifier, moderator, admin]
       x-idempotency: none
       x-rate-limit-class: admin-read
       x-controls: [FIL-04, AZ-01, LOG-01]
@@ -5153,7 +5153,7 @@ paths:
       operationId: adminListReports
       tags: [Bildirim kuyruğu]
       summary: Kuyruk
-      description: Önceliğe ve SLA'ya göre sıralı (ADM-06).
+      description: "Tek öncelikli kuyruk (ADM-06 AC1): resmî yazı (p0), belge sorunu (p1), diğerleri (p2); her öncelikte süresi en az kalan önce. Sonuçlananlar en sonda, yeniden eskiye. Bildirenin kimliği yok, yalnız takma ad."
       parameters:
         - name: status
           in: query
@@ -5176,12 +5176,46 @@ paths:
           schema:
             type: string
             enum: [user_report, official_notice]
+        - name: closed
+          in: query
+          required: false
+          description: "`false`: yalnız sonuç bekleyenler; `true`: yalnız sonuçlananlar."
+          schema:
+            type: boolean
         - name: slaBreached
           in: query
           required: false
-          description: Yalnız SLA'yı aşanlar.
+          description: "`true`: süresi geçmiş ve hâlâ sonuç bekleyenler."
           schema:
             type: boolean
+        - name: reason
+          in: query
+          required: false
+          description: Kullanıcı bildiriminin nedeni.
+          schema:
+            type: string
+            enum: [price, closed, license, contact, photo, other]
+        - name: placeId
+          in: query
+          required: false
+          description: Tesis.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: assignee
+          in: query
+          required: false
+          description: "`me`: üzerimdekiler; `none`: üstlenilmemişler."
+          schema:
+            type: string
+            enum: [me, none]
+        - name: q
+          in: query
+          required: false
+          description: Tesis adında ya da resmî yazı numarasında arama.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -5217,20 +5251,34 @@ paths:
               example:
                 items:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    kind: user_report
+                    kind: official_notice
                     placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    reason: price
-                    description: Örnek açıklama.
+                    placeName: Örnek Göl Evleri (kurgusal)
+                    placeStatus: published
+                    reason: null
+                    description: Belge numarası uyuşmazlığı bildirildi.
+                    reporterKind: null
+                    reporterRef: null
                     priority: p0
-                    status: open
-                    slaDueAt: "2026-12-11T09:30:00Z"
+                    status: in_progress
+                    receivedAt: "2026-12-11T09:30:00Z"
+                    slaDueAt: "2026-12-12T09:30:00Z"
+                    slaState: warning
                     assigneeAdminId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    reporterRef: rpt_7Kq2
-                    officialReference: Bakanlık yazısı 2026/123 (kurgusal)
+                    assigneeName: Deneme Moderatör
+                    officialReference: "2026/123 (kurgusal)"
                     attachmentMediaId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    resolutionNote: Belge yeniden doğrulandı.
-                    createdAt: "2026-12-11T09:30:00Z"
-                    updatedAt: "2026-12-11T09:30:00Z"
+                    resolution: null
+                    resolutionNote: null
+                    resolvedAt: null
+                    resolvedByName: null
+                    otherOpenReports: 1
+                    alerts:
+                      - kind: received
+                        at: "2026-12-11T09:31:00Z"
+                    takedowns: []
+                    createdAt: "2026-12-11T09:31:00Z"
+                    updatedAt: "2026-12-11T09:40:00Z"
                     version: 3
                 page:
                   nextCursor: örnek
@@ -5261,7 +5309,7 @@ paths:
       operationId: adminCreateOfficialNotice
       tags: [Bildirim kuyruğu]
       summary: Resmi uyarı kaydet
-      description: "Bakanlık yazısını kuyruğa en yüksek öncelikle ekler; SLA 24 saat (ADM-06 AC3)."
+      description: "Resmî yazıyı kuyruğa en yüksek öncelikle (p0) ekler; süre `receivedAt + 24 saat` (ADM-06 AC3). Kayıtla birlikte karar verebilen herkese e-posta gider; 12. ve 20. saatte ve süre dolunca yeniden. Aynı yazı aynı tesis için ikinci kez kaydedilmez (409)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -5300,20 +5348,34 @@ paths:
                 $ref: "#/components/schemas/AdminReport"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                kind: user_report
+                kind: official_notice
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                reason: price
-                description: Örnek açıklama.
+                placeName: Örnek Göl Evleri (kurgusal)
+                placeStatus: published
+                reason: null
+                description: Belge numarası uyuşmazlığı bildirildi.
+                reporterKind: null
+                reporterRef: null
                 priority: p0
-                status: open
-                slaDueAt: "2026-12-11T09:30:00Z"
+                status: in_progress
+                receivedAt: "2026-12-11T09:30:00Z"
+                slaDueAt: "2026-12-12T09:30:00Z"
+                slaState: warning
                 assigneeAdminId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                reporterRef: rpt_7Kq2
-                officialReference: Bakanlık yazısı 2026/123 (kurgusal)
+                assigneeName: Deneme Moderatör
+                officialReference: "2026/123 (kurgusal)"
                 attachmentMediaId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                resolutionNote: Belge yeniden doğrulandı.
-                createdAt: "2026-12-11T09:30:00Z"
-                updatedAt: "2026-12-11T09:30:00Z"
+                resolution: null
+                resolutionNote: null
+                resolvedAt: null
+                resolvedByName: null
+                otherOpenReports: 1
+                alerts:
+                  - kind: received
+                    at: "2026-12-11T09:31:00Z"
+                takedowns: []
+                createdAt: "2026-12-11T09:31:00Z"
+                updatedAt: "2026-12-11T09:40:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -5340,6 +5402,63 @@ paths:
       x-idempotency: optional
       x-rate-limit-class: admin-write
       x-controls: [INP-01, LOG-01, AZ-04]
+      x-prd-stories: [ADM-06]
+      x-prd-a8: admin
+  "/admin/v1/reports/assignees":
+    get:
+      operationId: adminListReportAssignees
+      tags: [Bildirim kuyruğu]
+      summary: Bildirim verilebilecek kişiler
+      description: Etkin moderatör ve yöneticiler; ad sırasıyla. E-posta yok.
+      parameters: []
+      responses:
+        "200":
+          description: Liste.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportAssignee"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    displayName: Deneme Moderatör
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [moderator, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05]
       x-prd-stories: [ADM-06]
       x-prd-a8: admin
   "/admin/v1/reports/{reportId}":
@@ -5373,20 +5492,34 @@ paths:
                 $ref: "#/components/schemas/AdminReport"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                kind: user_report
+                kind: official_notice
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                reason: price
-                description: Örnek açıklama.
+                placeName: Örnek Göl Evleri (kurgusal)
+                placeStatus: published
+                reason: null
+                description: Belge numarası uyuşmazlığı bildirildi.
+                reporterKind: null
+                reporterRef: null
                 priority: p0
-                status: open
-                slaDueAt: "2026-12-11T09:30:00Z"
+                status: in_progress
+                receivedAt: "2026-12-11T09:30:00Z"
+                slaDueAt: "2026-12-12T09:30:00Z"
+                slaState: warning
                 assigneeAdminId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                reporterRef: rpt_7Kq2
-                officialReference: Bakanlık yazısı 2026/123 (kurgusal)
+                assigneeName: Deneme Moderatör
+                officialReference: "2026/123 (kurgusal)"
                 attachmentMediaId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                resolutionNote: Belge yeniden doğrulandı.
-                createdAt: "2026-12-11T09:30:00Z"
-                updatedAt: "2026-12-11T09:30:00Z"
+                resolution: null
+                resolutionNote: null
+                resolvedAt: null
+                resolvedByName: null
+                otherOpenReports: 1
+                alerts:
+                  - kind: received
+                    at: "2026-12-11T09:31:00Z"
+                takedowns: []
+                createdAt: "2026-12-11T09:31:00Z"
+                updatedAt: "2026-12-11T09:40:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -5413,7 +5546,7 @@ paths:
       operationId: adminUpdateReport
       tags: [Bildirim kuyruğu]
       summary: Bildirim durumunu güncelle
-      description: "`open → in_progress → resolved | rejected` (PRD Ek A.3)."
+      description: "Üstlenme, devir ve karar: `open → in_progress → resolved | rejected` (PRD Ek A.3); kapanan bildirim yeniden açılmaz. Kapatırken `resolution` zorunludur: `resolved` için `content_removed` ya da `data_corrected`, `rejected` için `no_action` ya da `duplicate`. Not, resmî yazıda ve `no_action` sonucunda zorunludur. `content_removed`, tesis yayındayken verilemez. Durum değişirken kimse üstlenmemişse işlemi yapan üstlenir. Başkasının üzerindeki işi yalnız admin üçüncü bir kişiye verir ya da boşa çıkarır. Sonuç, bildiren kişiye uygulama içinde bildirilir."
       parameters:
         - $ref: "#/components/parameters/ReportId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -5424,8 +5557,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ReportPatch"
             example:
-              status: in_progress
-              assigneeAdminId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+              status: resolved
+              resolution: data_corrected
               resolutionNote: Belge yeniden doğrulandı.
               version: 3
       responses:
@@ -5451,20 +5584,34 @@ paths:
                 $ref: "#/components/schemas/AdminReport"
               example:
                 id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                kind: user_report
+                kind: official_notice
                 placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                reason: price
-                description: Örnek açıklama.
+                placeName: Örnek Göl Evleri (kurgusal)
+                placeStatus: published
+                reason: null
+                description: Belge numarası uyuşmazlığı bildirildi.
+                reporterKind: null
+                reporterRef: null
                 priority: p0
-                status: open
-                slaDueAt: "2026-12-11T09:30:00Z"
+                status: in_progress
+                receivedAt: "2026-12-11T09:30:00Z"
+                slaDueAt: "2026-12-12T09:30:00Z"
+                slaState: warning
                 assigneeAdminId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                reporterRef: rpt_7Kq2
-                officialReference: Bakanlık yazısı 2026/123 (kurgusal)
+                assigneeName: Deneme Moderatör
+                officialReference: "2026/123 (kurgusal)"
                 attachmentMediaId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                resolutionNote: Belge yeniden doğrulandı.
-                createdAt: "2026-12-11T09:30:00Z"
-                updatedAt: "2026-12-11T09:30:00Z"
+                resolution: null
+                resolutionNote: null
+                resolvedAt: null
+                resolvedByName: null
+                otherOpenReports: 1
+                alerts:
+                  - kind: received
+                    at: "2026-12-11T09:31:00Z"
+                takedowns: []
+                createdAt: "2026-12-11T09:31:00Z"
+                updatedAt: "2026-12-11T09:40:00Z"
                 version: 3
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -15149,7 +15296,8 @@ components:
           format: date-time
     AdminReport:
       type: object
-      required: [id, kind, placeId, priority, status, createdAt, updatedAt, version]
+      required: [id, kind, placeId, placeName, placeStatus, reason, description, reporterKind, reporterRef, priority, status, receivedAt, slaDueAt, slaState, assigneeAdminId, assigneeName, officialReference, attachmentMediaId, resolution, resolutionNote, resolvedAt, resolvedByName, otherOpenReports, alerts, takedowns, createdAt, updatedAt, version]
+      additionalProperties: false
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -15158,36 +15306,101 @@ components:
           enum: [user_report, official_notice]
         placeId:
           $ref: "#/components/schemas/Uuid"
+        placeName:
+          type: string
+        placeStatus:
+          type: string
+          enum: [draft, in_review, published, suspended, archived]
         reason:
           type: [string, "null"]
           enum: [price, closed, license, contact, photo, other, null]
+          description: Resmî yazıda `null`.
         description:
           type: [string, "null"]
+        reporterKind:
+          type: [string, "null"]
+          enum: [user, guest, anonymous, null]
+          description: Resmî yazıda `null`.
+        reporterRef:
+          type: [string, "null"]
+          description: "Takma kimlik (anahtarlı özetin kısa parçası); e-posta ya da ad yok. Aynı kişinin bildirimleri aynı takma adı taşır."
         priority:
           type: string
           enum: [p0, p1, p2]
-          description: "Resmi uyarı ve `license` nedenli bildirim p0 (ADM-06 AC1)."
+          description: "Resmî yazı p0, `license` nedenli bildirim p1, ötekiler p2 (ADM-06 AC1, PLC-04 AC2)."
         status:
           type: string
           enum: [open, in_progress, resolved, rejected]
-        slaDueAt:
-          type: [string, "null"]
+        receivedAt:
+          type: string
           format: date-time
+          description: Bildirimin geldiği, resmî yazının ulaştığı an.
+        slaDueAt:
+          type: string
+          format: date-time
+          description: "`receivedAt + 24 saat`."
+        slaState:
+          type: string
+          enum: [on_time, warning, critical, breached, met, missed]
+          description: "Bekleyende kalan süre: 12 saatten çok `on_time`, 12 saatin altında `warning`, 4 saatin altında `critical`, süre geçince `breached`. Sonuçlananda süresinde mi: `met` ya da `missed`."
         assigneeAdminId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
-        reporterRef:
+        assigneeName:
           type: [string, "null"]
-          description: "Takma kimlik; e-posta ya da ad yok."
         officialReference:
           type: [string, "null"]
         attachmentMediaId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        resolution:
+          type: [string, "null"]
+          enum: [content_removed, data_corrected, no_action, duplicate, null]
         resolutionNote:
           type: [string, "null"]
+        resolvedAt:
+          type: [string, "null"]
+          format: date-time
+        resolvedByName:
+          type: [string, "null"]
+        otherOpenReports:
+          type: integer
+          minimum: 0
+          description: Aynı tesisin sonuç bekleyen öteki bildirimleri.
+        alerts:
+          type: array
+          description: Ekibe gönderilen uyarılar; her tür bir kez.
+          items:
+            type: object
+            required: [kind, at]
+            additionalProperties: false
+            properties:
+              kind:
+                type: string
+                enum: [received, warning, alarm, breached]
+              at:
+                type: string
+                format: date-time
+        takedowns:
+          type: array
+          description: Bu bildirimle yayından kaldırılan tesisler.
+          items:
+            type: object
+            required: [placeId, placeName, placeStatus, at]
+            additionalProperties: false
+            properties:
+              placeId:
+                $ref: "#/components/schemas/Uuid"
+              placeName:
+                type: string
+              placeStatus:
+                type: string
+                enum: [draft, in_review, published, suspended, archived]
+              at:
+                type: string
+                format: date-time
         createdAt:
           type: string
           format: date-time
@@ -15196,9 +15409,18 @@ components:
           format: date-time
         version:
           $ref: "#/components/schemas/Version"
+    ReportAssignee:
+      type: object
+      required: [id, displayName]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        displayName:
+          type: string
     OfficialNoticeInput:
       type: object
-      description: "Bakanlık yazısı. SLA `receivedAt + 24 saat`; 12. saatte uyarı, 20. saatte alarm (ADM-06 AC3)."
+      description: "Resmî yazı. Süre `receivedAt + 24 saat`; 12. saatte uyarı, 20. saatte alarm (ADM-06 AC3). `receivedAt` gelecekte ya da 90 günden eski olamaz."
       required: [placeId, receivedAt, reference, summary]
       properties:
         placeId:
@@ -15213,26 +15435,31 @@ components:
         summary:
           type: string
           minLength: 1
-          maxLength: 2000
+          maxLength: 1000
         attachmentMediaId:
           $ref: "#/components/schemas/Uuid"
-          description: "`official_notice_evidence` türünde, `clean` durumda medya (evidence bucket)."
+          description: "Bu tesise yüklenmiş, `official_notice_evidence` türünde, `clean` durumda medya (evidence bucket)."
       additionalProperties: false
     ReportPatch:
       type: object
       required: [version]
+      minProperties: 2
       properties:
         status:
           type: string
           enum: [in_progress, resolved, rejected]
         assigneeAdminId:
+          description: "Yalnız etkin moderatör ya da admin; `null` boşa çıkarır."
           anyOf:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
+        resolution:
+          type: string
+          enum: [content_removed, data_corrected, no_action, duplicate]
         resolutionNote:
           type: string
           minLength: 0
-          maxLength: 2000
+          maxLength: 1000
         version:
           $ref: "#/components/schemas/Version"
       additionalProperties: false

@@ -52,6 +52,13 @@ export type LicenseVerification = AdminSchemas['LicenseVerification'];
 export type Revision = AdminSchemas['Revision'];
 export type DiffEntry = AdminSchemas['DiffEntry'];
 export type AdminMedia = AdminSchemas['AdminMedia'];
+// ADM-06: bildirim kuyruğu (A-06).
+export type AdminReport = AdminSchemas['AdminReport'];
+export type ReportAssignee = AdminSchemas['ReportAssignee'];
+export type OfficialNoticeInput = AdminSchemas['OfficialNoticeInput'];
+export type ReportPatch = AdminSchemas['ReportPatch'];
+export type TakedownInput = AdminSchemas['BulkTakedownInput'];
+export type TakedownResult = AdminSchemas['BulkTakedownResult'];
 // ADM-04: tazelik panosu (A-09).
 export type FreshnessTask = AdminSchemas['FreshnessTask'];
 export type FreshnessSummary = AdminSchemas['FreshnessSummary'];
@@ -98,6 +105,20 @@ export interface AuditQuery {
   placeId?: string;
   requestId?: string;
   cursor?: string;
+}
+
+/** Bildirim kuyruğunun süzgeci (A-06); hepsi sunucuda uygulanır. */
+export interface ReportQuery {
+  q?: string;
+  status?: string;
+  priority?: string;
+  kind?: string;
+  reason?: string;
+  closed?: string;
+  slaBreached?: string;
+  assignee?: string;
+  placeId?: string;
+  cursor?: string | undefined;
 }
 
 /** Tesis listesi süzgeci (A-02); hepsi sunucuda uygulanır. */
@@ -450,6 +471,13 @@ export const api = {
   linkProviderProduct: (input: AdminSchemas['ProviderProductInput']) => call<ProviderProduct>('POST', '/admin/v1/provider-products', input),
   providerCalls: (q: { operation?: string; outcome?: string; cursor?: string }) => call<Page<ProviderCall>>('GET', `/admin/v1/provider-calls?${qs({ ...q, limit: '50' })}`),
   providerBookings: (q: { event?: string; cursor?: string }) => call<Page<ProviderBooking>>('GET', `/admin/v1/provider-bookings?${qs({ ...q, limit: '50' })}`),
+  // A-06 Bildirimler (ADM-06). Kuyruğun sırası sunucudan gelir; toplu kaldırma yeniden doğrulama ister.
+  reports: (q: ReportQuery, auto = false) => call<Page<AdminReport>>('GET', `/admin/v1/reports?${qs({ ...q, limit: '50' })}`, undefined, auto),
+  report: (reportId: string, auto = false) => call<AdminReport>('GET', `/admin/v1/reports/${seg(reportId)}`, undefined, auto),
+  reportAssignees: async () => (await call<{ items: ReportAssignee[] }>('GET', '/admin/v1/reports/assignees')).items,
+  createOfficialNotice: (input: OfficialNoticeInput, key: string) => call<AdminReport>('POST', '/admin/v1/reports', input, false, idempotent(key)),
+  updateReport: (reportId: string, input: ReportPatch) => call<AdminReport>('PATCH', `/admin/v1/reports/${seg(reportId)}`, input),
+  bulkTakedown: (input: TakedownInput, key: string) => call<TakedownResult>('POST', '/admin/v1/takedowns/bulk', input, false, idempotent(key)),
   /** Kanıtın 60 saniyelik adresi; her açılış denetim kaydına yazılır. */
   evidenceUrl: async (mediaId: string) => ownMediaUrl((await call<AdminSchemas['SignedDownload']>('POST', `/admin/v1/media/${seg(mediaId)}/download-url`)).url),
   logout: async () => {

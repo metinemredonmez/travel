@@ -414,6 +414,10 @@ GRANT SELECT (id, recipient_user_id, recipient_member_id, type, trip_id, title, 
 GRANT EXECUTE ON FUNCTION notifications.notice_recipient_email(uuid, uuid) TO app_worker;
 -- Haftalık tazelik özeti (0074, ADM-04): worker yalnız bölge ve alan başına sayı ile alıcı adreslerini alır.
 GRANT EXECUTE ON FUNCTION catalog.freshness_digest(), identity.admin_digest_recipients() TO app_worker;
+-- Bildirim kuyruğu (0078, ADM-06): worker süresi yaklaşan bildirimleri fonksiyonla alır (kimlik ve süre; metin ve tesis adı yok), alıcıları
+-- ve bildirimin hâlâ açık olduğunu sorar; kapanan bildirimin sahibini yalnız sonuç haberi için görür.
+GRANT EXECUTE ON FUNCTION catalog.claim_report_alerts(uuid), catalog.report_is_open(uuid), catalog.notice_report(uuid),
+  identity.admin_report_recipients() TO app_worker;
 -- Teslim anında güncel üyelik (D2-02, BUS-05): e-posta ve push gönderilmeden hemen önce alıcının planı yeniden sorulur.
 GRANT EXECUTE ON FUNCTION notifications.recipient_active_trips(uuid, uuid, uuid[]) TO app_worker;
 -- Zamanlanmış bildirimler ve plan yaşam döngüsü (NOT-J): oylamanın son 24 saati, tamamlanma ve arşivleme, "tarih
@@ -595,6 +599,11 @@ GRANT EXECUTE ON FUNCTION catalog.place_document(uuid), catalog.ensure_place_dra
 -- Tazelik panosu (0074, ADM-04): satırlar görünümden; fotoğraf gözden geçirmesi yalnız fonksiyonla.
 GRANT SELECT ON catalog.v_freshness TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.admin_review_photos(uuid, uuid, text, inet) TO app_admin;
+-- Bildirim kuyruğu (0078, ADM-06): bildirenin kimliği yalnız takma adla, görünümden; `catalog.report` tablosuna yetki yok.
+GRANT SELECT ON catalog.v_admin_report TO app_admin;
+GRANT EXECUTE ON FUNCTION catalog.admin_create_official_notice(uuid, uuid, uuid, timestamptz, text, text, uuid, text, inet),
+  catalog.admin_update_report(uuid, uuid, integer, text, boolean, uuid, text, text, text, inet),
+  catalog.admin_bulk_takedown(uuid, uuid[], text, text, uuid, text, inet) TO app_admin;
 -- Dış bağlantılar (0075, ADM-05; EXT-01, AZ-04): panel yalnız görünümleri ve alan adı isteklerini okur, temel tabloları ve tıklama
 -- satırlarını göremez. Yazma yalnız migrator sahipli fonksiyonlarla; fonksiyon aktörü oturumdan çözer.
 GRANT USAGE ON SCHEMA outbound TO app_admin;

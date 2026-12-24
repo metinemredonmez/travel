@@ -1,5 +1,7 @@
 // E-posta şablonları (ACC-01 AC1, AC5; MAIL-01). Bağlantılar sabit APP_PUBLIC_ORIGIN'den üretilir; istekteki
 // Host kullanılmaz. Şablon sürümü satırda saklanır: metin değişince eski satırlar eski sürümle gönderilir.
+import { moment } from './notice-text.js';
+
 export interface RenderedEmail {
   subject: string;
   text: string;
@@ -290,6 +292,42 @@ const adminFreshnessDigest: Renderer = (payload, _secret, ctx) => {
   };
 };
 
+const REPORT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Uyarı türleri, en acili önce (ADM-06 AC3). */
+const REPORT_ALERT_TEXT: Record<string, string> = {
+  breached: 'süresi doldu',
+  alarm: '4 saatten az kaldı',
+  warning: '12 saatten az kaldı',
+  received: 'yeni',
+};
+
+/** Bildirim kuyruğunun uyarısı: tür, son saat ve kaydın adresi. Tesis adı, yazı numarası ve bildirim metni yok (DAT-01). */
+const adminReportAlert: Renderer = (payload, _secret, ctx) => {
+  const origin = adminOrigin(ctx);
+  const { alerts, more } = payload;
+  if (!Array.isArray(alerts) || alerts.length === 0 || !count(more)) throw new Error('template_data_invalid');
+  const rows = (alerts as Record<string, unknown>[]).map((a) => {
+    const due = typeof a.dueAt === 'string' ? new Date(a.dueAt) : null;
+    if (typeof a.reportId !== 'string' || !REPORT_ID.test(a.reportId) || typeof a.alert !== 'string' || REPORT_ALERT_TEXT[a.alert] === undefined || due === null || Number.isNaN(due.getTime())) {
+      throw new Error('template_data_invalid');
+    }
+    return { rank: Object.keys(REPORT_ALERT_TEXT).indexOf(a.alert), alert: a.alert, name: a.official === true ? 'Resmî yazı' : 'Belge sorunu', due: moment(due), url: `${origin}/bildirimler#${a.reportId}` };
+  });
+  const [first] = [...rows].sort((a, b) => a.rank - b.rank);
+  if (first === undefined) throw new Error('template_data_invalid');
+  const total = rows.length + more;
+  return {
+    subject: total === 1 ? `Bildirim: ${first.name}, ${REPORT_ALERT_TEXT[first.alert] ?? ''}` : `Bildirim kuyruğu: ${total} kayıt, en acili ${REPORT_ALERT_TEXT[first.alert] ?? ''}`,
+    text: [
+      ...rows.flatMap((r) => [`${r.name}: ${REPORT_ALERT_TEXT[r.alert] ?? ''}. Son saat: ${r.due}`, r.url, '']),
+      ...(more > 0 ? [`${more} kayıt daha: ${origin}/bildirimler`, ''] : []),
+      'Resmî yazı ve bildirimler, geldiği andan itibaren 24 saat içinde sonuçlandırılır.',
+      'Bu ileti, bildirimleri sonuçlandırabilen yöneticilere gönderilir.',
+      '',
+    ].join('\r\n'),
+  };
+};
+
 const TEMPLATES: Record<string, Renderer> = {
   // 0065 (ADM-14): yönetim paneli kayıt doğrulama, kayıtlı adres bildirimi, şifre yenileme ve şifre değişti bildirimi.
   'admin_register_verify@1': adminRegisterVerify,
@@ -298,6 +336,8 @@ const TEMPLATES: Record<string, Renderer> = {
   'admin_password_changed@1': adminPasswordChanged,
   // ADM-04: haftalık tazelik özeti (işlem iletisi).
   'admin_freshness_digest@1': adminFreshnessDigest,
+  // ADM-06: resmî yazı ve belge sorunu uyarısı (işlem iletisi).
+  'admin_report_alert@1': adminReportAlert,
   // ACC-05: hesap silme planlandı (güvenlik iletisi).
   'account_deletion_scheduled@1': accountDeletionScheduled,
   // NOT-02: bildirim e-postaları (işlem iletisi; pazarlama değil).

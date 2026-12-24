@@ -1988,6 +1988,49 @@ Ekran görüntüleri: `docs/denetim/2026-12-24/adm-18-01-baglanti.jpg` … `adm-
 - Viator'ın affiliate sözleşmesi okunmadı; kıyas ve yapay zekâ izni "Bilinmiyor" durur **[HUKUK-UZMAN]**.
 - TÜRSAB'ın erişim engeli istediği siteler arasında Viator da var (PAZAR §13.5); canlıya açmadan önce avukata sorulmalı **[HUKUK-UZMAN]**.
 
+## 32. Bildirim kuyruğu ve acil kaldırma (ADM-06; 24.12.2026)
+
+Ortam: yerel `api-admin`, worker, PostgreSQL ve Valkey; başsız Chrome. Hesaplar: moderatör, doğrulayan, veri giren ve
+yönetici. Bildirimler ve resmî yazılar örnektir; e-postalar bu makinede dosyaya yazıldı, dışarı ileti gitmedi.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-06 Bekleyen | Sıra, konu, süre ve ilgilenen süzgeçleri, boş sonuç, süzgeç temizleme | Resmî yazı, belge sorunu, ötekiler; her grupta süresi önce dolan önce. Çalışıyor |
+| A-06 Bildirim | "Ben bakıyorum", devralma, devretme, kuyruğa bırakma, sonuçlandırma | Sonuç seçilmeden ve zorunlu not yazılmadan düğme kapalı; tesis yayındayken "yayından kaldırıldı" sonucu verilemiyor ve nedeni yazıyor |
+| A-06 Resmî yazı | Sahte görüntü, gerçek görüntü, aynı yazıyı ikinci kez, yazıp çıkma | Sahte dosya nedeniyle reddedildi; ikinci kayıt "zaten kayıtlı" dedi; kaydedilmemiş bilgi soruldu |
+| A-06 Acil kaldırma | Bildirimden açma, ikinci tesisi ekleme, onay, yeniden doğrulama, kaldırma | İki tesis yayından kalktı; sonuç tesis başına yazdı; bildirimin sayfasında "Bu bildirimle yayından kaldırılanlar" göründü |
+| Uyarı e-postası | Yeni resmî yazı | Moderatör ve yöneticilere birer ileti yazıldı; A-19'da "Bildirim uyarısı" olarak görünüyor |
+| A-14 Sistem | İki yeni iş | "Bildirim uyarısı" ve "Bildirim süresi takibi" çalışıyor |
+| A-03 Bildirimler sekmesi | Tesisin bekleyen ve sonuçlanan bildirimleri | Çalışıyor; satır bildirimin sayfasını açıyor |
+| İki kişi aynı bildirimi değiştirirse | Araya giren değişiklik | 409; güncel hâl yüklendi, kişiye söylendi |
+| Denetim kaydı | Yazı ekleme, görüntü açma, kaldırma, üstlenme, sonuç | Hepsi kayıtlı; tesisin denetim sekmesinde Türkçe adlarıyla görünüyor |
+| Roller | Doğrulayan yalnız okur; veri girenin menüsünde sayfa yok, adresle girince gereken rol yazıyor | Sunucu da reddediyor (`admin-reports.int`, `admin-security-matrix.int`) |
+| Görünüm | İngilizce ve koyu tema | Çalışıyor; Türkçe kalan metin yok (örnek veri hariç) |
+| Diğer panel sayfaları | 22 menü sayfası yönetici hesabıyla açıldı | Konsol hatası ve başarısız istek yok |
+
+**Tur ve test sırasında bulunup düzeltilenler:**
+- **Resmî yazı kaydedildikten sonra "Kaydedilmemiş bilgi var" sorusu açılıyordu.** Kayıttan sonraki geçiş artık sorulmuyor.
+- **Kuyruğa bırakılan bildirim "Kimse almadı" yazarken durumu "İlgileniliyor" görünüyordu.** Artık "Yeniden sırada" yazıyor; CSV'de de.
+- **Panel listelerinin satırları klavyeyle açılamıyordu.** Ortak tabloda düzeltildi: satıra Tab ile gelinir, Enter ile açılır; bütün listelerde geçerli.
+- Toplu kaldırmada ortada hata denemesi yoktu; test eklendi, hiçbir tesis kalkmıyor ve iz kalmıyor (BUS-04).
+
+**Testler:** API birim 451/451, API entegrasyon 479/479, veritabanı 117/118 (yedek rolü sınaması yerelde ortam değişkeni olmadığı için atlandı, CI'da koşar), panel 87/87. İlk tam API koşusunda iki dosyada birer test düştü: matris testi yeni ucun zorunlu tekrar anahtarını göndermiyordu (test düzeltildi); `oidc.int` TOK-03 §30'daki saat farkıdır, yeniden koşunca geçti. CI koşusu bekleniyor.
+
+Ekran görüntüleri: `docs/denetim/2026-12-24/adm-06-1-kuyruk.jpg` … `adm-06-8-en-koyu.jpg`.
+
+### Test edilmedi
+
+- 12. ve 20. saat uyarısı ekranda beklenerek görülmedi; saatleri değiştirilmiş kayıtlarla testte denendi (`admin-reports.int`, `migrations.int`).
+- Gerçek e-posta gönderimi; üretim sunucusu; Safari ve Firefox; CSV dosyasının Excel'de açılışı.
+
+### Kalan
+
+- Bildirim kayıtlarının saklama süresi belirlenmedi (G-118) **[HUKUK-UZMAN]**.
+- 12. ve 20. saat uyarısı yalnız resmî yazıda gider (PRD ADM-06 AC3). Kullanıcı bildiriminin süresi kuyrukta, genel bakışta ve zilde görünür; ayrıca e-posta gitmez.
+- Bildiren kişiye giden sonuç, sitede ve mobilde bildirim ekranı gelince görünür.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

@@ -119,6 +119,8 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'place.published': { placeId, regionId: '0190a000-0000-7000-8000-000000000008', version: 3 },
     'place.location_changed': { placeId },
     'report.created': { reportId: '0190a000-0000-7000-8000-000000000004', placeId, reason: 'license', priority: 'p1' },
+    'report.official_received': { reportId: '0190a000-0000-7000-8000-000000000004', slaDueAt: '2026-12-12T09:30:00.000Z' },
+    'report.closed': { reportId: '0190a000-0000-7000-8000-000000000004' },
     'poll.closed': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', closedBy: 'system' },
     'trip.decided': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', differsFromWinner: false },
     'trip.reopened': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007' },
@@ -163,6 +165,11 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
   // Panel giriş kodu SMS'i (0066) güvenlik iletisi gibi en yüksek öncelikte; iş kimliği satır kimliğinden.
   assert.equal(ROUTES['sms.queued'][0]?.priority?.({ smsOutboxId: '0190a000-0000-7000-8000-00000000000e' }), 1);
   assert.equal(ROUTES['sms.queued'][0]?.jobId({ smsOutboxId: '0190a000-0000-7000-8000-00000000000e' }, 'x'), 'sms-0190a000-0000-7000-8000-00000000000e');
+  // Belge sorunu ve resmî yazı ekibe hemen haber verilir; öteki bildirimler kuyrukta bekler (ADM-06).
+  const p1 = samples['report.created'];
+  const created = ROUTES['report.created'][0];
+  assert.deepEqual([created?.queue, created?.when?.(p1), created?.when?.({ ...p1, reason: 'price', priority: 'p2' })], ['report-alert', true, false]);
+  assert.equal(ROUTES['report.official_received'][0]?.when, undefined);
   const ids = SCHEDULES.map((s) => s.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const s of SCHEDULES) {

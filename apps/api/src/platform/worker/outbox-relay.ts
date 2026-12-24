@@ -208,6 +208,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     const routes = ROUTES[type] as Route<EventType>[];
     const p = payload as EventPayloads[EventType];
     for (const route of routes) {
+      if (route.when !== undefined && !route.when(p)) continue;
       const priority = route.priority?.(p);
       await this.publisher.add(route.queue, type, route.data(p, eventId), {
         jobId: route.jobId(p, eventId),

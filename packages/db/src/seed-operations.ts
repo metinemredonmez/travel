@@ -1,4 +1,4 @@
-// Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar). Tesis, belge
+// Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar; ADM-06: A-06 bildirimler). Tesis, belge
 // ve medya örnekleri `seed-catalog.ts` içindedir.
 // Yalnız `local` ve `ci`: staging'de gerçek worker kendi kayıtlarını yazar, uydurma sayı onların arasına karışmaz.
 // `seed-synthetic.ts` ile aynı transaction'da çalışır; testlerin çağırdığı yalın fikstürde yoktur.
@@ -9,7 +9,7 @@
 // - Yeniden yükleme kendi satırlarını siler. İki ayrık: komut ve izin kayıtları silinemez (0063, 0061), bir kez yazılır;
 //   günlük sayaçlar gerçek sayaçlarla aynı satırdadır, yalnız boş gün doldurulur.
 import { latLngToCell } from 'h3-js';
-import { seedCatalogSamples, writeSampleMedia } from './seed-catalog.ts';
+import { SAMPLE_IDS, seedCatalogSamples, writeSampleMedia } from './seed-catalog.ts';
 import { type SeedOptions, type SeedQuery as Q, SYNTHETIC_IDS as S, seedSynthetic } from './seed-synthetic.ts';
 
 /** Bu dosyanın kimlikleri: `01900000-0000-7000-8001-…` (katalog fikstürü `8000`). */
@@ -43,7 +43,7 @@ export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'> & { me
   if (opts.profile === 'staging') return seedSynthetic(opts);
   await seedSynthetic({ ...opts, extra: { clear: clearOperations, seed: seedOperations } });
   const log = opts.log ?? console.log;
-  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis');
+  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis, bildirim');
   if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir))} dosya`);
 }
 
@@ -57,6 +57,7 @@ async function clearOperations(q: Q): Promise<void> {
   await q(`DELETE FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%'`);
   await q('DELETE FROM notifications.sms_outbox WHERE to_number LIKE $1', [`${PHONE}%`]);
   await q('DELETE FROM platform.retention_run WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  await q('DELETE FROM catalog.report WHERE id::text LIKE $1', [`${PREFIX}%`]);
   // Sağlayıcı (0077): denemede girilen anahtar kalır, örnek partner bağı ve örnek satırlar gider.
   await q('UPDATE outbound.provider SET partner_id = NULL, enabled = false WHERE partner_id = ANY($1::uuid[])', [PARTNERS]);
   await q(`DELETE FROM outbound.provider_booking WHERE event_ref LIKE 'ornek-%'`);
@@ -86,6 +87,7 @@ async function seedOperations(q: Q): Promise<void> {
   await outbound(q);
   await providers(q);
   await candidates(q);
+  await reports(q);
 }
 
 /** İş geçmişi (son 24 saat ve hafta), saklama adımları, sonuçlanmış komutlar. */
@@ -97,7 +99,7 @@ async function jobs(q: Q): Promise<void> {
     ['iys-sync', 60, 24, 320], ['media-sweep', 60, 24, 35], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
     ['partition-maintenance', 1440, 7, 240], ['radar-retention', 1440, 7, 130], ['notification-digest', 1440, 7, 900],
     ['trip-weather-alert', 1440, 7, 260], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
-    ['weekly-freshness-digest', 4500, 1, 420], ['candidate-import', 15, 96, 60], ['provider-sync', 15, 96, 1900],
+    ['weekly-freshness-digest', 4500, 1, 420], ['candidate-import', 15, 96, 60], ['provider-sync', 15, 96, 1900], ['report-sla-watch', 15, 96, 30],
   ];
   for (const [queue, every, count, ms] of regular) {
     await q(
@@ -120,6 +122,7 @@ async function jobs(q: Q): Promise<void> {
     ['weather-prewarm', 'el', 250, 1, 'retry', 'job_timeout', 120000, 'manual'], ['weather-prewarm', 'el', 247, 2, 'ok', null, 23500, 'manual'],
     ['media-process', 'a', 300, 1, 'ok', null, 1250, 'event'], ['media-process', 'b', 360, 1, 'ok', null, 410, 'event'],
     ['provider-request', 'a', 95, 1, 'ok', null, 820, 'event'], ['provider-request', 'b', 200, 1, 'ok', null, 1140, 'event'],
+    ['report-alert', 'a', 120, 1, 'ok', null, 45, 'event'], ['report-alert', 'b', 300, 1, 'ok', null, 52, 'event'],
   ];
   for (const [queue, job, ago, attempt, outcome, error, ms, trigger] of events) {
     await q(
@@ -151,6 +154,53 @@ async function jobs(q: Q): Promise<void> {
   );
 }
 
+/** Bildirim kuyruğu (ADM-06, A-06): her neden, durum, sonuç ve süre durumu en az bir kez. */
+async function reports(q: Q): Promise<void> {
+  type Closed = readonly ['resolved' | 'rejected', 'content_removed' | 'data_corrected' | 'no_action' | 'duplicate', string | null, number];
+  // [sıra, tesis, kaynak, neden, öncelik, bildiren, alındı (saat önce), üstlenen, metin, yazı no, uyarılar, kapanış [durum, sonuç, not, saat önce]]
+  const rows: readonly (readonly [number, string, string, string, string, number | null, number, string | null, string | null, string | null, readonly string[], Closed | null])[] = [
+    [1, S.placeGlamping, 'official_notice', 'official', 'p0', null, 26, S.adminApprover, '[TEST] Tesisin belgesi iptal edildi; ilanın yayından kaldırılması isteniyor.', '[TEST] KEP-2026/1187', ['received', 'warning', 'alarm', 'breached'], null],
+    [2, S.placeBungalow, 'official_notice', 'official', 'p0', null, 21, null, '[TEST] Tesis adı ve belge numarası hakkında bilgi isteniyor.', '[TEST] E-2026/40412', ['received', 'warning', 'alarm'], null],
+    [3, S.placeCamp, 'official_notice', 'official', 'p0', null, 2, null, null, '[TEST] E-2026/40533', ['received'], null],
+    [4, S.placeBungalow, 'user', 'license', 'p1', 1, 30, S.adminApprover, '[TEST] Tabelada başka bir belge numarası yazıyor.', null, ['received'], null],
+    [5, S.placeGlamping, 'guest', 'license', 'p1', 2, 5, null, '[TEST] Belge numarasını sorguladım, kayıt bulunamadı.', null, ['received'], null],
+    [6, S.placeBungalow, 'user', 'price', 'p2', 1, 23, null, '[TEST] Hafta sonu fiyatı sitede yazandan yüksek söylendi.', null, [], null],
+    [7, S.placeCamp, 'guest', 'closed', 'p2', 3, 14, null, '[TEST] Kapıda kışın kapalı olduğu yazıyordu.', null, [], null],
+    [8, S.placeAtv, 'user', 'contact', 'p2', 4, 4, null, '[TEST] Telefon numarası başkasına ait.', null, [], null],
+    [9, S.placeCamp, 'user', 'photo', 'p2', 5, 1, null, null, null, [], null],
+    [10, SAMPLE_IDS.placeSuspended, 'official_notice', 'official', 'p0', null, 500, S.adminApprover, '[TEST] İlanın kaldırılması isteniyor.', '[TEST] KEP-2026/0911', ['received'], ['resolved', 'content_removed', '[TEST] İlan 40 dakika içinde kaldırıldı, yazı cevaplandı.', 499]],
+    [11, S.placeBungalow, 'user', 'contact', 'p2', 6, 80, S.adminApprover, '[TEST] WhatsApp numarası çalışmıyor.', null, [], ['resolved', 'data_corrected', null, 70]],
+    [12, S.placeAtv, 'guest', 'price', 'p2', 7, 120, S.adminApprover, '[TEST] Fiyat çok yüksek.', null, [], ['rejected', 'no_action', '[TEST] Tesis arandı, sitedeki fiyat doğru.', 90]],
+    [13, S.placeBungalow, 'user', 'contact', 'p2', 8, 79, S.adminApprover, '[TEST] Numara kapalı.', null, [], ['rejected', 'duplicate', null, 69]],
+    [14, S.placeCamp, 'user', 'other', 'p2', 1, 200, S.adminApprover, '[TEST] Yol tarifi eski girişe götürüyor.', null, [], ['resolved', 'data_corrected', null, 190]],
+  ];
+  const at = (hours: number): string => `${String(hours)} hours`;
+  for (const [n, place, source, reason, priority, reporter, got, assignee, text, ref, alerts, closed] of rows) {
+    const report = id(0x500000 + n);
+    await q(
+      `INSERT INTO catalog.report (id, place_id, source, reason, description, reporter_rate_key, priority, received_at, sla_due_at, official_ref, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::integer IS NOT NULL THEN sha256(convert_to('synthetic-reporter-' || $6::integer, 'UTF8')) END, $7,
+               now() - $8::interval, now() - $8::interval + interval '24 hours', $9, now() - $8::interval, now() - $8::interval)`,
+      [report, place, source, reason, text, reporter, priority, at(got), ref],
+    );
+    if (assignee !== null) await q(`UPDATE catalog.report SET status = 'in_progress', assigned_admin_id = $2, version = 2 WHERE id = $1`, [report, assignee]);
+    if (closed !== null) {
+      const [status, resolution, note, ago] = closed;
+      await q(
+        `UPDATE catalog.report SET status = $2, resolution = $3, resolution_note = $4, resolved_by_admin_id = $5, resolved_at = now() - $6::interval, updated_at = now() - $6::interval, version = 3 WHERE id = $1`,
+        [report, status, resolution, note, S.adminApprover, at(ago)],
+      );
+    }
+    const after: Record<string, number> = { received: 0, warning: 12, alarm: 20, breached: 24 };
+    for (const kind of alerts) {
+      await q(`INSERT INTO catalog.report_alert (report_id, kind, created_at) VALUES ($1, $2, now() - $3::interval)`, [report, kind, at(got - (after[kind] ?? 0))]);
+    }
+  }
+  await q(`INSERT INTO catalog.report_takedown (report_id, place_id, admin_user_id, created_at) VALUES ($1, $2, $3, now() - interval '499 hours')`, [
+    id(0x50000a), SAMPLE_IDS.placeSuspended, S.adminApprover,
+  ]);
+}
+
 /** E-posta, SMS ve İYS satırları: her durum en az bir kez. */
 async function deliveries(q: Q): Promise<void> {
   // [sıra, şablon, tür, durum, deneme, hata, kaç dk önce]
@@ -164,6 +214,7 @@ async function deliveries(q: Q): Promise<void> {
     [13, 'guest_rejoin_code', 'security', 'sent', 1, null, 1000], [14, 'login_code', 'security', 'sent', 1, null, 1100],
     [15, 'daily_digest', 'transactional', 'sent', 1, null, 1740], [16, 'login_code', 'security', 'sent', 1, null, 2900],
     [17, 'trip_notice', 'transactional', 'sent', 1, null, 4300], [19, 'admin_freshness_digest', 'transactional', 'sent', 1, null, 4500], [18, 'link_identity_code', 'security', 'expired', 1, 'expired', 5200],
+    [20, 'admin_report_alert', 'transactional', 'sent', 1, null, 120], [23, 'admin_report_alert', 'transactional', 'suppressed', 0, 'scope_lost', 700],
   ];
   for (const [n, template, category, status, attempts, error, ago] of mails) {
     await q(

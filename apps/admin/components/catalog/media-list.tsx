@@ -81,7 +81,7 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
       footer={deletable && <button type="button" className="ig-btn ig-danger" onClick={() => { remove.clear(); setAsking(true); }}><Icons.Trash size={15} />{t.remove}</button>}
     >
       {hasPreview(media) && <img src={mediaContentUrl(media.id)} alt={media.alt ?? p.noAlt} className="max-h-72 w-full rounded-fu-md border border-fu-line object-contain" />}
-      {!photo && media.scanState === 'clean' && <EvidenceView mediaId={media.id} label={p.openEvidence} />}
+      {!photo && media.scanState === 'clean' && <EvidenceView mediaId={media.id} kind={media.kind} label={p.openEvidence} />}
       <div>
         <FieldRow label={p.state} value={<ScanPill state={media.scanState} />} />
         {media.scanState === 'rejected' && <FieldRow label={p.rejection} value={codeText(c.rejection, media.rejectionReason) || m.ops.none} />}
@@ -96,7 +96,7 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
         <FieldRow label={p.uploaded} value={time(media.createdAt)} />
         <FieldRow label={p.uploadedBy} value={media.uploadedByName ?? m.ops.none} />
       </div>
-      {photo && media.rights?.permissionDocumentMediaId && <EvidenceView mediaId={media.rights.permissionDocumentMediaId} label={p.openDocument} />}
+      {photo && media.rights?.permissionDocumentMediaId && <EvidenceView mediaId={media.rights.permissionDocumentMediaId} kind="rights_document" label={p.openDocument} />}
       {linkPlace && <Link className="inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/tesisler#${media.placeId}/medya/${media.id}`}>{t.openPlace}<Icons.ChevronRight size={14} /></Link>}
       {editable && <MediaForm media={media} onSaved={(next) => { toast(t.saved); return onChanged(next); }} onConflict={async () => onChanged(await api.mediaItem(media.id))} />}
     </Drawer>

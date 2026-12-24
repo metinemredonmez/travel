@@ -292,14 +292,15 @@ test('yükleme isteği: tür ile rol eşleşmesi, kullanım hakkı ve tesis dene
   const bytes = await image();
   const forbidden: [Who, string][] = [
     [editor, 'license_evidence'], [editor, 'official_notice_evidence'], [verifier, 'place_photo'], [verifier, 'rights_document'],
-    [moderator, 'place_photo'], [moderator, 'license_evidence'], [boss, 'place_photo'],
+    [moderator, 'place_photo'], [moderator, 'license_evidence'], [boss, 'place_photo'], [boss, 'license_evidence'],
   ];
   for (const [who, kind] of forbidden) {
     const body = kind === 'place_photo' ? describe(placeId, bytes) : evidenceOf(placeId, bytes, kind);
     problem(await no(who, 'POST', 'media/uploads', body), 403, 'forbidden');
   }
   assert.ok((await audit('media.upload.request', placeId)).filter((a) => a.outcome === 'denied' && a.reason === 'kind_role').length >= 6);
-  await ok(moderator, 'POST', 'media/uploads', 'UploadTicket', evidenceOf(placeId, bytes, 'official_notice_evidence'), 201);
+  // Resmî yazıyı kaydedebilen herkes görüntüsünü de yükler (ADM-06).
+  for (const who of [moderator, verifier, boss]) await ok(who, 'POST', 'media/uploads', 'UploadTicket', evidenceOf(placeId, bytes, 'official_notice_evidence'), 201);
 
   const bad = async (body: unknown, pointer: string): Promise<void> => problem(await no(editor, 'POST', 'media/uploads', body), 422, 'validation-failed', pointer);
   await bad({ ...describe(placeId, bytes), rights: undefined }, '/rights');
@@ -406,13 +407,24 @@ test('kanıt: yalnız doğrulayıcı ve admin görür; dosya 60 saniyelik kişis
     problem(await no(who, 'GET', `media/${e.id}`), 404, 'not-found');
     assert.equal((await ok<{ items: Media[] }>(who, 'GET', `places/${placeId}/media`, null)).items.length, 0);
     assert.equal((await ok<Page<Media>>(who, 'GET', `media?placeId=${placeId}`, null)).items.length, 0);
-    problem(await no(who, 'POST', `media/${e.id}/download-url`), 403, 'forbidden');
+    // Editörün rolü yok; moderatörün rolü var ama belge kanıtı ona görünmez (AZ-04).
+    if (who === editor) problem(await no(who, 'POST', `media/${e.id}/download-url`), 403, 'forbidden');
+    else problem(await no(who, 'POST', `media/${e.id}/download-url`), 404, 'not-found');
   }
-  // Moderatör kendi yüklediği kanıtın kaydını görür, dosyasını indiremez.
+  // Moderatör yalnız resmî yazıyı açar, başkasının yüklediğini de (ADM-06); editör hiçbirini.
   const own = await upload(moderator, evidenceOf(placeId, bytes, 'official_notice_evidence'), bytes);
   await scan(own.id);
   assert.equal((await media(own.id, moderator)).scanState, 'clean');
   problem(await no(moderator, 'GET', `media/${own.id}/content`), 404, 'not-found');
+  const letter = await upload(verifier, evidenceOf(placeId, bytes, 'official_notice_evidence'), bytes);
+  await scan(letter.id);
+  assert.deepEqual((await ok<Page<Media>>(moderator, 'GET', `media?placeId=${placeId}`, null)).items.map((m) => m.id), [letter.id, own.id]);
+  assert.equal((await ok<Page<Media>>(editor, 'GET', `media?placeId=${placeId}`, null)).items.length, 0);
+  for (const id of [letter.id, own.id]) {
+    const { url } = await ok<{ url: string }>(moderator, 'POST', `media/${id}/download-url`, 'SignedDownload', undefined, 201);
+    assert.equal((await fetch(`${base}${url}`, { headers: { cookie: cookies(moderator) } })).status, 200);
+    assert.deepEqual((await audit('media.evidence.download', id)).slice(0, 1).map((a) => [a.outcome, a.actor_id]), [['success', moderator.id]]);
+  }
 
   // Biletsiz erişim 404 ve kayda geçer.
   problem(await no(verifier, 'GET', `media/${e.id}/content`), 404, 'not-found');

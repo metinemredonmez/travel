@@ -757,7 +757,7 @@ const APP_API_PRIVILEGES = [
  * Adında admin geçen ve worker'ın çalıştırabildiği tek nesne: haftalık özetin alıcı adresleri (0074). Yönetici tablolarına
  * yetki yoktur; bu listeye ekleme bilinçli bir yetki kararıdır (AZ-05).
  */
-const WORKER_ADMIN_FUNCTIONS = ['function:identity.admin_digest_recipients():EXECUTE'];
+const WORKER_ADMIN_FUNCTIONS = ['function:identity.admin_digest_recipients():EXECUTE', 'function:identity.admin_report_recipients():EXECUTE'];
 // worker (41 §16.1): kimlik, katalog ve admin tablolarına erişmez; yalnız röle, tüketici kaydı ve e-posta.
 const APP_WORKER_PRIVILEGES = [
   // Medya işleme ve süpürme (ADM-03; 0072): sonuç alanlarını yazar; tür, tesis, yükleyen ve hak kaydını yazamaz, satır silemez.
@@ -858,6 +858,10 @@ const APP_WORKER_PRIVILEGES = [
   'function:identity.marketing_email_allowed(text):EXECUTE',
   // Haftalık tazelik özeti (0074, ADM-04): bölge ve alan başına sayı ile özetin alıcı adresleri; tablolara yetki yok.
   'function:catalog.freshness_digest():EXECUTE',
+  // Bildirim kuyruğu (ADM-06; 0078): süresi yaklaşan bildirimler, açık mı sorusu ve sonuç haberinin sahibi yalnız fonksiyonla.
+  'function:catalog.claim_report_alerts(uuid):EXECUTE',
+  'function:catalog.report_is_open(uuid):EXECUTE',
+  'function:catalog.notice_report(uuid):EXECUTE',
   // Aday tesisler (ADM-17; 0076): worker yalnız zamanı gelen kuralı çalıştırır, hiçbir tabloyu okuyamaz.
   'function:research.run_next_rule():EXECUTE',
   'schema:research:USAGE',
@@ -1232,6 +1236,7 @@ async function clearOperationRows(): Promise<void> {
   await query(migratorUrl, `UPDATE outbound.provider SET enabled = false, partner_id = NULL, comparison = 'unknown', ai_use = 'unknown', rights_note = NULL, rights_reviewed_at = NULL, rights_reviewed_by = NULL`);
   for (const table of ['provider_request', 'provider_call', 'provider_booking', 'provider_destination']) await query(migratorUrl, `DELETE FROM outbound.${table}`);
   await query(migratorUrl, `DELETE FROM outbound.affiliate_partner WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
+  await query(migratorUrl, `DELETE FROM catalog.report WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   for (const table of ['candidate', 'import_rule', 'source_place']) await query(migratorUrl, `DELETE FROM research.${table}`);
   await query(migratorUrl, 'UPDATE research.source SET release = NULL, loaded_at = NULL, place_count = 0');
 }
@@ -1260,6 +1265,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(*)::integer FROM outbound.provider_booking) AS bookings,
                 (SELECT count(DISTINCT status)::integer FROM research.candidate) AS candidate_states,
                 (SELECT count(*)::integer FROM research.candidate) AS candidates,
+                (SELECT count(*)::integer FROM catalog.report) AS reports,
+                (SELECT count(DISTINCT sla_state)::integer FROM catalog.v_admin_report) AS sla_states,
                 (SELECT count(DISTINCT status)::integer FROM research.import_run) AS import_states,
                 (SELECT sum(decided_trips)::integer FROM platform.admin_north_star(8)) AS decided`,
       )
@@ -1278,6 +1285,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.equal(first['mail_states'], 5);
   // Aday tesisler (0076): her aday ve her çalışma durumu örnekte var.
   assert.deepEqual([first['candidate_states'], first['import_states']], [4, 4]);
+  // Bildirim kuyruğu (0078): her süre durumu örnekte var; kapananlar dahil 14 bildirim.
+  assert.deepEqual([first['reports'], first['sla_states']], [14, 6]);
   // Sağlayıcı (0077): örnek hiçbir zaman açık ya da anahtarlı gelmez; dışarı çıkılmaz.
   assert.deepEqual([first['products'], first['calls'], first['bookings']], [3, 42, 5]);
   assert.deepEqual(await query(migratorUrl, 'SELECT enabled, secret_id FROM outbound.provider'), [{ enabled: false, secret_id: null }]);
@@ -1598,7 +1607,7 @@ test('bildirim (PLC-04): api yalnız ekler, durum ve çözüm yazamaz, geri okuy
     const [r] = (await c.query<{ id: string }>(`SELECT id FROM catalog.report WHERE reporter_rate_key = ${key(1)}`)).rows;
     await assert.rejects(c.query(`UPDATE catalog.report SET status = 'resolved' WHERE id = $1`, [r?.id]), violates('report_closed_ck'));
     await c.query(
-      `UPDATE catalog.report SET status = 'resolved', resolved_at = now(), resolved_by_admin_id = $2, resolution = 'no_action' WHERE id = $1`,
+      `UPDATE catalog.report SET status = 'resolved', resolved_at = now(), resolved_by_admin_id = $2, resolution = 'data_corrected' WHERE id = $1`,
       [r?.id, S.adminVerifier],
     );
     await assert.rejects(
@@ -11421,6 +11430,172 @@ test('Sağlayıcı katmanı (0077; ADM-18, KEY-01, EXT-01, RES-01, AZ-05, BUS-05
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
   assert.deepEqual(await query(migratorUrl, `SELECT code, enabled FROM outbound.provider`), [{ code: 'viator', enabled: false }]);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Bildirim kuyruğu (0078; ADM-06, AZ-01, BUS-01, BUS-02, BUS-04, BUS-05, LOG-01): 24 saat süresini veritabanı yazar; bildirenin kimliği panele görünmez; karar, resmî yazı ve toplu kaldırma yalnız fonksiyonla; her uyarı bir kez; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const R = (n: number) => `01900000-0000-7000-8001-${(0x500000 + n).toString(16).padStart(12, '0')}`;
+  const tail = `'db-test', '127.0.0.1'`;
+
+  // 1. Sıra: resmî yazı, belge, diğerleri; her öncelikte süresi en az kalan önce; kapananlar sonda, yeniden eskiye.
+  const queue = async (url: string) => (await query<{ id: string }>(url, 'SELECT id FROM catalog.v_admin_report ORDER BY queue_rank, queue_order, id')).map((r) => Number.parseInt(r.id.slice(-6), 16) - 0x500000);
+  const expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 11, 12, 14, 10];
+  assert.deepEqual(await queue(migratorUrl), expected);
+
+  // 2. Süre sunucudan: site rolü süreyi ve alınma anını yazamaz, satır yine de 24 saatle doğar.
+  await inRollback(async ({ q, fail }) => {
+    const row = `INSERT INTO catalog.report (id, place_id, source, reason, priority) VALUES (uuidv7(), '${S.placeCamp}', 'user', 'price', 'p2')`;
+    assert.match(await fail(row.replace('priority)', 'priority, sla_due_at)').replace(`'p2')`, `'p2', now() + interval '9 days')`)), /^42501/);
+    await q(row);
+    assert.match(await fail('SELECT 1 FROM catalog.v_admin_report'), /^42501/);
+    for (const sql of [`SELECT catalog.admin_bulk_takedown(uuidv7(), ARRAY['${S.placeCamp}'::uuid], 'other', 'x', NULL, ${tail})`, 'SELECT * FROM catalog.claim_report_alerts(NULL)', `SELECT * FROM catalog.notice_report('${R(1)}')`]) {
+      assert.match(await fail(sql), /^42501/, sql);
+    }
+  }, apiUrl);
+  await inRollback(async ({ q, fail }) => {
+    await q(`INSERT INTO catalog.report (id, place_id, source, reason, priority) VALUES ('${randomUUID()}', '${S.placeAtv}', 'user', 'price', 'p2')`);
+    assert.deepEqual(await q(`SELECT sla_due_at - received_at = interval '24 hours' AS day, sla_state, reporter_ref FROM catalog.v_admin_report WHERE place_id = '${S.placeAtv}' AND reporter_ref IS NULL`), [{ day: true, sla_state: 'on_time', reporter_ref: null }]);
+    // Sonuç duruma uyar.
+    assert.match(await fail(`UPDATE catalog.report SET status = 'resolved', resolution = 'duplicate', resolved_at = now(), resolved_by_admin_id = '${S.adminApprover}' WHERE id = '${R(6)}'`), /report_resolution_status_ck/);
+  });
+
+  // 3. Panelin rolü. Rolleri test verir, sonunda geri alır.
+  const grant = (admin: string, role: string) => query(migratorUrl, `INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${admin}', '${role}', 'bootstrap') ON CONFLICT DO NOTHING`);
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND role IN ('moderator', 'admin') AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}', '${S.adminApprover}')`);
+  await grant(S.adminSubmitter, 'moderator');
+  await grant(S.adminApprover, 'admin');
+  await inRollback(async ({ q, fail }) => {
+    const session = async (admin: string, byte: string, reauth = true) => {
+      const sid = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+        VALUES (decode(repeat('${byte}', 32), 'hex'), '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+      if (reauth) await q(`UPDATE identity.admin_session SET last_reauth_at = now() WHERE id = '${sid}'`);
+      return sid;
+    };
+    const moderator = await session(S.adminSubmitter, 'b1');
+    const stale = await session(S.adminSubmitter, 'b2', false);
+    const admin = await session(S.adminApprover, 'b3');
+    const verifier = await session(S.adminVerifier, 'b4');
+    for (const sql of ['SELECT 1 FROM catalog.report', `UPDATE catalog.report SET status = 'resolved'`, 'SELECT 1 FROM catalog.report_alert', 'SELECT 1 FROM catalog.report_takedown', `SELECT * FROM catalog.claim_report_alerts(NULL)`, `SELECT catalog.add_report_event('${R(1)}', 'report.closed', '{}', NULL)`]) {
+      assert.match(await fail(sql), /^42501/, sql);
+    }
+    const columns = (await q<{ c: string }>(`SELECT attname AS c FROM pg_attribute WHERE attrelid = 'catalog.v_admin_report'::regclass AND attnum > 0`)).map((r) => r.c);
+    assert.deepEqual(columns.filter((c) => /user_id|member_id|rate_key/.test(c)), [], 'bildirenin kimliği görünümde yok');
+    assert.match((await q<{ r: string }>(`SELECT reporter_ref AS r FROM catalog.v_admin_report WHERE id = '${R(4)}'`))[0]?.r ?? '', /^rpt_[0-9a-f]{8}$/);
+
+    // 3a. Üstlenme, devir, karar.
+    const update = (sid: string, n: number, version: number, o: { status?: string; assignee?: string | null; resolution?: string; note?: string }) => {
+      const t = (v: string | undefined) => (v === undefined ? 'NULL' : `'${v}'`);
+      return `SELECT catalog.admin_update_report('${sid}', '${R(n)}', ${String(version)}, ${t(o.status)}, ${String(o.assignee !== undefined)}, ${t(o.assignee ?? undefined)}, ${t(o.resolution)}, ${t(o.note)}, ${tail})`;
+    };
+    assert.match(await fail(update(verifier, 6, 1, { status: 'in_progress' })), /^42501:not-admin/);
+    assert.match(await fail(update(randomUUID(), 6, 1, { status: 'in_progress' })), /^42501/);
+    assert.match(await fail(update(moderator, 6, 2, { status: 'in_progress' })), /^55000:version-conflict/);
+    assert.match(await fail(update(moderator, 99, 1, { status: 'in_progress' })), /^P0002/);
+    assert.match(await fail(update(moderator, 11, 3, { status: 'in_progress' })), /^55000:invalid-state:report_closed/);
+    assert.match(await fail(update(moderator, 6, 1, { status: 'resolved', resolution: 'no_action', note: 'x' })), /precondition:resolution_mismatch/);
+    assert.match(await fail(update(moderator, 6, 1, { status: 'resolved' })), /precondition:resolution_mismatch/);
+    assert.match(await fail(update(moderator, 6, 1, { status: 'rejected', resolution: 'no_action' })), /precondition:note_required/);
+    assert.match(await fail(update(moderator, 6, 1, { status: 'in_progress', resolution: 'duplicate' })), /precondition:resolution_open/);
+    assert.match(await fail(update(moderator, 6, 1, { status: 'resolved', resolution: 'content_removed' })), /precondition:place_still_published/);
+    assert.match(await fail(update(moderator, 1, 2, { status: 'resolved', resolution: 'data_corrected' })), /precondition:note_required/, 'resmî yazı notsuz kapanmaz');
+    assert.match(await fail(update(moderator, 4, 2, { assignee: S.adminSubmitter })), /ok/, 'başkasının işini üstüne alabilir');
+    assert.match(await fail(update(moderator, 1, 2, { assignee: null })), /^42501:not-admin/, 'başkasının işini bırakamaz');
+    assert.match(await fail(update(admin, 1, 2, { assignee: S.adminVerifier })), /precondition:assignee_unknown/, 'karar yetkisi olmayana verilemez');
+    await q(update(admin, 1, 2, { assignee: S.adminSubmitter }));
+    await q(update(moderator, 6, 1, { status: 'in_progress' }));
+    assert.match(await fail(update(moderator, 6, 2, { status: 'in_progress' })), /invalid-state:report_in_progress/);
+    await q(update(moderator, 6, 2, { status: 'resolved', resolution: 'data_corrected' }));
+    assert.deepEqual(await q(`SELECT status, resolution, assigned_admin_id AS who, resolved_by_name IS NOT NULL AS by, sla_state, queue_rank, version FROM catalog.v_admin_report WHERE id = '${R(6)}'`), [
+      { status: 'resolved', resolution: 'data_corrected', who: S.adminSubmitter, by: true, sla_state: 'met', queue_rank: 3, version: 3 },
+    ]);
+
+    // 3b. Resmî yazı.
+    const notice = (sid: string, o: { ref?: string; at?: string; place?: string; evidence?: string } = {}) =>
+      `SELECT catalog.admin_create_official_notice('${sid}', '${randomUUID()}', '${o.place ?? S.placeCamp}', ${o.at ?? `now() - interval '1 hour'`}, '${o.ref ?? 'KEP-DB-1'}', NULL, ${o.evidence === undefined ? 'NULL' : `'${o.evidence}'`}, ${tail})`;
+    assert.match(await fail(notice(verifier)), /^42501/);
+    assert.match(await fail(notice(moderator, { place: randomUUID() })), /precondition:place_unknown/);
+    assert.match(await fail(notice(moderator, { at: `now() + interval '1 hour'` })), /precondition:received_range/);
+    assert.match(await fail(notice(moderator, { at: `now() - interval '91 days'` })), /precondition:received_range/);
+    assert.match(await fail(notice(moderator, { evidence: randomUUID() })), /precondition:evidence_not_ready/);
+    await q(notice(moderator));
+    assert.match(await fail(notice(admin, { ref: 'kep-db-1' })), /^23505:.*report_official_uq/);
+    assert.equal(await fail(notice(admin, { place: S.placeAtv })), 'ok', 'aynı yazı başka tesis için ayrı kayıt');
+    assert.deepEqual(await q(`SELECT kind, reason, priority, status, sla_state, sla_due_at - received_at = interval '24 hours' AS day FROM catalog.v_admin_report WHERE official_ref = 'KEP-DB-1' AND place_id = '${S.placeCamp}'`), [
+      { kind: 'official_notice', reason: null, priority: 'p0', status: 'open', sla_state: 'on_time', day: true },
+    ]);
+
+    // 3c. Toplu kaldırma: öğe başına sonuç, istek sırasında; tekrar aynı sonucu verir.
+    const missing = randomUUID();
+    const places = [S.placeGlamping, missing, SAMPLE_IDS.placeSuspended, S.placeDraft, S.placeBungalow];
+    const bulk = (sid: string, ids: string[], report?: string) => `SELECT catalog.admin_bulk_takedown('${sid}', ARRAY[${ids.map((x) => `'${x}'`).join(',')}]::uuid[], 'official_notice', 'Resmî yazı', ${report === undefined ? 'NULL' : `'${report}'`}, ${tail}) AS r`;
+    assert.match(await fail(bulk(verifier, places)), /^42501:not-admin/);
+    assert.match(await fail(bulk(stale, places)), /^42501:reauth-required/);
+    assert.match(await fail(bulk(moderator, [])), /precondition:place_count/);
+    assert.match(await fail(bulk(moderator, Array.from({ length: 101 }, () => randomUUID()))), /precondition:place_count/);
+    assert.match(await fail(bulk(moderator, places, randomUUID())), /precondition:report_missing/);
+    assert.match(await fail(bulk(moderator, places, R(10))), /invalid-state:report_closed/);
+    const outcome = async () => (await q<{ r: { placeId: string; outcome: string }[] }>(bulk(admin, places, R(1))))[0]?.r;
+    assert.deepEqual(await outcome(), places.map((placeId, i) => ({ placeId, outcome: ['suspended', 'not_found', 'already_suspended', 'not_published', 'suspended'][i] })));
+    assert.deepEqual((await outcome())?.map((x) => x.outcome), ['already_suspended', 'not_found', 'already_suspended', 'not_published', 'already_suspended']);
+    assert.deepEqual(await q(`SELECT status, suspension_reason AS why FROM catalog.place WHERE id = '${S.placeGlamping}'`), [{ status: 'suspended', why: 'official_notice' }]);
+    assert.deepEqual((await q<{ t: { placeId: string }[] }>(`SELECT takedowns AS t FROM catalog.v_admin_report WHERE id = '${R(1)}'`))[0]?.t.map((x) => x.placeId).sort(), [S.placeBungalow, S.placeGlamping].sort());
+    await q(update(admin, 1, 3, { status: 'resolved', resolution: 'content_removed', note: 'Kaldırıldı' }));
+  }, adminUrl);
+
+  // 3d. Kayıtlar aynı transaction'da: denetim kaydı ve olay (panel rolü olay yükünü okuyamadığı için sahip rolle bakılır).
+  await inRollback(async ({ q }) => {
+    const sid = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at, last_reauth_at)
+      VALUES (decode(repeat('b5', 32), 'hex'), '${S.adminSubmitter}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours', now()) RETURNING id`))[0]?.id ?? '';
+    const created = randomUUID();
+    await q(`SELECT catalog.admin_create_official_notice('${sid}', '${created}', '${S.placeCamp}', now(), 'KEP-DB-2', 'Özet', NULL, ${tail})`);
+    await q(`SELECT catalog.admin_bulk_takedown('${sid}', ARRAY['${S.placeCamp}']::uuid[], 'official_notice', 'Resmî yazı', '${created}', ${tail})`);
+    await q(`SELECT catalog.admin_update_report('${sid}', '${created}', 1, 'resolved', false, NULL, 'content_removed', 'Kaldırıldı', ${tail})`);
+    assert.deepEqual(await q(`SELECT action, outcome, actor_id AS who FROM platform.audit_log WHERE request_id = 'db-test' AND object_id IN ('${created}', '${S.placeCamp}') AND occurred_at = now() ORDER BY id`), [
+      { action: 'catalog.report.official_notice', outcome: 'success', who: S.adminSubmitter }, { action: 'catalog.place.suspend', outcome: 'success', who: S.adminSubmitter },
+      { action: 'catalog.report.close', outcome: 'success', who: S.adminSubmitter },
+    ]);
+    const events = await q<{ t: string; p: Record<string, string> }>(`SELECT event_type AS t, payload AS p FROM platform.outbox WHERE aggregate_id = '${created}' ORDER BY event_type`);
+    assert.deepEqual(events.map((e) => [e.t, Object.keys(e.p).sort()]), [['report.closed', ['reportId']], ['report.official_received', ['reportId', 'slaDueAt']]]);
+  });
+
+  // 4. Worker: her uyarı bir kez; geçilen eşiklerden yalnız en ilerisi döner; kullanıcı bildirimi süre uyarısı üretmez.
+  await query(migratorUrl, `DELETE FROM catalog.report_alert`);
+  await inRollback(async ({ q, fail }) => {
+    const claim = async (report = 'NULL') => (await q<{ report: string; alert: string }>(`SELECT report, alert FROM catalog.claim_report_alerts(${report})`)).map((r) => `${String(Number.parseInt(r.report.slice(-6), 16) - 0x500000)}:${r.alert}`);
+    assert.deepEqual(await claim(), ['1:breached', '2:alarm']);
+    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await claim(`'${R(5)}'`), ['5:received']);
+    assert.deepEqual(await claim(`'${R(5)}'`), []);
+    assert.deepEqual(await claim(`'${R(6)}'`), [], 'düşük öncelik haber üretmez');
+    assert.deepEqual(await claim(`'${R(10)}'`), [], 'kapanmış');
+    assert.deepEqual(await q(`SELECT catalog.report_is_open('${R(1)}') AS a, catalog.report_is_open('${R(10)}') AS b`), [{ a: true, b: false }]);
+    assert.deepEqual((await q<{ id: string }>('SELECT admin_user_id AS id FROM identity.admin_report_recipients()')).map((r) => r.id).filter((x) => [S.adminSubmitter, S.adminVerifier, S.adminApprover].includes(x)).sort(), [S.adminSubmitter, S.adminApprover].sort());
+    for (const sql of ['SELECT 1 FROM catalog.report', 'SELECT 1 FROM catalog.v_admin_report', 'SELECT 1 FROM catalog.report_alert']) assert.match(await fail(sql), /^42501/, sql);
+  }, workerUrl);
+
+  // 5. Sonuç haberi: kayıtlı kullanıcıya hesabı, misafire planı; açık bildirim ve kimliği silinmiş kişi için satır yok.
+  await inRollback(async ({ q }) => {
+    const user = (await q<{ id: string }>(`INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ('bildiren@example.test', 'admin_seed') RETURNING id`))[0]?.id ?? '';
+    const [guest] = await q<{ id: string; trip: string }>(`INSERT INTO trips.trip_member (id, trip_id, display_name, role) SELECT uuidv7(), t.id, 'Misafir', 'guest' FROM trips.trip t LIMIT 1 RETURNING id, trip_id AS trip`);
+    await q(`UPDATE catalog.report SET reporter_user_id = '${user}' WHERE id IN ('${R(11)}', '${R(8)}')`);
+    await q(`UPDATE catalog.report SET reporter_member_id = '${guest?.id ?? ''}' WHERE id = '${R(12)}'`);
+    const owner = (n: number) => q(`SELECT user_id AS u, member_id AS m, trip_id AS t, resolution AS r FROM catalog.notice_report('${R(n)}')`);
+    assert.deepEqual(await owner(11), [{ u: user, m: null, t: null, r: 'data_corrected' }]);
+    assert.deepEqual(await owner(12), [{ u: null, m: guest?.id, t: guest?.trip, r: 'no_action' }]);
+    assert.deepEqual([await owner(8), await owner(13)], [[], []]);
+    await q(`UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${guest?.id ?? ''}'`);
+    assert.deepEqual(await owner(12), [], 'plandan ayrılan misafire haber gitmez');
+  });
+
+  // 6. Geri alma: kullanıcı bildirimleri kalır, 24 saat süresi kalkar; yeniden uygulanınca açık satırlar yine sürelidir.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 78).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regclass('catalog.v_admin_report') AS a, to_regclass('catalog.report_alert') AS b, count(*) FILTER (WHERE sla_due_at IS NULL)::integer AS open_ended, count(*)::integer AS n FROM catalog.report`), [{ a: null, b: null, open_ended: 10, n: 14 }]);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  assert.deepEqual(await query(migratorUrl, 'SELECT count(*)::integer AS n FROM catalog.report WHERE sla_due_at IS NULL'), [{ n: 0 }]);
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND ((admin_user_id = '${S.adminSubmitter}' AND role = 'moderator') OR (admin_user_id = '${S.adminApprover}' AND role = 'admin'))`);
   await clearOperationRows();
   await seed();
 });
