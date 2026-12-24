@@ -6825,6 +6825,7 @@ paths:
                     kind: affiliate
                     source: manual
                     channelType: null
+                    providerProductId: null
                     partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     partnerName: Viator
                     label: Göl çevresi bisiklet turu
@@ -6912,6 +6913,7 @@ paths:
                 kind: affiliate
                 source: manual
                 channelType: null
+                providerProductId: null
                 partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 partnerName: Viator
                 label: Göl çevresi bisiklet turu
@@ -7001,6 +7003,7 @@ paths:
                 kind: affiliate
                 source: manual
                 channelType: null
+                providerProductId: null
                 partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                 partnerName: Viator
                 label: Göl çevresi bisiklet turu
@@ -8082,6 +8085,629 @@ paths:
       x-controls: [BUS-02, LOG-01, AZ-05]
       x-controls-p1: [SES-03]
       x-prd-stories: [ADM-09]
+      x-prd-a8: admin
+  "/admin/v1/providers":
+    get:
+      operationId: adminListProviders
+      tags: [Dış bağlantı]
+      summary: Ürün sağlayıcıları
+      description: "A-23 Sağlayıcılar (ADM-18; 0077). Bağlantı durumu, hak kaydı, kota ve sayılar. Anahtarın kendisi hiçbir zaman dönmez; yalnız `keySet` ve son dört karakter (KEY-01). Sağlayıcının verisi radara, plana ve yapay zekâya verilmez."
+      responses:
+        "200":
+          description: Liste.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "OfferProvider listesi (sayfasız; küçük ve sınırlı küme)."
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OfferProvider"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, KEY-01]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+  "/admin/v1/providers/{providerCode}":
+    patch:
+      operationId: adminUpdateProvider
+      tags: [Dış bağlantı]
+      summary: Sağlayıcı ayarı ve anahtarı
+      description: "Gönderilmeyen alan değişmez. `apiKey` yazılır, okunamaz; `null` anahtarı siler ve sağlayıcıyı kapatır. Açmak için anahtar, partner ve okunmuş şart gerekir. Yeni anahtar ya da ortam eski hata durumunu ve beklemeyi siler. Yeniden doğrulama gerekir."
+      parameters:
+        - $ref: "#/components/parameters/ProviderCode"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferProviderPatch"
+            examples:
+              ornek:
+                summary: Örnek
+                value:
+                  version: 1
+                  enabled: true
+                  environment: production
+                  partnerId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  rightsReviewed: true
+      responses:
+        "200":
+          description: Sağlayıcı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfferProvider"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-requires-reauth: true
+      x-rate-limit-class: admin-sensitive
+      x-controls: [KEY-01, AZ-05, LOG-01, BUS-02]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+  "/admin/v1/providers/{providerCode}/destinations":
+    get:
+      operationId: adminListProviderDestinations
+      tags: [Dış bağlantı]
+      summary: Sağlayıcının yer listesi
+      description: "Yalnız Türkiye ve altındaki yerler; haftada bir yenilenir. Aramada yer seçmek için. Ada göre sıralı, ülke en üstte."
+      parameters:
+        - $ref: "#/components/parameters/ProviderCode"
+      responses:
+        "200":
+          description: Liste.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ProviderDestination listesi (sayfasız; küçük ve sınırlı küme)."
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderDestination"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+  "/admin/v1/providers/{providerCode}/requests":
+    post:
+      operationId: adminCreateProviderRequest
+      tags: [Dış bağlantı]
+      summary: Sağlayıcıdan iste
+      description: "İstek kuyruğa yazılır; sağlayıcıya yalnız arka plan süreci çıkar (EXT-01). Sonuç `GET /admin/v1/provider-requests/{requestId}` ile okunur. `connect`: bağlantı denemesi ve yer listesi, yalnız `admin`. `search`: tesis için ürün arama; süresi dolmamış aynı arama yeniden sorulmaz, onun kimliği döner. `price`: bağlı ürünün güncel durumu ve fiyatı. Sağlayıcı kapalıysa ya da 20 istek bekliyorsa `409 invalid-state`. Admin başına dakikada 20, saatte 200."
+      parameters:
+        - $ref: "#/components/parameters/ProviderCode"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderRequestInput"
+            examples:
+              ornek:
+                summary: Örnek
+                value:
+                  kind: search
+                  placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  destination: "30000"
+                  term: bike
+      responses:
+        "202":
+          description: İstek.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-provider
+      x-controls: [RES-01, AZ-05, INP-01, LOG-01]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+  "/admin/v1/provider-requests/{requestId}":
+    get:
+      operationId: adminGetProviderRequest
+      tags: [Dış bağlantı]
+      summary: İsteğin sonucu
+      description: "Sonuç en çok sağlayıcının izin verdiği süre (Viator'da 60 dakika) okunur; sonra silinir ve 404 döner. Sağlayıcının metni ve fiyatı hiçbir yere kopyalanmaz."
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          description: İstek kimliği.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "200":
+          description: İstek.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, DAT-05]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+  "/admin/v1/provider-products":
+    get:
+      operationId: adminListProviderProducts
+      tags: [Dış bağlantı]
+      summary: Bağlı ürünler
+      description: "Tesise bağlanmış sağlayıcı ürünleri. Fiyat ve puan yalnız süresi dolmadıysa döner. Satıştan kalkan ürünün bağlantısı sitede kendiliğinden gizlenir. En yeni önce."
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          description: Sağlayıcı.
+          schema:
+            $ref: "#/components/schemas/OfferProviderCode"
+        - name: status
+          in: query
+          required: false
+          description: Sağlayıcıdaki durum.
+          schema:
+            $ref: "#/components/schemas/ProviderProductStatus"
+        - name: placeId
+          in: query
+          required: false
+          description: Tesis.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: q
+          in: query
+          required: false
+          description: Tesis, bağlantı adı ya da ürün kodunda arama.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ProviderProduct sayfası (imleç zarfı)."
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderProduct"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+    post:
+      operationId: adminLinkProviderProduct
+      tags: [Dış bağlantı]
+      summary: Ürünü tesise bağla
+      description: "Ürün, süresi dolmamış bir aramanın sonucundan seçilir; adres istekten değil sağlayıcının yanıtından alınır (EXT-01). Affiliate bağlantısı olarak açılır; dış bağlantı kuralları (onaylı alan adı, partner) geçerlidir. Deneme ortamının sonucu bağlanamaz. Bağı kaldırmak için bağlantı silinir (`adminDeleteOutboundLink`)."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderProductInput"
+            examples:
+              ornek:
+                summary: Örnek
+                value:
+                  requestId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  code: 5010P1
+                  label: Göl çevresi bisiklet turu
+      responses:
+        "201":
+          description: Bağlı ürün.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderProduct"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [EXT-01, AZ-05, BUS-01, LOG-01]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+  "/admin/v1/provider-calls":
+    get:
+      operationId: adminListProviderCalls
+      tags: [Dış bağlantı]
+      summary: Sağlayıcı çağrıları
+      description: "Son 30 gün; günlük sınır bu kayıttan sayılır. İstek, yanıt ve anahtar yazılmaz (LOG-02). En yeni önce."
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          description: Sağlayıcı.
+          schema:
+            $ref: "#/components/schemas/OfferProviderCode"
+        - name: operation
+          in: query
+          required: false
+          description: İşlem.
+          schema:
+            $ref: "#/components/schemas/ProviderOperation"
+        - name: outcome
+          in: query
+          required: false
+          description: Sonuç.
+          schema:
+            $ref: "#/components/schemas/ProviderOutcome"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ProviderCall sayfası (imleç zarfı)."
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderCall"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [ADM-18]
+      x-prd-a8: admin
+  "/admin/v1/provider-bookings":
+    get:
+      operationId: adminListProviderBookings
+      tags: [Dış bağlantı]
+      summary: Satış bildirimleri
+      description: "Sağlayıcının bildirdiği satış ve iptal olayları (saatte bir). Kişi bilgisi, rezervasyon numarası ve tutar yoktur; komisyon sağlayıcının kendi panelinde. En yeni önce."
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          description: Sağlayıcı.
+          schema:
+            $ref: "#/components/schemas/OfferProviderCode"
+        - name: event
+          in: query
+          required: false
+          description: Olay.
+          schema:
+            $ref: "#/components/schemas/ProviderBookingEvent"
+        - name: placeId
+          in: query
+          required: false
+          description: Tesis.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "ProviderBooking sayfası (imleç zarfı)."
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderBooking"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, DAT-01]
+      x-prd-stories: [ADM-18]
       x-prd-a8: admin
   "/admin/v1/integrations/login-providers":
     get:
@@ -11327,6 +11953,13 @@ components:
       schema:
         type: string
         enum: [google, apple]
+    ProviderCode:
+      name: providerCode
+      in: path
+      required: true
+      description: "Ürün sağlayıcısı (0077). Tanımsız kod 404."
+      schema:
+        $ref: "#/components/schemas/OfferProviderCode"
     LoginProviderName:
       name: provider
       in: path
@@ -15158,11 +15791,11 @@ components:
       description: "Sorgu parametreleri, ör. `pid=P00000000&mcid=00000`."
     OutboundLinkState:
       type: string
-      enum: [live, disabled, domain_revoked, domain_not_approved, partner_paused, partner_domain, place_hidden, source_hidden]
-      description: "`live`: sitede görünür. `disabled`: kapalı. `domain_revoked` ve `domain_not_approved`: alan adı iptal ya da bu tür için onaysız. `partner_paused`: partner durdurulmuş. `partner_domain`: alan adı partnerin listesinde değil. `place_hidden`: tesis yayında değil. `source_hidden`: kanal ya da aktivite yayında değil."
+      enum: [live, disabled, domain_revoked, domain_not_approved, partner_paused, partner_domain, product_inactive, place_hidden, source_hidden]
+      description: "`live`: sitede görünür. `disabled`: kapalı. `domain_revoked` ve `domain_not_approved`: alan adı iptal ya da bu tür için onaysız. `partner_paused`: partner durdurulmuş. `partner_domain`: alan adı partnerin listesinde değil. `product_inactive`: sağlayıcı ürünü satıştan kaldırdı. `place_hidden`: tesis yayında değil. `source_hidden`: kanal ya da aktivite yayında değil."
     AdminOutboundLink:
       type: object
-      required: [id, placeId, placeName, experienceId, experienceName, kind, source, channelType, partnerId, partnerName, label, url, targetUrl, allowedDomain, disclosure, active, state, clicks30d, clicksTotal, createdAt, updatedAt, version]
+      required: [id, placeId, placeName, experienceId, experienceName, kind, source, channelType, providerProductId, partnerId, partnerName, label, url, targetUrl, allowedDomain, disclosure, active, state, clicks30d, clicksTotal, createdAt, updatedAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -15185,6 +15818,11 @@ components:
         channelType:
           type: [string, "null"]
           enum: [whatsapp, instagram, website, null]
+        providerProductId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: "Sağlayıcı ürünü (ADM-18). Doluysa adres sağlayıcınındır ve değiştirilemez."
         partnerId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
@@ -15449,6 +16087,451 @@ components:
         marketingEmailConsent:
           type: boolean
         createdAt:
+          type: string
+          format: date-time
+    OfferProviderCode:
+      type: string
+      enum: [viator]
+    OfferEnvironment:
+      type: string
+      enum: [sandbox, production]
+      description: "`sandbox`: sağlayıcının deneme ortamı; sonuçları bağlanamaz."
+    ProviderRight:
+      type: string
+      enum: [allowed, forbidden, unknown]
+    OfferProvider:
+      type: object
+      required: [code, name, termsUrl, partnerId, partnerName, partnerStatus, enabled, environment, dailyLimit, keepMinutes, comparison, aiUse, rightsNote, rightsReviewedAt, rightsReviewedByName, keySet, keyHint, version, updatedByName, updatedAt, blockedUntil, lastOkAt, lastErrorAt, lastErrorCode, destinationsAt, bookingsAt, destinations, productsActive, productsInactive, calls24h, bookings30d]
+      properties:
+        code:
+          $ref: "#/components/schemas/OfferProviderCode"
+        name:
+          type: string
+        termsUrl:
+          type: string
+          format: uri
+        partnerId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        partnerName:
+          type: [string, "null"]
+        partnerStatus:
+          type: [string, "null"]
+          enum: [active, paused, null]
+        enabled:
+          type: boolean
+        environment:
+          $ref: "#/components/schemas/OfferEnvironment"
+        dailyLimit:
+          type: integer
+          format: int32
+          minimum: 0
+          description: "Son 24 saatte en çok bu kadar çağrı yapılır (RES-01)."
+        keepMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+          description: "Fiyat ve arama sonucu en çok bu kadar dakika saklanır."
+        comparison:
+          $ref: "#/components/schemas/ProviderRight"
+        aiUse:
+          $ref: "#/components/schemas/ProviderRight"
+        rightsNote:
+          type: [string, "null"]
+        rightsReviewedAt:
+          type: [string, "null"]
+          format: date-time
+        rightsReviewedByName:
+          type: [string, "null"]
+        keySet:
+          type: boolean
+        keyHint:
+          type: [string, "null"]
+          description: "Anahtarın son dört karakteri; kısa anahtarda boş."
+        version:
+          $ref: "#/components/schemas/Version"
+        updatedByName:
+          type: [string, "null"]
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+        blockedUntil:
+          type: [string, "null"]
+          format: date-time
+          description: "Sağlayıcının istediği bekleme sürüyorsa bitişi."
+        lastOkAt:
+          type: [string, "null"]
+          format: date-time
+        lastErrorAt:
+          type: [string, "null"]
+          format: date-time
+        lastErrorCode:
+          type: [string, "null"]
+          description: "Son çağrının hata kodu; sağlayıcının metni saklanmaz."
+        destinationsAt:
+          type: [string, "null"]
+          format: date-time
+        bookingsAt:
+          type: [string, "null"]
+          format: date-time
+        destinations:
+          type: integer
+          format: int32
+          minimum: 0
+        productsActive:
+          type: integer
+          format: int32
+          minimum: 0
+        productsInactive:
+          type: integer
+          format: int32
+          minimum: 0
+        calls24h:
+          type: integer
+          format: int32
+          minimum: 0
+        bookings30d:
+          type: integer
+          format: int32
+          minimum: 0
+    OfferProviderPatch:
+      type: object
+      required: [version]
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+        enabled:
+          type: boolean
+        environment:
+          $ref: "#/components/schemas/OfferEnvironment"
+        partnerId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        dailyLimit:
+          type: integer
+          format: int32
+          minimum: 10
+          maximum: 5000
+        keepMinutes:
+          type: integer
+          format: int32
+          minimum: 5
+          maximum: 60
+        comparison:
+          $ref: "#/components/schemas/ProviderRight"
+        aiUse:
+          $ref: "#/components/schemas/ProviderRight"
+        rightsNote:
+          type: [string, "null"]
+          maxLength: 1000
+        rightsReviewed:
+          type: boolean
+          description: "Sağlayıcının şartları bugün okundu."
+        apiKey:
+          type: [string, "null"]
+          minLength: 8
+          maxLength: 200
+          pattern: "^[!-~]{8,200}$"
+          description: "Yalnız yazılır; hata gövdesinde, kayıtta ve logda yer almaz (KEY-01)."
+      additionalProperties: false
+    ProviderDestination:
+      type: object
+      required: [ref, name, kind, parentRef, root]
+      properties:
+        ref:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+        parentRef:
+          type: [string, "null"]
+        root:
+          type: boolean
+          description: "Türkiye: altındaki bütün yerleri kapsar."
+    ProviderRequestKind:
+      type: string
+      enum: [connect, search, price]
+    ProviderRequestInput:
+      type: object
+      description: "`search`: `placeId` ve `destination` zorunlu, `term` isteğe bağlı. `price`: `productId` zorunlu. `connect`: başka alan yok."
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ProviderRequestKind"
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 20
+          pattern: "^[0-9]{1,20}$"
+        term:
+          type: string
+          minLength: 2
+          maxLength: 80
+          description: "Boşsa yerin öne çıkan ürünleri."
+        productId:
+          $ref: "#/components/schemas/Uuid"
+      additionalProperties: false
+    ProviderItem:
+      type: object
+      required: [code, title, summary, url, price, currency, rating, reviews, minutes, maxMinutes, freeCancel, linked]
+      properties:
+        code:
+          type: string
+        title:
+          type: string
+        summary:
+          type: [string, "null"]
+        url:
+          type: string
+          format: uri
+        price:
+          type: [number, "null"]
+          format: double
+          minimum: 0
+          description: "Kişi başı en düşük fiyat (sağlayıcının hesabı)."
+        currency:
+          type: [string, "null"]
+        rating:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 5
+        reviews:
+          type: integer
+          format: int32
+          minimum: 0
+        minutes:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+        maxMinutes:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+        freeCancel:
+          type: boolean
+        linked:
+          type: boolean
+          description: "Bu tesise zaten bağlı."
+    ProviderRequest:
+      type: object
+      required: [id, provider, kind, environment, placeId, productId, term, destination, status, errorCode, retryAt, total, items, createdAt, finishedAt, expiresAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        provider:
+          $ref: "#/components/schemas/OfferProviderCode"
+        kind:
+          $ref: "#/components/schemas/ProviderRequestKind"
+        environment:
+          $ref: "#/components/schemas/OfferEnvironment"
+        placeId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        productId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        term:
+          type: [string, "null"]
+        destination:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [queued, done, failed]
+        errorCode:
+          type: [string, "null"]
+          description: "Sabit hata kodu; sağlayıcının metni dönmez."
+        retryAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Bu saatten önce yeniden denemek işe yaramaz."
+        total:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          description: "Sağlayıcıdaki toplam; `items` en çok 24."
+        items:
+          type: array
+          maxItems: 24
+          items:
+            $ref: "#/components/schemas/ProviderItem"
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    ProviderProductStatus:
+      type: string
+      enum: [active, inactive]
+      description: "`inactive`: sağlayıcı satıştan kaldırdı; bağlantı sitede gizli."
+    ProviderProduct:
+      type: object
+      required: [id, provider, providerName, productCode, linkId, linkVersion, placeId, placeName, experienceName, label, url, linkState, clicks30d, bookings, status, checkedAt, fromPrice, currency, rating, reviewCount, offerAt, offerExpiresAt, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        provider:
+          $ref: "#/components/schemas/OfferProviderCode"
+        providerName:
+          type: string
+        productCode:
+          type: string
+        linkId:
+          $ref: "#/components/schemas/Uuid"
+        linkVersion:
+          $ref: "#/components/schemas/Version"
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        placeName:
+          type: string
+        experienceName:
+          type: [string, "null"]
+        label:
+          type: [string, "null"]
+        url:
+          type: string
+          format: uri
+        linkState:
+          $ref: "#/components/schemas/OutboundLinkState"
+        clicks30d:
+          type: integer
+          format: int32
+          minimum: 0
+        bookings:
+          type: integer
+          format: int32
+          minimum: 0
+          description: "Bu tesisten gelen onaylı satış bildirimi."
+        status:
+          $ref: "#/components/schemas/ProviderProductStatus"
+        checkedAt:
+          type: string
+          format: date-time
+          description: "Satışta mı diye son bakılan zaman (günde bir)."
+        fromPrice:
+          type: [number, "null"]
+          format: double
+          minimum: 0
+        currency:
+          type: [string, "null"]
+        rating:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 5
+        reviewCount:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+        offerAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Fiyata bakılan saat."
+        offerExpiresAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    ProviderProductInput:
+      type: object
+      required: [requestId, code, label]
+      properties:
+        requestId:
+          $ref: "#/components/schemas/Uuid"
+        code:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,40}$"
+          maxLength: 40
+        experienceId:
+          $ref: "#/components/schemas/Uuid"
+        label:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: "Sitede görünen ad; editör yazar."
+      additionalProperties: false
+    ProviderOperation:
+      type: string
+      enum: [destinations, search, product, price, bookings]
+    ProviderOutcome:
+      type: string
+      enum: [ok, not_found, auth, rejected, rate_limited, unavailable, http_error, timeout, network, bad_response, too_large]
+    ProviderCall:
+      type: object
+      required: [id, provider, operation, environment, startedAt, durationMs, outcome, httpStatus, items, limitTotal, limitRemaining, trackingId]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        provider:
+          $ref: "#/components/schemas/OfferProviderCode"
+        operation:
+          $ref: "#/components/schemas/ProviderOperation"
+        environment:
+          $ref: "#/components/schemas/OfferEnvironment"
+        startedAt:
+          type: string
+          format: date-time
+        durationMs:
+          type: integer
+          format: int32
+          minimum: 0
+        outcome:
+          $ref: "#/components/schemas/ProviderOutcome"
+        httpStatus:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+        items:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+        limitTotal:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          description: "Sağlayıcının bildirdiği kota."
+        limitRemaining:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+        trackingId:
+          type: [string, "null"]
+          description: "Sağlayıcının destek için istediği yanıt kimliği."
+    ProviderBookingEvent:
+      type: string
+      enum: [confirmation, rejection, amendment, cancellation, customer_cancellation]
+    ProviderBooking:
+      type: object
+      required: [provider, eventRef, event, productCode, travelDate, placeId, placeName, happenedAt]
+      properties:
+        provider:
+          $ref: "#/components/schemas/OfferProviderCode"
+        eventRef:
+          type: string
+        event:
+          $ref: "#/components/schemas/ProviderBookingEvent"
+        productCode:
+          type: string
+        travelDate:
+          type: [string, "null"]
+          format: date
+        placeId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        placeName:
+          type: [string, "null"]
+        happenedAt:
           type: string
           format: date-time
     LoginProviderSecretState:

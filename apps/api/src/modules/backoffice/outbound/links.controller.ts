@@ -29,6 +29,7 @@ const STATES: readonly LinkView['state'][] = [
   'domain_not_approved',
   'partner_paused',
   'partner_domain',
+  'product_inactive',
   'place_hidden',
   'source_hidden',
 ];
@@ -41,6 +42,7 @@ interface LinkRow {
   experience_name: string | null;
   contact_channel_id: string | null;
   channel_type: LinkView['channelType'];
+  provider_product_id: string | null;
   kind: LinkView['kind'];
   partner_id: string | null;
   partner_name: string | null;
@@ -68,6 +70,7 @@ const view = (r: LinkRow): LinkView => ({
   kind: r.kind,
   source: r.contact_channel_id === null ? 'manual' : 'channel',
   channelType: r.channel_type,
+  providerProductId: r.provider_product_id,
   partnerId: r.partner_id,
   partnerName: r.partner_name,
   label: r.label,
@@ -214,7 +217,7 @@ export class OutboundLinksController {
 
   private async rows(where: RawBuilder<unknown>, limit: number, db: Db): Promise<LinkRow[]> {
     const { rows } = await sql<LinkRow>`
-      SELECT v.id, v.place_id, ${PLACE_NAME} AS place_name, v.experience_id, v.experience_name, v.contact_channel_id, v.channel_type, v.kind,
+      SELECT v.id, v.place_id, ${PLACE_NAME} AS place_name, v.experience_id, v.experience_name, v.contact_channel_id, v.channel_type, v.provider_product_id, v.kind,
              v.partner_id, v.partner_name, v.tracking_query, v.label, v.url, v.allowed_domain, v.disclosure, v.status, v.state, v.clicks_30d,
              v.clicks_total, v.created_at, v.updated_at, v.version, to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_key
         FROM outbound.v_admin_link v LEFT JOIN catalog.place_draft d ON d.place_id = v.place_id

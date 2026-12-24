@@ -21,6 +21,10 @@ const INVENTORY: Record<string, { calls: number; target: string }> = {
     calls: 1,
     target: 'SMS sağlayıcısı (Netgsm OTP ya da İleti Merkezi; kodda sabit https host; local/ci yalnız loopback taklit)',
   },
+  'modules/outbound/providers/http.ts': {
+    calls: 1,
+    target: 'ürün sağlayıcısı (Viator; kodda sabit https host; local/ci yalnız loopback taklit)',
+  },
   'cli/routing-smoke.ts': { calls: 1, target: 'operatör: Valhalla /status (loopback ya da https)' },
   'cli/routing-dataset.ts': { calls: 2, target: 'operatör: Valhalla /status ve migrator bağlantısı' },
   'cli/beta-invite.ts': { calls: 1, target: 'operatör: migrator bağlantısı' },

@@ -168,6 +168,12 @@ function LinkFacts({ link: x }: { link: OutboundLink }) {
       </div>
       {x.disclosure !== null && <p className="ig-muted mt-3 text-xs">{p.disclosure}: {x.disclosure}</p>}
       <p className="ig-muted mt-2 text-xs">{p.clicksHint}</p>
+      {x.providerProductId !== null && (
+        <div className="mt-3 flex flex-col gap-2 border-t border-fu-line pt-3">
+          <p className="text-sm text-fu-body">{p.productNote}</p>
+          <GuardedLink className="inline-flex items-center gap-1 self-start text-sm text-fu-accent-text hover:underline" href={`/saglayicilar#urunler/${x.providerProductId}`}>{p.openProduct}<Icons.ChevronRight size={14} /></GuardedLink>
+        </div>
+      )}
       {x.source === 'channel' && (
         <div className="mt-3 flex flex-col gap-2 border-t border-fu-line pt-3">
           <p className="text-sm text-fu-body">{p.channelNote}</p>
@@ -237,7 +243,7 @@ function LinkForm({ item, place: fixed, partners, onSaved, onConflict }: { item:
         <SelectField label={p.partner} required value={partnerId} onChange={setPartnerId} options={partners.map((x) => ({ id: x.id, label: x.active ? x.name : `${x.name} (${o.partners.paused})` }))} error={errors.partnerId} />
       )}
       <TextField label={p.label} required maxLength={60} value={f.label} onChange={(label) => set({ label })} error={errors.label} hint={p.labelHint} />
-      <TextField label={p.url} required maxLength={2048} inputMode="url" value={f.url} onChange={(url) => set({ url })} error={errors.url} hint={kind === 'affiliate' && partner !== null ? (approved.length > 0 ? p.affiliateUrlHint(approved.join(', ')) : p.noPartnerDomain) : p.urlHint} />
+      {(item?.providerProductId ?? null) === null && <TextField label={p.url} required maxLength={2048} inputMode="url" value={f.url} onChange={(url) => set({ url })} error={errors.url} hint={kind === 'affiliate' && partner !== null ? (approved.length > 0 ? p.affiliateUrlHint(approved.join(', ')) : p.noPartnerDomain) : p.urlHint} />}
       {errors.url !== undefined && problem === null && <GuardedLink className="self-start text-sm text-fu-accent-text hover:underline" href="/dis-baglantilar#alan-adlari/yeni">{p.requestDomain}</GuardedLink>}
       {item !== null && (
         <label className="flex items-center gap-2 text-sm text-fu-body">

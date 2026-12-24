@@ -1,4 +1,4 @@
-// Panel menüsü (EKRAN_VE_DETAY_PLANI.md §3, A-01 – A-22). Menü her sayfada aynıdır; bir sayfa sahibe sorulmadan
+// Panel menüsü (EKRAN_VE_DETAY_PLANI.md §3, A-01 – A-23). Menü her sayfada aynıdır; bir sayfa sahibe sorulmadan
 // menüden kaldırılmaz. Rol gösterim içindir: yetki kararı her istekte api-admin'de (AZ-01, AZ-05).
 import type { AdminRole } from './api';
 
@@ -14,6 +14,7 @@ export type NavId =
   | 'support'
   | 'beta'
   | 'outbound'
+  | 'providers'
   | 'flags'
   | 'ranking'
   | 'analytics'
@@ -49,6 +50,7 @@ export type IconKey =
   | 'Support'
   | 'Ticket'
   | 'Link'
+  | 'Puzzle'
   | 'Settings'
   | 'SortList'
   | 'Reports'
@@ -90,6 +92,7 @@ export const NAV: readonly NavEntry[] = [
   { id: 'support', href: '/destek', code: 'A-08', slice: 'ADM-08', group: 'support', icon: 'Support', op: 'adminSupportFindUser', roles: ['support', 'admin'] },
   { id: 'beta', href: '/beta', code: 'A-12', slice: 'ADM-09', group: 'growth', icon: 'Ticket', op: 'adminListBetaInvites', roles: ['admin'] },
   { id: 'outbound', href: '/dis-baglantilar', code: 'A-13', slice: 'ADM-05', group: 'growth', icon: 'Link', op: 'adminListOutboundLinks', roles: ['ops_editor', 'ops_verifier', 'admin'] },
+  { id: 'providers', href: '/saglayicilar', code: 'A-23', slice: 'ADM-18', group: 'growth', icon: 'Puzzle', op: 'adminListProviders', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'flags', href: '/ayarlar', code: 'A-10', slice: 'ADM-09', group: 'platform', icon: 'Settings', op: 'adminListFlags', roles: ['admin'] },
   { id: 'ranking', href: '/siralama', code: 'A-11', slice: 'ADM-09', group: 'platform', icon: 'SortList', op: 'adminListRankingVersions', roles: ['admin'] },
   { id: 'analytics', href: '/raporlar', code: 'A-20', slice: 'ADM-10', group: 'reports', icon: 'Reports', op: 'adminGetAnalyticsSummary', roles: ['admin'] },

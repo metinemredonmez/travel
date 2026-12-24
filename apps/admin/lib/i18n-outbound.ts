@@ -17,6 +17,7 @@ export const outboundTr = {
     partner_domain: 'Alan adı partnerde yok',
     place_hidden: 'Tesis yayında değil',
     source_hidden: 'Kaynağı yayında değil',
+    product_inactive: 'Ürün satışta değil',
   },
   stateHelp: {
     live: 'Ziyaretçi bu bağlantıyı görüyor.',
@@ -27,6 +28,7 @@ export const outboundTr = {
     partner_domain: 'Alan adı partnerin listesinden çıkarılmış.',
     place_hidden: 'Tesis yayımlanınca bağlantı da görünür.',
     source_hidden: 'Bağlı olduğu iletişim kanalı ya da aktivite yayında değil.',
+    product_inactive: 'Sağlayıcı ürünü satıştan kaldırdı; yeniden satışa çıkınca bağlantı kendiliğinden açılır.',
   },
   links: {
     title: 'Bağlantılar',
@@ -61,6 +63,8 @@ export const outboundTr = {
     updated: 'Son değişiklik',
     channelNote: 'Bu bağlantı tesisin iletişim kanalından gelir. Numara, hesap ya da web adresi İletişim sekmesinden değişir ve onaydan geçer.',
     openContacts: 'İletişim sekmesini aç',
+    productNote: 'Bu bağlantı Sağlayıcılar sayfasından eklenen bir ürüne aittir; adresi sağlayıcı verir ve değiştirilmez.',
+    openProduct: 'Ürünü aç',
     requestDomain: 'Alan adı iste',
     removeTitle: 'Bağlantıyı sil',
     removeBody: (name: string) => `"${name}" silinecek ve sitede görünmeyecek. Tıklama sayıları raporlarda kalır. Geçici olarak kapatmak için düzenleyip "Bağlantı açık" işaretini kaldırın.`,
@@ -199,6 +203,7 @@ export const outboundEn: OutboundMessages = {
     partner_domain: 'Domain not in partner',
     place_hidden: 'Place not live',
     source_hidden: 'Source not live',
+    product_inactive: 'Product not on sale',
   },
   stateHelp: {
     live: 'Visitors can see this link.',
@@ -209,6 +214,7 @@ export const outboundEn: OutboundMessages = {
     partner_domain: 'The domain was removed from the partner’s list.',
     place_hidden: 'The link appears once the place is live.',
     source_hidden: 'The contact channel or activity it belongs to is not live.',
+    product_inactive: 'The provider withdrew the product; the link opens on its own once it is on sale again.',
   },
   links: {
     title: 'Links',
@@ -243,6 +249,8 @@ export const outboundEn: OutboundMessages = {
     updated: 'Last change',
     channelNote: 'This link comes from a contact channel of the place. The number, account or website is changed in the Contact tab and goes through approval.',
     openContacts: 'Open the Contact tab',
+    productNote: 'This link belongs to a product added on the Providers page; the provider supplies the address and it is not changed.',
+    openProduct: 'Open the product',
     requestDomain: 'Request a domain',
     removeTitle: 'Delete the link',
     removeBody: (name) => `"${name}" will be deleted and will no longer appear on the site. Click counts stay in the reports. To switch it off for a while, edit it and clear "Link is on".`,

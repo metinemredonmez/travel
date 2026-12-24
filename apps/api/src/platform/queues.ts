@@ -102,6 +102,12 @@ export const QUEUES = {
   // Aday tesis toplama (ADM-17): 15 dakikada bir zamanı gelen kurallar. Kuralın sırası çalışınca ileri gider; tekrar deneme
   // aynı kuralı ikinci kez çalıştırmaz.
   'candidate-import': { attempts: 2, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Panelin sağlayıcı isteği (ADM-18: bağlantı denemesi, ürün arama, fiyat). Sonuç ve sağlayıcı hatası istek satırına yazılır;
+  // sağlayıcı hatasında iş yeniden denenmez, düğmeye yeniden basılır. İkinci deneme yalnız altyapı hatası içindir.
+  'provider-request': { attempts: 2, backoffMs: 5_000, concurrency: 1, timeoutMs: 75_000 },
+  // Sağlayıcı bakımı (ADM-18): 15 dakikada bir. Süresi dolan sonuç ve fiyat silinir; yer listesi haftalık, bağlı ürünün satışta
+  // olup olmadığı günlük, satış bildirimi saatlik. 90 sn bütçe; kalan sonraki çalışmaya kalır.
+  'provider-sync': { attempts: 1, backoffMs: 0, concurrency: 1, timeoutMs: 120_000 },
 } as const satisfies Record<string, QueueDefinition>;
 
 export type QueueName = keyof typeof QUEUES;
@@ -136,6 +142,8 @@ export interface JobData {
   'media-sweep': Record<string, never>;
   'weekly-freshness-digest': Record<string, never>;
   'candidate-import': Record<string, never>;
+  'provider-request': { providerRequestId: string };
+  'provider-sync': Record<string, never>;
 }
 
 export interface Route<T extends EventType> {
@@ -350,6 +358,14 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       priority: () => 1,
     },
   ],
+  'provider.requested': [
+    {
+      queue: 'provider-request',
+      // İstek satırının kimliği: aynı olay iki kez yayımlansa da tek iş.
+      jobId: (p) => `provider-${p.providerRequestId}`,
+      data: (p) => ({ providerRequestId: p.providerRequestId }),
+    },
+  ],
   'media.uploaded': [
     {
       queue: 'media-process',
@@ -392,6 +408,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'media-sweep', queue: 'media-sweep', pattern: '*/10 * * * *' },
   { id: 'weekly-freshness-digest', queue: 'weekly-freshness-digest', pattern: '0 8 * * 1' },
   { id: 'candidate-import', queue: 'candidate-import', pattern: '*/15 * * * *' },
+  { id: 'provider-sync', queue: 'provider-sync', pattern: '*/15 * * * *' },
 ];
 
 export const SCHEDULE_TZ = 'Europe/Istanbul';

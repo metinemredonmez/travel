@@ -291,6 +291,15 @@ Bu doküman iki bölümden oluşuyor. **A:** ticari seyahat sağlayıcıları (k
 - Komisyon resmi olarak yayımlanmış: "Viator Affiliates earn 8% commission on any experience booked within 30 days." Komisyon deneyim tamamlandıktan sonra ödeniyor. Kitle büyüklüğü şartı yok. [R] https://partnerresources.viator.com/ (erişim: 10.12.2026)
 - Basic Access'te `/modified-since` endpoint'leri kullanılamıyor. Viator iki yaklaşım tanımlıyor: içeriği yerel veritabanında saklamak veya gerçek zamanlı çekmek. [R-dizin] https://partnerresources.viator.com/travel-commerce/managing-product-availability-data/ (erişim: 10.12.2026). API dokümantasyonu: [R] https://docs.viator.com/partner-api/ (erişim: 10.12.2026)
 - Ana partner sayfasında AI, LLM veya MCP'den söz edilmiyor.
+- **Teknik belge okundu (24.12.2026; ADM-18 bu kurallara göre yazıldı).** Kaynaklar: [R] https://docs.viator.com/partner-api/technical/ ve [R] https://partnerresources.viator.com/travel-commerce/technical-guide/ (erişim: 24.12.2026)
+  - **Deneme ortamı var:** `api.sandbox.viator.com`; belge bütün denemelerin orada yapılmasını istiyor. Gerçek ortam `api.viator.com`. Anahtar `exp-api-key` başlığıyla gider.
+  - **Basic affiliate'in açabildikleri:** yer listesi, ürün arama, serbest metin arama, tek ürün, tek ürünün fiyat takvimi, etiketler, gezilecek yerler, konumlar, döviz kurları ve satış bildirimleri (`/bookings/modified-since`). Açamadıkları: toplu ürün ve "değişenler" uçları, anlık müsaitlik kontrolü, yorum metinleri, rezervasyon uçları.
+  - **Saklama:** arama, ürün ve fiyat yanıtı en çok 1 saat saklanabilir. Yer listesi haftada bir, satış bildirimi saatte bir sorulur.
+  - **Sınır:** uç başına, 10 saniyelik pencerede; sayı `RateLimit-*` başlıklarında gelir. 429 ve 503'te `Retry-After` süresi beklenir.
+  - **Fiyat:** aramada TL istenebilir. `fromPrice` iki ve daha çok kişilik grupta kişi başı en düşük fiyattır. Tek ürünün fiyat takvimi turu düzenleyenin para biriminde gelir.
+  - **Dil:** Türkçe yok; ürün metni İngilizce gelir.
+  - **Bağlantı:** `productUrl` olduğu gibi, değiştirilmeden kullanılır; takip bilgisi içindedir. `campaign-value` (en çok 200 karakter) satış bildiriminde geri gelir; satışın hangi tesisten geldiğini bununla buluyoruz.
+  - **Yorum metni ve Viator'a özgü içerik** arama motorlarına açılamaz; bu içeriği hiç çekmiyoruz.
 
 ##### Varsayım
 - Viator'da İstanbul ve Kapadokya ürünleri bol. Sapanca–Kartepe ve İğneada için ürün sayısı doğrulanmadı ve muhtemelen az.
@@ -299,7 +308,8 @@ Bu doküman iki bölümden oluşuyor. **A:** ticari seyahat sağlayıcıları (k
 - **MVP aktivite kaynağı #1** (affiliate, Basic Access API). Pilot bölge kapsamı API ile ölçülmeli.
 
 ##### Açık soru
-- Sandbox var mı? İçerik ne kadar süre önbelleğe alınabilir? LLM ile özetleme için bir kural var mı? (partner şartlarında doğrulanamadı) **[HUKUK-UZMAN]**
+- LLM ile özetleme ve başka sağlayıcıyla fiyat kıyası için bir kural var mı? Teknik belgede yok; affiliate sözleşmesi hesap açılınca okunur (doğrulanamadı) **[HUKUK-UZMAN]**. Panelde ikisi de "Bilinmiyor" durur ve kullanılmaz.
+- Ürünün satışta olup olmadığı bilgisi 1 saatten uzun tutuluyor (günde bir bakılıyor; fiyat ve metin tutulmuyor). Saklama kuralının bu tek bilgiyi de kapsayıp kapsamadığı sözleşmede sorulacak **[HUKUK-UZMAN]**.
 
 #### A2.2 GetYourGuide
 

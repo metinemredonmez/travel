@@ -22,6 +22,10 @@ const PHONE = '+90000000';
 /** Dış bağlantı örnekleri (ADM-05, A-13): açık ve durdurulmuş iki partner, dört bağlantı. */
 const PARTNERS = [id(0x300001), id(0x300002)];
 const OUTBOUND_LINKS = [id(0x300011), id(0x300012), id(0x300013), id(0x300014)];
+/** Sağlayıcı örnekleri (ADM-18, A-23): [bağlantı, ürün]. Kodlar ve yer numaraları uydurmadır. */
+const PRODUCTS: readonly (readonly [string, string, string])[] = [
+  [id(0x300015), id(0x300051), 'ORNEK501P1'], [id(0x300016), id(0x300052), 'ORNEK502P3'], [id(0x300017), id(0x300053), 'ORNEK503P2'],
+];
 /** [bağlantı, son 30 günün tıklaması]. */
 const CLICKED: readonly (readonly [string, number])[] = [
   [S.linkBungalowWhatsapp, 64], [S.linkBungalowWebsite, 21], [S.linkBungalowInstagram, 9], [S.linkAtvWhatsapp, 33], [S.linkAtvAffiliate, 17],
@@ -53,8 +57,14 @@ async function clearOperations(q: Q): Promise<void> {
   await q(`DELETE FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%'`);
   await q('DELETE FROM notifications.sms_outbox WHERE to_number LIKE $1', [`${PHONE}%`]);
   await q('DELETE FROM platform.retention_run WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  // Sağlayıcı (0077): denemede girilen anahtar kalır, örnek partner bağı ve örnek satırlar gider.
+  await q('UPDATE outbound.provider SET partner_id = NULL, enabled = false WHERE partner_id = ANY($1::uuid[])', [PARTNERS]);
+  await q(`DELETE FROM outbound.provider_booking WHERE event_ref LIKE 'ornek-%'`);
+  await q(`DELETE FROM outbound.provider_call WHERE tracking_id LIKE 'ornek-%'`);
+  await q('DELETE FROM outbound.provider_request WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  await q(`DELETE FROM outbound.provider_destination WHERE name LIKE '[TEST]%'`);
   // Yerel denemede örnek partnere eklenen bağlantı da gider; partner başka türlü silinemez.
-  await q('DELETE FROM outbound.outbound_click WHERE link_id = ANY($1::uuid[])', [[...OUTBOUND_LINKS, ...CLICKED.map(([link]) => link)]]);
+  await q('DELETE FROM outbound.outbound_click WHERE link_id = ANY($1::uuid[])', [[...OUTBOUND_LINKS, ...PRODUCTS.map(([link]) => link), ...CLICKED.map(([link]) => link)]]);
   await q('DELETE FROM outbound.outbound_link WHERE id = ANY($1::uuid[]) OR partner_id = ANY($2::uuid[])', [OUTBOUND_LINKS, PARTNERS]);
   await q('DELETE FROM outbound.domain_request WHERE id::text LIKE $1 OR partner_id = ANY($2::uuid[])', [`${PREFIX}%`, PARTNERS]);
   await q('DELETE FROM outbound.affiliate_partner WHERE id = ANY($1::uuid[])', [PARTNERS]);
@@ -74,6 +84,7 @@ async function seedOperations(q: Q): Promise<void> {
   await analytics(q);
   await searches(q);
   await outbound(q);
+  await providers(q);
   await candidates(q);
 }
 
@@ -86,7 +97,7 @@ async function jobs(q: Q): Promise<void> {
     ['iys-sync', 60, 24, 320], ['media-sweep', 60, 24, 35], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
     ['partition-maintenance', 1440, 7, 240], ['radar-retention', 1440, 7, 130], ['notification-digest', 1440, 7, 900],
     ['trip-weather-alert', 1440, 7, 260], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
-    ['weekly-freshness-digest', 4500, 1, 420], ['candidate-import', 15, 96, 60],
+    ['weekly-freshness-digest', 4500, 1, 420], ['candidate-import', 15, 96, 60], ['provider-sync', 15, 96, 1900],
   ];
   for (const [queue, every, count, ms] of regular) {
     await q(
@@ -108,6 +119,7 @@ async function jobs(q: Q): Promise<void> {
     ['trip-place-listing', 'a', 700, 1, 'ok', null, 60, 'event'], ['travel-time-invalidate', 'a', 1100, 1, 'ok', null, 30, 'event'],
     ['weather-prewarm', 'el', 250, 1, 'retry', 'job_timeout', 120000, 'manual'], ['weather-prewarm', 'el', 247, 2, 'ok', null, 23500, 'manual'],
     ['media-process', 'a', 300, 1, 'ok', null, 1250, 'event'], ['media-process', 'b', 360, 1, 'ok', null, 410, 'event'],
+    ['provider-request', 'a', 95, 1, 'ok', null, 820, 'event'], ['provider-request', 'b', 200, 1, 'ok', null, 1140, 'event'],
   ];
   for (const [queue, job, ago, attempt, outcome, error, ms, trigger] of events) {
     await q(
@@ -379,6 +391,75 @@ async function outbound(q: Q): Promise<void> {
       [link, count, i],
     );
   }
+}
+
+/** Sağlayıcı ekranı (ADM-18): kapalı ve anahtarsız sağlayıcı, üç ürün, arama sonucu, çağrı kaydı ve satış bildirimi. */
+async function providers(q: Q): Promise<void> {
+  const [tours] = PARTNERS;
+  await q(
+    `UPDATE outbound.provider SET partner_id = $1, comparison = 'unknown', ai_use = 'forbidden', rights_note = $2, rights_reviewed_at = now() - interval '6 days', rights_reviewed_by = $3
+      WHERE code = 'viator'`,
+    [tours, 'Arama sonucu en çok 1 saat saklanır, toplu ürün çekme yok (örnek not).', S.adminApprover],
+  );
+  await q(
+    `INSERT INTO outbound.provider_destination (provider, ref, name, kind, parent_ref, root, refreshed_at)
+     SELECT 'viator', x.ref, '[TEST] ' || x.name, x.kind, x.parent, x.parent IS NULL, now() - interval '2 days'
+       FROM (VALUES ('990001', 'Türkiye', 'COUNTRY', NULL), ('990002', 'Marmara', 'REGION', '990001'), ('990003', 'İstanbul', 'CITY', '990002'),
+                    ('990004', 'Sapanca', 'CITY', '990002'), ('990005', 'Kapadokya', 'REGION', '990001'), ('990006', 'Göreme', 'CITY', '990005')) AS x(ref, name, kind, parent)
+     ON CONFLICT DO NOTHING`,
+  );
+  // [tesis, ad, durum, kaç gün önce bağlandı, fiyat, puan, yorum]; fiyatı olan satırın süresi bir saatte dolar.
+  const products: readonly (readonly [string, string, 'active' | 'inactive', number, number | null, number | null, number | null])[] = [
+    [S.placeBungalow, '[TEST] Göl çevresi bisiklet turu', 'active', 9, 1450, 4.6, 128],
+    [S.placeCamp, '[TEST] Şelale ve köy kahvaltısı turu', 'active', 6, null, null, null],
+    [S.placeBungalow, '[TEST] Gün batımı yamaç paraşütü', 'inactive', 20, null, null, null],
+  ];
+  for (const [i, [link, product, code]] of PRODUCTS.entries()) {
+    const [place, label, status, days, price, rating, reviews] = products[i] ?? [];
+    await q(
+      `INSERT INTO outbound.outbound_link (id, place_id, kind, partner_id, label, url, allowed_domain, disclosure, status, created_by_admin_id, created_at, updated_at)
+       VALUES ($1, $2, 'affiliate', $3, $4, 'https://www.tur-platformu.test/tours/' || $5::text || '?mcid=00000&pid=P00000000&medium=api', 'tur-platformu.test',
+               'Partner: [TEST] Tur Platformu · Bu bağlantıdan komisyon alabiliriz', 'active', $6, now() - make_interval(days => $7), now() - make_interval(days => $7))`,
+      [link, place, tours, label, code, S.adminSubmitter, days],
+    );
+    await q(
+      `INSERT INTO outbound.provider_product (id, provider, product_code, link_id, status, checked_at, from_price, currency, rating, review_count, offer_at, offer_expires_at, created_by_admin_id, created_at)
+       VALUES ($1, 'viator', $2, $3, $4, now() - interval '5 hours', $5::numeric, CASE WHEN $5::numeric IS NOT NULL THEN 'TRY' END, $6, $7,
+               CASE WHEN $5::numeric IS NOT NULL THEN now() END, CASE WHEN $5::numeric IS NOT NULL THEN now() + interval '60 minutes' END, $8, now() - make_interval(days => $9))`,
+      [product, code, link, status, price, rating, reviews, S.adminSubmitter, days],
+    );
+  }
+  await q(
+    `INSERT INTO outbound.provider_request (id, provider, kind, environment, place_id, term, destination, status, error_code, total, result, requested_by_admin_id, finished_at, expires_at) VALUES
+       ($1, 'viator', 'search', 'production', $3, 'bisiklet', '990001', 'done', NULL, 2, $4::jsonb, $5, now(), now() + interval '60 minutes'),
+       ($2, 'viator', 'search', 'production', $3, 'balon', '990005', 'failed', 'rate_limited', NULL, NULL, $5, now(), now() + interval '60 minutes')`,
+    [
+      id(0x300061), id(0x300062), S.placeBungalow,
+      JSON.stringify([
+        { code: 'ORNEK501P1', title: '[TEST] Göl çevresi bisiklet turu', summary: 'Örnek tur açıklaması.', url: 'https://www.tur-platformu.test/tours/ORNEK501P1?mcid=00000&pid=P00000000&medium=api', price: 1450, currency: 'TRY', rating: 4.6, reviews: 128, minutes: 180, maxMinutes: 180, freeCancel: true },
+        { code: 'ORNEK504P1', title: '[TEST] Orman bisiklet rotası', summary: null, url: 'https://www.tur-platformu.test/tours/ORNEK504P1?mcid=00000&pid=P00000000&medium=api', price: 980, currency: 'TRY', rating: null, reviews: 0, minutes: 120, maxMinutes: 240, freeCancel: false },
+      ]),
+      S.adminSubmitter,
+    ],
+  );
+  // Son üç günün çağrıları: çoğu başarılı; sınır, zaman aşımı ve reddedilen anahtar da var.
+  await q(
+    `INSERT INTO outbound.provider_call (provider, operation, environment, started_at, duration_ms, outcome, http_status, items, limit_total, limit_remaining, tracking_id)
+     SELECT 'viator', x.operation, 'production', now() - make_interval(mins => n * 97), CASE x.outcome WHEN 'timeout' THEN 15000 ELSE 240 + (n * 53) % 900 END, x.outcome,
+            CASE x.outcome WHEN 'ok' THEN 200 WHEN 'rate_limited' THEN 429 WHEN 'auth' THEN 401 WHEN 'unavailable' THEN 503 END,
+            CASE WHEN x.outcome = 'ok' THEN CASE x.operation WHEN 'search' THEN (n * 7) % 24 WHEN 'destinations' THEN 3400 WHEN 'bookings' THEN n % 2 ELSE 1 END END,
+            150, CASE WHEN x.outcome = 'rate_limited' THEN 0 ELSE 149 - n % 20 END, 'ornek-' || n
+       FROM generate_series(1, 42) n
+      CROSS JOIN LATERAL (SELECT (ARRAY['search', 'price', 'product', 'bookings'])[1 + n % 4] AS operation,
+                                 CASE n WHEN 9 THEN 'timeout' WHEN 17 THEN 'rate_limited' WHEN 28 THEN 'unavailable' WHEN 41 THEN 'auth' ELSE 'ok' END AS outcome) x`,
+  );
+  await q(
+    `INSERT INTO outbound.provider_booking (provider, event_ref, event, product_code, travel_date, place_id, happened_at, received_at)
+     SELECT 'viator', 'ornek-' || x.n, x.event, x.code, (now() + make_interval(days => 12 - x.ago))::date, x.place::uuid, now() - make_interval(days => x.ago), now() - make_interval(days => x.ago, mins => -40)
+       FROM (VALUES (1, 'confirmation', 'ORNEK501P1', $1, 5), (2, 'confirmation', 'ORNEK502P3', $2, 3), (3, 'customer_cancellation', 'ORNEK502P3', $2, 2),
+                    (4, 'confirmation', 'ORNEK501P1', $1, 1), (5, 'amendment', 'ORNEK777P1', NULL, 4)) AS x(n, event, code, place, ago)`,
+    [S.placeBungalow, S.placeCamp],
+  );
 }
 
 /** [ad, tür kodları, güven, enlem, boylam, telefon, site, adres]. */

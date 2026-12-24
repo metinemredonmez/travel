@@ -861,6 +861,22 @@ const APP_WORKER_PRIVILEGES = [
   // Aday tesisler (ADM-17; 0076): worker yalnız zamanı gelen kuralı çalıştırır, hiçbir tabloyu okuyamaz.
   'function:research.run_next_rule():EXECUTE',
   'schema:research:USAGE',
+  // Sağlayıcı katmanı (ADM-18; 0077): dışarı çıkan tek süreç worker'dır. Ayarı ve anahtarı okur, yalnız durumunu yazar;
+  // satış bildirimi ve silme fonksiyonla. Bağlantı, partner ve tıklama tablolarına yetki yok.
+  'schema:outbound:USAGE',
+  'outbound.provider:SELECT',
+  ...['blocked_until', 'last_ok_at', 'last_error_at', 'last_error_code', 'destinations_at', 'bookings_at'].map((c) => `outbound.provider(${c}):UPDATE`),
+  'outbound.provider_request:SELECT',
+  ...['status', 'error_code', 'retry_at', 'total', 'result', 'finished_at', 'expires_at'].map((c) => `outbound.provider_request(${c}):UPDATE`),
+  'outbound.provider_product:SELECT',
+  ...['status', 'checked_at', 'from_price', 'currency', 'rating', 'review_count', 'offer_at', 'offer_expires_at'].map((c) => `outbound.provider_product(${c}):UPDATE`),
+  'outbound.provider_call:SELECT',
+  'outbound.provider_call:INSERT',
+  'outbound.provider_destination:SELECT',
+  'outbound.provider_destination:INSERT',
+  'outbound.provider_destination:DELETE',
+  'function:outbound.record_provider_booking(text,text,text,text,date,text,timestamp with time zone):EXECUTE',
+  'function:outbound.sweep_provider_data():EXECUTE',
   ...WORKER_ADMIN_FUNCTIONS,
   // 0059 (D5-07, D5-09): taşıyıcıya devirden hemen önce bağlantının alıcısı ve güncel karar.
   'function:identity.marketing_delivery_check(text,bytea):EXECUTE',
@@ -1213,6 +1229,8 @@ async function clearOperationRows(): Promise<void> {
   for (const table of ['outbound.outbound_click', 'outbound.domain_request', 'platform.job_run', 'platform.retention_run', 'notifications.email_outbox', 'notifications.sms_outbox', 'platform.analytics_event', 'platform.analytics_counter', 'radar.radar_search']) {
     await query(migratorUrl, `DELETE FROM ${table}`);
   }
+  await query(migratorUrl, `UPDATE outbound.provider SET enabled = false, partner_id = NULL, comparison = 'unknown', ai_use = 'unknown', rights_note = NULL, rights_reviewed_at = NULL, rights_reviewed_by = NULL`);
+  for (const table of ['provider_request', 'provider_call', 'provider_booking', 'provider_destination']) await query(migratorUrl, `DELETE FROM outbound.${table}`);
   await query(migratorUrl, `DELETE FROM outbound.affiliate_partner WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   for (const table of ['candidate', 'import_rule', 'source_place']) await query(migratorUrl, `DELETE FROM research.${table}`);
   await query(migratorUrl, 'UPDATE research.source SET release = NULL, loaded_at = NULL, place_count = 0');
@@ -1237,6 +1255,9 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(*)::integer FROM outbound.affiliate_partner) AS partners,
                 (SELECT count(DISTINCT status)::integer FROM outbound.domain_request) AS domain_requests,
                 (SELECT count(*)::integer FROM outbound.outbound_click) AS clicks,
+                (SELECT count(*)::integer FROM outbound.provider_product) AS products,
+                (SELECT count(*)::integer FROM outbound.provider_call) AS calls,
+                (SELECT count(*)::integer FROM outbound.provider_booking) AS bookings,
                 (SELECT count(DISTINCT status)::integer FROM research.candidate) AS candidate_states,
                 (SELECT count(*)::integer FROM research.candidate) AS candidates,
                 (SELECT count(DISTINCT status)::integer FROM research.import_run) AS import_states,
@@ -1257,6 +1278,9 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.equal(first['mail_states'], 5);
   // Aday tesisler (0076): her aday ve her çalışma durumu örnekte var.
   assert.deepEqual([first['candidate_states'], first['import_states']], [4, 4]);
+  // Sağlayıcı (0077): örnek hiçbir zaman açık ya da anahtarlı gelmez; dışarı çıkılmaz.
+  assert.deepEqual([first['products'], first['calls'], first['bookings']], [3, 42, 5]);
+  assert.deepEqual(await query(migratorUrl, 'SELECT enabled, secret_id FROM outbound.provider'), [{ enabled: false, secret_id: null }]);
   // Sonuç kodları işçinin yazdığı kodlardır (job-monitor.ts): panelde ham kod görünmez.
   assert.deepEqual(
     (await query<{ c: string }>(migratorUrl, `SELECT DISTINCT result_code AS c FROM platform.job_command WHERE reason LIKE '[TEST]%' ORDER BY 1`)).map((r) => r.c),
@@ -11252,6 +11276,151 @@ test('Aday tesisler (0076; ADM-17, AZ-01, AZ-05, BUS-02, DAT-01, DAT-05, INP-01,
   assert.deepEqual(await query(migratorUrl, `SELECT to_regnamespace('research')::text AS s`), [{ s: null }]);
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Sağlayıcı katmanı (0077; ADM-18, KEY-01, EXT-01, RES-01, AZ-05, BUS-05, DAT-05): anahtar, partner ve okunmuş şart olmadan açılmaz; panel anahtarın zarfını okuyamaz; adres yalnız sağlayıcının yanıtından gelir ve değişmez; sonuç ve fiyat bir saatte görünmez olur; satıştan kalkan ürün sitede gizlenir; satış bildirimi kişisiz; site rolü hiçbirini göremez', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const inactive = '01900000-0000-7000-8001-000000300017';
+  const active = '01900000-0000-7000-8001-000000300015';
+  const url = (code: string, host = 'www.tur-platformu.test') => `https://${host}/tours/${code}?mcid=00000&pid=P00000000&medium=api`;
+  // 1. Görünümler: takip parametresi sağlayıcı adresine eklenmez; `live` yayın görünümüyle birebir kalır.
+  assert.deepEqual(await query(migratorUrl, `SELECT id, state, tracking_query FROM outbound.v_admin_link WHERE id IN ('${active}', '${inactive}') ORDER BY 1`), [
+    { id: active, state: 'live', tracking_query: null }, { id: inactive, state: 'product_inactive', tracking_query: null },
+  ]);
+  assert.deepEqual(await query(apiUrl, `SELECT id, tracking_query FROM outbound.v_published_link WHERE id IN ('${active}', '${inactive}')`), [{ id: active, tracking_query: null }]);
+  assert.equal((await query(migratorUrl, `SELECT 1 FROM outbound.v_admin_link WHERE provider_product_id IS NULL AND kind = 'affiliate' AND tracking_query IS NOT NULL`)).length > 0, true, 'elle eklenen bağlantıda parametre sürer');
+  assert.deepEqual(await query(migratorUrl, `SELECT (SELECT coalesce(array_agg(id ORDER BY id), '{}') FROM outbound.v_admin_link WHERE state = 'live') = (SELECT coalesce(array_agg(id ORDER BY id), '{}') FROM outbound.v_published_link) AS same`), [{ same: true }]);
+
+  // 2. Tablo kuralları (sahip rolle bile).
+  await inRollback(async ({ q, fail }) => {
+    const set = (x: string) => `UPDATE outbound.provider SET ${x}`;
+    assert.match(await fail(set('enabled = true')), /provider_enabled_ck/);
+    assert.match(await fail(set('keep_minutes = 61')), /provider_keep_ck/);
+    assert.match(await fail(set('daily_limit = 5001')), /provider_limit_ck/);
+    assert.match(await fail(set(`secret_id = uuidv7(), secret_hint = 'abcd'`)), /provider_secret_ck/);
+    assert.match(await fail(set(`secret_hint = 'abcd'`)), /provider_hint_ck/);
+    const offer = (minutes: number) => `UPDATE outbound.provider_product SET from_price = 10, currency = 'TRY', offer_at = now(), offer_expires_at = now() + interval '${String(minutes)} minutes' WHERE link_id = '${active}'`;
+    assert.match(await fail(offer(61)), /provider_product_offer_ck/);
+    assert.match(await fail(`UPDATE outbound.provider_request SET expires_at = finished_at + interval '61 minutes'`), /provider_request_expiry_ck/);
+    assert.match(await fail(`UPDATE outbound.provider_request SET status = 'queued' WHERE error_code IS NOT NULL`), /provider_request_status_ck/);
+    // Sağlayıcının verdiği adres, tür ve partner değişmez; etiket ve açma kapama serbest.
+    assert.match(await fail(`UPDATE outbound.outbound_link SET url = 'https://www.tur-platformu.test/baska' WHERE id = '${active}'`), /^55000:invalid-state:link_provider/);
+    await q(`UPDATE outbound.outbound_link SET label = 'Yeni ad', status = 'disabled' WHERE id = '${active}'`);
+    // Süresi dolan fiyat ve sonuç, silinmeden önce de okunmaz.
+    await q(`UPDATE outbound.provider_product SET offer_at = now() - interval '61 minutes', offer_expires_at = now() - interval '1 minute' WHERE link_id = '${active}'`);
+    assert.deepEqual(await q(`SELECT from_price, currency, rating, offer_at FROM outbound.v_admin_provider_product WHERE link_id = '${active}'`), [{ from_price: null, currency: null, rating: null, offer_at: null }]);
+    await q(`UPDATE outbound.provider_request SET finished_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'`);
+    assert.equal((await q('SELECT 1 FROM outbound.v_admin_provider_request')).length, 0);
+    await q(`UPDATE outbound.provider_call SET started_at = now() - interval '31 days' WHERE tracking_id = 'ornek-1'`);
+    await q(`UPDATE outbound.provider_booking SET happened_at = now() - interval '26 months' WHERE event_ref = 'ornek-5'`);
+    assert.deepEqual(await q('SELECT * FROM outbound.sweep_provider_data()'), [{ requests: 2, offers: 1, calls: 1, bookings: 1 }]);
+    assert.deepEqual(await q(`SELECT product_code, status, from_price, review_count FROM outbound.provider_product WHERE link_id = '${active}'`), [{ product_code: 'ORNEK501P1', status: 'active', from_price: null, review_count: null }]);
+    // Bağlantı silinince ürün kaydı da gider.
+    await q(`DELETE FROM outbound.outbound_link WHERE id = '${inactive}'`);
+    assert.equal((await q('SELECT 1 FROM outbound.provider_product')).length, 2);
+  });
+
+  // 3. Panelin rolü. Ayarı yalnız `admin` değiştirir: örnek hesaba rol geçici verilir.
+  await query(migratorUrl, `INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${S.adminApprover}', 'admin', 'bootstrap')`);
+  await inRollback(async ({ q, fail }) => {
+    const session = async (admin: string, byte: string, reauth = true) => {
+      const sid = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+        VALUES (decode(repeat('${byte}', 32), 'hex'), '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+      if (reauth) await q(`UPDATE identity.admin_session SET last_reauth_at = now() WHERE id = '${sid}'`);
+      return sid;
+    };
+    const editor = await session(S.adminSubmitter, 'a1');
+    const stale = await session(S.adminApprover, 'a2', false);
+    const admin = await session(S.adminApprover, 'a3');
+    const tail = `'db-test', '127.0.0.1'`;
+    const save = (sid: string, version: number, doc: object, key = false, remove = false) =>
+      `SELECT outbound.admin_save_provider('${sid}', 'viator', ${String(version)}, '${JSON.stringify(doc)}', ${key ? `uuidv7(), '\\x01', '\\x02', 1, 'a1b2'` : 'NULL, NULL, NULL, NULL, NULL'}, ${String(remove)}, ${tail})`;
+    assert.match(await fail(save(editor, 1, { dailyLimit: 100 })), /^42501:not-admin/);
+    assert.match(await fail(save(stale, 1, { dailyLimit: 100 })), /^42501:reauth-required/);
+    assert.match(await fail(save(admin, 9, { dailyLimit: 100 })), /^55000:version-conflict/);
+    assert.match(await fail(save(admin, 1, { enabled: true })), /^22023:precondition:provider_key/);
+    assert.match(await fail(save(admin, 1, { partnerId: randomUUID() })), /^22023:precondition:provider_partner/);
+    assert.match(await fail(save(admin, 1, { partnerId: null, enabled: true }, true)), /^22023:precondition:provider_partner/);
+    const search = (sid: string, term: string, extra: { place?: string; destination?: string } = {}) =>
+      `SELECT outbound.admin_request_provider('${sid}', uuidv7(), 'viator', 'search', '${extra.place ?? S.placeCamp}', NULL, '${term}', '${extra.destination ?? '990001'}', 'db-test', NULL, '127.0.0.1') AS id`;
+    assert.match(await fail(search(editor, 'kano')), /^55000:invalid-state:provider_disabled/);
+    await q(save(admin, 1, { enabled: true, environment: 'sandbox' }, true));
+    assert.deepEqual(await q('SELECT enabled, environment, key_set, key_hint, version FROM outbound.v_admin_provider'), [{ enabled: true, environment: 'sandbox', key_set: true, key_hint: 'a1b2', version: 2 }]);
+    assert.match(await fail('SELECT 1 FROM outbound.provider'), /^42501/, 'zarf okunamaz');
+    // Arama: aynı arama yeniden sorulmaz; olay yalnız kimlik taşır.
+    assert.match(await fail(search(randomUUID(), 'kano')), /^42501/);
+    assert.match(await fail(search(editor, 'kano', { destination: '1' })), /^22023:precondition:provider_destination/);
+    assert.match(await fail(search(editor, 'kano', { place: randomUUID() })), /^22023:precondition:provider_place/);
+    const first = (await q<{ id: string }>(search(editor, 'kano')))[0]?.id ?? '';
+    assert.equal((await q<{ id: string }>(search(editor, 'kano')))[0]?.id, first);
+    assert.match(await fail(`SELECT outbound.admin_request_provider('${editor}', uuidv7(), 'viator', 'connect', NULL, NULL, NULL, NULL, 'db-test', NULL, '127.0.0.1')`), /^42501:not-admin/);
+    assert.match(await fail(`SELECT outbound.admin_request_provider('${editor}', uuidv7(), 'viator', 'price', NULL, '01900000-0000-7000-8001-000000300051', NULL, NULL, 'db-test', NULL, '127.0.0.1')`), /^55000:invalid-state:provider_sandbox/);
+    for (let i = 0; i < 19; i++) await q(search(editor, `arama ${String(i)}`));
+    assert.match(await fail(search(editor, 'fazla')), /^55000:invalid-state:provider_busy/);
+    // Bağlama: ortam, süre, ürün ve tekrar denetimi.
+    const link = (request: string, code: string, extra = 'NULL', sid = editor) => `SELECT outbound.admin_link_product('${sid}', '${request}', '${code}', ${extra}, 'Bağlanan ürün', ${tail}) AS id`;
+    const sample = '01900000-0000-7000-8001-000000300061';
+    assert.match(await fail(link(first, 'ORNEK504P1')), /^55000:invalid-state:provider_result_expired/, 'sonucu gelmemiş istek');
+    assert.match(await fail(link(sample, 'ORNEK504P1', 'NULL', admin)), /^42501/);
+    assert.match(await fail(link(sample, 'YOK')), /^22023:precondition:provider_item/);
+    assert.match(await fail(link(sample, 'ORNEK501P1')), /^55000:invalid-state:product_linked/);
+    assert.match(await fail(link(sample, 'ORNEK504P1', `'${randomUUID()}'`)), /^22023:precondition:link_experience/);
+    const id = (await q<{ id: string }>(link(sample, 'ORNEK504P1')))[0]?.id ?? '';
+    assert.deepEqual(await q(`SELECT product_code, url, from_price::text AS price, currency, link_state FROM outbound.v_admin_provider_product WHERE id = '${id}'`), [
+      { product_code: 'ORNEK504P1', url: url('ORNEK504P1'), price: '980.00', currency: 'TRY', link_state: 'live' },
+    ]);
+    // Anahtar silinince kapanır; denetim kaydında anahtar yok.
+    await q(save(admin, 2, {}, false, true));
+    assert.deepEqual(await q('SELECT enabled, key_set, key_hint FROM outbound.v_admin_provider'), [{ enabled: false, key_set: false, key_hint: null }]);
+    const audit = await q<{ action: string; a: string }>(`SELECT action, coalesce(after::text, '') AS a FROM platform.audit_log WHERE request_id = 'db-test' AND action LIKE 'outbound.provider.%'`);
+    assert.deepEqual([...new Set(audit.map((x) => x.action))].sort(), ['outbound.provider.link', 'outbound.provider.request', 'outbound.provider.update']);
+    assert.ok(audit.every((x) => !/a1b2|ciphertext|\\x0/.test(x.a)));
+    for (const [sql, label] of [
+      ['SELECT 1 FROM outbound.provider_request', 'istek tablosu'], ['SELECT 1 FROM outbound.provider_product', 'ürün tablosu'], [`UPDATE outbound.provider_call SET outcome = 'ok'`, 'çağrı kaydı'],
+      ['SELECT * FROM outbound.sweep_provider_data()', 'worker işi'], [`SELECT outbound.record_provider_booking('viator', 'a', 'confirmation', 'b', NULL, NULL, now())`, 'satış'], [`SELECT outbound.provider_state('viator')`, 'durum'],
+    ]) assert.match(await fail(String(sql)), /^42501/, label);
+  }, adminUrl);
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE admin_user_id = '${S.adminApprover}' AND role = 'admin'`);
+  // Deneme ortamının sonucu ve onaysız alan adı bağlanamaz (sahip rolle hazırlanır).
+  await inRollback(async ({ q, fail }) => {
+    const sid = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+      VALUES (decode(repeat('a4', 32), 'hex'), '${S.adminSubmitter}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+    await q(`UPDATE outbound.provider SET enabled = true, secret_id = uuidv7(), secret_ciphertext = '\\x01', secret_wrapped_dek = '\\x02', secret_key_version = 1`);
+    const link = `SELECT outbound.admin_link_product('${sid}', '01900000-0000-7000-8001-000000300061', 'ORNEK504P1', NULL, 'Ürün', 'db-test', '127.0.0.1')`;
+    await q(`UPDATE outbound.provider_request SET environment = 'sandbox'`);
+    assert.match(await fail(link), /^55000:invalid-state:provider_sandbox/);
+    await q(`UPDATE outbound.provider_request SET environment = 'production', result = jsonb_set(result, '{1,url}', to_jsonb('${url('ORNEK504P1', 'tur-platformu.test.kotu.test')}'::text)) WHERE result IS NOT NULL`);
+    assert.match(await fail(link), /^22023:precondition:link_domain/);
+    assert.equal((await q('SELECT 1 FROM outbound.provider_product')).length, 3);
+  });
+
+  // 4. Worker: yalnız durumunu yazar. Kampanya kodu tesise çevrilir, aynı olay ikinci kez yazılmaz.
+  await inRollback(async ({ q, fail }) => {
+    const book = (ref: string, campaign: string) => `SELECT outbound.record_provider_booking('viator', '${ref}', 'confirmation', 'ORNEK501P1', '2027-01-09', ${campaign}, now()) AS added`;
+    assert.deepEqual(await q(book('t-1', `'${S.placeCamp.replaceAll('-', '')}'`)), [{ added: true }]);
+    assert.deepEqual(await q(book('t-1', 'NULL')), [{ added: false }]);
+    await q(book('t-2', `'elle-kampanya'`));
+    await q(book('t-3', `'${randomUUID().replaceAll('-', '')}'`));
+    for (const sql of [
+      `UPDATE outbound.provider SET enabled = false`, `UPDATE outbound.provider SET secret_ciphertext = NULL`, `INSERT INTO outbound.provider_request (id, provider, kind, environment, requested_by_admin_id) VALUES (uuidv7(), 'viator', 'connect', 'production', '${S.adminSubmitter}')`,
+      `UPDATE outbound.provider_product SET product_code = 'x'`, 'DELETE FROM outbound.provider_product', 'SELECT 1 FROM outbound.provider_booking', 'SELECT 1 FROM outbound.outbound_link', 'SELECT 1 FROM outbound.affiliate_partner', 'DELETE FROM outbound.provider_call',
+    ]) assert.match(await fail(sql), /^42501/, sql);
+  }, workerUrl);
+
+  // 5. Site, radar, plan ve yapay zekânın veritabanı rolü (app_api) sağlayıcı verisine hiçbir yoldan ulaşamaz (İL-11, OUT-01 AC2).
+  for (const table of ['provider', 'provider_destination', 'provider_request', 'provider_product', 'provider_call', 'provider_booking', 'v_admin_provider', 'v_admin_provider_product', 'v_admin_provider_request']) {
+    await assert.rejects(query(apiUrl, `SELECT 1 FROM outbound.${table}`), /permission denied/, table);
+  }
+
+  // 6. Geri alma: sağlayıcı ürünleri elle eklenmiş bağlantı olarak kalır, panel görünümü okunur kalır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 77).length);
+  assert.equal((await query(adminUrl, `SELECT 1 FROM outbound.v_admin_link WHERE id = '${inactive}' AND state = 'live'`)).length, 1);
+  assert.ok((await query(apiUrl, 'SELECT id FROM outbound.v_published_link')).length > 0);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  assert.deepEqual(await query(migratorUrl, `SELECT code, enabled FROM outbound.provider`), [{ code: 'viator', enabled: false }]);
   await clearOperationRows();
   await seed();
 });

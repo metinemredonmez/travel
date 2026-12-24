@@ -381,6 +381,18 @@ export const EVENTS = {
       properties: { smsOutboxId: UUID },
     },
   },
+  // outbound: panelden sağlayıcı isteği (ADM-18; 0077 `outbound.admin_request_provider`). Yük yalnız satır kimliği; arama
+  // metni ve sonuç satırda durur.
+  'provider.requested': {
+    version: 1,
+    aggregate: 'provider_request',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['providerRequestId'],
+      properties: { providerRequestId: UUID },
+    },
+  },
   // media: karantinadaki dosyanın yüklemesi tamamlandı (ADM-03; FIL-01). Tarama ve yeniden kodlama worker'da.
   'media.uploaded': {
     version: 1,
@@ -426,6 +438,7 @@ export interface EventPayloads {
   'trip.deleted': { tripId: string; deletedByMemberId: string };
   'push.queued': { notificationId: string; deviceId: string };
   'sms.queued': { smsOutboxId: string };
+  'provider.requested': { providerRequestId: string };
   'media.uploaded': { mediaId: string };
 }
 

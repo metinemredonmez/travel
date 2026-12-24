@@ -119,6 +119,7 @@ export const catalogCodesTr: CatalogCodes = {
     status: 'Durum', suspensionReason: 'Yayından kalkma nedeni', licenseType: 'Belge türü', licenseNumber: 'Belge no', holderName: 'Belgedeki unvan',
     depositPercent: 'Kapora yüzdesi', depositDueDays: 'Kaporanın ödeneceği gün', freeCancellationDays: 'Ücretsiz iptal günü',
     label: 'Bağlantının adı', url: 'Adres', active: 'Açık', disclosure: 'Açıklama metni', trackingQuery: 'Takip kodu', domains: 'Alan adları', closedLinks: 'Kapanan bağlantı',
+    provider: 'Sağlayıcı', enabled: 'Bağlantı açık', environment: 'Ortam', partnerId: 'Partner', dailyLimit: 'Günlük çağrı sınırı', keepMinutes: 'Fiyat saklama süresi', comparison: 'Fiyat kıyası hakkı', aiUse: 'Yapay zekâ kullanım hakkı', rightsNote: 'Hak notu', rightsReviewedAt: 'Şartların okunduğu gün', keySet: 'Anahtar kayıtlı', keyChanged: 'Anahtar değişti', term: 'Aranan', destination: 'Yer', productCode: 'Ürün kodu', productId: 'Ürün', linkId: 'Bağlantı',
   },
   validation: {
     required: 'Bu alan zorunlu.', type: 'Değerin türü yanlış.', min: 'Değer çok küçük.', max: 'Değer çok büyük.', min_length: 'Metin çok kısa.', max_length: 'Metin çok uzun.',
@@ -135,12 +136,13 @@ export const catalogCodesTr: CatalogCodes = {
     'outbound.partner.create': 'Partner eklendi', 'outbound.partner.update': 'Partner değiştirildi',
     'outbound.allowed_domain.request': 'Alan adı istendi', 'outbound.allowed_domain.add': 'Alan adı onaylandı', 'outbound.allowed_domain.reject': 'Alan adı isteği reddedildi',
     'outbound.allowed_domain.withdraw': 'Alan adı isteği geri çekildi', 'outbound.allowed_domain.revoke': 'Alan adı iptal edildi',
+    'outbound.provider.update': 'Sağlayıcı ayarı değiştirildi', 'outbound.provider.request': 'Sağlayıcıya istek gönderildi', 'outbound.provider.link': 'Sağlayıcı ürünü bağlandı',
     'research.rule.create': 'Aday kuralı eklendi', 'research.rule.update': 'Aday kuralı değiştirildi', 'research.rule.delete': 'Aday kuralı silindi', 'research.rule.run': 'Aday kuralı elle çalıştırıldı',
     'research.candidate.reject': 'Aday reddedildi', 'research.candidate.restore': 'Aday geri alındı', 'research.candidate.convert': 'Aday taslağa dönüştürüldü',
   },
   auditObject: {
     place: 'Tesis', unit: 'Birim', experience: 'Aktivite', season: 'Sezon', contact: 'İletişim kanalı', contact_channel: 'İletişim kanalı', license: 'Belge', price: 'Fiyat gözlemi',
-    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', candidate: 'Aday tesis',
+    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', provider: 'Sağlayıcı', provider_request: 'Sağlayıcı isteği', provider_product: 'Sağlayıcı ürünü', candidate: 'Aday tesis',
   },
   auditVerb: {
     create: 'eklendi', add: 'eklendi', update: 'değiştirildi', delete: 'silindi', put: 'kaydedildi', suspend: 'yayından kaldırıldı', archive: 'arşivlendi', submit: 'onaya gönderildi', approve: 'onaylandı',
@@ -228,6 +230,7 @@ export const catalogCodesEn: CatalogCodes = {
     status: 'Status', suspensionReason: 'Reason it went offline', licenseType: 'Licence type', licenseNumber: 'Licence number', holderName: 'Name on the licence',
     depositPercent: 'Deposit percentage', depositDueDays: 'Deposit due (days)', freeCancellationDays: 'Free cancellation (days)',
     label: 'Link name', url: 'Address', active: 'On', disclosure: 'Disclosure text', trackingQuery: 'Tracking code', domains: 'Domains', closedLinks: 'Links switched off',
+    provider: 'Provider', enabled: 'Connection on', environment: 'Environment', partnerId: 'Partner', dailyLimit: 'Daily call limit', keepMinutes: 'Price keeping time', comparison: 'Right to compare prices', aiUse: 'Right to use with AI', rightsNote: 'Note on rights', rightsReviewedAt: 'Terms read on', keySet: 'Key saved', keyChanged: 'Key changed', term: 'Search text', destination: 'Area', productCode: 'Product code', productId: 'Product', linkId: 'Link',
   },
   validation: {
     required: 'This field is required.', type: 'The value has the wrong type.', min: 'The value is too small.', max: 'The value is too large.', min_length: 'The text is too short.', max_length: 'The text is too long.',
@@ -244,12 +247,13 @@ export const catalogCodesEn: CatalogCodes = {
     'outbound.partner.create': 'Partner added', 'outbound.partner.update': 'Partner changed',
     'outbound.allowed_domain.request': 'Domain requested', 'outbound.allowed_domain.add': 'Domain approved', 'outbound.allowed_domain.reject': 'Domain request rejected',
     'outbound.allowed_domain.withdraw': 'Domain request withdrawn', 'outbound.allowed_domain.revoke': 'Domain revoked',
+    'outbound.provider.update': 'Provider setting changed', 'outbound.provider.request': 'Request sent to the provider', 'outbound.provider.link': 'Provider product linked',
     'research.rule.create': 'Candidate rule added', 'research.rule.update': 'Candidate rule changed', 'research.rule.delete': 'Candidate rule deleted', 'research.rule.run': 'Candidate rule run by hand',
     'research.candidate.reject': 'Candidate rejected', 'research.candidate.restore': 'Candidate decision undone', 'research.candidate.convert': 'Candidate turned into a draft',
   },
   auditObject: {
     place: 'Place', unit: 'Unit', experience: 'Activity', season: 'Season', contact: 'Contact channel', contact_channel: 'Contact channel', license: 'Licence', price: 'Price observation',
-    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', candidate: 'Place candidate',
+    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', provider: 'Provider', provider_request: 'Provider request', provider_product: 'Provider product', candidate: 'Place candidate',
   },
   auditVerb: {
     create: 'added', add: 'added', update: 'changed', delete: 'deleted', put: 'saved', suspend: 'taken offline', archive: 'archived', submit: 'submitted for approval', approve: 'approved',

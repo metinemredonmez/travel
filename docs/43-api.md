@@ -2459,7 +2459,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `edge` | `/r/{token}`, `/og/...` | IP | 120/dk (CDN'de) | Varsayım |
 | Global | Bütün `/v1` | — | Radar 20/sn tepe; aşımda 503 `service-unavailable` + `Retry-After` | NFR-02 |
 
-Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload` (saatte 180, günde 900 istek; bir dosya üç istek harcar, yani saatte 60, günde 300 dosya; Varsayım).
+Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload` (saatte 180, günde 900 istek; bir dosya üç istek harcar, yani saatte 60, günde 300 dosya; Varsayım). `admin-provider` (sağlayıcıya çağrı doğuran istek; dakikada 20, saatte 200; sayaç deposu yokken istek reddedilir; Varsayım).
 
 Şifreli girişin hesap anahtarlı sınıfları (21.12.2026; `apps/api/src/platform/rate-limit.ts`, sayılar Varsayım; ayrıntı §10): `admin-password-pair` (kimlik + IP; 10 / 15 dk), `admin-password-account` (kimlik; 50 / saat ve 200 / gün), `admin-password-code` (girişte hesap başına kod denemesi; 8 / 10 dk ve 100 / gün), `admin-password-device` (bilinen cihaz, şifre adımı; 10 / 15 dk ve 50 / gün), `admin-password-code-device` (bilinen cihaz, kod adımı; 8 / 10 dk ve 50 / gün), `admin-password-reauth` (açık oturumda yeniden doğrulama; 8 / 10 dk ve 100 / gün). Altısı da sayaç deposu yokken isteği reddeder.
 
@@ -2862,6 +2862,15 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 61q | GET | `/admin/v1/place-candidates/{candidateId}` | Aday ayrıntısı | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-17 | AZ-01 |
 | 61r | POST | `/admin/v1/place-candidates/{candidateId}/reject` | Adayı reddet | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-17 | BUS-02, DAT-05, LOG-01 |
 | 61s | POST | `/admin/v1/place-candidates/{candidateId}/restore` | Adayı geri al | admin oturumu (SSO + MFA) | `ops_editor` | — | `admin-write` | — | ADM-17 | BUS-02, LOG-01 |
+| 61t | GET | `/admin/v1/providers` | Ürün sağlayıcıları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01, KEY-01 |
+| 61u | PATCH | `/admin/v1/providers/{providerCode}` | Sağlayıcı ayarı ve anahtarı (yeniden doğrulama) | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | — | ADM-18 | KEY-01, AZ-05, LOG-01, BUS-02 |
+| 61v | GET | `/admin/v1/providers/{providerCode}/destinations` | Sağlayıcının yer listesi | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01 |
+| 61w | POST | `/admin/v1/providers/{providerCode}/requests` | Sağlayıcıdan iste (bağlantı denemesi yalnız `admin`) | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-provider` | — | ADM-18 | RES-01, AZ-05, INP-01, LOG-01 |
+| 61x | GET | `/admin/v1/provider-requests/{requestId}` | İsteğin sonucu | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01, DAT-05 |
+| 61y | GET | `/admin/v1/provider-products` | Bağlı ürünler | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01 |
+| 61z | POST | `/admin/v1/provider-products` | Ürünü tesise bağla | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-18 | EXT-01, AZ-05, BUS-01, LOG-01 |
+| 61aa | GET | `/admin/v1/provider-calls` | Sağlayıcı çağrıları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01 |
+| 61ab | GET | `/admin/v1/provider-bookings` | Satış bildirimleri | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01, DAT-01 |
 | 62 | GET | `/admin/v1/beta-invites` | Beta davet kodları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | AZ-01 |
 | 63 | POST | `/admin/v1/beta-invites` | Beta davet kodu üret | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
 | 64 | DELETE | `/admin/v1/beta-invites/{betaInviteId}` | Beta kodunu iptal et | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
@@ -3184,6 +3193,18 @@ Kod: `apps/api/src/modules/backoffice/research`, zamanlanmış iş `apps/api/src
 - **Yetki:** kuralı `ops_editor` ve `admin` yazar; aday kararını yalnız `ops_editor` verir; `ops_verifier` okur.
 - **Kaynak yükleme panelde değildir.** Veriyi operatör komutu yükler: `load-places <dosya> --release <sürüm>`. Komut ağa çıkmaz; dosyayı kişi indirir. Bölgelerimizin dışındaki yerler ve e-posta adresleri alınmaz.
 - **Test.** `admin-candidates.int.test.ts`, `candidate-import.int.test.ts`, `unit/research-admin.unit.test.ts`, `migrations.int.test.ts` (0076), `packages/db/test/places.unit.test.ts`.
+
+**Sağlayıcılar (ADM-18; A-23; 24.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/outbound` (`providers.controller.ts`, `provider-data.controller.ts`), sağlayıcı istemcisi ve işler `apps/api/src/modules/outbound/providers`; şema [41-data-model.md](41-data-model.md) §3.8 (0077). İlk sağlayıcı Viator (Karar 37).
+
+- **Panel dışarı çıkmaz.** `POST …/requests` bir istek satırı ve olay yazar, 202 döner; çağrıyı worker yapar. Panel sonucu `GET /admin/v1/provider-requests/{requestId}` ile sorar. Aynı arama 5 dakikadan uzun ömrü kalan bir sonuç varken yeni çağrı doğurmaz.
+- **Anahtar** yalnız yazılır: yanıtta var mı ve son dört karakteri döner. Ayar değişikliği yeniden doğrulama ve `version` ister (409).
+- **Bağlama** adresi istemciden almaz. İstemci istek kimliğini ve ürün kodunu gönderir; adres sunucudaki arama sonucundan okunur ve partnerin onaylı alan adına gitmek zorundadır (EXT-01). Yalnız gerçek ortamın sonucu bağlanır.
+- **Fiyat yalnız paneldedir.** Müşteri API'si, radar, plan ve yapay zekâ sağlayıcı verisini göremez (İL-11). Sitede gösterim ayrı iştir (G-115 kalan).
+- **Hata kodları** (`errorCode`): `auth`, `rate_limited`, `unavailable`, `timeout`, `network`, `rejected`, `http_error`, `bad_response`, `too_large`, `not_found`; çağrı hiç yapılmadıysa `disabled`, `no_key`, `key_unreadable`, `waiting`, `daily_limit`, `circuit_open`, `stale`.
+- **Satış bildirimi** affiliate satışının olayıdır, rezervasyon değildir: tutar, komisyon ve kişi bilgisi taşımaz.
+- **Test.** `offer-provider.int.test.ts`, `admin-providers.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/offer-provider.unit.test.ts`, `unit/provider-admin.unit.test.ts`, `migrations.int.test.ts` (0077). Hepsi sahte sağlayıcıyla (`test/support/viator-stub.ts`); gerçek Viator'a istek gitmez.
 
 **Dış bağlantı ve affiliate (ADM-05; A-13; 24.12.2026):**
 

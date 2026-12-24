@@ -71,6 +71,8 @@ export function useTestEnv(overrides: Record<string, string> = {}): void {
   process.env.INTEGRATION_SECRET_KEK_VERSION = '1';
   // SMS sağlayıcısı testte gerçek adrese gitmez; sahte sağlayıcıyı kullanan test kendi yerel adresini verir.
   delete process.env.SMS_PROVIDER_TEST_BASE_URL;
+  // Ürün sağlayıcısı (ADM-18) da öyle: sağlayıcı kapalı doğar, taklidi kullanan test adresini kendisi verir.
+  delete process.env.PROVIDER_TEST_BASE_URL;
   // Vekil arkası (G-101): testte varsayılan hiçbir vekile güvenilmez; vekil davranışını sınayan test listeyi kendisi verir.
   delete process.env.TRUSTED_PROXY_ADDRESSES;
   process.env.DATABASE_URL_WORKER =

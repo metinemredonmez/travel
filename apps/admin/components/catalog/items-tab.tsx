@@ -118,8 +118,8 @@ export function ItemsTab<T extends { id: string }>({ place, item, onItem, onChan
  * Çekmecedeki formun gövdesi: Enter ile gönderim, çakışma seçimi, hata özeti ve kaydet düğmesi.
  * `blocked`: gönderim şimdi anlamsız (değişiklik yok, alan hatalı); girişler açık kalır.
  */
-export function ItemForm<T extends object>({ onSubmit, busy, blocked = false, failure, known, draft, labels, children }: {
-  onSubmit: () => void; busy: boolean; blocked?: boolean; failure: WriteFailure | null; known: (pointer: string) => boolean; draft?: Draft<T>; labels?: Record<string, string>; children: ReactNode;
+export function ItemForm<T extends object>({ onSubmit, busy, blocked = false, failure, known, draft, labels, submit, children }: {
+  onSubmit: () => void; busy: boolean; blocked?: boolean; failure: WriteFailure | null; known: (pointer: string) => boolean; draft?: Draft<T>; labels?: Record<string, string>; submit?: string; children: ReactNode;
 }) {
   const { t } = useCatalog();
   const stop = blocked || (draft?.conflicts.length ?? 0) > 0;
@@ -130,7 +130,7 @@ export function ItemForm<T extends object>({ onSubmit, busy, blocked = false, fa
       {draft && <Conflicts draft={draft} {...(labels === undefined ? {} : { labels })} />}
       <button type="submit" className="ig-primary self-start" disabled={busy || stop}>
         <Icons.Check size={16} />
-        {t.save}
+        {submit ?? t.save}
       </button>
     </Form>
   );

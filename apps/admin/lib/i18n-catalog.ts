@@ -3,6 +3,7 @@
 import { catalogCodesEn, catalogCodesTr } from './catalog-codes.ts';
 import { candidatesEn, candidatesTr } from './i18n-candidates.ts';
 import { outboundEn, outboundTr } from './i18n-outbound.ts';
+import { providersEn, providersTr } from './i18n-providers.ts';
 
 export const catalogTr = {
   catalogCodes: catalogCodesTr,
@@ -556,6 +557,7 @@ export const catalogTr = {
       noChange: 'Bu işlemde değişen alan kaydı yok.',
     },
     outbound: outboundTr,
+    providers: providersTr,
     candidates: candidatesTr,
     plannedTabs: {
       reports: 'Kullanıcıların "bu bilgi yanlış" bildirimleri ve verilen kararlar burada görünecek.',
@@ -1117,6 +1119,7 @@ export const catalogEn: CatalogMessages = {
       noChange: 'No changed fields are recorded for this action.',
     },
     outbound: outboundEn,
+    providers: providersEn,
     candidates: candidatesEn,
     plannedTabs: {
       reports: 'Reports from users that say "this information is wrong", and the decisions on them, will be shown here.',

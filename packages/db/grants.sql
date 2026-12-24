@@ -607,6 +607,21 @@ GRANT EXECUTE ON FUNCTION outbound.admin_create_partner(uuid, text, text, text, 
   outbound.admin_create_link(uuid, uuid, uuid, text, uuid, text, text, text, inet),
   outbound.admin_update_link(uuid, uuid, text, text, boolean, integer, text, inet),
   outbound.admin_delete_link(uuid, uuid, integer, text, inet) TO app_admin;
+
+-- ADM-18 (0077): sağlayıcılar. Panel anahtarın zarfını okuyamaz (yalnız görünüm ve fonksiyon); app_api hiçbirini göremez.
+GRANT SELECT ON outbound.v_admin_provider, outbound.v_admin_provider_product, outbound.v_admin_provider_request, outbound.provider_destination,
+  outbound.provider_call, outbound.provider_booking TO app_admin;
+GRANT EXECUTE ON FUNCTION outbound.admin_save_provider(uuid, text, integer, jsonb, uuid, bytea, bytea, integer, text, boolean, text, inet),
+  outbound.admin_request_provider(uuid, uuid, text, text, uuid, uuid, text, text, text, text, inet),
+  outbound.admin_link_product(uuid, uuid, text, uuid, text, text, inet) TO app_admin;
+GRANT USAGE ON SCHEMA outbound TO app_worker;
+GRANT SELECT ON outbound.provider, outbound.provider_request, outbound.provider_product, outbound.provider_call TO app_worker;
+GRANT UPDATE (blocked_until, last_ok_at, last_error_at, last_error_code, destinations_at, bookings_at) ON outbound.provider TO app_worker;
+GRANT UPDATE (status, error_code, retry_at, total, result, finished_at, expires_at) ON outbound.provider_request TO app_worker;
+GRANT UPDATE (status, checked_at, from_price, currency, rating, review_count, offer_at, offer_expires_at) ON outbound.provider_product TO app_worker;
+GRANT INSERT ON outbound.provider_call TO app_worker;
+GRANT SELECT, INSERT, DELETE ON outbound.provider_destination TO app_worker;
+GRANT EXECUTE ON FUNCTION outbound.record_provider_booking(text, text, text, text, date, text, timestamptz), outbound.sweep_provider_data() TO app_worker;
 -- Aday tesisler (0076, ADM-17; İL-11, AZ-05): kaynak kayıtlarının tamamını (`source_place`) panel okumaz, tür kodlarını fonksiyonla
 -- görür. Yazma yalnız fonksiyonlarla. Worker yalnız zamanı gelen kuralı çalıştırır; app_api şemayı hiç göremez.
 REVOKE ALL ON ALL TABLES IN SCHEMA research FROM app_api, app_worker, app_admin;

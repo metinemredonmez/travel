@@ -58,11 +58,11 @@ export function urlProblem(raw: string): UrlProblem | null {
 export const defaultDisclosure = (name: string): string => `Partner: ${name.trim()} · Bu bağlantıdan komisyon alabiliriz`;
 
 export type LinkState = OutboundLink['state'];
-export const LINK_STATES: readonly LinkState[] = ['live', 'disabled', 'domain_revoked', 'domain_not_approved', 'partner_paused', 'partner_domain', 'place_hidden', 'source_hidden'];
-/** Kapalı ve yayında olmayan tesis beklenen durumdur; ötekiler elle düzeltilmesi gereken engeldir. */
+export const LINK_STATES: readonly LinkState[] = ['live', 'disabled', 'domain_revoked', 'domain_not_approved', 'partner_paused', 'partner_domain', 'place_hidden', 'source_hidden', 'product_inactive'];
+/** Kapalı, yayında olmayan tesis ve satışta olmayan ürün beklenen durumdur; ötekiler elle düzeltilmesi gereken engeldir. */
 export function linkTone(state: LinkState): 'pos' | 'neutral' | 'warn' | 'neg' {
   if (state === 'live') return 'pos';
-  if (state === 'disabled' || state === 'place_hidden' || state === 'source_hidden') return 'neutral';
+  if (state === 'disabled' || state === 'place_hidden' || state === 'source_hidden' || state === 'product_inactive') return 'neutral';
   return state === 'domain_revoked' ? 'neg' : 'warn';
 }
 

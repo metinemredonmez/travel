@@ -60,6 +60,16 @@ export type AffiliatePartner = AdminSchemas['AffiliatePartner'];
 export type OutboundLink = AdminSchemas['AdminOutboundLink'];
 export type OutboundDomain = AdminSchemas['OutboundDomain'];
 export type DomainRequest = AdminSchemas['DomainRequest'];
+export type OfferProvider = AdminSchemas['OfferProvider'];
+export type OfferProviderCode = AdminSchemas['OfferProviderCode'];
+export type OfferProviderPatch = AdminSchemas['OfferProviderPatch'];
+export type ProviderDestination = AdminSchemas['ProviderDestination'];
+export type ProviderRequest = AdminSchemas['ProviderRequest'];
+export type ProviderRequestInput = AdminSchemas['ProviderRequestInput'];
+export type ProviderItem = AdminSchemas['ProviderItem'];
+export type ProviderProduct = AdminSchemas['ProviderProduct'];
+export type ProviderCall = AdminSchemas['ProviderCall'];
+export type ProviderBooking = AdminSchemas['ProviderBooking'];
 export type ImportSource = AdminSchemas['ImportSource'];
 export type ImportRule = AdminSchemas['ImportRule'];
 export type ImportRuleInput = AdminSchemas['ImportRuleInput'];
@@ -429,6 +439,17 @@ export const api = {
     call<DomainRequest>('POST', `/admin/v1/outbound-domain-requests/${seg(requestId)}/reject`, input),
   withdrawDomainRequest: (requestId: string, input: AdminSchemas['DomainNoteInput']) =>
     call<DomainRequest>('POST', `/admin/v1/outbound-domain-requests/${seg(requestId)}/withdraw`, input),
+  // A-23 Sağlayıcılar (ADM-18). Anahtar yalnız gönderilir; yanıtta son dört karakteri döner. Sağlayıcıyı worker çağırır:
+  // istek yazılır, sonucu `providerRequest` ile beklenir.
+  offerProviders: async () => (await call<{ items: OfferProvider[] }>('GET', '/admin/v1/providers')).items,
+  updateOfferProvider: (code: OfferProviderCode, input: OfferProviderPatch) => call<OfferProvider>('PATCH', `/admin/v1/providers/${seg(code)}`, input),
+  providerDestinations: async (code: OfferProviderCode) => (await call<{ items: ProviderDestination[] }>('GET', `/admin/v1/providers/${seg(code)}/destinations`)).items,
+  createProviderRequest: (code: OfferProviderCode, input: ProviderRequestInput) => call<ProviderRequest>('POST', `/admin/v1/providers/${seg(code)}/requests`, input),
+  providerRequest: (requestId: string, auto = false) => call<ProviderRequest>('GET', `/admin/v1/provider-requests/${seg(requestId)}`, undefined, auto),
+  providerProducts: (q: { status?: string; q?: string; cursor?: string }) => call<Page<ProviderProduct>>('GET', `/admin/v1/provider-products?${qs({ ...q, limit: '50' })}`),
+  linkProviderProduct: (input: AdminSchemas['ProviderProductInput']) => call<ProviderProduct>('POST', '/admin/v1/provider-products', input),
+  providerCalls: (q: { operation?: string; outcome?: string; cursor?: string }) => call<Page<ProviderCall>>('GET', `/admin/v1/provider-calls?${qs({ ...q, limit: '50' })}`),
+  providerBookings: (q: { event?: string; cursor?: string }) => call<Page<ProviderBooking>>('GET', `/admin/v1/provider-bookings?${qs({ ...q, limit: '50' })}`),
   /** Kanıtın 60 saniyelik adresi; her açılış denetim kaydına yazılır. */
   evidenceUrl: async (mediaId: string) => ownMediaUrl((await call<AdminSchemas['SignedDownload']>('POST', `/admin/v1/media/${seg(mediaId)}/download-url`)).url),
   logout: async () => {

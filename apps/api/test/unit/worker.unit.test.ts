@@ -146,6 +146,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'push.queued': { notificationId: '0190a000-0000-7000-8000-00000000000c', deviceId: '0190a000-0000-7000-8000-00000000000d' },
     'sms.queued': { smsOutboxId: '0190a000-0000-7000-8000-00000000000e' },
     'media.uploaded': { mediaId: '0190a000-0000-7000-8000-00000000000f' },
+    'provider.requested': { providerRequestId: '0190a000-0000-7000-8000-000000000010' },
   };
   for (const type of Object.keys(ROUTES) as EventType[]) {
     assert.deepEqual(validateEventPayload(type, samples[type]), [], `${type}: örnek yük kayda uymuyor`);

@@ -80,7 +80,7 @@ test('geri alma yetki dosyaları: yalnız GRANT/REVOKE, var olan bir sürüme ba
   assert.equal(onlyPrivilegeStatements('ALTER ROLE app_api SUPERUSER;'), false);
   const migrations = await loadMigrations(fileURLToPath(new URL('../migrations', import.meta.url)));
   const real = await loadRollbackGrants(fileURLToPath(new URL('../rollback-grants', import.meta.url)), migrations);
-  assert.deepEqual([...real.keys()], ['0058', '0059', '0075']);
+  assert.deepEqual([...real.keys()], ['0058', '0059', '0075', '0077']);
   const tmp = await mkdtemp(join(tmpdir(), 'rollback-'));
   try {
     assert.equal((await loadRollbackGrants(join(tmp, 'yok'), migrations)).size, 0, 'dizin yoksa dosya yok');

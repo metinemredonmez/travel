@@ -107,7 +107,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 | `radar` | radar | `ranking_version`, `radar_search`, `plan_suggestion`, `plan_share` |
 | `trips` | trips | `trip`, `trip_status_transition`, `trip_member`, `member_constraint`, `trip_invite`, `poll`, `poll_option`, `vote`, `member_merge_request`, `trip_decision`, `cost_estimate`, `cost_manual_item`, `cost_activity_participant`, `cost_allocation_override`, `itinerary_item`, `checklist_item` |
 | `ledger` | ledger | `expense`, `expense_share`, `expense_revision`, `transfer`, `payout_info` |
-| `outbound` | outbound | `allowed_domain`, `affiliate_partner`, `outbound_link`, `outbound_click` |
+| `outbound` | outbound | `allowed_domain`, `affiliate_partner`, `outbound_link`, `outbound_click`; `provider`, `provider_destination`, `provider_product`, `provider_request`, `provider_call`, `provider_booking` (0077) |
 | `assistant` | assistant | `model_price`, `prompt_version`, `ai_call_ledger`, `ai_budget_counter`, `ai_eval_sample` (öneri) |
 | `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token`, `sms_outbox` |
 | `media` | media | `media` |
@@ -3087,6 +3087,14 @@ LEFT JOIN (SELECT trip_id, to_member_id AS member_id, sum(amount_kurus) AS recei
     - Okuma `v_admin_link`, `v_admin_partner`, `v_admin_domain`; yazma `admin_create_partner`, `admin_update_partner`, `admin_request_domain`, `admin_decide_domain`, `admin_revoke_domain`, `admin_create_link`, `admin_update_link`, `admin_delete_link`. Aktör, rol ve yeniden doğrulama oturumdan okunur; her yazma aynı transaction'da denetim kaydı bırakır (LOG-01).
     - Bağlantı silinince tıklama satırları kalır; `/r` adresi 404 döner.
     - Geri alma: `down` görünümü 0007'deki hâline döndürür; `app_api` okuma yetkisi `rollback-grants/0075.sql` ile geri verilir.
+  - **Sağlayıcı katmanı (ADM-18, `0077_offer_provider.sql`, 24.12.2026):**
+    - `provider`: sağlayıcı başına tek satır (ilk sağlayıcı `viator`): partner, ortam (`sandbox`, `production`), günlük çağrı sınırı (10–5000), saklama süresi (5–60 dakika), hak kaydı (kıyas ve yapay zekâ izni, not, okunduğu gün), zarf içinde API anahtarı ve worker'ın yazdığı durum. Anahtar, partner ya da okunma günü yoksa `enabled` olamaz.
+    - `provider_destination`: sağlayıcının Türkiye'deki yerleri; liste bütün olarak değişir.
+    - `provider_product`: tesise bağlanan ürün; ürün kodu, bağlantı, satışta mı ve süresi dolunca silinen fiyat ile puan. Adresi sağlayıcı verir, panelden değiştirilemez.
+    - `provider_request`: panelin isteği ve kısa ömürlü sonucu (en çok 60 dakika). `provider_call`: her çağrının sonucu, süresi ve kalan hakkı; 30 gün; istek ve yanıt içeriği ile anahtar yazılmaz. `provider_booking`: satış bildirimi; olay, ürün, gezi günü, tesis; 25 ay; rezervasyon numarası ve kişi bilgisi yoktur (DAT-01).
+    - Yayın görünümü satıştan kalkan ürünün bağlantısını gizler; ürün dönünce bağlantı da döner.
+    - Yetki: `app_api` bu tabloların hiçbirini göremez (İL-11). `app_admin` yalnız `v_admin_provider*` görünümlerini, yer listesini, çağrı ve satış kayıtlarını okur; zarflı anahtarı okuyamaz. Yazma `admin_save_provider`, `admin_request_provider`, `admin_link_product` ile. `app_worker` durumu, sonucu ve fiyatı yazar; satış bildirimi ve saklama `record_provider_booking`, `sweep_provider_data` ile.
+    - Geri alma: `down` tabloları siler; ürün bağlantıları elle eklenmiş affiliate bağlantısı olarak kalır. Okuma yetkileri `rollback-grants/0077.sql` ile geri verilir.
   - Sentetik fikstür kanal ve bağlantı içerir; numaralar atanamayan `+90 000` aralığında, web adresleri `.test` alan adında, Instagram hesap adları art arda nokta içerir (Instagram'da geçersiz), partner `[TEST]` önekli ve `partner.test` alan adında.
 
 ---
@@ -5014,6 +5022,9 @@ sequenceDiagram
 | `ledger.payout_info` | SIUD (RLS: yalnız kendi; okuma §13.2 kuralı) | **—** | F (`ledger.purge_payout_info(user_id)`) | — |
 | `outbound.allowed_domain`, `affiliate_partner`, `outbound_link`, `partner_domain`, `domain_request` | — (yalnız `v_published_link` S) | — (0075: yalnız `v_admin_*` ve `domain_request` S, `admin_*` fonksiyonları) | — | — |
 | `outbound.outbound_click` | I | S | SU (anonimleştirme) | — |
+| `outbound.provider`, `provider_product`, `provider_request` (0077) | — | — (yalnız `v_admin_provider*` ve `admin_*` fonksiyonları) | S; U (durum, sonuç ve fiyat sütunları) | — |
+| `outbound.provider_destination` (0077) | — | S | SID | — |
+| `outbound.provider_call`, `provider_booking` (0077) | — | S | çağrı SI; satış F (`record_provider_booking`); saklama F (`sweep_provider_data`) | — |
 | `assistant.model_price`, `prompt_version` | S | SIU | S | — |
 | `assistant.ai_call_ledger`, `ai_budget_counter` | SIU | S | SIUD | — |
 | `assistant.ai_eval_sample` | I | S | SD | — |

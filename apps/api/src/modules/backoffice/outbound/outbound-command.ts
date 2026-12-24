@@ -17,6 +17,7 @@ const STATE: Record<string, string> = {
   domain_revoked: 'Bu alan adı zaten iptal edildi.',
   link_channel: 'Bu bağlantı tesisin iletişim kanalından gelir; numara, hesap ya da web adresi İletişim sekmesinden değişir.',
   place_archived: 'Arşivlenen tesise bağlantı eklenemez.',
+  link_provider: 'Bu bağlantının adresini sağlayıcı verir ve değiştirilemez. Başka bir ürün için Sağlayıcılar sayfasından yeni ürün bağlayın.',
 };
 const FIELD: Record<string, FieldError> = {
   partner_terms: { pointer: '/termsReviewed', code: 'invariant', detail: 'Partner, şartları okunmadan etkinleşmez.' },

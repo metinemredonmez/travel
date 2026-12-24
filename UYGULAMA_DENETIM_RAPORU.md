@@ -1942,6 +1942,52 @@ Ekran görüntüleri: `docs/denetim/2026-12-24/adm-17-01-adaylar.jpg` … `adm-1
 - Kaynağın yeni sürümü elle yüklenir; kendiliğinden indirme yok.
 - Aday yalnız ipucudur: fiyat, fotoğraf ve müsaitlik getirmez. Canlı fiyat G-24 ve G-116 ile gelir.
 
+## 31. Sağlayıcılar (ADM-18; 24.12.2026)
+
+Ortam: yerel `api-admin`, worker, PostgreSQL ve Valkey; başsız Chrome. Hesaplar: veri giren, doğrulayan ve yönetici; üçü aynı
+anda açık. Viator'ın yerinde bu makinede çalışan sahte bir sunucu vardı; gerçek Viator'a istek gitmedi, anahtar örnektir.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-23 Bağlantı | Partner ve anahtar olmadan açma, sınır dışı sayı, yanlış anahtar, doğru anahtar, deneme ve gerçek ortam, "Bağlantıyı dene" | Eksikler alanın altında yazıyor; yanlış anahtarda "Hata var", doğruda "Çalışıyor"; Türkiye'deki yerler listelendi |
+| A-23 Anahtar | Kaydettikten sonra alan, silme onayı | Alan boş, yalnız son dört karakter görünüyor; silince bağlantı kapandı |
+| A-23 Ürün bul | Boş form, yer ve kelimeyle arama, sonucu tesise bağlama, adsız bağlama, sekme değiştirip dönme | Çalışıyor; deneme ortamının sonucu bağlanamıyor ve nedeni yazıyor |
+| A-23 Bağlı ürünler | Arama, durum süzgeci, "Fiyata bak", kaldırma, CSV | Çalışıyor; kaldırma onayla |
+| A-13 Dış bağlantılar | Sağlayıcı ürününün bağlantısı | Adı ve açık olup olmadığı değişir, adresi değişmez; ürüne bağlantı var |
+| Satıştan kalkan ürün | Sahte sunucuda ürün kapatıldı, takip işi A-14'ten elle çalıştırıldı | Bağlantı "Ürün satışta değil" oldu ve sitedeki listeden çıktı |
+| Satış bildirimleri | Tesisi belli, tesisi belirsiz ve iptal edilen satış | Üçü de geldi; tesis kampanya kodundan bulundu |
+| Çağrı kaydı | Süzgeç, ayrıntı, CSV | Çalışıyor; anahtar ve içerik yazmıyor |
+| Sağlayıcı "yavaşla" derse (429) | 45 saniyelik bekleme isteği | Kart "Bekliyor" oldu; ikinci deneme sağlayıcıya hiç gitmedi |
+| İki kişi aynı ayarı değiştirirse | Başka oturumda kaydedilen ayar | 409; güncel hâl yüklendi, kişiye söylendi |
+| Roller | Veri giren ayarı değiştiremez, yönetici ürün bağlayamaz | Ekran nedenini yazıyor; sunucu da reddediyor (`admin-providers.int`, `admin-security-matrix.int`) |
+| Görünüm | İngilizce ve koyu tema | Çalışıyor; Türkçe kalan metin yok |
+| Diğer panel sayfaları | 22 menü sayfası yönetici hesabıyla açıldı | Konsol hatası ve başarısız istek yok (girişten önceki beklenen 401 ve çakışma denemesindeki 409 hariç) |
+
+**Tur sırasında bulunup düzeltilenler:**
+- **Kaydedilmemiş ayar varken sekme değiştirilince soru çıkmıyordu.** Sayfa adresi sekmesiz açıldığında (`/saglayicilar`) ilk geçiş denetlenmiyordu. Hata ortak adres yardımcısındaydı (`apps/admin/lib/use-hash.ts`); sekmeli bütün sayfaları etkiliyordu, orada düzeltildi.
+- Bağlantı sayfasında ayarlar ekranın altında kalıyordu; yönetici için sol sütuna alındı.
+- Arama düğmesinin yanında "3 ürün var; ilk 3 tanesi" gibi gereksiz sayı yazıyordu; hepsi gösteriliyorsa yalnız sayı yazıyor.
+- CSV'de iki sütunun adı da "Satış" idi; "Satış durumu" ve "Satıldı bildirimi" oldu.
+- Fiyatın aramada TL, tek ürün bakışında turu düzenleyenin para biriminde geldiği ekranda yazıyor; çevrilmiyor.
+
+**Testler:** API birim 447/447, API entegrasyon 472/472, veritabanı 113/113, panel 79/79. @@CI@@
+
+Ekran görüntüleri: `docs/denetim/2026-12-24/adm-18-01-baglanti.jpg` … `adm-18-11-ingilizce-koyu.jpg`.
+
+### Test edilmedi
+
+- **Gerçek Viator.** Hesap ve anahtar yok; gerçek yanıtın belgedekiyle aynı olduğu, pilot bölgede kaç ürün çıktığı ve satış bildiriminin gelişi görülmedi.
+- Üretim sunucusu; Safari ve Firefox; CSV dosyasının Excel'de açılışı.
+
+### Kalan
+
+- Fiyat ve teklif kutusu sitede yok; ürün sitede yalnız bağlantı olarak görünür.
+- İkinci sağlayıcı (Nuitée, G-116) aynı katmana bağdaştırıcı olarak eklenir.
+- Viator'ın affiliate sözleşmesi okunmadı; kıyas ve yapay zekâ izni "Bilinmiyor" durur **[HUKUK-UZMAN]**.
+- TÜRSAB'ın erişim engeli istediği siteler arasında Viator da var (PAZAR §13.5); canlıya açmadan önce avukata sorulmalı **[HUKUK-UZMAN]**.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

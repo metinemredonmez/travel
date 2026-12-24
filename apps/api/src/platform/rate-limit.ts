@@ -222,6 +222,9 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
   // Yeniden doğrulama isteyen işlemler: dakikada 10 (43-api §10, Varsayım).
   'admin-sensitive': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
+  // Dış sağlayıcıdan istek (ADM-18, RES-01): her istek sağlayıcının kotasından düşer. Sağlayıcının günlük sınırını worker ayrıca
+  // uygular (0077 `daily_limit`). Değerler Varsayım.
+  'admin-provider': { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 200, windowSeconds: 3_600 }], onStoreError: 'deny' },
   // Medya yükleme (ADM-03, RES-01): bir dosya üç istek harcar (bilet, dosya, tamamlama); saatte 60, günde 300 dosya (Varsayım).
   'admin-upload': { windows: [{ limit: 180, windowSeconds: 3_600 }, { limit: 900, windowSeconds: 86_400 }], onStoreError: 'deny' },
 };

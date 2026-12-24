@@ -486,6 +486,7 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'media-sweep',
       'weekly-freshness-digest',
       'candidate-import',
+      'provider-sync',
     ]);
     assert.deepEqual(result.removed, ['email-sweep/eski-is']);
     // AI defteri süpürmesi 5 dakikada bir (AI-03).
@@ -500,6 +501,9 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     // Aday tesis kuralları 15 dakikada bir (ADM-17).
     const candidates = await (await queues.queue('candidate-import')).getJobSchedulers(0, -1);
     assert.deepEqual(candidates.map((s) => [s.key, s.pattern, s.tz]), [['candidate-import', '*/15 * * * *', 'Europe/Istanbul']]);
+    // Sağlayıcı bakımı 15 dakikada bir (ADM-18).
+    const providers = await (await queues.queue('provider-sync')).getJobSchedulers(0, -1);
+    assert.deepEqual(providers.map((s) => [s.key, s.pattern, s.tz]), [['provider-sync', '*/15 * * * *', 'Europe/Istanbul']]);
     // Analitik saklaması günlük (PLT-01).
     const analytics = await (await queues.queue('analytics-retention')).getJobSchedulers(0, -1);
     assert.deepEqual(analytics.map((s) => [s.key, s.pattern, s.tz]), [['analytics-retention', '55 3 * * *', 'Europe/Istanbul']]);

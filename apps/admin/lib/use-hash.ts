@@ -9,7 +9,8 @@ export function useHash(): readonly [readonly string[], (...parts: string[]) => 
   const [parts, setParts] = useState<readonly string[]>([]);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    let open = '';
+    /** Açık olan adres; `null`: daha okunmadı. */
+    let open: string | null = null;
     const read = () => {
       const hash = window.location.hash;
       const next = hash.slice(1).split('/').filter(Boolean);
@@ -18,7 +19,7 @@ export function useHash(): readonly [readonly string[], (...parts: string[]) => 
         setParts(next);
       };
       // Aynı kaydın sekmeleri arasında form durur; başka kayda ya da listeye geçişte kaydedilmemiş bilgi varsa sorulur.
-      if (open === '' || open.slice(1).split('/')[0] === next[0]) {
+      if (open === null || (open.slice(1).split('/')[0] ?? '') === (next[0] ?? '')) {
         apply();
         return;
       }
@@ -28,7 +29,7 @@ export function useHash(): readonly [readonly string[], (...parts: string[]) => 
         if (window.location.hash === hash) apply();
         else window.location.hash = hash;
       });
-      if (!gone) window.history.pushState(null, '', open);
+      if (!gone) window.history.pushState(null, '', open === '' ? window.location.pathname : open);
     };
     read();
     setReady(true);

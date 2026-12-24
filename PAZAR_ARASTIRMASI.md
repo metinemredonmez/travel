@@ -1034,15 +1034,15 @@ flowchart LR
 |---|---|---|---|
 | Takip kodlu ve sayılan dış bağlantı, partner yönetimi | Bütün affiliate siteleri | **Var** (ADM-05) | — |
 | Alan adına iki kişilik onay, yönlendirmede yeniden denetim | Bilgi bulunamadı | **Var** | — |
-| Sağlayıcı katmanı: tek arayüz, sağlayıcı başına hak ve açma kapama | Mindtrip (birden çok otel kaynağı) | Yok | ADM-18 |
-| Aktivitede canlı fiyat ve müsaitlik | Viator bağlayan siteler, Mindtrip | Yok | G-24 |
+| Sağlayıcı katmanı: tek arayüz, sağlayıcı başına hak ve açma kapama | Mindtrip (birden çok otel kaynağı) | **Var** (24.12.2026, ADM-18; sahte sağlayıcıyla denendi) | ADM-18 |
+| Aktivitede canlı fiyat ve müsaitlik | Viator bağlayan siteler, Mindtrip | Kısmen: Viator fiyatı ve satışta mı bilgisi panelde; hesap bekleniyor, sitede yok | G-24 |
 | Otelde canlı fiyat ve müsaitlik | trivago, KAYAK, Google, Mindtrip | Yok | G-116 |
 | Aynı otelin sağlayıcılar arası eşlenmesi | Otelz (Vervotech ile) [3P], GIATA kullananlar | Yok. ADM-17'deki tekrar ayıklama aynı mantığın ilk parçası | ADM-18 |
 | Yeni tesisleri kendiliğinden bulma | Yelpomatic eklentisi, bütün aracılar (içerik beslemesi) | Var (24.12.2026, ADM-17; örnek veriyle denendi, gerçek veri yüklenmedi) | ADM-17 |
-| Teklif yanında "şu saatte bakıldı" bilgisi | Yaygın | Yok | ADM-18 |
+| Teklif yanında "şu saatte bakıldı" bilgisi | Yaygın | Kısmen: panelde var, sitede yok | G-115 |
 | Fiyat tutarlılığı: gösterilen fiyat, satıcının sayfasındakiyle aynı | Google ve Skyscanner zorunlu tutuyor [R] | Yok | ADM-18 |
-| Satış ve komisyonun geri bildirimi (dönüşüm, webhook) | trivago Conversion API, Nuitée webhook [R] | Yok; tutarlar partnerin panelinde | ADM-18 |
-| Sağlayıcı sağlığı: hata, gecikme, kota, kapatma düğmesi panelde | Bilgi bulunamadı (iç araç) | Yok | ADM-12 ile |
+| Satış ve komisyonun geri bildirimi (dönüşüm, webhook) | trivago Conversion API, Nuitée webhook [R] | Kısmen: satış olayı tesise bağlanıp panelde görünür; tutar ve komisyon partnerin panelinde | ADM-18 |
+| Sağlayıcı sağlığı: hata, gecikme, kota, kapatma düğmesi panelde | Bilgi bulunamadı (iç araç) | **Var** (24.12.2026: durum kartı, günlük sınır, çağrı kaydı, kapatma) | ADM-18 |
 | Uygulama içinde ödeme | trivago Book & Go, Booking, Expedia | Yok, bilerek (MVP dışı) | P13, hukuk kapısı |
 | Tesisin kendi stokunu bağlaması (kanal yöneticisi) | Bütün OTA'lar; HotelRunner 64.000'den fazla tesis bildiriyor [R] | Yok | G-117 |
 | Kendi MCP sunucumuz (ChatGPT, Claude içinde görünme) | trivago, Booking.com, Kiwi, Nuitée | Yok | P11 |
@@ -1055,7 +1055,7 @@ flowchart LR
 3. Menzil, hava, bütçe ve hisle sıralama. trivago fiyatla, KAYAK ve Skyscanner uçuşla başlıyor (docs/20 §8).
 4. Dış bağlantıda iki kişilik onay ve kayıtlı iptal.
 
-**Onlarda olup bizde olmayan** (hepsi sprint'e bağlı): canlı aktivite fiyatı (G-24), canlı otel fiyatı (G-116), sağlayıcı katmanı ve otel eşleme (ADM-18), dönüşüm bilgisi (ADM-18), sağlayıcı sağlığı (ADM-12), kanal yöneticisi (G-117), kendi MCP sunucumuz (P11), uygulama içi ödeme (P13).
+**Onlarda olup bizde olmayan** (hepsi sprint'e bağlı): canlı aktivite fiyatı (G-24), canlı otel fiyatı (G-116), otel eşleme (G-116 ile), teklifin sitede gösterimi (G-115 kalan), kanal yöneticisi (G-117), kendi MCP sunucumuz (P11), uygulama içi ödeme (P13).
 
 #### 13.5 Türkiye'de hukuk: sağlayıcı seçimini doğrudan etkiliyor **[HUKUK-UZMAN]**
 
@@ -1076,7 +1076,7 @@ flowchart LR
 4. **Kontroller:** EXT-01 ve EXT-02 (hedef ve webhook), KEY-01 (anahtar zarf şifreli, ADM-16'daki yol), RES-01 (süre, boyut, kota), LOG-01, AZ-05, BUS-05, AI (sağlayıcı içeriği LLM'e gitmez).
 
 ### Açık soru
-- İlk hesap hangisi: Viator mı, Nuitée mi (EKSIKLER karar 37)? Hesabı sahip açar.
+- İlk hesap kararı verildi (24.12.2026, karar 37): önce Viator. Hesabı sahip açar; sonra pilot bölgede kaç ürün çıktığı ölçülür.
 - Nuitée'nin şart sayfası okunamadı (429). Saklama, karşılaştırma, Türkiye'ye ödeme ve TL desteği hesap açılmadan önce sorulmalı. Belgelerindeki örnek para birimi listesinde TL yok.
 
 ---

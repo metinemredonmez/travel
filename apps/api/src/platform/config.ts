@@ -253,6 +253,8 @@ export interface WorkerConfig {
    * yok. `testBaseUrl` yalnız local/ci (sahte sağlayıcı); staging/prod'da `SMS_PROVIDER_TEST_BASE_URL` süreci durdurur.
    */
   sms: { transport: 'none' } | { transport: 'file'; dir: string } | { transport: 'configured'; testBaseUrl: string | null };
+  /** Yalnız local/ci: dış ürün sağlayıcısının (Viator) yerine geçen yerel taklit (ADM-18); staging/prod'da süreci durdurur. */
+  offerProviderTestBaseUrl: string | null;
   /** Panelden girilen sağlayıcı sırlarının KEK'i (0067; api-admin ile aynı değer). Yoksa `configured` gönderemez. */
   integrationKeys: IntegrationKeys | null;
   emailKeys: EmailKeys;
@@ -346,30 +348,31 @@ function push(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['push'] {
   return { transport, dir: required(env, 'PUSH_FILE_DIR') };
 }
 
+/** OPS-01, EXT-01: sağlayıcı adresi kodda sabittir. Yerel taklidin adresi yalnız local/ci'de ve yalnız geri döngü origin'i. */
+function testBaseUrl(env: NodeJS.ProcessEnv, name: string, profile: string): string | null {
+  if (profile !== 'local' && profile !== 'ci' && env[name] !== undefined) throw new Error(`${name} yalnız local/ci profilinde kullanılabilir`);
+  const base = (env[name] ?? '').trim();
+  if (base === '') return null;
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    throw new Error(`Geçersiz ${name}`);
+  }
+  if (!LOOPBACK.has(url.hostname) || url.origin !== base.replace(/\/$/, '')) {
+    throw new Error(`${name} yalnız yerel bir origin olabilir (ör. http://127.0.0.1:3199)`);
+  }
+  return url.origin;
+}
+
 function sms(env: NodeJS.ProcessEnv, profile: string): WorkerConfig['sms'] {
   const local = profile === 'local' || profile === 'ci';
-  // OPS-01, EXT-01: sağlayıcı adresi kodda sabit; sahte sağlayıcı adresi üretimde süreci durdurur.
-  if (!local && env.SMS_PROVIDER_TEST_BASE_URL !== undefined) {
-    throw new Error('SMS_PROVIDER_TEST_BASE_URL yalnız local/ci profilinde kullanılabilir');
-  }
+  const base = testBaseUrl(env, 'SMS_PROVIDER_TEST_BASE_URL', profile);
   const raw = (env.SMS_TRANSPORT ?? '').trim();
   // ADM-16: staging/prod'da sağlayıcı panelden seçilir (varsayılan `configured`); local/ci'de varsayılan gönderim yok.
   const transport = raw === '' ? (local ? 'none' : 'configured') : raw;
   if (transport === 'none') return { transport: 'none' };
-  if (transport === 'configured') {
-    const base = (env.SMS_PROVIDER_TEST_BASE_URL ?? '').trim();
-    if (base === '') return { transport, testBaseUrl: null };
-    let url: URL;
-    try {
-      url = new URL(base);
-    } catch {
-      throw new Error('Geçersiz SMS_PROVIDER_TEST_BASE_URL');
-    }
-    if (!LOOPBACK.has(url.hostname) || url.origin !== base.replace(/\/$/, '')) {
-      throw new Error('SMS_PROVIDER_TEST_BASE_URL yalnız yerel bir origin olabilir (ör. http://127.0.0.1:3199)');
-    }
-    return { transport, testBaseUrl: url.origin };
-  }
+  if (transport === 'configured') return { transport, testBaseUrl: base };
   if (transport !== 'file') throw new Error(`Desteklenmeyen SMS_TRANSPORT: ${transport}`);
   if (!local) throw new Error('SMS_TRANSPORT=file yalnız local/ci profilinde kullanılabilir');
   const dir = required(env, 'SMS_FILE_DIR');
@@ -668,6 +671,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     push: push(env, profile),
     iys: iys(env, profile),
     sms: sms(env, profile),
+    offerProviderTestBaseUrl: testBaseUrl(env, 'PROVIDER_TEST_BASE_URL', profile),
     integrationKeys: integrationKeys(env, INTEGRATION_DISTINCT),
     emailKeys: emailKeys(env),
     relayPollMs: localInt(env, 'OUTBOX_POLL_MS', profile, 500, 60_000) ?? 500,
