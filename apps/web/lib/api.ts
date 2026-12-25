@@ -100,6 +100,7 @@ export const api = {
 
   parse: (text: string) => call<Schemas['ParseResult']>('POST', '/v1/assistant/parse', { text, locale: 'tr-TR' }),
   search: (query: Schemas['RadarQuery']) => call<Schemas['RadarSearch']>('POST', '/v1/radar/searches', query),
+  reach: (id: string) => call<Schemas['RadarReach']>('GET', `/v1/radar/searches/${at(id)}/reach`),
   getSearch: (id: string) => call<Schemas['RadarSearch']>('GET', `/v1/radar/searches/${at(id)}`),
   plan: (searchId: string, planId: string) => call<Schemas['PlanSuggestion']>('GET', `/v1/radar/searches/${at(searchId)}/plans/${at(planId)}`),
   sharePlan: (searchId: string, planId: string, key: string) =>

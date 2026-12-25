@@ -5,10 +5,12 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { CATEGORY_LABELS, type Category, filterHref, MAX_TAGS, type PlacesQuery, SORT_LABELS, TAG_GROUPS } from '../../../lib/places';
 
-export function PlaceFilters({ regions, tags, selected }: {
+export function PlaceFilters({ regions, tags, selected, map }: {
   regions: { id: string; name: string }[];
   tags: { code: string; label: string; group: Tag['group'] }[];
   selected: PlacesQuery['selected'];
+  /** Harita açıkken süzünce harita açık kalır. */
+  map: boolean;
 }) {
   const router = useRouter();
   const [chosen, setChosen] = useState<string[]>(selected.tags);
@@ -20,6 +22,7 @@ export function PlaceFilters({ regions, tags, selected }: {
   };
   return (
     <form method="get" action="/tesisler" className="st-card st-flat" onSubmit={submit}>
+      {map ? <input type="hidden" name="gorunum" value="harita" /> : null}
       <div className="st-cols">
         <label className="st-field"><span className="st-label">Ad ya da ilçe</span>
           <input type="search" name="q" defaultValue={selected.q} minLength={2} maxLength={60} placeholder="ör. Sapanca" />
@@ -62,7 +65,7 @@ export function PlaceFilters({ regions, tags, selected }: {
       </details>
       <div className="st-row">
         <button type="submit" className="st-btn">Listele</button>
-        <a className="st-link" href="/tesisler">Süzgeci temizle</a>
+        <a className="st-link" href={map ? '/tesisler?gorunum=harita' : '/tesisler'}>Süzgeci temizle</a>
       </div>
     </form>
   );

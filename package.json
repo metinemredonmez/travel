@@ -14,6 +14,7 @@
     "boundaries": "pnpm --filter @travel/api boundaries",
     "test": "pnpm -r test",
     "test:int": "pnpm -r --workspace-concurrency=1 test:int",
+    "test:e2e": "pnpm --filter @travel/e2e e2e",
     "db:up": "infra/local/services.sh up",
     "db:down": "infra/local/services.sh down",
     "db:migrate": "pnpm --filter @travel/db migrate up",

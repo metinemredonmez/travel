@@ -1,6 +1,7 @@
 // İç dosya: sürüş süresi önbelleği ve rotalama veri sürümü (GEO-02; 41 §3.3, §6.4; 40 §10.2, §10.5).
 // api ve worker ortak kullanır; yetkiler grants.sql'de (api SIU, worker SIUD; veri sürümü yalnız S).
 // - Geçerli satır: `expires_at > now()` ve `routing_dataset` = etkin sürüm (41 §6.4).
+// - Menzil alanı (geo.isochrone_cache, RAD-10) aynı kuralla: api SIU, worker SD.
 // - Satır başka modülün tesis kimliğini taşır (yabancı anahtar yok); koordinat saklanmaz.
 // - Önbellek dışarı toplu sunulmaz (40 §10.5, İL-11 [HUKUK-UZMAN]): okuma her zaman tek hücre + verilen tesisler.
 import { Inject, Injectable } from '@nestjs/common';
@@ -8,6 +9,7 @@ import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
 import type { Cell } from './cells.js';
+import type { AreaCoordinates } from './valhalla.js';
 
 /** Gerçek (motor) sonuçlarının saklama süresi (PRD §4.2 madde 6). */
 export const TRAVEL_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -129,6 +131,29 @@ export class TravelTimeRepository {
       .execute();
   }
 
+  /** Menzil alanı (RAD-10): etkin sürümün geçerli satırı; yoksa null. */
+  async readArea(originStored: string, minutes: number, dataset: string): Promise<AreaCoordinates | null> {
+    const row = await this.db
+      .selectFrom('geo.isochrone_cache')
+      .select('area')
+      .where('origin_cell_id', '=', originStored)
+      .where('minutes', '=', minutes)
+      .where('profile', '=', 'auto')
+      .where('routing_dataset', '=', dataset)
+      .where('expires_at', '>', sql<Date>`now()`)
+      .executeTakeFirst();
+    return (row?.area as AreaCoordinates | undefined) ?? null;
+  }
+
+  /** Motorun çizdiği alanı yazar. Hücre satırı önceden olmalı (touchCell). */
+  async storeArea(originStored: string, minutes: number, dataset: string, area: AreaCoordinates): Promise<void> {
+    await sql`
+      INSERT INTO geo.isochrone_cache (origin_cell_id, minutes, routing_dataset, area, expires_at)
+      VALUES (${originStored}::int8, ${minutes}::int2, ${dataset}, ${JSON.stringify(area)}::jsonb, now() + interval '7 days')
+      ON CONFLICT (origin_cell_id, minutes, profile) DO UPDATE
+        SET routing_dataset = EXCLUDED.routing_dataset, area = EXCLUDED.area, computed_at = now(), expires_at = EXCLUDED.expires_at`.execute(this.db);
+  }
+
   // ---- worker ----
 
   /**
@@ -172,17 +197,21 @@ export class TravelTimeRepository {
     return rows.map((r) => ({ placeId: r.place_id, lat: r.lat, lon: r.lon }));
   }
 
-  /** Saklama (41 §17 `retention.geo`): süresi geçen ve etkin olmayan sürüme ait satırlar. */
+  /** Saklama (41 §17 `retention.geo`): süresi geçen ve etkin olmayan sürüme ait süreler ve menzil alanları. */
   async purge(activeVersion: string | null): Promise<number> {
-    const res = await this.db
-      .deleteFrom('geo.travel_time_cache')
-      .where((eb) =>
-        activeVersion === null
-          ? eb('expires_at', '<=', sql<Date>`now()`)
-          : eb.or([eb('expires_at', '<=', sql<Date>`now()`), eb('routing_dataset', '<>', activeVersion)]),
-      )
-      .executeTakeFirst();
-    return Number(res.numDeletedRows);
+    let deleted = 0;
+    for (const table of ['geo.travel_time_cache', 'geo.isochrone_cache'] as const) {
+      const res = await this.db
+        .deleteFrom(table)
+        .where((eb) =>
+          activeVersion === null
+            ? eb('expires_at', '<=', sql<Date>`now()`)
+            : eb.or([eb('expires_at', '<=', sql<Date>`now()`), eb('routing_dataset', '<>', activeVersion)]),
+        )
+        .executeTakeFirst();
+      deleted += Number(res.numDeletedRows);
+    }
+    return deleted;
   }
 
   /**

@@ -100,6 +100,8 @@ export function SiteShell({ children }: { children: ReactNode }) {
         <footer className="st-footer">
           <div className="st-wrap">
             <p>Fiyatlar tahminidir. Rezervasyon ve ödeme tesisin ya da iş ortağının kendi kanalından yapılır.</p>
+            <Link href="/nasil-calisir">Nasıl çalışır</Link>
+            <Link href="/bolgeler">Bölgeler</Link>
             <Link href="/aydinlatma">Aydınlatma</Link>
             <Link href="/gizlilik">Gizlilik</Link>
             <Link href="/cerezler">Çerezler</Link>

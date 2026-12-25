@@ -4,11 +4,15 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { type ReactNode, Suspense } from 'react';
 import { policyLines } from '../../../../lib/conditions';
-import { formatDate, formatDay, openOn, petSummary, unitTypeLabel, weekendDays } from '../../../../lib/places';
-import { fetchPlace, fetchRegions, fetchTagDictionary } from '../../../api-client';
+import { CATEGORY_LABELS, formatDate, formatDay, openOn, petSummary, subtypeLabel, unitTypeLabel, weekendDays } from '../../../../lib/places';
+import { openPage, placeType } from '../../../../lib/seo';
+import { fetchPlace, fetchRegions, fetchSite, fetchTagDictionary } from '../../../api-client';
+import { inMap } from '../../../../lib/map';
+import { SiteMap } from '../../../site/map';
+import { Crumbs } from '../../../site/crumbs';
 import { Gallery } from '../../../site/photos';
 import { OutboundLinks } from '../../radar/plan-parts';
-import { CardPrice, ContactList, KindLine, LicenseBox, PriceLine, type TagLabels, TagList } from '../place-parts';
+import { CardPrice, ContactList, LicenseBox, PriceLine, type TagLabels, TagList } from '../place-parts';
 import { AskPlace } from './ask-place';
 import { LiveConditions, LiveWeather, NatureAlerts } from './place-live';
 import { GroupPlan } from '../../planlar/group-plan';
@@ -23,7 +27,10 @@ interface Props {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   // Aynı istek içinde aynı fetch bir kez yapılır (istek belleği); sayfa gövdesi bunu yeniden kullanır.
   const place = await fetchPlace((await props.params).placeId);
-  return place ? { title: `${place.name} — birezerve`, ...(place.description ? { description: place.description.slice(0, 160) } : {}) } : { title: 'Tesis bulunamadı — birezerve' };
+  if (!place) return { title: 'Tesis bulunamadı — birezerve' };
+  const [site, regions] = await Promise.all([fetchSite(), fetchRegions()]);
+  const kind = [subtypeLabel(place.subtype) ?? CATEGORY_LABELS[place.category], place.district, regions.find((r) => r.id === place.regionId)?.name].filter(Boolean).join(', ');
+  return openPage(site, { path: `/tesisler/${place.id}`, title: `${place.name}, ${place.district}`, description: place.description ?? `${place.name}: ${kind}. Belge, fiyat tarihi, hava ve yol bilgisi.`, image: (place.heroMedia ?? place.media[0])?.url ?? null });
 }
 
 export default async function PlacePage(props: Props): Promise<ReactNode> {
@@ -32,7 +39,8 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
   // PLC-01 AC1: belgesi eksik konaklama gösterilmez.
   if (!place || (place.category === 'accommodation' && !place.license)) notFound();
   const [regions, dictionary] = await Promise.all([fetchRegions(), fetchTagDictionary()]);
-  const regionName = regions.find((r) => r.id === place.regionId)?.name;
+  const region = regions.find((r) => r.id === place.regionId);
+  const regionName = region?.name;
   const tagLabels: TagLabels = Object.fromEntries(dictionary.items.map((t) => [t.code, t.label]));
   const policy = policyLines(place.bookingPolicy);
   const affiliate = place.outboundLinks.filter((l) => l.kind === 'affiliate');
@@ -42,11 +50,11 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
   const side = place.category !== 'poi' || affiliate.length > 0;
 
   return (
-    <article className="st-stack">
+    <article className="st-stack" itemScope itemType={placeType(place)}>
       <div className="st-tight">
-        <p><a href="/tesisler">Tüm tesisler</a></p>
-        <h1>{place.name}</h1>
-        <KindLine place={place} regionName={regionName} />
+        <Crumbs trail={[{ name: 'Tesisler', href: '/tesisler' }, ...(region ? [{ name: region.name, href: `/bolgeler/${region.slug}` }] : []), { name: place.name }]} />
+        <h1 itemProp="name">{place.name}</h1>
+        <p className="st-muted" itemProp="address" itemScope itemType="https://schema.org/PostalAddress">{[CATEGORY_LABELS[place.category], subtypeLabel(place.subtype)].filter(Boolean).join(' · ')} · <span itemProp="addressLocality">{place.district}</span>{regionName ? ` · ${regionName}` : ''}</p>
         {open === null ? null : <p><span className="st-tag">{open ? 'Bu hafta sonu açık' : 'Bu hafta sonu kapalı'}</span></p>}
         <p className="st-row">
           <a className="st-btn st-quiet" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`} target="_blank" rel="noopener noreferrer">Yol tarifi<span className="st-hidden"> (Google Haritalar, yeni sekmede açılır)</span></a>
@@ -173,6 +181,13 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
               ) : (
                 <p className="st-muted">Açıklık bilgisi yok; gitmeden önce tesise sor.</p>
               )}
+            </section>
+          ) : null}
+
+          {inMap(place.location) ? (
+            <section className="st-tight">
+              <h2>Nerede</h2>
+              <SiteMap label={`${place.name} haritada`} pins={[{ id: place.id, at: { lat, lon }, mark: '', label: place.name }]} />
             </section>
           ) : null}
 

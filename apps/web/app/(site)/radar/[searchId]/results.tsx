@@ -11,6 +11,7 @@ import {
 } from '../../../../lib/radar';
 import { useSession } from '../../../site/me';
 import { Photo } from '../../../site/photos';
+import { PlanMap } from './plan-map';
 import { PlanFacts, ScoreTable, Warnings } from '../plan-parts';
 import { runSearch, sentQuery } from '../run-search';
 
@@ -124,6 +125,13 @@ export function Results({ searchId, config, tagLabels }: { searchId: string; con
   const [surprise, setSurprise] = useState<{ shown: string[]; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // Görünüm adreste durur (#harita): plandan geri dönünce harita açık kalır.
+  const [asMap, setAsMap] = useState(false);
+  useEffect(() => setAsMap(window.location.hash === '#harita'), []);
+  const show = (map: boolean) => {
+    setAsMap(map);
+    window.history.replaceState(null, '', map ? '#harita' : window.location.pathname);
+  };
 
   // Oturum belli olmadan istenmez: aramanın sahibi oturumla anlaşılır, çıkış noktası yalnız ona döner.
   useEffect(() => {
@@ -181,6 +189,7 @@ export function Results({ searchId, config, tagLabels }: { searchId: string; con
       });
     }
     setSurprise({ shown: [...(surprise?.shown ?? []), plan.id], text: `Senin için bunu seçtik: ${planTitle(plan)}` });
+    if (asMap) return;
     document.getElementById(`plan-${plan.id}`)?.focus();
     document.getElementById(`plan-${plan.id}`)?.scrollIntoView({ block: 'start' });
   };
@@ -219,6 +228,13 @@ export function Results({ searchId, config, tagLabels }: { searchId: string; con
       ) : null}
 
       {plans.length > 0 ? (
+        <div className="st-chips" role="group" aria-label="Görünüm">
+          <button type="button" className="st-chip" aria-pressed={!asMap} onClick={() => show(false)}>Liste</button>
+          <button type="button" className="st-chip" aria-pressed={asMap} onClick={() => show(true)}>Harita</button>
+        </div>
+      ) : null}
+      {plans.length > 0 && asMap ? <PlanMap search={search} suggested={last ?? null} /> : null}
+      {plans.length > 0 && !asMap ? (
         <ol className="st-stack st-plans">
           {plans.map((p) => (
             <PlanCard key={p.id} plan={p} search={search} picked={p.id === last} compared={compare.includes(p.id)} full={compare.length >= MAX_COMPARE} onCompare={() => toggle(p.id)} />

@@ -235,7 +235,11 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  tools/basemap: {}
+
   tools/ci-gates: {}
+
+  tools/e2e: {}
 
 packages:
 

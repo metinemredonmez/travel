@@ -1,12 +1,14 @@
 // Her sayfa isteğinde yeni nonce ile CSP (WEB-01, WEB-02; 40 §14.2). Next kendi betik ve stillerine
 // nonce'u koyar; başka satır içi betik çalışmaz. Yalnız başlık koyar, erişim kararı api'dedir.
 // Politika travel'ın başlık tablosuna göre.
-// Henüz eklenmeyenler: medya CDN'i, harita karoları, CAPTCHA host'u ve `report-to` uç noktası.
+// Harita altlığı kendi dosyamızdır (public/harita); karo sunucusu izni gerekmez.
+// Henüz eklenmeyenler: medya CDN'i, CAPTCHA host'u ve `report-to` uç noktası.
 import { type NextRequest, NextResponse } from 'next/server';
-import { apiIsUp } from './lib/api-health';
+import { apiHealth } from './lib/api-health';
+import { isOpenPath } from './lib/seo';
 
 /** Sunucuda API'den veri okuyan sayfalar; API yoksa 500 yerine 503 ve Retry-After (D-04). */
-const NEEDS_API = /^\/($|tesisler(\/|$)|radar(\/|$)|planlar(\/|$)|p\/|j\/|hesap(\/|$)|bildirimler$|borc$|bekleme-listesi$|giris(\/oidc)?$)/;
+const NEEDS_API = /^\/($|tesisler(\/|$)|bolgeler(\/|$)|nasil-calisir$|sitemap\.xml$|radar(\/|$)|planlar(\/|$)|p\/|j\/|hesap(\/|$)|bildirimler$|borc$|bekleme-listesi$|giris(\/oidc)?$)/;
 
 /**
  * Kesinti sayfası 503 ile. Next, `rewrite` yanıtında verilen durumu yok sayar (200 döner); bu yüzden sayfa sürecin
@@ -35,8 +37,16 @@ function withHsts(response: NextResponse): NextResponse {
   return response;
 }
 
+/** Arama motorlarına kapalı (ACC-03 AC4): bayrak açılana kadar her yol, açıldıktan sonra kapalı listede olmayan her yol. */
+function closed(response: NextResponse): NextResponse {
+  response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return response;
+}
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  if (NEEDS_API.test(request.nextUrl.pathname) && !(await apiIsUp())) return withHsts(await unavailable());
+  const { pathname, search } = request.nextUrl;
+  const asked = NEEDS_API.test(pathname) ? await apiHealth() : null;
+  if (asked?.up === false) return withHsts(closed(await unavailable()));
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const dev = process.env.NODE_ENV === 'development';
   const csp = [
@@ -61,7 +71,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   requestHeaders.set('Content-Security-Policy', csp);
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);
-  return withHsts(response);
+  return withHsts(asked?.searchIndex && isOpenPath(pathname, search) ? response : closed(response));
 }
 
 export const config = {

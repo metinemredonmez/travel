@@ -1,4 +1,4 @@
-// "Sürpriz yap", arama geçmişi ve kayıtlı arama uçtan uca (RAD-11, RAD-12; G-17, G-18; 0088; AZ-01, AZ-02, AZ-04, INP-01, RES-01).
+// Menzil alanı, "Sürpriz yap", arama geçmişi ve kayıtlı arama uçtan uca (RAD-10, RAD-11, RAD-12; G-17, G-18; 0088; AZ-01, AZ-02, AZ-04, INP-01, RES-01).
 // Gerçek PostgreSQL + Valkey, sentetik katalog; rotalama ve hava kapalı (dışarıya istek yok).
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
@@ -213,4 +213,26 @@ test('kayıtlı arama en çok 20 (RES-01): 21. kayıt 409 ve sınırın adı; ar
   assert.deepEqual([over.status, over.body.code, over.body.limit], [409, 'resource-limit-reached', 'saved_searches']);
   await asOwner('DELETE FROM radar.radar_search WHERE id = $1', [s.id]);
   assert.equal((await saved(cem)).length, 20);
+});
+
+test('menzil alanı (RAD-10): yalnız aramanın sahibine; başkası, misafir, anonim arama, süresi geçen ve olmayan arama aynı 404', async () => {
+  const [owner, other] = [await newActor('menzil'), await newActor('menzil-baska')];
+  const s = await search(owner);
+  const reach = (actor: Actor | null, id: string) => call<Schemas['RadarReach'] & Problem>('GET', `/v1/radar/searches/${id}/reach`, actor);
+  const r = await reach(owner, s.id);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(validate('#/components/schemas/RadarReach', r.body), []);
+  assert.equal(r.headers.get('cache-control'), 'private, no-store');
+  // Rotalama bu testte kapalı: alan dairedir ve öyle söylenir.
+  assert.deepEqual([r.body.minutes, r.body.routingStatus, r.body.area.type], [120, 'approximate', 'MultiPolygon']);
+  assert.ok(r.body.attribution.includes('OpenStreetMap'));
+
+  const anonymous = await search(null);
+  for (const [who, id] of [[other, s.id], [null, s.id], [null, anonymous.id], [owner, anonymous.id], [owner, uuidv7()], [owner, 'x']] as const) {
+    const denied = await reach(who, id);
+    assert.deepEqual([denied.status, denied.body.code], [404, 'not-found']);
+  }
+  await asOwner("UPDATE radar.radar_search SET created_at = now() - interval '31 days', expires_at = now() - interval '1 day' WHERE id = $1", [s.id]);
+  assert.equal((await reach(owner, s.id)).status, 404);
+  assert.equal((await call('GET', `/v1/radar/searches/${s.id}/reach?minutes=240`, owner)).status, 422);
 });

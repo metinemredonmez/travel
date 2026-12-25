@@ -1,5 +1,6 @@
 // GET /v1/client-config — operationId getClientConfig (W-1; G-51, G-52). Kimlikten bağımsız, herkese aynı yanıt (AZ-03).
-// Yalnız ekranın ne göstereceğini söyler; yetkiyi her uç kendisi verir (AZ-01). Sır, istemci kimliği ya da servis adresi yok.
+// Yalnız ekranın ne göstereceğini söyler; yetkiyi her uç kendisi verir (AZ-01). Sır, istemci kimliği ya da iç servis adresi yok;
+// `siteOrigin` sitenin herkese açık adresidir (istekteki Host'tan üretilmez).
 import { Controller, Get, Inject, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
@@ -22,13 +23,14 @@ export class ClientConfigController {
   @Get()
   @AllowedQuery()
   async read(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const [guests, ai, narration, payoutInfo, inviteRequired, siteLogin, limits] = await Promise.all([
+    const [guests, ai, narration, payoutInfo, inviteRequired, siteLogin, searchIndex, limits] = await Promise.all([
       this.flags.enabled('radar.anonymous.enabled'),
       this.flags.enabled('ai.enabled'),
       this.flags.enabled('ai.narration.enabled'),
       this.flags.enabled('ledger.payout_info.enabled'),
       this.flags.enabled('beta.invite_required'),
       this.flags.enabled(SITE_LOGIN_FLAG),
+      this.flags.enabled('web.search_index.enabled'),
       this.settings.get('radar.result_limits'),
     ]);
     const assistant = ai && this.config.aiService !== null;
@@ -37,6 +39,8 @@ export class ClientConfigController {
       search: { guests, guestResultLimit: limits.anonymousMax, resultLimit: limits.defaultLimit, freeText: assistant },
       narration: assistant && narration,
       payoutInfo,
+      searchIndex,
+      siteOrigin: this.config.appPublicOrigin,
       privacyNoticeVersion: this.config.privacyNoticeVersion,
     };
     sendCacheableJson(req, res, body, 'public, max-age=30');

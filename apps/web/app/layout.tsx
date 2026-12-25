@@ -5,7 +5,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'birezerve — hafta sonu planı',
-  // Kapalı beta: arama motorlarına kapalı (NFR-05).
+  // Varsayılan kapalıdır; açık sayfalar kendi bilgisini lib/seo.ts ile verir (NFR-05, ACC-03 AC4).
   robots: { index: false, follow: false },
 };
 

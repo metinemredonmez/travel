@@ -1,28 +1,31 @@
 // API ayakta mı (D-04): sayfa çizilmeden önce hafif bir uçla sorulur, sonuç birkaç saniye tutulur. API kapalıyken sayfa
-// 500 yerine 503 döner; arama motoru ve izleme bunu geçici sayar.
+// 500 yerine 503 döner; arama motoru ve izleme bunu geçici sayar. Aynı yanıt arama motoru bayrağını da taşır (G-65).
 const URL_ = `${process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080'}/v1/client-config`;
 const UP_MS = 10_000;
 const DOWN_MS = 2_000;
 const TIMEOUT_MS = 2_000;
 
-let known: { up: boolean; until: number } | null = null;
-let asking: Promise<boolean> | null = null;
+interface Health { up: boolean; /** Bilinmiyorsa kapalı (EXC-01). */ searchIndex: boolean }
+const DOWN: Health = { up: false, searchIndex: false };
 
-async function ask(): Promise<boolean> {
+let known: (Health & { until: number }) | null = null;
+let asking: Promise<Health> | null = null;
+
+async function ask(): Promise<Health> {
   try {
     const res = await fetch(URL_, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
-    await res.arrayBuffer();
+    const body = (await res.json().catch(() => null)) as { searchIndex?: unknown } | null;
     // 429: API çalışıyor, yalnız bu kaynağı sınırlıyor.
-    return res.status < 500;
+    return res.status < 500 ? { up: true, searchIndex: res.ok && body?.searchIndex === true } : DOWN;
   } catch {
-    return false;
+    return DOWN;
   }
 }
 
-export async function apiIsUp(now = Date.now()): Promise<boolean> {
-  if (known !== null && known.until > now) return known.up;
+export async function apiHealth(now = Date.now()): Promise<Health> {
+  if (known !== null && known.until > now) return known;
   asking ??= ask().finally(() => { asking = null; });
-  const up = await asking;
-  known = { up, until: now + (up ? UP_MS : DOWN_MS) };
-  return up;
+  const health = await asking;
+  known = { ...health, until: now + (health.up ? UP_MS : DOWN_MS) };
+  return health;
 }

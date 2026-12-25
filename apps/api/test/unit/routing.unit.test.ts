@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { APPROX_SPEED_KMH, approxTravel, DETOUR_FACTOR, haversineM, MATRIX_MAX_CROW_M } from '../../src/modules/geo/approx.js';
 import { ConcurrencyGate } from '../../src/modules/geo/gate.js';
+import { reachCircle } from '../../src/modules/geo/reach.js';
 import {
+  isochroneBody,
   type LatLon,
   MAX_MATRIX_PAIRS,
   type MatrixOutcome,
   matrixBody,
+  parseIsochrone,
   parseMatrix,
   RoutingProviderError,
   type SolveStats,
@@ -268,4 +271,49 @@ test('bölerek ayırma sınırlı: bütçe biterse kalan bilinmiyor; motor hatas
   const p = await solveMatrix(sources, pts(100, 4), partial.call, 24);
   assert.equal(p[0]?.filter((c) => c === undefined).length, 2);
   assert.equal(p[0]?.filter((c) => c?.durationS === null).length, 1);
+});
+
+test('menzil alanı (RAD-10): istek motorun belgesine uyar; yanıt doğrulanır, 100 m\'ye yuvarlanır, bozuk yanıt reddedilir', () => {
+  assert.deepEqual(JSON.parse(isochroneBody({ lat: 40.98999999, lon: 29.03 }, 120)), {
+    locations: [{ lat: 40.99, lon: 29.03 }],
+    costing: 'auto',
+    contours: [{ time: 120 }],
+    polygons: true,
+    denoise: 0.3,
+    generalize: 1500,
+  });
+  const answer = (geometry: unknown) => ({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry }] });
+  const ring = [[29.00012, 41.00012], [29.00013, 41.00013], [30.5, 40.7], [29.7, 40.2], [29.00012, 41.00012]];
+  const area = [[[[29, 41], [30.5, 40.7], [29.7, 40.2], [29, 41]]]];
+  assert.deepEqual(parseIsochrone(answer({ type: 'Polygon', coordinates: [ring] })), area, 'yuvarlanınca aynı olan nokta bir kez');
+  assert.deepEqual(parseIsochrone(answer({ type: 'MultiPolygon', coordinates: [[ring]] })), area);
+  // Yuvarlanınca noktaya dönen küçük halka düşer; alan kalmazsa yanıt geçersizdir.
+  const dust = [[29, 41], [29.0001, 41], [29, 41.0001], [29, 41]];
+  assert.deepEqual(parseIsochrone(answer({ type: 'Polygon', coordinates: [ring, dust] })), area);
+  for (const body of [
+    null,
+    {},
+    { features: [] },
+    { features: [null] },
+    answer({ type: 'LineString', coordinates: ring }),
+    answer({ type: 'Polygon', coordinates: [] }),
+    answer({ type: 'Polygon', coordinates: [dust] }),
+    answer({ type: 'Polygon', coordinates: [[[29, '41'], [30, 40], [29, 40], [29, 41]]] }),
+    answer({ type: 'Polygon', coordinates: [[[29, 91], [30, 40], [29, 40], [29, 91]]] }),
+    answer({ type: 'Polygon', coordinates: [Array.from({ length: 6001 }, (_, i) => [29 + i / 1000, 41])] }),
+    answer({ type: 'MultiPolygon', coordinates: Array.from({ length: 51 }, () => [ring]) }),
+  ]) {
+    assert.throws(() => parseIsochrone(body), (e: unknown) => e instanceof RoutingProviderError && e.code === 'bad_response', JSON.stringify(body)?.slice(0, 80));
+  }
+});
+
+test('menzil alanı: yaklaşık daire, yaklaşık sürenin tersidir ve kapalıdır', () => {
+  const at = { lat: 40.99, lon: 29.03 };
+  const ring = reachCircle(at, 120)[0]?.[0] ?? [];
+  assert.equal(ring.length, 49);
+  assert.deepEqual(ring[0], ring.at(-1));
+  for (const [lon, lat] of ring) {
+    const minutes = approxTravel(at, { lat, lon }).durationS / 60;
+    assert.ok(Math.abs(minutes - 120) < 1.5, `${minutes} dk`);
+  }
 });

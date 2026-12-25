@@ -14,6 +14,7 @@ import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { type Cell, cellFromPoint } from '../src/modules/geo/cells.js';
 import { TravelTimeInvalidateHandler } from '../src/modules/geo/invalidate.handler.js';
 import { TravelMatrixPrewarmHandler } from '../src/modules/geo/prewarm.handler.js';
+import { ReachAreas, reachCircle } from '../src/modules/geo/reach.js';
 import { TravelTimeRepository } from '../src/modules/geo/travel-time-repository.js';
 import { GATE_MAX, GATE_QUEUE, ROUTING_ATTRIBUTION, type TravelTarget, TravelTimes } from '../src/modules/geo/travel-times.js';
 import { loadConfig, loadWorkerConfig } from '../src/platform/config.js';
@@ -597,4 +598,62 @@ test('OSM duman testi: 20 sabit çift iki motorda; %15 üstü sapma çıkış 3 
   } finally {
     await candidate.close();
   }
+});
+
+test('menzil alanı (RAD-10): motordan bir kez, 7 gün önbellek; sürüm değişince yeniden; motor yoksa daire ve saklanmaz; saklama işi siler', async () => {
+  const reach = () => new ReachAreas(loadConfig(process.env), new TravelTimeRepository(api.db), testMonitor());
+  const rows = () =>
+    asOwner<{ minutes: number; routing_dataset: string; ttl_h: number }>(
+      'SELECT minutes, routing_dataset, round(extract(epoch FROM expires_at - computed_at) / 3600)::int AS ttl_h FROM geo.isochrone_cache ORDER BY minutes',
+    );
+  const r3 = (n: number) => Math.round(n * 1e3) / 1e3, { lat, lon } = KADIKOY;
+  const expectedArea = [[[[r3(lon - 0.6), r3(lat)], [r3(lon), r3(lat + 0.6)], [r3(lon + 0.6), r3(lat)], [r3(lon), r3(lat - 0.6)], [r3(lon - 0.6), r3(lat)]]]];
+
+  // Hücre satırı yokken de yazılır (eski arama, saklamayla silinmiş hücre); kaynak hücre merkezidir.
+  const service = reach();
+  const [a, b] = await Promise.all([service.from(kadikoy, 120), service.from(kadikoy, 120)]);
+  assert.deepEqual(a, { status: 'available', area: expectedArea });
+  assert.deepEqual(b, a);
+  assert.equal(stub.isochrones.length, 1, 'aynı anda aynı alan bir kez hesaplanır');
+  assert.deepEqual([stub.isochrones[0]?.locations, stub.isochrones[0]?.contours], [[{ lat, lon }], [{ time: 120 }]]);
+  assert.deepEqual(await rows(), [{ minutes: 120, routing_dataset: DS1, ttl_h: 168 }]);
+
+  assert.deepEqual(await reach().from(kadikoy, 120), a, 'yeni süreç önbellekten okur');
+  assert.equal(stub.isochrones.length, 1);
+  await reach().from(kadikoy, 60);
+  assert.equal(stub.isochrones.length, 2, 'başka süre ayrı alandır');
+  await activate(DS2);
+  await reach().from(kadikoy, 120);
+  assert.equal(stub.isochrones.length, 3, 'yeni veri sürümünde yeniden');
+  assert.deepEqual((await rows()).map((x) => [x.minutes, x.routing_dataset]), [[60, DS1], [120, DS2]]);
+
+  // Motor hatası, bozuk yanıt ve yola uzak hücre: yaklaşık daire; saklanmaz.
+  const circle = { status: 'approximate' as const, area: reachCircle(IZMIT, 90) };
+  for (const mode of ['http500', 'invalid'] as const) {
+    stub.mode = mode;
+    assert.deepEqual(await reach().from({ cellStored: IZMIT.stored, districtId: null }, 90), circle, mode);
+  }
+  stub.mode = 'ok';
+  stub.unconnected.add(stubKey(IZMIT));
+  const rejected = reach();
+  for (let i = 0; i < 8; i += 1) assert.deepEqual(await rejected.from({ cellStored: IZMIT.stored, districtId: null }, 90), circle);
+  assert.equal(rejected.breaker.state(), 'closed', 'motorun reddi devreyi açmaz');
+  assert.equal((await rows()).length, 2);
+
+  // Rotalama kapalı ya da etkin sürüm yok: motora istek yok.
+  const before = stub.isochrones.length;
+  await activate(null);
+  assert.equal((await reach().from(kadikoy, 120)).status, 'approximate');
+  useTestEnv({ ROUTING_PROVIDER: 'disabled' });
+  assert.deepEqual(await reach().from(kadikoy, 120), { status: 'approximate', area: reachCircle(KADIKOY, 120) });
+  assert.equal(stub.isochrones.length, before);
+
+  // Saklama: eski sürüm ve süresi geçen alan silinir.
+  await activate(DS2);
+  const repo = new TravelTimeRepository(worker.db);
+  assert.equal(await repo.purge(DS2), 1);
+  assert.deepEqual((await rows()).map((x) => x.minutes), [120]);
+  await asOwner("UPDATE geo.isochrone_cache SET computed_at = now() - interval '8 days', expires_at = now() - interval '1 day'");
+  assert.equal(await repo.purge(null), 1);
+  assert.deepEqual(await rows(), []);
 });

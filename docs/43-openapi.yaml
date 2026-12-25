@@ -4018,6 +4018,67 @@ paths:
       x-controls: [AZ-01, AZ-04, API-02]
       x-prd-stories: [RAD-07, RAD-08]
       x-prd-a8: listed
+  "/v1/radar/searches/{searchId}/reach":
+    get:
+      operationId: getRadarReach
+      tags: [Radar]
+      summary: "Menzil alanı"
+      description: "Aramanın çıkış noktasından, aramadaki süreyle araçla gidilebilen alan; haritada yarı saydam çizilir (RAD-10). Alan çıkış noktasını ele verdiği için yalnız aramanın sahibi görür: anonim arama, grup araması, süresi geçmiş ve başkasının araması aynı 404 (AZ-02). Rotalama yoksa ya da yanıt vermezse `routingStatus` `approximate` olur ve alan kuş uçuşu bir dairedir. Süre trafiksizdir."
+      parameters:
+        - $ref: "#/components/parameters/SearchId"
+      responses:
+        "200":
+          description: "Menzil alanı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RadarReach"
+              example:
+                minutes: 120
+                routingStatus: available
+                area:
+                  type: MultiPolygon
+                  coordinates: [[[[29.03, 40.99], [30.4, 40.7], [29.9, 40.2], [29.03, 40.99]]]]
+                attribution: "Sürüş süreleri OpenStreetMap verisiyle hesaplanır (© OpenStreetMap katkıcıları, ODbL)"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - {}
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: anonim / misafir / kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-02, AZ-04, RES-01]
+      x-prd-stories: [RAD-10]
+      x-prd-a8: added
   "/v1/radar/searches/{searchId}/surprise":
     get:
       operationId: getSurprisePlan
@@ -14037,7 +14098,7 @@ components:
           description: "Girişten kaç gün öncesine kadar ücretsiz iptal."
     ClientConfig:
       type: object
-      required: [signIn, search, narration, payoutInfo, privacyNoticeVersion]
+      required: [signIn, search, narration, payoutInfo, searchIndex, siteOrigin, privacyNoticeVersion]
       properties:
         signIn:
           type: object
@@ -14080,6 +14141,13 @@ components:
         payoutInfo:
           type: boolean
           description: "IBAN paylaşımı açık (LED-04)."
+        searchIndex:
+          type: boolean
+          description: "Sitenin tanıtım, bölge ve tesis sayfaları arama motorlarına açık (G-65, ACC-03 AC4; `web.search_index.enabled`). Kapalıyken her sayfa `noindex` ile gelir ve `sitemap.xml` yoktur."
+        siteOrigin:
+          type: string
+          format: uri
+          description: "Sitenin herkese açık adresi (`APP_PUBLIC_ORIGIN`). Kalıcı adres, site haritası ve paylaşım görseli bundan kurulur; istekteki Host kullanılmaz (EXT)."
         privacyNoticeVersion:
           type: string
           minLength: 1
@@ -15358,6 +15426,54 @@ components:
         expiresAt:
           type: string
           format: date-time
+    RadarReach:
+      type: object
+      description: "Aramanın menzil alanı (RAD-10); yalnız sahibine döner."
+      required: [minutes, routingStatus, area, attribution]
+      properties:
+        minutes:
+          type: integer
+          format: int32
+          minimum: 30
+          maximum: 240
+          description: "Aramadaki tek yön sürüş süresi tavanı."
+        routingStatus:
+          type: string
+          enum: [available, approximate]
+          description: "`approximate`: rotalama yok; alan kuş uçuşu bir dairedir."
+        area:
+          type: object
+          description: "GeoJSON MultiPolygon: çokgen, halka, [boylam, enlem]; üç basamak (yaklaşık 100 m)."
+          required: [type, coordinates]
+          properties:
+            type:
+              type: string
+              enum: [MultiPolygon]
+            coordinates:
+              type: array
+              minItems: 1
+              maxItems: 50
+              items:
+                type: array
+                minItems: 1
+                maxItems: 1000
+                items:
+                  type: array
+                  minItems: 4
+                  maxItems: 6000
+                  items:
+                    type: array
+                    minItems: 2
+                    maxItems: 2
+                    items:
+                      type: number
+                      minimum: -180
+                      maximum: 180
+        attribution:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "Haritada gösterilecek kaynak satırı (ODbL md. 4.3)."
     SurprisePlan:
       type: object
       required: [plan, eligibleCount, minScore]

@@ -239,7 +239,9 @@
 .st-aside > * { min-width: 0; }
 @media (min-width: 62rem) {
   .st-aside { grid-template-columns: minmax(0, 1fr) 21rem; gap: 2.5rem; }
-  .st-side { grid-area: 1 / 2; position: sticky; top: 1rem; }
+  /* Ekrandan uzunsa kendi içinde kayar; yoksa alttaki rezervasyon düğmesi sayfanın sonuna dek görünmezdi. */
+  .st-side { grid-area: 1 / 2; position: sticky; top: 1rem; max-height: calc(100svh - 2rem); margin: -0.25rem; padding: 0.25rem; overflow-y: auto; }
+  html:has(.st-consent) .st-side { max-height: calc(100svh - 8rem); }
 }
 
 @media (min-width: 48rem) {
@@ -260,4 +262,50 @@
 .st-consent { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 0.875rem max(1rem, calc((100% - 72rem) / 2 + 2rem)); border-top: 1px solid var(--st-line); background: var(--st-raised); font-size: 0.875rem; }
 .st-consent > p:first-child { flex: 1 1 20rem; max-width: 46rem; }
 .st-consent .st-btn { min-width: 7.5rem; }
+/* Klavyeyle gelinen öğe altta duran çubuğun arkasında kalmaz (WCAG 2.4.11). */
+html:has(.st-consent), html:has(.st-bar) { scroll-padding-bottom: 7rem; }
+@media (max-width: 48rem) { html:has(.st-consent) { scroll-padding-bottom: 12rem; } }
 @media print { .st-consent { display: none; } }
+
+.st-crumbs { display: flex; flex-wrap: wrap; padding: 0; margin: 0; list-style: none; color: var(--ap-muted); }
+.st-crumbs li { display: inline-flex; align-items: center; min-height: 24px; }
+.st-crumbs li + li::before { content: '›'; margin-inline: 0.5rem; color: var(--ap-muted); }
+
+/* Harita (RAD-10): altlık ve işaretler palet içinde; deniz mavi değil, sıcak gri-pembe. Çizgiler yakınlıkla kalınlaşmaz. */
+.st-map { position: relative; overflow: hidden; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--ap-surface); }
+.st-map-land { fill: var(--st-raised); }
+.st-map-box { height: clamp(15rem, 42vw, 22rem); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.st-map-main .st-map-box { height: clamp(18rem, 55svh, 38rem); touch-action: none; }
+.site .st-map-box:focus-visible { outline-offset: -3px; border-radius: var(--st-radius); }
+.st-map svg { display: block; cursor: grab; }
+.st-map svg:active { cursor: grabbing; }
+.st-map path { vector-effect: non-scaling-stroke; fill: none; stroke-linejoin: round; }
+.st-map .st-map-water { fill: light-dark(#f0dfdb, #22121b); }
+.st-map-border { stroke: light-dark(#cdb3b5, #6d4f5b); stroke-width: 1; stroke-dasharray: 3 3; }
+.st-map-road { stroke: light-dark(#ecd2cb, #573846); stroke-width: 1; }
+.st-map-wide { stroke: light-dark(#dfb0a7, #7d5460); stroke-width: 1.75; }
+.st-map .st-map-reach { fill: var(--ap-accent); fill-opacity: 0.12; stroke: var(--ap-accent); stroke-width: 1.25; stroke-opacity: 0.7; }
+.st-map text { text-anchor: middle; pointer-events: none; }
+.st-map-city, .st-map-town { fill: var(--ap-ink); stroke: var(--st-raised); stroke-width: 3; paint-order: stroke; stroke-linejoin: round; font-size: 0.75rem; }
+.st-map-town { fill: var(--ap-muted); font-size: 0.6875rem; }
+.st-map-start { fill: var(--st-raised); stroke: var(--ap-ink); stroke-width: 2; }
+.st-map-dot { fill: var(--ap-ink); }
+.st-pin-hit { fill: transparent; }
+.st-pin-face { fill: var(--ap-accent); stroke: var(--st-raised); stroke-width: 2; }
+.st-pin text { fill: var(--ap-accent-ink); font-size: 0.8125rem; }
+.st-pin-dot { fill: var(--ap-accent-ink); }
+.st-pin.st-on .st-pin-face { fill: var(--ap-ink); }
+.st-pin.st-on text, .st-pin.st-on .st-pin-dot { fill: var(--ap-surface); }
+.st-pin[role='button'] { cursor: pointer; }
+.site .st-pin, .site .st-pin:focus-visible { outline: none; }
+.st-pin:focus-visible .st-pin-face { stroke: var(--ap-ink); stroke-width: 3; }
+/* Altlık gelmese de işaretler durur ve seçilir; yazı onların üstünü kapatmaz. */
+.st-map-note { position: absolute; bottom: 0; inset-inline-start: 0; padding: 0.125rem 0.5rem; border-start-end-radius: 0.5rem; background: var(--st-raised); color: var(--ap-muted); font-size: 0.75rem; }
+.st-map-tools { position: absolute; top: 0.625rem; inset-inline-end: 0.625rem; display: grid; gap: 0.375rem; justify-items: end; }
+.st-map-tools button { min-width: 44px; min-height: 44px; padding-inline: 0.75rem; border: 1px solid var(--st-line); border-radius: 0.75rem; background: var(--st-raised); color: var(--ap-ink); font: inherit; font-size: 1rem; cursor: pointer; }
+.st-map-tools button:disabled { opacity: 0.5; cursor: default; }
+.st-map-credit { position: absolute; bottom: 0; inset-inline-end: 0; display: inline-flex; align-items: center; min-height: 24px; padding: 0.125rem 0.5rem; border-start-start-radius: 0.5rem; background: var(--st-raised); color: var(--ap-muted) !important; font-size: 0.75rem; }
+.st-mapview { display: grid; gap: var(--st-gap); align-items: start; }
+.st-mapview > * { min-width: 0; }
+@media (min-width: 62rem) { .st-mapview { grid-template-columns: minmax(0, 1fr) 22rem; } }
+@media (forced-colors: active) { .st-pin-face { fill: ButtonFace; stroke: ButtonText; } .st-pin text { fill: ButtonText; } }

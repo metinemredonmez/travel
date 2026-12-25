@@ -2,14 +2,15 @@
 // listeden geçirilip API'ye aktarılır.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { buildPlacesQuery, nextPageHref, petSummary } from '../../../lib/places';
+import { inMap } from '../../../lib/map';
+import { buildPlacesQuery, nextPageHref, petSummary, viewHref } from '../../../lib/places';
 import { Photo } from '../../site/photos';
-import { fetchPlaces, fetchRegions, fetchTagDictionary } from '../../api-client';
+import { openPage } from '../../../lib/seo';
+import { fetchPlaces, fetchRegions, fetchSite, fetchTagDictionary } from '../../api-client';
 import { PlaceFilters } from './place-filters';
 import { CardPrice, KindLine, LicenseBox, type TagLabels, TagList } from './place-parts';
+import { PlacesMap } from './places-map';
 import { PreviousPage } from './previous-page';
-
-export const metadata: Metadata = { title: 'Tesisler — birezerve' };
 
 // Nonce'lu CSP her istekte yeni üretilir (proxy.ts).
 export const dynamic = 'force-dynamic';
@@ -17,6 +18,12 @@ export const dynamic = 'force-dynamic';
 // `PageProps` yardımcı tipi .next/types üretimine bağlı; CI'daki tip denetimi derlemeden önce çalışır.
 interface Props {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  // Süzgeçli ve sayfalı adresler arama motorlarına açılmaz; kalıcı adresleri listenin kendisidir.
+  const query = Object.keys(await props.searchParams).length > 0;
+  return openPage(await fetchSite(), { path: '/tesisler', title: 'Tesisler: bungalov, kamp ve aktivite', description: 'Belgesi doğrulanmış konaklama, aktivite ve yeme içme yerleri. Her fiyatın yanında ne zaman alındığı yazar.', query });
 }
 
 export default async function PlacesPage(props: Props): Promise<ReactNode> {
@@ -29,6 +36,9 @@ export default async function PlacesPage(props: Props): Promise<ReactNode> {
   const regionNames = new Map(regions.map((r) => [r.id, r.name]));
   const tagLabels: TagLabels = Object.fromEntries(dictionary.items.map((t) => [t.code, t.label]));
   const later = query.api.has('cursor');
+  // PLC-01 AC1: belgesi eksik konaklama kartı basılmaz (API zaten yayından düşürür; ikinci kontrol).
+  const places = result?.ok ? result.data.items.filter((p) => p.category !== 'accommodation' || p.license) : [];
+  const mapped = places.filter((p) => inMap(p.location));
 
   return (
     <>
@@ -41,6 +51,7 @@ export default async function PlacesPage(props: Props): Promise<ReactNode> {
         regions={regions.map((r) => ({ id: r.id, name: r.name }))}
         tags={dictionary.items.map((t) => ({ code: t.code, label: t.label, group: t.group }))}
         selected={query.selected}
+        map={query.map}
       />
 
       {result === null || !result.ok ? (
@@ -55,10 +66,21 @@ export default async function PlacesPage(props: Props): Promise<ReactNode> {
         </section>
       ) : (
         <>
+          <nav className="st-chips" aria-label="Görünüm">
+            <a className={query.map ? 'st-chip' : 'st-chip st-on'} href={viewHref(query, false)} aria-current={query.map ? undefined : 'true'}>Liste</a>
+            <a className={query.map ? 'st-chip st-on' : 'st-chip'} href={viewHref(query, true)} aria-current={query.map ? 'true' : undefined}>Harita</a>
+          </nav>
+          {query.map ? (
+            <PlacesMap
+              outside={places.length - mapped.length}
+              places={mapped.map((p) => ({
+                id: p.id, name: p.name, at: p.location,
+                body: <><h2><a href={`/tesisler/${p.id}`}>{p.name}</a></h2><KindLine place={p} regionName={regionNames.get(p.regionId)} /><CardPrice place={p} />{p.license ? <LicenseBox license={p.license} /> : null}</>,
+              }))}
+            />
+          ) : (
           <ul className="st-grid">
-            {result.data.items.map((place) =>
-              // PLC-01 AC1: belgesi eksik konaklama kartı basılmaz (API zaten yayından düşürür; ikinci kontrol).
-              place.category === 'accommodation' && !place.license ? null : (
+            {places.map((place) => (
                 <li key={place.id} className="st-card">
                   <Photo media={place.heroMedia} sizes="(min-width: 44rem) 21rem, 92vw" />
                   <h2>
@@ -70,9 +92,9 @@ export default async function PlacesPage(props: Props): Promise<ReactNode> {
                   <TagList tags={place.tags} labels={tagLabels} />
                   {place.license ? <LicenseBox license={place.license} /> : null}
                 </li>
-              ),
-            )}
+            ))}
           </ul>
+          )}
           {later || result.data.page.nextCursor ? (
             <nav className="st-row" aria-label="Sayfalar">
               {later ? <PreviousPage /> : null}

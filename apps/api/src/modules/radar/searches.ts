@@ -26,7 +26,7 @@ import { type FieldError, ProblemException, Problems } from '../../platform/prob
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { CatalogRadarReads, DISCLAIMER } from '../catalog/index.js';
-import { GeoOrigins, type ResolvedOrigin } from '../geo/index.js';
+import { GeoOrigins, ReachAreas, type ResolvedOrigin, ROUTING_ATTRIBUTION } from '../geo/index.js';
 import { OutboundLinks, type Prefill } from '../outbound/index.js';
 import { localDate, WEATHER_SCORING_VERSION } from '../weather/index.js';
 import { agePlanPrices, mergePlanLinks, reasonText, type StoredReason } from './compose.js';
@@ -307,6 +307,7 @@ export class RadarSearches {
     private readonly rankings: RankingVersions,
     private readonly relaxation: RelaxationAdvisor,
     private readonly links: OutboundLinks,
+    private readonly reachAreas: ReachAreas,
   ) {}
 
   async create(principal: Principal, input: Schemas['RadarQuery'], requestId: string): Promise<RadarSearch> {
@@ -537,6 +538,23 @@ export class RadarSearches {
       stay: plan.accommodation ? { checkIn: localDate(row.window_start.getTime()), nights: plan.accommodation.nights } : null,
       guests: row.adults + row.children,
       pets: row.pets_count > 0,
+    };
+  }
+
+  /**
+   * Menzil alanı (RAD-10): aramanın çıkış noktasından, aramadaki süreyle araçla gidilebilen yer. Alan çıkış noktasını ele
+   * verir; bu yüzden yalnız sahibine açıktır. Anonim aramada, grup aramasında ve başkasında 404 (AZ-02, İL-10).
+   * Her hesap var olan bir aramaya bağlıdır; hesap sayısını arama sınırı tutar (RES-01).
+   */
+  async reach(principal: Principal, searchId: string): Promise<Schemas['RadarReach']> {
+    const { row, owner } = await this.load(principal, searchId, null);
+    if (!owner || row.origin_cell_id === null || row.max_drive_minutes === null) throw new ProblemException(Problems.notFound());
+    const reach = await this.reachAreas.from({ cellStored: row.origin_cell_id, districtId: row.origin_district_id }, row.max_drive_minutes);
+    return {
+      minutes: row.max_drive_minutes,
+      routingStatus: reach.status,
+      area: { type: 'MultiPolygon', coordinates: reach.area },
+      attribution: ROUTING_ATTRIBUTION,
     };
   }
 

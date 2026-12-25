@@ -46,7 +46,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | RAD-07 Sıralı planlar | M | Var | — | — | Sıralama sürümü (Var) | Var (25.12.2026) | Yok | API, panel ve web var |
 | RAD-08 "Neden bu sırada?" | M | Var | — | — | — | Var (25.12.2026) | Yok | API ve web var |
 | RAD-09 Gevşetme | M | Var | — | — | — | Var (25.12.2026) | Yok | API ve web var |
-| RAD-10 Harita | S | Var (konum) | — | — | — | Yok (W-7) | Yok | — |
+| RAD-10 Harita | S | Var (konum, menzil alanı; 0091) | — | — | Harita dosyası ve rota sürümü sistem durumunda | Var (25.12.2026) | Yok | — |
 | RAD-11 Kayıtlı arama | C | Var (25.12.2026) | Var (`radar-retention`) | — | Raporlar A-20: toplam sayı (Var) | Var (25.12.2026) | Yok | API, panel ve web var |
 | RAD-12 Sürpriz yap | C | Var (25.12.2026) | — | — | — | Var (25.12.2026) | Yok | API ve web var |
 | RAD-13 Uzun hafta sonu ve bayram takvimi | S | Var (25.12.2026) | `ai-reference` paketinde | Tatil adları (Var) | Tatil takvimi A-24 (Var) | Var (25.12.2026) | Yok | API, AI, panel ve web var |
@@ -94,7 +94,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 **Platform dışı iş:** `partition-maintenance` (veritabanı bölüm bakımı) ve outbox rölesi her özelliğe hizmet eder; A-14 sistem durumunda görünmeli.
 
 ### Varsayım
-- "Test" sütununda "API var", entegrasyon testlerinin o hikâyeyi kapsadığı anlamında. Ekran testi (e2e) hiçbir hikâye için yok (W-8).
+- "Test" sütununda "API var", entegrasyon testlerinin o hikâyeyi kapsadığı anlamında. Ekran testi (e2e, 25.12.2026) web'de arama, harita, giriş, grup planı, masraf ve hesaplaşmayı kapsar; panel ve mobilde yok.
 
 ### Öneri
 - "Yönetim" sütunundaki "Yok" hücreleri ADM-10/11/12 dilimleriyle kapanır ([EKRAN_VE_DETAY_PLANI.md](EKRAN_VE_DETAY_PLANI.md) A-14, A-15, A-16, A-19, A-20).
@@ -119,7 +119,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | me | 14 | 1 | U-26, U-27, U-17 (misafir hak talebi) | — |
 | data-exports | 1 | 0 | U-27 | — |
 | waitlist | 2 | 1 | U-12, U-12a (onay sayfası var, 0056) | — |
-| regions, districts, tags | 3 | 2 | U-02, U-06, U-41 | — |
+| regions, districts, tags | 3 | 3 | U-02, U-06, U-41 | — |
 | places | 4 | 2 | U-06, U-07, U-08 | — |
 | radar | 5 | 0 | U-02, U-03, U-04 | — |
 | share | 1 | 0 | U-05 | — |
@@ -279,8 +279,8 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | **Arka servis** | 32 kuyruk, 23 zamanlanmış iş, outbox; iş geçmişi (30 gün), kuyruk durumu, nabız ve panel komutları; panelde A-14 (24.12.2026, ADM-10); dış bağlantıların durumu ve devre kesicileri A-16'da (25.12.2026, ADM-12) | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | — (AI servisinin nabzı 25.12.2026'da geldi, ADM-11) | — |
 | **AI servisi** | Ayrıştırma, anlatım, karar özeti, bütçe defteri, doğrulayıcılar, eval kapısı; yönetim ekranı A-15 (25.12.2026, ADM-11) | LLM yalnız yapılandırıyor ve anlatıyor; AI kapalıyken tam işlev | Gerçek model bağlı değil; kullanıcıya görünür etiketin ekranı (U-30) | Sağlayıcı seçimi ve KVKK görüşü |
 | **Yönetim paneli** | ADM-S yapıldı (19.12.2026): ayrı `api-admin` süreci ve `admin-web`; kurumsal SSO + MFA, yeniden doğrulama, A-01 Genel bakış, A-21 Hesabım. ADM-07 yapıldı (20.12.2026): A-18 Yöneticiler ve roller (rol talebi, ikinci admin onayı, devre dışı bırakma), A-17 Denetim kaydı (kendi kaydım dahil); 20 öğeli menünün 8'i yer tutucu sayfa (24.12.2026). ADM-10 yapıldı (24.12.2026): A-14 Sistem durumu, A-19 Gönderimler, A-20 Analitik ve talep haritası, bildirim zili. ADM-01, ADM-02 ve ADM-03 yapıldı (24.12.2026): A-02 Tesisler, A-03 tesis ayrıntısı, A-04 Dört göz kuyruğu, A-05 Belge doğrulama, A-07 Medya. Şifreli giriş (21.12.2026; Karar 30): kullanıcı adı ya da e-posta + şifre, zorunlu doğrulama kodu, şifreyle yeniden doğrulama; hesabı operatör komutu açar. Kayıt ve e-postayla şifre yenileme (ADM-14, 21.12.2026): panelden kayıt rolsüz hesap açar, SSO isteğe bağlı. İçerisi Loopo gibi açık menü ve beyaz içerik (21.12.2026); ADM-15 yapıldı (21.12.2026): panelde telefonla giriş (SMS kodu + doğrulayıcı kodu). ADM-16 yapıldı (21.12.2026): Google, Apple ve SMS anahtarları panelde A-16'dan girilir (maskeli, yalnız admin), A-01'de "Giriş yolları" kartı; panelde Google ve Apple ile giriş (ardından doğrulayıcı kodu), A-21'de bağlı hesaplar; vekil arkasında istemci adresi (G-101) | Sözleşme 124 işlem; 47'si uygulandı, 46'sı panelde kullanılıyor, biri panel dışı (Apple'ın form dönüşü) ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)) | 77 işlemin ekranı; kurtarma kodu (G-103); firma paneli (G-107); AI ve entegrasyon ekranları sözleşmede de yok; Google Workspace bağlantısı (G-27) | ADM-01… |
-| **Tanıtım sitesi** | Ana sayfa (25.12.2026) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |
-| **Web uygulaması** | 37 sayfa; 120 uç kullanılıyor, 10'u bilerek site dışı (25.12.2026) | Güvenlik başlıkları ve CSP doğru; tasarım sistemi, koyu tema; arama, plan, tesis, paylaşım, grup planı, masraf, giriş, hesap ve bildirimler uçtan uca | Harita, SEO, erişilebilirlik ve uçtan uca testler; yasal metinler | W-7…W-9 |
+| **Tanıtım sitesi** | Ana sayfa, nasıl çalışır, bölge sayfaları, SEO dosyaları (25.12.2026) | Arama motorlarına açılış panelden | Yasal metinlerin son hâli, SSS | — |
+| **Web uygulaması** | 40 sayfa; 121 uç kullanılıyor, 10'u bilerek site dışı (25.12.2026) | Güvenlik başlıkları ve CSP doğru; tasarım sistemi, koyu tema; arama, plan, tesis, paylaşım, grup planı, masraf, giriş, hesap ve bildirimler uçtan uca ; harita, arama motoru dosyaları, uçtan uca ve erişilebilirlik testleri | Yasal metinler; İngilizce (G-68); sokak ayrıntılı harita (K6) | — |
 | **Mobil** | Yok | Sunucu tarafı hazır (SES-M, NOT-03, ACC-02 sunucu) | Uygulamanın kendisi | MOB-1…7 |
 
 ### Varsayım

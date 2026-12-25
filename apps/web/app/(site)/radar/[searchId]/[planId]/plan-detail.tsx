@@ -7,7 +7,7 @@ import { problemText } from '../../../../../lib/problems';
 import { type Plan, planTitle } from '../../../../../lib/radar';
 import { ConditionTable, HourlyWeather } from '../../../../site/conditions';
 import { useSession } from '../../../../site/me';
-import { CostList, Nearby, PlanFacts, ScoreTable, Stay, Timeline, Warnings, WeatherDays } from '../../plan-parts';
+import { CostList, Nearby, PlanFacts, PlanPlacesMap, ScoreTable, Stay, Timeline, Warnings, WeatherDays } from '../../plan-parts';
 import { Narration } from './narration';
 import { SharePlan } from './share-plan';
 import { GroupPlan } from '../../../planlar/group-plan';
@@ -86,6 +86,7 @@ export function PlanDetail({ searchId, planId, narration, tagLabels }: { searchI
         <Timeline plan={plan} />
         <p className="st-small st-muted">{plan.travel.note}.</p>
       </section>
+      <PlanPlacesMap plan={plan} />
       <Nearby id="yapilacaklar" title="Yapılacaklar" items={plan.activities} links={plan.outboundLinks} />
       <Nearby id="yeme-icme" title="Yeme içme" items={plan.food} links={plan.outboundLinks} />
       <section className="st-tight" aria-labelledby="hava">

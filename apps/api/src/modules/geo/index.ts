@@ -13,6 +13,7 @@ export { fetchMatrix, type MatrixCell } from './valhalla.js';
 export { GeoOrigins, type OriginResult, type ResolvedOrigin } from './origins.js';
 export { APPROX_FILTER_SLACK, approxTravel, haversineM } from './approx.js';
 export { cellFromStored } from './cells.js';
+export { type ReachArea, ReachAreas } from './reach.js';
 export {
   type OriginTravelTimes,
   ROUTING_ATTRIBUTION,

@@ -40,8 +40,9 @@ GRANT SELECT ON geo.v_district TO app_api;
 -- yalnız noktasını (ad, açıklama, belge yok) okur (katalog görünümü yetkisi worker REVOKE'undan sonra, aşağıda).
 GRANT USAGE ON SCHEMA geo TO app_worker;
 GRANT SELECT ON geo.routing_dataset TO app_api, app_worker;
-GRANT SELECT, INSERT, UPDATE ON geo.grid_cell, geo.travel_time_cache TO app_api;
+GRANT SELECT, INSERT, UPDATE ON geo.grid_cell, geo.travel_time_cache, geo.isochrone_cache TO app_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON geo.grid_cell, geo.travel_time_cache TO app_worker;
+GRANT SELECT, DELETE ON geo.isochrone_cache TO app_worker;
 GRANT SELECT ON geo.v_district TO app_worker;
 
 -- Üretim koruması (41 §18.4): iki süreç de başlangıçta sentetik tesis sayısını okur; tabloya erişmeden.

@@ -2491,6 +2491,45 @@ Yatay taşma yok; konsolda beklenmeyen hata yok. Görüntüler: `docs/denetim/20
 - **Yarım:** yasal metinler taslak; veri sorumlusu, başvuru adresi ve saklama süreleri hukuktan bekleniyor **[HUKUK-UZMAN]**. Plandan çıkarılan üyeye bildirim gitmiyor.
 - **Test edilmedi:** gerçek Google ve Apple anahtarı; Safari; ekran okuyucu; gerçek e-posta teslimi (yerelde dosyaya yazıldı).
 
+## 44. Site: harita, arama motoru dosyaları, uçtan uca ve erişilebilirlik testleri (W-7, W-8, W-9; 25.12.2026)
+
+**Ortam:** yerel üretim derlemesi (site, API, worker), örnek veri, yerelde kurulu Chrome. Masaüstü 1280, telefon 390, dar ekran 320 px; açık ve koyu tema. Menzil alanı gerçek rota servisiyle (yerel Valhalla, OpenStreetMap verisi) denendi.
+
+### Doğrulanmış
+
+| Konu | Ne denendi | Kanıt |
+|---|---|---|
+| Harita | Sonuçlar, plan ayrıntısı, paylaşılan plan, tesis listesi, tesis sayfası; fare, dokunma ve klavye; bir arada duran yerler; altlık gelmeyince yeniden deneme | `misafir.e2e`, görüntü 65, 66 |
+| Menzil alanı | Hesabıyla arayan görür; misafir, grup ve başkası görmez; rota servisi kapalıyken yaklaşık daire | `routing.int` |
+| Bölge sayfaları, "Nasıl çalışır" | Liste, bölge ayrıntısı, bilinmeyen bölge, kırıntı yolu | görüntü 67, 68, 69 |
+| Arama motorları | Bayrak kapalı: her sayfa `noindex`, `sitemap.xml` 404. Açık: 12 adresli site haritası, açık sayfalarda `noindex` yok. Deneme sonunda yeniden kapatıldı | `misafir.e2e`, elle `curl`, görüntü 70 |
+| Uçtan uca akışlar | 12 test: misafir araması, tesisler, giriş ve çıkış, şifre, iki tarayıcıda grup planı (davet, oy, karar, masraf, hesaplaşma, borç bağlantısı), betik denemesi | `tools/e2e`; CI'da her itişte |
+| Erişilebilirlik (WCAG 2.2 AA) | 34 sayfa: ad ve etiket, başlık sırası, renk karşıtlığı, hedef boyu, 320 px, geniş yazı aralığı, klavye sırası, odağın görünmesi. Denetimin kendisi 12 bilerek bozulmuş kuralla sınanır | `erisilebilirlik.e2e`, `grup.e2e`, `denetim-calisiyor.e2e` |
+| Oturum çerezi (SES-01) | `__Host-`, Secure, HttpOnly, SameSite; betikten okunamıyor; çıkışta sunucuda da ölüyor | `oturum.e2e` |
+| Kullanıcı metni (WEB-01) | Plan, üye, masraf, program, liste, davet ve adres çubuğuna konan betik işaretleri 18 sayfada düz yazı kaldı | `betik.e2e` |
+
+### Denetimin bulup düzelttirdikleri
+
+| # | Bulgu | Düzeltme |
+|---|---|---|
+| 1 | Çıkış noktası alanı, kapalıyken var olmayan bir listeyi gösteriyordu | Bağ yalnız liste açıkken kuruluyor |
+| 2 | Tesis sayfasının yan sütunu ekrandan uzunsa ayırma düğmesi görünmüyordu | Sütun ekran boyuna sığıyor ve kendi içinde kayıyor |
+| 3 | Klavyeyle gezerken odak, çerez bandının ve alttaki düğme çubuğunun arkasında kalıyordu | Sayfa odağı onların üstüne kaydırıyor |
+| 4 | "Harita yükleniyor" yazısı işaretlerin üstünü kapatıyordu; altlık gelmezse işaretlere tıklanamıyordu | Yazı haritanın alt köşesinde |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Sonuç ve tesis haritası | 8 | 9 | 8 | 9 | — | 9 | 9 | 8 | 9 | 9 |
+| Bölge sayfaları | 8 | 9 | 7 | 9 | — | 9 | 9 | 8 | 9 | 8 |
+| Nasıl çalışır | 8 | 9 | 9 | 9 | — | — | — | 9 | 9 | 9 |
+
+### Yarım ve test edilmedi
+
+- **Yarım:** harita sokak ayrıntısı göstermez (K6 kararı ve paket onayı ister). Bölge tanıtım metinleri kısa; veri editörü yazar.
+- **Test edilmedi:** ekran okuyucu (VoiceOver, NVDA), Safari ve Firefox, gerçek telefon, arama motorunun gerçekten dizine alması, panelde uçtan uca test.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |
@@ -2541,13 +2580,13 @@ Ayrıca: e-posta giriş bağlantısı sayfası (`POST /v1/auth/otp/link`), bekle
 | E-10 | Hukuki sayfalar ve çerez tercihleri | ACC-06 |
 | E-11 | Tesis iletişim kanalları ve dış bağlantılar | PLC-03, OUT-01 |
 | E-12 | "Bu bilgi yanlış" | PLC-04 |
-| E-13 | Tesis konumu ve harita | RAD-10, W-7 |
+| E-13 | Tesis konumu ve harita | RAD-10, W-7 (bitti, 25.12.2026) |
 | E-14 | Tesis hava durumu | WX-01 |
 | E-15 | Fotoğraf galerisi | PLC-01 |
 | E-16 | Listede sonuç sayısı, önceki sayfa, ilçe süzgeci, arama | W-2 (bitti, 25.12.2026) |
 | E-17 | Site gezinmesi ve oturum durumu | W-1 |
 | E-18 | Tasarım sistemi ve koyu tema | W-1 |
-| E-19 | SEO ve paylaşım meta verisi, manifest (favicon eklendi, 23.12.2026) | W-9 |
+| E-19 | SEO ve paylaşım meta verisi, manifest (favicon eklendi, 23.12.2026) | W-9 (bitti, 25.12.2026) |
 | E-20 | AI ekranları (cümleden arama, plan anlatımı) | AI-01, AI-02 |
 | E-21 | Admin paneli | ADM-* |
 | E-22 | Mobil uygulama | MOB-* |

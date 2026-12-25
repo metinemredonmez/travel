@@ -52,6 +52,11 @@ export const settingsTr = {
       on: 'Giriş yapmamış ziyaretçi arama yapabilir.',
       off: 'Giriş yapmamış ziyaretçi arama yapamaz; önce giriş istenir.',
     },
+    'web.search_index.enabled': {
+      name: 'Arama motorlarına açık site', what: 'Google gibi arama motorları ana sayfayı, bölge ve tesis sayfalarını listeleyebilir.',
+      on: 'Ana sayfa, bölge ve tesis sayfaları arama motorlarına açılır; site haritası yayınlanır. Açılan sayfalar sonradan arama sonuçlarından hemen silinmez. Plan, davet ve hesap sayfaları kapalı kalır.',
+      off: 'Bütün sayfalar arama motorlarına kapanır ve site haritası kalkar. Daha önce listelenen sayfaların sonuçlardan düşmesi günler sürebilir.',
+    },
     'ai.enabled': {
       name: 'Yapay zekâ', what: 'Ana anahtar: kapalıyken aşağıdaki iki özellik de çalışmaz.',
       on: 'Kişinin yazdığı istek yapay zekâyla arama alanlarına çevrilir. Aşağıdaki iki özellik kendi bayraklarıyla açılır.',
@@ -186,6 +191,11 @@ export const settingsEn: typeof settingsTr = {
       name: 'Search without signing in', what: 'A visitor who has not signed in can search with Radar.',
       on: 'Visitors who have not signed in can search.',
       off: 'Visitors who have not signed in cannot search; they are asked to sign in first.',
+    },
+    'web.search_index.enabled': {
+      name: 'Site open to search engines', what: 'Search engines such as Google may list the home, region and place pages.',
+      on: 'The home, region and place pages open to search engines and the sitemap is published. Pages that get listed do not disappear from results at once later. Trip, invite and account pages stay closed.',
+      off: 'Every page closes to search engines and the sitemap goes away. Pages listed earlier may take days to drop out of results.',
     },
     'ai.enabled': {
       name: 'AI', what: 'Main switch: while it is off, the two features below do not work either.',

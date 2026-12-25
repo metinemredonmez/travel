@@ -635,7 +635,7 @@ erDiagram
     bigint origin_cell_id PK
     smallint minutes PK
     text profile PK
-    geography polygon
+    jsonb area
   }
   forecast_cache {
     smallint lat_e1 PK
@@ -2194,7 +2194,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 
 ##### `geo.isochrone_cache` (RAD-10, S)
 
-> GEO-02'de oluşturulmadı: isokron harita gösterimidir ve RAD-10 ile gelir.
+> **Uygulandı (25.12.2026, migration 0091).** Alan yalnız çizildiği için `geography` yerine GeoJSON koordinatları `jsonb` olarak durur (en çok 512 KB). Satır hesaplandığı rota sürümünü taşır; etkin sürüm değişince yenilenir. Süresi geçeni `travel-matrix-prewarm` işi siler. Kullanıcıya bağlı değildir.
 
 | Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |
@@ -2202,7 +2202,7 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 | `minutes` | `smallint` | ✗ | PK parçası; `CHECK (minutes BETWEEN 30 AND 240 AND minutes % 15 = 0)` | — |
 | `profile` | `text` | ✗ | PK parçası | — |
 | `routing_dataset` | `text` | ✗ | FK | — |
-| `polygon` | `geography(MultiPolygon,4326)` | ✗ | — | Haritada menzil alanı |
+| `area` | `jsonb` | ✗ | GeoJSON MultiPolygon koordinatları; boş olamaz | Haritada menzil alanı |
 | `computed_at`, `expires_at` | `timestamptz` | ✗ | — | 7 gün |
 
 ---
@@ -3629,7 +3629,7 @@ Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar
 
 | Tablo.Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |
-| `feature_flag.key` | `text` | ✗ | PK; `~ '^[a-z0-9_.]{3,60}$'` | ADM-09 AC1: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`; 0089: `auth.password.enabled` |
+| `feature_flag.key` | `text` | ✗ | PK; `~ '^[a-z0-9_.]{3,60}$'` | ADM-09 AC1: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`; 0089: `auth.password.enabled`; 0092: `web.search_index.enabled` (varsayılan kapalı) |
 | `.enabled` | `boolean` | ✗ | — | — |
 | `.description` | `text` | ✗ | — | — |
 | `.version` | `integer` | ✗ | — | — |
@@ -4139,7 +4139,7 @@ CREATE POLICY poll_member_scope ON trips.poll FOR ALL TO app_api
 | Pilot bölge sınırı (`catalog.region.boundary`) | `geography(MultiPolygon,4326)` | `GIST (boundary)` | Operasyon ekibi çizer; kendi verimiz |
 | İlçe merkezi ve sınırı (`geo.district`) | `geography(Point/MultiPolygon,4326)` | `GIST (boundary)`; `GIN (name_search gin_trgm_ops)` | Sınır kaynağı Açık soru |
 | Hücre merkezi (`geo.grid_cell.center`) | `geography(Point,4326)` | — (PK `cell_id`) | Rotalama başlangıcı |
-| İsokron (`geo.isochrone_cache.polygon`) | `geography(MultiPolygon,4326)` | — | Yalnız gösterim |
+| İsokron (`geo.isochrone_cache.area`) | `jsonb` (GeoJSON koordinatları) | — | Yalnız gösterim |
 | Kullanıcı konumu | **Saklanmaz**; yalnız `bigint` H3 hücresi | B-tree | İL-10 |
 
 #### 6.2 H3'ün Postgres'te tutulması
@@ -5040,7 +5040,8 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `trips.*`, `ledger.*` | Tamamlanma ya da iptal + 24 ay; kayıtlı üye kalmadıysa + 30 gün | `trip.purge_after` dolunca plan ve bütün alt kayıtlar tek transaction'da silinir | `retention.trips` (günlük); 30 gün önce `trip.purge_scheduled` bildirimi |
 | `trips.trip` (`archived` geçişi) | Tamamlanma + 90 gün | Durum geçişi (silme değil) | `trips.archive` (günlük) |
 | `trips.member_merge_request` | Planla birlikte; `pending` olup süresi geçen `expired` olur | Durum geçişi | `trips.merge_expiry` (saatlik) |
-| `geo.travel_time_cache` | 7 gün | `DELETE … WHERE expires_at < now()` | `data-retention` (0057); `geo.isochrone_cache` tablosu yok |
+| `geo.travel_time_cache` | 7 gün | `DELETE … WHERE expires_at < now()` | `data-retention` (0057) |
+| `geo.isochrone_cache` | 7 gün | `DELETE … WHERE expires_at < now()` ve eski rota sürümü | `travel-matrix-prewarm` (0091) |
 | `weather.forecast_cache` | 3 saat (OpenWeather satırı silinir; Open-Meteo üzerine yazılır) | `DELETE` | `retention.weather` (saatlik) |
 | `identity.session`, `identity.admin_session` | Mutlak süre + 30 gün | `DELETE` | `data-retention` (0057; `admin_session` admin diliminde) |
 | `identity.refresh_token*` | Aile iptali ya da süresi + 30 gün | `DELETE` (token zinciri aileyle) | `data-retention` (0057) |

@@ -1,9 +1,10 @@
 // API ayakta mı (D-04): sonuç kısa süre tutulur, eşzamanlı sorular tek istek olur.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { apiIsUp } from './api-health.ts';
+import { apiHealth } from './api-health.ts';
 
 const real = globalThis.fetch;
+const apiIsUp = async (now: number): Promise<boolean> => (await apiHealth(now)).up;
 afterEach(() => { globalThis.fetch = real; });
 
 test('kapalı → 2 sn, açık → 10 sn tutulur; 429 açık sayılır', async () => {
@@ -20,4 +21,13 @@ test('kapalı → 2 sn, açık → 10 sn tutulur; 429 açık sayılır', async (
   assert.equal(await apiIsUp(11_999), true);
   assert.equal(await apiIsUp(12_000), false);
   assert.equal(asked, 3);
+});
+
+test('arama motoru bayrağı yalnız açıkça true gelirse açıktır (EXC-01)', async () => {
+  let now = 100_000;
+  for (const [body, status, open] of [['{"searchIndex":true}', 200, true], ['{"searchIndex":"true"}', 200, false], ['{}', 200, false], ['bozuk', 200, false], ['{"searchIndex":true}', 429, false], ['{"searchIndex":true}', 503, false]] as const) {
+    globalThis.fetch = () => Promise.resolve(new Response(body, { status }));
+    now += 20_000;
+    assert.equal((await apiHealth(now)).searchIndex, open, `${status} ${body}`);
+  }
 });

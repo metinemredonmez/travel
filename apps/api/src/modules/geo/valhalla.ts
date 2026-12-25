@@ -1,4 +1,4 @@
-// İç dosya: Valhalla matris istemcisi (GEO-02; 40 §10.2, ADR-009; EXT-01, ARC-05, RES-01).
+// İç dosya: Valhalla istemcisi, matris ve menzil alanı (GEO-02, RAD-10; 40 §10.2, ADR-009; EXT-01, ARC-05, RES-01).
 // Doğrulanmış (https://valhalla.github.io/valhalla/api/matrix/, erişim 11.12.2026): `POST /sources_to_targets`;
 // gövdede `sources`, `targets` ({lat, lon}), `costing`; `units` kilometre (varsayılan) ya da mil; yanıtta
 // `sources_to_targets[i][j]` = {from_index, to_index, time (sn), distance (units)}. Araç profilinde
@@ -129,24 +129,23 @@ function engineErrorCode(text: string): number | null {
   }
 }
 
+interface CallOptions {
+  /** Bağlantı + gövde okumanın toplam süresi. */
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
 /**
- * Kaynak × hedef süre matrisi. `timeoutMs` bağlantı + gövde okumanın toplam süresi.
- * 4xx (`rejected`): istek motorca reddedildi (ör. yola yakın olmayan konum); motor sağlıklıdır, devre kesiciye
- * hata sayılmaz. Diğer hatalar sağlık sorunudur.
+ * Motora tek istek. 4xx (`rejected`): istek motorca reddedildi (ör. yola yakın olmayan konum); motor sağlıklıdır,
+ * devre kesiciye hata sayılmaz. Diğer hatalar sağlık sorunudur.
  */
-export async function fetchMatrix(
-  config: RoutingConfig,
-  sources: LatLon[],
-  targets: LatLon[],
-  opts: { timeoutMs: number; signal?: AbortSignal },
-): Promise<MatrixCell[][]> {
-  const body = matrixBody(sources, targets);
+async function callEngine(config: RoutingConfig, path: '/sources_to_targets' | '/isochrone', body: string, opts: CallOptions): Promise<unknown> {
   const signals = [AbortSignal.timeout(opts.timeoutMs)];
   if (opts.signal) signals.push(opts.signal);
   const signal = AbortSignal.any(signals);
   let res: Response;
   try {
-    res = await fetch(new URL('/sources_to_targets', config.baseUrl), {
+    res = await fetch(new URL(path, config.baseUrl), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body,
@@ -175,13 +174,65 @@ export async function fetchMatrix(
     if (err instanceof RoutingProviderError) throw err;
     throw new RoutingProviderError(signal.aborted ? 'timeout' : 'network');
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch {
     throw new RoutingProviderError('bad_response');
   }
-  return parseMatrix(parsed, sources.length, targets.length);
+}
+
+/** Kaynak × hedef süre matrisi. */
+export async function fetchMatrix(config: RoutingConfig, sources: LatLon[], targets: LatLon[], opts: CallOptions): Promise<MatrixCell[][]> {
+  return parseMatrix(await callEngine(config, '/sources_to_targets', matrixBody(sources, targets), opts), sources.length, targets.length);
+}
+
+// ---- Menzil alanı (RAD-10) ----
+// Doğrulanmış (https://valhalla.github.io/valhalla/api/isochrone/api-reference/, erişim 25.12.2026, ve yerel 3.9.3 motoru): `POST /isochrone`,
+// `contours: [{time}]` (dakika), `polygons: true` ile yanıt GeoJSON FeatureCollection'dır (tek Polygon). `denoise` küçük
+// parçaları ve delikleri eler, `generalize` metre cinsinden sadeleştirir. Ölçüm (Kadıköy, 1.500 m): 60 dk 0,5 sn, 120 dk
+// 1,8 sn, 240 dk 3 sn; en çok 2.065 nokta. Üst sınır 240 dk (infra/local/valhalla.sh).
+
+/** GeoJSON MultiPolygon koordinatları: çokgen → halka → [boylam, enlem]. */
+export type AreaCoordinates = [number, number][][][];
+const GENERALIZE_M = 1_500;
+const MAX_POLYGONS = 50;
+const MAX_POINTS = 6_000;
+
+export function isochroneBody(at: LatLon, minutes: number): string {
+  return JSON.stringify({ locations: [coordinate(at)], costing: VALHALLA_COSTING, contours: [{ time: minutes }], polygons: true, denoise: 0.3, generalize: GENERALIZE_M });
+}
+
+/** Yanıtı doğrular ve üç basamağa (≈ 100 m) yuvarlar; beklenmeyen her şey `bad_response`. */
+export function parseIsochrone(body: unknown): AreaCoordinates {
+  const bad = (): never => {
+    throw new RoutingProviderError('bad_response');
+  };
+  const features = (body as { features?: unknown } | null)?.features;
+  if (!Array.isArray(features) || features.length !== 1) return bad();
+  const g = (features[0] as { geometry?: { type?: unknown; coordinates?: unknown } } | null)?.geometry;
+  const polygons = g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : null;
+  if (!Array.isArray(polygons) || polygons.length === 0 || polygons.length > MAX_POLYGONS) return bad();
+  let points = 0;
+  const round = (n: number): number => Math.round(n * 1e3) / 1e3;
+  const ring = (raw: unknown): [number, number][] => {
+    if (!Array.isArray(raw) || (points += raw.length) > MAX_POINTS) return bad();
+    const out: [number, number][] = [];
+    for (const p of raw as unknown[]) {
+      const [lon, lat] = Array.isArray(p) ? (p as unknown[]) : [];
+      if (typeof lon !== 'number' || typeof lat !== 'number' || !(Math.abs(lon) <= 180) || !(Math.abs(lat) <= 90)) return bad();
+      const last = out.at(-1), next: [number, number] = [round(lon), round(lat)];
+      if (!last || last[0] !== next[0] || last[1] !== next[1]) out.push(next);
+    }
+    return out;
+  };
+  // Yuvarlanınca noktaya ya da çizgiye dönen küçük halka alan değildir.
+  const area = polygons.map((p: unknown) => (Array.isArray(p) ? p.map(ring).filter((r) => r.length >= 4) : bad())).filter((p) => p.length > 0);
+  return area.length > 0 ? area : bad();
+}
+
+/** Bir noktadan `minutes` dakikada araçla gidilebilen alan. */
+export async function fetchIsochrone(config: RoutingConfig, at: LatLon, minutes: number, opts: CallOptions): Promise<AreaCoordinates> {
+  return parseIsochrone(await callEngine(config, '/isochrone', isochroneBody(at, minutes), opts));
 }
 
 /**

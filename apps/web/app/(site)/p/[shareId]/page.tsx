@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { formatDate, formatRange } from '../../../../lib/places';
 import { planTitle } from '../../../../lib/radar';
 import { fetchSharedPlan } from '../../../api-client';
-import { CostList, Nearby, Stay, Timeline, Warnings, WeatherDays } from '../../radar/plan-parts';
+import { CostList, Nearby, PlanPlacesMap, Stay, Timeline, Warnings, WeatherDays } from '../../radar/plan-parts';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +45,7 @@ export default async function SharedPlanPage(props: Props): Promise<ReactNode> {
         <Timeline plan={plan} />
         <p className="st-small st-muted">Yol süresi çıkış yerine göre değişir; burada yazmaz.</p>
       </section>
+      <PlanPlacesMap plan={{ accommodation: plan.accommodation, activities: plan.activities, food: plan.food }} />
       <Nearby id="yapilacaklar" title="Yapılacaklar" items={plan.activities} links={plan.outboundLinks} />
       <Nearby id="yeme-icme" title="Yeme içme" items={plan.food} links={plan.outboundLinks} />
       <section className="st-tight" aria-labelledby="hava"><h2 id="hava">Hava</h2><WeatherDays weather={plan.weather} /></section>

@@ -1,7 +1,7 @@
 // Tesis sayfası yardımcıları: sorgu beyaz listesi, sayfalama bağlantısı ve PLC-02 biçimleri.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPlacesQuery, filterHref, formatDate, formatDay, formatKurus, formatRange, isPlaceId, nextPageHref, openOn, petSummary, weekendDays } from './places.ts';
+import { buildPlacesQuery, filterHref, formatDate, formatDay, formatKurus, formatRange, isPlaceId, nextPageHref, openOn, petSummary, viewHref, weekendDays } from './places.ts';
 
 test('sorgu: bilinmeyen parametre düşer, boş değer "tümü", etiketler birleşip sıralanır', () => {
   const q = buildPlacesQuery({
@@ -77,4 +77,15 @@ test('açıklık: kayıt yoksa bilinmez; dönem dışı ve kapalı kaydı kapal�
   assert.equal(openOn([season('2026-11-15', '2026-03-15')], days), true);
   assert.equal(openOn([season('2026-01-01', '2026-12-31'), season('2026-12-27', '2026-12-28', 'closed', false)], days), false);
   assert.equal(openOn([season('2026-02-01', '2026-02-28', 'closed', false)], days), null);
+});
+
+test('harita görünümü adreste durur: süzgeç ve sonraki sayfa korunur, sayfa boyu adrese yazılmaz', () => {
+  const q = buildPlacesQuery({ category: 'food', tag: ['lakeside', 'quiet'], cursor: 'eski', gorunum: 'harita' });
+  assert.deepEqual([q.map, q.api.get('limit'), q.api.has('gorunum')], [true, '100', false]);
+  assert.equal(viewHref(q, true), '/tesisler?category=food&tag=lakeside%2Cquiet&gorunum=harita');
+  assert.equal(viewHref(q, false), '/tesisler?category=food&tag=lakeside%2Cquiet');
+  assert.equal(nextPageHref(q, 'yeni'), '/tesisler?category=food&tag=lakeside%2Cquiet&gorunum=harita&cursor=yeni');
+  const plain = buildPlacesQuery({ gorunum: 'x', limit: '5' });
+  assert.deepEqual([plain.map, plain.api.toString(), viewHref(plain, false)], [false, '', '/tesisler']);
+  assert.equal(filterHref([['gorunum', 'harita'], ['q', '']]), '/tesisler?gorunum=harita');
 });

@@ -4,12 +4,16 @@ import { LocalPicture } from '@travel/auth-layout';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { longWeekendLabel } from '../../lib/radar';
-import { fetchClientConfig, fetchLongWeekends, fetchRegions, fetchTagDictionary } from '../api-client';
+import { openPage } from '../../lib/seo';
+import { fetchClientConfig, fetchLongWeekends, fetchRegions, fetchSite, fetchTagDictionary } from '../api-client';
 import { OpenTrips } from './open-trips';
 import { SentenceBox } from './sentence-box';
 
-export const metadata: Metadata = { title: 'birezerve — hafta sonu planı' };
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  return openPage(await fetchSite(), { path: '/', title: 'birezerve — hafta sonu planı', description: 'Nereden, kaç kişi, ne kadar yol: hava, yol ve doğrulanmış tesis bilgisiyle hazır hafta sonu planları. Grubunla oyla, masrafı paylaş.' });
+}
 
 /** Ana sayfada gösterilen istekler; hepsi arama formunda var. */
 const VIBES = ['lakeside', 'seaside', 'forest', 'pet_friendly', 'campfire', 'hot_tub', 'quiet', 'family'] as const;
@@ -58,7 +62,7 @@ export default async function HomePage(): Promise<ReactNode> {
         <ul className="st-grid">
           {regions.map((r) => (
             <li key={r.id} className="st-card">
-              <h3><a href={`/tesisler?regionId=${r.id}`}>{r.name}</a></h3>
+              <h3><a href={`/bolgeler/${r.slug}`}>{r.name}</a></h3>
               {r.coverageNote ? <p className="st-muted">{r.coverageNote}</p> : null}
               <p className="st-row">
                 <a className="st-btn st-quiet" href={`/radar?bolge=${r.id}`} aria-label={`${r.name} için plan bul`}>Plan bul</a>

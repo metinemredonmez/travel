@@ -2017,6 +2017,11 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 - `MediaPublic.url` ve `thumbUrl` bu yolu taşır; tesis kartında, plan kartında ve tesis ayrıntısında aynı alanlar dolar. Eski arama ya da paylaşım kopyasındaki fotoğraf kalkmışsa ekran boş alan çizer.
 - Boyları worker, fotoğraf temiz çıkınca üretir; eksik olanı `media-sweep` saatte bir yeniden sıraya koyar (bu özellikten önceki fotoğraflar, yedekten dönen depo). API'de `MEDIA_STORE_DIR` yoksa süreç başlar, fotoğraf gösterilmez (EXC-01).
 
+**Uygulama notu (25.12.2026, RAD-10 ve W-9; migration 0091 ve 0092):**
+
+- **`getRadarReach`** (`GET /v1/radar/searches/{searchId}/reach`): aramanın çıkış noktasından seçilen sürede araçla gidilebilen alan. Alan çıkış noktasını ele verdiği için yalnız aramayı hesabıyla yapan kişiye döner; başkası, misafir ve grup araması aynı 404 yanıtını alır. Rota servisi kapalıysa ya da süre sınırını aşarsa `routingStatus` `approximate` olur ve alan kuş uçuşu bir dairedir. Nokta H3 r8 hücresinin merkezidir; tam konum yoktur.
+- **`getClientConfig`** iki alan daha döner: `searchIndex` (arama motorlarına açık mı; bayrak `web.search_index.enabled`) ve `siteOrigin` (kalıcı bağlantılar için sitenin adresi).
+
 **Uygulama notu (25.12.2026, W-1 ve W-2):**
 
 - **`getClientConfig`** (`GET /v1/client-config`, kimliksiz, `public, max-age=30`): ekranın neyi göstereceği (giriş sağlayıcıları, davet şartı, misafir araması ve sonuç sınırı, serbest metin, plan anlatımı, IBAN paylaşımı, aydınlatma metni sürümü). Yetki vermez; her uç kendi denetimini yapar. İstemci kimliği, sır ve iç adres yoktur.

@@ -751,6 +751,16 @@ export interface Database {
     computed_at: Generated<Date>;
     expires_at: Date;
   };
+  /** (çıkış hücresi, dakika, profil) → araçla gidilebilen alan; GeoJSON MultiPolygon koordinatları (RAD-10). */
+  'geo.isochrone_cache': {
+    origin_cell_id: string;
+    minutes: number;
+    profile: Generated<'auto'>;
+    routing_dataset: string;
+    area: unknown;
+    computed_at: Generated<Date>;
+    expires_at: Date;
+  };
   /** Ön hesap girdisi: yayındaki tesisin yalnız kimliği, kategorisi ve noktası (yalnız worker). */
   'catalog.v_published_place_point': {
     place_id: string;

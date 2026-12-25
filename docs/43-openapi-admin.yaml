@@ -14237,6 +14237,7 @@ components:
         type: string
         enum:
           - auth.password.enabled
+          - web.search_index.enabled
           - ai.enabled
           - ai.narration.enabled
           - ai.summary.enabled
@@ -19286,6 +19287,7 @@ components:
           type: string
           enum:
             - auth.password.enabled
+            - web.search_index.enabled
             - ai.enabled
             - ai.narration.enabled
             - ai.summary.enabled

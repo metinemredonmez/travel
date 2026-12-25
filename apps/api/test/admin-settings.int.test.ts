@@ -119,7 +119,7 @@ after(async () => {
 test('bayrak: gerekçe ve yeniden doğrulamayla değişir, geçmişe ve denetim kaydına yazılır, sitede okunur (AZ-05, BUS-02, LOG-01)', async () => {
   const { items } = await ok<{ items: Flag[] }>('GET', 'flags', null);
   for (const f of items) assert.deepEqual(validate('#/components/schemas/FeatureFlag', { ...f }), [], f.key);
-  assert.equal(items.length, 9);
+  assert.equal(items.length, 10);
   const key = 'radar.anonymous.enabled';
   const was = await flag(key);
   const change = { enabled: !was.enabled, reason: 'Deneme: anonim arama', version: was.version };
@@ -152,6 +152,16 @@ test('bayrak: gerekçe ve yeniden doğrulamayla değişir, geçmişe ve denetim 
   assert.deepEqual([shown.status, shown.headers.get('cache-control')], [200, 'public, max-age=30']);
   assert.deepEqual(siteValidate('#/components/schemas/ClientConfig', shown.body), []);
   assert.deepEqual((shown.body as { search: unknown }).search, { guests: now.enabled, guestResultLimit: 5, resultLimit: 8, freeText: false });
+
+  // Arama motoru bayrağı kapalı başlar; site bunu ve kendi herkese açık adresini aynı yanıttan okur (G-65, ACC-03 AC4).
+  const web = shown.body as { searchIndex: boolean; siteOrigin: string };
+  assert.deepEqual([web.searchIndex, web.siteOrigin], [false, process.env.APP_PUBLIC_ORIGIN]);
+  const index = await flag('web.search_index.enabled');
+  const opened = await ok<Flag>('PUT', 'flags/web.search_index.enabled', 'FeatureFlag', { enabled: true, reason: 'Deneme: açık beta', version: index.version });
+  fresh();
+  assert.equal(((await siteCall('/v1/client-config')).body as { searchIndex: boolean }).searchIndex, true);
+  await ok<Flag>('PUT', 'flags/web.search_index.enabled', 'FeatureFlag', { enabled: false, reason: 'Deneme bitti, kapatılıyor', version: opened.version });
+  fresh();
 
   // Bir adımda geri dönüş: eski değerle yeni sürüm.
   const page = await history(`key=${key}&limit=2`);

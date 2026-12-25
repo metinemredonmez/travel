@@ -1,0 +1,12 @@
+{
+  "name": "@travel/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sitenin uçtan uca testleri ve erişilebilirlik denetimi (W-8; WCAG 2.2 AA). Kurulu Chrome'u CDP ile sürer; bağımlılıksız.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test 'test/**/*.unit.test.ts'",
+    "e2e": "node src/run.ts"
+  }
+}

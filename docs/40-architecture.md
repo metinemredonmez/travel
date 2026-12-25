@@ -1017,7 +1017,7 @@ flowchart TB
 | --- | --- | --- |
 | `/v1` uçlarının varlığı ve biçimi | Web istemcisinin JavaScript'i ve ağ trafiği tarayıcıda görünür; mobil uygulama ikili dosyası çözülebilir. | Her uç kimlik, yetki ve kota ile korunur; "bilinmezlik" (obscurity) hiçbir kontrolün yerine geçmez (OPS-01: "Şema gizlemeyi yetkilendirme yerine koyma"). |
 | İstemci API'sinin üçüncü taraf bir betikle çağrılması | Geçerli bir oturumu olan kullanıcı kendi oturumuyla istediği aracı kullanabilir. | Anonim yazma yok; davranış bazlı kota; kötüye kullanım sinyali; mobilde cihaz doğrulaması (Should). |
-| Kapalı beta sayfalarının varlığı | Davet linkleri WhatsApp dışına sızabilir. | `noindex`, `robots.txt` engeli, davet süre/kullanım sınırı ve iptal; önizlemede asgari veri (GRP-02 AC5). |
+| Kapalı beta sayfalarının varlığı | Davet linkleri WhatsApp dışına sızabilir. | `noindex` (robots.txt sayfaları engellemez: engellenen sayfadaki `noindex` okunmaz), davet süre/kullanım sınırı ve iptal; önizlemede asgari veri (GRP-02 AC5). |
 
 | Gizlenir / kapatılır | Nasıl |
 | --- | --- |
@@ -1296,7 +1296,7 @@ Ortam: geliştirici makinesi (Apple silicon, 10 çekirdek, 32 GB), Apple `contai
 | Profil | `auto`; trafik yok; kartta "trafiksiz tahmini süre" | RAD-05 AC2 |
 | Matris boyutu | Bir istekte ≤ 2.500 çift ve arama yolunda ≤ 30 hedef (gece ön hesapta ≤ 50); parçalar paralel gider. Grup radarında her parçada bütün üye hücreleri. | Süre hedef sayısıyla doğrusal; motor vazgeçilen isteği de bitirir (§10 ölçüm). Küçük parça süreyi ve iş birimini sınırlar |
 | `max_matrix_distance` | 1.000 km (varsayılan 400 km değil). Uygulama kuş uçuşu 384 km'den (240 dk × 1,6 km, PRD kaba filtresi) uzak hedefi motora hiç göndermez. | Bu değer matris aramasının maliyet eşiğini de belirler; 400 km'de ~2,8 saatlik İğneada "yolsuz" çıktı (§10 ölçüm) |
-| İsokron `max_time_contour` | 240 dk'ya çıkarılır (varsayılan 120). İsokron yalnız harita gösterimi içindir; (hücre, dakika) için 7 gün önbellek. Gecikme ölçülene kadar 120 dk üstü isokron "yaklaşık" etiketlenebilir. | RAD-10; PRD menzil 30–240 dk |
+| İsokron `max_time_contour` | 240 dk'ya çıkarılır (varsayılan 120). İsokron yalnız harita gösterimi içindir; (hücre, dakika) için 7 gün önbellek. Gecikme ölçülene kadar 120 dk üstü isokron "yaklaşık" etiketlenebilir. **Uygulandı (25.12.2026):** `GET /v1/radar/searches/{searchId}/reach`, önbellek 0091. | RAD-10; PRD menzil 30–240 dk |
 | Zaman aşımı | Matris: arama başına toplam 1,5 sn (paralel parçalar ve bölme çağrıları dahil); gece ön hesapta istek başına 5 sn. İsokron 3 sn (RAD-10) | §13 bütçesi; §18 bu değere hizalandı |
 | Eşzamanlılık | `api` süreci içinde kapı: süreç başına 8 eşzamanlı çağrı, 16 bekleyen, en çok 250 ms bekleme; aşımda yaklaşık süre. Aynı anda aynı (sürüm, hücreler, hedefler) isteği tek çağrı | ARC-05, RES-01 |
 | Önbellek | (H3 r8 hücre, tesis, `routingDataVersion`) → süre; **yalnız `geo.travel_time_cache`** (Postgres, 7 gün). Redis'te süre anahtarı yok (aşağıdaki not) | PRD §4.2 madde 6 |
@@ -1339,6 +1339,7 @@ Günlük güncelleme gereksiz: hafta sonu planlaması için yol ağındaki günl
 | Martin ile PostGIS'ten dinamik karo | Kendi katmanlarımız için güçlü | Çalışan bir sunucu daha; MVP'de gerek yok (tesis pinleri API'den GeoJSON) | Faz 2 |
 | Mapbox ücretsiz katman | Hızlı başlangıç | Yurt dışı hizmet, ürün şartları (saklama, AI) okunmadı ([10-api-feasibility.md](10-api-feasibility.md) B2.9) | Seçilmedi |
 
+- **Uygulama notu (25.12.2026, W-7):** İlk sürüm MapLibre'siz çıktı: yeni paket ve harita dosyası indirme onayı gerektirmez. Altlık `tools/basemap` ile, rota servisinin kullandığı aynı OSM dosyasından üretilen tek statik dosyadır (`apps/web/public/harita/marmara-1.json`; kıyı, göl, il sınırı, ana yol, yerleşim). SVG olarak çizilir; dış istek ve CSP istisnası yok. Sokak düzeyi ayrıntı yukarıdaki PMTiles seçeneğiyle gelir (K6, sahip kararı).
 - **Mobil:** MapLibre Native'in Expo/React Native sarmalayıcısı (topluluk paketi) gerekir; resmi bir Expo modülü doğrulanamadı. Harita Should olduğu için (RAD-10) mobil harita web'den sonra.
 - **Atıf metni:** Her harita köşesinde "© OpenStreetMap" + `openstreetmap.org/copyright` bağlantısı; Protomaps için isteğe bağlı teşekkür. Rota/süre gösterilen her kartta ve "Nasıl sıralıyoruz?" sayfasında "Sürüş süreleri OpenStreetMap verisiyle hesaplanır (© OpenStreetMap katkıcıları, ODbL)".
 - **Geocoding:** MVP'de serbest metin geocoding yok. Çıkış noktası haritada pin, cihaz konumu ya da ilçe listesiyle seçilir. İlçe listesi `geo.district` tablosunda (kaynak ve lisansı §20 açık soru). AI'ın çözdüğü ilçe adları `pg_trgm` ile bu tablodan bulunur. OSMF Nominatim sunucusu üretimde kullanılmaz ([10-api-feasibility.md](10-api-feasibility.md) B2.2).
@@ -1567,7 +1568,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
   - Tesis kimliği API isteğinden önce UUIDv7 desenine karşı doğrulanır; yol parçasıyla (`..`) başka bir uca istek kurulamaz. Biçimsiz, bilinmeyen ve yayında olmayan kimlik aynı 404 sayfasını alır.
   - Belgesi eksik konaklama kartı web'de de basılmaz (PLC-01 AC1, ikinci kontrol). Fiyat satırında gözlem tarihi ve kaynağı, 45+ gün rozeti, 90+ günde "Fiyatı tesisten sor", türetilmiş kişi başı fiyat "kişi başı (tahmini)" etiketiyle (PLC-02).
   - **Yerel gözlem (Next.js 16.5.1):** `next: { revalidate }` ile yapılan fetch'te yanıt gövdesi önbellek için çatallanır; `res.body.cancel()` hiç tamamlanmaz ve istek askıda kalır. Hata yanıtının gövdesi okunarak bırakılır (`apps/web/app/api-client.ts`).
-  - Testler: `apps/web/lib/places.test.ts` (sorgu beyaz listesi, sayfalama bağlantısı, kimlik deseni, para ve tarih biçimi, evcil hayvan özeti). Sayfalar tarayıcıda masaüstü ve mobil genişlikte, sentetik fikstürle elle denendi; uçtan uca tarayıcı testi henüz yok.
+  - Testler: `apps/web/lib/places.test.ts` (sorgu beyaz listesi, sayfalama bağlantısı, kimlik deseni, para ve tarih biçimi, evcil hayvan özeti). Sayfalar tarayıcıda masaüstü ve mobil genişlikte, sentetik fikstürle elle denendi; uçtan uca tarayıcı testi 25.12.2026'da geldi (`tools/e2e`, CI adımı "Uçtan uca ve erişilebilirlik testleri").
 - **Site kabuğu ve arama (25.12.2026, W-1 ve W-2):** sayfalar `apps/web/app/(site)` altında, ortak kabuk ve stil `apps/web/app/site`.
   - Katalog ve sözlükler sunucuda okunur ve süreçte 30 saniye tutulur; süre kesindir (Y-01). Ziyaretçinin adresi API'ye aynen aktarılır (G-101). Arama, oturum ve kayıtlar tarayıcıdan aynı origin'deki `/v1` yollarına gider; hız sınırı ve oturum kişinin kendisine işler.
   - Misafirin aramasında sunucu çıkış noktasını geri vermez (API-02). Gönderilen sorgu yalnız o sekmede (`sessionStorage`) durur; "aramayı düzenle" ve gevşetme önerileri onu kullanır. Konum iki ondalığa yuvarlanıp gönderilir (İL-10). Yazılan cümle adrese yazılmaz.
@@ -1852,7 +1853,7 @@ Stres profili (açık döngülerde hız iki katı; soğuk Radar'da 2 eşzamanlı
 | `Cross-Origin-Opener-Policy` | `same-origin` | `same-origin` | `same-origin` |
 | `Cross-Origin-Resource-Policy` | `same-origin` | `same-origin` | `same-origin` |
 | `Cache-Control` | Sayfaya göre (§13.2) | `private, no-store` | `no-store` |
-| `X-Robots-Tag` | Kapalı betada `noindex, nofollow` (ACC-03 AC4) | `noindex` | `noindex` |
+| `X-Robots-Tag` | `web.search_index.enabled` kapalıyken `noindex, nofollow` (ACC-03 AC4; varsayılan); açıkken yalnız kişisel ve bağlantılı sayfalarda | `noindex` | `noindex` |
 
 - Nonce tabanlı CSP, Next.js'te sayfaların dinamik render edilmesini gerektirir; statik sayfalar için hash tabanlı CSP. **Uygulama notu (11.12.2026):** `apps/web/proxy.ts`. Yalnız `next dev`'de `style-src 'self' 'unsafe-inline'` kullanılır, çünkü Next'in geliştirme hata katmanı nonce'suz stil ekler; üretim derlemesinde yalnız nonce. Tarayıcıda doğrulandı: enjekte edilen olay işleyicisi, `javascript:` URL'si ve satır içi stil engelleniyor. `report-to` uç noktası, medya CDN'i, karo ve CAPTCHA host'ları ilgili özelliklerle eklenecek. MapLibre (worker, blob) ve CAPTCHA'nın gerektirdiği kaynaklar uygulamada doğrulanacak.
 - Başlıklar uygulamada ayarlanır, CDN'de yalnız eksikse eklenir; `redteam headers` ile temel çizgi (baseline) kaydı ve değişiklik tespiti yapılır (yalnız kendi alan adlarımızda).

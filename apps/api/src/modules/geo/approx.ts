@@ -31,6 +31,9 @@ export function haversineM(a: LatLon, b: LatLon): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Yaklaşık menzil dairesinin yarıçapı: aynı katsayıların tersi. */
+export const approxRadiusM = (minutes: number): number => (minutes / 60) * APPROX_SPEED_KMH * 1000 / DETOUR_FACTOR;
+
 export interface ApproxTravel {
   durationS: number;
   distanceM: number;

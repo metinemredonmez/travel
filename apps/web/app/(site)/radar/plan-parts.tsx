@@ -2,10 +2,12 @@
 // Plan kartı ve plan ayrıntısının ortak parçaları (RAD-05…08, PLC-05). Bütün metinler düz metin olarak basılır; fiyat
 // her yerde aralık ve tahmindir, tek "paket fiyatı" gösterilmez (İL-04).
 import type { Schemas } from '@travel/contract';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate, formatDay, formatRange, petSummary, subtypeLabel } from '../../../lib/places';
 import { COMPONENT_LABELS, forecastTime, hours, PENALTY_LABELS, type Plan, weatherLabel } from '../../../lib/radar';
+import { inMap } from '../../../lib/map';
+import { type MapPin, SiteMap } from '../../site/map';
 import { Photo } from '../../site/photos';
 
 const DAY = new Intl.DateTimeFormat('tr-TR', { weekday: 'long', timeZone: 'UTC' });
@@ -143,6 +145,25 @@ export function Nearby({ id, title, items, links }: { id: string; title: string;
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** Plandaki yerler tek haritada (U-04, U-05): kalınan yer, yapılacaklar ve yeme içme. Kişinin çıkış noktası çizilmez. */
+export function PlanPlacesMap({ plan }: { plan: Pick<Plan, 'accommodation' | 'activities' | 'food'> }) {
+  const pins = useMemo<MapPin[]>(() => {
+    const places = [...(plan.accommodation ? [plan.accommodation.place] : []), ...plan.activities.map((a) => a.place), ...plan.food.map((f) => f.place)];
+    return places.filter((p, i) => inMap(p.location) && places.findIndex((x) => x.id === p.id) === i).map((p, i) => ({ id: p.id, at: p.location, mark: String(i + 1), label: `${i + 1}. ${p.name}` }));
+  }, [plan]);
+  const [picked, setPicked] = useState<string | null>(null);
+  if (pins.length === 0) return null;
+  return (
+    <section className="st-tight" aria-labelledby="harita">
+      <h2 id="harita">Nerede</h2>
+      <SiteMap label="Plandaki yerlerin haritası" pins={pins} selected={picked} onSelect={setPicked} />
+      <ol className="st-chips">
+        {pins.map((p) => <li key={p.id}><a className={p.id === picked ? 'st-chip st-on' : 'st-chip'} href={`/tesisler/${p.id}`}>{p.label}</a></li>)}
+      </ol>
     </section>
   );
 }

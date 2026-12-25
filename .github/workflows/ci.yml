@@ -122,6 +122,16 @@ jobs:
       - name: Web derlemesi
         run: pnpm --filter @travel/web build
 
+      # W-8 (NFR-12): gerçek Chrome'la uçtan uca akışlar ve erişilebilirlik denetimi. Paket indirilmez; runner imajındaki
+      # Chrome kullanılır. Ekran görüntüsü ve günlük eser olarak yüklenmez (herkese açık depo).
+      - name: Uçtan uca ve erişilebilirlik testleri
+        env:
+          DATABASE_URL_MIGRATOR_TEST: postgres://migrator:ci-migrator@127.0.0.1:${{ env.PGPORT }}/travel_test
+          DATABASE_URL_API_TEST: postgres://app_api:ci-app-api@127.0.0.1:${{ env.PGPORT }}/travel_test
+          DATABASE_URL_WORKER_TEST: postgres://app_worker:ci-app-worker@127.0.0.1:${{ env.PGPORT }}/travel_test
+          VALKEY_URL_TEST: redis://127.0.0.1:6379/1
+        run: pnpm test:e2e
+
       # ADM-S (WEB-02): admin paneli statik çıktısı. Statik çıktı testleri (satır içi stil ve dış kaynak yok, her menü
       # sayfası dışa aktarılmış) out/ ister; burada atlanmaz, out/ yoksa düşer.
       - name: Admin derlemesi ve statik çıktı testleri

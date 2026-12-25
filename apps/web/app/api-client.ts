@@ -68,6 +68,11 @@ export function fetchClientConfig(): Promise<Schemas['ClientConfig']> {
   return required(call<Schemas['ClientConfig']>('GET', '/v1/client-config'));
 }
 
+/** Kalıcı adres ve arama motoru bayrağı; alınamazsa sayfa kapalı sayılır (EXC-01). */
+export async function fetchSite(): Promise<Pick<Schemas['ClientConfig'], 'searchIndex' | 'siteOrigin'> | null> {
+  return fetchClientConfig().catch(() => null);
+}
+
 export async function fetchLongWeekends(): Promise<Schemas['LongWeekend'][]> {
   return (await required(call<{ items: Schemas['LongWeekend'][] }>('GET', '/v1/calendar/long-weekends'))).items;
 }

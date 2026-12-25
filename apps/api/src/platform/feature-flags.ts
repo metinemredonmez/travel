@@ -25,6 +25,8 @@ export const SAFE_DEFAULTS = {
   'beta.invite_required': true,
   // G-69 (Karar 30): şifreyle giriş. Okunamazsa kapalı; e-posta koduyla giriş bayrağa bağlı değildir.
   'auth.password.enabled': false,
+  // G-65 (ACC-03 AC4): sitenin herkese açık sayfaları arama motorlarına açık. Okunamazsa kapalı.
+  'web.search_index.enabled': false,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

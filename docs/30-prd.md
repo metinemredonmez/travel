@@ -385,6 +385,7 @@ Kullanıcı olarak çıkış noktamı haritadan, ilçe adından ya da cihaz konu
 **RAD-10 — Harita (S)**
 - AC1: Planlar haritada pin olarak; çıkış noktasının menzil sınırı (isokron) yarı saydam alan olarak gösterilir.
 - AC2: Altlık haritada OSM atfı görünür ([10-api-feasibility.md](10-api-feasibility.md) B; ODbL atıf yükümlülüğü).
+- AC3 (25.12.2026): Menzil alanını yalnız aramayı hesabıyla yapan kişi görür. Alan çıkış noktasını ele verir; misafirin ve grubun haritasında yalnız yerler çizilir. Rota servisi yoksa alan kuş uçuşu bir dairedir ve ekranda yaklaşık olduğu yazar.
 
 **RAD-11 — Kayıtlı arama (C)** (25.12.2026)
 - AC1: Kullanıcı kendi aramasını adıyla saklar; en çok 20 kayıt. Sorgu sunucudaki aramadan kopyalanır, çıkış noktası yaklaşık hücredir (İL-10).
@@ -926,7 +927,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 - AC1: Kullanıcı ve plan verisi maskeli görünür. Maskesiz görüntüleme gerekçe ister ve denetim kaydına yazılır.
 
 **ADM-09 — Bayraklar ve ayarlar (M)**
-- AC1: Bayraklar: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled` (AI-04, 17.12.2026'da eklendi), `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`, `auth.password.enabled` (G-69, 25.12.2026).
+- AC1: Bayraklar: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled` (AI-04, 17.12.2026'da eklendi), `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`, `auth.password.enabled` (G-69, 25.12.2026), `web.search_index.enabled` (G-65, 25.12.2026; başlangıç kapalı).
 - AC2: Ayarlar: sıralama ağırlıkları (sürümlü), AI günlük bütçe (kullanıcı ve global), hız sınırları. (25.12.2026: ağırlıklar ve hız sınırları yapıldı; AI günlük bütçesi ADM-11 ile gelir.)
 - AC3: Her değişiklik sürüm, yapan kişi ve gerekçeyle kaydedilir. Bir önceki sürüme tek adımda dönülebilir.
 

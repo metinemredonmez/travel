@@ -174,6 +174,8 @@ export function weekendDays(now: number): [string, string] {
 
 const LIST_PARAMS = ['q', 'regionId', 'category', 'sort', 'cursor'] as const;
 export const MAX_TAGS = 8;
+/** Haritada bir sayfada istenen yer (43-openapi `limit` üst sınırı). */
+export const MAP_LIMIT = 100;
 
 export interface PlacesQuery {
   /** API'ye gidecek sorgu (yalnız beyaz listedeki parametreler). */
@@ -182,6 +184,8 @@ export interface PlacesQuery {
   selected: { q: string; regionId: string; category: string; sort: string; tags: string[] };
   /** Yinelenen parametre gibi API'ye hiç gönderilmeyecek bir hata. */
   invalid: boolean;
+  /** Harita görünümü (`gorunum=harita`): tek sayfada daha çok yer istenir. */
+  map: boolean;
 }
 
 /**
@@ -210,15 +214,28 @@ export function buildPlacesQuery(params: SearchParams): PlacesQuery {
     .filter((t) => t !== '');
   selected.tags = [...new Set(tags)].sort();
   if (selected.tags.length > 0) api.set('tag', selected.tags.join(','));
-  return { api, selected, invalid };
+  const map = params.gorunum === 'harita';
+  if (map) api.set('limit', String(MAP_LIMIT));
+  return { api, selected, invalid, map };
 }
+
+/** Sayfa adresi: API sorgusunun süzgeçleri ve görünüm; sayfa boyu adrese yazılmaz. */
+function pageHref(query: PlacesQuery, change: (p: URLSearchParams) => void): string {
+  const next = new URLSearchParams(query.api);
+  next.delete('cursor');
+  next.delete('limit');
+  if (query.map) next.set('gorunum', 'harita');
+  change(next);
+  const qs = next.toString();
+  return qs === '' ? '/tesisler' : `/tesisler?${qs}`;
+}
+
+/** Aynı süzgeçle liste ya da harita. */
+export const viewHref = (query: PlacesQuery, map: boolean): string => pageHref(query, (p) => { if (map) p.set('gorunum', 'harita'); else p.delete('gorunum'); });
 
 /** Sonraki sayfanın adresi: aynı filtreler + API'nin verdiği imleç. */
 export function nextPageHref(query: PlacesQuery, cursor: string): string {
-  const next = new URLSearchParams(query.api);
-  next.delete('cursor');
-  next.set('cursor', cursor);
-  return `/tesisler?${next.toString()}`;
+  return pageHref(query, (p) => p.set('cursor', cursor));
 }
 
 export const TAG_GROUPS = {

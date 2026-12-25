@@ -17,7 +17,7 @@ const config: NextConfig = {
       { source: '/og/:path*', destination: `${apiInternalUrl}/og/:path*` },
     ]);
   },
-  // Sayfa başlıkları (40 §14.2). CSP ve HSTS proxy.ts'te. API yolları kendi başlıklarıyla döner.
+  // Sayfa başlıkları (40 §14.2). CSP, HSTS ve arama motoru başlığı proxy.ts'te. API yolları kendi başlıklarıyla döner.
   headers() {
     return Promise.resolve([
       {
@@ -29,8 +29,6 @@ const config: NextConfig = {
           { key: 'Permissions-Policy', value: 'geolocation=(self), camera=(), microphone=(), payment=(), usb=()' },
           { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
           { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
-          // Kapalı beta: arama motorlarına kapalı (ACC-03 AC4).
-          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
       // Davet adresi gizli kod taşır: başka hiçbir siteye, kendi sayfalarımızın adresine bile gitmez (WEB-04).
@@ -39,6 +37,11 @@ const config: NextConfig = {
       // Giriş videoları: adları sürümlü (-v1), içerik değişince ad da değişir; uzun süreli önbellek güvenli.
       {
         source: '/auth-media/:file',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+      // Harita altlığı: dosya adı sürümlü (marmara-1), yeni üretimde ad değişir.
+      {
+        source: '/harita/:file',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
     ]);

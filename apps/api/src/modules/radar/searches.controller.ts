@@ -1,5 +1,5 @@
-// /v1/radar/searches — operationId createRadarSearch, getRadarSearch, getSurprisePlan, getRadarPlan (RAD-01…04, RAD-07,
-// RAD-12, PLC-05).
+// /v1/radar/searches — operationId createRadarSearch, getRadarSearch, getRadarReach, getSurprisePlan, getRadarPlan
+// (RAD-01…04, RAD-07, RAD-10, RAD-12, PLC-05).
 // Kimlik (isteğe bağlı), hız sınırı (`radar` / anonim `radar-anon`), CSRF ve gövde şeması platform kapılarında;
 // iş kuralları RadarSearches'te. Yanıt kişiye özeldir: `private, no-store`.
 import { Controller, Get, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
@@ -53,6 +53,18 @@ export class RadarSearchesController {
     const search = await this.searches.get(req.principal, searchId);
     res.setHeader('Cache-Control', 'private, no-store');
     return search;
+  }
+
+  @Get(':searchId/reach')
+  @AllowedQuery()
+  async reach(
+    @Param('searchId') searchId: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Schemas['RadarReach']> {
+    const reach = await this.searches.reach(req.principal, searchId);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return reach;
   }
 
   @Get(':searchId/surprise')

@@ -1,0 +1,12 @@
+{
+  "name": "@travel/basemap",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sitenin hafif harita altlığı (RAD-10, W-7): yerel OSM PBF dosyasından tek JSON üretir. Bağımlılıksız; tip denetimi kök typescript ve @types/node ile.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test 'test/**/*.unit.test.ts'",
+    "build:map": "node src/build.ts"
+  }
+}

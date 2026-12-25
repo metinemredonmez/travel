@@ -287,6 +287,9 @@ const APP_API_PRIVILEGES = [
   'geo.grid_cell:INSERT',
   'geo.grid_cell:SELECT',
   'geo.grid_cell:UPDATE',
+  'geo.isochrone_cache:INSERT',
+  'geo.isochrone_cache:SELECT',
+  'geo.isochrone_cache:UPDATE',
   'geo.routing_dataset:SELECT',
   'geo.travel_time_cache:INSERT',
   'geo.travel_time_cache:SELECT',
@@ -1063,6 +1066,8 @@ const APP_WORKER_PRIVILEGES = [
   'geo.grid_cell:INSERT',
   'geo.grid_cell:SELECT',
   'geo.grid_cell:UPDATE',
+  'geo.isochrone_cache:DELETE',
+  'geo.isochrone_cache:SELECT',
   'geo.routing_dataset:SELECT',
   'geo.travel_time_cache:DELETE',
   'geo.travel_time_cache:INSERT',
@@ -2208,6 +2213,8 @@ test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız oku
     { key: 'ledger.settlement_link.enabled', enabled: true, version: 1 },
     { key: 'radar.anonymous.enabled', enabled: true, version: 1 },
     { key: 'trips.guest_upgrade_bypasses_invite', enabled: true, version: 1 },
+    // G-65: site açık betaya kadar arama motorlarına kapalı (0092).
+    { key: 'web.search_index.enabled', enabled: false, version: 1 },
   ]);
   await assert.rejects(query(apiUrl, 'UPDATE platform.feature_flag SET enabled = false'), /permission denied/);
   await assert.rejects(query(workerUrl, 'SELECT * FROM platform.feature_flag'), /permission denied/);
@@ -13313,4 +13320,55 @@ test('Birleştirme önerisi bildirimi (0090; NOT-01, ACC-04 AC2; BUS-05, AZ-01):
   assert.deepEqual(await query(migratorUrl, `SELECT to_regprocedure('trips.notice_merge(uuid)')::text AS f`), [{ f: null }]);
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Menzil alanı önbelleği (0091; RAD-10, İL-10, RES-01): yalnız H3 r8 hücresi; 15 dakikalık adımlar, en çok 7 gün, boyut sınırı; api silemez, worker yazamaz; hücreyle silinir; geri alınabilir', async () => {
+  await seed();
+  const version = 'osm-tr-2026-12-12/valhalla-3.9.3', cell = h3cell(40.99, 29.03);
+  await query(migratorUrl, `INSERT INTO geo.routing_dataset (version, osm_extract_date, engine, engine_version, attribution)
+    VALUES ('${version}', '2026-12-12', 'valhalla', '3.9.3', 'OSM') ON CONFLICT DO NOTHING`);
+  await query(migratorUrl, `DELETE FROM geo.isochrone_cache`);
+  await query(apiUrl, `INSERT INTO geo.grid_cell (cell_id, center) VALUES (${cell}, ext.ST_SetSRID(ext.ST_MakePoint(29.03, 40.99), 4326)::ext.geography) ON CONFLICT DO NOTHING`);
+  const insert = (url: string, over: Record<string, string> = {}) => {
+    const v = { cell, minutes: '120', profile: "'auto'", dataset: `'${version}'`, area: `'[[[[29,41],[30,40],[29,40],[29,41]]]]'`, expires: "now() + interval '7 days'", ...over };
+    return query(url, `INSERT INTO geo.isochrone_cache (origin_cell_id, minutes, profile, routing_dataset, area, expires_at) VALUES (${v.cell}, ${v.minutes}, ${v.profile}, ${v.dataset}, ${v.area}::jsonb, ${v.expires})`);
+  };
+  await insert(apiUrl);
+  await assert.rejects(insert(apiUrl), violates('isochrone_cache_pk'));
+  await insert(apiUrl, { minutes: '240' });
+  for (const [over, constraint] of [
+    [{ minutes: '15' }, 'isochrone_cache_minutes_ck'],
+    [{ minutes: '255' }, 'isochrone_cache_minutes_ck'],
+    [{ minutes: '100' }, 'isochrone_cache_minutes_ck'],
+    [{ minutes: '60', profile: "'bicycle'" }, 'isochrone_cache_profile_ck'],
+    [{ minutes: '60', area: "'{}'" }, 'isochrone_cache_area_ck'],
+    [{ minutes: '60', area: "'[]'" }, 'isochrone_cache_area_ck'],
+    [{ minutes: '60', area: "(SELECT jsonb_agg(md5(g::text)) FROM generate_series(1, 20000) g)" }, 'isochrone_cache_area_ck'],
+    [{ minutes: '60', expires: "now() + interval '7 days 1 minute'" }, 'isochrone_cache_expiry_ck'],
+    [{ minutes: '60', dataset: "'osm-tr-2099-01-01/valhalla-3.9.3'" }, 'isochrone_cache_routing_dataset_fkey'],
+    [{ minutes: '60', cell: h3cell(41.0, 29.0) }, 'isochrone_cache_origin_cell_id_fkey'],
+  ] as const) {
+    await assert.rejects(insert(apiUrl, over), violates(constraint), constraint);
+  }
+  await assert.rejects(query(apiUrl, 'DELETE FROM geo.isochrone_cache'), /permission denied/);
+  await assert.rejects(insert(workerUrl, { minutes: '60' }), /permission denied/);
+  await query(workerUrl, 'DELETE FROM geo.isochrone_cache WHERE minutes = 240');
+  await query(migratorUrl, `DELETE FROM geo.travel_time_cache WHERE origin_cell_id = ${cell}`);
+  await query(workerUrl, `DELETE FROM geo.grid_cell WHERE cell_id = ${cell}`);
+  assert.deepEqual(await query(migratorUrl, 'SELECT count(*)::int AS n FROM geo.isochrone_cache'), [{ n: 0 }], 'hücreyle birlikte silinir');
+
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 91).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regclass('geo.isochrone_cache')::text AS t`), [{ t: null }]);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Arama motoru bayrağı (0092; G-65, ACC-03 AC4): kapalı başlar, ilk sürümü geçmişte; geri alınabilir', async () => {
+  const read = () => query(migratorUrl, `SELECT f.enabled, f.version, (SELECT count(*)::int FROM platform.config_version v WHERE v.kind = 'flag' AND v.key = f.key) AS history
+    FROM platform.feature_flag f WHERE f.key = 'web.search_index.enabled'`);
+  assert.deepEqual(await read(), [{ enabled: false, version: 1, history: 1 }]);
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 92).length);
+  assert.deepEqual(await read(), []);
+  await migrator.up();
+  assert.deepEqual(await read(), [{ enabled: false, version: 1, history: 1 }]);
 });

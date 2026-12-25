@@ -8,9 +8,9 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export type FlagKey = FeatureFlag['key'];
 export type SettingKey = Setting['key'];
 
-/** Ekrandaki sıra: kayıt ve giriş, arama, yapay zekâ, masraf. */
+/** Ekrandaki sıra: kayıt ve giriş, site ve arama, yapay zekâ, masraf. */
 export const FLAG_KEYS = [
-  'beta.invite_required', 'trips.guest_upgrade_bypasses_invite', 'auth.password.enabled', 'radar.anonymous.enabled',
+  'beta.invite_required', 'trips.guest_upgrade_bypasses_invite', 'auth.password.enabled', 'radar.anonymous.enabled', 'web.search_index.enabled',
   'ai.enabled', 'ai.narration.enabled', 'ai.summary.enabled', 'ledger.settlement_link.enabled', 'ledger.payout_info.enabled',
 ] as const satisfies readonly FlagKey[];
 /** Ayarlar sekmesinde düzenlenenler. AI bütçesi harcamayla birlikte A-15'te düzenlenir (ADM-11); geçmişi burada da görünür. */
