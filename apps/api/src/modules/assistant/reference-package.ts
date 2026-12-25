@@ -4,7 +4,7 @@
 // - Sürüm içerikten türetilir (SHA-256'nın ilk 16 hanesi): veri değişmezse sürüm aynı kalır, dosya yeniden yazılmaz.
 //   `generatedAt` ai'nin geri düşürme denetimi içindir (eski paket yüklenmez).
 // - Kişisel veri yok: etiket sözlüğü, ilçe ve il adları, yayındaki bölgeler, maskeleme sözlükleri (42 §2 tablo).
-import { createHash, type KeyObject, sign } from 'node:crypto';
+import { createHash, createPublicKey, type KeyObject, sign, verify } from 'node:crypto';
 import { MASKING_DICTIONARIES } from './masking-dictionaries.js';
 
 export const REFERENCE_FORMAT = 'travel-ai-reference/1';
@@ -40,12 +40,17 @@ export function seal(payload: Buffer, signingKey: KeyObject): string {
   return JSON.stringify({ format: REFERENCE_FORMAT, payload: payload.toString('base64'), signature: signature.toString('base64') });
 }
 
-/** Mevcut dosyanın sürümü (yalnız yeniden yazma kararı için; doğrulama ai'de). Okunamazsa null. */
-export function versionOf(envelope: string): string | null {
+/**
+ * Mevcut dosyanın sürümü (yalnız yeniden yazma kararı için; asıl doğrulama ai'de). Okunamazsa ya da imza bugünkü anahtarla
+ * atılmamışsa null: anahtar değişince içerik aynı olsa da paket yeniden imzalanır (KEY-01).
+ */
+export function versionOf(envelope: string, signingKey: KeyObject): string | null {
   try {
-    const parsed = JSON.parse(envelope) as { format?: unknown; payload?: unknown };
-    if (parsed.format !== REFERENCE_FORMAT || typeof parsed.payload !== 'string') return null;
-    const inner = JSON.parse(Buffer.from(parsed.payload, 'base64').toString('utf8')) as { version?: unknown };
+    const parsed = JSON.parse(envelope) as { format?: unknown; payload?: unknown; signature?: unknown };
+    if (parsed.format !== REFERENCE_FORMAT || typeof parsed.payload !== 'string' || typeof parsed.signature !== 'string') return null;
+    const payload = Buffer.from(parsed.payload, 'base64');
+    if (!verify(null, payload, createPublicKey(signingKey), Buffer.from(parsed.signature, 'base64'))) return null;
+    const inner = JSON.parse(payload.toString('utf8')) as { version?: unknown };
     return typeof inner.version === 'string' ? inner.version : null;
   } catch {
     return null;

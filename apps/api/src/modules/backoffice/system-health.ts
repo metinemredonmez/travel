@@ -1,12 +1,12 @@
 // Sistem durumu kararları (ADM-10, A-14): nabız ve kuyruk satırından panelin gösterdiği tek sözcük. Saf fonksiyonlar;
 // eşik ve öncelik burada tek yerde (birim test: test/system-health.unit.test.ts).
+import type { AiServiceState } from '../../platform/ai-status.js';
+import { HEARTBEAT_FRESH_SECONDS } from '../../platform/heartbeat.js';
 
-/** api ve worker 30 saniyede bir yazar; üç yazım kaçarsa bilgi eskidir. */
-export const HEARTBEAT_FRESH_SECONDS = 90;
 /** Zamanlanmış çalışma bu kadar gecikirse `late`. */
 export const LATE_AFTER_MS = 120_000;
 
-export type ServiceState = 'up' | 'degraded' | 'down' | 'unknown';
+export type ServiceState = AiServiceState;
 export type QueueHealth = 'ok' | 'paused' | 'failing' | 'late' | 'no_consumer' | 'stale' | 'unknown';
 
 export interface Heartbeat {

@@ -20,12 +20,12 @@ import {
 } from '../../src/modules/assistant/narration.js';
 import {
   AI_CUTOFF_MS,
-  BREAKER_KEY,
   type NarrationEventName,
   type NarrationStream,
   PlanNarrator,
   STREAM_MAX_MS,
 } from '../../src/modules/assistant/narrator.js';
+import { NarrationBreaker } from '../../src/modules/assistant/narration-breaker.js';
 import type { CatalogRadarReads } from '../../src/modules/catalog/index.js';
 import type { RadarNarrationSource } from '../../src/modules/radar/index.js';
 import type { Principal } from '../../src/platform/access.js';
@@ -343,6 +343,25 @@ class Stream implements NarrationStream {
   }
 }
 
+/** Veritabanı satırı yerine bellek; sayaç ve eşik gerçek sınıftadır. */
+class MemoryBreaker extends NarrationBreaker {
+  row: { epoch: number; open: boolean } | undefined = { epoch: 1, open: false };
+  opened: [number, number][] = [];
+  failing = false;
+  constructor(kv: FakeKv) {
+    super(null as unknown as Db, kv as unknown as KvCache);
+  }
+  protected override state() {
+    return this.failing ? Promise.reject(new Error('veritabanı kapalı')) : Promise.resolve(this.row);
+  }
+  protected override trip(epoch: number, samples: number, rejected: number) {
+    if (this.row === undefined || this.row.epoch !== epoch || this.row.open) return Promise.resolve(false);
+    this.row = { epoch, open: true };
+    this.opened.push([samples, rejected]);
+    return Promise.resolve(true);
+  }
+}
+
 function narrator(
   o: {
     reply?: AiReply;
@@ -351,11 +370,12 @@ function narrator(
     plans?: RadarNarrationSource;
     visible?: () => Promise<boolean>;
     kv?: FakeKv;
+    breaker?: MemoryBreaker;
     budget?: 'reserved' | 'denied' | 'price_missing' | 'unavailable';
   } = {},
 ) {
   const calls: { facts: unknown; reservation: BudgetReservation }[] = [];
-  const ledger = { reserves: [] as string[], settles: [] as { status: string; usage?: AiUsage; code?: string }[] };
+  const ledger = { reserves: [] as string[], settles: [] as { status: string; usage?: AiUsage; code?: string }[], prompts: [] as (string | undefined)[] };
   const ai = {
     configured: o.configured ?? true,
     narrate: (facts: unknown, reservation: BudgetReservation, signal?: AbortSignal) => {
@@ -378,8 +398,9 @@ function narrator(
     } as unknown as RadarNarrationSource);
   const kv = o.kv ?? new FakeKv();
   const catalog = { tagLabels: () => Promise.resolve(LABELS) } as unknown as CatalogRadarReads;
-  const n = new PlanNarrator(o.flags ?? flagsFrom(ON), plans, ai, kv as unknown as KvCache, catalog, fakeBudget(o.budget ?? 'reserved', ledger));
-  return { n, calls, kv, planReads, ledger };
+  const breaker = o.breaker ?? new MemoryBreaker(kv);
+  const n = new PlanNarrator(o.flags ?? flagsFrom(ON), plans, ai, kv as unknown as KvCache, catalog, fakeBudget(o.budget ?? 'reserved', ledger), breaker);
+  return { n, calls, kv, planReads, ledger, breaker };
 }
 
 const anon = { kind: 'anonymous' } as Principal;
@@ -401,9 +422,12 @@ test('akış başlamadan: bayrak, devre kesici, yetki, servis yok ve tek akış 
   assert.deepEqual(await problemOf(off.n.narrate(anon, ids, new Stream())), [503, 'ai-unavailable', 'disabled']);
   assert.equal(off.planReads.reads, 0);
 
-  const kv = new FakeKv();
-  kv.data.set(BREAKER_KEY, '{}');
-  assert.deepEqual(await problemOf(narrator({ kv }).n.narrate(anon, ids, new Stream())), [503, 'ai-unavailable', 'disabled']);
+  // Açık, okunamayan ya da satırı olmayan devre kesici: anlatım yok (EXC-01).
+  for (const set of [(b: MemoryBreaker) => (b.row = { epoch: 1, open: true }), (b: MemoryBreaker) => (b.failing = true), (b: MemoryBreaker) => (b.row = undefined)]) {
+    const breaker = new MemoryBreaker(new FakeKv());
+    set(breaker);
+    assert.deepEqual(await problemOf(narrator({ breaker }).n.narrate(anon, ids, new Stream())), [503, 'ai-unavailable', 'disabled']);
+  }
 
   const missing = narrator({ plans: { plan: () => Promise.reject(new ProblemException(Problems.notFound())) } as unknown as RadarNarrationSource });
   assert.equal((await problemOf(missing.n.narrate(anon, ids, new Stream())))[0], 404);
@@ -433,6 +457,7 @@ test('doğrulanmış cümleler sentence olayıyla gider; ikinci istek önbellekt
   assert.equal(h.calls[0]!.reservation.maxCostMicros, RSV.maxCostMicros);
   assert.deepEqual(h.ledger.reserves, ['narrate']);
   assert.deepEqual(h.ledger.settles, [{ status: 'ok' }]);
+  assert.deepEqual(h.ledger.prompts, ['narrate-1.abc']);
   assert.ok(!/\d/.test(JSON.stringify(h.calls[0]!.facts)));
   assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:lock:')));
 
@@ -446,19 +471,20 @@ test('doğrulanmış cümleler sentence olayıyla gider; ikinci istek önbellekt
 });
 
 test('ret, uyumsuz sayı, süre, model reddi ve bozuk yanıt şablona düşer; hiçbir cümle gönderilmez', async () => {
-  const cases: [AiReply, string, string][] = [
-    [{ status: 'rejected', rejection: { layer: 'V4', reasons: ['NUMERIC_IN_TEXT'], sentenceIndex: 0 }, ...META }, 'validation_failed', 'rejected_output'],
-    [{ status: 'ok', sentences: [GOOD[0], 'Yol 2 sa sürüyor ve {{W:strong_wind}}.'], ...META }, 'validation_failed', 'rejected_output'],
-    [{ status: 'ok', sentences: ['{{F:unknown}} var.'], ...META }, 'validation_failed', 'rejected_output'],
-    [{ status: 'ok', sentences: ['Garantili bir yer {{W:strong_wind}}.'], ...META }, 'validation_failed', 'rejected_output'],
-    [new AiServiceUnavailable('timeout'), 'ai_timeout', 'timeout'],
-    [new AiServiceUnavailable('unavailable', 502, 'refusal'), 'content_filter', 'unknown'],
-    [new AiServiceUnavailable('unavailable', 502, 'schema', USAGE), 'ai_error', 'error'],
-    [new AiServiceUnavailable('unavailable', undefined, undefined, undefined, true), 'ai_error', 'released'],
-    [{ status: 'ok', sentences: GOOD }, 'ai_error', 'unknown'],
-    [{ status: 'ok', sentences: GOOD, ...META, model: 'baska-model' }, 'ai_error', 'error'],
+  // Son sütun: defterdeki neden (panel, A-15).
+  const cases: [AiReply, string, string, string][] = [
+    [{ status: 'rejected', rejection: { layer: 'V4', reasons: ['NUMERIC_IN_TEXT'], sentenceIndex: 0 }, ...META }, 'validation_failed', 'rejected_output', 'v4_numeric_in_text'],
+    [{ status: 'ok', sentences: [GOOD[0], 'Yol 2 sa sürüyor ve {{W:strong_wind}}.'], ...META }, 'validation_failed', 'rejected_output', 'r2_numeric_mismatch'],
+    [{ status: 'ok', sentences: ['{{F:unknown}} var.'], ...META }, 'validation_failed', 'rejected_output', 'r1_unknown_fact_ref'],
+    [{ status: 'ok', sentences: ['Garantili bir yer {{W:strong_wind}}.'], ...META }, 'validation_failed', 'rejected_output', 'r3_forbidden_term'],
+    [new AiServiceUnavailable('timeout'), 'ai_timeout', 'timeout', 'timeout'],
+    [new AiServiceUnavailable('unavailable', 502, 'refusal'), 'content_filter', 'unknown', 'refusal'],
+    [new AiServiceUnavailable('unavailable', 502, 'schema', USAGE), 'ai_error', 'error', 'schema'],
+    [new AiServiceUnavailable('unavailable', undefined, undefined, undefined, true), 'ai_error', 'released', 'unavailable'],
+    [{ status: 'ok', sentences: GOOD }, 'ai_error', 'unknown', 'response_shape'],
+    [{ status: 'ok', sentences: GOOD, ...META, model: 'baska-model' }, 'ai_error', 'error', 'model_mismatch'],
   ];
-  for (const [reply, reason, settled] of cases) {
+  for (const [reply, reason, settled, code] of cases) {
     const h = narrator({ reply });
     const s = new Stream();
     await h.n.narrate(anon, ids, s);
@@ -469,7 +495,7 @@ test('ret, uyumsuz sayı, süre, model reddi ve bozuk yanıt şablona düşer; h
     assert.equal((s.events[1]!.data as { status: string }).status, 'fallback');
     // Reddedilen anlatım önbelleğe yazılmaz.
     assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('ainarr:c:')));
-    assert.deepEqual(h.ledger.settles.map((x) => x.status), [settled], reason);
+    assert.deepEqual(h.ledger.settles.map((x) => [x.status, x.code]), [[settled, code]], reason);
   }
 });
 
@@ -628,19 +654,27 @@ test('ai yanıt vermezse çağrı 18 sn’de kesilir; şablon yedeği kesin kapa
   assert.ok(AI_CUTOFF_MS < STREAM_MAX_MS);
 });
 
-test('devre kesici: son 60 dk ≥ 50 anlatımda red > %5 ise açılır ve kendiliğinden kapanmaz', async () => {
+test('devre kesici: son 60 dk ≥ 50 anlatımda red > %5 ise açılır, kendiliğinden kapanmaz; kapatılınca sayım baştan başlar', async () => {
   const kv = new FakeKv();
   const bucket = Math.floor(Date.now() / 300_000);
-  kv.data.set(`ainarr:n:${bucket}`, '49');
-  kv.data.set(`ainarr:r:${bucket - 1}`, '2');
+  kv.data.set(`ainarr:n:1:${bucket}`, '49');
+  kv.data.set(`ainarr:r:1:${bucket - 1}`, '2');
   const reject = { status: 'rejected', rejection: { layer: 'V5', reasons: ['FORBIDDEN_TERM'], sentenceIndex: 0 }, ...META };
-  await narrator({ kv, reply: reject }).n.narrate(anon, ids, new Stream());
-  assert.ok(kv.data.has(BREAKER_KEY));
-  assert.deepEqual(await problemOf(narrator({ kv }).n.narrate(anon, ids, new Stream())), [503, 'ai-unavailable', 'disabled']);
+  const breaker = new MemoryBreaker(kv);
+  await narrator({ kv, breaker, reply: reject }).n.narrate(anon, ids, new Stream());
+  assert.deepEqual(breaker.opened, [[50, 3]]);
+  assert.deepEqual(await problemOf(narrator({ kv, breaker }).n.narrate(anon, ids, new Stream())), [503, 'ai-unavailable', 'disabled']);
+
+  // Yönetici kapattı: dönem ilerler, eski sayılar yeni dönemi açamaz.
+  breaker.row = { epoch: 2, open: false };
+  await narrator({ kv, breaker, reply: reject }).n.narrate(anon, ids, new Stream());
+  assert.equal(breaker.opened.length, 1);
+  assert.equal(kv.data.get(`ainarr:r:2:${Math.floor(Date.now() / 300_000)}`), '1');
 
   const low = new FakeKv();
-  low.data.set(`ainarr:n:${bucket}`, '10');
-  low.data.set(`ainarr:r:${bucket}`, '5');
-  await narrator({ kv: low, reply: reject }).n.narrate(anon, ids, new Stream());
-  assert.ok(!low.data.has(BREAKER_KEY)); // 50 örnekten az
+  low.data.set(`ainarr:n:1:${bucket}`, '10');
+  low.data.set(`ainarr:r:1:${bucket}`, '5');
+  const lowBreaker = new MemoryBreaker(low);
+  await narrator({ kv: low, breaker: lowBreaker, reply: reject }).n.narrate(anon, ids, new Stream());
+  assert.deepEqual(lowBreaker.opened, []); // 50 örnekten az
 });

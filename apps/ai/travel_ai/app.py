@@ -39,6 +39,7 @@ from .summary.pipeline import SummaryService
 from .parse.pipeline import PROMPT_VERSION, ParseService
 from .reference import ReferenceStore, Snapshot
 from .service_auth import AuthError, ServiceCaller, ServiceTokenVerifier
+from .status import service_status
 
 _SECURITY_HEADERS = [(b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")]
 
@@ -131,6 +132,10 @@ def build_llm(settings: Settings) -> LlmPort:
     if settings.llm_provider == "scripted" and settings.llm_script_file is not None:
         return ScriptedLlm.from_file(settings.llm_script_file)
     return UnconfiguredLlm()
+
+
+class StatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class MaskResponse(BaseModel):
@@ -275,6 +280,12 @@ def create_app(
             snapshotVersion=snap.version,
             maskingVersion=masker.version,
         )
+
+    # ADM-11 (panel A-15): sürüm ve durum; model çağrılmaz, metin ya da ayar değeri dönmez.
+    @app.post("/internal/v1/status", dependencies=[Depends(caller("ai:status"))])
+    def status(_: StatusRequest) -> JSONResponse:
+        snap = store.current
+        return JSONResponse(service_status(llm, snap, masker_for(snap).version if snap else None))
 
     def llm_not_configured() -> None:
         raise Problem(503, "llm_not_configured", "Model bağlantısı yok")

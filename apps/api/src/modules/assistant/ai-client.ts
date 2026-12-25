@@ -11,7 +11,7 @@ import { API_CONFIG } from '../../platform/tokens.js';
 import { currentTrace } from '../../platform/request-context.js';
 import { childSpan, formatTraceparent, newTrace } from '../../platform/trace-context.js';
 
-export type AiScope = 'ai:mask' | 'ai:parse' | 'ai:narrate' | 'ai:summarize';
+export type AiScope = 'ai:mask' | 'ai:parse' | 'ai:narrate' | 'ai:summarize' | 'ai:status';
 export const AI_TIMEOUT_MS = 4_000;
 /** Anlatım: model çağrısı ai'da en çok 8 sn; api son tarihi 10 sn (PRD AI-03 AC4; 42 §14). */
 export const NARRATE_TIMEOUT_MS = 10_000;
@@ -156,6 +156,11 @@ export class AiServiceClient {
   /** Karar özeti (AI-04): yalnız sayılar ve kısa kimlikler gider (tarih, ad ve üye yok). Varsayılan 4 sn sınırı. */
   summarize(facts: unknown, reservation: BudgetReservation): Promise<unknown> {
     return this.post('/internal/v1/summarize', 'ai:summarize', { facts }, reservation);
+  }
+
+  /** Sürüm ve durum (`ai:status`, ADM-11): model çağrılmaz, rezervasyon yok. Biçimi çağıran denetler (`readAiReport`). */
+  status(signal: AbortSignal): Promise<unknown> {
+    return this.post('/internal/v1/status', 'ai:status', {}, undefined, { signal });
   }
 
   private async post(

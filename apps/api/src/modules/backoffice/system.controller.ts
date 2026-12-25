@@ -14,14 +14,16 @@ import type { AdminPrincipal } from '../../platform/admin-access.js';
 import { AuditRecorder } from '../../platform/audit.js';
 import type { CursorCodec } from '../../platform/cursor.js';
 import type { Db } from '../../platform/database.js';
+import { HEARTBEAT_FRESH_SECONDS } from '../../platform/heartbeat.js';
 import type { FieldError } from '../../platform/problem.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { QUEUES, type QueueName, SCHEDULE_TZ, SCHEDULES } from '../../platform/queues.js';
 import { currentRequest } from '../../platform/request-context.js';
 import { DATABASE, VALKEY_READY } from '../../platform/tokens.js';
+import { type AiServiceFacts, aiServiceFacts } from './ai/ai-status.js';
 import { ADMIN_CURSORS, cursorQuery, dateTimeQuery, enumQuery, fail, invalidCursor, limitQuery, patternQuery, queryError, reasonText, roleFailure } from './admin-paging.js';
-import { HEARTBEAT_FRESH_SECONDS, queueHealth, type QueueHealth, serviceState, type ServiceState } from './system-health.js';
+import { queueHealth, type QueueHealth, serviceState, type ServiceState } from './system-health.js';
 
 type CommandKind = 'pause' | 'resume' | 'run_now' | 'retry_failed' | 'retry_job';
 type CommandStatus = 'pending' | 'running' | 'done' | 'failed' | 'expired';
@@ -29,7 +31,7 @@ type Outcome = 'ok' | 'retry' | 'dead';
 type Trigger = 'schedule' | 'event' | 'manual';
 
 export interface SystemServiceView {
-  service: 'api' | 'worker' | 'admin' | 'database' | 'valkey';
+  service: 'api' | 'worker' | 'ai' | 'admin' | 'database' | 'valkey';
   state: ServiceState;
   instances: number;
   lastSeenAt: string | null;
@@ -245,7 +247,7 @@ export class SystemController {
   @AllowedQuery()
   async status(@Res({ passthrough: true }) res: Response): Promise<SystemStatusView> {
     const names = Object.keys(QUEUES);
-    const [beats, states, facts, counts, open, outbox] = await Promise.all([
+    const [beats, states, facts, counts, open, outbox, ai] = await Promise.all([
       sql<HeartbeatRow>`
         SELECT service, count(*) FILTER (WHERE fresh)::int AS fresh, count(*) FILTER (WHERE fresh AND ready)::int AS ready,
                max(last_seen_at) AS last_seen_at,
@@ -270,6 +272,7 @@ export class SystemController {
          WHERE c.status IN ('pending', 'running') AND NOT ${UNCLAIMED} AND NOT ${LOST}
          ORDER BY c.queue, c.created_at DESC`.execute(this.db),
       sql<{ outbox_pending: number; outbox_oldest_seconds: number }>`SELECT outbox_pending, outbox_oldest_seconds FROM platform.admin_overview()`.execute(this.db),
+      aiServiceFacts(this.db, new Date()),
     ]);
     const now = new Date();
     const queues = (names as QueueName[]).map((name): SystemQueueView => {
@@ -312,14 +315,14 @@ export class SystemController {
     res.setHeader('Cache-Control', 'private, no-store');
     return {
       generatedAt: now.toISOString(),
-      services: this.services(beats.rows, now),
+      services: this.services(beats.rows, ai, now),
       outbox: { pending: outbox.rows[0]?.outbox_pending ?? 0, oldestSeconds: outbox.rows[0]?.outbox_oldest_seconds ?? 0 },
       queues,
     };
   }
 
-  /** api ve worker nabızdan; panel, veritabanı ve Valkey bu sürecin kendi bağlantısından (yanıt veriyorsa veritabanı çalışıyor). */
-  private services(rows: HeartbeatRow[], now: Date): SystemServiceView[] {
+  /** api ve worker nabızdan; AI servisi api'nin yazdığı satırdan (0081); panel, veritabanı ve Valkey bu sürecin kendi bağlantısından (yanıt veriyorsa veritabanı çalışıyor). */
+  private services(rows: HeartbeatRow[], ai: AiServiceFacts, now: Date): SystemServiceView[] {
     const beat = (service: 'api' | 'worker'): SystemServiceView => {
       const r = rows.find((x) => x.service === service);
       return {
@@ -335,6 +338,7 @@ export class SystemController {
     return [
       beat('api'),
       beat('worker'),
+      { service: 'ai', state: ai.state, instances: ai.state === 'up' || ai.state === 'degraded' ? 1 : 0, lastSeenAt: ai.lastReportAt?.toISOString() ?? null, startedAt: null },
       { service: 'admin', state: 'up', instances: 1, lastSeenAt: at, startedAt: this.startedAt.toISOString() },
       { service: 'database', state: 'up', instances: 1, lastSeenAt: at, startedAt: null },
       { service: 'valkey', state: valkeyUp ? 'up' : 'down', instances: valkeyUp ? 1 : 0, lastSeenAt: valkeyUp ? at : null, startedAt: null },

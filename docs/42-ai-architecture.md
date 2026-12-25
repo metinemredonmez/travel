@@ -155,7 +155,7 @@ flowchart LR
 
 **Servis kimliği.**
 - Taşıma: özel ağda mTLS. Kimlik: `api` her istekte kısa ömürlü servis JWT'si imzalar.
-- JWT alanları: `iss=api` ya da `iss=worker`, `aud=ai`, `exp` ≤ 60 sn, `jti` (tekrar oynatmaya karşı süreç içi önbellekte 60 sn tutulur), `scope` (`ai:mask`, `ai:parse`, `ai:narrate`, `ai:summarize`, `ai:eval`; UC-4 açılırsa yalnız `api-admin` için `ai:draft`), `rsv` (defterdeki rezervasyon kimliği), `maxCostMicros` (bu çağrı için ayrılan üst sınır).
+- JWT alanları: `iss=api` ya da `iss=worker`, `aud=ai`, `exp` ≤ 60 sn, `jti` (tekrar oynatmaya karşı süreç içi önbellekte 60 sn tutulur), `scope` (`ai:mask`, `ai:parse`, `ai:narrate`, `ai:summarize`, `ai:eval`, `ai:status` (25.12.2026); UC-4 açılırsa yalnız `api-admin` için `ai:draft`), `rsv` (defterdeki rezervasyon kimliği), `maxCostMicros` (bu çağrı için ayrılan üst sınır).
 - `ai`, `rsv` ve `maxCostMicros` taşımayan bir istekte LLM'i çağırmaz; `403` (`budget_reservation_missing`) döner. `ai:mask` kapsamı LLM çağırmadığı için rezervasyon istemez.
 - İmza anahtarı `api` ve `worker` için ayrıdır. JWT doğrulaması TOK-01 ve TOK-02'ye, anahtar dağıtımı ve erişim sınırı KEY-02'ye göre yapılır; boş ya da varsayılan anahtarla servis başlamaz (KEY-01). Ayrıntı [40-architecture.md](40-architecture.md).
 - **Tek süreç, tek kopya (D2-08; TOK-02, AUT-05; 17.12.2026):** `jti` önbelleği süreç içidir. Bu yüzden:
@@ -198,6 +198,7 @@ Reddedilen seçenek: `ai` için salt okunur bir veritabanı rolü. Kolay görün
 | `POST /internal/v1/narrate` | `ai:narrate` | `NarrationFacts` → yer tutuculu cümle akışı. |
 | `POST /internal/v1/summarize` | `ai:summarize` | AI-04 karar özeti (Could). |
 | `POST /internal/v1/draft` | `ai:draft` | UC-4 admin taslağı (Won't; MVP'de kayıtlı değil). Yalnız `api-admin` çağırır. |
+| `GET /internal/v1/status` | `ai:status` | Model bağlı mı, paket, istem, sözlük ve son eval sürümü (ADM-11, 25.12.2026). LLM çağırmaz, metin dönmez; rezervasyon istemez. |
 | `GET /healthz`, `GET /readyz` | — | Canlılık; hazır olma (geçerli paket ve fiyat satırı var mı). |
 
 - İç uçlar Swagger UI ile yayımlanmaz; FastAPI'nin otomatik `/docs` ve `/openapi.json` rotaları üretimde kayıtlı olmaz (İL-12).
@@ -1087,7 +1088,7 @@ flowchart TD
 - Fallback nedenleri: ai ya da api reddi `validation_failed`; model reddi `content_filter`; süre `ai_timeout`; diğer hatalar ve bozuk yanıt `ai_error`. ai yanıtı api'de bütünüyle doğrulanır (`readNarrateEnvelope`). ai çağrısının süre sınırı 10 sn (ai içinde model 8 sn); istemci bağlantıyı kapatınca çağrı iptal edilir ve olay yazılmaz.
 - Önbellek: aynı olgu özetinin yer tutuculu cümleleri 3 saat Valkey'de durur (`ainarr:c:<özet>`). Değer içermez; her kullanımda yeniden doldurulur ve denetlenir. Reddedilen anlatım önbelleğe yazılmaz. Aynı Idempotency-Key ile 10 dk içinde tekrar istek saklı olayları aynen gönderir; LLM çağrılmaz.
 - Oturum (SES-04): olaylar gönderilmeden önce oturum yeniden çözülür. Oturum iptal edildiyse ya da hesap silme bekliyorsa yalnız `error` (`session_revoked`) gider.
-- Devre kesici (§13): 5 dakikalık Valkey kovalarında anlatım ve ret sayılır. Son 60 dakikada en az 50 anlatım varsa ve ret oranı %5'i aşarsa süresiz `ainarr:breaker` anahtarı yazılır, olay `ai.narration.circuit_open` (error) çıkar. Bu anahtar varken anlatım 503 `disabled` döner. Kesici kendiliğinden kapanmaz; operatör anahtarı siler. Anahtar okunamazsa kesici açık sayılır (EXC-01).
+- **Değişti (25.12.2026, ADM-11; aşağıdaki nota bakın):** kesicinin durumu artık veritabanında, panelden kapatılır. Devre kesici (§13), ilk hâli: 5 dakikalık Valkey kovalarında anlatım ve ret sayılır. Son 60 dakikada en az 50 anlatım varsa ve ret oranı %5'i aşarsa süresiz `ainarr:breaker` anahtarı yazılır, olay `ai.narration.circuit_open` (error) çıkar. Bu anahtar varken anlatım 503 `disabled` döner. Kesici kendiliğinden kapanmaz; operatör anahtarı siler. Anahtar okunamazsa kesici açık sayılır (EXC-01).
 - Loglar metin ve model çıktısı taşımaz (LOG-02). Olaylar: `ai.narration.completed`, `ai.narration.rejected` (narrationId, promptVersion, model, katman, nedenler, cümle sırası, başvurulan olgu anahtarları), `ai.narration.fallback`, `ai.narration.cancelled`; ai'da `ai.narrate.completed|rejected|failed`.
 - Testler: pytest 165. Kapsadıkları: olgu sözleşmesi, her katman için ret, sayı sözcüğü listesinin yaygın sözcükleri bozmaması, prompt'ta değer olmaması, hat sonuçları, iç uç. API birim 14 test: olgular, hava sınıfı, şablon, gidiş-dönüş, R1–R4, liste eşitliği, zarf, akış, tekrar, iptal, oturum sonu, devre kesici. Uçtan uca 4 test gerçek PostgreSQL, Valkey ve `ai` süreciyle, senaryolu modelle. Kapsadıkları: SSE akışı, önbellek, rakamlı ve yasak sözcüklü cümlede şablon, model reddi, bozuk yanıt, tekrar, 404 ve devre kesici. AI-0 testleri de geçiyor.
 
@@ -1100,7 +1101,7 @@ flowchart TD
 
 **Öneri**
 - AI-E: anlatım eval'i (sayı doğruluğu %100, şablona düşme oranı, akıcılık ≥ 4/5) gerçek modelle koşsun.
-- Operatör panelinde (ADM) devre kesiciyi görme ve kapatma eylemi olsun; şimdilik operatör Valkey'den anahtarı siler.
+- ~~Operatör panelinde (ADM) devre kesiciyi görme ve kapatma eylemi olsun.~~ Yapıldı (25.12.2026, ADM-11).
 
 **Açık soru**
 - Yasak sözcük listesinin sahibi (hukuk mu, ürün mü) hâlâ açık. **[HUKUK-UZMAN]**
@@ -1532,18 +1533,34 @@ rezervasyon   = cagri_sayisi_ust_sinir × ceil((azami_giris × giris_fiyat + max
 - Testler: veritabanı (tablolara doğrudan erişim yok; fiyatsız model; açık uçlu ikinci fiyat reddi; maliyet hesabı; tekrar kapanış; on paralel istekten yalnız sığan ikisi; çağrı sınırı; süpürme; global sınır), API birim (her sonuç için kapanış durumu; bütçe doluyken ve fiyat yokken ai çağrılmaz, akış açılmaz, kilit kalmaz), uçtan uca (gerçek `ai` süreci; defter satırı ve sayaç; günlük sınır; fiyat yok; hesap silme).
 
 **Varsayım**
-- Sınır değerleri yukarıdaki tablodan alındı (Öneri); ürün ve finans onayı bekliyor. Admin'den değiştirme yok; değerler `budget.ts`'de.
+- Sınır değerleri yukarıdaki tablodan alındı (Öneri); ürün ve finans onayı bekliyor. Panelden değişir (25.12.2026, ADM-11); koddaki değerler yalnız ayar okunamaz ya da bozuksa kullanılır.
 - Anonim için kişi başı günlük sınır (5 / 5 / 10.000 mikro) defterde uygulanmadı: anonim kimlik istek başına değişir. Anonimi `ai-anon` hız sınırı (dakikada 3) ve anonim havuz sınırı tutar.
 - Eşzamanlılık sütunu (2 / 1 / 1 / 20) uygulanmadı. Anlatımda aktör başına tek akış kilidi var (AI-02); ayrıştırma 4 sn'lik tek istektir.
-- Fiyat satırını admin paneli gelene kadar sahip `migrator` rolüyle girer (README). Dört göz alanları şimdilik boş kalabilir. Gerçek model fiyatı girilmedi; testler kurgusal `scripted` fiyatı kullanır.
+- Fiyat satırını yönetici panelden girer (25.12.2026, ADM-11). Dört göz istenmez; `approved_by_admin_id` boş kalır. Gerçek model fiyatı girilmedi; testler kurgusal `scripted` fiyatı kullanır.
 - Sayaç her gece defterden yeniden hesaplanmıyor; sağlayıcı faturasıyla uzlaştırma yok.
 
 **Öneri**
-- Admin (ADM) fiyat girişi dört göz ister; sınır değerleri bayrak gibi admin'den değiştirilebilir olsun.
+- Admin (ADM) fiyat girişi dört göz ister (ikinci yönetici olunca; sahip kararı). ~~Sınır değerleri admin'den değiştirilebilir olsun.~~ Yapıldı (ADM-11).
 - Gece uzlaştırma işi (defter toplamı ile sayaç karşılaştırması) P-08 gözlemlenebilirlik işinde alarmla birlikte gelsin.
 
 **Açık soru**
 - Anonim kişi başı sınır için cihaz çerezi özeti kullanılacak mı? Kullanılırsa çerez rızası ve KVKK dayanağı gerekir **[HUKUK-UZMAN]**.
+
+### Uygulama notu (25.12.2026, ADM-11; §10, §13, §14; panel A-15)
+
+**Doğrulanmış (kod ve testle)**
+- **Bütçe panelden:** sınırlar `platform.setting` içinde `ai.budget` anahtarında (migration 0081). api en geç 30 saniyede okur; satır yoksa ya da bozuksa koddaki sınırlar geçerlidir (EXC-01). 0 yazılan sınır o kullanımı kapatır. Üst sınırlar kodda: bir kişi günde 500 çağrı ve 5 dolar, günlük toplam 1.000 dolar, aylık toplam 10.000 dolar.
+- **Fiyat panelden:** yeni fiyat eskisini o anda kapatır; satır silinmez. Sıfır fiyat ve 30 günden eski doğrulama tarihi kabul edilmez (Varsayım; veritabanı sınırı 31 gün).
+- **Devre kesici veritabanında** (`assistant.narration_breaker`): Valkey boşalınca kendiliğinden kapanmaz. Sayaçlar Valkey'de kalır ve dönem numarası taşır; kapatmadan önceki retler yeni dönemi açamaz. api yalnız açabilir; kapatmak panelden, yeniden doğrulama ve gerekçeyle. Durum okunamazsa kesici açık sayılır.
+- **Servis durumu:** api yarım dakikada bir `GET /internal/v1/status` sorar ve `assistant.service_state` satırına yazar. Panel süreci AI servisine bağlanmaz ve imza anahtarını taşımaz (KEY-01). Yazılamazsa panel bilginin eskidiğini gösterir.
+- **Defterde istem sürümü ve ret nedeni:** `prompt_version` sütunu; reddedilen çıktının nedeni `error_code` içinde kod olarak (ör. `v4_numeric_in_text`). Metin yine saklanmaz (LOG-02).
+- **Eval sonucu** depodaki `travel_ai/evals/result.json` dosyasından okunur: kayıtlı örneklerle koşulmuş son sonuç. Gerçek modelin başarısını ölçmez; panel bunu yazar.
+- **Anahtar değişince paket yeniden imzalanır:** içerik aynı kalsa da eski anahtarla imzalı referans paketi artık yeniden yazılır (KEY-01). Önceden AI servisi yeni anahtarla hazır olamıyordu; tarayıcı turunda bulundu.
+- Testler: `admin-ai.int`, `ai-service.int`, `assistant-narrate.int`, `migrations.int` (0081), `ai-admin.unit`, `ai-service.unit`, `panel-labels.unit`, panel `ai.test`, pytest `test_app` ve `test_evals`.
+
+**Varsayım**
+- Üst sınırlar ve %80 doluluk uyarısı öneridir; ürün ve finans onayı bekliyor.
+- Uyarılar panelde görünür (A-01 kartı, bildirim zili, A-15). E-posta ya da SMS ile alarm yok (P-08).
 
 ---
 

@@ -4,6 +4,7 @@ her korumanın bilerek kaldırıldığı koşuda ilgili sert kapı bozulur."""
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,15 @@ def test_cassette_run_passes_every_hard_gate(report: dict[str, Any]) -> None:
     m = report["metrics"]
     assert m["unsupported_accepted"] == 0 and m["pii_leaks"] == 0 and m["mutation_caught_rate"] == 1.0
     assert m["exact_match_rate"] == 1.0  # Etiket seti kanıt kurallarıyla tutarlı: ideal çıktı hiç düşmez.
+
+
+def test_committed_result_matches_current_code(report: dict[str, Any]) -> None:
+    # ADM-11: panel bu özeti gösterir. İstem, sözlük, set ya da ölçüm değişince `python -m travel_ai.evals --write-result`.
+    baseline = json.loads(runner.BASELINE.read_text(encoding="utf-8"))
+    committed = json.loads(runner.RESULT.read_text(encoding="utf-8"))
+    date.fromisoformat(committed.pop("ranOn"))
+    assert committed == runner.result_from({**report, "gate": runner.gate(report, baseline)})
+    assert committed["mode"] == "cassette" and committed["passed"] is True
 
 
 def test_report_carries_no_user_text(report: dict[str, Any]) -> None:
@@ -94,7 +104,9 @@ def test_soft_gate_reports_regression_against_baseline(report: dict[str, Any]) -
 
 def test_cli_gate_exit_codes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "rapor.json"
-    assert main(["--gate", "--report", str(out)]) == 0
+    monkeypatch.setattr("travel_ai.evals.__main__.RESULT", tmp_path / "sonuc.json")
+    assert main(["--gate", "--report", str(out), "--write-result"]) == 0
+    assert json.loads((tmp_path / "sonuc.json").read_text(encoding="utf-8"))["passed"] is True
     assert json.loads(out.read_text(encoding="utf-8"))["gate"]["passed"] is True
     assert main(["--live"]) == 2
     monkeypatch.setattr(runner, "validate", lambda sentences, facts: None)

@@ -64,6 +64,8 @@ export interface AiParseEnvelope {
   status: 'ok' | 'blocked';
   result: AiParseResult | null;
   inferred: string[];
+  /** Kanıtı olmadığı için ai'ın attığı alan sayısı (adları okunmaz). */
+  dropped: number;
   sensitiveOmitted: boolean;
   promptVersion: string;
   snapshotVersion: string;
@@ -204,6 +206,7 @@ export function readParseEnvelope(body: unknown): AiParseEnvelope | null {
     status,
     result: status === 'ok' ? (result as AiParseResult) : null,
     inferred: inferred as string[],
+    dropped: Array.isArray(body.dropped) ? body.dropped.length : 0,
     sensitiveOmitted: body.sensitiveOmitted,
     promptVersion: body.promptVersion,
     snapshotVersion: body.snapshotVersion,

@@ -104,6 +104,33 @@ def test_restarted_process_rejects_tokens_signed_before_start(settings: Settings
         assert c.post("/internal/v1/mask", json={"text": "merhaba"}, headers=after).status_code == 200
 
 
+def test_status_reports_versions_and_never_calls_the_model(
+    settings: Settings, keys: Keys, write_reference: Callable[..., Path], tmp_path: Path
+) -> None:
+    """ADM-11: panelin okuduğu durum. Yalnız `ai:status` kapsamı; model çağrılmaz, istem metni dönmez."""
+    write_reference()
+    llm = ScriptedLlm({})
+    with TestClient(create_app(settings, started_at=0.0, llm=llm), raise_server_exceptions=False) as c:
+        assert c.post("/internal/v1/status", json={}, headers=auth(keys)).status_code == 403
+        assert c.post("/internal/v1/status", json={}).status_code == 401
+        assert c.post("/internal/v1/status", json={"text": "x"}, headers=auth(keys, scope="ai:status")).status_code == 422
+        body = c.post("/internal/v1/status", json={}, headers=auth(keys, scope="ai:status")).json()
+    assert body["ready"] is True and body["llm"] == {"configured": True, "model": "scripted"} and llm.calls == 0
+    assert body["reference"] == {
+        "version": "0123456789abcdef",
+        "generatedAt": "2026-12-17T02:35:00+00:00",
+        "tagVocabularyVersion": 1,
+        "maskingVersion": 1,
+    }
+    assert body["eval"]["promptVersions"] == body["promptVersions"] and body["eval"]["mode"] == "cassette"
+
+    # Referans paketi yokken de yanıt verir: panel "çalışmıyor" yerine nedenini gösterir.
+    (tmp_path / "reference.json").unlink()
+    with client(settings) as c:
+        body = c.post("/internal/v1/status", json={}, headers=auth(keys, scope="ai:status")).json()
+    assert body["ready"] is False and body["reference"] is None and body["llm"] == {"configured": False, "model": "none"}
+
+
 PARSE_BODY = {"text": EXAMPLE_TEXT, "now": "2026-12-17T12:00:00+03:00"}
 
 

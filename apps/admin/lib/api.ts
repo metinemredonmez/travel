@@ -71,6 +71,17 @@ export type BetaInviteCreated = AdminSchemas['BetaInviteCreated'];
 export type WaitlistEntry = AdminSchemas['WaitlistEntryMasked'];
 export type WaitlistCounts = AdminSchemas['WaitlistCounts'];
 export type WaitlistInviteResult = AdminSchemas['WaitlistInviteResult'];
+// ADM-11: AI yönetimi (A-15).
+export type AiPurpose = AdminSchemas['AiPurpose'];
+export type AiStatus = AdminSchemas['AiStatus'];
+export type AiBreaker = AdminSchemas['AiBreaker'];
+export type AiActorLimits = AdminSchemas['AiActorLimits'];
+export type AiBudgetLimits = AdminSchemas['AiBudgetLimits'];
+export type AiBudget = AdminSchemas['AiBudget'];
+export type AiPrice = AdminSchemas['AiPrice'];
+export type AiPriceInput = AdminSchemas['AiPriceInput'];
+export type AiUsage = AdminSchemas['AiUsage'];
+export type AiCall = AdminSchemas['AiCall'];
 // ADM-08: destek görünümü (A-08).
 export type SupportUser = AdminSchemas['SupportUser'];
 export type SupportTrip = AdminSchemas['SupportTripMasked'];
@@ -497,7 +508,7 @@ export const api = {
   updateReport: (reportId: string, input: ReportPatch) => call<AdminReport>('PATCH', `/admin/v1/reports/${seg(reportId)}`, input),
   bulkTakedown: (input: TakedownInput, key: string) => call<TakedownResult>('POST', '/admin/v1/takedowns/bulk', input, false, idempotent(key)),
   // A-10 Ayarlar ve A-11 Sıralama (ADM-09). Yazmalar görülen sürümü taşır; değişiklik yeniden doğrulama ister.
-  flags: async () => (await call<{ items: FeatureFlag[] }>('GET', '/admin/v1/flags')).items,
+  flags: async (auto = false) => (await call<{ items: FeatureFlag[] }>('GET', '/admin/v1/flags', undefined, auto)).items,
   updateFlag: (key: FeatureFlag['key'], input: AdminSchemas['FlagUpdateInput']) => call<FeatureFlag>('PUT', `/admin/v1/flags/${seg(key)}`, input),
   settings: async () => (await call<{ items: Setting[] }>('GET', '/admin/v1/settings')).items,
   updateSetting: (key: Setting['key'], input: AdminSchemas['SettingUpdateInput']) => call<Setting>('PUT', `/admin/v1/settings/${seg(key)}`, input),
@@ -515,6 +526,16 @@ export const api = {
   inviteWaitlist: (input: AdminSchemas['WaitlistInviteInput'], key: string) => call<WaitlistInviteResult>('POST', '/admin/v1/waitlist/invitations', input, false, idempotent(key)),
   removeWaitlistEntry: (id: string) => call<void>('DELETE', `/admin/v1/waitlist/${seg(id)}`),
   restoreWaitlistEntry: (id: string) => call<void>('POST', `/admin/v1/waitlist/${seg(id)}/restore`),
+  // A-15 AI yönetimi (ADM-11). Çağrı kaydında metin ve kişi yoktur; bütçe, fiyat ve devre kesici yeniden doğrulama ister.
+  aiStatus: (auto = false) => call<AiStatus>('GET', '/admin/v1/ai/status', undefined, auto),
+  closeAiBreaker: (input: AdminSchemas['AiBreakerCloseInput']) => call<AiBreaker>('POST', '/admin/v1/ai/narration-breaker/close', input),
+  aiBudget: (auto = false) => call<AiBudget>('GET', '/admin/v1/ai/budget', undefined, auto),
+  updateAiBudget: (input: AdminSchemas['AiBudgetInput']) => call<AiBudget>('PUT', '/admin/v1/ai/budget', input),
+  aiPrices: async () => (await call<{ items: AiPrice[] }>('GET', '/admin/v1/ai/prices')).items,
+  createAiPrice: (input: AiPriceInput) => call<AiPrice>('POST', '/admin/v1/ai/prices', input),
+  aiUsage: (q: { from: string; to: string }) => call<AiUsage>('GET', `/admin/v1/ai/usage?${qs(q)}`),
+  aiCalls: (q: { from: string; to: string; purpose?: string; status?: string; code?: string; cursor?: string }) =>
+    call<Page<AiCall>>('GET', `/admin/v1/ai/calls?${qs({ ...q, limit: '50' })}`),
   // A-08 Destek (ADM-08). Aranan adres gövdede gider, sorgu metnine yazılmaz (LOG-02); maskesiz adres yalnız `unmask` yanıtında gelir.
   findSupportUser: async (email: string) => (await call<{ items: AdminSchemas['SupportUserMasked'][] }>('POST', '/admin/v1/support/users/search', { email })).items[0] ?? null,
   supportUser: (userId: string) => call<SupportUser>('GET', `/admin/v1/support/users/${seg(userId)}`),

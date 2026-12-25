@@ -211,7 +211,8 @@ test('ayrıştırma: istek rezervasyonla gider; maskeleme engellediyse 200 ve me
   assert.equal(h.aiCalls[0]?.reservation.maxCostMicros, RSV.maxCostMicros);
   assert.equal(h.aiCalls[0]?.reservation.rsv, RSV.rsv);
   assert.deepEqual(h.reserves, ['parse']);
-  assert.deepEqual(h.settles, [{ status: 'ok' }]);
+  // Maskelemenin engellediği metin defterde nedeniyle görünür (A-15).
+  assert.deepEqual(h.settles, [{ status: 'ok', code: 'mask_blocked' }]);
   assert.deepEqual(h.tracked, ['ai_parse_used']);
 });
 
@@ -262,7 +263,9 @@ test('bütçe (AI-03): her sonuç tek kapanış; ulaşmayan istek bırakılır, 
     [{ status: 502 }, { status: 'unknown', code: 'http_502' }],
     [{ body: null }, { status: 'unknown', code: 'response_shape' }],
     [{ body: { ...envelope(null), status: 'blocked', sensitiveOmitted: true, model: 'baska-model', usage } }, { status: 'error', usage, code: 'model_mismatch' }],
-    [{ body: { ...envelope(null), status: 'blocked', sensitiveOmitted: true, usage } }, { status: 'ok', usage }],
+    [{ body: { ...envelope(null), status: 'blocked', sensitiveOmitted: true, usage } }, { status: 'ok', usage, code: 'mask_blocked' }],
+    [{ body: envelope(result(), { usage }) }, { status: 'ok', usage }],
+    [{ body: envelope(result(), { usage, dropped: ['stay.nights'] }) }, { status: 'ok', usage, code: 'evidence_dropped' }],
   ];
   for (const [ai, expected] of cases) {
     const h = harness(flagsFrom(ON), source('ok').port, ai);

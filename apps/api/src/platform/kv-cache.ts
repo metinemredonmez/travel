@@ -37,15 +37,6 @@ export class KvCache {
     return (await this.redis.set(key, value, 'PX', ttlMs, 'NX')) === 'OK';
   }
 
-  /**
-   * Süresiz yazım: yalnız elle kapatılan durumlar için (ör. anlatım devre kesicisi; 42 §14 "kendiliğinden kapanmaz").
-   * Silme `delete` ya da operatör komutuyla.
-   */
-  async setPersistent(key: string, value: string): Promise<void> {
-    check(key);
-    await this.redis.set(key, value);
-  }
-
   async delete(key: string): Promise<void> {
     check(key);
     await this.redis.del(key);

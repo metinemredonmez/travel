@@ -3,10 +3,13 @@
 import { Controller, Get, Inject, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { sql } from 'kysely';
+import { AI_BUDGET_CLOSED, parseSetting } from '../../platform/runtime-settings.js';
+import type { AiServiceState } from '../../platform/ai-status.js';
 import type { Db } from '../../platform/database.js';
+import { HEARTBEAT_FRESH_SECONDS } from '../../platform/heartbeat.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { DATABASE } from '../../platform/tokens.js';
-import { HEARTBEAT_FRESH_SECONDS } from './system-health.js';
+import { aiServiceFacts } from './ai/ai-status.js';
 
 export interface AdminOverview {
   generatedAt: string;
@@ -17,7 +20,7 @@ export interface AdminOverview {
   outbox: { pending: number; oldestSeconds: number };
   email: { failed: number };
   retention: { errorsLast24h: number; lastOkAt: string | null };
-  ai: { costTodayMicros: number };
+  ai: { costTodayMicros: number; dayLimitMicros: number; enabled: boolean; service: AiServiceState; breakerOpen: boolean };
   jobs: { deadLast24h: number; pausedQueues: number; workerUp: boolean };
 }
 
@@ -32,7 +35,13 @@ interface Row {
   email_failed: number;
   retention_errors_24h: number;
   retention_last_ok_at: Date | null;
-  ai_cost_today_micros: string;
+}
+
+interface AiRow {
+  spent: string;
+  budget: unknown;
+  enabled: boolean;
+  breaker_open: boolean;
 }
 
 interface RevisionRow {
@@ -54,7 +63,7 @@ export class OverviewController {
   @AllowedQuery()
   async get(@Res({ passthrough: true }) res: Response): Promise<AdminOverview> {
     // İş ve revizyon tabloları kişisel veri içermez; app_admin doğrudan okur (0063 ve 0072 yetkileri).
-    const [r, j, v] = await Promise.all([
+    const [r, j, v, a, service] = await Promise.all([
       sql<Row>`SELECT * FROM platform.admin_overview()`.execute(this.db),
       sql<JobsRow>`
         SELECT (SELECT count(*) FROM platform.job_run WHERE outcome = 'dead' AND finished_at > now() - interval '24 hours')::int AS dead_24h,
@@ -62,11 +71,20 @@ export class OverviewController {
                EXISTS (SELECT 1 FROM platform.service_heartbeat
                         WHERE service = 'worker' AND last_seen_at > now() - make_interval(secs => ${HEARTBEAT_FRESH_SECONDS})) AS worker_up`.execute(this.db),
       sql<RevisionRow>`SELECT count(*)::int AS pending, min(submitted_at) AS oldest FROM catalog.revision WHERE status = 'pending'`.execute(this.db),
+      // Süren çağrılar için ayrılan tutar da sınıra sayılır (AI-03).
+      sql<AiRow>`
+        SELECT coalesce((SELECT cost_micros + reserved_micros FROM assistant.v_admin_ai_spend WHERE day = (now() AT TIME ZONE 'Europe/Istanbul')::date), 0)::text AS spent,
+               (SELECT value FROM platform.setting WHERE key = 'ai.budget') AS budget,
+               coalesce((SELECT enabled FROM platform.feature_flag WHERE key = 'ai.enabled'), false) AS enabled,
+               coalesce((SELECT open FROM assistant.narration_breaker), true) AS breaker_open`.execute(this.db),
+      aiServiceFacts(this.db, new Date()),
     ]);
     const row = r.rows[0];
     const jobs = j.rows[0];
     const revisions = v.rows[0];
-    if (!row || !jobs || !revisions) throw new Error('Genel bakış okunamadı');
+    const ai = a.rows[0];
+    if (!row || !jobs || !revisions || !ai) throw new Error('Genel bakış okunamadı');
+    const budget = parseSetting('ai.budget', ai.budget);
     res.setHeader('Cache-Control', 'private, no-store');
     return {
       generatedAt: new Date().toISOString(),
@@ -78,7 +96,13 @@ export class OverviewController {
       email: { failed: row.email_failed },
       retention: { errorsLast24h: row.retention_errors_24h, lastOkAt: row.retention_last_ok_at?.toISOString() ?? null },
       // bigint pg'den metin döner; günlük harcama mikro birimde güvenli tamsayı aralığında.
-      ai: { costTodayMicros: Number(row.ai_cost_today_micros) },
+      ai: {
+        costTodayMicros: Number(ai.spent),
+        dayLimitMicros: (budget.ok ? budget.value : AI_BUDGET_CLOSED).globalDayMicros,
+        enabled: ai.enabled,
+        service: service.state,
+        breakerOpen: ai.breaker_open,
+      },
       jobs: { deadLast24h: jobs.dead_24h, pausedQueues: jobs.paused, workerUp: jobs.worker_up },
     };
   }

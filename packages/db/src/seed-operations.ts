@@ -1,5 +1,5 @@
 // Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar; ADM-06: A-06 bildirimler;
-// ADM-09: A-11 sıralama taslağı, A-12 davet kodları ve bekleme listesi; ADM-08: A-08 destek örnekleri). Tesis, belge ve medya örnekleri `seed-catalog.ts` içindedir.
+// ADM-09: A-11 sıralama taslağı, A-12 davet kodları ve bekleme listesi; ADM-08: A-08 destek örnekleri; ADM-11: A-15 AI çağrıları). Tesis, belge ve medya örnekleri `seed-catalog.ts` içindedir.
 // Yalnız `local` ve `ci`: staging'de gerçek worker kendi kayıtlarını yazar, uydurma sayı onların arasına karışmaz.
 // `seed-synthetic.ts` ile aynı transaction'da çalışır; testlerin çağırdığı yalın fikstürde yoktur.
 //
@@ -33,6 +33,10 @@ const CLICKED: readonly (readonly [string, number])[] = [
   [S.linkBungalowWhatsapp, 64], [S.linkBungalowWebsite, 21], [S.linkBungalowInstagram, 9], [S.linkAtvWhatsapp, 33], [S.linkAtvAffiliate, 17],
   [S.linkGlampingWebsite, 12], [S.linkGlampingBooking, 26], [id(0x300011), 38], [id(0x300012), 6],
 ];
+
+/** AI örnekleri (ADM-11, A-15): uydurma sağlayıcının kapanmış ve geçerli fiyatı. Gerçek bir sağlayıcının fiyatı değildir. */
+const AI_PRICES = [id(0x800001), id(0x800002)];
+const AI_PROVIDER = 'ornek';
 
 /** Çıkış ilçeleri (ilki en sık) ve bölgeler: arama örnekleri. */
 const ORIGINS = [S.districtKadikoy, S.districtUskudar, S.districtBesiktas, S.districtIzmit];
@@ -88,6 +92,17 @@ async function clearOperations(q: Q): Promise<void> {
   await q('DELETE FROM research.import_rule WHERE id::text LIKE $1', [`${PREFIX}%`]);
   await q(`DELETE FROM research.source_place WHERE external_id LIKE 'synthetic-%'`);
   await q(`UPDATE research.source SET release = NULL, loaded_at = NULL, place_count = 0 WHERE release LIKE 'ornek%'`);
+  // AI çağrıları: sayaç gerçek çağrılarla ortaktır, örnek satırların payı düşülür; denemede kullanılmış fiyat kalır.
+  await q(
+    `UPDATE assistant.ai_budget_counter c
+        SET calls = greatest(c.calls - x.calls, 0), parse_calls = greatest(c.parse_calls - x.parse, 0), narrate_calls = greatest(c.narrate_calls - x.narrate, 0),
+            summary_calls = greatest(c.summary_calls - x.summary, 0), cost_micros = greatest(c.cost_micros - x.cost, 0)
+       FROM (${AI_COUNTS}) x
+      WHERE c.day = x.day AND c.actor_ref = x.actor_ref`,
+    [`${PREFIX}%`],
+  );
+  await q('DELETE FROM assistant.ai_call_ledger WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  await q('DELETE FROM assistant.model_price p WHERE p.provider = $1 AND NOT EXISTS (SELECT 1 FROM assistant.ai_call_ledger l WHERE l.model_price_id = p.id)', [AI_PROVIDER]);
   await q(`DELETE FROM platform.analytics_event WHERE actor_ref IN (SELECT sha256(convert_to('synthetic-' || n, 'UTF8')) FROM generate_series(1, 9) n)`);
 }
 
@@ -104,6 +119,63 @@ async function seedOperations(q: Q): Promise<void> {
   await reports(q);
   await beta(q);
   await support(q);
+  await assistantCalls(q);
+}
+
+/** Örnek çağrıların sayaçtaki payı: bütün kullanıcılar (…0000) ve ziyaretçi havuzu (…0001). Bütçeden dönen çağrı sayılmaz. */
+const AI_COUNTS = `
+  SELECT assistant.ai_day(l.created_at) AS day, r.actor_ref, count(*)::int AS calls, count(*) FILTER (WHERE l.purpose = 'parse')::int AS parse,
+         count(*) FILTER (WHERE l.purpose = 'narrate')::int AS narrate, count(*) FILTER (WHERE l.purpose = 'summary')::int AS summary, sum(l.cost_micros)::bigint AS cost
+    FROM assistant.ai_call_ledger l
+   CROSS JOIN LATERAL (SELECT '00000000-0000-0000-0000-000000000000'::uuid AS actor_ref UNION ALL SELECT '00000000-0000-0000-0000-000000000001'::uuid WHERE l.actor_kind = 'anonymous') r
+   WHERE l.id::text LIKE $1 AND l.status <> 'budget_denied'
+   GROUP BY 1, 2`;
+
+/**
+ * Son iki haftanın AI çağrıları (ADM-11): her sonuç ve sık görülen nedenler. Süren çağrı yazılmaz (süpürme işi onu gerçek
+ * sayaçtan düşer) ve servisin durumu yazılmaz: onu api kendisi bildirir (EXC-01).
+ */
+async function assistantCalls(q: Q): Promise<void> {
+  await q(
+    `INSERT INTO assistant.model_price (id, provider, model_id, input_micros_per_mtok, output_micros_per_mtok, cache_read_micros_per_mtok, region_multiplier, source_url, verified_at, valid_from, valid_to, created_by_admin_id, reason) VALUES
+       ($1, $3, 'ornek-kucuk-1', 300000, 1800000, NULL, 1.000, 'https://ornek.invalid/fiyatlar', now() - interval '21 days', now() - interval '20 days', now() - interval '6 days', $4, '[TEST] İlk fiyat, örnek kayıt.'),
+       ($2, $3, 'ornek-kucuk-1', 250000, 1500000, 25000, 1.000, 'https://ornek.invalid/fiyatlar', now() - interval '7 days', now() - interval '6 days', NULL, $4, '[TEST] Sağlayıcı fiyatı düşürdü, örnek kayıt.')
+     ON CONFLICT DO NOTHING`,
+    [AI_PRICES[0], AI_PRICES[1], AI_PROVIDER, S.adminSubmitter],
+  );
+  await q(
+    `INSERT INTO assistant.ai_call_ledger (created_at, id, actor_ref, actor_kind, purpose, prompt_version, model_price_id, status, reserved_cost_micros,
+            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, llm_calls, cost_micros, settled_at, latency_ms, error_code)
+     SELECT z.at, ($1 || lpad(to_hex(8392704 + z.d * 64 + z.n), 12, '0'))::uuid, ($1 || lpad(to_hex(8454144 + z.s % 23), 12, '0'))::uuid, z.actor, z.purpose,
+            CASE WHEN z.status NOT IN ('budget_denied', 'timeout', 'unknown') THEN z.purpose || '-v1' END, p.id, z.status, CASE WHEN z.status = 'budget_denied' THEN 0 ELSE 9000 END,
+            z.input, z.output, CASE WHEN z.input IS NOT NULL THEN 0 END, CASE WHEN z.input IS NOT NULL THEN 0 END, CASE WHEN z.status = 'budget_denied' THEN 0 WHEN z.input IS NOT NULL THEN 1 END,
+            CASE WHEN z.status = 'budget_denied' THEN 0 WHEN z.input IS NULL THEN 9000 ELSE assistant.ai_cost(p, z.input, z.output, 0, 0) END,
+            z.at + make_interval(secs => coalesce(z.latency, 0) / 1000.0), z.latency, z.code
+       FROM (SELECT y.*,
+                    CASE WHEN y.status IN ('ok', 'rejected_output', 'error') THEN y.size + y.s % 340 END AS input,
+                    CASE WHEN y.status IN ('ok', 'rejected_output', 'error') THEN y.size / 6 + y.s % 90 END AS output,
+                    CASE y.status WHEN 'budget_denied' THEN NULL WHEN 'timeout' THEN 8000 ELSE y.size + y.s * 97 % 1500 END AS latency,
+                    CASE y.status WHEN 'rejected_output' THEN (ARRAY['v4_numeric_in_text', 'v5_forbidden_term', 'v3_unknown_entity', 'r_length'])[1 + y.s % 4]
+                                  WHEN 'error' THEN (ARRAY['provider_error', 'schema'])[1 + y.s % 2] WHEN 'timeout' THEN 'timeout' WHEN 'unknown' THEN 'aborted'
+                                  WHEN 'budget_denied' THEN CASE WHEN y.actor = 'anonymous' THEN 'budget_pool' ELSE 'budget_actor_calls' END
+                                  ELSE CASE WHEN y.purpose = 'parse' AND y.s % 17 = 4 THEN 'evidence_dropped' END END AS code
+               FROM (SELECT x.*, CASE x.purpose WHEN 'parse' THEN 1100 WHEN 'narrate' THEN 1700 ELSE 800 END AS size,
+                            CASE WHEN x.s % 29 = 7 THEN 'error' WHEN x.s % 31 = 5 THEN 'timeout' WHEN x.s % 37 = 9 THEN 'budget_denied' WHEN x.s % 53 = 11 THEN 'unknown'
+                                 WHEN x.s % 13 = 3 AND x.purpose <> 'parse' THEN 'rejected_output' ELSE 'ok' END AS status
+                       FROM (SELECT d, n, d * 31 + n * 7 AS s, now() - make_interval(days => d, mins => n * 53 % 600) AS at,
+                                    (ARRAY['parse', 'narrate', 'parse', 'narrate', 'summary'])[1 + (d + n) % 5] AS purpose, (ARRAY['user', 'anonymous', 'user', 'guest'])[1 + (d * 3 + n) % 4] AS actor
+                               FROM generate_series(0, 13) d CROSS JOIN LATERAL generate_series(1, 9 + (d * 5) % 11) n) x) y) z
+       JOIN assistant.model_price p ON p.id = CASE WHEN z.at >= now() - interval '6 days' THEN $3::uuid ELSE $2::uuid END
+      WHERE to_regclass('assistant.ai_call_ledger_' || to_char(z.at AT TIME ZONE 'UTC', 'YYYY_MM')) IS NOT NULL`,
+    [PREFIX, AI_PRICES[0], AI_PRICES[1]],
+  );
+  await q(
+    `INSERT INTO assistant.ai_budget_counter AS c (day, actor_ref, calls, parse_calls, narrate_calls, summary_calls, cost_micros)
+     SELECT day, actor_ref, calls, parse, narrate, summary, cost FROM (${AI_COUNTS}) x
+     ON CONFLICT (day, actor_ref) DO UPDATE SET calls = c.calls + excluded.calls, parse_calls = c.parse_calls + excluded.parse_calls, narrate_calls = c.narrate_calls + excluded.narrate_calls,
+       summary_calls = c.summary_calls + excluded.summary_calls, cost_micros = c.cost_micros + excluded.cost_micros, updated_at = now()`,
+    [`${PREFIX}%`],
+  );
 }
 
 /** İş geçmişi (son 24 saat ve hafta), saklama adımları, sonuçlanmış komutlar. */

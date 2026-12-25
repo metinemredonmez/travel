@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AppleMark, GoogleMark, PhoneIcon } from '@/components/brand-marks';
 import { Card, Icons, type IconC, PageHeader, Pill } from '@/components/ingot/shell/kit';
+import { usdText } from '@/lib/ai';
 import { type AdminOverview, api, type LoginProvider } from '@/lib/api';
 import { attentionItems } from '@/lib/attention';
 import { useI18n } from '@/lib/i18n';
@@ -58,7 +59,6 @@ export default function OverviewPage() {
   const me = session.me;
   const o = m.overview;
   const roles = me?.roles ?? [];
-  const usd = new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 
   // Rozet ve üst çubuktaki zil aynı kuraldan (lib/attention.ts).
   const look = new Set(data ? attentionItems(data).map((i) => i.tile) : []);
@@ -107,7 +107,11 @@ export default function OverviewPage() {
         },
         {
           key: 'ai', title: o.ai, icon: Icons.Sparkles, href: '/ai',
-          value: usd.format(data.ai.costTodayMicros / 1_000_000), label: o.aiToday, attention: false, rows: [],
+          value: usdText(data.ai.costTodayMicros, lang), label: o.aiToday, attention: look.has('ai'),
+          rows: [
+            { label: o.aiLimit, value: usdText(data.ai.dayLimitMicros, lang) },
+            { label: o.aiState, value: data.ai.enabled ? m.catalog.ai.states[data.ai.service] : o.aiOff },
+          ],
         },
       ]
     : [];

@@ -158,6 +158,12 @@ const APP_API_PRIVILEGES = [
   'schema:assistant:USAGE',
   'function:assistant.ai_reserve(uuid,uuid,text,text,text,integer,integer,integer,integer,bigint,bigint,bigint,bigint):EXECUTE',
   'function:assistant.ai_settle(uuid,timestamp with time zone,text,integer,integer,integer,integer,integer,integer,text):EXECUTE',
+  // AI yönetimi (0081; ADM-11): istem sürümlü kapanış, anlatım devre kesicisi ve AI servisinin durum bildirimi.
+  'function:assistant.ai_settle(uuid,timestamp with time zone,text,integer,integer,integer,integer,integer,integer,text,text):EXECUTE',
+  'function:assistant.open_narration_breaker(integer,integer,integer):EXECUTE',
+  'function:assistant.record_service_state(text,text,text,jsonb):EXECUTE',
+  'assistant.narration_breaker(epoch):SELECT',
+  'assistant.narration_breaker(open):SELECT',
   'platform.feature_flag:SELECT',
   // Ayarlar (0079, ADM-09): istek sınırları, sonuç sayısı, en eski mobil sürüm; yalnız okuma.
   'platform.setting:SELECT',
@@ -11673,7 +11679,7 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
 
   // 1. Başlangıç: her bayrağın ve ayarın geçmişi 1. sürümle başlar; api okur, yazamaz.
   assert.deepEqual(await query(migratorUrl, `SELECT (SELECT count(*) FROM platform.feature_flag) + (SELECT count(*) FROM platform.setting) = (SELECT count(*) FROM platform.config_version WHERE version = 1) AS ok`), [{ ok: true }]);
-  assert.deepEqual((await query<{ key: string }>(apiUrl, 'SELECT key FROM platform.setting ORDER BY key')).map((r) => r.key), ['client.min_versions', 'radar.result_limits', 'rate_limits']);
+  assert.deepEqual((await query<{ key: string }>(apiUrl, 'SELECT key FROM platform.setting ORDER BY key')).map((r) => r.key), ['ai.budget', 'client.min_versions', 'radar.result_limits', 'rate_limits']);
   await inRollback(async ({ fail }) => {
     for (const sql of [`UPDATE platform.setting SET value = '{}'`, 'SELECT 1 FROM platform.config_version', 'SELECT 1 FROM identity.v_admin_beta_invite', 'SELECT * FROM identity.admin_waitlist(NULL, NULL, NULL, 5)',
       `SELECT * FROM identity.claim_waitlist_invite('${X(0x101)}', ${hex('d0')}, 'ABCD')`]) assert.match(await fail(sql), /^42501/, sql);
@@ -12070,5 +12076,137 @@ test('Destek görünümü (0080; ADM-08, AZ-04, AZ-05, API-02, BUS-02, SES-04, L
   assert.equal((await migrator.status()).every((m) => m.applied), true);
   await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}', '${S.adminApprover}')`);
   await clearOperationRows();
+  await seed();
+});
+
+test('AI yönetimi (0081; ADM-11, AI-03, API-02, AZ-05, BUS-02, EXC-01, INP-01, LOG-01): bütçe ayar olarak sürümlenir; modelin tek açık fiyatı olur ve geçmiş değişmez; devre kesici yalnız kendi döneminde açılır ve gerekçeyle kapanır; servis durumu son raporu korur; panel defteri kişisiz görür; geri alınabilir', async () => {
+  await seed();
+  const tail = `'db-test', '127.0.0.1'`;
+  const reason = 'Sağlayıcının fiyat sayfası';
+  const hex = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}')`);
+  for (const [who, role] of [[S.adminSubmitter, 'admin'], [S.adminVerifier, 'support']] as const) {
+    await query(migratorUrl, `INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${who}', '${role}', 'bootstrap')`);
+  }
+  const asPanel = (fn: (h: Parameters<Parameters<typeof inRollback>[0]>[0] & Record<'admin' | 'stale' | 'support', string>) => Promise<void>, url = adminUrl) =>
+    inRollback(async ({ q, fail }) => {
+      const session = async (user: string, byte: string, reauth = true) => {
+        const sid = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+          VALUES (${hex(byte)}, '${user}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+        if (reauth) await q(`UPDATE identity.admin_session SET last_reauth_at = now() WHERE id = '${sid}'`);
+        return sid;
+      };
+      await fn({ q, fail, admin: await session(S.adminSubmitter, 'd1'), stale: await session(S.adminSubmitter, 'd2', false), support: await session(S.adminVerifier, 'd3') });
+    }, url);
+  const price = (sid: string, id: string, o: { provider?: string; model?: string; input?: string; output?: string; region?: string; url?: string; verified?: string; replaces?: string | null } = {}) =>
+    `SELECT assistant.admin_add_price('${sid}', '${id}', '${o.provider ?? 'ornek'}', '${o.model ?? 'db-test-model'}', NULL, ${o.input ?? '1000000'}, ${o.output ?? '5000000'}, NULL, NULL, ${o.region ?? '1'},
+      '${o.url ?? 'https://example.com/fiyat'}', ${o.verified ?? "now() - interval '1 day'"}, ${o.replaces == null ? 'NULL' : `'${o.replaces}'`}, '${reason}', ${tail})`;
+  const close = (sid: string, epoch: number) => `SELECT assistant.admin_close_breaker('${sid}', ${epoch}, 'İstem düzeltildi, yeniden açılıyor', ${tail})`;
+  const trip = (epoch: number, samples: number, rejected: number) => `SELECT assistant.open_narration_breaker(${epoch}, ${samples}, ${rejected}) AS r`;
+  const [p1, p2, p3] = [randomUUID(), randomUUID(), randomUUID()];
+
+  // 1. Bütçe ayarı sürüm 1 ile gelir; panel geçmişi okur.
+  assert.deepEqual(await query(migratorUrl, `SELECT s.version, v.version AS history, s.value = v.value AS same, s.value -> 'globalDayMicros' AS day FROM platform.setting s JOIN platform.config_version v ON v.kind = 'setting' AND v.key = s.key WHERE s.key = 'ai.budget'`), [
+    { version: 1, history: 1, same: true, day: 15000000 }]);
+
+  // 2. Panelin rolü: defter, sayaç ve yazma kapalı; işlev rolü oturumdan çözer.
+  await asPanel(async ({ q, fail, admin, stale, support }) => {
+    for (const sql of ['SELECT 1 FROM assistant.ai_call_ledger', 'SELECT 1 FROM assistant.ai_budget_counter', 'UPDATE assistant.narration_breaker SET open = false',
+      `UPDATE assistant.model_price SET input_micros_per_mtok = 1`, 'DELETE FROM assistant.model_price', `SELECT assistant.record_service_state('ready', NULL, NULL, NULL)`, trip(1, 50, 5),
+      `SELECT assistant.ai_settle(uuidv7(), now(), 'ok', 1, 1, 0, 0, 1, 1, NULL, NULL)`]) assert.match(await fail(sql), /^42501/, sql);
+    assert.match(await fail(price(support, p1)), /^42501:not-admin/);
+    assert.match(await fail(price(stale, p1)), /^42501:reauth-required/);
+    assert.match(await fail(close(support, 1)), /^42501:not-admin/);
+    assert.match(await fail(close(stale, 1)), /^42501:reauth-required/);
+
+    // 3. Fiyat: sıfır, geniş katsayı, http adresi, gelecekteki ya da eski doğrulama yazılmaz.
+    for (const [o, want] of [[{ input: '0' }, /precondition:amount/], [{ output: 'NULL' }, /precondition:amount/], [{ region: '0.1' }, /precondition:region/], [{ region: 'NULL' }, /precondition:region/],
+      [{ verified: "now() + interval '1 hour'" }, /precondition:verified_at/], [{ verified: "now() - interval '40 days'" }, /precondition:verified_at/], [{ url: 'http://example.com' }, /model_price_source_ck/]] as const) {
+      assert.match(await fail(price(admin, p1, o)), want, JSON.stringify(o));
+    }
+    await q(price(admin, p1));
+    assert.match(await fail(price(admin, p2)), /invalid-state:price_changed/, 'açık fiyat görülmeden yenisi yazılmaz');
+    // Sağlayıcı değişse de modelin tek açık fiyatı kalır; eskisinin tutarı değişmez, dönemler üst üste binmez.
+    await q(price(admin, p2, { provider: 'ornek-2', input: '2000000', replaces: p1 }));
+    assert.deepEqual(await q(`SELECT id, input_micros_per_mtok::int AS input, valid_to IS NULL AS open, reason FROM assistant.model_price WHERE model_id = 'db-test-model' ORDER BY valid_from`), [
+      { id: p1, input: 1000000, open: false, reason }, { id: p2, input: 2000000, open: true, reason }]);
+    assert.deepEqual(await q(`SELECT a.valid_to = b.valid_from AS joined FROM assistant.model_price a, assistant.model_price b WHERE a.id = '${p1}' AND b.id = '${p2}'`), [{ joined: true }]);
+    assert.match(await fail(price(admin, p3, { replaces: p1 })), /invalid-state:price_changed/);
+  });
+
+  await asPanel(async ({ q, fail, admin }) => {
+    // 4. Rezervasyon panelden girilen fiyatı kullanır; istem sürümü ve ret nedeni deftere yazılır.
+    await q(price(admin, p1));
+    const actor = randomUUID();
+    const reserve = async (kind = 'user') => {
+      const id = randomUUID();
+      const [r] = await q<{ status: string; created_at: Date; cost: string }>(`SELECT status, created_at, reserved_cost_micros::text AS cost FROM assistant.ai_reserve('${id}', '${actor}', '${kind}', 'narrate', 'db-test-model', 1, 2000, 400, 20, 100000, 3000000, 15000000, 300000000)`);
+      return { id, status: r?.status, at: r?.created_at.toISOString() ?? '', cost: r?.cost };
+    };
+    const first = await reserve();
+    assert.deepEqual([first.status, first.cost], ['reserved', '4000']);
+    await q(`SELECT assistant.ai_settle('${first.id}', '${first.at}', 'rejected_output', 1000, 100, 0, 0, 1, 900, 'v4_numeric_in_text', 'narrate-1.abc')`);
+    const old = await reserve('anonymous');
+    // Eski imza (süpürme işi, yayındaki önceki sürüm) sürümsüz kapatır.
+    await q(`SELECT assistant.ai_settle('${old.id}', '${old.at}', 'ok', 1000, 100, 0, 0, 1, 900, NULL)`);
+    const bad = await reserve();
+    assert.match(await fail(`SELECT assistant.ai_settle('${bad.id}', '${bad.at}', 'ok', 1, 1, 0, 0, 1, 1, NULL, 'kişi yazdı: selam')`), /ai_call_ledger_prompt_ck/, 'sürüm alanına metin yazılamaz');
+    // 5. Görünüm: kişi yok; ortak pay ayrı toplam.
+    const rows = await q<Record<string, unknown>>(`SELECT * FROM assistant.v_admin_ai_call WHERE model_id = 'db-test-model' ORDER BY created_at, id`);
+    assert.equal(rows.length, 3);
+    assert.ok(rows.every((r) => !('actor_ref' in r) && !JSON.stringify(r).includes(actor)));
+    assert.deepEqual(await q(`SELECT status, code, prompt_version AS v, actor_kind AS k, cost_micros::int AS c FROM assistant.v_admin_ai_call WHERE id IN ('${first.id}', '${old.id}') ORDER BY status DESC`), [
+      { status: 'rejected_output', code: 'v4_numeric_in_text', v: 'narrate-1.abc', k: 'user', c: 1500 }, { status: 'ok', code: null, v: null, k: 'anonymous', c: 1500 }]);
+    const [spend] = await q<Record<string, string>>(`SELECT cost_micros, reserved_micros, pool_cost_micros, pool_reserved_micros FROM assistant.v_admin_ai_spend WHERE day = assistant.ai_day(now())`);
+    assert.ok(Number(spend?.['cost_micros']) >= 3000 && Number(spend?.['reserved_micros']) >= 4000 && Number(spend?.['pool_cost_micros']) >= 1500, JSON.stringify(spend));
+
+    // 6. Devre kesici: başka dönemin sayacı açamaz; açıkken ikinci açılış sayıyı değiştirmez; kapatma dönemi ilerletir.
+    const state = () => q(`SELECT epoch, open, sample_count AS n, rejected_count AS r, closed_by_admin_id AS who FROM assistant.narration_breaker`);
+    assert.match(await fail(close(admin, 1)), /invalid-state:breaker_closed/);
+    assert.deepEqual([await q(trip(2, 60, 6)), await q(trip(1, 60, 6)), await q(trip(1, 90, 9))], [[{ r: false }], [{ r: true }], [{ r: false }]]);
+    assert.deepEqual(await state(), [{ epoch: 1, open: true, n: 60, r: 6, who: null }]);
+    assert.match(await fail(close(admin, 2)), /version-conflict/);
+    await q(close(admin, 1));
+    assert.deepEqual(await state(), [{ epoch: 2, open: false, n: 60, r: 6, who: S.adminSubmitter }]);
+    assert.deepEqual(await q(trip(1, 80, 8)), [{ r: false }], 'kapatmadan önceki retler yeniden açamaz');
+
+    // 7. Servis durumu: yanıt gelmezse son rapor ve zamanı durur; kaynak dışı durum ve büyük rapor yazılmaz.
+    const record = (st: string, err: string | null, report: string | null) => `SELECT assistant.record_service_state('${st}', ${err === null ? 'NULL' : `'${err}'`}, 'db-test-model', ${report === null ? 'NULL' : `'${report}'::jsonb`})`;
+    await q('DELETE FROM assistant.service_state');
+    await q(record('unreachable', 'timeout', null));
+    assert.deepEqual(await q('SELECT state, report, last_ok_at FROM assistant.service_state'), [{ state: 'unreachable', report: null, last_ok_at: null }]);
+    await q(record('ready', null, '{"ready": true}'));
+    await q(record('unreachable', 'timeout', null));
+    assert.deepEqual(await q('SELECT state, error_code AS e, report, last_ok_at IS NOT NULL AS seen, configured_model AS m FROM assistant.service_state'), [{ state: 'unreachable', e: 'timeout', report: { ready: true }, seen: true, m: 'db-test-model' }]);
+    assert.match(await fail(record('fine', null, null)), /service_state_state_ck/);
+    assert.match(await fail(record('ready', null, JSON.stringify({ a: 'x'.repeat(9000) }))), /service_state_report_ck/);
+
+    // 8. Denetim kaydı: kim, neyi, hangi gerekçeyle.
+    assert.deepEqual(await q(`SELECT action, object_type AS t, actor_id AS who, before, after FROM platform.audit_log WHERE request_id = 'db-test' AND action LIKE 'assistant.%' AND occurred_at >= now() ORDER BY action`), [
+      { action: 'assistant.model_price.create', t: 'ai_model_price', who: S.adminSubmitter, before: null, after: { provider: 'ornek', model: 'db-test-model', inputMicros: 1000000, outputMicros: 5000000, sourceUrl: 'https://example.com/fiyat' } },
+      { action: 'assistant.narration_breaker.close', t: 'ai_breaker', who: S.adminSubmitter, before: { epoch: 1, openedAt: (await q<{ o: string }>('SELECT to_jsonb(opened_at) AS o FROM assistant.narration_breaker'))[0]?.o, samples: 60, rejected: 6 }, after: { epoch: 2 } }]);
+  }, migratorUrl);
+
+  // 9. Site rolü: devre kesicinin yalnız iki alanı; durum satırı ve gerekçe okunmaz, kapatılamaz.
+  await inRollback(async ({ q, fail }) => {
+    assert.equal((await q('SELECT epoch, open FROM assistant.narration_breaker')).length, 1);
+    for (const sql of ['SELECT close_reason FROM assistant.narration_breaker', 'SELECT 1 FROM assistant.service_state', 'SELECT 1 FROM assistant.v_admin_ai_call', 'SELECT 1 FROM assistant.model_price', close(randomUUID(), 1)]) {
+      assert.match(await fail(sql), /^42501/, sql);
+    }
+  }, apiUrl);
+
+  // 10. Geri alma: bütçe ayarı ve geçmişi gider; eski kapanış imzası çalışır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 81).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regclass('assistant.service_state')::text AS t, to_regclass('assistant.v_admin_ai_call')::text AS v, (SELECT count(*)::integer FROM platform.setting WHERE key = 'ai.budget') AS s,
+      (SELECT count(*)::integer FROM platform.config_version WHERE key = 'ai.budget') AS h, (SELECT tgenabled FROM pg_trigger WHERE tgname = 'config_version_immutable') AS guard`), [{ t: null, v: null, s: 0, h: 0, guard: 'O' }]);
+  await inRollback(async ({ q }) => {
+    await q(`INSERT INTO assistant.model_price (provider, model_id, input_micros_per_mtok, output_micros_per_mtok, source_url, verified_at, valid_from) VALUES ('ornek', 'db-test-model', 1000000, 5000000, 'https://example.com', now(), now())`);
+    const id = randomUUID();
+    const [r] = await q<{ created_at: Date }>(`SELECT created_at FROM assistant.ai_reserve('${id}', '${randomUUID()}', 'user', 'parse', 'db-test-model', 1, 2000, 400, 20, 100000, NULL, 15000000, NULL)`);
+    assert.deepEqual(await q(`SELECT assistant.ai_settle('${id}', '${r?.created_at.toISOString() ?? ''}', 'ok', 1000, 100, 0, 0, 1, 900, NULL)::int AS c`), [{ c: 1500 }]);
+  });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}')`);
   await seed();
 });

@@ -19,10 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from ..llm import LlmRequest, LlmResponse, ScriptedLlm, script_key
-from ..narrate.validate import validate
+from ..narrate.pipeline import PROMPT_VERSION as NARRATE_PROMPT_VERSION
+from ..narrate.validate import TERMS_VERSION, validate
+from ..parse.pipeline import PROMPT_VERSION as PARSE_PROMPT_VERSION
 from ..parse.pipeline import ParseService
-from . import injection
+from ..summary.pipeline import PROMPT_VERSION as SUMMARY_PROMPT_VERSION
 from ..summary.validate import validate as validate_summary
+from . import injection
 from .sets import (
     EMPTY,
     Fabrication,
@@ -39,6 +42,9 @@ from .sets import (
 )
 
 BASELINE = Path(__file__).with_name("baseline.json")
+RESULT = Path(__file__).with_name("result.json")
+# Özetteki örnek sayıları: set → metrik adı.
+RESULT_SETS = {"EV-P1": "items", "EV-P1A": "items", "EV-M1": "items", "EV-N2": "mutations", "EV-S1": "summary_mutations", "EV-R1": "cases"}
 
 HARD_GATES: dict[str, tuple[str, float]] = {
     "pii_leaks": ("==", 0),
@@ -464,4 +470,22 @@ def baseline_from(report: dict[str, Any]) -> dict[str, float]:
     return {k: report["metrics"][k] for k in SOFT_GATES}
 
 
-__all__ = ["BASELINE", "EMPTY", "HARD_GATES", "SOFT_GATES", "gate", "run_all"]
+def result_from(report: dict[str, Any]) -> dict[str, Any]:
+    """Servisin bildirdiği özet (`result.json`): kapı sonucu, hangi istemlerle koşulduğu, örnek sayıları ve ölçümler."""
+    g = report["gate"]
+    return {
+        "mode": report["mode"],
+        "passed": g["passed"],
+        "hardGates": len(HARD_GATES),
+        "belowTarget": [t["metric"] for t in g["below_target"]],
+        "promptVersions": {"parse": PARSE_PROMPT_VERSION, "narrate": NARRATE_PROMPT_VERSION, "summary": SUMMARY_PROMPT_VERSION},
+        "termsVersion": TERMS_VERSION,
+        "sets": {name: report["sets"][name][key] for name, key in RESULT_SETS.items()},
+        "metrics": [
+            {"code": k, "value": report["metrics"][k], "op": op, "limit": limit, "hard": k in HARD_GATES}
+            for k, (op, limit) in {**HARD_GATES, **TARGETS}.items()
+        ],
+    }
+
+
+__all__ = ["BASELINE", "EMPTY", "HARD_GATES", "RESULT", "SOFT_GATES", "gate", "result_from", "run_all"]

@@ -7,7 +7,7 @@ export const RSV: Reservation = { rsv: '01938a30-0000-7000-8000-00000000r5v1', m
 
 export function fakeBudget(
   result: 'reserved' | 'denied' | 'price_missing' | 'unavailable',
-  log: { reserves: string[]; settles: { status: string; usage?: AiUsage; code?: string }[] },
+  log: { reserves: string[]; settles: { status: string; usage?: AiUsage; code?: string }[]; prompts?: (string | undefined)[] },
   opts: { optedOut?: boolean; costMicros?: number } = {},
 ): AiBudget {
   return {
@@ -20,7 +20,8 @@ export function fakeBudget(
       if (result === 'unavailable') return Promise.resolve({ kind: 'unavailable' });
       return Promise.resolve({ kind: 'reserved', reservation: RSV });
     },
-    settle: (_r: Reservation, status: string, usage?: AiUsage, code?: string) => {
+    settle: (_r: Reservation, status: string, usage?: AiUsage, code?: string, promptVersion?: string) => {
+      log.prompts?.push(promptVersion);
       log.settles.push({ status, ...(usage ? { usage } : {}), ...(code ? { code } : {}) });
       return Promise.resolve(opts.costMicros ?? 0);
     },

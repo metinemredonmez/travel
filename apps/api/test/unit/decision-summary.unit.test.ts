@@ -249,19 +249,19 @@ test('şablon yolları: bayrak kapalı, oy yok, servis yok, fiyat yok, bütçe d
 
 test('ai hatası, ret ve ikinci denetim şablona döner; defter her durumda kapanır', async () => {
   const usage: AiUsage = { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, llmCalls: 1 };
-  for (const [reply, reason, status] of [
-    [{ status: 'rejected', rejection: { layer: 'S5', reasons: ['FORBIDDEN_TERM'], sentenceIndex: 0 }, ...META }, 'validation_failed', 'rejected_output'],
-    [{ status: 'ok', sentences: ['{{D:d1}} önde: 7 kişi uygun diyor.'], ...META }, 'validation_failed', 'rejected_output'],
-    [{ status: 'ok', sentences: GOOD, ...META, model: 'other' }, 'ai_error', 'error'],
-    [{ nope: true }, 'ai_error', 'unknown'],
-    [new AiServiceUnavailable('timeout'), 'ai_timeout', 'timeout'],
-    [new AiServiceUnavailable('unavailable', 502, 'refusal', usage), 'content_filter', 'error'],
-    [new AiServiceUnavailable('unavailable', 503, undefined, undefined, true), 'ai_error', 'released'],
+  for (const [reply, reason, status, code] of [
+    [{ status: 'rejected', rejection: { layer: 'S5', reasons: ['FORBIDDEN_TERM'], sentenceIndex: 0 }, ...META }, 'validation_failed', 'rejected_output', 's5_forbidden_term'],
+    [{ status: 'ok', sentences: ['{{D:d1}} önde: 7 kişi uygun diyor.'], ...META }, 'validation_failed', 'rejected_output', 'r_numeric_mismatch'],
+    [{ status: 'ok', sentences: GOOD, ...META, model: 'other' }, 'ai_error', 'error', 'model_mismatch'],
+    [{ nope: true }, 'ai_error', 'unknown', 'response_shape'],
+    [new AiServiceUnavailable('timeout'), 'ai_timeout', 'timeout', 'timeout'],
+    [new AiServiceUnavailable('unavailable', 502, 'refusal', usage), 'content_filter', 'error', 'refusal'],
+    [new AiServiceUnavailable('unavailable', 503, undefined, undefined, true), 'ai_error', 'released', 'http_503'],
   ] as const) {
     const h = harness({ reply });
     const out = await h.s.summarize(USER, TRIP);
     assert.deepEqual([out.source, out.reason], ['template', reason], JSON.stringify(reply));
-    assert.deepEqual(h.ledger.settles.map((x) => x.status), [status], JSON.stringify(reply));
+    assert.deepEqual(h.ledger.settles.map((x) => [x.status, x.code]), [[status, code]], JSON.stringify(reply));
     assert.ok(![...h.kv.data.keys()].some((k) => k.startsWith('aisum:c:')), 'başarısız sonuç önbelleğe yazılmaz');
   }
 });

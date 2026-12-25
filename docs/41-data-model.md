@@ -3217,12 +3217,21 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 - Kurulan tablolar: `model_price`, `ai_call_ledger` (aylık bölümlü; birincil anahtar `(created_at, id)`), `ai_budget_counter` ve `v_budget_month` görünümü. `prompt_version` ve `ai_eval_sample` bu adımda kurulmadı (AI-E).
 - Plandan farklar:
   - `model_price`'a `model_version`, önbellek okuma ve yazma fiyatı (boşsa giriş fiyatı) ve bölge çarpanı (`region_multiplier`) eklendi. Uzun bağlam fiyatı yok.
-  - `created_by_admin_id` ve `approved_by_admin_id` admin paneli gelene kadar boş olabilir. Doluysa ikisi farklı olmalı (dört göz). Satırı şimdilik sahip `migrator` ile girer (README).
+  - `created_by_admin_id` ve `approved_by_admin_id` admin paneli gelene kadar boş olabilir. Doluysa ikisi farklı olmalı (dört göz). Fiyatı 25.12.2026'dan beri yönetici panelden yazar (0081); dört göz istenmez.
   - Sayaçta ayrılmış tutar ayrı sütunda (`reserved_micros`). Sınır denetimi `cost_micros + reserved_micros + yeni rezervasyon` ile yapılır.
   - Defter satırında `prompt_version_id` yok (tablo AI-E'de). Model, `model_price_id` ile belli.
   - Sayaç her gece defterden yeniden hesaplanmıyor. Defter kaynak doğru; uzlaştırma işi AI-E ya da P-08 ile gelecek (Açık soru).
 - Uygulama rolleri üç tabloya da doğrudan erişemez. `app_api` yalnız iki fonksiyonu çalıştırır: `assistant.ai_reserve` (fiyat, sınır, sayaç ve defter satırı tek işlemde; satır kilidi aktör sırasıyla) ve `assistant.ai_settle` (yalnız `reserved` satırı bir kez kapatır). `app_worker` yalnız `assistant.ai_sweep_reserved` çalıştırır. Üçü de SECURITY DEFINER, sabit `search_path`, PUBLIC'e kapalı.
 - Paralel rezervasyon sınırı aşamaz: veritabanı testinde on paralel istekten yalnız sınıra sığan ikisi rezerve olur, sekizi `budget_denied` (maliyetsiz) satırı yazar.
+
+**Uygulama notu (25.12.2026, ADM-11; migration `0081_ai_management.sql`)**
+- `platform.setting` içine `ai.budget` satırı: sınırlar koddan veritabanına taşındı; sürüm ve geri dönüş 0079 ile aynı.
+- `model_price.reason` eklendi. Yazma yalnız `assistant.admin_add_price` ile: açık fiyatı kapatır, yenisini aynı anda açar; fiyat 0 olamaz; bölge çarpanı 0,5–5; `verified_at` en çok 31 gün eski. Ekranda görülen fiyat değiştiyse yazmaz (BUS-02).
+- `ai_call_ledger.prompt_version` eklendi; `ai_settle` on bir parametreli yeni imzayla yazar, eski imza buna devreder.
+- `assistant.narration_breaker` (tek satır): `epoch`, `open`, açıldığı an, o andaki sayılar, kapatan ve gerekçe. `app_api` yalnız `epoch` ve `open` sütunlarını okur ve `open_narration_breaker` ile açar; `admin_close_breaker` yalnız `app_admin`'de.
+- `assistant.service_state` (tek satır): AI servisinin son durumu; `app_api` `record_service_state` ile yazar.
+- `v_admin_ai_call` (defter, `actor_ref` yok) ve `v_admin_ai_spend` (gün ve ay toplamı): panel rolü defteri ve sayacı yalnız bunlardan okur (API-02).
+- Test: `packages/db/test/migrations.int.test.ts` (0081).
 
 ##### `assistant.ai_eval_sample` (Öneri; [42-ai-architecture.md](42-ai-architecture.md) Ek B)
 
@@ -5258,7 +5267,7 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
 | `platform.state_transition_rule` | PRD Ek A.2/A.3, §6.3 (§4.6 tablosu) |
 | `radar.ranking_version = 1` (`status = 'active'`) | PRD §4.3 ağırlıkları (0,30 / 0,25 / 0,15 / 0,15 / 0,10 / 0,05) |
 | `platform.feature_flag` | PRD ADM-09 AC1 anahtarları; varsayılan değerler ürün sahibinin kararıyla |
-| `platform.setting` | `rate_limits` (boş: koddaki varsayılanlar), `radar.result_limits` (5 ve 8), `client.min_versions` (sınır yok) (0079). AI bütçesi ayrı tabloda, ADM-11 |
+| `platform.setting` | `rate_limits` (boş: koddaki varsayılanlar), `radar.result_limits` (5 ve 8), `client.min_versions` (sınır yok) (0079). `ai.budget`: kişi başı, ziyaretçi payı, gün ve ay sınırları (0081) |
 | `catalog.region` (Sapanca–Kartepe, İğneada) | Operasyon ekibinin kendi çizdiği sınır poligonu; `status = 'hidden'` |
 | `geo.district` | Kaynak Açık soru (§6.6); her satırda `source` ve `source_ref` |
 

@@ -49,8 +49,8 @@ export interface OpsCodes {
 }
 
 export const opsCodesTr: OpsCodes = {
-  services: { api: 'Uygulama sunucusu', worker: 'Arka plan işçisi', admin: 'Yönetim sunucusu', database: 'Veritabanı', valkey: 'Kuyruk deposu' },
-  serviceState: { up: 'Çalışıyor', degraded: 'Sorunlu', down: 'Durdu', unknown: 'Bilinmiyor' },
+  services: { api: 'Uygulama sunucusu', worker: 'Arka plan işçisi', ai: 'AI servisi', admin: 'Yönetim sunucusu', database: 'Veritabanı', valkey: 'Kuyruk deposu' },
+  serviceState: { up: 'Çalışıyor', degraded: 'Sorunlu', down: 'Durdu', unknown: 'Bilinmiyor', not_configured: 'Kurulmadı' },
   queues: {
     'email-send': { name: 'E-posta gönderimi', what: 'Sıradaki e-postaları gönderir; hata olursa artan aralıkla yeniden dener.' },
     'email-sweep': { name: 'E-posta süpürme', what: 'Takılan e-postayı yeniden sıraya alır, süresi geçeni kapatır.' },
@@ -318,8 +318,8 @@ export const opsCodesTr: OpsCodes = {
 };
 
 export const opsCodesEn: OpsCodes = {
-  services: { api: 'Application server', worker: 'Background worker', admin: 'Admin server', database: 'Database', valkey: 'Queue store' },
-  serviceState: { up: 'Running', degraded: 'Degraded', down: 'Stopped', unknown: 'Unknown' },
+  services: { api: 'Application server', worker: 'Background worker', ai: 'AI service', admin: 'Admin server', database: 'Database', valkey: 'Queue store' },
+  serviceState: { up: 'Running', degraded: 'Degraded', down: 'Stopped', unknown: 'Unknown', not_configured: 'Not set up' },
   queues: {
     'email-send': { name: 'Email sending', what: 'Sends queued emails; retries with growing delays on error.' },
     'email-sweep': { name: 'Email sweep', what: 'Puts stuck emails back in the queue and closes expired ones.' },

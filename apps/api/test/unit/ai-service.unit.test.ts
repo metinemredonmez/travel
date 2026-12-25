@@ -40,8 +40,10 @@ test('referans paketi: sürüm içerikten (tarih ve sıradan bağımsız); imza 
   const body = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
   assert.deepEqual(Object.keys(body).sort(), ['districts', 'generatedAt', 'masking', 'regions', 'schema', 'tagVocabularyVersion', 'tags', 'version']);
   assert.deepEqual(body.masking, MASKING_DICTIONARIES);
-  assert.equal(versionOf(envelope), a.version);
-  assert.equal(versionOf('{bozuk'), null);
+  assert.equal(versionOf(envelope, key.privateKey), a.version);
+  assert.equal(versionOf('{bozuk', key.privateKey), null);
+  // Anahtar değişince eski imza geçersizdir: paket "değişmedi" sayılmaz, yeniden yazılır (KEY-01).
+  assert.equal(versionOf(envelope, generateKeyPairSync('ed25519').privateKey), null);
 });
 
 test('maskeleme sözlükleri: tekrarsız; belirsiz adlar ayrı; sözlükler kesişmez', () => {

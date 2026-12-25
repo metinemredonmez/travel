@@ -165,8 +165,8 @@ test('bayrak: gerekçe ve yeniden doğrulamayla değişir, geçmişe ve denetim 
 test('ayar: değer anahtara göre denetlenir; bilinmeyen, sınır dışı ve ters değer yazılmaz (INP-01)', async () => {
   const { items } = await ok<{ items: Setting[] }>('GET', 'settings', null);
   for (const s of items) assert.deepEqual(validate('#/components/schemas/Setting', { ...s }), [], s.key);
-  assert.deepEqual(items.map((s) => s.key), ['client.min_versions', 'radar.result_limits', 'rate_limits']);
-  const classes = items[2]?.rateLimitClasses ?? [];
+  assert.deepEqual(items.map((s) => s.key), ['ai.budget', 'client.min_versions', 'radar.result_limits', 'rate_limits']);
+  const classes = items[3]?.rateLimitClasses ?? [];
   assert.ok(classes.some((c) => c.name === 'read') && !classes.some((c) => /auth|admin|invite|join/.test(c.name)), 'giriş, davet ve panel sınıfları panelden değişmez (AUT-02)');
   const bad: [string, unknown, string][] = [
     ['rate_limits', { 'auth-otp-verify': [1000] }, '/value/auth-otp-verify'],

@@ -276,13 +276,14 @@ test('doğrulanmış cümleler SSE ile akar; olgular değer ve ad taşımaz; ayn
 test('sayı içeren cümle, yasak sözcük ve model reddi: hiçbir cümle gitmez, şablon fallback ile gider', async () => {
   const c = await newClient('ret');
   const { ids, n } = await searchAndNarration(c);
-  const cases: [unknown[], string, string | null][] = [
-    [[{ output: { sentences: ['{{P:name}} için yol 2 saat sürer.'] } }], 'validation_failed', 'ai.narrate.rejected'],
-    [[{ output: { sentences: ['{{P:name}} garantili bir yer.'] } }], 'validation_failed', 'ai.narrate.rejected'],
-    [[{ stopReason: 'refusal' }], 'content_filter', 'ai.narrate.failed'],
-    [[{ raw: 'düz metin' }], 'ai_error', 'ai.narrate.failed'],
+  // Son sütun: panelin gördüğü neden (A-15).
+  const cases: [unknown[], string, string | null, string][] = [
+    [[{ output: { sentences: ['{{P:name}} için yol 2 saat sürer.'] } }], 'validation_failed', 'ai.narrate.rejected', 'v4_numeric_in_text'],
+    [[{ output: { sentences: ['{{P:name}} garantili bir yer.'] } }], 'validation_failed', 'ai.narrate.rejected', 'v5_forbidden_term'],
+    [[{ stopReason: 'refusal' }], 'content_filter', 'ai.narrate.failed', 'refusal'],
+    [[{ raw: 'düz metin' }], 'ai_error', 'ai.narrate.failed', 'schema'],
   ];
-  for (const [steps, reason, aiEvent] of cases) {
+  for (const [steps, reason, aiEvent, code] of cases) {
     for (const k of await valkey.keys('ainarr:*')) if (!k.startsWith('ainarr:n:') && !k.startsWith('ainarr:r:')) await valkey.del(k);
     await setScript({ [scriptKey(n)]: steps });
     const r = await narrate(c, ids);
@@ -296,6 +297,9 @@ test('sayı içeren cümle, yasak sözcük ve model reddi: hiçbir cümle gitmez
     assert.equal(r.events[1]!.data.status, 'fallback');
     assert.ok(!r.text.includes('2 saat') && !r.text.includes('garantili'));
     if (aiEvent) assert.ok(aiOutput.includes(`"event": "${aiEvent}"`), aiEvent);
+    const [row] = await asOwner<{ code: string | null; v: string | null }>("SELECT error_code AS code, prompt_version AS v FROM assistant.ai_call_ledger WHERE purpose = 'narrate' ORDER BY created_at DESC, id DESC LIMIT 1");
+    assert.equal(row?.code, code);
+    if (reason === 'validation_failed') assert.match(row?.v ?? '', /^narrate-1\.[0-9a-f]{12}$/);
   }
   assert.ok(!aiOutput.includes('garantili'), 'ai logunda model çıktısı');
 });
@@ -325,12 +329,13 @@ test('akış başlamadan dönen hata JSON problemdir: başkasının planı 404, 
   assert.equal(notMine.status, 404);
   assert.match(notMine.headers.get('content-type') ?? '', /^application\/problem\+json/);
 
-  await valkey.set('ainarr:breaker', '{}');
+  // Devre kesici veritabanındadır (0081); önbellek boşalsa da açık kalır.
+  await asOwner('UPDATE assistant.narration_breaker SET open = true, opened_at = now(), sample_count = 50, rejected_count = 5');
   try {
     const open = await narrate(owner, ids);
     const body = JSON.parse(open.text) as { code: string; reason: string };
     assert.deepEqual([open.status, body.code, body.reason], [503, 'ai-unavailable', 'disabled']);
   } finally {
-    await valkey.del('ainarr:breaker');
+    await asOwner('UPDATE assistant.narration_breaker SET open = false, opened_at = NULL, sample_count = NULL, rejected_count = NULL');
   }
 });

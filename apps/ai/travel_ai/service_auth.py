@@ -32,7 +32,7 @@ TOKEN_TYPE = "svc+jwt"
 MAX_TTL_SECONDS = 60
 LEEWAY_SECONDS = 5
 MAX_TOKEN_LENGTH = 4096
-SCOPES = frozenset({"ai:mask", "ai:parse", "ai:narrate", "ai:summarize", "ai:eval"})
+SCOPES = frozenset({"ai:mask", "ai:parse", "ai:narrate", "ai:summarize", "ai:eval", "ai:status"})
 LLM_SCOPES = frozenset({"ai:parse", "ai:narrate", "ai:summarize"})
 # Tek çağrının maliyet tavanı için akıl sağlığı sınırı (mikro birim). Asıl tavanı api'deki defter belirler (AI-03).
 MAX_COST_MICROS = 10_000_000

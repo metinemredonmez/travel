@@ -1,7 +1,7 @@
 // `ai-reference` (gece 02:35; AI-S, 42 §2). Etiket sözlüğü, ilçe ve bölge listesi ile maskeleme sözlüklerinden imzalı
 // referans paketini üretir ve ai'nin okuduğu yere yazar. worker yalnız yayın görünümlerinin gereken sütunlarını okur
 // (packages/db/grants.sql; DAT-04): ham katalog tabloları, koordinat ya da sınır poligonu okunmaz.
-// - İçerik değişmediyse dosya yeniden yazılmaz (sürüm içerikten türetilir).
+// - İçerik ve imza anahtarı değişmediyse dosya yeniden yazılmaz (sürüm içerikten türetilir).
 // - Yazma atomik: aynı dizinde geçici dosya, sonra yeniden adlandırma; ai yarım dosya okumaz.
 // - Aktarım `none` ise (nesne deposu seçilene kadar staging/prod) iş hiçbir şey yazmaz.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -43,7 +43,7 @@ export class AiReferenceHandler implements JobHandler<'ai-reference'>, OnModuleI
     const { payload, version } = buildPayload(await this.sources(), now);
     const path = join(target.dir, REFERENCE_FILE);
     const existing = await readFile(path, 'utf8').catch(() => null);
-    if (existing !== null && versionOf(existing) === version) return { status: 'unchanged', version };
+    if (existing !== null && versionOf(existing, target.signingKey) === version) return { status: 'unchanged', version };
     await mkdir(target.dir, { recursive: true });
     const tmp = join(target.dir, `.${REFERENCE_FILE}.${process.pid}.tmp`);
     await writeFile(tmp, seal(payload, target.signingKey), { mode: 0o644 });

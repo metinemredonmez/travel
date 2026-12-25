@@ -103,6 +103,37 @@ test('tesis, belge, medya ve bildirim eylemlerinin denetim kaydında okunur adı
   }
 });
 
+test('AI çağrı kaydındaki her kodun, ret nedeninin ve değerlendirme ölçümünün panelde adı var (A-15)', async () => {
+  type AiTexts = Record<'codes' | 'rejects' | 'metrics' | 'sets', Record<string, unknown>>;
+  const ai = (await import(new URL('../../../../admin/lib/i18n-ai.ts', import.meta.url).href)) as { aiTr: AiTexts; aiEn: AiTexts };
+  const read = (path: string) => readFileSync(at(path), 'utf8');
+  const all = (text: string, re: RegExp) => [...text.matchAll(re)].map((m) => m[1] ?? '');
+  const api = sources(at('apps/api/src/modules/assistant')).join('\n');
+  const python = ['parse', 'narrate', 'summary'].map((d) => read(`apps/ai/travel_ai/${d}/pipeline.py`)).join('\n') + read('apps/ai/travel_ai/llm.py');
+  const codes = new Set([
+    ...all(api, /settle\(rsv, [^\n]*'([a-z_]+)'(?:, envelope\.promptVersion)?\);/g),
+    ...all(api, /signal\.aborted \? '(aborted)'/g),
+    ...all(api, /readonly reason: '(unavailable)'/g),
+    ...all(api, /error: '(snapshot_unavailable)'/g),
+    ...all(api, /'(evidence_dropped|mask_blocked)'/g),
+    ...all(python, /(?:LlmError|_failed)\("([a-z_]+)"/g),
+    ...all(python, /\{"(max_tokens)": "max_tokens"/g),
+    ...all(python, /"(refusal)": "refusal"/g),
+    ...all(read('packages/db/migrations/0047_ai_budget.sql'), /denied := (?:coalesce\(denied, )?'([a-z_]+)'/g).map((x) => `budget_${x}`),
+  ]);
+  const reasons = new Set(['unknown']);
+  for (const [, body] of api.matchAll(/const [VS]_REASONS = new Set\(\[([^\]]+)\]/g)) for (const r of all(body ?? '', /'([A-Z_]+)'/g)) reasons.add(r.toLowerCase());
+  for (const r of all(api, /reasons\.push\('([A-Z_]+)'\)/g)) reasons.add(r.toLowerCase());
+  const result = JSON.parse(read('apps/ai/travel_ai/evals/result.json')) as { metrics: { code: string }[]; sets: Record<string, number> };
+  assert.ok(codes.size >= 18 && reasons.size >= 10, `${codes.size} kod, ${reasons.size} neden okundu`);
+  for (const [lang, t] of [['tr', ai.aiTr], ['en', ai.aiEn]] as const) {
+    assert.deepEqual(Object.keys(t.codes).sort(), [...codes].sort(), `${lang}: kodlar`);
+    assert.deepEqual(Object.keys(t.rejects).sort(), [...reasons].sort(), `${lang}: ret nedenleri`);
+    assert.deepEqual(Object.keys(t.metrics).sort(), result.metrics.map((m) => m.code).sort(), `${lang}: ölçümler`);
+    assert.deepEqual(Object.keys(t.sets).sort(), Object.keys(result.sets).sort(), `${lang}: örnek kümeleri`);
+  }
+});
+
 test('iki dil aynı kodları taşır', () => {
   assert.deepEqual(Object.keys(opsCodesTr).sort(), Object.keys(opsCodesEn).sort());
   for (const [section, map] of Object.entries(opsCodesTr)) {

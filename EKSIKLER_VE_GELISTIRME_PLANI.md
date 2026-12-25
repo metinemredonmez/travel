@@ -88,8 +88,8 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | **Bitti (BE-A, 18.12.2026)**; iç araç, iki sözleşme de açılıyor |
 | G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi — **bitti (24.12.2026, 0078)**: bildirim kapanınca üyeye uygulama içi bildirim gider; karar notu gitmez. Bildirimin sitede ve mobilde görünmesi NOT-01 ekranıyla | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 |
 | G-06 | API ↔ ekran envanter kapısı (CI betiği) | Platform §2, `yonetim-paneli` §4 (yeni) | 4 | S | 5 | Ö1 | W-1 |
-| G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu — **uçlar bitti (23.12.2026, migration 0063, 0069, 0070, 0071; 11 işlem), ekranları 24.12.2026'da**. Kalan: AI servisinin sağlığı, push için tek tek liste, adrese göre son pazarlama kararı | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
-| G-08 | Yönetim uçları: AI istek kaydı, doğrulayıcı oranları, model sürümü | Ekran A-15 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-11 |
+| G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu — **uçlar bitti (23.12.2026, migration 0063, 0069, 0070, 0071; 11 işlem), ekranları 24.12.2026'da**; AI servisinin sağlığı 25.12.2026'da (ADM-11). Kalan: push için tek tek liste, adrese göre son pazarlama kararı | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
+| G-08 | Yönetim uçları: AI istek kaydı, doğrulayıcı oranları, model sürümü — **bitti (25.12.2026, 0081; 8 işlem)** | Ekran A-15 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-11 |
 | G-09 | Yönetim uçları: entegrasyon durumu ve güvenlik olayları | Ekran A-16 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-12 |
 | G-10 | Birden fazla ödeyenli masraf | A-11, P5 | 4 | M | 5 | Ö2 | LED-06 (yeni) |
 | G-11 | Uygulamasız üyenin borcunu görüp kapatması | A-12 | 4 | M | 4 | Ö2 | LED-07 (yeni) |
@@ -128,9 +128,9 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-36 | Tazelik panosu — **bitti (24.12.2026)**: A-09 pano (bölge × bilgi, liste, CSV), fotoğraf gözden geçirme, pazartesi 08:00 özet e-postası; satırlar veriden hesaplanır, elle kapatma yok | ADM-04 | 4 | M | 5 | Ö2 | ADM-04 |
 | G-37 | Dış bağlantı ve affiliate — **bitti (24.12.2026, 0075)**: A-13 Bağlantılar, Partnerler, Alan adları; tesis ayrıntısında Dış bağlantılar sekmesi. Takip kodu partnerde bir kez yazılır ve yönlendirmede eklenir; alan adı iki kişiyle onaylanır; iptal yeniden doğrulama ister (denetim raporu §29). Sunucuya kurulmadı | ADM-05 | 3 | M | 5 | Ö2 | ADM-05 |
 | G-38 | Bildirim kuyruğu ve 24 saat süresi — **bitti (24.12.2026, 0078; A-06; denetim raporu §32)**: tek kuyruk, resmî yazı kaydı, üstlenme ve karar, toplu acil kaldırma, 12. ve 20. saat uyarısı. Sunucuya kurulmadı | ADM-06 | 5 | M | 5 | Ö1 | ADM-06 |
-| G-39 | Bayrak, ayar, sıralama, beta — **bitti (25.12.2026, 0079; A-10, A-11, A-12; denetim raporu §33)**: sürümlü değişiklik ve geri dönüş, sıralama sürümleri, davet kodu, bekleme listesinden davet. AI günlük bütçesi (PRD ADM-09 AC2) ADM-11'e kaldı. Sunucuya kurulmadı | ADM-09 | 4 | M | 5 | Ö1 | ADM-09 |
+| G-39 | Bayrak, ayar, sıralama, beta — **bitti (25.12.2026, 0079; A-10, A-11, A-12; denetim raporu §33)**: sürümlü değişiklik ve geri dönüş, sıralama sürümleri, davet kodu, bekleme listesinden davet. AI günlük bütçesi (PRD ADM-09 AC2) ADM-11'de bitti. Sunucuya kurulmadı | ADM-09 | 4 | M | 5 | Ö1 | ADM-09 |
 | G-40 | Destek görünümü (maskeli) — **bitti (25.12.2026, 0080; A-08; denetim raporu §34)**: tam e-postayla hesap bulma, maskeli kart ve plan, gerekçeyle adresi gösterme, misafir kayıtlarını birleştirme, silme isteği. Sunucuya kurulmadı | ADM-08 | 3 | M | 5 | Ö2 | ADM-08 |
-| G-41 | AI yönetimi (Ekran A-15) | G-08 | 4 | M | 4 | Ö2 | ADM-11 |
+| G-41 | AI yönetimi (Ekran A-15) — **bitti (25.12.2026, 0081; denetim raporu §35)**: durum ve engeller, kullanım, metinsiz çağrı kaydı, bütçe, model fiyatı, devre kesici. Gerçek model bağlı değil. Sunucuya kurulmadı | G-08 | 4 | M | 4 | Ö2 | ADM-11 |
 | G-42 | Entegrasyon ve güvenlik olayları (Ekran A-16) | G-09 | 4 | M | 4 | Ö2 | ADM-12 |
 | G-43 | Tesis sahibi paneli | P10 | 4 | XL | 3 | Ö4 | Karar (PRD'de W, faz 2) |
 | G-44 | **Bitti (24.12.2026).** Rol talebinin karar notu sözleşmede (`RoleChangeRequest.decisionNote`, 23.12.2026) ve panelde: A-18 talep listesinde, talep ayrıntısında ve CSV'de | ADM-07 tarayıcı turu (20.12.2026) | 2 | S | 5 | Ö2 | ADM-10 ile |
@@ -152,6 +152,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-118 | Bildirim kayıtlarının saklama süresi yok: açıklama metni ve bildirenin kimliği, hesap silinene kadar durur. **Açık soru (sahip):** kullanıcı bildirimi ve resmî yazı kaç yıl saklanır; süre dolunca kayıt silinir mi, kişisel kısmı mı düşer **[HUKUK-UZMAN]** | §32 | 3 | S | 4 | Ö2 | Karar gelince |
 | G-119 | Bekleme listesinden gönderilen davet e-postası ticari elektronik ileti sayılır mı? Bugün işlem iletisi gibi gider: kişi listeye kendi yazıldı, iletide tanıtım yok. Sayılırsa yalnız tanıtım izni verenlere gönderilmeli **[HUKUK-UZMAN]**. İlk gerçek davetten önce sorulmalı | §33 | 3 | S | 5 | Ö1 | Hukuk görüşü gelince |
 | G-120 | Destek için e-posta adresinin açılması: hukuki sebep, aydınlatma metnindeki karşılığı ve kişiye haber verilip verilmeyeceği sorulmalı **[HUKUK-UZMAN]**. Bugün yalnız yönetici açabiliyor, gerekçe ve kayıt numarası denetim kaydına yazılıyor, kişiye haber gitmiyor. İlk gerçek destek talebinden önce | §34 | 3 | S | 5 | Ö1 | Hukuk görüşü gelince |
+| G-121 | AI bütçesinin sayıları ve üst sınırları öneri: günde 15, ayda 300 dolar; ziyaretçiler günde 3 dolar; üst sınır günde 1.000, ayda 10.000 dolar. Model fiyatını bugün tek yönetici yazıyor; ikinci yönetici olunca dört göz istenip istenmeyeceği de sorulacak | §35, 42 §10 | 3 | S | 5 | Ö2 | Sahip kararı; AI açılmadan önce |
 
 #### 1.3 Web (tanıtım sitesi ve uygulama)
 
@@ -227,7 +228,7 @@ Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
 | 4 | ADM-10 | G-07, G-32, G-16 | Arka plan işlerinin görünmesi; **bitti (uçlar 23.12.2026, ekranlar 24.12.2026)** |
 | 5 | ADM-01…03 | G-29, G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi; **bitti (24.12.2026)** |
 | 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | ADM-06 **bitti (24.12.2026)**, ADM-09 **bitti (25.12.2026)** |
-| 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; G-114 (ADM-17) ve G-115 (ADM-18, ilk sağlayıcı Viator) **bitti (24.12.2026)**; ADM-08 **bitti (25.12.2026)**; sırada ADM-11, sonra ADM-12 |
+| 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; G-114 (ADM-17) ve G-115 (ADM-18, ilk sağlayıcı Viator) **bitti (24.12.2026)**; ADM-08 ve ADM-11 **bitti (25.12.2026)**; sırada ADM-12 |
 | 8 | W-1 | G-50, G-52, G-55, G-61, G-62, G-63, G-64, G-06, G-51 (kabuk) | Tasarım sistemi ve kırık bağlantılar |
 | 9 | W-2, W-3 | G-51, G-53, G-54, G-23 | Radar ve tesis |
 | 10 | W-4, W-5 | G-56, G-57, G-67 | Grup ve masraf |
@@ -254,9 +255,9 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
 | Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
-| Arka servis | 34 kuyruk, 23 zamanlanmış iş (25.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026) | AI servisinin sağlığı (G-07) | ADM-11 |
+| Arka servis | 34 kuyruk, 23 zamanlanmış iş (25.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026); AI servisinin sağlığı da görünür (25.12.2026) | Push için tek tek liste (G-07) | ADM-12 |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 160/163 işlem kodda, 158'i panelde (25.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109); kalan üç işlem AI bütçesi ve kullanımı | 3 (G-41, G-42, G-43; G-30…G-40 ve G-44 bitti) | ADM-11 |
+| Yönetim | 168/168 işlem kodda, 166'sı panelde (25.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109) | 2 (G-42, G-43; G-30…G-41 ve G-44 bitti) | ADM-12 |
 | Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 

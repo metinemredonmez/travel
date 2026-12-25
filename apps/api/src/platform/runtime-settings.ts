@@ -3,6 +3,8 @@
 //   değer yine de geçersizse kullanılmaz, varsayılan alınır.
 // - Değerler süreç içinde 30 sn tutulur: değişiklik en geç 30 sn'de etkili olur, her istek veritabanına gitmez.
 // - Okunamazsa bilinen son değer, o da yoksa koddaki varsayılan geçerlidir; 5 sn yeniden denenmez (EXC-01, RES-01).
+// - AI bütçesi (`ai.budget`, ADM-11) para sınırıdır: kayıttaki değer yoksa ya da geçersizse varsayılan değil sıfır geçerlidir, yani
+//   hiçbir ücretli çağrı başlamaz (AI-03, EXC-01).
 // - Giriş, kod, davet ve panel sınıfları panelden değişmez (AUT-02): burada yalnız listedeki sınıflar vardır.
 import { type CanActivate, type ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request } from 'express';
@@ -18,18 +20,46 @@ const RATE_FACTOR = 5;
 export const RADAR_LIMITS = { anonymousMax: { min: 3, max: 10 }, defaultLimit: { min: 3, max: 20 } } as const;
 const VERSION = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/;
 
+/** Kişi türü başına günlük sınır: amaç başına çağrı sayısı ve toplam maliyet (mikro USD). */
+export interface AiActorLimits {
+  parse: number;
+  narrate: number;
+  summary: number;
+  costMicros: number;
+}
+/** AI bütçesi (AI-03 AC4; 42 §10). Sıfır: o boyutta hiç çağrı yok. */
+export interface AiBudgetLimits {
+  user: AiActorLimits;
+  guest: AiActorLimits;
+  anonymousPoolMicros: number;
+  globalDayMicros: number;
+  globalMonthMicros: number;
+}
+/** Panelden yazılabilecek en yüksek değerler (Varsayım): yanlış yazılan bir sıfır faturayı sınırsız bırakmasın. */
+export const AI_BUDGET_MAX = { calls: 500, actorCostMicros: 5_000_000, dayMicros: 1_000_000_000, monthMicros: 10_000_000_000 } as const;
+const NO_CALLS: AiActorLimits = { parse: 0, narrate: 0, summary: 0, costMicros: 0 };
+export const AI_BUDGET_CLOSED: AiBudgetLimits = { user: NO_CALLS, guest: NO_CALLS, anonymousPoolMicros: 0, globalDayMicros: 0, globalMonthMicros: 0 };
+
 export interface SettingValues {
   rate_limits: Record<string, number[]>;
   'radar.result_limits': { anonymousMax: number; defaultLimit: number };
   'client.min_versions': { ios: string | null; android: string | null };
+  'ai.budget': AiBudgetLimits;
 }
 export type SettingKey = keyof SettingValues;
 
-/** 0079 tohumuyla aynı değerler. */
+/** 0079 ve 0081 tohumuyla aynı değerler. */
 export const SETTING_DEFAULTS: { readonly [K in SettingKey]: SettingValues[K] } = {
   rate_limits: {},
   'radar.result_limits': { anonymousMax: 5, defaultLimit: 8 },
   'client.min_versions': { ios: null, android: null },
+  'ai.budget': {
+    user: { parse: 30, narrate: 20, summary: 20, costMicros: 100_000 },
+    guest: { parse: 10, narrate: 10, summary: 10, costMicros: 30_000 },
+    anonymousPoolMicros: 3_000_000,
+    globalDayMicros: 15_000_000,
+    globalMonthMicros: 300_000_000,
+  },
 };
 export const SETTING_KEYS = Object.keys(SETTING_DEFAULTS) as SettingKey[];
 
@@ -56,6 +86,24 @@ function onlyFields(raw: object, allowed: readonly string[], errors: FieldError[
   for (const name of Object.keys(raw)) {
     if (!allowed.includes(name)) errors.push({ pointer: `/value/${token(name)}`, code: 'unknown_field', detail: 'Bu alan bu ayarda yok.' });
   }
+}
+
+function actorLimits(raw: unknown, name: 'user' | 'guest', errors: FieldError[]): AiActorLimits {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    errors.push({ pointer: `/value/${name}`, code: 'type', detail: 'Çağrı ve maliyet sınırları yazılmalıdır.' });
+    return NO_CALLS;
+  }
+  const o = raw as Record<string, unknown>;
+  for (const field of Object.keys(o)) {
+    if (!Object.hasOwn(NO_CALLS, field)) errors.push({ pointer: `/value/${name}/${token(field)}`, code: 'unknown_field', detail: 'Bu alan bu ayarda yok.' });
+  }
+  const calls = (field: 'parse' | 'narrate' | 'summary') => int(o[field], `/value/${name}/${field}`, { min: 0, max: AI_BUDGET_MAX.calls }, errors);
+  return {
+    parse: calls('parse'),
+    narrate: calls('narrate'),
+    summary: calls('summary'),
+    costMicros: int(o.costMicros, `/value/${name}/costMicros`, { min: 0, max: AI_BUDGET_MAX.actorCostMicros }, errors),
+  };
 }
 
 function int(raw: unknown, pointer: string, { min, max }: { min: number; max: number }, errors: FieldError[]): number {
@@ -108,6 +156,28 @@ const PARSERS: { [K in SettingKey]: (raw: Record<string, unknown>, errors: Field
     };
     return { ios: version('ios'), android: version('android') };
   },
+  'ai.budget': (raw, errors) => {
+    onlyFields(raw, Object.keys(AI_BUDGET_CLOSED), errors);
+    const micros = (name: 'anonymousPoolMicros' | 'globalDayMicros' | 'globalMonthMicros', max: number) => int(raw[name], `/value/${name}`, { min: 0, max }, errors);
+    const out: AiBudgetLimits = {
+      user: actorLimits(raw.user, 'user', errors),
+      guest: actorLimits(raw.guest, 'guest', errors),
+      anonymousPoolMicros: micros('anonymousPoolMicros', AI_BUDGET_MAX.dayMicros),
+      globalDayMicros: micros('globalDayMicros', AI_BUDGET_MAX.dayMicros),
+      globalMonthMicros: micros('globalMonthMicros', AI_BUDGET_MAX.monthMicros),
+    };
+    if (errors.length > 0) return out;
+    // Günlük toplamdan büyük bir pay hiç dolmaz: yazan kişi başka bir sınır koyduğunu sanır.
+    const within = (pointer: string, value: number, limit: number, detail: string) => {
+      if (value > limit) errors.push({ pointer, code: 'invariant', detail });
+    };
+    const day = 'Günlük toplam sınırdan büyük olamaz.';
+    within('/value/user/costMicros', out.user.costMicros, out.globalDayMicros, day);
+    within('/value/guest/costMicros', out.guest.costMicros, out.globalDayMicros, day);
+    within('/value/anonymousPoolMicros', out.anonymousPoolMicros, out.globalDayMicros, day);
+    within('/value/globalDayMicros', out.globalDayMicros, out.globalMonthMicros, 'Aylık toplam sınırdan büyük olamaz.');
+    return out;
+  },
 };
 
 export function parseSetting<K extends SettingKey>(key: K, raw: unknown): Parsed<SettingValues[K]> {
@@ -126,7 +196,8 @@ const RETRY_MS = 5_000;
 export class RuntimeSettings {
   private readonly logger = new Logger('RuntimeSettings');
 
-  private values: SettingValues = { ...SETTING_DEFAULTS };
+  /** Bütçe hiç okunmadıysa sıfırdır: panelde daraltılmış sınır yerine geniş varsayılan uygulanmaz (AI-03, EXC-01). */
+  private values: SettingValues = { ...SETTING_DEFAULTS, 'ai.budget': AI_BUDGET_CLOSED };
 
   private nextLoadAt = 0;
 
@@ -157,6 +228,7 @@ export class RuntimeSettings {
         rate_limits: this.read('rate_limits', stored),
         'radar.result_limits': this.read('radar.result_limits', stored),
         'client.min_versions': this.read('client.min_versions', stored),
+        'ai.budget': this.read('ai.budget', stored, AI_BUDGET_CLOSED),
       };
       this.nextLoadAt = Date.now() + SETTING_TTL_MS;
     } catch (err) {
@@ -165,11 +237,11 @@ export class RuntimeSettings {
     }
   }
 
-  private read<K extends SettingKey>(key: K, stored: ReadonlyMap<string, unknown>): SettingValues[K] {
+  private read<K extends SettingKey>(key: K, stored: ReadonlyMap<string, unknown>, fallback: SettingValues[K] = SETTING_DEFAULTS[key]): SettingValues[K] {
     const parsed = parseSetting(key, stored.get(key));
     if (parsed.ok) return parsed.value;
     this.logger.error({ event: 'settings.invalid', key });
-    return SETTING_DEFAULTS[key];
+    return fallback;
   }
 }
 

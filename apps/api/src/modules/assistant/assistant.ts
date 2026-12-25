@@ -72,10 +72,12 @@ export class Assistant {
       throw this.parseFailed('unavailable', 'response_shape');
     }
     if (envelope.model !== this.budget.modelId) {
-      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch');
+      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch', envelope.promptVersion);
       throw this.parseFailed('unavailable', 'model_mismatch');
     }
-    await this.budget.settle(rsv, 'ok', envelope.usage);
+    // Panelde (A-15) görünür: maskelemenin engellediği ya da modelin metinde olmayan alan uydurduğu ayrıştırma.
+    const note = envelope.status === 'blocked' ? 'mask_blocked' : envelope.dropped > 0 ? 'evidence_dropped' : undefined;
+    await this.budget.settle(rsv, 'ok', envelope.usage, note, envelope.promptVersion);
     this.analytics.track('ai_parse_used');
     if (envelope.status === 'blocked' || envelope.result === null) {
       // Maskeleme metni engelledi (ör. uzun rakam dizisi): LLM çağrılmadı, metin işlenmedi (AI-01 AC3–AC4).

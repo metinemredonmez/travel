@@ -106,6 +106,33 @@ export function dateTimeQuery(raw: Record<string, unknown>, name: string, requir
   return d;
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** `from` ve `to` günleri (iki uç dahil, Europe/Istanbul); en çok `maxDays` gün. */
+export function dayRangeQuery(raw: Record<string, unknown>, maxDays: number, errors: FieldError[]): { from: string; to: string } | undefined {
+  const day = (name: 'from' | 'to'): string | undefined => {
+    const v = single(raw, name, errors);
+    if (v === undefined) {
+      if (raw[name] === undefined) errors.push(queryError(name, 'required', 'Zorunlu.'));
+      return undefined;
+    }
+    // Takvimde olmayan gün (30 Şubat) başka güne kayar: geri yazılınca aynı çıkmalı.
+    const d = new Date(`${v}T00:00:00Z`);
+    if (!DAY.test(v) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) {
+      errors.push(queryError(name, 'format', 'YYYY-AA-GG biçiminde bir gün olmalıdır.'));
+      return undefined;
+    }
+    return v;
+  };
+  const from = day('from');
+  const to = day('to');
+  if (from === undefined || to === undefined) return undefined;
+  const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+  if (days < 1) errors.push(queryError('to', 'invariant', 'Son gün ilk günden önce olamaz.'));
+  else if (days > maxDays) errors.push(queryError('to', 'max', `Aralık en fazla ${maxDays} gün olabilir.`));
+  return { from, to };
+}
+
 export function limitQuery(raw: Record<string, unknown>, errors: FieldError[]): number {
   const v = single(raw, 'limit', errors);
   if (v === undefined) return DEFAULT_LIMIT;

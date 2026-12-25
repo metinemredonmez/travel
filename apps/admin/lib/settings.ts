@@ -13,7 +13,9 @@ export const FLAG_KEYS = [
   'beta.invite_required', 'trips.guest_upgrade_bypasses_invite', 'radar.anonymous.enabled',
   'ai.enabled', 'ai.narration.enabled', 'ai.summary.enabled', 'ledger.payout_info.enabled',
 ] as const satisfies readonly FlagKey[];
+/** Ayarlar sekmesinde düzenlenenler. AI bütçesi harcamayla birlikte A-15'te düzenlenir (ADM-11); geçmişi burada da görünür. */
 export const SETTING_KEYS = ['radar.result_limits', 'rate_limits', 'client.min_versions'] as const satisfies readonly SettingKey[];
+export const HISTORY_KEYS = [...FLAG_KEYS, ...SETTING_KEYS, 'ai.budget'] as const satisfies readonly (FlagKey | SettingKey)[];
 
 /** Açılmadan önce hukuk görüşü bekleyen bayraklar (PRD S-03 KVKK aktarımı, S-04 IBAN gösterimi). */
 const LEGAL: Partial<Record<FlagKey, 'ai' | 'payout'>> = {

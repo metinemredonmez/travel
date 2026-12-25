@@ -19,7 +19,7 @@ type TabId = (typeof TABS)[number];
 
 const HEALTH_TONE: Record<SystemQueue['health'], Tone> = { ok: 'pos', paused: 'warn', failing: 'neg', late: 'neg', no_consumer: 'neg', stale: 'warn', unknown: 'neutral' };
 const HEALTH_ORDER: readonly SystemQueue['health'][] = ['failing', 'late', 'no_consumer', 'stale', 'paused', 'unknown', 'ok'];
-const SERVICE_TONE: Record<SystemService['state'], Tone> = { up: 'pos', degraded: 'warn', down: 'neg', unknown: 'neutral' };
+const SERVICE_TONE: Record<SystemService['state'], Tone> = { up: 'pos', degraded: 'warn', down: 'neg', unknown: 'neutral', not_configured: 'neutral' };
 const OUTCOME_TONE: Record<JobRun['outcome'], Tone> = { ok: 'pos', retry: 'warn', dead: 'neg' };
 const COMMAND_TONE: Record<JobCommand['status'], Tone> = { pending: 'warn', running: 'warn', done: 'pos', failed: 'neg', expired: 'neutral' };
 const RANGES = { '24h': 86_400_000, '7d': 7 * 86_400_000, '30d': 30 * 86_400_000 } as const;
@@ -110,7 +110,7 @@ function Services({ status }: { status: SystemStatus }) {
   const seconds = (iso: string) => Math.max(0, Math.round((Date.parse(status.generatedAt) - Date.parse(iso)) / 1000));
   const slow = status.outbox.oldestSeconds > OUTBOX_SLOW_SECONDS;
   return (
-    <section aria-label={t.services} className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+    <section aria-label={t.services} className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-7">
       {status.services.map((s) => (
         <Card key={s.service}>
           <p className="mb-2 text-sm text-fu-ink">{label(m.codes.services, s.service)}</p>

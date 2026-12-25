@@ -170,6 +170,7 @@ before(async () => {
   await expired();
   await asOwner('DELETE FROM platform.queue_state');
   await asOwner('DELETE FROM platform.service_heartbeat');
+  await asOwner('DELETE FROM assistant.service_state');
   await asOwner('DELETE FROM platform.job_run');
   // Uygulama ileti kimliğini her zaman uuidv7 üretir (sayfa sırası buna dayanır); veritabanı testlerinin rastgele kimlikli
   // artıkları aynı deneme veritabanında kalır ve listenin başına düşer.
@@ -228,7 +229,7 @@ test('worker hiç yazmadan: bütün kuyruklar listede ve `unknown`; servisler do
   const s = await status();
   assert.deepEqual(s.queues.map((q) => q.queue), Object.keys(QUEUES));
   assert.ok(s.queues.every((q) => q.health === 'unknown' && q.capturedAt === null));
-  assert.deepEqual(s.services.map((x) => [x.service, x.state]), [['api', 'unknown'], ['worker', 'unknown'], ['admin', 'up'], ['database', 'up'], ['valkey', 'up']]);
+  assert.deepEqual(s.services.map((x) => [x.service, x.state]), [['api', 'unknown'], ['worker', 'unknown'], ['ai', 'unknown'], ['admin', 'up'], ['database', 'up'], ['valkey', 'up']]);
   const o = await get<{ jobs: { deadLast24h: number; pausedQueues: number; workerUp: boolean } }>('/admin/v1/overview', '#/components/schemas/AdminOverview');
   assert.deepEqual(o.jobs, { deadLast24h: 0, pausedQueues: 0, workerUp: false });
   // Girişten sonra yeniden doğrulama yapılmadı: komut kapısı önce onu ister (SES-02).

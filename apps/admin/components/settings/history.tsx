@@ -8,7 +8,7 @@ import { FilterSelect, PagedList } from '@/components/ops-ui';
 import { SecureDialog } from '@/components/secure-dialog';
 import { api, type ConfigVersion, type FeatureFlag, type Setting } from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
-import { currentOf, FLAG_KEYS, sameValue, SETTING_KEYS } from '@/lib/settings';
+import { currentOf, HISTORY_KEYS, sameValue } from '@/lib/settings';
 import { usePages } from '@/lib/use-pages';
 import { useSettingsText } from './shared';
 
@@ -39,7 +39,7 @@ export function History({ filter, onFilter, flags, settings, onChanged, onConfli
   return (
     <>
       <div className="mb-3 flex flex-wrap items-end gap-3">
-        <FilterSelect label={l.key} value={filter} onChange={onFilter} options={[...FLAG_KEYS, ...SETTING_KEYS].map((id) => ({ id, label: name(id) }))} />
+        <FilterSelect label={l.key} value={filter} onChange={onFilter} options={HISTORY_KEYS.map((id) => ({ id, label: name(id) }))} />
         {filter !== '' && <button type="button" className="ig-btn" onClick={() => onFilter('')}>{t.clearFilters}</button>}
       </div>
       <PagedList pages={pages}>

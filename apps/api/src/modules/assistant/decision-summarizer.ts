@@ -17,7 +17,7 @@ import { KvCache } from '../../platform/kv-cache.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import type { Principal } from '../../platform/principal.js';
 import { AiServiceClient, AiServiceUnavailable } from './ai-client.js';
-import { AiBudget, settleStatus } from './budget.js';
+import { AiBudget, rejectionCode, settleStatus } from './budget.js';
 import { buildDecisionSummary, checkSummary, type DecisionSummaryBuild, readSummaryEnvelope, summaryInput, type SummaryEnvelope } from './decision-summary.js';
 import { ASSISTANT_TRIP_DECISIONS, type AssistantTripDecisions } from './ports.js';
 
@@ -110,21 +110,21 @@ export class DecisionSummarizer {
       return template('ai_error', 'response_shape');
     }
     if (envelope.model !== this.budget.modelId) {
-      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch');
+      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch', envelope.promptVersion);
       return template('ai_error', 'model_mismatch');
     }
     if (envelope.status === 'rejected') {
-      await this.budget.settle(rsv, 'rejected_output', envelope.usage);
+      await this.budget.settle(rsv, 'rejected_output', envelope.usage, rejectionCode(envelope.layer, envelope.reasons[0]), envelope.promptVersion);
       this.rejected(envelope, envelope.layer, envelope.reasons);
       return template('validation_failed', envelope.reasons[0]);
     }
     const out = checkSummary(envelope.sentences, b);
     if (out.reasons.length > 0) {
-      await this.budget.settle(rsv, 'rejected_output', envelope.usage);
+      await this.budget.settle(rsv, 'rejected_output', envelope.usage, rejectionCode('R', out.reasons[0]), envelope.promptVersion);
       this.rejected(envelope, 'R', out.reasons);
       return template('validation_failed', out.reasons[0]);
     }
-    const cost = await this.budget.settle(rsv, 'ok', envelope.usage);
+    const cost = await this.budget.settle(rsv, 'ok', envelope.usage, undefined, envelope.promptVersion);
     // Önbellekte yer tutuculu cümleler durur (değer ve ad yok); her kullanımda yeniden doldurulur ve denetlenir.
     const entry = { sentences: envelope.sentences, model: envelope.model, promptVersion: envelope.promptVersion };
     await this.kv.set(cacheKey, JSON.stringify(entry), CACHE_TTL_MS).catch(() => undefined);

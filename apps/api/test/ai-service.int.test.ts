@@ -17,8 +17,11 @@ import { after, before, test } from 'node:test';
 import type { INestApplicationContext } from '@nestjs/common';
 import { seedSynthetic } from '@travel/db/seed';
 import { AiServiceClient, serviceToken } from '../src/modules/assistant/ai-client.js';
+import { AiStateReporter } from '../src/modules/assistant/ai-state-reporter.js';
 import { AiReferenceHandler } from '../src/modules/assistant/reference.handler.js';
 import { loadConfig } from '../src/platform/config.js';
+import type { Db } from '../src/platform/database.js';
+import { DATABASE } from '../src/platform/tokens.js';
 import { migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 
@@ -159,6 +162,17 @@ test('ai paketi doğrular ve hazır olur; api servis JWT ile maskeler; yanlış 
   const llm = await post({ authorization: `Bearer ${serviceToken(apiKey.privateKey, 'api', 'ai:parse', new Date())}` }, '/internal/v1/parse');
   assert.deepEqual([llm.status, ((await llm.json()) as { code: string }).code], [403, 'budget_reservation_missing']);
   for (const path of ['/docs', '/openapi.json']) assert.equal((await fetch(`${aiBase}${path}`)).status, 404);
+  // Durum bildirimi (ADM-11): gerçek yanıt kapalı küme denetiminden geçer; istem metni ve anahtar taşımaz, LLM çağrılmaz.
+  const reporter = new AiStateReporter(loadConfig(), worker.get<Db>(DATABASE, { strict: false }), client);
+  const seen = await reporter.observe();
+  assert.deepEqual([seen.state, seen.error, seen.report?.ready, seen.report?.llm.configured, seen.report?.reference?.version], ['ready', null, true, false, written.version]);
+  assert.match(seen.report?.promptVersions.parse ?? '', /^parse-1\.[0-9a-f]{12}$/);
+  assert.deepEqual([seen.report?.evaluation?.passed, seen.report?.evaluation?.mode], [true, 'cassette']);
+  assert.deepEqual(seen.report?.evaluation?.promptVersions, seen.report?.promptVersions, 'eval sonucu çalışan istem sürümleriyle: `python -m travel_ai.evals --gate --write-result`');
+  assert.ok(JSON.stringify(seen.report).length < 8000, '0081 rapor sınırı');
+  assert.equal((await post({ authorization: `Bearer ${serviceToken(apiKey.privateKey, 'api', 'ai:mask', new Date())}` }, '/internal/v1/status')).status, 403);
+  const away = new AiStateReporter(loadConfig(), worker.get<Db>(DATABASE, { strict: false }), new AiServiceClient({ ...loadConfig(), aiService: { ...loadConfig().aiService!, baseUrl: `http://127.0.0.1:${await freePort()}` } }));
+  assert.equal((await away.observe()).state, 'unreachable');
   // ai logu metni taşımaz (LOG-02).
   assert.ok(!aiOutput.includes('Ayşe') && !aiOutput.includes('0532') && !aiOutput.includes('12345678'), 'ai logunda metin');
 });

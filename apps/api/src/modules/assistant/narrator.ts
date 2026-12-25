@@ -12,8 +12,8 @@
 // `error: session_revoked` ile kapanır. Kesin kapanış: akış 20 sn'de bütçe kapatma ve yetki sorgusunu beklemeden
 // kapanır; ai çağrısı bundan 2 sn önce kesilir ki şablon yedeği sığsın. Kapanıştan sonra olay yazılmaz, tekrar
 // kaydı tutulmaz; bütçe kapatma arka planda tamamlanır.
-// Red oranı son 60 dakikada ≥ 50 anlatımda %5'i aşarsa devre kesici açılır ve kendiliğinden kapanmaz (operatör
-// kapatır). Metin ve model çıktısı hiçbir log satırında yok; olaylar yalnız kod ve sayı taşır.
+// Red oranı yükselirse devre kesici açılır (narration-breaker.ts). Metin ve model çıktısı hiçbir log satırında yok; olaylar yalnız kod
+// ve sayı taşır.
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -26,7 +26,7 @@ import { uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { RadarNarrationSource } from '../radar/index.js';
 import { AiServiceClient, AiServiceUnavailable } from './ai-client.js';
-import { AiBudget, type Reservation, settleStatus } from './budget.js';
+import { AiBudget, rejectionCode, type Reservation, settleStatus } from './budget.js';
 import {
   buildNarration,
   checkRendered,
@@ -36,6 +36,7 @@ import {
   renderSentence,
   sourceNumbers,
 } from './narration.js';
+import { NarrationBreaker } from './narration-breaker.js';
 
 /** Bir anlatım çağrısının maliyet tavanı (mikro birim). Defter AI-03'te (42 §10: orta model ≈ 3.900 mikro). */
 export const STREAM_MAX_MS = 20_000;
@@ -45,10 +46,6 @@ export const KEEPALIVE_MS = 15_000;
 const CACHE_TTL_MS = 3 * 3_600_000;
 const REPLAY_TTL_MS = 10 * 60_000;
 const LOCK_TTL_MS = 25_000;
-const BUCKET_MS = 5 * 60_000;
-const WINDOW_BUCKETS = 12;
-export const BREAKER = { minSamples: 50, maxRejectRate: 0.05 } as const;
-export const BREAKER_KEY = 'ainarr:breaker';
 const TEMPLATE_DETAIL = 'Plan özeti anlatımsız gösterilir.';
 
 export type FallbackReason = 'validation_failed' | 'content_filter' | 'ai_timeout' | 'ai_error' | 'budget_exhausted';
@@ -79,7 +76,10 @@ function actorKey(p: Principal, searchId: string): string {
 }
 
 type Source = { kind: 'cached'; envelope: NarrateEnvelope } | { kind: 'call'; rsv: Reservation };
-type Outcome = { kind: 'sentences'; texts: string[]; cached: boolean } | { kind: 'fallback'; reason: FallbackReason; cause: string };
+type Outcome =
+  | { kind: 'sentences'; texts: string[]; cached: boolean }
+  /** `code`: doğrulayıcı reddinin defterdeki nedeni. */
+  | { kind: 'fallback'; reason: FallbackReason; cause: string; code?: string };
 
 const digest = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex').slice(0, 32);
 
@@ -94,6 +94,7 @@ export class PlanNarrator {
     private readonly kv: KvCache,
     private readonly catalog: CatalogRadarReads,
     private readonly budget: AiBudget,
+    private readonly breaker: NarrationBreaker,
   ) {}
 
   /** Saat (testte değiştirilir). */
@@ -104,7 +105,7 @@ export class PlanNarrator {
   async narrate(principal: Principal, input: Schemas['NarrateInput'], stream: NarrationStream): Promise<void> {
     const on = (await this.flags.enabled('ai.enabled')) && (await this.flags.enabled('ai.narration.enabled'));
     // Kişisel AI anahtarı kapalıysa (BE-A G-02) anlatım yerine şablon (genel anahtar kapalıymış gibi).
-    if (!on || (await this.breakerOpen()) || (await this.budget.userOptedOut(principal))) {
+    if (!on || (await this.breaker.open()) || (await this.budget.userOptedOut(principal))) {
       throw new ProblemException(Problems.aiUnavailable('disabled', TEMPLATE_DETAIL));
     }
     const plan = await this.plans.plan(principal, input.searchId, input.planId);
@@ -267,19 +268,19 @@ export class PlanNarrator {
       return { kind: 'fallback', reason: 'ai_error', cause: 'response_shape' };
     }
     if (envelope.model !== this.budget.modelId) {
-      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch');
+      await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch', envelope.promptVersion);
       return { kind: 'fallback', reason: 'ai_error', cause: 'model_mismatch' };
     }
     const outcome = await this.check(n, narrationId, cacheKey, envelope, false);
-    await this.budget.settle(rsv, outcome.kind === 'sentences' ? 'ok' : 'rejected_output', envelope.usage);
+    const code = outcome.kind === 'fallback' ? outcome.code : undefined;
+    await this.budget.settle(rsv, outcome.kind === 'sentences' ? 'ok' : 'rejected_output', envelope.usage, code, envelope.promptVersion);
     return outcome;
   }
 
   /** Zarfın R1–R4 denetimi; ai reddi de burada sayılır. */
   private async check(n: Narration, narrationId: string, cacheKey: string, envelope: NarrateEnvelope, fromCache: boolean): Promise<Outcome> {
     if (envelope.status === 'rejected') {
-      await this.rejected(narrationId, envelope.layer, envelope.reasons, envelope.sentenceIndex, [], envelope);
-      return { kind: 'fallback', reason: 'validation_failed', cause: envelope.reasons[0] ?? 'unknown' };
+      return this.rejected(narrationId, envelope.layer, envelope.reasons, envelope.sentenceIndex, [], envelope);
     }
     const sources = sourceNumbers(n);
     const texts: string[] = [];
@@ -287,19 +288,17 @@ export class PlanNarrator {
     for (const [i, sentence] of envelope.sentences.entries()) {
       const rendered = renderSentence(sentence, n);
       if (rendered === null) {
-        await this.rejected(narrationId, 'R1', ['UNKNOWN_FACT_REF'], i, [...referenced], envelope);
-        return { kind: 'fallback', reason: 'validation_failed', cause: 'UNKNOWN_FACT_REF' };
+        return this.rejected(narrationId, 'R1', ['UNKNOWN_FACT_REF'], i, [...referenced], envelope);
       }
       rendered.references.forEach((r) => referenced.add(r));
       const reasons = checkRendered(rendered, sources);
       if (reasons.length > 0) {
         const layer = reasons[0] === 'NUMERIC_MISMATCH' ? 'R2' : reasons[0] === 'FORBIDDEN_TERM' ? 'R3' : 'R4';
-        await this.rejected(narrationId, layer, reasons, i, [...referenced], envelope);
-        return { kind: 'fallback', reason: 'validation_failed', cause: reasons[0]! };
+        return this.rejected(narrationId, layer, reasons, i, [...referenced], envelope);
       }
       texts.push(rendered.text);
     }
-    await this.count(false);
+    await this.breaker.count(false, this.now());
     // Önbellekte yer tutuculu cümleler durur (değer yok); her kullanımda yeniden doldurulur ve denetlenir.
     if (!fromCache) await this.kv.set(cacheKey, JSON.stringify(envelope), CACHE_TTL_MS).catch(() => undefined);
     return { kind: 'sentences', texts, cached: fromCache };
@@ -312,7 +311,7 @@ export class PlanNarrator {
     sentenceIndex: number | null,
     factKeysReferenced: string[],
     envelope: NarrateEnvelope,
-  ): Promise<void> {
+  ): Promise<Outcome> {
     this.logger.warn({
       event: 'ai.narration.rejected',
       narrationId,
@@ -323,37 +322,7 @@ export class PlanNarrator {
       sentenceIndex,
       factKeysReferenced,
     });
-    await this.count(true);
-  }
-
-  /** Red oranı sayacı: 5 dakikalık kovalar, son 12 kova (60 dk). Hata anlatımı bozmaz. */
-  private async count(rejected: boolean): Promise<void> {
-    try {
-      const bucket = Math.floor(this.now() / BUCKET_MS);
-      const ttl = (WINDOW_BUCKETS + 2) * BUCKET_MS;
-      await this.kv.increment(`ainarr:n:${bucket}`, ttl);
-      if (!rejected) return;
-      await this.kv.increment(`ainarr:r:${bucket}`, ttl);
-      const buckets = Array.from({ length: WINDOW_BUCKETS }, (_, i) => bucket - i);
-      const values = await this.kv.getMany([...buckets.map((b) => `ainarr:n:${b}`), ...buckets.map((b) => `ainarr:r:${b}`)]);
-      const sum = (xs: (string | null)[]) => xs.reduce((a, x) => a + Number(x ?? 0), 0);
-      const total = sum(values.slice(0, WINDOW_BUCKETS));
-      const bad = sum(values.slice(WINDOW_BUCKETS));
-      if (total >= BREAKER.minSamples && bad / total > BREAKER.maxRejectRate && !(await this.breakerOpen())) {
-        await this.kv.setPersistent(BREAKER_KEY, JSON.stringify({ at: new Date(this.now()).toISOString(), total, rejected: bad }));
-        this.logger.error({ event: 'ai.narration.circuit_open', total, rejected: bad });
-      }
-    } catch (err) {
-      this.logger.warn({ event: 'ai.narration.counter_failed', error: err instanceof Error ? err.name : 'unknown' });
-    }
-  }
-
-  /** Devre kesici açık mı? Okunamazsa açık sayılır (EXC-01). */
-  private async breakerOpen(): Promise<boolean> {
-    try {
-      return (await this.kv.get(BREAKER_KEY)) !== null;
-    } catch {
-      return true;
-    }
+    await this.breaker.count(true, this.now());
+    return { kind: 'fallback', reason: 'validation_failed', cause: reasons[0] ?? 'unknown', code: rejectionCode(layer, reasons[0]) };
   }
 }

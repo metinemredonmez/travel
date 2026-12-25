@@ -237,6 +237,9 @@ export interface Messages extends OpsMessages, CatalogMessages {
     never: string;
     ai: string;
     aiToday: string;
+    aiLimit: string;
+    aiState: string;
+    aiOff: string;
     today: string;
     generatedAt: (t: string) => string;
     allClear: string;
@@ -478,7 +481,7 @@ const tr: Messages = {
     ranking: 'Sıralama ağırlıkları, yeni sürüm, etkinleştirme ve karşılaştırma.',
     analytics: 'Ürün sayaçları ve boş sonuç veren aramalar.',
     system: 'Kuyruklar, zamanlanmış işler, olay kutusu gecikmesi, servis sağlığı ve saklama işleri; yeniden dene, duraklat, sürdür.',
-    ai: 'AI bütçesi ve kullanımı, maskeli istek kaydı, red ve doğrulayıcı oranları, model sürümü.',
+    ai: 'AI servisinin durumu, kullanım ve ret oranı, çağrı kaydı (metin saklanmaz), bütçe ve model fiyatı.',
     integrations: 'Dış servislerin bağlantı durumu (anahtar gösterilmez) ve güvenlik olayları.',
     deliveries: 'E-posta kutusu, push gönderimi, günlük özet ve İYS aktarımı; alıcı maskeli.',
     audit: 'Kim, ne, önce ve sonra, iz kimliği.',
@@ -754,6 +757,9 @@ const tr: Messages = {
     never: 'Henüz yok',
     ai: 'AI harcaması',
     aiToday: 'Bugün (İstanbul)',
+    aiLimit: 'Günlük bütçe',
+    aiState: 'Durum',
+    aiOff: 'Bayrak kapalı',
     today: 'bugün',
     generatedAt: (t) => `Güncelleme: ${t}`,
     allClear: 'Sorun yok',
@@ -772,6 +778,11 @@ const tr: Messages = {
       jobs: (n) => `Son 24 saatte ${n} iş başarısız`,
       paused: (n) => `${n} kuyruk duraklatılmış`,
       outbox: (n) => `${n} olay bekliyor, en eskisi beş dakikayı geçti`,
+      aiService: () => 'AI açık ama servisi hazır görünmüyor',
+      aiClosed: () => 'AI açık ama günlük bütçesi sıfır',
+      aiFull: () => 'AI günlük bütçesi doldu',
+      aiBudget: (n) => `AI günlük bütçesinin %${n} kadarı kullanıldı`,
+      aiBreaker: () => 'AI anlatımı durdu: devre kesici açık',
       email: (n) => `${n} e-posta başarısız (yeniden denenecekler dahil)`,
       retention: (n) => `Saklama temizliğinde ${n} hata`,
       revisions: (n) => `${n} değişiklik karar bekliyor`,
@@ -1051,7 +1062,7 @@ const en: Messages = {
     ranking: 'Ranking weights, new version, activation and comparison.',
     analytics: 'Product counters and searches with no results.',
     system: 'Queues, scheduled jobs, outbox lag, service health and retention jobs; retry, pause, resume.',
-    ai: 'AI budget and usage, masked request log, refusal and validator rates, model version.',
+    ai: 'AI service status, usage and rejection rate, call log (no text is stored), budget and model prices.',
     integrations: 'Connection status of external services (keys are never shown) and security events.',
     deliveries: 'Email outbox, push delivery, daily digest and IYS sync; recipients masked.',
     audit: 'Who, what, before and after, trace id.',
@@ -1299,6 +1310,9 @@ const en: Messages = {
     never: 'None yet',
     ai: 'AI spend',
     aiToday: 'Today (Istanbul)',
+    aiLimit: 'Daily budget',
+    aiState: 'Status',
+    aiOff: 'Flag is off',
     today: 'today',
     generatedAt: (t) => `Updated: ${t}`,
     allClear: 'All clear',
@@ -1317,6 +1331,11 @@ const en: Messages = {
       jobs: (n) => `Jobs failed in the last 24 hours: ${n}`,
       paused: (n) => `Paused queues: ${n}`,
       outbox: (n) => `Events waiting; the oldest over five minutes: ${n}`,
+      aiService: () => 'AI is on but its service does not look ready',
+      aiClosed: () => 'AI is on but its daily budget is zero',
+      aiFull: () => 'The daily AI budget is full',
+      aiBudget: (n) => `${n}% of the daily AI budget is used`,
+      aiBreaker: () => 'AI narration stopped: the breaker is open',
       email: (n) => `Failed emails, including those to be retried: ${n}`,
       retention: (n) => `Retention cleanup errors: ${n}`,
       revisions: (n) => `Changes waiting for a decision: ${n}`,

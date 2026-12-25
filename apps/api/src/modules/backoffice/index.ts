@@ -16,6 +16,7 @@ import { AdminSessions } from './admin-sessions.js';
 import { AdminSocialLogin } from './admin-social.js';
 import { AdminSocialController, AppleCallbackFilter } from './admin-social.controller.js';
 import { AdminSso } from './admin-sso.js';
+import { AiController } from './ai/ai.controller.js';
 import { AnalyticsController } from './analytics.controller.js';
 import { AuditLogsController } from './audit-logs.controller.js';
 import { CatalogDrafts } from './catalog/catalog-drafts.js';
@@ -91,6 +92,8 @@ export { hasMfa } from './admin-sso.js';
     BetaController,
     // ADM-08: destek görünümü, maskesiz e-posta, üye birleştirme ve hesap silme talebi.
     SupportController,
+    // ADM-11: AI servisinin durumu, bütçe, model fiyatı, kullanım, istek kaydı ve anlatım devre kesicisi.
+    AiController,
   ],
   providers: [
     CatalogReads,

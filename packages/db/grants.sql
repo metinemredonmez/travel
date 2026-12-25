@@ -171,12 +171,16 @@ GRANT SELECT ON platform.setting TO app_api;
 
 -- AI bütçe defteri (AI-03; 42 §10; 41 §3.9). Uygulama rolleri fiyat, defter ve sayaç tablolarına doğrudan erişemez:
 -- api yalnız rezervasyon ve kapanış fonksiyonlarını, worker yalnız yarım kalan rezervasyon süpürmesini çağırır.
--- Fiyat satırını admin dilimi (ya da şimdilik sahip rol) yazar.
-REVOKE ALL ON ALL TABLES IN SCHEMA assistant FROM app_api, app_worker;
+-- Fiyatı panel yazar (0081).
+REVOKE ALL ON ALL TABLES IN SCHEMA assistant FROM app_api, app_worker, app_admin;
 GRANT USAGE ON SCHEMA assistant TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION assistant.ai_reserve(uuid, uuid, text, text, text, integer, integer, integer, integer, bigint, bigint, bigint, bigint) TO app_api;
 GRANT EXECUTE ON FUNCTION assistant.ai_settle(uuid, timestamptz, text, integer, integer, integer, integer, integer, integer, text) TO app_api;
+GRANT EXECUTE ON FUNCTION assistant.ai_settle(uuid, timestamptz, text, integer, integer, integer, integer, integer, integer, text, text) TO app_api;
 GRANT EXECUTE ON FUNCTION assistant.ai_sweep_reserved(interval) TO app_worker;
+-- 0081 (ADM-11): api devre kesicinin durumunu okur ve açar, AI servisinin durumunu yazar; kapatmak yalnız panelden.
+GRANT SELECT (epoch, open) ON assistant.narration_breaker TO app_api;
+GRANT EXECUTE ON FUNCTION assistant.open_narration_breaker(integer, integer, integer), assistant.record_service_state(text, text, text, jsonb) TO app_api;
 
 -- Radar araması (RAD-A; 41 §16 matrisi: api SI, worker yalnız saklama fonksiyonu). api kaydı ekler ve okur;
 -- güncelleyemez, silemez. Oluşturma ve son kullanma anı veritabanında kurulur: api'nin bu sütunlara yazma yetkisi
@@ -623,6 +627,11 @@ GRANT EXECUTE ON FUNCTION platform.admin_set_config(uuid, text, text, jsonb, tex
   identity.admin_waitlist(text, text, uuid, integer), identity.admin_waitlist_counts(),
   identity.admin_invite_waitlist(uuid, uuid[], integer, text, inet),
   identity.admin_set_waitlist_removed(uuid, uuid, boolean, text, inet) TO app_admin;
+-- AI yönetimi (0081, ADM-11; AI-03, API-02): defter kişisiz görünümden, sayaç yalnız toplam olarak; fiyat ve devre kesici yalnız fonksiyonla yazılır.
+GRANT USAGE ON SCHEMA assistant TO app_admin;
+GRANT SELECT ON assistant.model_price, assistant.narration_breaker, assistant.service_state, assistant.v_admin_ai_call, assistant.v_admin_ai_spend TO app_admin;
+GRANT EXECUTE ON FUNCTION assistant.admin_add_price(uuid, uuid, text, text, text, bigint, bigint, bigint, bigint, numeric, text, timestamptz, uuid, text, text, inet),
+  assistant.admin_close_breaker(uuid, integer, text, text, inet) TO app_admin;
 -- Davetin kodunu ve e-postasını worker yazar (0079): adresi yalnız davet anında, tek kayıt için görür.
 GRANT EXECUTE ON FUNCTION identity.claim_waitlist_invite(uuid, bytea, text), identity.waitlist_invite_is_live(uuid) TO app_worker;
 -- Davet kodu iletinin şifreli yükünde gider (KEY-01). Worker bu sütunları zaten güncelleyebiliyordu; ekleme hakkı yeni bilgi açmaz.

@@ -104,6 +104,8 @@ export class SettingsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<Setting> {
     const key = settingKey(rawKey);
+    // AI bütçesinin kendi ucu var (`PUT /admin/v1/ai/budget`); sözleşmedeki anahtar kümesi de onu içermez.
+    if (key === 'ai.budget') throw new ProblemException(Problems.notFound());
     const parsed = parseSetting(key, body.value);
     if (!parsed.ok) throw fail(parsed.errors);
     const reason = reasonText(body.reason, REASON);

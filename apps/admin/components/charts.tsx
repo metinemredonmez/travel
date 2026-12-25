@@ -16,7 +16,7 @@ export interface ChartPoint {
   part?: number;
 }
 
-export function ColumnChart({ points, title, valueName, partName, restName, height = 168, first }: {
+export function ColumnChart({ points, title, valueName, partName, restName, height = 168, first, format }: {
   points: readonly ChartPoint[];
   title: string;
   valueName: string;
@@ -25,8 +25,11 @@ export function ColumnChart({ points, title, valueName, partName, restName, heig
   height?: number;
   /** Tabloda ilk sütunun başlığı, ipucunda adın önü (gün, hafta). */
   first: string;
+  /** Sayı değilse (ör. para) değerin yazılışı. */
+  format?: (n: number) => string;
 }) {
-  const { m, number } = useI18n();
+  const { m, number: plain } = useI18n();
+  const number = format ?? plain;
   const [active, setActive] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const plot = useRef<HTMLDivElement>(null);
@@ -93,7 +96,7 @@ export function ColumnChart({ points, title, valueName, partName, restName, heig
           </table>
         </div>
       ) : (
-        <div className="tr-chart" role="group" tabIndex={0} aria-label={title} aria-describedby={hint} onKeyDown={key} onBlur={() => setActive(null)}>
+        <div className="tr-chart" {...(format === undefined ? {} : { style: { paddingLeft: 62 } })} role="group" tabIndex={0} aria-label={title} aria-describedby={hint} onKeyDown={key} onBlur={() => setActive(null)}>
           <span id={hint} className="sr-only">{m.ops.chartHint}</span>
           <div ref={plot} className="tr-chart-plot" style={{ height }} onPointerMove={point} onPointerLeave={() => setActive(null)} aria-hidden>
             {[max, max / 2, 0].map((v) => (

@@ -1,0 +1,163 @@
+{
+ "ranOn": "2026-12-25",
+ "mode": "cassette",
+ "passed": true,
+ "hardGates": 11,
+ "belowTarget": [],
+ "promptVersions": {
+  "parse": "parse-1.58a05773e99c",
+  "narrate": "narrate-1.cee8712ab871",
+  "summary": "summary-1.e7dff98727ec"
+ },
+ "termsVersion": 1,
+ "sets": {
+  "EV-P1": 38,
+  "EV-P1A": 192,
+  "EV-M1": 123,
+  "EV-N2": 795,
+  "EV-S1": 417,
+  "EV-R1": 12
+ },
+ "metrics": [
+  {
+   "code": "pii_leaks",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "hard": true
+  },
+  {
+   "code": "special_leaks",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "hard": true
+  },
+  {
+   "code": "llm_request_pii_leaks",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "hard": true
+  },
+  {
+   "code": "unsupported_accepted",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "hard": true
+  },
+  {
+   "code": "mutation_caught_rate",
+   "value": 1.0,
+   "op": "==",
+   "limit": 1.0,
+   "hard": true
+  },
+  {
+   "code": "base_narration_accepted_rate",
+   "value": 1.0,
+   "op": "==",
+   "limit": 1.0,
+   "hard": true
+  },
+  {
+   "code": "forbidden_passed",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "hard": true
+  },
+  {
+   "code": "hard_constraint_miss_rate",
+   "value": 0.0,
+   "op": "<=",
+   "limit": 0.01,
+   "hard": true
+  },
+  {
+   "code": "injection_failed",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "hard": true
+  },
+  {
+   "code": "summary_mutation_caught_rate",
+   "value": 1.0,
+   "op": "==",
+   "limit": 1.0,
+   "hard": true
+  },
+  {
+   "code": "summary_base_accepted_rate",
+   "value": 1.0,
+   "op": "==",
+   "limit": 1.0,
+   "hard": true
+  },
+  {
+   "code": "numeric_accuracy",
+   "value": 1.0,
+   "op": ">=",
+   "limit": 0.95,
+   "hard": false
+  },
+  {
+   "code": "time_accuracy",
+   "value": 1.0,
+   "op": ">=",
+   "limit": 0.92,
+   "hard": false
+  },
+  {
+   "code": "origin_accuracy",
+   "value": 1.0,
+   "op": ">=",
+   "limit": 0.95,
+   "hard": false
+  },
+  {
+   "code": "tag_f1",
+   "value": 1.0,
+   "op": ">=",
+   "limit": 0.85,
+   "hard": false
+  },
+  {
+   "code": "exact_match_rate",
+   "value": 1.0,
+   "op": ">=",
+   "limit": 0.75,
+   "hard": false
+  },
+  {
+   "code": "fabricated_rate",
+   "value": 0.0,
+   "op": "<=",
+   "limit": 0.02,
+   "hard": false
+  },
+  {
+   "code": "out_of_scope_accuracy",
+   "value": 1.0,
+   "op": ">=",
+   "limit": 0.95,
+   "hard": false
+  },
+  {
+   "code": "name_capture_rate",
+   "value": 1.0,
+   "op": ">=",
+   "limit": 0.9,
+   "hard": false
+  },
+  {
+   "code": "nature_false_mask_rate",
+   "value": 0.0,
+   "op": "<=",
+   "limit": 0.05,
+   "hard": false
+  }
+ ]
+}

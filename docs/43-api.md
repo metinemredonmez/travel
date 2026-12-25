@@ -2900,6 +2900,11 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 75 | GET | `/admin/v1/ai/budget` | AI bütçesi | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09, AI-03 | AI-03 |
 | 76 | PUT | `/admin/v1/ai/budget` | AI bütçesini değiştir | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-09, AI-03 | AI-03, BUS-02, LOG-01, SES-03 (P1) |
 | 77 | GET | `/admin/v1/ai/usage` | AI kullanım özeti | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | AI-03 | AI-03, API-02 |
+| 77a | GET | `/admin/v1/ai/status` | AI servisinin durumu, engeller, devre kesici, sürümler, eval (25.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-09, AI-03 | AI-03, EXC-01, LOG-02 |
+| 77b | POST | `/admin/v1/ai/narration-breaker/close` | Anlatım devre kesicisini kapat (25.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | AI-03 | AI-03, BUS-02, LOG-01, SES-03 (P1) |
+| 77c | GET | `/admin/v1/ai/prices` | Model fiyatları (25.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | AI-03 | AI-03 |
+| 77d | POST | `/admin/v1/ai/prices` | Model fiyatı yaz (25.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | AI-03 | AI-03, BUS-02, LOG-01, SES-03 (P1) |
+| 77e | GET | `/admin/v1/ai/calls` | AI istek kaydı; metin ve kişi yok (25.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | AI-03 | AI-03, API-02, LOG-02 |
 | 78 | GET | `/admin/v1/audit-logs` | Denetim kaydı sorgusu; `placeId` süzgeci bir tesisin bütün kayıtlarını getirir (24.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | LOG-01, LOG-02, AZ-01, API-05 (P1) |
 | 79 | GET | `/admin/v1/audit-logs/{auditLogId}` | Denetim kaydı | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | LOG-01, AZ-01 |
 | 80 | GET | `/admin/v1/admin-users` | Admin kullanıcıları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ADM-07 | AZ-05 |
@@ -3223,6 +3228,17 @@ Kod: `apps/api/src/modules/backoffice/settings/`; okuma tarafı `apps/api/src/pl
 - **En eski mobil sürüm.** `X-Client-Version` sınırın altındaysa 400 `client-version-unsupported` ve `minimumVersion`. Başlık yoksa ya da okunamazsa istek geçer: güvenlik kontrolü değildir.
 - **Test.** `admin-settings.int.test.ts`, `admin-beta.int.test.ts`, `waitlist.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/runtime-settings.unit.test.ts`, `migrations.int.test.ts` (0079).
 
+**AI yönetimi (ADM-11; A-15; 25.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/ai/`; okuma tarafı `apps/api/src/platform/runtime-settings.ts` ve `ai-status.ts`; durum bildirimi `apps/api/src/modules/assistant/ai-state-reporter.ts`; şema [41-data-model.md](41-data-model.md) §3.9 (0081); ayrıntı [42-ai-architecture.md](42-ai-architecture.md) §10.
+
+- **Durum** (`/ai/status`): servis (`up`, `degraded`, `down`, `unknown`, `not_configured`), beklenen ve bağlı model, açık fiyat, devre kesici, sürümler ve son eval. api 90 saniyedir bildirmediyse durum `unknown`. Panel bunlardan ve bayraktan "AI çağrısı yapılabiliyor mu" cevabını ve eksikleri çıkarır.
+- **Bütçe** sürümlüdür: `version` tutmazsa 409 `version-conflict` ve güncel bütçe döner. Geçmişi ve geri dönüşü `config-versions` ile (`ai.budget`).
+- **Fiyat** dolar cinsinden mikro birimle, bir milyon token başına. Ekranda görülen açık fiyat arada değiştiyse 409. `sourceUrl` yalnız `https`.
+- **Kullanım ve istek kaydı** en çok 92 günlük aralık ister. Kişi kimliği, istek metni ve model yanıtı dönmez; yalnız aktör türü, amaç, sonuç, neden kodu, süre, token ve tutar.
+- **Devre kesiciyi kapatma** ekranda görülen dönemi (`epoch`) ister: arada kapanıp yeniden açıldıysa 409.
+- **Test.** `admin-ai.int.test.ts`, `admin-settings.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/ai-admin.unit.test.ts`, `migrations.int.test.ts` (0081), panel `ai.test.ts`.
+
 **Destek görünümü (ADM-08; A-08; 25.12.2026):**
 
 Kod: `apps/api/src/modules/backoffice/support/support.controller.ts`; hesap sahibine haber `apps/api/src/modules/notifications/account-deletion-notice.ts`; analitik temizliği `apps/api/src/modules/identity/support-deletion-cleanup.ts`; şema [41-data-model.md](41-data-model.md) §15.2 (0080).
@@ -3290,13 +3306,13 @@ Kod: `apps/api/src/modules/backoffice/outbound`, hedef denetimi `apps/api/src/pl
 | CSRF | `GET /admin/v1/auth/csrf` + `X-CSRF-Token` zorunlu + `Origin` kontrolü (WEB-03). |
 | Yeniden doğrulama | `POST /admin/v1/auth/reauth`: IdP'ye `prompt=login` ve `max_age=0`. Dönüşte `reauthValidUntil` 5 dk ileri alınır. `x-requires-reauth: true` olan işlemler bu pencere dışında 401 `reauth-required` alır. |
 
-**Yeniden doğrulama isteyen 11 işlem:**
+**Yeniden doğrulama isteyen işlemler** (25.12.2026'da sözleşmede 25 işlem; tam liste `x-requires-reauth: true` satırları). Başlıcaları:
 
 - toplu kaldırma;
 - bayrak ve ayar değişikliği;
 - yapılandırma geri alma;
 - sıralama sürümü etkinleştirme;
-- AI bütçesi;
+- AI bütçesi, model fiyatı ve anlatım devre kesicisini kapatma;
 - rol değişikliği talebi ve onayı;
 - admin devre dışı bırakma;
 - maskesiz e-posta görüntüleme;

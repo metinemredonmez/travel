@@ -1,5 +1,6 @@
 'use client';
 // A-10 Ayarlar ekranının ortak parçaları (ADM-09): anahtarın adı, değerin okunur hâli ve gerekçe alanı.
+import { useBudgetSummary } from '@/components/ai/budget';
 import { useCatalog } from '@/components/catalog/hooks';
 import type { ReasonInput } from '@/components/catalog/ui';
 import type { ConfigVersion, FeatureFlag, Setting } from '@/lib/api';
@@ -8,6 +9,7 @@ import { type FlagKey, type SettingKey, REASON_MAX, REASON_MIN, windowUnit } fro
 export function useSettingsText() {
   const { t, number, time } = useCatalog();
   const p = t.settings;
+  const budget = useBudgetSummary();
   const window = (seconds: number): string => {
     const unit = windowUnit(seconds);
     return unit === null ? p.rates.seconds(number(seconds)) : p.rates.windows[unit];
@@ -23,7 +25,7 @@ export function useSettingsText() {
       const parts = Object.entries(o).map(([k, limits]) => `${p.rates.classes[k] ?? k}: ${(Array.isArray(limits) ? limits : []).map((n) => number(Number(n))).join(' / ')}`);
       return parts.length === 0 ? p.rates.allUsual : parts.join(', ');
     }
-    return JSON.stringify(raw);
+    return (v.key === 'ai.budget' ? budget(raw) : null) ?? JSON.stringify(raw);
   };
   const lastChange = (x: FeatureFlag | Setting): string => (x.updatedBy === null ? p.initial : p.lastChange(x.updatedByName ?? '—', time(x.updatedAt)));
   const reason: ReasonInput = { label: p.reason, hint: p.reasonHint, required: true, min: REASON_MIN, max: REASON_MAX };

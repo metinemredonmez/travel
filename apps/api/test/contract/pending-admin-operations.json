@@ -1,5 +1,1 @@
-[
-  "GET /admin/v1/ai/budget",
-  "GET /admin/v1/ai/usage",
-  "PUT /admin/v1/ai/budget"
-]
+[]

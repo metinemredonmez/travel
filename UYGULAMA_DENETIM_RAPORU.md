@@ -2073,7 +2073,7 @@ Ekran görüntüleri: `docs/denetim/2026-12-25/adm-09-1-bayraklar.jpg` … `adm-
 ### Kalan
 
 - Davet e-postasının ticari ileti sayılıp sayılmadığı sorulacak (G-119) **[HUKUK-UZMAN]**. İlk gerçek davetten önce gerekir.
-- AI günlük bütçesi (PRD ADM-09 AC2) ADM-11'de.
+- AI günlük bütçesi (PRD ADM-09 AC2) ADM-11'de (25.12.2026'da bitti, §35).
 - Listeden çıkarılan adres yeniden yazılırsa çıkarılmış kalır; yönetici geri alabilir (Varsayım).
 
 ## 34. Kullanıcı ve plan desteği (ADM-08; 25.12.2026)
@@ -2117,6 +2117,52 @@ Ekran görüntüleri: `docs/denetim/2026-12-25/adm-08-1-giris.jpg` … `adm-08-9
 
 - Adresin gösterilmesinin hukuki sebebi ve kişiye haber verilip verilmeyeceği sorulacak (G-120) **[HUKUK-UZMAN]**. İlk gerçek destek talebinden önce gerekir.
 - Destek taleplerinin kendisi panelde tutulmaz; yalnız dışarıdaki kaydın numarası yazılır (Varsayım).
+
+## 35. AI yönetimi (ADM-11; 25.12.2026)
+
+Ortam: yerel `api-admin`, api, AI servisi, PostgreSQL ve Valkey; başsız Chrome. AI servisi gerçekten çalıştı ama modele bağlı değildi: hiçbir ücretli çağrı yapılmadı.
+Çağrı kayıtları ve fiyat örnektir (`seed-operations.ts`). Hesaplar: yönetici, doğrulayıcı, veri giren ve destek.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-15 Durum | Servis açıkken, model ve bayrak kapalıyken | "Çalışıyor" yazıyor; "Model bağlı değil" ve "bayrak kapalı" engelleri nedeniyle söyleniyor. Eval ölçütleri tabloda |
+| A-15 Durum, devre kesici | Kesici veritabanından açıldı, panelden kapatıldı | Açıldığı an ve sayılar görünüyor; kapatma gerekçe istiyor, kapatanı ve nedeni yazıyor |
+| A-15 Kullanım | Gün, amaç ve neden tabloları; satırdan kayda geçiş | Satıra basınca Çağrılar sekmesi o süzgeçle açılıyor |
+| A-15 Çağrılar | Süzgeç, ayrıntı, CSV, elle bozulmuş adres | Metin ve kişi yok; bozuk adres yok sayılıyor |
+| A-15 Bütçe | "1.500" gibi iki anlamlı yazım, ayı aşan gün, kayıt, aynı değer | Hata alanın altında; onay penceresinde yalnız değişen sınırlar ve yükselme uyarısı var; değişiklik yoksa kayıt yok |
+| A-15 Bütçe, çakışma | Aynı anda başka sekmeden değişiklik | Üzerine yazmadı; iki tarafın da değiştirdiği alanı kişi seçiyor, ötekiler korundu |
+| Bütçe geçmişi | `/ayarlar#gecmis/ai.budget`, "Bu değere dön" | Sürümler, kişi ve gerekçe okunuyor; dönüş çalışıyor |
+| A-15 Fiyatlar | Boş form, on kat sıçrayan fiyat, yeni fiyat | Eksik alan söyleniyor; birim uyarısı çıkıyor; yeni fiyat eskisini kapattı |
+| Uyarılar | Bayrak açık, bütçenin %91'i dolu | A-01 kartı "Bakılmalı"; zilde "AI günlük bütçesinin %91 kadarı kullanıldı" |
+| A-14 Sistem | AI servisi kartı | Yedi kart tek satırda; AI servisi açıkken "Çalışıyor", servisler kapatılınca "Bilinmiyor" (ekran görüntüsü kapalıyken alındı) |
+| Roller | Doğrulayıcı, veri giren, destek | Menüde yok; adresi elle yazınca "rolünüz yok"; sekiz uç 403 |
+| İngilizce | Beş sekme | Türkçe kalmış yazı yok |
+| Ağ ve günlük | Bütün tur | Beklenen 401 (giriş öncesi), 403 (rol denemesi) ve 409 (çakışma) dışında hata yok |
+
+**Tur ve testlerde bulunup düzeltilenler:**
+- **İmza anahtarı değişince AI servisi hazır olamıyordu.** Referans paketinin içeriği aynı kaldığı için paket yeni anahtarla yeniden imzalanmıyordu. Artık imza geçerli değilse paket yeniden yazılıyor; testi eklendi.
+- **Boş bütçe çubuğu dolu görünüyordu.** Çubuğun zemini doluluk rengindeydi; nötr yapıldı.
+- **Model hiç seçilmemişken "Model fiyatı yok" yazıyordu.** Ayrı bir engel oldu: "model seçilmedi".
+- **Eski fiyat satırlarında da "Kullanılan model" etiketi vardı.** Artık yalnız geçerli fiyatta.
+- **Kapalı devre kesicide "Açıldı" yazıyordu.** "Son açılma" oldu.
+- **Sistem durumunda yedinci kart alt satırda tek kalıyordu.** Yedi sütun oldu.
+
+**Testler:** API birim ve sözleşme 463/463, API entegrasyon 500/500, veritabanı 105/105 (yedek rolü sınaması yerelde atlandı), panel 115/115, AI servisi pytest 188/188, eval kapısı geçti. CI sonucu bekleniyor.
+
+Ekran görüntüleri: `docs/denetim/2026-12-25/adm-11-1-durum.jpg` … `adm-11-14-sistem.jpg`. Tutarlar, sağlayıcı ve model adı örnektir.
+
+### Test edilmedi
+
+- Gerçek model ve gerçek harcama: sağlayıcı seçilmedi, anahtar yok.
+- Devre kesicinin gerçek trafikle açılması tarayıcıda denenmedi; api üzerinden test edildi (`assistant-narrate.int`).
+- Koyu tema bu ekranda ayrıca gezilmedi. Üretim sunucusu; Safari ve Firefox.
+
+### Kalan
+
+- Bütçe sayıları ve fiyatta ikinci onay sahip kararı bekliyor (G-121).
+- Uyarılar yalnız panelde; e-postayla alarm yok (P-08).
 
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { FeatureFlag, RateLimitClass, Setting } from './api';
 import { rankingEn, rankingTr, settingsEn, settingsTr } from './i18n-settings.ts';
 import {
-  currentOf, FLAG_KEYS, heldByMaster, legalWarning, percent, pointDiff, raisesMinimum, rateForm, readRates, readWeights, REASON_MAX, REASON_MIN, RESULT_LIMITS, resultForm, sameValue, sameWeights,
+  currentOf, FLAG_KEYS, heldByMaster, HISTORY_KEYS, legalWarning, percent, pointDiff, raisesMinimum, rateForm, readRates, readWeights, REASON_MAX, REASON_MIN, RESULT_LIMITS, resultForm, sameValue, sameWeights,
   SETTING_KEYS, versionValue, weightForm, WEIGHTS, windowUnit,
 } from './settings.ts';
 
@@ -91,7 +91,10 @@ test('kod listeleri ve sınırlar sözleşmeyle, istek sınıflarının adı sun
   type Prop = { enum?: string[]; minimum?: number; maximum?: number; minLength?: number; maxLength?: number };
   const { components: { schemas } } = yaml.parse(readFileSync(join(ROOT, 'docs', '43-openapi-admin.yaml'), 'utf8')) as { components: { schemas: Record<string, { properties: Record<string, Prop> }> } };
   assert.deepEqual([...FLAG_KEYS].sort(), schemas['FeatureFlag']?.properties['key']?.enum?.sort());
-  assert.deepEqual([...SETTING_KEYS].sort(), schemas['Setting']?.properties['key']?.enum?.sort());
+  // AI bütçesi A-15'te düzenlenir, geçmişi A-10'da da görünür (ADM-11).
+  assert.deepEqual([...SETTING_KEYS, 'ai.budget'].sort(), schemas['Setting']?.properties['key']?.enum?.sort());
+  assert.deepEqual([...HISTORY_KEYS].sort(), [...FLAG_KEYS, ...SETTING_KEYS, 'ai.budget'].sort());
+  for (const p of [settingsTr, settingsEn]) for (const key of HISTORY_KEYS) assert.ok(Object.hasOwn(p.flags, key) || Object.hasOwn(p.names, key), key);
   assert.deepEqual([...WEIGHTS].sort(), Object.keys(schemas['RankingWeights']?.properties ?? {}).sort());
   for (const [key, { min, max }] of Object.entries(RESULT_LIMITS)) {
     const p = schemas['RadarResultLimits']?.properties[key];
