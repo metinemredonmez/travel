@@ -8807,7 +8807,7 @@ paths:
                 createdAt: "2026-12-11T09:30:00Z"
                 expiresAt: "2026-12-25T09:30:00Z"
                 lastUsedAt: null
-                url: "https://staging.example.internal/borc#BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                url: "https://staging.example.internal/borc#example-borc-baglantisi-yer-tutucusu-000001"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -8912,7 +8912,7 @@ paths:
               ac:
                 summary: "Bağlantıyı aç"
                 value:
-                  token: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                  token: "example-borc-baglantisi-yer-tutucusu-000001"
       responses:
         "200":
           description: "Üyenin borç durumu."
@@ -8996,7 +8996,7 @@ paths:
               sent:
                 summary: "Mert gönderdi"
                 value:
-                  token: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                  token: "example-borc-baglantisi-yer-tutucusu-000001"
                   toMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                   amountKurus: 400000
       responses:
@@ -9074,7 +9074,7 @@ paths:
               confirm:
                 summary: "Aldım"
                 value:
-                  token: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                  token: "example-borc-baglantisi-yer-tutucusu-000001"
                   action: "confirm"
                   version: 1
       responses:
