@@ -19,7 +19,7 @@ const NAV = [
   { href: '/planlar', label: 'Planlarım' },
 ] as const;
 
-function Account() {
+function Account({ business }: { business: boolean }) {
   const { me, signOut } = useSession();
   const path = usePathname();
   const router = useRouter();
@@ -44,6 +44,7 @@ function Account() {
       <div className="st-menu-panel">
         <Link href="/hesap">Hesabım</Link>
         <Link href="/radar#aramalarim">Aramalarım</Link>
+        {business ? <Link href="/isletme">İşletme paneli</Link> : null}
         <button type="button" onClick={() => void signOut().then((ok) => { setFailed(!ok); if (ok) router.push('/'); })}>Çıkış yap</button>
         {failed ? <p role="alert" className="st-error st-small">Çıkış yapılamadı. Yeniden dene.</p> : null}
       </div>
@@ -72,7 +73,7 @@ function Bell() {
   );
 }
 
-function Header() {
+function Header({ business }: { business: boolean }) {
   const path = usePathname();
   return (
     <header className="st-header">
@@ -84,18 +85,19 @@ function Header() {
           ))}
         </nav>
         <Bell />
-        <Account />
+        <Account business={business} />
       </div>
     </header>
   );
 }
 
-export function SiteShell({ children }: { children: ReactNode }) {
+/** `business`: işletme paneli açık (G-107); bağlantıları yalnız o zaman görünür. */
+export function SiteShell({ children, business = false }: { children: ReactNode; business?: boolean }) {
   return (
     <MeProvider>
       <div className="tr-auth site">
         <a className="st-skip" href="#icerik">İçeriğe geç</a>
-        <Header />
+        <Header business={business} />
         <main id="icerik" tabIndex={-1} className="st-main"><div className="st-wrap st-stack"><ClosingNotice />{children}</div></main>
         <footer className="st-footer">
           <div className="st-wrap">
@@ -107,6 +109,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
             <Link href="/cerezler">Çerezler</Link>
             <Link href="/kosullar">Hizmet sözleşmesi</Link>
             <Link href="/iletisim">İletişim</Link>
+            {business ? <Link href="/isletme">Tesisini ekle</Link> : null}
             <ThemeButton />
           </div>
         </footer>

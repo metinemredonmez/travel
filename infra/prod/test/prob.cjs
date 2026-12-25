@@ -119,6 +119,8 @@ module.exports.unit = async (name) => {
   expect('site önbelleğine yazma', canWrite(`${APP}/apps/web/.next/cache`, name), name === 'web');
   expect('medya okuma', can(() => fs.readFileSync(`${MEDIA}/ortak`)), name !== 'web');
   expect('medyaya yazma', canWrite(MEDIA, name), name === 'admin' || name === 'worker');
+  // API yalnız taranmamış yüklemenin dizinine yazar (işletme belgesi, G-107).
+  expect('karantinaya yazma', canWrite(`${MEDIA}/quarantine`, name), name !== 'web');
   expect('NoNewPrivs', field('NoNewPrivs'), relaxed ? '0' : '1');
   expect('yetki kümesi (etkin)', field('CapEff'), '0000000000000000');
   if (!relaxed) expect('yetki kümesi (sınır)', field('CapBnd'), '0000000000000000');

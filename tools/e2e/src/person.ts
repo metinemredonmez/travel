@@ -11,6 +11,8 @@ export const run = randomBytes(4).toString('hex');
 export const mail = (who: string): string => `${who}.${run}@example.test`;
 
 let browser: Promise<Browser> | undefined;
+/** Örnek tesislerin adları (packages/db/src/seed-synthetic.ts); arama sonucunda ve haritada bunlardan biri görünür. */
+export const SAMPLE = /(Göl Kenarı Bungalov|Orman Kampı|ATV Parkuru|Göl Manzaralı Kafe|Longoz Patikası|Deniz Kenarı Glamping)/;
 export const PHONE = { width: 390, height: 844, mobile: true } as const;
 const open: Page[] = [];
 export async function person(view?: { width: number; height: number; mobile?: boolean }): Promise<Page> {

@@ -212,7 +212,7 @@ test('plan oylaması (AC1–AC3, AC5): tesis ve grup araması planı; kart grubu
   assert.ok(bungalow && glamping && campOption);
   assert.deepEqual(
     [bungalow.label, glamping.label, campOption.label],
-    ['[TEST] Göl Kenarı Bungalov', '[TEST] Deniz Kenarı Glamping', '[TEST] Orman Kampı'],
+    ['Göl Kenarı Bungalov', 'Deniz Kenarı Glamping', 'Orman Kampı'],
   );
   for (const o of poll.options) {
     assert.deepEqual([o.startDate, o.endDate, o.infoChanged], [null, null, false]);
@@ -291,7 +291,7 @@ test('seçenek ekleme (AC1, AZ-04): kendi araması ve planın grup araması kayn
   assert.equal(r.status, 201, JSON.stringify(r.body));
   pollValid(r.body);
   const atv = r.body.options[0];
-  assert.deepEqual([atv?.label, atv?.planSnapshot?.perPerson, atv?.planSnapshot?.weather, atv?.planSnapshot?.licenseNumber], ['[TEST] ATV Parkuru', null, null, null]);
+  assert.deepEqual([atv?.label, atv?.planSnapshot?.perPerson, atv?.planSnapshot?.weather, atv?.planSnapshot?.licenseNumber], ['ATV Parkuru', null, null, null]);
   assert.ok((atv?.planSnapshot?.longestDriveMinutes ?? -1) > 0);
   const pollId = r.body.id;
 

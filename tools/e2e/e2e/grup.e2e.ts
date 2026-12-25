@@ -2,7 +2,7 @@
 // katıl → oyla → karar → masraf → borcu gönder ve onayla.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mail, person, PHONE, signIn, step } from '../src/person.ts';
+import { mail, person, PHONE, SAMPLE, signIn, step } from '../src/person.ts';
 import { tour } from '../src/tour.ts';
 
 const day = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -14,7 +14,7 @@ test('grup planı: davetten hesaplaşmaya', async () => {
 
   await step('organizatör planı açar', async () => {
     await signIn(org, mail('organizator'), '/tesisler');
-    await org.click('link', /\[TEST\]/);
+    await org.click('link', SAMPLE);
     await org.at(/^\/tesisler\/[0-9a-f-]{36}$/);
     await org.click('button', 'Grupla planla');
     await org.fill('Yeni planın adı', 'Bahar kampı');

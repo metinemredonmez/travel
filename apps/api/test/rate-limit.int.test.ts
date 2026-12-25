@@ -10,7 +10,7 @@ import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.j
 import type { Db } from '../src/platform/database.js';
 import { DEFAULT_POLICIES, rateSubject } from '../src/platform/rate-limit.js';
 import { DATABASE } from '../src/platform/tokens.js';
-import { asOwner, migrateTestDb } from './support/db.js';
+import { asOwner, dbNow, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 import { roomInWindow } from './support/rate-window.js';
@@ -42,7 +42,7 @@ after(async () => {
 
 test('sınıf sınırı aşılınca 429 rate-limited; başlıklar ve gövde spec’e uyar; olay pencere başına bir kez', async () => {
   await roomInWindow();
-  const since = new Date();
+  const since = await dbNow();
   const base = await start({ RATE_LIMIT_OVERRIDES: JSON.stringify({ read: [{ limit: 3, windowSeconds: 3600 }] }) });
   const remaining: string[] = [];
   for (let i = 0; i < 3; i++) {

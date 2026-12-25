@@ -24,6 +24,7 @@ function writePref(key: string, value: string): void {
 
 const titles = {
   login: ['Giriş yap veya kaydol', 'Sign in or sign up'],
+  business: ['İşletme girişi', 'Business sign-in'],
   link: ['Giriş bağlantısı', 'Sign-in link'],
   oidc: ['Giriş tamamlanıyor', 'Completing sign-in'],
   confirm: ['Kampanya e-postası izni', 'Confirm marketing emails'],
@@ -48,6 +49,19 @@ const LOGIN_CAPTIONS: Record<Lang, { title: string; lead: string }[]> = {
     { title: 'Your weekend plans in one place', lead: 'Camps, bungalows and activities, together with verified data.' },
     { title: 'Check before you set off', lead: 'Each place shows when its details were last verified.' },
     { title: 'Book through the place itself', lead: 'This site takes no payments.' },
+  ],
+};
+/** İşletme girişi: panelin bugün gerçekten yaptığı işler (docs/58 §1). */
+const BUSINESS_CAPTIONS: Record<Lang, { title: string; lead: string }[]> = {
+  tr: [
+    { title: 'Tesisini kendin yönet', lead: 'Başvurunu gönder, belgeni yükle, sonucu buradan izle.' },
+    { title: 'Bilgiler doğrulanmış kalır', lead: 'Her değişiklik yayımlanmadan önce ekibimizin onayından geçer.' },
+    { title: 'Başvuru ücretsiz', lead: 'Senden e-postayla şifre, kod ya da belge istemeyiz.' },
+  ],
+  en: [
+    { title: 'Manage your own place', lead: 'Apply, upload your document and follow the result here.' },
+    { title: 'Details stay verified', lead: 'Our team approves every change before it is published.' },
+    { title: 'Applying is free', lead: 'We never ask for a password, code or document by email.' },
   ],
 };
 const MOTION: Record<Lang, { pause: string; play: string }> = {
@@ -114,14 +128,14 @@ export function AuthPage({ photo, video, page, children }: {
       <AuthCardLayout
         photo={photo}
         {...(video === undefined ? {} : { video })}
-        {...(page === 'login' ? { photos: LOGIN_PHOTOS, captions: LOGIN_CAPTIONS[lang], motionLabels: MOTION[lang] } : {})}
+        {...(page === 'login' || page === 'business' ? { photos: LOGIN_PHOTOS, captions: (page === 'login' ? LOGIN_CAPTIONS : BUSINESS_CAPTIONS)[lang], motionLabels: MOTION[lang] } : {})}
         lang={lang}
         className="tr-auth"
         tools={<Preferences lang={lang} dark={dark} onLanguage={onLanguage} onTheme={onTheme} />}
         brand={<a className="ac-home" href="/"><span className="ap-mark" aria-hidden>b</span>birezerve</a>}
       >
         {/* Giriş formunun başlığı adımına göre değişir; başlığı kendisi yazar. */}
-        {page === 'login' || page === 'oidc' ? null : <h1>{title}</h1>}
+        {page === 'login' || page === 'business' || page === 'oidc' ? null : <h1>{title}</h1>}
         {children}
       </AuthCardLayout>
     </Language.Provider>

@@ -11,6 +11,7 @@
 //   olayı da silinemez, son yedi günde örnek yoksa yazılır);
 //   günlük sayaçlar gerçek sayaçlarla aynı satırdadır, yalnız boş gün doldurulur.
 import { latLngToCell } from 'h3-js';
+import { BUSINESS_MEDIA, clearBusinessSamples, seedBusinessSamples } from './seed-business.ts';
 import { SAMPLE_IDS, seedCatalogSamples, writeSampleMedia } from './seed-catalog.ts';
 import { type SeedOptions, type SeedQuery as Q, SYNTHETIC_IDS as S, seedSynthetic } from './seed-synthetic.ts';
 
@@ -39,6 +40,7 @@ const CLICKED: readonly (readonly [string, number])[] = [
 /** AI örnekleri (ADM-11, A-15): uydurma sağlayıcının kapanmış ve geçerli fiyatı. Gerçek bir sağlayıcının fiyatı değildir. */
 const AI_PRICES = [id(0x800001), id(0x800002)];
 const AI_PROVIDER = 'ornek';
+const RANKING_REASON = 'Kış için hava ağırlığı artırıldı';
 
 /** Çıkış ilçeleri (ilki en sık) ve bölgeler: arama örnekleri. */
 const ORIGINS = [S.districtKadikoy, S.districtUskudar, S.districtBesiktas, S.districtIzmit];
@@ -51,18 +53,19 @@ export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'> & { me
   if (opts.profile === 'staging') return seedSynthetic(opts);
   await seedSynthetic({ ...opts, extra: { clear: clearOperations, seed: seedOperations } });
   const log = opts.log ?? console.log;
-  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis, bildirim, doğa uyarısı');
-  if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir))} dosya`);
+  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis, bildirim, doğa uyarısı, işletme başvurusu');
+  if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir, BUSINESS_MEDIA))} dosya`);
 }
 
 /** Önceki yüklemenin satırları. Plan kararı sentetik tesise bağlıdır: tesis silinmeden ÖNCE çağrılır. */
 async function clearOperations(q: Q): Promise<void> {
+  await clearBusinessSamples(q);
   await q('DELETE FROM ledger.expense WHERE trip_id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM trips.trip WHERE id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM identity.deletion_request WHERE subject_id = ANY($1::uuid[])', [SUPPORT_USERS]);
   await q('DELETE FROM identity.app_user WHERE id = ANY($1::uuid[])', [SUPPORT_USERS]);
   await q(`DELETE FROM radar.radar_search WHERE request_id LIKE 'synthetic-%'`);
-  await q(`DELETE FROM catalog.place_question_count WHERE place_id IN (SELECT id FROM catalog.place WHERE name LIKE '[TEST]%')`);
+  await q(`DELETE FROM catalog.place_question_count WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)`);
   // E-postanın işi kuyrukta e-posta kimliğiyle durur: önce iş geçmişi, sonra e-posta.
   await q(`DELETE FROM platform.job_run WHERE job_id LIKE 'synthetic-%'
               OR job_id IN (SELECT e.id::text FROM notifications.email_outbox e WHERE e.dedupe_key LIKE 'synthetic-%')`);
@@ -81,13 +84,13 @@ async function clearOperations(q: Q): Promise<void> {
     [`${PREFIX}%`, `%${MAIL}`],
   );
   // 0079 geri alınıp yeniden uygulanınca satırın kimliği değişir: örnek taslak gerekçesinden de tanınır.
-  await q(`DELETE FROM radar.ranking_version WHERE status = 'draft' AND (id::text LIKE $1 OR reason LIKE '[TEST]%')`, [`${PREFIX}%`]);
+  await q(`DELETE FROM radar.ranking_version WHERE status = 'draft' AND (id::text LIKE $1 OR reason = $2)`, [`${PREFIX}%`, RANKING_REASON]);
   // Sağlayıcı (0077): denemede girilen anahtar kalır, örnek partner bağı ve örnek satırlar gider.
   await q('UPDATE outbound.provider SET partner_id = NULL, enabled = false WHERE partner_id = ANY($1::uuid[])', [PARTNERS]);
   await q(`DELETE FROM outbound.provider_booking WHERE event_ref LIKE 'ornek-%'`);
   await q(`DELETE FROM outbound.provider_call WHERE tracking_id LIKE 'ornek-%'`);
   await q('DELETE FROM outbound.provider_request WHERE id::text LIKE $1', [`${PREFIX}%`]);
-  await q(`DELETE FROM outbound.provider_destination WHERE name LIKE '[TEST]%'`);
+  await q(`DELETE FROM outbound.provider_destination WHERE ref LIKE '99000%'`);
   // Yerel denemede örnek partnere eklenen bağlantı da gider; partner başka türlü silinemez.
   await q('DELETE FROM outbound.outbound_click WHERE link_id = ANY($1::uuid[])', [[...OUTBOUND_LINKS, ...PRODUCTS.map(([link]) => link), ...CLICKED.map(([link]) => link)]]);
   await q('DELETE FROM outbound.outbound_link WHERE id = ANY($1::uuid[]) OR partner_id = ANY($2::uuid[])', [OUTBOUND_LINKS, PARTNERS]);
@@ -114,6 +117,7 @@ async function clearOperations(q: Q): Promise<void> {
 
 async function seedOperations(q: Q): Promise<void> {
   await seedCatalogSamples(q);
+  await seedBusinessSamples(q);
   await jobs(q);
   await deliveries(q);
   await trips(q);
@@ -148,8 +152,8 @@ const AI_COUNTS = `
 async function assistantCalls(q: Q): Promise<void> {
   await q(
     `INSERT INTO assistant.model_price (id, provider, model_id, input_micros_per_mtok, output_micros_per_mtok, cache_read_micros_per_mtok, region_multiplier, source_url, verified_at, valid_from, valid_to, created_by_admin_id, reason) VALUES
-       ($1, $3, 'ornek-kucuk-1', 300000, 1800000, NULL, 1.000, 'https://ornek.invalid/fiyatlar', now() - interval '21 days', now() - interval '20 days', now() - interval '6 days', $4, '[TEST] İlk fiyat, örnek kayıt.'),
-       ($2, $3, 'ornek-kucuk-1', 250000, 1500000, 25000, 1.000, 'https://ornek.invalid/fiyatlar', now() - interval '7 days', now() - interval '6 days', NULL, $4, '[TEST] Sağlayıcı fiyatı düşürdü, örnek kayıt.')
+       ($1, $3, 'ornek-kucuk-1', 300000, 1800000, NULL, 1.000, 'https://ornek.invalid/fiyatlar', now() - interval '21 days', now() - interval '20 days', now() - interval '6 days', $4, 'İlk fiyat, örnek kayıt.'),
+       ($2, $3, 'ornek-kucuk-1', 250000, 1500000, 25000, 1.000, 'https://ornek.invalid/fiyatlar', now() - interval '7 days', now() - interval '6 days', NULL, $4, 'Sağlayıcı fiyatı düşürdü, örnek kayıt.')
      ON CONFLICT DO NOTHING`,
     [AI_PRICES[0], AI_PRICES[1], AI_PROVIDER, S.adminSubmitter],
   );
@@ -195,11 +199,11 @@ async function assistantCalls(q: Q): Promise<void> {
 async function natureAlerts(q: Q): Promise<void> {
   // [sıra, tür, önem, başlık, açıklama, kaç gün önce başladı, kaç gün sürer, durum, ilçeler]
   const rows: readonly (readonly [number, string, string, string, string | null, number, number, string, readonly string[]])[] = [
-    [1, 'forest_ban', 'critical', '[TEST] Ormana giriş yasağı', 'Örnek kayıt: ateş yakmak ve ormanda konaklamak yasak.', 5, 60, 'active', [S.districtKartepe, S.districtIzmit]],
-    [2, 'fire_risk', 'warning', '[TEST] Yangın riski yüksek', null, 1, 10, 'active', [S.districtDemirkoy]],
-    [3, 'protected_area', 'info', '[TEST] Koruma alanında rehbersiz yürüyüş yok', 'Örnek kayıt: longoz ormanında yalnız işaretli yol.', 90, 180, 'active', [S.districtDemirkoy]],
-    [4, 'road_closed', 'warning', '[TEST] Yayla yolu kapalı', null, 20, 12, 'active', [S.districtKartepe]],
-    [5, 'road_closed', 'info', '[TEST] Göl çevresinde yol çalışması', null, 3, 14, 'cancelled', [S.districtSapanca]],
+    [1, 'forest_ban', 'critical', 'Ormana giriş yasağı', 'Ateş yakmak ve ormanda konaklamak yasak.', 5, 60, 'active', [S.districtKartepe, S.districtIzmit]],
+    [2, 'fire_risk', 'warning', 'Yangın riski yüksek', null, 1, 10, 'active', [S.districtDemirkoy]],
+    [3, 'protected_area', 'info', 'Koruma alanında rehbersiz yürüyüş yok', 'Longoz ormanında yalnız işaretli yol.', 90, 180, 'active', [S.districtDemirkoy]],
+    [4, 'road_closed', 'warning', 'Yayla yolu kapalı', null, 20, 12, 'active', [S.districtKartepe]],
+    [5, 'road_closed', 'info', 'Göl çevresinde yol çalışması', null, 3, 14, 'cancelled', [S.districtSapanca]],
   ];
   for (const [n, kind, severity, title, detail, ago, days, status, districts] of rows) {
     await q(
@@ -211,7 +215,7 @@ async function natureAlerts(q: Q): Promise<void> {
   }
   await q(
     `INSERT INTO catalog.nature_alert (id, kind, severity, title, starts_on, ends_on, source, source_url, origin, external_id, event_point, radius_km, magnitude, occurred_at)
-     VALUES ($1, 'earthquake', 'info', '[TEST] 4,6 büyüklüğünde deprem', current_date - 1, current_date + 2, 'EMSC-CSEM SeismicPortal (CC BY 4.0)', 'https://www.seismicportal.eu', 'emsc',
+     VALUES ($1, 'earthquake', 'info', '4,6 büyüklüğünde deprem', current_date - 1, current_date + 2, 'EMSC-CSEM SeismicPortal (CC BY 4.0)', 'https://www.seismicportal.eu', 'emsc',
              'synthetic-1', ext.ST_SetSRID(ext.ST_MakePoint(30.4, 40.8), 4326)::ext.geography, 50, 4.6, now() - interval '1 day')`,
     [id(0x86000f)],
   );
@@ -272,10 +276,10 @@ async function jobs(q: Q): Promise<void> {
   // Komutlar silinmez ve değişmez: bir kez yazılır, zamanı ilk yüklemenin zamanıdır.
   await q(
     `INSERT INTO platform.job_command (id, queue, kind, job_run_id, job_id, reason, status, requested_by_admin_id, created_at, claimed_at, finished_at, result_code, affected)
-     VALUES ($1, 'weather-prewarm', 'pause', NULL, NULL, '[TEST] Hava servisi bakımda, çağrılar durdurulsun.', 'done', $5, now() - interval '6 hours', now() - interval '6 hours', now() - interval '6 hours', 'paused', NULL),
-            ($2, 'weather-prewarm', 'resume', NULL, NULL, '[TEST] Bakım bitti, kuyruk yeniden açılsın.', 'done', $5, now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours', 'resumed', NULL),
-            ($3, 'email-send', 'retry_job', $6::text::uuid, $6::text, '[TEST] Sunucu döndü, ileti yeniden denensin.', 'failed', $5, now() - interval '3 hours', now() - interval '3 hours', now() - interval '3 hours', 'job_not_found', NULL),
-            ($4, 'iys-sync', 'run_now', NULL, NULL, '[TEST] Gün sonu aktarımı beklemeden çalışsın.', 'expired', $5, now() - interval '1 day', NULL, now() - interval '23 hours 50 minutes', 'not_claimed', NULL)
+     VALUES ($1, 'weather-prewarm', 'pause', NULL, NULL, 'Hava servisi bakımda, çağrılar durdurulsun.', 'done', $5, now() - interval '6 hours', now() - interval '6 hours', now() - interval '6 hours', 'paused', NULL),
+            ($2, 'weather-prewarm', 'resume', NULL, NULL, 'Bakım bitti, kuyruk yeniden açılsın.', 'done', $5, now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours', 'resumed', NULL),
+            ($3, 'email-send', 'retry_job', $6::text::uuid, $6::text, 'Sunucu döndü, ileti yeniden denensin.', 'failed', $5, now() - interval '3 hours', now() - interval '3 hours', now() - interval '3 hours', 'job_not_found', NULL),
+            ($4, 'iys-sync', 'run_now', NULL, NULL, 'Gün sonu aktarımı beklemeden çalışsın.', 'expired', $5, now() - interval '1 day', NULL, now() - interval '23 hours 50 minutes', 'not_claimed', NULL)
      ON CONFLICT (id) DO NOTHING`,
     [id(0x101), id(0x102), id(0x103), id(0x104), S.adminApprover, id(0x204)],
   );
@@ -286,20 +290,20 @@ async function reports(q: Q): Promise<void> {
   type Closed = readonly ['resolved' | 'rejected', 'content_removed' | 'data_corrected' | 'no_action' | 'duplicate', string | null, number];
   // [sıra, tesis, kaynak, neden, öncelik, bildiren, alındı (saat önce), üstlenen, metin, yazı no, uyarılar, kapanış [durum, sonuç, not, saat önce]]
   const rows: readonly (readonly [number, string, string, string, string, number | null, number, string | null, string | null, string | null, readonly string[], Closed | null])[] = [
-    [1, S.placeGlamping, 'official_notice', 'official', 'p0', null, 26, S.adminApprover, '[TEST] Tesisin belgesi iptal edildi; ilanın yayından kaldırılması isteniyor.', '[TEST] KEP-2026/1187', ['received', 'warning', 'alarm', 'breached'], null],
-    [2, S.placeBungalow, 'official_notice', 'official', 'p0', null, 21, null, '[TEST] Tesis adı ve belge numarası hakkında bilgi isteniyor.', '[TEST] E-2026/40412', ['received', 'warning', 'alarm'], null],
-    [3, S.placeCamp, 'official_notice', 'official', 'p0', null, 2, null, null, '[TEST] E-2026/40533', ['received'], null],
-    [4, S.placeBungalow, 'user', 'license', 'p1', 1, 30, S.adminApprover, '[TEST] Tabelada başka bir belge numarası yazıyor.', null, ['received'], null],
-    [5, S.placeGlamping, 'guest', 'license', 'p1', 2, 5, null, '[TEST] Belge numarasını sorguladım, kayıt bulunamadı.', null, ['received'], null],
-    [6, S.placeBungalow, 'user', 'price', 'p2', 1, 23, null, '[TEST] Hafta sonu fiyatı sitede yazandan yüksek söylendi.', null, [], null],
-    [7, S.placeCamp, 'guest', 'closed', 'p2', 3, 14, null, '[TEST] Kapıda kışın kapalı olduğu yazıyordu.', null, [], null],
-    [8, S.placeAtv, 'user', 'contact', 'p2', 4, 4, null, '[TEST] Telefon numarası başkasına ait.', null, [], null],
+    [1, S.placeGlamping, 'official_notice', 'official', 'p0', null, 26, S.adminApprover, 'Tesisin belgesi iptal edildi; ilanın yayından kaldırılması isteniyor.', 'KEP-2026/1187', ['received', 'warning', 'alarm', 'breached'], null],
+    [2, S.placeBungalow, 'official_notice', 'official', 'p0', null, 21, null, 'Tesis adı ve belge numarası hakkında bilgi isteniyor.', 'E-2026/40412', ['received', 'warning', 'alarm'], null],
+    [3, S.placeCamp, 'official_notice', 'official', 'p0', null, 2, null, null, 'E-2026/40533', ['received'], null],
+    [4, S.placeBungalow, 'user', 'license', 'p1', 1, 30, S.adminApprover, 'Tabelada başka bir belge numarası yazıyor.', null, ['received'], null],
+    [5, S.placeGlamping, 'guest', 'license', 'p1', 2, 5, null, 'Belge numarasını sorguladım, kayıt bulunamadı.', null, ['received'], null],
+    [6, S.placeBungalow, 'user', 'price', 'p2', 1, 23, null, 'Hafta sonu fiyatı sitede yazandan yüksek söylendi.', null, [], null],
+    [7, S.placeCamp, 'guest', 'closed', 'p2', 3, 14, null, 'Kapıda kışın kapalı olduğu yazıyordu.', null, [], null],
+    [8, S.placeAtv, 'user', 'contact', 'p2', 4, 4, null, 'Telefon numarası başkasına ait.', null, [], null],
     [9, S.placeCamp, 'user', 'photo', 'p2', 5, 1, null, null, null, [], null],
-    [10, SAMPLE_IDS.placeSuspended, 'official_notice', 'official', 'p0', null, 500, S.adminApprover, '[TEST] İlanın kaldırılması isteniyor.', '[TEST] KEP-2026/0911', ['received'], ['resolved', 'content_removed', '[TEST] İlan 40 dakika içinde kaldırıldı, yazı cevaplandı.', 499]],
-    [11, S.placeBungalow, 'user', 'contact', 'p2', 6, 80, S.adminApprover, '[TEST] WhatsApp numarası çalışmıyor.', null, [], ['resolved', 'data_corrected', null, 70]],
-    [12, S.placeAtv, 'guest', 'price', 'p2', 7, 120, S.adminApprover, '[TEST] Fiyat çok yüksek.', null, [], ['rejected', 'no_action', '[TEST] Tesis arandı, sitedeki fiyat doğru.', 90]],
-    [13, S.placeBungalow, 'user', 'contact', 'p2', 8, 79, S.adminApprover, '[TEST] Numara kapalı.', null, [], ['rejected', 'duplicate', null, 69]],
-    [14, S.placeCamp, 'user', 'other', 'p2', 1, 200, S.adminApprover, '[TEST] Yol tarifi eski girişe götürüyor.', null, [], ['resolved', 'data_corrected', null, 190]],
+    [10, SAMPLE_IDS.placeSuspended, 'official_notice', 'official', 'p0', null, 500, S.adminApprover, 'İlanın kaldırılması isteniyor.', 'KEP-2026/0911', ['received'], ['resolved', 'content_removed', 'İlan 40 dakika içinde kaldırıldı, yazı cevaplandı.', 499]],
+    [11, S.placeBungalow, 'user', 'contact', 'p2', 6, 80, S.adminApprover, 'WhatsApp numarası çalışmıyor.', null, [], ['resolved', 'data_corrected', null, 70]],
+    [12, S.placeAtv, 'guest', 'price', 'p2', 7, 120, S.adminApprover, 'Fiyat çok yüksek.', null, [], ['rejected', 'no_action', 'Tesis arandı, sitedeki fiyat doğru.', 90]],
+    [13, S.placeBungalow, 'user', 'contact', 'p2', 8, 79, S.adminApprover, 'Numara kapalı.', null, [], ['rejected', 'duplicate', null, 69]],
+    [14, S.placeCamp, 'user', 'other', 'p2', 1, 200, S.adminApprover, 'Yol tarifi eski girişe götürüyor.', null, [], ['resolved', 'data_corrected', null, 190]],
   ];
   const at = (hours: number): string => `${String(hours)} hours`;
   for (const [n, place, source, reason, priority, reporter, got, assignee, text, ref, alerts, closed] of rows) {
@@ -387,7 +391,7 @@ async function deliveries(q: Q): Promise<void> {
   }
   await q(
     `INSERT INTO identity.app_user (id, email_normalized, email_verified_at, display_name, signup_via)
-     SELECT u.id, 'plan.uyesi.' || u.n || $2, now(), '[TEST] Üye ' || u.n, 'admin_seed' FROM unnest($1::uuid[]) WITH ORDINALITY AS u(id, n)
+     SELECT u.id, 'plan.uyesi.' || u.n || $2, now(), 'Üye ' || u.n, 'admin_seed' FROM unnest($1::uuid[]) WITH ORDINALITY AS u(id, n)
      ON CONFLICT (id) DO NOTHING`,
     [USERS, MAIL],
   );
@@ -404,7 +408,7 @@ async function deliveries(q: Q): Promise<void> {
   // Elle çözüm bekleyen iki karar (0087): birinde geçersiz sayma talebi açık, öbürü kişinin sonraki kararını bekletiyor.
   await q(
     `INSERT INTO identity.iys_case (consent_id, attempts, last_attempt_at, void_requested_by_admin_id, void_requested_at, void_reason)
-     VALUES ($1, 5, now() - interval '3 hours', $3, now() - interval '2 hours', '[TEST] Adres kapanmış, İYS kabul etmiyor.'), ($2, 5, now() - interval '5 hours', NULL, NULL, NULL)
+     VALUES ($1, 5, now() - interval '3 hours', $3, now() - interval '2 hours', 'Adres kapanmış, İYS kabul etmiyor.'), ($2, 5, now() - interval '5 hours', NULL, NULL, NULL)
      ON CONFLICT (consent_id) DO NOTHING`,
     [id(0x302), id(0x305), S.adminApprover],
   );
@@ -428,7 +432,7 @@ async function pushes(q: Q): Promise<void> {
   for (const [n, who, type, title, status, attempts, error, ago] of rows) {
     await q(
       `INSERT INTO notifications.notification (id, recipient_user_id, type, title, body, dedupe_key, created_at)
-       VALUES ($1, $2, $3, $4, '[TEST] Örnek bildirim.', 'synthetic-push-' || $5::text, now() - $6::interval)`,
+       VALUES ($1, $2, $3, $4, 'Planında yeni bir gelişme var.', 'synthetic-push-' || $5::text, now() - $6::interval)`,
       [id(0x900100 + n), USERS[who], type, title, n, `${ago} minutes`],
     );
     await q(
@@ -454,13 +458,13 @@ async function trips(q: Q): Promise<void> {
       const [trip, decision, datePoll, planPoll, dateOption, planOption] = [at(0), at(1), at(2), at(3), at(4), at(5)];
       await q(
         `INSERT INTO trips.trip (id, title, status, created_by_user_id, active_member_count, created_at)
-         VALUES ($1, '[TEST] Hafta sonu planı ' || $2::text, 'planning', $3, 3, ${decided} - interval '4 days')`,
+         VALUES ($1, 'Hafta sonu planı ' || $2::text, 'planning', $3, 3, ${decided} - interval '4 days')`,
         [trip, String(n), USERS[0]],
       );
       for (const [m, user] of USERS.entries()) {
         await q(
           `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES ($1, $2, $3, $4, $5, 'going')`,
-          [at(8 + m), trip, user, `[TEST] Üye ${String(m + 1)}`, m === 0 ? 'organizer' : 'member'],
+          [at(8 + m), trip, user, `Üye ${String(m + 1)}`, m === 0 ? 'organizer' : 'member'],
         );
       }
       await q(
@@ -561,7 +565,7 @@ async function placeQuestions(q: Q): Promise<void> {
     `INSERT INTO catalog.place_question_count (day, place_id, topic, asked, unanswered)
      SELECT (now() AT TIME ZONE 'Europe/Istanbul')::date - d, p.id, t.topic, x.asked, least(x.asked, CASE WHEN t.known THEN CASE WHEN (d + p.n) % 6 = 0 THEN 1 ELSE 0 END ELSE x.asked END)
        FROM generate_series(0, 28) d
-      CROSS JOIN (SELECT v.id, row_number() OVER (ORDER BY v.id) AS n FROM catalog.v_published_place v WHERE v.name LIKE '[TEST]%') p
+      CROSS JOIN (SELECT v.id, row_number() OVER (ORDER BY v.id) AS n FROM catalog.v_published_place v JOIN catalog.place s ON s.id = v.id AND s.is_synthetic) p
       CROSS JOIN (VALUES ('pets', true, 5), ('price', true, 4), ('parking', true, 3), ('breakfast', false, 3), ('wifi', false, 4), ('opening', true, 2), ('payment', false, 2), ('transport', false, 2),
                          ('cancellation', false, 1)) AS t(topic, known, k)
       CROSS JOIN LATERAL (SELECT ((d * 5 + p.n * 3 + t.k * 7) % (t.k + 3))::integer AS asked) x
@@ -589,9 +593,9 @@ async function outbound(q: Q): Promise<void> {
   const [tours, rental] = PARTNERS;
   await q(
     `INSERT INTO outbound.affiliate_partner (id, code, name, disclosure_text, status, terms_reviewed_at, tracking_query) VALUES
-       ($1, 'test_tur_platformu', '[TEST] Tur Platformu', $3, 'active', now() - interval '12 days', 'pid=P00000000&mcid=00000'),
-       ($2, 'test_kiralama', '[TEST] Karavan Kiralama', $4, 'paused', NULL, NULL)`,
-    [tours, rental, disclosure('[TEST] Tur Platformu'), disclosure('[TEST] Karavan Kiralama')],
+       ($1, 'test_tur_platformu', 'Tur Platformu', $3, 'active', now() - interval '12 days', 'pid=P00000000&mcid=00000'),
+       ($2, 'test_kiralama', 'Karavan Kiralama', $4, 'paused', NULL, NULL)`,
+    [tours, rental, disclosure('Tur Platformu'), disclosure('Karavan Kiralama')],
   );
   await q(`INSERT INTO outbound.partner_domain (partner_id, domain) VALUES ($1, 'tur-platformu.test'), ($2, 'karavan-kiralama.test')`, [tours, rental]);
   await q(
@@ -618,16 +622,16 @@ async function outbound(q: Q): Promise<void> {
     );
   }
   const links: readonly (readonly [string, string, string | null, string, string, string, 'active' | 'disabled', number])[] = [
-    [S.placeBungalow, 'affiliate', tours ?? null, '[TEST] Sapanca Gölü kano turu', 'https://www.tur-platformu.test/tr/kano-turu/d501', 'tur-platformu.test', 'active', 11],
-    [S.placeCamp, 'affiliate', tours ?? null, '[TEST] Doğa yürüyüşü turu', 'https://www.tur-platformu.test/tr/doga-yuruyusu/d502', 'tur-platformu.test', 'active', 10],
-    [S.placeCamp, 'affiliate', tours ?? null, '[TEST] Kış kampı turu', 'https://www.tur-platformu.test/tr/kis-kampi/d503', 'tur-platformu.test', 'disabled', 8],
-    [S.placeCamp, 'direct', null, '[TEST] Eski rezervasyon sayfası', 'https://eski-rezervasyon.test/kamp', 'eski-rezervasyon.test', 'active', 60],
+    [S.placeBungalow, 'affiliate', tours ?? null, 'Sapanca Gölü kano turu', 'https://www.tur-platformu.test/tr/kano-turu/d501', 'tur-platformu.test', 'active', 11],
+    [S.placeCamp, 'affiliate', tours ?? null, 'Doğa yürüyüşü turu', 'https://www.tur-platformu.test/tr/doga-yuruyusu/d502', 'tur-platformu.test', 'active', 10],
+    [S.placeCamp, 'affiliate', tours ?? null, 'Kış kampı turu', 'https://www.tur-platformu.test/tr/kis-kampi/d503', 'tur-platformu.test', 'disabled', 8],
+    [S.placeCamp, 'direct', null, 'Eski rezervasyon sayfası', 'https://eski-rezervasyon.test/kamp', 'eski-rezervasyon.test', 'active', 60],
   ];
   for (const [i, [place, kind, partner, label, url, domain, status, days]] of links.entries()) {
     await q(
       `INSERT INTO outbound.outbound_link (id, place_id, kind, partner_id, label, url, allowed_domain, disclosure, status, created_by_admin_id, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() - make_interval(days => $11), now() - make_interval(days => $11 / 2))`,
-      [OUTBOUND_LINKS[i], place, kind, partner, label, url, domain, partner === null ? null : disclosure('[TEST] Tur Platformu'), status, S.adminSubmitter, days],
+      [OUTBOUND_LINKS[i], place, kind, partner, label, url, domain, partner === null ? null : disclosure('Tur Platformu'), status, S.adminSubmitter, days],
     );
   }
   // Tıklama yalnız sayıdır (kişi ve plan yok). Bölümü olmayan aya yazılmaz: bölümleri worker açar.
@@ -652,23 +656,23 @@ async function providers(q: Q): Promise<void> {
   );
   await q(
     `INSERT INTO outbound.provider_destination (provider, ref, name, kind, parent_ref, root, refreshed_at)
-     SELECT 'viator', x.ref, '[TEST] ' || x.name, x.kind, x.parent, x.parent IS NULL, now() - interval '2 days'
+     SELECT 'viator', x.ref, x.name, x.kind, x.parent, x.parent IS NULL, now() - interval '2 days'
        FROM (VALUES ('990001', 'Türkiye', 'COUNTRY', NULL), ('990002', 'Marmara', 'REGION', '990001'), ('990003', 'İstanbul', 'CITY', '990002'),
                     ('990004', 'Sapanca', 'CITY', '990002'), ('990005', 'Kapadokya', 'REGION', '990001'), ('990006', 'Göreme', 'CITY', '990005')) AS x(ref, name, kind, parent)
      ON CONFLICT DO NOTHING`,
   );
   // [tesis, ad, durum, kaç gün önce bağlandı, fiyat, puan, yorum]; fiyatı olan satırın süresi bir saatte dolar.
   const products: readonly (readonly [string, string, 'active' | 'inactive', number, number | null, number | null, number | null])[] = [
-    [S.placeBungalow, '[TEST] Göl çevresi bisiklet turu', 'active', 9, 1450, 4.6, 128],
-    [S.placeCamp, '[TEST] Şelale ve köy kahvaltısı turu', 'active', 6, null, null, null],
-    [S.placeBungalow, '[TEST] Gün batımı yamaç paraşütü', 'inactive', 20, null, null, null],
+    [S.placeBungalow, 'Göl çevresi bisiklet turu', 'active', 9, 1450, 4.6, 128],
+    [S.placeCamp, 'Şelale ve köy kahvaltısı turu', 'active', 6, null, null, null],
+    [S.placeBungalow, 'Gün batımı yamaç paraşütü', 'inactive', 20, null, null, null],
   ];
   for (const [i, [link, product, code]] of PRODUCTS.entries()) {
     const [place, label, status, days, price, rating, reviews] = products[i] ?? [];
     await q(
       `INSERT INTO outbound.outbound_link (id, place_id, kind, partner_id, label, url, allowed_domain, disclosure, status, created_by_admin_id, created_at, updated_at)
        VALUES ($1, $2, 'affiliate', $3, $4, 'https://www.tur-platformu.test/tours/' || $5::text || '?mcid=00000&pid=P00000000&medium=api', 'tur-platformu.test',
-               'Partner: [TEST] Tur Platformu · Bu bağlantıdan komisyon alabiliriz', 'active', $6, now() - make_interval(days => $7), now() - make_interval(days => $7))`,
+               'Partner: Tur Platformu · Bu bağlantıdan komisyon alabiliriz', 'active', $6, now() - make_interval(days => $7), now() - make_interval(days => $7))`,
       [link, place, tours, label, code, S.adminSubmitter, days],
     );
     await q(
@@ -685,8 +689,8 @@ async function providers(q: Q): Promise<void> {
     [
       id(0x300061), id(0x300062), S.placeBungalow,
       JSON.stringify([
-        { code: 'ORNEK501P1', title: '[TEST] Göl çevresi bisiklet turu', summary: 'Örnek tur açıklaması.', url: 'https://www.tur-platformu.test/tours/ORNEK501P1?mcid=00000&pid=P00000000&medium=api', price: 1450, currency: 'TRY', rating: 4.6, reviews: 128, minutes: 180, maxMinutes: 180, freeCancel: true },
-        { code: 'ORNEK504P1', title: '[TEST] Orman bisiklet rotası', summary: null, url: 'https://www.tur-platformu.test/tours/ORNEK504P1?mcid=00000&pid=P00000000&medium=api', price: 980, currency: 'TRY', rating: null, reviews: 0, minutes: 120, maxMinutes: 240, freeCancel: false },
+        { code: 'ORNEK501P1', title: 'Göl çevresi bisiklet turu', summary: 'Örnek tur açıklaması.', url: 'https://www.tur-platformu.test/tours/ORNEK501P1?mcid=00000&pid=P00000000&medium=api', price: 1450, currency: 'TRY', rating: 4.6, reviews: 128, minutes: 180, maxMinutes: 180, freeCancel: true },
+        { code: 'ORNEK504P1', title: 'Orman bisiklet rotası', summary: null, url: 'https://www.tur-platformu.test/tours/ORNEK504P1?mcid=00000&pid=P00000000&medium=api', price: 980, currency: 'TRY', rating: null, reviews: 0, minutes: 120, maxMinutes: 240, freeCancel: false },
       ]),
       S.adminSubmitter,
     ],
@@ -715,20 +719,20 @@ async function providers(q: Q): Promise<void> {
 type SamplePlace = readonly [string, readonly string[], number, number, number, string | null, string | null, string | null];
 const LODGING = ['travel_and_transportation', 'accommodation'];
 const SAMPLE_PLACES: readonly SamplePlace[] = [
-  ['[TEST] Kestane Bungalov Evleri', [...LODGING, 'cabin'], 0.94, 40.6712, 30.2214, '+900000000101', 'https://kestane-bungalov.test/', 'Örnek Mah. Göl Yolu 12, Sapanca'],
-  ['[TEST] Çınaraltı Kamp Alanı', [...LODGING, 'campground'], 0.91, 40.6533, 30.1022, '+900000000102', null, 'Örnek Köyü, Kartepe'],
-  ['[TEST] Yamaç Tatil Köyü', [...LODGING, 'resort'], 0.88, 40.6604, 30.3011, null, 'https://yamac-tatil.test/', 'Örnek Mah., Sapanca'],
-  ['[TEST] Dere Kenarı Pansiyon', [...LODGING, 'bed_and_breakfast'], 0.82, 40.7019, 30.3522, '+900000000104', null, null],
-  ['[TEST] Kuzey Dağ Evi', [...LODGING, 'cabin'], 0.77, 40.6125, 30.1511, null, null, 'Örnek Köyü, Kartepe'],
-  ['[TEST] Gölgeli Karavan Parkı', [...LODGING, 'rv_park'], 0.73, 40.7108, 30.2402, '+900000000106', 'https://golgeli-karavan.test/tr/', null],
-  ['[TEST] Meşe Butik Otel', [...LODGING, 'hotel'], 0.69, 40.6955, 30.2688, '+900000000107', 'https://mese-otel.test/', 'Örnek Cad. 4, Sapanca'],
-  ['[TEST] Kapalı Görünen Kamp', [...LODGING, 'campground'], 0.61, 40.6302, 30.0801, null, null, null],
-  ['[TEST] Sessiz Vadi Bungalov', [...LODGING, 'cabin'], 0.58, 40.6421, 30.1903, '+900000000109', null, null],
-  ['[TEST] Şehir İçi Öğrenci Yurdu', [...LODGING, 'hostel'], 0.72, 40.7402, 30.4011, null, null, 'Örnek Cad. 90'],
-  ['[TEST] Tepe Seyir Terası', ['arts_and_entertainment', 'scenic_viewpoint'], 0.83, 40.6488, 30.2077, null, null, null],
-  ['[TEST] Orman Atlı Gezi', ['sports_and_recreation', 'horse_riding'], 0.8, 40.6801, 30.1711, '+900000000112', null, 'Örnek Köyü, Kartepe'],
-  ['[TEST] Longoz Kamp', [...LODGING, 'campground'], 0.86, 41.8611, 27.9512, '+900000000113', null, 'İğneada'],
-  ['[TEST] Kıyı Pansiyon', [...LODGING, 'bed_and_breakfast'], 0.64, 41.8802, 27.9803, null, null, 'İğneada'],
+  ['Kestane Bungalov Evleri', [...LODGING, 'cabin'], 0.94, 40.6712, 30.2214, '+900000000101', 'https://kestane-bungalov.test/', 'Örnek Mah. Göl Yolu 12, Sapanca'],
+  ['Çınaraltı Kamp Alanı', [...LODGING, 'campground'], 0.91, 40.6533, 30.1022, '+900000000102', null, 'Örnek Köyü, Kartepe'],
+  ['Yamaç Tatil Köyü', [...LODGING, 'resort'], 0.88, 40.6604, 30.3011, null, 'https://yamac-tatil.test/', 'Örnek Mah., Sapanca'],
+  ['Dere Kenarı Pansiyon', [...LODGING, 'bed_and_breakfast'], 0.82, 40.7019, 30.3522, '+900000000104', null, null],
+  ['Kuzey Dağ Evi', [...LODGING, 'cabin'], 0.77, 40.6125, 30.1511, null, null, 'Örnek Köyü, Kartepe'],
+  ['Gölgeli Karavan Parkı', [...LODGING, 'rv_park'], 0.73, 40.7108, 30.2402, '+900000000106', 'https://golgeli-karavan.test/tr/', null],
+  ['Meşe Butik Otel', [...LODGING, 'hotel'], 0.69, 40.6955, 30.2688, '+900000000107', 'https://mese-otel.test/', 'Örnek Cad. 4, Sapanca'],
+  ['Kapalı Görünen Kamp', [...LODGING, 'campground'], 0.61, 40.6302, 30.0801, null, null, null],
+  ['Sessiz Vadi Bungalov', [...LODGING, 'cabin'], 0.58, 40.6421, 30.1903, '+900000000109', null, null],
+  ['Şehir İçi Öğrenci Yurdu', [...LODGING, 'hostel'], 0.72, 40.7402, 30.4011, null, null, 'Örnek Cad. 90'],
+  ['Tepe Seyir Terası', ['arts_and_entertainment', 'scenic_viewpoint'], 0.83, 40.6488, 30.2077, null, null, null],
+  ['Orman Atlı Gezi', ['sports_and_recreation', 'horse_riding'], 0.8, 40.6801, 30.1711, '+900000000112', null, 'Örnek Köyü, Kartepe'],
+  ['Longoz Kamp', [...LODGING, 'campground'], 0.86, 41.8611, 27.9512, '+900000000113', null, 'İğneada'],
+  ['Kıyı Pansiyon', [...LODGING, 'bed_and_breakfast'], 0.64, 41.8802, 27.9803, null, null, 'İğneada'],
 ];
 
 /**
@@ -757,10 +761,10 @@ async function candidates(q: Q): Promise<void> {
     [release],
   );
   const rules: readonly (readonly [string, string, number | null, string, string[], number, boolean, string[], number, number, boolean])[] = [
-    ['[TEST] Sapanca konaklama', S.regionSapancaKartepe, null, 'accommodation', ['cabin', 'campground', 'resort', 'rv_park', 'bed_and_breakfast', 'hotel', 'hostel'], 0.6, false, ['yurt', 'yurdu'], 20, 24, true],
-    ['[TEST] İğneada kamp', S.regionIgneada, 25, 'accommodation', ['campground'], 0.5, true, [], 10, 168, true],
-    ['[TEST] Sapanca aktivite', S.regionSapancaKartepe, null, 'activity', ['horse_riding'], 0.7, false, [], 10, 168, false],
-    ['[TEST] İğneada yeme içme', S.regionIgneada, 25, 'food', ['restaurant'], 0.6, false, [], 10, 24, false],
+    ['Sapanca konaklama', S.regionSapancaKartepe, null, 'accommodation', ['cabin', 'campground', 'resort', 'rv_park', 'bed_and_breakfast', 'hotel', 'hostel'], 0.6, false, ['yurt', 'yurdu'], 20, 24, true],
+    ['İğneada kamp', S.regionIgneada, 25, 'accommodation', ['campground'], 0.5, true, [], 10, 168, true],
+    ['Sapanca aktivite', S.regionSapancaKartepe, null, 'activity', ['horse_riding'], 0.7, false, [], 10, 168, false],
+    ['İğneada yeme içme', S.regionIgneada, 25, 'food', ['restaurant'], 0.6, false, [], 10, 24, false],
   ];
   for (const [i, [name, region, radius, category, codes, confidence, contact, banned, max, every, active]] of rules.entries()) {
     const rule = id(0x400001 + i);
@@ -801,9 +805,9 @@ async function candidates(q: Q): Promise<void> {
 async function beta(q: Q): Promise<void> {
   // [sıra, önek, en çok, kullanılan, gün sonra biter, iptal, not, panelden mi, kaç gün önce]
   const codes: readonly (readonly [number, string, number, number, number, boolean, string, boolean, number])[] = [
-    [1, 'K7QM', 25, 9, 40, false, '[TEST] Sapanca pilot grubu', true, 12], [2, 'V3XD', 10, 10, 20, false, '[TEST] İlk deneme ekibi', true, 30],
-    [3, 'R9TB', 5, 1, -4, false, '[TEST] Kasım daveti', true, 45], [4, 'H2WN', 50, 0, 60, true, '[TEST] Yanlış kişiyle paylaşıldı', true, 9],
-    [5, 'P6ZC', 3, 1, 15, false, '[TEST] Sunucudan üretildi', false, 21], [6, 'D8FJ', 1, 0, 9, false, 'Bekleme listesi', true, 5],
+    [1, 'K7QM', 25, 9, 40, false, 'Sapanca pilot grubu', true, 12], [2, 'V3XD', 10, 10, 20, false, 'İlk deneme ekibi', true, 30],
+    [3, 'R9TB', 5, 1, -4, false, 'Kasım daveti', true, 45], [4, 'H2WN', 50, 0, 60, true, 'Yanlış kişiyle paylaşıldı', true, 9],
+    [5, 'P6ZC', 3, 1, 15, false, 'Sunucudan üretildi', false, 21], [6, 'D8FJ', 1, 0, 9, false, 'Bekleme listesi', true, 5],
     [7, 'B4SG', 1, 1, 2, false, 'Bekleme listesi', true, 12], [8, 'T5LY', 1, 0, -6, false, 'Bekleme listesi', true, 20],
   ];
   for (const [n, prefix, max, used, days, revoked, note, panel, ago] of codes) {
@@ -845,7 +849,7 @@ async function beta(q: Q): Promise<void> {
   }
   await q(
     `INSERT INTO radar.ranking_version (id, version, w_vibe, w_weather, w_budget, w_drive, w_freshness, w_diversity, params, reason, created_by_admin_id, created_at)
-     SELECT $1, (SELECT max(version) + 1 FROM radar.ranking_version), 0.25, 0.30, 0.15, 0.15, 0.10, 0.05, a.params, '[TEST] Kış için hava ağırlığı artırıldı', $2, now() - interval '2 days'
+     SELECT $1, (SELECT max(version) + 1 FROM radar.ranking_version), 0.25, 0.30, 0.15, 0.15, 0.10, 0.05, a.params, 'Kış için hava ağırlığı artırıldı', $2, now() - interval '2 days'
        FROM radar.ranking_version a WHERE a.status = 'active' ON CONFLICT (id) DO NOTHING`,
     [id(0x600201), S.adminSubmitter],
   );
@@ -874,7 +878,7 @@ async function support(q: Q): Promise<void> {
   const [trip, member] = [id(0x700020), (n: number) => id(0x700020 + n)];
   await q(
     `INSERT INTO trips.trip (id, title, status, created_by_user_id, active_member_count, created_at)
-     VALUES ($1, '[TEST] İğneada kampı', 'planning', $2, 5, now() - interval '12 days')`,
+     VALUES ($1, 'İğneada kampı', 'planning', $2, 5, now() - interval '12 days')`,
     [trip, SUPPORT_USERS[0]],
   );
   // [sıra, hesap, ad, rol, yanıt, kaç gün önce]

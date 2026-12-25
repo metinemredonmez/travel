@@ -2603,6 +2603,39 @@ Yönetim uçları 183 (181'i panelde), site sayfası 41, saklama adımı 38, mig
 
 Gerçek başvuru ve ihlal süreci (yalnız yazıldı); İYS'ye gerçek bildirim.
 
+## 47. Firma paneli F1 ve sayfa düzeni (G-107; Karar 41, 42; 26.12.2026)
+
+Görüntüler: `docs/denetim/2026-12-26/`. Bayrak `business.enabled` yalnız yerelde açıldı.
+
+### Doğrulanmış
+
+- **Site, işletme ekranları:** `/isletme`, `/isletme/giris`, `/isletme/basvuru`, `/isletme/basvuru/[claimId]` 390, 768 ve 1280 pikselde açıldı; taşma, konsol hatası ve başarısız istek yok. Tanıtım → giriş → başvuru → belge → gönderme uçtan uca testte; başkasının başvurusu görünmüyor (AZ-04).
+- **Panel, İşletmeler (A-26):** kuyruk, ayrıntı ve üyeler 1440 ve 390 pikselde. Telefon sonucu yazma, belge açma, şifre ve kodla onay, bilgi isteme, ret (doğrulayıcı) ve üye çıkarma (yönetici) gerçekten yapıldı.
+- **Öteki site sayfaları:** 15 açık sayfa 390 ve 1280, 7 üye sayfası 390 pikselde yeniden gezildi; içerik, başlık ve altlık aynı kenardan başlıyor.
+- **Erişilebilirlik:** işletme sayfaları otomatik denetime eklendi: açık ve koyu tema, 320 piksel, klavye.
+
+### Bulunan ve düzeltilen
+
+- Başvuru sayfası dar bir sütundaydı, sağı boştu; form iki sütun, adımlar yanda oldu.
+- Açılır listelerin oku, dosya düğmesinin yüksekliği ve yazı düğmelerinin kenarı öteki alanlarla hizalı değildi.
+- Tesis sayfasında üç düğme geniş ekranda iki satıra bölünüyordu. Kaydırma çubuğu olan ve olmayan sayfa arasında içerik 7 piksel kayıyordu.
+- Örnek adlardaki "[TEST]" yazısı kaldırıldı (Karar 42).
+- Paneldeki ret penceresi, itirazı reddedilen başvurana da yeniden itiraz edebileceğini yazıyordu.
+- İki API testi yerelde düştü: başlangıç anı ana makinenin saatinden alınıyordu, veritabanı kabının saati 5,5 ms gerideydi (ölçüldü). Aynı kalıbı kullanan altı test dosyası artık veritabanının saatini okur.
+
+### Sayılar
+
+Site uçları 141 (131'i sitede), yönetim uçları 189 (188'i panelde), site sayfası 45, panel menüsü 25, migration 95. Test: API entegrasyon 576, API birim ve sözleşme 537, veritabanı 115, panel 149, site 101, uçtan uca 13.
+
+### Yarım ya da bekleyen
+
+- F2 (bilgi, fotoğraf ve belge önerileri; Genel bakışta bekleyen başvuru sayısı) ve F3 (ekip, bildirime yanıt, sayılar, rozet).
+- Avukatın görüşü **[HUKUK-UZMAN]**; bayrak ondan sonra açılır.
+
+### Test edilmedi
+
+Canlı sunucuda belge yükleme (api biriminin izni yalnız CI'daki systemd denemesinde); gerçek bir işletmenin başvurusu.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

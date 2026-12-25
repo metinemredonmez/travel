@@ -733,10 +733,11 @@ EOF
   rm -f "$tmp"
 }
 
-# Yüklenen dosyalar üç süreçte ortaktır: panel yazar, worker işler ve siler, api yalnız okur (birimi yazmaya kapalı).
+# Yüklenen dosyalar üç süreçte ortaktır: panel yazar, worker işler ve siler, api okur ve yalnız karantinaya yazar (işletme
+# belgesi, G-107); temiz fotoğraf ve kanıt dizinleri api'ye kapalıdır.
 # Dizinler grubu miras bırakır (setgid), dosyalar öteki kullanıcılara kapalıdır. Dosyaların içeriğine dokunulmaz.
 share_media() {
-  install -d -m 2770 -o root -g "$APP_NAME-media" "$MEDIA_DIR"
+  install -d -m 2770 -o root -g "$APP_NAME-media" "$MEDIA_DIR" "$MEDIA_DIR/quarantine"
   find "$MEDIA_DIR" -mindepth 1 -type d -exec chgrp "$APP_NAME-media" {} + -exec chmod 2770 {} +
   find "$MEDIA_DIR" -type f -exec chgrp "$APP_NAME-media" {} + -exec chmod 0660 {} +
 }
@@ -751,7 +752,7 @@ step_units() {
   set_env_default "$ETC/worker.env" MEDIA_IMAGE_SOCKET "$IMAGE_SOCKET"
   retire_pm2
   share_media
-  hardening | write_unit api "$APP_DIR/apps/api" dist/src/main.js 700
+  { hardening && echo "ReadWritePaths=$MEDIA_DIR/quarantine"; } | write_unit api "$APP_DIR/apps/api" dist/src/main.js 700
   { hardening && echo "ReadWritePaths=$MEDIA_DIR"; } | write_unit admin "$APP_DIR/apps/api" dist/src/admin-main.js 500
   if grep -qE '^MAIL_TRANSPORT="?sendmail"?$' "$ETC/worker.env"; then
     # Aktarıcının `sendmail` komutu (Karar 28) iletiyi kuyruğa kendi grubunun yetkisiyle bırakır: yetki yükselmesini ve

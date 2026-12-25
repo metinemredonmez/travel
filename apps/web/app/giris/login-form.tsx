@@ -11,7 +11,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { csrfFromCookie } from '../../lib/csrf';
 import { asksPassword, errorField, firstStep, focusTarget, type Intent, inviteProblem, type LoginField, type LoginView, PASSWORD_MIN, type Problem, showStep, type Step } from '../../lib/login-form';
-import { safeNext } from '../../lib/next-path';
+import { afterLogin } from '../../lib/next-path';
 import type { Provider } from '../../lib/oidc-return';
 import { loginMessage } from './messages';
 import { PasswordField } from './password-field';
@@ -23,12 +23,13 @@ const HEADINGS: Record<Intent, readonly [string, string]> = {
   reset: ['Şifreni yenile', 'Reset your password'],
 };
 
-/** Geldiği sayfaya döner; adres yalnız bu sitenin kendi yolu olabilir (safeNext). Tam yükleme: üst çubuk oturumu yeniden okur. */
+/** Geldiği sayfaya, işletme girişinde panele döner; adres yalnız bu sitenin kendi yolu olabilir (safeNext). Tam yükleme: üst çubuk oturumu yeniden okur. */
 function leave(member: Schemas['AuthResult']['claimableGuestMembership']): void {
-  window.location.replace(member ? `/planlar/${member.tripId}?bagla=${member.memberId}` : (safeNext(new URLSearchParams(window.location.search).get('next')) ?? '/'));
+  window.location.replace(member ? `/planlar/${member.tripId}?bagla=${member.memberId}` : (afterLogin(window.location) ?? '/'));
 }
 
-export function LoginForm({ password: passwordOpen, providers }: { password: boolean; providers: readonly Provider[] }) {
+/** `business`: işletme girişi (Karar 34). Hesap ve akış siteyle aynıdır; başlık, açıklama ve dönüş yeri değişir. */
+export function LoginForm({ password: passwordOpen, providers, business = false }: { password: boolean; providers: readonly Provider[]; business?: boolean }) {
   const t = useCopy();
   // Adım ve hatası birlikte durur: adım değişince eski hata kalmaz.
   const [view, setView] = useState<LoginView>(showStep('loading'));
@@ -171,7 +172,7 @@ export function LoginForm({ password: passwordOpen, providers }: { password: boo
             {t('Çıkış yap', 'Sign out')}
           </button>
           {alert}
-          <p className="ap-back"><a href="/">{t('Ana sayfaya git', 'Go to home')}</a></p>
+          <p className="ap-back">{business ? <a href="/isletme">{t('İşletme paneline git', 'Go to the business panel')}</a> : <a href="/">{t('Ana sayfaya git', 'Go to home')}</a>}</p>
         </section>
       </>
     );
@@ -200,7 +201,8 @@ export function LoginForm({ password: passwordOpen, providers }: { password: boo
   if (step === 'password') {
     return (
       <>
-        <h1>{t('Giriş yap', 'Sign in')}</h1>
+        <h1>{business ? t('İşletme girişi', 'Business sign-in') : t('Giriş yap', 'Sign in')}</h1>
+        {business ? <p className="auth-lead">{t('Tesisini yönetmek için hesabınla gir. Hesabın yoksa buradan açabilirsin.', 'Sign in with your account to manage your place, or create one here.')}</p> : null}
         <form onSubmit={(e) => void signIn(e)}>
           {emailField}
           <span className="ap-label-row">
@@ -300,7 +302,7 @@ export function LoginForm({ password: passwordOpen, providers }: { password: boo
   const signup = intent === 'signup';
   return (
     <>
-      <h1>{passwordOpen || signup ? t(...HEADINGS[intent]) : t('Giriş yap veya kaydol', 'Sign in or sign up')}</h1>
+      <h1>{passwordOpen || signup ? t(...HEADINGS[intent]) : business ? t('İşletme girişi', 'Business sign-in') : t('Giriş yap veya kaydol', 'Sign in or sign up')}</h1>
       <p className="auth-lead">
         {intent === 'reset'
           ? t('E-postanı yaz, 6 haneli bir kod gönderelim. Kodu yazınca yeni şifreni belirlersin.', 'Enter your email to get a six-digit code. After the code you set a new password.')

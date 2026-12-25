@@ -29,14 +29,22 @@ const SECTION: Record<Notice['type'], string | null> = {
   transfer_cancelled: '/hesaplasma',
   trip_deleted: null,
   report_reviewed: null,
-  // G-107: işletme panelinin ekranları gelince oraya bağlanır.
   business_claim: null,
   business_dispute: null,
   business_access: null,
   support_access: null,
 };
 
+/** İşletme bildirimi panele, sonuçlanan başvuru kendi sayfasına gider (G-107). */
+const BUSINESS: Partial<Record<Notice['type'], (id: string | null) => string>> = {
+  business_claim: (id) => (id === null ? '/isletme' : `/isletme/basvuru/${encodeURIComponent(id)}`),
+  business_dispute: () => '/isletme',
+  business_access: () => '/isletme',
+};
+
 export function noticeHref(n: Pick<Notice, 'type' | 'tripId' | 'subjectId'>): string | null {
+  const business = BUSINESS[n.type];
+  if (business !== undefined) return business(n.subjectId ?? null);
   const section = SECTION[n.type] ?? null;
   if (!n.tripId || section === null) return null;
   const query = n.type === 'member_merge_requested' && n.subjectId ? `?birlestir=${encodeURIComponent(n.subjectId)}` : '';

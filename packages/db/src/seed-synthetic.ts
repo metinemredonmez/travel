@@ -1,10 +1,10 @@
 // Sentetik katalog fikstürü (41-data-model §18.4). Yalnız local, ci ve staging; üretimde çalışmaz.
 // Gerçek bir işletmeye benzemeyen, açıkça yapay veri:
-// - Ad `[TEST]` önekiyle, belge no `SYN-` önekiyle başlar; `is_synthetic = true`.
+// - `is_synthetic = true` (üretim bu satırı kabul etmez, varsa açılmaz); belge no `SYN-` önekiyle başlar. Adda işaret yoktur (Karar 42).
 // - Fiyatlar piyasa izlenimi vermeyen yapay değerlerdir (111,00 TL katları).
 // - İletişim kanalları kimseye ulaşmaz: telefon/WhatsApp numaraları atanamayan +90 000 aralığında; web adresleri
 //   çözülmeyen `.test` alan adında (RFC 6761); Instagram hesap adları art arda nokta içerir (Instagram'da geçersiz).
-//   Affiliate partner `[TEST]` önekli ve `partner.test` alan adındadır; gerçek bir partnerlik izlenimi vermez.
+//   Affiliate partner `partner.test` alan adındadır; gerçek bir partnerlik izlenimi vermez.
 // - İlçe merkezleri yaklaşık; bölge sınırları kaba dikdörtgendir (operasyon ekibinin poligonu değildir).
 // Zamanlar yükleme anına göredir: tazelik durumları (taze, eski, gizli; 150. gün görevi) her yüklemede aynı görünür.
 // Betik idempotenttir: önceki sentetik tesisleri silip yeniden yazar; tek transaction'da çalışır.
@@ -127,9 +127,9 @@ const PLACES: PlaceSeed[] = [
     districtId: S.districtSapanca,
     category: 'accommodation',
     subtype: 'bungalow',
-    name: '[TEST] Göl Kenarı Bungalov',
+    name: 'Göl Kenarı Bungalov',
     slug: 'test-gol-kenari-bungalov',
-    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    description: 'Göle 150 metre, şömineli ve jakuzili bungalovlar. Bahçede ateş yeri, kapıda otopark var.',
     lat: 40.688,
     lon: 30.305,
     publish: true,
@@ -146,9 +146,9 @@ const PLACES: PlaceSeed[] = [
     districtId: S.districtKartepe,
     category: 'accommodation',
     subtype: 'campsite',
-    name: '[TEST] Orman Kampı',
+    name: 'Orman Kampı',
     slug: 'test-orman-kampi',
-    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    description: 'Kayın ormanının içinde çadır alanı. Duş, tuvalet ve elektrik var; akşam ortak ateş yanıyor.',
     lat: 40.68,
     lon: 30.12,
     publish: true,
@@ -162,9 +162,9 @@ const PLACES: PlaceSeed[] = [
     districtId: S.districtKartepe,
     category: 'activity',
     subtype: 'atv',
-    name: '[TEST] ATV Parkuru',
+    name: 'ATV Parkuru',
     slug: 'test-atv-parkuru',
-    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    description: 'Orman yollarında rehberli ATV turu. Kask ve eğitim ücrete dahil.',
     lat: 40.72,
     lon: 30.1,
     publish: true,
@@ -176,9 +176,9 @@ const PLACES: PlaceSeed[] = [
     districtId: S.districtSapanca,
     category: 'food',
     subtype: 'cafe',
-    name: '[TEST] Göl Manzaralı Kafe',
+    name: 'Göl Manzaralı Kafe',
     slug: 'test-gol-manzarali-kafe',
-    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    description: 'Göl manzaralı teras, ev yapımı tatlılar ve gün boyu kahvaltı.',
     lat: 40.6905,
     lon: 30.27,
     publish: true,
@@ -190,9 +190,9 @@ const PLACES: PlaceSeed[] = [
     districtId: S.districtDemirkoy,
     category: 'poi',
     subtype: 'trailhead',
-    name: '[TEST] Longoz Patikası',
+    name: 'Longoz Patikası',
     slug: 'test-longoz-patikasi',
-    description: 'Sentetik test kaydıdır; gerçek bir yer tarifi değildir.',
+    description: 'Longoz ormanından göle inen işaretli yürüyüş yolu.',
     lat: 41.87,
     lon: 27.96,
     publish: true,
@@ -204,9 +204,9 @@ const PLACES: PlaceSeed[] = [
     districtId: S.districtDemirkoy,
     category: 'accommodation',
     subtype: 'glamping',
-    name: '[TEST] Deniz Kenarı Glamping',
+    name: 'Deniz Kenarı Glamping',
     slug: 'test-deniz-kenari-glamping',
-    description: 'Sentetik test kaydıdır; gerçek bir işletme değildir.',
+    description: 'Denize 300 metre, ahşap zeminli glamping çadırları.',
     lat: 41.885,
     lon: 27.98,
     publish: true,
@@ -222,9 +222,9 @@ const PLACES: PlaceSeed[] = [
     districtId: S.districtSapanca,
     category: 'accommodation',
     subtype: 'bungalow',
-    name: '[TEST] Taslak Bungalov',
+    name: 'Taslak Bungalov',
     slug: 'test-taslak-bungalov',
-    description: 'Sentetik test kaydıdır; yayımlanmamıştır.',
+    description: 'Göl kıyısında iki bungalov; bilgileri tamamlanıyor.',
     lat: 40.692,
     lon: 30.28,
     publish: false,
@@ -281,7 +281,12 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     // onlar silinir. Sentetik tesise yazılmış bildirim de sentetiktir (test ve yerel deneme).
     await q('DELETE FROM catalog.license WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
     await q('DELETE FROM catalog.report WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
-    // Sentetik tesise bağlı plan seçeneği de yerel deneme ya da testtir (gerçek tesis silinmez, yayından kalkar).
+    // Sentetik tesise bağlı plan da yerel deneme ya da testtir (gerçek tesis silinmez, yayından kalkar). Kararı olan plan bütünüyle
+    // gider: program ve B planı karara, harcama plana bağlıdır.
+    const decided = '(SELECT d.trip_id FROM trips.trip_decision d JOIN catalog.place p ON p.id = d.place_id WHERE p.is_synthetic)';
+    await q(`DELETE FROM ledger.expense WHERE trip_id IN ${decided}`);
+    await q(`DELETE FROM ledger.transfer WHERE trip_id IN ${decided}`);
+    await q(`DELETE FROM trips.trip WHERE id IN ${decided}`);
     await q('DELETE FROM trips.poll_option WHERE place_id IN (SELECT id FROM catalog.place WHERE is_synthetic)');
     // Taslak, revizyon ve fotoğraf bağı CASCADE ile gider; tesisin medya kaydı (kim yüklediyse) ayrıca silinir.
     const old = await client.query<{ id: string }>('DELETE FROM catalog.place WHERE is_synthetic RETURNING id');
@@ -301,10 +306,10 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     // Dört göz için iki ayrı sentetik yönetici. Sahte IdP adresi (.invalid) gerçek bir girişle eşleşemez.
     await q(
       `INSERT INTO identity.admin_user (id, idp_issuer, idp_subject, email, display_name) VALUES
-         ($1, $3, 'synthetic-submitter', 'submitter@synthetic.invalid', '[TEST] Giren'),
-         ($2, $3, 'synthetic-verifier', 'verifier@synthetic.invalid', '[TEST] Doğrulayan'),
-         ($4, $3, 'synthetic-approver', 'approver@synthetic.invalid', '[TEST] Onaylayan')
-       ON CONFLICT (id) DO NOTHING`,
+         ($1, $3, 'synthetic-submitter', 'submitter@synthetic.invalid', 'Giren'),
+         ($2, $3, 'synthetic-verifier', 'verifier@synthetic.invalid', 'Doğrulayan'),
+         ($4, $3, 'synthetic-approver', 'approver@synthetic.invalid', 'Onaylayan')
+       ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name`,
       [S.adminSubmitter, S.adminVerifier, ISSUER, S.adminApprover],
     );
     // A-18 (ADM-07) boş açılmasın: roller ve her durumda rol talebi. Atama ve talep silinmez (0060, 0062): yalnız
@@ -320,9 +325,9 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     await q(
       `INSERT INTO identity.admin_role_change_request (id, target_admin_id, role, action, reason, status, requested_by_admin_id,
          decided_by_admin_id, decision_note, created_at, decided_at, expires_at)
-       VALUES ($1, $3, 'support', 'grant', '[TEST] Destek ekibine geçici katkı.', 'rejected', $4, $5, '[TEST] Gerek görülmedi.',
+       VALUES ($1, $3, 'support', 'grant', 'Destek ekibine geçici katkı.', 'rejected', $4, $5, 'Gerek görülmedi.',
                now() - interval '5 days', now() - interval '4 days', now() - interval '5 days' + interval '72 hours'),
-              ($2, $4, 'moderator', 'grant', '[TEST] Bildirim kuyruğuna yardım.', 'pending', $3, NULL, NULL,
+              ($2, $4, 'moderator', 'grant', 'Bildirim kuyruğuna yardım.', 'pending', $3, NULL, NULL,
                now() - interval '10 days', NULL, now() - interval '10 days' + interval '72 hours')
        ON CONFLICT (id) DO NOTHING`,
       [S.roleRequestRejected, S.roleRequestExpired, S.adminSubmitter, S.adminVerifier, S.adminApprover],
@@ -332,7 +337,7 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     await q('SELECT identity.admin_role_requests_expire()');
     await q(
       `INSERT INTO identity.admin_role_change_request (target_admin_id, role, action, reason, requested_by_admin_id, expires_at)
-       SELECT $1, 'moderator', 'grant', '[TEST] Pilot bölge bildirimleri için.', $2, now() + interval '72 hours'
+       SELECT $1, 'moderator', 'grant', 'Pilot bölge bildirimleri için.', $2, now() + interval '72 hours'
         WHERE NOT EXISTS (SELECT 1 FROM identity.admin_role_change_request
                            WHERE target_admin_id = $1 AND role = 'moderator' AND status = 'pending' AND expires_at > now())`,
       [S.adminSubmitter, S.adminVerifier],
@@ -401,7 +406,7 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
         const licenseId = await returningId(
           `INSERT INTO catalog.license (place_id, license_type, license_number, license_number_normalized, holder_name,
              submitted_by_admin_id)
-           VALUES ($1, $2, $3, $3, '[TEST] Sentetik İşletme', $4) RETURNING id`,
+           VALUES ($1, $2, $3, $3, 'Örnek İşletme', $4) RETURNING id`,
           [p.id, p.license.type, p.license.number, S.adminSubmitter],
         );
         if (p.license.verifiedDaysAgo !== null) {
@@ -435,10 +440,10 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     }
 
     const units = [
-      { id: S.unitBungalowLarge, place: S.placeBungalow, name: '[TEST] 4 kişilik bungalov', type: 'bungalow', adults: 4, children: 1, count: 3, tags: ['fireplace', 'hot_tub', 'kitchen'] },
-      { id: S.unitBungalowSmall, place: S.placeBungalow, name: '[TEST] 2 kişilik bungalov', type: 'bungalow', adults: 2, children: 0, count: 2, tags: ['fireplace'] },
-      { id: S.unitCampPitch, place: S.placeCamp, name: '[TEST] Çadır alanı', type: 'tent_pitch', adults: 4, children: 2, count: 20, tags: ['electricity'] },
-      { id: S.unitGlampingTent, place: S.placeGlamping, name: '[TEST] Glamping çadırı', type: 'glamping_tent', adults: 2, children: 1, count: 6, tags: [] },
+      { id: S.unitBungalowLarge, place: S.placeBungalow, name: '4 kişilik bungalov', type: 'bungalow', adults: 4, children: 1, count: 3, tags: ['fireplace', 'hot_tub', 'kitchen'] },
+      { id: S.unitBungalowSmall, place: S.placeBungalow, name: '2 kişilik bungalov', type: 'bungalow', adults: 2, children: 0, count: 2, tags: ['fireplace'] },
+      { id: S.unitCampPitch, place: S.placeCamp, name: 'Çadır alanı', type: 'tent_pitch', adults: 4, children: 2, count: 20, tags: ['electricity'] },
+      { id: S.unitGlampingTent, place: S.placeGlamping, name: 'Glamping çadırı', type: 'glamping_tent', adults: 2, children: 1, count: 6, tags: [] },
     ];
     for (const u of units) {
       await q(
@@ -457,7 +462,7 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
 
     await q(
       `INSERT INTO catalog.experience (id, place_id, name, description, duration_min, min_age, source)
-       VALUES ($1, $2, '[TEST] 1 saatlik ATV turu', 'Sentetik test kaydıdır.', 60, 16, $3)`,
+       VALUES ($1, $2, '1 saatlik ATV turu', 'Orman parkurunda rehberli tur; kask dahil.', 60, 16, $3)`,
       [S.experienceAtv, S.placeAtv, JSON.stringify(observedSource('onsite', 10))],
     );
 
@@ -506,7 +511,7 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     }
     await q(
       `INSERT INTO outbound.affiliate_partner (id, code, name, disclosure_text, status, terms_reviewed_at)
-       VALUES ($1, 'test_partner', '[TEST] Örnek Partner', 'Partner: [TEST] Örnek Partner · Bu bağlantıdan komisyon alabiliriz',
+       VALUES ($1, 'test_partner', 'Örnek Partner', 'Partner: Örnek Partner · Bu bağlantıdan komisyon alabiliriz',
          'active', now() - interval '30 days')`,
       [S.partnerTest],
     );
@@ -536,7 +541,7 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
       { id: S.linkBungalowWebsite, place: S.placeBungalow, channel: S.channelBungalowWebsite, kind: 'direct', url: 'https://gol-kenari-bungalov.test/', domain: 'gol-kenari-bungalov.test' },
       { id: S.linkBungalowInstagram, place: S.placeBungalow, channel: S.channelBungalowInstagram, kind: 'direct', url: 'https://www.instagram.com/test..gol.kenari/', domain: 'instagram.com' },
       { id: S.linkAtvWhatsapp, place: S.placeAtv, channel: S.channelAtvWhatsapp, kind: 'direct', url: 'https://wa.me/900000000003', domain: 'wa.me', template: 'whatsapp_prefill' },
-      { id: S.linkAtvAffiliate, experience: S.experienceAtv, kind: 'affiliate', label: '[TEST] ATV turu partner sayfası', url: 'https://www.partner.test/urun/atv-turu', domain: 'partner.test', partner: S.partnerTest, disclosure: 'Partner: [TEST] Örnek Partner · Bu bağlantıdan komisyon alabiliriz' },
+      { id: S.linkAtvAffiliate, experience: S.experienceAtv, kind: 'affiliate', label: 'ATV turu partner sayfası', url: 'https://www.partner.test/urun/atv-turu', domain: 'partner.test', partner: S.partnerTest, disclosure: 'Partner: Örnek Partner · Bu bağlantıdan komisyon alabiliriz' },
       { id: S.linkGlampingWebsite, place: S.placeGlamping, channel: S.channelGlampingWebsite, kind: 'direct', url: 'https://deniz-kenari-glamping.test/', domain: 'deniz-kenari-glamping.test' },
       { id: S.linkGlampingBooking, place: S.placeGlamping, kind: 'direct', label: 'Tesisin rezervasyon sayfası', url: 'https://deniz-kenari-glamping.test/rezervasyon?kaynak=yonlendirme', domain: 'deniz-kenari-glamping.test' },
       { id: S.linkDraftWhatsapp, place: S.placeDraft, channel: S.channelDraftWhatsapp, kind: 'direct', url: 'https://wa.me/900000000004', domain: 'wa.me', template: 'whatsapp_prefill' },

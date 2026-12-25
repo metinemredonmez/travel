@@ -124,7 +124,7 @@ test('hedef politikası: yalnız https, izinli alan adı ya da alt alan adı; ka
 });
 
 test('WhatsApp hazır mesajı: yalnız tesis adı, tarih, gece, kişi ve evcil hayvan (PLC-03 AC2)', () => {
-  assert.equal(whatsappMessage('[TEST] Göl Kenarı Bungalov', {}), 'Merhaba, [TEST] Göl Kenarı Bungalov için müsaitlik ve fiyat bilgisi almak istiyorum.');
+  assert.equal(whatsappMessage('Göl Kenarı Bungalov', {}), 'Merhaba, Göl Kenarı Bungalov için müsaitlik ve fiyat bilgisi almak istiyorum.');
   const full = whatsappMessage('Tesis\nAdı', { stay: { checkIn: '2027-02-27', nights: 3 }, guests: 4, pets: false });
   assert.equal(
     full,

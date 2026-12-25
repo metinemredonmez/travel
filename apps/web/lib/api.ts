@@ -12,12 +12,14 @@ const OFFLINE: Result<never> = { ok: false, status: 0, problem: { code: 'offline
 
 async function send(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<Response | null> {
   const headers: Record<string, string> = { accept: 'application/json', ...extra };
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  // Dosya olduğu gibi gider; türünü tarayıcı bilir, sunucu içeriğinden denetler (FIL-01).
+  const raw = body instanceof Blob;
+  if (body !== undefined) headers['content-type'] = raw ? body.type : 'application/json';
   if (method !== 'GET') {
     const csrf = csrfFromCookie(document.cookie);
     if (csrf !== undefined) headers['x-csrf-token'] = csrf;
   }
-  return fetch(path, { method, headers, ...(signal ? { signal } : {}), ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).catch(() => null);
+  return fetch(path, { method, headers, ...(signal ? { signal } : {}), ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }) }).catch(() => null);
 }
 
 async function call<T>(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<Result<T>> {
@@ -179,6 +181,19 @@ export const api = {
   addChecklist: (id: string, body: Schemas['ChecklistCreateInput'], key: string) => call<Items<Schemas['ChecklistItem']>>('POST', `/v1/trips/${at(id)}/checklist-items`, body, key),
   updateChecklist: (id: string, itemId: string, body: Schemas['ChecklistPatch']) => call<Schemas['ChecklistItem']>('PATCH', `/v1/trips/${at(id)}/checklist-items/${at(itemId)}`, body),
   deleteChecklist: (id: string, itemId: string, version: number) => call<undefined>('DELETE', `/v1/trips/${at(id)}/checklist-items/${at(itemId)}?version=${version}`),
+
+  // İşletme paneli (G-107). Bayrak kapalıyken bütün uçlar 404 döner.
+  businessPlaces: () => call<Items<Schemas['BusinessPlace']>>('GET', '/v1/business/places'),
+  claims: () => call<Items<Schemas['BusinessClaim']>>('GET', '/v1/business/claims'),
+  startClaim: (body: Schemas['BusinessClaimInput'], key: string) => call<Schemas['BusinessClaimCreated']>('POST', '/v1/business/claims', body, key),
+  claim: (id: string) => call<Schemas['BusinessClaim']>('GET', `/v1/business/claims/${at(id)}`),
+  updateClaim: (id: string, body: Schemas['BusinessClaimUpdate']) => call<Schemas['BusinessClaim']>('PATCH', `/v1/business/claims/${at(id)}`, body),
+  addClaimDocument: (id: string, type: Schemas['BusinessDocumentType'], file: Blob) => call<Schemas['BusinessClaim']>('POST', `/v1/business/claims/${at(id)}/documents?type=${at(type)}`, file),
+  removeClaimDocument: (id: string, documentId: string) => call<undefined>('DELETE', `/v1/business/claims/${at(id)}/documents/${at(documentId)}`),
+  submitClaim: (id: string, version: number) => call<Schemas['BusinessClaim']>('POST', `/v1/business/claims/${at(id)}/submit`, { version }),
+  withdrawClaim: (id: string, version: number) => call<Schemas['BusinessClaim']>('POST', `/v1/business/claims/${at(id)}/withdraw`, { version }),
+  appealClaim: (id: string, body: Schemas['BusinessAppealInput']) => call<Schemas['BusinessClaim']>('POST', `/v1/business/claims/${at(id)}/appeal`, body),
+  places: (q: string) => call<Items<Schemas['PlaceCard']> & { page: Schemas['PageInfo'] }>('GET', `/v1/places?q=${at(q)}&limit=8`),
 
   /** Seçilen tesisin üniteleri: elle yerleşim için (GRP-09 AC2). */
   place: (id: string) => call<Schemas['PlaceDetail']>('GET', `/v1/places/${at(id)}`),

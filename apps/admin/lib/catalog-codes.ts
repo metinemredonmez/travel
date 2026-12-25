@@ -138,6 +138,8 @@ export const catalogCodesTr: CatalogCodes = {
     'outbound.allowed_domain.withdraw': 'Alan adı isteği geri çekildi', 'outbound.allowed_domain.revoke': 'Alan adı iptal edildi',
     'outbound.provider.update': 'Sağlayıcı ayarı değiştirildi', 'outbound.provider.request': 'Sağlayıcıya istek gönderildi', 'outbound.provider.link': 'Sağlayıcı ürünü bağlandı',
     'catalog.report.official_notice': 'Resmî yazı eklendi', 'catalog.report.start': 'Bildirim üstlenildi', 'catalog.report.assign': 'Bildirim devredildi', 'catalog.report.close': 'Bildirim sonuçlandı',
+    'catalog.business_claim.phone_check': 'İşletme başvurusunda arama sonucu yazıldı', 'catalog.business_claim.approve': 'İşletme başvurusu onaylandı', 'catalog.business_claim.reject': 'İşletme başvurusu reddedildi',
+    'catalog.business_claim.request_info': 'İşletme başvurusunda bilgi istendi', 'catalog.place_member.revoke': 'Tesis üyesi çıkarıldı',
     'research.rule.create': 'Aday kuralı eklendi', 'research.rule.update': 'Aday kuralı değiştirildi', 'research.rule.delete': 'Aday kuralı silindi', 'research.rule.run': 'Aday kuralı elle çalıştırıldı',
     'identity.iys.retry': 'İYS kararı yeniden sıraya alındı', 'identity.iys.request_void': 'İYS kararını geçersiz sayma istendi', 'identity.iys.approve_void': 'İYS kararı geçersiz sayıldı', 'identity.iys.reject_void': 'İYS kararı talebi kapatıldı',
     'identity.marketing.lookup': 'Adresin pazarlama iznine bakıldı',
@@ -145,7 +147,7 @@ export const catalogCodesTr: CatalogCodes = {
   },
   auditObject: {
     place: 'Tesis', unit: 'Birim', experience: 'Aktivite', season: 'Sezon', contact: 'İletişim kanalı', contact_channel: 'İletişim kanalı', license: 'Belge', price: 'Fiyat gözlemi',
-    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', provider: 'Sağlayıcı', provider_request: 'Sağlayıcı isteği', provider_product: 'Sağlayıcı ürünü', candidate: 'Aday tesis', report: 'Bildirim', holiday: 'Tatil', nature_alert: 'Doğa uyarısı', consent_record: 'İzin kararı', email_address: 'E-posta adresi',
+    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', provider: 'Sağlayıcı', provider_request: 'Sağlayıcı isteği', provider_product: 'Sağlayıcı ürünü', candidate: 'Aday tesis', report: 'Bildirim', business_claim: 'İşletme başvurusu', place_member: 'Tesis üyesi', holiday: 'Tatil', nature_alert: 'Doğa uyarısı', consent_record: 'İzin kararı', email_address: 'E-posta adresi',
   },
   auditVerb: {
     create: 'eklendi', add: 'eklendi', update: 'değiştirildi', delete: 'silindi', put: 'kaydedildi', suspend: 'yayından kaldırıldı', archive: 'arşivlendi', submit: 'onaya gönderildi', approve: 'onaylandı',
@@ -252,6 +254,8 @@ export const catalogCodesEn: CatalogCodes = {
     'outbound.allowed_domain.withdraw': 'Domain request withdrawn', 'outbound.allowed_domain.revoke': 'Domain revoked',
     'outbound.provider.update': 'Provider setting changed', 'outbound.provider.request': 'Request sent to the provider', 'outbound.provider.link': 'Provider product linked',
     'catalog.report.official_notice': 'Official notice added', 'catalog.report.start': 'Report taken', 'catalog.report.assign': 'Report handed over', 'catalog.report.close': 'Report settled',
+    'catalog.business_claim.phone_check': 'Call result recorded on a business application', 'catalog.business_claim.approve': 'Business application approved', 'catalog.business_claim.reject': 'Business application rejected',
+    'catalog.business_claim.request_info': 'Information requested on a business application', 'catalog.place_member.revoke': 'Place member removed',
     'research.rule.create': 'Candidate rule added', 'research.rule.update': 'Candidate rule changed', 'research.rule.delete': 'Candidate rule deleted', 'research.rule.run': 'Candidate rule run by hand',
     'identity.iys.retry': 'IYS decision queued again', 'identity.iys.request_void': 'Voiding of IYS decision requested', 'identity.iys.approve_void': 'IYS decision voided', 'identity.iys.reject_void': 'IYS void request closed',
     'identity.marketing.lookup': 'Marketing consent of an address viewed',
@@ -259,7 +263,7 @@ export const catalogCodesEn: CatalogCodes = {
   },
   auditObject: {
     place: 'Place', unit: 'Unit', experience: 'Activity', season: 'Season', contact: 'Contact channel', contact_channel: 'Contact channel', license: 'Licence', price: 'Price observation',
-    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', provider: 'Provider', provider_request: 'Provider request', provider_product: 'Provider product', candidate: 'Place candidate', report: 'Report', holiday: 'Holiday', nature_alert: 'Nature alert', consent_record: 'Consent decision', email_address: 'Email address',
+    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', provider: 'Provider', provider_request: 'Provider request', provider_product: 'Provider product', candidate: 'Place candidate', report: 'Report', business_claim: 'Business application', place_member: 'Place member', holiday: 'Holiday', nature_alert: 'Nature alert', consent_record: 'Consent decision', email_address: 'Email address',
   },
   auditVerb: {
     create: 'added', add: 'added', update: 'changed', delete: 'deleted', put: 'saved', suspend: 'taken offline', archive: 'archived', submit: 'submitted for approval', approve: 'approved',

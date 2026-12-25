@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useCopy } from '../auth-page';
 import { api } from '../../lib/api';
 import type { Problem } from '../../lib/login-form';
-import { safeNext } from '../../lib/next-path';
+import { afterLogin } from '../../lib/next-path';
 import { PENDING_KEY, type Pending, type Provider } from '../../lib/oidc-return';
 
 /** Google'ın kendi logosu; renkleri değiştirilmez (marka kuralı). */
@@ -47,7 +47,7 @@ export function SocialButtons({ providers, busy, onBusy, onProblem }: {
     const url = r.data.authorizationUrl ?? '';
     // Adres API'den gelir; yine de yalnız web adresine gidilir.
     if (!/^https?:\/\//.test(url)) return stop({ code: 'oidc-failed' });
-    const pending: Pending = { attemptId: r.data.attemptId, provider, next: safeNext(new URLSearchParams(window.location.search).get('next')) };
+    const pending: Pending = { attemptId: r.data.attemptId, provider, next: afterLogin(window.location) };
     try {
       sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
     } catch {

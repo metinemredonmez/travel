@@ -23,6 +23,7 @@ export function icon(paths: readonly string[], kind: "stroke" | "fill" = "stroke
 export const AiAgents = icon(["M17 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M10 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M6 5a1 1 0 1 0 -2 0a1 1 0 0 0 2 0", "M18 5a1 1 0 1 0 2 0a1 1 0 0 0 -2 0", "M4 12a1 1 0 1 0 2 0a1 1 0 0 0 -2 0", "M11 12a1 1 0 1 0 2 0a1 1 0 0 0 -2 0", "M18 12a1 1 0 1 0 2 0a1 1 0 0 0 -2 0", "M11 19a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"]);
 export const Bell = icon(["M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6", "M9 17v1a3 3 0 0 0 6 0v-1"]);
 export const Book = icon(["M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0", "M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0", "M3 6l0 13", "M12 6l0 13", "M21 6l0 13"]);
+export const Building = icon(["M3 21h18", "M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16", "M9 8h1", "M9 12h1", "M14 8h1", "M14 12h1", "M10 21v-4h4v4"]);
 export const Bug = icon(["M9 9v-1a3 3 0 0 1 6 0v1", "M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3", "M3 13l4 0", "M17 13l4 0", "M12 20l0 -6", "M4 19l3.35 -2", "M20 19l-3.35 -2", "M4 7l3.75 2.4", "M20 7l-3.75 2.4"]);
 export const Certificate = icon(["M12 15a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M13 17.5v4.5l2 -1.5l2 1.5v-4.5", "M10 19h-5a2 2 0 0 1 -2 -2v-10c0 -1.1 .9 -2 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -1 1.73", "M6 9l12 0", "M6 12l3 0", "M6 15l2 0"]);
 export const ChevronDown = icon(["M6 9l6 6l6 -6"]);

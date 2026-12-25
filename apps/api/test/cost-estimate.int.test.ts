@@ -192,7 +192,7 @@ test('canlı tahmin (AC1–AC3, AC5, AC6): N gelenler; Belki ayrı; en ucuz ve e
   const b = ok(await estimate(p.deniz, p.trip.id, `?planOptionId=${bungalow}`));
   assert.equal(b.planOptionId, bungalow);
   assert.deepEqual(b.unitAllocation, [
-    { unitId: S.unitBungalowLarge, unitName: '[TEST] 4 kişilik bungalov', count: 1, nights: 1, range: { minKurus: LARGE, maxKurus: LARGE, currency: 'TRY' } },
+    { unitId: S.unitBungalowLarge, unitName: '4 kişilik bungalov', count: 1, nights: 1, range: { minKurus: LARGE, maxKurus: LARGE, currency: 'TRY' } },
   ]);
   assert.deepEqual(b.allocationOptions?.fewestUnits, b.unitAllocation);
   assert.equal(b.allocationMode, 'cheapest');
@@ -320,7 +320,7 @@ test('kombinasyon (AC2): elle seçim tesisin ünitelerinden; kapasite gelenlere 
   const fewest = ok(await allocate(p.org, p.trip.id, { mode: 'fewest_units', planOptionId: atv, activityParticipants: [{ experienceId: S.experienceAtv, count: 1 }], version: 2 }));
   assert.deepEqual([fewest.allocationMode, fewest.allocationVersion, fewest.planOptionId], ['fewest_units', 3, atv]);
   assert.deepEqual(fewest.activityParticipants, [{ experienceId: S.experienceAtv, count: 1 }]);
-  assert.deepEqual(fewest.components?.map((c) => [c.kind, c.label, c.range?.minKurus]), [['activity', '[TEST] 1 saatlik ATV turu × 1 kişi', ATV]]);
+  assert.deepEqual(fewest.components?.map((c) => [c.kind, c.label, c.range?.minKurus]), [['activity', '1 saatlik ATV turu × 1 kişi', ATV]]);
   assert.deepEqual([fewest.perPersonMinKurus, fewest.perPersonMaxKurus], [Math.floor(ATV / 3), Math.ceil(ATV / 3)]);
   // Aktivite sayısı 0: aktivite tutara girmez.
   const zero = ok(await allocate(p.org, p.trip.id, { mode: 'cheapest', planOptionId: atv, activityParticipants: [{ experienceId: S.experienceAtv, count: 0 }], version: 3 }));

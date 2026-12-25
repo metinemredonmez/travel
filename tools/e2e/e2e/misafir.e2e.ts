@@ -1,7 +1,7 @@
 // Hesabı olmayan kişi: arar, sonuçları listede ve haritada görür, planı açar; adres çubuğundaki sonuç kalıcıdır.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { person, PHONE, step } from '../src/person.ts';
+import { person, PHONE, SAMPLE, step } from '../src/person.ts';
 import { tour } from '../src/tour.ts';
 
 test('misafir: arama, liste, harita, plan', async () => {
@@ -12,20 +12,20 @@ test('misafir: arama, liste, harita, plan', async () => {
     await page.click('option', /^Kadıköy/);
     await page.click('button', 'Planları göster');
     await page.at(/^\/radar\/[0-9a-f-]{36}$/, 20_000);
-    assert.ok(await page.exists({ role: 'heading', name: /\[TEST\]/ }), 'sonuçta örnek tesis yok');
+    assert.ok(await page.exists({ role: 'heading', name: SAMPLE }), 'sonuçta örnek tesis yok');
   });
   const search = await page.path();
   await step('harita', async () => {
     await page.click('button', 'Harita');
     assert.equal(await page.eval('location.hash'), '#harita');
-    await page.click('button', /\[TEST\]/);
+    await page.click('button', SAMPLE);
   });
   await step('yenileme', async () => {
     await page.goto(search);
-    assert.ok(await page.exists({ role: 'heading', name: /\[TEST\]/ }), 'sayfa yenilenince sonuç kayboldu');
+    assert.ok(await page.exists({ role: 'heading', name: SAMPLE }), 'sayfa yenilenince sonuç kayboldu');
   });
   await step('plan', async () => {
-    await page.click('link', /\[TEST\]/);
+    await page.click('link', SAMPLE);
     await page.at(/^\/radar\/[0-9a-f-]{36}\/[^/]+$/);
     await page.see('Maliyet');
     assert.ok(await page.exists({ role: 'link', name: /giriş yap/i }), 'paylaşmak için giriş istenmiyor');
@@ -37,19 +37,19 @@ test('tesisler: süzgeç adreste durur, harita klavyeyle gezilir', async () => {
   const page = await person();
   await page.goto('/tesisler?gorunum=harita');
   // Yakın yerler tek işarette toplanır; Enter yaklaştırır ve işaretler ayrılır.
-  for (let i = 0; i < 6 && !(await page.exists({ role: 'button', name: /\[TEST\]/ })); i++) {
+  for (let i = 0; i < 6 && !(await page.exists({ role: 'button', name: SAMPLE })); i++) {
     const group = (await page.tree()).find((n) => / yer bir arada/.test(n.name?.value ?? '') && n.role?.value === 'button');
     assert.ok(group?.backendDOMNodeId, 'haritada işaret yok');
     await page.send('DOM.focus', { backendNodeId: group.backendDOMNodeId });
     await page.press('Enter');
     await page.idle();
   }
-  const first = (await page.tree()).find((n) => n.role?.value === 'button' && /\[TEST\]/.test(n.name?.value ?? ''));
+  const first = (await page.tree()).find((n) => n.role?.value === 'button' && SAMPLE.test(n.name?.value ?? ''));
   assert.ok(first?.backendDOMNodeId, 'haritada işaret yok');
   await page.send('DOM.focus', { backendNodeId: first.backendDOMNodeId });
   await page.press('Enter');
   await page.idle();
-  await page.see('[TEST]');
+  await page.see(SAMPLE);
   await page.goto('/tesisler?q=olmayan-bir-yer');
   await page.see(/bulamadık|bulunamadı|yok/i);
   assert.deepEqual(page.problems, []);

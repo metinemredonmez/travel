@@ -21,7 +21,7 @@ import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.j
 import type { Db } from '../src/platform/database.js';
 import { DATABASE } from '../src/platform/tokens.js';
 import { uuidv7 } from '../src/platform/uuidv7.js';
-import { asOwner, migrateTestDb, testUrls } from './support/db.js';
+import { asOwner, dbNow, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { appleTestKey, OidcStub, type StubProvider } from './support/oidc-stub.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
@@ -238,7 +238,7 @@ after(async () => {
 });
 
 test('Google ile yeni hesap: davet kodu yoksa girişim bekler, aynı girişim kodla tamamlanır; sonraki giriş iss + sub ile', async () => {
-  const since = new Date();
+  const since = await dbNow();
   const email = mail('g-new');
   const b = browser();
   const shown = (await (await fetch(`${base}/v1/client-config`)).json()) as { signIn: Record<string, boolean> };
@@ -297,7 +297,7 @@ test('Google ile yeni hesap: davet kodu yoksa girişim bekler, aynı girişim ko
 });
 
 test('TOK-03: state, girişim çerezi, kod tekrarı ve aynı anda iki callback; hepsi aynı 400', async () => {
-  const since = new Date();
+  const since = await dbNow();
   // Yanlış state: sağlayıcıya gidilmez, girişim yanmaz (state 256 bit; tahmin edilemez).
   const a = browser();
   const { s, body } = await authorize('google', a, { sub: sub('tok3'), email: mail('tok3') });
@@ -342,7 +342,7 @@ test('TOK-03: state, girişim çerezi, kod tekrarı ve aynı anda iki callback; 
 });
 
 test('TOK-01 uçtan uca: nonce, aud ve imza uyuşmazlığında girişim yanar; sağlayıcı hatası; doğrulanmamış e-posta hesap açmaz', async () => {
-  const since = new Date();
+  const since = await dbNow();
   const cases: [string, Omit<Parameters<OidcStub['issue']>[1], 'authorizationUrl'>][] = [
     ['id_token_nonce', { sub: sub('t1'), email: mail('t1'), claims: { nonce: 'baska' } }],
     ['id_token_audience', { sub: sub('t1'), email: mail('t1'), claims: { aud: 'baska-istemci' } }],
@@ -387,7 +387,7 @@ test('TOK-01 uçtan uca: nonce, aud ve imza uyuşmazlığında girişim yanar; s
 });
 
 test('ACC-02 AC1: e-postası mevcut hesap otomatik bağlanmaz; 409, aynı tarayıcıdan e-posta koduyla bağlanır', async () => {
-  const since = new Date();
+  const since = await dbNow();
   const owner = await newUser('link');
   const email = mail('link');
   const b = browser();

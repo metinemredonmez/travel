@@ -1,8 +1,1 @@
-[
-  "GET /admin/v1/business-claims",
-  "GET /admin/v1/business-claims/{claimId}",
-  "GET /admin/v1/business-members",
-  "POST /admin/v1/business-claims/{claimId}/decision",
-  "POST /admin/v1/business-claims/{claimId}/phone-check",
-  "POST /admin/v1/business-members/{memberId}/revoke"
-]
+[]

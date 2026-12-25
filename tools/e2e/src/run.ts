@@ -130,6 +130,8 @@ try {
   await new Promise<void>((resolve) => { front.listen(frontPort, '127.0.0.1', () => { resolve(); }); });
   cli('src/cli.ts', 'reset');
   cli('src/cli.ts', 'seed-synthetic');
+  // İşletme paneli (G-107) yayında kapalıdır; ekranları burada açık denenir.
+  cli('--input-type=module', '-e', "const { default: pg } = await import('pg'); const { SYNTHETIC_IDS: s } = await import('./src/seed-synthetic.ts'); const c = new pg.Client({ connectionString: process.env.DATABASE_URL_MIGRATOR }); await c.connect(); await c.query(`UPDATE platform.feature_flag SET enabled = true, reason = 'Uçtan uca test', updated_by_admin_id = $1 WHERE key = 'business.enabled'`, [s.adminVerifier]); await c.end()");
   // Kapalı beta: yeni hesap davet kodu ister (ACC-03); kod operatör komutuyla üretilir, ekrana yazılmaz.
   const beta = /BETA(?:-[0-9A-Z]{4}){4}/.exec(execFileSync(process.execPath, ['dist/src/cli/beta-invite.js', '--label', 'e2e', '--max-uses', '500'], { cwd: join(ROOT, 'apps/api'), env: stack, encoding: 'utf8' }))?.[0];
   if (!beta) throw new Error('Davet kodu üretilemedi');

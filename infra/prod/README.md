@@ -38,7 +38,7 @@ Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-
 | Görsel çözücü (G-111) | systemd `<ad>-image.socket`; her görsele yeni süreç | `/run/<ad>-image.sock` (yalnız worker bağlanır; ağ yok) |
 | nginx sitesi | `/etc/nginx/sites-available/<alan-adı>` | 80 (sertifikadan sonra 443) |
 | Bakım sayfası, sertifika doğrulama yolu | `/var/www/<ad>` | — |
-| Panelden yüklenen fotoğraf ve kanıtlar | `/var/lib/<ad>/media` (2770, `<ad>-media` grubu: panel ve worker yazar, API yalnız okur, site göremez) | — |
+| Panelden yüklenen fotoğraf ve kanıtlar | `/var/lib/<ad>/media` (2770, `<ad>-media` grubu: panel ve worker yazar; API okur ve yalnız `quarantine/` dizinine yazar, işletme belgesi için (G-107); site göremez) | — |
 
 `/etc/<ad>` içindeki dosyalar:
 

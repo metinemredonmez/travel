@@ -108,7 +108,7 @@ test('dış bağlantılar: doğrudan bağlantı etiketiyle; affiliate partner ve
   const atv = await detail(S.placeAtv);
   assert.deepEqual(
     atv.outboundLinks.map((l) => [l.id, l.kind, l.partner, l.disclosure]),
-    [[S.linkAtvAffiliate, 'affiliate', '[TEST] Örnek Partner', 'Partner: [TEST] Örnek Partner · Bu bağlantıdan komisyon alabiliriz']],
+    [[S.linkAtvAffiliate, 'affiliate', 'Örnek Partner', 'Partner: Örnek Partner · Bu bağlantıdan komisyon alabiliriz']],
   );
 });
 
@@ -122,7 +122,7 @@ test('/r: WhatsApp hazır mesajıyla 302; önbelleğe alınmaz, Referer gitmez; 
   const location = new URL(res.headers.get('location') as string);
   assert.equal(`${location.origin}${location.pathname}`, 'https://wa.me/900000000001');
   assert.deepEqual([...location.searchParams.keys()], ['text']);
-  assert.equal(location.searchParams.get('text'), 'Merhaba, [TEST] Göl Kenarı Bungalov için müsaitlik ve fiyat bilgisi almak istiyorum.');
+  assert.equal(location.searchParams.get('text'), 'Merhaba, Göl Kenarı Bungalov için müsaitlik ve fiyat bilgisi almak istiyorum.');
   assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
   assert.equal(res.headers.get('ratelimit-limit'), '120');
@@ -147,7 +147,7 @@ test('/r: token\'daki tarih, kişi ve evcil hayvan bilgisi mesaja girer; ad ya d
   assert.equal(
     text,
     [
-      'Merhaba, [TEST] ATV Parkuru için müsaitlik ve fiyat bilgisi almak istiyorum.',
+      'Merhaba, ATV Parkuru için müsaitlik ve fiyat bilgisi almak istiyorum.',
       'Tarih: 15 Mayıs 2027 – 17 Mayıs 2027 (2 gece)',
       'Kişi sayısı: 3',
       'Evcil hayvan: var',

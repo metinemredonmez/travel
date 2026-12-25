@@ -3,6 +3,7 @@
 import { catalogCodesEn, catalogCodesTr } from './catalog-codes.ts';
 import { aiEn, aiTr } from './i18n-ai.ts';
 import { betaEn, betaTr } from './i18n-beta.ts';
+import { businessEn, businessTr } from './i18n-business.ts';
 import { candidatesEn, candidatesTr } from './i18n-candidates.ts';
 import { holidaysEn, holidaysTr } from './i18n-holidays.ts';
 import { consentsEn, consentsTr } from './i18n-consents.ts';
@@ -575,6 +576,7 @@ export const catalogTr = {
     providers: providersTr,
     candidates: candidatesTr,
     reports: reportsTr,
+    business: businessTr,
     holidays: holidaysTr,
     consents: consentsTr,
     nature: natureTr,
@@ -1150,6 +1152,7 @@ export const catalogEn: CatalogMessages = {
     providers: providersEn,
     candidates: candidatesEn,
     reports: reportsEn,
+    business: businessEn,
     holidays: holidaysEn,
     consents: consentsEn,
     nature: natureEn,

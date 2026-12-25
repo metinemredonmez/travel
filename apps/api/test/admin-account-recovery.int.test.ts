@@ -18,7 +18,7 @@ import { loadWorkerConfig } from '../src/platform/config.js';
 import { SECRET_PURPOSE, secretAad } from '../src/platform/email-address.js';
 import { EnvelopeKey } from '../src/platform/envelope.js';
 import { type Account, ADMIN_ORIGIN, adminHttp, browser, createAccount, type Me, type Problem } from './support/admin-http.js';
-import { asOwner, migrateTestDb } from './support/db.js';
+import { asOwner, dbNow, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { OidcStub } from './support/oidc-stub.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
@@ -83,8 +83,6 @@ async function linkFor(address: string, template: 'admin_password_reset' | 'admi
   assert.ok(mail?.sealed, `${template} e-postası kuyrukta yok`);
   return mail.sealed.link as string;
 }
-
-const dbNow = async (): Promise<Date> => ((await asOwner<{ now: Date }>(`SELECT clock_timestamp() AS now`))[0] as { now: Date }).now;
 
 async function events(since: Date, type: string): Promise<Array<{ reason_code: string | null; actor_kind: string; row: string }>> {
   await sleep(150);

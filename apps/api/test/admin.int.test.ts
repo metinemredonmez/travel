@@ -13,7 +13,7 @@ import pg from 'pg';
 import { createAdminApp } from '../src/admin-bootstrap.js';
 import { ADMIN_CSRF_COOKIE, ADMIN_OIDC_COOKIE, ADMIN_SESSION_COOKIE } from '../src/platform/admin-access.js';
 import { CSRF_HEADER } from '../src/platform/csrf.js';
-import { asOwner, migrateTestDb } from './support/db.js';
+import { asOwner, dbNow, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { OidcStub } from './support/oidc-stub.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
@@ -218,7 +218,7 @@ test('SSO + MFA: ilk giriş rolsüz kayıt açar, oturum çerezleri __Host- ve H
 });
 
 test('MFA kanıtı yoksa oturum açılmaz; güvenlik olayı yazılır (AUT-01)', async () => {
-  const since = new Date();
+  const since = await dbNow();
   const client = browser();
   const { res } = await sso(client, 'mfasiz', { amr: ['pwd'] });
   assert.equal(res.status, 401);
@@ -230,7 +230,7 @@ test('MFA kanıtı yoksa oturum açılmaz; güvenlik olayı yazılır (AUT-01)',
 });
 
 test('dönüş tek kullanımlık; state, bağlama çerezi ve girişim kimliği bozulursa reddedilir (TOK-03)', async () => {
-  const since = new Date();
+  const since = await dbNow();
   // Meşru: aynı kurulumda giriş çalışır.
   const ok = browser();
   assert.equal((await sso(ok, 'tekrar')).res.status, 200);
@@ -341,7 +341,7 @@ test('yeniden doğrulama: aynı hesap ve taze auth_time ile 5 dakika geçerli; b
   const now = Math.floor(Date.now() / 1000);
 
   // Başka hesap: reddedilir, oturum açık kalır.
-  const since = new Date();
+  const since = await dbNow();
   const s = await call<Start>('POST', '/admin/v1/auth/reauth', client);
   assert.equal(s.status, 201);
   const auth = new URL(s.body.authorizationUrl);

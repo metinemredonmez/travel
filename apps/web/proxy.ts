@@ -8,7 +8,7 @@ import { apiHealth } from './lib/api-health';
 import { isOpenPath } from './lib/seo';
 
 /** Sunucuda API'den veri okuyan sayfalar; API yoksa 500 yerine 503 ve Retry-After (D-04). */
-const NEEDS_API = /^\/($|tesisler(\/|$)|bolgeler(\/|$)|nasil-calisir$|sitemap\.xml$|radar(\/|$)|planlar(\/|$)|p\/|j\/|hesap(\/|$)|bildirimler$|borc$|bekleme-listesi$|giris(\/oidc)?$)/;
+const NEEDS_API = /^\/($|tesisler(\/|$)|bolgeler(\/|$)|nasil-calisir$|sitemap\.xml$|radar(\/|$)|planlar(\/|$)|p\/|j\/|hesap(\/|$)|bildirimler$|borc$|bekleme-listesi$|giris(\/oidc)?$|isletme(\/|$))/;
 
 /**
  * Kesinti sayfası 503 ile. Next, `rewrite` yanıtında verilen durumu yok sayar (200 döner); bu yüzden sayfa sürecin

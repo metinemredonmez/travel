@@ -11,7 +11,7 @@ import type { INestApplicationContext } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Redis } from 'ioredis';
 import { betaCodeHmac } from '../src/modules/identity/credentials.js';
-import { asOwner, migrateTestDb } from './support/db.js';
+import { asOwner, dbNow, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 import { roomInWindow } from './support/rate-window.js';
@@ -227,7 +227,7 @@ test('yeni hesap: davet kodu zorunlu; kodla hesap açılır, __Host- çerezleri 
 test('5 yanlış denemede kod yanar; doğru kod da artık geçmez; olay yazılır (AUT-02)', async () => {
   const email = `deneme.${run}@example.test`;
   await seedUser(email);
-  const since = new Date();
+  const since = await dbNow();
   const { challengeId, code } = await requestCode(email);
   const wrong = code === '000000' ? '111111' : '000000';
   for (let i = 0; i < 5; i++) {

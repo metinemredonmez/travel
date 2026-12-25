@@ -539,6 +539,13 @@ export const api = {
   createOfficialNotice: (input: OfficialNoticeInput, key: string) => call<AdminReport>('POST', '/admin/v1/reports', input, false, idempotent(key)),
   updateReport: (reportId: string, input: ReportPatch) => call<AdminReport>('PATCH', `/admin/v1/reports/${seg(reportId)}`, input),
   bulkTakedown: (input: TakedownInput, key: string) => call<TakedownResult>('POST', '/admin/v1/takedowns/bulk', input, false, idempotent(key)),
+  // A-26 İşletmeler (G-107). Onay ve üye çıkarma yeniden doğrulama ister; belge `evidenceUrl` ile açılır.
+  businessClaims: (q: { status?: string; cursor?: string | undefined }, auto = false) => call<Page<AdminSchemas['BusinessClaimSummary']>>('GET', `/admin/v1/business-claims?${qs({ ...q, limit: '50' })}`, undefined, auto),
+  businessClaim: (claimId: string) => call<AdminSchemas['AdminBusinessClaim']>('GET', `/admin/v1/business-claims/${seg(claimId)}`),
+  checkClaimPhone: (claimId: string, input: AdminSchemas['BusinessPhoneCheckInput']) => call<AdminSchemas['AdminBusinessClaim']>('POST', `/admin/v1/business-claims/${seg(claimId)}/phone-check`, input),
+  decideClaim: (claimId: string, input: AdminSchemas['BusinessDecisionInput']) => call<AdminSchemas['AdminBusinessClaim']>('POST', `/admin/v1/business-claims/${seg(claimId)}/decision`, input),
+  businessMembers: (q: { state?: string; placeId?: string; cursor?: string | undefined }) => call<Page<AdminSchemas['AdminBusinessMember']>>('GET', `/admin/v1/business-members?${qs({ ...q, limit: '50' })}`),
+  revokeBusinessMember: (memberId: string, input: AdminSchemas['BusinessMemberRevokeInput']) => call<void>('POST', `/admin/v1/business-members/${seg(memberId)}/revoke`, input),
   // A-10 Ayarlar ve A-11 Sıralama (ADM-09). Yazmalar görülen sürümü taşır; değişiklik yeniden doğrulama ister.
   flags: async (auto = false) => (await call<{ items: FeatureFlag[] }>('GET', '/admin/v1/flags', undefined, auto)).items,
   updateFlag: (key: FeatureFlag['key'], input: AdminSchemas['FlagUpdateInput']) => call<FeatureFlag>('PUT', `/admin/v1/flags/${seg(key)}`, input),

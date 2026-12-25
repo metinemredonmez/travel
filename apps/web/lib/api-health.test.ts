@@ -23,11 +23,14 @@ test('kapalı → 2 sn, açık → 10 sn tutulur; 429 açık sayılır', async (
   assert.equal(asked, 3);
 });
 
-test('arama motoru bayrağı yalnız açıkça true gelirse açıktır (EXC-01)', async () => {
+test('arama motoru ve işletme paneli bayrağı yalnız açıkça true gelirse açıktır (EXC-01)', async () => {
   let now = 100_000;
   for (const [body, status, open] of [['{"searchIndex":true}', 200, true], ['{"searchIndex":"true"}', 200, false], ['{}', 200, false], ['bozuk', 200, false], ['{"searchIndex":true}', 429, false], ['{"searchIndex":true}', 503, false]] as const) {
     globalThis.fetch = () => Promise.resolve(new Response(body, { status }));
     now += 20_000;
     assert.equal((await apiHealth(now)).searchIndex, open, `${status} ${body}`);
+    globalThis.fetch = () => Promise.resolve(new Response(body.replace('searchIndex', 'businessPanel'), { status }));
+    now += 20_000;
+    assert.equal((await apiHealth(now)).businessPanel, open, `${status} ${body}`);
   }
 });

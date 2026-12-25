@@ -1,18 +1,5 @@
 {
-  "bekleyen": {
-    "G-107 firma paneli, F1 site ekranları (/isletme)": [
-      "GET /v1/business/places",
-      "GET /v1/business/claims",
-      "POST /v1/business/claims",
-      "GET /v1/business/claims/{claimId}",
-      "PATCH /v1/business/claims/{claimId}",
-      "POST /v1/business/claims/{claimId}/documents",
-      "DELETE /v1/business/claims/{claimId}/documents/{documentId}",
-      "POST /v1/business/claims/{claimId}/submit",
-      "POST /v1/business/claims/{claimId}/withdraw",
-      "POST /v1/business/claims/{claimId}/appeal"
-    ]
-  },
+  "bekleyen": {},
   "site dışı": {
     "POST /v1/auth/refresh": "Mobil uygulamanın jetonu; site çerez oturumu kullanır.",
     "POST /v1/devices": "Telefon bildirimi; yalnız mobil uygulama.",

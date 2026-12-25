@@ -43,7 +43,7 @@ function place(overrides: Partial<PlaceRow> = {}): PlaceRow {
     region_id: '01900000-0000-7000-8000-000000000e01',
     category: 'accommodation',
     subtype: 'bungalow',
-    name: '[TEST] Bungalov',
+    name: 'Bungalov',
     description: null,
     lat: 40.7,
     lon: 30.3,
@@ -260,9 +260,9 @@ test('liste sorgusu: kapalı liste, sınırlar, etiket tekilleştirme ve sırala
 
 test('imleç: imzalı, sorguya ve uca bağlı; değiştirilmiş ya da bozuk imleç reddedilir', () => {
   const codec = new CursorCodec('test-only-cursor-key-0123456789abcdef01');
-  const cursor = codec.encode('listPlaces', 'q1', ['[TEST] Göl', '01900000-0000-7000-8000-000000000f01']);
+  const cursor = codec.encode('listPlaces', 'q1', ['Göl', '01900000-0000-7000-8000-000000000f01']);
   assert.ok(cursor.length <= 512);
-  assert.deepEqual(codec.decode('listPlaces', 'q1', cursor), ['[TEST] Göl', '01900000-0000-7000-8000-000000000f01']);
+  assert.deepEqual(codec.decode('listPlaces', 'q1', cursor), ['Göl', '01900000-0000-7000-8000-000000000f01']);
   assert.equal(codec.decode('listPlaces', 'q2', cursor), null);
   assert.equal(codec.decode('listTrips', 'q1', cursor), null);
   assert.equal(new CursorCodec('another-key-0123456789abcdef0123456789').decode('listPlaces', 'q1', cursor), null);

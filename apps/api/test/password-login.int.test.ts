@@ -14,7 +14,7 @@ import type { Db } from '../src/platform/database.js';
 import { FeatureFlags } from '../src/platform/feature-flags.js';
 import { PasswordHasher } from '../src/platform/password-hash.js';
 import { DATABASE } from '../src/platform/tokens.js';
-import { asOwner, migrateTestDb } from './support/db.js';
+import { asOwner, dbNow, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -165,7 +165,7 @@ test('başarısız giriş ayırt edilmez (AUT-02): bilinmeyen adres, şifresiz h
   await asOwner("UPDATE identity.app_user SET status = 'suspended' WHERE id = $1", [held.id]);
   await asOwner("UPDATE identity.app_user SET status = 'pending_deletion', deletion_requested_at = now(), deletion_effective_at = now() + interval '14 days' WHERE id = $1", [leaving.id]);
 
-  const since = new Date();
+  const since = await dbNow();
   const tries = [
     await login(client(), email('yok'), GOOD), await login(client(), email('sifresiz'), GOOD),
     await login(client(), email('yanlis'), OTHER), await login(client(), email('askida'), GOOD),

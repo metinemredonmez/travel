@@ -151,18 +151,15 @@ Hesap silinince üyelik biter; sahipsiz kalan tesis yeniden başvuruya açılır
 
 | Dilim | İçerik | Durum |
 |---|---|---|
-| F1 | Başvuru, belge, karar, üyelik; işletme girişi ve ilk ekranlar; yönetim kuyruğu | **Yarım (25.12.2026):** veritabanı, API, bildirim ve testler bitti; ekranlar yok, bayrak kapalı |
+| F1 | Başvuru, belge, karar, üyelik; işletme girişi ve ilk ekranlar; yönetim kuyruğu | **Bitti (26.12.2026), bayrak kapalı:** veritabanı, API, bildirim, site ve panel ekranları, örnek veri, testler, tarayıcıda gezme |
 | F2 | Değişiklik önerisi, fotoğraf, işletme belgesi | Bekliyor |
 | F3 | Ekip ve davet, bildirime yanıt, sayılar, rozet | Bekliyor |
 
-**F1'de kalan işler (sırayla):**
+**F1'in açılması için kalanlar:**
 
-1. Site: `/isletme/giris`, `/isletme`, `/isletme/basvuru`, `/isletme/basvuru/{id}`, tesis sayfasında "Bu tesis senin mi?" bağlantısı; `apps/web/lib/api.ts` içinde ham dosya yükleme.
-2. Panel: başvuru kuyruğu, başvuru ayrıntısı ve karar, üyeler; Genel bakışta bekleyen başvuru sayısı.
-3. Sunucu: api biriminin yalnız karantina dizinine yazma izni (`infra/prod/setup.sh`) ve `prob.cjs` denetimi. Bu olmadan canlıda belge yüklenemez.
-4. Örnek veri, ekran görüntüsüyle gezme, sonra bayrağın açılması.
-
-Bekleyen uçların listesi testte durur: `apps/api/test/contract/site-operations.json` ve `awaiting-panel-operations.json`.
+- Genel bakışta bekleyen başvuru sayısı (F2'nin migration'ıyla).
+- Canlı sunucuda api biriminin karantina dizinine yazma izni: kod ve denetimi hazır (`infra/prod/setup.sh`, `prob.cjs`), sunucuya sahibin sözüyle uygulanır. Bu olmadan canlıda belge yüklenemez.
+- Avukatın görüşü **[HUKUK-UZMAN]**, sonra bayrak (`business.enabled`).
 
 Her dilimde: migration ve sınaması, API sözleşmesi, site ekranı, panel ekranı, bildirim, örnek veri, metinler, güvenlik denemesi, tarayıcıda gezme.
 

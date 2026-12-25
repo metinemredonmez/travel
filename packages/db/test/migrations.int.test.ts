@@ -1331,7 +1331,8 @@ async function clearOperationRows(): Promise<void> {
   await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM trips.trip WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM identity.deletion_request WHERE subject_id::text LIKE '01900000-0000-7000-8001-%'`);
-  await query(migratorUrl, `DELETE FROM identity.app_user WHERE id::text LIKE '01900000-0000-7000-8001-0000007%'`);
+  await query(migratorUrl, `DELETE FROM identity.app_user WHERE id::text LIKE '01900000-0000-7000-8001-0000007%'`); // başvuru ve üyelik de gider
+  await query(migratorUrl, `DELETE FROM media.media WHERE uploader_kind = 'business'`);
   await query(migratorUrl, `DELETE FROM outbound.outbound_link WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM notifications.notification WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM notifications.device_token WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
@@ -1366,7 +1367,7 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(*)::integer FROM platform.admin_iys_deliveries('held', NULL, 100)) AS held,
                 (SELECT count(*)::integer FROM notifications.push_delivery) AS pushes,
                 (SELECT count(DISTINCT status)::integer FROM notifications.push_delivery) AS push_states,
-                (SELECT count(*)::integer FROM platform.job_command WHERE reason LIKE '[TEST]%') AS commands,
+                (SELECT count(*)::integer FROM platform.job_command WHERE id::text LIKE '01900000-0000-7000-8001-%') AS commands,
                 (SELECT count(*)::integer FROM platform.analytics_event) AS events,
                 (SELECT count(*)::integer FROM radar.radar_search WHERE request_id LIKE 'synthetic-%') AS searches,
                 (SELECT count(*)::integer FROM radar.saved_search) AS saved_searches,
@@ -1380,6 +1381,9 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(DISTINCT status)::integer FROM research.candidate) AS candidate_states,
                 (SELECT count(*)::integer FROM research.candidate) AS candidates,
                 (SELECT count(*)::integer FROM catalog.report) AS reports,
+                (SELECT count(*)::integer FROM catalog.business_claim) AS claims,
+                (SELECT count(DISTINCT status)::integer FROM catalog.business_claim) AS claim_states,
+                (SELECT count(*)::integer FROM catalog.place_member) AS members,
                 (SELECT count(*)::integer FROM catalog.nature_alert) AS nature_alerts,
                 (SELECT count(DISTINCT kind)::integer FROM catalog.nature_alert) AS nature_kinds,
                 (SELECT count(DISTINCT sla_state)::integer FROM catalog.v_admin_report) AS sla_states,
@@ -1410,6 +1414,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.deepEqual([first['candidate_states'], first['import_states']], [4, 4]);
   // Bildirim kuyruğu (0078): her süre durumu örnekte var; kapananlar dahil 14 bildirim.
   assert.deepEqual([first['reports'], first['sla_states']], [14, 6]);
+  // İşletme başvurusu (0095): geri çekilen dışında her durum örnekte var; biri itirazlı.
+  assert.deepEqual([first['claims'], first['claim_states'], first['members']], [7, 5, 3]);
   // Doğa uyarıları (0086): her tür örnekte; biri kaldırılmış, biri süresi geçmiş.
   assert.deepEqual([first['nature_alerts'], first['nature_kinds']], [6, 5]);
   // Kayıtlı arama ve tesis soruları (0088): dokuz konunun hepsinde yanıtsız kalan soru var.
@@ -1428,7 +1434,7 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.deepEqual(await query(migratorUrl, 'SELECT enabled, secret_id FROM outbound.provider'), [{ enabled: false, secret_id: null }]);
   // Sonuç kodları işçinin yazdığı kodlardır (job-monitor.ts): panelde ham kod görünmez.
   assert.deepEqual(
-    (await query<{ c: string }>(migratorUrl, `SELECT DISTINCT result_code AS c FROM platform.job_command WHERE reason LIKE '[TEST]%' ORDER BY 1`)).map((r) => r.c),
+    (await query<{ c: string }>(migratorUrl, `SELECT DISTINCT result_code AS c FROM platform.job_command WHERE id::text LIKE '01900000-0000-7000-8001-%' ORDER BY 1`)).map((r) => r.c),
     ['job_not_found', 'not_claimed', 'paused', 'resumed'],
   );
   assert.ok((first['decided'] ?? 0) >= 34 && (first['searches'] ?? 0) > 150, JSON.stringify(first));

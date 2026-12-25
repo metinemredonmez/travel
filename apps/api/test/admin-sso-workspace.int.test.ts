@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { createAdminApp } from '../src/admin-bootstrap.js';
-import { asOwner, migrateTestDb } from './support/db.js';
+import { asOwner, dbNow, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { OidcStub } from './support/oidc-stub.js';
 
@@ -91,7 +91,7 @@ test('Workspace hesabı: iddialar istenir, imzalı `hd` eşleşir, giriş açıl
 });
 
 test('alan adı dışındaki hesap MFA yapsa da giremez ve kayıt açılmaz; e-posta alan adı kanıt sayılmaz', async () => {
-  const since = new Date();
+  const since = await dbNow();
   for (const [label, hd] of [['bireysel', undefined], ['yabanci', 'baska.example.com']] as const) {
     const r = await login(label, { amr: ['mfa'], auth_time: now(), hd });
     assert.equal(r.status, 401, label);

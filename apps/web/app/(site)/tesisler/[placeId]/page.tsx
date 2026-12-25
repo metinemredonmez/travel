@@ -1,11 +1,13 @@
 // Tesis ayrıntısı (U-07; PLC-01…04, WX-01…03, G-22, G-54). Biçimsiz, bilinmeyen ya da yayında olmayan kimlik aynı 404
 // sayfasını alır. Hava, gökyüzü ve uyarılar ayrı akar; sayfa onları beklemez.
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { type ReactNode, Suspense } from 'react';
 import { policyLines } from '../../../../lib/conditions';
 import { CATEGORY_LABELS, formatDate, formatDay, openOn, petSummary, subtypeLabel, unitTypeLabel, weekendDays } from '../../../../lib/places';
 import { openPage, placeType } from '../../../../lib/seo';
+import { apiHealth } from '../../../../lib/api-health';
 import { fetchPlace, fetchRegions, fetchSite, fetchTagDictionary } from '../../../api-client';
 import { inMap } from '../../../../lib/map';
 import { SiteMap } from '../../../site/map';
@@ -38,7 +40,7 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
   const place = await fetchPlace(placeId);
   // PLC-01 AC1: belgesi eksik konaklama gösterilmez.
   if (!place || (place.category === 'accommodation' && !place.license)) notFound();
-  const [regions, dictionary] = await Promise.all([fetchRegions(), fetchTagDictionary()]);
+  const [regions, dictionary, { businessPanel }] = await Promise.all([fetchRegions(), fetchTagDictionary(), apiHealth()]);
   const region = regions.find((r) => r.id === place.regionId);
   const regionName = region?.name;
   const tagLabels: TagLabels = Object.fromEntries(dictionary.items.map((t) => [t.code, t.label]));
@@ -56,11 +58,11 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
         <h1 itemProp="name">{place.name}</h1>
         <p className="st-muted" itemProp="address" itemScope itemType="https://schema.org/PostalAddress">{[CATEGORY_LABELS[place.category], subtypeLabel(place.subtype)].filter(Boolean).join(' · ')} · <span itemProp="addressLocality">{place.district}</span>{regionName ? ` · ${regionName}` : ''}</p>
         {open === null ? null : <p><span className="st-tag">{open ? 'Bu hafta sonu açık' : 'Bu hafta sonu kapalı'}</span></p>}
-        <p className="st-row">
+        <div className="st-row st-acts">
           <a className="st-btn st-quiet" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`} target="_blank" rel="noopener noreferrer">Yol tarifi<span className="st-hidden"> (Google Haritalar, yeni sekmede açılır)</span></a>
           <a className="st-btn st-quiet" href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}`} target="_blank" rel="noopener noreferrer">Haritada gör<span className="st-hidden"> (OpenStreetMap, yeni sekmede açılır)</span></a>
-        </p>
-        {place.category === 'accommodation' || place.category === 'activity' ? <GroupPlan option={{ placeId: place.id }} title={place.name} /> : null}
+          {place.category === 'accommodation' || place.category === 'activity' ? <GroupPlan option={{ placeId: place.id }} title={place.name} /> : null}
+        </div>
       </div>
       {place.media.length > 0 ? <Gallery items={place.media} name={place.name} /> : null}
       {place.license ? <LicenseBox license={place.license} /> : null}
@@ -205,6 +207,7 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
             <AskPlace placeId={place.id} />
           </section>
           <ReportPlace placeId={place.id} />
+          {businessPanel && place.category !== 'poi' ? <p className="st-small">Bu tesis senin mi? <Link href={`/isletme/basvuru?tesis=${place.id}`}>Yönetmek için başvur</Link></p> : null}
         </div>
       </div>
 

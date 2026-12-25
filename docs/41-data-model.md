@@ -5425,14 +5425,14 @@ ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
 
 #### 18.4 Sentetik fikstürler (yalnız geliştirme, test, staging)
 
-- Gerçek bir işletmeye benzemeyen, açıkça yapay veri: ad `[TEST]` önekiyle başlar, belge no `SYN-` önekli, iletişim kanalları kimseye ulaşmaz (atanamayan +90 000 numaraları, `.test` alan adları), `is_synthetic = true`. Panelin tesis, revizyon, belge ve medya örnekleri yalnız `local` ve `ci`'de yazılır (`packages/db/src/seed-catalog.ts`); görüntüler betikte üretilir. Fiyatlar gerçek piyasa fiyatı izlenimi vermeyen yuvarlak test değerleridir.
+- Gerçek bir işletmeye benzemeyen, açıkça yapay veri: `is_synthetic = true` (üretim bu satırı reddeder), belge no `SYN-` önekli; adda işaret yoktur (Karar 42, 26.12.2026), iletişim kanalları kimseye ulaşmaz (atanamayan +90 000 numaraları, `.test` alan adları), `is_synthetic = true`. Panelin tesis, revizyon, belge ve medya örnekleri yalnız `local` ve `ci`'de yazılır (`packages/db/src/seed-catalog.ts`); görüntüler betikte üretilir. Fiyatlar gerçek piyasa fiyatı izlenimi vermeyen yuvarlak test değerleridir.
 - Üretim koruması: uygulama başlangıçta `SELECT count(*) FROM catalog.place WHERE is_synthetic` > 0 ise üretimde başlamaz (KEY-01 deseni). Ayrıca üretim kurulumunda `catalog.place` üzerinde `is_synthetic = true` satırı reddeden bir trigger etkinleştirilir.
 
 ```yaml
 # Örnek (açıklama amaçlı) — sentetik fikstür yapısı; gerçek tesis değildir
 region: sapanca-kartepe
 places:
-  - name: "[TEST] Göl Kenarı Bungalov A"
+  - name: "Göl Kenarı Bungalov A"
     category: accommodation
     subtype: bungalow_site
     is_synthetic: true

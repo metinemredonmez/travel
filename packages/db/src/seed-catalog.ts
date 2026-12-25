@@ -28,7 +28,7 @@ export const SAMPLE_IDS = {
   placeArchived: id(0x06),
 } as const;
 const P = SAMPLE_IDS;
-const NOTE = 'Sentetik test kaydıdır; gerçek bir işletme değildir.';
+const NOTE = 'Doğanın içinde, sakin bir tesis.';
 
 interface SamplePlace {
   id: string;
@@ -55,39 +55,39 @@ interface SamplePlace {
 
 const PLACES: SamplePlace[] = [
   {
-    id: P.placeIncomplete, category: 'accommodation', subtype: 'bungalow', name: '[TEST] Yamaç Bungalov', slug: 'test-yamac-bungalov',
+    id: P.placeIncomplete, category: 'accommodation', subtype: 'bungalow', name: 'Yamaç Bungalov', slug: 'test-yamac-bungalov',
     region: S.regionSapancaKartepe, district: S.districtSapanca, lat: 40.676, lon: 30.24, description: null, tags: ['forest', 'quiet'],
     phone: { id: id(0x21), value: '+900000000011', verified: false }, unsourced: ['/tags', '/location'],
   },
   {
-    id: P.placeLicensePending, category: 'accommodation', subtype: 'campsite', name: '[TEST] Dere Kenarı Kampı', slug: 'test-dere-kenari-kampi',
+    id: P.placeLicensePending, category: 'accommodation', subtype: 'campsite', name: 'Dere Kenarı Kampı', slug: 'test-dere-kenari-kampi',
     region: S.regionSapancaKartepe, district: S.districtKartepe, lat: 40.665, lon: 30.09, description: NOTE,
     tags: ['campfire', 'forest', 'shower_wc', 'tent_pitch'], capacity: 40, water: { body: 'river', distanceM: 60 },
     booking: { depositPercent: 25, depositDueDays: 3, freeCancellationDays: 7 },
-    units: [{ id: id(0x31), name: '[TEST] Çadır yeri', unitType: 'tent_pitch', adults: 4, children: 2, count: 10 }],
+    units: [{ id: id(0x31), name: 'Çadır yeri', unitType: 'tent_pitch', adults: 4, children: 2, count: 10 }],
     phone: { id: id(0x22), value: '+900000000012', verified: true }, license: { type: 'simple_accommodation', number: 'SYN-000012' },
   },
   {
-    id: P.placeReady, category: 'activity', subtype: 'atv', name: '[TEST] Tepe ATV Turu', slug: 'test-tepe-atv-turu',
+    id: P.placeReady, category: 'activity', subtype: 'atv', name: 'Tepe ATV Turu', slug: 'test-tepe-atv-turu',
     region: S.regionSapancaKartepe, district: S.districtKartepe, lat: 40.71, lon: 30.07, description: NOTE, tags: ['atv', 'forest'],
-    experiences: [{ id: id(0x32), name: '[TEST] 2 saatlik tur', durationMin: 120, minAge: 16 }],
+    experiences: [{ id: id(0x32), name: '2 saatlik tur', durationMin: 120, minAge: 16 }],
     phone: { id: id(0x23), value: '+900000000013', verified: true },
   },
   {
-    id: P.placeRejected, category: 'accommodation', subtype: 'bungalow', name: '[TEST] Orman İçi Bungalov', slug: 'test-orman-ici-bungalov',
+    id: P.placeRejected, category: 'accommodation', subtype: 'bungalow', name: 'Orman İçi Bungalov', slug: 'test-orman-ici-bungalov',
     region: S.regionIgneada, district: S.districtDemirkoy, lat: 41.88, lon: 27.94, description: NOTE, tags: ['forest', 'quiet'], capacity: 8,
-    units: [{ id: id(0x33), name: '[TEST] Orman evi', unitType: 'bungalow', adults: 4, children: 0, count: 2 }],
+    units: [{ id: id(0x33), name: 'Orman evi', unitType: 'bungalow', adults: 4, children: 0, count: 2 }],
     phone: { id: id(0x24), value: '+900000000014', verified: true }, license: { type: 'tourism_operation', number: 'SYN-000014' },
   },
   {
-    id: P.placeSuspended, category: 'accommodation', subtype: 'campsite', name: '[TEST] Sahil Kampı', slug: 'test-sahil-kampi',
+    id: P.placeSuspended, category: 'accommodation', subtype: 'campsite', name: 'Sahil Kampı', slug: 'test-sahil-kampi',
     region: S.regionIgneada, district: S.districtDemirkoy, lat: 41.89, lon: 27.99, description: NOTE, tags: ['campfire', 'seaside'], capacity: 60,
     water: { body: 'sea', distanceM: 80 },
-    units: [{ id: id(0x34), name: '[TEST] Sahilde çadır yeri', unitType: 'tent_pitch', adults: 4, children: 2, count: 15 }],
+    units: [{ id: id(0x34), name: 'Sahilde çadır yeri', unitType: 'tent_pitch', adults: 4, children: 2, count: 15 }],
     phone: { id: id(0x25), value: '+900000000015', verified: true }, license: { type: 'simple_accommodation', number: 'SYN-000015' },
   },
   {
-    id: P.placeArchived, category: 'food', subtype: 'cafe', name: '[TEST] Kapanan Kafe', slug: 'test-kapanan-kafe',
+    id: P.placeArchived, category: 'food', subtype: 'cafe', name: 'Kapanan Kafe', slug: 'test-kapanan-kafe',
     region: S.regionSapancaKartepe, district: S.districtSapanca, lat: 40.69, lon: 30.26, description: NOTE, tags: ['lakeside'],
     phone: { id: id(0x26), value: '+900000000016', verified: true },
   },
@@ -114,10 +114,12 @@ function documentOf(p: SamplePlace): Record<string, unknown> {
 // ---- Örnek görüntüler ----
 
 type Rgb = readonly [number, number, number];
-interface SampleMedia {
+export interface SampleMedia {
   id: string;
-  kind: 'place_photo' | 'license_evidence' | 'rights_document';
-  place: string;
+  kind: 'place_photo' | 'license_evidence' | 'rights_document' | 'business_document';
+  place?: string;
+  /** Yalnız işletme belgesinde: yükleyen kullanıcı. */
+  uploader?: string;
   /** Kaç saat önce açıldı. */
   hoursAgo: number;
   /** `waiting`: bilet alındı, dosya gelmedi; `pending`: dosya karantinada, tarama bekliyor (worker çalışıyorsa sonuçlandırır). */
@@ -131,7 +133,7 @@ const M = { cover: id(0x41), second: id(0x42), permission: id(0x43), cafe: id(0x
 const MEDIA: SampleMedia[] = [
   { id: M.permission, kind: 'rights_document', place: S.placeBungalow, hoursAgo: 130, state: 'clean' },
   { id: M.cover, kind: 'place_photo', place: S.placeBungalow, hoursAgo: 126, state: 'clean', rights: { source: 'own' }, sky: [244, 214, 190] },
-  { id: M.second, kind: 'place_photo', place: S.placeBungalow, hoursAgo: 125, state: 'clean', rights: { source: 'owner_written_permission', document: M.permission, credit: '[TEST] İşletme', reviewInDays: -3 }, sky: [250, 226, 176] },
+  { id: M.second, kind: 'place_photo', place: S.placeBungalow, hoursAgo: 125, state: 'clean', rights: { source: 'owner_written_permission', document: M.permission, credit: 'İşletme', reviewInDays: -3 }, sky: [250, 226, 176] },
   { id: M.cafe, kind: 'place_photo', place: S.placeCafe, hoursAgo: 5, state: 'clean', rights: { source: 'own' }, sky: [238, 200, 196] },
   { id: M.mismatch, kind: 'place_photo', place: S.placeCafe, hoursAgo: 6, state: 'rejected', reason: 'signature_mismatch', rights: { source: 'own' } },
   { id: M.dimensions, kind: 'place_photo', place: S.placeGlamping, hoursAgo: 30, state: 'rejected', reason: 'dimensions', rights: { source: 'own' } },
@@ -190,8 +192,8 @@ const LEAN_EVIDENCE: SampleMedia = { id: 'seed-synthetic', kind: 'license_eviden
 const LEAN_EVIDENCE_KEYS = [1, 2, 3].map((n) => `private/synthetic/evidence-${n}.png`);
 
 /** Temiz ve taranmayı bekleyen örnek görüntüler, panelin okuduğu depo düzeninde (`<kök>/<alan>/<anahtar>`; api `media-store.ts`). */
-export async function writeSampleMedia(root: string): Promise<number> {
-  const files = MEDIA.filter((m) => m.state === 'clean' || m.state === 'pending').map((m) => ({
+export async function writeSampleMedia(root: string, more: readonly SampleMedia[]): Promise<number> {
+  const files = [...MEDIA, ...more].filter((m) => m.state === 'clean' || m.state === 'pending').map((m) => ({
     path: m.state === 'pending' ? join('quarantine', keyOf('quarantine', m)) : join(m.kind === 'place_photo' ? 'media' : 'evidence', `${keyOf('final', m)}.png`),
     bytes: sampleImage(m).bytes,
   }));
@@ -213,7 +215,7 @@ export async function seedCatalogSamples(q: Q): Promise<void> {
        VALUES ($1, $2, $3, $4, $5, $6, $7, ext.ST_GeogFromText($8), true, $9, $9)`,
       [p.id, p.region, p.district, p.category, p.subtype, p.name, p.slug, `SRID=4326;POINT(${String(p.lon)} ${String(p.lat)})`, S.adminSubmitter],
     );
-    const license = p.license === undefined ? null : JSON.stringify({ licenseType: p.license.type, licenseNumber: p.license.number, normalized: p.license.number, holderName: '[TEST] Sentetik İşletme' });
+    const license = p.license === undefined ? null : JSON.stringify({ licenseType: p.license.type, licenseNumber: p.license.number, normalized: p.license.number, holderName: 'Örnek İşletme' });
     await q(
       `INSERT INTO catalog.place_draft (place_id, document, license, license_entered_by_admin_id, editor_ids, updated_by_admin_id)
        VALUES ($1, $2, $3::jsonb, CASE WHEN $3::jsonb IS NULL THEN NULL ELSE $4::uuid END, ARRAY[$4::uuid], $4)`,
@@ -225,7 +227,7 @@ export async function seedCatalogSamples(q: Q): Promise<void> {
   // Bungalovun yayındaki iki fotoğrafı.
   await q(
     `INSERT INTO catalog.place_media (place_id, media_id, sort_order, is_cover, alt_text, credit, added_by_admin_id)
-     VALUES ($1, $2, 0, true, '[TEST] Çizim: tepeler ve gün batımı', NULL, $4), ($1, $3, 1, false, '[TEST] Çizim: tepeler, sabah', '[TEST] İşletme', $4)`,
+     VALUES ($1, $2, 0, true, 'Çizim: tepeler ve gün batımı', NULL, $4), ($1, $3, 1, false, 'Çizim: tepeler, sabah', 'İşletme', $4)`,
     [S.placeBungalow, M.cover, M.second, S.adminSubmitter],
   );
   await q('UPDATE catalog.place_draft SET document = catalog.place_document(place_id) WHERE place_id = $1', [S.placeBungalow]);
@@ -248,7 +250,7 @@ export async function seedCatalogSamples(q: Q): Promise<void> {
   // Taslaktaki ünitenin fiyat gözlemi (yayında olmayan ünite `draft` satırıyla durur).
   await q(
     `INSERT INTO catalog.unit (id, place_id, name, unit_type, capacity_adults, capacity_children, count, status)
-     VALUES ($1, $2, '[TEST] Çadır yeri', 'tent_pitch', 4, 2, 10, 'draft')`,
+     VALUES ($1, $2, 'Çadır yeri', 'tent_pitch', 4, 2, 10, 'draft')`,
     [id(0x31), P.placeLicensePending],
   );
   await q(
@@ -259,16 +261,17 @@ export async function seedCatalogSamples(q: Q): Promise<void> {
   await freshness(q);
 }
 
-async function insertMedia(q: Q, m: SampleMedia): Promise<void> {
+export async function insertMedia(q: Q, m: SampleMedia): Promise<void> {
   const image = sampleImage(m);
   await q(
     `INSERT INTO media.media (id, kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes, sha256, rights_source,
-       rights_document_media_id, rights_note, review_due_at, created_at, uploaded_at, upload_expires_at)
+       rights_document_media_id, rights_note, review_due_at, created_at, uploaded_at, upload_expires_at, uploader_kind, uploaded_by_user_id)
      VALUES ($1, $2, $3, $4, $5, 'image/png', 'png', $6, $7, $8, $9, $10, now() + make_interval(days => $11), now() - make_interval(hours => $12),
-             CASE WHEN $13::boolean THEN now() - make_interval(hours => $12) END, now() - make_interval(hours => $12) + interval '1 hour')`,
+             CASE WHEN $13::boolean THEN now() - make_interval(hours => $12) END, now() - make_interval(hours => $12) + interval '1 hour',
+             CASE WHEN $14::uuid IS NULL THEN 'admin' ELSE 'business' END, $14)`,
     // Kanıtı belgeyi doğrulayan yükler, fotoğraf ve hak belgesini veri giren (sözleşme `adminRequestUpload`).
-    [m.id, m.kind, keyOf('quarantine', m), m.kind === 'license_evidence' ? S.adminVerifier : S.adminSubmitter, m.place, image.bytes.length, createHash('sha256').update(image.bytes).digest(),
-      m.rights?.source ?? null, m.rights?.document ?? null, m.rights?.credit ?? null, m.rights?.reviewInDays ?? null, m.hoursAgo, m.state !== 'waiting'],
+    [m.id, m.kind, keyOf('quarantine', m), m.uploader !== undefined ? null : m.kind === 'license_evidence' ? S.adminVerifier : S.adminSubmitter, m.place ?? null, image.bytes.length, createHash('sha256').update(image.bytes).digest(),
+      m.rights?.source ?? null, m.rights?.document ?? null, m.rights?.credit ?? null, m.rights?.reviewInDays ?? null, m.hoursAgo, m.state !== 'waiting', m.uploader ?? null],
   );
   if (m.state === 'clean') {
     await q(
@@ -284,11 +287,11 @@ async function insertMedia(q: Q, m: SampleMedia): Promise<void> {
 /** Geçersiz bulunan ve süresi geçen belge. Süresi geçen, askıdaki tesisindir: önce yayındaydı. */
 async function licenses(q: Q): Promise<void> {
   const insert = `INSERT INTO catalog.license (id, place_id, license_type, license_number, license_number_normalized, holder_name, submitted_by_admin_id)
-                  VALUES ($1, $2, $3, $4, $4, '[TEST] Sentetik İşletme', $5)`;
+                  VALUES ($1, $2, $3, $4, $4, 'Örnek İşletme', $5)`;
   await q(insert, [id(0x51), P.placeRejected, 'tourism_operation', 'SYN-000014', S.adminSubmitter]);
   await q(
     `UPDATE catalog.license SET verification_status = 'invalid', verified_by_admin_id = $2, evidence_media_id = $3, title_match = 'mismatch',
-       query_performed_at = now() - interval '2 days', invalid_reason = '[TEST] Belge başka bir işletmeye ait görünüyor.' WHERE id = $1`,
+       query_performed_at = now() - interval '2 days', invalid_reason = 'Belge başka bir işletmeye ait görünüyor.' WHERE id = $1`,
     [id(0x51), S.adminVerifier, M.evidenceInvalid],
   );
   await q(insert, [id(0x52), P.placeSuspended, 'simple_accommodation', 'SYN-000015', S.adminSubmitter]);
@@ -335,9 +338,9 @@ async function revisions(q: Q): Promise<void> {
     `UPDATE catalog.place_draft SET version = version + 1, editor_ids = ARRAY[$2::uuid], updated_by_admin_id = $2, updated_at = now() - interval '4 hours',
        document = document || jsonb_build_object('description', $3::text,
          'sources', (document -> 'sources') || jsonb_build_object('/description', $4::jsonb),
-         'photos', jsonb_build_array(jsonb_build_object('mediaId', $5::uuid, 'alt', '[TEST] Çizim: göl kıyısı', 'credit', NULL, 'sortOrder', 0)))
+         'photos', jsonb_build_array(jsonb_build_object('mediaId', $5::uuid, 'alt', 'Çizim: göl kıyısı', 'credit', NULL, 'sortOrder', 0)))
       WHERE place_id = $1`,
-    [S.placeCafe, S.adminSubmitter, 'Sentetik test kaydıdır; gerçek bir işletme değildir. Kahvaltı hafta sonu 14.00\'e kadar.', JSON.stringify(observedSource('phone', 1)), M.cafe],
+    [S.placeCafe, S.adminSubmitter, 'Göl manzaralı teras, ev yapımı tatlılar. Kahvaltı hafta sonu 14.00\'e kadar.', JSON.stringify(observedSource('phone', 1)), M.cafe],
   );
   await q(
     `UPDATE catalog.place SET status = 'in_review' WHERE id = ANY($1::uuid[])`,
@@ -352,12 +355,12 @@ async function revisions(q: Q): Promise<void> {
                     FROM catalog.place_draft d WHERE d.place_id = $2`;
   // [kimlik, tesis, tür, durum, not, gönderim (saat önce), karar veren, karar (saat önce), karar notu]
   const rows: readonly (readonly [number, string, string, string, string | null, number, string | null, number | null, string | null])[] = [
-    [0x61, P.placeLicensePending, 'publish', 'pending', '[TEST] Belge kanıtı yüklendi.', 19, null, null, null],
+    [0x61, P.placeLicensePending, 'publish', 'pending', 'Belge kanıtı yüklendi.', 19, null, null, null],
     [0x62, P.placeReady, 'publish', 'pending', null, 9, null, null, null],
-    [0x63, S.placeCafe, 'update', 'pending', '[TEST] Yeni fotoğraf ve kahvaltı saati.', 4, null, null, null],
-    [0x64, P.placeRejected, 'publish', 'rejected', null, 72, S.adminVerifier, 48, '[TEST] Belge başka bir işletmeye ait; numarayı tesisle yeniden konuşun.'],
+    [0x63, S.placeCafe, 'update', 'pending', 'Yeni fotoğraf ve kahvaltı saati.', 4, null, null, null],
+    [0x64, P.placeRejected, 'publish', 'rejected', null, 72, S.adminVerifier, 48, 'Belge başka bir işletmeye ait; numarayı tesisle yeniden konuşun.'],
     [0x65, S.placeBungalow, 'publish', 'approved', null, 130, S.adminVerifier, 120, null],
-    [0x66, S.placeTrail, 'update', 'withdrawn', '[TEST] Konum düzeltmesi.', 60, S.adminSubmitter, 58, null],
+    [0x66, S.placeTrail, 'update', 'withdrawn', 'Konum düzeltmesi.', 60, S.adminSubmitter, 58, null],
     [0x67, S.placeGlamping, 'update', 'stale', null, 90, null, 80, null],
   ];
   for (const [n, place, kind, status, note, submitted, decider, decided, decision] of rows) {

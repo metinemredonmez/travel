@@ -229,7 +229,7 @@ test('olaydan bildirime (PRD §11): katılım organizatöre, oylama ve karar üy
   await deliver(tripId);
   const deniz = await listed(p.deniz);
   assert.deepEqual(types(deniz), ['decision_locked', 'poll_opened', 'poll_opened', 'rsvp_confirmation_requested']);
-  assert.match(deniz.find((x) => x.type === 'decision_locked')?.body ?? '', /^Karar kilitlendi: .+, \[TEST\] Göl Kenarı Bungalov\.$/);
+  assert.match(deniz.find((x) => x.type === 'decision_locked')?.body ?? '', /^Karar kilitlendi: .+, Göl Kenarı Bungalov\.$/);
   assert.deepEqual(types(await listed(p.guest)), ['decision_locked', 'poll_opened', 'poll_opened']);
   assert.equal((await listed(p.org)).filter((x) => x.type === 'decision_locked' || x.type === 'poll_closed').length, 0);
 
@@ -532,7 +532,7 @@ test('kapora ve ücretsiz iptal hatırlatması (G-12, BUS-05): yalnız rezervasy
   await deliver(tripId);
   const got = async (c: Client) => (await listed(c)).filter((x) => x.type === 'booking_deadline').map((x) => x.body);
   const [text] = await got(p.deniz);
-  assert.match(text ?? '', new RegExp(`^\\[TEST\\] Göl Kenarı Bungalov için (%\\d+ )?kaporanın son günü ${dateLabel(localDay(2), localDay(2))}\\. Gönderdiysen planda işaretle\\.$`));
+  assert.match(text ?? '', new RegExp(`^Göl Kenarı Bungalov için (%\\d+ )?kaporanın son günü ${dateLabel(localDay(2), localDay(2))}\\. Gönderdiysen planda işaretle\\.$`));
   assert.deepEqual([await got(p.org), await got(p.guest)], [[], []], 'yalnız sorumlu');
   const sent = (await mails(tripId)).filter((m) => m.payload.kind === 'booking_deadline');
   assert.deepEqual(sent.map((m) => m.to_address), [`note.book-deniz.${run}@example.test`]);
@@ -545,7 +545,7 @@ test('kapora ve ücretsiz iptal hatırlatması (G-12, BUS-05): yalnız rezervasy
   assert.equal(await events(tripId, 'trip.booking_deadline'), 3);
   assert.equal((await put(moved.body.version, { status: 'deposit_paid', depositDueOn: localDay(1), freeCancelUntil: localDay(1) })).status, 200);
   await deliver(tripId);
-  assert.deepEqual((await got(p.deniz)).sort(), [text, `[TEST] Göl Kenarı Bungalov için ücretsiz iptalin son günü ${dateLabel(localDay(1), localDay(1))}. Koşulu tesisten doğrula.`].sort());
+  assert.deepEqual((await got(p.deniz)).sort(), [text, `Göl Kenarı Bungalov için ücretsiz iptalin son günü ${dateLabel(localDay(1), localDay(1))}. Koşulu tesisten doğrula.`].sort());
 });
 
 test('geç işlenen olay (ADM-10 yeniden deneme; BUS-05, G-110): kapanmış oylama "açıldı", yeniden açılan karar "kilitlendi", geçmiş gün "hava uyarısı" diye duyurulmaz; plan bildirimi 48 saat sonra bayattır', async () => {

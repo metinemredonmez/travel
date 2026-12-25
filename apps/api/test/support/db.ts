@@ -52,3 +52,6 @@ export async function analyticsCount(event: string, dimension?: string): Promise
   );
   return Number(rows[0]?.n ?? 0);
 }
+
+/** Kayıtların zamanı veritabanının saatidir; ana makinenin saati ondan birkaç milisaniye ileride olabilir. */
+export const dbNow = async (): Promise<Date> => ((await asOwner<{ now: Date }>('SELECT clock_timestamp() AS now'))[0] as { now: Date }).now;
