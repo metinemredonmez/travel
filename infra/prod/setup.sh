@@ -157,7 +157,8 @@ step_secrets() {
   chown root:root "$SECRETS"
   chmod 0600 "$SECRETS"
   for k in PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD PG_BACKUP_AGENT_PASSWORD \
-    VALKEY_PASSWORD RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY \
+    VALKEY_PASSWORD VALKEY_API_PASSWORD VALKEY_WORKER_PASSWORD VALKEY_ADMIN_PASSWORD \
+    RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY \
     PAYOUT_KEK ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER INTEGRATION_SECRET_KEK; do
     grep -q "^$k=" "$SECRETS" || printf '%s=%s\n' "$k" "$(openssl rand -hex 32)" >>"$SECRETS"
   done
@@ -281,10 +282,42 @@ SQL
   log "PostgreSQL $PG_MAJOR/$PG_CLUSTER hazır: 127.0.0.1:$PG_PORT, veritabanı $PG_DB ($ok); düz metin reddedildi"
 }
 
+# Servis kullanıcıları (DAT-04): infra/valkey/users.conf'taki satırlar, şifrelerin yalnız özetiyle.
+valkey_users() {
+  local file="$SELF_DIR/../valkey/users.conf" text pair
+  [[ -f "$file" ]] || die "infra/valkey/users.conf yok (infra dizinini bütün olarak kopyalayın)"
+  text="$(grep '^user ' "$file")"
+  for pair in app_api:VALKEY_API_PASSWORD app_worker:VALKEY_WORKER_PASSWORD app_admin:VALKEY_ADMIN_PASSWORD; do
+    text="${text//sha256-${pair%%:*}/#$(printf '%s' "$(secret "${pair#*:}")" | sha256sum | cut -d' ' -f1)}"
+  done
+  [[ "$text" != *sha256-* ]] || die "users.conf'ta bilinmeyen kullanıcı var"
+  printf '%s\n' "$text"
+}
+
+valkey_url() { # $1 kullanıcı  $2 sır adı
+  printf 'rediss://%s:%s@127.0.0.1:%s' "$1" "$(secret "$2")" "$VALKEY_PORT"
+}
+
+# Önceki sürümün yazdığı operatör şifreli adresi sürecin kendi kullanıcısına çevirir. Elle girilmiş başka bir adrese
+# dokunmaz; kullanıcılar depoda kurulu değilse (önce: valkey) hiçbir şey yapmaz. Sır komut satırına düşmez.
+valkey_own_user() { # $1 dosya  $2 kullanıcı  $3 sır adı
+  local old line tmp="$1.new"
+  grep -q "^user $2 " "/etc/redis/redis-$APP_NAME.conf" 2>/dev/null || return 0
+  old="VALKEY_URL=rediss://:$(secret VALKEY_PASSWORD)@127.0.0.1:$VALKEY_PORT"
+  (umask 077 && : >"$tmp")
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == "$old" ]] && line="VALKEY_URL=$(valkey_url "$2" "$3")"
+    printf '%s\n' "$line"
+  done <"$1" >"$tmp"
+  if cmp -s "$1" "$tmp"; then rm -f "$tmp"; else cat "$tmp" >"$1"; rm -f "$tmp"; log "$(basename "$1"): VALKEY_URL artık $2 kullanıcısıyla"; fi
+}
+
 # Kuyruk ve hız sınırı deposu: makinedeki redis-server paketinin ikinci, ayrı örneği. Yalnız TLS, yalnız yerel.
+# requirepass operatörün (varsayılan kullanıcı) şifresidir; süreçler kendi kullanıcısıyla bağlanır.
 step_valkey() {
-  local conf="/etc/redis/redis-$APP_NAME.conf" data="/var/lib/redis/$APP_NAME" tls="/etc/redis/$APP_NAME-tls" pong
-  require_secrets VALKEY_PASSWORD
+  local conf="/etc/redis/redis-$APP_NAME.conf" data="/var/lib/redis/$APP_NAME" tls="/etc/redis/$APP_NAME-tls" pong users
+  require_secrets VALKEY_PASSWORD VALKEY_API_PASSWORD VALKEY_WORKER_PASSWORD VALKEY_ADMIN_PASSWORD
+  users="$(valkey_users)"
   [[ -f "$TLS/ca.key" ]] || die "İç CA yok (önce: tls)"
   [[ -f /lib/systemd/system/redis-server@.service ]] || die "redis-server şablon birimi yok (apt install redis-server)"
   ldd "$(command -v redis-server)" | grep -q libssl || die "redis-server TLS desteğiyle derlenmemiş"
@@ -305,6 +338,7 @@ tls-ca-cert-file $tls/ca.crt
 tls-auth-clients no
 tls-protocols "TLSv1.2 TLSv1.3"
 requirepass $(secret VALKEY_PASSWORD)
+$users
 daemonize no
 pidfile /run/redis-$APP_NAME/redis-server.pid
 logfile /var/log/redis/redis-server-$APP_NAME.log
@@ -358,11 +392,11 @@ write_env() { # $1 dosya  $2 mod  $3 grup; içerik stdin'den. Var olan dosya ezi
 # aynı sistem kullanıcısıyla çalışır, dosyalar o grubun hepsine açıktır (süreç başına ayrı kullanıcı: G-111). Boş
 # bırakılan değerler sahibin hesaplarından gelir; onlar girilmeden ilgili süreç başlamaz (config.ts bilerek durdurur).
 step_env() {
-  local valkey origin="https://$DOMAIN"
-  require_secrets PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD VALKEY_PASSWORD \
+  local origin="https://$DOMAIN"
+  require_secrets PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD \
+    VALKEY_API_PASSWORD VALKEY_WORKER_PASSWORD VALKEY_ADMIN_PASSWORD \
     RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY PAYOUT_KEK \
     ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER INTEGRATION_SECRET_KEK
-  valkey="rediss://:$(secret VALKEY_PASSWORD)@127.0.0.1:$VALKEY_PORT"
   write_env base.env 0640 "$APP_NAME" <<EOF
 APP_PROFILE=prod
 LOG_FORMAT=json
@@ -373,7 +407,7 @@ API_HOST=127.0.0.1
 API_PORT=$API_PORT
 API_HEALTH_PORT=$API_HEALTH_PORT
 DATABASE_URL_API=$(db_url app_api PG_APP_API_PASSWORD)
-VALKEY_URL=$valkey
+VALKEY_URL=$(valkey_url app_api VALKEY_API_PASSWORD)
 WEB_ORIGINS=$origin
 APP_PUBLIC_ORIGIN=$origin
 RATE_LIMIT_KEY=$(secret RATE_LIMIT_KEY)
@@ -405,7 +439,7 @@ EOF
   write_env worker.env 0640 "$APP_NAME" <<EOF
 WORKER_HEALTH_PORT=$WORKER_HEALTH_PORT
 DATABASE_URL_WORKER=$(db_url app_worker PG_APP_WORKER_PASSWORD)
-VALKEY_URL=$valkey
+VALKEY_URL=$(valkey_url app_worker VALKEY_WORKER_PASSWORD)
 APP_PUBLIC_ORIGIN=$origin
 EMAIL_SECRET_KEK=$(secret EMAIL_SECRET_KEK)
 EMAIL_SECRET_KEK_VERSION=1
@@ -433,7 +467,7 @@ ADMIN_HOST=127.0.0.1
 ADMIN_PORT=$ADMIN_PORT
 ADMIN_HEALTH_PORT=$ADMIN_HEALTH_PORT
 DATABASE_URL_ADMIN=$(db_url app_admin PG_APP_ADMIN_PASSWORD)
-VALKEY_URL=$valkey
+VALKEY_URL=$(valkey_url app_admin VALKEY_ADMIN_PASSWORD)
 ADMIN_STATIC_DIR=$APP_DIR/apps/admin/out
 # Panelden yüklenen dosyaların deposu (ADM-03); worker.env'deki ile aynı dizin, statik dizinin dışında.
 MEDIA_STORE_DIR=$MEDIA_DIR
@@ -489,6 +523,9 @@ env_upgrade() {
     grep -qE '^TRUSTED_PROXY_ADDRESSES=' "$f" || printf 'TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1\n' >>"$f"
   done
   [[ -f "$api" ]] && set_env_default "$api" MEDIA_STORE_DIR "$MEDIA_DIR"
+  [[ -f "$api" ]] && valkey_own_user "$api" app_api VALKEY_API_PASSWORD
+  [[ -f "$admin" ]] && valkey_own_user "$admin" app_admin VALKEY_ADMIN_PASSWORD
+  [[ -f "$worker" ]] && valkey_own_user "$worker" app_worker VALKEY_WORKER_PASSWORD
   if [[ -f "$admin" ]]; then
     for k in EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY INTEGRATION_SECRET_KEK; do add_env_secret "$admin" "$k"; done
     set_env_default "$admin" EMAIL_SECRET_KEK_VERSION 1
@@ -969,6 +1006,7 @@ step_ctl() {
     install -d -m 0755 -o root -g root "$dest/prod" "$dest/local/postgres"
     install -m 0644 -o root -g root "$SELF_DIR"/{setup.sh,ctl.sh,bakim.html} "$dest/prod/"
     install -m 0644 -o root -g root "$SELF_DIR/../local/postgres/app-roles.sh" "$dest/local/postgres/"
+    install -D -m 0644 -o root -g root "$SELF_DIR/../valkey/users.conf" "$dest/valkey/users.conf"
   fi
   sed "s/__APP_NAME__/$APP_NAME/g" "$dest/prod/ctl.sh" >"/usr/local/bin/$APP_NAME"
   chown root:root "/usr/local/bin/$APP_NAME"

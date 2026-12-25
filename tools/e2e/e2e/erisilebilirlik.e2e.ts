@@ -12,6 +12,7 @@ test('herkese açık sayfalar', async () => { await tour(await person(), OPEN); 
 
 test('üyenin sayfaları', async () => {
   const page = await person();
-  await step('giriş', () => signIn(page, mail('erisim')));
+  // Boşluksuz uzun adres dar ekranda satır kırar, sayfayı yana itmez.
+  await step('giriş', () => signIn(page, mail('erisim.cok.uzun.bir.ad.soyad.kisisi')));
   await tour(page, MEMBER);
 });

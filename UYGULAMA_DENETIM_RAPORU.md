@@ -2530,6 +2530,45 @@ Yatay taşma yok; konsolda beklenmeyen hata yok. Görüntüler: `docs/denetim/20
 - **Yarım:** harita sokak ayrıntısı göstermez (K6 kararı ve paket onayı ister). Bölge tanıtım metinleri kısa; veri editörü yazar.
 - **Test edilmedi:** ekran okuyucu (VoiceOver, NVDA), Safari ve Firefox, gerçek telefon, arama motorunun gerçekten dizine alması, panelde uçtan uca test.
 
+## 45. Kapanış turu: backend, arka servisler, AI, panel ve site (25.12.2026)
+
+### Doğrulanmış
+
+- **Panel:** 24 menü sayfasının hepsi 1280 ve 390 px genişlikte açıldı. Taşma, takılı kalan yükleme, hata yazısı ve konsol hatası yok.
+- **Site:** 34 sayfa gerçek Chrome'da iki temada, 320 px'te ve klavyeyle otomatik denetleniyor; akış testleri iki ayrı kişiyle koşuyor (§44).
+- **Panelde ziyaretçi metni (WEB-01):** bir tesis bildirimine betik işareti yazıldı; liste ve ayrıntıda düz yazı kaldı. Panelde HTML yazan kod yok, CI kapısı yenisini durdurur.
+- **Süreçler:** api ve worker yalnız veritabanına ve kuyruk deposuna, site yalnız API'ye bağlanıyor. Depoda her süreç kendi kullanıcısıyla çalışıyor; yetkisiz deneme kaydı yok.
+- **Kota:** eşzamanlı yükte geçen istek sayısı tavana tam eşit (`quota-load.int`).
+
+### Sayılar
+
+| Ölçü | Değer |
+|---|---|
+| Site uçları | 131; 121'i sitede, 10'u bilerek site dışı |
+| Yönetim uçları | 182; 180'i panelde, biri bilerek panel dışı, biri karar bekliyor (G-109) |
+| Site sayfası, panel sayfası | 40, 24 |
+| Kuyruk, zamanlanmış iş | 37, 26; hepsi panelde görünür |
+| Migration | 92 |
+| Test | API entegrasyon 564, API birim ve sözleşme 530, veritabanı 116, panel 142, site 94, uçtan uca 12 |
+
+### Bulunan ve düzeltilen
+
+- **S10'un ilk CI koşusu kırmızıydı** (`285a311`): uçtan uca testin 12 adımından ikisi GitHub'ın Linux makinesinde düştü; bu bilgisayarda geçiyordu.
+- **Gerçek hata:** hesap sayfasında uzun e-posta adresi satır kırmıyor, dar telefonda sayfayı yana itiyordu. Düzeltildi. Aynı hata uzun plan adı, kişi adı ve notla 16 sayfada, 320 ve 390 pikselde arandı; çıkmadı. Erişilebilirlik testi artık uzun adresle ve geniş yazı tipiyle ölçüyor.
+- **Test eksiği (olası neden):** harita "Yeniden dene" düğmesine tıklama, düğme henüz yer değiştirirken gidiyordu. Bu bilgisayarda yeniden üretilemedi. Tıklama artık öğe durana kadar bekliyor ve üstü kapalıysa açık bir hatayla düşüyor.
+
+### Yarım ya da bekleyen
+
+- **Sahibin anahtarı ve hesabı:** Viator, Google, Apple, SMS, AI sağlayıcısı, CAPTCHA. Kod taklit sağlayıcıyla sınandı, gerçeğiyle denenmedi.
+- **Sahibin kararı:** G-107 ve G-43 (firma paneli), G-109, G-111, G-112, G-113, G-118, G-119, G-120, G-121; sokak ayrıntılı harita (K6); site şablonu (Karar 23 ve 25).
+- **Hukuk [HUKUK-UZMAN]:** dört yasal sayfanın metni, G-118, G-119, G-120.
+- **Sunucu:** son sürüm kurulmadı. Yayın alan adı ve ortam değerlerini bekliyor.
+- **Kapsam dışı bırakılan:** mobil uygulama (G-80…G-84), İngilizce site (G-68), Ö4 maddeleri.
+
+### Test edilmedi
+
+Ekran okuyucu, Safari ve Firefox, gerçek telefon, gerçek e-posta ve SMS teslimi, gerçek AI yanıtıyla ekranlar, canlı hava ve deprem servisleri, gerçek takvim uygulamasına aktarma.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

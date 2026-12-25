@@ -8,7 +8,7 @@ import { VALKEY } from './tokens.js';
 
 const KEY = /^[a-z][a-z0-9]{0,15}:[A-Za-z0-9:_-]{1,200}$/;
 /** Hız sınırı ve oturum anahtarları modül önbelleğinden yazılamaz. */
-const RESERVED = new Set(['rl', 'rate', 'sess', 'idem', 'bull']);
+const RESERVED = new Set(['rl', 'rla', 'rate', 'sess', 'idem', 'bull', 'bullmq', 'captcha']);
 
 function check(key: string): void {
   const prefix = key.slice(0, key.indexOf(':'));

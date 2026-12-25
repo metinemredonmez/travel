@@ -29,7 +29,7 @@ Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-
 | Ayarlar ve sırlar | `/etc/<ad>` | — |
 | İç sertifika otoritesi | `/etc/<ad>/tls` (anahtarı yalnız root okur) | — |
 | PostgreSQL 18 + PostGIS | küme `18/main`, veritabanı `travel` | `127.0.0.1:5433`, yalnız TLS |
-| Redis (kuyruk, hız sınırı) | `redis-server@<ad>` | `127.0.0.1:6390`, yalnız TLS, parolalı |
+| Redis (kuyruk, hız sınırı) | `redis-server@<ad>` | `127.0.0.1:6390`, yalnız TLS, süreç başına ayrı kullanıcı |
 | API | pm2 `<ad>-api` | `127.0.0.1:3710`, sağlık `3711` |
 | Yönetim paneli | pm2 `<ad>-admin` | `127.0.0.1:3712`, sağlık `3713` |
 | Worker | pm2 `<ad>-worker` | sağlık `127.0.0.1:3714` |
@@ -66,7 +66,7 @@ APP_NAME=<ad> DOMAIN=<alan-adı> REPO_URL=<git adresi> bash infra/prod/setup.sh 
 | `secrets` | Sırları sunucuda üretir (`openssl rand`); var olanı değiştirmez. Değerler ekrana yazılmaz |
 | `tls` | İç sertifika otoritesini üretir |
 | `postgres` | PostgreSQL 18 ve PostGIS'i kurar, ayrı kümeyi açar, rolleri ve eklentileri kurar; TLS'in zorunlu olduğunu sınar |
-| `valkey` | Ayrı, TLS'li ve parolalı Redis örneğini açar |
+| `valkey` | Ayrı, TLS'li Redis örneğini açar; api, worker ve panel için ayrı kullanıcı kurar (`infra/valkey/users.conf`) |
 | `env` | Ortam dosyalarını yazar; var olan dosyayı ezmez (elle girilen değerler korunur) |
 | `app` | Kodu çeker, bağımlılıkları kilit dosyasına göre kurar, derler (bellek sınırıyla, düşük öncelikle) |
 | `migrate` | Göçleri şema sahibi rolle çalıştırır |
@@ -147,6 +147,8 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 | `admin.env` | `ADMIN_OIDC_ESSENTIAL_CLAIMS` | Kimlik sağlayıcıdan istenen iddialar: `amr`, `auth_time`, `acr`. Google'da varsayılan `amr,auth_time`, diğerlerinde boş |
 
 `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION` ve `EMAIL_ADDRESS_HMAC_KEY` admin.env'e `setup.sh env` ile worker'ınkiyle aynı değerden yazılır (ADM-14: panel kayıt ve yenileme bağlantısını worker'ın açabileceği biçimde şifreler). Önceki sürümle kurulmuş sunucuda `setup.sh env` eksik satırları ekler, var olanlara dokunmaz; sır komut satırına düşmez.
+
+`VALKEY_URL` her süreçte ayrı kullanıcı taşır (DAT-04, 25.12.2026): `app_api`, `app_worker`, `app_admin`. Süreç yalnız kendi anahtar önekine ve komutlarına erişir; `VALKEY_PASSWORD` artık yalnız operatörün şifresidir. Önceki sürümle kurulmuş sunucuda süreçler operatör şifresiyle çalışmayı sürdürür. Geçiş: `setup.sh secrets valkey env`, sonra süreçlerin yeniden başlatılması. `env` yalnız eski betiğin yazdığı adresi çevirir, elle girilmiş adrese dokunmaz.
 
 `INTEGRATION_SECRET_KEK` ve `INTEGRATION_SECRET_KEK_VERSION` (ADM-16) admin.env ve worker.env'e aynı değerden yazılır: Google, Apple ve SMS sağlayıcısının panelden girilen anahtarları bu anahtarla şifrelenir, SMS'i worker aynı anahtarla açar. Sır sunucuda üretilir (`secrets` adımı yalnız eksik olanı üretir, var olanı korur). Önceki sürümle kurulmuş sunucuda bir kez `setup.sh secrets env` çalıştırılır (ikisi de var olan değere dokunmaz); `guncelle` bu iki adımı çalıştırmaz. Anahtar girilene kadar panel sır kaydetmez (503) ve SMS gönderilmez (`provider_missing`); okuma ve öteki ekranlar çalışır.
 

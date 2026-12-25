@@ -211,13 +211,29 @@ export class Page {
 
   async appears(role: Target['role'], name: Target['name']): Promise<void> { await this.find({ role, name }); }
 
+  /** Öğe ortaya getirilir ve yeri durana kadar beklenir; üstü kapalıysa kişi de tıklayamaz, test düşer. */
+  private async spot(backendNodeId: number, name: string): Promise<{ x: number; y: number }> {
+    const { object } = (await this.send('DOM.resolveNode', { backendNodeId })) as { object: { objectId: string } };
+    const where = async (): Promise<{ x: number; y: number; over: string }> => ((await this.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true, functionDeclaration: `function () {
+      const r = this.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, top = document.elementFromPoint(x, y);
+      const label = this.closest('label') ?? (this.id ? document.querySelector('label[for="' + CSS.escape(this.id) + '"]') : null);
+      return { x, y, over: !top || this.contains(top) || top.contains(this) || label?.contains(top) ? '' : top.outerHTML.slice(0, 120) };
+    }` })) as { result: { value: { x: number; y: number; over: string } } }).result.value;
+    await this.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: "function () { this.scrollIntoView({ block: 'center', behavior: 'instant' }); }" });
+    let last = await where();
+    for (let still = 0, i = 0; still < 3 && i < 50; i++) {
+      await sleep(40);
+      const now = await where();
+      still = now.x === last.x && now.y === last.y ? still + 1 : 0;
+      last = now;
+    }
+    if (last.over !== '') throw new Error(`"${name}" tıklanamıyor, üstünde: ${last.over}`);
+    return last;
+  }
+
   async click(role: Target['role'], name: Target['name'], nth = 0): Promise<void> {
     const backendNodeId = await this.find({ role, name, nth });
-    await this.send('DOM.scrollIntoViewIfNeeded', { backendNodeId });
-    await sleep(60);
-    const { model } = (await this.send('DOM.getBoxModel', { backendNodeId })) as { model: { content: number[] } };
-    const [x0 = 0, y0 = 0, , , x1 = 0, y1 = 0] = model.content;
-    const at = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    const at = await this.spot(backendNodeId, String(name));
     for (const type of ['mousePressed', 'mouseReleased']) await this.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
     await sleep(120);
     await this.idle();

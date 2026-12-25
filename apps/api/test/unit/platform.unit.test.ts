@@ -227,7 +227,7 @@ test('modül önbelleği: yalnız modül önekli anahtar ve sınırlı süre; h�
   assert.equal(await cache.get('wx:v1:407:303:bm'), 'v:wx:v1:407:303:bm');
   await cache.set('wx:v1:407:303:bm', 'x', 60_000);
   assert.deepEqual(calls, [['wx:v1:407:303:bm', 'x', 'PX', 60_000]]);
-  for (const key of ['rl:read:1:60:1', 'bull:email-send:1', 'sess:abc', 'wx', 'WX:a', 'wx:a b', `wx:${'a'.repeat(201)}`]) {
+  for (const key of ['rl:read:1:60:1', 'rla:admin-read:1:60:1', 'captcha:seen:1', 'bull:email-send:1', 'bullmq:email-send:1', 'sess:abc', 'wx', 'WX:a', 'wx:a b', `wx:${'a'.repeat(201)}`]) {
     assert.throws(() => cache.get(key), /Geçersiz önbellek anahtarı/, key);
   }
   await assert.rejects(cache.set('wx:a', 'x', 0), /süresi/);

@@ -1615,7 +1615,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 | `cat:cand:v1:{regionSet}:{catVer}` | Yayınlanmış aday özeti (kimlik, hücre, etiket, kapasite, fiyat aralığı) | 10 dk | `catVer` | Yok (yalnız yayınlanmış) |
 | `radar:res:v1:{queryHash}:{audience}:{rankVer}:{catVer}:{wxBucket}` | Arama sonucu (plan kimlikleri ve skorlar) | 10 dk | Sürümler anahtarda | `audience` ∈ {anonim, kayıtlı}: anonim 5 sonuç sınırı karışmasın. `queryHash` hücre kimliğini içerir, kullanıcı kimliğini içermez. |
 | `place:pub:v1:{placeId}:{catVer}` | Tesis sayfası (yayınlanmış alanlar) | 10 dk | `catVer` | Yok |
-| `rl:{scope}:{id}:{window}` | Hız sınırı sayacı | Pencere süresi | Süre | Sayaç anahtarı kapsamı içerir |
+| `rl:{scope}:{id}:{window}` (panelde `rla:`) | Hız sınırı sayacı | Pencere süresi | Süre | Sayaç anahtarı kapsamı içerir |
 | `captcha:seen:{fp}` | Tüketim işareti (`SET NX`, sağlayıcıya sorulmadan önce); `fp` = HMAC(RATE_LIMIT_KEY, token), 22 karakter | 15 dk | — | AUT-05; uygulandı 17.12.2026 (`platform/captcha.ts`); token metni saklanmaz |
 | `otp:try:{challengeId}` | Yanlış deneme sayısı | 10 dk | Tüketimde silinir | AUT-02 |
 | `idem:lock:{actor}:{key}` | Uçuştaki istek kilidi | 30 sn | Tamamlanınca silinir | Aktöre bağlı; kalıcı yanıt Postgres'te (`platform.idempotency_key`, 24 saat) |
@@ -1623,7 +1623,7 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
 | `flags:v{n}` | Bayrak ve ayar anlık görüntüsü | 30 sn | `platform.flag.changed` yayın/abone ile anında | Yok |
 | `og:{kind}:{id}:{version}` | Üretilmiş OG görselinin nesne deposu anahtarı | 30 gün | Sürüm anahtarda | Görsel kişisel veri içermez |
 
-- Anahtar öneki servis bazlı Redis ACL'iyle eşleşir: `api` tüm önekleri okuyabilir, BullMQ önekine yalnız iş ekleyebilir; `worker` BullMQ önekinde tam yetkili (DAT-04).
+- Anahtar öneki servis bazlı Redis ACL'iyle eşleşir: `api` yalnız kendi sayaç ve önbellek öneklerini kullanır, kuyruğa hiç erişmez (işler outbox'tan geçer); `api-admin` yalnız `rla:` sayaçlarını; `worker` yalnız `bullmq:` önekini (DAT-04). **Uygulandı (25.12.2026):** `infra/valkey/users.conf`; sunucu kurulumu, `valkey-acl.int` ve uçtan uca koşu aynı dosyayı kullanır. Tarama, yönetim ve yayın komutları hiçbir süreçte yoktur.
 - Redis bellek politikası: önbellek anahtarları `volatile-*` tahliyesine uygun TTL'li; BullMQ ve hız sınırı anahtarları ayrı mantıksal veritabanında ya da ayrı örnekte (kuyruk anahtarlarının tahliye edilmemesi için).
 
 #### 13.2 HTTP ve CDN önbelleği

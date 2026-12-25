@@ -400,7 +400,9 @@ export class RateLimiter {
     if (!policy) throw new Error(`Hız sınıfı tanımsız: ${limitClass}`);
     const id = this.subjectKey(limitClass, subject);
     const now = Math.floor(nowMs / 1000);
-    const keys = policy.windows.map((w) => `rl:${limitClass}:${id}:${w.windowSeconds}:${Math.floor(now / w.windowSeconds)}`);
+    // Panelin sayaçları ayrı önektedir: deponun servis kullanıcıları önekle ayrılır (DAT-04; infra/valkey/users.conf).
+    const prefix = limitClass.startsWith('admin-') ? 'rla' : 'rl';
+    const keys = policy.windows.map((w) => `${prefix}:${limitClass}:${id}:${w.windowSeconds}:${Math.floor(now / w.windowSeconds)}`);
     const ttls = policy.windows.map((w) => w.windowSeconds + 1);
     const counts = await this.redis.rlConsume(keys.length, ...keys, ...ttls);
     let decision: RateDecision | undefined;

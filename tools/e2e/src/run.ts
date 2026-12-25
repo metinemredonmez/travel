@@ -4,9 +4,10 @@
 //   pnpm --filter @travel/e2e e2e            hepsi
 //   pnpm --filter @travel/e2e e2e -- grup    adında "grup" geçen dosya
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { createWriteStream, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer as createHttp, request } from 'node:http';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,10 +49,55 @@ const stack: NodeJS.ProcessEnv = {
   MEDIA_STORE_DIR: join(work, 'media'), PRIVACY_NOTICE_VERSION: 'test-1', WEATHER_PROVIDER: 'disabled', EARTHQUAKE_PROVIDER: 'disabled', ROUTING_PROVIDER: 'disabled',
 };
 
+/**
+ * Kuyruk ve sayaç deposunun servis kullanıcıları (DAT-04): sunucu kurulumunun kullandığı dosyadan, bu koşuya özel adla.
+ * Süreçler operatör şifresini görmez; koşu sonunda depo hiçbir yetkisiz deneme kaydetmemiş olmalı.
+ */
+interface Store { call: (...args: string[]) => Promise<unknown>; disconnect: () => void }
+const { Redis } = createRequire(join(ROOT, 'apps/api/package.json'))('ioredis') as { Redis: new (url: string) => Store };
+const store = new Redis(env('VALKEY_URL_TEST'));
+const suffix = randomBytes(4).toString('hex');
+const users: string[] = [];
+async function storeUrl(user: string): Promise<string> {
+  const rule = readFileSync(join(ROOT, 'infra/valkey/users.conf'), 'utf8').split('\n').find((l) => l.startsWith(`user ${user} `));
+  if (rule === undefined) throw new Error(`users.conf'ta ${user} yok`);
+  const secret = key(), url = new URL(env('VALKEY_URL_TEST'));
+  const hash = createHash('sha256').update(secret).digest('hex');
+  url.username = `${user}_${suffix}`;
+  url.password = secret;
+  users.push(url.username);
+  await store.call('ACL', 'SETUSER', url.username, 'reset', ...rule.split(' ').slice(2).map((r) => r.replace(`sha256-${user}`, `#${hash}`)));
+  return url.href;
+}
+
+/** Süreçlerin gerçekten bağlandığı adresler (ARC-01, EXT-02): `src/egress.ts` her denemeyi yazar. */
+const reached = (name: string): string[] => {
+  const file = join(work, `${name}.cikis`);
+  return existsSync(file) ? [...new Set(readFileSync(file, 'utf8').trim().split('\n'))].sort() : [];
+};
+const address = (url: string): string => { const u = new URL(url); return `${u.hostname}:${u.port || (u.protocol.startsWith('postgres') ? '5432' : '6379')}`; };
+
+async function inspect(): Promise<string[]> {
+  const bad: string[] = [];
+  const db = address(stack.DATABASE_URL_API ?? ''), queue = address(env('VALKEY_URL_TEST'));
+  const allowed: Record<string, string[]> = { api: [db, queue], worker: [db, queue], web: [`127.0.0.1:${apiPort}`] };
+  for (const [name, targets] of Object.entries(allowed)) {
+    const seen = reached(name);
+    if (seen.length === 0) bad.push(`${name}: hiçbir bağlantı kaydı yok, kayıt çalışmıyor`);
+    for (const t of seen) if (!targets.includes(t)) bad.push(`${name} envanterde olmayan adrese bağlandı: ${t}`);
+  }
+  // Satır: [alan, değer, …]; yalnız bu koşunun kullanıcıları okunur.
+  for (const entry of (await store.call('ACL', 'LOG', '128')) as unknown[][]) {
+    const field = (n: string): string => String(entry[entry.indexOf(n) + 1]);
+    if (users.includes(field('username'))) bad.push(`depo yetkisi yok: ${field('username')} ${field('reason')} ${field('object')}`);
+  }
+  return bad;
+}
+
 const running: ChildProcess[] = [];
 let stopping = false;
 function start(name: string, dir: string, args: string[], extra: NodeJS.ProcessEnv = {}): void {
-  const child = spawn(process.execPath, args, { cwd: join(ROOT, dir), env: { ...stack, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', new URL('./egress.ts', import.meta.url).href, ...args], { cwd: join(ROOT, dir), env: { ...stack, E2E_EGRESS: join(work, `${name}.cikis`), ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
   const log = createWriteStream(join(logs, `${name}.log`));
   child.stdout.pipe(log);
   child.stderr.pipe(log);
@@ -87,8 +133,8 @@ try {
   // Kapalı beta: yeni hesap davet kodu ister (ACC-03); kod operatör komutuyla üretilir, ekrana yazılmaz.
   const beta = /BETA(?:-[0-9A-Z]{4}){4}/.exec(execFileSync(process.execPath, ['dist/src/cli/beta-invite.js', '--label', 'e2e', '--max-uses', '500'], { cwd: join(ROOT, 'apps/api'), env: stack, encoding: 'utf8' }))?.[0];
   if (!beta) throw new Error('Davet kodu üretilemedi');
-  start('api', 'apps/api', ['dist/src/main.js'], { API_HEALTH_PORT: String(apiHealth) });
-  start('worker', 'apps/api', ['dist/src/worker.js'], { WORKER_HEALTH_PORT: String(workerHealth), API_HEALTH_PORT: String(workerHealth) });
+  start('api', 'apps/api', ['dist/src/main.js'], { API_HEALTH_PORT: String(apiHealth), VALKEY_URL: await storeUrl('app_api') });
+  start('worker', 'apps/api', ['dist/src/worker.js'], { WORKER_HEALTH_PORT: String(workerHealth), API_HEALTH_PORT: String(workerHealth), VALKEY_URL: await storeUrl('app_worker') });
   start('web', 'apps/web', ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(webPort)], { PORT: String(webPort) });
   await ready(`${base}/v1/client-config`, 'API');
   await ready(base, 'Site');
@@ -98,6 +144,8 @@ try {
     env: { ...process.env, E2E_BASE: base, E2E_MAIL_DIR: join(work, 'mail'), E2E_BETA_CODE: beta, E2E_OUT: logs }, stdio: 'inherit',
   });
   code = await new Promise<number>((resolve) => { tests.on('exit', (c) => { resolve(c ?? 1); }); });
+  const bad = await inspect();
+  if (bad.length > 0) { code = 1; console.error(bad.join('\n')); } else console.log(`Bağlantılar envantere uyuyor: api ${reached('api').length}, worker ${reached('worker').length}, site ${reached('web').length} adres; depoda yetkisiz deneme yok`);
 } catch (err) {
   console.error(err instanceof Error ? err.message : err);
 } finally {
@@ -107,6 +155,8 @@ try {
   for (const p of running) p.kill('SIGTERM');
   await new Promise((r) => setTimeout(r, 1_500));
   for (const p of running) if (p.exitCode === null) p.kill('SIGKILL');
+  if (users.length > 0) await store.call('ACL', 'DELUSER', ...users).catch(() => { code = 1; });
+  store.disconnect();
   rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   // Geniş örnek veri kalırsa entegrasyon testlerinin fikstürü onu silemez; veritabanı onların yalın fikstürüyle bırakılır.
   const lean = "const { seedSynthetic } = await import('./src/seed-synthetic.ts'); await seedSynthetic({ connectionString: process.env.DATABASE_URL_MIGRATOR, profile: 'ci' })";

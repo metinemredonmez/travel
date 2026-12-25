@@ -106,7 +106,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-22 | Tesis soru-cevabı (yalnız doğrulanmış alanlardan) — **bitti (25.12.2026, 0088; API, panel ve site)** | A-05 | 3 | M | 4 | Ö3 | AI-06 (yeni) |
 | G-23 | Yan yana kıyas. **Bitti (25.12.2026).** En çok üç plan | A-06, P2 | 4 | M | 5 | Ö2 | W-2 ile |
 | G-24 | Viator affiliate — **bağlantı yazıldı (24.12.2026, ADM-18, 0077; Karar 37)**: ürün arama, tesise bağlama, fiyat, satışta mı denetimi, satış bildirimi. Kalan: sahibin Viator hesabı ve anahtarı; pilot bölgede kaç ürün çıktığının ölçümü | OUT-01, P11 | 3 | M | 3 | Ö2 | ADM-18 (sahip hesabı bekliyor) |
-| G-25 | Engellendi satırlarından bugün yerelde ölçülebilenler (Codex 6 önerisi): ARC-01/EXT-02 çalışan süreçlerin dış çağrı envanteri ile kod envanteri farkı; NET-03 yerel vekil arkasında `trust proxy` ve XFF; DAT-04 Valkey ACL ve ağ sınırı yerel kapta; OPS-04 SBOM'un CI eseri olarak saklanması ve imzasız eserin reddi; RES-01 kota tavanlarının yük testiyle ölçümü; FIL-02 yükleme işleme hattının yerel kanıtı; SES-01 tarayıcıda çerez ve oturum kabul testi | Codex 6, [56](docs/56-guvenlik-kanit.md) | 4 | M | 4 | Ö1 | Güvenlik kanıtı; her satır kanıtıyla ayrı commit, barındırma gerektiren kısmı Engellendi kalır |
+| G-25 | Engellendi satırlarından bugün yerelde ölçülebilenler (Codex 6 önerisi): ARC-01/EXT-02 çalışan süreçlerin dış çağrı envanteri ile kod envanteri farkı; NET-03 yerel vekil arkasında `trust proxy` ve XFF; DAT-04 Valkey ACL ve ağ sınırı yerel kapta; OPS-04 SBOM'un CI eseri olarak saklanması ve imzasız eserin reddi; RES-01 kota tavanlarının yük testiyle ölçümü; FIL-02 yükleme işleme hattının yerel kanıtı; SES-01 tarayıcıda çerez ve oturum kabul testi. **Yerelde ölçülebilenler bitti (25.12.2026):** DAT-04 süreç başına ayrı Valkey kullanıcısı (`infra/valkey/users.conf`; önceki kurulum üç sürece tek şifre veriyordu), RES-01 kota tavanları eşzamanlı yükte, ARC-01 ve EXT-02 çalışan süreçlerin gerçekten bağlandığı adresler, SES-01 ve WEB-01 gerçek tarayıcıda; NET-03, FIL-02 ve SBOM önceki dilimlerde. Kalan yalnız sunucuda ölçülür | Codex 6, [56](docs/56-guvenlik-kanit.md) | 4 | M | 4 | Ö1 | Güvenlik kanıtı; her satır kanıtıyla ayrı commit, barındırma gerektiren kısmı Engellendi kalır |
 | G-26 | İYS'de uzun süre düşen eski kararın aynı adresin sonraki kararlarını bekletmesi: deneme sınırı, panelde görünür kuyruk ve elle karar — **bitti (25.12.2026, 0087)**: beş ret sonrası A-19'da elle çözüm, geçersiz sayma iki yöneticiyle | Codex 6 D6-01, [41](docs/41-data-model.md) | 3 | S | 4 | Ö2 | Karar 19 (a, 20.12.2026); ADM-* (İYS ekranı) |
 | G-27 | Google Workspace ile admin girişi: yetki isteğinde `claims` parametresiyle `amr` ve `auth_time` istenir (Google `amr`'yi yalnız istenirse ve bilgi varsa döndürür; gelmezse giriş reddedilir, fail-closed); `hd` ile şirket alan adı denetlenir; `max_age=0` ile yeniden doğrulamanın Google'da çalıştığı staging'de denenir. **Kod bitti (25.12.2026):** `claims` isteği, zorunlu `hd` denetimi, testler. Google yeniden doğrulama isteğini desteklemiyor ([43](docs/43-api.md) §10); hassas işlem için panelin Google düğmesi (ADM-16, kendi doğrulayıcı kodu) uygun yol. Gerçek Workspace hesabıyla deneme sahibin hesabını bekler | Karar 15, 16; [Google, Sign in with Google security bundle](https://developers.google.com/identity/siwg/security-bundle) (erişim 20.12.2026); [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176) | 5 | S | 4 | Ö1 | ADM-S devamı (staging öncesi) |
 | G-28 | Pazarlama rızası küçük işleri: çıkma bağlantısıyla yapılan ret kişisel veri içermeyen ileti referansı taşır; bağlantıyla ret vermiş adres bekleme listesinden yeniden pazarlama isterse yeni onay bağlantısı gider (saatlik sınır ve kötüye kullanım koruması korunur) **[HUKUK-UZMAN]** — **bitti (25.12.2026, 0087)**; yeniden bağlantı en çok 7 günde bir | Karar 11, 13 | 3 | S | 4 | Ö2 | BE (identity, waitlist) |
@@ -230,14 +230,14 @@ Hiçbiri düşürülmedi. Her biri bir karar ya da dilim kimliğine bağlı.
 | 5 | ADM-01…03 | G-29, G-33, G-34, G-35, G-12 (alan) | Pilot veri girişi; **bitti (24.12.2026)** |
 | 6 | ADM-06, ADM-09 | G-38, G-39, G-05 | ADM-06 **bitti (24.12.2026)**, ADM-09 **bitti (25.12.2026)** |
 | 7 | ADM-04, 05, 08, 11, 12 | G-36, G-37, G-40, G-41, G-42, G-08, G-09 | ADM-04 ve ADM-05 **bitti (24.12.2026)**; G-114 (ADM-17) ve G-115 (ADM-18, ilk sağlayıcı Viator) **bitti (24.12.2026)**; ADM-08, ADM-11 ve ADM-12 **bitti (25.12.2026)**; bu sıradaki dilimlerin hepsi bitti |
-| 8 | W-1 | G-50, G-52, G-55, G-61, G-62, G-63, G-64, G-06, G-51 (kabuk) | Tasarım sistemi ve kırık bağlantılar |
-| 9 | W-2, W-3 | G-51, G-53, G-54, G-23 | Radar ve tesis |
+| 8 | W-1 | G-50, G-52, G-55, G-61, G-62, G-63, G-64, G-06, G-51 (kabuk) | Tasarım sistemi ve kırık bağlantılar; **bitti (25.12.2026)** |
+| 9 | W-2, W-3 | G-51, G-53, G-54, G-23 | Radar ve tesis; **bitti (25.12.2026)** |
 | 10 | W-4, W-5 | G-56, G-57, G-67 | Grup ve masraf; **bitti (25.12.2026)** |
 | 11 | W-6 | G-58, G-60 | Ekranlar **bitti (25.12.2026)**; yasal metinler hukuktan |
-| 12 | Ö2 backend | G-10, G-11, G-12, G-13, G-14, G-15, G-24 | Açık beta öncesi |
+| 12 | Ö2 backend | G-10, G-11, G-12, G-13, G-14, G-15, G-24 | **bitti (25.12.2026)**; G-24'te sahibin Viator anahtarı kaldı |
 | 13 | W-7, W-8, W-9 | G-59, G-66, G-65 | **bitti (25.12.2026)** |
 | 14 | MOB-1…7 | G-80…G-83 | — |
-| 15 | Ö3 | G-17…G-22, G-68 | Açık beta sonrası |
+| 15 | Ö3 | G-17…G-22, G-68 | G-17…G-22 **bitti (25.12.2026)**; G-68 (İngilizce) açık |
 | — | Ö4 | G-43, G-84, G-90…G-99 | Karar gelince sıraya girer |
 
 ### Doğrulanmış
@@ -255,10 +255,10 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 
 | Platform | Hazır | Açık eksik sayısı (G) | İlk iş |
 |---|---|---|---|
-| Backend | 104/104 uç | 20 (G-05…G-24) | Codex 4. tur; sonra Ö2 backend (sıra 12) |
-| Arka servis | 34 kuyruk, 23 zamanlanmış iş (25.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026); AI servisinin sağlığı ve dış bağlantıların durumu da görünür (25.12.2026) | — | G-07 (bitti, 25.12.2026) |
-| AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
-| Yönetim | 172/172 işlem kodda, 170'i panelde (25.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109) | 1 (G-43; G-30…G-42 ve G-44 bitti) | G-43 |
+| Backend | 131 site ucu ve 182 yönetim ucu (25.12.2026) | 2: G-24 (sahibin Viator hesabı), G-116 (sahibin Nuitée hesabı) | Sunucu işleri: G-100, G-102, G-111 |
+| Arka servis | 37 kuyruk, 26 zamanlanmış iş (25.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026); AI servisinin sağlığı ve dış bağlantıların durumu da görünür (25.12.2026) | — | G-07 (bitti, 25.12.2026) |
+| AI | Cümleden arama, plan anlatımı, karar özeti, tesis soruları, rezervasyon metnini okuma; eval kapısı, bütçe, işlem kaydı ve kapatma anahtarları (25.12.2026) | G-121 (bütçe sayıları) | Sağlayıcı anahtarı ve KVKK görüşü (sahip) |
+| Yönetim | 182 işlemin 180'i panelde (25.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109); 24 menü sayfası | Sahip kararı bekleyenler: G-43 ve G-107 (firma paneli), G-109, G-112, G-113, G-118…G-121 | Kararlar |
 | Web | 40 sayfa, 121/131 uç; kalan 10'u bilerek site dışı (25.12.2026) | G-68 (İngilizce); G-60'ın metinleri; sokak ayrıntılı harita (K6) | — |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 

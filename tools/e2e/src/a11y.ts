@@ -133,15 +133,16 @@ async function outer(page: Page, backendNodeId: number | undefined): Promise<str
   return page.send('DOM.getOuterHTML', { backendNodeId }).then((r) => String(r.outerHTML).slice(0, 160), () => '');
 }
 
-/** 1.4.10 ve 1.4.12: 320 piksel genişlikte yatay kaydırma yok; geniş yazı aralığında yazı kesilmez. */
+/** 1.4.10 ve 1.4.12: 320 piksel genişlikte yatay kaydırma yok; geniş yazı aralığında yazı kesilmez. Geniş bir yazı tipiyle
+ * ölçülür: sistem yazı tipi işletim sistemine göre değişir, sonuç değişmesin. */
 export async function reflow(page: Page): Promise<string[]> {
   const out: string[] = [];
-  const wide = `(() => { const over = document.documentElement.scrollWidth - document.documentElement.clientWidth; if (over <= 1) return ''; const e = [...document.querySelectorAll('body *')].find((x) => x.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && x.checkVisibility()); return over + ' px ' + (e ? e.tagName + '.' + e.className : ''); })()`;
+  const wide = `(() => { const over = document.documentElement.scrollWidth - document.documentElement.clientWidth; if (over <= 1) return ''; const inner = (x) => { for (let p = x.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') return true; return false; }; const e = [...document.querySelectorAll('body *')].filter((x) => x.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && x.checkVisibility() && !inner(x)).at(-1); return over + ' px ' + (e ? e.tagName + '.' + e.className + ' ' + (e.textContent ?? '').trim().slice(0, 40) : ''); })()`;
   await page.view({ width: 320, height: 640, mobile: true });
   await page.idle();
   const narrow = await page.eval<string>(wide);
   if (narrow) out.push(`1.4.10 320 pikselde yana taşıyor: ${narrow}`);
-  await page.eval(`(() => { const s = new CSSStyleSheet(); s.replaceSync('* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important } p { margin-bottom: 2em !important }'); document.adoptedStyleSheets = [s]; })()`);
+  await page.eval(`(() => { const s = new CSSStyleSheet(); s.replaceSync('* { font-family: Verdana, "DejaVu Sans", sans-serif !important; line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important } p { margin-bottom: 2em !important }'); document.adoptedStyleSheets = [s]; })()`);
   await page.idle();
   const spaced = await page.eval<string>(wide);
   if (spaced) out.push(`1.4.12 geniş yazı aralığında yana taşıyor: ${spaced}`);
