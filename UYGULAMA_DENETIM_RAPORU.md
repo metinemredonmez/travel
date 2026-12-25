@@ -2138,7 +2138,7 @@ Ortam: yerel `api-admin`, api, AI servisi, PostgreSQL ve Valkey; başsız Chrome
 | Uyarılar | Bayrak açık, bütçenin %91'i dolu | A-01 kartı "Bakılmalı"; zilde "AI günlük bütçesinin %91 kadarı kullanıldı" |
 | A-14 Sistem | AI servisi kartı | Yedi kart tek satırda; AI servisi açıkken "Çalışıyor", servisler kapatılınca "Bilinmiyor" (ekran görüntüsü kapalıyken alındı) |
 | Roller | Doğrulayıcı, veri giren, destek | Menüde yok; adresi elle yazınca "rolünüz yok"; sekiz uç 403 |
-| İngilizce | Beş sekme | Türkçe kalmış yazı yok |
+| İngilizce ve koyu tema | İngilizcede beş, koyu temada dört sekme (Çağrılar hariç) | Türkçe kalmış yazı yok; koyu temada yazılar, grafik ve çubuklar okunuyor |
 | Ağ ve günlük | Bütün tur | Beklenen 401 (giriş öncesi), 403 (rol denemesi) ve 409 (çakışma) dışında hata yok |
 
 **Tur ve testlerde bulunup düzeltilenler:**
@@ -2149,7 +2149,7 @@ Ortam: yerel `api-admin`, api, AI servisi, PostgreSQL ve Valkey; başsız Chrome
 - **Kapalı devre kesicide "Açıldı" yazıyordu.** "Son açılma" oldu.
 - **Sistem durumunda yedinci kart alt satırda tek kalıyordu.** Yedi sütun oldu.
 
-**Testler:** API birim ve sözleşme 463/463, API entegrasyon 500/500, veritabanı 105/105 (yedek rolü sınaması yerelde atlandı), panel 115/115, AI servisi pytest 188/188, eval kapısı geçti. CI sonucu bekleniyor.
+**Testler:** API birim ve sözleşme 463/463, API entegrasyon 500/500, veritabanı 105/105 (yedek rolü sınaması yerelde atlandı), panel 115/115, AI servisi pytest 188/188, eval kapısı geçti. CI koşusu 51739829546 ve CodeQL koşusu 51739829270 geçti (`3524c89`).
 
 Ekran görüntüleri: `docs/denetim/2026-12-25/adm-11-1-durum.jpg` … `adm-11-14-sistem.jpg`. Tutarlar, sağlayıcı ve model adı örnektir.
 
@@ -2157,7 +2157,7 @@ Ekran görüntüleri: `docs/denetim/2026-12-25/adm-11-1-durum.jpg` … `adm-11-1
 
 - Gerçek model ve gerçek harcama: sağlayıcı seçilmedi, anahtar yok.
 - Devre kesicinin gerçek trafikle açılması tarayıcıda denenmedi; api üzerinden test edildi (`assistant-narrate.int`).
-- Koyu tema bu ekranda ayrıca gezilmedi. Üretim sunucusu; Safari ve Firefox.
+- Üretim sunucusu; Safari ve Firefox.
 
 ### Kalan
 
