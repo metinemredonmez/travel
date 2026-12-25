@@ -24,6 +24,7 @@ import { ADMIN_ORIGIN, adminHttp, type Client, createAccount, type Problem } fro
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -280,7 +281,7 @@ test('listeden çıkarılana bekleyen davet gönderilmez, kodu iptal olur; geri 
         sent.push(m.id);
         return Promise.resolve({ providerMessageId: 't', duplicate: false });
       },
-    }, registry);
+    }, registry, testMonitor());
     await send.handle({ emailOutboxId: row?.id ?? '' }, { attempt: 1, maxAttempts: 5 } as never);
     assert.deepEqual(sent, []);
     const [state] = await asOwner<{ status: string; last_error_code: string }>('SELECT status, last_error_code FROM notifications.email_outbox WHERE id = $1', [row?.id]);

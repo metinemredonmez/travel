@@ -21,6 +21,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 import { stubBooking, ViatorStub } from './support/viator-stub.js';
+import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -120,7 +121,7 @@ before(async () => {
   stub.key = KEY;
   const config = loadWorkerConfig();
   worker = createDatabase(config.databaseUrl, 'worker');
-  const gateway = new ProviderGateway(worker.db, { integrationKeys: config.integrationKeys, offerProviderTestBaseUrl: stub.origin });
+  const gateway = new ProviderGateway(worker.db, { integrationKeys: config.integrationKeys, offerProviderTestBaseUrl: stub.origin }, testMonitor());
   const store = new ProviderStore(worker.db, gateway);
   requests = new ProviderRequestHandler(worker.db, gateway, store, new JobRegistry());
   sync = new ProviderSyncHandler(worker.db, gateway, store, new JobRegistry());

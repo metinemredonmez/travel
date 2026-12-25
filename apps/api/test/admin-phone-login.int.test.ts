@@ -26,6 +26,7 @@ import { type Account, ADMIN_ORIGIN, adminHttp, browser, type Client, createAcco
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -95,7 +96,7 @@ const registry = { register: () => undefined } as unknown as JobRegistry;
 
 function handler(transport: SmsTransport): SmsSendHandler {
   const keys = loadWorkerConfig({ ...process.env, SMS_TRANSPORT: 'none', ADMIN_PUBLIC_ORIGIN: ADMIN_ORIGIN }).emailKeys;
-  return new SmsSendHandler(worker.db, keys, transport, registry);
+  return new SmsSendHandler(worker.db, keys, transport, registry, testMonitor());
 }
 
 /** Numaraya kuyruğa yazılan SMS satırları, en yenisi önce. */

@@ -3228,6 +3228,17 @@ Kod: `apps/api/src/modules/backoffice/settings/`; okuma tarafı `apps/api/src/pl
 - **En eski mobil sürüm.** `X-Client-Version` sınırın altındaysa 400 `client-version-unsupported` ve `minimumVersion`. Başlık yoksa ya da okunamazsa istek geçer: güvenlik kontrolü değildir.
 - **Test.** `admin-settings.int.test.ts`, `admin-beta.int.test.ts`, `waitlist.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/runtime-settings.unit.test.ts`, `migrations.int.test.ts` (0079).
 
+**Bağlantı durumu ve güvenlik olayları (ADM-12; A-16; 25.12.2026):**
+
+Kod: `apps/api/src/modules/backoffice/integrations/`; sayım ve bildirim `apps/api/src/platform/integration-monitor.ts`, süreçlerin bağlantı listesi `integration-declarations.ts`, olay grupları `security-event-types.ts`; şema [41-data-model.md](41-data-model.md) §14.3 (0082). Dört uç da yalnız `admin`.
+
+- **Durum** (`/integrations/status`): 13 bağlantı. `ok`, `failing` (hiç başarı yok ya da arka arkaya üç hata), `down` (devre kesici açık), `idle` (açık ama çağrı yapılmadı), `off` (nedeni: `server`, `panel`, `incomplete`), `unknown` (90 saniyedir bildirim yok; son bilinen değerler yine döner). `mode`: `live`, `test`, `off`. Sağlayıcı değişince eskisinin sonucu sayılmaz.
+- **Panel dışarı çıkmaz.** Durumu çağrıyı yapan süreç yazar. İletinin ya da kişinin verisinden doğan ret (yanlış numara, bozuk kod) bağlantının hatası sayılmaz.
+- **Olay listesi** (`/security-events`) `from` ve `to` ister, aralık en çok 31 gündür. Süzgeçler: grup, tür, en az önem, karar, kişi, aynı adres (`subjectKey`), aynı istek. IP ile arama yoktur; IP maskeli döner. İmleç süzgece bağlıdır.
+- **Özet** (`/security-events/summary`) son 1, 7 ya da 30 günün sayılarını grup, önem ve gün olarak verir; kişi içermez.
+- **Tek olay** (`/security-events/{id}`) yedi gün öncesi ve sonrasındaki ilişkili olayların sayısını da döner. Liste ve ayrıntı denetim kaydına yazılır (`backoffice.security_event.queried`, `.viewed`).
+- **Test.** `admin-integrations.int.test.ts`, `admin-security-matrix.int.test.ts`, `unit/integrations.unit.test.ts`, `contract/panel-labels.unit.test.ts`, `migrations.int.test.ts` (0082), panel `integrations.test.ts`.
+
 **AI yönetimi (ADM-11; A-15; 25.12.2026):**
 
 Kod: `apps/api/src/modules/backoffice/ai/`; okuma tarafı `apps/api/src/platform/runtime-settings.ts` ve `ai-status.ts`; durum bildirimi `apps/api/src/modules/assistant/ai-state-reporter.ts`; şema [41-data-model.md](41-data-model.md) §3.9 (0081); ayrıntı [42-ai-architecture.md](42-ai-architecture.md) §10.

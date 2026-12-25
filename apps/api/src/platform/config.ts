@@ -483,6 +483,11 @@ function routing(env: NodeJS.ProcessEnv, profile: AppProfile): RoutingConfig {
 
 // AUT-02 (56 Öneri a, 17.12.2026): e-posta kotasıyla başkasını kilitlemeye karşı meşru kullanıcı CAPTCHA ile geçer.
 // staging/prod sağlayıcısız başlamaz; ci yalnız yerel taklitle açar (dışarı istek yok).
+/** Gerçek sağlayıcıya, test olmayan sırla mı gidiliyor (panel A-16: gerçek mi deneme mi). Sır dışarı verilmez. */
+export function captchaIsLive(c: Exclude<CaptchaConfig, { provider: 'disabled' }>): boolean {
+  return c.verifyUrl === CAPTCHA_VERIFY_URLS[c.provider] && !CAPTCHA_TEST_SECRETS.some((re) => re.test(c.secret));
+}
+
 function captcha(env: NodeJS.ProcessEnv, profile: AppProfile, origins: string[]): CaptchaConfig {
   const raw = env.CAPTCHA_PROVIDER;
   const prodLike = profile === 'staging' || profile === 'prod';

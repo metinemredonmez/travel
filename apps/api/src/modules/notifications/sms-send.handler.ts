@@ -14,10 +14,11 @@ import { sql } from 'kysely';
 import type { EmailKeys } from '../../platform/config.js';
 import type { Db } from '../../platform/database.js';
 import { EnvelopeError, EnvelopeKey } from '../../platform/envelope.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { maskPhone, SMS_SECRET_PURPOSE, smsSecretAad } from '../../platform/phone.js';
 import { DATABASE, EMAIL_KEYS } from '../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
-import { renderSms, SMS_TEST_TEMPLATE, SMS_TRANSPORT, type SmsTransport, SmsTransportError } from './sms-transport.js';
+import { isSmsProviderFault, renderSms, SMS_TEST_TEMPLATE, SMS_TRANSPORT, type SmsTransport, SmsTransportError } from './sms-transport.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TERMINAL = ['sent', 'failed', 'expired'] as const;
@@ -46,6 +47,7 @@ export class SmsSendHandler implements JobHandler<'sms-send'>, OnModuleInit {
     @Inject(EMAIL_KEYS) keys: EmailKeys,
     @Inject(SMS_TRANSPORT) private readonly transport: SmsTransport,
     private readonly registry: JobRegistry,
+    private readonly integrations: IntegrationMonitor,
   ) {
     this.key = new EnvelopeKey(keys.secretKek, SMS_SECRET_PURPOSE, keys.secretKekVersion);
   }
@@ -92,6 +94,7 @@ export class SmsSendHandler implements JobHandler<'sms-send'>, OnModuleInit {
     }
     try {
       const sent = await this.transport.send({ id: claim.id, to: claim.to, text });
+      this.integrations.ok('sms');
       await this.db
         .updateTable('notifications.sms_outbox')
         .set({
@@ -112,6 +115,7 @@ export class SmsSendHandler implements JobHandler<'sms-send'>, OnModuleInit {
     } catch (err) {
       const code = err instanceof SmsTransportError ? err.code : 'send_failed';
       const permanent = err instanceof SmsTransportError && err.permanent;
+      if (err instanceof SmsTransportError && isSmsProviderFault(code)) this.integrations.fail('sms', code);
       this.logger.warn({ event: 'sms.send_failed', smsOutboxId: claim.id, code, permanent });
       if (permanent) {
         // Yeniden denemek aynı hatayı verir (kimlik, başlık, numara, paket): satır hemen kapanır.

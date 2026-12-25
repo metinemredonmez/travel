@@ -3,8 +3,8 @@
 import { aiAlerts } from './ai.ts';
 import type { AdminOverview } from './api';
 
-export type AttentionKey = 'aiService' | 'aiBudget' | 'aiFull' | 'aiClosed' | 'aiBreaker' | 'worker' | 'reports' | 'jobs' | 'paused' | 'outbox' | 'email' | 'retention' | 'revisions' | 'licenses' | 'freshness';
-export type AttentionTile = 'reports' | 'revisions' | 'licenses' | 'freshness' | 'jobs' | 'outbox' | 'email' | 'retention' | 'ai';
+export type AttentionKey = 'aiService' | 'aiBudget' | 'aiFull' | 'aiClosed' | 'aiBreaker' | 'worker' | 'reports' | 'jobs' | 'paused' | 'outbox' | 'email' | 'retention' | 'revisions' | 'licenses' | 'freshness' | 'integrations' | 'security';
+export type AttentionTile = 'reports' | 'revisions' | 'licenses' | 'freshness' | 'jobs' | 'outbox' | 'email' | 'retention' | 'ai' | 'integrations';
 
 export interface AttentionItem {
   key: AttentionKey;
@@ -24,6 +24,8 @@ export function attentionItems(d: AdminOverview): AttentionItem[] {
   const all: ({ on: boolean } & AttentionItem)[] = [
     { key: 'worker', tile: 'jobs', on: !d.jobs.workerUp, count: 1, href: '/sistem', tone: 'neg' },
     { key: 'reports', tile: 'reports', on: d.reports.slaBreached > 0, count: d.reports.slaBreached, href: '/bildirimler', tone: 'neg' },
+    { key: 'integrations', tile: 'integrations', on: d.integrations.failing > 0, count: d.integrations.failing, href: '/entegrasyonlar', tone: 'neg' },
+    { key: 'security', tile: 'integrations', on: d.security.importantLast24h > 0, count: d.security.importantLast24h, href: '/entegrasyonlar#guvenlik/7/-/high', tone: 'neg' },
     { key: 'jobs', tile: 'jobs', on: d.jobs.deadLast24h > 0, count: d.jobs.deadLast24h, href: '/sistem#gecmis', tone: 'neg' },
     { key: 'outbox', tile: 'outbox', on: d.outbox.oldestSeconds > OUTBOX_LATE_SECONDS, count: d.outbox.pending, href: '/sistem', tone: 'neg' },
     { key: 'email', tile: 'email', on: d.email.failed > 0, count: d.email.failed, href: '/gonderimler', tone: 'neg' },

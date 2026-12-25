@@ -240,6 +240,9 @@ export interface Messages extends OpsMessages, CatalogMessages {
     aiLimit: string;
     aiState: string;
     aiOff: string;
+    integrations: string;
+    integrationsFailing: string;
+    securityImportant: string;
     today: string;
     generatedAt: (t: string) => string;
     allClear: string;
@@ -249,7 +252,6 @@ export interface Messages extends OpsMessages, CatalogMessages {
     go: string;
   };
   integrationsPage: {
-    title: string;
     sub: string;
     reauthNeeded: string;
     reauthOk: (until: string) => string;
@@ -760,6 +762,9 @@ const tr: Messages = {
     aiLimit: 'Günlük bütçe',
     aiState: 'Durum',
     aiOff: 'Bayrak kapalı',
+    integrations: 'Bağlantılar',
+    integrationsFailing: 'Hata veren dış bağlantı',
+    securityImportant: 'Son 24 saatte önemli güvenlik olayı',
     today: 'bugün',
     generatedAt: (t) => `Güncelleme: ${t}`,
     allClear: 'Sorun yok',
@@ -788,11 +793,12 @@ const tr: Messages = {
       revisions: (n) => `${n} değişiklik karar bekliyor`,
       licenses: (n) => `${n} belgenin süresi 30 gün içinde bitiyor`,
       freshness: (n) => `${n} tazelik kontrolü gecikti`,
+      integrations: (n) => `${n} dış bağlantı hata veriyor`,
+      security: (n) => `Son 24 saatte ${n} önemli güvenlik olayı`,
     },
     go: 'Ekrana git',
   },
   integrationsPage: {
-    title: 'Entegrasyonlar',
     sub: 'Giriş yollarının anahtarları. Kaydedilen anahtar bir daha gösterilmez; yalnız son 4 karakteri görünür.',
     reauthNeeded: 'Anahtar değiştirmek için kimliğini yeniden doğrula.',
     reauthOk: (until) => `Yeniden doğrulandı · ${until} saatine kadar`,
@@ -1313,6 +1319,9 @@ const en: Messages = {
     aiLimit: 'Daily budget',
     aiState: 'Status',
     aiOff: 'Flag is off',
+    integrations: 'Connections',
+    integrationsFailing: 'External connections failing',
+    securityImportant: 'Important security events, last 24 hours',
     today: 'today',
     generatedAt: (t) => `Updated: ${t}`,
     allClear: 'All clear',
@@ -1341,11 +1350,12 @@ const en: Messages = {
       revisions: (n) => `Changes waiting for a decision: ${n}`,
       licenses: (n) => `Documents expiring within 30 days: ${n}`,
       freshness: (n) => `Overdue freshness checks: ${n}`,
+      integrations: (n) => `External connections failing: ${n}`,
+      security: (n) => `Important security events in the last 24 hours: ${n}`,
     },
     go: 'Open screen',
   },
   integrationsPage: {
-    title: 'Integrations',
     sub: 'Keys for the sign-in methods. A saved key is never shown again; only its last 4 characters are visible.',
     reauthNeeded: 'Confirm your identity again to change keys.',
     reauthOk: (until) => `Confirmed · until ${until}`,

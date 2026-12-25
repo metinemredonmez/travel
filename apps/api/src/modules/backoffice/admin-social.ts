@@ -41,6 +41,7 @@ import {
   sha256,
   verifyIdToken,
 } from '../../platform/oidc-protocol.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { RateLimiter } from '../../platform/rate-limit.js';
 import { maskEmail } from '../../platform/redaction.js';
@@ -112,6 +113,7 @@ export class AdminSocialLogin {
     private readonly limiter: RateLimiter,
     private readonly tickets: AdminPassword,
     private readonly providers: LoginProviders,
+    private readonly integrations: IntegrationMonitor,
   ) {}
 
   /** Giriş sayfasındaki düğme: sağlayıcı panelde açık ve hazır (login-providers.ts `socialAvailable`). */
@@ -206,8 +208,10 @@ export class AdminSocialLogin {
         nowSec,
       });
       claims = await verifyIdToken(idToken, { provider: configured.client, keys: this.keys, nonceHash: claim.nonceHash, nowSec });
+      this.integrations.ok('admin_google');
     } catch (err) {
       if (!(err instanceof OidcError)) throw err;
+      this.integrations.settle('admin_google', err.fault);
       await this.close(this.db, cookie.attemptId);
       throw this.failed('google', err.reason);
     }
@@ -265,7 +269,9 @@ export class AdminSocialLogin {
       // Apple belgesinde PKCE yok (doğrulanamadı): bağlama `state`, `nonce` ve her takasta yeni istemci sırrı.
       const idToken = await exchangeCode(configured.client, { code, redirectUri: this.redirectUri('apple'), nowSec });
       claims = await verifyIdToken(idToken, { provider: configured.client, keys: this.keys, nonceHash: claim.nonceHash, nowSec });
+      this.integrations.ok('admin_apple');
     } catch (err) {
+      if (err instanceof OidcError) this.integrations.settle('admin_apple', err.fault);
       await this.close(this.db, claim.id);
       this.emit('apple', err instanceof OidcError ? err.reason : 'unavailable');
       return this.appleReturn(null);

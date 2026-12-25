@@ -24,6 +24,8 @@ import { BodyGuard } from './body.js';
 import { Outbox } from './outbox.js';
 import { Analytics } from './analytics.js';
 import { ApiHeartbeat } from './api-heartbeat.js';
+import { apiIntegrations } from './integration-declarations.js';
+import { IntegrationMonitor } from './integration-monitor.js';
 import { SecurityEvents } from './security-events.js';
 import { assertNoSyntheticData } from './synthetic-guard.js';
 
@@ -88,9 +90,14 @@ const DB_POOL = Symbol('DB_POOL');
     FeatureFlags,
     RuntimeSettings,
     ApiHeartbeat,
+    {
+      provide: IntegrationMonitor,
+      inject: [DATABASE, API_CONFIG],
+      useFactory: (db: Db, config: ApiConfig) => new IntegrationMonitor(db, 'api', apiIntegrations(config)),
+    },
   ],
   // VALKEY (ham istemci) dışarı verilmez; modüller yalnız KvCache'in get/set yüzeyini kullanır.
-  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, CaptchaGate, Idempotency, Outbox, KvCache, FeatureFlags, RuntimeSettings, Analytics],
+  exports: [API_CONFIG, EMAIL_KEYS, DATABASE, CursorCodec, SecurityEvents, AuditRecorder, RateLimiter, CaptchaGate, Idempotency, Outbox, KvCache, FeatureFlags, RuntimeSettings, Analytics, IntegrationMonitor],
 })
 export class PlatformModule implements OnApplicationShutdown {
   private readonly handle: { db: Db; pool: pg.Pool };

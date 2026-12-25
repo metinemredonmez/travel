@@ -43,7 +43,11 @@ export type OidcFailure =
   | 'id_token_subject';
 
 export class OidcError extends Error {
-  constructor(readonly reason: OidcFailure) {
+  /** `fault`: sağlayıcının ya da istemci ayarımızın hatası (sabit kod; panel A-16); kişinin isteğinden doğan rette null. */
+  constructor(
+    readonly reason: OidcFailure,
+    readonly fault: string | null = null,
+  ) {
     super(reason);
     this.name = 'OidcError';
   }
@@ -165,6 +169,20 @@ async function readJson(res: Response, signal: AbortSignal): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
+/** Bizim ayarımızın hatası (RFC 6749 §5.2; `redirect_uri_mismatch` Google'ın kodu): kişi ne yaparsa yapsın giriş olmaz. */
+const SETUP_ERRORS = new Set(['invalid_client', 'unauthorized_client', 'redirect_uri_mismatch']);
+
+/**
+ * 200 dışı token yanıtı sağlayıcının ya da ayarımızın hatası mı (panel A-16)? Kişinin kodundan doğan ret (`invalid_grant` ve diğer 4xx) null
+ * döner; böylece uydurma kodla bağlantı "hatalı" gösterilemez. Yanıttan yalnız kapalı listedeki kod okunur (EXC-01).
+ */
+async function exchangeFault(res: Response, signal: AbortSignal): Promise<string | null> {
+  const body = (await readJson(res, signal).catch(() => null)) as { error?: unknown } | null;
+  await res.body?.cancel().catch(() => undefined);
+  if (typeof body?.error === 'string' && SETUP_ERRORS.has(body.error)) return body.error;
+  return res.status >= 500 || res.status === 429 ? `http_${res.status}` : null;
+}
+
 /** Kodu ID token'la değiş tokuş eder. Sağlayıcı hatasının ayrıntısı loglanmaz ve istemciye dönmez (EXC-01). */
 export async function exchangeCode(
   provider: OidcClient,
@@ -189,20 +207,17 @@ export async function exchangeCode(
       signal,
     });
   } catch {
-    throw new OidcError('token_exchange');
+    throw new OidcError('token_exchange', signal.aborted ? 'timeout' : 'network');
   }
-  if (res.status !== 200) {
-    await res.body?.cancel().catch(() => undefined);
-    throw new OidcError('token_exchange');
-  }
+  if (res.status !== 200) throw new OidcError('token_exchange', await exchangeFault(res, signal));
   let json: unknown;
   try {
     json = await readJson(res, signal);
   } catch {
-    throw new OidcError('token_response');
+    throw new OidcError('token_response', signal.aborted ? 'timeout' : 'bad_response');
   }
   const idToken = (json as { id_token?: unknown } | null)?.id_token;
-  if (typeof idToken !== 'string' || idToken.length === 0 || idToken.length > 8192) throw new OidcError('token_response');
+  if (typeof idToken !== 'string' || idToken.length === 0 || idToken.length > 8192) throw new OidcError('token_response', 'bad_response');
   return idToken;
 }
 
@@ -226,7 +241,7 @@ export class JwksCache {
         entry = await this.refresh(provider.jwksUri);
       } catch {
         // Süresi geçmemiş eski küme varsa onunla devam edilir; yoksa doğrulama yapılamaz (fail-closed).
-        if (!entry || age > JWKS_TTL_MS) throw new OidcError('jwks_unavailable');
+        if (!entry || age > JWKS_TTL_MS) throw new OidcError('jwks_unavailable', 'jwks_unavailable');
       }
     }
     const key = entry.keys.get(kid);

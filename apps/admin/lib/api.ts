@@ -2,6 +2,7 @@
 // `__Host-aoidc`), sayfa okuyamaz. CSRF token'ı yalnız bellekte tutulur ve her yazmada `X-CSRF-Token` başlığıyla
 // gönderilir (WEB-03); tarayıcı Origin'i kendisi ekler. Yetki kararı sunucudadır: burada yalnız sonuca göre yönlendirme.
 import type { AdminSchemas } from '@travel/contract';
+import type { SecurityQuery } from './integrations';
 
 export type AdminMe = AdminSchemas['AdminMe'];
 export type AdminOverview = AdminSchemas['AdminOverview'];
@@ -71,6 +72,11 @@ export type BetaInviteCreated = AdminSchemas['BetaInviteCreated'];
 export type WaitlistEntry = AdminSchemas['WaitlistEntryMasked'];
 export type WaitlistCounts = AdminSchemas['WaitlistCounts'];
 export type WaitlistInviteResult = AdminSchemas['WaitlistInviteResult'];
+// ADM-12: dış bağlantılar ve güvenlik olayları (A-16).
+export type IntegrationStatus = AdminSchemas['IntegrationStatus'];
+export type SecurityEvent = AdminSchemas['SecurityEvent'];
+export type SecurityEventDetail = AdminSchemas['SecurityEventDetail'];
+export type SecuritySummary = AdminSchemas['SecuritySummary'];
 // ADM-11: AI yönetimi (A-15).
 export type AiPurpose = AdminSchemas['AiPurpose'];
 export type AiStatus = AdminSchemas['AiStatus'];
@@ -536,6 +542,11 @@ export const api = {
   aiUsage: (q: { from: string; to: string }) => call<AiUsage>('GET', `/admin/v1/ai/usage?${qs(q)}`),
   aiCalls: (q: { from: string; to: string; purpose?: string; status?: string; code?: string; cursor?: string }) =>
     call<Page<AiCall>>('GET', `/admin/v1/ai/calls?${qs({ ...q, limit: '50' })}`),
+  // A-16 Bağlantılar ve güvenlik olayları (ADM-12). Anahtar ve maskesiz adres hiçbir yanıtta yoktur.
+  integrationStatus: (auto = false) => call<AdminSchemas['IntegrationStatusList']>('GET', '/admin/v1/integrations/status', undefined, auto),
+  securitySummary: (days: number) => call<SecuritySummary>('GET', `/admin/v1/security-events/summary?${qs({ days: String(days) })}`),
+  securityEvents: (q: SecurityQuery, cursor?: string) => call<Page<SecurityEvent>>('GET', `/admin/v1/security-events?${qs({ ...q, cursor, limit: '50' })}`),
+  securityEvent: (id: string) => call<SecurityEventDetail>('GET', `/admin/v1/security-events/${seg(id)}`),
   // A-08 Destek (ADM-08). Aranan adres gövdede gider, sorgu metnine yazılmaz (LOG-02); maskesiz adres yalnız `unmask` yanıtında gelir.
   findSupportUser: async (email: string) => (await call<{ items: AdminSchemas['SupportUserMasked'][] }>('POST', '/admin/v1/support/users/search', { email })).items[0] ?? null,
   supportUser: (userId: string) => call<SupportUser>('GET', `/admin/v1/support/users/${seg(userId)}`),

@@ -29,6 +29,8 @@ import { PlacesController } from './catalog/places.controller.js';
 import { PricesController } from './catalog/prices.controller.js';
 import { RevisionsController } from './catalog/revisions.controller.js';
 import { DeliveriesController } from './deliveries.controller.js';
+import { IntegrationsController } from './integrations/integrations.controller.js';
+import { SecurityEventsController } from './integrations/security-events.controller.js';
 import { LoginProviders } from './login-providers.js';
 import { LoginProvidersController } from './login-providers.controller.js';
 import { OutboundDomainsController } from './outbound/domains.controller.js';
@@ -94,6 +96,9 @@ export { hasMfa } from './admin-sso.js';
     SupportController,
     // ADM-11: AI servisinin durumu, bütçe, model fiyatı, kullanım, istek kaydı ve anlatım devre kesicisi.
     AiController,
+    // ADM-12: dış bağlantıların durumu ve güvenlik olayları.
+    IntegrationsController,
+    SecurityEventsController,
   ],
   providers: [
     CatalogReads,

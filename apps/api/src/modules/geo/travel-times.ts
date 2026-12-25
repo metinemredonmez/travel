@@ -11,6 +11,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CircuitBreaker, DEFAULT_BREAKER } from '../../platform/circuit-breaker.js';
 import type { ApiConfig, RoutingConfig } from '../../platform/config.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { API_CONFIG } from '../../platform/tokens.js';
 import { approxTravel, haversineM, MATRIX_MAX_CROW_M } from './approx.js';
 import { type Cell, cellFromStored } from './cells.js';
@@ -119,6 +120,7 @@ export class TravelTimes {
   constructor(
     @Inject(API_CONFIG) config: ApiConfig,
     private readonly repository: TravelTimeRepository,
+    private readonly integrations: IntegrationMonitor,
   ) {
     this.config = config.routing;
     this.breaker = new CircuitBreaker(DEFAULT_BREAKER, Date.now, (state) => {
@@ -126,6 +128,7 @@ export class TravelTimes {
       if (state === 'open') this.logger.error({ event: 'routing.circuit_open', engine: 'valhalla' });
       else this.logger.log({ event: `routing.circuit_${state}`, engine: 'valhalla' });
     });
+    integrations.watch('routing', () => this.breaker.state());
   }
 
   /** Tek kişilik arama (1×N). */
@@ -285,6 +288,7 @@ export class TravelTimes {
       try {
         const matrix = await fetchMatrix(this.config, sources, targets, { timeoutMs });
         this.breaker.success();
+        this.integrations.ok('routing');
         return { kind: 'ok', matrix };
       } catch (err) {
         const code = err instanceof RoutingProviderError ? err.code : 'unknown';
@@ -292,10 +296,12 @@ export class TravelTimes {
         // Motor isteği reddettiyse sağlıklıdır; devre kesiciye hata sayılmaz (yarı açık deneme de kapanır).
         if (code === 'rejected') {
           this.breaker.success();
+          this.integrations.ok('routing');
           // Tek konum redleri bölünerek ayrılır (beklenen yol); diğer redler bizim hatamızdır.
           if (engineCode !== null && ISOLATABLE_ENGINE_CODES.has(engineCode)) return { kind: 'rejected', engineCode };
         } else {
           this.breaker.failure();
+          this.integrations.fail('routing', code);
         }
         this.logger[code === 'rejected' ? 'error' : 'warn']({
           event: 'routing.matrix_failed',

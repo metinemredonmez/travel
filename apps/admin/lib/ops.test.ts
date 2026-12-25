@@ -83,6 +83,8 @@ test('bakılması gerekenler: sorun yoksa boş, varsa önem sırasıyla; işçi 
     email: { failed: 0 },
     retention: { errorsLast24h: 0, lastOkAt: null },
     ai: { costTodayMicros: 0 },
+    integrations: { failing: 0 },
+    security: { importantLast24h: 0 },
   } as unknown as Parameters<typeof attentionItems>[0];
   assert.deepEqual(attentionItems(calm), []);
   const bad = attentionItems({

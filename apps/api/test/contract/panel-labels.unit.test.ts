@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ANALYTICS_EVENTS } from '../../src/platform/analytics-events.js';
+import { INTEGRATIONS } from '../../src/platform/integration-monitor.js';
 import { QUEUES, SCHEDULES } from '../../src/platform/queues.js';
+import { SECURITY_CATEGORIES, SECURITY_EVENT_TYPES } from '../../src/platform/security-event-types.js';
+import { loadSpec } from '../support/openapi.js';
 
 type Codes = Record<string, Record<string, unknown>>;
 interface Module {
@@ -131,6 +134,67 @@ test('AI çağrı kaydındaki her kodun, ret nedeninin ve değerlendirme ölçü
     assert.deepEqual(Object.keys(t.rejects).sort(), [...reasons].sort(), `${lang}: ret nedenleri`);
     assert.deepEqual(Object.keys(t.metrics).sort(), result.metrics.map((m) => m.code).sort(), `${lang}: ölçümler`);
     assert.deepEqual(Object.keys(t.sets).sort(), Object.keys(result.sets).sort(), `${lang}: örnek kümeleri`);
+  }
+});
+
+test('her dış bağlantının, bağlantı hatasının, güvenlik olayının, grubun ve ret nedeninin panelde adı var (A-16)', async () => {
+  type Texts = Record<'items' | 'providers' | 'codes' | 'states' | 'offReasons' | 'breakers' | 'services' | 'events' | 'categories' | 'severities' | 'decisions' | 'actors' | 'reasons', Record<string, unknown>>;
+  const load = async (name: string) => (await import(new URL(`../../../../admin/lib/${name}.ts`, import.meta.url).href)) as Record<string, unknown>;
+  const { integrationsTr, integrationsEn } = (await load('i18n-integrations')) as { integrationsTr: Texts; integrationsEn: Texts };
+  const rules = (await load('integrations')) as { connectionError: (t: Texts, ops: Codes, code: string) => string; providerName: (t: Texts, code: string) => string; CATEGORIES: string[]; SEVERITIES: string[]; GROUPS: { items: string[] }[] };
+  const read = (path: string) => readFileSync(at(`apps/api/src/${path}`), 'utf8');
+  const all = (text: string, re: RegExp) => [...text.matchAll(re)].map((m) => m[1] ?? '');
+  const union = (path: string, name: string) => all(new RegExp(`type ${name} =([^;]+);`).exec(read(path))?.[1] ?? '', /'([a-z_]+)'/g);
+  const spec = loadSpec('43-openapi-admin.yaml') as unknown as { components: { schemas: Record<string, { enum?: string[]; properties?: Record<string, { enum?: (string | null)[] }> }> } };
+  const field = (schema: string, name: string) => (spec.components.schemas[schema]?.properties?.[name]?.enum ?? []).filter((x): x is string => x !== null);
+
+  // Bağlantı hataları: sağlayıcı istemcilerinin kapalı listeleri, giriş sağlayıcısı, robot denetimi, ileti taşıyıcıları.
+  const oidc = read('platform/oidc-protocol.ts');
+  const captcha = read('platform/captcha.ts');
+  const errors = new Set([
+    ...union('modules/weather/open-meteo.ts', 'ProviderErrorCode'), ...union('modules/geo/valhalla.ts', 'RoutingErrorCode'),
+    ...union('modules/outbound/providers/provider.ts', 'ProviderErrorCode').filter((c) => c !== 'not_found'),
+    ...all(oidc, /new OidcError\('[a-z_]+', '([a-z_]+)'\)/g), ...all(oidc, /signal\.aborted \? '([a-z_]+)'/g), ...all(oidc, /signal\.aborted \? '[a-z_]+' : '([a-z_]+)'/g),
+    ...all(/SETUP_ERRORS = new Set\(\[([^\]]+)\]/.exec(oidc)?.[1] ?? '', /'([a-z_]+)'/g), 'http_503', 'http_429',
+    ...all(captcha, /providerError\('([a-z_]+)'\)/g), ...all(/PROVIDER_ERROR_CODES[^[]*\[([^\]]+)\]/.exec(captcha)?.[1] ?? '', /'([a-z_-]+)'/g).map((c) => c.replaceAll('-', '_')),
+    ...all(read('modules/identity/iys-sync.handler.ts'), /integrations\.fail\('iys', '([a-z_]+)'\)/g), 'other',
+    ...all(read('modules/notifications/smtp-mail-transport.ts'), /new MailTransportError\('([a-z_]+)'\)/g), ...all(read('modules/notifications/sendmail-mail-transport.ts'), /'(sendmail_[a-z]+)'/g),
+    ...all(read('modules/notifications/sms-providers.ts'), /new SmsTransportError\('([a-z_]+)'[,)]/g), 'smtp_rcpt_451', 'sendmail_exit_75', 'netgsm_30', 'iletimerkezi_401', 'netgsm_http_503', 'send_failed',
+  ]);
+  assert.ok(errors.size >= 35 && errors.has('invalid_input_secret') && errors.has('redirect_uri_mismatch') && errors.has('sendmail_timeout'), [...errors].join(' '));
+
+  // Ret nedenleri: düz yazılanlar, dallar, sonuç nesneleri ve ret yardımcılarının bağımsız değişkeni.
+  const app = sources(at('apps/api/src')).join('\n');
+  const flows = ['modules/identity/oidc.ts', 'modules/identity/mobile-sessions.ts', 'platform/captcha.ts', 'platform/outbound-target.ts', ...['social', 'phone', 'sso', 'password', 'local-accounts'].map((f) => `modules/backoffice/admin-${f}.ts`)].map(read).join('\n');
+  const branches = [...app.matchAll(/reasonCode: [^\n]*/g), ...flows.matchAll(/(?:const reason =|\breason = |reason:|\bfailed\(|\bfail\(|this\.emit\()[^\n]*/g)].map((m) => m[0]).join('\n');
+  const notReasons = new Set(['google', 'apple', 'logout', ...INTEGRATIONS]); // `logout`: kapanan oturumun nedeni, olay değil
+  const reasons = new Set([
+    ...all(app, /reasonCode: '([a-z_]+)'/g), ...all(flows, /reason: '([a-z_-]+)'/g), ...all(flows, /(?<!integrations\.)\b(?:fail|failed|close|reauthFailed|emit)\((?:'(?:google|apple|auth\.[a-z_.]+)', )?'([a-z_]+)'/g),
+    ...all(flows, /invalidToken\('[a-z_.]+', '([a-z_]+)'/g), ...all(branches, /\? '([a-z_]+)'/g), ...all(branches, / : '([a-z_]+)'/g),
+    ...union('platform/oidc-protocol.ts', 'OidcFailure'), ...union('modules/identity/mobile-tokens.ts', 'AccessTokenFailure'),
+    ...['guest_merge_wrong', 'guest_merge_invalid', 'format', 'unavailable', 'not_debtor', 'not_creditor', 'no_payout_info', 'origin', 'token', 'cross_site', 'update', 'delete'],
+  ].filter((r) => !notReasons.has(r)));
+  assert.ok(reasons.size >= 90 && ['ticket_expired', 'handoff_expired', 'id_token_nonce', 'code_limit', 'host-mismatch', 'token_raced', 'unknown_number'].every((r) => reasons.has(r)), [...reasons].join(' '));
+
+  assert.deepEqual([...(spec.components.schemas['IntegrationId']?.enum ?? [])].sort(), [...INTEGRATIONS].sort());
+  assert.deepEqual(spec.components.schemas['SecuritySeverity']?.enum, rules.SEVERITIES);
+  assert.deepEqual(rules.GROUPS.flatMap((g) => g.items).sort(), [...INTEGRATIONS].sort(), 'her bağlantı tek grupta');
+  assert.deepEqual([...rules.CATEGORIES].sort(), [...SECURITY_CATEGORIES, 'other'].sort());
+  // Süreçlerin ve panel ayarlarının yazabildiği sağlayıcı kodları (integration-declarations.ts, admin-login ve ürün sağlayıcısı).
+  const PROVIDERS = ['open_meteo', 'valhalla', 'viator', 'file', 'sendmail', 'smtp', 'netgsm', 'iletimerkezi', 'turnstile', 'hcaptcha', 'google', 'apple', 'oidc'];
+  const keys = (o: object) => Object.keys(o).sort();
+  for (const [lang, t, ops] of [['tr', integrationsTr, opsCodesTr], ['en', integrationsEn, opsCodesEn]] as const) {
+    assert.deepEqual(keys(t.items), [...INTEGRATIONS].sort(), `${lang}: bağlantılar`);
+    assert.deepEqual(keys(t.events), keys(SECURITY_EVENT_TYPES), `${lang}: olaylar`);
+    assert.deepEqual(keys(t.categories), [...SECURITY_CATEGORIES, 'other'].sort(), `${lang}: gruplar`);
+    for (const [name, values] of [['states', field('IntegrationStatus', 'state')], ['offReasons', field('IntegrationStatus', 'offReason')], ['breakers', field('IntegrationProcess', 'breaker')], ['services', field('IntegrationProcess', 'service')],
+      ['severities', rules.SEVERITIES], ['decisions', field('SecurityEvent', 'decision')]] as const) {
+      assert.ok(values.length > 0, name);
+      assert.deepEqual(keys(t[name]), [...values].sort(), `${lang}.${name}`);
+    }
+    for (const code of PROVIDERS) assert.notEqual(rules.providerName(t, code), code, `${lang}: ${code} sağlayıcısı adsız`);
+    for (const code of errors) assert.notEqual(rules.connectionError(t, ops, code), code, `${lang}: ${code} hatası adsız`);
+    assert.deepEqual([...reasons].filter((r) => !Object.hasOwn(t.reasons, r)), [], `${lang}: adsız ret nedeni`);
   }
 });
 

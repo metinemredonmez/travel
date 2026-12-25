@@ -13,6 +13,8 @@ import { type AdminConfig, loadAdminConfig } from './config.js';
 import { createDatabase, type Db } from './database.js';
 import { EnvelopeKey } from './envelope.js';
 import { Idempotency } from './idempotency.js';
+import { adminIntegrations } from './integration-declarations.js';
+import { IntegrationMonitor } from './integration-monitor.js';
 import { Outbox } from './outbox.js';
 import { ProblemFilter } from './problem.filter.js';
 import { QueryParamsGuard } from './query-params.js';
@@ -64,6 +66,12 @@ const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
     // G-29: tekrarlanan istek deposu (satır düzeyi güvenlikle yalnız admin satırları) ve yayın olayları kutusu.
     Idempotency,
     Outbox,
+    // ADM-12: panelin kendi dış çağrıları (kurumsal giriş, Google, Apple).
+    {
+      provide: IntegrationMonitor,
+      inject: [DATABASE, ADMIN_CONFIG],
+      useFactory: (db: Db, config: AdminConfig) => new IntegrationMonitor(db, 'admin', adminIntegrations(config)),
+    },
     {
       provide: RateLimiter,
       inject: [VALKEY, ADMIN_CONFIG, SecurityEvents],
@@ -78,7 +86,7 @@ const ADMIN_DB_POOL = Symbol('ADMIN_DB_POOL');
     { provide: APP_GUARD, useClass: AdminIdempotencyKeyGuard },
     { provide: APP_GUARD, useClass: AdminBodyGuard },
   ],
-  exports: [ADMIN_CONFIG, DATABASE, VALKEY_READY, SecurityEvents, AuditRecorder, Idempotency, Outbox, RateLimiter],
+  exports: [ADMIN_CONFIG, DATABASE, VALKEY_READY, SecurityEvents, AuditRecorder, Idempotency, Outbox, RateLimiter, IntegrationMonitor],
 })
 export class AdminPlatformModule implements OnApplicationShutdown {
   constructor(

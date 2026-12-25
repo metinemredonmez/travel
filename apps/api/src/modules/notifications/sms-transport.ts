@@ -36,6 +36,11 @@ export class SmsTransportError extends Error {
   }
 }
 
+/** Sağlayıcıya hiç gidilmeyen ya da yalnız alıcının numarasından doğan hata (Netgsm 50–52: numara): sağlayıcının durumu değildir. */
+export function isSmsProviderFault(code: string): boolean {
+  return code !== 'provider_missing' && code !== 'invalid_message_id' && !code.endsWith('_number_unsupported') && !/^netgsm_5[0-2]$/.test(code);
+}
+
 const MESSAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export class DisabledSmsTransport implements SmsTransport {

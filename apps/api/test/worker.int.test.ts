@@ -27,6 +27,7 @@ import { ScheduleReconciler } from '../src/platform/worker/scheduler.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { decodeQuotedPrintable, fakeSmtp } from './support/fake-smtp.js';
+import { testMonitor } from './support/integrations.js';
 
 type Handle = ReturnType<typeof createDatabase>;
 
@@ -79,7 +80,7 @@ async function enqueue(to: string, code = '314159'): Promise<string> {
 }
 
 function handler(transport: MailTransport = new FileMailTransport(config.mail), cfg: WorkerConfig = config): EmailSendHandler {
-  return new EmailSendHandler(worker.db, cfg, cfg.emailKeys, transport, new JobRegistry());
+  return new EmailSendHandler(worker.db, cfg, cfg.emailKeys, transport, new JobRegistry(), testMonitor());
 }
 
 async function mailFiles(): Promise<string[]> {

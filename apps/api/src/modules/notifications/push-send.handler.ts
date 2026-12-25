@@ -11,10 +11,11 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
 import { PUSH_TEXTS, type NoticeType } from './notice-text.js';
-import { PUSH_TRANSPORT, type PushTransport } from './push-transport.js';
+import { PUSH_TRANSPORT, type PushOutcome, type PushTransport, PushTransportError } from './push-transport.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -30,6 +31,7 @@ export class PushSendHandler implements JobHandler<'push-send'>, OnModuleInit {
     @Inject(DATABASE) private readonly db: Db,
     private readonly registry: JobRegistry,
     @Inject(PUSH_TRANSPORT) private readonly transport: PushTransport,
+    private readonly integrations: IntegrationMonitor,
   ) {}
 
   onModuleInit(): void {
@@ -60,14 +62,21 @@ export class PushSendHandler implements JobHandler<'push-send'>, OnModuleInit {
       this.logger.log({ event: 'push.skipped', notificationId: data.notificationId });
       return 'skipped';
     }
-    const result = await this.transport.send({
-      id: `${data.notificationId}-${data.deviceId}`,
-      provider: row.provider,
-      token: row.token,
-      title: text.title,
-      body: text.body,
-      data: { notificationId: data.notificationId, tripId: row.trip_id, type: row.type },
-    });
+    let result: { outcome: PushOutcome; duplicate: boolean };
+    try {
+      result = await this.transport.send({
+        id: `${data.notificationId}-${data.deviceId}`,
+        provider: row.provider,
+        token: row.token,
+        title: text.title,
+        body: text.body,
+        data: { notificationId: data.notificationId, tripId: row.trip_id, type: row.type },
+      });
+    } catch (err) {
+      this.integrations.fail('push', err instanceof PushTransportError ? err.code : 'send_failed');
+      throw err;
+    }
+    this.integrations.ok('push');
     if (result.outcome === 'invalid_token') {
       await sql`UPDATE notifications.device_token SET revoked_at = now() WHERE id = ${data.deviceId}::uuid AND revoked_at IS NULL`.execute(this.db);
       this.logger.warn({ event: 'push.device_revoked', deviceId: data.deviceId, provider: row.provider });

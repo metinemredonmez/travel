@@ -30,6 +30,14 @@ export class MailTransportError extends Error {
   }
 }
 
+/**
+ * İletinin ya da alıcının hatası (biçim, olmayan adres): posta sunucusunun durumu değildir. sendmail çıkış kodları sysexits.h: 65 veri, 67 kullanıcı
+ * yok, 68 sunucu adı yok.
+ */
+export function isMessageFault(code: string): boolean {
+  return code === 'header_injection' || code === 'address_unsupported' || /^smtp_rcpt_5\d\d$/.test(code) || /^sendmail_exit_(65|67|68)$/.test(code);
+}
+
 const HEADER_SAFE = /^[^\r\n]*$/;
 
 export class FileMailTransport implements MailTransport {

@@ -1271,6 +1271,8 @@ paths:
                 retention: { errorsLast24h: 0, lastOkAt: "2026-12-19T03:00:00Z" }
                 ai: { costTodayMicros: 125000, dayLimitMicros: 15000000, enabled: false, service: up, breakerOpen: false }
                 jobs: { deadLast24h: 0, pausedQueues: 0, workerUp: true }
+                integrations: { failing: 0 }
+                security: { importantLast24h: 0 }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9067,6 +9069,78 @@ paths:
       x-controls: [AZ-01, DAT-01]
       x-prd-stories: [ADM-18]
       x-prd-a8: admin
+  "/admin/v1/integrations/status":
+    get:
+      operationId: adminGetIntegrationStatus
+      tags: [Entegrasyonlar]
+      summary: Dış bağlantıların durumu
+      description: "A-16 Bağlantılar (ADM-12; 0082). Her süreç kendi dış çağrılarının sonucunu yarım dakikada bir yazar; panel dış servise bağlanmaz. Anahtar, adres ve kişi bilgisi yok: yalnız hangi sağlayıcı, gerçek mi deneme mi, devre kesici, son başarı ve son hatanın sabit kodu. 90 saniyedir yazılmayan bağlantı `unknown` olur."
+      responses:
+        "200":
+          description: Bütün bağlantılar, sabit sırada.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationStatusList"
+              example:
+                generatedAt: "2026-12-25T09:30:00Z"
+                items:
+                  - integration: weather
+                    provider: open_meteo
+                    mode: live
+                    state: ok
+                    offReason: null
+                    lastOkAt: "2026-12-25T09:28:10Z"
+                    lastErrorAt: "2026-12-24T21:03:41Z"
+                    lastErrorCode: timeout
+                    reportedAt: "2026-12-25T09:29:45Z"
+                    processes:
+                      - { service: api, instances: 1, breaker: closed, failures: 0, lastOkAt: "2026-12-25T09:28:10Z", lastErrorAt: null, lastErrorCode: null, reportedAt: "2026-12-25T09:29:45Z" }
+                      - { service: worker, instances: 1, breaker: closed, failures: 0, lastOkAt: "2026-12-25T06:00:12Z", lastErrorAt: "2026-12-24T21:03:41Z", lastErrorCode: timeout, reportedAt: "2026-12-25T09:29:40Z" }
+                  - integration: push
+                    provider: null
+                    mode: "off"
+                    state: "off"
+                    offReason: server
+                    lastOkAt: null
+                    lastErrorAt: null
+                    lastErrorCode: null
+                    reportedAt: "2026-12-25T09:29:40Z"
+                    processes:
+                      - { service: worker, instances: 1, breaker: null, failures: 0, lastOkAt: null, lastErrorAt: null, lastErrorCode: null, reportedAt: "2026-12-25T09:29:40Z" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [ARC-05, AZ-01, KEY-01, LOG-02]
+      x-prd-stories: [ADM-12]
+      x-prd-a8: admin
   "/admin/v1/integrations/login-providers":
     get:
       operationId: adminListLoginProviders
@@ -10586,6 +10660,286 @@ paths:
       x-rate-limit-class: admin-read
       x-controls: [AI-03, API-02, LOG-02]
       x-prd-stories: [AI-03]
+      x-prd-a8: admin
+  "/admin/v1/security-events":
+    get:
+      operationId: adminListSecurityEvents
+      tags: [Denetim]
+      summary: Güvenlik olayları
+      description: "A-16 Güvenlik olayları (ADM-12; 0082). En yeni önce, salt okunur. IP'nin son parçası ve adres özeti dönmez (LOG-02); aynı kişiye ait olaylar `subjectKey` ile birleştirilir. Sorgunun kendisi de denetim kaydına yazılır."
+      parameters:
+        - name: category
+          in: query
+          required: false
+          description: Olay grubu.
+          schema:
+            $ref: "#/components/schemas/SecurityEventCategory"
+        - name: type
+          in: query
+          required: false
+          description: "Olayın tam adı, ör. `auth.otp.locked`."
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 80
+            pattern: "^[a-z_]+(\\.[a-z_]+)+$"
+        - name: minSeverity
+          in: query
+          required: false
+          description: Bu önem ve üstü.
+          schema:
+            $ref: "#/components/schemas/SecuritySeverity"
+        - name: decision
+          in: query
+          required: false
+          description: Karar.
+          schema:
+            type: string
+            enum: [allow, deny, error]
+        - name: actorId
+          in: query
+          required: false
+          description: Olayı yapan kişinin kimliği.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: subjectKey
+          in: query
+          required: false
+          description: Aynı kişiye ait olaylar (listeden gelen anahtar).
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{16}$"
+        - name: requestId
+          in: query
+          required: false
+          description: İstek kimliği.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: from
+          in: query
+          required: true
+          description: Başlangıç.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Bitiş (en fazla 31 gün).
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Sayfa.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                description: SecurityEvent sayfası (imleç zarfı).
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SecurityEvent"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    occurredAt: "2026-12-25T09:12:04.512Z"
+                    type: support.user.unmasked
+                    category: unmask
+                    severity: medium
+                    decision: allow
+                    reasonCode: null
+                    actor: { kind: admin, id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10" }
+                    subjectKey: null
+                    route: "/admin/v1/support/users/:userId/unmask-email"
+                    requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                    peerIpMasked: "203.0.113.x"
+                    declaredIpMasked: null
+                    details: {}
+                page:
+                  nextCursor: null
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [LOG-01, LOG-02, AZ-01]
+      x-controls-p1: [API-05, LOG-03]
+      x-prd-stories: [ADM-12]
+      x-prd-a8: admin
+  "/admin/v1/security-events/summary":
+    get:
+      operationId: adminGetSecuritySummary
+      tags: [Denetim]
+      summary: Güvenlik olaylarının özeti
+      description: "Son `days` günün sayıları: gruba, öneme ve güne göre; en sık görülen olaylar. Yalnız sayı; kişi ve adres yok."
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: Gün sayısı.
+          schema:
+            type: integer
+            enum: [1, 7, 30]
+            default: 7
+      responses:
+        "200":
+          description: Özet.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecuritySummary"
+              example:
+                generatedAt: "2026-12-25T09:30:00Z"
+                days: 7
+                total: 41
+                bySeverity: { info: 20, low: 15, medium: 5, high: 1, critical: 0 }
+                byCategory:
+                  - { category: login_failed, total: 12, denied: 12, last24h: 2 }
+                byDay:
+                  - { day: "2026-12-25", total: 6, important: 1 }
+                topTypes:
+                  - { type: auth.otp.failed, category: login_failed, total: 9, lastAt: "2026-12-25T08:41:00Z" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [LOG-01, LOG-02, AZ-01]
+      x-controls-p1: [LOG-04]
+      x-prd-stories: [ADM-12]
+      x-prd-a8: admin
+  "/admin/v1/security-events/{securityEventId}":
+    get:
+      operationId: adminGetSecurityEvent
+      tags: [Denetim]
+      summary: Güvenlik olayı
+      description: "Tek olay ve bağlamı: aynı kişinin, aynı aktörün ve aynı isteğin önceki ve sonraki yedi gündeki olay sayısı. Görüntüleme denetim kaydına yazılır."
+      parameters:
+        - $ref: "#/components/parameters/SecurityEventId"
+      responses:
+        "200":
+          description: Olay.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEventDetail"
+              example:
+                event:
+                  id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  occurredAt: "2026-12-25T09:12:04.512Z"
+                  type: support.user.unmasked
+                  category: unmask
+                  severity: medium
+                  decision: allow
+                  reasonCode: null
+                  actor: { kind: admin, id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10" }
+                  subjectKey: null
+                  route: "/admin/v1/support/users/:userId/unmask-email"
+                  requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                  peerIpMasked: "203.0.113.x"
+                  declaredIpMasked: null
+                  details: {}
+                related: { sameActor: 3, sameSubject: 0, sameRequest: 0 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [LOG-01, LOG-02, AZ-01]
+      x-controls-p1: [LOG-03]
+      x-prd-stories: [ADM-12]
       x-prd-a8: admin
   "/admin/v1/audit-logs":
     get:
@@ -13062,6 +13416,13 @@ components:
         type: string
         pattern: "^[a-z][a-z0-9-]{1,39}$"
         maxLength: 40
+    SecurityEventId:
+      name: securityEventId
+      in: path
+      required: true
+      description: Güvenlik olayı kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
     AuditLogId:
       name: auditLogId
       in: path
@@ -14082,7 +14443,7 @@ components:
     AdminOverview:
       type: object
       description: "Genel bakış sayıları (A-01). Yalnız sayı; kişisel veri yok."
-      required: [generatedAt, reports, revisions, licenses, freshness, outbox, email, retention, ai, jobs]
+      required: [generatedAt, reports, revisions, licenses, freshness, outbox, email, retention, ai, jobs, integrations, security]
       additionalProperties: false
       properties:
         generatedAt:
@@ -14162,6 +14523,20 @@ components:
             deadLast24h: { type: integer, minimum: 0 }
             pausedQueues: { type: integer, minimum: 0 }
             workerUp: { type: boolean }
+        integrations:
+          type: object
+          description: "Dış bağlantılar (ADM-12): son çağrıları hatalı ya da devresi açık bağlantı sayısı."
+          required: [failing]
+          additionalProperties: false
+          properties:
+            failing: { type: integer, minimum: 0 }
+        security:
+          type: object
+          description: "Güvenlik olayları (ADM-12): son 24 saatte önemi yüksek ya da kritik olay sayısı."
+          required: [importantLast24h]
+          additionalProperties: false
+          properties:
+            importantLast24h: { type: integer, minimum: 0 }
     FieldSource:
       type: object
       required: [source, observedAt]
@@ -18855,6 +19230,220 @@ components:
         searches: { type: integer, minimum: 0 }
         empty: { type: integer, minimum: 0 }
         uncovered: { type: integer, minimum: 0, description: "Kapsadığımız bölgelerin menzilinde olmayan arama." }
+    IntegrationId:
+      type: string
+      description: "Dış bağlantı. `site_*`: sitede giriş; `admin_*`: panelde giriş; `offers`: ürün sağlayıcısı (ayrıntısı A-23). AI servisinin durumu A-15'tedir."
+      enum: [weather, routing, offers, email, sms, push, iys, captcha, site_google, site_apple, admin_google, admin_apple, admin_sso]
+    IntegrationProcess:
+      type: object
+      description: "Bağlantıyı kullanan bir süreç. `breaker`: devre kesicisi yoksa null. `failures`: arka arkaya başarısız çağrı."
+      required: [service, instances, breaker, failures, lastOkAt, lastErrorAt, lastErrorCode, reportedAt]
+      additionalProperties: false
+      properties:
+        service:
+          type: string
+          enum: [api, worker, admin]
+        instances:
+          type: integer
+          minimum: 0
+          description: Son 90 saniyede bildirim yazan kopya sayısı.
+        breaker:
+          type: [string, "null"]
+          enum: [closed, open, half_open, null]
+        failures: { type: integer, minimum: 0 }
+        lastOkAt:
+          type: [string, "null"]
+          format: date-time
+        lastErrorAt:
+          type: [string, "null"]
+          format: date-time
+        lastErrorCode:
+          type: [string, "null"]
+          maxLength: 60
+        reportedAt:
+          type: string
+          format: date-time
+    IntegrationStatus:
+      type: object
+      description: "`state`: ok (son çağrı başarılı), failing (son çağrılar hatalı), down (devre kesici açık, istek gönderilmiyor), idle (açık ama henüz çağrı olmadı), off (kapalı), unknown (süreç bildirim yazmıyor)."
+      required: [integration, provider, mode, state, offReason, lastOkAt, lastErrorAt, lastErrorCode, reportedAt, processes]
+      additionalProperties: false
+      properties:
+        integration:
+          $ref: "#/components/schemas/IntegrationId"
+        provider:
+          type: [string, "null"]
+          maxLength: 40
+          description: "Sabit kod: ör. `open_meteo`, `valhalla`, `turnstile`, `sendmail`, `netgsm`. Seçilmediyse ya da süreç hiç bildirmediyse null."
+        mode:
+          type: [string, "null"]
+          enum: [live, test, "off", null]
+          description: "live: gerçek sağlayıcı; test: dosyaya yazan ya da yerel taklit, dışarı istek gitmez; off: kapalı; null: süreç hiç bildirmedi."
+        state:
+          type: string
+          enum: [ok, failing, down, idle, "off", unknown]
+        offReason:
+          type: [string, "null"]
+          enum: [server, panel, incomplete, null]
+          description: "server: sunucu ayarında kapalı; panel: panelde kapalı; incomplete: panelde açık ama anahtarı ya da ayarı eksik."
+        lastOkAt:
+          type: [string, "null"]
+          format: date-time
+        lastErrorAt:
+          type: [string, "null"]
+          format: date-time
+        lastErrorCode:
+          type: [string, "null"]
+          maxLength: 60
+        reportedAt:
+          description: En son bildirim; hiç yoksa null.
+          type: [string, "null"]
+          format: date-time
+        processes:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntegrationProcess"
+    IntegrationStatusList:
+      type: object
+      required: [generatedAt, items]
+      additionalProperties: false
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntegrationStatus"
+    SecurityEventCategory:
+      type: string
+      description: "login_failed: başarısız giriş; session: giriş ve oturum; access_denied: reddedilen istek; rate_limit: hız sınırı ve CAPTCHA; payout: IBAN; unmask: maske açma; personal_data: hesap silme, veri ve masraf dışa aktarma; admin: yönetici hesabı ve ayar; invite: plan daveti; other: adı bilinmeyen eski olay."
+      enum: [login_failed, session, access_denied, rate_limit, payout, unmask, personal_data, admin, invite, other]
+    SecuritySeverity:
+      type: string
+      enum: [info, low, medium, high, critical]
+    SecurityEvent:
+      type: object
+      description: "Güvenlik olayı (LOG-01). Kişisel veri maskeli: e-posta, telefon ve IP'nin son parçası yok."
+      required: [id, occurredAt, type, category, severity, decision, reasonCode, actor, subjectKey, route, requestId, peerIpMasked, declaredIpMasked, details]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        occurredAt:
+          type: string
+          format: date-time
+        type: { type: string, maxLength: 80 }
+        category:
+          $ref: "#/components/schemas/SecurityEventCategory"
+        severity:
+          $ref: "#/components/schemas/SecuritySeverity"
+        decision:
+          type: [string, "null"]
+          enum: [allow, deny, error, null]
+        reasonCode:
+          type: [string, "null"]
+          description: Sabit kod; serbest metin değil.
+        actor:
+          type: object
+          required: [kind, id]
+          additionalProperties: false
+          properties:
+            kind:
+              type: [string, "null"]
+              enum: [user, guest, admin, service, anonymous, null]
+            id:
+              type: [string, "null"]
+              format: uuid
+        subjectKey:
+          type: [string, "null"]
+          description: "Hedef adresin anahtarlı özetinden türetilen kısa anahtar; adrese geri dönülemez."
+        route: { type: [string, "null"] }
+        requestId: { type: [string, "null"] }
+        peerIpMasked:
+          type: [string, "null"]
+          description: Gerçek eş IP'si (maskeli).
+        declaredIpMasked:
+          type: [string, "null"]
+          description: "Güvenilen vekilin bildirdiği istemci IP'si (maskeli); yoksa null (NET-03)."
+        details:
+          type: [object, "null"]
+          additionalProperties: true
+    SecurityEventDetail:
+      type: object
+      required: [event, related]
+      additionalProperties: false
+      properties:
+        event:
+          $ref: "#/components/schemas/SecurityEvent"
+        related:
+          type: object
+          description: "Yedi gün önce ve sonra, bu olay hariç."
+          required: [sameActor, sameSubject, sameRequest]
+          additionalProperties: false
+          properties:
+            sameActor: { type: integer, minimum: 0 }
+            sameSubject: { type: integer, minimum: 0 }
+            sameRequest: { type: integer, minimum: 0 }
+    SecuritySummary:
+      type: object
+      required: [generatedAt, days, total, bySeverity, byCategory, byDay, topTypes]
+      additionalProperties: false
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        days: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+        bySeverity:
+          type: object
+          required: [info, low, medium, high, critical]
+          additionalProperties: false
+          properties:
+            info: { type: integer, minimum: 0 }
+            low: { type: integer, minimum: 0 }
+            medium: { type: integer, minimum: 0 }
+            high: { type: integer, minimum: 0 }
+            critical: { type: integer, minimum: 0 }
+        byCategory:
+          type: array
+          description: Bütün gruplar, sabit sırada; olay yoksa sıfır.
+          items:
+            type: object
+            required: [category, total, denied, last24h]
+            additionalProperties: false
+            properties:
+              category:
+                $ref: "#/components/schemas/SecurityEventCategory"
+              total: { type: integer, minimum: 0 }
+              denied: { type: integer, minimum: 0 }
+              last24h: { type: integer, minimum: 0 }
+        byDay:
+          type: array
+          description: "İstanbul gününe göre, boş günler dahil. `important`: high ve critical."
+          items:
+            type: object
+            required: [day, total, important]
+            additionalProperties: false
+            properties:
+              day: { type: string, format: date }
+              total: { type: integer, minimum: 0 }
+              important: { type: integer, minimum: 0 }
+        topTypes:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            required: [type, category, total, lastAt]
+            additionalProperties: false
+            properties:
+              type: { type: string }
+              category:
+                $ref: "#/components/schemas/SecurityEventCategory"
+              total: { type: integer, minimum: 0 }
+              lastAt:
+                type: string
+                format: date-time
     AuditLogEntry:
       type: object
       description: "Değiştirilemez denetim kaydı; kişisel veri ve sırlar maskeli (LOG-01, LOG-02). 2 yıl saklanır."

@@ -14,6 +14,7 @@ import type { Request } from 'express';
 import type { Redis } from 'ioredis';
 import type { ApiConfig } from './config.js';
 import { clientIp } from './client-ip.js';
+import { IntegrationMonitor } from './integration-monitor.js';
 import { type CaptchaAction, type CaptchaResult, RateLimiter, takePendingCaptcha } from './rate-limit.js';
 import { SecurityEvents } from './security-events.js';
 import { API_CONFIG, VALKEY } from './tokens.js';
@@ -52,6 +53,7 @@ export class CaptchaGate {
     @Inject(VALKEY) private readonly redis: Redis,
     private readonly limiter: RateLimiter,
     private readonly security: SecurityEvents,
+    private readonly integrations: IntegrationMonitor,
   ) {}
 
   /** İsteğin CAPTCHA token'ını değerlendirir; aynı istekte ikinci çağrı ilk sonucu döner. */
@@ -134,10 +136,14 @@ export class CaptchaGate {
     const r = json as { success: boolean; hostname?: unknown; action?: unknown; 'error-codes'?: unknown };
     const codes = Array.isArray(r['error-codes']) ? r['error-codes'].filter((c): c is string => typeof c === 'string') : [];
     if (!r.success) {
-      if (codes.some((c) => REPLAY_CODES.has(c))) return { result: 'replay', reason: 'provider_replay' };
-      if (codes.some((c) => PROVIDER_ERROR_CODES.has(c))) return this.providerError(codes.find((c) => PROVIDER_ERROR_CODES.has(c)) ?? 'error');
+      const fault = codes.find((c) => PROVIDER_ERROR_CODES.has(c));
+      const replay = codes.some((c) => REPLAY_CODES.has(c));
+      if (fault !== undefined && !replay) return this.providerError(fault);
+      this.integrations.ok('captcha');
+      if (replay) return { result: 'replay', reason: 'provider_replay' };
       return { result: 'fail', reason: 'rejected' };
     }
+    this.integrations.ok('captcha');
     if (cfg.provider === 'turnstile') {
       // Turnstile: "Validate the action and hostname" (sunucu doğrulama belgesi, erişim 17.12.2026).
       if (typeof r.hostname !== 'string' || !cfg.hostnames.includes(r.hostname)) return { result: 'fail', reason: 'hostname' };
@@ -149,6 +155,7 @@ export class CaptchaGate {
   private providerError(code: string): Verdict {
     // Sağlayıcı yanıtının gövdesi ve token loglanmaz; yalnız sabit kod (EXC-01, LOG-02).
     this.logger.error({ event: 'captcha.provider_error', code: /^[a-z_-]{1,40}$/.test(code) ? code : 'other' });
+    this.integrations.fail('captcha', code);
     return { result: 'unavailable', reason: 'provider_error' };
   }
 }

@@ -113,6 +113,11 @@ export default function OverviewPage() {
             { label: o.aiState, value: data.ai.enabled ? m.catalog.ai.states[data.ai.service] : o.aiOff },
           ],
         },
+        {
+          key: 'integrations', title: o.integrations, icon: Icons.PlugConnected, href: '/entegrasyonlar',
+          value: number(data.integrations.failing), label: o.integrationsFailing, attention: look.has('integrations'),
+          rows: [{ label: o.securityImportant, value: number(data.security.importantLast24h) }],
+        },
       ]
     : [];
   const tiles = all.filter((t) => (navForPath(t.href)?.roles ?? []).some((r) => (roles as readonly string[]).includes(r)));
@@ -210,7 +215,7 @@ function LoginMethodsCard({ providers }: { providers: LoginProvider[] | 'failed'
             ))}
           </div>
         )}
-        <Link href="/entegrasyonlar" className="mt-3 inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline">
+        <Link href="/entegrasyonlar#giris" className="mt-3 inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline">
           {o.go}
           <Icons.ChevronRight size={14} />
         </Link>

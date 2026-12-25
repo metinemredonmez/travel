@@ -4,6 +4,7 @@
 // Hava kritik olmayan bağımlılıktır: Valkey, veritabanı yazımı ya da sağlayıcı hatası isteği düşürmez.
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ApiConfig, WeatherConfig } from '../../platform/config.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { KvCache } from '../../platform/kv-cache.js';
 import { API_CONFIG } from '../../platform/tokens.js';
 import { CircuitBreaker, DEFAULT_BREAKER } from '../../platform/circuit-breaker.js';
@@ -28,6 +29,7 @@ export class WeatherForecasts {
     @Inject(API_CONFIG) config: ApiConfig,
     private readonly cache: KvCache,
     private readonly repository: ForecastRepository,
+    private readonly integrations: IntegrationMonitor,
   ) {
     this.config = config.weather;
     this.breaker = new CircuitBreaker(DEFAULT_BREAKER, Date.now, (state) => {
@@ -35,6 +37,7 @@ export class WeatherForecasts {
       if (state === 'open') this.logger.error({ event: 'weather.circuit_open', provider: 'open_meteo' });
       else this.logger.log({ event: `weather.circuit_${state}`, provider: 'open_meteo' });
     });
+    integrations.watch('weather', () => this.breaker.state());
   }
 
   /** Hücrenin kullanılabilir tahmini; hiçbiri yoksa null (çağıran nötr davranır). */
@@ -78,10 +81,13 @@ export class WeatherForecasts {
       forecast = await fetchOpenMeteo(this.config, cell, { timeoutMs: REQUEST_TIMEOUT_MS });
     } catch (err) {
       this.breaker.failure();
-      this.logger.warn({ event: 'weather.fetch_failed', provider: 'open_meteo', code: err instanceof WeatherProviderError ? err.code : 'unknown' });
+      const code = err instanceof WeatherProviderError ? err.code : 'unknown';
+      this.integrations.fail('weather', code);
+      this.logger.warn({ event: 'weather.fetch_failed', provider: 'open_meteo', code });
       return null;
     }
     this.breaker.success();
+    this.integrations.ok('weather');
     await Promise.all([
       this.repository.upsert(forecast).catch((err: unknown) => {
         this.logger.error({ event: 'weather.cache_write_failed', code: (err as { code?: string }).code ?? (err as Error).name });

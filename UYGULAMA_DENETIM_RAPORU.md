@@ -2164,6 +2164,49 @@ Ekran görüntüleri: `docs/denetim/2026-12-25/adm-11-1-durum.jpg` … `adm-11-1
 - Bütçe sayıları ve fiyatta ikinci onay sahip kararı bekliyor (G-121).
 - Uyarılar yalnız panelde; e-postayla alarm yok (P-08).
 
+## 36. Bağlantı durumu ve güvenlik olayları (ADM-12; 25.12.2026)
+
+Ortam: yerel `api-admin`, PostgreSQL ve Valkey; başsız Chrome. Hiçbir gerçek dış servis çağrılmadı. Site sunucusu ve arka plan işçisi kısa süre gerçekten çalıştırıldı, durumlarını yazdıkları veritabanında görüldü.
+Ekrandaki "çalışıyor", "hata veriyor" ve "durduruldu" satırlarını deneme için yazan bir betik üretti. Güvenlik olaylarının bir bölümü örnek (`seed-operations.ts`), bir bölümü bu bilgisayardaki denemelerden.
+
+### Doğrulanmış
+
+| Sayfa | Denenen | Sonuç |
+|---|---|---|
+| A-16 Bağlantılar | 13 bağlantı, altı durumdan beşi | Durum, sağlayıcı, deneme etiketi, son başarı ve son hata okunuyor; kapalı olanın nedeni yazıyor |
+| Bağlantı ayrıntısı | Yol süresi satırı, Esc | Süreç başına kopya sayısı, son bildirim, devre kesici ve hata sayısı; pencere Esc ile kapanıyor |
+| A-16 Giriş yolları | Sekmeye taşınan kartlar | Google, Apple ve SMS kartları yerinde; Genel bakış'taki bağlantı bu sekmeyi açıyor |
+| A-16 Güvenlik olayları | Dönem, dört özet kartı, süzgeç, boş sonuç | Karta basınca liste o gruba süzülüyor; süzgeç adreste duruyor; sonuç yoksa ne yapılacağı yazıyor |
+| Olay ayrıntısı | Satır, "Göster", olmayan ve elle bozulmuş adres | Aynı adrese yapılan dört deneme listelendi; olmayan olayda "bulunamadı"; bozuk adres yok sayılıyor |
+| CSV | Bağlantılar ve olaylar | 13 bağlantı satırı ve süzülmüş olaylar; IP maskeli, anahtar yok |
+| Uyarılar | İki hatalı bağlantı, bir önemli olay | A-01 kartı "Bakılmalı"; zilde iki uyarı, tıklayınca süzülmüş liste açılıyor |
+| Roller | Doğrulayıcı, veri giren, destek | Menüde yok; adresi elle yazınca "rolünüz yok"; dört uç 403 |
+| İngilizce ve koyu tema | İngilizcede üç sekme; koyu temada Bağlantılar ve Güvenlik olayları | İngilizcede çevrilmemiş yazı yok (yalnız "İleti Merkezi" özel adı); koyu temada tablo ve grafik okunuyor |
+| Ağ | Bütün tur | Beklenen 401 (giriş öncesi), 403 (rol denemesi) ve 404 (olmayan olay) dışında hata yok |
+
+**Tur ve testlerde bulunup düzeltilenler:**
+- **Hiç yapılmamış çağrı "şimdi başarılı" yazılıyordu.** Veritabanı testi buldu; boş zaman artık boş kalıyor.
+- **Tablolarda "Son hata" sütunu taşıyordu ve üç tablonun sütunları hizasızdı.** Sütunlar sabitlendi, tarih alt satıra indi.
+- **Uzun sağlayıcı adı durum rozetine değiyordu.** Artık satır kırıyor.
+- **Genel bakış kartının uzun başlığı rozeti alta itiyordu.** Başlık "Bağlantılar" oldu.
+- **Altı ret nedeninin panelde adı yoktu.** Sözleşme testi buldu; iki dile eklendi.
+
+**Testler:** API birim ve sözleşme 474/474, API entegrasyon 506/506, veritabanı 106/106 (yedek rolü sınaması yerelde atlandı), panel 122/122, AI servisi pytest 188/188, eval kapısı geçti. CI koşusu bekliyor.
+
+Ekran görüntüleri: `docs/denetim/2026-12-25/adm-12-1-baglantilar.jpg` … `adm-12-10-koyu.jpg`.
+
+### Test edilmedi
+
+- Gerçek sağlayıcıyla durum: bugün hiçbirinin anahtarı yok. İlk anahtar girilince ekran gerçek çağrıyla yeniden denenecek.
+- "Bilinmiyor" durumu tarayıcıda denenmedi; uçtan uca testte denendi (`admin-integrations.int`).
+- Üretim sunucusu; Safari ve Firefox.
+
+### Kalan
+
+- Panelden "bağlantıyı şimdi dene" düğmesi yok: panel dış servise çıkmaz. Hava ve yol süresi için A-14'teki ön hesap işi elle çalıştırılabilir.
+- Uyarılar yalnız panelde; e-postayla alarm yok (P-08).
+- Moderatör rolüyle ekran tarayıcıda gezilmedi; uçları testte 403.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

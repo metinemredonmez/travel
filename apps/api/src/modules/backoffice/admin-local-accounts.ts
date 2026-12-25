@@ -39,6 +39,7 @@ import { type FieldError, ProblemException, Problems } from '../../platform/prob
 import { RateLimiter } from '../../platform/rate-limit.js';
 import { currentRequest, currentTrace } from '../../platform/request-context.js';
 import { clientIp } from '../../platform/client-ip.js';
+import type { SecurityEventType } from '../../platform/security-event-types.js';
 import { SecurityEvents, type Severity } from '../../platform/security-events.js';
 import { ADMIN_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { childSpan, formatTraceparent } from '../../platform/trace-context.js';
@@ -421,7 +422,7 @@ export class AdminLocalAccounts {
     return createHmac('sha256', this.subjectKey).update(identifier).digest();
   }
 
-  private emit(type: string, reason: string, ctx: { identifier?: string; adminId?: string | undefined }): void {
+  private emit(type: SecurityEventType, reason: string, ctx: { identifier?: string; adminId?: string | undefined }): void {
     void this.security.emit({
       type,
       severity: SEVERITY[reason] ?? 'low',
@@ -432,7 +433,7 @@ export class AdminLocalAccounts {
     });
   }
 
-  private invalidToken(type: string, reason: string): ProblemException {
+  private invalidToken(type: SecurityEventType, reason: string): ProblemException {
     this.emit(type, reason, {});
     return new ProblemException(Problems.invalidToken());
   }

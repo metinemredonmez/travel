@@ -35,6 +35,7 @@ import type { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 type Trip = Schemas['Trip'];
 type Join = Schemas['JoinResult'];
@@ -983,13 +984,14 @@ before(async () => {
     new Outbox(),
   );
   fanout = new NotifyFanoutHandler(worker.db, registry, mailer, new PushDispatcher(fakePush, new Outbox()));
-  pushSend = new PushSendHandler(worker.db, registry, fakePush);
+  pushSend = new PushSendHandler(worker.db, registry, fakePush, testMonitor());
   emailSend = new EmailSendHandler(
     worker.db,
     { appPublicOrigin: 'https://ornek.app', retryBaseMs: 1 } as unknown as WorkerConfig,
     { secretKek: process.env.EMAIL_SECRET_KEK as string, secretKekVersion: 1, addressHmacKey: process.env.EMAIL_ADDRESS_HMAC_KEY as string },
     recordingMail,
     registry,
+    testMonitor(),
   );
   digest = new NotificationDigestHandler(worker.db, registry, mailer);
   reminder = new PollReminderHandler(worker.db, new Outbox(), registry);

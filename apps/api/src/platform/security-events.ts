@@ -5,14 +5,15 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Db } from './database.js';
 import { mask } from './redaction.js';
 import { currentRequest, currentTrace } from './request-context.js';
+import type { SecurityEventType } from './security-event-types.js';
 import { DATABASE } from './tokens.js';
 
 export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical';
 export type ActorKind = 'user' | 'guest' | 'admin' | 'service' | 'anonymous';
 
 export interface SecurityEventInput {
-  /** `alan.olay` biçiminde sabit ad; ör. `ratelimit.exceeded`, `idempotency.fingerprint_mismatch`. */
-  type: string;
+  /** Kapalı listeden (security-event-types.ts); panel adı ve grubu oradan gelir. */
+  type: SecurityEventType;
   severity: Severity;
   decision?: 'allow' | 'deny' | 'error';
   /** Sabit kod; serbest metin değil. */

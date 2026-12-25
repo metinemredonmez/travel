@@ -23,6 +23,7 @@ import { type Account, ADMIN_ORIGIN, adminHttp, type Client, createAccount, next
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -403,7 +404,7 @@ test('deneme SMS\'i: sağlayıcı kapalıysa 422 provider-incomplete (/enabled);
   // worker: panelin yazdığı ayarla sahte Netgsm'e gönderir (Basic kimlik, 10 haneli numara, ASCII metin).
   const keys = loadWorkerConfig({ ...process.env, ADMIN_PUBLIC_ORIGIN: ADMIN_ORIGIN });
   const transport = new ConfiguredSmsTransport(smsProviderSource(worker.db, keys.integrationKeys), providerBase);
-  const handler = new SmsSendHandler(worker.db, keys.emailKeys, transport, registry);
+  const handler = new SmsSendHandler(worker.db, keys.emailKeys, transport, registry, testMonitor());
   received.length = 0;
   assert.equal(await handler.send({ smsOutboxId: row?.id as string }), 'sent');
   assert.equal(received.length, 1);

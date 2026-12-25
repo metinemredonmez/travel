@@ -21,6 +21,7 @@ import type { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const ORIGIN = 'http://127.0.0.1:3000';
@@ -148,7 +149,7 @@ test('çift onay (0056; D4-04, DAT-01): istekte onay e-postası gider; rıza ve 
   // 3. Onaydan önce rıza yok; İYS partisinde adres yok.
   assert.deepEqual(await marketingConsents(before_.id), []);
   const early = new FakeIys();
-  await new IysSyncHandler(workerDb.db, early, registry).run();
+  await new IysSyncHandler(workerDb.db, early, registry, testMonitor()).run();
   assert.deepEqual(sentTo(early, zeynep), []);
 
   // 4. Biçimi doğru ama bilinmeyen bağlantı 400; biçimsiz ve fazla alanlı gövde 422; hiçbiri yazmaz.
@@ -179,12 +180,12 @@ test('çift onay (0056; D4-04, DAT-01): istekte onay e-postası gider; rıza ve 
 
   // 7. İYS: onaylanan adres bir kez, onay olarak gider.
   const iys = new FakeIys();
-  await new IysSyncHandler(workerDb.db, iys, registry).run();
+  await new IysSyncHandler(workerDb.db, iys, registry, testMonitor()).run();
   const sent = sentTo(iys, zeynep);
   assert.equal(sent.length, 1);
   assert.deepEqual({ granted: sent[0]?.granted, channel: sent[0]?.channel }, { granted: true, channel: 'web' });
   const again = new FakeIys();
-  await new IysSyncHandler(workerDb.db, again, registry).run();
+  await new IysSyncHandler(workerDb.db, again, registry, testMonitor()).run();
   assert.deepEqual(sentTo(again, zeynep), [], 'aktarılan kayıt ikinci kez gitmez');
 
   // 8. Onaylanmış adres yeniden isterse: aynı yanıt, yeni e-posta ve yeni bağlantı yok.
@@ -366,7 +367,7 @@ test('pazarlama çıkma bağlantısı (0058; ACC-06 AC3, DAT-01): her pazarlama 
   // 6. İYS: ret olarak gider; kuyruk adres başına en eski bekleyen kararı verdiğinden (0061, D6-01) onay önce, ret
   // sonraki çalışmada.
   const iys = new FakeIys();
-  const job = new IysSyncHandler(workerDb.db, iys, registry);
+  const job = new IysSyncHandler(workerDb.db, iys, registry, testMonitor());
   await job.run();
   assert.deepEqual(sentTo(iys, baris).map((c) => c.granted), [true]);
   await job.run();

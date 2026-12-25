@@ -23,13 +23,14 @@ import { sql, type Transaction } from 'kysely';
 import type { EmailKeys, WorkerConfig } from '../../platform/config.js';
 import type { Database, Db } from '../../platform/database.js';
 import { EnvelopeError, EnvelopeKey } from '../../platform/envelope.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { QUEUES } from '../../platform/queues.js';
 import { maskEmail } from '../../platform/redaction.js';
 import { DATABASE, EMAIL_KEYS, WORKER_CONFIG } from '../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
 import { SECRET_PURPOSE, secretAad } from './address.js';
 import { ADMIN_DIGEST_TEMPLATE } from './freshness-digest.handler.js';
-import { MAIL_TRANSPORT, type MailTransport, MailTransportError } from './mail-transport.js';
+import { isMessageFault, MAIL_TRANSPORT, type MailTransport, MailTransportError } from './mail-transport.js';
 import { REPORT_ALERT_TEMPLATE } from './report-alerts.js';
 import { WAITLIST_INVITE_TEMPLATE } from './waitlist-invite.js';
 import { renderEmail } from './templates.js';
@@ -83,6 +84,7 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
     @Inject(EMAIL_KEYS) keys: EmailKeys,
     @Inject(MAIL_TRANSPORT) private readonly transport: MailTransport,
     private readonly registry: JobRegistry,
+    private readonly integrations: IntegrationMonitor,
   ) {
     this.key = new EnvelopeKey(keys.secretKek, SECRET_PURPOSE, keys.secretKekVersion);
   }
@@ -150,6 +152,7 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
         }
       }
       const sent = await this.transport.send({ id: row.id, to: row.to, subject: rendered.subject, text: rendered.text, listUnsubscribe });
+      this.integrations.ok('email');
       await this.db
         .updateTable('notifications.email_outbox')
         .set({
@@ -174,6 +177,10 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
           : message === 'template_data_invalid' || message === 'template_origin_missing'
             ? message
             : 'send_failed';
+      if (err instanceof MailTransportError) {
+        if (isMessageFault(code)) this.integrations.ok('email');
+        else this.integrations.fail('email', code);
+      }
       const base = this.config.retryBaseMs ?? QUEUES['email-send'].backoffMs;
       const waitSec = Math.ceil((base * 2 ** ctx.attemptsMade) / 1000);
       await this.db

@@ -13,6 +13,7 @@ import { Outbox } from '../src/platform/outbox.js';
 import type { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
+import { testMonitor } from './support/integrations.js';
 
 const run = Date.now().toString(36);
 // Her koşu kendi haftasını kullanır: tekil anahtar önceki koşuların satırıyla çakışmaz.
@@ -45,7 +46,7 @@ before(async () => {
   const keys = { secretKek: process.env.EMAIL_SECRET_KEK as string, secretKekVersion: 1, addressHmacKey: process.env.EMAIL_ADDRESS_HMAC_KEY as string };
   const registry = { register: () => undefined } as unknown as JobRegistry;
   digest = new FreshnessDigestHandler(worker.db, keys, registry, new Outbox());
-  email = new EmailSendHandler(worker.db, { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: 'https://yonetim.ornek.app', retryBaseMs: 1 } as unknown as WorkerConfig, keys, transport, registry);
+  email = new EmailSendHandler(worker.db, { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: 'https://yonetim.ornek.app', retryBaseMs: 1 } as unknown as WorkerConfig, keys, transport, registry, testMonitor());
   for (const [label, role] of [['editor', 'ops_editor'], ['verifier', 'ops_verifier'], ['boss', 'admin'], ['moderator', 'moderator'], ['support', 'support'], ['none', null]] as const) {
     const [u] = await asOwner<{ id: string }>(
       `INSERT INTO identity.admin_user (idp_issuer, idp_subject, email, display_name) VALUES ('https://idp.example.test', $1, $2, $3) RETURNING id`,

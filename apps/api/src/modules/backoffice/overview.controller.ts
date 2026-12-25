@@ -10,6 +10,8 @@ import { HEARTBEAT_FRESH_SECONDS } from '../../platform/heartbeat.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { aiServiceFacts } from './ai/ai-status.js';
+import { failingCount, integrationStatuses } from './integrations/integration-status.js';
+import { LoginProviders } from './login-providers.js';
 
 export interface AdminOverview {
   generatedAt: string;
@@ -22,6 +24,8 @@ export interface AdminOverview {
   retention: { errorsLast24h: number; lastOkAt: string | null };
   ai: { costTodayMicros: number; dayLimitMicros: number; enabled: boolean; service: AiServiceState; breakerOpen: boolean };
   jobs: { deadLast24h: number; pausedQueues: number; workerUp: boolean };
+  integrations: { failing: number };
+  security: { importantLast24h: number };
 }
 
 interface Row {
@@ -57,13 +61,17 @@ interface JobsRow {
 
 @Controller('admin/v1/overview')
 export class OverviewController {
-  constructor(@Inject(DATABASE) private readonly db: Db) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    private readonly login: LoginProviders,
+  ) {}
 
   @Get()
   @AllowedQuery()
   async get(@Res({ passthrough: true }) res: Response): Promise<AdminOverview> {
     // İş ve revizyon tabloları kişisel veri içermez; app_admin doğrudan okur (0063 ve 0072 yetkileri).
-    const [r, j, v, a, service] = await Promise.all([
+    const now = new Date();
+    const [r, j, v, a, service, integrations, s] = await Promise.all([
       sql<Row>`SELECT * FROM platform.admin_overview()`.execute(this.db),
       sql<JobsRow>`
         SELECT (SELECT count(*) FROM platform.job_run WHERE outcome = 'dead' AND finished_at > now() - interval '24 hours')::int AS dead_24h,
@@ -77,7 +85,11 @@ export class OverviewController {
                (SELECT value FROM platform.setting WHERE key = 'ai.budget') AS budget,
                coalesce((SELECT enabled FROM platform.feature_flag WHERE key = 'ai.enabled'), false) AS enabled,
                coalesce((SELECT open FROM assistant.narration_breaker), true) AS breaker_open`.execute(this.db),
-      aiServiceFacts(this.db, new Date()),
+      aiServiceFacts(this.db, now),
+      integrationStatuses(this.db, this.login, now),
+      sql<{ important: number }>`
+        SELECT count(*)::int AS important FROM platform.v_admin_security_event
+         WHERE severity IN ('high', 'critical') AND occurred_at > now() - interval '24 hours'`.execute(this.db),
     ]);
     const row = r.rows[0];
     const jobs = j.rows[0];
@@ -104,6 +116,8 @@ export class OverviewController {
         breakerOpen: ai.breaker_open,
       },
       jobs: { deadLast24h: jobs.dead_24h, pausedQueues: jobs.paused, workerUp: jobs.worker_up },
+      integrations: { failing: failingCount(integrations) },
+      security: { importantLast24h: s.rows[0]?.important ?? 0 },
     };
   }
 }

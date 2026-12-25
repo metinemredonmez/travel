@@ -6,6 +6,8 @@ import type pg from 'pg';
 import { AuditRecorder } from '../audit.js';
 import { type EmailKeys, loadWorkerConfig, type WorkerConfig } from '../config.js';
 import { createDatabase, type Db } from '../database.js';
+import { workerIntegrations } from '../integration-declarations.js';
+import { IntegrationMonitor } from '../integration-monitor.js';
 import { Outbox } from '../outbox.js';
 import { SecurityEvents } from '../security-events.js';
 import { assertNoSyntheticData } from '../synthetic-guard.js';
@@ -51,8 +53,13 @@ const DB_HANDLE = Symbol('DB_HANDLE');
     Outbox,
     SecurityEvents,
     AuditRecorder,
+    {
+      provide: IntegrationMonitor,
+      inject: [DATABASE, WORKER_CONFIG],
+      useFactory: (db: Db, config: WorkerConfig) => new IntegrationMonitor(db, 'worker', workerIntegrations(config)),
+    },
   ],
-  exports: [WORKER_CONFIG, EMAIL_KEYS, DATABASE, JobQueues, JOB_PUBLISHER, JobRegistry, Outbox, SecurityEvents, AuditRecorder],
+  exports: [WORKER_CONFIG, EMAIL_KEYS, DATABASE, JobQueues, JOB_PUBLISHER, JobRegistry, Outbox, SecurityEvents, AuditRecorder, IntegrationMonitor],
 })
 export class WorkerPlatformModule implements OnApplicationShutdown {
   constructor(

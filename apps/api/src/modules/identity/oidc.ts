@@ -32,6 +32,7 @@ import type { ApiConfig, OidcProviderConfig } from '../../platform/config.js';
 import { appendCookie, clearCookie, singleCookie } from '../../platform/cookies.js';
 import type { Database, Db } from '../../platform/database.js';
 import { FeatureFlags } from '../../platform/feature-flags.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
@@ -108,6 +109,7 @@ export class OidcLogin {
     private readonly audit: AuditRecorder,
     private readonly flags: FeatureFlags,
     private readonly login: LoginIssuer,
+    private readonly integrations: IntegrationMonitor,
   ) {}
 
   /** Yapılandırılmamış sağlayıcı yok sayılır (404; hangi sağlayıcının açık olduğu ayrıca sızmaz). */
@@ -228,8 +230,10 @@ export class OidcLogin {
           nowSec,
         });
         claims = await verifyIdToken(idToken, { provider, keys: this.keys, nonceHash: claim.nonceHash, nowSec });
+        this.integrations.ok(`site_${provider.name}`);
       } catch (err) {
         if (!(err instanceof OidcError)) throw err;
+        this.integrations.settle(`site_${provider.name}`, err.fault);
         await this.finish(this.db, web.attemptId, 'failed');
         throw this.failed(provider.name, err.reason);
       }
@@ -310,8 +314,11 @@ export class OidcLogin {
     try {
       const nowSec = Math.floor(Date.now() / 1000);
       claims = await verifyIdToken(input.idToken, { provider, keys: this.keys, nonceHash: claim.nonceHash, nowSec, audience });
+      this.integrations.ok(`site_${provider.name}`);
     } catch (err) {
       if (!(err instanceof OidcError)) throw err;
+      // Burada kod değişimi yok: bozuk token sağlayıcıya hiç gitmeden reddedilir, başarı sayılmaz.
+      if (err.fault !== null) this.integrations.fail(`site_${provider.name}`, err.fault);
       await this.finish(this.db, input.attemptId, 'failed');
       throw this.failed(provider.name, err.reason);
     }

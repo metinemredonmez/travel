@@ -76,7 +76,7 @@ test('geçersiz eylem adı yazılmaz', async () => {
 test('güvenlik olayı maskeli ayrıntıyla yazılır; geçersiz tür ya da yazma hatası istisna fırlatmaz', async () => {
   const events = new SecurityEvents(db);
   await events.emit({
-    type: 'test.probe',
+    type: 'auth.otp.failed',
     severity: 'medium',
     decision: 'deny',
     reasonCode: marker,
@@ -88,8 +88,8 @@ test('güvenlik olayı maskeli ayrıntıyla yazılır; geçersiz tür ya da yazm
   );
   assert.equal(row?.severity, 'medium');
   assert.deepEqual(row?.details, { email: 'v***@e***.com', otp: '[REDACTED]', attempts: 3 });
-  await events.emit({ type: 'Geçersiz Tür', severity: 'info' });
+  await events.emit({ type: 'Geçersiz Tür' as never, severity: 'info' });
   const closed = createDatabase('postgres://app_api:x@127.0.0.1:1/none').db;
-  await new SecurityEvents(closed).emit({ type: 'test.unreachable', severity: 'info' });
+  await new SecurityEvents(closed).emit({ type: 'auth.otp.failed', severity: 'info' });
   await closed.destroy();
 });

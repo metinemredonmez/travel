@@ -4826,6 +4826,7 @@ Alan olayları (§12.3) iş akışını taşır; analitik olaylar (PRD §13 olay
 - `app_api`, `app_admin`, `app_worker` rolleri `platform.audit_log` ve `platform.security_event` üzerinde yalnız `INSERT` alır; `SELECT` yalnız `app_admin`'e ve maskeli görünüm üzerinden verilir; `UPDATE`, `DELETE`, `TRUNCATE` hiçbir uygulama rolüne verilmez (§16).
 - Ek koruma: `BEFORE UPDATE OR DELETE` trigger'ı her zaman hata verir (`migrator` dahil; bölüm düşürme `DROP`/`DETACH` olduğu için etkilenmez).
 - **Uygulama notu (11.12.2026):** `TRUNCATE` tetikleyicisi bölümlere kopyalanmadığı için bölüm oluşturan fonksiyon (`platform.ensure_monthly_partitions`) her bölüme ayrıca `BEFORE TRUNCATE` tetikleyicisi ekler. Sahip rolle bölüme doğrudan `TRUNCATE` denemesi de reddedilir (`packages/db/test/migrations.int.test.ts`).
+- **Uygulama notu (25.12.2026, ADM-12; migration `0082_integration_state_security_view.sql`):** panel güvenlik olaylarını `platform.v_admin_security_event` görünümünden okur. IPv4'ün son parçası ve IPv6'nın ilk üç grubundan sonrası maskelidir; `subject_hmac` yerine `subject_key` (özetin 16 karakterlik özeti) döner, adrese geri dönülemez. Tür ve önem için iki indeks eklendi. Aynı geçiş `platform.integration_state` tablosunu kurar: süreç kopyası ve bağlantı başına bir satır (`provider`, `mode`, `breaker`, `failures`, `last_ok_at`, `last_error_at`, `last_error_code`, `reported_at`). Her rol yalnız kendi sarmalayıcı fonksiyonuyla yazar, servis adı fonksiyonda sabittir; adres, anahtar ve hata metni yoktur; gelecekteki an kısılır; 30 gündür yazmayan kopyanın satırları silinir. Test: `migrations.int.test.ts` (0082).
 - **Uygulama notu (12.12.2026):** Bölüm bakımı worker'da günlük `partition-maintenance` işiyle çalışır (03:15, Europe/Istanbul): üç tabloda (`audit_log`, `security_event`, `outbound_click`) bu ay ve sonraki 3 ay hazır tutulur. Saklama süresi dolan bölümün düşürülmesi (`drop_expired_partitions`) saklama işiyle gelecek; o zamana kadar bölümler birikir. Test: `apps/api/test/worker.int.test.ts` (eksik bölüm yeniden açılır, ikinci çalıştırma değişiklik yapmaz).
 - Bütünlük zinciri (Should): günlük iş, önceki günün satırlarının sıralı SHA-256 özetini (`digest_n = SHA-256(digest_{n-1} ‖ satırlar)`) hesaplar ve veritabanı dışındaki ayrı bir depoya (ör. nesne kilitli bucket) yazar. Böylece veritabanı yöneticisi düzeyindeki bir değişiklik de tespit edilebilir (LOG-03).
 
@@ -5078,7 +5079,8 @@ sequenceDiagram
 | `research.source`, `import_rule`, `import_run`, `v_candidate` (0076) | — | S; F (`admin_*`, `source_codes`) | F (`run_next_rule`) | — |
 | `research.candidate`, `source_place` (0076) | — | — (yalnız `v_candidate` ve fonksiyonlar) | — | — |
 | `platform.idempotency_key` | SIUD | SIUD | SD | — |
-| `platform.audit_log`, `security_event` | I | I, S (maskeli görünüm) | I | — |
+| `platform.audit_log`, `security_event` | I | I, S (maskeli görünüm; `security_event` için `v_admin_security_event`, 0082) | I | — |
+| `platform.integration_state` (0082) | F (`record_api_integrations`) | S; F (`record_admin_integrations`) | F (`record_worker_integrations`) | — |
 | `platform.outbox` | I | I | SUD | — |
 | `platform.processed_event`, `retention_run` | — | S (`retention_run`) | SIUD | — |
 | `platform.feature_flag`, `setting`, `config_version` | S (`config_version` hariç) | S, F (0079: `admin_set_config`, `admin_rollback_config`) | S (`feature_flag`) | — |

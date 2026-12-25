@@ -13,6 +13,7 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { CircuitBreaker, DEFAULT_BREAKER } from '../../platform/circuit-breaker.js';
 import type { RoutingConfig, WorkerConfig } from '../../platform/config.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { WORKER_CONFIG } from '../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
 import { haversineM, MATRIX_MAX_CROW_M } from './approx.js';
@@ -65,11 +66,13 @@ export class TravelMatrixPrewarmHandler implements JobHandler<'travel-matrix-pre
     @Inject(WORKER_CONFIG) config: WorkerConfig,
     private readonly repository: TravelTimeRepository,
     private readonly registry: JobRegistry,
+    private readonly integrations: IntegrationMonitor,
   ) {
     this.config = config.routing;
     this.breaker = new CircuitBreaker(DEFAULT_BREAKER, Date.now, (state) => {
       if (state === 'open') this.logger.error({ event: 'routing.circuit_open', engine: 'valhalla', process: 'worker' });
     });
+    integrations.watch('routing', () => this.breaker.state());
   }
 
   onModuleInit(): void {
@@ -156,15 +159,19 @@ export class TravelMatrixPrewarmHandler implements JobHandler<'travel-matrix-pre
     const call = async (s: Cell[], t: PlacePoint[]): Promise<MatrixOutcome> => {
       if (signal?.aborted || engineError) return { kind: 'failed' };
       try {
-        return { kind: 'ok', matrix: await fetchMatrix(this.config, s, t, { timeoutMs: PREWARM_TIMEOUT_MS, signal }) };
+        const matrix = await fetchMatrix(this.config, s, t, { timeoutMs: PREWARM_TIMEOUT_MS, signal });
+        this.integrations.ok('routing');
+        return { kind: 'ok', matrix };
       } catch (err) {
         if (err instanceof RoutingProviderError && err.code === 'rejected') {
+          this.integrations.ok('routing');
           if (err.engineCode === null || !ISOLATABLE_ENGINE_CODES.has(err.engineCode)) {
             this.logger.error({ event: 'routing.matrix_failed', engine: 'valhalla', process: 'worker', code: err.code, engineCode: err.engineCode });
           }
           return { kind: 'rejected', engineCode: err.engineCode };
         }
         engineError = err instanceof RoutingProviderError ? err : new RoutingProviderError('network');
+        this.integrations.fail('routing', engineError.code);
         return { kind: 'failed' };
       }
     };

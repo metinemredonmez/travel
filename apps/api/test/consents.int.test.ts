@@ -19,6 +19,7 @@ import type { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 type Consents = Schemas['Consents'];
 interface ProblemBody {
@@ -112,7 +113,7 @@ class FakeIys implements IysTransport {
 // Önceki koşulardan kalan İYS satırlarını boşaltır. Kuyruk her adresin yalnız en eski bekleyen kararını verdiğinden
 // (0061, D6-01) boş dönene dek çalışır.
 async function drainIys(): Promise<void> {
-  const job = new IysSyncHandler(worker.db, new FakeIys(), registry);
+  const job = new IysSyncHandler(worker.db, new FakeIys(), registry, testMonitor());
   for (let i = 0; i < 100; i++) {
     const r = await job.run();
     if (r.synced + r.failed === 0) return;
@@ -228,10 +229,10 @@ test('İYS aktarımı (AC3): bekleyen pazarlama satırları karar sırasıyla on
   assert.equal((await put(can.client, { analytics: true, marketingEmail: true })).status, 200);
 
   // Kapalı taşıyıcı: satırlar bekler.
-  assert.deepEqual(await new IysSyncHandler(worker.db, new DisabledIysTransport(), registry).run(), { synced: 0, failed: 0 });
+  assert.deepEqual(await new IysSyncHandler(worker.db, new DisabledIysTransport(), registry, testMonitor()).run(), { synced: 0, failed: 0 });
 
   const iys = new FakeIys();
-  const job = new IysSyncHandler(worker.db, iys, registry);
+  const job = new IysSyncHandler(worker.db, iys, registry, testMonitor());
   const ids = (await rows(can.id)).length;
   assert.equal(ids, 2);
   const canMarketing = (
@@ -363,7 +364,7 @@ test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01; Codex 4 
 
   // İYS (D4-04): doğrulanmamış bekleme listesi adresi gönderilmez; başkasının adresi İYS'ye rıza olarak gidemez.
   const iys = new FakeIys();
-  const job = new IysSyncHandler(worker.db, iys, registry);
+  const job = new IysSyncHandler(worker.db, iys, registry, testMonitor());
   assert.deepEqual(await job.run(), { synced: 0, failed: 0 });
   assert.ok(!iys.batches.flat().some((c) => c.email.startsWith('bekleme.')), 'bekleme listesi adresi İYS partisinde değil');
 

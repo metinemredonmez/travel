@@ -5,6 +5,7 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
 import { IYS_TRANSPORT, type IysTransport } from './iys-transport.js';
@@ -26,6 +27,7 @@ export class IysSyncHandler implements JobHandler<'iys-sync'>, OnModuleInit {
     @Inject(DATABASE) private readonly db: Db,
     @Inject(IYS_TRANSPORT) private readonly transport: IysTransport,
     private readonly registry: JobRegistry,
+    private readonly integrations: IntegrationMonitor,
   ) {}
 
   onModuleInit(): void {
@@ -55,7 +57,9 @@ export class IysSyncHandler implements JobHandler<'iys-sync'>, OnModuleInit {
           channel: r.channel === 'mobile' ? 'mobile' : 'web',
         })),
       ));
+      this.integrations.ok('iys');
     } catch (err) {
+      this.integrations.fail('iys', 'transport_error');
       this.logger.warn({ event: 'iys_sync.transport_error', error: (err as Error).name, batch: rows.length });
     }
     const synced = await this.mark(accepted, 'synced');

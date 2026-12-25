@@ -763,6 +763,8 @@ const APP_API_PRIVILEGES = [
   'function:platform.forget_analytics_actor(uuid,bytea):EXECUTE',
   // Servis nabzı (0063; A-14): yalnız `api` adına nabız; tablolara yetki yok.
   'function:platform.record_api_heartbeat(uuid,integer,boolean):EXECUTE',
+  // Dış bağlantıların durumu (0082; ADM-12, A-16): yalnız `api` adına yazar; tabloyu okuyamaz.
+  'function:platform.record_api_integrations(uuid,jsonb):EXECUTE',
 ];
 
 /**
@@ -819,6 +821,8 @@ const APP_WORKER_PRIVILEGES = [
   'function:platform.record_job_snapshot(uuid,integer,boolean,jsonb):EXECUTE',
   'function:platform.claim_job_command():EXECUTE',
   'function:platform.finish_job_command(uuid,boolean,text,integer):EXECUTE',
+  // Dış bağlantıların durumu (0082; ADM-12, A-16): yalnız `worker` adına yazar; tabloyu okuyamaz.
+  'function:platform.record_worker_integrations(uuid,jsonb):EXECUTE',
   // Giriş sağlayıcıları (0067; ADM-16): yalnız SMS satırı fonksiyonla; tabloya yetki yok (Google ve Apple sırları görünmez).
   'function:platform.sms_provider_config():EXECUTE',
   // Oylama son tarihi (GRP-06 AC4): yalnız kapatma fonksiyonu; trips tablolarına doğrudan erişim yok.
@@ -12208,5 +12212,88 @@ test('AI yönetimi (0081; ADM-11, AI-03, API-02, AZ-05, BUS-02, EXC-01, INP-01, 
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
   await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}')`);
+  await seed();
+});
+
+test('Bağlantı durumu ve güvenlik olayları (0082; ADM-12, API-02, AZ-01, AZ-05, EXC-01, KEY-01, LOG-01, LOG-02): her süreç yalnız kendi adına ve sabit kodla yazar; gelecekteki an kısılır, eski kopya silinir; panel olayın maskeli hâlini görür, tablosunu göremez; örnekler her grubu gösterir; geri alınabilir', async () => {
+  await seed();
+  const state = (o: Record<string, unknown> = {}) => ({ integration: 'weather', provider: 'open_meteo', mode: 'live', breaker: 'closed', failures: 0, lastOkMs: null, lastErrorMs: null, lastErrorCode: null, ...o });
+  const record = (service: string, instance: string, ...states: object[]) => `SELECT platform.record_${service}_integrations('${instance}', '${JSON.stringify(states)}'::jsonb)`;
+  const [a, b] = [randomUUID(), randomUUID()];
+
+  // 1. Yetki: yazma yalnız kendi sarmalayıcısıyla; tabloyu yalnız panel okur, olay tablosunu panel de okuyamaz.
+  for (const [url, own, others] of [[apiUrl, 'api', ['worker', 'admin']], [workerUrl, 'worker', ['api', 'admin']], [adminUrl, 'admin', ['api', 'worker']]] as const) {
+    await inRollback(async ({ q, fail }) => {
+      await q(record(own, a, state()));
+      for (const other of others) assert.match(await fail(record(other, a, state())), /^42501/, `${own} ${other}`);
+      for (const sql of [`SELECT platform.record_integrations_0082('api', '${a}', '[]')`, 'DELETE FROM platform.integration_state', `UPDATE platform.integration_state SET failures = 0`]) assert.match(await fail(sql), /^42501/, sql);
+      if (own === 'admin') {
+        assert.deepEqual(await q(`SELECT service, integration FROM platform.integration_state WHERE instance_id = '${a}'`), [{ service: 'admin', integration: 'weather' }]);
+        await q('SELECT 1 FROM platform.v_admin_security_event LIMIT 1');
+        assert.match(await fail('SELECT 1 FROM platform.security_event LIMIT 1'), /^42501/);
+      } else {
+        for (const table of ['integration_state', 'v_admin_security_event']) assert.match(await fail(`SELECT 1 FROM platform.${table} LIMIT 1`), /^42501/, `${own} ${table}`);
+      }
+    }, url);
+  }
+
+  await inRollback(async ({ q, fail }) => {
+    await q('DELETE FROM platform.integration_state');
+    // 2. Yeni bildirim eskisinin yerine geçer; süreç saati ileride olsa da gelecekteki an yazılmaz.
+    const hour = 3_600_000;
+    await q(record('api', a, state({ lastOkMs: Date.now() + hour }), state({ integration: 'routing', provider: 'valhalla', mode: 'test', breaker: null })));
+    await q(record('api', a, state({ breaker: 'open', failures: 5, lastOkMs: Date.now() + hour, lastErrorMs: Date.now() - 1000, lastErrorCode: 'http_503' })));
+    assert.deepEqual(await q(`SELECT integration, service, mode, breaker, failures, last_ok_at = now() AS capped, last_error_code AS code, reported_at = now() AS fresh FROM platform.integration_state ORDER BY integration`), [
+      { integration: 'routing', service: 'api', mode: 'test', breaker: null, failures: 0, capped: null, code: null, fresh: true },
+      { integration: 'weather', service: 'api', mode: 'live', breaker: 'open', failures: 5, capped: true, code: 'http_503', fresh: true }]);
+    // 3. Aynı kopya kimliğiyle başka servisin satırı değişmez.
+    await q(record('worker', a, state({ mode: 'off' })));
+    assert.deepEqual(await q(`SELECT service, mode FROM platform.integration_state WHERE integration = 'weather'`), [{ service: 'api', mode: 'live' }]);
+    // 4. Adres, anahtar ve serbest metin sığmaz; boş, büyük ve bozuk bildirim yazılmaz.
+    for (const [o, want] of [[{ provider: 'https://api.example.com' }, /provider_ck/], [{ mode: 'maybe' }, /mode_ck/], [{ integration: 'Hava' }, /integration_state_integration_ck/], [{ breaker: 'half' }, /breaker_ck/], [{ failures: -1 }, /failures_ck/],
+      [{ lastErrorMs: 1, lastErrorCode: 'Anahtar: sk-123' }, /error_code_ck/], [{ lastErrorMs: 1 }, /error_ck/], [{ provider: null }, /^23502/]] as const) {
+      assert.match(await fail(record('api', b, state(o))), want, JSON.stringify(o));
+    }
+    for (const bad of [`'{}'`, `'[]'`, 'NULL', `'${JSON.stringify(Array.from({ length: 31 }, () => state()))}'`]) assert.match(await fail(`SELECT platform.record_api_integrations('${b}', ${bad}::jsonb)`), /^22023/, bad.slice(0, 20));
+    assert.match(await fail(`SELECT platform.record_api_integrations(NULL, '[{}]'::jsonb)`), /^22023/);
+    // 5. 30 gündür yazmayan kopya silinir.
+    await q(`UPDATE platform.integration_state SET reported_at = now() - interval '31 days'`);
+    await q(record('worker', b, state()));
+    assert.deepEqual(await q('SELECT instance_id FROM platform.integration_state'), [{ instance_id: b }]);
+
+    // 6. Güvenlik olayı: IP'nin sonu ve adresin özeti görünmez; aynı adresin olayları aynı kısa anahtarı taşır.
+    const event = (ip: string, declared: string | null, who: string) => q(`INSERT INTO platform.security_event (event_type, severity, subject_hmac, peer_ip, declared_ip, request_id)
+      VALUES ('auth.otp.failed', 'low', sha256(convert_to('${who}', 'UTF8')), '${ip}', ${declared === null ? 'NULL' : `'${declared}'`}, 'db-test-82')`);
+    await event('198.51.100.24', '2001:db8:4f1:9::21', 'x');
+    await event('::ffff:203.0.113.7', null, 'x');
+    await event('203.0.113.8', null, 'y');
+    const rows = await q<Record<string, string | null>>(`SELECT * FROM platform.v_admin_security_event WHERE request_id = 'db-test-82' ORDER BY id`);
+    assert.deepEqual(rows.map((r) => [r['peer_ip_masked'], r['declared_ip_masked']]), [['198.51.100.x', '2001:db8:4f1::x'], ['::x', null], ['203.0.113.x', null]]);
+    assert.deepEqual([rows[0]?.['subject_key'] === rows[1]?.['subject_key'], rows[0]?.['subject_key'] === rows[2]?.['subject_key'], /^[0-9a-f]{16}$/.test(rows[0]?.['subject_key'] ?? '')], [true, false, true]);
+    const [raw] = await q<{ h: string }>(`SELECT encode(subject_hmac, 'hex') AS h FROM platform.security_event WHERE request_id = 'db-test-82' ORDER BY id LIMIT 1`);
+    assert.ok(raw !== undefined && !JSON.stringify(rows).includes(raw.h.slice(0, 16)) && !/198\.51\.100\.24|203\.0\.113\.[78]/.test(JSON.stringify(rows)));
+    assert.match(await fail(`UPDATE platform.security_event SET severity = 'info' WHERE request_id = 'db-test-82'`), /ekle-yalnız/);
+  }, migratorUrl);
+
+  // 7. Örnek veri: bağlantı durumu uydurulmaz; olaylar bir kez yazılır (tablo ekle-yalnız), her karar vardır.
+  await query(migratorUrl, 'DELETE FROM platform.integration_state');
+  const load = () => seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const samples = () => query<{ n: number; decisions: string[]; mails: number }>(migratorUrl, `SELECT count(*)::integer AS n, array_agg(DISTINCT decision ORDER BY decision) AS decisions,
+    count(*) FILTER (WHERE details::text LIKE '%@%')::integer AS mails FROM platform.v_admin_security_event WHERE request_id LIKE 'synthetic-olay-%'`);
+  await load();
+  const [first] = await samples();
+  assert.ok(first !== undefined && first.n >= 20 && first.mails === 0, JSON.stringify(first));
+  assert.deepEqual(first.decisions, ['allow', 'deny', 'error']);
+  await load();
+  assert.deepEqual(await samples(), [first]);
+  assert.deepEqual(await query(migratorUrl, 'SELECT count(*)::integer AS n FROM platform.integration_state'), [{ n: 0 }]);
+
+  // 8. Geri alma: olaylar yerinde kalır.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 82).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regclass('platform.integration_state')::text AS t, to_regclass('platform.v_admin_security_event')::text AS v, to_regprocedure('platform.record_integrations_0082(text,uuid,jsonb)')::text AS f,
+      (SELECT count(*)::integer FROM platform.security_event WHERE request_id LIKE 'synthetic-olay-%') AS n`), [{ t: null, v: null, f: null, n: first.n }]);
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  await clearOperationRows();
   await seed();
 });

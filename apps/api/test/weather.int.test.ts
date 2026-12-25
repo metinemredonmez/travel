@@ -23,6 +23,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { addDays, forecastBody, istanbulDate, OpenMeteoStub } from './support/open-meteo-stub.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const NOTE = 'Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin.';
@@ -284,7 +285,7 @@ test('ön ısıtma (worker rolü): yayındaki her hücreyi bir kez alır; tekrar
   const worker = createDatabase(process.env.DATABASE_URL_WORKER_TEST ?? '', 'worker');
   try {
     const config = loadWorkerConfig(process.env);
-    const handler = new WeatherPrewarmHandler(config, new ForecastRepository(worker.db), new JobRegistry());
+    const handler = new WeatherPrewarmHandler(config, new ForecastRepository(worker.db), new JobRegistry(), testMonitor());
     const ctx: JobContext = { jobId: 't', attemptsMade: 0, isFinalAttempt: false, signal: new AbortController().signal, deadline: Date.now() + 3_600_000 };
 
     assert.deepEqual(await handler.run(), { cells: 3, fetched: 3, skipped: 0, failed: 0, purged: 0 });
@@ -336,6 +337,7 @@ test('ön ısıtma (worker rolü): yayındaki her hücreyi bir kez alır; tekrar
       { ...config, weather: { provider: 'disabled', baseUrl: '', apiKey: null } },
       new ForecastRepository(worker.db),
       new JobRegistry(),
+      testMonitor(),
     );
     assert.deepEqual(await disabled.run(), { cells: 3, fetched: 0, skipped: 3, failed: 0, purged: 0 });
     assert.equal(stub.requests.length, 0);

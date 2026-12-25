@@ -6,6 +6,7 @@ import { CircuitBreaker, DEFAULT_BREAKER } from '../../../platform/circuit-break
 import type { WorkerConfig } from '../../../platform/config.js';
 import type { Db } from '../../../platform/database.js';
 import { EnvelopeError, EnvelopeKey } from '../../../platform/envelope.js';
+import { IntegrationMonitor } from '../../../platform/integration-monitor.js';
 import { OFFER_PROVIDER_SECRET_PURPOSE, type OfferEnvironment, offerProviderAad, type OfferProviderCode } from '../../../platform/offer-providers.js';
 import { DATABASE, WORKER_CONFIG } from '../../../platform/tokens.js';
 import { type CallOptions, NO_META, type OfferProvider, ProviderCallError, type ProviderErrorCode, type ProviderOperation, type ProviderReply } from './provider.js';
@@ -61,6 +62,7 @@ export class ProviderGateway {
   constructor(
     @Inject(DATABASE) private readonly db: Db,
     @Inject(WORKER_CONFIG) config: Pick<WorkerConfig, 'integrationKeys' | 'offerProviderTestBaseUrl'>,
+    private readonly integrations: IntegrationMonitor,
   ) {
     const keys = config.integrationKeys;
     this.envelope = keys === null ? null : new EnvelopeKey(keys.kek, OFFER_PROVIDER_SECRET_PURPOSE, keys.kekVersion);
@@ -102,6 +104,9 @@ export class ProviderGateway {
       else breaker.success();
       if (!(err instanceof ProviderCallError)) this.logger.error({ event: 'provider.parse_failed', provider: code, operation });
     }
+    // Bulunamayan ürün sağlayıcının durumu değildir (`record` ile aynı kural).
+    if (failure === null || failure.code === 'not_found') this.integrations.ok('offers');
+    else this.integrations.fail('offers', failure.code);
     await this.record(s, operation, started, reply, failure);
     if (failure !== null) throw failure;
     return (reply as ProviderReply<T>).value;
@@ -112,6 +117,7 @@ export class ProviderGateway {
     if (known !== undefined) return known;
     const created = new CircuitBreaker(DEFAULT_BREAKER, Date.now, (state) => this.logger.warn({ event: 'provider.circuit', provider: code, state }));
     this.breakers.set(code, created);
+    this.integrations.watch('offers', () => created.state());
     return created;
   }
 

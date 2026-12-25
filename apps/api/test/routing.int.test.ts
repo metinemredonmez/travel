@@ -22,6 +22,7 @@ import { type JobContext, JobRegistry, PermanentJobError } from '../src/platform
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { stubKey, stubPair, ValhallaStub } from './support/valhalla-stub.js';
+import { testMonitor } from './support/integrations.js';
 
 const DS1 = 'osm-tr-2026-12-12/valhalla-3.9.3';
 const DS2 = 'osm-tr-2027-01-09/valhalla-3.9.3';
@@ -42,7 +43,7 @@ const TARGETS = [BUNGALOW, CAMP, GLAMPING];
 const kadikoy = { cellStored: KADIKOY.stored, districtId: S.districtKadikoy };
 
 function service(): TravelTimes {
-  return new TravelTimes(loadConfig(process.env), new TravelTimeRepository(api.db));
+  return new TravelTimes(loadConfig(process.env), new TravelTimeRepository(api.db), testMonitor());
 }
 
 async function activate(version: string | null): Promise<void> {
@@ -333,7 +334,7 @@ test('ön hesap (worker): İstanbul ilçe merkezleri + son 30 günün hücreleri
     [old.stored, old.lon, old.lat],
   );
   stub.reset();
-  const handler = new TravelMatrixPrewarmHandler(config, repo, new JobRegistry());
+  const handler = new TravelMatrixPrewarmHandler(config, repo, new JobRegistry(), testMonitor());
   const r = await handler.run();
   // Kadıköy, Üsküdar, Beşiktaş (ilçe merkezi) + İzmit (son 30 gün); 40 günlük hücre ön hesaba girmez ve silinir.
   assert.equal(r.origins, 4);
@@ -383,14 +384,14 @@ test('ön hesap (worker): İstanbul ilçe merkezleri + son 30 günün hücreleri
   // Motor kapalıyken: hiçbir hücre hesaplanamazsa iş yeniden denenir.
   await asOwner('DELETE FROM geo.travel_time_cache');
   stub.mode = 'http500';
-  const failing = new TravelMatrixPrewarmHandler(config, repo, new JobRegistry());
+  const failing = new TravelMatrixPrewarmHandler(config, repo, new JobRegistry(), testMonitor());
   await assert.rejects(failing.handle({}, ctx()), /travel_prewarm_failed/);
 });
 
 test('ön hesap bütçesi ve devre: bütçe bitince kalan hücreler atlanır; rotalama kapalıyken yalnız saklama', async () => {
   const config = loadWorkerConfig(process.env);
   const repo = new TravelTimeRepository(worker.db);
-  const handler = new TravelMatrixPrewarmHandler(config, repo, new JobRegistry());
+  const handler = new TravelMatrixPrewarmHandler(config, repo, new JobRegistry(), testMonitor());
   const r = await handler.run(undefined, 0);
   assert.equal(r.computed, 0);
   assert.equal(r.skipped, r.origins);
@@ -400,7 +401,7 @@ test('ön hesap bütçesi ve devre: bütçe bitince kalan hücreler atlanır; ro
   await service().fromOrigin(kadikoy, [BUNGALOW]);
   await asOwner(`UPDATE geo.travel_time_cache SET computed_at = now() - interval '8 days', expires_at = now() - interval '1 day'`);
   useTestEnv({ ROUTING_PROVIDER: 'disabled' });
-  const off = new TravelMatrixPrewarmHandler(loadWorkerConfig(process.env), repo, new JobRegistry());
+  const off = new TravelMatrixPrewarmHandler(loadWorkerConfig(process.env), repo, new JobRegistry(), testMonitor());
   stub.reset();
   const o = await off.run();
   assert.equal(o.origins, 0);

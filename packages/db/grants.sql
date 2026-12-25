@@ -486,6 +486,9 @@ GRANT EXECUTE ON FUNCTION platform.record_job_run(text, text, text, integer, tex
   platform.record_job_snapshot(uuid, integer, boolean, jsonb), platform.claim_job_command(),
   platform.finish_job_command(uuid, boolean, text, integer) TO app_worker;
 GRANT EXECUTE ON FUNCTION platform.record_api_heartbeat(uuid, integer, boolean) TO app_api;
+-- Dış bağlantıların durumu (0082; ADM-12, A-16): her süreç yalnız kendi adına yazar; tabloyu yalnız panel okur.
+GRANT EXECUTE ON FUNCTION platform.record_api_integrations(uuid, jsonb) TO app_api;
+GRANT EXECUTE ON FUNCTION platform.record_worker_integrations(uuid, jsonb) TO app_worker;
 
 -- Admin süreci (ADM-S, 0060; 40 §8.7, 41 §16): `app_admin` yalnız admin kimliği, oturumu ve SSO girişimi tablolarına
 -- erişir. Rol ataması salt okunur: ADM-07 gelene kadar yalnız ilk kurulum fonksiyonu (migrator) yazar. Katalog, kullanıcı,
@@ -632,6 +635,9 @@ GRANT USAGE ON SCHEMA assistant TO app_admin;
 GRANT SELECT ON assistant.model_price, assistant.narration_breaker, assistant.service_state, assistant.v_admin_ai_call, assistant.v_admin_ai_spend TO app_admin;
 GRANT EXECUTE ON FUNCTION assistant.admin_add_price(uuid, uuid, text, text, text, bigint, bigint, bigint, bigint, numeric, text, timestamptz, uuid, text, text, inet),
   assistant.admin_close_breaker(uuid, integer, text, text, inet) TO app_admin;
+-- Entegrasyonlar ve güvenlik (0082, ADM-12; LOG-02, API-02): güvenlik olayı tablosu değil, IP'si maskeli ve adres özeti olmayan görünüm.
+GRANT SELECT ON platform.integration_state, platform.v_admin_security_event TO app_admin;
+GRANT EXECUTE ON FUNCTION platform.record_admin_integrations(uuid, jsonb) TO app_admin;
 -- Davetin kodunu ve e-postasını worker yazar (0079): adresi yalnız davet anında, tek kayıt için görür.
 GRANT EXECUTE ON FUNCTION identity.claim_waitlist_invite(uuid, bytea, text), identity.waitlist_invite_is_live(uuid) TO app_worker;
 -- Davet kodu iletinin şifreli yükünde gider (KEY-01). Worker bu sütunları zaten güncelleyebiliyordu; ekleme hakkı yeni bilgi açmaz.

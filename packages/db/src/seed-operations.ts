@@ -1,12 +1,14 @@
 // Yönetim panelinin işletim ekranları için örnek veri (ADM-10: A-14 sistem, A-19 gönderimler, A-20 raporlar; ADM-06: A-06 bildirimler;
-// ADM-09: A-11 sıralama taslağı, A-12 davet kodları ve bekleme listesi; ADM-08: A-08 destek örnekleri; ADM-11: A-15 AI çağrıları). Tesis, belge ve medya örnekleri `seed-catalog.ts` içindedir.
+// ADM-09: A-11 sıralama taslağı, A-12 davet kodları ve bekleme listesi; ADM-08: A-08 destek örnekleri; ADM-11: A-15 AI çağrıları;
+// ADM-12: A-16 güvenlik olayları). Tesis, belge ve medya örnekleri `seed-catalog.ts` içindedir.
 // Yalnız `local` ve `ci`: staging'de gerçek worker kendi kayıtlarını yazar, uydurma sayı onların arasına karışmaz.
 // `seed-synthetic.ts` ile aynı transaction'da çalışır; testlerin çağırdığı yalın fikstürde yoktur.
 //
 // - Adresler `synthetic.invalid` alan adında, numaralar atanamayan +90 000 aralığında: kimseye ulaşmaz (LOG-02).
-// - Sunucu ve kuyruk durumu (`service_heartbeat`, `queue_state`) bilerek YAZILMAZ: onlar anlık gerçektir, worker 15
-//   saniyede bir kendisi yazar. Uydurma "çalışıyor" bilgisi verilmez (EXC-01).
-// - Yeniden yükleme kendi satırlarını siler. İki ayrık: komut ve izin kayıtları silinemez (0063, 0061), bir kez yazılır;
+// - Sunucu, kuyruk ve dış bağlantı durumu (`service_heartbeat`, `queue_state`, `integration_state`) bilerek YAZILMAZ: onlar anlık
+//   gerçektir, süreçler kendileri yazar. Uydurma "çalışıyor" bilgisi verilmez (EXC-01).
+// - Yeniden yükleme kendi satırlarını siler. İki ayrık: komut ve izin kayıtları silinemez (0063, 0061), bir kez yazılır (güvenlik
+//   olayı da silinemez, son yedi günde örnek yoksa yazılır);
 //   günlük sayaçlar gerçek sayaçlarla aynı satırdadır, yalnız boş gün doldurulur.
 import { latLngToCell } from 'h3-js';
 import { SAMPLE_IDS, seedCatalogSamples, writeSampleMedia } from './seed-catalog.ts';
@@ -120,6 +122,7 @@ async function seedOperations(q: Q): Promise<void> {
   await beta(q);
   await support(q);
   await assistantCalls(q);
+  await security(q);
 }
 
 /** Örnek çağrıların sayaçtaki payı: bütün kullanıcılar (…0000) ve ziyaretçi havuzu (…0001). Bütçeden dönen çağrı sayılmaz. */
@@ -803,5 +806,61 @@ async function support(q: Q): Promise<void> {
     `INSERT INTO identity.deletion_request (id, subject_type, subject_id, requested_at, effective_at, channel, requested_by_admin_id, ticket_ref)
      VALUES ($1, 'user', $2, now() - interval '4 days', now() + interval '10 days', 'email', $3, 'DSK-ORNEK-1')`,
     [id(0x700012), SUPPORT_USERS[2], S.adminApprover],
+  );
+}
+
+/**
+ * Güvenlik olayları (ADM-12, A-16): her grup ve karar en az bir kez; tür, önem ve neden sunucunun yazdığıyla
+ * aynıdır. Tablo ekle-yalnızdır; son yedi günün örneği varken yenisi
+ * yazılmaz. Adresler belgeleme aralığındadır (RFC 5737, RFC 3849), adres özeti rastgele değil uydurma metnin özetidir (LOG-02).
+ */
+async function security(q: Q): Promise<void> {
+  type Event = readonly [type: string, severity: string, decision: string | null, reason: string | null, kind: string | null, actor: string | null, subject: string | null, ip: string, route: string | null, hours: number, details?: object];
+  const [elif, zeynep] = SUPPORT_USERS as [string, string];
+  const admin = S.adminApprover;
+  const events: readonly Event[] = [
+    // Aynı hesaba art arda yanlış şifre, sonra hız sınırı.
+    ...[1, 2, 3, 4, 5].map((n): Event => ['auth.admin_password.failed', 'low', 'deny', 'wrong_password', 'anonymous', null, 'panel-hesabi', '198.51.100.24', '/admin/v1/auth/password/login', 3 + n / 60]),
+    ['ratelimit.exceeded', 'info', 'deny', 'admin-password-account', 'anonymous', null, null, '198.51.100.24', '/admin/v1/auth/password/login', 3],
+    ['auth.admin_password.failed', 'low', 'deny', 'unknown_account', 'anonymous', null, 'baska-hesap', '203.0.113.7', '/admin/v1/auth/password/login', 52],
+    ['auth.admin_phone.failed', 'medium', 'deny', 'wrong_code', 'admin', admin, null, '203.0.113.41', '/admin/v1/auth/phone/verify', 74],
+    ['auth.otp.failed', 'low', 'deny', 'wrong', 'anonymous', null, 'uye-1', '203.0.113.90', '/v1/auth/otp/verify', 6.02],
+    ['auth.otp.failed', 'low', 'deny', 'wrong', 'anonymous', null, 'uye-1', '203.0.113.90', '/v1/auth/otp/verify', 6],
+    ['auth.otp.locked', 'medium', 'deny', 'wrong', 'anonymous', null, 'uye-1', '203.0.113.90', '/v1/auth/otp/verify', 5.98],
+    ['auth.oidc.failed', 'medium', 'deny', 'id_token_nonce', 'anonymous', null, null, '2001:db8:4f1:9::21', '/v1/auth/oidc/{provider}/callback', 101, { provider: 'google' }],
+    ['auth.login.succeeded', 'info', 'allow', 'email_code', 'user', elif, null, '203.0.113.15', '/v1/auth/otp/verify', 8],
+    ['auth.login.succeeded', 'info', 'allow', 'oidc_login', 'user', zeynep, null, '203.0.113.66', '/v1/auth/oidc/{provider}/callback', 30],
+    ['auth.refresh.reuse_detected', 'high', 'deny', 'reuse_detected', 'user', zeynep, null, '198.51.100.201', '/v1/auth/refresh', 14],
+    ['guest.merged', 'info', 'allow', null, 'user', elif, null, '203.0.113.15', '/v1/me/guest-memberships/claim', 60],
+    ['authz.admin.denied', 'low', 'deny', 'role', 'admin', admin, null, '203.0.113.41', '/admin/v1/ai/budget', 27],
+    ['invite.join.denied', 'medium', 'deny', 'unavailable', 'anonymous', null, null, '203.0.113.120', '/v1/invites/{token}/join', 80],
+    ['auth.csrf.rejected', 'low', 'deny', 'origin', 'anonymous', null, null, '198.51.100.77', '/v1/trips', 126],
+    ['ratelimit.exceeded', 'info', 'deny', 'radar-anon', 'anonymous', null, null, '198.51.100.150', '/v1/radar/searches', 20],
+    ['ratelimit.exceeded', 'info', 'deny', 'radar-anon', 'anonymous', null, null, '198.51.100.150', '/v1/radar/searches', 45],
+    ['captcha.verify', 'low', 'deny', 'rejected', 'anonymous', null, null, '198.51.100.150', '/v1/auth/otp/request', 44, { provider: 'turnstile' }],
+    ['captcha.verify', 'low', 'error', 'provider_error', 'anonymous', null, null, '203.0.113.118', '/v1/auth/otp/request', 170, { provider: 'turnstile' }],
+    ['ledger.payout_info.saved', 'info', 'allow', null, 'user', elif, null, '203.0.113.15', '/v1/me/payout-info', 70],
+    ['ledger.payout_info.viewed', 'info', 'allow', null, 'user', zeynep, null, '203.0.113.66', '/v1/trips/{tripId}/members/{memberId}/payout-info', 9, { tripId: id(0x700020), memberId: id(0x700021) }],
+    ['ledger.payout_info.viewed', 'low', 'deny', 'not_debtor', 'user', zeynep, null, '203.0.113.66', '/v1/trips/{tripId}/members/{memberId}/payout-info', 33, { tripId: id(0x700020), memberId: id(0x700021) }],
+    ['ledger.payout_info.viewed', 'info', 'allow', null, 'user', elif, null, '203.0.113.15', '/v1/trips/{tripId}/members/{memberId}/payout-info', 140, { tripId: id(0x700020), memberId: id(0x700022) }],
+    ['support.user.unmasked', 'medium', 'allow', null, 'admin', admin, null, '203.0.113.41', '/admin/v1/support/users/{userId}/unmask', 28, { userId: elif }],
+    ['support.user.unmasked', 'medium', 'allow', null, 'admin', admin, null, '203.0.113.41', '/admin/v1/support/users/{userId}/unmask', 118, { userId: zeynep }],
+    ['support.user.deletion_requested', 'medium', 'allow', null, 'admin', admin, null, '203.0.113.41', '/admin/v1/support/deletion-requests', 96, { userId: SUPPORT_USERS[2], deletionRequestId: id(0x700012) }],
+    ['identity.data_export.requested', 'info', 'allow', null, 'user', elif, null, '203.0.113.15', '/v1/me/export', 150],
+    ['admin.login_provider.changed', 'medium', 'allow', 'update', 'admin', admin, null, '203.0.113.41', '/admin/v1/integrations/login-providers/{provider}', 160, { provider: 'google', enabled: false, secretsChanged: true }],
+    ['outbound.target_rejected', 'high', 'deny', 'domain', 'anonymous', null, null, '203.0.113.200', '/r/{token}', 200],
+    ['invite.created', 'info', 'allow', null, 'user', elif, null, '203.0.113.15', '/v1/trips/{tripId}/invites', 220],
+  ];
+  const rows = events.map(([type, severity, decision, reason, kind, actor, subject, ip, route, hours, details], n) => ({
+    type, severity, decision, reason, kind, actor, subject, ip, route, seconds: Math.round(hours * 3600), details: details ?? null, request: `synthetic-olay-${String(n + 1)}`,
+  }));
+  await q(
+    `INSERT INTO platform.security_event (occurred_at, id, event_type, severity, actor_kind, actor_id, subject_hmac, peer_ip, route, decision, reason_code, request_id, details)
+     SELECT x.at, uuidv7(x.at - now()), r.type, r.severity, r.kind, r.actor, sha256(convert_to('synthetic-' || r.subject, 'UTF8')), r.ip, r.route, r.decision, r.reason, r.request, r.details
+       FROM jsonb_to_recordset($1::jsonb) AS r(type text, severity text, decision text, reason text, kind text, actor uuid, subject text, ip inet, route text, seconds integer, details jsonb, request text)
+      CROSS JOIN LATERAL (SELECT now() - make_interval(secs => r.seconds) AS at) x
+      WHERE to_regclass('platform.security_event_' || to_char(x.at AT TIME ZONE 'UTC', 'YYYY_MM')) IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM platform.security_event e WHERE e.request_id LIKE 'synthetic-olay-%' AND e.occurred_at > now() - interval '7 days')`,
+    [JSON.stringify(rows)],
   );
 }

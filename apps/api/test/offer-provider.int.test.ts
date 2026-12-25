@@ -20,6 +20,7 @@ import { JobRegistry } from '../src/platform/worker/jobs.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { stubBooking, ViatorStub } from './support/viator-stub.js';
+import { testMonitor } from './support/integrations.js';
 
 const DOMAIN = 'viator.com';
 const PARTNER = '01900000-0000-7000-8002-000000000001';
@@ -32,7 +33,7 @@ let sync: ProviderSyncHandler;
 
 /** Her testte taze geçit: devre kesicinin durumu süreç içindedir. */
 const build = (): void => {
-  const gateway = new ProviderGateway(worker.db, { integrationKeys: config.integrationKeys, offerProviderTestBaseUrl: stub.origin });
+  const gateway = new ProviderGateway(worker.db, { integrationKeys: config.integrationKeys, offerProviderTestBaseUrl: stub.origin }, testMonitor());
   const store = new ProviderStore(worker.db, gateway);
   requests = new ProviderRequestHandler(worker.db, gateway, store, new JobRegistry());
   sync = new ProviderSyncHandler(worker.db, gateway, store, new JobRegistry());

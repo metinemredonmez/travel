@@ -7,6 +7,7 @@
 // - Log'a yalnız sayılar ve hata kodları yazılır (URL sağlayıcı anahtarı taşır).
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { WeatherConfig, WorkerConfig } from '../../platform/config.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { WORKER_CONFIG } from '../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
 import { CircuitBreaker, DEFAULT_BREAKER } from '../../platform/circuit-breaker.js';
@@ -49,11 +50,13 @@ export class WeatherPrewarmHandler implements JobHandler<'weather-prewarm'>, OnM
     @Inject(WORKER_CONFIG) config: WorkerConfig,
     private readonly repository: ForecastRepository,
     private readonly registry: JobRegistry,
+    private readonly integrations: IntegrationMonitor,
   ) {
     this.config = config.weather;
     this.breaker = new CircuitBreaker(DEFAULT_BREAKER, Date.now, (state) => {
       if (state === 'open') this.logger.error({ event: 'weather.circuit_open', provider: 'open_meteo', process: 'worker' });
     });
+    integrations.watch('weather', () => this.breaker.state());
   }
 
   onModuleInit(): void {
@@ -103,10 +106,14 @@ export class WeatherPrewarmHandler implements JobHandler<'weather-prewarm'>, OnM
     try {
       const forecast = await fetchOpenMeteo(this.config, cell, { timeoutMs: PREWARM_TIMEOUT_MS, signal });
       this.breaker.success();
+      this.integrations.ok('weather');
       await this.repository.upsert(forecast);
       result.fetched += 1;
     } catch (err) {
-      if (err instanceof WeatherProviderError) this.breaker.failure();
+      if (err instanceof WeatherProviderError) {
+        this.breaker.failure();
+        this.integrations.fail('weather', err.code);
+      }
       result.failed += 1;
       this.logger.warn({
         event: 'weather.prewarm_cell_failed',

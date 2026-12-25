@@ -23,6 +23,7 @@ import { type Account, ADMIN_ORIGIN, adminHttp, browser, type Client, createAcco
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -139,7 +140,7 @@ before(async () => {
   const keys = { secretKek: process.env.EMAIL_SECRET_KEK as string, secretKekVersion: 1, addressHmacKey: process.env.EMAIL_ADDRESS_HMAC_KEY as string };
   const registry = { register: () => undefined } as unknown as JobRegistry;
   alerts = new ReportAlerts(worker.db, keys, new Outbox());
-  email = new EmailSendHandler(worker.db, { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: 'https://yonetim.ornek.app', retryBaseMs: 1 } as unknown as WorkerConfig, keys, transport, registry);
+  email = new EmailSendHandler(worker.db, { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: 'https://yonetim.ornek.app', retryBaseMs: 1 } as unknown as WorkerConfig, keys, transport, registry, testMonitor());
   fanout = new NotifyFanoutHandler(worker.db, registry, new NoticeMailer(keys, new Outbox()), new PushDispatcher(new DisabledPushTransport(), new Outbox()));
 
   // Önceki koşuların bildirimleri kuyruğun sırasını ve sayısını etkilemesin.

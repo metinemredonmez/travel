@@ -4,6 +4,7 @@ import { catalogCodesEn, catalogCodesTr } from './catalog-codes.ts';
 import { aiEn, aiTr } from './i18n-ai.ts';
 import { betaEn, betaTr } from './i18n-beta.ts';
 import { candidatesEn, candidatesTr } from './i18n-candidates.ts';
+import { integrationsEn, integrationsTr } from './i18n-integrations.ts';
 import { outboundEn, outboundTr } from './i18n-outbound.ts';
 import { providersEn, providersTr } from './i18n-providers.ts';
 import { reportsEn, reportsTr } from './i18n-reports.ts';
@@ -567,6 +568,7 @@ export const catalogTr = {
     reports: reportsTr,
     settings: settingsTr,
     ai: aiTr,
+    integrations: integrationsTr,
     ranking: rankingTr,
     beta: betaTr,
     support: supportTr,
@@ -1132,6 +1134,7 @@ export const catalogEn: CatalogMessages = {
     reports: reportsEn,
     settings: settingsEn,
     ai: aiEn,
+    integrations: integrationsEn,
     ranking: rankingEn,
     beta: betaEn,
     support: supportEn,

@@ -9,6 +9,7 @@ import { CaptchaGate } from '../../src/platform/captcha.js';
 import type { ApiConfig } from '../../src/platform/config.js';
 import type { RateLimiter } from '../../src/platform/rate-limit.js';
 import type { SecurityEvents } from '../../src/platform/security-events.js';
+import { testMonitor } from '../support/integrations.js';
 
 const enabled = {
   rateLimitKey: 'test-only-rate-limit-key-0123456789abcdef',
@@ -36,7 +37,7 @@ function gate(opts: { config?: ApiConfig; set?: () => Promise<string | null>; al
       return Promise.resolve();
     },
   } as unknown as SecurityEvents;
-  return { g: new CaptchaGate(opts.config ?? enabled, redis, limiter, security), calls };
+  return { g: new CaptchaGate(opts.config ?? enabled, redis, limiter, security, testMonitor()), calls };
 }
 
 const req = (): Request => ({ socket: { remoteAddress: '127.0.0.1' } }) as unknown as Request;

@@ -31,6 +31,7 @@ import {
   sha256,
   verifyIdToken,
 } from '../../platform/oidc-protocol.js';
+import { IntegrationMonitor } from '../../platform/integration-monitor.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { SecurityEvents } from '../../platform/security-events.js';
 import { ADMIN_CONFIG, DATABASE } from '../../platform/tokens.js';
@@ -118,6 +119,7 @@ export class AdminSso {
     private readonly sessions: AdminSessions,
     private readonly security: SecurityEvents,
     private readonly audit: AuditRecorder,
+    private readonly integrations: IntegrationMonitor,
   ) {}
 
   /** SSO kapalıysa (OIDC ayarı yok; Karar 30) her SSO ucu aynı yanıtı verir; girişim yazılmaz, IdP'ye istek gitmez. */
@@ -207,8 +209,10 @@ export class AdminSso {
         nowSec,
       });
       claims = await verifyIdToken(idToken, { provider, keys: this.keys, nonceHash: claim.nonceHash, nowSec });
+      this.integrations.ok('admin_sso');
     } catch (err) {
       if (!(err instanceof OidcError)) throw err;
+      this.integrations.settle('admin_sso', err.fault);
       await this.finish(this.db, input.attemptId, 'failed');
       throw this.failed(err.reason, req.admin ?? null);
     }

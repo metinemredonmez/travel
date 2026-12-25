@@ -11,6 +11,7 @@ import { PushSendHandler } from '../../src/modules/notifications/push-send.handl
 import { DisabledPushTransport, FilePushTransport, PushTransportError, pushTransport } from '../../src/modules/notifications/push-transport.js';
 import type { Outbox } from '../../src/platform/outbox.js';
 import type { JobRegistry } from '../../src/platform/worker/jobs.js';
+import { testMonitor } from '../support/integrations.js';
 
 const N = '0190a000-0000-7000-8000-00000000000c';
 const D = '0190a000-0000-7000-8000-00000000000d';
@@ -43,7 +44,7 @@ test('push kapalı (sağlayıcı seçilmedi): dağıtım olay yazmaz, iş gönde
   const outbox = { add: () => assert.fail('olay yazılmamalı') } as unknown as Outbox;
   assert.equal(await new PushDispatcher(off, outbox).enqueue(null as never, [{ id: N, recipient_user_id: D, type: 'poll_opened' }]), 0);
   const registry = { register: () => undefined } as unknown as JobRegistry;
-  const handler = new PushSendHandler(null as never, registry, off);
+  const handler = new PushSendHandler(null as never, registry, off, testMonitor());
   assert.equal(await handler.send({ notificationId: N, deviceId: D }), 'disabled');
   await assert.rejects(handler.send({ notificationId: 'x', deviceId: D }), /invalid_job_data/);
 });
