@@ -78,7 +78,7 @@ module.exports.image = async () => {
   expect('dış adres', await connects(fs.readFileSync(`${APP}/ip.txt`, 'utf8').trim()), false);
   expect('worker soketi', await opens(IMAGE_SOCKET), false);
   const seen = ['/etc/ornek', '/etc/ornek/deploy.conf', '/etc/ornek/worker.env', '/var/lib/ornek', MEDIA, `${MEDIA}/ortak`];
-  expect('sırlar ve medya', seen.filter((f) => can(() => (fs.statSync(f).isDirectory() ? fs.readdirSync(f) : fs.readFileSync(f)))), []);
+  expect('sırlar ve medya', seen.filter((f) => can(() => fs.readdirSync(f)) || can(() => fs.readFileSync(f))), []);
   expect('yazma', ['/etc', '/opt/ornek', APP, '/var/lib/ornek', '/run', '/'].filter((d) => canWrite(d, 'image')), []);
   expect('NoNewPrivs', /^NoNewPrivs:\s*1$/m.test(status), true);
   expect('süzgeç', /^Seccomp:\s*2$/m.test(status), true);

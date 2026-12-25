@@ -107,7 +107,7 @@ systemctl daemon-reload
 timeout 40 node -e "require('node:net').connect('/run/ornek-image.sock').on('close', () => process.exit(0)).resume()" || true
 sleep 1
 image_log="$(journalctl -o cat --no-pager -u 'ornek-image@*')"
-check "görsel birimi: içinden bütün denetimler" grep -q '^SONUC image hata=0 ' <<<"$image_log"
+check "görsel birimi: içinden bütün denetimler" grep -qE '^SONUC image hata=0( |$)' <<<"$image_log"
 check "görsel birimi: bellek tavanını çekirdek uygular" bash -c '! grep -q "tavan yok" <<<"$1" && grep -qi "oom" <<<"$1"' _ "$image_log"
 check "worker ayakta" systemctl is-active ornek-worker
 rm -r "/etc/systemd/system/ornek-image@.service.d"
