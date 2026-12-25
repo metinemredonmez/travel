@@ -1,7 +1,8 @@
 // `iys-sync` (15 dakikada bir; ACC-06 AC3; 6563 md. 11(5)). Pazarlama rızası satırlarını (onay ve ret) eskiden yeniye
 // İYS'ye aktarır. worker rıza tablosunu okuyamaz: bekleyen satırları `identity.due_iys_consents`, sonucu
 // `identity.mark_iys_consents` ile. Taşıyıcı kapalıysa (İYS bağlantısı yok) hiçbir şey yapmaz; satırlar bekler.
-// Parti hatası bütün partiyi `failed` yapar; sonraki çalışma yeniden dener. Log'a adres ve kimlik yazılmaz.
+// Partiye yanıt alınamazsa satırlar `unreachable` işaretlenir: sonraki çalışma yeniden dener ve deneme sayılmaz. İYS'nin geri
+// çevirdiği satır sayılır; beşincide karar panelde elle çözüm bekler (0087, G-26). Log'a adres ve kimlik yazılmaz.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
@@ -47,6 +48,7 @@ export class IysSyncHandler implements JobHandler<'iys-sync'>, OnModuleInit {
     if (rows.length === 0) return { synced: 0, failed: 0 };
     let accepted: string[] = [];
     let rejected: string[] = rows.map((r) => r.consent_id);
+    let answered = false;
     try {
       ({ accepted, rejected } = await this.transport.send(
         rows.map((r) => ({
@@ -57,17 +59,18 @@ export class IysSyncHandler implements JobHandler<'iys-sync'>, OnModuleInit {
           channel: r.channel === 'mobile' ? 'mobile' : 'web',
         })),
       ));
+      answered = true;
       this.integrations.ok('iys');
     } catch (err) {
       this.integrations.fail('iys', 'transport_error');
       this.logger.warn({ event: 'iys_sync.transport_error', error: (err as Error).name, batch: rows.length });
     }
     const synced = await this.mark(accepted, 'synced');
-    const failed = await this.mark(rejected, 'failed');
+    const failed = await this.mark(rejected, answered ? 'failed' : 'unreachable');
     return { synced, failed };
   }
 
-  private async mark(ids: readonly string[], status: 'synced' | 'failed'): Promise<number> {
+  private async mark(ids: readonly string[], status: 'synced' | 'failed' | 'unreachable'): Promise<number> {
     if (ids.length === 0) return 0;
     const { rows } = await sql<{ n: number }>`
       SELECT identity.mark_iys_consents(${sql.val(ids)}::uuid[], ${status}) AS n`.execute(this.db);

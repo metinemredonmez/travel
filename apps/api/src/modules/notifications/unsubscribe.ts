@@ -22,6 +22,11 @@ export function unsubscribeTokenHash(token: string): Buffer {
   return createHash('sha256').update(token, 'utf8').digest();
 }
 
+/** Retin hangi iletiden geldiği (G-28): şablon ve İstanbul günü. Adres, kişi ya da ileti kimliği taşımaz (LOG-02). */
+export function unsubscribeMessageRef(template: string, now: Date = new Date()): string {
+  return `${template}:${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(now)}`;
+}
+
 export interface UnsubscribeLinks {
   /** İnsan için sayfa: token `#` sonrasında. */
   page: string;

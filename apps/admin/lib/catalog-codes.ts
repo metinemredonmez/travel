@@ -139,11 +139,13 @@ export const catalogCodesTr: CatalogCodes = {
     'outbound.provider.update': 'Sağlayıcı ayarı değiştirildi', 'outbound.provider.request': 'Sağlayıcıya istek gönderildi', 'outbound.provider.link': 'Sağlayıcı ürünü bağlandı',
     'catalog.report.official_notice': 'Resmî yazı eklendi', 'catalog.report.start': 'Bildirim üstlenildi', 'catalog.report.assign': 'Bildirim devredildi', 'catalog.report.close': 'Bildirim sonuçlandı',
     'research.rule.create': 'Aday kuralı eklendi', 'research.rule.update': 'Aday kuralı değiştirildi', 'research.rule.delete': 'Aday kuralı silindi', 'research.rule.run': 'Aday kuralı elle çalıştırıldı',
+    'identity.iys.retry': 'İYS kararı yeniden sıraya alındı', 'identity.iys.request_void': 'İYS kararını geçersiz sayma istendi', 'identity.iys.approve_void': 'İYS kararı geçersiz sayıldı', 'identity.iys.reject_void': 'İYS kararı talebi kapatıldı',
+    'identity.marketing.lookup': 'Adresin pazarlama iznine bakıldı',
     'research.candidate.reject': 'Aday reddedildi', 'research.candidate.restore': 'Aday geri alındı', 'research.candidate.convert': 'Aday taslağa dönüştürüldü',
   },
   auditObject: {
     place: 'Tesis', unit: 'Birim', experience: 'Aktivite', season: 'Sezon', contact: 'İletişim kanalı', contact_channel: 'İletişim kanalı', license: 'Belge', price: 'Fiyat gözlemi',
-    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', provider: 'Sağlayıcı', provider_request: 'Sağlayıcı isteği', provider_product: 'Sağlayıcı ürünü', candidate: 'Aday tesis', report: 'Bildirim', holiday: 'Tatil', nature_alert: 'Doğa uyarısı',
+    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', provider: 'Sağlayıcı', provider_request: 'Sağlayıcı isteği', provider_product: 'Sağlayıcı ürünü', candidate: 'Aday tesis', report: 'Bildirim', holiday: 'Tatil', nature_alert: 'Doğa uyarısı', consent_record: 'İzin kararı', email_address: 'E-posta adresi',
   },
   auditVerb: {
     create: 'eklendi', add: 'eklendi', update: 'değiştirildi', delete: 'silindi', put: 'kaydedildi', suspend: 'yayından kaldırıldı', archive: 'arşivlendi', submit: 'onaya gönderildi', approve: 'onaylandı',
@@ -251,11 +253,13 @@ export const catalogCodesEn: CatalogCodes = {
     'outbound.provider.update': 'Provider setting changed', 'outbound.provider.request': 'Request sent to the provider', 'outbound.provider.link': 'Provider product linked',
     'catalog.report.official_notice': 'Official notice added', 'catalog.report.start': 'Report taken', 'catalog.report.assign': 'Report handed over', 'catalog.report.close': 'Report settled',
     'research.rule.create': 'Candidate rule added', 'research.rule.update': 'Candidate rule changed', 'research.rule.delete': 'Candidate rule deleted', 'research.rule.run': 'Candidate rule run by hand',
+    'identity.iys.retry': 'IYS decision queued again', 'identity.iys.request_void': 'Voiding of IYS decision requested', 'identity.iys.approve_void': 'IYS decision voided', 'identity.iys.reject_void': 'IYS void request closed',
+    'identity.marketing.lookup': 'Marketing consent of an address viewed',
     'research.candidate.reject': 'Candidate rejected', 'research.candidate.restore': 'Candidate decision undone', 'research.candidate.convert': 'Candidate turned into a draft',
   },
   auditObject: {
     place: 'Place', unit: 'Unit', experience: 'Activity', season: 'Season', contact: 'Contact channel', contact_channel: 'Contact channel', license: 'Licence', price: 'Price observation',
-    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', provider: 'Provider', provider_request: 'Provider request', provider_product: 'Provider product', candidate: 'Place candidate', report: 'Report', holiday: 'Holiday', nature_alert: 'Nature alert',
+    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', provider: 'Provider', provider_request: 'Provider request', provider_product: 'Provider product', candidate: 'Place candidate', report: 'Report', holiday: 'Holiday', nature_alert: 'Nature alert', consent_record: 'Consent decision', email_address: 'Email address',
   },
   auditVerb: {
     create: 'added', add: 'added', update: 'changed', delete: 'deleted', put: 'saved', suspend: 'taken offline', archive: 'archived', submit: 'submitted for approval', approve: 'approved',

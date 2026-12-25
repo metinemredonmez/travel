@@ -2302,6 +2302,21 @@ Oturumsuz birinin veri okuyabildiği ya da değiştirebildiği bir açık bulunm
 
 ---
 
+## 39. Takılan İYS kararı, telefon bildirimi listesi ve adrese göre izin (G-07, G-26, G-28; 25.12.2026)
+
+Yerel panelde örnek veriyle gezildi (`/gonderimler`). Ekran görüntüleri: `docs/denetim/2026-12-25/g-26-1…4`.
+
+| Adım | Sonuç |
+|---|---|
+| Özet kartları | Dört kanal kartı veriyle geldi; İYS kartında "Elle çözüm bekleyen" sayısı görünüyor |
+| Telefon bildirimi sekmesi | Liste, süzgeç ve ayrıntı açıldı; alıcı maskeli, bildirim metni yok |
+| İYS sekmesi, takılan karar | Ayrıntı: 5 deneme, bekleyen sonraki karar 1. "Yeniden dene" gerekçe ve yeniden doğrulama istedi, tamamlandı; satır "Aktarılacak" oldu, denetim kaydında `identity.iys.retry` |
+| Adrese göre izin | Boş alan uyarısı, sonra maskeli sonuç; sorgu denetim kaydında `identity.marketing.lookup` |
+| Editör rolü | "Bu ekran için rolünüz yok" |
+| Ağ ve konsol | Hata yok |
+
+Tarayıcıda denenmedi: geçersiz sayma talebi ve ikinci yöneticinin onayı (API testinde doğrulandı: `admin-consents.int`). Gerçek İYS ve Expo gönderimi yapılmadı.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

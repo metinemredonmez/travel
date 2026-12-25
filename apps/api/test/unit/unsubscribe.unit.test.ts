@@ -9,6 +9,7 @@ import {
   newUnsubscribeToken,
   UNSUBSCRIBE_TOKEN_PATTERN,
   unsubscribeLinks,
+  unsubscribeMessageRef,
   unsubscribeTokenHash,
   withUnsubscribeFooter,
 } from '../../src/modules/notifications/unsubscribe.js';
@@ -32,6 +33,11 @@ test('bağlantılar sabit origin’den: sayfada token # sonrasında, tek tıkla 
   for (const bad of ['', `${token}x`, `${token.slice(1)}/`, `../${token.slice(3)}`, `${token.slice(0, 42)}\n`]) {
     assert.throws(() => unsubscribeLinks('https://travel.example', bad), /unsubscribe_token_invalid/, JSON.stringify(bad));
   }
+});
+
+test('retin iletisi (G-28): şablon ve İstanbul günü; veritabanının kabul ettiği biçim', () => {
+  assert.equal(unsubscribeMessageRef('monthly_news', new Date('2026-12-20T21:30:00Z')), 'monthly_news:2026-12-21');
+  assert.match(unsubscribeMessageRef('account_deletion_scheduled'), /^[a-z0-9_]{1,40}:[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
 });
 
 test('metin sonuna ret yolu eklenir; konu değişmez, gövde korunur', () => {

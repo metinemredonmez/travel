@@ -78,7 +78,7 @@ GRANT EXECUTE ON FUNCTION identity.join_waitlist(text, text, text, boolean, text
 -- yük yazamaz). Bağlantıyla ret ve hesap ayarındaki ret adrese uygulanır; token tablosuna yetki yok. 0059 (D5-07):
 -- bağlantı yalnız konunun kendi adresine giden iletiye üretilir; hesap ayarındaki ret yalnız oturumdaki kullanıcının
 -- kendi hesabı için çalışır. İkisinin ortak iç fonksiyonu (`apply_marketing_withdrawal`) hiçbir uygulama rolüne açık değil.
-GRANT EXECUTE ON FUNCTION identity.issue_marketing_unsubscribe(text, uuid, text, bytea),
+GRANT EXECUTE ON FUNCTION identity.issue_marketing_unsubscribe(text, uuid, text, bytea, text),
   identity.unsubscribe_marketing(bytea, text), identity.withdraw_marketing(text, uuid, text, text) TO app_api;
 -- Cihaz bağlama kodu (GRP-14, PRD §6.5): api üretir, okur, yalnız tüketim ve iptal sütunlarını günceller. Kodun ham
 -- değeri saklanmaz (HMAC); ekleme ve güncelleme kuralları tetikleyicide (0020).
@@ -467,6 +467,8 @@ GRANT EXECUTE ON FUNCTION identity.due_account_deletions(integer), identity.purg
 -- bekleyen pazarlama satırlarını yalnız bu fonksiyonlarla görür; yalnız aktarım durumunu yazar.
 GRANT EXECUTE ON FUNCTION identity.due_iys_consents(integer), identity.mark_iys_consents(uuid[], text),
   identity.marketing_email_allowed(text) TO app_worker;
+-- Telefon bildiriminin sonucu (0087, G-07): worker satırı yalnız bu fonksiyonla yazar, tabloyu okuyamaz.
+GRANT EXECUTE ON FUNCTION notifications.record_push(uuid, uuid, text, text) TO app_worker;
 -- 0059 (D5-07, D5-09): taşıyıcıya devirden hemen önce bağlantının bu alıcıya ait olduğu ve adresin güncel kararı.
 GRANT EXECUTE ON FUNCTION identity.marketing_delivery_check(text, bytea) TO app_worker;
 
@@ -607,7 +609,11 @@ GRANT SELECT ON platform.job_run, platform.queue_state, platform.service_heartbe
 GRANT EXECUTE ON FUNCTION platform.admin_job_command(uuid, text, text, uuid, text, text, inet) TO app_admin;
 -- ADM-10 parça 2 (0070, A-19): gönderim kutuları yalnız maskeli alıcı döndüren fonksiyonlarla; tablolara yetki yok.
 GRANT EXECUTE ON FUNCTION platform.admin_delivery_summary(), platform.admin_email_deliveries(text, text, text, uuid, integer),
-  platform.admin_sms_deliveries(text, uuid, integer), platform.admin_iys_deliveries(text, bigint, integer) TO app_admin;
+  platform.admin_sms_deliveries(text, uuid, integer), platform.admin_iys_deliveries(text, bigint, integer, uuid),
+  platform.admin_push_deliveries(text, uuid, integer) TO app_admin;
+-- Takılan İYS kararı ve adrese göre pazarlama kararı (0087; G-07, G-26): aktör oturumdan, denetim kaydı fonksiyonda.
+GRANT EXECUTE ON FUNCTION identity.admin_iys_command(uuid, uuid, text, text, text, inet),
+  identity.admin_marketing_lookup(uuid, text, text, inet) TO app_admin;
 -- ADM-10 parça 3 (0071, A-20): analitik ve talep yalnız toplu sayı döndüren fonksiyonlarla; tablolara yetki yok.
 GRANT EXECUTE ON FUNCTION platform.admin_north_star(integer), platform.admin_analytics_counters(integer),
   platform.admin_analytics_consented(integer), platform.admin_search_demand(integer, integer) TO app_admin;

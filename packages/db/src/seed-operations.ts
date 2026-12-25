@@ -67,6 +67,8 @@ async function clearOperations(q: Q): Promise<void> {
               OR job_id IN (SELECT e.id::text FROM notifications.email_outbox e WHERE e.dedupe_key LIKE 'synthetic-%')`);
   await q(`DELETE FROM notifications.email_outbox WHERE dedupe_key LIKE 'synthetic-%'`);
   await q('DELETE FROM notifications.sms_outbox WHERE to_number LIKE $1', [`${PHONE}%`]);
+  await q('DELETE FROM notifications.notification WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  await q('DELETE FROM notifications.device_token WHERE id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM platform.retention_run WHERE id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM catalog.report WHERE id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM catalog.nature_alert WHERE id::text LIKE $1', [`${PREFIX}%`]);
@@ -390,10 +392,47 @@ async function deliveries(q: Q): Promise<void> {
     `INSERT INTO identity.consent_record (id, subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status, iys_synced_at)
      SELECT v.id, 'user', v.u, 'marketing_email', v.action, 'pazarlama', '1', v.channel, v.status, CASE WHEN v.status = 'synced' THEN now() END
        FROM (VALUES ($1::uuid, $4::uuid, 'granted', 'web', 'synced'), ($2::uuid, $5::uuid, 'granted', 'mobile', 'failed'),
-                    ($3::uuid, $4::uuid, 'withdrawn', 'web', 'pending')) AS v(id, u, action, channel, status)
+                    ($3::uuid, $4::uuid, 'withdrawn', 'web', 'pending'), ($6::uuid, $7::uuid, 'granted', 'web', 'failed'),
+                    ($8::uuid, $7::uuid, 'withdrawn', 'web', 'pending')) AS v(id, u, action, channel, status)
      ON CONFLICT (id) DO NOTHING`,
-    [id(0x301), id(0x302), id(0x303), USERS[0], USERS[1]],
+    [id(0x301), id(0x302), id(0x303), USERS[0], USERS[1], id(0x305), USERS[2], id(0x306)],
   );
+  // Elle çözüm bekleyen iki karar (0087): birinde geçersiz sayma talebi açık, öbürü kişinin sonraki kararını bekletiyor.
+  await q(
+    `INSERT INTO identity.iys_case (consent_id, attempts, last_attempt_at, void_requested_by_admin_id, void_requested_at, void_reason)
+     VALUES ($1, 5, now() - interval '3 hours', $3, now() - interval '2 hours', '[TEST] Adres kapanmış, İYS kabul etmiyor.'), ($2, 5, now() - interval '5 hours', NULL, NULL, NULL)
+     ON CONFLICT (consent_id) DO NOTHING`,
+    [id(0x302), id(0x305), S.adminApprover],
+  );
+  await pushes(q);
+}
+
+/** Telefon bildirimleri (0087): her sonuç en az bir kez. Cihaz anahtarı uydurmadır, hiçbir telefona gitmez. */
+async function pushes(q: Q): Promise<void> {
+  await q(
+    `INSERT INTO notifications.device_token (id, user_id, platform, provider, token, token_sha256, app_version, created_at, last_seen_at, revoked_at)
+     SELECT v.id, v.u, v.platform, 'expo', v.token, sha256(convert_to(v.token, 'UTF8')), '1.0.0', now() - interval '20 days', now() - interval '1 day', CASE WHEN v.gone THEN now() - interval '1 day' END
+       FROM (VALUES ($1::uuid, $3::uuid, 'ios', 'ornek-cihaz-1', false), ($2::uuid, $4::uuid, 'android', 'ornek-cihaz-2', true)) AS v(id, u, platform, token, gone)`,
+    [id(0x900001), id(0x900002), USERS[0], USERS[1]],
+  );
+  // [sıra, kişi, tür, başlık, durum, deneme, hata, kaç dk önce]
+  const rows: readonly (readonly [number, 0 | 1, string, string, string, number, string | null, number])[] = [
+    [1, 0, 'poll_opened', 'Oylama açıldı', 'sent', 1, null, 35], [2, 0, 'trip_reminder', 'Gezi yaklaşıyor', 'sent', 2, null, 180],
+    [3, 0, 'nature_alert', 'Doğa uyarısı', 'failed', 5, 'send_failed', 420], [4, 0, 'poll_closing_soon', 'Oylama bitiyor', 'skipped', 1, null, 900],
+    [5, 1, 'booking_deadline', 'Rezervasyonun son günü', 'revoked', 1, null, 1440],
+  ];
+  for (const [n, who, type, title, status, attempts, error, ago] of rows) {
+    await q(
+      `INSERT INTO notifications.notification (id, recipient_user_id, type, title, body, dedupe_key, created_at)
+       VALUES ($1, $2, $3, $4, '[TEST] Örnek bildirim.', 'synthetic-push-' || $5::text, now() - $6::interval)`,
+      [id(0x900100 + n), USERS[who], type, title, n, `${ago} minutes`],
+    );
+    await q(
+      `INSERT INTO notifications.push_delivery (id, notification_id, device_id, status, attempts, error_code, created_at, updated_at)
+       VALUES (uuidv7(-$6::interval), $1, $2, $3, $4::integer, $5, now() - $6::interval, now() - $6::interval + make_interval(mins => $4::integer - 1))`,
+      [id(0x900100 + n), id(who === 0 ? 0x900001 : 0x900002), status, attempts, error, `${ago} minutes`],
+    );
+  }
 }
 
 /** North Star (PRD §13): son sekiz haftada kararlaşmış, en az üç kişinin geldiği grup planları. */

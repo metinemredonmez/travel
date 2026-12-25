@@ -88,6 +88,16 @@ test('kalıcı iş hatalarının okunur nedeni var', () => {
   for (const [lang, c] of languages) for (const code of thrown) assert.ok(Object.hasOwn(c['reasons'] ?? {}, code), `${lang}.reasons.${code} yok`);
 });
 
+test('her bildirim türünün ve telefon bildirimi hatasının panelde adı var (A-19)', async () => {
+  const notices = [...(/export type NoticeType =([\s\S]*?);/.exec(readFileSync(at('apps/api/src/modules/notifications/notice-text.ts'), 'utf8'))?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1] as string);
+  const push = readFileSync(at('apps/api/src/modules/notifications/push-transport.ts'), 'utf8');
+  const codes = ['send_failed', ...[...push.matchAll(/PushTransportError\('([a-z_]+)'\)/g)].map((m) => m[1] as string)];
+  const { consentsTr, consentsEn } = (await import(new URL('../../../../admin/lib/i18n-consents.ts', import.meta.url).href)) as Record<'consentsTr' | 'consentsEn', { notices: Record<string, string> }>;
+  assert.ok(notices.length >= 22 && codes.length >= 3, `${notices.length} tür, ${codes.length} hata okundu`);
+  for (const texts of [consentsTr, consentsEn]) assert.deepEqual(Object.keys(texts.notices).sort(), [...notices].sort());
+  for (const [lang, c] of languages) for (const code of codes) assert.ok(Object.hasOwn(c['reasons'] ?? {}, code), `${lang}.reasons.${code} yok`);
+});
+
 test('tesis, belge, medya ve bildirim eylemlerinin denetim kaydında okunur adı var (A-03)', async () => {
   const catalog = (await import(new URL('../../../../admin/lib/catalog-codes.ts', import.meta.url).href)) as {
     catalogCodesTr: Codes;

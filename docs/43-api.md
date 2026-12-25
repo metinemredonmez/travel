@@ -1663,6 +1663,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 - Hiç kayıt yokken ret satır yazmaz (varsayılan kapalı). Aydınlatma okundu, analitik ve pazarlama ayrı satırlardır; pazarlama satırı `pending` doğar. Aynı istek tekrar edilince satır ve denetim kaydı oluşmaz. Pazarlama geri alınınca tek yeni satır yazılır. `getMe` aynı durumu gösterir. Yanıt `Cache-Control: private, no-store`.
 - Pazarlama kategorisindeki e-posta: rıza hiç yoksa ya da geri alındıysa `suppressed` kapanır, gönderilmez; rıza varken gider. Askıdaki hesap ve bilinmeyen adres için izin yok.
 - İYS işi satırları eskiden yeniye onay ve ret olarak verir; analitik satırı gitmez. Reddedilen satır ve parti hatası `failed` kalır, sonraki çalışmada yeniden gider; `synced` satır bir daha değişmez. Kapalı taşıyıcı hiçbir şey yapmaz. Hesabı silinen konunun bekleyen satırı `not_applicable` olur.
+- **Takılan karar (G-26, 25.12.2026, 0087):** İYS bir kararı beş kez geri çevirirse karar elle çözüm bekler (panel A-19), aynı adresin sonraki kararları da onu bekler. İYS'ye ulaşılamayan deneme sayılmaz. İYS'nin kendi sıralama kuralı doğrulanamadı **[HUKUK-UZMAN]**.
 - Rıza kaydı ekle-yalnızdır: sahip rolü de satırı değiştiremez ve silemez; aydınlatma ve analitik satırında İYS durumu yazılamaz. worker tabloyu okuyamaz; api İYS fonksiyonlarını çağıramaz.
 - Testler: `apps/api/test/consents.int.test.ts` (2), `apps/api/test/worker.int.test.ts` ("pazarlama iletisi (ACC-06 AC3)", zamanlayıcı listesi), `apps/api/test/unit/platform.unit.test.ts` (yapılandırma), `packages/db/test/migrations.int.test.ts` ("rıza ve İYS (ACC-06)", yetki envanteri).
 
@@ -1675,6 +1676,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 - AC1'in "ilk AI kullanımında aydınlatma" parçası AI diliminde (`ai_processing`, `cross_border_transfer` amaçları tabloda hazır).
 - Bekleme listesindeki pazarlama onayı (`POST /v1/waitlist`, ACC-03 AC3): uç BE-A G-01'de yazıldı. Codex denetimi 4 (D4-04, migration 0055) sonrası onay bir istek olarak saklanır (`marketing_requested_at`), rıza kaydı yazılmaz ve İYS'ye gitmez. Yanıt yeni ve listedeki adreste aynı gövde ve en az 250 ms.
 - **Çift onay (sahip kararı 18.12.2026, migration 0056):** istekte adrese tek kullanımlık onay bağlantısı gider (`/bekleme/onay#<token>`, 7 gün; listedeki onaylanmamış adrese 24 saatte bir). Web sayfası token'ı `#` sonrasından okur ve yalnız "Onaylıyorum" tıklamasıyla `POST /v1/waitlist/marketing-confirmation` çağırır (e-posta tarayıcısının ön yüklemesi onay veremez). Onay pazarlama rızasını istekteki metin sürümüyle yazar ve İYS kuyruğuna koyar. **[HUKUK-UZMAN]** İYS'ye bildirilecek onayın ispatı için bu kaydın (istek anı, onay anı, metin sürümü, kanal) yeterli olup olmadığı uzmana sorulmalı.
+- **Reddedenin yeniden istemesi (G-28, 25.12.2026, 0087):** son kararı ret olan onaylı adres bekleme listesinden yeniden pazarlama isterse onay bağlantısı bir kez daha gider, en çok 7 günde bir (Varsayım). Yanıt her durumda aynıdır; izin yalnız bağlantı tıklanınca döner. **[HUKUK-UZMAN]** Bağlantıyla yazılan ret hangi iletiden geldiğini taşır (`şablon:gün`; kişisel veri yok).
 
 **Öneri (ACC-06):**
 
@@ -3196,7 +3198,9 @@ Kod: `apps/api/src/modules/backoffice/system.controller.ts`, `deliveries.control
 | `GET /admin/v1/system/job-commands` | Verilen komutlar ve sonuçları |
 | `GET /admin/v1/system/retention` | Saklama adımları: son çalışma, etkilenen satır, son 7 günün hatası |
 | `POST /admin/v1/system/queues/{queue}/commands` | 202; `pause`, `resume`, `run_now`, `retry_failed`, `retry_job` (`jobRunId` ile). Yeniden doğrulama ve gerekçe ister |
-| `GET /admin/v1/deliveries/summary`, `emails`, `sms`, `iys` | Sayılar ve maskeli alıcıyla listeler; push yalnız sayı |
+| `GET /admin/v1/deliveries/summary`, `emails`, `sms`, `iys`, `push` | Sayılar ve maskeli alıcıyla listeler. `push` (25.12.2026, 0087): bildirim ve cihaz başına sonuç, metin yok |
+| `POST /admin/v1/deliveries/iys/{consentId}/commands` | İYS'nin beş kez geri çevirdiği karar (`needsDecision`): `retry`, `request_void`, `approve_void`, `reject_void`. Yeniden doğrulama ve gerekçe ister; geçersiz saymayı isteyen onaylayamaz (403 `four-eyes-violation`) (25.12.2026, 0087) |
+| `POST /admin/v1/deliveries/marketing-decision` | Tam adresle son pazarlama kararları; adres gövdede gider, maskeli döner, her sorgu denetim kaydına yazılır (25.12.2026, 0087) |
 | `GET /admin/v1/analytics/summary`, `demand` | Haftalık karar verilmiş plan, olay sayaçları; talep haritası |
 
 - **Komut akışı.** Panel komutu veritabanına yazar (denetim kaydı aynı transaction'da, LOG-01), worker 2 saniyede bir alır ve uygular, sonucu sabit kodla yazar. 10 dakikada alınmayan komut `expired`, 5 dakikada sonuçlanmayan `failed` olur. Aynı kuyruk ve tür için tek açık komut (409 `invalid-state`).

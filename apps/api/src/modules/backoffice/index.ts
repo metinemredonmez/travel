@@ -30,6 +30,7 @@ import { NatureAlertsAdminController } from './catalog/nature-alerts.controller.
 import { PlacesController } from './catalog/places.controller.js';
 import { PricesController } from './catalog/prices.controller.js';
 import { RevisionsController } from './catalog/revisions.controller.js';
+import { ConsentsController } from './consents.controller.js';
 import { DeliveriesController } from './deliveries.controller.js';
 import { IntegrationsController } from './integrations/integrations.controller.js';
 import { SecurityEventsController } from './integrations/security-events.controller.js';
@@ -66,6 +67,7 @@ export { hasMfa } from './admin-sso.js';
     AdminSocialController,
     // ADM-10: sistem durumu ve kuyruk komutları, gönderim kutuları, toplu raporlar.
     SystemController,
+    ConsentsController,
     DeliveriesController,
     AnalyticsController,
     // ADM-01, ADM-02: tesis taslağı, alt öğeler, fiyat gözlemi, belge ve dört göz onayı.

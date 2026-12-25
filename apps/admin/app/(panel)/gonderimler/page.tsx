@@ -1,13 +1,17 @@
 'use client';
-// A-19 Gönderimler (ADM-10): e-posta, SMS, telefon bildirimi ve İYS aktarımı. Alıcı veritabanında maskelenir; konu,
+// A-19 Gönderimler (ADM-10; G-07, G-26): e-posta, SMS, telefon bildirimi, İYS aktarımı ve adrese göre pazarlama izni. Alıcı veritabanında maskelenir; konu,
 // metin, kod ve bağlantı panele hiç gelmez (LOG-02). Yeniden deneme e-posta kuyruğuna komut yazar (gerekçe, yeniden
 // doğrulama ve denetim kaydı orada).
 import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { PhoneIcon } from '@/components/brand-marks';
+import { ConsentLookup } from '@/components/deliveries/consent-lookup';
+import { Iys } from '@/components/deliveries/iys';
+import { Push } from '@/components/deliveries/push';
+import { CsvButton } from '@/components/deliveries/shared';
 import { Card, type Column, DataTable, Drawer, FieldRow, Icons, PageHeader, Pill, Tabs, type Tone } from '@/components/ingot/shell/kit';
 import { CommandDialog, type CommandTarget, FilterSelect, LoadFailed, PagedList } from '@/components/ops-ui';
-import { api, type DeliverySummary, type EmailDelivery, type IysDelivery, type SmsDelivery } from '@/lib/api';
+import { api, type DeliverySummary, type EmailDelivery, type SmsDelivery } from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
 import { useI18n } from '@/lib/i18n';
 import { label, reasonText } from '@/lib/ops-codes';
@@ -16,11 +20,10 @@ import { useHash } from '@/lib/use-hash';
 import { usePages } from '@/lib/use-pages';
 import { useAutoRefresh } from '@/lib/use-refresh';
 
-const TABS = ['e-posta', 'sms', 'iys'] as const;
+const TABS = ['e-posta', 'sms', 'telefon', 'iys', 'adres'] as const;
 type TabId = (typeof TABS)[number];
 const EMAIL_TONE: Record<EmailDelivery['status'], Tone> = { pending: 'warn', sending: 'warn', sent: 'pos', failed: 'neg', suppressed: 'neutral', expired: 'neutral' };
 const SMS_TONE: Record<SmsDelivery['status'], Tone> = { queued: 'warn', sending: 'warn', sent: 'pos', failed: 'neg', expired: 'neutral' };
-const IYS_TONE: Record<IysDelivery['status'], Tone> = { pending: 'warn', synced: 'pos', failed: 'neg', not_applicable: 'neutral' };
 /** Panel giriş SMS'inin şablonları e-posta süzgecinde yer almaz. */
 const SMS_TEMPLATES = new Set(['admin_login_code', 'admin_provider_test']);
 
@@ -70,11 +73,13 @@ export default function DeliveriesPage() {
       {!failed && summary === null && <p className="ig-muted text-sm">{m.common.loading}</p>}
       {summary && <Summary s={summary} />}
       <div className="my-4">
-        <Tabs<TabId> label={t.title} value={tab} onChange={(id) => go(id)} items={TABS.map((id) => ({ id, label: t.tabs[id] }))} />
+        <Tabs<TabId> label={t.title} value={tab} onChange={(id) => go(id)} items={TABS.map((id) => ({ id, label: id === 'telefon' ? m.catalog.consents.tabPush : id === 'adres' ? m.catalog.consents.tabLookup : t.tabs[id] }))} />
       </div>
       {tab === 'e-posta' && <Emails tick={tick} onSent={refresh} />}
       {tab === 'sms' && <Sms tick={tick} />}
-      {tab === 'iys' && <Iys tick={tick} />}
+      {tab === 'telefon' && <Push tick={tick} />}
+      {tab === 'iys' && <Iys tick={tick} onChanged={refresh} />}
+      {tab === 'adres' && <ConsentLookup />}
       <p className="ig-muted mt-3 text-xs">{t.masked}</p>
     </>
   );
@@ -117,6 +122,7 @@ function Summary({ s }: { s: DeliverySummary }) {
           icon={<Icons.Certificate size={16} />} title={t.iys} failed={s.iys.failed} label={t.failed}
           rows={[
             [t.synced24h, number(s.iys.synced24h)],
+            [m.catalog.consents.heldCount, number(s.iys.held)],
             [t.pending, number(s.iys.pending)],
             ...(s.iys.pending + s.iys.failed > 0 ? [[t.oldest, m.ops.duration(s.iys.oldestPendingSeconds)] as [string, string]] : []),
           ]}
@@ -152,16 +158,6 @@ function Channel({ icon, title, failed, label: failedLabel, rows, link }: { icon
         </Link>
       )}
     </Card>
-  );
-}
-
-function CsvButton({ rows, onClick }: { rows: readonly unknown[]; onClick: () => void }) {
-  const { m } = useI18n();
-  return (
-    <button className="ig-btn" disabled={rows.length === 0} onClick={onClick}>
-      <Icons.Download size={16} />
-      {m.ops.exportCsv}
-    </button>
   );
 }
 
@@ -318,65 +314,6 @@ function Sms({ tick }: { tick: number }) {
           <FieldRow label={t.validUntil} value={time(open.validUntil)} />
           <FieldRow label={t.sentAt} value={open.sentAt === null ? m.ops.none : time(open.sentAt)} />
           <FieldRow label={t.finishedAt} value={open.finishedAt === null ? m.ops.none : time(open.finishedAt)} />
-        </Drawer>
-      )}
-    </>
-  );
-}
-
-function Iys({ tick }: { tick: number }) {
-  const { m, time } = useI18n();
-  const t = m.deliveriesPage;
-  const c = m.codes;
-  const { handle } = useSession();
-  const [status, setStatus] = useState('');
-  const [open, setOpen] = useState<IysDelivery | null>(null);
-  const fetcher = useCallback((cursor?: string) => api.iysDeliveries({ status, cursor }), [status]);
-  const pages = usePages(fetcher, handle);
-  const { reload } = pages;
-  useEffect(() => {
-    if (tick > 0) void reload(true);
-  }, [tick, reload]);
-  const to = (i: IysDelivery) => i.toMasked ?? t.addressDeleted;
-  const columns: Column<IysDelivery>[] = [
-    { key: 'at', label: t.decidedAt, sort: (i) => i.decidedAt, render: (i) => time(i.decidedAt) },
-    { key: 'to', label: t.recipient, render: (i) => <span className="ig-cell-main">{to(i)}</span> },
-    { key: 'decision', label: t.decision, sort: (i) => i.decision, render: (i) => label(c.iysDecision, i.decision) },
-    { key: 'source', label: t.source, sort: (i) => i.source, render: (i) => label(c.iysSource, i.source) },
-    { key: 'channel', label: t.channel, sort: (i) => i.channel, render: (i) => label(c.channel, i.channel) },
-    { key: 'status', label: m.ops.status, sort: (i) => i.status, render: (i) => <Pill tone={IYS_TONE[i.status]}>{label(c.iysStatus, i.status)}</Pill> },
-    { key: 'synced', label: t.syncedAt, sort: (i) => i.syncedAt ?? '', render: (i) => (i.syncedAt === null ? m.ops.none : time(i.syncedAt)) },
-  ];
-  return (
-    <>
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <FilterSelect label={m.ops.status} value={status} onChange={setStatus} options={options(c.iysStatus)} />
-      </div>
-      <PagedList pages={pages}>
-        {(rows) => (
-          <DataTable<IysDelivery>
-            title={t.tabs.iys}
-            rows={rows}
-            columns={columns}
-            searchText={(i) => `${i.toMasked ?? ''} ${label(c.iysDecision, i.decision)} ${label(c.iysSource, i.source)}`}
-            pageSize={20}
-            onRowClick={setOpen}
-            empty={t.emptyIys}
-            toolbar={
-              <CsvButton rows={rows} onClick={() => downloadCsv('iys.csv', [t.decidedAt, t.recipient, t.decision, t.source, t.channel, m.ops.status, t.syncedAt], rows.map((i) => [
-                i.decidedAt, to(i), label(c.iysDecision, i.decision), label(c.iysSource, i.source), label(c.channel, i.channel), label(c.iysStatus, i.status), i.syncedAt,
-              ]))} />
-            }
-          />
-        )}
-      </PagedList>
-      {open !== null && (
-        <Drawer title={label(c.iysDecision, open.decision)} sub={to(open)} onClose={() => setOpen(null)}>
-          <FieldRow label={m.ops.status} value={<Pill tone={IYS_TONE[open.status]}>{label(c.iysStatus, open.status)}</Pill>} />
-          <FieldRow label={t.source} value={label(c.iysSource, open.source)} />
-          <FieldRow label={t.channel} value={label(c.channel, open.channel)} />
-          <FieldRow label={t.decidedAt} value={time(open.decidedAt)} />
-          <FieldRow label={t.syncedAt} value={open.syncedAt === null ? m.ops.none : time(open.syncedAt)} />
         </Drawer>
       )}
     </>

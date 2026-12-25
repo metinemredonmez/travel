@@ -158,7 +158,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | `notify-fanout` | Olayla | Bildirim dağıtır | A-19 | Yeniden dene |
 | `notification-digest` | 19:00 | Günlük özet | A-19 | Şimdi çalıştır |
 | `push-send` | Olayla | Push | A-19 | Yeniden dene |
-| `iys-sync` | 15 dk | İYS aktarımı | A-19 ve A-16 | Şimdi çalıştır, hata listesi |
+| `iys-sync` | 15 dk | İYS aktarımı | A-19 ve A-16 | Şimdi çalıştır, hata listesi; beş kez geri çevrilen kararı yeniden dene ya da geçersiz say (25.12.2026) |
 | `license-expiry` | Saatlik | Süresi biten belgeyle tesisi askıya alır | A-05, A-01 | Sonuç listesi |
 | `trip-place-listing` | Olayla | Yayından kalkan tesisi plana bildirir | A-14 | Yeniden dene |
 | `weather-prewarm` | 3 saatte bir | Hava önbelleği | A-16 Open-Meteo | Şimdi çalıştır |

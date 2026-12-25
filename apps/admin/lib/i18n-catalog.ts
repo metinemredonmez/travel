@@ -5,6 +5,7 @@ import { aiEn, aiTr } from './i18n-ai.ts';
 import { betaEn, betaTr } from './i18n-beta.ts';
 import { candidatesEn, candidatesTr } from './i18n-candidates.ts';
 import { holidaysEn, holidaysTr } from './i18n-holidays.ts';
+import { consentsEn, consentsTr } from './i18n-consents.ts';
 import { natureEn, natureTr } from './i18n-nature.ts';
 import { integrationsEn, integrationsTr } from './i18n-integrations.ts';
 import { outboundEn, outboundTr } from './i18n-outbound.ts';
@@ -570,6 +571,7 @@ export const catalogTr = {
     candidates: candidatesTr,
     reports: reportsTr,
     holidays: holidaysTr,
+    consents: consentsTr,
     nature: natureTr,
     settings: settingsTr,
     ai: aiTr,
@@ -1139,6 +1141,7 @@ export const catalogEn: CatalogMessages = {
     candidates: candidatesEn,
     reports: reportsEn,
     holidays: holidaysEn,
+    consents: consentsEn,
     nature: natureEn,
     settings: settingsEn,
     ai: aiEn,

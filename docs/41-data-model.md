@@ -100,7 +100,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 
 | Şema | PRD modülü | Sahip olduğu tablolar (özet; ayrıntı §3) |
 | --- | --- | --- |
-| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `admin_local_credential`, `admin_totp`, `admin_password_attempt`, `admin_password_reset`, `admin_registration`, `admin_phone`, `admin_phone_challenge`, `data_export_request`, `deletion_request`, `device_link_code` |
+| `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `iys_case`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `admin_local_credential`, `admin_totp`, `admin_password_attempt`, `admin_password_reset`, `admin_registration`, `admin_phone`, `admin_phone_challenge`, `data_export_request`, `deletion_request`, `device_link_code` |
 | `catalog` | catalog | `region`, `subtype`, `place`, `license`, `unit`, `experience`, `tag`, `tag_vocabulary_version`, `place_tag`, `unit_tag`, `experience_tag`, `price_observation`, `season`, `contact_channel`, `place_media`, `revision`, `report`, `freshness_task`; ertelenen: `place_embedding` (§7) |
 | `geo` | geo | `district`, `grid_cell`, `routing_dataset`, `travel_time_cache`, `isochrone_cache` |
 | `weather` | weather | `forecast_cache` |
@@ -109,7 +109,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 | `ledger` | ledger | `expense`, `expense_payer`, `expense_share`, `expense_revision`, `transfer`, `payout_info`, `ledger_export`, `settlement_link` |
 | `outbound` | outbound | `allowed_domain`, `affiliate_partner`, `outbound_link`, `outbound_click`; `provider`, `provider_destination`, `provider_product`, `provider_request`, `provider_call`, `provider_booking` (0077) |
 | `assistant` | assistant | `model_price`, `prompt_version`, `ai_call_ledger`, `ai_budget_counter`, `ai_eval_sample` (öneri) |
-| `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token`, `sms_outbox` |
+| `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token`, `push_delivery`, `sms_outbox` |
 | `media` | media | `media` |
 | `research` | catalog (yalnız panel ve worker) | `source`, `source_place`, `import_rule`, `import_run`, `candidate` (0076; aday tesisler, §3.2 sonu) |
 | `platform` | platform | `idempotency_key`, `audit_log`, `security_event`, `outbox`, `processed_event`, `state_transition_rule`, `feature_flag`, `feature_flag_version`, `setting`, `setting_version`, `retention_run`, `analytics_counter`, `analytics_event` |
@@ -1251,8 +1251,8 @@ Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayı
 | `marketing_requested_at` | `timestamptz` | ✓ | — | — | Pazarlama isteği (0055, D4-04); rıza kaydı değildir, adres doğrulanınca rıza yazılır |
 | `marketing_confirm_hmac` | `bytea` | ✓ | — | 32 bayt; kısmi `UNIQUE` | Onay bağlantısının HMAC'i (0056); ham token saklanmaz. Onayda silinir |
 | `marketing_confirm_expires_at` | `timestamptz` | ✓ | — | HMAC ile birlikte dolu ya da boş | Bağlantının son geçerlilik anı (7 gün, Varsayım) |
-| `marketing_confirm_sent_at` | `timestamptz` | ✓ | — | — | Son onay e-postası; listedeki adrese yeni bağlantı 24 saatte bir (Varsayım) |
-| `marketing_confirmed_at` | `timestamptz` | ✓ | — | dolu ise istek var ve HMAC boş | Adres sahibinin onayladığı an (0056) |
+| `marketing_confirm_sent_at` | `timestamptz` | ✓ | — | — | Son onay e-postası; listedeki adrese yeni bağlantı 24 saatte bir, reddetmiş ve yeniden isteyen adrese 7 günde bir (0087; Varsayım) |
+| `marketing_confirmed_at` | `timestamptz` | ✓ | — | dolu ise istek var | Adres sahibinin son onayladığı an (0056). Reddeden kişi yeniden isterse onay zamanı durur, yeni bağlantının HMAC'i yanına yazılır (0087) |
 | `marketing_notice_version` | `text` | ✓ | — | 1–20 karakter; bağlantı varken dolu | İstek anında formda gösterilen metin sürümü; rıza kaydına bu sürüm yazılır |
 
 - Pazarlama rızası bu tabloda değil, `consent_record`'da (varsayılan işaretsiz kutucuk; İYS). 0055'ten beri bekleme listesindeki istek adres doğrulanmadan rıza sayılmaz.
@@ -1326,6 +1326,15 @@ Her pazarlama iletisine üretilen çıkma bağlantısının kaydı. Ham token sa
   - **Açık soru (D6):** Uzun süre düşen eski bir karar aynı adresin sonraki kararlarını bekletir. Belli sayıda denemeden sonra panelde (A-14 / İYS) elle karar mı verilsin, yoksa yeni karar eskisini geçersiz mi kılsın? İYS'nin kendi sıralama kuralı doğrulanamadı **[HUKUK-UZMAN]**.
 - `app_api` ve `app_admin` yalnız `INSERT` ve `SELECT` alır; `UPDATE`/`DELETE` yok (§16).
 - **Uygulama (ACC-06, 16.12.2026): migration `0041_consents.sql`.** Ekle-yalnız tetikleyicisi `identity.consent_record_guard()` ile değişti: silme ve satır değişikliği hâlâ reddedilir (sahip için de); tek istisna pazarlama satırının İYS durumudur ve yalnız ileri gider (`pending`/`failed` → `synced`/`failed`/`not_applicable`; `synced` ise `iys_synced_at` dolu). worker'ın tabloya yetkisi yoktur; `identity.due_iys_consents(integer)` (bekleyen pazarlama satırları ve adres, eskiden yeniye; hesabı silinmiş konunun satırını `not_applicable` yapar), `identity.mark_iys_consents(uuid[], text)` ve `identity.marketing_email_allowed(text)` (gönderim anı: etkin hesap ve güncel pazarlama rızası `granted`; 0058'den beri adresin hesap ve onaylı bekleme listesi kararları arasında en son karar) fonksiyonlarını çalıştırır. Kısmi indeks: `consent_record_iys_due_idx (created_at, id)` bekleyen pazarlama satırlarında.
+- **Uygulama (G-26, G-28; 25.12.2026): migration `0087_marketing_consent_ops.sql`.** `source_ref` (`şablon:YYYY-AA-GG`): bağlantıyla yazılan reddin hangi iletiden geldiği; adres, kişi ve ileti kimliği taşımaz, değişmez. Aynı değer bağlantı satırında `message_ref` olarak durur.
+
+##### `identity.iys_case` (0087; G-26, sahip kararı 19)
+İYS'nin geri çevirdiği kararın deneme sayısı ve elle çözümü. Satır ilk retle açılır.
+- `consent_id` (PK, FK `consent_record`), `attempts` (0–5), `last_attempt_at`; geçersiz sayma talebi `void_requested_by_admin_id`, `void_requested_at`, `void_reason` (üçü birlikte); onay `voided_by_admin_id`, `voided_at`. CHECK: onaylayan isteyen olamaz (BUS-01).
+- `identity.mark_iys_consents(ids, 'failed')` İYS'nin satırı geri çevirdiği denemeyi sayar. `'unreachable'` (bağlantı ya da parti hatası) satırı `failed` yapar ama saymaz: bir kesinti kararları elle çözüme düşürmez.
+- Beşinci retten sonra `due_iys_consents` o adresi atlar: karar ve aynı adresin sonraki kararları bekler.
+- `identity.admin_iys_command(session, consent, kind, reason, …)`: `retry` (sayaç sıfırlanır, açık talep kapanır), `request_void`, `approve_void` (başka bir yönetici; karar `not_applicable` olur, İYS'ye gitmez), `reject_void`. Hepsi `admin` rolü, son 5 dakikada yeniden doğrulama, 10–500 karakter gerekçe ve denetim kaydı ister. Kişinin bizdeki izni değişmez **[HUKUK-UZMAN]**.
+- `identity.admin_marketing_lookup(session, email, …)`: tam adresle son 20 karar, geçerli izin ve bekleyen onay bağlantısının süresi. Adres maskeli döner; bulunamayan adres de denetim kaydına (maskeli) yazılır.
 
 ##### `identity.saved_origin` (PRD: SavedOrigin)
 
@@ -1551,6 +1560,7 @@ Panel kuyruklara (Valkey) bağlanmaz ve gönderim ile analitik tablolarını oku
 
 - **0069:** Valkey okunamadığında worker yalnız "hazır değil" nabzı yazar; kuyruk satırları son okunan anla kalır ve panel bilginin eskidiğini gösterir (EXC-01).
 - **0070:** `mask_email`, `mask_phone`, `admin_delivery_summary`, `admin_email_deliveries`, `admin_sms_deliveries`, `admin_iys_deliveries`. Alıcı fonksiyonun içinde maskelenir; konu, metin, kod, çıkma bağlantısı ve sağlayıcı kimliği dönmez.
+- **0087:** `admin_push_deliveries` geldi; `admin_iys_deliveries` deneme sayısını, elle çözüm bekleyeni, bekleyen sonraki karar sayısını, ileti referansını ve açık talebi de döner (`held` süzgeci, tek kayıt için `id`); `admin_delivery_summary` elle çözüm bekleyen karar sayısını verir.
 - **0071:** `admin_north_star`, `admin_analytics_counters`, `admin_analytics_consented`, `admin_search_demand`. Yalnız toplu sayı; üçten az araması olan değer `other` satırında toplanır, `other` da üçten azsa yazılmaz (DAT-01).
 - **Yetki (AZ-05):** fonksiyonların hepsi migrator sahipli `SECURITY DEFINER`; 0070 ve 0071 fonksiyonlarını yalnız `app_admin` çağırır (`mask_*` hiçbir role açık değil).
 - Geri alma: 0069 aşağı adımı 0063'ün fonksiyonuna döner; 0070 ve 0071 fonksiyonlarını (0070 ayrıca indeksini) düşürür.
@@ -3431,6 +3441,9 @@ Bütçe **rezervasyonla** tutulur: çağrıdan önce `reserved` satırı açıl�
 
 **Uygulama (NOT-03, 16.12.2026): migration `0039_device_tokens.sql`.** RLS açık. `app_api`'nin tabloya yetkisi yok; kayıt ve silme aktör bağlamıyla (`app.actor_kind = 'user'`) çalışan `notifications.register_device` ve `notifications.delete_device` fonksiyonlarıyla. Aynı token başka kullanıcıdaysa eski satır silinir; kullanıcı başına en çok 10 satır (en uzun süredir görülmeyen düşer). `app_worker` gönderim için okur (`id, user_id, platform, provider, token, revoked_at`) ve yalnız `revoked_at` yazar.
 
+##### `notifications.push_delivery` (0087; G-07)
+Bildirim ve cihaz başına tek satır: `status` (`sent`, `skipped`, `revoked`, `failed`), `attempts`, `error_code` (yalnız `failed`; `^[a-z0-9_]{1,60}$`). Metin ve cihaz anahtarı yoktur (LOG-02). Worker yalnız `notifications.record_push` ile yazar; panel yalnız `platform.admin_push_deliveries` ile, alıcı maskeli okur. Satır yazılamazsa gönderim işi düşmez. Bildirim ya da cihaz kaydı silinince satır da silinir.
+
 ##### `notifications.sms_outbox` (ADM-15; panel giriş kodu SMS'i)
 
 Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar `admin_login_code` ve (0067) gizli yüksüz `admin_provider_test` (panelden deneme SMS'i). Sağlayıcı (Netgsm ya da İleti Merkezi) panelden seçilir (ADM-16, `platform.login_provider`).
@@ -5011,6 +5024,8 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `identity.data_export_request` | Bağlantı 15 dakika; satır 30 gün; dosya saklanmaz (0042) | `DELETE` | `data-retention` (0057) |
 | `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (`waitlist_invited`: davet + 12 ay; 0057. `waitlist_removed`: çıkarılma + 12 ay; 0079) |
 | `identity.marketing_unsubscribe_token` | Süre (1 yıl, Varsayım) + 30 gün | `DELETE` | `data-retention` (`marketing_unsubscribe_token`; 0058) |
+| `identity.iys_case` | `consent_record` ile aynı | — | — (0087) |
+| `notifications.push_delivery` | Bildirimle (90 gün) ya da cihaz kaydıyla birlikte | `ON DELETE CASCADE` | — (0087) |
 | `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | Bilerek yok (süre uzman kararından sonra) |
 | `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
 | `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `data-retention` (0057) |

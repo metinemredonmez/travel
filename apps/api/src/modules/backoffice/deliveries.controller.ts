@@ -1,7 +1,7 @@
 // /admin/v1/deliveries/* — operationId adminGetDeliverySummary, adminListEmailDeliveries, adminListSmsDeliveries,
-// adminListIysDeliveries (A-19 Gönderimler; ADM-10). Salt okunur. Gönderim tablolarına yetki yok: satırlar migrator
-// sahipli fonksiyonlardan alıcısı maskeli gelir (0070; LOG-02), içerik hiç gelmez. Push gönderimi ayrı tabloda
-// tutulmaz; sayısı ve denemeleri iş geçmişindedir (`push-send`). Yeniden deneme sistem komutuyla (system.controller.ts).
+// adminListIysDeliveries, adminListPushDeliveries (A-19 Gönderimler; ADM-10). Salt okunur. Gönderim tablolarına yetki yok: satırlar
+// migrator sahipli fonksiyonlardan alıcısı maskeli gelir (0070, 0087; LOG-02), içerik hiç gelmez. Yeniden deneme sistem komutuyla
+// (system.controller.ts); takılan İYS kararı ve adrese göre karar consents.controller.ts'te.
 import { Controller, Get, Inject, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { sql } from 'kysely';
@@ -10,6 +10,7 @@ import type { Db } from '../../platform/database.js';
 import type { FieldError } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { type IysRow, iysView } from './iys-view.js';
 import { ADMIN_CURSORS, cursorQuery, enumQuery, fail, invalidCursor, limitQuery, patternQuery } from './admin-paging.js';
 
 export interface DeliverySummaryView {
@@ -17,7 +18,7 @@ export interface DeliverySummaryView {
   email: { waiting: number; retrying: number; failed: number; sent24h: number; suppressed24h: number; expired24h: number; oldestWaitingSeconds: number };
   sms: { waiting: number; sent24h: number; failed24h: number; expired24h: number };
   push: { sent24h: number; retry24h: number; failed24h: number };
-  iys: { pending: number; failed: number; synced24h: number; oldestPendingSeconds: number };
+  iys: { pending: number; failed: number; held: number; synced24h: number; oldestPendingSeconds: number };
   digestLastOkAt: string | null;
 }
 
@@ -37,6 +38,7 @@ interface SummaryRow {
   iys_failed: number;
   iys_synced_24h: number;
   iys_oldest_seconds: number;
+  iys_held: number;
 }
 
 interface JobsRow {
@@ -75,16 +77,17 @@ interface SmsRow {
   finished_at: Date | null;
 }
 
-interface IysRow {
+interface PushRow {
   id: string;
-  decision_seq: string;
-  decision: 'granted' | 'withdrawn';
-  source: 'account' | 'waitlist' | 'link';
-  channel: 'web' | 'mobile';
+  notice_type: string;
   to_masked: string | null;
-  iys_status: 'pending' | 'synced' | 'failed' | 'not_applicable';
-  decided_at: Date;
-  synced_at: Date | null;
+  platform: 'ios' | 'android';
+  provider: 'expo' | 'fcm' | 'apns';
+  status: 'sent' | 'skipped' | 'revoked' | 'failed';
+  attempts: number;
+  error_code: string | null;
+  created_at: Date;
+  updated_at: Date;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -127,7 +130,7 @@ export class DeliveriesController {
       },
       sms: { waiting: r.sms_waiting, sent24h: r.sms_sent_24h, failed24h: r.sms_failed_24h, expired24h: r.sms_expired_24h },
       push: { sent24h: jobs.push_ok, retry24h: jobs.push_retry, failed24h: jobs.push_dead },
-      iys: { pending: r.iys_pending, failed: r.iys_failed, synced24h: r.iys_synced_24h, oldestPendingSeconds: r.iys_oldest_seconds },
+      iys: { pending: r.iys_pending, failed: r.iys_failed, held: r.iys_held, synced24h: r.iys_synced_24h, oldestPendingSeconds: r.iys_oldest_seconds },
       digestLastOkAt: iso(jobs.digest_ok_at),
     };
   }
@@ -190,21 +193,36 @@ export class DeliveriesController {
   @AllowedQuery('status', 'cursor', 'limit')
   async iys(@Query() raw: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
     const errors: FieldError[] = [];
-    const status = enumQuery(raw, 'status', ['pending', 'synced', 'failed', 'not_applicable'] as const, errors);
+    const status = enumQuery(raw, 'status', ['pending', 'synced', 'failed', 'not_applicable', 'held'] as const, errors);
     const { limit, cursor } = this.pageQuery(raw, errors);
     const bind = JSON.stringify([status ?? null]);
     const before = this.before('adminListIysDeliveries', bind, cursor, SEQ);
     const r = await sql<IysRow>`SELECT * FROM platform.admin_iys_deliveries(${status ?? null}, ${before}::bigint, ${limit + 1}::int)`.execute(this.db);
     res.setHeader('Cache-Control', 'private, no-store');
-    return this.paged('adminListIysDeliveries', bind, r.rows, limit, (x) => x.decision_seq, (x) => ({
+    return this.paged('adminListIysDeliveries', bind, r.rows, limit, (x) => x.decision_seq, iysView);
+  }
+
+  @Get('push')
+  @AllowedQuery('status', 'cursor', 'limit')
+  async push(@Query() raw: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
+    const errors: FieldError[] = [];
+    const status = enumQuery(raw, 'status', ['sent', 'skipped', 'revoked', 'failed'] as const, errors);
+    const { limit, cursor } = this.pageQuery(raw, errors);
+    const bind = JSON.stringify([status ?? null]);
+    const before = this.before('adminListPushDeliveries', bind, cursor, UUID);
+    const r = await sql<PushRow>`SELECT * FROM platform.admin_push_deliveries(${status ?? null}, ${before}::uuid, ${limit + 1}::int)`.execute(this.db);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.paged('adminListPushDeliveries', bind, r.rows, limit, (x) => x.id, (x) => ({
       id: x.id,
-      decision: x.decision,
-      source: x.source,
-      channel: x.channel,
+      noticeType: x.notice_type,
       toMasked: x.to_masked,
-      status: x.iys_status,
-      decidedAt: x.decided_at.toISOString(),
-      syncedAt: iso(x.synced_at),
+      platform: x.platform,
+      provider: x.provider,
+      status: x.status,
+      attempts: x.attempts,
+      errorCode: x.error_code,
+      createdAt: x.created_at.toISOString(),
+      updatedAt: x.updated_at.toISOString(),
     }));
   }
 

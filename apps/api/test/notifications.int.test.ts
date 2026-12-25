@@ -782,6 +782,13 @@ test('mobil push (NOT-03; PRD §11): push alan türde kayıtlı üyenin her ciha
   pushes.length = 0;
   assert.deepEqual(await sendPushes(tripId), ['skipped']);
   assert.deepEqual(pushes, []);
+
+  // Panelin listesi (0087, G-07): bildirim ve cihaz başına tek satır; el değiştiren cihazın satırı eski hesapla birlikte gider.
+  const recorded = await asOwner<{ status: string; platform: string }>(
+    `SELECT p.status, d.platform FROM notifications.push_delivery p JOIN notifications.notification n ON n.id = p.notification_id JOIN notifications.device_token d ON d.id = p.device_id
+      WHERE n.trip_id = $1 AND n.subject_id = ANY($2) ORDER BY p.id`, [tripId, [poll.body.id, plan.body.id]]);
+  assert.deepEqual(recorded.map((r) => r.status), ['sent', 'sent', 'skipped', 'skipped']);
+  assert.deepEqual(recorded.map((r) => r.platform).slice(0, 2).sort(), ['android', 'ios']);
 });
 
 test('D2-02 (BUS-05, AZ-01): dağıtımdan sonra, teslimden önce çıkarılan üyeye e-posta ve push gitmez; kalan üye bir kez alır; özet yalnız etkin planları taşır', async () => {

@@ -50,6 +50,8 @@ export type Holiday = AdminSchemas['Holiday'];
 export type HolidayInput = AdminSchemas['HolidayInput'];
 export type HolidayCalendar = AdminSchemas['HolidayCalendar'];
 export type LongWeekend = AdminSchemas['LongWeekend'];
+export type PushDelivery = AdminSchemas['PushDelivery'];
+export type MarketingDecisions = AdminSchemas['MarketingDecisions'];
 export type NatureAlert = AdminSchemas['AdminNatureAlert'];
 export type NatureAlertInput = AdminSchemas['NatureAlertInput'];
 export type ContactChannel = AdminSchemas['ContactChannel'];
@@ -383,6 +385,10 @@ export const api = {
     call<Page<SmsDelivery>>('GET', `/admin/v1/deliveries/sms?${qs({ ...q, limit: '50' })}`),
   iysDeliveries: (q: { status?: string; cursor?: string }) =>
     call<Page<IysDelivery>>('GET', `/admin/v1/deliveries/iys?${qs({ ...q, limit: '50' })}`),
+  iysCommand: (consentId: string, input: AdminSchemas['IysCommandInput']) => call<IysDelivery>('POST', `/admin/v1/deliveries/iys/${seg(consentId)}/commands`, input),
+  pushDeliveries: (q: { status?: string; cursor?: string }) =>
+    call<Page<PushDelivery>>('GET', `/admin/v1/deliveries/push?${qs({ ...q, limit: '50' })}`),
+  marketingDecision: (email: string) => call<MarketingDecisions>('POST', '/admin/v1/deliveries/marketing-decision', { email }),
   // A-20 Raporlar (ADM-10): yalnız toplu sayı.
   analyticsSummary: (q: { weeks: number; days: number }) =>
     call<AnalyticsSummary>('GET', `/admin/v1/analytics/summary?${qs({ weeks: String(q.weeks), days: String(q.days) })}`),

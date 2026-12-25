@@ -13225,7 +13225,7 @@ paths:
                 email: { waiting: 1, retrying: 0, failed: 0, sent24h: 42, suppressed24h: 1, expired24h: 0, oldestWaitingSeconds: 3 }
                 sms: { waiting: 0, sent24h: 5, failed24h: 0, expired24h: 0 }
                 push: { sent24h: 12, retry24h: 0, failed24h: 0 }
-                iys: { pending: 0, failed: 0, synced24h: 3, oldestPendingSeconds: 0 }
+                iys: { pending: 0, failed: 0, synced24h: 3, held: 0, oldestPendingSeconds: 0 }
                 digestLastOkAt: "2026-12-22T16:00:02Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -13433,15 +13433,15 @@ paths:
       operationId: adminListIysDeliveries
       tags: [Gönderimler]
       summary: İYS aktarımı
-      description: "Pazarlama onayı ve reddi kararları, yeniden eskiye; İYS'ye aktarım durumu. Adres maskeli. Salt okunur: karar panelden değiştirilemez."
+      description: "Pazarlama onayı ve reddi kararları, yeniden eskiye; İYS'ye aktarım durumu. Adres maskeli. Kararın kendisi panelden değiştirilemez; İYS'nin beş kez geri çevirdiği karar (`needsDecision`) `adminCreateIysCommand` ile çözülür ve o çözülene dek aynı adresin sonraki kararları bekler (G-26)."
       parameters:
         - name: status
           in: query
           required: false
-          description: Aktarım durumu.
+          description: "Aktarım durumu; `held`: elle çözüm bekleyenler."
           schema:
             type: string
-            enum: [pending, synced, failed, not_applicable]
+            enum: [pending, synced, failed, not_applicable, held]
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -13481,9 +13481,266 @@ paths:
                     source: link
                     channel: web
                     toMasked: "d***@e***.com"
-                    status: pending
+                    status: failed
                     decidedAt: "2026-12-23T09:00:00Z"
                     syncedAt: null
+                    messageRef: "monthly_news:2026-12-20"
+                    attempts: 5
+                    needsDecision: true
+                    waitingBehind: 1
+                    voidRequest:
+                      requestedBy: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                      requestedByName: "Yönetici 1"
+                      requestedAt: "2026-12-25T09:00:00Z"
+                      reason: "İYS bu adresi hatalı biçim diye geri çeviriyor."
+                page:
+                  nextCursor: null
+                  limit: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, LOG-02]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/deliveries/iys/{consentId}/commands":
+    post:
+      operationId: adminCreateIysCommand
+      tags: [Gönderimler]
+      summary: "Takılan İYS kararını çöz"
+      description: "Yalnız `needsDecision` olan karar için (G-26; sahip kararı 19). `retry` sayacı sıfırlar, karar sonraki çalışmada (15 dakika) yeniden gider ve açık talep kapanır. `request_void` kararı geçersiz sayma talebi açar; `approve_void` başka bir yönetici ister (aynı kişi 403 `four-eyes-violation`). Geçersiz sayılan karar İYS'ye gitmez ve sonraki kararların yolu açılır; bizdeki izin değişmez **[HUKUK-UZMAN]**. Uygun olmayan durum 409 `invalid-state`. Gerekçe ve yeniden doğrulama zorunlu; denetim kaydına yazılır."
+      parameters:
+        - $ref: "#/components/parameters/ConsentId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IysCommandInput"
+            examples:
+              retry:
+                summary: "Yeniden dene"
+                value:
+                  kind: "retry"
+                  reason: "İYS adres biçimi düzeltmesini yayımladı."
+      responses:
+        "200":
+          description: "Kararın güncel satırı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IysDelivery"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                decision: "withdrawn"
+                source: "link"
+                channel: "web"
+                toMasked: "d***@e***.com"
+                status: "failed"
+                decidedAt: "2026-12-23T09:00:00Z"
+                syncedAt: null
+                messageRef: "monthly_news:2026-12-20"
+                attempts: 0
+                needsDecision: false
+                waitingBehind: 0
+                voidRequest: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, BUS-01, LOG-01]
+      x-controls-p1: [SES-03]
+      x-prd-stories: [ACC-06, ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/deliveries/marketing-decision":
+    post:
+      operationId: adminLookupMarketingDecision
+      tags: [Gönderimler]
+      summary: "Adrese göre pazarlama kararı"
+      description: "Tam adresle sorulur; adres gövdede gider, sorgu metnine ve denetim kaydına açık yazılmaz (LOG-02). Hesap ve onaylı bekleme listesi kaydının kararları birlikte, yeniden eskiye; ilki geçerli karardır. Adres bilinmiyorsa `decisions` boştur. Her sorgu, bulunamayan da, denetim kaydına girer."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarketingLookupInput"
+            examples:
+              one:
+                summary: "Tam adres"
+                value:
+                  email: "deniz@example.com"
+      responses:
+        "200":
+          description: "Kararlar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketingDecisions"
+              example:
+                emailMasked: "d***@e***.com"
+                allowed: false
+                awaitingConfirmationUntil: null
+                decisions:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    decision: "withdrawn"
+                    source: "link"
+                    messageRef: "monthly_news:2026-12-20"
+                    channel: "web"
+                    status: "synced"
+                    decidedAt: "2026-12-23T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AZ-05, LOG-01, LOG-02]
+      x-prd-stories: [ACC-06, ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/deliveries/push":
+    get:
+      operationId: adminListPushDeliveries
+      tags: [Gönderimler]
+      summary: "Telefon bildirimleri"
+      description: "Bildirim ve cihaz başına tek satır, yeniden eskiye; hesabın e-postası maskeli, metin ve cihaz anahtarı dönmez. Satır bildirimle birlikte silinir (DAT-01). Gönderim kapalıyken satır yazılmaz."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Durum.
+          schema:
+            type: string
+            enum: [sent, skipped, revoked, failed]
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: "Sayfa."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: "object"
+                description: "PushDelivery sayfası (imleç zarfı)."
+                required:
+                  - "items"
+                  - "page"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      $ref: "#/components/schemas/PushDelivery"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    noticeType: "poll_opened"
+                    toMasked: "d***@e***.com"
+                    platform: "ios"
+                    provider: "expo"
+                    status: "sent"
+                    attempts: 1
+                    errorCode: null
+                    createdAt: "2026-12-25T09:00:00Z"
+                    updatedAt: "2026-12-25T09:00:01Z"
                 page:
                   nextCursor: null
                   limit: 20
@@ -13851,6 +14108,13 @@ components:
       in: path
       required: true
       description: Doğa uyarısı kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    ConsentId:
+      name: consentId
+      in: path
+      required: true
+      description: İzin kararının kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
     PartnerId:
@@ -19896,11 +20160,12 @@ components:
             failed24h: { type: integer, minimum: 0 }
         iys:
           type: object
-          required: [pending, failed, synced24h, oldestPendingSeconds]
+          required: [pending, failed, held, synced24h, oldestPendingSeconds]
           additionalProperties: false
           properties:
             pending: { type: integer, minimum: 0 }
             failed: { type: integer, minimum: 0 }
+            held: { type: integer, minimum: 0, description: "Elle çözüm bekleyen karar." }
             synced24h: { type: integer, minimum: 0 }
             oldestPendingSeconds: { type: integer, minimum: 0 }
         digestLastOkAt:
@@ -19974,7 +20239,7 @@ components:
     IysDelivery:
       type: object
       description: "Pazarlama kararı ve İYS'ye aktarımı."
-      required: [id, decision, source, channel, toMasked, status, decidedAt, syncedAt]
+      required: [id, decision, source, messageRef, channel, toMasked, status, decidedAt, syncedAt, attempts, needsDecision, waitingBehind, voidRequest]
       additionalProperties: false
       properties:
         id:
@@ -19986,6 +20251,7 @@ components:
           type: string
           enum: [account, waitlist, link]
           description: "`link`: iletideki çıkma bağlantısıyla ret (bağlantının süresi dolup kaydı silinince `account` ya da `waitlist` görünür)."
+        messageRef: { type: [string, "null"], description: "Ret bir iletinin çıkma bağlantısından geldiyse o iletinin şablonu ve günü (`şablon:YYYY-AA-GG`); kişisel veri taşımaz (G-28)." }
         channel:
           type: string
           enum: [web, mobile]
@@ -19999,6 +20265,86 @@ components:
         syncedAt:
           type: [string, "null"]
           format: date-time
+        attempts: { type: integer, minimum: 0, maximum: 5, description: "İYS'nin geri çevirdiği deneme sayısı; ulaşılamayan İYS sayılmaz." }
+        needsDecision: { type: boolean, description: "Beş kez geri çevrildi: kendiliğinden denenmez, elle çözüm bekler." }
+        waitingBehind: { type: integer, minimum: 0, description: "Aynı adresin bu kararı bekleyen sonraki kararları." }
+        voidRequest:
+          description: "Açık `geçersiz say` talebi; başka bir yönetici onaylar."
+          anyOf:
+            - type: object
+              required: [requestedBy, requestedByName, requestedAt, reason]
+              additionalProperties: false
+              properties:
+                requestedBy:
+                  $ref: "#/components/schemas/Uuid"
+                requestedByName: { type: string }
+                requestedAt:
+                  type: string
+                  format: date-time
+                reason: { type: string }
+            - type: "null"
+    IysCommandInput:
+      type: object
+      required: [kind, reason]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [retry, request_void, approve_void, reject_void]
+          description: "`retry`: yeniden kuyruğa al. `request_void`: geçersiz sayılmasını iste. `approve_void` / `reject_void`: başka bir yöneticinin talebini onayla ya da geri çevir (talep eden kendi talebini geri çekebilir)."
+        reason: { type: string, minLength: 10, maxLength: 500 }
+    MarketingLookupInput:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email: { type: string, minLength: 3, maxLength: 254, description: "Tam adres; kısmi arama yok." }
+    MarketingDecisions:
+      type: object
+      description: "Bir adresin pazarlama kararları (hesap ve onaylı bekleme listesi kaydı birlikte)."
+      required: [emailMasked, allowed, awaitingConfirmationUntil, decisions]
+      additionalProperties: false
+      properties:
+        emailMasked: { type: string }
+        allowed: { type: boolean, description: "Şu an bu adrese pazarlama iletisi gidebilir mi (gönderim anındaki kuralla aynı)." }
+        awaitingConfirmationUntil: { type: [string, "null"], format: date-time, description: "Gönderilmiş ve henüz kullanılmamış onay bağlantısının son geçerlilik anı." }
+        decisions:
+          type: array
+          maxItems: 20
+          description: "Yeniden eskiye; ilki geçerli karardır. Adresin kararı yoksa boş."
+          items:
+            type: object
+            required: [id, decision, source, messageRef, channel, status, decidedAt]
+            additionalProperties: false
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              decision: { type: string, enum: [granted, withdrawn] }
+              source: { type: string, enum: [account, waitlist, link] }
+              messageRef: { type: [string, "null"] }
+              channel: { type: string, enum: [web, mobile] }
+              status: { type: string, enum: [pending, synced, failed, not_applicable] }
+              decidedAt: { type: string, format: date-time }
+    PushDelivery:
+      type: object
+      description: "Bir bildirimin bir cihaza gönderimi. Metin ve cihaz anahtarı yok (LOG-02)."
+      required: [id, noticeType, toMasked, platform, provider, status, attempts, errorCode, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        noticeType: { type: string }
+        toMasked: { type: [string, "null"], description: "Hesapta e-posta yoksa null." }
+        platform: { type: string, enum: [ios, android] }
+        provider: { type: string, enum: [expo, fcm, apns] }
+        status:
+          type: string
+          enum: [sent, skipped, revoked, failed]
+          description: "`skipped`: okunmuş, süresi geçmiş ya da artık bu kişiye gitmemesi gereken bildirim. `revoked`: sağlayıcı cihazı tanımadı, cihaz kaydı kapandı."
+        attempts: { type: integer, minimum: 1 }
+        errorCode: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     AnalyticsSummary:
       type: object
       description: "Ürün analitiği (PLT-01); yalnız toplu sayı."

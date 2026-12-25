@@ -258,6 +258,32 @@ test('listedeki adres (0056; RES-01, AZ-04): onaylanmamış isteğe yeni bağlan
   assert.deepEqual(await marketingConsents((await entry(can))?.id ?? ''), []);
 });
 
+test('reddeden yeniden isterse (0087, G-28; AZ-04, RES-01): bağlantı 7 günde bir gider, yanıt aynı kalır, izin yalnız tıklayınca döner; izni duran adrese bağlantı gitmez', async () => {
+  const derya = address('derya');
+  const older = (days: number) => asOwner('UPDATE identity.waitlist_entry SET marketing_confirm_sent_at = now() - make_interval(days => $2) WHERE email_normalized = $1', [derya, days]);
+  const allowed = async () => (await asOwner<{ ok: boolean }>('SELECT identity.marketing_email_allowed($1) AS ok', [derya]))[0]?.ok;
+  const first = await join_(derya, true);
+  assert.equal((await post(CONFIRM, { token: (await confirmMail((await outbox(derya))[0]?.id ?? '')).token })).status, 204);
+  await older(30);
+  assert.deepEqual((await join_(derya, true)).body, first.body);
+  assert.equal((await outbox(derya)).length, 1, 'izin duruyor');
+
+  const id = (await entry(derya))?.id ?? '';
+  await asOwner("SELECT identity.apply_marketing_withdrawal('waitlist', $1, 'test', 'web')", [id]);
+  await older(6);
+  assert.deepEqual([(await join_(derya, true)).status, (await outbox(derya)).length], [202, 1]);
+  await older(8);
+  const again = await join_(derya, true);
+  assert.deepEqual([again.status, again.body], [202, first.body]);
+  const mails = await outbox(derya);
+  assert.deepEqual([mails.length, await allowed()], [2, false]);
+  const { token } = await confirmMail(mails[1]?.id ?? '');
+  assert.equal((await post(CONFIRM, { token })).status, 204);
+  assert.equal((await post(CONFIRM, { token })).status, 400, 'tek kullanımlık');
+  assert.equal(await allowed(), true);
+  assert.deepEqual((await marketingConsents(id)).map((c) => c.action), ['granted', 'withdrawn', 'granted']);
+});
+
 test('eşzamanlı iki onay (0056; BUS-02): aynı bağlantıyla paralel iki istekten yalnız biri geçer, tek rıza kaydı', async () => {
   const ada = address('ada');
   assert.equal((await join_(ada, true)).status, 202);

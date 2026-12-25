@@ -11,7 +11,7 @@ import { EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { addressHmac, SECRET_PURPOSE, secretAad } from './address.js';
 import { ACCOUNT_DELETION_TEMPLATE, hasTemplate } from './templates.js';
-import { newUnsubscribeToken, unsubscribeTokenHash } from './unsubscribe.js';
+import { newUnsubscribeToken, unsubscribeMessageRef, unsubscribeTokenHash } from './unsubscribe.js';
 
 /**
  * Kodun amacı şablonu seçer (AUT-03): giriş, misafirin hesap açması, başka cihazdan plana dönmesi, kayıt birleştirmesi,
@@ -153,7 +153,8 @@ export class EmailOutbox {
     if (!hasTemplate(mail.template, mail.version)) throw new Error('template_unknown');
     const id = uuidv7();
     const token = newUnsubscribeToken();
-    await sql`SELECT identity.issue_marketing_unsubscribe(${mail.subject.type}, ${mail.subject.id}::uuid, ${mail.to}, ${unsubscribeTokenHash(token)})`.execute(trx);
+    await sql`SELECT identity.issue_marketing_unsubscribe(${mail.subject.type}, ${mail.subject.id}::uuid, ${mail.to}, ${unsubscribeTokenHash(token)},
+      ${unsubscribeMessageRef(mail.template)})`.execute(trx);
     const sealed = this.key.seal(Buffer.from(JSON.stringify({ unsubscribe: token }), 'utf8'), secretAad(id, mail.template));
     await trx
       .insertInto('notifications.email_outbox')

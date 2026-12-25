@@ -98,6 +98,7 @@ const PATHS = [
   '/admin/v1/deliveries/emails',
   '/admin/v1/deliveries/sms',
   '/admin/v1/deliveries/iys',
+  '/admin/v1/deliveries/push',
   '/admin/v1/analytics/summary',
   '/admin/v1/analytics/demand',
 ];
@@ -213,6 +214,8 @@ test('yetki: oturumsuz 401, başka rol 403; bilinmeyen parametre ve geçersiz s�
     ['/admin/v1/deliveries/emails?template=Trip%27', '#/query/template'],
     ['/admin/v1/deliveries/sms?status=pending', '#/query/status'],
     ['/admin/v1/deliveries/iys?cursor=bozuk', '#/query/cursor'],
+    ['/admin/v1/deliveries/push?status=pending', '#/query/status'],
+    ['/admin/v1/deliveries/push?cursor=bozuk', '#/query/cursor'],
     ['/admin/v1/analytics/summary?weeks=105', '#/query/weeks'],
     ['/admin/v1/analytics/summary?days=0', '#/query/days'],
     ['/admin/v1/analytics/demand?days=31', '#/query/days'],
