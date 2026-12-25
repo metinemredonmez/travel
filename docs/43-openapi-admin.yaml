@@ -705,7 +705,7 @@ paths:
       operationId: adminPasswordRegisterConfirm
       tags: [Oturum]
       summary: Kaydı doğrula
-      description: "E-postadaki bağlantının token'ı. Başarıda rolsüz yerel admin hesabı açılır (`urn:travel:admin-local`); oturum açılmaz, ilk girişte doğrulayıcı uygulama eklenir (ADM-13). Token yok, süresi geçmiş, kullanılmış, yeni kayıtla geçersizleşmiş ya da başka amaçlı (şifre yenileme) ise `400 invalid-token`. Kullanıcı adı ya da adres bu arada alınmışsa `409 conflict` (kayıt kapanır; yeniden kayıt gerekir). Biçimsiz token `422` `/token` `format`."
+      description: "E-postadaki bağlantının token'ı ve kayıtta seçilen şifre (G-112; 25.12.2026). Başarıda rolsüz yerel admin hesabı açılır (`urn:travel:admin-local`); oturum açılmaz, ilk girişte doğrulayıcı uygulama eklenir (ADM-13). Token yok, süresi geçmiş, kullanılmış, yeni kayıtla geçersizleşmiş ya da başka amaçlı (şifre yenileme) ise `400 invalid-token`. Kullanıcı adı ya da adres bu arada alınmışsa `409 conflict` (kayıt kapanır; yeniden kayıt gerekir). Biçimsiz token `422` `/token` `format`. Yanlış şifre `422` `/password` `mismatch`: bağlantı harcanmaz, bağlantı başına saatte 5 deneme (`admin-register-confirm-link`), aşımda 429."
       requestBody:
         required: true
         content:
@@ -714,6 +714,7 @@ paths:
               $ref: "#/components/schemas/AdminPasswordRegisterConfirmInput"
             example:
               token: Zk3vQ0pL8sT2mN6bR1cX9wY4hJ7gF5dA-e_UoIqWyZt
+              password: ornek-uzun-bir-sifre-cumlesi
       responses:
         "204":
           description: "Hesap açıldı (rolsüz); oturum açılmadı."
@@ -14988,8 +14989,9 @@ components:
             - too-long
             - common
             - context
+            - mismatch
             - phone-country
-          description: "Makine okunur hata kodu. Admin kayıt ve şifre yenileme (0065): `email-domain` (izinli alan adı dışında), `too-short` / `too-long` / `common` / `context` (şifre politikası, PWD-01, PWD-03); biçim hataları `format`."
+          description: "Makine okunur hata kodu. Admin kayıt ve şifre yenileme (0065): `email-domain` (izinli alan adı dışında), `too-short` / `too-long` / `common` / `context` (şifre politikası, PWD-01, PWD-03), `mismatch` (kayıt onayında yazılan şifre kayıttakiyle aynı değil); biçim hataları `format`."
         detail:
           type: string
           description: Kullanıcıya gösterilebilir Türkçe açıklama.
@@ -15207,13 +15209,18 @@ components:
       additionalProperties: false
     AdminPasswordRegisterConfirmInput:
       type: object
-      required: [token]
+      required: [token, password]
       properties:
         token:
           type: string
           minLength: 1
           maxLength: 128
           description: "E-postadaki doğrulama bağlantısının `#` sonrasındaki 43 karakterlik base64url değeri."
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: "Kayıt olurken seçilen şifre (AUT-04): bağlantı tek başına hesap açmaz. Yanlışsa `422` `/password` `mismatch`; bağlantı harcanmaz."
       additionalProperties: false
     AdminPasswordLoginInput:
       type: object

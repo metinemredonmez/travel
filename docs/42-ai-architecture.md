@@ -1540,7 +1540,7 @@ rezervasyon   = cagri_sayisi_ust_sinir × ceil((azami_giris × giris_fiyat + max
 - Sayaç her gece defterden yeniden hesaplanmıyor; sağlayıcı faturasıyla uzlaştırma yok.
 
 **Öneri**
-- Admin (ADM) fiyat girişi dört göz ister (ikinci yönetici olunca; sahip kararı). ~~Sınır değerleri admin'den değiştirilebilir olsun.~~ Yapıldı (ADM-11).
+- ~~Admin (ADM) fiyat girişi dört göz ister (ikinci yönetici olunca; sahip kararı).~~ Konmadı (Karar 39, 25.12.2026): bütçeyi de tek yönetici değiştirir. Son güvence sağlayıcının kendi hesabındaki aylık sınırdır; ikinci yönetici gelince yeniden bakılır. ~~Sınır değerleri admin'den değiştirilebilir olsun.~~ Yapıldı (ADM-11).
 - Gece uzlaştırma işi (defter toplamı ile sayaç karşılaştırması) P-08 gözlemlenebilirlik işinde alarmla birlikte gelsin.
 
 **Açık soru**
@@ -1559,7 +1559,7 @@ rezervasyon   = cagri_sayisi_ust_sinir × ceil((azami_giris × giris_fiyat + max
 - Testler: `admin-ai.int`, `ai-service.int`, `assistant-narrate.int`, `migrations.int` (0081), `ai-admin.unit`, `ai-service.unit`, `panel-labels.unit`, panel `ai.test`, pytest `test_app` ve `test_evals`.
 
 **Varsayım**
-- Üst sınırlar ve %80 doluluk uyarısı öneridir; ürün ve finans onayı bekliyor.
+- Sınırlar ve üst sınırlar kabul edildi (Karar 39, 25.12.2026); %80 doluluk uyarısı Varsayım.
 - Uyarılar panelde görünür (A-01 kartı, bildirim zili, A-15). E-posta ya da SMS ile alarm yok (P-08).
 
 ---

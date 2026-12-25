@@ -15,6 +15,7 @@ export function fieldErrorText(pointer: string, code: string, m: Messages): stri
     if (code === 'too-long' || code === 'max_length') return L.passwordLong;
     if (code === 'common') return L.passwordCommon;
     if (code === 'context') return L.passwordContext;
+    if (code === 'mismatch') return L.verifyMismatch;
   }
   return L.fieldInvalid;
 }
@@ -31,6 +32,13 @@ export function fieldErrorsFromList(raw: unknown, m: Messages): Record<string, s
   }
   return Object.keys(out).length === 0 ? null : out;
 }
+
+/**
+ * Şirket hesabı düğmesi (Karar 30 ve 39): yalnız kurumsal kimlik sağlayıcı bağlı kurulumda. Panel bu bilgisayarda
+ * çalışırken bağlı olan deneme kimlik sağlayıcısıdır; giriş ekranında görünmez (sahip, 21.12.2026).
+ */
+export const showCompanyLogin = (methods: { sso: boolean } | null, hostname: string) =>
+  methods?.sso === true && !/^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(hostname);
 
 /** E-postadaki bağlantının token'ı: 43 karakter base64url (256 bit). */
 export const isLinkToken = (v: string) => /^[A-Za-z0-9_-]{43}$/.test(v);

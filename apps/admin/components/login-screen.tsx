@@ -9,9 +9,9 @@
 // adres çubuğundan hemen silinir ve giriş doğrulayıcı kodu adımıyla sürer (Google ya da Apple tek başına oturum açmaz).
 // Bu ekran üç sayfada ortak olduğu için bileşen burada; sayfalar yalnız onu çizer.
 // Uçlar: docs/43-openapi-admin.yaml `adminPasswordLogin`, `adminPasswordVerify`, `adminPasswordRegister`,
-// `adminPasswordForgot` (ADM-14), `adminPhoneStart`, `adminPhoneVerify` (ADM-15). Açılışta `adminAuthMethods` okunur: SSO kurulumda
-// kapalıysa Google düğmesi, telefonla giriş kapalıysa Telefon düğmesi çizilmez; kayıt kapalıysa kayıt görünümü "Kayıt şu an kapalı" der. Okunamazsa ikisi de
-// çizilir ve uçların kendisi yanıt verir (`sso-disabled`, `registration-closed`). Kayıt ve şifre yenileme isteğinden sonra hesap olsun olmasın aynı "gönderdik"
+// `adminPasswordForgot` (ADM-14), `adminPhoneStart`, `adminPhoneVerify` (ADM-15). Açılışta `adminAuthMethods` okunur: şirket hesabı
+// düğmesi (`adminStartSso`) yalnız kurumsal sağlayıcı bağlıysa çizilir; kayıt kapalıysa kayıt görünümü "Kayıt şu an kapalı" der. Okunamazsa kayıt formu
+// çizilir ve ucun kendisi yanıt verir (`registration-closed`). Kayıt ve şifre yenileme isteğinden sonra hesap olsun olmasın aynı "gönderdik"
 // görünümü çıkar (AUT-02). Bağlantının açtığı sayfalar: /giris/dogrula ve /giris/sifre-yenile.
 // Görünümler: giriş, kayıt, şifremi unuttum, gizlilik ve hizmet sözleşmesi; adres parçasıyla paylaşılabilir
 // (`#kayit`, `#sifremi-unuttum`, `#telefon`, `#gizlilik`, `#kosullar`). [HUKUK-UZMAN] Gizlilik ve sözleşme metinleri taslaktır (G-60).
@@ -25,7 +25,8 @@ import {
   fieldErrorsFrom, focusInvalid, focusTitle, inkLink, length, plainButton, quietLink, tooManyText,
 } from '@/components/auth-form';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { ApiError, type AdminPasswordLoginResult, type AuthMethods, api, goToIdp, safeReturn, type SocialProvider } from '@/lib/api';
+import { ApiError, type AdminPasswordLoginResult, type AuthMethods, api, goToIdp, rememberSso, safeReturn, type SocialProvider } from '@/lib/api';
+import { showCompanyLogin } from '@/lib/auth-errors';
 import { useI18n } from '@/lib/i18n';
 import { takeReturn } from '@/lib/session';
 import { AppleMark, GoogleMark, PhoneIcon } from '@/components/brand-marks';
@@ -120,7 +121,7 @@ export function LoginScreen({ social }: { social?: SocialProvider }) {
     window.addEventListener('hashchange', onHash);
     // Açık oturum varsa doğrudan panele.
     api.me().then(() => router.replace('/'), () => undefined);
-    api.authMethods().then(setMethods, () => setMethods({ sso: true, register: true, phone: false, google: false, apple: false }));
+    api.authMethods().then(setMethods, () => setMethods({ sso: false, register: true, phone: false, google: false, apple: false }));
     return () => window.removeEventListener('hashchange', onHash);
   }, [router]);
 
@@ -433,12 +434,30 @@ export function LoginScreen({ social }: { social?: SocialProvider }) {
     </div>
   );
 
-  const ssoButton = (googleText: string) => (
+  const googleButton = (googleText: string) => (
     <button type="button" className={plainButton} disabled={busy} onClick={() => void startSocial('google')}>
       <GoogleMark />
       {googleText}
     </button>
   );
+
+  /** Kurumsal giriş (Karar 30, 39): dönüş sayfası girişim kimliğini bu sekmeden okur. */
+  const startCompany = async () => {
+    setBusy(true);
+    setError(null);
+    setMethodNote(null);
+    try {
+      const r = await api.startSso();
+      rememberSso({ attemptId: r.attemptId, purpose: 'login', returnTo: '/' });
+      goToIdp(r.authorizationUrl);
+    } catch (err) {
+      setBusy(false);
+      if (err instanceof ApiError && err.status === 403) {
+        setMethods((v) => (v === null ? v : { ...v, sso: false }));
+        setMethodNote(m.login.companyNotOpen);
+      } else setError(err instanceof ApiError && err.status === 429 ? tooManyText(err, m) : m.login.failed);
+    }
+  };
 
   /**
    * "veya" altındaki üç yol hep görünür (sahip, 21.12.2026: "google apple telefon ve mail olacak"). Sağlayıcısı panelde
@@ -467,6 +486,9 @@ export function LoginScreen({ social }: { social?: SocialProvider }) {
             </button>
           ))}
         </div>
+        {companyLogin && (
+          <button type="button" className={`${plainButton} mt-2`} disabled={busy} onClick={() => void startCompany()}>{m.login.companyLogin}</button>
+        )}
         {methodNote !== null && (
           <p id="method-note" role="status" className="mt-3 rounded-fu-md border border-fu-line bg-fu-surface px-3 py-2 text-center text-sm text-fu-ink">
             {methodNote}
@@ -527,7 +549,8 @@ export function LoginScreen({ social }: { social?: SocialProvider }) {
   );
 
   // Kayıt ekranındaki Google düğmesi de yalnız Google panelde bağlıyken çizilir.
-  const showSso = methods?.google === true;
+  const googleOpen = methods?.google === true;
+  const companyLogin = methods !== null && showCompanyLogin(methods, window.location.hostname);
   const registerClosed = methods?.register === false;
 
   return (
@@ -648,10 +671,10 @@ export function LoginScreen({ social }: { social?: SocialProvider }) {
         {view === 'register' && sent !== 'register' && registerClosed && (
           <>
             {heading(m.login.registerTitle, m.login.registerClosed)}
-            {showSso && (
+            {googleOpen && (
               <>
                 {or}
-                {ssoButton(m.login.registerGoogle)}
+                {googleButton(m.login.registerGoogle)}
               </>
             )}
             <p className="mt-5 text-center text-sm text-fu-muted">
@@ -695,8 +718,8 @@ export function LoginScreen({ social }: { social?: SocialProvider }) {
               {alert}
               {submitButton(m.login.registerButton)}
             </form>
-            {showSso && or}
-            {showSso && ssoButton(m.login.registerGoogle)}
+            {googleOpen && or}
+            {googleOpen && googleButton(m.login.registerGoogle)}
             <p className="mt-5 text-center text-sm text-fu-muted">
               {m.login.haveAccount} {link('login', m.login.loginLink, inkLink)}
             </p>
@@ -726,7 +749,7 @@ export function LoginScreen({ social }: { social?: SocialProvider }) {
               {alert}
               {submitButton(m.login.forgotButton)}
             </form>
-            {showSso && <p className="mt-4 text-sm text-fu-muted">
+            {googleOpen && <p className="mt-4 text-sm text-fu-muted">
               {m.login.forgotSso}{' '}
               <a href={GOOGLE_RECOVERY} target="_blank" rel="noopener noreferrer" className={inkLink}>
                 {m.login.googleRecovery}

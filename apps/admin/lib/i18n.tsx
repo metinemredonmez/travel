@@ -123,6 +123,10 @@ export interface Messages extends OpsMessages, CatalogMessages {
     verifyTitle: string;
     verifyLead: string;
     verifyButton: string;
+    verifyPassword: string;
+    verifyMismatch: string;
+    companyLogin: string;
+    companyNotOpen: string;
     verifiedTitle: string;
     verifiedLead: string;
     linkInvalidTitle: string;
@@ -633,8 +637,12 @@ const tr: Messages = {
     passwordContext: 'Şifre kullanıcı adını, e-postanı ya da ürün adını içeremez.',
     passwordMismatch: 'İki şifre aynı değil.',
     verifyTitle: 'Hesabını doğrula',
-    verifyLead: 'Hesabını açmak için düğmeye bas.',
+    verifyLead: 'Kayıt olurken seçtiğin şifreyi yaz.',
     verifyButton: 'Hesabı doğrula',
+    verifyPassword: 'Şifre',
+    verifyMismatch: 'Bu şifre, kayıt olurken seçtiğinle aynı değil.',
+    companyLogin: 'Şirket hesabıyla giriş yap',
+    companyNotOpen: 'Şirket hesabıyla giriş şu an açık değil. Şifrenle giriş yapabilirsin.',
     verifiedTitle: 'Hesabın açıldı',
     verifiedLead: 'Kullanıcı adın ve şifrenle giriş yap. İlk girişte doğrulayıcı uygulamanı kuracaksın; rolünü yöneticin verir.',
     linkInvalidTitle: 'Bağlantı geçersiz',
@@ -1194,8 +1202,12 @@ const en: Messages = {
     passwordContext: 'The password cannot contain your username, your email or the product name.',
     passwordMismatch: 'The two passwords do not match.',
     verifyTitle: 'Verify your account',
-    verifyLead: 'Press the button to open your account.',
+    verifyLead: 'Enter the password you chose when you signed up.',
     verifyButton: 'Verify account',
+    verifyPassword: 'Password',
+    verifyMismatch: 'This is not the password you chose when you signed up.',
+    companyLogin: 'Sign in with your company account',
+    companyNotOpen: 'Company account sign-in is not open right now. You can sign in with your password.',
     verifiedTitle: 'Your account is open',
     verifiedLead: 'Sign in with your username and password. On first sign-in you set up your authenticator app; your administrator grants your role.',
     linkInvalidTitle: 'Link not valid',

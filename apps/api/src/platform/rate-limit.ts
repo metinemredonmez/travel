@@ -208,7 +208,7 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   //  - yeni şifre: IP başına 15 dakikada 10 (token 256 bit; tahmin yüzeyi yok, yine de sınırlı).
   //  - kayıt: IP başına saatte 5 ve günde 20; adres başına günde 3 (aynı kutuya yağan e-posta); bütün kayıtlar günde 100
   //    (Argon2 ve e-posta maliyetinin genel tavanı).
-  //  - kayıt doğrulama: IP başına 15 dakikada 10.
+  //  - kayıt doğrulama: IP başına 15 dakikada 10; bağlantı başına saatte 5 (şifre de sorulur, G-112).
   'admin-recovery-pair': { windows: [{ limit: 5, windowSeconds: 900 }], onStoreError: 'deny' },
   'admin-recovery-account': { windows: [{ limit: 3, windowSeconds: 3_600 }, { limit: 6, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-recovery-reset': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
@@ -216,6 +216,7 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'admin-register-email': { windows: [{ limit: 3, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-register-global': { windows: [{ limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'admin-register-confirm': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
+  'admin-register-confirm-link': { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },
   // Telefonla giriş (0066; AUT-02, RES-01 SMS pompalama). IP sınıfına (`admin-auth`, kapıda) ek olarak servis içinde
   // sayılır; sayaç veritabanından ve SMS'ten ÖNCE artar, numara bağlı olsun olmasın aynı anahtarla. Değerler Varsayım
   // (üretim trafiğiyle ölçülmedi).

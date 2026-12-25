@@ -64,6 +64,7 @@ export interface AdminPasswordRegisterInput {
 
 export interface AdminPasswordRegisterConfirmInput {
   token: string;
+  password: string;
 }
 
 export interface AdminAuthMethods {
@@ -323,10 +324,22 @@ export class AdminLocalAccounts {
     });
   }
 
-  /** E-postadaki bağlantıyla kaydı tamamlar: rolsüz yerel hesap açılır, oturum açılmaz. */
+  /**
+   * E-postadaki bağlantı ve kayıtta seçilen şifreyle kaydı tamamlar: rolsüz yerel hesap açılır, oturum açılmaz. Şifre
+   * AUT-04 içindir (G-112): bağlantı tek başına hesap açmaz, hesabı yalnız başvuran etkinleştirir. Yanlış şifre
+   * bağlantıyı harcamaz; deneme bağlantı başına sayılır (Argon2 işinden önce, RES-01).
+   */
   async confirm(input: AdminPasswordRegisterConfirmInput, req: Request, res: Response): Promise<void> {
     await this.limiter.enforce('admin-register-confirm', `ip:${clientIp(req) ?? 'unknown'}`, adminActor(null), res);
     const tokenHash = this.tokenHash(input.token);
+    await this.limiter.enforce('admin-register-confirm-link', tokenHash.toString('hex'), adminActor(null), res);
+    const { rows: stored } = await sql<{ hash: string | null }>`SELECT identity.admin_registration_password(${tokenHash}) AS hash`.execute(this.db);
+    const hash = stored[0]?.hash ?? null;
+    if (hash === null) throw this.invalidToken('auth.admin_register.failed', 'token_invalid');
+    if (!(await this.costly(() => this.hasher.verify(input.password, hash))).ok) {
+      this.emit('auth.admin_register.failed', 'wrong_password', {});
+      throw new ProblemException(Problems.validationFailed([{ pointer: '/password', code: 'mismatch', detail: 'Şifre, kayıt olurken seçtiğinizle aynı değil.' }]));
+    }
     // Çakışma da transaction'la birlikte yazılır (kayıt kapanır); hata yanıtı commit'ten sonra verilir.
     const outcome = await this.db.transaction().execute(async (trx): Promise<ConfirmOutcome> => {
       const { rows } = await sql<{ outcome: string; admin_id: string | null }>`

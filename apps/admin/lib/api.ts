@@ -11,7 +11,7 @@ export type AdminOidcStart = AdminSchemas['AdminOidcStartResult'];
 export type AdminPasswordLoginResult = AdminSchemas['AdminPasswordLoginResult'];
 /** Bu kurulumda açık giriş yolları (`GET /admin/v1/auth/methods`). */
 /**
- * Giriş yolları. `sso`: ortamdaki kurumsal OIDC (yerelde deneme kimlik sağlayıcısı); giriş ekranında düğmesi yok.
+ * Giriş yolları. `sso`: ortamdaki kurumsal OIDC. Düğmesi yalnız kurumsal sağlayıcı bağlıyken çizilir (Karar 39, `showCompanyLogin`).
  * `google` ve `apple`: panelde Entegrasyonlar'dan anahtarı girilmiş gerçek sağlayıcı (ADM-16); arka uç henüz
  * dönmüyorsa kapalı sayılır, düğme yanlış yere gitmez.
  */
@@ -322,6 +322,7 @@ export const api = {
     forgetCsrf();
     return me;
   },
+  startSso: () => call<AdminOidcStart>('POST', '/admin/v1/auth/oidc/start'),
   startReauth: () => call<AdminOidcStart>('POST', '/admin/v1/auth/reauth'),
   /** Bu kurulumda açık giriş yolları (oturum öncesi). Şifreli giriş her zaman açık. Yanıt güvenilmez: biçimi tutmayan
    *  alan "açık" sayılır, uçların kendisi yine yanıt verir. */
@@ -349,7 +350,7 @@ export const api = {
   passwordReset: (input: { token: string; password: string }) => call<void>('POST', '/admin/v1/auth/password/reset', input),
   passwordRegister: (input: { username: string; email: string; name: string; password: string }) =>
     call<void>('POST', '/admin/v1/auth/password/register', input),
-  passwordRegisterConfirm: (input: { token: string }) => call<void>('POST', '/admin/v1/auth/password/register/confirm', input),
+  passwordRegisterConfirm: (input: { token: string; password: string }) => call<void>('POST', '/admin/v1/auth/password/register/confirm', input),
   // Şifreli hesapta yeniden doğrulama: oturumlu, CSRF'li; SSO hesabı `startReauth` kullanır.
   passwordReauth: (input: { password: string; code: string }) => call<AdminMe>('POST', '/admin/v1/auth/password/reauth', input),
   // A-18 Yöneticiler (ADM-07)

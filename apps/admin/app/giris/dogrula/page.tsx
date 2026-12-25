@@ -1,13 +1,16 @@
 'use client';
 // Kayıt doğrulama (ADM-14, `adminPasswordRegisterConfirm`). E-postadaki bağlantı `/giris/dogrula#<token>` açar: token
 // `#` parçasından bir kez okunur, adres hemen temizlenir, token yalnız bellekte durur ve yalnız düğmeye basınca
-// gönderilir (bağlantı önizleyicileri ve tarayıcı ön yüklemesi hesabı kendiliğinden açmasın). 204: hesap rolsüz
+// gönderilir (bağlantı önizleyicileri ve tarayıcı ön yüklemesi hesabı kendiliğinden açmasın). Kayıtta seçilen şifre de
+// sorulur (G-112, AUT-04): bağlantı tek başına hesap açmaz; yanlış şifre bağlantıyı harcamaz. 204: hesap rolsüz
 // açıldı, oturum açılmaz; kullanıcı normal giriş yapar (şifre + ilk girişte doğrulayıcı kurulumu). Geçersiz, süresi
 // dolmuş ve kullanılmış token aynı metni alır. Düzen giriş sayfasıyla aynı; fotoğraf kayıt sayfasınınki.
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { AuthFrame, authButton } from '@/components/auth-frame';
-import { AuthHeading, focusTitle, inkLink, takeLinkToken, tooManyText } from '@/components/auth-form';
+import {
+  AuthHeading, FieldError, FieldLabel, fieldErrorsFrom, focusInvalid, focusTitle, inkLink, PasswordInput, takeLinkToken, tooManyText,
+} from '@/components/auth-form';
 import { ApiError, api } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 
@@ -20,6 +23,9 @@ export default function VerifyPage() {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
+  const [shown, setShown] = useState(false);
 
   useEffect(() => {
     if (!started.current) {
@@ -41,19 +47,33 @@ export default function VerifyPage() {
 
   const show = (next: View) => {
     if (next.kind !== 'ready') token.current = null;
+    setPassword('');
     setView(next);
     focusTitle();
   };
 
-  const confirm = async () => {
+  const refuse = (text: string | undefined) => {
+    setPasswordError(text);
+    focusInvalid();
+  };
+
+  const confirm = async (e: FormEvent) => {
+    e.preventDefault();
     if (token.current === null) return show({ kind: 'invalid' });
-    setBusy(true);
     setError(null);
+    setPasswordError(undefined);
+    if (password === '') return refuse(m.login.fieldRequired);
+    setBusy(true);
     try {
-      await api.passwordRegisterConfirm({ token: token.current });
+      await api.passwordRegisterConfirm({ token: token.current, password });
       show({ kind: 'done' });
     } catch (err) {
       const kind = err instanceof ApiError ? err.kind : '';
+      const wrong = fieldErrorsFrom(err, m)?.['/password'];
+      if (wrong !== undefined) {
+        setPassword('');
+        return refuse(wrong);
+      }
       if (err instanceof ApiError && (kind === 'invalid-token' || err.status === 400 || err.status === 422)) show({ kind: 'invalid' });
       else if (err instanceof ApiError && err.status === 409) show({ kind: 'conflict' });
       else if (err instanceof ApiError && err.status === 429) setError(tooManyText(err, m));
@@ -71,10 +91,15 @@ export default function VerifyPage() {
         {view.kind === 'ready' && (
           <>
             <AuthHeading title={m.login.verifyTitle} lead={m.login.verifyLead} />
-            <button type="button" className={authButton} disabled={busy} onClick={() => void confirm()}>
-              {busy ? m.login.working : m.login.verifyButton}
-            </button>
-            {error !== null && <p role="alert" className="mt-3 text-sm text-fu-negative-text">{error}</p>}
+            <form noValidate onSubmit={(e) => void confirm(e)} aria-labelledby="auth-title">
+              <FieldLabel htmlFor="verify-password" text={m.login.verifyPassword} />
+              <PasswordInput id="verify-password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"
+                disabled={busy} invalid={passwordError !== undefined} describedBy={passwordError !== undefined ? 'verify-password-error' : undefined}
+                shown={shown} onToggle={() => setShown((v) => !v)} labels={{ show: m.login.showPassword, hide: m.login.hidePassword }} />
+              <FieldError id="verify-password-error" text={passwordError} />
+              {error !== null && <p role="alert" className="mt-3 text-sm text-fu-negative-text">{error}</p>}
+              <button type="submit" className={`${authButton} mt-4`} disabled={busy}>{busy ? m.login.working : m.login.verifyButton}</button>
+            </form>
             <p className="mt-5 text-center text-sm"><Link href="/giris" className={inkLink}>{m.login.backToLogin}</Link></p>
           </>
         )}

@@ -575,7 +575,7 @@ GRANT UPDATE (status, finished_at) ON identity.admin_password_reset TO app_admin
 GRANT SELECT (id, username, email, status, created_at, expires_at, finished_at) ON identity.admin_registration TO app_admin;
 GRANT INSERT (id, token_hash, username, email, display_name, password_hash, expires_at) ON identity.admin_registration TO app_admin;
 GRANT UPDATE (status, finished_at) ON identity.admin_registration TO app_admin;
-GRANT EXECUTE ON FUNCTION identity.admin_reset_password(bytea, text), identity.admin_complete_registration(bytea),
+GRANT EXECUTE ON FUNCTION identity.admin_reset_password(bytea, text), identity.admin_complete_registration(bytea), identity.admin_registration_password(bytea),
   identity.admin_enqueue_email(uuid, text, text, bytea, integer, bytea, bytea, integer, text, text, text) TO app_admin;
 -- Telefonla giriş (0066; AUT-01, AUT-02, AZ-05): numarayı yalnız operatör komutu (tablo sahibi) bağlar; api-admin okur.
 -- Kod girişimi dar sütunlarla açılır, yalnız sayaç ve durum değişir (bağlama ve süre tetikleyiciyle değişmez). SMS kutusuna

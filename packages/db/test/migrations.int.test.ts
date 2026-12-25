@@ -9640,6 +9640,13 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     const [g2] = token();
     const reg2 = (await one<{ id: string }>(registration(g2, `kerem-${run}`, adres))).id;
     assert.match(await fail(`SELECT * FROM identity.admin_complete_registration(decode('01', 'hex'))`), /^22023:/);
+    //    Onay şifresi (0094, G-112): özet yalnız geçerli bağlantıyla okunur; kapanan, biten ve bilinmeyen bağlantıda boş.
+    const stored = async (g: string) => (await one<{ h: string | null }>(`SELECT identity.admin_registration_password(${g}) AS h`)).h;
+    assert.equal(await stored(g2), hash());
+    assert.equal(await stored(g1), null);
+    assert.equal(await stored(token()[0]), null);
+    assert.match(await fail(`SELECT identity.admin_registration_password(decode('01', 'hex'))`), /^22023:/);
+    assert.match(await fail(`SELECT identity.admin_registration_password(NULL)`), /^22023:/);
     const done = await one<{ outcome: string; admin_id: string }>(`SELECT outcome, admin_id::text FROM identity.admin_complete_registration(${g2})`);
     assert.equal(done.outcome, 'completed');
     const account = await one<Record<string, unknown>>(
@@ -9665,6 +9672,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
       reg_user: done.admin_id,
     });
     assert.equal((await one<{ outcome: string }>(`SELECT outcome FROM identity.admin_complete_registration(${g2})`)).outcome, 'invalid');
+    assert.equal(await stored(g2), null);
     assert.match(await fail(setReg(reg2, `status = 'pending', finished_at = NULL, admin_user_id = NULL`)), /^55000:admin registration is finished/);
 
     // 6. Çakışma: kullanıcı adı alınmış ya da adres herhangi bir admin hesabında (SSO dahil) → hesap açılmaz, kayıt kapanır.
@@ -9687,6 +9695,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
       )
     ).id;
     assert.equal((await one<{ outcome: string }>(`SELECT outcome FROM identity.admin_complete_registration(${g3})`)).outcome, 'invalid');
+    assert.equal(await stored(g3), null);
     assert.match(await fail(setReg(reg3, `status = 'completed', finished_at = now(), admin_user_id = '${selin}'`)), /^55000:admin registration is expired/);
 
     // 7. Güvenlik e-postası: yalnız dört şablon; bağlantılıda gizli yük ve süre zorunlu, bildirimde yasak; alıcı serbest
@@ -9802,6 +9811,9 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
             has_table_privilege('app_admin', 'platform.outbox', 'INSERT') AS outbox_insert,
             has_function_privilege('app_admin', 'identity.admin_reset_password(bytea,text)', 'EXECUTE') AS admin_reset_fn,
             has_function_privilege('app_admin', 'identity.admin_complete_registration(bytea)', 'EXECUTE') AS admin_complete_fn,
+            has_function_privilege('app_admin', 'identity.admin_registration_password(bytea)', 'EXECUTE') AS admin_reg_password_fn,
+            has_function_privilege('app_api', 'identity.admin_registration_password(bytea)', 'EXECUTE') OR has_function_privilege('app_worker', 'identity.admin_registration_password(bytea)', 'EXECUTE')
+              OR has_function_privilege('public', 'identity.admin_registration_password(bytea)', 'EXECUTE') AS other_reg_password_fn,
             has_function_privilege('app_admin', 'identity.admin_enqueue_email(uuid,text,text,bytea,integer,bytea,bytea,integer,text,text,text)', 'EXECUTE') AS admin_mail_fn,
             has_function_privilege('public', 'identity.admin_reset_password(bytea,text)', 'EXECUTE') AS public_reset_fn,
             has_function_privilege('public', 'identity.admin_complete_registration(bytea)', 'EXECUTE') AS public_complete_fn,
@@ -9846,6 +9858,8 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     outbox_insert: true,
     admin_reset_fn: true,
     admin_complete_fn: true,
+    admin_reg_password_fn: true,
+    other_reg_password_fn: false,
     admin_mail_fn: true,
     public_reset_fn: false,
     public_complete_fn: false,

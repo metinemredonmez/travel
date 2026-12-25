@@ -124,7 +124,7 @@ export const aiTr = {
   },
   budget: {
     todayTitle: 'Bugün', monthTitle: 'Bu ay', anonymousTitle: 'Bugün, ziyaretçi payı', of: (spent: string, limit: string) => `${spent} / ${limit}`, held: (used: string, limit: string, spent: string, reserved: string) => `${used} / ${limit}: harcanan ${spent}, süren çağrılara ayrılan ${reserved}`, percent: (n: string) => `%${n}`, off: 'Sınır 0: çağrı yok', full: 'Doldu: yeni çağrı başlamaz', near: 'Dolmak üzere', reserved: (amount: string) => `${amount} süren çağrılar için ayrılmış`,
-    title: 'Sınırlar', lead: 'Çağrı başlamadan önce olası en yüksek tutar ayrılır; sınıra sığmıyorsa çağrı başlamaz. 0 yazılan sınır o kullanımı kapatır. Tutarlar ABD dolarıdır. Değişiklik en geç 30 saniyede geçerli olur.',
+    title: 'Sınırlar', lead: 'Çağrı başlamadan önce olası en yüksek tutar ayrılır; sınıra sığmıyorsa çağrı başlamaz. 0 yazılan sınır o kullanımı kapatır. Tutarlar ABD dolarıdır. Değişiklik en geç 30 saniyede geçerli olur. Sağlayıcının kendi hesabında da aynı aylık sınırı koyun; son güvence odur.',
     unreadable: 'Kayıtlı sınırlar okunamıyor ve hepsi sıfır sayılıyor: hiçbir ücretli çağrı başlamıyor. Değerleri yazıp kaydedin.',
     groups: { total: 'Toplam', user: 'Bir üye, günde', guest: 'Bir plan misafiri, günde' },
     groupHelp: { total: 'Fatura en çok bu kadar olur.', user: 'Hesabı olan bir kişi.', guest: 'Bağlantıyla bir plana katılan, hesabı olmayan kişi.' },
@@ -267,7 +267,7 @@ export const aiEn: typeof aiTr = {
   },
   budget: {
     todayTitle: 'Today', monthTitle: 'This month', anonymousTitle: 'Today, visitor share', of: (spent, limit) => `${spent} / ${limit}`, held: (used, limit, spent, reserved) => `${used} / ${limit}: ${spent} spent, ${reserved} reserved for running calls`, percent: (n) => `${n}%`, off: 'Limit is 0: no calls', full: 'Full: no new call starts', near: 'Almost full', reserved: (amount) => `${amount} reserved for running calls`,
-    title: 'Limits', lead: 'The highest possible amount is reserved before a call starts; if it does not fit the limit, the call does not start. A limit of 0 turns that use off. Amounts are in US dollars. Changes take effect within 30 seconds.',
+    title: 'Limits', lead: 'The highest possible amount is reserved before a call starts; if it does not fit the limit, the call does not start. A limit of 0 turns that use off. Amounts are in US dollars. Changes take effect within 30 seconds. Set the same monthly limit in the provider account too; that is the last safeguard.',
     unreadable: 'The stored limits cannot be read and all count as zero: no paid call starts. Enter the values and save.',
     groups: { total: 'Total', user: 'One member, per day', guest: 'One trip guest, per day' },
     groupHelp: { total: 'The bill cannot exceed this.', user: 'A person with an account.', guest: 'A person who joined a trip by link, without an account.' },

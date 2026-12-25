@@ -104,7 +104,7 @@ const forgot = (identifier: string) => call<Problem>('POST', '/admin/v1/auth/pas
 const reset = (token: string, password: string) => call<Problem>('POST', '/admin/v1/auth/password/reset', browser(), { token, password });
 const register = (body: { username: string; email: string; name: string; password: string }) =>
   call<Problem>('POST', '/admin/v1/auth/password/register', browser(), body);
-const confirm = (token: string) => call<Problem>('POST', '/admin/v1/auth/password/register/confirm', browser(), { token });
+const confirm = (token: string, password = PASSWORD) => call<Problem>('POST', '/admin/v1/auth/password/register/confirm', browser(), { token, password });
 const newcomer = (label: string) => ({ username: `${label}-${run}`, email: `rg.${label}.${run}@example.test`, name: 'Ece', password: PASSWORD });
 
 /** Hata yanıtı spec'e uyar ve beklenen kodu taşır. */
@@ -421,6 +421,32 @@ test('kayıtlı adres: aynı 202, kayıt yazılmaz, adrese bağlantısız bildir
   problem(await confirm(link), 400, 'invalid-token');
 });
 
+test('kayıt onayı şifre ister: bağlantı tek başına hesap açmaz, yanlış şifre bağlantıyı harcamaz, deneme sayılıdır (G-112; AUT-04, RES-01)', async () => {
+  const body = newcomer('onay');
+  assert.equal((await register(body)).status, 202);
+  const link = await linkFor(body.email, 'admin_register_verify');
+  const since = await dbNow();
+  // Yalnız bağlantı: şema reddeder, hesap yok.
+  problem(await call<Problem>('POST', '/admin/v1/auth/password/register/confirm', browser(), { token: link }), 422, 'validation-failed');
+  // Bağlantıyı bulan ama şifreyi bilmeyen kişi.
+  const wrong = await confirm(link, 'baskasinin-tahmini-uzun');
+  problem(wrong, 422, 'validation-failed');
+  assert.deepEqual((wrong.body as unknown as { errors: Array<{ pointer: string; code: string }> }).errors.map((e) => [e.pointer, e.code]), [['/password', 'mismatch']]);
+  assert.equal(JSON.stringify(wrong.body).includes('tahmini'), false);
+  assert.equal((await asOwner(`SELECT 1 FROM identity.admin_user WHERE email = $1`, [body.email])).length, 0);
+  assert.deepEqual((await events(since, 'auth.admin_register.failed')).map((e) => [e.reason_code, e.actor_kind]), [['wrong_password', 'anonymous']]);
+  // Bağlantı hâlâ başvuranındır.
+  assert.equal((await confirm(link)).status, 204);
+
+  // Bağlantı başına sayaç: doğru şifre bile pencere dolunca beklemek zorundadır.
+  const other = newcomer('deneme');
+  assert.equal((await register(other)).status, 202);
+  const second = await linkFor(other.email, 'admin_register_verify');
+  for (let i = 0; i < 5; i += 1) problem(await confirm(second, `yanlis-uzun-sifre-${i}`), 422, 'validation-failed');
+  problem(await confirm(second), 429, 'rate-limited');
+  assert.equal((await asOwner(`SELECT 1 FROM identity.admin_user WHERE email = $1`, [other.email])).length, 0);
+});
+
 test('kayıt: yeni istek eskisini geçersiz kılar; yenileme bağlantısı doğrulama ucunda geçmez; alan doğrulaması (AUT-04)', async () => {
   const body = newcomer('tekrar');
   assert.equal((await register(body)).status, 202);
@@ -464,7 +490,7 @@ test('giriş öncesi yazma uçları: Origin zorunlu, siteler arası istek ret (W
     ['/admin/v1/auth/password/forgot', { identifier: 'ada' }],
     ['/admin/v1/auth/password/reset', { token: 'A'.repeat(43), password: NEW_PASSWORD }],
     ['/admin/v1/auth/password/register', newcomer('origin')],
-    ['/admin/v1/auth/password/register/confirm', { token: 'A'.repeat(43) }],
+    ['/admin/v1/auth/password/register/confirm', { token: 'A'.repeat(43), password: PASSWORD }],
   ] as const) {
     assert.equal((await call('POST', path, browser(), body, { origin: null })).status, 403, path);
     assert.equal((await call('POST', path, browser(), body, { origin: 'https://saldirgan.example' })).status, 403, path);

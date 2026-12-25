@@ -134,5 +134,5 @@ test('e-posta anahtarları yokken kayıt ve şifre yenileme 503 (fail-closed); k
   assert.equal((await asOwner(`SELECT 1 FROM notifications.email_outbox WHERE to_address IN ($1, $2)`, [account.email, `off.yeni.${run}@example.test`])).length, 0);
   assert.equal((await asOwner(`SELECT 1 FROM identity.admin_registration WHERE username = $1`, [`off-${run}`])).length, 0);
   // Doğrulama e-posta göndermez: anahtar gerekmez; bilinmeyen bağlantı her kurulumda aynı yanıtı verir.
-  problem(await call<Problem>('POST', '/admin/v1/auth/password/register/confirm', browser(), { token: 'A'.repeat(43) }), 400, 'invalid-token');
+  problem(await call<Problem>('POST', '/admin/v1/auth/password/register/confirm', browser(), { token: 'A'.repeat(43), password: 'uzun-bir-deneme-sifresi' }), 400, 'invalid-token');
 });
