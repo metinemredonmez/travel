@@ -341,7 +341,7 @@ test('başvurudan yönetime: belge taranır, iki kanıtla onaylanır, tesis pane
   sent.length = 0;
   await email.handle({ emailOutboxId: mail.id }, { isFinalAttempt: false } as never);
   assert.equal(sent.length, 1);
-  assert.ok(sent[0]?.text.includes('https://ornek.app/isletme/giris'));
+  assert.deepEqual(sent[0]?.text.match(/https?:\/\/\S+/g), ['https://ornek.app/isletme/giris', 'https://ornek.app/iletisim'], 'iletide başka bağlantı yok');
   assert.ok(!sent[0]?.text.includes(inbox[0]?.title ?? '-'), 'tesis adı e-postada yok');
 
   // Erişim: yönetici gerekçeyle ve yeniden doğrulamayla kaldırır; doğrulayıcı kaldıramaz.
