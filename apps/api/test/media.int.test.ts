@@ -16,7 +16,7 @@ import sharp from 'sharp';
 import { createAdminApp } from '../src/admin-bootstrap.js';
 import { MediaImageProcessor } from '../src/modules/media/image-processor.js';
 import { MediaProcessHandler } from '../src/modules/media/media-process.handler.js';
-import { FileMediaStore, newQuarantineKey } from '../src/modules/media/media-store.js';
+import { FileMediaStore, newQuarantineKey, variantKeyOf } from '../src/modules/media/media-store.js';
 import { MediaSweepHandler } from '../src/modules/media/media-sweep.handler.js';
 import { MediaTickets, mediaTicketKey } from '../src/modules/media/media-tickets.js';
 import { AuditRecorder } from '../src/platform/audit.js';
@@ -535,6 +535,33 @@ test('süpürme: terk edilen yükleme kapanır, takılan tarama saatte bir kuyru
   const first = requeued.find((x) => x.mediaId === stuck.id);
   assert.ok(first && !first.jobId.includes(':'));
   assert.equal((await sweeper.run()).abandoned, 0);
+});
+
+test('yayın boyları: temiz fotoğrafla birlikte yazılır, eksilirse süpürme yeniden ürettirir, silinince gider; kanıtta hiç yok (PLC-01 AC3, FIL-04)', async () => {
+  const placeId = await newPlace();
+  const bytes = await image('jpeg', 2000, 1000);
+  const photo = await upload(editor, describe(placeId, bytes), bytes);
+  await scan(photo.id);
+  const key = (await row(photo.id)).final_key ?? '';
+  const sizes = () => Promise.all((['small', 'large'] as const).map((s) => store.has('media', variantKeyOf(key, s))));
+  assert.deepEqual(await sizes(), [true, true]);
+  const evidence = await upload(verifier, evidenceOf(placeId, bytes), bytes);
+  await scan(evidence.id);
+  const evidenceKey = (await row(evidence.id)).final_key ?? '';
+  for (const bucket of ['media', 'evidence'] as const) assert.equal(await store.has(bucket, variantKeyOf(evidenceKey, 'small')), false);
+
+  await store.remove('media', variantKeyOf(key, 'small'));
+  requeued = [];
+  assert.ok((await sweeper.run()).resized >= 1);
+  assert.ok(requeued.some((x) => x.mediaId === photo.id && !x.jobId.includes(':')));
+  const before = await media(photo.id);
+  await scan(photo.id);
+  assert.deepEqual(await sizes(), [true, true]);
+  assert.equal((await media(photo.id)).version, before.version, 'karar ve satır değişmez');
+
+  await ok(editor, 'DELETE', `media/${photo.id}?version=${before.version}`, null, undefined, 204);
+  await sweeper.run();
+  assert.deepEqual([...(await sizes()), await store.has('media', key)], [false, false, false]);
 });
 
 test('yayındaki fotoğraf: taslaktan çıkar ama onaya kadar yayında ve dosyası yerinde kalır', async () => {

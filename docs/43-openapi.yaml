@@ -2421,9 +2421,10 @@ paths:
                     priceObservedAt: "2026-12-11T09:30:00Z"
                     heroMedia:
                       id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                      url: "https://staging.example.internal/ornek"
-                      width: 1
-                      height: 1
+                      url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                      thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                      width: 4000
+                      height: 3000
                       alt: Göl manzaralı bungalov
                       credit: "Fotoğraf: tesis izniyle"
                 page:
@@ -2514,9 +2515,10 @@ paths:
                 priceObservedAt: "2026-12-11T09:30:00Z"
                 heroMedia:
                   id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                  url: "https://staging.example.internal/ornek"
-                  width: 1
-                  height: 1
+                  url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                  thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                  width: 4000
+                  height: 3000
                   alt: Göl manzaralı bungalov
                   credit: "Fotoğraf: tesis izniyle"
                 description: Örnek açıklama.
@@ -2576,9 +2578,10 @@ paths:
                     disclosure: "Partner: Viator · Bu bağlantıdan komisyon alabiliriz"
                 media:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                    url: "https://staging.example.internal/ornek"
-                    width: 1
-                    height: 1
+                    url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                    thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                    width: 4000
+                    height: 3000
                     alt: Göl manzaralı bungalov
                     credit: "Fotoğraf: tesis izniyle"
                 warnings:
@@ -2603,6 +2606,76 @@ paths:
       x-controls: [AZ-02, EXT-01, INP-03, WEB-01]
       x-prd-stories: [PLC-01, PLC-02, PLC-03]
       x-prd-a8: listed
+  "/v1/photos/{mediaId}/{size}":
+    get:
+      operationId: getPlacePhoto
+      tags: [Katalog]
+      summary: Tesis fotoğrafı
+      description: "Yayındaki tesisin temiz ve kullanım hakkı kaydı olan fotoğrafı (PLC-01 AC3), iki boydan biriyle. Yetki her istekte yayın görünümünden denetlenir: yayından kalkan tesisin ya da hakkı geri çekilen fotoğrafın adresi 404 verir. Asıl yükleme ve kanıt belgeleri bu uçtan verilmez (FIL-04)."
+      parameters:
+        - name: mediaId
+          in: path
+          required: true
+          description: Fotoğraf kimliği.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: size
+          in: path
+          required: true
+          description: "`small`: en uzun kenar 640; `large`: 1600 piksel."
+          schema:
+            type: string
+            enum: [small, large]
+      responses:
+        "200":
+          description: Fotoğraf.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`public, max-age=300`: hakkı geri çekilen fotoğraf ara bellekte en çok beş dakika kalır."
+              schema:
+                type: string
+            ETag:
+              description: "Güçlü ETag; `If-None-Match` ile 304 döner."
+              schema:
+                type: string
+          content:
+            image/webp:
+              schema:
+                type: string
+                contentMediaType: image/webp
+        "304":
+          description: "Fotoğraf değişmedi ve hâlâ yayında; gövde yok."
+          headers:
+            Cache-Control:
+              description: "`public, max-age=300`"
+              schema:
+                type: string
+            ETag:
+              description: Aynı ETag.
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: photo
+      x-controls: [AZ-02, AZ-04, FIL-01, FIL-04]
+      x-controls-p1: [RES-01]
+      x-prd-stories: [PLC-01]
+      x-prd-a8: added
   "/v1/places/{placeId}/weather":
     get:
       operationId: getPlaceWeather
@@ -3523,9 +3596,10 @@ paths:
                         priceObservedAt: "2026-12-11T09:30:00Z"
                         heroMedia:
                           id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                          url: "https://staging.example.internal/ornek"
-                          width: 1
-                          height: 1
+                          url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                          thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                          width: 4000
+                          height: 3000
                           alt: Göl manzaralı bungalov
                           credit: "Fotoğraf: tesis izniyle"
                       nights: 1
@@ -3580,9 +3654,10 @@ paths:
                           priceObservedAt: "2026-12-11T09:30:00Z"
                           heroMedia:
                             id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                            url: "https://staging.example.internal/ornek"
-                            width: 1
-                            height: 1
+                            url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                            thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                            width: 4000
+                            height: 3000
                             alt: Göl manzaralı bungalov
                             credit: "Fotoğraf: tesis izniyle"
                         experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -3620,9 +3695,10 @@ paths:
                           priceObservedAt: "2026-12-11T09:30:00Z"
                           heroMedia:
                             id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                            url: "https://staging.example.internal/ornek"
-                            width: 1
-                            height: 1
+                            url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                            thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                            width: 4000
+                            height: 3000
                             alt: Göl manzaralı bungalov
                             credit: "Fotoğraf: tesis izniyle"
                         experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -6241,9 +6317,10 @@ paths:
                         priceObservedAt: "2026-12-11T09:30:00Z"
                         heroMedia:
                           id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                          url: "https://staging.example.internal/ornek"
-                          width: 1
-                          height: 1
+                          url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                          thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                          width: 4000
+                          height: 3000
                           alt: Göl manzaralı bungalov
                           credit: "Fotoğraf: tesis izniyle"
                       nights: 1
@@ -6298,9 +6375,10 @@ paths:
                           priceObservedAt: "2026-12-11T09:30:00Z"
                           heroMedia:
                             id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                            url: "https://staging.example.internal/ornek"
-                            width: 1
-                            height: 1
+                            url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                            thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                            width: 4000
+                            height: 3000
                             alt: Göl manzaralı bungalov
                             credit: "Fotoğraf: tesis izniyle"
                         experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -6338,9 +6416,10 @@ paths:
                           priceObservedAt: "2026-12-11T09:30:00Z"
                           heroMedia:
                             id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                            url: "https://staging.example.internal/ornek"
-                            width: 1
-                            height: 1
+                            url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                            thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                            width: 4000
+                            height: 3000
                             alt: Göl manzaralı bungalov
                             credit: "Fotoğraf: tesis izniyle"
                         experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -11037,9 +11116,10 @@ paths:
                       priceObservedAt: "2026-12-11T09:30:00Z"
                       heroMedia:
                         id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                        url: "https://staging.example.internal/ornek"
-                        width: 1
-                        height: 1
+                        url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                        thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                        width: 4000
+                        height: 3000
                         alt: Göl manzaralı bungalov
                         credit: "Fotoğraf: tesis izniyle"
                     nights: 1
@@ -11094,9 +11174,10 @@ paths:
                         priceObservedAt: "2026-12-11T09:30:00Z"
                         heroMedia:
                           id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                          url: "https://staging.example.internal/ornek"
-                          width: 1
-                          height: 1
+                          url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                          thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                          width: 4000
+                          height: 3000
                           alt: Göl manzaralı bungalov
                           credit: "Fotoğraf: tesis izniyle"
                       experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -11134,9 +11215,10 @@ paths:
                         priceObservedAt: "2026-12-11T09:30:00Z"
                         heroMedia:
                           id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
-                          url: "https://staging.example.internal/ornek"
-                          width: 1
-                          height: 1
+                          url: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/large"
+                          thumbUrl: "/v1/photos/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10/small"
+                          width: 4000
+                          height: 3000
                           alt: Göl manzaralı bungalov
                           credit: "Fotoğraf: tesis izniyle"
                       experienceId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
@@ -13499,17 +13581,23 @@ components:
     MediaPublic:
       type: object
       description: "Yalnız `clean` ve kullanım hakkı kaydı olan medya (PLC-01 AC3, FIL-01)."
-      required: [id, url, width, height, alt]
+      required: [id, url, thumbUrl, width, height, alt]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
         url:
           type: string
-          format: uri
+          pattern: "^/v1/photos/[0-9a-f-]{36}/large$"
+          description: "Aynı origin'deki yol (getPlacePhoto); en uzun kenar en çok 1600 piksel, WebP."
+        thumbUrl:
+          type: string
+          pattern: "^/v1/photos/[0-9a-f-]{36}/small$"
+          description: "Kart boyu; en uzun kenar en çok 640 piksel, WebP."
         width:
           type: integer
           format: int32
           minimum: 1
+          description: "Asıl fotoğrafın genişliği; yalnız en boy oranı için."
         height:
           type: integer
           format: int32

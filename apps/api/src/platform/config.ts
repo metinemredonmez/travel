@@ -60,6 +60,11 @@ export interface ApiConfig {
    * güvenilmez (staging/prod'da başlangıçta uyarı). Geçersiz değerde süreç başlamaz.
    */
   trustedProxies: ReadonlySet<string>;
+  /**
+   * Medya deposunun kökü (`MEDIA_STORE_DIR`; worker ile aynı dizin). Api yalnız yayındaki fotoğrafı okur (PLC-01 AC3). Girilmemişse
+   * null: süreç yine başlar, yanıtlarda fotoğraf yer almaz.
+   */
+  mediaStoreDir: string | null;
 }
 
 export type CaptchaProvider = 'turnstile' | 'hcaptcha';
@@ -306,6 +311,12 @@ function mediaStoreDir(env: NodeJS.ProcessEnv, profile: AppProfile): string {
     if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error('MEDIA_STORE_DIR, ADMIN_STATIC_DIR altında olamaz');
   }
   return dir;
+}
+
+/** api: eksik değer süreci durdurmaz, yalnız fotoğrafı kapatır; yanlış değer yine durdurur. */
+function publicMediaDir(env: NodeJS.ProcessEnv, profile: AppProfile): string | null {
+  const empty = (env.MEDIA_STORE_DIR ?? '').trim() === '';
+  return empty && profile !== 'local' && profile !== 'ci' ? null : mediaStoreDir(env, profile);
 }
 
 function origin(value: string, key: string, profile: string): string {
@@ -761,6 +772,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     aiService: aiService(env, profile),
     captcha: { provider: 'disabled' },
     trustedProxies: parseTrustedProxies(env.TRUSTED_PROXY_ADDRESSES),
+    mediaStoreDir: publicMediaDir(env, profile),
   };
   config.captcha = captcha(env, profile, [...config.webOrigins, config.appPublicOrigin]);
   requireTransportTls(profile, { DATABASE_URL_API: config.databaseUrl, VALKEY_URL: config.valkeyUrl });

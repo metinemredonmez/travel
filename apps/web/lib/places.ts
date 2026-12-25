@@ -142,6 +142,37 @@ export function petSummary(policy: PetPolicy | null | undefined): string {
   return `${parts.join(', ')}.`;
 }
 
+type Season = PlaceDetail['seasons'][number];
+
+function inSeason(s: Season, day: string): boolean {
+  if (!s.recurring) return s.from <= day && day <= s.to;
+  if (Date.parse(s.to) - Date.parse(s.from) >= 364 * 86_400_000) return true;
+  const [md, a, b] = [day, s.from, s.to].map((d) => d.slice(5)) as [string, string, string];
+  return a <= b ? a <= md && md <= b : md >= a || md <= b;
+}
+
+/** Günlerin hepsinde açık mı; aramadaki açıklık kuralıyla aynı (O-02). Kayıt yetmiyorsa `null`: tahmin edilmez. */
+export function openOn(seasons: readonly Season[], days: readonly string[]): boolean | null {
+  let known = true;
+  for (const day of days) {
+    const states = seasons.filter((s) => inSeason(s, day)).map((s) => s.state);
+    if (states.includes('closed')) return false;
+    if (states.includes('open')) continue;
+    // Açık dönemi yazılı tesis, o dönemin dışında kapalı sayılır.
+    if (seasons.some((s) => s.state === 'open')) return false;
+    known = false;
+  }
+  return known && days.length > 0 ? true : null;
+}
+
+/** Sıradaki (ya da süren) cumartesi ve pazar, İstanbul takvimiyle. */
+export function weekendDays(now: number): [string, string] {
+  const today = new Date(now + 3 * 3_600_000);
+  const sunday = today.getUTCDay() === 0;
+  const saturday = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + (sunday ? -1 : 6 - today.getUTCDay()));
+  return [new Date(saturday).toISOString().slice(0, 10), new Date(saturday + 86_400_000).toISOString().slice(0, 10)];
+}
+
 const LIST_PARAMS = ['q', 'regionId', 'category', 'sort', 'cursor'] as const;
 export const MAX_TAGS = 8;
 

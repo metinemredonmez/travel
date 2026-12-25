@@ -1,4 +1,5 @@
 // Tesis kartı ve ayrıntısının ortak parçaları (sunucu bileşenleri). Tüm metinler düz metin olarak basılır.
+import type { Schemas } from '@travel/contract';
 import type { ReactNode } from 'react';
 import {
   CATEGORY_LABELS,
@@ -40,6 +41,25 @@ export function TagList({ tags, labels }: { tags: readonly string[]; labels: Tag
       {tags.map((t) => (
         <li key={t} className="st-tag">{labels[t] ?? t}</li>
       ))}
+    </ul>
+  );
+}
+
+/** İletişim kanalları (PLC-03): web hedefleri `/r/…` üzerinden, telefon `tel:` ile açılır. Hedef adres sayfada yazmaz. */
+export function ContactList({ items }: { items: Schemas['ContactPublic'][] }): ReactNode {
+  return (
+    <ul className="st-list st-links">
+      {items.map((c) => {
+        const web = c.redirectUrl?.startsWith('/r/') ?? false;
+        return (
+          <li key={`${c.type}-${c.displayValue}`} className="st-tight">
+            {c.redirectUrl ? (
+              <a className="st-btn st-quiet" href={c.redirectUrl} {...(web ? { target: '_blank', rel: 'noopener nofollow' } : {})}>{c.label}{web ? <span className="st-hidden"> (yeni sekmede açılır)</span> : null}</a>
+            ) : <span>{c.label}</span>}
+            <span className="st-small st-muted">{c.displayValue}{c.verifiedAt ? ` · Doğrulama: ${formatDate(c.verifiedAt)}` : ''}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

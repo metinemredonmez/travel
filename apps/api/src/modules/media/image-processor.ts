@@ -14,14 +14,15 @@ import { fileURLToPath } from 'node:url';
 import { Injectable } from '@nestjs/common';
 import { sandboxArgs } from '../../platform/og/og-renderer.js';
 import type { ImageReply } from './image-child.js';
-import { MAX_MEDIA_BYTES, MAX_SIDE, type MediaMime, REJECT_REASONS, type RejectReason, sniffMime } from './media-types.js';
+import { MAX_MEDIA_BYTES, MAX_SIDE, MAX_VARIANT_BYTES, type MediaMime, REJECT_REASONS, type RejectReason, sniffMime } from './media-types.js';
 
 const START_TIMEOUT_MS = 15_000;
 const JOB_TIMEOUT_MS = 45_000;
 const MAX_RESIDENT_KB = 900 * 1024;
 const MEMORY_POLL_MS = 100;
 
-export type ImageResult = { ok: true; bytes: Buffer; width: number; height: number } | { ok: false; reason: RejectReason };
+/** `variants` istenen boylarla aynı sırada (WebP). */
+export type ImageResult = { ok: true; bytes: Buffer; width: number; height: number; variants: Buffer[] } | { ok: false; reason: RejectReason };
 
 /**
  * Alt süreç sonuç veremedi. `start`: süreç açılamadı (makine sorunu; dosya hakkında bir şey söylemez). `job`: süreç
@@ -38,8 +39,8 @@ export class ImageProcessError extends Error {
 
 @Injectable()
 export class MediaImageProcessor {
-  /** `signal` iptal edilirse (iş süresi doldu, worker kapanıyor) alt süreç öldürülür. */
-  process(bytes: Buffer, mime: MediaMime, signal?: AbortSignal): Promise<ImageResult> {
+  /** `signal` iptal edilirse (iş süresi doldu, worker kapanıyor) alt süreç öldürülür. `sizes`: ayrıca üretilecek boylar. */
+  process(bytes: Buffer, mime: MediaMime, signal?: AbortSignal, sizes: readonly number[] = []): Promise<ImageResult> {
     // Uzantı ve bildirilen tür tek başına güven vermez: ilk baytlar da aynı türü söylemeli (FIL-01).
     if (sniffMime(bytes) !== mime) return Promise.resolve({ ok: false, reason: 'signature_mismatch' });
     return new Promise<ImageResult>((resolve, reject) => {
@@ -90,12 +91,12 @@ export class MediaImageProcessor {
               if (kb !== null && kb > MAX_RESIDENT_KB) done({ ok: false, reason: 'dimensions' });
             });
           }, MEMORY_POLL_MS);
-          running.send({ bytes, mime }, (err) => {
+          running.send({ bytes, mime, sizes: [...sizes] }, (err) => {
             if (err) fail();
           });
           return;
         }
-        done(checked(msg, mime));
+        done(checked(msg, mime, sizes.length));
       });
     });
   }
@@ -124,16 +125,22 @@ function replyOf(raw: unknown): ImageReply | null {
   const m = raw as Record<string, unknown>;
   if (m.ready === true) return { ready: true };
   if (typeof m.reject === 'string') return (REJECT_REASONS as readonly string[]).includes(m.reject) ? { reject: m.reject as RejectReason } : null;
-  if (m.bytes instanceof Uint8Array && typeof m.width === 'number' && typeof m.height === 'number') return { bytes: m.bytes, width: m.width, height: m.height };
+  if (m.bytes instanceof Uint8Array && typeof m.width === 'number' && typeof m.height === 'number' && Array.isArray(m.variants)) {
+    const variants = m.variants.filter((v): v is Uint8Array => v instanceof Uint8Array);
+    if (variants.length === m.variants.length) return { bytes: m.bytes, width: m.width, height: m.height, variants };
+  }
   return null;
 }
 
 /** Alt süreç güvenilir sayılmaz: çıktısı burada yeniden denetlenir. */
-function checked(msg: Exclude<ImageReply, { ready: true }>, mime: MediaMime): ImageResult {
+function checked(msg: Exclude<ImageReply, { ready: true }>, mime: MediaMime, wanted: number): ImageResult {
   if ('reject' in msg) return { ok: false, reason: msg.reject };
-  const bytes = Buffer.from(msg.bytes.buffer, msg.bytes.byteOffset, msg.bytes.byteLength);
+  const buffer = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
+  const bytes = buffer(msg.bytes);
+  const variants = msg.variants.map(buffer);
   const side = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= MAX_SIDE;
   if (bytes.length > MAX_MEDIA_BYTES) return { ok: false, reason: 'too_large' };
   if (sniffMime(bytes) !== mime || !side(msg.width) || !side(msg.height)) return { ok: false, reason: 'decode_failed' };
-  return { ok: true, bytes, width: msg.width, height: msg.height };
+  if (variants.length !== wanted || variants.some((v) => v.length > MAX_VARIANT_BYTES || sniffMime(v) !== 'image/webp')) return { ok: false, reason: 'decode_failed' };
+  return { ok: true, bytes, width: msg.width, height: msg.height, variants };
 }

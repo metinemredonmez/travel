@@ -73,6 +73,30 @@ export function fetchPlaces(query: URLSearchParams): Promise<ApiResult<PlacePage
   return call<PlacePage>('GET', `/v1/places?${query.toString()}`);
 }
 
+/** Sayfanın ek bölümleri (hava, gökyüzü, uyarı): alınamazsa sayfa düşmez, bölüm bunu söyler (ARC-05, EXC-01). */
+async function optional<T>(answer: Promise<ApiResult<T>>): Promise<T | null> {
+  const result = await answer.catch(() => null);
+  return result?.ok ? result.data : null;
+}
+
+/** Kimliği doğrulanmış (UUID) tesisin ek bölümleri. */
+export function fetchPlaceWeather(id: string): Promise<Schemas['PlaceWeather'] | null> {
+  return optional(call<Schemas['PlaceWeather']>('GET', `/v1/places/${id}/weather`));
+}
+export function fetchPlaceConditions(id: string): Promise<Schemas['PlaceConditions'] | null> {
+  return optional(call<Schemas['PlaceConditions']>('GET', `/v1/places/${id}/conditions`));
+}
+export function fetchNatureAlerts(id: string): Promise<{ items: Schemas['NatureAlert'][] } | null> {
+  return optional(call<{ items: Schemas['NatureAlert'][] }>('GET', `/v1/places/${id}/nature-alerts`));
+}
+
+/** Paylaşılan plan (PLC-06). Biçimsiz, bilinmeyen ve süresi geçen kimlik aynı yanıtı alır: null. */
+export async function fetchSharedPlan(shareId: string): Promise<Schemas['SharedPlan'] | null> {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(shareId)) return null;
+  const result = await call<Schemas['SharedPlan']>('GET', `/v1/share/plans/${shareId}`);
+  return result.ok ? result.data : null;
+}
+
 /** Kimlik biçimi API'ye gitmeden doğrulanır: yol parçasıyla başka uca istek kurulamaz. */
 export async function fetchPlace(placeId: string): Promise<Schemas['PlaceDetail'] | null> {
   if (!isPlaceId(placeId)) return null;

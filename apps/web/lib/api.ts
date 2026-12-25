@@ -10,15 +10,22 @@ export type Result<T> = { ok: true; status: number; data: T } | { ok: false; sta
 /** Bağlantı kurulamadı: sunucudan yanıt gelmedi. */
 const OFFLINE: Result<never> = { ok: false, status: 0, problem: { code: 'offline' }, retryAfter: null };
 
-async function call<T>(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<Result<T>> {
-  const headers: Record<string, string> = { accept: 'application/json' };
+async function send(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<Response | null> {
+  const headers: Record<string, string> = { accept: 'application/json', ...extra };
   if (body !== undefined) headers['content-type'] = 'application/json';
-  if (idempotencyKey !== undefined) headers['idempotency-key'] = idempotencyKey;
   if (method !== 'GET') {
     const csrf = csrfFromCookie(document.cookie);
     if (csrf !== undefined) headers['x-csrf-token'] = csrf;
   }
-  const res = await fetch(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).catch(() => null);
+  return fetch(path, { method, headers, ...(signal ? { signal } : {}), ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).catch(() => null);
+}
+
+async function call<T>(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<Result<T>> {
+  return read<T>(await send(method, path, body, idempotencyKey === undefined ? {} : { 'idempotency-key': idempotencyKey }));
+}
+
+/** Yanıtı okur; akış yanıtı olmayan her istek ve akışın hata gövdesi buradan geçer. */
+export async function read<T>(res: Response | null): Promise<Result<T>> {
   if (res === null) return OFFLINE;
   // Gövdesiz başarı (204, bazı 202) hata değildir; başarılı ama okunamayan gövde hatadır.
   const text = await res.text().catch(() => '');
@@ -57,9 +64,19 @@ export const api = {
   parse: (text: string) => call<Schemas['ParseResult']>('POST', '/v1/assistant/parse', { text, locale: 'tr-TR' }),
   search: (query: Schemas['RadarQuery']) => call<Schemas['RadarSearch']>('POST', '/v1/radar/searches', query),
   getSearch: (id: string) => call<Schemas['RadarSearch']>('GET', `/v1/radar/searches/${at(id)}`),
+  plan: (searchId: string, planId: string) => call<Schemas['PlanSuggestion']>('GET', `/v1/radar/searches/${at(searchId)}/plans/${at(planId)}`),
+  sharePlan: (searchId: string, planId: string, key: string) =>
+    call<Schemas['PlanShare']>('POST', `/v1/radar/searches/${at(searchId)}/plans/${at(planId)}/shares`, {}, key),
+  /** Akış (SSE): yanıt olduğu gibi döner, olayları `lib/narration.ts` okur. */
+  narrate: (body: Schemas['NarrateInput'], key: string, signal: AbortSignal) =>
+    send('POST', '/v1/assistant/narrate', body, { accept: 'text/event-stream', 'idempotency-key': key }, signal),
   ranking: (version: number) => call<Schemas['RankingVersionPublic']>('GET', `/v1/radar/ranking?version=${version}`),
   surprise: (id: string, exclude: readonly string[]) =>
     call<Schemas['SurprisePlan']>('GET', `/v1/radar/searches/${at(id)}/surprise?${exclude.length === 0 ? '' : `exclude=${exclude.map(at).join(',')}`}`),
+  placeWeather: (id: string, from: string, to: string) => call<Schemas['PlaceWeather']>('GET', `/v1/places/${at(id)}/weather?from=${at(from)}&to=${at(to)}`),
+  placeConditions: (id: string, from: string, to: string) => call<Schemas['PlaceConditions']>('GET', `/v1/places/${at(id)}/conditions?from=${at(from)}&to=${at(to)}`),
+  askPlace: (id: string, question: string) => call<Schemas['PlaceAnswers']>('POST', `/v1/places/${at(id)}/questions`, { question }),
+  reportPlace: (id: string, body: Schemas['ReportInput'], key: string) => call<Schemas['ReportReceipt']>('POST', `/v1/places/${at(id)}/reports`, body, key),
   recentSearches: () => call<Items<Schemas['RecentSearch']>>('GET', '/v1/me/searches'),
   savedSearches: () => call<Items<Schemas['SavedSearch']>>('GET', '/v1/me/saved-searches'),
   saveSearch: (body: Schemas['SavedSearchInput']) => call<Schemas['SavedSearch']>('POST', '/v1/me/saved-searches', body),

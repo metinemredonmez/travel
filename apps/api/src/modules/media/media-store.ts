@@ -13,7 +13,7 @@ import { constants } from 'node:fs';
 import { type FileHandle, mkdir, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
-import type { MediaMime } from './media-types.js';
+import { type MediaMime, PHOTO_SIZES, type PhotoSize } from './media-types.js';
 
 export const MEDIA_STORE = Symbol('MEDIA_STORE');
 
@@ -51,6 +51,7 @@ export interface MediaStore {
   open(bucket: Bucket, key: string): Promise<StoredFile | null>;
   /** Belleğe almadan boyut ve özet; dosya yoksa null. */
   digest(bucket: Bucket, key: string): Promise<{ sizeBytes: number; sha256: Buffer } | null>;
+  has(bucket: Bucket, key: string): Promise<boolean>;
   /** Yoksa sessizce geçer. */
   remove(bucket: Bucket, key: string): Promise<void>;
   /** `ageMs`'ten eski dosyaların anahtarları; yarım kalmış geçici dosyalar listeye girmez. */
@@ -78,6 +79,11 @@ export function newQuarantineKey(): string {
 export function finalKeyOf(quarantineKey: string, mime: MediaMime): string {
   const id = createHash('sha256').update(`travel/media-final/v1\n${quarantineKey}`).digest('hex').slice(0, 48);
   return `${id.slice(0, 2)}/${id}.${EXTENSION[mime]}`;
+}
+
+/** Yayın boyunun anahtarı (WebP). Asıl dosyanın anahtarından türetilir: ayrı kayıt tutulmaz, silinince birlikte gider. */
+export function variantKeyOf(finalKey: string, size: PhotoSize): string {
+  return `${finalKey.replace(/\.(?:jpg|png|webp)$/, '')}-${PHOTO_SIZES[size]}.webp`;
 }
 
 export function extensionOf(mime: MediaMime): 'jpg' | 'png' | 'webp' {
@@ -170,6 +176,11 @@ export class FileMediaStore implements MediaStore {
       sizeBytes += chunk.length;
     }
     return { sizeBytes, sha256: hash.digest() };
+  }
+
+  async has(bucket: Bucket, key: string): Promise<boolean> {
+    const info = await stat(this.path(bucket, key)).catch(() => null);
+    return info?.isFile() === true;
   }
 
   async remove(bucket: Bucket, key: string): Promise<void> {

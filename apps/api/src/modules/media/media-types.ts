@@ -19,6 +19,15 @@ export const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
 export const MAX_PIXELS: Record<MediaMime, number> = { 'image/jpeg': 50_000_000, 'image/png': 25_000_000, 'image/webp': 25_000_000 };
 export const MAX_SIDE = 12_000;
 
+/**
+ * Yayına çıkan fotoğrafın boyları: en uzun kenar, piksel. Asıl dosya 15 MB'a kadar çıkabildiği için siteye yalnız bunlar verilir
+ * (RES-01). Sıra küçükten büyüğe.
+ */
+export const PHOTO_SIZES = { small: 640, large: 1600 } as const;
+export type PhotoSize = keyof typeof PHOTO_SIZES;
+/** Tek boyun en büyük çıktısı; 1600 piksellik WebP'nin çok üstünde, yalnız güvenlik sınırı. */
+export const MAX_VARIANT_BYTES = 3 * 1024 * 1024;
+
 /** İçerik imzası (FIL-01): dosyanın ilk baytlarından tür; tanınmıyorsa null. */
 export function sniffMime(bytes: Uint8Array): MediaMime | null {
   const at = (offset: number, expected: readonly number[]): boolean => expected.every((b, i) => bytes[offset + i] === b);

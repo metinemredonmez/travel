@@ -390,6 +390,8 @@ WEATHER_PROVIDER=disabled
 ROUTING_PROVIDER=disabled
 # nginx aynı makinede: X-Forwarded-For yalnız bu adreslerden gelen bağlantıda ve tek değerse kullanılır (G-101).
 TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1
+# Yayındaki tesis fotoğrafları buradan okunur (PLC-01); worker.env'deki ile aynı dizin. Boşsa sitede fotoğraf görünmez.
+MEDIA_STORE_DIR=$MEDIA_DIR
 
 # --- Sahibin gireceği değerler (boşken api başlamaz) ---
 # Yayındaki aydınlatma metninin sürümü (hukuk metni kesinleşince).
@@ -486,6 +488,7 @@ env_upgrade() {
     [[ -f "$f" ]] || continue
     grep -qE '^TRUSTED_PROXY_ADDRESSES=' "$f" || printf 'TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1\n' >>"$f"
   done
+  [[ -f "$api" ]] && set_env_default "$api" MEDIA_STORE_DIR "$MEDIA_DIR"
   if [[ -f "$admin" ]]; then
     for k in EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY INTEGRATION_SECRET_KEK; do add_env_secret "$admin" "$k"; done
     set_env_default "$admin" EMAIL_SECRET_KEK_VERSION 1

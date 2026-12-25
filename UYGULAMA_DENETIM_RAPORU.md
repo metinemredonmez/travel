@@ -2356,6 +2356,44 @@ Bütün sayfalarda yatay taşma yok, dokunma alanları en az 44 px, konsolda hat
 - **Yarım:** fotoğraf yok (sitede tesis fotoğrafı W-3'te gelir); harita W-7; "Devam eden planın" W-4; plan ayrıntısı ve paylaşılan plan W-3.
 - **Test edilmedi:** gerçek yapay zekâ yanıtıyla cümle yorumu (tarayıcıda örnek yanıtla denendi), hava tahmini olan plan kartı, gevşetme düğmesi (örnek veride öneri çıkmadı; yaması birim testinde), tarayıcının konum izni, ekran okuyucu.
 
+## 41. Site: tesis, plan ayrıntısı ve paylaşım (W-3; 25.12.2026)
+
+**Ortam:** yerel üretim derlemesi (site :3000, API :8080), örnek tesisler. Masaüstü 1280, telefon 390 px; koyu ve açık tema. Hava servisi kapalıydı.
+
+### Doğrulanmış
+
+| Sayfa | Ne denendi | Görüntü |
+|---|---|---|
+| Tesis `/tesisler/[placeId]` | Fotoğraf şeridi ve büyütme (ok tuşu, kapat); belge; doğa uyarısı ve kaynağı; fiyat ve iletişim yan sütunda, telefonda üstte; iş ortağı bağlantısında komisyon yazısı; kapora ve iptal kuralı; gün batımı, karanlık ve ay; soru-cevap; yol tarifi | 20, 23 |
+| "Bu bilgi yanlış mı?" | Misafire giriş bağlantısı; üye bildirimi gönderdi, "bildirimin ekibe ulaştı" yazdı | — |
+| Sonuçlar | Plan kartında fotoğraf; "Planı aç" ayrıntıya götürür | 21 |
+| Plan `/radar/[searchId]/[planId]` | Kalacağın yer, yerleşim, her bileşenin rezervasyon bağlantısı kendi yanında, program, maliyet, puan dökümü; misafire "Paylaşmak için giriş yap" | 22, 23 |
+| Yapay zekâ anlatımı | Cümleler geldikçe yazılır ve etiketlidir (tarayıcıda örnek akışla); servis kapalıyken 503 → "Anlatım şu an yazılamadı", plan eksiksiz | — |
+| Paylaşım `/p/[shareId]` | Bağlantı üretildi, girişsiz açıldı; yol süresi, puan, çıkış yeri ve saatler yok; başlık ve özet mesajlaşma önizlemesi için var; yanlış bağlantı 404 ve kendi açıklaması | 24 |
+
+Yatay taşma yok, dokunma alanları en az 44 px, konsolda beklenmeyen hata yok. Görüntüler: `docs/denetim/2026-12-25/site-20-tesis.jpg` … `site-24-paylasilan.jpg`.
+
+### Turda bulunup düzeltilenler
+
+| # | Bulgu | Düzeltme |
+|---|---|---|
+| 1 | Panelde onaylanan fotoğraf hiçbir yerden siteye gelmiyordu: API'de ucu yoktu | `GET /v1/photos/…` yazıldı; büyük dosya yerine iki küçük boy |
+| 2 | Telefonda tesis sayfası 107 px yana taşıyordu: görünmez "Büyüt" etiketi kaydırma kutusunun dışına ölçülüyordu | Kaydırma kutuları konumlu yapıldı |
+| 3 | Soru önerisi düğmelerinden üçü ("Su kenarı", "Ödeme yolu", "Açık olduğu dönem") kendi konusunu bulamıyordu | Sözcükler eklendi; her öneri adının kendi konusunu bulduğu testle korunuyor |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Tesis | 8 | 9 | 9 | 9 | 9 | — | 9 | 8 | 9 | 9 |
+| Plan ayrıntısı | 8 | 9 | 9 | 8 | — | — | 9 | 8 | 9 | 8 |
+| Paylaşılan plan | 8 | 9 | 9 | 9 | — | — | 9 | 9 | 9 | 9 |
+
+### Yarım ve test edilmedi
+
+- **Yarım:** sayfa içi harita W-7'de; plandan grup açma W-4'te.
+- **Test edilmedi:** gerçek yapay zekâ yanıtıyla anlatım; hava tahmini, saatlik hava, hava kalitesi ve deniz sütunları dolu ekran (hava servisi kapalı; biçimleri birim testinde); panoya kopyalama (deneme tarayıcısı izin vermedi, "elle kopyala" yolu çalıştı); WhatsApp'taki gerçek önizleme; ekran okuyucu.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

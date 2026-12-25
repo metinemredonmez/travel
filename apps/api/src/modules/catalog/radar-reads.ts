@@ -7,7 +7,9 @@ import { type Expression, type SqlBool, sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import type { PublishedHoliday } from '../../platform/holidays.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { PublicPhotos } from '../media/index.js';
 import { type NatureAlert, sortNatureAlerts, toNatureAlert } from './nature-alerts.js';
+import { PlaceRepository } from './place.repository.js';
 import { type PlaceRow, toCard } from './place-view.js';
 
 export interface PublishedRegion {
@@ -139,7 +141,11 @@ export class CatalogRadarReads {
   /** Kart üretimi için satırın kendisi tutulur (yalnız bu süreç içinde). */
   private readonly rows = new WeakMap<RadarPlace, PlaceSelect>();
 
-  constructor(@Inject(DATABASE) private readonly db: Db) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Db,
+    private readonly places: PlaceRepository,
+    private readonly publicPhotos: PublicPhotos,
+  ) {}
 
   /** Etkin tatillerin tümü (yılda ~10 satır), başlangıca göre. */
   async holidays(): Promise<PublishedHoliday[]> {
@@ -271,7 +277,7 @@ export class CatalogRadarReads {
     const out = new Map<string, RadarPlaceDetails>();
     if (places.length === 0) return out;
     const ids = places.map((p) => p.id);
-    const [tagRows, falseRows, unitRows, experienceRows, priceRows, seasonRows, contactRows] = await Promise.all([
+    const [tagRows, falseRows, unitRows, experienceRows, priceRows, seasonRows, contactRows, covers] = await Promise.all([
       this.db
         .selectFrom('catalog.v_published_place_tag')
         .select(['place_id', 'tag_code'])
@@ -326,6 +332,7 @@ export class CatalogRadarReads {
         .where('place_id', 'in', ids)
         .groupBy('place_id')
         .execute(),
+      this.publicPhotos.enabled ? this.places.photos(ids, true) : [],
     ]);
     const unitIds = unitRows.map((u) => u.id);
     const unitTagRows =
@@ -349,6 +356,7 @@ export class CatalogRadarReads {
     const experiences = group(experienceRows);
     const prices = group(priceRows);
     const seasons = group(seasonRows);
+    const coverOf = new Map(covers.map((c) => [c.place_id, c]));
     const contacts = new Map(contactRows.map((c) => [c.place_id, c.verified_at]));
     const unitTags = new Map<string, string[]>();
     for (const t of unitTagRows) unitTags.set(t.unit_id, [...(unitTags.get(t.unit_id) ?? []), t.tag_code]);
@@ -358,7 +366,7 @@ export class CatalogRadarReads {
       if (!row) throw new Error('radar tesis satırı bu okuyucudan değil');
       const placePrices = prices.get(place.id) ?? [];
       const tagCodes = (tags.get(place.id) ?? []).map((t) => t.tag_code);
-      const card = toCard(row, tagCodes, placePrices);
+      const card = toCard(row, tagCodes, placePrices, coverOf.get(place.id));
       if (card === null) continue;
       out.set(place.id, {
         card,

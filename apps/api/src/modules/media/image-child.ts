@@ -5,7 +5,7 @@
 // sistemi yetkileriyle çalışır. Bunu yalnız işletim sistemi sınırı kapatır (EKSIKLER G-111).
 // Yalnız JPEG, PNG ve WebP çözücüleri açık; öteki biçimlerin (SVG, TIFF, HEIF, PDF…) çözücüleri kapalı.
 import sharp from 'sharp';
-import { MAX_MEDIA_BYTES, MAX_PIXELS, MAX_SIDE, type MediaMime, type RejectReason } from './media-types.js';
+import { MAX_MEDIA_BYTES, MAX_PIXELS, MAX_SIDE, MAX_VARIANT_BYTES, type MediaMime, type RejectReason } from './media-types.js';
 
 sharp.cache(false);
 sharp.concurrency(1);
@@ -15,9 +15,11 @@ sharp.unblock({ operation: ['VipsForeignLoadJpegBuffer', 'VipsForeignLoadPngBuff
 interface Job {
   bytes: Uint8Array;
   mime: MediaMime;
+  /** Ayrıca üretilecek boylar (en uzun kenar); kanıtta boş. */
+  sizes: number[];
 }
 
-export type ImageReply = { ready: true } | { bytes: Uint8Array; width: number; height: number } | { reject: RejectReason };
+export type ImageReply = { ready: true } | { bytes: Uint8Array; width: number; height: number; variants: Uint8Array[] } | { reject: RejectReason };
 
 const FORMAT: Record<MediaMime, string> = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' };
 
@@ -42,7 +44,17 @@ async function reencode(job: Job): Promise<ImageReply> {
     if (after.exif !== undefined || after.icc !== undefined || after.xmp !== undefined || after.iptc !== undefined || after.orientation !== undefined) {
       return { reject: 'decode_failed' };
     }
-    return { bytes: data, width: info.width, height: info.height };
+    // Boylar temizlenmiş çıktıdan üretilir; küçük görüntü büyütülmez. Sırayla: aynı anda tek görüntü bellekte açılır.
+    const variants: Uint8Array[] = [];
+    for (const side of job.sizes) {
+      const small = await sharp(data, { limitInputPixels: MAX_PIXELS[job.mime] })
+        .resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 78 })
+        .toBuffer();
+      if (small.length > MAX_VARIANT_BYTES) return { reject: 'too_large' };
+      variants.push(small);
+    }
+    return { bytes: data, width: info.width, height: info.height, variants };
   } catch {
     return { reject: 'decode_failed' };
   }

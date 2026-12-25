@@ -275,7 +275,7 @@ export const PENALTY_LABELS: Record<'storm' | 'unknown_required_tag' | 'stale_da
 };
 
 /** Planın adı: konaklama, yoksa ilk aktivite, o da yoksa bölge. */
-export function planTitle(plan: Plan): string {
+export function planTitle(plan: Pick<Plan, 'accommodation' | 'activities' | 'region'>): string {
   return plan.accommodation?.place.name ?? plan.activities[0]?.place.name ?? plan.region.name;
 }
 

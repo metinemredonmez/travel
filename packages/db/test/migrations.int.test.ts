@@ -259,6 +259,8 @@ const APP_API_PRIVILEGES = [
   // İletişim kanalları (PLC-03): yalnız yayındaki tesisin etkin kanalları.
   'catalog.v_published_contact:SELECT',
   'catalog.v_published_experience_tag:SELECT',
+  // Tesis fotoğrafı (PLC-01 AC3): yalnız yayındaki tesisin temiz, hak kaydı olan fotoğrafları.
+  'catalog.v_published_media:SELECT',
   'catalog.v_published_place:SELECT',
   // Hava hücresi (WX-01): tesisin yalnız 0,1° hücresi.
   'catalog.v_published_place_cell:SELECT',

@@ -150,7 +150,7 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 
 `INTEGRATION_SECRET_KEK` ve `INTEGRATION_SECRET_KEK_VERSION` (ADM-16) admin.env ve worker.env'e aynı değerden yazılır: Google, Apple ve SMS sağlayıcısının panelden girilen anahtarları bu anahtarla şifrelenir, SMS'i worker aynı anahtarla açar. Sır sunucuda üretilir (`secrets` adımı yalnız eksik olanı üretir, var olanı korur). Önceki sürümle kurulmuş sunucuda bir kez `setup.sh secrets env` çalıştırılır (ikisi de var olan değere dokunmaz); `guncelle` bu iki adımı çalıştırmaz. Anahtar girilene kadar panel sır kaydetmez (503) ve SMS gönderilmez (`provider_missing`); okuma ve öteki ekranlar çalışır.
 
-`MEDIA_STORE_DIR` (ADM-03) admin.env ve worker.env'e aynı değerle yazılır: `/var/lib/<ad>/media`. Satır yoksa **panel ve worker başlamaz**. `guncelle` ortam dosyalarına dokunmaz. Bu sürümden önce kurulmuş sunucuda, `guncelle`'den **önce** betiklerin root'a ait kopyası gözden geçirilip yenilenir (5. bölüm), sonra bir kez şu çalıştırılır:
+`MEDIA_STORE_DIR` (ADM-03) admin.env, worker.env ve api.env'e aynı değerle yazılır: `/var/lib/<ad>/media`. Satır yoksa **panel ve worker başlamaz**; API başlar ama sitede fotoğraf görünmez. `guncelle` ortam dosyalarına dokunmaz. Bu sürümden önce kurulmuş sunucuda, `guncelle`'den **önce** betiklerin root'a ait kopyası gözden geçirilip yenilenir (5. bölüm), sonra bir kez şu çalıştırılır:
 
 ```bash
 APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh env admin_site
@@ -160,9 +160,10 @@ Komut eksik satırları ve medya dizinini ekler, panel sitesinin yükleme sını
 
 ### Yüklenen dosyalar (ADM-03)
 
-- **Alanlar.** `quarantine/` (taranmamış), `media/` (temiz fotoğraf), `evidence/` (temiz kanıt). nginx bu dizinlerin hiçbirini sunmaz; dosya yalnız panelin yetki denetiminden geçerek, ek olarak iner (FIL-04).
+- **Alanlar.** `quarantine/` (taranmamış), `media/` (temiz fotoğraf), `evidence/` (temiz kanıt). nginx bu dizinlerin hiçbirini sunmaz. Panelde dosya yetki denetiminden geçerek, ek olarak iner; sitede yalnız yayındaki tesisin fotoğrafı, iki küçük boydan biriyle (640 ve 1600 piksel, WebP) API'den verilir (FIL-04). Asıl yükleme ve kanıtlar siteye hiç çıkmaz.
 - **Boyut.** Uygulama dosya başına 15 MB kabul eder; nginx yalnız yükleme adresinde 16 MB'a, panelin öteki adreslerinde 1 MB'a izin verir. Diskte 1 GB'tan az boş yer kalınca yükleme 503 ile durur (paylaşımlı sunucuda öteki uygulamalar etkilenmesin diye).
 - **Kötü yazılım tarayıcısı yok.** Panelde "tarama" diye görünen adım imza denetimi ve yeniden kodlamadır: yalnız JPEG, PNG ve WebP kabul edilir, görsel ayrı bir süreçte çözülür (Node izin modeli JavaScript tarafında ağı ve yazmayı kapatır; yerel çözücü için işletim sistemi sınırı G-111'de), baştan kodlanır, konum ve cihaz bilgisi silinir (FIL-02). Bilinen zararlıları arayan bir tarayıcı (ör. ClamAV) kurulu değildir. PDF bu nedenle kabul edilmez; açılacaksa önce tarayıcı gerekir.
+- **Boylar.** Worker iki küçük boyu fotoğraf temizlenince üretir; eksikse on dakikada bir çalışan süpürme yeniden ürettirir. Bu yüzden `-640.webp` ve `-1600.webp` dosyalarının yedeklenmesi gerekmez.
 - **Yedek.** Bu dizin veritabanı yedeğinin içinde değildir; ayrıca yedeklenmelidir (G-102). Yalnız veritabanı geri yüklenirse kayıtlar durur ama dosyalar açılmaz.
 - **Aynı kullanıcı.** API, panel ve worker aynı sistem kullanıcısıyla çalışır; dizin ve ortam dosyası izinleri bu süreçleri birbirinden ayırmaz. Süreç başına ayrı kullanıcı, yalnız root'un yazabildiği kod dizini ve görsel işleme için çekirdek sınırı (ağ ve bellek) G-111'dedir; sunucu düzenini değiştirdiği için sahibin onayını bekler.
 - **Bellek.** Görsel başına alt sürecin belleği 100 ms'de bir ölçülür; 900 MB'ı aşan süreç öldürülür ve dosya reddedilir. Bu bir ölçüm aralığıdır, çekirdeğin koyduğu kesin tavan değildir (G-111).

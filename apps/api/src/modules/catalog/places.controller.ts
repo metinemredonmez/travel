@@ -4,6 +4,7 @@ import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common'
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { CursorCodec } from '../../platform/cursor.js';
+import { PublicPhotos } from '../media/index.js';
 import { sendCacheableJson } from '../../platform/http-cache.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
@@ -32,6 +33,7 @@ export class PlacesController {
     private readonly tags: TagRepository,
     private readonly cursors: CursorCodec,
     private readonly details: PlaceDetails,
+    private readonly publicPhotos: PublicPhotos,
   ) {}
 
   @Get()
@@ -51,10 +53,19 @@ export class PlacesController {
     const rows = await this.places.cards(query, after, query.limit + 1);
     const page = rows.slice(0, query.limit);
     const ids = page.map((r) => r.id);
-    const [tags, prices] = await Promise.all([this.places.placeTags(ids), this.places.prices(ids)]);
+    const [tags, prices, covers] = await Promise.all([
+      this.places.placeTags(ids),
+      this.places.prices(ids),
+      this.publicPhotos.enabled ? this.places.photos(ids, true) : [],
+    ]);
     const items: Schemas['PlaceCard'][] = [];
     for (const row of page) {
-      const card = toCard(row, tags.get(row.id) ?? [], prices.filter((p) => p.place_id === row.id));
+      const card = toCard(
+        row,
+        tags.get(row.id) ?? [],
+        prices.filter((p) => p.place_id === row.id),
+        covers.find((c) => c.place_id === row.id),
+      );
       // Görünüm belgesiz konaklamayı zaten dışlar; buraya düşerse kart üretilmez ve alarm verilir (PLC-01 AC1).
       if (card === null) this.logger.error({ event: 'catalog.card_without_license', placeId: row.id });
       else items.push(card);

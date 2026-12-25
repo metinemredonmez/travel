@@ -1989,6 +1989,13 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
 
+**Uygulama notu (25.12.2026, W-3; tesis fotoğrafı):**
+
+- **`getPlacePhoto`** (`GET /v1/photos/{mediaId}/{size}`, kimliksiz, `size` = `small` 640 ya da `large` 1600 piksel, WebP). İzin her istekte `catalog.v_published_media`'dan okunur: tesis yayında, dosya temiz ve hak kaydı varsa. Kanıt, taslak, kaldırılan fotoğraf, kapanan tesis, bilinmeyen boy ve eksik dosya aynı 404'ü alır (AZ-04, FIL-04). Asıl yükleme hiçbir uçtan siteye verilmez.
+- `Cache-Control: public, max-age=300` ve güçlü ETag; yayından kalkan fotoğraf ara bellekte en çok beş dakika kalır.
+- `MediaPublic.url` ve `thumbUrl` bu yolu taşır; tesis kartında, plan kartında ve tesis ayrıntısında aynı alanlar dolar. Eski arama ya da paylaşım kopyasındaki fotoğraf kalkmışsa ekran boş alan çizer.
+- Boyları worker, fotoğraf temiz çıkınca üretir; eksik olanı `media-sweep` saatte bir yeniden sıraya koyar (bu özellikten önceki fotoğraflar, yedekten dönen depo). API'de `MEDIA_STORE_DIR` yoksa süreç başlar, fotoğraf gösterilmez (EXC-01).
+
 **Uygulama notu (25.12.2026, W-1 ve W-2):**
 
 - **`getClientConfig`** (`GET /v1/client-config`, kimliksiz, `public, max-age=30`): ekranın neyi göstereceği (giriş sağlayıcıları, davet şartı, misafir araması ve sonuç sınırı, serbest metin, plan anlatımı, IBAN paylaşımı, aydınlatma metni sürümü). Yetki vermez; her uç kendi denetimini yapar. İstemci kimliği, sır ve iç adres yoktur.
@@ -2514,6 +2521,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `marketing-unsubscribe` | `POST /v1/marketing-unsubscribe/{unsubscribeToken}` | IP (her kimlik türünde; `keyBy: 'ip'`) | IP 600/10 dk; depo hatasında izin (ret engellenmez; token 256 bit) | Varsayım |
 | `write` | Diğer yazmalar | aktör | 60/dk | Varsayım |
 | `read` | Diğer okumalar | aktör ya da IP | 300/dk | Varsayım |
+| `photo` | `GET /v1/photos/{mediaId}/{size}` | IP | 600/dk (bir sayfa onlarca fotoğraf açar); sayaç okunamazsa istek geçer. Panelden ayarlanmaz | Varsayım |
 | `edge` | `/r/{token}`, `/og/...` | IP | 120/dk (CDN'de) | Varsayım |
 | Global | Bütün `/v1` | — | Radar 20/sn tepe; aşımda 503 `service-unavailable` + `Retry-After` | NFR-02 |
 
@@ -2746,6 +2754,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 24 | GET | `/v1/districts` | İlçe ara | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-02 | INP-01, INP-02, RES-01 | listede |
 | 25 | GET | `/v1/places` | Yayımlanmış tesisleri listele | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01 | AZ-02, INP-01, API-05 (P1) | listede |
 | 26 | GET | `/v1/places/{placeId}` | Tesis ayrıntısı | anonim (kimlik yok sayılır) | — | — | — | `read` | — | PLC-01, PLC-02, PLC-03 | AZ-02, EXT-01, INP-03, WEB-01 | listede |
+| 26a | GET | `/v1/photos/{mediaId}/{size}` | Yayındaki tesis fotoğrafı (640 ya da 1600 piksel, WebP) | anonim (kimlik yok sayılır) | — | — | — | `photo` | — | PLC-01 | AZ-04, FIL-04, RES-01 | eklendi |
 | 27 | GET | `/v1/places/{placeId}/weather` | Tesis için hava tahmini | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-06, PLC-05 | ARC-05, EXC-01 | listede |
 | 28 | POST | `/v1/places/{placeId}/reports` | "Bu bilgi yanlış" bildirimi | misafir / kullanıcı | — | — | isteğe bağlı | `report` | — | PLC-04 | RES-01, INP-01, WEB-01, WEB-03 | listede |
 | 29 | GET | `/v1/tags` | His etiketi sözlüğü | anonim (kimlik yok sayılır) | — | — | — | `read` | — | RAD-04 | INP-01 | listede |

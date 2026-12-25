@@ -1,7 +1,7 @@
 // Tesis sayfası yardımcıları: sorgu beyaz listesi, sayfalama bağlantısı ve PLC-02 biçimleri.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPlacesQuery, filterHref, formatDate, formatDay, formatKurus, formatRange, isPlaceId, nextPageHref, petSummary } from './places.ts';
+import { buildPlacesQuery, filterHref, formatDate, formatDay, formatKurus, formatRange, isPlaceId, nextPageHref, openOn, petSummary, weekendDays } from './places.ts';
 
 test('sorgu: bilinmeyen parametre düşer, boş değer "tümü", etiketler birleşip sıralanır', () => {
   const q = buildPlacesQuery({
@@ -60,4 +60,21 @@ test('ad araması beyaz listede; süzgeç adresi boş alan taşımaz, etiketleri
   assert.equal(filterHref([['q', ' sapanca '], ['category', 'food'], ['tag', 'forest'], ['tag', 'quiet']]), '/tesisler?q=sapanca&category=food&tag=forest%2Cquiet');
   const many = filterHref(Array.from({ length: 10 }, (_, i): [string, string] => ['tag', `t${i}`]));
   assert.equal(new URLSearchParams(many.split('?')[1]).get('tag')?.split(',').length, 8);
+});
+
+test('hafta sonu: cuma, cumartesi ve pazar aynı hafta sonunu verir; İstanbul gece yarısı', () => {
+  const two = ['2026-12-26', '2026-12-27'];
+  for (const at of ['2026-12-25T10:00:00Z', '2026-12-26T10:00:00Z', '2026-12-27T20:59:00Z']) assert.deepEqual(weekendDays(Date.parse(at)), two, at);
+  assert.deepEqual(weekendDays(Date.parse('2026-12-27T21:00:00Z')), ['2027-01-02', '2027-01-03']);
+});
+
+test('açıklık: kayıt yoksa bilinmez; dönem dışı ve kapalı kaydı kapalıdır; yılı aşan dönem', () => {
+  const season = (from: string, to: string, state: 'open' | 'closed' = 'open', recurring = true) => ({ from, to, state, recurring, observedAt: '2026-11-01T00:00:00Z' });
+  const days = weekendDays(Date.parse('2026-12-25T10:00:00Z'));
+  assert.equal(openOn([], days), null);
+  assert.equal(openOn([season('2026-01-01', '2026-12-31')], days), true);
+  assert.equal(openOn([season('2026-04-01', '2026-10-31')], days), false);
+  assert.equal(openOn([season('2026-11-15', '2026-03-15')], days), true);
+  assert.equal(openOn([season('2026-01-01', '2026-12-31'), season('2026-12-27', '2026-12-28', 'closed', false)], days), false);
+  assert.equal(openOn([season('2026-02-01', '2026-02-28', 'closed', false)], days), null);
 });

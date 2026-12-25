@@ -12,7 +12,7 @@ type Answer = Schemas['PlaceAnswer'];
 type Detail = Schemas['PlaceDetail'];
 
 export const MAX_TOPICS = 4;
-export const QUESTION_NOTE = 'Yanıtlar yalnız doğrulanmış tesis bilgisinden, kurallarla hazırlanır. Karar vermeden önce tesisle teyit edin.';
+export const QUESTION_NOTE = 'Yanıtlar yalnız doğrulanmış tesis bilgisinden, kurallarla hazırlanır. Karar vermeden önce tesisle teyit et.';
 export const UNKNOWN_TEXT = 'Bu bilgi kayıtlarımızda yok. Tesise sor.';
 
 interface TopicRule {
@@ -41,14 +41,14 @@ export const TOPICS: Record<Topic, TopicRule> = {
   caravan: { label: 'Karavan', words: ['karavan'], tag: { code: 'caravan', yes: 'Karavan kabul ediyor.', no: 'Karavan kabul etmiyor.' } },
   electricity: { label: 'Elektrik', words: ['elektrig', 'elektrik', 'priz'], tag: { code: 'electricity', yes: 'Elektrik var.', no: 'Elektrik yok.' } },
   shower_wc: { label: 'Duş ve tuvalet', words: ['dus ', 'dusu ', 'dusa', 'duslar', 'tuvalet', 'wc', 'banyo'], tag: { code: 'shower_wc', yes: 'Duş ve tuvalet var.', no: 'Duş ve tuvalet yok.' } },
-  waterside: { label: 'Su kenarı', words: ['deniz', 'gol ', 'gole ', 'golu', 'golde', 'nehir', 'dere ', 'derede', 'dereye', 'deresi', 'plaj', 'sahil', 'yuzme', 'yuzul'] },
+  waterside: { label: 'Su kenarı', words: ['deniz', 'gol ', 'gole ', 'golu', 'golde', 'nehir', 'dere ', 'derede', 'dereye', 'deresi', 'plaj', 'sahil', 'su kenar', 'yuzme', 'yuzul'] },
   activities: { label: 'Aktiviteler', words: ['aktivite', 'etkinlik', 'etkinlig', 'ne yapilir', 'neler yap', 'bisiklet', 'yuruyus', 'parkur', 'tur '] },
   cancellation: { label: 'İptal', words: ['iptal', 'iade', 'vazgec'] },
   deposit: { label: 'Kapora', words: ['kapora', 'depozito', 'on odeme'] },
-  payment: { label: 'Ödeme yolu', words: ['kredi kart', 'kartla', 'havale', 'nakit', 'taksit', 'pos '] },
+  payment: { label: 'Ödeme yolu', words: ['odeme yol', 'kredi kart', 'kartla', 'havale', 'nakit', 'taksit', 'pos '] },
   price: { label: 'Fiyat', words: ['fiyat', 'ucret', 'kac para', 'kac tl', 'ne kadar', 'kaca '] },
   capacity: { label: 'Kapasite', words: ['kac kisi', 'kisilik', 'kapasite', 'kac oda', 'kalabalik', 'sigar', 'yatak'] },
-  opening: { label: 'Açık olduğu dönem', words: ['acik mi', 'acik misiniz', 'kapali', 'sezon', 'kisin ', 'yazin ', 'ne zaman acil', 'hangi ay'] },
+  opening: { label: 'Açık olduğu dönem', words: ['acik oldug', 'acik mi', 'acik misiniz', 'kapali', 'sezon', 'kisin ', 'yazin ', 'ne zaman acil', 'hangi ay'] },
   check_in: { label: 'Giriş ve çıkış saati', words: ['giris saat', 'cikis saat', 'check in', 'check-in', 'checkin', 'check out', 'check-out', 'kacta gir', 'kacta cik', 'saat kacta'] },
   contact: { label: 'İletişim', words: ['telefon', 'whatsapp', 'iletisim', 'numara', 'nasil ulas', 'instagram', 'web site'] },
   license: { label: 'Belge', words: ['belge', 'ruhsat', 'lisans', 'yasal mi', 'resmi mi'] },
@@ -190,7 +190,7 @@ function opening({ detail }: Facts): Body {
   const span = (s: { from: string; to: string }): string => `${dayMonth(s.from)} – ${dayMonth(s.to)}`;
   const parts = [...(open.length > 0 ? [`Açık: ${open.map(span).join(', ')}`] : []), ...(closed.length > 0 ? [`Kapalı: ${closed.map(span).join(', ')}`] : [])];
   if (parts.length === 0) return unknown;
-  return record('info', `${parts.join('. ')}. Gitmeden önce tesisten teyit edin.`, detail.seasons.map((s) => s.observedAt).sort()[0] ?? null);
+  return record('info', `${parts.join('. ')}. Gitmeden önce tesisle teyit et.`, detail.seasons.map((s) => s.observedAt).sort()[0] ?? null);
 }
 
 function contact({ detail }: Facts): Body {

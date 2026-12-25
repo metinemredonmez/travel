@@ -14,7 +14,7 @@ GRANT USAGE ON SCHEMA catalog TO app_api;
 GRANT SELECT ON catalog.v_published_tag, catalog.v_published_region, catalog.v_published_place, catalog.v_published_unit,
   catalog.v_published_experience, catalog.v_published_place_tag, catalog.v_published_unit_tag,
   catalog.v_published_experience_tag, catalog.v_published_season, catalog.v_current_price,
-  catalog.v_published_contact TO app_api;
+  catalog.v_published_contact, catalog.v_published_media TO app_api;
 -- "Bu bilgi yanlış" bildirimi (PLC-04): yalnız ekleme ve yalnız aktörün yazabileceği sütunlar. Durum, atama,
 -- çözüm ve resmi uyarı sütunları admin sürecinde; app_api bildirimi geri okuyamaz (kimlik uygulamada üretilir).
 GRANT INSERT (id, place_id, source, reason, description, reporter_user_id, reporter_member_id, reporter_rate_key, priority)

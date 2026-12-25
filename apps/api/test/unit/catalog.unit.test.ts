@@ -128,6 +128,19 @@ test('kart: konaklamada belge alanı eksikse kart üretilmez; diğer kategoride 
   assert.equal(activity?.petPolicy, null);
 });
 
+test('fotoğraf: kapak kartta, hepsi ayrıntıda; adres yalnız kimlik ve boy taşır (PLC-01 AC3, FIL-04)', () => {
+  const photo = (n: number, credit: string | null) => ({ place_id: place().id, media_id: `01900000-0000-7000-8000-00000000900${n}`, width: 4000, height: 3000, alt_text: `Foto ${n}`, credit });
+  const cover = toCard(place(), [], [], photo(1, 'Foto: tesis'))?.heroMedia;
+  assert.deepEqual(cover, {
+    id: '01900000-0000-7000-8000-000000009001', url: '/v1/photos/01900000-0000-7000-8000-000000009001/large', thumbUrl: '/v1/photos/01900000-0000-7000-8000-000000009001/small',
+    width: 4000, height: 3000, alt: 'Foto 1', credit: 'Foto: tesis',
+  });
+  assert.equal(toCard(place(), [], [])?.heroMedia, null);
+  const parts: DetailParts = { tags: [], units: [], experiences: [], prices: [], seasons: [], contacts: [], links: NO_LINKS, bookingPolicy: null, photos: [photo(1, null), photo(2, null)] };
+  const detail = toDetail(place(), parts, NOW);
+  assert.deepEqual([detail?.heroMedia?.alt, detail?.media.map((m) => m.alt)], ['Foto 1', ['Foto 1', 'Foto 2']]);
+});
+
 test('uyarılar: eski/gizli fiyat, bilinmeyen evcil politikası, doğrulanmamış açıklık (Ek A.6)', () => {
   const parts: DetailParts = {
     tags: [],
@@ -138,6 +151,7 @@ test('uyarılar: eski/gizli fiyat, bilinmeyen evcil politikası, doğrulanmamı�
     contacts: [],
     links: NO_LINKS,
     bookingPolicy: null,
+    photos: [],
   };
   const codes = (p: PlaceRow, ps: DetailParts = parts) => placeWarnings(p, ps, NOW).map((w) => w.code);
   assert.deepEqual(codes(place({ pet_allowed: null })), ['price_stale', 'price_hidden', 'pet_policy_unverified', 'opening_unverified']);
@@ -163,6 +177,7 @@ test('ayrıntı: ünite fiyatları gün tipine göre sıralı; sabit beyan; bağ
       contacts: [contact({ type: 'website', value: 'https://ornek.test/' })],
       links: NO_LINKS,
       bookingPolicy: { deposit_percent: 30, deposit_due_days: 7, free_cancellation_days: null },
+      photos: [],
     },
     NOW,
   );

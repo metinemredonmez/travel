@@ -4,8 +4,9 @@
 import type { Schemas } from '@travel/contract';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
-import { formatDate, formatDay, formatRange, subtypeLabel } from '../../../lib/places';
+import { formatDate, formatDay, formatRange, petSummary, subtypeLabel } from '../../../lib/places';
 import { COMPONENT_LABELS, forecastTime, hours, PENALTY_LABELS, type Plan, weatherLabel } from '../../../lib/radar';
+import { Photo } from '../../site/photos';
 
 const DAY = new Intl.DateTimeFormat('tr-TR', { weekday: 'long', timeZone: 'UTC' });
 export const weekday = (day: string): string => DAY.format(new Date(`${day}T00:00:00Z`));
@@ -81,7 +82,7 @@ export function WeatherDays({ weather }: { weather: Plan['weather'] }) {
             </li>
           ))}
         </ul>
-      ) : <p className="st-muted">Bu tarih için hava tahmini yok.</p>}
+      ) : <p className="st-muted">{weather.status === 'unavailable' ? 'Hava tahmini şu an alınamıyor.' : 'Bu tarih için hava tahmini yok.'}</p>}
       <p className="st-small st-muted">{weather.forecastIssuedAt ? `Tahmin: ${forecastTime(weather.forecastIssuedAt)}. ` : ''}{weather.note}</p>
     </div>
   );
@@ -108,13 +109,13 @@ export function CostList({ cost }: { cost: Plan['cost'] }) {
   );
 }
 
-export function Timeline({ plan }: { plan: Plan }) {
+export function Timeline({ plan }: { plan: Pick<Plan, 'timeline'> }) {
   const days = [...new Set(plan.timeline.map((t) => t.day))];
   return (
     <div className="st-list">
       {days.map((day) => (
         <div key={day} className="st-tight">
-          <h4 className="st-muted">{formatDay(day)}, {weekday(day)}</h4>
+          <h3 className="st-muted">{formatDay(day)}, {weekday(day)}</h3>
           <ol className="st-list">
             {plan.timeline.filter((t) => t.day === day).map((t, i) => (
               <li key={i}>{t.time ? <span className="st-muted">{t.time} · </span> : null}{t.placeId ? <a href={`/tesisler/${t.placeId}`}>{t.title}</a> : t.title}{t.note ? <span className="st-small st-muted"> · {t.note}</span> : null}</li>
@@ -126,20 +127,46 @@ export function Timeline({ plan }: { plan: Plan }) {
   );
 }
 
-export function Nearby({ title, items }: { title: string; items: Plan['activities'] }) {
+/** Plandaki yakın yerler; her birinin rezervasyon bağlantısı kendi yanında (PLC-05 AC1). */
+export function Nearby({ id, title, items, links }: { id: string; title: string; items: Plan['activities']; links: Plan['outboundLinks'] }) {
   if (items.length === 0) return null;
   return (
-    <div className="st-tight">
-      <h4>{title}</h4>
-      <ul className="st-list">
+    <section className="st-stack" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <ul className="st-grid">
         {items.map((a) => (
-          <li key={`${a.place.id}-${a.experienceId ?? ''}`}>
-            <a href={`/tesisler/${a.place.id}`}>{a.place.name}</a>
-            <span className="st-small st-muted"> · {[subtypeLabel(a.place.subtype), `${hours(a.driveMinutesFromStay)} uzakta`, a.indoor ? 'kapalı alan' : null].filter(Boolean).join(' · ')}</span>
+          <li key={`${a.place.id}-${a.experienceId ?? ''}`} className="st-card">
+            <Photo media={a.place.heroMedia} sizes="(min-width: 44rem) 21rem, 92vw" />
+            <h3><a href={`/tesisler/${a.place.id}`}>{a.place.name}</a></h3>
+            <p className="st-muted">{[subtypeLabel(a.place.subtype), `${hours(a.driveMinutesFromStay)} uzakta`, a.indoor ? 'kapalı alan' : null].filter(Boolean).join(' · ')}</p>
+            <OutboundLinks links={links.filter((l) => l.placeId === a.place.id)} />
           </li>
         ))}
       </ul>
-    </div>
+    </section>
+  );
+}
+
+/** Planın kaldığın yeri: fotoğraf, belge, evcil hayvan, ünite seçeneği ve bağlantılar. */
+export function Stay({ stay, links }: { stay: NonNullable<Plan['accommodation']>; links: Plan['outboundLinks'] }) {
+  const { place } = stay;
+  const units = [...new Set([stay.unitOptions.cheapest, stay.unitOptions.fewestUnits].map((o) => o.map((u) => `${u.count} × ${u.unitName}`).join(' + ')).filter(Boolean))];
+  return (
+    <section className="st-card" aria-labelledby="kalis">
+      <h2 id="kalis">Kalacağın yer</h2>
+      <div className="st-split">
+        <Photo media={place.heroMedia} eager sizes="(min-width: 48rem) 30rem, 92vw" />
+        <div className="st-tight">
+          <h3><a href={`/tesisler/${place.id}`}>{place.name}</a></h3>
+          <p className="st-muted">{[subtypeLabel(place.subtype), place.district, `${stay.nights} gece`].filter(Boolean).join(' · ')}</p>
+          {place.license ? <p className="st-small st-cert">{place.license.licenseTypeLabel} · No: {place.license.licenseNumber} · Doğrulama: {formatDate(place.license.verifiedAt)}</p> : null}
+          {units.length > 0 ? <p>{units.length === 1 ? 'Yerleşim' : 'Yerleşim seçenekleri'}: {units.join(' ya da ')}</p> : null}
+          <p>{petSummary(place.petPolicy)}</p>
+          <p className="st-row"><a className="st-btn" href={`/tesisler/${place.id}`}>Tesise bak ve sor</a></p>
+          <OutboundLinks links={links.filter((l) => l.placeId === place.id)} />
+        </div>
+      </div>
+    </section>
   );
 }
 

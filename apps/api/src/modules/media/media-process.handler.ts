@@ -5,6 +5,8 @@
 // - Dosya kötüyse satır `rejected` ve nedeni sözleşmedeki kümeden; dosyanın kendisi silinir.
 // - Alt süreç her denemede çöküyor ya da süreyi aşıyorsa son denemede dosya reddedilir (kapalı kalma). Süreç hiç
 //   açılamıyorsa bu dosyanın suçu değildir: satır bekler, süpürme yeniden kuyruğa alır, iş panelde ölü görünür.
+// - Temiz bir fotoğraf ikinci kez gelirse yalnız eksik yayın boyları üretilir (süpürme sıraya koyar): boylar bu özellikten
+//   önceki fotoğrafta ya da yedekten dönen depoda eksik olabilir. Karar ve kayıt değişmez.
 // - Karar worker aktörüyle denetim kaydına yazılır (LOG-01); dosya adı, içerik ya da anahtar loglanmaz.
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -14,14 +16,17 @@ import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
 import { ImageProcessError, type ImageResult, MediaImageProcessor } from './image-processor.js';
-import { finalKeyOf, MEDIA_STORE, type MediaStore, MediaTooLargeError } from './media-store.js';
-import { MAX_MEDIA_BYTES, type MediaKind, type MediaMime, type RejectReason } from './media-types.js';
+import { finalKeyOf, MEDIA_STORE, type MediaStore, MediaTooLargeError, variantKeyOf } from './media-store.js';
+import { MAX_MEDIA_BYTES, MAX_VARIANT_BYTES, type MediaKind, type MediaMime, PHOTO_SIZES, type PhotoSize, type RejectReason } from './media-types.js';
+
+const SIZES = Object.keys(PHOTO_SIZES) as PhotoSize[];
 
 interface PendingMedia {
   id: string;
   kind: MediaKind;
   state: string;
   quarantine_key: string;
+  final_key: string | null;
   declared_mime: MediaMime;
   size_bytes: number;
   sha256: Buffer | null;
@@ -53,10 +58,11 @@ export class MediaProcessHandler implements JobHandler<'media-process'>, OnModul
   }
 
   async handle({ mediaId }: { mediaId: string }, ctx: Pick<JobContext, 'isFinalAttempt' | 'signal'>): Promise<void> {
-    const r = await sql<PendingMedia>`SELECT id, kind, state, quarantine_key, declared_mime, size_bytes, sha256, uploaded_at, deleted_at
+    const r = await sql<PendingMedia>`SELECT id, kind, state, quarantine_key, final_key, declared_mime, size_bytes, sha256, uploaded_at, deleted_at
         FROM media.media WHERE id = ${mediaId}::uuid`.execute(this.db);
     const media = r.rows[0];
     if (media === undefined) throw new PermanentJobError('media_unknown');
+    if (media.state === 'clean' && media.kind === 'place_photo' && media.deleted_at === null && media.final_key !== null) return this.restoreSizes(media, media.final_key, ctx);
     // Karar verilmiş, silinmiş ya da yüklemesi bitmemiş kayıtta iş yok (tekrar gelen olay, geç kalan süpürme işi).
     if (media.state !== 'pending' || media.deleted_at !== null || media.uploaded_at === null) return;
 
@@ -80,10 +86,30 @@ export class MediaProcessHandler implements JobHandler<'media-process'>, OnModul
     const digest = createHash('sha256').update(bytes).digest();
     if (bytes.length !== media.size_bytes || media.sha256 === null || !digest.equals(media.sha256)) return { ok: false, reason: 'checksum_mismatch' };
     try {
-      return await this.images.process(bytes, media.declared_mime, ctx.signal);
+      // Kanıt siteye çıkmaz: boyu da üretilmez.
+      const sizes = media.kind === 'place_photo' ? SIZES.map((s) => PHOTO_SIZES[s]) : [];
+      return await this.images.process(bytes, media.declared_mime, ctx.signal, sizes);
     } catch (err) {
       if (err instanceof ImageProcessError && err.phase === 'job' && ctx.isFinalAttempt && !ctx.signal.aborted) return { ok: false, reason: 'decode_failed' };
       throw err;
+    }
+  }
+
+  /** Yayındaki asıl dosyadan eksik boyları üretir; asıl dosyaya ve satıra dokunmaz. */
+  private async restoreSizes(media: PendingMedia, finalKey: string, ctx: Pick<JobContext, 'signal'>): Promise<void> {
+    const have = await Promise.all(SIZES.map((s) => this.store.has('media', variantKeyOf(finalKey, s))));
+    if (have.every(Boolean)) return;
+    const bytes = await this.store.read('media', finalKey, MAX_MEDIA_BYTES);
+    if (bytes === null) throw new PermanentJobError('media_file_missing');
+    const image = await this.images.process(bytes, media.declared_mime, ctx.signal, SIZES.map((s) => PHOTO_SIZES[s]));
+    if (!image.ok) throw new PermanentJobError('media_sizes_failed');
+    await this.writeSizes('media', finalKey, image.variants);
+    this.logger.log({ event: 'media.sizes_restored', mediaId: media.id });
+  }
+
+  private async writeSizes(bucket: 'media' | 'evidence', finalKey: string, variants: Buffer[]): Promise<void> {
+    for (const [i, bytes] of variants.entries()) {
+      await (await this.store.stage(bucket, variantKeyOf(finalKey, SIZES[i] as PhotoSize), one(bytes), MAX_VARIANT_BYTES)).commit();
     }
   }
 
@@ -92,6 +118,8 @@ export class MediaProcessHandler implements JobHandler<'media-process'>, OnModul
     const photo = media.kind === 'place_photo';
     const bucket = photo ? 'media' : 'evidence';
     const finalKey = finalKeyOf(media.quarantine_key, media.declared_mime);
+    // Önce boylar, en son asıl dosya: kayıt "temiz" olduğunda sitenin isteyeceği dosyalar hazırdır.
+    await this.writeSizes(bucket, finalKey, image.variants);
     const staged = await this.store.stage(bucket, finalKey, one(image.bytes), MAX_MEDIA_BYTES);
     await staged.commit();
     const applied = await this.db.transaction().execute(async (trx) => {
@@ -103,7 +131,10 @@ export class MediaProcessHandler implements JobHandler<'media-process'>, OnModul
       await this.record(trx, media, 'media.file.clean', { state: 'clean', width: image.width, height: image.height, sizeBytes: image.bytes.length });
       return true;
     });
-    if (!applied && !(await this.isFinal(media.id, finalKey))) await this.store.remove(bucket, finalKey);
+    if (!applied && !(await this.isFinal(media.id, finalKey))) {
+      await this.store.remove(bucket, finalKey);
+      for (const size of SIZES) await this.store.remove(bucket, variantKeyOf(finalKey, size));
+    }
     await this.store.remove('quarantine', media.quarantine_key);
     return applied;
   }

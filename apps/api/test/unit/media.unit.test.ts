@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { append } from '../../src/modules/backoffice/catalog/media.controller.js';
 import { ImageProcessError, MediaImageProcessor } from '../../src/modules/media/image-processor.js';
-import { FileMediaStore, finalKeyOf, MediaStoreFullError, MediaTooLargeError, newQuarantineKey } from '../../src/modules/media/media-store.js';
+import { FileMediaStore, finalKeyOf, MediaStoreFullError, MediaTooLargeError, newQuarantineKey, variantKeyOf } from '../../src/modules/media/media-store.js';
 import { MediaTickets, mediaTicketKey } from '../../src/modules/media/media-tickets.js';
 import { MAX_MEDIA_BYTES, MAX_SIDE, type MediaMime, sniffMime } from '../../src/modules/media/media-types.js';
+import { PublicPhotos } from '../../src/modules/media/public-photos.js';
 import { loadAdminConfig, loadWorkerConfig } from '../../src/platform/config.js';
 
 let dir = '';
@@ -251,10 +252,10 @@ test('biçimsiz alt süreç yanıtı iş hatası olur; worker düşmez, sonuç u
     }
   }
   const jpeg = await photo().jpeg().toBuffer();
-  for (let i = 0; i < 10; i += 1) {
+  for (let i = 0; i < 13; i += 1) {
     const outcome = await new Bad().process(Buffer.concat([jpeg, Buffer.from([i])]), 'image/jpeg').then((r) => JSON.stringify(r), (err: unknown) => (err instanceof ImageProcessError ? err.phase : String(err)));
-    // Son biçim doğru türde ama içeriği görsel değil: onu çıktı denetimi yakalar.
-    assert.equal(outcome, i === 9 ? '{"ok":false,"reason":"decode_failed"}' : 'job', String(i));
+    // Son iki biçim doğru türde ama içeriği görsel değil ya da istenmeyen boy taşıyor: onları çıktı denetimi yakalar.
+    assert.equal(outcome, i >= 11 ? '{"ok":false,"reason":"decode_failed"}' : 'job', String(i));
   }
 });
 
@@ -285,6 +286,34 @@ test('bellek tavanı: 900 MB\'ı aşan alt süreç öldürülür, dosya reddedil
   assert.ok(seen.length >= 1, 'iş sürerken ölçülür');
   if (process.platform === 'linux') assert.ok(seen.some((kb) => kb !== null && kb > 10_000 && kb < 900 * 1024), JSON.stringify(seen));
   else assert.ok(seen.every((kb) => kb === null));
+});
+
+test('yayın boyları: istenince WebP üretilir, küçük görüntü büyütülmez, istenmeyince yok (PLC-01 AC3, RES-01)', async () => {
+  const r = await images.process(await photo(2400, 1200).jpeg().toBuffer(), 'image/jpeg', undefined, [640, 1600]);
+  assert.ok(r.ok);
+  assert.deepEqual([r.width, r.height], [2400, 1200]);
+  const sizes = await Promise.all(r.variants.map((v) => sharp(v).metadata()));
+  assert.deepEqual(sizes.map((m) => [m.format, m.width, m.height, m.exif]), [['webp', 640, 320, undefined], ['webp', 1600, 800, undefined]]);
+  const small = await images.process(await photo(300, 200).png().toBuffer(), 'image/png', undefined, [640]);
+  assert.ok(small.ok && small.variants.length === 1);
+  assert.equal((await sharp(small.variants[0]).metadata()).width, 300);
+  const plain = await images.process(await photo().jpeg().toBuffer(), 'image/jpeg');
+  assert.ok(plain.ok && plain.variants.length === 0);
+  assert.equal(variantKeyOf('ab/abcdef.jpg', 'small'), 'ab/abcdef-640.webp');
+  assert.equal(variantKeyOf('ab/abcdef.webp', 'large'), 'ab/abcdef-1600.webp');
+});
+
+test('api: MEDIA_STORE_DIR eksikse süreç başlar, fotoğraf kapanır; kanıt ve karantina bu yüzden açılmaz (FIL-04, EXC-01)', async () => {
+  const off = new PublicPhotos({ mediaStoreDir: null });
+  assert.deepEqual([off.enabled, await off.open('ab/abcdef.jpg', 'small')], [false, null]);
+  const dir = await mkdtemp(join(tmpdir(), 'travel-photos-'));
+  try {
+    const disk = new FileMediaStore(dir, 0);
+    for (const bucket of ['quarantine', 'evidence'] as const) await (await disk.stage(bucket, 'ab/abcdef-640.webp', chunks(Buffer.from('gizli')), 100)).commit();
+    assert.equal(await new PublicPhotos({ mediaStoreDir: dir }).open('ab/abcdef.jpg', 'small'), null);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('alt süreç açılamazsa, iş süresi dolarsa ya da iptal edilirse sonuç uydurulmaz (RES-01)', async () => {

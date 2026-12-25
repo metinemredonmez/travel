@@ -5,17 +5,22 @@
 // 4. Karantina artığı: bir saatten eski olup bekleyen bir kayda ait olmayan dosya silinir.
 // 5. Yarım dosya: yazarken kesilen geçici dosyalar (`.part`) üç alandan da silinir. `media` ve `evidence` içinde satırı
 //    olmayan bütün dosya kendiliğinden silinmez: veritabanı eski bir yedekten dönmüşse o dosya tek kopya olabilir.
+// 6. Eksik yayın boyu: sitenin kullandığı küçük boyları olmayan temiz fotoğraf yeniden kuyruğa girer (saatte bir kez).
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { JOB_PUBLISHER, type JobPublisher } from '../../platform/worker/bull.js';
 import { type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
-import { finalKeyOf, MEDIA_STORE, type MediaStore } from './media-store.js';
-import type { MediaMime } from './media-types.js';
+import { finalKeyOf, MEDIA_STORE, type MediaStore, variantKeyOf } from './media-store.js';
+import { type MediaMime, PHOTO_SIZES, type PhotoSize } from './media-types.js';
 
 const LIMIT = 200;
+const SIZES = Object.keys(PHOTO_SIZES) as PhotoSize[];
 const ORPHAN_LIMIT = 1_000;
+/** Bir çalışmada dosyası bakılacak en çok fotoğraf ve sıraya girecek en çok iş. */
+const SIZE_CHECK_LIMIT = 5_000;
+const SIZE_JOB_LIMIT = 50;
 const HOUR_MS = 3_600_000;
 
 export interface MediaSweepResult {
@@ -24,6 +29,8 @@ export interface MediaSweepResult {
   removed: number;
   orphans: number;
   partials: number;
+  /** Yayın boyu eksik olduğu için sıraya giren fotoğraf. */
+  resized: number;
 }
 
 @Injectable()
@@ -65,7 +72,24 @@ export class MediaSweepHandler implements JobHandler<'media-sweep'>, OnModuleIni
     const removed = await this.removeFiles();
     const orphans = await this.removeOrphans();
     const partials = await this.store.removePartials(HOUR_MS);
-    return { abandoned: abandoned.rows.length, requeued: stuck.rows.length, removed, orphans, partials };
+    const resized = await this.requeueMissingSizes(slot);
+    return { abandoned: abandoned.rows.length, requeued: stuck.rows.length, removed, orphans, partials, resized };
+  }
+
+  private async requeueMissingSizes(slot: number): Promise<number> {
+    const r = await sql<{ id: string; final_key: string }>`SELECT id, final_key FROM media.media
+        WHERE kind = 'place_photo' AND state = 'clean' AND final_key IS NOT NULL AND deleted_at IS NULL AND files_removed_at IS NULL
+        ORDER BY created_at DESC LIMIT ${SIZE_CHECK_LIMIT}`.execute(this.db);
+    let queued = 0;
+    for (const { id, final_key: key } of r.rows) {
+      if (queued >= SIZE_JOB_LIMIT) break;
+      const have = await Promise.all(SIZES.map((size) => this.store.has('media', variantKeyOf(key, size))));
+      // Asıl dosya da yoksa üretilecek bir şey yok (depo geri yüklenmemiş).
+      if (have.every(Boolean) || !(await this.store.has('media', key))) continue;
+      await this.publisher.add('media-process', 'media.requeue', { mediaId: id }, { jobId: `media-sizes-${id}-${slot}` });
+      queued++;
+    }
+    return queued;
   }
 
   private async removeFiles(): Promise<number> {
@@ -80,6 +104,8 @@ export class MediaSweepHandler implements JobHandler<'media-sweep'>, OnModuleIni
         const finalKey = row.final_key ?? finalKeyOf(row.quarantine_key, row.declared_mime);
         await this.store.remove('media', finalKey);
         await this.store.remove('evidence', finalKey);
+        // Sitenin kullandığı boylar da gider: hakkı geri çekilen fotoğraf hiçbir boyda kalmaz (FIL-04).
+        for (const size of SIZES) await this.store.remove('media', variantKeyOf(finalKey, size));
       } catch (err) {
         // Bir dosyanın silinememesi öbürlerini durdurmaz; satır işaretlenmediği için sonraki çalışma yeniden dener.
         this.logger.error({ event: 'media.remove_failed', mediaId: row.id, code: (err as NodeJS.ErrnoException).code ?? (err as Error).name });

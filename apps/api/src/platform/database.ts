@@ -551,6 +551,18 @@ export interface Database {
     magnitude: string | null;
     occurred_at: Date | null;
   };
+  /** Yayındaki tesisin temiz ve hak kaydı olan fotoğrafları (0006; PLC-01 AC3, FIL-01). */
+  'catalog.v_published_media': {
+    place_id: string;
+    media_id: string;
+    final_key: string;
+    width: number;
+    height: number;
+    alt_text: string;
+    credit: string | null;
+    sort_order: number;
+    is_cover: boolean;
+  };
   'catalog.v_published_unit': {
     id: string;
     place_id: string;

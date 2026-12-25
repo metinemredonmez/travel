@@ -38,6 +38,8 @@
 .st-narrow { max-width: 36rem; }
 .st-stack { display: grid; gap: var(--st-gap); align-content: start; }
 .st-tight { display: grid; gap: 0.5rem; align-content: start; }
+/* Izgara öğesi içindeki geniş tablo sayfayı değil, kendi kutusunu kaydırır. */
+:is(.st-stack, .st-tight, .st-card) > * { min-width: 0; }
 .st-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .st-between { justify-content: space-between; }
 .st-end { justify-content: flex-end; }
@@ -181,6 +183,8 @@
 .st-meter::-webkit-progress-bar { background: var(--ap-card); }
 .st-meter::-webkit-progress-value { background: var(--ap-accent); border-radius: 999px; }
 .st-meter::-moz-progress-bar { background: var(--ap-accent); border-radius: 999px; }
+/* Konumlu: içindeki görünmez etiketler (st-hidden) sayfayı değil bu kutuyu genişletir. */
+.st-scroll, .st-gallery { position: relative; }
 .st-scroll { overflow-x: auto; }
 .st-compare { width: 100%; min-width: 36rem; border-collapse: collapse; }
 .st-compare :is(th, td) { padding: 0.625rem 0.75rem; text-align: start; vertical-align: top; border-bottom: 1px solid var(--st-line); min-width: 11rem; }
@@ -199,3 +203,35 @@
 }
 .st-links > li { justify-items: start; }
 .st-flat .st-tag { background: var(--ap-soft); }
+
+/* Fotoğraf: kart, galeri ve büyütme */
+.st-photo { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 0.75rem; background: var(--ap-card); }
+.st-nophoto { display: grid; place-items: center; color: var(--ap-muted); font-size: 0.8125rem; }
+.st-split { display: grid; gap: var(--st-gap); align-items: start; }
+.st-split > * { min-width: 0; }
+.st-gallery { display: grid; gap: 0.75rem; grid-auto-flow: column; grid-auto-columns: min(88%, 22rem); overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.st-gallery li { display: grid; gap: 0.25rem; align-content: start; scroll-snap-align: start; }
+.st-gallery button { display: block; width: 100%; padding: 0; border: 0; border-radius: 0.75rem; background: none; cursor: zoom-in; }
+.site .st-gallery button:focus-visible { outline-offset: -3px; border-radius: 0.75rem; }
+.st-viewer { width: min(100vw - 1.5rem, 72rem); max-width: none; max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0.75rem; border: 0; border-radius: 1rem; background: var(--ap-surface); color: var(--ap-ink); }
+.st-viewer[open] { display: grid; gap: 0.75rem; }
+.st-viewer img { display: block; width: 100%; height: auto; max-height: calc(100dvh - 11rem); object-fit: contain; border-radius: 0.5rem; }
+.st-viewer .st-row { justify-content: flex-end; }
+.st-viewer::backdrop { background: rgb(44 24 34 / 0.72); }
+.st-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.st-table :is(th, td) { padding: 0.5rem 1rem 0.5rem 0; text-align: start; white-space: nowrap; border-bottom: 1px solid var(--st-line); }
+.st-table thead th, .st-table tbody th[scope='row'] { color: var(--ap-muted); font-size: 0.8125rem; }
+.st-table th[scope='rowgroup'] { padding-top: 1rem; }
+
+/* Tesis sayfası: fiyat ve iletişim telefonda üstte, geniş ekranda sağda durur */
+.st-aside { display: grid; gap: var(--st-gap); align-items: start; }
+.st-aside > * { min-width: 0; }
+@media (min-width: 62rem) {
+  .st-aside { grid-template-columns: minmax(0, 1fr) 21rem; gap: 2.5rem; }
+  .st-side { grid-area: 1 / 2; position: sticky; top: 1rem; }
+}
+
+@media (min-width: 48rem) {
+  .st-split { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .st-gallery { grid-auto-columns: 22rem; }
+}

@@ -55,3 +55,10 @@ test('CSRF değeri yalnız durum değiştiren isteğe eklenir; yol parçası ka�
   await api.me();
   assert.equal('x-csrf-token' in headers(), false);
 });
+
+test('akış isteği yanıtı olduğu gibi verir; tekrar anahtarı ve kabul türü gider', async () => {
+  answer(new Response('event: done\n\n', { headers: { 'content-type': 'text/event-stream' } }), '__Host-csrf=deger1');
+  const res = await api.narrate({ searchId: 's', planId: 'p' }, 'anahtar-1', new AbortController().signal);
+  assert.equal(await res?.text(), 'event: done\n\n');
+  assert.deepEqual([sent?.path, headers().accept, headers()['idempotency-key'], headers()['x-csrf-token']], ['/v1/assistant/narrate', 'text/event-stream', 'anahtar-1', 'deger1']);
+});

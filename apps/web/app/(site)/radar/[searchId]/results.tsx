@@ -10,7 +10,8 @@ import {
   applyDraft, buildQuery, describeQuery, EMPTY_FORM, forecastTime, fromPlace, hours, mergePatch, type Plan, planTitle, type RadarQuery, weatherLabel,
 } from '../../../../lib/radar';
 import { useSession } from '../../../site/me';
-import { CostList, Nearby, OutboundLinks, PlanFacts, ScoreTable, Timeline, Warnings, WeatherDays } from '../plan-parts';
+import { Photo } from '../../../site/photos';
+import { PlanFacts, ScoreTable, Warnings } from '../plan-parts';
 import { runSearch, sentQuery } from '../run-search';
 
 const MAX_COMPARE = 3;
@@ -27,40 +28,30 @@ function StatusNotes({ search }: { search: Schemas['RadarSearch'] }) {
   return notes.length === 0 ? null : <ul className="st-notes">{notes.map((n) => <li key={n} className="st-note">{n}</li>)}</ul>;
 }
 
-function PlanCard({ plan, search, labels, picked, compared, full, onCompare }: {
-  plan: Plan; search: Schemas['RadarSearch']; labels: Labels; picked: boolean; compared: boolean; full: boolean; onCompare: () => void;
+function PlanCard({ plan, search, picked, compared, full, onCompare }: {
+  plan: Plan; search: Schemas['RadarSearch']; picked: boolean; compared: boolean; full: boolean; onCompare: () => void;
 }) {
   const stay = plan.accommodation;
   return (
     <li id={`plan-${plan.id}`} tabIndex={-1} className={picked ? 'st-card st-pick' : 'st-card'}>
-      <div className="st-row st-between">
-        <h2>{plan.rank}. {planTitle(plan)}</h2>
-        <span className="st-tag">{Math.round(plan.score)} puan</span>
-      </div>
-      <p className="st-muted">{[plan.region.name, stay ? (subtypeLabel(stay.place.subtype) ?? 'Konaklama') : 'Günübirlik', stay?.place.district].filter(Boolean).join(' · ')}</p>
-      {plan.reasons.length > 0 ? <ul className="st-chips" aria-label="Öne çıkanlar">{plan.reasons.map((r) => <li key={r.component} className="st-tag">{r.text}</li>)}</ul> : null}
-      <PlanFacts plan={plan} />
-      <Warnings items={plan.warnings} />
-      <div className="st-row">
-        {stay ? <a className="st-btn" href={`/tesisler/${stay.place.id}`}>Tesise bak</a> : null}
-        <label className="st-chip"><input type="checkbox" checked={compared} disabled={full && !compared} onChange={onCompare} />Kıyasla<span className="st-hidden">: {planTitle(plan)}</span></label>
-      </div>
-      <details className="st-details">
-        <summary>Program, hava ve maliyet</summary>
-        <div className="st-stack">
-          <Timeline plan={plan} />
-          <Nearby title="Yapılacaklar" items={plan.activities} />
-          <Nearby title="Yeme içme" items={plan.food} />
-          {stay ? <p>{petSummary(stay.place.petPolicy)}</p> : null}
-          <WeatherDays weather={plan.weather} />
-          <CostList cost={plan.cost} />
-          <OutboundLinks links={plan.outboundLinks} />
-          <Warnings items={plan.warnings.filter((w) => w.severity === 'info')} info />
-          {stay && stay.place.tags.length > 0 ? <ul className="st-chips" aria-label="Tesisin özellikleri">{stay.place.tags.map((t) => <li key={t} className="st-tag">{labels[t] ?? t}</li>)}</ul> : null}
-          <p className="st-small st-muted">{plan.travel.note}. {plan.disclaimer}</p>
+      <div className="st-split">
+        <Photo media={(stay ?? plan.activities[0])?.place.heroMedia} eager={plan.rank === 1} sizes="(min-width: 48rem) 30rem, 92vw" />
+        <div className="st-tight">
+          <div className="st-row st-between">
+            <h2>{plan.rank}. {planTitle(plan)}</h2>
+            <span className="st-tag">{Math.round(plan.score)} puan</span>
+          </div>
+          <p className="st-muted">{[plan.region.name, stay ? (subtypeLabel(stay.place.subtype) ?? 'Konaklama') : 'Günübirlik', stay?.place.district].filter(Boolean).join(' · ')}</p>
+          {plan.reasons.length > 0 ? <ul className="st-chips" aria-label="Öne çıkanlar">{plan.reasons.map((r) => <li key={r.component} className="st-tag">{r.text}</li>)}</ul> : null}
+          <PlanFacts plan={plan} />
+          <Warnings items={plan.warnings} />
+          <div className="st-row">
+            <a className="st-btn" href={`/radar/${search.id}/${plan.id}`}>Planı aç<span className="st-hidden">: {planTitle(plan)}</span></a>
+            <label className="st-chip"><input type="checkbox" checked={compared} disabled={full && !compared} onChange={onCompare} />Kıyasla<span className="st-hidden">: {planTitle(plan)}</span></label>
+          </div>
+          <ScoreTable plan={plan} version={search.rankingVersion} />
         </div>
-      </details>
-      <ScoreTable plan={plan} version={search.rankingVersion} />
+      </div>
     </li>
   );
 }
@@ -230,7 +221,7 @@ export function Results({ searchId, config, tagLabels }: { searchId: string; con
       {plans.length > 0 ? (
         <ol className="st-stack st-plans">
           {plans.map((p) => (
-            <PlanCard key={p.id} plan={p} search={search} labels={tagLabels} picked={p.id === last} compared={compare.includes(p.id)} full={compare.length >= MAX_COMPARE} onCompare={() => toggle(p.id)} />
+            <PlanCard key={p.id} plan={p} search={search} picked={p.id === last} compared={compare.includes(p.id)} full={compare.length >= MAX_COMPARE} onCompare={() => toggle(p.id)} />
           ))}
         </ol>
       ) : null}

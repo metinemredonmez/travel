@@ -1,16 +1,5 @@
 {
   "bekleyen": {
-    "S7 plan ve tesis sayfaları": [
-      "GET /v1/places/{placeId}/conditions",
-      "GET /v1/places/{placeId}/nature-alerts",
-      "GET /v1/places/{placeId}/weather",
-      "GET /v1/radar/searches/{searchId}/plans/{planId}",
-      "GET /v1/share/plans/{shareId}",
-      "POST /v1/assistant/narrate",
-      "POST /v1/places/{placeId}/questions",
-      "POST /v1/places/{placeId}/reports",
-      "POST /v1/radar/searches/{searchId}/plans/{planId}/shares"
-    ],
     "S8 grup planı": [
       "DELETE /v1/trips/{tripId}",
       "DELETE /v1/trips/{tripId}/checklist-items/{itemId}",
@@ -107,6 +96,7 @@
     "DELETE /v1/devices/{deviceId}": "Telefon bildirimi; yalnız mobil uygulama.",
     "GET /r/{token}": "Adres API yanıtındaki redirectUrl alanından gelir; bağlantı olarak açılır (PLC-03).",
     "GET /og/trips/{tripId}.png": "Paylaşım görseli; adresini API verir, mesajlaşma uygulamaları okur (NOT-03).",
-    "GET /og/invites/{inviteId}.{sig}.png": "Paylaşım görseli; adresini API verir, mesajlaşma uygulamaları okur (NOT-03)."
+    "GET /og/invites/{inviteId}.{sig}.png": "Paylaşım görseli; adresini API verir, mesajlaşma uygulamaları okur (NOT-03).",
+    "GET /v1/photos/{mediaId}/{size}": "Adres API yanıtındaki url ve thumbUrl alanlarından gelir; görsel olarak yüklenir (PLC-01)."
   }
 }

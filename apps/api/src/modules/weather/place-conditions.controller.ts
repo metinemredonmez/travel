@@ -17,7 +17,7 @@ import { CAMS_ATTRIBUTION, MARINE_ATTRIBUTION, type SeaDay, type Surrounding, Su
 import { parseWeatherWindow } from './weather-query.js';
 
 const CACHE = 'public, max-age=300, stale-while-revalidate=60';
-export const CONDITIONS_NOTE = 'Bilgi amaçlıdır. Saatler düz ufka göredir; sağlık ya da denize girme kararı için resmî kaynaklara bakın.';
+export const CONDITIONS_NOTE = 'Bilgi amaçlıdır. Saatler düz ufka göredir; sağlık ya da denize girme kararı için resmî kaynaklara bak.';
 const INLAND: Surrounding<SeaDay> = { status: 'not_applicable', fetchedAt: null, days: [] };
 
 const iso = (ms: number): string => new Date(ms).toISOString();

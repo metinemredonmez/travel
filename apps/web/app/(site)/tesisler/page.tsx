@@ -3,6 +3,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { buildPlacesQuery, nextPageHref, petSummary } from '../../../lib/places';
+import { Photo } from '../../site/photos';
 import { fetchPlaces, fetchRegions, fetchTagDictionary } from '../../api-client';
 import { PlaceFilters } from './place-filters';
 import { CardPrice, KindLine, LicenseBox, type TagLabels, TagList } from './place-parts';
@@ -59,6 +60,7 @@ export default async function PlacesPage(props: Props): Promise<ReactNode> {
               // PLC-01 AC1: belgesi eksik konaklama kartı basılmaz (API zaten yayından düşürür; ikinci kontrol).
               place.category === 'accommodation' && !place.license ? null : (
                 <li key={place.id} className="st-card">
+                  <Photo media={place.heroMedia} sizes="(min-width: 44rem) 21rem, 92vw" />
                   <h2>
                     <a href={`/tesisler/${place.id}`}>{place.name}</a>
                   </h2>

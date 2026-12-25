@@ -7,7 +7,7 @@ import type { Db } from '../../platform/database.js';
 import { escapeLike } from '../../platform/search-text.js';
 import { DATABASE } from '../../platform/tokens.js';
 import type { PlaceListQuery } from './place-query.js';
-import type { BookingPolicyRow, ContactRow, ExperienceRow, PlaceRow, PriceRow, SeasonRow, UnitRow } from './place-view.js';
+import type { BookingPolicyRow, ContactRow, ExperienceRow, PhotoRow, PlaceRow, PriceRow, SeasonRow, UnitRow } from './place-view.js';
 
 export interface RegionRow {
   id: string;
@@ -228,6 +228,22 @@ export class PlaceRepository {
       .select(['id', 'type', 'value', 'is_primary', 'display_order', 'verified_at'])
       .where('place_id', '=', placeId)
       .execute();
+  }
+
+  /** Tesislerin yayındaki fotoğrafları: kapak önde, sonra sıra. `coverOnly`: tesis başına yalnız ilki (kart). */
+  async photos(placeIds: string[], coverOnly = false): Promise<PhotoRow[]> {
+    if (placeIds.length === 0) return [];
+    let query = this.db
+      .selectFrom('catalog.v_published_media')
+      .select(['place_id', 'media_id', 'width', 'height', 'alt_text', 'credit'])
+      .where('place_id', 'in', placeIds);
+    if (coverOnly) query = query.distinctOn('place_id');
+    return query.orderBy('place_id').orderBy('is_cover', 'desc').orderBy('sort_order').orderBy('media_id').execute();
+  }
+
+  /** Yayındaki tek fotoğrafın depo anahtarı; yayında değilse undefined (kaldırılan fotoğraf aynı anda kapanır). */
+  photoKey(mediaId: string): Promise<{ final_key: string } | undefined> {
+    return this.db.selectFrom('catalog.v_published_media').select('final_key').where('media_id', '=', mediaId).executeTakeFirst();
   }
 
   seasons(placeId: string): Promise<SeasonRow[]> {

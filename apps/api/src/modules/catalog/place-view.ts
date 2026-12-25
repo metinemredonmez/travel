@@ -110,6 +110,21 @@ export interface ContactRow {
   verified_at: Date | null;
 }
 
+export interface PhotoRow {
+  place_id: string;
+  media_id: string;
+  width: number;
+  height: number;
+  alt_text: string;
+  credit: string | null;
+}
+
+/** Fotoğraf adresi aynı origin'deki yoldur; depo anahtarı istemciye verilmez. */
+export function toPhoto(row: PhotoRow): Schemas['MediaPublic'] {
+  const path = `/v1/photos/${row.media_id}`;
+  return { id: row.media_id, url: `${path}/large`, thumbUrl: `${path}/small`, width: row.width, height: row.height, alt: row.alt_text, credit: row.credit };
+}
+
 /** PLC-03 AC1 kanal etiketleri. E-posta kanalı herkese açık sayfada gösterilmez (AC1 listesi; veri en aza indirme). */
 export const CONTACT_LABELS: Record<'whatsapp' | 'phone' | 'website' | 'instagram', string> = {
   whatsapp: 'WhatsApp',
@@ -254,7 +269,7 @@ export function cardPrice(
 }
 
 /** PLC-01 AC1: konaklamada belge alanlarından biri yoksa kart üretilmez (null). */
-export function toCard(place: PlaceRow, tags: string[], prices: PriceRow[]): Schemas['PlaceCard'] | null {
+export function toCard(place: PlaceRow, tags: string[], prices: PriceRow[], cover?: PhotoRow): Schemas['PlaceCard'] | null {
   const license = toLicense(place);
   if (place.category === 'accommodation' && license === null) return null;
   const price = cardPrice(place.category, prices);
@@ -271,8 +286,7 @@ export function toCard(place: PlaceRow, tags: string[], prices: PriceRow[]): Sch
     petPolicy: toPetPolicy(place),
     priceRange: price.range,
     priceObservedAt: price.observedAt,
-    // Fotoğraf hattı (ADM-03) gelene kadar yayımlanabilir medya yok.
-    heroMedia: null,
+    heroMedia: cover === undefined ? null : toPhoto(cover),
   };
 }
 
@@ -291,6 +305,8 @@ export interface DetailParts {
   contacts: ContactRow[];
   links: PlaceLinks;
   bookingPolicy: BookingPolicyRow | null;
+  /** Kapak önde. */
+  photos: PhotoRow[];
 }
 
 function warning(code: keyof typeof WARNING_TEXT, severity: Schemas['Warning']['severity']): Schemas['Warning'] {
@@ -318,7 +334,7 @@ export function placeWarnings(place: PlaceRow, parts: DetailParts, now: Date): S
 }
 
 export function toDetail(place: PlaceRow, parts: DetailParts, now: Date): Schemas['PlaceDetail'] | null {
-  const card = toCard(place, parts.tags, parts.prices);
+  const card = toCard(place, parts.tags, parts.prices, parts.photos[0]);
   if (card === null) return null;
   const pricesOf = (pred: (p: PriceRow) => boolean) => sortPrices(parts.prices.filter(pred));
   return {
@@ -353,10 +369,9 @@ export function toDetail(place: PlaceRow, parts: DetailParts, now: Date): Schema
         state: s.state as Schemas['SeasonPublic']['state'],
         observedAt: s.observed_at.toISOString(),
       })),
-    // Fotoğraflar ADM-03 medya hattıyla gelir.
     contactChannels: toContacts(parts.contacts, parts.links.channelRedirects),
     outboundLinks: parts.links.links,
-    media: [],
+    media: parts.photos.map(toPhoto),
     bookingPolicy: parts.bookingPolicy && {
       depositPercent: parts.bookingPolicy.deposit_percent,
       depositDueDays: parts.bookingPolicy.deposit_due_days,

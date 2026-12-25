@@ -112,6 +112,8 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   // Kenar rotaları (`/r`, `/og`): asıl sınır CDN'de IP başına 120/dk (43-api §7, Varsayım); api aynı sınırı
   // ikinci katman olarak uygular. Kişisel veri içermeyen yönlendirme: sayaç deposu yoksa geçer.
   edge: { windows: [{ limit: 120, windowSeconds: 60 }], onStoreError: 'allow' },
+  // Tesis fotoğrafı (PLC-01 AC3): bir sayfa onlarcasını birden ister; kişisel veri yok, IP başına dakikada 600 (Varsayım).
+  photo: { windows: [{ limit: 600, windowSeconds: 60 }], onStoreError: 'allow' },
   // PLC-04 AC2 (43-api §7 `report`): kapıda aktör ya da IP başına genel tavan; aktör + tesis başına günde 3
   // servis içinde `report-place` ile sayılır (veritabanı tetikleyicisi kayan 24 saatle ikinci bariyer).
   // AI-06: IP başına dakikada 20, günde 200 soru (Varsayım). Yazdığı yalnız konu sayacı; depo yoksa ret (sayaç şişirilemez).
