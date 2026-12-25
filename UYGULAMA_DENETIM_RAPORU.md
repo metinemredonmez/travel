@@ -2192,7 +2192,7 @@ Ekrandaki "çalışıyor", "hata veriyor" ve "durduruldu" satırlarını deneme 
 - **Altı ret nedeninin panelde adı yoktu.** Sözleşme testi buldu; iki dile eklendi.
 - **Sınır testleri saate bağlıydı (ilk CI koşusu 51749608633 bu yüzden düştü).** Sayaç pencereleri saate hizalı; test tam pencere dönerken çalışınca sayaç sıfırlandı ve beklenen 429 gelmedi. Uygulama kusuru değil. Sınırı dolduran 37 test artık pencere bitmek üzereyse yenisini bekliyor.
 
-**Testler:** API birim ve sözleşme 474/474, API entegrasyon 506/506, veritabanı 106/106 (yedek rolü sınaması yerelde atlandı), panel 122/122, AI servisi pytest 188/188, eval kapısı geçti. CI koşusu bekliyor.
+**Testler:** API birim ve sözleşme 474/474, API entegrasyon 506/506, veritabanı 106/106 (yedek rolü sınaması yerelde atlandı), panel 122/122, AI servisi pytest 188/188, eval kapısı geçti. CI koşusu 51751897583 ve CodeQL koşusu 51751897552 geçti (`8668856`, test düzeltmesi `7badc32`).
 
 Ekran görüntüleri: `docs/denetim/2026-12-25/adm-12-1-baglantilar.jpg` … `adm-12-10-koyu.jpg`.
 
