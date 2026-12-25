@@ -67,8 +67,9 @@ export class Waitlist {
         await this.emails.enqueueWaitlistConfirmation(trx, { to: email, token, validDays: CONFIRM_VALID_DAYS });
       }
     });
-    const wait = RESPONSE_FLOOR_MS - (performance.now() - started);
-    if (wait > 0) await delay(wait);
+    // Zamanlayıcı kesirli süreyi aşağı yuvarlar ve 1–2 ms erken uyanabilir: taban gerçekten dolana kadar beklenir.
+    const left = (): number => RESPONSE_FLOOR_MS - (performance.now() - started);
+    for (let wait = left(); wait > 0; wait = left()) await delay(Math.ceil(wait));
   }
 
   /** E-postadaki onay bağlantısı (0056). Geçersiz bağlantı ile kullanılmış ya da süresi geçmiş bağlantı ayırt edilmez. */
