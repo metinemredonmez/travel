@@ -29,6 +29,10 @@ const SECTION: Record<Notice['type'], string | null> = {
   transfer_cancelled: '/hesaplasma',
   trip_deleted: null,
   report_reviewed: null,
+  // G-107: işletme panelinin ekranları gelince oraya bağlanır.
+  business_claim: null,
+  business_dispute: null,
+  business_access: null,
   support_access: null,
 };
 

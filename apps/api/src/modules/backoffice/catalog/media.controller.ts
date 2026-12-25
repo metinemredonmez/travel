@@ -22,16 +22,16 @@ import { AllowedQuery } from '../../../platform/query-params.js';
 import { DATABASE } from '../../../platform/tokens.js';
 import { uuidv7 } from '../../../platform/uuidv7.js';
 import {
+  declaredImage,
   extensionOf,
   MEDIA_KINDS,
   MEDIA_STORE,
   type MediaKind,
   type MediaMime,
   type MediaStore,
-  MediaStoreFullError,
   MediaTickets,
-  MediaTooLargeError,
   newQuarantineKey,
+  receiveFile,
   type RejectReason,
 } from '../../media/index.js';
 import { ADMIN_CURSORS, cursorQuery, enumQuery, fail, invalidCursor, limitQuery, pathId, queryError, reasonText, single, uuidQuery } from '../admin-paging.js';
@@ -63,7 +63,8 @@ type ScanState = 'awaiting_upload' | 'pending' | 'clean' | 'rejected';
 
 export interface AdminMediaView {
   id: string;
-  placeId: string;
+  /** Listede olmayan tesisin başvuru belgesinde boş (G-107). */
+  placeId: string | null;
   kind: MediaKind;
   storage: 'quarantine' | 'media' | 'evidence';
   contentType: string;
@@ -73,8 +74,9 @@ export interface AdminMediaView {
   rights: { source: string; permissionDocumentMediaId: string | null; credit: string | null } | null;
   alt: string | null;
   sortOrder: number | null;
-  uploadedBy: string;
-  uploadedByName: string;
+  /** İşletme başvurusunun belgesinde boş: yükleyen yönetici değildir, kimliği başvuruda görünür. */
+  uploadedBy: string | null;
+  uploadedByName: string | null;
   placeName: string;
   width: number | null;
   height: number | null;
@@ -87,7 +89,7 @@ export interface AdminMediaView {
 
 interface MediaRow {
   id: string;
-  place_id: string;
+  place_id: string | null;
   place_name: string | null;
   kind: MediaKind;
   state: 'pending' | 'clean' | 'rejected';
@@ -109,8 +111,8 @@ interface MediaRow {
   height: number | null;
   exif_stripped: boolean;
   review_due_at: Date | null;
-  uploaded_by_admin_id: string;
-  uploaded_by_name: string;
+  uploaded_by_admin_id: string | null;
+  uploaded_by_name: string | null;
   created_at: Date;
   created_key: string;
   version: number;
@@ -123,6 +125,8 @@ const UPLOADERS: Record<MediaKind, readonly string[]> = {
   rights_document: ['ops_editor'],
   license_evidence: ['ops_verifier'],
   official_notice_evidence: ['ops_verifier', 'moderator', 'admin'],
+  // İşletme belgesini yalnız başvuran yükler (G-107); panelden yüklenmez.
+  business_document: [],
 };
 /** Kanıt ve hak belgelerini görebilen roller. Resmî yazıyı sonuçlandıran moderatör yalnız resmî yazı kanıtını açar (ADM-06). */
 const EVIDENCE_READERS = ['ops_verifier', 'admin'];
@@ -262,12 +266,10 @@ export class MediaController {
       throw new ProblemException(Problems.forbidden());
     }
     // Yalnız bildirilen tür; parametreli ya da sıkıştırılmış gövde kabul edilmez.
-    if ((req.headers['content-type'] ?? '').trim().toLowerCase() !== media.declared_mime || req.headers['content-encoding'] !== undefined) {
-      throw new ProblemException({ ...Problems.unsupportedMediaType(), detail: `İçerik türü ${media.declared_mime} olmalıdır.` });
-    }
+    declaredImage(req, [media.declared_mime], `İçerik türü ${media.declared_mime} olmalıdır.`);
     if (Number(req.headers['content-length'] ?? 0) > media.size_bytes) throw new ProblemException(Problems.payloadTooLarge());
 
-    const staged = await this.receive(req, res, media);
+    const staged = await receiveFile(this.store, req, res, media.quarantine_key, media.size_bytes);
     if (staged.sizeBytes !== media.size_bytes || staged.sha256.toString('hex') !== sha256) {
       await staged.discard();
       throw fail([{ pointer: '', code: 'checksum_mismatch', detail: 'Gelen dosya bildirilen boyut ve özetle aynı değil.' }]);
@@ -303,7 +305,7 @@ export class MediaController {
       if (media.kind === 'place_photo') {
         await this.drafts.change(
           p,
-          media.place_id,
+          photoPlace(media),
           'catalog.photo.add',
           (draft, errors) => {
             if (draft.document.photos.length >= MAX_CHILDREN.photos) errors.push(tooManyPhotos());
@@ -333,7 +335,7 @@ export class MediaController {
     return this.db.transaction().execute(async (trx) => {
       const changed = await this.drafts.change(
         p,
-        media.place_id,
+        photoPlace(media),
         'catalog.photo.update',
         (draft, errors) => {
           const old = draft.document.photos.find((x) => x.mediaId === media.id);
@@ -369,7 +371,7 @@ export class MediaController {
       if (media.photo !== null) {
         await this.drafts.change(
           p,
-          media.place_id,
+          photoPlace(media),
           'catalog.photo.delete',
           (draft) => ({ document: { ...draft.document, photos: draft.document.photos.filter((x) => x.mediaId !== id) }, result: null }),
           trx,
@@ -486,7 +488,7 @@ export class MediaController {
              m.uploaded_by_admin_id, a.display_name AS uploaded_by_name, m.created_at,
              to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_key, m.version
         FROM media.media m
-        JOIN identity.admin_user a ON a.id = m.uploaded_by_admin_id
+        LEFT JOIN identity.admin_user a ON a.id = m.uploaded_by_admin_id
         LEFT JOIN catalog.place pl ON pl.id = m.place_id
         LEFT JOIN catalog.place_draft d ON d.place_id = m.place_id
        WHERE m.deleted_at IS NULL AND ${where} ORDER BY m.created_at DESC, m.id DESC LIMIT ${limit}`.execute(db);
@@ -545,26 +547,12 @@ export class MediaController {
     if ((draft?.photos.length ?? 0) + (open.rows[0]?.n ?? 0) >= MAX_CHILDREN.photos) errors.push({ ...tooManyPhotos(), pointer: '/placeId' });
   }
 
-  /** Belgeler silinmez (denetim kanıtı): tesis başına tavan diski ve incelemeyi korur (RES-01). Reddedilen dosya sayılmaz. */
+  /** Belgeler silinmez (denetim kanıtı): tesis başına tavan diski ve incelemeyi korur (RES-01). Reddedilen dosya ve işletmenin belgesi sayılmaz. */
   private async documentRoom(placeId: string, errors: FieldError[]): Promise<void> {
-    const r = await sql<{ n: number }>`SELECT count(*)::integer AS n FROM media.media WHERE place_id = ${placeId}::uuid AND kind <> 'place_photo'
+    const r = await sql<{ n: number }>`SELECT count(*)::integer AS n FROM media.media WHERE place_id = ${placeId}::uuid AND uploader_kind = 'admin' AND kind <> 'place_photo'
         AND state <> 'rejected' AND deleted_at IS NULL AND (uploaded_at IS NOT NULL OR upload_expires_at > now())`.execute(this.db);
     if ((r.rows[0]?.n ?? 0) >= MAX_DOCUMENTS) {
       errors.push({ pointer: '/placeId', code: 'max', detail: `Bir tesiste en çok ${MAX_DOCUMENTS} belge ve kanıt dosyası olabilir.` });
-    }
-  }
-
-  private async receive(req: Request, res: Response, media: MediaRow) {
-    try {
-      // `destroyOnReturn: false`: sınırda kesilen akış soketi kapatmaz, 413 yanıtı gönderilebilir.
-      return await this.store.stage('quarantine', media.quarantine_key, req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>, media.size_bytes);
-    } catch (err) {
-      // Yarıda bırakılan gövdenin kalanı okunmaz: yanıttan sonra bağlantı kapanır.
-      res.setHeader('Connection', 'close');
-      if (err instanceof MediaTooLargeError) throw new ProblemException(Problems.payloadTooLarge());
-      if (err instanceof MediaStoreFullError) throw new ProblemException(Problems.serviceUnavailable(600));
-      if (req.destroyed && !req.complete) throw fail([{ pointer: '', code: 'incomplete', detail: 'Yükleme yarıda kesildi.' }]);
-      throw err;
     }
   }
 
@@ -588,6 +576,12 @@ function visibleTo(p: AdminPrincipal): RawBuilder<unknown> {
   if (readsEvidence(p, 'license_evidence')) return sql`TRUE`;
   const kinds = MEDIA_KINDS.filter((k) => k === 'place_photo' || readsEvidence(p, k));
   return sql`(m.kind = ANY (${kinds}::text[]) OR m.uploaded_by_admin_id = ${p.adminId}::uuid)`;
+}
+
+/** Tesis fotoğrafı her zaman bir tesise yüklenir. */
+function photoPlace(m: MediaRow): string {
+  if (m.place_id === null) throw new ProblemException(Problems.notFound());
+  return m.place_id;
 }
 
 function tooManyPhotos(): FieldError {

@@ -27,6 +27,8 @@ export const SAFE_DEFAULTS = {
   'auth.password.enabled': false,
   // G-65 (ACC-03 AC4): sitenin herkese açık sayfaları arama motorlarına açık. Okunamazsa kapalı.
   'web.search_index.enabled': false,
+  // G-107: firma paneli (başvuru, üyelik). Okunamazsa kapalı: uçlar 404.
+  'business.enabled': false,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

@@ -279,6 +279,19 @@ const APP_API_PRIVILEGES = [
   'catalog.v_published_booking_policy:SELECT',
   // Tesis soru-cevabı (0088; AI-06): tarihli "var / yok" bilgisi; sayaç yalnız fonksiyonla artar, tablosu okunamaz.
   'catalog.v_published_place_fact:SELECT',
+  // Firma paneli (0095, G-107): tablo yetkisi yok, yalnız aktörü oturumdan alan fonksiyonlar.
+  'function:catalog.business_add_document(uuid,uuid,text,text,text,integer,text):EXECUTE',
+  'function:catalog.business_appeal_claim(uuid,integer,text):EXECUTE',
+  'function:catalog.business_remove_document(uuid,uuid):EXECUTE',
+  'function:catalog.business_start_claim(uuid,uuid,jsonb,text,text,text,text,text,text,text):EXECUTE',
+  'function:catalog.business_submit_claim(uuid,integer):EXECUTE',
+  'function:catalog.business_update_claim(uuid,integer,jsonb,text,text,text,text,text,text,text):EXECUTE',
+  'function:catalog.business_withdraw_claim(uuid,integer):EXECUTE',
+  'function:catalog.my_business_claims(uuid):EXECUTE',
+  'function:catalog.my_business_places(uuid):EXECUTE',
+  'function:catalog.place_role(uuid):EXECUTE',
+  'function:media.finish_user_upload(uuid,integer,bytea):EXECUTE',
+  'schema:media:USAGE',
   'function:catalog.record_place_question(uuid,text[],text[]):EXECUTE',
   // Üretim koruması (41 §18.4): sayımı tabloya erişmeden okur.
   'function:catalog.synthetic_place_count():EXECUTE',
@@ -932,6 +945,8 @@ const APP_WORKER_PRIVILEGES = [
   'function:catalog.claim_report_alerts(uuid,uuid[]):EXECUTE',
   'function:catalog.report_is_open(uuid):EXECUTE',
   'function:catalog.notice_report(uuid):EXECUTE',
+  'function:catalog.notice_business_claim(uuid):EXECUTE',
+  'function:catalog.notice_place_name(uuid):EXECUTE',
   // Bekleme listesi daveti (0079, ADM-09): tek kaydın adresi yalnız kodu yazılırken; gönderimden önce geçerlilik sorusu.
   'function:identity.claim_waitlist_invite(uuid,bytea,text):EXECUTE',
   'function:identity.confirm_waitlist_invite(uuid):EXECUTE',
@@ -2209,6 +2224,7 @@ test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız oku
     { key: 'auth.password.enabled', enabled: true, version: 1 },
     // ACC-03: kapalı beta. Davetsiz kayıt yalnız bu bayrakla açılır (0079).
     { key: 'beta.invite_required', enabled: true, version: 1 },
+    { key: 'business.enabled', enabled: false, version: 1 },
     // LED-04: IBAN paylaşımı S-04 hukuk görüşüne kadar kapalı.
     { key: 'ledger.payout_info.enabled', enabled: false, version: 1 },
     // LED-07: uygulamasız üyenin borç bağlantısı (0083).
@@ -7417,8 +7433,9 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
   // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration`, 0066 `admin_phone_challenge` ve
   // `sms_outbox`, 0068 `admin_social_attempt`, 0079 `waitlist_removed`, 0080 `support_deletion` (yalnız denetim), 0083 `settlement_link`,
-  // 0093 `report_personal`, `consent_record`, `evidence_file`, `waitlist_stale`, `place_contact`, `deletion_record` ve `retention_record` adımını ekler.
-  assert.equal(list?.steps.length, 38);
+  // 0093 `report_personal`, `consent_record`, `evidence_file`, `waitlist_stale`, `place_contact`, `deletion_record` ve `retention_record`,
+  // 0095 `business_claim` ve `place_member` adımını ekler.
+  assert.equal(list?.steps.length, 40);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('no_such_step'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -9487,7 +9504,7 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 38, worker_inner: false });
+  assert.deepEqual(again, { n: 40, worker_inner: false });
 });
 
 test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SES-02, AZ-05, DAT-01): bağlantı yalnız yerel hesaba, 30 dakika, tek kullanımlık, hesap başına tek; tüketim şifreyi değiştirir, oturumları ve biletleri kapatır, doğrulayıcıya dokunmaz; kayıt 60 dakika, adres başına tek, rolsüz hesap açar, çakışmada açmaz; şifre özeti kayıt bitince silinir; e-posta yalnız dört şablonla ve yalnız admin adresine; saklama 1 gün; panel rolü hesap ve kutu satırı yazamaz; geri alınır', async () => {
@@ -9757,7 +9774,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     }
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0066 iki (telefon kodu ve SMS kutusu), 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 38);
+    assert.equal(steps.length, 40);
     assert.deepEqual(steps.slice(22, 25), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
     for (const step of ['admin_password_reset', 'admin_registration']) {
       assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
@@ -9916,7 +9933,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 38, worker_inner: false });
+  assert.deepEqual(again, { n: 40, worker_inner: false });
 });
 
 test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT-01): numara yalnız yerel hesaba, hesap ve numara başına bir; kod girişimi yalnız numarası bağlı hesaba, 5 dakika, hesap başına tek bekleyen, en çok 5 yanlış, biten girişim değişmez, süresi geçen tamamlanmaz; numara değişince ya da silinince bekleyen girişim kapanır; biletin birinci adımı değişmez; SMS yalnız fonksiyonla, yalnız bekleyen girişimin bağlı numarasına ve etkin hesaba; saklama 1 gün; panel rolü numara ve kutu yazamaz, worker yalnız kutuyu okur ve durum yazar; geri alınır', async () => {
@@ -10070,7 +10087,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     // 6. Saklama: süresinden 1 günden önce geçen girişim ve SMS satırı silinir, yenisi kalır; grup sınırı; öteki adımlar 0065'te.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 38);
+    assert.equal(steps.length, 40);
     assert.deepEqual(steps.slice(25, 27), ['admin_phone_challenge', 'sms_outbox']);
     assert.equal(new Set(steps).size, steps.length);
     for (const step of ['admin_phone_challenge', 'sms_outbox']) {
@@ -10215,7 +10232,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 38, worker_inner: false });
+  assert.deepEqual(again, { n: 40, worker_inner: false });
 });
 
 test('Giriş sağlayıcıları (0067; ADM-16; KEY-01, AZ-05, LOG-01, DAT-01): üç sabit satır, eklenmez ve silinmez; sağlayıcı adı değişmez, sürüm her yazmada tam bir artar; zarf üç parça birlikte; açık sağlayıcının sırrı var; panel okur ve yalnız izinli sütunları yazar; worker tabloyu göremez, yalnız SMS satırını fonksiyonla okur; deneme SMS\'i yalnız oturumdaki admin rolündeki kişinin bağlı numarasına, yeniden doğrulamayla, gizli yüksüz; geri alınır', async () => {
@@ -10522,8 +10539,8 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
 
     // 4. Saklama: süresinden 1 günden önce geçen girişim silinir, yenisi kalır; grup sınırı; öteki adımlar 0066'da.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    assert.equal(steps.length, 38);
-    assert.deepEqual(steps.slice(-9), ['support_deletion', 'settlement_link', 'report_personal', 'consent_record', 'evidence_file', 'waitlist_stale', 'place_contact', 'deletion_record', 'retention_record']); // 0080, 0083, 0093
+    assert.equal(steps.length, 40);
+    assert.deepEqual(steps.slice(-9), ['report_personal', 'consent_record', 'evidence_file', 'waitlist_stale', 'place_contact', 'deletion_record', 'retention_record', 'business_claim', 'place_member']); // 0093, 0095
     assert.equal(new Set(steps).size, steps.length);
     assert.ok(steps.includes('admin_social_attempt'));
     assert.match(await fail(`SELECT platform.retention_step('admin_social_attempt', 0)`), /^22023:/);
@@ -10606,7 +10623,7 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0066(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 38, worker_inner: false });
+  assert.deepEqual(again, { n: 40, worker_inner: false });
 });
 
 /** Tek bağlantıda, sonunda geri alınan transaction: örnek satırlar öteki testlere sızmaz. */
@@ -13585,4 +13602,168 @@ test('KVKK kararları (0093; G-60, G-113, G-118, G-120; AZ-01, AZ-05, BUS-02, DA
   await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}')`);
   await clearOperationRows();
   await seed();
+});
+
+test('Firma paneli (0095; G-107, Karar 41; AZ-01, AZ-02, AZ-04, AZ-05, AUT-05, BUS-02, DAT-02, LOG-01): başvuru yalnız sahibinin; onay iki bağımsız kanıt ve bir kişi ister; sahipli tesiste 7 gün; itiraza başkası bakar; süre dolunca belge gider', async () => {
+  const place = S.placeCamp;
+  const hex = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  const tail = `'db-test', '127.0.0.1'`;
+  await inRollback(async ({ q, fail }) => {
+    const one = async <T extends pg.QueryResultRow>(sql: string) => (await q<T>(sql))[0] as T;
+    const user = async (mail: string) => (await one<{ id: string }>(`INSERT INTO identity.app_user (email_normalized, email_verified_at, signup_via) VALUES ('${mail}', now(), 'open') RETURNING id`)).id;
+    const as = (id: string) => q(`SELECT set_config('app.actor_kind', 'user', true), set_config('app.user_id', '${id}', true)`);
+    const [ayse, mert, can] = [await user('ayse@isletme.example.test'), await user('mert@isletme.example.test'), await user('info@kamp-0095.example.test')];
+    const start = (id: string, target: string | null = place, licence = 'NULL, NULL') =>
+      `SELECT catalog.business_start_claim('${id}', ${target === null ? 'NULL' : `'${target}'`}, ${target === null ? `'{"name": "Yeni Kamp", "category": "accommodation"}'` : 'NULL'}, 'Orman Turizm', 'Ayşe Deneme', 'owner', '+905550000001', ${licence}, NULL)`;
+    const claim = async (who: string, target: string | null = place) => {
+      const id = randomUUID();
+      await as(who);
+      await q(start(id, target));
+      return id;
+    };
+    const attach = async (id: string, state: 'clean' | 'pending' = 'clean') => {
+      const m = randomUUID();
+      await q(`SELECT catalog.business_add_document('${id}', '${m}', 'license', 'image/jpeg', 'jpg', 1200, 'ab/${m.replaceAll('-', '')}')`);
+      assert.equal((await one<{ ok: boolean }>(`SELECT media.finish_user_upload('${m}', 900, ${hex('cd')}) AS ok`)).ok, true);
+      if (state === 'clean') {
+        await q(`UPDATE media.media SET state = 'clean', final_key = 'cd/${m.replaceAll('-', '')}.jpg', final_prefix = 'private', sniffed_mime = 'image/jpeg', exif_stripped = true WHERE id = '${m}'`);
+      }
+      return m;
+    };
+    const version = async (id: string) => (await one<{ version: number }>(`SELECT version FROM catalog.business_claim WHERE id = '${id}'`)).version;
+    const submit = async (id: string) => `SELECT catalog.business_submit_claim('${id}', ${await version(id)}) AS notify`;
+
+    // 1. Başvuru yalnız sahibinindir; başkasının başvurusu ile olmayan başvuru aynı yanıtı verir.
+    const first = await claim(ayse);
+    assert.match(await fail(start(randomUUID())), /^55000.*claim_open/, 'aynı tesise ikinci açık başvuru yok');
+    assert.match(await fail(start(randomUUID(), randomUUID())), /^P0002/);
+    assert.match(await fail(await submit(first)), /^22023.*document_missing/);
+    const pending = await attach(first, 'pending');
+    assert.match(await fail(await submit(first)), /^22023.*document_pending/);
+    await as(mert);
+    for (const sql of [await submit(first), `SELECT catalog.business_withdraw_claim('${first}', 1)`, `SELECT catalog.business_remove_document('${first}', '${pending}')`,
+      `SELECT catalog.business_add_document('${first}', '${randomUUID()}', 'license', 'image/jpeg', 'jpg', 10, 'ab/yabanci-dosya')`]) {
+      assert.equal(await fail(sql), await fail(sql.replaceAll(first, randomUUID())), 'başkasının başvurusu yokmuş gibi görünür');
+      assert.match(await fail(sql), /^P0002/);
+    }
+    assert.deepEqual(await q(`SELECT * FROM catalog.my_business_claims('${first}')`), []);
+    assert.equal((await one<{ ok: boolean }>(`SELECT media.finish_user_upload('${pending}', 1, ${hex('00')}) AS ok`)).ok, false);
+    await as(ayse);
+    await q(`SELECT catalog.business_remove_document('${first}', '${pending}')`);
+    assert.equal((await one<{ gone: boolean }>(`SELECT deleted_at IS NOT NULL AS gone FROM media.media WHERE id = '${pending}'`)).gone, true);
+    const document = await attach(first);
+    assert.equal((await one<{ notify: boolean }>(await submit(first))).notify, false, 'sahipsiz tesiste haber verilecek kimse yok');
+    assert.match(await fail(`SELECT catalog.business_add_document('${first}', '${randomUUID()}', 'license', 'image/jpeg', 'jpg', 10, 'ab/gonderilmis-basvuru')`), /^55000.*claim_submitted/);
+    for (let i = 0; i < 4; i += 1) await claim(ayse, null);
+    assert.match(await fail(start(randomUUID(), null)), /^22023.*claim_limit/, 'aynı anda en çok beş açık başvuru');
+
+    // 2. Karar: yalnız doğrulayıcı, taze doğrulama, iki bağımsız kanıt; söz yetmez, sistemin gördüğü sayılır.
+    const session = async (admin: string, byte: string, roles: string[], reauth = true) => {
+      await q(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id = '${admin}'`);
+      for (const role of roles) await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${admin}', '${role}', 'bootstrap')`);
+      const id = (await one<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+        VALUES (${hex(byte)}, '${admin}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`)).id;
+      if (reauth) await q(`UPDATE identity.admin_session SET last_reauth_at = now() WHERE id = '${id}'`);
+      return id;
+    };
+    const verifier = await session(S.adminVerifier, 'd1', ['ops_verifier', 'admin']);
+    const decide = async (sid: string, id: string, action: string, proofs: string[] | null = null, code: string | null = null, message: string | null = null, to: string | null = null) =>
+      `SELECT catalog.admin_decide_business_claim('${sid}', '${id}', ${await version(id)}, '${action}', ${proofs === null ? 'NULL' : `ARRAY['${proofs.join("', '")}']`}, ${code === null ? 'NULL' : `'${code}'`},
+        ${message === null ? 'NULL' : `'${message}'`}, 'Kanıtlar incelendi', ${to === null ? 'NULL' : `'${to}'`}, ${tail}) AS r`;
+    for (const proofs of [null, ['document_reviewed'], ['phone_call', 'email_domain'], ['document_reviewed', 'license_match'], ['document_reviewed', 'phone_call'], ['document_reviewed', 'email_domain']]) {
+      assert.match(await fail(await decide(verifier, first, 'approve', proofs)), /^22023.*precondition:proofs/, String(proofs));
+    }
+    const check = async (id: string, result: string) => `SELECT catalog.admin_check_claim_phone('${verifier}', '${id}', ${await version(id)}, '${result}', 'official_list', 'Listedeki numara arandı', ${tail})`;
+    await q(await check(first, 'denied'));
+    assert.match(await fail(await decide(verifier, first, 'approve', ['document_reviewed', 'phone_call'])), /^22023.*precondition:proofs/, 'teyit etmeyen arama kanıt değil');
+    await q(await check(first, 'confirmed'));
+    const stale = await session(S.adminSubmitter, 'd2', ['ops_verifier'], false);
+    assert.match(await fail(await decide(stale, first, 'approve', ['document_reviewed', 'phone_call'])), /^42501.*reauth-required/);
+    const editor = await session(S.adminSubmitter, 'd3', ['ops_editor']);
+    assert.match(await fail(await decide(editor, first, 'approve', ['document_reviewed', 'phone_call'])), /^42501/);
+    assert.match(await fail(`SELECT catalog.admin_business_claim('${editor}', '${first}')`), /^42501/, 'başvuru bilgisini yalnız doğrulayıcı ve yönetici görür');
+    const seen = (await one<{ v: { applicantEmail: string; canDecide: boolean; documents: unknown[] } }>(`SELECT catalog.admin_business_claim('${verifier}', '${first}') AS v`)).v;
+    assert.deepEqual([seen.applicantEmail, seen.canDecide, seen.documents.length], ['a***@i***.test', true, 1]);
+
+    // 3. Ret ve tek itiraz: ilk kararı veren itiraza bakamaz.
+    assert.match(await fail(await decide(verifier, first, 'reject')), /^22023.*reason_required/);
+    await q(await decide(verifier, first, 'reject', null, 'document_unreadable', 'Belge okunmuyor.'));
+    await as(ayse);
+    await q(`SELECT catalog.business_appeal_claim('${first}', ${await version(first)}, 'Belgeyi yeniden çektim, okunuyor.')`);
+    assert.match(await fail(await decide(verifier, first, 'approve', ['document_reviewed', 'phone_call'])), /^42501.*four-eyes/);
+    const second = await session(S.adminSubmitter, 'd4', ['ops_verifier']);
+    await q(await decide(second, first, 'approve', ['document_reviewed', 'phone_call']));
+    assert.equal((await one<{ role: string }>(`SELECT catalog.place_role('${place}') AS role`)).role, 'owner');
+    assert.equal((await one<{ v: { restrictedUntil: string | null } }>(`SELECT catalog.my_business_places('${place}') AS v`)).v.restrictedUntil !== null, true, 'yeni sahip 7 gün kısıtlı');
+    await as(mert);
+    assert.deepEqual(await q(`SELECT catalog.place_role('${place}') AS role`), [{ role: null }]);
+    assert.deepEqual(await q(`SELECT * FROM catalog.my_business_places('${place}')`), [], 'üye olmayan tesisi buradan göremez');
+    assert.match(await fail(`INSERT INTO catalog.place_member (place_id, user_id, role) VALUES ('${place}', '${mert}', 'owner')`), /place_member_owner_uq/, 'tesiste tek sahip');
+
+    // 4. Sahipli tesiste itiraz: sahibine haber, 7 gün; e-posta alan adı kanıtı tesisin sitesinden hesaplanır; devirde eski ekip çıkar.
+    await q(`INSERT INTO catalog.place_member (place_id, user_id, role) VALUES ('${place}', '${mert}', 'editor')`);
+    await q(`INSERT INTO catalog.contact_channel (place_id, type, value) VALUES ('${place}', 'website', 'https://www.kamp-0095.example.test/iletisim')`);
+    const dispute = await claim(can);
+    await attach(dispute);
+    assert.equal((await one<{ notify: boolean }>(await submit(dispute))).notify, true);
+    assert.match(await fail(await decide(second, dispute, 'approve', ['document_reviewed', 'email_domain'])), /^22023.*owner_wait/);
+    await q(`UPDATE catalog.business_claim SET owner_notified_at = now() - interval '8 days' WHERE id = '${dispute}'`);
+    const out = (await one<{ r: { replacedUserId: string } }>(await decide(second, dispute, 'approve', ['document_reviewed', 'email_domain']))).r;
+    assert.equal(out.replacedUserId, ayse);
+    assert.deepEqual(await q(`SELECT user_id, role, revoke_reason FROM catalog.place_member WHERE place_id = '${place}' ORDER BY revoked_at IS NULL, role DESC`),
+      [{ user_id: ayse, role: 'owner', revoke_reason: 'replaced' }, { user_id: mert, role: 'editor', revoke_reason: 'replaced' }, { user_id: can, role: 'owner', revoke_reason: null }]);
+
+    // 5. Listede olmayan tesis: onay bir tesis ister; bağlanan tesiste kanıtlar yeniden hesaplanır.
+    await as(mert);
+    const fresh = await claim(mert, null);
+    await attach(fresh);
+    await q(await submit(fresh));
+    await q(await check(fresh, 'confirmed'));
+    assert.match(await fail(await decide(second, fresh, 'approve', ['document_reviewed', 'phone_call'])), /^22023.*place_required/);
+    await q(await decide(second, fresh, 'approve', ['document_reviewed', 'phone_call'], null, null, S.placeBungalow));
+
+    // 6. Yönetimin kaldırması: yalnız yönetici ve taze doğrulama; sahip gidince ekip de gider. Her karar denetim kaydında.
+    const owner = await one<{ id: string; version: number }>(`SELECT id, version FROM catalog.place_member WHERE place_id = '${place}' AND role = 'owner' AND revoked_at IS NULL`);
+    const revoke = (sid: string) => `SELECT catalog.admin_revoke_place_member('${sid}', '${owner.id}', ${owner.version}, 'Hesap ele geçirilmiş', ${tail}) AS r`;
+    assert.match(await fail(revoke(second)), /^42501/);
+    await q(revoke(verifier));
+    assert.deepEqual(await q(`SELECT count(*)::int AS n FROM catalog.place_member WHERE place_id = '${place}' AND revoked_at IS NULL`), [{ n: 0 }]);
+    assert.deepEqual((await q<{ action: string }>(`SELECT action FROM platform.audit_log WHERE request_id = 'db-test' AND (action LIKE 'catalog.business_claim.%' OR action LIKE 'catalog.place_member.%') ORDER BY id`)).map((r) => r.action.split('.').pop()),
+      ['phone_check', 'phone_check', 'reject', 'approve', 'approve', 'phone_check', 'approve', 'revoke']);
+
+    // 7. Saklama: süren üyeliğin belgesi durur; reddedilen 90 günde, biten üyeliğinki 1 yılda belgesiyle gider.
+    const step = async (name: string) => (await one<{ n: number }>(`SELECT platform.retention_step('${name}', 5000) AS n`)).n;
+    assert.equal(await step('business_claim'), 0);
+    assert.equal((await one<{ used: boolean }>(`SELECT media.document_in_use(d.media_id) AS used FROM catalog.business_claim_document d WHERE d.claim_id = '${fresh}'`)).used, true);
+    await q(`UPDATE catalog.business_claim SET decided_at = now() - interval '2 years' WHERE id IN ('${first}', '${fresh}')`);
+    await q(`UPDATE catalog.place_member SET revoked_at = now() - interval '13 months' WHERE claim_id = '${first}'`);
+    assert.equal(await step('business_claim'), 1, 'süren üyeliğin başvurusu kalır');
+    assert.equal((await one<{ gone: boolean }>(`SELECT deleted_at IS NOT NULL AS gone FROM media.media WHERE id = '${document}'`)).gone, true, 'belgenin dosyası da silinmek üzere işaretlenir');
+    await q(`UPDATE catalog.place_member SET revoked_at = now() - interval '25 months' WHERE user_id = '${ayse}'`);
+    assert.equal(await step('place_member'), 1);
+    // Hesap silinince başvuru, üyelik ve belge kalmaz.
+    const left = (await one<{ id: string }>(`SELECT d.media_id AS id FROM catalog.business_claim_document d WHERE d.claim_id = '${fresh}'`)).id;
+    await q(`DELETE FROM identity.app_user WHERE id = '${mert}'`);
+    assert.deepEqual(await q(`SELECT (SELECT count(*)::int FROM catalog.business_claim WHERE id = '${fresh}') AS c, (SELECT count(*)::int FROM catalog.place_member WHERE place_id = '${S.placeBungalow}') AS m,
+      (SELECT deleted_at IS NOT NULL AND uploaded_by_user_id IS NULL FROM media.media WHERE id = '${left}') AS gone`), [{ c: 0, m: 0, gone: true }]);
+  });
+
+  // 8. Uygulama rolleri tablolara dokunamaz; oturumsuz çağrı reddedilir; iç fonksiyonlar kapalıdır.
+  await inRollback(async ({ fail }) => {
+    for (const t of ['business_claim', 'business_claim_document', 'place_member']) assert.match(await fail(`SELECT * FROM catalog.${t}`), /^42501/);
+    assert.match(await fail(`SELECT * FROM catalog.my_business_claims(NULL)`), /^42501.*user actor required/);
+    assert.match(await fail(`SELECT catalog.business_claim_signals('${place}')`), /^42501/);
+    assert.match(await fail(`SELECT catalog.lock_own_claim('${place}', 1, ARRAY['draft'])`), /^42501/);
+    assert.match(await fail(`SELECT media.document_in_use('${place}')`), /^42501/);
+  }, apiUrl);
+  await inRollback(async ({ fail }) => {
+    for (const t of ['business_claim', 'place_member']) assert.match(await fail(`SELECT * FROM catalog.${t}`), /^42501/);
+    assert.match(await fail(`SELECT * FROM catalog.admin_business_claims('${randomUUID()}', NULL, NULL, 10)`), /^42501/);
+  }, adminUrl);
+
+  // 9. Geri alma ve yeniden uygulama.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 95).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT array_length(platform.retention_steps(), 1) AS n, to_regclass('catalog.place_member')::text AS t, to_regprocedure('identity.data_export_document_v3(uuid)')::text AS f,
+    (SELECT count(*)::int FROM platform.feature_flag WHERE key = 'business.enabled') AS flag`), [{ n: 38, t: null, f: null, flag: 0 }]);
+  await migrator.up();
 });

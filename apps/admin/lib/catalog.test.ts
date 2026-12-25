@@ -98,7 +98,8 @@ test('düğme rolleri sözleşmedeki x-admin-roles ile aynı', () => {
 });
 
 test('dosya türü ve yükleyen rol', () => {
-  assert.deepEqual(Object.keys(UPLOAD_ROLES).sort(), Object.keys(catalogCodesTr.mediaKind).sort());
+  // İşletme belgesini yalnız başvuran yükler: adı var, panelden yükleyen rolü yok (G-107).
+  assert.deepEqual([...Object.keys(UPLOAD_ROLES), 'business_document'].sort(), Object.keys(catalogCodesTr.mediaKind).sort());
   assert.deepEqual(uploadKinds(['ops_editor']).sort(), ['place_photo', 'rights_document']);
   assert.deepEqual(uploadKinds(['moderator']), ['official_notice_evidence']);
   assert.deepEqual(uploadKinds(['admin']), ['official_notice_evidence']);
@@ -106,6 +107,7 @@ test('dosya türü ve yükleyen rol', () => {
   assert.equal(canOpenEvidence('license_evidence', ['moderator']), false);
   assert.equal(canOpenEvidence('rights_document', ['ops_verifier']), true);
   assert.equal(canOpenEvidence('official_notice_evidence', ['ops_editor']), false);
+  assert.deepEqual([['ops_verifier'], ['admin'], ['moderator'], ['ops_editor']].map((r) => canOpenEvidence('business_document', r)), [true, true, false, false]);
   assert.equal(fileIssue({ type: 'image/svg+xml', size: 10 }), 'type');
   assert.equal(fileIssue({ type: 'image/png', size: 0 }), 'empty');
   assert.equal(fileIssue({ type: 'image/png', size: UPLOAD_MAX_BYTES }), null);

@@ -47,3 +47,14 @@ export function isDay(v: string): boolean {
   const at = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null;
   return at !== null && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === v;
 }
+
+/** Belge no karşılaştırma biçimi: Türkçe büyük harf ASCII'ye, boşluk ve ayraçlar tek tireye. */
+export function normalizeLicenseNumber(raw: string): string {
+  return raw
+    .normalize('NFKC')
+    .replace(/[ıİ]/g, 'I')
+    .toUpperCase()
+    .replace(/[ÇĞÖŞÜ]/g, (c) => ({ Ç: 'C', Ğ: 'G', Ö: 'O', Ş: 'S', Ü: 'U' })[c] ?? c)
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}

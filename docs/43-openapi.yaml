@@ -39,6 +39,8 @@ tags:
     description: "Giriş, oturum, profil, rıza, IBAN (ACC, LED-04)."
   - name: Katalog
     description: "Bölge, ilçe, tesis, hava, bildirim, etiket (PLC)."
+  - name: İşletme
+    description: "Firma paneli: başvuru ve yönetilen tesisler (G-107)."
   - name: Radar
     description: Weekend Radar araması ve hazır planlar (RAD).
   - name: AI
@@ -3303,6 +3305,640 @@ paths:
       x-controls: [RES-01, INP-01, WEB-01, WEB-03]
       x-prd-stories: [PLC-04]
       x-prd-a8: listed
+  "/v1/business/places":
+    get:
+      operationId: listMyBusinessPlaces
+      tags: [İşletme]
+      summary: "Yönettiğim tesisler"
+      description: "Etkin üyesi olunan tesisler ve üyenin rolü. Üye olunmayan tesis hiçbir yanıtta yer almaz (AZ-02). `business.enabled` kapalıyken 404."
+      responses:
+        "200":
+          description: "Tesisler."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BusinessPlace"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/claims":
+    get:
+      operationId: listMyBusinessClaims
+      tags: [İşletme]
+      summary: "Başvurularım"
+      description: "Kişinin son 50 başvurusu, yeniden eskiye. `business.enabled` kapalıyken 404."
+      responses:
+        "200":
+          description: "Başvurular."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BusinessClaim"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+    post:
+      operationId: createBusinessClaim
+      tags: [İşletme]
+      summary: "İşletme başvurusu aç"
+      description: "Taslak başvuru açar; hiçbir yetki vermez. `placeId` yayındaki bir tesistir; listede olmayan tesis için `proposed` yazılır (ikisinden biri). Aynı tesise tek açık başvuru, kişi başına aynı anda en çok 5 açık başvuru. `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessClaimInput"
+            example:
+              placeId: "01900000-0000-7000-8000-000000000f01"
+              businessName: "Deneme Turizm Ltd."
+              applicantName: "Deneme Kişi"
+              applicantRole: owner
+              phone: "+905550000001"
+      responses:
+        "201":
+          description: "Taslak açıldı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+            Idempotent-Replayed:
+              $ref: "#/components/headers/Idempotent-Replayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessClaimCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: required
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, INP-01, RES-01, BUS-02, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/claims/{claimId}":
+    get:
+      operationId: getBusinessClaim
+      tags: [İşletme]
+      summary: "Başvuru"
+      description: "Yalnız başvuranın kendisi görür; başkasının başvurusu ile olmayan başvuru aynı 404 (AZ-04). `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+      responses:
+        "200":
+          description: "Kayıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessClaim"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+    patch:
+      operationId: updateBusinessClaim
+      tags: [İşletme]
+      summary: "Başvuru bilgisini değiştir"
+      description: "Yalnız `draft` ve `info_requested` durumunda. Bütün alanlar birlikte gönderilir; tesis değişmez. `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessClaimUpdate"
+            example:
+              businessName: "Deneme Turizm Ltd."
+              applicantName: "Deneme Kişi"
+              applicantRole: owner
+              phone: "+905550000001"
+              version: 1
+      responses:
+        "200":
+          description: "Kayıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessClaim"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, AZ-04, INP-01, BUS-02, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/claims/{claimId}/documents":
+    post:
+      operationId: addBusinessClaimDocument
+      tags: [İşletme]
+      summary: "Başvuruya belge yükle"
+      description: "Ham dosya gövdesi (JPEG, PNG ya da WebP; en çok 10 MiB) karantinaya yazılır, ayrı ve ağsız birimde yeniden kodlanır, gömülü bilgiler silinir. Belge hiçbir herkese açık adresten sunulmaz ve başvurana geri verilmez; yalnız durumu görünür. Başvuru başına en çok 6 belge, kişi başına günde en çok 60 yükleme. `business.enabled` kapalıyken 404."
+      x-raw-body: [image/jpeg, image/png, image/webp]
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+        - name: type
+          in: query
+          required: true
+          description: "Belgenin türü."
+          schema:
+            $ref: "#/components/schemas/BusinessDocumentType"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              contentMediaType: image/jpeg
+          image/png:
+            schema:
+              type: string
+              contentMediaType: image/png
+          image/webp:
+            schema:
+              type: string
+              contentMediaType: image/webp
+      responses:
+        "201":
+          description: "Dosya alındı, taranıyor."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessClaim"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: business-upload
+      x-controls: [AZ-01, FIL-01, FIL-02, FIL-04, RES-01, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/claims/{claimId}/documents/{documentId}":
+    delete:
+      operationId: removeBusinessClaimDocument
+      tags: [İşletme]
+      summary: "Belgeyi kaldır"
+      description: "Dosya depodan da silinir. Yalnız `draft` ve `info_requested` durumunda. `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+        - $ref: "#/components/parameters/DocumentId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: "Kaldırıldı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, AZ-04, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/claims/{claimId}/submit":
+    post:
+      operationId: submitBusinessClaim
+      tags: [İşletme]
+      summary: "Başvuruyu gönder"
+      description: "En az bir temiz belge ister. Tesisin bir sahibi varsa ona haber gider ve 7 gün dolmadan karar verilmez. Son 10 dakikada e-posta koduyla ya da Google / Apple ile girilmiş olmalı; yalnız şifreyle açılan oturum yetmez (AUT-05). `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessVersionInput"
+            example:
+              version: 1
+      responses:
+        "200":
+          description: "Kayıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessClaim"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, AUT-05, BUS-02, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/claims/{claimId}/withdraw":
+    post:
+      operationId: withdrawBusinessClaim
+      tags: [İşletme]
+      summary: "Başvuruyu geri çek"
+      description: "Kararı verilmemiş başvuru geri çekilir; 90 gün sonra belgeleriyle silinir. `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessVersionInput"
+            example:
+              version: 1
+      responses:
+        "200":
+          description: "Kayıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessClaim"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, BUS-02, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/claims/{claimId}/appeal":
+    post:
+      operationId: appealBusinessClaim
+      tags: [İşletme]
+      summary: "Reddedilen başvuruya itiraz et"
+      description: "Ret kararından sonraki 30 günde, bir kez. İtiraza ilk kararı veren kişi bakamaz (AZ-05). `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessAppealInput"
+            example:
+              text: "Belgede işletme adı sağ üstte yazıyor."
+              version: 1
+      responses:
+        "200":
+          description: "Kayıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessClaim"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-requires-reauth: true
+      x-idempotency: none
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, AZ-05, AUT-05, BUS-02, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
   "/v1/tags":
     get:
       operationId: listTags
@@ -11934,6 +12570,20 @@ components:
       description: Tesis kimliği. Yayımlanmamış tesis 404 (İL-01).
       schema:
         $ref: "#/components/schemas/Uuid"
+    ClaimId:
+      name: claimId
+      in: path
+      required: true
+      description: "İşletme başvurusu kimliği."
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      description: "Belge kimliği."
+      schema:
+        $ref: "#/components/schemas/Uuid"
     SearchId:
       name: searchId
       in: path
@@ -13487,6 +14137,74 @@ components:
               createdAt:
                 type: string
                 format: date-time
+        businessClaims:
+          type: array
+          description: "İşletme başvuruları (G-107). Belgenin dosyası dökümde yoktur; türü, boyutu ve durumu vardır. Yönetimin iç notu ve bugünkü sahibin kimliği yer almaz."
+          items:
+            type: object
+            required: [placeId, proposed, businessName, applicantName, applicantRole, phone, licenseNumber, statement, status, rejectCode, message, appealText, submittedAt, decidedAt, documents, createdAt]
+            properties:
+              placeId:
+                type: [string, "null"]
+                format: uuid
+              proposed:
+                anyOf:
+                  - $ref: "#/components/schemas/BusinessProposedPlace"
+                  - type: "null"
+              businessName:
+                type: string
+              applicantName:
+                type: string
+              applicantRole:
+                type: string
+              phone:
+                type: string
+              licenseNumber:
+                type: [string, "null"]
+              statement:
+                type: [string, "null"]
+              status:
+                type: string
+              rejectCode:
+                type: [string, "null"]
+              message:
+                type: [string, "null"]
+              appealText:
+                type: [string, "null"]
+              submittedAt:
+                type: [string, "null"]
+                format: date-time
+              decidedAt:
+                type: [string, "null"]
+                format: date-time
+              documents:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BusinessDocument"
+              createdAt:
+                type: string
+                format: date-time
+        placeMemberships:
+          type: array
+          description: "Yönettiği ya da eskiden yönettiği tesisler (G-107)."
+          items:
+            type: object
+            required: [placeId, role, joinedAt, revokedAt, revokeReason]
+            properties:
+              placeId:
+                type: string
+                format: uuid
+              role:
+                type: string
+                enum: [owner, manager, editor]
+              joinedAt:
+                type: string
+                format: date-time
+              revokedAt:
+                type: [string, "null"]
+                format: date-time
+              revokeReason:
+                type: [string, "null"]
         password:
           type: [object, "null"]
           description: "Site şifresinin ne zaman belirlendiği ve değiştiği (G-69). Şifre ve özeti dökümde yer almaz; şifre yoksa null."
@@ -14098,7 +14816,7 @@ components:
           description: "Girişten kaç gün öncesine kadar ücretsiz iptal."
     ClientConfig:
       type: object
-      required: [signIn, search, narration, payoutInfo, searchIndex, siteOrigin, privacyNoticeVersion, controller]
+      required: [signIn, search, narration, payoutInfo, businessPanel, searchIndex, siteOrigin, privacyNoticeVersion, controller]
       properties:
         signIn:
           type: object
@@ -14135,6 +14853,9 @@ components:
             freeText:
               type: boolean
               description: "Cümleyle arama açık (AI-01, AI-03)."
+        businessPanel:
+          type: boolean
+          description: "Firma paneli açık (G-107; `business.enabled`)."
         narration:
           type: boolean
           description: "Plan anlatımı açık (AI-02)."
@@ -14706,6 +15427,260 @@ components:
                 type: string
         note:
           type: string
+    BusinessDocumentType:
+      type: string
+      enum: [license, tax_plate, signature_circular, authorization, other]
+      description: "İşletme belgesi, izin ya da ruhsat; vergi levhası (T.C. kimlik numarası kapatılır); imza sirküsü; yetki belgesi; öteki."
+    BusinessDocument:
+      type: object
+      description: "Yüklenen belgenin durumu; dosyanın kendisi bu yanıtta yoktur."
+      required: [id, type, sizeBytes, createdAt, state, rejectReason]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        type:
+          $ref: "#/components/schemas/BusinessDocumentType"
+        sizeBytes:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [uploading, pending, clean, rejected]
+        rejectReason:
+          type: [string, "null"]
+          enum: [signature_mismatch, malware, decode_failed, too_large, dimensions, checksum_mismatch, null]
+    BusinessProposedPlace:
+      type: object
+      additionalProperties: false
+      description: "Listede olmayan tesis."
+      required: [name, category, districtId]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 160
+        category:
+          type: string
+          enum: [accommodation, activity, food]
+        districtId:
+          $ref: "#/components/schemas/Uuid"
+        note:
+          type: string
+          minLength: 0
+          maxLength: 300
+          description: "Adres tarifi ya da kısa not."
+    BusinessClaimInput:
+      type: object
+      additionalProperties: false
+      description: "`placeId` ve `proposed` alanlarından tam olarak biri gönderilir."
+      required: [businessName, applicantName, applicantRole, phone]
+      properties:
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        proposed:
+          $ref: "#/components/schemas/BusinessProposedPlace"
+        businessName:
+          type: string
+          minLength: 2
+          maxLength: 160
+          description: "İşletmenin ticari adı ya da unvanı."
+        applicantName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        applicantRole:
+          type: string
+          enum: [owner, manager, authorized]
+          description: "İşletmedeki görevi: sahibi, yöneticisi ya da yetkilisi."
+        phone:
+          type: string
+          minLength: 8
+          maxLength: 64
+          description: "Uluslararası biçim: `+90…`."
+        licenseNumber:
+          type: string
+          minLength: 0
+          maxLength: 60
+          description: "Belge numarası (varsa)."
+        statement:
+          type: string
+          minLength: 0
+          maxLength: 1000
+          description: "Ek açıklama."
+    BusinessClaimUpdate:
+      type: object
+      additionalProperties: false
+      required: [businessName, applicantName, applicantRole, phone, version]
+      properties:
+        proposed:
+          $ref: "#/components/schemas/BusinessProposedPlace"
+        businessName:
+          type: string
+          minLength: 2
+          maxLength: 160
+          description: "İşletmenin ticari adı ya da unvanı."
+        applicantName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        applicantRole:
+          type: string
+          enum: [owner, manager, authorized]
+          description: "İşletmedeki görevi: sahibi, yöneticisi ya da yetkilisi."
+        phone:
+          type: string
+          minLength: 8
+          maxLength: 64
+          description: "Uluslararası biçim: `+90…`."
+        licenseNumber:
+          type: string
+          minLength: 0
+          maxLength: 60
+          description: "Belge numarası (varsa)."
+        statement:
+          type: string
+          minLength: 0
+          maxLength: 1000
+          description: "Ek açıklama."
+        version:
+          $ref: "#/components/schemas/Version"
+    BusinessClaimCreated:
+      type: object
+      required: [id]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+    BusinessVersionInput:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+    BusinessAppealInput:
+      type: object
+      additionalProperties: false
+      required: [text, version]
+      properties:
+        text:
+          type: string
+          minLength: 10
+          maxLength: 1000
+          description: "İtirazın gerekçesi."
+        version:
+          $ref: "#/components/schemas/Version"
+    BusinessClaim:
+      type: object
+      description: "Başvuranın kendi başvurusu."
+      required: [id, status, placeId, placeName, districtName, provinceName, proposed, businessName, applicantName, applicantRole, phone, licenseNumber, statement, disputed, rejectCode, message, appealText, canAppeal, submittedAt, decidedAt, createdAt, updatedAt, version, documents]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        status:
+          type: string
+          enum: [draft, submitted, info_requested, approved, rejected, withdrawn]
+        placeId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        placeName:
+          type: [string, "null"]
+        districtName:
+          type: [string, "null"]
+        provinceName:
+          type: [string, "null"]
+        proposed:
+          anyOf:
+            - $ref: "#/components/schemas/BusinessProposedPlace"
+            - type: "null"
+        businessName:
+          type: string
+        applicantName:
+          type: string
+        applicantRole:
+          type: string
+          enum: [owner, manager, authorized]
+        phone:
+          type: string
+        licenseNumber:
+          type: [string, "null"]
+        statement:
+          type: [string, "null"]
+        disputed:
+          type: boolean
+          description: "Tesisin başka bir sahibi var; ona haber gitti. Kim olduğu söylenmez."
+        rejectCode:
+          type: [string, "null"]
+          enum: [not_authorized, document_mismatch, document_unreadable, contact_unconfirmed, wrong_place, duplicate, other, null]
+        message:
+          type: [string, "null"]
+          description: "Yönetimin başvurana yazdığı açıklama."
+        appealText:
+          type: [string, "null"]
+        canAppeal:
+          type: boolean
+        submittedAt:
+          type: [string, "null"]
+          format: date-time
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/BusinessDocument"
+    BusinessPlace:
+      type: object
+      description: "Üyenin yönettiği tesis."
+      required: [placeId, name, category, status, suspensionReason, districtName, provinceName, role, joinedAt, restrictedUntil, licenseState, licenseExpiresAt, coverUrl, memberCount]
+      properties:
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        category:
+          type: string
+          enum: [accommodation, activity, food, poi]
+        status:
+          type: string
+          enum: [draft, in_review, published, suspended]
+        suspensionReason:
+          type: [string, "null"]
+        districtName:
+          type: [string, "null"]
+        provinceName:
+          type: [string, "null"]
+        role:
+          type: string
+          enum: [owner, manager, editor]
+        joinedAt:
+          type: string
+          format: date-time
+        restrictedUntil:
+          type: [string, "null"]
+          format: date-time
+          description: "Bu ana kadar ekipten kimse çıkarılamaz ve sahiplik devredilemez."
+        licenseState:
+          type: string
+        licenseExpiresAt:
+          type: [string, "null"]
+          format: date-time
+        coverUrl:
+          type: [string, "null"]
+        memberCount:
+          type: integer
+          format: int32
     ReportInput:
       type: object
       required: [reason]
@@ -18440,7 +19415,10 @@ components:
             - booking_deadline
             - nature_alert
             - support_access
-          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı. `nature_alert` (WX-02): karar günlerinde tesisin yerini ilgilendiren doğa uyarısı. `support_access` (G-120): destek ekibi hesabın e-posta adresini açtı; `tripId` boştur."
+            - business_claim
+            - business_dispute
+            - business_access
+          description: "`business_claim` (G-107): işletme başvurusunun sonucu ya da eksik isteği; `business_dispute`: yönettiğin tesise başka biri başvurdu; `business_access`: tesisteki erişimin bitti; üçünde de `tripId` boştur. `trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı. `nature_alert` (WX-02): karar günlerinde tesisin yerini ilgilendiren doğa uyarısı. `support_access` (G-120): destek ekibi hesabın e-posta adresini açtı; `tripId` boştur."
         tripId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"

@@ -1081,6 +1081,70 @@ flowchart LR
 
 ---
 
+## 14. İşletme paneli kıyası (25.12.2026)
+
+Soru: tesis sahibi kendi kaydını nasıl sahipleniyor ve yönetiyor? Plan: [docs/58-firma-paneli.md](docs/58-firma-paneli.md). Sayfası okunan kaynaklar **[O]**, yalnız arama özetinden bilinenler **[A]** ile işaretli; [A] satırları sahibine sormadan kesin sayılmaz.
+
+### Doğrulanmış
+
+| Konu | Kim, nasıl |
+|---|---|
+| Var olan kaydı sahiplenme | Google [O], RV LIFE [O], Alan Rogers [O], Tripadvisor [A], Yelp [A], Hipcamp [A] |
+| Kodla doğrulama | Google: telefon, e-posta, video, posta [O]; Yelp, Tripadvisor [A]; Booking: mektup [A] |
+| Belgeyle doğrulama | Tatilsepeti: vergi levhası, imza sirküsü, faaliyet ya da turizm işletme belgesi [O]; GetYourGuide [O]; Airbnb [O] |
+| Telefonla arama | Hipcamp [A] |
+| Sahipli kayda itiraz | Google: bugünkü sahibe 3 gün süre [O]; Yelp: 90 gün kullanılmayan kayıt yeniden istenebilir [A] |
+| Değişikliğin incelenmesi | Google: 30 güne kadar sürebilir [O] |
+| Ekip ve roller | Google: sahip ve yönetici [O]; Airbnb: üç düzey [O]; GetYourGuide: dört bölüm yetkisi [O]; Booking, TheFork [A] |
+| Sayılar | Google: görüntüleme, arama, yol tarifi, site tıklaması [O] |
+| Ücret | Sahiplenme Google, RV LIFE ve Alan Rogers'ta ücretsiz [O]; park4night öne çıkarma yılda 100–3.000 € [O]; Pitchup %15 komisyon [A] |
+| Türkiye | Kampyeri.org: kayıt formu belge istemiyor, 24–48 saatte inceleme [O]; Sahibinden: mağaza kullanıcısında e-Devlet [A]; Yemeksepeti: yoruma yanıt [A] |
+
+Doğrulanamadı: Otelz'in istediği belgeler, Odamax, Etstur, Tatilbudur ve Getir'in işletme paneli.
+
+**Sahtecilik:** Google'ın 2017 araştırmasına göre sahte kayıtların yaklaşık onda biri ele geçirilmiş gerçek işletmelerdi [O]. Kod dolandırıcılığı ve sahte sahiplik isteği e-postaları biliniyor [A].
+
+**Resmî kaynaklar:** Kültür ve Turizm Bakanlığı tesis doğrulama API'si yalnız onaylı platformlara açık [O] (K2). Vergi levhası doğrulaması e-Devlet girişi ister [O]. ETBİS listesi herkese açıktır; listede olmamak sahtecilik kanıtı değildir [O].
+
+### Bizde olup onlarda olmayan ya da ender olan
+
+- Belge ve iletişim kanıtının birlikte istenmesi; kuralı veritabanı uygular.
+- Yetki veren karar için yeniden doğrulama; itiraza ilk kararı veren kişinin bakamaması.
+- Sahibin susmasının devir sayılmaması.
+- İşletmenin hiçbir bilgiyi doğrudan yayımlamaması; eski değer onaya kadar yayında kalır.
+- E-postada kod, şifre ve belge istenmemesi.
+
+### Onlarda olup bizde olmayan
+
+| Özellik | Kimde | Bizde | Dilim |
+|---|---|---|---|
+| Kendi bilgisini değiştirme önerisi | Hepsi | Yok | F2 |
+| İşletmenin fotoğraf yüklemesi | Hepsi | Yok | F2 |
+| Ekip daveti ve roller | Google, Booking, Airbnb, GetYourGuide, TheFork | Yok | F3 |
+| Kendi tesisinin sayıları | Google, Booking, TheFork | Yok | F3 |
+| Bildirime yanıt | Google, Tripadvisor, Yemeksepeti (yoruma) | Yok | F3 (yalnız bildirime) |
+| "İşletme yönetiyor" rozeti | Google, Tripadvisor | Yok | F3 |
+| İki adımlı giriş (site hesabı) | Booking, Google | Yok | P9 |
+| Bakanlık sorgusunun kendiliğinden yapılması | — | Elle | K2 onayından sonra |
+| Yerinde video, posta kodu | Google | Yok | P10 |
+| Çok tesisli işletme, toplu düzenleme | Google, Booking | Yok | P10 |
+| Bölge ortalamasıyla kıyas | Booking, TheFork | Yok | P10 |
+| Müsaitlik ve fiyat bağlantısı | Bütün OTA'lar | Yok | G-117 |
+| Herkese açık yorum ve yanıt | Google, Tripadvisor, Yemeksepeti | Yok | P11 **[HUKUK-UZMAN]** |
+| Etiketli ücretli tanıtım | park4night, Yelp | Yok | P13 **[HUKUK-UZMAN]** |
+
+### Öneri
+
+- Karar 41: başvuru ücretsiz, iki kanıtlı ve elle onaylı; gerekçeler docs/58 §2'de.
+
+### Açık soru
+
+- [A] satırları işletme hesabı açılmadan doğrulanamıyor.
+
+**Kaynaklar (erişim 25.12.2026):** Google işletme profili: https://support.google.com/business/answer/7107242, https://support.google.com/business/answer/4566671, https://support.google.com/business/answer/3403100, https://support.google.com/business/answer/14271705, https://support.google.com/business/answer/3038311, https://support.google.com/business/answer/9918094 · https://research.google/blog/keeping-fake-listings-off-google-maps/ · https://www.airbnb.com/help/article/1534 · https://supply.getyourguide.support/hc/en-us/articles/13980973710493 · https://campgrounds.rvlife.com/docs/claim · https://alanrogers.com/claim · https://park4night.com/en/place/656848/premium · https://www.tatilsepeti.com/tesis-ekle · https://kampyeri.org/kampyeri-kayit · https://facility-verify-api.tga.gov.tr/docs · https://ticaret.gov.tr/ic-ticaret/elektronik-ticaret/elektronik-ticaret-bilgi-sistemi-etbis · https://www.turkiye.gov.tr/gib-intvrg-e-vergi-levhasi-dogrulama
+
+---
+
 ## Kaynaklar
 
 Hepsine 13.12.2026'da erişildi.

@@ -18,6 +18,8 @@
 // - Plan silindi (GRP-14): silinen planın kayıtlı üyelerine, silen organizatör hariç; plana bağlı değil (plan
 //   bildirimleriyle birlikte silinmez), yalnız uygulama içi.
 // - Bildirim sonuçlandı (ADM-06): "Bu bilgi yanlış" diyen kişiye, yalnız uygulama içi.
+// - Firma paneli (G-107): başvuranın kararı, sahibe itiraz haberi, erişimi biten kişiye haber; e-postayla da. Sahibe
+//   günde en çok bir e-posta gider: art arda başvurular onu e-postaya boğmaz (uygulama içi bildirim her başvuruda).
 // - Push (NOT-03; PRD §11 "Push (S)"): yeni yazılan bildirimlerden push alan türdekiler, kayıtlı alıcının etkin her
 //   cihazı için `push.queued` olayıyla aynı transaction'da kuyruğa (PushDispatcher). Push kapalıysa olay yok.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -28,7 +30,7 @@ import { validateEventPayload } from '../../platform/events.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
 import { NoticeMailer } from './notice-mailer.js';
-import { type NoticeType, TEXTS, title } from './notice-text.js';
+import { type NoticeType, snippet, TEXTS, title } from './notice-text.js';
 import { PushDispatcher } from './push-dispatcher.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -48,6 +50,9 @@ export const IMMEDIATE_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>([
   'member_merge_requested',
 ]);
 
+/** Plana bağlı olmayan ve hemen e-postayla giden türler (G-107). */
+const BUSINESS_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>(['business_claim', 'business_dispute', 'business_access']);
+
 type Trx = Transaction<Database>;
 
 export interface Notice {
@@ -59,6 +64,8 @@ export interface Notice {
   subjectId: string | null;
   title: string;
   body: string;
+  /** E-postanın tekil anahtarı olaydan farklıysa (ör. günde bir). */
+  emailKey?: string;
 }
 
 interface Recipient {
@@ -109,6 +116,17 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         .execute();
       await this.push.enqueue(trx, written);
       for (const n of notices) {
+        if (BUSINESS_EMAIL.has(n.type)) {
+          await this.mailer.enqueue(trx, {
+            userId: n.userId,
+            memberId: n.memberId,
+            template: 'business_notice',
+            payload: { kind: n.type },
+            dedupeKey: n.emailKey ?? `${data.eventId}:${n.memberId}:${n.type}:email`,
+            tripIds: [],
+          });
+          continue;
+        }
         if (!IMMEDIATE_EMAIL.has(n.type) || n.tripId === null) continue;
         await this.mailer.enqueue(trx, {
           userId: n.userId,
@@ -264,6 +282,48 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
           title: title(r.place_name),
           body: TEXTS.reportReviewed(r.resolution),
         }));
+      }
+      case 'business.claim_decided':
+      case 'business.claim_disputed': {
+        const [c] = (
+          await sql<{ applicant_user_id: string | null; owner_user_id: string | null; status: string; place_name: string | null }>`
+            SELECT * FROM catalog.notice_business_claim(${p.claimId}::uuid)`.execute(trx)
+        ).rows;
+        if (!c) return [];
+        const about = { tripId: null, subjectId: p.claimId ?? null, title: snippet(c.place_name ?? '', 120) || 'İşletme başvurusu' };
+        if (type === 'business.claim_disputed') {
+          // Başvuru bu arada geri çekildiyse ya da sonuçlandıysa sahibe haber gitmez (BUS-05).
+          if (c.owner_user_id === null || !['submitted', 'info_requested'].includes(c.status)) return [];
+          const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+          return [
+            {
+              ...about,
+              memberId: c.owner_user_id,
+              userId: c.owner_user_id,
+              type: 'business_dispute',
+              body: TEXTS.businessDispute(),
+              emailKey: `business_dispute:${c.owner_user_id}:${day}`,
+            },
+          ];
+        }
+        // Karar bu arada değiştiyse (ör. bilgi tamamlanıp yeniden gönderildi) eski haber gitmez.
+        if (c.applicant_user_id === null || c.status !== p.outcome) return [];
+        return [{ ...about, memberId: c.applicant_user_id, userId: c.applicant_user_id, type: 'business_claim', body: TEXTS.businessClaim(p.outcome ?? '') }];
+      }
+      case 'business.access_ended': {
+        const { rows } = await sql<{ name: string | null }>`SELECT catalog.notice_place_name(${p.placeId}::uuid) AS name`.execute(trx);
+        const user = p.userId ?? '';
+        return [
+          {
+            memberId: user,
+            userId: user,
+            type: 'business_access',
+            tripId: null,
+            subjectId: p.placeId ?? null,
+            title: snippet(rows[0]?.name ?? '', 120) || 'Tesis erişimi',
+            body: TEXTS.businessAccess(p.reason ?? ''),
+          },
+        ];
       }
       default:
         throw new PermanentJobError('unsupported_event');

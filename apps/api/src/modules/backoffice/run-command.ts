@@ -13,13 +13,14 @@ export interface PgError {
 }
 export type Failure = { kind: 'problem'; init: ProblemInit; denied: boolean } | { kind: 'version' } | { kind: 'unknown' };
 
-/** Yazma fonksiyonlarının ortak hata sözleşmesi: `not-admin`, `reauth-required`, `version-conflict`, `invalid-state:<kod>`, `precondition:<kod>`. */
-export function commandFailure(err: unknown, texts: { state?: Record<string, string>; field?: Record<string, FieldError> }): Failure {
+/** Yazma fonksiyonlarının ortak hata sözleşmesi: `not-admin`, `reauth-required`, `four-eyes-violation`, `version-conflict`, `invalid-state:<kod>`, `precondition:<kod>`. */
+export function commandFailure(err: unknown, texts: { state?: Record<string, string>; field?: Record<string, FieldError>; fourEyes?: string }): Failure {
   const e = err as PgError;
   const msg = e.message ?? '';
   const problem = (init: ProblemInit, denied = false): Failure => ({ kind: 'problem', init, denied });
   if (e.code === '42501' && msg === 'reauth-required') return problem(Problems.adminReauthRequired());
   if (e.code === '42501' && msg === 'not-admin') return problem(Problems.forbidden(), true);
+  if (e.code === '42501' && msg === 'four-eyes-violation' && texts.fourEyes !== undefined) return problem(Problems.fourEyesViolation(texts.fourEyes), true);
   if (e.code === '55000' && msg === 'version-conflict') return { kind: 'version' };
   if (e.code === '55000' && msg.startsWith('invalid-state:')) {
     return problem(Problems.invalidState(texts.state?.[msg.slice(14)] ?? 'Bu işlem şu anki durumda yapılamaz.'));

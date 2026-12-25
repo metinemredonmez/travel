@@ -2,7 +2,8 @@
 export const MEDIA_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type MediaMime = (typeof MEDIA_MIMES)[number];
 
-export const MEDIA_KINDS = ['place_photo', 'license_evidence', 'official_notice_evidence', 'rights_document'] as const;
+/** `business_document` işletme başvurusunun belgesidir (G-107): yöneticiler yüklemez, her zaman özeldir. */
+export const MEDIA_KINDS = ['place_photo', 'license_evidence', 'official_notice_evidence', 'rights_document', 'business_document'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 /** `media.media.reject_reason` (sözleşmedeki küme). `malware` için tarayıcı yok; hiçbir yerde yazılmaz. */
@@ -11,6 +12,9 @@ export type RejectReason = (typeof REJECT_REASONS)[number];
 
 /** En büyük dosya: 15 MiB (ADM-03 AC2). Yeniden kodlanan çıktı da bu sınırı aşamaz. */
 export const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
+
+/** İşletme belgesinin en büyük dosyası: 10 MiB (G-107). */
+export const MAX_BUSINESS_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 /**
  * Çözülecek en büyük görüntü (RES-01): JPEG 50 milyon piksel (48 MP telefon fotoğrafı sığar), PNG ve WebP 25 milyon;

@@ -6,7 +6,9 @@ import { formatKurus, parseTl, tlInput } from './money.ts';
 
 export type PlaceCategory = AdminPlace['category'];
 export type PlaceStatus = AdminPlace['status'];
-export type MediaKind = 'place_photo' | 'license_evidence' | 'official_notice_evidence' | 'rights_document';
+export type MediaKind = 'place_photo' | 'license_evidence' | 'official_notice_evidence' | 'rights_document' | 'business_document';
+/** Panelden yüklenebilen türler: işletme belgesini yalnız başvuran yükler (G-107). */
+export type UploadKind = Exclude<MediaKind, 'business_document'>;
 
 // ---- Rol ----
 
@@ -88,7 +90,7 @@ export function can(operation: CatalogOperation, roles: readonly string[]): bool
 }
 
 /** Dosya türüne göre yükleyebilen rol (sözleşme: `adminRequestUpload` açıklaması). */
-export const UPLOAD_ROLES: Record<MediaKind, readonly AdminRole[]> = {
+export const UPLOAD_ROLES: Record<UploadKind, readonly AdminRole[]> = {
   place_photo: ['ops_editor'],
   rights_document: ['ops_editor'],
   license_evidence: ['ops_verifier'],
@@ -99,8 +101,8 @@ export const UPLOAD_ROLES: Record<MediaKind, readonly AdminRole[]> = {
 export const canOpenEvidence = (kind: MediaKind, roles: readonly string[]): boolean =>
   roles.includes('ops_verifier') || roles.includes('admin') || (kind === 'official_notice_evidence' && roles.includes('moderator'));
 
-export function uploadKinds(roles: readonly string[]): MediaKind[] {
-  return (Object.keys(UPLOAD_ROLES) as MediaKind[]).filter((k) => UPLOAD_ROLES[k].some((r) => roles.includes(r)));
+export function uploadKinds(roles: readonly string[]): UploadKind[] {
+  return (Object.keys(UPLOAD_ROLES) as UploadKind[]).filter((k) => UPLOAD_ROLES[k].some((r) => roles.includes(r)));
 }
 
 // ---- Sekmeler ----

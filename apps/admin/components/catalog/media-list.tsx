@@ -91,7 +91,7 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
           <FieldRow label={p.uploadedBy} value={media.uploadedByName ?? m.ops.none} />
         </div>
         {photo && media.rights?.permissionDocumentMediaId && <EvidenceView mediaId={media.rights.permissionDocumentMediaId} kind="rights_document" label={p.openDocument} />}
-        {linkPlace && <GuardedLink className="inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/tesisler#${media.placeId}/medya/${media.id}`}>{t.openPlace}<Icons.ChevronRight size={14} /></GuardedLink>}
+        {linkPlace && media.placeId !== null && <GuardedLink className="inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/tesisler#${media.placeId}/medya/${media.id}`}>{t.openPlace}<Icons.ChevronRight size={14} /></GuardedLink>}
         {editable && <MediaForm media={media} onSaved={(next) => { toast(t.saved); return onChanged(next); }} onConflict={async () => onChanged(await api.mediaItem(media.id))} />}
       </Drawer>
       {erasing && (

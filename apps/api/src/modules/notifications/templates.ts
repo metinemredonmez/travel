@@ -149,6 +149,34 @@ const tripNotice: Renderer = (payload, _secret, ctx) => {
   };
 };
 
+/**
+ * İşletme paneli haberi (G-107; docs/58 §6). Tesis adı, karar ve gerekçe e-postada yoktur: içerik yalnız panelde okunur. Şifre,
+ * kod ya da belge istenmez; oltalama iletisi bununla karışmasın diye metin bunu açıkça söyler (MAIL-01).
+ */
+const BUSINESS_SUBJECTS: Record<string, string> = {
+  business_claim: 'İşletme başvurunda gelişme var',
+  business_dispute: 'Yönettiğin tesis için başka biri başvurdu',
+  business_access: 'Bir tesisteki yönetim erişimin kapandı',
+};
+const businessNotice: Renderer = (payload, _secret, ctx) => {
+  const kind = typeof payload.kind === 'string' ? payload.kind : '';
+  const subject = Object.hasOwn(BUSINESS_SUBJECTS, kind) ? BUSINESS_SUBJECTS[kind] : undefined;
+  if (subject === undefined) throw new Error('template_data_invalid');
+  return {
+    subject,
+    text: [
+      `${subject}. Ayrıntı bildirimlerinde ve İşletme panelinde.`,
+      '',
+      `İşletme paneli: ${ctx.appPublicOrigin}/isletme/giris`,
+      `Bize yaz: ${ctx.appPublicOrigin}/iletisim`,
+      '',
+      'Bu e-posta tesis yönetimiyle ilgili bir işlem için gönderildi; pazarlama iletisi değildir.',
+      'E-postayla şifre, giriş kodu, belge ya da ödeme istemeyiz.',
+      '',
+    ].join('\r\n'),
+  };
+};
+
 /** Günlük özet (NOT-02; PRD §11: yeni üye ve harcama değişiklikleri). Plan başına satırlar; fazlası sayıyla. */
 const dailyDigest: Renderer = (payload, _secret, ctx) => {
   const date = typeof payload.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.date) ? payload.date : null;
@@ -400,6 +428,8 @@ const TEMPLATES: Record<string, Renderer> = {
   // NOT-02: bildirim e-postaları (işlem iletisi; pazarlama değil).
   'trip_notice@1': tripNotice,
   'daily_digest@1': dailyDigest,
+  // G-107: işletme başvurusu ve tesis erişimi (işlem iletisi).
+  'business_notice@1': businessNotice,
   'login_code@1': codeEmail(
     'Giriş kodun',
     'Giriş kodun',

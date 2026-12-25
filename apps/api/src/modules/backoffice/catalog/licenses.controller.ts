@@ -16,7 +16,8 @@ import { DATABASE } from '../../../platform/tokens.js';
 import { ADMIN_CURSORS, cursorQuery, enumQuery, fail, invalidCursor, likePrefix, limitQuery, pathId } from '../admin-paging.js';
 import { CatalogDrafts, catalogFailure, principal, requestMeta } from './catalog-drafts.js';
 import { type AdminLicenseView, CatalogReads, LICENSE_DUE_SOON, LICENSE_STATE, licenseView, type LicenseType, PLACE_FROM, PLACE_NAME_KEY, type PlaceRow } from './catalog-reads.js';
-import { foldSearch, normalizeLicenseNumber, observedAt, plainText, readDocument, requiredText, same } from './place-document.js';
+import { normalizeLicenseNumber } from '../../../platform/text.js';
+import { foldSearch, observedAt, plainText, readDocument, requiredText, same } from './place-document.js';
 import { searchQuery } from './places.controller.js';
 
 interface LicenseInput {

@@ -252,17 +252,6 @@ export function channelValue(type: ChannelType, raw: string, pointer: string, er
   }
 }
 
-/** Belge no karşılaştırma biçimi: Türkçe büyük harf ASCII'ye, boşluk ve ayraçlar tek tireye. */
-export function normalizeLicenseNumber(raw: string): string {
-  return raw
-    .normalize('NFKC')
-    .replace(/[ıİ]/g, 'I')
-    .toUpperCase()
-    .replace(/[ÇĞÖŞÜ]/g, (c) => ({ Ç: 'C', Ğ: 'G', Ö: 'O', Ş: 'S', Ü: 'U' })[c] ?? c)
-    .replace(/[^A-Z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
-
 const FOLD: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
 
 /** Adreste kullanılan kısa ad (`place_slug_ck`: 3–140, küçük harf, rakam, tire). */

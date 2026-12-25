@@ -99,7 +99,7 @@ export const catalogCodesTr: CatalogCodes = {
     license_expired: 'doğrulamanın süresi doldu, yeniden doğrulanmalı', license_invalid: 'belge geçersiz bulundu', photo_not_ready: 'taranmadı ya da reddedildi',
     photo_alt_required: 'açıklaması eksik',
   },
-  mediaKind: { place_photo: 'Tesis fotoğrafı', license_evidence: 'Belge kanıtı', official_notice_evidence: 'Resmî bildirim kanıtı', rights_document: 'Kullanım izni belgesi' },
+  mediaKind: { place_photo: 'Tesis fotoğrafı', license_evidence: 'Belge kanıtı', official_notice_evidence: 'Resmî bildirim kanıtı', rights_document: 'Kullanım izni belgesi', business_document: 'İşletme belgesi' },
   scanState: { awaiting_upload: 'Yükleme bekleniyor', pending: 'Taranıyor', clean: 'Hazır', rejected: 'Reddedildi' },
   rejection: {
     signature_mismatch: 'Dosyanın içeriği türüyle uyuşmuyor', malware: 'Zararlı içerik bulundu', decode_failed: 'Görsel açılamadı', too_large: 'Dosya çok büyük',
@@ -213,7 +213,7 @@ export const catalogCodesEn: CatalogCodes = {
     license_expired: 'the verification expired and must be repeated', license_invalid: 'the licence was found invalid', photo_not_ready: 'not scanned yet or rejected',
     photo_alt_required: 'description is missing',
   },
-  mediaKind: { place_photo: 'Place photo', license_evidence: 'Licence evidence', official_notice_evidence: 'Official notice evidence', rights_document: 'Usage permission document' },
+  mediaKind: { place_photo: 'Place photo', license_evidence: 'Licence evidence', official_notice_evidence: 'Official notice evidence', rights_document: 'Usage permission document', business_document: 'Business document' },
   scanState: { awaiting_upload: 'Waiting for upload', pending: 'Scanning', clean: 'Ready', rejected: 'Rejected' },
   rejection: {
     signature_mismatch: 'The file content does not match its type', malware: 'Harmful content found', decode_failed: 'The image could not be opened', too_large: 'The file is too large',

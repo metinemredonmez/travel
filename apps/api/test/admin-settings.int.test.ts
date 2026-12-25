@@ -121,7 +121,7 @@ const NO_CONTROLLER_VALUE = SETTING_DEFAULTS['legal.controller'];
 test('bayrak: gerekçe ve yeniden doğrulamayla değişir, geçmişe ve denetim kaydına yazılır, sitede okunur (AZ-05, BUS-02, LOG-01)', async () => {
   const { items } = await ok<{ items: Flag[] }>('GET', 'flags', null);
   for (const f of items) assert.deepEqual(validate('#/components/schemas/FeatureFlag', { ...f }), [], f.key);
-  assert.equal(items.length, 10);
+  assert.equal(items.length, 11);
   const key = 'radar.anonymous.enabled';
   const was = await flag(key);
   const change = { enabled: !was.enabled, reason: 'Deneme: anonim arama', version: was.version };

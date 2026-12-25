@@ -23,10 +23,10 @@ export interface NoticeMail {
   /** Kayıtlı alıcı; yoksa misafir üye. */
   userId: string | null;
   memberId: string;
-  template: 'trip_notice' | 'daily_digest';
+  template: 'trip_notice' | 'daily_digest' | 'business_notice';
   payload: Record<string, unknown>;
   dedupeKey: string;
-  /** İletinin içeriğinin geldiği planlar; teslim anında alıcının etkin üyeliği bunlar için yeniden denetlenir. */
+  /** İletinin içeriğinin geldiği planlar; teslim anında alıcının etkin üyeliği bunlar için yeniden denetlenir. Plana bağlı olmayan iletide boş. */
   tripIds: readonly string[];
 }
 
@@ -57,7 +57,7 @@ export class NoticeMailer {
         dedupe_key: mail.dedupeKey,
         scope_user_id: mail.userId,
         scope_member_id: mail.userId === null ? mail.memberId : null,
-        scope_trip_ids: [...new Set(mail.tripIds)],
+        scope_trip_ids: mail.tripIds.length === 0 ? null : [...new Set(mail.tripIds)],
         // Kuyrukta takılıp günler sonra yeniden denenen bildirim gönderilmez (email-send `expired`; BUS-05).
         not_after: sql<Date>`now() + make_interval(hours => ${VALID_HOURS})`,
       })

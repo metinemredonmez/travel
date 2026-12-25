@@ -84,10 +84,10 @@ function collect(file: string, audience: 'client' | 'admin'): Record<string, Rec
         throw new Error(`${id}: x-cross-site-callback yalnız admin spec'inde oturum öncesi POST uçta olabilir`);
       }
       // Ham dosya gövdesi (ADM-03 medya yüklemesi): JSON doğrulayıcısına girmez; içerik türü kapalı kümeden, boyut ve özet
-      // yükleme biletinden denetlenir. Yalnız admin spec'inde ve PUT uçta.
+      // yükleme biletinden denetlenir. Admin spec'inde PUT; istemcide yalnız hesap oturumlu POST (işletme belgesi, G-107).
       const rawBody = closedList(id, 'x-raw-body', op['x-raw-body'], RAW_BODY_TYPES);
-      if (rawBody && (audience !== 'admin' || identity !== 'admin' || m !== 'put')) {
-        throw new Error(`${id}: x-raw-body yalnız admin spec'inde oturumlu PUT uçta olabilir`);
+      if (rawBody && !(audience === 'admin' ? identity === 'admin' && m === 'put' : identity === 'user' && m === 'post')) {
+        throw new Error(`${id}: x-raw-body yalnız oturumlu admin PUT ya da hesap oturumlu istemci POST ucunda olabilir`);
       }
       // `x-requires-reauth` iki spec'te de var (istemcide 10 dk, adminde 5 dk; 43-api §3, §10); rol uzantıları yalnız adminde.
       if (audience === 'client' && (adminRoles || adminAllowRoleless)) {

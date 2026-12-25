@@ -23,7 +23,7 @@ export class ClientConfigController {
   @Get()
   @AllowedQuery()
   async read(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const [guests, ai, narration, payoutInfo, inviteRequired, siteLogin, searchIndex, limits, controller] = await Promise.all([
+    const [guests, ai, narration, payoutInfo, inviteRequired, siteLogin, searchIndex, businessPanel, limits, controller] = await Promise.all([
       this.flags.enabled('radar.anonymous.enabled'),
       this.flags.enabled('ai.enabled'),
       this.flags.enabled('ai.narration.enabled'),
@@ -31,6 +31,7 @@ export class ClientConfigController {
       this.flags.enabled('beta.invite_required'),
       this.flags.enabled(SITE_LOGIN_FLAG),
       this.flags.enabled('web.search_index.enabled'),
+      this.flags.enabled('business.enabled'),
       this.settings.get('radar.result_limits'),
       this.settings.get('legal.controller'),
     ]);
@@ -40,6 +41,7 @@ export class ClientConfigController {
       search: { guests, guestResultLimit: limits.anonymousMax, resultLimit: limits.defaultLimit, freeText: assistant },
       narration: assistant && narration,
       payoutInfo,
+      businessPanel,
       searchIndex,
       siteOrigin: this.config.appPublicOrigin,
       privacyNoticeVersion: this.config.privacyNoticeVersion,

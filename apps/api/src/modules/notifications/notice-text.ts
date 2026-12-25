@@ -75,7 +75,10 @@ export type NoticeType =
   | 'booking_deadline'
   | 'nature_alert'
   | 'trip_deleted'
-  | 'report_reviewed';
+  | 'report_reviewed'
+  | 'business_claim'
+  | 'business_dispute'
+  | 'business_access';
 
 const BACKUP_WHY: Record<BackupReason, string> = {
   weather: 'Plan günlerinde hava bozuyor',
@@ -111,6 +114,23 @@ export const TEXTS = {
     };
     return body(`Bildirimin incelendi: ${outcome[resolution] ?? 'sonuçlandı'}. Teşekkürler.`);
   },
+  /** İşletme başvurusunun kararı (G-107): başlık tesisin adıdır. Gerekçe ve yönetimin yazdığı açıklama panelde okunur. */
+  businessClaim: (outcome: string) => {
+    const lines: Record<string, string> = {
+      approved: 'İşletme başvurun onaylandı. Tesisini İşletme panelinden yönetebilirsin.',
+      rejected: 'İşletme başvurun kabul edilmedi. Nedenini ve itiraz yolunu İşletme panelinde görebilirsin.',
+      info_requested: 'İşletme başvurun için ek bilgi istendi. Ayrıntı İşletme panelinde.',
+    };
+    return body(lines[outcome] ?? 'İşletme başvurunda gelişme var.');
+  },
+  businessDispute: () =>
+    body('Yönettiğin tesis için başka biri başvurdu. Karar en erken 7 gün sonra verilir. Tesis sana aitse iletişim sayfasından bize yaz.'),
+  businessAccess: (reason: string) =>
+    body(
+      reason === 'replaced'
+        ? 'Tesisin yönetimi başka bir sahibe geçti; bu tesisteki erişimin kapandı. Bir yanlışlık varsa iletişim sayfasından bize yaz.'
+        : 'Bu tesisteki yönetim erişimin kapatıldı. Bir yanlışlık varsa iletişim sayfasından bize yaz.',
+    ),
   tripDeleted: () => body('Organizatör planı sildi. Planın oylamaları, programı ve masraf defteri de silindi.'),
   datesPassed: (lastDate: string) =>
     body(`Son tarih adayı (${dateLabel(lastDate, lastDate)}) geçti ve karar verilmedi. Yeni tarih oylaması açabilir ya da planı iptal edebilirsin.`),

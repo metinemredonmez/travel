@@ -753,3 +753,24 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON platform.idempotency_key TO app_admin;
 -- Üretim koruması (OPS-01): admin süreci de sentetik fikstürlü üretim veritabanında başlamaz (yalnız sayım).
 GRANT USAGE ON SCHEMA catalog TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.synthetic_place_count() TO app_admin;
+-- Firma paneli (0095, G-107; AZ-01, AZ-02): tablolara doğrudan yetki yok. Aktör oturum bağlamından (`app.user_id`) ya da yönetici
+-- oturumundan alınır; belgelerin dosyası biletle iner.
+GRANT EXECUTE ON FUNCTION catalog.place_role(uuid),
+  catalog.business_start_claim(uuid, uuid, jsonb, text, text, text, text, text, text, text),
+  catalog.business_update_claim(uuid, integer, jsonb, text, text, text, text, text, text, text),
+  catalog.business_add_document(uuid, uuid, text, text, text, integer, text),
+  catalog.business_remove_document(uuid, uuid),
+  catalog.business_submit_claim(uuid, integer),
+  catalog.business_withdraw_claim(uuid, integer),
+  catalog.business_appeal_claim(uuid, integer, text),
+  catalog.my_business_claims(uuid), catalog.my_business_places(uuid) TO app_api;
+GRANT USAGE ON SCHEMA media TO app_api;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA media FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION media.finish_user_upload(uuid, integer, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION catalog.admin_business_claims(uuid, text, uuid, integer), catalog.admin_business_claim(uuid, uuid),
+  catalog.admin_check_claim_phone(uuid, uuid, integer, text, text, text, text, inet),
+  catalog.admin_decide_business_claim(uuid, uuid, integer, text, text[], text, text, text, uuid, text, inet),
+  catalog.admin_place_members(uuid, uuid, text, uuid, integer),
+  catalog.admin_revoke_place_member(uuid, uuid, integer, text, text, inet) TO app_admin;
+GRANT EXECUTE ON FUNCTION catalog.notice_business_claim(uuid), catalog.notice_place_name(uuid) TO app_worker;
+REVOKE ALL ON FUNCTION platform.retention_step_0093(text, integer) FROM app_worker;

@@ -4,7 +4,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Icons, Pill } from '@/components/ingot/shell/kit';
 import { type AdminMedia, api, type UploadRequest } from '@/lib/api';
-import { canOpenEvidence, fileIssue, type MediaKind, UPLOAD_TYPES } from '@/lib/catalog';
+import { canOpenEvidence, fileIssue, type MediaKind, type UploadKind, UPLOAD_TYPES } from '@/lib/catalog';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { usePolling } from '@/lib/use-refresh';
 import { useCatalog, useLoad, useWrite, type WriteFailure } from './hooks';
@@ -147,10 +147,10 @@ export function UploadStatus({ upload, ready }: { upload: Upload; ready?: ReactN
  * Yükleme formu. Tesis fotoğrafında kullanım hakkı zorunludur; kendi çekimimiz değilse izin belgesi önce aynı tesise
  * yüklenir. Fotoğrafın açıklaması burada yazılırsa tarama bitince kaydedilir.
  */
-export function UploadForm({ kinds, place: fixed, onUploaded }: { kinds: readonly MediaKind[]; place: PickedPlace | null; onUploaded: (m: AdminMedia) => void }) {
+export function UploadForm({ kinds, place: fixed, onUploaded }: { kinds: readonly UploadKind[]; place: PickedPlace | null; onUploaded: (m: AdminMedia) => void }) {
   const { t, c, day } = useCatalog();
   const u = t.upload;
-  const [kind, setKind] = useState<MediaKind | ''>(kinds.length === 1 ? (kinds[0] ?? '') : '');
+  const [kind, setKind] = useState<UploadKind | ''>(kinds.length === 1 ? (kinds[0] ?? '') : '');
   const [picked, setPicked] = useState<PickedPlace | null>(fixed);
   const [file, setFile] = useState<File | null>(null);
   const [f, setF] = useState({ rights: '', document: '', credit: '', alt: '' });
@@ -216,7 +216,7 @@ export function UploadForm({ kinds, place: fixed, onUploaded }: { kinds: readonl
   return (
     <Form onSubmit={submit} busy={upload.busy} failure={alt.failure} className="flex flex-col gap-4">
       {fixed === null && <PlacePicker value={picked} required onChange={(p) => { setPicked(p); setF({ ...f, document: '' }); }} error={errors.place} />}
-      {kinds.length > 1 && <SelectField label={u.kind} required value={kind} onChange={(v) => setKind(v as MediaKind)} options={codeOptions(c.mediaKind, kinds)} error={errors.kind} hint={kind === '' ? undefined : u.kindHints[kind]} />}
+      {kinds.length > 1 && <SelectField label={u.kind} required value={kind} onChange={(v) => setKind(v as UploadKind)} options={codeOptions(c.mediaKind, kinds)} error={errors.kind} hint={kind === '' ? undefined : u.kindHints[kind]} />}
       {kinds.length === 1 && kind !== '' && <p className="text-sm text-fu-body">{u.kindHints[kind]}</p>}
       <FilePick file={file} disabled={locked} onFile={setFile} error={errors.file} />
       {photo && (

@@ -100,6 +100,34 @@ export const EVENTS = {
       properties: { reportId: UUID },
     },
   },
+  // catalog: sahipli tesise başka biri başvurdu ya da itiraz etti (G-107). Bugünkü sahip işin çalıştığı anda okunur.
+  'business.claim_disputed': {
+    version: 1,
+    aggregate: 'business_claim',
+    schema: { type: 'object', additionalProperties: false, required: ['claimId'], properties: { claimId: UUID } },
+  },
+  // catalog: başvuru karara bağlandı ya da bilgi istendi (G-107). Gerekçe ve açıklama taşınmaz.
+  'business.claim_decided': {
+    version: 1,
+    aggregate: 'business_claim',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['claimId', 'outcome'],
+      properties: { claimId: UUID, outcome: { enum: ['approved', 'rejected', 'info_requested'] } },
+    },
+  },
+  // catalog: kişinin tesisteki erişimi bitti (G-107): başka bir sahip onaylandı ya da yönetici kaldırdı.
+  'business.access_ended': {
+    version: 1,
+    aggregate: 'place',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['placeId', 'userId', 'reason'],
+      properties: { placeId: UUID, userId: UUID, reason: { enum: ['replaced', 'admin'] } },
+    },
+  },
   'place.unpublished': {
     version: 1,
     aggregate: 'place',
@@ -516,6 +544,9 @@ export interface EventPayloads {
   'report.created': { reportId: string; placeId: string; reason: (typeof REPORT_REASONS)[number]; priority: 'p0' | 'p1' | 'p2' };
   'report.official_received': { reportId: string; slaDueAt: string };
   'report.closed': { reportId: string };
+  'business.claim_disputed': { claimId: string };
+  'business.claim_decided': { claimId: string; outcome: 'approved' | 'rejected' | 'info_requested' };
+  'business.access_ended': { placeId: string; userId: string; reason: 'replaced' | 'admin' };
   'poll.closed': { tripId: string; pollId: string; closedBy: 'member' | 'system' | 'decision' };
   'trip.decided': { tripId: string; decisionId: string; differsFromWinner: boolean };
   'trip.reopened': { tripId: string; decisionId: string };

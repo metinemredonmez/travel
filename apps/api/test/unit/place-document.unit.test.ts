@@ -9,7 +9,6 @@ import {
   foldSearch,
   givenSources,
   isoDate,
-  normalizeLicenseNumber,
   observedAt,
   petPolicy,
   placeBlockers,
@@ -18,6 +17,7 @@ import {
   readDocument,
   reconcileSources,
 } from '../../src/modules/backoffice/catalog/place-document.js';
+import { normalizeLicenseNumber } from '../../src/platform/text.js';
 import { decisionFor } from '../../src/modules/backoffice/catalog/catalog-reads.js';
 import type { FieldError } from '../../src/platform/problem.js';
 

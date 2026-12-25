@@ -246,6 +246,28 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'report.closed', payload: { ...p } }),
     },
   ],
+  // Firma paneli (G-107): bugünkü sahibe itiraz, başvurana karar, erişimi biten kişiye haber.
+  'business.claim_disputed': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'business.claim_disputed', payload: { ...p } }),
+    },
+  ],
+  'business.claim_decided': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'business.claim_decided', payload: { ...p } }),
+    },
+  ],
+  'business.access_ended': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'business.access_ended', payload: { ...p } }),
+    },
+  ],
   // Tüketici bildirim dilimiyle (NOT-01): organizatöre "oylama kapandı" bildirimi.
   'poll.closed': [
     {

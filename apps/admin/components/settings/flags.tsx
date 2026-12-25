@@ -11,6 +11,7 @@ import { useSettingsText } from './shared';
 const GROUPS = [
   ['signup', ['beta.invite_required', 'trips.guest_upgrade_bypasses_invite', 'auth.password.enabled']],
   ['search', ['radar.anonymous.enabled', 'web.search_index.enabled']],
+  ['business', ['business.enabled']],
   ['ai', ['ai.enabled', 'ai.narration.enabled', 'ai.summary.enabled']],
   ['money', ['ledger.settlement_link.enabled', 'ledger.payout_info.enabled']],
 ] as const satisfies readonly (readonly [string, readonly (typeof FLAG_KEYS)[number][]])[];

@@ -14,7 +14,7 @@ export const settingsTr = {
   initial: 'Başlangıç değeri',
   lastChange: (who: string, when: string) => `Son değişiklik: ${who}, ${when}`,
   conflict: 'Bu kaydı sizden sonra başka biri değiştirdi. Güncel hâli yüklendi; bakıp yeniden deneyin.',
-  flagGroups: { signup: 'Kayıt', search: 'Arama', ai: 'Yapay zekâ', money: 'Masraf' },
+  flagGroups: { signup: 'Kayıt', search: 'Arama', business: 'İşletmeler', ai: 'Yapay zekâ', money: 'Masraf' },
   on: 'Açık',
   off: 'Kapalı',
   turnOn: 'Aç',
@@ -56,6 +56,11 @@ export const settingsTr = {
       name: 'Arama motorlarına açık site', what: 'Google gibi arama motorları ana sayfayı, bölge ve tesis sayfalarını listeleyebilir.',
       on: 'Ana sayfa, bölge ve tesis sayfaları arama motorlarına açılır; site haritası yayınlanır. Açılan sayfalar sonradan arama sonuçlarından hemen silinmez. Plan, davet ve hesap sayfaları kapalı kalır.',
       off: 'Bütün sayfalar arama motorlarına kapanır ve site haritası kalkar. Daha önce listelenen sayfaların sonuçlardan düşmesi günler sürebilir.',
+    },
+    'business.enabled': {
+      name: 'İşletme paneli', what: 'Tesisin sahibi başvurur; başvurusu onaylanınca tesisini yönetir. Ekranları henüz hazır değil.',
+      on: 'Başvuru uçları açılır. Sitede ve bu panelde ekranları hazır olmadan açmayın: gelen başvuru burada görünmez.',
+      off: 'Başvuru ve işletme uçları kapalıdır. Kayıtlı başvurular ve üyelikler silinmez.',
     },
     'ai.enabled': {
       name: 'Yapay zekâ', what: 'Ana anahtar: kapalıyken aşağıdaki iki özellik de çalışmaz.',
@@ -164,7 +169,7 @@ export const settingsEn: typeof settingsTr = {
   initial: 'Initial value',
   lastChange: (who, when) => `Last change: ${who}, ${when}`,
   conflict: 'Someone else changed this record after you opened it. The current version is loaded; check it and try again.',
-  flagGroups: { signup: 'Sign-up', search: 'Search', ai: 'AI', money: 'Expenses' },
+  flagGroups: { signup: 'Sign-up', search: 'Search', business: 'Businesses', ai: 'AI', money: 'Expenses' },
   on: 'On',
   off: 'Off',
   turnOn: 'Turn on',
@@ -205,6 +210,11 @@ export const settingsEn: typeof settingsTr = {
       name: 'Site open to search engines', what: 'Search engines such as Google may list the home, region and place pages.',
       on: 'The home, region and place pages open to search engines and the sitemap is published. Pages that get listed do not disappear from results at once later. Trip, invite and account pages stay closed.',
       off: 'Every page closes to search engines and the sitemap goes away. Pages listed earlier may take days to drop out of results.',
+    },
+    'business.enabled': {
+      name: 'Business panel', what: 'A place owner applies and manages the place once approved. Its screens are not ready yet.',
+      on: 'The application endpoints open. Do not turn this on before the screens on the site and in this panel are ready: applications would not be visible here.',
+      off: 'Application and business endpoints are closed. Stored applications and memberships are not deleted.',
     },
     'ai.enabled': {
       name: 'AI', what: 'Main switch: while it is off, the two features below do not work either.',
