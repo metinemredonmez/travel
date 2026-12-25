@@ -47,10 +47,11 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | RAD-08 "Neden bu sırada?" | M | Var | — | — | — | Yok | Yok | API var |
 | RAD-09 Gevşetme | M | Var | — | — | — | Yok | Yok | API var |
 | RAD-10 Harita | S | Var (konum) | — | — | — | Yok (W-7) | Yok | — |
-| RAD-11 Kayıtlı arama | C | Kısmen (arama kaydı, 30 gün) | Var (`radar-retention`) | — | — | Yok | Yok | — |
-| RAD-12 Sürpriz yap | C | Yok | — | — | — | Yok | Yok | — |
+| RAD-11 Kayıtlı arama | C | Var (25.12.2026) | Var (`radar-retention`) | — | Raporlar A-20: toplam sayı (Var) | Yok (W-2) | Yok | API ve panel var |
+| RAD-12 Sürpriz yap | C | Var (25.12.2026) | — | — | — | Yok (W-2) | Yok | API var |
 | RAD-13 Uzun hafta sonu ve bayram takvimi | S | Var (25.12.2026) | `ai-reference` paketinde | Tatil adları (Var) | Tatil takvimi A-24 (Var) | Yok (W-2) | Yok | API, AI ve panel var |
 | WX-02 Doğa uyarıları | S | Var (25.12.2026) | Var (`nature-earthquakes`, `trip-nature-alert`) | — | Doğa uyarıları A-25 (Var) | Yok (W-3, W-4) | Yok | API ve panel var |
+| WX-03 Gökyüzü, hava kalitesi, deniz | C | Var (25.12.2026) | — (istek anında, önbellekli) | — | Entegrasyonlar A-16 (Var) | Yok (W-3) | Yok | API ve panel var |
 | PLC-01, 02 Tesis kartı | M | Var | Var (`license-expiry`) | — | Katalog (Sözleşmede) | Kısmen | Yok | API ve web var |
 | PLC-03 İletişim ve `/r` | M | Var | — | — | Dış bağlantı (Var, 24.12.2026) | Yok (K-03) | Yok | API var |
 | PLC-04 "Bu bilgi yanlış" | M | Var | Var (`report-alert`, `report-sla-watch`, sonuç bildirimi; 24.12.2026) | — | Bildirim kuyruğu (Var; 24.12.2026) | Yok | Yok | API var |
@@ -59,6 +60,8 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | OUT-01 Affiliate (Viator) | S | Yok (hesap bekliyor) | — | — | Affiliate (Sözleşmede) | Yok | Yok | — |
 | GRP-01…14 Grup planı | M/S | Var | Var (`poll-close`, `poll-reminder`, `trip-lifecycle`, `trip-place-listing`, `trip-weather-alert`, `trip-purge`) | AI-04 ile | Destek plan görünümü (Sözleşmede) | Yok | Yok | API var |
 | GRP-12 Paylaşım kartı | M | Var (OG çizimi; 18.12.2026 BE-A G-03: oylama durumu, kararda katılım sayısı, davet yanıtında `ogImageUrl`) | — | — | — | Yok (`/j` 404) | Yok | API var |
+| AI-05 Rezervasyon mesajından taslak | C | Var (25.12.2026; kural tabanlı) | — | — (bilerek: metin modele gitmez) | — (metin saklanmaz) | Yok (W-4) | Yok | API var; görüntü ve PDF yok |
+| AI-06 Tesis soru-cevabı | C | Var (25.12.2026; kural tabanlı) | — | — (bilerek: metin üretilmez) | Raporlar A-20: Tesis soruları (Var) | Yok (W-3) | Yok | API ve panel var |
 | GRP-16 Rezervasyon durumu ve son günler | S | Var (25.12.2026) | Var (`trip-booking-reminder`) | — | Destek plan kartında durum ve günler | Yok (W-4) | Yok | API ve panel var |
 | GRP-15 Hava bozulunca B planı | S | Var (25.12.2026) | Bildirim (`notify-fanout`) | — | — (plan içi iş; bilerek panel dışı) | Yok (W-4) | Yok | API var |
 | LED-01…06 Masraf defteri (LED-06: birden fazla ödeyen) | M/S/C | Var (LED-04 bayrak kapalı) | — | — | — | Yok | Yok | API var |

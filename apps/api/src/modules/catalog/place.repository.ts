@@ -104,6 +104,31 @@ export class PlaceRepository {
     return row ?? null;
   }
 
+  /** Yayındaki etiketlerin "var / yok" değeri ve gözlem anı (AI-06; 0088). */
+  async facts(placeId: string): Promise<Map<string, { value: boolean; observedAt: Date }>> {
+    const rows = await this.db
+      .selectFrom('catalog.v_published_place_fact')
+      .select(['tag_code', 'value', 'observed_at'])
+      .where('place_id', '=', placeId)
+      .execute();
+    return new Map(rows.map((r) => [r.tag_code, { value: r.value, observedAt: r.observed_at }]));
+  }
+
+  /** En yakın su ve uzaklığı; kayıtta yoksa null. */
+  async water(placeId: string): Promise<{ body: string; distanceM: number | null } | null> {
+    const row = await this.db
+      .selectFrom('catalog.v_published_place')
+      .select(['water_body', 'distance_to_water_m'])
+      .where('id', '=', placeId)
+      .executeTakeFirst();
+    return row === undefined || row.water_body === null ? null : { body: row.water_body, distanceM: row.distance_to_water_m };
+  }
+
+  /** Gün, tesis ve konu sayacı; soru metni bu katmana hiç gelmez (LOG-02). */
+  async recordQuestion(placeId: string, answered: string[], unanswered: string[]): Promise<void> {
+    await sql`SELECT catalog.record_place_question(${placeId}::uuid, ${answered}::text[], ${unanswered}::text[])`.execute(this.db);
+  }
+
   async placeTags(placeIds: string[]): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
     if (placeIds.length === 0) return out;

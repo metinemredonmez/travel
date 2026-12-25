@@ -34,6 +34,25 @@ export class ForecastRepository {
     return row ? { latE1: row.lat_e1, lonE1: row.lon_e1 } : null;
   }
 
+  /** Yayındaki tesis deniz kenarında mı (doğrulanmış "deniz kenarı" etiketi ya da denize en çok 1 km); deniz bölümü yalnız böyle tesiste (WX-03). */
+  async isSeaside(placeId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('catalog.v_published_place_tag')
+      .select('place_id')
+      .where('place_id', '=', placeId)
+      .where('tag_code', '=', 'seaside')
+      .executeTakeFirst();
+    if (row !== undefined) return true;
+    const near = await this.db
+      .selectFrom('catalog.v_published_place')
+      .select('id')
+      .where('id', '=', placeId)
+      .where('water_body', '=', 'sea')
+      .where('distance_to_water_m', '<=', 1_000)
+      .executeTakeFirst();
+    return near !== undefined;
+  }
+
   /** Ön ısıtma girdisi: yayındaki tesislerin farklı hücreleri. */
   async publishedCells(limit: number): Promise<WeatherCell[]> {
     const rows = await this.db

@@ -204,6 +204,15 @@ export interface RoutingConfig {
 /** Ticari plan host'u (`customer-` öneki zorunlu) ve ücretsiz host (ticari kullanım yasak; yalnız yerel geliştirme). */
 export const OPEN_METEO_COMMERCIAL = 'https://customer-api.open-meteo.com';
 export const OPEN_METEO_FREE = 'https://api.open-meteo.com';
+/**
+ * Aynı sağlayıcının öbür servisleri (WX-03) ayrı host'ta: ticari planda aynı `customer-` öneki (belge: "The server URL requires
+ * the prefix customer-", erişim 25.12.2026). Yerel taklitte tek adres. Ayrı ayar yok: adres tahmin yapılandırmasından türetilir.
+ */
+export function openMeteoOrigin(config: WeatherConfig, service: 'air-quality' | 'marine'): string {
+  if (config.baseUrl === OPEN_METEO_COMMERCIAL) return `https://customer-${service}-api.open-meteo.com`;
+  if (config.baseUrl === OPEN_METEO_FREE) return `https://${service}-api.open-meteo.com`;
+  return config.baseUrl;
+}
 export const EMSC_ORIGIN = 'https://www.seismicportal.eu';
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 

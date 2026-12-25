@@ -1251,6 +1251,313 @@ paths:
       x-prd-stories: [RAD-02]
       x-prd-a8: interpreted
       x-deviation: "Ek A.8 `DELETE /v1/me/saved-origins` yazıyor; tek kaydı silmek için kimlik yola eklendi."
+  "/v1/me/searches":
+    get:
+      operationId: listRecentSearches
+      tags: [Radar]
+      summary: "Son aramalarım"
+      description: "Kullanıcının kendi form aramaları (RAD-11): son 30 gün, yeniden eskiye en çok 20. Grup aramaları planın içindedir, burada yoktur. Süresi geçen arama listelenmez. Yalnız sahibine."
+      responses:
+        "200":
+          description: "Aramalar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: "object"
+                description: "RecentSearch listesi (sayfasız; küçük ve sınırlı küme)."
+                required:
+                  - "items"
+                properties:
+                  items:
+                    type: "array"
+                    maxItems: 20
+                    items:
+                      $ref: "#/components/schemas/RecentSearch"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    createdAt: "2027-05-10T09:30:00Z"
+                    expiresAt: "2027-06-09T09:30:00Z"
+                    query:
+                      timeWindow:
+                        start: "2027-05-15T06:00:00Z"
+                        end: "2027-05-16T16:00:00Z"
+                      maxDriveMinutes: 150
+                      party:
+                        adults: 2
+                        children: 0
+                      budget: null
+                      stay:
+                        type: "overnight"
+                        nights: 1
+                        accommodationTypes:
+                          - "bungalow"
+                      vibe:
+                        tags:
+                          - tag: "lakeside"
+                            required: false
+                      limit: 8
+                      regionIds: []
+                      origin:
+                        cellId: "881ec96f9bfffff"
+                        lat: 40.9912
+                        lon: 29.0301
+                        districtName: "Kadıköy"
+                    resultCount: 5
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, API-02, DAT-01]
+      x-prd-stories: [RAD-11]
+      x-prd-a8: added
+  "/v1/me/saved-searches":
+    get:
+      operationId: listSavedSearches
+      tags: [Radar]
+      summary: "Kayıtlı aramalarım"
+      description: "En fazla 20 kayıt, yeniden eskiye (RAD-11). `query` doğrudan yeniden aranabilir: tarihi geçmiş kayıtta pencere haftanın aynı günlerine, gelecekteki ilk haftaya kaydırılır ve `dateShifted` true olur. Arama kendiliğinden çalışmaz; kullanıcı `createRadarSearch` ile yapar. Yalnız sahibine."
+      responses:
+        "200":
+          description: "Kayıtlı aramalar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: "object"
+                description: "SavedSearch listesi (sayfasız; küçük ve sınırlı küme)."
+                required:
+                  - "items"
+                properties:
+                  items:
+                    type: "array"
+                    maxItems: 20
+                    items:
+                      $ref: "#/components/schemas/SavedSearch"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    name: "Göl kenarı hafta sonu"
+                    query:
+                      timeWindow:
+                        start: "2027-05-15T06:00:00Z"
+                        end: "2027-05-16T16:00:00Z"
+                      maxDriveMinutes: 150
+                      party:
+                        adults: 2
+                        children: 0
+                      budget: null
+                      stay:
+                        type: "overnight"
+                        nights: 1
+                        accommodationTypes:
+                          - "bungalow"
+                      vibe:
+                        tags:
+                          - tag: "lakeside"
+                            required: false
+                      limit: 8
+                      regionIds: []
+                      origin:
+                        cellId: "881ec96f9bfffff"
+                        lat: 40.9912
+                        lon: 29.0301
+                        districtName: "Kadıköy"
+                    dateShifted: true
+                    createdAt: "2027-05-10T09:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, API-02, DAT-01]
+      x-prd-stories: [RAD-11]
+      x-prd-a8: added
+    post:
+      operationId: createSavedSearch
+      tags: [Radar]
+      summary: "Aramayı kaydet"
+      description: "Kullanıcının kendi aramasını adıyla kaydeder (RAD-11). Sorgu istekten değil, sunucudaki arama kaydından kopyalanır; çıkış noktası yuvarlanmış hücredir (İL-10). Olmayan, süresi geçmiş, başkasının, anonim ve grup araması 422 `reference_not_found`. Aynı ad 422 `invariant`; 21. kayıt 409 `resource-limit-reached` (`limit: saved_searches`)."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedSearchInput"
+            examples:
+              weekend:
+                summary: "Hafta sonu"
+                value:
+                  searchId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                  name: "Göl kenarı hafta sonu"
+      responses:
+        "201":
+          description: "Kaydedildi."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedSearch"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                name: "Göl kenarı hafta sonu"
+                query:
+                  timeWindow:
+                    start: "2027-05-15T06:00:00Z"
+                    end: "2027-05-16T16:00:00Z"
+                  maxDriveMinutes: 150
+                  party:
+                    adults: 2
+                    children: 0
+                  budget: null
+                  stay:
+                    type: "overnight"
+                    nights: 1
+                    accommodationTypes:
+                      - "bungalow"
+                  vibe:
+                    tags:
+                      - tag: "lakeside"
+                        required: false
+                  limit: 8
+                  regionIds: []
+                  origin:
+                    cellId: "881ec96f9bfffff"
+                    lat: 40.9912
+                    lon: 29.0301
+                    districtName: "Kadıköy"
+                dateShifted: true
+                createdAt: "2027-05-10T09:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-04, INP-01, WEB-03, RES-01]
+      x-prd-stories: [RAD-11]
+      x-prd-a8: added
+  "/v1/me/saved-searches/{savedSearchId}":
+    delete:
+      operationId: deleteSavedSearch
+      tags: [Radar]
+      summary: "Kayıtlı aramayı sil"
+      description: "Yalnız sahibinin kaydı; başkasınınki 404."
+      parameters:
+        - $ref: "#/components/parameters/SavedSearchId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: "Silindi."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, AZ-04, WEB-03]
+      x-prd-stories: [RAD-11]
+      x-prd-a8: added
   "/v1/me/export":
     post:
       operationId: requestDataExport
@@ -2386,6 +2693,181 @@ paths:
       x-controls: [AZ-02, AZ-04]
       x-prd-stories: [WX-02]
       x-prd-a8: added
+  "/v1/places/{placeId}/conditions":
+    get:
+      operationId: getPlaceConditions
+      tags: [Katalog]
+      summary: "Tesis için gökyüzü, hava kalitesi ve deniz"
+      description: "Gün batımı, gece karanlığı, ay ve yıldız gözlemi uygunluğu; hava kalitesi, polen ve deniz (WX-03). Güneş ve ay tesisin 0,1° hücresinin merkezine göre sunucuda hesaplanır, sağlayıcıya bağlı değildir. Hava kalitesi ve polen en çok 4–5 gün ileri verilir (CAMS Avrupa); deniz yalnız deniz kenarı etiketi olan tesiste. Sağlayıcı yanıt vermezse bölüm `unavailable` olur, istek yine 200 döner (ARC-05, EXC-01). Polen yalnız mevsiminde ve sıfırdan büyükse gelir; sağlık önerisi içermez. Varsayılan pencere bugünden başlayan 7 gün, en fazla 16 gün ileri. Kimlikten bağımsız; yayında olmayan ve olmayan tesis aynı 404 (AZ-04)."
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+        - name: from
+          in: query
+          required: false
+          description: "Başlangıç tarihi."
+          schema:
+            type: "string"
+            format: "date"
+        - name: to
+          in: query
+          required: false
+          description: "Bitiş tarihi (en fazla 16 gün ileri)."
+          schema:
+            type: "string"
+            format: "date"
+      responses:
+        "200":
+          description: "Koşullar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`public, max-age=300, stale-while-revalidate=60` (kimlikten bağımsız katalog yanıtı)."
+              schema:
+                type: string
+            ETag:
+              description: "Güçlü ETag; `If-None-Match` ile 304 döner."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceConditions"
+              example:
+                placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                from: "2027-05-15"
+                to: "2027-05-15"
+                sky:
+                  - date: "2027-05-15"
+                    sunrise: "2027-05-15T02:42:00Z"
+                    goldenHourFrom: "2027-05-15T16:36:00Z"
+                    sunset: "2027-05-15T17:14:00Z"
+                    darkFrom: "2027-05-15T19:07:00Z"
+                    darkUntil: "2027-05-16T00:49:00Z"
+                    moonIlluminationPct: 68
+                    moonUpPct: 55
+                    stargazing: "fair"
+                    stargazingReason: "moonlight"
+                air:
+                  status: "available"
+                  fetchedAt: "2027-05-14T09:30:00Z"
+                  days:
+                    - date: "2027-05-15"
+                      europeanAqi: 32
+                      category: "fair"
+                      pollen:
+                        - type: "grass"
+                          maxGrainsPerM3: 18
+                sea:
+                  status: "not_applicable"
+                  fetchedAt: null
+                  days: []
+                note: "Bilgi amaçlıdır."
+                attribution:
+                  - "Weather data by Open-Meteo.com"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [ARC-05, AZ-02, AZ-04, EXC-01]
+      x-controls-p1: [EXT-01, RES-01]
+      x-prd-stories: [WX-03]
+      x-prd-a8: added
+  "/v1/places/{placeId}/questions":
+    post:
+      operationId: askPlaceQuestion
+      tags: [Katalog]
+      summary: "Tesise soru sor"
+      description: "Serbest metin soruyu konulara ayırır ve yalnız doğrulanmış tesis bilgisinden yanıtlar (AI-06). Kural tabanlıdır: dil modeli yoktur, metin üretilmez. Kayıtta olmayan bilgi `unknown` döner ve tesise sorulması önerilir; `no` yalnız \"yok\" diye doğrulanmış bilgide verilir. Her yanıt kaynağını ve doğrulama tarihini taşır. Konu anlaşılamazsa `answers` boştur, `suggestions` bu tesiste yanıtı olan konuları verir. Soru metni saklanmaz ve loglanmaz; panelde yalnız konu başına sayı görünür. Kimlikten bağımsız; yayında olmayan ve olmayan tesis aynı 404."
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaceQuestionInput"
+            examples:
+              pets:
+                summary: "Köpek"
+                value:
+                  question: "Köpeğimle gelebilir miyim, otopark var mı?"
+      responses:
+        "200":
+          description: "Yanıtlar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceAnswers"
+              example:
+                placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                answers:
+                  - topic: "pets"
+                    label: "Evcil hayvan"
+                    status: "yes"
+                    text: "Evcil hayvan kabul ediyor; en çok 1."
+                    source: "place_record"
+                    verifiedAt: "2027-04-20T09:00:00Z"
+                  - topic: "parking"
+                    label: "Otopark"
+                    status: "unknown"
+                    text: "Bu bilgi kayıtlarımızda yok. Tesise sorun."
+                    source: null
+                    verifiedAt: null
+                suggestions: []
+                note: "Yanıtlar yalnız doğrulanmış tesis bilgisinden, kurallarla hazırlanır."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: place-question
+      x-controls: [AZ-02, AZ-04, INP-01, LOG-02]
+      x-controls-p1: [AI-01, RES-01]
+      x-prd-stories: [AI-06]
+      x-prd-a8: added
   "/v1/places/{placeId}/reports":
     post:
       operationId: createPlaceReport
@@ -3177,6 +3659,73 @@ paths:
       x-controls: [AZ-01, AZ-04, API-02]
       x-prd-stories: [RAD-07, RAD-08]
       x-prd-a8: listed
+  "/v1/radar/searches/{searchId}/surprise":
+    get:
+      operationId: getSurprisePlan
+      tags: [Radar]
+      summary: "Sürpriz yap"
+      description: "Aramanın planlarından skoru en az 70 olan birini rastgele seçer (RAD-12). Seçim aramanın kendi sonuçları içindedir: yeni arama yapmaz, plan üretmez. `exclude` gösterilmiş planları eler; kalan yoksa `plan` null döner. Yetki kuralı arama ile aynıdır: olmayan, süresi geçmiş ve başkasının araması aynı 404 (AZ-02). Bağlantılar arama yanıtındaki gibidir; ayrıntı için `getRadarPlan`."
+      parameters:
+        - $ref: "#/components/parameters/SearchId"
+        - name: exclude
+          in: query
+          required: false
+          description: "Elenecek plan kimlikleri (tekrarlanamaz; birden çok için virgülle, en fazla 20)."
+          schema:
+            type: "string"
+            minLength: 36
+            maxLength: 739
+            pattern: "^[0-9a-f-]{36}(,[0-9a-f-]{36}){0,19}$"
+      responses:
+        "200":
+          description: "Seçilen plan ya da null."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SurprisePlan"
+              example:
+                plan: null
+                eligibleCount: 0
+                minScore: 70
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - {}
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: anonim / misafir / kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-02, AZ-04, INP-01]
+      x-prd-stories: [RAD-12]
+      x-prd-a8: added
   "/v1/radar/searches/{searchId}/plans/{planId}":
     get:
       operationId: getRadarPlan
@@ -7255,6 +7804,94 @@ paths:
       x-controls: [AZ-01, AZ-04, BUS-01, BUS-02]
       x-prd-stories: [GRP-08]
       x-prd-a8: added
+  "/v1/trips/{tripId}/booking/parse":
+    post:
+      operationId: parseBookingText
+      tags: [Grup]
+      summary: "Rezervasyon mesajını oku"
+      description: "Yapıştırılan WhatsApp ya da e-posta metninden rezervasyon taslağı çıkarır (AI-05): giriş ve çıkış, kişi, toplam, kapora, son günler, rezervasyon numarası ve durum. Kural tabanlıdır; dil modeline gitmez. Her alanın metindeki dayanağı (`evidence`) gösterilir, bulunamayan alan null kalır. Hiçbir şey yazmaz: kullanıcı taslağı düzeltip `putTripBooking` ile kaydeder. Metin saklanmaz ve loglanmaz (KVKK) **[HUKUK-UZMAN]**. `warnings` karardaki tarih, kişi ve tesisle uyuşmayanları söyler. Yetki `putTripBooking` ile aynıdır."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingTextInput"
+            examples:
+              whatsapp:
+                summary: "WhatsApp mesajı"
+                value:
+                  text: "Merhaba, rezervasyonunuz onaylandı. Giriş 15 Mayıs, çıkış 16 Mayıs. 12 kişi. Toplam 24.000 TL, kapora 7.200 TL alındı. Rez. no: KRG-2041"
+      responses:
+        "200":
+          description: "Taslak."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingDraft"
+              example:
+                status: "confirmed"
+                checkIn: "2027-05-15"
+                checkOut: "2027-05-16"
+                guests: 12
+                totalKurus: 2400000
+                depositKurus: 720000
+                depositDueOn: null
+                freeCancelUntil: null
+                reference: "KRG-2041"
+                evidence:
+                  - field: "checkIn"
+                    snippet: "Giriş 15 Mayıs"
+                warnings: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer, member, guest]
+      x-trip-states: [decided]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, AZ-04, INP-01, LOG-02, WEB-03]
+      x-controls-p1: [DAT-01, RES-01]
+      x-prd-stories: [AI-05]
+      x-prd-a8: added
   "/v1/trips/{tripId}/cost-estimate":
     get:
       operationId: getCostEstimate
@@ -10926,6 +11563,13 @@ components:
       description: Kayıtlı çıkış noktası kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
+    SavedSearchId:
+      name: savedSearchId
+      in: path
+      required: true
+      description: Kayıtlı arama kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
     ExportId:
       name: exportId
       in: path
@@ -12354,6 +12998,31 @@ components:
               revokeReason:
                 type: [string, "null"]
                 enum: [logout, rotated, reuse_detected, account_deleted, admin, security, null]
+        savedSearches:
+          type: array
+          description: "Kayıtlı aramalar (RAD-11). Çıkış noktası yalnız yaklaşık hücredir."
+          items:
+            type: object
+            required: [name, originCellId, districtId, windowStart, windowEnd, query, createdAt]
+            properties:
+              name:
+                type: string
+              originCellId:
+                type: string
+              districtId:
+                type: [string, "null"]
+                format: uuid
+              windowStart:
+                type: string
+                format: date-time
+              windowEnd:
+                type: string
+                format: date-time
+              query:
+                type: object
+              createdAt:
+                type: string
+                format: date-time
     WaitlistInput:
       type: object
       required: [email, privacyNoticeVersion]
@@ -13275,6 +13944,206 @@ components:
               items:
                 $ref: "#/components/schemas/WeatherHour"
               maxItems: 384
+    SkyDay:
+      type: object
+      description: "Günün gökyüzü bilgisi. `sunset`, `darkFrom`, `darkUntil` ve ay o günün akşamından ertesi sabaha kadar olan gece içindir. Saatler ufku düz varsayar; dağ ve ağaç gölgesi hesaba katılmaz. Yıldız gözlemi puanı ekibin kuralıdır (Varsayım): karanlıkta açık gökyüzü payı ile ay ışığı birlikte değerlendirilir."
+      required: [date, sunrise, goldenHourFrom, sunset, darkFrom, darkUntil, moonIlluminationPct, moonUpPct, stargazing, stargazingReason]
+      properties:
+        date:
+          type: string
+          format: date
+        sunrise:
+          type: string
+          format: date-time
+        goldenHourFrom:
+          type: string
+          format: date-time
+          description: "Güneş 6° yüksekliğe indiği an; altın saat gün batımına kadar sürer."
+        sunset:
+          type: string
+          format: date-time
+        darkFrom:
+          type: [string, "null"]
+          format: date-time
+          description: "Astronomik karanlığın başlangıcı (güneş −18°). Tam karanlık olmayan gecede null."
+        darkUntil:
+          type: [string, "null"]
+          format: date-time
+        moonIlluminationPct:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+        moonUpPct:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+          description: "Karanlık sürenin yüzde kaçında ay ufkun üstünde."
+        stargazing:
+          type: string
+          enum: [good, fair, poor, unknown]
+        stargazingReason:
+          type: string
+          enum: [clear_dark, moonlight, cloudy, no_forecast, no_darkness]
+    ConditionStatus:
+      type: string
+      enum: [available, stale, out_of_range, unavailable, not_applicable]
+      description: "`available`: taze veri; `stale`: sağlayıcı yok, en çok 12 saatlik veri; `out_of_range`: istenen günler sağlayıcının ufku dışında; `unavailable`: veri yok; `not_applicable`: bu tesiste gösterilmez (deniz kenarında değil)."
+    AirDay:
+      type: object
+      required: [date, europeanAqi, category, pollen]
+      properties:
+        date:
+          type: string
+          format: date
+        europeanAqi:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          maximum: 1000
+          description: "Günün en yüksek Avrupa Hava Kalitesi Endeksi."
+        category:
+          type: [string, "null"]
+          enum: [good, fair, moderate, poor, very_poor, extremely_poor, null]
+          description: "0–20 `good`, 20–40 `fair`, 40–60 `moderate`, 60–80 `poor`, 80–100 `very_poor`, üstü `extremely_poor`."
+        pollen:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [type, maxGrainsPerM3]
+            properties:
+              type:
+                type: string
+                enum: [alder, birch, grass, mugwort, olive, ragweed]
+              maxGrainsPerM3:
+                type: number
+                minimum: 0
+    SeaDay:
+      type: object
+      required: [date, waveHeightMaxM, waterTempC]
+      properties:
+        date:
+          type: string
+          format: date
+        waveHeightMaxM:
+          type: [number, "null"]
+          minimum: 0
+        waterTempC:
+          type: [number, "null"]
+          description: "Günün ortalama deniz yüzeyi sıcaklığı."
+    PlaceConditions:
+      type: object
+      required: [placeId, from, to, sky, air, sea, note, attribution]
+      properties:
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        sky:
+          type: array
+          maxItems: 17
+          items:
+            $ref: "#/components/schemas/SkyDay"
+        air:
+          type: object
+          required: [status, fetchedAt, days]
+          properties:
+            status:
+              $ref: "#/components/schemas/ConditionStatus"
+            fetchedAt:
+              type: [string, "null"]
+              format: date-time
+            days:
+              type: array
+              maxItems: 17
+              items:
+                $ref: "#/components/schemas/AirDay"
+        sea:
+          type: object
+          required: [status, fetchedAt, days]
+          properties:
+            status:
+              $ref: "#/components/schemas/ConditionStatus"
+            fetchedAt:
+              type: [string, "null"]
+              format: date-time
+            days:
+              type: array
+              maxItems: 17
+              items:
+                $ref: "#/components/schemas/SeaDay"
+        note:
+          type: string
+        attribution:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+          description: "Verinin gösterildiği yerde yazılacak kaynaklar (CC BY 4.0)."
+    PlaceQuestionTopic:
+      type: string
+      enum: [pets, kids, accessible, parking, breakfast, kitchen, vegetarian, pool, hot_tub, fireplace, bbq, campfire, tent, caravan, electricity, shower_wc, waterside, activities, price, deposit, cancellation, capacity, opening, contact, license, wifi, check_in, payment, transport, alcohol]
+      description: "Son beş konunun kaydımızda alanı yoktur; yanıtı her zaman `unknown` olur, sayısı panelde hangi bilginin eksik olduğunu gösterir."
+    PlaceQuestionInput:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: "Düz metin; saklanmaz."
+      additionalProperties: false
+    PlaceAnswer:
+      type: object
+      required: [topic, label, status, text, source, verifiedAt]
+      properties:
+        topic:
+          $ref: "#/components/schemas/PlaceQuestionTopic"
+        label:
+          type: string
+        status:
+          type: string
+          enum: ["yes", "no", info, unknown]
+        text:
+          type: string
+        source:
+          type: [string, "null"]
+          enum: [place_record, price_observation, license_registry, null]
+          description: "`place_record`: ekibin doğruladığı tesis bilgisi; `price_observation`: tarihli fiyat gözlemi; `license_registry`: Kültür ve Turizm Bakanlığı belge kaydı."
+        verifiedAt:
+          type: [string, "null"]
+          format: date-time
+    PlaceAnswers:
+      type: object
+      required: [placeId, answers, suggestions, note]
+      properties:
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        answers:
+          type: array
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/PlaceAnswer"
+        suggestions:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [topic, label]
+            properties:
+              topic:
+                $ref: "#/components/schemas/PlaceQuestionTopic"
+              label:
+                type: string
+        note:
+          type: string
     ReportInput:
       type: object
       required: [reason]
@@ -14019,6 +14888,73 @@ components:
         expiresAt:
           type: string
           format: date-time
+    SurprisePlan:
+      type: object
+      required: [plan, eligibleCount, minScore]
+      properties:
+        plan:
+          anyOf:
+            - $ref: "#/components/schemas/PlanSuggestion"
+            - type: "null"
+          description: "Uygun plan yoksa ya da hepsi elendiyse null."
+        eligibleCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 20
+          description: "Aramada eşiği geçen plan sayısı (`exclude` uygulanmadan)."
+        minScore:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+    RecentSearch:
+      type: object
+      required: [id, createdAt, expiresAt, query, resultCount]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        query:
+          $ref: "#/components/schemas/RadarQueryEcho"
+        resultCount:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 20
+    SavedSearchInput:
+      type: object
+      required: [searchId, name]
+      properties:
+        searchId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: "Düz metin; kullanıcının kayıtlarında tekil."
+      additionalProperties: false
+    SavedSearch:
+      type: object
+      required: [id, name, query, dateShifted, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        query:
+          $ref: "#/components/schemas/RadarQueryEcho"
+        dateShifted:
+          type: boolean
+          description: "Kaydedilen tarih geçtiği için pencere ileri haftaya kaydırıldıysa true."
+        createdAt:
+          type: string
+          format: date-time
     GroupRadarSummary:
       type: object
       description: "Yalnız grup aramasında (GRP-05 AC6): katılımcı sayısı (RSVP'si `going`/`maybe` olanlar ve organizatör), çıkış noktası ya da menzili olmadığı için sert filtreye girmeyenler (\"X kişi kısıt girmedi\"), bütçe uygulandı mı ve kipi. Tutar ve üye kimliği yok (AC2)."
@@ -14634,6 +15570,74 @@ components:
           format: date
         version:
           $ref: "#/components/schemas/Version"
+    BookingTextInput:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 10
+          maxLength: 4000
+          description: "Yapıştırılan mesaj; saklanmaz."
+      additionalProperties: false
+    BookingDraft:
+      type: object
+      description: "Metinden okunan taslak (AI-05). Kullanıcı onaylamadan hiçbir yere yazılmaz."
+      required: [status, checkIn, checkOut, guests, totalKurus, depositKurus, depositDueOn, freeCancelUntil, reference, evidence, warnings]
+      properties:
+        status:
+          anyOf:
+            - $ref: "#/components/schemas/TripBookingStatus"
+            - type: "null"
+        checkIn:
+          type: [string, "null"]
+          format: date
+        checkOut:
+          type: [string, "null"]
+          format: date
+        guests:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 200
+        totalKurus:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+        depositKurus:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+        depositDueOn:
+          type: [string, "null"]
+          format: date
+        freeCancelUntil:
+          type: [string, "null"]
+          format: date
+        reference:
+          type: [string, "null"]
+          maxLength: 40
+        evidence:
+          type: array
+          maxItems: 9
+          items:
+            type: object
+            required: [field, snippet]
+            properties:
+              field:
+                type: string
+                enum: [status, checkIn, checkOut, guests, totalKurus, depositKurus, depositDueOn, freeCancelUntil, reference]
+              snippet:
+                type: string
+                maxLength: 80
+                description: "Metinden aynen alınan parça."
+        warnings:
+          type: array
+          maxItems: 6
+          items:
+            type: string
+            enum: [dates_differ, guests_differ, place_not_mentioned, deposit_over_total, date_in_past, nothing_found]
+          description: "`dates_differ`: karardaki tarihle uyuşmuyor; `guests_differ`: katılımcı sayısıyla uyuşmuyor; `place_not_mentioned`: tesisin adı geçmiyor; `deposit_over_total`: kapora toplamdan büyük; `date_in_past`: okunan tarih geçmiş; `nothing_found`: metinden alan okunamadı."
     TripSummary:
       type: object
       required: [id, title, status, role, updatedAt]

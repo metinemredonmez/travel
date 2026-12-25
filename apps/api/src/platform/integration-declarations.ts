@@ -12,6 +12,9 @@ const row = (integration: IntegrationId, provider: string, mode: DeclaredMode): 
 const off = (integration: IntegrationId): IntegrationDeclaration => row(integration, 'none', 'off');
 
 const weather = (c: WeatherConfig) => (c.provider === 'disabled' ? off('weather') : row('weather', c.provider, at(c.baseUrl)));
+/** Hava kalitesi ve deniz (WX-03) aynı sağlayıcının ayrı servisleri: ayrı host, ayrı devre kesici, panelde ayrı satır. */
+const surroundings = (c: WeatherConfig) =>
+  (['air_quality', 'marine'] as const).map((id) => (c.provider === 'disabled' ? off(id) : row(id, c.provider, at(c.baseUrl))));
 const routing = (c: RoutingConfig) => (c.provider === 'disabled' ? off('routing') : row('routing', c.provider, at(c.baseUrl)));
 
 export function apiIntegrations(c: Pick<ApiConfig, 'weather' | 'routing' | 'captcha' | 'oidc'>): IntegrationDeclaration[] {
@@ -21,6 +24,7 @@ export function apiIntegrations(c: Pick<ApiConfig, 'weather' | 'routing' | 'capt
   };
   return [
     weather(c.weather),
+    ...surroundings(c.weather),
     routing(c.routing),
     c.captcha.provider === 'disabled' ? off('captcha') : row('captcha', c.captcha.provider, captchaIsLive(c.captcha) ? 'live' : 'test'),
     site('google'),

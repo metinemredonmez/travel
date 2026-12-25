@@ -13,14 +13,14 @@ export type IntegrationTab = (typeof INTEGRATION_TABS)[number];
 export type IntegrationId = IntegrationStatus['integration'];
 export type ManageTarget = keyof Texts['status']['manage'];
 export const GROUPS: readonly { id: keyof Texts['status']['groups']; items: readonly IntegrationId[] }[] = [
-  { id: 'data', items: ['weather', 'earthquakes', 'routing', 'offers'] },
+  { id: 'data', items: ['weather', 'air_quality', 'marine', 'earthquakes', 'routing', 'offers'] },
   { id: 'sending', items: ['email', 'sms', 'push', 'iys'] },
   { id: 'login', items: ['captcha', 'site_google', 'site_apple', 'admin_google', 'admin_apple', 'admin_sso'] },
 ];
 export const MANAGE_HREF: Record<ManageTarget, string> = { providers: '/saglayicilar', login: '/entegrasyonlar#giris', deliveries: '/gonderimler', system: '/sistem' };
 /** Bağlantının yönetildiği ekran; sunucu ayarından gelenlerin panelde ekranı yoktur. */
 export const MANAGED_IN: Partial<Record<IntegrationId, ManageTarget>> = {
-  offers: 'providers', sms: 'login', admin_google: 'login', admin_apple: 'login', email: 'deliveries', push: 'deliveries', iys: 'deliveries', weather: 'system', earthquakes: 'system', routing: 'system',
+  offers: 'providers', sms: 'login', admin_google: 'login', admin_apple: 'login', email: 'deliveries', push: 'deliveries', iys: 'deliveries', weather: 'system', air_quality: 'system', marine: 'system', earthquakes: 'system', routing: 'system',
 };
 
 export const STATE_TONE: Record<IntegrationStatus['state'], Tone> = { ok: 'pos', failing: 'neg', down: 'neg', idle: 'neutral', off: 'neutral', unknown: 'warn' };

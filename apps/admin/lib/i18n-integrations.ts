@@ -34,6 +34,8 @@ export const integrationsTr = {
   services: { api: 'Uygulama sunucusu', worker: 'Arka plan işçisi', admin: 'Panel sunucusu' },
   items: {
     weather: { name: 'Hava durumu', what: 'Aramada ve tesis sayfasında tahmin. Yanıt gelmezse öneri havasız sıralanır.' },
+    air_quality: { name: 'Hava kalitesi', what: 'Tesis sayfasında hava kalitesi ve polen. Yanıt gelmezse bölüm boş görünür; arama etkilenmez.' },
+    marine: { name: 'Deniz', what: 'Deniz kenarındaki tesislerde dalga ve su sıcaklığı. Yanıt gelmezse bölüm boş görünür.' },
     earthquakes: { name: 'Deprem', what: 'Doğa uyarılarına otomatik düşen depremler. Yanıt gelmezse bir sonraki yarım saatte yeniden sorulur.' },
     routing: { name: 'Yol süresi', what: 'Arabayla gidiş süresi. Yanıt gelmezse yaklaşık süre kullanılır.' },
     offers: { name: 'Ürün sağlayıcısı', what: 'Tur ve aktivite ürünleri, fiyat ve satış bildirimi.' },
@@ -157,6 +159,8 @@ export const integrationsEn: typeof integrationsTr = {
   services: { api: 'App server', worker: 'Background worker', admin: 'Panel server' },
   items: {
     weather: { name: 'Weather', what: 'Forecast in search and on place pages. Without it, suggestions are ranked without weather.' },
+    air_quality: { name: 'Air quality', what: 'Air quality and pollen on place pages. Without it the section stays empty; search is not affected.' },
+    marine: { name: 'Sea', what: 'Waves and water temperature for places by the sea. Without it the section stays empty.' },
     earthquakes: { name: 'Earthquakes', what: 'Earthquakes added to nature alerts automatically. If there is no answer, it asks again half an hour later.' },
     routing: { name: 'Driving time', what: 'Time to a place by car. Without it, an approximate time is used.' },
     offers: { name: 'Product provider', what: 'Tour and activity products, prices and sale reports.' },

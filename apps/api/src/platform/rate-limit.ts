@@ -114,6 +114,8 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   edge: { windows: [{ limit: 120, windowSeconds: 60 }], onStoreError: 'allow' },
   // PLC-04 AC2 (43-api §7 `report`): kapıda aktör ya da IP başına genel tavan; aktör + tesis başına günde 3
   // servis içinde `report-place` ile sayılır (veritabanı tetikleyicisi kayan 24 saatle ikinci bariyer).
+  // AI-06: IP başına dakikada 20, günde 200 soru (Varsayım). Yazdığı yalnız konu sayacı; depo yoksa ret (sayaç şişirilemez).
+  'place-question': { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 200, windowSeconds: 86_400 }], onStoreError: 'deny' },
   report: { windows: [{ limit: 10, windowSeconds: 3_600 }, { limit: 30, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'report-place': { windows: [{ limit: 3, windowSeconds: 86_400 }], onStoreError: 'deny' },
   write: { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },

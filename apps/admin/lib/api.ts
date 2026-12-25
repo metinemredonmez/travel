@@ -35,6 +35,7 @@ export type IysDelivery = AdminSchemas['IysDelivery'];
 export type AnalyticsSummary = AdminSchemas['AnalyticsSummary'];
 export type AnalyticsEventTotals = AnalyticsSummary['events'][number];
 export type SearchDemand = AdminSchemas['SearchDemand'];
+export type PlaceQuestionReport = AdminSchemas['PlaceQuestionReport'];
 export type DemandRow = AdminSchemas['DemandRow'];
 // ADM-01, ADM-02, ADM-03: tesisler (A-02, A-03), dört göz (A-04), belge doğrulama (A-05), medya (A-07).
 export type CatalogOptions = AdminSchemas['CatalogOptions'];
@@ -393,6 +394,7 @@ export const api = {
   analyticsSummary: (q: { weeks: number; days: number }) =>
     call<AnalyticsSummary>('GET', `/admin/v1/analytics/summary?${qs({ weeks: String(q.weeks), days: String(q.days) })}`),
   searchDemand: (days: number) => call<SearchDemand>('GET', `/admin/v1/analytics/demand?${qs({ days: String(days) })}`),
+  placeQuestions: (days: number) => call<PlaceQuestionReport>('GET', `/admin/v1/analytics/place-questions?${qs({ days: String(days) })}`),
   // A-02, A-03 Tesisler (ADM-01). Yazılan değer taslağa gider; yayın ancak onaylı revizyonla değişir (ADM-02).
   catalogOptions: () => call<CatalogOptions>('GET', '/admin/v1/catalog/options'),
   places: (q: PlaceQuery) => call<Page<AdminPlace>>('GET', `/admin/v1/places?${qs({ ...q, limit: '50' })}`),

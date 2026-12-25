@@ -1,4 +1,4 @@
-// /admin/v1/analytics/* — operationId adminGetAnalyticsSummary, adminGetSearchDemand (A-20 Raporlar; ADM-10, PLT-01,
+// /admin/v1/analytics/* — operationId adminGetAnalyticsSummary, adminGetSearchDemand, adminGetPlaceQuestions (A-20 Raporlar; ADM-10, PLT-01,
 // G-16). Yalnız toplu sayı: migrator sahipli fonksiyonlar (0071) kişi, plan, takma kimlik ve konum hücresi döndürmez;
 // talep haritasında üçten az araması olan satır tek başına görünmez (DAT-01).
 import { Controller, Get, Inject, Query, Res } from '@nestjs/common';
@@ -42,13 +42,29 @@ export interface SearchDemandView {
   generatedAt: string;
   days: number;
   minGroupSize: number;
-  totals: { searches: number; empty: number; uncovered: number; group: number };
+  totals: { searches: number; empty: number; uncovered: number; group: number; savedSearches: number };
   daily: { day: string; searches: number; empty: number }[];
   origins: DemandRowView[];
   regions: DemandRowView[];
   vibes: DemandRowView[];
   accommodation: DemandRowView[];
   drive: DemandRowView[];
+}
+
+export interface PlaceQuestionReportView {
+  generatedAt: string;
+  days: number;
+  totals: { asked: number; answered: number; unanswered: number };
+  topics: { topic: string; asked: number; unanswered: number }[];
+  places: { placeId: string; placeName: string; topic: string; asked: number; unanswered: number }[];
+}
+
+interface QuestionRow {
+  place_id: string | null;
+  place_name: string | null;
+  topic: string;
+  asked: number;
+  unanswered: number;
 }
 
 interface CounterRow {
@@ -146,14 +162,23 @@ export class AnalyticsController {
     const errors: FieldError[] = [];
     const days = intQuery(raw, 'days', 1, 30, 30, errors);
     if (errors.length > 0) throw fail(errors);
-    const { rows } = await sql<DemandDbRow>`SELECT * FROM platform.admin_search_demand(${days}::int, ${DEMAND_MIN_GROUP}::int)`.execute(this.db);
+    const [{ rows }, saved] = await Promise.all([
+      sql<DemandDbRow>`SELECT * FROM platform.admin_search_demand(${days}::int, ${DEMAND_MIN_GROUP}::int)`.execute(this.db),
+      sql<{ n: number }>`SELECT platform.admin_saved_search_count() AS n`.execute(this.db),
+    ]);
     const total = rows.find((r) => r.dim === 'total');
     res.setHeader('Cache-Control', 'private, no-store');
     return {
       generatedAt: new Date().toISOString(),
       days,
       minGroupSize: DEMAND_MIN_GROUP,
-      totals: { searches: total?.searches ?? 0, empty: total?.empty ?? 0, uncovered: total?.uncovered ?? 0, group: total?.extra ?? 0 },
+      totals: {
+        searches: total?.searches ?? 0,
+        empty: total?.empty ?? 0,
+        uncovered: total?.uncovered ?? 0,
+        group: total?.extra ?? 0,
+        savedSearches: saved.rows[0]?.n ?? 0,
+      },
       daily: rows
         .filter((r) => r.dim === 'day')
         .map((r) => ({ day: r.key, searches: r.searches, empty: r.empty }))
@@ -163,6 +188,31 @@ export class AnalyticsController {
       vibes: rowsOf(rows, 'vibe'),
       accommodation: rowsOf(rows, 'accommodation'),
       drive: rowsOf(rows, 'drive'),
+    };
+  }
+
+  /** Tesis sorularının konuları (AI-06): hangi bilgi soruluyor, hangisi kayıtta yok. Soru metni hiçbir yerde yok. */
+  @Get('place-questions')
+  @AllowedQuery('days')
+  async placeQuestions(@Query() raw: Record<string, unknown>, @Res({ passthrough: true }) res: Response): Promise<PlaceQuestionReportView> {
+    const errors: FieldError[] = [];
+    const days = intQuery(raw, 'days', 1, 90, 30, errors);
+    if (errors.length > 0) throw fail(errors);
+    const { rows } = await sql<QuestionRow>`SELECT * FROM platform.admin_place_questions(${days}::int)`.execute(this.db);
+    const topics = rows
+      .filter((r) => r.place_id === null)
+      .map((r) => ({ topic: r.topic, asked: r.asked, unanswered: r.unanswered }))
+      .sort((a, b) => b.asked - a.asked || a.topic.localeCompare(b.topic));
+    const sum = (key: 'asked' | 'unanswered'): number => topics.reduce((n, t) => n + t[key], 0);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return {
+      generatedAt: new Date().toISOString(),
+      days,
+      totals: { asked: sum('asked'), answered: sum('asked') - sum('unanswered'), unanswered: sum('unanswered') },
+      topics,
+      places: rows
+        .flatMap((r) => (r.place_id === null || r.place_name === null ? [] : [{ placeId: r.place_id, placeName: r.place_name, topic: r.topic, asked: r.asked, unanswered: r.unanswered }]))
+        .sort((a, b) => b.unanswered - a.unanswered || b.asked - a.asked || a.placeName.localeCompare(b.placeName, 'tr')),
     };
   }
 }

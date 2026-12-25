@@ -152,6 +152,9 @@ Personalar kullanıcı araştırmasına değil Faz 0–1 bulgularına dayanan **
 | | Boş sonuçta gevşetme önerileri | M | RAD-09 | radar |
 | | Harita görünümü | S | RAD-10 | web/mobil |
 | | Arama geçmişi ve kayıtlı arama | C | RAD-11 | radar |
+| | Gökyüzü, hava kalitesi ve deniz | C | WX-03 | weather |
+| | Rezervasyon mesajından taslak | C | AI-05 | trips |
+| | Tesis soru-cevabı | C | AI-06 | catalog |
 | | "Sürpriz yap" (rastgele iyi skorlu plan) | C | RAD-12 | radar |
 | | Uzun hafta sonu ve bayram takvimi | S | RAD-13 | radar, catalog |
 | | Toplu taşıma ile menzil | W | — | — |
@@ -383,7 +386,26 @@ Kullanıcı olarak çıkış noktamı haritadan, ilçe adından ya da cihaz konu
 - AC1: Planlar haritada pin olarak; çıkış noktasının menzil sınırı (isokron) yarı saydam alan olarak gösterilir.
 - AC2: Altlık haritada OSM atfı görünür ([10-api-feasibility.md](10-api-feasibility.md) B; ODbL atıf yükümlülüğü).
 
-**RAD-11 — Kayıtlı arama (C)**, **RAD-12 — Sürpriz yap (C):** MVP sonrasına bırakılabilir. Sürpriz, skor ≥ 70 olan planlar arasından rastgele seçer.
+**RAD-11 — Kayıtlı arama (C)** (25.12.2026)
+- AC1: Kullanıcı kendi aramasını adıyla saklar; en çok 20 kayıt. Sorgu sunucudaki aramadan kopyalanır, çıkış noktası yaklaşık hücredir (İL-10).
+- AC2: Tarihi geçmiş kayıt, haftanın aynı günlerine kaydırılarak yeniden aranabilir; arama kendiliğinden çalışmaz.
+- AC3: Son aramalar 30 gün görünür. Kayıtlar yalnız sahibine açıktır, veri dökümünde yer alır, hesapla birlikte silinir. Panel yalnız toplam sayıyı görür.
+
+**RAD-12 — Sürpriz yap (C)** (25.12.2026)
+- AC1: Aramanın kendi sonuçları içinden skoru 70 ve üstü bir planı rastgele seçer; yeni plan üretmez. Gösterilen plan bir daha gelmez.
+
+**WX-03 — Gökyüzü, hava kalitesi ve deniz (C)** (25.12.2026)
+- AC1: Gün batımı, karanlık ve ay evresi sunucuda hesaplanır; sağlayıcıya bağlı değildir. Yıldız gözlemi uygunluğu bulut, ay ve karanlıktan çıkar.
+- AC2: Hava kalitesi ve polen yalnız sağlayıcının verdiği günler için gösterilir; deniz yalnız deniz kenarındaki tesiste. Veri yoksa bölüm boş kalır, değer uydurulmaz. Sağlık önerisi verilmez.
+
+**AI-05 — Rezervasyon mesajından taslak (C)** (25.12.2026)
+- AC1: Yapıştırılan Türkçe mesajdan giriş, çıkış, kişi, tutar, kapora ve son günler okunur; her alanın metindeki dayanağı gösterilir. Bulunamayan alan boş kalır.
+- AC2: Hiçbir şey kendiliğinden kaydedilmez. Metin saklanmaz, loglanmaz ve dil modeline gitmez. Ekran görüntüsü ve PDF okuma bu sürümde yok.
+
+**AI-06 — Tesis soru-cevabı (C)** (25.12.2026)
+- AC1: Yanıt yalnız doğrulanmış tesis alanlarından gelir; kaynağı ve doğrulama tarihi yazılır. Metin üretilmez.
+- AC2: Kayıtta olmayan bilgiye "bilmiyoruz" denir ve tesise sorulması önerilir. "Yok" yalnız öyle doğrulanmışsa söylenir.
+- AC3: Soru metni ve soran kişi tutulmaz. Panel (A-20) konu başına sayıyı ve hangi tesiste neyin eksik olduğunu gösterir.
 
 **RAD-13 — Uzun hafta sonu ve bayram takvimi (S)** (25.12.2026)
 - AC1: Resmî tatiller, dinî bayramlar ve idari izinler tek takvimde durur; panelden (A-24) girilir, düzeltilir ve iptal edilir. Her satırın kaynağı yazılır. Dinî bayram tarihi hesaplanmaz: Diyanet takviminden elle girilir; girilmemiş yıl panelde uyarı olarak görünür.

@@ -70,10 +70,30 @@ export function forecastBody(lat: number, lon: number, opts: { days?: number; sp
   };
 }
 
+/** `/v1/air-quality` ve `/v1/marine` yanıtı (belgeler: open-meteo.com/en/docs/air-quality-api, /marine-weather-api; erişim 25.12.2026). */
+export function surroundingBody(path: string, lat: number, lon: number): Record<string, unknown> {
+  const start = Date.parse(`${istanbulDate(Date.now())}T00:00:00+03:00`) / 1_000;
+  const time = Array.from({ length: (path === '/v1/marine' ? 8 : 5) * 24 }, (_, i) => start + i * 3_600);
+  const column = (v: (hour: number) => number | null) => time.map((_, i) => v(i % 24));
+  const hourly =
+    path === '/v1/marine'
+      ? { wave_height: column((h) => (h === 15 ? 0.84 : 0.3)), sea_surface_temperature: column(() => 21.4) }
+      : {
+          european_aqi: column((h) => 20 + h), grass_pollen: column((h) => (h === 10 ? 12.5 : 0)), alder_pollen: column(() => null), birch_pollen: column(() => 0),
+          mugwort_pollen: column(() => 0), olive_pollen: column(() => 0), ragweed_pollen: column(() => 0),
+        };
+  return { latitude: lat + 0.02, longitude: lon - 0.03, utc_offset_seconds: 10800, timezone: 'Europe/Istanbul', hourly: { time, ...hourly } };
+}
+
 export type StubMode = 'ok' | 'http500' | 'slow' | 'invalid' | 'html';
 
 export class OpenMeteoStub {
   readonly requests: URLSearchParams[] = [];
+
+  /** Hava kalitesi ve deniz istekleri; ayrı sayılır, `surroundings` 'http500' ise ikisi de hata döner. */
+  readonly surroundingCalls: URL[] = [];
+
+  surroundings: 'ok' | 'http500' = 'ok';
 
   mode: StubMode = 'ok';
 
@@ -97,6 +117,13 @@ export class OpenMeteoStub {
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://stub');
+    if (url.pathname === '/v1/air-quality' || url.pathname === '/v1/marine') {
+      this.surroundingCalls.push(url);
+      const [la, lo] = [Number(url.searchParams.get('latitude')), Number(url.searchParams.get('longitude'))];
+      const ok = this.surroundings === 'ok';
+      res.writeHead(ok ? 200 : 500, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(ok ? surroundingBody(url.pathname, la, lo) : { error: true }));
+      return;
+    }
     this.requests.push(url.searchParams);
     if (url.pathname !== '/v1/forecast') {
       res.writeHead(404).end();

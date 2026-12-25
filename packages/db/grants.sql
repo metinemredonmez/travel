@@ -166,6 +166,9 @@ GRANT SELECT (id, slug, name) ON catalog.v_published_region TO app_worker;
 -- Tatil takvimi (0085): api uzun hafta sonu ve bayram gecesi fiyatı, worker AI referans paketi için; yalnız etkin satırlar.
 GRANT SELECT ON catalog.v_holiday TO app_api, app_worker;
 GRANT SELECT ON catalog.v_published_booking_policy TO app_api;
+-- Tesis soru-cevabı (0088, AI-06): tarihli "var / yok" bilgisi okunur; sayaç yalnız fonksiyonla artar, api tabloyu okuyamaz.
+GRANT SELECT ON catalog.v_published_place_fact TO app_api;
+GRANT EXECUTE ON FUNCTION catalog.record_place_question(uuid, text[], text[]) TO app_api;
 -- Doğa uyarıları (0086, WX-02): api yalnız yayındaki tesisi ilgilendiren etkin uyarıyı okur; worker depremleri fonksiyonla yazar.
 GRANT SELECT ON catalog.v_place_nature_alert TO app_api;
 GRANT EXECUTE ON FUNCTION catalog.record_earthquakes(jsonb) TO app_worker;
@@ -204,6 +207,9 @@ GRANT INSERT (actor_kind, user_id, trip_id, source, origin_cell_id, origin_distr
               relaxations, data_as_of, request_id, group_summary, result_cap)
   ON radar.radar_search TO app_api;
 GRANT EXECUTE ON FUNCTION radar.purge_expired_searches(integer) TO app_worker;
+-- Kayıtlı arama (0088, RAD-11): satır politikasıyla yalnız sahibinin satırları; güncelleme ucu yok, oluşturma anı veritabanında.
+GRANT SELECT, DELETE ON radar.saved_search TO app_api;
+GRANT INSERT (user_id, name, origin_cell_id, origin_district_id, time_window, query) ON radar.saved_search TO app_api;
 
 -- Radar planları (RAD-B; 41 §16 matrisi: api SI). api planı aramayla aynı transaction'da ekler ve okur;
 -- güncelleyemez, silemez (satır kapsamı ve "aynı transaction" kuralı politikada, 0013). Oluşturma anını veritabanı
@@ -616,7 +622,8 @@ GRANT EXECUTE ON FUNCTION identity.admin_iys_command(uuid, uuid, text, text, tex
   identity.admin_marketing_lookup(uuid, text, text, inet) TO app_admin;
 -- ADM-10 parça 3 (0071, A-20): analitik ve talep yalnız toplu sayı döndüren fonksiyonlarla; tablolara yetki yok.
 GRANT EXECUTE ON FUNCTION platform.admin_north_star(integer), platform.admin_analytics_counters(integer),
-  platform.admin_analytics_consented(integer), platform.admin_search_demand(integer, integer) TO app_admin;
+  platform.admin_analytics_consented(integer), platform.admin_search_demand(integer, integer),
+  platform.admin_saved_search_count(), platform.admin_place_questions(integer) TO app_admin;
 -- ADM-01, ADM-02, ADM-03 (0072; AZ-05, BUS-01): panel yayın tablolarını yalnız okur. Taslak güncellenir (sürüm ve düzenleyen
 -- tetikleyicide), satır fonksiyonla açılır. Yayına geçiş, karar, belge doğrulama, fiyat ve yayından kaldırma yalnız
 -- migrator sahipli fonksiyonlarla; fonksiyon aktörü oturumdan çözer. Medya: yükleme bileti eklenir, yükleme anı ve

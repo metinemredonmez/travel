@@ -169,6 +169,15 @@ const APP_API_PRIVILEGES = [
   'platform.setting:SELECT',
   'radar.radar_search:SELECT',
   'radar.ranking_version:SELECT',
+  // Kayıtlı arama (0088; RAD-11): satır düzeyi güvenlikle; güncelleme yok, kimlik ve oluşturma anı yazılamaz.
+  'radar.saved_search(name):INSERT',
+  'radar.saved_search(origin_cell_id):INSERT',
+  'radar.saved_search(origin_district_id):INSERT',
+  'radar.saved_search(query):INSERT',
+  'radar.saved_search(time_window):INSERT',
+  'radar.saved_search(user_id):INSERT',
+  'radar.saved_search:DELETE',
+  'radar.saved_search:SELECT',
   'schema:radar:USAGE',
   'radar.radar_search(actor_kind):INSERT',
   'radar.radar_search(user_id):INSERT',
@@ -266,6 +275,9 @@ const APP_API_PRIVILEGES = [
   'catalog.v_holiday:SELECT',
   'catalog.v_place_nature_alert:SELECT',
   'catalog.v_published_booking_policy:SELECT',
+  // Tesis soru-cevabı (0088; AI-06): tarihli "var / yok" bilgisi; sayaç yalnız fonksiyonla artar, tablosu okunamaz.
+  'catalog.v_published_place_fact:SELECT',
+  'function:catalog.record_place_question(uuid,text[],text[]):EXECUTE',
   // Üretim koruması (41 §18.4): sayımı tabloya erişmeden okur.
   'function:catalog.synthetic_place_count():EXECUTE',
   // Sürüş süresi (GEO-02): ıskada motor sonucu yazılır ve çıkış hücresi işaretlenir; silme yalnız worker'da.
@@ -1324,6 +1336,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(*)::integer FROM platform.job_command WHERE reason LIKE '[TEST]%') AS commands,
                 (SELECT count(*)::integer FROM platform.analytics_event) AS events,
                 (SELECT count(*)::integer FROM radar.radar_search WHERE request_id LIKE 'synthetic-%') AS searches,
+                (SELECT count(*)::integer FROM radar.saved_search) AS saved_searches,
+                (SELECT count(DISTINCT topic)::integer FROM catalog.place_question_count WHERE unanswered > 0) AS question_topics,
                 (SELECT count(*)::integer FROM outbound.affiliate_partner) AS partners,
                 (SELECT count(DISTINCT status)::integer FROM outbound.domain_request) AS domain_requests,
                 (SELECT count(*)::integer FROM outbound.outbound_click) AS clicks,
@@ -1365,6 +1379,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.deepEqual([first['reports'], first['sla_states']], [14, 6]);
   // Doğa uyarıları (0086): her tür örnekte; biri kaldırılmış, biri süresi geçmiş.
   assert.deepEqual([first['nature_alerts'], first['nature_kinds']], [6, 5]);
+  // Kayıtlı arama ve tesis soruları (0088): dokuz konunun hepsinde yanıtsız kalan soru var.
+  assert.deepEqual([first['saved_searches'], first['question_topics']], [3, 9]);
   // Kapalı beta (0079): kodun ve kaydın her durumu örnekte var; bir sıralama taslağı.
   assert.deepEqual([first['codes'], first['code_states'], first['waitlist'], first['waitlist_states'], first['drafts']], [8, 4, 9, 3, 1]);
   // Destek (0080): iki kez katılmış misafirli bir plan, iki harcama ve destekten silinmesi planlanmış bir hesap.
@@ -13094,4 +13110,108 @@ test('Pazarlama izni işletmesi ve telefon bildirimi (0087; G-07, G-26, G-28; AZ
   }
   await clearOperationRows();
   await seed();
+});
+
+test('Kayıtlı arama ve tesis soruları (0088; RAD-11, AI-06; AZ-01, AZ-02, INP-01, LOG-02, RES-01): satır yalnız sahibinin; en çok 20; dökümde var, hesapla gider; tarihli bilgi yalnız yayındaki tesisten; sayaçta metin ve kişi yok; geri alınabilir', async () => {
+  await seed();
+  const run = randomUUID().slice(0, 8);
+  const person = async (label: string): Promise<string> =>
+    (await query<{ id: string }>(migratorUrl, `INSERT INTO identity.app_user (email_normalized, email_verified_at, display_name, signup_via) VALUES ('${label}.${run}@example.test', now(), '${label}', 'admin_seed') RETURNING id`))[0]?.id ?? '';
+  const [a, b] = [await person('kayit-a'), await person('kayit-b')];
+  const body = `'{"maxDriveMinutes":180,"party":{"adults":2},"budget":null,"stay":null,"vibe":[],"regionIds":[],"limit":10}'::jsonb`;
+  const range = `tstzrange('2027-05-15T06:00:00Z', '2027-05-16T15:00:00Z', '[)')`;
+  const insert = (user: string, name = 'Göl', cell: string = KADIKOY_CELL, window = range, q = body) =>
+    `INSERT INTO radar.saved_search (user_id, name, origin_cell_id, time_window, query) VALUES ('${user}', ${name.includes("'") ? name : `'${name}'`}, ${cell}, ${window}, ${q})`;
+
+  // 1. Sahiplik (AZ-01, AZ-02): kimliksiz hiçbir şey görmez; başkası adına yazılamaz, başkasının satırı görünmez ve silinemez.
+  await query(migratorUrl, insert(b, 'B araması'));
+  assert.deepEqual((await asApiUser(null, (c) => c.query('SELECT id FROM radar.saved_search'))).rows, []);
+  await asApiUser(a, (c) => c.query(insert(a)));
+  await assert.rejects(asApiUser(a, (c) => c.query(insert(b, 'Sahte'))), /row-level security/);
+  assert.deepEqual((await asApiUser(a, (c) => c.query<{ name: string }>('SELECT name FROM radar.saved_search'))).rows, [{ name: 'Göl' }]);
+  assert.equal((await asApiUser(a, (c) => c.query(`DELETE FROM radar.saved_search WHERE user_id = '${b}'`))).rowCount, 0);
+  await assert.rejects(asApiUser(a, (c) => c.query(`UPDATE radar.saved_search SET name = 'x'`)), /permission denied/);
+  for (const url of [workerUrl, adminUrl]) await assert.rejects(query(url, 'SELECT 1 FROM radar.saved_search'), /permission denied/);
+
+  // 2. Biçim (INP-01): ad, hücre, pencere ve gövde veritabanında da sınırlı.
+  for (const [sql, constraint] of [
+    [insert(a), 'saved_search_name_uq'],
+    [insert(a, "''"), 'saved_search_name_ck'],
+    [insert(a, "' Göl'"), 'saved_search_name_ck'],
+    [insert(a, "'yön' || chr(8238)"), 'saved_search_name_ck'],
+    [insert(a, 'x'.repeat(61)), 'saved_search_name_ck'],
+    [insert(a, 'Hücre', '12345'), 'saved_search_cell_ck'],
+    [insert(a, 'Boş', KADIKOY_CELL, `'empty'::tstzrange`), 'saved_search_window_ck'],
+    [insert(a, 'Açık uçlu', KADIKOY_CELL, `tstzrange(now(), NULL)`), 'saved_search_window_ck'],
+    [insert(a, 'Uzun', KADIKOY_CELL, `tstzrange(now(), now() + interval '5 days')`), 'saved_search_window_ck'],
+    [insert(a, 'Dizi', KADIKOY_CELL, range, `'[]'::jsonb`), 'saved_search_query_ck'],
+    [insert(a, 'Eksik', KADIKOY_CELL, range, `'{"party":{}}'::jsonb`), 'saved_search_query_ck'],
+    [insert(a, 'Büyük', KADIKOY_CELL, range, `${body} || jsonb_build_object('x', repeat('y', 9000))`), 'saved_search_query_ck'],
+  ] as const) {
+    await assert.rejects(query(migratorUrl, sql), violates(constraint), constraint);
+  }
+
+  // 3. Sınır yarışta da 20 (RES-01).
+  const burst = await Promise.allSettled(Array.from({ length: 22 }, (_, i) => asApiUser(a, (c) => c.query(insert(a, `Yarış ${i}`)))));
+  assert.equal(burst.filter((x) => x.status === 'fulfilled').length, 19);
+  for (const x of burst) if (x.status === 'rejected') assert.ok(violates('saved_search_limit_ck')(x.reason));
+
+  // 4. Veri dökümü ve silme (ACC-07); panel yalnız sayıyı görür.
+  const [doc] = await query<{ d: { savedSearches: Record<string, unknown>[]; mobileSessions: unknown[] } }>(migratorUrl, `SELECT identity.data_export_document('${b}') AS d`);
+  assert.equal(doc?.d.savedSearches.length, 1);
+  assert.deepEqual(Object.keys(doc?.d.savedSearches[0] ?? {}).sort(), ['createdAt', 'districtId', 'name', 'originCellId', 'query', 'windowEnd', 'windowStart']);
+  assert.deepEqual(doc?.d.mobileSessions, []);
+  const count = async () => (await query<{ n: number }>(adminUrl, 'SELECT platform.admin_saved_search_count() AS n'))[0]?.n;
+  const before = (await count()) ?? 0;
+  await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${b}'`);
+  assert.equal(await count(), before - 1);
+  await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${a}'`);
+
+  // 5. Tarihli bilgi yalnız yayındaki tesisten.
+  await inRollback(async ({ q, fail }) => {
+    const [place] = await q<{ id: string }>('SELECT place_id AS id FROM catalog.v_published_place_fact LIMIT 1');
+    assert.ok(place);
+    const facts = () => q<{ tag_code: string; value: boolean; observed_at: Date }>(`SELECT tag_code, value, observed_at FROM catalog.v_published_place_fact WHERE place_id = '${place.id}' ORDER BY tag_code`);
+    const all = await facts();
+    assert.equal((await q('SELECT 1 FROM catalog.v_published_place_fact f WHERE NOT EXISTS (SELECT 1 FROM catalog.v_published_place p WHERE p.id = f.place_id)')).length, 0);
+    assert.ok(all.every((f) => f.observed_at instanceof Date && typeof f.value === 'boolean'));
+
+    // 6. Sayaç (LOG-02): gün, tesis ve konu başına tek satır; aynı konu iki listede gelirse bir kez sayılır.
+    const ask = (yes: string, no: string, id = place.id) => `SELECT catalog.record_place_question('${id}', '${yes}', '${no}')`;
+    await q('DELETE FROM catalog.place_question_count');
+    await q(`INSERT INTO catalog.place_question_count VALUES (current_date - 400, '${place.id}', 'pets', 3, 1)`);
+    await q(ask('{pets,parking}', '{wifi}'));
+    await q(ask('{}', '{pets,pets}'));
+    await q(ask('{pets}', '{}', randomUUID()));
+    assert.deepEqual(await q('SELECT topic, asked, unanswered FROM catalog.place_question_count ORDER BY topic'), [
+      { topic: 'parking', asked: 1, unanswered: 0 },
+      { topic: 'pets', asked: 2, unanswered: 1 },
+      { topic: 'wifi', asked: 1, unanswered: 1 },
+    ]);
+    for (const bad of [ask('{}', '{}'), ask('{a,b,c}', '{d,e}'), `SELECT catalog.record_place_question('${place.id}', NULL, '{pets}')`]) assert.match(await fail(bad), /^22023/);
+    assert.match(await fail(ask('{"Serbest metin?"}', '{}')), /^23514/);
+    const report = await q<{ place_id: string | null; topic: string; asked: number; unanswered: number }>('SELECT place_id, topic, asked, unanswered FROM platform.admin_place_questions(30) ORDER BY place_id NULLS FIRST, topic');
+    assert.deepEqual(report.map((r) => [r.place_id === null, r.topic, r.asked, r.unanswered]), [
+      [true, 'parking', 1, 0], [true, 'pets', 2, 1], [true, 'wifi', 1, 1], [false, 'pets', 2, 1], [false, 'wifi', 1, 1],
+    ]);
+    for (const n of ['0', '91', 'NULL']) assert.match(await fail(`SELECT * FROM platform.admin_place_questions(${n})`), /^22023/);
+  });
+  assert.deepEqual(
+    (await query<{ c: string }>(migratorUrl, `SELECT column_name AS c FROM information_schema.columns WHERE table_schema = 'catalog' AND table_name = 'place_question_count' ORDER BY ordinal_position`)).map((r) => r.c),
+    ['day', 'place_id', 'topic', 'asked', 'unanswered'],
+  );
+  for (const url of [apiUrl, workerUrl, adminUrl]) await assert.rejects(query(url, 'SELECT 1 FROM catalog.place_question_count'), /permission denied/);
+  for (const url of [workerUrl, adminUrl]) await assert.rejects(query(url, `SELECT catalog.record_place_question('${randomUUID()}', '{pets}', '{}')`), /permission denied/);
+  for (const url of [apiUrl, workerUrl]) {
+    await assert.rejects(query(url, 'SELECT * FROM platform.admin_place_questions(7)'), /permission denied/);
+    await assert.rejects(query(url, 'SELECT platform.admin_saved_search_count()'), /permission denied/);
+  }
+  await query(adminUrl, 'SELECT * FROM platform.admin_place_questions(90)');
+
+  // 7. Geri alma: döküm eski biçimine döner.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 88).length);
+  const [back] = await query(migratorUrl, `SELECT to_regclass('radar.saved_search')::text AS t, to_regclass('catalog.place_question_count')::text AS c, identity.data_export_document('${randomUUID()}') ? 'savedSearches' AS s`);
+  assert.deepEqual(back, { t: null, c: null, s: false });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
 });

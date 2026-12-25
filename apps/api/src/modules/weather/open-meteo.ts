@@ -103,18 +103,17 @@ async function readLimited(res: Response, signal: AbortSignal): Promise<string> 
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** Tek hücre için tahmin. `timeoutMs` bağlantı + gövde okumanın toplam süresi. */
-export async function fetchOpenMeteo(
-  config: WeatherConfig,
-  cell: WeatherCell,
-  opts: { timeoutMs: number; signal?: AbortSignal; now?: () => Date },
-): Promise<Forecast> {
+/**
+ * Open-Meteo'ya tek GET (tahmin, hava kalitesi, deniz). Adresi çağıran sabit parçalardan kurar. `timeoutMs` bağlantı + gövde
+ * okumanın toplam süresi. Dönen değer doğrulanmamış JSON'dur.
+ */
+export async function getOpenMeteoJson(url: URL, opts: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown> {
   const signals = [AbortSignal.timeout(opts.timeoutMs)];
   if (opts.signal) signals.push(opts.signal);
   const signal = AbortSignal.any(signals);
   let res: Response;
   try {
-    res = await fetch(forecastUrl(config, cell), {
+    res = await fetch(url, {
       method: 'GET',
       headers: { accept: 'application/json' },
       redirect: 'error',
@@ -138,11 +137,19 @@ export async function fetchOpenMeteo(
     if (err instanceof WeatherProviderError) throw err;
     throw new WeatherProviderError(signal.aborted ? 'timeout' : 'network');
   }
-  let body: unknown;
   try {
-    body = JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch {
     throw new WeatherProviderError('bad_response');
   }
+}
+
+/** Tek hücre için tahmin. */
+export async function fetchOpenMeteo(
+  config: WeatherConfig,
+  cell: WeatherCell,
+  opts: { timeoutMs: number; signal?: AbortSignal; now?: () => Date },
+): Promise<Forecast> {
+  const body = await getOpenMeteoJson(forecastUrl(config, cell), opts);
   return parseOpenMeteo(body, cell, (opts.now ?? (() => new Date()))());
 }

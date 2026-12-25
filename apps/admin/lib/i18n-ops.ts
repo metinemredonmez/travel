@@ -153,7 +153,7 @@ export interface OpsMessages {
   analyticsPage: {
     title: string;
     sub: string;
-    tabs: Record<'olcum' | 'talep', string>;
+    tabs: Record<'olcum' | 'talep' | 'sorular', string>;
     northStar: string;
     northStarSub: string;
     thisWeek: string;
@@ -196,6 +196,21 @@ export interface OpsMessages {
     emptyDemand: string;
     noSearches: string;
     day: string;
+    savedSearches: string;
+    savedSearchesSub: string;
+    asked: string;
+    answered: string;
+    unanswered: string;
+    askedShare: (p: string) => string;
+    topics: string;
+    topicsSub: string;
+    topic: string;
+    gaps: string;
+    gapsSub: string;
+    place: string;
+    noGaps: string;
+    noQuestions: string;
+    questionNote: string;
   };
 }
 
@@ -376,8 +391,8 @@ export const opsTr: OpsMessages = {
   },
   analyticsPage: {
     title: 'Analitik',
-    sub: 'Haftalık kararlar, ürün ölçümleri ve arama talebi.',
-    tabs: { olcum: 'Ürün ölçümleri', talep: 'Talep haritası' },
+    sub: 'Haftalık kararlar, ürün ölçümleri, arama talebi ve tesislere sorulanlar.',
+    tabs: { olcum: 'Ürün ölçümleri', talep: 'Talep haritası', sorular: 'Tesis soruları' },
     northStar: 'Haftalık kararlaşan plan',
     northStarSub: 'O hafta tarihi ve yeri kesinleşen, en az üç kişinin geliyorum dediği grup planları.',
     thisWeek: 'Bu hafta',
@@ -420,6 +435,21 @@ export const opsTr: OpsMessages = {
     emptyDemand: 'Bu aralıkta yeterli arama yok.',
     noSearches: 'Bu aralıkta arama yapılmadı. Uygulamada arama yapıldıkça burası dolar.',
     day: 'Gün',
+    savedSearches: 'Kayıtlı arama',
+    savedSearchesSub: 'Şu an saklı olan; aralığa bağlı değil.',
+    asked: 'Sorulan',
+    answered: 'Yanıtlanan',
+    unanswered: 'Bilgisi olmayan',
+    askedShare: (p) => `soruların %${p}`,
+    topics: 'Neler soruluyor',
+    topicsSub: 'Çubuğun koyu parçası yanıt veremediğimiz sorular.',
+    topic: 'Konu',
+    gaps: 'Eksik bilgiler',
+    gapsSub: 'Sorulup kayıtta bulunmayan bilgi. Tesisi açıp tamamlayın.',
+    place: 'Tesis',
+    noGaps: 'Bu aralıkta yanıtsız kalan soru yok.',
+    noQuestions: 'Bu aralıkta soru sorulmadı.',
+    questionNote: 'Yalnız konu sayılır; soru metni ve soran kişi hiçbir yerde tutulmaz.',
   },
 };
 
@@ -589,8 +619,8 @@ export const opsEn: OpsMessages = {
   },
   analyticsPage: {
     title: 'Analytics',
-    sub: 'Weekly decisions, product measurements and search demand.',
-    tabs: { olcum: 'Product measurements', talep: 'Demand map' },
+    sub: 'Weekly decisions, product measurements, search demand and questions about places.',
+    tabs: { olcum: 'Product measurements', talep: 'Demand map', sorular: 'Place questions' },
     northStar: 'Trips decided per week',
     northStarSub: 'Group trips whose date and place were fixed that week, with at least three people going.',
     thisWeek: 'This week',
@@ -633,5 +663,20 @@ export const opsEn: OpsMessages = {
     emptyDemand: 'Not enough searches in this range.',
     noSearches: 'No searches in this range. This fills up as people search in the app.',
     day: 'Day',
+    savedSearches: 'Saved searches',
+    savedSearchesSub: 'Stored right now, whatever the range.',
+    asked: 'Asked',
+    answered: 'Answered',
+    unanswered: 'Not on record',
+    askedShare: (p) => `${p}% of questions`,
+    topics: 'What people ask',
+    topicsSub: 'The dark part of each bar is questions we could not answer.',
+    topic: 'Topic',
+    gaps: 'Missing information',
+    gapsSub: 'Asked for, but not in the record. Open the place and fill it in.',
+    place: 'Place',
+    noGaps: 'No unanswered questions in this range.',
+    noQuestions: 'No questions in this range.',
+    questionNote: 'Only topics are counted; the question text and the person are never stored.',
   },
 };

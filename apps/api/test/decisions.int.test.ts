@@ -432,6 +432,19 @@ test('rezervasyon durumu (G-12; AZ-01, AZ-04, BUS-02): tarihler tesisin kuralın
   // Sorumlu misafir değilse de yazar; öteki üyeler okur ama yazamaz.
   assert.deepEqual([(await booking(p.deniz))?.canEdit, (await booking(p.guest))?.canEdit], [true, false]);
   assert.deepEqual([(await put(p.guest, input)).status, (await put(p.outsider, input)).status, (await put(null, input)).status], [403, 404, 401]);
+  // Yapıştırılan mesaj (AI-05, G-21): aynı yetki; yalnız taslak döner, hiçbir şey yazılmaz ve metin saklanmaz.
+  const parse = (c: Client | null, text: unknown) => call<Schemas['BookingDraft'] & ProblemBody>('POST', `/v1/trips/${p.trip.id}/booking/parse`, c, { text });
+  const [start, end] = [localDay(17), localDay(18)];
+  const message = `Rezervasyonunuz onaylandı. Giriş: ${start} Çıkış: ${end}. Toplam: 12.000 TL. Rezervasyon no: GZL-778812`;
+  const draft = await parse(p.deniz, message);
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  assert.deepEqual(validate('#/components/schemas/BookingDraft', draft.body), []);
+  assert.equal(draft.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual([draft.body.status, draft.body.checkIn, draft.body.checkOut, draft.body.totalKurus, draft.body.reference], ['confirmed', start, end, 1_200_000, 'GZL-778812']);
+  assert.deepEqual(draft.body.warnings, ['place_not_mentioned']);
+  assert.deepEqual([(await parse(p.guest, message)).status, (await parse(p.outsider, message)).status, (await parse(null, message)).status], [403, 404, 401]);
+  assert.deepEqual([(await parse(p.org, 'kısa')).status, (await parse(p.org, 'x'.repeat(4_001))).status], [422, 422]);
+  assert.deepEqual([(await booking(p.org))?.version, (await booking(p.org))?.status], [1, 'not_started']);
   const bad: [unknown, string[]][] = [
     [{ ...input, depositDueOn: localDay(18), freeCancelUntil: localDay(19) }, ['/depositDueOn invariant', '/freeCancelUntil invariant']],
     [{ ...input, status: 'paid' }, ['/status enum']],
@@ -454,7 +467,7 @@ test('rezervasyon durumu (G-12; AZ-01, AZ-04, BUS-02): tarihler tesisin kuralın
   assert.deepEqual(validate('#/components/schemas/Trip', trip), []);
   assert.equal((await call('POST', `/v1/trips/${p.trip.id}/status`, p.org, { to: 'planning', reason: 'Tesis dolu çıktı.', version: trip.version })).status, 200);
   assert.equal(await booking(p.org), null);
-  assert.deepEqual([(await put(p.org, { ...input, version: 3 })).status], [409]);
+  assert.deepEqual([(await put(p.org, { ...input, version: 3 })).status, (await parse(p.org, message)).status], [409, 409]);
 });
 
 before(async () => {

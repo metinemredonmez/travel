@@ -13,6 +13,8 @@ import { RadarPollCards } from './poll-cards.js';
 import { RadarRankingController } from './ranking.controller.js';
 import { RankingVersions } from './ranking-versions.js';
 import { RelaxationAdvisor } from './relaxations.js';
+import { SavedSearchesController } from './saved-searches.controller.js';
+import { SavedSearches } from './saved-searches.js';
 import { RadarSearchesController } from './searches.controller.js';
 import { RadarSearches } from './searches.js';
 import { RadarNarrationSource } from './narration-source.js';
@@ -28,7 +30,7 @@ import { RadarTripSources } from './trip-source.js';
  */
 @Module({
   imports: [GeoPublicModule, CatalogPublicModule, WeatherPublicModule],
-  controllers: [RadarSearchesController, RadarRankingController, PlanSharesController, SharedPlansController, CalendarController],
+  controllers: [RadarSearchesController, RadarRankingController, PlanSharesController, SharedPlansController, CalendarController, SavedSearchesController],
   providers: [
     RadarSearches,
     RankingVersions,
@@ -41,6 +43,7 @@ import { RadarTripSources } from './trip-source.js';
     RadarCostQuotes,
     PlanShares,
     RadarNarrationSource,
+    SavedSearches,
   ],
   // Grup planı oluşturma (GRP-01) Radar planını yalnız bu arayüzden okur; assistant anlatım kaynağını (AI-02).
   exports: [RadarTripSources, GroupRadarSearches, RadarPollCards, RadarCostQuotes, RadarNarrationSource],

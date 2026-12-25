@@ -62,6 +62,7 @@ async function clearOperations(q: Q): Promise<void> {
   await q('DELETE FROM identity.deletion_request WHERE subject_id = ANY($1::uuid[])', [SUPPORT_USERS]);
   await q('DELETE FROM identity.app_user WHERE id = ANY($1::uuid[])', [SUPPORT_USERS]);
   await q(`DELETE FROM radar.radar_search WHERE request_id LIKE 'synthetic-%'`);
+  await q(`DELETE FROM catalog.place_question_count WHERE place_id IN (SELECT id FROM catalog.place WHERE name LIKE '[TEST]%')`);
   // E-postanın işi kuyrukta e-posta kimliğiyle durur: önce iş geçmişi, sonra e-posta.
   await q(`DELETE FROM platform.job_run WHERE job_id LIKE 'synthetic-%'
               OR job_id IN (SELECT e.id::text FROM notifications.email_outbox e WHERE e.dedupe_key LIKE 'synthetic-%')`);
@@ -118,6 +119,7 @@ async function seedOperations(q: Q): Promise<void> {
   await trips(q);
   await analytics(q);
   await searches(q);
+  await placeQuestions(q);
   await outbound(q);
   await providers(q);
   await candidates(q);
@@ -125,6 +127,7 @@ async function seedOperations(q: Q): Promise<void> {
   await natureAlerts(q);
   await beta(q);
   await support(q);
+  await savedSearches(q);
   await assistantCalls(q);
   await security(q);
 }
@@ -548,6 +551,34 @@ async function searches(q: Q): Promise<void> {
                        FROM generate_series(0, 28) d
                       CROSS JOIN LATERAL generate_series(1, 6 + (d * 7) % 5 + CASE WHEN extract(isodow FROM now() - make_interval(days => d)) IN (4, 5) THEN 6 ELSE 0 END) n) y) x`,
     [cell, ORIGINS, S.regionSapancaKartepe, S.regionIgneada, id(0x100010)],
+  );
+}
+
+/** Tesis soruları (AI-06): 29 günün konu sayaçları; soru metni ve kişi yoktur. İnternet, ödeme ve ulaşım hep yanıtsız kalır (kayıtta alanı yok). */
+async function placeQuestions(q: Q): Promise<void> {
+  await q(
+    `INSERT INTO catalog.place_question_count (day, place_id, topic, asked, unanswered)
+     SELECT (now() AT TIME ZONE 'Europe/Istanbul')::date - d, p.id, t.topic, x.asked, least(x.asked, CASE WHEN t.known THEN CASE WHEN (d + p.n) % 6 = 0 THEN 1 ELSE 0 END ELSE x.asked END)
+       FROM generate_series(0, 28) d
+      CROSS JOIN (SELECT v.id, row_number() OVER (ORDER BY v.id) AS n FROM catalog.v_published_place v WHERE v.name LIKE '[TEST]%') p
+      CROSS JOIN (VALUES ('pets', true, 5), ('price', true, 4), ('parking', true, 3), ('breakfast', false, 3), ('wifi', false, 4), ('opening', true, 2), ('payment', false, 2), ('transport', false, 2),
+                         ('cancellation', false, 1)) AS t(topic, known, k)
+      CROSS JOIN LATERAL (SELECT ((d * 5 + p.n * 3 + t.k * 7) % (t.k + 3))::integer AS asked) x
+      WHERE x.asked > 0`,
+  );
+}
+
+/** Kayıtlı arama (RAD-11): örnek hesapların sakladığı üç sorgu; panel yalnız sayısını görür. */
+async function savedSearches(q: Q): Promise<void> {
+  const cell = BigInt(`0x${latLngToCell(40.99, 29.03, 8)}`).toString();
+  await q(
+    `INSERT INTO radar.saved_search (user_id, name, origin_cell_id, time_window, query, created_at)
+     SELECT ($1::uuid[])[1 + (n - 1) % cardinality($1::uuid[])], (ARRAY['Göl kenarı', 'Kamp ateşi', 'Köpekle hafta sonu'])[n], $2::bigint,
+            tstzrange(date_trunc('hour', now()) + make_interval(days => 4 - n * 5), date_trunc('hour', now()) + make_interval(days => 6 - n * 5), '[)'),
+            jsonb_build_object('maxDriveMinutes', 120 + n * 15, 'party', jsonb_build_object('adults', 1 + n, 'children', 0),
+              'budget', NULL, 'stay', NULL, 'vibe', NULL, 'regionIds', '[]'::jsonb, 'limit', 8), now() - make_interval(days => n * 4)
+       FROM generate_series(1, 3) n`,
+    [SUPPORT_USERS, cell],
   );
 }
 

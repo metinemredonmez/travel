@@ -98,12 +98,12 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-14 | Hava bozulunca B planı ve grup oylaması — **API ve bildirim bitti (25.12.2026, 0086)**; planda gösterim W-4 | A-08, P6 | 5 | M | 5 | Ö2 | GRP-15 (yeni) |
 | G-15 | Doğa güvenliği katmanı (orman yasağı, yangın, DKMP, deprem) — **API, deprem işi, bildirim ve panel (A-25) bitti (25.12.2026, 0086)**; yangın riski elle girilir (otomatik kaynak yok); tesis sayfası W-3 | A-15, P6 | 5 | L | 3 | Ö2 | WX-02 (yeni) |
 | G-16 | Talep haritası (boş sonuç veren aramalar) — **uç bitti (23.12.2026: `GET /admin/v1/analytics/demand`; üçten az araması olan değer `other` satırında toplanır); ekranı A-20'de (24.12.2026)** | A-20 | 4 | M | 5 | Ö2 | ADM-10 ile |
-| G-17 | "Sürpriz yap" | RAD-12, P1 | 2 | S | 5 | Ö3 | RAD-12 |
-| G-18 | Kayıtlı arama ve geçmiş | RAD-11, P2 | 3 | M | 5 | Ö3 | RAD-11 |
-| G-19 | Gün batımı ve yıldız gözlemi zamanlaması | A-18 | 3 | S | 5 | Ö3 | WX-03 (yeni) |
-| G-20 | Hava kalitesi, polen ve deniz | A-21 | 2 | S | 4 | Ö3 | WX-03 |
-| G-21 | Rezervasyon kanıtından plan öğesi (Türkçe, WhatsApp) | A-07, P7 | 4 | L | 3 | Ö3 | AI-05 (yeni) |
-| G-22 | Tesis soru-cevabı (yalnız doğrulanmış alanlardan) | A-05 | 3 | M | 4 | Ö3 | AI-06 (yeni) |
+| G-17 | "Sürpriz yap" — **API bitti (25.12.2026)**; site ekranı W-2 | RAD-12, P1 | 2 | S | 5 | Ö3 | RAD-12 |
+| G-18 | Kayıtlı arama ve geçmiş — **API ve panel bitti (25.12.2026, 0088)**; site ekranı W-2, W-6 | RAD-11, P2 | 3 | M | 5 | Ö3 | RAD-11 |
+| G-19 | Gün batımı ve yıldız gözlemi zamanlaması — **API bitti (25.12.2026)**; site ekranı W-3 | A-18 | 3 | S | 5 | Ö3 | WX-03 (yeni) |
+| G-20 | Hava kalitesi, polen ve deniz — **API ve panel bitti (25.12.2026)**; canlı servis denenmedi; site ekranı W-3 | A-21 | 2 | S | 4 | Ö3 | WX-03 |
+| G-21 | Rezervasyon kanıtından plan öğesi (Türkçe, WhatsApp) — **yarım (25.12.2026)**: yapıştırılan metin okunur; ekran görüntüsü ve PDF yok; site ekranı W-4 | A-07, P7 | 4 | L | 3 | Ö3 | AI-05 (yeni) |
+| G-22 | Tesis soru-cevabı (yalnız doğrulanmış alanlardan) — **API ve panel bitti (25.12.2026, 0088)**; site ekranı W-3 | A-05 | 3 | M | 4 | Ö3 | AI-06 (yeni) |
 | G-23 | Yan yana kıyas | A-06, P2 | 4 | M | 5 | Ö2 | W-2 ile |
 | G-24 | Viator affiliate — **bağlantı yazıldı (24.12.2026, ADM-18, 0077; Karar 37)**: ürün arama, tesise bağlama, fiyat, satışta mı denetimi, satış bildirimi. Kalan: sahibin Viator hesabı ve anahtarı; pilot bölgede kaç ürün çıktığının ölçümü | OUT-01, P11 | 3 | M | 3 | Ö2 | ADM-18 (sahip hesabı bekliyor) |
 | G-25 | Engellendi satırlarından bugün yerelde ölçülebilenler (Codex 6 önerisi): ARC-01/EXT-02 çalışan süreçlerin dış çağrı envanteri ile kod envanteri farkı; NET-03 yerel vekil arkasında `trust proxy` ve XFF; DAT-04 Valkey ACL ve ağ sınırı yerel kapta; OPS-04 SBOM'un CI eseri olarak saklanması ve imzasız eserin reddi; RES-01 kota tavanlarının yük testiyle ölçümü; FIL-02 yükleme işleme hattının yerel kanıtı; SES-01 tarayıcıda çerez ve oturum kabul testi | Codex 6, [56](docs/56-guvenlik-kanit.md) | 4 | M | 4 | Ö1 | Güvenlik kanıtı; her satır kanıtıyla ayrı commit, barındırma gerektiren kısmı Engellendi kalır |

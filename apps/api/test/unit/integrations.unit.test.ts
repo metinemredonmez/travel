@@ -107,9 +107,9 @@ test('bildirilen bağlantılar: her biri en az bir süreçte; yerel taklit ve do
   } as unknown as Parameters<typeof workerIntegrations>[0]);
   const admin = adminIntegrations({ oidc: null, socialEndpoints: { google: oidc('https://oauth2.googleapis.com/token'), apple: oidc('http://127.0.0.1:4555/apple/token') } } as unknown as Parameters<typeof adminIntegrations>[0]);
   const flat = (rows: ReturnType<typeof api>) => rows.map((r) => `${r.integration}:${r.provider}:${r.mode}`);
-  assert.deepEqual(flat(api()), ['weather:open_meteo:live', 'routing:valhalla:test', 'captcha:turnstile:live', 'site_google:google:live', 'site_apple:none:off']);
-  assert.deepEqual(flat(api({ captcha: { provider: 'disabled' } }))[2], 'captcha:none:off');
-  assert.deepEqual(flat(api({ captcha: { provider: 'turnstile', verifyUrl: 'http://127.0.0.1:9/x', secret } }))[2], 'captcha:turnstile:test');
+  assert.deepEqual(flat(api()), ['weather:open_meteo:live', 'air_quality:open_meteo:live', 'marine:open_meteo:live', 'routing:valhalla:test', 'captcha:turnstile:live', 'site_google:google:live', 'site_apple:none:off']);
+  assert.deepEqual(flat(api({ captcha: { provider: 'disabled' } }))[4], 'captcha:none:off');
+  assert.deepEqual(flat(api({ captcha: { provider: 'turnstile', verifyUrl: 'http://127.0.0.1:9/x', secret } }))[4], 'captcha:turnstile:test');
   assert.deepEqual(flat(worker()), ['weather:none:off', 'earthquakes:emsc:live', 'routing:valhalla:live', 'offers:panel:panel', 'email:sendmail:live', 'sms:panel:panel', 'push:none:off', 'iys:file:test']);
   assert.deepEqual(flat(worker({ offerProviderTestBaseUrl: 'http://127.0.0.1:1', mail: { transport: 'file' }, sms: { transport: 'file' } })).slice(3, 6), ['offers:stub:panel', 'email:file:test', 'sms:file:test']);
   assert.deepEqual(flat(worker({ earthquakes: { provider: 'disabled', baseUrl: '' } }))[1], 'earthquakes:none:off');

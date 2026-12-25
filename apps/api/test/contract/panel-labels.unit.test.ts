@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { TOPICS } from '../../src/modules/catalog/place-questions.js';
 import { ANALYTICS_EVENTS } from '../../src/platform/analytics-events.js';
 import { INTEGRATIONS } from '../../src/platform/integration-monitor.js';
 import { QUEUES, SCHEDULES } from '../../src/platform/queues.js';
@@ -39,6 +40,11 @@ test('her kuyruğun ve zamanlamanın panelde okunur adı var', () => {
   for (const [lang, c] of languages) {
     for (const s of SCHEDULES) assert.notEqual(scheduleText(c, s.pattern), s.pattern, `${lang}: ${s.pattern} okunur yazılmıyor`);
   }
+});
+
+test('her tesis sorusu konusunun panelde adı var ve site ile aynı ad (AI-06)', () => {
+  same('questionTopics', Object.keys(TOPICS));
+  for (const [topic, rule] of Object.entries(TOPICS)) assert.equal(opsCodesTr.questionTopics?.[topic], rule.label, topic);
 });
 
 test('her komut sonucunun panelde adı var', () => {

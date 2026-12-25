@@ -1,4 +1,4 @@
-// Karardaki rezervasyonun durumu ve tarihleri (G-12) — 43-openapi putTripBooking; `Trip.booking`.
+// Karardaki rezervasyonun durumu ve tarihleri (G-12) — 43-openapi putTripBooking, parseBookingText; `Trip.booking`.
 // Platform rezervasyon yapmaz ve para almaz (PLC-05, İL-03): durum üyelerin beyanı, tarihler tesisin kuralından gelen ve
 // kişinin düzeltebildiği hatırlatma günleridir. Satır kararla birlikte veritabanında açılır (0085 tetikleyicisi).
 // - Yazma: organizatörler ya da planın rezervasyon sorumlusu (rolü ne olursa olsun); başka üye 403. Kural hem burada hem
@@ -13,6 +13,8 @@ import { type FieldError, ProblemException, Problems } from '../../platform/prob
 import { isDay } from '../../platform/text.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { checkGate } from './policy.js';
+import { istanbulDate } from './poll-rules.js';
+import { parseBookingText } from './booking-text.js';
 import { gateProblem, inTrip, type Me, type Trx } from './scope.js';
 
 type TripBooking = Schemas['TripBooking'];
@@ -100,6 +102,41 @@ export class TripBookings {
       const next = await bookingView(trx, me, scope);
       if (next === null) throw new Error('Rezervasyon yazıldıktan sonra okunamadı');
       return next;
+    });
+  }
+
+  /** Yapıştırılan mesajdan taslak (AI-05). Hiçbir şey yazmaz; metin bu çağrıdan sonra yoktur (LOG-02). Yetki `put` ile aynıdır. */
+  async parse(principal: Principal, tripId: string, text: string): Promise<Schemas['BookingDraft']> {
+    return inTrip(this.db, principal, tripId, false, async (trx, { trip, me }) => {
+      const gate = checkGate('parseBookingText', me.role, trip.status);
+      if (!gate.ok) throw gateProblem(gate);
+      const decision = await trx
+        .selectFrom('trips.trip as t')
+        .innerJoin('trips.trip_decision as d', 'd.id', 't.current_decision_id')
+        .select(['d.id', sql<string>`d.start_date::text`.as('start_date'), sql<string>`d.end_date::text`.as('end_date')])
+        .select(sql<string | null>`d.plan_snapshot ->> 'placeName'`.as('place_name'))
+        .select((eb) =>
+          eb
+            .selectFrom('trips.trip_member as m')
+            .select(sql<number>`count(*)::integer`.as('n'))
+            .whereRef('m.trip_id', '=', 't.id')
+            .where('m.rsvp', '=', 'going')
+            .where('m.removed_at', 'is', null)
+            .as('going'),
+        )
+        .where('t.id', '=', tripId)
+        .executeTakeFirst();
+      if (!decision) throw new ProblemException(Problems.invalidState('Planın kilitli bir kararı yok.'));
+      if (!canEditBooking(me, { decisionId: decision.id, status: trip.status, bookingOwnerMemberId: trip.booking_owner_member_id })) {
+        throw new ProblemException(Problems.forbidden());
+      }
+      return parseBookingText(text, {
+        today: istanbulDate(Date.now()),
+        startDate: decision.start_date,
+        endDate: decision.end_date,
+        going: decision.going ?? 0,
+        placeName: decision.place_name ?? '',
+      });
     });
   }
 }

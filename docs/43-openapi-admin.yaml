@@ -13888,7 +13888,7 @@ paths:
                 generatedAt: "2026-12-23T09:30:00Z"
                 days: 1
                 minGroupSize: 3
-                totals: { searches: 40, empty: 6, uncovered: 4, group: 5 }
+                totals: { searches: 40, empty: 6, uncovered: 4, group: 5, savedSearches: 7 }
                 daily:
                   - { day: "2026-12-23", searches: 40, empty: 6 }
                 origins:
@@ -13901,6 +13901,72 @@ paths:
                   - { key: bungalow, label: bungalow, searches: 14, empty: 1, uncovered: 0 }
                 drive:
                   - { key: "120", label: "120", searches: 18, empty: 4, uncovered: 2 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-05, DAT-01]
+      x-prd-stories: [ADM-10]
+      x-prd-a8: admin
+  "/admin/v1/analytics/place-questions":
+    get:
+      operationId: adminGetPlaceQuestions
+      tags: [Raporlar]
+      summary: Tesise sorulan konular
+      description: "A-20 (G-22, AI-06). Tesis sayfasında sorulan konular: kaçı kayıttan yanıtlandı, kaçı yanıtsız kaldı. Yanıtsız konu, tesis kaydında eksik olan bilgidir. Soru metni tutulmaz; kişi bilgisi yoktur. `places` en çok yanıtsız kalan 50 tesis–konu çiftidir."
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: Gün sayısı.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 30
+      responses:
+        "200":
+          description: Rapor.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceQuestionReport"
+              example:
+                generatedAt: "2026-12-25T09:30:00Z"
+                days: 30
+                totals: { asked: 48, answered: 31, unanswered: 17 }
+                topics:
+                  - { topic: wifi, asked: 9, unanswered: 9 }
+                places:
+                  - { placeId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10", placeName: Göl Kampı, topic: wifi, asked: 4, unanswered: 4 }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -20405,13 +20471,14 @@ components:
         minGroupSize: { type: integer, minimum: 0 }
         totals:
           type: object
-          required: [searches, empty, uncovered, group]
+          required: [searches, empty, uncovered, group, savedSearches]
           additionalProperties: false
           properties:
             searches: { type: integer, minimum: 0 }
             empty: { type: integer, minimum: 0 }
             uncovered: { type: integer, minimum: 0 }
             group: { type: integer, minimum: 0 }
+            savedSearches: { type: integer, minimum: 0, description: "Kullanıcıların şu an kayıtlı aramaları (RAD-11); gün sayısından bağımsız." }
         daily:
           type: array
           items:
@@ -20457,10 +20524,59 @@ components:
         searches: { type: integer, minimum: 0 }
         empty: { type: integer, minimum: 0 }
         uncovered: { type: integer, minimum: 0, description: "Kapsadığımız bölgelerin menzilinde olmayan arama." }
+    PlaceQuestionTopic:
+      type: string
+      enum: [pets, kids, accessible, parking, breakfast, kitchen, vegetarian, pool, hot_tub, fireplace, bbq, campfire, tent, caravan, electricity, shower_wc, waterside, activities, price, deposit, cancellation, capacity, opening, contact, license, wifi, check_in, payment, transport, alcohol]
+      description: "Son beş konunun kaydımızda alanı yoktur; yanıtı her zaman `unknown` olur, sayısı panelde hangi bilginin eksik olduğunu gösterir."
+    PlaceQuestionReport:
+      type: object
+      required: [generatedAt, days, totals, topics, places]
+      additionalProperties: false
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        days: { type: integer, minimum: 1 }
+        totals:
+          type: object
+          required: [asked, answered, unanswered]
+          additionalProperties: false
+          properties:
+            asked: { type: integer, minimum: 0 }
+            answered: { type: integer, minimum: 0 }
+            unanswered: { type: integer, minimum: 0 }
+        topics:
+          type: array
+          maxItems: 40
+          description: "Çok sorulandan aza."
+          items:
+            type: object
+            required: [topic, asked, unanswered]
+            additionalProperties: false
+            properties:
+              topic:
+                $ref: "#/components/schemas/PlaceQuestionTopic"
+              asked: { type: integer, minimum: 0 }
+              unanswered: { type: integer, minimum: 0 }
+        places:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [placeId, placeName, topic, asked, unanswered]
+            additionalProperties: false
+            properties:
+              placeId:
+                $ref: "#/components/schemas/Uuid"
+              placeName: { type: string }
+              topic:
+                $ref: "#/components/schemas/PlaceQuestionTopic"
+              asked: { type: integer, minimum: 0 }
+              unanswered: { type: integer, minimum: 0 }
     IntegrationId:
       type: string
       description: "Dış bağlantı. `site_*`: sitede giriş; `admin_*`: panelde giriş; `offers`: ürün sağlayıcısı (ayrıntısı A-23). AI servisinin durumu A-15'tedir."
-      enum: [weather, earthquakes, routing, offers, email, sms, push, iys, captcha, site_google, site_apple, admin_google, admin_apple, admin_sso]
+      enum: [weather, air_quality, marine, earthquakes, routing, offers, email, sms, push, iys, captcha, site_google, site_apple, admin_google, admin_apple, admin_sso]
     IntegrationProcess:
       type: object
       description: "Bağlantıyı kullanan bir süreç. `breaker`: devre kesicisi yoksa null. `failures`: arka arkaya başarısız çağrı."

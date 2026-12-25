@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { SYNTHETIC_IDS as S, seedSynthetic } from '@travel/db/seed';
 import { createAdminApp } from '../src/admin-bootstrap.js';
 import { ANALYTICS_EVENTS } from '../src/platform/analytics-events.js';
 import { ApiHeartbeat } from '../src/platform/api-heartbeat.js';
@@ -22,7 +23,7 @@ import { JobHistory } from '../src/platform/worker/job-history.js';
 import { JobMonitor } from '../src/platform/worker/job-monitor.js';
 import type { JobRunner } from '../src/platform/worker/jobs.js';
 import { type Account, ADMIN_ORIGIN, adminHttp, browser, type Client, createAccount, nextCode, type Problem } from './support/admin-http.js';
-import { asOwner, migrateTestDb } from './support/db.js';
+import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 
@@ -101,6 +102,7 @@ const PATHS = [
   '/admin/v1/deliveries/push',
   '/admin/v1/analytics/summary',
   '/admin/v1/analytics/demand',
+  '/admin/v1/analytics/place-questions',
 ];
 
 async function adminWith(label: string, role: string): Promise<{ account: Account; client: Client; id: string }> {
@@ -154,6 +156,7 @@ async function until<T>(fn: () => Promise<T | undefined>, what: string, ms = 15_
 
 before(async () => {
   await migrateTestDb();
+  await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });
   useTestEnv({ MAIL_FILE_DIR: await mkdtemp(join(tmpdir(), 'travel-ops-mail-')), JOB_SNAPSHOT_MS: '250', JOB_COMMAND_POLL_MS: '50' });
   for (const key of ['ADMIN_STATIC_DIR', 'ADMIN_REGISTER_EMAIL_DOMAINS', 'ADMIN_PHONE_LOGIN', 'ADMIN_PHONE_COUNTRIES']) delete process.env[key];
   for (const key of ['ISSUER', 'CLIENT_ID', 'CLIENT_SECRET', 'AUTHORIZATION_ENDPOINT', 'TOKEN_ENDPOINT', 'JWKS_URI']) delete process.env[`ADMIN_OIDC_${key}`];
@@ -220,6 +223,7 @@ test('yetki: oturumsuz 401, başka rol 403; bilinmeyen parametre ve geçersiz s�
     ['/admin/v1/analytics/summary?days=0', '#/query/days'],
     ['/admin/v1/analytics/demand?days=31', '#/query/days'],
     ['/admin/v1/analytics/demand?days=7&days=8', '#/query/days'],
+    ['/admin/v1/analytics/place-questions?days=91', '#/query/days'],
   ];
   for (const [path, pointer] of bad) {
     const r = await call<Problem>('GET', path, boss.client);
@@ -444,6 +448,17 @@ test('raporlar: sözlükteki her olay döner, günlük seri toplamla aynı; tale
   }
   const d = await get<{ days: number; daily: unknown[]; minGroupSize: number }>('/admin/v1/analytics/demand?days=7', '#/components/schemas/SearchDemand');
   assert.deepEqual([d.days, d.daily.length, d.minGroupSize], [7, 7, 3]);
+
+  // Tesis soruları (AI-06): konu toplamı bütün tesislerden; tesis satırı yalnız yanıtsız kalan konu için.
+  await asOwner('DELETE FROM catalog.place_question_count');
+  await asOwner(`INSERT INTO catalog.place_question_count (day, place_id, topic, asked, unanswered)
+                 VALUES (${day(0)}, $1, 'wifi', 5, 5), (${day(1)}, $1, 'wifi', 2, 2), (${day(0)}, $1, 'pets', 9, 0), (${day(40)}, $1, 'price', 9, 9)`, [S.placeBungalow]);
+  type Report = { days: number; totals: Record<string, number>; topics: { topic: string; asked: number; unanswered: number }[]; places: { placeId: string; topic: string; unanswered: number }[] };
+  const report = await get<Report>('/admin/v1/analytics/place-questions', '#/components/schemas/PlaceQuestionReport');
+  assert.deepEqual([report.days, report.totals], [30, { asked: 16, answered: 9, unanswered: 7 }]);
+  assert.deepEqual(report.topics.map((t) => [t.topic, t.asked, t.unanswered]), [['pets', 9, 0], ['wifi', 7, 7]]);
+  assert.deepEqual(report.places.map((p) => [p.placeId, p.topic, p.unanswered]), [[S.placeBungalow, 'wifi', 7]]);
+  await asOwner('DELETE FROM catalog.place_question_count');
 });
 
 test('uçtan uca: worker durumu yazar; duraklat, şimdi çalıştır, sürdür; ölen iş geçmişte ve yeniden denenir', async () => {

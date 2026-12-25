@@ -1989,6 +1989,20 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
 
+**Uygulama notu (25.12.2026, RAD-11, RAD-12, WX-03, AI-05 ve AI-06; migration 0088):**
+
+- **Sürpriz.** `getSurprisePlan` (`GET /v1/radar/searches/{searchId}/surprise`): aramanın skoru en az 70 olan planlarından biri, `exclude` ile gösterilenler elenir. Yetki arama ile aynı.
+- **Kayıtlı arama.** `listRecentSearches` (`GET /v1/me/searches`), `listSavedSearches`, `createSavedSearch`, `deleteSavedSearch` (`/v1/me/saved-searches`). İstekten yalnız arama kimliği ve ad gelir; sorgu sunucudaki kayıttan kopyalanır. 21. kayıt 409. `DataExportDocument.savedSearches` eklendi.
+- **Gökyüzü, hava kalitesi, deniz.** `getPlaceConditions` (`GET /v1/places/{placeId}/conditions`, kimliksiz). Güneş ve ay kendi hesabımızdır. Hava kalitesi, polen ve deniz Open-Meteo'dan gelir; üç saat taze, on iki saat bayat önbellek, iki servis için ayrı devre kesici. Yanıt gelmezse bölüm `unavailable`, istek yine 200.
+- **Soru-cevap.** `askPlaceQuestion` (`POST /v1/places/{placeId}/questions`, kimliksiz): 30 konu, yalnız doğrulanmış alanlar. Dil modeli yok.
+- **Rezervasyon metni.** `parseBookingText` (`POST /v1/trips/{tripId}/booking/parse`): taslak döner, yazmaz. Yetki `putTripBooking` ile aynı.
+- **Panel.** `adminGetPlaceQuestions` (`GET /admin/v1/analytics/place-questions`, admin) ve talep raporunda `savedSearches`; A-16'da `air_quality` ve `marine` bağlantıları.
+- **Doğrulanmış (testle, yerel):** `saved-searches.int` (3), `place-conditions.int` (4), `place-questions.int` (2), `decisions.int` (rezervasyon metni), `admin-operations.int` (rapor), `data-export.int`; birim testleri `sky`, `surroundings`, `booking-text`, `place-questions`; veritabanında 0088 testi.
+- **Doğrulanmış (belge, 25.12.2026):** hava kalitesi en çok 7 gün, polen yalnız Avrupa'da ve mevsiminde 4 gün (https://open-meteo.com/en/docs/air-quality-api); deniz en çok 8 gün (https://open-meteo.com/en/docs/marine-weather-api).
+- **Doğrulanamadı:** ticari planda bu iki servisin adresi (belge yalnız `customer-` önekini söylüyor) ve veri olmayan noktada yanıtın biçimi. Canlı servise istek atılmadı; testler taklit sunucuyla koştu.
+- **Varsayım:** sürpriz eşiği 70 (PRD), 20 kayıt, yıldız gözlemi eşikleri, soru sınırı.
+- **Yarım:** site ekranları (W-2, W-3, W-4). Rezervasyonun ekran görüntüsünden ya da PDF'ten okunması ve arama geçmişini elle silme yok.
+
 **Uygulama notu (25.12.2026, WX-02 ve GRP-15; migration 0086):**
 
 - **Doğa uyarıları.** `listPlaceNatureAlerts` (`GET /v1/places/{placeId}/nature-alerts`, kimliksiz, 5 dakika önbellek): yayındaki tesisin etkin uyarıları, önem sırasıyla en çok 20. Yayında olmayan tesis 404. `Trip.natureAlerts` kararın günleriyle çakışanlardır; Radar planında uyarı kodu `nature_alert`.
@@ -2483,6 +2497,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `ai` | `POST /v1/assistant/parse`, `…/narrate` | kullanıcı/misafir; global bütçe | 10/dk; açık SSE akışı oturum başına 1. Günlük bütçe aşımı 503 `ai-unavailable` (429 değil). | Varsayım; bütçe defteri uygulandı (AI-03) |
 | `ai-anon` | Anonim AI | IP | 3/dk ve 100/gün; ayrı, daha düşük bütçe | AI-03 AC3 + Varsayım |
 | `report` | `POST /v1/places/{placeId}/reports` | aktör + tesis, IP | Aktör + tesis 3/gün | PRD |
+| `place-question` | `POST /v1/places/{placeId}/questions` | aktör ya da IP | 20/dk ve 200/gün; sayaç okunamazsa istek reddedilir. Panelden ayarlanmaz | Varsayım |
 | `vote` | `PUT …/votes/me` | üye + oylama | 30/dk | Varsayım |
 | `expense` | Harcama ve transfer yazma | üye + plan | 30/dk | Varsayım |
 | `payout-view` | `GET …/members/{memberId}/payout-info` | üye | 20/saat (her görüntüleme denetim kaydına yazılır) | Varsayım |

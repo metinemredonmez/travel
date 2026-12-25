@@ -1,11 +1,12 @@
 'use client';
-// A-20 Raporlar (ADM-10; G-16): haftalık kararlaşan plan (North Star), ürün ölçümleri ve talep haritası. Yalnız toplu
+// A-20 Raporlar (ADM-10; G-16, G-22): haftalık kararlaşan plan (North Star), ürün ölçümleri, talep haritası ve tesis soruları. Yalnız toplu
 // sayı: kişi, plan ve arama satırı panele gelmez; az sayıda araması olan değer "Diğer" altında toplanır (DAT-01).
 import { useCallback, useEffect, useState } from 'react';
 import { BarTable, type ChartPoint, ColumnChart, Spark } from '@/components/charts';
 import { Card, type Column, DataTable, Drawer, FieldRow, Icons, PageHeader, Tabs } from '@/components/ingot/shell/kit';
+import { GuardedLink } from '@/components/catalog/leave-guard';
 import { LoadFailed } from '@/components/ops-ui';
-import { type AnalyticsEventTotals, type AnalyticsSummary, api, type DemandRow, type SearchDemand } from '@/lib/api';
+import { type AnalyticsEventTotals, type AnalyticsSummary, api, type DemandRow, type PlaceQuestionReport, type SearchDemand } from '@/lib/api';
 import { percent } from '@/lib/chart-math';
 import { downloadCsv } from '@/lib/csv';
 import { useI18n } from '@/lib/i18n';
@@ -13,7 +14,7 @@ import { described, dimensionText, label } from '@/lib/ops-codes';
 import { useSession } from '@/lib/session';
 import { useHash } from '@/lib/use-hash';
 
-const TABS = ['olcum', 'talep'] as const;
+const TABS = ['olcum', 'talep', 'sorular'] as const;
 type TabId = (typeof TABS)[number];
 const WEEKS = [8, 26, 52] as const;
 const DAYS = [7, 28, 90] as const;
@@ -52,7 +53,7 @@ export default function ReportsPage() {
       <div className="mb-4">
         <Tabs<TabId> label={t.title} value={tab} onChange={(id) => go(id)} items={TABS.map((id) => ({ id, label: t.tabs[id] }))} />
       </div>
-      {tab === 'olcum' ? <Measurements open={hash[1] ?? ''} onOpen={(e) => go('olcum', e)} /> : <Demand />}
+      {tab === 'olcum' ? <Measurements open={hash[1] ?? ''} onOpen={(e) => go('olcum', e)} /> : tab === 'talep' ? <Demand /> : <Questions />}
     </>
   );
 }
@@ -280,7 +281,7 @@ function Demand() {
         <Card><p className="text-sm text-fu-body">{t.noSearches}</p></Card>
       ) : (
         <>
-          <div className="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-5">
             <Card>
               <p className="text-sm text-fu-muted">{t.searches}</p>
               <p className="mt-2 text-3xl tracking-tight text-fu-ink">{number(totals.searches)}</p>
@@ -293,6 +294,11 @@ function Demand() {
                 <p className="mt-1 text-xs text-fu-muted">{t.share(number(percent(v, totals.searches)))}</p>
               </Card>
             ))}
+            <Card>
+              <p className="text-sm text-fu-muted">{t.savedSearches}</p>
+              <p className="mt-2 text-3xl tracking-tight text-fu-ink">{number(totals.savedSearches)}</p>
+              <p className="mt-1 text-xs text-fu-muted">{t.savedSearchesSub}</p>
+            </Card>
           </div>
           <div className="mb-4">
             <Card title={t.dailySearches} sub={t.dailySearchesSub}>
@@ -329,6 +335,91 @@ function Demand() {
             ))}
           </div>
           <p className="ig-muted mt-3 text-xs">{t.demandNote(data.minGroupSize)}</p>
+        </>
+      )}
+    </>
+  );
+}
+
+type GapRow = PlaceQuestionReport['places'][number] & { id: string };
+
+/** Tesis soruları (AI-06): en çok sorulan konular ve kayıtta olmayan bilgi; satır tesisin kaydına götürür. */
+function Questions() {
+  const { m, number } = useI18n();
+  const t = m.analyticsPage;
+  const { handle } = useSession();
+  const [days, setDays] = useState<(typeof DAYS)[number]>(28);
+  const [data, setData] = useState<PlaceQuestionReport | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async (stale: () => boolean = () => false) => {
+    try {
+      const r = await api.placeQuestions(days);
+      if (stale()) return;
+      setData(r);
+      setFailed(false);
+    } catch (err) {
+      if (stale()) return;
+      handle(err);
+      setFailed(true);
+    }
+  }, [days, handle]);
+  useEffect(() => {
+    let gone = false;
+    void load(() => gone);
+    return () => {
+      gone = true;
+    };
+  }, [load]);
+
+  if (failed && data === null) return <LoadFailed onRetry={() => void load()} />;
+  if (data === null) return <p className="ig-muted text-sm">{m.common.loading}</p>;
+
+  const topic = (code: string) => label(m.codes.questionTopics, code);
+  const { totals } = data;
+  const tiles: [string, number, string][] = [
+    [t.asked, totals.asked, t.dayOption(data.days)],
+    [t.answered, totals.answered, t.askedShare(number(percent(totals.answered, totals.asked)))],
+    [t.unanswered, totals.unanswered, t.askedShare(number(percent(totals.unanswered, totals.asked)))],
+  ];
+  const rows: GapRow[] = data.places.map((p) => ({ ...p, id: `${p.placeId}/${p.topic}` }));
+  const columns: Column<GapRow>[] = [
+    { key: 'place', label: t.place, sort: (r) => r.placeName, render: (r) => <GuardedLink className="ig-cell-main underline underline-offset-2" href={`/tesisler#${r.placeId}`}>{r.placeName}</GuardedLink> },
+    { key: 'topic', label: t.topic, sort: (r) => topic(r.topic), render: (r) => topic(r.topic) },
+    { key: 'unanswered', label: t.unanswered, sort: (r) => r.unanswered, render: (r) => number(r.unanswered) },
+    { key: 'asked', label: t.asked, sort: (r) => r.asked, render: (r) => number(r.asked) },
+  ];
+  const exportCsv = () =>
+    downloadCsv('tesis-sorulari.csv', [t.place, m.systemPage.code, t.topic, t.asked, t.unanswered], [
+      ...data.topics.map((x) => ['', x.topic, topic(x.topic), x.asked, x.unanswered]),
+      ...data.places.map((x) => [x.placeName, x.topic, topic(x.topic), x.asked, x.unanswered]),
+    ]);
+
+  return (
+    <>
+      <Toolbar updated={data.generatedAt} onRefresh={() => void load()} onCsv={exportCsv} disabled={totals.asked === 0}>
+        <RangeSelect label={t.days} value={days} values={DAYS} text={t.dayOption} onChange={setDays} />
+      </Toolbar>
+      {failed && <p role="alert" className="mb-3 text-sm text-fu-negative-text">{m.common.error}</p>}
+      {totals.asked === 0 ? (
+        <Card><p className="text-sm text-fu-body">{t.noQuestions}</p></Card>
+      ) : (
+        <>
+          <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {tiles.map(([k, v, sub]) => (
+              <Card key={k}>
+                <p className="text-sm text-fu-muted">{k}</p>
+                <p className="mt-2 text-3xl tracking-tight text-fu-ink">{number(v)}</p>
+                <p className="mt-1 text-xs text-fu-muted">{sub}</p>
+              </Card>
+            ))}
+          </div>
+          <div className="mb-4">
+            <Card title={t.topics} sub={t.topicsSub}>
+              <BarTable name={t.topic} hideName valueName={t.asked} partName={t.unanswered} rows={data.topics.map((x) => ({ key: x.topic, label: topic(x.topic), value: x.asked, part: x.unanswered }))} />
+            </Card>
+          </div>
+          <DataTable<GapRow> title={t.gaps} rows={rows} columns={columns} searchText={(r) => `${r.placeName} ${topic(r.topic)}`} pageSize={20} empty={t.noGaps} />
+          <p className="ig-muted mt-3 text-xs">{t.gapsSub} {t.questionNote}</p>
         </>
       )}
     </>

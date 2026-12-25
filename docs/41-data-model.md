@@ -101,10 +101,10 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 | Şema | PRD modülü | Sahip olduğu tablolar (özet; ayrıntı §3) |
 | --- | --- | --- |
 | `identity` | identity | `app_user`, `auth_identity`, `session`, `refresh_token_family`, `refresh_token`, `otp_challenge`, `beta_invite`, `beta_invite_redemption`, `waitlist_entry`, `marketing_unsubscribe_token`, `consent_record`, `iys_case`, `saved_origin`, `admin_user`, `admin_role_assignment`, `admin_role_change_request`, `admin_session`, `admin_local_credential`, `admin_totp`, `admin_password_attempt`, `admin_password_reset`, `admin_registration`, `admin_phone`, `admin_phone_challenge`, `data_export_request`, `deletion_request`, `device_link_code` |
-| `catalog` | catalog | `region`, `subtype`, `place`, `license`, `unit`, `experience`, `tag`, `tag_vocabulary_version`, `place_tag`, `unit_tag`, `experience_tag`, `price_observation`, `season`, `contact_channel`, `place_media`, `revision`, `report`, `freshness_task`; ertelenen: `place_embedding` (§7) |
+| `catalog` | catalog | `region`, `subtype`, `place`, `license`, `unit`, `experience`, `tag`, `tag_vocabulary_version`, `place_tag`, `unit_tag`, `experience_tag`, `price_observation`, `season`, `contact_channel`, `place_media`, `revision`, `report`, `freshness_task`, `nature_alert`, `nature_alert_district`, `place_question_count`; ertelenen: `place_embedding` (§7) |
 | `geo` | geo | `district`, `grid_cell`, `routing_dataset`, `travel_time_cache`, `isochrone_cache` |
 | `weather` | weather | `forecast_cache` |
-| `radar` | radar | `ranking_version`, `radar_search`, `plan_suggestion`, `plan_share` |
+| `radar` | radar | `ranking_version`, `radar_search`, `plan_suggestion`, `plan_share`, `saved_search` |
 | `trips` | trips | `trip`, `trip_status_transition`, `trip_member`, `member_constraint`, `trip_invite`, `poll`, `poll_option`, `vote`, `member_merge_request`, `trip_decision`, `cost_estimate`, `cost_manual_item`, `cost_activity_participant`, `cost_allocation_override`, `itinerary_item`, `checklist_item` |
 | `ledger` | ledger | `expense`, `expense_payer`, `expense_share`, `expense_revision`, `transfer`, `payout_info`, `ledger_export`, `settlement_link` |
 | `outbound` | outbound | `allowed_domain`, `affiliate_partner`, `outbound_link`, `outbound_click`; `provider`, `provider_destination`, `provider_product`, `provider_request`, `provider_call`, `provider_booking` (0077) |
@@ -2055,6 +2055,13 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 - Yazma yalnız `catalog.admin_save_holiday()` ile (rol, sürüm, denetim kaydı içinde). Uygulama rolleri tabloyu okuyamaz; yalnız `catalog.v_holiday` (kaynak metni ve iptal edilenler yok).
 - Başlangıç verisi: 2027 ve 2028'in değişmeyen günleri 2429 sayılı Kanun'dan (https://www.mevzuat.gov.tr/mevzuatmetin/1.5.2429.htm, erişim 25.12.2026). 2027 dinî bayramları Diyanet takvimini aktaran haberlerden (https://www.cnnturk.com/turkiye/2027-resmi-tatiller-takvimi-dini-bayramlar-resmi-tatil-gunler-ne-zaman-2027-ramazan-ve-kurban-bayrami-tarihleri-3447415 , https://www.evrensel.net/haber/5997565/diyanet-2027-takvimini-duyurdu-ramazan-ne-zaman-basliyor , erişim 25.12.2026); Diyanet'in kendi sayfasından ayrıca **doğrulanmadı**. 2028 dinî bayramları **doğrulanamadı**, bu yüzden girilmedi: panel eksik yılı gösterir.
 
+##### `catalog.place_question_count` (AI-06; uygulandı 25.12.2026, migration `0088_saved_search_place_questions.sql`)
+Tesise sorulan konuların günlük sayısı. Soru metni, kişi, oturum ve adres yoktur (LOG-02).
+- PK `(day, place_id, topic)`; `asked`, `unanswered` (`0 ≤ unanswered ≤ asked`).
+- `app_api` yalnız `catalog.record_place_question(place, topics, unanswered)` ile yazar: 1–4 konu; yayında olmayan tesis yok sayılır.
+- Panel `platform.admin_place_questions(days)` ile okur: konu toplamları ve yanıtsız sorusu olan en çok 50 tesis ve konu.
+- `catalog.v_published_place_fact`: yayındaki tesisin "var" ve "yok" etiketleri, gözlem tarihiyle.
+
 ##### `catalog.nature_alert`, `catalog.nature_alert_district` (WX-02; uygulandı 25.12.2026, migration `0086_nature_alerts_backup_poll.sql`)
 
 | Sütun | Tip | Null | Kısıt | Açıklama |
@@ -2231,6 +2238,13 @@ MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicil
 
 - Ağırlıklar `platform.setting`'te değil burada tutulur; `GET /v1/radar/ranking` bu tablodan okur (RAD-08 AC2).
 - **Uygulandı (RAD-08, 14.12.2026):** `GET /v1/radar/ranking` yalnız `active` ve `retired` sürümleri gösterir; `draft` ve olmayan sürüm aynı 404 (onaylanmamış ağırlık yayımlanmaz). Yanıta yalnız sürüm, `activated_at`, ağırlıklar ve parametrelerden kurulan açıklama metni girer; `reason` ve yönetici kimlikleri girmez (API-02). Arama ve bu uç aynı okuyucuyu kullanır: kayıtlı sürümün biçimi bozuksa ikisi de 503 (EXC-01). Şema değişikliği yok.
+
+##### `radar.saved_search` (RAD-11; uygulandı 25.12.2026, migration `0088_saved_search_place_questions.sql`)
+Kullanıcının adıyla sakladığı sorgu. Arama kaydına bağlı değildir; o kayıt 30 günde silinir.
+- `id`, `user_id` (FK `app_user`, `CASCADE`), `name` (1–60, kullanıcı başına tekil, denetim karakteri yok), `origin_cell_id` (H3, çözünürlük 8; İL-10), `origin_district_id`, `time_window` (kapalı aralık), `query` (`jsonb`), `created_at`.
+- Kullanıcı başına en çok 20 satır: tetikleyici, hata `saved_search_limit_ck`.
+- RLS: `saved_search_owner`, yalnız sahibi. `app_worker` ve `app_admin` tabloyu okuyamaz; panel toplam sayıyı `platform.admin_saved_search_count()` ile alır.
+- Veri dökümünde `savedSearches` bölümü.
 
 ##### `radar.radar_search` (PRD: RadarSearch)
 
@@ -5026,6 +5040,8 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `identity.marketing_unsubscribe_token` | Süre (1 yıl, Varsayım) + 30 gün | `DELETE` | `data-retention` (`marketing_unsubscribe_token`; 0058) |
 | `identity.iys_case` | `consent_record` ile aynı | — | — (0087) |
 | `notifications.push_delivery` | Bildirimle (90 gün) ya da cihaz kaydıyla birlikte | `ON DELETE CASCADE` | — (0087) |
+| `radar.saved_search` | Kullanıcı silene ya da hesap kapanana kadar | Kullanıcının isteği; `ON DELETE CASCADE` | — (0088) |
+| `catalog.place_question_count` | 365 gün | Yazan fonksiyon eski günleri siler | — (0088) |
 | `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | Bilerek yok (süre uzman kararından sonra) |
 | `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
 | `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `data-retention` (0057) |

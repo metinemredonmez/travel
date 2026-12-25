@@ -570,6 +570,8 @@ export interface Database {
   'catalog.v_published_place_tag': { place_id: string; tag_code: string; sort_order: number };
   /** RAD-B: "yok" olarak doğrulanmış etiketler (sert his kısıtı; RAD-04 AC2). */
   'catalog.v_published_place_tag_false': { place_id: string; tag_code: string };
+  /** Tarihli "var / yok" bilgisi (0088, AI-06). */
+  'catalog.v_published_place_fact': { place_id: string; tag_code: string; value: boolean; observed_at: Date };
   'catalog.v_published_place_district': { place_id: string; district_id: string };
   'catalog.v_published_unit_tag': { unit_id: string; tag_code: string; sort_order: number };
   'catalog.v_published_experience_tag': { experience_id: string; tag_code: string; sort_order: number };
@@ -814,6 +816,18 @@ export interface Database {
     expires_at: Generated<Date>;
   };
   /** Hazır plan (RAD-B). numeric ve int8 sütunlar metin döner. */
+  /** Satır düzeyi güvenlikli (0088, RAD-11): yalnız withActor içinde sorgulanır. */
+  'radar.saved_search': {
+    id: Generated<string>;
+    user_id: string;
+    name: string;
+    /** int8: pg metin olarak döner. */
+    origin_cell_id: string;
+    origin_district_id: string | null;
+    time_window: ColumnType<string, RawBuilder<string>, never>;
+    query: Jsonb;
+    created_at: Generated<Date>;
+  };
   'radar.plan_suggestion': {
     id: string;
     search_id: string;

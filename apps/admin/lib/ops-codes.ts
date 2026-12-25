@@ -36,6 +36,8 @@ export interface OpsCodes {
   dimensions: Record<string, string>;
   dimensionValues: Record<string, string>;
   accommodation: Record<string, string>;
+  /** Tesis soru-cevabının konuları (AI-06). */
+  questionTopics: Record<string, string>;
   schedule: {
     minute: string;
     everyMinutes: (n: number) => string;
@@ -311,6 +313,9 @@ export const opsCodesTr: OpsCodes = {
     'surface=share_page': 'Paylaşım sayfası',
   },
   accommodation: { bungalow: 'Bungalov', campsite: 'Kamp alanı', glamping: 'Glamping', hotel: 'Otel', guesthouse: 'Pansiyon', tiny_house: 'Tiny house' },
+  questionTopics: {
+    pets: 'Evcil hayvan', kids: 'Çocuk', accessible: 'Erişilebilirlik', parking: 'Otopark', breakfast: 'Kahvaltı', kitchen: 'Mutfak', vegetarian: 'Vejetaryen', pool: 'Havuz', hot_tub: 'Jakuzi', fireplace: 'Şömine', bbq: 'Mangal', campfire: 'Ateş yakma', tent: 'Çadır', caravan: 'Karavan', electricity: 'Elektrik', shower_wc: 'Duş ve tuvalet', waterside: 'Su kenarı', activities: 'Aktiviteler', price: 'Fiyat', deposit: 'Kapora', cancellation: 'İptal', capacity: 'Kapasite', opening: 'Açık olduğu dönem', contact: 'İletişim', license: 'Belge', wifi: 'İnternet', check_in: 'Giriş ve çıkış saati', payment: 'Ödeme yolu', transport: 'Ulaşım', alcohol: 'Alkol',
+  },
   schedule: {
     minute: 'Her dakika',
     everyMinutes: (n) => `${n} dakikada bir`,
@@ -585,6 +590,9 @@ export const opsCodesEn: OpsCodes = {
     'surface=share_page': 'Share page',
   },
   accommodation: { bungalow: 'Bungalow', campsite: 'Campsite', glamping: 'Glamping', hotel: 'Hotel', guesthouse: 'Guesthouse', tiny_house: 'Tiny house' },
+  questionTopics: {
+    pets: 'Pets', kids: 'Children', accessible: 'Accessibility', parking: 'Parking', breakfast: 'Breakfast', kitchen: 'Kitchen', vegetarian: 'Vegetarian food', pool: 'Pool', hot_tub: 'Hot tub', fireplace: 'Fireplace', bbq: 'Barbecue', campfire: 'Campfire', tent: 'Tents', caravan: 'Caravans', electricity: 'Electricity', shower_wc: 'Shower and toilet', waterside: 'By the water', activities: 'Activities', price: 'Price', deposit: 'Deposit', cancellation: 'Cancellation', capacity: 'Capacity', opening: 'Opening season', contact: 'Contact', license: 'Licence', wifi: 'Internet', check_in: 'Check-in and check-out time', payment: 'Payment methods', transport: 'Getting there', alcohol: 'Alcohol',
+  },
   schedule: {
     minute: 'Every minute',
     everyMinutes: (n) => `Every ${n} minutes`,

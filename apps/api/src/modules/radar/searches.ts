@@ -13,6 +13,7 @@
 // - Planlar (RAD-B) aramayla aynı işlemde yazılır; satır politikası başka işlemden plan eklemeyi reddeder. Okumada
 //   planın görünürlüğü aramanınkini izler; artık yayında olmayan tesise uyarı eklenir.
 // - Sonuç 0 ise gevşetme önerileri (RAD-09) gerçek sorguyla sayılır ve aramayla saklanır; okuma aynılarını döner.
+import { randomInt } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { sql } from 'kysely';
@@ -151,6 +152,49 @@ export function fromRow(r: PlanRow, listed: boolean): Plan {
   };
 }
 
+/** "Sürpriz yap" eşiği (PRD RAD-12). */
+export const SURPRISE_MIN_SCORE = 70;
+
+/** Kayıtlı aramadaki sorgu sütunları; pencere sınırları sorguda ayrı okunur. */
+export interface StoredQueryRow {
+  window_start: Date;
+  window_end: Date;
+  max_drive_minutes: number | null;
+  adults: number;
+  children: number;
+  pets_count: number;
+  pets_size: 'small' | 'medium' | 'large' | null;
+  budget_mode: 'strict' | 'flexible' | null;
+  budget_pp_max_kurus: string | null;
+  stay_type: 'day_trip' | 'overnight' | null;
+  stay_nights: number | null;
+  accommodation_types: string[];
+  vibe_tags: unknown;
+  region_ids: string[];
+  result_limit: number;
+}
+
+export function storedQuery(row: StoredQueryRow): NormalizedQuery {
+  const start = row.window_start.getTime();
+  const end = row.window_end.getTime();
+  return {
+    window: { start, end, nights: nightsIn(start, end) },
+    maxDriveMinutes: row.max_drive_minutes ?? 0,
+    party: { adults: row.adults, children: row.children, pets: { count: row.pets_count, size: row.pets_size } },
+    budget:
+      row.budget_mode !== null && row.budget_pp_max_kurus !== null
+        ? { perPersonMaxKurus: Number(row.budget_pp_max_kurus), mode: row.budget_mode }
+        : null,
+    stay:
+      row.stay_type === null
+        ? null
+        : { type: row.stay_type, nights: row.stay_nights ?? 0, accommodationTypes: row.accommodation_types as AccommodationType[] },
+    vibe: row.vibe_tags as NormalizedQuery['vibe'],
+    regionIds: row.region_ids,
+    limit: row.result_limit,
+  };
+}
+
 /** Paylaşımın kaynağı (PLC-06): saklandığı gibi plan ve hazır mesajın sorgudan gelen bilgisi. */
 export interface ShareSource {
   planId: string;
@@ -189,7 +233,7 @@ function originError(reason: 'outside_coverage' | 'district_not_found'): FieldEr
     : { pointer: '/origin', code: 'origin_outside_tr', detail: 'Bu konum hizmet verilen bölgenin dışında.' };
 }
 
-function echo(q: NormalizedQuery, origin: ResolvedOrigin | null, group: boolean): RadarSearch['query'] {
+export function echo(q: NormalizedQuery, origin: ResolvedOrigin | null, group: boolean): RadarSearch['query'] {
   const party: Schemas['Party'] = { adults: q.party.adults, children: q.party.children };
   if (q.party.pets.count > 0 && q.party.pets.size !== null) party.pets = { count: q.party.pets.count, size: q.party.pets.size };
   let stay: Schemas['Stay'] | null = null;
@@ -443,6 +487,24 @@ export class RadarSearches {
   }
 
   /**
+   * "Sürpriz yap" (RAD-12): aramanın kendi planlarından skoru eşiği geçen, tesisi hâlâ yayında olan birini rastgele seçer.
+   * Yeni arama ya da plan üretmez. `exclude` yalnız seçimi daraltır; `eligibleCount` elemeden önceki sayıdır.
+   */
+  async surprise(principal: Principal, searchId: string, exclude: readonly string[]): Promise<Schemas['SurprisePlan']> {
+    const { plans } = await this.load(principal, searchId, null);
+    const listed = await this.catalog.publishedPlaceIds(plans.map((p) => p.place_id));
+    const eligible = plans.filter((p) => Number(p.score) >= SURPRISE_MIN_SCORE && listed.has(p.place_id));
+    const skip = new Set(exclude);
+    const left = eligible.filter((p) => !skip.has(p.id));
+    const pick = left.length === 0 ? undefined : left[randomInt(left.length)];
+    return {
+      plan: pick === undefined ? null : agePlanPrices(fromRow(pick, true), Date.now()),
+      eligibleCount: eligible.length,
+      minScore: SURPRISE_MIN_SCORE,
+    };
+  }
+
+  /**
    * Plan hâlâ görünür mü (D2-04; API-04, AZ-01, AZ-03): akışın teslim anında plan ayrıntısıyla aynı yetki kuralı
    * yeniden sorulur (grup planında güncel üyelik). Görünmüyorsa false; diğer hatalar fırlatılır (EXC-01).
    */
@@ -491,28 +553,7 @@ export class RadarSearches {
       this.catalog.publishedPlaceIds(found.plans.map((p) => p.place_id)),
     ]);
     const now = Date.now();
-    const start = row.window_start.getTime();
-    const end = row.window_end.getTime();
-    const query: NormalizedQuery = {
-      window: { start, end, nights: nightsIn(start, end) },
-      maxDriveMinutes: row.max_drive_minutes ?? 0,
-      party: { adults: row.adults, children: row.children, pets: { count: row.pets_count, size: row.pets_size } },
-      budget:
-        row.budget_mode !== null && row.budget_pp_max_kurus !== null
-          ? { perPersonMaxKurus: Number(row.budget_pp_max_kurus), mode: row.budget_mode }
-          : null,
-      stay:
-        row.stay_type === null
-          ? null
-          : {
-              type: row.stay_type,
-              nights: row.stay_nights ?? 0,
-              accommodationTypes: row.accommodation_types as AccommodationType[],
-            },
-      vibe: row.vibe_tags as NormalizedQuery['vibe'],
-      regionIds: row.region_ids,
-      limit: row.result_limit,
-    };
+    const query = storedQuery(row);
     const record: SearchRecord = {
       id: row.id,
       createdAt: row.created_at,

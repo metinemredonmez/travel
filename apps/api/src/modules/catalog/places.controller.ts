@@ -1,16 +1,16 @@
 // GET /v1/places (listPlaces) ve GET /v1/places/{placeId} (getPlace). Kimlikten bağımsız, herkese aynı yanıt;
 // yalnız yayın görünümünden okunur (İL-01, AZ-02). Yayımlanmamış ve hiç olmayan tesis aynı 404'ü alır (AZ-04).
-import { Controller, Get, Inject, Logger, Param, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
 import { CursorCodec } from '../../platform/cursor.js';
 import { sendCacheableJson } from '../../platform/http-cache.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { AllowedQuery } from '../../platform/query-params.js';
-import { PLACE_LINK_PROVIDER, type PlaceLinkProvider } from './place-links.js';
+import { PlaceDetails } from './place-details.js';
 import { cursorBinding, INVALID_CURSOR, parsePlaceListQuery, parseUuidParam, UUID_V7 } from './place-query.js';
 import { type Keyset, PlaceRepository } from './place.repository.js';
-import { toCard, toDetail } from './place-view.js';
+import { toCard } from './place-view.js';
 import { TagRepository } from './tag.repository.js';
 
 const CACHE = 'public, max-age=300, stale-while-revalidate=60';
@@ -31,7 +31,7 @@ export class PlacesController {
     private readonly places: PlaceRepository,
     private readonly tags: TagRepository,
     private readonly cursors: CursorCodec,
-    @Inject(PLACE_LINK_PROVIDER) private readonly links: PlaceLinkProvider,
+    private readonly details: PlaceDetails,
   ) {}
 
   @Get()
@@ -83,28 +83,9 @@ export class PlacesController {
     if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
     // Biçimi geçersiz kimlik de "yok" sayılır: var/yok ayrımı yapılmaz (AZ-04).
     if (!UUID_V7.test(placeId)) throw new ProblemException(Problems.notFound());
-    const place = await this.places.findPlace(placeId);
-    if (place === undefined) throw new ProblemException(Problems.notFound());
-    const [tags, units, experiences, prices, seasons, contacts, links, bookingPolicy] = await Promise.all([
-      this.places.placeTags([placeId]),
-      this.places.units(placeId),
-      this.places.experiences(placeId),
-      this.places.prices([placeId]),
-      this.places.seasons(placeId),
-      this.places.contacts(placeId),
-      this.links.forPlacePage(placeId),
-      this.places.bookingPolicy(placeId),
-    ]);
-    const detail = toDetail(
-      place,
-      { tags: tags.get(placeId) ?? [], units, experiences, prices, seasons, contacts, links, bookingPolicy },
-      new Date(),
-    );
-    if (detail === null) {
-      this.logger.error({ event: 'catalog.card_without_license', placeId });
-      throw new ProblemException(Problems.notFound());
-    }
-    sendCacheableJson(req, res, detail, CACHE);
+    const found = await this.details.read(placeId);
+    if (found === null) throw new ProblemException(Problems.notFound());
+    sendCacheableJson(req, res, found.detail, CACHE);
   }
 
   private async knownTags(): Promise<Set<string>> {
