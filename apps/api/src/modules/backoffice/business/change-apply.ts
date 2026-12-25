@@ -13,7 +13,8 @@ const SOURCE_NOTE = 'Firma panelinden öneri';
 export function applyInfo(doc: PlaceDocument, placeId: string, fields: Record<string, unknown>, accepted: readonly ChangeField[], proposedAt: string): PlaceDocument {
   const next: PlaceDocument = { ...doc };
   const given: Record<string, FieldSource> = {};
-  for (const field of accepted) {
+  // Alan adı istekten değil, sabit listeden okunur (INP-01).
+  for (const field of CHANGE_FIELDS.filter((f) => accepted.includes(f))) {
     if (field === 'seasons') next.seasons = seasons(doc, placeId, fields.seasons as Season[], proposedAt);
     else if (field === 'contacts') next.contactChannels = contacts(doc, fields.contacts as { type: ChannelType; value: string }[]);
     else {
