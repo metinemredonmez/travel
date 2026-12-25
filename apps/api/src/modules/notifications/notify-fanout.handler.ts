@@ -12,7 +12,8 @@
 //   Transfer ve oylama kapanışı e-posta üretmez.
 // - Zamanlanmış olaylar (NOT-J): oylamanın son 24 saati o anda oy vermemiş üyelere, hava uyarısı bütün üyelere (ikisi de
 //   e-postayla); plan tamamlandı (masraf defteri hatırlatması) üyelere, "tarih adayları geçti" organizatörlere, yalnız
-//   uygulama içi.
+//   uygulama içi. Kapora ve ücretsiz iptal için son günler (G-12) rezervasyon sorumlusuna, yoksa organizatörlere;
+//   e-postayla da.
 // - Plan silindi (GRP-14): silinen planın kayıtlı üyelerine, silen organizatör hariç; plana bağlı değil (plan
 //   bildirimleriyle birlikte silinmez), yalnız uygulama içi.
 // - Bildirim sonuçlandı (ADM-06): "Bu bilgi yanlış" diyen kişiye, yalnız uygulama içi.
@@ -41,6 +42,7 @@ export const IMMEDIATE_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>([
   'place_unpublished',
   'place_relisted',
   'weather_alert',
+  'booking_deadline',
 ]);
 
 type Trx = Transaction<Database>;
@@ -183,6 +185,16 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
       case 'trip.dates_passed': {
         const managers = await this.audience(trx, p.tripId ?? '', 'managers');
         return managers.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.datesPassed(p.lastDate ?? '')));
+      }
+      case 'trip.booking_deadline': {
+        // Alıcı, durum ve tarih işin çalıştığı anda yeniden okunur: tarih değiştiyse, kapora işaretlendiyse ya da gün geçtiyse
+        // satır dönmez (BUS-05).
+        const kind = p.kind === 'deposit' ? 'deposit' : 'cancellation';
+        const { rows } = await sql<Recipient & { trip_id: string; place_name: string | null; deposit_percent: number | null }>`
+          SELECT * FROM trips.notice_booking(${p.decisionId}::uuid, ${kind}, ${p.dueOn}::date)`.execute(trx);
+        return rows.map((r) =>
+          this.notice(r, 'booking_deadline', r.trip_id, p.decisionId ?? null, TEXTS.bookingDeadline(kind, p.dueOn ?? '', r.place_name, r.deposit_percent)),
+        );
       }
       case 'trip.weather_alert': {
         // Geçmiş gün için uyarı gitmez (yeniden denenen iş, BUS-05).

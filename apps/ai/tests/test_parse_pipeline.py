@@ -14,7 +14,7 @@ from travel_ai.parse.pipeline import ParseService
 from travel_ai.parse.prompt import PROMPT_VERSION, SYSTEM_PROMPT, user_message
 from travel_ai.parse.tools import TOOL_NAMES, ToolRejected, calendar_context, candidate_districts, execute, resolve_district
 
-from .parse_support import EXAMPLE, EXAMPLE_TEXT, KADIKOY, REGION, masker, parse_snapshot, result
+from .parse_support import CHILDREN_DAY, EXAMPLE, EXAMPLE_TEXT, KADIKOY, NEW_YEAR, RAMAZAN, REGION, masker, parse_snapshot, result
 
 TODAY = date(2026, 12, 17)
 SNAP = parse_snapshot()
@@ -47,9 +47,14 @@ def test_tools_are_read_only_reference_lookups() -> None:
         "unmatched": ["uzay"],
     }
     assert execute(SNAP, TODAY, "list_regions", {}) == {"regions": [{"regionId": REGION, "name": "Sapanca–Kartepe"}]}
-    cal = calendar_context(TODAY)
-    assert cal["thisWeekend"] == {"start": "2026-12-19", "end": "2026-12-20"} and cal["holidays"] == []
-    assert calendar_context(date(2026, 12, 20))["thisWeekend"]["start"] == "2026-12-19"  # Pazar: dünkü Cumartesi
+    cal = calendar_context(SNAP, TODAY)
+    assert cal["thisWeekend"] == {"start": "2026-12-19", "end": "2026-12-20"} and cal["holidays"] == [
+        {"holidayId": NEW_YEAR, "name": "Yılbaşı", "start": "2027-01-01", "end": "2027-01-01"}
+    ]
+    # Sürmekte olan tatil de listede; biten ve 60 günden uzak olan değil.
+    assert [h["holidayId"] for h in calendar_context(SNAP, date(2027, 3, 11))["holidays"]] == [RAMAZAN, CHILDREN_DAY]
+    assert [h["holidayId"] for h in calendar_context(SNAP, date(2027, 3, 12))["holidays"]] == [CHILDREN_DAY]
+    assert calendar_context(SNAP, date(2026, 12, 20))["thisWeekend"]["start"] == "2026-12-19"  # Pazar: dünkü Cumartesi
 
 
 @pytest.mark.parametrize(

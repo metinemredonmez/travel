@@ -19,6 +19,7 @@ import { type PushResult, PushSendHandler } from '../src/modules/notifications/p
 import type { PushMessage, PushTransport } from '../src/modules/notifications/push-transport.js';
 import { dateLabel } from '../src/modules/notifications/notice-text.js';
 import { renderEmail } from '../src/modules/notifications/templates.js';
+import { BookingReminderHandler } from '../src/modules/trips/booking-reminder.handler.js';
 import { PollReminderHandler } from '../src/modules/trips/poll-reminder.handler.js';
 import { TripLifecycleHandler } from '../src/modules/trips/trip-lifecycle.handler.js';
 import { TripWeatherAlertHandler } from '../src/modules/trips/weather-alert.handler.js';
@@ -51,6 +52,7 @@ let fanout: NotifyFanoutHandler;
 let mailer: NoticeMailer;
 let digest: NotificationDigestHandler;
 let reminder: PollReminderHandler;
+let bookingReminder: BookingReminderHandler;
 let lifecycle: TripLifecycleHandler;
 let weatherAlert: TripWeatherAlertHandler;
 let pushSend: PushSendHandler;
@@ -409,6 +411,45 @@ test('zamanlanmış bildirimler (NOT-J): son 24 saat yalnız oy vermemişlere ve
   } finally {
     await asOwner('DELETE FROM weather.forecast_cache WHERE lat_e1 = 407 AND lon_e1 = 303');
   }
+});
+
+test('kapora ve ücretsiz iptal hatırlatması (G-12, BUS-05): yalnız rezervasyon sorumlusuna, tarih başına bir kez, e-posta ve bildirimle; bu arada ödendiyse gönderilmez', async () => {
+  const p = await party('book');
+  const tripId = p.trip.id;
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized IN ($1, $2)', [`note.book-org.${run}@example.test`, `note.book-deniz.${run}@example.test`]);
+  const date = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'date', options: [{ startDate: localDay(20), endDate: localDay(21) }] });
+  const plan = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'plan', options: [{ placeId: S.placeBungalow }] });
+  assert.deepEqual([date.status, plan.status], [201, 201], JSON.stringify([date.body, plan.body]));
+  const v = (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.version;
+  const lock = await call('POST', `/v1/trips/${tripId}/decision`, p.org, { dateOptionId: date.body.options[0]?.id, planOptionId: plan.body.options[0]?.id, tripVersion: v, bookingOwnerMemberId: p.denizId });
+  assert.equal(lock.status, 201, JSON.stringify(lock.body));
+  await deliver(tripId);
+  const booking = (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.booking;
+  assert.ok(booking);
+  const put = (version: number, body: Record<string, unknown>) =>
+    call<Schemas['TripBooking'] & ProblemBody>('PUT', `/v1/trips/${tripId}/booking`, p.deniz, { status: 'not_started', depositDueOn: null, freeCancelUntil: null, ...body, version });
+  const set = await put(booking.version, { depositDueOn: localDay(2), freeCancelUntil: localDay(5) });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assert.ok((await bookingReminder.run()) >= 1);
+  await bookingReminder.run();
+  assert.equal(await events(tripId, 'trip.booking_deadline'), 1, 'kapora bir kez; iptal gününe daha beş gün var');
+  await deliver(tripId);
+  const got = async (c: Client) => (await listed(c)).filter((x) => x.type === 'booking_deadline').map((x) => x.body);
+  const [text] = await got(p.deniz);
+  assert.match(text ?? '', new RegExp(`^\\[TEST\\] Göl Kenarı Bungalov için (%\\d+ )?kaporanın son günü ${dateLabel(localDay(2), localDay(2))}\\. Gönderdiysen planda işaretle\\.$`));
+  assert.deepEqual([await got(p.org), await got(p.guest)], [[], []], 'yalnız sorumlu');
+  const sent = (await mails(tripId)).filter((m) => m.payload.kind === 'booking_deadline');
+  assert.deepEqual(sent.map((m) => m.to_address), [`note.book-deniz.${run}@example.test`]);
+  assert.equal(renderEmail('trip_notice', '1', sent[0]?.payload ?? {}, {}, { appPublicOrigin: 'https://ornek.app' }).subject, 'Rezervasyon için son günler: İğneada kampı');
+
+  // Tarih değişti: yeni tarih için olay yazılır; teslimden önce kapora ödendi işaretlenirse kapora bildirimi düşer, iptal günü gider.
+  const moved = await put(set.body.version, { depositDueOn: localDay(1), freeCancelUntil: localDay(1) });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  await bookingReminder.run();
+  assert.equal(await events(tripId, 'trip.booking_deadline'), 3);
+  assert.equal((await put(moved.body.version, { status: 'deposit_paid', depositDueOn: localDay(1), freeCancelUntil: localDay(1) })).status, 200);
+  await deliver(tripId);
+  assert.deepEqual((await got(p.deniz)).sort(), [text, `[TEST] Göl Kenarı Bungalov için ücretsiz iptalin son günü ${dateLabel(localDay(1), localDay(1))}. Koşulu tesisten doğrula.`].sort());
 });
 
 test('geç işlenen olay (ADM-10 yeniden deneme; BUS-05, G-110): kapanmış oylama "açıldı", yeniden açılan karar "kilitlendi", geçmiş gün "hava uyarısı" diye duyurulmaz; plan bildirimi 48 saat sonra bayattır', async () => {
@@ -995,6 +1036,7 @@ before(async () => {
   );
   digest = new NotificationDigestHandler(worker.db, registry, mailer);
   reminder = new PollReminderHandler(worker.db, new Outbox(), registry);
+  bookingReminder = new BookingReminderHandler(worker.db, new Outbox(), registry);
   lifecycle = new TripLifecycleHandler(worker.db, new Outbox(), registry);
   weatherAlert = new TripWeatherAlertHandler(worker.db, new Outbox(), registry);
 });

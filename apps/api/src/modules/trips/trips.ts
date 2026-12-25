@@ -23,6 +23,7 @@ import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { AccountNames } from '../identity/index.js';
 import { type RadarPlanForTrip, RadarTripSources } from '../radar/index.js';
+import { bookingView } from './bookings.js';
 import { ACTIVE_TRIP_LIMIT, checkGate, findTransition, TRIP_STATUSES } from './policy.js';
 import { auditActor, gateProblem, inTrip, type Me, replayAccess, type TripActor, type Trx } from './scope.js';
 import { TripShareLinks } from './share-links.js';
@@ -623,6 +624,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
     rsvpCounts: { going: count('going'), maybe: count('maybe'), notGoing: count('not_going'), pending: count('pending') },
     seatSummary: seatSummary(Number(seats.cars), Number(seats.free_seats), Number(seats.without_car)),
     placeNoLongerListed: unlisted,
+    booking: await bookingView(trx, me, { decisionId: trip.current_decision_id, status: trip.status, bookingOwnerMemberId: trip.booking_owner_member_id }),
     ogImageUrl: links.tripImageUrl(trip.id, trip.og_sig),
     createdAt: trip.created_at.toISOString(),
     updatedAt: trip.updated_at.toISOString(),

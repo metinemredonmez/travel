@@ -5,6 +5,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { type Expression, type SqlBool, sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
+import type { PublishedHoliday } from '../../platform/holidays.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type PlaceRow, toCard } from './place-view.js';
 
@@ -138,6 +139,17 @@ export class CatalogRadarReads {
   private readonly rows = new WeakMap<RadarPlace, PlaceSelect>();
 
   constructor(@Inject(DATABASE) private readonly db: Db) {}
+
+  /** Etkin tatillerin tümü (yılda ~10 satır), başlangıca göre. */
+  async holidays(): Promise<PublishedHoliday[]> {
+    const rows = await this.db
+      .selectFrom('catalog.v_holiday')
+      .select(['id', 'name_tr', 'starts_on', 'ends_on', 'eve_half_day'])
+      .orderBy('starts_on')
+      .orderBy('id')
+      .execute();
+    return rows.map((r) => ({ id: r.id, nameTr: r.name_tr, startsOn: r.starts_on, endsOn: r.ends_on, eveHalfDay: r.eve_half_day }));
+  }
 
   /** Verilen kimliklerden yayımlanmış (etkin) bölgeler; girdi sırası korunmaz, ada göre sıralı. */
   async publishedRegions(ids: readonly string[]): Promise<PublishedRegion[]> {

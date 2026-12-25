@@ -248,6 +248,7 @@ function warning(code: Warning['code'], going: number): Warning {
     no_going: 'Henüz "Geliyorum" diyen yok; kişi başı tutar hesaplanamadı.',
     no_plan: 'Hesaplanacak plan seçeneği yok; yalnız manuel kalemler gösteriliyor.',
     dates_unknown: 'Tarih belli değil; konaklama ve aktivite hesaba katılmadı.',
+    holiday_price_unknown: 'Tarihler resmî tatile denk geliyor; tesisin tatil fiyatı bilinmiyor, tutar farklı olabilir.',
     place_unlisted: 'Tesis artık listelenmiyor; konaklama ve aktivite hesaba katılmadı.',
   };
   return { code, message: message[code] };
@@ -716,6 +717,7 @@ export class TripCostEstimates {
     const goingQuote = quote?.scenarios[0];
     const main = scenario(goingQuote, heads.going);
     if (goingQuote?.capacityShort) warnings.push(warning('capacity_insufficient', heads.going));
+    if (quote?.holidayPriceUnknown) warnings.push(warning('holiday_price_unknown', heads.going));
     if (goingQuote?.manualFallback === 'too_small') warnings.push(warning('manual_allocation_too_small', heads.going));
     if (goingQuote?.manualFallback === 'unavailable') warnings.push(warning('manual_allocation_unavailable', heads.going));
     const maybe = heads.maybe > 0 ? scenario(quote?.scenarios[1], heads.going + heads.maybe) : null;

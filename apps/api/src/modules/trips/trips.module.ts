@@ -5,6 +5,8 @@ import { GeoPublicModule } from '../geo/index.js';
 import { RadarPublicModule } from '../radar/index.js';
 import { TripAiActionsController } from './ai-actions.controller.js';
 import { TripAiActions } from './ai-actions.js';
+import { TripBookingsController } from './bookings.controller.js';
+import { TripBookings } from './bookings.js';
 import { TripCalendarController } from './calendar.controller.js';
 import { TripCalendar } from './calendar.js';
 import { TripChecklistController } from './checklist.controller.js';
@@ -42,7 +44,7 @@ import { Trips } from './trips.js';
  * Misafir üyeliğini hesaba bağlama (ACC-04) guest-claims.ts'te; misafir çerezini ve kullanıcı oturumunu identity'nin
  * Sessions'ı okur ve yeniler. Üye listesi ve RSVP (GRP-04) members.ts'te; üyenin kendi çıkış hücresini geo'nun
  * GeoOrigins'i yuvarlanmış noktaya çevirir. Tarih oylaması ve oylar (GRP-06) polls.ts'te; kurallar poll-rules.ts'te. Karar kilidi ve karar geçmişi (GRP-08) decisions.ts'te; kararın kartını
- * radar'ın RadarPollCards'ı hesaplar. Kişi başı maliyet tahmini (GRP-09) cost-estimate.ts'te; tesis fiyat dökümünü
+ * radar'ın RadarPollCards'ı hesaplar. Karardaki rezervasyonun durumu ve son günleri (G-12) bookings.ts'te. Kişi başı maliyet tahmini (GRP-09) cost-estimate.ts'te; tesis fiyat dökümünü
  * radar'ın RadarCostQuotes'u verir. Ortak program (GRP-10) itinerary.ts'te; karardan aktarım plan seçeneğinde
  * saklanan Radar zaman çizelgesini kullanır. "Kim ne getiriyor" listesi (GRP-11) checklist.ts'te. Takvime ekle (GRP-13, `.ics`) calendar.ts'te. Paylaşım kartı (GRP-12, `/og/*` kenar rotaları) share-cards.ts'te; çizimi
  * platformun OgRenderer'ı ağsız alt süreçte yapar (yalnız api sürecinde, worker yüklemez). Plandaki AI işlem kaydı,
@@ -55,6 +57,7 @@ import { Trips } from './trips.js';
     TripGroupRadarController,
     TripPollsController,
     TripDecisionsController,
+    TripBookingsController,
     TripCostEstimatesController,
     TripItineraryController,
     TripChecklistController,
@@ -67,7 +70,7 @@ import { Trips } from './trips.js';
     ShareCardsController,
     TripAiActionsController,
   ],
-  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripCostEstimates, TripItinerary,
+  providers: [Trips, TripInvites, TripJoins, GuestClaims, TripMembers, MemberMerges, DeviceLinking, TripGroupRadar, TripPolls, TripDecisions, TripBookings, TripCostEstimates, TripItinerary,
     TripChecklist, TripCalendar, TripShareLinks, ShareCards, OgRenderer, TripAiActions],
 })
 export class TripsPublicModule {}

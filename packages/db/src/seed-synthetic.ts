@@ -112,6 +112,8 @@ interface PlaceSeed {
   lon: number;
   publish: boolean;
   capacityTotal?: number;
+  /** Kapora ve ücretsiz iptal kuralı (ADM-01; karardaki son günler buradan, 0085). */
+  booking?: { depositPercent: number; depositDueDays: number; freeCancellationDays: number };
   pet?: { allowed: boolean; maxCount?: number; maxWeightKg?: number; feeKurus?: number; observedDaysAgo: number };
   water?: { body: 'lake' | 'sea' | 'river'; distanceM: number };
   tags: string[];
@@ -132,6 +134,7 @@ const PLACES: PlaceSeed[] = [
     lon: 30.305,
     publish: true,
     capacityTotal: 16,
+    booking: { depositPercent: 30, depositDueDays: 7, freeCancellationDays: 5 },
     pet: { allowed: true, maxCount: 1, maxWeightKg: 15, feeKurus: 11_100, observedDaysAgo: 20 },
     water: { body: 'lake', distanceM: 150 },
     tags: ['lakeside', 'quiet', 'parking', 'pet_friendly'],
@@ -235,6 +238,7 @@ function fieldSources(p: PlaceSeed): Record<string, ReturnType<typeof observedSo
   const filled = ['/name', '/location', '/district', '/description', ...(p.tags.length > 0 ? ['/tags'] : []),
     ...(p.capacityTotal === undefined ? [] : ['/capacityTotal']), ...(p.water === undefined ? [] : ['/water'])];
   const out = Object.fromEntries(filled.map((f) => [f, observedSource('onsite', 10)]));
+  if (p.booking !== undefined) out['/bookingPolicy'] = observedSource('phone', 10);
   if (p.pet !== undefined) out['/petPolicy'] = observedSource('phone', p.pet.observedDaysAgo);
   return out;
 }
@@ -373,15 +377,17 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
       await q(
         `INSERT INTO catalog.place (id, region_id, district_id, category, subtype, name, slug, description, location,
            pet_allowed, pet_max_count, pet_max_weight_kg, pet_fee_kurus, pet_fee_basis, pet_policy_observed_at,
-           capacity_total, water_body, distance_to_water_m, is_synthetic, created_by_admin_id, field_sources)
+           capacity_total, water_body, distance_to_water_m, is_synthetic, created_by_admin_id, field_sources,
+           deposit_percent, deposit_due_days, free_cancellation_days)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ext.ST_GeogFromText($9),
-           $10, $11, $12, $13, $14, now() - make_interval(days => $15), $16, $17, $18, true, $19, $20)`,
+           $10, $11, $12, $13, $14, now() - make_interval(days => $15), $16, $17, $18, true, $19, $20, $21, $22, $23)`,
         [
           p.id, p.regionId, p.districtId, p.category, p.subtype, p.name, p.slug, p.description,
           `SRID=4326;${point(p.lat, p.lon)}`,
           p.pet?.allowed ?? null, p.pet?.maxCount ?? null, p.pet?.maxWeightKg ?? null, p.pet?.feeKurus ?? null,
           p.pet?.feeKurus === undefined ? null : 'per_pet_night', p.pet === undefined ? null : p.pet.observedDaysAgo,
           p.capacityTotal ?? null, p.water?.body ?? null, p.water?.distanceM ?? null, S.adminSubmitter, JSON.stringify(fieldSources(p)),
+          p.booking?.depositPercent ?? null, p.booking?.depositDueDays ?? null, p.booking?.freeCancellationDays ?? null,
         ],
       );
       for (const tag of p.tags) {

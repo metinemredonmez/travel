@@ -71,6 +71,7 @@ export type NoticeType =
   | 'transfer_cancelled'
   | 'weather_alert'
   | 'trip_reminder'
+  | 'booking_deadline'
   | 'trip_deleted'
   | 'report_reviewed';
 
@@ -106,6 +107,13 @@ export const TEXTS = {
     });
     const more = days.length > WEATHER_DAYS_SHOWN ? ` ve ${days.length - WEATHER_DAYS_SHOWN} gün daha` : '';
     return body(`Hava uyarısı — ${parts.join('; ')}${more}. Hazırlığını buna göre yap.`);
+  },
+  /** Kapora ya da ücretsiz iptalin son günleri (G-12); platform rezervasyon yapmaz, tesisin kendi koşulu geçerlidir. */
+  bookingDeadline: (kind: 'deposit' | 'cancellation', dueOn: string, place: string | null, depositPercent: number | null) => {
+    const day = dateLabel(dueOn, dueOn);
+    const what = kind === 'cancellation' ? (place ? 'ücretsiz iptalin' : 'Ücretsiz iptalin') : depositPercent !== null ? `%${depositPercent} kaporanın` : place ? 'kaporanın' : 'Kaporanın';
+    const next = kind === 'deposit' ? 'Gönderdiysen planda işaretle.' : 'Koşulu tesisten doğrula.';
+    return body(`${place ? `${snippet(place, 60)} için ` : ''}${what} son günü ${day}. ${next}`);
   },
   decisionLocked: (start: string, end: string, place: string | null) =>
     body(`Karar kilitlendi: ${dateLabel(start, end)}${place ? `, ${snippet(place, 60)}` : ''}.`),
@@ -144,5 +152,6 @@ export const PUSH_TEXTS: Readonly<Partial<Record<NoticeType, { title: string; bo
   transfer_marked_sent: { title: 'Ödeme işaretlendi', body: 'Sana bir ödeme gönderildi olarak işaretlendi. Aldıysan onayla.' },
   transfer_confirmed: { title: 'Ödeme onaylandı', body: 'Gönderdiğin ödeme alındı olarak onaylandı.' },
   transfer_disputed: { title: 'Ödeme alınmadı', body: 'Gönderdiğin bir ödeme için "almadım" bildirildi.' },
+  booking_deadline: { title: 'Rezervasyon hatırlatması', body: 'Planındaki rezervasyon için son günler. Ayrıntı uygulamada.' },
   weather_alert: { title: 'Hava uyarısı', body: 'Planının günleri için hava uyarısı var. Ayrıntı uygulamada.' },
 };

@@ -226,7 +226,7 @@ Reddedilen seçenek: `ai` için salt okunur bir veritabanı rolü. Kolay görün
 **Varsayım**
 - Nesne deposu henüz seçilmedi; paket yerel ve CI profillerinde paylaşılan dizinle taşınır (`AI_REFERENCE_TRANSPORT=file`). Staging ve üretimde taşıma seçilene kadar `ai` hazır olmaz ve `api` forma döner.
 - İç ağda TLS ve mTLS dağıtım katmanının işi; uygulama staging/üretimde https dışı adresi reddeder.
-- Tatil takvimi, H3 hücreleri ve eş anlamlılar pakette yok: veri kaynağı henüz yok (tatil) ya da AI-01'de gerekecek. Paket şeması (`schema: 1`) bunlar eklenince sürüm alır.
+- H3 hücreleri ve eş anlamlılar pakette yok. **Tatil takvimi 25.12.2026'da eklendi (RAD-13):** paket `schema: 2`, `holidays[]` (kimlik, ad, ilk ve son gün; etkin tatiller). ai paketi 1 ve 2 sürümünü okur; 1 sürümünde liste boş sayılır. Dağıtımda önce `ai`, sonra `worker` güncellenir: eski `ai` 2 sürümlü paketi reddeder ve elindeki paketle çalışmayı sürdürür.
 - Ad sözlüğü sık kullanılan adlardan oluşur; sözlükte olmayan ad yalnız akrabalık ya da hitap bağlamında yakalanır. Kalan risk: bağlamsız, sözlük dışı bir ad LLM'e gidebilir. AI-E eval setinde maskeleme kaçağı ayrıca ölçülecek.
 
 **Öneri**
@@ -641,7 +641,7 @@ Gelecekte durum değiştiren bir işlem istenirse (ör. "bu planı gruba ekle"),
 - INP-01: girdi sunucuda şemaya karşı doğrulanır; bilinmeyen alan reddedilir (RT).
 - Sağlayıcının yapılandırılmış çıktısı `oneOf`'u desteklemez ve sayı/uzunluk sınırlarını zorlamaz; ilk kullanımda şema derlemesi gecikme ekler ve derlenmiş şema son kullanımdan sonra 24 saat önbellekte kalır (K3).
 - [43-openapi.yaml](43-openapi.yaml) `ParseResult`: `query` (kısmi `RadarQuery`), `chips` (`pointer`, `label`; en çok 20), `unparsed` (`text`, `reason`: `not_filterable` | `sensitive_omitted`; en çok 10), `promptVersion`.
-- Bu doküman 11.12.2026 Cuma günü yazıldı; "bu hafta sonu" 12–13 Aralık 2026'dır. Önümüzdeki 60 gün içindeki tek sabit resmî tatil 1 Ocak 2027'dir (takvim kontrolü).
+- Bu doküman 11.12.2026 Cuma günü yazıldı; "bu hafta sonu" 12–13 Aralık 2026'dır. Önümüzdeki 60 gün içindeki tek sabit resmî tatil 1 Ocak 2027'dir (takvim kontrolü). Tatil takvimi 25.12.2026'dan beri panelden yönetilir (A-24).
 
 ### Varsayım
 
@@ -871,7 +871,7 @@ flowchart TD
 | `budget.mode` null | `budget.mode = flexible` | Varsayılan; çip kaynağı `default`. |
 | `party.total`, `party.children` | `party.adults` | `adults = total − children`; sonuç < 1 ise hata çipi. |
 | `party.pets.present` ve `size` null | `pets.size = medium` | Varsayılan olarak işaretlenir: "köpek (orta boy varsayıldı)". Kullanıcı değiştirebilir. |
-| `timeWindow.kind = holiday` | `timeWindow.start/end` | Tatilin ilk günü 09:00 – son günü 19:00 (Europe/Istanbul), UTC'ye çevrilir. Ek A.4'e preset eklenmez. |
+| `timeWindow.kind = holiday` | `timeWindow.start/end` | Tatilin ilk günü 09:00 – son günü 19:00 (Europe/Istanbul), UTC'ye çevrilir. Ek A.4'e preset eklenmez. 25.12.2026'dan beri uygulanıyor: tek günlük tatilde bitişik hafta sonu da katılır; aralık en çok üç gecedir. |
 | `timeWindow.kind = dates` | `start/end` | Saat yoksa 09:00 / 19:00. |
 | `origin.kind = saved_home` | `origin.savedOriginId` | Kullanıcının kendi kayıtlı çıkış noktası; yoksa hata çipi "Kayıtlı ev adresin yok". |
 | `origin.kind = current_location` | — | İstemci, çipteki düğmeyle cihaz konum izni ister; LLM koordinat görmez. |
@@ -940,7 +940,7 @@ flowchart TD
 **Varsayım**
 - Gerçek model sağlayıcısı bağlanmadı. `AI_LLM_PROVIDER` yalnız `none` (varsayılan; LLM uçları 503) ya da `scripted` olabilir. `scripted` yalnız local ve ci profilinde çalışır: senaryo dosyasından okur, ağa çıkmaz. Gerçek adaptör üç koşuldan sonra eklenir: model seçim kapısı (AI-E, EV-P1), KVKK aktarım kararı (PRD S-03, AI-Q01 **[HUKUK-UZMAN]**) ve SDK indirmesi için ayrı onay.
 - Bütçe: her çağrı bir `rsv` (UUIDv7) ve sabit tavanla (`PARSE_MAX_COST_MICROS = 20.000`) gider. Defter, günlük sayaç ve fiyat tablosu AI-03'te gelecek; o zamana kadar `ai.enabled` kapalı kalır. (AI-03 sonrası: sabit tavan kalktı; rezervasyon defterden, §10 notu.)
-- Tatil takvimi pakette yok: `get_calendar_context` boş tatil listesi döner, `holiday` çıktısı atılır (E6). Araç çıktısında H3 hücresi yok; ilçe kimliği yeterli. Eş anlamlı sözlüğü yok: `match_vibe_terms` etiket adı ve kısmi eşleşmeyle çalışır.
+- ~~Tatil takvimi pakette yok.~~ 25.12.2026'dan beri var (RAD-13): `get_calendar_context` 60 gün içindeki tatilleri döner. `holiday` çıktısı yalnız paketteki bir kimlikse ve metinde o tatilin adı ya da tarihi geçiyorsa kabul edilir; yoksa atılır (E6). Araç çıktısında H3 hücresi yok; ilçe kimliği yeterli. Eş anlamlı sözlüğü yok: `match_vibe_terms` etiket adı ve kısmi eşleşmeyle çalışır.
 - Çıkış noktası belirtilmezse: kullanıcının tek kayıtlı çıkış noktası varsa o kullanılır (`default` çip); yoksa ya da birden çoksa hata çipi döner. Kayıtta "varsayılan" işareti yok.
 - "Evden" ve "işten", kayıtlı çıkış noktasının etiketi "ev", "evim", "iş", "iş yeri", "ofis" gibiyse eşleşir.
 - Bölge çipinin kanıtı yok (`evidence: null`), çünkü ara şemada bölge kanıtı alanı yok. ai, bölge adının metinde geçtiğini ayrıca denetler.

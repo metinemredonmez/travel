@@ -1,4 +1,4 @@
-// Panel menüsü (EKRAN_VE_DETAY_PLANI.md §3, A-01 – A-23). Menü her sayfada aynıdır; bir sayfa sahibe sorulmadan
+// Panel menüsü (EKRAN_VE_DETAY_PLANI.md §3, A-01 – A-24). Menü her sayfada aynıdır; bir sayfa sahibe sorulmadan
 // menüden kaldırılmaz. Rol gösterim içindir: yetki kararı her istekte api-admin'de (AZ-01, AZ-05).
 import type { AdminRole } from './api';
 
@@ -8,6 +8,7 @@ export type NavId =
   | 'candidates'
   | 'media'
   | 'freshness'
+  | 'holidays'
   | 'revisions'
   | 'licenses'
   | 'reports'
@@ -44,6 +45,7 @@ export type IconKey =
   | 'Target'
   | 'Photo'
   | 'Refresh'
+  | 'Calendar'
   | 'Eye'
   | 'Certificate'
   | 'Flag'
@@ -86,6 +88,7 @@ export const NAV: readonly NavEntry[] = [
   { id: 'candidates', href: '/aday-tesisler', code: 'A-22', slice: 'ADM-17', group: 'catalog', icon: 'Target', op: 'adminListCandidates', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'media', href: '/medya', code: 'A-07', slice: 'ADM-03', group: 'catalog', icon: 'Photo', op: 'adminListMedia', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
   { id: 'freshness', href: '/tazelik', code: 'A-09', slice: 'ADM-04', group: 'catalog', icon: 'Refresh', op: 'adminListFreshnessTasks', roles: ['ops_editor', 'ops_verifier', 'admin'] },
+  { id: 'holidays', href: '/tatiller', code: 'A-24', slice: 'S3', group: 'catalog', icon: 'Calendar', op: 'adminListHolidays', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'revisions', href: '/dogrulama', code: 'A-04', slice: 'ADM-02', group: 'verification', icon: 'Eye', op: 'adminListRevisions', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'licenses', href: '/belgeler', code: 'A-05', slice: 'ADM-02', group: 'verification', icon: 'Certificate', op: 'adminListLicenses', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
   { id: 'reports', href: '/bildirimler', code: 'A-06', slice: 'ADM-06', group: 'moderation', icon: 'Flag', op: 'adminListReports', roles: ['moderator', 'ops_verifier', 'admin'] },

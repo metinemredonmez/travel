@@ -2,8 +2,9 @@
 // - Zarf: {"format":"travel-ai-reference/1","payload":"<base64 JSON>","signature":"<base64 Ed25519>"}. İmza ham
 //   payload baytları üzerindedir; ai doğrulamadan önce JSON'u ayrıştırmaz (dil bağımsız, kanonik JSON gerekmez).
 // - Sürüm içerikten türetilir (SHA-256'nın ilk 16 hanesi): veri değişmezse sürüm aynı kalır, dosya yeniden yazılmaz.
+//   İçeriğin şeması 2: tatil takvimi eklendi (RAD-13). ai 1 ve 2'yi okur; yeni ai, yeni worker'dan önce yayınlanır.
 //   `generatedAt` ai'nin geri düşürme denetimi içindir (eski paket yüklenmez).
-// - Kişisel veri yok: etiket sözlüğü, ilçe ve il adları, yayındaki bölgeler, maskeleme sözlükleri (42 §2 tablo).
+// - Kişisel veri yok: etiket sözlüğü, ilçe ve il adları, yayındaki bölgeler, resmî tatiller, maskeleme sözlükleri (42 §2 tablo).
 import { createHash, createPublicKey, type KeyObject, sign, verify } from 'node:crypto';
 import { MASKING_DICTIONARIES } from './masking-dictionaries.js';
 
@@ -15,6 +16,7 @@ export interface ReferenceSources {
   tags: { code: string; group: string; labelTr: string }[];
   districts: { id: string; province: string; district: string }[];
   regions: { id: string; slug: string; name: string }[];
+  holidays: { id: string; name: string; kind: 'national' | 'religious' | 'administrative'; startDate: string; endDate: string }[];
 }
 
 export interface ReferencePayload {
@@ -28,10 +30,11 @@ export function buildPayload(sources: ReferenceSources, generatedAt: Date): Refe
     tags: [...sources.tags].sort((a, b) => a.code.localeCompare(b.code, 'en')),
     districts: [...sources.districts].sort((a, b) => a.id.localeCompare(b.id, 'en')),
     regions: [...sources.regions].sort((a, b) => a.slug.localeCompare(b.slug, 'en')),
+    holidays: [...sources.holidays].sort((a, b) => a.startDate.localeCompare(b.startDate, 'en') || a.id.localeCompare(b.id, 'en')),
     masking: MASKING_DICTIONARIES,
   };
   const version = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16);
-  const payload = Buffer.from(JSON.stringify({ schema: 1, version, generatedAt: generatedAt.toISOString(), ...content }), 'utf8');
+  const payload = Buffer.from(JSON.stringify({ schema: 2, version, generatedAt: generatedAt.toISOString(), ...content }), 'utf8');
   return { payload, version };
 }
 

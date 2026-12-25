@@ -42,7 +42,7 @@ def escape_query(masked: str) -> str:
 
 def user_message(masked: str, snapshot: Snapshot, today: date) -> str:
     context: dict[str, Any] = {
-        "calendar": calendar_context(today),
+        "calendar": calendar_context(snapshot, today),
         "candidateDistricts": candidate_districts(snapshot, masked),
         "pilotRegions": [{"regionId": r.id, "name": r.name} for r in snapshot.regions],
         "tags": [{"tag": t.code, "label": t.labelTr} for t in snapshot.tags],

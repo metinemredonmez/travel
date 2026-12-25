@@ -516,6 +516,24 @@ export interface Database {
     license_number: string | null;
     license_verified_at: Date | null;
   };
+  /** Etkin resmî tatiller (0085, RAD-13). */
+  'catalog.v_holiday': {
+    id: string;
+    name_tr: string;
+    name_en: string;
+    kind: 'national' | 'religious' | 'administrative';
+    /** date: `YYYY-MM-DD`. */
+    starts_on: string;
+    ends_on: string;
+    eve_half_day: boolean;
+  };
+  /** Yayındaki tesisin kapora ve iptal kuralı (0085, G-12); hiçbiri bilinmiyorsa satır yok. */
+  'catalog.v_published_booking_policy': {
+    place_id: string;
+    deposit_percent: number | null;
+    deposit_due_days: number | null;
+    free_cancellation_days: number | null;
+  };
   'catalog.v_published_unit': {
     id: string;
     place_id: string;
@@ -998,6 +1016,18 @@ export interface Database {
     superseded_at: ColumnType<Date | null, never, RawBuilder<Date>>;
     superseded_by_member_id: ColumnType<string | null, never, string>;
     supersede_reason: ColumnType<string | null, never, string>;
+  };
+  /** Karardaki rezervasyon (0085, G-12): satır kararla açılır (tetikleyici); sürüm ve zaman sunucudan. */
+  'trips.trip_booking': {
+    decision_id: ColumnType<string, never, never>;
+    trip_id: ColumnType<string, never, never>;
+    status: ColumnType<'not_started' | 'deposit_paid' | 'confirmed', never, 'not_started' | 'deposit_paid' | 'confirmed'>;
+    deposit_percent: ColumnType<number | null, never, never>;
+    /** date: `YYYY-MM-DD`. */
+    deposit_due_on: ColumnType<string | null, never, string | null>;
+    free_cancel_until: ColumnType<string | null, never, string | null>;
+    version: ColumnType<number, never, never>;
+    updated_at: ColumnType<Date, never, never>;
   };
   /** Manuel maliyet kalemi (GRP-09 AC4). Yumuşak silinir; sürüm birer artar (0025 tetikleyicisi, sunucu zamanı). */
   'trips.cost_manual_item': {

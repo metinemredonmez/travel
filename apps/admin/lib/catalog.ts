@@ -67,6 +67,8 @@ export const OPERATION_ROLES = {
   adminRunImportRule: ['ops_editor', 'admin'],
   adminRejectCandidate: ['ops_editor'],
   adminRestoreCandidate: ['ops_editor'],
+  adminCreateHoliday: ['ops_editor', 'admin'],
+  adminUpdateHoliday: ['ops_editor', 'admin'],
   adminListReports: ['moderator', 'ops_verifier', 'admin'],
   adminCreateOfficialNotice: ['moderator', 'admin'],
   adminUpdateReport: ['moderator', 'admin'],

@@ -20,6 +20,7 @@ import { FeatureFlags } from '../../platform/feature-flags.js';
 import { ProblemException, Problems } from '../../platform/problem.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { GeoOrigins } from '../geo/index.js';
+import { holidayWindow } from '../radar/index.js';
 import { AiServiceClient, AiServiceUnavailable } from './ai-client.js';
 import { readParseEnvelope } from './ai-parse-result.js';
 import { AiBudget, settleStatus } from './budget.js';
@@ -85,15 +86,18 @@ export class Assistant {
     }
     const r = envelope.result;
     const needsSaved = principal.kind === 'user' && ['saved_home', 'saved_work', 'unspecified'].includes(r.origin.kind);
-    const [district, saved, regions, tagLabels] = await Promise.all([
+    const holidayId = r.timeWindow.kind === 'holiday' ? r.timeWindow.holidayId : null;
+    const [district, saved, regions, tagLabels, holidays] = await Promise.all([
       r.origin.kind === 'district' && r.origin.districtId !== null ? this.geo.fromDistrict(r.origin.districtId) : null,
       needsSaved ? this.savedOrigins.list(principal) : [],
       this.catalog.publishedRegions(r.regionIds),
       r.vibeTags.length > 0 ? this.catalog.tagLabels() : new Map<string, string>(),
+      holidayId !== null ? this.catalog.holidays() : [],
     ]);
     const mapped = mapParseResult(r, envelope.inferred, envelope.sensitiveOmitted, {
       now,
       districtName: district?.ok ? (district.origin.districtName ?? null) : null,
+      holiday: holidayId === null ? null : holidayWindow(holidayId, holidays, now, r.stay.nights),
       savedOrigins: saved,
       regions: new Map(regions.map((x) => [x.id, x.name])),
       tagLabels,

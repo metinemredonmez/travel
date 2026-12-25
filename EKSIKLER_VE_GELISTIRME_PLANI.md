@@ -93,8 +93,8 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-09 | Yönetim uçları: entegrasyon durumu ve güvenlik olayları — **bitti (25.12.2026, 0082; 4 işlem)** | Ekran A-16 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-12 |
 | G-10 | Birden fazla ödeyenli masraf — **API bitti (25.12.2026, 0083)**; site formu W-5 | A-11, P5 | 4 | M | 5 | Ö2 | LED-06 (yeni) |
 | G-11 | Uygulamasız üyenin borcunu görüp kapatması — **API ve panel bitti (25.12.2026, 0083)**; site sayfası `/borc` W-5 | A-12 | 4 | M | 4 | Ö2 | LED-07 (yeni) |
-| G-12 | Hesaplanmış iptal ve kapora son tarihi; hatırlatma — **alan yapıldı (24.12.2026, 0072):** tesiste kapora yüzdesi, kapora son günü, ücretsiz iptal günü; panelde girilir. Planda gösterim ve hatırlatma kaldı | A-04, P2 | 4 | M | 4 | Ö2 | ADM-01 alanı + NOT |
-| G-13 | Uzun hafta sonu ve bayram radarı | A-02 | 4 | M | 5 | Ö2 | RAD-13 (yeni) |
+| G-12 | Hesaplanmış iptal ve kapora son tarihi; hatırlatma — **API, arka plan işi ve panel bitti (25.12.2026, 0085)**; planda gösterim W-4 | A-04, P2 | 4 | M | 4 | Ö2 | GRP-16 (yeni) |
+| G-13 | Uzun hafta sonu ve bayram radarı — **API, AI ve panel (A-24) bitti (25.12.2026, 0085)**; ana sayfa önerisi W-2 | A-02 | 4 | M | 5 | Ö2 | RAD-13 (yeni) |
 | G-14 | Hava bozulunca B planı ve grup oylaması | A-08, P6 | 5 | M | 5 | Ö2 | GRP-15 (yeni) |
 | G-15 | Doğa güvenliği katmanı (orman yasağı, yangın, DKMP, deprem) | A-15, P6 | 5 | L | 3 | Ö2 | WX-02 (yeni) |
 | G-16 | Talep haritası (boş sonuç veren aramalar) — **uç bitti (23.12.2026: `GET /admin/v1/analytics/demand`; üçten az araması olan değer `other` satırında toplanır); ekranı A-20'de (24.12.2026)** | A-20 | 4 | M | 5 | Ö2 | ADM-10 ile |

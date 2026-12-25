@@ -323,6 +323,18 @@ export const EVENTS = {
       properties: { tripId: UUID, lastDate: DATE },
     },
   },
+  // trips: kapora ya da ücretsiz iptal için son günler (G-12). Üretici `trip-booking-reminder`; karar, tür ve tarih başına bir
+  // kez. Tüketici NOT-J: rezervasyon sorumlusuna (yoksa organizatörlere) uygulama içi bildirim ve e-posta.
+  'trip.booking_deadline': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId', 'kind', 'dueOn'],
+      properties: { tripId: UUID, decisionId: UUID, kind: { type: 'string', enum: ['deposit', 'cancellation'] }, dueOn: DATE },
+    },
+  },
   // trips: hava uyarısı (PRD §11 "Tarih geldi, hava uyarısı"; günlük kontrol başlangıçtan 3 gün önce başlar). Üretici
   // `trip-weather-alert`; karar ve uyarı kümesi başına bir kez. Gün başına yalnız eşiği aşan ölçüler (tam sayı).
   // Tüketici NOT-J: bütün üyelere uygulama içi bildirim ve e-posta.
@@ -481,6 +493,7 @@ export interface EventPayloads {
   'poll.closing_soon': { tripId: string; pollId: string; pollType: 'date' | 'plan' };
   'trip.completed': { tripId: string; decisionId: string };
   'trip.dates_passed': { tripId: string; lastDate: string };
+  'trip.booking_deadline': { tripId: string; decisionId: string; kind: 'deposit' | 'cancellation'; dueOn: string };
   'trip.weather_alert': { tripId: string; decisionId: string; days: WeatherAlertDay[] };
   'trip.orphaned': { tripId: string; purgeOn: string };
   'trip.deleted': { tripId: string; deletedByMemberId: string };

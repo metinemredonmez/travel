@@ -163,6 +163,9 @@ GRANT SELECT ON catalog.v_published_place_point TO app_worker;
 -- veritabanı bağlantısı yoktur.
 GRANT SELECT (code, tag_group, label_tr, vocabulary_version) ON catalog.v_published_tag TO app_worker;
 GRANT SELECT (id, slug, name) ON catalog.v_published_region TO app_worker;
+-- Tatil takvimi (0085): api uzun hafta sonu ve bayram gecesi fiyatı, worker AI referans paketi için; yalnız etkin satırlar.
+GRANT SELECT ON catalog.v_holiday TO app_api, app_worker;
+GRANT SELECT ON catalog.v_published_booking_policy TO app_api;
 
 -- Ürün bayrakları (ADM-09; 41 §16 matrisi): api yalnız okur, yazma admin dilimindedir.
 GRANT SELECT ON platform.feature_flag TO app_api;
@@ -325,6 +328,9 @@ GRANT INSERT (id, trip_id, decision_no, date_option_id, plan_option_id, start_da
               decided_by_member_id, differs_from_winner, reason)
   ON trips.trip_decision TO app_api;
 GRANT UPDATE (superseded_at, superseded_by_member_id, supersede_reason) ON trips.trip_decision TO app_api;
+-- Rezervasyon durumu ve tarihleri (0085, G-12): satır kararla açılır (tetikleyici); api yalnız okur ve üç alanı değiştirir.
+GRANT SELECT ON trips.trip_booking TO app_api;
+GRANT UPDATE (status, deposit_due_on, free_cancel_until) ON trips.trip_booking TO app_api;
 -- Maliyet girdileri (GRP-09): satır kapsamı politikalarda (yazma yalnız organizatörler). Kalem silinmez, yumuşak
 -- silinir; ayar satırı plan başına tek.
 GRANT SELECT ON trips.cost_manual_item TO app_api;
@@ -438,7 +444,8 @@ GRANT EXECUTE ON FUNCTION notifications.recipient_active_trips(uuid, uuid, uuid[
 -- adayları geçti" ve hava uyarısı yalnız fonksiyonlarla; `trips.scheduled_notice` tablosuna yetki yok.
 GRANT EXECUTE ON FUNCTION trips.due_poll_reminders(integer), trips.notice_poll_nonvoters(uuid),
   trips.complete_due_trips(integer), trips.archive_due_trips(integer), trips.due_dates_passed(integer),
-  trips.weather_watch(numeric, numeric), trips.record_weather_alert(uuid, uuid, text) TO app_worker;
+  trips.weather_watch(numeric, numeric), trips.record_weather_alert(uuid, uuid, text),
+  trips.due_booking_reminders(integer), trips.notice_booking(uuid, text, date) TO app_worker;
 -- Mobil push cihazları (NOT-03): api tabloya erişmez, kaydı ve silmeyi yalnız aktör bağlamıyla çalışan iki
 -- fonksiyonla yapar (token geri okunamaz). worker gönderim için okur ve geçersiz token'ı iptal eder.
 GRANT EXECUTE ON FUNCTION notifications.register_device(text, text, text, text), notifications.delete_device(uuid) TO app_api;
@@ -621,6 +628,9 @@ GRANT EXECUTE ON FUNCTION catalog.place_document(uuid), catalog.ensure_place_dra
 -- Tazelik panosu (0074, ADM-04): satırlar görünümden; fotoğraf gözden geçirmesi yalnız fonksiyonla.
 GRANT SELECT ON catalog.v_freshness TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.admin_review_photos(uuid, uuid, text, inet) TO app_admin;
+-- Tatil takvimi (0085, A-24): okuma tablodan (iptal edilenler dahil), yazma yalnız fonksiyonla.
+GRANT SELECT ON catalog.holiday, catalog.v_holiday TO app_admin;
+GRANT EXECUTE ON FUNCTION catalog.admin_save_holiday(uuid, uuid, text, text, text, date, date, boolean, text, text, integer, text, inet) TO app_admin;
 -- Bildirim kuyruğu (0078, ADM-06): bildirenin kimliği yalnız takma adla, görünümden; `catalog.report` tablosuna yetki yok.
 GRANT SELECT ON catalog.v_admin_report TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.admin_create_official_notice(uuid, uuid, uuid, timestamptz, text, text, uuid, text, inet),

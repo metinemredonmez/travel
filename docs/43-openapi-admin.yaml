@@ -39,6 +39,7 @@ tags:
   - name: Bildirim kuyruğu
   - name: Tazelik
   - name: Aday tesisler
+  - name: Tatil takvimi
   - name: Dış bağlantı
   - name: Kapalı beta
   - name: Bayrak ve ayar
@@ -6654,6 +6655,245 @@ paths:
       x-controls: [BUS-02, LOG-01]
       x-prd-stories: [ADM-17]
       x-prd-a8: admin
+  "/admin/v1/holidays":
+    get:
+      operationId: adminListHolidays
+      tags: [Tatil takvimi]
+      summary: "Tatil takvimi"
+      description: "A-24 Tatil takvimi (RAD-13, G-13). Bugünden sonra biten ve son bir yılda geçen bütün tatiller (iptal edilenler dahil), başlangıca göre; bunlardan hesaplanan uzun hafta sonları (kullanıcıya görünen sonuç) ve dinî bayramı girilmemiş yıllar (`missingReligiousYears`: gelecek yıl ve haziran sonuna kadar bu yıl)."
+      responses:
+        "200":
+          description: "Takvim."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HolidayCalendar"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    nameTr: "Ramazan Bayramı"
+                    nameEn: "Ramadan Feast"
+                    kind: "religious"
+                    startsOn: "2027-03-09"
+                    endsOn: "2027-03-11"
+                    eveHalfDay: true
+                    source: "Diyanet 2027 takvimi"
+                    status: "active"
+                    updatedAt: "2026-12-25T09:30:00Z"
+                    version: 1
+                longWeekends:
+                  - startsOn: "2027-03-06"
+                    endsOn: "2027-03-14"
+                    days: 9
+                    halfDays:
+                      - "2027-03-08"
+                    leaveDays:
+                      - "2027-03-12"
+                    holidays:
+                      - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                        name: "Ramazan Bayramı"
+                        startsOn: "2027-03-09"
+                        endsOn: "2027-03-11"
+                missingReligiousYears:
+                  - 2028
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01]
+      x-prd-stories: [RAD-13]
+      x-prd-a8: admin
+    post:
+      operationId: adminCreateHoliday
+      tags: [Tatil takvimi]
+      summary: "Tatil ekle"
+      description: "Kaynak zorunlu (ör. Diyanet takvimi, Cumhurbaşkanlığı idari izin duyurusu). Aynı ad ve başlangıçla ikinci etkin tatil eklenemez (422). Uzun hafta sonu listesi, bayram gecesi fiyatı ve hatırlatmalar en geç 5 dakikada; AI referans paketi gece yenilemesinde görür."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HolidayInput"
+            examples:
+              ramazan:
+                summary: "Ramazan Bayramı"
+                value:
+                  nameTr: "Ramazan Bayramı"
+                  nameEn: "Ramadan Feast"
+                  kind: "religious"
+                  startsOn: "2027-03-09"
+                  endsOn: "2027-03-11"
+                  eveHalfDay: true
+                  source: "Diyanet 2027 takvimi"
+      responses:
+        "201":
+          description: "Tatil."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Holiday"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                nameTr: "Ramazan Bayramı"
+                nameEn: "Ramadan Feast"
+                kind: "religious"
+                startsOn: "2027-03-09"
+                endsOn: "2027-03-11"
+                eveHalfDay: true
+                source: "Diyanet 2027 takvimi"
+                status: "active"
+                updatedAt: "2026-12-25T09:30:00Z"
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-01, LOG-01]
+      x-prd-stories: [RAD-13]
+      x-prd-a8: admin
+  "/admin/v1/holidays/{holidayId}":
+    patch:
+      operationId: adminUpdateHoliday
+      tags: [Tatil takvimi]
+      summary: "Tatili düzenle ya da iptal et"
+      description: "Yalnız gönderilen alanlar değişir; `status: cancelled` tatili takvimden çıkarır (kayıt kalır), `active` geri alır. Eski sürüm 409 `version-conflict`."
+      parameters:
+        - $ref: "#/components/parameters/HolidayId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HolidayPatch"
+            examples:
+              cancel:
+                summary: "Takvimden çıkar"
+                value:
+                  status: "cancelled"
+                  version: 1
+      responses:
+        "200":
+          description: "Tatil."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Holiday"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                nameTr: "Ramazan Bayramı"
+                nameEn: "Ramadan Feast"
+                kind: "religious"
+                startsOn: "2027-03-09"
+                endsOn: "2027-03-11"
+                eveHalfDay: true
+                source: "Diyanet 2027 takvimi"
+                status: "cancelled"
+                updatedAt: "2026-12-25T09:30:00Z"
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-01, BUS-02, LOG-01]
+      x-prd-stories: [RAD-13]
+      x-prd-a8: admin
   "/admin/v1/affiliate-partners":
     get:
       operationId: adminListPartners
@@ -12090,6 +12330,7 @@ paths:
                     joinedAt: "2026-12-11T09:30:00Z"
                 expenseCount: 0
                 settlementLinkCount: 0
+                booking: null
                 createdAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
@@ -13326,6 +13567,13 @@ components:
       in: path
       required: true
       description: Aday kimliği.
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    HolidayId:
+      name: holidayId
+      in: path
+      required: true
+      description: Tatil kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
     PartnerId:
@@ -17101,6 +17349,182 @@ components:
         active:
           type: boolean
       additionalProperties: false
+    HolidayKind:
+      type: string
+      enum: [national, religious, administrative]
+      description: "`national`: 2429 sayılı Kanun'daki değişmeyen günler; `religious`: Ramazan ve Kurban Bayramı; `administrative`: idari izin."
+    Holiday:
+      type: object
+      required: [id, nameTr, nameEn, kind, startsOn, endsOn, eveHalfDay, source, status, updatedAt, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        nameTr:
+          type: string
+          minLength: 3
+          maxLength: 80
+        nameEn:
+          type: string
+          minLength: 3
+          maxLength: 80
+        kind:
+          $ref: "#/components/schemas/HolidayKind"
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+          description: "Son tam tatil günü (dahil); en çok 14 gün."
+        eveHalfDay:
+          type: boolean
+          description: "Başlangıçtan önceki gün saat 13.00'ten sonra tatil (arife, 28 Ekim)."
+        source:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: "Bilginin kaynağı; panelde görünür, sitede görünmez."
+        status:
+          type: string
+          enum: [active, cancelled]
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    HolidayInput:
+      type: object
+      additionalProperties: false
+      required: [nameTr, nameEn, kind, startsOn, endsOn, eveHalfDay, source]
+      properties:
+        nameTr:
+          type: string
+          minLength: 3
+          maxLength: 80
+        nameEn:
+          type: string
+          minLength: 3
+          maxLength: 80
+        kind:
+          $ref: "#/components/schemas/HolidayKind"
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+          description: "Son tam tatil günü (dahil); en çok 14 gün."
+        eveHalfDay:
+          type: boolean
+          description: "Başlangıçtan önceki gün saat 13.00'ten sonra tatil (arife, 28 Ekim)."
+        source:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: "Bilginin kaynağı; panelde görünür, sitede görünmez."
+    HolidayPatch:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        nameTr:
+          type: string
+          minLength: 3
+          maxLength: 80
+        nameEn:
+          type: string
+          minLength: 3
+          maxLength: 80
+        kind:
+          $ref: "#/components/schemas/HolidayKind"
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+          description: "Son tam tatil günü (dahil); en çok 14 gün."
+        eveHalfDay:
+          type: boolean
+          description: "Başlangıçtan önceki gün saat 13.00'ten sonra tatil (arife, 28 Ekim)."
+        source:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: "Bilginin kaynağı; panelde görünür, sitede görünmez."
+        status:
+          type: string
+          enum: [active, cancelled]
+        version:
+          $ref: "#/components/schemas/Version"
+    HolidayCalendar:
+      type: object
+      required: [items, longWeekends, missingReligiousYears]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Holiday"
+        longWeekends:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/LongWeekend"
+        missingReligiousYears:
+          type: array
+          maxItems: 3
+          items:
+            type: integer
+            format: int32
+          description: "Ramazan ya da Kurban Bayramı girilmemiş yıllar."
+    LongWeekend:
+      type: object
+      required: [startsOn, endsOn, days, halfDays, leaveDays, holidays]
+      properties:
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        days:
+          type: integer
+          format: int32
+          minimum: 3
+          maximum: 40
+          description: "Takvim günü sayısı (yarım gün ve izin günü dahil)."
+        halfDays:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: date
+          description: "Saat 13.00'ten sonra tatil olan günler."
+        leaveDays:
+          type: array
+          maxItems: 1
+          items:
+            type: string
+            format: date
+          description: "Tatili birleştirmek için izin alınması gereken iş günü."
+        holidays:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [id, name, startsOn, endsOn]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+              startsOn:
+                type: string
+                format: date
+              endsOn:
+                type: string
+                format: date
     AffiliatePartnerPatch:
       type: object
       required: [version]
@@ -19727,7 +20151,7 @@ components:
     SupportTripMasked:
       type: object
       description: "Harcama tutarları, kısıtlar, oylar ve IBAN yok."
-      required: [id, title, status, members, expenseCount, settlementLinkCount, createdAt, version]
+      required: [id, title, status, members, expenseCount, settlementLinkCount, booking, createdAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -19766,6 +20190,22 @@ components:
           format: int32
           minimum: 0
           description: "Açık borç bağlantısı sayısı (LED-07); bağlantının kendisi hiçbir yerde görünmez."
+        booking:
+          anyOf:
+            - type: object
+              required: [status, depositDueOn, freeCancelUntil]
+              properties:
+                status:
+                  type: string
+                  enum: [not_started, deposit_paid, confirmed]
+                depositDueOn:
+                  type: [string, "null"]
+                  format: date
+                freeCancelUntil:
+                  type: [string, "null"]
+                  format: date
+            - type: "null"
+          description: "Güncel kararın rezervasyon durumu ve tarihleri (G-12); karar yoksa null. Tesis adı ve tutar yok."
         createdAt:
           type: string
           format: date-time

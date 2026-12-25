@@ -138,6 +138,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'poll.closing_soon': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', pollType: 'plan' },
     'trip.completed': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007' },
     'trip.dates_passed': { tripId: '0190a000-0000-7000-8000-000000000005', lastDate: '2027-05-16' },
+    'trip.booking_deadline': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', kind: 'deposit', dueOn: '2027-01-10' },
     'trip.weather_alert': {
       tripId: '0190a000-0000-7000-8000-000000000005',
       decisionId: '0190a000-0000-7000-8000-000000000007',

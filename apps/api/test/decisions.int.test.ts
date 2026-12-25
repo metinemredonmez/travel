@@ -404,6 +404,59 @@ test('yayından kalkan tesis (GRP-08 AC3): üyeye yalnız ad ve ilçe; "artık l
   }
 });
 
+test('rezervasyon durumu (G-12; AZ-01, AZ-04, BUS-02): tarihler tesisin kuralından; organizatör ve sorumlu yazar; üye 403, dışarıdaki 404; bayat sürüm 409; yeniden açılınca kapanır', async () => {
+  const p = await party('booking');
+  const o = await voted(p);
+  const booking = (c: Client) => getTrip(c, p.trip.id).then((t) => t.booking);
+  const put = (c: Client | null, body: unknown) => call<Schemas['TripBooking'] & ProblemBody>('PUT', `/v1/trips/${p.trip.id}/booking`, c, body);
+  assert.equal(await booking(p.org), null, 'karar yokken rezervasyon yok');
+  const input = { status: 'deposit_paid', depositDueOn: localDay(12), freeCancelUntil: localDay(17), version: 1 };
+  assert.deepEqual([(await put(p.org, input)).status, codeOf((await put(p.org, input)).body)], [409, 'invalid-state']);
+
+  const [policy] = await asOwner<{ a: number | null; b: number | null; c: number | null }>('SELECT deposit_percent AS a, deposit_due_days AS b, free_cancellation_days AS c FROM catalog.place WHERE id = $1', [S.placeBungalow]);
+  const setPolicy = (a: unknown, b: unknown, c: unknown) => asOwner('UPDATE catalog.place SET deposit_percent = $2, deposit_due_days = $3, free_cancellation_days = $4 WHERE id = $1', [S.placeBungalow, a, b, c]);
+  await setPolicy(30, 7, 3);
+  try {
+    // Tesis ayrıntısı aynı kuralı gösterir.
+    const place = await call<Schemas['PlaceDetail']>('GET', `/v1/places/${S.placeBungalow}`, null);
+    assert.deepEqual(place.body.bookingPolicy, { depositPercent: 30, depositDueDays: 7, freeCancellationDays: 3 });
+    const ok = await lock(p.org, p.trip.id, { dateOptionId: o.late, planOptionId: o.bungalow, tripVersion: (await getTrip(p.org, p.trip.id)).version, bookingOwnerMemberId: p.denizId });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    const first = await booking(p.org);
+    assert.deepEqual({ ...first, updatedAt: '' }, {
+      decisionId: ok.body.decision.id, status: 'not_started', depositPercent: 30, depositDueOn: localDay(10), freeCancelUntil: localDay(14), canEdit: true, updatedAt: '', version: 1,
+    });
+  } finally {
+    await setPolicy(policy?.a, policy?.b, policy?.c);
+  }
+  // Sorumlu misafir değilse de yazar; öteki üyeler okur ama yazamaz.
+  assert.deepEqual([(await booking(p.deniz))?.canEdit, (await booking(p.guest))?.canEdit], [true, false]);
+  assert.deepEqual([(await put(p.guest, input)).status, (await put(p.outsider, input)).status, (await put(null, input)).status], [403, 404, 401]);
+  const bad: [unknown, string[]][] = [
+    [{ ...input, depositDueOn: localDay(18), freeCancelUntil: localDay(19) }, ['/depositDueOn invariant', '/freeCancelUntil invariant']],
+    [{ ...input, status: 'paid' }, ['/status enum']],
+    [{ ...input, depositDueOn: '2027-02-30' }, ['/depositDueOn format']],
+    [{ ...input, amountKurus: 1 }, ['/amountKurus unknown_field']],
+  ];
+  for (const [body, want] of bad) {
+    const res = await put(p.deniz, body);
+    assert.deepEqual([res.status, errorsOf(res.body)], [422, want], JSON.stringify(body));
+  }
+  const done = await put(p.deniz, input);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(done.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(validate('#/components/schemas/TripBooking', done.body), []);
+  assert.deepEqual([done.body.status, done.body.depositDueOn, done.body.freeCancelUntil, done.body.version], ['deposit_paid', localDay(12), localDay(17), 2]);
+  const stale = await put(p.org, input);
+  assert.deepEqual([stale.status, codeOf(stale.body)], [409, 'version-conflict']);
+  assert.equal((await put(p.org, { ...input, status: 'confirmed', version: 2 })).body.status, 'confirmed');
+  const trip = await getTrip(p.org, p.trip.id);
+  assert.deepEqual(validate('#/components/schemas/Trip', trip), []);
+  assert.equal((await call('POST', `/v1/trips/${p.trip.id}/status`, p.org, { to: 'planning', reason: 'Tesis dolu çıktı.', version: trip.version })).status, 200);
+  assert.equal(await booking(p.org), null);
+  assert.deepEqual([(await put(p.org, { ...input, version: 3 })).status], [409]);
+});
+
 before(async () => {
   await migrateTestDb();
   await seedSynthetic({ connectionString: testUrls().migrator, profile: 'ci', log: () => undefined });

@@ -6,10 +6,12 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import pytest
+
 from travel_ai.parse.evidence import apply_evidence
 from travel_ai.parse.schema import AiParseResult
 
-from .parse_support import ATASEHIR, EXAMPLE, EXAMPLE_TEXT, KADIKOY, REGION, masker, parse_snapshot, result
+from .parse_support import ATASEHIR, CHILDREN_DAY, EXAMPLE, EXAMPLE_TEXT, KADIKOY, KURBAN, NEW_YEAR, RAMAZAN, REGION, masker, parse_snapshot, result
 
 TODAY = date(2026, 12, 17)  # Perşembe
 SNAP = parse_snapshot()
@@ -82,14 +84,44 @@ def test_e6_reference_ids_must_exist_and_match_text() -> None:
     assert check("kadikoyden 2 saat", raw)[0]["origin"]["districtId"] == KADIKOY
     raw = result(origin={"kind": "district", "districtId": ATASEHIR, "placeText": None, "evidence": "kadikoyden"})
     assert check("kadikoyden 2 saat", raw)[0]["origin"]["kind"] == "unresolved"
-    # Bölge adı metinde geçmeli; tatil kimliği paket olmadan doğrulanamaz.
+    # Bölge adı metinde geçmeli.
     assert check("Sapanca'da göl kenarı", result(regionIds=[REGION]))[0]["regionIds"] == [REGION]
     assert check("göl kenarı", result(regionIds=[REGION]))[0]["regionIds"] == []
-    holiday = result(timeWindow={**EXAMPLE["timeWindow"], "kind": "holiday", "holidayId": "ramazan-2027", "evidence": "bayramda"})
-    out, dropped, _ = check("bayramda", holiday)
-    assert out["timeWindow"]["kind"] == "unspecified" and dropped == ["timeWindow"]
     # Pakette olmayan etiket (sözlükten kalkmış) atılır.
     assert check("kar", result(vibeTags=[{"tag": "snow", "required": False, "evidence": "kar"}]))[0]["vibeTags"] == []
+
+
+@pytest.mark.parametrize(
+    ("today", "holiday_id", "evidence", "ok"),
+    [
+        ("2026-12-17", NEW_YEAR, "yılbaşında", True),
+        ("2026-12-17", NEW_YEAR, "yilbasinda", True),
+        ("2026-12-17", NEW_YEAR, "1 Ocak'ta", True),
+        ("2027-02-10", RAMAZAN, "bayramda", True),
+        ("2027-04-01", CHILDREN_DAY, "23 Nisan'da", True),
+        ("2027-04-01", KURBAN, "bayramda", True),
+        # İki bayram varken yalnız "bayram" ulusal günü seçtirmez; dinî bayram adı başka bayramın kanıtı değildir.
+        ("2027-04-01", CHILDREN_DAY, "bayramda", False),
+        ("2027-04-01", KURBAN, "23 Nisan'da", False),
+        # Tatil adıyla ilgisiz sözcük, gün adı, pakette olmayan kimlik, 60 günden uzak ve bitmiş tatil.
+        ("2027-04-01", CHILDREN_DAY, "2 çocukla", False),
+        ("2027-05-01", KURBAN, "pazar günü", False),
+        ("2026-12-17", "01938a30-0000-7000-8000-0000000000ff", "yılbaşında", False),
+        ("2026-12-17", RAMAZAN, "bayramda", False),
+        ("2027-03-12", RAMAZAN, "ramazan bayramında", False),
+        ("2026-12-17", None, "yılbaşında", False),
+    ],
+)
+def test_e6_holiday_needs_the_package_and_a_naming_evidence(today: str, holiday_id: str | None, evidence: str, ok: bool) -> None:
+    raw = result(timeWindow={**EXAMPLE["timeWindow"], "kind": "holiday", "holidayId": holiday_id, "evidence": evidence})
+    clean = apply_evidence(AiParseResult.model_validate(raw, strict=True), f"{evidence} gidelim", SNAP, date.fromisoformat(today))
+    window = clean.result.model_dump()["timeWindow"]
+    if ok:
+        assert (window["kind"], window["holidayId"], window["evidence"], clean.dropped) == ("holiday", holiday_id, evidence, [])
+        # Tarihi model yazamaz: yalnız kimlik geçer, tarihi api hesaplar.
+        assert window["startDate"] is None and window["endDate"] is None
+    else:
+        assert window["kind"] == "unspecified" and clean.dropped == ["timeWindow"]
 
 
 def test_e7_out_of_scope_uses_no_field() -> None:

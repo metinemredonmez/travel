@@ -6,7 +6,7 @@ import { type Expression, type SqlBool, sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
 import type { PlaceListQuery } from './place-query.js';
-import type { ContactRow, ExperienceRow, PlaceRow, PriceRow, SeasonRow, UnitRow } from './place-view.js';
+import type { BookingPolicyRow, ContactRow, ExperienceRow, PlaceRow, PriceRow, SeasonRow, UnitRow } from './place-view.js';
 
 export interface RegionRow {
   id: string;
@@ -93,6 +93,15 @@ export class PlaceRepository {
 
   findPlace(id: string): Promise<PlaceRow | undefined> {
     return this.db.selectFrom('catalog.v_published_place as p').select(PLACE_COLUMNS).where('p.id', '=', id).executeTakeFirst();
+  }
+
+  async bookingPolicy(placeId: string): Promise<BookingPolicyRow | null> {
+    const row = await this.db
+      .selectFrom('catalog.v_published_booking_policy')
+      .select(['deposit_percent', 'deposit_due_days', 'free_cancellation_days'])
+      .where('place_id', '=', placeId)
+      .executeTakeFirst();
+    return row ?? null;
   }
 
   async placeTags(placeIds: string[]): Promise<Map<string, string[]>> {

@@ -104,6 +104,9 @@ export const OPERATION_ACTIONS: Record<string, readonly (TripAction | 'self')[]>
   putMyVotes: ['poll.vote'],
   lockDecision: ['poll.close_decision'],
   listDecisions: ['trip.view'],
+  // Rezervasyonun durumu ve son günleri (G-12): organizatörler ya da planın rezervasyon sorumlusu; koşul serviste ve satır
+  // politikasında.
+  putTripBooking: ['self'],
   getCostEstimate: ['trip.view'],
   putCostAllocation: ['trip.edit'],
   createCostManualItem: ['trip.edit'],

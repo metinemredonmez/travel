@@ -276,6 +276,12 @@ export function toCard(place: PlaceRow, tags: string[], prices: PriceRow[]): Sch
   };
 }
 
+export interface BookingPolicyRow {
+  deposit_percent: number | null;
+  deposit_due_days: number | null;
+  free_cancellation_days: number | null;
+}
+
 export interface DetailParts {
   tags: string[];
   units: { row: UnitRow; tags: string[] }[];
@@ -284,6 +290,7 @@ export interface DetailParts {
   seasons: SeasonRow[];
   contacts: ContactRow[];
   links: PlaceLinks;
+  bookingPolicy: BookingPolicyRow | null;
 }
 
 function warning(code: keyof typeof WARNING_TEXT, severity: Schemas['Warning']['severity']): Schemas['Warning'] {
@@ -350,6 +357,11 @@ export function toDetail(place: PlaceRow, parts: DetailParts, now: Date): Schema
     contactChannels: toContacts(parts.contacts, parts.links.channelRedirects),
     outboundLinks: parts.links.links,
     media: [],
+    bookingPolicy: parts.bookingPolicy && {
+      depositPercent: parts.bookingPolicy.deposit_percent,
+      depositDueDays: parts.bookingPolicy.deposit_due_days,
+      freeCancellationDays: parts.bookingPolicy.free_cancellation_days,
+    },
     warnings: placeWarnings(place, parts, now),
     disclaimer: DISCLAIMER,
   };

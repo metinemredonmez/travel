@@ -262,6 +262,9 @@ const APP_API_PRIVILEGES = [
   'catalog.v_published_tag:SELECT',
   'catalog.v_published_unit:SELECT',
   'catalog.v_published_unit_tag:SELECT',
+  // Tatil takvimi ve rezervasyon politikası (0085): yalnız etkin tatiller ve yayındaki tesisler.
+  'catalog.v_holiday:SELECT',
+  'catalog.v_published_booking_policy:SELECT',
   // Üretim koruması (41 §18.4): sayımı tabloya erişmeden okur.
   'function:catalog.synthetic_place_count():EXECUTE',
   // Sürüş süresi (GEO-02): ıskada motor sonucu yazılır ve çıkış hücresi işaretlenir; silme yalnız worker'da.
@@ -580,6 +583,9 @@ const APP_API_PRIVILEGES = [
   'trips.trip_decision(superseded_by_member_id):UPDATE',
   'trips.trip_decision(supersede_reason):UPDATE',
   'trips.trip_decision:SELECT',
+  // Rezervasyon durumu ve tarihleri (0085; G-12): satırı tetikleyici açar; api yalnız okur ve bu alanları değiştirir.
+  'trips.trip_booking:SELECT',
+  ...['status', 'deposit_due_on', 'free_cancel_until'].map((c) => `trips.trip_booking(${c}):UPDATE`),
   // Maliyet girdileri (GRP-09): kalem yumuşak silinir; ayar satırı plan başına tek.
   'trips.cost_manual_item(id):INSERT',
   'trips.cost_manual_item(trip_id):INSERT',
@@ -873,6 +879,9 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.due_dates_passed(integer):EXECUTE',
   'function:trips.weather_watch(numeric,numeric):EXECUTE',
   'function:trips.record_weather_alert(uuid,uuid,text):EXECUTE',
+  // Kapora ve ücretsiz iptal son günü (0085; G-12): zamanı gelenler ve alıcılar yalnız fonksiyonla.
+  'function:trips.due_booking_reminders(integer):EXECUTE',
+  'function:trips.notice_booking(uuid,text,date):EXECUTE',
   // Hesap silme (ACC-05): zamanı gelen hesaplar, kalıcı silme ve süresi dolan planın silinmesi; tablolara yetki yok.
   'schema:identity:USAGE',
   'function:identity.due_account_deletions(integer):EXECUTE',
@@ -1017,6 +1026,8 @@ const APP_WORKER_PRIVILEGES = [
   'catalog.v_published_tag(label_tr):SELECT',
   'catalog.v_published_tag(tag_group):SELECT',
   'catalog.v_published_tag(vocabulary_version):SELECT',
+  // Tatil adları ve tarihleri de pakete girer (0085; RAD-13).
+  'catalog.v_holiday:SELECT',
   'geo.grid_cell:DELETE',
   'geo.grid_cell:INSERT',
   'geo.grid_cell:SELECT',
@@ -11994,8 +12005,10 @@ test('Destek görünümü (0080; ADM-08, AZ-04, AZ-05, API-02, BUS-02, SES-04, L
 
     // 5. Plan: adlar maskeli; tutar, oy ve kısıt alanı yok.
     const view = (await q<Row>(plan(support, trip)))[0]?.r ?? {};
-    assert.deepEqual(Object.keys(view).sort(), ['createdAt', 'expenseCount', 'id', 'members', 'settlementLinkCount', 'status', 'title', 'version']);
+    assert.deepEqual(Object.keys(view).sort(), ['booking', 'createdAt', 'expenseCount', 'id', 'members', 'settlementLinkCount', 'status', 'title', 'version']);
     assert.equal(view['expenseCount'], 2);
+    // Rezervasyon (0085): yalnız durum ve iki tarih; tesis adı ve kapora oranı yok.
+    assert.deepEqual(Object.keys((view['booking'] as Row) ?? {}).sort(), ['depositDueOn', 'freeCancelUntil', 'status']);
     assert.deepEqual((view['members'] as Record<string, unknown>[]).map((m) => [m['id'], m['displayNameMasked'], m['role'], m['isGuest'], m['rsvp']]), [
       [organizer, 'E***', 'organizer', false, 'going'], [member, 'Z***', 'member', false, 'going'], [can, 'C***', 'guest', true, 'going'], [X(0x25), 'D***', 'guest', true, 'maybe'], [canK, 'C***', 'guest', true, 'pending']]);
 
@@ -12633,6 +12646,135 @@ test('Panel güvenlik incelemesi (0084; G-122; EXT-01, AZ-05, BUS-01, BUS-05, LO
   assert.deepEqual(await query(migratorUrl, `SELECT purpose, channel FROM outbound.allowed_domain WHERE domain IN ('gol-kenari-bungalov.test', 'wa.me') GROUP BY 1, 2`), [{ purpose: 'channel', channel: true }]);
   assert.deepEqual(await query(migratorUrl, `SELECT value -> 'ai-anon' AS ai FROM platform.setting WHERE key = 'rate_limits'`), [{ ai: [5, 100] }]);
   await query(migratorUrl, `UPDATE platform.setting SET value = '{}' WHERE key = 'rate_limits'`);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Tatil takvimi ve rezervasyon tarihleri (0085; G-12, G-13; AZ-01, AZ-02, BUS-02, BUS-05, LOG-01, INP-01): ilk takvim; yazma yalnız yetkiliyle ve sürümle; karar tarihleri politikadan; hatırlatma tarih başına bir kez; geri alınabilir', async () => {
+  await seed();
+  const tail = `'db-test', '127.0.0.1'`;
+  const day = async (offset: number) => (await query<{ d: string }>(migratorUrl, `SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date + ${offset})::text AS d`))[0]?.d ?? '';
+
+  // 1. İlk takvim: 2027 ve 2028'in kanundaki günleri, dinî bayram yalnız 2027 (2028 doğrulanamadı); kaynak dışarı çıkmaz.
+  assert.deepEqual(
+    await query(migratorUrl, `SELECT extract(year FROM starts_on)::integer AS y, kind, count(*)::integer AS n FROM catalog.holiday GROUP BY 1, 2 ORDER BY 1, 2`),
+    [{ y: 2027, kind: 'national', n: 7 }, { y: 2027, kind: 'religious', n: 2 }, { y: 2028, kind: 'national', n: 7 }],
+  );
+  for (const url of [apiUrl, workerUrl]) {
+    assert.deepEqual(await query(url, `SELECT starts_on::text AS a, ends_on::text AS b, eve_half_day AS eve FROM catalog.v_holiday WHERE name_tr = 'Ramazan Bayramı'`), [{ a: '2027-03-09', b: '2027-03-11', eve: true }]);
+    await assert.rejects(query(url, 'SELECT source FROM catalog.holiday'), /permission denied/);
+    await assert.rejects(query(url, `SELECT catalog.admin_save_holiday(NULL, NULL, 'Deneme', 'Test', 'administrative', '2027-06-01', '2027-06-01', false, 'test', 'active', NULL, ${tail})`), /permission denied/);
+  }
+
+  // 2. Yazma (AZ-05, LOG-01): editör ve yönetici; destek ve doğrulayan değil. Kaynak kayda maskeli yazılır.
+  await inRollback(async ({ q, fail }) => {
+    const session = async (user: string, role: string, byte: string) => {
+      await q(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id = '${user}'`);
+      await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${user}', '${role}', 'bootstrap')`);
+      return (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, created_at, authenticated_at, idle_expires_at, absolute_expires_at)
+          VALUES (decode(repeat('${byte}', 32), 'hex'), '${user}', '{pwd,otp}', NULL, now(), now(), now() + interval '30 minutes', now() + interval '7 hours') RETURNING id`))[0]?.id ?? '';
+    };
+    const editor = await session(S.adminSubmitter, 'ops_editor', 'b1');
+    const verifier = await session(S.adminVerifier, 'ops_verifier', 'b2');
+    const save = (sid: string, id: string | null, name: string, from: string, to: string, status = 'active', version: number | null = null, source = 'Resmî duyuru, ekip@example.test') =>
+      `SELECT catalog.admin_save_holiday('${sid}', ${id === null ? 'NULL' : `'${id}'`}, '${name}', 'Leave', 'administrative', '${from}', '${to}', false, '${source}', '${status}', ${version ?? 'NULL'}, ${tail}) AS id`;
+    assert.match(await fail(save(verifier, null, 'İdari izin', '2027-03-12', '2027-03-12')), /^42501/);
+    const id = (await q<{ id: string }>(save(editor, null, 'İdari izin', '2027-03-12', '2027-03-12')))[0]?.id ?? '';
+    assert.match(await fail(save(editor, null, 'İdari izin', '2027-03-12', '2027-03-13')), /^23505:.*holiday_active_uq/, 'aynı ad ve gün ikinci kez girilmez');
+    assert.match(await fail(save(editor, null, 'Uzun izin', '2027-06-01', '2027-06-15')), /holiday_dates_ck/);
+    assert.match(await fail(save(editor, null, 'Ters izin', '2027-06-02', '2027-06-01')), /holiday_dates_ck/);
+    assert.match(await fail(save(editor, id, 'İdari izin', '2027-03-12', '2027-03-12', 'cancelled', 9)), /^55000:version-conflict/);
+    assert.match(await fail(save(editor, randomUUID(), 'İdari izin', '2027-03-12', '2027-03-12', 'cancelled', 1)), /^P0002/);
+    const listed = () => q(`SELECT 1 FROM catalog.v_holiday WHERE id = '${id}'`);
+    assert.equal((await listed()).length, 1);
+    await q(save(editor, id, 'İdari izin', '2027-03-12', '2027-03-12', 'cancelled', 1));
+    assert.equal((await listed()).length, 0, 'iptal edilen gün hesaba girmez');
+    const audit = await q<{ action: string; before: Record<string, unknown> | null; after: Record<string, unknown> }>(
+      `SELECT action, before, after FROM platform.audit_log WHERE object_id = '${id}' ORDER BY occurred_at, id`);
+    assert.deepEqual(audit.map((x) => [x.action, x.before?.status, x.after.status]), [['catalog.holiday.create', undefined, 'active'], ['catalog.holiday.update', 'active', 'cancelled']]);
+    assert.ok(!JSON.stringify(audit).includes('ekip@example.test'), 'adres maskeli');
+  });
+
+  // 3. Karar: tarihler tesisin politikasından (kapora 7 gün, ücretsiz iptal 5 gün önce); politika yalnız yayındaki tesiste görünür.
+  const [a, owner, other, outsider] = [await newUser('res85-a'), await newUser('res85-b'), await newUser('res85-c'), await newUser('res85-d')];
+  const t = await ownerTrip(a, 'planning');
+  const add = async (user: string, name: string) =>
+    (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${user}', '${name}', 'member') RETURNING id`))[0]?.id ?? '';
+  const [booker] = [await add(owner, 'Banu'), await add(other, 'Can')];
+  const policy = `UPDATE catalog.place SET deposit_percent = %, deposit_due_days = %, free_cancellation_days = % WHERE id = '${S.placeBungalow}'`;
+  const setPolicy = (...v: (number | null)[]) => query(migratorUrl, v.reduce<string>((sql, x) => sql.replace('%', x === null ? 'NULL' : String(x)), policy));
+  const [before] = await query<{ a: number | null; b: number | null; c: number | null }>(migratorUrl, `SELECT deposit_percent AS a, deposit_due_days AS b, free_cancellation_days AS c FROM catalog.place WHERE id = '${S.placeBungalow}'`);
+  const booking = async (id: string) =>
+    (await query(migratorUrl, `SELECT status, deposit_percent AS pct, deposit_due_on::text AS deposit, free_cancel_until::text AS cancel, version FROM trips.trip_booking WHERE decision_id = '${id}'`))[0];
+  const decide = async (no: number, start: string, end: string) => {
+    const o = await decisionOptions(t.trip, t.member, start, end);
+    return (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_decision ${DECISION_COLUMNS} VALUES ${decisionValues(t.trip, t.member, o, no, start, end)} RETURNING id`))[0]?.id ?? '';
+  };
+  try {
+    await setPolicy(null, null, null);
+    assert.deepEqual(await query(apiUrl, `SELECT 1 FROM catalog.v_published_booking_policy WHERE place_id = '${S.placeBungalow}'`), [], 'politika girilmediyse satır yok');
+    await setPolicy(30, 7, 5);
+    assert.deepEqual(await query(apiUrl, `SELECT deposit_percent AS a, deposit_due_days AS b, free_cancellation_days AS c FROM catalog.v_published_booking_policy WHERE place_id = '${S.placeBungalow}'`), [{ a: 30, b: 7, c: 5 }]);
+    const first = await decide(1, '2027-05-15', '2027-05-16');
+    assert.deepEqual(await booking(first), { status: 'not_started', pct: 30, deposit: '2027-05-08', cancel: '2027-05-10', version: 1 });
+    // Kapora oranı 0: kapora günü yok. Girişe kapora süresinden az kaldıysa kapora günü bugündür.
+    await setPolicy(0, 7, null);
+    await supersede(t.trip, t.member);
+    assert.deepEqual(await booking(await decide(2, '2027-05-15', '2027-05-16')), { status: 'not_started', pct: 0, deposit: null, cancel: null, version: 1 });
+    await setPolicy(30, 7, 1);
+    await supersede(t.trip, t.member);
+    const [soon, today] = [await day(3), await day(0)];
+    const id = await decide(3, soon, await day(4));
+    assert.deepEqual(await booking(id), { status: 'not_started', pct: 30, deposit: today, cancel: await day(2), version: 1 });
+
+    // 4. Yazma (AZ-01, AZ-02): organizatör ve rezervasyon sorumlusu; üye okur, dışarıdaki kişi görmez; kimlik ve tarih sınırı.
+    const write = (user: string, set: string) => asTripUser(user, null, async (c) => (await c.query(`UPDATE trips.trip_booking SET ${set} WHERE decision_id = '${id}'`)).rowCount);
+    const seen = (user: string) => asTripUser(user, null, async (c) => (await c.query(`SELECT 1 FROM trips.trip_booking WHERE decision_id = '${id}'`)).rowCount);
+    assert.deepEqual([await seen(a), await seen(other), await seen(outsider)], [1, 1, 0]);
+    assert.deepEqual([await write(other, `status = 'confirmed'`), await write(owner, `status = 'confirmed'`), await write(outsider, `status = 'confirmed'`)], [0, 0, 0]);
+    await query(migratorUrl, `UPDATE trips.trip SET booking_owner_member_id = '${booker}' WHERE id = '${t.trip}'`);
+    assert.equal(await write(owner, `status = 'deposit_paid'`), 1);
+    assert.equal(((await booking(id)) as { version: number }).version, 2);
+    assert.equal(await write(a, `status = 'not_started', deposit_due_on = '${await day(1)}'`), 1);
+    await assert.rejects(write(a, `free_cancel_until = '${await day(4)}'`), violates('trip_booking_dates_ck'));
+    await assert.rejects(write(a, `status = 'paid'`), violates('trip_booking_status_ck'));
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`UPDATE trips.trip_booking SET deposit_percent = 1 WHERE decision_id = '${id}'`)), /permission denied/);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`DELETE FROM trips.trip_booking WHERE decision_id = '${id}'`)), /permission denied/);
+    await assert.rejects(query(migratorUrl, `UPDATE trips.trip_booking SET decision_id = '${first}' WHERE decision_id = '${id}'`), violates('trip_booking_immutable_ck'));
+
+    // 5. Hatırlatma: plan kararlaştırılmadıysa yok; iki gün kala, tür ve tarih başına bir kez; tarih değişince yeniden (BUS-05).
+    const due = async () =>
+      (await query<{ decision_id: string; kind: string; due_on: string }>(workerUrl, 'SELECT decision_id, kind, due_on::text FROM trips.due_booking_reminders(1000)')).filter((x) => x.decision_id === id).map((x) => [x.kind, x.due_on]);
+    const notice = async (kind: string, on: string) =>
+      query<{ member_id: string; trip_title: string; place_name: string; deposit_percent: number }>(workerUrl, `SELECT member_id, trip_title, place_name, deposit_percent FROM trips.notice_booking('${id}', '${kind}', '${on}')`);
+    assert.deepEqual(await due(), []);
+    await query(migratorUrl, `UPDATE trips.trip SET current_decision_id = '${id}', status = 'decided' WHERE id = '${t.trip}'`);
+    assert.deepEqual(await due(), [['deposit', await day(1)], ['cancellation', await day(2)]]);
+    assert.deepEqual(await due(), []);
+    assert.deepEqual((await notice('deposit', await day(1))).map((x) => [x.member_id, x.place_name, x.deposit_percent]), [[booker, 'Bungalov', 30]]);
+    assert.deepEqual([await notice('deposit', await day(2)), await notice('other', await day(1))], [[], []], 'eski tarih ve bilinmeyen tür boş');
+    await write(a, `free_cancel_until = '${await day(1)}'`);
+    assert.deepEqual(await due(), [['cancellation', await day(1)]]);
+    await write(a, `status = 'deposit_paid'`);
+    assert.deepEqual([(await notice('deposit', await day(1))).length, (await notice('cancellation', await day(1))).length], [0, 1], 'kapora ödendi');
+    // Sorumlu plandan ayrıldıysa organizatörler alır.
+    await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left', version = version + 1 WHERE id = '${booker}'`);
+    assert.deepEqual((await notice('cancellation', await day(1))).map((x) => x.member_id), [t.member]);
+    await assert.rejects(query(workerUrl, 'SELECT 1 FROM trips.trip_booking'), /permission denied/);
+    for (const fn of ['trips.due_booking_reminders(1)', `trips.notice_booking('${id}', 'deposit', '${today}')`]) await assert.rejects(query(apiUrl, `SELECT * FROM ${fn}`), /permission denied/);
+
+    // 6. Geri alma ve yeniden kurma: güncel kararın satırı politikadan yeniden açılır; takvimin ilk hâli döner.
+    await migrator.down((await migrator.status()).filter((s) => s.applied && Number(s.version) >= 85).length);
+    assert.deepEqual(await query(migratorUrl, `SELECT to_regclass('catalog.holiday')::text AS h, to_regclass('trips.trip_booking')::text AS b, to_regprocedure('trips.due_booking_reminders(integer)')::text AS f,
+        (SELECT count(*)::integer FROM trips.scheduled_notice WHERE kind = 'booking') AS n, (SELECT count(*)::integer FROM pg_trigger WHERE tgname = 'trip_booking_open_trg') AS g`), [{ h: null, b: null, f: null, n: 0, g: 0 }]);
+    await migrator.up();
+    assert.equal((await migrator.status()).every((m) => m.applied), true);
+    assert.deepEqual([await booking(first), ((await booking(id)) as { status: string }).status], [undefined, 'not_started']);
+  } finally {
+    if ((await migrator.status()).some((m) => !m.applied)) await migrator.up();
+    await setPolicy(before?.a ?? null, before?.b ?? null, before?.c ?? null);
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+  }
   await clearOperationRows();
   await seed();
 });

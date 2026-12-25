@@ -5,8 +5,8 @@
   paketinden ve isteğin `now` değerinden.
 - Liste ve sıra sabit (önbellek ve `toolsetVersion` için deterministik). Bilinmeyen araç, şemaya uymayan argüman ya da
   sınırı aşan çağrı yürütülmez; modele `{"error":"tool_rejected"}` döner (çağıran `ai.tool.rejected` yazar).
-- Tatil takvimi pakette yok: `get_calendar_context` boş tatil listesi döner. H3 hücresi de pakette yok; ilçe
-  kimliği yeterli (hücreyi api çözer).
+- Tatiller paketten (RAD-13): `get_calendar_context` bitmemiş ve 60 gün içinde başlayan tatilleri verir; tarihi api
+  yeniden hesaplar. H3 hücresi pakette yok; ilçe kimliği yeterli (hücreyi api çözer).
 """
 
 from __future__ import annotations
@@ -18,13 +18,14 @@ from datetime import date, timedelta
 from typing import Any
 
 from ..masking import fold
-from ..reference import Snapshot
+from ..reference import Holiday, Snapshot
 
 MAX_QUERY = 60
 MAX_HINT = 40
 MAX_TERMS = 8
 MAX_TERM = 40
 MAX_CANDIDATES = 5
+HOLIDAY_LEAD_DAYS = 60
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -141,7 +142,13 @@ def match_vibe_terms(snapshot: Snapshot, terms: list[str]) -> dict[str, Any]:
     return {"matches": matches, "unmatched": unmatched}
 
 
-def calendar_context(today: date) -> dict[str, Any]:
+def upcoming_holidays(snapshot: Snapshot, today: date) -> list[Holiday]:
+    """Aranabilir tatiller: bitmemiş ve 60 gün içinde başlayan, başlangıca göre."""
+    limit = today + timedelta(days=HOLIDAY_LEAD_DAYS)
+    return sorted((h for h in snapshot.holidays if h.endDate >= today and h.startDate <= limit), key=lambda h: (h.startDate, h.id))
+
+
+def calendar_context(snapshot: Snapshot, today: date) -> dict[str, Any]:
     # Pazar günü "bu hafta sonu" dünkü Cumartesi'den başlar (api'deki preset kuralıyla aynı).
     weekday = today.isoweekday()
     saturday = today + timedelta(days=-1 if weekday == 7 else 6 - weekday)
@@ -150,7 +157,10 @@ def calendar_context(today: date) -> dict[str, Any]:
         "weekday": weekday,
         "thisWeekend": {"start": saturday.isoformat(), "end": (saturday + timedelta(days=1)).isoformat()},
         "nextWeekend": {"start": (saturday + timedelta(days=7)).isoformat(), "end": (saturday + timedelta(days=8)).isoformat()},
-        "holidays": [],
+        "holidays": [
+            {"holidayId": h.id, "name": h.name, "start": h.startDate.isoformat(), "end": h.endDate.isoformat()}
+            for h in upcoming_holidays(snapshot, today)
+        ],
         "timezone": "Europe/Istanbul",
     }
 
@@ -180,5 +190,5 @@ def execute(snapshot: Snapshot, today: date, name: str, arguments: Any) -> Any:
     if name == "get_calendar_context":
         if arguments:
             raise ToolRejected(name)
-        return calendar_context(today)
+        return calendar_context(snapshot, today)
     raise ToolRejected(name)

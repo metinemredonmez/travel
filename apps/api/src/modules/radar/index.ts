@@ -18,4 +18,6 @@ export type { PlaceMember } from './engine.js';
 export type { GroupParticipant, GroupRadarRequest } from './group-query.js';
 // Ayrıştırma taslağının son denetimi formla aynı kurallarla (AI-01; assistant → radar).
 export { normalizeQuery } from './query.js';
-export { zonedToUtc } from './time-window.js';
+export { localParts, zonedToUtc } from './time-window.js';
+// Adı söylenen tatilin arama penceresi (RAD-13; assistant).
+export { holidayWindow } from './calendar.js';

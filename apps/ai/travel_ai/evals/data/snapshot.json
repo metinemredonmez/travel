@@ -1,5 +1,5 @@
 {
- "schema": 1,
+ "schema": 2,
  "version": "e0a1e0a1e0a1e0a1",
  "generatedAt": "2026-12-17T02:35:00.000Z",
  "tagVocabularyVersion": 1,
@@ -252,6 +252,29 @@
    "id": "01938a30-0000-7000-8000-0000000e0102",
    "slug": "igneada",
    "name": "İğneada"
+  }
+ ],
+ "holidays": [
+  {
+   "id": "01938a40-0000-7000-8000-000000000001",
+   "name": "Yılbaşı",
+   "kind": "national",
+   "startDate": "2027-01-01",
+   "endDate": "2027-01-01"
+  },
+  {
+   "id": "01938a40-0000-7000-8000-000000000002",
+   "name": "Ramazan Bayramı",
+   "kind": "religious",
+   "startDate": "2027-03-09",
+   "endDate": "2027-03-11"
+  },
+  {
+   "id": "01938a40-0000-7000-8000-000000000003",
+   "name": "Ulusal Egemenlik ve Çocuk Bayramı",
+   "kind": "national",
+   "startDate": "2027-04-23",
+   "endDate": "2027-04-23"
   }
  ],
  "masking": {

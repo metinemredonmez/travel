@@ -897,7 +897,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - Kuş uçuşu ön filtresi dakikada 1,6 km (otoyolda 120 km/sa ve düşük dolambaç oranı); en çok 300 aday. Pilot veriyle ölçülmeli.
 - "Konaklama fark etmez" ve pencere en az bir gece kapsıyorsa arama konaklamalı sayılır; günübirlik plan pencerenin ilk gününde biter, dönüş en geç 19:00.
-- Hafta sonu gece fiyatı Cuma ve Cumartesi gecelerine uygulanır; resmî tatil takvimi yok, `holiday` fiyatı seçilmez.
+- Hafta sonu gece fiyatı Cuma ve Cumartesi gecelerine uygulanır. 25.12.2026'dan beri tatil takvimindeki bayram gecelerine `holiday` fiyatı, yoksa hafta sonu fiyatı yazılır (RAD-13).
 - Evcil hayvan boyutlarının üst ağırlığı: küçük 10 kg, orta 25 kg, büyük 45 kg.
 - Kötü hava eşiği: hava bileşeni 0,4'ün altında. Kapalı mekân alt türü sözlükte henüz yok; liste katalogla genişler.
 - Tazelik cezası alan başına 0,2; SLA'lar PRD Ek A.6 (belge 150 gün, fiyat 45, açıklık 90, evcil hayvan politikası 180, iletişim 180).
@@ -1878,6 +1878,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 | `poll-reminder` | 5 dakikada bir | Son tarihine 24 saatten az kalmış açık oylama, oylama başına bir kez (`poll.closing_soon`) | O anda oy vermemiş üyelere `poll_closing_soon`; e-posta doğrulanmış adrese |
 | `trip-lifecycle` | Saatlik (:25) | `decided → completed` (bitiş gününün 23:59'u + 24 saat; `trip.completed`); `completed → archived` (+90 gün); son tarih adayı 7 günden eski, karar yok (`trip.dates_passed`) | Tamamlanınca bütün üyelere, "tarih adayları geçti" organizatörlere `trip_reminder`; yalnız uygulama içi |
 | `trip-weather-alert` | Her gün 08:00 | Başlangıcına 0–3 gün kalan kilitli planlar; kararın tesis hücresindeki taze tahminden plan günlerinde rüzgâr ≥ 50 km/sa ya da yağış olasılığı ≥ %70 (`trip.weather_alert`) | Bütün üyelere `weather_alert`; e-posta doğrulanmış adrese |
+| `trip-booking-reminder` (25.12.2026) | Her gün 09:05 | Son güne 0–2 gün kalan kapora (rezervasyon başlamadıysa) ve ücretsiz iptal günü (`trip.booking_deadline`) | Rezervasyon sorumlusuna, yoksa organizatörlere `booking_deadline`; e-posta doğrulanmış adrese |
 
 **Doğrulanmış (testle):**
 
@@ -1984,6 +1985,16 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 **Açık soru (NOT-01):**
 
 - Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
+
+**Uygulama notu (25.12.2026, RAD-13 ve GRP-16; migration 0085):**
+
+- **Uzun hafta sonları.** `listLongWeekends` (`GET /v1/calendar/long-weekends`, kimliksiz, 5 dakika önbellek): 13 ay içindeki dönemler; süre, izin günü, yarım gün ve tatil adları. Tatil kaydının kaynağı yanıtta yok.
+- **Bayram fiyatı.** Hafta içine denk gelen tatilin ve ona bitişik tam tatil günlerinin gecesine `holiday` gözlemi, yoksa `weekend` gözlemi yazılır. Radar ve grup maliyeti aynı fonksiyonu kullanır.
+- **Rezervasyon.** `Trip.booking` ve `putTripBooking` (`PUT /v1/trips/{tripId}/booking`): durum, kaporanın ve ücretsiz iptalin son günü. Yazma organizatörler ve rezervasyon sorumlusu; başka üye 403. Sürüm uyuşmazsa 409. `Place.bookingPolicy` yayındaki tesisin kuralını döner.
+- **Panel.** `adminListHolidays`, `adminCreateHoliday`, `adminUpdateHoliday` (okuma: ops_editor, ops_verifier, admin; yazma: ops_editor, admin). Takvimde olmayan gün (30 Şubat) 422.
+- **Doğrulanmış (testle, yerel):** `admin-holidays.int` (2), `decisions.int` ve `notifications.int` (rezervasyon ve hatırlatma), `security-matrix.int`, `unit/holidays.unit` (6), `unit/radar-engine.unit`, `unit/parse-mapping.unit`; veritabanında 0085 testi; AI eval 40/40.
+- **Varsayım:** hatırlatma son güne en çok iki gün kala, saat 09.05'te; öneride en az üç tam gün ve en çok bir izin günü.
+- **Yarım:** site ekranları (ana sayfada uzun hafta sonu önerisi, planda rezervasyon kartı) W-2 ve W-4'te. Uzun hafta sonu bildirimi bilerek yok: onay ve İYS kaydı ister **[HUKUK-UZMAN]**.
 
 **Uygulama notu (25.12.2026, LED-06 ve LED-07; migration 0083):**
 

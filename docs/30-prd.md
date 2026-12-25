@@ -152,6 +152,7 @@ Personalar kullanıcı araştırmasına değil Faz 0–1 bulgularına dayanan **
 | | Harita görünümü | S | RAD-10 | web/mobil |
 | | Arama geçmişi ve kayıtlı arama | C | RAD-11 | radar |
 | | "Sürpriz yap" (rastgele iyi skorlu plan) | C | RAD-12 | radar |
+| | Uzun hafta sonu ve bayram takvimi | S | RAD-13 | radar, catalog |
 | | Toplu taşıma ile menzil | W | — | — |
 | **Tesis ve plan detayı** | Tesis kartı: belge no, doğrulama tarihi, fiyat aralığı + gözlem tarihi, özellikler, fotoğraflar | M | PLC-01, 02 | catalog |
 | | İletişim ve yönlendirme (tesisin WhatsApp/telefon/sitesi) | M | PLC-03 | catalog, outbound |
@@ -173,6 +174,7 @@ Personalar kullanıcı araştırmasına değil Faz 0–1 bulgularına dayanan **
 | | WhatsApp paylaşım kartı (Open Graph görseli) | M | GRP-12 | trips |
 | | Takvime ekle (.ics) | S | GRP-13 | trips |
 | | Rol yönetimi (ortak organizatör, üye çıkarma, sahiplik devri) | M | GRP-14 | trips |
+| | Rezervasyon durumu, kapora ve ücretsiz iptal günü | S | GRP-16 | trips |
 | | Grup içi sohbet | W | — | (WhatsApp'ta kalır) |
 | **Masraf defteri** | Harcama ekleme (eşit, paylı ya da tutar bazlı bölüşüm; alt küme) | M | LED-01 | ledger |
 | | Borç durumu ve hesaplaşma önerisi (en az transfer) | M | LED-02 | ledger |
@@ -380,6 +382,13 @@ Kullanıcı olarak çıkış noktamı haritadan, ilçe adından ya da cihaz konu
 - AC2: Altlık haritada OSM atfı görünür ([10-api-feasibility.md](10-api-feasibility.md) B; ODbL atıf yükümlülüğü).
 
 **RAD-11 — Kayıtlı arama (C)**, **RAD-12 — Sürpriz yap (C):** MVP sonrasına bırakılabilir. Sürpriz, skor ≥ 70 olan planlar arasından rastgele seçer.
+
+**RAD-13 — Uzun hafta sonu ve bayram takvimi (S)** (25.12.2026)
+- AC1: Resmî tatiller, dinî bayramlar ve idari izinler tek takvimde durur; panelden (A-24) girilir, düzeltilir ve iptal edilir. Her satırın kaynağı yazılır. Dinî bayram tarihi hesaplanmaz: Diyanet takviminden elle girilir; girilmemiş yıl panelde uyarı olarak görünür.
+- AC2: Uzun hafta sonu takvimden hesaplanır: içinde resmî tatil olan ve en az üç tam gün süren dönem. Tek bir iş günü izinle uzuyorsa o gün ayrıca söylenir. Yalnız cumartesi ya da pazara denk gelen tatil öneri üretmez.
+- AC3: Bayram gecesi için tesisin bayram fiyatı kullanılır; yoksa hafta sonu fiyatı. Hangi geceye hangi fiyatın yazıldığı kararla değişmez.
+- AC4: Yazıyla aramada "23 Nisan", "Ramazan Bayramı" gibi adlar takvimdeki tarihe çevrilir. Takvimde olmayan tatil tahmin edilmez; tarih sorulur.
+- Uzun hafta sonu için pazarlama bildirimi gönderilmez: onay ve İYS kaydı ister (§8) **[HUKUK-UZMAN]**.
 
 ### Açık soru
 - Skor ağırlıkları (0,30 / 0,25 / 0,15 / 0,15 / 0,10 / 0,05) ilk tahmin. Kapalı betada tıklama ve oylama verisiyle ayarlanmalı. Değişiklik politikası: sürümlü ve kayıtlı.
@@ -590,6 +599,12 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 - AC1: Organizatör, ortak organizatör atayabilir (en fazla 3).
 - AC2: Organizatör planı terk etmek isterse önce sahipliği bir kayıtlı üyeye devretmesi gerekir. Misafire devredilemez.
 - AC3: Çıkarılan üyenin oturumu o plan için anında geçersiz olur (SES-04). Oyları silinir; harcamaları defterde "Ayrılan üye" adıyla kalır ve borç hesabı bozulmaz.
+
+**GRP-16 — Rezervasyon durumu ve son günler (S)** (25.12.2026)
+- AC1: Karar kilitlenince tesisin kuralından kaporanın son günü ve ücretsiz iptalin son günü hesaplanır ve planda görünür. Tesis kuralını yazmadıysa gün boş kalır, uydurulmaz.
+- AC2: Organizatörler ve rezervasyon sorumlusu günleri düzeltir ve durumu işaretler: yapılmadı, kapora ödendi, kesinleşti. Diğer üyeler yalnız görür.
+- AC3: Son güne en çok iki gün kala rezervasyon sorumlusuna, sorumlu yoksa organizatörlere bir kez hatırlatma gider. Kapora ödendiyse kapora hatırlatması gitmez. Gün düzeltilirse yeni gün için yeniden hatırlatılır.
+- AC4: Platform rezervasyon yapmaz ve para almaz; durum üyelerin beyanıdır (PLC-05, 12-legal).
 
 #### 6.5 Sınır durumları
 

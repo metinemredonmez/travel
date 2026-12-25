@@ -1,7 +1,7 @@
 // `AiParseResult` → `RadarQueryDraft` + çipler: deterministik eşleme (PRD AI-01 AC1–AC3; 42 §5 "Deterministik
 // eşleme", "Belirsizlik ve eksik alan davranışı", "Çip kuralları"; INP-01).
 // - Saf fonksiyon: veritabanı okumaları (ilçe adı, kayıtlı çıkış noktaları, yayımlanmış bölge ve etiketler) çağıran
-//   tarafından önceden yapılır; burada yalnız kural var, model çıktısı hiçbir sorguya ya da URL'ye girmez.
+//   (tatil penceresi dahil) tarafından önceden yapılır; burada yalnız kural var, model çıktısı hiçbir sorguya ya da URL'ye girmez.
 // - Model yalnız kanıtlı ara şemayı doldurur; sayı birimi çevirisi, yuvarlama, varsayılan, bölme ve sınır denetimi
 //   burada yapılır. Aralık dışı değer sessizce kırpılmaz: alan taslağa girmez, hata çipi döner ve istemci "Ara"yı kapatır.
 // - Son denetim Radar'ın kendi kurallarıyla (`normalizeQuery`): formla aynı iş kuralı, ikinci bir kopya yok.
@@ -18,6 +18,8 @@ export interface ParseLookups {
   now: number;
   /** `origin.districtId` yayımlanmış bir ilçeyse adı; değilse null. */
   districtName: string | null;
+  /** `timeWindow.holidayId` takvimde ve aranabilir bir tatilse penceresi; değilse null (RAD-13). */
+  holiday: { name: string; start: number; end: number } | null;
   /** Kullanıcının kendi kayıtlı çıkış noktaları (anonimde boş). */
   savedOrigins: readonly { id: string; label: string }[];
   /** Yayımlanmış bölgeler: kimlik → ad. */
@@ -85,9 +87,16 @@ export function formatDuration(minutes: number): string {
 }
 
 const dayLabel = (date: string) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1] ?? ''}`;
+const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' });
+/** "9–11 Mar", "31 Ara – 3 Oca". */
+function rangeLabel(start: number, end: number): string {
+  const [a, b] = [localDay.format(start), localDay.format(end)];
+  if (a === b) return dayLabel(a);
+  return a.slice(0, 7) === b.slice(0, 7) ? `${Number(a.slice(8, 10))}–${dayLabel(b)}` : `${dayLabel(a)} – ${dayLabel(b)}`;
+}
 const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
 
-function timeWindow(r: AiParseResult, amb: Set<Ambiguity>, chips: ParseChip[]): Schemas['TimeWindow'] {
+function timeWindow(r: AiParseResult, amb: Set<Ambiguity>, l: ParseLookups, chips: ParseChip[]): Schemas['TimeWindow'] {
   const tw = r.timeWindow;
   if (amb.has('date_conflict')) {
     chips.push(chip('/timeWindow', 'Bu hafta sonu (tarihler çelişiyordu)', 'default', null, 'warning'));
@@ -96,6 +105,10 @@ function timeWindow(r: AiParseResult, amb: Set<Ambiguity>, chips: ParseChip[]): 
   if (tw.kind === 'preset' && tw.preset !== null) {
     chips.push(chip('/timeWindow', tw.preset === 'this_weekend' ? 'Bu hafta sonu' : 'Gelecek hafta sonu', 'ai', tw.evidence));
     return { preset: tw.preset };
+  }
+  if (tw.kind === 'holiday' && l.holiday !== null) {
+    chips.push(chip('/timeWindow', `${l.holiday.name}: ${rangeLabel(l.holiday.start, l.holiday.end)}`, 'ai', tw.evidence));
+    return { start: iso(l.holiday.start), end: iso(l.holiday.end) };
   }
   if (tw.kind === 'dates' && tw.startDate !== null && tw.endDate !== null) {
     // Saat verilmediyse PRD §4.1 hazır seçimiyle aynı: 09:00 – 19:00 (Europe/Istanbul).
@@ -331,7 +344,7 @@ export function mapParseResult(
   const amb = new Set(r.ambiguities);
   const chips: ParseChip[] = [];
   const query: RadarQueryDraft = {};
-  query.timeWindow = timeWindow(r, amb, chips);
+  query.timeWindow = timeWindow(r, amb, l, chips);
   const o = origin(r, amb, l, chips);
   if (o) query.origin = o;
   const drive = maxDrive(r, chips);

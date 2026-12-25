@@ -18,6 +18,7 @@ const D = '0190a000-0000-7000-8000-00000000000d';
 
 test('push metinleri: PRD §11 "Push (S)" sütunu; sabit, kısa, tek satır; tutar, saat ve tarih yok', () => {
   assert.deepEqual(Object.keys(PUSH_TEXTS).sort(), [
+    'booking_deadline',
     'decision_locked',
     'decision_reopened',
     'member_joined',

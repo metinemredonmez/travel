@@ -37,6 +37,7 @@ function lookups(over: Partial<ParseLookups> = {}): ParseLookups {
   return {
     now: NOW,
     districtName: 'Kadıköy',
+    holiday: null,
     savedOrigins: [],
     regions: new Map([[REGION, 'Sapanca–Kartepe']]),
     tagLabels: new Map([
@@ -323,4 +324,20 @@ test('yanıt zarfı: biçime tam uyan kabul, sınır dışı ve fazlalık redded
   assert.equal(readParseEnvelope({ ...ok, model: 'a b' }), null);
   assert.equal(readParseEnvelope({ ...ok, usage: { ...ok.usage, inputTokens: -1 } })?.usage, undefined);
   assert.equal(readParseEnvelope({ ...ok, usage: { ...ok.usage, llmCalls: 1.5 } })?.usage, undefined);
+});
+
+test('tatil (RAD-13): pencere takvimden, çipte ad ve tarih; takvimde yoksa ya da geçtiyse varsayılan hafta sonu', () => {
+  const r = base();
+  r.timeWindow = { ...r.timeWindow, kind: 'holiday', holidayId: REGION, evidence: 'yılbaşında' };
+  const holiday = { name: 'Yılbaşı', start: Date.parse('2026-12-31T06:00:00Z'), end: Date.parse('2027-01-03T16:00:00Z') };
+  const out = mapParseResult(r, [], false, lookups({ holiday }));
+  assert.deepEqual(out.query.timeWindow, { start: '2026-12-31T06:00:00Z', end: '2027-01-03T16:00:00Z' });
+  assert.deepEqual(chipAt(out.chips, '/timeWindow'), [
+    { pointer: '/timeWindow', label: 'Yılbaşı: 31 Ara – 3 Oca', source: 'ai', evidence: 'yılbaşında', severity: 'info' },
+  ]);
+  const same = mapParseResult(r, [], false, lookups({ holiday: { ...holiday, start: Date.parse('2027-01-01T06:00:00Z') } }));
+  assert.equal(chipAt(same.chips, '/timeWindow')[0]?.label, 'Yılbaşı: 1–3 Oca');
+  const gone = mapParseResult(r, [], false, lookups());
+  assert.deepEqual(gone.query.timeWindow, { preset: 'this_weekend' });
+  assert.equal(chipAt(gone.chips, '/timeWindow')[0]?.source, 'default');
 });

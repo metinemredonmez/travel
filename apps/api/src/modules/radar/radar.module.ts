@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CatalogPublicModule } from '../catalog/index.js';
 import { GeoPublicModule } from '../geo/index.js';
 import { WeatherPublicModule } from '../weather/index.js';
+import { CalendarController } from './calendar.controller.js';
 import { CatalogRadarEngine } from './catalog-engine.js';
 import { RadarCostQuotes } from './cost-quotes.js';
 import { PlanSharesController, SharedPlansController } from './plan-shares.controller.js';
@@ -27,7 +28,7 @@ import { RadarTripSources } from './trip-source.js';
  */
 @Module({
   imports: [GeoPublicModule, CatalogPublicModule, WeatherPublicModule],
-  controllers: [RadarSearchesController, RadarRankingController, PlanSharesController, SharedPlansController],
+  controllers: [RadarSearchesController, RadarRankingController, PlanSharesController, SharedPlansController, CalendarController],
   providers: [
     RadarSearches,
     RankingVersions,

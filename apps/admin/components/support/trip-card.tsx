@@ -11,7 +11,7 @@ import { canMerge, isOpenTrip, memberNumber, NAME_MAX, ticketOk, TRIP_TONE } fro
 import { CheckLine, TicketField, useReason } from './shared';
 
 export function TripCard({ id, back }: { id: string; back: () => void }) {
-  const { t, time, number, allowed } = useCatalog();
+  const { t, time, day, number, allowed } = useCatalog();
   const p = t.support;
   const x = p.trip;
   const toast = useToast();
@@ -43,6 +43,9 @@ export function TripCard({ id, back }: { id: string; back: () => void }) {
           <FieldRow label={x.members} value={number(trip.members.length)} />
           <FieldRow label={x.expenses} value={number(trip.expenseCount)} />
           <FieldRow label={x.links} value={number(trip.settlementLinkCount)} />
+          {trip.booking !== null && <FieldRow label={x.booking} value={x.bookingStatuses[trip.booking.status]} />}
+          {trip.booking !== null && <FieldRow label={x.depositDue} value={trip.booking.depositDueOn === null ? '—' : day(trip.booking.depositDueOn)} />}
+          {trip.booking !== null && <FieldRow label={x.freeCancel} value={trip.booking.freeCancelUntil === null ? '—' : day(trip.booking.freeCancelUntil)} />}
           <p className="ig-muted mt-3 text-xs">{x.expensesHint}</p>
         </Card>
         <DataTable<SupportMember> title={x.members} rows={trip.members} columns={columns} pageSize={20} />

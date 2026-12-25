@@ -6,7 +6,7 @@
 - E4: çıkarım ("eşimle" → 2 kişi) yalnız sabit kalıplardan; çipte "çıkarım" diye işaretlenir.
 - E5: `required: true` yalnız güç belirteci ("mutlaka", "şart" …) ya da evcil hayvan beyanıyla.
 - E6: ilçe, bölge ve etiket referans paketinde olmalı; ilçe ve bölge adı metinde geçmeli (model başka bir kimlik
-  yazamaz). Tatil takvimi pakette yok: `holiday` her zaman atılır.
+  yazamaz). Tatil de pakette ve 60 gün içinde olmalı; adı, tarihi ya da (dinî bayramda) "bayram" kanıtta geçmeli.
 - E7: `outOfScope` ise hiçbir alan kullanılmaz.
 Model çıktısı güvenilmeyen veridir (AI-01): burada geçen her değer api'de bir kez daha şema ve iş kurallarından geçer.
 """
@@ -20,8 +20,9 @@ from typing import Any
 
 from ..masking import fold
 from ..reference import Snapshot
-from .numbers import date_supported, hour_supported, parse_amount, parse_count, parse_minutes
+from .numbers import date_mentions, date_supported, hour_supported, parse_amount, parse_count, parse_minutes
 from .schema import AiParseResult
+from .tools import upcoming_holidays
 
 MAX_EVIDENCE = 80
 MAX_TEXT = 200
@@ -44,6 +45,8 @@ _ACCOMMODATION = {
     "guesthouse": ("pansiyon", "misafirhane"),
     "tiny_house": ("tiny", "küçük ev"),
 }
+# Birçok tatil adında geçen, tek başına tatili belirtmeyen sözcükler.
+_HOLIDAY_GENERIC = ("bayram", "günü", "milli", "millî", "birlik", "çocuk", "spor")
 _SPACE = re.compile(r"\s+")
 
 
@@ -109,9 +112,10 @@ class _Checker:
                 return empty
             return empty | {"kind": "preset", "preset": tw["preset"], "evidence": ev}
         if kind == "holiday":
-            # Tatil takvimi referans paketinde henüz yok (E6): kimlik doğrulanamaz.
-            self.drop("timeWindow")
-            return empty
+            if not self.holiday_supported(tw["holidayId"], _norm(ev)):
+                self.drop("timeWindow")
+                return empty
+            return empty | {"kind": "holiday", "holidayId": tw["holidayId"], "evidence": ev}
         try:
             start = date.fromisoformat(tw["startDate"] or "")
             end = date.fromisoformat(tw["endDate"] or tw["startDate"] or "")
@@ -133,6 +137,19 @@ class _Checker:
                 continue
             times[key] = value
         return empty | {"kind": "dates", "startDate": start.isoformat(), "endDate": end.isoformat(), **times, "evidence": ev}
+
+    def holiday_supported(self, holiday_id: str | None, nev: str) -> bool:
+        """E6: tatil pakette ve aranabilir; kanıt adını, tarihini ya da tek anlamlı "bayram" sözcüğünü taşıyor."""
+        upcoming = upcoming_holidays(self.snapshot, self.today)
+        holiday = next((h for h in upcoming if h.id == holiday_id), None)
+        if holiday is None:
+            return False
+        words = [w for w in re.split(r"[\s',–-]+", _norm(holiday.name)) if len(w) >= 4 and not w.startswith(_HOLIDAY_GENERIC)]
+        pairs, _ = date_mentions(nev, holiday.startDate.year)
+        if any(_mentions(nev, w) for w in words) or (holiday.startDate.day, holiday.startDate.month) in pairs:
+            return True
+        feasts = [h for h in upcoming if "bayram" in _norm(h.name)]
+        return _mentions(nev, "bayram") and (holiday.kind == "religious" or feasts == [holiday])
 
     def origin(self, o: dict[str, Any]) -> dict[str, Any]:
         empty = {"kind": "unspecified", "districtId": None, "placeText": None, "evidence": None}

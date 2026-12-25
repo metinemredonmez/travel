@@ -189,7 +189,7 @@ async function jobs(q: Q): Promise<void> {
     ['license-expiry', 60, 24, 180], ['trip-lifecycle', 60, 24, 220], ['account-purge', 60, 24, 45], ['data-retention', 60, 24, 1400],
     ['iys-sync', 60, 24, 320], ['media-sweep', 60, 24, 35], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
     ['partition-maintenance', 1440, 7, 240], ['radar-retention', 1440, 7, 130], ['notification-digest', 1440, 7, 900],
-    ['trip-weather-alert', 1440, 7, 260], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
+    ['trip-weather-alert', 1440, 7, 260], ['trip-booking-reminder', 1440, 7, 90], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
     ['weekly-freshness-digest', 4500, 1, 420], ['candidate-import', 15, 96, 60], ['provider-sync', 15, 96, 1900], ['report-sla-watch', 15, 96, 30],
   ];
   for (const [queue, every, count, ms] of regular) {
@@ -787,6 +787,28 @@ async function support(q: Q): Promise<void> {
       [member(n), trip, user, name, role, rsvp, ago],
     );
   }
+  // Karar: giriş 9 gün sonra; kapora günü iki gün sonradır (tesisin kuralı 7 gün önce; 0085 tetikleyicisi yazar).
+  await q(
+    `INSERT INTO trips.poll (id, trip_id, type, status, closed_at, closed_by, created_by_member_id)
+     VALUES ($1, $3, 'date', 'closed', now(), 'decision', $4), ($2, $3, 'plan', 'closed', now(), 'decision', $4)`,
+    [member(11), member(12), trip, member(1)],
+  );
+  await q(
+    `INSERT INTO trips.poll_option (id, poll_id, trip_id, poll_type, start_date, end_date, added_by_member_id)
+     VALUES ($1, $2, $3, 'date', current_date + 9, current_date + 10, $4)`,
+    [member(13), member(11), trip, member(1)],
+  );
+  await q(
+    `INSERT INTO trips.poll_option (id, poll_id, trip_id, poll_type, place_id, plan_snapshot, snapshot_taken_at, added_by_member_id)
+     VALUES ($1, $2, $3, 'plan', $4, '{}', now(), $5)`,
+    [member(14), member(12), trip, S.placeBungalow, member(1)],
+  );
+  await q(
+    `INSERT INTO trips.trip_decision (id, trip_id, decision_no, date_option_id, plan_option_id, start_date, end_date, place_id, plan_snapshot, decided_by_member_id, differs_from_winner)
+     VALUES ($1, $2, 1, $3, $4, current_date + 9, current_date + 10, $5, '{}', $6, false)`,
+    [member(15), trip, member(13), member(14), S.placeBungalow, member(1)],
+  );
+  await q(`UPDATE trips.trip SET status = 'decided', current_decision_id = $2 WHERE id = $1`, [trip, member(15)]);
   // Kamp yerini iki kişi ödedi (LED-06); ilk sıradaki en çok ödeyendir.
   const expenses: readonly (readonly [number, readonly (readonly [number, number])[], number, string, string])[] = [
     [8, [[1, 90_000], [2, 30_000]], 120_000, 'Kamp yeri', 'accommodation'],

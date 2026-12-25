@@ -10,6 +10,7 @@
 // - Fiyat Radar'daki kuralla: 90 günü geçen gözlem tutar vermez (gizli), 45 günü geçen bayat (Ek A.6).
 import { Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
+import { holidayPeriodDays } from '../../platform/holidays.js';
 import { CatalogRadarReads, type RadarCategory, type RadarPrice } from '../catalog/index.js';
 import { PET_POLICY_STALE_DAYS, PRICE_STALE_DAYS } from './compose.js';
 import { allocate, experiencePrice, nightDates, opening, type PriceRange, type UnitOption, type UnitPick, unitStayPrice } from './filters.js';
@@ -72,6 +73,8 @@ export interface CostQuote {
   units: { id: string; name: string; count: number; capacityAdults: number }[];
   experiences: { id: string; name: string }[];
   scenarios: ScenarioQuote[];
+  /** Tarihler tatile denk geliyor ve tesisin tatil fiyatı girilmemiş (RAD-13). */
+  holidayPriceUnknown: boolean;
 }
 
 function money(min: number, max: number): Schemas['MoneyRange'] {
@@ -104,7 +107,7 @@ function priced(
 }
 
 function scale(range: PriceRange | null, k: number): PriceRange | null {
-  return range ? { min: range.min * k, max: range.max * k, observations: range.observations } : null;
+  return range ? { ...range, min: range.min * k, max: range.max * k } : null;
 }
 
 @Injectable()
@@ -117,22 +120,24 @@ export class RadarCostQuotes {
     if (!place) return null;
     const d = (await this.catalog.details([place])).get(place.id);
     if (!d) return null;
+    const holidayDays = holidayPeriodDays(await this.catalog.holidays());
+    let holidayPriceUnknown = false;
     const { startDate, endDate } = input.dates;
     const nights = Math.max(0, daysBetween(startDate, endDate));
     const overnight = place.category === 'accommodation' && nights >= 1;
     const days = nightDates(startDate, nights);
     const open = overnight ? d.units.filter((u) => opening(d.seasons, days, u.id) !== 'closed') : [];
     const stay = (unitId: string, n: number): PriceRange | null => {
-      const p = unitStayPrice(d.prices, unitId, nightDates(startDate, n));
+      const p = unitStayPrice(d.prices, unitId, nightDates(startDate, n), holidayDays);
       return p.ok ? p.range : null;
     };
     const options: UnitOption[] = open.map((unit) => ({ unit, price: stay(unit.id, nights) }));
-    const line = (p: UnitPick, n: number): { item: Schemas['UnitAllocationItem']; component: Schemas['CostComponent'] } => {
+    const line = (p: UnitPick, n: number): { item: Schemas['UnitAllocationItem']; component: Schemas['CostComponent']; guess: boolean } => {
       const price = n === nights && p.price !== null ? p.price : stay(p.unit.id, n);
       const total = scale(price, p.count);
       const item: Schemas['UnitAllocationItem'] = { unitId: p.unit.id, unitName: p.unit.name, count: p.count, nights: n };
       if (total) item.range = money(total.min, total.max);
-      return { item, component: priced('accommodation', `${p.count} × ${p.unit.name}, ${n} gece`, p.unit.id, total, 'per_unit_night') };
+      return { item, component: priced('accommodation', `${p.count} × ${p.unit.name}, ${n} gece`, p.unit.id, total, 'per_unit_night'), guess: total?.holidayGuess === true };
     };
     const items = (picks: UnitPick[]) => picks.map((p) => line(p, nights).item);
 
@@ -188,6 +193,7 @@ export class RadarCostQuotes {
             const l = line(pick, n);
             out.allocation.push(l.item);
             out.shared.push(l.component);
+            holidayPriceUnknown ||= l.guess;
           }
         }
         // Evcil hayvan ücreti: tesisin kuralıyla, hayvanı olan gelenlere (kişiye özel).
@@ -218,8 +224,9 @@ export class RadarCostQuotes {
         const count = explicit === undefined ? s.headcount : Math.min(explicit, s.headcount);
         out.activityParticipants.push({ experienceId: id, count });
         if (count === 0) continue;
-        const price = experiencePrice(d.prices, id, startDate, count);
+        const price = experiencePrice(d.prices, id, startDate, count, holidayDays);
         const range = price.ok ? price.range : null;
+        holidayPriceUnknown ||= range?.holidayGuess === true;
         const basis = range?.observations[0]?.basis === 'per_group' ? 'per_group' : 'per_person';
         out.personal.push(priced('activity', `${experience.name} × ${count} kişi`, id, range, basis));
       }
@@ -233,6 +240,7 @@ export class RadarCostQuotes {
       units: open.map((u) => ({ id: u.id, name: u.name, count: u.count, capacityAdults: u.capacityAdults })),
       experiences: d.experiences.map((e) => ({ id: e.id, name: e.name })),
       scenarios,
+      holidayPriceUnknown,
     };
   }
 }

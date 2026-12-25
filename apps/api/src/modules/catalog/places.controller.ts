@@ -85,7 +85,7 @@ export class PlacesController {
     if (!UUID_V7.test(placeId)) throw new ProblemException(Problems.notFound());
     const place = await this.places.findPlace(placeId);
     if (place === undefined) throw new ProblemException(Problems.notFound());
-    const [tags, units, experiences, prices, seasons, contacts, links] = await Promise.all([
+    const [tags, units, experiences, prices, seasons, contacts, links, bookingPolicy] = await Promise.all([
       this.places.placeTags([placeId]),
       this.places.units(placeId),
       this.places.experiences(placeId),
@@ -93,10 +93,11 @@ export class PlacesController {
       this.places.seasons(placeId),
       this.places.contacts(placeId),
       this.links.forPlacePage(placeId),
+      this.places.bookingPolicy(placeId),
     ]);
     const detail = toDetail(
       place,
-      { tags: tags.get(placeId) ?? [], units, experiences, prices, seasons, contacts, links },
+      { tags: tags.get(placeId) ?? [], units, experiences, prices, seasons, contacts, links, bookingPolicy },
       new Date(),
     );
     if (detail === null) {

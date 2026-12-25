@@ -122,6 +122,7 @@ const NOTICE_SUBJECTS: Record<string, string> = {
   place_unpublished: 'Karardaki tesis listelenmiyor',
   place_relisted: 'Karardaki tesis yeniden yayında',
   weather_alert: 'Hava uyarısı',
+  booking_deadline: 'Rezervasyon için son günler',
 };
 
 const NOTICE_FOOTER = [

@@ -33,6 +33,9 @@ export const OPENING_STALE_DAYS = 90;
 export const PET_POLICY_STALE_DAYS = 180;
 export const CONTACT_STALE_DAYS = 180;
 
+/** Tatil fiyatı girilmemiş tesiste sıradan gün fiyatı gösterilirken (RAD-13). */
+export const HOLIDAY_PRICE_TEXT = 'Tarihler resmî tatile denk geliyor; tesisin tatil fiyatı bilinmiyor, tutar farklı olabilir.';
+
 export const COST_NOTICE = 'Tahmini; rezervasyon her sağlayıcıyla ayrı yapılır.';
 /** RAD-05 AC2. */
 export const TRAVEL_NOTE = 'Trafiksiz tahmini süre';
@@ -98,6 +101,8 @@ export interface CostResult {
   anchorPrice: 'fresh' | 'stale' | 'hidden' | 'none';
   /** Kullanılan en eski fiyat gözleminin yaşı (gün). */
   oldestPriceDays: number | null;
+  /** Tutarın bir bölümü tatil gününe denk geliyor ama tatil fiyatı girilmemiş (RAD-13). */
+  holidayGuess: boolean;
 }
 
 function money(min: number, max: number): Schemas['MoneyRange'] {
@@ -140,6 +145,7 @@ export function buildCost(o: {
   overnight: { allocation: Allocations; hidden: boolean; nights: number } | null;
   activities: NearbyPick[];
   activityDate: string;
+  holidayDays: ReadonlySet<string>;
   headcount: number;
   pets: { count: number; size: PetSize | null };
   now: number;
@@ -179,7 +185,7 @@ export function buildCost(o: {
 
   for (const a of o.activities) {
     if (!a.experience) continue;
-    const price = experiencePrice(a.details.prices, a.experience.id, o.activityDate, o.headcount);
+    const price = experiencePrice(a.details.prices, a.experience.id, o.activityDate, o.headcount, o.holidayDays);
     const range = price.ok ? price.range : null;
     const basis = range?.observations[0]?.basis === 'per_group' ? 'per_group' : 'per_person';
     const c = component('activity', `Aktivite: ${a.experience.name}`, a.experience.id, range, basis, !price.ok && price.hidden);
@@ -196,6 +202,7 @@ export function buildCost(o: {
     cost: { headcount: o.headcount, perPerson, total, components, excludes: ['road_costs'], notice: COST_NOTICE },
     anchorPrice,
     oldestPriceDays: ages.length > 0 ? Math.max(...ages) : null,
+    holidayGuess: ranges.some((r) => r.holidayGuess === true),
   };
 }
 
@@ -349,6 +356,7 @@ export function buildWarnings(o: {
   }
   const price = priceWarning(o.cost.anchorPrice === 'hidden', o.cost.oldestPriceDays);
   if (price) out.push(price);
+  if (o.cost.holidayGuess) add('price_holiday_unknown', 'warning', HOLIDAY_PRICE_TEXT);
   if (o.petUnverified) add('pet_policy_unverified', 'info', 'Evcil hayvan politikası doğrulanmadı.');
   if (o.openingUnverified) add('opening_unverified', 'warning', 'Açıklık doğrulanmadı; gitmeden önce tesise sorun.');
   if (o.driveApproximate) add('drive_time_approximate', 'info', 'Sürüş süresi yaklaşık: kuş uçuşu mesafeden hesaplandı.');

@@ -12,6 +12,7 @@
 // hesaplanıp `groupDriveValue` ile birleşir; plan kartındaki süre en uzun (menzil içindeki) yoldur.
 import { Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
+import { holidayPeriodDays } from '../../platform/holidays.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { CatalogRadarReads, DISCLAIMER, type RadarCategory, type RadarPlace, type RadarPlaceDetails } from '../catalog/index.js';
 import { APPROX_FILTER_SLACK, cellFromStored, haversineM, TravelTimes, type TravelTimesResult } from '../geo/index.js';
@@ -137,6 +138,8 @@ interface Context {
   /** Grup radarı: etiket oyları; yoksa tercihler eşit ağırlıkta. */
   votes: ReadonlyMap<string, number> | undefined;
   group: GroupEngineInput | null;
+  /** Tatil fiyatının sayıldığı günler (RAD-13). */
+  holidayDays: ReadonlySet<string>;
 }
 
 type MemberFit = Schemas['MemberFit'];
@@ -186,7 +189,7 @@ export class CatalogRadarEngine implements RadarEngine {
   ) {}
 
   async run(input: EngineInput): Promise<EngineOutput> {
-    const ctx = context(input);
+    const ctx = context(input, await this.holidayDays());
     const [stage, regions, labels] = await Promise.all([
       this.evaluateAll(input, ctx),
       this.catalog.allRegions(),
@@ -259,7 +262,7 @@ export class CatalogRadarEngine implements RadarEngine {
   }
 
   async count(input: EngineInput): Promise<number> {
-    const stage = await this.evaluateAll(input, context(input));
+    const stage = await this.evaluateAll(input, context(input, await this.holidayDays()));
     // Yeniden sıralama aday düşürmez: dönen plan sayısı min(aday, sınır).
     if (stage === null) return 0;
     return Math.min(stage.evaluated.length, stage.majorityOnly ? Math.min(MAJORITY_RESULT_LIMIT, input.resultLimit) : input.resultLimit);
@@ -314,13 +317,14 @@ export class CatalogRadarEngine implements RadarEngine {
       const days = overnight ? nightDates(startDate, nights) : [startDate];
       if (place.category !== 'poi' && opening(d.seasons, days) === 'closed') conflicts.push({ code: 'closed', tag: null, memberCount: null });
       const pets = petTotal(members);
+      const holidayDays = await this.holidayDays();
       const headcount = Math.max(1, input.headcount);
       if (overnight) {
         const hidden = new Set<string>();
         const options: UnitOption[] = d.units
           .filter((u) => opening(d.seasons, days, u.id) !== 'closed')
           .map((unit) => {
-            const price = unitStayPrice(d.prices, unit.id, days);
+            const price = unitStayPrice(d.prices, unit.id, days, holidayDays);
             if (!price.ok && price.hidden) hidden.add(unit.id);
             return { unit, price: price.ok ? price.range : null };
           });
@@ -329,13 +333,13 @@ export class CatalogRadarEngine implements RadarEngine {
           conflicts.push({ code: 'capacity', tag: null, memberCount: null });
         } else {
           const stay = { allocation, hidden: allocation.cheapest.some((p) => hidden.has(p.unit.id)), nights };
-          perPerson = buildCost({ anchor: place, overnight: stay, activities: [], activityDate: startDate, headcount, pets, now }).cost.perPerson;
+          perPerson = buildCost({ anchor: place, overnight: stay, activities: [], activityDate: startDate, holidayDays, headcount, pets, now }).cost.perPerson;
         }
       } else if (place.category !== 'accommodation') {
         const self: NearbyPick[] = [
           { place, details: d, minutes: 0, experience: d.experiences[0] ?? null, indoor: INDOOR_SUBTYPES.has(place.subtype) },
         ];
-        perPerson = buildCost({ anchor: place, overnight: null, activities: self, activityDate: startDate, headcount, pets, now }).cost.perPerson;
+        perPerson = buildCost({ anchor: place, overnight: null, activities: self, activityDate: startDate, holidayDays, headcount, pets, now }).cost.perPerson;
       }
       const forecast = await this.forecasts.forCell(place.weatherCell).catch((err: unknown) => {
         this.logger.error({ event: 'radar.weather_failed', code: (err as { code?: string }).code ?? (err as Error).name });
@@ -358,6 +362,10 @@ export class CatalogRadarEngine implements RadarEngine {
       weather,
       conflicts,
     };
+  }
+
+  private async holidayDays(): Promise<Set<string>> {
+    return holidayPeriodDays(await this.catalog.holidays());
   }
 
   /** Adım 1–4. Menzilde hiç ana yer yoksa null (kapsam dışı). */
@@ -523,7 +531,7 @@ export class CatalogRadarEngine implements RadarEngine {
       const options: UnitOption[] = units
         .filter((u) => opening(d.seasons, nights, u.id) !== 'closed')
         .map((unit) => {
-          const price = unitStayPrice(d.prices, unit.id, nights);
+          const price = unitStayPrice(d.prices, unit.id, nights, ctx.holidayDays);
           if (!price.ok && price.hidden) hidden.add(unit.id);
           return { unit, price: price.ok ? price.range : null };
         });
@@ -593,6 +601,7 @@ export class CatalogRadarEngine implements RadarEngine {
         overnight: s.stay,
         activities: acts,
         activityDate: ctx.startDay,
+        holidayDays: ctx.holidayDays,
         headcount: ctx.headcount,
         pets: q.party.pets,
         now: ctx.now,
@@ -736,7 +745,7 @@ export class CatalogRadarEngine implements RadarEngine {
   }
 }
 
-function context(input: EngineInput): Context {
+function context(input: EngineInput, holidayDays: ReadonlySet<string>): Context {
   const now = Date.now();
   const q = input.query;
   const mode = planMode(q);
@@ -763,6 +772,7 @@ function context(input: EngineInput): Context {
     preferred,
     votes,
     group,
+    holidayDays,
   };
 }
 
@@ -822,7 +832,7 @@ function stalePet(ctx: Context, place: RadarPlace): boolean {
 
 function activityMin(ctx: Context, a: NearbyPick): number {
   if (!a.experience) return 0;
-  const p = experiencePrice(a.details.prices, a.experience.id, ctx.startDay, ctx.headcount);
+  const p = experiencePrice(a.details.prices, a.experience.id, ctx.startDay, ctx.headcount, ctx.holidayDays);
   return p.ok ? p.range.min : 0;
 }
 

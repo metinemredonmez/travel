@@ -1,4 +1,4 @@
-// `ai-reference` (gece 02:35; AI-S, 42 §2). Etiket sözlüğü, ilçe ve bölge listesi ile maskeleme sözlüklerinden imzalı
+// `ai-reference` (gece 02:35; AI-S, 42 §2). Etiket sözlüğü, ilçe ve bölge listesi, tatil takvimi ile maskeleme sözlüklerinden imzalı
 // referans paketini üretir ve ai'nin okuduğu yere yazar. worker yalnız yayın görünümlerinin gereken sütunlarını okur
 // (packages/db/grants.sql; DAT-04): ham katalog tabloları, koordinat ya da sınır poligonu okunmaz.
 // - İçerik ve imza anahtarı değişmediyse dosya yeniden yazılmaz (sürüm içerikten türetilir).
@@ -61,11 +61,14 @@ export class AiReferenceHandler implements JobHandler<'ai-reference'>, OnModuleI
       SELECT id, province_name, district_name FROM geo.v_district`.execute(this.db);
     const regions = await sql<{ id: string; slug: string; name: string }>`
       SELECT id, slug, name FROM catalog.v_published_region`.execute(this.db);
+    const holidays = await sql<{ id: string; name_tr: string; kind: 'national' | 'religious' | 'administrative'; starts_on: string; ends_on: string }>`
+      SELECT id, name_tr, kind, starts_on::text AS starts_on, ends_on::text AS ends_on FROM catalog.v_holiday`.execute(this.db);
     return {
       tagVocabularyVersion: first.vocabulary_version,
       tags: tags.rows.map((t) => ({ code: t.code, group: t.tag_group, labelTr: t.label_tr })),
       districts: districts.rows.map((d) => ({ id: d.id, province: d.province_name, district: d.district_name })),
       regions: regions.rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name })),
+      holidays: holidays.rows.map((h) => ({ id: h.id, name: h.name_tr, kind: h.kind, startDate: h.starts_on, endDate: h.ends_on })),
     };
   }
 }

@@ -19,6 +19,7 @@ import {
 import {
   allocate,
   experiencePrice,
+  isHolidayNight,
   nightDayType,
   opening,
   petFit,
@@ -27,6 +28,7 @@ import {
   unitStayPrice,
   withinDrive,
 } from '../../src/modules/radar/filters.js';
+import { holidayPeriodDays } from '../../src/platform/holidays.js';
 import type { NormalizedQuery } from '../../src/modules/radar/query.js';
 import { parseRanking, type Ranking, type RankingRow } from '../../src/platform/ranking.js';
 import { baseScore, breakdown, type Rankable, rerank, type ScoreInput } from '../../src/modules/radar/scoring.js';
@@ -60,6 +62,7 @@ const ROW: RankingRow = {
 const RANKING = parseRanking(ROW) as Ranking;
 const NOW = Date.parse('2026-12-14T09:00:00Z');
 const DAY = 86_400_000;
+const NO_HOLIDAY: ReadonlySet<string> = new Set();
 const FORBIDDEN = /paket|her şey dahil|en ucuz/i;
 
 function place(over: Partial<RadarPlace> = {}): RadarPlace {
@@ -195,17 +198,46 @@ test('fiyat: Cuma ve Cumartesi gecesi hafta sonu; yoksa "her gün"; asgari gece 
   assert.equal(nightDayType('2026-12-19'), 'weekend');
   assert.equal(nightDayType('2026-12-20'), 'weekday');
   const prices = [price({ dayType: 'weekday', amountKurus: 300_000 }), price({ dayType: 'weekend', amountKurus: 400_000 }), price({ dayType: 'any', amountKurus: 350_000 })];
-  const two = unitStayPrice(prices, 'u1', ['2026-12-19', '2026-12-20']);
+  const two = unitStayPrice(prices, 'u1', ['2026-12-19', '2026-12-20'], NO_HOLIDAY);
   assert.ok(two.ok);
   assert.equal(two.range.min, 700_000);
-  assert.equal(unitStayPrice([price({ dayType: 'any' })], 'u1', ['2026-12-19']).ok, true, '"her gün" yedeği');
-  assert.equal(unitStayPrice([price({ minNights: 2 })], 'u1', ['2026-12-19']).ok, false, 'asgari 2 gece');
-  assert.equal(unitStayPrice([price({ validTo: '2026-12-18' })], 'u1', ['2026-12-19']).ok, false);
-  assert.deepEqual(unitStayPrice([price({ amountKurus: null })], 'u1', ['2026-12-19']), { ok: false, hidden: true });
+  assert.equal(unitStayPrice([price({ dayType: 'any' })], 'u1', ['2026-12-19'], NO_HOLIDAY).ok, true, '"her gün" yedeği');
+  assert.equal(unitStayPrice([price({ minNights: 2 })], 'u1', ['2026-12-19'], NO_HOLIDAY).ok, false, 'asgari 2 gece');
+  assert.equal(unitStayPrice([price({ validTo: '2026-12-18' })], 'u1', ['2026-12-19'], NO_HOLIDAY).ok, false);
+  assert.deepEqual(unitStayPrice([price({ amountKurus: null })], 'u1', ['2026-12-19'], NO_HOLIDAY), { ok: false, hidden: true });
   const exp = [price({ subjectType: 'experience', unitId: null, experienceId: 'e1', basis: 'per_person', amountKurus: 50_000 })];
-  const group = experiencePrice(exp, 'e1', '2026-12-19', 4);
+  const group = experiencePrice(exp, 'e1', '2026-12-19', 4, NO_HOLIDAY);
   assert.ok(group.ok);
   assert.equal(group.range.min, 200_000);
+});
+
+test('bayram fiyatı (RAD-13): tatil gecesinde tatil fiyatı; girilmemişse günün fiyatı ve işaret; "her gün" fiyatı işaretsiz', () => {
+  // Ramazan Bayramı salı–perşembe (9–11 Mart 2027): pazartesi, salı ve çarşamba geceleri; cuma izin günü sayılmaz.
+  const days = holidayPeriodDays([{ id: 'r', nameTr: 'Ramazan Bayramı', startsOn: '2027-03-09', endsOn: '2027-03-11', eveHalfDay: true }]);
+  assert.deepEqual([...days], ['2027-03-09', '2027-03-10', '2027-03-11']);
+  assert.deepEqual(['2027-03-07', '2027-03-08', '2027-03-10', '2027-03-11'].map((d) => isHolidayNight(d, days)), [false, true, true, false]);
+  const wide = { validFrom: '2026-01-01', validTo: '2027-12-31' };
+  const weekday = price({ ...wide, dayType: 'weekday', amountKurus: 300_000 });
+  const own = unitStayPrice([weekday, price({ ...wide, dayType: 'holiday', amountKurus: 900_000 })], 'u1', ['2027-03-07', '2027-03-08'], days);
+  assert.ok(own.ok);
+  assert.deepEqual([own.range.min, own.range.holidayGuess], [1_200_000, undefined]);
+  const guess = unitStayPrice([weekday], 'u1', ['2027-03-07', '2027-03-08'], days);
+  assert.ok(guess.ok);
+  assert.deepEqual([guess.range.min, guess.range.holidayGuess], [600_000, true]);
+  const any = unitStayPrice([price({ ...wide, dayType: 'any' })], 'u1', ['2027-03-08'], days);
+  assert.ok(any.ok && any.range.holidayGuess === undefined, 'her gün geçerli fiyat tatili de kapsar');
+  const exp = [price({ ...wide, subjectType: 'experience', unitId: null, experienceId: 'e1', basis: 'per_person', dayType: 'weekday' })];
+  const tour = experiencePrice(exp, 'e1', '2027-03-10', 2, days);
+  assert.ok(tour.ok && tour.range.holidayGuess === true);
+  // Uyarı tutarın hemen ardından; işaret kombinasyondan maliyete taşınır.
+  const u1 = unit('u1', 2, 0, 1);
+  const allocation = allocate([{ unit: u1, price: guess.range }], 2, 0);
+  assert.ok(allocation);
+  const cost = buildCost({ anchor: place(), overnight: { allocation, hidden: false, nights: 2 }, activities: [], activityDate: '2027-03-07', holidayDays: days, headcount: 2, pets: { count: 0, size: null }, now: NOW });
+  assert.equal(cost.holidayGuess, true);
+  const weather: WeatherWindow = { status: 'available', lowConfidence: false, weightFactor: 1, issuedAt: null, days: [] };
+  const w = buildWarnings({ petUnverified: true, openingUnverified: false, cost, weather, driveApproximate: false, overBudgetPct: null, firstLead: 0, horizonLastLead: 15 });
+  assert.deepEqual(w.map((x) => x.code), ['price_holiday_unknown', 'pet_policy_unverified']);
 });
 
 test('ünite kombinasyonu: kişilere yeten en düşük tutar ve en az ünite; çocuk yetişkin yatağına; yetmiyorsa null', () => {
@@ -297,7 +329,7 @@ test('maliyet (İL-04): aralık, evcil hayvan ücreti, kişi başı alt yuvarlam
     experience: { id: 'e1', name: 'ATV turu', durationMin: 60 },
     indoor: false,
   };
-  const c = buildCost({ anchor: place(), overnight: { allocation, hidden: false, nights: 1 }, activities: [act], activityDate: '2026-12-19', headcount: 3, pets: { count: 1, size: 'small' }, now: NOW });
+  const c = buildCost({ anchor: place(), overnight: { allocation, hidden: false, nights: 1 }, activities: [act], activityDate: '2026-12-19', holidayDays: NO_HOLIDAY, headcount: 3, pets: { count: 1, size: 'small' }, now: NOW });
   assert.deepEqual(c.cost.total, { minKurus: 400_000 + 10_000 + 166_500, maxKurus: 450_000 + 10_000 + 166_500, currency: 'TRY' });
   assert.deepEqual(c.cost.perPerson, { minKurus: Math.floor(576_500 / 3), maxKurus: Math.ceil(626_500 / 3), currency: 'TRY' });
   assert.deepEqual(c.cost.components.map((x) => [x.kind, x.freshness]), [['accommodation', 'stale'], ['pet_fee', 'fresh'], ['activity', 'fresh']]);
@@ -305,7 +337,7 @@ test('maliyet (İL-04): aralık, evcil hayvan ücreti, kişi başı alt yuvarlam
   assert.equal(c.cost.notice, COST_NOTICE);
   assert.equal(c.anchorPrice, 'stale');
   // Konaklama tutarı bilinmiyorsa toplam yok (eksik toplam gösterilmez).
-  const hidden = buildCost({ anchor: place(), overnight: { allocation: { cheapest: [{ ...allocation.cheapest[0], price: null } as never], fewestUnits: [] }, hidden: true, nights: 1 }, activities: [], activityDate: '2026-12-19', headcount: 2, pets: { count: 0, size: null }, now: NOW });
+  const hidden = buildCost({ anchor: place(), overnight: { allocation: { cheapest: [{ ...allocation.cheapest[0], price: null } as never], fewestUnits: [] }, hidden: true, nights: 1 }, activities: [], activityDate: '2026-12-19', holidayDays: NO_HOLIDAY, headcount: 2, pets: { count: 0, size: null }, now: NOW });
   assert.equal(hidden.cost.total, null);
   assert.equal(hidden.anchorPrice, 'hidden');
 });
@@ -330,7 +362,7 @@ test('zaman çizelgesi: varış = başlangıç + yol (15 dk yukarı), aktivite v
 
 test('uyarılar ve nedenler: hava ufku, bütçe aşımı, yaklaşık süre; metinlerde "paket/her şey dahil/en ucuz" yok', () => {
   const weather: WeatherWindow = { status: 'out_of_range', lowConfidence: false, weightFactor: 1, issuedAt: null, days: [{ date: '2027-01-30', lead: 20, hours: null }] };
-  const cost = buildCost({ anchor: place(), overnight: null, activities: [], activityDate: '2027-01-30', headcount: 2, pets: { count: 0, size: null }, now: NOW });
+  const cost = buildCost({ anchor: place(), overnight: null, activities: [], activityDate: '2027-01-30', holidayDays: NO_HOLIDAY, headcount: 2, pets: { count: 0, size: null }, now: NOW });
   const w = buildWarnings({ petUnverified: true, openingUnverified: true, cost, weather, driveApproximate: true, overBudgetPct: 12, firstLead: 20, horizonLastLead: 15 });
   assert.deepEqual(w.map((x) => x.code), ['weather_unknown', 'over_budget', 'pet_policy_unverified', 'opening_unverified', 'drive_time_approximate']);
   assert.match(w[0]?.message ?? '', /5 gün sonra/);

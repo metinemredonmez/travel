@@ -16,6 +16,17 @@ ATASEHIR = "01938a30-0000-7000-8000-000000000012"
 KARTAL = "01938a30-0000-7000-8000-000000000001"
 SAPANCA_DISTRICT = "01938a30-0000-7000-8000-000000000002"
 REGION = "01938a30-0000-7000-8000-000000000003"
+NEW_YEAR = "01938a30-0000-7000-8000-000000000021"
+RAMAZAN = "01938a30-0000-7000-8000-000000000022"
+CHILDREN_DAY = "01938a30-0000-7000-8000-000000000023"
+KURBAN = "01938a30-0000-7000-8000-000000000024"
+HOLIDAYS = [
+    {"id": KURBAN, "name": "Kurban Bayramı", "kind": "religious", "startDate": "2027-05-16", "endDate": "2027-05-19"},
+    {"id": NEW_YEAR, "name": "Yılbaşı", "kind": "national", "startDate": "2027-01-01", "endDate": "2027-01-01"},
+    {"id": RAMAZAN, "name": "Ramazan Bayramı", "kind": "religious", "startDate": "2027-03-09", "endDate": "2027-03-11"},
+    {"id": CHILDREN_DAY, "name": "Ulusal Egemenlik ve Çocuk Bayramı", "kind": "national", "startDate": "2027-04-23",
+     "endDate": "2027-04-23"},
+]
 TAGS = [
     {"code": "lakeside", "group": "nature", "labelTr": "Göl kenarı"},
     {"code": "forest", "group": "nature", "labelTr": "Orman"},
@@ -28,6 +39,8 @@ TAGS = [
 def parse_payload() -> dict[str, Any]:
     base = snapshot_payload()
     return snapshot_payload(
+        schema=2,
+        holidays=HOLIDAYS,
         tags=TAGS,
         districts=[
             *base["districts"],

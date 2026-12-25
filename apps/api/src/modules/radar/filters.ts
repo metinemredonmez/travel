@@ -23,11 +23,16 @@ export function dateSpan(from: string, to: string): string[] {
 
 /**
  * Gecenin fiyat günü türü: Cuma ve Cumartesi geceleri hafta sonu (Varsayım: tesislerin "hafta sonu fiyatı" bu
- * iki geceye uygulanır). Resmî tatil takvimi yok; `holiday` fiyatı seçilmez (Açık soru).
+ * iki geceye uygulanır). Tatil gecesi ayrı sorulur (`isHolidayNight`).
  */
 export function nightDayType(date: string): 'weekend' | 'weekday' {
   const d = weekdayOf(date);
   return d === 5 || d === 6 ? 'weekend' : 'weekday';
+}
+
+/** Tatil gecesi: ertesi günü tatil bloğunda olan gece (hafta sonu gecesiyle aynı kural; calendar.ts `holidayPeriodDays`). */
+export function isHolidayNight(date: string, holidayDays: ReadonlySet<string>): boolean {
+  return holidayDays.has(addDays(date, 1));
 }
 
 /** Gündüz etkinliğinin günü: Cumartesi ve Pazar hafta sonu. */
@@ -124,21 +129,30 @@ export interface PriceRange {
   max: number;
   /** Aralığa giren gözlemler (en eski gözlem tarihi ve kaynağı kartta gösterilir). */
   observations: RadarPrice[];
+  /** Tatil gününe denk geliyor ama tesisin tatil fiyatı girilmemiş; tutar sıradan gün fiyatından. */
+  holidayGuess?: boolean;
 }
 
 export type PriceLookup = { ok: true; range: PriceRange } | { ok: false; hidden: boolean };
 
-function pick(candidates: RadarPrice[], dayType: string): RadarPrice[] {
+/** Tatilde önce tatil fiyatı; yoksa günün kendi fiyatı (tahmin olarak işaretli), o da yoksa her gün geçerli fiyat. */
+function pick(candidates: RadarPrice[], dayType: string, holiday: boolean): { chosen: RadarPrice[]; guess: boolean } {
+  if (holiday) {
+    const own = candidates.filter((p) => p.dayType === 'holiday');
+    if (own.length > 0) return { chosen: own, guess: false };
+  }
   const exact = candidates.filter((p) => p.dayType === dayType);
-  return exact.length > 0 ? exact : candidates.filter((p) => p.dayType === 'any');
+  if (exact.length > 0) return { chosen: exact, guess: holiday };
+  return { chosen: candidates.filter((p) => p.dayType === 'any'), guess: false };
 }
 
 /** Ünitenin konaklama boyunca gece fiyatı toplamı. Bir gece bile bilinmiyorsa toplam bilinmiyor. */
-export function unitStayPrice(prices: RadarPrice[], unitId: string, nights: string[]): PriceLookup {
+export function unitStayPrice(prices: RadarPrice[], unitId: string, nights: string[], holidayDays: ReadonlySet<string>): PriceLookup {
   let min = 0;
   let max = 0;
   const used: RadarPrice[] = [];
   let hidden = false;
+  let guessed = false;
   for (const night of nights) {
     const valid = prices.filter(
       (p) =>
@@ -149,7 +163,7 @@ export function unitStayPrice(prices: RadarPrice[], unitId: string, nights: stri
         night <= p.validTo &&
         (p.minNights === null || p.minNights <= nights.length),
     );
-    const chosen = pick(valid, nightDayType(night));
+    const { chosen, guess } = pick(valid, nightDayType(night), isHolidayNight(night, holidayDays));
     const known = chosen.filter((p) => p.amountKurus !== null);
     if (known.length === 0) {
       hidden ||= chosen.length > 0 || valid.some((p) => p.amountKurus === null);
@@ -159,12 +173,19 @@ export function unitStayPrice(prices: RadarPrice[], unitId: string, nights: stri
     min += Math.min(...amounts);
     max += Math.max(...amounts);
     used.push(...known);
+    guessed ||= guess;
   }
-  return { ok: true, range: { min, max, observations: dedupe(used) } };
+  return { ok: true, range: priceRange(min, max, dedupe(used), guessed) };
 }
 
 /** Deneyimin grup için tutarı: kişi başı fiyat × kişi sayısı ya da grup fiyatı. */
-export function experiencePrice(prices: RadarPrice[], experienceId: string, date: string, headcount: number): PriceLookup {
+export function experiencePrice(
+  prices: RadarPrice[],
+  experienceId: string,
+  date: string,
+  headcount: number,
+  holidayDays: ReadonlySet<string>,
+): PriceLookup {
   const valid = prices.filter(
     (p) =>
       p.subjectType === 'experience' &&
@@ -173,11 +194,15 @@ export function experiencePrice(prices: RadarPrice[], experienceId: string, date
       p.validFrom <= date &&
       date <= p.validTo,
   );
-  const chosen = pick(valid, dayDayType(date));
+  const { chosen, guess } = pick(valid, dayDayType(date), holidayDays.has(date));
   const known = chosen.filter((p) => p.amountKurus !== null);
   if (known.length === 0) return { ok: false, hidden: chosen.length > 0 };
   const totals = known.map((p) => (p.amountKurus as number) * (p.basis === 'per_person' ? headcount : 1));
-  return { ok: true, range: { min: Math.min(...totals), max: Math.max(...totals), observations: known } };
+  return { ok: true, range: priceRange(Math.min(...totals), Math.max(...totals), known, guess) };
+}
+
+export function priceRange(min: number, max: number, observations: RadarPrice[], holidayGuess: boolean): PriceRange {
+  return holidayGuess ? { min, max, observations, holidayGuess } : { min, max, observations };
 }
 
 function dedupe(rows: RadarPrice[]): RadarPrice[] {
@@ -266,9 +291,10 @@ export function allocate(options: UnitOption[], adults: number, children: number
 /** Kombinasyonun konaklama toplamı; bir ünitenin fiyatı bilinmiyorsa null. */
 export function picksTotal(picks: UnitPick[]): PriceRange | null {
   if (picks.some((p) => p.price === null)) return null;
-  return {
-    min: picks.reduce((s, p) => s + p.count * (p.price as PriceRange).min, 0),
-    max: picks.reduce((s, p) => s + p.count * (p.price as PriceRange).max, 0),
-    observations: dedupe(picks.flatMap((p) => (p.price as PriceRange).observations)),
-  };
+  return priceRange(
+    picks.reduce((s, p) => s + p.count * (p.price as PriceRange).min, 0),
+    picks.reduce((s, p) => s + p.count * (p.price as PriceRange).max, 0),
+    dedupe(picks.flatMap((p) => (p.price as PriceRange).observations)),
+    picks.some((p) => p.price?.holidayGuess === true),
+  );
 }

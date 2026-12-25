@@ -1741,6 +1741,76 @@ paths:
       x-controls: [AZ-04, BUS-02, SES-02, SES-04, AZ-01, LOG-01, WEB-03]
       x-prd-stories: [ACC-04, GRP-03]
       x-prd-a8: listed
+  "/v1/calendar/long-weekends":
+    get:
+      operationId: listLongWeekends
+      tags: [Katalog]
+      summary: "Uzun hafta sonları"
+      description: "Önümüzdeki 400 günün uzun hafta sonları (RAD-13): içinde resmî tatil olan, art arda en az 3 tatil günü. Bir iş günü izinle iki tatil bloğu birleşiyorsa o gün `leaveDays` içinde döner (en çok 1 gün). Yarım günler (arife, 28 Ekim) `halfDays` içindedir. `searchWindow` aramaya hazır penceredir: ilk tam tatil günü 09:00 – en çok 3 gece sonra 19:00 (Europe/Istanbul); `searchable` yalnız pencere 60 gün sınırının içindeyse ve başlamadıysa true. Tatiller panelden yönetilir; kimlikten bağımsız, herkese aynı yanıt (AZ-03)."
+      responses:
+        "200":
+          description: "Uzun hafta sonları, başlangıca göre sıralı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`public, max-age=300, stale-while-revalidate=60` (kimlikten bağımsız katalog yanıtı)."
+              schema:
+                type: string
+            ETag:
+              description: "Güçlü ETag; `If-None-Match` ile 304 döner."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: "object"
+                description: "LongWeekend listesi (sayfasız; küçük ve sınırlı küme)."
+                required:
+                  - "items"
+                properties:
+                  items:
+                    type: "array"
+                    maxItems: 20
+                    items:
+                      $ref: "#/components/schemas/LongWeekend"
+              example:
+                items:
+                  - startsOn: "2027-03-06"
+                    endsOn: "2027-03-14"
+                    days: 9
+                    halfDays:
+                      - "2027-03-08"
+                    leaveDays:
+                      - "2027-03-12"
+                    holidays:
+                      - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                        name: "Ramazan Bayramı"
+                        startsOn: "2027-03-09"
+                        endsOn: "2027-03-11"
+                    searchWindow:
+                      start: "2027-03-06T06:00:00Z"
+                      end: "2027-03-09T16:00:00Z"
+                    searchable: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-03]
+      x-prd-stories: [RAD-13]
+      x-prd-a8: added
   "/v1/regions":
     get:
       operationId: listRegions
@@ -6859,6 +6929,91 @@ paths:
       x-rate-limit-class: write
       x-controls: [AZ-01, BUS-01, BUS-02, LOG-01, WEB-03]
       x-prd-stories: [AI-04]
+      x-prd-a8: added
+  "/v1/trips/{tripId}/booking":
+    put:
+      operationId: putTripBooking
+      tags: [Grup]
+      summary: "Rezervasyon durumunu ve tarihlerini güncelle"
+      description: "Karardaki tesisin rezervasyonu platform dışında, tesisle doğrudan yapılır; platform para tutmaz ve aktarmaz. Bu uç yalnız kişinin beyanını tutar: durum, kapora için son gün ve ücretsiz iptal için son gün (G-12). Satır karar kilitlenince açılır; tarihler tesisin rezervasyon politikasından hesaplanır, tesisle konuşulan farklıysa buradan düzeltilir. Organizatörler ve planın rezervasyon sorumlusu yazar; başka üye 403 alır. Tarihler giriş gününden sonra olamaz (422 `invariant`). Son güne 2 gün kala rezervasyon sorumlusuna (yoksa organizatörlere) hatırlatma gider (`booking_deadline`); kapora hatırlatması yalnız durum `not_started` iken. Karar yeniden açılırsa yeni kararda yeni satır açılır."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripBookingInput"
+            examples:
+              depositPaid:
+                summary: "Kapora ödendi"
+                value:
+                  status: "deposit_paid"
+                  depositDueOn: "2027-05-08"
+                  freeCancelUntil: "2027-05-12"
+                  version: 1
+      responses:
+        "200":
+          description: "Güncel rezervasyon bilgisi."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripBooking"
+              example:
+                decisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                status: "deposit_paid"
+                depositPercent: 30
+                depositDueOn: "2027-05-08"
+                freeCancelUntil: "2027-05-12"
+                canEdit: true
+                updatedAt: "2026-12-25T09:30:00Z"
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer, member, guest]
+      x-trip-states: [decided]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, AZ-04, BUS-01, BUS-02]
+      x-prd-stories: [GRP-08]
       x-prd-a8: added
   "/v1/trips/{tripId}/cost-estimate":
     get:
@@ -12517,6 +12672,11 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/MediaPublic"
+            bookingPolicy:
+              anyOf:
+                - $ref: "#/components/schemas/BookingPolicy"
+                - type: "null"
+              description: "Tesisin kapora ve ücretsiz iptal kuralı; bilinmiyorsa null."
             warnings:
               type: array
               items:
@@ -12524,6 +12684,88 @@ components:
             disclaimer:
               type: string
               description: PLC-05 AC2 sabit beyanı.
+    BookingPolicy:
+      type: object
+      description: "Tesisin bildirdiği kural; bağlayıcı değildir, rezervasyonda tesisten teyit edilir. Bilinmeyen alan null."
+      required: [depositPercent, depositDueDays, freeCancellationDays]
+      properties:
+        depositPercent:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          maximum: 100
+        depositDueDays:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          maximum: 365
+          description: "Kapora girişten kaç gün önceye kadar gönderilmeli."
+        freeCancellationDays:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          maximum: 365
+          description: "Girişten kaç gün öncesine kadar ücretsiz iptal."
+    LongWeekend:
+      type: object
+      required: [startsOn, endsOn, days, halfDays, leaveDays, holidays, searchWindow, searchable]
+      properties:
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        days:
+          type: integer
+          format: int32
+          minimum: 3
+          maximum: 40
+          description: "Takvim günü sayısı (yarım gün ve izin günü dahil)."
+        halfDays:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: date
+          description: "Saat 13.00'ten sonra tatil olan günler."
+        leaveDays:
+          type: array
+          maxItems: 1
+          items:
+            type: string
+            format: date
+          description: "Tatili birleştirmek için izin alınması gereken iş günü."
+        holidays:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [id, name, startsOn, endsOn]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+              startsOn:
+                type: string
+                format: date
+              endsOn:
+                type: string
+                format: date
+        searchWindow:
+          type: object
+          required: [start, end]
+          properties:
+            start:
+              type: string
+              format: date-time
+            end:
+              type: string
+              format: date-time
+        searchable:
+          type: boolean
     Warning:
       type: object
       required: [code, severity, message]
@@ -12535,6 +12777,7 @@ components:
             - opening_unverified
             - price_stale
             - price_hidden
+            - price_holiday_unknown
             - weather_low_confidence
             - weather_unknown
             - weather_unavailable
@@ -13931,6 +14174,11 @@ components:
         placeNoLongerListed:
           type: boolean
           description: "Güncel karardaki tesis yayından kalktıysa true (GRP-08 AC3): istemci \"Tesis artık listelenmiyor\" uyarısını gösterir; karar kartı salt okunur özete iner (`PlanSnapshot.noLongerListed`). Yayın durumu her okumada katalogdan alınır."
+        booking:
+          anyOf:
+            - $ref: "#/components/schemas/TripBooking"
+            - type: "null"
+          description: "Güncel kararın rezervasyon durumu ve tarihleri (G-12); karar yoksa null."
         ogImageUrl:
           type: string
           format: uri
@@ -13941,6 +14189,56 @@ components:
         updatedAt:
           type: string
           format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    TripBooking:
+      type: object
+      description: "Karardaki tesisin rezervasyon durumu ve tarihleri. Durum üyelerin beyanıdır; platform rezervasyon yapmaz, para almaz."
+      required: [decisionId, status, depositPercent, depositDueOn, freeCancelUntil, canEdit, updatedAt, version]
+      properties:
+        decisionId:
+          $ref: "#/components/schemas/Uuid"
+        status:
+          $ref: "#/components/schemas/TripBookingStatus"
+        depositPercent:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          maximum: 100
+          description: "Tesisin istediği kapora yüzdesi (kilit anındaki politika); bilinmiyorsa null."
+        depositDueOn:
+          type: [string, "null"]
+          format: date
+          description: "Kapora için son gün."
+        freeCancelUntil:
+          type: [string, "null"]
+          format: date
+          description: "Ücretsiz iptal için son gün."
+        canEdit:
+          type: boolean
+          description: "Bu üye değiştirebilir mi: organizatörler ve rezervasyon sorumlusu, karar kilitliyken."
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    TripBookingStatus:
+      type: string
+      enum: [not_started, deposit_paid, confirmed]
+      description: "`not_started`: rezervasyon yapılmadı; `deposit_paid`: kapora gönderildi; `confirmed`: tesis onayladı."
+    TripBookingInput:
+      type: object
+      additionalProperties: false
+      required: [status, depositDueOn, freeCancelUntil, version]
+      properties:
+        status:
+          $ref: "#/components/schemas/TripBookingStatus"
+        depositDueOn:
+          type: [string, "null"]
+          format: date
+        freeCancelUntil:
+          type: [string, "null"]
+          format: date
         version:
           $ref: "#/components/schemas/Version"
     TripSummary:
@@ -15300,7 +15598,7 @@ components:
             type: string
     CostWarning:
       type: object
-      description: "Maliyet tahmininin uyarısı. `manual_allocation_too_small`: gelen sayısı elle seçilen kombinasyonun kapasitesini aştı, yeni öneri gösteriliyor (GRP-09 AC2). `manual_allocation_unavailable`: elle seçilen ünite tesiste artık yok ya da o tarihlerde kapalı. `capacity_insufficient`: tesisin açık ünitelerinin kapasitesi gelen sayısına yetmiyor. `no_going`: \"Geliyorum\" diyen yok. `no_plan`: hesaplanacak plan seçeneği yok. `dates_unknown`: tarih yok. `place_unlisted`: tesis artık listelenmiyor (GRP-08 AC3)."
+      description: "Maliyet tahmininin uyarısı. `manual_allocation_too_small`: gelen sayısı elle seçilen kombinasyonun kapasitesini aştı, yeni öneri gösteriliyor (GRP-09 AC2). `manual_allocation_unavailable`: elle seçilen ünite tesiste artık yok ya da o tarihlerde kapalı. `capacity_insufficient`: tesisin açık ünitelerinin kapasitesi gelen sayısına yetmiyor. `no_going`: \"Geliyorum\" diyen yok. `no_plan`: hesaplanacak plan seçeneği yok. `dates_unknown`: tarih yok. `place_unlisted`: tesis artık listelenmiyor (GRP-08 AC3). `holiday_price_unknown`: tarihler resmî tatile denk geliyor ama tesisin tatil fiyatı girilmemiş; tutar sıradan gün fiyatından (RAD-13)."
       required: [code, message]
       properties:
         code:
@@ -15313,6 +15611,7 @@ components:
             - no_plan
             - dates_unknown
             - place_unlisted
+            - holiday_price_unknown
         message:
           type: string
           maxLength: 200
@@ -16118,7 +16417,8 @@ components:
             - member_merge_requested
             - trip_deleted
             - report_reviewed
-          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır."
+            - booking_deadline
+          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı."
         tripId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"

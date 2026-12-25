@@ -61,6 +61,9 @@ export const QUEUES = {
   // Günlük hava uyarısı kontrolü (NOT-J; PRD §11): başlangıcına 0–3 gün kalan kilitli planlar, önbellekteki taze
   // tahminden. Dış çağrı yok (ön ısıtma ayrı iş). Karar ve uyarı kümesi başına bir kez.
   'trip-weather-alert': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Günlük kapora ve ücretsiz iptal hatırlatması (G-12): son güne 0–2 gün kalan kilitli kararlar. Tarih başına bir kez;
+  // hatırlatma kaydı ve olay aynı transaction'da.
+  'trip-booking-reminder': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
   // Mobil push (NOT-03; 40 §12.2 `push-send`: 3 deneme, üstel). Bildirim × cihaz başına bir iş; sağlayıcı hatasında
   // sınırlı yeniden deneme, sonra bırakılır (40 §15: bildirim uygulama içinde ve e-postada kalır).
   'push-send': { attempts: 3, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
@@ -140,6 +143,7 @@ export interface JobData {
   'poll-reminder': Record<string, never>;
   'trip-lifecycle': Record<string, never>;
   'trip-weather-alert': Record<string, never>;
+  'trip-booking-reminder': Record<string, never>;
   'push-send': { notificationId: string; deviceId: string };
   'sms-send': { smsOutboxId: string };
   'account-purge': Record<string, never>;
@@ -358,6 +362,13 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'trip.dates_passed', payload: { ...p } }),
     },
   ],
+  'trip.booking_deadline': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.booking_deadline', payload: { ...p } }),
+    },
+  ],
   'trip.weather_alert': [
     {
       queue: 'notify-fanout',
@@ -452,6 +463,7 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'poll-reminder', queue: 'poll-reminder', pattern: '*/5 * * * *' },
   { id: 'trip-lifecycle', queue: 'trip-lifecycle', pattern: '25 * * * *' },
   { id: 'trip-weather-alert', queue: 'trip-weather-alert', pattern: '0 8 * * *' },
+  { id: 'trip-booking-reminder', queue: 'trip-booking-reminder', pattern: '5 9 * * *' },
   { id: 'account-purge', queue: 'account-purge', pattern: '40 * * * *' },
   { id: 'trip-purge', queue: 'trip-purge', pattern: '50 3 * * *' },
   { id: 'iys-sync', queue: 'iys-sync', pattern: '*/15 * * * *' },

@@ -332,7 +332,7 @@
    "label": {
     "timeWindow": {
      "kind": "holiday",
-     "holidayId": "new_year",
+     "holidayId": "01938a40-0000-7000-8000-000000000001",
      "evidence": "yılbaşında"
     },
     "stay": {
@@ -343,10 +343,7 @@
      ],
      "evidence": "3 gece"
     }
-   },
-   "knownGaps": [
-    "timeWindow"
-   ]
+   }
   },
   {
    "id": "P013",
@@ -823,6 +820,51 @@
       "evidence": "Göl kenarı"
      }
     ]
+   }
+  },
+  {
+   "id": "P039",
+   "category": "relative_date",
+   "text": "ramazan bayramında 2 gece göl kenarı",
+   "today": "2027-02-10",
+   "label": {
+    "timeWindow": {
+     "kind": "holiday",
+     "holidayId": "01938a40-0000-7000-8000-000000000002",
+     "evidence": "ramazan bayramında"
+    },
+    "stay": {
+     "type": "overnight",
+     "nights": 2,
+     "accommodationTypes": [],
+     "evidence": "2 gece"
+    },
+    "vibeTags": [
+     {
+      "tag": "lakeside",
+      "required": false,
+      "evidence": "göl kenarı"
+     }
+    ]
+   }
+  },
+  {
+   "id": "P040",
+   "category": "relative_date",
+   "text": "23 Nisan'da günübirlik bir yer",
+   "today": "2027-04-05",
+   "label": {
+    "timeWindow": {
+     "kind": "holiday",
+     "holidayId": "01938a40-0000-7000-8000-000000000003",
+     "evidence": "23 Nisan'da"
+    },
+    "stay": {
+     "type": "day_trip",
+     "nights": null,
+     "accommodationTypes": [],
+     "evidence": "günübirlik"
+    }
    }
   }
  ]

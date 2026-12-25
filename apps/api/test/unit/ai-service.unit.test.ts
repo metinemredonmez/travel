@@ -20,11 +20,15 @@ const sources: ReferenceSources = {
   ],
   districts: [{ id: '01938a30-0000-7000-8000-000000000001', province: 'İstanbul', district: 'Kadıköy' }],
   regions: [{ id: '01938a30-0000-7000-8000-000000000003', slug: 'sapanca-kartepe', name: 'Sapanca–Kartepe' }],
+  holidays: [
+    { id: '01938a30-0000-7000-8000-000000000032', name: 'Ramazan Bayramı', kind: 'religious', startDate: '2027-03-09', endDate: '2027-03-11' },
+    { id: '01938a30-0000-7000-8000-000000000031', name: 'Yılbaşı', kind: 'national', startDate: '2027-01-01', endDate: '2027-01-01' },
+  ],
 };
 
 test('referans paketi: sürüm içerikten (tarih ve sıradan bağımsız); imza ham payload üzerinde', () => {
   const a = buildPayload(sources, new Date('2026-12-17T02:35:00Z'));
-  const b = buildPayload({ ...sources, tags: [...sources.tags].reverse() }, new Date('2026-12-18T02:35:00Z'));
+  const b = buildPayload({ ...sources, tags: [...sources.tags].reverse(), holidays: [...sources.holidays].reverse() }, new Date('2026-12-18T02:35:00Z'));
   assert.equal(a.version, b.version);
   assert.match(a.version, /^[0-9a-f]{16}$/);
   const changed = buildPayload({ ...sources, regions: [] }, new Date('2026-12-17T02:35:00Z'));
@@ -38,8 +42,10 @@ test('referans paketi: sürüm içerikten (tarih ve sıradan bağımsız); imza 
   assert.ok(verify(null, payload, key.publicKey, Buffer.from(parsed.signature, 'base64')));
   assert.ok(!verify(null, payload, ed().publicKey, Buffer.from(parsed.signature, 'base64')));
   const body = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(body).sort(), ['districts', 'generatedAt', 'masking', 'regions', 'schema', 'tagVocabularyVersion', 'tags', 'version']);
+  assert.deepEqual(Object.keys(body).sort(), ['districts', 'generatedAt', 'holidays', 'masking', 'regions', 'schema', 'tagVocabularyVersion', 'tags', 'version']);
   assert.deepEqual(body.masking, MASKING_DICTIONARIES);
+  assert.equal(body.schema, 2);
+  assert.deepEqual((body.holidays as { name: string }[]).map((h) => h.name), ['Yılbaşı', 'Ramazan Bayramı'], 'başlangıca göre');
   assert.equal(versionOf(envelope, key.privateKey), a.version);
   assert.equal(versionOf('{bozuk', key.privateKey), null);
   // Anahtar değişince eski imza geçersizdir: paket "değişmedi" sayılmaz, yeniden yazılır (KEY-01).

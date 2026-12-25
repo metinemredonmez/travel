@@ -1944,7 +1944,7 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 | `updated_by_admin_id`, `created_at`, `updated_at` | — | ✗ | — | — |
 
 - `catalog.place.field_sources`: alan → `{source, observedAt, note}` (ADM-01 AC2). Birim ve deneyimin kaynağı `unit.source`, `experience.source`. Değeri değişen alan yeni kaynak ister; eski kaynak düşer.
-- `catalog.place.deposit_percent`, `deposit_due_days`, `free_cancellation_days`: kapora ve iptal şartı (G-12'nin alanı; hatırlatması sonra).
+- `catalog.place.deposit_percent`, `deposit_due_days`, `free_cancellation_days`: kapora ve iptal şartı (G-12'nin alanı; hatırlatması `trips.trip_booking`, 0085).
 - `unit.status` ve `experience.status` `draft` değerini aldı: taslaktaki birime girilen fiyat gözlemi, yayında görünmeyen bir satıra bağlanır; `v_current_price` yalnız `active` birimin fiyatını verir.
 
 ##### `catalog.revision` (PRD: Revision; onaya gönderilen içerik ve dört göz; 0072)
@@ -2028,6 +2028,22 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 - `UNIQUE NULLS NOT DISTINCT (place_id, field, subject_id) WHERE status = 'open'` (tekrar görev açılmaz).
 - İndeks: `(status, due_at) WHERE status = 'open'`.
 - **Uygulama notu (0074, 24.12.2026):** pano bu tabloyu okumaz; satırlar `catalog.v_freshness` ile veriden hesaplanır. Tabloya yalnız belge işi (`license-expiry`, 150. gün) yazar; kayıtlar geçmiş olarak durur.
+
+##### `catalog.holiday` (RAD-13; uygulandı 25.12.2026, migration `0085_holidays_booking_deadlines.sql`)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `name_tr`, `name_en` | `text` | ✗ | 3–80 karakter | Aramada tanınan ad |
+| `kind` | `text` | ✗ | `national`, `religious`, `administrative` | Kanundaki sabit gün, dinî bayram, idari izin |
+| `starts_on`, `ends_on` | `date` | ✗ | en çok 14 gün | Tam tatil günleri, ikisi de dahil |
+| `eve_half_day` | `boolean` | ✗ | — | Önceki gün 13.00'ten sonra tatil (arife, 28 Ekim) |
+| `source` | `text` | ✗ | 3–300 karakter | Bilginin kaynağı; yalnız panelde |
+| `status` | `text` | ✗ | `active`, `cancelled` | Tatil silinmez, iptal edilir |
+
+- Aynı adla aynı gün iki etkin satır olamaz (`holiday_active_uq`). Uzun hafta sonu saklanmaz; api hesaplar (`platform/holidays.ts`), panel aynı fonksiyonu kullanır.
+- Yazma yalnız `catalog.admin_save_holiday()` ile (rol, sürüm, denetim kaydı içinde). Uygulama rolleri tabloyu okuyamaz; yalnız `catalog.v_holiday` (kaynak metni ve iptal edilenler yok).
+- Başlangıç verisi: 2027 ve 2028'in değişmeyen günleri 2429 sayılı Kanun'dan (https://www.mevzuat.gov.tr/mevzuatmetin/1.5.2429.htm, erişim 25.12.2026). 2027 dinî bayramları Diyanet takvimini aktaran haberlerden (https://www.cnnturk.com/turkiye/2027-resmi-tatiller-takvimi-dini-bayramlar-resmi-tatil-gunler-ne-zaman-2027-ramazan-ve-kurban-bayrami-tarihleri-3447415 , https://www.evrensel.net/haber/5997565/diyanet-2027-takvimini-duyurdu-ramazan-ne-zaman-basliyor , erişim 25.12.2026); Diyanet'in kendi sayfasından ayrıca **doğrulanmadı**. 2028 dinî bayramları **doğrulanamadı**, bu yüzden girilmedi: panel eksik yılı gösterir.
 
 ##### `catalog.place_embedding` (§7) **[Ertelenen faz, MVP'de uygulanmaz]**
 
@@ -2681,6 +2697,20 @@ CREATE TABLE trips.vote (
   - `trips.decision_place_notice (decision_id PK, trip_id, place_id, unlisted_at)`: organizatöre "tesis artık listelenmiyor" olayı yazılmış kararlar. FK `(trip_id, decision_id)` → `trip_decision` `ON DELETE CASCADE`; indeks `(place_id)`. RLS açık, politika ve yetki yok.
   - `trips.sync_decision_place(place_id)` (SECURITY DEFINER, yalnız `app_worker`): tesis `catalog.v_published_place`'te yoksa güncel kararı o tesiste olan `decided` planları işaretler ve yalnız yeni işaretlenenleri döner; yayındaysa işaretleri kaldırır ve plan hâlâ o kararla kilitliyse döner. Güncel duruma baktığı için olay sırası ve tekrarı sonucu değiştirmez.
   - Görünüm (salt okunur özet, `placeNoLongerListed`) bu tabloyu kullanmaz; API katalogdan okur.
+
+##### `trips.trip_booking` (GRP-16; uygulandı 25.12.2026, migration `0085_holidays_booking_deadlines.sql`)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `decision_id` | `uuid` | ✗ | PK; bileşik FK `(trip_id, decision_id)` → `trip_decision`, `CASCADE` | Karar başına bir satır |
+| `trip_id` | `uuid` | ✗ | — | — |
+| `status` | `text` | ✗ | `not_started`, `deposit_paid`, `confirmed` | Üyelerin beyanı; platform para almaz |
+| `deposit_percent` | `smallint` | ✓ | 0–100 | Karar anındaki tesis kuralı |
+| `deposit_due_on`, `free_cancel_until` | `date` | ✓ | — | Tesis kuralı yoksa boş |
+
+- Satırı karar yazılınca tetikleyici açar; günler tesisin kuralından (0072) hesaplanır. Karar girişe az kala verildiyse kapora günü karar gününden önce olamaz.
+- RLS: plan üyesi okur; organizatörler ve rezervasyon sorumlusu yazar. Uygulama rolü yalnız durumu ve iki günü değiştirebilir; sürümü tetikleyici artırır (BUS-02).
+- Worker tabloyu okuyamaz: `trips.due_booking_reminders()` son güne 0–2 gün kalanları bir kez seçer (`trips.scheduled_notice`).
 
 ##### `trips.cost_estimate` (PRD: CostEstimate; yalnız karar anı görünümü)
 
@@ -4700,6 +4730,7 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `trip.place_unlisted` | trips (worker) | `tripId`, `decisionId`, `placeId` | notifications (organizatöre "Tesis artık listelenmiyor"; GRP-08 AC3) |
 | `trip.place_relisted` | trips (worker) | `tripId`, `decisionId`, `placeId` | notifications (organizatöre "Tesis yeniden yayında") |
 | `trip.reopened` | trips | `tripId`, `decisionId` | notifications |
+| `trip.booking_deadline` | trips (zamanlı) | `tripId`, `decisionId`, `kind` (`deposit` \| `cancellation`), `dueOn` | notifications (rezervasyon sorumlusuna, yoksa organizatörlere; GRP-16 AC3) |
 | `trip.completed` | trips | `tripId` | notifications (hesaplaşma hatırlatması) |
 | `trip.cancelled` | trips | `tripId` | notifications |
 | `trip.archived` | trips | `tripId`, `openTransferCount` | notifications (açık transfer uyarısı, LED-03 AC4), analitik |

@@ -16,7 +16,7 @@ import base64
 import binascii
 import logging
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -56,6 +56,16 @@ class Region(_Strict):
     name: Annotated[str, StringConstraints(min_length=2, max_length=80)]
 
 
+class Holiday(_Strict):
+    """Resmî tatil (RAD-13); tarihler dahil. Yarım gün ve uzun hafta sonu hesabı api'dedir."""
+
+    id: Uuid
+    name: Annotated[str, StringConstraints(min_length=3, max_length=80)]
+    kind: Literal["national", "religious", "administrative"]
+    startDate: date
+    endDate: date
+
+
 class MaskingDictionaries(_Strict):
     version: Annotated[int, Field(ge=1)]
     names: tuple[Word, ...]
@@ -65,13 +75,15 @@ class MaskingDictionaries(_Strict):
 
 
 class Snapshot(_Strict):
-    schema_: Literal[1] = Field(alias="schema")
+    # 2: tatil takvimi eklendi. 1 de okunur: yeni ai yayınlanınca worker eski paketi yazmış olabilir.
+    schema_: Literal[1, 2] = Field(alias="schema")
     version: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{16}$")]
     generatedAt: datetime
     tagVocabularyVersion: Annotated[int, Field(ge=1)]
     tags: tuple[Tag, ...]
     districts: tuple[District, ...]
     regions: tuple[Region, ...]
+    holidays: tuple[Holiday, ...] = ()
     masking: MaskingDictionaries
 
 

@@ -137,6 +137,7 @@ test('uyarılar: eski/gizli fiyat, bilinmeyen evcil politikası, doğrulanmamı�
     seasons: [],
     contacts: [],
     links: NO_LINKS,
+    bookingPolicy: null,
   };
   const codes = (p: PlaceRow, ps: DetailParts = parts) => placeWarnings(p, ps, NOW).map((w) => w.code);
   assert.deepEqual(codes(place({ pet_allowed: null })), ['price_stale', 'price_hidden', 'pet_policy_unverified', 'opening_unverified']);
@@ -161,12 +162,14 @@ test('ayrıntı: ünite fiyatları gün tipine göre sıralı; sabit beyan; bağ
       seasons: [],
       contacts: [contact({ type: 'website', value: 'https://ornek.test/' })],
       links: NO_LINKS,
+      bookingPolicy: { deposit_percent: 30, deposit_due_days: 7, free_cancellation_days: null },
     },
     NOW,
   );
   assert.deepEqual(detail?.units[0]?.prices.map((p) => p.dayType), ['weekday', 'weekend', 'any']);
   assert.equal(detail?.units[0]?.prices[0]?.perPersonDerived, 166_650);
   assert.equal(detail?.disclaimer, DISCLAIMER);
+  assert.deepEqual(detail?.bookingPolicy, { depositPercent: 30, depositDueDays: 7, freeCancellationDays: null });
   // İzinli bağlantısı olmayan web sitesi bağlantıya dönüşmez (EXT-01).
   assert.deepEqual(detail?.contactChannels.map((c) => [c.displayValue, c.redirectUrl]), [['ornek.test', null]]);
   assert.deepEqual([detail?.outboundLinks, detail?.media], [[], []]);
