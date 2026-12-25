@@ -2208,6 +2208,44 @@ Ekran görüntüleri: `docs/denetim/2026-12-25/adm-12-1-baglantilar.jpg` … `ad
 - Uyarılar yalnız panelde; e-postayla alarm yok (P-08).
 - Moderatör rolüyle ekran tarayıcıda gezilmedi; uçları testte 403.
 
+## 37. Codex denetimi 8: açık formun ömrü, silme penceresi ve seçim kutuları (25.12.2026)
+
+Codex 8. tur raporu ADM-04, 05, 06, 08, 09, 11, 12, 17 ve 18 dilimlerinde dört işlev bulgusu yazdı. Dördü de kodda doğrulandı ve düzeltildi. Aynı kök nedenle başka ekranlar da bulundu.
+Sunucu kodu ve veritabanı değişmedi. Ortam: yerel `api-admin`, PostgreSQL ve Valkey; başsız Chrome, 1440 px. Tur için 70 bağlantı ve 101 partner geçici olarak eklendi, sonunda silindi.
+
+**Kapsam uyarısı:** Codex bu turda da yeni açık araması yapmadı ve değişen dosyaların bir bölümünü okumadığını yazdı. Bu tur, yeni ekranların güvenlik incelemesi sayılmaz (G-122).
+
+### Doğrulanmış
+
+| Bulgu | Önem | Düzeltme | Kanıt |
+|---|---|---|---|
+| D8-01: ikinci sayfadan açılan kayıt başka biri değiştirince kapanıyor, yazılanlar siliniyordu | Orta | Liste yenilenince açılmış bütün sayfalar okunur. Kayıt listeden düşse de form durur; nedeni yazar, kaydet ve sil kapanır | `apps/admin/lib/pages.test.ts`; tarayıcı: ikinci sayfadaki bağlantı veritabanında değiştirildi, silindi ve süzgecin dışına alındı (`docs/denetim/2026-12-25/codex8-01-cakisma.jpg`, `codex8-03-listeden-dustu.jpg`) |
+| D8-02: silme penceresinde "Vazgeç" deyince formda yazılanlar siliniyordu | Orta | Form pencerenin altında durur, tıklanamaz. Esc yalnız en üstteki pencereyi kapatır | `pages.test.ts` bu kalıbı bütün ekranlarda yasaklar; tarayıcı (`codex8-02-silme-penceresi.jpg`) |
+| D8-03: partner seçim kutuları yalnız ilk 100 partneri gösteriyordu | Orta | Bütün sayfalar okunur; seçili partner listede yoksa da adıyla görünür | `pages.test.ts` (100 ve 101 kayıt, ikinci sayfada hata); tarayıcı: 101. partner iki ekranın kutusunda da var |
+| D8-04: bütçe çubuğunun ekran okuyucu metni ayrılan tutarı saymıyordu | Düşük | Metin toplamı, harcananı ve ayrılanı iki dilde söyler; sınır sıfırsa "çağrı yok" der | `apps/admin/lib/ai.test.ts` |
+
+**Aynı kök nedenle düzeltilen yerler:**
+- **Silme penceresi:** aday kuralları, tesisin birim, aktivite, sezon ve iletişim sekmeleri, fotoğraf bilgisi. Yalnız okunan yedi çekmece de aynı kurala bağlandı.
+- **Kapatınca silinen yazı:** bu çekmeceler kaydedilmemiş bilgi varken artık sorar (§26'da "Kalan" yazılmıştı).
+- **Aday kuralı süzgeci:** aday ve çalışma listeleri kuralların yalnız ilk 100'ünü gösteriyordu.
+- **"Şimdi çalıştır" düğmesi:** kural formundan kaydetmeden çıkınca başka kuralda kapalı kalabiliyordu.
+- **Komut paleti (⌘K):** açık çekmecenin altında kalıyordu; artık üstünde açılır.
+- **Onay kutuları:** tarayıcının mavisiyle çıkıyordu; panelin rengini aldı.
+
+**Testler:** panel 131/131, API birim ve sözleşme 474/474; tip denetimi, lint, sınır denetimi, derleme ve SAST geçti. Tarayıcı turu 15 adım, konsolda beklenmeyen hata yok.
+
+### Test edilmedi
+
+- Ayrılmış tutarlı bütçe çubuğu tarayıcıda görülmedi (yerelde süren çağrı yok); yalnız birim testinde.
+- Tesisin aktivite, sezon ve iletişim sekmeleri ile partner formu tarayıcıda tek tek denenmedi; aynı ortak formu kullanan birim sekmesi, bağlantı, aday kuralı ve fotoğraf denendi.
+- Gerçek ekran okuyucu; Safari ve Firefox.
+- API entegrasyon ve veritabanı testleri yerelde yeniden koşulmadı, çünkü o kod değişmedi; CI'da koşar.
+
+### Kalan
+
+- Alan adı isteği, fiyat ve dosya yükleme çekmeceleri kapatılınca yazılanlar sorulmadan silinir.
+- Kaydederken "kayıt bulunamadı" yanıtı gelirse form durur ve nedeni yazar; arkadaki liste kendiliğinden yenilenmez.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

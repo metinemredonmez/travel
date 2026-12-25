@@ -2,17 +2,18 @@
 // A-22 Kurallar (ADM-17): hangi bölgede hangi tür yer aranacağı ve ne sıklıkla. Editör ve yönetici yazar; "Şimdi çalıştır"
 // sonucu hemen söyler. Kural dış ağa çıkmaz, yüklü açık veriden seçer.
 import { useCallback, useState } from 'react';
-import { useCatalog, useDraft, useLoad, useOptions, useWrite } from '@/components/catalog/hooks';
-import { ItemForm } from '@/components/catalog/items-tab';
+import { useCatalog, useDraft, useLoad, useOptions, useReport, useWrite } from '@/components/catalog/hooks';
+import { ItemForm, RecordGone } from '@/components/catalog/items-tab';
 import { ConfirmDialog, CsvButton, EmptyState, FailureText, Field, Loading, RoleNote, SelectField, TextField } from '@/components/catalog/ui';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, useToast } from '@/components/ingot/shell/kit';
 import { PagedList } from '@/components/ops-ui';
 import { api, type ImportRule, type ImportRun, type ImportSource } from '@/lib/api';
-import { codeValue, EVERY_HOURS, LIMITS, ruleBody, ruleForm, type RuleForm as Form, rulePatch, RUN_TONE } from '@/lib/candidates';
+import { codeValue, EVERY_HOURS, LIMITS, ruleBody, ruleForm, rulePatch, RUN_TONE } from '@/lib/candidates';
 import { codeOptions, codeText } from '@/lib/catalog-codes';
 import { downloadCsv } from '@/lib/csv';
 import { foldText } from '@/lib/fold';
-import type { Pages } from '@/lib/use-pages';
+import { leave } from '@/lib/leave';
+import { type Pages, useOpenRecord } from '@/lib/use-pages';
 import { useCodeName } from './shared';
 
 export function Rules({ pages, sources, item, onItem, onCandidates }: { pages: Pages<ImportRule>; sources: readonly ImportSource[]; item: string | undefined; onItem: (item?: string) => void; onCandidates: (ruleId: string) => void }) {
@@ -25,7 +26,7 @@ export function Rules({ pages, sources, item, onItem, onCandidates }: { pages: P
   const [dirty, setDirty] = useState(false);
   const write = useWrite(() => pages.reload(true));
   const writable = allowed('adminCreateImportRule');
-  const open = pages.rows?.find((x) => x.id === item) ?? null;
+  const { record: open, gone } = useOpenRecord(pages.rows, item);
   const add = writable && <button type="button" className="ig-primary" onClick={() => onItem('yeni')}><Icons.Plus size={16} />{p.add}</button>;
   const close = () => {
     write.clear();
@@ -68,25 +69,25 @@ export function Rules({ pages, sources, item, onItem, onCandidates }: { pages: P
         }
       </PagedList>
       {item === 'yeni' && writable && (
-        <Drawer title={p.add} onClose={close}>
-          <RuleForm item={null} sources={sources} onSaved={saved} onConflict={() => void pages.reload(true)} />
+        <Drawer title={p.add} onClose={() => leave(close)}>
+          <RuleForm item={null} sources={sources} onSaved={saved} onConflict={() => pages.reload(true)} />
         </Drawer>
       )}
-      {open !== null && removing === null && (
+      {open !== null && (
         <Drawer
-          title={writable ? p.edit : open.name} sub={writable ? open.name : open.regionName} onClose={close}
+          title={writable ? p.edit : open.name} sub={writable ? open.name : open.regionName} onClose={() => leave(close)} covered={removing !== null}
           footer={
             <div className="flex flex-wrap gap-2">
-              {writable && <button type="button" className="ig-btn" disabled={write.busy || dirty} title={dirty ? p.runUnsaved : undefined} onClick={() => runNow(open)}><Icons.Play size={15} />{p.run}</button>}
+              {writable && <button type="button" className="ig-btn" disabled={write.busy || dirty || gone} title={dirty ? p.runUnsaved : undefined} onClick={() => runNow(open)}><Icons.Play size={15} />{p.run}</button>}
               <button type="button" className="ig-btn" onClick={() => onCandidates(open.id)}>{p.showCandidates}<Icons.ChevronRight size={15} /></button>
-              {writable && <button type="button" className="ig-btn ig-danger" disabled={write.busy} onClick={() => { write.clear(); setRemoving(open); }}><Icons.Trash size={15} />{t.remove}</button>}
+              {writable && <button type="button" className="ig-btn ig-danger" disabled={write.busy || gone} onClick={() => { write.clear(); setRemoving(open); }}><Icons.Trash size={15} />{t.remove}</button>}
             </div>
           }
         >
           <RuleFacts rule={open} full={!writable} />
           {dirty && <p role="status" className="text-sm text-fu-body">{p.runUnsaved}</p>}
           <FailureText failure={write.failure} />
-          {writable && <RuleForm key={open.id} item={open} sources={sources} onSaved={saved} onConflict={() => void pages.reload(true)} onDirty={setDirty} />}
+          {writable && <RecordGone.Provider value={gone}><RuleForm key={open.id} item={open} sources={sources} onSaved={saved} onConflict={() => pages.reload(true)} onDirty={setDirty} /></RecordGone.Provider>}
         </Drawer>
       )}
       {removing !== null && (
@@ -141,13 +142,15 @@ const KEYS = ['name', 'source', 'regionId', 'category', 'codes', 'radiusKm', 'mi
 const keyOf = (pointer: string) => pointer.split('/')[1] ?? '';
 const NO_GROUPS: readonly never[] = [];
 
-function RuleForm({ item, sources, onSaved, onConflict, onDirty }: { item: ImportRule | null; sources: readonly ImportSource[]; onSaved: (rule: ImportRule) => void; onConflict: () => void; onDirty?: (v: boolean) => void }) {
+function RuleForm({ item, sources, onSaved, onConflict, onDirty }: { item: ImportRule | null; sources: readonly ImportSource[]; onSaved: (rule: ImportRule) => void; onConflict: () => unknown; onDirty?: (v: boolean) => void }) {
   const { t, c } = useCatalog();
   const p = t.candidates.rules;
   const { options } = useOptions();
   const write = useWrite(onConflict);
   const draft = useDraft(ruleForm(item, sources[0]?.code ?? ''), NO_GROUPS);
   const { form: f, set } = draft;
+  // Form kapanınca bildirim kalkar: başka kuralda "Şimdi çalıştır" kapalı kalmaz.
+  useReport(JSON.stringify(f) !== JSON.stringify(draft.current), onDirty);
   const [checked, setChecked] = useState(false);
   const { body, issues } = ruleBody(f);
   const errors: Record<string, string> = {
@@ -155,44 +158,40 @@ function RuleForm({ item, sources, onSaved, onConflict, onDirty }: { item: Impor
     ...(checked ? Object.fromEntries(Object.entries(issues).map(([k, v]) => [k, p.issues[v]])) : {}),
   };
   const patch = item === null || body === null ? null : rulePatch(item, body);
-  const change = (next: Partial<Form>) => {
-    set(next);
-    onDirty?.(true);
-  };
   const submit = () => {
     setChecked(true);
     if (body === null) return;
     if (item !== null && patch === null) {
-      onDirty?.(false);
+      draft.reset(ruleForm(item, sources[0]?.code ?? ''));
       return;
     }
     let rule: ImportRule | null = null;
     void write.run(async () => { rule = item === null || patch === null ? await api.createImportRule(body) : await api.updateImportRule(item.id, patch); }).then((ok) => {
       if (!ok || rule === null) return;
-      onDirty?.(false);
+      draft.reset(ruleForm(rule, sources[0]?.code ?? ''));
       onSaved(rule);
     });
   };
   const hours = [...new Set([...EVERY_HOURS, Number(f.everyHours)])].sort((a, b) => a - b);
   return (
     <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(x) => KEYS.includes(keyOf(x))} draft={draft} labels={{ name: p.name, source: p.source, regionId: p.region, category: p.category, codes: p.codes, radiusKm: p.radius, minConfidence: p.confidence, requireContact: p.contact, requiredWords: p.required, bannedWords: p.banned, maxPerRun: p.max, everyHours: p.every, active: p.active }}>
-      <TextField label={p.name} required maxLength={80} value={f.name} onChange={(name) => change({ name })} error={errors.name} hint={p.nameHint} />
-      {sources.length > 1 && <SelectField label={p.source} required empty={null} value={f.source} onChange={(source) => change({ source, codes: [] })} options={sources.map((s) => ({ id: s.code, label: s.name }))} error={errors.source} />}
-      <SelectField label={p.region} required value={f.regionId} onChange={(regionId) => change({ regionId })} options={(options?.regions ?? []).map((r) => ({ id: r.id, label: r.active ? r.name : `${r.name} (${t.inactive})` }))} error={errors.regionId} />
-      <SelectField label={p.category} required value={f.category} onChange={(category) => change({ category })} options={codeOptions(c.category)} error={errors.category} hint={p.categoryHint} />
-      <CodePicker source={f.source} regionId={f.regionId} value={f.codes} onChange={(codes) => change({ codes })} error={errors.codes} />
-      <TextField label={p.radius} maxLength={3} inputMode="numeric" value={f.radiusKm} onChange={(radiusKm) => change({ radiusKm })} error={errors.radiusKm} hint={p.radiusHint} />
-      <TextField label={p.confidence} required maxLength={3} inputMode="numeric" value={f.minConfidence} onChange={(minConfidence) => change({ minConfidence })} error={errors.minConfidence} hint={p.confidenceHint} />
+      <TextField label={p.name} required maxLength={80} value={f.name} onChange={(name) => set({ name })} error={errors.name} hint={p.nameHint} />
+      {sources.length > 1 && <SelectField label={p.source} required empty={null} value={f.source} onChange={(source) => set({ source, codes: [] })} options={sources.map((s) => ({ id: s.code, label: s.name }))} error={errors.source} />}
+      <SelectField label={p.region} required value={f.regionId} onChange={(regionId) => set({ regionId })} options={(options?.regions ?? []).map((r) => ({ id: r.id, label: r.active ? r.name : `${r.name} (${t.inactive})` }))} error={errors.regionId} />
+      <SelectField label={p.category} required value={f.category} onChange={(category) => set({ category })} options={codeOptions(c.category)} error={errors.category} hint={p.categoryHint} />
+      <CodePicker source={f.source} regionId={f.regionId} value={f.codes} onChange={(codes) => set({ codes })} error={errors.codes} />
+      <TextField label={p.radius} maxLength={3} inputMode="numeric" value={f.radiusKm} onChange={(radiusKm) => set({ radiusKm })} error={errors.radiusKm} hint={p.radiusHint} />
+      <TextField label={p.confidence} required maxLength={3} inputMode="numeric" value={f.minConfidence} onChange={(minConfidence) => set({ minConfidence })} error={errors.minConfidence} hint={p.confidenceHint} />
       <label className="flex items-center gap-2 text-sm text-fu-body">
-        <input type="checkbox" checked={f.requireContact} onChange={(e) => change({ requireContact: e.target.checked })} />
+        <input type="checkbox" checked={f.requireContact} onChange={(e) => set({ requireContact: e.target.checked })} />
         <span>{p.contact}</span>
       </label>
-      <TextField label={p.required} maxLength={420} value={f.requiredWords} onChange={(requiredWords) => change({ requiredWords })} error={errors.requiredWords} hint={p.requiredHint} />
-      <TextField label={p.banned} maxLength={420} value={f.bannedWords} onChange={(bannedWords) => change({ bannedWords })} error={errors.bannedWords} hint={p.bannedHint} />
-      <TextField label={p.max} required maxLength={3} inputMode="numeric" value={f.maxPerRun} onChange={(maxPerRun) => change({ maxPerRun })} error={errors.maxPerRun} hint={p.maxHint} />
-      <SelectField label={p.every} required empty={null} value={f.everyHours} onChange={(everyHours) => change({ everyHours })} options={hours.map((h) => ({ id: String(h), label: p.everyText(h) }))} error={errors.everyHours} />
+      <TextField label={p.required} maxLength={420} value={f.requiredWords} onChange={(requiredWords) => set({ requiredWords })} error={errors.requiredWords} hint={p.requiredHint} />
+      <TextField label={p.banned} maxLength={420} value={f.bannedWords} onChange={(bannedWords) => set({ bannedWords })} error={errors.bannedWords} hint={p.bannedHint} />
+      <TextField label={p.max} required maxLength={3} inputMode="numeric" value={f.maxPerRun} onChange={(maxPerRun) => set({ maxPerRun })} error={errors.maxPerRun} hint={p.maxHint} />
+      <SelectField label={p.every} required empty={null} value={f.everyHours} onChange={(everyHours) => set({ everyHours })} options={hours.map((h) => ({ id: String(h), label: p.everyText(h) }))} error={errors.everyHours} />
       <label className="flex items-center gap-2 text-sm text-fu-body">
-        <input type="checkbox" checked={f.active} onChange={(e) => change({ active: e.target.checked })} />
+        <input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} />
         <span>{p.active}</span>
       </label>
     </ItemForm>

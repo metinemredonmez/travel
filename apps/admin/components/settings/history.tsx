@@ -45,9 +45,9 @@ export function History({ filter, onFilter, flags, settings, onChanged, onConfli
       <PagedList pages={pages}>
         {(rows) => (rows.length > 0 ? <DataTable<ConfigVersion> title={l.title} rows={rows} columns={columns} pageSize={20} onRowClick={setOpen} toolbar={<CsvButton disabled={false} onClick={() => exportCsv(rows)} />} /> : <EmptyState title={l.emptyTitle} text={l.emptyText} />)}
       </PagedList>
-      {open !== null && target === null && (
+      {open !== null && (
         <Drawer
-          title={name(open.key)} sub={time(open.changedAt)} onClose={() => setOpen(null)}
+          title={name(open.key)} sub={time(open.changedAt)} onClose={() => setOpen(null)} covered={target !== null}
           {...(now === null || sameValue(now.value, open.value) ? {} : { footer: <button type="button" className="ig-primary" onClick={() => setTarget(open)}>{l.action}</button> })}
         >
           <div>

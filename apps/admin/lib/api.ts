@@ -3,6 +3,7 @@
 // gönderilir (WEB-03); tarayıcı Origin'i kendisi ekler. Yetki kararı sunucudadır: burada yalnız sonuca göre yönlendirme.
 import type { AdminSchemas } from '@travel/contract';
 import type { SecurityQuery } from './integrations';
+import { readAll } from './pages';
 
 export type AdminMe = AdminSchemas['AdminMe'];
 export type AdminOverview = AdminSchemas['AdminOverview'];
@@ -464,6 +465,7 @@ export const api = {
   importSourceCodes: async (source: string, regionId: string) =>
     (await call<{ items: AdminSchemas['ImportSourceCode'][] }>('GET', `/admin/v1/import-sources/${seg(source)}/codes?${qs({ regionId })}`)).items,
   importRules: (cursor?: string) => call<Page<ImportRule>>('GET', `/admin/v1/import-rules?${qs({ cursor, limit: '100' })}`),
+  allImportRules: () => readAll((cursor) => api.importRules(cursor)),
   createImportRule: (input: ImportRuleInput) => call<ImportRule>('POST', '/admin/v1/import-rules', input),
   updateImportRule: (ruleId: string, input: ImportRulePatch) => call<ImportRule>('PATCH', `/admin/v1/import-rules/${seg(ruleId)}`, input),
   deleteImportRule: (ruleId: string, version: number) => call<void>('DELETE', `/admin/v1/import-rules/${seg(ruleId)}?${qs({ version: String(version) })}`),
@@ -475,6 +477,8 @@ export const api = {
   rejectCandidate: (candidateId: string, input: AdminSchemas['CandidateRejectInput']) => call<PlaceCandidate>('POST', `/admin/v1/place-candidates/${seg(candidateId)}/reject`, input),
   restoreCandidate: (candidateId: string, input: AdminSchemas['CandidateVersionInput']) => call<PlaceCandidate>('POST', `/admin/v1/place-candidates/${seg(candidateId)}/restore`, input),
   affiliatePartners: (cursor?: string) => call<Page<AffiliatePartner>>('GET', `/admin/v1/affiliate-partners?${qs({ cursor, limit: '100' })}`),
+  /** Seçim kutuları için: ilk sayfayla yetinilmez (D8-03). */
+  allAffiliatePartners: () => readAll((cursor) => api.affiliatePartners(cursor)),
   createAffiliatePartner: (input: AdminSchemas['AffiliatePartnerInput']) => call<AffiliatePartner>('POST', '/admin/v1/affiliate-partners', input),
   updateAffiliatePartner: (partnerId: string, input: AdminSchemas['AffiliatePartnerPatch']) =>
     call<AffiliatePartner>('PATCH', `/admin/v1/affiliate-partners/${seg(partnerId)}`, input),

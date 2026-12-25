@@ -7,7 +7,7 @@ import { LeaveGuard } from '@/components/catalog/leave-guard';
 import { Conflicts, Form, LoadError, Loading, TextField } from '@/components/catalog/ui';
 import { Card, FieldRow, Icons, Pill, useToast } from '@/components/ingot/shell/kit';
 import { SecureDialog } from '@/components/secure-dialog';
-import { BUDGET_FIELDS, BUDGET_MAX, budgetChanges, type BudgetField, budgetForm, type BudgetIssue, isMoney, limitOf, meter, raisesSpend, readBudget } from '@/lib/ai';
+import { BUDGET_FIELDS, BUDGET_MAX, budgetChanges, type BudgetField, budgetForm, type BudgetIssue, isMoney, limitOf, meter, meterText, raisesSpend, readBudget } from '@/lib/ai';
 import { type AiBudget, api } from '@/lib/api';
 import Link from 'next/link';
 import { useAiText } from './shared';
@@ -57,7 +57,7 @@ function Meters({ budget: b }: { budget: AiBudget }) {
         return (
           <Card key={x.key} title={x.title} action={<Pill tone={s.tone === 'off' ? 'neutral' : s.tone}>{t.percent(number(s.percent))}</Pill>}>
             <p className="mb-3 text-xl tracking-tight text-fu-ink">{t.of(usd(x.spent), usd(x.limit))}</p>
-            <div className="tr-meter" data-tone={s.tone} role="meter" aria-label={x.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, s.percent)} aria-valuetext={t.of(usd(x.spent), usd(x.limit))}>
+            <div className="tr-meter" data-tone={s.tone} role="meter" aria-label={x.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, s.percent)} aria-valuetext={meterText(t, usd, x.limit, x.spent, x.reserved)}>
               {s.percent > 0 && <span style={{ width: `${Math.min(100, s.percent)}%` }} />}
             </div>
             {x.reserved > 0 && <p className="ig-muted mt-2 text-xs">{t.reserved(usd(x.reserved))}</p>}

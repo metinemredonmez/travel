@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  addDays, AI_SERVICE_TONE, aiAlerts, aiBlockers, BUDGET_FIELDS, BUDGET_MAX, budgetChanges, type BudgetField, budgetForm, CALL_STATUSES, CALL_TONE, isMoney, istanbulDay, lastDays, limitOf, meter,
+  addDays, AI_SERVICE_TONE, aiAlerts, aiBlockers, BUDGET_FIELDS, BUDGET_MAX, budgetChanges, type BudgetField, budgetForm, CALL_STATUSES, CALL_TONE, isMoney, istanbulDay, lastDays, limitOf, meter, meterText,
   parseUsd, perDay, priceForm, priceJump, PURPOSES, raisesSpend, readBudget, readCode, readPrice, rejectShare, share, totals, usdInput, usdText,
 } from './ai.ts';
 import type { AiBudgetLimits, AiPrice, AiStatus, AiUsage } from './api';
@@ -76,6 +76,20 @@ test('doluluk: süren çağrıya ayrılan tutar sayılır; sınır 0 ise kapalı
   assert.deepEqual(meter(100, 99.9), { percent: 99, tone: 'warn' });
   assert.deepEqual(meter(100, 120), { percent: 120, tone: 'neg' });
   assert.deepEqual(meter(0, 50), { percent: 0, tone: 'off' });
+});
+
+test('doluluk metni çubukla aynı tutarı söyler (D8-04)', () => {
+  const usd = (n: number) => `$${n}`;
+  for (const [t, held, off] of [
+    [aiTr.budget, '$100 / $100: harcanan $20, süren çağrılara ayrılan $80', 'Sınır 0: çağrı yok'],
+    [aiEn.budget, '$100 / $100: $20 spent, $80 reserved for running calls', 'Limit is 0: no calls'],
+  ] as const) {
+    assert.equal(meter(100, 20, 80).percent, 100);
+    assert.equal(meterText(t, usd, 100, 20, 80), held);
+    // Ayrılan yokken tutar iki kez sayılmaz; sınır sıfırken açık bir bütçe duyurulmaz.
+    assert.equal(meterText(t, usd, 100, 20), '$20 / $100');
+    assert.equal(meterText(t, usd, 0, 20, 80), off);
+  }
 });
 
 test('fiyat formu: kaynağa bakılan gün boş gelir; adres, tarih ve tutar denetlenir', () => {

@@ -3,14 +3,15 @@
 // kodu bağlantılara yönlendirmede eklenir. Tutarlar partnerin kendi panelindedir, burada yalnız tıklama sayısı var.
 import { useState } from 'react';
 import { useCatalog, useDraft, useWrite } from '@/components/catalog/hooks';
-import { ItemForm } from '@/components/catalog/items-tab';
+import { ItemForm, RecordGone } from '@/components/catalog/items-tab';
 import { CsvButton, EmptyState, RoleNote, TextArea, TextField } from '@/components/catalog/ui';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, type Tone, useToast } from '@/components/ingot/shell/kit';
 import { PagedList } from '@/components/ops-ui';
 import { type AffiliatePartner, api } from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
+import { leave } from '@/lib/leave';
 import { defaultDisclosure, domainList, trackingValue } from '@/lib/outbound';
-import { usePages } from '@/lib/use-pages';
+import { useOpenRecord, usePages } from '@/lib/use-pages';
 
 export const DOMAIN_TONE: Record<AffiliatePartner['domains'][number]['state'], Tone> = { approved: 'pos', pending: 'warn', revoked: 'neg', not_approved: 'neutral' };
 
@@ -30,7 +31,7 @@ export function Partners({ item, onItem, onChanged }: { item: string | undefined
   const toast = useToast();
   const pages = usePages(api.affiliatePartners, handle);
   const writable = allowed('adminCreatePartner');
-  const open = pages.rows?.find((x) => x.id === item) ?? null;
+  const { record: open, gone } = useOpenRecord(pages.rows, item);
   const add = writable && <button type="button" className="ig-primary" onClick={() => onItem('yeni')}><Icons.Plus size={16} />{p.add}</button>;
   const saved = () => {
     onItem();
@@ -62,12 +63,12 @@ export function Partners({ item, onItem, onChanged }: { item: string | undefined
         }
       </PagedList>
       {item === 'yeni' && writable && (
-        <Drawer title={p.add} onClose={() => onItem()}>
-          <PartnerForm item={null} onSaved={saved} onConflict={() => void pages.reload(true)} />
+        <Drawer title={p.add} onClose={() => leave(() => onItem())}>
+          <PartnerForm item={null} onSaved={saved} onConflict={() => pages.reload(true)} />
         </Drawer>
       )}
       {open !== null && (
-        <Drawer title={writable ? p.edit : open.name} sub={open.name} onClose={() => onItem()}>
+        <Drawer title={writable ? p.edit : open.name} sub={open.name} onClose={() => leave(() => onItem())}>
           <div>
             <FieldRow label={p.domains} value={<Domains partner={open} />} />
             <FieldRow label={p.links} value={number(open.activeLinkCount)} />
@@ -75,7 +76,7 @@ export function Partners({ item, onItem, onChanged }: { item: string | undefined
             {!writable && <FieldRow label={p.state} value={open.active ? p.open : p.paused} />}
             {!writable && <FieldRow label={p.disclosure} value={open.disclosure} />}
           </div>
-          {writable && <PartnerForm key={open.id} item={open} onSaved={saved} onConflict={() => void pages.reload(true)} />}
+          {writable && <RecordGone.Provider value={gone}><PartnerForm key={open.id} item={open} onSaved={saved} onConflict={() => pages.reload(true)} /></RecordGone.Provider>}
         </Drawer>
       )}
     </>
@@ -89,7 +90,7 @@ const partnerForm = (x: AffiliatePartner | null) => ({
 });
 const NO_GROUPS: readonly never[] = [];
 
-function PartnerForm({ item, onSaved, onConflict }: { item: AffiliatePartner | null; onSaved: () => void; onConflict: () => void }) {
+function PartnerForm({ item, onSaved, onConflict }: { item: AffiliatePartner | null; onSaved: () => void; onConflict: () => unknown }) {
   const { t, number, day } = useCatalog();
   const p = t.outbound.partners;
   const write = useWrite(onConflict);

@@ -96,9 +96,9 @@ export function Waitlist({ item, onItem }: { item: string | undefined; onItem: (
         }
       </PagedList>
       <p className="ig-muted mt-3 text-xs">{p.privacy}</p>
-      {open !== null && moving === null && inviting === null && (
+      {open !== null && (
         <Drawer
-          title={open.emailMasked} sub={p.states[entryState(open)]} onClose={() => onItem()}
+          title={open.emailMasked} sub={p.states[entryState(open)]} onClose={() => onItem()} covered={moving !== null || inviting !== null}
           footer={open.status === 'removed'
             ? <button type="button" className="ig-btn" onClick={() => setMoving({ entry: open, remove: false })}>{p.restore}</button>
             : (

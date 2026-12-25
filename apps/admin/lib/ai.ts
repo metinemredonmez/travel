@@ -106,6 +106,12 @@ export function meter(limit: number, spent: number, reserved = 0): { percent: nu
   return { percent, tone: percent >= 100 ? 'neg' : percent >= BUDGET_WARN_PERCENT ? 'warn' : 'pos' };
 }
 
+/** Ekran okuyucunun duyduğu değer çubukla aynı tutarı söyler: harcanan ve süren çağrılara ayrılan birlikte (D8-04). */
+export function meterText(t: { off: string; of: (spent: string, limit: string) => string; held: (used: string, limit: string, spent: string, reserved: string) => string }, usd: (micros: number) => string, limit: number, spent: number, reserved = 0): string {
+  if (limit <= 0) return t.off;
+  return reserved > 0 ? t.held(usd(spent + reserved), usd(limit), usd(spent), usd(reserved)) : t.of(usd(spent), usd(limit));
+}
+
 // --- Fiyat ---------------------------------------------------------------------------------------------------
 
 export interface PriceForm { provider: string; model: string; modelVersion: string; input: string; output: string; cacheRead: string; cacheWrite: string; region: string; sourceUrl: string; verifiedOn: string }

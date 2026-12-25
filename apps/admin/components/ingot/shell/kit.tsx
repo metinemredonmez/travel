@@ -59,8 +59,18 @@ export function useDismiss(open: boolean, close: () => void) {
   }, [open, close]);
   return ref;
 }
+/** Açık pencereler, alttan üste. Üst üste iki pencere varken Esc yalnız en üsttekini kapatır (travel, D8-02). */
+const layers: object[] = [];
 function useEscape(fn: () => void) {
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && fn(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [fn]);
+  const latest = useRef(fn);
+  useEffect(() => { latest.current = fn; });
+  useEffect(() => {
+    const me = {};
+    layers.push(me);
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && layers.at(-1) === me) latest.current(); };
+    window.addEventListener("keydown", k);
+    return () => { layers.splice(layers.indexOf(me), 1); window.removeEventListener("keydown", k); };
+  }, []);
 }
 
 const ToastCtx = createContext<(msg: string) => void>(() => {});
@@ -230,11 +240,12 @@ function Palette({ items, onClose }: { items: Command[]; onClose: () => void }) 
   const list = items.filter((x) => foldText(`${x.label} ${x.keywords ?? ""}`).includes(foldText(q)));
   useEffect(() => setI(0), [q]);
   const pick = (n: number) => { const it = list[n]; if (!it) return; onClose(); it.run(); };
+  useEscape(onClose);
   return (
-    <div className="ig-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="ig-overlay ig-overlay-top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="ig-palette" role="dialog" aria-modal="true" aria-label={t.commandMenu}>
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.searchPlaceholder} aria-label={t.searchPlaceholder}
-          onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(list.length - 1, x + 1)); } if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); } if (e.key === "Enter") pick(i); }} />
+          onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(list.length - 1, x + 1)); } if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); } if (e.key === "Enter") pick(i); }} />
         <div style={{ padding: 6, maxHeight: 340, overflow: "auto" }}>
           {list.map((it, n) => { const Ic = it.icon ?? I.ChevronRight; return <button key={it.id} className="ig-pop-item" data-active={n === i} onMouseEnter={() => setI(n)} onClick={() => pick(n)}><Ic size={16} />{it.label}</button>; })}
           {!list.length && <p className="ig-empty">{t.nothingFound}</p>}
@@ -417,7 +428,7 @@ export function DataTable<T extends { id: string }>({ title, rows, columns, tabs
 export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   useEscape(onClose);
   return (
-    <div className="ig-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="ig-overlay ig-overlay-top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="ig-modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="ig-modal-head"><h2 className="ig-card-title">{title}</h2><button className="ig-sq" aria-label={useText().close} onClick={onClose}><I.X size={15} /></button></div>
         <div className="ig-modal-body">{children}</div>
@@ -427,12 +438,13 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
   );
 }
 
-export function Drawer({ title, sub, onClose, children, footer }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+/** `covered`: üstünde onay penceresi açık; içerik durur ama tıklanamaz ve klavyeyle girilemez (travel, D8-02). */
+export function Drawer({ title, sub, onClose, children, footer, covered = false }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; covered?: boolean }) {
   useEscape(onClose);
   return (
     <>
       <div className="ig-overlay" style={{ background: "var(--fu-scrim)" }} onMouseDown={onClose} />
-      <aside className="ig-drawer" role="dialog" aria-modal="true">
+      <aside className="ig-drawer" role="dialog" aria-modal="true" inert={covered}>
         <div className="ig-modal-head" style={{ padding: "18px 18px 12px", boxShadow: "inset 0 -1px 0 var(--ig-line-soft)" }}><div><h2 className="ig-card-title">{title}</h2>{sub && <p className="ig-card-sub">{sub}</p>}</div><button className="ig-sq" aria-label={useText().close} onClick={onClose}><I.X size={15} /></button></div>
         <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14, overflow: "auto", flex: 1 }}>{children}</div>
         {footer && <div className="ig-modal-foot">{footer}</div>}

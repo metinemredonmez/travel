@@ -10,6 +10,8 @@
 :where(.ig-app) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 :where(.ig-app) button:disabled { cursor: default; opacity: .45; }
 :where(.ig-app) :is(input, select, textarea) { font: inherit; color: inherit; }
+/* İşaret kutusu ve seçenek düğmesi tarayıcının mavisiyle çıkmasın. */
+.ig-app { accent-color: var(--ig-accent); }
 .ig-app :focus-visible { outline: 2px solid var(--ig-accent); outline-offset: 2px; border-radius: 8px; }
 
 /* layout variants */
@@ -143,6 +145,8 @@
 .ig-pop-sep { height: 1px; background: var(--ig-line-soft); margin: 6px 0; }
 .ig-pop-head { padding: 8px 10px 6px; font-size: 12px; font-weight: 500; color: var(--ig-faint); display: flex; justify-content: space-between; align-items: center; }
 .ig-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(17,17,17,.28); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; animation: ig-fade .12s ease-out; }
+/* Onay penceresi açık çekmecenin (61) üstünde durur. */
+.ig-overlay-top { z-index: 62; }
 .ig-modal { width: 460px; max-width: calc(100vw - 32px); max-height: calc(88dvh - 24px); display: flex; flex-direction: column; background: var(--ig-surface); color: var(--ig-body); border-radius: 14px; box-shadow: 0 24px 60px -12px rgba(13,13,18,.3), 0 0 0 1px var(--ig-line); animation: ig-rise .16s ease-out; }
 .ig-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 0; }
 /* Uzun pencerede yalnız gövde kayar; başlık ve düğmeler görünür kalır. */

@@ -60,8 +60,8 @@ export function Codes({ item, onItem, adding, onAdding }: { item: string | undef
           : <EmptyState title={p.emptyTitle} text={p.emptyText} action={add} />
         }
       </PagedList>
-      {open !== null && revoking === null && (
-        <Drawer title={code(open)} sub={time(open.createdAt)} onClose={() => onItem()} {...(open.state === 'active' ? { footer: <button type="button" className="ig-btn ig-danger" onClick={() => setRevoking(open)}><Icons.Trash size={15} />{p.revoke}</button> } : {})}>
+      {open !== null && (
+        <Drawer title={code(open)} sub={time(open.createdAt)} onClose={() => onItem()} covered={revoking !== null} {...(open.state === 'active' ? { footer: <button type="button" className="ig-btn ig-danger" onClick={() => setRevoking(open)}><Icons.Trash size={15} />{p.revoke}</button> } : {})}>
           <div>
             <div className="mb-2"><Pill tone={INVITE_TONE[open.state]}>{p.states[open.state]}</Pill></div>
             <FieldRow label={p.uses} value={uses(open)} />

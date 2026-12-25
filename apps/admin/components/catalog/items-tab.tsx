@@ -1,10 +1,13 @@
 'use client';
 // Tesisin alt kayıtlarının (birim, aktivite, sezon, iletişim) ortak sekmesi: tablo, kalıcı adresli çekmece, ekleme,
 // silme onayı ve CSV. Kayda özel olan yalnız sütunlar ve formdur.
-import { type ReactNode, useState } from 'react';
+import { createContext, type ReactNode, useContext, useState } from 'react';
 import { type Column, DataTable, Drawer, Icons, useToast } from '@/components/ingot/shell/kit';
 import { downloadCsv } from '@/lib/csv';
+import { leave } from '@/lib/leave';
+import { useOpenRecord } from '@/lib/use-pages';
 import { type Draft, type PlaceTabProps, useCatalog, useLoad, useWrite, type WriteFailure } from './hooks';
+import { LeaveGuard } from './leave-guard';
 import { Conflicts, ConfirmDialog, CsvButton, EmptyState, FailureText, Form, Loading, LoadError } from './ui';
 
 export interface ItemText {
@@ -22,8 +25,11 @@ export interface ItemFormProps<T> {
   item: T | null;
   /** Kaydedilince çekmece kapanır, liste ve tesis yeniden okunur. */
   onSaved: () => void;
-  onConflict: () => void;
+  onConflict: () => unknown;
 }
+
+/** Açık kayıt listeden düştü: form durur, kaydet kapanır (D8-01). Çekmeceyi açan ekran verir, `ItemForm` okur. */
+export const RecordGone = createContext(false);
 
 export function ItemsTab<T extends { id: string }>({ place, item, onItem, onChanged, text, load, columns, name, csv, editable, remove, form, view, blocked }: PlaceTabProps & {
   text: ItemText;
@@ -45,7 +51,7 @@ export function ItemsTab<T extends { id: string }>({ place, item, onItem, onChan
   const [removing, setRemoving] = useState<T | null>(null);
   const write = useWrite(() => reload(true));
   const writable = editable && place.status !== 'archived';
-  const open = rows?.find((x) => x.id === item) ?? null;
+  const { record: open, gone } = useOpenRecord(rows, item);
   const adding = item === 'yeni' && writable && blocked === undefined;
   const close = () => onItem();
   const saved = () => {
@@ -81,16 +87,16 @@ export function ItemsTab<T extends { id: string }>({ place, item, onItem, onChan
         />
       )}
       {adding && (
-        <Drawer title={text.add} sub={place.name} onClose={close}>
-          {form({ item: null, onSaved: saved, onConflict: () => void reload(true) })}
+        <Drawer title={text.add} sub={place.name} onClose={() => leave(close)}>
+          {form({ item: null, onSaved: saved, onConflict: () => reload(true) })}
         </Drawer>
       )}
-      {open !== null && removing === null && (
+      {open !== null && (
         <Drawer
-          title={writable ? text.edit : name(open)} sub={place.name} onClose={close}
-          footer={writable && <button type="button" className="ig-btn ig-danger" onClick={() => { write.clear(); setRemoving(open); }}><Icons.Trash size={15} />{t.remove}</button>}
+          title={writable ? text.edit : name(open)} sub={place.name} onClose={() => leave(close)} covered={removing !== null}
+          footer={writable && <button type="button" className="ig-btn ig-danger" disabled={gone} onClick={() => { write.clear(); setRemoving(open); }}><Icons.Trash size={15} />{t.remove}</button>}
         >
-          {writable ? form({ item: open, onSaved: saved, onConflict: () => void reload(true) }) : view(open)}
+          <RecordGone.Provider value={gone}>{writable ? form({ item: open, onSaved: saved, onConflict: () => reload(true) }) : view(open)}</RecordGone.Provider>
         </Drawer>
       )}
       {removing !== null && (
@@ -115,23 +121,29 @@ export function ItemsTab<T extends { id: string }>({ place, item, onItem, onChan
 }
 
 /**
- * Çekmecedeki formun gövdesi: Enter ile gönderim, çakışma seçimi, hata özeti ve kaydet düğmesi.
+ * Çekmecedeki formun gövdesi: Enter ile gönderim, çakışma seçimi, hata özeti ve kaydet düğmesi. Taslakta kaydedilmemiş
+ * bilgi varken ekrandan çıkış sorulur.
  * `blocked`: gönderim şimdi anlamsız (değişiklik yok, alan hatalı); girişler açık kalır.
  */
 export function ItemForm<T extends object>({ onSubmit, busy, blocked = false, failure, known, draft, labels, submit, children }: {
   onSubmit: () => void; busy: boolean; blocked?: boolean; failure: WriteFailure | null; known: (pointer: string) => boolean; draft?: Draft<T>; labels?: Record<string, string>; submit?: string; children: ReactNode;
 }) {
   const { t } = useCatalog();
-  const stop = blocked || (draft?.conflicts.length ?? 0) > 0;
+  const gone = useContext(RecordGone);
+  const stop = blocked || gone || (draft?.conflicts.length ?? 0) > 0;
+  const unsaved = draft !== undefined && JSON.stringify(draft.form) !== JSON.stringify(draft.current);
   return (
-    <Form onSubmit={() => { if (!stop) onSubmit(); }} busy={busy} failure={failure} className="flex flex-col gap-4">
-      {children}
-      <FailureText failure={failure} known={known} />
-      {draft && <Conflicts draft={draft} {...(labels === undefined ? {} : { labels })} />}
-      <button type="submit" className="ig-primary self-start" disabled={busy || stop}>
-        <Icons.Check size={16} />
-        {submit ?? t.save}
-      </button>
-    </Form>
+    <>
+      <LeaveGuard unsaved={unsaved} />
+      <Form onSubmit={() => { if (!stop) onSubmit(); }} busy={busy} failure={failure} className="flex flex-col gap-4">
+        {children}
+        {gone ? <p role="alert" className="text-sm text-fu-negative-text">{t.gone}</p> : <FailureText failure={failure} known={known} />}
+        {draft && <Conflicts draft={draft} {...(labels === undefined ? {} : { labels })} />}
+        <button type="submit" className="ig-primary self-start" disabled={busy || stop}>
+          <Icons.Check size={16} />
+          {submit ?? t.save}
+        </button>
+      </Form>
+    </>
   );
 }

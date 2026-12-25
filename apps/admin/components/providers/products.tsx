@@ -71,9 +71,9 @@ export function Products({ provider, item, onItem, onFind, onChanged }: { provid
           : <EmptyState title={p.emptyTitle} text={p.emptyText} action={find} />
         }
       </PagedList>
-      {open !== null && removing === null && (
+      {open !== null && (
         <Drawer
-          title={name(open)} sub={open.placeName} onClose={() => onItem()}
+          title={name(open)} sub={open.placeName} onClose={() => onItem()} covered={removing !== null}
           footer={writable && <button type="button" className="ig-btn ig-danger" onClick={() => { write.clear(); setRemoving(open); }}><Icons.Trash size={15} />{p.unlink}</button>}
         >
           <div>

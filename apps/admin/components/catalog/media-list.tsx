@@ -2,14 +2,15 @@
 // A-07 ve A-03 Medya: tablo ve ayrıntı çekmecesi. Önizleme yalnız taramadan geçmiş tesis fotoğrafında; kanıt ve izin
 // belgesi 60 saniyelik adresle açılır (FIL-04).
 import { type ReactNode, useState } from 'react';
-import Link from 'next/link';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, type Tone, useToast } from '@/components/ingot/shell/kit';
 import { type AdminMedia, api, mediaContentUrl } from '@/lib/api';
 import { type FormGroup, hasPreview, isIssue, type Issues, wholeNumber } from '@/lib/catalog';
 import { codeText } from '@/lib/catalog-codes';
 import { downloadCsv } from '@/lib/csv';
+import { leave } from '@/lib/leave';
 import { useCatalog, useDraft, useWrite } from './hooks';
 import { ItemForm } from './items-tab';
+import { GuardedLink } from './leave-guard';
 import { ConfirmDialog, CsvButton, TextArea, TextField } from './ui';
 import { EvidenceView } from './upload';
 
@@ -60,46 +61,46 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
   const editable = photo && allowed('adminUpdateMedia') && media.scanState !== 'rejected';
   // Kanıt ve izin belgesi silinemez (sözleşme `adminDeleteMedia`).
   const deletable = photo && allowed('adminDeleteMedia');
-  if (asking) {
-    return (
-      <ConfirmDialog
-        title={p.removeTitle} body={<p>{media.published ? p.removePublished : p.removeBody}</p>} confirm={t.remove} danger busy={remove.busy} failure={remove.failure} onClose={() => setAsking(false)}
-        onConfirm={() => {
-          void remove.run(() => api.deleteMedia(media.id, media.version)).then((ok) => {
-            if (!ok) return;
-            toast(t.removed);
-            onChanged(null);
-            onClose();
-          });
-        }}
-      />
-    );
-  }
   return (
-    <Drawer
-      title={codeText(c.mediaKind, media.kind)} sub={media.placeName} onClose={onClose}
-      footer={deletable && <button type="button" className="ig-btn ig-danger" onClick={() => { remove.clear(); setAsking(true); }}><Icons.Trash size={15} />{t.remove}</button>}
-    >
-      {hasPreview(media) && <img src={mediaContentUrl(media.id)} alt={media.alt ?? p.noAlt} className="max-h-72 w-full rounded-fu-md border border-fu-line object-contain" />}
-      {!photo && media.scanState === 'clean' && <EvidenceView mediaId={media.id} kind={media.kind} label={p.openEvidence} />}
-      <div>
-        <FieldRow label={p.state} value={<ScanPill state={media.scanState} />} />
-        {media.scanState === 'rejected' && <FieldRow label={p.rejection} value={codeText(c.rejection, media.rejectionReason) || m.ops.none} />}
-        {photo && <FieldRow label={p.published} value={media.published ? t.yes : t.no} />}
-        {photo && <FieldRow label={p.rights} value={codeText(c.rights, media.rights?.source) || m.ops.none} />}
-        {photo && !editable && <FieldRow label={c.field.credit ?? ''} value={media.rights?.credit ?? m.ops.none} />}
-        {photo && !editable && <FieldRow label={c.field.alt ?? ''} value={media.alt ?? p.altMissing} />}
-        {photo && !editable && <FieldRow label={c.field.sortOrder ?? ''} value={number(media.sortOrder ?? 0)} />}
-        <FieldRow label={p.size} value={`${t.upload.megabytes(number(Math.max(0.1, Math.round(media.sizeBytes / 104_857.6) / 10)))}${media.width && media.height ? ` · ${number(media.width)} × ${number(media.height)}` : ''}`} />
-        {photo && media.reviewDueAt && <FieldRow label={p.reviewDue} value={day(media.reviewDueAt)} />}
-        {media.exifStripped === true && <FieldRow label={p.exif} value={p.exifDone} />}
-        <FieldRow label={p.uploaded} value={time(media.createdAt)} />
-        <FieldRow label={p.uploadedBy} value={media.uploadedByName ?? m.ops.none} />
-      </div>
-      {photo && media.rights?.permissionDocumentMediaId && <EvidenceView mediaId={media.rights.permissionDocumentMediaId} kind="rights_document" label={p.openDocument} />}
-      {linkPlace && <Link className="inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/tesisler#${media.placeId}/medya/${media.id}`}>{t.openPlace}<Icons.ChevronRight size={14} /></Link>}
-      {editable && <MediaForm media={media} onSaved={(next) => { toast(t.saved); return onChanged(next); }} onConflict={async () => onChanged(await api.mediaItem(media.id))} />}
-    </Drawer>
+    <>
+      <Drawer
+        title={codeText(c.mediaKind, media.kind)} sub={media.placeName} onClose={() => leave(onClose)} covered={asking}
+        footer={deletable && <button type="button" className="ig-btn ig-danger" onClick={() => { remove.clear(); setAsking(true); }}><Icons.Trash size={15} />{t.remove}</button>}
+      >
+        {hasPreview(media) && <img src={mediaContentUrl(media.id)} alt={media.alt ?? p.noAlt} className="max-h-72 w-full rounded-fu-md border border-fu-line object-contain" />}
+        {!photo && media.scanState === 'clean' && <EvidenceView mediaId={media.id} kind={media.kind} label={p.openEvidence} />}
+        <div>
+          <FieldRow label={p.state} value={<ScanPill state={media.scanState} />} />
+          {media.scanState === 'rejected' && <FieldRow label={p.rejection} value={codeText(c.rejection, media.rejectionReason) || m.ops.none} />}
+          {photo && <FieldRow label={p.published} value={media.published ? t.yes : t.no} />}
+          {photo && <FieldRow label={p.rights} value={codeText(c.rights, media.rights?.source) || m.ops.none} />}
+          {photo && !editable && <FieldRow label={c.field.credit ?? ''} value={media.rights?.credit ?? m.ops.none} />}
+          {photo && !editable && <FieldRow label={c.field.alt ?? ''} value={media.alt ?? p.altMissing} />}
+          {photo && !editable && <FieldRow label={c.field.sortOrder ?? ''} value={number(media.sortOrder ?? 0)} />}
+          <FieldRow label={p.size} value={`${t.upload.megabytes(number(Math.max(0.1, Math.round(media.sizeBytes / 104_857.6) / 10)))}${media.width && media.height ? ` · ${number(media.width)} × ${number(media.height)}` : ''}`} />
+          {photo && media.reviewDueAt && <FieldRow label={p.reviewDue} value={day(media.reviewDueAt)} />}
+          {media.exifStripped === true && <FieldRow label={p.exif} value={p.exifDone} />}
+          <FieldRow label={p.uploaded} value={time(media.createdAt)} />
+          <FieldRow label={p.uploadedBy} value={media.uploadedByName ?? m.ops.none} />
+        </div>
+        {photo && media.rights?.permissionDocumentMediaId && <EvidenceView mediaId={media.rights.permissionDocumentMediaId} kind="rights_document" label={p.openDocument} />}
+        {linkPlace && <GuardedLink className="inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/tesisler#${media.placeId}/medya/${media.id}`}>{t.openPlace}<Icons.ChevronRight size={14} /></GuardedLink>}
+        {editable && <MediaForm media={media} onSaved={(next) => { toast(t.saved); return onChanged(next); }} onConflict={async () => onChanged(await api.mediaItem(media.id))} />}
+      </Drawer>
+      {asking && (
+        <ConfirmDialog
+          title={p.removeTitle} body={<p>{media.published ? p.removePublished : p.removeBody}</p>} confirm={t.remove} danger busy={remove.busy} failure={remove.failure} onClose={() => setAsking(false)}
+          onConfirm={() => {
+            void remove.run(() => api.deleteMedia(media.id, media.version)).then((ok) => {
+              if (!ok) return;
+              toast(t.removed);
+              onChanged(null);
+              onClose();
+            });
+          }}
+        />
+      )}
+    </>
   );
 }
 

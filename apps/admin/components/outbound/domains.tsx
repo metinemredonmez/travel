@@ -74,9 +74,9 @@ function Requests({ tick, item, onItem, onChanged, add }: { tick: number; item: 
           : <p className="ig-muted text-sm">{status === 'pending' ? p.noRequests : p.noRequestsFilter}</p>
         }
       </PagedList>
-      {open !== null && deciding === null && (
+      {open !== null && (
         <Drawer
-          title={open.domain} sub={p.requestStatus[open.status]} onClose={() => onItem()}
+          title={open.domain} sub={p.requestStatus[open.status]} onClose={() => onItem()} covered={deciding !== null}
           footer={open.status === 'pending' && (
             own ? <button type="button" className="ig-btn" onClick={() => setDeciding({ request: open, action: 'withdraw' })}>{p.withdraw}</button>
             : decider ? (
@@ -174,9 +174,9 @@ function Allowed({ tick, item, onItem, onChanged }: { tick: number; item: string
           ) : filtered ? <EmptyState title={p.noMatchTitle} text={p.noMatchText} /> : <EmptyState title={p.emptyTitle} text={p.emptyText} />
         }
       </PagedList>
-      {open !== null && revoking === null && (
+      {open !== null && (
         <Drawer
-          title={open.domain} sub={p.states[open.state]} onClose={() => onItem()}
+          title={open.domain} sub={p.states[open.state]} onClose={() => onItem()} covered={revoking !== null}
           footer={open.state !== 'revoked' && allowed('adminRevokeOutboundDomain') && <button type="button" className="ig-btn ig-danger" onClick={() => setRevoking(open)}>{p.revoke}</button>}
         >
           <div>

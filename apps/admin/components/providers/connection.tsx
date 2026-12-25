@@ -8,6 +8,7 @@ import { GuardedLink, LeaveGuard } from '@/components/catalog/leave-guard';
 import { ConfirmDialog, Field, RoleNote, SelectField, TextArea, TextField } from '@/components/catalog/ui';
 import { Card, FieldRow, Icons, Pill, useToast } from '@/components/ingot/shell/kit';
 import { ApiError, api, type OfferProvider, type OfferProviderPatch } from '@/lib/api';
+import { withCurrent } from '@/lib/pages';
 import { HEALTH_TONE, keyProblem, missingSteps, providerHealth, whole } from '@/lib/providers';
 import { useSession } from '@/lib/session';
 import { RequestStatus, useProviderError, useProviderRequest } from './request';
@@ -91,7 +92,7 @@ function Settings({ provider: x, onChanged }: { provider: OfferProvider; onChang
   const c = t.providers.connection;
   const session = useSession();
   const toast = useToast();
-  const { data: partners } = useLoad(api.affiliatePartners);
+  const { data: partners } = useLoad(api.allAffiliatePartners);
   const write = useWrite(onChanged);
   const draft = useDraft(formOf(x), NO_GROUPS);
   const { form: f, set } = draft;
@@ -159,7 +160,7 @@ function Settings({ provider: x, onChanged }: { provider: OfferProvider; onChang
   };
   const unsaved = JSON.stringify(f) !== JSON.stringify(formOf(x)) || typedKey !== '' || terms;
   const rights = Object.entries(c.right).map(([id, label]) => ({ id, label }));
-  const list = partners?.items ?? [];
+  const list = withCurrent((partners ?? []).map((a) => ({ id: a.id, label: a.active ? a.name : `${a.name} (${t.outbound.partners.paused})` })), x.partnerId, x.partnerName);
 
   return (
     <Card title={c.settings} sub={x.updatedAt === null ? undefined : c.lastChange(x.updatedByName ?? '—', time(x.updatedAt))}>
@@ -169,7 +170,7 @@ function Settings({ provider: x, onChanged }: { provider: OfferProvider; onChang
         labels={{ partnerId: c.partner, environment: c.environment, dailyLimit: c.dailyLimit, keepMinutes: c.keepMinutes, comparison: c.comparison, aiUse: c.aiUse, rightsNote: c.rightsNote, enabled: c.enabled }}
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <SelectField label={c.partner} value={f.partnerId} onChange={(v) => set({ partnerId: v })} options={list.map((a) => ({ id: a.id, label: a.active ? a.name : `${a.name} (${t.outbound.partners.paused})` }))} error={errors.partnerId} hint={partners !== null && list.length === 0 ? c.noPartners : c.partnerHint} />
+          <SelectField label={c.partner} value={f.partnerId} onChange={(v) => set({ partnerId: v })} options={list} error={errors.partnerId} hint={partners !== null && list.length === 0 ? c.noPartners : c.partnerHint} />
           <SelectField label={c.environment} empty={null} value={f.environment} onChange={(v) => set({ environment: v as OfferProvider['environment'] })} options={Object.entries(c.environments).map(([id, label]) => ({ id, label }))} error={errors.environment} hint={c.environmentHint} />
           <Field label={c.key} error={errors.apiKey} hint={x.keySet ? c.keyKeep : c.keyHint}>
             {(a) => (

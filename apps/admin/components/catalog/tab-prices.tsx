@@ -69,9 +69,9 @@ export function PricesTab({ place, item, onItem, onChanged }: PlaceTabProps) {
           <PriceForm place={place} subjects={subjects} onSaved={() => { onItem(); refresh(); toast(t.saved); }} />
         </Drawer>
       )}
-      {open !== null && removing === null && (
+      {open !== null && (
         <Drawer
-          title={subject(open)} sub={money(open.amountKurus)} onClose={() => onItem()}
+          title={subject(open)} sub={money(open.amountKurus)} onClose={() => onItem()} covered={removing !== null}
           footer={writable && !open.retractedAt && <button type="button" className="ig-btn ig-danger" onClick={() => { write.clear(); setRemoving(open); }}><Icons.X size={15} />{p.retract}</button>}
         >
           <div>

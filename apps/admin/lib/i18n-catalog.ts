@@ -71,6 +71,7 @@ export const catalogTr = {
       body: 'Çıkarsanız yazdıklarınız silinir. Önce kaydetmek için Vazgeç düğmesine basın.',
       confirm: 'Kaydetmeden çık',
     },
+    gone: 'Bu kayıt artık listede yok: başka biri kaldırmış ya da süzgecin dışında kalmış olabilir. Yazdıklarınız duruyor; gerekiyorsa kopyalayın, sonra pencereyi kapatıp listeyi yenileyin.',
     source: {
       kind: 'Kaynak',
       day: 'Görüldüğü gün',
@@ -637,6 +638,7 @@ export const catalogEn: CatalogMessages = {
       body: 'If you leave, what you entered is lost. Press Cancel to save first.',
       confirm: 'Leave without saving',
     },
+    gone: 'This record is no longer in the list: someone may have removed it, or it may be outside the filter. What you typed is still here; copy it if you need it, then close this panel and refresh the list.',
     source: {
       kind: 'Source',
       day: 'Date observed',

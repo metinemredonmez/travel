@@ -3,7 +3,7 @@
 // okunurdur (İletişim sekmesinden gelir). Bağlantının sitede neden görünmediği durum rozetinde ve çekmecede yazar.
 import { useCallback, useEffect, useState } from 'react';
 import { useCatalog, useDraft, useLoad, useWrite } from '@/components/catalog/hooks';
-import { ItemForm } from '@/components/catalog/items-tab';
+import { ItemForm, RecordGone } from '@/components/catalog/items-tab';
 import { GuardedLink } from '@/components/catalog/leave-guard';
 import { useSearchText } from '@/components/catalog/place-list';
 import { type PickedPlace, PlacePicker } from '@/components/catalog/place-picker';
@@ -12,8 +12,9 @@ import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, useToast } from 
 import { FilterSelect, PagedList } from '@/components/ops-ui';
 import { type AdminPlace, type AffiliatePartner, api, type OutboundLink } from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
+import { leave } from '@/lib/leave';
 import { LINK_STATES, linkTone, urlProblem } from '@/lib/outbound';
-import { usePages } from '@/lib/use-pages';
+import { useOpenRecord, usePages } from '@/lib/use-pages';
 
 /** Bağlantının okunur adı: elle eklenende etiket, kanalda kanalın türü. */
 export function useLinkName() {
@@ -50,8 +51,8 @@ export function LinkTable({ place, archived = false, item, onItem }: { place?: P
   const linkName = useLinkName();
   const [filters, setFilters] = useState(NONE);
   const [removing, setRemoving] = useState<OutboundLink | null>(null);
-  const { data: partnerPage, error: partnerError, reload: reloadPartners } = useLoad(api.affiliatePartners);
-  const partners = partnerPage?.items ?? [];
+  const { data: partnerList, error: partnerError, reload: reloadPartners } = useLoad(api.allAffiliatePartners);
+  const partners = partnerList ?? [];
   const placeId = place?.id ?? '';
   const q = useSearchText(filters.q);
   const { kind, partnerId, state, source } = filters;
@@ -63,7 +64,7 @@ export function LinkTable({ place, archived = false, item, onItem }: { place?: P
   }, [item, reloadPartners]);
   const write = useWrite(() => pages.reload(true));
   const writable = allowed('adminCreateOutboundLink') && !archived;
-  const open = pages.rows?.find((x) => x.id === item) ?? null;
+  const { record: open, gone } = useOpenRecord(pages.rows, item);
   const editable = writable && open?.source === 'manual';
   const set = (patch: Partial<Filters>) => setFilters({ ...filters, ...patch });
   const filtered = q !== '' || kind !== '' || partnerId !== '' || state !== '' || source !== '';
@@ -112,17 +113,17 @@ export function LinkTable({ place, archived = false, item, onItem }: { place?: P
         }
       </PagedList>
       {item === 'yeni' && writable && (
-        <Drawer title={p.add} sub={place?.name} onClose={() => onItem()}>
-          {partnerPage === null && partnerError === null ? <Loading /> : <LinkForm item={null} place={place ?? null} partners={partners} onSaved={saved} onConflict={() => void pages.reload(true)} />}
+        <Drawer title={p.add} sub={place?.name} onClose={() => leave(() => onItem())}>
+          {partnerList === null && partnerError === null ? <Loading /> : <LinkForm item={null} place={place ?? null} partners={partners} onSaved={saved} onConflict={() => pages.reload(true)} />}
         </Drawer>
       )}
-      {open !== null && removing === null && (
+      {open !== null && (
         <Drawer
-          title={editable ? p.edit : linkName(open)} sub={open.placeName} onClose={() => onItem()}
-          footer={editable && <button type="button" className="ig-btn ig-danger" onClick={() => { write.clear(); setRemoving(open); }}><Icons.Trash size={15} />{t.remove}</button>}
+          title={editable ? p.edit : linkName(open)} sub={open.placeName} onClose={() => leave(() => onItem())} covered={removing !== null}
+          footer={editable && <button type="button" className="ig-btn ig-danger" disabled={gone} onClick={() => { write.clear(); setRemoving(open); }}><Icons.Trash size={15} />{t.remove}</button>}
         >
           <LinkFacts link={open} />
-          {editable && <LinkForm key={open.id} item={open} place={null} partners={partners} onSaved={saved} onConflict={() => void pages.reload(true)} />}
+          {editable && <RecordGone.Provider value={gone}><LinkForm key={open.id} item={open} place={null} partners={partners} onSaved={saved} onConflict={() => pages.reload(true)} /></RecordGone.Provider>}
         </Drawer>
       )}
       {removing !== null && (
@@ -189,7 +190,7 @@ const keyOf = (pointer: string) => pointer.slice(1);
 const linkForm = (x: OutboundLink | null) => ({ label: x?.label ?? '', url: x?.url ?? '', active: x?.active ?? true });
 const NO_GROUPS: readonly never[] = [];
 
-function LinkForm({ item, place: fixed, partners, onSaved, onConflict }: { item: OutboundLink | null; place: PickedPlace | null; partners: readonly AffiliatePartner[]; onSaved: () => void; onConflict: () => void }) {
+function LinkForm({ item, place: fixed, partners, onSaved, onConflict }: { item: OutboundLink | null; place: PickedPlace | null; partners: readonly AffiliatePartner[]; onSaved: () => void; onConflict: () => unknown }) {
   const { t } = useCatalog();
   const o = t.outbound;
   const p = o.links;

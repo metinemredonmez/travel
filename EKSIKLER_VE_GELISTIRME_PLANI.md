@@ -153,6 +153,7 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-119 | Bekleme listesinden gönderilen davet e-postası ticari elektronik ileti sayılır mı? Bugün işlem iletisi gibi gider: kişi listeye kendi yazıldı, iletide tanıtım yok. Sayılırsa yalnız tanıtım izni verenlere gönderilmeli **[HUKUK-UZMAN]**. İlk gerçek davetten önce sorulmalı | §33 | 3 | S | 5 | Ö1 | Hukuk görüşü gelince |
 | G-120 | Destek için e-posta adresinin açılması: hukuki sebep, aydınlatma metnindeki karşılığı ve kişiye haber verilip verilmeyeceği sorulmalı **[HUKUK-UZMAN]**. Bugün yalnız yönetici açabiliyor, gerekçe ve kayıt numarası denetim kaydına yazılıyor, kişiye haber gitmiyor. İlk gerçek destek talebinden önce | §34 | 3 | S | 5 | Ö1 | Hukuk görüşü gelince |
 | G-121 | AI bütçesinin sayıları ve üst sınırları öneri: günde 15, ayda 300 dolar; ziyaretçiler günde 3 dolar; üst sınır günde 1.000, ayda 10.000 dolar. Model fiyatını bugün tek yönetici yazıyor; ikinci yönetici olunca dört göz istenip istenmeyeceği de sorulacak | §35, 42 §10 | 3 | S | 5 | Ö2 | Sahip kararı; AI açılmadan önce |
+| G-122 | ADM-04, 05, 06, 08, 09, 11, 12, 17 ve 18 ekranlarının ve arkasındaki uçların güvenlik incelemesi. İlk panel ekranları için yapıldı (G-110); Codex 8 bu bölümü yapmadı ve değişen dosyaların bir bölümünü okumadı | §37, 56 | 4 | M | 5 | Ö2 | Yapılmadı; canlıya çıkmadan önce |
 
 #### 1.3 Web (tanıtım sitesi ve uygulama)
 
