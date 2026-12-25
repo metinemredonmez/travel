@@ -14,6 +14,7 @@ import { DATABASE } from '../src/platform/tokens.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const ORIGIN = 'http://127.0.0.1:3000';
@@ -130,6 +131,7 @@ test('bildirim: 201 ve spec yanıtı; belge nedeni p1, diğerleri p2; açıklama
 });
 
 test('günlük sınır: aynı aktör + tesis 3; dördüncü 429; başka tesis ve başka aktör etkilenmez', async () => {
+  await roomInWindow();
   const a = await newActor('sinir');
   const b = await newActor('diger');
   for (let i = 0; i < 3; i++) assert.equal((await report(a, S.placeCamp, { reason: 'closed' })).status, 201);
@@ -143,6 +145,7 @@ test('günlük sınır: aynı aktör + tesis 3; dördüncü 429; başka tesis ve
 });
 
 test('günlük sınırın kalıcı katmanı: sayaç deposu sıfırlansa da veritabanı dördüncü bildirimi reddeder', async () => {
+  await roomInWindow();
   const a = await newActor('kalici');
   for (let i = 0; i < 3; i++) assert.equal((await report(a, S.placeGlamping, { reason: 'contact' })).status, 201);
   const r = new Redis(process.env.VALKEY_URL_TEST as string);
@@ -199,6 +202,7 @@ test('gövde: bilinmeyen neden, fazla alan, 1.000 karakter üstü, denetim ve y�
 });
 
 test('Idempotency-Key: aynı anahtar ve gövde aynı yanıtı döner, ikinci satır yazılmaz', async () => {
+  await roomInWindow();
   const a = await newActor('idem');
   const key = crypto.randomUUID();
   const first = await report(a, S.placeAtv, { reason: 'price' }, { headers: { 'idempotency-key': key } });

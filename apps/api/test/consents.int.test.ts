@@ -20,6 +20,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 import { testMonitor } from './support/integrations.js';
+import { roomInWindow } from './support/rate-window.js';
 
 type Consents = Schemas['Consents'];
 interface ProblemBody {
@@ -306,6 +307,7 @@ test('profil adı (updateMe; ACC-05, API-02, INP-01, WEB-01): yalnız kullanıc�
 });
 
 test('bekleme listesi (joinWaitlist; ACC-03 AC3, ACC-06, AZ-04, RES-01; Codex 4 D4-04): yanıt her durumda aynı 202 ve en az aynı süre; adres normalize; ikinci kayıt aydınlatma kaydını değiştirmez; pazarlama isteği saklanır ama adres doğrulanmadan İYS’ye gitmez; aydınlatma sürümü ve adres doğrulanır; saatte 5 istek', async () => {
+  await roomInWindow();
   await drainIys();
   const waitAddress = (label: string) => `bekleme.${label}.${run}@example.test`;
   const join = (body: unknown, c: Client | null = null) => call<ProblemBody>('POST', '/v1/waitlist', c, body);

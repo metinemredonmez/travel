@@ -27,6 +27,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 import { testMonitor } from './support/integrations.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -353,6 +354,7 @@ test('uçtan uca: SMS kodu → şifreli girişle aynı bilet → ilk girişte do
 });
 
 test('yanlış kod, 5 deneme, yeni istek eskisini kapatır, süresi geçen kod; hepsi aynı 401; numara sayacı 429 ve Retry-After (AUT-02, RES-01)', async () => {
+  await roomInWindow();
   const since = await dbNow();
   const deniz = createAccount('ph-deniz', run, PASSWORD);
   const phone = newNumber();
@@ -410,6 +412,7 @@ test('yanlış kod, 5 deneme, yeni istek eskisini kapatır, süresi geçen kod; 
 });
 
 test('girişim sayacı: aynı challenge ile 10 denemeden sonra 429 ve Retry-After (girişim bitse de)', async () => {
+  await roomInWindow();
   const zeynep = createAccount('ph-zeynep', run, PASSWORD);
   const phone = newNumber();
   bindPhone(zeynep, phone);
@@ -462,6 +465,7 @@ test('sağlayıcı hazır değil (SMS_TRANSPORT=none ya da panelde SMS kapalı):
 });
 
 test('IP sayaçları: kod isteği ve doğrulama IP başına sınırlı; 429 ve Retry-After', async () => {
+  await roomInWindow();
   await withApp(
     {
       ADMIN_RATE_LIMIT_KEY: `test-only-admin-rate-limit-key-ip-${run}-0123456789`,
@@ -504,6 +508,7 @@ test('kapalı kurulum (ADMIN_PHONE_LOGIN=false): giriş yolları phone: false; i
 });
 
 test('genel saatlik tavan: veritabanından ve SMS den önce, numara ve IP farklı olsa da 429 (RES-01)', async () => {
+  await roomInWindow();
   let limited: Awaited<ReturnType<typeof start>> | undefined;
   for (let i = 0; i <= GLOBAL_CEILING; i++) {
     const res = await start(newNumber());

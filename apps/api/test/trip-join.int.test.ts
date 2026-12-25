@@ -20,6 +20,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { type CaptchaStub, startCaptchaStub } from './support/captcha-stub.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 type Trip = Schemas['Trip'];
 type Created = Schemas['TripInviteCreated'];
@@ -527,6 +528,7 @@ test('çıkış ve çıkarılma: misafir oturumu kapanır, üyelik kalır; kulla
 });
 
 test('IP + plan başına saatte 10 deneme; aşımda captcha-required, sayaç tüketilmez; geçerli CAPTCHA geçirir (AC5, AUT-02, AUT-05)', async () => {
+  await roomInWindow();
   const ece = await newUser('limit-org', 'Ece');
   const trip = await newTrip(ece);
   const inv = await invited(ece, trip.id);

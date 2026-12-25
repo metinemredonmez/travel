@@ -15,6 +15,7 @@ import { DATABASE } from '../src/platform/tokens.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 type Job = Schemas['ExportJob'];
 interface ProblemBody {
@@ -156,6 +157,7 @@ test('dışa aktarma (AC1): yeniden giriş gerekir; kayıt hemen hazır ve 24 sa
 });
 
 test('dışa aktarma: oturum kapanınca bağlantı geçersiz (SES-04); günde en çok 4 talep (yerel sınır) sonra 429', async () => {
+  await roomInWindow();
   const can = await newUser('can');
   const r = await post(can.client);
   const g = await get(can.client, r.body.id);

@@ -9,6 +9,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { adminHttp, createAccount, type Problem } from './support/admin-http.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const run = Date.now().toString(36);
 const opened: NestExpressApplication[] = [];
@@ -69,6 +70,7 @@ after(async () => {
 });
 
 test('api, güvenilen vekil arkasında: iki farklı X-Forwarded-For iki ayrı kova; çok değerli ve geçersiz başlık bağlantı adresinin kovasına düşer', async () => {
+  await roomInWindow();
   const base = await apiApp('127.0.0.1,::1', 'trusted');
   const tags = `${base}/v1/tags`;
   // İstemci A kendi sınırına ulaşır; B etkilenmez.
@@ -85,6 +87,7 @@ test('api, güvenilen vekil arkasında: iki farklı X-Forwarded-For iki ayrı ko
 });
 
 test('api, vekil listesi boş (varsayılan): başlık yok sayılır; sahte X-Forwarded-For ile sınır atlatılamaz', async () => {
+  await roomInWindow();
   const base = await apiApp('', 'untrusted');
   const tags = `${base}/v1/tags`;
   assert.deepEqual(
@@ -94,6 +97,7 @@ test('api, vekil listesi boş (varsayılan): başlık yok sayılır; sahte X-For
 });
 
 test('api-admin, güvenilen vekil arkasında: adres başına ayrı kova; güvenlik olayında bağlantı ve istemci adresi ayrı', async () => {
+  await roomInWindow();
   const since = new Date(Date.now() - 1000);
   const base = await adminApp('127.0.0.1');
   const methods = `${base}/admin/v1/auth/methods`;

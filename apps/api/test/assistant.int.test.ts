@@ -21,6 +21,7 @@ import { uuidv7 } from '../src/platform/uuidv7.js';
 import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 interface Client {
   cookie: string;
@@ -106,6 +107,7 @@ after(async () => {
 });
 
 test('AI kapalı (varsayılan): ayrıştırma ve anlatım 503 disabled; kapılar çalışır; Radar formu AI olmadan çalışır', async () => {
+  await roomInWindow(10, 60);
   const flags = await asOwner<{ key: string; enabled: boolean }>(
     "SELECT key, enabled FROM platform.feature_flag WHERE key LIKE 'ai.%' ORDER BY key",
   );

@@ -25,6 +25,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { OidcStub } from './support/oidc-stub.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const ORIGIN = 'http://127.0.0.1:3100';
@@ -546,6 +547,7 @@ test('giriş uçları: Origin zorunlu, siteler arası istek ret; gövde şeması
 });
 
 test('hesap sayaçları: kimlik + IP çifti 15 dakikada 10; hesap var olsun olmasın aynı; doğru şifre de sayaca takılır (AUT-02)', async () => {
+  await roomInWindow();
   const account = createAccount('sayac');
   const ghost = `hayalet-${run}`;
   for (const identifier of [account.username, ghost]) {
@@ -565,6 +567,7 @@ test('hesap sayaçları: kimlik + IP çifti 15 dakikada 10; hesap var olsun olma
 });
 
 test('kod sayacı hesap başınadır: birden çok biletle bölünemez; 10 dakikada 8 (AUT-02)', async () => {
+  await roomInWindow();
   const account = createAccount('kodsayac');
   await signIn(account); // 1. deneme (kayıt)
   const first = browser();
@@ -586,6 +589,7 @@ test('kod sayacı hesap başınadır: birden çok biletle bölünemez; 10 dakika
 });
 
 test('kod sayacı dolu hesapta: bilinen cihaz girer, açık oturum yeniden doğrulanır; ikisinin de kendi sınırı var (AUT-02, RES-01, G-110)', async () => {
+  await roomInWindow(45); // dördüncü kod yeni adımı 30 saniyeye kadar bekler
   const account = createAccount('kodkilit');
   const { client: own, me } = await signIn(account);
   await asOwner(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ($1, 'support', 'bootstrap')`, [me.id]);
@@ -637,6 +641,7 @@ async function exhaustAccountBudget(identifier: string): Promise<number> {
 }
 
 test('bilinen cihaz: hesabın bütçesini başkası doldursa da daha önce giriş yapmış tarayıcı girer, yeni tarayıcı 429; çerez başka hesapta, bozukken ve şifre değişince geçmez; cihazın kendi sayacı var (AUT-02, G-105)', async () => {
+  await roomInWindow(45); // dördüncü kod yeni adımı 30 saniyeye kadar bekler
   const account = createAccount('cihaz');
   const { client: own } = await signIn(account);
   const device = own.jar.get(ADMIN_DEVICE_COOKIE) ?? '';

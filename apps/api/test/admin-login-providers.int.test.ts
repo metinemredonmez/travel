@@ -24,6 +24,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 import { testMonitor } from './support/integrations.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -370,6 +371,7 @@ test('SMS: Netgsm kaydı worker\'a ulaşır (aynı anahtar); İleti Merkezi\'ne 
 });
 
 test('deneme SMS\'i: sağlayıcı kapalıysa 422 provider-incomplete (/enabled); numara yoksa 422 phone-missing; bağlı numaraya gider, sahte Netgsm\'e ulaşır; admin başına sınırlı (429)', async () => {
+  await roomInWindow();
   const admin = await adminWith('lp-ayla', ['admin']);
   await reauth(admin);
   const test = () => call<{ to: string } & Problem>('POST', `${BASE}/sms/test`, admin.client);

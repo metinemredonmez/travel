@@ -22,6 +22,7 @@ import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { OidcStub } from './support/oidc-stub.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const CLIENT_ID = 'travel-admin-rc';
@@ -473,6 +474,7 @@ test('giriş öncesi yazma uçları: Origin zorunlu, siteler arası istek ret (W
 });
 
 test('hız sınırı: kimlik başına saatte 3 yenileme isteği, hesap var olsun olmasın; aşınca e-posta yok; adres başına günde 3 kayıt (AUT-02, RES-01)', async () => {
+  await roomInWindow();
   const account = createAccount('sayac', run, PASSWORD);
   for (const identifier of [account.username, `sayac-yok-${run}`]) {
     for (let i = 0; i < 3; i += 1) assert.equal((await forgot(i === 1 ? identifier.toUpperCase() : identifier)).status, 202, identifier);
@@ -491,6 +493,7 @@ test('hız sınırı: kimlik başına saatte 3 yenileme isteği, hesap var olsun
 });
 
 test('hız sınırı: bütün kayıtların genel tavanı; aşınca kayıt ve e-posta yok (RES-01) — en son çalışır', async () => {
+  await roomInWindow();
   let limitedAt = -1;
   for (let i = 0; i <= GLOBAL_CEILING; i += 1) {
     const body = newcomer(`tavan${i}`);

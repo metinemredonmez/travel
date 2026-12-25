@@ -14,6 +14,7 @@ import { betaCodeHmac } from '../src/modules/identity/credentials.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const ORIGIN = 'http://127.0.0.1:3000';
@@ -407,6 +408,7 @@ test('giriş bağlantısı (D2-01): kimlik olmadan tek kullanım; kodla birlikte
 });
 
 test('kilitlenme koruması (D2-01, AUT-02): başkası kodu kilitlese ve kotayı doldursa da sahibi e-postadaki bağlantıyla girer', async () => {
+  await roomInWindow();
   const victim = `kurban.${run}@example.test`;
   await seedUser(victim);
   // Saldırgan kurbanın adresine kotanın tamamı kadar kod ister ve girişim kimliklerini bilerek kodları kilitler.
@@ -441,6 +443,7 @@ test('kilitlenme koruması (D2-01, AUT-02): başkası kodu kilitlese ve kotayı 
 });
 
 test('e-posta başına saatte 5 kod; 6. istek 429 captcha-required; yanıt hesabın varlığını sızdırmaz (ACC-01 AC2, AC4)', async () => {
+  await roomInWindow();
   const known = `bilinen.${run}@example.test`;
   await seedUser(known);
   const unknown = `bilinmeyen.${run}@example.test`;

@@ -20,6 +20,7 @@ import { asOwner, migrateTestDb, testUrls } from './support/db.js';
 import { sameForEveryone } from './support/cache-ab.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 type Trip = Schemas['Trip'];
 type Created = Schemas['TripInviteCreated'];
@@ -506,6 +507,7 @@ test('tek tip 404: yanlış, biçimsiz, iptal, süresi ya da kullanım sınırı
 });
 
 test('hız sınırı: token başına sınır ayrı sayılır, başlıklara yazılmaz (RES-01; 43-api §7)', async () => {
+  await roomInWindow();
   const org = await newActor('rate', 'Org');
   const trip = await newTrip(org);
   const inv = await invited(org, trip.id);

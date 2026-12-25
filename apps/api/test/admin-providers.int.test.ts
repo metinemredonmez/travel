@@ -22,6 +22,7 @@ import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
 import { stubBooking, ViatorStub } from './support/viator-stub.js';
 import { testMonitor } from './support/integrations.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi-admin.yaml'));
 const run = Date.now().toString(36);
@@ -290,6 +291,7 @@ test('fiyat, satıştan kalkma ve satış bildirimi panelde görünür; süresi 
 });
 
 test('hız sınırı: bir kişi dakikada 20 istekten fazlasını yazamaz (RES-01)', async () => {
+  await roomInWindow(10, 60);
   let last = 0;
   for (let i = 0; i < 21; i++) last = (await no(support, 'POST', 'providers/viator/requests', { kind: 'price', productId: PARTNER })).status;
   assert.equal(last, 429);

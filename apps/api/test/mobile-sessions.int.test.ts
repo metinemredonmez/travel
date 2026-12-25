@@ -18,6 +18,7 @@ import { CSRF_HEADER } from '../src/platform/csrf.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { MOBILE_TEST_KID, useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 type Auth = Schemas['AuthResult'];
 type Pair = Schemas['TokenPair'];
@@ -304,6 +305,7 @@ test('yenileme (SES-05): token döner; aynı anda iki yenileme aynı ardılı al
 });
 
 test('yenileme toleransı sınırlıdır: 10 saniyeden sonra kullanılmış token tekrarı aileyi kapatır; aile başına dakikada sınır', async () => {
+  await roomInWindow(10, 60);
   const userId = await seedUser('pencere');
   const { tokens } = await mobileLogin('pencere');
   const next = await refresh(tokens.refreshToken);

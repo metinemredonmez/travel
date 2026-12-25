@@ -11,6 +11,7 @@ import { type CaptchaStub, startCaptchaStub } from './support/captcha-stub.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const ORIGIN = 'http://127.0.0.1:3000';
@@ -113,6 +114,7 @@ after(async () => {
 });
 
 test('AUT-02: başkası kotayı doldursa da kurban geçerli CAPTCHA ile kod alır; CAPTCHA\'sız 429; tavan aşılınca 429 rate-limited', async () => {
+  await roomInWindow();
   const victim = `kurban.${run}@example.test`;
   await exhaust(turnstile, victim);
   assertProblem(await requestCode(turnstile, victim), 429, 'captcha-required', 'auth-otp-email');
@@ -137,6 +139,7 @@ test('AUT-02: başkası kotayı doldursa da kurban geçerli CAPTCHA ile kod alı
 });
 
 test('AUT-05: token bir kez değerlendirilir; yanlış token da tüketilir; paralel iki istekte yalnız biri geçer; olayda token yok', async () => {
+  await roomInWindow();
   const email = `tekrar.${run}@example.test`;
   // Token'lar koşuya özgü: yeniden kullanılan veritabanında önceki koşuların olayları süzgece takılmaz.
   const bad = `bad-1-${run}`;
@@ -180,6 +183,7 @@ test('AUT-05: token bir kez değerlendirilir; yanlış token da tüketilir; para
 });
 
 test('Turnstile: hostname ya da action eşleşmezse geçmez; sağlayıcı arızası 503 ve kod üretmez; sağlayıcının tekrar kodu reddedilir', async () => {
+  await roomInWindow();
   const email = `alanlar.${run}@example.test`;
   await exhaust(turnstile, email);
   assertProblem(await requestCode(turnstile, email, { captchaToken: 'host-1' }), 429, 'captcha-required');
@@ -194,6 +198,7 @@ test('Turnstile: hostname ya da action eşleşmezse geçmez; sağlayıcı arıza
 });
 
 test('AUT-02 ortak NAT: IP sınırında token CSRF ve gövde doğrulandıktan sonra değerlendirilir; iki boyut aşılınca bir kez sorulur', async () => {
+  await roomInWindow();
   const a = `nat.a.${run}@example.test`;
   const b = `nat.b.${run}@example.test`;
   const c = `nat.c.${run}@example.test`;
@@ -218,6 +223,7 @@ test('AUT-02 ortak NAT: IP sınırında token CSRF ve gövde doğrulandıktan so
 });
 
 test('hCaptcha: form gövdesinde sır, token ve site anahtarı, IP yok; sağlayıcının tekrar kodu reddedilir', async () => {
+  await roomInWindow();
   const email = `hcaptcha.${run}@example.test`;
   await exhaust(hcaptcha, email);
   const passed = await requestCode(hcaptcha, email, { captchaToken: 'ok-h' });
@@ -231,6 +237,7 @@ test('hCaptcha: form gövdesinde sır, token ve site anahtarı, IP yok; sağlay�
 });
 
 test('hCaptcha akış bağı (D2-05; AUT-05, TOK-02): giriş widget\'ının token\'ı geçer; katılım widget\'ında alınan token giriş kodunda reddedilir', async () => {
+  await roomInWindow();
   const email = `hakis.${run}@example.test`;
   await exhaust(hcaptcha, email);
   const foreign = `ok-x-${run}@trip_join`;
@@ -244,6 +251,7 @@ test('hCaptcha akış bağı (D2-05; AUT-05, TOK-02): giriş widget\'ının toke
 });
 
 test('AUT-05 iki api örneği: aynı token iki örneğe aynı anda gelir; yalnız biri geçer, sağlayıcıya bir kez gider', async () => {
+  await roomInWindow();
   const a = `ornek.a.${run}@example.test`;
   const b = `ornek.b.${run}@example.test`;
   await exhaust(turnstile, a);
@@ -256,6 +264,7 @@ test('AUT-05 iki api örneği: aynı token iki örneğe aynı anda gelir; yalnı
 });
 
 test('sağlayıcı kapalıyken (local/ci varsayılanı) token sınırı aşmaz; sağlayıcıya istek gitmez', async () => {
+  await roomInWindow();
   const email = `kapali.${run}@example.test`;
   await exhaust(disabled, email);
   const before = stub.calls.length;

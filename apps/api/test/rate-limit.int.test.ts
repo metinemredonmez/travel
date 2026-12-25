@@ -13,6 +13,7 @@ import { DATABASE } from '../src/platform/tokens.js';
 import { asOwner, migrateTestDb } from './support/db.js';
 import { useTestEnv } from './support/env.js';
 import { loadSpec, responseValidator } from './support/openapi.js';
+import { roomInWindow } from './support/rate-window.js';
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
 const opened: NestExpressApplication[] = [];
@@ -40,6 +41,7 @@ after(async () => {
 });
 
 test('sınıf sınırı aşılınca 429 rate-limited; başlıklar ve gövde spec’e uyar; olay pencere başına bir kez', async () => {
+  await roomInWindow();
   const since = new Date();
   const base = await start({ RATE_LIMIT_OVERRIDES: JSON.stringify({ read: [{ limit: 3, windowSeconds: 3600 }] }) });
   const remaining: string[] = [];
@@ -121,6 +123,7 @@ test('RATE_LIMIT_OVERRIDES staging/prod profilinde başlangıcı durdurur', asyn
 });
 
 test('NET-03: istemcinin yazdığı X-Forwarded-For, Forwarded ve X-Real-IP kota anahtarını değiştirmez (güvenilir vekil yok)', async () => {
+  await roomInWindow();
   const r = new Redis(process.env.VALKEY_URL_TEST as string);
   await r.flushdb();
   r.disconnect();
@@ -145,6 +148,7 @@ test('NET-03: istemcinin yazdığı X-Forwarded-For, Forwarded ve X-Real-IP kota
 });
 
 test('D5-02: bağlantı tokenıyla çalışan onay ve çıkma sınıfları kimlikten bağımsız IP başına sayılır; aynı IP’den farklı oturumlar yeni kota açmaz', async () => {
+  await roomInWindow();
   for (const cls of ['waitlist-confirm', 'marketing-unsubscribe']) assert.equal(DEFAULT_POLICIES[cls]?.keyBy, 'ip', cls);
   const confirm = DEFAULT_POLICIES['waitlist-confirm'];
   const user = { kind: 'user' as const, userId: '0190a000-0000-7000-8000-0000000000d2', sessionId: 's', authenticatedAt: new Date() };
