@@ -2999,6 +2999,11 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 - Rolsüz admin (ilk SSO girişinde JIT kaydı): yalnız `x-admin-allow-roleless` işaretli üç işlem (CSRF token'ı, oturumum, çıkış). Genel bakış dahil diğer uçlarda 403 `forbidden`. İlk `admin` rolü operatör komutuyla (`admin-grant`) bir kez verilir.
 - MFA kanıtı ID token'daki `amr` (varsayılan `mfa`) ya da yapılandırılmış `acr` değeridir; yoksa giriş 401 `mfa-required`, kayıt açılmaz.
 - Yeniden doğrulama: `prompt=login` ve `max_age=0`; dönüşte aynı IdP hesabı ve girişimden sonraki `auth_time` gerekir. Başka hesap ya da eski `auth_time` reddedilir, oturum açık kalır. 5 dakika geçerlidir.
+- **Google Workspace (G-27, 25.12.2026).** Kaynaklar (erişim 25.12.2026): [Google security bundle](https://developers.google.com/identity/siwg/security-bundle), [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect).
+  - Google `amr` ve `auth_time`'ı yalnız `claims` ile istenirse ve istemcinin ayarında açıksa verir; uygulamanın yayımlanmış ve doğrulanmış olması gerekir. Yetki isteği ikisini de ister (`ADMIN_OIDC_ESSENTIAL_CLAIMS`; Google'da varsayılan). Gelmezse giriş `mfa-required` ile kapalı kalır.
+  - `ADMIN_OIDC_HOSTED_DOMAIN` Google'da zorunludur, yoksa panel süreci başlamaz. Yalnız imzalı ID token'daki `hd` sayılır; e-postanın alan adı kanıt değildir. Eşleşmeyen hesap 401 alır, kayıt açılmaz.
+  - **Sınır:** Google, hesap için yeniden doğrulama isteğini desteklemediğini yazıyor; `prompt=login` ve `max_age` belgede yok. Dönen `auth_time` eski kalırsa yeniden doğrulama reddedilir. Yani kurumsal SSO'yla giren bir yönetici Google'da hassas işlemi yapamaz (güvenli yönde kapalı). Panelin kendi "Google ile giriş" yolu (ADM-16) bu sorunu yaşamaz: `hd` denetimi ve panelin kendi doğrulayıcı kodu vardır.
+  - Gerçek Google hesabıyla denenmedi (**test edilmedi**); yerel taklit IdP ile sınandı.
 - Sorgu parametreleri kapalı listedir: tanımsız parametre 422 (oturum uçlarına da `422` yanıtı eklendi).
 
 **Şifreli giriş: arka uç (ADM-S dilim A, 21.12.2026):**

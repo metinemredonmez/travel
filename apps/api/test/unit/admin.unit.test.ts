@@ -94,6 +94,31 @@ test('admin yapılandırması: yarım ADMIN_OIDC_* ayarında süreç başlamaz v
   assert.equal(loadAdminConfig(env({ ...OIDC_OFF, ADMIN_OIDC_SCOPE: 'openid email' })).oidc, null);
 });
 
+test('admin yapılandırması: Google ile kurumsal giriş tek alan adı ister, MFA ve zaman iddialarını kendisi ister (G-27, AUT-01, EXC-01)', () => {
+  const plain = loadAdminConfig(env()).oidc;
+  assert.deepEqual([plain?.essentialClaims, plain?.hostedDomain], [[], null]);
+  const google = {
+    APP_PROFILE: 'prod',
+    DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal:5432/travel?sslmode=verify-full',
+    VALKEY_URL: 'rediss://valkey.internal:6380',
+    ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com',
+    MEDIA_STORE_DIR: '/var/lib/ornek/media',
+    ADMIN_OIDC_ISSUER: 'https://accounts.google.com/',
+    ADMIN_OIDC_AUTHORIZATION_ENDPOINT: 'https://accounts.google.com/o/oauth2/v2/auth',
+    ADMIN_OIDC_TOKEN_ENDPOINT: 'https://oauth2.googleapis.com/token',
+    ADMIN_OIDC_JWKS_URI: 'https://www.googleapis.com/oauth2/v3/certs',
+  };
+  assert.throws(() => loadAdminConfig(env(google)), /ADMIN_OIDC_HOSTED_DOMAIN gerekli/);
+  assert.throws(() => loadAdminConfig(env({ ...google, ADMIN_OIDC_HOSTED_DOMAIN: ' ' })), /ADMIN_OIDC_HOSTED_DOMAIN gerekli/);
+  const c = loadAdminConfig(env({ ...google, ADMIN_OIDC_HOSTED_DOMAIN: ' Ornek.com.tr ' })).oidc;
+  assert.deepEqual([c?.essentialClaims, c?.hostedDomain, c?.issuers], [['amr', 'auth_time'], 'ornek.com.tr', ['https://accounts.google.com']]);
+  for (const bad of ['ornek', '*.ornek.com', 'a@ornek.com', 'ornek.com,ornek.com.tr']) {
+    assert.throws(() => loadAdminConfig(env({ ADMIN_OIDC_HOSTED_DOMAIN: bad })), /Geçersiz ADMIN_OIDC_HOSTED_DOMAIN/, bad);
+  }
+  assert.throws(() => loadAdminConfig(env({ ADMIN_OIDC_ESSENTIAL_CLAIMS: 'amr,email' })), /Geçersiz ADMIN_OIDC_ESSENTIAL_CLAIMS/);
+  assert.deepEqual(loadAdminConfig(env({ ADMIN_OIDC_ESSENTIAL_CLAIMS: 'acr' })).oidc?.essentialClaims, ['acr']);
+});
+
 const EMAIL_KEYS = {
   EMAIL_SECRET_KEK: secret(),
   EMAIL_SECRET_KEK_VERSION: '1',

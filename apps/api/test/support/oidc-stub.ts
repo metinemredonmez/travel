@@ -62,6 +62,8 @@ export class OidcStub {
    * yoksa token ucu `code_verifier` beklemez (gönderilirse reddeder). Varsayılan boş: her sağlayıcıda PKCE zorunlu.
    */
   readonly pkceOptional = new Set<StubProvider>();
+  /** Google gibi davranan sağlayıcılar: `amr` ve `auth_time` yalnız yetki isteğindeki `claims` ile istenmişse verilir. */
+  readonly claimsOnRequest = new Set<StubProvider>();
 
   private readonly keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
   private readonly codes = new Map<string, CodeEntry>();
@@ -119,6 +121,10 @@ export class OidcStub {
       ...(input.emailVerified === undefined ? (input.email ? { email_verified: true } : {}) : { email_verified: input.emailVerified }),
       ...input.claims,
     });
+    if (this.claimsOnRequest.has(provider)) {
+      const asked = JSON.parse(q.get('claims') ?? '{}') as { id_token?: Record<string, { essential?: boolean }> };
+      for (const name of ['amr', 'auth_time']) if (asked.id_token?.[name]?.essential !== true) delete claims[name];
+    }
     const code = `code-${provider}-${++this.seq}-${Math.random().toString(36).slice(2)}`;
     this.codes.set(code, { provider, challenge, redirectUri, idToken: this.idToken(provider, claims, input.header, input.signWith) });
     return code;

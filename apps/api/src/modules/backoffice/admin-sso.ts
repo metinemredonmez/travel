@@ -4,6 +4,8 @@
 //   girişim kimliği ve çerezdeki bağlama değerinden admin pepper'ıyla türetilir. Kod tek kez değiştirilir.
 // - TOK-01, TOK-02: ID token RS256, `iss`/`aud`/`exp`/`iat`/`nonce` sunucuda (platform/oidc-protocol.ts).
 // - AUT-01: MFA IdP'de zorunlu ve burada `amr`/`acr` ile doğrulanır; kanıt yoksa 401 `mfa-required`, oturum açılmaz.
+// - G-27 (Google Workspace): `amr` ve `auth_time` yetki isteğinde `claims` ile istenir; gelmezse yukarıdaki kural reddeder.
+//   Alan adı kısıtı varsa imzalı `hd` eşleşmeden kayıt açılmaz: yoksa MFA'lı her Google hesabı rolsüz kayıt açardı.
 // - AZ-05: admin kaydı yoksa rolsüz oluşturulur (JIT); rolü yalnız ilk kurulum komutu ya da (ADM-07) ikinci admin onayı
 //   verir. IdP grubu yalnız kapıdır; rol uygulamada tutulur.
 // - SES-02: girişte her zaman yeni oturum; eskisi aynı transaction'da iptal.
@@ -24,6 +26,7 @@ import {
   b64url,
   exchangeCode,
   type IdTokenClaims,
+  inHostedDomain,
   JwksCache,
   OidcError,
   pkceChallenge,
@@ -164,6 +167,8 @@ export class AdminSso {
         codeChallenge: pkceChallenge(verifier),
         scope: provider.scope,
         forceLogin: purpose === 'reauth',
+        essentialClaims: provider.essentialClaims,
+        ...(provider.hostedDomain === null ? {} : { hostedDomain: provider.hostedDomain }),
         ...(purpose === 'login' && loginHint !== undefined ? { loginHint } : {}),
       }),
       expiresAt: row.expires_at.toISOString(),
@@ -222,6 +227,10 @@ export class AdminSso {
       await this.finish(this.db, input.attemptId, 'failed');
       void this.security.emit({ type: 'auth.admin_sso.failed', severity: 'medium', decision: 'deny', reasonCode: 'mfa_missing' });
       throw new ProblemException(Problems.mfaRequired());
+    }
+    if (provider.hostedDomain !== null && !inHostedDomain(claims, provider.hostedDomain)) {
+      await this.finish(this.db, input.attemptId, 'failed');
+      throw this.failed('hosted_domain', req.admin ?? null);
     }
     const email = claims.email?.trim().toLowerCase() ?? '';
     if (email.length < 3 || email.length > 254 || !email.includes('@')) {

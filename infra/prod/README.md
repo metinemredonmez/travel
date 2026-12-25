@@ -143,6 +143,8 @@ Bunlar boşken ilgili süreç başlamaz; uygulama eksik ayarla açılmayı redde
 | `api.env`, `admin.env` | `TRUSTED_PROXY_ADDRESSES` | Güvenilen vekillerin adresleri, virgülle (G-101). `setup.sh env` `127.0.0.1,::1` yazar (nginx aynı makinede); önceki sürümle kurulmuş sunucuda satır yoksa ekler, bilerek boş bırakılmış satıra dokunmaz. `X-Forwarded-For` yalnız bu adreslerden gelen bağlantıda ve tek değerse kullanılır. Boşken başlık yok sayılır ve süreç başlangıçta uyarır (nginx arkasında adres başına sınırlar tek kovaya düşer); geçersiz IP'de süreç başlamaz |
 | `admin.env` | `ADMIN_REGISTER_EMAIL_DOMAINS` | Panelden kayıt olunabilecek e-posta alan adları, virgülle. Üretimde boşken kayıt kapalı; hesabı `yonetici ac` açar |
 | `admin.env` | `ADMIN_OIDC_*` (altı değer) | Kurumsal kimlik sağlayıcının OIDC istemcisi (Karar 15, G-27). Altısı birden ya da hiçbiri; yarım ayarda panel başlamaz. Boşken yalnız kullanıcı adı ve şifreyle giriş |
+| `admin.env` | `ADMIN_OIDC_HOSTED_DOMAIN` | Yalnız bu Google Workspace alan adının hesapları girebilir. Sağlayıcı Google ise zorunlu: boşken panel başlamaz (G-27) |
+| `admin.env` | `ADMIN_OIDC_ESSENTIAL_CLAIMS` | Kimlik sağlayıcıdan istenen iddialar: `amr`, `auth_time`, `acr`. Google'da varsayılan `amr,auth_time`, diğerlerinde boş |
 
 `EMAIL_SECRET_KEK`, `EMAIL_SECRET_KEK_VERSION` ve `EMAIL_ADDRESS_HMAC_KEY` admin.env'e `setup.sh env` ile worker'ınkiyle aynı değerden yazılır (ADM-14: panel kayıt ve yenileme bağlantısını worker'ın açabileceği biçimde şifreler). Önceki sürümle kurulmuş sunucuda `setup.sh env` eksik satırları ekler, var olanlara dokunmaz; sır komut satırına düşmez.
 

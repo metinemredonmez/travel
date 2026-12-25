@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import {
   appleClientSecret,
   authorizationUrl,
+  inHostedDomain,
   JwksCache,
   OidcError,
   pkceChallenge,
@@ -139,6 +140,21 @@ test('yetkilendirme adresi (panel Google / Apple, ADM-16): prompt ve hd yalnız 
   assert.deepEqual([forced.get('prompt'), forced.get('max_age')], ['login', '0']);
   const plain = new URL(authorizationUrl(google, { ...base, hostedDomain: '' })).searchParams;
   assert.deepEqual([plain.has('prompt'), plain.has('hd'), plain.has('code_challenge'), plain.has('code_challenge_method')], [false, false, false, false]);
+});
+
+test('yetkilendirme adresi: istenen iddialar tek `claims` parametresinde, essential olarak; verilmezse gönderilmez (G-27)', () => {
+  const base = { redirectUri: 'https://panel.ornek.app/giris/donus', state: 's', nonce: 'n', codeChallenge: 'c' };
+  const q = new URL(authorizationUrl(google, { ...base, essentialClaims: ['amr', 'auth_time'] })).searchParams;
+  assert.deepEqual(JSON.parse(q.get('claims') ?? ''), { id_token: { amr: { essential: true }, auth_time: { essential: true } } });
+  assert.equal(new URL(authorizationUrl(google, { ...base, essentialClaims: [] })).searchParams.has('claims'), false);
+  assert.equal(new URL(authorizationUrl(google, base)).searchParams.has('claims'), false);
+});
+
+test('Workspace alan adı: yalnız imzalı `hd` tam eşleşirse; alt alan adı, boş değer ve benzer ad geçmez (G-27)', () => {
+  assert.equal(inHostedDomain({ hostedDomain: 'Ornek.com.tr' }, 'ornek.com.tr'), true);
+  for (const hd of [null, '', 'alt.ornek.com.tr', 'ornek.com', 'ornek.com.tr.example.com']) {
+    assert.equal(inHostedDomain({ hostedDomain: hd }, 'ornek.com.tr'), false, String(hd));
+  }
 });
 
 test('Apple istemci sırrı: ES256 + kid; iss takım, sub istemci, aud Apple, 5 dakika', () => {

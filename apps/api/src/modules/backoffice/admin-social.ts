@@ -34,6 +34,7 @@ import {
   b64url,
   exchangeCode,
   type IdTokenClaims,
+  inHostedDomain,
   JwksCache,
   OidcError,
   pkceChallenge,
@@ -217,7 +218,7 @@ export class AdminSocialLogin {
     }
     // Google `hd`: yalnız ID token'daki iddia kapı sayılır (istekteki `hd` arayüz ipucudur).
     const domain = configured.hostedDomain;
-    if (domain !== null && claims.hostedDomain?.toLowerCase() !== domain.toLowerCase()) {
+    if (domain !== null && !inHostedDomain(claims, domain)) {
       await this.close(this.db, cookie.attemptId);
       throw this.failed('google', 'hosted_domain');
     }

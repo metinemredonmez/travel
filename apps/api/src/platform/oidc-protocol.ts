@@ -99,6 +99,11 @@ export function authorizationUrl(
     prompt?: string;
     /** Google `hd`: yalnız hesap seçicisini daraltır; erişim kararı ID token'daki `hd` iddiasıyla verilir. */
     hostedDomain?: string;
+    /**
+     * ID token'da istenen iddialar (OIDC Core §5.5 `claims`, `essential`). Google `amr` ve `auth_time`'ı yalnız istenirse
+     * verir. İstemek kanıt değildir: gelmeyen iddia girişte yine reddedilir (AUT-01).
+     */
+    essentialClaims?: readonly string[];
   },
 ): string {
   const url = new URL(provider.authorizationEndpoint);
@@ -124,6 +129,9 @@ export function authorizationUrl(
   }
   if (p.loginHint !== undefined && p.loginHint !== '') q.set('login_hint', p.loginHint);
   if (p.hostedDomain !== undefined && p.hostedDomain !== '') q.set('hd', p.hostedDomain);
+  if (p.essentialClaims !== undefined && p.essentialClaims.length > 0) {
+    q.set('claims', JSON.stringify({ id_token: Object.fromEntries(p.essentialClaims.map((c) => [c, { essential: true }])) }));
+  }
   return url.toString();
 }
 
@@ -305,6 +313,11 @@ export interface IdTokenClaims {
   name: string | null;
   /** Google `hd` (Workspace alan adı); yoksa null. Admin Google girişinde alan adı kısıtı (ADM-16). */
   hostedDomain: string | null;
+}
+
+/** Workspace alan adı kapısı: yalnız imzalı ID token'daki `hd` sayılır; e-postanın alan adı kanıt değildir. */
+export function inHostedDomain(claims: Pick<IdTokenClaims, 'hostedDomain'>, domain: string): boolean {
+  return claims.hostedDomain?.toLowerCase() === domain.toLowerCase();
 }
 
 /** `amr`: en çok 10 öğe, her biri 1–64 karakterlik basılabilir ASCII; biçim dışı değer MFA kanıtı sayılmaz. */

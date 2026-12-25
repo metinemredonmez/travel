@@ -462,6 +462,8 @@ ADMIN_OIDC_CLIENT_SECRET=
 ADMIN_OIDC_AUTHORIZATION_ENDPOINT=
 ADMIN_OIDC_TOKEN_ENDPOINT=
 ADMIN_OIDC_JWKS_URI=
+# Google Workspace seçilirse zorunlu: yalnız bu alan adının hesapları girebilir (ör. ornek.com.tr).
+ADMIN_OIDC_HOSTED_DOMAIN=
 EOF
   write_env web.env 0640 "$APP_NAME" <<EOF
 API_INTERNAL_URL=http://127.0.0.1:$API_PORT

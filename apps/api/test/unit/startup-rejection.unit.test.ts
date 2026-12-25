@@ -4,8 +4,10 @@
 // sırrın değerini taşımaz (log ve CI çıktısı).
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { isPublicExampleValue, loadConfig } from '../../src/platform/config.js';
+import { parseEnv } from 'node:util';
+import { isPublicExampleValue, loadConfig, loadWorkerConfig } from '../../src/platform/config.js';
 import { useTestEnv } from '../support/env.js';
 
 const SECRET_KEYS = [
@@ -48,6 +50,14 @@ function rejection(env: Record<string, string | undefined>): Error {
   }
   assert.fail('yapılandırma kabul edildi');
 }
+
+test('yerel kurulum: `.env.example` olduğu gibi kopyalanınca api ve worker başlar (G-45)', () => {
+  // Derlenmiş test `dist/test/unit` altında çalışır; kök beş üsttedir. Kişinin kendi `.env` dosyası okunmaz.
+  const template = parseEnv(readFileSync(new URL('../../../../../.env.example', import.meta.url), 'utf8'));
+  assert.equal(loadConfig({ ...template }).profile, 'local');
+  assert.equal(loadWorkerConfig({ ...template }).profile, 'local');
+  for (const key of SECRET_KEYS) assert.ok(isPublicExampleValue(template[key] ?? ''), `${key}: şablonda yalnız örnek değer durur`);
+});
 
 test('olumlu kontrol: rastgele sırlarla prod ve staging başlar', () => {
   assert.equal(loadConfig(prodEnv()).profile, 'prod');

@@ -943,6 +943,10 @@ export interface AdminOidcConfig {
    */
   mfaAmr: string[];
   mfaAcr: string[];
+  /** Yetki isteğinde `claims` ile istenen ID token iddiaları (G-27). Google'da varsayılan `amr` ve `auth_time`. */
+  essentialClaims: string[];
+  /** Google Workspace alan adı: ID token'daki `hd` buna eşit olmalı. Google'da zorunlu; diğer IdP'lerde null olabilir. */
+  hostedDomain: string | null;
 }
 
 export interface AdminConfig {
@@ -1049,15 +1053,16 @@ export type AdminRegistration = { open: false } | { open: true; domains: string[
 
 const DOMAIN_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
+function isDomain(d: string): boolean {
+  const labels = d.split('.');
+  return d.length <= 253 && labels.length >= 2 && labels.every((l) => DOMAIN_LABEL.test(l)) && /^[a-z]{2,63}$/.test(labels.at(-1) ?? '');
+}
+
 function adminRegistration(env: NodeJS.ProcessEnv, profile: AppProfile): AdminRegistration {
   const raw = env.ADMIN_REGISTER_EMAIL_DOMAINS;
   if (raw === undefined || raw.trim() === '') return profile === 'local' || profile === 'ci' ? { open: true, domains: null } : { open: false };
   const domains = raw.split(',').map((v) => v.trim().toLowerCase());
-  const valid = (d: string): boolean => {
-    const labels = d.split('.');
-    return d.length <= 253 && labels.length >= 2 && labels.every((l) => DOMAIN_LABEL.test(l)) && /^[a-z]{2,63}$/.test(labels.at(-1) ?? '');
-  };
-  if (domains.length > 50 || domains.some((d) => !valid(d)) || new Set(domains).size !== domains.length) {
+  if (domains.length > 50 || domains.some((d) => !isDomain(d)) || new Set(domains).size !== domains.length) {
     throw new Error('Geçersiz ADMIN_REGISTER_EMAIL_DOMAINS: virgülle ayrılmış alan adları (ör. ornek.com.tr), en çok 50, tekrarsız');
   }
   return { open: true, domains };
@@ -1115,6 +1120,8 @@ export const ADMIN_OIDC_KEYS = [
   'ADMIN_OIDC_JWKS_URI',
 ] as const;
 
+const GOOGLE_ISSUER = 'https://accounts.google.com';
+
 function adminOidc(env: NodeJS.ProcessEnv, profile: AppProfile): AdminOidcConfig | null {
   const set = ADMIN_OIDC_KEYS.filter((k) => (env[k] ?? '').trim() !== '');
   if (set.length === 0) return null;
@@ -1129,6 +1136,15 @@ function adminOidc(env: NodeJS.ProcessEnv, profile: AppProfile): AdminOidcConfig
   if (/\s/.test(clientSecret)) throw new Error('Geçersiz ADMIN_OIDC_CLIENT_SECRET');
   const scope = tokenList(env.ADMIN_OIDC_SCOPE?.replace(/ /g, ','), ['openid', 'email', 'profile'], 'ADMIN_OIDC_SCOPE');
   if (!scope.includes('openid')) throw new Error('ADMIN_OIDC_SCOPE openid içermeli');
+  const google = issuer === GOOGLE_ISSUER;
+  const essentialClaims = tokenList(env.ADMIN_OIDC_ESSENTIAL_CLAIMS, google ? ['amr', 'auth_time'] : [], 'ADMIN_OIDC_ESSENTIAL_CLAIMS');
+  if (essentialClaims.some((c) => !['amr', 'auth_time', 'acr'].includes(c))) {
+    throw new Error('Geçersiz ADMIN_OIDC_ESSENTIAL_CLAIMS: yalnız amr, auth_time, acr');
+  }
+  const domain = (env.ADMIN_OIDC_HOSTED_DOMAIN ?? '').trim().toLowerCase();
+  if (domain !== '' && !isDomain(domain)) throw new Error('Geçersiz ADMIN_OIDC_HOSTED_DOMAIN: tek alan adı (ör. ornek.com.tr)');
+  // Google bütün Google hesaplarına aynı issuer'la imza atar: alan adı kapısı olmadan her hesap rolsüz kayıt açabilirdi.
+  if (google && domain === '') throw new Error('ADMIN_OIDC_HOSTED_DOMAIN gerekli: Google ile kurumsal giriş yalnız tek Workspace alan adına açılır');
   return {
     name: 'admin',
     clientId,
@@ -1140,6 +1156,8 @@ function adminOidc(env: NodeJS.ProcessEnv, profile: AppProfile): AdminOidcConfig
     scope: scope.join(' '),
     mfaAmr: tokenList(env.ADMIN_OIDC_MFA_AMR, ['mfa'], 'ADMIN_OIDC_MFA_AMR'),
     mfaAcr: tokenList(env.ADMIN_OIDC_MFA_ACR, [], 'ADMIN_OIDC_MFA_ACR'),
+    essentialClaims,
+    hostedDomain: domain === '' ? null : domain,
   };
 }
 
