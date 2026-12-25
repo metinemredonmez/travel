@@ -294,6 +294,8 @@ test('yeniden açma (PRD §6.3): gerekçeyle; eski karar saklanır; yeni karar i
   assert.deepEqual((await asOwner<{ n: string }>('SELECT count(*)::text AS n FROM trips.trip_decision WHERE trip_id = $1', [p.trip.id]))[0], { n: '1' });
 
   // Gerekçesiz yeniden açma 422; gerekçeyle plan `planning`e döner, güncel karar boşalır, eski karar saklanır.
+  // Sayaç yanıttan sonra yazılır; başlangıç değeri kilitlemenin yazımı bitince okunur (CI'da yarışıyordu).
+  await app.get(Analytics).idle();
   const reopened0 = await analyticsCount('trip_reopened');
   const decided0 = await analyticsCount('trip_decided');
   const noReason = await call<Trip & ProblemBody>('POST', `/v1/trips/${p.trip.id}/status`, p.org, { to: 'planning', version: first.trip.version });

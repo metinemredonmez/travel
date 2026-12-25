@@ -114,6 +114,7 @@ test('dış bağlantılar: doğrudan bağlantı etiketiyle; affiliate partner ve
 
 test('/r: WhatsApp hazır mesajıyla 302; önbelleğe alınmaz, Referer gitmez; tıklama anonim ve kişisel verisiz kaydedilir', async () => {
   const before = (await clicks(S.linkBungalowWhatsapp)).length;
+  await app.get(Analytics).idle();
   const counted = await analyticsCount('outbound_clicked', 'surface=place_page');
   const d = await detail(S.placeBungalow);
   const res = await follow(channel(d, 'whatsapp').redirectUrl as string);
