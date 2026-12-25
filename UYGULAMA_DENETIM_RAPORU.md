@@ -2553,9 +2553,10 @@ Yatay taşma yok; konsolda beklenmeyen hata yok. Görüntüler: `docs/denetim/20
 
 ### Bulunan ve düzeltilen
 
-- **S10'un ilk CI koşusu kırmızıydı** (`285a311`): uçtan uca testin 12 adımından ikisi GitHub'ın Linux makinesinde düştü; bu bilgisayarda geçiyordu.
+- **S10'un ilk CI koşusu kırmızıydı** (`285a311`): uçtan uca testin 12 adımından ikisi GitHub'ın Linux makinesinde düştü; bu bilgisayarda geçiyordu. Neden, Linux'un daha geniş sistem yazı tipi.
 - **Gerçek hata:** hesap sayfasında uzun e-posta adresi satır kırmıyor, dar telefonda sayfayı yana itiyordu. Düzeltildi. Aynı hata uzun plan adı, kişi adı ve notla 16 sayfada, 320 ve 390 pikselde arandı; çıkmadı. Erişilebilirlik testi artık uzun adresle ve geniş yazı tipiyle ölçüyor.
-- **Test eksiği (olası neden):** harita "Yeniden dene" düğmesine tıklama, düğme henüz yer değiştirirken gidiyordu. Bu bilgisayarda yeniden üretilemedi. Tıklama artık öğe durana kadar bekliyor ve üstü kapalıysa açık bir hatayla düşüyor.
+- **İkinci gerçek hata:** harita yüklenemediğinde çıkan "Yeniden dene" düğmesinin üstüne, geniş yazı tipinde "© OpenStreetMap" bağlantısı biniyordu; kişi düğme yerine başka siteye giderdi. İlk tahmin (düğme kayıyor) yanlıştı, `7b97ab2`'nin CI koşusu da bu yüzden kırmızı oldu; tıklamaya eklenen "üstü kapalı mı" denetimi nedeni gösterdi. Uyarı haritanın sol üstüne alındı.
+- **Aynı sürprizin önü:** uçtan uca testin tamamı `E2E_WIDE_FONT=1` ile bu bilgisayarda da geniş yazı tipinde koşar; 12/12 geçti.
 
 ### Yarım ya da bekleyen
 

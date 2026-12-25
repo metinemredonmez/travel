@@ -59,6 +59,8 @@ test('harita altlığı gelmese de işaret seçilir ve yeniden denenir', async (
   const page = await person(PHONE);
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `const real = window.fetch; window.fetch = (u, i) => (String(u).includes('/harita/') && !window.__acik ? Promise.reject(new TypeError('ağ yok')) : real(u, i));` });
   await page.goto('/tesisler/01900000-0000-7000-8000-000000000f01');
+  // Geniş yazı tipinde de uyarı, kaynak bağlantısının altında kalmaz.
+  await page.eval(`(() => { const s = new CSSStyleSheet(); s.replaceSync('* { font-family: Verdana, "DejaVu Sans", sans-serif !important }'); document.adoptedStyleSheets = [s]; })()`);
   await page.eval(`document.querySelector('.st-map').scrollIntoView({ block: 'center' })`);
   await page.appears('button', 'Yeniden dene');
   assert.ok(await page.eval(`(() => { const r = document.querySelector('.st-pin').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.st-pin') !== null; })()`), 'işaretin üstü kapalı');

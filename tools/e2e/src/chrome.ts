@@ -131,6 +131,8 @@ export class Page {
     await Promise.all(['Page.enable', 'Runtime.enable', 'Log.enable', 'Network.enable', 'DOM.enable', 'Accessibility.enable'].map((m) => this.send(m)));
     // Birden çok kişi aynı anda açıktır; arkada kalan pencere de önde gibi çizilir (görünürlük ve odak olayları işler).
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    // Sistem yazı tipi makineye göre değişir (Linux'ta daha geniş); bu ayar o genişliği her yerde dener.
+    if (process.env.E2E_WIDE_FONT) await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `{ const s = new CSSStyleSheet(); s.replaceSync('* { font-family: Verdana, "DejaVu Sans", sans-serif !important }'); document.adoptedStyleSheets = [s]; }` });
     await this.view(view);
   }
 
