@@ -71,7 +71,9 @@ module.exports.image = async () => {
   const status = fs.readFileSync('/proc/self/status', 'utf8');
   expect('kullanıcı', os.userInfo().username, 'ornek-image');
   expect('sır', Object.keys(process.env).filter((k) => /DATABASE|KEY|PEPPER|KEK|PASSWORD|VALKEY/.test(k)), []);
-  expect('ağ arayüzü', Object.values(os.networkInterfaces()).flat().filter((a) => !a.internal).length, 0);
+  // Arayüz listesi /proc'tan: netlink soketi bu birimde kapalıdır.
+  const links = fs.readFileSync('/proc/net/dev', 'utf8').split('\n').slice(2).map((l) => l.split(':')[0].trim()).filter((l) => l !== '');
+  expect('ağ arayüzü', links, ['lo']);
   expect('yerel servisler', await connects('127.0.0.1'), false);
   expect('dış adres', await connects(fs.readFileSync(`${APP}/ip.txt`, 'utf8').trim()), false);
   expect('worker soketi', await opens(IMAGE_SOCKET), false);

@@ -37,6 +37,7 @@ echo 'MAIL_FROM="Örnek Ad <no-reply@ornek.test>"' >>/etc/ornek/worker.env
 
 # Depo, sunucudaki yerine bağlanır; sahibi derleme kullanıcısı. Sonra dört sürecin yerine deneme kodu konur.
 mount --bind "$REPO" "$APP"
+trap 'umount "$APP" || true; chown -R "${SUDO_UID:-0}:${SUDO_GID:-0}" "$REPO"; chmod 0755 "$REPO"' EXIT
 chown -R ornek:ornek "$APP"
 chmod 0750 "$APP"
 install -D -m 0755 "$(command -v node)" /opt/ornek/node/bin/node
@@ -109,6 +110,8 @@ image_log="$(journalctl -o cat --no-pager -u 'ornek-image@*')"
 check "görsel birimi: içinden bütün denetimler" grep -q '^SONUC image hata=0 ' <<<"$image_log"
 check "görsel birimi: bellek tavanını çekirdek uygular" bash -c '! grep -q "tavan yok" <<<"$1" && grep -qi "oom" <<<"$1"' _ "$image_log"
 check "worker ayakta" systemctl is-active ornek-worker
+rm -r "/etc/systemd/system/ornek-image@.service.d"
+systemctl daemon-reload
 
 # E-posta taşıyıcısı `sendmail` olunca yalnız worker'ın birimi değişir.
 sed -i 's/^MAIL_TRANSPORT=.*/MAIL_TRANSPORT=sendmail/' /etc/ornek/worker.env
