@@ -134,7 +134,7 @@ export class SavedOrigins {
     } catch (err) {
       if (violates(err, '23514', 'saved_origin_limit_ck')) {
         throw new ProblemException(
-          Problems.resourceLimitReached('saved_origins', `En çok ${SAVED_ORIGIN_LIMIT} kayıtlı çıkış noktası tutabilirsiniz.`),
+          Problems.resourceLimitReached('saved_origins', `En çok ${SAVED_ORIGIN_LIMIT} kayıtlı çıkış noktası tutabilirsin.`),
         );
       }
       if (violates(err, '23505', 'saved_origin_label_uq')) {

@@ -61,8 +61,8 @@ export function dateLabel(start: string, end: string): string {
 /** Tarih seçeneği (AC1): başlangıç bugün ya da sonrası, en çok bir yıl ileride; bitiş başlangıçtan önce değil. */
 export function dateOptionErrors(input: { startDate: string; endDate: string }, today: string, pointer: string): FieldError[] {
   const errors: FieldError[] = [];
-  if (!validDate(input.startDate)) errors.push(fieldError(`${pointer}/startDate`, 'format', 'Geçerli bir tarih girin.'));
-  if (!validDate(input.endDate)) errors.push(fieldError(`${pointer}/endDate`, 'format', 'Geçerli bir tarih girin.'));
+  if (!validDate(input.startDate)) errors.push(fieldError(`${pointer}/startDate`, 'format', 'Geçerli bir tarih gir.'));
+  if (!validDate(input.endDate)) errors.push(fieldError(`${pointer}/endDate`, 'format', 'Geçerli bir tarih gir.'));
   if (errors.length > 0) return errors;
   if (input.startDate < today) errors.push(fieldError(`${pointer}/startDate`, 'min', 'Başlangıç tarihi geçmişte olamaz.'));
   else if (daysBetween(today, input.startDate) > MAX_OPTION_LEAD_DAYS) {
@@ -79,7 +79,7 @@ export function dateOptionErrors(input: { startDate: string; endDate: string }, 
 export function closesAtError(value: string | null | undefined, now: number, pointer = '/closesAt'): FieldError | null {
   if (value === undefined || value === null) return null;
   const ms = RFC3339.test(value) ? Date.parse(value) : Number.NaN;
-  if (Number.isNaN(ms)) return fieldError(pointer, 'format', 'Geçerli bir tarih ve saat girin.');
+  if (Number.isNaN(ms)) return fieldError(pointer, 'format', 'Geçerli bir tarih ve saat gir.');
   if (ms <= now) return fieldError(pointer, 'min', 'Son tarih gelecekte olmalıdır.');
   if (ms > now + MAX_CLOSE_DAYS * 86_400_000) return fieldError(pointer, 'max', `Son tarih en çok ${MAX_CLOSE_DAYS} gün ileride olabilir.`);
   return null;

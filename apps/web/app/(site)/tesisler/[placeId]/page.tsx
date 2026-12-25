@@ -11,6 +11,7 @@ import { OutboundLinks } from '../../radar/plan-parts';
 import { CardPrice, ContactList, KindLine, LicenseBox, PriceLine, type TagLabels, TagList } from '../place-parts';
 import { AskPlace } from './ask-place';
 import { LiveConditions, LiveWeather, NatureAlerts } from './place-live';
+import { GroupPlan } from '../../planlar/group-plan';
 import { ReportPlace } from './report-place';
 
 export const dynamic = 'force-dynamic';
@@ -51,6 +52,7 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
           <a className="st-btn st-quiet" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`} target="_blank" rel="noopener noreferrer">Yol tarifi<span className="st-hidden"> (Google Haritalar, yeni sekmede açılır)</span></a>
           <a className="st-btn st-quiet" href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}`} target="_blank" rel="noopener noreferrer">Haritada gör<span className="st-hidden"> (OpenStreetMap, yeni sekmede açılır)</span></a>
         </p>
+        {place.category === 'accommodation' || place.category === 'activity' ? <GroupPlan option={{ placeId: place.id }} title={place.name} /> : null}
       </div>
       {place.media.length > 0 ? <Gallery items={place.media} name={place.name} /> : null}
       {place.license ? <LicenseBox license={place.license} /> : null}

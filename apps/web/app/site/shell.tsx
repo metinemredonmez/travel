@@ -13,6 +13,7 @@ import { ThemeButton } from './theme-button';
 const NAV = [
   { href: '/radar', label: 'Plan bul' },
   { href: '/tesisler', label: 'Tesisler' },
+  { href: '/planlar', label: 'Planlarım' },
 ] as const;
 
 function Account() {

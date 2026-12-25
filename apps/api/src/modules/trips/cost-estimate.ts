@@ -33,7 +33,7 @@ type ManualItem = Schemas['ManualItem'];
 type Component = Schemas['CostComponent'];
 type Warning = Schemas['CostWarning'];
 
-export const COST_ESTIMATE_NOTICE = 'Tahmini tutardır; fiyatı tesisle teyit edin.';
+export const COST_ESTIMATE_NOTICE = 'Tahmini tutardır; fiyatı tesisle teyit et.';
 export const MAX_MANUAL_ITEMS = 20;
 const ITEM_ROUTE = '/v1/trips/{tripId}/cost-estimate/manual-items';
 const LABEL: TextRule = { pointer: '/label', label: 'Kalem adı', min: 1, max: 80, multiline: false };
@@ -271,7 +271,7 @@ export class TripCostEstimates {
     }
     const optionId = query.planOptionId;
     if (optionId !== undefined && (typeof optionId !== 'string' || !UUID_V7_PATTERN.test(optionId))) {
-      errors.push({ pointer: '#/query/planOptionId', code: 'format', detail: 'Geçerli bir seçenek kimliği girin.' });
+      errors.push({ pointer: '#/query/planOptionId', code: 'format', detail: 'Geçerli bir seçenek kimliği gir.' });
     }
     if (errors.length > 0) throw fail(errors);
     return inTrip(this.db, principal, tripId, false, async (trx, { trip, me }) => {
@@ -283,7 +283,7 @@ export class TripCostEstimates {
         if (!snap) {
           throw new ProblemException(
             Problems.invalidState(
-              target?.decisionId ? 'Bu kararın maliyet görüntüsü yok; güncel görünümü kullanın.' : 'Karar kilitli değil; karar anı görüntüsü kilitle oluşur.',
+              target?.decisionId ? 'Bu kararın maliyet görüntüsü yok; güncel görünümü kullan.' : 'Karar kilitli değil; karar anı görüntüsü kilitle oluşur.',
             ),
           );
         }
@@ -310,20 +310,20 @@ export class TripCostEstimates {
       const activities = input.activityParticipants ?? [];
       const errors: FieldError[] = [];
       if (input.mode === 'manual' && units.length === 0) {
-        errors.push({ pointer: '/unitAllocation', code: 'required', detail: 'Elle kombinasyon için en az bir ünite seçin.' });
+        errors.push({ pointer: '/unitAllocation', code: 'required', detail: 'Elle kombinasyon için en az bir ünite seç.' });
       }
       if (input.mode !== 'manual' && input.unitAllocation !== undefined) {
         errors.push({ pointer: '/unitAllocation', code: 'invariant', detail: 'Ünite listesi yalnız elle kombinasyonda gönderilir.' });
       }
       const needsTarget = input.mode === 'manual' || activities.length > 0;
       if (needsTarget && target === null) {
-        errors.push({ pointer: '/planOptionId', code: 'required', detail: 'Elle kombinasyon ve aktivite sayısı için plan seçeneğini seçin.' });
+        errors.push({ pointer: '/planOptionId', code: 'required', detail: 'Elle kombinasyon ve aktivite sayısı için plan seçeneğini seç.' });
       }
       if (errors.length > 0) throw fail(errors);
 
       if (needsTarget && target !== null) {
         if (target.dates === null) {
-          throw fail([{ pointer: '/planOptionId', code: 'invariant', detail: 'Önce bir tarih seçeneği ekleyin.' }]);
+          throw fail([{ pointer: '/planOptionId', code: 'invariant', detail: 'Önce bir tarih seçeneği ekle.' }]);
         }
         const heads = await this.headcounts(trx, tripId);
         const quote = await this.quotes.quote({
@@ -335,7 +335,7 @@ export class TripCostEstimates {
           activityCounts: new Map(),
         });
         if (quote === null) {
-          throw fail([{ pointer: '/planOptionId', code: 'reference_not_found', detail: 'Tesis artık listelenmiyor; başka bir seçenek seçin.' }]);
+          throw fail([{ pointer: '/planOptionId', code: 'reference_not_found', detail: 'Tesis artık listelenmiyor; başka bir seçenek seç.' }]);
         }
         errors.push(...this.allocationErrors(quote, input.mode === 'manual' ? units : [], activities, heads.going));
         if (errors.length > 0) throw fail(errors);
@@ -441,7 +441,7 @@ export class TripCostEstimates {
       const scope = patch.scope ?? row.scope;
       const count = patch.participantCount !== undefined ? patch.participantCount : scope === row.scope ? row.participant_count : null;
       if (scope === 'per_participant' && count === null) {
-        errors.push({ pointer: '/participantCount', code: 'required', detail: 'Katılımcıya özel kalemde kişi sayısını girin.' });
+        errors.push({ pointer: '/participantCount', code: 'required', detail: 'Katılımcıya özel kalemde kişi sayısını gir.' });
       }
       if (scope === 'shared' && count !== null) {
         errors.push({ pointer: '/participantCount', code: 'invariant', detail: 'Ortak kalemde kişi sayısı girilmez.' });
@@ -478,7 +478,7 @@ export class TripCostEstimates {
 
   private limitProblem(): ProblemException {
     return new ProblemException(
-      Problems.resourceLimitReached('cost_manual_items', `Bir planda en çok ${MAX_MANUAL_ITEMS} manuel kalem olabilir. Kullanılmayan bir kalemi silin.`),
+      Problems.resourceLimitReached('cost_manual_items', `Bir planda en çok ${MAX_MANUAL_ITEMS} manuel kalem olabilir. Kullanılmayan bir kalemi sil.`),
     );
   }
 

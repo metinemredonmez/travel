@@ -18,7 +18,7 @@ import { gateProblem, inTrip } from './scope.js';
 
 export const CALENDAR_PRODID = '-//travel//tr';
 /** Takvim kaydı rezervasyon değildir (PLC-05 beyanıyla aynı dil). */
-export const CALENDAR_NOTE = 'Grup planının kararı. Bu takvim kaydı rezervasyon değildir; yeri ve fiyatı tesisle teyit edin.';
+export const CALENDAR_NOTE = 'Grup planının kararı. Bu takvim kaydı rezervasyon değildir; yeri ve fiyatı tesisle teyit et.';
 const MAX_LINE_OCTETS = 75;
 
 export interface CalendarEvent {

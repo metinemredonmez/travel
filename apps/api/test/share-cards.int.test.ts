@@ -314,7 +314,7 @@ test('kart içeriği (BE-A G-03; O-08): davet yanıtında kart adresi; boş alan
     assert.ok(card, 'geçerli planın kartı');
     return card;
   };
-  const CTA = 'Plana katılmak için bağlantıyı açın';
+  const CTA = 'Plana katılmak için bağlantıyı aç';
   const EMPTY = ['Bölge henüz belli değil', 'Tarih henüz belli değil'];
   assert.deepEqual(await inviteCard(), { kicker: 'Grup planına davet', title: 'Sapanca buluşması', lines: EMPTY, footer: CTA });
   assert.deepEqual(await tripCard(), { kicker: 'Grup planı', title: 'Sapanca buluşması', lines: EMPTY, footer: 'Plan hazırlanıyor' });

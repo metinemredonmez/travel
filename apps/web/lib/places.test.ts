@@ -35,7 +35,7 @@ test('kimlik: yalnız UUIDv7; yol parçası kabul edilmez', () => {
 
 test('biçim: kuruş → TL, tarih İstanbul saatiyle, takvim günü kaydırmasız', () => {
   assert.equal(formatKurus(333_300).replace(/\s/g, ' '), '₺3.333');
-  assert.equal(formatKurus(100_050).replace(/\s/g, ' '), '₺1.000,5');
+  assert.equal(formatKurus(100_050).replace(/\s/g, ' '), '₺1.000,50');
   assert.equal(formatRange({ minKurus: 100, maxKurus: 100, currency: 'TRY' }), formatKurus(100));
   assert.match(formatRange({ minKurus: 100, maxKurus: 200, currency: 'TRY' }), / – /);
   // 21:30 UTC İstanbul'da ertesi gün.

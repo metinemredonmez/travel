@@ -149,7 +149,7 @@ export class TripJoins {
         }
         if (row.outcome === 'full') {
           throw new ProblemException(
-            Problems.resourceLimitReached('trip_members', 'Plan dolu; katılmak için organizatörden yer açmasını isteyin.'),
+            Problems.resourceLimitReached('trip_members', 'Plan dolu; katılmak için organizatörden yer açmasını iste.'),
           );
         }
         const memberId = row.member_id as string;

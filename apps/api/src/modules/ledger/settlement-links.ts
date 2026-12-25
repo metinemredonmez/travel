@@ -140,7 +140,7 @@ export class SettlementLinks {
     } catch (err) {
       if (violates(err, 'settlement_link_limit_ck')) {
         throw new ProblemException(
-          Problems.resourceLimitReached('settlement_links', `Bir üye için aynı anda en çok ${MAX_LINKS_PER_MEMBER} açık bağlantı olabilir. Kullanılmayanı kapatın.`),
+          Problems.resourceLimitReached('settlement_links', `Bir üye için aynı anda en çok ${MAX_LINKS_PER_MEMBER} açık bağlantı olabilir. Kullanılmayanı kapat.`),
         );
       }
       throw err;

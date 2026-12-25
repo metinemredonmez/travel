@@ -30,7 +30,7 @@ export function resolvePayers(amountKurus: number, input: PayerInput, current: r
   }
   if (input.payerMemberId !== undefined) return { ok: true, payers: [{ memberId: input.payerMemberId, amountKurus }] };
   if (input.payers === undefined) {
-    if (current === null) return fail('/payerMemberId', 'required', 'Ödeyen seçin.');
+    if (current === null) return fail('/payerMemberId', 'required', 'Ödeyeni seç.');
     // Tek ödeyen tutar değişince de tamamını öder; birden fazla ödeyende yeni dağılımı kişi verir.
     const [only] = current;
     if (current.length === 1 && only !== undefined) return { ok: true, payers: [{ memberId: only.memberId, amountKurus }] };

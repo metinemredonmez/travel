@@ -87,7 +87,7 @@ export class Payouts {
     requireRecentAuth(principal);
     if (!ibanChecksumOk(input.iban)) {
       throw new ProblemException(
-        Problems.validationFailed([{ pointer: '/iban', code: 'invariant', detail: 'IBAN kontrol basamağı geçersiz; numarayı kontrol edin.' }]),
+        Problems.validationFailed([{ pointer: '/iban', code: 'invariant', detail: 'IBAN kontrol basamağı geçersiz; numarayı kontrol et.' }]),
       );
     }
     const sealed = this.key.seal(Buffer.from(input.iban, 'ascii'), aad(userId));

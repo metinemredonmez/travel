@@ -180,7 +180,7 @@ export class SavedSearches {
       return savedView(row, origins.get(row.id), Date.now());
     } catch (err) {
       if (violates(err, '23514', 'saved_search_limit_ck')) {
-        throw new ProblemException(Problems.resourceLimitReached('saved_searches', `En çok ${SAVED_SEARCH_LIMIT} arama kaydedebilirsiniz.`));
+        throw new ProblemException(Problems.resourceLimitReached('saved_searches', `En çok ${SAVED_SEARCH_LIMIT} arama kaydedebilirsin.`));
       }
       if (violates(err, '23505', 'saved_search_name_uq')) {
         throw invalid({ pointer: '/name', code: 'invariant', detail: 'Bu adla kayıtlı bir aramanız var.' });

@@ -33,6 +33,8 @@ const config: NextConfig = {
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
+      // Davet adresi gizli kod taşır: başka hiçbir siteye, kendi sayfalarımızın adresine bile gitmez (WEB-04).
+      { source: '/j/:token', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] },
       // Giriş videoları: adları sürümlü (-v1), içerik değişince ad da değişir; uzun süreli önbellek güvenli.
       {
         source: '/auth-media/:file',

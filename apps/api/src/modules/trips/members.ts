@@ -328,7 +328,7 @@ export class TripMembers {
         else displayName = name.value;
       }
       if (patch.role !== undefined) {
-        if (isSelf) errors.push(invariant('/role', 'Kendi rolünüzü değiştiremezsiniz; sahipliği başka bir kayıtlı üyeye devredin.'));
+        if (isSelf) errors.push(invariant('/role', 'Kendi rolünü değiştiremezsin; planı başka bir kayıtlı üyeye devret.'));
         else if (target.role === 'guest') {
           errors.push(invariant('/role', 'Misafire rol verilemez ve sahiplik devredilemez; önce hesap açması gerekir.'));
         }
@@ -368,7 +368,7 @@ export class TripMembers {
       }
       if (version !== target.version) await this.conflict(trx, tripId, me.memberId, target);
       if (isSelf && me.role === 'organizer') {
-        throw new ProblemException(Problems.invalidState('Plandan ayrılmadan önce sahipliği bir kayıtlı üyeye devredin.'));
+        throw new ProblemException(Problems.invalidState('Plandan ayrılmadan önce planı bir kayıtlı üyeye devret.'));
       }
       const { rows } = await sql<{ outcome: string; removal_kind: string | null; target_role: string | null }>`
         SELECT outcome, removal_kind, target_role FROM trips.end_membership(${target.id})`.execute(trx);
@@ -416,7 +416,7 @@ export class TripMembers {
     if (out?.outcome === 'unchanged') return;
     if (out?.outcome === 'limit') {
       throw new ProblemException(
-        Problems.resourceLimitReached('co_organizers', 'Bir planda en çok 3 ortak organizatör olabilir. Önce birinin rolünü üyeye çevirin.'),
+        Problems.resourceLimitReached('co_organizers', 'Bir planda en çok 3 ortak organizatör olabilir. Önce birinin rolünü üyeye çevir.'),
       );
     }
     if (out?.outcome !== 'changed' && out?.outcome !== 'transferred') throw new Error(`rol değiştirilemedi: ${out?.outcome}`);

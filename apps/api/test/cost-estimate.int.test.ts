@@ -185,7 +185,7 @@ test('canlı tahmin (AC1–AC3, AC5, AC6): N gelenler; Belki ayrı; en ucuz ve e
   const none = ok(await estimate(p.guest, p.trip.id));
   assert.deepEqual([none.headcountGoing, none.headcountMaybe, none.planOptionId, none.perPersonMinKurus], [2, 1, null, null]);
   assert.deepEqual(none.warnings?.map((w) => w.code), ['no_plan']);
-  assert.equal(none.notice, 'Tahmini tutardır; fiyatı tesisle teyit edin.');
+  assert.equal(none.notice, 'Tahmini tutardır; fiyatı tesisle teyit et.');
   assert.equal(none.allocationVersion, 1);
 
   // Bungalov, 2 kişi: fiyatı bilinen 4 kişilik ünite (küçük ünitenin fiyatı gizli); köpek ücreti sahibine (ortak paya girmez).

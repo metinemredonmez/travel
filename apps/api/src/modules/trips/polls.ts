@@ -481,8 +481,8 @@ function openPollProblem(type: 'date' | 'plan'): ProblemException {
   return new ProblemException(
     Problems.invalidState(
       type === 'date'
-        ? 'Planda açık bir tarih oylaması var; yeni seçenekleri ona ekleyin ya da önce kapatın.'
-        : 'Planda açık bir plan oylaması var; yeni seçenekleri ona ekleyin ya da önce kapatın.',
+        ? 'Planda açık bir tarih oylaması var; yeni seçenekleri ona ekle ya da önce kapat.'
+        : 'Planda açık bir plan oylaması var; yeni seçenekleri ona ekle ya da önce kapat.',
     ),
   );
 }
@@ -588,7 +588,7 @@ export class TripPolls {
       const pollId = uuidv7(now);
       let rows: NewOptionRow[];
       if (input.type === 'date') {
-        if (options.length === 0) errors.push({ pointer: '/options', code: 'min', detail: 'En az bir tarih seçeneği ekleyin.' });
+        if (options.length === 0) errors.push({ pointer: '/options', code: 'min', detail: 'En az bir tarih seçeneği ekle.' });
         const today = istanbulDate(now);
         const seen = new Set<string>();
         options.forEach((o, i) => {
@@ -606,7 +606,7 @@ export class TripPolls {
         await this.ensureNoOpenPoll(trx, tripId, 'date');
         rows = options.map((o) => dateRow(pollId, tripId, me.memberId, o.startDate ?? '', o.endDate ?? ''));
       } else {
-        if (options.length === 0) errors.push({ pointer: '/options', code: 'min', detail: 'En az bir plan ya da tesis seçeneği ekleyin.' });
+        if (options.length === 0) errors.push({ pointer: '/options', code: 'min', detail: 'En az bir plan ya da tesis seçeneği ekle.' });
         if (options.length > MAX_PLAN_OPTIONS) {
           errors.push({ pointer: '/options', code: 'max', detail: `Plan oylamasında en çok ${MAX_PLAN_OPTIONS} seçenek olabilir.` });
         }
@@ -877,12 +877,12 @@ export class TripPolls {
         const planVotes = 'rankings' in input ? input.rankings : undefined;
         let rows: { option_id: string; date_value: DateValue | null; plan_rank: number | null }[];
         if (poll.type === 'date') {
-          if (dateVotes === undefined) throw fail([{ pointer: '/votes', code: 'required', detail: 'Tarih oylamasında her seçenek için oy verin.' }]);
+          if (dateVotes === undefined) throw fail([{ pointer: '/votes', code: 'required', detail: 'Tarih oylamasında her seçenek için oy ver.' }]);
           const errors = dateVoteErrors(dateVotes, optionIds);
           if (errors.length > 0) throw fail(errors);
           rows = dateVotes.map((v) => ({ option_id: v.optionId, date_value: v.value, plan_rank: null }));
         } else {
-          if (planVotes === undefined) throw fail([{ pointer: '/rankings', code: 'required', detail: 'Plan oylamasında seçenekleri sıralayın.' }]);
+          if (planVotes === undefined) throw fail([{ pointer: '/rankings', code: 'required', detail: 'Plan oylamasında seçenekleri sırala.' }]);
           const errors = planVoteErrors(planVotes, optionIds);
           if (errors.length > 0) throw fail(errors);
           rows = planVotes.map((r) => ({ option_id: r.optionId, date_value: null, plan_rank: r.rank }));

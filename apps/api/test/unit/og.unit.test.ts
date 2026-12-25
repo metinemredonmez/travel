@@ -64,7 +64,7 @@ test('kart içeriği (BE-A G-03; O-08): boş alan yer tutucuyla, davette oylama 
     kicker: 'Grup planına davet',
     title: 'İğneada kampı',
     lines: ['Bölge henüz belli değil', 'Tarih henüz belli değil'],
-    footer: 'Plana katılmak için bağlantıyı açın',
+    footer: 'Plana katılmak için bağlantıyı aç',
   });
   const polling = { ...EMPTY, date_poll_open: true, plan_poll_open: true };
   assert.deepEqual(cardOf(polling, 'invite').lines, ['Yer oylaması sürüyor', 'Tarih oylaması sürüyor']);
@@ -74,7 +74,7 @@ test('kart içeriği (BE-A G-03; O-08): boş alan yer tutucuyla, davette oylama 
   // GRP-02 AC5: davet kartı katılım sayısını hiçbir durumda yazmaz (alan gelse bile).
   const decided = { ...known, decided: true, place_name: 'Göl Bungalov', going_count: 8 };
   const invite = cardOf(decided, 'invite');
-  assert.deepEqual(invite, { ...invite, kicker: 'Grup planına davet', footer: 'Plana katılmak için bağlantıyı açın' });
+  assert.deepEqual(invite, { ...invite, kicker: 'Grup planına davet', footer: 'Plana katılmak için bağlantıyı aç' });
   assert.ok(![invite.kicker, invite.title, ...invite.lines, invite.footer].join(' ').includes('8'), JSON.stringify(invite));
 });
 

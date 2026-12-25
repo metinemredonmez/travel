@@ -88,7 +88,7 @@ export class TripGroupRadar {
         const range = await planningDates(trx, tripId);
         if (!range) {
           throw new ProblemException(
-            Problems.validationFailed([{ pointer: '/dateOptionId', code: 'required', detail: 'Tarih seçeneği ya da zaman aralığı seçin.' }]),
+            Problems.validationFailed([{ pointer: '/dateOptionId', code: 'required', detail: 'Tarih seçeneği ya da zaman aralığı seç.' }]),
           );
         }
         window = { dateOption: { startDate: range.startDate, endDate: range.endDate } };

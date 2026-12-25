@@ -92,7 +92,7 @@ function violates(err: unknown, constraint: string): boolean {
 
 function limitProblem(): ProblemException {
   return new ProblemException(
-    Problems.resourceLimitReached('expenses', `Bir planda en çok ${MAX_EXPENSES} harcama olabilir. Yanlış girilenleri silin.`),
+    Problems.resourceLimitReached('expenses', `Bir planda en çok ${MAX_EXPENSES} harcama olabilir. Yanlış girilenleri sil.`),
   );
 }
 
@@ -235,7 +235,7 @@ export class Expenses {
         const keys = this.cursors.decode(LIST_SCOPE, binding, rawCursor);
         const [day, id] = keys ?? [];
         if (keys?.length !== 2 || typeof day !== 'string' || !validDate(day) || typeof id !== 'string' || !UUID_V7_PATTERN.test(id)) {
-          throw fail([queryError('cursor', 'invariant', 'İmleç geçersiz ya da başka bir sorguya ait; ilk sayfadan başlayın.')]);
+          throw fail([queryError('cursor', 'invariant', 'İmleç geçersiz ya da başka bir sorguya ait; ilk sayfadan başla.')]);
         }
         after = [day, id];
       }

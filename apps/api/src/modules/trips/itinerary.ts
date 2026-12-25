@@ -129,7 +129,7 @@ const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 function limitProblem(): ProblemException {
   return new ProblemException(
-    Problems.resourceLimitReached('itinerary_items', `Bir planın programında en çok ${MAX_ITINERARY_ITEMS} öğe olabilir. Kullanılmayan öğeleri silin.`),
+    Problems.resourceLimitReached('itinerary_items', `Bir planın programında en çok ${MAX_ITINERARY_ITEMS} öğe olabilir. Kullanılmayan öğeleri sil.`),
   );
 }
 
@@ -257,7 +257,7 @@ export class TripItinerary {
 
   private async importFromDecision(trx: Trx, tripId: string, { me }: Loaded, input: Schemas['ItineraryImportInput']): Promise<{ items: Item[] }> {
     if (!input.importFromDecision) {
-      throw fail([{ pointer: '/importFromDecision', code: 'invariant', detail: 'Aktarım için `true` gönderin.' }]);
+      throw fail([{ pointer: '/importFromDecision', code: 'invariant', detail: 'Aktarım için `true` gönder.' }]);
     }
     const decision = await this.currentDecision(trx, tripId);
     if (!decision) throw new ProblemException(Problems.invalidState('Karar kilitli değil; plandan aktarım kararla açılır.'));
@@ -348,7 +348,7 @@ export class TripItinerary {
     if (!title.ok) errors.push(title.error);
     const note = normalizeText(input.note ?? null, NOTE);
     if (!note.ok) errors.push(note.error);
-    if (!realDate(input.day)) errors.push({ pointer: '/day', code: 'format', detail: 'Geçerli bir gün girin.' });
+    if (!realDate(input.day)) errors.push({ pointer: '/day', code: 'format', detail: 'Geçerli bir gün gir.' });
     else if (check.day) {
       const decision = await this.currentDecision(trx, tripId);
       if (decision && (input.day < decision.startDate || input.day > decision.endDate)) {

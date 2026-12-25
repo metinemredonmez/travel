@@ -157,7 +157,7 @@ export class TripDecisions {
       // Kart (AC2): karar tarihleri, o anki "Geliyorum" sayısı ve katılımcı kısıtları; tesis yayında olmalı.
       const card = await this.cards.card({ placeId: plan.placeId, ...(await cardContext(trx, tripId)), dates });
       if (card === null) {
-        throw fail([{ pointer: '/planOptionId', code: 'reference_not_found', detail: 'Tesis artık listelenmiyor; başka bir seçenek seçin.' }]);
+        throw fail([{ pointer: '/planOptionId', code: 'reference_not_found', detail: 'Tesis artık listelenmiyor; başka bir seçenek seç.' }]);
       }
 
       // Kilit: plan, sonra açık oylamalar (41 §10.3). Durum, sürüm ve kazanan kilitten sonra yeniden.
@@ -267,7 +267,7 @@ export class TripDecisions {
   }
 
   private reasonRequired(): ProblemException {
-    return fail([{ pointer: '/reason', code: 'required', detail: 'Oylama kazananından farklı seçim için gerekçe yazın; üyelere gösterilir.' }]);
+    return fail([{ pointer: '/reason', code: 'required', detail: 'Oylama kazananından farklı seçim için gerekçe yaz; üyelere gösterilir.' }]);
   }
 
   private async versionConflict(trx: Trx, tripId: string, me: Me, version: number): Promise<ProblemException> {

@@ -1989,6 +1989,14 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
 
+**Uygulama notu (25.12.2026, W-4; grup planı sitede):**
+
+- Davet önizlemesini (`GET /v1/invites/{token}`) site sunucusu okur; ziyaretçinin çerezi iletilir, yanıt ortak ara belleğe girmez. `/j/{token}` sayfası `Referrer-Policy: no-referrer` ve `noindex` ile gelir; davet kodu dış siteye taşınmaz.
+- Yazan istekler yanıt gelene kadar aynı `Idempotency-Key` ile yinelenir; 409 `version-conflict` gelince ekran güncel veriyi okur ve kişiye söyler.
+- Hesapta ad yoksa plan açarken ve katılırken bir kez sorulur (`PATCH /v1/me`). E-posta adresi gruba gösterilmez.
+- Takvim dosyası (`GET …/calendar.ics`) sayfada bağlantıdır; betikle çağrılmaz.
+- Kullanıcıya görünen hata metinleri "sen" diliyle yazılır; kodlar (`code`) değişmedi.
+
 **Uygulama notu (25.12.2026, W-3; tesis fotoğrafı):**
 
 - **`getPlacePhoto`** (`GET /v1/photos/{mediaId}/{size}`, kimliksiz, `size` = `small` 640 ya da `large` 1600 piksel, WebP). İzin her istekte `catalog.v_published_media`'dan okunur: tesis yayında, dosya temiz ve hak kaydı varsa. Kanıt, taslak, kaldırılan fotoğraf, kapanan tesis, bilinmeyen boy ve eksik dosya aynı 404'ü alır (AZ-04, FIL-04). Asıl yükleme hiçbir uçtan siteye verilmez.
@@ -4294,7 +4302,7 @@ Host: <alan>
     }
   ],
   "allocationVersion": 3,
-  "notice": "Tahmini tutardır; fiyatı tesisle teyit edin.",
+  "notice": "Tahmini tutardır; fiyatı tesisle teyit et.",
   "planOptionId": "01938a40-4444-7aaa-8bbb-000000000034",
   "total": {
     "minKurus": 1730000,

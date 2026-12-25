@@ -10,6 +10,7 @@ import { useSession } from '../../../../site/me';
 import { CostList, Nearby, PlanFacts, ScoreTable, Stay, Timeline, Warnings, WeatherDays } from '../../plan-parts';
 import { Narration } from './narration';
 import { SharePlan } from './share-plan';
+import { GroupPlan } from '../../../planlar/group-plan';
 
 /** Planın geçtiği günler; hava ve gökyüzü yalnız bu günler için istenir. */
 function planDays(plan: Plan): { from: string; to: string } | null {
@@ -73,6 +74,7 @@ export function PlanDetail({ searchId, planId, narration, tagLabels }: { searchI
         <p className="st-muted">{[plan.region.name, stay ? null : 'Günübirlik', stay?.place.district].filter(Boolean).join(' · ')}</p>
         {plan.reasons.length > 0 ? <ul className="st-chips" aria-label="Öne çıkanlar">{plan.reasons.map((r) => <li key={r.component} className="st-tag">{r.text}</li>)}</ul> : null}
         <PlanFacts plan={plan} />
+        <GroupPlan option={{ searchId, planId }} title={planTitle(plan)} />
         <SharePlan searchId={searchId} planId={planId} title={planTitle(plan)} />
       </div>
       <Warnings items={plan.warnings} info />

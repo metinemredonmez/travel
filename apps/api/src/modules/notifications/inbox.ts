@@ -63,7 +63,7 @@ export class Inbox {
       const keys = rawCursor.length >= 1 && rawCursor.length <= 512 ? this.cursors.decode(LIST_SCOPE, binding, rawCursor) : null;
       const [time, id] = keys ?? [];
       if (keys?.length !== 2 || typeof time !== 'string' || !CURSOR_TIME.test(time) || typeof id !== 'string' || !UUID_V7_PATTERN.test(id)) {
-        errors.push(queryError('cursor', 'invariant', 'İmleç geçersiz ya da başka bir sorguya ait; ilk sayfadan başlayın.'));
+        errors.push(queryError('cursor', 'invariant', 'İmleç geçersiz ya da başka bir sorguya ait; ilk sayfadan başla.'));
       } else after = [time, id];
     }
     if (errors.length > 0) throw new ProblemException(Problems.validationFailed(errors));
@@ -105,7 +105,7 @@ export class Inbox {
     let before: string | null = null;
     if ('all' in input) {
       if (input.all !== true) {
-        throw new ProblemException(Problems.validationFailed([{ pointer: '/all', code: 'invariant', detail: 'Hepsini işaretlemek için all: true gönderin.' }]));
+        throw new ProblemException(Problems.validationFailed([{ pointer: '/all', code: 'invariant', detail: 'Hepsini işaretlemek için all: true gönder.' }]));
       }
       if (!DATE_TIME.test(input.before) || Number.isNaN(Date.parse(input.before))) {
         throw new ProblemException(Problems.validationFailed([{ pointer: '/before', code: 'format', detail: 'Zaman ISO 8601 biçiminde olmalıdır.' }]));

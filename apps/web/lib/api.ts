@@ -46,6 +46,7 @@ const at = encodeURIComponent;
 type Items<T> = { items: T[] };
 
 export const api = {
+  updateMe: (body: Schemas['MePatch']) => call<Schemas['User']>('PATCH', '/v1/me', body),
   me: () => call<Schemas['User']>('GET', '/v1/me'),
   logout: () => call<undefined>('POST', '/v1/auth/logout', {}),
   requestOtp: (body: Schemas['OtpRequestInput']) => call<Schemas['OtpChallenge']>('POST', '/v1/auth/otp/request', body),
@@ -81,4 +82,67 @@ export const api = {
   savedSearches: () => call<Items<Schemas['SavedSearch']>>('GET', '/v1/me/saved-searches'),
   saveSearch: (body: Schemas['SavedSearchInput']) => call<Schemas['SavedSearch']>('POST', '/v1/me/saved-searches', body),
   deleteSavedSearch: (id: string) => call<undefined>('DELETE', `/v1/me/saved-searches/${at(id)}`),
+
+  // Grup planı (GRP-01…15). `version` iyimser kilittir: eski değer 409 `version-conflict` alır (BUS-02).
+  trips: (status: string, limit: number) => call<Items<Schemas['TripSummary']>>('GET', `/v1/trips?status=${at(status)}&limit=${limit}`),
+  createTrip: (body: Schemas['TripCreateInput'], key: string) => call<Schemas['Trip']>('POST', '/v1/trips', body, key),
+  trip: (id: string) => call<Schemas['Trip']>('GET', `/v1/trips/${at(id)}`),
+  updateTrip: (id: string, body: Schemas['TripPatch']) => call<Schemas['Trip']>('PATCH', `/v1/trips/${at(id)}`, body),
+  deleteTrip: (id: string, version: number) => call<undefined>('DELETE', `/v1/trips/${at(id)}?version=${version}`),
+  moveTrip: (id: string, body: Schemas['TripTransitionInput']) => call<Schemas['Trip']>('POST', `/v1/trips/${at(id)}/status`, body),
+
+  members: (id: string) => call<Items<Schemas['TripMember']>>('GET', `/v1/trips/${at(id)}/members`),
+  updateMember: (id: string, memberId: string, body: Schemas['MemberPatch']) => call<Schemas['TripMember']>('PATCH', `/v1/trips/${at(id)}/members/${at(memberId)}`, body),
+  removeMember: (id: string, memberId: string, version: number) => call<undefined>('DELETE', `/v1/trips/${at(id)}/members/${at(memberId)}?version=${version}`),
+  rsvp: (id: string, body: Schemas['RsvpInput']) => call<Schemas['TripMember']>('PUT', `/v1/trips/${at(id)}/members/me/rsvp`, body),
+  constraints: (id: string, body: Schemas['ConstraintsInput']) => call<Schemas['TripMember']>('PUT', `/v1/trips/${at(id)}/members/me/constraints`, body),
+  mergeMembers: (id: string, body: Schemas['MergeInput']) => call<Schemas['MergeRequest'] | Schemas['MergeAcceptResult']>('POST', `/v1/trips/${at(id)}/members/merge`, body),
+  acceptMerge: (id: string, requestId: string, version: number) =>
+    call<Schemas['MergeAcceptResult']>('POST', `/v1/trips/${at(id)}/members/merge-requests/${at(requestId)}/accept`, { version }),
+  deviceCode: (id: string) => call<Schemas['DeviceLinkCode']>('POST', `/v1/trips/${at(id)}/members/me/device-link-codes`, {}),
+  linkDevice: (id: string, code: string) => call<Schemas['DeviceLinkResult']>('POST', `/v1/trips/${at(id)}/device-links`, { code }),
+  claimGuest: (body: Schemas['GuestClaimInput'], key: string) => call<Schemas['GuestClaimResult']>('POST', '/v1/me/guest-memberships/claim', body, key),
+
+  invites: (id: string) => call<Items<Schemas['TripInvite']>>('GET', `/v1/trips/${at(id)}/invites`),
+  createInvite: (id: string, body: Schemas['InviteCreateInput'], key: string) => call<Schemas['TripInviteCreated']>('POST', `/v1/trips/${at(id)}/invites`, body, key),
+  revokeInvite: (id: string, inviteId: string) => call<undefined>('DELETE', `/v1/trips/${at(id)}/invites/${at(inviteId)}`),
+  joinInvite: (token: string, body: Schemas['JoinInput'], key: string) => call<Schemas['JoinResult']>('POST', `/v1/invites/${at(token)}/join`, body, key),
+
+  polls: (id: string) => call<Items<Schemas['Poll']>>('GET', `/v1/trips/${at(id)}/polls`),
+  createPoll: (id: string, body: Schemas['PollCreateInput']) => call<Schemas['Poll']>('POST', `/v1/trips/${at(id)}/polls`, body),
+  updatePoll: (id: string, pollId: string, body: Schemas['PollPatch']) => call<Schemas['Poll']>('PATCH', `/v1/trips/${at(id)}/polls/${at(pollId)}`, body),
+  addOption: (id: string, pollId: string, body: Schemas['PollOptionInput']) => call<Schemas['PollOption']>('POST', `/v1/trips/${at(id)}/polls/${at(pollId)}/options`, body),
+  vote: (id: string, pollId: string, body: Schemas['VotesInput']) => call<Schemas['Poll']>('PUT', `/v1/trips/${at(id)}/polls/${at(pollId)}/votes/me`, body),
+  groupRadar: (id: string, body: Schemas['GroupRadarInput']) => call<Schemas['RadarSearch']>('POST', `/v1/trips/${at(id)}/radar`, body),
+
+  decisions: (id: string) => call<Items<Schemas['TripDecision']>>('GET', `/v1/trips/${at(id)}/decisions`),
+  lockDecision: (id: string, body: Schemas['DecisionInput'], key: string) => call<Schemas['DecisionResult']>('POST', `/v1/trips/${at(id)}/decision`, body, key),
+  summarize: (id: string) => call<Schemas['DecisionSummary']>('POST', `/v1/trips/${at(id)}/decision-summary`, {}),
+  aiActions: (id: string) => call<Schemas['AiActionList']>('GET', `/v1/trips/${at(id)}/ai-actions`),
+  approveAi: (id: string, actionId: string, version: number) => call<Schemas['AiAction']>('POST', `/v1/trips/${at(id)}/ai-actions/${at(actionId)}/approve`, { version }),
+  undoAi: (id: string, actionId: string, version: number) => call<Schemas['AiAction']>('POST', `/v1/trips/${at(id)}/ai-actions/${at(actionId)}/undo`, { version }),
+  backupPlan: (id: string) => call<Schemas['BackupPlan']>('GET', `/v1/trips/${at(id)}/backup-plan`),
+  backupPoll: (id: string, body: Schemas['BackupPollInput']) => call<Schemas['BackupPollResult']>('POST', `/v1/trips/${at(id)}/backup-poll`, body),
+  putBooking: (id: string, body: Schemas['TripBookingInput']) => call<Schemas['TripBooking']>('PUT', `/v1/trips/${at(id)}/booking`, body),
+  parseBooking: (id: string, text: string) => call<Schemas['BookingDraft']>('POST', `/v1/trips/${at(id)}/booking/parse`, { text }),
+
+  cost: (id: string, basis: 'live' | 'decision', planOptionId: string | null) =>
+    call<Schemas['CostEstimate']>('GET', `/v1/trips/${at(id)}/cost-estimate?basis=${basis}${planOptionId === null ? '' : `&planOptionId=${at(planOptionId)}`}`),
+  putAllocation: (id: string, body: Schemas['AllocationInput']) => call<Schemas['CostEstimate']>('PUT', `/v1/trips/${at(id)}/cost-estimate/allocation`, body),
+  addCostItem: (id: string, body: Schemas['ManualItemInput'], key: string) => call<Schemas['ManualItem']>('POST', `/v1/trips/${at(id)}/cost-estimate/manual-items`, body, key),
+  updateCostItem: (id: string, itemId: string, body: Schemas['ManualItemPatch']) => call<Schemas['ManualItem']>('PATCH', `/v1/trips/${at(id)}/cost-estimate/manual-items/${at(itemId)}`, body),
+  deleteCostItem: (id: string, itemId: string, version: number) => call<undefined>('DELETE', `/v1/trips/${at(id)}/cost-estimate/manual-items/${at(itemId)}?version=${version}`),
+
+  itinerary: (id: string) => call<Items<Schemas['ItineraryItem']>>('GET', `/v1/trips/${at(id)}/itinerary-items`),
+  addItinerary: (id: string, body: Schemas['ItineraryCreateInput'], key: string) => call<Items<Schemas['ItineraryItem']>>('POST', `/v1/trips/${at(id)}/itinerary-items`, body, key),
+  updateItinerary: (id: string, itemId: string, body: Schemas['ItineraryPatch']) => call<Schemas['ItineraryItem']>('PATCH', `/v1/trips/${at(id)}/itinerary-items/${at(itemId)}`, body),
+  deleteItinerary: (id: string, itemId: string, version: number) => call<undefined>('DELETE', `/v1/trips/${at(id)}/itinerary-items/${at(itemId)}?version=${version}`),
+
+  checklist: (id: string) => call<Items<Schemas['ChecklistItem']>>('GET', `/v1/trips/${at(id)}/checklist-items`),
+  addChecklist: (id: string, body: Schemas['ChecklistCreateInput'], key: string) => call<Items<Schemas['ChecklistItem']>>('POST', `/v1/trips/${at(id)}/checklist-items`, body, key),
+  updateChecklist: (id: string, itemId: string, body: Schemas['ChecklistPatch']) => call<Schemas['ChecklistItem']>('PATCH', `/v1/trips/${at(id)}/checklist-items/${at(itemId)}`, body),
+  deleteChecklist: (id: string, itemId: string, version: number) => call<undefined>('DELETE', `/v1/trips/${at(id)}/checklist-items/${at(itemId)}?version=${version}`),
+
+  /** Seçilen tesisin üniteleri: elle yerleşim için (GRP-09 AC2). */
+  place: (id: string) => call<Schemas['PlaceDetail']>('GET', `/v1/places/${at(id)}`),
 };

@@ -83,7 +83,7 @@ export function cardOf(row: CardRow, kind: CardKind): ShareCard {
     (row.place_name !== null ? null : invite && row.plan_poll_open ? 'Yer oylaması sürüyor' : 'Bölge henüz belli değil');
   const lines = [region, date, row.place_name].filter((l): l is string => l !== null && l !== '');
   const kicker = invite ? 'Grup planına davet' : row.decided ? 'Karar verildi' : 'Grup planı';
-  const footer = invite ? 'Plana katılmak için bağlantıyı açın' : tripFooter(row);
+  const footer = invite ? 'Plana katılmak için bağlantıyı aç' : tripFooter(row);
   return { kicker, title: row.title, lines, footer };
 }
 

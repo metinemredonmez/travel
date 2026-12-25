@@ -89,8 +89,7 @@ export const unitTypeLabel = (code: string): string => UNIT_TYPE_LABELS[code] ??
 const MONEY = new Intl.NumberFormat('tr-TR', {
   style: 'currency',
   currency: 'TRY',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
+  trailingZeroDisplay: 'stripIfInteger',
 });
 const DATE = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long', timeZone: 'Europe/Istanbul' });
 const DATE_ONLY = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long', timeZone: 'UTC' });

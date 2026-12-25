@@ -150,7 +150,7 @@ export class TripInvites {
         throw new ProblemException(
           Problems.resourceLimitReached(
             'trip_invites',
-            `Bir planda aynı anda en çok ${ACTIVE_INVITE_LIMIT} etkin davet linki olabilir. Kullanılmayan bir linki iptal edin.`,
+            `Bir planda aynı anda en çok ${ACTIVE_INVITE_LIMIT} etkin davet linki olabilir. Kullanılmayan bir linki iptal et.`,
           ),
         );
       }

@@ -65,7 +65,7 @@ export async function bookingView(trx: Trx, me: Pick<Me, 'memberId' | 'role'>, s
 function dateErrors(input: Schemas['TripBookingInput'], startDate: string): FieldError[] {
   const check = (pointer: string, value: string | null): FieldError[] => {
     if (value === null) return [];
-    if (!isDay(value)) return [{ pointer, code: 'format', detail: 'Geçerli bir tarih girin.' }];
+    if (!isDay(value)) return [{ pointer, code: 'format', detail: 'Geçerli bir tarih gir.' }];
     return value > startDate ? [{ pointer, code: 'invariant', detail: 'Tarih giriş gününden sonra olamaz.' }] : [];
   };
   return [...check('/depositDueOn', input.depositDueOn), ...check('/freeCancelUntil', input.freeCancelUntil)];

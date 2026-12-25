@@ -12,6 +12,7 @@ import {
   MAX_DAYS_AHEAD, MAX_NIGHTS, MAX_PEOPLE, MAX_PETS, MAX_TAGS, PET_SIZE_LABELS, type RadarForm as Form, SENTENCE_KEY, STAY_TYPE_LABELS,
   type StayType, type TagCode,
 } from '../../../lib/radar';
+import { Choice, Stepper } from '../../site/fields';
 import { useSession } from '../../site/me';
 import { OriginField } from './origin-field';
 import { runSearch, sentQuery } from './run-search';
@@ -46,29 +47,6 @@ function firstForm({ regions, tags, weekends, start }: Props): Form {
   return form;
 }
 const longWindow = (w: LongWeekend): Form['when'] => ({ kind: 'window', start: w.searchWindow.start, end: w.searchWindow.end, label: longWeekendLabel(w) });
-
-function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
-  return (
-    <div className="st-field" role="group" aria-label={label}>
-      <span className="st-label">{label}</span>
-      <span className="st-step">
-        <button type="button" aria-label={`${label}: azalt`} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
-        <output>{value}</output>
-        <button type="button" aria-label={`${label}: artır`} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
-      </span>
-    </div>
-  );
-}
-
-function Choice<T extends string>({ name, value, options, onChange }: { name: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
-  return (
-    <div className="st-chips">
-      {options.map(([v, label]) => (
-        <label key={v} className="st-chip"><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} />{label}</label>
-      ))}
-    </div>
-  );
-}
 
 export function RadarForm(props: Props) {
   const { regions, tags, weekends, config, start } = props;

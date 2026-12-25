@@ -49,6 +49,8 @@ export function LoginForm() {
   const [challengeId, setChallengeId] = useState('');
   const [user, setUser] = useState<Schemas['User'] | null>(null);
   const [busy, setBusy] = useState(false);
+  // Bu tarayıcı bir plana misafir katılmış olabilir (ACC-04): hesap davet kodu istemeden açılır, kayıt sonra bağlanır.
+  const [guest, setGuest] = useState(false);
 
   // Adım değişince ya da alan hatasında odak ilgili alana gider (klavye ve ekran okuyucu). İlk açılışta gitmez.
   const moveFocus = useRef(false);
@@ -73,6 +75,7 @@ export function LoginForm() {
     if (csrfFromCookie(document.cookie) === undefined) return setView(showStep('email'));
     void api.me().then((r) => {
       if (r.ok) setUser(r.data);
+      else setGuest(true);
       setView(showStep(r.ok ? 'signedIn' : 'email'));
     });
   }, []);
@@ -81,7 +84,12 @@ export function LoginForm() {
     e.preventDefault();
     setBusy(true);
     clearError();
-    const r = await api.requestOtp({ email: email.trim(), purpose: 'login' });
+    let r = await api.requestOtp({ email: email.trim(), purpose: guest ? 'guest_upgrade' : 'login' });
+    // Misafir oturumu yoksa ya da bittiyse 422 döner; normal girişe geçilir.
+    if (guest && !r.ok && r.status === 422) {
+      setGuest(false);
+      r = await api.requestOtp({ email: email.trim(), purpose: 'login' });
+    }
     setBusy(false);
     if (!r.ok) return fail(r.problem);
     setChallengeId(r.data.challengeId);
@@ -103,7 +111,8 @@ export function LoginForm() {
     }
     // Geldiği sayfaya döner; adres yalnız bu sitenin kendi yolu olabilir (safeNext). Tam yükleme: üst çubuk oturumu
     // yeniden okur.
-    window.location.replace(safeNext(new URLSearchParams(window.location.search).get('next')) ?? '/');
+    const member = r.data.claimableGuestMembership;
+    window.location.replace(member ? `/planlar/${member.tripId}?bagla=${member.memberId}` : (safeNext(new URLSearchParams(window.location.search).get('next')) ?? '/'));
   }
 
   async function logout() {

@@ -219,7 +219,7 @@ export class Trips {
         throw new ProblemException(
           Problems.resourceLimitReached(
             'active_trips',
-            `En çok ${ACTIVE_TRIP_LIMIT} aktif planınız olabilir. Yeni plan için eski bir planı tamamlayın ya da iptal edin.`,
+            `En çok ${ACTIVE_TRIP_LIMIT} açık planın olabilir. Yeni plan için eski bir planı tamamla ya da iptal et.`,
           ),
         );
       }
@@ -308,7 +308,7 @@ export class Trips {
       if (keys?.length !== 2 || typeof time !== 'string' || !CURSOR_TIME.test(time) || typeof id !== 'string' || !UUID_V7_PATTERN.test(id)) {
         throw new ProblemException(
           Problems.validationFailed([
-            queryError('cursor', 'invariant', 'İmleç geçersiz ya da başka bir sorguya ait; ilk sayfadan başlayın.'),
+            queryError('cursor', 'invariant', 'İmleç geçersiz ya da başka bir sorguya ait; ilk sayfadan başla.'),
           ]),
         );
       }
@@ -466,7 +466,7 @@ export class Trips {
       if (!reason.ok) throw new ProblemException(Problems.validationFailed([reason.error]));
       if (found.rule.reasonRequired && reason.value === null) {
         throw new ProblemException(
-          Problems.validationFailed([fieldError('/reason', 'required', 'Kararı yeniden açmak için gerekçe yazın.')]),
+          Problems.validationFailed([fieldError('/reason', 'required', 'Kararı yeniden açmak için gerekçe yaz.')]),
         );
       }
       // Analitik (PLT-01): yanıt başarılı gönderilince yazılır; transaction geri alınırsa hata yanıtı olay üretmez.

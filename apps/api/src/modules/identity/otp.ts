@@ -130,13 +130,13 @@ export class OtpLogin {
       throw unsupported('/inviteToken', 'Davet linki yalnız plana dönüş kodunda (guest_rejoin) gönderilir.');
     }
     if (purpose === 'guest_upgrade' && p.kind !== 'guest') {
-      throw unsupported('/purpose', 'Hesaba yükseltme için bu tarayıcıda plana misafir olarak katılmış olmalısınız.');
+      throw unsupported('/purpose', 'Hesaba yükseltme için bu tarayıcıda plana misafir olarak katılmış olmalısın.');
     }
     if (purpose === 'guest_merge' && p.kind !== 'guest') {
-      throw unsupported('/purpose', 'Kayıt birleştirme için bu tarayıcıda plana misafir olarak katılmış olmalısınız.');
+      throw unsupported('/purpose', 'Kayıt birleştirme için bu tarayıcıda plana misafir olarak katılmış olmalısın.');
     }
     if (purpose === 'guest_rejoin') {
-      if (p.kind === 'user') throw unsupported('/purpose', 'Hesabınızla giriş yaptınız; plana hesabınızla katılın.');
+      if (p.kind === 'user') throw unsupported('/purpose', 'Hesabınla giriş yaptın; plana hesabınla katıl.');
       if (input.inviteToken === undefined) {
         throw new ProblemException(
           Problems.validationFailed([{ pointer: '/inviteToken', code: 'required', detail: 'Plana dönüş için davet linki gerekli.' }]),
@@ -145,7 +145,7 @@ export class OtpLogin {
     }
     const email = normalizeEmail(input.email);
     if (email === undefined) {
-      throw new ProblemException(Problems.validationFailed([{ pointer: '/email', code: 'format', detail: 'Geçerli bir e-posta adresi girin.' }]));
+      throw new ProblemException(Problems.validationFailed([{ pointer: '/email', code: 'format', detail: 'Geçerli bir e-posta adresi gir.' }]));
     }
     // ACC-01 AC2: e-posta başına saatte 5 (IP boyutu guard'da). AUT-02: aşımda geçerli `captchaToken` geçirir
     // (tavan `auth-otp-email-captcha`); başkası bu adresin kotasını doldurarak sahibini kilitleyemez.
@@ -268,7 +268,7 @@ export class OtpLogin {
       // Kayıtlı kullanıcının tarayıcısına misafir çerezi yazılmaz (CSRF kullanıcı oturumuna bağlı kalır). Hata
       // transaction'ı geri alır: kod tüketilmez, çıkış yapıp aynı kodla tekrar denenebilir.
       if (ch.purpose === 'guest_rejoin' && p.kind === 'user') {
-        throw unsupported('/challengeId', 'Hesabınızla giriş yaptınız; plana hesabınızla katılın.');
+        throw unsupported('/challengeId', 'Hesabınla giriş yaptın; plana hesabınla katıl.');
       }
       // AUT-03: tüketim koşullu; aynı kodla eşzamanlı ikinci istek 0 satır görür.
       const consumed = await trx

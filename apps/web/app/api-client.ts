@@ -19,11 +19,13 @@ const cached = new Map<string, { until: number; result: Promise<ApiResult<unknow
 export type PlacePage = { items: Schemas['PlaceCard'][]; page: Schemas['PageInfo'] };
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number };
 
-async function request<T>(path: string): Promise<ApiResult<T>> {
+async function request<T>(path: string, session = false): Promise<ApiResult<T>> {
   // Ziyaretçinin adresi: vekilin yazdığı tek değer aynen aktarılır; yoksa bütün ziyaretçiler API'nin hız sınırında tek
   // kovaya düşer (G-101). API başlığa yalnız güvendiği vekilden gelirse bakar.
-  const forwarded = (await headers()).get('x-forwarded-for');
-  const res = await fetch(`${API_INTERNAL_URL}${path}`, { cache: 'no-store', ...(forwarded ? { headers: { 'x-forwarded-for': forwarded } } : {}) });
+  const incoming = await headers();
+  const forwarded = incoming.get('x-forwarded-for');
+  const cookie = session ? incoming.get('cookie') : null;
+  const res = await fetch(`${API_INTERNAL_URL}${path}`, { cache: 'no-store', headers: { ...(forwarded ? { 'x-forwarded-for': forwarded } : {}), ...(cookie ? { cookie } : {}) } });
   // Doğrulama ve bulunamadı yanıtları sayfada ele alınır; diğerleri hata sınırına gider.
   if (res.status === 404 || res.status === 422) {
     await res.arrayBuffer();
@@ -34,7 +36,9 @@ async function request<T>(path: string): Promise<ApiResult<T>> {
 }
 
 /** Yöntem yazılı durur: hangi uçların kullanıldığını site-routes testi bu dosyadan okur (G-06). */
-function call<T>(_method: 'GET', path: string): Promise<ApiResult<T>> {
+function call<T>(_method: 'GET', path: string, session = false): Promise<ApiResult<T>> {
+  // Kişiye göre değişen yanıt ortak bellekte tutulmaz.
+  if (session) return request<T>(path, true);
   const now = Date.now();
   const hit = cached.get(path);
   if (hit && hit.until > now) return hit.result as Promise<ApiResult<T>>;
@@ -106,4 +110,15 @@ export async function fetchPlace(placeId: string): Promise<Schemas['PlaceDetail'
     throw new Error(`Tesis alınamadı (HTTP ${result.status})`);
   }
   return result.data;
+}
+
+const INVITE_TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
+
+/** Davet önizlemesi (GRP-02): üye adı ve sayısı yok. Ziyaretçinin oturumu gider: üyeyse "zaten üyesin" döner. */
+export async function fetchInvite(token: string): Promise<Schemas['InvitePreview'] | null> {
+  if (!INVITE_TOKEN.test(token)) return null;
+  const result = await call<Schemas['InvitePreview']>('GET', `/v1/invites/${encodeURIComponent(token)}`, true);
+  if (result.ok) return result.data;
+  if (result.status === 404) return null;
+  throw new Error(`Davet alınamadı (HTTP ${result.status})`);
 }

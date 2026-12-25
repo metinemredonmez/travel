@@ -112,7 +112,7 @@ export class TripBackupPlans {
       const reason = normalizeText(input.reason, REASON);
       if (!reason.ok) errors.push(reason.error);
       else if (kind === 'other' && reason.value === null) {
-        errors.push({ pointer: '/reason', code: 'required', detail: 'Hava ya da doğa uyarısı yok; kararı neden yeniden açtığınızı yazın.' });
+        errors.push({ pointer: '/reason', code: 'required', detail: 'Hava ya da doğa uyarısı yok; kararı neden yeniden açtığını yaz.' });
       }
       const start = zonedToUtc(decision.startDate, 0);
       const closesError = closesAtError(input.closesAt, now);

@@ -83,7 +83,7 @@ export function sameNameKey(name: string): string {
 
 function limitProblem(): ProblemException {
   return new ProblemException(
-    Problems.resourceLimitReached('checklist_items', `Bir planın listesinde en çok ${MAX_CHECKLIST_ITEMS} öğe olabilir. Kullanılmayan öğeleri silin.`),
+    Problems.resourceLimitReached('checklist_items', `Bir planın listesinde en çok ${MAX_CHECKLIST_ITEMS} öğe olabilir. Kullanılmayan öğeleri sil.`),
   );
 }
 

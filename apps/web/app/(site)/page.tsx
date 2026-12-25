@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { longWeekendLabel } from '../../lib/radar';
 import { fetchClientConfig, fetchLongWeekends, fetchRegions, fetchTagDictionary } from '../api-client';
+import { OpenTrips } from './open-trips';
 import { SentenceBox } from './sentence-box';
 
 export const metadata: Metadata = { title: 'birezerve — hafta sonu planı' };
@@ -42,6 +43,8 @@ export default async function HomePage(): Promise<ReactNode> {
           <p className="st-row"><a className={config.search.freeText ? 'st-btn st-quiet' : 'st-btn'} href="/radar">Ayrıntılı ara</a></p>
         </section>
       </div>
+
+      <OpenTrips />
 
       <section className="st-stack" aria-labelledby="istek">
         <h2 id="istek">Canın ne istiyor?</h2>

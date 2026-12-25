@@ -45,7 +45,7 @@ export class Waitlist {
     const started = performance.now();
     const errors: FieldError[] = [];
     const email = normalizeEmail(input.email);
-    if (email === undefined) errors.push({ pointer: '/email', code: 'format', detail: 'Geçerli bir e-posta adresi yazın.' });
+    if (email === undefined) errors.push({ pointer: '/email', code: 'format', detail: 'Geçerli bir e-posta adresi yaz.' });
     const city = normalizeText(input.city, CITY);
     if (!city.ok) errors.push(city.error);
     if (input.privacyNoticeVersion !== this.config.privacyNoticeVersion) {

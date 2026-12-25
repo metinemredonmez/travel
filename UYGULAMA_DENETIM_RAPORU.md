@@ -141,7 +141,7 @@ Misafir üye ve admin rolleri için ekran yok.
 | `/giris/baglanti#***` | Giriş kodu e-postası (`login_code@2`, D2-01) | K-02 |
 | `/j/{token}` | Davet bağlantısı (`apps/api/src/modules/trips/invite-token.ts:28-30`) | K-02 |
 | `/gizlilik`, `/aydinlatma`, `/cerezler`, `/kvkk`, `/kosullar`, `/sss`, `/hakkimizda`, `/iletisim` | Giriş formundaki KVKK cümlesi bunlara işaret etmeli | Y-06 |
-| `/plan/x`, `/planlar`, `/hesap`, `/bildirimler`, `/radar` | Ürün akışlarının olası adresleri (denendi) | K-01 |
+| `/plan/x`, `/planlar` (W-4'te açıldı), `/hesap`, `/bildirimler`, `/radar` | Ürün akışlarının olası adresleri (denendi) | K-01 |
 | `/robots.txt`, `/sitemap.xml`, `/favicon.ico`, `/manifest.webmanifest` | Site temel dosyaları | O-10 |
 
 ### Henüz yazılmamış ekranlar (Erişilemedi / henüz yok)
@@ -2394,28 +2394,78 @@ Yatay taşma yok, dokunma alanları en az 44 px, konsolda beklenmeyen hata yok. 
 - **Yarım:** sayfa içi harita W-7'de; plandan grup açma W-4'te.
 - **Test edilmedi:** gerçek yapay zekâ yanıtıyla anlatım; hava tahmini, saatlik hava, hava kalitesi ve deniz sütunları dolu ekran (hava servisi kapalı; biçimleri birim testinde); panoya kopyalama (deneme tarayıcısı izin vermedi, "elle kopyala" yolu çalıştı); WhatsApp'taki gerçek önizleme; ekran okuyucu.
 
+## 42. Site: grup planı ve davet (W-4; 25.12.2026)
+
+**Ortam:** yerel üretim derlemesi (site :3000, API :8080), örnek tesisler. Üç hesap ve beş misafir, ayrı tarayıcı oturumlarında; masaüstü 1280, telefon 390 px. Hava servisi ve yapay zekâ servisi kapalıydı.
+
+### Doğrulanmış
+
+| Sayfa | Ne denendi | Görüntü |
+|---|---|---|
+| "Grupla planla" | Arama planından ve tesisten yeni plan; var olan planın oylamasına ekleme; adı olmayan hesaba ad sorma | 30 |
+| Planlarım ve ana sayfa | Plan açma, durum ve rol etiketi, "Devam eden planların" | 40, 44 |
+| Özet | Sıradaki adım duruma göre değişti; geliyorum / belki / gelemiyorum; çıkış yeri, yol sınırı, bütçe | 31, 41 |
+| Üyeler | Davet bağlantısı oluşturma ve kapatma, ortak organizatör yapma, cihaz kodu | 38, 42 |
+| Davet `/j/[token]` | Misafir ve hesapla katılım; e-posta koduyla geri dönüş; başka cihazı kodla bağlama; kapatılan bağlantıda tek açıklama | 41, 42, 43 |
+| Misafiri hesaba bağlama, kayıt birleştirme | Girişten sonra onay ekranı; organizatörün önerisi, kişinin onayı; tek kayıt kaldı | 42, 43 |
+| Oylama | Tarih ve yer oyu, grup araması, sonuçtan seçenek ekleme, oylamayı kapatma | 32, 40 |
+| Karar | Önde olmayan yer için gerekçe istendi; sorumlu; yeniden açma gerekçesi önceki kararda göründü | 33 |
+| Rezervasyon | Yapıştırılan mesajdan tarih, kişi, tutar ve iptal günü okundu; geçmiş tarih uyarısı; durum kaydı | 34 |
+| B planı | Doğa uyarısı görüldü; öteki yerle 24 saatlik oylama açıldı | 33 |
+| Maliyet | Karar günü ve güncel hesap; gider ekleme (1.250,50 TL) | 35 |
+| Program, getirilecekler | Karardan program; ekle, düzenle, sil; kamp listesi, üstlenme, işaretleme; takvim dosyası | 36, 37 |
+| Ayarlar | Ad değişikliği, iptal, silme | 39 |
+| Yapay zekâ kaydı | Örnek kayıtla taslak → paylaş → yayından kaldır; geçmişte kim ne yaptı | 45 |
+
+Sekiz bölümde telefonda yatay taşma yok, dokunma alanları en az 40 px, konsolda beklenmeyen hata yok. Görüntüler: `docs/denetim/2026-12-25/site-30-grupla-planla.jpg` … `site-45-ai-kaydi.jpg`.
+
+### Turda bulunup düzeltilenler
+
+| # | Bulgu | Düzeltme |
+|---|---|---|
+| 1 | Adı olmayan hesap grupta "Organizatör" diye görünüyordu; katılırken e-posta adresi yazıyordu | Ad bir kez soruluyor |
+| 2 | Tarih oylaması varken grup araması "Bu hafta sonu"nu seçili getiriyordu | Oylamadaki ilk tarih seçili |
+| 3 | Oylamadaki yer, aramada yine "Oylamaya ekle" diyordu; basınca 422 | "Oylamada" etiketi |
+| 4 | Tutarlar "₺1.250,5" yazıyordu | "₺1.250,50" |
+| 5 | Birleştirmeyi onaylayan girişli kişi giriş sayfasına düşüyordu | Üyeler sayfasında kalıyor |
+| 6 | Kapanan tarih oylamasının altında yeni oylama formu açık duruyordu | Kapalı geliyor, adı "Yeniden tarih oyla" |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Planlarım, özet | 8 | 9 | 9 | 9 | 9 | 8 | 9 | 9 | 9 | 9 |
+| Üyeler, davet | 8 | 9 | 9 | 9 | 9 | 8 | 9 | 9 | 9 | 9 |
+| Oylama, karar | 8 | 8 | 9 | 9 | 8 | — | 9 | 8 | 8 | 8 |
+| Maliyet, program, liste | 8 | 9 | 8 | 9 | 8 | 8 | 9 | 8 | 9 | 8 |
+
+### Yarım ve test edilmedi
+
+- **Yarım:** programda gün batımı, listede hava önerisi ve kategori yok; birleştirme isteğinin bildirimi W-6'daki bildirim ekranına kadar siteden açılmaz; masraf ve hesaplaşma W-5'te.
+- **Test edilmedi:** tarayıcıda planı devretme, üyeyi çıkarma, plandan ayrılma, arşivleme (yalnız biten planda), iki farklı misafir oturumunun çakışması ve katılım sınırında CAPTCHA (API testleri var); gerçek yapay zekâ yanıtıyla özet; WhatsApp'taki gerçek önizleme; takvim dosyasının Google ve Apple takvimde açılması; ekran okuyucu.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |
 |---|---|---|---|
-| 1 | Radar arama | `POST /v1/radar/searches`, `POST /v1/assistant/parse` | W-2 |
-| 2 | Radar sonuçları ve "Neden bu sırada?" | `GET /v1/radar/searches/{id}`, `GET /v1/radar/ranking` | W-2 |
-| 3 | Plan detayı | `GET /v1/radar/searches/{id}/plans/{planId}`, `POST /v1/assistant/narrate` | W-3 |
-| 4 | Salt okunur plan paylaşımı | `GET /v1/share/plans/{shareId}` | W-3 |
-| 5 | Planlarım | `GET /v1/trips` | W-4 |
-| 6 | Plan oluştur | `POST /v1/trips` | W-4 |
-| 7 | Plan genel bakış ve durum | `GET/PATCH /v1/trips/{id}`, `POST .../status` | W-4 |
-| 8 | Davet sayfası `/j` ve misafir katılımı | `GET /v1/invites/{token}`, `POST .../join` | W-4 |
-| 9 | Davet yönetimi | `.../invites` | W-4 |
-| 10 | Üyeler ve roller | `.../members` | W-4 |
-| 11 | RSVP ve kısıtlarım | `.../members/me/rsvp`, `.../constraints` | W-4 |
-| 12 | Grup radarı | `POST .../radar` | W-4 |
-| 13 | Oylamalar (tarih, yer) | `.../polls`, `.../votes/me` | W-4 |
-| 14 | Karar ve karar özeti | `.../decision`, `.../decisions`, `.../decision-summary` | W-4 |
-| 15 | Kişi başı maliyet | `.../cost-estimate` | W-4 |
-| 16 | Ortak program | `.../itinerary-items`, `.../calendar.ics` | W-4 |
-| 17 | Kim ne getiriyor | `.../checklist-items` | W-4 |
-| 18 | Cihaz bağlama ve üye birleştirme | `.../device-link-codes`, `.../device-links`, `.../members/merge` | W-4 |
+| 1 | Radar arama | `POST /v1/radar/searches`, `POST /v1/assistant/parse` | W-2 (bitti, 25.12.2026) |
+| 2 | Radar sonuçları ve "Neden bu sırada?" | `GET /v1/radar/searches/{id}`, `GET /v1/radar/ranking` | W-2 (bitti, 25.12.2026) |
+| 3 | Plan detayı | `GET /v1/radar/searches/{id}/plans/{planId}`, `POST /v1/assistant/narrate` | W-3 (bitti, 25.12.2026) |
+| 4 | Salt okunur plan paylaşımı | `GET /v1/share/plans/{shareId}` | W-3 (bitti, 25.12.2026) |
+| 5 | Planlarım | `GET /v1/trips` | W-4 (bitti, 25.12.2026) |
+| 6 | Plan oluştur | `POST /v1/trips` | W-4 (bitti, 25.12.2026) |
+| 7 | Plan genel bakış ve durum | `GET/PATCH /v1/trips/{id}`, `POST .../status` | W-4 (bitti, 25.12.2026) |
+| 8 | Davet sayfası `/j` ve misafir katılımı | `GET /v1/invites/{token}`, `POST .../join` | W-4 (bitti, 25.12.2026) |
+| 9 | Davet yönetimi | `.../invites` | W-4 (bitti, 25.12.2026) |
+| 10 | Üyeler ve roller | `.../members` | W-4 (bitti, 25.12.2026) |
+| 11 | RSVP ve kısıtlarım | `.../members/me/rsvp`, `.../constraints` | W-4 (bitti, 25.12.2026) |
+| 12 | Grup radarı | `POST .../radar` | W-4 (bitti, 25.12.2026) |
+| 13 | Oylamalar (tarih, yer) | `.../polls`, `.../votes/me` | W-4 (bitti, 25.12.2026) |
+| 14 | Karar ve karar özeti | `.../decision`, `.../decisions`, `.../decision-summary` | W-4 (bitti, 25.12.2026) |
+| 15 | Kişi başı maliyet | `.../cost-estimate` | W-4 (bitti, 25.12.2026) |
+| 16 | Ortak program | `.../itinerary-items`, `.../calendar.ics` | W-4 (bitti, 25.12.2026) |
+| 17 | Kim ne getiriyor | `.../checklist-items` | W-4 (bitti, 25.12.2026) |
+| 18 | Cihaz bağlama ve üye birleştirme | `.../device-link-codes`, `.../device-links`, `.../members/merge` | W-4 (bitti, 25.12.2026) |
 | 19 | Masraflar | `.../expenses` | W-5 |
 | 20 | Hesaplaşma ve transferler | `.../settlement`, `.../transfers/...` | W-5 |
 | 21 | Masraf dışa aktarma | `.../ledger-exports`, `GET /v1/ledger-exports/{token}` | W-5 |
@@ -2447,7 +2497,7 @@ Ayrıca: e-posta giriş bağlantısı sayfası (`POST /v1/auth/otp/link`), bekle
 | E-13 | Tesis konumu ve harita | RAD-10, W-7 |
 | E-14 | Tesis hava durumu | WX-01 |
 | E-15 | Fotoğraf galerisi | PLC-01 |
-| E-16 | Listede sonuç sayısı, önceki sayfa, ilçe süzgeci, arama | W-2 |
+| E-16 | Listede sonuç sayısı, önceki sayfa, ilçe süzgeci, arama | W-2 (bitti, 25.12.2026) |
 | E-17 | Site gezinmesi ve oturum durumu | W-1 |
 | E-18 | Tasarım sistemi ve koyu tema | W-1 |
 | E-19 | SEO ve paylaşım meta verisi, manifest (favicon eklendi, 23.12.2026) | W-9 |

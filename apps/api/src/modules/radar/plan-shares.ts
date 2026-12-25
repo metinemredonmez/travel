@@ -91,7 +91,7 @@ function violates(err: unknown, constraint: string): boolean {
 
 function limitProblem(): ProblemException {
   return new ProblemException(
-    Problems.resourceLimitReached('plan_shares', `Bir plandan en çok ${MAX_SHARES_PER_PLAN} geçerli paylaşım linki üretilebilir. Önceki linki kullanın.`),
+    Problems.resourceLimitReached('plan_shares', `Bir plandan en çok ${MAX_SHARES_PER_PLAN} geçerli paylaşım linki üretilebilir. Önceki linki kullan.`),
   );
 }
 

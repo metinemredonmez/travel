@@ -3753,7 +3753,7 @@ paths:
                           source: phone
                           freshness: fresh
                       excludes: [road_costs]
-                      notice: "Tahmini tutardır; fiyatı tesisle teyit edin."
+                      notice: "Tahmini tutardır; fiyatı tesisle teyit et."
                     warnings:
                       - code: pet_policy_unverified
                         severity: info
@@ -6474,7 +6474,7 @@ paths:
                           source: phone
                           freshness: fresh
                       excludes: [road_costs]
-                      notice: "Tahmini tutardır; fiyatı tesisle teyit edin."
+                      notice: "Tahmini tutardır; fiyatı tesisle teyit et."
                     warnings:
                       - code: pet_policy_unverified
                         severity: info
@@ -8182,7 +8182,7 @@ paths:
                     source: organizer_estimate
                     freshness: estimate
                 allocationVersion: 3
-                notice: "Tahmini tutardır; fiyatı tesisle teyit edin."
+                notice: "Tahmini tutardır; fiyatı tesisle teyit et."
                 planOptionId: "01938a40-4444-7aaa-8bbb-000000000034"
                 total:
                   minKurus: 1730000
@@ -8337,7 +8337,7 @@ paths:
                     source: phone
                     freshness: fresh
                 allocationVersion: 3
-                notice: "Tahmini tutardır; fiyatı tesisle teyit edin."
+                notice: "Tahmini tutardır; fiyatı tesisle teyit et."
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9266,7 +9266,7 @@ paths:
                 SUMMARY:İğneada kampı – Mayıs
                 LOCATION:İğneada Kumul Kamp (kurgusal)\, Demirköy
                 DESCRIPTION:Grup planının kararı. Bu takvim kaydı rezervasyon değildir
-                 \; yeri ve fiyatı tesisle teyit edin.
+                 \; yeri ve fiyatı tesisle teyit et.
                 TRANSP:TRANSPARENT
                 END:VEVENT
                 END:VCALENDAR
@@ -11268,7 +11268,7 @@ paths:
                         source: phone
                         freshness: fresh
                     excludes: [road_costs]
-                    notice: "Tahmini tutardır; fiyatı tesisle teyit edin."
+                    notice: "Tahmini tutardır; fiyatı tesisle teyit et."
                   warnings:
                     - code: pet_policy_unverified
                       severity: info
@@ -17194,7 +17194,7 @@ components:
           description: "API görünüm alanı, yalnız `live`: güncel karar ve görüntüsü varken gelen sayısı, Belki sayısı, kombinasyon ya da tutarlardan biri karar anından farklıysa true; istemci iki görünümü yan yana gösterir (GRP-09 AC7). Karar ya da görüntü yoksa null; `decision` görünümünde null."
         notice:
           type: string
-          description: "\"Tahmini tutardır; fiyatı tesisle teyit edin.\" (GRP-09 AC6)"
+          description: "\"Tahmini tutardır; fiyatı tesisle teyit et.\" (GRP-09 AC6)"
       if:
         properties:
           basis:

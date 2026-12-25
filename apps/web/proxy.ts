@@ -6,7 +6,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { apiIsUp } from './lib/api-health';
 
 /** Sunucuda API'den veri okuyan sayfalar; API yoksa 500 yerine 503 ve Retry-After (D-04). */
-const NEEDS_API = /^\/($|tesisler(\/|$)|radar(\/|$)|p\/|bekleme-listesi$|giris$)/;
+const NEEDS_API = /^\/($|tesisler(\/|$)|radar(\/|$)|planlar(\/|$)|p\/|j\/|bekleme-listesi$|giris$)/;
 
 /**
  * Kesinti sayfası 503 ile. Next, `rewrite` yanıtında verilen durumu yok sayar (200 döner); bu yüzden sayfa sürecin

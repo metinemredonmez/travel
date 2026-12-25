@@ -160,6 +160,14 @@
 .st-hero h1 { font-size: clamp(1.75rem, 5.5vw, 2.75rem); }
 .st-over { position: relative; z-index: 1; margin-top: -3rem; margin-inline: clamp(0rem, 4vw, 2.75rem); }
 
+.st-tabs { display: flex; gap: 0.25rem; margin-inline: calc(-1 * clamp(1rem, 4vw, 2rem)); padding-inline: clamp(1rem, 4vw, 2rem); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--st-line); }
+.st-tabs a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.75rem; border-bottom: 2px solid transparent; color: var(--ap-muted); text-decoration: none; }
+.st-tabs a:hover { color: var(--ap-ink); }
+.st-tabs a[aria-current='page'] { border-color: var(--ap-accent); color: var(--ap-accent); }
+.st-row:has(> .st-field) { align-items: flex-end; }
+.st-code { font-size: 1.375rem; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; user-select: all; }
+.st-done { text-decoration: line-through; color: var(--ap-muted); }
+
 /* Radar formu ve sonuçlar */
 .st-form { display: grid; gap: clamp(1.25rem, 3vw, 1.75rem); }
 .st-cols { display: grid; gap: var(--st-gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); align-items: start; }

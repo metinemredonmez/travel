@@ -608,7 +608,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 - AC3b: Yeme-içme tahmini formüle dahil değildir; istenirse manuel kalem olarak eklenir.
 - AC4: Manuel kalemler (ör. yakıt, market) organizatör tarafından eklenebilir ve "tahmini" olarak işaretlenir. Bu kalemler masraf defterine otomatik aktarılmaz; harcamalar gerçekleşince girilir.
 - AC5: Tutarlar kuruş cinsinden tam sayı olarak hesaplanır; gösterimde TL'ye yuvarlanır (Ek A.7).
-- AC6: Ekranda sabit uyarı: "Tahmini tutardır; fiyatı tesisle teyit edin."
+- AC6: Ekranda sabit uyarı: "Tahmini tutardır; fiyatı tesisle teyit et."
 - AC7: İki görünüm vardır: **güncel** (RSVP, kombinasyon ve manuel kalemler değiştikçe yeniden hesaplanır) ve **karar anı** (karar kilitlendiği andaki anlık görüntü; değişmez). Karar sonrası ikisi farklıysa ekranda yan yana gösterilir.
 
 **GRP-10 — Ortak program (M)**

@@ -72,7 +72,7 @@ export class MemberMerges {
       // Nesne koşulu: yalnız kaynak misafirin kendi oturumu (x-trip-roles-condition).
       if (principal.kind !== 'guest') throw new ProblemException(Problems.forbidden());
       const target = await this.member(trx, tripId, input.targetMemberId);
-      if (target.id === me.memberId) throw invariant('/targetMemberId', 'Bir kaydı kendisiyle birleştiremezsiniz.');
+      if (target.id === me.memberId) throw invariant('/targetMemberId', 'Bir kaydı kendisiyle birleştiremezsin.');
       const code = await this.codes.consume(trx, input.challengeId, input.code, me.memberId);
       if (code.kind !== 'ok') return { ok: false, error: new ProblemException(Problems.otpInvalid()), code };
       const { rows } = await sql<{ outcome: string; request_id: string | null }>`
@@ -129,7 +129,7 @@ export class MemberMerges {
         // Kapanış kalıcı: transaction geri alınmadan 409 döner.
         const detail =
           outcome === 'expired'
-            ? 'Birleştirme önerisinin süresi doldu; organizatörden yeni öneri isteyin.'
+            ? 'Birleştirme önerisinin süresi doldu; organizatörden yeni öneri iste.'
             : 'Birleştirilecek üyelerden biri plandan ayrıldı; öneri kapandı.';
         return { ok: false, error: new ProblemException(Problems.invalidState(detail)) };
       }
