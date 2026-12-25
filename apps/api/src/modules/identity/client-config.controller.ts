@@ -9,6 +9,7 @@ import { sendCacheableJson } from '../../platform/http-cache.js';
 import { AllowedQuery } from '../../platform/query-params.js';
 import { RuntimeSettings } from '../../platform/runtime-settings.js';
 import { API_CONFIG } from '../../platform/tokens.js';
+import { SITE_LOGIN_FLAG } from './passwords.js';
 
 @Controller('v1/client-config')
 export class ClientConfigController {
@@ -21,18 +22,18 @@ export class ClientConfigController {
   @Get()
   @AllowedQuery()
   async read(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const [guests, ai, narration, payoutInfo, inviteRequired, password, limits] = await Promise.all([
+    const [guests, ai, narration, payoutInfo, inviteRequired, siteLogin, limits] = await Promise.all([
       this.flags.enabled('radar.anonymous.enabled'),
       this.flags.enabled('ai.enabled'),
       this.flags.enabled('ai.narration.enabled'),
       this.flags.enabled('ledger.payout_info.enabled'),
       this.flags.enabled('beta.invite_required'),
-      this.flags.enabled('auth.password.enabled'),
+      this.flags.enabled(SITE_LOGIN_FLAG),
       this.settings.get('radar.result_limits'),
     ]);
     const assistant = ai && this.config.aiService !== null;
     const body: Schemas['ClientConfig'] = {
-      signIn: { google: this.config.oidc.google !== null, apple: this.config.oidc.apple !== null, password, inviteRequired },
+      signIn: { google: this.config.oidc.google !== null, apple: this.config.oidc.apple !== null, password: siteLogin, inviteRequired },
       search: { guests, guestResultLimit: limits.anonymousMax, resultLimit: limits.defaultLimit, freeText: assistant },
       narration: assistant && narration,
       payoutInfo,

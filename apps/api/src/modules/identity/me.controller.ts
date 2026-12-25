@@ -24,7 +24,7 @@ export class MeController {
     private readonly consents: ConsentPreferences,
     private readonly exports: DataExports,
     private readonly profiles: ProfileUpdates,
-    private readonly passwords: Passwords,
+    private readonly siteLogin: Passwords,
   ) {}
 
   /** ACC-07: 24 saat geçerli dışa aktarma kaydı; bağlantı `getDataExport` ile. Son 10 dakikada giriş gerekir. */
@@ -58,7 +58,7 @@ export class MeController {
   @Put('password')
   @AllowedQuery()
   async putMyPassword(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['User']> {
-    const user = await this.passwords.set(req.principal, req.body as Schemas['PasswordInput']);
+    const user = await this.siteLogin.set(req.principal, req.body as Schemas['PasswordInput']);
     res.setHeader('Cache-Control', 'private, no-store');
     return user;
   }
@@ -66,7 +66,7 @@ export class MeController {
   @Delete('password')
   @AllowedQuery()
   async deleteMyPassword(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['User']> {
-    const user = await this.passwords.remove(req.principal);
+    const user = await this.siteLogin.remove(req.principal);
     res.setHeader('Cache-Control', 'private, no-store');
     return user;
   }

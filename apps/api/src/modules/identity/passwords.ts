@@ -47,6 +47,9 @@ const REJECTION_CODE: Record<PasswordRejection, string> = {
   blocklist_unavailable: 'password_check_unavailable',
 };
 
+/** Panelde A-15; sitenin hangi giriş yollarını göstereceğini `client-config` de buradan okur. */
+export const SITE_LOGIN_FLAG = 'auth.password.enabled';
+
 type FailReason = 'unknown_account' | 'no_password' | 'wrong_password' | 'suspended' | 'password_changed';
 
 @Injectable()
@@ -189,7 +192,7 @@ export class Passwords {
   }
 
   private async requireEnabled(): Promise<void> {
-    if (!(await this.flags.enabled('auth.password.enabled'))) throw new ProblemException(Problems.notFound());
+    if (!(await this.flags.enabled(SITE_LOGIN_FLAG))) throw new ProblemException(Problems.notFound());
   }
 
   private async profile(userId: string): Promise<{ email_normalized: string; display_name: string | null }> {

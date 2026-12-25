@@ -19,7 +19,7 @@ export class AuthController {
     private readonly sessions: Sessions,
     private readonly guests: GuestSessions,
     private readonly mobile: MobileSessions,
-    private readonly passwords: Passwords,
+    private readonly siteLogin: Passwords,
   ) {}
 
   @Post('otp/request')
@@ -50,7 +50,7 @@ export class AuthController {
   @AllowedQuery()
   @Header('Cache-Control', 'private, no-store')
   async loginWithPassword(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['AuthResult']> {
-    return this.passwords.login(req.body as Schemas['PasswordLoginInput'], req, res);
+    return this.siteLogin.login(req.body as Schemas['PasswordLoginInput'], req, res);
   }
 
   @Post('oidc/:provider/start')
