@@ -12,7 +12,7 @@ const GROUPS = [
   ['signup', ['beta.invite_required', 'trips.guest_upgrade_bypasses_invite']],
   ['search', ['radar.anonymous.enabled']],
   ['ai', ['ai.enabled', 'ai.narration.enabled', 'ai.summary.enabled']],
-  ['money', ['ledger.payout_info.enabled']],
+  ['money', ['ledger.settlement_link.enabled', 'ledger.payout_info.enabled']],
 ] as const satisfies readonly (readonly [string, readonly (typeof FLAG_KEYS)[number][]])[];
 
 export function Flags({ flags, onChanged, onConflict, onHistory }: { flags: readonly FeatureFlag[]; onChanged: () => void; onConflict: () => void; onHistory: (key: string) => void }) {

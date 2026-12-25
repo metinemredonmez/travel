@@ -233,6 +233,7 @@ const OWNER_TABLE: Record<string, string> = {
   'itemId@checklist-items': 'trips.checklist_item',
   expenseId: 'ledger.expense',
   transferId: 'ledger.transfer',
+  linkId: 'ledger.settlement_link',
   actionId: 'trips.ai_action',
 };
 
@@ -435,6 +436,8 @@ before(async () => {
   });
   assert.equal(xf.status, 201, JSON.stringify(xf.body));
   ids.transferId = xf.body.id as string;
+  // Üyenin borç bağlantısı (LED-07); token adresin `#` kısmındadır.
+  ids.linkId = await create('/settlement-links', { memberId: ids.memberId }, false);
   const mg = await call('POST', `/v1/trips/${tripId}/members/merge`, {
     client: org,
     body: { method: 'organizer_proposal', sourceMemberId: g.body.memberId, targetMemberId: ids.memberId },
@@ -651,10 +654,11 @@ test('AZ-01 olumlu kontrol: meşru taraf her plan kapsamlı uçta beklenen yanı
     const res = await call(r.method, path, { client: probe.who === 'org' ? org : member, headers, ...(probe.body ? { body: probe.body } : {}), keepJar: true });
     if (res.status !== 409 || res.body.code !== probe.code) failures.push(`${r.key}: ${res.status} ${res.body.code} (beklenen 409 ${probe.code})`);
   }
-  // Sürümsüz alt kaynak yazmaları (davet iptali, oylama seçeneği, oy): sahiplik yukarıda; olumlu akış kendi testlerinde.
+  // Sürümsüz alt kaynak yazmaları (davet iptali, borç bağlantısını kapatma, oylama seçeneği, oy): sahiplik yukarıda; olumlu akış kendi testlerinde.
   const unprobed = subResourceWrites.filter((r) => PROBES[r.key] === undefined).map((r) => r.key).sort();
   assert.deepEqual(unprobed, [
     'DELETE /v1/trips/{tripId}/invites/{inviteId}',
+    'DELETE /v1/trips/{tripId}/settlement-links/{linkId}',
     'POST /v1/trips/{tripId}/polls/{pollId}/options',
     'PUT /v1/trips/{tripId}/polls/{pollId}/votes/me',
   ]);

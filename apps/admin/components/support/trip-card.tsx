@@ -42,6 +42,7 @@ export function TripCard({ id, back }: { id: string; back: () => void }) {
           <FieldRow label={x.created} value={time(trip.createdAt)} />
           <FieldRow label={x.members} value={number(trip.members.length)} />
           <FieldRow label={x.expenses} value={number(trip.expenseCount)} />
+          <FieldRow label={x.links} value={number(trip.settlementLinkCount)} />
           <p className="ig-muted mt-3 text-xs">{x.expensesHint}</p>
         </Card>
         <DataTable<SupportMember> title={x.members} rows={trip.members} columns={columns} pageSize={20} />

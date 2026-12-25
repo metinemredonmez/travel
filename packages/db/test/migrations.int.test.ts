@@ -693,6 +693,14 @@ const APP_API_PRIVILEGES = [
   'ledger.expense_share:SELECT',
   'ledger.expense_share:INSERT',
   'ledger.expense_share:DELETE',
+  // Ödeyenler (LED-06) ve borç bağlantısı (LED-07, 0083): token özeti okunmaz.
+  'ledger.expense_payer:SELECT',
+  'ledger.expense_payer:INSERT',
+  'ledger.expense_payer:DELETE',
+  ...['id', 'trip_id', 'member_id', 'created_by_member_id', 'created_at', 'expires_at', 'last_used_at', 'revoked_at'].map((c) => `ledger.settlement_link(${c}):SELECT`),
+  ...['id', 'trip_id', 'member_id', 'created_by_member_id', 'token_hash'].map((c) => `ledger.settlement_link(${c}):INSERT`),
+  'ledger.settlement_link(revoked_at):UPDATE',
+  'ledger.settlement_link(revoked_by_member_id):UPDATE',
   'ledger.expense_revision(expense_id):INSERT',
   'ledger.expense_revision(trip_id):INSERT',
   'ledger.expense_revision(revision_no):INSERT',
@@ -707,6 +715,7 @@ const APP_API_PRIVILEGES = [
   'ledger.ledger_export(trip_id):INSERT',
   'ledger.ledger_export(requested_by_member_id):INSERT',
   'ledger.ledger_export(token_hash):INSERT',
+  'function:ledger.use_settlement_link(bytea):EXECUTE',
   'function:ledger.consume_ledger_export(bytea):EXECUTE',
   'ledger.payout_info:DELETE',
   'ledger.payout_info(user_id):INSERT',
@@ -2133,6 +2142,8 @@ test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız oku
     { key: 'beta.invite_required', enabled: true, version: 1 },
     // LED-04: IBAN paylaşımı S-04 hukuk görüşüne kadar kapalı.
     { key: 'ledger.payout_info.enabled', enabled: false, version: 1 },
+    // LED-07: uygulamasız üyenin borç bağlantısı (0083).
+    { key: 'ledger.settlement_link.enabled', enabled: true, version: 1 },
     { key: 'radar.anonymous.enabled', enabled: true, version: 1 },
     { key: 'trips.guest_upgrade_bypasses_invite', enabled: true, version: 1 },
   ]);
@@ -3506,6 +3517,8 @@ test('masraf defteri (LED-01): paylar toplamı tutar, her sürümün kaydı; dü
      VALUES ('${t.trip}', '${payer}', ${amount}, 'Market', 'groceries', '2027-05-15', '${split}', '${by}') RETURNING id, version`;
   const share = (id: string, m: string, amount: number, weight: number | null = null) =>
     `INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, weight, amount_kurus) VALUES ('${id}', '${t.trip}', '${m}', ${weight ?? 'NULL'}, ${amount})`;
+  const paid = (id: string, m: string, amount: number) =>
+    `INSERT INTO ledger.expense_payer (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${t.trip}', '${m}', ${amount})`;
   const revision = (id: string, no: number, type: string, by: string) =>
     `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
      VALUES ('${id}', '${t.trip}', ${no}, '${type}', '${by}',
@@ -3515,6 +3528,7 @@ test('masraf defteri (LED-01): paylar toplamı tutar, her sürümün kaydı; dü
     const total = shares.reduce((n, [, v]) => n + v, 0);
     const id = (await c.query<{ id: string }>(expense(payer, by, total, split))).rows[0]?.id ?? '';
     for (const [m, v, w] of shares) await c.query(share(id, m, v, w));
+    await c.query(paid(id, payer, total));
     await c.query(revision(id, 1, 'create', by));
     return id;
   };
@@ -3543,6 +3557,7 @@ test('masraf defteri (LED-01): paylar toplamı tutar, her sürümün kaydı; dü
       ownerTx(async (c) => {
         const id = (await c.query<{ id: string }>(expense(t.member, t.member, 300))).rows[0]?.id ?? '';
         await c.query(share(id, t.member, 300));
+        await c.query(paid(id, t.member, 300));
       }),
       violates('expense_revision_required_ck'),
     );
@@ -3650,7 +3665,9 @@ test('masraf defteri (LED-01): paylar toplamı tutar, her sürümün kaydı; dü
          SELECT '${t.trip}', '${t.member}', 100, 'Toplu', 'other', '2027-05-15', 'equal', '${t.member}' FROM generate_series(1, ${500 - active}) RETURNING id`,
       );
       const list = ids.rows.map((r) => `'${r.id}'`).join(',');
-      await c.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) SELECT id, trip_id, '${t.member}', 100 FROM ledger.expense WHERE id IN (${list})`);
+      for (const table of ['expense_share', 'expense_payer']) {
+        await c.query(`INSERT INTO ledger.${table} (expense_id, trip_id, member_id, amount_kurus) SELECT id, trip_id, '${t.member}', 100 FROM ledger.expense WHERE id IN (${list})`);
+      }
       await c.query(
         `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after)
          SELECT id, trip_id, 1, 'create', '${t.member}', '{}' FROM ledger.expense WHERE id IN (${list})`,
@@ -3928,6 +3945,7 @@ test('bildirim (NOT-01): alıcı yalnız kendininkini görür ve bir kez okundu 
          VALUES ('${t.trip}', '${member}', 300, 'Odun', 'other', '2027-05-15', 'equal', '${member}') RETURNING id`,
       )).rows[0]?.id ?? '';
       for (const m of [t.member, member, guest]) await c.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${t.trip}', '${m}', 100)`);
+      await c.query(`INSERT INTO ledger.expense_payer (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${t.trip}', '${member}', 300)`);
       await c.query(`INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after) VALUES ('${id}', '${t.trip}', 1, 'create', '${member}', '{}')`);
       return id;
     });
@@ -4263,6 +4281,7 @@ test('hesap silme (ACC-05): talep yalnız kullanıcı bağlamıyla, oturumlar bi
         ).rows[0]?.id ?? '';
       await cl.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${trip}', '${payer}', 150)`);
       await cl.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${trip}', '${other}', 150)`);
+      await cl.query(`INSERT INTO ledger.expense_payer (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${trip}', '${payer}', 300)`);
       await cl.query(
         `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
          VALUES ('${id}', '${trip}', 1, 'create', '${payer}', NULL, '{}')`,
@@ -4578,6 +4597,9 @@ test('veri dışa aktarma (ACC-07): talep ve bağlantı yalnız sahibine ve geç
        s AS (
          INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus)
          SELECT e.id, '${t.trip}', m.id, 5000 FROM e, (VALUES ('${t.member}'::uuid), ('${bm}'::uuid)) m(id)),
+       p AS (
+         INSERT INTO ledger.expense_payer (expense_id, trip_id, member_id, amount_kurus)
+         SELECT e.id, '${t.trip}', '${t.member}', 10000 FROM e),
        r AS (
          INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
          SELECT e.id, '${t.trip}', 1, 'create', '${t.member}', NULL, '{}' FROM e)
@@ -7323,8 +7345,9 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
   // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
   // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration`, 0066 `admin_phone_challenge` ve
-  // `sms_outbox`, 0068 `admin_social_attempt`, 0079 `waitlist_removed`, 0080 `support_deletion` (yalnız denetim) adımını ekler.
-  assert.equal(list?.steps.length, 30);
+  // `sms_outbox`, 0068 `admin_social_attempt`, 0079 `waitlist_removed`, 0080 `support_deletion` (yalnız denetim), 0083 `settlement_link`
+  // adımını ekler.
+  assert.equal(list?.steps.length, 31);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
   await assert.rejects(step('consent_record'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
@@ -9393,7 +9416,7 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 30, worker_inner: false });
+  assert.deepEqual(again, { n: 31, worker_inner: false });
 });
 
 test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SES-02, AZ-05, DAT-01): bağlantı yalnız yerel hesaba, 30 dakika, tek kullanımlık, hesap başına tek; tüketim şifreyi değiştirir, oturumları ve biletleri kapatır, doğrulayıcıya dokunmaz; kayıt 60 dakika, adres başına tek, rolsüz hesap açar, çakışmada açmaz; şifre özeti kayıt bitince silinir; e-posta yalnız dört şablonla ve yalnız admin adresine; saklama 1 gün; panel rolü hesap ve kutu satırı yazamaz; geri alınır', async () => {
@@ -9654,7 +9677,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     }
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0066 iki (telefon kodu ve SMS kutusu), 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 30);
+    assert.equal(steps.length, 31);
     assert.deepEqual(steps.slice(22, 25), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
     for (const step of ['admin_password_reset', 'admin_registration']) {
       assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
@@ -9808,7 +9831,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 30, worker_inner: false });
+  assert.deepEqual(again, { n: 31, worker_inner: false });
 });
 
 test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT-01): numara yalnız yerel hesaba, hesap ve numara başına bir; kod girişimi yalnız numarası bağlı hesaba, 5 dakika, hesap başına tek bekleyen, en çok 5 yanlış, biten girişim değişmez, süresi geçen tamamlanmaz; numara değişince ya da silinince bekleyen girişim kapanır; biletin birinci adımı değişmez; SMS yalnız fonksiyonla, yalnız bekleyen girişimin bağlı numarasına ve etkin hesaba; saklama 1 gün; panel rolü numara ve kutu yazamaz, worker yalnız kutuyu okur ve durum yazar; geri alınır', async () => {
@@ -9962,7 +9985,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     // 6. Saklama: süresinden 1 günden önce geçen girişim ve SMS satırı silinir, yenisi kalır; grup sınırı; öteki adımlar 0065'te.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 30);
+    assert.equal(steps.length, 31);
     assert.deepEqual(steps.slice(25, 27), ['admin_phone_challenge', 'sms_outbox']);
     assert.equal(new Set(steps).size, steps.length);
     for (const step of ['admin_phone_challenge', 'sms_outbox']) {
@@ -10107,7 +10130,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 30, worker_inner: false });
+  assert.deepEqual(again, { n: 31, worker_inner: false });
 });
 
 test('Giriş sağlayıcıları (0067; ADM-16; KEY-01, AZ-05, LOG-01, DAT-01): üç sabit satır, eklenmez ve silinmez; sağlayıcı adı değişmez, sürüm her yazmada tam bir artar; zarf üç parça birlikte; açık sağlayıcının sırrı var; panel okur ve yalnız izinli sütunları yazar; worker tabloyu göremez, yalnız SMS satırını fonksiyonla okur; deneme SMS\'i yalnız oturumdaki admin rolündeki kişinin bağlı numarasına, yeniden doğrulamayla, gizli yüksüz; geri alınır', async () => {
@@ -10414,8 +10437,8 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
 
     // 4. Saklama: süresinden 1 günden önce geçen girişim silinir, yenisi kalır; grup sınırı; öteki adımlar 0066'da.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    assert.equal(steps.length, 30);
-    assert.equal(steps.at(-1), 'support_deletion'); // 0080
+    assert.equal(steps.length, 31);
+    assert.deepEqual(steps.slice(-2), ['support_deletion', 'settlement_link']); // 0080, 0083
     assert.equal(new Set(steps).size, steps.length);
     assert.ok(steps.includes('admin_social_attempt'));
     assert.match(await fail(`SELECT platform.retention_step('admin_social_attempt', 0)`), /^22023:/);
@@ -10498,7 +10521,7 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0066(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 30, worker_inner: false });
+  assert.deepEqual(again, { n: 31, worker_inner: false });
 });
 
 /** Tek bağlantıda, sonunda geri alınan transaction: örnek satırlar öteki testlere sızmaz. */
@@ -11969,7 +11992,7 @@ test('Destek görünümü (0080; ADM-08, AZ-04, AZ-05, API-02, BUS-02, SES-04, L
 
     // 5. Plan: adlar maskeli; tutar, oy ve kısıt alanı yok.
     const view = (await q<Row>(plan(support, trip)))[0]?.r ?? {};
-    assert.deepEqual(Object.keys(view).sort(), ['createdAt', 'expenseCount', 'id', 'members', 'status', 'title', 'version']);
+    assert.deepEqual(Object.keys(view).sort(), ['createdAt', 'expenseCount', 'id', 'members', 'settlementLinkCount', 'status', 'title', 'version']);
     assert.equal(view['expenseCount'], 2);
     assert.deepEqual((view['members'] as Record<string, unknown>[]).map((m) => [m['id'], m['displayNameMasked'], m['role'], m['isGuest'], m['rsvp']]), [
       [organizer, 'E***', 'organizer', false, 'going'], [member, 'Z***', 'member', false, 'going'], [can, 'C***', 'guest', true, 'going'], [X(0x25), 'D***', 'guest', true, 'maybe'], [canK, 'C***', 'guest', true, 'pending']]);
@@ -12294,6 +12317,137 @@ test('Bağlantı durumu ve güvenlik olayları (0082; ADM-12, API-02, AZ-01, AZ-
       (SELECT count(*)::integer FROM platform.security_event WHERE request_id LIKE 'synthetic-olay-%') AS n`), [{ t: null, v: null, f: null, n: first.n }]);
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
+  await clearOperationRows();
+  await seed();
+});
+
+test('Çok ödeyenli masraf ve borç bağlantısı (0083; LED-06, LED-07, AZ-01, AZ-04, BUS-01, DAT-02, KEY-01, RES-01): ödenenler tutara eşit ve ilk sıradaki en çok ödeyen; birleştirme tutarı taşır; token özeti okunamaz; bağlantı süre, kapatma, üyelik ve hesapla biter; geri alınabilir', async () => {
+  await seed();
+  const [a, b, outsider] = [await newUser('led83-a'), await newUser('led83-b'), await newUser('led83-c')];
+  const t = await ownerTrip(a, 'planning');
+  const add = async (values: string): Promise<string> =>
+    (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', ${values}) RETURNING id`))[0]?.id ?? '';
+  const member = await add(`'${b}', 'Banu', 'member'`);
+  const guest = await add(`NULL, 'Mert', 'guest'`);
+  const run = Date.now().toString(36);
+  const hash = (label: string) => `sha256(convert_to('led83.${label}.${run}', 'UTF8'))`;
+  const expense = async (c: pg.Client, payer: string, by: string, payers: [string, number][], shares: string[]) => {
+    const total = payers.reduce((n, [, v]) => n + v, 0);
+    const id = (await c.query<{ id: string }>(
+      `INSERT INTO ledger.expense (trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
+       VALUES ('${t.trip}', '${payer}', 900, 'Kamp yeri', 'accommodation', '2027-05-15', 'equal', '${by}') RETURNING id`)).rows[0]?.id ?? '';
+    for (const m of shares) await c.query(`INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${t.trip}', '${m}', ${900 / shares.length})`);
+    for (const [m, v] of payers) await c.query(`INSERT INTO ledger.expense_payer (expense_id, trip_id, member_id, amount_kurus) VALUES ('${id}', '${t.trip}', '${m}', ${v})`);
+    await c.query(`INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after) VALUES ('${id}', '${t.trip}', 1, 'create', '${by}', '{}')`);
+    return { id, total };
+  };
+  const payersOf = async (id: string) =>
+    (await query<{ member_id: string; amount: number }>(migratorUrl, `SELECT member_id, amount_kurus::integer AS amount FROM ledger.expense_payer WHERE expense_id = '${id}' ORDER BY amount_kurus DESC, member_id`)).map((r) => [r.member_id, r.amount]);
+  const link = (label: string, m: string, by: string) =>
+    `INSERT INTO ledger.settlement_link (id, trip_id, member_id, created_by_member_id, token_hash) VALUES (uuidv7(), '${t.trip}', '${m}', '${by}', ${hash(label)}) RETURNING id`;
+  const use = async (label: string) =>
+    (await query<{ trip_id: string; member_id: string; user_id: string | null; created_by_member_id: string }>(apiUrl, `SELECT trip_id, member_id, user_id, created_by_member_id FROM ledger.use_settlement_link(${hash(label)})`))[0] ?? null;
+  try {
+    // 1. Ödenenler: toplam tutmazsa, ödeyen yoksa ya da ilk sıradaki en çok ödeyen değilse commit olmaz.
+    const all = [t.member, member, guest];
+    for (const [payer, payers] of [
+      [t.member, []],
+      [t.member, [[t.member, 500], [member, 300]]],
+      [t.member, [[t.member, 300], [member, 600]]],
+      [t.member > member ? t.member : member, [[t.member, 450], [member, 450]]],
+    ] as [string, [string, number][]][]) {
+      await assert.rejects(ownerTx((c) => expense(c, payer, t.member, payers, all)), violates('expense_payers_balanced_ck'), JSON.stringify(payers));
+    }
+    await assert.rejects(ownerTx((c) => expense(c, t.member, t.member, [[t.member, 900], [member, 0]], all)), violates('expense_payer_amount_ck'));
+    // Üye kendi harcamasını iki ödeyenle ekler; başkasınınkine ödeyen yazamaz ve silemez; plan dışı görmez.
+    const mine = (await asTripUser(b, null, (c) => expense(c, t.member, member, [[t.member, 600], [member, 300]], all))).id;
+    const theirs = (await asTripUser(a, null, (c) => expense(c, t.member, t.member, [[t.member, 500], [guest, 400]], all))).id;
+    assert.equal((await asTripUser(b, null, (c) => c.query(`DELETE FROM ledger.expense_payer WHERE expense_id = '${theirs}'`))).rowCount, 0);
+    await assert.rejects(asTripUser(b, null, (c) => c.query(`INSERT INTO ledger.expense_payer VALUES ('${theirs}', '${t.trip}', '${member}', 5)`)), /row-level security/);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(`UPDATE ledger.expense_payer SET amount_kurus = 1 WHERE expense_id = '${mine}'`)), /permission denied/);
+    assert.equal((await asTripUser(outsider, null, (c) => c.query(`SELECT 1 FROM ledger.expense_payer WHERE trip_id = '${t.trip}'`))).rowCount, 0);
+    // Bildirim: payı olmayan ödeyen de alıcıdır.
+    const only = (await ownerTx((c) => expense(c, t.member, t.member, [[t.member, 500], [member, 400]], [t.member, guest]))).id;
+    assert.deepEqual((await query<{ member_id: string }>(workerUrl, `SELECT member_id FROM ledger.notice_expense('${only}', 'added')`)).map((r) => r.member_id).sort(), [member, guest].sort());
+
+    // 2. Bağlantı: token özeti ve başkasının bağlantısı okunmaz; kendi adından başkası adına açılamaz.
+    const forGuest = (await asTripUser(a, null, (c) => c.query<{ id: string }>(link('mert', guest, t.member)))).rows[0]?.id ?? '';
+    const forBanu = (await asTripUser(b, null, (c) => c.query<{ id: string }>(link('banu', member, member)))).rows[0]?.id ?? '';
+    await assert.rejects(asTripUser(b, null, (c) => c.query(link('sahte', member, t.member))), /row-level security/);
+    await assert.rejects(asTripUser(outsider, null, (c) => c.query(link('disari', member, member))), /row-level security/);
+    await assert.rejects(asTripUser(a, null, (c) => c.query('SELECT token_hash FROM ledger.settlement_link')), /permission denied/);
+    const seen = async (kind: 'user' | 'guest', id: string) => (await asTripActor(kind, id, (c) => c.query<{ id: string }>(`SELECT id FROM ledger.settlement_link WHERE trip_id = '${t.trip}'`))).rows.map((r) => r.id).sort();
+    assert.deepEqual([await seen('user', a), await seen('user', b), await seen('guest', guest), await seen('user', outsider)], [[forGuest, forBanu].sort(), [forBanu], [forGuest], []]);
+    // Kullanım: yalnız geçerli token kendi planını ve üyesini döner; açan üye de döner (onay kuralı serviste).
+    assert.deepEqual(await use('mert'), { trip_id: t.trip, member_id: guest, user_id: null, created_by_member_id: t.member });
+    assert.deepEqual(await use('banu'), { trip_id: t.trip, member_id: member, user_id: b, created_by_member_id: member });
+    assert.equal(await use('yok'), null);
+    // Askıdaki hesap ve süresi biten bağlantı çalışmaz; değerler değiştirilemez.
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'suspended' WHERE id = '${b}'`);
+    assert.equal(await use('banu'), null);
+    await query(migratorUrl, `UPDATE identity.app_user SET status = 'active' WHERE id = '${b}'`);
+    await assert.rejects(query(migratorUrl, `UPDATE ledger.settlement_link SET expires_at = expires_at + interval '1 day' WHERE id = '${forBanu}'`), violates('settlement_link_immutable_ck'));
+    // Kapatma: yalnız görebilen, kendi adıyla, bir kez.
+    const revoke = (id: string, by: string) => `UPDATE ledger.settlement_link SET revoked_at = '2000-01-01', revoked_by_member_id = '${by}' WHERE id = '${id}' AND revoked_at IS NULL`;
+    assert.equal((await asTripUser(b, null, (c) => c.query(revoke(forGuest, member)))).rowCount, 0);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(revoke(forBanu, member))), /row-level security/);
+    assert.equal((await asTripUser(a, null, (c) => c.query(revoke(forBanu, t.member)))).rowCount, 1);
+    assert.equal(await use('banu'), null);
+    const [closed] = await query<{ fresh: boolean }>(migratorUrl, `SELECT revoked_at > now() - interval '1 minute' AS fresh FROM ledger.settlement_link WHERE id = '${forBanu}'`);
+    assert.equal(closed?.fresh, true, 'kapatma anı sunucudan');
+    // Üye başına en çok 5 açık bağlantı; kapanan sayılmaz.
+    for (const n of [1, 2, 3, 4, 5]) await asTripUser(b, null, (c) => c.query(link(`banu${n}`, member, member)));
+    await assert.rejects(asTripUser(a, null, (c) => c.query(link('banu6', member, t.member))), violates('settlement_link_limit_ck'));
+
+    // 3. Birleştirme: kaynağın ödediği hedefe eklenir, en çok ödeyen yeniden bulunur; misafirin bağlantısı da biter.
+    await query(migratorUrl, `SELECT trips.apply_member_merge('${t.trip}', '${guest}', '${member}', NULL)`);
+    assert.deepEqual(await payersOf(theirs), [[t.member, 500], [member, 400]]);
+    assert.deepEqual(await payersOf(mine), [[t.member, 600], [member, 300]]);
+    assert.equal(await use('mert'), null);
+    await assert.rejects(asTripUser(a, null, (c) => c.query(link('mert2', guest, t.member))), violates('settlement_link_active_member_ck'));
+    // Açan plandan ayrılınca bağlantı durur.
+    assert.notEqual(await use('banu1'), null);
+    const zed = await add(`'${outsider}', 'Zed', 'member'`);
+    await asTripUser(outsider, null, (c) => c.query(link('zed', t.member, zed)));
+    assert.notEqual(await use('zed'), null);
+    await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left', version = version + 1 WHERE id = '${zed}'`);
+    assert.equal(await use('zed'), null);
+
+    // 4. Saklama: süresi 30 gün önce biten satır silinir, diğerleri kalır. Destek ekranı yalnız sayıyı görür.
+    await ownerTx(async (c) => {
+      await c.query('ALTER TABLE ledger.settlement_link DISABLE TRIGGER settlement_link_guard');
+      await c.query(`UPDATE ledger.settlement_link SET created_at = now() - interval '45 days', expires_at = now() - interval '31 days' WHERE id = '${forBanu}'`);
+      await c.query('ALTER TABLE ledger.settlement_link ENABLE TRIGGER settlement_link_guard');
+    });
+    assert.deepEqual(await query(workerUrl, "SELECT platform.retention_step('settlement_link', 100) AS n"), [{ n: 1 }]);
+    await assert.rejects(query(workerUrl, "SELECT platform.retention_step('settlement_link', 0)"), /batch must be between/);
+    await assert.rejects(query(workerUrl, "SELECT platform.retention_step_0080('otp_challenge', 10)"), /permission denied/);
+    await assert.rejects(query(workerUrl, 'SELECT 1 FROM ledger.settlement_link'), /permission denied/);
+
+    // 5. Veri kopyası: kişinin ödediği tutar.
+    const [doc] = await query<{ paid: number[] }>(
+      migratorUrl,
+      `SELECT array_agg((x->>'paidKurus')::integer ORDER BY (x->>'paidKurus')::integer) AS paid
+         FROM jsonb_path_query(identity.data_export_document('${b}'), '$.trips[*].expensesPaid[*]') x`,
+    );
+    assert.deepEqual(doc?.paid, [300, 400, 400]);
+
+    // 6. Geri alma ve yeniden kurma: tek ödeyen sütunu kalır; yeniden kurunca o kişi tamamını ödemiş sayılır.
+    await migrator.down((await migrator.status()).filter((s) => s.applied && Number(s.version) >= 83).length);
+    assert.deepEqual(
+      await query(migratorUrl, `SELECT to_regclass('ledger.expense_payer')::text AS p, to_regclass('ledger.settlement_link')::text AS l, (SELECT count(*)::integer FROM platform.feature_flag WHERE key = 'ledger.settlement_link.enabled') AS flag,
+        (SELECT count(*)::integer FROM platform.config_version WHERE key = 'ledger.settlement_link.enabled') AS versions, array_length(platform.retention_steps(), 1) AS steps`),
+      [{ p: null, l: null, flag: 0, versions: 0, steps: 30 }],
+    );
+    await assert.rejects(query(migratorUrl, "UPDATE platform.config_version SET reason = 'değişti mi'"), /./, 'geçmiş yine değişmez');
+    await migrator.up();
+    assert.equal((await migrator.status()).every((m) => m.applied), true);
+    assert.deepEqual(await payersOf(theirs), [[t.member, 900]]);
+  } finally {
+    if ((await migrator.status()).some((m) => !m.applied)) await migrator.up();
+    await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id = '${t.trip}'`);
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+  }
   await clearOperationRows();
   await seed();
 });

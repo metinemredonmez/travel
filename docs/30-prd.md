@@ -179,6 +179,8 @@ Personalar kullanıcı araştırmasına değil Faz 0–1 bulgularına dayanan **
 | | "Ödendi" işareti ve alıcı onayı | M | LED-03 | ledger |
 | | IBAN paylaşımı (isteğe bağlı, yalnız grup üyelerine) | S | LED-04 | ledger |
 | | Dışa aktarma (CSV) | C | LED-05 | ledger |
+| | Birden fazla ödeyen | S | LED-06 | ledger |
+| | Uygulamasız üyenin borç bağlantısı | S | LED-07 | ledger |
 | | Fiş fotoğrafı | W | — | — |
 | | Çoklu para birimi | W | — | — |
 | **Hesap ve gizlilik** | E-posta ile tek kullanımlık kod (OTP) girişi | M | ACC-01 | identity |
@@ -650,6 +652,18 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 
 **LED-05 — CSV dışa aktarma (C)**
 - AC1: Yalnız organizatör; dosya tek kullanımlık, 15 dakika geçerli, imzalı bir bağlantıyla indirilir (DAT-02, FIL-04). IBAN içermez.
+
+**LED-06 — Birden fazla ödeyen (S)** (25.12.2026)
+- AC1: Bir harcamayı birden fazla üye ödeyebilir; her ödeyenin tutarı girilir. Toplam, harcama tutarına eşit değilse `422`. Tek ödeyenli giriş değişmez.
+- AC2: Borç durumunda her üyenin ödediği, kendi girdiği tutardır. Toplam net yine sıfırdır (LED-02 AC1).
+- AC3: Tek ödeyenli harcamada tutar değişince ödenen de değişir; birden fazla ödeyende yeni dağılım istenir. Değişiklik kaydı, birleştirme, CSV ve veri kopyası ödeyenleri taşır.
+
+**LED-07 — Uygulamasız üyenin borç bağlantısı (S)** (25.12.2026)
+- AC1: Organizatörler plandaki her üye için, diğer üyeler kendileri ve kendilerine borçlu üye için süreli bir bağlantı açar. Bağlantı 14 gün geçerlidir; üye başına en çok 5 açık bağlantı olur. Platform bağlantıyı kimseye göndermez.
+- AC2: Bağlantı yalnız o üyenin o plandaki borç durumunu gösterir: net durum, kime ne göndereceği, kendi transferleri. IBAN, iletişim bilgisi ve başkasının borcu görünmez.
+- AC3: Bağlantıdan üye adına "Gönderdim", "Aldım", "Almadım" ve geri alma yapılır; LED-03 kuralları aynıdır. Bağlantıyı açanın gönderdiği transfer o bağlantıdan onaylanamaz: bağlantı onun elinden de geçtiği için borçlu kendi borcunu kapatabilirdi.
+- AC4: Kapatılan, süresi geçen, üyesi ya da açanı plandan ayrılan bağlantı çalışmaz; neden söylenmez. Yönetici özelliği panelden kapatabilir.
+- Plana katılmamış kişi için ad girilerek "sanal üye" açılmaz: davet edilmemiş kişinin verisi tutulmaz (§6 açık sorusu) **[HUKUK-UZMAN]**.
 
 ### Açık soru
 - Kullanıcının kendi IBAN'ını paylaşması ve bunu gösteren bir arayüz 6493 açısından tamamen risksiz mi? **[HUKUK-UZMAN]**

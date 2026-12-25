@@ -106,7 +106,7 @@ Tarih: 11 Aralık 2026 · Hazırlayan: Claude · Faz 3 · Durum: İlk tur onayla
 | `weather` | weather | `forecast_cache` |
 | `radar` | radar | `ranking_version`, `radar_search`, `plan_suggestion`, `plan_share` |
 | `trips` | trips | `trip`, `trip_status_transition`, `trip_member`, `member_constraint`, `trip_invite`, `poll`, `poll_option`, `vote`, `member_merge_request`, `trip_decision`, `cost_estimate`, `cost_manual_item`, `cost_activity_participant`, `cost_allocation_override`, `itinerary_item`, `checklist_item` |
-| `ledger` | ledger | `expense`, `expense_share`, `expense_revision`, `transfer`, `payout_info` |
+| `ledger` | ledger | `expense`, `expense_payer`, `expense_share`, `expense_revision`, `transfer`, `payout_info`, `ledger_export`, `settlement_link` |
 | `outbound` | outbound | `allowed_domain`, `affiliate_partner`, `outbound_link`, `outbound_click`; `provider`, `provider_destination`, `provider_product`, `provider_request`, `provider_call`, `provider_booking` (0077) |
 | `assistant` | assistant | `model_price`, `prompt_version`, `ai_call_ledger`, `ai_budget_counter`, `ai_eval_sample` (öneri) |
 | `notifications` | notifications | `notification`, `notification_preference`, `email_outbox`, `email_suppression`, `device_token`, `sms_outbox` |
@@ -2887,6 +2887,18 @@ CREATE TABLE ledger.expense (
 - Yuvarlama: eşit bölüşümde taban pay `⌊tutar / n⌋`; paylı bölüşümde taban pay `⌊tutar × weight / Σweight⌋` kuruş (LED-01 AC6). Kalan kuruşlar (`tutar − Σ taban`) bölüşümdeki üyelere `member_id` artan sırasıyla birer kuruş dağıtılır (LED-01 AC3). Kalan her zaman `< n` olduğundan bir üyeye en fazla bir kuruş eklenir. Hesap uygulamada; veritabanı toplamı ve `weight` tutarlılığını doğrular (§4.4).
 - `tutar × weight` çarpımı `bigint` sınırına uzak: tutar ≤ 10⁸ kuruş, `weight` ≤ 1.000.
 
+##### `ledger.expense_payer` (LED-06; uygulandı 25.12.2026, migration `0083_multi_payer_settlement_link.sql`)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `expense_id`, `member_id` | `uuid` | ✗ | PK; bileşik FK'ler `(trip_id, …)`, harcama silinince `CASCADE` | Harcamayı ödeyen üye |
+| `trip_id` | `uuid` | ✗ | — | — |
+| `amount_kurus` | `bigint` | ✗ | 1–100000000 | O üyenin ödediği |
+
+- Ödenenler toplamı = harcama tutarı ve `expense.payer_member_id` = en çok ödeyen (eşitlikte küçük üye kimliği): ertelenmiş kısıt (`expense_payers_balanced_ck`). Borç durumu yalnız bu tablodan hesaplanır; `payer_member_id` tek ödeyen gösteren yerler için kalır.
+- 0083 var olan her harcamaya tek ödeyen satırı yazar. RLS paylarla aynı: plan üyesi okur, harcamayı düzenleyebilen yazar.
+- Geri alma, birden fazla ödeyen bilgisini siler: yalnız en çok ödeyen kalır ve yeniden kurulunca tutarın tamamını ödemiş sayılır.
+
 ##### `ledger.expense_revision` (LED-01 AC5; ekle-yalnız)
 
 | Sütun | Tip | Null | Kısıt | Açıklama |
@@ -2991,6 +3003,22 @@ Geçişler (PRD Ek A.2, LED-03): `marked_sent → confirmed | disputed | cancell
 - RLS: `app_api` yalnız ekler (organizatör ve ortak organizatör, kendi üyeliği adına); okuyamaz. Tüketme yalnız `ledger.consume_ledger_export(bytea)` ile: süresi geçmemiş ve tüketilmemiş bağlantıyı işaretler, isteyen hâlâ organizatörse planı, üyeyi ve hesabı döner.
 - Plan başına en çok 10 geçerli bağlantı (`ledger_export_limit_ck`). Satır yalnız tüketilir; başka değişiklik yok (`ledger_export_immutable_ck`).
 - Dosya saklanmaz (nesne deposu yok); indirme anında üretilir. 40 §12.2 `csv-export` kuyruğundan sapma.
+
+##### `ledger.settlement_link` (LED-07; uygulandı 25.12.2026, migration `0083_multi_payer_settlement_link.sql`)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `trip_id`, `member_id` | `uuid` | ✗ | Bileşik FK; plan silinince `CASCADE` | Bağlantının açtığı tek kapsam |
+| `created_by_member_id` | `uuid` | ✗ | Bileşik FK | Açan üye; ayrılınca bağlantı durur |
+| `token_hash` | `bytea` | ✗ | `UNIQUE`; 32 bayt | SHA-256(256 bit token); api okuyamaz |
+| `created_at`, `expires_at` | `timestamptz` | ✗ | `expires_at = created_at + 14 gün` | Sunucu saatinden |
+| `last_used_at` | `timestamptz` | ✓ | — | Son kullanım |
+| `revoked_at`, `revoked_by_member_id` | — | ✓ | İkisi birlikte | Kapatma bir kez |
+
+- Kimliksiz uç yalnız `ledger.use_settlement_link(bytea)` ile girer: süresi geçmemiş, kapatılmamış, üyesi ve açanı planda olan, hesabı etkin bağlantı için planı ve üyeyi döner.
+- RLS: organizatör bütün bağlantıları, üye kendi açtığını ve kendisi için açılanı görür ve kapatır. Üye başına en çok 5 açık bağlantı (`settlement_link_limit_ck`).
+- Saklama: süresi biten satır 30 gün sonra silinir (`settlement_link` adımı; Varsayım).
 
 ##### Defter görünümü
 

@@ -1985,6 +1985,18 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
 
+**Uygulama notu (25.12.2026, LED-06 ve LED-07; migration 0083):**
+
+- **Çok ödeyen.** `ExpenseInput` ve `ExpensePatch`'te ya `payerMemberId` (tamamını öder) ya da `payers[]` (üye ve tutar; en çok 30) verilir; ikisi birlikte ya da hiçbiri 422. `Expense.payers` her zaman döner, çok ödeyen önce; `payerMemberId` ilk sıradakidir. Eski istemci değişmeden çalışır.
+- **Borç bağlantısı, üyelik uçları.** `listSettlementLinks`, `createSettlementLink`, `revokeSettlementLink`. Adres yalnız oluşturma yanıtında döner: `/borc#<token>`. Token `#` sonrasındadır; sunucu kaydına, `Referer` başlığına ve önizleme botuna gitmez.
+- **Kimliksiz uçlar.** `viewSettlementLink`, `createSettlementLinkTransfer`, `actOnSettlementLinkTransfer`; token gövdede. Oturum yok sayılır, yabancı kaynak 403. Yanıtta yalnız bağlantının üyesine ait bilgi var.
+- **BUS-01.** Bağlantıyı açanın gönderdiği transfer o bağlantıdan onaylanmaz (403; `confirmBlocked` ekrana önceden söyler) ve güvenlik olayı yazılır.
+- **Tek yanıt.** Bilinmeyen, kapatılmış, süresi geçmiş bağlantı, ayrılmış üye ya da açan, silinmiş plan, askıdaki hesap ve kapalı özellik aynı 404.
+- **Bayrak:** `ledger.settlement_link.enabled` açık başlar; okunamazsa kapalı sayılır. Panel A-10'dan kapatılınca açık bağlantılar da durur.
+- **Doğrulanmış (testle, yerel):** `apps/api/test/settlement-links.int.test.ts` (6), `expenses.int.test.ts` (çok ödeyen), `unit/ledger-payers.unit.test.ts` (3), `unit/ledger-csv.unit.test.ts`, `security-matrix.int.test.ts`; veritabanında 0083 testi.
+- **Varsayım:** 14 gün, üye başına 5 bağlantı, IP başına 10 dakikada 60 ve bağlantı başına saatte 120 istek. Organizatörlükten düşen kişinin açtığı bağlantı süresi bitene ya da kapatılana kadar çalışır.
+- **Yarım:** site ekranları (masraf formunda çok ödeyen, `/borc` sayfası) W-5'te.
+
 **Uygulama notu (16.12.2026, LED-05, AC1):** Defterin CSV dışa aktarımı uygulandı: `createLedgerExport` (`POST /v1/trips/{tripId}/ledger-exports`) ve `downloadLedgerExport` (`GET /v1/ledger-exports/{exportToken}`). Spec'e iki uç, `LedgerExportLink` şeması ve `ExportToken` parametresi eklendi; sınır listesine `ledger_exports` eklendi. Kod: `apps/api/src/modules/ledger/exports.ts`, `exports.controller.ts`, `csv.ts`. Veritabanı: migration `0035_ledger_export.sql`. Rakip kıyası `PAZAR_ARASTIRMASI.md`'de; yeni kıyas gerekmedi. Güvenlik kontrolleri: AZ-01 (yalnız organizatör ve ortak organizatör), AZ-03 (tek kullanımlık, süreli bağlantı; aynı 404), DAT-02 ve FIL-04 (imzalı bağlantı, `attachment`, `no-store`, `no-referrer`), INP-03 (CSV formül enjeksiyonu), LOG-01 (istek ve indirme güvenlik olayı), LOG-02 (token yalnız özetiyle saklanır).
 
 **Doğrulanmış (testle):**
@@ -2451,6 +2463,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `expense` | Harcama ve transfer yazma | üye + plan | 30/dk | Varsayım |
 | `payout-view` | `GET …/members/{memberId}/payout-info` | üye | 20/saat (her görüntüleme denetim kaydına yazılır) | Varsayım |
 | `export` | `POST /v1/me/export` | kullanıcı | 2/gün | Varsayım |
+| `settlement-link` | `POST /v1/settlement-links/*` (kimliksiz borç bağlantısı uçları) | IP (`keyBy: 'ip'`); ayrıca bağlantı (`settlement-link-token`) | IP 60/10 dk; bağlantı 120/saat; depo hatasında ret | Varsayım |
 | `waitlist` | `POST /v1/waitlist` | IP, e-posta | IP 5/saat | Varsayım |
 | `waitlist-confirm` | `POST /v1/waitlist/marketing-confirmation` | IP (her kimlik türünde; `keyBy: 'ip'`, D5-02) | IP 30/10 dk (token 256 bit; adres başına onay e-postası 24 saatte bir veritabanında); depo hatasında ret | Varsayım |
 | `marketing-unsubscribe` | `POST /v1/marketing-unsubscribe/{unsubscribeToken}` | IP (her kimlik türünde; `keyBy: 'ip'`) | IP 600/10 dk; depo hatasında izin (ret engellenmez; token 256 bit) | Varsayım |
@@ -2751,6 +2764,12 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 87 | POST | `/v1/trips/{tripId}/transfers/{transferId}/cancel` | Transfer işaretini geri al | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
 | 88 | POST | `/v1/trips/{tripId}/transfers/{transferId}/mark-sent` | İtiraz sonrası yeniden "Gönderdim" | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | zorunlu | `expense` | — | LED-03 | BUS-01, BUS-02, AZ-01, WEB-03 | listede |
 | 89 | GET | `/v1/trips/{tripId}/members/{memberId}/payout-info` | Alacaklının IBAN'ı (kopyalamak için) | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `payout-view` | — | LED-04 | AZ-01, AZ-04, API-02, KEY-02, LOG-01, LOG-02, AZ-03 | listede |
+| 89a | GET | `/v1/trips/{tripId}/settlement-links` | Açık borç bağlantıları | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `read` | — | LED-07 | AZ-01, AZ-04, API-02 | **eklendi** (25.12.2026) |
+| 89b | POST | `/v1/trips/{tripId}/settlement-links` | Borç bağlantısı aç | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed | — | `expense` | — | LED-07 | AZ-01, AZ-04, KEY-01, LOG-01, WEB-03 | **eklendi** (25.12.2026) |
+| 89c | DELETE | `/v1/trips/{tripId}/settlement-links/{linkId}` | Borç bağlantısını kapat | misafir / kullanıcı | `organizer`, `co_organizer`, `member`, `guest` | draft, planning, decided, completed, archived, cancelled | — | `write` | — | LED-07 | AZ-01, LOG-01, WEB-03 | **eklendi** (25.12.2026) |
+| 89d | POST | `/v1/settlement-links/view` | Bağlantıdan borcunu gör | anonim (kimlik yok sayılır) | — | — | — | `settlement-link` | — | LED-07 | AZ-03, DAT-02, RES-01, WEB-03 | **eklendi** (25.12.2026) |
+| 89e | POST | `/v1/settlement-links/transfers` | Bağlantıdan "Gönderdim" | anonim (kimlik yok sayılır) | — | — | zorunlu | `settlement-link` | — | LED-07 | AZ-04, BUS-02, LOG-01, WEB-03 | **eklendi** (25.12.2026) |
+| 89f | POST | `/v1/settlement-links/transfers/{transferId}/action` | Bağlantıdan onay, itiraz, geri alma | anonim (kimlik yok sayılır) | — | — | zorunlu | `settlement-link` | — | LED-07 | AZ-04, BUS-01, BUS-02, LOG-01, WEB-03 | **eklendi** (25.12.2026) |
 | 90 | GET | `/v1/notifications` | Bildirimlerim | misafir / kullanıcı | — | — | — | `read` | — | NOT-01 | AZ-01, API-05 (P1) | listede |
 | 91 | POST | `/v1/notifications/read` | Bildirimleri okundu işaretle | misafir / kullanıcı | — | — | — | `write` | — | NOT-01 | AZ-01, AZ-04, BUS-04, WEB-03 | listede |
 | 92 | POST | `/v1/devices` | Push cihazı kaydet | kullanıcı | — | — | — | `write` | — | NOT-03 | LOG-02, INP-01 | listede |

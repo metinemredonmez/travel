@@ -8172,6 +8172,9 @@ paths:
                 items:
                   - id: "01938a50-5555-7aaa-8bbb-000000000050"
                     payerMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                    payers:
+                      - memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                        amountKurus: 1200000
                     amountKurus: 1200000
                     currency: TRY
                     description: Bungalov kaparo
@@ -8222,13 +8225,13 @@ paths:
       x-rate-limit-class: read
       x-controls: [AZ-01]
       x-controls-p1: [API-05]
-      x-prd-stories: [LED-01]
+      x-prd-stories: [LED-01, LED-06]
       x-prd-a8: listed
     post:
       operationId: createExpense
       tags: [Defter]
       summary: Harcama ekle
-      description: "Eşit, paylı ya da tutar bazlı bölüşüm; alt küme seçilebilir. `exact` tipinde paylar toplamı tutara eşit olmalı (422 `/shares` `shares_sum_mismatch`). Taban pay eşitte ⌊tutar/n⌋, paylıda ⌊tutar×pay/Σpay⌋; kuruş kalanı üye kimliği artan sırasıyla birer kuruş dağıtılır (AC3, AC6). Bölüşüm tipine ait olmayan alan (eşitte pay ya da tutar, paylıda tutar, tutarda pay) ve aynı üyenin iki kez yer alması 422 (`invariant`). Ödeyen ve paydaşlar bu planın etkin üyeleri olmalı (422 `reference_not_found`; AZ-04). Açıklama düz metin, tek satır (WEB-01). Tarih 2000'den önce ya da bir yıldan ileride olamaz. Plan başına en çok 500 etkin harcama (409 `resource-limit-reached`, `limit=expenses`). Aynı gün, tutar ve kategoride başka harcama varsa `possibleDuplicate: true`; kayıt engellenmez (AC7). `cancelled`/`archived` planda 409 (PRD §6.2)."
+      description: "Eşit, paylı ya da tutar bazlı bölüşüm; alt küme seçilebilir. `exact` tipinde paylar toplamı tutara eşit olmalı (422 `/shares` `shares_sum_mismatch`). Taban pay eşitte ⌊tutar/n⌋, paylıda ⌊tutar×pay/Σpay⌋; kuruş kalanı üye kimliği artan sırasıyla birer kuruş dağıtılır (AC3, AC6). Bölüşüm tipine ait olmayan alan (eşitte pay ya da tutar, paylıda tutar, tutarda pay) ve aynı üyenin iki kez yer alması 422 (`invariant`). Tek ödeyen `payerMemberId` ile, birden fazla ödeyen `payers` ile verilir (LED-06); ikisinden tam biri gerekir ve `payers` toplamı tutara eşit olmalıdır (422 `/payers` `payers_sum_mismatch`). Ödeyen ve paydaşlar bu planın etkin üyeleri olmalı (422 `reference_not_found`; AZ-04). Açıklama düz metin, tek satır (WEB-01). Tarih 2000'den önce ya da bir yıldan ileride olamaz. Plan başına en çok 500 etkin harcama (409 `resource-limit-reached`, `limit=expenses`). Aynı gün, tutar ve kategoride başka harcama varsa `possibleDuplicate: true`; kayıt engellenmez (AC7). `cancelled`/`archived` planda 409 (PRD §6.2)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TripId"
@@ -8280,6 +8283,9 @@ paths:
               example:
                 id: "01938a50-5555-7aaa-8bbb-000000000050"
                 payerMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                payers:
+                  - memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                    amountKurus: 1200000
                 amountKurus: 1200000
                 currency: TRY
                 description: Bungalov kaparo
@@ -8332,14 +8338,14 @@ paths:
       x-idempotency: required
       x-rate-limit-class: expense
       x-controls: [BUS-02, AZ-01, AZ-04, INP-01, WEB-01, WEB-03]
-      x-prd-stories: [LED-01]
+      x-prd-stories: [LED-01, LED-06]
       x-prd-a8: listed
   "/v1/trips/{tripId}/expenses/{expenseId}":
     patch:
       operationId: updateExpense
       tags: [Defter]
       summary: Harcamayı düzenle
-      description: "Oluşturan üye ya da organizatör/ortak organizatör (başkası 403). Verilmeyen alan değişmez. Tutar ya da bölüşüm tipi değişip `shares` verilmezse paylar mevcut üyelerle yeniden hesaplanır (`exact` tipinde tutar değişince `shares` gerekir, yoksa 422). Yalnız yeni eklenen ödeyen ya da paydaş etkinlik için denetlenir: plandan ayrılan üyenin harcaması başka alan düzenlenirken engel olmaz. Eski sürüm 409 `version-conflict` ve güncel harcama. Silinmiş harcama 404. Değer değişmezse sürüm artmaz. Önceki ve sonraki değer kayıt altına alınır (LED-01 AC5)."
+      description: "Oluşturan üye ya da organizatör/ortak organizatör (başkası 403). Verilmeyen alan değişmez. Tutar ya da bölüşüm tipi değişip `shares` verilmezse paylar mevcut üyelerle yeniden hesaplanır (`exact` tipinde tutar değişince `shares` gerekir, yoksa 422). Birden fazla ödeyenli harcamada tutar değişince `payers` ya da `payerMemberId` gerekir (422 `/payers` `payers_sum_mismatch`); tek ödeyende tutar kendiliğinden ona yazılır. Yalnız yeni eklenen ödeyen ya da paydaş etkinlik için denetlenir: plandan ayrılan üyenin harcaması başka alan düzenlenirken engel olmaz. Eski sürüm 409 `version-conflict` ve güncel harcama. Silinmiş harcama 404. Değer değişmezse sürüm artmaz. Önceki ve sonraki değer kayıt altına alınır (LED-01 AC5)."
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/ExpenseId"
@@ -8380,6 +8386,9 @@ paths:
               example:
                 id: "01938a50-5555-7aaa-8bbb-000000000050"
                 payerMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                payers:
+                  - memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                    amountKurus: 1200000
                 amountKurus: 1250000
                 currency: TRY
                 description: Bungalov kaparo
@@ -8432,7 +8441,7 @@ paths:
       x-idempotency: none
       x-rate-limit-class: expense
       x-controls: [AZ-01, AZ-04, BUS-02, INP-01, WEB-03]
-      x-prd-stories: [LED-01]
+      x-prd-stories: [LED-01, LED-06]
       x-prd-a8: listed
       x-trip-roles-condition: member/guest yalnız kendi oluşturduğu harcama
     delete:
@@ -8483,7 +8492,7 @@ paths:
       x-idempotency: none
       x-rate-limit-class: expense
       x-controls: [AZ-01, BUS-02, WEB-03]
-      x-prd-stories: [LED-01]
+      x-prd-stories: [LED-01, LED-06]
       x-prd-a8: listed
       x-trip-roles-condition: member/guest yalnız kendi oluşturduğu harcama
   "/v1/trips/{tripId}/ledger-exports":
@@ -8683,6 +8692,449 @@ paths:
       x-controls: [AZ-01, API-02]
       x-prd-stories: [LED-02, LED-03]
       x-prd-a8: listed
+  "/v1/trips/{tripId}/settlement-links":
+    get:
+      operationId: listSettlementLinks
+      tags: [Defter]
+      summary: "Etkin borç bağlantıları"
+      description: "Açık (kapatılmamış ve süresi geçmemiş) borç bağlantıları; yeni önce (LED-07). Organizatör ve ortak organizatör hepsini, diğer üyeler yalnız kendi açtığını ve kendisi için açılanı görür. Bağlantının kendisi yalnız oluşturma yanıtında döner; burada token yoktur (KEY-01). Özellik kapalıysa (`ledger.settlement_link.enabled`) 404."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "200":
+          description: "Etkin bağlantılar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "items"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      $ref: "#/components/schemas/SettlementLink"
+              example:
+                items:
+                  - id: "01938a50-5555-7aaa-8bbb-000000000070"
+                    memberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                    createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                    createdAt: "2026-12-11T09:30:00Z"
+                    expiresAt: "2026-12-25T09:30:00Z"
+                    lastUsedAt: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer, member, guest]
+      x-trip-states: [draft, planning, decided, completed, archived, cancelled]
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04, KEY-01]
+      x-prd-stories: [LED-07]
+      x-prd-a8: added
+    post:
+      operationId: createSettlementLink
+      tags: [Defter]
+      summary: "Üye için borç bağlantısı oluştur"
+      description: "Üyenin borç durumunu uygulamasız ve girişsiz görüp \"Gönderdim\", \"Aldım\" işaretleyebildiği bağlantı (LED-07 AC1). Organizatör ve ortak organizatör her etkin üye için; diğer üyeler yalnız kendisi ve kendisine borcu olan üye için açar (başkası 403). Adres `{APP_PUBLIC_ORIGIN}/borc#<token>`: token `#` sonrasında olduğu için sunucu kayıtlarına ve önizleme botlarına gitmez; 256 bit rastgeledir, kayıtta yalnız SHA-256'sı tutulur ve bir daha gösterilmez. 14 gün geçerli (Varsayım). Üye başına en çok 5 etkin bağlantı (409 `resource-limit-reached`, `limit=settlement_links`). Platform bağlantıyı kimseye göndermez; paylaşmayı kişi yapar. Güvenlik olayı olarak kaydedilir. Özellik kapalıysa 404."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementLinkInput"
+            examples:
+              mert:
+                summary: "Mert'e gönderilecek bağlantı"
+                value:
+                  memberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+      responses:
+        "201":
+          description: "Bağlantı; adres yalnız bu yanıtta."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementLinkCreated"
+              example:
+                id: "01938a50-5555-7aaa-8bbb-000000000070"
+                memberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                createdAt: "2026-12-11T09:30:00Z"
+                expiresAt: "2026-12-25T09:30:00Z"
+                lastUsedAt: null
+                url: "https://staging.example.internal/borc#BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer, member, guest]
+      x-trip-states: [draft, planning, decided, completed]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, AZ-04, KEY-01, LOG-01, RES-01, WEB-03]
+      x-prd-stories: [LED-07]
+      x-prd-a8: added
+  "/v1/trips/{tripId}/settlement-links/{linkId}":
+    delete:
+      operationId: revokeSettlementLink
+      tags: [Defter]
+      summary: "Borç bağlantısını kapat"
+      description: "Bağlantı hemen çalışmaz olur. Organizatör ve ortak organizatör hepsini, diğer üyeler kendi açtığını ve kendisi için açılanı kapatır; göremediği, kapanmış ya da süresi geçmiş bağlantı aynı 404. Her durumda yapılabilir."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - name: linkId
+          in: path
+          required: true
+          description: Borç bağlantısının kimliği.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: "Kapatıldı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer, member, guest]
+      x-trip-states: [draft, planning, decided, completed, archived, cancelled]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, AZ-04, LOG-01, WEB-03]
+      x-prd-stories: [LED-07]
+      x-prd-a8: added
+  "/v1/settlement-links/view":
+    post:
+      operationId: viewSettlementLink
+      tags: [Defter]
+      summary: "Bağlantıdan borç durumunu gör"
+      description: "Kimliksiz: bağlantı yetkidir (LED-07 AC2). Token gövdededir; adresinde `#` sonrası olduğundan kayıtlara düşmez. Yalnız bağlantının üyesinin durumu döner: net tutar, kime gönderecek, kimden alacak ve kendi transferleri. Diğer üyelerin borç durumu, harcama listesi, IBAN, e-posta ve kısıtlar dönmez (veri en aza indirme, DAT-02). Bilinmeyen, biçimsiz, süresi geçmiş ve kapatılmış bağlantı; plandan ayrılan üyenin, silinen planın ve kapatılmış özelliğin bağlantısı aynı 404'ü alır."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementLinkToken"
+            examples:
+              ac:
+                summary: "Bağlantıyı aç"
+                value:
+                  token: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+      responses:
+        "200":
+          description: "Üyenin borç durumu."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementLinkView"
+              example:
+                tripTitle: "İğneada kampı – Mayıs"
+                memberName: "Mert"
+                currency: "TRY"
+                netKurus: -400000
+                toSend:
+                  - memberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                    displayName: "Ece"
+                    amountKurus: 400000
+                toReceive: []
+                transfers:
+                  - id: "01938a50-5555-7aaa-8bbb-000000000060"
+                    direction: "sent"
+                    otherName: "Ece"
+                    amountKurus: 150000
+                    status: "confirmed"
+                    note: null
+                    updatedAt: "2026-12-11T09:30:00Z"
+                    version: 2
+                    confirmBlocked: false
+                canAct: true
+                expiresAt: "2026-12-25T09:30:00Z"
+                notice: "Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: settlement-link
+      x-controls: [AZ-03, DAT-02, KEY-01, LOG-02, RES-01, WEB-03]
+      x-prd-stories: [LED-07]
+      x-prd-a8: added
+  "/v1/settlement-links/transfers":
+    post:
+      operationId: createSettlementLinkTransfer
+      tags: [Defter]
+      summary: "Bağlantıdan \"Gönderdim\" işaretle"
+      description: "`createTransfer` ile aynı kural ve sonuç; gönderen her zaman bağlantının üyesidir (LED-07 AC3, LED-03). Platform para hareketi başlatmaz. İptal edilmiş ve arşivlenmiş planda 409. Geçersiz bağlantı 404. Güvenlik olayı bağlantı kimliğiyle kaydedilir."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementLinkTransferInput"
+            examples:
+              sent:
+                summary: "Mert gönderdi"
+                value:
+                  token: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                  toMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                  amountKurus: 400000
+      responses:
+        "201":
+          description: "Transfer kaydı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+            Idempotent-Replayed:
+              $ref: "#/components/headers/Idempotent-Replayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transfer"
+              example:
+                id: "01938a50-5555-7aaa-8bbb-000000000060"
+                fromMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                toMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                amountKurus: 400000
+                status: "marked_sent"
+                note: null
+                createdAt: "2026-12-11T09:30:00Z"
+                updatedAt: "2026-12-11T09:30:00Z"
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: required
+      x-rate-limit-class: settlement-link
+      x-controls: [AZ-03, AZ-04, BUS-02, LOG-01, RES-01, WEB-03]
+      x-prd-stories: [LED-07]
+      x-prd-a8: added
+  "/v1/settlement-links/transfers/{transferId}/action":
+    post:
+      operationId: actOnSettlementLinkTransfer
+      tags: [Defter]
+      summary: "Bağlantıdan transferi onayla, itiraz et ya da geri al"
+      description: "Bağlantının üyesi alacaklıysa `confirm` (\"Aldım\") ve `dispute` (\"Almadım\"), borçluysa `cancel` ve `mark-sent`; geçiş, taraf ve sürüm kuralları üyelik uçlarıyla aynıdır (LED-03 AC1, AC3). Üyenin tarafı olmadığı transfer 403. Bağlantıyı açan kişinin gönderdiği transfer bu bağlantıdan onaylanamaz (403): bağlantı onun elinden de geçtiği için borçlu kendi borcunu alacaklının yerine kapatabilirdi (BUS-01)."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TransferId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementLinkActionInput"
+            examples:
+              confirm:
+                summary: "Aldım"
+                value:
+                  token: "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
+                  action: "confirm"
+                  version: 1
+      responses:
+        "200":
+          description: "Transferin yeni durumu."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`no-store`."
+              schema:
+                type: string
+                enum: ["no-store"]
+            Idempotent-Replayed:
+              $ref: "#/components/headers/Idempotent-Replayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transfer"
+              example:
+                id: "01938a50-5555-7aaa-8bbb-000000000060"
+                fromMemberId: "01938a2f-1111-7aaa-8bbb-000000000002"
+                toMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
+                amountKurus: 400000
+                status: "confirmed"
+                note: null
+                createdAt: "2026-12-11T09:30:00Z"
+                updatedAt: "2026-12-11T09:30:00Z"
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: required
+      x-rate-limit-class: settlement-link
+      x-controls: [AZ-03, AZ-04, BUS-01, BUS-02, LOG-01, RES-01, WEB-03]
+      x-prd-stories: [LED-07]
+      x-prd-a8: added
   "/v1/trips/{tripId}/transfers":
     post:
       operationId: createTransfer
@@ -10856,7 +11308,7 @@ components:
               description: "Yalnız version-conflict'te: kaynağın güncel hali (isteyenin yetkisinin izin verdiği projeksiyonla). İstemci kullanıcıya gösterir (GRP-10 AC3)."
             limit:
               type: string
-              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`, `expenses`, `transfers`, `transfer_marks`, `ledger_exports`."
+              description: "Yalnız resource-limit-reached'te: aşılan sınırın adı, ör. `active_trips`, `trip_members`, `saved_origins`, `cost_manual_items`, `itinerary_items`, `checklist_items`, `plan_shares`, `expenses`, `transfers`, `transfer_marks`, `ledger_exports`, `settlement_links`."
       description: "409 ayrıntısı. `version-conflict` durumunda `currentVersion` her zaman bulunur."
     OtpRequestInput:
       type: object
@@ -15146,13 +15598,35 @@ components:
           description: "Yalnız paylı bölüşümde dolu. Girişte 1–100; misafir birleştirmesinde aynı kişinin iki payı toplanabildiği için yanıtta 1000'e kadar (PRD §6.5)."
         amountKurus:
           $ref: "#/components/schemas/Kurus"
+    ExpensePayer:
+      type: object
+      required: [memberId, amountKurus]
+      properties:
+        memberId:
+          $ref: "#/components/schemas/Uuid"
+        amountKurus:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100000000
+      additionalProperties: false
+    ExpensePayersInput:
+      type: array
+      items:
+        $ref: "#/components/schemas/ExpensePayer"
+      minItems: 1
+      maxItems: 30
+      description: "Ödeyenler ve kuruş tutarları (LED-06). Toplam harcama tutarına eşit olmalı (422 `/payers` `payers_sum_mismatch`); aynı üye iki kez yer alamaz (`invariant`); ödeyenler planın etkin üyeleri olmalı (`reference_not_found`, AZ-04)."
     ExpenseInput:
       type: object
       description: "`exact` tipinde Σ amountKurus = amountKurus olmalı; değilse 422 `shares_sum_mismatch` (LED-01 AC2)."
-      required: [payerMemberId, amountKurus, description, category, spentOn, splitType, shares]
+      required: [amountKurus, description, category, spentOn, splitType, shares]
       properties:
         payerMemberId:
           $ref: "#/components/schemas/Uuid"
+          description: "Tek ödeyen: tutarın tamamını o öder. `payers` ile birlikte verilmez; ikisinden biri zorunlu (yoksa 422 `/payerMemberId` `required`)."
+        payers:
+          $ref: "#/components/schemas/ExpensePayersInput"
         amountKurus:
           type: integer
           format: int64
@@ -15190,6 +15664,9 @@ components:
       properties:
         payerMemberId:
           $ref: "#/components/schemas/Uuid"
+          description: "Verilirse tutarın tamamını bu üye öder; `payers` ile birlikte verilmez."
+        payers:
+          $ref: "#/components/schemas/ExpensePayersInput"
         amountKurus:
           type: integer
           format: int64
@@ -15223,6 +15700,7 @@ components:
       required:
         - id
         - payerMemberId
+        - payers
         - amountKurus
         - currency
         - description
@@ -15241,6 +15719,13 @@ components:
           $ref: "#/components/schemas/Uuid"
         payerMemberId:
           $ref: "#/components/schemas/Uuid"
+          description: "En çok ödeyen (eşitlikte küçük üye kimliği). Birden fazla ödeyende hepsi `payers` alanındadır."
+        payers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpensePayer"
+          minItems: 1
+          description: "Ödeyenler, çok ödeyen önce (eşitlikte üye kimliği); toplamı `amountKurus`. Borç durumu bu tutarlardan hesaplanır (LED-06)."
         amountKurus:
           $ref: "#/components/schemas/Kurus"
         currency:
@@ -15379,6 +15864,185 @@ components:
         notice:
           type: string
           description: "\"Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz.\" (LED-03 AC2, İL-03)"
+    SettlementLinkInput:
+      type: object
+      required: [memberId]
+      properties:
+        memberId:
+          $ref: "#/components/schemas/Uuid"
+          description: "Borç durumunu görecek üye."
+      additionalProperties: false
+    SettlementLink:
+      type: object
+      required: [id, memberId, createdByMemberId, createdAt, expiresAt, lastUsedAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        memberId:
+          $ref: "#/components/schemas/Uuid"
+        createdByMemberId:
+          $ref: "#/components/schemas/Uuid"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: "Oluşturulduktan 14 gün sonra."
+        lastUsedAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Bağlantının son kullanıldığı an; hiç açılmadıysa null."
+    SettlementLinkCreated:
+      type: object
+      required: [id, memberId, createdByMemberId, createdAt, expiresAt, lastUsedAt, url]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        memberId:
+          $ref: "#/components/schemas/Uuid"
+        createdByMemberId:
+          $ref: "#/components/schemas/Uuid"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, "null"]
+          format: date-time
+        url:
+          type: string
+          format: uri
+          description: "`{APP_PUBLIC_ORIGIN}/borc#<token>`. Yalnız bu yanıtta; yeniden gösterilmez."
+    SettlementLinkToken:
+      type: object
+      required: [token]
+      description: "Borç bağlantısının `#` sonrası."
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+      additionalProperties: false
+    SettlementLinkTransferInput:
+      type: object
+      required: [token, toMemberId, amountKurus]
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+        toMemberId:
+          $ref: "#/components/schemas/Uuid"
+        amountKurus:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100000000
+        note:
+          type: string
+          minLength: 0
+          maxLength: 200
+      additionalProperties: false
+    SettlementLinkActionInput:
+      type: object
+      required: [token, action, version]
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+        action:
+          type: string
+          enum: [confirm, dispute, cancel, mark-sent]
+        version:
+          $ref: "#/components/schemas/Version"
+        note:
+          type: string
+          minLength: 0
+          maxLength: 200
+      additionalProperties: false
+    SettlementLinkParty:
+      type: object
+      required: [memberId, displayName, amountKurus]
+      properties:
+        memberId:
+          $ref: "#/components/schemas/Uuid"
+        displayName:
+          type: string
+        amountKurus:
+          $ref: "#/components/schemas/Kurus"
+    SettlementLinkView:
+      type: object
+      description: "Yalnız bağlantının üyesine ait bilgi; başkasının borç durumu, IBAN ve iletişim bilgisi yok (LED-07 AC2)."
+      required: [tripTitle, memberName, currency, netKurus, toSend, toReceive, transfers, canAct, expiresAt, notice]
+      properties:
+        tripTitle:
+          type: string
+        memberName:
+          type: string
+        currency:
+          type: string
+          enum: [TRY]
+        netKurus:
+          type: integer
+          format: int64
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+          description: "Eksi: üye borçlu; artı: üye alacaklı."
+        toSend:
+          type: array
+          description: "Hesaplaşma önerisinde üyenin göndereceği tutarlar (LED-02)."
+          items:
+            $ref: "#/components/schemas/SettlementLinkParty"
+        toReceive:
+          type: array
+          description: "Hesaplaşma önerisinde üyenin alacağı tutarlar."
+          items:
+            $ref: "#/components/schemas/SettlementLinkParty"
+        transfers:
+          type: array
+          description: "Üyenin gönderdiği ya da aldığı, iptal edilmemiş transferler; yeni önce."
+          items:
+            type: object
+            required: [id, direction, otherName, amountKurus, status, note, updatedAt, version, confirmBlocked]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              direction:
+                type: string
+                enum: [sent, received]
+              otherName:
+                type: string
+              amountKurus:
+                $ref: "#/components/schemas/Kurus"
+              status:
+                type: string
+                enum: [marked_sent, confirmed, disputed]
+              note:
+                type: [string, "null"]
+              updatedAt:
+                type: string
+                format: date-time
+              version:
+                $ref: "#/components/schemas/Version"
+              confirmBlocked:
+                type: boolean
+                description: "true: transferi gönderen, bağlantıyı açan kişidir; `confirm` bu bağlantıdan verilmez (BUS-01)."
+        canAct:
+          type: boolean
+          description: "Plan iptal edilmiş ya da arşivlenmişse false: yalnız görünür."
+        expiresAt:
+          type: string
+          format: date-time
+        notice:
+          type: string
+          description: "\"Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz.\""
     TransferInput:
       type: object
       description: "Gönderen her zaman isteyen üyedir; gövdede `fromMemberId` yok (API-02)."

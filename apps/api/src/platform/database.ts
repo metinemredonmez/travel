@@ -1133,6 +1133,26 @@ export interface Database {
     weight: number | null;
     amount_kurus: ColumnType<string, number, never>;
   };
+  /** Ödeyenler (LED-06; migration 0083). */
+  'ledger.expense_payer': {
+    expense_id: string;
+    trip_id: string;
+    member_id: string;
+    amount_kurus: ColumnType<string, number, never>;
+  };
+  /** Borç bağlantısı (LED-07; migration 0083). Token özeti yalnız eklenir, okunmaz. */
+  'ledger.settlement_link': {
+    id: ColumnType<string, string, never>;
+    trip_id: ColumnType<string, string, never>;
+    member_id: ColumnType<string, string, never>;
+    created_by_member_id: ColumnType<string, string, never>;
+    token_hash: ColumnType<never, Buffer, never>;
+    created_at: ColumnType<Date, never, never>;
+    expires_at: ColumnType<Date, never, never>;
+    last_used_at: ColumnType<Date | null, never, never>;
+    revoked_at: ColumnType<Date | null, never, RawBuilder<Date>>;
+    revoked_by_member_id: ColumnType<never, never, string>;
+  };
   /** Ekle-yalnız; api okuyamaz (yalnız INSERT yetkisi). */
   'ledger.expense_revision': {
     id: Generated<string>;

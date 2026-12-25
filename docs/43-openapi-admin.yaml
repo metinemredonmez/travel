@@ -12084,6 +12084,7 @@ paths:
                     rsvp: going
                     joinedAt: "2026-12-11T09:30:00Z"
                 expenseCount: 0
+                settlementLinkCount: 0
                 createdAt: "2026-12-11T09:30:00Z"
                 version: 3
         "400":
@@ -13382,6 +13383,7 @@ components:
           - beta.invite_required
           - trips.guest_upgrade_bypasses_invite
           - ledger.payout_info.enabled
+          - ledger.settlement_link.enabled
     SettingKey:
       name: settingKey
       in: path
@@ -18081,6 +18083,7 @@ components:
             - beta.invite_required
             - trips.guest_upgrade_bypasses_invite
             - ledger.payout_info.enabled
+            - ledger.settlement_link.enabled
         enabled:
           type: boolean
         description:
@@ -19716,7 +19719,7 @@ components:
     SupportTripMasked:
       type: object
       description: "Harcama tutarları, kısıtlar, oylar ve IBAN yok."
-      required: [id, title, status, members, expenseCount, createdAt, version]
+      required: [id, title, status, members, expenseCount, settlementLinkCount, createdAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -19750,6 +19753,11 @@ components:
           type: integer
           format: int32
           minimum: 0
+        settlementLinkCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: "Açık borç bağlantısı sayısı (LED-07); bağlantının kendisi hiçbir yerde görünmez."
         createdAt:
           type: string
           format: date-time

@@ -1,7 +1,7 @@
 // Defterin CSV dosyası (LED-05 AC1). Saf fonksiyon: satırları ve üyeleri alır, metni üretir.
 // - Türkçe Excel uyumu: ayırıcı `;`, ondalık `,`, UTF-8 BOM, satır sonu CRLF (RFC 4180 tırnak kuralı).
 // - Her satır bir harcama ya da onaylı transferdir; üye sütunları o satırın üyenin net durumuna etkisidir (harcamada
-//   ödeyen + tutar − pay, diğerleri − pay; transferde gönderen + tutar, alan − tutar). Son satır üye başına toplam
+//   ödeyen + ödediği − pay, diğerleri − pay; transferde gönderen + tutar, alan − tutar). Son satır üye başına toplam
 //   net durumdur; borç durumu ekranıyla aynıdır ve toplamı sıfırdır.
 // - IBAN içermez (AC1): serbest metinde (açıklama) IBAN, e-posta ve uzun gizli değer biçimleri temizlenir; transfer
 //   notları dosyaya girmez.
@@ -19,7 +19,8 @@ export interface CsvExpense {
   description: string;
   category: string;
   amountKurus: number;
-  payerMemberId: string;
+  /** Ödeyenler (LED-06): çok ödeyen önce. */
+  payers: { memberId: string; amountKurus: number }[];
   shares: { memberId: string; amountKurus: number }[];
 }
 
@@ -84,12 +85,16 @@ export function ledgerCsv(members: readonly CsvMember[], expenses: readonly CsvE
       const i = index.get(s.memberId);
       if (i !== undefined) effect[i] = (effect[i] ?? 0) - s.amountKurus;
     }
-    const p = index.get(e.payerMemberId);
-    if (p !== undefined) effect[p] = (effect[p] ?? 0) + e.amountKurus;
+    for (const paid of e.payers) {
+      const i = index.get(paid.memberId);
+      if (i !== undefined) effect[i] = (effect[i] ?? 0) + paid.amountKurus;
+    }
+    // Tek ödeyende yalnız ad; birden fazlasında adların yanında ödedikleri tutar.
+    const paidBy = e.payers.length === 1 ? nameOf(e.payers[0]?.memberId ?? '') : e.payers.map((p) => `${nameOf(p.memberId)} (${tl(p.amountKurus)})`).join(', ');
     rows.push({
       date: e.spentOn,
       order,
-      cells: [e.spentOn, 'Harcama', scrubText(e.description), CATEGORY_LABELS[e.category] ?? e.category, tl(e.amountKurus), nameOf(e.payerMemberId), ''],
+      cells: [e.spentOn, 'Harcama', scrubText(e.description), CATEGORY_LABELS[e.category] ?? e.category, tl(e.amountKurus), paidBy, ''],
       effect,
     });
   });

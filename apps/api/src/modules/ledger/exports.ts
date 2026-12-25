@@ -20,6 +20,7 @@ import { SecurityEvents } from '../../platform/security-events.js';
 import { API_CONFIG, DATABASE } from '../../platform/tokens.js';
 import { checkGate, gateProblem, inTrip, istanbulDate, loadTrip, type Trx } from '../trips/index.js';
 import { type CsvExpense, type CsvMember, type CsvTransfer, ledgerCsv } from './csv.js';
+import { type Payer, sortPayers } from './payers.js';
 import { departedName } from './settlement.js';
 
 export const EXPORT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -104,7 +105,7 @@ export class LedgerExports {
   private async contents(trx: Trx, tripId: string): Promise<[CsvMember[], CsvExpense[], CsvTransfer[]]> {
     const expenses = await trx
       .selectFrom('ledger.expense')
-      .select(['id', 'spent_on', 'description', 'category', 'amount_kurus', 'payer_member_id'])
+      .select(['id', 'spent_on', 'description', 'category', 'amount_kurus'])
       .where('trip_id', '=', tripId)
       .where('deleted_at', 'is', null)
       .orderBy('spent_on')
@@ -113,6 +114,13 @@ export class LedgerExports {
     const shares = expenses.length
       ? await trx
           .selectFrom('ledger.expense_share')
+          .select(['expense_id', 'member_id', 'amount_kurus'])
+          .where('expense_id', 'in', expenses.map((e) => e.id))
+          .execute()
+      : [];
+    const payers = expenses.length
+      ? await trx
+          .selectFrom('ledger.expense_payer')
           .select(['expense_id', 'member_id', 'amount_kurus'])
           .where('expense_id', 'in', expenses.map((e) => e.id))
           .execute()
@@ -128,7 +136,7 @@ export class LedgerExports {
       .execute();
     // Sütunlar: etkin üyeler ve defterde izi olan ayrılmış üyeler, katılım sırasıyla (kimlik UUIDv7).
     const involved = new Set<string>([
-      ...expenses.map((e) => e.payer_member_id),
+      ...payers.map((p) => p.member_id),
       ...shares.map((s) => s.member_id),
       ...transfers.flatMap((t) => [t.from_member_id, t.to_member_id]),
     ]);
@@ -148,6 +156,12 @@ export class LedgerExports {
       list.push({ memberId: s.member_id, amountKurus: Number(s.amount_kurus) });
       byExpense.set(s.expense_id, list);
     }
+    const paidBy = new Map<string, Payer[]>();
+    for (const p of payers) {
+      const list = paidBy.get(p.expense_id) ?? [];
+      list.push({ memberId: p.member_id, amountKurus: Number(p.amount_kurus) });
+      paidBy.set(p.expense_id, list);
+    }
     return [
       members,
       expenses.map((e) => ({
@@ -155,7 +169,7 @@ export class LedgerExports {
         description: e.description,
         category: e.category,
         amountKurus: Number(e.amount_kurus),
-        payerMemberId: e.payer_member_id,
+        payers: sortPayers(paidBy.get(e.id) ?? []),
         shares: byExpense.get(e.id) ?? [],
       })),
       transfers.map((t) => ({ confirmedOn: t.confirmed_on, amountKurus: Number(t.amount_kurus), fromMemberId: t.from_member_id, toMemberId: t.to_member_id })),

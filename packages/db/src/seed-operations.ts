@@ -782,7 +782,13 @@ async function support(q: Q): Promise<void> {
       [member(n), trip, user, name, role, rsvp, ago],
     );
   }
-  for (const [n, payer, amount, what, category] of [[8, 1, 120_000, 'Kamp yeri', 'accommodation'], [9, 4, 45_000, 'Odun ve kömür', 'other']] as const) {
+  // Kamp yerini iki kişi ödedi (LED-06); ilk sıradaki en çok ödeyendir.
+  const expenses: readonly (readonly [number, readonly (readonly [number, number])[], number, string, string])[] = [
+    [8, [[1, 90_000], [2, 30_000]], 120_000, 'Kamp yeri', 'accommodation'],
+    [9, [[4, 45_000]], 45_000, 'Odun ve kömür', 'other'],
+  ];
+  for (const [n, payers, amount, what, category] of expenses) {
+    const payer = payers[0]?.[0] ?? 1;
     await q(
       `INSERT INTO ledger.expense (id, trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
        VALUES ($1, $2, $3, $4, $5, $6, current_date - 2, 'equal', $3)`,
@@ -792,11 +798,19 @@ async function support(q: Q): Promise<void> {
       `INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) SELECT $1, $2, m, $4 FROM unnest($3::uuid[]) m`,
       [member(n), trip, [1, 2, 3].map(member), amount / 3],
     );
+    for (const [who, paid] of payers) {
+      await q('INSERT INTO ledger.expense_payer (expense_id, trip_id, member_id, amount_kurus) VALUES ($1, $2, $3, $4)', [member(n), trip, member(who), paid]);
+    }
     await q(
       `INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after) VALUES ($1, $2, 1, 'create', $3, '{}')`,
       [member(n), trip, member(payer)],
     );
   }
+  // Uygulamasız üye için açık borç bağlantısı (LED-07): özet rastgele, yani bağlantı kullanılamaz.
+  await q(
+    'INSERT INTO ledger.settlement_link (id, trip_id, member_id, created_by_member_id, token_hash) VALUES ($1, $2, $3, $4, sha256(uuid_send(gen_random_uuid())))',
+    [member(10), trip, member(3), member(1)],
+  );
   await q(
     `UPDATE identity.app_user SET status = 'pending_deletion', deletion_requested_at = now() - interval '4 days', deletion_effective_at = now() + interval '10 days'
       WHERE id = $1`,

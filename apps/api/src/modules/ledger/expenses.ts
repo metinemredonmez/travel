@@ -4,6 +4,7 @@
 //   (kapı + nesne koşulu; satır politikası ikinci bariyer, 0032). İptal ve arşivlenmiş planda yazma 409; okuma her durumda.
 // - Ödeyen ve bölüşümdeki üyeler planın etkin üyeleri olmalı (AZ-04). Düzenlemede yalnız değişen üye denetlenir: plandan
 //   ayrılan üyenin ödediği ya da payı olan harcama başka alan düzenlenirken engel olmaz.
+// - Ödeyenler payers.ts'te (LED-06): tek ödeyen tutarın tamamını, birden fazla ödeyen kendi tutarını öder.
 // - Bölüşüm ve yuvarlama split.ts'te. Tutar, tip ya da üyeler değişince paylar yeniden hesaplanır ve yeniden yazılır.
 // - Sürüm birer artar; eski sürüme yazma 409 ve güncel harcama (BUS-02). Silme yumuşaktır ve kesindir.
 // - Her ekleme, düzenleme ve silmenin önceki ve sonraki değeri `ledger.expense_revision`'a yazılır (AC5; veritabanı
@@ -38,6 +39,7 @@ import {
   type TextRule,
   type Trx,
 } from '../trips/index.js';
+import { type Payer, resolvePayers, sortPayers } from './payers.js';
 import { type Share, type ShareInput, splitShares } from './split.js';
 
 type Expense = Schemas['Expense'];
@@ -75,7 +77,7 @@ interface ExpenseRow {
 
 /** Harcamanın değer alanları: değişiklik kaydının önceki ve sonraki hâli ve karşılaştırma. */
 interface Values {
-  payerMemberId: string;
+  payers: Payer[];
   amountKurus: number;
   description: string;
   category: ExpenseCategory;
@@ -123,10 +125,11 @@ function spentOnError(value: string): FieldError | null {
   return null;
 }
 
-function view(row: ExpenseRow, shares: Share[]): Expense {
+function view(row: ExpenseRow, payers: Payer[], shares: Share[]): Expense {
   return {
     id: row.id,
     payerMemberId: row.payer_member_id,
+    payers,
     amountKurus: Number(row.amount_kurus),
     currency: row.currency,
     description: row.description,
@@ -143,9 +146,9 @@ function view(row: ExpenseRow, shares: Share[]): Expense {
   };
 }
 
-function valuesOf(row: ExpenseRow, shares: Share[]): Values {
+function valuesOf(row: ExpenseRow, payers: Payer[], shares: Share[]): Values {
   return {
-    payerMemberId: row.payer_member_id,
+    payers,
     amountKurus: Number(row.amount_kurus),
     description: row.description,
     category: row.category,
@@ -155,8 +158,18 @@ function valuesOf(row: ExpenseRow, shares: Share[]): Values {
   };
 }
 
+const samePayers = (a: Payer[], b: Payer[]): boolean =>
+  a.length === b.length && a.every((p, i) => p.memberId === b[i]?.memberId && p.amountKurus === b[i]?.amountKurus);
+
 const sameShares = (a: Share[], b: Share[]): boolean =>
   a.length === b.length && a.every((s, i) => s.memberId === b[i]?.memberId && s.weight === b[i]?.weight && s.amountKurus === b[i]?.amountKurus);
+
+/** En çok ödeyen: `payer_member_id` sütunu (0083 kısıtı aynı kuralı denetler). */
+function topPayer(payers: readonly Payer[]): string {
+  const top = payers[0];
+  if (top === undefined) throw new Error('ödeyen yok');
+  return top.memberId;
+}
 
 /** Mevcut paylardan yeniden hesap girdisi: tip değişmeden tutar ya da üyeler değişince aynı kural uygulanır. */
 function inputsFrom(shares: Share[], type: SplitType): ShareInput[] {
@@ -230,8 +243,10 @@ export class Expenses {
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       const nextCursor = rows.length > limit && last !== undefined ? this.cursors.encode(LIST_SCOPE, binding, [last.spent_on, last.id]) : null;
-      const shares = await this.sharesOf(trx, page.map((r) => r.id));
-      return { items: page.map((r) => view(r, shares.get(r.id) ?? [])), page: { nextCursor, limit } };
+      const ids = page.map((r) => r.id);
+      const shares = await this.sharesOf(trx, ids);
+      const payers = await this.payersOf(trx, ids);
+      return { items: page.map((r) => view(r, payers.get(r.id) ?? [], shares.get(r.id) ?? [])), page: { nextCursor, limit } };
     });
   }
 
@@ -271,16 +286,17 @@ export class Expenses {
       if (!gate.ok) throw gateProblem(gate);
       const row = await this.lockedRow(trx, tripId, expenseId);
       const shares = (await this.sharesOf(trx, [row.id])).get(row.id) ?? [];
+      const payers = (await this.payersOf(trx, [row.id])).get(row.id) ?? [];
       this.assertMayChange(loaded, row);
-      if (patch.version !== row.version) throw new ProblemException(Problems.versionConflict(row.version, view(row, shares)));
-      const before = valuesOf(row, shares);
+      if (patch.version !== row.version) throw new ProblemException(Problems.versionConflict(row.version, view(row, payers, shares)));
+      const before = valuesOf(row, payers, shares);
       const next = await this.validated(trx, tripId, before, patch);
-      if (JSON.stringify(next) === JSON.stringify(before)) return view(row, shares);
+      if (JSON.stringify(next) === JSON.stringify(before)) return view(row, payers, shares);
       const version = row.version + 1;
       await trx
         .updateTable('ledger.expense')
         .set({
-          payer_member_id: next.payerMemberId,
+          payer_member_id: topPayer(next.payers),
           amount_kurus: next.amountKurus,
           description: next.description,
           category: next.category,
@@ -295,6 +311,10 @@ export class Expenses {
         await trx.deleteFrom('ledger.expense_share').where('expense_id', '=', row.id).execute();
         await this.insertShares(trx, tripId, row.id, next.shares);
       }
+      if (!samePayers(next.payers, before.payers)) {
+        await trx.deleteFrom('ledger.expense_payer').where('expense_id', '=', row.id).execute();
+        await this.insertPayers(trx, tripId, row.id, next.payers);
+      }
       await this.revision(trx, tripId, row.id, version, 'update', loaded.me.memberId, before, next);
       await this.outbox.add(trx, 'expense.updated', row.id, { tripId, expenseId: row.id, version });
       return this.one(trx, tripId, row.id);
@@ -308,15 +328,16 @@ export class Expenses {
       if (!gate.ok) throw gateProblem(gate);
       const row = await this.lockedRow(trx, tripId, expenseId);
       const shares = (await this.sharesOf(trx, [row.id])).get(row.id) ?? [];
+      const payers = (await this.payersOf(trx, [row.id])).get(row.id) ?? [];
       this.assertMayChange(loaded, row);
-      if (version !== row.version) throw new ProblemException(Problems.versionConflict(row.version, view(row, shares)));
+      if (version !== row.version) throw new ProblemException(Problems.versionConflict(row.version, view(row, payers, shares)));
       const next = row.version + 1;
       await trx
         .updateTable('ledger.expense')
         .set({ deleted_at: sql<Date>`now()`, deleted_by_member_id: loaded.me.memberId, version: next })
         .where('id', '=', row.id)
         .execute();
-      await this.revision(trx, tripId, row.id, next, 'delete', loaded.me.memberId, valuesOf(row, shares), null);
+      await this.revision(trx, tripId, row.id, next, 'delete', loaded.me.memberId, valuesOf(row, payers, shares), null);
       await this.outbox.add(trx, 'expense.deleted', row.id, { tripId, expenseId: row.id });
     });
   }
@@ -331,7 +352,7 @@ export class Expenses {
       .values({
         id,
         trip_id: tripId,
-        payer_member_id: values.payerMemberId,
+        payer_member_id: topPayer(values.payers),
         amount_kurus: values.amountKurus,
         description: values.description,
         category: values.category,
@@ -341,6 +362,7 @@ export class Expenses {
       })
       .execute();
     await this.insertShares(trx, tripId, id, values.shares);
+    await this.insertPayers(trx, tripId, id, values.payers);
     await this.revision(trx, tripId, id, 1, 'create', loaded.me.memberId, null, values);
     await this.outbox.add(trx, 'expense.added', id, { tripId, expenseId: id });
     return this.one(trx, tripId, id);
@@ -374,7 +396,6 @@ export class Expenses {
     }
     const amountKurus = input.amountKurus ?? current?.amountKurus ?? 0;
     const splitType = input.splitType ?? current?.splitType ?? 'equal';
-    const payerMemberId = input.payerMemberId ?? current?.payerMemberId ?? '';
     const category = input.category ?? current?.category ?? 'other';
 
     // Paylar: yeni girdi, ya da tutar ya da tip değiştiyse mevcut üyelerle yeniden hesap.
@@ -398,14 +419,23 @@ export class Expenses {
         if (!active.has(m)) errors.push({ pointer: `/shares/${i}/memberId`, code: 'reference_not_found', detail: 'Üye bu planda bulunamadı.' });
       }
     }
-    if (input.payerMemberId !== undefined && input.payerMemberId !== current?.payerMemberId) {
-      const active = await this.activeMembers(trx, tripId, [input.payerMemberId]);
-      if (!active.has(input.payerMemberId)) {
-        errors.push({ pointer: '/payerMemberId', code: 'reference_not_found', detail: 'Ödeyen bu planda bulunamadı.' });
-      }
+    // Ödeyenler (LED-06): yeni girdi ya da mevcut ödeyenler; yalnız yeni eklenen üye etkinlik için denetlenir.
+    let payers = current?.payers ?? [];
+    const paid = resolvePayers(amountKurus, input, current === null ? null : current.payers);
+    if (!paid.ok) errors.push(...paid.errors);
+    else {
+      payers = paid.payers;
+      const known = new Set((current?.payers ?? []).map((p) => p.memberId));
+      const given = input.payerMemberId !== undefined ? [input.payerMemberId] : (input.payers ?? []).map((p) => p.memberId);
+      const active = await this.activeMembers(trx, tripId, given.filter((m) => !known.has(m)));
+      given.forEach((m, i) => {
+        if (known.has(m) || active.has(m)) return;
+        const pointer = input.payerMemberId !== undefined ? '/payerMemberId' : `/payers/${i}/memberId`;
+        errors.push({ pointer, code: 'reference_not_found', detail: 'Ödeyen bu planda bulunamadı.' });
+      });
     }
     if (errors.length > 0) throw fail(errors);
-    return { payerMemberId, amountKurus, description, category, spentOn, splitType, shares };
+    return { payers, amountKurus, description, category, spentOn, splitType, shares };
   }
 
   private async activeMembers(trx: Trx, tripId: string, ids: string[]): Promise<Set<string>> {
@@ -425,6 +455,13 @@ export class Expenses {
     await trx
       .insertInto('ledger.expense_share')
       .values(shares.map((s) => ({ expense_id: expenseId, trip_id: tripId, member_id: s.memberId, weight: s.weight, amount_kurus: s.amountKurus })))
+      .execute();
+  }
+
+  private async insertPayers(trx: Trx, tripId: string, expenseId: string, payers: Payer[]): Promise<void> {
+    await trx
+      .insertInto('ledger.expense_payer')
+      .values(payers.map((p) => ({ expense_id: expenseId, trip_id: tripId, member_id: p.memberId, amount_kurus: p.amountKurus })))
       .execute();
   }
 
@@ -463,7 +500,8 @@ export class Expenses {
   private async one(trx: Trx, tripId: string, expenseId: string): Promise<Expense> {
     const [row] = await this.rows(trx, tripId, { id: expenseId, includeDeleted: true });
     if (!row) throw new Error('harcama okunamadı');
-    return view(row, (await this.sharesOf(trx, [row.id])).get(row.id) ?? []);
+    const payers = await this.payersOf(trx, [row.id]);
+    return view(row, payers.get(row.id) ?? [], (await this.sharesOf(trx, [row.id])).get(row.id) ?? []);
   }
 
   private async rows(
@@ -507,6 +545,19 @@ export class Expenses {
       list.push({ memberId: r.member_id, weight: r.weight, amountKurus: Number(r.amount_kurus) });
       out.set(r.expense_id, list);
     }
+    return out;
+  }
+
+  private async payersOf(trx: Trx, ids: string[]): Promise<Map<string, Payer[]>> {
+    const out = new Map<string, Payer[]>();
+    if (ids.length === 0) return out;
+    const rows = await trx.selectFrom('ledger.expense_payer').select(['expense_id', 'member_id', 'amount_kurus']).where('expense_id', 'in', ids).execute();
+    for (const r of rows) {
+      const list = out.get(r.expense_id) ?? [];
+      list.push({ memberId: r.member_id, amountKurus: Number(r.amount_kurus) });
+      out.set(r.expense_id, list);
+    }
+    for (const [id, list] of out) out.set(id, sortPayers(list));
     return out;
   }
 }

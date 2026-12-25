@@ -57,7 +57,8 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | OUT-01 Affiliate (Viator) | S | Yok (hesap bekliyor) | — | — | Affiliate (Sözleşmede) | Yok | Yok | — |
 | GRP-01…14 Grup planı | M/S | Var | Var (`poll-close`, `poll-reminder`, `trip-lifecycle`, `trip-place-listing`, `trip-weather-alert`, `trip-purge`) | AI-04 ile | Destek plan görünümü (Sözleşmede) | Yok | Yok | API var |
 | GRP-12 Paylaşım kartı | M | Var (OG çizimi; 18.12.2026 BE-A G-03: oylama durumu, kararda katılım sayısı, davet yanıtında `ogImageUrl`) | — | — | — | Yok (`/j` 404) | Yok | API var |
-| LED-01…05 Masraf defteri | M/S/C | Var (LED-04 bayrak kapalı) | — | — | — | Yok | Yok | API var |
+| LED-01…06 Masraf defteri (LED-06: birden fazla ödeyen) | M/S/C | Var (LED-04 bayrak kapalı) | — | — | — | Yok | Yok | API var |
+| LED-07 Uygulamasız üyenin borç bağlantısı | S | Var (25.12.2026) | Saklama adımı | — | Kapatma, sayı, güvenlik olayı | Yok (W-5) | — | API ve panel var |
 | ACC-01 E-posta kodu | M | Var | Var (`email-send`, `email-sweep`) | — | E-posta kutusu (Yok) | Kısmen | Yok | API ve web var |
 | ACC-02 Apple ve Google | S | Var (web) | — | — | Entegrasyon (Yok); A-16'da panel girişinin anahtarları (ADM-16) | Yok | Yok | API var (kullanıcı); panel girişi: Var (ADM-16) |
 | ACC-03 Beta kodu ve bekleme listesi | M | Kısmen (kod var; `POST /v1/waitlist` Sözleşmede) | — | — | Kapalı beta (Sözleşmede); bugün CLI | Kısmen | Yok | API var |
@@ -206,6 +207,8 @@ Kaynak: `apps/api/src/modules/trips/policy.ts` `PRD_ROLE_MATRIX` (PRD §6.2 ile 
 | Başkasının program öğesini silmek | ✓ | ✓ | — | — |
 | Masraf eklemek, kendi masrafını düzenlemek | ✓ | ✓ | ✓ | ✓ |
 | Başkasının masrafını düzenlemek, CSV dışa aktarmak | ✓ | ✓ | — | — |
+| Her üye için borç bağlantısı açmak | ✓ | ✓ | — | — |
+| Kendisi ve kendisine borçlu üye için borç bağlantısı açmak | ✓ | ✓ | ✓ | ✓ |
 | IBAN paylaşmak | ✓ | ✓ | ✓ | — |
 | Taslak → planlama, iptal, arşiv | ✓ | — | — | — |
 

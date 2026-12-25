@@ -334,6 +334,60 @@ test('düzenleme ve silme (AC5): ekleyen ya da organizatör; sürüm çakışmas
   assert.deepEqual(errorsOf(rejoin.body), ['/shares/1/memberId reference_not_found']);
 });
 
+test('çok ödeyen (LED-06): ödeyenler ve tutarları; toplam, tekrar ve plan dışı üye 422; tutar değişince yeni dağılım; borç durumu ödenene göre', async () => {
+  const p = await party('payers');
+  const tripId = p.trip.id;
+  const all = [p.orgId, p.denizId, p.guestId];
+  const payers = (...list: [string, number][]) => list.map(([memberId, amountKurus]) => ({ memberId, amountKurus }));
+  const many = (over: Record<string, unknown>) => body(p.orgId, all, { payerMemberId: undefined, amountKurus: 900, ...over });
+  const paidOf = (e: Expense) => e.payers.map((x) => [x.memberId, x.amountKurus]);
+  const nets = async () => {
+    const r = await call<Schemas['Settlement']>('GET', `/v1/trips/${tripId}/settlement`, p.org);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.balances.reduce((n, b) => n + b.netKurus, 0), 0);
+    return all.map((m) => r.body.balances.find((b) => b.memberId === m)?.netKurus);
+  };
+
+  // Tek ödeyenli eski gövde de aynı alanı döner.
+  const single = created(await create(p.org, tripId, body(p.orgId, all, { amountKurus: 900 })));
+  assert.deepEqual(paidOf(single), [[p.orgId, 900]]);
+  assert.equal((await drop(p.org, tripId, single.id, 1)).status, 204);
+
+  const other = await party('payers-other');
+  for (const [label, over, expected] of [
+    ['toplam eksik', { payers: payers([p.orgId, 500], [p.denizId, 300]) }, ['/payers payers_sum_mismatch']],
+    ['aynı üye', { payers: payers([p.orgId, 500], [p.orgId, 400]) }, ['/payers/1/memberId invariant']],
+    ['plan dışı', { payers: payers([p.orgId, 500], [other.denizId, 400]) }, ['/payers/1/memberId reference_not_found']],
+    ['ikisi birlikte', { payerMemberId: p.orgId, payers: payers([p.orgId, 900]) }, ['/payers invariant']],
+    ['hiçbiri', {}, ['/payerMemberId required']],
+  ] as const) {
+    const r = await create(p.org, tripId, many(over));
+    assert.deepEqual([r.status, errorsOf(r.body)], [422, expected], label);
+  }
+  assert.equal((await create(p.org, tripId, many({ payers: payers([p.orgId, 900], [p.denizId, 0]) }))).status, 422, 'sıfır tutar');
+  assert.equal((await create(p.org, tripId, many({ payers: [] }))).status, 422, 'boş liste');
+
+  // Deniz 600, misafir 300 öder; ilk sıradaki en çok ödeyen; borç durumu ödenen − pay.
+  const e = created(await create(p.org, tripId, many({ payers: payers([p.guestId, 300], [p.denizId, 600]) })));
+  assert.deepEqual([e.payerMemberId, paidOf(e)], [p.denizId, [[p.denizId, 600], [p.guestId, 300]]]);
+  assert.deepEqual(await nets(), [-300, 300, 0]);
+  assert.deepEqual(paidOf((await listed(p.guest, tripId)).items[0] as Expense), [[p.denizId, 600], [p.guestId, 300]]);
+
+  // Tutar tek başına değişmez; açıklama değişir; yeni dağılımla ve tek ödeyene dönüşle geçer.
+  assert.deepEqual(errorsOf((await edit(p.org, tripId, e.id, { version: 1, amountKurus: 1200 })).body), ['/payers payers_sum_mismatch']);
+  const renamed = edited(await edit(p.org, tripId, e.id, { version: 1, description: 'Kamp yeri' }));
+  assert.deepEqual(paidOf(renamed), [[p.denizId, 600], [p.guestId, 300]]);
+  const more = edited(await edit(p.org, tripId, e.id, { version: 2, amountKurus: 1200, payers: payers([p.guestId, 700], [p.denizId, 500]) }));
+  assert.deepEqual([more.payerMemberId, paidOf(more)], [p.guestId, [[p.guestId, 700], [p.denizId, 500]]]);
+  assert.deepEqual(await nets(), [-400, 100, 300]);
+  const one = edited(await edit(p.org, tripId, e.id, { version: 3, payerMemberId: p.orgId }));
+  assert.deepEqual(paidOf(one), [[p.orgId, 1200]]);
+  // Tek ödeyende tutar değişince ödenen de değişir.
+  assert.deepEqual(paidOf(edited(await edit(p.org, tripId, e.id, { version: 4, amountKurus: 600 }))), [[p.orgId, 600]]);
+  const [rev] = await asOwner<{ after: { payers: { amountKurus: number }[] } }>('SELECT after FROM ledger.expense_revision WHERE expense_id = $1 AND revision_no = 3', [e.id]);
+  assert.deepEqual(rev?.after.payers.map((x) => x.amountKurus), [700, 500], 'değişiklik kaydı ödeyenleri taşır');
+});
+
 test('liste ve durum: tarih sırası, imleçli sayfa, imleç filtreye bağlı; iptal edilen planda yazma 409, okuma serbest; sınır 500', async () => {
   const p = await party('list');
   const tripId = p.trip.id;
@@ -359,7 +413,8 @@ test('liste ve durum: tarih sırası, imleçli sayfa, imleç filtreye bağlı; i
     `WITH e AS (
        INSERT INTO ledger.expense (trip_id, payer_member_id, amount_kurus, description, category, spent_on, split_type, created_by_member_id)
        SELECT $1, $2, 100, 'Toplu', 'other', '2027-05-01', 'equal', $2 FROM generate_series(1, 497) RETURNING id, trip_id),
-     s AS (INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) SELECT id, trip_id, $2, 100 FROM e)
+     s AS (INSERT INTO ledger.expense_share (expense_id, trip_id, member_id, amount_kurus) SELECT id, trip_id, $2, 100 FROM e),
+     p AS (INSERT INTO ledger.expense_payer (expense_id, trip_id, member_id, amount_kurus) SELECT id, trip_id, $2, 100 FROM e)
      INSERT INTO ledger.expense_revision (expense_id, trip_id, revision_no, change_type, changed_by_member_id, after)
      SELECT id, trip_id, 1, 'create', $2, '{}' FROM e`,
     [tripId, p.orgId],

@@ -91,8 +91,8 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu — **uçlar bitti (23.12.2026, migration 0063, 0069, 0070, 0071; 11 işlem), ekranları 24.12.2026'da**; AI servisinin sağlığı 25.12.2026'da (ADM-11). Kalan: push için tek tek liste, adrese göre son pazarlama kararı | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
 | G-08 | Yönetim uçları: AI istek kaydı, doğrulayıcı oranları, model sürümü — **bitti (25.12.2026, 0081; 8 işlem)** | Ekran A-15 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-11 |
 | G-09 | Yönetim uçları: entegrasyon durumu ve güvenlik olayları — **bitti (25.12.2026, 0082; 4 işlem)** | Ekran A-16 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-12 |
-| G-10 | Birden fazla ödeyenli masraf | A-11, P5 | 4 | M | 5 | Ö2 | LED-06 (yeni) |
-| G-11 | Uygulamasız üyenin borcunu görüp kapatması | A-12 | 4 | M | 4 | Ö2 | LED-07 (yeni) |
+| G-10 | Birden fazla ödeyenli masraf — **API bitti (25.12.2026, 0083)**; site formu W-5 | A-11, P5 | 4 | M | 5 | Ö2 | LED-06 (yeni) |
+| G-11 | Uygulamasız üyenin borcunu görüp kapatması — **API ve panel bitti (25.12.2026, 0083)**; site sayfası `/borc` W-5 | A-12 | 4 | M | 4 | Ö2 | LED-07 (yeni) |
 | G-12 | Hesaplanmış iptal ve kapora son tarihi; hatırlatma — **alan yapıldı (24.12.2026, 0072):** tesiste kapora yüzdesi, kapora son günü, ücretsiz iptal günü; panelde girilir. Planda gösterim ve hatırlatma kaldı | A-04, P2 | 4 | M | 4 | Ö2 | ADM-01 alanı + NOT |
 | G-13 | Uzun hafta sonu ve bayram radarı | A-02 | 4 | M | 5 | Ö2 | RAD-13 (yeni) |
 | G-14 | Hava bozulunca B planı ve grup oylaması | A-08, P6 | 5 | M | 5 | Ö2 | GRP-15 (yeni) |

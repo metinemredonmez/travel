@@ -53,6 +53,9 @@ export const SECURITY_EVENT_TYPES = {
   'support.user.deletion_requested': 'personal_data',
   'ledger.export.created': 'personal_data',
   'ledger.export.downloaded': 'personal_data',
+  'ledger.settlement_link.created': 'personal_data',
+  'ledger.settlement_link.revoked': 'personal_data',
+  'ledger.settlement_link.used': 'personal_data',
 
   'admin.external_identity.changed': 'admin',
   'admin.login_provider.changed': 'admin',

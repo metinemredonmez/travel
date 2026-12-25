@@ -12,12 +12,12 @@ import { Analytics, type AnalyticsEvent } from '../../platform/analytics.js';
 
 const PRIVATE = 'private, no-store';
 
-function keyOf(req: Request): string {
+export function keyOf(req: Request): string {
   if (req.idempotencyKey === undefined) throw new ProblemException(Problems.idempotencyKeyMissing());
   return req.idempotencyKey;
 }
 
-const TRANSFER_EVENTS: Partial<Record<TransferAction, AnalyticsEvent>> = {
+export const TRANSFER_EVENTS: Partial<Record<TransferAction, AnalyticsEvent>> = {
   'mark-sent': 'transfer_marked_sent',
   confirm: 'transfer_confirmed',
   dispute: 'transfer_disputed',

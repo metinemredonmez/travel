@@ -141,6 +141,10 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   vote: { windows: [{ limit: 30, windowSeconds: 60 }], onStoreError: 'deny' },
   expense: { windows: [{ limit: 30, windowSeconds: 60 }], onStoreError: 'deny' },
   'payout-view': { windows: [{ limit: 20, windowSeconds: 3_600 }], onStoreError: 'deny' },
+  // Borç bağlantısı (LED-07): token 256 bit, tahmin edilemez; IP başına 10 dakikada 60, bağlantı başına saatte 120 (Varsayım).
+  // Kimlik yok sayılan uç: oturum açık olsa da IP'ye göre (D5-02).
+  'settlement-link': { windows: [{ limit: 60, windowSeconds: 600 }], onStoreError: 'deny', keyBy: 'ip' },
+  'settlement-link-token': { windows: [{ limit: 120, windowSeconds: 3_600 }], onStoreError: 'deny' },
   export: { windows: [{ limit: 2, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'guest-claim': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny' },
   'device-link-code': { windows: [{ limit: 5, windowSeconds: 3_600 }], onStoreError: 'deny' },

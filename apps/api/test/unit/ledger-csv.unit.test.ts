@@ -33,7 +33,7 @@ test('dosya: BOM, CRLF, başlık; satırlar tarih sırasıyla; üye etkileri ve 
         description: 'Yakıt TR33 0006 1005 1978 6457 8413 26 hesabına',
         category: 'fuel',
         amountKurus: 30000,
-        payerMemberId: B,
+        payers: [{ memberId: B, amountKurus: 30000 }],
         shares: [{ memberId: A, amountKurus: 10000 }, { memberId: B, amountKurus: 10000 }, { memberId: C, amountKurus: 10000 }],
       },
       {
@@ -41,7 +41,7 @@ test('dosya: BOM, CRLF, başlık; satırlar tarih sırasıyla; üye etkileri ve 
         description: '=1+1 kahvaltı; ece@example.test',
         category: 'food',
         amountKurus: 1000,
-        payerMemberId: A,
+        payers: [{ memberId: A, amountKurus: 1000 }],
         shares: [{ memberId: A, amountKurus: 500 }, { memberId: B, amountKurus: 500 }],
       },
     ],
@@ -56,4 +56,24 @@ test('dosya: BOM, CRLF, başlık; satırlar tarih sırasıyla; üye etkileri ve 
   assert.equal(lines[3], '2027-05-17;Transfer;Onaylı transfer;;5,00;Mert;Ece;-5,00;5,00;');
   assert.equal(lines[4], 'Toplam (net);;;;;;;-100,00;200,00;-100,00');
   assert.ok(!csv.includes('0006') && !csv.includes('@example'), 'IBAN ve e-posta yok');
+});
+
+test('çok ödeyen (LED-06): ödeyen sütununda adlar ve tutarlar; etki her ödeyenin kendi tutarıyla', () => {
+  const csv = ledgerCsv(
+    [{ memberId: A, name: 'Ece' }, { memberId: B, name: 'Mert' }],
+    [
+      {
+        spentOn: '2027-05-16',
+        description: 'Kamp yeri',
+        category: 'accommodation',
+        amountKurus: 1000,
+        payers: [{ memberId: B, amountKurus: 700 }, { memberId: A, amountKurus: 300 }],
+        shares: [{ memberId: A, amountKurus: 500 }, { memberId: B, amountKurus: 500 }],
+      },
+    ],
+    [],
+  );
+  const lines = csv.slice(1).split('\r\n');
+  assert.equal(lines[1], '2027-05-16;Harcama;Kamp yeri;Konaklama;10,00;Mert (7,00), Ece (3,00);;-2,00;2,00');
+  assert.equal(lines[2], 'Toplam (net);;;;;;;-2,00;2,00');
 });

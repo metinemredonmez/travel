@@ -62,6 +62,11 @@ export const settingsTr = {
       on: 'Grup kararının özeti yapay zekâyla yazılır.',
       off: 'Grup kararının özeti hazır metinle yazılır.',
     },
+    'ledger.settlement_link.enabled': {
+      name: 'Borç bağlantısı', what: 'Plan üyesi, uygulamayı kullanmayan kişiye kendi borcunu gösteren bir bağlantı verebilir.',
+      on: 'Bağlantıyı alan kişi giriş yapmadan yalnız kendi borcunu görür ve "Gönderdim" işaretler.',
+      off: 'Yeni bağlantı açılamaz, açık bağlantılar da çalışmaz.',
+    },
     'ledger.payout_info.enabled': {
       name: 'IBAN paylaşımı', what: 'Plan üyesi masraf paylaşımı için IBAN bilgisini ekleyebilir.',
       on: 'Plan üyeleri IBAN bilgisini ekleyip birbirine gösterebilir. Para yine uygulama dışında gönderilir.',
@@ -186,6 +191,11 @@ export const settingsEn: typeof settingsTr = {
       name: 'Decision summary', what: 'AI summarises the result of the vote in a group trip.',
       on: 'The summary of the group decision is written by AI.',
       off: 'The summary of the group decision uses a fixed text.',
+    },
+    'ledger.settlement_link.enabled': {
+      name: 'Debt link', what: 'A trip member can give someone who does not use the app a link that shows their own debt.',
+      on: 'The person with the link sees only their own debt without signing in and can mark it as sent.',
+      off: 'No new link can be opened and open links stop working.',
     },
     'ledger.payout_info.enabled': {
       name: 'IBAN sharing', what: 'A trip member can add an IBAN for sharing expenses.',

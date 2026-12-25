@@ -116,11 +116,12 @@ export class Settlements {
     return new Set(rows.map((r) => r.id));
   }
 
-  private async compute(trx: Trx, tripId: string): Promise<{ balances: Settlement['balances']; suggestions: Suggestion[] }> {
+  /** Borç durumu ve öneri; borç bağlantısı (LED-07) aynı hesabı kullanır. */
+  async compute(trx: Trx, tripId: string): Promise<{ balances: Settlement['balances']; suggestions: Suggestion[] }> {
       const { rows } = await sql<BalanceRow>`
         WITH paid AS (
-          SELECT e.payer_member_id AS member_id, sum(e.amount_kurus) AS kurus
-            FROM ledger.expense e
+          SELECT p.member_id, sum(p.amount_kurus) AS kurus
+            FROM ledger.expense_payer p JOIN ledger.expense e ON e.id = p.expense_id
            WHERE e.trip_id = ${tripId} AND e.deleted_at IS NULL
            GROUP BY 1),
         owed AS (

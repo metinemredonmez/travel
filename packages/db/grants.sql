@@ -379,6 +379,8 @@ GRANT UPDATE (payer_member_id, amount_kurus, description, category, spent_on, sp
   deleted_at, deleted_by_member_id, version)
   ON ledger.expense TO app_api;
 GRANT SELECT, INSERT, DELETE ON ledger.expense_share TO app_api;
+-- Ödeyenler (LED-06, 0083): paylar gibi silinip yeniden yazılır; toplam ve en çok ödeyen kısıtta denetlenir.
+GRANT SELECT, INSERT, DELETE ON ledger.expense_payer TO app_api;
 GRANT INSERT (expense_id, trip_id, revision_no, change_type, changed_by_member_id, before, after)
   ON ledger.expense_revision TO app_api;
 -- "Gönderdim / Aldım / Almadım" (LED-03): borçlu kendi adına açar; geçişleri iki taraf yapar (hangisinin hangisini
@@ -396,6 +398,12 @@ GRANT UPDATE (iban_ciphertext, wrapped_dek, kek_key_id, key_version, iban_last4,
 -- Defter CSV bağlantısı (LED-05): organizatör ekler (politika); tablo okunmaz, bağlantı yalnız dar fonksiyonla tüketilir.
 GRANT INSERT (trip_id, requested_by_member_id, token_hash) ON ledger.ledger_export TO app_api;
 GRANT EXECUTE ON FUNCTION ledger.consume_ledger_export(bytea) TO app_api;
+-- Borç bağlantısı (LED-07, 0083): token özeti api'ye okunmaz; kimliksiz uç yalnız dar fonksiyonla girer.
+GRANT SELECT (id, trip_id, member_id, created_by_member_id, created_at, expires_at, last_used_at, revoked_at)
+  ON ledger.settlement_link TO app_api;
+GRANT INSERT (id, trip_id, member_id, created_by_member_id, token_hash) ON ledger.settlement_link TO app_api;
+GRANT UPDATE (revoked_at, revoked_by_member_id) ON ledger.settlement_link TO app_api;
+GRANT EXECUTE ON FUNCTION ledger.use_settlement_link(bytea) TO app_api;
 
 -- Uygulama içi bildirim (NOT-01): api yalnız kendi bildirimini okur ve okundu işaretler (politika); worker yalnız
 -- ekler ve alıcıları dar fonksiyonlarla hesaplar (plan ve defter tablolarına doğrudan yetki yok).
@@ -479,6 +487,9 @@ REVOKE ALL ON FUNCTION platform.retention_step_0063(text, integer) FROM app_work
 REVOKE ALL ON FUNCTION platform.retention_step_0064(text, integer) FROM app_worker;
 -- 0079: 0068'in adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden.
 REVOKE ALL ON FUNCTION platform.retention_step_0068(text, integer) FROM app_worker;
+-- 0083: 0080'in adım fonksiyonu da yalnız yeni adım fonksiyonunun içinden (0079 dahil).
+REVOKE ALL ON FUNCTION platform.retention_step_0079(text, integer) FROM app_worker;
+REVOKE ALL ON FUNCTION platform.retention_step_0080(text, integer) FROM app_worker;
 
 -- İş izleme (0063; ADM-10, A-14): worker iş sonucunu, kuyruk anlık görüntüsünü ve nabzını yalnız fonksiyonla yazar,
 -- panel komutunu yalnız fonksiyonla alır ve sonuçlandırır; tablolara yetki yok. api yalnız kendi nabzını yazar.

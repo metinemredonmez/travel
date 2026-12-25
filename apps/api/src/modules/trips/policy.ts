@@ -133,6 +133,10 @@ export const OPERATION_ACTIONS: Record<string, readonly (TripAction | 'self')[]>
   // Defter dışa aktarımı (LED-05 "yalnız organizatör"): herkesin harcamasını kapsar; harcamaları yönetebilen
   // organizatör ve ortak organizatör.
   createLedgerExport: ['expense.edit_others'],
+  // Borç bağlantısı (LED-07): kim için açılabileceği ve hangilerinin görüneceği serviste ve satır politikasında.
+  listSettlementLinks: ['self'],
+  createSettlementLink: ['self'],
+  revokeSettlementLink: ['self'],
 };
 
 /** Eylemin (izinli + koşullu) rolleri. */
