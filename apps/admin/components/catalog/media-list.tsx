@@ -3,11 +3,13 @@
 // belgesi 60 saniyelik adresle açılır (FIL-04).
 import { type ReactNode, useState } from 'react';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, type Tone, useToast } from '@/components/ingot/shell/kit';
+import { SecureDialog } from '@/components/secure-dialog';
 import { type AdminMedia, api, mediaContentUrl } from '@/lib/api';
 import { type FormGroup, hasPreview, isIssue, type Issues, wholeNumber } from '@/lib/catalog';
 import { codeText } from '@/lib/catalog-codes';
 import { downloadCsv } from '@/lib/csv';
 import { leave } from '@/lib/leave';
+import { REASON_MAX, REASON_MIN } from '@/lib/settings';
 import { useCatalog, useDraft, useWrite } from './hooks';
 import { ItemForm } from './items-tab';
 import { GuardedLink } from './leave-guard';
@@ -59,13 +61,18 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
   const [asking, setAsking] = useState(false);
   const photo = media.kind === 'place_photo';
   const editable = photo && allowed('adminUpdateMedia') && media.scanState !== 'rejected';
-  // Kanıt ve izin belgesi silinemez (sözleşme `adminDeleteMedia`).
   const deletable = photo && allowed('adminDeleteMedia');
+  // Kanıt ve izin belgesini yalnız yönetici, gerekçeyle siler (G-113); kullanımda olanı sunucu reddeder.
+  const erasable = !photo && media.scanState !== 'awaiting_upload' && allowed('adminEraseMediaDocument');
+  const [erasing, setErasing] = useState(false);
   return (
     <>
       <Drawer
-        title={codeText(c.mediaKind, media.kind)} sub={media.placeName} onClose={() => leave(onClose)} covered={asking}
-        footer={deletable && <button type="button" className="ig-btn ig-danger" onClick={() => { remove.clear(); setAsking(true); }}><Icons.Trash size={15} />{t.remove}</button>}
+        title={codeText(c.mediaKind, media.kind)} sub={media.placeName} onClose={() => leave(onClose)} covered={asking || erasing}
+        footer={
+          deletable ? <button type="button" className="ig-btn ig-danger" onClick={() => { remove.clear(); setAsking(true); }}><Icons.Trash size={15} />{t.remove}</button>
+          : erasable && <button type="button" className="ig-btn ig-danger" onClick={() => setErasing(true)}><Icons.Trash size={15} />{p.erase}</button>
+        }
       >
         {hasPreview(media) && <img src={mediaContentUrl(media.id)} alt={media.alt ?? p.noAlt} className="max-h-72 w-full rounded-fu-md border border-fu-line object-contain" />}
         {!photo && media.scanState === 'clean' && <EvidenceView mediaId={media.id} kind={media.kind} label={p.openEvidence} />}
@@ -87,6 +94,16 @@ export function MediaDrawer({ media, onClose, onChanged, linkPlace }: { media: A
         {linkPlace && <GuardedLink className="inline-flex items-center gap-1 text-sm text-fu-accent-text hover:underline" href={`/tesisler#${media.placeId}/medya/${media.id}`}>{t.openPlace}<Icons.ChevronRight size={14} /></GuardedLink>}
         {editable && <MediaForm media={media} onSaved={(next) => { toast(t.saved); return onChanged(next); }} onConflict={async () => onChanged(await api.mediaItem(media.id))} />}
       </Drawer>
+      {erasing && (
+        <SecureDialog<void>
+          title={p.eraseTitle} body={<p>{p.eraseBody}</p>} confirm={t.remove} danger
+          reason={{ label: p.eraseReason, hint: p.eraseHint, required: true, min: REASON_MIN, max: REASON_MAX }}
+          work={(reason) => api.eraseMediaDocument(media.id, { version: media.version, reason })}
+          onDone={() => { setErasing(false); toast(t.removed); onChanged(null); onClose(); }}
+          onConflict={() => { setErasing(false); void api.mediaItem(media.id).then(onChanged, () => onChanged(null)); }}
+          onClose={() => setErasing(false)}
+        />
+      )}
       {asking && (
         <ConfirmDialog
           title={p.removeTitle} body={<p>{media.published ? p.removePublished : p.removeBody}</p>} confirm={t.remove} danger busy={remove.busy} failure={remove.failure} onClose={() => setAsking(false)}

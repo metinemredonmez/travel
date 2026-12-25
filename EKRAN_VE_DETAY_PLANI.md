@@ -210,7 +210,8 @@ flowchart LR
 - **Gizlilik ve hizmet sözleşmesi (U-43, G-60; 20.12.2026):**
   - Aynı fotoğraflı kalıpta iki sayfa: sitede `/gizlilik` ve `/kosullar`, panelde `/giris#gizlilik` ve `/giris#kosullar`. Giriş ve kayıt formlarının altında bağlantıları var.
   - Metinler **taslaktır** ve sayfada "Taslak metin" notu durur. Yalnız uygulamanın bugün yaptığı işler anlatılır; veri sorumlusu, hukuki sebep, aktarım, saklama süresi ve başvuru yolu yazılmadı **[HUKUK-UZMAN]**.
-  - Çerez politikası ve ayrı aydınlatma metni sayfası yok.
+  - **25.12.2026 (Karar 38):** beş sayfa var: `/aydinlatma`, `/gizlilik`, `/cerezler`, `/kosullar`, `/iletisim`. Aydınlatma 20 kısa başlıktır: veri sorumlusu, veri grubu başına amaç ve hukuki sebep, aktarım, süreler, haklar, başvuru. Veri sorumlusunun bilgisi panelden gelir (A-10 > Ayarlar > Veri sorumlusu); girilmediyse sayfa bunu yazar.
+  - Panel: A-04 Medya'da kanıt ayrıntısında "Dosyayı kalıcı sil" (yalnız yönetici; gerekçe ve yeniden doğrulama).
 - **Form (klasik görünüm):**
   - Panel (sahip kararı 21.12.2026, Karar 30: kullanıcı adı ve şifreyle giriş; SSO ikinci yol olarak kalır. 20.12.2026'daki "SSO kalır, parola yok" seçiminin yerine geçti):
     - Sade düzen (sahip, 20.12.2026: "daha minimalist"): sekme çubuğu, adım listesi ve dipnot yok. Her görünümde başlık, tek satır açıklama, tek ana düğme ve küçük bağlantılar var. Görünüm adreste paylaşılabilir: `#kayit`, `#sifremi-unuttum`, `#telefon`, `#gizlilik`, `#kosullar`; görünüm değişince odak yeni başlığa gider.

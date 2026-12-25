@@ -59,7 +59,7 @@ export const settingsTr = {
     },
     'ai.enabled': {
       name: 'Yapay zekâ', what: 'Ana anahtar: kapalıyken aşağıdaki iki özellik de çalışmaz.',
-      on: 'Kişinin yazdığı istek yapay zekâyla arama alanlarına çevrilir. Aşağıdaki iki özellik kendi bayraklarıyla açılır.',
+      on: 'Kişinin yazdığı istek yapay zekâyla arama alanlarına çevrilir. Aşağıdaki iki özellik kendi bayraklarıyla açılır. Açmadan önce sağlayıcıyla KVKK standart sözleşmesi yapılmalı ve sağlayıcı aydınlatma metnine yazılmalı.',
       off: 'Yapay zekâya hiç istek gitmez. Arama formla çalışmaya devam eder.',
     },
     'ai.narration.enabled': {
@@ -83,7 +83,7 @@ export const settingsTr = {
       off: 'IBAN bilgisi eklenemez ve görünmez.',
     },
   },
-  names: { 'radar.result_limits': 'Arama sonucu sayısı', rate_limits: 'İstek sınırları', 'client.min_versions': 'En eski mobil sürüm', 'ai.budget': 'AI bütçesi' },
+  names: { 'legal.controller': 'Veri sorumlusu', 'radar.result_limits': 'Arama sonucu sayısı', rate_limits: 'İstek sınırları', 'client.min_versions': 'En eski mobil sürüm', 'ai.budget': 'AI bütçesi' },
   saveTitle: (name: string) => `Kaydedilsin mi: ${name}`,
   review: 'Değişiklikleri kaydet',
   noChange: 'Değişiklik yok.',
@@ -113,6 +113,15 @@ export const settingsTr = {
     windows: { minute: '1 dakika', hour: '1 saat', day: '1 gün' },
     seconds: (n: string) => `${n} saniye`,
     inputLabel: (group: string, window: string) => `${group}, ${window}`,
+  },
+  controller: {
+    lead: 'Sitenin sahibi olan kişi ya da şirket. Aydınlatma metninde ve iletişim sayfasında herkese açık görünür. Ad, adres ve e-posta girilmeden site "henüz girilmedi" yazar.',
+    fields: { name: 'Ad ya da ticaret unvanı', address: 'Açık adres', email: 'KVKK başvuru e-postası', kep: 'KEP adresi', phone: 'Telefon', mersis: 'MERSİS numarası', hosting: 'Sunucu sağlayıcısı ve ülkesi' },
+    hints: { name: 'Şirket yoksa kişinin adı ve soyadı', address: 'Tebligat için kullanılan adres', email: 'Kişilerin haklarını kullanmak için yazacağı adres', kep: 'Yoksa boş bırakın', phone: 'Örnek: +902121234567. Yoksa boş bırakın', mersis: '16 rakam. Yoksa boş bırakın', hosting: 'Verinin durduğu sunucuyu kiraladığınız firma ve ülke' },
+    bad: { name: '2–200 karakter yazın.', address: 'Adresi tam yazın (10–300 karakter).', email: 'Tam bir e-posta adresi yazın.', kep: 'Tam bir KEP adresi yazın.', phone: '+90 ile başlayarak yazın.', mersis: '16 rakam yazın.', hosting: '2–200 karakter yazın.' },
+    empty: 'girilmedi',
+    missing: (fields: string) => `Aydınlatma metni eksik: ${fields} girilmedi. Site gerçek kullanıcıya açılmadan önce doldurun.`,
+    publicWarning: 'Bu bilgiler kaydedilince en geç 30 saniye içinde sitede herkese görünür.',
   },
   versions: {
     lead: 'Bu sürümden eski mobil uygulama çalışmaz; kişiye uygulamayı güncellemesi söylenir. Boş alan sınır yok demektir.',
@@ -223,7 +232,7 @@ export const settingsEn: typeof settingsTr = {
       off: 'An IBAN can neither be added nor seen.',
     },
   },
-  names: { 'radar.result_limits': 'Number of search results', rate_limits: 'Request limits', 'client.min_versions': 'Oldest mobile version', 'ai.budget': 'AI budget' },
+  names: { 'legal.controller': 'Data controller', 'radar.result_limits': 'Number of search results', rate_limits: 'Request limits', 'client.min_versions': 'Oldest mobile version', 'ai.budget': 'AI budget' },
   saveTitle: (name) => `Save: ${name}?`,
   review: 'Save changes',
   noChange: 'No changes.',
@@ -253,6 +262,15 @@ export const settingsEn: typeof settingsTr = {
     windows: { minute: '1 minute', hour: '1 hour', day: '1 day' },
     seconds: (n) => `${n} seconds`,
     inputLabel: (group, window) => `${group}, ${window}`,
+  },
+  controller: {
+    lead: 'The person or company that owns the site. Shown publicly in the privacy notice and on the contact page. Until name, address and email are filled in, the site says "not provided yet".',
+    fields: { name: 'Name or trade name', address: 'Full address', email: 'Email for data requests', kep: 'Registered email (KEP)', phone: 'Phone', mersis: 'MERSIS number', hosting: 'Hosting provider and country' },
+    hints: { name: 'Without a company, the person’s full name', address: 'The address used for legal notices', email: 'Where people write to use their rights', kep: 'Leave empty if none', phone: 'Example: +902121234567. Leave empty if none', mersis: '16 digits. Leave empty if none', hosting: 'The company and country that host the server with the data' },
+    bad: { name: 'Write 2–200 characters.', address: 'Write the full address (10–300 characters).', email: 'Write a full email address.', kep: 'Write a full KEP address.', phone: 'Start with the country code, such as +90.', mersis: 'Write 16 digits.', hosting: 'Write 2–200 characters.' },
+    empty: 'not provided',
+    missing: (fields) => `The privacy notice is incomplete: ${fields} missing. Fill this in before opening the site to real people.`,
+    publicWarning: 'Once saved, these details are visible to everyone on the site within 30 seconds.',
   },
   versions: {
     lead: 'Mobile apps older than this version stop working; people are told to update. An empty field means no limit.',

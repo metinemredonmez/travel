@@ -324,14 +324,15 @@ export function LoginForm({ password: passwordOpen, providers }: { password: boo
             {t('Davet kodum var', 'I have an invitation code')}
           </button>
         )}
-        {/* [HUKUK-UZMAN] Bağlantılı metinler taslaktır (G-60); onay sürümünü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
+        {/* Sözleşmenin kabulü ile aydınlatma ayrı cümlede: aydınlatma onaya bağlanmaz (Aydınlatma Tebliği md. 5).
+            [HUKUK-UZMAN] Bağlantılı metinler taslaktır (G-60); onay sürümünü api PRIVACY_NOTICE_VERSION ile kaydeder. */}
         {intent !== 'reset' && (
           <p className="note ap-legal">
-            {t('Hesap açarken ', 'By creating an account you confirm that you have read the ')}
-            <Link href="/aydinlatma">{t('aydınlatma metnini (taslak)', 'privacy notice (draft)')}</Link>
-            {t(' okuduğunu ve ', ' and accept the ')}
-            <Link href="/kosullar">{t('hizmet sözleşmesini', 'terms of service')}</Link>
-            {t(' kabul ettiğini belirtirsin.', '.')}
+            {t('Hesap açınca ', 'By creating an account you accept the ')}
+            <Link href="/kosullar">{t('hizmet sözleşmesini (taslak)', 'terms of service (draft)')}</Link>
+            {t(' kabul etmiş olursun. Verini nasıl işlediğimiz ', '. How we process your data is explained in the ')}
+            <Link href="/aydinlatma">{t('aydınlatma metninde', 'privacy notice')}</Link>
+            {t(' yazar.', '.')}
           </p>
         )}
       </form>

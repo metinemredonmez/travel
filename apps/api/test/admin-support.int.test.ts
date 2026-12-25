@@ -227,6 +227,10 @@ test('maske kaldırma: yalnız yeniden doğrulamış admin, gerekçe ve kayıt n
   const [row] = await asOwner<Record<string, unknown>>('SELECT action, actor_id, object_id, reason, after FROM platform.audit_log WHERE id = $1', [out.auditLogId]);
   assert.deepEqual(row, { action: 'identity.user.support_unmask', actor_id: boss.id, object_id: id, reason: 'Yanıt [REDACTED] adresine yazılacak', after: { fields: ['email'], ticketRef: 'DSK-1042' } });
   await eventually(async () => (await events('support.user.unmasked', id)) === 1, 'güvenlik olayı yazılmadı');
+  // Kişi adresinin açıldığını bildirim kutusunda görür; kimin baktığı ve talep numarası yazmaz (G-120).
+  const notes = await asOwner<{ title: string; body: string }>("SELECT title, body FROM notifications.notification WHERE recipient_user_id = $1 AND type = 'support_access'", [id]);
+  assert.equal(notes.length, 1, 'reddedilen denemeler bildirim yazmaz');
+  assert.doesNotMatch(JSON.stringify(notes), /DSK-1042|@/);
 });
 
 test('birleştirme: adlar destek kaydından; yanlış ad kayda girer, kaynak oturumu kapanır, yinelenen istek ikinci kez çalışmaz (BUS-02, BUS-04, SES-04)', async () => {

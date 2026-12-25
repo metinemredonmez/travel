@@ -54,7 +54,7 @@ export function WaitlistForm({ noticeVersion }: { noticeVersion: string }) {
       <button type="submit" className="st-btn" disabled={busy}>Listeye ekle</button>
       <p className="st-small st-muted">
         {/* [HUKUK-UZMAN] Metin taslaktır (G-60). */}
-        Adresin yalnız davet için kullanılır. <a href="/gizlilik">Gizlilik metni (taslak)</a>
+        Adresine yalnız tek bir davet gönderilir; davetten 12 ay sonra, davet edilmezsen 24 ay sonra silinir. <a href="/aydinlatma">Aydınlatma metni (taslak)</a>
       </p>
     </form>
   );

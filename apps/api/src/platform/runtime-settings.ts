@@ -40,19 +40,34 @@ export const AI_BUDGET_MAX = { calls: 500, actorCostMicros: 5_000_000, dayMicros
 const NO_CALLS: AiActorLimits = { parse: 0, narrate: 0, summary: 0, costMicros: 0 };
 export const AI_BUDGET_CLOSED: AiBudgetLimits = { user: NO_CALLS, guest: NO_CALLS, anonymousPoolMicros: 0, globalDayMicros: 0, globalMonthMicros: 0 };
 
+/** Veri sorumlusu (G-60; 0093): KVKK aydınlatmasında ve künyede görünür. Sahibi girene kadar her alan boştur; kodda bilgi yoktur. */
+export interface LegalController {
+  name: string | null;
+  address: string | null;
+  email: string | null;
+  kep: string | null;
+  phone: string | null;
+  mersis: string | null;
+  /** Verinin durduğu sunucunun sağlayıcısı ve ülkesi (KVKK md. 9, 10/1-c). */
+  hosting: string | null;
+}
+const NO_CONTROLLER: LegalController = { name: null, address: null, email: null, kep: null, phone: null, mersis: null, hosting: null };
+
 export interface SettingValues {
   rate_limits: Record<string, number[]>;
   'radar.result_limits': { anonymousMax: number; defaultLimit: number };
   'client.min_versions': { ios: string | null; android: string | null };
+  'legal.controller': LegalController;
   'ai.budget': AiBudgetLimits;
 }
 export type SettingKey = keyof SettingValues;
 
-/** 0079 ve 0081 tohumuyla aynı değerler. */
+/** 0079, 0081 ve 0093 tohumuyla aynı değerler. */
 export const SETTING_DEFAULTS: { readonly [K in SettingKey]: SettingValues[K] } = {
   rate_limits: {},
   'radar.result_limits': { anonymousMax: 5, defaultLimit: 8 },
   'client.min_versions': { ios: null, android: null },
+  'legal.controller': NO_CONTROLLER,
   'ai.budget': {
     user: { parse: 30, narrate: 20, summary: 20, costMicros: 100_000 },
     guest: { parse: 10, narrate: 10, summary: 10, costMicros: 30_000 },
@@ -115,6 +130,22 @@ function int(raw: unknown, pointer: string, { min, max }: { min: number; max: nu
   return raw;
 }
 
+/** Yazı tek satırdır; denetim karakteri ve yön işareti taşımaz (WEB-01, INP-01). Boş yazı "girilmedi" demektir. */
+const UNSAFE_TEXT = /[\p{Cc}\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF<>]/u;
+const EMAIL_SHAPE = /^[^\s@<>"',;:]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+const CONTROLLER_RULES: { [K in keyof LegalController]: { min: number; max: number; shape?: RegExp; detail: string } } = {
+  name: { min: 2, max: 200, detail: 'Ad ya da ticaret unvanı 2–200 karakter olmalıdır.' },
+  address: { min: 10, max: 300, detail: 'Açık adres 10–300 karakter olmalıdır.' },
+  email: { min: 6, max: 254, shape: EMAIL_SHAPE, detail: 'Tam bir e-posta adresi yazın.' },
+  kep: { min: 6, max: 254, shape: EMAIL_SHAPE, detail: 'Tam bir KEP adresi yazın.' },
+  phone: { min: 11, max: 16, shape: /^\+[1-9]\d{9,14}$/, detail: 'Telefon +90 ile başlayan, boşluksuz biçimde olmalıdır.' },
+  hosting: { min: 2, max: 200, detail: 'Sunucu sağlayıcısı ve ülkesi 2–200 karakter olmalıdır.' },
+  mersis: { min: 16, max: 16, shape: /^\d{16}$/, detail: 'MERSİS numarası 16 rakamdır.' },
+};
+
+/** Aydınlatma metni için zorunlu olanlar: kimlik, adres ve başvuru e-postası (KVKK md. 10/1-a; Başvuru Tebliği md. 5). */
+export const controllerReady = (c: LegalController): c is LegalController & { name: string; address: string; email: string } => c.name !== null && c.address !== null && c.email !== null;
+
 const PARSERS: { [K in SettingKey]: (raw: Record<string, unknown>, errors: FieldError[]) => SettingValues[K] } = {
   rate_limits: (raw, errors) => {
     onlyFields(raw, TUNABLE_RATE_CLASSES, errors);
@@ -155,6 +186,23 @@ const PARSERS: { [K in SettingKey]: (raw: Record<string, unknown>, errors: Field
       return null;
     };
     return { ios: version('ios'), android: version('android') };
+  },
+  'legal.controller': (raw, errors) => {
+    onlyFields(raw, Object.keys(CONTROLLER_RULES), errors);
+    const out: LegalController = { ...NO_CONTROLLER };
+    for (const key of Object.keys(CONTROLLER_RULES) as (keyof LegalController)[]) {
+      const { min, max, shape, detail } = CONTROLLER_RULES[key];
+      const v = raw[key];
+      if (v === null) continue;
+      const text = typeof v === 'string' ? v.normalize('NFC').trim() : null;
+      if (text === '') continue;
+      if (text === null || text.length < min || text.length > max || UNSAFE_TEXT.test(text) || (shape !== undefined && !shape.test(text))) {
+        errors.push({ pointer: `/value/${key}`, code: text === null ? 'type' : 'format', detail });
+        continue;
+      }
+      out[key] = text;
+    }
+    return out;
   },
   'ai.budget': (raw, errors) => {
     onlyFields(raw, Object.keys(AI_BUDGET_CLOSED), errors);
@@ -228,6 +276,7 @@ export class RuntimeSettings {
         rate_limits: this.read('rate_limits', stored),
         'radar.result_limits': this.read('radar.result_limits', stored),
         'client.min_versions': this.read('client.min_versions', stored),
+        'legal.controller': this.read('legal.controller', stored),
         'ai.budget': this.read('ai.budget', stored, AI_BUDGET_CLOSED),
       };
       this.nextLoadAt = Date.now() + SETTING_TTL_MS;

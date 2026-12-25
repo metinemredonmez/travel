@@ -5037,7 +5037,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `assistant.ai_call_ledger` | 24 ay | Bölüm düşürme; `actor_ref` zaten takma ad | `data-retention` (`partitions`; 0057) |
 | `assistant.ai_budget_counter` | 90 gün | `DELETE` | `data-retention` (0057) |
 | `assistant.ai_eval_sample` | 30 gün | `DELETE … WHERE expires_at < now()` | `retention.assistant` (günlük) |
-| `trips.*`, `ledger.*` | Tamamlanma ya da iptal + 24 ay; kayıtlı üye kalmadıysa + 30 gün | `trip.purge_after` dolunca plan ve bütün alt kayıtlar tek transaction'da silinir | `retention.trips` (günlük); 30 gün önce `trip.purge_scheduled` bildirimi |
+| `trips.*`, `ledger.*` | Tamamlanma, iptal ya da taslakta son kullanım + 24 ay; kayıtlı üye kalmadıysa + 30 gün | `trip.purge_after` dolunca plan ve bütün alt kayıtlar tek transaction'da silinir | `trip-lifecycle` (saatlik; 24 aydır kullanılmayan planı bulur, 30 gün önce `trip.purge_scheduled` bildirimi yazar), `trip-purge` (günlük, siler; arada kullanılan plan silinmez; 0093) |
 | `trips.trip` (`archived` geçişi) | Tamamlanma + 90 gün | Durum geçişi (silme değil) | `trips.archive` (günlük) |
 | `trips.member_merge_request` | Planla birlikte; `pending` olup süresi geçen `expired` olur | Durum geçişi | `trips.merge_expiry` (saatlik) |
 | `geo.travel_time_cache` | 7 gün | `DELETE … WHERE expires_at < now()` | `data-retention` (0057) |
@@ -5052,14 +5052,16 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `notifications.sms_outbox` | Son geçerlilik + 24 saat (numara satırla gider; gizli yük son durumda silinir) | `DELETE` | `data-retention` (saatlik; 0066) |
 | `identity.device_link_code`, `ledger.ledger_export` | Süre + 24 saat | `DELETE` | `data-retention` (saatlik; 0057) |
 | `identity.data_export_request` | Bağlantı 15 dakika; satır 30 gün; dosya saklanmaz (0042) | `DELETE` | `data-retention` (0057) |
-| `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay (Varsayım) | `DELETE` | `data-retention` (`waitlist_invited`: davet + 12 ay; 0057. `waitlist_removed`: çıkarılma + 12 ay; 0079) |
+| `identity.waitlist_entry` | Davet edildi ya da çıkarıldı + 12 ay; davet edilmezse 24 ay (Varsayım) | `DELETE` | `data-retention` (`waitlist_invited`: davet + 12 ay; 0057. `waitlist_removed`: çıkarılma + 12 ay; 0079. `waitlist_stale`: 24 ay; 0093) |
 | `identity.marketing_unsubscribe_token` | Süre (1 yıl, Varsayım) + 30 gün | `DELETE` | `data-retention` (`marketing_unsubscribe_token`; 0058) |
 | `identity.iys_case` | `consent_record` ile aynı | — | — (0087) |
 | `notifications.push_delivery` | Bildirimle (90 gün) ya da cihaz kaydıyla birlikte | `ON DELETE CASCADE` | — (0087) |
 | `radar.saved_search` | Kullanıcı silene ya da hesap kapanana kadar | Kullanıcının isteği; `ON DELETE CASCADE` | — (0088) |
 | `catalog.place_question_count` | 365 gün | Yazan fonksiyon eski günleri siler | — (0088) |
-| `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır | Bilerek yok (süre uzman kararından sonra) |
-| `identity.deletion_request`, `platform.retention_run` | En az 3 yıl | `DELETE` | `retention.platform` (aylık) |
+| `identity.consent_record` | Hesap silinse de rıza ispatı için 3 yıl (Varsayım) **[HUKUK-UZMAN]** | `subject_id` takma kimlik olarak kalır; süre dolunca `DELETE`. Kayıtlı kişinin son kararı silinmez | `data-retention` (`consent_record`; 0093) |
+| `catalog.report` | Kişinin bildirimi: açıklama, not ve kimlik çözüm + 12 ay; hız anahtarı 30 gün; resmî yazı 10 yıl **[HUKUK-UZMAN]** | `UPDATE … SET description = NULL …`; satır kalır | `data-retention` (`report_personal`; 0093) |
+| `media.media` (kanıt) | Dayanak olmaktan çıkınca 24 ay; resmî yazı 10 yıl | Dosya silinir, satır ve özet kalır; erken silme yalnız yöneticiyle (`media.admin_erase_document`) | `data-retention` (`evidence_file`; 0093), `media-sweep` |
+| `identity.deletion_request`, `platform.retention_run` | 3 yıl | `DELETE` | `data-retention` (`deletion_record`, `retention_record`; 0093) |
 | `notifications.notification` | 90 gün (Varsayım) | `DELETE` | `data-retention` (0057) |
 | `notifications.email_outbox` | Sonuçlanmadan (`closed_at`) itibaren adres 7 gün, satır 30 gün; gizli yük gönderimde | `UPDATE` + `DELETE` (yalnız `sent`, `suppressed`, `expired`) | `data-retention` (0057; başlangıç anı 0059); gizli yük `email-sweep` |
 | `platform.idempotency_key` | 24 saat | `DELETE` | `data-retention` (0057) |
@@ -5070,7 +5072,7 @@ GRANT INSERT ON platform.audit_log TO app_api, app_admin, app_worker;
 | `platform.audit_log` | 24 ay | Bölüm düşürme | `data-retention` (`partitions`; 0057) |
 | `platform.security_event` | 24 ay (Varsayım) **[HUKUK-UZMAN]** | Bölüm düşürme | `data-retention` (`partitions`; 0057) |
 | `media.media` (`rejected`) | 30 gün | Karantina nesnesi + satır silinir | `retention.media` (günlük) |
-| `catalog.*` | Süresiz (işletme verisi); arşivlenen tesisin iletişim kanalları arşiv + 12 ay | `UPDATE status = 'retired'`, değer silinir | `retention.catalog` (aylık) |
+| `catalog.*` | Süresiz (işletme verisi); arşivlenen tesisin iletişim kanalları arşiv + 12 ay. Dört göz kaydındaki kopya yayının kanıtı olarak kalır **[HUKUK-UZMAN]** | `DELETE` (üretilen bağlantıyla) | `data-retention` (`place_contact`; 0093) |
 | Yedekler | 35 gün | Sağlayıcı yaşam döngüsü kuralı | §17 |
 
 - Her iş `platform.retention_run`'a başlangıç, bitiş, etkilenen satır ve sonuç yazar (md. 7(3) kaydı).
@@ -5139,7 +5141,7 @@ sequenceDiagram
 ### Açık soru
 
 - Hesap silindiğinde, plana ait harcamalarda ödeyen üye "Silinmiş üye" olarak kalıyor; bu kalıntının hukuki dayanağı (diğer üyelerin meşru menfaati) **[HUKUK-UZMAN]**.
-- `consent_record`'un hesap silindikten sonra ne kadar tutulacağı **[HUKUK-UZMAN]**.
+- `consent_record` 3 yıl tutulur (25.12.2026, Karar 38; Ticari İleti Yönetmeliği md. 13); uzman onayı bekliyor **[HUKUK-UZMAN]**.
 - 5651 kapsamında hangi alanların "trafik bilgisi" sayıldığı ve `security_event` süresinin 1 mi 2 yıl mı olacağı **[HUKUK-UZMAN]** ([12-legal.md](12-legal.md) §10).
 
 ---

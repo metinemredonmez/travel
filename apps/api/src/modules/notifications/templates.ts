@@ -104,6 +104,7 @@ function waitlistInvite(payload: Record<string, unknown>, secret: Record<string,
       `Kod bir hesap açar ve ${moment(until)} tarihine kadar geçerlidir.`,
       '',
       'Listeye sen katılmadıysan bu e-postayı yok say; kod kullanılmadıkça hesap açılmaz.',
+      'Bu davetten başka ileti göndermeyiz; adresin 12 ay sonra bekleme listesinden silinir.',
       '',
     ].join('\r\n'),
   };

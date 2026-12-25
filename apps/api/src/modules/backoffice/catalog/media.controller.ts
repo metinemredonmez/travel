@@ -1,13 +1,16 @@
 // /admin/v1/media*, /admin/v1/places/{placeId}/media — operationId adminListMedia, adminRequestUpload,
 // adminCompleteUpload, adminGetMedia, adminUpdateMedia, adminDeleteMedia, adminListPlaceMedia, adminGetMediaContent,
-// adminUploadMediaContent, adminCreateMediaDownloadUrl (A-07; ADM-03; FIL-01, FIL-02, FIL-04, AZ-01, AZ-04, BUS-04).
+// adminUploadMediaContent, adminCreateMediaDownloadUrl, adminEraseMediaDocument (A-07; ADM-03; FIL-01, FIL-02, FIL-04, AZ-01, AZ-04,
+// BUS-04).
 //
 // Yükleme üç adımdır: kayıt ve bilet → ham dosya karantinaya → tamamlama. Tamamlanınca fotoğraf taslağın sonuna eklenir ve
 // `media.uploaded` olayı aynı transaction'da yazılır; tarama worker sürecindedir. Bu süreç görüntü çözmez (FIL-02).
 // Kanıt ve hak belgesi yalnız doğrulayıcı ve admin'e (ve yükleyene, kayıt olarak) görünür; dosyası ancak 60 saniyelik,
-// kişiye bağlı biletle iner ve her erişim denetim kaydına yazılır.
+// kişiye bağlı biletle iner ve her erişim denetim kaydına yazılır. Yanlış yüklenen kanıtın dosyasını yalnız yönetici, gerekçeyle ve
+// yeniden doğrulayarak siler (G-113; 0093 `media.admin_erase_document`); dosyayı depodan `media-sweep` kaldırır, satır kalır.
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import type { AdminSchemas as Schemas } from '@travel/contract';
 import { type RawBuilder, sql } from 'kysely';
 import type { AdminPrincipal } from '../../../platform/admin-access.js';
 import { AuditRecorder } from '../../../platform/audit.js';
@@ -31,8 +34,9 @@ import {
   newQuarantineKey,
   type RejectReason,
 } from '../../media/index.js';
-import { ADMIN_CURSORS, cursorQuery, enumQuery, fail, invalidCursor, limitQuery, pathId, queryError, single, uuidQuery } from '../admin-paging.js';
-import { CatalogDrafts, principal, type Trx } from './catalog-drafts.js';
+import { ADMIN_CURSORS, cursorQuery, enumQuery, fail, invalidCursor, limitQuery, pathId, queryError, reasonText, single, uuidQuery } from '../admin-paging.js';
+import { commandFailure, runCommand } from '../run-command.js';
+import { CatalogDrafts, principal, requestMeta, type Trx } from './catalog-drafts.js';
 import { versionQuery } from './children.controller.js';
 import { type DraftPhoto, MAX_CHILDREN, plainText } from './place-document.js';
 
@@ -360,7 +364,7 @@ export class MediaController {
     const id = pathId(rawId);
     const version = versionQuery(raw);
     const media = await this.visible(p, id);
-    if (media.kind !== 'place_photo') throw new ProblemException(Problems.invalidState('Kanıt ve hak belgesi silinemez.'));
+    if (media.kind !== 'place_photo') throw new ProblemException(Problems.invalidState('Kanıt ve izin belgesi buradan silinmez; yönetici gerekçeyle siler.'));
     await this.db.transaction().execute(async (trx) => {
       if (media.photo !== null) {
         await this.drafts.change(
@@ -379,6 +383,32 @@ export class MediaController {
       if (closed.rows.length > 0) await this.record(trx, p, 'media.file.delete', id, { placeId: media.place_id });
       else if (media.photo === null) throw new ProblemException(Problems.invalidState('Bu fotoğraf taslaktan zaten çıkarıldı; gönderim onaylanınca yayından kalkar.'));
     });
+  }
+
+  @Post('media/:mediaId/erase')
+  @HttpCode(204)
+  @AllowedQuery()
+  async erase(@Req() req: Request, @Param('mediaId') rawId: string, @Body() body: Schemas['MediaEraseInput'], @Res({ passthrough: true }) res: Response): Promise<void> {
+    const p = principal(req);
+    const id = pathId(rawId);
+    const reason = reasonText(body.reason, { pointer: '/reason', label: 'Gerekçe', min: 10 });
+    const m = requestMeta();
+    await runCommand<unknown>(
+      {
+        db: this.db,
+        drafts: this.drafts,
+        principal: p,
+        action: 'media.evidence.erase',
+        object: { type: 'media', id },
+        failure: (err) => commandFailure(err, { state: { document_in_use: 'Bu dosya geçerli bir kaydın dayanağı. Önce kaydı doğru dosyayla yenileyin, sonra bunu silin.' } }),
+        current: async () => {
+          const row = (await this.rows(sql`m.id = ${id}::uuid AND ${visibleTo(p)}`, 1))[0];
+          return row === undefined ? null : view(row);
+        },
+        work: (trx) => sql`SELECT media.admin_erase_document(${p.sessionId}::uuid, ${id}::uuid, ${body.version}::int, ${reason}, ${m.requestId}, ${m.peerIp}::inet)`.execute(trx),
+      },
+      res,
+    );
   }
 
   // ---- İçerik ----

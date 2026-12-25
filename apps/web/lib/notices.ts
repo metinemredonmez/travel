@@ -29,6 +29,7 @@ const SECTION: Record<Notice['type'], string | null> = {
   transfer_cancelled: '/hesaplasma',
   trip_deleted: null,
   report_reviewed: null,
+  support_access: null,
 };
 
 export function noticeHref(n: Pick<Notice, 'type' | 'tripId' | 'subjectId'>): string | null {

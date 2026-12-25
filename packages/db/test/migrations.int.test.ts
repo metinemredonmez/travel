@@ -905,6 +905,8 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.complete_due_trips(integer):EXECUTE',
   'function:trips.archive_due_trips(integer):EXECUTE',
   'function:trips.due_dates_passed(integer):EXECUTE',
+  // Eski plana silme zamanı ve haber (0093; 41 §15.1).
+  'function:trips.schedule_idle_purges(integer):EXECUTE',
   'function:trips.weather_watch(numeric,numeric):EXECUTE',
   'function:trips.record_weather_alert(uuid,uuid,text):EXECUTE',
   // Kapora ve ücretsiz iptal son günü (0085; G-12): zamanı gelenler ve alıcılar yalnız fonksiyonla.
@@ -7414,11 +7416,11 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   const [list] = await query<{ steps: string[] }>(workerUrl, 'SELECT platform.retention_steps() AS steps');
   // 0058 listeye `marketing_unsubscribe_token`, 0060 `admin_oidc_attempt` ve `admin_session`, 0063 `job_run`,
   // 0064 `admin_password_attempt`, 0065 `admin_password_reset` ve `admin_registration`, 0066 `admin_phone_challenge` ve
-  // `sms_outbox`, 0068 `admin_social_attempt`, 0079 `waitlist_removed`, 0080 `support_deletion` (yalnız denetim), 0083 `settlement_link`
-  // adımını ekler.
-  assert.equal(list?.steps.length, 31);
+  // `sms_outbox`, 0068 `admin_social_attempt`, 0079 `waitlist_removed`, 0080 `support_deletion` (yalnız denetim), 0083 `settlement_link`,
+  // 0093 `report_personal`, `consent_record`, `evidence_file`, `waitlist_stale`, `place_contact`, `deletion_record` ve `retention_record` adımını ekler.
+  assert.equal(list?.steps.length, 38);
   assert.ok(list?.steps.includes('partitions') && list.steps.includes('otp_challenge'));
-  await assert.rejects(step('consent_record'), /unknown retention step/);
+  await assert.rejects(step('no_such_step'), /unknown retention step/);
   await assert.rejects(step('otp_challenge', 0), /batch must be between/);
   await assert.rejects(step('otp_challenge', 5001), /batch must be between/);
 
@@ -7701,7 +7703,7 @@ test('Saklama işi (0057; 41 §15, DAT-01, DAT-05): her adım yalnız süresi ge
   await query(workerUrl, "SELECT platform.record_retention_run('otp_challenge', now() - interval '1 minute', 3, 'ok')");
   await query(workerUrl, "SELECT platform.record_retention_run('radar_search', now(), 0, 'error')");
   for (const bad of [
-    "'consent_record', now(), 1, 'ok'",
+    "'no_such_step', now(), 1, 'ok'",
     "'otp_challenge', now() + interval '1 minute', 1, 'ok'",
     "'otp_challenge', now() - interval '2 hours', 1, 'ok'",
     "'otp_challenge', now(), -1, 'ok'",
@@ -7893,7 +7895,7 @@ test('Pazarlama çıkma bağlantısı (0058; ACC-06 AC3, DAT-01, AZ-03): bağlan
     assert.deepEqual(left.map((r) => r.k), ['d2'.repeat(32)]);
     await assert.rejects(query(workerUrl, "SELECT platform.retention_step('marketing_unsubscribe_token', 0)"), /batch must be between/);
     assert.equal((await query<{ n: number }>(workerUrl, "SELECT platform.retention_step('otp_challenge', 10) AS n")).length, 1, 'öteki adımlar 0057 fonksiyonuna gider');
-    await assert.rejects(query(workerUrl, "SELECT platform.retention_step('consent_record', 10)"), /unknown retention step/);
+    await assert.rejects(query(workerUrl, "SELECT platform.retention_step('no_such_step', 10)"), /unknown retention step/);
     await assert.rejects(query(workerUrl, "SELECT platform.retention_step_0057('otp_challenge', 10)"), /permission denied/);
 
     // 8. Yetki: worker bağlantı fonksiyonlarını çağıramaz; api token tablosunu okuyamaz ve yazamaz.
@@ -9377,7 +9379,7 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     assert.equal((await c.query(`SELECT 1 FROM identity.admin_password_attempt WHERE id IN ('${t1}', '${t2}')`)).rowCount, 0);
     assert.equal((await c.query(`SELECT 1 FROM identity.admin_password_attempt WHERE id IN ('${t3}', '${open1}', '${open2}')`)).rowCount, 3);
     assert.equal((await c.query(`SELECT platform.retention_step('job_run', 10) AS n`)).rowCount, 1);
-    assert.match(await fail(`SELECT platform.retention_step('consent_record', 10)`), /unknown retention step/);
+    assert.match(await fail(`SELECT platform.retention_step('no_such_step', 10)`), /unknown retention step/);
   } finally {
     await c.query('ROLLBACK');
     await c.end();
@@ -9485,7 +9487,7 @@ test('Şifreli admin girişi (0064; AUT-01, AUT-02, AUT-04, PWD-04, SES-02, AZ-0
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0063(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 31, worker_inner: false });
+  assert.deepEqual(again, { n: 38, worker_inner: false });
 });
 
 test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SES-02, AZ-05, DAT-01): bağlantı yalnız yerel hesaba, 30 dakika, tek kullanımlık, hesap başına tek; tüketim şifreyi değiştirir, oturumları ve biletleri kapatır, doğrulayıcıya dokunmaz; kayıt 60 dakika, adres başına tek, rolsüz hesap açar, çakışmada açmaz; şifre özeti kayıt bitince silinir; e-posta yalnız dört şablonla ve yalnız admin adresine; saklama 1 gün; panel rolü hesap ve kutu satırı yazamaz; geri alınır', async () => {
@@ -9746,7 +9748,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     }
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0066 iki (telefon kodu ve SMS kutusu), 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 31);
+    assert.equal(steps.length, 38);
     assert.deepEqual(steps.slice(22, 25), ['admin_password_attempt', 'admin_password_reset', 'admin_registration']);
     for (const step of ['admin_password_reset', 'admin_registration']) {
       assert.match(await fail(`SELECT platform.retention_step('${step}', 0)`), /^22023:/);
@@ -9762,7 +9764,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     //    Hesap kaydı silinen kayıtla gitmez.
     assert.equal((await c.query(`SELECT 1 FROM identity.admin_user WHERE id = '${done.admin_id}'`)).rowCount, 1);
     assert.equal(typeof (await one<{ n: number }>(`SELECT platform.retention_step('admin_password_attempt', 10) AS n`)).n, 'number');
-    assert.match(await fail(`SELECT platform.retention_step('consent_record', 10)`), /unknown retention step/);
+    assert.match(await fail(`SELECT platform.retention_step('no_such_step', 10)`), /unknown retention step/);
   } finally {
     await c.query('ROLLBACK');
     await c.end();
@@ -9900,7 +9902,7 @@ test('Panel kaydı ve şifre yenileme (0065; AUT-02, AUT-04, MAIL-01, PWD-04, SE
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0064(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 31, worker_inner: false });
+  assert.deepEqual(again, { n: 38, worker_inner: false });
 });
 
 test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT-01): numara yalnız yerel hesaba, hesap ve numara başına bir; kod girişimi yalnız numarası bağlı hesaba, 5 dakika, hesap başına tek bekleyen, en çok 5 yanlış, biten girişim değişmez, süresi geçen tamamlanmaz; numara değişince ya da silinince bekleyen girişim kapanır; biletin birinci adımı değişmez; SMS yalnız fonksiyonla, yalnız bekleyen girişimin bağlı numarasına ve etkin hesaba; saklama 1 gün; panel rolü numara ve kutu yazamaz, worker yalnız kutuyu okur ve durum yazar; geri alınır', async () => {
@@ -10054,7 +10056,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     // 6. Saklama: süresinden 1 günden önce geçen girişim ve SMS satırı silinir, yenisi kalır; grup sınırı; öteki adımlar 0065'te.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
     // 0068 bir adım daha ekler (Google / Apple girişimi).
-    assert.equal(steps.length, 31);
+    assert.equal(steps.length, 38);
     assert.deepEqual(steps.slice(25, 27), ['admin_phone_challenge', 'sms_outbox']);
     assert.equal(new Set(steps).size, steps.length);
     for (const step of ['admin_phone_challenge', 'sms_outbox']) {
@@ -10074,7 +10076,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     //    Numara girişimle gitmez; 0065 adımları iç fonksiyondan çalışır.
     assert.equal((await c.query(`SELECT 1 FROM identity.admin_phone WHERE admin_user_id = '${selin}'`)).rowCount, 1);
     assert.equal(typeof (await one<{ n: number }>(`SELECT platform.retention_step('admin_registration', 10) AS n`)).n, 'number');
-    assert.match(await fail(`SELECT platform.retention_step('consent_record', 10)`), /unknown retention step/);
+    assert.match(await fail(`SELECT platform.retention_step('no_such_step', 10)`), /unknown retention step/);
   } finally {
     await c.query('ROLLBACK');
     await c.end();
@@ -10199,7 +10201,7 @@ test('Panelde telefonla giriş (0066; AUT-01, AUT-02, RES-01, AZ-05, LOG-02, DAT
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0065(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 31, worker_inner: false });
+  assert.deepEqual(again, { n: 38, worker_inner: false });
 });
 
 test('Giriş sağlayıcıları (0067; ADM-16; KEY-01, AZ-05, LOG-01, DAT-01): üç sabit satır, eklenmez ve silinmez; sağlayıcı adı değişmez, sürüm her yazmada tam bir artar; zarf üç parça birlikte; açık sağlayıcının sırrı var; panel okur ve yalnız izinli sütunları yazar; worker tabloyu göremez, yalnız SMS satırını fonksiyonla okur; deneme SMS\'i yalnız oturumdaki admin rolündeki kişinin bağlı numarasına, yeniden doğrulamayla, gizli yüksüz; geri alınır', async () => {
@@ -10506,8 +10508,8 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
 
     // 4. Saklama: süresinden 1 günden önce geçen girişim silinir, yenisi kalır; grup sınırı; öteki adımlar 0066'da.
     const steps = (await one<{ steps: string[] }>('SELECT platform.retention_steps() AS steps')).steps;
-    assert.equal(steps.length, 31);
-    assert.deepEqual(steps.slice(-2), ['support_deletion', 'settlement_link']); // 0080, 0083
+    assert.equal(steps.length, 38);
+    assert.deepEqual(steps.slice(-9), ['support_deletion', 'settlement_link', 'report_personal', 'consent_record', 'evidence_file', 'waitlist_stale', 'place_contact', 'deletion_record', 'retention_record']); // 0080, 0083, 0093
     assert.equal(new Set(steps).size, steps.length);
     assert.ok(steps.includes('admin_social_attempt'));
     assert.match(await fail(`SELECT platform.retention_step('admin_social_attempt', 0)`), /^22023:/);
@@ -10590,7 +10592,7 @@ test('Panelde Google ve Apple ile giriş (0068; ADM-16; AUT-01, TOK-03, AZ-05, D
     `SELECT array_length(platform.retention_steps(), 1) AS n,
             has_function_privilege('app_worker', 'platform.retention_step_0066(text,integer)', 'EXECUTE') AS worker_inner`,
   );
-  assert.deepEqual(again, { n: 31, worker_inner: false });
+  assert.deepEqual(again, { n: 38, worker_inner: false });
 });
 
 /** Tek bağlantıda, sonunda geri alınan transaction: örnek satırlar öteki testlere sızmaz. */
@@ -11775,7 +11777,7 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
 
   // 1. Başlangıç: her bayrağın ve ayarın geçmişi 1. sürümle başlar; api okur, yazamaz.
   assert.deepEqual(await query(migratorUrl, `SELECT (SELECT count(*) FROM platform.feature_flag) + (SELECT count(*) FROM platform.setting) = (SELECT count(*) FROM platform.config_version WHERE version = 1) AS ok`), [{ ok: true }]);
-  assert.deepEqual((await query<{ key: string }>(apiUrl, 'SELECT key FROM platform.setting ORDER BY key')).map((r) => r.key), ['ai.budget', 'client.min_versions', 'radar.result_limits', 'rate_limits']);
+  assert.deepEqual((await query<{ key: string }>(apiUrl, 'SELECT key FROM platform.setting ORDER BY key')).map((r) => r.key), ['ai.budget', 'client.min_versions', 'legal.controller', 'radar.result_limits', 'rate_limits']);
   await inRollback(async ({ fail }) => {
     for (const sql of [`UPDATE platform.setting SET value = '{}'`, 'SELECT 1 FROM platform.config_version', 'SELECT 1 FROM identity.v_admin_beta_invite', 'SELECT * FROM identity.admin_waitlist(NULL, NULL, NULL, 5)',
       `SELECT * FROM identity.claim_waitlist_invite('${X(0x101)}', ${hex('d0')}, 'ABCD')`]) assert.match(await fail(sql), /^42501/, sql);
@@ -13371,4 +13373,202 @@ test('Arama motoru bayrağı (0092; G-65, ACC-03 AC4): kapalı başlar, ilk sür
   assert.deepEqual(await read(), []);
   await migrator.up();
   assert.deepEqual(await read(), [{ enabled: false, version: 1, history: 1 }]);
+});
+
+test('KVKK kararları (0093; G-60, G-113, G-118, G-120; AZ-01, AZ-05, BUS-02, DAT-01, DAT-02, LOG-01): boş veri sorumlusu; kişi destek erişimini öğrenir; belge yalnız yöneticiyle ve kullanımda değilken silinir; sekiz saklama kuralı; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const X = (n: number) => `01900000-0000-7000-8001-${(0x700000 + n).toString(16).padStart(12, '0')}`;
+  const elif = X(1);
+  const tail = `'db-test', '127.0.0.1'`;
+  const hex = (byte: string) => `decode(repeat('${byte}', 32), 'hex')`;
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}')`);
+  for (const [who, role] of [[S.adminSubmitter, 'admin'], [S.adminVerifier, 'ops_verifier']] as const) {
+    await query(migratorUrl, `INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${who}', '${role}', 'bootstrap')`);
+  }
+
+  // 1. Veri sorumlusu boş başlar; depoda kişi ya da şirket bilgisi yoktur.
+  const setting = () => query<{ value: Record<string, unknown>; history: number }>(migratorUrl, `SELECT s.value, (SELECT count(*)::int FROM platform.config_version v WHERE v.key = s.key) AS history FROM platform.setting s WHERE s.key = 'legal.controller'`);
+  assert.deepEqual(await setting(), [{ value: { name: null, address: null, email: null, kep: null, phone: null, mersis: null, hosting: null }, history: 1 }]);
+
+  // 2–3. Panel rolü: maskeyi kaldırmak kişiye haber bırakır; belgeyi yalnız yeniden doğrulanmış yönetici siler.
+  const doc = async (kind: string, q: (sql: string) => Promise<{ id: string }[]>, age = '1 day') => {
+    await q('ALTER TABLE media.media DISABLE TRIGGER USER');
+    const row = await q(`INSERT INTO media.media (kind, state, quarantine_key, final_key, final_prefix, uploaded_by_admin_id, place_id, declared_mime, sniffed_mime, extension, size_bytes, sha256, exif_stripped, uploaded_at, created_at)
+      VALUES ('${kind}', 'clean', 'quarantine/${randomUUID()}', 'private/${randomUUID()}.jpg', 'private', '${S.adminVerifier}', '${S.placeCamp}', 'image/jpeg', 'image/jpeg', 'jpg', 1200, ${hex('ab')}, true, now(), now() - interval '${age}') RETURNING id`);
+    await q('ALTER TABLE media.media ENABLE TRIGGER USER');
+    return row[0]?.id ?? '';
+  };
+  /** Belge satırını yayında olabilecek fotoğrafa çevirir; dayanağı verilen belgedir. */
+  const asPhoto = async (q: (sql: string) => Promise<unknown>, id: string, permission: string, rights: string) => {
+    await q('ALTER TABLE media.media DISABLE TRIGGER USER');
+    await q(`UPDATE media.media SET kind = 'place_photo', rights_source = '${rights}', rights_document_media_id = '${permission}' WHERE id = '${id}'`);
+    await q('ALTER TABLE media.media ENABLE TRIGGER USER');
+  };
+  {
+    // Rol geçişi gerektiği için satırlar kalıcı yazılır; sonunda silinir.
+    const q = <T extends pg.QueryResultRow>(sql: string) => query<T>(migratorUrl, sql);
+    const fail = (sql: string) => query(adminUrl, sql).then(() => 'ok', (e: Error & { code?: string }) => `${e.code}: ${e.message}`);
+    const ids = q as unknown as (sql: string) => Promise<{ id: string }[]>;
+    const session = async (user: string, byte: string, reauth = true) => {
+      const sid = (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, authenticated_at, idle_expires_at, absolute_expires_at)
+        VALUES (${hex(byte)}, '${user}', '{pwd,otp}', NULL, now(), now() + interval '30 minutes', now() + interval '8 hours') RETURNING id`))[0]?.id ?? '';
+      if (reauth) await q(`UPDATE identity.admin_session SET last_reauth_at = now() WHERE id = '${sid}'`);
+      return sid;
+    };
+    const [admin, stale, verifier] = [await session(S.adminSubmitter, 'f1'), await session(S.adminSubmitter, 'f2', false), await session(S.adminVerifier, 'f3')];
+    const [free, photo, permission] = [await doc('license_evidence', ids), await doc('license_evidence', ids), await doc('rights_document', ids)];
+    await asPhoto(q, photo, permission, 'owner_written_permission');
+    const erase = (sid: string, id: string, version = 1) => `SELECT media.admin_erase_document('${sid}', '${id}', ${version}, 'Yanlış tesisin belgesi yüklenmiş', ${tail})`;
+    assert.match(await fail(erase(verifier, free)), /^42501/, 'doğrulayıcı silemez');
+    assert.match(await fail(erase(stale, free)), /^42501.*reauth-required/, 'yeniden doğrulama gerekir');
+    assert.match(await fail(erase(admin, free, 7)), /^55000.*version-conflict/);
+    assert.match(await fail(erase(admin, photo)), /^P0002/, 'fotoğraf bu yolla silinmez');
+    assert.match(await fail(erase(admin, permission)), /^55000.*document_in_use/, 'fotoğrafın dayanağı silinmez');
+    assert.match(await fail(`SELECT media.document_in_use('${free}')`), /^42501/);
+    assert.equal(await fail(erase(admin, free)), 'ok');
+    assert.match(await fail(erase(admin, free, 2)), /^P0002/, 'ikinci kez silinmez');
+    await query(adminUrl, `SELECT * FROM identity.admin_support_unmask('${admin}', '${elif}', 'Kullanıcı destek kaydında istedi', 'DSK-9', ${tail})`);
+    assert.deepEqual(await q(`SELECT deleted_at IS NOT NULL AS gone, files_removed_at, version, encode(sha256, 'hex') = repeat('ab', 32) AS hash FROM media.media WHERE id = '${free}'`), [{ gone: true, files_removed_at: null, version: 2, hash: true }], 'satır ve özet kalır');
+    assert.deepEqual(await q(`SELECT outcome, reason, after ->> 'kind' AS kind, after ->> 'sizeBytes' AS size FROM platform.audit_log WHERE action = 'media.evidence.erase' AND object_id = '${free}'`),
+      [{ outcome: 'success', reason: 'Yanlış tesisin belgesi yüklenmiş', kind: 'license_evidence', size: '1200' }]);
+    const note = await q<{ title: string; body: string; trip_id: string | null }>(`SELECT title, body, trip_id FROM notifications.notification WHERE recipient_user_id = '${elif}' AND type = 'support_access'`);
+    assert.equal(note.length, 1);
+    assert.equal(note[0]?.trip_id, null);
+    assert.doesNotMatch(`${note[0]?.title} ${note[0]?.body}`, /DSK-9|@/, 'talep numarası ve adres bildirimde yok');
+    await q(`DELETE FROM notifications.notification WHERE type = 'support_access'`);
+    await q(`DELETE FROM media.media WHERE id = '${photo}'`);
+    await q(`DELETE FROM media.media WHERE id IN ('${free}', '${permission}')`);
+    await q(`UPDATE identity.admin_session SET revoked_at = now(), revoke_reason = 'logout' WHERE id IN ('${admin}', '${stale}', '${verifier}')`);
+  }
+
+  // 4. Saklama adımları: yalnız süresi dolan satır; tür, tesis, tarih ve sonuç kalır.
+  await inRollback(async ({ q, fail }) => {
+    const step = async (name: string) => (await q<{ n: number }>(`SELECT platform.retention_step('${name}', 5000) AS n`))[0]?.n;
+    await step('report_personal'); await step('consent_record'); await step('evidence_file');
+    const aged = async (table: string, sql: string) => {
+      await q(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
+      const r = await q<{ id: string }>(sql);
+      await q(`ALTER TABLE ${table} ENABLE TRIGGER USER`);
+      return r[0]?.id ?? '';
+    };
+    const report = (resolved: string | null, received: string, official = false) =>
+      aged('catalog.report', `INSERT INTO catalog.report (id, place_id, source, reason, priority, description, reporter_user_id, reporter_rate_key, received_at, sla_due_at, official_ref, status, resolved_at, resolved_by_admin_id, resolution, resolution_note)
+        VALUES (uuidv7(), '${S.placeCamp}', ${official ? "'official_notice', 'official', 'p0'" : "'user', 'price', 'p2'"}, 'Metin', ${official ? 'NULL, NULL' : `'${elif}', ${hex('cc')}`}, now() - interval '${received}',
+          ${official ? "now(), 'E-1'" : 'NULL, NULL'}, ${resolved === null ? "'open', NULL, NULL, NULL, NULL" : `'rejected', now() - interval '${resolved}', '${S.adminSubmitter}', 'no_action', 'Not'`}) RETURNING id`);
+    const [old, recent, open, official] = [await report('13 months', '14 months'), await report('11 months', '12 months'), await report(null, '14 months'), await report('9 years', '9 years', true)];
+    assert.equal(await step('report_personal'), 3);
+    assert.equal(await step('report_personal'), 0, 'ikinci çalışmada iş kalmaz');
+    const rows = await q<Record<string, unknown>>(`SELECT id, description IS NOT NULL AS text, resolution_note IS NOT NULL AS note, reporter_user_id IS NOT NULL AS who, reporter_rate_key IS NOT NULL AS rate, reason FROM catalog.report WHERE id IN ('${old}', '${recent}', '${open}', '${official}')`);
+    const of = (id: string) => Object.fromEntries(Object.entries(rows.find((r) => r.id === id) ?? {}).filter(([k]) => k !== 'id'));
+    assert.deepEqual(of(old), { text: false, note: false, who: false, rate: false, reason: 'price' });
+    assert.deepEqual(of(recent), { text: true, note: true, who: true, rate: false, reason: 'price' });
+    assert.deepEqual(of(open), { text: true, note: false, who: true, rate: false, reason: 'price' }, 'açık bildirimin metni durur');
+    assert.deepEqual(of(official), { text: true, note: true, who: false, rate: false, reason: 'official' }, 'resmî yazı 10 yıl');
+
+    const consent = (subject: string, type: string, action: string, age: string, purpose = 'marketing_email') =>
+      aged('identity.consent_record', `INSERT INTO identity.consent_record (subject_type, subject_id, purpose, action, document_code, document_version, channel, iys_status, created_at, decided_at, decision_seq)
+        VALUES ('${type}', '${subject}', '${purpose}', '${action}', 'pazarlama', 'v1', 'web', ${purpose === 'marketing_email' ? "'not_applicable'" : 'NULL'}, now() - interval '${age}', now() - interval '${age}', (SELECT max(decision_seq) + 1 FROM identity.consent_record)) RETURNING id`);
+    const gone = randomUUID();
+    const wait = randomUUID();
+    const first = await consent(elif, 'user', 'granted', '6 years');
+    const second = await consent(elif, 'user', 'withdrawn', '4 years');
+    const orphan = await consent(gone, 'user', 'granted', '4 years');
+    const young = await consent(gone, 'user', 'withdrawn', '2 years');
+    const waitlisted = await consent(wait, 'waitlist', 'granted', '4 years');
+    assert.match(await fail(`DELETE FROM identity.consent_record WHERE id = '${first}'`), /^42501/, 'kayıt elle silinmez');
+    assert.equal(await step('consent_record'), 2);
+    const left = (await q<{ id: string }>(`SELECT id FROM identity.consent_record WHERE id IN ('${first}', '${second}', '${orphan}', '${young}', '${waitlisted}')`)).map((r) => r.id).sort();
+    assert.deepEqual(left, [second, young, waitlisted].sort(), 'kayıtlı kişinin son kararı ve üç yılı dolmayan kayıt durur');
+    assert.match(await fail(`DELETE FROM identity.consent_record WHERE id = '${second}'`), /^42501/, 'adımdan sonra silme yeniden kapalı');
+
+    const ids = q as unknown as (sql: string) => Promise<{ id: string }[]>;
+    const [unused, fresh, used, holder] = [await doc('license_evidence', ids, '25 months'), await doc('license_evidence', ids, '23 months'), await doc('rights_document', ids, '25 months'), await doc('license_evidence', ids, '25 months')];
+    await asPhoto(q, holder, used, 'licensed');
+    assert.equal(await step('evidence_file'), 1);
+    assert.deepEqual((await q<{ id: string }>(`SELECT id FROM media.media WHERE deleted_at IS NOT NULL AND id IN ('${unused}', '${fresh}', '${used}', '${holder}')`)).map((r) => r.id), [unused]);
+    assert.match(await fail(`SELECT platform.retention_step('evidence_file', 0)`), /^22023/);
+
+    const entry = (mail: string, age: string) => aged('identity.waitlist_entry', `INSERT INTO identity.waitlist_entry (email_normalized, source, created_at) VALUES ('${mail}', 'web', now() - interval '${age}') RETURNING id`);
+    const [stale, waiting] = [await entry('eski.bekleyen@example.test', '25 months'), await entry('yeni.bekleyen@example.test', '23 months')];
+    await step('waitlist_stale');
+    assert.deepEqual((await q<{ id: string }>(`SELECT id FROM identity.waitlist_entry WHERE id IN ('${stale}', '${waiting}')`)).map((r) => r.id), [waiting]);
+
+    // Arşivlenen tesisin iletişim kanalı 12 ay sonra, silme talebi ve silme işi kaydı 3 yıl sonra gider; yayındaki tesise dokunulmaz.
+    await q('ALTER TABLE catalog.place DISABLE TRIGGER USER');
+    const shut = async (age: string) => {
+      const [p] = await q<{ id: string }>(`UPDATE catalog.place SET status = 'archived', archived_at = now() - interval '${age}' WHERE id = (SELECT c.place_id FROM catalog.contact_channel c JOIN catalog.place x ON x.id = c.place_id WHERE x.status <> 'archived' LIMIT 1) RETURNING id`);
+      return p?.id ?? '';
+    };
+    const [shutOld, shutNew] = [await shut('13 months'), await shut('11 months')];
+    await q('SET CONSTRAINTS ALL IMMEDIATE');
+    await q('ALTER TABLE catalog.place ENABLE TRIGGER USER');
+    const channels = async (id: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM catalog.contact_channel WHERE place_id = '${id}'`))[0]?.n ?? -1;
+    const before = await channels(shutNew);
+    assert.ok((await channels(shutOld)) > 0 && before > 0);
+    await step('place_contact');
+    assert.deepEqual([await channels(shutOld), await channels(shutNew)], [0, before]);
+    const request = (age: string, state: string) => aged('identity.deletion_request', `INSERT INTO identity.deletion_request (subject_type, subject_id, status, requested_at, effective_at, purged_at) VALUES ('user', uuidv7(), '${state}', now() - interval '${age}', now() - interval '${age}', ${state === 'purged' ? `now() - interval '${age}'` : 'NULL'}) RETURNING id`);
+    const asked = [await request('37 months', 'purged'), await request('35 months', 'purged'), await request('37 months', 'scheduled')];
+    await step('deletion_record');
+    assert.deepEqual((await q<{ id: string }>(`SELECT id FROM identity.deletion_request WHERE id IN ('${asked.join(`', '`)}') ORDER BY id`)).map((r) => r.id), asked.slice(1).sort());
+    await q(`INSERT INTO platform.retention_run (id, step, started_at, finished_at, affected, result) VALUES (uuidv7(), 'eski_kayit', now() - interval '37 months', now() - interval '37 months', 0, 'ok'), (uuidv7(), 'yeni_kayit', now() - interval '35 months', now() - interval '35 months', 0, 'ok')`);
+    await step('retention_record');
+    assert.deepEqual((await q<{ step: string }>(`SELECT step FROM platform.retention_run WHERE step IN ('eski_kayit', 'yeni_kayit')`)).map((r) => r.step), ['yeni_kayit']);
+  }, migratorUrl);
+
+  // 5. Eski planlar: bitişten 23 ay sonra 30 günlük haber; arada kullanılan plan silinmez.
+  await inRollback(async ({ q }) => {
+    await q('SET CONSTRAINTS ALL IMMEDIATE');
+    const trip = async (status: string, stamp: string, age: string) => {
+      await q('ALTER TABLE trips.trip DISABLE TRIGGER USER');
+      const id = (await q<{ id: string }>(`INSERT INTO trips.trip (id, title, status, created_by_user_id, created_at, updated_at${stamp === '' ? '' : `, ${stamp}`})
+        VALUES (uuidv7(), 'Eski plan', '${status}', '${elif}', now() - interval '30 months', now() - interval '${age}'${stamp === '' ? '' : `, now() - interval '${age}'`}) RETURNING id`))[0]?.id ?? '';
+      await q('ALTER TABLE trips.trip ENABLE TRIGGER USER');
+      await q(`INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role, rsvp) VALUES (uuidv7(), '${id}', '${elif}', 'Elif', 'organizer', 'going')`);
+      await q('ALTER TABLE trips.trip_member DISABLE TRIGGER USER');
+      await q(`UPDATE trips.trip_member SET updated_at = now() - interval '${age}', joined_at = now() - interval '${age}', rsvp_updated_at = NULL WHERE trip_id = '${id}'`);
+      await q('ALTER TABLE trips.trip_member ENABLE TRIGGER USER');
+      await q('ALTER TABLE trips.trip DISABLE TRIGGER USER');
+      await q(`UPDATE trips.trip SET updated_at = now() - interval '${age}' WHERE id = '${id}'`);
+      await q('ALTER TABLE trips.trip ENABLE TRIGGER USER');
+      return id;
+    };
+    const [ended, recent, idle, used] = [await trip('cancelled', 'cancelled_at', '24 months'), await trip('cancelled', 'cancelled_at', '22 months'), await trip('planning', '', '24 months'), await trip('planning', '', '24 months')];
+    const mine = `('${ended}', '${recent}', '${idle}', '${used}')`;
+    const schedule = async () => (await q<{ trip_id: string; in_days: number }>(`SELECT trip_id, purge_on - (now() AT TIME ZONE 'Europe/Istanbul')::date AS in_days FROM trips.schedule_idle_purges(1000)`)).filter((r) => mine.includes(r.trip_id));
+    const first = await schedule();
+    assert.deepEqual(first.map((r) => r.trip_id).sort(), [ended, idle, used].sort());
+    assert.ok(first.every((r) => r.in_days === 30));
+    assert.deepEqual(await schedule(), [], 'bir kez haber verilir');
+    const exists = async () => (await q<{ id: string }>(`SELECT id FROM trips.trip WHERE id IN ${mine}`)).map((r) => r.id).sort();
+    await q('SELECT trips.purge_due_trips(100)');
+    assert.equal((await exists()).length, 4, 'gününden önce silinmez');
+    // 30 gün geçmiş gibi: haber ve silme zamanı geriye alınır. `used` planında o günden sonra bir şey değişti.
+    await q('ALTER TABLE trips.trip DISABLE TRIGGER USER');
+    await q(`UPDATE trips.trip SET purge_after = now() - interval '1 hour', updated_at = now() - interval '31 days' WHERE purge_after IS NOT NULL AND id IN ${mine}`);
+    await q('ALTER TABLE trips.trip ENABLE TRIGGER USER');
+    await q(`UPDATE trips.scheduled_notice SET created_at = now() - interval '31 days' WHERE kind = 'purge' AND trip_id IN ${mine}`);
+    // Aynı yanıtı yeniden veren üye ("hâlâ geliyorum") de planı kullanıyor sayılır.
+    await q(`UPDATE trips.trip_member SET rsvp_updated_at = now() WHERE trip_id = '${used}'`);
+    await q('SELECT trips.purge_due_trips(100)');
+    assert.deepEqual(await exists(), [recent, used].sort(), 'kullanılan plan silinmez');
+    assert.deepEqual(await schedule(), []);
+    assert.deepEqual(await q(`SELECT purge_after, (SELECT count(*)::int FROM trips.scheduled_notice s WHERE s.trip_id = t.id) AS n FROM trips.trip t WHERE id = '${used}'`), [{ purge_after: null, n: 0 }], 'zamanı geri alınır');
+  }, migratorUrl);
+  await inRollback(async ({ q, fail }) => {
+    assert.match(await fail(`SELECT trips.idle_since('${elif}')`), /^42501/);
+    assert.match(await fail(`SELECT platform.retention_step_0083('otp_challenge', 5)`), /^42501/);
+    assert.ok(Array.isArray(await q('SELECT * FROM trips.schedule_idle_purges(1)')));
+  }, workerUrl);
+
+  // 6. Geri alma: ayar, geçmişi, bildirim türü ve fonksiyonlar gider; yeniden uygulanınca gelir.
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 93).length);
+  assert.deepEqual(await setting(), []);
+  assert.deepEqual(await query(migratorUrl, `SELECT array_length(platform.retention_steps(), 1) AS n, to_regprocedure('trips.schedule_idle_purges(integer)')::text AS a, to_regprocedure('media.document_in_use(uuid)')::text AS b, to_regprocedure('platform.retention_step_0083(text,integer)')::text AS c`),
+    [{ n: 31, a: null, b: null, c: null }]);
+  await migrator.up();
+  assert.equal((await setting()).length, 1);
+  await query(migratorUrl, `UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}')`);
+  await clearOperationRows();
+  await seed();
 });

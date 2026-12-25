@@ -1,5 +1,5 @@
 'use client';
-// A-10 Ayarlar (ADM-09): arama sonucu sayısı, istek sınırları ve en eski mobil sürüm. Değer gönderilmeden okunur; sınırı
+// A-10 Ayarlar (ADM-09): veri sorumlusu (G-60), arama sonucu sayısı, istek sınırları ve en eski mobil sürüm. Değer gönderilmeden okunur; sınırı
 // sunucu da denetler (INP-01). Kaydederken önceki ve yeni değer yan yana görünür, gerekçe ve yeniden doğrulama istenir.
 import { type ReactNode, useState } from 'react';
 import { useCatalog, useDraft } from '@/components/catalog/hooks';
@@ -9,7 +9,7 @@ import { Card, FieldRow, Icons, useToast } from '@/components/ingot/shell/kit';
 import { SecureDialog } from '@/components/secure-dialog';
 import { api, type Setting } from '@/lib/api';
 import { whole } from '@/lib/providers';
-import { raisesMinimum, rateForm, readRates, RESULT_LIMITS, resultForm, sameValue, versionValue } from '@/lib/settings';
+import { CONTROLLER_FIELDS, controllerForm, controllerMissing, raisesMinimum, rateForm, readController, readRates, RESULT_LIMITS, resultForm, sameValue, versionValue } from '@/lib/settings';
 import { useSettingsText } from './shared';
 
 export interface SettingProps {
@@ -111,6 +111,32 @@ export function ResultLimits(props: SettingProps) {
           {field('anonymousMax', anonymousMax, checked)}
           {field('defaultLimit', defaultLimit, checked)}
         </div>
+      )}
+    </SettingCard>
+  );
+}
+
+export function Controller(props: SettingProps) {
+  const { p } = useSettingsText();
+  const c = p.controller;
+  const draft = useDraft(controllerForm(props.setting.value), NO_GROUPS);
+  const { form: f, set } = draft;
+  const { value, bad } = readController(f);
+  const missing = controllerMissing(props.setting.value);
+  return (
+    <SettingCard
+      {...props} lead={c.lead} value={bad.length > 0 ? null : value} dirty={changed(f, draft.current)} blocked={draft.conflicts.length > 0} warning={c.publicWarning}
+      conflicts={<Conflicts draft={draft} labels={c.fields} />} onSaved={(s) => draft.reset(controllerForm(s.value))}
+    >
+      {(checked) => (
+        <>
+          {missing.length > 0 && <p role="status" className="max-w-prose text-sm text-fu-negative-text">{c.missing(missing.map((k) => c.fields[k]).join(', '))}</p>}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {CONTROLLER_FIELDS.map((k) => (
+              <TextField key={k} label={c.fields[k]} maxLength={k === 'address' ? 300 : 254} value={f[k]} onChange={(x) => set({ [k]: x })} hint={c.hints[k]} error={checked && bad.includes(k) ? c.bad[k] : undefined} />
+            ))}
+          </div>
+        </>
       )}
     </SettingCard>
   );

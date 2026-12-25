@@ -116,6 +116,8 @@ after(async () => {
   await site?.close();
 });
 
+const NO_CONTROLLER_VALUE = SETTING_DEFAULTS['legal.controller'];
+
 test('bayrak: gerekçe ve yeniden doğrulamayla değişir, geçmişe ve denetim kaydına yazılır, sitede okunur (AZ-05, BUS-02, LOG-01)', async () => {
   const { items } = await ok<{ items: Flag[] }>('GET', 'flags', null);
   for (const f of items) assert.deepEqual(validate('#/components/schemas/FeatureFlag', { ...f }), [], f.key);
@@ -180,8 +182,8 @@ test('bayrak: gerekçe ve yeniden doğrulamayla değişir, geçmişe ve denetim 
 test('ayar: değer anahtara göre denetlenir; bilinmeyen, sınır dışı ve ters değer yazılmaz (INP-01)', async () => {
   const { items } = await ok<{ items: Setting[] }>('GET', 'settings', null);
   for (const s of items) assert.deepEqual(validate('#/components/schemas/Setting', { ...s }), [], s.key);
-  assert.deepEqual(items.map((s) => s.key), ['ai.budget', 'client.min_versions', 'radar.result_limits', 'rate_limits']);
-  const classes = items[3]?.rateLimitClasses ?? [];
+  assert.deepEqual(items.map((s) => s.key), ['ai.budget', 'client.min_versions', 'legal.controller', 'radar.result_limits', 'rate_limits']);
+  const classes = items[4]?.rateLimitClasses ?? [];
   assert.ok(classes.some((c) => c.name === 'read') && !classes.some((c) => /auth|admin|invite|join/.test(c.name)), 'giriş, davet ve panel sınıfları panelden değişmez (AUT-02)');
   const bad: [string, unknown, string][] = [
     ['rate_limits', { 'auth-otp-verify': [1000] }, '/value/auth-otp-verify'],
@@ -194,6 +196,11 @@ test('ayar: değer anahtara göre denetlenir; bilinmeyen, sınır dışı ve ter
     ['radar.result_limits', { anonymousMax: 5, defaultLimit: 8, gizli: 1 }, '/value/gizli'],
     ['client.min_versions', { ios: '1.4', android: null }, '/value/ios'],
     ['client.min_versions', { ios: null }, '/value/android'],
+    ['legal.controller', { ...NO_CONTROLLER_VALUE, email: 'adres' }, '/value/email'],
+    ['legal.controller', { ...NO_CONTROLLER_VALUE, address: 'kısa' }, '/value/address'],
+    ['legal.controller', { ...NO_CONTROLLER_VALUE, mersis: '123' }, '/value/mersis'],
+    ['legal.controller', { ...NO_CONTROLLER_VALUE, name: '<b>Ad</b>' }, '/value/name'],
+    ['legal.controller', { name: 'Ad Soyad' }, '/value/address'],
   ];
   for (const [key, value, pointer] of bad) {
     problem(await no('PUT', `settings/${key}`, { value, reason: 'Geçersiz değer denemesi', version: (await setting(key)).version }), 422, 'validation-failed', pointer);
@@ -201,6 +208,21 @@ test('ayar: değer anahtara göre denetlenir; bilinmeyen, sınır dışı ve ter
   problem(await no('PUT', 'settings/rate_limits', { value: [], reason: 'Geçersiz değer denemesi', version: 1 }), 422, 'validation-failed', '/value');
   problem(await no('PUT', 'settings/tags.dictionary', { value: {}, reason: 'Geçersiz değer denemesi', version: 1 }), 404, 'not-found');
   problem(await no('PUT', 'settings/radar.result_limits', { value: { anonymousMax: 4, defaultLimit: 8 }, reason: 'Doğrulanmamış oturum', version: 1 }, stalePerson), 401, 'reauth-required');
+});
+
+test('veri sorumlusu: ad, adres ve e-posta birlikte girilince sitede görünür, öncesinde null (G-60; WEB-01, INP-01)', async () => {
+  const shown = async () => {
+    fresh();
+    return (await siteCall('/v1/client-config')).body.controller;
+  };
+  assert.equal(await shown(), null);
+  await put('legal.controller', { ...NO_CONTROLLER_VALUE, name: 'Örnek Deneme Ltd.' }, 'Unvan girildi, adres bekleniyor');
+  assert.equal(await shown(), null, 'eksik bilgi yayınlanmaz');
+  const full = { name: 'Örnek Deneme Ltd.', address: 'Örnek Mah. 1. Sokak No: 1 Kadıköy İstanbul', email: 'kvkk@example.test', kep: null, phone: '+902120000000', mersis: null, hosting: 'Örnek Barındırma, Türkiye' };
+  assert.deepEqual((await put('legal.controller', full, 'Adres ve e-posta girildi')).value, full);
+  assert.deepEqual(await shown(), full);
+  await put('legal.controller', NO_CONTROLLER_VALUE, 'Deneme bitti');
+  assert.equal(await shown(), null);
 });
 
 test('ayar sitede etkili olur: istek sınırı, sonuç sayısı ve en eski mobil sürüm; eski arama kendi sınırıyla kalır (RES-01, RAD-01 AC3)', async () => {

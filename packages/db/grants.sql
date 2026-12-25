@@ -459,7 +459,7 @@ GRANT EXECUTE ON FUNCTION trips.due_poll_reminders(integer), trips.notice_poll_n
   trips.complete_due_trips(integer), trips.archive_due_trips(integer), trips.due_dates_passed(integer),
   trips.weather_watch(numeric, numeric), trips.record_weather_alert(uuid, uuid, text),
   trips.due_booking_reminders(integer), trips.notice_booking(uuid, text, date),
-  trips.due_nature_alerts(integer), trips.notice_nature(uuid, uuid),
+  trips.due_nature_alerts(integer), trips.notice_nature(uuid, uuid), trips.schedule_idle_purges(integer),
   trips.notice_merge(uuid) TO app_worker;
 -- Mobil push cihazları (NOT-03): api tabloya erişmez, kaydı ve silmeyi yalnız aktör bağlamıyla çalışan iki
 -- fonksiyonla yapar (token geri okunamaz). worker gönderim için okur ve geçersiz token'ı iptal eder.
@@ -745,6 +745,8 @@ GRANT SELECT ON media.media TO app_admin;
 GRANT INSERT (id, kind, quarantine_key, uploaded_by_admin_id, place_id, declared_mime, extension, size_bytes, sha256, rights_source,
   rights_document_media_id, rights_note, review_due_at, upload_expires_at) ON media.media TO app_admin;
 GRANT UPDATE (uploaded_at, deleted_at, updated_at, version) ON media.media TO app_admin;
+-- Kanıt ve izin belgesinin silinmesi (0093, G-113): kullanım denetimi, yeniden doğrulama ve kayıt fonksiyonda.
+GRANT EXECUTE ON FUNCTION media.admin_erase_document(uuid, uuid, integer, text, text, inet) TO app_admin;
 -- Olay kutusu yalnız eklenir ve yalnız yayın ve medya olayları (tetikleyici, 0072); idempotency satırları satır düzeyi güvenlikle yalnız admin'in (G-29).
 GRANT INSERT ON platform.outbox TO app_admin;
 GRANT SELECT, INSERT, UPDATE, DELETE ON platform.idempotency_key TO app_admin;

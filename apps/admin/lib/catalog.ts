@@ -44,6 +44,7 @@ export const OPERATION_ROLES = {
   adminRequestUpload: ['ops_editor', 'ops_verifier', 'moderator', 'admin'],
   adminUpdateMedia: ['ops_editor'],
   adminDeleteMedia: ['ops_editor'],
+  adminEraseMediaDocument: ['admin'],
   adminCreateMediaDownloadUrl: ['ops_verifier', 'moderator', 'admin'],
   adminReviewPlacePhotos: ['ops_editor', 'ops_verifier'],
   adminListAuditLogs: ['admin'],

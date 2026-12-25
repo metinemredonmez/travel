@@ -184,6 +184,10 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         const all = await this.audience(trx, p.tripId ?? '', 'all');
         return all.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.tripOrphaned(p.purgeOn ?? '')));
       }
+      case 'trip.purge_scheduled': {
+        const all = await this.audience(trx, p.tripId ?? '', 'all');
+        return all.map((r) => this.notice(r, 'trip_reminder', p.tripId ?? '', null, TEXTS.tripPurgeScheduled(p.purgeOn ?? '')));
+      }
       case 'trip.deleted': {
         // GRP-14: yalnız kayıtlı üyeler (misafirin verisi planla gider), silen organizatör hariç; yalnız uygulama içi.
         // Alıcılar silme anındaki kayıttan tüketilir (0055, D4-05): temizlik önce çalışsa da liste kaybolmaz.

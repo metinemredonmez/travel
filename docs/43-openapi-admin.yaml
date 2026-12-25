@@ -4850,7 +4850,7 @@ paths:
       operationId: adminDeleteMedia
       tags: [Medya]
       summary: Medyayı sil
-      description: "Yayındaki fotoğrafın kaldırılması yeni revizyonla yayına çıkar; kanıt medyası silinemez (doğrulama kaydına bağlı)."
+      description: "Yayındaki fotoğrafın kaldırılması yeni revizyonla yayına çıkar; kanıt ve izin belgesi bu uçla silinmez (`adminEraseMediaDocument`)."
       parameters:
         - $ref: "#/components/parameters/MediaId"
         - $ref: "#/components/parameters/VersionQuery"
@@ -5150,6 +5150,61 @@ paths:
       x-idempotency: none
       x-rate-limit-class: admin-read
       x-controls: [FIL-04, AZ-01, LOG-01]
+      x-prd-stories: []
+      x-prd-a8: admin
+  "/admin/v1/media/{mediaId}/erase":
+    post:
+      operationId: adminEraseMediaDocument
+      tags: [Medya]
+      summary: Kanıt ya da izin belgesini sil
+      description: "Yanlış yüklenen kanıtın ve izin belgesinin dosyası kalıcı olarak silinir (G-113; 0093). Yalnız yönetici, yeniden doğrulama ve gerekçeyle. Geçerli bir belgenin, sonuçlanmamış resmî yazının ya da kullanılan bir fotoğrafın dayanağı silinmez (409 `invalid-state`): önce doğru dosyayla yeniden doğrulanır. Dosyanın türü, boyutu, özeti ve yükleyeni kayıtta kalır; işlem denetim kaydına yazılır. Fotoğraf bu uçla silinmez (`adminDeleteMedia`)."
+      parameters:
+        - $ref: "#/components/parameters/MediaId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MediaEraseInput"
+            example:
+              version: 2
+              reason: Başka bir tesisin belgesi yanlışlıkla yüklenmiş.
+      responses:
+        "204":
+          description: Silindi.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-01, AZ-05, BUS-02, DAT-01, LOG-01]
       x-prd-stories: []
       x-prd-a8: admin
   "/admin/v1/reports":
@@ -9935,7 +9990,7 @@ paths:
       operationId: adminListSettings
       tags: [Bayrak ve ayar]
       summary: Ayarlar
-      description: "A-10 (ADM-09 AC2; 0079). İstek sınırları, Radar sonuç sayısı, en eski mobil sürüm ve AI bütçesi. Değer alanları: `RateLimitOverrides`, `RadarResultLimits`, `ClientMinVersions`, `AiBudgetLimits`. AI bütçesi yalnız `PUT /admin/v1/ai/budget` ile değişir. Değişiklik en geç 30 saniyede etkili olur."
+      description: "A-10 (ADM-09 AC2; 0079). İstek sınırları, Radar sonuç sayısı, en eski mobil sürüm, veri sorumlusu ve AI bütçesi. Değer alanları: `RateLimitOverrides`, `RadarResultLimits`, `ClientMinVersions`, `LegalController`, `AiBudgetLimits`. AI bütçesi yalnız `PUT /admin/v1/ai/budget` ile değişir. Değişiklik en geç 30 saniyede etkili olur."
       responses:
         "200":
           description: Liste.
@@ -12490,7 +12545,7 @@ paths:
       operationId: adminSupportUnmask
       tags: [Destek]
       summary: Maskeyi kaldır (gerekçeli)
-      description: "Yalnız e-posta; IBAN hiçbir koşulda. Gerekçe ve destek kaydı zorunlu; yeniden doğrulama gerekir; işlem denetim kaydına yazılır (ADM-08 AC1). Rol: yalnız `admin` (PRD §10'da `support` e-postayı tam göremez; 43-api.md §10 açık soru)."
+      description: "Yalnız e-posta; IBAN hiçbir koşulda. Gerekçe ve destek kaydı zorunlu; yeniden doğrulama gerekir; işlem denetim kaydına yazılır (ADM-08 AC1); kişinin bildirim kutusuna haber düşer (`support_access`, G-120; 0093). Rol: yalnız `admin` (PRD §10'da `support` e-postayı tam göremez; 43-api.md §10 açık soru)."
       parameters:
         - $ref: "#/components/parameters/UserId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -14257,6 +14312,7 @@ components:
           - rate_limits
           - client.min_versions
           - radar.result_limits
+          - legal.controller
     ConfigVersionId:
       name: configVersionId
       in: path
@@ -19337,6 +19393,7 @@ components:
             - rate_limits
             - client.min_versions
             - radar.result_limits
+            - legal.controller
             - ai.budget
         value:
           type: object
@@ -19429,6 +19486,39 @@ components:
         android:
           type: [string, "null"]
           pattern: "^(0|[1-9][0-9]{0,3})(\\.(0|[1-9][0-9]{0,3})){2}$"
+      additionalProperties: false
+    LegalController:
+      type: object
+      description: "`legal.controller` değeri (G-60; 0093): veri sorumlusu. Null girilmedi demektir. Ad, adres ve e-posta birlikte girilene kadar site \"henüz girilmedi\" yazar. Değer sitede herkese açıktır."
+      required: [name, address, email, kep, phone, mersis, hosting]
+      properties:
+        name:
+          type: [string, "null"]
+          minLength: 2
+          maxLength: 200
+        address:
+          type: [string, "null"]
+          minLength: 10
+          maxLength: 300
+        email:
+          type: [string, "null"]
+          minLength: 6
+          maxLength: 254
+        kep:
+          type: [string, "null"]
+          minLength: 6
+          maxLength: 254
+        phone:
+          type: [string, "null"]
+          pattern: "^\\+[1-9][0-9]{9,14}$"
+        mersis:
+          type: [string, "null"]
+          pattern: "^[0-9]{16}$"
+        hosting:
+          type: [string, "null"]
+          description: Sunucu sağlayıcısı ve ülkesi.
+          minLength: 2
+          maxLength: 200
       additionalProperties: false
     SettingUpdateInput:
       type: object
@@ -21029,6 +21119,17 @@ components:
       maxLength: 64
       pattern: "^[A-Za-z0-9][A-Za-z0-9 ._/#-]*$"
       description: "Destek kaydının numarası. Kişisel veri yazılmaz: harf, rakam, boşluk ve `. _ / # -` dışındaki karakterler reddedilir (`@` da)."
+    MediaEraseInput:
+      type: object
+      required: [version, reason]
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+      additionalProperties: false
     UnmaskInput:
       type: object
       description: IBAN maskesi hiçbir rolde kaldırılamaz.

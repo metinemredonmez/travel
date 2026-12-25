@@ -14,7 +14,7 @@ export const FLAG_KEYS = [
   'ai.enabled', 'ai.narration.enabled', 'ai.summary.enabled', 'ledger.settlement_link.enabled', 'ledger.payout_info.enabled',
 ] as const satisfies readonly FlagKey[];
 /** Ayarlar sekmesinde düzenlenenler. AI bütçesi harcamayla birlikte A-15'te düzenlenir (ADM-11); geçmişi burada da görünür. */
-export const SETTING_KEYS = ['radar.result_limits', 'rate_limits', 'client.min_versions'] as const satisfies readonly SettingKey[];
+export const SETTING_KEYS = ['legal.controller', 'radar.result_limits', 'rate_limits', 'client.min_versions'] as const satisfies readonly SettingKey[];
 export const HISTORY_KEYS = [...FLAG_KEYS, ...SETTING_KEYS, 'ai.budget'] as const satisfies readonly (FlagKey | SettingKey)[];
 
 /** Açılmadan önce hukuk görüşü bekleyen bayraklar (PRD S-03 KVKK aktarımı, S-04 IBAN gösterimi). */
@@ -68,6 +68,30 @@ export function readRates(form: RateForm, classes: readonly RateLimitClass[]): {
 
 /** Pencerenin okunur adı; listede olmayan süre saniyeyle yazılır. */
 export const windowUnit = (seconds: number): 'minute' | 'hour' | 'day' | null => (seconds === 60 ? 'minute' : seconds === 3600 ? 'hour' : seconds === 86_400 ? 'day' : null);
+
+/** Veri sorumlusu (G-60). Boş alan null'dır; bozuk alanın adı `bad` içinde döner. Son denetim sunucudadır. */
+export const CONTROLLER_FIELDS = ['name', 'address', 'email', 'kep', 'phone', 'mersis', 'hosting'] as const;
+export type ControllerField = (typeof CONTROLLER_FIELDS)[number];
+export type ControllerForm = Record<ControllerField, string>;
+const MAIL = /^[^\s@<>"',;:]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+const CONTROLLER_RULES: Record<ControllerField, (v: string) => boolean> = {
+  name: (v) => v.length >= 2 && v.length <= 200,
+  address: (v) => v.length >= 10 && v.length <= 300,
+  email: (v) => v.length <= 254 && MAIL.test(v),
+  kep: (v) => v.length <= 254 && MAIL.test(v),
+  phone: (v) => /^\+[1-9]\d{9,14}$/.test(v),
+  mersis: (v) => /^\d{16}$/.test(v),
+  hosting: (v) => v.length >= 2 && v.length <= 200,
+};
+export const controllerForm = (value: Setting['value']): ControllerForm =>
+  Object.fromEntries(CONTROLLER_FIELDS.map((k) => [k, typeof value[k] === 'string' ? value[k] : ''])) as ControllerForm;
+export function readController(form: ControllerForm): { value: Record<ControllerField, string | null>; bad: ControllerField[] } {
+  const clean = (k: ControllerField) => (k === 'phone' || k === 'mersis' ? form[k].replace(/\s+/g, '') : form[k].replace(/\s+/g, ' ').trim());
+  const value = Object.fromEntries(CONTROLLER_FIELDS.map((k) => [k, clean(k) || null])) as Record<ControllerField, string | null>;
+  return { value, bad: CONTROLLER_FIELDS.filter((k) => value[k] !== null && !CONTROLLER_RULES[k](value[k])) };
+}
+/** Metnin tam olması için gerekenler. Ad, adres ya da e-posta eksikse site hiçbirini göstermez (sunucudaki `controllerReady`). */
+export const controllerMissing = (value: Record<string, unknown>): ControllerField[] => (['name', 'address', 'email', 'hosting'] as const).filter((k) => typeof value[k] !== 'string');
 
 /** Boş: sınır yok (null). `1.4` → `1.4.0`. Okunamazsa undefined. */
 export function versionValue(raw: string): string | null | undefined {

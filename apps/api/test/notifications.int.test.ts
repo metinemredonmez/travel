@@ -643,6 +643,17 @@ test('plan yaşam döngüsü (NOT-J): bitişten sonra tamamlanır ve üyelere de
   );
   assert.deepEqual(moves.map((r) => r.m), ['decided>completed:system', 'completed>archived:system']);
 
+  // Saklama süresi dolan plan (41 §15.1; 0093): 30 gün önceden bütün üyelere haber, gününde silinir.
+  await asOwner("UPDATE trips.trip SET completed_at = now() - interval '24 months', created_at = now() - interval '25 months' WHERE id = $1", [tripId]);
+  assert.equal((await lifecycle.run()).purgeScheduled >= 1, true);
+  await deliver(tripId);
+  for (const c of [p.org, p.deniz, p.guest]) {
+    const last = (await listed(c)).filter((x) => x.type === 'trip_reminder').map((x) => x.body);
+    assert.ok(last.some((b) => /^Bu plan iki yıldır kullanılmadı; .* tarihinde masraflarıyla birlikte silinecek\./.test(b)), JSON.stringify(last));
+  }
+  assert.deepEqual(await mails(tripId), [], 'silme haberi e-postayla gitmez');
+  assert.equal((await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).status, 200, 'gününe kadar açılır');
+
   // Karar verilmemiş plan: son tarih adayı 7 günden eski → organizatörlere bir kez.
   const s = await party('stale');
   await deliver(s.trip.id);

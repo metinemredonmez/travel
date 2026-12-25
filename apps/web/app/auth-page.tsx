@@ -32,6 +32,7 @@ const titles = {
   notice: ['Aydınlatma metni', 'Privacy notice'],
   cookies: ['Çerezler', 'Cookies'],
   terms: ['Hizmet sözleşmesi', 'Terms of service'],
+  contact: ['İletişim', 'Contact'],
 } as const;
 
 // Giriş sayfasında sahibin üç fotoğrafı yavaşça birbirine geçer; her birinin üstünde sitenin bugün gerçekten yaptığı

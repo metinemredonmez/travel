@@ -1,10 +1,12 @@
-// `trip-lifecycle` (saatlik; NOT-J; PRD §6.3 durum makinesi; 40 §12.2). Üç sistem işi, her biri kendi
+// `trip-lifecycle` (saatlik; NOT-J; PRD §6.3 durum makinesi; 40 §12.2). Dört sistem işi, her biri kendi
 // SECURITY DEFINER fonksiyonuyla (worker plan tablolarına doğrudan erişmez):
 // - `decided → completed`: kararın bitiş gününün 23:59'u (Europe/Istanbul) + 24 saat geçti; `trip.completed` olayı
 //   (üyelere masraf defteri hatırlatması) aynı transaction'da.
 // - `completed → archived`: tamamlanmanın üzerinden 90 gün geçti; plan ve defter salt okunur (durum kapıları).
 // - "Tarih adayları geçti, karar yok": taslak ya da planlamadaki planın son tarih adayı 7 günden eski;
 //   `trip.dates_passed` olayı (organizatörlere hatırlatma), aday başına bir kez.
+// - Eski plan (41 §15.1; 0093): biteli ya da son kullanılalı 23 ay olan plana 30 gün sonrası için silme zamanı yazılır;
+//   `trip.purge_scheduled` olayı üyelere haber verir. Silen iş `trip-purge`; arada kullanılan planın zamanı geri alınır.
 // Geçişler durum tetikleyicisinden geçer ve `system` olarak kaydedilir. Kilitli satır atlanır (SKIP LOCKED); kalan iş
 // bir sonraki saate kalır.
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -21,6 +23,7 @@ export interface LifecycleResult {
   completed: number;
   archived: number;
   datesPassed: number;
+  purgeScheduled: number;
 }
 
 @Injectable()
@@ -41,7 +44,7 @@ export class TripLifecycleHandler implements JobHandler<'trip-lifecycle'>, OnMod
 
   async handle(): Promise<void> {
     const r = await this.run();
-    if (r.completed + r.archived + r.datesPassed > 0) this.logger.log({ event: 'trips.lifecycle', ...r });
+    if (r.completed + r.archived + r.datesPassed + r.purgeScheduled > 0) this.logger.log({ event: 'trips.lifecycle', ...r });
   }
 
   async run(batch = BATCH, maxBatches = MAX_BATCHES): Promise<LifecycleResult> {
@@ -61,7 +64,13 @@ export class TripLifecycleHandler implements JobHandler<'trip-lifecycle'>, OnMod
       for (const r of rows) await this.outbox.add(trx, 'trip.dates_passed', r.trip_id, { tripId: r.trip_id, lastDate: r.last_date });
       return rows.length;
     });
-    return { completed, archived, datesPassed };
+    const purgeScheduled = await this.drain(batch, maxBatches, async (trx) => {
+      const { rows } = await sql<{ trip_id: string; purge_on: string }>`
+        SELECT trip_id, purge_on::text AS purge_on FROM trips.schedule_idle_purges(${batch}::integer)`.execute(trx);
+      for (const r of rows) await this.outbox.add(trx, 'trip.purge_scheduled', r.trip_id, { tripId: r.trip_id, purgeOn: r.purge_on });
+      return rows.length;
+    });
+    return { completed, archived, datesPassed, purgeScheduled };
   }
 
   private async drain(batch: number, maxBatches: number, step: (trx: Transaction<Database>) => Promise<number>): Promise<number> {

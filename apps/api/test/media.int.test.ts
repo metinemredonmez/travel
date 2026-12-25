@@ -3,7 +3,7 @@
 // (FIL-04, LOG-01), başkasının kimliği 404 (AZ-04), tür ile rol eşleşmesi sunucuda (AZ-01). Gerçek PostgreSQL + Valkey;
 // dosyalar testin geçici dizininde; dışarıya istek yok.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm, utimes } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -455,6 +455,40 @@ test('kanıt: yalnız doğrulayıcı ve admin görür; dosya 60 saniyelik kişis
   const photo = await upload(editor, describe(placeId, bytes), bytes);
   await scan(photo.id);
   problem(await no(verifier, 'POST', `media/${photo.id}/download-url`), 404, 'not-found');
+});
+
+test('kanıtın silinmesi: yalnız yeniden doğrulamış yönetici, gerekçeyle; kullanılan belge silinmez; satır ve kayıt kalır, dosya süpürmeyle gider (G-113; AZ-05, BUS-02, DAT-01, LOG-01)', async () => {
+  const placeId = await newPlace();
+  const bytes = await image('jpeg', 80, 40);
+  const e = await upload(verifier, evidenceOf(placeId, bytes), bytes);
+  await scan(e.id);
+  const { version } = await media(e.id, boss);
+  const body = { version, reason: 'Başka bir tesisin belgesi yanlışlıkla yüklenmiş' };
+  for (const who of [editor, moderator, verifier]) problem(await no(who, 'POST', `media/${e.id}/erase`, body), 403, 'forbidden');
+  problem(await no(boss, 'POST', `media/${e.id}/erase`, { ...body, reason: 'kısa' }), 422, 'validation-failed', '/reason');
+  problem(await no(boss, 'POST', `media/${e.id}/erase`, body), 401, 'reauth-required');
+  await asOwner('UPDATE identity.admin_session SET last_reauth_at = now() WHERE admin_user_id = $1', [boss.id]);
+  problem(await no(boss, 'POST', `media/${e.id}/erase`, { ...body, version: version + 1 }), 409, 'version-conflict');
+  problem(await no(boss, 'POST', `media/${randomUUID()}/erase`, body), 404, 'not-found');
+
+  // Fotoğrafın dayandığı izin belgesi kullanımdadır; fotoğraf bu yolla silinmez.
+  const permission = await upload(editor, evidenceOf(placeId, bytes, 'rights_document'), bytes);
+  await scan(permission.id);
+  const photo = await upload(editor, describe(placeId, bytes, { rights: { source: 'owner_written_permission', permissionDocumentMediaId: permission.id } }), bytes);
+  await scan(photo.id);
+  problem(await no(boss, 'POST', `media/${permission.id}/erase`, { ...body, version: (await media(permission.id, boss)).version }), 409, 'invalid-state');
+  problem(await no(boss, 'POST', `media/${photo.id}/erase`, { ...body, version: (await media(photo.id, boss)).version }), 404, 'not-found');
+
+  const { final_key: key } = await row(e.id);
+  assert.notEqual(key, null);
+  await ok(boss, 'POST', `media/${e.id}/erase`, null, body, 204);
+  problem(await no(verifier, 'GET', `media/${e.id}`), 404, 'not-found');
+  problem(await no(boss, 'POST', `media/${e.id}/erase`, { ...body, version: version + 1 }), 404, 'not-found');
+  const [entry] = await audit('media.evidence.erase', e.id);
+  assert.deepEqual([entry?.outcome, entry?.actor_id, entry?.reason], ['success', boss.id, body.reason]);
+  await sweeper.run();
+  assert.equal(await store.open('evidence', key ?? ''), null, 'dosya depodan kalkar');
+  assert.ok((await row(e.id)).files_removed_at !== null, 'satır kalır, dosyanın kalktığı yazılır');
 });
 
 test('tarama: uyumsuz, bozuk ve kaybolan dosya nedeni ile reddedilir; sorun makinedeyse dosya reddedilmez (FIL-01, FIL-02)', async () => {

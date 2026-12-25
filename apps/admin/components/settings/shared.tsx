@@ -4,7 +4,7 @@ import { useBudgetSummary } from '@/components/ai/budget';
 import { useCatalog } from '@/components/catalog/hooks';
 import type { ReasonInput } from '@/components/catalog/ui';
 import type { ConfigVersion, FeatureFlag, Setting } from '@/lib/api';
-import { type FlagKey, type SettingKey, REASON_MAX, REASON_MIN, windowUnit } from '@/lib/settings';
+import { CONTROLLER_FIELDS, type FlagKey, type SettingKey, REASON_MAX, REASON_MIN, windowUnit } from '@/lib/settings';
 
 export function useSettingsText() {
   const { t, number, time } = useCatalog();
@@ -21,6 +21,7 @@ export function useSettingsText() {
     const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     if (v.key === 'radar.result_limits' && typeof o.anonymousMax === 'number' && typeof o.defaultLimit === 'number') return p.results.value(number(o.anonymousMax), number(o.defaultLimit));
     if (v.key === 'client.min_versions') return (['ios', 'android'] as const).map((k) => `${p.versions[k]}: ${typeof o[k] === 'string' ? o[k] : p.versions.none}`).join(', ');
+    if (v.key === 'legal.controller') return CONTROLLER_FIELDS.map((k) => `${p.controller.fields[k]}: ${typeof o[k] === 'string' ? o[k] : p.controller.empty}`).join('; ');
     if (v.key === 'rate_limits') {
       const parts = Object.entries(o).map(([k, limits]) => `${p.rates.classes[k] ?? k}: ${(Array.isArray(limits) ? limits : []).map((n) => number(Number(n))).join(' / ')}`);
       return parts.length === 0 ? p.rates.allUsual : parts.join(', ');

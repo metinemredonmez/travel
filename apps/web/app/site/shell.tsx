@@ -106,6 +106,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
             <Link href="/gizlilik">Gizlilik</Link>
             <Link href="/cerezler">Çerezler</Link>
             <Link href="/kosullar">Hizmet sözleşmesi</Link>
+            <Link href="/iletisim">İletişim</Link>
             <ThemeButton />
           </div>
         </footer>

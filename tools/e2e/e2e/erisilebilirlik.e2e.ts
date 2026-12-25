@@ -5,7 +5,7 @@ import { tour } from '../src/tour.ts';
 import { mail, person, signIn, step } from '../src/person.ts';
 
 const PLACE = '01900000-0000-7000-8000-000000000f01';
-const OPEN = ['/', '/radar', '/tesisler', '/tesisler?gorunum=harita', `/tesisler/${PLACE}`, '/bolgeler', '/bolgeler/sapanca-kartepe', '/nasil-calisir', '/bekleme-listesi', '/planlar', '/giris', '/aydinlatma', '/gizlilik', '/cerezler', '/kosullar', '/hizmet-disi'];
+const OPEN = ['/', '/radar', '/tesisler', '/tesisler?gorunum=harita', `/tesisler/${PLACE}`, '/bolgeler', '/bolgeler/sapanca-kartepe', '/nasil-calisir', '/bekleme-listesi', '/planlar', '/giris', '/aydinlatma', '/gizlilik', '/cerezler', '/kosullar', '/iletisim', '/hizmet-disi'];
 const MEMBER = ['/planlar', '/hesap', '/hesap/tercihler', '/hesap/odeme', '/hesap/guvenlik', '/hesap/veri', '/radar', '/bildirimler'];
 
 test('herkese açık sayfalar', async () => { await tour(await person(), OPEN); });

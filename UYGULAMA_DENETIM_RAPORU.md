@@ -2570,6 +2570,39 @@ Yatay taşma yok; konsolda beklenmeyen hata yok. Görüntüler: `docs/denetim/20
 
 Ekran okuyucu, Safari ve Firefox, gerçek telefon, gerçek e-posta ve SMS teslimi, gerçek AI yanıtıyla ekranlar, canlı hava ve deprem servisleri, gerçek takvim uygulamasına aktarma.
 
+## 46. KVKK ve gizlilik (G-60, G-113, G-118, G-119, G-120; 25.12.2026)
+
+Kod: `0093_privacy_decisions.sql`. Kararlar: EKSIKLER Karar 38, [docs/57-kvkk-envanteri.md](docs/57-kvkk-envanteri.md). Görüntüler: `docs/denetim/2026-12-25/kvkk-*.png`.
+
+### Doğrulanmış
+
+- **Yasal sayfalar:** `/aydinlatma`, `/gizlilik`, `/cerezler`, `/kosullar`, `/iletisim` 1280 ve 375 pikselde açıldı; taşma, konsol hatası ve başarısız istek yok. İkinci dil ve iki tema otomatik erişilebilirlik testinde.
+- **Veri sorumlusu:** panelde boş formda eksik alan uyarısı, hatalı e-postada alan hatası, kimlik doğrulama ve gerekçeyle kayıt denendi; örnek bilgi sitenin aydınlatma ve iletişim sayfasında göründü.
+- **Kanıt silme:** geçerli bir kaydın dayanağı olan belge açık bir uyarıyla reddedildi, kullanılmayan belge silindi. Editör, moderatör ve doğrulayıcı 403 alıyor.
+- **Destek erişimi:** adres açılınca kişiye bildirim yazılıyor; reddedilen denemede yazılmıyor; bildirimde talep numarası ve adres yok.
+- **Kullanılmayan plan:** 24 ay sonunda bütün üyelere 30 gün önceden haber gidiyor, gününe kadar açılıyor; arada kullanılırsa silinmiyor.
+- **Panel:** 24 sayfanın hepsi iki genişlikte yeniden gezildi; sorun yok.
+
+### Bulunan ve düzeltilen
+
+- **Yazılı ama çalışmayan üç silme kuralı vardı:** biten planın 24 ay sonra silinmesi, arşivlenen tesisin iletişim bilgisi, 3 yıllık silme kayıtları. Üçü de çalışır hale geldi.
+- **Kayıt formu aydınlatma metnini onaya bağlıyordu** ("okuduğunu ve kabul ettiğini"). Artık yalnız hizmet sözleşmesi kabul edilir; aydınlatma ayrı cümlede.
+- **Metinde yanlış ölçü:** saklanan konum "birkaç kilometre" yazılmıştı; gerçek alan yaklaşık bir kilometredir.
+
+### Sayılar
+
+Yönetim uçları 183 (181'i panelde), site sayfası 41, saklama adımı 38, migration 93. Test: API entegrasyon 566, API birim ve sözleşme 531, veritabanı 117, panel 143, site 94, uçtan uca 12.
+
+### Yarım ya da bekleyen
+
+- Avukat incelemesi **[HUKUK-UZMAN]**; sorular 57 §8'de.
+- Sahibin gireceği bilgiler: ad ya da unvan, adres, başvuru e-postası, sunucu sağlayıcısı.
+- Dört göz kaydında kalan eski işletme iletişimi silinmez; yayının kanıtıdır, süresi avukata soruldu.
+
+### Test edilmedi
+
+Gerçek başvuru ve ihlal süreci (yalnız yazıldı); İYS'ye gerçek bildirim.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

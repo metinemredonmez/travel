@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { FeatureFlag, RateLimitClass, Setting } from './api';
 import { rankingEn, rankingTr, settingsEn, settingsTr } from './i18n-settings.ts';
 import {
-  currentOf, FLAG_KEYS, heldByMaster, HISTORY_KEYS, legalWarning, percent, pointDiff, raisesMinimum, rateForm, readRates, readWeights, REASON_MAX, REASON_MIN, RESULT_LIMITS, resultForm, sameValue, sameWeights,
+  CONTROLLER_FIELDS, controllerForm, controllerMissing, currentOf, FLAG_KEYS, heldByMaster, HISTORY_KEYS, legalWarning, percent, pointDiff, raisesMinimum, rateForm, readController, readRates, readWeights, REASON_MAX, REASON_MIN, RESULT_LIMITS, resultForm, sameValue, sameWeights,
   SETTING_KEYS, versionValue, weightForm, WEIGHTS, windowUnit,
 } from './settings.ts';
 
@@ -112,4 +112,17 @@ test('kod listeleri ve sınırlar sözleşmeyle, istek sınıflarının adı sun
     assert.deepEqual(Object.keys(p.flags).sort(), [...FLAG_KEYS].sort());
   }
   for (const p of [rankingTr, rankingEn]) assert.deepEqual(Object.keys(p.weights), [...WEIGHTS]);
+});
+
+test('veri sorumlusu formu (G-60; INP-01): boş alan null, boşluklar temizlenir, bozuk alan işaretlenir; alanlar sözleşmeyle aynı', () => {
+  const spec = yaml.parse(readFileSync(join(ROOT, 'docs', '43-openapi-admin.yaml'), 'utf8')) as { components: { schemas: { LegalController: { required: string[] } } } };
+  assert.deepEqual([...CONTROLLER_FIELDS], spec.components.schemas.LegalController.required);
+  const empty = controllerForm({});
+  assert.deepEqual(readController(empty), { value: Object.fromEntries(CONTROLLER_FIELDS.map((k) => [k, null])), bad: [] });
+  const good = readController({ ...empty, name: '  Örnek   Ltd. ', address: 'Örnek Mah. 1. Sokak No: 1', email: 'kvkk@example.test', phone: '+90 212 000 00 00', mersis: '0123 4567 8901 2345' });
+  assert.deepEqual([good.bad, good.value.name, good.value.phone, good.value.mersis], [[], 'Örnek Ltd.', '+902120000000', '0123456789012345']);
+  assert.deepEqual(readController({ ...empty, address: 'kısa', email: 'adres', kep: 'x', phone: '0212', mersis: '12', hosting: 'x' }).bad, ['address', 'email', 'kep', 'phone', 'mersis', 'hosting']);
+  assert.deepEqual(controllerMissing(readController(empty).value), ['name', 'address', 'email', 'hosting']);
+  assert.deepEqual(controllerMissing({ ...good.value, hosting: 'Örnek, Türkiye' }), []);
+  for (const m of [settingsTr, settingsEn]) for (const k of CONTROLLER_FIELDS) assert.ok(m.controller.fields[k] && m.controller.hints[k] && m.controller.bad[k], k);
 });

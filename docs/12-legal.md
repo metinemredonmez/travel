@@ -438,6 +438,13 @@ Kaynak, aksi belirtilmedikçe [6698 konsolide](https://www.mevzuat.gov.tr/Mevzua
 - **Davet mesajları:** Platformun gönderdiği davet SMS'i veya e-postası, pazarlama içeriği taşıyorsa ticari elektronik ileti sayılabilir; o zaman onay ve İYS gerekir **[HUKUK-UZMAN]**.
 - **Konum verisi:** Özel nitelikli değil ama hassas. "Çıkış noktası ve menzil" için tek seferlik, yaklaşık konum yeterli.
 
+### Uygulama (25.12.2026; 0093)
+
+- Sahip KVKK kararlarını devretti; en temkinli seçenekler uygulandı. Envanter, saklama ve imha politikası, başvuru ve ihlal süreci: [57-kvkk-envanteri.md](57-kvkk-envanteri.md). Avukat incelemesi yapılmadı **[HUKUK-UZMAN]**.
+- Beş yasal sayfa (`/aydinlatma`, `/gizlilik`, `/cerezler`, `/kosullar`, `/iletisim`) gerçek sürelerle, hukuki sebeplerle ve başvuru yoluyla yazıldı; taslak notu duruyor. Veri sorumlusunun bilgisi panelden girilir; girilmeden "henüz girilmedi" yazar.
+- Aydınlatma onaya bağlanmaz: kayıtta yalnız hizmet sözleşmesi kabul edilir, aydınlatma metni ayrı cümlede gösterilir.
+- Yukarıdaki "72 saat" ve "VERBİS eşiği" satırları artık ikincil kaynakla bilinir (57 §1, §5); birincil metin hâlâ okunamadı.
+
 ### Öneri
 
 - **Temel belgeler:** Aydınlatma metni; açık rıza gereken işlemler için ayrı onay; çerez yönetimi (zorunlu olmayan çerezler için rıza); saklama ve imha politikası; veri işleyen sözleşmeleri.

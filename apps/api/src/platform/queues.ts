@@ -405,6 +405,13 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'trip.orphaned', payload: { ...p } }),
     },
   ],
+  'trip.purge_scheduled': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.purge_scheduled', payload: { ...p } }),
+    },
+  ],
   'trip.deleted': [
     {
       queue: 'notify-fanout',

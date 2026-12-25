@@ -8,7 +8,7 @@ import type { ApiConfig } from '../../platform/config.js';
 import { FeatureFlags } from '../../platform/feature-flags.js';
 import { sendCacheableJson } from '../../platform/http-cache.js';
 import { AllowedQuery } from '../../platform/query-params.js';
-import { RuntimeSettings } from '../../platform/runtime-settings.js';
+import { controllerReady, RuntimeSettings } from '../../platform/runtime-settings.js';
 import { API_CONFIG } from '../../platform/tokens.js';
 import { SITE_LOGIN_FLAG } from './passwords.js';
 
@@ -23,7 +23,7 @@ export class ClientConfigController {
   @Get()
   @AllowedQuery()
   async read(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const [guests, ai, narration, payoutInfo, inviteRequired, siteLogin, searchIndex, limits] = await Promise.all([
+    const [guests, ai, narration, payoutInfo, inviteRequired, siteLogin, searchIndex, limits, controller] = await Promise.all([
       this.flags.enabled('radar.anonymous.enabled'),
       this.flags.enabled('ai.enabled'),
       this.flags.enabled('ai.narration.enabled'),
@@ -32,6 +32,7 @@ export class ClientConfigController {
       this.flags.enabled(SITE_LOGIN_FLAG),
       this.flags.enabled('web.search_index.enabled'),
       this.settings.get('radar.result_limits'),
+      this.settings.get('legal.controller'),
     ]);
     const assistant = ai && this.config.aiService !== null;
     const body: Schemas['ClientConfig'] = {
@@ -42,6 +43,8 @@ export class ClientConfigController {
       searchIndex,
       siteOrigin: this.config.appPublicOrigin,
       privacyNoticeVersion: this.config.privacyNoticeVersion,
+      // Eksik kimlik yarım gösterilmez: site "henüz girilmedi" yazar (KVKK md. 10/1-a).
+      controller: controllerReady(controller) ? controller : null,
     };
     sendCacheableJson(req, res, body, 'public, max-age=30');
   }

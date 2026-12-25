@@ -480,6 +480,7 @@ export const api = {
   putUpload: (ticket: UploadTicket, file: Blob) => call<void>('PUT', ownMediaUrl(ticket.uploadUrl), file, false, ticket.requiredHeaders),
   completeUpload: (mediaId: string) => call<AdminMedia>('POST', `/admin/v1/media/${seg(mediaId)}/complete`),
   updateMedia: (mediaId: string, input: AdminSchemas['MediaPatch']) => call<AdminMedia>('PATCH', `/admin/v1/media/${seg(mediaId)}`, input),
+  eraseMediaDocument: (mediaId: string, input: AdminSchemas['MediaEraseInput']) => call<void>('POST', `/admin/v1/media/${seg(mediaId)}/erase`, input),
   deleteMedia: (mediaId: string, version: number) => call<void>('DELETE', `/admin/v1/media/${seg(mediaId)}?${qs({ version: String(version) })}`),
   importSources: async () => (await call<{ items: ImportSource[] }>('GET', '/admin/v1/import-sources')).items,
   importSourceCodes: async (source: string, regionId: string) =>

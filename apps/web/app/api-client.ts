@@ -73,6 +73,11 @@ export async function fetchSite(): Promise<Pick<Schemas['ClientConfig'], 'search
   return fetchClientConfig().catch(() => null);
 }
 
+/** Veri sorumlusunun bilgisi (G-60). Girilmediyse ya da okunamadıysa null: sayfa yine açılır ve girilmediğini yazar. */
+export async function fetchController(): Promise<Schemas['ClientConfig']['controller']> {
+  return fetchClientConfig().then((c) => c.controller, () => null);
+}
+
 export async function fetchLongWeekends(): Promise<Schemas['LongWeekend'][]> {
   return (await required(call<{ items: Schemas['LongWeekend'][] }>('GET', '/v1/calendar/long-weekends'))).items;
 }

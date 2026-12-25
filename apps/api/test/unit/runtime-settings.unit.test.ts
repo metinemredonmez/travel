@@ -7,7 +7,7 @@ import { weightList } from '../../src/modules/backoffice/settings/ranking.contro
 import type { Db } from '../../src/platform/database.js';
 import { ProblemException } from '../../src/platform/problem.js';
 import { DEFAULT_POLICIES } from '../../src/platform/rate-limit.js';
-import { AI_BUDGET_CLOSED, AI_BUDGET_MAX, ClientVersionGuard, parseSetting, rateClassBounds, RuntimeSettings, SETTING_DEFAULTS, SETTING_KEYS, SETTING_TTL_MS, TUNABLE_RATE_CLASSES } from '../../src/platform/runtime-settings.js';
+import { AI_BUDGET_CLOSED, AI_BUDGET_MAX, ClientVersionGuard, controllerReady, parseSetting, rateClassBounds, RuntimeSettings, SETTING_DEFAULTS, SETTING_KEYS, SETTING_TTL_MS, TUNABLE_RATE_CLASSES } from '../../src/platform/runtime-settings.js';
 
 /** `rows` her okumada çağrılır; hata atarsa depo okunamamıştır. */
 const fakeDb = (rows: () => { key: string; value: unknown }[]) =>
@@ -27,6 +27,22 @@ test('istek sınırı: varsayılana eşit sınıf saklanmaz; miras alınan ad ve
   for (const raw of [JSON.parse('{"__proto__": [1]}'), { constructor: [1] }, { read: [] }, { read: [null] }, { read: [60.5] }, [], null, 'x']) {
     assert.equal(parseSetting('rate_limits', raw).ok, false, JSON.stringify(raw));
   }
+});
+
+test('veri sorumlusu (G-60; INP-01, WEB-01): boş alan null olur; her alan kendi biçiminde; ad, adres ve e-posta olmadan yayınlanmaz', () => {
+  const none = SETTING_DEFAULTS['legal.controller'];
+  const at = (over: Record<string, unknown>): string[] => {
+    const r = parseSetting('legal.controller', { ...none, ...over });
+    return r.ok ? [] : r.errors.map((e) => e.pointer);
+  };
+  assert.deepEqual(at({}), []);
+  assert.deepEqual(at({ name: 'Örnek Deneme Ltd.', address: 'Örnek Mah. 1. Sokak No: 1 İstanbul', email: 'kvkk@example.test', kep: 'ornek@hs01.kep.tr', phone: '+902120000000', mersis: '0123456789012345', hosting: 'Örnek Barındırma, Türkiye' }), []);
+  for (const [field, value] of [['name', 'A'], ['name', 'x'.repeat(201)], ['name', 'Ad\u202e'], ['name', '<script>'], ['address', 'kısa'], ['address', 'Satır\nikinci satır'], ['email', 'a@b'], ['email', 'a b@example.test'],
+    ['kep', 'kep'], ['phone', '02120000000'], ['phone', '+90 212 000 00 00'], ['mersis', '123'], ['mersis', 123], ['hosting', 'x']] as const) assert.deepEqual(at({ [field]: value }), [`/value/${field}`], `${field}: ${String(value)}`);
+  assert.deepEqual(at({ vergi: '1' }), ['/value/vergi']);
+  const full = { ...none, name: 'Örnek', address: 'Örnek Mah. 1. Sokak', email: 'kvkk@example.test' };
+  assert.equal(controllerReady(full), true);
+  for (const field of ['name', 'address', 'email']) assert.equal(controllerReady({ ...full, [field]: null }), false, field);
 });
 
 test('okuyucu: 30 sn tutar; depo okunamazsa bilinen son değer, hiç okunmadıysa varsayılan; geçersiz kayıt varsayılana döner (EXC-01)', async (t) => {

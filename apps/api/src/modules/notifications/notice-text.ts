@@ -98,6 +98,9 @@ export const TEXTS = {
   tripCompleted: () => body('Plan tamamlandı. Harcamaları ekle ve hesaplaşmayı kontrol et.'),
   tripOrphaned: (purgeOn: string) =>
     body(`Organizatör hesabını sildi ve planda başka kayıtlı üye yok. Plan ${dateLabel(purgeOn, purgeOn)} tarihinde silinecek.`),
+  /** Saklama süresi dolan plan (41 §15.1): masraf dökümü silmeden önce indirilebilir. */
+  tripPurgeScheduled: (purgeOn: string) =>
+    body(`Bu plan iki yıldır kullanılmadı; ${dateLabel(purgeOn, purgeOn)} tarihinde masraflarıyla birlikte silinecek. Gerekiyorsa masraf dökümünü o güne kadar indir.`),
   /** "Bu bilgi yanlış" bildiriminin sonucu (ADM-06): başlık tesisin adıdır; iç not yazılmaz. */
   reportReviewed: (resolution: string) => {
     const outcome: Record<string, string> = {

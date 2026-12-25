@@ -6,7 +6,7 @@ import { useCatalog, useLoad } from '@/components/catalog/hooks';
 import { LoadError, Loading } from '@/components/catalog/ui';
 import { PageHeader, Tabs } from '@/components/ingot/shell/kit';
 import { Flags } from '@/components/settings/flags';
-import { MinVersions, RateLimits, ResultLimits } from '@/components/settings/forms';
+import { Controller, MinVersions, RateLimits, ResultLimits } from '@/components/settings/forms';
 import { History } from '@/components/settings/history';
 import { api } from '@/lib/api';
 import { HISTORY_KEYS, SETTING_KEYS, SETTINGS_TABS, type SettingsTab } from '@/lib/settings';
@@ -16,7 +16,7 @@ const load = async () => {
   const [flags, settings] = await Promise.all([api.flags(), api.settings()]);
   return { flags, settings };
 };
-const FORMS = { 'radar.result_limits': ResultLimits, rate_limits: RateLimits, 'client.min_versions': MinVersions } as const satisfies Record<(typeof SETTING_KEYS)[number], unknown>;
+const FORMS = { 'legal.controller': Controller, 'radar.result_limits': ResultLimits, rate_limits: RateLimits, 'client.min_versions': MinVersions } as const satisfies Record<(typeof SETTING_KEYS)[number], unknown>;
 
 export default function SettingsPage() {
   const { m, t } = useCatalog();

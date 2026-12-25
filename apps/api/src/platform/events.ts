@@ -404,6 +404,18 @@ export const EVENTS = {
       properties: { tripId: UUID, purgeOn: DATE },
     },
   },
+  // trips: plan 24 aydır kullanılmadı (41 §15.1; 0093), `purgeOn` günü silinecek. Üretici `trip-lifecycle` (silme zamanını yazan
+  // transaction). Tüketici: bütün üyelere uygulama içi hatırlatma.
+  'trip.purge_scheduled': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'purgeOn'],
+      properties: { tripId: UUID, purgeOn: DATE },
+    },
+  },
   // trips: organizatör planı sildi (GRP-14 deleteTrip; NFR-10). Üretici Trips.remove (silmeyle aynı transaction).
   // Tüketici: kayıtlı üyelere plana bağlı olmayan uygulama içi bildirim; silen üyeye gitmez.
   'trip.deleted': {
@@ -526,6 +538,7 @@ export interface EventPayloads {
   'trip.nature_alert': { tripId: string; decisionId: string; alertId: string };
   'trip.weather_alert': { tripId: string; decisionId: string; days: WeatherAlertDay[] };
   'trip.orphaned': { tripId: string; purgeOn: string };
+  'trip.purge_scheduled': { tripId: string; purgeOn: string };
   'trip.deleted': { tripId: string; deletedByMemberId: string };
   'push.queued': { notificationId: string; deviceId: string };
   'sms.queued': { smsOutboxId: string };

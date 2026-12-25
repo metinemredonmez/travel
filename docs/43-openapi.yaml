@@ -14098,7 +14098,7 @@ components:
           description: "Girişten kaç gün öncesine kadar ücretsiz iptal."
     ClientConfig:
       type: object
-      required: [signIn, search, narration, payoutInfo, searchIndex, siteOrigin, privacyNoticeVersion]
+      required: [signIn, search, narration, payoutInfo, searchIndex, siteOrigin, privacyNoticeVersion, controller]
       properties:
         signIn:
           type: object
@@ -14153,6 +14153,30 @@ components:
           minLength: 1
           maxLength: 32
           description: "Yürürlükteki aydınlatma metni sürümü; istemci bilgilendirme kaydıyla birlikte bunu gönderir."
+        controller:
+          description: "Veri sorumlusu (KVKK md. 10; G-60): aydınlatma metni ve künyede görünür. Ad, adres ve e-posta panelden (`legal.controller`) girilene kadar null."
+          anyOf:
+            - $ref: "#/components/schemas/LegalController"
+            - type: "null"
+    LegalController:
+      type: object
+      required: [name, address, email, kep, phone, mersis, hosting]
+      properties:
+        name:
+          type: string
+        address:
+          type: string
+        email:
+          type: string
+        kep:
+          type: [string, "null"]
+        phone:
+          type: [string, "null"]
+        mersis:
+          type: [string, "null"]
+        hosting:
+          type: [string, "null"]
+          description: Verinin durduğu sunucunun sağlayıcısı ve ülkesi (KVKK md. 9, 10/1-c).
     LongWeekend:
       type: object
       required: [startsOn, endsOn, days, halfDays, leaveDays, holidays, searchWindow, searchable]
@@ -18415,7 +18439,8 @@ components:
             - report_reviewed
             - booking_deadline
             - nature_alert
-          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı. `nature_alert` (WX-02): karar günlerinde tesisin yerini ilgilendiren doğa uyarısı."
+            - support_access
+          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı. `nature_alert` (WX-02): karar günlerinde tesisin yerini ilgilendiren doğa uyarısı. `support_access` (G-120): destek ekibi hesabın e-posta adresini açtı; `tripId` boştur."
         tripId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
