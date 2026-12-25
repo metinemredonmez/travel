@@ -173,6 +173,8 @@ const STATE: Record<string, string> = {
   revision_approved: 'Bu gönderim zaten onaylandı.',
   revision_rejected: 'Bu gönderim zaten reddedildi.',
   revision_withdrawn: 'Bu gönderim geri çekildi.',
+  requester_not_active: 'Gönderen kişinin hesabı ya da rolü artık etkin değil; bu gönderim onaylanamaz. Reddedip etkin bir editöre yeniden gönderttirin.',
+  report_closed: 'Bu bildirim sonuçlandı; kaldırma ona bağlanamaz.',
   revision_stale: 'Taslak gönderimden sonra değişti; bu gönderim geçersiz.',
   place_not_published: 'Yalnız yayındaki tesis yayından kaldırılır.',
   place_in_review: 'Tesis onay bekliyor; önce gönderim geri çekilmeli ya da sonuçlanmalı.',
@@ -185,6 +187,7 @@ const PRECONDITION: Record<string, FieldError> = {
   license_unverified: { pointer: '/license/verificationStatus', code: 'invariant', detail: 'Belge doğrulanmış ve süresi geçmemiş olmalıdır.' },
 };
 const INPUT: Record<string, FieldError> = {
+  contact_domain: { pointer: '/contactChannels', code: 'invariant', detail: 'Web sitesinin adresi herkesin kayıt açabildiği bir uzantı; sitenin tam alan adını yazın (ör. `ornek.com.tr`).' },
   report_unknown: { pointer: '/reportId', code: 'invariant', detail: 'Bildirim bu tesise ait değil.' },
   license_mismatch: { pointer: '/licenseNumber', code: 'invariant', detail: 'Tür ya da numara, girilen belge bilgisiyle aynı değil.' },
   title_mismatch: { pointer: '/titleMatch', code: 'invariant', detail: 'Unvan uyuşmuyorsa sonuç "geçersiz" olmalıdır.' },

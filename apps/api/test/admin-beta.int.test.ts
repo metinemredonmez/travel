@@ -175,6 +175,7 @@ test('davet kodu: bir kez gösterilir, hesap açar; sınırı aşılmaz, iptal e
   const body = { maxUses: 1, expiresAt: new Date(Date.now() + 7 * DAY).toISOString() };
   problem(await no('POST', 'beta-invites', body), 400, 'idempotency-key-missing');
   problem(await no('POST', 'beta-invites', body, key(), support), 403, 'forbidden');
+  problem(await no('POST', 'beta-invites', body, key(), stalePerson), 401, 'reauth-required');
   problem(await no('POST', 'beta-invites', { ...body, maxUses: 0 }, key()), 422, 'validation-failed', '/maxUses');
   problem(await no('POST', 'beta-invites', { ...body, expiresAt: new Date(Date.now() - 1000).toISOString() }, key()), 422, 'validation-failed', '/expiresAt');
   problem(await no('POST', 'beta-invites', { ...body, expiresAt: new Date(Date.now() + 400 * DAY).toISOString() }, key()), 422, 'validation-failed', '/expiresAt');
@@ -299,6 +300,33 @@ test('listeden çıkarılana bekleyen davet gönderilmez, kodu iptal olur; geri 
   assert.equal((await ok<{ results: { outcome: string }[] }>('POST', 'waitlist/invitations', { entryIds: [id], validDays: 3 }, 200, key())).results[0]?.outcome, 'invited');
   await mail(email, /Davet kodunuz: (BETA-[0-9A-Z-]{19})\r\n/);
   problem(await no('POST', `waitlist/${randomUUID()}/restore`), 404, 'not-found');
+});
+
+test('daveti gönderen yönetici yetkisini kaybederse yazılmış ileti gitmez, kod iptal olur ve kişi yeniden bekler (AZ-05, BUS-05)', async () => {
+  const id = await join_('yetkisiz');
+  const leaver = await person('byl', 'admin');
+  await asOwner(`UPDATE identity.waitlist_entry SET status = 'invited', invited_at = now(), invited_by_admin_id = $2, invite_valid_days = 7 WHERE id = $1`, [id, leaver.id]);
+  const handle = createDatabase(process.env.DATABASE_URL_WORKER_TEST ?? '', 'worker');
+  const registry = { register: () => undefined } as unknown as JobRegistry;
+  const keys = { secretKek: process.env.EMAIL_SECRET_KEK as string, secretKekVersion: 1, addressHmacKey: process.env.EMAIL_ADDRESS_HMAC_KEY as string };
+  const silent = { add: () => Promise.resolve() } as unknown as Outbox;
+  let sent = 0;
+  try {
+    await new WaitlistInviteHandler(handle.db, keys, silent, registry).handle({ waitlistEntryId: id });
+    const [row] = await asOwner<{ id: string }>(`SELECT id FROM notifications.email_outbox WHERE to_address = $1`, [address('yetkisiz')]);
+    assert.ok(row);
+    await asOwner(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE admin_user_id = $1 AND revoked_at IS NULL`, [leaver.id]);
+    const send = new EmailSendHandler(handle.db, { appPublicOrigin: 'https://ornek.app', adminPublicOrigin: null, retryBaseMs: 1 } as unknown as WorkerConfig, keys, {
+      send: () => Promise.resolve({ providerMessageId: `t${String(++sent)}`, duplicate: false }),
+    }, registry, testMonitor());
+    await send.handle({ emailOutboxId: row.id }, { attempt: 1, maxAttempts: 5 } as never);
+  } finally {
+    await handle.pool.end();
+  }
+  assert.equal(sent, 0);
+  const back = await entry(id);
+  assert.deepEqual([back.status, back.inviteState], ['waiting', null]);
+  assert.equal((await audits('identity.waitlist.invite_returned', id)).length, 1);
 });
 
 test('davet zorunluluğu bayrakla kalkar ve geri gelir; davetsiz hesap `open` yazılır, verilen kod harcanmaz (ACC-03)', async () => {

@@ -284,9 +284,14 @@ async function reports(q: Q): Promise<void> {
     }
     const after: Record<string, number> = { received: 0, warning: 12, alarm: 20, breached: 24 };
     for (const kind of alerts) {
-      await q(`INSERT INTO catalog.report_alert (report_id, kind, created_at) VALUES ($1, $2, now() - $3::interval)`, [report, kind, at(got - (after[kind] ?? 0))]);
+      await q(`INSERT INTO catalog.report_alert (report_id, kind, created_at, claimed_at) VALUES ($1, $2, now() - $3::interval, now() - $3::interval)`, [report, kind, at(got - (after[kind] ?? 0))]);
     }
   }
+  // 5 numaralı bildirimin uyarısı hiç gitmemiş: panelde "Gönderilemedi" görünür, çalışan worker 15 dakikada bir yeniden dener.
+  await q(
+    `UPDATE catalog.report_alert SET mail_ids = ARRAY(SELECT e.id FROM notifications.email_outbox e WHERE e.dedupe_key = 'synthetic-23') WHERE report_id = $1 AND kind = 'received'`,
+    [id(0x500005)],
+  );
   await q(`INSERT INTO catalog.report_takedown (report_id, place_id, admin_user_id, created_at) VALUES ($1, $2, $3, now() - interval '499 hours')`, [
     id(0x50000a), SAMPLE_IDS.placeSuspended, S.adminApprover,
   ]);

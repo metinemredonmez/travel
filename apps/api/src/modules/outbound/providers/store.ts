@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 import type { Db } from '../../../platform/database.js';
 import type { OfferProviderCode } from '../../../platform/offer-providers.js';
 import { DATABASE } from '../../../platform/tokens.js';
-import { ProviderGateway } from './gateway.js';
+import { type CallScope, ProviderGateway } from './gateway.js';
 import { ProviderCallError, type ProviderDestination, type ProviderPrice, type ProviderProductState } from './provider.js';
 
 @Injectable()
@@ -30,13 +30,13 @@ export class ProviderStore {
    * Bağlı ürünün satışta olup olmadığı ve puanı; `withPrice` verilirse güncel "en düşük" fiyatı. Sağlayıcının tanımadığı ürün
    * satıştan kalkmış sayılır: bağlantı sitede gizlenir, ürün geri gelirse sonraki denetimde yeniden görünür.
    */
-  async refreshProduct(provider: OfferProviderCode, id: string, signal: AbortSignal, withPrice: boolean): Promise<void> {
+  async refreshProduct(provider: OfferProviderCode, id: string, scope: CallScope, withPrice: boolean): Promise<void> {
     const { rows } = await sql<{ product_code: string }>`SELECT product_code FROM outbound.provider_product WHERE id = ${id}::uuid`.execute(this.db);
     const code = rows[0]?.product_code;
     if (code === undefined) throw new ProviderCallError('not_found');
     let state: ProviderProductState;
     try {
-      state = await this.gateway.call(provider, 'product', signal, (p, o) => p.product(code, o));
+      state = await this.gateway.call(provider, 'product', scope, (p, o) => p.product(code, o));
     } catch (err) {
       if (!(err instanceof ProviderCallError) || err.code !== 'not_found') throw err;
       state = { active: false, rating: null, reviews: null };
@@ -52,7 +52,7 @@ export class ProviderStore {
     if (!withPrice) return;
     let offer: ProviderPrice = { price: null, currency: null };
     try {
-      offer = await this.gateway.call(provider, 'price', signal, (p, o) => p.price(code, o));
+      offer = await this.gateway.call(provider, 'price', scope, (p, o) => p.price(code, o));
     } catch (err) {
       // Takvimi olmayan ürün: fiyat boş görünür, uydurulmaz.
       if (!(err instanceof ProviderCallError) || err.code !== 'not_found') throw err;

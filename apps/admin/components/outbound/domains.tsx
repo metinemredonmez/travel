@@ -8,10 +8,10 @@ import { useSearchText } from '@/components/catalog/place-list';
 import { ConfirmDialog, CsvButton, EmptyState, RoleNote, SelectField, TextArea, TextField } from '@/components/catalog/ui';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, type Tone, useToast } from '@/components/ingot/shell/kit';
 import { FilterSelect, PagedList } from '@/components/ops-ui';
-import { ApiError, api, type DomainRequest, type OutboundDomain } from '@/lib/api';
+import { useVerified } from '@/components/secure-dialog';
+import { api, type DomainRequest, type OutboundDomain } from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
 import { domainValue } from '@/lib/outbound';
-import { useSession } from '@/lib/session';
 import { usePages } from '@/lib/use-pages';
 
 const STATE_TONE: Record<OutboundDomain['state'], Tone> = { approved: 'pos', revoked: 'neg', not_approved: 'neutral' };
@@ -181,6 +181,7 @@ function Allowed({ tick, item, onItem, onChanged }: { tick: number; item: string
         >
           <div>
             <FieldRow label={p.purpose} value={p.purposes[open.purpose]} />
+            {open.purpose === 'channel' && <p className="ig-muted text-xs">{p.channelNote}</p>}
             <FieldRow label={p.links} value={number(open.activeLinkCount)} />
             {open.partners.length > 0 && <FieldRow label={p.partners} value={open.partners.map((a) => a.name).join(', ')} />}
             <FieldRow label={p.addedBy} value={open.addedByName} />
@@ -199,32 +200,20 @@ function Allowed({ tick, item, onItem, onChanged }: { tick: number; item: string
 function RevokeDialog({ domain, onClose, onDone }: { domain: OutboundDomain; onClose: () => void; onDone: () => void }) {
   const { t, number } = useCatalog();
   const p = t.outbound.domains;
-  const session = useSession();
   const toast = useToast();
   const write = useWrite();
-  const [expired, setExpired] = useState(false);
-  const until = session.me?.reauthValidUntil ?? null;
-  const verified = !expired && until !== null && new Date(until).getTime() > Date.now();
+  const { verified, ask, watch } = useVerified();
   return (
     <ConfirmDialog
       title={p.revokeTitle} body={<p>{domain.activeLinkCount === 0 ? p.revokeNone(domain.domain) : p.revokeBody(domain.domain, number(domain.activeLinkCount))}</p>} confirm={verified ? p.revoke : p.reauthButton} danger busy={write.busy} failure={write.failure} onClose={onClose}
       reason={{ label: p.reason, required: true, max: 500 }}
       onConfirm={(reason) => {
         if (!verified) {
-          void session.reauth().then((ok) => {
-            if (ok) setExpired(false);
-          });
+          ask();
           return;
         }
         void write
-          .run(async () => {
-            try {
-              await api.revokeOutboundDomain(domain.domain, reason);
-            } catch (err) {
-              if (err instanceof ApiError && (err.problem?.code ?? err.kind) === 'reauth-required') setExpired(true);
-              throw err;
-            }
-          })
+          .run(() => watch(() => api.revokeOutboundDomain(domain.domain, reason)))
           .then((ok) => {
             if (!ok) return;
             toast(p.revoked);

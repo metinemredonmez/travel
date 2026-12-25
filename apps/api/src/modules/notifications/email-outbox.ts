@@ -10,7 +10,7 @@ import { Outbox } from '../../platform/outbox.js';
 import { EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { addressHmac, SECRET_PURPOSE, secretAad } from './address.js';
-import { hasTemplate } from './templates.js';
+import { ACCOUNT_DELETION_TEMPLATE, hasTemplate } from './templates.js';
 import { newUnsubscribeToken, unsubscribeTokenHash } from './unsubscribe.js';
 
 /**
@@ -184,9 +184,11 @@ export class EmailOutbox {
         category: 'security',
         to_address: mail.to,
         to_address_hmac: addressHmac(this.keys.addressHmacKey, mail.to),
-        template_code: 'account_deletion_scheduled',
+        template_code: ACCOUNT_DELETION_TEMPLATE,
         template_version: '1',
-        payload: JSON.stringify({ effectiveAt: mail.effectiveAt.toISOString() }),
+        // Talep kimliği gönderimden hemen önce sorulur: kişi hesabını geri aldıysa ileti çıkmaz (BUS-05).
+        payload: JSON.stringify({ effectiveAt: mail.effectiveAt.toISOString(), requestId: mail.requestId }),
+        not_after: mail.effectiveAt,
         dedupe_key: `account-deletion-${mail.requestId}`,
       })
       .execute();

@@ -114,7 +114,8 @@ export const reportsTr = {
     takedowns: 'Bu bildirimle yayından kaldırılanlar',
     alerts: 'Ekibe giden uyarılar',
     alertsNone: 'Henüz uyarı gitmedi.',
-    alertsLead: 'Uyarı e-postası moderatörlere ve yöneticilere gider; her tür bir kez.',
+    alertsLead: 'Uyarı e-postası moderatörlere ve yöneticilere gider; her tür bir kez. Hiçbir alıcıya gidemeyen uyarı 15 dakikada bir yeniden denenir.',
+    alertStates: { sent: 'Gönderildi', sending: 'Gönderiliyor', failed: 'Gönderilemedi' },
     alertKinds: { received: 'Bildirim geldi', warning: '12 saat doldu', alarm: '20 saat doldu', breached: '24 saat geçti' },
   },
   notice: {
@@ -295,7 +296,8 @@ export const reportsEn: ReportsMessages = {
     takedowns: 'Taken offline through this report',
     alerts: 'Alerts sent to the team',
     alertsNone: 'No alert has been sent yet.',
-    alertsLead: 'Alert emails go to moderators and administrators, each kind once.',
+    alertsLead: 'Alert emails go to moderators and administrators, each kind once. An alert that reached nobody is tried again every 15 minutes.',
+    alertStates: { sent: 'Sent', sending: 'Sending', failed: 'Not sent' },
     alertKinds: { received: 'Report received', warning: '12 hours passed', alarm: '20 hours passed', breached: '24 hours passed' },
   },
   notice: {

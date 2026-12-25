@@ -2,6 +2,8 @@
 // - `report-alert`: resmî yazı kaydedilince ve belge sorunu (p1) bildirilince hemen.
 // - `report-sla-watch`: 15 dakikada bir; resmî yazıda 12. saatte uyarı, 20. saatte alarm, süre dolunca bir ileti daha.
 //   Birden çok eşik geçilmişse yalnız en ilerisi gönderilir.
+// - Belge sorunu bildirimi herkese açıktır: 15 dakikada en çok bir ileti yazılır, aradakiler sonraki süpürmede tek iletide
+//   birleşir. Uyarının iletilerinden hiçbiri gidemediyse süpürme uyarıyı yeniden yazar (0084; RES-01, LOG-03).
 // Uyarının kaydı ile iletiler aynı transaction'da: aynı uyarı ikinci kez gönderilmez, kaydı olmayan ileti çıkmaz. Alıcı yoksa
 // uyarı işaretlenmez; kişi atanınca bir sonraki çalışmada gönderilir. İletide tesis adı, bildirim metni ve kişi yok (DAT-01):
 // yalnız tür, süre ve panel adresi. Alıcının yetkisi ve bildirimin açık olduğu gönderimden hemen önce yeniden sorulur
@@ -49,12 +51,13 @@ export class ReportAlerts {
     private readonly outbox: Outbox,
   ) {}
 
-  /** `reportId`: yeni gelen bildirimin ilk haberi. Boşsa süresi yaklaşan resmî yazılar. Dönen: yazılan ileti sayısı. */
+  /** `reportId`: yeni gelen bildirimin ilk haberi. Boşsa süpürme: süreler, bekleyen ilk haberler, gidemeyenler. Dönen: yazılan ileti sayısı. */
   async send(reportId: string | null): Promise<number> {
     const out = await this.db.transaction().execute(async (trx) => {
       const { rows: admins } = await sql<{ admin_user_id: string; email: string }>`SELECT * FROM identity.admin_report_recipients()`.execute(trx);
       if (admins.length === 0) return { alerts: 0, mails: 0 };
-      const { rows } = await sql<AlertRow>`SELECT * FROM catalog.claim_report_alerts(${reportId}::uuid)`.execute(trx);
+      const mails = admins.map(() => uuidv7());
+      const { rows } = await sql<AlertRow>`SELECT * FROM catalog.claim_report_alerts(${reportId}::uuid, ${mails}::uuid[])`.execute(trx);
       if (rows.length === 0) return { alerts: 0, mails: 0 };
       const alerts: ReportAlert[] = rows.map((r) => ({
         reportId: r.report,
@@ -65,8 +68,8 @@ export class ReportAlerts {
       }));
       const payload = JSON.stringify({ alerts: alerts.slice(0, MAX_ALERTS), more: Math.max(0, alerts.length - MAX_ALERTS) });
       const batch = uuidv7();
-      for (const admin of admins) {
-        const id = uuidv7();
+      for (const [i, admin] of admins.entries()) {
+        const id = mails[i] as string;
         await trx
           .insertInto('notifications.email_outbox')
           .values({

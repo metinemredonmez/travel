@@ -230,7 +230,7 @@ export class MobileSessions {
   /**
    * Bearer kimliği (SES-01): imza ve iddialar çevrimdışı, aile ve hesap durumu veritabanında. Geçersizse anonim; korunan
    * uçta erişim kapısı 401 + `WWW-Authenticate: Bearer error="invalid_token"` döner. Süresi dolmuş token olağandır (olay
-   * yazılmaz); diğer doğrulama hataları düşük önemli olay yazar.
+   * yazılmaz); diğer doğrulama hatalarında neden isteğe yazılır, düşük önemli olayı hız sınırından sonra RateLimitGuard yazar.
    */
   async resolveBearer(req: Request): Promise<Principal> {
     const cfg = this.config.mobile;
@@ -241,9 +241,7 @@ export class MobileSessions {
       claims = verifyAccessToken(cfg, token, Math.floor(Date.now() / 1000));
     } catch (err) {
       if (!(err instanceof AccessTokenError)) throw err;
-      if (err.reason !== 'expired') {
-        void this.security.emit({ type: 'auth.token.rejected', severity: 'low', decision: 'deny', reasonCode: err.reason, actor: { kind: 'anonymous' } });
-      }
+      if (err.reason !== 'expired') req.bearerRejected = err.reason;
       return ANONYMOUS;
     }
     const row = await this.db

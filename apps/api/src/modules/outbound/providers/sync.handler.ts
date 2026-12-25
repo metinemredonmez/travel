@@ -8,7 +8,7 @@ import type { Db } from '../../../platform/database.js';
 import { OFFER_PROVIDERS, type OfferProviderCode } from '../../../platform/offer-providers.js';
 import { DATABASE } from '../../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry } from '../../../platform/worker/jobs.js';
-import { ProviderGateway, type ProviderSettings, ProviderUnavailable } from './gateway.js';
+import { type CallScope, ProviderGateway, type ProviderSettings, ProviderUnavailable } from './gateway.js';
 import { type ProviderBookingEvent, ProviderCallError } from './provider.js';
 import { ProviderStore } from './store.js';
 
@@ -64,21 +64,23 @@ export class ProviderSyncHandler implements JobHandler<'provider-sync'>, OnModul
     const s = await this.gateway.settings(code);
     if (!s.enabled) return result;
     if (s.last_error_code === 'auth' && (s.last_ok_at === null || (s.last_error_at !== null && s.last_error_at > s.last_ok_at))) return { ...result, stopped: 'auth' };
+    // Ortam çalışma sırasında panelde değişirse kalan çağrılar yapılmaz (`stale`).
+    const scope: CallScope = { environment: s.environment, signal, sync: true };
     const until = Date.now() + BUDGET_MS;
     const due = (at: Date | null, every: number): boolean => at === null || Date.now() - at.getTime() >= every;
     try {
       if (due(s.destinations_at, DESTINATIONS_EVERY)) {
-        const places = await this.gateway.call(code, 'destinations', signal, (p, o) => p.destinations(o));
+        const places = await this.gateway.call(code, 'destinations', scope, (p, o) => p.destinations(o));
         await this.store.saveDestinations(code, places);
         result.destinations = places.length;
       }
       if (s.environment !== 'production') return result;
-      if (due(s.bookings_at, BOOKINGS_EVERY)) result.bookings = await this.bookings(code, s, signal);
+      if (due(s.bookings_at, BOOKINGS_EVERY)) result.bookings = await this.bookings(code, s, scope);
       const { rows } = await sql<{ id: string }>`
         SELECT id FROM outbound.provider_product WHERE provider = ${code} AND checked_at < now() - interval '24 hours' ORDER BY checked_at LIMIT ${MAX_PRODUCTS}`.execute(this.db);
       for (const { id } of rows) {
         if (signal.aborted || Date.now() > until) return { ...result, stopped: 'budget' };
-        await this.store.refreshProduct(code, id, signal, false);
+        await this.store.refreshProduct(code, id, scope, false);
         result.products += 1;
       }
     } catch (err) {
@@ -90,19 +92,18 @@ export class ProviderSyncHandler implements JobHandler<'provider-sync'>, OnModul
   }
 
   /** Yeni satış bildirimi sayısı. Sayfa sınırına takılırsa son görülen olaydan sürer. */
-  private async bookings(code: OfferProviderCode, s: ProviderSettings, signal: AbortSignal): Promise<number> {
+  private async bookings(code: OfferProviderCode, s: ProviderSettings, scope: CallScope): Promise<number> {
     const started = new Date();
     let from: BookingFrom = { since: new Date(s.bookings_at === null ? started.getTime() - BOOKINGS_FIRST : s.bookings_at.getTime() - HOUR) };
     let added = 0;
     let reached: Date | null = null;
     for (let page = 0; page < MAX_PAGES; page++) {
       const where: BookingFrom = from;
-      const { events, next }: BookingPage = await this.gateway.call(code, 'bookings', signal, (p, o) => p.bookings(where, o));
+      const { events, next }: BookingPage = await this.gateway.call(code, 'bookings', scope, (p, o) => p.bookings(where, o));
       for (const e of events) {
-        const { rows } = await sql<{ added: boolean }>`
-          SELECT outbound.record_provider_booking(${code}, ${e.ref}, ${e.event}, ${e.productCode}, ${e.travelDate}::date, ${e.campaign}, ${e.at}) AS added`.execute(this.db);
-        if (rows[0]?.added === true) added += 1;
-        if (reached === null || e.at > reached) reached = e.at;
+        if (await this.booking(code, e)) added += 1;
+        // Sağlayıcının ileri tarihli saati sonraki sorguları durdurmasın.
+        if (e.at <= started && (reached === null || e.at > reached)) reached = e.at;
       }
       if (next === null) {
         reached = started;
@@ -112,5 +113,19 @@ export class ProviderSyncHandler implements JobHandler<'provider-sync'>, OnModul
     }
     await sql`UPDATE outbound.provider SET bookings_at = ${reached ?? started} WHERE code = ${code}`.execute(this.db);
     return added;
+  }
+
+  /** Veritabanının kabul etmediği tek bir bildirim atlanır ve loglanır; sayfanın gerisi yazılır (EXT-02, RES-01). */
+  private async booking(code: OfferProviderCode, e: ProviderBookingEvent): Promise<boolean> {
+    try {
+      const { rows } = await sql<{ added: boolean }>`
+        SELECT outbound.record_provider_booking(${code}, ${e.ref}, ${e.event}, ${e.productCode}, ${e.travelDate}::date, ${e.campaign}, ${e.at}) AS added`.execute(this.db);
+      return rows[0]?.added === true;
+    } catch (err) {
+      const sqlState = (err as { code?: unknown }).code;
+      if (typeof sqlState !== 'string' || !/^2[23]/.test(sqlState)) throw err;
+      this.logger.warn({ event: 'provider.booking_skipped', provider: code, sqlState });
+      return false;
+    }
   }
 }

@@ -157,7 +157,9 @@ function Alerts({ report: r }: { report: AdminReport }) {
   const d = p.detail;
   return (
     <Card title={d.alerts}>
-      {r.alerts.length === 0 ? <p className="text-sm text-fu-body">{d.alertsNone}</p> : r.alerts.map((x) => <FieldRow key={x.kind} label={d.alertKinds[x.kind]} value={time(x.at)} />)}
+      {r.alerts.length === 0 ? <p className="text-sm text-fu-body">{d.alertsNone}</p> : r.alerts.map((x) => (
+        <FieldRow key={x.kind} label={d.alertKinds[x.kind]} value={x.state === 'sent' ? time(x.at) : <span className={x.state === 'failed' ? 'text-fu-negative-text' : undefined}>{d.alertStates[x.state]} · {time(x.at)}</span>} />
+      ))}
       <p className="ig-muted mt-3 text-xs">{d.alertsLead}</p>
     </Card>
   );

@@ -90,7 +90,7 @@ export class OutboundDomainsController {
   async domains(@Query() raw: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
     const errors: FieldError[] = [];
     const q = searchQuery(raw, errors)?.toLowerCase();
-    const purpose = enumQuery(raw, 'purpose', ['direct', 'affiliate', 'both'] as const, errors);
+    const purpose = enumQuery(raw, 'purpose', ['direct', 'affiliate', 'both', 'channel'] as const, errors);
     const state = enumQuery(raw, 'state', ['approved', 'revoked', 'not_approved'] as const, errors);
     const limit = limitQuery(raw, errors);
     const cursor = cursorQuery(raw, errors);

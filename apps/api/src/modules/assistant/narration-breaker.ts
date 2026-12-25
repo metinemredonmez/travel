@@ -3,6 +3,8 @@
 // - Durum veritabanındadır: önbellek boşalınca kapanmaz. Okunamazsa açık sayılır.
 // - Sayaçlar Valkey'de, 5 dakikalık 12 kova. Anahtar dönemi (`epoch`) taşır: kapatılınca sayım baştan başlar, önceki dönemin retleri
 //   yeni dönemi açamaz.
+// - Yalnız modelin yeni ürettiği anlatım sayılır: önbellekten gelen oranı seyreltmez. Aynı planın reddi aynı kişi için saatte bir kez
+//   sayılır: tek kişi aynı planı yineleyerek anlatımı herkese kapatamaz (0084 incelemesi; RES-01, BUS-05).
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'kysely';
 import { BREAKER } from '../../platform/ai-status.js';
@@ -42,13 +44,14 @@ export class NarrationBreaker {
     }
   }
 
-  /** Bir anlatımın sonucunu sayar, oran aşıldıysa açar. Hata anlatımı bozmaz. */
-  async count(rejected: boolean, now: number): Promise<void> {
+  /** Bir anlatımın sonucunu sayar, oran aşıldıysa açar. `sample`: reddedilen plan ve kişi. Hata anlatımı bozmaz. */
+  async count(rejected: boolean, now: number, sample: string): Promise<void> {
     try {
       const state = await this.state();
       if (state === undefined || state.open) return;
       const bucket = Math.floor(now / BUCKET_MS);
       const ttl = (WINDOW_BUCKETS + 2) * BUCKET_MS;
+      if (rejected && !(await this.kv.setIfAbsent(`ainarr:x:${state.epoch}:${sample}`, '1', WINDOW_BUCKETS * BUCKET_MS))) return;
       const key = (kind: 'n' | 'r', b: number) => `ainarr:${kind}:${state.epoch}:${b}`;
       await this.kv.increment(key('n', bucket), ttl);
       if (!rejected) return;

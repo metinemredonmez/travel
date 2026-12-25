@@ -153,11 +153,14 @@ test('silme talebi (AC1, AC3; SES-04, AUT-05): yeniden doğrulama; 202 ve tarih;
   assert.equal((await me(second)).status, 401);
   assert.equal((await me(other.client)).status, 200);
   // Hesap sahibine güvenlik iletisi (tarih ve geri alma yolu), olay ve denetim; kimlik log'a değil denetime.
-  const mails = await asOwner<{ category: string; payload: { effectiveAt: string } }>(
+  const mails = await asOwner<{ category: string; payload: { effectiveAt: string; requestId: string } }>(
     "SELECT category, payload FROM notifications.email_outbox WHERE to_address = $1 AND template_code = 'account_deletion_scheduled'",
     [email('req-org')],
   );
   assert.deepEqual(mails.map((m) => [m.category, m.payload.effectiveAt]), [['security', r.body.deletionScheduledAt]]);
+  // İleti talebe bağlıdır: talep geri alınınca bekleyen ileti gönderilmez (ACC-05, BUS-05).
+  const live = () => countOf('SELECT 1 WHERE identity.deletion_notice_is_live($1::uuid)', [mails[0]?.payload.requestId]);
+  assert.equal(await live(), 1);
   assert.equal(
     await countOf("SELECT 1 FROM platform.audit_log WHERE action = 'identity.user.delete_request' AND actor_id = $1 AND outcome = 'success'", [org.id]),
     1,
@@ -190,6 +193,7 @@ test('silme talebi (AC1, AC3; SES-04, AUT-05): yeniden doğrulama; 202 ve tarih;
   assert.equal(restored.status, 200, JSON.stringify(restored.body));
   assert.deepEqual(validate('#/components/schemas/User', restored.body), []);
   assert.deepEqual([restored.body.status, restored.body.deletionScheduledAt], ['active', null]);
+  assert.equal(await live(), 0);
   assert.equal((await call('GET', `/v1/trips/${trip.id}`, third)).status, 200);
   const twice = await restoreMe(third);
   assert.deepEqual([twice.status, twice.body.code], [409, 'invalid-state']);

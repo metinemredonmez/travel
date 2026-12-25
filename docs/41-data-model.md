@@ -1575,6 +1575,16 @@ Panel kuyruklara (Valkey) bağlanmaz ve gönderim ile analitik tablolarını oku
 - **Bildirim (BUS-05):** `trips.notice_poll_is_open(uuid)`; geç işlenen olay kapanmış oylamayı duyurmaz.
 - Test: `packages/db/test/migrations.int.test.ts` (0073).
 
+##### Kalan panel dilimlerinin güvenlik incelemesi (G-122; 0084; 25.12.2026)
+
+- **İzinli alan adı (EXT-01, BUS-01):** `outbound.allowed_domain.channel` ve `purpose = 'channel'`. `outbound.match_domain` en uzun eşleşmeye bakar: iptal edilmiş alt alan adı, onaylı üst alan adıyla açılmaz. `allowed_domain_suffix_ck` herkese açık uzantıyı (`com.tr`) yasaklar. WhatsApp ve Instagram adresi elle eklenemez (`precondition:link_channel_domain`).
+- **Dört göz (AZ-05):** `identity.admin_still_has_role(kişi, roller)`; `outbound.admin_decide_domain` ve `catalog.admin_decide_revision` onayda isteyenin rolünü yeniden arar (`invalid-state:requester_not_active`).
+- **Yeniden doğrulama (SES-03):** `outbound.admin_update_partner` takip parametresi değişince, `identity.admin_create_beta_invite` her zaman ister.
+- **Uyarılar (LOG-03, RES-01):** `catalog.report_alert` sütunları `mail_ids`, `claimed_at`, `tries`, `delivered_at`. `catalog.claim_report_alerts(bildirim, iletiler)` belge bildiriminde 15 dakikada bir ileti yazdırır, hiç gitmeyen uyarıyı artan aralıkla yeniden verir. Görünümdeki durum: `sent`, `sending`, `failed`.
+- **Davet ve silme iletisi (BUS-05):** `identity.confirm_waitlist_invite(kod)` (eski `waitlist_invite_is_live` kalktı), `identity.return_waitlist_invite(kayıt)`, `identity.deletion_notice_is_live(talep)`.
+- **Maske (LOG-02):** `platform.scrub_reason` jeton, IBAN ve 32 karakterden uzun anahtarı da maskeler (UUID kalır); ayar, sıralama, fiyat, devre kesici, davet notu, hak notu, arama metni ve resmî yazı numarası bu fonksiyondan geçer. Eski satırlar bir kez temizlendi.
+- Test: `packages/db/test/migrations.int.test.ts` (0084).
+
 ##### Tazelik panosu ve haftalık özet (ADM-04, G-36; 0074; 24.12.2026)
 
 - **Tek kaynak:** `catalog.v_freshness`, tesis ve alan başına tek satır: `place_id`, `region_id`, `category`, `place_status`, `field`, `last_verified_at`, `due_at`, `hard_deadline_at`, `state` (`overdue`, `due_soon`, `fresh`), `record_count`, `refreshed_in_draft`. Süreler PRD Ek A.6; `due_soon` son 14 gün. Pano, tesis listesindeki "Güncellik", genel bakıştaki sayı (`platform.admin_overview`) ve haftalık özet aynı satırları okur.
@@ -3060,7 +3070,8 @@ LEFT JOIN (SELECT trip_id, to_member_id AS member_id, sum(amount_kurus) AS recei
 | Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |
 | `domain` | `text` | ✗ | PK; `CHECK (domain ~ '^[a-z0-9.-]+\.[a-z]{2,}$')` | Küçük harf, şemasız |
-| `purpose` | `text` | ✗ | `CHECK IN ('direct','affiliate','both')` | — |
+| `purpose` | `text` | ✗ | `CHECK IN ('direct','affiliate','both','channel')` | `channel`: yalnız tesisin iletişim kanalının bağlantısını açar (0084) |
+| `channel` | `boolean` | ✗ | `CHECK (purpose <> 'channel' OR channel)` | Kanaldan geldi; ayrıca onaylanan kullanımla birlikte durabilir (0084) |
 | `added_by_admin_id` | `uuid` | ✗ | FK | — |
 | `approved_by_admin_id` | `uuid` | ✓ | FK; `CHECK (approved_by_admin_id IS NULL OR approved_by_admin_id <> added_by_admin_id)` | Öneri: dört göz |
 | `created_at`, `revoked_at` | `timestamptz` | ✗/✓ | — | — |

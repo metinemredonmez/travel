@@ -5278,6 +5278,7 @@ paths:
                     alerts:
                       - kind: received
                         at: "2026-12-11T09:31:00Z"
+                        state: sent
                     takedowns: []
                     createdAt: "2026-12-11T09:31:00Z"
                     updatedAt: "2026-12-11T09:40:00Z"
@@ -5375,6 +5376,7 @@ paths:
                 alerts:
                   - kind: received
                     at: "2026-12-11T09:31:00Z"
+                    state: sent
                 takedowns: []
                 createdAt: "2026-12-11T09:31:00Z"
                 updatedAt: "2026-12-11T09:40:00Z"
@@ -5519,6 +5521,7 @@ paths:
                 alerts:
                   - kind: received
                     at: "2026-12-11T09:31:00Z"
+                    state: sent
                 takedowns: []
                 createdAt: "2026-12-11T09:31:00Z"
                 updatedAt: "2026-12-11T09:40:00Z"
@@ -5611,6 +5614,7 @@ paths:
                 alerts:
                   - kind: received
                     at: "2026-12-11T09:31:00Z"
+                    state: sent
                 takedowns: []
                 createdAt: "2026-12-11T09:31:00Z"
                 updatedAt: "2026-12-11T09:40:00Z"
@@ -6806,7 +6810,7 @@ paths:
       operationId: adminUpdatePartner
       tags: [Dış bağlantı]
       summary: Partneri düzenle
-      description: "Alan adı listesi daralırsa listede olmayan bağlantılar pasifleşir; listeye eklenen onaysız alan adı için onay isteği açılır. İfşa metni değişince partnerin bütün bağlantılarında değişir. `trackingQuery: null` takip parametresini kaldırır."
+      description: "Alan adı listesi daralırsa listede olmayan bağlantılar pasifleşir; listeye eklenen onaysız alan adı için onay isteği açılır. İfşa metni değişince partnerin bütün bağlantılarında değişir. `trackingQuery: null` takip parametresini kaldırır. Takip parametresi satışın kime yazılacağını belirler: değişince son 5 dakikada yeniden doğrulama gerekir, yoksa 401 `reauth-required` (25.12.2026)."
       parameters:
         - $ref: "#/components/parameters/PartnerId"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -7263,7 +7267,7 @@ paths:
           description: Kullanım.
           schema:
             type: string
-            enum: [direct, affiliate, both]
+            enum: [direct, affiliate, both, channel]
         - name: state
           in: query
           required: false
@@ -7922,7 +7926,7 @@ paths:
       operationId: adminCreateBetaInvite
       tags: [Kapalı beta]
       summary: Beta davet kodu üret
-      description: "Kod yalnız bu yanıtta döner; anahtarlı özeti (HMAC) ve `BETA-` sonrasındaki ilk dört karakteri saklanır (ACC-03 AC1, AUT-03). Aynı `Idempotency-Key` ile yinelenen istek aynı kodu alır; saklı yanıt şifrelidir. Süre en çok 365 gün."
+      description: "Kod yalnız bu yanıtta döner; anahtarlı özeti (HMAC) ve `BETA-` sonrasındaki ilk dört karakteri saklanır (ACC-03 AC1, AUT-03). Aynı `Idempotency-Key` ile yinelenen istek aynı kodu alır; saklı yanıt şifrelidir. Süre en çok 365 gün. Bir kod 1000 kişiyi içeri alabildiği için son 5 dakikada yeniden doğrulama ister (25.12.2026)."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CsrfHeader"
@@ -7996,9 +8000,10 @@ paths:
         - adminSession: []
       x-identity: admin oturumu (SSO + MFA)
       x-admin-roles: [admin]
+      x-requires-reauth: true
       x-idempotency: required
-      x-rate-limit-class: admin-write
-      x-controls: [AUT-03, LOG-01]
+      x-rate-limit-class: admin-sensitive
+      x-controls: [AUT-03, AZ-05, LOG-01, SES-03]
       x-prd-stories: [ACC-03]
       x-prd-a8: admin
   "/admin/v1/beta-invites/{betaInviteId}":
@@ -11898,7 +11903,7 @@ paths:
       x-identity: admin oturumu (SSO + MFA)
       x-admin-roles: [support, admin]
       x-idempotency: none
-      x-rate-limit-class: admin-sensitive
+      x-rate-limit-class: admin-support-search
       x-controls: [API-02, PRS-01, LOG-01, LOG-02]
       x-prd-stories: [ADM-08]
       x-prd-a8: admin
@@ -16491,10 +16496,10 @@ components:
           description: Aynı tesisin sonuç bekleyen öteki bildirimleri.
         alerts:
           type: array
-          description: Ekibe gönderilen uyarılar; her tür bir kez.
+          description: "Ekibe gönderilen uyarılar; her tür bir satır. Hiçbir iletisi gidemeyen uyarı yeniden yazılır (`failed`)."
           items:
             type: object
-            required: [kind, at]
+            required: [kind, at, state]
             additionalProperties: false
             properties:
               kind:
@@ -16503,6 +16508,9 @@ components:
               at:
                 type: string
                 format: date-time
+              state:
+                type: string
+                enum: [sent, sending, failed]
         takedowns:
           type: array
           description: Bu bildirimle yayından kaldırılan tesisler.
@@ -17262,8 +17270,8 @@ components:
           type: string
         purpose:
           type: string
-          enum: [direct, affiliate, both]
-          description: "`direct`: tesisin kendi bağlantıları; `affiliate`: partner bağlantıları."
+          enum: [direct, affiliate, both, channel]
+          description: "`direct`: tesisin kendi bağlantıları; `affiliate`: partner bağlantıları; `channel`: yalnız tesisin iletişim kanalından gelen bağlantı, elle bağlantı eklenemez."
         state:
           type: string
           enum: [approved, revoked, not_approved]

@@ -13,7 +13,7 @@ import { type CallOptions, NO_META, type OfferProvider, ProviderCallError, type 
 import { ViatorProvider } from './viator.js';
 
 /** Sağlayıcıya hiç gidilmeden dönen nedenler. */
-export type ProviderRefusal = 'disabled' | 'no_key' | 'key_unreadable' | 'waiting' | 'daily_limit' | 'circuit_open';
+export type ProviderRefusal = 'disabled' | 'no_key' | 'key_unreadable' | 'waiting' | 'daily_limit' | 'circuit_open' | 'stale';
 
 export class ProviderUnavailable extends Error {
   constructor(
@@ -43,8 +43,17 @@ export interface ProviderSettings {
   bookings_at: Date | null;
 }
 
+export interface CallScope {
+  environment: OfferEnvironment;
+  signal: AbortSignal;
+  sync: boolean;
+}
+
 /** Devreyi açan hatalar: sağlayıcı ulaşılamaz ya da bozuk. Kimlik, sınır ve istek hataları kendi kuralıyla ele alınır. */
 const OUTAGE: ReadonlySet<ProviderErrorCode> = new Set(['timeout', 'network', 'http_error', 'bad_response', 'too_large']);
+/** Günlük sınırın kendiliğinden yapılan denetimlere (satış bildirimi, ürün durumu) ayrılan payı: panelden arama bu payı harcayamaz (RES-01). */
+const SYNC_SHARE = 0.2;
+export const panelLimit = (dailyLimit: number): number => dailyLimit - Math.ceil(dailyLimit * SYNC_SHARE);
 /** 429 ve 503'te bekleme: sağlayıcının istediği süre, 10 saniye ile 1 saat arasında (belge: başlıksız 429'da 10 sn'den başla). */
 const WAIT = { rate_limited: 10, unavailable: 60 } as const;
 const waitSeconds = (code: keyof typeof WAIT, asked: number | null): number => Math.min(Math.max(asked ?? WAIT[code], 10), 3600);
@@ -80,15 +89,22 @@ export class ProviderGateway {
     return row;
   }
 
-  async call<T>(code: OfferProviderCode, operation: ProviderOperation, signal: AbortSignal, run: (p: OfferProvider, opts: CallOptions) => Promise<ProviderReply<T>>): Promise<T> {
+  /**
+   * `environment`: çağrıyı isteyenin gördüğü ortam. Bu arada panelde değiştiyse çağrı yapılmaz (`stale`): deneme ortamının yanıtı
+   * gerçek ürünün durumu gibi yazılmaz (EXT-02). `sync`: zamanlanmış denetim; günlük sınırın tamamını kullanabilir.
+   */
+  async call<T>(
+    code: OfferProviderCode, operation: ProviderOperation, scope: CallScope, run: (p: OfferProvider, opts: CallOptions) => Promise<ProviderReply<T>>,
+  ): Promise<T> {
     const s = await this.settings(code);
     if (!s.enabled) throw new ProviderUnavailable('disabled');
+    if (s.environment !== scope.environment) throw new ProviderUnavailable('stale');
     const apiKey = this.key(s);
     if (s.blocked_until !== null && s.blocked_until.getTime() > Date.now()) throw new ProviderUnavailable('waiting', s.blocked_until);
     const { rows } = await sql<{ used: number; oldest: Date | null }>`
       SELECT count(*)::integer AS used, min(started_at) AS oldest FROM outbound.provider_call WHERE provider = ${code} AND started_at > now() - interval '24 hours'`.execute(this.db);
     const usage = rows[0] ?? { used: 0, oldest: null };
-    if (usage.used >= s.daily_limit) throw new ProviderUnavailable('daily_limit', usage.oldest === null ? null : new Date(usage.oldest.getTime() + 86_400_000));
+    if (usage.used >= (scope.sync ? s.daily_limit : panelLimit(s.daily_limit))) throw new ProviderUnavailable('daily_limit', usage.oldest === null ? null : new Date(usage.oldest.getTime() + 86_400_000));
     const breaker = this.breaker(code);
     if (!breaker.tryAcquire()) throw new ProviderUnavailable('circuit_open');
 
@@ -96,7 +112,7 @@ export class ProviderGateway {
     let reply: ProviderReply<T> | null = null;
     let failure: ProviderCallError | null = null;
     try {
-      reply = await run(this.providers[code], { apiKey, environment: s.environment, signal });
+      reply = await run(this.providers[code], { apiKey, environment: s.environment, signal: scope.signal });
       breaker.success();
     } catch (err) {
       failure = err instanceof ProviderCallError ? err : new ProviderCallError('bad_response');

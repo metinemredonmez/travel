@@ -277,7 +277,35 @@ test('fiyat, satıştan kalkma ve satış bildirimi panelde görünür; süresi 
   assert.ok((await list<{ operation: string }>(boss, 'provider-calls?operation=price&outcome=ok', 'ProviderCall')).every((c) => c.operation === 'price'));
   problem(await no(boss, 'GET', 'provider-calls?outcome=baska'), 422, 'validation-failed');
 
+  // Bozuk tek bildirim ötekileri durdurmaz; ileri tarihli saat sonraki sorgunun başlangıcını kaydırmaz (EXT-02).
+  stub.bookings = [
+    stubBooking(`y-${run}`, 'CONFIRMATION', '5010P1', null, new Date(Date.now() + 400 * 86_400_000).toISOString()),
+    stubBooking(`z-${run}`, 'CONFIRMATION', '5010P1', null, new Date().toISOString()),
+  ];
+  await asOwner(`UPDATE outbound.provider SET bookings_at = now() - interval '2 days'`);
+  await sync.run('viator', ctx.signal);
+  assert.equal((await provider()).lastErrorCode, null);
+  assert.ok((await list<{ event: string }>(boss, 'provider-bookings', 'ProviderBooking')).length >= 3);
+  const [mark] = await asOwner<{ ok: boolean }>(`SELECT bookings_at <= now() AS ok FROM outbound.provider`);
+  assert.equal(mark?.ok, true);
+
+  // Panelin payı günlük sınırın %80'i: arama dolunca zamanlanmış denetim yine çalışır (RES-01).
+  const used = (await provider()).calls24h;
+  await patch({ dailyLimit: Math.max(10, Math.floor(used / 0.8)) });
+  const limited = await asked(verifier, { kind: 'price', productId: id });
+  assert.deepEqual([limited.status, limited.errorCode], ['failed', 'daily_limit']);
+  await asOwner(`UPDATE outbound.provider SET bookings_at = now() - interval '2 days'`);
+  await sync.run('viator', ctx.signal);
+  assert.ok((await provider()).calls24h > used);
+  await patch({ dailyLimit: 500 });
+
+  // İstekten sonra ortam değiştiyse çağrı yapılmaz: deneme yanıtı gerçek ürünün durumu olamaz.
+  const waiting = await ok<Ask>(verifier, 'POST', 'providers/viator/requests', 'ProviderRequest', { kind: 'price', productId: id }, 202);
+  const before = stub.calls.length;
   await patch({ environment: 'sandbox' });
+  await requests.handle({ providerRequestId: waiting.id }, ctx);
+  const stale = await ok<Ask>(verifier, 'GET', `provider-requests/${waiting.id}`, 'ProviderRequest');
+  assert.deepEqual([stale.status, stale.errorCode, stub.calls.length], ['failed', 'stale', before]);
   problem(await no(editor, 'POST', 'providers/viator/requests', { kind: 'price', productId: id }), 409, 'invalid-state');
   const sandbox = await asked(editor, { kind: 'search', placeId: S.placeAtv, destination: '30002' });
   problem(await no(editor, 'POST', 'provider-products', { requestId: sandbox.id, code: '7020P5', label: 'Deneme' }), 409, 'invalid-state');

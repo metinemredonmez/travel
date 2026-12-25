@@ -254,8 +254,11 @@ test('devre kesici: oran aşılınca açılır, panel nedenini gösterir; kapatm
   assert.deepEqual([start.open, await breaker.open()], [false, false]);
   problem(await no('POST', 'narration-breaker/close', { reason: 'Deneme: zaten kapalı', expectedEpoch: start.epoch }), 409, 'invalid-state');
   const now = Date.now();
-  for (let i = 0; i < 48; i++) await breaker.count(false, now);
-  for (let i = 0; i < 3; i++) await breaker.count(true, now);
+  for (let i = 0; i < 48; i++) await breaker.count(false, now, 'plan');
+  // Aynı kişinin aynı plandaki reddi bir kez sayılır: tek kişi anlatımı herkese kapatamaz (RES-01, BUS-05).
+  for (let i = 0; i < 20; i++) await breaker.count(true, now, 'plan-0');
+  assert.equal(await breaker.open(), false);
+  for (let i = 1; i < 3; i++) await breaker.count(true, now, `plan-${i}`);
   const open = (await ok<Schemas['AiStatus']>('GET', 'status', 'AiStatus')).breaker;
   assert.deepEqual([open.open, open.rejectedCount, open.epoch, await breaker.open()], [true, 3, start.epoch, true]);
   assert.ok((open.sampleCount ?? 0) >= 50);
@@ -268,7 +271,7 @@ test('devre kesici: oran aşılınca açılır, panel nedenini gösterir; kapatm
   assert.deepEqual([closed.open, closed.epoch, closed.closeReason], [false, start.epoch + 1, 'Deneme: istem düzeltildi']);
   assert.equal(await breaker.open(), false);
   // Eski dönemin retleri yeni dönemi açmaz.
-  await breaker.count(true, now);
+  await breaker.count(true, now, 'plan-9');
   assert.equal(await breaker.open(), false);
   assert.equal((await audits('assistant.narration_breaker.close'))[0]?.reason, 'Deneme: istem düzeltildi');
 });

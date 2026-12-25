@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AiServiceUnavailable, type AiServiceClient, type AiUsage, type BudgetReservation } from '../../src/modules/assistant/ai-client.js';
 import { Assistant } from '../../src/modules/assistant/assistant.js';
+import { guestRef, settleStatus } from '../../src/modules/assistant/budget.js';
 import type { AssistantSavedOrigins } from '../../src/modules/assistant/ports.js';
 import type { CatalogRadarReads } from '../../src/modules/catalog/index.js';
 import type { GeoOrigins } from '../../src/modules/geo/index.js';
@@ -272,4 +273,14 @@ test('bütçe (AI-03): her sonuç tek kapanış; ulaşmayan istek bırakılır, 
     await h.assistant.parse(principal, TEXT).catch(() => undefined);
     assert.deepEqual(h.settles, [expected], JSON.stringify(ai).slice(0, 60));
   }
+});
+
+test('defter: jeton sayısı gelmeyen çağrı sıfır maliyet yazılmaz; misafirin sayacı oturuma değil üyeliğe bağlı (AI-03, RES-01)', () => {
+  const usage = (over: Partial<AiUsage>): AiUsage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, llmCalls: 0, ...over });
+  const failed = (u?: AiUsage) => settleStatus(new AiServiceUnavailable('unavailable', 502, 'provider_error', u));
+  assert.deepEqual([failed(), failed(usage({ llmCalls: 1 })), failed(usage({ llmCalls: 1, inputTokens: 900 })), failed(usage({}))], ['unknown', 'unknown', 'error', 'error']);
+  assert.equal(settleStatus(new AiServiceUnavailable('timeout')), 'timeout');
+  assert.equal(settleStatus(new AiServiceUnavailable('unavailable', undefined, undefined, undefined, true)), 'released');
+  assert.equal(guestRef('biber', 'uye-1'), guestRef('biber', 'uye-1'));
+  assert.notEqual(guestRef('biber', 'uye-1'), guestRef('biber', 'uye-2'));
 });

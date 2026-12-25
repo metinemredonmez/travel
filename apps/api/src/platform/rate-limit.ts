@@ -137,7 +137,11 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   radar: { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 300, windowSeconds: 86_400 }], onStoreError: 'deny' },
   'radar-anon': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
   ai: { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
-  'ai-anon': { windows: [{ limit: 3, windowSeconds: 60 }], onStoreError: 'deny' },
+  // Günlük pencere (0084 incelemesi, RES-01): anonim AI payı herkesin ortak havuzudur; tek adres dakikada 3 ile günün payını
+  // bitirebiliyordu. 100, paylaşılan ev ve operatör adresleri düşünülerek seçildi (Varsayım).
+  'ai-anon': { windows: [{ limit: 3, windowSeconds: 60 }, { limit: 100, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  // Geçersiz erişim jetonu olayı (LOG-02, RES-01): adres başına 10 dakikada bir kez yazılır. İsteği sınırlamaz.
+  'token-rejected': { windows: [{ limit: 1, windowSeconds: 600 }], onStoreError: 'allow', keyBy: 'ip' },
   vote: { windows: [{ limit: 30, windowSeconds: 60 }], onStoreError: 'deny' },
   expense: { windows: [{ limit: 30, windowSeconds: 60 }], onStoreError: 'deny' },
   'payout-view': { windows: [{ limit: 20, windowSeconds: 3_600 }], onStoreError: 'deny' },
@@ -226,6 +230,9 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'admin-write': { windows: [{ limit: 60, windowSeconds: 60 }], onStoreError: 'deny' },
   // Yeniden doğrulama isteyen işlemler: dakikada 10 (43-api §10, Varsayım).
   'admin-sensitive': { windows: [{ limit: 10, windowSeconds: 60 }], onStoreError: 'deny' },
+  // Destekte kişi arama (ADM-08; API-02, LOG-03): bir adresin üye olup olmadığını söyler. Günlük tavan toplu taramayı keser,
+  // aşım güvenlik olayı yazar. 200 Varsayım.
+  'admin-support-search': { windows: [{ limit: 10, windowSeconds: 60 }, { limit: 200, windowSeconds: 86_400 }], onStoreError: 'deny' },
   // Dış sağlayıcıdan istek (ADM-18, RES-01): her istek sağlayıcının kotasından düşer. Sağlayıcının günlük sınırını worker ayrıca
   // uygular (0077 `daily_limit`). Değerler Varsayım.
   'admin-provider': { windows: [{ limit: 20, windowSeconds: 60 }, { limit: 200, windowSeconds: 3_600 }], onStoreError: 'deny' },
@@ -361,6 +368,20 @@ export class RateLimiter {
     throw new ProblemException(Problems.captchaRequired(pending.limitClass, pending.headers));
   }
 
+  /**
+   * Geçersiz erişim jetonu (SES-01): olay, istek hız sınırından geçtikten sonra ve adres başına 10 dakikada bir kez yazılır.
+   * Kimliksiz biri uydurma jetonlarla güvenlik kaydını dolduramaz (LOG-02).
+   */
+  async noteRejectedToken(reason: string, address: string | undefined): Promise<void> {
+    try {
+      if (!(await this.consume('token-rejected', `ip:${normalizeIp(address) ?? 'unknown'}`)).allowed) return;
+    } catch (err) {
+      this.logger.error({ event: 'ratelimit.store_unavailable', limitClass: 'token-rejected', err: (err as Error).name });
+      return;
+    }
+    void this.security.emit({ type: 'auth.token.rejected', severity: 'low', decision: 'deny', reasonCode: reason, actor: { kind: 'anonymous' } });
+  }
+
   /** Bir istek sayar. Depoya ulaşılamazsa hata fırlatır; karar çağırana aittir. */
   async consume(limitClass: string, subject: string, nowMs = Date.now()): Promise<RateDecision> {
     const policy = this.policies[limitClass];
@@ -434,6 +455,7 @@ export class RateLimitGuard implements CanActivate {
     // AUT-02: CAPTCHA'lı sınıfta aşım burada ertelenir; token CSRF ve gövde doğrulandıktan sonra CaptchaGuard'da
     // değerlendirilir (reddedilecek bir istek token harcamasın).
     await this.limiter.enforce(limitClass, subject, actorOf(p), res, { defer: req });
+    if (req.bearerRejected !== undefined) await this.limiter.noteRejectedToken(req.bearerRejected, clientIp(req));
     return true;
   }
 }

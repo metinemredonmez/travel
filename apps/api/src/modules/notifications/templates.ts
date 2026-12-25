@@ -165,6 +165,7 @@ const dailyDigest: Renderer = (payload, _secret, ctx) => {
  * Hesap silme planlandı (ACC-05; güvenlik iletisi). Kalıcı silme anı İstanbul saatiyle; geri alma yolu. Talebi sahibi
  * yapmadıysa (oturumu ele geçirilmiş) bu ileti tek uyarıdır, bu yüzden pazarlama iletisi değil, güvenlik kategorisidir.
  */
+export const ACCOUNT_DELETION_TEMPLATE = 'account_deletion_scheduled';
 const ACCOUNT_DELETION_DATE = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'long', timeStyle: 'short' });
 const accountDeletionScheduled: Renderer = (payload, _secret, ctx) => {
   const raw = typeof payload.effectiveAt === 'string' ? payload.effectiveAt : '';

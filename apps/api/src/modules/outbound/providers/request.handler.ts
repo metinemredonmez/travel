@@ -3,10 +3,10 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../../platform/database.js';
-import { type OfferProviderCode, placeCampaign } from '../../../platform/offer-providers.js';
+import { type OfferEnvironment, type OfferProviderCode, placeCampaign } from '../../../platform/offer-providers.js';
 import { DATABASE } from '../../../platform/tokens.js';
 import { type JobContext, type JobHandler, JobRegistry, PermanentJobError } from '../../../platform/worker/jobs.js';
-import { ProviderGateway, ProviderUnavailable } from './gateway.js';
+import { type CallScope, ProviderGateway, ProviderUnavailable } from './gateway.js';
 import { ProviderCallError, type ProviderItem } from './provider.js';
 import { ProviderStore } from './store.js';
 
@@ -18,6 +18,7 @@ interface RequestRow {
   id: string;
   provider: OfferProviderCode;
   kind: 'connect' | 'search' | 'price';
+  environment: OfferEnvironment;
   place_id: string | null;
   product_id: string | null;
   term: string | null;
@@ -43,22 +44,23 @@ export class ProviderRequestHandler implements JobHandler<'provider-request'>, O
   async handle(data: { providerRequestId: string }, ctx: Pick<JobContext, 'signal'>): Promise<void> {
     if (!UUID_PATTERN.test(data.providerRequestId ?? '')) throw new PermanentJobError('invalid_job_data');
     const { rows } = await sql<RequestRow>`
-      SELECT id, provider, kind, place_id, product_id, term, destination, created_at < now() - make_interval(mins => ${STALE_MINUTES}) AS stale
+      SELECT id, provider, kind, environment, place_id, product_id, term, destination, created_at < now() - make_interval(mins => ${STALE_MINUTES}) AS stale
         FROM outbound.provider_request WHERE id = ${data.providerRequestId}::uuid AND status = 'queued'`.execute(this.db);
     const r = rows[0];
     if (r === undefined) return;
     if (r.stale) return this.fail(r.id, 'stale');
+    const scope: CallScope = { environment: r.environment, signal: ctx.signal, sync: false };
     try {
       if (r.kind === 'connect') {
-        const places = await this.gateway.call(r.provider, 'destinations', ctx.signal, (p, o) => p.destinations(o));
+        const places = await this.gateway.call(r.provider, 'destinations', scope, (p, o) => p.destinations(o));
         await this.store.saveDestinations(r.provider, places);
         await this.done(r, places.length, null);
       } else if (r.kind === 'search') {
-        const found = await this.gateway.call(r.provider, 'search', ctx.signal, (p, o) =>
+        const found = await this.gateway.call(r.provider, 'search', scope, (p, o) =>
           p.search({ term: r.term, destination: r.destination ?? '', campaign: placeCampaign(r.place_id ?? '') }, o));
         await this.done(r, found.total, found.items);
       } else {
-        await this.store.refreshProduct(r.provider, r.product_id ?? '', ctx.signal, true);
+        await this.store.refreshProduct(r.provider, r.product_id ?? '', scope, true);
         await this.done(r, null, null);
       }
     } catch (err) {

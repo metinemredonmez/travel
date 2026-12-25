@@ -13,6 +13,7 @@ import { AI_PURPOSES, BREAKER } from '../../../platform/ai-status.js';
 import type { CursorCodec } from '../../../platform/cursor.js';
 import type { Db } from '../../../platform/database.js';
 import { type FieldError, ProblemException, Problems } from '../../../platform/problem.js';
+import { isDay } from '../../../platform/text.js';
 import { AllowedQuery } from '../../../platform/query-params.js';
 import { AI_BUDGET_CLOSED, parseSetting, SETTING_DEFAULTS } from '../../../platform/runtime-settings.js';
 import { DATABASE } from '../../../platform/tokens.js';
@@ -164,6 +165,10 @@ export function priceErrors(b: Pick<Schemas['AiPriceInput'], 'sourceUrl' | 'veri
   if (url === null || url.protocol !== 'https:' || url.username !== '' || url.password !== '' || !url.hostname.includes('.') || /\s/.test(b.sourceUrl)) {
     errors.push({ pointer: '/sourceUrl', code: 'format', detail: 'Fiyatın görüldüğü https adresi yazılmalıdır; kullanıcı adı ve parola içeremez.' });
   }
+  if (!isDay(b.verifiedOn)) {
+    errors.push({ pointer: '/verifiedOn', code: 'format', detail: 'Takvimde olan bir gün yazılmalıdır.' });
+    return errors;
+  }
   const age = (Date.parse(today) - Date.parse(b.verifiedOn)) / DAY_MS;
   if (age < 0) errors.push({ pointer: '/verifiedOn', code: 'max', detail: 'Gelecekteki bir gün yazılamaz.' });
   else if (!(age <= MAX_PRICE_AGE_DAYS)) errors.push({ pointer: '/verifiedOn', code: 'min', detail: `Fiyat en çok ${MAX_PRICE_AGE_DAYS} gün önce doğrulanmış olabilir; kaynağa yeniden bakın.` });
@@ -282,7 +287,7 @@ export class AiController {
         work: async (trx, session, m) => {
           await sql`SELECT assistant.admin_add_price(${session}::uuid, ${id}::uuid, ${body.provider}, ${body.model}, ${body.modelVersion}, ${body.inputMicrosPerMtok}::bigint,
                 ${body.outputMicrosPerMtok}::bigint, ${body.cacheReadMicrosPerMtok}::bigint, ${body.cacheWriteMicrosPerMtok}::bigint, ${body.regionMultiplier}::numeric,
-                ${body.sourceUrl}, ${body.verifiedOn}::date::timestamp AT TIME ZONE 'Europe/Istanbul', ${body.replacesPriceId}::uuid, ${reason},
+                ${new URL(body.sourceUrl).href}, ${body.verifiedOn}::date::timestamp AT TIME ZONE 'Europe/Istanbul', ${body.replacesPriceId}::uuid, ${reason},
                 ${m.requestId}, ${m.peerIp}::inet)`.execute(trx);
           const [price] = await this.readPrices(id, trx);
           if (price === undefined) throw new ProblemException(Problems.notFound());

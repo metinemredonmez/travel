@@ -9,21 +9,42 @@ import { Icons } from '@/components/ingot/shell/kit';
 import { ApiError } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
+/** Yeniden doğrulamanın durumu: `ask` kimliği ister; `watch` sunucu "süre doldu" derse düğmeyi yeniden doğrulamaya çevirir. */
+export function useVerified() {
+  const session = useSession();
+  const [expired, setExpired] = useState(false);
+  const until = session.me?.reauthValidUntil ?? null;
+  const ask = () =>
+    void session.reauth().then((ok) => {
+      if (ok) setExpired(false);
+    });
+  const watch = async <T,>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (err) {
+      if (err instanceof ApiError && (err.problem?.code ?? err.kind) === 'reauth-required') setExpired(true);
+      throw err;
+    }
+  };
+  return { verified: !expired && until !== null && Date.parse(until) > Date.now(), ask, watch };
+}
+
+export function VerifyNote() {
+  const { m } = useCatalog();
+  return <p className="flex items-center gap-2 text-sm text-fu-body"><Icons.Shield size={16} />{m.command.reauthNeeded}</p>;
+}
+
 export function SecureDialog<T>({ title, body, confirm, danger = false, reason, disabled = false, reauth = true, work, onDone, onConflict, onClose, children }: {
   title: string; body: ReactNode; confirm: string; danger?: boolean; reason?: ReasonInput; disabled?: boolean; reauth?: boolean;
   work: (reason: string) => Promise<T>; onDone: (result: T) => void; onConflict?: () => void; onClose: () => void; children?: ReactNode;
 }) {
   const { m } = useCatalog();
-  const session = useSession();
   const write = useWrite();
-  const [expired, setExpired] = useState(false);
-  const until = session.me?.reauthValidUntil ?? null;
-  const verified = !reauth || (!expired && until !== null && Date.parse(until) > Date.now());
+  const auth = useVerified();
+  const verified = !reauth || auth.verified;
   const send = (text: string) => {
     if (!verified) {
-      void session.reauth().then((ok) => {
-        if (ok) setExpired(false);
-      });
+      auth.ask();
       return;
     }
     let conflict = false;
@@ -31,11 +52,9 @@ export function SecureDialog<T>({ title, body, confirm, danger = false, reason, 
     void write
       .run(async () => {
         try {
-          out.value = await work(text);
+          out.value = await auth.watch(() => work(text));
         } catch (err) {
-          const code = err instanceof ApiError ? (err.problem?.code ?? err.kind) : '';
-          if (code === 'reauth-required') setExpired(true);
-          conflict = code === 'version-conflict';
+          conflict = err instanceof ApiError && (err.problem?.code ?? err.kind) === 'version-conflict';
           throw err;
         }
       })
@@ -50,7 +69,7 @@ export function SecureDialog<T>({ title, body, confirm, danger = false, reason, 
       {...(reason === undefined ? {} : { reason })} onConfirm={send} onClose={onClose}
     >
       {children}
-      {!verified && <p className="flex items-center gap-2 text-sm text-fu-body"><Icons.Shield size={16} />{m.command.reauthNeeded}</p>}
+      {!verified && <VerifyNote />}
     </ConfirmDialog>
   );
 }

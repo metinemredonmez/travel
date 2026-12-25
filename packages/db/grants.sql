@@ -430,7 +430,7 @@ GRANT EXECUTE ON FUNCTION notifications.notice_recipient_email(uuid, uuid) TO ap
 GRANT EXECUTE ON FUNCTION catalog.freshness_digest(), identity.admin_digest_recipients() TO app_worker;
 -- Bildirim kuyruğu (0078, ADM-06): worker süresi yaklaşan bildirimleri fonksiyonla alır (kimlik ve süre; metin ve tesis adı yok), alıcıları
 -- ve bildirimin hâlâ açık olduğunu sorar; kapanan bildirimin sahibini yalnız sonuç haberi için görür.
-GRANT EXECUTE ON FUNCTION catalog.claim_report_alerts(uuid), catalog.report_is_open(uuid), catalog.notice_report(uuid),
+GRANT EXECUTE ON FUNCTION catalog.claim_report_alerts(uuid, uuid[]), catalog.report_is_open(uuid), catalog.notice_report(uuid),
   identity.admin_report_recipients() TO app_worker;
 -- Teslim anında güncel üyelik (D2-02, BUS-05): e-posta ve push gönderilmeden hemen önce alıcının planı yeniden sorulur.
 GRANT EXECUTE ON FUNCTION notifications.recipient_active_trips(uuid, uuid, uuid[]) TO app_worker;
@@ -650,7 +650,9 @@ GRANT EXECUTE ON FUNCTION assistant.admin_add_price(uuid, uuid, text, text, text
 GRANT SELECT ON platform.integration_state, platform.v_admin_security_event TO app_admin;
 GRANT EXECUTE ON FUNCTION platform.record_admin_integrations(uuid, jsonb) TO app_admin;
 -- Davetin kodunu ve e-postasını worker yazar (0079): adresi yalnız davet anında, tek kayıt için görür.
-GRANT EXECUTE ON FUNCTION identity.claim_waitlist_invite(uuid, bytea, text), identity.waitlist_invite_is_live(uuid) TO app_worker;
+GRANT EXECUTE ON FUNCTION identity.claim_waitlist_invite(uuid, bytea, text), identity.confirm_waitlist_invite(uuid) TO app_worker;
+-- Silme bildirimi gönderilmeden hemen önce talebin hâlâ beklediği sorulur (0084).
+GRANT EXECUTE ON FUNCTION identity.deletion_notice_is_live(uuid) TO app_worker;
 -- Davet kodu iletinin şifreli yükünde gider (KEY-01). Worker bu sütunları zaten güncelleyebiliyordu; ekleme hakkı yeni bilgi açmaz.
 GRANT INSERT (secret_payload_ciphertext, secret_wrapped_dek, secret_key_version) ON notifications.email_outbox TO app_worker;
 -- Destek görünümü (0080, ADM-08; AZ-04, API-02, LOG-01): kullanıcı, plan ve masraf tablolarına yetki yok; yalnız maskeli dönen ve her

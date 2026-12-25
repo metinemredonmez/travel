@@ -95,6 +95,7 @@ test('viatorUrl: yalnız https ve viator.com; benzer ad, port, kullanıcı bilgi
     'https://www.viator.com /', '//www.viator.com/', 'javascript:alert(1)', `https://www.viator.com/${'a'.repeat(2100)}`, 5, null,
   ]) assert.equal(viatorUrl(bad), null, String(bad).slice(0, 60));
   assert.equal(plainText('  a\u200b b ', 10), 'a b');
+  assert.equal(plainText('göl \ud83c kenarı 🏕', 40), 'göl kenarı 🏕', 'eşi olmayan yarım karakter veritabanına gitmez');
   assert.equal(plainText(5, 10), null);
 });
 
@@ -123,6 +124,12 @@ test('ürün, fiyat ve satış olayı: satıştan kalkan ürün, sağlayıcını
   const { value } = await viator.bookings({ since }, opts);
   assert.deepEqual(value.events.map((e) => [e.ref, e.event, e.travelDate, e.campaign]), [['t1', 'confirmation', '2027-02-12', CAMPAIGN], ['t3', 'customer_cancellation', null, null]]);
   assert.equal(value.next, null);
+  // Bizim üretmediğimiz kampanya metni, takvimde olmayan gün ve sınır dışı yıl kayda girmez.
+  stub.bookings = [
+    stubBooking('k1', 'CONFIRMATION', '5010P1', 'ayse@example.test', '2026-12-24T10:00:00Z'), stubBooking('k2', 'CONFIRMATION', '5010P1', null, '+012026-12-24T10:00:00Z'),
+    { ...stubBooking('k3', 'CONFIRMATION', '5010P1', null, '2026-12-24T11:00:00Z'), bookedItem: { productCode: '5010P1', travelDate: '2027-02-30' } },
+  ];
+  assert.deepEqual((await viator.bookings({ since }, opts)).value.events.map((e) => [e.ref, e.travelDate, e.campaign]), [['k1', '2027-02-12', null], ['k3', null, null]]);
   assert.match(String(stub.calls.at(-1)?.query.get('modified-since')), /^2026-12-24T09:00:00/);
 });
 

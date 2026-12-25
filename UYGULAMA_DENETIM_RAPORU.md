@@ -2246,6 +2246,62 @@ Sunucu kodu ve veritabanı değişmedi. Ortam: yerel `api-admin`, PostgreSQL ve 
 - Alan adı isteği, fiyat ve dosya yükleme çekmeceleri kapatılınca yazılanlar sorulmadan silinir.
 - Kaydederken "kayıt bulunamadı" yanıtı gelirse form durur ve nedeni yazar; arkadaki liste kendiliğinden yenilenmez.
 
+---
+
+## 38. Kalan panel dilimlerinin güvenlik incelemesi (G-122; 25.12.2026)
+
+Codex bu bölümü iki turda da yapmamıştı; inceleme bu depoda Claude tarafından yapıldı. Bağımsız bir üçüncü tarafın incelemesi değildir.
+Kapsam: ADM-04, 05, 06, 08, 09, 11, 12, 17 ve 18 uçları, arkasındaki veritabanı fonksiyonları, worker işleri ve panel ekranları.
+Ortam: yerel `api`, `api-admin`, worker, PostgreSQL ve Valkey. Üretim sunucusuna ve üçüncü taraflara istek atılmadı.
+
+Oturumsuz birinin veri okuyabildiği ya da değiştirebildiği bir açık bulunmadı. Oturumsuz etkisi olan üç bulgu yalnız gürültü ya da ortak payın tükenmesiydi (GJ-03, GJ-06, GJ-09).
+
+### Doğrulanmış
+
+**Güvenlik bulguları (hepsi düzeltildi, testli; migration 0084):**
+
+| No | Bulgu ve ön koşul | Sınıf | CVSS 3.1 / 4.0 | Düzeltme | Kanıt |
+|---|---|---|---|---|---|
+| GJ-01 | Bir tesisin web sitesi, WhatsApp ya da Instagram kanalından gelen alan adı, ayrı onay olmadan elle eklenen bağlantılara da açılıyordu | EXT-01, BUS-01; CWE-601 | 4.2 `AV:N/AC:H/PR:H/UI:R/S:U/C:N/I:H/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:P/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N` | Yeni kullanım türü `channel`: yalnız kanalın kendi bağlantısını açar; WhatsApp ve Instagram elle hiç eklenemez | `migrations.int` (0084); `admin-outbound.int` |
+| GJ-02 | İptal edilen alt alan adı, üst alan adı onaylıysa açık kalıyordu; `com.tr` gibi uzantı kanal yolundan izinli olabiliyordu | EXT-01; CWE-183 | 4.2 `AV:N/AC:H/PR:H/UI:R/S:U/C:N/I:H/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:P/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N` | En uzun eşleşme geçerlidir; uzantı veritabanı kısıtıyla yasak | `migrations.int` (0084) |
+| GJ-03 | Herkese açık belge bildirimi her seferinde bütün ekibe e-posta yazıyordu | RES-01, LOG-03; CWE-799 | 5.3 `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L`; `AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | 15 dakikada en çok bir ileti; aradakiler tek iletide birleşir. Resmî yazı hiç beklemez | `admin-reports.int`; `migrations.int` (0084) |
+| GJ-04 | Alan adı ya da tesis değişikliği isteyenin rolü alındıktan sonra da onaylanabiliyordu | AZ-05; CWE-863 | 2.0 `AV:N/AC:H/PR:H/UI:R/S:U/C:N/I:L/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N` | Onay anında isteyen yeniden denetlenir; ret serbesttir | `admin-outbound.int`; `migrations.int` (0084) |
+| GJ-05 | Partnerin takip kodunu değiştirmek (satışın kime yazılacağı) ve 1000 kişilik davet kodu üretmek yeniden doğrulama istemiyordu | SES-03, AZ-05; CWE-306 | 4.4 `AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:H/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N` | İkisi de son 5 dakikada yeniden doğrulama ister | `admin-outbound.int`; `admin-beta.int` |
+| GJ-06 | Uydurma jetonla gelen her istek güvenlik kaydına satır yazıyordu; hız sınırından önce | LOG-02, RES-01; CWE-779 | 5.3 `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L`; `AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | Olay hız sınırından sonra, adres başına 10 dakikada bir yazılır | `mobile-sessions.int` |
+| GJ-07 | Gerekçe ve notların bir bölümü (ayar, fiyat, davet notu, resmî yazı numarası, arama metni) maskelenmeden saklanıyordu; maske IBAN ve uzun anahtarı tanımıyordu | LOG-02; CWE-532 | 2.4 `AV:N/AC:L/PR:H/UI:R/S:U/C:L/I:N/A:N`; `AV:N/AC:L/AT:N/PR:H/UI:P/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N` | Bütün yazma yerleri aynı maskeyi kullanır; eski kayıtlar bir kez temizlendi | `migrations.int` (0084) |
+| GJ-08 | Tek kişi aynı planı yineleyip reddettirerek yapay zekâ anlatımını herkese kapatabiliyordu; misafir yeni oturum açarak günlük sayacını sıfırlıyordu | RES-01, BUS-05, AI-03; CWE-770 | 4.3 `AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:L`; `AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | Aynı kişinin aynı plandaki reddi saatte bir sayılır; misafirin sayacı üyeliğe bağlı | `admin-ai.int`; `assistant.unit` |
+| GJ-09 | Anonim yapay zekâ payı herkesin ortak havuzu; tek adres günün payını bitirebiliyordu | RES-01, AI-03; CWE-770 | 5.3 `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L`; `AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | Adres başına günde 100 (Varsayım) | `runtime-settings.unit`; `migrations.int` (0084, kayıtlı ayar) |
+| GJ-10 | Bekleme listesi daveti, gönderen yöneticinin yetkisi alındıktan sonra da gidiyordu | AZ-05, BUS-05; CWE-863 | 2.0 `AV:N/AC:H/PR:H/UI:R/S:U/C:N/I:L/A:N`; `AV:N/AC:L/AT:P/PR:H/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N` | Gönderimden hemen önce denetlenir; kod iptal olur, kişi yeniden bekler | `admin-beta.int`; `migrations.int` (0084) |
+| GJ-11 | Sağlayıcıda ortam değişirken bekleyen istek deneme ortamının yanıtını gerçek ürüne yazabiliyordu; panel aramaları günlük sınırı bitirip satış denetimini durdurabiliyordu | EXT-02, RES-01; CWE-367 | 3.3 `AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:L/A:L`; `AV:N/AC:L/AT:P/PR:H/UI:N/VC:N/VI:L/VA:L/SC:N/SI:N/SA:N` | Çağrı isteğin ortamıyla yapılır, değiştiyse yapılmaz; günlük sınırın %20'si denetimlere ayrılır | `admin-providers.int` |
+
+**Sağlamlık düzeltmeleri (tek başına saldırı etkisi gösterilemediği için puan verilmedi):**
+
+- **GJ-12, kaybolan uyarı (LOG-03):** hiçbir alıcıya gidemeyen süre uyarısı bir daha yazılmıyordu. Artık 15 dakikadan başlayan aralıklarla yeniden yazılır; bildirim ekranı "Gönderilemedi" der.
+- **GJ-13, hesap silme iletisi (ACC-05, BUS-05):** talep geri alındıktan sonra bekleyen "hesabınız silinecek" iletisi gidebiliyordu. Gönderimden hemen önce talep yeniden okunur.
+- **GJ-14, kapanmış bildirim (BUS-05):** yayından kaldırma, sonuçlanmış bildirime bağlanabiliyordu.
+- **GJ-15, sağlayıcı verisi (EXT-02):** takvimde olmayan gün, sınır dışı yıl, eşi olmayan yarım karakter ve tanımadığımız kampanya metni bütün satış denetimini durdurabiliyordu. Bozuk kayıt atlanır, gerisi yazılır.
+- **GJ-16, AI defteri (AI-03):** sağlayıcı jeton sayısı vermeden hata dönerse çağrı sıfır maliyet yazılıyordu; artık ayrılan tutar sayılır.
+- **GJ-17, kişi arama (API-02, LOG-03):** destekte e-postayla kişi arama günde 200 ile sınırlandı (Varsayım); aşım güvenlik olayı yazar.
+- **GJ-18, model fiyatı (INP-01):** olmayan gün ve boşluklu adres kabul edilmez.
+
+**Panelde görünen değişiklikler:** alan adı listesinde "Yalnız iletişim kanalı", partner ve davet kodu formunda yeniden doğrulama adımı, bildirim ayrıntısında uyarının durumu, sağlayıcı ayarında %20 payın açıklaması.
+
+**Testler:** API birim ve sözleşme 480/480, veritabanı 108/108, panel 131/131; API entegrasyon 85 dosyanın hepsi geçti (değişen dört test düzeltildikten sonra üç dosya yeniden koştu); lint, sınır denetimi, tip denetimi ve panel derlemesi geçti. Tarayıcı: alan adı çekmecesi, davet kodunun yeniden doğrulaması, gönderilemeyen uyarı, sağlayıcı ve istek sınırı ekranları (`docs/denetim/2026-12-25/guvenlik2-01…03`); konsol ve ağ hatası yok. Partner formunun yeniden doğrulama adımı yalnız API testiyle kanıtlı.
+
+### Test edilmedi
+
+- Üretim sunucusunda hiçbir deneme yapılmadı.
+- Gerçek Viator hesabı ve gerçek dil modeli bağlı değil; ikisi de yerel taklitle denendi.
+- Safari ve Firefox.
+
+### Kalan
+
+- **Yapay zekâ servisinin kendi sınırı:** `ai` servisi, jetondaki en yüksek tutarı biçim olarak denetler ama çağrı sırasında uygulamaz; sınırı `api` tarafındaki rezervasyon tutar. Gerçek model bağlanırken sağlayıcı bağlayıcısı giriş jetonunu ve tutarı da denetlemeli (G-119 ile birlikte).
+- **Servis anahtarının kapsamı:** `api` ile `ai` arasındaki anahtar bütün kapsamlara açık. Bugün anahtarı yalnız `api` taşıdığı için etkisi yok; ikinci bir çağıran eklenirse anahtar başına kapsam gerekir.
+- Hesap silindikten sonra bildirimin serbest metni ve bildirenin anahtarlı özeti kayıtta kalır; saklama süresi kararı bekliyor (G-118) **[HUKUK-UZMAN]**.
+
+---
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

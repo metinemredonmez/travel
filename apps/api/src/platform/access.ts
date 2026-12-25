@@ -43,6 +43,8 @@ declare global {
       principal: Principal;
       /** Authorization başlığı geldi (mobil Bearer); geçersizse 401 yanıtı `WWW-Authenticate: Bearer` taşır. */
       bearerPresent?: boolean;
+      /** Jetonun doğrulanamama nedeni; olayı hız sınırından sonra RateLimitGuard yazar (LOG-02). */
+      bearerRejected?: string;
     }
   }
 }

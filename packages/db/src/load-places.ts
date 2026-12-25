@@ -41,7 +41,7 @@ const clean = (v: unknown): string =>
   typeof v === 'string'
     ? v
         .normalize('NFC')
-        .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ')
+        .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]+/gu, ' ')
         .replace(/\s+/g, ' ')
         .trim()
     : '';

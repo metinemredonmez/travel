@@ -4,7 +4,7 @@
 // - Geçerli fiyat yoksa (ya da `AI_MODEL_ID` verilmemişse) çağrı başlamaz: `price_missing` (ai.price.missing).
 // - Bütçe doluysa `budget_denied` satırı yazılır, çağrı başlamaz: istemciye 503 `budget_exhausted`. Sınırlar panelden gelir
 //   (`ai.budget` ayarı, A-15; ADM-11): değişiklik en geç 30 sn'de geçerli olur, okunamayan ayar hiç çağrı demektir.
-// - Aktör: kullanıcıda `app_user.ai_actor_ref` (port), misafirde oturumdan türetilmiş anahtarlı özet, anonimde istek
+// - Aktör: kullanıcıda `app_user.ai_actor_ref` (port), misafirde plan üyeliğinden türetilmiş anahtarlı özet (yeni oturum açmak sayacı sıfırlamaz), anonimde istek
 //   başına rastgele (maliyet anonim havuzunda; kişi başı sınır hız sınırından). Kullanıcı kimliği deftere girmez.
 // - Kapanış hatası anlatımı ya da ayrıştırmayı bozmaz: satır açık kalır, `ai-ledger-sweep` 2 dakika sonra kapatır.
 import { createHmac, randomUUID } from 'node:crypto';
@@ -162,14 +162,14 @@ export class AiBudget {
       const ref = await this.refs.forUser(p.userId);
       return ref === null ? null : { ref, kind: 'user' };
     }
-    if (p.kind === 'guest') return { ref: guestRef(this.config.identityPepper, p.sessionId), kind: 'guest' };
+    if (p.kind === 'guest') return { ref: guestRef(this.config.identityPepper, p.memberId), kind: 'guest' };
     return { ref: randomUUID(), kind: 'anonymous' };
   }
 }
 
-/** Misafir oturumu başına sabit, kimliğe geri çevrilemeyen defter kimliği (anahtarlı özetin ilk 16 baytı). */
-export function guestRef(pepper: string, sessionId: string): string {
-  const h = createHmac('sha256', pepper).update(`ai-guest\0${sessionId}`).digest('hex');
+/** Misafir üye başına sabit, kimliğe geri çevrilemeyen defter kimliği (anahtarlı özetin ilk 16 baytı). */
+export function guestRef(pepper: string, memberId: string): string {
+  const h = createHmac('sha256', pepper).update(`ai-guest\0${memberId}`).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
@@ -177,5 +177,7 @@ export function guestRef(pepper: string, sessionId: string): string {
 export function settleStatus(err: AiServiceUnavailable): SettleStatus {
   if (err.notSent) return 'released';
   if (err.reason === 'timeout') return 'timeout';
-  return err.usage ? 'error' : 'unknown';
+  // Çağrı yapılmış ama jeton sayısı gelmemişse sağlayıcı yine ücret yazmış olabilir: sıfır maliyet değil, ayrılan tutar sayılır (AI-03).
+  if (!err.usage || (err.usage.llmCalls > 0 && err.usage.inputTokens === 0)) return 'unknown';
+  return 'error';
 }

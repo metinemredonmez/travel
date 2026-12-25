@@ -41,3 +41,9 @@ export function normalizeText(raw: string | null | undefined, rule: TextRule): T
   }
   return { ok: true, value: visible === 0 ? null : text };
 }
+
+/** `YYYY-MM-DD` ve takvimde olan bir gün (30 Şubat değil; INP-01). */
+export function isDay(v: string): boolean {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null;
+  return at !== null && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === v;
+}

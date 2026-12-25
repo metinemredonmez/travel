@@ -15,6 +15,7 @@ const STATE: Record<string, string> = {
   domain_request_rejected: 'Bu istek zaten reddedildi.',
   domain_request_withdrawn: 'Bu istek geri çekildi.',
   domain_revoked: 'Bu alan adı zaten iptal edildi.',
+  requester_not_active: 'İsteği açan kişinin hesabı ya da rolü artık etkin değil; bu istek onaylanamaz. Reddedip etkin bir kişiye yeniden açtırın.',
   link_channel: 'Bu bağlantı tesisin iletişim kanalından gelir; numara, hesap ya da web adresi İletişim sekmesinden değişir.',
   place_archived: 'Arşivlenen tesise bağlantı eklenemez.',
   link_provider: 'Bu bağlantının adresini sağlayıcı verir ve değiştirilemez. Başka bir ürün için Sağlayıcılar sayfasından yeni ürün bağlayın.',

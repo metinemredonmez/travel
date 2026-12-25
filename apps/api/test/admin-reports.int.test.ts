@@ -58,7 +58,7 @@ interface Report {
   id: string; kind: string; placeId: string; placeName: string; placeStatus: string; reason: string | null; description: string | null; reporterKind: string | null;
   reporterRef: string | null; priority: string; status: string; receivedAt: string; slaDueAt: string; slaState: string; assigneeAdminId: string | null;
   assigneeName: string | null; officialReference: string | null; attachmentMediaId: string | null; resolution: string | null; resolutionNote: string | null;
-  resolvedAt: string | null; resolvedByName: string | null; otherOpenReports: number; alerts: { kind: string; at: string }[]; takedowns: { placeId: string; placeStatus: string }[]; version: number;
+  resolvedAt: string | null; resolvedByName: string | null; otherOpenReports: number; alerts: { kind: string; at: string; state: string }[]; takedowns: { placeId: string; placeStatus: string }[]; version: number;
 }
 interface Page<T> { items: T[]; page: { nextCursor: string | null; limit: number } }
 
@@ -398,6 +398,13 @@ test('uyarılar: karar verebilenlere hemen, 12. ve 20. saatte, süre dolunca; bi
   const queued = await asOwner<{ n: number }>(`SELECT count(*)::integer AS n FROM platform.outbox WHERE event_type = 'email.queued' AND aggregate_id = ANY($1::uuid[])`, [all.map((m) => m.id)]);
   assert.equal(queued[0]?.n, 3);
 
+  // Belge bildirimi herkese açıktır: art arda gelenler tek iletide toplanır (RES-01, LOG-03).
+  const flood = [await userReport(S.placeBungalow, 'license'), await userReport(S.placeCamp, 'license')];
+  for (const reportId of flood) await now.handle({ reportId });
+  assert.equal((await mails()).length, 3);
+  assert.deepEqual((await report(license)).alerts.map((a) => [a.kind, a.state]), [['received', 'sending']]);
+  await asOwner(`UPDATE catalog.report SET status = 'rejected', resolution = 'no_action', resolved_at = now(), resolved_by_admin_id = $2 WHERE id = ANY($1::uuid[])`, [flood, moderator.id]);
+
   const notice = await ok<Report>(moderator, 'POST', 'reports', 'AdminReport', official('uyari'), 201);
   await now.handle({ reportId: notice.id });
   await watch.handle();
@@ -438,6 +445,20 @@ test('uyarılar: karar verebilenlere hemen, 12. ve 20. saatte, süre dolunca; bi
   assert.equal(sent.length, 1);
   const after = new Map((await mails()).map((m) => [m.id, [m.status, m.last_error_code]]));
   assert.deepEqual([after.get(byWho('mod')), after.get(byWho('mod2')), after.get(byWho('yon'))], [['sent', null], ['expired', 'scope_lost'], ['expired', 'scope_lost']]);
+
+  // Hiçbir alıcıya gidemeyen uyarı kaybolmaz: panelde görünür, on beş dakika sonra yeniden yazılır.
+  const lost = await ok<Report>(moderator, 'POST', 'reports', 'AdminReport', official('gitmeyen'), 201);
+  await now.handle({ reportId: lost.id });
+  const count = (await mails()).length;
+  await asOwner(`UPDATE notifications.email_outbox SET status = 'failed', attempts = 5 WHERE template_code = 'admin_report_alert' AND payload::text LIKE $1`, [`%${lost.id}%`]);
+  assert.deepEqual((await report(lost.id)).alerts.map((a) => a.state), ['failed']);
+  await watch.handle();
+  assert.equal((await mails()).length, count);
+  await asOwner(`UPDATE catalog.report_alert SET claimed_at = now() - interval '15 minutes' WHERE report_id = $1`, [lost.id]);
+  await asOwner(`UPDATE catalog.report SET created_at = created_at - interval '15 minutes' WHERE id = $1`, [lost.id]);
+  await watch.handle();
+  assert.equal((await mails()).length, count + 2, 'yetkisi kalkan moderatör dışında iki kişi');
+  assert.deepEqual((await report(lost.id)).alerts.map((a) => a.state), ['sending']);
 });
 
 test('sonuç bildiren kişiye uygulama içinde gider; kimliksiz bildirim ve ikinci çalışma satır üretmez (PLC-04, G-05)', async () => {

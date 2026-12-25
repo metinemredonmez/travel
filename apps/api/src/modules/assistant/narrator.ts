@@ -130,7 +130,10 @@ export class PlanNarrator {
     if (!(await this.kv.setIfAbsent(lock, '1', LOCK_TTL_MS))) {
       throw new ProblemException(Problems.rateLimited('ai', { 'Retry-After': String(LOCK_TTL_MS / 1000) }));
     }
-    const cacheKey = `ainarr:c:${digest(narration.facts)}`;
+    const facts = digest(narration.facts);
+    const cacheKey = `ainarr:c:${facts}`;
+    // Anonim ziyaretçinin kimliği aramayla değişir; reddi yalnız plana göre tekilleşir.
+    const sample = `${facts}:${principal.kind === 'anonymous' ? 'anon' : actor}`;
     let source: Source;
     try {
       source = await this.source(principal, cacheKey);
@@ -161,7 +164,7 @@ export class PlanNarrator {
     }, STREAM_MAX_MS);
     stream.open();
     try {
-      const outcome = await this.produce(narration, narrationId, cacheKey, source, AbortSignal.any([stream.signal, cap.signal]));
+      const outcome = await this.produce(narration, narrationId, cacheKey, sample, source, AbortSignal.any([stream.signal, cap.signal]));
       if (stream.signal.aborted) {
         this.logger.log({ event: 'ai.narration.cancelled', narrationId });
         return;
@@ -245,8 +248,8 @@ export class PlanNarrator {
     return { kind: 'call', rsv: budget.reservation };
   }
 
-  private async produce(n: Narration, narrationId: string, cacheKey: string, source: Source, signal: AbortSignal): Promise<Outcome> {
-    if (source.kind === 'cached') return this.check(n, narrationId, cacheKey, source.envelope, true);
+  private async produce(n: Narration, narrationId: string, cacheKey: string, sample: string, source: Source, signal: AbortSignal): Promise<Outcome> {
+    if (source.kind === 'cached') return this.check(n, narrationId, cacheKey, null, source.envelope);
     const rsv = source.rsv;
     let body: unknown;
     try {
@@ -271,16 +274,16 @@ export class PlanNarrator {
       await this.budget.settle(rsv, 'error', envelope.usage, 'model_mismatch', envelope.promptVersion);
       return { kind: 'fallback', reason: 'ai_error', cause: 'model_mismatch' };
     }
-    const outcome = await this.check(n, narrationId, cacheKey, envelope, false);
+    const outcome = await this.check(n, narrationId, cacheKey, sample, envelope);
     const code = outcome.kind === 'fallback' ? outcome.code : undefined;
     await this.budget.settle(rsv, outcome.kind === 'sentences' ? 'ok' : 'rejected_output', envelope.usage, code, envelope.promptVersion);
     return outcome;
   }
 
-  /** Zarfın R1–R4 denetimi; ai reddi de burada sayılır. */
-  private async check(n: Narration, narrationId: string, cacheKey: string, envelope: NarrateEnvelope, fromCache: boolean): Promise<Outcome> {
+  /** Zarfın R1–R4 denetimi; ai reddi de burada sayılır. `sample` yalnız yeni üretilen anlatımda var: önbellekten gelen sayılmaz. */
+  private async check(n: Narration, narrationId: string, cacheKey: string, sample: string | null, envelope: NarrateEnvelope): Promise<Outcome> {
     if (envelope.status === 'rejected') {
-      return this.rejected(narrationId, envelope.layer, envelope.reasons, envelope.sentenceIndex, [], envelope);
+      return this.rejected(narrationId, envelope.layer, envelope.reasons, envelope.sentenceIndex, [], envelope, sample);
     }
     const sources = sourceNumbers(n);
     const texts: string[] = [];
@@ -288,20 +291,22 @@ export class PlanNarrator {
     for (const [i, sentence] of envelope.sentences.entries()) {
       const rendered = renderSentence(sentence, n);
       if (rendered === null) {
-        return this.rejected(narrationId, 'R1', ['UNKNOWN_FACT_REF'], i, [...referenced], envelope);
+        return this.rejected(narrationId, 'R1', ['UNKNOWN_FACT_REF'], i, [...referenced], envelope, sample);
       }
       rendered.references.forEach((r) => referenced.add(r));
       const reasons = checkRendered(rendered, sources);
       if (reasons.length > 0) {
         const layer = reasons[0] === 'NUMERIC_MISMATCH' ? 'R2' : reasons[0] === 'FORBIDDEN_TERM' ? 'R3' : 'R4';
-        return this.rejected(narrationId, layer, reasons, i, [...referenced], envelope);
+        return this.rejected(narrationId, layer, reasons, i, [...referenced], envelope, sample);
       }
       texts.push(rendered.text);
     }
-    await this.breaker.count(false, this.now());
     // Önbellekte yer tutuculu cümleler durur (değer yok); her kullanımda yeniden doldurulur ve denetlenir.
-    if (!fromCache) await this.kv.set(cacheKey, JSON.stringify(envelope), CACHE_TTL_MS).catch(() => undefined);
-    return { kind: 'sentences', texts, cached: fromCache };
+    if (sample !== null) {
+      await this.breaker.count(false, this.now(), sample);
+      await this.kv.set(cacheKey, JSON.stringify(envelope), CACHE_TTL_MS).catch(() => undefined);
+    }
+    return { kind: 'sentences', texts, cached: sample === null };
   }
 
   private async rejected(
@@ -311,6 +316,7 @@ export class PlanNarrator {
     sentenceIndex: number | null,
     factKeysReferenced: string[],
     envelope: NarrateEnvelope,
+    sample: string | null,
   ): Promise<Outcome> {
     this.logger.warn({
       event: 'ai.narration.rejected',
@@ -322,7 +328,7 @@ export class PlanNarrator {
       sentenceIndex,
       factKeysReferenced,
     });
-    await this.breaker.count(true, this.now());
+    if (sample !== null) await this.breaker.count(true, this.now(), sample);
     return { kind: 'fallback', reason: 'validation_failed', cause: reasons[0] ?? 'unknown', code: rejectionCode(layer, reasons[0]) };
   }
 }

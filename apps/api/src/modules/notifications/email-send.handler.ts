@@ -33,7 +33,7 @@ import { ADMIN_DIGEST_TEMPLATE } from './freshness-digest.handler.js';
 import { isMessageFault, MAIL_TRANSPORT, type MailTransport, MailTransportError } from './mail-transport.js';
 import { REPORT_ALERT_TEMPLATE } from './report-alerts.js';
 import { WAITLIST_INVITE_TEMPLATE } from './waitlist-invite.js';
-import { renderEmail } from './templates.js';
+import { ACCOUNT_DELETION_TEMPLATE, renderEmail } from './templates.js';
 import { UNSUBSCRIBE_TOKEN_PATTERN, unsubscribeLinks, unsubscribeTokenHash, withUnsubscribeFooter } from './unsubscribe.js';
 
 const TERMINAL = ['sent', 'suppressed', 'expired'] as const;
@@ -271,10 +271,19 @@ export class EmailSendHandler implements JobHandler<'email-send'>, OnModuleInit 
       }
       payload = { ...payload, alerts: kept };
     }
-    // Davet e-postası beklerken kişi listeden çıkarılmış, kod iptal edilmiş ya da kullanılmış olabilir (ADM-09).
+    // Davet e-postası beklerken kişi listeden çıkarılmış, kod iptal edilmiş ya da kullanılmış, daveti gönderen yönetici
+    // yetkisini kaybetmiş olabilir (ADM-09; 0084: son durumda kişi listeye geri döner).
     if (row.template_code === WAITLIST_INVITE_TEMPLATE) {
       const { rows: live } = await sql<{ ok: boolean }>`
-        SELECT identity.waitlist_invite_is_live(${typeof payload.inviteId === 'string' ? payload.inviteId : null}::uuid) AS ok`.execute(trx);
+        SELECT identity.confirm_waitlist_invite(${typeof payload.inviteId === 'string' ? payload.inviteId : null}::uuid) AS ok`.execute(trx);
+      if (live[0]?.ok !== true) {
+        await this.closeIn(trx, row.id, 'expired', 'scope_lost');
+        return { kind: 'skip', reason: 'scope_lost' };
+      }
+    }
+    // Silme bildirimi beklerken kişi hesabını geri almış olabilir (ACC-05). Talep kimliği taşımayan eski satır gönderilir.
+    if (row.template_code === ACCOUNT_DELETION_TEMPLATE && typeof payload.requestId === 'string') {
+      const { rows: live } = await sql<{ ok: boolean }>`SELECT identity.deletion_notice_is_live(${payload.requestId}::uuid) AS ok`.execute(trx);
       if (live[0]?.ok !== true) {
         await this.closeIn(trx, row.id, 'expired', 'scope_lost');
         return { kind: 'skip', reason: 'scope_lost' };

@@ -7,6 +7,7 @@ import { ItemForm, RecordGone } from '@/components/catalog/items-tab';
 import { CsvButton, EmptyState, RoleNote, TextArea, TextField } from '@/components/catalog/ui';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Pill, type Tone, useToast } from '@/components/ingot/shell/kit';
 import { PagedList } from '@/components/ops-ui';
+import { useVerified, VerifyNote } from '@/components/secure-dialog';
 import { type AffiliatePartner, api } from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
 import { leave } from '@/lib/leave';
@@ -91,9 +92,10 @@ const partnerForm = (x: AffiliatePartner | null) => ({
 const NO_GROUPS: readonly never[] = [];
 
 function PartnerForm({ item, onSaved, onConflict }: { item: AffiliatePartner | null; onSaved: () => void; onConflict: () => unknown }) {
-  const { t, number, day } = useCatalog();
+  const { m, t, number, day } = useCatalog();
   const p = t.outbound.partners;
   const write = useWrite(onConflict);
+  const { verified, ask, watch } = useVerified();
   const draft = useDraft(partnerForm(item), NO_GROUPS);
   const { form: f, set } = draft;
   const [terms, setTerms] = useState(false);
@@ -112,11 +114,17 @@ function PartnerForm({ item, onSaved, onConflict }: { item: AffiliatePartner | n
   if (tracking === null) local.trackingQuery = p.trackingBad;
   if (f.disclosure.trim().length < 10) local.disclosure = p.disclosureShort;
   if (f.active && !terms && (item?.termsReviewedAt ?? null) === null) local.termsReviewed = p.termsRequired;
+  // Takip kimliği satışın kime yazılacağını belirler: değişince kimlik yeniden doğrulanır (AZ-05).
+  const blocked = item !== null && tracking !== null && tracking !== (item.trackingQuery ?? '') && !verified;
   const errors: Record<string, string> = { ...Object.fromEntries(Object.entries(write.failure?.fields ?? {}).map(([k, v]) => [keyOf(k), v])), ...(checked ? local : {}) };
 
   const submit = () => {
     setChecked(true);
     if (Object.keys(local).length > 0 || tracking === null) return;
+    if (blocked) {
+      ask();
+      return;
+    }
     const disclosure = f.disclosure.trim();
     const before = (item?.domains ?? []).map((d) => d.domain);
     const sameDomains = before.length === domains.length && before.every((d) => domains.includes(d));
@@ -124,23 +132,24 @@ function PartnerForm({ item, onSaved, onConflict }: { item: AffiliatePartner | n
       .run(() =>
         item === null
           ? api.createAffiliatePartner({ name, allowedDomains: domains, disclosure, ...(tracking === '' ? {} : { trackingQuery: tracking }), termsReviewed: terms, active: f.active })
-          : api.updateAffiliatePartner(item.id, {
+          : watch(() => api.updateAffiliatePartner(item.id, {
               ...(name === item.name ? {} : { name }), ...(sameDomains ? {} : { allowedDomains: domains }), ...(disclosure === item.disclosure ? {} : { disclosure }),
               ...(tracking === (item.trackingQuery ?? '') ? {} : { trackingQuery: tracking === '' ? null : tracking }), ...(terms ? { termsReviewed: true } : {}), ...(f.active === item.active ? {} : { active: f.active }), version: item.version,
-            }),
+            })),
       )
       .then((ok) => {
         if (ok) onSaved();
       });
   };
   return (
-    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(x) => KEYS.includes(keyOf(x))} draft={draft} labels={{ name: p.name, domains: p.domains, tracking: p.tracking, disclosure: p.disclosure, active: p.active }}>
+    <ItemForm onSubmit={submit} busy={write.busy} failure={write.failure} known={(x) => KEYS.includes(keyOf(x))} draft={draft} labels={{ name: p.name, domains: p.domains, tracking: p.tracking, disclosure: p.disclosure, active: p.active }} {...(blocked ? { submit: m.command.reauthButton } : {})}>
       <TextField label={p.name} required maxLength={60} value={f.name} onChange={setName} error={errors.name} />
       <TextArea label={p.domains} required maxLength={2000} value={f.domains} onChange={(v) => set({ domains: v })} error={errors.allowedDomains} hint={p.domainsHint} />
       {removed > 0 && <p role="status" className="text-sm text-fu-negative-text">{p.narrow(number(removed))}</p>}
       <TextField label={p.tracking} maxLength={2048} value={f.tracking} onChange={(v) => set({ tracking: v })} error={errors.trackingQuery} hint={p.trackingHint} />
       {tracking !== null && tracking !== '' && tracking !== f.tracking.trim() && <p role="status" className="break-all text-sm text-fu-body">{p.trackingFound(tracking)}</p>}
       {tracking === '' && <p className="ig-muted text-xs">{p.noTracking}</p>}
+      {blocked && <VerifyNote />}
       <TextField label={p.disclosure} required maxLength={200} value={f.disclosure} onChange={(v) => set({ disclosure: v })} error={errors.disclosure} hint={p.disclosureHint} />
       <div className="flex flex-col gap-1">
         <label className="flex items-start gap-2 text-sm text-fu-body">

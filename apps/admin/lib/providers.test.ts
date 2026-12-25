@@ -64,7 +64,7 @@ test('kodlar sözleşme ve worker ile aynı; her kodun iki dilde metni ve rengi 
   assert.deepEqual([...BOOKING_EVENTS].sort(), listed('ProviderBookingEvent'));
   const gateway = readFileSync(join(root, 'apps/api/src/modules/outbound/providers/gateway.ts'), 'utf8');
   const refusals = [...(/ProviderRefusal = ([^;]+);/.exec(gateway)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((x) => x[1] ?? '');
-  assert.deepEqual([...REFUSALS].sort(), [...refusals, 'stale'].sort());
+  assert.deepEqual([...REFUSALS].sort(), refusals.sort());
   for (const m of [providersTr, providersEn]) {
     for (const code of [...REFUSALS, ...OUTCOMES.filter((x) => x !== 'ok')]) assert.ok(m.errors[code], code);
     for (const x of OUTCOMES) assert.ok(m.calls.outcomes[x] && outcomeTone(x), x);

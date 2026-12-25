@@ -199,9 +199,14 @@ test('takip kodu tek yerden değişir; adreste aynı ad varsa partnerin kodu ge�
   const { partner: p, link: l } = await live('takip');
   const moved = await ok<Link>(editor, 'PATCH', `outbound-links/${l.id}`, 'AdminOutboundLink', { url: `https://${D('takip')}/tur/2?pid=BASKASI&x=1`, version: l.version });
   assert.equal(moved.targetUrl, `https://${D('takip')}/tur/2?pid=P00000000&x=1&mcid=42383`);
-  const changed = await ok<Partner>(boss, 'PATCH', `affiliate-partners/${p.id}`, 'AffiliatePartner', { trackingQuery: 'aid=99', version: p.version });
+  // Takip kodu satışın sahibini belirler: değişmesi son beş dakikada yeniden doğrulama ister; aynı değer ve öteki alanlar istemez (AZ-05, SES-03).
+  problem(await no(boss, 'PATCH', `affiliate-partners/${p.id}`, { trackingQuery: 'aid=99', version: p.version }), 401, 'reauth-required');
+  assert.equal((await link(l.id)).targetUrl, `https://${D('takip')}/tur/2?pid=P00000000&x=1&mcid=42383`);
+  const same = await ok<Partner>(boss, 'PATCH', `affiliate-partners/${p.id}`, 'AffiliatePartner', { trackingQuery: p.trackingQuery, active: true, version: p.version });
+  await asOwner('UPDATE identity.admin_session SET last_reauth_at = now() WHERE admin_user_id = $1 AND revoked_at IS NULL', [boss2.id]);
+  const changed = await ok<Partner>(boss2, 'PATCH', `affiliate-partners/${p.id}`, 'AffiliatePartner', { trackingQuery: 'aid=99', version: same.version });
   assert.equal((await link(l.id)).targetUrl, `https://${D('takip')}/tur/2?pid=BASKASI&x=1&aid=99`);
-  const none = await ok<Partner>(boss, 'PATCH', `affiliate-partners/${p.id}`, 'AffiliatePartner', { trackingQuery: null, version: changed.version });
+  const none = await ok<Partner>(boss2, 'PATCH', `affiliate-partners/${p.id}`, 'AffiliatePartner', { trackingQuery: null, version: changed.version });
   assert.equal(none.trackingQuery, null);
   assert.equal((await link(l.id)).targetUrl, `https://${D('takip')}/tur/2?pid=BASKASI&x=1`);
   // Eski sürümle yazma: güncel kayıt döner (BUS-02).
@@ -209,7 +214,7 @@ test('takip kodu tek yerden değişir; adreste aynı ad varsa partnerin kodu ge�
   assert.equal(stale.status, 409);
   assert.equal(stale.body.code, 'version-conflict');
   for (const bad of ['pid', 'pid=1&&x=2', 'pid=<script>', 'a=1#b']) {
-    const r = await no(boss, 'PATCH', `affiliate-partners/${p.id}`, { trackingQuery: bad, version: none.version });
+    const r = await no(boss2, 'PATCH', `affiliate-partners/${p.id}`, { trackingQuery: bad, version: none.version });
     assert.ok([400, 422].includes(r.status), `${bad}: ${r.status}`);
   }
 });
@@ -252,7 +257,12 @@ test('bağlantı kuralları: izinsiz alan adı, benzer ad, kullanıcı bilgisi, 
     const r = await make({ url });
     assert.ok([400, 422].includes(r.status), `${url}: ${r.status} ${JSON.stringify(r.body)}`);
   }
-  problem(await make({ kind: 'direct', partnerId: undefined, url: 'https://wa.me/900000000003' }), 422, 'validation-failed', '/url');
+  for (const url of ['https://wa.me/900000000003', 'https://api.whatsapp.com/send?phone=900000000003', 'https://www.instagram.com/baska/']) problem(await make({ kind: 'direct', partnerId: undefined, url }), 422, 'validation-failed', '/url');
+  // Bir tesisin web sitesi kanalı, alan adını elle bağlantıya açmaz.
+  problem(await make({ kind: 'direct', partnerId: undefined, placeId: S.placeCamp, url: 'https://gol-kenari-bungalov.test/x' }), 422, 'validation-failed', '/url');
+  const only = await ok<Page<Domain>>(editor, 'GET', 'outbound-domains?purpose=channel&limit=100', null);
+  assert.ok(only.items.some((d) => d.domain === 'gol-kenari-bungalov.test'));
+  for (const d of only.items) assert.deepEqual(validate('#/components/schemas/OutboundDomain', { ...d }), []);
   problem(await make({ kind: 'direct', partnerId: undefined, url: `https://${D('kural')}/` }), 422, 'validation-failed', '/url');
   problem(await make({ kind: 'direct' }), 422, 'validation-failed', '/partnerId');
   problem(await make({ partnerId: undefined }), 422, 'validation-failed', '/partnerId');
@@ -302,6 +312,12 @@ test('alan adı isteği: isteyen geri çeker, başkası çekemez; ikinci istek v
   problem(await no(verifier, 'POST', `outbound-domain-requests/${own.id}/reject`, { reason: 'Olmaz' }), 403, 'four-eyes-violation');
   const empty = await no(boss, 'POST', `outbound-domain-requests/${own.id}/reject`, { reason: '   ' });
   assert.ok([400, 422].includes(empty.status));
+  // İsteyenin rolü alındıysa istek onaylanamaz, reddedilebilir (AZ-05).
+  const leaver = await person('giden', 'ops_editor');
+  const left = await ok<Ask>(leaver, 'POST', 'outbound-domain-requests', 'DomainRequest', { domain: D('giden'), purpose: 'direct' }, 201);
+  await asOwner(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE admin_user_id = $1 AND revoked_at IS NULL`, [leaver.id]);
+  problem(await no(boss, 'POST', `outbound-domain-requests/${left.id}/approve`, {}), 409, 'invalid-state');
+  await ok(boss, 'POST', `outbound-domain-requests/${left.id}/reject`, 'DomainRequest', { reason: 'İsteyen ayrıldı.' });
   const rejected = await ok<Ask>(boss, 'POST', `outbound-domain-requests/${own.id}/reject`, 'DomainRequest', { reason: 'Adres kısaltıcı.' });
   assert.deepEqual([rejected.status, rejected.decisionNote], ['rejected', 'Adres kısaltıcı.']);
 });

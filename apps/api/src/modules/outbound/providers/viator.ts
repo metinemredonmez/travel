@@ -10,6 +10,7 @@
 //
 // Yanıt güvenilmeyen girdidir (EXT-02): her alan biçim, uzunluk ve alan adı denetiminden geçer; uymayan ürün atlanır.
 import type { OfferEnvironment } from '../../../platform/offer-providers.js';
+import { isDay } from '../../../platform/text.js';
 import { callJson, type JsonRequest } from './http.js';
 import {
   type CallMeta, type CallOptions, type OfferProvider, type ProviderBookingEvent, ProviderCallError, type ProviderDestination, type ProviderItem, type ProviderPrice,
@@ -25,6 +26,8 @@ const CURRENCY = 'TRY';
 const CODE = /^[A-Za-z0-9_-]{1,40}$/;
 const REF = /^[0-9]{1,12}$/;
 const EVENT_REF = /^[A-Za-z0-9_-]{1,80}$/;
+/** Yalnız bizim ürettiğimiz değer (offer-providers.ts `placeCampaign`): bağlantıya elle yazılan başka metin kayda girmez. */
+const CAMPAIGN = /^[0-9a-f]{32}$/;
 const TURKEY = new Set(['turkey', 'türkiye', 'turkiye']);
 const EVENTS: Record<string, ProviderBookingEvent['event']> = {
   CONFIRMATION: 'confirmation', REJECTION: 'rejection', AMENDMENT: 'amendment', CANCELLATION: 'cancellation', CUSTOMER_CANCELLATION: 'customer_cancellation',
@@ -34,10 +37,10 @@ type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : {});
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-/** Düz metin: denetim ve yön karakterleri boşluğa çevrilir, boşluklar tekilleşir, uzunluk kesilir. */
+/** Düz metin: denetim ve yön karakterleri ile eşi olmayan yarım karakter boşluğa çevrilir, boşluklar tekilleşir, uzunluk kesilir. */
 export function plainText(v: unknown, max: number): string | null {
   if (typeof v !== 'string') return null;
-  const s = v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const s = v.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (s === '') return null;
   const chars = [...s];
   return chars.length <= max ? s : `${chars.slice(0, max - 1).join('').trimEnd()}…`;
@@ -110,9 +113,9 @@ function eventOf(raw: unknown): ProviderBookingEvent | null {
   const event = typeof b.eventType === 'string' ? EVENTS[b.eventType] : undefined;
   const ref = typeof b.transactionRef === 'string' ? b.transactionRef : '';
   const at = new Date(typeof b.lastUpdated === 'string' ? b.lastUpdated : NaN);
-  if (event === undefined || !EVENT_REF.test(ref) || typeof item.productCode !== 'string' || !CODE.test(item.productCode) || Number.isNaN(at.getTime())) return null;
-  const travelDate = typeof item.travelDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.travelDate) && !Number.isNaN(Date.parse(item.travelDate)) ? item.travelDate : null;
-  return { ref, event, productCode: item.productCode, travelDate, campaign: typeof b.campaignValue === 'string' && b.campaignValue.length <= 200 ? b.campaignValue : null, at };
+  if (event === undefined || !EVENT_REF.test(ref) || typeof item.productCode !== 'string' || !CODE.test(item.productCode) || !(at.getUTCFullYear() >= 2000 && at.getUTCFullYear() < 2100)) return null;
+  const travelDate = typeof item.travelDate === 'string' && isDay(item.travelDate) ? item.travelDate : null;
+  return { ref, event, productCode: item.productCode, travelDate, campaign: typeof b.campaignValue === 'string' && CAMPAIGN.test(b.campaignValue) ? b.campaignValue : null, at };
 }
 
 export class ViatorProvider implements OfferProvider {

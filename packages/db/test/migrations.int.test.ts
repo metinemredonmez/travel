@@ -884,12 +884,14 @@ const APP_WORKER_PRIVILEGES = [
   // Haftalık tazelik özeti (0074, ADM-04): bölge ve alan başına sayı ile özetin alıcı adresleri; tablolara yetki yok.
   'function:catalog.freshness_digest():EXECUTE',
   // Bildirim kuyruğu (ADM-06; 0078): süresi yaklaşan bildirimler, açık mı sorusu ve sonuç haberinin sahibi yalnız fonksiyonla.
-  'function:catalog.claim_report_alerts(uuid):EXECUTE',
+  'function:catalog.claim_report_alerts(uuid,uuid[]):EXECUTE',
   'function:catalog.report_is_open(uuid):EXECUTE',
   'function:catalog.notice_report(uuid):EXECUTE',
   // Bekleme listesi daveti (0079, ADM-09): tek kaydın adresi yalnız kodu yazılırken; gönderimden önce geçerlilik sorusu.
   'function:identity.claim_waitlist_invite(uuid,bytea,text):EXECUTE',
-  'function:identity.waitlist_invite_is_live(uuid):EXECUTE',
+  'function:identity.confirm_waitlist_invite(uuid):EXECUTE',
+  // Silme bildirimi gönderilmeden hemen önce talep hâlâ bekliyor mu (0084; ACC-05).
+  'function:identity.deletion_notice_is_live(uuid):EXECUTE',
   // Destekten silinen hesabın bilgilendirme e-postası (0080, ADM-08): tek talebin adresi, yalnız talep beklerken.
   'function:identity.support_deletion_recipient(uuid):EXECUTE',
   // Aday tesisler (ADM-17; 0076): worker yalnız zamanı gelen kuralı çalıştırır, hiçbir tabloyu okuyamaz.
@@ -11159,7 +11161,7 @@ test('Dış bağlantı yönetimi (0075; ADM-05, EXT-01, AZ-04, BUS-01, LOG-01): 
     const match = async (url: string, kind = 'direct', partner = 'NULL') => (await q<{ d: string | null }>(`SELECT outbound.match_domain('${url}', '${kind}', ${partner}) AS d`))[0]?.d;
     await q(`INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id, approved_by_admin_id) VALUES ('alt.gol-kenari-bungalov.test', 'direct', '${S.adminSubmitter}', '${S.adminVerifier}')`);
     assert.equal(await match('https://x.ALT.gol-kenari-bungalov.test/a'), 'alt.gol-kenari-bungalov.test');
-    assert.equal(await match('https://gol-kenari-bungalov.test/a'), 'gol-kenari-bungalov.test');
+    assert.equal(await match('https://deniz-kenari-glamping.test/a'), 'deniz-kenari-glamping.test');
     for (const url of ['https://xgol-kenari-bungalov.test/', 'https://gol-kenari-bungalov.test.kotu.test/', 'https://kotu.test/gol-kenari-bungalov.test', 'http://gol-kenari-bungalov.test/', 'https://partner.test/']) assert.equal(await match(url), null, url);
     assert.equal(await match('https://partner.test/', 'affiliate', `'${S.partnerTest}'`), null, 'partnerin listesinde değil');
   });
@@ -11528,7 +11530,7 @@ test('Bildirim kuyruğu (0078; ADM-06, AZ-01, BUS-01, BUS-02, BUS-04, BUS-05, LO
     assert.match(await fail(row.replace('priority)', 'priority, sla_due_at)').replace(`'p2')`, `'p2', now() + interval '9 days')`)), /^42501/);
     await q(row);
     assert.match(await fail('SELECT 1 FROM catalog.v_admin_report'), /^42501/);
-    for (const sql of [`SELECT catalog.admin_bulk_takedown(uuidv7(), ARRAY['${S.placeCamp}'::uuid], 'other', 'x', NULL, ${tail})`, 'SELECT * FROM catalog.claim_report_alerts(NULL)', `SELECT * FROM catalog.notice_report('${R(1)}')`]) {
+    for (const sql of [`SELECT catalog.admin_bulk_takedown(uuidv7(), ARRAY['${S.placeCamp}'::uuid], 'other', 'x', NULL, ${tail})`, 'SELECT * FROM catalog.claim_report_alerts(NULL, NULL)', `SELECT * FROM catalog.notice_report('${R(1)}')`]) {
       assert.match(await fail(sql), /^42501/, sql);
     }
   }, apiUrl);
@@ -11555,7 +11557,7 @@ test('Bildirim kuyruğu (0078; ADM-06, AZ-01, BUS-01, BUS-02, BUS-04, BUS-05, LO
     const stale = await session(S.adminSubmitter, 'b2', false);
     const admin = await session(S.adminApprover, 'b3');
     const verifier = await session(S.adminVerifier, 'b4');
-    for (const sql of ['SELECT 1 FROM catalog.report', `UPDATE catalog.report SET status = 'resolved'`, 'SELECT 1 FROM catalog.report_alert', 'SELECT 1 FROM catalog.report_takedown', `SELECT * FROM catalog.claim_report_alerts(NULL)`, `SELECT catalog.add_report_event('${R(1)}', 'report.closed', '{}', NULL)`]) {
+    for (const sql of ['SELECT 1 FROM catalog.report', `UPDATE catalog.report SET status = 'resolved'`, 'SELECT 1 FROM catalog.report_alert', 'SELECT 1 FROM catalog.report_takedown', `SELECT * FROM catalog.claim_report_alerts(NULL, NULL)`, `SELECT catalog.add_report_event('${R(1)}', 'report.closed', '{}', NULL)`]) {
       assert.match(await fail(sql), /^42501/, sql);
     }
     const columns = (await q<{ c: string }>(`SELECT attname AS c FROM pg_attribute WHERE attrelid = 'catalog.v_admin_report'::regclass AND attnum > 0`)).map((r) => r.c);
@@ -11641,10 +11643,10 @@ test('Bildirim kuyruğu (0078; ADM-06, AZ-01, BUS-01, BUS-02, BUS-04, BUS-05, LO
   // 4. Worker: her uyarı bir kez; geçilen eşiklerden yalnız en ilerisi döner; kullanıcı bildirimi süre uyarısı üretmez.
   await query(migratorUrl, `DELETE FROM catalog.report_alert`);
   await inRollback(async ({ q, fail }) => {
-    const claim = async (report = 'NULL') => (await q<{ report: string; alert: string }>(`SELECT report, alert FROM catalog.claim_report_alerts(${report})`)).map((r) => `${String(Number.parseInt(r.report.slice(-6), 16) - 0x500000)}:${r.alert}`);
-    assert.deepEqual(await claim(), ['1:breached', '2:alarm']);
+    const claim = async (report = 'NULL') => (await q<{ report: string; alert: string }>(`SELECT report, alert FROM catalog.claim_report_alerts(${report}, NULL)`)).map((r) => `${String(Number.parseInt(r.report.slice(-6), 16) - 0x500000)}:${r.alert}`).sort();
+    // Süpürme, haberi henüz yazılmamış belge bildirimlerini de alır (0084).
+    assert.deepEqual(await claim(), ['1:breached', '2:alarm', '3:received', '4:received', '5:received']);
     assert.deepEqual(await claim(), []);
-    assert.deepEqual(await claim(`'${R(5)}'`), ['5:received']);
     assert.deepEqual(await claim(`'${R(5)}'`), []);
     assert.deepEqual(await claim(`'${R(6)}'`), [], 'düşük öncelik haber üretmez');
     assert.deepEqual(await claim(`'${R(10)}'`), [], 'kapanmış');
@@ -11837,7 +11839,7 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
     assert.deepEqual([claimed?.email, claimed?.days], ['ayse.bekleyen@synthetic.invalid', 14]);
     assert.deepEqual(await q(claim(0x101, 'd3')), [], 'aynı iş ikinci kez çalışınca yeni kod yok');
     assert.deepEqual(await q(claim(0x103, 'd4')), [], 'davet edilmeyen kayda kod yazılmaz');
-    const live = async () => (await q<{ ok: boolean }>(`SELECT identity.waitlist_invite_is_live('${claimed?.invite_id ?? ''}') AS ok`))[0]?.ok;
+    const live = async () => (await q<{ ok: boolean }>(`SELECT identity.confirm_waitlist_invite('${claimed?.invite_id ?? ''}') AS ok`))[0]?.ok;
     assert.equal(await live(), true);
 
     const removed = (sid: string, n: number, value: boolean) => `SELECT identity.admin_set_waitlist_removed('${sid}', '${X(n)}', ${value}, ${tail})`;
@@ -11869,7 +11871,7 @@ test('Bayrak, ayar, sıralama ve kapalı beta (0079; ADM-09, ACC-03, AUT-03, AZ-
   await inRollback(async ({ q, fail }) => {
     for (const sql of ['SELECT 1 FROM identity.waitlist_entry', 'SELECT 1 FROM identity.beta_invite', 'SELECT 1 FROM platform.setting', 'SELECT * FROM identity.admin_waitlist(NULL, NULL, NULL, 5)', `SELECT platform.retention_step_0068('otp_challenge', 5)`]) assert.match(await fail(sql), /^42501/, sql);
     assert.deepEqual(await q(`SELECT * FROM identity.claim_waitlist_invite('${X(0x103)}', ${hex('d4')}, 'WXYZ')`), [], 'davet edilmeyen kaydın adresi dönmez');
-    assert.deepEqual(await q(`SELECT identity.waitlist_invite_is_live('${X(6)}') AS a, identity.waitlist_invite_is_live('${X(8)}') AS b`), [{ a: true, b: false }]);
+    assert.deepEqual(await q(`SELECT identity.confirm_waitlist_invite('${X(6)}') AS a, identity.confirm_waitlist_invite('${X(8)}') AS b`), [{ a: true, b: false }]);
   }, workerUrl);
 
   // 7. Eşzamanlı iki yazma: ikinci işlem kilidi bekler ve sürüm çakışması alır.
@@ -12448,6 +12450,189 @@ test('Çok ödeyenli masraf ve borç bağlantısı (0083; LED-06, LED-07, AZ-01,
     await query(migratorUrl, `DELETE FROM ledger.expense WHERE trip_id = '${t.trip}'`);
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
   }
+  await clearOperationRows();
+  await seed();
+});
+
+test('Panel güvenlik incelemesi (0084; G-122; EXT-01, AZ-05, BUS-01, BUS-05, LOG-02, RES-01, SES-03): kanalın alan adı elle bağlantı açmaz; iptal edilen alt alan adı geri açılmaz; isteyenin yetkisi düştüyse onay yok; gerekçe maskeli; gidemeyen uyarı yeniden yazılır; geri alınabilir', async () => {
+  await seedWithOperations({ connectionString: migratorUrl, profile: 'ci', log: () => undefined });
+  const tail = `'db-test', '127.0.0.1'`;
+  type H = Parameters<Parameters<typeof inRollback>[0]>[0];
+  const roles: readonly (readonly [string, string])[] = [[S.adminSubmitter, 'ops_editor'], [S.adminVerifier, 'ops_verifier'], [S.adminApprover, 'admin'], [S.adminApprover, 'moderator']];
+  /** Editör, doğrulayan ve yönetici; `fresh` yöneticinin yeniden doğrulanmış oturumu. */
+  const asTeam = (fn: (h: H & { editor: string; verifier: string; admin: string; fresh: string }) => Promise<void>) =>
+    inRollback(async ({ q, fail }) => {
+      await q(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id IN ('${S.adminSubmitter}', '${S.adminVerifier}', '${S.adminApprover}')`);
+      for (const [who, role] of roles) await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${who}', '${role}', 'bootstrap')`);
+      const session = async (user: string, byte: string, reauth = 'NULL') =>
+        (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, created_at, authenticated_at, last_reauth_at, idle_expires_at, absolute_expires_at)
+          VALUES (decode(repeat('${byte}', 32), 'hex'), '${user}', '{pwd,otp}', NULL, now() - interval '10 minutes', now() - interval '10 minutes', ${reauth}, now() + interval '30 minutes', now() + interval '7 hours') RETURNING id`))[0]?.id ?? '';
+      await fn({ q, fail, editor: await session(S.adminSubmitter, 'a1'), verifier: await session(S.adminVerifier, 'a2'), admin: await session(S.adminApprover, 'a3', `now() - interval '6 minutes'`), fresh: await session(S.adminApprover, 'a4', 'now()') });
+    });
+  const site = 'https://gol-kenari-bungalov.test/kampanya';
+
+  // 1. Alan adları (EXT-01, BUS-01).
+  await asTeam(async ({ q, fail, editor, verifier, admin, fresh }) => {
+    const create = (url: string) => `SELECT outbound.admin_create_link('${editor}', '${S.placeCamp}', NULL, 'direct', NULL, 'Deneme', '${url}', ${tail}) AS id`;
+    const live = async (id: string) => (await q(`SELECT 1 FROM outbound.v_published_link WHERE id = '${id}'`)).length === 1;
+    const domain = async (name: string) => (await q(`SELECT purpose, channel FROM outbound.allowed_domain WHERE domain = '${name}'`))[0];
+    const ask = async (name: string) => (await q<{ id: string }>(`SELECT outbound.admin_request_domain('${editor}', '${name}', 'direct', NULL, ${tail}) AS id`))[0]?.id ?? '';
+    const decide = (id: string, action: string) => `SELECT outbound.admin_decide_domain('${verifier}', '${id}', '${action}', 'Not', ${tail})`;
+    assert.equal(await live(S.linkBungalowWebsite), true, 'kanalın kendi bağlantısı açık');
+    assert.match(await fail(create(site)), /^22023:precondition:link_domain/, 'kanalın alan adıyla elle bağlantı yok');
+    await q(decide(await ask('gol-kenari-bungalov.test'), 'approve'));
+    assert.deepEqual(await domain('gol-kenari-bungalov.test'), { purpose: 'direct', channel: true });
+    const manual = (await q<{ id: string }>(create(site)))[0]?.id ?? '';
+    assert.deepEqual([await live(S.linkBungalowWebsite), manual !== ''], [true, true]);
+    // WhatsApp ve Instagram, alt alan adıyla ve ayrıca onaylansa bile elle eklenmez.
+    await q(decide(await ask('instagram.com'), 'approve'));
+    for (const url of ['https://instagram.com/x', 'https://www.instagram.com/x', 'https://l.instagram.com/?u=x', 'https://wa.me/900000000009', 'https://api.whatsapp.com/send?phone=1']) assert.match(await fail(create(url)), /^22023:precondition:link_channel_domain/, url);
+    // İptal edilen alt alan adı, onaylı üst alan adıyla geri açılmaz; üst alan adının kendisi çalışır.
+    const other = (await q<{ id: string }>(`INSERT INTO outbound.outbound_link (place_id, kind, label, url, allowed_domain, created_by_admin_id) VALUES ('${S.placeBungalow}', 'direct', 'Alt', 'https://a.alt.gol-kenari-bungalov.test/x', 'gol-kenari-bungalov.test', '${S.adminSubmitter}') RETURNING id`))[0]?.id ?? '';
+    assert.equal(await live(other), true);
+    await q(`INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id, approved_by_admin_id, revoked_at) VALUES ('alt.gol-kenari-bungalov.test', 'direct', '${S.adminSubmitter}', '${S.adminVerifier}', now())`);
+    assert.equal(await live(other), false);
+    assert.deepEqual(await q(`SELECT state FROM outbound.v_admin_link WHERE id = '${other}'`), [{ state: 'domain_revoked' }]);
+    assert.match(await fail(create('https://a.alt.gol-kenari-bungalov.test/y')), /^22023:precondition:link_domain/);
+    assert.match(await fail(create('https://baska.gol-kenari-bungalov.test/y')), /^ok$/);
+    // İptal edilen kanal alan adı yeniden onaylanınca yalnız istenen kullanım açılır.
+    await q(`SELECT outbound.admin_revoke_domain('${fresh}', 'deniz-kenari-glamping.test', 'Neden', ${tail})`);
+    await q(decide(await ask('deniz-kenari-glamping.test'), 'approve'));
+    assert.deepEqual(await domain('deniz-kenari-glamping.test'), { purpose: 'direct', channel: false });
+    assert.match(await fail(`INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id) VALUES ('com.tr', 'direct', '${S.adminSubmitter}')`), /allowed_domain_suffix_ck/);
+    assert.match(await fail(`INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id) VALUES ('kanal.test', 'channel', '${S.adminSubmitter}')`), /allowed_domain_channel_ck/);
+
+    // Tesis belgesi: web sitesinin alan adı yalnız kanal için açılır; herkese açık uzantı kabul edilmez.
+    const apply = (url: string) => `SELECT catalog.apply_place_document('${S.placeBungalow}', (SELECT jsonb_set(document, '{contactChannels}', (SELECT jsonb_agg(CASE WHEN c ->> 'type' = 'website' THEN jsonb_set(c, '{value}', to_jsonb('${url}'::text)) ELSE c END)
+        FROM jsonb_array_elements(document -> 'contactChannels') c)) FROM catalog.place_draft WHERE place_id = '${S.placeBungalow}'), '${S.adminSubmitter}', '${S.adminVerifier}')`;
+    assert.match(await fail(apply('https://com.tr/')), /^22023:precondition:contact_domain/);
+    await q(apply('https://www.yeni-site.test/'));
+    assert.deepEqual([await domain('yeni-site.test'), await live(S.linkBungalowWebsite)], [{ purpose: 'channel', channel: true }, true]);
+    await q(apply('https://www.com.tr/'));
+    assert.deepEqual(await domain('www.com.tr'), { purpose: 'channel', channel: true });
+
+    // Takip kimliği satışın sahibini belirler: değişmesi yeniden doğrulama ister, öteki alanlar istemez (AZ-05).
+    const partner = (sid: string, name: string, tracking: string, version: number) => `SELECT outbound.admin_update_partner('${sid}', '${S.partnerTest}', ${name}, NULL, ${tracking}, NULL, NULL, false, ${String(version)}, ${tail})`;
+    assert.match(await fail(partner(admin, 'NULL', `'pid=P84'`, 1)), /^42501:reauth-required/);
+    await q(partner(admin, `'[TEST] Yeni ad'`, 'NULL', 1));
+    await q(partner(fresh, 'NULL', `'pid=P84'`, 2));
+
+    // Dört göz: isteyenin rolü ya da hesabı düştüyse onay yok, ret serbest (AZ-05).
+    const [first, second] = [await ask('dortgoz.test'), await ask('dortgoz2.test')];
+    await q(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id = '${S.adminSubmitter}'`);
+    assert.match(await fail(decide(first, 'approve')), /^55000:invalid-state:requester_not_active/);
+    await q(decide(first, 'reject'));
+    const revision = (await q<{ id: string }>(`SELECT id FROM catalog.revision WHERE status = 'pending' AND submitted_by_admin_id = '${S.adminSubmitter}' LIMIT 1`))[0]?.id ?? '';
+    const review = (action: string) => `SELECT catalog.admin_decide_revision('${verifier}', '${revision}', '${action}', 1, 'Not', ${tail})`;
+    assert.match(await fail(review('approve')), /^55000:invalid-state:requester_not_active/);
+    assert.match(await fail(review('reject')), /^ok$/);
+    await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${S.adminSubmitter}', 'ops_editor', 'bootstrap')`);
+    assert.match(await fail(decide(second, 'approve')), /^ok$/);
+  });
+
+  // 2. Serbest metin: gerekçe ve not maskeli saklanır (LOG-02). Yazıldığı her yer aynı maskeyi kullanır.
+  await asTeam(async ({ q, fail, admin, fresh }) => {
+    const mail = 'Kullanıcı ayse.yilmaz@example.test istedi';
+    await q(`SELECT platform.admin_set_config('${fresh}', 'flag', 'trips.guest_upgrade_bypasses_invite', 'false', '${mail}', (SELECT version FROM platform.feature_flag WHERE key = 'trips.guest_upgrade_bypasses_invite'), ${tail})`);
+    const stored = await q<{ r: string }>(`SELECT reason AS r FROM platform.feature_flag WHERE key = 'trips.guest_upgrade_bypasses_invite' UNION ALL (SELECT reason FROM platform.config_version WHERE key = 'trips.guest_upgrade_bypasses_invite' ORDER BY version DESC LIMIT 1)`);
+    assert.equal(stored.length, 2);
+    for (const { r } of stored) assert.ok(!r.includes('@') && r.startsWith('Kullanıcı '), r);
+    // Davet kodu: 1000 kişiyi içeri alabilir, yeniden doğrulama ister (SES-03).
+    const code = (sid: string) => `SELECT identity.admin_create_beta_invite('${sid}', '01900000-0000-7000-8004-000000000001', decode(repeat('e1', 32), 'hex'), 'QRST', 5, now() + interval '9 days', '${mail}', ${tail})`;
+    assert.match(await fail(code(admin)), /^42501:reauth-required/);
+    await q(code(fresh));
+    assert.ok(!((await q<{ l: string }>(`SELECT label AS l FROM identity.beta_invite WHERE id = '01900000-0000-7000-8004-000000000001'`))[0]?.l ?? '@').includes('@'));
+  });
+
+  // 3. Davet: gönderen yönetici yetkisini kaybettiyse kod yazılmaz ya da iptal olur, kişi listede yeniden bekler.
+  await asTeam(async ({ q, fresh }) => {
+    const waiting = await q<{ id: string }>(`SELECT id FROM identity.waitlist_entry WHERE status = 'waiting' AND email_normalized LIKE '%@synthetic.invalid' ORDER BY id LIMIT 2`);
+    const [a, b] = [waiting[0]?.id ?? '', waiting[1]?.id ?? ''];
+    const states = async () => q<{ status: string }>(`SELECT status, invited_by_admin_id AS by, beta_invite_id AS code FROM identity.waitlist_entry WHERE id IN ('${a}', '${b}')`);
+    await q(`SELECT identity.admin_invite_waitlist('${fresh}', ARRAY['${a}', '${b}']::uuid[], 14, ${tail})`);
+    const claim = (id: string, byte: string) => q<{ invite_id: string }>(`SELECT invite_id FROM identity.claim_waitlist_invite('${id}', decode(repeat('${byte}', 32), 'hex'), 'WXYZ')`);
+    const confirm = async (id: string) => (await q<{ ok: boolean }>(`SELECT identity.confirm_waitlist_invite('${id}') AS ok`))[0]?.ok;
+    const code = (await claim(a, 'e2'))[0]?.invite_id ?? '';
+    assert.equal(await confirm(code), true);
+    await q(`UPDATE identity.admin_user SET status = 'disabled', disabled_at = now(), disabled_reason = 'Deneme nedeni.' WHERE id = '${S.adminApprover}'`);
+    assert.deepEqual(await claim(b, 'e3'), []);
+    assert.equal(await confirm(code), false);
+    assert.deepEqual(await states(), [{ status: 'waiting', by: null, code: null }, { status: 'waiting', by: null, code: null }]);
+    assert.deepEqual(await q(`SELECT revoked_at IS NOT NULL AS revoked FROM identity.beta_invite WHERE id = '${code}'`), [{ revoked: true }]);
+    assert.deepEqual(await q(`SELECT count(*)::integer AS n FROM platform.audit_log WHERE action = 'identity.waitlist.invite_returned' AND object_id IN ('${a}', '${b}')`), [{ n: 2 }]);
+  });
+
+  // 4. Uyarılar (RES-01, LOG-03): p1 seli tek iletiye iner, p0 beklemez; hiç gitmeyen uyarı yeniden yazılır.
+  const R = (n: number) => `01900000-0000-7000-8001-${(0x500000 + n).toString(16).padStart(12, '0')}`;
+  await asTeam(async ({ q, fail, fresh }) => {
+    const claim = async (report: string | null, mails: string[]) =>
+      (await q<{ report: string; alert: string }>(`SELECT report, alert FROM catalog.claim_report_alerts(${report === null ? 'NULL' : `'${report}'`}, ARRAY[${mails.map((m) => `'${m}'`).join(',')}]::uuid[])`)).map((r) => `${String(Number.parseInt(r.report.slice(-6), 16) - 0x500000)}:${r.alert}`).sort();
+    const mail = async () => {
+      const id = randomUUID();
+      await q(`INSERT INTO notifications.email_outbox (id, category, to_address, to_address_hmac, template_code, template_version, payload, not_after) VALUES ('${id}', 'transactional', 'ekip@example.test', decode(repeat('00', 32), 'hex'), 'admin_report_alert', '1', '{}', now() + interval '4 hours')`);
+      return id;
+    };
+    const state = async (n: number) => (await q<{ s: string }>(`SELECT a ->> 'state' AS s FROM catalog.v_admin_report r, jsonb_array_elements(r.alerts) a WHERE r.id = '${R(n)}' AND a ->> 'kind' = 'received'`))[0]?.s;
+    const age = (minutes: number) => q(`UPDATE catalog.report_alert SET claimed_at = claimed_at - interval '${String(minutes)} minutes'`);
+    await q('DELETE FROM catalog.report_alert');
+    const first = await mail();
+    assert.deepEqual(await claim(R(3), [first]), ['3:received']);
+    assert.deepEqual([await claim(R(4), [await mail()]), await claim(R(5), [await mail()])], [['4:received'], []], 'on beş dakika içinde ikinci belge haberi yok');
+    await q(`DELETE FROM catalog.report_alert WHERE report_id = '${R(4)}'`);
+    assert.equal(await state(3), 'sending');
+    await q(`UPDATE notifications.email_outbox SET status = 'sent', sent_at = now() WHERE id = '${first}'`);
+    assert.equal(await state(3), 'sent');
+    // Süpürme bekleyenleri tek iletide toplar; gönderilen yinelenmez, ileti kutudan silinse de.
+    const digest = await mail();
+    assert.deepEqual(await claim(null, [digest]), ['1:breached', '2:alarm', '4:received', '5:received']);
+    await q(`DELETE FROM notifications.email_outbox WHERE id = '${first}'`);
+    assert.equal(await state(3), 'sent');
+    await age(20);
+    assert.deepEqual(await claim(null, [await mail()]), [], 'ileti hâlâ sırada');
+    await q(`UPDATE notifications.email_outbox SET status = 'failed', attempts = 5 WHERE id = '${digest}'`);
+    assert.equal(await state(4), 'failed');
+    const again = await mail();
+    assert.deepEqual(await claim(null, [again]), ['1:breached', '2:alarm', '4:received', '5:received']);
+    assert.equal(await state(4), 'sending');
+    // Bekleme her denemede uzar: 15, sonra 30 dakika.
+    await q(`UPDATE notifications.email_outbox SET status = 'expired' WHERE id = '${again}'`);
+    await age(16);
+    assert.deepEqual(await claim(null, [await mail()]), []);
+    await age(16);
+    assert.equal((await claim(null, [await mail()])).length, 4);
+
+    // Kapanmış bildirime kaldırma bağlanmaz (BUS-05); açık olana bağlanır.
+    const suspend = (n: number, place: string) => `SELECT catalog.admin_unpublish_place('${fresh}', '${place}', 'suspend', 'other', 'Deneme', (SELECT version FROM catalog.place WHERE id = '${place}'), '${R(n)}', ${tail})`;
+    const places = await q<{ n: number; place: string }>(`SELECT ('x' || right(r.id::text, 6))::bit(24)::integer - 5242880 AS n, r.place_id AS place FROM catalog.report r JOIN catalog.place p ON p.id = r.place_id WHERE p.status = 'published' AND r.id IN ('${R(5)}', '${R(11)}', '${R(12)}', '${R(10)}')`);
+    const closed = places.find((x) => x.n !== 5);
+    assert.ok(closed !== undefined);
+    assert.match(await fail(suspend(closed.n, closed.place)), /^55000:invalid-state:report_closed/);
+    assert.match(await fail(suspend(closed.n, S.placeCafe)), /^22023:precondition:report_unknown/);
+  });
+
+  // 5. Silme bildirimi yalnız talep beklerken geçerli (ACC-05).
+  await inRollback(async ({ q }) => {
+    const user = (await q<{ id: string }>(`INSERT INTO identity.app_user (email_normalized, signup_via) VALUES ('silinen84@example.test', 'open') RETURNING id`))[0]?.id ?? '';
+    const request = (await q<{ id: string }>(`INSERT INTO identity.deletion_request (subject_type, subject_id, effective_at, channel) VALUES ('user', '${user}', now() + interval '14 days', 'self') RETURNING id`))[0]?.id ?? '';
+    const ok = async () => (await q<{ ok: boolean }>(`SELECT identity.deletion_notice_is_live('${request}') AS ok`))[0]?.ok;
+    assert.equal(await ok(), true);
+    await q(`UPDATE identity.deletion_request SET status = 'cancelled', cancelled_at = now() WHERE id = '${request}'`);
+    assert.equal(await ok(), false);
+  });
+
+  // 6. Geri alma ve yeniden kurma: kanaldan gelen alan adı yeniden yalnız kanal olur.
+  await query(migratorUrl, `UPDATE platform.setting SET value = '{"ai-anon": [5, 60]}' WHERE key = 'rate_limits'`);
+  try {
+    await migrator.down((await migrator.status()).filter((s) => s.applied && Number(s.version) >= 84).length);
+    assert.deepEqual(await query(migratorUrl, `SELECT (SELECT string_agg(DISTINCT purpose, ',' ORDER BY purpose) FROM outbound.allowed_domain) AS purposes, to_regprocedure('identity.waitlist_invite_is_live(uuid)') IS NOT NULL AS old,
+        to_regprocedure('identity.confirm_waitlist_invite(uuid)') AS new, (SELECT value -> 'ai-anon' FROM platform.setting WHERE key = 'rate_limits') AS ai`), [{ purposes: 'affiliate,direct', old: true, new: null, ai: [5] }]);
+  } finally {
+    await migrator.up();
+  }
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+  assert.deepEqual(await query(migratorUrl, `SELECT purpose, channel FROM outbound.allowed_domain WHERE domain IN ('gol-kenari-bungalov.test', 'wa.me') GROUP BY 1, 2`), [{ purpose: 'channel', channel: true }]);
+  assert.deepEqual(await query(migratorUrl, `SELECT value -> 'ai-anon' AS ai FROM platform.setting WHERE key = 'rate_limits'`), [{ ai: [5, 100] }]);
+  await query(migratorUrl, `UPDATE platform.setting SET value = '{}' WHERE key = 'rate_limits'`);
   await clearOperationRows();
   await seed();
 });

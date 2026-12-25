@@ -11,6 +11,7 @@ import { DATABASE, EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
 import { addressHmac } from './address.js';
+import { ACCOUNT_DELETION_TEMPLATE } from './templates.js';
 
 @Injectable()
 export class AccountDeletionNoticeHandler implements JobHandler<'account-deletion-notice'>, OnModuleInit {
@@ -42,9 +43,9 @@ export class AccountDeletionNoticeHandler implements JobHandler<'account-deletio
           category: 'security',
           to_address: to.email,
           to_address_hmac: addressHmac(this.keys.addressHmacKey, to.email),
-          template_code: 'account_deletion_scheduled',
+          template_code: ACCOUNT_DELETION_TEMPLATE,
           template_version: '1',
-          payload: JSON.stringify({ effectiveAt: to.effective_at.toISOString() }),
+          payload: JSON.stringify({ effectiveAt: to.effective_at.toISOString(), requestId: deletionRequestId }),
           not_after: to.effective_at,
           dedupe_key: `account-deletion-${deletionRequestId}`,
         })

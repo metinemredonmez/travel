@@ -2457,7 +2457,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `radar` | `POST /v1/radar/searches`, `POST …/radar` | kullanıcı/misafir | 20/dk, 300/gün | Varsayım |
 | `radar-anon` | Anonim `POST /v1/radar/searches` | IP | 10/dk; sonuç ≤ 5 | PRD (5 sonuç) + Varsayım |
 | `ai` | `POST /v1/assistant/parse`, `…/narrate` | kullanıcı/misafir; global bütçe | 10/dk; açık SSE akışı oturum başına 1. Günlük bütçe aşımı 503 `ai-unavailable` (429 değil). | Varsayım; bütçe defteri uygulandı (AI-03) |
-| `ai-anon` | Anonim AI | IP | 3/dk; ayrı, daha düşük bütçe | AI-03 AC3 + Varsayım |
+| `ai-anon` | Anonim AI | IP | 3/dk ve 100/gün; ayrı, daha düşük bütçe | AI-03 AC3 + Varsayım |
 | `report` | `POST /v1/places/{placeId}/reports` | aktör + tesis, IP | Aktör + tesis 3/gün | PRD |
 | `vote` | `PUT …/votes/me` | üye + oylama | 30/dk | Varsayım |
 | `expense` | Harcama ve transfer yazma | üye + plan | 30/dk | Varsayım |
@@ -2472,7 +2472,7 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `edge` | `/r/{token}`, `/og/...` | IP | 120/dk (CDN'de) | Varsayım |
 | Global | Bütün `/v1` | — | Radar 20/sn tepe; aşımda 503 `service-unavailable` + `Retry-After` | NFR-02 |
 
-Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload` (saatte 180, günde 900 istek; bir dosya üç istek harcar, yani saatte 60, günde 300 dosya; Varsayım). `admin-provider` (sağlayıcıya çağrı doğuran istek; dakikada 20, saatte 200; sayaç deposu yokken istek reddedilir; Varsayım).
+Admin sınıfları: `admin-auth`, `admin-read`, `admin-write`, `admin-sensitive` (yeniden doğrulama gerektiren işlemler; 10/dk, Varsayım) ve `admin-upload` (saatte 180, günde 900 istek; bir dosya üç istek harcar, yani saatte 60, günde 300 dosya; Varsayım). `admin-provider` (sağlayıcıya çağrı doğuran istek; dakikada 20, saatte 200; sayaç deposu yokken istek reddedilir; Varsayım). `admin-support-search` (destekte kişi arama; dakikada 10, günde 200; aşım güvenlik olayı yazar; Varsayım). `token-rejected` istek sınırı değildir: geçersiz jeton olayını adres başına 10 dakikada bir satıra indirir.
 
 Şifreli girişin hesap anahtarlı sınıfları (21.12.2026; `apps/api/src/platform/rate-limit.ts`, sayılar Varsayım; ayrıntı §10): `admin-password-pair` (kimlik + IP; 10 / 15 dk), `admin-password-account` (kimlik; 50 / saat ve 200 / gün), `admin-password-code` (girişte hesap başına kod denemesi; 8 / 10 dk ve 100 / gün), `admin-password-device` (bilinen cihaz, şifre adımı; 10 / 15 dk ve 50 / gün), `admin-password-code-device` (bilinen cihaz, kod adımı; 8 / 10 dk ve 50 / gün), `admin-password-reauth` (açık oturumda yeniden doğrulama; 8 / 10 dk ve 100 / gün). Altısı da sayaç deposu yokken isteği reddeder.
 
@@ -2858,7 +2858,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 54b | POST | `/admin/v1/places/{placeId}/photo-review` | Tesisin fotoğraflarını gözden geçirildi say | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-04 | AZ-01, AZ-05, LOG-01 |
 | 55 | GET | `/admin/v1/affiliate-partners` | Affiliate partnerler | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
 | 56 | POST | `/admin/v1/affiliate-partners` | Partner ekle | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-05, OUT-01 | EXT-01, INP-01, LOG-01 |
-| 57 | PATCH | `/admin/v1/affiliate-partners/{partnerId}` | Partneri düzenle | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-05 | EXT-01, BUS-02, LOG-01 |
+| 57 | PATCH | `/admin/v1/affiliate-partners/{partnerId}` | Partneri düzenle (takip parametresi değişince yeniden doğrulama, 25.12.2026) | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-05 | EXT-01, BUS-02, LOG-01 |
 | 58 | GET | `/admin/v1/outbound-links` | Dış bağlantılar | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | — | AZ-01 |
 | 59 | POST | `/admin/v1/outbound-links` | Dış bağlantı ekle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-05, OUT-02 | EXT-01, INP-01, AZ-04, LOG-01 |
 | 60 | PATCH | `/admin/v1/outbound-links/{linkId}` | Dış bağlantıyı düzenle | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier` | — | `admin-write` | — | ADM-05 | EXT-01, BUS-02, LOG-01 |
@@ -2892,7 +2892,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 61aa | GET | `/admin/v1/provider-calls` | Sağlayıcı çağrıları | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01 |
 | 61ab | GET | `/admin/v1/provider-bookings` | Satış bildirimleri | admin oturumu (SSO + MFA) | `ops_editor`, `ops_verifier`, `admin` | — | `admin-read` | — | ADM-18 | AZ-01, DAT-01 |
 | 62 | GET | `/admin/v1/beta-invites` | Beta davet kodları | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | AZ-01 |
-| 63 | POST | `/admin/v1/beta-invites` | Beta davet kodu üret | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
+| 63 | POST | `/admin/v1/beta-invites` | Beta davet kodu üret (yeniden doğrulama ister, 25.12.2026) | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-sensitive` | — | ACC-03 | AUT-03, AZ-05, SES-03, LOG-01 |
 | 64 | DELETE | `/admin/v1/beta-invites/{betaInviteId}` | Beta kodunu iptal et | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ACC-03 | AUT-03, LOG-01 |
 | 65 | GET | `/admin/v1/waitlist` | Bekleme listesi (maskeli) | admin oturumu (SSO + MFA) | `admin` | — | `admin-read` | — | ACC-03 | API-02, LOG-02 |
 | 65a | POST | `/admin/v1/waitlist/invitations` | Listeden davet et (en çok 50 kişi, kişi başına sonuç; 25.12.2026) | admin oturumu (SSO + MFA) | `admin` | zorunlu | `admin-sensitive` | evet | ACC-03, ADM-09 | AZ-05, BUS-04, BUS-05, LOG-01, LOG-02, SES-03 (P1) |
@@ -2933,7 +2933,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 84 | POST | `/admin/v1/role-change-requests/{requestId}/approve` | Rol talebini onayla | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-07 | AZ-05, BUS-01, BUS-02, SES-02, SES-04, LOG-01 |
 | 85 | POST | `/admin/v1/role-change-requests/{requestId}/reject` | Rol talebini reddet | admin oturumu (SSO + MFA) | `admin` | — | `admin-write` | — | ADM-07 | AZ-05, LOG-01 |
 | 86 | POST | `/admin/v1/admin-users/{adminUserId}/deactivate` | Admin kullanıcısını devre dışı bırak | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-07 | AZ-05, SES-04, TOK-05, LOG-01 |
-| 87 | POST | `/admin/v1/support/users/search` | Kullanıcı bul (tam e-posta eşleşmesi; adres gövdede, 25.12.2026) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-sensitive` | — | ADM-08 | API-02, PRS-01, LOG-01, LOG-02 |
+| 87 | POST | `/admin/v1/support/users/search` | Kullanıcı bul (tam e-posta eşleşmesi; adres gövdede, 25.12.2026) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-support-search` | — | ADM-08 | API-02, PRS-01, LOG-01, LOG-02 |
 | 88 | GET | `/admin/v1/support/users/{userId}` | Kullanıcı (maskeli) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, LOG-01 |
 | 89 | POST | `/admin/v1/support/users/{userId}/unmask` | Maskeyi kaldır (gerekçeli) | admin oturumu (SSO + MFA) | `admin` | — | `admin-sensitive` | evet | ADM-08 | API-02, LOG-01, LOG-02, SES-03 (P1) |
 | 90 | GET | `/admin/v1/support/trips/{tripId}` | Grup planı (maskeli) | admin oturumu (SSO + MFA) | `support`, `admin` | — | `admin-read` | — | ADM-08 | API-02, LOG-01 |

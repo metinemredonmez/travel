@@ -484,18 +484,18 @@ export async function seedSynthetic(opts: SeedOptions): Promise<void> {
     );
 
     // İletişim kanalları ve dış bağlantılar (PLC-03, OUT-01). Alan adları dört gözle onaylı (EXT-01).
-    const domains: { domain: string; purpose: 'direct' | 'affiliate' }[] = [
-      { domain: 'wa.me', purpose: 'direct' },
-      { domain: 'instagram.com', purpose: 'direct' },
-      { domain: 'gol-kenari-bungalov.test', purpose: 'direct' },
-      { domain: 'deniz-kenari-glamping.test', purpose: 'direct' },
+    const domains: { domain: string; purpose: 'direct' | 'affiliate' | 'channel'; channel?: boolean }[] = [
+      { domain: 'wa.me', purpose: 'channel', channel: true },
+      { domain: 'instagram.com', purpose: 'channel', channel: true },
+      { domain: 'gol-kenari-bungalov.test', purpose: 'channel', channel: true },
+      { domain: 'deniz-kenari-glamping.test', purpose: 'direct', channel: true },
       { domain: 'partner.test', purpose: 'affiliate' },
     ];
     for (const d of domains) {
       await q(
-        `INSERT INTO outbound.allowed_domain (domain, purpose, added_by_admin_id, approved_by_admin_id)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (domain) DO NOTHING`,
-        [d.domain, d.purpose, S.adminSubmitter, S.adminVerifier],
+        `INSERT INTO outbound.allowed_domain (domain, purpose, channel, added_by_admin_id, approved_by_admin_id)
+         VALUES ($1, $2, $5, $3, $4) ON CONFLICT (domain) DO NOTHING`,
+        [d.domain, d.purpose, S.adminSubmitter, S.adminVerifier, d.channel ?? false],
       );
     }
     await q(

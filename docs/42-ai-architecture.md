@@ -1534,7 +1534,7 @@ rezervasyon   = cagri_sayisi_ust_sinir × ceil((azami_giris × giris_fiyat + max
 
 **Varsayım**
 - Sınır değerleri yukarıdaki tablodan alındı (Öneri); ürün ve finans onayı bekliyor. Panelden değişir (25.12.2026, ADM-11); koddaki değerler yalnız ayar okunamaz ya da bozuksa kullanılır.
-- Anonim için kişi başı günlük sınır (5 / 5 / 10.000 mikro) defterde uygulanmadı: anonim kimlik istek başına değişir. Anonimi `ai-anon` hız sınırı (dakikada 3) ve anonim havuz sınırı tutar.
+- Anonim için kişi başı günlük sınır (5 / 5 / 10.000 mikro) defterde uygulanmadı: anonim kimlik istek başına değişir. Anonimi `ai-anon` hız sınırı (dakikada 3; 25.12.2026'dan beri günde 100) ve anonim havuz sınırı tutar.
 - Eşzamanlılık sütunu (2 / 1 / 1 / 20) uygulanmadı. Anlatımda aktör başına tek akış kilidi var (AI-02); ayrıştırma 4 sn'lik tek istektir.
 - Fiyat satırını yönetici panelden girer (25.12.2026, ADM-11). Dört göz istenmez; `approved_by_admin_id` boş kalır. Gerçek model fiyatı girilmedi; testler kurgusal `scripted` fiyatı kullanır.
 - Sayaç her gece defterden yeniden hesaplanmıyor; sağlayıcı faturasıyla uzlaştırma yok.

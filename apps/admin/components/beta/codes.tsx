@@ -6,7 +6,7 @@ import { useAttemptKey, useCatalog, useWrite } from '@/components/catalog/hooks'
 import { CsvButton, EmptyState, FailureText, Form, TextField } from '@/components/catalog/ui';
 import { type Column, DataTable, Drawer, FieldRow, Icons, Modal, Pill, useToast } from '@/components/ingot/shell/kit';
 import { FilterSelect, PagedList } from '@/components/ops-ui';
-import { SecureDialog } from '@/components/secure-dialog';
+import { SecureDialog, useVerified, VerifyNote } from '@/components/secure-dialog';
 import { api, type BetaInvite, type BetaInviteCreated } from '@/lib/api';
 import { CODE_DAYS, codeHead, dayAfter, endOfDay, INVITE_SOURCES, INVITE_STATES, INVITE_TONE, MAX_CODE_DAYS, MAX_USES, NOTE_MAX } from '@/lib/beta';
 import { istanbulDay } from '@/lib/catalog';
@@ -120,9 +120,10 @@ function MadeCode({ made, onClose }: { made: BetaInviteCreated; onClose: () => v
 const known = (pointer: string) => ['/maxUses', '/expiresAt', '/note'].includes(pointer);
 
 function NewCode({ onClose, onMade }: { onClose: () => void; onMade: (x: BetaInviteCreated) => void }) {
-  const { t, number } = useCatalog();
+  const { m, t, number } = useCatalog();
   const p = t.beta.codes.form;
   const write = useWrite();
+  const { verified, ask, watch } = useVerified();
   const keyFor = useAttemptKey();
   const [form, setForm] = useState({ uses: '1', until: dayAfter(CODE_DAYS, Date.now()), note: '' });
   const [checked, setChecked] = useState(false);
@@ -134,11 +135,15 @@ function NewCode({ onClose, onMade }: { onClose: () => void; onMade: (x: BetaInv
   const submit = () => {
     setChecked(true);
     if (maxUses === null || expiresAt === null) return;
+    if (!verified) {
+      ask();
+      return;
+    }
     const note = form.note.trim();
     const body = { maxUses, expiresAt, ...(note === '' ? {} : { note }) };
     const out: { value?: BetaInviteCreated } = {};
     void write.run(async () => {
-      out.value = await api.createBetaInvite(body, keyFor(body));
+      out.value = await watch(() => api.createBetaInvite(body, keyFor(body)));
     }).then((ok) => {
       if (ok && out.value !== undefined) onMade(out.value);
     });
@@ -152,7 +157,7 @@ function NewCode({ onClose, onMade }: { onClose: () => void; onMade: (x: BetaInv
       footer={
         <>
           <button type="button" className="ig-btn" disabled={write.busy} onClick={close}>{t.cancel}</button>
-          <button type="submit" form="yeni-kod" className="ig-primary" disabled={write.busy}>{p.submit}</button>
+          <button type="submit" form="yeni-kod" className="ig-primary" disabled={write.busy}>{verified ? p.submit : m.command.reauthButton}</button>
         </>
       }
     >
@@ -160,6 +165,7 @@ function NewCode({ onClose, onMade }: { onClose: () => void; onMade: (x: BetaInv
         <TextField label={p.uses} required inputMode="numeric" maxLength={5} value={form.uses} onChange={(uses) => setForm({ ...form, uses })} hint={p.usesHint} error={checked && maxUses === null ? p.usesBad : fields['/maxUses']} />
         <TextField label={p.until} required type="date" min={dayAfter(1, Date.now())} max={last} value={form.until} onChange={(until) => setForm({ ...form, until })} hint={p.untilHint} error={checked && expiresAt === null ? p.untilBad : fields['/expiresAt']} />
         <TextField label={p.note} maxLength={NOTE_MAX} value={form.note} onChange={(note) => setForm({ ...form, note })} hint={`${p.noteHint} (${number(form.note.trim().length)}/${NOTE_MAX})`} error={fields['/note']} />
+        {!verified && <VerifyNote />}
         <FailureText failure={write.failure} known={known} />
       </Form>
     </Modal>

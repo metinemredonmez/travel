@@ -406,6 +406,19 @@ test('mobil veri dışa aktarma (ACC-07): Bearer ile talep ve bağlantı; dökü
   assert.deepEqual((await families(userId)).map((f) => f.revoke_reason), ['logout']);
 });
 
+test('uydurma Bearer olayı: adres başına on dakikada bir satır; istek yine 401 alır (SES-01, LOG-02, RES-01)', async () => {
+  await roomInWindow(10, 600);
+  const rows = async () => (await asOwner<{ n: number }>(`SELECT count(*)::integer AS n FROM platform.security_event WHERE event_type = 'auth.token.rejected'`))[0]?.n ?? 0;
+  const redis = new Redis(process.env.VALKEY_URL as string);
+  for (const key of await redis.keys('*token-rejected*')) await redis.del(key);
+  redis.disconnect();
+  const start = await rows();
+  for (let i = 0; i < 8; i++) assert.equal((await call<ProblemBody>('GET', '/v1/me', { bearer: `uydurma.jeton.${String(i)}`, headers: IOS })).status, 401);
+  for (let i = 0; i < 100 && (await rows()) === start; i++) await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal((await rows()) - start, 1);
+});
+
 test('mobil kapalı ortam: anahtar yoksa mobil giriş 422, Bearer 401, yenileme 401', async () => {
   const saved = process.env.MOBILE_JWT_PRIVATE_KEY;
   process.env.MOBILE_JWT_PRIVATE_KEY = '';

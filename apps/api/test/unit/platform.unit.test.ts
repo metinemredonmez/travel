@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadConfig, loadWorkerConfig } from '../../src/platform/config.js';
 import { problemBody, Problems } from '../../src/platform/problem.js';
+import { isDay } from '../../src/platform/text.js';
 import { uuidv7 } from '../../src/platform/uuidv7.js';
 import type { Redis } from 'ioredis';
 import { KvCache } from '../../src/platform/kv-cache.js';
+
+test('gün: yalnız takvimde olan YYYY-MM-DD (INP-01)', () => {
+  for (const d of ['2026-12-25', '2028-02-29']) assert.equal(isDay(d), true, d);
+  for (const d of ['2026-02-29', '2026-13-01', '2026-1-1', '2026-12-25T00:00:00Z', '', 'dün', '0000-00-00']) assert.equal(isDay(d), false, d);
+});
 
 test('uuidv7 sürüm ve varyant bitleri doğru, zaman öneki sıralı', () => {
   const a = uuidv7(1_700_000_000_000);
