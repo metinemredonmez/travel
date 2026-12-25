@@ -4,6 +4,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type Expression, type SqlBool, sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
+import { escapeLike } from '../../platform/search-text.js';
 import { DATABASE } from '../../platform/tokens.js';
 import type { PlaceListQuery } from './place-query.js';
 import type { BookingPolicyRow, ContactRow, ExperienceRow, PlaceRow, PriceRow, SeasonRow, UnitRow } from './place-view.js';
@@ -47,6 +48,9 @@ const PLACE_COLUMNS = [
 ] as const;
 
 // Mikrosaniye hassasiyeti: JS Date milisaniyeye yuvarlar; imleç anahtarı metin olarak taşınır, kayma olmaz.
+/** Ad araması Türkçe harf ve büyük/küçük harf ayırmaz; ilçe sözlüğündeki name_search ile aynı kural (0006). */
+const folded = (value: Expression<string>) => sql<string>`translate(lower(translate(${value}, 'İIı', 'iii')), 'çğöşüâîû', 'cgosuaiu')`;
+
 const VERIFIED_KEY = sql<string>`coalesce(floor(extract(epoch FROM p.license_verified_at) * 1000000)::bigint, -1)`;
 
 @Injectable()
@@ -66,6 +70,10 @@ export class PlaceRepository {
     let query = this.db
       .selectFrom('catalog.v_published_place as p')
       .select([...PLACE_COLUMNS, VERIFIED_KEY.as('sort_verified')]);
+    if (q.q !== null) {
+      const pattern = folded(sql<string>`${escapeLike(q.q)}::text`);
+      query = query.where(sql<SqlBool>`${folded(sql<string>`p.name || ' ' || p.district_name`)} LIKE '%' || ${pattern} || '%' ESCAPE '\\'`);
+    }
     if (q.regionId !== null) query = query.where('p.region_id', '=', q.regionId);
     if (q.category !== null) query = query.where('p.category', '=', q.category);
     for (const tag of q.tags) {

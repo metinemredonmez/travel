@@ -12,3 +12,4 @@ export {
   type VideoName,
 } from './catalog.ts';
 export { Preferences } from './preferences.tsx';
+export { AuthPicture as LocalPicture } from './auth-picture.tsx';

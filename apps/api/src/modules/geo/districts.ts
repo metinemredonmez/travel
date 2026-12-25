@@ -4,7 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
-import { escapeLike } from './district-query.js';
+import { escapeLike } from '../../platform/search-text.js';
 
 /**
  * Kapsama yarıçapı. Sınır poligonu olmayan ilçede nokta, ilçe merkezine bu kadar yakınsa o ilçede sayılır;

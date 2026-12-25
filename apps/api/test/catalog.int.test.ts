@@ -14,6 +14,7 @@ let app: NestExpressApplication;
 let base: string;
 
 interface Card {
+  district: string;
   id: string;
   name: string;
   category: string;
@@ -54,6 +55,12 @@ function assertPage(body: Page): void {
   for (const item of body.items) assert.deepEqual(validate('#/components/schemas/PlaceCard', item), [], item.name);
   assert.deepEqual(validate('#/components/schemas/PageInfo', body.page), []);
 }
+
+const byId = (cards: Card[], id: string): Card => {
+  const card = cards.find((c) => c.id === id);
+  assert.ok(card);
+  return card;
+};
 
 /** Tüm sayfaları imleçle gezer. */
 async function allPages(query: string): Promise<Card[]> {
@@ -107,6 +114,15 @@ test('GET /v1/places: konaklama kartında belge numarası; filtreler', async () 
   assert.deepEqual(igneada.map((c) => c.id).sort(), [S.placeGlamping, S.placeTrail].sort());
   const tagged = await allPages('tag=lakeside,pet_friendly');
   assert.deepEqual(tagged.map((c) => c.id), [S.placeBungalow]);
+  // Ad ve ilçe araması: Türkçe harf ve büyük/küçük harf ayrımı yok; joker karakter düz metindir (G-64).
+  const name = byId(acc, S.placeBungalow).name;
+  for (const q of [name, name.toLocaleUpperCase('tr-TR'), name.slice(0, 4)]) {
+    assert.ok((await allPages(`q=${encodeURIComponent(q)}`)).some((c) => c.id === S.placeBungalow), q);
+  }
+  const district = byId(acc, S.placeBungalow).district;
+  assert.ok((await allPages(`q=${encodeURIComponent(district)}`)).some((c) => c.id === S.placeBungalow), district);
+  assert.deepEqual(await allPages('q=%25%25'), []);
+  assert.equal((await get('/v1/places?q=a')).status, 422);
   // 100 günlük gözlem aralığa girmez; 10 ve 50 günlük girer.
   const bungalow = acc.find((c) => c.id === S.placeBungalow);
   assert.deepEqual(bungalow?.priceRange && [bungalow.priceRange.minKurus, bungalow.priceRange.maxKurus], [333_300, 444_400]);

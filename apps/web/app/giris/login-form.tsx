@@ -7,37 +7,27 @@ import type { Schemas } from '@travel/contract';
 import Link from 'next/link';
 import { useCopy } from '../auth-page';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { csrfFromCookie as readCsrf } from '../../lib/csrf';
+import { api } from '../../lib/api';
+import { csrfFromCookie } from '../../lib/csrf';
 import { errorField, focusTarget, type LoginField, type LoginView, type Problem, showStep, type Step } from '../../lib/login-form';
-
-const csrfFromCookie = (): string | undefined => readCsrf(document.cookie);
+import { safeNext } from '../../lib/next-path';
 
 const MESSAGES: Record<string, string> = {
-  'otp-invalid': 'Kod yanlış, süresi geçmiş ya da kullanılmış. Yeni kod isteyin.',
-  'captcha-required': 'Çok fazla deneme yapıldı. Bir süre sonra tekrar deneyin.',
-  'rate-limited': 'Çok fazla istek. Bir süre sonra tekrar deneyin.',
+  'otp-invalid': 'Kod uymadı. E-postadaki son kodu yazdığından emin ol. Beş yanlış denemeden ya da 10 dakikadan sonra kod geçersiz olur; o zaman yeni kod iste.',
+  'captcha-required': 'Çok fazla deneme yapıldı. Bir süre sonra yeniden dene.',
+  'rate-limited': 'Çok fazla istek. Bir süre sonra yeniden dene.',
   'beta-invite-required': 'Kapalı beta süresince yeni hesap için davet kodu gerekir.',
-  'csrf-failed': 'Oturum doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
-  'unsupported-media-type': 'İstek gönderilemedi.',
+  'csrf-failed': 'Oturum doğrulanamadı. Sayfayı yenileyip yeniden dene.',
+  offline: 'Bağlantı kurulamadı. İnternetini kontrol edip yeniden dene.',
 };
 
-async function post<T>(path: string, body: unknown, csrf?: string): Promise<{ ok: true; data: T } | { ok: false; problem: Problem }> {
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (csrf) headers['x-csrf-token'] = csrf;
-  const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) }).catch(() => null);
-  if (!res) return { ok: false, problem: {} };
-  if (res.status === 204) return { ok: true, data: undefined as T };
-  const json = (await res.json().catch(() => ({}))) as T & Problem;
-  return res.ok ? { ok: true, data: json } : { ok: false, problem: json };
-}
-
 const EN: Record<string, string> = {
-  'otp-invalid': 'The code is invalid, expired or already used. Request a new code.',
+  'otp-invalid': 'That code did not match. Use the latest code in your email. A code stops working after five wrong tries or 10 minutes; then request a new one.',
   'captcha-required': 'Too many attempts. Try again later.',
   'rate-limited': 'Too many requests. Try again later.',
   'beta-invite-required': 'New accounts require an invitation code during the closed beta.',
   'csrf-failed': 'Session verification failed. Refresh and try again.',
-  'unsupported-media-type': 'Could not send the request.',
+  offline: 'Could not connect. Check your internet connection and try again.',
 };
 
 function message(problem: Problem, t: ReturnType<typeof useCopy>): string {
@@ -58,7 +48,6 @@ export function LoginForm() {
   const [hasInvite, setHasInvite] = useState(false);
   const [challengeId, setChallengeId] = useState('');
   const [user, setUser] = useState<Schemas['User'] | null>(null);
-  const [csrf, setCsrf] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
   // Adım değişince ya da alan hatasında odak ilgili alana gider (klavye ve ekran okuyucu). İlk açılışta gitmez.
@@ -80,22 +69,19 @@ export function LoginForm() {
   }, [view, busy]);
 
   useEffect(() => {
-    void fetch('/v1/me').then(async (res) => {
-      if (res.ok) {
-        setUser((await res.json()) as Schemas['User']);
-        setCsrf(csrfFromCookie());
-        setView(showStep('signedIn'));
-      } else {
-        setView(showStep('email'));
-      }
-    }).catch(() => setView(showStep('email')));
+    // Oturum çerezi yoksa istek atılmaz (D-05).
+    if (csrfFromCookie(document.cookie) === undefined) return setView(showStep('email'));
+    void api.me().then((r) => {
+      if (r.ok) setUser(r.data);
+      setView(showStep(r.ok ? 'signedIn' : 'email'));
+    });
   }, []);
 
   async function requestCode(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     clearError();
-    const r = await post<Schemas['OtpChallenge']>('/v1/auth/otp/request', { email: email.trim(), purpose: 'login' });
+    const r = await api.requestOtp({ email: email.trim(), purpose: 'login' });
     setBusy(false);
     if (!r.ok) return fail(r.problem);
     setChallengeId(r.data.challengeId);
@@ -109,21 +95,21 @@ export function LoginForm() {
     clearError();
     const body: Schemas['OtpVerifyInput'] = { challengeId, code: code.trim(), client: 'web' };
     if ((needsBeta || hasInvite) && betaCode.trim()) body.betaInviteCode = betaCode.trim().toUpperCase();
-    const r = await post<Schemas['AuthResult']>('/v1/auth/otp/verify', body);
-    setBusy(false);
+    const r = await api.verifyOtp(body);
     if (!r.ok) {
+      setBusy(false);
       if (r.problem.code === 'beta-invite-required') setNeedsBeta(true);
       return fail(r.problem);
     }
-    setUser(r.data.user ?? null);
-    setCsrf(r.data.csrfToken ?? csrfFromCookie());
-    go('signedIn');
+    // Geldiği sayfaya döner; adres yalnız bu sitenin kendi yolu olabilir (safeNext). Tam yükleme: üst çubuk oturumu
+    // yeniden okur.
+    window.location.replace(safeNext(new URLSearchParams(window.location.search).get('next')) ?? '/');
   }
 
   async function logout() {
     setBusy(true);
     clearError();
-    const r = await post<undefined>('/v1/auth/logout', {}, csrf);
+    const r = await api.logout();
     setBusy(false);
     if (!r.ok) return fail(r.problem);
     setUser(null);
@@ -137,7 +123,8 @@ export function LoginForm() {
   // E-posta adımının açıklaması; kod adımında ve girişten sonra görünmez.
   const lead = (
     <p className="auth-lead">
-      {t('E-postanı yaz, sana 6 haneli bir giriş kodu gönderelim. Yeni hesap davetle açılır.', 'Enter your email to get a six-digit sign-in code. New accounts need an invitation.')}
+      {t('E-postanı yaz, sana 6 haneli bir giriş kodu gönderelim. Yeni hesap davetle açılır.', 'Enter your email to get a six-digit sign-in code. New accounts need an invitation.')}{' '}
+      <Link href="/bekleme-listesi">{t('Bekleme listesi', 'Join the waitlist')}</Link>
     </p>
   );
 
@@ -158,6 +145,7 @@ export function LoginForm() {
           {t('Çıkış yap', 'Sign out')}
         </button>
         {alert}
+        <p className="ap-back"><a href="/">{t('Ana sayfaya git', 'Go to home')}</a></p>
       </section>
     );
   }

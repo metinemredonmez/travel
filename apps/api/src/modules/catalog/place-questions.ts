@@ -13,7 +13,7 @@ type Detail = Schemas['PlaceDetail'];
 
 export const MAX_TOPICS = 4;
 export const QUESTION_NOTE = 'Yanıtlar yalnız doğrulanmış tesis bilgisinden, kurallarla hazırlanır. Karar vermeden önce tesisle teyit edin.';
-export const UNKNOWN_TEXT = 'Bu bilgi kayıtlarımızda yok. Tesise sorun.';
+export const UNKNOWN_TEXT = 'Bu bilgi kayıtlarımızda yok. Tesise sor.';
 
 interface TopicRule {
   label: string;
@@ -36,7 +36,7 @@ export const TOPICS: Record<Topic, TopicRule> = {
   hot_tub: { label: 'Jakuzi', words: ['jakuzi', 'jacuzzi'], tag: { code: 'hot_tub', yes: 'Jakuzi var.', no: 'Jakuzi yok.' } },
   fireplace: { label: 'Şömine', words: ['somine', 'soba'], tag: { code: 'fireplace', yes: 'Şömine var.', no: 'Şömine yok.' } },
   bbq: { label: 'Mangal', words: ['mangal', 'barbeku', 'barbecue'], tag: { code: 'bbq', yes: 'Mangal yapılabiliyor.', no: 'Mangal yapılamıyor.' } },
-  campfire: { label: 'Ateş yakma', words: ['ates', 'kamp ates'], tag: { code: 'campfire', yes: 'Ateş yakılabiliyor; ilçedeki orman yasağını ayrıca kontrol edin.', no: 'Ateş yakılamıyor.' } },
+  campfire: { label: 'Ateş yakma', words: ['ates', 'kamp ates'], tag: { code: 'campfire', yes: 'Ateş yakılabiliyor; ilçedeki orman yasağını ayrıca kontrol et.', no: 'Ateş yakılamıyor.' } },
   tent: { label: 'Çadır', words: ['cadir'], tag: { code: 'tent_pitch', yes: 'Çadır alanı var.', no: 'Çadır alanı yok.' } },
   caravan: { label: 'Karavan', words: ['karavan'], tag: { code: 'caravan', yes: 'Karavan kabul ediyor.', no: 'Karavan kabul etmiyor.' } },
   electricity: { label: 'Elektrik', words: ['elektrig', 'elektrik', 'priz'], tag: { code: 'electricity', yes: 'Elektrik var.', no: 'Elektrik yok.' } },

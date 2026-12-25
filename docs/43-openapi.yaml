@@ -2118,6 +2118,62 @@ paths:
       x-controls: [AZ-03]
       x-prd-stories: [RAD-13]
       x-prd-a8: added
+  "/v1/client-config":
+    get:
+      operationId: getClientConfig
+      tags: [Katalog]
+      summary: "İstemci ayarları"
+      description: "Ekranların hangi parçaları göstereceği (W-1): hangi giriş yolları açık, yeni hesap davet ister mi, üye olmayan arayabilir mi, cümleyle arama ve plan anlatımı açık mı. Yalnız görünüm içindir: yetki kararı her uçta yeniden verilir (AZ-01). Sır, anahtar ya da sağlayıcı ayrıntısı içermez. Kimlikten bağımsız, herkese aynı yanıt (AZ-03); bayrak okunamazsa ilgili özellik kapalı görünür (EXC-01)."
+      responses:
+        "200":
+          description: "Ayarlar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`public, max-age=30` (panelde kapatılan özellik en geç bir dakikada ekrandan da kalkar)."
+              schema:
+                type: string
+            ETag:
+              description: "Güçlü ETag; `If-None-Match` ile 304 döner."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientConfig"
+              example:
+                signIn:
+                  google: false
+                  apple: false
+                  inviteRequired: true
+                search:
+                  guests: true
+                  guestResultLimit: 5
+                  resultLimit: 8
+                  freeText: true
+                narration: true
+                payoutInfo: false
+                privacyNoticeVersion: "2027-03-01"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-03]
+      x-prd-stories: [RAD-13]
+      x-prd-a8: added
   "/v1/regions":
     get:
       operationId: listRegions
@@ -2261,6 +2317,14 @@ paths:
       summary: Yayımlanmış tesisleri listele
       description: "Yalnız `published` tesisler; konaklamada ayrıca doğrulanmış belge (İL-01; sorgu katmanı + veritabanı görünümü, AZ-02). Filtreler kapalı listeden."
       parameters:
+        - name: q
+          in: query
+          required: false
+          description: "Tesis ya da ilçe adında geçen metin (2–60 karakter; G-64). Büyük/küçük harf ve Türkçe harf ayrımı yapılmaz."
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 60
         - name: regionId
           in: query
           required: false
@@ -2841,7 +2905,7 @@ paths:
                   - topic: "parking"
                     label: "Otopark"
                     status: "unknown"
-                    text: "Bu bilgi kayıtlarımızda yok. Tesise sorun."
+                    text: "Bu bilgi kayıtlarımızda yok. Tesise sor."
                     source: null
                     verifiedAt: null
                 suggestions: []
@@ -3241,7 +3305,7 @@ paths:
                           conditionCode: 1
                           alerts: []
                       forecastIssuedAt: "2026-12-11T06:00:00Z"
-                      note: "Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin."
+                      note: "Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol et."
                     cost:
                       headcount: 6
                       perPerson:
@@ -3883,7 +3947,7 @@ paths:
                       conditionCode: 1
                       alerts: []
                   forecastIssuedAt: "2026-12-11T06:00:00Z"
-                  note: "Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin."
+                  note: "Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol et."
                 cost:
                   headcount: 6
                   perPerson:
@@ -13615,6 +13679,53 @@ components:
           minimum: 0
           maximum: 365
           description: "Girişten kaç gün öncesine kadar ücretsiz iptal."
+    ClientConfig:
+      type: object
+      required: [signIn, search, narration, payoutInfo, privacyNoticeVersion]
+      properties:
+        signIn:
+          type: object
+          required: [google, apple, inviteRequired]
+          properties:
+            google:
+              type: boolean
+              description: "Google ile giriş yapılandırılmış (ACC-02)."
+            apple:
+              type: boolean
+            inviteRequired:
+              type: boolean
+              description: "Yeni hesap davet kodu ister (ACC-03)."
+        search:
+          type: object
+          required: [guests, guestResultLimit, resultLimit, freeText]
+          properties:
+            guests:
+              type: boolean
+              description: "Üye olmayan ziyaretçi arayabilir (RAD-01 AC3)."
+            guestResultLimit:
+              type: integer
+              format: int32
+              minimum: 1
+              maximum: 20
+            resultLimit:
+              type: integer
+              format: int32
+              minimum: 1
+              maximum: 20
+            freeText:
+              type: boolean
+              description: "Cümleyle arama açık (AI-01, AI-03)."
+        narration:
+          type: boolean
+          description: "Plan anlatımı açık (AI-02)."
+        payoutInfo:
+          type: boolean
+          description: "IBAN paylaşımı açık (LED-04)."
+        privacyNoticeVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: "Yürürlükteki aydınlatma metni sürümü; istemci bilgilendirme kaydıyla birlikte bunu gönderir."
     LongWeekend:
       type: object
       required: [startsOn, endsOn, days, halfDays, leaveDays, holidays, searchWindow, searchable]
@@ -13926,7 +14037,7 @@ components:
           description: "Kullanılan tahminin üretildiği an. `stale` durumunda kartta \"N saat önceki tahmin\" olarak gösterilir; `out_of_range` ve `unavailable` durumunda null."
         note:
           type: string
-          description: "\"Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin.\""
+          description: "\"Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol et.\""
     WeatherStatus:
       type: string
       enum: [available, stale, partial, out_of_range, unavailable]

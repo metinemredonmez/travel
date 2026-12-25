@@ -26,7 +26,7 @@ import { loadSpec, responseValidator } from './support/openapi.js';
 import { testMonitor } from './support/integrations.js';
 
 const validate = responseValidator(loadSpec('43-openapi.yaml'));
-const NOTE = 'Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin.';
+const NOTE = 'Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol et.';
 const BUNGALOW_CELL = { latE1: 407, lonE1: 303 };
 const stub = new OpenMeteoStub();
 let app: NestExpressApplication;

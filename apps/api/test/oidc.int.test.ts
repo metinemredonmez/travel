@@ -241,6 +241,8 @@ test('Google ile yeni hesap: davet kodu yoksa girişim bekler, aynı girişim ko
   const since = new Date();
   const email = mail('g-new');
   const b = browser();
+  const shown = (await (await fetch(`${base}/v1/client-config`)).json()) as { signIn: Record<string, boolean> };
+  assert.deepEqual(shown.signIn, { google: true, apple: true, inviteRequired: true });
   const { s, body } = await authorize('google', b, { sub: sub('g-new'), email: email.toUpperCase() });
   const url = new URL(s.authorizationUrl as string);
   assert.equal(`${url.origin}${url.pathname}`, `${stub.base}/google/authorize`);

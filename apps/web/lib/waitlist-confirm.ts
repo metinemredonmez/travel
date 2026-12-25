@@ -21,7 +21,7 @@ export function confirmOutcome(status: number, code: string | undefined): Confir
 }
 
 export const CONFIRM_MESSAGES: Record<Exclude<ConfirmOutcome, 'confirmed'>, string> = {
-  invalid: 'Bağlantı geçersiz, süresi geçmiş ya da daha önce kullanılmış. Bekleme listesi formundan yeniden isteyebilirsiniz.',
-  rateLimited: 'Çok fazla deneme yapıldı. Bir süre sonra tekrar deneyin.',
-  retry: 'Onay tamamlanamadı. Bir süre sonra tekrar deneyin.',
+  invalid: 'Bağlantı geçersiz, süresi geçmiş ya da daha önce kullanılmış. Bekleme listesi formundan yeniden isteyebilirsin.',
+  rateLimited: 'Çok fazla deneme yapıldı. Bir süre sonra yeniden dene.',
+  retry: 'Onay tamamlanamadı. Bir süre sonra yeniden dene.',
 };

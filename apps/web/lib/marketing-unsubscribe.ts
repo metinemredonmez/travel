@@ -22,7 +22,7 @@ export function unsubscribeOutcome(status: number, code: string | undefined): Un
 
 export const UNSUBSCRIBE_MESSAGES: Record<Exclude<UnsubscribeOutcome, 'done'>, string> = {
   invalid:
-    'Bağlantı geçersiz ya da süresi geçmiş. Hesabınız varsa ayarlardan, yoksa İYS (iys.org.tr) üzerinden ret bildirebilirsiniz.',
-  rateLimited: 'Çok fazla deneme yapıldı. Bir süre sonra tekrar deneyin.',
-  retry: 'Ret kaydedilemedi. Bir süre sonra tekrar deneyin.',
+    'Bağlantı geçersiz ya da süresi geçmiş. Hesabın varsa ayarlardan, yoksa İYS (iys.org.tr) üzerinden ret bildirebilirsin.',
+  rateLimited: 'Çok fazla deneme yapıldı. Bir süre sonra yeniden dene.',
+  retry: 'Ret kaydedilemedi. Bir süre sonra yeniden dene.',
 };

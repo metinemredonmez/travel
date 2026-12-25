@@ -5,9 +5,9 @@
 import type { Schemas } from '@travel/contract';
 import { useCopy } from '../../auth-page';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { api } from '../../../lib/api';
 import { LINK_MESSAGES, type LinkOutcome, linkOutcome, linkToken } from '../../../lib/login-link';
 
-type Problem = { code?: string };
 
 const english = {
   invalid: 'This link is invalid, expired or already used. Request another code.',
@@ -54,15 +54,9 @@ export function LinkForm() {
     setBusy(true);
     const body: Schemas['OtpLinkInput'] = { token, client: 'web' };
     if (outcome === 'betaRequired' && betaCode.trim()) body.betaInviteCode = betaCode.trim().toUpperCase();
-    let result: LinkOutcome;
-    try {
-      const res = await fetch('/v1/auth/otp/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const json = (await res.json().catch(() => ({}))) as Schemas['AuthResult'] & Problem;
-      result = linkOutcome(res.status, json.code);
-      if (result === 'signedIn') setUser(json.user ?? null);
-    } catch {
-      result = 'retry';
-    }
+    const r = await api.verifyLink(body);
+    const result = linkOutcome(r.status, r.ok ? undefined : r.problem.code);
+    if (r.ok) setUser(r.data.user ?? null);
     setBusy(false);
     setOutcome(result);
     // Kullanılmış ya da geçersiz token bellekte de tutulmaz.
@@ -89,7 +83,7 @@ export function LinkForm() {
     return (
       <section>
         <p role="alert" className="error">
-          {outcome === 'invalid' ? t(LINK_MESSAGES.invalid, english.invalid) : t('Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın ya da giriş sayfasından yeni kod isteyin.', 'The link is incomplete. Open it again from your email.')}
+          {outcome === 'invalid' ? t(LINK_MESSAGES.invalid, english.invalid) : t('Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden aç ya da giriş sayfasından yeni kod iste.', 'The link is incomplete. Open it again from your email.')}
         </p>
         <p>
           <a href="/giris">{t('Giriş sayfasına git', 'Go to sign in')}</a>
@@ -100,7 +94,7 @@ export function LinkForm() {
 
   return (
     <form onSubmit={(e) => void submit(e)}>
-      <p>{t('Bu cihazda oturum açmak için düğmeye basın. Bağlantı tek kullanımlıktır; kullanılınca e-postadaki kod da geçersiz olur.', 'Sign in on this device. Using this single-use link also invalidates the code in your email.')}</p>
+      <p>{t('Bu cihazda oturum açmak için düğmeye bas. Bağlantı tek kullanımlıktır; kullanılınca e-postadaki kod da geçersiz olur.', 'Sign in on this device. Using this single-use link also invalidates the code in your email.')}</p>
       {outcome === 'betaRequired' && (
         <>
           <label htmlFor="beta">{t('Davet kodu', 'Invitation code')}</label>
@@ -116,7 +110,7 @@ export function LinkForm() {
         </p>
       )}
       <p className="note">
-        {t('Bu isteği siz yapmadıysanız sayfayı kapatın; hesabınızda değişiklik yapılmaz.', 'If you did not request this, close the page. Your account will stay unchanged.')} <a href="/giris">{t('Kodla giriş', 'Sign in with a code')}</a>
+        {t('Bu isteği sen yapmadıysan sayfayı kapat; hesabında değişiklik yapılmaz.', 'If you did not request this, close the page. Your account will stay unchanged.')} <a href="/giris">{t('Kodla giriş', 'Sign in with a code')}</a>
       </p>
     </form>
   );

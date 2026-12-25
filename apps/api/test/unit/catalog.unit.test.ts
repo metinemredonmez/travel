@@ -211,7 +211,7 @@ test('liste sorgusu: kapalı liste, sınırlar, etiket tekilleştirme ve sırala
   const known = new Set(['lakeside', 'quiet']);
   const ok = parsePlaceListQuery({ tag: 'quiet,lakeside,quiet', limit: '5', sort: '-verifiedAt', category: 'food' }, known);
   assert.deepEqual(ok.errors, []);
-  assert.deepEqual(ok.query, { regionId: null, category: 'food', tags: ['lakeside', 'quiet'], sort: '-verifiedAt', cursor: null, limit: 5 });
+  assert.deepEqual(ok.query, { q: null, regionId: null, category: 'food', tags: ['lakeside', 'quiet'], sort: '-verifiedAt', cursor: null, limit: 5 });
   assert.equal(parsePlaceListQuery({}, null).query.limit, 20);
   const bad = parsePlaceListQuery(
     { regionId: '01900000-0000-4000-8000-000000000e01', category: 'hotel', tag: 'Lakeside', sort: 'name,id', limit: '101', cursor: '' },
@@ -230,6 +230,11 @@ test('liste sorgusu: kapalı liste, sınırlar, etiket tekilleştirme ve sırala
   );
   assert.deepEqual(parsePlaceListQuery({ tag: 'a,b,c,d,e,f,g,h,i' }, known).errors.map((e) => e.code), ['pattern']);
   assert.deepEqual(parsePlaceListQuery({ tag: 'unknown' }, known).errors.map((e) => e.code), ['enum']);
+  // Ad araması: boşluk sadeleşir, tek harf ve denetim karakteri reddedilir; arama imleç bağına girer.
+  assert.equal(parsePlaceListQuery({ q: '  göl   evi ' }, known).query.q, 'göl evi');
+  assert.deepEqual(parsePlaceListQuery({ q: 'g' }, known).errors.map((e) => [e.pointer, e.code]), [['#/query/q', 'min_length']]);
+  assert.deepEqual(parsePlaceListQuery({ q: 'gö\u0000l' }, known).errors.map((e) => e.code), ['format']);
+  assert.notEqual(cursorBinding(parsePlaceListQuery({ q: 'göl' }, known).query), cursorBinding(parsePlaceListQuery({}, known).query));
   assert.deepEqual(parsePlaceListQuery({ limit: '0' }, known).errors.map((e) => e.code), ['min']);
   assert.deepEqual(parsePlaceListQuery({ limit: '1.5' }, known).errors.map((e) => e.code), ['type']);
   // Etiket sırası imleç bağını değiştirmez.

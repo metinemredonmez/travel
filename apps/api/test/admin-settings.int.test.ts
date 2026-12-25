@@ -147,6 +147,11 @@ test('bayrak: gerekçe ve yeniden doğrulamayla değişir, geçmişe ve denetim 
   fresh();
   const search = await siteCall('/v1/radar/searches', { timeWindow: { preset: 'next_weekend' }, origin: { districtId: S.districtKadikoy }, maxDriveMinutes: 120, party: { adults: 2 } });
   assert.equal(search.status, now.enabled ? 201 : 401, JSON.stringify(search.body));
+  // Sitenin ekran ayarları aynı bayrağı ve sınırları okur (W-1).
+  const shown = await siteCall('/v1/client-config');
+  assert.deepEqual([shown.status, shown.headers.get('cache-control')], [200, 'public, max-age=30']);
+  assert.deepEqual(siteValidate('#/components/schemas/ClientConfig', shown.body), []);
+  assert.deepEqual((shown.body as { search: unknown }).search, { guests: now.enabled, guestResultLimit: 5, resultLimit: 8, freeText: false });
 
   // Bir adımda geri dönüş: eski değerle yeni sürüm.
   const page = await history(`key=${key}&limit=2`);

@@ -1,6 +1,7 @@
 // İç dosya: /v1/places sorgu parametrelerinin ayrıştırılması (43-openapi listPlaces; INP-01, API-05).
 // Değerler kapalı listeden; hatalı her alan ayrı ValidationError olarak döner.
 import type { FieldError } from '../../platform/problem.js';
+import { searchText } from '../../platform/search-text.js';
 
 /** 43-openapi `Uuid`: UUIDv7, küçük harf. */
 export const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -16,6 +17,8 @@ export type Category = (typeof CATEGORIES)[number];
 export type PlaceSort = (typeof SORTS)[number];
 
 export interface PlaceListQuery {
+  /** Tesis ya da ilçe adında geçen metin (G-64); boşlukları sadeleştirilmiş, en az 2 karakter. */
+  q: string | null;
   regionId: string | null;
   category: Category | null;
   /** Tekilleştirilmiş ve sıralı: aynı filtre aynı imleç bağına gider. */
@@ -49,6 +52,12 @@ export function parsePlaceListQuery(
   knownTags: ReadonlySet<string> | null,
 ): { query: PlaceListQuery; errors: FieldError[] } {
   const errors: FieldError[] = [];
+  let q: string | null = null;
+  if (query.q !== undefined) {
+    const text = searchText(query.q);
+    if (text.ok) q = text.value;
+    else errors.push(err('q', text.code, text.detail));
+  }
   const regionId = parseUuidParam('regionId', query.regionId, errors);
 
   let category: Category | null = null;
@@ -97,12 +106,12 @@ export function parsePlaceListQuery(
     }
   }
 
-  return { query: { regionId, category, tags, sort, cursor, limit }, errors };
+  return { query: { q, regionId, category, tags, sort, cursor, limit }, errors };
 }
 
 /** İmlecin bağlı olduğu sorgu: filtreler ve sıralama (`limit` hariç; sayfa boyutu değişebilir). */
 export function cursorBinding(q: PlaceListQuery): string {
-  return JSON.stringify([q.regionId, q.category, q.tags, q.sort]);
+  return JSON.stringify([q.q, q.regionId, q.category, q.tags, q.sort]);
 }
 
 export const INVALID_CURSOR: FieldError = err(

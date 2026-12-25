@@ -252,7 +252,7 @@ test('fiyat okuma anında yaşlanır: 90 günü geçen gözlemin tutarı gizleni
   assert.equal(r.body.cost.perPerson, null);
   assert.ok(r.body.accommodation?.unitOptions.cheapest.every((u) => u.range === undefined));
   assert.ok(codes(r.body).includes('price_hidden') && !codes(r.body).includes('price_stale'));
-  assert.equal(r.body.warnings.find((w) => w.code === 'price_hidden')?.message, 'Fiyatı tesisten sorun.');
+  assert.equal(r.body.warnings.find((w) => w.code === 'price_hidden')?.message, 'Fiyatı tesisten sor.');
 
   // Arama okuması da aynı kuralı uygular: liste ile ayrıntı çelişmez.
   const listed = await call<Search>('GET', `/v1/radar/searches/${s.id}`, null);

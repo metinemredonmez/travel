@@ -1,7 +1,7 @@
 // Tesis sayfası yardımcıları: sorgu beyaz listesi, sayfalama bağlantısı ve PLC-02 biçimleri.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPlacesQuery, formatDate, formatDay, formatKurus, formatRange, isPlaceId, nextPageHref, petSummary } from './places.ts';
+import { buildPlacesQuery, filterHref, formatDate, formatDay, formatKurus, formatRange, isPlaceId, nextPageHref, petSummary } from './places.ts';
 
 test('sorgu: bilinmeyen parametre düşer, boş değer "tümü", etiketler birleşip sıralanır', () => {
   const q = buildPlacesQuery({
@@ -13,7 +13,7 @@ test('sorgu: bilinmeyen parametre düşer, boş değer "tümü", etiketler birle
   });
   assert.equal(q.invalid, false);
   assert.equal(q.api.toString(), 'regionId=01900000-0000-7000-8000-000000000e01&tag=lakeside%2Cquiet');
-  assert.deepEqual(q.selected, { regionId: '01900000-0000-7000-8000-000000000e01', category: '', sort: '', tags: ['lakeside', 'quiet'] });
+  assert.deepEqual(q.selected, { q: '', regionId: '01900000-0000-7000-8000-000000000e01', category: '', sort: '', tags: ['lakeside', 'quiet'] });
 });
 
 test('sorgu: yinelenen tekil parametre API\'ye gitmez', () => {
@@ -44,12 +44,20 @@ test('biçim: kuruş → TL, tarih İstanbul saatiyle, takvim günü kaydırmas�
 });
 
 test('evcil hayvan: bilinmiyorsa açıkça söylenir', () => {
-  assert.equal(petSummary(null), 'Evcil hayvan politikası bilinmiyor; tesise sorun.');
-  assert.equal(petSummary({ allowed: null }), 'Evcil hayvan politikası bilinmiyor; tesise sorun.');
+  assert.equal(petSummary(null), 'Evcil hayvan politikası bilinmiyor; tesise sor.');
+  assert.equal(petSummary({ allowed: null }), 'Evcil hayvan politikası bilinmiyor; tesise sor.');
   assert.equal(petSummary({ allowed: false }), 'Evcil hayvan kabul edilmiyor.');
   assert.match(
     petSummary({ allowed: true, maxCount: 1, maxWeightKg: 15, feeKurus: 11_100 }),
     /^Evcil hayvan kabul ediliyor, en fazla 1, en fazla 15 kg, ek ücret ₺111\.$/u,
   );
   assert.equal(petSummary({ allowed: true, feeKurus: 0 }), 'Evcil hayvan kabul ediliyor, ek ücret yok.');
+});
+
+test('ad araması beyaz listede; süzgeç adresi boş alan taşımaz, etiketleri birleştirir ve sekizde keser (O-04)', () => {
+  assert.equal(buildPlacesQuery({ q: 'göl' }).api.toString(), 'q=g%C3%B6l');
+  assert.equal(filterHref([['q', ' '], ['regionId', ''], ['category', ''], ['sort', '']]), '/tesisler');
+  assert.equal(filterHref([['q', ' sapanca '], ['category', 'food'], ['tag', 'forest'], ['tag', 'quiet']]), '/tesisler?q=sapanca&category=food&tag=forest%2Cquiet');
+  const many = filterHref(Array.from({ length: 10 }, (_, i): [string, string] => ['tag', `t${i}`]));
+  assert.equal(new URLSearchParams(many.split('?')[1]).get('tag')?.split(',').length, 8);
 });

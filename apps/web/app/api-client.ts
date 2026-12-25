@@ -2,21 +2,30 @@
 // Yalnız sunucuda çalışır: istekler iç adrese gider, tarayıcı API'ye doğrudan bağlanmaz (CORS yok).
 import 'server-only';
 import type { Schemas, TagDictionary } from '@travel/contract';
+import { headers } from 'next/headers';
 import { isPlaceId } from '../lib/places';
 
 const API_INTERNAL_URL = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080';
 
-/** Katalog yanıtları kimlikten bağımsızdır; API'nin önbellek süresiyle aynı (43-api §11). */
-const CATALOG = { next: { revalidate: 300 } } as const;
+/**
+ * Katalog yanıtları kimlikten bağımsızdır ve süreçte kısa süre tutulur. Süre kesindir: Next'in veri önbelleği süresi
+ * geçen yanıtı bir kez daha gösterir ve ilk açılışta günler öncesinin sayfasını verebiliyordu (Y-01). Yayından kalkan
+ * tesis en geç yarım dakikada siteden de kalkar.
+ */
+const FRESH_MS = 30_000;
+const MAX_ENTRIES = 500;
+const cached = new Map<string, { until: number; result: Promise<ApiResult<unknown>> }>();
 
 export type PlacePage = { items: Schemas['PlaceCard'][]; page: Schemas['PageInfo'] };
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number };
 
-async function getJson<T>(path: string): Promise<ApiResult<T>> {
-  const res = await fetch(`${API_INTERNAL_URL}${path}`, CATALOG);
+async function request<T>(path: string): Promise<ApiResult<T>> {
+  // Ziyaretçinin adresi: vekilin yazdığı tek değer aynen aktarılır; yoksa bütün ziyaretçiler API'nin hız sınırında tek
+  // kovaya düşer (G-101). API başlığa yalnız güvendiği vekilden gelirse bakar.
+  const forwarded = (await headers()).get('x-forwarded-for');
+  const res = await fetch(`${API_INTERNAL_URL}${path}`, { cache: 'no-store', ...(forwarded ? { headers: { 'x-forwarded-for': forwarded } } : {}) });
   // Doğrulama ve bulunamadı yanıtları sayfada ele alınır; diğerleri hata sınırına gider.
   if (res.status === 404 || res.status === 422) {
-    // Gövde okunarak bırakılır: Next'in önbellekli fetch'i gövdeyi çatallar, `body.cancel()` hiç bitmez.
     await res.arrayBuffer();
     return { ok: false, status: res.status };
   }
@@ -24,30 +33,50 @@ async function getJson<T>(path: string): Promise<ApiResult<T>> {
   return { ok: true, data: (await res.json()) as T };
 }
 
-async function required<T>(path: string): Promise<T> {
-  const result = await getJson<T>(path);
+/** Yöntem yazılı durur: hangi uçların kullanıldığını site-routes testi bu dosyadan okur (G-06). */
+function call<T>(_method: 'GET', path: string): Promise<ApiResult<T>> {
+  const now = Date.now();
+  const hit = cached.get(path);
+  if (hit && hit.until > now) return hit.result as Promise<ApiResult<T>>;
+  if (cached.size >= MAX_ENTRIES) cached.clear();
+  const result = request<T>(path);
+  cached.set(path, { until: now + FRESH_MS, result });
+  // Yalnız başarılı yanıt tutulur.
+  result.then((r) => { if (!r.ok) cached.delete(path); }, () => cached.delete(path));
+  return result;
+}
+
+async function required<T>(answer: Promise<ApiResult<T>>): Promise<T> {
+  const result = await answer;
   if (!result.ok) throw new Error(`API isteği başarısız (HTTP ${result.status})`);
   return result.data;
 }
 
 export function fetchTagDictionary(): Promise<TagDictionary> {
-  return required<TagDictionary>('/v1/tags');
+  return required(call<TagDictionary>('GET', '/v1/tags'));
 }
 
 export async function fetchRegions(): Promise<Schemas['Region'][]> {
-  return (await required<{ items: Schemas['Region'][] }>('/v1/regions')).items;
+  return (await required(call<{ items: Schemas['Region'][] }>('GET', '/v1/regions'))).items;
+}
+
+export function fetchClientConfig(): Promise<Schemas['ClientConfig']> {
+  return required(call<Schemas['ClientConfig']>('GET', '/v1/client-config'));
+}
+
+export async function fetchLongWeekends(): Promise<Schemas['LongWeekend'][]> {
+  return (await required(call<{ items: Schemas['LongWeekend'][] }>('GET', '/v1/calendar/long-weekends'))).items;
 }
 
 /** `query` yalnız beyaz listeden geçmiş parametreleri taşır (lib/places.ts `buildPlacesQuery`). */
 export function fetchPlaces(query: URLSearchParams): Promise<ApiResult<PlacePage>> {
-  const qs = query.toString();
-  return getJson<PlacePage>(`/v1/places${qs ? `?${qs}` : ''}`);
+  return call<PlacePage>('GET', `/v1/places?${query.toString()}`);
 }
 
 /** Kimlik biçimi API'ye gitmeden doğrulanır: yol parçasıyla başka uca istek kurulamaz. */
 export async function fetchPlace(placeId: string): Promise<Schemas['PlaceDetail'] | null> {
   if (!isPlaceId(placeId)) return null;
-  const result = await getJson<Schemas['PlaceDetail']>(`/v1/places/${placeId}`);
+  const result = await call<Schemas['PlaceDetail']>('GET', `/v1/places/${placeId}`);
   if (!result.ok) {
     if (result.status === 404) return null;
     throw new Error(`Tesis alınamadı (HTTP ${result.status})`);

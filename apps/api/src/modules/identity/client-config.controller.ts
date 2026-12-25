@@ -1,0 +1,42 @@
+// GET /v1/client-config — operationId getClientConfig (W-1; G-51, G-52). Kimlikten bağımsız, herkese aynı yanıt (AZ-03).
+// Yalnız ekranın ne göstereceğini söyler; yetkiyi her uç kendisi verir (AZ-01). Sır, istemci kimliği ya da servis adresi yok.
+import { Controller, Get, Inject, Req, Res } from '@nestjs/common';
+import type { Schemas } from '@travel/contract';
+import type { Request, Response } from 'express';
+import type { ApiConfig } from '../../platform/config.js';
+import { FeatureFlags } from '../../platform/feature-flags.js';
+import { sendCacheableJson } from '../../platform/http-cache.js';
+import { AllowedQuery } from '../../platform/query-params.js';
+import { RuntimeSettings } from '../../platform/runtime-settings.js';
+import { API_CONFIG } from '../../platform/tokens.js';
+
+@Controller('v1/client-config')
+export class ClientConfigController {
+  constructor(
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
+    private readonly flags: FeatureFlags,
+    private readonly settings: RuntimeSettings,
+  ) {}
+
+  @Get()
+  @AllowedQuery()
+  async read(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const [guests, ai, narration, payoutInfo, inviteRequired, limits] = await Promise.all([
+      this.flags.enabled('radar.anonymous.enabled'),
+      this.flags.enabled('ai.enabled'),
+      this.flags.enabled('ai.narration.enabled'),
+      this.flags.enabled('ledger.payout_info.enabled'),
+      this.flags.enabled('beta.invite_required'),
+      this.settings.get('radar.result_limits'),
+    ]);
+    const assistant = ai && this.config.aiService !== null;
+    const body: Schemas['ClientConfig'] = {
+      signIn: { google: this.config.oidc.google !== null, apple: this.config.oidc.apple !== null, inviteRequired },
+      search: { guests, guestResultLimit: limits.anonymousMax, resultLimit: limits.defaultLimit, freeText: assistant },
+      narration: assistant && narration,
+      payoutInfo,
+      privacyNoticeVersion: this.config.privacyNoticeVersion,
+    };
+    sendCacheableJson(req, res, body, 'public, max-age=30');
+  }
+}

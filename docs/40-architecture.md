@@ -1565,9 +1565,14 @@ Bugün çalışan: outbox rölesi, `worker` süreci, `email-send` ve `email-swee
   - Sayfalar sunucuda render edilir; API'ye yalnız Next sunucusu iç adresten bağlanır, tarayıcı API'ye gitmez. Filtre formu düz HTML GET formudur, istemci betiği gerektirmez.
   - Sayfa adresindeki parametreler beyaz listeden geçer (`regionId`, `category`, `tag`, `sort`, `cursor`); bilinmeyen parametre düşer, yinelenen tekil parametre API'ye hiç gitmez. Değerlerin geçerliliğine API karar verir; 422 sayfada "Filtreler ya da sayfa bağlantısı geçersiz" olarak görünür.
   - Tesis kimliği API isteğinden önce UUIDv7 desenine karşı doğrulanır; yol parçasıyla (`..`) başka bir uca istek kurulamaz. Biçimsiz, bilinmeyen ve yayında olmayan kimlik aynı 404 sayfasını alır.
-  - Belgesi eksik konaklama kartı web'de de basılmaz (PLC-01 AC1, ikinci kontrol). Fiyat satırında gözlem tarihi ve kaynağı, 45+ gün rozeti, 90+ günde "Fiyatı tesisten sorun", türetilmiş kişi başı fiyat "kişi başı (tahmini)" etiketiyle (PLC-02).
+  - Belgesi eksik konaklama kartı web'de de basılmaz (PLC-01 AC1, ikinci kontrol). Fiyat satırında gözlem tarihi ve kaynağı, 45+ gün rozeti, 90+ günde "Fiyatı tesisten sor", türetilmiş kişi başı fiyat "kişi başı (tahmini)" etiketiyle (PLC-02).
   - **Yerel gözlem (Next.js 16.5.1):** `next: { revalidate }` ile yapılan fetch'te yanıt gövdesi önbellek için çatallanır; `res.body.cancel()` hiç tamamlanmaz ve istek askıda kalır. Hata yanıtının gövdesi okunarak bırakılır (`apps/web/app/api-client.ts`).
   - Testler: `apps/web/lib/places.test.ts` (sorgu beyaz listesi, sayfalama bağlantısı, kimlik deseni, para ve tarih biçimi, evcil hayvan özeti). Sayfalar tarayıcıda masaüstü ve mobil genişlikte, sentetik fikstürle elle denendi; uçtan uca tarayıcı testi henüz yok.
+- **Site kabuğu ve arama (25.12.2026, W-1 ve W-2):** sayfalar `apps/web/app/(site)` altında, ortak kabuk ve stil `apps/web/app/site`.
+  - Katalog ve sözlükler sunucuda okunur ve süreçte 30 saniye tutulur; süre kesindir (Y-01). Ziyaretçinin adresi API'ye aynen aktarılır (G-101). Arama, oturum ve kayıtlar tarayıcıdan aynı origin'deki `/v1` yollarına gider; hız sınırı ve oturum kişinin kendisine işler.
+  - Misafirin aramasında sunucu çıkış noktasını geri vermez (API-02). Gönderilen sorgu yalnız o sekmede (`sessionStorage`) durur; "aramayı düzenle" ve gevşetme önerileri onu kullanır. Konum iki ondalığa yuvarlanıp gönderilir (İL-10). Yazılan cümle adrese yazılmaz.
+  - API yanıt vermiyorsa veri isteyen sayfalar 503 ve `Retry-After: 30` döner (D-04). Next 16.5.1 yönlendirilen yanıtta verilen durumu yok saydığı için kesinti sayfasını `proxy.ts` sabit yerel adresten alıp kendisi verir.
+  - Girişten sonra dönülecek adres yalnız sitenin kendi yolu olabilir (`lib/next-path.ts`).
 - **Bağımlılık:** BullMQ 6.7.13 (MIT). `msgpackr-extract` derleme betiği onaylanmadı; msgpackr saf JavaScript yoluna düşer. Kapalı beta hacminde fark beklenmiyor.
 
 #### 12.7 Uygulama notu (12.12.2026, PLC-03 + OUT-02)

@@ -2317,6 +2317,45 @@ Yerel panelde örnek veriyle gezildi (`/gonderimler`). Ekran görüntüleri: `do
 
 Tarayıcıda denenmedi: geçersiz sayma talebi ve ikinci yöneticinin onayı (API testinde doğrulandı: `admin-consents.int`). Gerçek İYS ve Expo gönderimi yapılmadı.
 
+## 40. Site: ana sayfa, arama ve sonuçlar (W-1, W-2; 25.12.2026)
+
+**Ortam:** yerel üretim derlemesi (site :3000, API :8080), örnek tesisler. Masaüstü 1280, telefon 390 px; koyu ve açık tema. Hava servisi ve yapay zekâ servisi kapalıydı.
+
+### Doğrulanmış
+
+| Sayfa | Ne denendi | Görüntü |
+|---|---|---|
+| Ana sayfa `/` | Hazır tarih, istek ve bölge bağlantıları formu dolu açar. Yapay zekâ kapalıysa cümle kutusu görünmez, açıksa cümle forma geçer; adrese yazılmaz | 01, 08 |
+| Arama formu `/radar` | Boş gönderim → "Nereden yola çıkacağını seç." ve odak alanda; ilçe araması fareyle ve klavyeyle; çıkış noktası kaydı; bütçe, istek ve "Şart"; cümle yorumlanamazsa form çalışmaya devam eder | 02, 05, 09, 14 |
+| Sonuçlar `/radar/[searchId]` | Program, hava, maliyet, "Neden bu sırada?" (bileşenlerin toplamı plan puanına eşit); sürpriz ve "Başka bir tane"; iki planı yan yana kıyas; aramayı kaydetme, düzenleme ve yeniden arama | 03, 04, 10 |
+| Tesisler `/tesisler` ve ayrıntı | Ad ve ilçe araması, özellik seçimi (`?tag=forest`; boş alan adreste yok), boş sonuç önerisi | 06, 07 |
+| Giriş `/giris?next=/radar` | Kod ve davet koduyla yeni hesap; girişten sonra `/radar` açıldı | — |
+| Bekleme listesi, 404, kesinti | API kapatıldı: dört sayfa 503 ve `Retry-After: 30` döndü, `/gizlilik` 200 kaldı; API açılınca kendiliğinden düzeldi | 11–13 |
+
+Bütün sayfalarda yatay taşma yok, dokunma alanları en az 44 px, konsolda hata yok. Görüntüler: `docs/denetim/2026-12-25/site-01-ana.jpg` … `site-14-radar-cumle.jpg`.
+
+### Turda bulunup düzeltilenler
+
+| # | Bulgu | Düzeltme |
+|---|---|---|
+| 1 | Giriş kodu istenince sayfa hata verdi: ortak istemci 202 yanıtının gövdesini atıyordu | Gövde her başarılı yanıtta okunur; testi yazıldı |
+| 2 | Kesinti sayfası 503 yerine 200 dönüyordu: Next yönlendirilen yanıtın durumunu yok sayıyor | Sayfayı ara katman kendisi 503 ile verir |
+| 3 | Ana sayfadaki sis fotoğrafı bu kırpmada boş görünüyordu; not kutularının iç boşluğu kaybolmuştu; tarayıcının gri kutuları palete uymuyordu | Fotoğraf değişti; stil sıfırlaması ve form öğeleri düzeltildi |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Ana sayfa | 9 | 9 | 7 | 9 | 8 | — | 9 | 8 | 9 | 8 |
+| Arama formu | 9 | 9 | 9 | 9 | 9 | — | 9 | 9 | 9 | 9 |
+| Sonuçlar | 8 | 9 | 9 | 9 | — | 8 | 9 | 8 | 9 | 9 |
+| Tesisler | 8 | 8 | 7 | 9 | 9 | 8 | 9 | 8 | 9 | 8 |
+
+### Yarım ve test edilmedi
+
+- **Yarım:** fotoğraf yok (sitede tesis fotoğrafı W-3'te gelir); harita W-7; "Devam eden planın" W-4; plan ayrıntısı ve paylaşılan plan W-3.
+- **Test edilmedi:** gerçek yapay zekâ yanıtıyla cümle yorumu (tarayıcıda örnek yanıtla denendi), hava tahmini olan plan kartı, gevşetme düğmesi (örnek veride öneri çıkmadı; yaması birim testinde), tarayıcının konum izni, ekran okuyucu.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

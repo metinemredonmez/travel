@@ -87,24 +87,24 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 | G-03 | Paylaşım kartında tarih, bölge, katılım ve oy durumu; davet yanıtında `ogImageUrl` | O-08, A-22 | 4 | S | 5 | Ö1 | **Backend bitti (BE-A, 18.12.2026)**; kart API'de çizilir; davet kartında sayı yok (GRP-02 AC5, sahip kararı) |
 | G-04 | Yerel API belgesi (Swagger) boş görünüyor | O-07 | 2 | S | 5 | Ö1 | **Bitti (BE-A, 18.12.2026)**; iç araç, iki sözleşme de açılıyor |
 | G-05 | Bildirimi yapan kullanıcıya sonuç bildirimi — **bitti (24.12.2026, 0078)**: bildirim kapanınca üyeye uygulama içi bildirim gider; karar notu gitmez. Bildirimin sitede ve mobilde görünmesi NOT-01 ekranıyla | Ekran §4 (yeni) | 3 | S | 5 | Ö2 | ADM-06 |
-| G-06 | API ↔ ekran envanter kapısı (CI betiği) | Platform §2, `yonetim-paneli` §4 (yeni) | 4 | S | 5 | Ö1 | W-1 |
+| G-06 | API ↔ ekran envanter kapısı. **Bitti (25.12.2026).** Panelde `admin-routes` testi, sitede `site-routes` testi: her uç ya bir ekranda kullanılır ya `site-operations.json` içinde diliminde bekler ya da gerekçesiyle site dışıdır. Bugün 126 istemci ucundan 26'sı sitede, 94'ü S7–S9'u bekliyor, 6'sı site dışı | Platform §2, `yonetim-paneli` §4 (yeni) | 4 | S | 5 | Ö1 | W-1 |
 | G-07 | Yönetim uçları: sistem durumu, kuyruklar, iş geçmişi (`job_run`), gönderimler, analitik raporu — **uçlar bitti (23.12.2026, migration 0063, 0069, 0070, 0071; 11 işlem), ekranları 24.12.2026'da**; AI servisinin sağlığı 25.12.2026'da (ADM-11); telefon bildirimi listesi ve adrese göre pazarlama kararı 25.12.2026'da (0087). **Bitti** | Platform §3, Ekran A-14/A-19/A-20 (yeni) | 5 | L | 4 | Ö1 | Yeni: ADM-10 |
 | G-08 | Yönetim uçları: AI istek kaydı, doğrulayıcı oranları, model sürümü — **bitti (25.12.2026, 0081; 8 işlem)** | Ekran A-15 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-11 |
 | G-09 | Yönetim uçları: entegrasyon durumu ve güvenlik olayları — **bitti (25.12.2026, 0082; 4 işlem)** | Ekran A-16 (yeni) | 4 | M | 4 | Ö2 | Yeni: ADM-12 |
 | G-10 | Birden fazla ödeyenli masraf — **API bitti (25.12.2026, 0083)**; site formu W-5 | A-11, P5 | 4 | M | 5 | Ö2 | LED-06 (yeni) |
 | G-11 | Uygulamasız üyenin borcunu görüp kapatması — **API ve panel bitti (25.12.2026, 0083)**; site sayfası `/borc` W-5 | A-12 | 4 | M | 4 | Ö2 | LED-07 (yeni) |
 | G-12 | Hesaplanmış iptal ve kapora son tarihi; hatırlatma — **API, arka plan işi ve panel bitti (25.12.2026, 0085)**; planda gösterim W-4 | A-04, P2 | 4 | M | 4 | Ö2 | GRP-16 (yeni) |
-| G-13 | Uzun hafta sonu ve bayram radarı — **API, AI ve panel (A-24) bitti (25.12.2026, 0085)**; ana sayfa önerisi W-2 | A-02 | 4 | M | 5 | Ö2 | RAD-13 (yeni) |
+| G-13 | Uzun hafta sonu ve bayram radarı — **bitti (25.12.2026, 0085; ana sayfa ve form kısayolu dahil)** | A-02 | 4 | M | 5 | Ö2 | RAD-13 (yeni) |
 | G-14 | Hava bozulunca B planı ve grup oylaması — **API ve bildirim bitti (25.12.2026, 0086)**; planda gösterim W-4 | A-08, P6 | 5 | M | 5 | Ö2 | GRP-15 (yeni) |
 | G-15 | Doğa güvenliği katmanı (orman yasağı, yangın, DKMP, deprem) — **API, deprem işi, bildirim ve panel (A-25) bitti (25.12.2026, 0086)**; yangın riski elle girilir (otomatik kaynak yok); tesis sayfası W-3 | A-15, P6 | 5 | L | 3 | Ö2 | WX-02 (yeni) |
 | G-16 | Talep haritası (boş sonuç veren aramalar) — **uç bitti (23.12.2026: `GET /admin/v1/analytics/demand`; üçten az araması olan değer `other` satırında toplanır); ekranı A-20'de (24.12.2026)** | A-20 | 4 | M | 5 | Ö2 | ADM-10 ile |
-| G-17 | "Sürpriz yap" — **API bitti (25.12.2026)**; site ekranı W-2 | RAD-12, P1 | 2 | S | 5 | Ö3 | RAD-12 |
-| G-18 | Kayıtlı arama ve geçmiş — **API ve panel bitti (25.12.2026, 0088)**; site ekranı W-2, W-6 | RAD-11, P2 | 3 | M | 5 | Ö3 | RAD-11 |
+| G-17 | "Sürpriz yap" — **bitti (25.12.2026; API ve site)** | RAD-12, P1 | 2 | S | 5 | Ö3 | RAD-12 |
+| G-18 | Kayıtlı arama ve geçmiş — **bitti (25.12.2026, 0088; API, panel ve site)** | RAD-11, P2 | 3 | M | 5 | Ö3 | RAD-11 |
 | G-19 | Gün batımı ve yıldız gözlemi zamanlaması — **API bitti (25.12.2026)**; site ekranı W-3 | A-18 | 3 | S | 5 | Ö3 | WX-03 (yeni) |
 | G-20 | Hava kalitesi, polen ve deniz — **API ve panel bitti (25.12.2026)**; canlı servis denenmedi; site ekranı W-3 | A-21 | 2 | S | 4 | Ö3 | WX-03 |
 | G-21 | Rezervasyon kanıtından plan öğesi (Türkçe, WhatsApp) — **yarım (25.12.2026)**: yapıştırılan metin okunur; ekran görüntüsü ve PDF yok; site ekranı W-4 | A-07, P7 | 4 | L | 3 | Ö3 | AI-05 (yeni) |
 | G-22 | Tesis soru-cevabı (yalnız doğrulanmış alanlardan) — **API ve panel bitti (25.12.2026, 0088)**; site ekranı W-3 | A-05 | 3 | M | 4 | Ö3 | AI-06 (yeni) |
-| G-23 | Yan yana kıyas | A-06, P2 | 4 | M | 5 | Ö2 | W-2 ile |
+| G-23 | Yan yana kıyas. **Bitti (25.12.2026).** En çok üç plan | A-06, P2 | 4 | M | 5 | Ö2 | W-2 ile |
 | G-24 | Viator affiliate — **bağlantı yazıldı (24.12.2026, ADM-18, 0077; Karar 37)**: ürün arama, tesise bağlama, fiyat, satışta mı denetimi, satış bildirimi. Kalan: sahibin Viator hesabı ve anahtarı; pilot bölgede kaç ürün çıktığının ölçümü | OUT-01, P11 | 3 | M | 3 | Ö2 | ADM-18 (sahip hesabı bekliyor) |
 | G-25 | Engellendi satırlarından bugün yerelde ölçülebilenler (Codex 6 önerisi): ARC-01/EXT-02 çalışan süreçlerin dış çağrı envanteri ile kod envanteri farkı; NET-03 yerel vekil arkasında `trust proxy` ve XFF; DAT-04 Valkey ACL ve ağ sınırı yerel kapta; OPS-04 SBOM'un CI eseri olarak saklanması ve imzasız eserin reddi; RES-01 kota tavanlarının yük testiyle ölçümü; FIL-02 yükleme işleme hattının yerel kanıtı; SES-01 tarayıcıda çerez ve oturum kabul testi | Codex 6, [56](docs/56-guvenlik-kanit.md) | 4 | M | 4 | Ö1 | Güvenlik kanıtı; her satır kanıtıyla ayrı commit, barındırma gerektiren kısmı Engellendi kalır |
 | G-26 | İYS'de uzun süre düşen eski kararın aynı adresin sonraki kararlarını bekletmesi: deneme sınırı, panelde görünür kuyruk ve elle karar — **bitti (25.12.2026, 0087)**: beş ret sonrası A-19'da elle çözüm, geçersiz sayma iki yöneticiyle | Codex 6 D6-01, [41](docs/41-data-model.md) | 3 | S | 4 | Ö2 | Karar 19 (a, 20.12.2026); ADM-* (İYS ekranı) |
@@ -159,21 +159,21 @@ Puan ölçeği AKILLI belgesindekiyle aynı:
 
 | No | Eksik | Kaynak | Fayda | Maliyet | Uyg. | Öncelik | Dilim |
 |---|---|---|---|---|---|---|---|
-| G-50 | Tasarım sistemi, koyu tema, landmark, 44 px dokunma alanı, geniş ekran düzeni | Y-02, D-01, D-02, D-07 | 5 | L | 5 | Ö1 | W-1 |
-| G-51 | Ana sayfa: değer önerisi, cümle kutusu, girişliyse "Devam eden planın" | Y-03, O-09, U-01, A-01 | 5 | M | 5 | Ö1 | W-1, W-2 |
-| G-52 | Giriş: bağlantı sayfası, OIDC düğmeleri, girişten sonra yönlendirme, yanlış kod mesajı; fotoğraflı sayfa kalıbı yapıldı (20.12.2026, `@travel/auth-layout`; giriş, bağlantı, izin onayı, abonelikten çıkış ve panel girişi; panelde "Giriş yap", "Kayıt ol" ve "Şifremi unuttum" görünümleri ve birezerve markası 20.12.2026) | K-02, Y-04, O-05, U-10, U-11 | 5 | M | 5 | Ö1 | W-1 |
-| G-53 | Radar formu, sonuçlar, plan detayı, paylaşılan plan | K-01, U-02…U-05, P8 | 5 | L | 5 | Ö1 | W-2, W-3 |
+| G-50 | Tasarım sistemi, koyu tema, landmark, 44 px dokunma alanı, geniş ekran düzeni. **Bitti (25.12.2026).** `app/site/site.css`; Karar 29 paleti, kalın yazı yok | Y-02, D-01, D-02, D-07 | 5 | L | 5 | Ö1 | W-1 |
+| G-51 | Ana sayfa: değer önerisi, cümle kutusu, girişliyse "Devam eden planın". **Yarım (25.12.2026):** "Devam eden planın" kartı grup ekranlarıyla (W-4) gelir; örnek plan gösterilmez, yerine bölge kartları var | Y-03, O-09, U-01, A-01 | 5 | M | 5 | Ö1 | W-1, W-2 |
+| G-52 | Giriş: bağlantı sayfası, OIDC düğmeleri, girişten sonra yönlendirme, yanlış kod mesajı; fotoğraflı sayfa kalıbı yapıldı (20.12.2026, `@travel/auth-layout`; giriş, bağlantı, izin onayı, abonelikten çıkış ve panel girişi; panelde "Giriş yap", "Kayıt ol" ve "Şifremi unuttum" görünümleri ve birezerve markası 20.12.2026). **Yarım (25.12.2026):** girişten sonra gelinen sayfaya dönüş, yanlış kod açıklaması ve bekleme listesi bağlantısı var; Google ve Apple düğmeleri W-6'da, anahtarlar sahipten | K-02, Y-04, O-05, U-10, U-11 | 5 | M | 5 | Ö1 | W-1 |
+| G-53 | Radar formu, sonuçlar, plan detayı, paylaşılan plan. **Yarım (25.12.2026):** form ve sonuçlar bitti; plan detayı ve paylaşılan plan W-3 | K-01, U-02…U-05, P8 | 5 | L | 5 | Ö1 | W-2, W-3 |
 | G-54 | Tesis detayı: iletişim, konum, hava, fotoğraf, "Bu bilgi yanlış", "o hafta sonu açık" rozeti | K-03, O-01, O-02, O-06, Y-07, A-03 | 5 | M | 5 | Ö1 | W-3 |
-| G-55 | Web önbelleğinin yayında yenilenmesi (eski tarih sorunu) | Y-01 | 5 | S | 5 | Ö1 | W-1 |
+| G-55 | Web önbelleğinin yayında yenilenmesi (eski tarih sorunu). **Bitti (25.12.2026).** Süreç içi 30 saniyelik kesin süre; yayından kalkan tesis en geç yarım dakikada siteden kalkar | Y-01 | 5 | S | 5 | Ö1 | W-1 |
 | G-56 | Grup planı ekranları ve davet (`/j`) | K-01, K-02, U-13…U-22 | 5 | XL | 5 | Ö1 | W-4 |
 | G-57 | Masraf ve hesaplaşma | U-23, U-24 | 5 | L | 5 | Ö1 | W-5 |
 | G-58 | Hesap, bildirimler, çerez bandı, silme, dışa aktarma | U-25…U-27, P8 | 4 | L | 5 | Ö1 | W-6 |
 | G-59 | Harita | RAD-10, P8 | 4 | L | 4 | Ö2 | W-7 (K6 kararı) |
 | G-60 | Yasal sayfalar (aydınlatma, gizlilik, çerez, koşullar) | Y-06 **[HUKUK-UZMAN]** | 5 | S | 3 | Ö1 | W-6 (metin hukuktan). Yarım: `/gizlilik` ve `/kosullar` taslak metinle eklendi (20.12.2026); çerez ve aydınlatma sayfası yok |
-| G-61 | Bekleme listesi ve davet şartının açıklanması | Y-05, U-12 | 4 | S | 5 | Ö1 | W-1 |
-| G-62 | Hata sayfaları (404 başlığı, 503) | D-03, D-04 | 2 | S | 5 | Ö1 | W-1 |
-| G-63 | `/v1/me` çift çağrısı | D-05 | 1 | S | 5 | Ö1 | W-1 |
-| G-64 | Çelişkili metinler, liste kullanılabilirliği | O-03, O-04 | 3 | S | 5 | Ö1 | W-1, W-3 |
+| G-61 | Bekleme listesi ve davet şartının açıklanması. **Bitti (25.12.2026).** | Y-05, U-12 | 4 | S | 5 | Ö1 | W-1 |
+| G-62 | Hata sayfaları (404 başlığı, 503). **Bitti (25.12.2026).** | D-03, D-04 | 2 | S | 5 | Ö1 | W-1 |
+| G-63 | `/v1/me` çift çağrısı. **Bitti (25.12.2026).** Oturum çerezi yoksa hiç çağrılmaz | D-05 | 1 | S | 5 | Ö1 | W-1 |
+| G-64 | Çelişkili metinler, liste kullanılabilirliği. **Bitti (25.12.2026).** Site baştan sona "sen" der; ad ve ilçe araması, gruplu özellikler, önceki sayfa. Sonuç sayısı yok (API vermiyor); grup planı uçlarının hata metinleri W-4'te düzelir | O-03, O-04 | 3 | S | 5 | Ö1 | W-1, W-3 |
 | G-65 | Meta, favicon (yapıldı, 23.12.2026), manifest, `robots.txt`, `sitemap.xml`, bölge sayfaları, SEO ve GEO | O-10, U-41, U-45, P8 | 4 | M | 5 | Ö2 | W-9 |
 | G-66 | e2e testleri ve WCAG 2.2 AA | W-8, P14 | 4 | L | 5 | Ö2 | W-8 |
 | G-67 | AI işlem kaydı ekranı (U-30) | G-02 | 4 | S | 5 | Ö1 | W-4 |
@@ -259,7 +259,7 @@ Ayrıntı: [PLATFORM_VE_SERVIS_ESLESMESI.md](PLATFORM_VE_SERVIS_ESLESMESI.md) §
 | Arka servis | 34 kuyruk, 23 zamanlanmış iş (25.12.2026, kodda); durumu, geçmişi ve komutları panelde (A-14, 24.12.2026); AI servisinin sağlığı ve dış bağlantıların durumu da görünür (25.12.2026) | — | G-07 (bitti, 25.12.2026) |
 | AI | 3 özellik, eval kapısı, işlem kaydı ve kapatma anahtarları (G-02) | G-21, G-22 | Ö3 (AI-05, AI-06) |
 | Yönetim | 172/172 işlem kodda, 170'i panelde (25.12.2026); biri bilerek panel dışı, birinin ekranı yok (G-109) | 1 (G-43; G-30…G-42 ve G-44 bitti) | G-43 |
-| Web | 4 sayfa, 8/104 uç | 19 (G-50…G-68) | W-1 |
+| Web | 10 sayfa, 26/126 uç (25.12.2026) | G-51…G-60, G-65…G-69 kalanı | W-3 |
 | Mobil | Yok | 5 (G-80…G-84) | MOB-1 |
 
 ---

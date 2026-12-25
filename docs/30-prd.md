@@ -327,7 +327,7 @@ Bir "hazır plan" (API'de `PlanSuggestion`) şu bileşenlerden oluşur:
 
 - Kaynak: Open-Meteo ticari plan (birincil), OpenWeather (yedek). Saatlik tahmin, yaklaşık 0,1°'lik ızgara hücresinde önbelleğe alınır; tazelik 3 saat.
 - Gösterim: günlük özet (min/max sıcaklık, yağış olasılığı ve miktarı, rüzgâr), aktivite saatleri için saatlik detay.
-- Uyarılar: kuvvetli yağış, kuvvetli rüzgâr ve fırtına kodlarında plan kartında uyarı. Altında "Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol edin." notu (MGM'nin açık API'si yok; [10-api-feasibility.md](10-api-feasibility.md)).
+- Uyarılar: kuvvetli yağış, kuvvetli rüzgâr ve fırtına kodlarında plan kartında uyarı. Altında "Resmî meteorolojik uyarı değildir; MGM uyarılarını kontrol et." notu (MGM'nin açık API'si yok; [10-api-feasibility.md](10-api-feasibility.md)).
 - Hava servisi çalışmıyorsa arama yine sonuç döner: hava bileşeni nötr olur ve "hava verisi şu an alınamıyor" yazar (ARC-05, EXC-01: kritik olmayan bağımlılıkta kontrollü bozulma).
 
 #### 4.7 Boş ve sınır durumları
@@ -447,7 +447,7 @@ Kullanıcı olarak çıkış noktamı haritadan, ilçe adından ya da cihaz konu
 
 **PLC-02 — Fiyat gösterimi (M)**
 - AC1: Fiyat ünite ve gece bazında, aralık olarak (hafta içi/hafta sonu, sezon). Her fiyat gözleminin tarihi ve kaynağı yanında.
-- AC2: Fiyat gözlemi 45 günden eskiyse "Fiyat güncel olmayabilir", 90 günden eskiyse fiyat gizlenir ve "Fiyatı tesisten sorun" yazar.
+- AC2: Fiyat gözlemi 45 günden eskiyse "Fiyat güncel olmayabilir", 90 günden eskiyse fiyat gizlenir ve "Fiyatı tesisten sor" yazar.
 - AC3: Kişi başı fiyat, ünite fiyatının ünite kapasitesine bölünmesiyle **türetilir** ve "kişi başı (tahmini)" olarak etiketlenir.
 
 **PLC-03 — İletişim ve yönlendirme (M)**

@@ -35,7 +35,7 @@ export class PlacesController {
   ) {}
 
   @Get()
-  @AllowedQuery('regionId', 'category', 'tag', 'sort', 'cursor', 'limit')
+  @AllowedQuery('q', 'regionId', 'category', 'tag', 'sort', 'cursor', 'limit')
   async list(@Query() raw: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const known = raw.tag === undefined ? null : await this.knownTags();
     const { query, errors } = parsePlaceListQuery(raw, known);

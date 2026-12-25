@@ -103,7 +103,7 @@ function presetWindow(preset: 'this_weekend' | 'next_weekend', now: number): Win
   const end = zonedToUtc(addDays(sat, 1), PRESET_END_HOUR);
   if (start < now) start = ceilToHour(now);
   if (end - start < MIN_WINDOW_MS) {
-    return fail('/timeWindow/preset', 'window_passed', 'Bu hafta sonu bitmek üzere; "Gelecek hafta sonu"nu ya da tarih seçin.');
+    return fail('/timeWindow/preset', 'window_passed', 'Bu hafta sonu bitmek üzere; "Gelecek hafta sonu"nu ya da tarih seç.');
   }
   return { ok: true, window: { start, end, nights: nightsIn(start, end) } };
 }
@@ -132,7 +132,7 @@ export function resolveTimeWindow(input: WindowInput, now: number): WindowResult
   if (end <= start) {
     errors.push({ pointer: '/timeWindow/end', code: 'invariant', detail: 'Bitiş başlangıçtan sonra olmalı.' });
   } else if (end - start < MIN_WINDOW_MS) {
-    errors.push({ pointer: '/timeWindow/end', code: 'min', detail: 'En az 4 saatlik bir aralık seçin.' });
+    errors.push({ pointer: '/timeWindow/end', code: 'min', detail: 'En az 4 saatlik bir aralık seç.' });
   } else if (nightsIn(start, end) > MAX_NIGHTS) {
     errors.push({ pointer: '/timeWindow/end', code: 'max', detail: 'En çok 3 gecelik bir aralık seçilebilir.' });
   }

@@ -1989,6 +1989,12 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
 
+**Uygulama notu (25.12.2026, W-1 ve W-2):**
+
+- **`getClientConfig`** (`GET /v1/client-config`, kimliksiz, `public, max-age=30`): ekranın neyi göstereceği (giriş sağlayıcıları, davet şartı, misafir araması ve sonuç sınırı, serbest metin, plan anlatımı, IBAN paylaşımı, aydınlatma metni sürümü). Yetki vermez; her uç kendi denetimini yapar. İstemci kimliği, sır ve iç adres yoktur.
+- **`listPlaces` `q`** (2–60 karakter): tesis adında ve ilçede, Türkçe harf farkı gözetmeden arar. `%` ve `_` kaçırılır; imleç `q` değerine de bağlıdır.
+- İstemciye giden uyarı metinleri "sen" diye yazılır (G-64).
+
 **Uygulama notu (25.12.2026, RAD-11, RAD-12, WX-03, AI-05 ve AI-06; migration 0088):**
 
 - **Sürpriz.** `getSurprisePlan` (`GET /v1/radar/searches/{searchId}/surprise`): aramanın skoru en az 70 olan planlarından biri, `exclude` ile gösterilenler elenir. Yetki arama ile aynı.

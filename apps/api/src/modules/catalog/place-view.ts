@@ -31,9 +31,9 @@ export const DISCLAIMER =
 
 export const WARNING_TEXT = {
   price_stale: 'Fiyat güncel olmayabilir.',
-  price_hidden: 'Fiyatı tesisten sorun.',
+  price_hidden: 'Fiyatı tesisten sor.',
   pet_policy_unverified: 'Köpek politikası doğrulanmadı.',
-  opening_unverified: 'Açıklık doğrulanmadı; gitmeden önce tesise sorun.',
+  opening_unverified: 'Açıklık doğrulanmadı; gitmeden önce tesise sor.',
 } as const;
 
 const DAY_TYPE_ORDER: Record<string, number> = { weekday: 0, weekend: 1, holiday: 2, any: 3 };

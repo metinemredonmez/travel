@@ -4,10 +4,9 @@
 // `POST /v1/waitlist/marketing-confirmation` çağrılır. Token okunur okunmaz adres çubuğundan ve geçmişten silinir.
 import { useCopy } from '../../auth-page';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { csrfFromCookie } from '../../../lib/csrf';
+import { api } from '../../../lib/api';
 import { CONFIRM_MESSAGES, type ConfirmOutcome, confirmOutcome, confirmToken } from '../../../lib/waitlist-confirm';
 
-type Problem = { code?: string };
 
 const english = {
   invalid: 'This link is invalid, expired or already used. Request another from the waitlist form.',
@@ -47,18 +46,9 @@ export function ConfirmForm() {
     e.preventDefault();
     if (!token || busy) return;
     setBusy(true);
-    let result: ConfirmOutcome;
-    try {
-      // Oturum açıksa uç CSRF değeri ister (WEB-03); oturum yoksa çerez de yoktur.
-      const headers: Record<string, string> = { 'content-type': 'application/json' };
-      const csrf = csrfFromCookie(document.cookie);
-      if (csrf) headers['x-csrf-token'] = csrf;
-      const res = await fetch('/v1/waitlist/marketing-confirmation', { method: 'POST', headers, body: JSON.stringify({ token }) });
-      const json = (res.status === 204 ? {} : await res.json().catch(() => ({}))) as Problem;
-      result = confirmOutcome(res.status, json.code);
-    } catch {
-      result = 'retry';
-    }
+    // Oturum açıksa uç CSRF değeri ister (WEB-03); istemci çerezden ekler.
+    const r = await api.confirmWaitlist({ token });
+    const result = confirmOutcome(r.status, r.ok ? undefined : r.problem.code);
     setBusy(false);
     setOutcome(result);
     // Kullanılmış ya da geçersiz token bellekte de tutulmaz.
@@ -70,8 +60,8 @@ export function ConfirmForm() {
   if (outcome === 'confirmed') {
     return (
       <section>
-        <p>{t('Teşekkürler, izniniz kaydedildi. Kampanya ve duyuru e-postaları bu adrese gönderilebilir.', 'Thank you. You have opted in to receive offers and announcements.')}</p>
-        <p className="note">{t('İzninizi istediğiniz zaman geri alabilirsiniz: e-postalardaki bağlantıdan ya da hesap açınca ayarlardan.', 'You can unsubscribe anytime using the email link or your account settings.')}</p>
+        <p>{t('Teşekkürler, iznin kaydedildi. Kampanya ve duyuru e-postaları bu adrese gönderilebilir.', 'Thank you. You have opted in to receive offers and announcements.')}</p>
+        <p className="note">{t('İznini istediğin zaman geri alabilirsin: e-postalardaki bağlantıdan ya da hesap açınca ayarlardan.', 'You can unsubscribe anytime using the email link or your account settings.')}</p>
         <p>
           <a href="/">{t('Ana sayfaya dön', 'Back to home')}</a>
         </p>
@@ -83,7 +73,7 @@ export function ConfirmForm() {
     return (
       <section>
         <p role="alert" className="error">
-          {outcome === 'invalid' ? t(CONFIRM_MESSAGES.invalid, english.invalid) : t('Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden açın.', 'The link is incomplete. Open it again from your email.')}
+          {outcome === 'invalid' ? t(CONFIRM_MESSAGES.invalid, english.invalid) : t('Bağlantı eksik ya da bozuk. E-postadaki bağlantıyı yeniden aç.', 'The link is incomplete. Open it again from your email.')}
         </p>
         <p>
           <a href="/">{t('Ana sayfaya dön', 'Back to home')}</a>
@@ -95,7 +85,7 @@ export function ConfirmForm() {
   return (
     <form onSubmit={(e) => void submit(e)}>
       <p>
-        {t('Bekleme listesine katılırken kampanya ve duyuru e-postaları almak istediğinizi belirttiniz. Onaylamak için düğmeye basın. Bağlantı tek kullanımlıktır.', 'You requested offers and announcements when joining the waitlist. Confirm with this single-use link.')}
+        {t('Bekleme listesine katılırken kampanya ve duyuru e-postaları almak istediğini belirttin. Onaylamak için düğmeye bas. Bağlantı tek kullanımlıktır.', 'You requested offers and announcements when joining the waitlist. Confirm with this single-use link.')}
       </p>
       <button type="submit" disabled={busy}>
         {t('Onaylıyorum', 'Confirm')}
@@ -105,7 +95,7 @@ export function ConfirmForm() {
           {t(CONFIRM_MESSAGES[outcome], english[outcome])}
         </p>
       )}
-      <p className="note">{t('Bu isteği siz yapmadıysanız sayfayı kapatın; onaylamadıkça size kampanya e-postası gönderilmez.', 'If you did not request this, close the page. No offers will be sent without confirmation.')}</p>
+      <p className="note">{t('Bu isteği sen yapmadıysan sayfayı kapat; onaylamadıkça sana kampanya e-postası gönderilmez.', 'If you did not request this, close the page. No offers will be sent without confirmation.')}</p>
     </form>
   );
 }

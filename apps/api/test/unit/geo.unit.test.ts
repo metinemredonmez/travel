@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cellFromPoint, cellFromStored } from '../../src/modules/geo/cells.js';
-import { escapeLike, parseDistrictSearch } from '../../src/modules/geo/district-query.js';
+import { parseDistrictSearch } from '../../src/modules/geo/district-query.js';
+import { escapeLike } from '../../src/platform/search-text.js';
 import { normalizeLabel } from '../../src/modules/identity/saved-origins.js';
 
 /** Haversine; metre. */

@@ -22,8 +22,8 @@ export function linkOutcome(status: number, code: string | undefined): LinkOutco
 }
 
 export const LINK_MESSAGES: Record<Exclude<LinkOutcome, 'signedIn'>, string> = {
-  invalid: 'Bağlantı geçersiz, süresi geçmiş ya da daha önce kullanılmış. Giriş sayfasından yeni kod isteyin.',
+  invalid: 'Bağlantı geçersiz, süresi geçmiş ya da daha önce kullanılmış. Giriş sayfasından yeni kod iste.',
   betaRequired: 'Kapalı beta süresince yeni hesap için davet kodu gerekir.',
-  rateLimited: 'Çok fazla deneme yapıldı. Bir süre sonra tekrar deneyin.',
-  retry: 'Giriş tamamlanamadı. Bir süre sonra tekrar deneyin.',
+  rateLimited: 'Çok fazla deneme yapıldı. Bir süre sonra yeniden dene.',
+  retry: 'Giriş tamamlanamadı. Bir süre sonra yeniden dene.',
 };

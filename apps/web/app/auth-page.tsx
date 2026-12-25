@@ -114,7 +114,7 @@ export function AuthPage({ photo, video, page, children }: {
         lang={lang}
         className="tr-auth"
         tools={<Preferences lang={lang} dark={dark} onLanguage={onLanguage} onTheme={onTheme} />}
-        brand={<><span className="ap-mark" aria-hidden>b</span>birezerve</>}
+        brand={<a className="ac-home" href="/"><span className="ap-mark" aria-hidden>b</span>birezerve</a>}
       >
         <h1>{title}</h1>
         {children}

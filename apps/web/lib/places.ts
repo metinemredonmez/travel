@@ -133,7 +133,7 @@ export function formatRange(range: NonNullable<PlaceCard['priceRange']>): string
 
 /** Evcil hayvan politikası tek satır; bilinmiyorsa açıkça söylenir (PLC-01 AC2, Ek A.6). */
 export function petSummary(policy: PetPolicy | null | undefined): string {
-  if (!policy || policy.allowed === null) return 'Evcil hayvan politikası bilinmiyor; tesise sorun.';
+  if (!policy || policy.allowed === null) return 'Evcil hayvan politikası bilinmiyor; tesise sor.';
   if (!policy.allowed) return 'Evcil hayvan kabul edilmiyor.';
   const parts = ['Evcil hayvan kabul ediliyor'];
   if (policy.maxCount != null) parts.push(`en fazla ${policy.maxCount}`);
@@ -142,13 +142,14 @@ export function petSummary(policy: PetPolicy | null | undefined): string {
   return `${parts.join(', ')}.`;
 }
 
-const LIST_PARAMS = ['regionId', 'category', 'sort', 'cursor'] as const;
+const LIST_PARAMS = ['q', 'regionId', 'category', 'sort', 'cursor'] as const;
+export const MAX_TAGS = 8;
 
 export interface PlacesQuery {
   /** API'ye gidecek sorgu (yalnız beyaz listedeki parametreler). */
   api: URLSearchParams;
   /** Seçili filtreler, forma geri doldurmak için. */
-  selected: { regionId: string; category: string; sort: string; tags: string[] };
+  selected: { q: string; regionId: string; category: string; sort: string; tags: string[] };
   /** Yinelenen parametre gibi API'ye hiç gönderilmeyecek bir hata. */
   invalid: boolean;
 }
@@ -160,7 +161,7 @@ export interface PlacesQuery {
  */
 export function buildPlacesQuery(params: SearchParams): PlacesQuery {
   const api = new URLSearchParams();
-  const selected = { regionId: '', category: '', sort: '', tags: [] as string[] };
+  const selected = { q: '', regionId: '', category: '', sort: '', tags: [] as string[] };
   let invalid = false;
   for (const key of LIST_PARAMS) {
     const value = params[key];
@@ -168,7 +169,7 @@ export function buildPlacesQuery(params: SearchParams): PlacesQuery {
       invalid = true;
       continue;
     }
-    if (value === undefined || value === '') continue;
+    if (value === undefined || value.trim() === '') continue;
     api.set(key, value);
     if (key !== 'cursor') selected[key] = value;
   }
@@ -188,4 +189,23 @@ export function nextPageHref(query: PlacesQuery, cursor: string): string {
   next.delete('cursor');
   next.set('cursor', cursor);
   return `/tesisler?${next.toString()}`;
+}
+
+export const TAG_GROUPS = {
+  nature: 'Doğa', atmosphere: 'Ortam', accommodation: 'Konaklama', camping: 'Kamp', activity: 'Aktivite', access: 'Erişim',
+} as const;
+
+/** Süzgeç formundan adres: boş alan adrese yazılmaz, etiketler tek parametrede birleşir (O-04). */
+export function filterHref(fields: Iterable<[string, string]>): string {
+  const out = new URLSearchParams();
+  const tags: string[] = [];
+  for (const [name, value] of fields) {
+    const v = value.trim();
+    if (v === '') continue;
+    if (name === 'tag') tags.push(v);
+    else out.set(name, v);
+  }
+  if (tags.length > 0) out.set('tag', tags.slice(0, MAX_TAGS).join(','));
+  const qs = out.toString();
+  return qs === '' ? '/tesisler' : `/tesisler?${qs}`;
 }

@@ -40,16 +40,16 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 
 | Hikâye | M/S/C | Backend | Arka servis | AI | Yönetim | Web | Mobil | Test |
 |---|---|---|---|---|---|---|---|---|
-| RAD-01…04 Radar formu | M | Var | — | AI-01 ile | Sıralama ve his etiketleri (Sözleşmede) | Yok | Yok | API var; ekran yok |
+| RAD-01…04 Radar formu | M | Var | — | AI-01 ile | Sıralama ve his etiketleri (Var) | Var (25.12.2026) | Yok | API, panel ve web var |
 | RAD-05 Sürüş süresi | M | Var | Var (`travel-matrix-prewarm`, `travel-time-invalidate`) | — | Sistem durumu (Yok) | Yok | Yok | API var |
 | RAD-06 Hava skoru | M | Var | Var (`weather-prewarm`) | — | Entegrasyon durumu (Yok) | Yok | Yok | API var |
-| RAD-07 Sıralı planlar | M | Var | — | — | Sıralama sürümü (Sözleşmede) | Yok | Yok | API var |
-| RAD-08 "Neden bu sırada?" | M | Var | — | — | — | Yok | Yok | API var |
-| RAD-09 Gevşetme | M | Var | — | — | — | Yok | Yok | API var |
+| RAD-07 Sıralı planlar | M | Var | — | — | Sıralama sürümü (Var) | Var (25.12.2026) | Yok | API, panel ve web var |
+| RAD-08 "Neden bu sırada?" | M | Var | — | — | — | Var (25.12.2026) | Yok | API ve web var |
+| RAD-09 Gevşetme | M | Var | — | — | — | Var (25.12.2026) | Yok | API ve web var |
 | RAD-10 Harita | S | Var (konum) | — | — | — | Yok (W-7) | Yok | — |
-| RAD-11 Kayıtlı arama | C | Var (25.12.2026) | Var (`radar-retention`) | — | Raporlar A-20: toplam sayı (Var) | Yok (W-2) | Yok | API ve panel var |
-| RAD-12 Sürpriz yap | C | Var (25.12.2026) | — | — | — | Yok (W-2) | Yok | API var |
-| RAD-13 Uzun hafta sonu ve bayram takvimi | S | Var (25.12.2026) | `ai-reference` paketinde | Tatil adları (Var) | Tatil takvimi A-24 (Var) | Yok (W-2) | Yok | API, AI ve panel var |
+| RAD-11 Kayıtlı arama | C | Var (25.12.2026) | Var (`radar-retention`) | — | Raporlar A-20: toplam sayı (Var) | Var (25.12.2026) | Yok | API, panel ve web var |
+| RAD-12 Sürpriz yap | C | Var (25.12.2026) | — | — | — | Var (25.12.2026) | Yok | API ve web var |
+| RAD-13 Uzun hafta sonu ve bayram takvimi | S | Var (25.12.2026) | `ai-reference` paketinde | Tatil adları (Var) | Tatil takvimi A-24 (Var) | Var (25.12.2026) | Yok | API, AI, panel ve web var |
 | WX-02 Doğa uyarıları | S | Var (25.12.2026) | Var (`nature-earthquakes`, `trip-nature-alert`) | — | Doğa uyarıları A-25 (Var) | Yok (W-3, W-4) | Yok | API ve panel var |
 | WX-03 Gökyüzü, hava kalitesi, deniz | C | Var (25.12.2026) | — (istek anında, önbellekli) | — | Entegrasyonlar A-16 (Var) | Yok (W-3) | Yok | API ve panel var |
 | PLC-01, 02 Tesis kartı | M | Var | Var (`license-expiry`) | — | Katalog (Sözleşmede) | Kısmen | Yok | API ve web var |
@@ -73,7 +73,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | ACC-05 Hesap silme | M | Var | Var (`account-purge`, `account-deletion-notice`) | — | Destek: silme isteği (Var, 25.12.2026) | Yok | Yok | API var |
 | ACC-06 Aydınlatma ve İYS | M | Var (0058: e-postadan çıkma ucu, ret adrese) | Var (`iys-sync`; worker çıkma bağlantısını ve tek tıkla ret başlıklarını ekler; saklama adımı) | — | İYS durumu ve çıkma kayıtları (Yok) | Kısmi (`/eposta/cik`, `/bekleme/onay`; hesap izinleri sekmesi yok) | Yok | API var |
 | ACC-07 Veri dışa aktarma | S | Var | — | — | — | Yok | Yok | API var |
-| AI-01 Cümleden arama | S | Var | — | Var | AI yönetimi (Kısmen: bütçe ve kullanım sözleşmede) | Yok | Yok | API, pytest, eval |
+| AI-01 Cümleden arama | S | Var | — | Var | AI yönetimi (Var) | Var (25.12.2026) | Yok | API, web, pytest, eval |
 | AI-02 Plan anlatımı | S | Var | — | Var | Aynı | Yok | Yok | Aynı |
 | AI-03 AI kapalı yolu | M | Var | — | — | Bayrak (Sözleşmede) | Yok | Yok | API var |
 | AI-04 Karar özeti | C | Var | Var (`ai-reference`, `ai-ledger-sweep`) | Var | Aynı | Yok | Yok | API, pytest |
@@ -133,7 +133,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | `/og` | 2 | 0 | Paylaşım kartı (tarayıcı değil, WhatsApp ve sosyal ağ tarayıcısı okur) | Evet |
 | **Toplam** | **104** | **8** | **96 uç ekrana bağlanacak** | Ekran dışı: refresh, iki `/og`, cihaz uçları (yalnız mobil) |
 
-**Envanter kapısı önerisi (`yonetim-paneli` §4):** Bir betik kullanıcı ve yönetim sözleşmelerinden bütün yolları çıkarır. Her yol için web, mobil ya da panel kullanımını ya da "bilerek ekran dışı" işaretini denetler. İşaretsiz ve kullanılmayan uç kapıyı düşürür. Bu kapı W-1 diliminde CI'a eklenmeli.
+**Envanter kapısı önerisi (`yonetim-paneli` §4):** Bir betik kullanıcı ve yönetim sözleşmelerinden bütün yolları çıkarır. Her yol için web, mobil ya da panel kullanımını ya da "bilerek ekran dışı" işaretini denetler. İşaretsiz ve kullanılmayan uç kapıyı düşürür. **Kuruldu:** panel için `admin-routes`, site için `site-routes` sözleşme testi (25.12.2026); bekleyen ve bilerek site dışı uçlar `apps/api/test/contract/site-operations.json` içinde.
 
 ### Varsayım
 - Yok.
@@ -279,8 +279,8 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | **Arka servis** | 32 kuyruk, 23 zamanlanmış iş, outbox; iş geçmişi (30 gün), kuyruk durumu, nabız ve panel komutları; panelde A-14 (24.12.2026, ADM-10); dış bağlantıların durumu ve devre kesicileri A-16'da (25.12.2026, ADM-12) | Sonlu deneme, süre sınırı, kimlik dışı veri taşımama | — (AI servisinin nabzı 25.12.2026'da geldi, ADM-11) | — |
 | **AI servisi** | Ayrıştırma, anlatım, karar özeti, bütçe defteri, doğrulayıcılar, eval kapısı; yönetim ekranı A-15 (25.12.2026, ADM-11) | LLM yalnız yapılandırıyor ve anlatıyor; AI kapalıyken tam işlev | Gerçek model bağlı değil; kullanıcıya görünür etiketin ekranı (U-30) | Sağlayıcı seçimi ve KVKK görüşü |
 | **Yönetim paneli** | ADM-S yapıldı (19.12.2026): ayrı `api-admin` süreci ve `admin-web`; kurumsal SSO + MFA, yeniden doğrulama, A-01 Genel bakış, A-21 Hesabım. ADM-07 yapıldı (20.12.2026): A-18 Yöneticiler ve roller (rol talebi, ikinci admin onayı, devre dışı bırakma), A-17 Denetim kaydı (kendi kaydım dahil); 20 öğeli menünün 8'i yer tutucu sayfa (24.12.2026). ADM-10 yapıldı (24.12.2026): A-14 Sistem durumu, A-19 Gönderimler, A-20 Analitik ve talep haritası, bildirim zili. ADM-01, ADM-02 ve ADM-03 yapıldı (24.12.2026): A-02 Tesisler, A-03 tesis ayrıntısı, A-04 Dört göz kuyruğu, A-05 Belge doğrulama, A-07 Medya. Şifreli giriş (21.12.2026; Karar 30): kullanıcı adı ya da e-posta + şifre, zorunlu doğrulama kodu, şifreyle yeniden doğrulama; hesabı operatör komutu açar. Kayıt ve e-postayla şifre yenileme (ADM-14, 21.12.2026): panelden kayıt rolsüz hesap açar, SSO isteğe bağlı. İçerisi Loopo gibi açık menü ve beyaz içerik (21.12.2026); ADM-15 yapıldı (21.12.2026): panelde telefonla giriş (SMS kodu + doğrulayıcı kodu). ADM-16 yapıldı (21.12.2026): Google, Apple ve SMS anahtarları panelde A-16'dan girilir (maskeli, yalnız admin), A-01'de "Giriş yolları" kartı; panelde Google ve Apple ile giriş (ardından doğrulayıcı kodu), A-21'de bağlı hesaplar; vekil arkasında istemci adresi (G-101) | Sözleşme 124 işlem; 47'si uygulandı, 46'sı panelde kullanılıyor, biri panel dışı (Apple'ın form dönüşü) ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)) | 77 işlemin ekranı; kurtarma kodu (G-103); firma paneli (G-107); AI ve entegrasyon ekranları sözleşmede de yok; Google Workspace bağlantısı (G-27) | ADM-01… |
-| **Tanıtım sitesi** | Yok (ana sayfa geliştirici iskeleti) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |
-| **Web uygulaması** | 4 sayfa; 8 uç kullanılıyor | Güvenlik başlıkları ve CSP doğru; erişilebilir form temeli | 27 ekran; tasarım sistemi; koyu tema; önbellek tazeliği | W-1…W-8 |
+| **Tanıtım sitesi** | Ana sayfa (25.12.2026) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |
+| **Web uygulaması** | 10 sayfa; 26 uç kullanılıyor (25.12.2026) | Güvenlik başlıkları ve CSP doğru; tasarım sistemi, koyu tema, arama akışı uçtan uca | Plan ve tesis ayrıntısı, grup, masraf, hesap, harita | W-1…W-8 |
 | **Mobil** | Yok | Sunucu tarafı hazır (SES-M, NOT-03, ACC-02 sunucu) | Uygulamanın kendisi | MOB-1…7 |
 
 ### Varsayım

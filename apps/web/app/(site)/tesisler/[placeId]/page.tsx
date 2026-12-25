@@ -3,8 +3,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { formatDate, formatDay, petSummary, unitTypeLabel } from '../../../lib/places';
-import { fetchPlace, fetchRegions, fetchTagDictionary } from '../../api-client';
+import { formatDate, formatDay, petSummary, unitTypeLabel } from '../../../../lib/places';
+import { fetchPlace, fetchRegions, fetchTagDictionary } from '../../../api-client';
 import { CardPrice, KindLine, LicenseBox, PriceLine, type TagLabels, TagList } from '../place-parts';
 
 export const dynamic = 'force-dynamic';
@@ -29,59 +29,59 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
   const tagLabels: TagLabels = Object.fromEntries(dictionary.items.map((t) => [t.code, t.label]));
 
   return (
-    <main className="wide">
-      <p>
-        <a href="/tesisler">Tüm tesisler</a>
-      </p>
-      <h1>{place.name}</h1>
-      <KindLine place={place} regionName={regionName} />
+    <article className="st-stack">
+      <div className="st-tight">
+        <p><a href="/tesisler">Tüm tesisler</a></p>
+        <h1>{place.name}</h1>
+        <KindLine place={place} regionName={regionName} />
+      </div>
       {place.license ? <LicenseBox license={place.license} /> : null}
 
       {place.warnings.length > 0 ? (
-        <ul className="warnings" aria-label="Uyarılar">
+        <ul className="st-notes" aria-label="Uyarılar">
           {place.warnings.map((w) => (
-            <li key={w.code} className={w.severity}>
+            <li key={w.code} className={`st-note st-${w.severity}`}>
               {w.message}
             </li>
           ))}
         </ul>
       ) : null}
 
-      {place.description ? <p className="pre-line">{place.description}</p> : null}
+      {place.description ? <p className="st-pre">{place.description}</p> : null}
       <CardPrice place={place} />
       <TagList tags={place.tags} labels={tagLabels} />
 
       {place.category === 'accommodation' ? (
-        <section>
+        <section className="st-tight">
           <h2>Konaklama bilgileri</h2>
           {place.capacityTotal != null ? <p>Toplam kapasite: {place.capacityTotal} kişi</p> : null}
           <p>
             {petSummary(place.petPolicy)}
             {place.petPolicy?.notes ? <> {place.petPolicy.notes}</> : null}
-            {place.petPolicy?.verifiedAt ? <span className="note"> · Doğrulama: {formatDate(place.petPolicy.verifiedAt)}</span> : null}
+            {place.petPolicy?.verifiedAt ? <span className="st-muted"> · Doğrulama: {formatDate(place.petPolicy.verifiedAt)}</span> : null}
           </p>
         </section>
       ) : null}
 
       {place.units.length > 0 ? (
-        <section>
+        <section className="st-tight">
           <h2>Üniteler ve fiyatlar</h2>
           {place.units.map((u) => (
-            <article key={u.id} className="card">
+            <article key={u.id} className="st-card">
               <h3>{u.name}</h3>
-              <p className="kind">
+              <p className="st-muted">
                 {unitTypeLabel(u.unitType)} · {u.capacityAdults} yetişkin
                 {u.capacityChildren > 0 ? ` + ${u.capacityChildren} çocuk` : ''} · {u.count} adet
               </p>
               <TagList tags={u.tags} labels={tagLabels} />
               {u.prices.length > 0 ? (
-                <ul className="prices">
+                <ul className="st-list">
                   {u.prices.map((p) => (
                     <PriceLine key={`${p.dayType}-${p.observedAt}`} price={p} />
                   ))}
                 </ul>
               ) : (
-                <p className="note">Fiyat gözlemi yok; fiyatı tesisten sorun.</p>
+                <p className="st-muted">Fiyat gözlemi yok; fiyatı tesisten sor.</p>
               )}
             </article>
           ))}
@@ -89,25 +89,25 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
       ) : null}
 
       {place.experiences.length > 0 ? (
-        <section>
+        <section className="st-tight">
           <h2>Deneyimler ve fiyatlar</h2>
           {place.experiences.map((x) => (
-            <article key={x.id} className="card">
+            <article key={x.id} className="st-card">
               <h3>{x.name}</h3>
-              <p className="kind">
+              <p className="st-muted">
                 {[x.durationMin != null ? `${x.durationMin} dakika` : null, x.minAge != null ? `en az ${x.minAge} yaş` : null]
                   .filter(Boolean)
                   .join(' · ')}
               </p>
               <TagList tags={x.tags} labels={tagLabels} />
               {x.prices.length > 0 ? (
-                <ul className="prices">
+                <ul className="st-list">
                   {x.prices.map((p) => (
                     <PriceLine key={`${p.dayType}-${p.observedAt}`} price={p} />
                   ))}
                 </ul>
               ) : (
-                <p className="note">Fiyat gözlemi yok; fiyatı tesisten sorun.</p>
+                <p className="st-muted">Fiyat gözlemi yok; fiyatı tesisten sor.</p>
               )}
             </article>
           ))}
@@ -115,7 +115,7 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
       ) : null}
 
       {place.category !== 'poi' ? (
-        <section>
+        <section className="st-tight">
           <h2>Açık olduğu dönemler</h2>
           {place.seasons.length > 0 ? (
             <ul>
@@ -123,26 +123,24 @@ export default async function PlacePage(props: Props): Promise<ReactNode> {
                 <li key={`${s.from}-${s.to}-${s.state}`}>
                   {s.state === 'open' ? 'Açık' : 'Kapalı'}: {formatDay(s.from)} – {formatDay(s.to)}
                   {s.recurring ? ' (her yıl)' : ''}
-                  <span className="note"> · Gözlem: {formatDate(s.observedAt)}</span>
+                  <span className="st-muted"> · Gözlem: {formatDate(s.observedAt)}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="note">Açıklık bilgisi yok; gitmeden önce tesise sorun.</p>
+            <p className="st-muted">Açıklık bilgisi yok; gitmeden önce tesise sor.</p>
           )}
         </section>
       ) : null}
 
       {place.category !== 'poi' ? (
-        <section>
+        <section className="st-tight">
           <h2>İletişim</h2>
-          <p className="note">İletişim kanalları bu sürümde henüz gösterilmiyor.</p>
+          <p className="st-muted">İletişim kanalları bu sürümde henüz gösterilmiyor.</p>
         </section>
       ) : null}
 
-      <footer>
-        <p className="note">{place.disclaimer}</p>
-      </footer>
-    </main>
+      <p className="st-muted st-small">{place.disclaimer}</p>
+    </article>
   );
 }

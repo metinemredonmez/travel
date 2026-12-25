@@ -97,7 +97,7 @@ function optionErrors(date: OptionStanding | null, plan: OptionStanding | null, 
   if (date?.type !== 'date') {
     errors.push({ pointer: '/dateOptionId', code: 'reference_not_found', detail: 'Tarih seçeneği bu planda bulunamadı.' });
   } else if ((date.startDate ?? '') < today) {
-    errors.push({ pointer: '/dateOptionId', code: 'invariant', detail: 'Seçilen tarih geçmiş; başka bir tarih seçin.' });
+    errors.push({ pointer: '/dateOptionId', code: 'invariant', detail: 'Seçilen tarih geçmiş; başka bir tarih seç.' });
   }
   if (plan?.type !== 'plan' || plan.placeId === null) {
     errors.push({ pointer: '/planOptionId', code: 'reference_not_found', detail: 'Plan seçeneği bu planda bulunamadı.' });

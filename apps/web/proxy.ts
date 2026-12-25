@@ -3,8 +3,40 @@
 // Politika travel'ın başlık tablosuna göre.
 // Henüz eklenmeyenler: medya CDN'i, harita karoları, CAPTCHA host'u ve `report-to` uç noktası.
 import { type NextRequest, NextResponse } from 'next/server';
+import { apiIsUp } from './lib/api-health';
 
-export function proxy(request: NextRequest): NextResponse {
+/** Sunucuda API'den veri okuyan sayfalar; API yoksa 500 yerine 503 ve Retry-After (D-04). */
+const NEEDS_API = /^\/($|tesisler(\/|$)|radar(\/|$)|bekleme-listesi$|giris$)/;
+
+/**
+ * Kesinti sayfası 503 ile. Next, `rewrite` yanıtında verilen durumu yok sayar (200 döner); bu yüzden sayfa sürecin
+ * kendisinden alınır. Adres sabittir, isteğin Host değeri kullanılmaz (EXT). Sayfa kendi nonce'u ve CSP'siyle gelir.
+ */
+async function unavailable(): Promise<NextResponse> {
+  const page = await fetch(`http://127.0.0.1:${process.env.PORT ?? '3000'}/hizmet-disi`, { cache: 'no-store', signal: AbortSignal.timeout(3_000) }).catch(() => null);
+  const csp = page?.ok ? page.headers.get('content-security-policy') : null;
+  const html = page?.ok && csp ? await page.text() : null;
+  return new NextResponse(html ?? 'Şu an hizmet veremiyoruz. Biraz sonra yeniden dene.', {
+    status: 503,
+    headers: {
+      'content-type': html === null ? 'text/plain; charset=utf-8' : 'text/html; charset=utf-8',
+      'content-security-policy': csp ?? "default-src 'none'",
+      'retry-after': '30',
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+function withHsts(response: NextResponse): NextResponse {
+  // HSTS yalnız TLS arkasında; yerel HTTP geliştirmede tarayıcıyı kilitlemesin.
+  if (process.env.APP_PROFILE === 'staging' || process.env.APP_PROFILE === 'prod') {
+    response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+  }
+  return response;
+}
+
+export async function proxy(request: NextRequest): Promise<NextResponse> {
+  if (NEEDS_API.test(request.nextUrl.pathname) && !(await apiIsUp())) return withHsts(await unavailable());
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const dev = process.env.NODE_ENV === 'development';
   const csp = [
@@ -29,11 +61,7 @@ export function proxy(request: NextRequest): NextResponse {
   requestHeaders.set('Content-Security-Policy', csp);
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);
-  // HSTS yalnız TLS arkasında; yerel HTTP geliştirmede tarayıcıyı kilitlemesin.
-  if (process.env.APP_PROFILE === 'staging' || process.env.APP_PROFILE === 'prod') {
-    response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
-  }
-  return response;
+  return withHsts(response);
 }
 
 export const config = {

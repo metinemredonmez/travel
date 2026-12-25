@@ -7,6 +7,7 @@ import { DataExports } from './data-export.js';
 import { AccountNames } from './account-names.js';
 import { NotificationsPublicModule } from '../notifications/index.js';
 import { AuthController } from './auth.controller.js';
+import { ClientConfigController } from './client-config.controller.js';
 import { DeviceLinks } from './device-links.js';
 import { GuestSessions } from './guest-sessions.js';
 import { LoginIssuer } from './login-channel.js';
@@ -50,6 +51,7 @@ import { Waitlist } from './waitlist.js';
   imports: [NotificationsPublicModule],
   controllers: [
     AuthController,
+    ClientConfigController,
     MeController,
     SavedOriginsController,
     DataExportDownloadController,

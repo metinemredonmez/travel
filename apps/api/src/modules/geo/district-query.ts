@@ -2,13 +2,10 @@
 // Arama metni NFC'ye çevrilir, kenar ve fazla iç boşluklar atılır; denetim ve yön karakterleri reddedilir.
 // Ham metin hata gövdesine yansıtılmaz (LOG-02).
 import type { FieldError } from '../../platform/problem.js';
+import { searchText } from '../../platform/search-text.js';
 
-export const Q_MIN = 2;
-export const Q_MAX = 60;
 export const DEFAULT_LIMIT = 20;
 export const MAX_LIMIT = 100;
-// eslint-disable-next-line no-control-regex -- amaç tam olarak denetim karakterlerini yakalamak
-const DISALLOWED = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
 
 export interface DistrictSearch {
   q: string;
@@ -21,18 +18,9 @@ function err(name: string, code: string, detail: string): FieldError {
 
 export function parseDistrictSearch(query: Record<string, unknown>): { search: DistrictSearch; errors: FieldError[] } {
   const errors: FieldError[] = [];
-  let q = '';
-  const raw = typeof query.q === 'string' ? query.q : undefined;
-  if (raw === undefined) {
-    errors.push(err('q', 'required', 'Arama metni zorunludur.'));
-  } else if (DISALLOWED.test(raw)) {
-    errors.push(err('q', 'format', 'Arama metni denetim ya da yön karakteri içeremez.'));
-  } else {
-    q = raw.normalize('NFC').trim().replace(/\s+/gu, ' ');
-    const length = [...q].length;
-    if (length < Q_MIN) errors.push(err('q', 'min_length', 'Arama metni en az 2 karakter olmalıdır.'));
-    else if (length > Q_MAX) errors.push(err('q', 'max_length', 'Arama metni en fazla 60 karakter olabilir.'));
-  }
+  const text = searchText(query.q);
+  const q = text.ok ? text.value : '';
+  if (!text.ok) errors.push(err('q', text.code, text.detail));
 
   let limit = DEFAULT_LIMIT;
   const rawLimit = typeof query.limit === 'string' ? query.limit : undefined;
@@ -45,9 +33,4 @@ export function parseDistrictSearch(query: Record<string, unknown>): { search: D
     }
   }
   return { search: { q, limit }, errors };
-}
-
-/** LIKE desenindeki özel karakterleri kaçırır: `%`, `_` ve kaçış karakterinin kendisi joker sayılmaz. */
-export function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }

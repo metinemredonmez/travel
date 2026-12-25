@@ -27,7 +27,7 @@ export const BAD_WEATHER_BELOW = 0.4;
 /** Ek A.6 eşikleri (gün). */
 export const LICENSE_RECHECK_DAYS = 150;
 export const PRICE_STALE_DAYS = 45;
-/** PLC-02 AC2: 90 günü geçen fiyat gözlemi gösterilmez ("Fiyatı tesisten sorun"). */
+/** PLC-02 AC2: 90 günü geçen fiyat gözlemi gösterilmez ("Fiyatı tesisten sor"). */
 export const PRICE_HIDDEN_DAYS = 90;
 export const OPENING_STALE_DAYS = 90;
 export const PET_POLICY_STALE_DAYS = 180;
@@ -362,14 +362,14 @@ export function buildWarnings(o: {
   if (price) out.push(price);
   if (o.cost.holidayGuess) add('price_holiday_unknown', 'warning', HOLIDAY_PRICE_TEXT);
   if (o.petUnverified) add('pet_policy_unverified', 'info', 'Evcil hayvan politikası doğrulanmadı.');
-  if (o.openingUnverified) add('opening_unverified', 'warning', 'Açıklık doğrulanmadı; gitmeden önce tesise sorun.');
+  if (o.openingUnverified) add('opening_unverified', 'warning', 'Açıklık doğrulanmadı; gitmeden önce tesise sor.');
   if (o.driveApproximate) add('drive_time_approximate', 'info', 'Sürüş süresi yaklaşık: kuş uçuşu mesafeden hesaplandı.');
   return out;
 }
 
 /** Fiyat uyarısı: ana bileşenin fiyatı gizliyse "sorun", değilse en eski gözlem 45 günü geçtiyse gün sayısıyla. */
 function priceWarning(anchorHidden: boolean, oldestDays: number | null): Warning | null {
-  if (anchorHidden) return { code: 'price_hidden', severity: 'warning', message: 'Fiyatı tesisten sorun.' };
+  if (anchorHidden) return { code: 'price_hidden', severity: 'warning', message: 'Fiyatı tesisten sor.' };
   if (oldestDays !== null && oldestDays >= PRICE_STALE_DAYS) {
     return { code: 'price_stale', severity: 'warning', message: `Fiyat ${oldestDays} gün önce doğrulandı; güncel olmayabilir.` };
   }

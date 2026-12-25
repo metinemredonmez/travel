@@ -160,7 +160,7 @@ test('90 günü geçen konaklama fiyatı gizlenir: kalem, ünite tutarları, kar
   assert.equal(aged.cost.total, null, 'konaklama tutarı yoksa toplam yok');
   assert.equal(aged.cost.perPerson, null);
   assert.deepEqual(codes(aged), ['heavy_rain', 'over_budget', 'price_hidden', 'pet_policy_unverified']);
-  assert.equal(aged.warnings[2]?.message, 'Fiyatı tesisten sorun.');
+  assert.equal(aged.warnings[2]?.message, 'Fiyatı tesisten sor.');
   // Evcil hayvan ücreti politikadan gelir; fiyat gözlemi gibi gizlenmez.
   assert.deepEqual(aged.cost.components.find((c) => c.kind === 'pet_fee'), plan.cost.components[1]);
 });
