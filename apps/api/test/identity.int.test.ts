@@ -69,7 +69,7 @@ async function readCode(email: string, after: number): Promise<string> {
     const files = (await readdir(mailDir)).filter((f) => f.endsWith('.eml'));
     for (const f of files.sort().reverse()) {
       const text = await readFile(join(mailDir, f), 'utf8');
-      const m = /Giriş kodunuz: ([0-9]{6})/.exec(text);
+      const m = /Giriş kodun: ([0-9]{6})/.exec(text);
       if (text.includes(`To: ${email}\r\n`) && m?.[1] && !seen.has(f) && Number.isFinite(after)) {
         seen.add(f);
         return m[1];
@@ -87,7 +87,7 @@ async function readLinkMail(email: string): Promise<{ code: string; link: string
     const files = (await readdir(mailDir)).filter((f) => f.endsWith('.eml'));
     for (const f of files.sort().reverse()) {
       const text = await readFile(join(mailDir, f), 'utf8');
-      const code = /Giriş kodunuz: ([0-9]{6})/.exec(text)?.[1];
+      const code = /Giriş kodun: ([0-9]{6})/.exec(text)?.[1];
       const link = /\/giris\/baglanti#([A-Za-z0-9_-]{43})\r\n/.exec(text)?.[1];
       if (text.includes(`To: ${email}\r\n`) && code && link && !seen.has(f)) {
         seen.add(f);

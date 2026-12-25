@@ -338,6 +338,78 @@ paths:
       x-controls: [AUT-02, AUT-03, SES-01, SES-02, BUS-02, RES-01, WEB-03]
       x-prd-stories: [ACC-01, ACC-03, ACC-04]
       x-prd-a8: listed
+  "/v1/auth/password/login":
+    post:
+      operationId: loginWithPassword
+      tags: [Kimlik]
+      summary: E-posta ve şifreyle oturum aç
+      description: "Site girişinin ikinci yolu (G-69; AUT-02). E-posta koduyla giriş her hesapta açık kalır; şifre `PUT /v1/me/password` ile belirlenir. Adres bilinmiyorsa, hesabın şifresi yoksa, şifre yanlışsa ya da hesap askıdaysa yanıt aynı 400 `login-invalid` olur; hesap yoksa da aynı maliyetle sahte özet hesaplanır. Sayaçlar özetten önce artar. Yalnız web oturumu açar; mobil uygulama e-posta kodunu kullanır. Bu yolla açılan oturum hassas işlem için yeterli sayılmaz: IBAN kaydı, veri dökümü, hesap silme ve şifre değiştirme e-posta koduyla yeniden doğrulama ister (401 `reauth-required`). Yeni hesap bu uçta açılmaz: kayıt ve `şifremi unuttum` e-posta koduyla girip şifre belirlemektir. `auth.password.enabled` bayrağı kapalıysa 404."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordLoginInput"
+            examples:
+              web:
+                summary: Web girişi
+                value:
+                  email: "ece@example.com"
+                  password: "example-uzun-bir-cumle"
+      responses:
+        "200":
+          description: Oturum açıldı.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+            Set-Cookie:
+              description: "`__Host-sid` oturum çerezi ve eşi `__Host-csrf` (`verifyOtp` ile aynı)."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - {}
+        - guestCookie: []
+      x-identity: anonim (misafir çerezi varsa yükseltme)
+      x-idempotency: none
+      x-rate-limit-class: auth-password
+      x-controls: [AUT-02, SES-01, SES-02, PWD-04, RES-01, WEB-03]
+      x-prd-stories: [ACC-01]
+      x-prd-a8: added
   "/v1/auth/oidc/{provider}/start":
     post:
       operationId: startOidc
@@ -908,6 +980,152 @@ paths:
       x-prd-stories: [ACC-05]
       x-prd-a8: added
       x-deviation: "Ek A.8'de yok: ACC-05 AC1'deki geri alma, genel PATCH alanı yerine ayrı durum geçişi olarak modellendi (BUS-01)."
+  "/v1/me/password":
+    put:
+      operationId: putMyPassword
+      tags: [Kimlik]
+      summary: Şifre belirle ya da değiştir
+      description: "Hesaba şifre ekler ya da var olanı değiştirir (G-69; PWD-01, PWD-03). Son 10 dakikada e-posta koduyla ya da Apple/Google ile girilmiş olmalı; şifreyle açılan oturum yetmez (401 `reauth-required`). Kayıt ve `şifremi unuttum` aynı yoldur: önce `POST /v1/auth/otp/request` ve `verify`, sonra bu uç; ayrı sıfırlama bağlantısı yoktur (AUT-03, AUT-05). En az 15, en çok 128 karakter; büyük harf ya da simge zorunluluğu yok. Yaygın, sıralı ya da yinelenen şifre ile ad, e-posta ve site adı içeren şifre 422 (`/newPassword`). Başarıda bu oturum dışındaki bütün web ve mobil oturumlar kapanır (SES-04) ve hesaba bildirim e-postası gider. `auth.password.enabled` kapalıysa 404."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordInput"
+            examples:
+              set:
+                summary: Şifre belirle
+                value:
+                  newPassword: "example-uzun-bir-cumle"
+      responses:
+        "200":
+          description: Şifre kaydedildi; güncel hesap.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                email: "ece@example.com"
+                displayName: Ece
+                status: active
+                deletionScheduledAt: null
+                authMethods: [email_otp, password]
+                hasPayoutInfo: false
+                consents:
+                  privacyNoticeVersion: "2026-12"
+                  analytics: false
+                  marketingEmail: false
+                  updatedAt: "2026-12-11T09:30:00Z"
+                aiEnabled: true
+                createdAt: "2026-12-11T09:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: password-change
+      x-controls: [PWD-01, PWD-03, PWD-04, AUT-03, AUT-05, SES-04, WEB-03, LOG-01]
+      x-prd-stories: [ACC-01, ACC-05]
+      x-prd-a8: added
+    delete:
+      operationId: deleteMyPassword
+      tags: [Kimlik]
+      summary: Şifreyi kaldır
+      description: "Şifre yolunu kapatır; e-posta koduyla giriş sürer (G-69). Son 10 dakikada e-posta koduyla ya da Apple/Google ile girilmiş olmalı. Öbür oturumlar kapanır ve bildirim e-postası gider. Şifre yoksa yanıt aynıdır, e-posta gitmez. Bayrak kapalıyken de çalışır."
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: Şifre yok; güncel hesap.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+              example:
+                id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                email: "ece@example.com"
+                displayName: Ece
+                status: active
+                deletionScheduledAt: null
+                authMethods: [email_otp]
+                hasPayoutInfo: false
+                consents:
+                  privacyNoticeVersion: "2026-12"
+                  analytics: false
+                  marketingEmail: false
+                  updatedAt: "2026-12-11T09:30:00Z"
+                aiEnabled: true
+                createdAt: "2026-12-11T09:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: password-change
+      x-controls: [AUT-05, SES-04, WEB-03, LOG-01]
+      x-prd-stories: [ACC-01, ACC-05]
+      x-prd-a8: added
   "/v1/me/payout-info":
     get:
       operationId: getPayoutInfo
@@ -2152,6 +2370,7 @@ paths:
                 signIn:
                   google: false
                   apple: false
+                  password: true
                   inviteRequired: true
                 search:
                   guests: true
@@ -9842,7 +10061,7 @@ paths:
                     payoutInfoAvailable: true
                 transfers: []
                 computedAt: "2026-12-11T09:30:00Z"
-                notice: "Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz."
+                notice: "Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz."
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -10122,6 +10341,7 @@ paths:
                 transfers:
                   - id: "01938a50-5555-7aaa-8bbb-000000000060"
                     direction: "sent"
+                    otherMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                     otherName: "Ece"
                     amountKurus: 150000
                     status: "confirmed"
@@ -10131,7 +10351,7 @@ paths:
                     confirmBlocked: false
                 canAct: true
                 expiresAt: "2026-12-25T09:30:00Z"
-                notice: "Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz."
+                notice: "Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz."
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -11822,6 +12042,16 @@ components:
                 instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
                 code: otp-invalid
                 requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+            loginInvalid:
+              summary: E-posta ya da şifre yanlış (ayırt edilmez)
+              value:
+                type: "https://example.internal/problems/login-invalid"
+                title: Giriş yapılamadı
+                status: 400
+                detail: E-posta ya da şifre yanlış. Şifre belirlemediysen e-posta koduyla gir.
+                instance: "urn:request:01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
+                code: login-invalid
+                requestId: "01938a2e-90aa-7b3c-8d4e-5f6a7b8c9d0e"
             confirmationInvalid:
               summary: Bekleme listesi onay bağlantısı geçersiz/kullanılmış/süresi geçmiş (ayırt edilmez)
               value:
@@ -12576,6 +12806,33 @@ components:
           maxLength: 60
           description: Mobil oturum listesinde gösterilecek ad.
       additionalProperties: false
+    PasswordLoginInput:
+      type: object
+      required: [email, password]
+      description: "E-posta ve şifreyle giriş (G-69). Şifre burada yalnız uzunluk sınırıyla denetlenir; kural belirlerken uygulanır."
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+      additionalProperties: false
+    PasswordInput:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+          description: "En az 15 karakter (kısa şifrenin 422 yanıtı nedeni yazar). Boşluk ve Türkçe karakter serbest; Unicode NFKC ile normalleştirilir."
+      additionalProperties: false
     OtpLinkInput:
       type: object
       required: [token, client]
@@ -12835,7 +13092,7 @@ components:
           type: array
           items:
             type: string
-            enum: [email_otp, apple, google]
+            enum: [email_otp, apple, google, password]
         hasPayoutInfo:
           type: boolean
         consents:
@@ -13169,6 +13426,17 @@ components:
               createdAt:
                 type: string
                 format: date-time
+        password:
+          type: [object, "null"]
+          description: "Site şifresinin ne zaman belirlendiği ve değiştiği (G-69). Şifre ve özeti dökümde yer almaz; şifre yoksa null."
+          required: [createdAt, changedAt]
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            changedAt:
+              type: string
+              format: date-time
     WaitlistInput:
       type: object
       required: [email, privacyNoticeVersion]
@@ -13773,13 +14041,16 @@ components:
       properties:
         signIn:
           type: object
-          required: [google, apple, inviteRequired]
+          required: [google, apple, password, inviteRequired]
           properties:
             google:
               type: boolean
               description: "Google ile giriş yapılandırılmış (ACC-02)."
             apple:
               type: boolean
+            password:
+              type: boolean
+              description: "E-posta ve şifreyle giriş açık (G-69; `auth.password.enabled`). E-posta koduyla giriş her zaman açıktır."
             inviteRequired:
               type: boolean
               description: "Yeni hesap davet kodu ister (ACC-03)."
@@ -17769,7 +18040,7 @@ components:
           format: date-time
         notice:
           type: string
-          description: "\"Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz.\" (LED-03 AC2, İL-03)"
+          description: "\"Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz.\" (LED-03 AC2, İL-03)"
     SettlementLinkInput:
       type: object
       required: [memberId]
@@ -17916,13 +18187,15 @@ components:
           description: "Üyenin gönderdiği ya da aldığı, iptal edilmemiş transferler; yeni önce."
           items:
             type: object
-            required: [id, direction, otherName, amountKurus, status, note, updatedAt, version, confirmBlocked]
+            required: [id, direction, otherMemberId, otherName, amountKurus, status, note, updatedAt, version, confirmBlocked]
             properties:
               id:
                 $ref: "#/components/schemas/Uuid"
               direction:
                 type: string
                 enum: [sent, received]
+              otherMemberId:
+                $ref: "#/components/schemas/Uuid"
               otherName:
                 type: string
               amountKurus:
@@ -17948,7 +18221,7 @@ components:
           format: date-time
         notice:
           type: string
-          description: "\"Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz.\""
+          description: "\"Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz.\""
     TransferInput:
       type: object
       description: "Gönderen her zaman isteyen üyedir; gövdede `fromMemberId` yok (API-02)."

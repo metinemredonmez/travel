@@ -292,6 +292,13 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'member.joined', payload: { ...p } }),
     },
   ],
+  'member.merge_requested': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'member.merge_requested', payload: { ...p } }),
+    },
+  ],
   'poll.opened': [
     {
       queue: 'notify-fanout',

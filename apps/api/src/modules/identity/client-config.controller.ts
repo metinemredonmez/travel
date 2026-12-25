@@ -21,17 +21,18 @@ export class ClientConfigController {
   @Get()
   @AllowedQuery()
   async read(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const [guests, ai, narration, payoutInfo, inviteRequired, limits] = await Promise.all([
+    const [guests, ai, narration, payoutInfo, inviteRequired, password, limits] = await Promise.all([
       this.flags.enabled('radar.anonymous.enabled'),
       this.flags.enabled('ai.enabled'),
       this.flags.enabled('ai.narration.enabled'),
       this.flags.enabled('ledger.payout_info.enabled'),
       this.flags.enabled('beta.invite_required'),
+      this.flags.enabled('auth.password.enabled'),
       this.settings.get('radar.result_limits'),
     ]);
     const assistant = ai && this.config.aiService !== null;
     const body: Schemas['ClientConfig'] = {
-      signIn: { google: this.config.oidc.google !== null, apple: this.config.oidc.apple !== null, inviteRequired },
+      signIn: { google: this.config.oidc.google !== null, apple: this.config.oidc.apple !== null, password, inviteRequired },
       search: { guests, guestResultLimit: limits.anonymousMax, resultLimit: limits.defaultLimit, freeText: assistant },
       narration: assistant && narration,
       payoutInfo,

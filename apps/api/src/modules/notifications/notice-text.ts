@@ -54,6 +54,7 @@ function body(text: string): string {
 
 export type NoticeType =
   | 'member_joined'
+  | 'member_merge_requested'
   | 'poll_opened'
   | 'poll_closing_soon'
   | 'poll_closed'
@@ -85,6 +86,9 @@ const BACKUP_WHY: Record<BackupReason, string> = {
 
 export const TEXTS = {
   memberJoined: (name: string) => body(`${snippet(name, 40)} plana katıldı.`),
+  /** İki cihazdan iki kez katılan kişi (ACC-04): kaynak kayıt hedefe taşınır; onay bu iki kayıttan birinden gelir. */
+  mergeRequested: (source: string, target: string, expiresAt: Date) =>
+    body(`Organizatör "${snippet(source, 40)}" ve "${snippet(target, 40)}" kayıtlarını birleştirmeyi önerdi. İkisi de sensen ${moment(expiresAt)} tarihine kadar onayla.`),
   /** B planı oylamasında (GRP-15) neyin bozulduğu da yazılır; karar bu bildirimle birlikte yeniden açılmıştır. */
   pollOpened: (pollType: string, backup?: BackupReason) =>
     body(backup === undefined ? `${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması açıldı. Oyunu ver.` : `${BACKUP_WHY[backup]}: aynı günler için B planı oylaması açıldı. Oyunu ver.`),
@@ -155,6 +159,7 @@ export const TEXTS = {
  */
 export const PUSH_TEXTS: Readonly<Partial<Record<NoticeType, { title: string; body: string }>>> = {
   member_joined: { title: 'Yeni üye', body: 'Planına yeni bir üye katıldı.' },
+  member_merge_requested: { title: 'Onayın bekleniyor', body: 'Bir plandaki iki kaydını birleştirmek için onayın isteniyor.' },
   poll_opened: { title: 'Oylama açıldı', body: 'Planında yeni bir oylama açıldı. Oyunu ver.' },
   poll_closing_soon: { title: 'Oylamanın son 24 saati', body: 'Bir oylama kapanmak üzere. Oyunu ver.' },
   decision_locked: { title: 'Karar kilitlendi', body: 'Planının tarihi ve yeri kesinleşti.' },

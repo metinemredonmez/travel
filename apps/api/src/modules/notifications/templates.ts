@@ -50,15 +50,15 @@ function loginCodeWithLink(payload: Record<string, unknown>, secret: Record<stri
   if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code) || typeof minutes !== 'number') throw new Error('template_data_invalid');
   if (typeof link !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(link)) throw new Error('template_data_invalid');
   return {
-    subject: 'Giriş kodunuz',
+    subject: 'Giriş kodun',
     text: [
-      `Giriş kodunuz: ${code}`,
+      `Giriş kodun: ${code}`,
       '',
-      'Kodu yazmak yerine bu bağlantıyı açıp "Giriş yap" düğmesine de basabilirsiniz:',
+      'Kodu yazmak yerine bu bağlantıyı açıp "Giriş yap" düğmesine de basabilirsin:',
       `${ctx.appPublicOrigin}/giris/baglanti#${link}`,
       '',
       `Kod ve bağlantı ${minutes} dakika geçerlidir; biri kullanılınca ikisi de geçersiz olur.`,
-      'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesabınızda değişiklik yapılmadı. Bağlantıyı kimseyle paylaşmayın.',
+      'Bu isteği sen yapmadıysan bu e-postayı yok say; hesabında değişiklik yapılmadı. Bağlantıyı kimseyle paylaşma.',
       '',
     ].join('\r\n'),
   };
@@ -74,15 +74,15 @@ function waitlistMarketingConfirm(payload: Record<string, unknown>, secret: Reco
   if (typeof link !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(link)) throw new Error('template_data_invalid');
   if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 30) throw new Error('template_data_invalid');
   return {
-    subject: 'Kampanya e-postası iznini onaylayın',
+    subject: 'Kampanya e-postası iznini onayla',
     text: [
-      'Bekleme listesine katılırken kampanya ve duyuru e-postaları almak istediğinizi belirttiniz.',
+      'Bekleme listesine katılırken kampanya ve duyuru e-postaları almak istediğini belirttin.',
       '',
-      'Onaylamak için bu bağlantıyı açıp "Onaylıyorum" düğmesine basın:',
+      'Onaylamak için bu bağlantıyı açıp "Onaylıyorum" düğmesine bas:',
       `${ctx.appPublicOrigin}/bekleme/onay#${link}`,
       '',
       `Bağlantı ${days} gün geçerlidir ve yalnız bir kez kullanılabilir.`,
-      'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; onaylamadıkça size kampanya e-postası gönderilmez.',
+      'Bu isteği sen yapmadıysan bu e-postayı yok say; onaylamadıkça sana kampanya e-postası gönderilmez.',
       '',
     ].join('\r\n'),
   };
@@ -94,16 +94,16 @@ function waitlistInvite(payload: Record<string, unknown>, secret: Record<string,
   const until = typeof payload.expiresAt === 'string' ? new Date(payload.expiresAt) : null;
   if (typeof code !== 'string' || !/^BETA(-[0-9A-Z]{4}){4}$/.test(code) || until === null || Number.isNaN(until.getTime())) throw new Error('template_data_invalid');
   return {
-    subject: 'Davet kodunuz hazır',
+    subject: 'Davet kodun hazır',
     text: [
-      'Bekleme listesine katılmıştınız; hesap açmanız için bir davet kodu ayırdık.',
+      'Bekleme listesine katılmıştın; hesap açman için bir davet kodu ayırdık.',
       '',
-      `Davet kodunuz: ${code}`,
+      `Davet kodun: ${code}`,
       '',
-      `Giriş sayfasında e-posta adresinizi yazın, sorulduğunda bu kodu girin: ${ctx.appPublicOrigin}/giris`,
+      `Giriş sayfasında e-posta adresini yaz, sorulduğunda bu kodu gir: ${ctx.appPublicOrigin}/giris`,
       `Kod bir hesap açar ve ${moment(until)} tarihine kadar geçerlidir.`,
       '',
-      'Listeye siz katılmadıysanız bu e-postayı yok sayın; kod kullanılmadıkça hesap açılmaz.',
+      'Listeye sen katılmadıysan bu e-postayı yok say; kod kullanılmadıkça hesap açılmaz.',
       '',
     ].join('\r\n'),
   };
@@ -124,11 +124,12 @@ const NOTICE_SUBJECTS: Record<string, string> = {
   weather_alert: 'Hava uyarısı',
   booking_deadline: 'Rezervasyon için son günler',
   nature_alert: 'Doğa uyarısı',
+  member_merge_requested: 'Onayın bekleniyor',
 };
 
 const NOTICE_FOOTER = [
-  'Bu e-posta üyesi olduğunuz grup planındaki bir gelişme için gönderildi; pazarlama iletisi değildir.',
-  'Platform para tutmaz ve aktarmaz; ödeme yapmanızı isteyen bir e-postaya itibar etmeyin.',
+  'Bu e-posta üyesi olduğun grup planındaki bir gelişme için gönderildi; pazarlama iletisi değildir.',
+  'Platform para tutmaz ve aktarmaz; ödeme yapmanı isteyen bir e-postaya güvenme.',
 ];
 
 /** Tek bildirim e-postası (NOT-02): başlık (plan adı), uygulama içi bildirimin metni ve plan bağlantısı. */
@@ -139,9 +140,11 @@ const tripNotice: Renderer = (payload, _secret, ctx) => {
   const body = str(payload.body, 300);
   const tripId = typeof payload.tripId === 'string' && UUID.test(payload.tripId) ? payload.tripId : null;
   if (!subject || !title || !body || !tripId) throw new Error('template_data_invalid');
+  // Birleştirme önerisi yalnız kendi bildiriminden onaylanır; öneri kimliği e-postaya yazılmaz.
+  const link = kind === 'member_merge_requested' ? `Bildirimlerini aç: ${ctx.appPublicOrigin}/bildirimler` : `Planı aç: ${ctx.appPublicOrigin}/planlar/${tripId}`;
   return {
     subject: `${subject}: ${title}`,
-    text: [title, '', body, '', `Planı açın: ${ctx.appPublicOrigin}/planlar/${tripId}`, '', ...NOTICE_FOOTER, ''].join('\r\n'),
+    text: [title, '', body, '', link, '', ...NOTICE_FOOTER, ''].join('\r\n'),
   };
 };
 
@@ -151,16 +154,16 @@ const dailyDigest: Renderer = (payload, _secret, ctx) => {
   const groups = Array.isArray(payload.groups) ? payload.groups : null;
   const more = typeof payload.more === 'number' && Number.isInteger(payload.more) && payload.more >= 0 ? payload.more : null;
   if (!date || !groups || groups.length === 0 || more === null) throw new Error('template_data_invalid');
-  const lines: string[] = ['Planlarınızdaki son 24 saatin özeti:', ''];
+  const lines: string[] = ['Planlarındaki son 24 saatin özeti:', ''];
   for (const g of groups as Record<string, unknown>[]) {
     const title = str(g.tripTitle, 120);
     const tripId = typeof g.tripId === 'string' && UUID.test(g.tripId) ? g.tripId : null;
     const items = Array.isArray(g.lines) ? g.lines.map((l) => str(l, 300)) : [];
     if (!title || !tripId || items.length === 0 || items.some((l) => l === null)) throw new Error('template_data_invalid');
-    lines.push(title, ...items.map((l) => `- ${l}`), `Planı açın: ${ctx.appPublicOrigin}/planlar/${tripId}`, '');
+    lines.push(title, ...items.map((l) => `- ${l}`), `Planı aç: ${ctx.appPublicOrigin}/planlar/${tripId}`, '');
   }
   if (more > 0) lines.push(`Uygulamada ${more} bildirim daha var.`, '');
-  return { subject: 'Günlük özet: planlarınızda neler oldu', text: [...lines, ...NOTICE_FOOTER, ''].join('\r\n') };
+  return { subject: 'Günlük özet: planlarında neler oldu', text: [...lines, ...NOTICE_FOOTER, ''].join('\r\n') };
 };
 
 /**
@@ -174,14 +177,41 @@ const accountDeletionScheduled: Renderer = (payload, _secret, ctx) => {
   const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(raw) ? new Date(raw) : null;
   if (!at || Number.isNaN(at.getTime())) throw new Error('template_data_invalid');
   return {
-    subject: 'Hesabınız silinecek',
+    subject: 'Hesabın silinecek',
     text: [
-      'Hesabınızı silme isteğinizi aldık.',
+      'Hesabını silme isteğini aldık.',
       '',
-      `Hesabınız ${ACCOUNT_DELETION_DATE.format(at)} tarihinde kalıcı olarak silinecek. Bu tarihe kadar giriş yapıp silmeyi geri alabilirsiniz.`,
-      'Silindiğinde profiliniz, e-posta adresiniz, IBAN bilginiz ve kayıtlı çıkış noktalarınız silinir. Grup planlarındaki harcamalar "Silinmiş üye" adıyla kalır.',
+      `Hesabın ${ACCOUNT_DELETION_DATE.format(at)} tarihinde kalıcı olarak silinecek. Bu tarihe kadar giriş yapıp silmeyi geri alabilirsin.`,
+      'Silindiğinde profilin, e-posta adresin, IBAN bilgin ve kayıtlı çıkış noktaların silinir. Grup planlarındaki harcamalar "Silinmiş üye" adıyla kalır.',
       '',
-      'Bu isteği siz yapmadıysanız hemen giriş yapın ve silmeyi geri alın.',
+      'Bu isteği sen yapmadıysan hemen giriş yap ve silmeyi geri al.',
+      `Giriş sayfası: ${ctx.appPublicOrigin}/giris`,
+      '',
+    ].join('\r\n'),
+  };
+};
+
+/**
+ * Site şifresi belirlendi, değişti ya da kaldırıldı (G-69; güvenlik iletisi). İşlemi sahibi yapmadıysa tek uyarı budur;
+ * bağlantı yalnız sitenin yapılandırılmış origin'inden (MAIL-01).
+ */
+export const PASSWORD_CHANGED_TEMPLATE = 'password_changed';
+const PASSWORD_CHANGES = {
+  set: { subject: 'Hesabına şifre eklendi', line: 'Hesabına şifre eklendi. Artık e-posta kodu ya da şifreyle girebilirsin.' },
+  changed: { subject: 'Şifren değişti', line: 'Hesabının şifresi değişti.' },
+  removed: { subject: 'Şifren kaldırıldı', line: 'Hesabının şifresi kaldırıldı. Girişte e-postana gelen kodu kullanırsın.' },
+} as const;
+const passwordChanged: Renderer = (payload, _secret, ctx) => {
+  const change = payload.change;
+  if (change !== 'set' && change !== 'changed' && change !== 'removed') throw new Error('template_data_invalid');
+  const text = PASSWORD_CHANGES[change];
+  return {
+    subject: text.subject,
+    text: [
+      text.line,
+      'Bu işlemi yaptığın cihaz dışındaki bütün oturumların kapandı.',
+      '',
+      'Bunu sen yapmadıysan biri e-posta kutuna girmiş olabilir. Önce e-posta hesabının şifresini değiştir, sonra e-posta koduyla girip yeni bir şifre belirle.',
       `Giriş sayfası: ${ctx.appPublicOrigin}/giris`,
       '',
     ].join('\r\n'),
@@ -364,13 +394,15 @@ const TEMPLATES: Record<string, Renderer> = {
   'admin_report_alert@1': adminReportAlert,
   // ACC-05: hesap silme planlandı (güvenlik iletisi).
   'account_deletion_scheduled@1': accountDeletionScheduled,
+  // G-69: site şifresi değişikliği (güvenlik iletisi).
+  'password_changed@1': passwordChanged,
   // NOT-02: bildirim e-postaları (işlem iletisi; pazarlama değil).
   'trip_notice@1': tripNotice,
   'daily_digest@1': dailyDigest,
   'login_code@1': codeEmail(
-    'Giriş kodunuz',
-    'Giriş kodunuz',
-    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesabınızda değişiklik yapılmadı.',
+    'Giriş kodun',
+    'Giriş kodun',
+    'Bu isteği sen yapmadıysan bu e-postayı yok say; hesabında değişiklik yapılmadı.',
     '/giris',
   ),
   // D2-01: giriş kodu + tek kullanımlık giriş bağlantısı.
@@ -381,30 +413,30 @@ const TEMPLATES: Record<string, Renderer> = {
   'waitlist_invite@1': waitlistInvite,
   // ACC-04: plana misafir olarak katılan kişi hesap açıyor ya da hesabına giriyor.
   'guest_upgrade_code@1': codeEmail(
-    'Hesap kodunuz',
-    'Hesap açma ve giriş kodunuz',
-    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; hesap açılmadı ve plan üyeliğiniz değişmedi.',
+    'Hesap kodun',
+    'Hesap açma ve giriş kodun',
+    'Bu isteği sen yapmadıysan bu e-postayı yok say; hesap açılmadı ve plan üyeliğin değişmedi.',
     '/giris',
   ),
   // GRP-03 AC4: misafir başka cihazdan plana dönüyor.
   'guest_rejoin_code@1': codeEmail(
-    'Plana dönüş kodunuz',
-    'Plana dönüş kodunuz',
-    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe kimse plana sizin adınızla giremez.',
+    'Plana dönüş kodun',
+    'Plana dönüş kodun',
+    'Bu isteği sen yapmadıysan bu e-postayı yok say; kod girilmedikçe kimse plana senin adınla giremez.',
     '/giris',
   ),
   // GRP-14 (PRD §6.5): misafir iki kaydını e-posta doğrulamasıyla birleştiriyor.
   'guest_merge_code@1': codeEmail(
-    'Kayıt birleştirme kodunuz',
-    'Kayıt birleştirme kodunuz',
-    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe kayıtlarınız birleştirilmez.',
+    'Kayıt birleştirme kodun',
+    'Kayıt birleştirme kodun',
+    'Bu isteği sen yapmadıysan bu e-postayı yok say; kod girilmedikçe kayıtların birleştirilmez.',
     '/giris',
   ),
   // ACC-02: hesaba Apple ya da Google ile giriş ekleniyor (bağlama yalnız bu kodla).
   'link_identity_code@1': codeEmail(
-    'Hesap bağlama kodunuz',
-    'Hesap bağlama kodunuz',
-    'Bu isteği siz yapmadıysanız bu e-postayı yok sayın; kod girilmedikçe hesabınıza başka bir giriş yöntemi eklenmez.',
+    'Hesap bağlama kodun',
+    'Hesap bağlama kodun',
+    'Bu isteği sen yapmadıysan bu e-postayı yok say; kod girilmedikçe hesabına başka bir giriş yöntemi eklenmez.',
     '/giris',
   ),
 };

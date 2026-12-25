@@ -277,12 +277,18 @@ export class MobileSessions {
   }
 
   /** Hesabın bütün mobil oturumları (tüm cihazlardan çıkış, hesap silme; SES-04). */
-  async revokeAllForUser(userId: string, reason: FamilyRevokeReason, trx: Db | Transaction<Database> = this.db): Promise<void> {
+  async revokeAllForUser(
+    userId: string,
+    reason: FamilyRevokeReason,
+    trx: Db | Transaction<Database> = this.db,
+    keepFamilyId?: string,
+  ): Promise<void> {
     await trx
       .updateTable('identity.refresh_token_family')
       .set({ revoked_at: sql<Date>`now()`, revoke_reason: reason })
       .where('user_id', '=', userId)
       .where('revoked_at', 'is', null)
+      .$if(keepFamilyId !== undefined, (q) => q.where('id', '<>', keepFamilyId as string))
       .execute();
   }
 }

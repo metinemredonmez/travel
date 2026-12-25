@@ -113,6 +113,9 @@
 @media (forced-colors: active) {
   .st-check input[type='checkbox'], .site input[type='range'] { appearance: auto; }
 }
+.site .st-row input.st-amount { width: 8rem; }
+.st-iban { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
+.st-full { flex: 1 1 100%; }
 .site .st-grow { flex: 1 1 14rem; width: auto; min-width: 0; }
 .st-field { display: grid; gap: 0.375rem; align-content: start; }
 .st-field > :is(label, legend, .st-label) { color: var(--ap-muted); font-size: 0.875rem; }
@@ -243,3 +246,18 @@
   .st-split { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
   .st-gallery { grid-auto-columns: 22rem; }
 }
+
+/* Bildirim ve hesap (U-25, U-26) */
+.st-bell { position: relative; justify-content: center; min-width: 44px; padding-inline: 0.5rem; }
+.st-badge { position: absolute; top: 0.25rem; inset-inline-end: 0; min-width: 1.125rem; padding-inline: 0.25rem; border-radius: 999px; background: var(--ap-accent); color: var(--ap-accent-ink); font-size: 0.6875rem; line-height: 1.125rem; text-align: center; }
+.st-notice { display: grid; gap: 0.125rem; }
+.st-notice p { overflow-wrap: anywhere; }
+.st-new { box-shadow: inset 2px 0 0 var(--ap-accent); padding-inline-start: 0.75rem; }
+.st-bullets { padding-inline-start: 1.125rem; list-style: disc; }
+.st-dialog { width: min(100vw - 2rem, 26rem); padding: 1.5rem; border: 1px solid var(--st-line); border-radius: 1rem; background: var(--st-raised); color: var(--ap-ink); }
+.st-dialog::backdrop { background: rgb(44 24 34 / 0.6); }
+/* İzin çubuğu sayfayı örtmez: içeriğin altında, ekranın dibinde durur. */
+.st-consent { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 0.875rem max(1rem, calc((100% - 72rem) / 2 + 2rem)); border-top: 1px solid var(--st-line); background: var(--st-raised); font-size: 0.875rem; }
+.st-consent > p:first-child { flex: 1 1 20rem; max-width: 46rem; }
+.st-consent .st-btn { min-width: 7.5rem; }
+@media print { .st-consent { display: none; } }

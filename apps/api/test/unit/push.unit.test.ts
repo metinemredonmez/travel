@@ -22,6 +22,7 @@ test('push metinleri: PRD §11 "Push (S)" sütunu; sabit, kısa, tek satır; tut
     'decision_locked',
     'decision_reopened',
     'member_joined',
+    'member_merge_requested',
     'nature_alert',
     'place_relisted',
     'place_unpublished',

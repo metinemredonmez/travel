@@ -70,7 +70,7 @@ async function readCode(to: string): Promise<string> {
     for (const f of (await readdir(mailDir)).filter((x) => x.endsWith('.eml')).sort().reverse()) {
       if (seen.has(f)) continue;
       const text = await readFile(join(mailDir, f), 'utf8');
-      const m = /Giriş kodunuz: ([0-9]{6})/.exec(text);
+      const m = /Giriş kodun: ([0-9]{6})/.exec(text);
       if (text.includes(`To: ${to}\r\n`) && m?.[1]) {
         seen.add(f);
         return m[1];

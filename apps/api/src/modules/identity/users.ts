@@ -1,6 +1,7 @@
 // `User` yanıt modeli (43-openapi.yaml components.schemas.User). Yalnız kullanıcının kendisine döner (API-02).
 import { Inject, Injectable } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
+import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { consentsView, currentConsents } from './consents.js';
@@ -21,6 +22,10 @@ export class UserViews {
     const identities = await this.db.selectFrom('identity.auth_identity').select('provider').where('user_id', '=', userId).execute();
     const authMethods: Schemas['User']['authMethods'] = ['email_otp'];
     for (const p of ['apple', 'google'] as const) if (identities.some((i) => i.provider === p)) authMethods.push(p);
+    const { rows } = await sql<{ has_password: boolean; has_payout_info: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM identity.user_password w WHERE w.user_id = ${userId}::uuid) AS has_password,
+             ledger.user_has_payout_info(${userId}::uuid) AS has_payout_info`.execute(this.db);
+    if (rows[0]?.has_password === true) authMethods.push('password');
     return {
       id: user.id,
       email: user.email_normalized,
@@ -28,8 +33,8 @@ export class UserViews {
       status: user.status as 'active' | 'pending_deletion',
       deletionScheduledAt: user.deletion_effective_at?.toISOString() ?? null,
       authMethods,
-      // IBAN kaydı ledger modülüyle gelir; o zamana kadar hiçbir kullanıcıda yoktur.
-      hasPayoutInfo: false,
+      // Yalnız var ya da yok (0089); maskeli numara `GET /v1/me/payout-info` ile gelir (LED-04).
+      hasPayoutInfo: rows[0]?.has_payout_info === true,
       consents,
       aiEnabled: user.ai_enabled,
       createdAt: user.created_at.toISOString(),

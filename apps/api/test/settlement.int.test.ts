@@ -127,7 +127,7 @@ async function settled(client: Client, tripId: string): Promise<Settlement> {
   assert.deepEqual(validate('#/components/schemas/Settlement', r.body), []);
   assert.equal(r.body.balances.reduce((n, b) => n + b.netKurus, 0), 0, 'Σ net = 0 (AC1)');
   for (const b of r.body.balances) assert.equal(b.netKurus, b.paidKurus - b.owedKurus + b.sentKurus - b.receivedKurus);
-  assert.equal(r.body.notice, 'Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz.');
+  assert.equal(r.body.notice, 'Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz.');
   // AC3 / İL-03: yanıtta "bakiye", "cüzdan", "öde" dili yok.
   assert.doesNotMatch(JSON.stringify(r.body), /bakiye|cüzdan|\böde\b/i);
   return r.body;

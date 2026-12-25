@@ -145,7 +145,7 @@ async function readCode(email: string, label: string): Promise<string> {
   throw new Error(`Kod e-postası bulunamadı: ${email}`);
 }
 const seen = new Set<string>();
-const MERGE_CODE = 'Kayıt birleştirme kodunuz';
+const MERGE_CODE = 'Kayıt birleştirme kodun';
 
 type ProblemFields = Omit<ProblemBody, 'status'>;
 /** 202 öneri (`organizer_proposal`). */

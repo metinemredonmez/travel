@@ -1,4 +1,4 @@
-// /v1/auth/* — operationId: requestOtp, verifyOtp, verifyOtpLink, startOidc, completeOidc, refreshSession, logout (43-openapi.yaml).
+// /v1/auth/* — operationId: requestOtp, verifyOtp, verifyOtpLink, loginWithPassword, startOidc, completeOidc, refreshSession, logout (43-openapi.yaml).
 // Gövde şeması, kimlik gereksinimi, Origin/CSRF ve hız sınırı platform guard'larında spec'ten uygulanır.
 import { Controller, Header, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
@@ -8,6 +8,7 @@ import { GuestSessions } from './guest-sessions.js';
 import { MobileSessions } from './mobile-sessions.js';
 import { OidcLogin } from './oidc.js';
 import { OtpLogin } from './otp.js';
+import { Passwords } from './passwords.js';
 import { Sessions } from './sessions.js';
 
 @Controller('v1/auth')
@@ -18,6 +19,7 @@ export class AuthController {
     private readonly sessions: Sessions,
     private readonly guests: GuestSessions,
     private readonly mobile: MobileSessions,
+    private readonly passwords: Passwords,
   ) {}
 
   @Post('otp/request')
@@ -40,6 +42,15 @@ export class AuthController {
   @AllowedQuery()
   async verifyOtpLink(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['AuthResult']> {
     return this.otp.verifyLink(req.body as Schemas['OtpLinkInput'], req, res);
+  }
+
+  /** G-69: e-posta ve şifreyle giriş; yalnız web oturumu (passwords.ts). */
+  @Post('password/login')
+  @HttpCode(200)
+  @AllowedQuery()
+  @Header('Cache-Control', 'private, no-store')
+  async loginWithPassword(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['AuthResult']> {
+    return this.passwords.login(req.body as Schemas['PasswordLoginInput'], req, res);
   }
 
   @Post('oidc/:provider/start')

@@ -117,7 +117,7 @@ async function post(path: string, body: unknown): Promise<{ status: number; body
 async function signup(email: string): Promise<(betaInviteCode?: string) => Promise<{ status: number; body: Record<string, unknown> }>> {
   const r = await post('/v1/auth/otp/request', { email, purpose: 'login' });
   assert.equal(r.status, 202, JSON.stringify(r.body));
-  const { value } = await mail(email, /Giriş kodunuz: ([0-9]{6})/);
+  const { value } = await mail(email, /Giriş kodun: ([0-9]{6})/);
   return (betaInviteCode) => post('/v1/auth/otp/verify', { challengeId: r.body.challengeId, code: value, client: 'web', ...(betaInviteCode === undefined ? {} : { betaInviteCode }) });
 }
 const signupVia = async (email: string) => (await asOwner<{ signup_via: string }>('SELECT signup_via FROM identity.app_user WHERE email_normalized = $1', [email]))[0]?.signup_via;
@@ -241,7 +241,7 @@ test('bekleme listesi: adres maskeli; davet worker üzerinden e-postayla gider, 
   assert.deepEqual(await ok('POST', 'waitlist/invitations', body, 200, k), sent, 'aynı anahtar ikinci davet göndermez');
   assert.deepEqual((await ok<typeof sent>('POST', 'waitlist/invitations', { entryIds: [waiting] }, 200, key())).results[0]?.outcome, 'already_invited');
 
-  const { value: code, text } = await mail(address('bekleyen'), /Davet kodunuz: (BETA-[0-9A-Z-]{19})\r\n/);
+  const { value: code, text } = await mail(address('bekleyen'), /Davet kodun: (BETA-[0-9A-Z-]{19})\r\n/);
   assert.match(text, /\/giris\r\n/);
   await nowhere(code);
   const now = await entry(waiting);
@@ -298,7 +298,7 @@ test('listeden çıkarılana bekleyen davet gönderilmez, kodu iptal olur; geri 
   await ok('POST', `waitlist/${id}/restore`, undefined, 204);
   assert.equal((await entry(id)).status, 'waiting');
   assert.equal((await ok<{ results: { outcome: string }[] }>('POST', 'waitlist/invitations', { entryIds: [id], validDays: 3 }, 200, key())).results[0]?.outcome, 'invited');
-  await mail(email, /Davet kodunuz: (BETA-[0-9A-Z-]{19})\r\n/);
+  await mail(email, /Davet kodun: (BETA-[0-9A-Z-]{19})\r\n/);
   problem(await no('POST', `waitlist/${randomUUID()}/restore`), 404, 'not-found');
 });
 

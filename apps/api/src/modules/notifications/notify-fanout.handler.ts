@@ -14,6 +14,7 @@
 //   e-postayla); plan tamamlandı (masraf defteri hatırlatması) üyelere, "tarih adayları geçti" organizatörlere, yalnız
 //   uygulama içi. Kapora ve ücretsiz iptal için son günler (G-12) rezervasyon sorumlusuna, yoksa organizatörlere;
 //   e-postayla da. Karar günlerindeki doğa uyarısı (WX-02) bütün üyelere, e-postayla da.
+// - Birleştirme önerisi (ACC-04 AC2): onaylayabilecek iki kayda, öneren hariç; öneri 48 saatte kapandığı için e-postayla da.
 // - Plan silindi (GRP-14): silinen planın kayıtlı üyelerine, silen organizatör hariç; plana bağlı değil (plan
 //   bildirimleriyle birlikte silinmez), yalnız uygulama içi.
 // - Bildirim sonuçlandı (ADM-06): "Bu bilgi yanlış" diyen kişiye, yalnız uygulama içi.
@@ -44,6 +45,7 @@ export const IMMEDIATE_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>([
   'weather_alert',
   'booking_deadline',
   'nature_alert',
+  'member_merge_requested',
 ]);
 
 type Trx = Transaction<Database>;
@@ -133,6 +135,14 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         return managers
           .filter((r) => r.member_id !== p.memberId)
           .map((r) => this.notice(r, 'member_joined', p.tripId ?? '', p.memberId ?? null, TEXTS.memberJoined(joined.display_name)));
+      }
+      case 'member.merge_requested': {
+        // Öneri bu arada sonuçlandıysa ya da süresi dolduysa satır dönmez (BUS-05).
+        const { rows } = await sql<Recipient & { trip_id: string; source_name: string; target_name: string; expires_at: Date }>`
+          SELECT * FROM trips.notice_merge(${p.requestId}::uuid)`.execute(trx);
+        return rows.map((r) =>
+          this.notice(r, 'member_merge_requested', r.trip_id, p.requestId ?? null, TEXTS.mergeRequested(r.source_name, r.target_name, r.expires_at)),
+        );
       }
       case 'poll.opened':
       case 'poll.closed': {

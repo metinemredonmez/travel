@@ -8,7 +8,8 @@ import { problemText } from '../../../lib/problems';
 import { type Origin, roughly } from '../../../lib/radar';
 import { useSession } from '../../site/me';
 
-export function OriginField({ value, onChange, error }: { value: Origin | null; onChange: (o: Origin | null) => void; error: string | null }) {
+/** `plain`: hesap sayfasında yeni kayıt için; kayıtlı yerler ve burada kaydetme gösterilmez. */
+export function OriginField({ value, onChange, error, plain = false }: { value: Origin | null; onChange: (o: Origin | null) => void; error: string | null; plain?: boolean }) {
   const id = useId();
   const { me } = useSession();
   const [text, setText] = useState('');
@@ -20,9 +21,9 @@ export function OriginField({ value, onChange, error }: { value: Origin | null; 
   const latest = useRef(0);
 
   useEffect(() => {
-    if (me.status !== 'user') return setSaved([]);
+    if (me.status !== 'user' || plain) return setSaved([]);
     void api.savedOrigins().then((r) => { if (r.ok) setSaved(r.data.items); });
-  }, [me.status]);
+  }, [me.status, plain]);
 
   useEffect(() => {
     const q = text.trim();
@@ -79,12 +80,12 @@ export function OriginField({ value, onChange, error }: { value: Origin | null; 
   const open = items !== null && items.length > 0;
   return (
     <fieldset className="st-field" id="alan-origin" tabIndex={-1}>
-      <legend className="st-label">Nereden?</legend>
+      <legend className="st-label">{plain ? 'Yeni çıkış noktası' : 'Nereden?'}</legend>
       {value ? (
         <div className="st-row">
           <span className="st-chip st-on">{value.label}</span>
           <button type="button" className="st-link" onClick={() => onChange(null)}>Değiştir</button>
-          {me.status === 'user' && value.kind !== 'saved' && naming === null ? (
+          {me.status === 'user' && !plain && value.kind !== 'saved' && naming === null ? (
             <button type="button" className="st-link" onClick={() => setNaming('Ev')}>Kaydet</button>
           ) : null}
         </div>

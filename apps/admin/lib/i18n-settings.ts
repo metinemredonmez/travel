@@ -42,6 +42,11 @@ export const settingsTr = {
       on: 'Plana katılmış misafirler davet kodu olmadan hesap açabilir.',
       off: 'Plana katılmış misafirlerden de davet kodu istenir.',
     },
+    'auth.password.enabled': {
+      name: 'Siteye şifreyle giriş', what: 'Üye isterse hesabına şifre ekler ve e-posta ile şifre yazarak girer.',
+      on: 'Üyeler şifre belirleyip onunla girebilir. E-posta koduyla giriş de açık kalır.',
+      off: 'Şifreyle giriş ve şifre belirleme durur. Üyeler e-posta koduyla girmeyi sürdürür; kayıtlı şifreler silinmez.',
+    },
     'radar.anonymous.enabled': {
       name: 'Giriş yapmadan arama', what: 'Giriş yapmamış ziyaretçi Radar ile arama yapabilir.',
       on: 'Giriş yapmamış ziyaretçi arama yapabilir.',
@@ -171,6 +176,11 @@ export const settingsEn: typeof settingsTr = {
       name: 'Trip guests join without a code', what: 'A guest who joined a trip opens an account without an invite code.',
       on: 'Guests who joined a trip can open an account without an invite code.',
       off: 'Guests who joined a trip also need an invite code.',
+    },
+    'auth.password.enabled': {
+      name: 'Site sign-in with a password', what: 'Members may add a password to their account and sign in with email and password.',
+      on: 'Members can set a password and sign in with it. Sign-in with an email code stays available.',
+      off: 'Password sign-in and setting a password stop. Members keep signing in with an email code; stored passwords are not deleted.',
     },
     'radar.anonymous.enabled': {
       name: 'Search without signing in', what: 'A visitor who has not signed in can search with Radar.',

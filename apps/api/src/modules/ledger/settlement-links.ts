@@ -203,6 +203,7 @@ export class SettlementLinks {
           return {
             id: x.id,
             direction: sent ? ('sent' as const) : ('received' as const),
+            otherMemberId: sent ? x.to_member_id : x.from_member_id,
             otherName: name(sent ? x.to_member_id : x.from_member_id),
             amountKurus: Number(x.amount_kurus),
             status: x.status as 'marked_sent' | 'confirmed' | 'disputed',

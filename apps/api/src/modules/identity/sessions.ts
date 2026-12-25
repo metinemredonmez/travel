@@ -82,7 +82,7 @@ export class Sessions implements PrincipalResolver {
     const row = await this.db
       .selectFrom('identity.session as s')
       .innerJoin('identity.app_user as u', 'u.id', 's.user_id')
-      .select(['s.id', 's.user_id', 's.last_seen_at', 's.authenticated_at', 'u.status'])
+      .select(['s.id', 's.user_id', 's.last_seen_at', 's.authenticated_at', 's.password_only', 'u.status'])
       .where('s.token_hash', '=', sessionTokenHash(token))
       .where('s.kind', '=', 'user')
       .where('s.revoked_at', 'is', null)
@@ -107,6 +107,7 @@ export class Sessions implements PrincipalResolver {
       userId: row.user_id,
       sessionId: row.id,
       authenticatedAt: row.authenticated_at,
+      ...(row.password_only ? { passwordOnly: true as const } : {}),
       ...(row.status === 'pending_deletion' ? { pendingDeletion: true } : {}),
     };
   }
@@ -115,17 +116,24 @@ export class Sessions implements PrincipalResolver {
    * Yeni oturum açar; varsa önceki oturum aynı transaction'da `rotated` olarak iptal edilir (SES-02).
    * `authenticated`: bu istekte kimlik doğrulandı (kod ile giriş); doğrulama anı şimdi. Değilse (ör. misafir
    * üyeliğini bağlarken döndürme) önceki oturumun doğrulama anı taşınır: döndürme yeniden doğrulama sayılmaz.
+   * `passwordOnly`: kimlik yalnız şifreyle doğrulandı (G-69); döndürmede o da taşınır.
    */
   async issue(
     trx: Transaction<Database>,
     userId: string,
     previousSessionId: string | undefined,
-    opts: { authenticated?: boolean } = {},
+    opts: { authenticated?: boolean; passwordOnly?: boolean } = {},
   ): Promise<IssuedSession> {
     let authenticatedAt: Date | undefined;
+    let passwordOnly = opts.authenticated === true && opts.passwordOnly === true;
     if (!opts.authenticated && previousSessionId !== undefined) {
-      const prev = await trx.selectFrom('identity.session').select('authenticated_at').where('id', '=', previousSessionId).executeTakeFirst();
+      const prev = await trx
+        .selectFrom('identity.session')
+        .select(['authenticated_at', 'password_only'])
+        .where('id', '=', previousSessionId)
+        .executeTakeFirst();
       authenticatedAt = prev?.authenticated_at;
+      passwordOnly = prev?.password_only ?? false;
     }
     if (previousSessionId !== undefined) {
       await trx
@@ -151,6 +159,7 @@ export class Sessions implements PrincipalResolver {
         revoke_reason: null,
         user_agent_family: null,
         ...(authenticatedAt === undefined ? {} : { authenticated_at: authenticatedAt }),
+        password_only: passwordOnly,
       })
       .returning(['id', 'created_at', 'idle_expires_at', 'absolute_expires_at'])
       .executeTakeFirstOrThrow();
@@ -177,6 +186,17 @@ export class Sessions implements PrincipalResolver {
       .updateTable('identity.session')
       .set({ revoked_at: sql<Date>`now()`, revoke_reason: 'logout' })
       .where('user_id', '=', userId)
+      .where('revoked_at', 'is', null)
+      .execute();
+  }
+
+  /** Şifre değişince (SES-04; G-69) bu oturum dışındaki bütün web oturumları kapanır. */
+  async revokeOthers(trx: Transaction<Database>, userId: string, keepSessionId: string): Promise<void> {
+    await trx
+      .updateTable('identity.session')
+      .set({ revoked_at: sql<Date>`now()`, revoke_reason: 'security' })
+      .where('user_id', '=', userId)
+      .where('id', '<>', keepSessionId)
       .where('revoked_at', 'is', null)
       .execute();
   }

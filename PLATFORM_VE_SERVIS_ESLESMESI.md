@@ -64,20 +64,20 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | AI-06 Tesis soru-cevabı | C | Var (25.12.2026; kural tabanlı) | — | — (bilerek: metin üretilmez) | Raporlar A-20: Tesis soruları (Var) | Var (25.12.2026) | Yok | API, panel ve web var |
 | GRP-16 Rezervasyon durumu ve son günler | S | Var (25.12.2026) | Var (`trip-booking-reminder`) | — | Destek plan kartında durum ve günler | Var (25.12.2026) | Yok | API, panel ve web var |
 | GRP-15 Hava bozulunca B planı | S | Var (25.12.2026) | Bildirim (`notify-fanout`) | — | — (plan içi iş; bilerek panel dışı) | Var (25.12.2026) | Yok | API ve web var |
-| LED-01…06 Masraf defteri (LED-06: birden fazla ödeyen) | M/S/C | Var (LED-04 bayrak kapalı) | — | — | — | Yok | Yok | API var |
-| LED-07 Uygulamasız üyenin borç bağlantısı | S | Var (25.12.2026) | Saklama adımı | — | Kapatma, sayı, güvenlik olayı | Yok (W-5) | — | API ve panel var |
-| ACC-01 E-posta kodu | M | Var | Var (`email-send`, `email-sweep`) | — | E-posta kutusu (Yok) | Kısmen | Yok | API ve web var |
-| ACC-02 Apple ve Google | S | Var (web) | — | — | Entegrasyon (Yok); A-16'da panel girişinin anahtarları (ADM-16) | Yok | Yok | API var (kullanıcı); panel girişi: Var (ADM-16) |
+| LED-01…06 Masraf defteri (LED-06: birden fazla ödeyen) | M/S/C | Var (LED-04 bayrak kapalı) | — | — | — | Var (25.12.2026) | Yok | API ve web var |
+| LED-07 Uygulamasız üyenin borç bağlantısı | S | Var (25.12.2026) | Saklama adımı | — | Kapatma, sayı, güvenlik olayı | Var (25.12.2026) | — | API, panel ve web var |
+| ACC-01 E-posta kodu | M | Var | Var (`email-send`, `email-sweep`) | — | E-posta kutusu (Yok) | Var (25.12.2026); şifreyle giriş de (G-69) | Yok | API, panel (A-15 bayrağı) ve web var |
+| ACC-02 Apple ve Google | S | Var (web) | — | — | Entegrasyon (Yok); A-16'da panel girişinin anahtarları (ADM-16) | Var (25.12.2026); anahtar bekliyor | Yok | API, web ve panel girişi var; gerçek anahtarla denenmedi |
 | ACC-03 Beta kodu ve bekleme listesi | M | Kısmen (kod var; `POST /v1/waitlist` Sözleşmede) | — | — | Kapalı beta (Sözleşmede); bugün CLI | Kısmen | Yok | API var |
-| ACC-04 Misafiri yükseltme | M | Var | — | — | — | Yok | Yok | API var |
-| ACC-05 Hesap silme | M | Var | Var (`account-purge`, `account-deletion-notice`) | — | Destek: silme isteği (Var, 25.12.2026) | Yok | Yok | API var |
-| ACC-06 Aydınlatma ve İYS | M | Var (0058: e-postadan çıkma ucu, ret adrese) | Var (`iys-sync`; worker çıkma bağlantısını ve tek tıkla ret başlıklarını ekler; saklama adımı) | — | İYS durumu ve çıkma kayıtları (Yok) | Kısmi (`/eposta/cik`, `/bekleme/onay`; hesap izinleri sekmesi yok) | Yok | API var |
-| ACC-07 Veri dışa aktarma | S | Var | — | — | — | Yok | Yok | API var |
+| ACC-04 Misafiri yükseltme | M | Var | — | — | — | Var (25.12.2026) | Yok | API ve web var |
+| ACC-05 Hesap silme | M | Var | Var (`account-purge`, `account-deletion-notice`) | — | Destek: silme isteği (Var, 25.12.2026) | Var (25.12.2026) | Yok | API, panel ve web var |
+| ACC-06 Aydınlatma ve İYS | M | Var (0058: e-postadan çıkma ucu, ret adrese) | Var (`iys-sync`; worker çıkma bağlantısını ve tek tıkla ret başlıklarını ekler; saklama adımı) | — | İYS durumu ve çıkma kayıtları (Yok) | Var (25.12.2026); yasal metinler taslak | Yok | API ve web var |
+| ACC-07 Veri dışa aktarma | S | Var | — | — | — | Var (25.12.2026) | Yok | API ve web var |
 | AI-01 Cümleden arama | S | Var | — | Var | AI yönetimi (Var) | Var (25.12.2026) | Yok | API, web, pytest, eval |
 | AI-02 Plan anlatımı | S | Var | — | Var | Aynı | Var (25.12.2026) | Yok | Aynı; web örnek yanıtla denendi |
-| AI-03 AI kapalı yolu | M | Var | — | — | Bayrak (Sözleşmede) | Yok | Yok | API var |
-| AI-04 Karar özeti | C | Var | Var (`ai-reference`, `ai-ledger-sweep`) | Var | Aynı | Yok | Yok | API, pytest |
-| NOT-01 Uygulama içi | M | Var | Var (`notify-fanout`) | — | Gönderimler (Yok) | Yok | Yok | API var |
+| AI-03 AI kapalı yolu | M | Var | — | — | Bayrak (Sözleşmede) | Var (25.12.2026); hesapta kişisel anahtar | Yok | API ve web var |
+| AI-04 Karar özeti | C | Var | Var (`ai-reference`, `ai-ledger-sweep`) | Var | Aynı | Var (25.12.2026); örnek kayıtla denendi | Yok | API, web, pytest |
+| NOT-01 Uygulama içi | M | Var | Var (`notify-fanout`) | — | Gönderimler (Yok) | Var (25.12.2026) | Yok | API ve web var |
 | NOT-02 E-posta | M | Var | Var (`email-send`, `notification-digest`) | — | E-posta kutusu (Yok) | — | — | API var |
 | NOT-03 Push | S | Var (sağlayıcı seçilmedi) | Var (`push-send`) | — | Gönderimler (Yok) | — | Yok | API var |
 | ADM-01 Veri girişi | M | Var (24.12.2026) | — | — | Tesisler, tesis ayrıntısı (Var) | — | — | API ve panel var |
@@ -280,7 +280,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | **AI servisi** | Ayrıştırma, anlatım, karar özeti, bütçe defteri, doğrulayıcılar, eval kapısı; yönetim ekranı A-15 (25.12.2026, ADM-11) | LLM yalnız yapılandırıyor ve anlatıyor; AI kapalıyken tam işlev | Gerçek model bağlı değil; kullanıcıya görünür etiketin ekranı (U-30) | Sağlayıcı seçimi ve KVKK görüşü |
 | **Yönetim paneli** | ADM-S yapıldı (19.12.2026): ayrı `api-admin` süreci ve `admin-web`; kurumsal SSO + MFA, yeniden doğrulama, A-01 Genel bakış, A-21 Hesabım. ADM-07 yapıldı (20.12.2026): A-18 Yöneticiler ve roller (rol talebi, ikinci admin onayı, devre dışı bırakma), A-17 Denetim kaydı (kendi kaydım dahil); 20 öğeli menünün 8'i yer tutucu sayfa (24.12.2026). ADM-10 yapıldı (24.12.2026): A-14 Sistem durumu, A-19 Gönderimler, A-20 Analitik ve talep haritası, bildirim zili. ADM-01, ADM-02 ve ADM-03 yapıldı (24.12.2026): A-02 Tesisler, A-03 tesis ayrıntısı, A-04 Dört göz kuyruğu, A-05 Belge doğrulama, A-07 Medya. Şifreli giriş (21.12.2026; Karar 30): kullanıcı adı ya da e-posta + şifre, zorunlu doğrulama kodu, şifreyle yeniden doğrulama; hesabı operatör komutu açar. Kayıt ve e-postayla şifre yenileme (ADM-14, 21.12.2026): panelden kayıt rolsüz hesap açar, SSO isteğe bağlı. İçerisi Loopo gibi açık menü ve beyaz içerik (21.12.2026); ADM-15 yapıldı (21.12.2026): panelde telefonla giriş (SMS kodu + doğrulayıcı kodu). ADM-16 yapıldı (21.12.2026): Google, Apple ve SMS anahtarları panelde A-16'dan girilir (maskeli, yalnız admin), A-01'de "Giriş yolları" kartı; panelde Google ve Apple ile giriş (ardından doğrulayıcı kodu), A-21'de bağlı hesaplar; vekil arkasında istemci adresi (G-101) | Sözleşme 124 işlem; 47'si uygulandı, 46'sı panelde kullanılıyor, biri panel dışı (Apple'ın form dönüşü) ([ADMIN_KAPSAMI.md](ADMIN_KAPSAMI.md)) | 77 işlemin ekranı; kurtarma kodu (G-103); firma paneli (G-107); AI ve entegrasyon ekranları sözleşmede de yok; Google Workspace bağlantısı (G-27) | ADM-01… |
 | **Tanıtım sitesi** | Ana sayfa (25.12.2026) | — | Nasıl çalışır, bölge sayfaları, yasal metinler, SEO dosyaları | W-1, W-9 |
-| **Web uygulaması** | 22 sayfa; 86 uç kullanılıyor (25.12.2026) | Güvenlik başlıkları ve CSP doğru; tasarım sistemi, koyu tema; arama, plan, tesis, paylaşım ve grup planı uçtan uca | Masraf, hesap, harita | W-1…W-8 |
+| **Web uygulaması** | 37 sayfa; 120 uç kullanılıyor, 10'u bilerek site dışı (25.12.2026) | Güvenlik başlıkları ve CSP doğru; tasarım sistemi, koyu tema; arama, plan, tesis, paylaşım, grup planı, masraf, giriş, hesap ve bildirimler uçtan uca | Harita, SEO, erişilebilirlik ve uçtan uca testler; yasal metinler | W-7…W-9 |
 | **Mobil** | Yok | Sunucu tarafı hazır (SES-M, NOT-03, ACC-02 sunucu) | Uygulamanın kendisi | MOB-1…7 |
 
 ### Varsayım

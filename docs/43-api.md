@@ -554,6 +554,17 @@ sequenceDiagram
 - Spec düzeltmesi: `User.displayName` artık `null` olabilir. Yeni hesapta ad henüz yok; veri modeli de NULL'a izin veriyor.
 - Yerelde e-posta dosyaya yazılır (`MAIL_TRANSPORT=file`; staging/prod'da reddedilir). Üretimde ileti aynı makinedeki posta aktarıcısına verilir: `MAIL_TRANSPORT=smtp` (yalnız yerel döngü) ya da `MAIL_TRANSPORT=sendmail` (aktarıcının komutu; Karar 28) (21.12.2026, Karar 26).
 
+**Uygulama notu (25.12.2026, G-69; Karar 30): sitede şifreyle giriş.** `loginWithPassword` (`POST /v1/auth/password/login`), `putMyPassword` ve `deleteMyPassword` (`PUT` ve `DELETE /v1/me/password`). Kod: `apps/api/src/modules/identity/passwords.ts`; veritabanı: migration `0089_user_password.sql`. Kontroller: PWD-01, PWD-03, PWD-04, AUT-02, AUT-03, AUT-05, SES-04, LOG-01, LOG-02.
+
+- **E-posta koduyla giriş her hesapta açık kalır.** Şifre isteğe bağlı ikinci yoldur; yalnız web oturumu açar.
+- **Kayıt ve "şifremi unuttum" aynı yoldur:** önce e-posta kodu, sonra yeni şifre. Ayrı sıfırlama bağlantısı ve belirteci yoktur; adresin sahibi olduğunu kod kanıtlar.
+- **Kural:** en az 15, en çok 128 karakter; büyük harf ya da simge zorunluluğu yok. Yaygın, sıralı, yinelenen ya da ad, e-posta ve site adı içeren şifre 422.
+- **Yanıt ayırt edilmez:** bilinmeyen adres, şifresiz hesap, yanlış şifre ve askıdaki hesap aynı 400 `login-invalid`; hesap yoksa da aynı maliyetle sahte özet hesaplanır.
+- **Hassas işlem kod ister:** şifreyle açılan oturum (`identity.session.password_only`) IBAN, veri dökümü, hesap silme ve şifre değiştirme için yetmez; 401 `reauth-required`.
+- **Değişince:** öbür bütün web ve mobil oturumlar kapanır; hesaba `password_changed` e-postası gider.
+- **Bayrak:** `auth.password.enabled` (panelde A-15). Kapalıyken giriş ve belirleme 404; var olan şifreyi kaldırmak açık kalır. Site `GET /v1/client-config` ile hangi yolların açık olduğunu öğrenir.
+- **Test:** `password-login.int.test.ts` (7), `migrations.int` 0089, `password-policy.unit`, `apps/web/lib/login-form.test.ts`.
+
 ### Açık soru
 
 - **E-posta gönderimi** (giriş kodu, MAIL-01): karar verildi (20.12.2026, Karar 26): kendi posta sunucumuz; aktarım yazıldı (G-100). Açık kalan: alan adına SPF, DKIM ve DMARC kayıtlarının girilmesi ve ilk teslim sınaması (MAIL-02).
@@ -747,6 +758,7 @@ sequenceDiagram
 | `ambiguous-credentials` | 400 | Çerez ve Bearer birlikte (SES-01) | Hata; istemci hatası |
 | `idempotency-key-missing` | 400 | Zorunlu `Idempotency-Key` yok | Anahtar üretip tekrar |
 | `otp-invalid` | 400 | Kod yanlış, süresi geçmiş ya da kullanılmış (ayırt edilmez) | Kodu yeniden iste |
+| `login-invalid` | 400 | E-posta ya da şifre yanlış; bilinmeyen adres, şifresiz hesap ve askıdaki hesap da aynı yanıtı alır (G-69; AUT-02) | "E-posta ya da şifre yanlış"; kodla giriş önerilir |
 | `oidc-failed` | 400 | Apple/Google girişi tamamlanamadı: girişim yok ya da başka tarayıcının, `state` uyuşmuyor, kod kullanılmış, sağlayıcı yanıtı ya da ID token geçersiz, sağlayıcı doğrulanmış e-posta vermedi (ayırt edilmez; neden güvenlik olayında) | Girişi yeniden başlat; olmazsa e-posta kodu |
 | `device-link-code-invalid` | 400 | Cihaz bağlama kodu geçersiz (ayırt edilmez) | Diğer cihazda yeni kod |
 | `client-version-unsupported` | 400 | `X-Client-Version` asgari sürümün altında; gövdede `minimumVersion` | Güncelleme ekranı |
@@ -1193,7 +1205,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 - Bu sürümde yalnız kısıt, RSVP ve rezervasyon sorumluluğu taşınır. Oylar (GRP-06/07), harcama ve transferler (ledger) ve program öğeleri kendi dilimleriyle `trips.apply_member_merge`'e eklenecek.
 - Süresi dolan öneri zamanlanmış bir işle değil, ilk erişimde kapanır (öneri ya da onay denemesi).
 - `Idempotency-Key` iki birleştirme ucunda isteğe bağlıdır ve yok sayılır: tekrar eden istek durum kuralıyla 409 alır.
-- `member_merge_requested` bildirimi uygulama içi bildirim dilimiyle (NOT-01) gelecek. O zamana kadar onaylayacak kişi öneri kimliğini organizatörden alır.
+- `member_merge_requested` bildirimi uygulandı (25.12.2026, migration `0090_member_merge_notice.sql`): öneren dışındaki iki tarafa uygulama içi bildirim ve anlık e-posta gider; siteden `/bildirimler` → plan → Üyeler ile onay ekranı açılır. E-postada öneri kimliği yoktur.
 
 **Öneri (GRP-14 ikinci parça):**
 
@@ -1961,6 +1973,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 | `expense.added` / `updated` / `deleted` | `expense_*` | Bölüşüme dahil etkin üyeler (işlemi yapan hariç) |
 | `transfer.marked_sent` / `cancelled` | `transfer_marked_sent` / `transfer_cancelled` | Alacaklı (birleştirme iptali sessiz) |
 | `transfer.confirmed` / `disputed` | `transfer_confirmed` / `transfer_disputed` | Borçlu |
+| `member.merge_requested` | `member_merge_requested` | Birleştirilecek iki kayıt (öneren hariç); yalnız bekleyen ve süresi geçmemiş öneri (0090) |
 
 **Doğrulanmış (testle):**
 
@@ -1977,7 +1990,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 - Kayıtlı üyenin bildirimi kullanıcı kimliğine yazılır (bütün planları bir kutuda); misafirinki üye kimliğine. Misafir sonradan hesaba bağlanırsa eski misafir bildirimleri kutusuna taşınmaz.
 - Metin yazma anında sabitlenir (üye adı ya da tesis adı sonra değişse de eski bildirim aynı kalır).
 - Bildirimler 90 gün sonra görünmez; satırları silen saklama işi NOT-J/saklama diliminde.
-- `poll_closing_soon`, `weather_alert`, `trip_reminder` (NOT-J), `member_removed` ve `member_merge_requested` türleri kümede var ama bu dilimde üretilmiyor.
+- `poll_closing_soon`, `weather_alert`, `trip_reminder` (NOT-J) ve `member_removed` türleri kümede var ama bu dilimde üretilmiyor. `member_merge_requested` 25.12.2026'dan beri üretilir (0090).
 - Okunmamış sayısı için ayrı uç yok; istemci `unreadOnly=true&limit=1` ile varlığı denetleyebilir.
 
 **Öneri (NOT-01):**
@@ -2140,7 +2153,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 **Öneri (LED-03):**
 
 - Bildirim dilimi (NOT-01) olayları taraflara dağıtsın: "Gönderdim" alacaklıya, "Aldım" ve geri alma borçluya ve alacaklıya, "Almadım" borçluya.
-- Arayüz AC2 metnini ("Transfer kendi bankanız üzerinden yapılır; [marka] para tutmaz ve aktarmaz.") işaret ekranında da göstersin; `getSettlement.notice` aynı metni taşır.
+- Arayüz AC2 metnini ("Transfer kendi bankan üzerinden yapılır; [marka] para tutmaz ve aktarmaz.") işaret ekranında da göstersin; `getSettlement.notice` aynı metni taşır.
 
 **Açık soru (LED-03):**
 
@@ -2153,7 +2166,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 
 - 31 §12.7–12.8 örneği API üzerinden uçtan uca: 11 üye, 7 harcama (eşit, paylı 3:1, alt küme, tutar bazlı; tutar bazlıda ilk deneme 422), silinen mükerrer kahvaltı hesaba girmez. Net durumlar tablodakiyle kuruşu kuruşuna aynı; Σ ödenen = Σ pay = 5.087.060 kuruş; öneri T01–T10 sırasıyla aynı 10 transfer.
 - AC1: her yanıtta Σ net = 0 ve net = ödediği − payı. AC2: en çok N−1 transfer, tutarlar kuruş, borçludan alacaklıya, transferlerden sonra herkes sıfır (300 rastgele durumda özellik testi); eşitlikte küçük üye kimliği önce. Σ net ≠ 0 girdisinde öneri üretilmez (hata).
-- AC3 / İL-03: yanıtta "bakiye", "cüzdan", "öde" yok; `notice` "Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz."
+- AC3 / İL-03: yanıtta "bakiye", "cüzdan", "öde" yok; `notice` "Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz."
 - Boş defterde etkin üyeler sıfır netle, öneri yok. Plandan çıkarılan üyenin alacağı "Ayrılan üye" adıyla kalır ve öneriye girer. Misafir dahil her üye görür; plana üye olmayan 404, kimliksiz 401, bilinmeyen sorgu parametresi 422; iptal edilen planda da okunur.
 - Testler: `apps/api/test/settlement.int.test.ts` (2), `apps/api/test/unit/settle.unit.test.ts` (3).
 
@@ -2506,6 +2519,8 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `auth-otp-request` | `POST /v1/auth/otp/request` | e-posta (HMAC), IP | e-posta 5/saat, IP 20/saat; aşımda 429 `captcha-required`; geçerli CAPTCHA ile e-posta 10 dakikada 1, IP 60/saat ek | PRD; tavan Varsayım |
 | `auth-otp-verify` | `POST /v1/auth/otp/verify` | challenge, IP | Kod başına 5 yanlış (challenge yanar); IP 30/10 dk | PRD + Varsayım |
 | `auth-otp-link` | `POST /v1/auth/otp/link` | IP | 30/10 dk (bağlantı yanlış kod sayacına bağlı değil; 256 bit token) | Varsayım |
+| `auth-password` | `POST /v1/auth/password/login` | IP; ayrıca adres + IP (`auth-password-pair`) ve adres (`auth-password-account`) | IP 30/10 dk; adres + IP 10/15 dk; adres 50/saat ve 200/gün. Sayaç özetten önce artar; adresin bütçesini başkası doldurursa sahibi e-posta koduyla girer; depo hatasında ret | Varsayım |
+| `password-change` | `PUT /v1/me/password`, `DELETE /v1/me/password` | kullanıcı | 10/saat; depo hatasında ret | Varsayım |
 | `auth-oidc` | `POST /v1/auth/oidc/{provider}/start`, `…/callback` | IP | 20/10 dk | Varsayım |
 | `auth-refresh` | `POST /v1/auth/refresh` | refresh ailesi, IP | Aile 10/dk; IP 60/dk | Varsayım |
 | `invite-preview` | `GET /v1/invites/{token}` | IP, token | IP 60/saat; token 300/saat | Varsayım |
@@ -2736,6 +2751,7 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 1 | POST | `/v1/auth/otp/request` | E-posta kodu iste | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-otp-request` | — | ACC-01, GRP-03, ACC-04 | AUT-02, AUT-03, AUT-05, PRS-01, MAIL-01, RES-01, WEB-03 | listede |
 | 2 | POST | `/v1/auth/otp/verify` | E-posta kodunu doğrula ve oturum aç | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-otp-verify` | — | ACC-01, ACC-03, ACC-04, GRP-03 | AUT-02, AUT-03, SES-01, SES-02, BUS-02, PRS-01, WEB-03 | listede |
 | 3 | POST | `/v1/auth/otp/link` | E-postadaki giriş bağlantısıyla oturum aç (D2-01) | anonim | — | — | — | `auth-otp-link` | — | ACC-01 | AUT-02, AUT-03, SES-01, SES-02, BUS-02, RES-01, WEB-03 | **eklendi** |
+| 3a | POST | `/v1/auth/password/login` | E-posta ve şifreyle oturum aç (G-69) | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-password` | — | ACC-01 | AUT-02, SES-01, SES-02, PWD-04, RES-01, WEB-03 | **eklendi** (25.12.2026) |
 | 4 | POST | `/v1/auth/oidc/{provider}/start` | Apple/Google girişini başlat | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02 | TOK-03, AUT-03, WEB-03 | **eklendi** |
 | 5 | POST | `/v1/auth/oidc/{provider}/callback` | Apple/Google girişini tamamla | anonim (misafir çerezi varsa yükseltme) | — | — | — | `auth-oidc` | — | ACC-02, ACC-03, ACC-04 | TOK-01, TOK-03, SES-02, AUT-03, WEB-03 | listede |
 | 6 | POST | `/v1/auth/refresh` | Mobil token çiftini yenile | refresh token (mobil, gövdede) | — | — | — | `auth-refresh` | — | ACC-01 | SES-05, TOK-01, TOK-02, LOG-01 | listede |
@@ -2743,6 +2759,8 @@ Tablolardaki "Hız sınıfı" değerlerinin sayısal karşılıkları §7'dedir 
 | 8 | GET | `/v1/me` | Profilimi getir | kullanıcı | — | — | — | `read` | — | ACC-05, ACC-06 | API-02, AZ-01 | listede |
 | 9 | PATCH | `/v1/me` | Profilimi güncelle | kullanıcı | — | — | — | `write` | — | ACC-05 | API-02, INP-01, WEB-03 | listede |
 | 10 | DELETE | `/v1/me` | Hesabımı sil | kullanıcı | — | — | — | `write` | evet | ACC-05 | SES-04, BUS-01, WEB-03 | listede |
+| 10a | PUT | `/v1/me/password` | Şifre belirle ya da değiştir (G-69) | kullanıcı (son 10 dk e-posta kodu ya da OIDC) | — | — | — | `password-change` | evet | ACC-01, ACC-05 | PWD-01, PWD-03, PWD-04, AUT-03, AUT-05, SES-04, WEB-03, LOG-01 | **eklendi** (25.12.2026) |
+| 10b | DELETE | `/v1/me/password` | Şifreyi kaldır | kullanıcı (son 10 dk e-posta kodu ya da OIDC) | — | — | — | `password-change` | evet | ACC-01, ACC-05 | AUT-05, SES-04, WEB-03, LOG-01 | **eklendi** (25.12.2026) |
 | 11 | POST | `/v1/me/restore` | Hesap silmeyi geri al | kullanıcı | — | — | — | `write` | — | ACC-05 | BUS-01, WEB-03 | **eklendi** |
 | 12 | GET | `/v1/me/payout-info` | IBAN bilgimi getir (maskeli) | kullanıcı | — | — | — | `read` | — | LED-04 | API-02, KEY-02, LOG-02 | listede |
 | 13 | PUT | `/v1/me/payout-info` | IBAN'ımı kaydet | kullanıcı | — | — | — | `write` | evet | LED-04 | KEY-02, LOG-02, INP-01, WEB-03 | listede |
@@ -4441,7 +4459,7 @@ Host: <alan>
   ],
   "transfers": [],
   "computedAt": "2026-12-11T09:30:00Z",
-  "notice": "Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz."
+  "notice": "Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz."
 }
 ```
 

@@ -19,6 +19,8 @@ export interface PasswordPolicy {
 }
 
 export const ADMIN_PASSWORD_POLICY: PasswordPolicy = { version: 1, minLength: 12, maxLength: 128 };
+/** Site hesabı (G-69): ikinci adım yok, bu yüzden tek adımlı hesabın alt sınırı (PWD-01). */
+export const USER_PASSWORD_POLICY: PasswordPolicy = { version: 1, minLength: 15, maxLength: 128 };
 
 export type PasswordRejection = 'too_short' | 'too_long' | 'common' | 'context' | 'blocklist_unavailable';
 

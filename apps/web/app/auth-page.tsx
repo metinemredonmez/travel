@@ -25,9 +25,12 @@ function writePref(key: string, value: string): void {
 const titles = {
   login: ['Giriş yap veya kaydol', 'Sign in or sign up'],
   link: ['Giriş bağlantısı', 'Sign-in link'],
+  oidc: ['Giriş tamamlanıyor', 'Completing sign-in'],
   confirm: ['Kampanya e-postası izni', 'Confirm marketing emails'],
   unsubscribe: ['Kampanya e-postalarından çık', 'Unsubscribe from marketing emails'],
   privacy: ['Gizlilik', 'Privacy'],
+  notice: ['Aydınlatma metni', 'Privacy notice'],
+  cookies: ['Çerezler', 'Cookies'],
   terms: ['Hizmet sözleşmesi', 'Terms of service'],
 } as const;
 
@@ -116,7 +119,8 @@ export function AuthPage({ photo, video, page, children }: {
         tools={<Preferences lang={lang} dark={dark} onLanguage={onLanguage} onTheme={onTheme} />}
         brand={<a className="ac-home" href="/"><span className="ap-mark" aria-hidden>b</span>birezerve</a>}
       >
-        <h1>{title}</h1>
+        {/* Giriş formunun başlığı adımına göre değişir; başlığı kendisi yazar. */}
+        {page === 'login' || page === 'oidc' ? null : <h1>{title}</h1>}
         {children}
       </AuthCardLayout>
     </Language.Provider>

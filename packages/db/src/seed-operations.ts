@@ -347,6 +347,7 @@ async function deliveries(q: Q): Promise<void> {
     [15, 'daily_digest', 'transactional', 'sent', 1, null, 1740], [16, 'login_code', 'security', 'sent', 1, null, 2900],
     [17, 'trip_notice', 'transactional', 'sent', 1, null, 4300], [19, 'admin_freshness_digest', 'transactional', 'sent', 1, null, 4500], [18, 'link_identity_code', 'security', 'expired', 1, 'expired', 5200],
     [20, 'admin_report_alert', 'transactional', 'sent', 1, null, 120], [23, 'admin_report_alert', 'transactional', 'suppressed', 0, 'scope_lost', 700],
+    [24, 'password_changed', 'security', 'sent', 1, null, 26],
   ];
   for (const [n, template, category, status, attempts, error, ago] of mails) {
     await q(
@@ -969,6 +970,8 @@ async function security(q: Q): Promise<void> {
     ['auth.otp.failed', 'low', 'deny', 'wrong', 'anonymous', null, 'uye-1', '203.0.113.90', '/v1/auth/otp/verify', 6.02],
     ['auth.otp.failed', 'low', 'deny', 'wrong', 'anonymous', null, 'uye-1', '203.0.113.90', '/v1/auth/otp/verify', 6],
     ['auth.otp.locked', 'medium', 'deny', 'wrong', 'anonymous', null, 'uye-1', '203.0.113.90', '/v1/auth/otp/verify', 5.98],
+    ['auth.password.failed', 'low', 'deny', 'wrong_password', 'anonymous', null, 'uye-2', '203.0.113.15', '/v1/auth/password/login', 27],
+    ['account.password.changed', 'medium', 'allow', null, 'user', elif, null, '203.0.113.15', '/v1/me/password', 26],
     ['auth.oidc.failed', 'medium', 'deny', 'id_token_nonce', 'anonymous', null, null, '2001:db8:4f1:9::21', '/v1/auth/oidc/{provider}/callback', 101, { provider: 'google' }],
     ['auth.login.succeeded', 'info', 'allow', 'email_code', 'user', elif, null, '203.0.113.15', '/v1/auth/otp/verify', 8],
     ['auth.login.succeeded', 'info', 'allow', 'oidc_login', 'user', zeynep, null, '203.0.113.66', '/v1/auth/oidc/{provider}/callback', 30],

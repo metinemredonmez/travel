@@ -1,4 +1,4 @@
-// /v1/me — operationId getMe, updateMe, deleteMe, restoreMe, putConsents, requestDataExport, getDataExport. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
+// /v1/me — operationId getMe, updateMe, deleteMe, restoreMe, putConsents, putMyPassword, deleteMyPassword, requestDataExport, getDataExport. Yalnız kullanıcı oturumu (x-identity: kullanıcı).
 import { Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Req, Res } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import type { Request, Response } from 'express';
@@ -9,6 +9,7 @@ import { AccountDeletion } from './account-deletion.js';
 import { ConsentPreferences } from './consents.js';
 import { DataExports } from './data-export.js';
 import { GuestSessions } from './guest-sessions.js';
+import { Passwords } from './passwords.js';
 import { ProfileUpdates } from './profile.js';
 import { Sessions } from './sessions.js';
 import { UserViews } from './users.js';
@@ -23,6 +24,7 @@ export class MeController {
     private readonly consents: ConsentPreferences,
     private readonly exports: DataExports,
     private readonly profiles: ProfileUpdates,
+    private readonly passwords: Passwords,
   ) {}
 
   /** ACC-07: 24 saat geçerli dışa aktarma kaydı; bağlantı `getDataExport` ile. Son 10 dakikada giriş gerekir. */
@@ -50,6 +52,23 @@ export class MeController {
     const out = await this.consents.put(req.principal, req.body as Schemas['ConsentsInput']);
     res.setHeader('Cache-Control', 'private, no-store');
     return out;
+  }
+
+  /** G-69: şifre belirler ya da değiştirir; son 10 dakikada kodla giriş gerekir, öbür oturumlar kapanır (passwords.ts). */
+  @Put('password')
+  @AllowedQuery()
+  async putMyPassword(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['User']> {
+    const user = await this.passwords.set(req.principal, req.body as Schemas['PasswordInput']);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return user;
+  }
+
+  @Delete('password')
+  @AllowedQuery()
+  async deleteMyPassword(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<Schemas['User']> {
+    const user = await this.passwords.remove(req.principal);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return user;
   }
 
   @Get()

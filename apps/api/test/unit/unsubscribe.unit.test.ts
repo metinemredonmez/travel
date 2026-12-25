@@ -48,7 +48,7 @@ test('metin sonuna ret yolu eklenir; konu değişmez, gövde korunur', () => {
   );
   assert.equal(out.subject, 'Hafta sonu önerileri');
   assert.ok(out.text.startsWith('Merhaba\r\n\r\nSapanca bu hafta açık.\r\n\r\n—\r\n'));
-  assert.ok(out.text.includes(`Artık almak istemiyorsanız: https://travel.example/eposta/cik#${token}\r\n`));
+  assert.ok(out.text.includes(`Artık almak istemiyorsan: https://travel.example/eposta/cik#${token}\r\n`));
   assert.ok(!out.text.includes('/v1/marketing-unsubscribe/'), 'metinde tek tıkla ret adresi yok (GET ile tetiklenmesin)');
 });
 

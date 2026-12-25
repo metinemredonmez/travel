@@ -471,6 +471,44 @@ test('doğa uyarısı ve B planı (WX-02, GRP-15, BUS-05): yaklaşan planda büt
   }
 });
 
+test('birleştirme önerisi (ACC-04 AC2, NOT-01; AZ-04, BUS-05): onaylayacak iki kayda, önerene değil; öneri kimliği bildirimde; sonuçlanan öneri duyurulmaz', async () => {
+  const p = await party('merge');
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized = $1', [`note.merge-deniz.${run}@example.test`]);
+  const tripId = p.trip.id;
+  await deliver(tripId);
+  const propose = async (targetMemberId: string) => {
+    const r = await call<Schemas['MergeRequest'] & ProblemBody>('POST', `/v1/trips/${tripId}/members/merge`, p.org, { method: 'organizer_proposal', sourceMemberId: p.guestId, targetMemberId });
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    return r.body.id;
+  };
+  const merges = async (c: Client) => (await listed(c)).filter((x) => x.type === 'member_merge_requested');
+
+  const first = await propose(p.denizId);
+  assert.equal(await deliver(tripId), 1);
+  for (const c of [p.guest, p.deniz]) {
+    const [note, ...rest] = await merges(c);
+    assert.equal(rest.length, 0);
+    assert.deepEqual([note?.subjectId, note?.tripId, note?.title], [first, tripId, 'İğneada kampı']);
+    assert.match(note?.body ?? '', /^Organizatör "Mert" ve "Deniz" kayıtlarını birleştirmeyi önerdi\. İkisi de sensen \d{1,2} \S+ \d{2}:\d{2} tarihine kadar onayla\.$/);
+  }
+  assert.deepEqual([(await merges(p.org)).length, (await merges(p.outsider)).length], [0, 0], 'öneren onaylayamaz, dışarıdaki görmez');
+  // 48 saatte kapanır: hesabı olan kişiye e-posta da gider; bağlantı bildirimler sayfasıdır, öneri kimliği yazılmaz.
+  const [mail] = await asOwner<{ payload: Record<string, unknown> }>(
+    "SELECT payload FROM notifications.email_outbox WHERE template_code = 'trip_notice' AND payload->>'kind' = 'member_merge_requested' AND payload->>'tripId' = $1",
+    [tripId],
+  );
+  assert.ok(mail && !JSON.stringify(mail.payload).includes(first));
+  const text = renderEmail('trip_notice', '1', mail.payload, {}, { appPublicOrigin: ORIGIN }).text;
+  assert.ok(text.includes(`Bildirimlerini aç: ${ORIGIN}/bildirimler`) && !text.includes('/planlar/'), text);
+
+  // Organizatör hedefse yalnız kaynak kayda gider. Onaydan sonra işlenen olay kimseye bir şey yazmaz.
+  await asOwner('DELETE FROM trips.member_merge_request WHERE id = $1', [first]);
+  const second = await propose(p.orgId);
+  assert.equal((await call('POST', `/v1/trips/${tripId}/members/merge-requests/${second}/accept`, p.guest, { version: 1 })).status, 200);
+  assert.equal(await deliver(tripId), 1);
+  for (const c of [p.org, p.deniz]) assert.ok(!(await merges(c)).some((x) => x.subjectId === second));
+});
+
 test('kapora ve ücretsiz iptal hatırlatması (G-12, BUS-05): yalnız rezervasyon sorumlusuna, tarih başına bir kez, e-posta ve bildirimle; bu arada ödendiyse gönderilmez', async () => {
   const p = await party('book');
   const tripId = p.trip.id;

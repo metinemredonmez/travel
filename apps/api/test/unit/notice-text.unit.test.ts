@@ -24,6 +24,7 @@ test('kısa metin: tek satır, kırpılır; IBAN ve e-posta temizlenir; boş ba�
 test('olay metinleri: anlamlı, tek satır, en çok 300 karakter; "öde", "bakiye", "cüzdan" yok', () => {
   const all = [
     TEXTS.memberJoined('Deniz'),
+    TEXTS.mergeRequested('Mert', 'Mert Laptop', new Date('2027-05-15T15:00:00Z')),
     TEXTS.pollOpened('date'),
     TEXTS.pollOpened('plan'),
     TEXTS.pollClosed('date'),

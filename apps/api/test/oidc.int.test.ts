@@ -242,7 +242,7 @@ test('Google ile yeni hesap: davet kodu yoksa girişim bekler, aynı girişim ko
   const email = mail('g-new');
   const b = browser();
   const shown = (await (await fetch(`${base}/v1/client-config`)).json()) as { signIn: Record<string, boolean> };
-  assert.deepEqual(shown.signIn, { google: true, apple: true, inviteRequired: true });
+  assert.deepEqual(shown.signIn, { google: true, apple: true, password: true, inviteRequired: true });
   const { s, body } = await authorize('google', b, { sub: sub('g-new'), email: email.toUpperCase() });
   const url = new URL(s.authorizationUrl as string);
   assert.equal(`${url.origin}${url.pathname}`, `${stub.base}/google/authorize`);
@@ -412,7 +412,7 @@ test('ACC-02 AC1: e-postası mevcut hesap otomatik bağlanmaz; 409, aynı taray�
   const req = await call<Schemas['OtpChallenge']>('POST', '/v1/auth/otp/request', b, { email, purpose: 'link_identity' });
   assert.equal(req.status, 202);
   assert.deepEqual(await challengesFor(email), [{ id: req.body.challengeId, oidc_attempt_id: s.attemptId }]);
-  const code = await readCode(email, 'Hesap bağlama kodunuz');
+  const code = await readCode(email, 'Hesap bağlama kodun');
 
   // Kod başka tarayıcıda doğrulanamaz (girişim çerezi yok); kod yanar, kimlik bağlanmaz.
   const wrongBrowser = await call<ProblemBody>('POST', '/v1/auth/otp/verify', browser(), { challengeId: req.body.challengeId, code, client: 'web' });
@@ -421,7 +421,7 @@ test('ACC-02 AC1: e-postası mevcut hesap otomatik bağlanmaz; 409, aynı taray�
   assert.deepEqual(await identities(owner.userId as string), []);
 
   const req2 = await call<Schemas['OtpChallenge']>('POST', '/v1/auth/otp/request', b, { email, purpose: 'link_identity' });
-  const code2 = await readCode(email, 'Hesap bağlama kodunuz');
+  const code2 = await readCode(email, 'Hesap bağlama kodun');
   const v = await call<Auth & ProblemBody>('POST', '/v1/auth/otp/verify', b, { challengeId: req2.body.challengeId, code: code2, client: 'web' });
   assert.equal(v.status, 200, JSON.stringify(v.body));
   assert.deepEqual(validate('#/components/schemas/AuthResult', v.body), []);

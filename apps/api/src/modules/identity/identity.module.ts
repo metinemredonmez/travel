@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { PRINCIPAL_RESOLVER } from '../../platform/access.js';
+import { PasswordHasher } from '../../platform/password-hash.js';
 import { AccountDeletion } from './account-deletion.js';
 import { ConsentPreferences } from './consents.js';
 import { DataExportDownloadController } from './data-export.controller.js';
@@ -18,6 +19,7 @@ import { OidcLogin } from './oidc.js';
 import { GuestMergeCodes, OtpLogin } from './otp.js';
 import { SavedOriginsController } from './saved-origins.controller.js';
 import { SavedOrigins } from './saved-origins.js';
+import { Passwords } from './passwords.js';
 import { ProfileUpdates } from './profile.js';
 import { Sessions } from './sessions.js';
 import { SupportDeletionCleanup } from './support-deletion-cleanup.js';
@@ -42,6 +44,7 @@ import { Waitlist } from './waitlist.js';
  * Rıza tercihlerini ConsentPreferences yazar (ACC-06); e-postadaki çıkma bağlantısı da onunla (0058). İYS aktarımı
  * worker'dadır.
  * Veri dışa aktarmayı DataExports yapar (ACC-07); belge indirme anında veritabanında üretilir.
+ * Şifreyle girişi ve şifre belirlemeyi Passwords yapar (G-69).
  * Profil adını ProfileUpdates (ACC-05), kapalı beta bekleme listesini Waitlist yazar (ACC-03).
  * Mobil oturumu (erişim JWT'si, dönen refresh ailesi, Bearer çözümü) MobileSessions yapar (SES-M); giriş uçları web
  * çerezi ile mobil token çifti arasında LoginIssuer ile seçer.
@@ -75,6 +78,8 @@ import { Waitlist } from './waitlist.js';
     ConsentPreferences,
     DataExports,
     ProfileUpdates,
+    Passwords,
+    { provide: PasswordHasher, useFactory: () => new PasswordHasher() },
     Waitlist,
     { provide: PRINCIPAL_RESOLVER, useExisting: Sessions },
   ],

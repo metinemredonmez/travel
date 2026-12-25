@@ -10,7 +10,7 @@ import { Outbox } from '../../platform/outbox.js';
 import { EMAIL_KEYS } from '../../platform/tokens.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
 import { addressHmac, SECRET_PURPOSE, secretAad } from './address.js';
-import { ACCOUNT_DELETION_TEMPLATE, hasTemplate } from './templates.js';
+import { ACCOUNT_DELETION_TEMPLATE, hasTemplate, PASSWORD_CHANGED_TEMPLATE } from './templates.js';
 import { newUnsubscribeToken, unsubscribeMessageRef, unsubscribeTokenHash } from './unsubscribe.js';
 
 /**
@@ -174,6 +174,26 @@ export class EmailOutbox {
       })
       .execute();
     await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'marketing' });
+  }
+
+  /** Site şifresi değişti bilgisi (G-69). Şifrenin kendisi iletide ve yükte yok. */
+  async enqueuePasswordChanged(trx: Transaction<Database>, mail: { to: string; change: 'set' | 'changed' | 'removed' }): Promise<void> {
+    const id = uuidv7();
+    await trx
+      .insertInto('notifications.email_outbox')
+      .values({
+        id,
+        category: 'security',
+        to_address: mail.to,
+        to_address_hmac: addressHmac(this.keys.addressHmacKey, mail.to),
+        template_code: PASSWORD_CHANGED_TEMPLATE,
+        template_version: '1',
+        payload: JSON.stringify({ change: mail.change }),
+        not_after: sql<Date>`now() + interval '3 days'`,
+        dedupe_key: `password-changed-${id}`,
+      })
+      .execute();
+    await this.outbox.add(trx, 'email.queued', id, { emailOutboxId: id, category: 'security' });
   }
 
   async enqueueAccountDeletionScheduled(trx: Transaction<Database>, mail: AccountDeletionEmail): Promise<void> {

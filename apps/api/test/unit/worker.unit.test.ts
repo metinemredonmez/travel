@@ -126,6 +126,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'trip.reopened': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007' },
     'trip.place_unlisted': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', placeId },
     'trip.place_relisted': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', placeId },
+    'member.merge_requested': { tripId: '0190a000-0000-7000-8000-000000000005', requestId: '0190a000-0000-7000-8000-00000000000c' },
     'member.joined': { tripId: '0190a000-0000-7000-8000-000000000005', memberId: '0190a000-0000-7000-8000-00000000000b' },
     'poll.opened': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', pollType: 'date' },
     'expense.added': { tripId: '0190a000-0000-7000-8000-000000000005', expenseId: '0190a000-0000-7000-8000-000000000009' },
@@ -185,8 +186,8 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
 
 test('giriş kodu şablonu: kod ve sabit origin; geçersiz veri işlenmez', () => {
   const r = renderEmail('login_code', '1', { validMinutes: 10 }, { code: '042913' }, { appPublicOrigin: 'https://ornek.app' });
-  assert.equal(r.subject, 'Giriş kodunuz');
-  assert.match(r.text, /Giriş kodunuz: 042913/);
+  assert.equal(r.subject, 'Giriş kodun');
+  assert.match(r.text, /Giriş kodun: 042913/);
   assert.match(r.text, /Giriş sayfası: https:\/\/ornek\.app\/giris/);
   assert.throws(() => renderEmail('login_code', '1', { validMinutes: 10 }, { code: '12' }, { appPublicOrigin: 'x' }), /template_data_invalid/);
   assert.throws(() => renderEmail('login_code', '9', {}, {}, { appPublicOrigin: 'x' }), /template_unknown/);
@@ -195,8 +196,8 @@ test('giriş kodu şablonu: kod ve sabit origin; geçersiz veri işlenmez', () =
 test('bağlantılı giriş kodu şablonu (D2-01): bağlantı # sonrasında, sabit origin; bozuk bağlantı işlenmez', () => {
   const link = 'A'.repeat(21) + '-_' + 'b'.repeat(20);
   const r = renderEmail('login_code', '2', { validMinutes: 10 }, { code: '042913', link }, { appPublicOrigin: 'https://ornek.app' });
-  assert.equal(r.subject, 'Giriş kodunuz');
-  assert.match(r.text, /Giriş kodunuz: 042913/);
+  assert.equal(r.subject, 'Giriş kodun');
+  assert.match(r.text, /Giriş kodun: 042913/);
   assert.ok(r.text.includes(`https://ornek.app/giris/baglanti#${link}\r\n`));
   assert.match(r.text, /biri kullanılınca ikisi de geçersiz/);
   for (const bad of ['kisa', `${link}x`, `${link.slice(0, 42)}=`, `${link.slice(0, 42)}\n`, 42]) {
@@ -207,17 +208,17 @@ test('bağlantılı giriş kodu şablonu (D2-01): bağlantı # sonrasında, sabi
 test('misafir kod şablonları (ACC-04, GRP-03 AC4, GRP-14): amaca göre başlık; plan ve üye bilgisi yok; geçersiz veri işlenmez', () => {
   const ctx = { appPublicOrigin: 'https://ornek.app' };
   const upgrade = renderEmail('guest_upgrade_code', '1', { validMinutes: 10 }, { code: '042913' }, ctx);
-  assert.equal(upgrade.subject, 'Hesap kodunuz');
-  assert.match(upgrade.text, /Hesap açma ve giriş kodunuz: 042913/);
+  assert.equal(upgrade.subject, 'Hesap kodun');
+  assert.match(upgrade.text, /Hesap açma ve giriş kodun: 042913/);
   const rejoin = renderEmail('guest_rejoin_code', '1', { validMinutes: 10 }, { code: '042913' }, ctx);
-  assert.equal(rejoin.subject, 'Plana dönüş kodunuz');
-  assert.match(rejoin.text, /Plana dönüş kodunuz: 042913/);
+  assert.equal(rejoin.subject, 'Plana dönüş kodun');
+  assert.match(rejoin.text, /Plana dönüş kodun: 042913/);
   const merge = renderEmail('guest_merge_code', '1', { validMinutes: 10 }, { code: '042913' }, ctx);
-  assert.equal(merge.subject, 'Kayıt birleştirme kodunuz');
-  assert.match(merge.text, /Kayıt birleştirme kodunuz: 042913/);
+  assert.equal(merge.subject, 'Kayıt birleştirme kodun');
+  assert.match(merge.text, /Kayıt birleştirme kodun: 042913/);
   for (const r of [upgrade, rejoin, merge]) {
     assert.match(r.text, /Giriş sayfası: https:\/\/ornek\.app\/giris/);
-    assert.doesNotMatch(r.text, /Giriş kodunuz:/, 'giriş koduyla karışmaz');
+    assert.doesNotMatch(r.text, /Giriş kodun:/, 'giriş koduyla karışmaz');
   }
   for (const code of ['guest_upgrade_code', 'guest_rejoin_code', 'guest_merge_code']) {
     assert.throws(() => renderEmail(code, '1', { validMinutes: 10 }, { code: 'abc' }, ctx), /template_data_invalid/);
@@ -284,7 +285,7 @@ test('worker yapılandırması: ADMIN_PUBLIC_ORIGIN isteğe bağlı; girilirse y
 test('dosya taşıyıcısı: 0600 dosya, aynı kimlikle ikinci gönderim yeni dosya üretmez, başlık enjeksiyonu reddedilir', async () => {
   const dir = join(await mkdtemp(join(tmpdir(), 'travel-mt-')), 'mail');
   const t = new FileMailTransport({ transport: 'file', dir, from: 'travel <no-reply@travel.invalid>' });
-  const mail = { id: '0190a000-0000-7000-8000-000000000001', to: 'ali@example.test', subject: 'Giriş kodunuz', text: 'a' };
+  const mail = { id: '0190a000-0000-7000-8000-000000000001', to: 'ali@example.test', subject: 'Giriş kodun', text: 'a' };
   assert.deepEqual(await t.send(mail), { providerMessageId: `file-${mail.id}`, duplicate: false });
   assert.deepEqual(await t.send({ ...mail, text: 'b' }), { providerMessageId: `file-${mail.id}`, duplicate: true });
   assert.deepEqual(await readdir(dir), [`${mail.id}.eml`]);

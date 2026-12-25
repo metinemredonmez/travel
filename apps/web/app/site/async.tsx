@@ -62,11 +62,11 @@ export function Pending<T>({ of, children }: { of: Loaded<T>; children: (data: T
 }
 
 /** Geri alınamayan ya da başkalarını etkileyen işlem ikinci bir düğmeyle onaylanır. */
-export function Confirm({ label, question, yes, busy, onYes, name }: { label: string; question: string; yes: string; busy: boolean; onYes: () => void; name?: string }) {
+export function Confirm({ label, question, yes, busy, onYes, name, button = false }: { label: string; question: string; yes: string; busy: boolean; onYes: () => void; name?: string; button?: boolean }) {
   const [open, setOpen] = useState(false);
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) first.current?.focus(); }, [open]);
-  if (!open) return <button type="button" className="st-link" aria-label={name} onClick={() => setOpen(true)}>{label}</button>;
+  if (!open) return <button type="button" className={button ? 'st-btn st-quiet' : 'st-link'} aria-label={name} onClick={() => setOpen(true)}>{label}</button>;
   return (
     <span className="st-row" role="group" aria-label={question}>
       <span>{question}</span>

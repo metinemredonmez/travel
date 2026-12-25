@@ -23,6 +23,8 @@ export const SAFE_DEFAULTS = {
   'ai.summary.enabled': false,
   // ACC-03: yeni hesap davet kodu ister. Okunamazsa istenir.
   'beta.invite_required': true,
+  // G-69 (Karar 30): şifreyle giriş. Okunamazsa kapalı; e-posta koduyla giriş bayrağa bağlı değildir.
+  'auth.password.enabled': false,
 } as const satisfies Record<string, boolean>;
 
 export type FlagKey = keyof typeof SAFE_DEFAULTS;

@@ -103,6 +103,14 @@ export const DEFAULT_POLICIES: Record<string, RatePolicy> = {
   'auth-otp-verify': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
   // E-postadaki giriş bağlantısı (D2-01): token 256 bit, tahmin edilemez; yine de IP başına 10 dakikada 30 (Varsayım).
   'auth-otp-link': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
+  // Şifreyle giriş (G-69; AUT-02, RES-01): kapıda IP başına 10 dakikada 30; serviste IP + adres 15 dakikada 10, adres başına
+  // saatte 50 ve günde 200. Sayaç Argon2 işinden önce artar, hesap var olsun olmasın aynı anahtarla. Adresin bütçesini başkası
+  // doldurursa sahibi e-posta koduyla girer. Değerler Varsayım.
+  'auth-password': { windows: [{ limit: 30, windowSeconds: 600 }], onStoreError: 'deny' },
+  'auth-password-pair': { windows: [{ limit: 10, windowSeconds: 900 }], onStoreError: 'deny' },
+  'auth-password-account': { windows: [{ limit: 50, windowSeconds: 3_600 }, { limit: 200, windowSeconds: 86_400 }], onStoreError: 'deny' },
+  // Şifre belirleme ve kaldırma: hesap başına saatte 10 (özet maliyeti ve bildirim e-postası; Varsayım).
+  'password-change': { windows: [{ limit: 10, windowSeconds: 3_600 }], onStoreError: 'deny' },
   // Apple/Google başlatma ve callback: IP başına 10 dakikada 20 (43-api §7, Varsayım; ACC-02).
   'auth-oidc': { windows: [{ limit: 20, windowSeconds: 600 }], onStoreError: 'deny' },
   // Mobil yenileme (SES-05; 43-api §7, Varsayım): kapıda IP başına dakikada 60; servis içinde aile başına dakikada 10.

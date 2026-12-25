@@ -89,6 +89,9 @@ GRANT UPDATE (consumed_at, consumed_session_id, revoked_at) ON identity.device_l
 -- değişmez (tetikleyici, 0043).
 GRANT SELECT, INSERT ON identity.auth_identity TO app_api;
 GRANT UPDATE (last_used_at) ON identity.auth_identity TO app_api;
+-- Site şifresi (0089; G-69; PWD-04): yalnız api yazar ve okur; öbür rollerin hiçbirine açık değil. Hesap değişmez.
+GRANT SELECT, DELETE, INSERT (user_id, password_hash), UPDATE (password_hash, changed_at) ON identity.user_password TO app_api;
+GRANT EXECUTE ON FUNCTION ledger.user_has_payout_info(uuid) TO app_api;
 GRANT SELECT, INSERT ON identity.oidc_attempt TO app_api;
 GRANT UPDATE (status, id_issuer, id_subject, id_email, link_user_id, expires_at, finished_at) ON identity.oidc_attempt TO app_api;
 -- Mobil oturum (SES-M; SES-05). Aile ve token eklenir ve okunur; ailede yalnız iptal, token'da yalnız kullanım zamanı
@@ -455,7 +458,8 @@ GRANT EXECUTE ON FUNCTION trips.due_poll_reminders(integer), trips.notice_poll_n
   trips.complete_due_trips(integer), trips.archive_due_trips(integer), trips.due_dates_passed(integer),
   trips.weather_watch(numeric, numeric), trips.record_weather_alert(uuid, uuid, text),
   trips.due_booking_reminders(integer), trips.notice_booking(uuid, text, date),
-  trips.due_nature_alerts(integer), trips.notice_nature(uuid, uuid) TO app_worker;
+  trips.due_nature_alerts(integer), trips.notice_nature(uuid, uuid),
+  trips.notice_merge(uuid) TO app_worker;
 -- Mobil push cihazları (NOT-03): api tabloya erişmez, kaydı ve silmeyi yalnız aktör bağlamıyla çalışan iki
 -- fonksiyonla yapar (token geri okunamaz). worker gönderim için okur ve geçersiz token'ı iptal eder.
 GRANT EXECUTE ON FUNCTION notifications.register_device(text, text, text, text), notifications.delete_device(uuid) TO app_api;

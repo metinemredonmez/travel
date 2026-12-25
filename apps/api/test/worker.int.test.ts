@@ -153,7 +153,7 @@ test('uçtan uca: api satırı yazar, röle kuyruğa taşır, e-posta bir kez gi
 
     await until(async () => ((await mailFiles()).includes(`${id}.eml`) ? true : undefined), 'e-posta dosyası');
     const text = await readFile(join(mailDir, `${id}.eml`), 'utf8');
-    assert.match(text, /Giriş kodunuz: 271828/);
+    assert.match(text, /Giriş kodun: 271828/);
     assert.ok(text.includes(`To: ${to}\r\n`));
     assert.match(text, /Giriş sayfası: http:\/\/127\.0\.0\.1:3000\/giris/);
 

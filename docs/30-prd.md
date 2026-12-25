@@ -692,7 +692,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 
 **LED-03 — "Gönderdim / Aldım" işareti (M)**
 - AC1: Borçlu "Gönderdim" işaretler. Alacaklı "Aldım" ile onaylar ya da "Almadım" ile itiraz eder. Onaylanan transfer borç durumundan düşer.
-- AC2: Platform transferi doğrulamaz. Arayüzde "Transfer kendi bankanız üzerinden yapılır; [marka] para tutmaz ve aktarmaz." yazar.
+- AC2: Platform transferi doğrulamaz. Arayüzde "Transfer kendi bankan üzerinden yapılır; [marka] para tutmaz ve aktarmaz." yazar.
 - AC3: İtiraz edilen transferi borçlu yeniden "Gönderdim" işaretleyebilir. Borçlu, alacaklı onaylamadan önce işaretini geri alabilir (`cancelled`). "Gönderdim", "Aldım", "Almadım" ve yeniden işaretleme istekleri `Idempotency-Key` ister.
 - AC4: Arşivlemede açık (`marked_sent` ya da `disputed`) transfer varsa organizatöre uyarı gösterilir; arşiv engellenmez.
 
@@ -742,7 +742,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
   - MAIL-01: kanonik bağlantı üretimi.
 
 ### Varsayım
-- Hedef kitle için parolasız giriş (e-posta kodu, Apple/Google) parola girişinden daha az sürtünmeli. Parola MVP'de yok. Bu, parola politikası kontrollerini (PWD-01, 03, 04) son kullanıcı için "Uygulanmaz" yapar; admin girişi SSO ile.
+- Hedef kitle için parolasız giriş (e-posta kodu, Apple/Google) parola girişinden daha az sürtünmeli. **Değişti (Karar 30; 25.12.2026, G-69):** sahip klasik e-posta ve şifre girişini de istedi. Şifre isteğe bağlı ikinci yoldur, kod her hesapta açık kalır; parola kontrolleri (PWD-01, 03, 04) artık son kullanıcı için de geçerli.
 
 ### Öneri
 
@@ -926,7 +926,7 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 - AC1: Kullanıcı ve plan verisi maskeli görünür. Maskesiz görüntüleme gerekçe ister ve denetim kaydına yazılır.
 
 **ADM-09 — Bayraklar ve ayarlar (M)**
-- AC1: Bayraklar: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled` (AI-04, 17.12.2026'da eklendi), `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`.
+- AC1: Bayraklar: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled` (AI-04, 17.12.2026'da eklendi), `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`, `auth.password.enabled` (G-69, 25.12.2026).
 - AC2: Ayarlar: sıralama ağırlıkları (sürümlü), AI günlük bütçe (kullanıcı ve global), hız sınırları. (25.12.2026: ağırlıklar ve hız sınırları yapıldı; AI günlük bütçesi ADM-11 ile gelir.)
 - AC3: Her değişiklik sürüm, yapan kişi ve gerekçeyle kaydedilir. Bir önceki sürüme tek adımda dönülebilir.
 
@@ -969,7 +969,9 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 | "Aldım" / "Almadım" | Borçlu | ✓ | — | ✓ |
 | Tarih geldi, hava uyarısı | Tüm üyeler | ✓ | ✓ (e-posta veren misafir dahil) | ✓ |
 | Seçilen tarihe RSVP teyidi isteği | "Olabilir" ya da "Uygun değil" oyu vermiş üyeler | ✓ | ✓ | ✓ |
+| Kayıt birleştirme önerisi (GRP-14; 25.12.2026) | Birleştirilecek iki kayıt (öneren hariç) | ✓ | ✓ | ✓ |
 | Giriş kodu | Kullanıcı | — | ✓ | — |
+| Şifre belirlendi, değişti ya da kaldırıldı (G-69; 25.12.2026) | Hesap sahibi | — | ✓ | — |
 | Pazarlama | Yalnız onay verenler | — | ✓ (İYS) | — |
 
 - Bütün e-postalar işlem iletisidir, pazarlama içeriği taşımaz. SMS yok. Misafirler yalnız uygulama içinde ve e-posta verdiyse e-postayla bilgilendirilir (İL-09). Tabloda "kayıtlı üye" yazan satırlar dahil, e-posta adresini doğrulamış misafir kayıtlı üyeyle aynı e-postaları alır.

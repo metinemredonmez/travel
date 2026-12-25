@@ -29,7 +29,7 @@ export const supportTr = {
   tripStatuses: { draft: 'Taslak', planning: 'Planlanıyor', decided: 'Karar verildi', completed: 'Tamamlandı', archived: 'Arşivde', cancelled: 'İptal edildi' },
   roles: { organizer: 'Organizatör', co_organizer: 'Ortak organizatör', member: 'Üye', guest: 'Misafir' },
   rsvps: { pending: 'Yanıt vermedi', going: 'Geliyor', maybe: 'Belki', not_going: 'Gelmiyor' },
-  methods: { email: 'E-posta kodu', google: 'Google', apple: 'Apple' },
+  methods: { email: 'E-posta kodu', google: 'Google', apple: 'Apple', password: 'Şifre' },
   user: {
     title: 'Hesap',
     noName: 'Adsız hesap',
@@ -144,7 +144,7 @@ export const supportEn: SupportMessages = {
   tripStatuses: { draft: 'Draft', planning: 'Planning', decided: 'Decided', completed: 'Completed', archived: 'Archived', cancelled: 'Cancelled' },
   roles: { organizer: 'Organiser', co_organizer: 'Co-organiser', member: 'Member', guest: 'Guest' },
   rsvps: { pending: 'No answer', going: 'Going', maybe: 'Maybe', not_going: 'Not going' },
-  methods: { email: 'Email code', google: 'Google', apple: 'Apple' },
+  methods: { email: 'Email code', google: 'Google', apple: 'Apple', password: 'Password' },
   user: {
     title: 'Account',
     noName: 'Account without a name',

@@ -14236,6 +14236,7 @@ components:
       schema:
         type: string
         enum:
+          - auth.password.enabled
           - ai.enabled
           - ai.narration.enabled
           - ai.summary.enabled
@@ -19284,6 +19285,7 @@ components:
         key:
           type: string
           enum:
+            - auth.password.enabled
             - ai.enabled
             - ai.narration.enabled
             - ai.summary.enabled
@@ -20956,7 +20958,7 @@ components:
           description: Hesaba girilebilen yollar.
           items:
             type: string
-            enum: [email, google, apple]
+            enum: [email, google, apple, password]
         hasPayoutInfo:
           type: boolean
           description: "IBAN kayıtlı mı. Numaranın kendisi hiçbir rolde görünmez."

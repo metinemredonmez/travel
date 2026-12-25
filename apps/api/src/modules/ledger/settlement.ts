@@ -24,7 +24,7 @@ import { transferView } from './transfers.js';
 
 type Settlement = Schemas['Settlement'];
 
-export const SETTLEMENT_NOTICE = 'Transfer kendi bankanız üzerinden yapılır; platform para tutmaz ve aktarmaz.';
+export const SETTLEMENT_NOTICE = 'Transfer kendi bankan üzerinden yapılır; platform para tutmaz ve aktarmaz.';
 export const LEFT_MEMBER_NAME = 'Ayrılan üye';
 /** Hesabını silen üye (ACC-05 AC2, PRD §6.5): harcama ve transferler bu adla kalır. */
 export const DELETED_MEMBER_NAME = 'Silinmiş üye';

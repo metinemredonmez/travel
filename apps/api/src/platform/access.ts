@@ -139,8 +139,11 @@ export class AccessGuard implements CanActivate {
 /** Hassas işlem için en çok bu kadar önce kimlik doğrulanmış olmalı (43-api §3). */
 export const REAUTH_WINDOW_MS = 10 * 60_000;
 
-/** Kullanıcı oturumu son 10 dakikada kodla doğrulanmadıysa 401 `reauth-required` (AUT-05). */
-export function requireRecentAuth(principal: Principal, now = Date.now()): void {
+/**
+ * Kullanıcı oturumu son 10 dakikada kodla (ya da Apple/Google ile) doğrulanmadıysa 401 `reauth-required` (AUT-05). Yalnız
+ * şifreyle açılan oturum yeni olsa da yetmez: çalınan şifre IBAN'ı, veri dökümünü ya da hesabı açmaz (G-69).
+ */
+export function requireRecentAuth(principal: Principal, now = Date.now()): asserts principal is Extract<Principal, { kind: 'user' }> {
   if (principal.kind !== 'user') throw new ProblemException(Problems.unauthenticated());
-  if (now - principal.authenticatedAt.getTime() > REAUTH_WINDOW_MS) throw new ProblemException(Problems.reauthRequired());
+  if (principal.passwordOnly === true || now - principal.authenticatedAt.getTime() > REAUTH_WINDOW_MS) throw new ProblemException(Problems.reauthRequired());
 }

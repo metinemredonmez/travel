@@ -74,6 +74,10 @@ export const ACTIONS = {
   createItineraryItem: [ALL, OPEN],
   createChecklistItem: [ALL, OPEN],
   getTripCalendar: [ALL, ['decided', 'completed']],
+  createExpense: [ALL, LIVE],
+  createTransfer: [ALL, LIVE],
+  createSettlementLink: [ALL, LIVE],
+  createLedgerExport: [MANAGERS, [...LIVE, 'archived', 'cancelled']],
 } as const satisfies Record<string, readonly [readonly Role[], readonly TripStatus[]]>;
 export type TripAction = keyof typeof ACTIONS;
 
@@ -87,8 +91,8 @@ export function may(trip: Pick<Trip, 'status' | 'me' | 'settings'>, action: Trip
 }
 
 /** Kendi kaydını herkes, başkasınınkini organizatörler siler (PRD §6.2). */
-export const mayDelete = (trip: Pick<Trip, 'status' | 'me' | 'settings'>, createdBy: string): boolean =>
-  may(trip, 'createItineraryItem') && (isManager(trip.me.role) || trip.me.memberId === createdBy);
+export const mayDelete = (trip: Pick<Trip, 'status' | 'me' | 'settings'>, createdBy: string, action: TripAction = 'createItineraryItem'): boolean =>
+  may(trip, action) && (isManager(trip.me.role) || trip.me.memberId === createdBy);
 
 const DAY_ONLY = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', timeZone: 'UTC' });
 const DAY_MONTH = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', timeZone: 'UTC' });

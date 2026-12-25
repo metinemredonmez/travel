@@ -253,6 +253,15 @@ export interface Database {
     user_agent_family: string | null;
     /** Son kimlik doğrulama anı (43-api §3 yeniden doğrulama; migration 0034). */
     authenticated_at: ColumnType<Date, Date | RawBuilder<Date> | undefined, never>;
+    /** Oturum yalnız şifreyle açıldı (0089; G-69). */
+    password_only: ColumnType<boolean, boolean | undefined, never>;
+  };
+  /** Site şifresi (0089; G-69): yalnız Argon2id özeti. */
+  'identity.user_password': {
+    user_id: ColumnType<string, string, never>;
+    password_hash: string;
+    created_at: ColumnType<Date, never, never>;
+    changed_at: ColumnType<Date, never, RawBuilder<Date>>;
   };
   /** Satır düzeyi güvenlikli (41 §5.2): yalnız withActor içinde sorgulanır. */
   'identity.saved_origin': {

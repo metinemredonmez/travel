@@ -1112,6 +1112,20 @@ E-posta OTP girişi `app_user.email_normalized` üzerinden çalışır; bu tablo
 - İndeks: `(user_id)`.
 - **Uygulama (ACC-02, 17.12.2026): migration `0043_oidc_login.sql`.** İndeks yerine `UNIQUE (user_id, provider)` (hesapta sağlayıcı başına bir kimlik; Varsayım). `issuer` ve `subject` 1–255 karakter; `email_at_link` NFKC + küçük harf. RLS yok (kimlik çekirdeği gibi doğrudan yetki): `app_api` yalnız SELECT, INSERT ve `last_used_at` UPDATE; DELETE yalnız hesap silmede `CASCADE`. Veri dökümü (ACC-07) `authIdentities` ile hesabın kimliklerini içerir (`sub` dahil).
 
+##### `identity.user_password` (G-69; uygulandı 25.12.2026, migration `0089_user_password.sql`)
+
+Site hesabının isteğe bağlı şifresi (Karar 30). Düz şifre hiçbir yerde durmaz (PWD-04).
+
+| Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- | --- |
+| `user_id` | `uuid` | ✗ | — | PK, FK `app_user` `ON DELETE CASCADE` | — |
+| `password_hash` | `text` | ✗ | — | Yalnız Argon2id PHC metni (`user_password_hash_ck`) | Maliyet metnin içinde; eski maliyet başarılı girişte yenilenir |
+| `created_at`, `changed_at` | `timestamptz` | ✗ | `now()` | `changed_at >= created_at` | — |
+
+- `identity.session.password_only boolean` (0089): yalnız şifreyle açılan oturum. Hassas işlem bu oturumda e-posta kodu ister (AUT-05).
+- Destek ekranı (`identity.support_user`) giriş yollarında şifreyi de gösterir. Veri dökümünde yalnız ne zaman belirlendiği vardır, özet yoktur.
+- Bayrak: `auth.password.enabled` (başlangıç: açık).
+
 ##### `identity.oidc_attempt` (ACC-02, 0043)
 
 Apple/Google giriş girişimi (TOK-03). Sırlar düz saklanmaz; PKCE doğrulayıcısı hiç saklanmaz (girişim çerezindeki bağlama değeri ve kimlik pepper'ından HMAC ile türetilir).
@@ -3615,7 +3629,7 @@ Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar
 
 | Tablo.Sütun | Tip | Null | Kısıt | Açıklama |
 | --- | --- | --- | --- | --- |
-| `feature_flag.key` | `text` | ✗ | PK; `~ '^[a-z0-9_.]{3,60}$'` | ADM-09 AC1: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite` |
+| `feature_flag.key` | `text` | ✗ | PK; `~ '^[a-z0-9_.]{3,60}$'` | ADM-09 AC1: `ai.enabled`, `ai.narration.enabled`, `ai.summary.enabled`, `radar.anonymous.enabled`, `beta.invite_required`, `trips.guest_upgrade_bypasses_invite`; 0089: `auth.password.enabled` |
 | `.enabled` | `boolean` | ✗ | — | — |
 | `.description` | `text` | ✗ | — | — |
 | `.version` | `integer` | ✗ | — | — |
@@ -4518,7 +4532,7 @@ Durum: aynı kişi plana iki kez katılmış (iki cihaz). Kaynak misafir üye M_
 
 1. Yetki: organizatör ya da ortak organizatör (AZ-01). İki üye aynı planda ve etkin; M_s `role = 'guest'`.
 2. `INSERT INTO trips.member_merge_request (method = 'organizer_proposal', status = 'pending', expires_at = now() + 48 saat, …)`. `UNIQUE (trip_id, source_member_id) WHERE status = 'pending'` ikinci öneriyi engeller.
-3. `platform.outbox`: `member.merge_requested` → M_s ve M_t'ye uygulama içi bildirim. Bu aşamada hiçbir veri taşınmaz.
+3. `platform.outbox`: `member.merge_requested` → öneren dışındaki M_s ve M_t'ye uygulama içi bildirim ve e-posta (0090; alıcıları `trips.notice_merge(uuid)` verir, yalnız worker). Bu aşamada hiçbir veri taşınmaz.
 
 **Aşama A' — misafirin kendisi (`self_email`)**
 
@@ -4786,7 +4800,7 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `trip.archived` | trips | `tripId`, `openTransferCount` | notifications (açık transfer uyarısı, LED-03 AC4), analitik |
 | `member.joined` | trips | `tripId`, `memberId`, `role` | notifications |
 | `member.removed` | trips | `tripId`, `memberId`, `removalKind` | identity (oturum iptali yedeği), notifications |
-| `member.merge_requested` | trips | `tripId`, `requestId`, `sourceMemberId`, `targetMemberId` | notifications (iki üyeye onay isteği) |
+| `member.merge_requested` | trips | `tripId`, `requestId` | `notify-fanout`: önerenden başka iki tarafa onay isteği (0090) |
 | `member.merge_rejected` | trips | `tripId`, `requestId` | notifications (önerene) |
 | `member.merged` | trips | `tripId`, `requestId`, `fromMemberId`, `toMemberId` | notifications, identity (kaynak oturum iptali yedeği) |
 | `poll.opened` | trips | `tripId`, `pollId`, `type` | notifications |

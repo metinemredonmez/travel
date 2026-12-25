@@ -9,7 +9,7 @@ import { type FLAG_KEYS, heldByMaster, legalWarning } from '@/lib/settings';
 import { useSettingsText } from './shared';
 
 const GROUPS = [
-  ['signup', ['beta.invite_required', 'trips.guest_upgrade_bypasses_invite']],
+  ['signup', ['beta.invite_required', 'trips.guest_upgrade_bypasses_invite', 'auth.password.enabled']],
   ['search', ['radar.anonymous.enabled']],
   ['ai', ['ai.enabled', 'ai.narration.enabled', 'ai.summary.enabled']],
   ['money', ['ledger.settlement_link.enabled', 'ledger.payout_info.enabled']],

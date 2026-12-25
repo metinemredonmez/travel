@@ -14,6 +14,7 @@ export const SECURITY_EVENT_TYPES = {
   'auth.admin_sso.failed': 'login_failed',
   'auth.oidc.failed': 'login_failed',
   'auth.otp.failed': 'login_failed',
+  'auth.password.failed': 'login_failed',
   'auth.otp.locked': 'login_failed',
 
   'auth.login.succeeded': 'session',
@@ -47,6 +48,8 @@ export const SECURITY_EVENT_TYPES = {
 
   'account.deletion.requested': 'personal_data',
   'account.deletion.cancelled': 'personal_data',
+  'account.password.changed': 'personal_data',
+  'account.password.removed': 'personal_data',
   'identity.data_export.requested': 'personal_data',
   'identity.data_export.link_issued': 'personal_data',
   'identity.data_export.downloaded': 'personal_data',

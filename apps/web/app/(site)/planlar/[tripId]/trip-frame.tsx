@@ -2,13 +2,14 @@
 // Planın çerçevesi: başlık, durum, bölümler ve ortak veri. Üye olmayan, yanlış ve silinmiş plan aynı görünür (AZ-04):
 // giriş, davet ve cihaz bağlama yolları gösterilir.
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../../../lib/api';
 import { loginHref } from '../../../../lib/next-path';
 import { type Member, rangeLabel, STATUS_LABELS, type Trip } from '../../../../lib/trips';
 import { Failure, fieldsOf, useAction, useLoad } from '../../../site/async';
 import { useSession } from '../../../site/me';
+import { Tabs } from '../../../site/tabs';
 
 interface TripView {
   trip: Trip;
@@ -27,12 +28,11 @@ export function useTrip(): TripView {
 
 const SECTIONS = [
   ['', 'Özet'], ['/uyeler', 'Üyeler'], ['/oylama', 'Oylama'], ['/karar', 'Karar'], ['/maliyet', 'Maliyet'], ['/program', 'Program'],
-  ['/getirilecekler', 'Getirilecekler'], ['/ayarlar', 'Ayarlar'],
+  ['/getirilecekler', 'Getirilecekler'], ['/masraflar', 'Masraflar'], ['/hesaplasma', 'Hesaplaşma'], ['/ayarlar', 'Ayarlar'],
 ] as const;
 const STALE_MS = 30_000;
 
 export function TripFrame({ tripId, children }: { tripId: string; children: ReactNode }) {
-  const path = usePathname();
   const claim = useSearchParams().get('bagla');
   const load = useCallback(async () => {
     const [trip, members] = await Promise.all([api.trip(tripId), api.members(tripId)]);
@@ -69,9 +69,7 @@ export function TripFrame({ tripId, children }: { tripId: string; children: Reac
           {[trip.dateRange ? rangeLabel(trip.dateRange.start, trip.dateRange.end) : 'Tarih henüz belli değil', trip.regionName].filter(Boolean).join(' · ')}
         </p>
       </div>
-      <nav className="st-tabs" aria-label="Plan bölümleri">
-        {SECTIONS.map(([href, label]) => <Link key={href} href={`${base}${href}`} scroll={false} aria-current={path === `${base}${href}` ? 'page' : undefined}>{label}</Link>)}
-      </nav>
+      <Tabs label="Plan bölümleri" base={base} sections={SECTIONS} />
       <Failure text={error} />
       {children}
     </Context.Provider>

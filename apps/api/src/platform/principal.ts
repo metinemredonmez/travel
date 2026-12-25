@@ -10,6 +10,8 @@ export type Principal =
       userId: string;
       sessionId: string;
       authenticatedAt: Date;
+      /** Oturum yalnız şifreyle açıldı (G-69): hassas işlem için e-posta kodu gerekir (requireRecentAuth). */
+      passwordOnly?: true;
       /** Hesap silinmek üzere (ACC-05): yalnız profil, geri alma ve çıkış uçları açık (AccessGuard). */
       pendingDeletion?: boolean;
       /**

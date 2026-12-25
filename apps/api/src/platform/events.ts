@@ -202,6 +202,18 @@ export const EVENTS = {
       properties: { tripId: UUID, memberId: UUID },
     },
   },
+  // trips: organizatör iki kaydın birleştirilmesini önerdi (ACC-04 AC2; 41 §10.4). Tüketici NOT-01: onaylayacak iki kayda.
+  // Üyeler olaya yazılmaz; önerinin o anki hâlinden okunur.
+  'member.merge_requested': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'requestId'],
+      properties: { tripId: UUID, requestId: UUID },
+    },
+  },
   // trips: oylama açıldı (GRP-06, GRP-07). Tüketici NOT-01: açan dışındaki üyelere. B planı oylamasında (GRP-15) neden de
   // taşınır; karar aynı işlemde yeniden açılır ve ayrıca `trip.reopened` yazılmaz (üyeye tek bildirim).
   'poll.opened': {
@@ -498,6 +510,7 @@ export interface EventPayloads {
   'trip.place_unlisted': { tripId: string; decisionId: string; placeId: string };
   'trip.place_relisted': { tripId: string; decisionId: string; placeId: string };
   'member.joined': { tripId: string; memberId: string };
+  'member.merge_requested': { tripId: string; requestId: string };
   'poll.opened': { tripId: string; pollId: string; pollType: 'date' | 'plan'; backupReason?: BackupReason };
   'expense.added': { tripId: string; expenseId: string };
   'expense.updated': { tripId: string; expenseId: string; version: number };

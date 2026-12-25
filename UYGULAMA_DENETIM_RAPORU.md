@@ -1259,7 +1259,7 @@ Sahip §14'teki düzeni yine büyük ve kalın buldu ("kalın punto, büyük log
 
 | Kimlik | Önem | Bulgu | Öneri | Dilim |
 |---|---|---|---|---|
-| F-O13 | Orta | Gizlilik ve hizmet sözleşmesi metinleri taslak; veri sorumlusu, hukuki sebep, saklama süresi ve başvuru yolu yok **[HUKUK-UZMAN]** | Metinler hukuktan gelsin; çerez ve aydınlatma sayfaları eklensin (G-60) | W-6 |
+| F-O13 | Orta | Gizlilik ve hizmet sözleşmesi metinleri taslak; veri sorumlusu, hukuki sebep, saklama süresi ve başvuru yolu yok **[HUKUK-UZMAN]** | Metinler hukuktan gelsin; çerez ve aydınlatma sayfaları eklensin (G-60) | W-6 (metinler hukuktan bekliyor) |
 | F-O14 | Düşük | Sitenin giriş dışındaki sayfaları (`/`, `/tesisler`) henüz Okyanus paletinde ve sade ölçülerde değil | W-1'de aynı belirteçlerle yazılsın | W-1 |
 | F-O10, F-O11 | Düşük | §14'teki iki bulgu açık (site kök dili, koyu temada kısa açık kare) | §14'teki öneriler | W-1 / ADM |
 
@@ -2444,6 +2444,53 @@ Sekiz bölümde telefonda yatay taşma yok, dokunma alanları en az 40 px, konso
 - **Yarım:** programda gün batımı, listede hava önerisi ve kategori yok; birleştirme isteğinin bildirimi W-6'daki bildirim ekranına kadar siteden açılmaz; masraf ve hesaplaşma W-5'te.
 - **Test edilmedi:** tarayıcıda planı devretme, üyeyi çıkarma, plandan ayrılma, arşivleme (yalnız biten planda), iki farklı misafir oturumunun çakışması ve katılım sınırında CAPTCHA (API testleri var); gerçek yapay zekâ yanıtıyla özet; WhatsApp'taki gerçek önizleme; takvim dosyasının Google ve Apple takvimde açılması; ekran okuyucu.
 
+## 43. Site: masraf, giriş, hesap ve bildirimler (W-5, W-6; 25.12.2026)
+
+**Ortam:** yerel üretim derlemesi (site :3000, API :8080, worker), örnek veri. Google ve Apple için testlerdeki taklit sağlayıcı kullanıldı. Masaüstü 1280, telefon 390 px; açık ve koyu tema.
+
+### Doğrulanmış
+
+| Sayfa | Ne denendi | Görüntü |
+|---|---|---|
+| Masraflar | Eşit, paylı ve tutarla bölüşüm; iki ödeyen; düzenleme, silme, silinenleri gösterme, geçmiş; mükerrer uyarısı; tablo indirme; "Daha eskiler" (küçük sayfa boyuyla) | 50, 51 |
+| Hesaplaşma | Kim kime; "Gönderdim", "Geri al", "Almadım", "Yeniden gönderdim", "Aldım", "Hesabın kapalı"; IBAN'ı gösterme (bayrak açılıp denendi, sonra kapatıldı) | 52, 53 |
+| Borç bağlantısı `/borc` | Girişsiz telefonda borcu görme ve "Gönderdim"; bağlantı kapatılınca aynı adres "geçerli değil" dedi | 54 |
+| Giriş | Şifreyle giriş, yanlış şifre, kayıt ve davet kodu, yanlış davet kodu, yanlış e-posta kodu, "Şifremi unuttum", kısa ve yaygın şifre | 55, 56 |
+| Google ve Apple | Yeni hesap ve davet, ikinci giriş, var olan hesaba bağlama, vazgeçme, sahte dönüş, bilinmeyen sağlayıcı | 57 |
+| Hesap | Ad, çıkış noktası, AI ve kullanım verisi anahtarları, IBAN kaydı (e-posta koduyla), veri dökümü, şifre değiştirme (öbür cihaz kapandı), bütün cihazlardan çıkış, silme ve geri alma | 58, 59, 60 |
+| Bildirimler | Zildeki sayı, liste, tek tek ve topluca okundu; bildirimden ilgili bölüme geçiş; kayıt birleştirme önerisi: öneri → zil → plan → onay | 61, 62 |
+| Yasal sayfalar | Aydınlatma, gizlilik, çerezler, hizmet sözleşmesi (taslak) | 63 |
+
+Yatay taşma yok; konsolda beklenmeyen hata yok. Görüntüler: `docs/denetim/2026-12-25/site-50-masraflar.jpg` … `site-63-yasal-sayfalar.jpg`.
+
+### Turda bulunup düzeltilenler
+
+| # | Bulgu | Düzeltme |
+|---|---|---|
+| 1 | Kayıt birleştirme önerisinin bildirimi hiç üretilmiyordu; onaylayacak kişi habersiz kalıyordu | Olay, bildirim ve e-posta eklendi (0090) |
+| 2 | Yanlış davet kodunda "davet kodu gerekir" yazıyordu | "Bu davet kodu geçerli değil" |
+| 3 | Silinmeyi bekleyen hesap "Şifremi unuttum"da boşuna şifre adımına giriyordu | Doğrudan geri alma ekranı |
+| 4 | IBAN hatası ancak e-posta kodu girildikten sonra görünüyordu | Kod istenmeden önce denetleniyor |
+| 5 | Telefonda seçili sekme ekranın dışında kalıyordu (plan ve hesap) | Sekme çubuğu seçili olana kayıyor |
+| 6 | "Almadım" denen borçta hem "Gönderdim" hem "Yeniden gönderdim" çıkıyordu; aynı borç iki kez işaretlenebilirdi | Yalnız gönderimin kendi satırından sürüyor |
+| 7 | Yasal metinlerde başlıklar ekran okuyucuya başlık olarak görünmüyordu | Gerçek başlık etiketleri |
+
+### Puanlar (madde 44)
+
+| Sayfa | Görsel | Kullanım | İçerik | Fonksiyon | Form | Liste | Backend | UX | Mobil | Genel |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Masraflar, hesaplaşma | 8 | 8 | 9 | 9 | 9 | 8 | 9 | 8 | 9 | 9 |
+| Borç bağlantısı | 8 | 9 | 9 | 9 | 9 | — | 9 | 9 | 9 | 9 |
+| Giriş | 9 | 9 | 9 | 9 | 9 | — | 9 | 9 | 9 | 9 |
+| Hesap | 8 | 9 | 9 | 9 | 9 | 8 | 9 | 9 | 9 | 9 |
+| Bildirimler | 8 | 9 | 9 | 9 | — | 8 | 9 | 8 | 9 | 9 |
+| Yasal sayfalar | 8 | 8 | 5 | 9 | — | — | — | 8 | 9 | 7 |
+
+### Yarım ve test edilmedi
+
+- **Yarım:** yasal metinler taslak; veri sorumlusu, başvuru adresi ve saklama süreleri hukuktan bekleniyor **[HUKUK-UZMAN]**. Plandan çıkarılan üyeye bildirim gitmiyor.
+- **Test edilmedi:** gerçek Google ve Apple anahtarı; Safari; ekran okuyucu; gerçek e-posta teslimi (yerelde dosyaya yazıldı).
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |
@@ -2466,15 +2513,15 @@ Sekiz bölümde telefonda yatay taşma yok, dokunma alanları en az 40 px, konso
 | 16 | Ortak program | `.../itinerary-items`, `.../calendar.ics` | W-4 (bitti, 25.12.2026) |
 | 17 | Kim ne getiriyor | `.../checklist-items` | W-4 (bitti, 25.12.2026) |
 | 18 | Cihaz bağlama ve üye birleştirme | `.../device-link-codes`, `.../device-links`, `.../members/merge` | W-4 (bitti, 25.12.2026) |
-| 19 | Masraflar | `.../expenses` | W-5 |
-| 20 | Hesaplaşma ve transferler | `.../settlement`, `.../transfers/...` | W-5 |
-| 21 | Masraf dışa aktarma | `.../ledger-exports`, `GET /v1/ledger-exports/{token}` | W-5 |
-| 22 | Ödeme bilgisi (IBAN) | `/v1/me/payout-info`, `.../members/{id}/payout-info` | W-5 |
-| 23 | Bildirim merkezi | `/v1/notifications`, `/v1/notifications/read` | W-6 |
-| 24 | Hesap ve profil | `GET/PATCH/DELETE /v1/me`, `POST /v1/me/restore` | W-6 |
-| 25 | Kayıtlı çıkış noktaları | `/v1/me/saved-origins` | W-6 |
-| 26 | Gizlilik, izinler ve çerez | `PUT /v1/me/consents` | W-6 |
-| 27 | Veri dışa aktarma | `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `GET /v1/data-exports/{token}` | W-6 |
+| 19 | Masraflar | `.../expenses` | W-5 (bitti, 25.12.2026) |
+| 20 | Hesaplaşma ve transferler | `.../settlement`, `.../transfers/...` | W-5 (bitti, 25.12.2026) |
+| 21 | Masraf dışa aktarma | `.../ledger-exports`, `GET /v1/ledger-exports/{token}` | W-5 (bitti, 25.12.2026) |
+| 22 | Ödeme bilgisi (IBAN) | `/v1/me/payout-info`, `.../members/{id}/payout-info` | W-5 (bitti, 25.12.2026) |
+| 23 | Bildirim merkezi | `/v1/notifications`, `/v1/notifications/read` | W-6 (bitti, 25.12.2026) |
+| 24 | Hesap ve profil | `GET/PATCH/DELETE /v1/me`, `POST /v1/me/restore` | W-6 (bitti, 25.12.2026) |
+| 25 | Kayıtlı çıkış noktaları | `/v1/me/saved-origins` | W-6 (bitti, 25.12.2026) |
+| 26 | Gizlilik, izinler ve çerez | `PUT /v1/me/consents` | W-6 (bitti, 25.12.2026) |
+| 27 | Veri dışa aktarma | `POST /v1/me/export`, `GET /v1/me/exports/{id}`, `GET /v1/data-exports/{token}` | W-6 (bitti, 25.12.2026) |
 
 Ayrıca: e-posta giriş bağlantısı sayfası (`POST /v1/auth/otp/link`), bekleme listesi (`POST /v1/waitlist`), Apple ve Google ile giriş (`/v1/auth/oidc/...`).
 

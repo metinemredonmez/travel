@@ -48,7 +48,7 @@ export const consentsTr = {
     revoked: 'Bildirim servisi cihazı tanımadı; cihaz kaydı kapatıldı. Uygulama yeniden açılınca kendiliğinden kaydolur.',
   },
   notices: {
-    member_joined: 'Plana katılım', poll_opened: 'Oylama açıldı', poll_closing_soon: 'Oylama bitiyor', poll_closed: 'Oylama bitti', decision_locked: 'Karar verildi',
+    member_joined: 'Plana katılım', member_merge_requested: 'Kayıt birleştirme onayı', poll_opened: 'Oylama açıldı', poll_closing_soon: 'Oylama bitiyor', poll_closed: 'Oylama bitti', decision_locked: 'Karar verildi',
     decision_reopened: 'Karar yeniden açıldı', rsvp_confirmation_requested: 'Katılım onayı istendi', place_unpublished: 'Tesis yayından kalktı', place_relisted: 'Tesis yeniden yayında',
     expense_added: 'Masraf eklendi', expense_updated: 'Masraf değişti', expense_deleted: 'Masraf silindi', transfer_marked_sent: 'Ödeme gönderildi', transfer_confirmed: 'Ödeme onaylandı',
     transfer_disputed: 'Ödemeye itiraz', transfer_cancelled: 'Ödeme geri alındı', weather_alert: 'Hava uyarısı', trip_reminder: 'Gezi hatırlatması', booking_deadline: 'Rezervasyonun son günü',
@@ -104,7 +104,7 @@ export const consentsEn: typeof consentsTr = {
     revoked: 'The push service did not recognise the device, so its registration was closed. The app registers again when it is opened.',
   },
   notices: {
-    member_joined: 'Member joined', poll_opened: 'Poll opened', poll_closing_soon: 'Poll closing soon', poll_closed: 'Poll closed', decision_locked: 'Decision made',
+    member_joined: 'Member joined', member_merge_requested: 'Record merge approval', poll_opened: 'Poll opened', poll_closing_soon: 'Poll closing soon', poll_closed: 'Poll closed', decision_locked: 'Decision made',
     decision_reopened: 'Decision reopened', rsvp_confirmation_requested: 'Attendance confirmation requested', place_unpublished: 'Place unpublished', place_relisted: 'Place published again',
     expense_added: 'Expense added', expense_updated: 'Expense changed', expense_deleted: 'Expense deleted', transfer_marked_sent: 'Payment sent', transfer_confirmed: 'Payment confirmed',
     transfer_disputed: 'Payment disputed', transfer_cancelled: 'Payment withdrawn', weather_alert: 'Weather alert', trip_reminder: 'Trip reminder', booking_deadline: 'Booking deadline',

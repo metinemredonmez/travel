@@ -385,6 +385,13 @@ export const Problems = {
     title: 'Kod geçersiz',
     detail: 'Kod yanlış, süresi geçmiş ya da kullanılmış. Yeni kod isteyin.',
   }),
+  /** 400: şifreyle giriş olmadı. Adres bilinmiyor, şifre yok ya da yanlış, hesap askıda: ayırt edilmez (AUT-02; G-69). */
+  loginInvalid: (): ProblemInit => ({
+    status: 400,
+    code: 'login-invalid',
+    title: 'Giriş yapılamadı',
+    detail: 'E-posta ya da şifre yanlış. Şifre belirlemediysen e-posta koduyla gir.',
+  }),
   /** 400: bekleme listesi onay bağlantısı geçersiz, süresi geçmiş ya da kullanılmış (ayırt edilmez; 0056). */
   waitlistConfirmationInvalid: (): ProblemInit => ({
     status: 400,

@@ -192,7 +192,7 @@ test('akış (AC1–AC3): alacaklı borçlu misafir için açar; bağlantı yaln
   const again = await send(t, { toMemberId: p.denizId, amountKurus: 300, note: ' EFT ' }, k);
   assert.deepEqual([again.status, again.headers.get('idempotent-replayed'), again.body.id], [201, 'true', sent.body.id]);
   assert.equal((await asOwner('SELECT 1 FROM ledger.transfer WHERE trip_id = $1', [tripId])).length, 1);
-  assert.deepEqual(seen(await view(t)).transfers.map((x) => [x.id, x.direction, x.otherName, x.status, x.confirmBlocked]), [[sent.body.id, 'sent', 'Deniz', 'marked_sent', false]]);
+  assert.deepEqual(seen(await view(t)).transfers.map((x) => [x.id, x.direction, x.otherMemberId, x.otherName, x.status, x.confirmBlocked]), [[sent.body.id, 'sent', p.denizId, 'Deniz', 'marked_sent', false]]);
 
   // Borçlunun bağlantısı alacaklının işini yapamaz; geri alma ve yeniden gönderme kendi işidir.
   assert.equal((await act(t, sent.body.id, { action: 'confirm', version: 1 })).status, 403);

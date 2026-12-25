@@ -297,6 +297,14 @@ const APP_API_PRIVILEGES = [
   'identity.app_user:SELECT',
   'identity.app_user:UPDATE',
   // Apple/Google kimliği (ACC-02): eklenir, okunur; yalnız son kullanım güncellenir. Girişimin bağlama özetleri değişmez.
+  // Site şifresi (0089; G-69): yalnız api; özet dışında yazılan alan yok, hesabın kimliği değişmez.
+  'identity.user_password(changed_at):UPDATE',
+  'identity.user_password(password_hash):INSERT',
+  'identity.user_password(password_hash):UPDATE',
+  'identity.user_password(user_id):INSERT',
+  'identity.user_password:DELETE',
+  'identity.user_password:SELECT',
+  'function:ledger.user_has_payout_info(uuid):EXECUTE',
   'identity.auth_identity(last_used_at):UPDATE',
   'identity.auth_identity:INSERT',
   'identity.auth_identity:SELECT',
@@ -900,6 +908,7 @@ const APP_WORKER_PRIVILEGES = [
   'function:catalog.record_earthquakes(jsonb):EXECUTE',
   'function:trips.due_booking_reminders(integer):EXECUTE',
   'function:trips.due_nature_alerts(integer):EXECUTE',
+  'function:trips.notice_merge(uuid):EXECUTE',
   'function:trips.notice_nature(uuid,uuid):EXECUTE',
   'function:trips.notice_booking(uuid,text,date):EXECUTE',
   // Hesap silme (ACC-05): zamanı gelen hesaplar, kalıcı silme ve süresi dolan planın silinmesi; tablolara yetki yok.
@@ -2189,6 +2198,8 @@ test('radar (RAD-A): sıralama sürümü ve ürün bayrağı tohumu; yalnız oku
     { key: 'ai.enabled', enabled: false, version: 1 },
     { key: 'ai.narration.enabled', enabled: false, version: 1 },
     { key: 'ai.summary.enabled', enabled: false, version: 1 },
+    // G-69 (Karar 30): sitede şifreyle giriş (0089).
+    { key: 'auth.password.enabled', enabled: true, version: 1 },
     // ACC-03: kapalı beta. Davetsiz kayıt yalnız bu bayrakla açılır (0079).
     { key: 'beta.invite_required', enabled: true, version: 1 },
     // LED-04: IBAN paylaşımı S-04 hukuk görüşüne kadar kapalı.
@@ -13214,6 +13225,92 @@ test('Kayıtlı arama ve tesis soruları (0088; RAD-11, AI-06; AZ-01, AZ-02, INP
   await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 88).length);
   const [back] = await query(migratorUrl, `SELECT to_regclass('radar.saved_search')::text AS t, to_regclass('catalog.place_question_count')::text AS c, identity.data_export_document('${randomUUID()}') ? 'savedSearches' AS s`);
   assert.deepEqual(back, { t: null, c: null, s: false });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Site şifresi (0089; G-69; PWD-04, AUT-05, DAT-01, LOG-02): yalnız Argon2id özeti ve yalnız api; misafir oturumu şifreli olamaz; destek yolu gösterir, döküm özeti taşımaz; hesapla gider; geri alınabilir', async () => {
+  const run = randomUUID().slice(0, 8);
+  const [person] = await query<{ id: string }>(migratorUrl, `INSERT INTO identity.app_user (email_normalized, email_verified_at, display_name, signup_via) VALUES ('sifre.${run}@example.test', now(), 'Şifre', 'admin_seed') RETURNING id`);
+  const id = person?.id ?? '';
+  // Biçimi doğru, hiçbir şifrenin karşılığı olmayan özet.
+  const hash = (c: string) => `$argon2id$v=19$m=19456,t=2,p=1$${c.repeat(22)}$${c.repeat(43)}`;
+  const put = (value: string) => `INSERT INTO identity.user_password (user_id, password_hash) VALUES ('${id}', '${value}')`;
+  type Doc = { d: Record<string, unknown> };
+  const doc = async () => (await query<Doc>(migratorUrl, `SELECT identity.data_export_document('${id}') AS d`))[0]?.d ?? {};
+  const methods = async () => (await query<{ m: string[] }>(migratorUrl, `SELECT identity.support_user('${id}')->'authMethods' AS m`))[0]?.m;
+
+  assert.equal((await doc())['password'], null);
+  assert.deepEqual(await methods(), ['email']);
+  for (const bad of ['example-duz-metin', `$2b$12$${'a'.repeat(53)}`, hash('a').replace('argon2id', 'argon2i'), `${hash('a')} `, 'a'.repeat(300)]) {
+    await assert.rejects(query(apiUrl, put(bad)), violates('user_password_hash_ck'), bad.slice(0, 20));
+  }
+  await query(apiUrl, put(hash('a')));
+  await assert.rejects(query(apiUrl, put(hash('b'))), violates('user_password_pk'));
+  await query(apiUrl, `UPDATE identity.user_password SET password_hash = '${hash('b')}', changed_at = now() WHERE user_id = '${id}'`);
+  await assert.rejects(query(apiUrl, `UPDATE identity.user_password SET user_id = '${randomUUID()}' WHERE user_id = '${id}'`), /permission denied/);
+  await assert.rejects(query(apiUrl, `UPDATE identity.user_password SET created_at = now() WHERE user_id = '${id}'`), /permission denied/);
+  await assert.rejects(query(migratorUrl, `UPDATE identity.user_password SET changed_at = created_at - interval '1 second' WHERE user_id = '${id}'`), violates('user_password_changed_ck'));
+  for (const url of [workerUrl, adminUrl]) {
+    await assert.rejects(query(url, 'SELECT 1 FROM identity.user_password'), /permission denied/);
+    await assert.rejects(query(url, `SELECT ledger.user_has_payout_info('${id}')`), /permission denied/);
+  }
+  assert.deepEqual(await methods(), ['email', 'password']);
+  const exported = await doc();
+  assert.deepEqual(Object.keys(exported['password'] as object).sort(), ['changedAt', 'createdAt']);
+  assert.ok(!JSON.stringify(exported).includes('argon2id'));
+  assert.deepEqual(await query(apiUrl, `SELECT ledger.user_has_payout_info('${id}') AS x`), [{ x: false }]);
+
+  // Oturum: varsayılan kodla açılmış sayılır; işaret yalnız kullanıcı oturumunda olur.
+  const session = (extra: string, values: string) =>
+    `INSERT INTO identity.session (token_hash, kind, user_id, idle_expires_at, absolute_expires_at${extra}) VALUES (sha256('${randomUUID()}'::bytea), 'user', '${id}', now() + interval '1 day', now() + interval '2 days'${values}) RETURNING password_only`;
+  assert.deepEqual(await query(apiUrl, session('', '')), [{ password_only: false }]);
+  assert.deepEqual(await query(apiUrl, session(', password_only', ', true')), [{ password_only: true }]);
+  const [ck] = await query<{ def: string }>(migratorUrl, `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'session_password_only_ck'`);
+  assert.match(ck?.def ?? '', /kind = 'user'/);
+
+  // Hesap silinince özet de gider (ACC-05 AC2).
+  await query(migratorUrl, `DELETE FROM identity.session WHERE user_id = '${id}'`);
+  await query(migratorUrl, `DELETE FROM identity.app_user WHERE id = '${id}'`);
+  assert.deepEqual(await query(migratorUrl, `SELECT count(*)::int AS n FROM identity.user_password WHERE user_id = '${id}'`), [{ n: 0 }]);
+
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 89).length);
+  const [back] = await query(migratorUrl, `SELECT to_regclass('identity.user_password')::text AS t, identity.data_export_document('${randomUUID()}') ? 'password' AS p,
+    (SELECT count(*)::int FROM platform.feature_flag WHERE key = 'auth.password.enabled') AS f`);
+  assert.deepEqual(back, { t: null, p: false, f: 0 });
+  await migrator.up();
+  assert.equal((await migrator.status()).every((m) => m.applied), true);
+});
+
+test('Birleştirme önerisi bildirimi (0090; NOT-01, ACC-04 AC2; BUS-05, AZ-01): kaynak ve hedef, öneren hariç; süresi dolan, sonuçlanan ve üyesi ayrılan öneri boş; yalnız worker; geri alınabilir', async () => {
+  const run = randomUUID().slice(0, 8);
+  const [a, b] = [await newUser(`birlestir-a-${run}`), await newUser(`birlestir-b-${run}`)];
+  const t = await ownerTrip(a, 'planning');
+  const member = async (who: string, name: string, role: string) =>
+    (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', ${who}, '${name}', '${role}') RETURNING id`))[0]?.id ?? '';
+  const [source, target] = [await member('NULL', 'Kaan', 'guest'), await member(`'${b}'`, 'Kaan D.', 'member')];
+  const [r] = await query<{ id: string }>(
+    migratorUrl,
+    `INSERT INTO trips.member_merge_request (trip_id, source_member_id, target_member_id, method, proposed_by_member_id, expires_at)
+     VALUES ('${t.trip}', '${source}', '${target}', 'organizer_proposal', '${t.member}', now() + interval '48 hours') RETURNING id`,
+  );
+  const id = r?.id ?? '';
+  const notice = async () =>
+    (await query<{ member_id: string; user_id: string | null; source_name: string; target_name: string; trip_title: string }>(workerUrl, `SELECT * FROM trips.notice_merge('${id}')`)).map((x) => [x.member_id, x.user_id, x.source_name, x.target_name, x.trip_title]);
+  const title = (await query<{ title: string }>(migratorUrl, `SELECT title FROM trips.trip WHERE id = '${t.trip}'`))[0]?.title;
+  const both = [[source, null, 'Kaan', 'Kaan D.', title], [target, b, 'Kaan', 'Kaan D.', title]];
+  assert.deepEqual((await notice()).sort(), both.sort());
+  for (const url of [apiUrl, adminUrl]) await assert.rejects(query(url, `SELECT * FROM trips.notice_merge('${id}')`), /permission denied/);
+
+  await query(migratorUrl, `UPDATE trips.member_merge_request SET created_at = now() - interval '50 hours', expires_at = now() - interval '2 hours' WHERE id = '${id}'`);
+  assert.deepEqual(await notice(), [], 'süresi doldu');
+  await query(migratorUrl, `UPDATE trips.member_merge_request SET created_at = now(), expires_at = now() + interval '48 hours' WHERE id = '${id}'`);
+  assert.equal((await notice()).length, 2);
+  await query(migratorUrl, `UPDATE trips.trip_member SET removed_at = now(), removal_kind = 'left' WHERE id = '${target}'`);
+  assert.deepEqual(await notice(), [], 'üye ayrıldı');
+
+  await migrator.down((await migrator.status()).filter((st) => st.applied && Number(st.version) >= 90).length);
+  assert.deepEqual(await query(migratorUrl, `SELECT to_regprocedure('trips.notice_merge(uuid)')::text AS f`), [{ f: null }]);
   await migrator.up();
   assert.equal((await migrator.status()).every((m) => m.applied), true);
 });

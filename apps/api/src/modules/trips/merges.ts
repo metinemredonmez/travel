@@ -21,6 +21,7 @@ import { sql } from 'kysely';
 import type { Principal } from '../../platform/access.js';
 import { AuditRecorder } from '../../platform/audit.js';
 import type { Database, Db } from '../../platform/database.js';
+import { Outbox } from '../../platform/outbox.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
@@ -62,6 +63,7 @@ export class MemberMerges {
     private readonly guests: GuestSessions,
     private readonly codes: GuestMergeCodes,
     private readonly audit: AuditRecorder,
+    private readonly outbox: Outbox,
   ) {}
 
   async propose(principal: Principal, tripId: string, input: MergeInput, res: Response): Promise<ProposeOutcome> {
@@ -180,6 +182,8 @@ export class MemberMerges {
         outcome: 'success',
         after: { sourceMemberId: source.id, targetMemberId: target.id },
       });
+      // NOT-01: onay yalnız bu iki kayıttan gelebilir; ikisine de bildirim gider (öneren hariç).
+      await this.outbox.add(trx, 'member.merge_requested', tripId, { tripId, requestId: out.request_id });
       return this.view(await this.request(trx, tripId, out.request_id));
     });
   }

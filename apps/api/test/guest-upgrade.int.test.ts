@@ -146,8 +146,8 @@ async function mailsTo(email: string): Promise<number> {
   return texts.filter((t) => t.includes(`To: ${email}\r\n`)).length;
 }
 
-const UPGRADE = 'Hesap açma ve giriş kodunuz';
-const REJOIN = 'Plana dönüş kodunuz';
+const UPGRADE = 'Hesap açma ve giriş kodun';
+const REJOIN = 'Plana dönüş kodun';
 
 async function requestCode(client: Client, body: Record<string, unknown>): Promise<Res<Schemas['OtpChallenge'] & ProblemBody>> {
   return call('POST', '/v1/auth/otp/request', client, body);
