@@ -20,6 +20,8 @@ export function productionUrls(): Record<string, string> {
     CAPTCHA_SECRET: randomBytes(24).toString('base64url'),
     // Medya deposu (ADM-03): worker'da staging/prod'da zorunlu mutlak yol; yapılandırma testinde dizine dokunulmaz.
     MEDIA_STORE_DIR: '/var/lib/ornek/media',
+    // Görsel biriminin soketi (G-111): worker'da staging/prod'da zorunlu; testte bağlanılmaz.
+    MEDIA_IMAGE_SOCKET: '/run/ornek-image.sock',
   };
 }
 

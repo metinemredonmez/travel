@@ -1,19 +1,22 @@
 // Yüklenen görselin güvenli hâle getirilmesi (ADM-03; FIL-01, FIL-02, RES-01). Yalnız worker sürecinde.
-// - Çözme ve yeniden kodlama her dosya için yeni açılan bir alt süreçte (image-child.ts): Node izin modeliyle JavaScript
-//   tarafında ağ, dosya yazma ve alt süreç yok; ortam boş. Süreç tek dosya işler ve öldürülür: bozuk bir dosya
-//   sonrakini etkileyemez. İzin modeli yerel çözücüyü (libvips) bağlamaz; işletim sistemi sınırı G-111'de.
-// - Sınırlar: açılış 15 sn, iş 45 sn, JPEG 50 ve PNG/WebP 25 milyon piksel, çıktı 15 MiB. Süre aşılırsa süreç öldürülür.
-//   Bellek: Linux'ta alt sürecin fiziksel belleği 100 ms'de bir okunur, 900 MB'ı aşan süreç öldürülür ve dosya
-//   `dimensions` ile reddedilir (geçerli dosyaların ölçülen en yükseği 665 MB). Çekirdeğin koyduğu kesin tavan G-111'de.
+// - Çözme ve yeniden kodlama her dosya için yeni açılan ayrı bir süreçte. Süreç tek dosya işler ve biter: bozuk bir dosya
+//   sonrakini etkileyemez.
+//   - Üretim (`MEDIA_IMAGE_SOCKET`; zorunlu): ayrı kullanıcılı systemd birimi (image-service.ts). Ağı, sırları ve medya
+//     dizini erişimi yoktur; bellek (900 MB) ve süre tavanını çekirdek ve systemd koyar. Yerel çözücüyü de bağlar (G-111).
+//   - Geliştirme ve test: alt süreç (image-child.ts), Node izin modeliyle. İzin modeli yerel çözücüyü (libvips) bağlamaz.
+// - Sınırlar: açılış 15 sn, iş 45 sn, JPEG 50 ve PNG/WebP 25 milyon piksel, çıktı 15 MiB. Süre aşılırsa süreç bırakılır.
+//   Alt süreçte bellek 100 ms'de bir okunur (Linux), 900 MB'ı aşan süreç öldürülür ve dosya `dimensions` ile reddedilir
+//   (geçerli dosyaların ölçülen en yükseği 665 MB).
 // - Sonuç doğrulanır: içerik imzası bildirilen türle aynı, boyutlar sınır içinde. Doğrulanmayan çıktı kullanılmaz.
 // - Kötü yazılım tarayıcısı yok: savunma, dosyanın piksellerden yeniden üretilmesidir (özgün baytlar saklanmaz).
 // sast-ignore: ts-child-process görsel, izin modeliyle kısıtlanmış alt süreçte yeniden kodlanır (yukarıdaki sınırlar)
-import { type ChildProcess, fork } from 'node:child_process';
+import { fork } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { Injectable } from '@nestjs/common';
 import { sandboxArgs } from '../../platform/og/og-renderer.js';
-import type { ImageReply } from './image-child.js';
+import type { ImageJob, ImageReply } from './image-encode.js';
+import { encodeFrame, FrameReader } from './image-frames.js';
 import { MAX_MEDIA_BYTES, MAX_SIDE, MAX_VARIANT_BYTES, type MediaMime, REJECT_REASONS, type RejectReason, sniffMime } from './media-types.js';
 
 const START_TIMEOUT_MS = 15_000;
@@ -37,8 +40,17 @@ export class ImageProcessError extends Error {
   }
 }
 
-@Injectable()
+/** Yalıtılmış süreçle konuşma yolu. `pid` yalnız kendi alt sürecimizde bilinir. */
+interface Channel {
+  pid: number | undefined;
+  send(job: ImageJob): void;
+  close(): void;
+}
+
 export class MediaImageProcessor {
+  /** `socketPath`: görsel biriminin soketi; null ise alt süreç (yalnız local/ci; config.ts). */
+  constructor(private readonly socketPath: string | null = null) {}
+
   /** `signal` iptal edilirse (iş süresi doldu, worker kapanıyor) alt süreç öldürülür. `sizes`: ayrıca üretilecek boylar. */
   process(bytes: Buffer, mime: MediaMime, signal?: AbortSignal, sizes: readonly number[] = []): Promise<ImageResult> {
     // Uzantı ve bildirilen tür tek başına güven vermez: ilk baytlar da aynı türü söylemeli (FIL-01).
@@ -46,7 +58,7 @@ export class MediaImageProcessor {
     return new Promise<ImageResult>((resolve, reject) => {
       const { startMs, jobMs } = this.budgets();
       let phase: 'start' | 'job' = 'start';
-      let child: ChildProcess | undefined;
+      let channel: Channel | undefined;
       let timer: NodeJS.Timeout | undefined;
       let memory: NodeJS.Timeout | undefined;
       let settled = false;
@@ -56,7 +68,7 @@ export class MediaImageProcessor {
         clearTimeout(timer);
         clearInterval(memory);
         signal?.removeEventListener('abort', fail);
-        if (child !== undefined && child.exitCode === null) child.kill('SIGKILL');
+        channel?.close();
         if (outcome instanceof ImageProcessError) reject(outcome);
         else resolve(outcome);
       };
@@ -64,21 +76,8 @@ export class MediaImageProcessor {
       if (signal?.aborted === true) return fail();
       signal?.addEventListener('abort', fail, { once: true });
       timer = setTimeout(fail, startMs);
-      try {
-        child = fork(this.childScript(), [], {
-          env: {},
-          serialization: 'advanced',
-          stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-          execArgv: sandboxArgs(),
-        });
-      } catch {
-        return fail();
-      }
-      const running = child;
-      running.on('error', fail);
-      running.on('exit', fail);
-      running.on('message', (raw: unknown) => {
-        // Alt süreç güvenilir sayılmaz: biçimsiz ileti burada iş hatası olur, worker'ı düşürmez.
+      const onMessage = (raw: unknown): void => {
+        // Karşı taraf güvenilir sayılmaz: biçimsiz ileti burada iş hatası olur, worker'ı düşürmez.
         const msg = replyOf(raw);
         if (msg === null) return fail();
         if ('ready' in msg) {
@@ -87,18 +86,45 @@ export class MediaImageProcessor {
           clearTimeout(timer);
           timer = setTimeout(fail, jobMs);
           memory = setInterval(() => {
-            void this.residentKb(running.pid).then((kb) => {
+            void this.residentKb(channel?.pid).then((kb) => {
               if (kb !== null && kb > MAX_RESIDENT_KB) done({ ok: false, reason: 'dimensions' });
             });
           }, MEMORY_POLL_MS);
-          running.send({ bytes, mime, sizes: [...sizes] }, (err) => {
-            if (err) fail();
-          });
+          channel?.send({ bytes, mime, sizes: [...sizes] });
           return;
         }
         done(checked(msg, mime, sizes.length));
-      });
+      };
+      try {
+        channel = this.socketPath === null ? this.forked(onMessage, fail) : overSocket(this.socketPath, sizes.length, onMessage, fail);
+      } catch {
+        fail();
+      }
     });
+  }
+
+  /** Geliştirme ve test: Node izin modelli alt süreç, süreçler arası ileti. */
+  private forked(onMessage: (raw: unknown) => void, onEnd: () => void): Channel {
+    const child = fork(this.childScript(), [], {
+      env: {},
+      serialization: 'advanced',
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      execArgv: sandboxArgs(),
+    });
+    child.on('error', onEnd);
+    child.on('exit', onEnd);
+    child.on('message', onMessage);
+    return {
+      pid: child.pid,
+      send: (job) => {
+        child.send(job, (err) => {
+          if (err) onEnd();
+        });
+      },
+      close: () => {
+        if (child.exitCode === null) child.kill('SIGKILL');
+      },
+    };
   }
 
   /** Süre bütçeleri ve alt sürecin betiği; test kısa bütçe ve bozuk süreçle sınar. */
@@ -117,6 +143,28 @@ export class MediaImageProcessor {
   protected childScript(): string {
     return fileURLToPath(new URL('./image-child.js', import.meta.url));
   }
+}
+
+/** Üretim: görsel biriminin soketi. systemd her bağlantı için yeni bir süreç açar; bağlantı kapanınca süreç biter. */
+function overSocket(path: string, variants: number, onMessage: (raw: unknown) => void, onEnd: () => void): Channel {
+  const socket = connect(path);
+  const reader = new FrameReader(MAX_MEDIA_BYTES + variants * MAX_VARIANT_BYTES);
+  socket.on('data', (chunk: Buffer) => {
+    try {
+      for (const { header, parts } of reader.push(chunk)) onMessage(parts.length === 0 ? header : { ...header, bytes: parts[0], variants: parts.slice(1) });
+    } catch {
+      onEnd();
+    }
+  });
+  socket.on('error', onEnd);
+  socket.on('close', onEnd);
+  return {
+    pid: undefined,
+    send: (job) => {
+      for (const chunk of encodeFrame({ mime: job.mime, sizes: job.sizes }, [job.bytes])) socket.write(chunk);
+    },
+    close: () => socket.destroy(),
+  };
 }
 
 /** İletinin biçimi: beklenen üç biçimden biri değilse null. */

@@ -22,21 +22,23 @@ Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-
 
 | Parça | Yer | Dinlediği adres |
 |---|---|---|
-| Sistem kullanıcısı | `<ad>` (giriş kabuğu yok), ev: `/var/lib/<ad>` | — |
-| Kod | `/opt/<ad>/app` (sahibi uygulama kullanıcısı) | — |
+| Derleme kullanıcısı | `<ad>` (giriş kabuğu yok), ev: `/var/lib/<ad>`; kodun sahibi, süreç çalıştırmaz | — |
+| Süreç kullanıcıları (G-111) | `<ad>-api`, `<ad>-worker`, `<ad>-admin`, `<ad>-web`, `<ad>-image` (giriş kabuğu ve evi yok); kodu yalnız okur | — |
+| Kod | `/opt/<ad>/app` (sahibi derleme kullanıcısı) | — |
 | Node.js ve pnpm | `/opt/<ad>/node` (sistemdeki Node'a dokunulmaz) | — |
 | Kurulum betiklerinin kopyası | `/opt/<ad>/setup/infra` (sahibi root) | — |
 | Ayarlar ve sırlar | `/etc/<ad>` | — |
 | İç sertifika otoritesi | `/etc/<ad>/tls` (anahtarı yalnız root okur) | — |
 | PostgreSQL 18 + PostGIS | küme `18/main`, veritabanı `travel` | `127.0.0.1:5433`, yalnız TLS |
 | Redis (kuyruk, hız sınırı) | `redis-server@<ad>` | `127.0.0.1:6390`, yalnız TLS, süreç başına ayrı kullanıcı |
-| API | pm2 `<ad>-api` | `127.0.0.1:3710`, sağlık `3711` |
-| Yönetim paneli | pm2 `<ad>-admin` | `127.0.0.1:3712`, sağlık `3713` |
-| Worker | pm2 `<ad>-worker` | sağlık `127.0.0.1:3714` |
-| Web | pm2 `<ad>-web` | `127.0.0.1:3715` |
+| API | systemd `<ad>-api.service` | `127.0.0.1:3710`, sağlık `3711` |
+| Yönetim paneli | systemd `<ad>-admin.service` | `127.0.0.1:3712`, sağlık `3713` |
+| Worker | systemd `<ad>-worker.service` | sağlık `127.0.0.1:3714` |
+| Web | systemd `<ad>-web.service` | `127.0.0.1:3715` |
+| Görsel çözücü (G-111) | systemd `<ad>-image.socket`; her görsele yeni süreç | `/run/<ad>-image.sock` (yalnız worker bağlanır; ağ yok) |
 | nginx sitesi | `/etc/nginx/sites-available/<alan-adı>` | 80 (sertifikadan sonra 443) |
 | Bakım sayfası, sertifika doğrulama yolu | `/var/www/<ad>` | — |
-| Panelden yüklenen fotoğraf ve kanıtlar | `/var/lib/<ad>/media` (0700, uygulama kullanıcısı) | — |
+| Panelden yüklenen fotoğraf ve kanıtlar | `/var/lib/<ad>/media` (2770, `<ad>-media` grubu: panel ve worker yazar, API yalnız okur, site göremez) | — |
 
 `/etc/<ad>` içindeki dosyalar:
 
@@ -44,7 +46,7 @@ Kontroller: NET-01, NET-02, NET-03, NET-04, OPS-01, OPS-02, OPS-04, KEY-01, KEY-
 |---|---|---|
 | `deploy.conf` | root, uygulama grubu | Alan adı, depo adresi, portlar (sır yok) |
 | `secrets.env` | yalnız root | Sunucuda üretilen sırlar (veritabanı ve Redis parolaları, uygulama anahtarları) |
-| `base.env`, `api.env`, `worker.env`, `admin.env`, `web.env` | root, uygulama grubu | Her sürecin kendi ortamı; süreç yalnız kendi rolünün parolasını görür |
+| `base.env`, `api.env`, `worker.env`, `admin.env`, `web.env` | yalnız root | Her sürecin kendi ortamı; değerleri sürece systemd verir, süreç yalnız kendi rolünün parolasını görür |
 | `migrator.env` | yalnız root | Şema sahibi rolün bağlantısı; yalnız göç çalışırken sürece verilir |
 | `tls/ca.crt`, `tls/ca.key` | herkes / yalnız root | Veritabanı ve Redis sertifikalarını imzalayan iç otorite |
 
@@ -70,7 +72,7 @@ APP_NAME=<ad> DOMAIN=<alan-adı> REPO_URL=<git adresi> bash infra/prod/setup.sh 
 | `env` | Ortam dosyalarını yazar; var olan dosyayı ezmez (elle girilen değerler korunur) |
 | `app` | Kodu çeker, bağımlılıkları kilit dosyasına göre kurar, derler (bellek sınırıyla, düşük öncelikle) |
 | `migrate` | Göçleri şema sahibi rolle çalıştırır |
-| `pm2` | Süreç tanımını yazar (`/opt/<ad>/ecosystem.config.cjs`); süreçleri **başlatmaz** |
+| `units` | Süreçlerin systemd birimlerini yazar, ortam dosyalarını yalnız root'a kapatır, medya dizinini ortak gruba açar; eski pm2 kayıtlarından yalnız bu uygulamanınkileri siler. Süreçleri **başlatmaz** |
 | `nginx` | 80. portta bakım sayfası ve sertifika doğrulama yolu olan siteyi ekler |
 | `ctl` | `/usr/local/bin/<ad>` komutunu kurar |
 | `mail` | `all` içinde değildir. E-posta ayarı, DKIM anahtarı ve DNS kayıt listesi (aşağıda "E-posta") |
@@ -164,11 +166,11 @@ Komut eksik satırları ve medya dizinini ekler, panel sitesinin yükleme sını
 
 - **Alanlar.** `quarantine/` (taranmamış), `media/` (temiz fotoğraf), `evidence/` (temiz kanıt). nginx bu dizinlerin hiçbirini sunmaz. Panelde dosya yetki denetiminden geçerek, ek olarak iner; sitede yalnız yayındaki tesisin fotoğrafı, iki küçük boydan biriyle (640 ve 1600 piksel, WebP) API'den verilir (FIL-04). Asıl yükleme ve kanıtlar siteye hiç çıkmaz.
 - **Boyut.** Uygulama dosya başına 15 MB kabul eder; nginx yalnız yükleme adresinde 16 MB'a, panelin öteki adreslerinde 1 MB'a izin verir. Diskte 1 GB'tan az boş yer kalınca yükleme 503 ile durur (paylaşımlı sunucuda öteki uygulamalar etkilenmesin diye).
-- **Kötü yazılım tarayıcısı yok.** Panelde "tarama" diye görünen adım imza denetimi ve yeniden kodlamadır: yalnız JPEG, PNG ve WebP kabul edilir, görsel ayrı bir süreçte çözülür (Node izin modeli JavaScript tarafında ağı ve yazmayı kapatır; yerel çözücü için işletim sistemi sınırı G-111'de), baştan kodlanır, konum ve cihaz bilgisi silinir (FIL-02). Bilinen zararlıları arayan bir tarayıcı (ör. ClamAV) kurulu değildir. PDF bu nedenle kabul edilmez; açılacaksa önce tarayıcı gerekir.
+- **Kötü yazılım tarayıcısı yok.** Panelde "tarama" diye görünen adım imza denetimi ve yeniden kodlamadır: yalnız JPEG, PNG ve WebP kabul edilir, görsel ayrı bir süreçte çözülür (üretimde ağsız, tek kullanımlık `<ad>-image` birimi; G-111), baştan kodlanır, konum ve cihaz bilgisi silinir (FIL-02). Bilinen zararlıları arayan bir tarayıcı (ör. ClamAV) kurulu değildir. PDF bu nedenle kabul edilmez; açılacaksa önce tarayıcı gerekir.
 - **Boylar.** Worker iki küçük boyu fotoğraf temizlenince üretir; eksikse on dakikada bir çalışan süpürme yeniden ürettirir. Bu yüzden `-640.webp` ve `-1600.webp` dosyalarının yedeklenmesi gerekmez.
 - **Yedek.** Bu dizin veritabanı yedeğinin içinde değildir; ayrıca yedeklenmelidir (G-102). Yalnız veritabanı geri yüklenirse kayıtlar durur ama dosyalar açılmaz.
-- **Aynı kullanıcı.** API, panel ve worker aynı sistem kullanıcısıyla çalışır; dizin ve ortam dosyası izinleri bu süreçleri birbirinden ayırmaz. Süreç başına ayrı kullanıcı, yalnız root'un yazabildiği kod dizini ve görsel işleme için çekirdek sınırı (ağ ve bellek) G-111'dedir; sunucu düzenini değiştirdiği için sahibin onayını bekler.
-- **Bellek.** Görsel başına alt sürecin belleği 100 ms'de bir ölçülür; 900 MB'ı aşan süreç öldürülür ve dosya reddedilir. Bu bir ölçüm aralığıdır, çekirdeğin koyduğu kesin tavan değildir (G-111).
+- **Ayrı kullanıcılar (G-111).** API, panel, worker ve site ayrı sistem kullanıcılarıdır. Dosyaları ortak grup paylaşır; API'nin birimi medya dizinini de yazmaya kapatır.
+- **Bellek.** Görsel başına alt sürecin belleği 100 ms'de bir ölçülür; 900 MB'ı aşan süreç öldürülür ve dosya reddedilir. Bu bir ölçüm aralığıdır; üretimde bu yol kullanılmaz: görsel ayrı birimde çözülür, tavanı (900 MB) çekirdek koyar ve worker ayakta kalır.
 
 **SMS sağlayıcısı (ADM-16).** Sağlayıcı ve anahtarları ortam dosyasına değil panele girilir (Entegrasyonlar → Giriş yolları); anahtar panelde bir daha gösterilmez. Sahibin hesabında hazırlanacaklar:
 
@@ -213,8 +215,7 @@ Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başk
    <ad> durum
    ```
 
-   `baslat` yalnız ayarı tam olan süreçleri açar. pm2 root'un ortak listesidir: `baslat` ve `durdur` sonunda
-   `pm2 save` çalışır ve makinedeki bütün pm2 süreçlerinin o anki durumunu kaydeder.
+   `baslat` yalnız ayarı tam olan süreçleri açar ve makine açılışında yeniden başlamalarını kaydeder.
 5. **Panel (Karar 34).** Önce sertifika, sonra site:
 
    ```bash
@@ -243,7 +244,7 @@ Sıra önemlidir: nginx sitesi olmadan alan adı sunucuya yönlendirilirse başk
 | `<ad> baslat` / `<ad> durdur` | Süreçleri açar / kapatır |
 | `<ad> yeniden` | Ortam dosyası değişince çalışan süreçleri yeniden yükler |
 | `<ad> guncelle` | Yeni kodu çeker, derler, göçleri çalıştırır, süreçleri yeniden yükler |
-| `<ad> log api` | Son kayıtlar (`api`, `worker`, `admin`, `web`) |
+| `<ad> log api` | Son kayıtlar (`api`, `worker`, `admin`, `web`); systemd günlüğünden |
 | `<ad> yonetici …` | Panelin yönetici hesabı: `ac`, `sifre`, `dogrulayici-sifirla`, `rol` (aşağıda) |
 
 Veritabanına yönetici olarak bağlanmak: `sudo -u postgres psql -p 5433 travel`.
@@ -279,20 +280,61 @@ gözden geçirin, sonra kopyayı yenileyin:
 APP_NAME=<ad> bash /opt/<ad>/app/infra/prod/setup.sh ctl
 ```
 
+### Süreç sınırları (G-111)
+
+Her sürecin birimi (`setup.sh units`) şunları koyar:
+
+| Sınır | API | Panel | Worker | Site | Görsel çözücü |
+|---|---|---|---|---|---|
+| Kendi sistem kullanıcısı; öteki süreçleri ve ortamlarını göremez | var | var | var | var | var |
+| Kod ve sistem dizinleri yalnız okunur, ortam dosyaları okunamaz | var | var | var | var | var |
+| Medya dizini | okur | yazar | yazar | göremez | göremez |
+| Bellek tavanı (alt süreçlerle) | 700 MB | 500 MB | 700 MB | 900 MB | 900 MB |
+| Ağ | açık | açık | açık | yalnız bu makine (çekirdek kuralı) | yok |
+| Yetki yükseltme (setuid, setgid) | kapalı | kapalı | `sendmail` taşıyıcısında açık, yoksa kapalı | kapalı | kapalı |
+
+- **Görsel çözücü (FIL-02).** Yüklenen dosyayı worker çözmez; sokete gönderir. systemd her görsel için yeni bir süreç açar, süreç bir dosyayı yeniden kodlar ve biter (en çok 60 saniye, aynı anda 2). Çözücüdeki bir açık sırlara, veritabanına, medya dizinine ve ağa ulaşamaz. Soket worker'la birlikte açılır ve kapanır; `MEDIA_IMAGE_SOCKET` boşsa worker üretimde başlamaz.
+
+- **`sendmail` istisnası.** Aktarıcının komutu iletiyi kuyruğa kendi grubunun yetkisiyle bırakır (Karar 28). Bu yüzden o taşıyıcıda worker'ın biriminde yalnız kullanıcı, dosya izinleri ve bellek tavanı kalır. `smtp` taşıyıcısında bütün sınırlar geçerlidir.
+- **Kalan boşluk.** Site dışarıya bağlanamaz ama makinenin yerel ad çözümleyicisine soru sorabilir (ad sorgusuyla veri sızdırma kuramsal olarak açık). API, panel ve worker'ın çıkış adresleri kısıtlı değildir; dış sağlayıcılar değişken adres kullanır.
+- **Deneme.** CI'daki `prod-units` işi birimleri her gönderimde sunucuyla aynı işletim sisteminde (Ubuntu 24.04) gerçekten başlatır ve sınırlara içeriden bakar ([test/birimler.sh](test/birimler.sh)). Dört sürecin yerine deneme kodu, görsel çözücüde uygulamanın gerçek kodu çalışır.
+
+**Önceki sürümle kurulmuş sunucuda geçiş** (root; sıra önemli, süreçler kısa süre durur). Yeni kod indirilir ve derlenir:
+
+```bash
+APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh app migrate
+```
+
+Betiklerdeki fark gözden geçirilir, sonra kopya yenilenir, kullanıcılar ve birimler yazılır:
+
+```bash
+APP_NAME=<ad> bash /opt/<ad>/app/infra/prod/setup.sh ctl
+```
+
+```bash
+APP_NAME=<ad> bash /opt/<ad>/setup/infra/prod/setup.sh system units
+```
+
+```bash
+<ad> kontrol
+```
+
+Sonra `<ad> baslat`. Bu geçiş hiçbir sunucuda çalıştırılmadı (25.12.2026); öteki projelerin pm2 kayıtlarına dokunulmadığı CI'da sahte bir pm2 ile sınandı.
+
 ## 6. Kaldırma
 
 Hepsi bu kurulumun eklediği şeylerdir; başka projeye ait bir şey silinmez. Sıra:
 
 ```bash
 <ad> durdur
-pm2 delete <ad>-api <ad>-worker <ad>-admin <ad>-web && pm2 save
+rm /etc/systemd/system/<ad>-{api,worker,admin,web}.service /etc/systemd/system/<ad>-image{.socket,@.service} && systemctl daemon-reload
 rm /etc/nginx/sites-enabled/<alan-adı> /etc/nginx/sites-available/<alan-adı> && nginx -t && systemctl reload nginx
 systemctl disable --now redis-server@<ad>
 pg_dropcluster --stop 18 main
 ```
 
 Sonra `/opt/<ad>`, `/etc/<ad>`, `/var/www/<ad>`, `/var/lib/<ad>`, `/var/lib/redis/<ad>`, `/etc/redis/redis-<ad>.conf`,
-`/etc/redis/<ad>-tls`, `/usr/local/bin/<ad>` ve `<ad>` kullanıcısı kaldırılır. `/var/lib/<ad>/media` ile yüklenen
+`/etc/redis/<ad>-tls`, `/usr/local/bin/<ad>`, `/var/cache/<ad>-web`, `<ad>` ve beş süreç kullanıcısı ile `<ad>-media` grubu kaldırılır. `/var/lib/<ad>/media` ile yüklenen
 fotoğraf ve kanıtlar da gider; `pg_dropcluster` veriyi kalıcı olarak siler; önce yedek alın ([docs/55-runbook.md](../../docs/55-runbook.md)). PostgreSQL 18 paketleri ve yükselen ortak
 kitaplıklar yerinde kalır. E-posta adımı çalıştıysa `/etc/opendkim/KeyTable` ve `SigningTable` dosyalarından alan
 adının satırı ile `/etc/opendkim/keys/<alan-adı>` klasörü de kaldırılır, sonra `systemctl reload opendkim`; alan

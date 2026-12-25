@@ -18,7 +18,12 @@ ADMIN_HEALTH_PORT=$((PORT_BASE + 3))
 WORKER_HEALTH_PORT=$((PORT_BASE + 4))
 WEB_PORT=$((PORT_BASE + 5))
 
-need_pm2() { command -v pm2 >/dev/null || { echo "pm2 bulunamadı" >&2; exit 1; }; }
+need_units() {
+  local p
+  for p in "${PROCS[@]}"; do
+    [[ -f "/etc/systemd/system/$APP_NAME-$p.service" ]] || { echo "Süreç birimleri yok (önce: setup.sh units)" >&2; exit 1; }
+  done
+}
 
 # Sürecin yapılandırmasını, süreci başlatmadan yükler: eksik ya da geçersiz ilk değeri söyler. Sır yazmaz.
 config_check() { # $1 süreç
@@ -32,8 +37,11 @@ config_check() { # $1 süreç
       return 0
       ;;
   esac
-  runuser -u "$APP_NAME" -- env -i HOME="/var/lib/$APP_NAME" PATH=/usr/bin:/bin \
-    "$NODE" --env-file="$ETC/base.env" --env-file="$ETC/$1.env" --input-type=module -e "
+  # Ortam dosyasını yalnız root okur: değerleri sürecin kendi kullanıcısına systemd verir (birimdeki gibi).
+  systemd-run --quiet --wait --collect --pipe --uid="$APP_NAME-$1" --gid="$APP_NAME-$1" \
+    -p SupplementaryGroups="$APP_NAME" -p EnvironmentFile="$ETC/base.env" -p EnvironmentFile="$ETC/$1.env" \
+    --setenv=HOME=/nonexistent --setenv=PATH=/usr/bin:/bin \
+    "$NODE" --input-type=module -e "
       const m = await import('$APP_DIR/apps/api/dist/src/platform/config.js');
       try { m.$loader(); console.log('tamam'); } catch (e) { console.log('eksik: ' + e.message); }
     " 2>&1 </dev/null | tail -n 1
@@ -48,13 +56,16 @@ cmd_kontrol() {
 }
 
 cmd_durum() {
-  need_pm2
   echo "Kod:       $(runuser -u "$APP_NAME" -- git -C "$APP_DIR" log -1 --format='%h %cs %s' 2>/dev/null | cut -c1-80 || echo yok)"
   echo "Veritabanı: $(pg_lsclusters -h 2>/dev/null | awk -v p="$PG_PORT" '$3 == p { print $1 "/" $2, "port", $3, $4 }' || true)"
   echo "Redis:     redis-server@$APP_NAME $(systemctl is-active "redis-server@$APP_NAME" 2>/dev/null || true) (port $VALKEY_PORT)"
   echo "Medya:     $(du -sh "/var/lib/$APP_NAME/media" 2>/dev/null | cut -f1 || true) (/var/lib/$APP_NAME/media), diskte boş $(df -h --output=avail "/var/lib/$APP_NAME" 2>/dev/null | tail -1 | tr -d ' ' || true)"
   echo "Süreçler:"
-  pm2 ls </dev/null 2>/dev/null | grep -E "│ $APP_NAME-" || echo "  (başlatılmamış)"
+  local p
+  for p in "${PROCS[@]}"; do
+    printf '  %-7s %-9s %s\n' "$p" "$(systemctl is-active "$APP_NAME-$p" 2>/dev/null || true)" \
+      "$(systemctl show "$APP_NAME-$p" -p MemoryCurrent -p NRestarts -p ActiveEnterTimestamp --value 2>/dev/null | tr '\n' ' ' || true)"
+  done
   echo "Sağlık (yerel):"
   echo "  api    /readyz -> $(http_code "http://127.0.0.1:$API_HEALTH_PORT/readyz")"
   echo "  worker /readyz -> $(http_code "http://127.0.0.1:$WORKER_HEALTH_PORT/readyz")"
@@ -74,40 +85,34 @@ cmd_durum() {
 
 # Yalnız yapılandırması tam olan süreçler başlatılır; eksik olan atlanır ve nedeni yazılır.
 cmd_baslat() {
-  need_pm2
-  local p res started=0
+  need_units
+  local p res
   for p in "${PROCS[@]}"; do
     res="$(config_check "$p")"
     if [[ "$res" == tamam ]]; then
-      pm2 start "$ROOT/ecosystem.config.cjs" --only "$APP_NAME-$p" </dev/null >/dev/null
-      echo "  $p başlatıldı"
-      started=1
+      systemctl enable --quiet --now "$APP_NAME-$p"
+      echo "  $p başlatıldı (açılışta yeniden başlar)"
     else
       echo "  $p atlandı ($res)"
     fi
   done
-  # pm2 kök kullanıcının ortak listesidir: kayıt, makinedeki bütün pm2 süreçlerinin o anki durumunu yazar.
-  if [[ $started -eq 1 ]]; then
-    pm2 save </dev/null >/dev/null
-    echo "  pm2 listesi kaydedildi (açılışta yeniden başlar)"
-  fi
-  return 0
 }
 
-running() { pm2 jlist </dev/null 2>/dev/null | grep -o "\"name\":\"$APP_NAME-[a-z]*\"" | cut -d'"' -f4 || true; }
+running() {
+  local p
+  for p in "${PROCS[@]}"; do if systemctl is-active --quiet "$APP_NAME-$p"; then echo "$APP_NAME-$p"; fi; done
+}
 
 cmd_durdur() {
-  need_pm2
-  local n
-  for n in $(running); do pm2 stop "$n" </dev/null >/dev/null && echo "  $n durduruldu"; done
-  pm2 save </dev/null >/dev/null
-  echo "  pm2 listesi kaydedildi"
+  need_units
+  local p
+  for p in "${PROCS[@]}"; do systemctl disable --quiet --now "$APP_NAME-$p" && echo "  $p durduruldu (açılışta başlamaz)"; done
 }
 
 cmd_yeniden() {
-  need_pm2
+  need_units
   local n
-  for n in $(running); do pm2 reload "$n" --update-env </dev/null >/dev/null && echo "  $n yeniden yüklendi"; done
+  for n in $(running); do systemctl restart "$n" && echo "  $n yeniden başlatıldı"; done
 }
 
 # Kodu çeker, bağımlılıkları kurar, derler, göçleri çalıştırır; çalışan süreçleri yeniden yükler.
@@ -136,8 +141,8 @@ cmd_dns() {
 }
 
 cmd_log() {
-  need_pm2
-  pm2 logs "$APP_NAME-${1:-api}" --lines "${2:-100}" --nostream </dev/null
+  [[ " ${PROCS[*]} " == *" ${1:-api} "* && "${2:-100}" =~ ^[0-9]{1,5}$ ]] || { echo "Kullanım: $APP_NAME log <${PROCS[*]}> [satır]" >&2; return 1; }
+  journalctl --no-pager -u "$APP_NAME-${1:-api}" -n "${2:-100}"
 }
 
 # Panelin yerel (şifreli) yönetici hesabı: aç, şifresini değiştir, doğrulayıcısını sıfırla, ilk admin rolünü ver.

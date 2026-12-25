@@ -7,7 +7,7 @@
 #
 # Kullanım (root):
 #   APP_NAME=<ad> DOMAIN=<alan> REPO_URL=<git adresi> bash setup.sh <adım>...
-# Adımlar: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https | admin_cert | admin_site
+# Adımlar: system node secrets tls postgres valkey env app migrate units nginx ctl | all | mail | https | admin_cert | admin_site
 #   all   = mail, https ve admin adımları dışındaki bütün adımlar, bu sırayla.
 #   mail  = makinedeki posta aktarıcısıyla e-posta ayarı, DKIM anahtarı ve DNS kayıt listesi (README "E-posta").
 #   https = DNS sunucuya döndükten ve sertifika alındıktan sonra (README "Yayına alma").
@@ -30,12 +30,14 @@ ROOT="/opt/$APP_NAME"
 APP_DIR="$ROOT/app"
 NODE_DIR="$ROOT/node"
 HOME_DIR="/var/lib/$APP_NAME"
-# Panelden yüklenen fotoğraf ve kanıtlar (ADM-03): kodun ve panelin statik dizininin dışında, yalnız uygulama kullanıcısı.
+# Panelden yüklenen fotoğraf ve kanıtlar (ADM-03): kodun ve panelin statik dizininin dışında, yalnız <ad>-media grubu.
 MEDIA_DIR="$HOME_DIR/media"
 ETC="/etc/$APP_NAME"
 TLS="$ETC/tls"
 SECRETS="$ETC/secrets.env"
 WWW="/var/www/$APP_NAME"
+UNIT_DIR=/etc/systemd/system
+IMAGE_SOCKET="/run/$APP_NAME-image.sock"
 
 # shellcheck disable=SC1091
 [[ -f "$ETC/deploy.conf" ]] && . "$ETC/deploy.conf"
@@ -75,8 +77,8 @@ require_secrets() {
   for k in "$@"; do secret "$k" >/dev/null; done
 }
 
-# Uygulama kullanıcısıyla, kendi cgroup'unda ve bellek sınırıyla çalıştırır: derleme makinedeki diğer işleri
-# bellekten düşüremez. Sırlar komut satırına yazılmaz; `-p EnvironmentFile=` ile verilir.
+# Derleme kullanıcısıyla (<ad>; uygulamanın süreçleri bu kullanıcıyla çalışmaz), kendi cgroup'unda ve bellek sınırıyla
+# çalıştırır: derleme makinedeki diğer işleri bellekten düşüremez. Sırlar komut satırına yazılmaz; `-p EnvironmentFile=` ile verilir.
 run_as_app() {
   systemd-run --quiet --wait --collect --pipe --uid="$APP_NAME" --gid="$APP_NAME" \
     -p MemoryHigh=2000M -p MemoryMax=3000M -p CPUWeight=50 -p Nice=10 \
@@ -108,9 +110,16 @@ step_system() {
   getent group "$APP_NAME" >/dev/null || groupadd --system "$APP_NAME"
   id -u "$APP_NAME" &>/dev/null ||
     useradd --system --gid "$APP_NAME" --home-dir "$HOME_DIR" --no-create-home --shell /usr/sbin/nologin "$APP_NAME"
+  # Süreç başına ayrı kullanıcı (G-111) ve yüklenen dosyaların ortak grubu.
+  local p
+  getent group "$APP_NAME-media" >/dev/null || groupadd --system "$APP_NAME-media"
+  for p in api worker admin web image; do
+    id -u "$APP_NAME-$p" &>/dev/null ||
+      useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin "$APP_NAME-$p"
+  done
   install -d -m 0755 -o root -g root "$ROOT"
   install -d -m 0750 -o "$APP_NAME" -g "$APP_NAME" "$APP_DIR" "$HOME_DIR"
-  install -d -m 0700 -o "$APP_NAME" -g "$APP_NAME" "$MEDIA_DIR"
+  [[ -d "$MEDIA_DIR" ]] || install -d -m 2770 -o root -g "$APP_NAME-media" "$MEDIA_DIR"
   install -d -m 0750 -o root -g "$APP_NAME" "$ETC"
   # Sır içermez. Ortam değişkeni verilirse o geçerli olur.
   cat >"$ETC/deploy.conf" <<EOF
@@ -388,21 +397,21 @@ write_env() { # $1 dosya  $2 mod  $3 grup; içerik stdin'den. Var olan dosya ezi
   log "$1 yazıldı"
 }
 
-# Süreç başına ayrı ortam dosyası: sürece yalnız kendi veritabanı rolü verilir. Bu bir yetki sınırı değildir: süreçler
-# aynı sistem kullanıcısıyla çalışır, dosyalar o grubun hepsine açıktır (süreç başına ayrı kullanıcı: G-111). Boş
-# bırakılan değerler sahibin hesaplarından gelir; onlar girilmeden ilgili süreç başlamaz (config.ts bilerek durdurur).
+# Süreç başına ayrı ortam dosyası: sürece yalnız kendi veritabanı rolü verilir. Dosyaları yalnız root okur; değerleri
+# sürece systemd verir (units adımı, G-111). Boş bırakılan değerler sahibin hesaplarından gelir; onlar girilmeden ilgili
+# süreç başlamaz (config.ts bilerek durdurur).
 step_env() {
   local origin="https://$DOMAIN"
   require_secrets PG_MIGRATOR_PASSWORD PG_APP_API_PASSWORD PG_APP_WORKER_PASSWORD PG_APP_ADMIN_PASSWORD \
     VALKEY_API_PASSWORD VALKEY_WORKER_PASSWORD VALKEY_ADMIN_PASSWORD \
     RATE_LIMIT_KEY CSRF_KEY IDENTITY_PEPPER CURSOR_KEY REDIRECT_KEY EMAIL_SECRET_KEK EMAIL_ADDRESS_HMAC_KEY PAYOUT_KEK \
     ADMIN_RATE_LIMIT_KEY ADMIN_CSRF_KEY ADMIN_PEPPER INTEGRATION_SECRET_KEK
-  write_env base.env 0640 "$APP_NAME" <<EOF
+  write_env base.env 0600 root <<EOF
 APP_PROFILE=prod
 LOG_FORMAT=json
 NODE_ENV=production
 EOF
-  write_env api.env 0640 "$APP_NAME" <<EOF
+  write_env api.env 0600 root <<EOF
 API_HOST=127.0.0.1
 API_PORT=$API_PORT
 API_HEALTH_PORT=$API_HEALTH_PORT
@@ -436,7 +445,7 @@ CAPTCHA_SECRET=
 CAPTCHA_SITE_KEY_OTP_REQUEST=
 CAPTCHA_SITE_KEY_TRIP_JOIN=
 EOF
-  write_env worker.env 0640 "$APP_NAME" <<EOF
+  write_env worker.env 0600 root <<EOF
 WORKER_HEALTH_PORT=$WORKER_HEALTH_PORT
 DATABASE_URL_WORKER=$(db_url app_worker PG_APP_WORKER_PASSWORD)
 VALKEY_URL=$(valkey_url app_worker VALKEY_WORKER_PASSWORD)
@@ -448,11 +457,13 @@ EMAIL_ADDRESS_HMAC_KEY=$(secret EMAIL_ADDRESS_HMAC_KEY)
 INTEGRATION_SECRET_KEK=$(secret INTEGRATION_SECRET_KEK)
 INTEGRATION_SECRET_KEK_VERSION=1
 WEATHER_PROVIDER=disabled
-# Deprem uyarıları (WX-02): `emsc` yapılınca EMSC SeismicPortal'dan alınır; anahtar istemez.
+# Deprem uyarıları (WX-02): emsc yapılınca EMSC SeismicPortal'dan alınır; anahtar istemez.
 EARTHQUAKE_PROVIDER=disabled
 ROUTING_PROVIDER=disabled
 # Panelden yüklenen dosyaların deposu (ADM-03); admin.env'deki ile aynı dizin. Worker görselleri burada tarar.
 MEDIA_STORE_DIR=$MEDIA_DIR
+# Yüklenen görseli çözen yalıtılmış birimin soketi (units adımı, G-111). Boşsa worker başlamaz.
+MEDIA_IMAGE_SOCKET=$IMAGE_SOCKET
 
 # --- E-posta (boşken worker başlamaz) ---
 # "mail" adımı doldurur: iletiler aynı makinedeki posta aktarıcısından çıkar (README "E-posta"). Bu şablonda ters
@@ -462,7 +473,7 @@ MAIL_FROM=
 # Panelin https adresi; admin.env'deki ile aynı. Boşken panelin kayıt ve şifre yenileme e-postaları gönderilmez.
 ADMIN_PUBLIC_ORIGIN=
 EOF
-  write_env admin.env 0640 "$APP_NAME" <<EOF
+  write_env admin.env 0600 root <<EOF
 ADMIN_HOST=127.0.0.1
 ADMIN_PORT=$ADMIN_PORT
 ADMIN_HEALTH_PORT=$ADMIN_HEALTH_PORT
@@ -501,11 +512,11 @@ ADMIN_OIDC_JWKS_URI=
 # Google Workspace seçilirse zorunlu: yalnız bu alan adının hesapları girebilir (ör. ornek.com.tr).
 ADMIN_OIDC_HOSTED_DOMAIN=
 EOF
-  write_env web.env 0640 "$APP_NAME" <<EOF
+  write_env web.env 0600 root <<EOF
 API_INTERNAL_URL=http://127.0.0.1:$API_PORT
 EOF
-  # Göç rolü şema sahibidir; dosyayı yalnız root okur, değeri göç sürecine `systemd-run` verir. Göç de uygulama
-  # kullanıcısıyla çalışır: o sırada aynı kullanıcının süreçleri göç sürecinin ortamını görebilir (G-111).
+  # Göç rolü şema sahibidir; dosyayı yalnız root okur, değeri göç sürecine `systemd-run` verir. Göç derleme
+  # kullanıcısıyla çalışır; uygulamanın süreçleri ayrı kullanıcılardır ve göçün ortamını göremez (G-111).
   write_env migrator.env 0600 root <<EOF
 APP_PROFILE=prod
 DATABASE_URL_MIGRATOR=$(db_url migrator PG_MIGRATOR_PASSWORD)
@@ -537,13 +548,12 @@ env_upgrade() {
     add_env_secret "$worker" INTEGRATION_SECRET_KEK
     set_env_default "$worker" INTEGRATION_SECRET_KEK_VERSION 1
     set_env_default "$worker" MEDIA_STORE_DIR "$MEDIA_DIR"
+    set_env_default "$worker" MEDIA_IMAGE_SOCKET "$IMAGE_SOCKET"
     grep -qE '^ADMIN_PUBLIC_ORIGIN=' "$worker" || printf 'ADMIN_PUBLIC_ORIGIN=\n' >>"$worker"
     # Panelin adresi admin.env'de girilmişse worker'a da aynısı yazılır (yalnız boşsa).
     origin="$(grep -m1 -E '^ADMIN_PUBLIC_ORIGIN=.+' "$admin" 2>/dev/null | cut -d= -f2-)" || true
     [[ -n "$origin" ]] && set_env_default "$worker" ADMIN_PUBLIC_ORIGIN "$origin"
   fi
-  # Önceki sürümle kurulmuş sunucuda medya dizini yoktur; varsa izinleri düzeltilir, içine dokunulmaz.
-  install -d -m 0700 -o "$APP_NAME" -g "$APP_NAME" "$MEDIA_DIR"
   log "ortam dosyaları güncel (eksik anahtarlar eklendi, var olanlara dokunulmadı)"
 }
 
@@ -590,46 +600,192 @@ step_migrate() {
   run_as_app -p EnvironmentFile="$ETC/migrator.env" pnpm db:migrate | tail -n 8
 }
 
-# pm2 süreç tanımı. Süreçler root pm2 altında ama uygulama kullanıcısıyla çalışır; ortam dosyalarını Node okur.
-step_pm2() {
-  cat >"$ROOT/ecosystem.config.cjs" <<EOF
-// setup.sh yazar; elle düzenlemeyin.
-const etc = '$ETC';
-const envFiles = (...names) => names.map((n) => '--env-file=' + etc + '/' + n + '.env').join(' ');
-const base = {
-  interpreter: '$NODE_DIR/bin/node',
-  uid: '$APP_NAME',
-  gid: '$APP_NAME',
-  exec_mode: 'fork',
-  instances: 1,
-  autorestart: true,
-  min_uptime: '30s',
-  max_restarts: 8,
-  restart_delay: 5000,
-  kill_timeout: 20000,
-  time: true,
-  env: { HOME: '$HOME_DIR', NODE_EXTRA_CA_CERTS: '$TLS/ca.crt' },
-};
-const api = '$APP_DIR/apps/api';
-module.exports = {
-  apps: [
-    { ...base, name: '$APP_NAME-api', cwd: api, script: 'dist/src/main.js', interpreter_args: envFiles('base', 'api'), max_memory_restart: '700M' },
-    { ...base, name: '$APP_NAME-worker', cwd: api, script: 'dist/src/worker.js', interpreter_args: envFiles('base', 'worker'), max_memory_restart: '700M' },
-    { ...base, name: '$APP_NAME-admin', cwd: api, script: 'dist/src/admin-main.js', interpreter_args: envFiles('base', 'admin'), max_memory_restart: '500M' },
-    {
-      ...base,
-      name: '$APP_NAME-web',
-      cwd: '$APP_DIR/apps/web',
-      script: 'node_modules/next/dist/bin/next',
-      args: 'start --hostname 127.0.0.1 --port $WEB_PORT',
-      interpreter_args: envFiles('base', 'web'),
-      max_memory_restart: '900M',
-    },
-  ],
-};
+# Uygulama süreçlerinin systemd birimleri (G-111; FIL-02, OPS). Her süreç kendi sistem kullanıcısıyla çalışır:
+# - Kodu ve derlemeyi okur, yazamaz (sahibi derleme kullanıcısı <ad>; o kullanıcıyla çalışan süreç yoktur).
+# - Ortam dosyalarını yalnız root okur; systemd her sürece yalnız kendi dosyasını ortam değişkeni olarak verir. Süreçler
+#   ayrı kullanıcı olduğu için birbirinin ortamını da okuyamaz.
+# - Yüklenen görseli worker çözmez: her dosya için ağsız, tek kullanımlık ayrı bir birim çalışır (write_image_units).
+# - Bellek tavanını çekirdek koyar ve alt süreçleri de sayar.
+# Node'un JIT'i yazılabilir ve çalıştırılabilir bellek ister: MemoryDenyWriteExecute bilerek yok.
+hardening() { # $1 izinli adres aileleri
+  cat <<EOF
+ProtectSystem=strict
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=${1:-AF_INET AF_INET6 AF_UNIX AF_NETLINK}
+SystemCallArchitectures=native
 EOF
-  chmod 0644 "$ROOT/ecosystem.config.cjs"
-  log "Süreç tanımı yazıldı: $ROOT/ecosystem.config.cjs (süreçler başlatılmadı)"
+}
+
+write_unit() { # $1 süreç  $2 çalışma dizini  $3 komut  $4 bellek tavanı (MB); ek satırlar stdin'den
+  local name="$APP_NAME-$1" groups="$APP_NAME" image="" tmp
+  [[ "$1" == web ]] || groups="$APP_NAME $APP_NAME-media"
+  [[ "$1" == worker ]] && image=" $APP_NAME-image.socket"
+  tmp="$(mktemp)"
+  {
+    cat <<EOF
+# setup.sh yazar (units adımı); elle düzenlemeyin.
+[Unit]
+Description=$name
+After=network-online.target postgresql@$PG_MAJOR-$PG_CLUSTER.service redis-server@$APP_NAME.service$image
+Wants=network-online.target$image
+StartLimitIntervalSec=300
+StartLimitBurst=8
+
+[Service]
+User=$name
+Group=$name
+SupplementaryGroups=$groups
+UMask=0007
+WorkingDirectory=$2
+EnvironmentFile=$ETC/base.env
+EnvironmentFile=$ETC/$1.env
+Environment=HOME=/nonexistent
+Environment=NODE_EXTRA_CA_CERTS=$TLS/ca.crt
+ExecStart=$NODE_DIR/bin/node $3
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+MemoryMax=$4M
+MemorySwapMax=0
+OOMPolicy=continue
+TasksMax=256
+PrivateTmp=yes
+ProtectHome=yes
+ProtectProc=invisible
+EOF
+    cat
+    printf '\n[Install]\nWantedBy=multi-user.target\n'
+  } >"$tmp"
+  install -m 0644 -o root -g root "$tmp" "$UNIT_DIR/$name.service"
+  rm -f "$tmp"
+}
+
+# Yüklenen görseli çözen birim (FIL-02): yerel çözücüdeki bir açık en çok bu birimin yetkilerine ulaşır. systemd sokete
+# gelen her bağlantı için yeni bir süreç başlatır; süreç tek dosya işler ve biter. Ağı yoktur, ortam dosyalarını, medya
+# dizinini ve öteki süreçleri göremez; sokete yalnız worker bağlanabilir. Soket worker'la birlikte açılır ve kapanır.
+write_image_units() {
+  local name="$APP_NAME-image" tmp
+  tmp="$(mktemp)"
+  cat >"$tmp" <<EOF
+# setup.sh yazar (units adımı); elle düzenlemeyin.
+[Unit]
+Description=$name (yüklenen görseller)
+PartOf=$APP_NAME-worker.service
+
+[Socket]
+ListenStream=$IMAGE_SOCKET
+Accept=yes
+MaxConnections=2
+SocketUser=root
+SocketGroup=$APP_NAME-worker
+SocketMode=0660
+RemoveOnStop=yes
+EOF
+  install -m 0644 -o root -g root "$tmp" "$UNIT_DIR/$name.socket"
+  {
+    cat <<EOF
+# setup.sh yazar (units adımı); elle düzenlemeyin.
+[Unit]
+Description=$name (tek görsel)
+CollectMode=inactive-or-failed
+
+[Service]
+User=$name
+Group=$name
+SupplementaryGroups=$APP_NAME
+UMask=0077
+WorkingDirectory=/
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Environment=HOME=/nonexistent
+ExecStart=$NODE_DIR/bin/node --permission --allow-fs-read=$APP_DIR --allow-addons --disable-warning=PERM0001 --max-old-space-size=64 --disallow-code-generation-from-strings $APP_DIR/apps/api/dist/src/modules/media/image-service.js
+RuntimeMaxSec=60
+TimeoutStopSec=2
+MemoryMax=900M
+MemorySwapMax=0
+TasksMax=64
+CPUWeight=50
+PrivateNetwork=yes
+IPAddressDeny=any
+InaccessiblePaths=$ETC $HOME_DIR
+PrivateTmp=yes
+ProtectHome=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+EOF
+    hardening AF_UNIX
+  } >"$tmp"
+  install -m 0644 -o root -g root "$tmp" "$UNIT_DIR/$name@.service"
+  rm -f "$tmp"
+}
+
+# Yüklenen dosyalar üç süreçte ortaktır: panel yazar, worker işler ve siler, api yalnız okur (birimi yazmaya kapalı).
+# Dizinler grubu miras bırakır (setgid), dosyalar öteki kullanıcılara kapalıdır. Dosyaların içeriğine dokunulmaz.
+share_media() {
+  install -d -m 2770 -o root -g "$APP_NAME-media" "$MEDIA_DIR"
+  find "$MEDIA_DIR" -mindepth 1 -type d -exec chgrp "$APP_NAME-media" {} + -exec chmod 2770 {} +
+  find "$MEDIA_DIR" -type f -exec chgrp "$APP_NAME-media" {} + -exec chmod 0660 {} +
+}
+
+step_units() {
+  local p
+  for p in api worker admin web; do [[ -f "$ETC/$p.env" ]] || die "$p.env yok (önce: env)"; done
+  for p in api worker admin web image; do
+    id -u "$APP_NAME-$p" &>/dev/null || die "$APP_NAME-$p kullanıcısı yok (önce: system)"
+  done
+  # Önceki sürümle yazılmış worker.env'de soket satırı yoktur; onsuz worker başlamaz.
+  set_env_default "$ETC/worker.env" MEDIA_IMAGE_SOCKET "$IMAGE_SOCKET"
+  retire_pm2
+  share_media
+  hardening | write_unit api "$APP_DIR/apps/api" dist/src/main.js 700
+  { hardening && echo "ReadWritePaths=$MEDIA_DIR"; } | write_unit admin "$APP_DIR/apps/api" dist/src/admin-main.js 500
+  if grep -qE '^MAIL_TRANSPORT="?sendmail"?$' "$ETC/worker.env"; then
+    # Aktarıcının `sendmail` komutu (Karar 28) iletiyi kuyruğa kendi grubunun yetkisiyle bırakır: yetki yükselmesini ve
+    # /var'a yazmayı kapatan satırlar bu taşıyıcıda konmaz. Kullanıcı, dosya izinleri ve bellek tavanı geçerli kalır.
+    echo "ProtectSystem=full" | write_unit worker "$APP_DIR/apps/api" dist/src/worker.js 700
+  else
+    { hardening && echo "ReadWritePaths=$MEDIA_DIR"; } | write_unit worker "$APP_DIR/apps/api" dist/src/worker.js 700
+  fi
+  write_image_units
+  # Site yalnız api'ye bağlanır: çekirdek başka adrese izin vermez (ARC-01, EXT-02). Next.js önbelleği kodun dışında durur.
+  install -d -m 0755 -o "$APP_NAME" -g "$APP_NAME" "$APP_DIR/apps/web/.next/cache"
+  {
+    hardening
+    printf '%s\n' "CacheDirectory=$APP_NAME-web" "BindPaths=/var/cache/$APP_NAME-web:$APP_DIR/apps/web/.next/cache" \
+      'IPAddressDeny=any' 'IPAddressAllow=localhost' 'Environment=NEXT_TELEMETRY_DISABLED=1'
+  } | write_unit web "$APP_DIR/apps/web" "node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port $WEB_PORT" 900
+  chown root:root "$ETC"/{base,api,worker,admin,web}.env
+  chmod 0600 "$ETC"/{base,api,worker,admin,web}.env
+  systemctl daemon-reload
+  log "Süreç birimleri yazıldı: $UNIT_DIR/$APP_NAME-{api,worker,admin,web}.service, $APP_NAME-image.socket (süreçler başlatılmadı; $APP_NAME baslat)"
+}
+
+# Önceki sürüm süreçleri root pm2'siyle çalıştırıyordu: yalnız bu uygulamanın dört kaydı kaldırılır, öteki projelerin
+# kayıtlarına dokunulmaz. `pm2 save` ortak listenin o anki durumunu yazar.
+retire_pm2() {
+  local n removed=0
+  command -v pm2 >/dev/null || return 0
+  for n in $(pm2 jlist </dev/null 2>/dev/null | grep -oE "\"name\":\"$APP_NAME-(api|worker|admin|web)\"" | cut -d'"' -f4 | sort -u); do
+    pm2 delete "$n" </dev/null >/dev/null
+    removed=1
+    log "pm2 kaydı kaldırıldı: $n"
+  done
+  if [[ $removed -eq 1 ]]; then pm2 save </dev/null >/dev/null; fi
+  rm -f "$ROOT/ecosystem.config.cjs"
 }
 
 # Ortam dosyasında boş ya da eksik bir anahtarı doldurur; dolu satıra dokunmaz (elle girilen değer korunur).
@@ -695,9 +851,9 @@ step_mail() {
     set_env_default "$env" MAIL_SMTP_HOST 127.0.0.1
     set_env_default "$env" MAIL_SMTP_PORT "$smtp_port"
     log "worker.env: e-posta ayarları hazır (aktarıcı 127.0.0.1:$smtp_port)"
-  elif [[ -x "$sm" ]] && runuser -u "$APP_NAME" -- test -x "$sm"; then
+  elif [[ -x "$sm" ]] && runuser -u "$APP_NAME-worker" -- test -x "$sm"; then
     # Aktarıcı yerel döngüden kimlik doğrulamasız SMTP'yi reddediyor: ileti aktarıcının kendi komutuna verilir.
-    # Yalnız komutun uygulama kullanıcısınca çalıştırılabildiğine bakılır; komut burada çalıştırılmaz.
+    # Yalnız komutun worker kullanıcısınca çalıştırılabildiğine bakılır; komut burada çalıştırılmaz.
     set_env_default "$env" MAIL_TRANSPORT sendmail
     set_env_default "$env" MAIL_SENDMAIL_PATH "$sm"
     log "worker.env: e-posta ayarları hazır (aktarıcının sendmail komutu: $sm)"
@@ -761,6 +917,8 @@ step_mail() {
   chown root:"$APP_NAME" "$out"
   chmod 0640 "$out"
   log "DNS kayıtları yazıldı: $out ($APP_NAME dns ile görülür)"
+  # Taşıyıcı worker biriminin sınırlarını belirler: birimler yazılmışsa yeni ayarla yeniden yazılır.
+  if [[ -f "$UNIT_DIR/$APP_NAME-worker.service" ]]; then step_units; fi
   if [[ "$spf" == *ip6:* ]] && command -v dig >/dev/null && [[ -z "$(dig +short -x "$ip6" </dev/null 2>/dev/null)" ]]; then
     log "UYARI: IPv6 adresinin ters DNS (PTR) kaydı yok; bazı alıcılar IPv6'dan gelen postayı reddeder"
   fi
@@ -1014,9 +1172,9 @@ step_ctl() {
   log "Komut kuruldu: $APP_NAME (durum, kontrol, dns, baslat, durdur, yeniden, guncelle, log)"
 }
 
-[[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate pm2 nginx ctl | all | mail | https | admin_cert | admin_site"
+[[ $# -ge 1 ]] || die "Adım verin: system node secrets tls postgres valkey env app migrate units nginx ctl | all | mail | https | admin_cert | admin_site"
 steps=("$@")
-[[ "$1" == all ]] && steps=(system node secrets tls postgres valkey env app migrate pm2 nginx ctl)
+[[ "$1" == all ]] && steps=(system node secrets tls postgres valkey env app migrate units nginx ctl)
 for s in "${steps[@]}"; do
   declare -F "step_$s" >/dev/null || die "Bilinmeyen adım: $s"
   log "== $s"

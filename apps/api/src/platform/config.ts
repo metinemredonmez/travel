@@ -293,6 +293,8 @@ export interface WorkerConfig {
   aiReference: AiReferenceConfig;
   /** Medya deposunun kökü (`MEDIA_STORE_DIR`; ADM-03); api-admin ile aynı dizin. */
   mediaStoreDir: string;
+  /** Yüklenen görseli çözen yalıtılmış birimin soketi (`MEDIA_IMAGE_SOCKET`; G-111). null: alt süreç, yalnız local/ci. */
+  mediaImageSocket: string | null;
 }
 
 /**
@@ -311,6 +313,15 @@ function mediaStoreDir(env: NodeJS.ProcessEnv, profile: AppProfile): string {
     if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error('MEDIA_STORE_DIR, ADMIN_STATIC_DIR altında olamaz');
   }
   return dir;
+}
+
+/** staging/prod'da zorunlu: worker, yüklenen görseli kendi yetkileriyle çözmez (FIL-02, EXC-01). */
+function mediaImageSocket(env: NodeJS.ProcessEnv, profile: AppProfile): string | null {
+  const raw = (env.MEDIA_IMAGE_SOCKET ?? '').trim();
+  if (raw === '' && (profile === 'local' || profile === 'ci')) return null;
+  const path = raw === '' ? required(env, 'MEDIA_IMAGE_SOCKET').trim() : raw;
+  if (!isAbsolute(path)) throw new Error('MEDIA_IMAGE_SOCKET mutlak yol olmalı');
+  return path;
 }
 
 /** api: eksik değer süreci durdurmaz, yalnız fotoğrafı kapatır; yanlış değer yine durdurur. */
@@ -729,6 +740,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     routing: routing(env, profile),
     aiReference: aiReference(env, profile),
     mediaStoreDir: mediaStoreDir(env, profile),
+    mediaImageSocket: mediaImageSocket(env, profile),
   };
   requireTransportTls(profile, { DATABASE_URL_WORKER: config.databaseUrl, VALKEY_URL: config.valkeyUrl });
   return config;

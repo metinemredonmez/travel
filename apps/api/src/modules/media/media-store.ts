@@ -96,6 +96,13 @@ function missing(err: unknown): boolean {
   return code === 'ENOENT' || code === 'ELOOP' || code === 'ENOTDIR';
 }
 
+/**
+ * Dizin ve dosya izni: öteki kullanıcılara kapalı; gruba açık (G-111: panel, worker ve api ayrı kullanıcıdır, yüklenen
+ * dosyaları ortak grupla paylaşır). Tek kullanıcılı kurulumda umask (022) gruba yazmayı da kapatır.
+ */
+const DIR_MODE = 0o770;
+const FILE_MODE = 0o660;
+
 export class FileMediaStore implements MediaStore {
   private readonly root: string;
 
@@ -108,12 +115,12 @@ export class FileMediaStore implements MediaStore {
 
   async stage(bucket: Bucket, key: string, source: AsyncIterable<Uint8Array>, maxBytes: number): Promise<StagedFile> {
     const target = this.path(bucket, key);
-    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await mkdir(dirname(target), { recursive: true, mode: DIR_MODE });
     const disk = await statfs(dirname(target));
     if (disk.bavail * disk.bsize < this.minFreeBytes + maxBytes) throw new MediaStoreFullError('media_store_full');
     const partial = `${target}.${randomBytes(8).toString('hex')}${PARTIAL}`;
     const discard = (): Promise<void> => rm(partial, { force: true });
-    const file = await open(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    const file = await open(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, FILE_MODE);
     const hash = createHash('sha256');
     let sizeBytes = 0;
     try {

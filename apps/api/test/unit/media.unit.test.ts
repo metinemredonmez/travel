@@ -85,7 +85,19 @@ test('depo anahtarı: rastgele, veritabanı kısıtına uyar; kalıcı anahtar k
   }
 });
 
-test('depo: akışla yazar, yerine konmadan görünmez; yalnız uygulama kullanıcısı okur', async () => {
+test('depo: ayrı kullanıcıların ortak grubu yazar, öteki kullanıcılar hiçbir şey göremez (umask 0007; G-111, FIL-02)', async (t) => {
+  const old = process.umask(0o007);
+  t.after(() => process.umask(old));
+  const key = newQuarantineKey();
+  const root = join(dir, 'ortak');
+  await (await new FileMediaStore(root, 0).stage('quarantine', key, chunks(Buffer.from('x')), 10)).commit();
+  assert.equal((await stat(join(root, 'quarantine', key))).mode & 0o777, 0o660);
+  assert.equal((await stat(join(root, 'quarantine', key.slice(0, 2)))).mode & 0o777, 0o770);
+});
+
+test('depo: akışla yazar, yerine konmadan görünmez; öteki kullanıcılara kapalıdır', async (t) => {
+  const old = process.umask(0o022);
+  t.after(() => process.umask(old));
   const root = join(dir, 'yaz');
   const store = new FileMediaStore(root, 0);
   const key = newQuarantineKey();
@@ -98,8 +110,9 @@ test('depo: akışla yazar, yerine konmadan görünmez; yalnız uygulama kullan�
   await staged.commit();
   assert.equal((await store.read('quarantine', key, 100))?.toString(), 'birinci ikinci');
   assert.deepEqual(await store.digest('quarantine', key), { sizeBytes: staged.sizeBytes, sha256: staged.sha256 });
-  assert.equal((await stat(join(root, 'quarantine', key))).mode & 0o777, 0o600);
-  assert.equal((await stat(join(root, 'quarantine', key.slice(0, 2)))).mode & 0o777, 0o700);
+  // Tek kullanıcılı kurulum (umask 022): grup yazamaz. Üretimde umask 0007: dosya ortak gruba açık, ötekilere kapalı (G-111).
+  assert.equal((await stat(join(root, 'quarantine', key))).mode & 0o777, 0o640);
+  assert.equal((await stat(join(root, 'quarantine', key.slice(0, 2)))).mode & 0o777, 0o750);
   // Aynı anahtara ikinci yükleme öncekinin yerine geçer; atılan yazma eskisini bozmaz.
   const second = await store.stage('quarantine', key, chunks(Buffer.from('yeni')), 100);
   await second.discard();
@@ -395,4 +408,9 @@ test('MEDIA_STORE_DIR: iki süreçte aynı; mutlak yol, panelin statik dizini d�
   const prod = { ...admin, APP_PROFILE: 'prod', ADMIN_PUBLIC_ORIGIN: 'https://admin.example.com', DATABASE_URL_ADMIN: 'postgres://app_admin@db.internal/db?sslmode=verify-full', VALKEY_URL: 'rediss://valkey.internal' };
   assert.throws(() => loadAdminConfig(prod), /MEDIA_STORE_DIR/);
   assert.equal(loadAdminConfig({ ...prod, MEDIA_STORE_DIR: '/var/lib/ornek/media' }).mediaStoreDir, '/var/lib/ornek/media');
+
+  // Görsel biriminin soketi (G-111): local/ci'de alt süreç; üretimde soketsiz worker başlamaz.
+  assert.equal(loadWorkerConfig(worker).mediaImageSocket, null);
+  assert.equal(loadWorkerConfig({ ...worker, MEDIA_IMAGE_SOCKET: '/run/ornek-image.sock' }).mediaImageSocket, '/run/ornek-image.sock');
+  assert.throws(() => loadWorkerConfig({ ...worker, MEDIA_IMAGE_SOCKET: 'image.sock' }), /MEDIA_IMAGE_SOCKET mutlak/);
 });

@@ -10,7 +10,7 @@ import { MediaSweepHandler } from './media-sweep.handler.js';
 @Module({
   providers: [
     { provide: MEDIA_STORE, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig): MediaStore => new FileMediaStore(c.mediaStoreDir) },
-    MediaImageProcessor,
+    { provide: MediaImageProcessor, inject: [WORKER_CONFIG], useFactory: (c: WorkerConfig) => new MediaImageProcessor(c.mediaImageSocket) },
     MediaProcessHandler,
     MediaSweepHandler,
   ],
