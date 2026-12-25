@@ -2232,14 +2232,14 @@ Sunucu kodu ve veritabanı değişmedi. Ortam: yerel `api-admin`, PostgreSQL ve 
 - **Komut paleti (⌘K):** açık çekmecenin altında kalıyordu; artık üstünde açılır.
 - **Onay kutuları:** tarayıcının mavisiyle çıkıyordu; panelin rengini aldı.
 
-**Testler:** panel 131/131, API birim ve sözleşme 474/474; tip denetimi, lint, sınır denetimi, derleme ve SAST geçti. Tarayıcı turu 15 adım, konsolda beklenmeyen hata yok.
+**Testler:** panel 131/131, API birim ve sözleşme 474/474; tip denetimi, lint, sınır denetimi, derleme ve SAST geçti. Tarayıcı turu 15 adım, konsolda beklenmeyen hata yok. CI koşusu 51757205548 ve CodeQL koşusu 51757205450 geçti (`20bae4c`).
 
 ### Test edilmedi
 
 - Ayrılmış tutarlı bütçe çubuğu tarayıcıda görülmedi (yerelde süren çağrı yok); yalnız birim testinde.
 - Tesisin aktivite, sezon ve iletişim sekmeleri ile partner formu tarayıcıda tek tek denenmedi; aynı ortak formu kullanan birim sekmesi, bağlantı, aday kuralı ve fotoğraf denendi.
 - Gerçek ekran okuyucu; Safari ve Firefox.
-- API entegrasyon ve veritabanı testleri yerelde yeniden koşulmadı, çünkü o kod değişmedi; CI'da koşar.
+- API entegrasyon ve veritabanı testleri yerelde yeniden koşulmadı, çünkü o kod değişmedi; CI'da koştu ve geçti.
 
 ### Kalan
 
