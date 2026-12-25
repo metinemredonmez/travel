@@ -1,14 +1,12 @@
 // Plan hava uyarısı (NOT-J; PRD §11 "Tarih geldi, hava uyarısı"). Saf fonksiyonlar.
-// - Eşikler PRD'deki başlangıç değerleridir (ürün varsayımı, betada ayarlanır; admin ayarı admin aşamasında): günün en
-//   yüksek saatlik rüzgârı ≥ 50 km/sa ya da en yüksek saatlik yağış olasılığı ≥ %70. Resmî meteorolojik uyarı kaynağı
-//   doğrulanmadı; kullanılmıyor.
+// - Eşikler platform/trip-weather.ts'te (B planıyla ortak): günün en yüksek saatlik rüzgârı ≥ 50 km/sa ya da en yüksek
+//   saatlik yağış olasılığı ≥ %70. Resmî meteorolojik uyarı kaynağı doğrulanmadı; kullanılmıyor.
 // - Uyarı kümesi imzası gün ve türlerden (değerlerden değil) üretilir: aynı günler ve türler ertesi gün tekrar
 //   gönderilmez; yeni bir gün ya da tür eklenirse yeniden gönderilir.
 import { createHash } from 'node:crypto';
 import type { WeatherAlertDay } from '../../platform/events.js';
+import { weatherBreach } from '../../platform/trip-weather.js';
 
-export const WEATHER_ALERT_WIND_KMH = 50;
-export const WEATHER_ALERT_PRECIP_PCT = 70;
 /** Olay yükündeki en çok gün (tahmin ufku 16 gün). */
 const MAX_DAYS = 16;
 
@@ -31,10 +29,11 @@ export interface TripWeatherAlert {
 export function weatherAlerts(rows: readonly WeatherWatchRow[]): TripWeatherAlert[] {
   const byTrip = new Map<string, TripWeatherAlert>();
   for (const r of rows) {
+    const over = weatherBreach(r.wind_kmh, r.precip_pct);
+    if (over === null) continue;
     const day: WeatherAlertDay = { date: r.day };
-    if (r.wind_kmh !== null && r.wind_kmh >= WEATHER_ALERT_WIND_KMH) day.windKmh = Math.min(400, Math.round(r.wind_kmh));
-    if (r.precip_pct !== null && r.precip_pct >= WEATHER_ALERT_PRECIP_PCT) day.precipPct = Math.min(100, Math.round(r.precip_pct));
-    if (day.windKmh === undefined && day.precipPct === undefined) continue;
+    if (over.windKmh !== null) day.windKmh = over.windKmh;
+    if (over.precipPct !== null) day.precipPct = over.precipPct;
     const key = `${r.trip_id}:${r.decision_id}`;
     const alert = byTrip.get(key) ?? { tripId: r.trip_id, decisionId: r.decision_id, days: [], signature: '' };
     alert.days.push(day);

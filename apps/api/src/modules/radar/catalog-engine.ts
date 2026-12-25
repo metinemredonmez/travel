@@ -13,8 +13,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Schemas } from '@travel/contract';
 import { holidayPeriodDays } from '../../platform/holidays.js';
+import { weatherBreach } from '../../platform/trip-weather.js';
 import { uuidv7 } from '../../platform/uuidv7.js';
-import { CatalogRadarReads, DISCLAIMER, type RadarCategory, type RadarPlace, type RadarPlaceDetails } from '../catalog/index.js';
+import { CatalogRadarReads, DISCLAIMER, type NatureAlert, type RadarCategory, type RadarPlace, type RadarPlaceDetails } from '../catalog/index.js';
 import { APPROX_FILTER_SLACK, cellFromStored, haversineM, TravelTimes, type TravelTimesResult } from '../geo/index.js';
 import { OutboundLinks, type Prefill } from '../outbound/index.js';
 import {
@@ -51,6 +52,8 @@ import {
   weatherSummary,
 } from './compose.js';
 import type {
+  Alternative,
+  AlternativesInput,
   EngineInput,
   EngineOutput,
   EnginePlan,
@@ -86,6 +89,10 @@ import { MAX_NIGHTS, PRESET_END_HOUR, zonedToUtc } from './time-window.js';
 export const CROW_KM_PER_DRIVE_MINUTE = 1.6;
 /** Bir aramada değerlendirilen en çok ana yer (RES-01: rotalama hedef sınırı 1000'in altında). */
 export const MAX_ANCHORS = 300;
+/** B planı araması (GRP-15; Varsayım): karardaki tesisten kuş uçuşu uzaklık, okunan ve kartı hesaplanan en çok tesis (RES-01). */
+export const BACKUP_RADIUS_KM = 200;
+const BACKUP_POOL = 100;
+const BACKUP_EVALUATIONS = 8;
 /** Kimseye tam uymayan grup aramasında dönen en çok aday (GRP-05 AC4). */
 export const MAJORITY_RESULT_LIMIT = 3;
 /** `memberFit` süre alanlarının üst sınırı (43-openapi MemberFit). */
@@ -143,6 +150,9 @@ interface Context {
 }
 
 type MemberFit = Schemas['MemberFit'];
+
+/** B planında elenen gün: plan uyarı eşiğini aşan ya da kartta uyarı veren hava. */
+const isBadWeather = (d: Schemas['WeatherDay']): boolean => d.alerts.length > 0 || weatherBreach(d.windKph, d.precipProbabilityPct) !== null;
 
 /** Yarıdan fazlası ya da herkes (tek katılımcıda ikisi aynı). */
 const majority = (fit: number, total: number): boolean => fit === total || fit * 2 > total;
@@ -218,7 +228,10 @@ export class CatalogRadarEngine implements RadarEngine {
     // 5. Sıralama ve bileşim.
     const ranked = rerank(ctx.ranking, evaluated, majorityOnly ? Math.min(MAJORITY_RESULT_LIMIT, input.resultLimit) : input.resultLimit);
     const linkEntries = ranked.flatMap((r, i) => this.linkEntries(ctx, i, r.item));
-    const links = await this.links.forPlans(linkEntries);
+    const [links, alerts] = await Promise.all([
+      this.links.forPlans(linkEntries),
+      this.catalog.natureAlerts(ranked.map((r) => r.item.s.place.id), { from: ctx.startDay, to: ctx.endDay }),
+    ]);
     const plans: EnginePlan[] = ranked.map((r, i) => {
       const e = r.item;
       const reasons = buildReasons({
@@ -244,6 +257,7 @@ export class CatalogRadarEngine implements RadarEngine {
         reasons: reasons.map((x) => ({ component: x.component, text: reasonText(x) })),
         region: { id: e.s.place.regionId, name: regionName.get(e.s.place.regionId) ?? '' },
         outboundLinks: mergeLinks(i, e, links),
+        natureAlerts: alerts.get(e.s.place.id) ?? [],
       });
       return { suggestion, placeId: e.s.place.id, districtId: e.s.place.districtId, reasons };
     });
@@ -362,6 +376,46 @@ export class CatalogRadarEngine implements RadarEngine {
       weather,
       conflicts,
     };
+  }
+
+  async alternatives(input: AlternativesInput): Promise<Alternative[]> {
+    const { startDate, endDate } = input.dates;
+    const current = await this.catalog.placeById(input.placeId, POLL_PLACE_CATEGORIES);
+    const origin = input.members.find((m) => m.origin !== null)?.origin ?? null;
+    const center = current ? { lat: current.lat, lon: current.lon } : origin ? cellFromStored(origin.cellStored) : null;
+    if (center === null) return [];
+    const overnight = startDate !== endDate;
+    const category: RadarCategory = current?.category ?? (overnight ? 'accommodation' : 'activity');
+    const near = (
+      await this.catalog.placesWithin({ ...center, radiusM: BACKUP_RADIUS_KM * 1000, categories: [category], regionIds: [], limit: BACKUP_POOL })
+    ).filter((p) => p.id !== input.placeId);
+    if (near.length === 0) return [];
+    const alerts = await this.catalog.natureAlerts(near.map((p) => p.id), { from: startDate, to: endDate });
+    const calm = near.filter((p) => !(alerts.get(p.id) ?? []).some((a) => a.severity !== 'info'));
+
+    const evaluated: { a: Alternative; order: number }[] = [];
+    const today = localDate(Date.now());
+    const cells = new Map<string, boolean>();
+    for (const place of calm) {
+      if (evaluated.length >= BACKUP_EVALUATIONS) break;
+      // Hava hücre başına bir kez okunur. Tahmin yoksa tesis elenmez: bilinmeyen hava kötü hava değildir, kartta yazar.
+      const cell = `${place.weatherCell.latE1}:${place.weatherCell.lonE1}`;
+      let bad = cells.get(cell);
+      if (bad === undefined) {
+        const forecast = await this.forecasts.forCell(place.weatherCell).catch(() => null);
+        bad = weatherSummary(assessWindow(forecast, startDate, endDate, today)).days.some(isBadWeather);
+        cells.set(cell, bad);
+      }
+      if (bad) continue;
+      const evaluation = await this.evaluatePlace({ placeId: place.id, members: input.members, dates: input.dates, headcount: input.headcount });
+      if (!evaluation || evaluation.conflicts.some((c) => c.code === 'closed' || c.code === 'capacity')) continue;
+      evaluated.push({ a: { evaluation, distanceKm: Math.round((place.crowM ?? 0) / 1000) }, order: evaluated.length });
+    }
+    const against = (e: PlaceEvaluation) => e.conflicts.reduce((n, c) => n + (c.memberCount ?? 0), 0);
+    return evaluated
+      .sort((x, y) => against(x.a.evaluation) - against(y.a.evaluation) || x.order - y.order)
+      .slice(0, input.limit)
+      .map((x) => x.a);
   }
 
   private async holidayDays(): Promise<Set<string>> {
@@ -684,9 +738,12 @@ export class CatalogRadarEngine implements RadarEngine {
   private compose(
     ctx: Context,
     e: Evaluated,
-    head: Pick<Schemas['PlanSuggestion'], 'id' | 'rank' | 'score' | 'scoreBreakdown' | 'reasons' | 'region' | 'outboundLinks'>,
+    given: Pick<Schemas['PlanSuggestion'], 'id' | 'rank' | 'score' | 'scoreBreakdown' | 'reasons' | 'region' | 'outboundLinks'> & {
+      natureAlerts: readonly NatureAlert[];
+    },
   ): Schemas['PlanSuggestion'] {
     const { q } = ctx;
+    const { natureAlerts, ...head } = given;
     const stay = e.s.stay;
     const nearby = (n: NearbyPick): Schemas['NearbyComponent'] => ({
       place: n.details.card,
@@ -728,6 +785,7 @@ export class CatalogRadarEngine implements RadarEngine {
       weather: weatherSummary(e.weather),
       cost: e.cost.cost,
       warnings: buildWarnings({
+        natureAlerts,
         petUnverified: e.s.petUnverified,
         openingUnverified: e.s.openingUnverified,
         cost: e.cost,

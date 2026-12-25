@@ -13,14 +13,14 @@ export type IntegrationTab = (typeof INTEGRATION_TABS)[number];
 export type IntegrationId = IntegrationStatus['integration'];
 export type ManageTarget = keyof Texts['status']['manage'];
 export const GROUPS: readonly { id: keyof Texts['status']['groups']; items: readonly IntegrationId[] }[] = [
-  { id: 'data', items: ['weather', 'routing', 'offers'] },
+  { id: 'data', items: ['weather', 'earthquakes', 'routing', 'offers'] },
   { id: 'sending', items: ['email', 'sms', 'push', 'iys'] },
   { id: 'login', items: ['captcha', 'site_google', 'site_apple', 'admin_google', 'admin_apple', 'admin_sso'] },
 ];
 export const MANAGE_HREF: Record<ManageTarget, string> = { providers: '/saglayicilar', login: '/entegrasyonlar#giris', deliveries: '/gonderimler', system: '/sistem' };
 /** Bağlantının yönetildiği ekran; sunucu ayarından gelenlerin panelde ekranı yoktur. */
 export const MANAGED_IN: Partial<Record<IntegrationId, ManageTarget>> = {
-  offers: 'providers', sms: 'login', admin_google: 'login', admin_apple: 'login', email: 'deliveries', push: 'deliveries', iys: 'deliveries', weather: 'system', routing: 'system',
+  offers: 'providers', sms: 'login', admin_google: 'login', admin_apple: 'login', email: 'deliveries', push: 'deliveries', iys: 'deliveries', weather: 'system', earthquakes: 'system', routing: 'system',
 };
 
 export const STATE_TONE: Record<IntegrationStatus['state'], Tone> = { ok: 'pos', failing: 'neg', down: 'neg', idle: 'neutral', off: 'neutral', unknown: 'warn' };
@@ -29,7 +29,7 @@ export const isOn = (i: Pick<IntegrationStatus, 'mode'>): boolean => i.mode === 
 
 /** Sağlayıcının kendi adı; çevrilmez. */
 export const PROVIDER_NAMES: Record<string, string> = {
-  open_meteo: 'Open-Meteo', valhalla: 'Valhalla', viator: 'Viator', netgsm: 'NetGSM', iletimerkezi: 'İleti Merkezi', turnstile: 'Cloudflare Turnstile', hcaptcha: 'hCaptcha', google: 'Google', apple: 'Apple', oidc: 'OpenID Connect',
+  open_meteo: 'Open-Meteo', emsc: 'EMSC SeismicPortal', valhalla: 'Valhalla', viator: 'Viator', netgsm: 'NetGSM', iletimerkezi: 'İleti Merkezi', turnstile: 'Cloudflare Turnstile', hcaptcha: 'hCaptcha', google: 'Google', apple: 'Apple', oidc: 'OpenID Connect',
 };
 export function providerName(t: Pick<Texts, 'providers'>, code: string): string {
   if (Object.hasOwn(t.providers, code)) return t.providers[code] as string;

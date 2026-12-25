@@ -412,6 +412,8 @@ EMAIL_ADDRESS_HMAC_KEY=$(secret EMAIL_ADDRESS_HMAC_KEY)
 INTEGRATION_SECRET_KEK=$(secret INTEGRATION_SECRET_KEK)
 INTEGRATION_SECRET_KEK_VERSION=1
 WEATHER_PROVIDER=disabled
+# Deprem uyarıları (WX-02): `emsc` yapılınca EMSC SeismicPortal'dan alınır; anahtar istemez.
+EARTHQUAKE_PROVIDER=disabled
 ROUTING_PROVIDER=disabled
 # Panelden yüklenen dosyaların deposu (ADM-03); admin.env'deki ile aynı dizin. Worker görselleri burada tarar.
 MEDIA_STORE_DIR=$MEDIA_DIR

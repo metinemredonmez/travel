@@ -492,6 +492,8 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
       'trip-lifecycle',
       'trip-weather-alert',
       'trip-booking-reminder',
+      'nature-earthquakes',
+      'trip-nature-alert',
       'account-purge',
       'trip-purge',
       'iys-sync',
@@ -555,7 +557,7 @@ test('zamanlanmış iş mutabakatı: koddaki tanım kurulur, kodda olmayan zaman
     const digest = await (await queues.queue('notification-digest')).getJobSchedulers(0, -1);
     assert.deepEqual(digest.map((s) => [s.key, s.pattern, s.tz]), [['notification-digest', '0 19 * * *', 'Europe/Istanbul']]);
     // Zamanlanmış bildirimler (NOT-J): oylamanın son 24 saati 5 dakikada bir, yaşam döngüsü saatlik, hava uyarısı 08:00; kapora ve iptal son günü 09:05 (G-12).
-    for (const [queue, pattern] of [['poll-reminder', '*/5 * * * *'], ['trip-lifecycle', '25 * * * *'], ['trip-weather-alert', '0 8 * * *'], ['trip-booking-reminder', '5 9 * * *']] as const) {
+    for (const [queue, pattern] of [['poll-reminder', '*/5 * * * *'], ['trip-lifecycle', '25 * * * *'], ['trip-weather-alert', '0 8 * * *'], ['trip-booking-reminder', '5 9 * * *'], ['nature-earthquakes', '7,37 * * * *'], ['trip-nature-alert', '12 8-21 * * *']] as const) {
       const found = await (await queues.queue(queue)).getJobSchedulers(0, -1);
       assert.deepEqual(found.map((s) => [s.key, s.pattern, s.tz]), [[queue, pattern, 'Europe/Istanbul']]);
     }

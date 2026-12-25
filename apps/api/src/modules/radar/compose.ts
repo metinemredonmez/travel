@@ -332,6 +332,8 @@ export function buildWarnings(o: {
   overBudgetPct: number | null;
   firstLead: number;
   horizonLastLead: number;
+  /** Plan günlerinde tesisin yerini ilgilendiren doğa uyarıları (WX-02). */
+  natureAlerts?: readonly Pick<Schemas['NatureAlert'], 'severity' | 'title' | 'source'>[];
   /** Grup radarı: menzili dışında kalan katılımcı sayısı (GRP-05 AC4). */
   outOfRangeMembers?: number;
   /** Grup radarı: bütçe grubun en düşük sınırıdır; aşım oranı yazılmaz (tutar sızmasın; GRP-05 AC2). */
@@ -341,6 +343,8 @@ export function buildWarnings(o: {
   const add = (code: Warning['code'], severity: Warning['severity'], message: string) => out.push({ code, severity, message });
   if (o.outOfRangeMembers) add('out_of_range_for_members', 'warning', `${o.outOfRangeMembers} kişi için menzil dışında.`);
   const alerts = new Set(o.weather.days.flatMap((d) => (d.hours ? summarizeDay(d.date, d.hours).alerts : [])));
+  // Doğa uyarısı (WX-02): başlık ve kaynak uyarının kendisinden; plan elenmez, karar kişinindir.
+  for (const a of o.natureAlerts ?? []) add('nature_alert', a.severity, `${a.title} (${a.source}).`);
   if (alerts.has('thunderstorm')) add('storm', 'critical', 'Gök gürültülü fırtına bekleniyor.');
   if (alerts.has('heavy_rain')) add('heavy_rain', 'warning', 'Kuvvetli yağış bekleniyor.');
   if (alerts.has('strong_wind')) add('strong_wind', 'warning', 'Kuvvetli rüzgâr bekleniyor.');
@@ -375,6 +379,7 @@ function priceWarning(anchorHidden: boolean, oldestDays: number | null): Warning
 /** Fiyat uyarısının listedeki yeri: hava ve bütçe uyarılarından sonra (buildWarnings sırası). */
 const BEFORE_PRICE: ReadonlySet<Warning['code']> = new Set([
   'out_of_range_for_members',
+  'nature_alert',
   'storm',
   'heavy_rain',
   'strong_wind',

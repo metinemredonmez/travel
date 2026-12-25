@@ -534,6 +534,23 @@ export interface Database {
     deposit_due_days: number | null;
     free_cancellation_days: number | null;
   };
+  /** Yayındaki tesisi ilgilendiren, süresi geçmemiş doğa uyarıları (0086, WX-02). */
+  'catalog.v_place_nature_alert': {
+    id: string;
+    place_id: string;
+    kind: 'forest_ban' | 'fire_risk' | 'protected_area' | 'road_closed' | 'earthquake';
+    severity: 'info' | 'warning' | 'critical';
+    title: string;
+    detail: string | null;
+    /** date: `YYYY-MM-DD`. */
+    starts_on: string;
+    ends_on: string;
+    source: string;
+    source_url: string | null;
+    /** numeric: ondalık metin. */
+    magnitude: string | null;
+    occurred_at: Date | null;
+  };
   'catalog.v_published_unit': {
     id: string;
     place_id: string;
@@ -976,6 +993,9 @@ export interface Database {
     closed_by: Generated<'member' | 'system' | 'decision' | null>;
     closed_by_member_id: Generated<string | null>;
     created_by_member_id: string;
+    /** B planı oylaması (0086, GRP-15): yeniden açılan karar ve neden; ikisi birlikte. */
+    backup_decision_id: Generated<string | null>;
+    backup_reason: Generated<'weather' | 'nature' | 'place_unlisted' | 'other' | null>;
     created_at: Generated<Date>;
     version: Generated<number>;
   };

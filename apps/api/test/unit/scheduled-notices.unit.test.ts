@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TEXTS } from '../../src/modules/notifications/notice-text.js';
-import { WEATHER_ALERT_PRECIP_PCT, WEATHER_ALERT_WIND_KMH, weatherAlerts } from '../../src/modules/trips/weather-alert.js';
+import { weatherAlerts } from '../../src/modules/trips/weather-alert.js';
 import { validateEventPayload } from '../../src/platform/events.js';
+import { WEATHER_ALERT_PRECIP_PCT, WEATHER_ALERT_WIND_KMH } from '../../src/platform/trip-weather.js';
 
 const TRIP = '0190a000-0000-7000-8000-000000000005';
 const TRIP2 = '0190a000-0000-7000-8000-000000000015';

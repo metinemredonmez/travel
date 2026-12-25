@@ -123,6 +123,7 @@ const NOTICE_SUBJECTS: Record<string, string> = {
   place_relisted: 'Karardaki tesis yeniden yayında',
   weather_alert: 'Hava uyarısı',
   booking_deadline: 'Rezervasyon için son günler',
+  nature_alert: 'Doğa uyarısı',
 };
 
 const NOTICE_FOOTER = [

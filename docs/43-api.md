@@ -1879,6 +1879,7 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 | `trip-lifecycle` | Saatlik (:25) | `decided → completed` (bitiş gününün 23:59'u + 24 saat; `trip.completed`); `completed → archived` (+90 gün); son tarih adayı 7 günden eski, karar yok (`trip.dates_passed`) | Tamamlanınca bütün üyelere, "tarih adayları geçti" organizatörlere `trip_reminder`; yalnız uygulama içi |
 | `trip-weather-alert` | Her gün 08:00 | Başlangıcına 0–3 gün kalan kilitli planlar; kararın tesis hücresindeki taze tahminden plan günlerinde rüzgâr ≥ 50 km/sa ya da yağış olasılığı ≥ %70 (`trip.weather_alert`) | Bütün üyelere `weather_alert`; e-posta doğrulanmış adrese |
 | `trip-booking-reminder` (25.12.2026) | Her gün 09:05 | Son güne 0–2 gün kalan kapora (rezervasyon başlamadıysa) ve ücretsiz iptal günü (`trip.booking_deadline`) | Rezervasyon sorumlusuna, yoksa organizatörlere `booking_deadline`; e-posta doğrulanmış adrese |
+| `trip-nature-alert` (25.12.2026) | 08–21 arası saatlik (:12) | Girişine 0–7 gün kalan ya da süren kilitli planlar; karar günleriyle çakışan, bilgi düzeyinin üstündeki doğa uyarısı; karar ve uyarı başına bir kez (`trip.nature_alert`) | Bütün üyelere `nature_alert`; e-posta doğrulanmış adrese |
 
 **Doğrulanmış (testle):**
 
@@ -1985,6 +1986,16 @@ Kayıt ve yenileme uçlarında alan hataları ötekilerle aynı biçimde `422 va
 **Açık soru (NOT-01):**
 
 - Organizatör katılım bildirimlerini tek tek mi, günlük özet olarak mı almak ister? PRD e-postada günlük özet diyor; uygulama içinde şimdilik tek tek.
+
+**Uygulama notu (25.12.2026, WX-02 ve GRP-15; migration 0086):**
+
+- **Doğa uyarıları.** `listPlaceNatureAlerts` (`GET /v1/places/{placeId}/nature-alerts`, kimliksiz, 5 dakika önbellek): yayındaki tesisin etkin uyarıları, önem sırasıyla en çok 20. Yayında olmayan tesis 404. `Trip.natureAlerts` kararın günleriyle çakışanlardır; Radar planında uyarı kodu `nature_alert`.
+- **B planı önerisi.** `getBackupPlan` (`GET /v1/trips/{tripId}/backup-plan`, organizatörler): bozulanlar, eşiği aşan günler, doğa uyarıları ve en çok üç yer. Okuma hiçbir şeyi değiştirmez. Kararı kilitli olmayan planda 409.
+- **B planı oylaması.** `openBackupPoll` (`POST /v1/trips/{tripId}/backup-poll`, organizatörler): karar kapanır, plan yeniden açılır, plan oylaması açılır; hepsi tek transaction. Bayat sürüm ve gezi günü başlamış plan 409. Aynı anda iki istekten biri kazanır. `trip.reopened` yazılmaz: üyeye yalnız `poll_opened` gider ve nedenini söyler.
+- **Panel.** `adminListNatureAlerts`, `adminCreateNatureAlert`, `adminUpdateNatureAlert` (okuma: ops_editor, ops_verifier, admin; yazma: ops_editor, admin). Depremin yalnız durumu değişir.
+- **Doğrulanmış (testle, yerel):** `backup-plans.int` (5), `admin-nature-alerts.int` (2), `notifications.int` (doğa uyarısı ve B planı bildirimi), `security-matrix.int`, `unit/nature-alerts.unit` (8); veritabanında 0086 testi. EMSC'nin yanıt biçimi canlı adresten bir kez okundu (25.12.2026); testler dışarı çıkmaz.
+- **Varsayım:** deprem eşikleri (M4,5 / 5,5 / 6,5 → 50 / 100 / 200 km; 3 / 7 / 14 gün), B planı yarıçapı 200 km, varsayılan oylama süresi 24 saat.
+- **Yarım:** site ekranları (tesis sayfasında uyarı W-3, planda B planı W-4). Yangın riski otomatik değil: EFFIS nokta sorgusu değer döndürmüyor.
 
 **Uygulama notu (25.12.2026, RAD-13 ve GRP-16; migration 0085):**
 

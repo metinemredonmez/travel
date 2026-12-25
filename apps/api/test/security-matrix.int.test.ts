@@ -624,9 +624,12 @@ test('AZ-01 olumlu kontrol: meşru taraf her plan kapsamlı uçta beklenen yanı
   // (payouts.int): burada girilmediği için tasarım gereği 404; aynı satırın sahipliği yukarıda doğrulandı.
   const reads = list.filter((x) => x.method === 'GET' && !x.path.endsWith('/payout-info'));
   assert.ok(reads.length >= 11, `okuma ucu ${reads.length}`);
-  // Takvim yalnız `decided` ya da `completed` planda (x-trip-states); taslak planda üyeye durum kapısı 409 döner,
-  // dışarıdakine 404 (aşağıdaki BOLA testi). 200 yolu calendar.int'te.
-  const STATE_GATED: Record<string, string> = { 'GET /v1/trips/{tripId}/calendar.ics': 'invalid-state' };
+  // Takvim ve B planı yalnız kararı kilitli planda (x-trip-states); taslak planda üyeye durum kapısı 409 döner, dışarıdakine 404
+  // (aşağıdaki BOLA testi). 200 yolları calendar.int ve backup-plans.int'te.
+  const STATE_GATED: Record<string, string> = {
+    'GET /v1/trips/{tripId}/calendar.ics': 'invalid-state',
+    'GET /v1/trips/{tripId}/backup-plan': 'invalid-state',
+  };
   const failures: string[] = [];
   for (const r of reads) {
     const want = success(r);

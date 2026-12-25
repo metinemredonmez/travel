@@ -2,7 +2,7 @@
 // - Başlık planın adıdır; metin tek satır ve en çok 300 karakterdir (veritabanı kısıtı).
 // - Dil kuralı (İL-03): "öde", "bakiye", "cüzdan" yok; transferler "gönderdi / aldı" diye anlatılır.
 // - Kullanıcı metni (harcama açıklaması) kısaltılır; IBAN ve e-posta biçimleri temizlenir (LOG-02).
-import type { WeatherAlertDay } from '../../platform/events.js';
+import type { BackupReason, WeatherAlertDay } from '../../platform/events.js';
 import { scrubText } from '../../platform/redaction.js';
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -72,12 +72,22 @@ export type NoticeType =
   | 'weather_alert'
   | 'trip_reminder'
   | 'booking_deadline'
+  | 'nature_alert'
   | 'trip_deleted'
   | 'report_reviewed';
 
+const BACKUP_WHY: Record<BackupReason, string> = {
+  weather: 'Plan günlerinde hava bozuyor',
+  nature: 'Plan günleri için doğa uyarısı var',
+  place_unlisted: 'Karardaki tesis artık listelenmiyor',
+  other: 'Karar yeniden açıldı',
+};
+
 export const TEXTS = {
   memberJoined: (name: string) => body(`${snippet(name, 40)} plana katıldı.`),
-  pollOpened: (pollType: string) => body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması açıldı. Oyunu ver.`),
+  /** B planı oylamasında (GRP-15) neyin bozulduğu da yazılır; karar bu bildirimle birlikte yeniden açılmıştır. */
+  pollOpened: (pollType: string, backup?: BackupReason) =>
+    body(backup === undefined ? `${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması açıldı. Oyunu ver.` : `${BACKUP_WHY[backup]}: aynı günler için B planı oylaması açıldı. Oyunu ver.`),
   pollClosed: (pollType: string) => body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması kapandı.`),
   pollClosingSoon: (pollType: string, closesAt: Date) =>
     body(`${pollType === 'date' ? 'Tarih' : 'Plan'} oylaması kapanmak üzere (son: ${moment(closesAt)}). Oyunu ver.`),
@@ -108,6 +118,9 @@ export const TEXTS = {
     const more = days.length > WEATHER_DAYS_SHOWN ? ` ve ${days.length - WEATHER_DAYS_SHOWN} gün daha` : '';
     return body(`Hava uyarısı — ${parts.join('; ')}${more}. Hazırlığını buna göre yap.`);
   },
+  /** Doğa uyarısı (WX-02): başlık ve kaynak uyarının kendisinden; yönlendirme genel, talimat kaynağındadır. */
+  natureAlert: (alertTitle: string, source: string, place: string | null) =>
+    body(`${place ? `${snippet(place, 60)}: ` : ''}${snippet(alertTitle, 120)}. Kaynak: ${snippet(source, 60)}. Gitmeden önce resmî duyuruyu kontrol et.`),
   /** Kapora ya da ücretsiz iptalin son günleri (G-12); platform rezervasyon yapmaz, tesisin kendi koşulu geçerlidir. */
   bookingDeadline: (kind: 'deposit' | 'cancellation', dueOn: string, place: string | null, depositPercent: number | null) => {
     const day = dateLabel(dueOn, dueOn);
@@ -153,5 +166,6 @@ export const PUSH_TEXTS: Readonly<Partial<Record<NoticeType, { title: string; bo
   transfer_confirmed: { title: 'Ödeme onaylandı', body: 'Gönderdiğin ödeme alındı olarak onaylandı.' },
   transfer_disputed: { title: 'Ödeme alınmadı', body: 'Gönderdiğin bir ödeme için "almadım" bildirildi.' },
   booking_deadline: { title: 'Rezervasyon hatırlatması', body: 'Planındaki rezervasyon için son günler. Ayrıntı uygulamada.' },
+  nature_alert: { title: 'Doğa uyarısı', body: 'Planının yeri için bir doğa uyarısı var. Ayrıntı uygulamada.' },
   weather_alert: { title: 'Hava uyarısı', body: 'Planının günleri için hava uyarısı var. Ayrıntı uygulamada.' },
 };

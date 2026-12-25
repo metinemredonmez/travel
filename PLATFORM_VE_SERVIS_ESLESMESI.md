@@ -50,6 +50,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | RAD-11 Kayıtlı arama | C | Kısmen (arama kaydı, 30 gün) | Var (`radar-retention`) | — | — | Yok | Yok | — |
 | RAD-12 Sürpriz yap | C | Yok | — | — | — | Yok | Yok | — |
 | RAD-13 Uzun hafta sonu ve bayram takvimi | S | Var (25.12.2026) | `ai-reference` paketinde | Tatil adları (Var) | Tatil takvimi A-24 (Var) | Yok (W-2) | Yok | API, AI ve panel var |
+| WX-02 Doğa uyarıları | S | Var (25.12.2026) | Var (`nature-earthquakes`, `trip-nature-alert`) | — | Doğa uyarıları A-25 (Var) | Yok (W-3, W-4) | Yok | API ve panel var |
 | PLC-01, 02 Tesis kartı | M | Var | Var (`license-expiry`) | — | Katalog (Sözleşmede) | Kısmen | Yok | API ve web var |
 | PLC-03 İletişim ve `/r` | M | Var | — | — | Dış bağlantı (Var, 24.12.2026) | Yok (K-03) | Yok | API var |
 | PLC-04 "Bu bilgi yanlış" | M | Var | Var (`report-alert`, `report-sla-watch`, sonuç bildirimi; 24.12.2026) | — | Bildirim kuyruğu (Var; 24.12.2026) | Yok | Yok | API var |
@@ -59,6 +60,7 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | GRP-01…14 Grup planı | M/S | Var | Var (`poll-close`, `poll-reminder`, `trip-lifecycle`, `trip-place-listing`, `trip-weather-alert`, `trip-purge`) | AI-04 ile | Destek plan görünümü (Sözleşmede) | Yok | Yok | API var |
 | GRP-12 Paylaşım kartı | M | Var (OG çizimi; 18.12.2026 BE-A G-03: oylama durumu, kararda katılım sayısı, davet yanıtında `ogImageUrl`) | — | — | — | Yok (`/j` 404) | Yok | API var |
 | GRP-16 Rezervasyon durumu ve son günler | S | Var (25.12.2026) | Var (`trip-booking-reminder`) | — | Destek plan kartında durum ve günler | Yok (W-4) | Yok | API ve panel var |
+| GRP-15 Hava bozulunca B planı | S | Var (25.12.2026) | Bildirim (`notify-fanout`) | — | — (plan içi iş; bilerek panel dışı) | Yok (W-4) | Yok | API var |
 | LED-01…06 Masraf defteri (LED-06: birden fazla ödeyen) | M/S/C | Var (LED-04 bayrak kapalı) | — | — | — | Yok | Yok | API var |
 | LED-07 Uygulamasız üyenin borç bağlantısı | S | Var (25.12.2026) | Saklama adımı | — | Kapatma, sayı, güvenlik olayı | Yok (W-5) | — | API ve panel var |
 | ACC-01 E-posta kodu | M | Var | Var (`email-send`, `email-sweep`) | — | E-posta kutusu (Yok) | Kısmen | Yok | API ve web var |
@@ -168,6 +170,8 @@ Ayrıca API ile ekran eşleşmesini, arka plan işlerinin panelde görünürlü�
 | `trip-lifecycle` | Saatlik | Plan durumunu ilerletir | A-14 | Sonuç |
 | `trip-weather-alert` | 08:00 | Hava uyarısı | A-19 | Sonuç |
 | `trip-booking-reminder` | 09:05 | Kapora ve ücretsiz iptal hatırlatması | A-14; ileti A-19 | Sonuç |
+| `nature-earthquakes` | 30 dakikada bir | Deprem kaydı (EMSC) | A-14, A-16; sonuç A-25 | Sonuç |
+| `trip-nature-alert` | 08–21 saatlik | Doğa uyarısı bildirimi | A-14; ileti A-19 | Sonuç |
 | `trip-purge` | 03:50 | Süresi geçen planı siler | A-14 | Sonuç |
 | `account-purge` | Saatlik | 14 günü dolan hesabı siler | A-14; silinme tarihi A-08 hesap kartında | Sonuç |
 | `account-deletion-notice` | Olayla | Destekten silinmesi planlanan hesabın sahibine e-posta | A-14; ileti A-19 | Yeniden dene |
@@ -239,6 +243,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Dış bağlantı ve affiliate (A-13) | Bağlantı yazar, alan adı ister | Bağlantı yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama) | — | — | Partner yazar; alan adını onaylar, reddeder, iptal eder (iptal yeniden doğrulama); bağlantıyı okur. İsteyen kendi isteğini onaylayamaz |
 | Aday tesisler (A-22) | Kural yazar ve çalıştırır; adayı taslağa dönüştürür, reddeder, geri alır | Görür | — | — | Kural yazar ve çalıştırır; adayı görür |
 | Tatil takvimi (A-24) | Ekler, düzeltir, iptal eder | Okur | — | — | Ekler, düzeltir, iptal eder |
+| Doğa uyarıları (A-25) | Ekler, düzeltir, kaldırır | Okur | — | — | Ekler, düzeltir, kaldırır |
 | Sağlayıcılar (A-23) | Ürün arar, bağlar, kaldırır; fiyata bakar | Ürün arar, bağlar, kaldırır; fiyata bakar | — | — | Ayarı ve anahtarı yazar (yeniden doğrulama), bağlantıyı dener, ürün arar; bağlamaz |
 | Sistem, AI, entegrasyon, gönderimler (A-14…A-20) | — | — | — | Gönderim durumunu görür (alıcı maskeli) | Yazar |
 | Denetim kaydı (A-17) | Kendi kaydı (`adminListMyAuditLogs`) | Kendi kaydı | Kendi kaydı | Kendi kaydı | Hepsi; sorgu ve ayrıntı görüntüleme de kayda yazılır |
@@ -297,8 +302,8 @@ Hepsine erişim 18.12.2026. Kaynaklar ve ayrıntı: [DUNYA_ORNEKLERI_VE_RAKIP_AN
 | OpenFreeMap | Harita karosu (RAD-10) | Anahtarsız, ticari kullanım serbest, atıf zorunlu, SLA yok; 17.12.2026 koşullarında çevrimdışı indirme sınırı var (**doğrulanacak**) | Web, mobil | Yok |
 | Tatil takvimi (kendi tablomuz; panelden) | Bayram ve köprü (A-02) | Kanun metni ve Diyanet takvimi elle girilir; dış servis yok | Backend, AI, yönetim | Var (25.12.2026, A-24) |
 | suncalc (BSD-2) | Gün doğumu ve batımı (A-18) | Açık | Backend | Yok |
-| EFFIS (CC BY 4.0), NASA FIRMS (anahtar ve kota) | Yangın (A-15) | Açık; atıf | Arka servis | Yok |
-| EMSC FDSN (CC BY 4.0) | Deprem (A-15) | Açık | Arka servis | Yok |
+| EFFIS (CC BY 4.0), NASA FIRMS (anahtar ve kota) | Yangın (A-15) | Açık; atıf. EFFIS nokta sorgusu değer döndürmüyor (25.12.2026 denendi) | Arka servis | Yok; uyarı panelden elle girilir |
+| EMSC FDSN (CC BY 4.0) | Deprem (A-15) | Açık; atıf zorunlu | Arka servis | Var (25.12.2026); varsayılan kapalı, `EARTHQUAKE_PROVIDER=emsc` ile açılır |
 | AFAD | Deprem ve afet | Ticari gösterim izin ister **[HUKUK-UZMAN]** | — | Kullanılmamalı (izin yoksa) |
 | Orman giriş yasakları | A-15 | Valilik duyuruları; API yok, elle girilir | Yönetim | Yok |
 | DKMP giriş ücreti | A-15 | Resmî Gazete 19.03.2026; çevrimiçi bilet yok | Yönetim (elle) | Yok |

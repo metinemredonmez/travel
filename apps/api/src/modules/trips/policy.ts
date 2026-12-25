@@ -107,6 +107,9 @@ export const OPERATION_ACTIONS: Record<string, readonly (TripAction | 'self')[]>
   // Rezervasyonun durumu ve son günleri (G-12): organizatörler ya da planın rezervasyon sorumlusu; koşul serviste ve satır
   // politikasında.
   putTripBooking: ['self'],
+  // B planı (GRP-15): kararı yeniden açmak ve oylama başlatmak aynı yetki.
+  getBackupPlan: ['poll.close_decision'],
+  openBackupPoll: ['poll.close_decision'],
   getCostEstimate: ['trip.view'],
   putCostAllocation: ['trip.edit'],
   createCostManualItem: ['trip.edit'],

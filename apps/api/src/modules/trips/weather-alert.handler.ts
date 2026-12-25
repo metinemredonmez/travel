@@ -8,8 +8,9 @@ import { sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import { Outbox } from '../../platform/outbox.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { WEATHER_ALERT_PRECIP_PCT, WEATHER_ALERT_WIND_KMH } from '../../platform/trip-weather.js';
 import { type JobHandler, JobRegistry } from '../../platform/worker/jobs.js';
-import { WEATHER_ALERT_PRECIP_PCT, WEATHER_ALERT_WIND_KMH, type WeatherWatchRow, weatherAlerts } from './weather-alert.js';
+import { type WeatherWatchRow, weatherAlerts } from './weather-alert.js';
 
 @Injectable()
 export class TripWeatherAlertHandler implements JobHandler<'trip-weather-alert'>, OnModuleInit {

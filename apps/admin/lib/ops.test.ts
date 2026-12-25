@@ -15,6 +15,7 @@ test('zamanlama kalıbı okunur metne çevrilir, tanınmayan kalıp olduğu gibi
   assert.equal(tr('* * * * *'), 'Her dakika');
   assert.equal(tr('*/15 * * * *'), '15 dakikada bir');
   assert.equal(tr('5 * * * *'), 'Saatte bir (:05)');
+  assert.equal(tr('7,37 * * * *'), '30 dakikada bir');
   assert.equal(tr('20 */3 * * *'), '3 saatte bir (:20)');
   assert.equal(tr('0 19 * * *'), 'Her gün 19:00');
   assert.equal(tr('10 1-6 * * *'), 'Her gün 01:10–06:10, saatte bir');

@@ -106,8 +106,26 @@ export interface PlaceEvaluation {
   conflicts: PlaceConflict[];
 }
 
+/** B planı araması (GRP-15): karardaki tesisin yerine aynı günler için başka tesisler. */
+export interface AlternativesInput extends Omit<PlaceEvaluationInput, 'dates'> {
+  dates: { startDate: string; endDate: string };
+  /** En çok kaç seçenek. */
+  limit: number;
+}
+
+export interface Alternative {
+  evaluation: PlaceEvaluation;
+  /** Aramanın merkezine kuş uçuşu uzaklık. */
+  distanceKm: number;
+}
+
 export interface RadarEngine {
   run(input: EngineInput): Promise<EngineOutput>;
+  /**
+   * Aynı türde, yayında, o günlerde hava ve doğa uyarısı olmayan, açık ve grubun sığdığı tesisler: önce en az çelişen, sonra en yakın.
+   * Merkez karardaki tesistir; tesis yayında değilse çıkış noktası bilinen ilk katılımcı (organizatör önce). İkisi de yoksa boş.
+   */
+  alternatives(input: AlternativesInput): Promise<Alternative[]>;
   /**
    * Tek tesisi grup için değerlendirir (GRP-07 AC2, AC5): sert filtreler elemez, çelişen katılımcıları sayar.
    * Tesis yayında değilse ya da kartı kurulamıyorsa null.

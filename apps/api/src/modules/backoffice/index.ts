@@ -26,6 +26,7 @@ import { FreshnessController } from './catalog/freshness.controller.js';
 import { HolidaysController } from './catalog/holidays.controller.js';
 import { LicensesController } from './catalog/licenses.controller.js';
 import { MediaController } from './catalog/media.controller.js';
+import { NatureAlertsAdminController } from './catalog/nature-alerts.controller.js';
 import { PlacesController } from './catalog/places.controller.js';
 import { PricesController } from './catalog/prices.controller.js';
 import { RevisionsController } from './catalog/revisions.controller.js';
@@ -79,6 +80,8 @@ export { hasMfa } from './admin-sso.js';
     FreshnessController,
     // S3: resmî tatil takvimi (RAD-13).
     HolidaysController,
+    // S4: doğa uyarıları (WX-02).
+    NatureAlertsAdminController,
     // ADM-05: affiliate partnerler, dış bağlantılar ve izinli alan adları.
     PartnersController,
     OutboundLinksController,

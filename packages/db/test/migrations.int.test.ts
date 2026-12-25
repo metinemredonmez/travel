@@ -264,6 +264,7 @@ const APP_API_PRIVILEGES = [
   'catalog.v_published_unit_tag:SELECT',
   // Tatil takvimi ve rezervasyon politikası (0085): yalnız etkin tatiller ve yayındaki tesisler.
   'catalog.v_holiday:SELECT',
+  'catalog.v_place_nature_alert:SELECT',
   'catalog.v_published_booking_policy:SELECT',
   // Üretim koruması (41 §18.4): sayımı tabloya erişmeden okur.
   'function:catalog.synthetic_place_count():EXECUTE',
@@ -431,6 +432,8 @@ const APP_API_PRIVILEGES = [
   'trips.member_constraint(version):UPDATE',
   'trips.poll(anonymous):INSERT',
   'trips.poll(anonymous):UPDATE',
+  'trips.poll(backup_decision_id):INSERT',
+  'trips.poll(backup_reason):INSERT',
   'trips.poll(closed_at):UPDATE',
   'trips.poll(closed_by):UPDATE',
   'trips.poll(closed_by_member_id):UPDATE',
@@ -880,7 +883,10 @@ const APP_WORKER_PRIVILEGES = [
   'function:trips.weather_watch(numeric,numeric):EXECUTE',
   'function:trips.record_weather_alert(uuid,uuid,text):EXECUTE',
   // Kapora ve ücretsiz iptal son günü (0085; G-12): zamanı gelenler ve alıcılar yalnız fonksiyonla.
+  'function:catalog.record_earthquakes(jsonb):EXECUTE',
   'function:trips.due_booking_reminders(integer):EXECUTE',
+  'function:trips.due_nature_alerts(integer):EXECUTE',
+  'function:trips.notice_nature(uuid,uuid):EXECUTE',
   'function:trips.notice_booking(uuid,text,date):EXECUTE',
   // Hesap silme (ACC-05): zamanı gelen hesaplar, kalıcı silme ve süresi dolan planın silinmesi; tablolara yetki yok.
   'schema:identity:USAGE',
@@ -1287,6 +1293,7 @@ async function clearOperationRows(): Promise<void> {
   for (const table of ['provider_request', 'provider_call', 'provider_booking', 'provider_destination']) await query(migratorUrl, `DELETE FROM outbound.${table}`);
   await query(migratorUrl, `DELETE FROM outbound.affiliate_partner WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM catalog.report WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
+  await query(migratorUrl, `DELETE FROM catalog.nature_alert WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM identity.waitlist_entry WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM identity.beta_invite WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
   await query(migratorUrl, `DELETE FROM radar.ranking_version WHERE id::text LIKE '01900000-0000-7000-8001-%'`);
@@ -1319,6 +1326,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
                 (SELECT count(DISTINCT status)::integer FROM research.candidate) AS candidate_states,
                 (SELECT count(*)::integer FROM research.candidate) AS candidates,
                 (SELECT count(*)::integer FROM catalog.report) AS reports,
+                (SELECT count(*)::integer FROM catalog.nature_alert) AS nature_alerts,
+                (SELECT count(DISTINCT kind)::integer FROM catalog.nature_alert) AS nature_kinds,
                 (SELECT count(DISTINCT sla_state)::integer FROM catalog.v_admin_report) AS sla_states,
                 (SELECT count(DISTINCT status)::integer FROM research.import_run) AS import_states,
                 (SELECT count(*)::integer FROM identity.v_admin_beta_invite WHERE id::text LIKE '01900000-0000-7000-8001-%') AS codes,
@@ -1345,6 +1354,8 @@ test('panelin işletim örnekleri (ADM-10): yalnız local ve ci, iki kez yüklen
   assert.deepEqual([first['candidate_states'], first['import_states']], [4, 4]);
   // Bildirim kuyruğu (0078): her süre durumu örnekte var; kapananlar dahil 14 bildirim.
   assert.deepEqual([first['reports'], first['sla_states']], [14, 6]);
+  // Doğa uyarıları (0086): her tür örnekte; biri kaldırılmış, biri süresi geçmiş.
+  assert.deepEqual([first['nature_alerts'], first['nature_kinds']], [6, 5]);
   // Kapalı beta (0079): kodun ve kaydın her durumu örnekte var; bir sıralama taslağı.
   assert.deepEqual([first['codes'], first['code_states'], first['waitlist'], first['waitlist_states'], first['drafts']], [8, 4, 9, 3, 1]);
   // Destek (0080): iki kez katılmış misafirli bir plan, iki harcama ve destekten silinmesi planlanmış bir hesap.
@@ -12720,7 +12731,7 @@ test('Tatil takvimi ve rezervasyon tarihleri (0085; G-12, G-13; AZ-01, AZ-02, BU
     // Kapora oranı 0: kapora günü yok. Girişe kapora süresinden az kaldıysa kapora günü bugündür.
     await setPolicy(0, 7, null);
     await supersede(t.trip, t.member);
-    assert.deepEqual(await booking(await decide(2, '2027-05-15', '2027-05-16')), { status: 'not_started', pct: 0, deposit: null, cancel: null, version: 1 });
+    assert.deepEqual(await booking(await decide(2, '2027-05-22', '2027-05-23')), { status: 'not_started', pct: 0, deposit: null, cancel: null, version: 1 });
     await setPolicy(30, 7, 1);
     await supersede(t.trip, t.member);
     const [soon, today] = [await day(3), await day(0)];
@@ -12774,6 +12785,137 @@ test('Tatil takvimi ve rezervasyon tarihleri (0085; G-12, G-13; AZ-01, AZ-02, BU
     if ((await migrator.status()).some((m) => !m.applied)) await migrator.up();
     await setPolicy(before?.a ?? null, before?.b ?? null, before?.c ?? null);
     await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+  }
+  await clearOperationRows();
+  await seed();
+});
+
+test('Doğa uyarıları ve B planı (0086; WX-02, GRP-15; AZ-01, AZ-05, BUS-01, BUS-02, BUS-05, EXT-01, LOG-01): görünüm ilçe ve uzaklıkla; yazma yalnız yetkiliyle; deprem bir kez; bildirim karar başına bir kez; rezervasyon aynı planda taşınır; geri alınabilir', async () => {
+  await seed();
+  const tail = `'db-test', '127.0.0.1'`;
+  const day = async (offset: number) => (await query<{ d: string }>(migratorUrl, `SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date + ${offset})::text AS d`))[0]?.d ?? '';
+  const [today, yesterday, soon, after] = [await day(0), await day(-1), await day(3), await day(4)];
+  const seen = `SELECT place_id FROM catalog.v_place_nature_alert ORDER BY 1`;
+
+  // 1. Yetki: site yalnız görünümü okur (kim yazdı, sürüm, merkez görünmez); işçi yalnız deprem kaydeder; ikisi de panel fonksiyonunu çağıramaz.
+  for (const url of [apiUrl, workerUrl]) {
+    await assert.rejects(query(url, 'SELECT 1 FROM catalog.nature_alert'), /permission denied/);
+    await assert.rejects(query(url, `SELECT catalog.nature_alert_place_count('${randomUUID()}')`), /permission denied/);
+    await assert.rejects(query(url, `SELECT catalog.admin_save_nature_alert(NULL, NULL, 'forest_ban', 'info', 'Deneme', NULL, '${today}', '${today}', 'test', NULL, '{}', 'active', NULL, ${tail})`), /permission denied/);
+  }
+  await assert.rejects(query(apiUrl, `SELECT catalog.record_earthquakes('[]')`), /permission denied/);
+  await assert.rejects(query(workerUrl, 'SELECT 1 FROM catalog.v_place_nature_alert'), /permission denied/);
+
+  // 2. Panel yazması (AZ-05, BUS-02, LOG-01) ve görünüm: yayındaki tesisin ilçesi, son gün dahil.
+  await inRollback(async ({ q, fail }) => {
+    const session = async (user: string, role: string, byte: string) => {
+      await q(`UPDATE identity.admin_role_assignment SET revoked_at = now() WHERE revoked_at IS NULL AND admin_user_id = '${user}'`);
+      await q(`INSERT INTO identity.admin_role_assignment (admin_user_id, role, granted_via) VALUES ('${user}', '${role}', 'bootstrap')`);
+      return (await q<{ id: string }>(`INSERT INTO identity.admin_session (token_hash, admin_user_id, amr, acr, created_at, authenticated_at, idle_expires_at, absolute_expires_at)
+          VALUES (decode(repeat('${byte}', 32), 'hex'), '${user}', '{pwd,otp}', NULL, now(), now(), now() + interval '30 minutes', now() + interval '7 hours') RETURNING id`))[0]?.id ?? '';
+    };
+    const editor = await session(S.adminSubmitter, 'ops_editor', 'c1');
+    const verifier = await session(S.adminVerifier, 'ops_verifier', 'c2');
+    const save = (sid: string, id: string | null, o: { kind?: string; to?: string; from?: string; districts?: string[]; status?: string; version?: number; url?: string } = {}) =>
+      `SELECT catalog.admin_save_nature_alert('${sid}', ${id === null ? 'NULL' : `'${id}'`}, '${o.kind ?? 'forest_ban'}', 'critical', 'Ormana giriş yasağı', NULL, '${o.from ?? yesterday}', '${o.to ?? today}',
+          'Valilik duyurusu, ekip@example.test', ${o.url === undefined ? 'NULL' : `'${o.url}'`}, ARRAY[${(o.districts ?? [S.districtSapanca]).map((d) => `'${d}'`).join(', ')}]::uuid[], '${o.status ?? 'active'}', ${o.version ?? 'NULL'}, ${tail}) AS id`;
+    assert.match(await fail(save(verifier, null)), /^42501/);
+    assert.match(await fail(save(editor, null, { kind: 'earthquake' })), /automatic_only/);
+    assert.match(await fail(save(editor, null, { districts: [] })), /precondition:districts/);
+    assert.match(await fail(save(editor, null, { districts: [randomUUID()] })), /^23503:.*nature_alert_district_district_fk/);
+    assert.match(await fail(save(editor, null, { from: today, to: yesterday })), /nature_alert_dates_ck/);
+    assert.match(await fail(save(editor, null, { to: await day(200) })), /nature_alert_dates_ck/);
+    assert.match(await fail(save(editor, null, { url: 'http://example.test' })), /nature_alert_source_url_ck/);
+    const id = (await q<{ id: string }>(save(editor, null)))[0]?.id ?? '';
+    const places = async () => (await q<{ place_id: string }>(seen)).map((x) => x.place_id);
+    const published = (await q<{ place_id: string }>(`SELECT place_id FROM catalog.v_published_place_district WHERE district_id = '${S.districtSapanca}' ORDER BY 1`)).map((x) => x.place_id);
+    assert.ok(published.includes(S.placeBungalow) && !published.includes(S.placeDraft));
+    assert.deepEqual(await places(), published, 'taslak tesis yok; son gün dahil');
+    assert.deepEqual(await q(`SELECT catalog.nature_alert_place_count('${id}') AS n`), [{ n: published.length }]);
+    assert.match(await fail(save(editor, id, { version: 9 })), /^55000:version-conflict/);
+    assert.match(await fail(save(editor, randomUUID(), { version: 1 })), /^P0002/);
+    await q(save(editor, id, { version: 1, districts: [S.districtDemirkoy] }));
+    assert.ok(!(await places()).includes(S.placeBungalow) && (await places()).includes(S.placeGlamping), 'ilçe listesi yerine yazılır');
+    await q(save(editor, id, { version: 2, districts: [S.districtSapanca], from: await day(-3), to: yesterday }));
+    assert.deepEqual(await places(), [], 'süresi geçen uyarı kendiliğinden kalkar');
+    await q(save(editor, id, { version: 3, status: 'cancelled' }));
+    assert.deepEqual(await places(), []);
+    const audit = await q<{ action: string; before: Record<string, unknown> | null; after: Record<string, unknown> }>(`SELECT action, before, after FROM platform.audit_log WHERE object_id = '${id}' ORDER BY occurred_at, id`);
+    assert.deepEqual(audit.map((x) => [x.action, x.before?.version, x.after.version]), [['catalog.nature_alert.create', undefined, 1], ['catalog.nature_alert.update', 1, 2], ['catalog.nature_alert.update', 2, 3], ['catalog.nature_alert.update', 3, 4]]);
+    assert.ok(!JSON.stringify(audit).includes('ekip@example.test'), 'adres maskeli');
+
+    // 3. Deprem (EXT-01): uzaklıkla görünür; tekrarı satır yazmaz, düzeltmesi sürümü artırır; panelden kaldırılan geri açılmaz, içeriği değişmez.
+    const quake = (o: Record<string, unknown> = {}) =>
+      `SELECT catalog.record_earthquakes('${JSON.stringify([{ id: '20270101_0000001', title: '5,6 büyüklüğünde deprem', severity: 'warning', lat: 40.9, lon: 30.3, magnitude: 5.6, radiusKm: 100, days: 7, at: new Date().toISOString().slice(0, 13) + ':00:00Z', ...o }])}') AS n`;
+    assert.deepEqual([await q(quake()), await q(quake())], [[{ n: 1 }], [{ n: 0 }]]);
+    const near = await places();
+    assert.ok(near.includes(S.placeBungalow) && near.includes(S.placeCamp) && !near.includes(S.placeGlamping));
+    const row = async () => (await q<{ id: string; status: string; version: number; title: string }>(`SELECT id, status, version, title FROM catalog.nature_alert WHERE origin = 'emsc'`))[0];
+    assert.deepEqual(await q(quake({ magnitude: 5.2, title: '5,2 büyüklüğünde deprem', severity: 'info', radiusKm: 10 })), [{ n: 1 }]);
+    assert.ok(!(await places()).includes(S.placeBungalow), 'yarıçap küçüldü');
+    const eq = await row();
+    await q(save(editor, eq?.id ?? '', { version: 2, status: 'cancelled' }));
+    await q(quake({ magnitude: 5.9, title: '5,9 büyüklüğünde deprem' }));
+    assert.deepEqual([(await row())?.status, (await row())?.title], ['cancelled', '5,9 büyüklüğünde deprem']);
+    assert.deepEqual(await places(), []);
+    for (const bad of [{ id: 'x y' }, { radiusKm: 900 }, { magnitude: null }, { severity: 'panic' }]) assert.match(await fail(quake({ id: 'yeni', ...bad })), /^23514|^23502/, JSON.stringify(bad));
+    assert.match(await fail(`SELECT catalog.record_earthquakes('{}')`), /^22023/);
+  });
+
+  // 4. Bildirim (BUS-05): yaklaşan kilitli plan, bilgi düzeyinin üstü, çakışan gün; karar ve uyarı başına bir kez; alıcı gönderim anında.
+  const [a, b] = [await newUser('res86-a'), await newUser('res86-b')];
+  const t = await ownerTrip(a, 'planning');
+  const guest = (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${b}', 'Banu', 'member') RETURNING id`))[0]?.id ?? '';
+  const decide = async (no: number, start: string, end: string) => {
+    const o = await decisionOptions(t.trip, t.member, start, end);
+    return (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_decision ${DECISION_COLUMNS} VALUES ${decisionValues(t.trip, t.member, o, no, start, end)} RETURNING id`))[0]?.id ?? '';
+  };
+  const alert = async (severity: string, from: string, to: string) => {
+    const id = (await query<{ id: string }>(migratorUrl, `INSERT INTO catalog.nature_alert (kind, severity, title, starts_on, ends_on, source) VALUES ('fire_risk', '${severity}', 'Yangın riski', '${from}', '${to}', 'OGM') RETURNING id`))[0]?.id ?? '';
+    await query(migratorUrl, `INSERT INTO catalog.nature_alert_district (alert_id, district_id) VALUES ('${id}', '${S.districtSapanca}')`);
+    return id;
+  };
+  try {
+    const first = await decide(1, soon, after);
+    const [risk] = [await alert('warning', today, soon), await alert('info', today, soon), await alert('critical', today, await day(2))];
+    const due = async () => (await query<{ decision_id: string; alert_id: string }>(workerUrl, 'SELECT decision_id, alert_id FROM trips.due_nature_alerts(1000)')).filter((x) => x.decision_id === first).map((x) => x.alert_id);
+    assert.deepEqual(await due(), [], 'karar kilitli değil');
+    await query(migratorUrl, `UPDATE trips.trip SET current_decision_id = '${first}', status = 'decided' WHERE id = '${t.trip}'`);
+    assert.deepEqual([await due(), await due()], [[risk], []]);
+    const notice = () => query<{ member_id: string; place_name: string; title: string; source: string }>(workerUrl, `SELECT member_id, place_name, title, source FROM trips.notice_nature('${first}', '${risk}')`);
+    assert.deepEqual((await notice()).map((x) => [x.member_id, x.place_name, x.title, x.source]).sort(), [[t.member, 'Bungalov', 'Yangın riski', 'OGM'], [guest, 'Bungalov', 'Yangın riski', 'OGM']].sort());
+    await query(migratorUrl, `UPDATE catalog.nature_alert SET status = 'cancelled' WHERE id = '${risk}'`);
+    assert.deepEqual(await notice(), [], 'kaldırılan uyarı gönderilmez');
+    for (const fn of ['trips.due_nature_alerts(1)', `trips.notice_nature('${first}', '${risk}')`]) await assert.rejects(query(apiUrl, `SELECT * FROM ${fn}`), /permission denied/);
+
+    // 5. B planı oylaması: karar bu plana ait, yalnız plan oylaması, neden sabit listeden.
+    const poll = (type: string, decision: string, reason: string) =>
+      asTripUser(a, null, (c) => c.query(`INSERT INTO trips.poll (id, trip_id, type, created_by_member_id, backup_decision_id, backup_reason) VALUES (uuidv7(), '${t.trip}', '${type}', '${t.member}', ${decision}, ${reason})`));
+    await assert.rejects(poll('date', `'${first}'`, `'weather'`), violates('poll_backup_ck'));
+    await assert.rejects(poll('plan', `'${first}'`, 'NULL'), violates('poll_backup_ck'));
+    await assert.rejects(poll('plan', `'${first}'`, `'rain'`), violates('poll_backup_ck'));
+    await assert.rejects(poll('plan', `'${randomUUID()}'`, `'weather'`), violates('poll_backup_fk'));
+    await poll('plan', `'${first}'`, `'weather'`);
+
+    // 6. Rezervasyon: aynı tesis ve günler yeniden kilitlenirse durum ve düzeltilmiş günler taşınır; gün değişirse sıfırdan başlar.
+    const booking = async (id: string) => (await query<{ status: string; due: string | null }>(migratorUrl, `SELECT status, deposit_due_on::text AS due FROM trips.trip_booking WHERE decision_id = '${id}'`))[0];
+    await query(migratorUrl, `UPDATE trips.trip_booking SET status = 'deposit_paid', deposit_due_on = '${today}' WHERE decision_id = '${first}'`);
+    await supersede(t.trip, t.member);
+    await query(migratorUrl, `UPDATE trips.trip SET status = 'planning' WHERE id = '${t.trip}'`);
+    assert.deepEqual(await booking(await decide(2, soon, after)), { status: 'deposit_paid', due: today });
+    await supersede(t.trip, t.member);
+    assert.equal((await booking(await decide(3, soon, await day(5))))?.status, 'not_started');
+
+    // 7. Geri alma ve yeniden kurma.
+    await migrator.down((await migrator.status()).filter((s) => s.applied && Number(s.version) >= 86).length);
+    assert.deepEqual(await query(migratorUrl, `SELECT to_regclass('catalog.nature_alert')::text AS a, to_regprocedure('trips.due_nature_alerts(integer)')::text AS f, (SELECT count(*)::integer FROM trips.scheduled_notice WHERE kind = 'nature') AS n,
+        (SELECT count(*)::integer FROM pg_attribute WHERE attrelid = 'trips.poll'::regclass AND attname LIKE 'backup%' AND NOT attisdropped) AS c`), [{ a: null, f: null, n: 0, c: 0 }]);
+    await migrator.up();
+    assert.equal((await migrator.status()).every((m) => m.applied), true);
+  } finally {
+    if ((await migrator.status()).some((m) => !m.applied)) await migrator.up();
+    await query(migratorUrl, `DELETE FROM trips.trip WHERE id = '${t.trip}'`);
+    await query(migratorUrl, 'DELETE FROM catalog.nature_alert');
   }
   await clearOperationRows();
   await seed();

@@ -2045,6 +2045,25 @@ Panel yayın tablolarına yazmaz. Tesisin tamamı (alanlar, birimler, aktivitele
 - Yazma yalnız `catalog.admin_save_holiday()` ile (rol, sürüm, denetim kaydı içinde). Uygulama rolleri tabloyu okuyamaz; yalnız `catalog.v_holiday` (kaynak metni ve iptal edilenler yok).
 - Başlangıç verisi: 2027 ve 2028'in değişmeyen günleri 2429 sayılı Kanun'dan (https://www.mevzuat.gov.tr/mevzuatmetin/1.5.2429.htm, erişim 25.12.2026). 2027 dinî bayramları Diyanet takvimini aktaran haberlerden (https://www.cnnturk.com/turkiye/2027-resmi-tatiller-takvimi-dini-bayramlar-resmi-tatil-gunler-ne-zaman-2027-ramazan-ve-kurban-bayrami-tarihleri-3447415 , https://www.evrensel.net/haber/5997565/diyanet-2027-takvimini-duyurdu-ramazan-ne-zaman-basliyor , erişim 25.12.2026); Diyanet'in kendi sayfasından ayrıca **doğrulanmadı**. 2028 dinî bayramları **doğrulanamadı**, bu yüzden girilmedi: panel eksik yılı gösterir.
 
+##### `catalog.nature_alert`, `catalog.nature_alert_district` (WX-02; uygulandı 25.12.2026, migration `0086_nature_alerts_backup_poll.sql`)
+
+| Sütun | Tip | Null | Kısıt | Açıklama |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | ✗ | PK | — |
+| `kind` | `text` | ✗ | `forest_ban`, `fire_risk`, `protected_area`, `road_closed`, `earthquake` | Deprem yalnız otomatik |
+| `severity` | `text` | ✗ | `info`, `warning`, `critical` | `info` bildirim üretmez |
+| `title`, `detail` | `text` | ✗ / ✓ | 3–120, 3–600 karakter | — |
+| `starts_on`, `ends_on` | `date` | ✗ | en çok 183 gün | Son gün zorunlu: süresi geçen uyarı kendiliğinden kalkar |
+| `source`, `source_url` | `text` | ✗ / ✓ | 3–200 karakter; yalnız `https` | Sitede görünür |
+| `origin` | `text` | ✗ | `manual`, `emsc` | — |
+| `external_id`, `event_point`, `radius_km`, `magnitude`, `occurred_at` | — | ✓ | depremde hepsi dolu, elle girilende hepsi boş | `(origin, external_id)` tekil |
+| `status`, `version` | `text`, `integer` | ✗ | `active`, `cancelled` | Uyarı silinmez, kaldırılır |
+
+- `nature_alert_district (alert_id, district_id)`: elle girilen uyarının ilçeleri. Depremde ilçe yok; kapsam merkeze uzaklıktır.
+- Site yalnız `catalog.v_place_nature_alert` görünümünü okur: yayındaki tesis, etkin ve süresi geçmemiş uyarı. Panel tesis sayısını `catalog.nature_alert_place_count()` ile alır; panel rolüne PostGIS şeması açılmaz (AZ-05).
+- Yazma: panel `catalog.admin_save_nature_alert()` (rol, sürüm, denetim kaydı içinde); worker `catalog.record_earthquakes()`. Panelden kaldırılan deprem yeniden açılmaz, düzeltilen değeri yazılır.
+- Deprem verisi EMSC-CSEM SeismicPortal, CC BY 4.0; atıf zorunlu (https://www.seismicportal.eu/terms.html, erişim 25.12.2026).
+
 ##### `catalog.place_embedding` (§7) **[Ertelenen faz, MVP'de uygulanmaz]**
 
 MVP'de bu tablo ve `vector` eklentisi oluşturulmaz. Tanım, 2. faz tetikleyicileri gerçekleşirse kullanılacak referanstır ([42-ai-architecture.md](42-ai-architecture.md) §11).
@@ -2573,6 +2592,8 @@ Organizatör ya da ortak organizatör iki üyenin aynı kişi olduğunu **öneri
 
 - İndeks: `(closes_at) WHERE status = 'open' AND closes_at IS NOT NULL` (kapatma işi).
 
+- `backup_decision_id`, `backup_reason` (GRP-15; 0086): oylama yeniden açılan bir kararın B planı oylamasıysa o karar ve nedeni (`weather`, `nature`, `place_unlisted`, `other`). İkisi birlikte dolu ya da birlikte boş; yalnız plan oylamasında (`poll_backup_ck`). Karar aynı plana ait olmalı (`poll_backup_fk`).
+
 ##### `trips.poll_option` (PRD: PollOption)
 
 | Sütun | Tip | Null | Varsayılan | Kısıt | Açıklama |
@@ -2708,7 +2729,7 @@ CREATE TABLE trips.vote (
 | `deposit_percent` | `smallint` | ✓ | 0–100 | Karar anındaki tesis kuralı |
 | `deposit_due_on`, `free_cancel_until` | `date` | ✓ | — | Tesis kuralı yoksa boş |
 
-- Satırı karar yazılınca tetikleyici açar; günler tesisin kuralından (0072) hesaplanır. Karar girişe az kala verildiyse kapora günü karar gününden önce olamaz.
+- Satırı karar yazılınca tetikleyici açar; günler tesisin kuralından (0072) hesaplanır. Bir önceki karar aynı tesis ve aynı günler içinse durum ve düzeltilmiş günler yeni satıra taşınır (0086; GRP-15 AC5). Karar girişe az kala verildiyse kapora günü karar gününden önce olamaz.
 - RLS: plan üyesi okur; organizatörler ve rezervasyon sorumlusu yazar. Uygulama rolü yalnız durumu ve iki günü değiştirebilir; sürümü tetikleyici artırır (BUS-02).
 - Worker tabloyu okuyamaz: `trips.due_booking_reminders()` son güne 0–2 gün kalanları bir kez seçer (`trips.scheduled_notice`).
 
@@ -4731,6 +4752,7 @@ Yük (payload) yalnız kimlik ve durum alanı taşır; ad, e-posta, IBAN, koordi
 | `trip.place_relisted` | trips (worker) | `tripId`, `decisionId`, `placeId` | notifications (organizatöre "Tesis yeniden yayında") |
 | `trip.reopened` | trips | `tripId`, `decisionId` | notifications |
 | `trip.booking_deadline` | trips (zamanlı) | `tripId`, `decisionId`, `kind` (`deposit` \| `cancellation`), `dueOn` | notifications (rezervasyon sorumlusuna, yoksa organizatörlere; GRP-16 AC3) |
+| `trip.nature_alert` | trips (zamanlı) | `tripId`, `decisionId`, `alertId` | notifications (bütün üyelere; WX-02 AC4) |
 | `trip.completed` | trips | `tripId` | notifications (hesaplaşma hatırlatması) |
 | `trip.cancelled` | trips | `tripId` | notifications |
 | `trip.archived` | trips | `tripId`, `openTransferCount` | notifications (açık transfer uyarısı, LED-03 AC4), analitik |

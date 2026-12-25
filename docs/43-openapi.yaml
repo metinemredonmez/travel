@@ -2317,6 +2317,75 @@ paths:
       x-controls: [ARC-05, EXC-01]
       x-prd-stories: [RAD-06, PLC-05]
       x-prd-a8: listed
+  "/v1/places/{placeId}/nature-alerts":
+    get:
+      operationId: listPlaceNatureAlerts
+      tags: [Katalog]
+      summary: "Tesisin doğa uyarıları"
+      description: "Tesisin bulunduğu yeri ilgilendiren, süresi geçmemiş uyarılar (WX-02): ormana giriş yasağı, yangın riski, korunan alan, kapalı yol (ilçe bazında, panelden kaynağıyla girilir) ve deprem (EMSC, merkeze uzaklıkla; otomatik). Önem sırasıyla (`critical`, `warning`, `info`), sonra başlangıca göre. Bilgi amaçlıdır; resmî uyarının yerine geçmez. Kimlikten bağımsız, herkese aynı yanıt; yayında olmayan ve olmayan tesis aynı 404 (AZ-04)."
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+      responses:
+        "200":
+          description: "Uyarılar."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`public, max-age=300, stale-while-revalidate=60` (kimlikten bağımsız katalog yanıtı)."
+              schema:
+                type: string
+            ETag:
+              description: "Güçlü ETag; `If-None-Match` ile 304 döner."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: "object"
+                description: "NatureAlert listesi (sayfasız; küçük ve sınırlı küme)."
+                required:
+                  - "items"
+                properties:
+                  items:
+                    type: "array"
+                    maxItems: 20
+                    items:
+                      $ref: "#/components/schemas/NatureAlert"
+              example:
+                items:
+                  - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                    kind: "forest_ban"
+                    severity: "critical"
+                    title: "Ormana giriş yasağı"
+                    detail: "Ateş yakmak ve ormanda konaklamak yasak."
+                    startsOn: "2027-05-01"
+                    endsOn: "2027-10-31"
+                    source: "Kırklareli Valiliği duyurusu"
+                    sourceUrl: "https://example.test/duyuru"
+                    magnitude: null
+                    occurredAt: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security: []
+      x-identity: anonim (kimlik yok sayılır)
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-02, AZ-04]
+      x-prd-stories: [WX-02]
+      x-prd-a8: added
   "/v1/places/{placeId}/reports":
     post:
       operationId: createPlaceReport
@@ -3766,6 +3835,7 @@ paths:
                   withoutCar: 1
                   seatGap: 1
                 placeNoLongerListed: false
+                natureAlerts: []
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Tq2mVb8xLc4Nw7Rz1Ks9Pd"
                 createdAt: "2026-12-01T19:00:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
@@ -3935,6 +4005,7 @@ paths:
                   withoutCar: 5
                   seatGap: 0
                 placeNoLongerListed: false
+                natureAlerts: []
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Tq2mVb8xLc4Nw7Rz1Ks9Pd"
                 createdAt: "2026-12-01T19:00:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
@@ -4034,6 +4105,7 @@ paths:
                   withoutCar: 0
                   seatGap: 0
                 placeNoLongerListed: false
+                natureAlerts: []
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Xa5pHn3sQe8Wm2Jd6Yv0Lc"
                 createdAt: "2026-12-11T09:30:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
@@ -4192,6 +4264,7 @@ paths:
                   withoutCar: 0
                   seatGap: 0
                 placeNoLongerListed: false
+                natureAlerts: []
                 ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Xa5pHn3sQe8Wm2Jd6Yv0Lc"
                 createdAt: "2026-12-11T09:30:00Z"
                 updatedAt: "2026-12-11T09:30:00Z"
@@ -4281,6 +4354,7 @@ paths:
                 createdByMemberId: "01938a2f-1111-7aaa-8bbb-000000000001"
                 token: q3Zr8Kx1VbN4mT7wYp2LsA9dE0fGhJkU
                 url: "https://staging.example.internal/j/q3Zr8Kx1VbN4mT7wYp2LsA9dE0fGhJkU"
+                natureAlerts: []
                 ogImageUrl: "https://staging.example.internal/og/invites/01938a31-3333-7aaa-8bbb-000000000001.Hk3vQ9sLm2Xr7TbW5yNc.png"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -4468,6 +4542,7 @@ paths:
                 privacyNotice:
                   version: "2026-12"
                   url: "https://staging.example.internal/aydinlatma"
+                natureAlerts: []
                 ogImageUrl: "https://staging.example.internal/og/invites/01938a31-3333-7aaa-8bbb-000000000001.Hk3vQ9sLm2Xr7TbW5yNc.png"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -5827,6 +5902,7 @@ paths:
                 status: open
                 closesAt: "2026-12-15T20:00:00Z"
                 anonymous: false
+                backup: null
                 options:
                   - id: "01938a40-4444-7aaa-8bbb-000000000032"
                     label: "15–16 Mayıs"
@@ -5935,6 +6011,7 @@ paths:
                     status: open
                     closesAt: "2026-12-15T20:00:00Z"
                     anonymous: false
+                    backup: null
                     options:
                       - id: "01938a40-4444-7aaa-8bbb-000000000032"
                         label: "15–16 Mayıs"
@@ -6050,6 +6127,7 @@ paths:
                 status: open
                 closesAt: "2026-12-11T09:30:00Z"
                 anonymous: false
+                backup: null
                 options:
                   - id: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
                     label: Örnek etiket
@@ -6311,6 +6389,7 @@ paths:
                 status: open
                 closesAt: "2026-12-15T20:00:00Z"
                 anonymous: false
+                backup: null
                 options:
                   - id: "01938a40-4444-7aaa-8bbb-000000000032"
                     label: "15–16 Mayıs"
@@ -6487,6 +6566,7 @@ paths:
                     withoutCar: 5
                     seatGap: 0
                   placeNoLongerListed: false
+                  natureAlerts: []
                   ogImageUrl: "https://staging.example.internal/og/trips/01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10.png?sig=Ub7kRf1tZm4Pq9Ws3Ne6Hy"
                   createdAt: "2026-12-01T19:00:00Z"
                   updatedAt: "2026-12-11T09:30:00Z"
@@ -6929,6 +7009,166 @@ paths:
       x-rate-limit-class: write
       x-controls: [AZ-01, BUS-01, BUS-02, LOG-01, WEB-03]
       x-prd-stories: [AI-04]
+      x-prd-a8: added
+  "/v1/trips/{tripId}/backup-plan":
+    get:
+      operationId: getBackupPlan
+      tags: [Grup]
+      summary: "B planı önerisi"
+      description: "Kilitli planın günlerinde hava bozuyorsa, tesis için doğa uyarısı varsa ya da tesis yayından kalktıysa neyin bozulduğunu ve aynı günler için en çok 3 seçeneği döner (GRP-15). `reasons` boşsa ortada bozulan bir şey yoktur; seçenekler yine de döner. Seçenekler kural tabanlıdır (LLM yok): karardaki tesisle aynı türde, yayında, kuş uçuşu 200 km içinde, o günlerde uyarı eşiğini aşan hava ve doğa uyarısı olmayan, grubun sığdığı ve açık olan tesisler; önce katılımcı kısıtlarıyla en az çelişen, sonra en yakın. Kart karar günleri ve grubun katılımcılarıyla hesaplanır. Uygun yer yoksa `candidates` boştur. Yalnız okur; oylamayı organizatör açar."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "200":
+          description: "Durum ve seçenekler."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupPlan"
+              example:
+                decisionId: "01938a2e-7c4b-7d21-9f3a-2b6c1e0d4a10"
+                dateRange:
+                  start: "2027-05-15"
+                  end: "2027-05-16"
+                reasons:
+                  - "weather"
+                weatherDays:
+                  - date: "2027-05-15"
+                    windKmh: 62
+                    precipPct: 85
+                natureAlerts: []
+                current:
+                  placeId: "01938a10-3333-7eee-8fff-000000000040"
+                  placeName: "İğneada Longoz Kamp (kurgusal)"
+                  listed: true
+                candidates:
+                  - plan:
+                      placeId: "01938a10-3333-7eee-8fff-000000000041"
+                      placeName: "Kandıra Koyu Kamp (kurgusal)"
+                      districtName: "Kandıra"
+                      licenseNumber: "KURGU-41-000123"
+                      perPerson:
+                        minKurus: 210000
+                        maxKurus: 260000
+                        currency: "TRY"
+                      longestDriveMinutes: 140
+                      weather: null
+                    warnings: []
+                    distanceKm: 138
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer]
+      x-trip-states: [decided]
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, API-02, RES-01]
+      x-prd-stories: [GRP-15]
+      x-prd-a8: added
+  "/v1/trips/{tripId}/backup-poll":
+    post:
+      operationId: openBackupPoll
+      tags: [Grup]
+      summary: "B planı oylaması aç"
+      description: "Kararı gerekçesiyle yeniden açar (`decided → planning`) ve aynı günler için plan oylaması başlatır; ikisi tek işlemdir (GRP-15). Oylamaya karardaki tesis (hâlâ yayındaysa) ve seçilen 1–3 tesis girer. Gerekçe sunucuda belirlenir: tesis yayında değilse `place_unlisted`, karar günlerinde hava eşiği aşıldıysa `weather`, doğa uyarısı varsa `nature`; hiçbiri yoksa `other` ve `reason` zorunludur (422 `required`). Son tarih verilmezse 24 saat sonra, en geç planın ilk günü başlamadan önce. Oylama hiçbir zaman kendiliğinden açılmaz. Planın ilk günü geldiyse 409 `invalid-state`; eski plan sürümü 409 `version-conflict` (`current` içinde güncel Trip), bu yüzden aynı isteğin ikincisi ikinci oylama açmaz. Üyelere tek bildirim gider (`poll_opened`). Oylama bitince karar `lockDecision` ile yeniden kilitlenir; eski tesis seçilirse rezervasyon durumu korunur."
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupPollInput"
+            examples:
+              weather:
+                summary: "Havadan dolayı iki seçenek"
+                value:
+                  tripVersion: 10
+                  placeIds:
+                    - "01938a10-3333-7eee-8fff-000000000041"
+      responses:
+        "201":
+          description: "Açılan oylama ve güncel plan."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store` (kişisel yanıt)."
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupPollResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - guestCookie: []
+      x-identity: misafir / kullanıcı
+      x-trip-roles: [organizer, co_organizer]
+      x-trip-states: [decided]
+      x-idempotency: none
+      x-rate-limit-class: write
+      x-controls: [AZ-01, BUS-01, BUS-02, INP-01, WEB-03]
+      x-prd-stories: [GRP-15]
       x-prd-a8: added
   "/v1/trips/{tripId}/booking":
     put:
@@ -12766,6 +13006,152 @@ components:
               format: date-time
         searchable:
           type: boolean
+    NatureAlertKind:
+      type: string
+      enum: [forest_ban, fire_risk, protected_area, road_closed, earthquake]
+      description: "`forest_ban`: ormana giriş yasağı; `fire_risk`: yangın riski; `protected_area`: korunan alan kuralı; `road_closed`: kapalı yol; `earthquake`: deprem (otomatik)."
+    NatureAlert:
+      type: object
+      description: "Doğa uyarısı (WX-02). Bilgi amaçlıdır; resmî uyarının yerine geçmez. Kaynak her zaman gösterilir."
+      required: [id, kind, severity, title, detail, startsOn, endsOn, source, sourceUrl, magnitude, occurredAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        kind:
+          $ref: "#/components/schemas/NatureAlertKind"
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        title:
+          type: string
+        detail:
+          type: [string, "null"]
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+          description: "Son gün (dahil)."
+        source:
+          type: string
+        sourceUrl:
+          type: [string, "null"]
+          format: uri
+        magnitude:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 10
+          description: "Yalnız depremde."
+        occurredAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Yalnız depremde."
+    BackupReason:
+      type: string
+      enum: [weather, nature, place_unlisted, other]
+      description: "`weather`: karar günlerinde rüzgâr ≥ 50 km/sa ya da yağış olasılığı ≥ %70; `nature`: doğa uyarısı; `place_unlisted`: tesis artık yayında değil; `other`: organizatörün yazdığı gerekçe."
+    BackupPlan:
+      type: object
+      required: [decisionId, dateRange, reasons, weatherDays, natureAlerts, current, candidates]
+      properties:
+        decisionId:
+          $ref: "#/components/schemas/Uuid"
+        dateRange:
+          $ref: "#/components/schemas/DateRange"
+        reasons:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/BackupReason"
+          description: "Bozulanlar; yoksa boş (`other` dönmez)."
+        weatherDays:
+          type: array
+          maxItems: 31
+          items:
+            type: object
+            required: [date, windKmh, precipPct]
+            properties:
+              date:
+                type: string
+                format: date
+              windKmh:
+                type: [integer, "null"]
+                format: int32
+                minimum: 0
+                maximum: 400
+              precipPct:
+                type: [integer, "null"]
+                format: int32
+                minimum: 0
+                maximum: 100
+          description: "Eşiği aşan günler; aşmayan ölçü null."
+        natureAlerts:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/NatureAlert"
+        current:
+          type: object
+          required: [placeId, placeName, listed]
+          properties:
+            placeId:
+              $ref: "#/components/schemas/Uuid"
+            placeName:
+              type: string
+            listed:
+              type: boolean
+              description: "Tesis hâlâ yayında mı; değilse oylamaya girmez."
+        candidates:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            required: [plan, warnings, distanceKm]
+            properties:
+              plan:
+                $ref: "#/components/schemas/PlanSnapshot"
+              warnings:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PollOptionWarning"
+              distanceKm:
+                type: integer
+                format: int32
+                minimum: 0
+                maximum: 1000
+                description: "Karardaki tesise kuş uçuşu uzaklık; tesis yayında değilse çıkış noktası bilinen ilk katılımcıya."
+    BackupPollInput:
+      type: object
+      additionalProperties: false
+      required: [tripVersion, placeIds]
+      properties:
+        tripVersion:
+          $ref: "#/components/schemas/Version"
+        placeIds:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Uuid"
+          description: "Seçenek olacak tesisler; önerilenlerden ya da yayındaki başka bir tesis."
+        reason:
+          type: [string, "null"]
+          maxLength: 280
+          description: "Üyelere gösterilen gerekçe. Hava, doğa uyarısı ya da yayından kalkan tesis varsa isteğe bağlıdır; yoksa zorunlu."
+        closesAt:
+          type: [string, "null"]
+          format: date-time
+          description: "Oylamanın son tarihi; verilmezse 24 saat."
+    BackupPollResult:
+      type: object
+      required: [poll, trip]
+      properties:
+        poll:
+          $ref: "#/components/schemas/Poll"
+        trip:
+          $ref: "#/components/schemas/Trip"
     Warning:
       type: object
       required: [code, severity, message]
@@ -12788,6 +13174,7 @@ components:
             - over_budget
             - out_of_range_for_members
             - place_no_longer_listed
+            - nature_alert
         severity:
           type: string
           enum: [info, warning, critical]
@@ -14089,7 +14476,7 @@ components:
     Trip:
       type: object
       description: "Grup planı. `status`, `currentDecisionId` ve sahiplik yalnız ayrılmış iş akışlarıyla değişir (BUS-01, API-02)."
-      required: [id, title, status, settings, me, rsvpCounts, seatSummary, createdAt, updatedAt, version, ogImageUrl]
+      required: [id, title, status, settings, me, rsvpCounts, seatSummary, natureAlerts, createdAt, updatedAt, version, ogImageUrl]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -14179,6 +14566,12 @@ components:
             - $ref: "#/components/schemas/TripBooking"
             - type: "null"
           description: "Güncel kararın rezervasyon durumu ve tarihleri (G-12); karar yoksa null."
+        natureAlerts:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/NatureAlert"
+          description: "Karardaki tesisi karar günlerinde ilgilendiren doğa uyarıları (WX-02); karar yoksa ya da uyarı yoksa boş."
         ogImageUrl:
           type: string
           format: uri
@@ -15095,7 +15488,7 @@ components:
     Poll:
       type: object
       description: "Sıralama: tarihte önce az \"Uygun değil\", sonra çok \"Uygun\", eşitlikte erken tarih; planda puan toplamı (3/2/1)."
-      required: [id, type, status, anonymous, options, results, ballots, myBallots, createdAt, version]
+      required: [id, type, status, anonymous, backup, options, results, ballots, myBallots, createdAt, version]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -15110,6 +15503,17 @@ components:
           format: date-time
         anonymous:
           type: boolean
+        backup:
+          anyOf:
+            - type: object
+              required: [decisionId, reason]
+              properties:
+                decisionId:
+                  $ref: "#/components/schemas/Uuid"
+                reason:
+                  $ref: "#/components/schemas/BackupReason"
+            - type: "null"
+          description: "B planı oylamasıysa (GRP-15) yeniden açılan karar ve nedeni; tarihler o kararın günleridir. Değilse null."
         options:
           type: array
           items:
@@ -16418,7 +16822,8 @@ components:
             - trip_deleted
             - report_reviewed
             - booking_deadline
-          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı."
+            - nature_alert
+          description: "`trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı. `nature_alert` (WX-02): karar günlerinde tesisin yerini ilgilendiren doğa uyarısı."
         tripId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"

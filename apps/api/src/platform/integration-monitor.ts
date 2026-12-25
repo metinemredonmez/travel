@@ -12,7 +12,7 @@ import type { Db } from './database.js';
 
 /** Paneldeki sıra. Sözleşme `IntegrationId` ile aynı küme (test/unit/integrations.unit.test.ts). */
 export const INTEGRATIONS = [
-  'weather', 'routing', 'offers', 'email', 'sms', 'push', 'iys', 'captcha', 'site_google', 'site_apple', 'admin_google', 'admin_apple', 'admin_sso',
+  'weather', 'earthquakes', 'routing', 'offers', 'email', 'sms', 'push', 'iys', 'captcha', 'site_google', 'site_apple', 'admin_google', 'admin_apple', 'admin_sso',
 ] as const;
 export type IntegrationId = (typeof INTEGRATIONS)[number];
 

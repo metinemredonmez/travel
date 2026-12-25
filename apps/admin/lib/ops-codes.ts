@@ -78,6 +78,8 @@ export const opsCodesTr: OpsCodes = {
     'trip-lifecycle': { name: 'Plan yaşam döngüsü', what: 'Biten planları tamamlar ve arşivler.' },
     'trip-weather-alert': { name: 'Hava uyarısı', what: 'Yaklaşan planların havasını kontrol eder, kötüyse uyarır.' },
     'trip-booking-reminder': { name: 'Rezervasyon hatırlatması', what: 'Kapora ve ücretsiz iptal için son günleri hatırlatır.' },
+    'nature-earthquakes': { name: 'Deprem kaydı', what: 'Son üç günün depremlerini alır, doğa uyarılarına ekler.' },
+    'trip-nature-alert': { name: 'Doğa uyarısı bildirimi', what: 'Yaklaşan planların yerinde doğa uyarısı varsa üyelere bildirir.' },
     'push-send': { name: 'Telefon bildirimi', what: 'Mobil uygulamaya bildirim gönderir.' },
     'sms-send': { name: 'SMS gönderimi', what: 'Panel giriş kodunu SMS ile gönderir.' },
     'account-purge': { name: 'Hesap silme', what: 'Bekleme süresi dolan hesapları kalıcı siler.' },
@@ -349,6 +351,8 @@ export const opsCodesEn: OpsCodes = {
     'trip-lifecycle': { name: 'Trip lifecycle', what: 'Completes and archives finished trips.' },
     'trip-weather-alert': { name: 'Weather alert', what: 'Checks the weather of upcoming trips and warns if it is bad.' },
     'trip-booking-reminder': { name: 'Booking reminder', what: 'Reminds people of deposit and free cancellation deadlines.' },
+    'nature-earthquakes': { name: 'Earthquake records', what: 'Fetches the earthquakes of the last three days and adds them to nature alerts.' },
+    'trip-nature-alert': { name: 'Nature alert notice', what: 'Tells members when there is a nature alert at the place of an upcoming trip.' },
     'push-send': { name: 'Phone notification', what: 'Sends notifications to the mobile app.' },
     'sms-send': { name: 'SMS sending', what: 'Sends the panel sign-in code by SMS.' },
     'account-purge': { name: 'Account deletion', what: 'Permanently deletes accounts whose waiting period ended.' },
@@ -624,6 +628,9 @@ export function scheduleText(c: OpsCodes, pattern: string): string {
     if (minute === '*') return s.minute;
     const step = /^\*\/([0-9]+)$/.exec(minute);
     if (step) return s.everyMinutes(Number(step[1]));
+    // Yarım saatte bir ama saat başında değil: `7,37`.
+    const half = /^([0-9]+),([0-9]+)$/.exec(minute);
+    if (half && Number(half[2]) - Number(half[1]) === 30) return s.everyMinutes(30);
     return /^[0-9]+$/.test(minute) ? s.hourly(two(minute)) : pattern;
   }
   if (!/^[0-9]+$/.test(minute)) return pattern;

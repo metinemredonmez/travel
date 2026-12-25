@@ -2,6 +2,7 @@
 export { CatalogPublicModule } from './catalog.module.js';
 export { PLACE_LINK_PROVIDER, type PlaceLinkProvider, type PlaceLinks } from './place-links.js';
 export { DISCLAIMER } from './place-view.js';
+export { type NatureAlert } from './nature-alerts.js';
 export { TAKEDOWN_REASONS, type TakedownReason, type TakedownResult, takedownPlace, validateTakedown } from './takedown.js';
 export {
   CatalogRadarReads,

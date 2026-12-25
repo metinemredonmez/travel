@@ -14,7 +14,7 @@ import type { Database } from '../../platform/database.js';
 import { UUID_V7_PATTERN } from '../../platform/uuidv7.js';
 import { CatalogRadarReads } from '../catalog/index.js';
 import { localDate } from '../weather/index.js';
-import { type PlaceConflict, type PlaceEvaluationInput, RADAR_ENGINE, type RadarEngine } from './engine.js';
+import { type AlternativesInput, type PlaceConflict, type PlaceEvaluation, type PlaceEvaluationInput, RADAR_ENGINE, type RadarEngine } from './engine.js';
 
 export type PollCardInput = PlaceEvaluationInput;
 
@@ -106,7 +106,16 @@ export class RadarPollCards {
   /** Grubun katılımcılarıyla kart; tesis yayında değilse ya da kartı kurulamıyorsa null. */
   async card(input: PollCardInput): Promise<PollCard | null> {
     const e = await this.engine.evaluatePlace(input);
-    if (!e) return null;
+    return e ? this.toCard(e) : null;
+  }
+
+  /** B planı seçenekleri (GRP-15): karardaki tesisin yerine aynı günler için en çok `limit` tesis, kartlarıyla. */
+  async alternatives(input: AlternativesInput): Promise<(PollCard & { distanceKm: number })[]> {
+    const found = await this.engine.alternatives(input);
+    return Promise.all(found.map(async (a) => ({ ...(await this.toCard(a.evaluation)), distanceKm: a.distanceKm })));
+  }
+
+  private async toCard(e: PlaceEvaluation): Promise<PollCard> {
     const labels = e.conflicts.some((c) => c.code === 'tag') ? await this.catalog.tagLabels() : new Map<string, string>();
     return {
       snapshot: {

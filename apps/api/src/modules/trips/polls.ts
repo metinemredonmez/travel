@@ -25,6 +25,7 @@ import { setActorContext } from '../../platform/actor-context.js';
 import type { Db } from '../../platform/database.js';
 import { Idempotency } from '../../platform/idempotency.js';
 import { Outbox } from '../../platform/outbox.js';
+import type { BackupReason } from '../../platform/events.js';
 import { type FieldError, ProblemException, Problems } from '../../platform/problem.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { UUID_V7_PATTERN, uuidv7 } from '../../platform/uuidv7.js';
@@ -64,6 +65,9 @@ interface PollRow {
   closes_at: Date | null;
   created_at: Date;
   version: number;
+  /** B planı oylaması (GRP-15): yeniden açılan karar ve neden; değilse ikisi de null. */
+  backup_decision_id: string | null;
+  backup_reason: BackupReason | null;
 }
 
 interface OptionRow {
@@ -211,7 +215,7 @@ async function activeOptions(trx: Trx, tripId: string, pollId?: string): Promise
   );
 }
 
-const POLL_COLUMNS = ['id', 'type', 'status', 'anonymous', 'closes_at', 'created_at', 'version'] as const;
+const POLL_COLUMNS = ['id', 'type', 'status', 'anonymous', 'closes_at', 'created_at', 'version', 'backup_decision_id', 'backup_reason'] as const;
 
 /** Planın oylamaları; `pollId` verilirse yalnız o. Oylar satır politikasından geçenlerdir. */
 /** Verilen tesislerden yayında olanlar (katalog; GRP-08 AC3). */
@@ -247,6 +251,7 @@ async function pollViews(
       status: effectiveStatus(p, now),
       closesAt: p.closes_at?.toISOString() ?? null,
       anonymous: p.anonymous,
+      backup: p.backup_decision_id !== null && p.backup_reason !== null ? { decisionId: p.backup_decision_id, reason: p.backup_reason } : null,
       options: own.map(view),
       results: results(p.type, own, tallies),
       // İkinci bariyer (API-02): politika zaten okutmaz; anonim oylamada eşleşme hiç dönmez.
@@ -284,9 +289,20 @@ export async function leadingDateOption(trx: Trx, tripId: string): Promise<Leadi
 
 /**
  * Planın tarihleri (GRP-05 AC5, GRP-07 AC2): öndeki tarih seçeneği; yoksa planın tarih aralığı (`date_window` üst
- * sınırı hariç); ikisi de yoksa null.
+ * sınırı hariç); ikisi de yoksa null. B planı oylaması (GRP-15) kararın günleri içindir: ondan sonra tarih oylaması açılmadıysa
+ * o günler geçerlidir (karar öndeki seçenekten farklı bir tarihi seçmiş olabilir).
  */
 export async function planningDates(trx: Trx, tripId: string): Promise<{ startDate: string; endDate: string } | null> {
+  const last = await trx
+    .selectFrom('trips.poll as p')
+    .leftJoin('trips.trip_decision as d', 'd.id', 'p.backup_decision_id')
+    .select([sql<string | null>`d.start_date::text`.as('startDate'), sql<string | null>`d.end_date::text`.as('endDate')])
+    .where('p.trip_id', '=', tripId)
+    .where((eb) => eb.or([eb('p.backup_decision_id', 'is not', null), eb('p.type', '=', 'date')]))
+    .orderBy('p.created_at', 'desc')
+    .orderBy('p.id', 'desc')
+    .executeTakeFirst();
+  if (last && last.startDate !== null && last.endDate !== null) return { startDate: last.startDate, endDate: last.endDate };
   const leading = await leadingDateOption(trx, tripId);
   if (leading) return { startDate: leading.startDate, endDate: leading.endDate };
   const row = await trx
@@ -670,6 +686,54 @@ export class TripPolls {
       if (violates(err, 'poll_option_place_uq')) throw fail([{ pointer: '/options', code: 'invariant', detail: 'Aynı tesis iki kez eklenemez.' }]);
       throw err;
     }
+  }
+
+  /**
+   * B planı oylaması (GRP-15): çağıran kararı aynı transaction'da yeniden açmıştır. Kartlar kararın günleriyle hesaplanır. Yayında
+   * olmayan ya da tekrar eden seçenek alan hatasıdır (`/placeIds/{i}`); karardaki tesis yayında değilse sessizce atlanır.
+   */
+  async openBackup(
+    trx: Trx,
+    { trip, me }: Loaded,
+    decision: { id: string; placeId: string; planOptionId: string; startDate: string; endDate: string },
+    input: { placeIds: readonly string[]; closesAt: Date; reason: BackupReason },
+    now: number,
+  ): Promise<{ pollId: string; view: () => Promise<Poll> }> {
+    const pollId = uuidv7(now);
+    const context: CardContext = { ...(await cardContext(trx, trip.id)), dates: { startDate: decision.startDate, endDate: decision.endDate } };
+    const errors: FieldError[] = [];
+    const rows: NewOptionRow[] = [];
+    const kept = await trx.selectFrom('trips.poll_option').select('plan_timeline').where('id', '=', decision.planOptionId).executeTakeFirst();
+    const current = await this.planRow(pollId, trip.id, me.memberId, { placeId: decision.placeId, planId: null, timeline: null, pointer: '' }, context, now);
+    // Eski plan yeniden seçilirse Radar zaman çizelgesi kaybolmasın (GRP-10 AC2).
+    if (!('code' in current)) rows.push({ ...current, plan_timeline: kept?.plan_timeline ? JSON.stringify(kept.plan_timeline) : null });
+    for (const [i, placeId] of input.placeIds.entries()) {
+      const pointer = `/placeIds/${i}`;
+      if (placeId === decision.placeId) {
+        errors.push({ pointer, code: 'invariant', detail: 'Karardaki tesis oylamaya zaten eklenir.' });
+        continue;
+      }
+      const row = await this.planRow(pollId, trip.id, me.memberId, { placeId, planId: null, timeline: null, pointer }, context, now);
+      if ('code' in row) errors.push({ ...row, pointer });
+      else rows.push(row);
+    }
+    if (errors.length > 0) throw fail(errors);
+    await trx
+      .insertInto('trips.poll')
+      .values({
+        id: pollId,
+        trip_id: trip.id,
+        type: 'plan',
+        anonymous: trip.anonymous_votes,
+        closes_at: input.closesAt,
+        created_by_member_id: me.memberId,
+        backup_decision_id: decision.id,
+        backup_reason: input.reason,
+      })
+      .execute();
+    await trx.insertInto('trips.poll_option').values(rows).execute();
+    await this.outbox.add(trx, 'poll.opened', pollId, { tripId: trip.id, pollId, pollType: 'plan', backupReason: input.reason });
+    return { pollId, view: async () => (await pollViews(trx, this.listed, trip.id, me.memberId, now, pollId))[0] as Poll };
   }
 
   /** updatePoll (AC4): kapatma ya da son tarih değişikliği; sürümle (BUS-02). Kapanan oylama yeniden açılmaz. */

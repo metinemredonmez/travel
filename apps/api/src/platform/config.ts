@@ -174,6 +174,12 @@ export const OIDC_PROVIDERS: Record<OidcProviderName, Omit<OidcProviderConfig, '
   },
 };
 
+/** Deprem kaynağı (WX-02): EMSC SeismicPortal, anahtarsız ve CC BY 4.0. Kapalıyken deprem uyarısı oluşmaz. */
+export interface EarthquakeConfig {
+  provider: 'emsc' | 'disabled';
+  baseUrl: string;
+}
+
 /**
  * Hava sağlayıcısı (40 §11, ADR-011). `disabled`: sağlayıcıya hiç istek gitmez, hava bileşeni nötr
  * (`weatherStatus = unavailable`; RAD-06 AC3). Adres yalnız origin; yol ve parametreler kodda sabit (EXT-01).
@@ -198,6 +204,7 @@ export interface RoutingConfig {
 /** Ticari plan host'u (`customer-` öneki zorunlu) ve ücretsiz host (ticari kullanım yasak; yalnız yerel geliştirme). */
 export const OPEN_METEO_COMMERCIAL = 'https://customer-api.open-meteo.com';
 export const OPEN_METEO_FREE = 'https://api.open-meteo.com';
+export const EMSC_ORIGIN = 'https://www.seismicportal.eu';
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** E-posta kutusunun anahtarları (41 §13.1; KEY-01). api ve worker aynı değerleri alır. */
@@ -267,6 +274,7 @@ export interface WorkerConfig {
   /** Panel komutlarının (duraklat, yeniden dene, şimdi çalıştır) yoklama aralığı. Yalnız local/ci'de değiştirilebilir. */
   jobCommandPollMs: number;
   weather: WeatherConfig;
+  earthquakes: EarthquakeConfig;
   routing: RoutingConfig;
   aiReference: AiReferenceConfig;
   /** Medya deposunun kökü (`MEDIA_STORE_DIR`; ADM-03); api-admin ile aynı dizin. */
@@ -464,6 +472,19 @@ function weather(env: NodeJS.ProcessEnv, profile: AppProfile): WeatherConfig {
     if (baseUrl === OPEN_METEO_FREE) throw new Error('OPEN_METEO_API_KEY ücretsiz host\'a gönderilmez');
   }
   return { provider: 'open_meteo', baseUrl, apiKey: key };
+}
+
+// EMSC (https://www.seismicportal.eu/terms.html, erişim 25.12.2026): CC BY 4.0, kaynak gösterilerek ticari kullanım serbest; anahtar yok.
+// Tanımsızsa kapalı: deprem uyarısı isteğe bağlıdır, sunucunun açılmasını engellemez. CI dışarı istek atmaz.
+function earthquakes(env: NodeJS.ProcessEnv, profile: AppProfile): EarthquakeConfig {
+  const raw = env.EARTHQUAKE_PROVIDER;
+  if (raw === undefined || raw === '' || raw === 'disabled') return { provider: 'disabled', baseUrl: '' };
+  if (raw !== 'emsc') throw new Error(`Desteklenmeyen EARTHQUAKE_PROVIDER: ${raw}`);
+  const baseUrl = env.EMSC_BASE_URL === undefined || env.EMSC_BASE_URL === '' ? EMSC_ORIGIN : origin(env.EMSC_BASE_URL, 'EMSC_BASE_URL', profile);
+  const loopback = LOOPBACK.has(new URL(baseUrl).hostname);
+  if (profile === 'ci' && !loopback) throw new Error('EMSC_BASE_URL ci profilinde yalnız yerel adres olabilir');
+  if (baseUrl !== EMSC_ORIGIN && !(loopback && (profile === 'ci' || profile === 'local'))) throw new Error('Geçersiz EMSC_BASE_URL');
+  return { provider: 'emsc', baseUrl };
 }
 
 function routing(env: NodeJS.ProcessEnv, profile: AppProfile): RoutingConfig {
@@ -684,6 +705,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     jobSnapshotMs: localInt(env, 'JOB_SNAPSHOT_MS', profile, 30_000, 60_000) ?? 30_000,
     jobCommandPollMs: localInt(env, 'JOB_COMMAND_POLL_MS', profile, 2_000, 60_000) ?? 2_000,
     weather: weather(env, profile),
+    earthquakes: earthquakes(env, profile),
     routing: routing(env, profile),
     aiReference: aiReference(env, profile),
     mediaStoreDir: mediaStoreDir(env, profile),

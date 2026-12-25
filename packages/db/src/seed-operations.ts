@@ -51,7 +51,7 @@ export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'> & { me
   if (opts.profile === 'staging') return seedSynthetic(opts);
   await seedSynthetic({ ...opts, extra: { clear: clearOperations, seed: seedOperations } });
   const log = opts.log ?? console.log;
-  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis, bildirim');
+  log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis, bildirim, doğa uyarısı');
   if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir))} dosya`);
 }
 
@@ -69,6 +69,7 @@ async function clearOperations(q: Q): Promise<void> {
   await q('DELETE FROM notifications.sms_outbox WHERE to_number LIKE $1', [`${PHONE}%`]);
   await q('DELETE FROM platform.retention_run WHERE id::text LIKE $1', [`${PREFIX}%`]);
   await q('DELETE FROM catalog.report WHERE id::text LIKE $1', [`${PREFIX}%`]);
+  await q('DELETE FROM catalog.nature_alert WHERE id::text LIKE $1', [`${PREFIX}%`]);
   // Bekleme listesi davet koduna bağlıdır: önce kayıt, sonra kod. Denemede etkinleştirilen sıralama sürümü kalır.
   await q(
     `WITH gone AS (DELETE FROM identity.waitlist_entry WHERE email_normalized LIKE $2 RETURNING beta_invite_id)
@@ -119,6 +120,7 @@ async function seedOperations(q: Q): Promise<void> {
   await providers(q);
   await candidates(q);
   await reports(q);
+  await natureAlerts(q);
   await beta(q);
   await support(q);
   await assistantCalls(q);
@@ -181,6 +183,35 @@ async function assistantCalls(q: Q): Promise<void> {
   );
 }
 
+/**
+ * Doğa uyarıları (0086, A-25): her tür, önem ve durum en az bir kez; süresi geçen ve kaldırılan dahil. Metin ve kaynak örnektir, gerçek bir
+ * duyuruyu taklit etmez.
+ */
+async function natureAlerts(q: Q): Promise<void> {
+  // [sıra, tür, önem, başlık, açıklama, kaç gün önce başladı, kaç gün sürer, durum, ilçeler]
+  const rows: readonly (readonly [number, string, string, string, string | null, number, number, string, readonly string[]])[] = [
+    [1, 'forest_ban', 'critical', '[TEST] Ormana giriş yasağı', 'Örnek kayıt: ateş yakmak ve ormanda konaklamak yasak.', 5, 60, 'active', [S.districtKartepe, S.districtIzmit]],
+    [2, 'fire_risk', 'warning', '[TEST] Yangın riski yüksek', null, 1, 10, 'active', [S.districtDemirkoy]],
+    [3, 'protected_area', 'info', '[TEST] Koruma alanında rehbersiz yürüyüş yok', 'Örnek kayıt: longoz ormanında yalnız işaretli yol.', 90, 180, 'active', [S.districtDemirkoy]],
+    [4, 'road_closed', 'warning', '[TEST] Yayla yolu kapalı', null, 20, 12, 'active', [S.districtKartepe]],
+    [5, 'road_closed', 'info', '[TEST] Göl çevresinde yol çalışması', null, 3, 14, 'cancelled', [S.districtSapanca]],
+  ];
+  for (const [n, kind, severity, title, detail, ago, days, status, districts] of rows) {
+    await q(
+      `INSERT INTO catalog.nature_alert (id, kind, severity, title, detail, starts_on, ends_on, source, source_url, status)
+       VALUES ($1, $2, $3, $4, $5, current_date - $6::integer, current_date - $6::integer + $7::integer, 'Örnek duyuru (gerçek değil)', 'https://example.test/duyuru', $8)`,
+      [id(0x860000 + n), kind, severity, title, detail, ago, days, status],
+    );
+    await q('INSERT INTO catalog.nature_alert_district (alert_id, district_id) SELECT $1, unnest($2::uuid[])', [id(0x860000 + n), [...districts]]);
+  }
+  await q(
+    `INSERT INTO catalog.nature_alert (id, kind, severity, title, starts_on, ends_on, source, source_url, origin, external_id, event_point, radius_km, magnitude, occurred_at)
+     VALUES ($1, 'earthquake', 'info', '[TEST] 4,6 büyüklüğünde deprem', current_date - 1, current_date + 2, 'EMSC-CSEM SeismicPortal (CC BY 4.0)', 'https://www.seismicportal.eu', 'emsc',
+             'synthetic-1', ext.ST_SetSRID(ext.ST_MakePoint(30.4, 40.8), 4326)::ext.geography, 50, 4.6, now() - interval '1 day')`,
+    [id(0x86000f)],
+  );
+}
+
 /** İş geçmişi (son 24 saat ve hafta), saklama adımları, sonuçlanmış komutlar. */
 async function jobs(q: Q): Promise<void> {
   // [kuyruk, kaç dakikada bir, kaç satır, olağan süre (ms)]. Dakikalık işler seyreltilmiştir: liste okunur kalsın.
@@ -189,7 +220,7 @@ async function jobs(q: Q): Promise<void> {
     ['license-expiry', 60, 24, 180], ['trip-lifecycle', 60, 24, 220], ['account-purge', 60, 24, 45], ['data-retention', 60, 24, 1400],
     ['iys-sync', 60, 24, 320], ['media-sweep', 60, 24, 35], ['weather-prewarm', 180, 8, 21000], ['travel-matrix-prewarm', 1440, 7, 48000],
     ['partition-maintenance', 1440, 7, 240], ['radar-retention', 1440, 7, 130], ['notification-digest', 1440, 7, 900],
-    ['trip-weather-alert', 1440, 7, 260], ['trip-booking-reminder', 1440, 7, 90], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
+    ['trip-weather-alert', 1440, 7, 260], ['trip-booking-reminder', 1440, 7, 90], ['nature-earthquakes', 30, 48, 640], ['trip-nature-alert', 120, 12, 80], ['trip-purge', 1440, 7, 70], ['analytics-retention', 1440, 7, 110], ['ai-reference', 1440, 7, 540],
     ['weekly-freshness-digest', 4500, 1, 420], ['candidate-import', 15, 96, 60], ['provider-sync', 15, 96, 1900], ['report-sla-watch', 15, 96, 30],
   ];
   for (const [queue, every, count, ms] of regular) {

@@ -83,7 +83,7 @@ test('onay penceresi açılınca çekmece ağaçtan çıkmaz: vazgeçince yazıl
 });
 
 test('form açan çekmeceler kaydı listeden doğrudan aramaz ve kapanırken sorar (D8-01, D8-02)', () => {
-  const editors = ['components/catalog/items-tab.tsx', 'components/outbound/links.tsx', 'components/outbound/partners.tsx', 'components/candidates/rules.tsx', 'components/holidays/calendar.tsx'];
+  const editors = ['components/catalog/items-tab.tsx', 'components/outbound/links.tsx', 'components/outbound/partners.tsx', 'components/candidates/rules.tsx', 'components/holidays/calendar.tsx', 'components/nature/alerts.tsx'];
   for (const f of editors) {
     const code = readFileSync(join(ROOT, f), 'utf8');
     assert.match(code, /useOpenRecord\(/, f);

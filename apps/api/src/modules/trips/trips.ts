@@ -53,6 +53,21 @@ function violates(err: unknown, constraint: string): boolean {
   return typeof err === 'object' && err !== null && (err as { constraint?: unknown }).constraint === constraint;
 }
 
+/**
+ * Güncel kararı gerekçesiyle "yeniden açıldı" işaretler ve kimliğini döner (PRD §6.3); karar satırı saklanır. Plan satırının `planning`
+ * durumuna geçirilmesi çağırana aittir: veritabanı iki adımı birlikte zorlar (0023 `trip_reopen_ck`).
+ */
+export async function supersedeDecision(trx: Trx, tripId: string, memberId: string, reason: string): Promise<string | null> {
+  const row = await trx
+    .updateTable('trips.trip_decision')
+    .set({ superseded_at: sql<Date>`now()`, superseded_by_member_id: memberId, supersede_reason: reason })
+    .where('trip_id', '=', tripId)
+    .where('superseded_at', 'is', null)
+    .returning('id')
+    .executeTakeFirst();
+  return row?.id ?? null;
+}
+
 export interface TripListQuery {
   statuses: TripStatus[];
   cursor: string | null;
@@ -461,14 +476,7 @@ export class Trips {
       // satırındaki güncel karar tetikleyiciyle boşalır (0023 `trip_reopen_ck` iki adımı birlikte zorlar).
       let reopened: string | null = null;
       if (trip.status === 'decided' && input.to === 'planning') {
-        const row = await trx
-          .updateTable('trips.trip_decision')
-          .set({ superseded_at: sql<Date>`now()`, superseded_by_member_id: me.memberId, supersede_reason: reason.value ?? '' })
-          .where('trip_id', '=', tripId)
-          .where('superseded_at', 'is', null)
-          .returning('id')
-          .executeTakeFirst();
-        reopened = row?.id ?? null;
+        reopened = await supersedeDecision(trx, tripId, me.memberId, reason.value ?? '');
       }
       await trx
         .updateTable('trips.trip')
@@ -625,6 +633,7 @@ export async function tripView(trx: Trx, catalog: CatalogRadarReads, links: Trip
     seatSummary: seatSummary(Number(seats.cars), Number(seats.free_seats), Number(seats.without_car)),
     placeNoLongerListed: unlisted,
     booking: await bookingView(trx, me, { decisionId: trip.current_decision_id, status: trip.status, bookingOwnerMemberId: trip.booking_owner_member_id }),
+    natureAlerts: decision ? ((await catalog.natureAlerts([decision.place_id], { from: decision.start, to: decision.end })).get(decision.place_id) ?? []) : [],
     ogImageUrl: links.tripImageUrl(trip.id, trip.og_sig),
     createdAt: trip.created_at.toISOString(),
     updatedAt: trip.updated_at.toISOString(),

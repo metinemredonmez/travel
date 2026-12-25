@@ -29,12 +29,13 @@ export function apiIntegrations(c: Pick<ApiConfig, 'weather' | 'routing' | 'capt
 }
 
 export function workerIntegrations(
-  c: Pick<WorkerConfig, 'weather' | 'routing' | 'offerProviderTestBaseUrl' | 'mail' | 'sms' | 'push' | 'iys'>,
+  c: Pick<WorkerConfig, 'weather' | 'earthquakes' | 'routing' | 'offerProviderTestBaseUrl' | 'mail' | 'sms' | 'push' | 'iys'>,
 ): IntegrationDeclaration[] {
   const panel = (integration: IntegrationId, testBaseUrl: string | null) => row(integration, testBaseUrl === null ? 'panel' : STUB_PROVIDER, 'panel');
   const file = (integration: IntegrationId, t: { transport: 'none' | 'file' }) => (t.transport === 'none' ? off(integration) : row(integration, 'file', 'test'));
   return [
     weather(c.weather),
+    c.earthquakes.provider === 'disabled' ? off('earthquakes') : row('earthquakes', c.earthquakes.provider, at(c.earthquakes.baseUrl)),
     routing(c.routing),
     panel('offers', c.offerProviderTestBaseUrl),
     row('email', c.mail.transport, c.mail.transport === 'file' ? 'test' : 'live'),

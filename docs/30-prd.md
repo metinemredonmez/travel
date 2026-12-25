@@ -146,6 +146,7 @@ Personalar kullanıcı araştırmasına değil Faz 0–1 bulgularına dayanan **
 | **Radar** | 4 girdili arama formu (zaman, çıkış noktası/menzil, kişi/bütçe, his) | M | RAD-01…04 | radar |
 | | Sürüş süresi sert filtresi | M | RAD-05 | radar, geo |
 | | Hava tahminine göre skor ve uyarılar | M | RAD-06 | radar, weather |
+| | Doğa uyarıları: orman yasağı, yangın riski, korunan alan, yol, deprem | S | WX-02 | catalog, radar, trips |
 | | Sıralı hazır planlar (konaklama + aktivite + yeme-içme + yol) | M | RAD-07 | radar |
 | | Sıralama ölçütü açıklaması ("neden bu sırada?") | M | RAD-08 | radar |
 | | Boş sonuçta gevşetme önerileri | M | RAD-09 | radar |
@@ -174,6 +175,7 @@ Personalar kullanıcı araştırmasına değil Faz 0–1 bulgularına dayanan **
 | | WhatsApp paylaşım kartı (Open Graph görseli) | M | GRP-12 | trips |
 | | Takvime ekle (.ics) | S | GRP-13 | trips |
 | | Rol yönetimi (ortak organizatör, üye çıkarma, sahiplik devri) | M | GRP-14 | trips |
+| | Hava bozulunca B planı ve grup oylaması | S | GRP-15 | trips, radar |
 | | Rezervasyon durumu, kapora ve ücretsiz iptal günü | S | GRP-16 | trips |
 | | Grup içi sohbet | W | — | (WhatsApp'ta kalır) |
 | **Masraf defteri** | Harcama ekleme (eşit, paylı ya da tutar bazlı bölüşüm; alt küme) | M | LED-01 | ledger |
@@ -390,6 +392,13 @@ Kullanıcı olarak çıkış noktamı haritadan, ilçe adından ya da cihaz konu
 - AC4: Yazıyla aramada "23 Nisan", "Ramazan Bayramı" gibi adlar takvimdeki tarihe çevrilir. Takvimde olmayan tatil tahmin edilmez; tarih sorulur.
 - Uzun hafta sonu için pazarlama bildirimi gönderilmez: onay ve İYS kaydı ister (§8) **[HUKUK-UZMAN]**.
 
+**WX-02 — Doğa uyarıları (S)** (25.12.2026)
+- AC1: Orman yasağı, yangın riski, korunan alan ve kapalı yol uyarıları panelden (A-25) ilçe, gün, seviye ve kaynakla girilir. Kaynağı ve son günü olmayan uyarı kaydedilmez; son gün geçince uyarı kendiliğinden kalkar.
+- AC2: Depremler EMSC'den yarım saatte bir otomatik gelir (M4,5 ve üstü). Büyüklüğe göre merkezin 50, 100 ya da 200 km çevresindeki tesislerde görünür. Panelden kaldırılan deprem yeniden açılmaz. Büyüklük eşikleri ve yarıçaplar ürün varsayımıdır; hasar tahmini değildir.
+- AC3: Uyarı tesis sayfasında, Radar planında ve günleri çakışan kilitli planda kaynağıyla görünür. Radar planı elemez, uyarır.
+- AC4: Seviyesi "Uyarı" ya da "Önemli" ise, girişine en çok 7 gün kalan ve günleri çakışan kilitli planın üyelerine karar ve uyarı başına bir kez bildirim ve e-posta gider.
+- AC5: Yangın riski için otomatik kaynak yoktur: EFFIS nokta sorgusu değer döndürmüyor (25.12.2026 denendi). Değer uydurulmaz; uyarı elle girilir. AFAD verisi ticari kullanım için izin ister **[HUKUK-UZMAN]**, kullanılmaz.
+
 ### Açık soru
 - Skor ağırlıkları (0,30 / 0,25 / 0,15 / 0,15 / 0,10 / 0,05) ilk tahmin. Kapalı betada tıklama ve oylama verisiyle ayarlanmalı. Değişiklik politikası: sürümlü ve kayıtlı.
 - Rotalama motoru OSRM mi, Valhalla mı? İsokron gösterimi Valhalla'da yerleşik; seçim [40-architecture.md](40-architecture.md)'de.
@@ -599,6 +608,13 @@ Katılımcı olarak uygulama indirmeden ve hesap açmadan plana katılmak istiyo
 - AC1: Organizatör, ortak organizatör atayabilir (en fazla 3).
 - AC2: Organizatör planı terk etmek isterse önce sahipliği bir kayıtlı üyeye devretmesi gerekir. Misafire devredilemez.
 - AC3: Çıkarılan üyenin oturumu o plan için anında geçersiz olur (SES-04). Oyları silinir; harcamaları defterde "Ayrılan üye" adıyla kalır ve borç hesabı bozulmaz.
+
+**GRP-15 — Hava bozulunca B planı (S)** (25.12.2026)
+- AC1: Kararı kilitli planda organizatörler, plan günlerinde neyin bozulduğunu görür: hava (rüzgâr en az 50 km/sa ya da yağış olasılığı en az %70), doğa uyarısı ya da tesisin yayından kalkması.
+- AC2: Sistem en çok üç yer önerir: aynı günler, karardaki tesise en çok 200 km, havası ve doğa uyarısı uygun, kapasitesi yeten, açık konaklama. Uygun yer yoksa liste boştur; uydurulmaz.
+- AC3: Organizatör tek adımda oylama açar: karar yeniden açılır, aynı günler için eski tesis ve seçilen yerler oylanır. Kazanan kendiliğinden kilitlenmez, karar yine kişinindir. Son tarih verilmezse 24 saattir.
+- AC4: Hiçbir şey bozulmadıysa gerekçe zorunludur. Gezi günü başladıysa B planı oylaması açılmaz.
+- AC5: Üyelere tek bildirim gider ve nedenini söyler. Grup eski planı yeniden seçerse rezervasyonun durumu (ödenen kapora dahil) kaybolmaz.
 
 **GRP-16 — Rezervasyon durumu ve son günler (S)** (25.12.2026)
 - AC1: Karar kilitlenince tesisin kuralından kaporanın son günü ve ücretsiz iptalin son günü hesaplanır ve planda görünür. Tesis kuralını yazmadıysa gün boş kalır, uydurulmaz.

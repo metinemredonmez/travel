@@ -202,7 +202,8 @@ export const EVENTS = {
       properties: { tripId: UUID, memberId: UUID },
     },
   },
-  // trips: oylama açıldı (GRP-06, GRP-07). Tüketici NOT-01: açan dışındaki üyelere.
+  // trips: oylama açıldı (GRP-06, GRP-07). Tüketici NOT-01: açan dışındaki üyelere. B planı oylamasında (GRP-15) neden de
+  // taşınır; karar aynı işlemde yeniden açılır ve ayrıca `trip.reopened` yazılmaz (üyeye tek bildirim).
   'poll.opened': {
     version: 1,
     aggregate: 'poll',
@@ -210,7 +211,7 @@ export const EVENTS = {
       type: 'object',
       additionalProperties: false,
       required: ['tripId', 'pollId', 'pollType'],
-      properties: { tripId: UUID, pollId: UUID, pollType: { enum: ['date', 'plan'] } },
+      properties: { tripId: UUID, pollId: UUID, pollType: { enum: ['date', 'plan'] }, backupReason: { enum: ['weather', 'nature', 'place_unlisted', 'other'] } },
     },
   },
   // ledger (41 §12.3): harcama eklendi, düzenlendi, silindi (LED-01 AC5). Tüketici NOT-01: bölüşüme dahil üyelere
@@ -333,6 +334,18 @@ export const EVENTS = {
       additionalProperties: false,
       required: ['tripId', 'decisionId', 'kind', 'dueOn'],
       properties: { tripId: UUID, decisionId: UUID, kind: { type: 'string', enum: ['deposit', 'cancellation'] }, dueOn: DATE },
+    },
+  },
+  // trips: karar günlerinde tesisin yerini ilgilendiren doğa uyarısı (WX-02). Üretici `trip-nature-alert`; karar ve uyarı başına
+  // bir kez. Tüketici NOT-J: bütün üyelere uygulama içi bildirim ve e-posta; metin uyarının o anki hâlinden okunur.
+  'trip.nature_alert': {
+    version: 1,
+    aggregate: 'trip',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tripId', 'decisionId', 'alertId'],
+      properties: { tripId: UUID, decisionId: UUID, alertId: UUID },
     },
   },
   // trips: hava uyarısı (PRD §11 "Tarih geldi, hava uyarısı"; günlük kontrol başlangıçtan 3 gün önce başlar). Üretici
@@ -466,6 +479,9 @@ export const EVENTS = {
 
 export type EventType = keyof typeof EVENTS;
 
+/** B planı oylamasının nedeni (GRP-15). */
+export type BackupReason = 'weather' | 'nature' | 'place_unlisted' | 'other';
+
 export interface EventPayloads {
   'email.queued': { emailOutboxId: string; category: 'security' | 'transactional' | 'marketing' };
   'license.expired': { licenseId: string; placeId: string };
@@ -482,7 +498,7 @@ export interface EventPayloads {
   'trip.place_unlisted': { tripId: string; decisionId: string; placeId: string };
   'trip.place_relisted': { tripId: string; decisionId: string; placeId: string };
   'member.joined': { tripId: string; memberId: string };
-  'poll.opened': { tripId: string; pollId: string; pollType: 'date' | 'plan' };
+  'poll.opened': { tripId: string; pollId: string; pollType: 'date' | 'plan'; backupReason?: BackupReason };
   'expense.added': { tripId: string; expenseId: string };
   'expense.updated': { tripId: string; expenseId: string; version: number };
   'expense.deleted': { tripId: string; expenseId: string };
@@ -494,6 +510,7 @@ export interface EventPayloads {
   'trip.completed': { tripId: string; decisionId: string };
   'trip.dates_passed': { tripId: string; lastDate: string };
   'trip.booking_deadline': { tripId: string; decisionId: string; kind: 'deposit' | 'cancellation'; dueOn: string };
+  'trip.nature_alert': { tripId: string; decisionId: string; alertId: string };
   'trip.weather_alert': { tripId: string; decisionId: string; days: WeatherAlertDay[] };
   'trip.orphaned': { tripId: string; purgeOn: string };
   'trip.deleted': { tripId: string; deletedByMemberId: string };

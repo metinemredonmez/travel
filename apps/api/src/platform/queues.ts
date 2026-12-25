@@ -64,6 +64,12 @@ export const QUEUES = {
   // Günlük kapora ve ücretsiz iptal hatırlatması (G-12): son güne 0–2 gün kalan kilitli kararlar. Tarih başına bir kez;
   // hatırlatma kaydı ve olay aynı transaction'da.
   'trip-booking-reminder': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
+  // Yarım saatte bir son 3 günün depremleri (WX-02): EMSC, Türkiye çevresi, büyüklük ≥ 4,5. Aynı deprem bir kez yazılır; kapalıysa
+  // çağrı yapılmaz. Başarısız çalışma bir sonrakinde telafi edilir (pencere 3 gün).
+  'nature-earthquakes': { attempts: 2, backoffMs: 60_000, concurrency: 1, timeoutMs: 60_000 },
+  // Saatlik doğa uyarısı kontrolü (WX-02): girişine en çok 7 gün kalan ya da süren kilitli planlar. Karar ve uyarı başına bir kez;
+  // hatırlatma kaydı ve olay aynı transaction'da.
+  'trip-nature-alert': { attempts: 3, backoffMs: 60_000, concurrency: 1, timeoutMs: 120_000 },
   // Mobil push (NOT-03; 40 §12.2 `push-send`: 3 deneme, üstel). Bildirim × cihaz başına bir iş; sağlayıcı hatasında
   // sınırlı yeniden deneme, sonra bırakılır (40 §15: bildirim uygulama içinde ve e-postada kalır).
   'push-send': { attempts: 3, backoffMs: 30_000, concurrency: 5, timeoutMs: 30_000 },
@@ -144,6 +150,8 @@ export interface JobData {
   'trip-lifecycle': Record<string, never>;
   'trip-weather-alert': Record<string, never>;
   'trip-booking-reminder': Record<string, never>;
+  'nature-earthquakes': Record<string, never>;
+  'trip-nature-alert': Record<string, never>;
   'push-send': { notificationId: string; deviceId: string };
   'sms-send': { smsOutboxId: string };
   'account-purge': Record<string, never>;
@@ -369,6 +377,13 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'trip.booking_deadline', payload: { ...p } }),
     },
   ],
+  'trip.nature_alert': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'trip.nature_alert', payload: { ...p } }),
+    },
+  ],
   'trip.weather_alert': [
     {
       queue: 'notify-fanout',
@@ -464,6 +479,9 @@ export const SCHEDULES: readonly ScheduleDefinition[] = [
   { id: 'trip-lifecycle', queue: 'trip-lifecycle', pattern: '25 * * * *' },
   { id: 'trip-weather-alert', queue: 'trip-weather-alert', pattern: '0 8 * * *' },
   { id: 'trip-booking-reminder', queue: 'trip-booking-reminder', pattern: '5 9 * * *' },
+  { id: 'nature-earthquakes', queue: 'nature-earthquakes', pattern: '7,37 * * * *' },
+  // Gece bildirim gitmesin diye 08–21 arası, saatte bir.
+  { id: 'trip-nature-alert', queue: 'trip-nature-alert', pattern: '12 8-21 * * *' },
   { id: 'account-purge', queue: 'account-purge', pattern: '40 * * * *' },
   { id: 'trip-purge', queue: 'trip-purge', pattern: '50 3 * * *' },
   { id: 'iys-sync', queue: 'iys-sync', pattern: '*/15 * * * *' },

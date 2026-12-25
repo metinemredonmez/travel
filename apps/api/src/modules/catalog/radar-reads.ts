@@ -7,6 +7,7 @@ import { type Expression, type SqlBool, sql } from 'kysely';
 import type { Db } from '../../platform/database.js';
 import type { PublishedHoliday } from '../../platform/holidays.js';
 import { DATABASE } from '../../platform/tokens.js';
+import { type NatureAlert, sortNatureAlerts, toNatureAlert } from './nature-alerts.js';
 import { type PlaceRow, toCard } from './place-view.js';
 
 export interface PublishedRegion {
@@ -186,6 +187,20 @@ export class CatalogRadarReads {
   async publishedTagCodes(): Promise<Set<string>> {
     const rows = await this.db.selectFrom('catalog.v_published_tag').select('code').execute();
     return new Set(rows.map((r) => r.code));
+  }
+
+  /**
+   * Yayındaki tesisleri ilgilendiren, süresi geçmemiş doğa uyarıları (WX-02), önem sırasıyla. Aralık verilirse yalnız o günlerle
+   * çakışanlar. Uyarısı olmayan tesis haritada yoktur.
+   */
+  async natureAlerts(placeIds: readonly string[], range?: { from: string; to: string }): Promise<Map<string, NatureAlert[]>> {
+    const out = new Map<string, NatureAlert[]>();
+    if (placeIds.length === 0) return out;
+    let q = this.db.selectFrom('catalog.v_place_nature_alert').selectAll().where('place_id', 'in', [...placeIds]);
+    if (range) q = q.where('starts_on', '<=', range.to).where('ends_on', '>=', range.from);
+    for (const r of await q.execute()) out.set(r.place_id, [...(out.get(r.place_id) ?? []), toNatureAlert(r)]);
+    for (const [id, list] of out) out.set(id, sortNatureAlerts(list));
+    return out;
   }
 
   /** Etiket kodu → görünen ad (plan nedenleri). */

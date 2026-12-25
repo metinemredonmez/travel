@@ -22,6 +22,7 @@ import { renderEmail } from '../src/modules/notifications/templates.js';
 import { BookingReminderHandler } from '../src/modules/trips/booking-reminder.handler.js';
 import { PollReminderHandler } from '../src/modules/trips/poll-reminder.handler.js';
 import { TripLifecycleHandler } from '../src/modules/trips/trip-lifecycle.handler.js';
+import { TripNatureAlertHandler } from '../src/modules/trips/nature-alert.handler.js';
 import { TripWeatherAlertHandler } from '../src/modules/trips/weather-alert.handler.js';
 import { SESSION_COOKIE } from '../src/platform/access.js';
 import { CSRF_COOKIE, CSRF_HEADER, issueCsrfToken } from '../src/platform/csrf.js';
@@ -55,6 +56,7 @@ let reminder: PollReminderHandler;
 let bookingReminder: BookingReminderHandler;
 let lifecycle: TripLifecycleHandler;
 let weatherAlert: TripWeatherAlertHandler;
+let natureAlert: TripNatureAlertHandler;
 let pushSend: PushSendHandler;
 let emailSend: EmailSendHandler;
 const sentMail: OutgoingEmail[] = [];
@@ -410,6 +412,62 @@ test('zamanlanmış bildirimler (NOT-J): son 24 saat yalnız oy vermemişlere ve
     assert.ok((await listed(p.guest)).some((x) => x.type === 'weather_alert' && x.body.includes(`${d2}: rüzgâr 60 km/sa, yağış olasılığı %80`)));
   } finally {
     await asOwner('DELETE FROM weather.forecast_cache WHERE lat_e1 = 407 AND lon_e1 = 303');
+  }
+});
+
+test('doğa uyarısı ve B planı (WX-02, GRP-15, BUS-05): yaklaşan planda bütün üyelere bir kez, e-postayla; bilgi düzeyi ve kaldırılan uyarı gönderilmez; B planı oylaması tek bildirim', async () => {
+  const p = await party('doga');
+  const tripId = p.trip.id;
+  await asOwner('UPDATE identity.app_user SET email_verified_at = now() WHERE email_normalized IN ($1, $2)', [`note.doga-org.${run}@example.test`, `note.doga-deniz.${run}@example.test`]);
+  const alerts: string[] = [];
+  const add = async (severity: string, title: string, from = 0, to = 30): Promise<string> => {
+    const [a] = await asOwner<{ id: string }>(
+      `INSERT INTO catalog.nature_alert (kind, severity, title, starts_on, ends_on, source) VALUES ('forest_ban', $1, $2, $3, $4, 'Sakarya Valiliği') RETURNING id`, [severity, title, localDay(from), localDay(to)]);
+    alerts.push(a?.id ?? '');
+    await asOwner('INSERT INTO catalog.nature_alert_district (alert_id, district_id) VALUES ($1, $2)', [a?.id, S.districtSapanca]);
+    return a?.id ?? '';
+  };
+  try {
+    const date = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'date', options: [{ startDate: localDay(9), endDate: localDay(10) }] });
+    const plan = await call<Poll>('POST', `/v1/trips/${tripId}/polls`, p.org, { type: 'plan', options: [{ placeId: S.placeBungalow }] });
+    const lock = await call<Schemas['DecisionResult']>('POST', `/v1/trips/${tripId}/decision`, p.org, { dateOptionId: date.body.options[0]?.id, planOptionId: plan.body.options[0]?.id, tripVersion: (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.version });
+    assert.equal(lock.status, 201, JSON.stringify(lock.body));
+    const decisionId = lock.body.decision.id;
+    await add('critical', 'Ormana giriş yasağı');
+    await add('info', 'Yürüyüş yolu dar');
+    await add('warning', 'Plan günlerinden önce', 0, 3);
+    await natureAlert.run();
+    assert.equal(await events(tripId, 'trip.nature_alert'), 0, 'girişe 7 günden çok var');
+    // Tarihler yaklaşınca (karar satırı doğrudan ileri alınır): yalnız çakışan ve bilgi düzeyinin üstündeki.
+    await asOwner('ALTER TABLE trips.trip_decision DISABLE TRIGGER USER');
+    await asOwner('UPDATE trips.trip_decision SET start_date = $2, end_date = $3 WHERE id = $1', [decisionId, localDay(6), localDay(7)]);
+    await asOwner('ALTER TABLE trips.trip_decision ENABLE TRIGGER USER');
+    assert.ok((await natureAlert.run()) >= 1);
+    await natureAlert.run();
+    assert.equal(await events(tripId, 'trip.nature_alert'), 1, 'karar ve uyarı başına bir kez');
+    await deliver(tripId);
+    const name = lock.body.decision.plan.placeName;
+    const expected = `${name}: Ormana giriş yasağı. Kaynak: Sakarya Valiliği. Gitmeden önce resmî duyuruyu kontrol et.`;
+    for (const c of [p.org, p.deniz, p.guest]) assert.deepEqual((await listed(c)).filter((x) => x.type === 'nature_alert').map((x) => x.body), [expected]);
+    const sent = (await mails(tripId)).filter((m) => m.payload.kind === 'nature_alert');
+    assert.deepEqual(sent.map((m) => m.to_address).sort(), [`note.doga-deniz.${run}@example.test`, `note.doga-org.${run}@example.test`]);
+    assert.equal(renderEmail('trip_notice', '1', sent[0]?.payload ?? {}, {}, { appPublicOrigin: 'https://ornek.app' }).subject, 'Doğa uyarısı: İğneada kampı');
+
+    // Olay yazıldıktan sonra kaldırılan uyarı gönderilmez.
+    const gone = await add('warning', 'Yol kapalı');
+    await natureAlert.run();
+    await asOwner("UPDATE catalog.nature_alert SET status = 'cancelled' WHERE id = $1", [gone]);
+    await deliver(tripId);
+    assert.equal((await listed(p.guest)).filter((x) => x.type === 'nature_alert').length, 1);
+
+    const opened = await call<Schemas['BackupPollResult']>('POST', `/v1/trips/${tripId}/backup-poll`, p.org, { tripVersion: (await call<Trip>('GET', `/v1/trips/${tripId}`, p.org)).body.version, placeIds: [S.placeCamp] });
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    const before = (await listed(p.deniz)).length;
+    await deliver(tripId);
+    const notes = await listed(p.deniz);
+    assert.deepEqual([notes.length - before, notes[0]?.type, notes[0]?.body], [1, 'poll_opened', 'Plan günleri için doğa uyarısı var: aynı günler için B planı oylaması açıldı. Oyunu ver.']);
+  } finally {
+    await asOwner('DELETE FROM catalog.nature_alert WHERE id = ANY ($1::uuid[])', [alerts]);
   }
 });
 
@@ -1039,6 +1097,7 @@ before(async () => {
   bookingReminder = new BookingReminderHandler(worker.db, new Outbox(), registry);
   lifecycle = new TripLifecycleHandler(worker.db, new Outbox(), registry);
   weatherAlert = new TripWeatherAlertHandler(worker.db, new Outbox(), registry);
+  natureAlert = new TripNatureAlertHandler(worker.db, new Outbox(), registry);
 });
 
 after(async () => {

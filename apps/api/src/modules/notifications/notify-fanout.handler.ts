@@ -13,7 +13,7 @@
 // - Zamanlanmış olaylar (NOT-J): oylamanın son 24 saati o anda oy vermemiş üyelere, hava uyarısı bütün üyelere (ikisi de
 //   e-postayla); plan tamamlandı (masraf defteri hatırlatması) üyelere, "tarih adayları geçti" organizatörlere, yalnız
 //   uygulama içi. Kapora ve ücretsiz iptal için son günler (G-12) rezervasyon sorumlusuna, yoksa organizatörlere;
-//   e-postayla da.
+//   e-postayla da. Karar günlerindeki doğa uyarısı (WX-02) bütün üyelere, e-postayla da.
 // - Plan silindi (GRP-14): silinen planın kayıtlı üyelerine, silen organizatör hariç; plana bağlı değil (plan
 //   bildirimleriyle birlikte silinmez), yalnız uygulama içi.
 // - Bildirim sonuçlandı (ADM-06): "Bu bilgi yanlış" diyen kişiye, yalnız uygulama içi.
@@ -22,7 +22,7 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import type { Database, Db } from '../../platform/database.js';
-import type { EventType, WeatherAlertDay } from '../../platform/events.js';
+import type { BackupReason, EventType, WeatherAlertDay } from '../../platform/events.js';
 import { validateEventPayload } from '../../platform/events.js';
 import { DATABASE } from '../../platform/tokens.js';
 import { type JobHandler, JobRegistry, PermanentJobError } from '../../platform/worker/jobs.js';
@@ -43,6 +43,7 @@ export const IMMEDIATE_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>([
   'place_relisted',
   'weather_alert',
   'booking_deadline',
+  'nature_alert',
 ]);
 
 type Trx = Transaction<Database>;
@@ -155,7 +156,7 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
               type === 'poll.opened' ? 'poll_opened' : 'poll_closed',
               poll.trip_id,
               p.pollId ?? null,
-              type === 'poll.opened' ? TEXTS.pollOpened(poll.poll_type) : TEXTS.pollClosed(poll.poll_type),
+              type === 'poll.opened' ? TEXTS.pollOpened(poll.poll_type, p.backupReason as BackupReason | undefined) : TEXTS.pollClosed(poll.poll_type),
             ),
           );
       }
@@ -195,6 +196,12 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         return rows.map((r) =>
           this.notice(r, 'booking_deadline', r.trip_id, p.decisionId ?? null, TEXTS.bookingDeadline(kind, p.dueOn ?? '', r.place_name, r.deposit_percent)),
         );
+      }
+      case 'trip.nature_alert': {
+        // Karar açıldıysa ya da uyarı kaldırıldıysa satır dönmez (BUS-05).
+        const { rows } = await sql<Recipient & { trip_id: string; place_name: string | null; title: string; source: string }>`
+          SELECT * FROM trips.notice_nature(${p.decisionId}::uuid, ${p.alertId}::uuid)`.execute(trx);
+        return rows.map((r) => this.notice(r, 'nature_alert', r.trip_id, p.decisionId ?? null, TEXTS.natureAlert(r.title, r.source, r.place_name)));
       }
       case 'trip.weather_alert': {
         // Geçmiş gün için uyarı gitmez (yeniden denenen iş, BUS-05).

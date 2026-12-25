@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { NatureAlertsController } from './nature-alerts.controller.js';
 import { PlaceReports } from './place-reports.js';
 import { CatalogRadarReads } from './radar-reads.js';
 import { PlaceRepository } from './place.repository.js';
@@ -14,7 +15,7 @@ import { TagsController } from './tags.controller.js';
  * Radar'a yalnız yayın görünümlerini okuyan arayüz açılır (CatalogRadarReads).
  */
 @Module({
-  controllers: [TagsController, RegionsController, PlacesController, PlaceReportsController],
+  controllers: [TagsController, RegionsController, PlacesController, NatureAlertsController, PlaceReportsController],
   providers: [TagRepository, PlaceRepository, PlaceReports, CatalogRadarReads],
   exports: [CatalogRadarReads],
 })
