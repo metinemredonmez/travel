@@ -95,6 +95,8 @@ Listede olmayan tesis için başvuruda yönetim önce tesisin taslağını açar
 
 - Yazmalar `SECURITY DEFINER` fonksiyonlarındadır; `app_api` bu tablolara doğrudan yazamaz.
 - Okumalar da fonksiyonlardan geçer. Satır güvenliği (RLS) üç tabloda politikasız açıktır: yanlışlıkla verilen bir tablo yetkisi de satır göstermez.
+- Öneri kuralları (0096): tesiste tek bekleyen bilgi önerisi; hesap başına 24 saatte 10 bilgi önerisi ve 60 yükleme; tesiste en çok 20 bekleyen fotoğraf ve 6 bekleyen belge. Yalnız gerçekten değişen alan, o anki değeriyle saklanır.
+- Karar türüne göredir: bilgi ve fotoğrafa editör, belgeye doğrulayıcı bakar. Kabul edilen bilgi ve fotoğraf tesisin taslağına girer; yayın yine iki kişinin onayıyla olur. Belge kabulü ruhsat kaydını kendiliğinden değiştirmez.
 - Yükleyen artık yönetici ya da kullanıcıdır: `media.media.uploaded_by_user_id`; ikisinden tam olarak biri doludur.
 
 ## 6. Ekranlar
@@ -142,6 +144,9 @@ E-postalar şifre, kod ya da belge istemez; yalnız "panelinde bekleyen bir iş 
 | Reddedilen, geri çekilen ya da yarım kalan başvurunun belgesi, adı ve telefonu | Karardan (yarım kalanda son işlemden) 90 gün sonra silinir |
 | Onaylanan başvurunun belgesi | Üyelik sürdükçe; bittikten 1 yıl sonra silinir **[HUKUK-UZMAN]** |
 | Üyelik kaydı | Bittikten 2 yıl sonra kişi bilgisi silinir |
+| Reddedilen ya da geri çekilen öneri | Kapandıktan 90 gün sonra silinir; dosyası karar anında kaldırılır |
+| Kabul edilen öneri | 1 yıl sonra silinir; kabul edilen bilgi ve fotoğraf tesiste kalır |
+| Yarım kalan yükleme | 1 gün sonra silinir |
 | Davetin e-posta adresi | Sonuçlandıktan ya da süresi dolduktan 30 gün sonra silinir |
 | İşletmenin bildirime yanıtı | Bildirimle aynı: sonuçtan 12 ay sonra |
 
@@ -152,12 +157,20 @@ Hesap silinince üyelik biter; sahipsiz kalan tesis yeniden başvuruya açılır
 | Dilim | İçerik | Durum |
 |---|---|---|
 | F1 | Başvuru, belge, karar, üyelik; işletme girişi ve ilk ekranlar; yönetim kuyruğu | **Bitti (26.12.2026), bayrak kapalı:** veritabanı, API, bildirim, site ve panel ekranları, örnek veri, testler, tarayıcıda gezme |
-| F2 | Değişiklik önerisi, fotoğraf, işletme belgesi | Bekliyor |
-| F3 | Ekip ve davet, bildirime yanıt, sayılar, rozet | Bekliyor |
+| F2 | Değişiklik önerisi, fotoğraf, işletme belgesi | **Bitti (26.12.2026), bayrak kapalı:** migration 0096, 7 site ucu, 3 yönetim ucu, site `/isletme/{tesis}` ve üç alt sayfası, panelde Öneriler sekmesi, Genel bakışta sayı, bildirim, saklama, örnek veri, testler, tarayıcıda gezme |
+| F3 | Ekip ve davet, bildirime yanıt, sayılar, rozet | Bekliyor; başlanmadı |
+
+**F3'ün planı (26.12.2026, kod yok):**
+
+- **Ekip** (`/isletme/{tesis}/ekip`): `catalog.place_member_invite`. Davet e-posta adresine bağlıdır; bağlantı ya da kod taşımaz, 7 gün geçerlidir, aynı adrese tek açık davet olur. Daveti yalnız o adresi doğrulamış hesap görür ve yanıtlar. Tesiste en çok 10 üye. Rol, çıkarma ve devir kuralları §3'te; hepsi son 10 dakikada kodla giriş ister. Yeni sahip ve yönetici 7 gün kimseyi çıkaramaz (`restricted_until`, 0095'te var).
+- **Bildirime yanıt** (`/isletme/{tesis}/bildirimler`): `catalog.report_question`. Moderatör bildirim ayrıntısında "İşletmeye sor" der ve soruyu kendi yazar; bildirimin metni ve gönderen işletmeye geçmez. Yanıt moderatöre döner.
+- **Sayılar** (özet sayfası): `catalog.place_view_day`, günlük kişisiz görüntüleme; dış bağlantı tıklaması bugünkü kayıttan.
+- **Rozet:** tesis sayfasında "İşletme yönetiyor"; "doğrulanmış tesis" demez.
+- **Panel:** Tesis üyeleri sekmesinde bekleyen davetler; bildirim ayrıntısında soru ve yanıt.
+- **Sırası:** migration 0097, API ve testleri, bildirim ve e-posta, site ekranları, panel ekranları, örnek veri, saklama adımları, gezme.
 
 **F1'in açılması için kalanlar:**
 
-- Genel bakışta bekleyen başvuru sayısı (F2'nin migration'ıyla).
 - Canlı sunucuda api biriminin karantina dizinine yazma izni: kod ve denetimi hazır (`infra/prod/setup.sh`, `prob.cjs`), sunucuya sahibin sözüyle uygulanır. Bu olmadan canlıda belge yüklenemez.
 - Avukatın görüşü **[HUKUK-UZMAN]**, sonra bayrak (`business.enabled`).
 

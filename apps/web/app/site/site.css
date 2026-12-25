@@ -44,6 +44,9 @@
 .st-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .st-acts > :not(a, p) { flex: 1 1 100%; }
 .st-between { justify-content: space-between; }
+/* İki satırlı başlığın etiketi ilk satırla aynı hizada durur. */
+.st-row.st-top { align-items: flex-start; flex-wrap: nowrap; }
+.st-top > .st-tag { flex: none; margin-block-start: 0.125rem; }
 .st-end { justify-content: flex-end; }
 .st-hidden {
   position: absolute;
@@ -259,6 +262,29 @@
 .st-table :is(th, td) { padding: 0.5rem 1rem 0.5rem 0; text-align: start; white-space: nowrap; border-bottom: 1px solid var(--st-line); }
 .st-table thead th, .st-table tbody th[scope='row'] { color: var(--ap-muted); font-size: 0.8125rem; }
 .st-table th[scope='rowgroup'] { padding-top: 1rem; }
+
+/* İki eş sütun: kartlar aynı satırda aynı boyda durur, `st-full` satırı kaplar. */
+.st-duo { display: grid; gap: var(--st-gap); }
+.st-duo > * { min-width: 0; }
+.st-shots { display: grid; gap: var(--st-gap); grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
+.st-pair { display: grid; gap: 0.5rem var(--st-gap); }
+/* Satırlı giriş (iletişim, dönem): telefonda alan alan, geniş ekranda sütunlar bütün satırlarda aynı hizada. */
+.st-lines { display: grid; gap: 1rem; }
+.st-line { display: grid; gap: 0.5rem 0.75rem; align-items: end; }
+.st-line > .st-link { justify-self: start; }
+@media (max-width: 47.99rem) {
+  .st-line + .st-line { border-top: 1px solid var(--st-line); padding-top: 1rem; }
+  .st-line > .st-link { margin-inline-start: -0.625rem; }
+}
+@media (min-width: 48rem) {
+  .st-duo, .st-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-duo > .st-full { grid-column: 1 / -1; }
+  .st-lines { gap: 0.5rem; }
+  .st-line { grid-template-columns: 11rem minmax(0, 1fr) auto; }
+  .st-line.st-dates { grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; }
+  /* Başlık yalnız ilk satırda görünür; öbürlerinde ekran okuyucuya kalır. */
+  .st-line + .st-line .st-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* Tesis sayfası: fiyat ve iletişim telefonda üstte, geniş ekranda sağda durur */
 .st-aside { display: grid; gap: var(--st-gap); align-items: start; }

@@ -545,6 +545,9 @@ export const api = {
   checkClaimPhone: (claimId: string, input: AdminSchemas['BusinessPhoneCheckInput']) => call<AdminSchemas['AdminBusinessClaim']>('POST', `/admin/v1/business-claims/${seg(claimId)}/phone-check`, input),
   decideClaim: (claimId: string, input: AdminSchemas['BusinessDecisionInput']) => call<AdminSchemas['AdminBusinessClaim']>('POST', `/admin/v1/business-claims/${seg(claimId)}/decision`, input),
   businessMembers: (q: { state?: string; placeId?: string; cursor?: string | undefined }) => call<Page<AdminSchemas['AdminBusinessMember']>>('GET', `/admin/v1/business-members?${qs({ ...q, limit: '50' })}`),
+  businessChanges: (q: { status?: string; kind?: string; cursor?: string | undefined }, auto = false) => call<Page<AdminSchemas['BusinessChangeSummary']>>('GET', `/admin/v1/business-changes?${qs({ ...q, limit: '50' })}`, undefined, auto),
+  businessChange: (changeId: string) => call<AdminSchemas['AdminBusinessChange']>('GET', `/admin/v1/business-changes/${seg(changeId)}`),
+  decideBusinessChange: (changeId: string, input: AdminSchemas['BusinessChangeDecisionInput']) => call<AdminSchemas['AdminBusinessChange']>('POST', `/admin/v1/business-changes/${seg(changeId)}/decision`, input),
   revokeBusinessMember: (memberId: string, input: AdminSchemas['BusinessMemberRevokeInput']) => call<void>('POST', `/admin/v1/business-members/${seg(memberId)}/revoke`, input),
   // A-10 Ayarlar ve A-11 Sıralama (ADM-09). Yazmalar görülen sürümü taşır; değişiklik yeniden doğrulama ister.
   flags: async (auto = false) => (await call<{ items: FeatureFlag[] }>('GET', '/admin/v1/flags', undefined, auto)).items,

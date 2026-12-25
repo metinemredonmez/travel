@@ -96,7 +96,7 @@ export const NAV: readonly NavEntry[] = [
   { id: 'nature', href: '/doga-uyarilari', code: 'A-25', slice: 'S4', group: 'catalog', icon: 'AlertTriangle', op: 'adminListNatureAlerts', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'revisions', href: '/dogrulama', code: 'A-04', slice: 'ADM-02', group: 'verification', icon: 'Eye', op: 'adminListRevisions', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'licenses', href: '/belgeler', code: 'A-05', slice: 'ADM-02', group: 'verification', icon: 'Certificate', op: 'adminListLicenses', roles: ['ops_editor', 'ops_verifier', 'moderator', 'admin'] },
-  { id: 'business', href: '/isletmeler', code: 'A-26', slice: 'G-107', group: 'verification', icon: 'Building', op: 'adminListBusinessClaims', roles: ['ops_verifier', 'admin'] },
+  { id: 'business', href: '/isletmeler', code: 'A-26', slice: 'G-107', group: 'verification', icon: 'Building', op: 'adminListBusinessChanges', roles: ['ops_editor', 'ops_verifier', 'admin'] },
   { id: 'reports', href: '/bildirimler', code: 'A-06', slice: 'ADM-06', group: 'moderation', icon: 'Flag', op: 'adminListReports', roles: ['moderator', 'ops_verifier', 'admin'] },
   { id: 'support', href: '/destek', code: 'A-08', slice: 'ADM-08', group: 'support', icon: 'Support', op: 'adminSupportFindUser', roles: ['support', 'admin'] },
   { id: 'beta', href: '/beta', code: 'A-12', slice: 'ADM-09', group: 'growth', icon: 'Ticket', op: 'adminListBetaInvites', roles: ['admin'] },

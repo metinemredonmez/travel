@@ -1277,6 +1277,7 @@ paths:
                 jobs: { deadLast24h: 0, pausedQueues: 0, workerUp: true }
                 integrations: { failing: 0 }
                 security: { importantLast24h: 0 }
+                business: { claims: 1, changes: 2 }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -12641,6 +12642,207 @@ paths:
       x-controls: [AZ-05, SES-04, BUS-02, LOG-01, WEB-03]
       x-prd-stories: [G-107]
       x-prd-a8: admin
+  "/admin/v1/business-changes":
+    get:
+      operationId: adminListBusinessChanges
+      tags: [İşletme]
+      summary: "İşletme önerileri"
+      description: "Bilgi, fotoğraf ve belge önerileri, yeniden eskiye. Dosyalı öneri, dosyası taranıp temiz çıkınca görünür; geri çekilen görünmez. Kişi bilgisi listede yoktur."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: "Durum."
+          schema:
+            type: string
+            enum: [pending, accepted, rejected]
+        - name: kind
+          in: query
+          required: false
+          description: "Tür."
+          schema:
+            type: string
+            enum: [info, photo, document]
+        - name: placeId
+          in: query
+          required: false
+          description: "Tesis."
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: "Sayfa."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BusinessChangeSummary"
+                  page:
+                    $ref: "#/components/schemas/PageInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, API-02]
+      x-prd-stories: [G-107]
+      x-prd-a8: admin
+  "/admin/v1/business-changes/{changeId}":
+    get:
+      operationId: adminGetBusinessChange
+      tags: [İşletme]
+      summary: "Öneri ayrıntısı"
+      description: "Önerilen, öneri anındaki ve taslaktaki bugünkü değer yan yana döner. Önerenin e-postası maskelidir. Dosya `adminCreateMediaDownloadUrl` ile, 60 saniyelik kişiye bağlı biletle açılır; belgeyi yalnız doğrulayıcı ve yönetici açar."
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+      responses:
+        "200":
+          description: "Kayıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBusinessChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier, admin]
+      x-idempotency: none
+      x-rate-limit-class: admin-read
+      x-controls: [AZ-01, AZ-04]
+      x-prd-stories: [G-107]
+      x-prd-a8: admin
+  "/admin/v1/business-changes/{changeId}/decision":
+    post:
+      operationId: adminDecideBusinessChange
+      tags: [İşletme]
+      summary: "Öneriyi karara bağla"
+      description: "Bilgi ve fotoğrafa editör, belgeye doğrulayıcı karar verir. Kabul edilen alanlar (`fields`) ve fotoğraf aynı transaction içinde tesisin taslağına girer, kaynağı işletmenin yazılı bildirimi olur; yayın yine iki kişinin onayıyla olur (ADM-02). İşletmenin yazdığı iletişim kanalı doğrulanmamış girer. Ret `rejectCode` ister ve dosyayı siler. Öneren kişiye haber gider."
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessChangeDecisionInput"
+            example:
+              version: 1
+              action: accept
+              fields: [capacityTotal]
+              note: "Kapasite telefonla doğrulandı."
+      responses:
+        "200":
+          description: "Kayıt."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBusinessChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - adminSession: []
+      x-identity: admin oturumu (SSO + MFA)
+      x-admin-roles: [ops_editor, ops_verifier]
+      x-idempotency: none
+      x-rate-limit-class: admin-write
+      x-controls: [AZ-05, BUS-02, LOG-01, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: admin
   "/admin/v1/business-members":
     get:
       operationId: adminListBusinessMembers
@@ -14561,6 +14763,13 @@ components:
       description: Medya kimliği.
       schema:
         $ref: "#/components/schemas/Uuid"
+    ChangeId:
+      name: changeId
+      in: path
+      required: true
+      description: "İşletme önerisi kimliği."
+      schema:
+        $ref: "#/components/schemas/Uuid"
     ClaimId:
       name: claimId
       in: path
@@ -15757,9 +15966,17 @@ components:
     AdminOverview:
       type: object
       description: "Genel bakış sayıları (A-01). Yalnız sayı; kişisel veri yok."
-      required: [generatedAt, reports, revisions, licenses, freshness, outbox, email, retention, ai, jobs, integrations, security]
+      required: [generatedAt, reports, revisions, licenses, freshness, outbox, email, retention, ai, jobs, integrations, security, business]
       additionalProperties: false
       properties:
+        business:
+          type: object
+          description: "Firma paneli (G-107): karar bekleyen başvuru ve işletme önerisi."
+          required: [claims, changes]
+          additionalProperties: false
+          properties:
+            claims: { type: integer, minimum: 0 }
+            changes: { type: integer, minimum: 0 }
         generatedAt:
           type: string
           format: date-time
@@ -17912,6 +18129,200 @@ components:
           $ref: "#/components/schemas/Uuid"
         version:
           $ref: "#/components/schemas/Version"
+    BusinessChangeSummary:
+      type: object
+      required: [id, kind, status, placeId, placeName, placeStatus, fieldNames, alt, docType, live, createdAt, closedAt, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        kind:
+          type: string
+          enum: [info, photo, document]
+        status:
+          type: string
+          enum: [pending, accepted, rejected]
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        placeName:
+          type: string
+        placeStatus:
+          type: string
+          enum: [draft, in_review, published, suspended, archived]
+        fieldNames:
+          type: array
+          items:
+            type: string
+            enum: [name, description, addressText, location, tags, petPolicy, capacityTotal, seasons, contacts]
+        alt:
+          type: [string, "null"]
+          description: "Fotoğrafın açıklaması."
+        docType:
+          type: [string, "null"]
+          enum: [license, tax_plate, signature_circular, authorization, other, null]
+        live:
+          type: boolean
+          description: "Kabul edilen öneri yayına çıktı."
+        createdAt:
+          type: string
+          format: date-time
+        closedAt:
+          type: [string, "null"]
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    AdminBusinessChange:
+      type: object
+      required: [id, kind, status, placeId, placeName, placeStatus, districtName, provinceName, fields, before, current, alt, docType, note, media, proposer, license, acceptedFields, rejectCode, message, internalNote, decidedBy, live, canDecide, createdAt, closedAt, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        kind:
+          type: string
+          enum: [info, photo, document]
+        status:
+          type: string
+          enum: [pending, accepted, rejected]
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        placeName:
+          type: string
+        placeStatus:
+          type: string
+          enum: [draft, in_review, published, suspended, archived]
+        districtName:
+          type: [string, "null"]
+        provinceName:
+          type: [string, "null"]
+        fields:
+          description: "Önerilen değerler; bilgi önerisinde dolu."
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: "null"
+        before:
+          description: "Öneri anındaki değerler."
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: "null"
+        current:
+          description: "Taslaktaki bugünkü değerler; `before` ile farklıysa alan bu arada değişmiştir."
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: "null"
+        alt:
+          type: [string, "null"]
+        docType:
+          type: [string, "null"]
+          enum: [license, tax_plate, signature_circular, authorization, other, null]
+        note:
+          type: [string, "null"]
+          description: "İşletmenin notu."
+        media:
+          anyOf:
+            - type: object
+              required: [id, width, height, sizeBytes, available]
+              properties:
+                id:
+                  $ref: "#/components/schemas/Uuid"
+                width:
+                  type: [integer, "null"]
+                height:
+                  type: [integer, "null"]
+                sizeBytes:
+                  type: integer
+                available:
+                  type: boolean
+            - type: "null"
+        proposer:
+          anyOf:
+            - type: object
+              required: [email, role]
+              properties:
+                email:
+                  type: [string, "null"]
+                  description: "Maskeli."
+                role:
+                  type: [string, "null"]
+                  enum: [owner, manager, editor, null]
+                  description: "Bugünkü rolü; boşsa kişi artık ekipte değil."
+            - type: "null"
+        license:
+          description: "Belge önerisinde tesisin kayıtlı belgesi."
+          anyOf:
+            - type: object
+              required: [type, number, holderName, status, expiresAt]
+              properties:
+                type:
+                  type: string
+                number:
+                  type: [string, "null"]
+                holderName:
+                  type: [string, "null"]
+                status:
+                  type: string
+                expiresAt:
+                  type: [string, "null"]
+                  format: date-time
+            - type: "null"
+        acceptedFields:
+          type: [array, "null"]
+          items:
+            type: string
+        rejectCode:
+          type: [string, "null"]
+          enum: [unconfirmed, content_rules, low_quality, wrong_place, rights_unclear, people_visible, document_unreadable, document_mismatch, document_expired, duplicate, other, null]
+        message:
+          type: [string, "null"]
+        internalNote:
+          type: [string, "null"]
+        decidedBy:
+          type: [string, "null"]
+        canDecide:
+          type: boolean
+        live:
+          type: boolean
+          description: "Kabul edilen öneri yayına çıktı."
+        createdAt:
+          type: string
+          format: date-time
+        closedAt:
+          type: [string, "null"]
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    BusinessChangeDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [version, action, note]
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+        action:
+          type: string
+          enum: [accept, reject]
+        fields:
+          type: array
+          minItems: 1
+          maxItems: 9
+          description: "Bilgi önerisinde kabul edilen alanlar."
+          items:
+            type: string
+            enum: [name, description, addressText, location, tags, petPolicy, capacityTotal, seasons, contacts]
+        rejectCode:
+          type: string
+          enum: [unconfirmed, content_rules, low_quality, wrong_place, rights_unclear, people_visible, document_unreadable, document_mismatch, document_expired, duplicate, other]
+        message:
+          type: string
+          minLength: 0
+          maxLength: 1000
+          description: "İşletmenin göreceği açıklama."
+        note:
+          type: string
+          minLength: 5
+          maxLength: 500
+          description: "İç not; yalnız yönetim görür."
     AdminBusinessMember:
       type: object
       required: [id, placeId, placeName, placeStatus, role, email, claimId, joinedAt, revokedAt, revokeReason, version]

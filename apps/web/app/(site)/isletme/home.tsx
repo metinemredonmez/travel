@@ -49,7 +49,7 @@ function Home() {
 function PlaceRow({ place }: { place: BusinessPlace }) {
   return (
     <li className="st-card">
-      <h3>{place.status === 'published' ? <Link href={`/tesisler/${place.placeId}`}>{place.name}</Link> : place.name}</h3>
+      <h3><Link href={`/isletme/${place.placeId}`}>{place.name}</Link></h3>
       <p className="st-muted st-small">{[place.districtName, place.provinceName].filter(Boolean).join(', ')}</p>
       <p className="st-row"><span className="st-tag">{PLACE_STATUS[place.status]}</span><span className="st-small st-muted">{PLACE_ROLES[place.role]}</span></p>
     </li>

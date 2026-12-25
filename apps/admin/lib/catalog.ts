@@ -74,6 +74,7 @@ export const OPERATION_ROLES = {
   adminUpdateHoliday: ['ops_editor', 'admin'],
   adminCreateNatureAlert: ['ops_editor', 'admin'],
   adminUpdateNatureAlert: ['ops_editor', 'admin'],
+  adminListBusinessClaims: ['ops_verifier', 'admin'],
   adminDecideBusinessClaim: ['ops_verifier'],
   adminCheckBusinessClaimPhone: ['ops_verifier'],
   adminRevokeBusinessMember: ['admin'],

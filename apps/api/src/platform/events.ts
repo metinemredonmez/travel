@@ -117,6 +117,17 @@ export const EVENTS = {
       properties: { claimId: UUID, outcome: { enum: ['approved', 'rejected', 'info_requested'] } },
     },
   },
+  // catalog: işletmenin bilgi, fotoğraf ya da belge önerisi karara bağlandı (G-107). Alan ve gerekçe taşınmaz.
+  'business.change_decided': {
+    version: 1,
+    aggregate: 'business_change',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['changeId', 'outcome'],
+      properties: { changeId: UUID, outcome: { enum: ['accepted', 'rejected'] } },
+    },
+  },
   // catalog: kişinin tesisteki erişimi bitti (G-107): başka bir sahip onaylandı ya da yönetici kaldırdı.
   'business.access_ended': {
     version: 1,
@@ -546,6 +557,7 @@ export interface EventPayloads {
   'report.closed': { reportId: string };
   'business.claim_disputed': { claimId: string };
   'business.claim_decided': { claimId: string; outcome: 'approved' | 'rejected' | 'info_requested' };
+  'business.change_decided': { changeId: string; outcome: 'accepted' | 'rejected' };
   'business.access_ended': { placeId: string; userId: string; reason: 'replaced' | 'admin' };
   'poll.closed': { tripId: string; pollId: string; closedBy: 'member' | 'system' | 'decision' };
   'trip.decided': { tripId: string; decisionId: string; differsFromWinner: boolean };

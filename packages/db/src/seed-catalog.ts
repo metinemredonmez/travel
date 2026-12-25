@@ -125,7 +125,7 @@ export interface SampleMedia {
   /** `waiting`: bilet alındı, dosya gelmedi; `pending`: dosya karantinada, tarama bekliyor (worker çalışıyorsa sonuçlandırır). */
   state: 'waiting' | 'pending' | 'clean' | 'rejected';
   reason?: string;
-  rights?: { source: 'own' | 'owner_written_permission'; document?: string; credit?: string; reviewInDays?: number };
+  rights?: { source: 'own' | 'owner_written_permission' | 'business_declaration'; document?: string; credit?: string; reviewInDays?: number };
   sky?: Rgb;
 }
 const M = { cover: id(0x41), second: id(0x42), permission: id(0x43), cafe: id(0x44), mismatch: id(0x45), dimensions: id(0x46), waiting: id(0x47), scanning: id(0x4b), evidenceReady: id(0x48), evidenceInvalid: id(0x49), evidenceExpired: id(0x4a) } as const;

@@ -11,7 +11,7 @@
 //   olayı da silinemez, son yedi günde örnek yoksa yazılır);
 //   günlük sayaçlar gerçek sayaçlarla aynı satırdadır, yalnız boş gün doldurulur.
 import { latLngToCell } from 'h3-js';
-import { BUSINESS_MEDIA, clearBusinessSamples, seedBusinessSamples } from './seed-business.ts';
+import { BUSINESS_FILES, clearBusinessSamples, seedBusinessSamples } from './seed-business.ts';
 import { SAMPLE_IDS, seedCatalogSamples, writeSampleMedia } from './seed-catalog.ts';
 import { type SeedOptions, type SeedQuery as Q, SYNTHETIC_IDS as S, seedSynthetic } from './seed-synthetic.ts';
 
@@ -54,7 +54,7 @@ export async function seedWithOperations(opts: Omit<SeedOptions, 'extra'> & { me
   await seedSynthetic({ ...opts, extra: { clear: clearOperations, seed: seedOperations } });
   const log = opts.log ?? console.log;
   log('panelin işletim örnekleri yüklendi: iş geçmişi, gönderim, ölçüm, arama, karar verilmiş plan, revizyon, belge, medya, aday tesis, bildirim, doğa uyarısı, işletme başvurusu');
-  if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir, BUSINESS_MEDIA))} dosya`);
+  if (opts.mediaDir !== undefined) log(`örnek görüntüler yazıldı: ${String(await writeSampleMedia(opts.mediaDir, BUSINESS_FILES))} dosya`);
 }
 
 /** Önceki yüklemenin satırları. Plan kararı sentetik tesise bağlıdır: tesis silinmeden ÖNCE çağrılır. */

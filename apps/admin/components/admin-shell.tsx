@@ -72,7 +72,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     else leave(() => router.push(href));
   };
   const can = (href: string) => (navForPath(href)?.roles ?? []).some((r) => (me.roles as readonly string[]).includes(r));
-  const notices = (overview ? attentionItems(overview) : [])
+  const notices = (overview ? attentionItems(overview, me.roles) : [])
     .map((i) => ({ ...i, entry: navForPath(i.href.split('#')[0] ?? i.href) }))
     .filter((i) => i.entry !== undefined && can(i.entry.href))
     .map((i) => ({

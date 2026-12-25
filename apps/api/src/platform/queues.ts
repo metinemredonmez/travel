@@ -261,6 +261,13 @@ export const ROUTES: { [T in EventType]: Route<T>[] } = {
       data: (p, eventId) => ({ eventId, eventType: 'business.claim_decided', payload: { ...p } }),
     },
   ],
+  'business.change_decided': [
+    {
+      queue: 'notify-fanout',
+      jobId: (_p, eventId) => `notify-${eventId}`,
+      data: (p, eventId) => ({ eventId, eventType: 'business.change_decided', payload: { ...p } }),
+    },
+  ],
   'business.access_ended': [
     {
       queue: 'notify-fanout',

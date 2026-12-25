@@ -23,8 +23,7 @@ import { normalizeLicenseNumber, normalizeText } from '../../../platform/text.js
 import { DATABASE } from '../../../platform/tokens.js';
 import { uuidv7 } from '../../../platform/uuidv7.js';
 import { declaredImage, extensionOf, MAX_BUSINESS_DOCUMENT_BYTES, MEDIA_MIMES, newQuarantineKey, UserUploads } from '../../media/index.js';
-import { UUID_V7 } from '../place-query.js';
-import { businessFailure } from './business-errors.js';
+import { businessFailure, invalid, iso, isoOrNull, recordId } from './business-errors.js';
 
 type Trx = Transaction<Database>;
 type User = Extract<Principal, { kind: 'user' }>;
@@ -53,15 +52,8 @@ export class BusinessClaims {
   }
 
   async places(p: User): Promise<Schemas['BusinessPlace'][]> {
-    type Row = Schemas['BusinessPlace'] & { coverMediaId: string | null };
-    const rows = await this.read<Row>(p, (trx) => sql<{ r: Row }>`SELECT catalog.my_business_places(NULL) AS r`.execute(trx));
-    return rows.map(({ coverMediaId, ...r }) => ({
-      ...r,
-      joinedAt: iso(r.joinedAt),
-      restrictedUntil: isoOrNull(r.restrictedUntil),
-      licenseExpiresAt: isoOrNull(r.licenseExpiresAt),
-      coverUrl: coverMediaId === null ? null : `/v1/photos/${coverMediaId}/small`,
-    }));
+    const rows = await this.read<PlaceRow>(p, (trx) => sql<{ r: PlaceRow }>`SELECT catalog.my_business_places(NULL) AS r`.execute(trx));
+    return rows.map(placeView);
   }
 
   async claims(p: User): Promise<Claim[]> {
@@ -70,7 +62,7 @@ export class BusinessClaims {
   }
 
   async claim(p: User, rawId: string): Promise<Claim> {
-    const found = await this.find(p, claimId(rawId));
+    const found = await this.find(p, recordId(rawId));
     if (found === null) throw new ProblemException(Problems.notFound());
     return found;
   }
@@ -98,7 +90,7 @@ export class BusinessClaims {
   }
 
   async update(p: User, rawId: string, body: Schemas['BusinessClaimUpdate']): Promise<Claim> {
-    const id = claimId(rawId);
+    const id = recordId(rawId);
     const before = await this.claim(p, id);
     const f = await this.fields(body, before.placeId === null);
     return this.write(p, id, async (trx) => {
@@ -110,7 +102,7 @@ export class BusinessClaims {
 
   /** Kayıt önce açılır: sınırlar dosya gelmeden denetlenir. Yarım kalan dosyanın kaydı hemen kapanır, yer tutmaz. */
   async addDocument(p: User, rawId: string, rawType: unknown, req: Request, res: Response): Promise<Claim> {
-    const id = claimId(rawId);
+    const id = recordId(rawId);
     const type = DOCUMENT_TYPES.find((t) => t === rawType);
     if (type === undefined) throw invalid([{ pointer: '#/query/type', code: 'enum', detail: `Şunlardan biri olmalıdır: ${DOCUMENT_TYPES.join(', ')}.` }]);
     this.uploads.assertEnabled();
@@ -141,8 +133,8 @@ export class BusinessClaims {
   }
 
   async removeDocument(p: User, rawId: string, rawDocument: string): Promise<void> {
-    const id = claimId(rawId);
-    const mediaId = claimId(rawDocument);
+    const id = recordId(rawId);
+    const mediaId = recordId(rawDocument);
     await this.write(p, id, async (trx) => {
       await sql`SELECT catalog.business_remove_document(${id}::uuid, ${mediaId}::uuid)`.execute(trx);
       await this.record(trx, p, 'remove_document', id, { mediaId });
@@ -151,7 +143,7 @@ export class BusinessClaims {
 
   async submit(p: User, rawId: string, version: number, res: Response): Promise<Claim> {
     requireRecentAuth(p);
-    const id = claimId(rawId);
+    const id = recordId(rawId);
     return this.write(p, id, async (trx) => {
       const { rows } = await sql<{ disputed: boolean }>`SELECT catalog.business_submit_claim(${id}::uuid, ${version}::int) AS disputed`.execute(trx);
       await this.sent(trx, p, id, 'submit', rows[0]?.disputed === true, res);
@@ -160,7 +152,7 @@ export class BusinessClaims {
 
   async appeal(p: User, rawId: string, body: Schemas['BusinessAppealInput'], res: Response): Promise<Claim> {
     requireRecentAuth(p);
-    const id = claimId(rawId);
+    const id = recordId(rawId);
     const text = normalizeText(body.text, { pointer: '/text', label: 'İtiraz gerekçesi', min: 10, max: 1000, multiline: true });
     if (!text.ok) throw invalid([text.error]);
     return this.write(p, id, async (trx) => {
@@ -170,7 +162,7 @@ export class BusinessClaims {
   }
 
   async withdraw(p: User, rawId: string, version: number): Promise<Claim> {
-    const id = claimId(rawId);
+    const id = recordId(rawId);
     return this.write(p, id, async (trx) => {
       await sql`SELECT catalog.business_withdraw_claim(${id}::uuid, ${version}::int)`.execute(trx);
       await this.record(trx, p, 'withdraw', id, {});
@@ -259,18 +251,17 @@ export class BusinessClaims {
   }
 }
 
-function invalid(errors: FieldError[]): ProblemException {
-  return new ProblemException(Problems.validationFailed(errors));
-}
+export type PlaceRow = Omit<Schemas['BusinessPlace'], 'coverUrl'> & { coverMediaId: string | null };
 
-/** Biçimsiz kimlik, olmayan kayıtla aynı yanıtı alır (AZ-04). */
-function claimId(raw: string): string {
-  if (!UUID_V7.test(raw)) throw new ProblemException(Problems.notFound());
-  return raw;
+export function placeView({ coverMediaId, ...r }: PlaceRow): Schemas['BusinessPlace'] {
+  return {
+    ...r,
+    joinedAt: iso(r.joinedAt),
+    restrictedUntil: isoOrNull(r.restrictedUntil),
+    licenseExpiresAt: isoOrNull(r.licenseExpiresAt),
+    coverUrl: coverMediaId === null ? null : `/v1/photos/${coverMediaId}/small`,
+  };
 }
-
-const iso = (v: string): string => new Date(v).toISOString();
-const isoOrNull = (v: string | null): string | null => (v === null ? null : iso(v));
 
 function claimView(c: Claim): Claim {
   return {

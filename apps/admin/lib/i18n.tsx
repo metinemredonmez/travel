@@ -219,6 +219,9 @@ export interface Messages extends OpsMessages, CatalogMessages {
     revisions: string;
     revisionsPending: string;
     revisionsOldest: string;
+    business: string;
+    businessChanges: string;
+    businessClaims: string;
     licenses: string;
     licensesSoon: string;
     freshness: string;
@@ -483,7 +486,7 @@ const tr: Messages = {
     nature: 'Orman yasağı, yangın riski, korunan alan ve kapalı yol duyuruları; depremler otomatik gelir.',
     revisions: 'Revizyon listesi, önce/sonra farkı, onay ve red gerekçesi; kişi kendi revizyonunu onaylayamaz.',
     licenses: 'Belge türü, numara, kanıt, bitiş tarihi ve doğrulama geçmişi.',
-    business: 'İşletmelerin tesisini yönetme başvuruları, belgeleri, karar ve tesis üyeleri.',
+    business: 'İşletmelerin başvuruları, tesis bilgisi, fotoğraf ve belge önerileri, kararlar ve tesis üyeleri.',
     reports: '"Bu bilgi yanlış" bildirimleri ve resmî yazılar: 24 saatlik süre, karar ve toplu kaldırma.',
     support: 'Maskeli kullanıcı ve plan görünümü; maskeyi açma gerekçe ve yeniden doğrulama ister.',
     beta: 'Davet kodları ve bekleme listesi.',
@@ -751,6 +754,9 @@ const tr: Messages = {
     revisions: 'Onay kuyruğu',
     revisionsPending: 'Karar bekleyen değişiklik',
     revisionsOldest: 'En eskisi',
+    business: 'İşletmeler',
+    businessChanges: 'Karar bekleyen öneri',
+    businessClaims: 'Karar bekleyen başvuru',
     licenses: 'Belgeler',
     licensesSoon: '30 gün içinde bitecek',
     freshness: 'Tazelik',
@@ -805,6 +811,8 @@ const tr: Messages = {
       email: (n) => `${n} e-posta başarısız (yeniden denenecekler dahil)`,
       retention: (n) => `Saklama temizliğinde ${n} hata`,
       revisions: (n) => `${n} değişiklik karar bekliyor`,
+      businessClaims: (n) => `${n} işletme başvurusu karar bekliyor`,
+      businessChanges: (n) => `${n} işletme önerisi karar bekliyor`,
       licenses: (n) => `${n} belgenin süresi 30 gün içinde bitiyor`,
       freshness: (n) => `${n} tazelik kontrolü gecikti`,
       integrations: (n) => `${n} dış bağlantı hata veriyor`,
@@ -1078,7 +1086,7 @@ const en: Messages = {
     nature: 'Announcements of forest bans, fire risk, protected areas and closed roads; earthquakes arrive automatically.',
     revisions: 'Revision list, before/after diff, approval and rejection reason; nobody approves their own revision.',
     licenses: 'Licence type, number, evidence, expiry date and verification history.',
-    business: 'Applications from businesses to manage their place, documents, decisions and place members.',
+    business: 'Applications from businesses, their suggestions for details, photos and documents, decisions and place members.',
     reports: '"This is wrong" reports and official notices: 24-hour deadline, decision and bulk takedown.',
     support: 'Masked user and trip view; unmasking needs a reason and re-authentication.',
     beta: 'Invite codes and waitlist.',
@@ -1318,6 +1326,9 @@ const en: Messages = {
     revisions: 'Approval queue',
     revisionsPending: 'Changes waiting for a decision',
     revisionsOldest: 'Oldest',
+    business: 'Businesses',
+    businessChanges: 'Suggestions waiting',
+    businessClaims: 'Applications waiting',
     licenses: 'Licences',
     licensesSoon: 'Expiring within 30 days',
     freshness: 'Freshness',
@@ -1372,6 +1383,8 @@ const en: Messages = {
       email: (n) => `Failed emails, including those to be retried: ${n}`,
       retention: (n) => `Retention cleanup errors: ${n}`,
       revisions: (n) => `Changes waiting for a decision: ${n}`,
+      businessClaims: (n) => `Business applications waiting for a decision: ${n}`,
+      businessChanges: (n) => `Business suggestions waiting for a decision: ${n}`,
       licenses: (n) => `Documents expiring within 30 days: ${n}`,
       freshness: (n) => `Overdue freshness checks: ${n}`,
       integrations: (n) => `External connections failing: ${n}`,

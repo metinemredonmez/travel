@@ -247,6 +247,7 @@ Roller sözleşmeden (`ops_editor, ops_verifier, moderator, support, admin`). H�
 | Aday tesisler (A-22) | Kural yazar ve çalıştırır; adayı taslağa dönüştürür, reddeder, geri alır | Görür | — | — | Kural yazar ve çalıştırır; adayı görür |
 | Tatil takvimi (A-24) | Ekler, düzeltir, iptal eder | Okur | — | — | Ekler, düzeltir, iptal eder |
 | Doğa uyarıları (A-25) | Ekler, düzeltir, kaldırır | Okur | — | — | Ekler, düzeltir, kaldırır |
+| İşletme önerileri (A-26) | Bilgi ve fotoğrafa karar verir; belgeyi görür | Belgeye karar verir; bilgi ve fotoğrafı görür | — | — | İkisi de |
 | İşletmeler (A-26) | — | Başvuruyu görür, telefonla doğrular, karar verir; üyeleri görür | — | — | Doğrulayıcının yaptıkları; üyeyi çıkarır (yeniden doğrulama) |
 | Sağlayıcılar (A-23) | Ürün arar, bağlar, kaldırır; fiyata bakar | Ürün arar, bağlar, kaldırır; fiyata bakar | — | — | Ayarı ve anahtarı yazar (yeniden doğrulama), bağlantıyı dener, ürün arar; bağlamaz |
 | Sistem, AI, entegrasyon, gönderimler (A-14…A-20) | — | — | — | Gönderim durumunu görür (alıcı maskeli) | Yazar |

@@ -8,6 +8,7 @@
     "GET /og/trips/{tripId}.png": "Paylaşım görseli; adresini API verir, mesajlaşma uygulamaları okur (NOT-03).",
     "GET /og/invites/{inviteId}.{sig}.png": "Paylaşım görseli; adresini API verir, mesajlaşma uygulamaları okur (NOT-03).",
     "GET /v1/photos/{mediaId}/{size}": "Adres API yanıtındaki url ve thumbUrl alanlarından gelir; görsel olarak yüklenir (PLC-01).",
+    "GET /v1/business/changes/{changeId}/photo": "Tesisin fotoğraflar sayfasında önizleme görseli olarak yüklenir (G-107).",
     "GET /v1/trips/{tripId}/calendar.ics": "Takvim dosyası; plan sayfasında bağlantı olarak iner (GRP-13).",
     "GET /v1/data-exports/{exportToken}": "Adresi getDataExport verir; dosya olarak iner, sayfası yoktur (ACC-07).",
     "GET /v1/ledger-exports/{exportToken}": "Adresi createLedgerExport verir; CSV olarak iner, sayfası yoktur (LED-05)."

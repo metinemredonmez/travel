@@ -774,3 +774,14 @@ GRANT EXECUTE ON FUNCTION catalog.admin_business_claims(uuid, text, uuid, intege
   catalog.admin_revoke_place_member(uuid, uuid, integer, text, text, inet) TO app_admin;
 GRANT EXECUTE ON FUNCTION catalog.notice_business_claim(uuid), catalog.notice_place_name(uuid) TO app_worker;
 REVOKE ALL ON FUNCTION platform.retention_step_0093(text, integer) FROM app_worker;
+-- İşletmenin önerileri (0096, G-107): üyenin okuması ve yazması, yönetimin kuyruğu ve kararı; tabloya doğrudan yetki yok.
+GRANT EXECUTE ON FUNCTION catalog.my_business_place(uuid), catalog.my_business_change(uuid),
+  catalog.my_business_changes(uuid, text, uuid, integer), catalog.business_photo_key(uuid),
+  catalog.business_propose_info(uuid, uuid, jsonb, text),
+  catalog.business_propose_file(uuid, uuid, uuid, text, text, text, text, text, text, integer, text),
+  catalog.business_cancel_upload(uuid), catalog.business_withdraw_change(uuid, integer) TO app_api;
+GRANT EXECUTE ON FUNCTION catalog.admin_business_changes(uuid, text, text, uuid, uuid, integer), catalog.admin_business_change(uuid, uuid),
+  catalog.admin_decide_business_change(uuid, uuid, integer, text, text[], text, text, text, text, inet),
+  catalog.admin_business_queue() TO app_admin;
+GRANT EXECUTE ON FUNCTION catalog.notice_business_change(uuid) TO app_worker;
+REVOKE ALL ON FUNCTION platform.retention_step_0095(text, integer) FROM app_worker;

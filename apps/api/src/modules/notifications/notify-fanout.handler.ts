@@ -51,7 +51,7 @@ export const IMMEDIATE_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>([
 ]);
 
 /** Plana bağlı olmayan ve hemen e-postayla giden türler (G-107). */
-const BUSINESS_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>(['business_claim', 'business_dispute', 'business_access']);
+const BUSINESS_EMAIL: ReadonlySet<NoticeType> = new Set<NoticeType>(['business_claim', 'business_dispute', 'business_access', 'business_change']);
 
 type Trx = Transaction<Database>;
 
@@ -309,6 +309,27 @@ export class NotifyFanoutHandler implements JobHandler<'notify-fanout'>, OnModul
         // Karar bu arada değiştiyse (ör. bilgi tamamlanıp yeniden gönderildi) eski haber gitmez.
         if (c.applicant_user_id === null || c.status !== p.outcome) return [];
         return [{ ...about, memberId: c.applicant_user_id, userId: c.applicant_user_id, type: 'business_claim', body: TEXTS.businessClaim(p.outcome ?? '') }];
+      }
+      case 'business.change_decided': {
+        const [c] = (
+          await sql<{ user_id: string; place_id: string; kind: string; status: string; place_name: string }>`
+            SELECT * FROM catalog.notice_business_change(${p.changeId}::uuid)`.execute(trx)
+        ).rows;
+        if (!c || c.status !== p.outcome) return [];
+        const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+        return [
+          {
+            tripId: null,
+            subjectId: c.place_id,
+            title: snippet(c.place_name, 120) || 'Tesis önerin',
+            memberId: c.user_id,
+            userId: c.user_id,
+            type: 'business_change',
+            body: TEXTS.businessChange(c.kind, c.status),
+            // Yirmi fotoğraf yirmi e-posta olmaz: tesis başına günde bir (MAIL-01).
+            emailKey: `business_change:${c.user_id}:${c.place_id}:${day}`,
+          },
+        ];
       }
       case 'business.access_ended': {
         const { rows } = await sql<{ name: string | null }>`SELECT catalog.notice_place_name(${p.placeId}::uuid) AS name`.execute(trx);

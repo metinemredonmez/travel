@@ -57,7 +57,7 @@ function View({ claim, user, reload }: { claim: Claim; user: Schemas['User']; re
           {claim.status === 'withdrawn' || claim.status === 'rejected' ? null : <Steps at={claim.status === 'approved' ? 3 : claim.status === 'submitted' ? 2 : 1} />}
         </div>
         <div className="st-stack">
-          {claim.status === 'approved' ? <p><Link className="st-btn" href="/isletme">Tesislerime git</Link></p> : null}
+          {claim.status === 'approved' ? <p><Link className="st-btn" href={claim.placeId === null ? '/isletme' : `/isletme/${claim.placeId}`}>Tesisini yönet</Link></p> : null}
           {claim.canAppeal ? <Appeal claim={claim} busy={busy} onSend={(text) => act(() => confirm(() => api.appealClaim(claim.id, { text, version: claim.version })))} /> : null}
           {/* Sürüm değişince form sunucudaki hâliyle yeniden kurulur. */}
           {open ? <Editor key={claim.version} claim={claim} reload={reload} confirm={confirm} /> : <Summary claim={claim} />}

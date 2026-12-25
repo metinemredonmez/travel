@@ -3361,6 +3361,488 @@ paths:
       x-controls: [AZ-01, AZ-04]
       x-prd-stories: [G-107]
       x-prd-a8: added
+  "/v1/business/places/{placeId}":
+    get:
+      operationId: getBusinessPlace
+      tags: [İşletme]
+      summary: "Yönettiğim tesis"
+      description: "Tesisin durumu, önerilebilen alanların bugünkü değeri, belgesi, yayındaki fotoğrafları ve bekleyen öneri sayıları. Yayımlanmış tesiste yayındaki içerik döner; yönetimin sürmekte olan düzenlemesi görünmez. Üye olmayan için tesis hiç yokmuş gibi 404 (AZ-04). `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+      responses:
+        "200":
+          description: "Tesis."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessPlaceDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/places/{placeId}/changes":
+    get:
+      operationId: listBusinessChanges
+      tags: [İşletme]
+      summary: "Tesisin önerileri"
+      description: "Son 50 öneri, yeniden eskiye. Kararı kimin verdiği ve iç not yanıtta yer almaz. `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+        - name: kind
+          in: query
+          required: false
+          description: "Önerinin türü."
+          schema:
+            type: string
+            enum: [info, photo, document]
+      responses:
+        "200":
+          description: "Öneriler."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BusinessChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+    post:
+      operationId: proposeBusinessChange
+      tags: [İşletme]
+      summary: "Bilgi değişikliği öner"
+      description: "Yalnız değişen alanlar gönderilir; aynı kalan alan yok sayılır ve önceki değer sunucuda okunur. Öneri hiçbir şeyi yayımlamaz: yönetim kabul ederse taslağa girer, yayın ikinci bir kişinin onayıyla olur. Tesiste tek bekleyen bilgi önerisi olur, günde en çok 10 öneri. Fiyat ve müsaitlik bu uçtan verilmez. `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessInfoInput"
+            example:
+              fields:
+                capacityTotal: 20
+                contacts:
+                  - type: phone
+                    value: "+902640000001"
+              note: "İki yeni bungalov açtık."
+      responses:
+        "201":
+          description: "Öneri alındı."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: required
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, AZ-04, BUS-02, INP-01, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/places/{placeId}/photos":
+    post:
+      operationId: uploadBusinessPhoto
+      tags: [İşletme]
+      summary: "Fotoğraf öner"
+      description: "Ham dosya gövdesi (JPEG, PNG ya da WebP; en çok 10 MiB) karantinaya yazılır, ayrı ve ağsız birimde yeniden kodlanır, gömülü bilgiler (konum dâhil) silinir. `rights=own` işletmenin beyanıdır: fotoğrafın hakkı işletmededir ve yayımlanabilir. Tesiste en çok 20 fotoğraf karar bekleyebilir, kişi başına günde en çok 60 yükleme. `business.enabled` kapalıyken 404."
+      x-raw-body: [image/jpeg, image/png, image/webp]
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+        - name: alt
+          in: query
+          required: true
+          description: "Fotoğrafta ne göründüğü; sayfada ekran okuyucuya okunur."
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 200
+        - name: rights
+          in: query
+          required: true
+          description: "Kullanım hakkı beyanı."
+          schema:
+            type: string
+            enum: [own]
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              contentMediaType: image/jpeg
+          image/png:
+            schema:
+              type: string
+              contentMediaType: image/png
+          image/webp:
+            schema:
+              type: string
+              contentMediaType: image/webp
+      responses:
+        "201":
+          description: "Dosya alındı, taranıyor."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: business-upload
+      x-controls: [AZ-01, FIL-01, FIL-02, FIL-04, RES-01, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/places/{placeId}/documents":
+    post:
+      operationId: uploadBusinessPlaceDocument
+      tags: [İşletme]
+      summary: "İşletme belgesi gönder"
+      description: "Yenilenen ya da eksik belgenin görüntüsü (JPEG, PNG ya da WebP; en çok 10 MiB). Yalnız sahip ve yönetici yükler. Belge hiçbir herkese açık adresten sunulmaz ve yükleyene geri verilmez; yalnız durumu görünür. En çok 6 belge karar bekleyebilir. `business.enabled` kapalıyken 404."
+      x-raw-body: [image/jpeg, image/png, image/webp]
+      parameters:
+        - $ref: "#/components/parameters/PlaceId"
+        - name: type
+          in: query
+          required: true
+          description: "Belgenin türü."
+          schema:
+            $ref: "#/components/schemas/BusinessDocumentType"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              contentMediaType: image/jpeg
+          image/png:
+            schema:
+              type: string
+              contentMediaType: image/png
+          image/webp:
+            schema:
+              type: string
+              contentMediaType: image/webp
+      responses:
+        "201":
+          description: "Dosya alındı, taranıyor."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: business-upload
+      x-controls: [AZ-01, AZ-05, FIL-01, FIL-02, FIL-04, RES-01, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/changes/{changeId}/withdraw":
+    post:
+      operationId: withdrawBusinessChange
+      tags: [İşletme]
+      summary: "Öneriyi geri çek"
+      description: "Yalnız karar bekleyen öneri. Editör yalnız kendi önerisini geri çeker. Yüklenen dosya depodan da silinir. `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessVersionInput"
+      responses:
+        "200":
+          description: "Öneri."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: business-write
+      x-controls: [AZ-01, AZ-04, BUS-02, WEB-03]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
+  "/v1/business/changes/{changeId}/photo":
+    get:
+      operationId: getBusinessChangePhoto
+      tags: [İşletme]
+      summary: "Önerilen fotoğrafın önizlemesi"
+      description: "Taranmış fotoğrafın küçük boyu, yalnız tesisin üyelerine. Belge bu uçtan verilmez (FIL-04). `business.enabled` kapalıyken 404."
+      parameters:
+        - $ref: "#/components/parameters/ChangeId"
+      responses:
+        "200":
+          description: "Fotoğraf."
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+            Cache-Control:
+              description: "`private, no-store`"
+              schema:
+                type: string
+                enum: ["private, no-store"]
+          content:
+            image/webp:
+              schema:
+                type: string
+                contentMediaType: image/webp
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      x-identity: kullanıcı
+      x-idempotency: none
+      x-rate-limit-class: read
+      x-controls: [AZ-01, AZ-04, FIL-04]
+      x-prd-stories: [G-107]
+      x-prd-a8: added
   "/v1/business/claims":
     get:
       operationId: listMyBusinessClaims
@@ -12577,6 +13059,13 @@ components:
       description: "İşletme başvurusu kimliği."
       schema:
         $ref: "#/components/schemas/Uuid"
+    ChangeId:
+      name: changeId
+      in: path
+      required: true
+      description: "İşletme önerisi kimliği."
+      schema:
+        $ref: "#/components/schemas/Uuid"
     DocumentId:
       name: documentId
       in: path
@@ -14205,6 +14694,40 @@ components:
                 format: date-time
               revokeReason:
                 type: [string, "null"]
+        businessChanges:
+          type: array
+          description: "Tesisler için gönderdiği bilgi, fotoğraf ve belge önerileri (G-107). Yönetimin iç notu yer almaz; dosyanın kendisi dökümde yoktur."
+          items:
+            type: object
+            required: [placeId, kind, fields, alt, docType, note, status, rejectCode, message, createdAt, closedAt]
+            properties:
+              placeId:
+                type: string
+                format: uuid
+              kind:
+                type: string
+                enum: [info, photo, document]
+              fields:
+                type: [object, "null"]
+                additionalProperties: true
+              alt:
+                type: [string, "null"]
+              docType:
+                type: [string, "null"]
+              note:
+                type: [string, "null"]
+              status:
+                type: string
+              rejectCode:
+                type: [string, "null"]
+              message:
+                type: [string, "null"]
+              createdAt:
+                type: string
+                format: date-time
+              closedAt:
+                type: [string, "null"]
+                format: date-time
         password:
           type: [object, "null"]
           description: "Site şifresinin ne zaman belirlendiği ve değiştiği (G-69). Şifre ve özeti dökümde yer almaz; şifre yoksa null."
@@ -15681,6 +16204,337 @@ components:
         memberCount:
           type: integer
           format: int32
+    BusinessPetPolicy:
+      type: object
+      additionalProperties: false
+      required: [allowed]
+      properties:
+        allowed:
+          type: [boolean, "null"]
+        maxCount:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          maximum: 10
+        maxWeightKg:
+          type: [integer, "null"]
+          format: int32
+          minimum: 1
+          maximum: 100
+        feeKurus:
+          type: [integer, "null"]
+          format: int64
+          minimum: 0
+          maximum: 10000000
+        feeBasis:
+          type: [string, "null"]
+          enum: [per_pet_night, per_pet_stay, per_stay, null]
+        notes:
+          type: [string, "null"]
+          maxLength: 280
+    BusinessSeason:
+      type: object
+      additionalProperties: false
+      required: [from, to, recurring, state]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        recurring:
+          type: boolean
+          description: "Her yıl aynı günlerde."
+        state:
+          type: string
+          enum: [open, closed]
+    BusinessContact:
+      type: object
+      additionalProperties: false
+      required: [type, value]
+      properties:
+        type:
+          type: string
+          enum: [phone, whatsapp, website, instagram, email]
+        value:
+          type: string
+          minLength: 1
+          maxLength: 300
+    BusinessInfoFields:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: "İşletmenin önerebildiği alanlar. `seasons` ve `contacts` listenin bütünüdür."
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        description:
+          type: [string, "null"]
+          maxLength: 4000
+          description: "Düz metin."
+        addressText:
+          type: [string, "null"]
+          maxLength: 200
+        location:
+          type: object
+          additionalProperties: false
+          required: [lat, lon]
+          properties:
+            lat:
+              type: number
+              minimum: 35.5
+              maximum: 42.5
+            lon:
+              type: number
+              minimum: 25.5
+              maximum: 45.0
+        tags:
+          type: array
+          maxItems: 40
+          items:
+            type: string
+            enum:
+              - lakeside
+              - seaside
+              - forest
+              - mountain
+              - river
+              - waterfall
+              - longoz
+              - quiet
+              - lively
+              - romantic
+              - family
+              - kids
+              - stargazing
+              - pet_friendly
+              - fireplace
+              - hot_tub
+              - pool
+              - bbq
+              - breakfast
+              - kitchen
+              - parking
+              - tent_pitch
+              - caravan
+              - electricity
+              - shower_wc
+              - campfire
+              - hiking
+              - cycling
+              - watersports
+              - atv
+              - paragliding
+              - horse_riding
+              - boat
+              - snow
+              - accessible
+              - vegetarian
+        petPolicy:
+          anyOf:
+            - $ref: "#/components/schemas/BusinessPetPolicy"
+            - type: "null"
+        capacityTotal:
+          type: [integer, "null"]
+          format: int32
+          minimum: 0
+          maximum: 10000
+        seasons:
+          type: array
+          maxItems: 12
+          items:
+            $ref: "#/components/schemas/BusinessSeason"
+        contacts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/BusinessContact"
+    BusinessInfoInput:
+      type: object
+      additionalProperties: false
+      required: [fields]
+      properties:
+        fields:
+          $ref: "#/components/schemas/BusinessInfoFields"
+        note:
+          type: string
+          minLength: 0
+          maxLength: 500
+          description: "Yönetime kısa not."
+    BusinessInfo:
+      type: object
+      description: "Önerilebilen alanların bugünkü değeri."
+      required: [name, description, addressText, location, tags, petPolicy, capacityTotal, seasons, contacts]
+      properties:
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+        addressText:
+          type: [string, "null"]
+        location:
+          type: object
+          required: [lat, lon]
+          properties:
+            lat:
+              type: number
+            lon:
+              type: number
+        tags:
+          type: array
+          items:
+            type: string
+        petPolicy:
+          anyOf:
+            - $ref: "#/components/schemas/BusinessPetPolicy"
+            - type: "null"
+        capacityTotal:
+          type: [integer, "null"]
+          format: int32
+        seasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/BusinessSeason"
+        contacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/BusinessContact"
+    BusinessChange:
+      type: object
+      description: "Tesisin bir önerisi. `live`: kabul edilen öneri yayına çıktı."
+      required: [id, placeId, kind, status, fields, before, alt, docType, note, acceptedFields, rejectCode, message, live, mine, canWithdraw, file, createdAt, closedAt, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        placeId:
+          $ref: "#/components/schemas/Uuid"
+        kind:
+          type: string
+          enum: [info, photo, document]
+        status:
+          type: string
+          enum: [pending, accepted, rejected, withdrawn]
+        fields:
+          anyOf:
+            - $ref: "#/components/schemas/BusinessInfoFields"
+            - type: "null"
+        before:
+          anyOf:
+            - type: object
+              additionalProperties: true
+            - type: "null"
+          description: "Önerilen alanların öneri anındaki değeri; alan adları `fields` ile aynıdır."
+        alt:
+          type: [string, "null"]
+        docType:
+          anyOf:
+            - $ref: "#/components/schemas/BusinessDocumentType"
+            - type: "null"
+        note:
+          type: [string, "null"]
+        acceptedFields:
+          type: [array, "null"]
+          items:
+            type: string
+        rejectCode:
+          type: [string, "null"]
+          enum: [unconfirmed, content_rules, low_quality, wrong_place, rights_unclear, people_visible, document_unreadable, document_mismatch, document_expired, duplicate, other, null]
+        message:
+          type: [string, "null"]
+          description: "Yönetimin işletmeye yazdığı açıklama."
+        live:
+          type: boolean
+        mine:
+          type: boolean
+        canWithdraw:
+          type: boolean
+        file:
+          anyOf:
+            - type: object
+              required: [state, sizeBytes, rejectReason]
+              properties:
+                state:
+                  type: string
+                  enum: [uploading, pending, clean, rejected, removed]
+                sizeBytes:
+                  type: integer
+                  format: int64
+                rejectReason:
+                  type: [string, "null"]
+                  enum: [signature_mismatch, malware, decode_failed, too_large, dimensions, checksum_mismatch, null]
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        closedAt:
+          type: [string, "null"]
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    BusinessPlaceDetail:
+      allOf:
+        - $ref: "#/components/schemas/BusinessPlace"
+        - type: object
+          required: [info, license, photos, openInfo, pending]
+          properties:
+            info:
+              $ref: "#/components/schemas/BusinessInfo"
+            license:
+              anyOf:
+                - type: object
+                  required: [type, number, state, verifiedAt, expiresAt]
+                  properties:
+                    type:
+                      type: string
+                    number:
+                      type: [string, "null"]
+                    state:
+                      type: string
+                      enum: [unverified, verified, expired, invalid]
+                    verifiedAt:
+                      type: [string, "null"]
+                      format: date-time
+                    expiresAt:
+                      type: [string, "null"]
+                      format: date-time
+                - type: "null"
+            photos:
+              type: array
+              description: "Yayındaki fotoğraflar; tesis yayında değilse boş."
+              items:
+                type: object
+                required: [mediaId, alt, isCover, url]
+                properties:
+                  mediaId:
+                    $ref: "#/components/schemas/Uuid"
+                  alt:
+                    type: string
+                  isCover:
+                    type: boolean
+                  url:
+                    type: string
+            openInfo:
+              anyOf:
+                - $ref: "#/components/schemas/BusinessChange"
+                - type: "null"
+              description: "Karar bekleyen bilgi önerisi."
+            pending:
+              type: object
+              required: [info, photo, document]
+              properties:
+                info:
+                  type: integer
+                  format: int32
+                photo:
+                  type: integer
+                  format: int32
+                document:
+                  type: integer
+                  format: int32
     ReportInput:
       type: object
       required: [reason]
@@ -19418,7 +20272,8 @@ components:
             - business_claim
             - business_dispute
             - business_access
-          description: "`business_claim` (G-107): işletme başvurusunun sonucu ya da eksik isteği; `business_dispute`: yönettiğin tesise başka biri başvurdu; `business_access`: tesisteki erişimin bitti; üçünde de `tripId` boştur. `trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı. `nature_alert` (WX-02): karar günlerinde tesisin yerini ilgilendiren doğa uyarısı. `support_access` (G-120): destek ekibi hesabın e-posta adresini açtı; `tripId` boştur."
+            - business_change
+          description: "`business_claim` (G-107): işletme başvurusunun sonucu ya da eksik isteği; `business_dispute`: yönettiğin tesise başka biri başvurdu; `business_access`: tesisteki erişimin bitti; `business_change`: tesis önerin sonuçlandı (`subjectId` tesistir); hepsinde `tripId` boştur. `trip_deleted` (GRP-14): organizatör planı sildi; `tripId` boştur (plan ve bildirimleri silinir, bu bildirim kalır). `report_reviewed` (PLC-04, ADM-06): kişinin bir tesis için gönderdiği bildirim sonuçlandı; kayıtlı kullanıcıda `tripId` boştur, misafirde kendi planıdır. `booking_deadline` (G-12): kapora ya da ücretsiz iptal için son güne 2 gün kaldı. `nature_alert` (WX-02): karar günlerinde tesisin yerini ilgilendiren doğa uyarısı. `support_access` (G-120): destek ekibi hesabın e-posta adresini açtı; `tripId` boştur."
         tripId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"

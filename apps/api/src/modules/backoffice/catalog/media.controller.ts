@@ -51,7 +51,8 @@ interface UploadRequestInput {
   sha256: string;
   rights?: { source: RightsSource; permissionDocumentMediaId?: string; credit?: string };
 }
-type RightsSource = 'own' | 'owner_written_permission' | 'licensed';
+/** `business_declaration` yalnız işletmenin yüklediği fotoğraftadır (0096); panelden seçilmez. */
+type RightsSource = 'own' | 'owner_written_permission' | 'licensed' | 'business_declaration';
 interface MediaPatch {
   alt?: string;
   credit?: string;
@@ -104,6 +105,7 @@ interface MediaRow {
   rights_source: RightsSource | null;
   rights_document_media_id: string | null;
   rights_note: string | null;
+  uploader_kind: 'admin' | 'business';
   photo: DraftPhoto | null;
   live: boolean;
   published: boolean;
@@ -167,7 +169,7 @@ export class MediaController {
     if (errors.length > 0) throw fail(errors);
 
     const bind = JSON.stringify([kind ?? null, scanState ?? null, placeId ?? null]);
-    const conds = [visibleTo(p)];
+    const conds = [visibleTo(p), settled];
     if (kind !== undefined) conds.push(sql`m.kind = ${kind}`);
     if (placeId !== undefined) conds.push(sql`m.place_id = ${placeId}::uuid`);
     if (scanState === 'awaiting_upload') conds.push(sql`m.state = 'pending' AND m.uploaded_at IS NULL`);
@@ -194,7 +196,7 @@ export class MediaController {
     const placeId = pathId(rawId);
     const place = await sql<{ id: string }>`SELECT id FROM catalog.place WHERE id = ${placeId}::uuid`.execute(this.db);
     if (place.rows.length === 0) throw new ProblemException(Problems.notFound());
-    const rows = await this.rows(sql`m.place_id = ${placeId}::uuid AND ${visibleTo(p)}`, 500);
+    const rows = await this.rows(sql`m.place_id = ${placeId}::uuid AND ${visibleTo(p)} AND ${settled}`, 500);
     res.setHeader('Cache-Control', 'private, no-store');
     return { items: rows.map(view) };
   }
@@ -367,6 +369,9 @@ export class MediaController {
     const version = versionQuery(raw);
     const media = await this.visible(p, id);
     if (media.kind !== 'place_photo') throw new ProblemException(Problems.invalidState('Kanıt ve izin belgesi buradan silinmez; yönetici gerekçeyle siler.'));
+    if (media.uploader_kind === 'business' && media.photo === null && !media.live) {
+      throw new ProblemException(Problems.invalidState('Bu fotoğraf bir işletme önerisi; İşletmeler ekranında karara bağlanır.'));
+    }
     await this.db.transaction().execute(async (trx) => {
       if (media.photo !== null) {
         await this.drafts.change(
@@ -477,7 +482,7 @@ export class MediaController {
   private async rows(where: RawBuilder<unknown>, limit: number, db: Db = this.db): Promise<MediaRow[]> {
     const r = await sql<MediaRow>`
       SELECT m.id, m.place_id, coalesce(d.document ->> 'name', pl.name) AS place_name, m.kind, m.state, m.uploaded_at, m.upload_expires_at,
-             m.quarantine_key, m.final_key, m.declared_mime, m.size_bytes, m.sha256, m.reject_reason, m.rights_source, m.rights_document_media_id, m.rights_note,
+             m.quarantine_key, m.final_key, m.declared_mime, m.size_bytes, m.sha256, m.reject_reason, m.rights_source, m.rights_document_media_id, m.rights_note, m.uploader_kind,
              CASE WHEN m.kind <> 'place_photo' THEN NULL
                   WHEN d.place_id IS NOT NULL THEN (SELECT x FROM jsonb_array_elements(d.document -> 'photos') x WHERE x ->> 'mediaId' = m.id::text LIMIT 1)
                   ELSE (SELECT jsonb_build_object('mediaId', pm.media_id, 'alt', pm.alt_text, 'credit', pm.credit, 'sortOrder', pm.sort_order)
@@ -577,6 +582,11 @@ function visibleTo(p: AdminPrincipal): RawBuilder<unknown> {
   const kinds = MEDIA_KINDS.filter((k) => k === 'place_photo' || readsEvidence(p, k));
   return sql`(m.kind = ANY (${kinds}::text[]) OR m.uploaded_by_admin_id = ${p.adminId}::uuid)`;
 }
+
+/** Kabul edilmemiş işletme fotoğrafı listelere girmez; kararı İşletmeler ekranındadır (G-107). */
+const settled = sql`(m.uploader_kind <> 'business' OR m.kind <> 'place_photo'
+  OR coalesce(d.document -> 'photos' @> jsonb_build_array(jsonb_build_object('mediaId', m.id)), FALSE)
+  OR EXISTS (SELECT 1 FROM catalog.place_media pm WHERE pm.media_id = m.id))`;
 
 /** Tesis fotoğrafı her zaman bir tesise yüklenir. */
 function photoPlace(m: MediaRow): string {

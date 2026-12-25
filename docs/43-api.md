@@ -2548,8 +2548,8 @@ PRD dışındaki bütün sayılar (aşağıdaki tabloda "Varsayım" işaretli) b
 | `waitlist-confirm` | `POST /v1/waitlist/marketing-confirmation` | IP (her kimlik türünde; `keyBy: 'ip'`, D5-02) | IP 30/10 dk (token 256 bit; adres başına onay e-postası 24 saatte bir veritabanında); depo hatasında ret | Varsayım |
 | `marketing-unsubscribe` | `POST /v1/marketing-unsubscribe/{unsubscribeToken}` | IP (her kimlik türünde; `keyBy: 'ip'`) | IP 600/10 dk; depo hatasında izin (ret engellenmez; token 256 bit) | Varsayım |
 | `write` | Diğer yazmalar | aktör | 60/dk | Varsayım |
-| `business-write` | İşletme başvurusu yazmaları (G-107) | hesap | 30/dk, 200/gün | Varsayım |
-| `business-upload` | İşletme belgesi yükleme (G-107) | hesap | 30/saat, 60/gün | Varsayım |
+| `business-write` | İşletme başvurusu ve önerisi yazmaları (G-107) | hesap | 30/dk, 200/gün | Varsayım |
+| `business-upload` | İşletme belgesi ve fotoğraf yükleme (G-107) | hesap | 30/saat, 60/gün | Varsayım |
 | `business-submit` | Başvuru gönderme ve itiraz; servis içinde, yalnız geçerli gönderim sayılır (G-107) | hesap | 10/gün | Varsayım |
 | `read` | Diğer okumalar | aktör ya da IP | 300/dk | Varsayım |
 | `photo` | `GET /v1/photos/{mediaId}/{size}` | IP | 600/dk (bir sayfa onlarca fotoğraf açar); sayaç okunamazsa istek geçer. Panelden ayarlanmaz | Varsayım |

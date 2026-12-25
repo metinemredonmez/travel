@@ -2636,6 +2636,31 @@ Site uçları 141 (131'i sitede), yönetim uçları 189 (188'i panelde), site sa
 
 Canlı sunucuda belge yükleme (api biriminin izni yalnız CI'daki systemd denemesinde); gerçek bir işletmenin başvurusu.
 
+## 48. Firma paneli F2: bilgi, fotoğraf ve belge önerileri (G-107; 26.12.2026)
+
+Görüntüler: `docs/denetim/2026-12-26/isletme-8…12`. Bayrak `business.enabled` yalnız yerelde açıldı.
+
+### Doğrulanmış
+
+- **Site:** `/isletme/{tesis}` ve Bilgiler, Fotoğraflar, Belgeler sayfaları 390 ve 1280 pikselde açıldı; yatay taşma ve konsol hatası yok. Boş form, hatalı konum ve hatalı telefon uyarı verdi; öneri gönderildi ve geri çekildi; fotoğraf ve belge yüklendi ve tarandı.
+- **Panel:** Öneriler listesi, bilgi, fotoğraf ve belge ayrıntısı 1440 (editör) ve 390 pikselde (doğrulayıcı). Editör üç alandan ikisini kabul etti ve bir fotoğrafı nedeniyle reddetti; dosya silindi. Editör belgede karar düğmesi görmüyor, doğrulayıcı görüyor.
+- **Yetki (AZ-01, AZ-04, AZ-05):** üye olmayan ile olmayan tesis aynı yanıtı alır; editör üye belge gönderemez; editör yönetici belgeye, doğrulayıcı bilgiye karar veremez.
+
+### Bulunan ve düzeltilen
+
+- Karardan sonra "Bugünkü" sütunu kabul edilen yeni değeri gösteriyor ve "öneriden sonra değişmiş" diyordu. Karara bağlanan öneride sütun artık önceki değeri gösterir ve adı "Önceki" olur.
+- Fotoğraf önerileri listede yalnız "Fotoğraf" yazıyordu; açıklaması görünür oldu.
+- Editör, göremediği başvuruların sayısını Genel bakışta görüyordu; kaldırıldı.
+- Öneri ucunun sözleşmede örneği yoktu; güvenlik matrisi bu yüzden düştü.
+
+### Sayılar
+
+Site uçları 148 (137'si sitede), yönetim uçları 192 (191'i panelde), site sayfası 49, panel menüsü 25, migration 96.
+
+### Test edilmedi
+
+Canlı sunucuda yükleme. Doğrulayıcının belge kararı panelde pencereye kadar açıldı; kararın kendisi API ve veritabanı testinde.
+
 ## Ek A. Spec ve plana göre yazılmamış web ekranları
 
 | # | Ekran | Ana uçlar | Plan |

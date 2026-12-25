@@ -221,7 +221,7 @@ export function UploadForm({ kinds, place: fixed, onUploaded }: { kinds: readonl
       <FilePick file={file} disabled={locked} onFile={setFile} error={errors.file} />
       {photo && (
         <>
-          <SelectField label={u.rights} required value={f.rights} onChange={(rights) => setF({ ...f, rights })} options={codeOptions(c.rights)} error={errors.rights} hint={u.rightsHint} />
+          <SelectField label={u.rights} required value={f.rights} onChange={(rights) => setF({ ...f, rights })} options={codeOptions(c.rights).filter((x) => x.id !== 'business_declaration')} error={errors.rights} hint={u.rightsHint} />
           {needsDocument && (documents.data?.length === 0 ? (
             <p role="note" className="text-sm text-fu-body">{picked === null ? u.pickPlaceFirst : u.noDocument}</p>
           ) : (

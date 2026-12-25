@@ -73,7 +73,7 @@ export const catalogCodesTr: CatalogCodes = {
     tourism_operation: 'Turizm işletmesi belgesi', simple_accommodation: 'Basit konaklama turizm işletmesi belgesi',
     rental_residence_permit: 'Turizm amaçlı kiralama izin belgesi', other: 'Diğer belge',
   },
-  source: { phone: 'Telefon görüşmesi', website: 'Tesisin kendi sitesi', onsite: 'Yerinde görüldü', ktb_query: 'Bakanlık belge sorgusu', owner_document: 'Tesisin verdiği belge', partner: 'İş ortağı' },
+  source: { phone: 'Telefon görüşmesi', website: 'Tesisin kendi sitesi', onsite: 'Yerinde görüldü', ktb_query: 'Bakanlık belge sorgusu', owner_document: 'Tesisin bildirimi ya da belgesi', partner: 'İş ortağı' },
   unitType: {
     bungalow: 'Bungalov', tent_pitch: 'Çadır yeri', caravan_pitch: 'Karavan yeri', glamping_tent: 'Lüks çadır', room: 'Oda', tiny_house: 'Tiny house', villa: 'Villa', other: 'Diğer',
   },
@@ -105,7 +105,7 @@ export const catalogCodesTr: CatalogCodes = {
     signature_mismatch: 'Dosyanın içeriği türüyle uyuşmuyor', malware: 'Zararlı içerik bulundu', decode_failed: 'Görsel açılamadı', too_large: 'Dosya çok büyük',
     dimensions: 'Görselin boyutları sınırın dışında', checksum_mismatch: 'Dosya yüklenirken bozuldu',
   },
-  rights: { own: 'Kendi çekimimiz', owner_written_permission: 'Tesis sahibinin yazılı izni', licensed: 'Lisanslı görsel' },
+  rights: { own: 'Kendi çekimimiz', owner_written_permission: 'Tesis sahibinin yazılı izni', licensed: 'Lisanslı görsel', business_declaration: 'Tesisin kendi beyanı' },
   titleMatch: { exact: 'Birebir aynı', partial: 'Kısmen aynı', mismatch: 'Farklı' },
   outcome: { verified: 'Doğrulandı', invalid: 'Geçersiz' },
   field: {
@@ -140,6 +140,7 @@ export const catalogCodesTr: CatalogCodes = {
     'catalog.report.official_notice': 'Resmî yazı eklendi', 'catalog.report.start': 'Bildirim üstlenildi', 'catalog.report.assign': 'Bildirim devredildi', 'catalog.report.close': 'Bildirim sonuçlandı',
     'catalog.business_claim.phone_check': 'İşletme başvurusunda arama sonucu yazıldı', 'catalog.business_claim.approve': 'İşletme başvurusu onaylandı', 'catalog.business_claim.reject': 'İşletme başvurusu reddedildi',
     'catalog.business_claim.request_info': 'İşletme başvurusunda bilgi istendi', 'catalog.place_member.revoke': 'Tesis üyesi çıkarıldı',
+    'catalog.business_change.accept': 'İşletmenin önerisi kabul edildi', 'catalog.business_change.reject': 'İşletmenin önerisi reddedildi',
     'research.rule.create': 'Aday kuralı eklendi', 'research.rule.update': 'Aday kuralı değiştirildi', 'research.rule.delete': 'Aday kuralı silindi', 'research.rule.run': 'Aday kuralı elle çalıştırıldı',
     'identity.iys.retry': 'İYS kararı yeniden sıraya alındı', 'identity.iys.request_void': 'İYS kararını geçersiz sayma istendi', 'identity.iys.approve_void': 'İYS kararı geçersiz sayıldı', 'identity.iys.reject_void': 'İYS kararı talebi kapatıldı',
     'identity.marketing.lookup': 'Adresin pazarlama iznine bakıldı',
@@ -147,7 +148,7 @@ export const catalogCodesTr: CatalogCodes = {
   },
   auditObject: {
     place: 'Tesis', unit: 'Birim', experience: 'Aktivite', season: 'Sezon', contact: 'İletişim kanalı', contact_channel: 'İletişim kanalı', license: 'Belge', price: 'Fiyat gözlemi',
-    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', provider: 'Sağlayıcı', provider_request: 'Sağlayıcı isteği', provider_product: 'Sağlayıcı ürünü', candidate: 'Aday tesis', report: 'Bildirim', business_claim: 'İşletme başvurusu', place_member: 'Tesis üyesi', holiday: 'Tatil', nature_alert: 'Doğa uyarısı', consent_record: 'İzin kararı', email_address: 'E-posta adresi',
+    price_observation: 'Fiyat gözlemi', revision: 'Revizyon', media: 'Medya', photo: 'Fotoğraf', import_rule: 'Aday kuralı', provider: 'Sağlayıcı', provider_request: 'Sağlayıcı isteği', provider_product: 'Sağlayıcı ürünü', candidate: 'Aday tesis', report: 'Bildirim', business_claim: 'İşletme başvurusu', business_change: 'İşletme önerisi', place_member: 'Tesis üyesi', holiday: 'Tatil', nature_alert: 'Doğa uyarısı', consent_record: 'İzin kararı', email_address: 'E-posta adresi',
   },
   auditVerb: {
     create: 'eklendi', add: 'eklendi', update: 'değiştirildi', delete: 'silindi', put: 'kaydedildi', suspend: 'yayından kaldırıldı', archive: 'arşivlendi', submit: 'onaya gönderildi', approve: 'onaylandı',
@@ -189,7 +190,7 @@ export const catalogCodesEn: CatalogCodes = {
     tourism_operation: 'Tourism operation licence', simple_accommodation: 'Simple accommodation licence',
     rental_residence_permit: 'Tourist rental permit', other: 'Other licence',
   },
-  source: { phone: 'Phone call', website: 'The place’s own website', onsite: 'Seen on site', ktb_query: 'Ministry licence query', owner_document: 'Document from the place', partner: 'Partner' },
+  source: { phone: 'Phone call', website: 'The place’s own website', onsite: 'Seen on site', ktb_query: 'Ministry licence query', owner_document: 'Statement or document from the place', partner: 'Partner' },
   unitType: {
     bungalow: 'Bungalow', tent_pitch: 'Tent pitch', caravan_pitch: 'Caravan pitch', glamping_tent: 'Glamping tent', room: 'Room', tiny_house: 'Tiny house', villa: 'Villa', other: 'Other',
   },
@@ -221,7 +222,7 @@ export const catalogCodesEn: CatalogCodes = {
     signature_mismatch: 'The file content does not match its type', malware: 'Harmful content found', decode_failed: 'The image could not be opened', too_large: 'The file is too large',
     dimensions: 'The image dimensions are outside the limits', checksum_mismatch: 'The file was damaged during upload',
   },
-  rights: { own: 'Our own photo', owner_written_permission: 'Written permission from the owner', licensed: 'Licensed image' },
+  rights: { own: 'Our own photo', owner_written_permission: 'Written permission from the owner', licensed: 'Licensed image', business_declaration: 'Declared by the place' },
   titleMatch: { exact: 'Exactly the same', partial: 'Partly the same', mismatch: 'Different' },
   outcome: { verified: 'Verified', invalid: 'Invalid' },
   field: {
@@ -256,6 +257,7 @@ export const catalogCodesEn: CatalogCodes = {
     'catalog.report.official_notice': 'Official notice added', 'catalog.report.start': 'Report taken', 'catalog.report.assign': 'Report handed over', 'catalog.report.close': 'Report settled',
     'catalog.business_claim.phone_check': 'Call result recorded on a business application', 'catalog.business_claim.approve': 'Business application approved', 'catalog.business_claim.reject': 'Business application rejected',
     'catalog.business_claim.request_info': 'Information requested on a business application', 'catalog.place_member.revoke': 'Place member removed',
+    'catalog.business_change.accept': 'Suggestion from the business accepted', 'catalog.business_change.reject': 'Suggestion from the business rejected',
     'research.rule.create': 'Candidate rule added', 'research.rule.update': 'Candidate rule changed', 'research.rule.delete': 'Candidate rule deleted', 'research.rule.run': 'Candidate rule run by hand',
     'identity.iys.retry': 'IYS decision queued again', 'identity.iys.request_void': 'Voiding of IYS decision requested', 'identity.iys.approve_void': 'IYS decision voided', 'identity.iys.reject_void': 'IYS void request closed',
     'identity.marketing.lookup': 'Marketing consent of an address viewed',
@@ -263,7 +265,7 @@ export const catalogCodesEn: CatalogCodes = {
   },
   auditObject: {
     place: 'Place', unit: 'Unit', experience: 'Activity', season: 'Season', contact: 'Contact channel', contact_channel: 'Contact channel', license: 'Licence', price: 'Price observation',
-    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', provider: 'Provider', provider_request: 'Provider request', provider_product: 'Provider product', candidate: 'Place candidate', report: 'Report', business_claim: 'Business application', place_member: 'Place member', holiday: 'Holiday', nature_alert: 'Nature alert', consent_record: 'Consent decision', email_address: 'Email address',
+    price_observation: 'Price observation', revision: 'Revision', media: 'Media', photo: 'Photo', import_rule: 'Candidate rule', provider: 'Provider', provider_request: 'Provider request', provider_product: 'Provider product', candidate: 'Place candidate', report: 'Report', business_claim: 'Business application', business_change: 'Business suggestion', place_member: 'Place member', holiday: 'Holiday', nature_alert: 'Nature alert', consent_record: 'Consent decision', email_address: 'Email address',
   },
   auditVerb: {
     create: 'added', add: 'added', update: 'changed', delete: 'deleted', put: 'saved', suspend: 'taken offline', archive: 'archived', submit: 'submitted for approval', approve: 'approved',

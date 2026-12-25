@@ -26,6 +26,7 @@ export interface AdminOverview {
   jobs: { deadLast24h: number; pausedQueues: number; workerUp: boolean };
   integrations: { failing: number };
   security: { importantLast24h: number };
+  business: { claims: number; changes: number };
 }
 
 interface Row {
@@ -71,7 +72,7 @@ export class OverviewController {
   async get(@Res({ passthrough: true }) res: Response): Promise<AdminOverview> {
     // İş ve revizyon tabloları kişisel veri içermez; app_admin doğrudan okur (0063 ve 0072 yetkileri).
     const now = new Date();
-    const [r, j, v, a, service, integrations, s] = await Promise.all([
+    const [r, j, v, a, service, integrations, s, b] = await Promise.all([
       sql<Row>`SELECT * FROM platform.admin_overview()`.execute(this.db),
       sql<JobsRow>`
         SELECT (SELECT count(*) FROM platform.job_run WHERE outcome = 'dead' AND finished_at > now() - interval '24 hours')::int AS dead_24h,
@@ -90,6 +91,7 @@ export class OverviewController {
       sql<{ important: number }>`
         SELECT count(*)::int AS important FROM platform.v_admin_security_event
          WHERE severity IN ('high', 'critical') AND occurred_at > now() - interval '24 hours'`.execute(this.db),
+      sql<{ claims: number; changes: number }>`SELECT claims, changes FROM catalog.admin_business_queue()`.execute(this.db),
     ]);
     const row = r.rows[0];
     const jobs = j.rows[0];
@@ -118,6 +120,7 @@ export class OverviewController {
       jobs: { deadLast24h: jobs.dead_24h, pausedQueues: jobs.paused, workerUp: jobs.worker_up },
       integrations: { failing: failingCount(integrations) },
       security: { importantLast24h: s.rows[0]?.important ?? 0 },
+      business: { claims: b.rows[0]?.claims ?? 0, changes: b.rows[0]?.changes ?? 0 },
     };
   }
 }

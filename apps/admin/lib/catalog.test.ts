@@ -65,7 +65,9 @@ test('sözleşmedeki her sabit kodun Türkçe ve İngilizce karşılığı var',
     }
   }
   const rights = JSON.stringify(contract.components.schemas.UploadRequestInput);
-  for (const [lang, codes] of both) for (const v of Object.keys(codes.rights)) assert.ok(rights.includes(`"${v}"`), `${lang} rights.${v} sözleşmede yok`);
+  for (const [lang, codes] of both) for (const v of Object.keys(codes.rights)) assert.ok(v === 'business_declaration' || rights.includes(`"${v}"`), `${lang} rights.${v} sözleşmede yok`);
+  // Tesisin beyanı yalnız işletmenin yüklemesinden doğar (0096): panel gösterir, yükleme formu sunmaz.
+  assert.ok(!rights.includes('business_declaration'));
 });
 
 test('iki dilin kod sözlüğünde aynı anahtarlar var, boş metin yok', () => {

@@ -1,4 +1,4 @@
-// İşletme başvurusu ve tesis yönetimi uçtan uca (G-107; docs/58; 0095). Gerçek PostgreSQL + Valkey, iki uygulama (site API'si ve
+// İşletme başvurusu, tesis yönetimi ve işletmenin önerileri uçtan uca (G-107; docs/58; 0095, 0096). Gerçek PostgreSQL + Valkey, iki uygulama (site API'si ve
 // yönetim API'si), gerçek dosya deposu ve bildirim zinciri. Sınanan kontroller: AZ-01/AZ-02/AZ-04 (yalnız kendi başvurusu),
 // AUT-05 (yakın giriş), AZ-05 ve LOG-01 (yönetim rolü, kayıt), FIL-01/FIL-02/FIL-04 (belge), BUS-01/BUS-02/BUS-05 (karar kuralı,
 // sürüm, itiraz), RES-01 (sınırlar), DAT-01/MAIL-01 (e-postada içerik yok). Dışarıya istek yok.
@@ -135,6 +135,45 @@ async function submitted(who: Actor, over: Record<string, unknown> = {}): Promis
   return good<Claim>(who, 'POST', `business/claims/${c.id}/submit`, 'BusinessClaim', { version: c.version });
 }
 
+// ---- İşletmenin önerileri (0096) ----
+interface Change {
+  id: string; kind: string; status: string; fields: Record<string, unknown> | null; before: Record<string, unknown> | null; alt: string | null; docType: string | null;
+  acceptedFields: string[] | null; rejectCode: string | null; message: string | null; live: boolean; mine: boolean; canWithdraw: boolean;
+  file: { state: string; rejectReason: string | null } | null; version: number;
+}
+interface AdminChange extends Change {
+  current: Record<string, unknown> | null; media: { id: string; available: boolean } | null; proposer: { email: string; role: string | null } | null;
+  license: { number: string } | null; internalNote: string | null; decidedBy: string | null; canDecide: boolean;
+}
+interface Detail {
+  placeId: string; role: string; info: Record<string, unknown> & { contacts: { type: string; value: string }[]; tags: string[] }; photos: { mediaId: string; alt: string; url: string }[];
+  license: { number: string } | null; openInfo: Change | null; pending: Record<string, number>;
+}
+interface Draft { version: number; name: string; tags: string[]; capacityTotal: number | null; sources: Record<string, { source: string; note?: string }>; }
+const join_ = async (who: Actor, role: string, place: string = S.placeBungalow): Promise<Actor> => {
+  await asOwner('INSERT INTO catalog.place_member (place_id, user_id, role) VALUES ($1, $2, $3)', [place, who.userId, role]);
+  return who;
+};
+const detail = (who: Actor, place: string = S.placeBungalow) => good<Detail>(who, 'GET', `business/places/${place}`, 'BusinessPlaceDetail');
+const changes = async (who: Actor, query = '', place: string = S.placeBungalow): Promise<Change[]> => {
+  const r = await api<{ items: Change[] } & Problem>(who, 'GET', `business/places/${place}/changes${query}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  for (const x of r.body.items) assert.deepEqual(client('#/components/schemas/BusinessChange', x), []);
+  return r.body.items;
+};
+const propose = (who: Actor, fields: Record<string, unknown>, note?: string, place: string = S.placeBungalow, extra = key()) =>
+  api<Change & Problem>(who, 'POST', `business/places/${place}/changes`, { fields, ...(note === undefined ? {} : { note }) }, extra);
+const JPEG = { 'content-type': 'image/jpeg' };
+const addPhoto = (who: Actor, bytes: Uint8Array, query: { alt?: string; rights?: string } = {}, place: string = S.placeBungalow, headers: Record<string, string> = JPEG) =>
+  api<Change & Problem>(who, 'POST', `business/places/${place}/photos?${new URLSearchParams({ alt: 'Göle bakan teras', rights: 'own', ...query }).toString()}`, bytes, headers);
+const addDocument = (who: Actor, bytes: Uint8Array, type = 'license', place: string = S.placeBungalow) =>
+  api<Change & Problem>(who, 'POST', `business/places/${place}/documents?type=${type}`, bytes, JPEG);
+const mediaOf = async (changeId: string): Promise<string> => (await asOwner<{ media_id: string }>('SELECT media_id FROM catalog.business_change WHERE id = $1', [changeId]))[0]?.media_id ?? '';
+const change = (id: string, who = editor): Promise<AdminChange> => ok<AdminChange>(who, 'GET', `business-changes/${id}`, 'AdminBusinessChange');
+const settle = (who: Who, c: { id: string; version: number }, body: Record<string, unknown>) =>
+  call<AdminChange & Problem>('POST', `/admin/v1/business-changes/${c.id}/decision`, who.client, { note: 'Kontrol edildi.', version: c.version, ...body });
+const draftOf = (place: string = S.placeBungalow) => ok<Draft>(editor, 'GET', `places/${place}`, 'AdminPlace');
+
 async function staff(label: string, ...roles: string[]): Promise<Who> {
   const account = createAccount(label, run, PASSWORD);
   const { client: jar, me } = await signIn(account, PASSWORD);
@@ -177,7 +216,8 @@ async function flag(on: boolean): Promise<void> {
   site?.get(FeatureFlags, { strict: false }).invalidate();
 }
 async function wipe(): Promise<void> {
-  await asOwner(`UPDATE media.media SET deleted_at = coalesce(deleted_at, now()) WHERE kind = 'business_document'`);
+  await asOwner(`UPDATE media.media SET deleted_at = coalesce(deleted_at, now()) WHERE uploader_kind = 'business'`);
+  await asOwner('DELETE FROM catalog.business_change');
   await asOwner('DELETE FROM catalog.place_member');
   await asOwner('DELETE FROM catalog.business_claim');
 }
@@ -252,11 +292,15 @@ test('bayrak kapalıyken bütün uçlar 404; açıkken girişsiz istek 401 ve CS
     ['PATCH', `business/claims/${id}`, { businessName: 'Deneme', applicantName: 'Deneme', applicantRole: 'owner', phone: '+905550000001', version: 1 }],
     ['DELETE', `business/claims/${id}/documents/${id}`], ['POST', `business/claims/${id}/submit`, { version: 1 }], ['POST', `business/claims/${id}/withdraw`, { version: 1 }],
     ['POST', `business/claims/${id}/appeal`, { version: 1, text: 'Belgem geçerli, yeniden bakın.' }],
+    ['GET', `business/places/${id}`], ['GET', `business/places/${id}/changes`], ['POST', `business/places/${id}/changes`, { fields: { name: 'Yeni Ad' } }],
+    ['POST', `business/changes/${id}/withdraw`, { version: 1 }], ['GET', `business/changes/${id}/photo`],
   ];
   await flag(false);
   assert.equal((await api<{ businessPanel: boolean }>(null, 'GET', 'client-config')).body.businessPanel, false);
   for (const [m, path, body] of all) problem(await api(a, m, path, body, key()), 404, 'not-found');
   problem(await upload(a, id, await photo()), 404, 'not-found');
+  problem(await addPhoto(a, await photo(), {}, id), 404, 'not-found');
+  problem(await addDocument(a, await photo(), 'license', id), 404, 'not-found');
   await flag(true);
   assert.equal((await api<{ businessPanel: boolean }>(null, 'GET', 'client-config')).body.businessPanel, true);
   for (const [m, path, body] of all) assert.equal((await api(null, m, path, body, key())).status, 401, `${m} ${path}`);
@@ -582,3 +626,232 @@ function rawUpload(who: Actor, id: string, headers: Record<string, string>, body
     if (cut) setTimeout(() => req.destroy(), 150);
   });
 }
+
+test('bilgi önerisi: önceki değeri sunucu okur, yalnız değişen alan gider, seçilen alan taslağa kaynağıyla girer, yayın ikinci kişinin onayıyla (ADM-02, BUS-02)', async () => {
+  await wipe();
+  const owner = await join_(await person('oneri-sahip'), 'owner');
+  const helper = await join_(await person('oneri-editor'), 'editor');
+  const d = await detail(owner);
+  assert.deepEqual([d.role, d.info.name, d.info.capacityTotal, d.openInfo, d.pending], ['owner', 'Göl Kenarı Bungalov', 16, null, { info: 0, photo: 0, document: 0 }]);
+  problem(await propose(owner, { name: d.info.name, tags: [...d.info.tags].reverse(), petPolicy: d.info.petPolicy, seasons: d.info.seasons }), 422, 'validation-failed', '/fields');
+  problem(await api(owner, 'POST', `business/places/${S.placeBungalow}/changes`, { fields: { capacityTotal: 18 } }), 400, 'idempotency-key-missing');
+
+  const phone = d.info.contacts.find((c) => c.type === 'phone');
+  assert.ok(phone);
+  const contacts = [{ type: 'website', value: 'https://gol-kenari-bungalov.test/' }, { type: 'phone', value: '0264 000 00 07' }, phone];
+  const k = key();
+  const sent_ = { name: ' Göl Kenarı Bungalov ', capacityTotal: 18, tags: ['quiet', 'lakeside', 'parking'], contacts };
+  const first = await propose(helper, sent_, 'Yeni ünite açtık.', S.placeBungalow, k);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const again = await propose(helper, sent_, 'Yeni ünite açtık.', S.placeBungalow, k);
+  assert.deepEqual([again.body.id, again.headers.get('idempotent-replayed')], [first.body.id, 'true']);
+  const c = first.body;
+  assert.deepEqual(client('#/components/schemas/BusinessChange', c), []);
+  assert.deepEqual(Object.keys(c.fields ?? {}).sort(), ['capacityTotal', 'contacts', 'tags'], 'aynı kalan ad gönderilmez');
+  assert.deepEqual([c.before?.capacityTotal, c.fields?.tags], [16, ['lakeside', 'parking', 'quiet']]);
+  problem(await propose(owner, { capacityTotal: 20 }), 409, 'invalid-state');
+  assert.equal((await detail(owner)).openInfo?.id, c.id);
+  assert.deepEqual((await asOwner<{ after: unknown }>(`SELECT after FROM platform.audit_log WHERE action = 'catalog.business_change.propose' AND object_id = $1`, [c.id])).map((x) => x.after),
+    [{ placeId: S.placeBungalow, kind: 'info', fields: ['capacityTotal', 'contacts', 'tags'] }], 'kayda değer değil, alan adı yazılır (LOG-02)');
+
+  // Yönetim: editör karar verir; doğrulayıcı ve yönetici okur, moderatör göremez (AZ-05).
+  problem(await no(moderator, 'GET', 'business-changes'), 403, 'forbidden');
+  problem(await no(moderator, 'GET', `business-changes/${c.id}`), 403, 'forbidden');
+  for (const who of [verifier, boss]) {
+    assert.equal((await change(c.id, who)).canDecide, false);
+    problem(await settle(who, c, { action: 'accept', fields: ['tags'] }), 403, 'forbidden');
+  }
+  const before = await draftOf();
+  const a = await change(c.id);
+  assert.deepEqual([a.canDecide, a.proposer?.role, a.current?.capacityTotal], [true, 'editor', 16]);
+  assert.ok(!JSON.stringify(a).includes(helper.email), 'e-posta maskeli (DAT-01)');
+  problem(await settle(editor, a, { action: 'accept' }), 422, 'validation-failed', '/fields');
+  problem(await settle(editor, a, { action: 'accept', fields: ['name'] }), 422, 'validation-failed', '/fields');
+  problem(await settle(editor, a, { action: 'reject' }), 422, 'validation-failed', '/rejectCode');
+  problem(await settle(editor, { ...a, version: 9 }, { action: 'accept', fields: ['tags'] }), 409, 'version-conflict');
+  assert.equal((await draftOf()).version, before.version, 'başarısız karar taslağa dokunmaz');
+
+  const done = await settle(editor, a, { action: 'accept', fields: ['capacityTotal', 'contacts'], message: 'Etiket değişmedi: sessizlik doğrulanamadı.' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual([done.body.status, done.body.acceptedFields, done.body.live], ['accepted', ['capacityTotal', 'contacts'], false]);
+  const draft = await draftOf();
+  assert.deepEqual([draft.version, draft.capacityTotal, draft.tags.includes('pet_friendly')], [before.version + 1, 18, true]);
+  assert.deepEqual([draft.sources['/capacityTotal']?.source, draft.sources['/capacityTotal']?.note], ['owner_document', 'Firma panelinden öneri']);
+  const channels = (await ok<{ items: { type: string; value: string; verifiedAt: string | null }[] }>(editor, 'GET', `places/${S.placeBungalow}/contact-channels`, null)).items;
+  const channel = (type: string, value: string) => channels.find((x) => x.type === type && x.value === value);
+  assert.ok(channel('phone', phone.value)?.verifiedAt, 'kalan kanal doğrulanmış kalır');
+  assert.equal(channel('phone', '+902640000007')?.verifiedAt, null, 'yeni kanal doğrulanmamış girer');
+  assert.equal(channels.length, 3);
+  assert.equal((await detail(owner)).info.capacityTotal, 16, 'yayındaki bilgi değişmedi');
+  problem(await settle(editor, done.body, { action: 'accept', fields: ['tags'] }), 409, 'invalid-state');
+  problem(await api(helper, 'POST', `business/changes/${c.id}/withdraw`, { version: done.body.version }), 409, 'invalid-state');
+
+  // Haber yalnız önerene gider; e-postada tesis adı ve karar yok.
+  assert.deepEqual((await events('business.change_decided', c.id)).map((e) => e.payload), [{ changeId: c.id, outcome: 'accepted' }]);
+  await deliver('business.change_decided', c.id);
+  const inbox = await notices(helper.userId);
+  assert.deepEqual(inbox.map((n) => [n.type, n.title]), [['business_change', 'Göl Kenarı Bungalov']]);
+  assert.match(inbox[0]?.body ?? '', /kabul edildi; son denetimden sonra/);
+  assert.deepEqual([(await mails(helper.userId)).length, (await notices(owner.userId)).length], [1, 0]);
+
+  // Kararı veren taslağın düzenleyicisidir: yayını başka biri onaylar.
+  await asOwner(`UPDATE catalog.place_draft SET document = jsonb_set(document, '{contactChannels}', (SELECT jsonb_agg(c || '{"verifiedAt":"2026-12-01T00:00:00.000Z"}') FROM jsonb_array_elements(document -> 'contactChannels') c)) WHERE place_id = $1`, [S.placeBungalow]);
+  const r = await ok<{ id: string; version: number }>(editor, 'POST', `places/${S.placeBungalow}/revisions`, 'Revision', { kind: 'update', placeVersion: draft.version }, 201);
+  assert.equal((await changes(helper))[0]?.live, false);
+  await ok(verifier, 'POST', `revisions/${r.id}/approve`, 'Revision', { revisionVersion: r.version });
+  const [mine] = await changes(helper);
+  assert.deepEqual([mine?.live, mine?.message, mine?.mine], [true, 'Etiket değişmedi: sessizlik doğrulanamadı.', true]);
+  assert.ok(!JSON.stringify(mine).includes('Kontrol edildi.'), 'iç not işletmeye gitmez');
+  assert.equal((await detail(owner)).info.capacityTotal, 18);
+});
+
+test('fotoğraf önerisi: beyanla yüklenir, taranınca kuyruğa girer, kabulde taslağa eklenir, rette dosya silinir (FIL-01, FIL-02, FIL-04)', async () => {
+  await wipe();
+  const owner = await join_(await person('foto-sahip'), 'owner');
+  const helper = await join_(await person('foto-editor'), 'editor');
+  problem(await addPhoto(helper, await photo(), { rights: '' }), 422, 'validation-failed', '#/query/rights');
+  problem(await addPhoto(helper, await photo(), { alt: 'x' }), 422, 'validation-failed', '#/query/alt');
+  problem(await addPhoto(helper, Buffer.from('metin'), {}, S.placeBungalow, { 'content-type': 'text/plain' }), 415, 'unsupported-media-type');
+  assert.equal((await changes(helper)).length, 0, 'reddedilen istek kayıt bırakmaz');
+
+  const up = await addPhoto(helper, await photo());
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  assert.deepEqual([up.body.kind, up.body.alt, up.body.file?.state], ['photo', 'Göle bakan teras', 'pending']);
+  problem(await no(editor, 'GET', `business-changes/${up.body.id}`), 404, 'not-found');
+  assert.equal((await api(helper, 'GET', `business/changes/${up.body.id}/photo`)).status, 404, 'taranmamış dosya sunulmaz');
+  const media = await mediaOf(up.body.id);
+  await scan(media);
+  const [m] = await asOwner<Record<string, unknown>>('SELECT state, final_prefix, exif_stripped, rights_source, uploaded_by_admin_id FROM media.media WHERE id = $1', [media]);
+  assert.deepEqual(m, { state: 'clean', final_prefix: 'public', exif_stripped: true, rights_source: 'business_declaration', uploaded_by_admin_id: null });
+
+  // Önizleme üyelere açılır; herkese açık adresten sunulmaz.
+  const seen = await fetch(`${base}/v1/business/changes/${up.body.id}/photo`, { headers: { cookie: owner.cookie } });
+  assert.deepEqual([seen.status, seen.headers.get('content-type'), seen.headers.get('cache-control'), seen.headers.get('x-content-type-options')], [200, 'image/webp', 'private, no-store', 'nosniff']);
+  assert.match(seen.headers.get('content-security-policy') ?? '', /sandbox/);
+  assert.equal((await sharp(Buffer.from(await seen.arrayBuffer())).metadata()).format, 'webp');
+  assert.equal((await api(null, 'GET', `photos/${media}/small`)).status, 404);
+
+  const a = await change(up.body.id);
+  assert.deepEqual([a.media?.id, a.media?.available, a.canDecide], [media, true, true]);
+  problem(await settle(verifier, a, { action: 'accept' }), 403, 'forbidden');
+  // Karar verilmeden tesisin fotoğraf listesine girmez ve oradan silinemez.
+  const library = async () => (await ok<{ items: { id: string; alt: string | null; rights: { source: string } }[] }>(editor, 'GET', `places/${S.placeBungalow}/media`, null)).items;
+  assert.ok((await library()).every((x) => x.id !== media));
+  problem(await no(editor, 'DELETE', `media/${media}?version=2`), 409, 'invalid-state');
+  const done = await settle(editor, a, { action: 'accept' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const inDraft = (await library()).find((x) => x.id === media);
+  assert.deepEqual([inDraft?.rights.source, inDraft?.alt], ['business_declaration', 'Göle bakan teras']);
+
+  const second = (await addPhoto(owner, await photo(), { alt: 'Kalabalık kahvaltı salonu' })).body;
+  const media2 = await mediaOf(second.id);
+  await scan(media2);
+  const no2 = await settle(editor, await change(second.id), { action: 'reject', rejectCode: 'people_visible', message: 'Fotoğrafta tanınabilir kişiler var.' });
+  assert.deepEqual([no2.status, no2.body.status, no2.body.media?.available], [200, 'rejected', false]);
+  assert.ok((await asOwner<{ d: string | null }>('SELECT deleted_at AS d FROM media.media WHERE id = $1', [media2]))[0]?.d, 'reddedilen dosya silinir');
+  const mine = (await changes(owner, '?kind=photo')).find((x) => x.id === second.id);
+  assert.deepEqual([mine?.rejectCode, mine?.message, mine?.file?.state], ['people_visible', 'Fotoğrafta tanınabilir kişiler var.', 'removed']);
+  assert.equal((await api(owner, 'GET', `business/changes/${second.id}/photo`)).status, 404);
+
+  // Sahte imza: tarama reddeder, yönetime düşmez; işletme nedenini görür.
+  const fake = (await addPhoto(owner, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(4000)]))).body;
+  await scan(await mediaOf(fake.id));
+  assert.equal((await changes(owner)).find((x) => x.id === fake.id)?.file?.state, 'rejected');
+  problem(await no(editor, 'GET', `business-changes/${fake.id}`), 404, 'not-found');
+});
+
+test('belge ve roller: editör belge gönderemez, başkasının önerisini çekemez; belgeyi doğrulayıcı inceler; üye olmayan için hiçbiri yok (AZ-02, AZ-04, AZ-05)', async () => {
+  await wipe();
+  const owner = await join_(await person('belge-sahip'), 'owner');
+  const helper = await join_(await person('belge-editor'), 'editor');
+  const other = await join_(await person('belge-baska'), 'owner', S.placeCamp);
+  problem(await addDocument(helper, await photo()), 403, 'forbidden');
+  problem(await addDocument(owner, await photo(), 'pasaport'), 422, 'validation-failed', '#/query/type');
+  const c = (await addDocument(owner, await photo(), 'license')).body;
+  assert.deepEqual([c.kind, c.docType, c.canWithdraw], ['document', 'license', true]);
+  const media = await mediaOf(c.id);
+  await scan(media);
+  assert.equal((await api(owner, 'GET', `business/changes/${c.id}/photo`)).status, 404, 'belge yükleyene de geri verilmez (FIL-04)');
+
+  const missing = '01900000-0000-7000-8000-0000000000ff';
+  for (const id of [c.id, missing, 'bozuk']) {
+    problem(await api(other, 'POST', `business/changes/${id}/withdraw`, { version: 1 }), 404, 'not-found');
+    problem(await api(other, 'GET', `business/changes/${id}/photo`), 404, 'not-found');
+  }
+  for (const place of [S.placeBungalow, missing, 'bozuk']) {
+    problem(await api(other, 'GET', `business/places/${place}`), 404, 'not-found');
+    problem(await api(other, 'GET', `business/places/${place}/changes`), 404, 'not-found');
+    problem(await propose(other, { capacityTotal: 5 }, undefined, place), 404, 'not-found');
+    problem(await addPhoto(other, await photo(), {}, place), 404, 'not-found');
+    problem(await addDocument(other, await photo(), 'license', place), 404, 'not-found');
+  }
+  problem(await api(helper, 'POST', `business/changes/${c.id}/withdraw`, { version: 1 }), 403, 'forbidden');
+  assert.equal((await changes(helper)).find((x) => x.id === c.id)?.canWithdraw, false);
+  assert.equal((await changes(other, '', S.placeCamp)).length, 0);
+
+  // Belgeyi editör açamaz ve karara bağlayamaz; kuyruk sayısı genel bakışta görünür.
+  const queue = () => ok<{ business: { claims: number; changes: number } }>(boss, 'GET', 'overview', 'AdminOverview').then((o) => o.business.changes);
+  assert.equal(await queue(), 1);
+  problem(await settle(editor, c, { action: 'accept' }), 403, 'forbidden');
+  assert.ok([403, 404].includes((await no(editor, 'POST', `media/${media}/download-url`)).status));
+  await ok(verifier, 'POST', `media/${media}/download-url`, null, undefined, 201);
+  const seen = await change(c.id, verifier);
+  assert.deepEqual([seen.license?.number, seen.canDecide], ['SYN-000001', true]);
+  const draft = await draftOf();
+  const done = await settle(verifier, seen, { action: 'accept' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual([(await draftOf()).version, await queue()], [draft.version, 0], 'belge kabulü taslağı değiştirmez');
+  await deliver('business.change_decided', c.id);
+  assert.match((await notices(owner.userId))[0]?.body ?? '', /belge incelendi ve kabul edildi/);
+
+  // Editör kendi önerisini, sahip herkesinkini geri çeker.
+  const p1 = (await propose(helper, { capacityTotal: 22 })).body;
+  const w = await good<Change>(helper, 'POST', `business/changes/${p1.id}/withdraw`, 'BusinessChange', { version: p1.version });
+  assert.equal(w.status, 'withdrawn');
+  const p2 = (await addPhoto(helper, await photo())).body;
+  problem(await api(owner, 'POST', `business/changes/${p2.id}/withdraw`, { version: 7 }), 409, 'version-conflict');
+  assert.equal((await good<Change>(owner, 'POST', `business/changes/${p2.id}/withdraw`, 'BusinessChange', { version: p2.version })).file?.state, 'removed');
+  const list = await ok<{ items: AdminChange[] }>(boss, 'GET', 'business-changes', null);
+  assert.ok(list.items.every((x) => ![p1.id, p2.id].includes(x.id)), 'geri çekilen öneri yönetimde görünmez');
+
+  // Üyelik bitince erişim biter ve haber gitmez.
+  const p3 = (await propose(helper, { capacityTotal: 23 })).body;
+  await asOwner(`UPDATE catalog.place_member SET revoked_at = now(), revoke_reason = 'removed' WHERE user_id = $1`, [helper.userId]);
+  problem(await api(helper, 'GET', `business/places/${S.placeBungalow}`), 404, 'not-found');
+  assert.equal((await settle(editor, await change(p3.id), { action: 'reject', rejectCode: 'unconfirmed' })).status, 200);
+  await deliver('business.change_decided', p3.id);
+  assert.equal((await notices(helper.userId)).filter((n) => n.type === 'business_change').length, 0);
+  // Veri dökümü (ACC-07): kişinin kendi önerileri; iç not yok.
+  const [dump] = await asOwner<{ d: { businessChanges: Record<string, unknown>[] } }>('SELECT identity.data_export_document($1) AS d', [helper.userId]);
+  assert.deepEqual(client('#/components/schemas/DataExportDocument', dump?.d), []);
+  assert.equal(dump?.d.businessChanges.length, 3);
+  assert.ok(!JSON.stringify(dump?.d).includes('Kontrol edildi.'));
+});
+
+test('öneri girdisi ve sınırlar: hata alanıyla döner, günde 10 bilgi önerisi, bekleyen 20 fotoğraf (INP-01, PRS-01, RES-01)', async () => {
+  await wipe();
+  const owner = await join_(await person('oneri-sinir'), 'owner', S.placeCamp);
+  const at = async (fields: Record<string, unknown>, pointer: string) => problem(await propose(owner, fields, undefined, S.placeCamp), 422, 'validation-failed', pointer);
+  await at({ name: 'Ad\u202Eters' }, '/fields/name');
+  await at({ price: 100 }, '/fields/price');
+  await at({ contacts: [{ type: 'website', value: 'javascript:alert(1)' }] }, '/fields/contacts/0/value');
+  await at({ contacts: [{ type: 'phone', value: '0264 000 00 07' }, { type: 'phone', value: '+902640000007' }] }, '/fields/contacts/1');
+  await at({ seasons: [{ from: '2026-10-01', to: '2026-05-01', recurring: false, state: 'open' }] }, '/fields/seasons/0/to');
+  await at({ location: { lat: 10, lon: 30 } }, '/fields/location/lat');
+  assert.equal((await propose(owner, { seasons: [{ from: '2026-12-01', to: '2026-03-01', recurring: true, state: 'closed' }] }, undefined, S.placeCamp)).status, 201, 'her yıl tekrarlanan sezon yılı aşar');
+  for (let i = 0; i < 9; i++) {
+    const [open] = await changes(owner, '?kind=info', S.placeCamp);
+    await good(owner, 'POST', `business/changes/${open?.id}/withdraw`, 'BusinessChange', { version: open?.version });
+    assert.equal((await propose(owner, { capacityTotal: 90 + i }, undefined, S.placeCamp)).status, 201);
+  }
+  const [last] = await changes(owner, '?kind=info', S.placeCamp);
+  await good(owner, 'POST', `business/changes/${last?.id}/withdraw`, 'BusinessChange', { version: last?.version });
+  await at({ capacityTotal: 120 }, '/fields');
+
+  await asOwner(
+    `WITH m AS (INSERT INTO media.media (id, kind, quarantine_key, uploader_kind, uploaded_by_user_id, place_id, declared_mime, extension, size_bytes, sha256, uploaded_at, rights_source, created_at)
+       SELECT uuidv7(), 'place_photo', 'q/' || gen_random_uuid(), 'business', $1, $2, 'image/jpeg', 'jpg', 1000, sha256(gen_random_uuid()::text::bytea), now(), 'business_declaration', now() - interval '2 days'
+         FROM generate_series(1, 20) RETURNING id)
+     INSERT INTO catalog.business_change (place_id, kind, proposed_by_user_id, media_id, alt_text) SELECT $2, 'photo', $1, id, 'Deneme fotoğraf' FROM m`, [owner.userId, S.placeCamp]);
+  problem(await addPhoto(owner, await photo(), {}, S.placeCamp), 422, 'validation-failed', '/photos');
+});

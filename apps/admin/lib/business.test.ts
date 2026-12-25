@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { availableProofs, type BusinessClaim, CLAIM_STATUSES, claimPlaceName, claimStep, CONTACT_PROOFS, DOCUMENT_PROOFS, enoughProofs, MESSAGE_MAX, needsPlace, NOTE_MAX, NOTE_MIN, PHONE_RESULTS, PHONE_SOURCES, REJECT_CODES, REVOKE_MIN } from './business.ts';
+import { availableProofs, type BusinessClaim, CHANGE_FIELDS, CHANGE_KINDS, CHANGE_REJECTS, CHANGE_STATUSES, changeRows, changeStep, CLAIM_STATUSES, claimPlaceName, claimStep, CONTACT_PROOFS, DOCUMENT_PROOFS, enoughProofs, MESSAGE_MAX, needsPlace, NOTE_MAX, NOTE_MIN, PHONE_RESULTS, PHONE_SOURCES, REJECT_CODES, REVOKE_MIN } from './business.ts';
+import { catalogCodesTr } from './catalog-codes.ts';
 import { businessEn, businessTr } from './i18n-business.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -68,5 +69,48 @@ test('kod listeleri ve sınırlar sözleşmeyle aynı; her kodun metni var', () 
     same(Object.keys(t.phone.sources), PHONE_SOURCES);
     same(Object.keys(t.memberRoles), prop('AdminBusinessMember', 'role').enum);
     same(Object.keys(t.members.reasons), prop('AdminBusinessMember', 'revokeReason').enum?.filter((x) => typeof x === 'string'));
+  }
+});
+
+test('öneri: bugünkü ve önerilen değer yan yana; taslak bu arada değiştiyse o günkü değer de görünür (BUS-02)', () => {
+  const c = { codes: catalogCodesTr, lang: 'tr' as const, yes: 'Evet', no: 'Hayır', day: (x: string) => x };
+  const season = { from: '2026-05-01', to: '2026-10-31', recurring: true, state: 'open' };
+  const change = {
+    status: 'pending' as const,
+    fields: { contacts: [{ type: 'phone', value: '+902640000001' }], name: 'Yeni ad', seasons: [season], tags: [] },
+    before: { contacts: [], name: 'Eski ad', seasons: [], tags: ['forest'] },
+    current: { contacts: [], name: 'Editörün adı', seasons: [], tags: ['forest'] },
+  };
+  const rows = changeRows(c, change, 'her yıl');
+  assert.deepEqual(rows.map((r) => r.field), ['name', 'tags', 'seasons', 'contacts']);
+  assert.deepEqual(rows[0], { field: 'name', current: ['Editörün adı'], proposed: ['Yeni ad'], then: ['Eski ad'] });
+  assert.deepEqual(rows.slice(1).map((r) => r.then), [null, null, null]);
+  assert.deepEqual(rows[1]?.proposed, []);
+  assert.deepEqual(rows[2]?.proposed, ['2026-05-01 – 2026-10-31: Açık, her yıl']);
+  assert.deepEqual(rows[3]?.proposed, ['Telefon: +902640000001']);
+  assert.deepEqual(changeRows(c, { ...change, status: 'accepted' }, 'her yıl')[0], { field: 'name', current: ['Eski ad'], proposed: ['Yeni ad'], then: null });
+  assert.deepEqual(changeRows(c, { status: 'pending', fields: null, before: null, current: null }, ''), []);
+});
+
+test('önerinin sıradaki adımı: kabul yayın demek değildir', () => {
+  assert.equal(changeStep({ kind: 'photo', status: 'pending', live: false }), 'photo');
+  assert.equal(changeStep({ kind: 'info', status: 'accepted', live: false }), 'accepted');
+  assert.equal(changeStep({ kind: 'info', status: 'accepted', live: true }), 'live');
+  assert.equal(changeStep({ kind: 'document', status: 'accepted', live: true }), 'acceptedDocument');
+  assert.equal(changeStep({ kind: 'document', status: 'rejected', live: false }), 'rejected');
+});
+
+test('öneri kodları sözleşmeyle aynı; her nedenin metni ve en az bir türü var', () => {
+  type Schema = { enum?: (string | null)[]; items?: Schema; properties?: Record<string, Schema> };
+  const spec = yaml.parse(readFileSync(join(ROOT, 'docs', '43-openapi-admin.yaml'), 'utf8')) as { components: { schemas: Record<string, Schema> } };
+  const prop = (schema: string, name: string): Schema => spec.components.schemas[schema]?.properties?.[name] ?? {};
+  const same = (a: readonly string[], b: Schema['enum']) => assert.deepEqual([...a].sort(), [...(b ?? [])].sort());
+  same(CHANGE_FIELDS, prop('BusinessChangeDecisionInput', 'fields').items?.enum);
+  same([...new Set(Object.values(CHANGE_REJECTS).flat())], prop('BusinessChangeDecisionInput', 'rejectCode').enum);
+  same(CHANGE_STATUSES, prop('AdminBusinessChange', 'status').enum);
+  same(CHANGE_KINDS, prop('AdminBusinessChange', 'kind').enum);
+  for (const t of [businessTr.changes, businessEn.changes]) {
+    same(Object.keys(t.rejects), prop('BusinessChangeDecisionInput', 'rejectCode').enum);
+    assert.deepEqual(Object.keys(t.fields).sort(), [...CHANGE_FIELDS].sort());
   }
 });

@@ -3,28 +3,20 @@
 //
 // Metinler düz metindir (text.ts); tarihler UTC milisaniye ISO metnine, iletişim değerleri tek biçime indirilir (PRS-01).
 import type { FieldError } from '../../../platform/problem.js';
-import { normalizeEmail } from '../../../platform/email-address.js';
-import { normalizePhone } from '../../../platform/phone.js';
-import { normalizeText } from '../../../platform/text.js';
+import { type ChannelType, type PetPolicy, plainText, sortedTags } from '../../../platform/place-fields.js';
+
+// Ortak alan kuralları (işletmenin önerisi de aynı kurallardan geçer; G-107).
+export { type ChannelType, channelValue, isoDate, type PetPolicy, petPolicy, plainText, sortedTags } from '../../../platform/place-fields.js';
 
 export type Category = 'accommodation' | 'activity' | 'food' | 'poi';
 export type SourceKind = 'phone' | 'website' | 'onsite' | 'ktb_query' | 'owner_document';
 export type ObservationSource = 'phone' | 'website' | 'onsite' | 'partner';
 export type SubjectType = 'unit' | 'experience' | 'place';
-export type ChannelType = 'whatsapp' | 'phone' | 'website' | 'instagram' | 'email';
 
 export interface FieldSource {
   source: SourceKind;
   observedAt: string;
   note?: string;
-}
-export interface PetPolicy {
-  allowed: boolean | null;
-  maxCount: number | null;
-  maxWeightKg: number | null;
-  feeKurus: number | null;
-  feeBasis: 'per_pet_night' | 'per_pet_stay' | 'per_stay' | null;
-  notes: string | null;
 }
 export interface BookingPolicy {
   depositPercent: number | null;
@@ -134,7 +126,6 @@ export function pointerToken(value: string): string {
 
 const MAX_AGE_MS = 3 * 366 * 86_400_000;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Gözlem anı: saat dilimli ISO 8601, gelecekte değil, üç yıldan eski değil. Saat kayması için 5 dakika pay. */
 /** Zaman damgası veritabanına ham gitmez: PostgreSQL `now` ve `infinity` gibi metinleri de tarih sayar. Bozuksa null. */
@@ -153,21 +144,6 @@ export function observedAt(raw: string, pointer: string, errors: FieldError[], n
   return new Date(Math.min(at, now)).toISOString();
 }
 
-export function isoDate(raw: string, pointer: string, errors: FieldError[]): string {
-  const at = DATE.test(raw) ? new Date(`${raw}T00:00:00Z`) : null;
-  if (at === null || Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== raw || raw < '2020-01-01' || raw > '2100-01-01') {
-    errors.push({ pointer, code: 'format', detail: 'Geçerli bir gün olmalıdır (YYYY-AA-GG).' });
-  }
-  return raw;
-}
-
-export function plainText(raw: string | null | undefined, pointer: string, label: string, min: number, max: number, multiline: boolean, errors: FieldError[]): string | null {
-  const r = normalizeText(raw, { pointer, label, min, max, multiline });
-  if (r.ok) return r.value;
-  errors.push(r.error);
-  return null;
-}
-
 /** Tek satırlık zorunlu metin; hatada boş metin döner (hata listesi doluyken belge kullanılmaz). */
 export function requiredText(raw: string, pointer: string, label: string, min: number, max: number, errors: FieldError[]): string {
   return plainText(raw, pointer, label, min, max, false, errors) ?? '';
@@ -182,74 +158,10 @@ export function fieldSource(raw: FieldSource, pointer: string, allowKtb: boolean
   return { source: raw.source, observedAt: observedAt(raw.observedAt, `${pointer}/observedAt`, errors), ...(note === null ? {} : { note }) };
 }
 
-export function sortedTags(raw: readonly string[] | undefined): string[] {
-  return [...new Set(raw ?? [])].sort();
-}
-
-export function petPolicy(raw: Partial<PetPolicy> | null | undefined, errors: FieldError[]): PetPolicy | null {
-  if (raw === undefined || raw === null) return null;
-  const p: PetPolicy = {
-    allowed: raw.allowed ?? null,
-    maxCount: raw.maxCount ?? null,
-    maxWeightKg: raw.maxWeightKg ?? null,
-    feeKurus: raw.feeKurus ?? null,
-    feeBasis: raw.feeBasis ?? null,
-    notes: plainText(raw.notes, '/petPolicy/notes', 'Evcil hayvan notu', 0, 280, false, errors),
-  };
-  if ((p.feeKurus === null) !== (p.feeBasis === null)) {
-    errors.push({ pointer: '/petPolicy/feeBasis', code: 'invariant', detail: 'Ücret ve ücretin birimi birlikte verilmelidir.' });
-  }
-  if (p.feeKurus !== null && p.feeKurus > 10_000_000) {
-    errors.push({ pointer: '/petPolicy/feeKurus', code: 'max', detail: 'Ücret en fazla 100.000 TL olabilir.' });
-  }
-  if (p.allowed === false && (p.maxCount !== null || p.maxWeightKg !== null || p.feeKurus !== null)) {
-    errors.push({ pointer: '/petPolicy/allowed', code: 'invariant', detail: 'Evcil hayvan kabul edilmiyorsa sayı, kilo ve ücret boş olmalıdır.' });
-  }
-  return Object.values(p).every((v) => v === null) ? null : p;
-}
-
 export function bookingPolicy(raw: BookingPolicy | null | undefined): BookingPolicy | null {
   if (raw === undefined || raw === null) return null;
   const p = { depositPercent: raw.depositPercent, depositDueDays: raw.depositDueDays, freeCancellationDays: raw.freeCancellationDays };
   return Object.values(p).every((v) => v === null) ? null : p;
-}
-
-const HANDLE = /^[A-Za-z0-9._]{1,30}$/;
-const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
-
-/** İletişim değeri tek biçime (EXT-01, PRS-01): E.164, `https://` adres, Instagram hesap adı, küçük harf e-posta. */
-export function channelValue(type: ChannelType, raw: string, pointer: string, errors: FieldError[]): string {
-  const bad = (detail: string): string => {
-    errors.push({ pointer, code: 'format', detail });
-    return raw;
-  };
-  const value = raw.normalize('NFKC').trim();
-  switch (type) {
-    case 'phone':
-    case 'whatsapp': {
-      // Yalnız Türkiye numarası kabul edildiği için yurt içi yazım (0264 …, 264 …) kesin olarak +90'a çevrilir.
-      const digits = value.replace(/[\s\-.()]/g, '');
-      const e164 = normalizePhone(/^0?[1-9][0-9]{9}$/.test(digits) ? `+90${digits.slice(-10)}` : digits);
-      return e164 !== undefined && /^\+90[0-9]{10}$/.test(e164) ? e164 : bad('Telefon +90 ile başlayan 10 haneli numara olmalıdır.');
-    }
-    case 'email':
-      return normalizeEmail(value) ?? bad('Geçerli bir e-posta adresi olmalıdır.');
-    case 'instagram': {
-      const m = /^(?:https:\/\/(?:www\.)?instagram\.com\/)?@?([^/?#]+)\/?(?:[?#].*)?$/i.exec(value);
-      const handle = m?.[1] ?? '';
-      return HANDLE.test(handle) ? handle.toLowerCase() : bad('Instagram hesap adı ya da hesabın adresi olmalıdır.');
-    }
-    case 'website': {
-      const detail = 'Yalnız https:// ile başlayan, kullanıcı bilgisi ve port içermeyen adres.';
-      if (/[\s\\]/.test(value) || !URL.canParse(value)) return bad(detail);
-      const u = new URL(value);
-      const declared = /^https:\/\/([^/?#]+)/i.exec(value)?.[1]?.toLowerCase();
-      if (u.protocol !== 'https:' || u.username !== '' || u.password !== '' || u.port !== '' || !HOST.test(u.hostname)) return bad(detail);
-      // Ayrıştırıcının gördüğü alan adı yazılanla aynı olmalı (ayrıştırıcı farkı); IDN punycode yazılır.
-      if (declared !== u.hostname || u.href.length > 300) return bad(detail);
-      return u.href;
-    }
-  }
 }
 
 const FOLD: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };

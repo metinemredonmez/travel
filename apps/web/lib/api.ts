@@ -184,6 +184,12 @@ export const api = {
 
   // İşletme paneli (G-107). Bayrak kapalıyken bütün uçlar 404 döner.
   businessPlaces: () => call<Items<Schemas['BusinessPlace']>>('GET', '/v1/business/places'),
+  businessPlace: (id: string) => call<Schemas['BusinessPlaceDetail']>('GET', `/v1/business/places/${at(id)}`),
+  businessChanges: (id: string) => call<Items<Schemas['BusinessChange']>>('GET', `/v1/business/places/${at(id)}/changes`),
+  proposeChange: (id: string, body: Schemas['BusinessInfoInput'], key: string) => call<Schemas['BusinessChange']>('POST', `/v1/business/places/${at(id)}/changes`, body, key),
+  addBusinessPhoto: (id: string, alt: string, file: Blob) => call<Schemas['BusinessChange']>('POST', `/v1/business/places/${at(id)}/photos?rights=own&alt=${at(alt)}`, file),
+  addPlaceDocument: (id: string, type: Schemas['BusinessDocumentType'], file: Blob) => call<Schemas['BusinessChange']>('POST', `/v1/business/places/${at(id)}/documents?type=${at(type)}`, file),
+  withdrawChange: (id: string, version: number) => call<Schemas['BusinessChange']>('POST', `/v1/business/changes/${at(id)}/withdraw`, { version }),
   claims: () => call<Items<Schemas['BusinessClaim']>>('GET', '/v1/business/claims'),
   startClaim: (body: Schemas['BusinessClaimInput'], key: string) => call<Schemas['BusinessClaimCreated']>('POST', '/v1/business/claims', body, key),
   claim: (id: string) => call<Schemas['BusinessClaim']>('GET', `/v1/business/claims/${at(id)}`),

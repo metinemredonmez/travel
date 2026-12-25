@@ -13,4 +13,6 @@ test('plan bildirimi planın bölümünü, işletme bildirimi paneli açar', () 
   assert.equal(noticeHref({ type: 'business_claim', tripId: null, subjectId: null }), '/isletme');
   assert.equal(noticeHref({ type: 'business_dispute', tripId: null, subjectId: ID }), '/isletme');
   assert.equal(noticeHref({ type: 'business_access', tripId: null, subjectId: ID }), '/isletme');
+  assert.equal(noticeHref({ type: 'business_change', tripId: null, subjectId: ID }), `/isletme/${ID}`);
+  assert.equal(noticeHref({ type: 'business_change', tripId: null, subjectId: null }), '/isletme');
 });

@@ -2,9 +2,10 @@
 // beslenir; ikisi ayrı şey söylemez. Saf fonksiyon: metin ve yetki süzgeci çağıranda.
 import { aiAlerts } from './ai.ts';
 import type { AdminOverview } from './api';
+import { can } from './catalog.ts';
 
-export type AttentionKey = 'aiService' | 'aiBudget' | 'aiFull' | 'aiClosed' | 'aiBreaker' | 'worker' | 'reports' | 'jobs' | 'paused' | 'outbox' | 'email' | 'retention' | 'revisions' | 'licenses' | 'freshness' | 'integrations' | 'security';
-export type AttentionTile = 'reports' | 'revisions' | 'licenses' | 'freshness' | 'jobs' | 'outbox' | 'email' | 'retention' | 'ai' | 'integrations';
+export type AttentionKey = 'aiService' | 'aiBudget' | 'aiFull' | 'aiClosed' | 'aiBreaker' | 'worker' | 'reports' | 'jobs' | 'paused' | 'outbox' | 'email' | 'retention' | 'revisions' | 'businessClaims' | 'businessChanges' | 'licenses' | 'freshness' | 'integrations' | 'security';
+export type AttentionTile = 'reports' | 'revisions' | 'business' | 'licenses' | 'freshness' | 'jobs' | 'outbox' | 'email' | 'retention' | 'ai' | 'integrations';
 
 export interface AttentionItem {
   key: AttentionKey;
@@ -18,8 +19,8 @@ export interface AttentionItem {
 /** Olay kutusu bu süreden uzun bekliyorsa bakılmalı. */
 const OUTBOX_LATE_SECONDS = 300;
 
-/** Önem sırasıyla; sorun yoksa boş liste. */
-export function attentionItems(d: AdminOverview): AttentionItem[] {
+/** Önem sırasıyla; sorun yoksa boş liste. Ekranı açabilen ama o listeyi göremeyen role sayı da gösterilmez. */
+export function attentionItems(d: AdminOverview, roles: readonly string[]): AttentionItem[] {
   const ai = aiAlerts(d.ai);
   const all: ({ on: boolean } & AttentionItem)[] = [
     { key: 'worker', tile: 'jobs', on: !d.jobs.workerUp, count: 1, href: '/sistem', tone: 'neg' },
@@ -37,6 +38,8 @@ export function attentionItems(d: AdminOverview): AttentionItem[] {
     { key: 'aiBreaker', tile: 'ai', on: ai.breaker, count: 1, href: '/ai', tone: 'warn' },
     { key: 'paused', tile: 'jobs', on: d.jobs.pausedQueues > 0, count: d.jobs.pausedQueues, href: '/sistem', tone: 'warn' },
     { key: 'revisions', tile: 'revisions', on: d.revisions.pending > 0, count: d.revisions.pending, href: '/dogrulama', tone: 'warn' },
+    { key: 'businessClaims', tile: 'business', on: d.business.claims > 0 && can('adminListBusinessClaims', roles), count: d.business.claims, href: '/isletmeler', tone: 'warn' },
+    { key: 'businessChanges', tile: 'business', on: d.business.changes > 0, count: d.business.changes, href: '/isletmeler#oneriler', tone: 'warn' },
     { key: 'licenses', tile: 'licenses', on: d.licenses.expiringIn30Days > 0, count: d.licenses.expiringIn30Days, href: '/belgeler', tone: 'warn' },
     { key: 'freshness', tile: 'freshness', on: d.freshness.overdue > 0, count: d.freshness.overdue, href: '/tazelik', tone: 'warn' },
   ];

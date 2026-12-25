@@ -20,6 +20,7 @@ import { AiController } from './ai/ai.controller.js';
 import { AnalyticsController } from './analytics.controller.js';
 import { AuditLogsController } from './audit-logs.controller.js';
 import { BusinessController } from './business/business.controller.js';
+import { BusinessChangesController } from './business/changes.controller.js';
 import { CatalogDrafts } from './catalog/catalog-drafts.js';
 import { CatalogReads } from './catalog/catalog-reads.js';
 import { PlaceChildrenController } from './catalog/children.controller.js';
@@ -96,6 +97,7 @@ export { hasMfa } from './admin-sso.js';
     ReportsController,
     // G-107: işletme başvuruları ve tesis üyeleri.
     BusinessController,
+    BusinessChangesController,
     // ADM-17: aday tesis kuralları, çalışmaları ve aday havuzu.
     ImportRulesController,
     CandidatesController,

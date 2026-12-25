@@ -10,6 +10,7 @@ import { Card, Icons, type IconC, PageHeader, Pill } from '@/components/ingot/sh
 import { usdText } from '@/lib/ai';
 import { type AdminOverview, api, type LoginProvider } from '@/lib/api';
 import { attentionItems } from '@/lib/attention';
+import { can } from '@/lib/catalog';
 import { useI18n } from '@/lib/i18n';
 import { navForPath, PLANNED } from '@/lib/nav';
 import { useSession } from '@/lib/session';
@@ -61,7 +62,7 @@ export default function OverviewPage() {
   const roles = me?.roles ?? [];
 
   // Rozet ve üst çubuktaki zil aynı kuraldan (lib/attention.ts).
-  const look = new Set(data ? attentionItems(data).map((i) => i.tile) : []);
+  const look = new Set(data ? attentionItems(data, roles).map((i) => i.tile) : []);
   const all: Tile[] = data
     ? [
         {
@@ -73,6 +74,11 @@ export default function OverviewPage() {
           key: 'revisions', title: o.revisions, icon: Icons.Eye, href: '/dogrulama',
           value: number(data.revisions.pending), label: o.revisionsPending, attention: look.has('revisions'),
           rows: data.revisions.oldestSubmittedAt ? [{ label: o.revisionsOldest, value: time(data.revisions.oldestSubmittedAt) }] : [],
+        },
+        {
+          key: 'business', title: o.business, icon: Icons.Building, href: '/isletmeler',
+          value: number(data.business.changes), label: o.businessChanges, attention: look.has('business'),
+          rows: can('adminListBusinessClaims', roles) ? [{ label: o.businessClaims, value: number(data.business.claims) }] : [],
         },
         {
           key: 'licenses', title: o.licenses, icon: Icons.Certificate, href: '/belgeler',

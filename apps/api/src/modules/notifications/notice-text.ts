@@ -78,7 +78,8 @@ export type NoticeType =
   | 'report_reviewed'
   | 'business_claim'
   | 'business_dispute'
-  | 'business_access';
+  | 'business_access'
+  | 'business_change';
 
 const BACKUP_WHY: Record<BackupReason, string> = {
   weather: 'Plan günlerinde hava bozuyor',
@@ -125,6 +126,12 @@ export const TEXTS = {
   },
   businessDispute: () =>
     body('Yönettiğin tesis için başka biri başvurdu. Karar en erken 7 gün sonra verilir. Tesis sana aitse iletişim sayfasından bize yaz.'),
+  /** Öneri kabul edilince yayına çıkmaz; taslağa girer ve ikinci bir kişinin onayını bekler (ADM-02). */
+  businessChange: (kind: string, outcome: string) => {
+    const what = kind === 'photo' ? 'Yüklediğin fotoğraf' : kind === 'document' ? 'Yüklediğin belge' : 'Bilgi önerin';
+    if (outcome === 'rejected') return body(`${what} kabul edilmedi. Nedenini İşletme panelinde görebilirsin.`);
+    return body(kind === 'document' ? `${what} incelendi ve kabul edildi.` : `${what} kabul edildi; son denetimden sonra yayına girer.`);
+  },
   businessAccess: (reason: string) =>
     body(
       reason === 'replaced'

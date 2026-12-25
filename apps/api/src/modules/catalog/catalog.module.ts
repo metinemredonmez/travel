@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PublicPhotoModule, UserUploadModule } from '../media/index.js';
+import { BusinessChanges } from './business/business-changes.js';
 import { BusinessClaims } from './business/business-claims.js';
 import { BusinessController } from './business/business.controller.js';
 import { NatureAlertsController } from './nature-alerts.controller.js';
@@ -17,13 +18,13 @@ import { TagsController } from './tags.controller.js';
 
 /**
  * Kullanıcı API'sinin (`/v1`) katalog denetleyicileri. Kullanıcı tarafında yazma yalnız "Bu bilgi yanlış"
- * bildirimi (yalnız ekleme), soru-cevabın konu sayacı ve işletme başvurusudur (G-107; kendi tablosu, hiçbir yetki vermez); katalog verisini değiştiren arayüzler yalnız api-admin'de kayıtlı olacak.
+ * bildirimi (yalnız ekleme), soru-cevabın konu sayacı ile işletme başvurusu ve önerisidir (G-107; kendi tabloları, hiçbiri kendiliğinden yayımlanmaz); katalog verisini değiştiren arayüzler yalnız api-admin'de kayıtlı olacak.
  * Radar'a yalnız yayın görünümlerini okuyan arayüz açılır (CatalogRadarReads).
  */
 @Module({
   imports: [PublicPhotoModule, UserUploadModule],
   controllers: [TagsController, RegionsController, PlacesController, PhotosController, NatureAlertsController, PlaceReportsController, PlaceQuestionsController, BusinessController],
-  providers: [TagRepository, PlaceRepository, PlaceDetails, PlaceReports, CatalogRadarReads, BusinessClaims],
+  providers: [TagRepository, PlaceRepository, PlaceDetails, PlaceReports, CatalogRadarReads, BusinessClaims, BusinessChanges],
   exports: [CatalogRadarReads],
 })
 export class CatalogPublicModule {}

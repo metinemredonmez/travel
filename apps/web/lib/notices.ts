@@ -32,6 +32,7 @@ const SECTION: Record<Notice['type'], string | null> = {
   business_claim: null,
   business_dispute: null,
   business_access: null,
+  business_change: null,
   support_access: null,
 };
 
@@ -40,6 +41,7 @@ const BUSINESS: Partial<Record<Notice['type'], (id: string | null) => string>> =
   business_claim: (id) => (id === null ? '/isletme' : `/isletme/basvuru/${encodeURIComponent(id)}`),
   business_dispute: () => '/isletme',
   business_access: () => '/isletme',
+  business_change: (id) => (id === null ? '/isletme' : `/isletme/${encodeURIComponent(id)}`),
 };
 
 export function noticeHref(n: Pick<Notice, 'type' | 'tripId' | 'subjectId'>): string | null {

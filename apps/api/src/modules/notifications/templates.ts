@@ -157,6 +157,7 @@ const BUSINESS_SUBJECTS: Record<string, string> = {
   business_claim: 'İşletme başvurunda gelişme var',
   business_dispute: 'Yönettiğin tesis için başka biri başvurdu',
   business_access: 'Bir tesisteki yönetim erişimin kapandı',
+  business_change: 'Tesis önerin sonuçlandı',
 };
 const businessNotice: Renderer = (payload, _secret, ctx) => {
   const kind = typeof payload.kind === 'string' ? payload.kind : '';

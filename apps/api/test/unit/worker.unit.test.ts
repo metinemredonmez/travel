@@ -123,6 +123,7 @@ test('kuyruk kataloğu: sonlu deneme, süre sınırı, eşzamanlılık; ad ve i�
     'report.closed': { reportId: '0190a000-0000-7000-8000-000000000004' },
     'business.claim_disputed': { claimId: '0190a000-0000-7000-8000-000000000004' },
     'business.claim_decided': { claimId: '0190a000-0000-7000-8000-000000000004', outcome: 'approved' },
+    'business.change_decided': { changeId: '0190a000-0000-7000-8000-000000000006', outcome: 'accepted' },
     'business.access_ended': { placeId, userId: '0190a000-0000-7000-8000-000000000005', reason: 'replaced' },
     'poll.closed': { tripId: '0190a000-0000-7000-8000-000000000005', pollId: '0190a000-0000-7000-8000-000000000006', closedBy: 'system' },
     'trip.decided': { tripId: '0190a000-0000-7000-8000-000000000005', decisionId: '0190a000-0000-7000-8000-000000000007', differsFromWinner: false },

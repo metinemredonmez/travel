@@ -53,7 +53,7 @@ export const consentsTr = {
     expense_added: 'Masraf eklendi', expense_updated: 'Masraf değişti', expense_deleted: 'Masraf silindi', transfer_marked_sent: 'Ödeme gönderildi', transfer_confirmed: 'Ödeme onaylandı',
     transfer_disputed: 'Ödemeye itiraz', transfer_cancelled: 'Ödeme geri alındı', weather_alert: 'Hava uyarısı', trip_reminder: 'Gezi hatırlatması', booking_deadline: 'Rezervasyonun son günü',
     nature_alert: 'Doğa uyarısı', trip_deleted: 'Plan silindi', report_reviewed: 'Bildirim incelendi',
-    business_claim: 'İşletme başvurusu', business_dispute: 'Tesise başka başvuru', business_access: 'Tesis erişimi bitti',
+    business_claim: 'İşletme başvurusu', business_dispute: 'Tesise başka başvuru', business_access: 'Tesis erişimi bitti', business_change: 'Tesis önerisi sonuçlandı',
   } as Record<string, string>,
 };
 
@@ -110,6 +110,6 @@ export const consentsEn: typeof consentsTr = {
     expense_added: 'Expense added', expense_updated: 'Expense changed', expense_deleted: 'Expense deleted', transfer_marked_sent: 'Payment sent', transfer_confirmed: 'Payment confirmed',
     transfer_disputed: 'Payment disputed', transfer_cancelled: 'Payment withdrawn', weather_alert: 'Weather alert', trip_reminder: 'Trip reminder', booking_deadline: 'Booking deadline',
     nature_alert: 'Nature alert', trip_deleted: 'Plan deleted', report_reviewed: 'Report reviewed',
-    business_claim: 'Business application', business_dispute: 'Another application for the place', business_access: 'Place access ended',
+    business_claim: 'Business application', business_dispute: 'Another application for the place', business_access: 'Place access ended', business_change: 'Place suggestion decided',
   },
 };

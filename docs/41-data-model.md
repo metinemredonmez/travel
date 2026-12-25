@@ -1484,6 +1484,7 @@ Panelden kayıt ve "şifremi unuttum" (21.12.2026; akış [43-api.md](43-api.md)
 - **Saklama:** biten ya da süresi geçen bağlantı ve kayıt süresinden 1 gün sonra silinir (`platform.retention_step('admin_password_reset' | 'admin_registration', …)`; §15). Açılan hesap kalır; işlemin kendisi denetim kaydında (`backoffice.admin_password.reset`, `backoffice.admin_user.create`), başarısızlık güvenlik olayında.
 - **Onay şifresi (0094; G-112):** `identity.admin_registration_password(token_hash)` yalnız geçerli bağlantının şifre özetini verir (yalnız `app_admin`); özet sütunu doğrudan okunamaz. Geri alma fonksiyonu düşürür.
 - **İşletme başvurusu ve üyelik (0095; G-107, Karar 41; bayrak `business.enabled` kapalı):** `catalog.business_claim`, `catalog.business_claim_document`, `catalog.place_member`. Üç tabloda satır güvenliği politikasız açıktır ve hiçbir uygulama rolünün tablo yetkisi yoktur; bütün okuma ve yazma `SECURITY DEFINER` fonksiyonlardan geçer. `app_api` fonksiyonları aktörü oturum bağlamından alır. Tesis başına tek etkin sahip kısıttadır. `media.media` yükleyeni yönetici ya da kullanıcıdır (`uploader_kind`); `business_document` türü hiçbir zaman herkese açık olmaz. `app_admin` gönderim kutusuna artık `business.claim_decided`, `business.claim_disputed` ve `business.access_ended` da yazar. Ayrıntı: [58](58-firma-paneli.md)
+- **İşletme önerileri (0096; G-107):** `catalog.business_change` (tür `info`, `photo`, `document`; durum `pending`, `accepted`, `rejected`, `withdrawn`). Tabloya hiçbir uygulama rolü doğrudan erişemez. Üye fonksiyonları (`my_business_place`, `my_business_changes`, `business_propose_info`, `business_propose_file`, `business_withdraw_change` ...) üyeliği ve rolü kendileri denetler; üye olmayan ile olmayan tesis aynı `P0002` yanıtını alır. Karar `admin_decide_business_change` ile; saklama adımı `business_change`. Kişisel veri dışa aktarma belgesi 5. sürüme çıktı (`businessChanges`).
 - Geri alma: `0065` aşağı adımı iki tabloyu, üç fonksiyonu ve tetikleyicileri düşürür; saklama adımı 0064 durumuna döner. Kuyrukta bekleyen admin e-postaları şablonsuz kalır ve gönderilmez. Kayıtla açılmış hesaplar kalır (satır silinmez).
 - Test: `packages/db/test/migrations.int.test.ts` ("Panel kaydı ve şifre yenileme (0065 …)").
 
@@ -3520,7 +3521,7 @@ Migration `0066_admin_phone_login.sql`. Yalnız güvenlik kategorisi; şablonlar
 | `exif_stripped` | `boolean` | ✗ | `false` | `CHECK (state <> 'clean' OR exif_stripped)` | Konum dahil EXIF silinir (FIL-02) |
 | `reject_reason` | `text` | ✓ | — | `CHECK ((state = 'rejected') = (reject_reason IS NOT NULL))` | — |
 | `scanned_at`, `processed_at` | `timestamptz` | ✓ | — | — | — |
-| `rights_source` | `text` | ✓ | — | `CHECK IN ('own','owner_written_permission','licensed')` | ADM-03 AC3 |
+| `rights_source` | `text` | ✓ | — | `CHECK IN ('own','owner_written_permission','licensed','business_declaration')`; sonuncusu yalnız işletmenin kendi yüklediği fotoğrafta (0096) | ADM-03 AC3 |
 | `rights_document_media_id` | `uuid` | ✓ | — | FK `media` | İzin belgesi |
 | `rights_note` | `text` | ✓ | — | `≤ 500` | — |
 | `review_due_at` | `timestamptz` | ✓ | — | — | Fotoğraf: + 365 gün (Ek A.6) |
