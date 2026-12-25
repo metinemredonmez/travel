@@ -1,9 +1,9 @@
 # P0 sonuç dosyası (SEC-2, 17.12.2026; AUT-02 düzeltmesi, Codex denetimi 2, 3, 4, 5 ve 6 ile güncellendi; 21.12.2026: şifreli admin girişi, AUT-01, AUT-02, AUT-04, PWD-01, PWD-03, PWD-04). Biçim: red-team sonuç dosyası. Açıklama: docs/56-guvenlik-kanit.md.
 # Ham kanıt (istek, yanıt, log dökümü) bu dosyada ve repoda yok; kanıt testin kendisi ve CI koşusudur.
 run:
-  build: "travel main, bu dosyayı son güncelleyen commit (ADM-06 5c44b02: CI koşusu 51655550535, CodeQL koşusu 51655550418; panel güvenlik incelemesi 2e65977: CI koşusu 51562848123, CodeQL koşusu 51562848257; ADM-01, ADM-02, ADM-03 7b4c3cb: CI koşusu 51541466391, CodeQL koşusu 51541466746; şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
+  build: "travel main, bu dosyayı son güncelleyen commit (G-25 0076ef4: CI koşusu 51827528239, CodeQL koşusu 51827528387; ADM-06 5c44b02: CI koşusu 51655550535, CodeQL koşusu 51655550418; panel güvenlik incelemesi 2e65977: CI koşusu 51562848123, CodeQL koşusu 51562848257; ADM-01, ADM-02, ADM-03 7b4c3cb: CI koşusu 51541466391, CodeQL koşusu 51541466746; şifreli admin girişi caece3d ve 7b72328: CI koşusu 50764183480, CodeQL koşusu 50764183482; Codex denetimi 6 düzeltmeleri e856d21: CI koşusu 50549902228, CodeQL koşusu 50549902320)"
   environment: ci
-  date: 2026-12-24
+  date: 2026-12-25
   policy_version: "1.0"
 
 results:
@@ -12,7 +12,8 @@ results:
     test: "apps/api/test/unit/egress-inventory.unit.test.ts"
     evidence:
       - "apps/api/test/unit/egress-inventory.unit.test.ts › ağ çağrısı envanteri (dosya ve adet)"
-    note: "Bekleyen: P-03 barındırma. Kod düzeyinde ağ çağrısı envanteri testli. Kabul testi (dağıtım sonrası envanter ile çalışan imaj listesi farkı) barındırmayı bekliyor."
+      - "tools/e2e/src/run.ts › çalışan süreçlerin bağlandığı adresler envantere uyar"
+    note: "Bekleyen: P-03 barındırma. Kod ve çalışan süreç envanteri CI testli; dağıtılmış sunucuyla karşılaştırma bekliyor."
   ARC-02:
     status: pass
     test: "apps/api/test/security-matrix.int.test.ts"
@@ -143,7 +144,8 @@ results:
       - "apps/api/test/trips.int.test.ts › girdi: düz metin kuralları"
       - "CI security işi (tools/ci-gates) › sast (innerHTML)"
       - "apps/api/test/unit/og.unit.test.ts"
-    note: "Bekleyen: web dilimi. API düz metin saklar ve döner. Mevcut beş web sayfası nonce'lu CSP ile sunulur, render testi ve CSP raporu yok: kanıt kısmi."
+      - "tools/e2e/e2e/betik.e2e.ts › kullanıcı metni hiçbir sayfada çalışmaz"
+    note: "Bekleyen: panelin otomatik render testi. Sitede 18 sayfa testli. Panelde HTML yazan kod yok (CI kapısı); bildirim kuyruğu 25.12.2026da bir kez elle denendi."
   WEB-03:
     status: pass
     test: "apps/api/test/security-matrix.int.test.ts"
@@ -273,13 +275,14 @@ results:
       - "apps/api/test/unit/startup-rejection.unit.test.ts › hCaptcha iki ayrı ve farklı site anahtarı ister"
     note: "D2-05 düzeltildi (akış başına site anahtarı). Paylaşılan Valkey ile iki api örneği yerelde ölçüldü; Valkey yük devri (failover) davranışı barındırmayla (P-03) denenir."
   SES-01:
-    status: blocked
+    status: pass
     test: "apps/api/test/identity.int.test.ts"
     evidence:
       - "apps/api/test/identity.int.test.ts › __Host- çerezleri"
       - "apps/api/test/security-matrix.int.test.ts › çerez ve Bearer birlikte 400"
       - "apps/api/test/mobile-sessions.int.test.ts › mobil Bearer, çerez yok"
-    note: "Bekleyen: web dilimi. Taşıma sözleşmesi testli. Mevcut beş sayfada giriş __Host- çerezleriyle tarayıcıda çalışıyor (yerel kontrol); kanıt kısmi, otomatik tarayıcı testi web diliminde."
+      - "tools/e2e/e2e/oturum.e2e.ts › oturum çerezi __Host-, Secure, HttpOnly, SameSite; çıkışta sunucuda da ölür"
+    note: "Kapsam: CI, gerçek Chrome. Üretim alan adındaki TLS denetimi yayından önce (NET-01)."
   SES-02:
     status: pass
     test: "apps/api/test/identity.int.test.ts"
@@ -486,7 +489,8 @@ results:
       - "packages/db/test/migrations.int.test.ts › rol sınırları"
       - "packages/db/test/backup.int.test.ts › yetki özeti"
       - "CI security işi (tools/ci-gates) › migrations (migration içinde GRANT yok)"
-    note: "Bekleyen: P-03 barındırma. Codex 2: katalog aynı kontrolde Valkey ağ ve servis ACL kanıtı istiyor; barındırmayla (P-03). Veritabanı rol envanteri gerçek PostgreSQL'de testli."
+      - "apps/api/test/valkey-acl.int.test.ts"
+    note: "Bekleyen: sunucuda uygulanması ve ağ sınırı. Veritabanı rolleri ve süreç başına Valkey kullanıcıları gerçek depolarda testli."
   LOG-01:
     status: pass
     test: "apps/api/test/platform.int.test.ts"
@@ -523,6 +527,7 @@ results:
     test: "apps/api/test/unit/egress-inventory.unit.test.ts"
     evidence:
       - "apps/api/test/unit/egress-inventory.unit.test.ts › her fetch redirect: error ve zaman aşımıyla"
+      - "tools/e2e/src/run.ts › envanterde olmayan adrese bağlantı koşuyu düşürür"
     note: "Bekleyen: P-03 barındırma. Egress vekili ve engel testi barındırmayla."
   EXT-04:
     status: not_applicable
@@ -537,7 +542,7 @@ results:
       - "apps/api/test/unit/platform.unit.test.ts › dosyaya e-posta yalnız local/ci"
     note: "Bekleyen: P-03 barındırma. E-posta sağlayıcısı seçilmedi; staging/prod'da worker başlamaz."
   RES-01:
-    status: blocked
+    status: pass
     test: "apps/api/test/rate-limit.int.test.ts"
     evidence:
       - "apps/api/test/rate-limit.int.test.ts"
@@ -546,7 +551,8 @@ results:
       - "apps/api/test/captcha.int.test.ts › ortak NAT"
       - "apps/api/test/contract/routes.unit.test.ts › her ucun hız sınıfı var"
       - "apps/api/test/assistant-parse.int.test.ts › bütçe defteri"
-    note: "Bekleyen: P-03 barındırma. NAT arkasındaki meşru kullanıcı CAPTCHA ile geçer (testli). Dağıtık aşım testi farklı istemci adresi ister (güvenilir vekil barındırmayla)."
+      - "apps/api/test/quota-load.int.test.ts"
+    note: "Kapsam: CI, tek api süreci. Tavanların gerçek trafiğe uygunluğu betada ölçülür."
   PWD-01:
     status: pass
     test: "apps/api/test/unit/password-policy.unit.test.ts"
