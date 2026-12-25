@@ -12701,8 +12701,8 @@ test('Tatil takvimi ve rezervasyon tarihleri (0085; G-12, G-13; AZ-01, AZ-02, BU
   const add = async (user: string, name: string) =>
     (await query<{ id: string }>(migratorUrl, `INSERT INTO trips.trip_member (id, trip_id, user_id, display_name, role) VALUES (uuidv7(), '${t.trip}', '${user}', '${name}', 'member') RETURNING id`))[0]?.id ?? '';
   const [booker] = [await add(owner, 'Banu'), await add(other, 'Can')];
-  const policy = `UPDATE catalog.place SET deposit_percent = %, deposit_due_days = %, free_cancellation_days = % WHERE id = '${S.placeBungalow}'`;
-  const setPolicy = (...v: (number | null)[]) => query(migratorUrl, v.reduce<string>((sql, x) => sql.replace('%', x === null ? 'NULL' : String(x)), policy));
+  const setPolicy = (percent: number | null, dueDays: number | null, cancelDays: number | null) =>
+    query(migratorUrl, `UPDATE catalog.place SET deposit_percent = ${percent ?? 'NULL'}, deposit_due_days = ${dueDays ?? 'NULL'}, free_cancellation_days = ${cancelDays ?? 'NULL'} WHERE id = '${S.placeBungalow}'`);
   const [before] = await query<{ a: number | null; b: number | null; c: number | null }>(migratorUrl, `SELECT deposit_percent AS a, deposit_due_days AS b, free_cancellation_days AS c FROM catalog.place WHERE id = '${S.placeBungalow}'`);
   const booking = async (id: string) =>
     (await query(migratorUrl, `SELECT status, deposit_percent AS pct, deposit_due_on::text AS deposit, free_cancel_until::text AS cancel, version FROM trips.trip_booking WHERE decision_id = '${id}'`))[0];
